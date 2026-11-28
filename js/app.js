@@ -9912,8 +9912,9 @@ function esFalloDeRed(err) {
      Sin corridas (estimados viejos, hechos a mano), todo sigue igual que antes. */
   // NEC 358.30(A): a ≤ 3 ft de cada punta y cada `cada` ft como mucho
   const strapsCorrida = (L, cada) => Math.max(2, Math.ceil(Math.max(0, L - 6) / cada) + 1);
-  // Las corridas de EMT por talla. Solo valen si caben en el tubo del estimado: si
-  // Edgar cambió los pies a mano y ya no cuadran, se avisa y esa talla va por pie.
+  // Las corridas de EMT por talla. Solo valen si caben en el tubo del estimado que
+  // NO es de una receta completa (`ftTalla` aquí es ese): si Edgar cambió los pies a
+  // mano y ya no cuadran, se avisa y esa talla va por pie.
   function corridasPorTalla(est, ftTalla, avisos) {
     let raw = est && est.corridas;
     if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch { raw = null; } }
@@ -9929,7 +9930,10 @@ function esFalloDeRed(err) {
     }
     for (const t of Object.keys(out)) {
       const suma = out[t].reduce((s, v) => s + v, 0), ft = Number(ftTalla[t]) || 0;
-      if (!(ft > 0) || suma > ft * 1.02 + 1) {
+      if (!(ft > 0)) {
+        avisos.push(`Planos mandó ${out[t].length} corrida(s) de ${t} EMT (${Math.round(suma)} ft), pero ese tubo no está en el estimado como renglón (¿se borró o se cambió?): esas corridas no cuentan.`);
+        delete out[t];
+      } else if (suma > ft * 1.02 + 1) {
         avisos.push(`Las corridas de ${t} EMT que mandó Planos (${Math.round(suma)} ft) no caben en el tubo del estimado (${Math.round(ft)} ft): se cambió a mano. Para ${t} los straps y conectores van por pie, como antes.`);
         delete out[t];
       }
@@ -9961,16 +9965,24 @@ function esFalloDeRed(err) {
     }
     const ftTotal = Object.values(ftTalla).reduce((s, v) => s + v, 0);
     // (PL-F2) lo que ya hay, según de dónde viene: las recetas COMPLETAS traen su
-    // propio tubo y sus fittings para ese tubo; lo demás (recetas «sin lineales»,
-    // takeoff y a mano) es lo que cubre las corridas medidas en Planos
-    const hayReceta = {}, hayCorr = {};
+    // propio tubo y sus fittings para ese tubo (también las que Planos abre en
+    // renglones, «takeoff-receta»: las luces solo labor); lo demás (recetas «sin
+    // lineales», takeoff y a mano) es lo que cubre las corridas medidas en Planos
+    const deRecetaCompleta = it => (it.deEnsamble && !it.sinLineales) || it.origen === "takeoff-receta";
+    const hayReceta = {}, hayCorr = {}, ftCorrTalla = {};
     for (const it of base) {
       const k = normTxt(it.item), q = n(it.cantidad);
-      if (it.deEnsamble && !it.sinLineales) hayReceta[k] = (hayReceta[k] || 0) + q;
-      else hayCorr[k] = (hayCorr[k] || 0) + q;
+      if (deRecetaCompleta(it)) { hayReceta[k] = (hayReceta[k] || 0) + q; continue; }
+      hayCorr[k] = (hayCorr[k] || 0) + q;
+      // el tubo donde caben las corridas: el que NO trae una receta completa
+      if (ES_TUBERIA(k) && /EMT/.test(k)) {
+        const t = TALLAS.find(x => k.startsWith(normTxt(x)));
+        if (t) ftCorrTalla[t] = (ftCorrTalla[t] || 0) + q;
+      }
     }
-    const corrTalla = corridasPorTalla(est, ftTalla, avisos);
+    const corrTalla = corridasPorTalla(est, ftCorrTalla, avisos);
     const corrTodas = [].concat(...Object.values(corrTalla));
+    const ftCorrTotal = Object.values(ftCorrTalla).reduce((s, v) => s + v, 0);
 
     const add = (cat, qty, motivo, reglaId) => {
       if (!cat || !(qty > 0)) return;
@@ -10008,7 +10020,9 @@ function esFalloDeRed(err) {
     const usado = { corr: {}, receta: {} };
     const libreDe = (cual, k) => Math.max(0, ((cual === "corr" ? hayCorr : hayReceta)[k] || 0) - (usado[cual][k] || 0));
     const toma = (cual, k, quiere) => {
-      const usa = Math.min(libreDe(cual, k), Math.max(0, quiere));
+      // sin pasarse de lo que queda en total (otra regla pudo gastar ya del mismo renglón)
+      const libre = Math.min(libreDe(cual, k), Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0)));
+      const usa = Math.min(libre, Math.max(0, quiere));
       usado[cual][k] = (usado[cual][k] || 0) + usa;
       gastado[k] = (gastado[k] || 0) + usa;
       return usa;
@@ -10028,21 +10042,33 @@ function esFalloDeRed(err) {
           if (!(ft > 0)) continue;
           const cat = r.talla ? buscaCatEvita(r.evita, t, ...r.busca) : buscaCatEvita(r.evita, ...r.busca);
           if (!cat) { faltaItem = true; continue; }
-          const runs = (r.porCorrida === "strap" && !r.rack) ? (r.talla ? (corrTalla[t] || []) : corrTodas) : [];
+          // (una regla puesta en 0 está apagada: tampoco va por corrida)
+          const runs = (r.porCorrida === "strap" && !r.rack && r.por > 0) ? (r.talla ? (corrTalla[t] || []) : corrTodas) : [];
           if (!runs.length) {
             const pide = ft / 100 * r.por;
             pon(r, cat, pide, `regla: ${r.nom} — ${r.por} por 100 ft${r.talla ? " de " + t : ""}`);
             if (/strap|tornillo/i.test(r.id)) strapsPuestos += pide;
             continue;
           }
-          // (PL-F2) por corrida en lo medido; por pie en el resto
-          const cada = r.por > 0 ? 100 / r.por : 10;
+          // (PL-F2) por corrida en lo medido; por pie en el resto. Cada 10 ft como
+          // mucho (NEC); si Edgar pide más seguido (más de 10 por 100 ft), lo suyo
+          const cada = Math.min(10, 100 / r.por);
           const ftRuns = runs.reduce((s, L) => s + L, 0);
-          const resto = Math.max(0, ft - ftRuns);
+          const ftC = r.talla ? (ftCorrTalla[t] || 0) : ftCorrTotal;
+          // lo que falta para llegar al tubo del takeoff es redondeo (Planos sube cada renglón al pie)
+          let restoCorr = Math.max(0, ftC - ftRuns);
+          if (restoCorr <= 1 + 0.01 * runs.length) restoCorr = 0;
+          const resto = restoCorr + Math.max(0, ft - ftC);   // + el tubo de las recetas completas
           const pideRuns = runs.reduce((s, L) => s + strapsCorrida(L, cada), 0);
           const pideResto = resto / 100 * r.por;
           const k = normTxt(cat.item);
-          const usa = r.descontar ? toma("corr", k, pideRuns) + toma("receta", k, pideResto) : 0;
+          let usa = 0;
+          if (r.descontar) {
+            usa += toma("corr", k, pideRuns);
+            const deRec = toma("receta", k, pideResto);
+            // lo puesto a mano que sobra de las corridas, también cubre el resto
+            usa += deRec + toma("corr", k, pideResto - deRec);
+          }
           let motivo = `regla: ${r.nom} — por corrida, NEC 358.30 (a ≤ 3 ft de cada punta y cada ${r2c(cada)} ft, mínimo 2): ${runs.length} corrida(s) medida(s)${r.talla ? " de " + t : ""}`
             + (resto > 0.5 ? ` · y ${r.por} por 100 ft en los ${Math.round(resto)} ft que no son corridas` : "");
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
@@ -10050,7 +10076,7 @@ function esFalloDeRed(err) {
           if (/strap|tornillo/i.test(r.id)) strapsPuestos += pideRuns + pideResto;
         }
       } else if (r.cuenta === "caja") {
-        const conCorr = r.porCorrida === "conector" && r.talla && corrTodas.length > 0;
+        const conCorr = r.porCorrida === "conector" && r.talla && r.por > 0 && corrTodas.length > 0;
         if (!(cajas > 0) && !conCorr) continue;
         // los conectores van por caja, y por talla se reparten como el tubo
         const tallas = r.talla ? Object.keys(ftTalla) : ["__todas"];
@@ -10059,20 +10085,21 @@ function esFalloDeRed(err) {
           const cat = r.talla ? buscaCatEvita(r.evita, t, ...r.busca) : buscaCatEvita(r.evita, ...r.busca);
           if (!cat) { faltaItem = true; continue; }
           const porCajas = cajas * r.por * parte;
-          const runs = (r.porCorrida === "conector" && r.talla) ? (corrTalla[t] || []) : [];
+          const runs = (r.porCorrida === "conector" && r.talla && r.por > 0) ? (corrTalla[t] || []) : [];
           if (!runs.length) { if (porCajas > 0) pon(r, cat, porCajas, `regla: ${r.nom} — ${r.por} por caja${r.talla ? " (" + t + ")" : ""}`); continue; }
-          // (PL-F2) dos por corrida (punta A y punta B), menos lo de las recetas sin tubo y lo puesto a mano.
+          // (PL-F2) dos por corrida (punta A y punta B: siempre 2, el número de la tabla es por caja),
+          // menos lo de las recetas sin tubo y lo puesto a mano.
           // Si las cajas sueltas piden más que las corridas, gana lo de las cajas (por lo alto).
           const k = normTxt(cat.item);
-          const pideRuns = runs.length * r.por;
+          const pideRuns = runs.length * 2;
           const netCajas = Math.max(0, porCajas - Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0)));
-          const netRuns = Math.max(0, pideRuns - (r.descontar ? libreDe("corr", k) : 0));
-          if (netCajas >= netRuns) {
+          const netRuns = Math.max(0, pideRuns - (r.descontar ? Math.min(libreDe("corr", k), Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0))) : 0));
+          if (netCajas > netRuns) {
             pon(r, cat, porCajas, `regla: ${r.nom} — ${r.por} por caja (${t}); las ${runs.length} corrida(s) medida(s) piden menos`);
             continue;
           }
           const usa = r.descontar ? toma("corr", k, pideRuns) : 0;
-          let motivo = `regla: ${r.nom} — ${r.por} por corrida (punta A y punta B): ${runs.length} corrida(s) medida(s) de ${t}`;
+          let motivo = `regla: ${r.nom} — 2 por corrida (punta A y punta B): ${runs.length} corrida(s) medida(s) de ${t}`;
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas sin tubo o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
           add(cat, Math.ceil(pideRuns - usa), motivo, r.id);
         }

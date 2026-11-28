@@ -36,7 +36,7 @@ const CAT = [
   { item: '4"X4" BLANK COVER',                 unidad: 'E',  precio: 0.804,  horas_unidad: 0.07,  codigo: '09-COND' }
 ];
 // renglón: de dónde viene (sin receta = takeoff o a mano; con receta, completa o «sin lineales»)
-const it = (item, cantidad, unidad, deEnsamble, sinLineales) => ({ item, cantidad, unidad, precio: 0, horas: 0, deEnsamble: deEnsamble || '', sinLineales: !!sinLineales });
+const it = (item, cantidad, unidad, deEnsamble, sinLineales, origen) => ({ item, cantidad, unidad, precio: 0, horas: 0, deEnsamble: deEnsamble || '', sinLineales: !!sinLineales, origen: origen || 'takeoff' });
 const T12 = '1/2"     EMT CONDUIT';
 const veces = (n, L) => Array.from({ length: n }, () => L);
 
@@ -117,6 +117,38 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   ok('las corridas también se leen si llegan como texto JSON', q(texto, CON) === 20 && q(texto, STR) === 20);
   const flex = await corre(feeder, { soporte: 'pared', corridas: { '3/8" FLEX. METAL CONDUIT': veces(5, 6), [T12]: veces(10, 10) } });
   ok('el flex y lo que no es EMT no cuentan como corridas', q(flex, CON) === 20, q(flex, CON));
+
+  /* === 8. Lo que pilló la revisión (28/11) === */
+  // las corridas caben en el tubo que NO es de recetas completas: 240 ft de corridas en 120 ft medidos (+250 de recetas)
+  const enRec = await corre(mixto, { soporte: 'pared', corridas: { [T12]: veces(3, 80) } });
+  ok('corridas que solo «caben» contando el tubo de las recetas completas: avisa y va por pie, como antes',
+    JSON.stringify(enRec.autos) === JSON.stringify(mAntes.autos) && enRec.avisos.some(a => /no caben/.test(a)), (enRec.avisos[0] || '').slice(0, 80));
+  const sinTubo = await corre(feeder, { soporte: 'pared', corridas: { [T12]: veces(10, 10), '3/4"     EMT CONDUIT': [20] } });
+  ok('corridas de un tubo que ya no está en el estimado: lo dice, y las de 1/2" siguen (20 conectores)',
+    q(sinTubo, CON) === 20 && sinTubo.avisos.some(a => /no está en el estimado como renglón/.test(a)), (sinTubo.avisos[0] || '').slice(0, 80));
+  const con1 = await corre(feeder, { soporte: 'pared', corridas: { [T12]: veces(10, 10) } }, { consumibles: '{"conector":1}' });
+  ok('con «1 conector por caja» en la tabla, por corrida siguen siendo 2 (punta A y punta B) → 20', q(con1, CON) === 20, q(con1, CON));
+  const cero = await corre(feeder, { soporte: 'pared', corridas: { [T12]: veces(10, 10) } }, { consumibles: '{"strap1h":0,"conector":0}' });
+  ok('una regla puesta en 0 está apagada: tampoco va por corrida', q(cero, STR) === 0 && q(cero, CON) === 0, q(cero, STR) + ' / ' + q(cero, CON));
+  const cada20 = await corre([it(T12, 200, 'LF')], { soporte: 'pared', corridas: { [T12]: veces(10, 20) } }, { consumibles: '{"strap1h":5}' });
+  ok('con 5 por 100 ft en la tabla, por corrida no se pasa de 10 ft (NEC): 20 ft → 3 por corrida (30)', q(cada20, STR) === 30, q(cada20, STR));
+  const aMano = await corre([it(T12, 100, 'LF'), it('1/2"      EMT STRAP 1 HOLE STRAP', 30, 'E')], { soporte: 'pared', corridas: { [T12]: veces(5, 10) } });
+  ok('30 straps puestos a mano cubren las corridas (10) Y el resto por pie (5): no pone nada', q(aMano, STR) === 0, q(aMano, STR));
+  const redondeo = await corre([it(T12, 101, 'LF')], { soporte: 'pared', corridas: { [T12]: veces(10, 10) } });
+  ok('1 ft de redondeo (Planos sube al pie) no saca un strap de más: 20', q(redondeo, STR) === 20, q(redondeo, STR));
+  const empate = await corre([it(T12, 100, 'LF'), it('JB 1900 BOX', 5, 'E')], { soporte: 'pared', corridas: { [T12]: veces(5, 20) } });
+  ok('cajas y corridas piden lo mismo (10): va por corrida, que dice de dónde sale', q(empate, CON) === 10 && /2 por corrida/.test(mot(empate, CON)), mot(empate, CON).slice(0, 60));
+  // las luces solo labor de receta COMPLETA: Planos manda sus conectores y grapas marcados
+  const abierta = [
+    it(T12, 370, 'LF'),   // el tubo de las recetas abiertas y el de los homeruns, juntos en un renglón
+    it('JB 1900 DEEP BOX', 10, 'E'),
+    it('1/2"       EMT S.S. D/C CONNECTOR', 20, 'E', '', false, 'takeoff-receta'),
+    it('1/2"      EMT STRAP 1 HOLE STRAP', 30, 'E', '', false, 'takeoff-receta')
+  ];
+  const ab = await corre(abierta, { soporte: 'pared', corridas: { [T12]: veces(3, 40) } });
+  const abSin = await corre(abierta.map(x => Object.assign({}, x, { origen: 'takeoff' })), { soporte: 'pared', corridas: { [T12]: veces(3, 40) } });
+  ok('receta de luz abierta (solo labor): sus conectores son de SU tubo; los 3 homeruns sacan sus 6 (sin la marca, 0)', q(ab, CON) === 6 && q(abSin, CON) === 0, q(abSin, CON) + ' → ' + q(ab, CON));
+  ok('… y sus straps: 15 de las corridas, y las 30 de la receta cubren su tubo (250 ft → 25)', q(ab, STR) === 15, q(ab, STR));
   ok('cero errores de página', errs.length === 0, errs.join(' | '));
 
   await b.close(); srv.close();
