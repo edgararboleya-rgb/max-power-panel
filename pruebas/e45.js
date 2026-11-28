@@ -347,6 +347,23 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
     { soporte: 'pared', corridas: { [G1]: { '09-COND': veces(3, 30) } } });
   ok('GRS con 60 ft a mano y sus 8 locknuts: las 3 tiradas llevan sus 12 locknuts, y los couplings van por todo el tubo (15)', qEx(grsFuera, '1" LOCKNUT') === 12 && qEx(grsFuera, '1" GRS COUPLING') === 15,
     [qEx(grsFuera, '1" LOCKNUT'), qEx(grsFuera, '1" GRS COUPLING')].join(' / '));
+  // 3ª revisión: el redondeo de Planos (homerun + ruta del mismo tubo en UN renglón, cada uno subido al pie) NO es tubo fuera
+  const redo = await corre([it(P12, 32, 'LF', '', false, 'takeoff', '08-ROUGH'), it(E90, 6, 'E', '', false, 'takeoff', '08-ROUGH'), it(ECN, 4, 'E', '', false, 'takeoff', '08-ROUGH')],
+    { soporte: 'pared', corridas: { [P12]: { '08-ROUGH': [10.2, 20.3] } } });
+  ok('renglón de 32 ft con tiradas de 30.5 (redondeo) y sus 6 90s y 4 connectors contados: no pone 90s ni connectors, y 12 couplings',
+    qEx(redo, '1/2" PVC ELBOW') === 0 && qEx(redo, '1/2" PVC CONNECTOR') === 0 && qEx(redo, '1/2" PVC COUPLING') === 12 && !/sin tiradas/.test(redo.autos.map(a => a.motivo).join(' ')),
+    [qEx(redo, '1/2" PVC ELBOW'), qEx(redo, '1/2" PVC CONNECTOR'), qEx(redo, '1/2" PVC COUPLING')].join(' / '));
+  const merma = await corre([it(P12, 110, 'LF', '', false, 'takeoff', '03-UG'), it(E90, 12, 'E', '', false, 'takeoff', '03-UG')], { soporte: 'pared', corridas: { [P12]: { '03-UG': veces(4, 25) } } });
+  ok('… ni la merma de un alias (110 ft con 100 ft de tiradas): sus 12 90s contados se descuentan (0 90s, 24 couplings)', qEx(merma, '1/2" PVC ELBOW') === 0 && qEx(merma, '1/2" PVC COUPLING') === 24,
+    [qEx(merma, '1/2" PVC ELBOW'), qEx(merma, '1/2" PVC COUPLING')].join(' / '));
+  // con tubo fuera de las tiradas, lo de las recetas SIN tubo (que es de las tiradas) sí se descuenta
+  const slFuera = await corre([
+    it(P12, 50, 'LF', '', false, 'takeoff', '03-UG'), it(P12, 60, 'LF', '', false, 'manual', null),
+    it(E90, 6, 'E', 'ACOMETIDA PVC', true), it(ECN, 4, 'E', 'ACOMETIDA PVC', true)
+  ], { soporte: 'pared', corridas: { [P12]: { '03-UG': [25, 25] } } });
+  ok('tubo fuera de las tiradas + receta sin tubo con 6 90s y 4 connectors: esos SÍ se descuentan (0 90s, 0 connectors, 12 couplings)',
+    qEx(slFuera, '1/2" PVC ELBOW') === 0 && qEx(slFuera, '1/2" PVC CONNECTOR') === 0 && qEx(slFuera, '1/2" PVC COUPLING') === 12,
+    [qEx(slFuera, '1/2" PVC ELBOW'), qEx(slFuera, '1/2" PVC CONNECTOR'), qEx(slFuera, '1/2" PVC COUPLING')].join(' / '));
   // 90s fraccionarios: los couplings van con los 90s enteros que salen
   const frac = await corre([it(P12, 75, 'LF')], { soporte: 'pared', corridas: { [P12]: veces(3, 25) } }, { consumibles: '{"pvc90":2.5}' });
   ok('con «90s por tirada» en 2.5: 3 tiradas → 8 90s y 16 couplings (no 15)', qEx(frac, '1/2" PVC ELBOW') === 8 && qEx(frac, '1/2" PVC COUPLING') === 16,

@@ -10057,7 +10057,7 @@ function esFalloDeRed(err) {
     // renglones, «takeoff-receta»: las luces solo labor); lo demás (recetas «sin
     // lineales», takeoff y a mano) es lo que cubre las corridas medidas en Planos
     const deRecetaCompleta = it => (it.deEnsamble && !it.sinLineales) || it.origen === "takeoff-receta";
-    const hayReceta = {}, hayCorr = {}, hayTk = {}, hayMano = {}, ftCorrTalla = {}, filasCorr = {};
+    const hayReceta = {}, hayCorr = {}, hayTk = {}, hayMano = {}, haySL = {}, ftCorrTalla = {}, filasCorr = {};
     const ftCorrMat = { PVC: {}, GRS: {} }, filasMat = { PVC: {}, GRS: {} };
     const filasRen = {}, filasItem = {};   // el tubo de cada renglón (tubo + partida), para pegarle sus corridas
     /* ¿El estimador guarda la partida de cada renglón? Si la columna codigo existe,
@@ -10071,6 +10071,8 @@ function esFalloDeRed(err) {
       // (28/11) lo que NO viene de recetas del estimador (takeoff y a mano): para las piezas
       // genéricas (locknut, grounding bushing) que una receta de EMT trae para SU tubo
       if (!it.deEnsamble) hayMano[k] = (hayMano[k] || 0) + q;
+      // lo de las recetas «sin lineales» (su tubo lo mide Edgar en Planos: es de las tiradas)
+      else if (it.sinLineales) haySL[k] = (haySL[k] || 0) + q;
       // lo que llegó de Planos en sus renglones (no de recetas del estimador ni puesto aquí a mano;
       // con partidas, Planos siempre manda la suya: un takeoff de Bluebeam pegado aquí no la trae)
       if (it.origen === "takeoff" && !it.deEnsamble && (!conPartidas || it.codigo)) hayTk[k] = (hayTk[k] || 0) + q;
@@ -10172,6 +10174,17 @@ function esFalloDeRed(err) {
       const libre = Math.min(Math.max(0, (hayMano[k] || 0) - (usadoMano[k] || 0)), libreDe("corr", k), Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0)));
       const usa = Math.min(libre, Math.max(0, quiere));
       usadoMano[k] = (usadoMano[k] || 0) + usa;
+      usado.corr[k] = (usado.corr[k] || 0) + usa;
+      gastado[k] = (gastado[k] || 0) + usa;
+      return usa;
+    };
+    // (3ª revisión) solo de lo que traen las recetas «sin lineales»: con tubo fuera de las
+    // tiradas, lo puesto a mano puede ser de ese tubo, pero lo de esas recetas es de las tiradas
+    const usadoSL = {};
+    const tomaSL = (k, quiere) => {
+      const libre = Math.min(Math.max(0, (haySL[k] || 0) - (usadoSL[k] || 0)), libreDe("corr", k), Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0)));
+      const usa = Math.min(libre, Math.max(0, quiere));
+      usadoSL[k] = (usadoSL[k] || 0) + usa;
       usado.corr[k] = (usado.corr[k] || 0) + usa;
       gastado[k] = (gastado[k] || 0) + usa;
       return usa;
@@ -10278,11 +10291,17 @@ function esFalloDeRed(err) {
           if (r.cuenta === "corrida") {
             const ftRunsT = (runsT[t] || []).reduce((s, L) => s + L, 0);
             fuera = ((ftCorrMat[r.mat] || {})[t] || 0) - ftRunsT;
-            if (fuera <= ((filasMat[r.mat] || {})[t] || 0) + 0.01 * nRuns) fuera = 0;
+            /* (3ª revisión) lo que NO es tubo fuera: el redondeo de Planos (cada entrada sube
+               al pie, y un renglón puede juntar el homerun y la ruta del mismo tubo: hasta
+               ~1 ft por entrada) y la merma de un alias (factor 1.1). Solo un renglón de
+               verdad sin tiradas (80 ft puestos a mano) apaga el descuento. */
+            if (fuera <= Math.max(1, (filasMat[r.mat] || {})[t] || 0) + 2 + 0.12 * ftRunsT) fuera = 0;
           }
           // lo de las recetas completas es de SU tubo; lo puesto a mano o de recetas sin tubo, de estas tiradas
           // (una pieza genérica —locknut, bushing— solo de lo puesto en el takeoff o a mano)
-          const usa = (pide > 0 && cat && r.descontar && !(fuera > 0)) ? (r.generica ? tomaMano(k, pide) : toma("corr", k, pide)) : 0;
+          const usa = !(pide > 0 && cat && r.descontar) ? 0
+            : fuera > 0 ? (r.generica ? 0 : tomaSL(k, pide))   // con tubo fuera: solo lo de las recetas sin tubo
+            : (r.generica ? tomaMano(k, pide) : toma("corr", k, pide));
           const pone = pide > 0 ? Math.ceil(pide - usa - 1e-9) : 0;
           /* los 90s de verdad, para sus couplings (Edgar: «cada uno lleva dos coupling»): los
              que ya hay en el estimado (contados en Planos o puestos a mano) MÁS los que pone
@@ -10293,7 +10312,7 @@ function esFalloDeRed(err) {
           let motivo = r.cuenta === "codo" ? `regla: ${r.nom} — ${r.por} por cada 90: ${r2c(cuantos)} 90(s) de ${t} ${r.mat}`
             : `regla: ${r.nom} — ${r.por} por tirada: ${cuantos} tirada(s) de ${t} ${r.mat} que mandó Planos`;
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} a mano o en recetas`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
-          if (fuera > 0 && (hayCorr[k] || 0) > 0) motivo += ` · lo puesto a mano no se descuenta: hay ${Math.round(fuera)} ft de ${t} ${r.mat} sin tiradas`;
+          if (fuera > 0 && (hayMano[k] || 0) > 0) motivo += ` · lo puesto a mano no se descuenta: hay ${Math.round(fuera)} ft de ${t} ${r.mat} sin tiradas`;
           add(cat, pone, motivo, r.id);
         }
       } else if (r.cuenta === "ftmat") {
