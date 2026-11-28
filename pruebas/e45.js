@@ -364,6 +364,15 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   ok('renglón bajado en el panel a lo de las tiradas (la cabecera aún dice 20 ft a mano): lo contado se descuenta (0 90s, 0 locknuts, 0 bushings) y no dice «sin tiradas»',
     qEx(bajado, '1" GRS 90 D.ELBOW') === 0 && qEx(bajado, '1" LOCKNUT') === 0 && qEx(bajado, '1" GROUNDING BUSHING') === 0 && !/sin tiradas/.test(bajado.autos.map(a => a.motivo).join(' ')),
     [qEx(bajado, '1" GRS 90 D.ELBOW'), qEx(bajado, '1" LOCKNUT'), qEx(bajado, '1" GROUNDING BUSHING')].join(' / '));
+  // 7ª revisión: lo mismo con el redondeo de un renglón que junta homerun y ruta (1.5 ft) y con tres entradas (1.6 ft)
+  for (const [runs, fila] of [[[64.3, 44.2], 110], [[50.2, 45.1, 65.1], 162]]) {
+    const bj = await corre([it(G1, fila, 'LF', '', false, 'takeoff', '08-ROUGH'),
+      it('1"         GRS 90 D.ELBOW', 3 * runs.length, 'E', '', false, 'takeoff', '09-COND'), it('1"            LOCKNUT', 4 * runs.length, 'E', '', false, 'takeoff', '09-COND'), it('1"         GROUNDING BUSHING', 2 * runs.length, 'E', '', false, 'takeoff', '09-COND')],
+      { soporte: 'pared', corridas: { [G1]: { '08-ROUGH': runs }, __aMano: { [G1]: { '08-ROUGH': 20 } } } });
+    ok(`… también con el redondeo de Planos de ${Math.round((fila - runs.reduce((s, v) => s + v, 0)) * 10) / 10} ft (renglón ${fila}, ${runs.length} tiradas): 0 90s, 0 locknuts, 0 bushings, sin «sin tiradas»`,
+      qEx(bj, '1" GRS 90 D.ELBOW') === 0 && qEx(bj, '1" LOCKNUT') === 0 && qEx(bj, '1" GROUNDING BUSHING') === 0 && !/sin tiradas/.test(bj.autos.map(a => a.motivo).join(' ')),
+      [qEx(bj, '1" GRS 90 D.ELBOW'), qEx(bj, '1" LOCKNUT'), qEx(bj, '1" GROUNDING BUSHING')].join(' / '));
+  }
   // 4ª revisión: un renglón a mano SIN tiradas cuenta entero como tubo fuera, aunque las tiradas sean largas
   const grsLargo = await corre([
     it(G1, 600, 'LF', '', false, 'takeoff', '03-UG'), it(G1, 60, 'LF', '', false, 'manual', null),
@@ -386,7 +395,7 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   ], { soporte: 'pared', corridas: Object.assign({ [G1]: { '06-FEED': veces(3, 200) } }, conHdr ? { __aMano: { [G1]: { '06-FEED': 60 } } } : {}) });
   const ep = await enPlanos(true);
   ok('GRS: 3 tiradas de 200 ft + 60 ft puestos a mano EN PLANOS (mismo renglón, en __aMano) con sus fittings contados: las tiradas llevan los suyos (9, 12, 6)',
-    qEx(ep, '1" GRS 90 D.ELBOW') === 9 && qEx(ep, '1" LOCKNUT') === 12 && qEx(ep, '1" GROUNDING BUSHING') === 6 && /hay 60 ft de 1" GRS sin tiradas/.test(mot(ep, '1" GRS 90 D.ELBOW')),
+    qEx(ep, '1" GRS 90 D.ELBOW') === 9 && qEx(ep, '1" LOCKNUT') === 12 && qEx(ep, '1" GROUNDING BUSHING') === 6 && /hay \d+ ft de 1" GRS sin tiradas/.test(mot(ep, '1" GRS 90 D.ELBOW')),
     [qEx(ep, '1" GRS 90 D.ELBOW'), qEx(ep, '1" LOCKNUT'), qEx(ep, '1" GROUNDING BUSHING'), mot(ep, '1" GRS 90 D.ELBOW').slice(-60)].join(' / '));
   // con tubo fuera de las tiradas, lo de las recetas SIN tubo (que es de las tiradas) sí se descuenta
   const slFuera = await corre([

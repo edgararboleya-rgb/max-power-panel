@@ -10223,8 +10223,11 @@ function esFalloDeRed(err) {
        renglón en el panel, la cabecera sigue diciendo lo de antes); lo que quede, tubo
        fuera solo si pasa del redondeo */
     const fueraDeSobra = (sobra, aMano, n) => {
-      // si sobra todo lo a mano, es lo a mano; si sobra menos (lo bajó), solo lo que pase del redondeo
-      const aM = sobra >= aMano ? aMano : Math.max(0, sobra - Math.max(1, n));
+      /* lo a mano que de verdad sigue en el renglón: lo que sobra pasado el redondeo de
+         Planos (7ª revisión: con homerun + ruta en un renglón el redondeo pasa de 1 ft, y si
+         Edgar quitó lo a mano no debe quedar «1 ft sin tiradas»). Unos pocos pies a mano
+         (≤ el redondeo) se confunden con él: se dan por tiradas */
+      const aM = Math.min(aMano, Math.max(0, sobra - margen(n)));
       const resto = sobra - aM;
       return aM + (resto > margen(n) ? resto : 0);
     };
