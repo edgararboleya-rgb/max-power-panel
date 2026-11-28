@@ -9928,8 +9928,8 @@ function esFalloDeRed(err) {
     { id: "pvcMA",   nom: "PVC: connectors (male adapter)",          cuenta: "corrida", mat: "PVC", por: 2,  talla: true, busca: ["PVC", "CONNECTOR"], descontar: true },
     { id: "grsCpl",  nom: "GRS: couplings (uno por tramo de 10 ft)", cuenta: "ftmat",   mat: "GRS", por: 10, talla: true, busca: ["GRS", "COUPLING"], descontar: true },
     { id: "grs90",   nom: "GRS: 90s por tirada",                     cuenta: "corrida", mat: "GRS", por: 3,  talla: true, codo: true, busca: ["GRS", "ELBOW"], descontar: true },
-    { id: "grsLock", nom: "GRS: locknuts (2 por punta)",             cuenta: "corrida", mat: "GRS", por: 4,  talla: true, busca: ["LOCKNUT"], descontar: true },
-    { id: "grsBush", nom: "GRS: grounding bushing (1 por punta)",    cuenta: "corrida", mat: "GRS", por: 2,  talla: true, busca: ["GROUNDING BUSHING"], descontar: true },
+    { id: "grsLock", nom: "GRS: locknuts (2 por punta)",             cuenta: "corrida", mat: "GRS", por: 4,  talla: true, generica: true, busca: ["LOCKNUT"], descontar: true },
+    { id: "grsBush", nom: "GRS: grounding bushing (1 por punta)",    cuenta: "corrida", mat: "GRS", por: 2,  talla: true, generica: true, busca: ["GROUNDING BUSHING"], descontar: true },
     { id: "strut",     nom: "Unistrut (pies)",      cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ["UNISTRUT 1-5/8"], soporte: "unistrut", rack: true, descontar: false },
     { id: "varilla",   nom: "All-thread 1/4 (pies)", cuenta: "trapecio", por: 6, cada: 8, talla: false, busca: ["ALL-THREAD"],   soporte: "unistrut", rack: true, descontar: false },
     { id: "tuerca",    nom: "Tuercas 1/4",          cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["HEX NUT"],      soporte: "unistrut", rack: true, descontar: false },
@@ -10057,7 +10057,7 @@ function esFalloDeRed(err) {
     // renglones, «takeoff-receta»: las luces solo labor); lo demás (recetas «sin
     // lineales», takeoff y a mano) es lo que cubre las corridas medidas en Planos
     const deRecetaCompleta = it => (it.deEnsamble && !it.sinLineales) || it.origen === "takeoff-receta";
-    const hayReceta = {}, hayCorr = {}, hayTk = {}, ftCorrTalla = {}, filasCorr = {};
+    const hayReceta = {}, hayCorr = {}, hayTk = {}, hayMano = {}, ftCorrTalla = {}, filasCorr = {};
     const filasRen = {}, filasItem = {};   // el tubo de cada renglón (tubo + partida), para pegarle sus corridas
     /* ¿El estimador guarda la partida de cada renglón? Si la columna codigo existe,
        TODO renglón de la base la trae (aunque sea null, como los puestos a mano);
@@ -10067,6 +10067,9 @@ function esFalloDeRed(err) {
       const k = normTxt(it.item), q = n(it.cantidad);
       if (deRecetaCompleta(it)) { hayReceta[k] = (hayReceta[k] || 0) + q; continue; }
       hayCorr[k] = (hayCorr[k] || 0) + q;
+      // (28/11) lo que NO viene de recetas del estimador (takeoff y a mano): para las piezas
+      // genéricas (locknut, grounding bushing) que una receta de EMT trae para SU tubo
+      if (!it.deEnsamble) hayMano[k] = (hayMano[k] || 0) + q;
       // lo que llegó de Planos en sus renglones (no de recetas del estimador ni puesto aquí a mano;
       // con partidas, Planos siempre manda la suya: un takeoff de Bluebeam pegado aquí no la trae)
       if (it.origen === "takeoff" && !it.deEnsamble && (!conPartidas || it.codigo)) hayTk[k] = (hayTk[k] || 0) + q;
@@ -10117,7 +10120,7 @@ function esFalloDeRed(err) {
          puso cada una —la tabla enseña lo suyo, no el total— y el motivo las nombra a las dos */
       if (reglaId) {
         a.porRegla = a.porRegla || {};
-        if (a.reglaIds.length && a.reglaIds.indexOf(reglaId) === -1) a.auto += ` · y ${Math.round(qty * 100) / 100} más: ${String(motivo).replace(/^regla: /, "")}`;
+        if (a.reglaIds.length && a.reglaIds.indexOf(reglaId) === -1) a.auto += ` · y ${Math.round(qty * 100) / 100} más · ${motivo}`;
         a.porRegla[reglaId] = (a.porRegla[reglaId] || 0) + qty;
       }
       // de qué regla salió: lo usa la tabla editable para enseñar, al lado de
@@ -10143,7 +10146,8 @@ function esFalloDeRed(err) {
            lo contrario de un fallo, pero se ve igual (18/09). */
         if (usa > 0) cubiertos[r.id] = (cubiertos[r.id] || 0) + usa;
       }
-      add(cat, Math.ceil(q), motivo, r.id);
+      // (el -1e-9: 30 % de 20 apoyos da 6.000000000000001 por la coma flotante y no debe sacar uno de más)
+      add(cat, Math.ceil(q - 1e-9), motivo, r.id);
       return pide;
     };
     // (PL-F2) tomar de lo que ya hay, de UNA de las dos procedencias
@@ -10154,6 +10158,18 @@ function esFalloDeRed(err) {
       const libre = Math.min(libreDe(cual, k), Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0)));
       const usa = Math.min(libre, Math.max(0, quiere));
       usado[cual][k] = (usado[cual][k] || 0) + usa;
+      gastado[k] = (gastado[k] || 0) + usa;
+      return usa;
+    };
+    /* (revisión 28/11) Una pieza genérica (locknut, grounding bushing: el nombre no dice
+       de qué tubo es) solo se descuenta de lo puesto en el takeoff o a mano: la que trae
+       una receta del estimador (un homerun en EMT) es para el tubo de ESA receta. */
+    const usadoMano = {};
+    const tomaMano = (k, quiere) => {
+      const libre = Math.min(Math.max(0, (hayMano[k] || 0) - (usadoMano[k] || 0)), libreDe("corr", k), Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0)));
+      const usa = Math.min(libre, Math.max(0, quiere));
+      usadoMano[k] = (usadoMano[k] || 0) + usa;
+      usado.corr[k] = (usado.corr[k] || 0) + usa;
       gastado[k] = (gastado[k] || 0) + usa;
       return usa;
     };
@@ -10185,7 +10201,8 @@ function esFalloDeRed(err) {
           /* con trapecio (soporte unistrut), la parte en trapecio ya lleva sus straps de
              rack: el unistrut strap de 1-1/4" y más cuenta solo lo demás — por corrida
              igual (con su mínimo del NEC), y el resultado a esa parte (revisión 28/11) */
-          const parteG = (r.grande && soporte === "unistrut") ? 1 - pctRack : 1;
+          // (redondeada: 1 - 0.7 da 0.30000000000000004 y sacaba 1 ft de canal y 1 tapcon de más)
+          const parteG = (r.grande && soporte === "unistrut") ? Math.round((1 - pctRack) * 1e6) / 1e6 : 1;
           const ftEntero = (r.talla ? ftTalla[t] : (deSoporte ? ftChico : ftTotal)) * (r.rack ? pctRack : 1);
           const ft = ftEntero * parteG;
           if (!(ft > 0)) continue;
@@ -10243,15 +10260,22 @@ function esFalloDeRed(err) {
         const porT = r.cuenta === "codo" ? (codosMat[r.mat] || {}) : (corrMat[r.mat] || {});
         for (const t of Object.keys(porT)) {
           const cuantos = r.cuenta === "codo" ? porT[t] : porT[t].length;
-          if (!(cuantos > 0) || !(r.por > 0)) continue;
-          const pide = cuantos * r.por;
-          // los 90s cuentan para sus couplings aunque falten en el catálogo o ya vinieran a mano
-          if (r.codo) { const cm = codosMat[r.mat] || (codosMat[r.mat] = {}); cm[t] = (cm[t] || 0) + pide; }
+          if (!(cuantos > 0)) continue;
+          const pide = cuantos * (r.por > 0 ? r.por : 0);
           const cat = buscaCatTalla(r.evita, t, ...r.busca);
+          /* los 90s de verdad, para sus couplings (Edgar: «cada uno lleva dos coupling»): los
+             que pide la regla, o los que ya hay en el estimado si son más (contados en Planos
+             o puestos a mano; con la regla en 0, los que haya) — aunque el 90 falte en el catálogo */
+          if (r.codo) {
+            const hay90 = cat ? (hayCorr[normTxt(cat.item)] || 0) : 0;
+            const cm = codosMat[r.mat] || (codosMat[r.mat] = {}); cm[t] = (cm[t] || 0) + Math.max(pide, hay90);
+          }
+          if (!(pide > 0)) continue;
           if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
           const k = normTxt(cat.item);
           // lo de las recetas completas es de SU tubo; lo puesto a mano o de recetas sin tubo, de estas tiradas
-          const usa = r.descontar ? toma("corr", k, pide) : 0;
+          // (una pieza genérica —locknut, bushing— solo de lo puesto en el takeoff o a mano)
+          const usa = !r.descontar ? 0 : r.generica ? tomaMano(k, pide) : toma("corr", k, pide);
           let motivo = r.cuenta === "codo" ? `regla: ${r.nom} — ${r.por} por cada 90: ${r2c(cuantos)} 90(s) de ${t} ${r.mat}`
             : `regla: ${r.nom} — ${r.por} por tirada: ${cuantos} tirada(s) de ${t} ${r.mat} que mandó Planos`;
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} a mano o en recetas`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
@@ -10317,7 +10341,9 @@ function esFalloDeRed(err) {
            hay que decirlo con nombre: callarlo deja la regla sin correr y el
            trabajo sin grapas, y eso no se nota en un total. */
         const cerca = r.evita ? buscaCat(...r.busca) : null;
-        avisos.push(`${r.nom}: no encuentro «${r.busca.join(" ")}»${faltanT.length ? " de " + faltanT.join(", ") : ""} en el catálogo — ${faltanT.length ? "para " + (faltanT.length > 1 ? "esas tallas" : "esa talla") + " la regla no corrió" : "esa regla no corrió"}`
+        // (la talla que falta va DENTRO de la pieza, «2" EMT UNISTRUT STRAP»: así el aviso dice cuál
+        //  y conserva la forma de siempre, que es la que se traduce)
+        avisos.push(`${r.nom}: no encuentro «${faltanT.length ? faltanT.join(", ") + " " : ""}${r.busca.join(" ")}» en el catálogo — esa regla no corrió`
           + (cerca ? `. Lo más parecido es «${String(cerca.item).replace(/\s+/g, " ").trim()}», que no es lo que pide esta regla: o das de alta la pieza buena, o cambia arriba cómo va sujeto el tubo` : ""));
       }
     }

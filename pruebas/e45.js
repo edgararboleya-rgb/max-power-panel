@@ -61,7 +61,12 @@ const CAT = [
   { item: '1"         GRS 90 D.ELBOW',         unidad: 'E',  precio: 3.7,    horas_unidad: 0.2,   codigo: '09-COND' },
   { item: '1"         GRS COUPLING',           unidad: 'E',  precio: 0.7,    horas_unidad: 0.1,   codigo: '09-COND' },
   { item: '1"            LOCKNUT',             unidad: 'E',  precio: 0.063,  horas_unidad: 0.02,  codigo: '09-COND' },
-  { item: '1"         GROUNDING BUSHING',      unidad: 'E',  precio: 4.35,   horas_unidad: 0.1,   codigo: '09-COND' }
+  { item: '1"         GROUNDING BUSHING',      unidad: 'E',  precio: 4.35,   horas_unidad: 0.1,   codigo: '09-COND' },
+  { item: '3/4" GRS CONDUIT',                  unidad: 'LF', precio: 2.1622, horas_unidad: 0.05,  codigo: '09-COND' },
+  { item: '3/4"     GRS 90 D.ELBOW',           unidad: 'E',  precio: 2.41,   horas_unidad: 0.15,  codigo: '09-COND' },
+  { item: '3/4"     GRS COUPLING',             unidad: 'E',  precio: 0.6,    horas_unidad: 0.08,  codigo: '09-COND' },
+  { item: '3/4"       LOCKNUT',                unidad: 'E',  precio: 0.055,  horas_unidad: 0.02,  codigo: '09-COND' },
+  { item: '3/4"     GROUNDING BUSHING',        unidad: 'E',  precio: 2.76,   horas_unidad: 0.2,   codigo: '09-COND' }
 ];
 // renglón: de dónde viene (sin receta = takeoff o a mano; con receta, completa o «sin lineales»)
 // la partida (codigo) solo va si se da: un estimador sin la columna codigo no la trae en ningún renglón;
@@ -290,7 +295,7 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   const dos = await corre([it(T12, 100, 'LF'), it(T114, 100, 'LF')], { soporte: 'pared' });
   const tapRow = dos.autos.find(a => a.item.includes(TAP)) || {};
   ok('tapcons de los straps (20) y del unistrut (20) en UN renglón de 40, cada regla con lo suyo, y el motivo las nombra a las dos',
-    tapRow.q === 40 && tapRow.porRegla && tapRow.porRegla.tapcon === 20 && tapRow.porRegla.tapconG === 20 && /y 20 más: Tapcons del unistrut/.test(tapRow.motivo || ''), JSON.stringify(tapRow.porRegla) + ' · ' + String(tapRow.motivo || '').slice(0, 90));
+    tapRow.q === 40 && tapRow.porRegla && tapRow.porRegla.tapcon === 20 && tapRow.porRegla.tapconG === 20 && /y 20 más · regla: Tapcons del unistrut/.test(tapRow.motivo || ''), JSON.stringify(tapRow.porRegla) + ' · ' + String(tapRow.motivo || '').slice(0, 90));
 
   /* === 12. PVC y GRS por tirada (Edgar 28/11) === */
   const P12 = '1/2"      PVC CONDUIT SCH 40', G1 = '1" GRS CONDUIT';
@@ -306,6 +311,27 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   ok('GRS 1", 3 tiradas de 30 ft: 9 couplings (uno por tramo de 10 ft), 9 90s, 12 locknuts (2 por punta) y 6 grounding bushings',
     qEx(grs, '1" GRS COUPLING') === 9 && qEx(grs, '1" GRS 90 D.ELBOW') === 9 && qEx(grs, '1" LOCKNUT') === 12 && qEx(grs, '1" GROUNDING BUSHING') === 6,
     [qEx(grs, '1" GRS COUPLING'), qEx(grs, '1" GRS 90 D.ELBOW'), qEx(grs, '1" LOCKNUT'), qEx(grs, '1" GROUNDING BUSHING')].join(' / '));
+  /* === 13. Revisión de PVC/GRS (28/11) === */
+  // trapecio al 70 %: 1 - 0.7 = 0.30000000000000004 ya no saca 1 ft de canal ni 1 tapcon de más
+  const r70 = await corre([it(T2, 100, 'LF')], { soporte: 'unistrut', pct_rack: 0.7, corridas: { [T2]: veces(10, 10) } });
+  ok('trapecio al 70 %, con corridas: 6 apoyos fuera del trapecio → 6 ft de canal y 12 tapcons (no 7 y 13)', qEx(r70, FINO) === 6 && q(r70, TAP) === 12, [qEx(r70, FINO), q(r70, TAP)].join(' / '));
+  const r70s = await corre([it(T2, 100, 'LF')], { soporte: 'unistrut', pct_rack: 0.7 });
+  ok('… y sin corridas: 30 ft fuera del trapecio → 3 ft de canal y 6 tapcons (no 4 y 7)', qEx(r70s, FINO) === 3 && q(r70s, TAP) === 6, [qEx(r70s, FINO), q(r70s, TAP)].join(' / '));
+  // los locknuts y grounding bushings que trae una receta de EMT son de SU tubo: el GRS lleva los suyos
+  const G34 = '3/4" GRS CONDUIT', HR = 'HOMERUN 20A AL PANEL — EMT';
+  const grsRec = await corre([it(G34, 120, 'LF'), it('3/4"       LOCKNUT', 20, 'E', HR, true), it('3/4"     GROUNDING BUSHING', 10, 'E', HR, true)],
+    { soporte: 'pared', corridas: { [G34]: veces(4, 30) } });
+  ok('GRS 3/4", 4 tiradas, junto a 10 homeruns en EMT (receta sin tubo con sus locknuts y bushings): el GRS lleva SUS 16 locknuts y 8 bushings',
+    qEx(grsRec, '3/4" LOCKNUT') === 16 && qEx(grsRec, '3/4" GROUNDING BUSHING') === 8, [qEx(grsRec, '3/4" LOCKNUT'), qEx(grsRec, '3/4" GROUNDING BUSHING')].join(' / '));
+  const grsMano = await corre([it(G34, 120, 'LF'), it('3/4"       LOCKNUT', 5, 'E')], { soporte: 'pared', corridas: { [G34]: veces(4, 30) } });
+  ok('… y los locknuts puestos a mano sí se descuentan (16 − 5 = 11)', qEx(grsMano, '3/4" LOCKNUT') === 11, qEx(grsMano, '3/4" LOCKNUT'));
+  // los couplings siguen a los 90s DE VERDAD: 2 por cada uno
+  const pvc20 = await corre([it(P12, 100, 'LF'), it('1/2"     PVC  ELBOW', 20, 'E')], { soporte: 'pared', corridas: { [P12]: veces(4, 25) } });
+  ok('PVC con 20 90s contados (más que los 12 de la regla): no pone 90s, y pone 40 couplings (2 por cada 90)', qEx(pvc20, '1/2" PVC ELBOW') === 0 && qEx(pvc20, '1/2" PVC COUPLING') === 40,
+    [qEx(pvc20, '1/2" PVC ELBOW'), qEx(pvc20, '1/2" PVC COUPLING')].join(' / '));
+  const pvc0 = await corre([it(P12, 100, 'LF'), it('1/2"     PVC  ELBOW', 8, 'E')], { soporte: 'pared', corridas: { [P12]: veces(4, 25) } }, { consumibles: '{"pvc90":0}' });
+  ok('con «90s por tirada» en 0 (los cuenta Edgar): 8 90s contados → 16 couplings', qEx(pvc0, '1/2" PVC ELBOW') === 0 && qEx(pvc0, '1/2" PVC COUPLING') === 16,
+    [qEx(pvc0, '1/2" PVC ELBOW'), qEx(pvc0, '1/2" PVC COUPLING')].join(' / '));
   const grsSin = await corre([it(G1, 90, 'LF')], { soporte: 'pared' });
   ok('GRS sin corridas (puesto a mano): solo los couplings por tramo (9); lo de por tirada necesita las tiradas de Planos', qEx(grsSin, '1" GRS COUPLING') === 9 && grsSin.autos.length === 1, grsSin.autos.map(a => a.q + ' ' + a.item).join(' | '));
   ok('cero errores de página', errs.length === 0, errs.join(' | '));

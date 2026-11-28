@@ -1924,7 +1924,43 @@
     "Downlight / recessed redondo": "Downlight / round recessed", "Strip / wrap / lineal": "Strip / wrap / linear",
     "Precio tuyo": "Your price"
   });
-  
+  /* (28/11) El motivo de un consumible automático, trozo a trozo (separado por « · »):
+     «12 E · regla: Acoples — 10 por 100 ft de 1/2" · ya venían 4 en las recetas», y lo
+     de PL-F2 (por corrida, NEC), el unistrut por apoyo, PVC/GRS por tirada y el renglón
+     que comparten dos reglas («· y 20 más · regla: …»). Lo usan las dos reglas de abajo. */
+  function trMotivoCons(s) {
+    return s.split(" · ").map(seg => {
+      let m = seg.match(/^regla: (.+?) — ([\d.,]+) por (.+)$/);
+      if (m) {
+        const nom = D[m[1]] !== undefined ? D[m[1]] : m[1];
+        const por = m[3]
+          .replace(/^100 ft de conductor$/, "100 ft of conductor")
+          .replace(/^100 ft de (.+)$/, "100 ft of $1")
+          .replace(/^caja \((.+)\); las (\d+) corrida\(s\) medida\(s\) piden menos$/, "box ($1); the $2 measured run(s) ask for fewer")
+          .replace(/^caja( \(.+\))?$/, "box$1")
+          .replace(/^trapecio, uno cada (\d+) ft$/, "trapeze, one every $1 ft")
+          .replace(/^grapa$/, "strap")
+          .replace(/^corrida \(punta A y punta B\): (\d+) corrida\(s\) medida\(s\) de (\S+)$/, "run (end A and end B): $1 measured run(s) of $2")
+          .replace(/^apoyo: ([\d.,]+) apoyo\(s\) de unistrut \((.+)\)$/, "support: $1 unistrut support(s) ($2)")
+          .replace(/^tirada: (\d+) tirada\(s\) de (\S+) (PVC|GRS) que mandó Planos$/, "run: $1 run(s) of $2 $3 sent by Planos")
+          .replace(/^cada 90: ([\d.,]+) 90\(s\) de (\S+) (PVC|GRS)$/, "90: $1 90(s) of $2 $3");
+        return "rule: " + nom + " — " + m[2] + " per " + por;
+      }
+      m = seg.match(/^regla: (.+?) — por corrida, NEC 358\.30 \(a ≤ 3 ft de cada punta y cada ([\d.,]+) ft, mínimo 2\): (\d+) corrida\(s\) medida\(s\)(?: de (\S+))?$/);
+      if (m) {
+        const nom = D[m[1]] !== undefined ? D[m[1]] : m[1];
+        return `rule: ${nom} — per run, NEC 358.30 (within 3 ft of each end and every ${m[2]} ft, minimum 2): ${m[3]} measured run(s)${m[4] ? " of " + m[4] : ""}`;
+      }
+      if ((m = seg.match(/^ya venían ([\d.,]+) en las recetas$/))) return m[1] + " already in the recipes";
+      if ((m = seg.match(/^ya venían ([\d.,]+) en las recetas o a mano$/))) return m[1] + " already in the recipes or by hand";
+      if ((m = seg.match(/^ya venían ([\d.,]+) en las recetas sin tubo o a mano$/))) return m[1] + " already in the recipes without conduit or by hand";
+      if ((m = seg.match(/^ya venían ([\d.,]+) a mano o en recetas$/))) return m[1] + " already by hand or in recipes";
+      if ((m = seg.match(/^y ([\d.,]+) por 100 ft en los ([\d.,]+) ft que no son corridas$/))) return `and ${m[1]} per 100 ft on the ${m[2]} ft that aren't runs`;
+      if ((m = seg.match(/^y ([\d.,]+) más$/))) return `and ${m[1]} more`;
+      return D[seg] !== undefined ? D[seg] : seg;
+    }).join(" · ");
+  }
+
   REGLAS.push(
     // La flechita de Change Order del reporte de horas
     [/^Contrato — (.+)$/, "Contract — $1"],
@@ -1993,22 +2029,7 @@
     }],
     // De qué regla salió un consumible automático: «regla: Acoples — 10 por 100 ft de 1/2"»,
     // también dentro del renglón «12 E · regla: … · ya venían 4 en las recetas · motivo»
-    [/^(?:[\d.,]+ [^·]*· )?regla: .+? — [\d.,]+ por .+$/, s => s.split(" · ").map(seg => {
-      let m = seg.match(/^regla: (.+?) — ([\d.,]+) por (.+)$/);
-      if (m) {
-        const nom = D[m[1]] !== undefined ? D[m[1]] : m[1];
-        const por = m[3]
-          .replace(/^100 ft de conductor$/, "100 ft of conductor")
-          .replace(/^100 ft de (.+)$/, "100 ft of $1")
-          .replace(/^caja( \(.+\))?$/, "box$1")
-          .replace(/^trapecio, uno cada (\d+) ft$/, "trapeze, one every $1 ft")
-          .replace(/^grapa$/, "strap");
-        return "rule: " + nom + " — " + m[2] + " per " + por;
-      }
-      m = seg.match(/^ya venían ([\d.,]+) en las recetas$/);
-      if (m) return m[1] + " already in the recipes";
-      return D[seg] !== undefined ? D[seg] : seg;
-    }).join(" · ")],
+    [/^(?:[\d.,]+ [^·]*· )?regla: .+? — (?:[\d.,]+ por|por corrida, NEC) .+$/, s => trMotivoCons(s)],
     // Los «No se pudo …: motivo» de esta parte (el motivo se traduce si está en el diccionario)
     [/^No se pudo (agregar|corregir|guardar|pasar|anotar|registrar|asignar|anular|subir el recibo|subir la foto|cargar el estimador): ([\s\S]+)$/, s => {
       const m = s.match(/^No se pudo (agregar|corregir|guardar|pasar|anotar|registrar|asignar|anular|subir el recibo|subir la foto|cargar el estimador): ([\s\S]+)$/);
@@ -2631,12 +2652,8 @@
       [/^✓ Tabla guardada — (\d+) número\(s\) tuyos mandan sobre los de arranque$/, s => {
         const n = s.match(/\d+/)[0]; return `✓ Table saved — ${n} of your own ${n === "1" ? "numbers overrides" : "numbers override"} the starting ones`; }],
       // El renglón AUTO: «12 E · regla: Acoples — 10 por 100 ft de 3/4" EMT · ya venían 5 en las recetas»
-      [/^([\d.]+) (\S+ )?· regla: .+ — [\d.]+ por /, s => s
-        .replace(/· regla: (.+?) — ([\d.]+) por /, (x, nom, n) => `· rule: ${D[nom] !== undefined ? D[nom] : nom} — ${n} per `)
-        .replace(/per 100 ft de conductor/, "per 100 ft of conductor").replace(/per 100 ft de /, "per 100 ft of ")
-        .replace(/per caja/, "per box").replace(/per trapecio, uno cada ([\d.]+) ft/, "per trapeze, one every $1 ft")
-        .replace(/per grapa/, "per strap")
-        .replace(/ · ya venían ([\d.]+) en las recetas/, " · $1 already came in the recipes")
+      // (28/11) trozo a trozo con trMotivoCons: también por corrida, por apoyo, PVC/GRS y dos reglas en un renglón
+      [/^([\d.]+) (\S+ )?· regla: .+ — (?:[\d.]+ por |por corrida, NEC)/, s => trMotivoCons(s)
         .replace(/ · material por cotizar$/, " · material to be quoted").replace(/ · sin precio en el catálogo$/, " · no price in the catalog")
         .replace(/ · nadie ha dicho por qué va en cero$/, " · nobody has said why it's at zero")
         .replace(/ · este nombre no está en el catálogo$/, " · this name isn't in the catalog")
