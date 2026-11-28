@@ -36,7 +36,9 @@ const CAT = [
   { item: '4"X4" BLANK COVER',                 unidad: 'E',  precio: 0.804,  horas_unidad: 0.07,  codigo: '09-COND' }
 ];
 // renglón: de dónde viene (sin receta = takeoff o a mano; con receta, completa o «sin lineales»)
-const it = (item, cantidad, unidad, deEnsamble, sinLineales, origen, codigo) => ({ item, cantidad, unidad, precio: 0, horas: 0, deEnsamble: deEnsamble || '', sinLineales: !!sinLineales, origen: origen || 'takeoff', codigo: codigo || '' });
+// la partida (codigo) solo va si se da: un estimador sin la columna codigo no la trae en ningún renglón;
+// con la columna, un renglón puesto a mano en el panel la trae en null
+const it = (item, cantidad, unidad, deEnsamble, sinLineales, origen, codigo) => Object.assign({ item, cantidad, unidad, precio: 0, horas: 0, deEnsamble: deEnsamble || '', sinLineales: !!sinLineales, origen: origen || 'takeoff' }, codigo !== undefined ? { codigo } : {});
 const T12 = '1/2"     EMT CONDUIT';
 const veces = (n, L) => Array.from({ length: n }, () => L);
 
@@ -197,6 +199,23 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
     it(CONr, 40, 'E', 'RECEPTÁCULO 20A DUPLEX — EMT', true)              // 20 receptáculos sin tubo: 40 conectores
   ], { soporte: 'pared', corridas: { [T12]: veces(20, 10), __deReceta: { [CONr]: 20 } } });
   ok('si Edgar bajó el renglón de Planos a 12, solo esos 12 pasan a «de receta»: los 40 de los receptáculos cubren las 40 puntas (0 automáticos)', q(tope2, CON) === 0, q(tope2, CON));
+
+  /* === 10. Tercera revisión (28/11): los renglones sin partida === */
+  // una letra cuyo único 1/2" EMT es un renglón puesto a MANO en el panel (codigo null): no se lleva las corridas de Planos
+  const soloMano = await corre([it(T12, 200, 'LF', '', false, 'manual', null)], { soporte: 'pared', corridas: { [T12]: { '08-ROUGH': veces(30, 5) } } });
+  ok('letra con solo un tubo puesto a mano (sin partida): las 30 corridas de 08-ROUGH no son suyas → por pie (0 conectores, 20 straps) y lo dice',
+    q(soloMano, CON) === 0 && q(soloMano, STR) === 20 && soloMano.avisos.some(a => /partida 08-ROUGH/.test(a)), q(soloMano, CON) + ' / ' + q(soloMano, STR));
+  // estimador SIN la columna codigo: todas las corridas del tubo, JUNTAS, contra el tubo entero
+  const sinColJuntas = await corre([it(T12, 70, 'LF')], { soporte: 'pared', corridas: { [T12]: { '08-ROUGH': [40, 30], '06-FEED': [50] } } });
+  ok('sin la columna codigo, 120 ft de corridas (dos partidas) en 70 ft de tubo NO caben: aviso y por pie (0 / 7)',
+    q(sinColJuntas, CON) === 0 && q(sinColJuntas, STR) === 7 && sinColJuntas.avisos.some(a => /no caben/.test(a)), q(sinColJuntas, CON) + ' / ' + q(sinColJuntas, STR));
+  // el tope de __deReceta no cuenta un takeoff de Bluebeam pegado en el panel (origen takeoff, sin partida)
+  const bb = await corre([
+    it(T12, 100, 'LF', '', false, 'takeoff', '08-ROUGH'),
+    it(CONr, 12, 'E', '', false, 'takeoff', '09-COND'),   // el renglón de Planos (bajado a 12)
+    it(CONr, 10, 'E', '', false, 'takeoff', null)          // 10 conectores de un takeoff de Bluebeam pegado aquí
+  ], { soporte: 'pared', corridas: { [T12]: { '08-ROUGH': veces(10, 10) }, __deReceta: { [CONr]: 20 } } });
+  ok('un takeoff de Bluebeam pegado en el panel no se cuenta como renglón de Planos: sus 10 conectores cubren puntas (pone 10, no 18)', q(bb, CON) === 10, q(bb, CON));
   ok('cero errores de página', errs.length === 0, errs.join(' | '));
 
   await b.close(); srv.close();

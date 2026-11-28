@@ -9918,8 +9918,12 @@ function esFalloDeRed(err) {
      ella cabe en sus pies (del tubo que NO es de una receta completa). Así, en una
      propuesta cada letra lleva solo las corridas de sus renglones, y si Edgar
      cambió o borró el renglón, esas corridas no cuentan (se avisa) y van por pie.
-     `filas` = {ren: {tubo␁partida: {ft, n}}, item: {tubo: {ft, n, conCodigo}}}.
-     (Una lista suelta {tubo: [pies]} vale para todos los renglones de ese tubo.) */
+     `filas` = {ren: {tubo␁partida: {ft, n}}, item: {tubo: {ft, n}}, conPartidas}.
+     conPartidas: el estimador guarda la partida de cada renglón (la columna codigo
+     existe). Se decide por el ESTIMADO, no por los renglones de ese tubo: un renglón
+     puesto a mano en el panel no lleva partida y no debe quedarse con las corridas
+     de otro renglón (2ª y 3ª revisión). Sin la columna (o con la lista suelta
+     {tubo: [pies]}), todas las corridas de ese tubo van JUNTAS contra el tubo entero. */
   function corridasPorTalla(est, filas, avisos) {
     let raw = est && est.corridas;
     if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch { raw = null; } }
@@ -9940,11 +9944,12 @@ function esFalloDeRed(err) {
       }
       const t = TALLAS.find(x => nom.startsWith(normTxt(x)));
       if (!t) continue;
-      const delItem = (filas.item || {})[nom] || { ft: 0, n: 0, conCodigo: false };
-      for (const g of grupos) {
-        if (!g.ls.length) continue;
-        // por partida; sin partida (lista suelta, o un estimador sin la columna codigo), el tubo entero
-        const porRen = g.cod !== null && delItem.conCodigo;
+      const delItem = (filas.item || {})[nom] || { ft: 0, n: 0 };
+      const porRen = !Array.isArray(v) && !!filas.conPartidas;
+      // por partida, cada grupo contra SU renglón; si no, todos los grupos juntos contra el tubo entero
+      const aValidar = porRen ? grupos.filter(g => g.ls.length)
+        : [{ cod: null, ls: [].concat(...grupos.map(g => g.ls)) }];
+      for (const g of aValidar) {
         const fila = porRen ? ((filas.ren || {})[nom + "\u0001" + g.cod] || { ft: 0, n: 0 }) : delItem;
         const suma = g.ls.reduce((s, x) => s + x, 0), donde = porRen ? ` de la partida ${g.cod}` : "";
         if (!(fila.ft > 0)) {
@@ -9988,12 +9993,17 @@ function esFalloDeRed(err) {
     const deRecetaCompleta = it => (it.deEnsamble && !it.sinLineales) || it.origen === "takeoff-receta";
     const hayReceta = {}, hayCorr = {}, hayTk = {}, ftCorrTalla = {}, filasCorr = {};
     const filasRen = {}, filasItem = {};   // el tubo de cada renglón (tubo + partida), para pegarle sus corridas
+    /* ¿El estimador guarda la partida de cada renglón? Si la columna codigo existe,
+       TODO renglón de la base la trae (aunque sea null, como los puestos a mano);
+       sin la columna no la trae ninguno. Las recetas del estimador no cuentan. */
+    const conPartidas = base.some(it => it && !it.deEnsamble && Object.prototype.hasOwnProperty.call(it, "codigo"));
     for (const it of base) {
       const k = normTxt(it.item), q = n(it.cantidad);
       if (deRecetaCompleta(it)) { hayReceta[k] = (hayReceta[k] || 0) + q; continue; }
       hayCorr[k] = (hayCorr[k] || 0) + q;
-      // lo que llegó de Planos en sus renglones (no de recetas del estimador ni puesto aquí a mano)
-      if (it.origen === "takeoff" && !it.deEnsamble) hayTk[k] = (hayTk[k] || 0) + q;
+      // lo que llegó de Planos en sus renglones (no de recetas del estimador ni puesto aquí a mano;
+      // con partidas, Planos siempre manda la suya: un takeoff de Bluebeam pegado aquí no la trae)
+      if (it.origen === "takeoff" && !it.deEnsamble && (!conPartidas || it.codigo)) hayTk[k] = (hayTk[k] || 0) + q;
       // el tubo donde caben las corridas: el que NO trae una receta completa
       if (ES_TUBERIA(k) && /EMT/.test(k)) {
         const t = TALLAS.find(x => k.startsWith(normTxt(x)));
@@ -10001,8 +10011,8 @@ function esFalloDeRed(err) {
         const cod = String(it.codigo || "");
         const fr = filasRen[k + "\u0001" + cod] || (filasRen[k + "\u0001" + cod] = { ft: 0, n: 0 });
         fr.ft += q; fr.n++;
-        const fi = filasItem[k] || (filasItem[k] = { ft: 0, n: 0, conCodigo: false });
-        fi.ft += q; fi.n++; if (cod) fi.conCodigo = true;
+        const fi = filasItem[k] || (filasItem[k] = { ft: 0, n: 0 });
+        fi.ft += q; fi.n++;
       }
     }
     /* Los conectores y grapas de las recetas COMPLETAS de luz que Planos abre en
@@ -10018,7 +10028,7 @@ function esFalloDeRed(err) {
       if (q > 0) { hayCorr[k] -= q; hayTk[k] -= q; hayReceta[k] = (hayReceta[k] || 0) + q; }
     }
     const avisosCorr = [];   // lo de las corridas va aparte de «reglas que no corrieron»
-    const corrTalla = corridasPorTalla(est, { ren: filasRen, item: filasItem }, avisosCorr);
+    const corrTalla = corridasPorTalla(est, { ren: filasRen, item: filasItem, conPartidas }, avisosCorr);
     const corrTodas = [].concat(...Object.values(corrTalla));
     const ftCorrTotal = Object.values(ftCorrTalla).reduce((s, v) => s + v, 0);
     const filasCorrTotal = Object.values(filasCorr).reduce((s, v) => s + v, 0);
