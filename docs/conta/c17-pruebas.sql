@@ -2,6 +2,9 @@
 -- c17-pruebas.sql — la Bandeja nueva se prueba a sí misma
 -- (c17-bandeja.sql). 22-nov-2026 (sexta vuelta y su segunda pasada, la 6b: 85 pruebas).
 -- 27-nov-2026 (C-F2, el monto escrito con un espacio dentro: 86 pruebas).
+-- 28-nov-2026 (C-F24, la 54: el permiso pendiente, un día de 2099 sin visitas
+--   ni horas, que la prueba busca sola: ya no depende de las visitas de la semana;
+--   y la 19, el siguiente cargo con su obra del día, en 2099, por lo mismo).
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -14,7 +17,8 @@
 -- CON QUÉ PRUEBA (todo inventado, y se deshace):
 --   · DOS OBRAS DE PRUEBA («B17 PRUEBA Obra A» y «B», ids b17-prueba-a/b),
 --     sus facturas (ids negativos, números «B17-…») y, para la obra del día,
---     horas con fecha del año 2099 (ningún día de verdad);
+--     horas con fecha del año 2099 (ningún día de verdad) y, para la 54,
+--     un cargo de un día de 2099 sin horas ni visitas (eventos);
 --   · MOVIMIENTOS DEL BANCO que entran como los trae Plaid, en nombre del
 --     dueño, a la cuenta del banco (1010), con descripciones «BDIECISIETE…»
 --     y montos raros (para que no casen con nada de verdad): un comercio de
@@ -84,7 +88,8 @@
 -- 18 ENTRA SOLO lo que llega después de ese comercio (un gasto sin obra); no
 --    un depósito, ni un Zelle, ni lo que pasa del tope, ni lo deshecho;
 -- 19 la obra del día: una sola obra con horas, esa; dos, se pregunta; y es
---    para PROPONER: un gasto de obra nunca entra solo;
+--    para PROPONER: un gasto de obra nunca entra solo (el siguiente cargo,
+--    un día de 2099: no depende de las horas ni las visitas de la semana);
 -- 20 apagado, nada entra solo; lo recordado se da de baja; solo el dueño
 --    cambia la configuración; el tope tiene tope;
 -- 21 la tarea sin pantalla: no está en la API, corre en nombre del dueño,
@@ -151,7 +156,8 @@
 -- (tercera vuelta: una prueba por cada arreglo de la segunda revisión; y la
 --  1, 6, 9, 10, 11, 14, 23, 24, 25, 34, 35, 36, 38, 40, 47 y 51, al día)
 -- 54 el ayuntamiento que cobra la luz y los permisos son dos contrapartes;
---    lo recordado no vale si el banco ahora dice otra cosa;
+--    lo recordado no vale si el banco ahora dice otra cosa (el permiso que
+--    pide la obra, un día sin visitas ni horas: con ellas la app la propone);
 -- 55 deshacer el pago a la cuadrilla: por la puerta de c10;
 -- 56 leer por partes (unidades, «faltan», {ids}) y los relojes de decidir un
 --    grupo, deshacer una tanda y la rutina, con su «sigue»;
@@ -1237,13 +1243,15 @@ end $$;
 -- 19. La obra del día.
 do $$
 declare
-  v_obt text; v_esp text; r jsonb; s1 jsonb; m1 uuid; v_real boolean; c_clave constant text := 'C:BDIECISIETE SUPPLY';
+  v_obt text; v_esp text; r jsonb; s1 jsonb; m1 uuid; c_clave constant text := 'C:BDIECISIETE SUPPLY';
   v_nom text := 'la obra del día: con horas de la cuadrilla en UNA sola obra ese día, esa obra; con dos, o sin ninguna, se pregunta. Y es una pista para PROPONER: un gasto de obra NUNCA entra solo (ni pidiendo «que entre solo»); el siguiente cargo de ese comercio se queda en la Bandeja con la obra del día ya propuesta';
   rec jsonb;
 begin
-  v_real := exists (select 1 from horas h where h.fecha = pg_temp.b17_d() and coalesce(h.horas, 0) > 0);
+  -- (C-F24) el siguiente cargo va el 8-ene-2099, con las horas de prueba de ese día en UNA obra: antes iba el día de los
+  -- movimientos de prueba, y con horas de verdad ese día y visitas (eventos) a una sola obra esos días, la app proponía la obra
+  -- de las visitas y la prueba esperaba que preguntara
   v_esp := 'una obra: b17-prueba-a | dos obras: se pregunta | ninguna: se pregunta | no entra solo | '
-           || case when v_real then 'se propone, y pregunta la obra' else 'se propone con la obra del día: b17-prueba-a' end;
+           'se propone con la obra del día: b17-prueba-a';
   if pg_temp.b17_omitir(19, v_nom, v_esp) then return; end if;
   begin
     perform pg_temp.b17_montar();
@@ -1251,10 +1259,10 @@ begin
     perform pg_temp.b17_hora(-1700012, '2099-01-05', 'b17-prueba-a', 3);
     perform pg_temp.b17_hora(-1700013, '2099-01-06', 'b17-prueba-a', 4);
     perform pg_temp.b17_hora(-1700014, '2099-01-06', 'b17-prueba-b', 4);
-    perform pg_temp.b17_hora(-1700015, pg_temp.b17_d(), 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1700015, '2099-01-08', 'b17-prueba-a', 6);
     perform pg_temp.b17_mov('B17-19A', -21.17, 'BDIECISIETE SUPPLY 55 OCALA FL');
     r := pg_temp.b17_grupo(c_clave, 'gasto', '{"cuenta":"5100","proyecto_id":"b17-prueba-b"}', '{"solo":true}');
-    m1 := pg_temp.b17_mov('B17-19B', -33.19, 'BDIECISIETE SUPPLY 55 OCALA FL');
+    m1 := pg_temp.b17_mov('B17-19B', -33.19, 'BDIECISIETE SUPPLY 55 OCALA FL', null, null, date '2099-01-08');
     s1 := pg_temp.b17_solo();
     rec := pg_temp.b17_rec(m1);
     perform pg_temp.b17_ser('dueno');
@@ -2888,16 +2896,35 @@ end $$;
 do $$
 declare
   v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; m6 uuid; m7 uuid; r1 jsonb; r5 jsonb; rec2 jsonb; rec7 jsonb; s jsonb; k1 text; k2 text;
-  v_nom text := 'EL AYUNTAMIENTO (o el condado) cobra cosas distintas con el mismo nombre: la luz y el agua, y los permisos de obra. Antes eran UNA contraparte: recordar la factura de la luz con «que lo siguiente entre solo» mandaba el siguiente permiso a «Luz, agua y servicios» sin un toque. Ahora la clave lleva qué cobra (SERVICIOS, PERMISOS): recordada la luz, el permiso pendiente se sigue proponiendo como permiso (pide la obra) y el que llega después no entra solo; la luz siguiente, sí. Y en un comercio corriente, lo recordado NO se aplica (ni entra solo) cuando la descripción de ahora sugiere otra cosa que la de entonces';
+  v_dia date;
+  v_nom text := 'EL AYUNTAMIENTO (o el condado) cobra cosas distintas con el mismo nombre: la luz y el agua, y los permisos de obra. Antes eran UNA contraparte: recordar la factura de la luz con «que lo siguiente entre solo» mandaba el siguiente permiso a «Luz, agua y servicios» sin un toque. Ahora la clave lleva qué cobra (SERVICIOS, PERMISOS): recordada la luz, el permiso pendiente se sigue proponiendo como permiso (pide la obra) y el que llega después no entra solo; la luz siguiente, sí. Y en un comercio corriente, lo recordado NO se aplica (ni entra solo) cuando la descripción de ahora sugiere otra cosa que la de entonces. (El permiso pendiente va un día sin visitas ni horas, que la prueba busca en 2099: con una visita o las horas en una sola obra esos días, la app propone esa obra, y está bien)';
   v_esp text := 'las claves: SERVICIOS y PERMISOS | recordada la luz (que entre sola) | el permiso pendiente: gasto 5400, pide la obra | '
                 'la rutina: entra la luz siguiente (6110) y el seguro siguiente (6200); el permiso y la pizza, no | '
                 'lo recordado no se aplica si el banco ahora dice otra cosa: 6350 por el nombre';
 begin
   if pg_temp.b17_omitir(54, v_nom, v_esp) then return; end if;
+  -- (C-F24) EL DÍA DEL PERMISO PENDIENTE: uno sin de dónde sacar la obra. La app propone la obra de un gasto de obra por las
+  -- horas de la cuadrilla de ese día (fn_bandeja_obra_del_dia) o por las visitas (eventos) de 3 días antes del banco a ese día
+  -- (c6, fn_banco_obra_de): con los días de verdad, la 54 dependía de las visitas de la semana (el 28-nov dio «NO»). Se busca,
+  -- en 2099 (como las horas de la 19: ningún día de verdad), el primer día sin horas ese día ni visitas en los 10 días antes
+  select min(g.d)::date into v_dia
+    from generate_series(date '2099-01-14', date '2099-12-31', interval '1 day') g(d)
+   where not exists (select 1 from horas h where h.fecha = g.d::date and coalesce(h.horas, 0) > 0);
+  if v_dia is not null and to_regclass('public.eventos') is not null then
+    execute 'select min(g.d)::date
+               from generate_series($1, date ''2099-12-31'', interval ''1 day'') g(d)
+              where not exists (select 1 from horas h where h.fecha = g.d::date and coalesce(h.horas, 0) > 0)
+                and not exists (select 1 from public.eventos e where e.fecha between g.d::date - 10 and g.d::date)'
+      into v_dia using v_dia;
+  end if;
+  if v_dia is null then
+    insert into _pruebas values (54, v_nom, v_esp, 'NO: no hay en 2099 un día sin horas ni visitas para el permiso pendiente', false);
+    return;
+  end if;
   begin
     perform pg_temp.b17_montar();
     m1 := pg_temp.b17_mov('B17-54A', -120.13, 'CITY OF BDIECISIETE UTILITIES 0001');
-    m2 := pg_temp.b17_mov('B17-54B', -350.17, 'CITY OF BDIECISIETE BLDG PERMIT 22');
+    m2 := pg_temp.b17_mov('B17-54B', -350.17, 'CITY OF BDIECISIETE BLDG PERMIT 22', null, null, v_dia);
     perform pg_temp.b17_ser('dueno');
     select fn_bandeja_contraparte(mb.desc_norm, mb.memo, mb.monto, mb.tipo_banco, mb.cheque)->>'clave' into k1 from movimientos_banco mb where mb.id = m1;
     select fn_bandeja_contraparte(mb.desc_norm, mb.memo, mb.monto, mb.tipo_banco, mb.cheque)->>'clave' into k2 from movimientos_banco mb where mb.id = m2;

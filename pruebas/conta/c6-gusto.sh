@@ -152,7 +152,9 @@ DUENO="$(ed -c "select id from perfiles where rol = 'dueno' and coalesce(activo,
 HOY="$(ed -c "select fn_fecha_miami(now())")"
 MES="$(ed -c "select p.periodo from periodos p where p.tipo = 'mes' and p.estado = 'abierto' and fn_fecha_miami(now()) between p.desde and p.hasta")"
 [ -n "$DUENO" ] && [ -n "$MES" ] || { echo "No hay un dueño, o el mes de hoy no está abierto: no hay dónde clasificar" >&2; exit 2; }
-if [ "$MARCA_BD" -lt "$MARCA_HOY" ]; then ANTES=si; else ANTES=no; fi
+# (ANTES: el banco de antes de la Fase 11c, 2026111401, la que mira este script. Desde C-F23, 28-nov, la marca de hoy es más
+# nueva: una base con el banco de la 11c ya no es «de antes» de lo que se prueba aquí)
+if [ "$MARCA_BD" -lt 2026111401 ]; then ANTES=si; else ANTES=no; fi
 echo "     el banco de la base: marca $MARCA_BD (la de hoy: $MARCA_HOY) · la nómina (c15): $HAY_C15 · patrón de «nomina»: $(ed -c "select patron from banco_descriptores where clave = 'nomina'")"
 if [ "$ANTES" = "no" ]; then
   # (la base nació con el banco de hoy: se pone el patrón de fábrica de antes, como está una base que nadie ajustó)

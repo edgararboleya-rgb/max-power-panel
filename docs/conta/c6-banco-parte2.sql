@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 2 (marca 2026111401).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 2 (marca 2026112801).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en dos pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -15,7 +15,7 @@
 set local lock_timeout = '500ms';
 
 -- LA GUARDA de la parte 2: la parte 1 de ESTA versión tiene que estar
--- pegada (su fn_banco_version() dice 2026111401). Si no, para aquí y no toca
+-- pegada (su fn_banco_version() dice 2026112801). Si no, para aquí y no toca
 -- nada (MX000).
 do $$
 declare
@@ -24,11 +24,11 @@ begin
   if to_regprocedure('public.fn_banco_version()') is not null then
     execute 'select public.fn_banco_version()' into v_ver;
   end if;
-  if v_ver is distinct from 2026111401 then
+  if v_ver is distinct from 2026112801 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 2 de 2) NO se aplicó, no se tocó nada: antes va la parte 1 de esta misma versión '
-                       '(marca 2026111401), y la base tiene %s. Pega c6-banco-parte1.sql y después esta; o el archivo '
+                       '(marca 2026112801), y la base tiene %s. Pega c6-banco-parte1.sql y después esta; o el archivo '
                        'entero, c6-banco.sql.',
                        case when v_ver is null then 'el banco sin pegar' else 'el banco de la marca ' || v_ver end);
   end if;

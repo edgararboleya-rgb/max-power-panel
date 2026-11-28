@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 2 (marca 2026111401).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 2 (marca 2026112801).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en dos pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -214,7 +214,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026111401::bigint $$;
+as $$ select 2026112801::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -1882,6 +1882,9 @@ revoke execute on function public.fn_banco_monto(text, text) from public, anon, 
 -- todo lo que se teclea: la conciliación, la apertura, los préstamos, los
 -- prepagados, el journal de la nómina y los lotes a mano o en CSV (antes
 -- un lote rechazaba «54,172.37», que fn_conciliar sí aceptaba).
+-- (C-F23, 28-nov: ver «C-F23», arriba) Como fn_bandeja_monto_escrito (c17),
+-- con signo: un blanco dentro («6 50») o una coma que no es de miles
+-- («6,50») no se lee (MX005, y dice cómo escribirlo).
 create or replace function public.fn_banco_saldo_texto(p text, p_que text)
 returns numeric
 language plpgsql
@@ -1889,15 +1892,25 @@ immutable
 set search_path = public, pg_temp
 as $$
 declare
-  v text := replace(replace(coalesce(fn_banco_limpio(p), ''), '$', ''), ' ', '');
+  v text := regexp_replace(regexp_replace(btrim(regexp_replace(coalesce(p, ''),
+              '[\u0009-\u000D\u0085\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]', ' ', 'g')),
+              '^([+-]?) *[$] *', '\1'), ' *[$]$', '');
 begin
   if v = '' then
     return null;   -- no vino: quien llama decide si hacía falta
   end if;
-  if v ~ '^[+-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?$' then
-    v := replace(v, ',', '');
+  if position(' ' in v) > 0 then
+    raise exception using errcode = 'MX005',
+      message = format('%s: «%s» lleva un espacio dentro (puede ser uno que no se ve, si se copió) y así no es un monto; escríbelo '
+                       'sin espacios, como 25000.00 o 25,000.00.', p_que, p);
   end if;
-  return fn_banco_monto(v, p_que);
+  if position(',' in v) > 0 and v !~ '^[+-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?$' then
+    raise exception using errcode = 'MX005',
+      message = format('%s: «%s» lleva una coma que no es de miles; escríbelo con punto%s.', p_que, p,
+                       case when v ~ '^[+-]?[0-9]+,[0-9]{1,2}$' then ': ' || replace(v, ',', '.')
+                            else ', como 6.50 (la coma, solo para los miles: 25,000.00)' end);
+  end if;
+  return fn_banco_monto(replace(v, ',', ''), p_que);
 end $$;
 revoke execute on function public.fn_banco_saldo_texto(text, text) from public, anon, authenticated, service_role;
 
@@ -10028,6 +10041,6 @@ grant  execute on function public.fn_banco_casar_todo(text, date) to authenticat
 
 
 -- (Fin de la parte 1 de 2.)
-select 'c6 · parte 1 de 2' as control, public.fn_banco_version() = 2026111401 as ok,
-       to_jsonb('Pegada la parte 1 de c6-banco.sql (marca 2026111401). Ahora pega c6-banco-parte2.sql: hasta entonces el banco '
+select 'c6 · parte 1 de 2' as control, public.fn_banco_version() = 2026112801 as ok,
+       to_jsonb('Pegada la parte 1 de c6-banco.sql (marca 2026112801). Ahora pega c6-banco-parte2.sql: hasta entonces el banco '
                 'está a medias y su control lo dice en rojo.'::text) as detalle;

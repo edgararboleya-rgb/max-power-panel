@@ -254,6 +254,17 @@
 -- banco de los QFX de prueba y el ID de empresa del cargo de una tarjeta
 -- pasan a inventados («ZZ…»): ninguna prueba los miraba.
 --
+-- C-F23 (28-nov-2026; piden la marca 2026112801): EL SALDO ESCRITO CON UN
+-- ESPACIO O CON COMA DECIMAL, la 170. fn_banco_saldo_texto (el saldo del
+-- statement de Conciliar, la apertura, los préstamos, los prepagados, el
+-- journal de la nómina y los lotes) lee como la Bandeja desde C-F2: un
+-- blanco dentro («6 50», «25 000.00») o una coma que no es de miles
+-- («6,50») no se lee (MX005) y dice cómo escribirlo; lo demás, como antes.
+-- La tabla de lo que lee y lo que no (pg_temp.c6_saldo_lee), y los que la
+-- llaman: Conciliar, un lote a mano y uno en CSV (releído por
+-- fn_banco_verificar), un préstamo, una póliza y el journal. Con el c6
+-- anterior (2026111401) falla: la tabla dice lo que entonces se leía.
+--
 -- LA RONDA 4d (3-oct; piden la marca 2026100303): de la 154 a la 161. La
 -- 154 es EL CONTROL (el cuadre 59 de fn_banco_control, «el otro lado de
 -- cada casado», su fila en fn_banco_verificar y el freno de
@@ -304,11 +315,12 @@ begin
   -- (Estas pruebas son las de ESTA versión del banco: con una c6-banco.sql
   -- anterior pegada, sus pruebas nuevas saldrían en rojo por lo que falta,
   -- no por un fallo del libro.)
-  if public.fn_banco_version() < 2026111401 then
+  if public.fn_banco_version() < 2026112801 then
     raise exception using
       errcode = 'MX000',
-      message = format('c6-pruebas NO se corrió: la c6-banco.sql pegada es anterior (marca %s; estas pruebas piden 2026111401 o '
-                       'más). Vuelve a pegar la c6-banco.sql de esta entrega (entera, o sus dos partes).', public.fn_banco_version());
+      message = format('c6-pruebas NO se corrió: la c6-banco.sql pegada es anterior (marca %s; estas pruebas piden 2026112801 o '
+                       'más). Vuelve a pegar la c6-banco.sql de esta entrega (entera, o sus dos partes), o el arreglo '
+                       'docs/conta/arreglos/2026-11-28-saldo-texto.sql.', public.fn_banco_version());
   end if;
 end $$;
 
@@ -1019,6 +1031,31 @@ begin
   end;
 end $$;
 revoke execute on function pg_temp.c6_pulsar(jsonb) from public, anon, authenticated, service_role;
+
+-- (C-F23) LO QUE LEE fn_banco_saldo_texto de un texto: el número, «nulo»,
+-- o por qué no: «espacio» (un blanco dentro, y dice que se escriba sin
+-- espacios), «coma:<lo que dice que se escriba>» o «coma» (una coma que no
+-- es de miles, y dice que con punto), «no_es» (no es un monto) o
+-- «decimales» (más de dos, como siempre); otro error, tal cual. La 170.
+create or replace function pg_temp.c6_saldo_lee(p text) returns text
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  return coalesce(fn_banco_saldo_texto(p, 'C6')::text, 'nulo');
+exception
+  when sqlstate 'MX005' then
+    return case when strpos(sqlerrm, format('C6: «%s» lleva un espacio dentro', p)) = 1
+                     and sqlerrm like '%; escríbelo sin espacios, como 25000.00 o 25,000.00.' then 'espacio'
+                when strpos(sqlerrm, format('C6: «%s» lleva una coma que no es de miles; escríbelo con punto', p)) = 1
+                then 'coma' || coalesce(':' || substring(sqlerrm from 'escríbelo con punto: (.*)\.$'), '')
+                when sqlerrm like 'C6: «%» no es un monto.' then 'no_es'
+                when sqlerrm like 'C6: % trae más de dos decimales; el libro va en centavos.' then 'decimales'
+                else 'MX005 ' || sqlerrm end;
+  when others then
+    return sqlstate || ' ' || sqlerrm;
+end $$;
+revoke execute on function pg_temp.c6_saldo_lee(text) from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------
 -- Preparación: solo lee. Lo que usan todas las pruebas, en ajustes de la
@@ -11707,6 +11744,188 @@ begin
   execute 'reset role';
   perform pg_temp.c6_como(null);
   insert into _pruebas values (169, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 170. EL SALDO ESCRITO CON UN ESPACIO O CON COMA DECIMAL (C-F23, 28-nov).
+--      fn_banco_saldo_texto, el lector de lo que se escribe (el saldo del
+--      statement en Conciliar, la apertura, los préstamos, los prepagados,
+--      el journal de la nómina y los lotes a mano o en CSV), quitaba todos
+--      los espacios y todos los «$»: «25 000.00» se leía 25000.00 y «6 50»,
+--      650.00, sin avisar; y «6,50» entraba como 6.50 (la coma decimal de
+--      fn_banco_monto, la de los archivos). Ahora se lee como un monto de la
+--      Bandeja (C-F2), con su signo. (1) LA TABLA: un blanco dentro (un
+--      espacio, un tabulador, U+00A0, U+2007, U+202F o uno de ancho cero)
+--      no se lee y dice que se escriba sin espacios; una coma que no es de
+--      miles no se lee y dice que con punto (con el número, si es la coma
+--      decimal sola: «6,50» → «6.50»); los blancos de los extremos y los
+--      pegados al «$», el «$» delante o detrás (también con el signo), la
+--      coma de miles y lo vacío, como antes (ahora también con U+00A0 en
+--      los extremos, que antes no se leía); un «$» en medio ya no se quita
+--      («6$50» era 650.00). (2) LOS QUE LA LLAMAN: Conciliar con «25 000.00»
+--      o «6,50» no concilia nada y lo dice; con « $25,000.00 », sí, y guarda
+--      25000.00. Un lote a mano con un monto «-6 50» o un saldo «6,50» no
+--      entra; uno en CSV con «-1,029.33» y «$54,172.37», sí, y la revisión
+--      que relee cada lote guardado (fn_banco_verificar) da lo mismo. Un
+--      préstamo con el principal «48 000.00», una póliza con el monto
+--      «4800,00» y una línea del journal de la nómina con «3 500.00» no
+--      entran, y dicen cuál. Con el c6 anterior la tabla sale en rojo (lo
+--      que se leía: «6 50» → 650.00, «6,50» → 6.50…), y Conciliar, el lote,
+--      el préstamo, la póliza y el journal entraban.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'tabla=bien | conciliar: espacio=MX005:dice_sin_espacios coma=MX005:dice_con_punto_6.50 nada=0 bien=25000.00 | '
+                'lote: espacio=MX005:fila_1 coma=MX005:el_saldo nada=0 bien=-1029.33/54172.37 releido=t | '
+                'prestamo=MX005:el_principal poliza=MX005:el_monto journal=MX005:linea_1';
+  v_nom text := 'un saldo o un monto escrito con un espacio dentro («6 50», «25 000.00») o con coma decimal («6,50») no se lee, y dice '
+                'cómo escribirlo; la coma de miles, el «$» y los blancos de los extremos, como antes';
+  v_tab text;
+  v_x   text;
+  v_c   jsonb;
+  v_m   uuid;
+  v_n   bigint;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (170, v_nom, v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- (1) la tabla: lo que se esperaba de cada texto y no salió (nada, si lee bien)
+    select coalesce(string_agg(format('%s → %s (y es %s)', t.que, pg_temp.c6_saldo_lee(t.x), t.e), '; ' order by t.k), '') into v_tab
+      from (values
+        -- un blanco DENTRO del número: no se lee
+        (1, '«6 50»', '6 50', 'espacio'), (2, '«25 000.00»', '25 000.00', 'espacio'), (3, '«-6 50»', '-6 50', 'espacio'),
+        (4, '«- 6.50»', '- 6.50', 'espacio'), (5, '«$6 50»', '$6 50', 'espacio'), (6, '«6 50 $»', '6 50 $', 'espacio'),
+        (7, '«1, 000.00»', '1, 000.00', 'espacio'), (8, '«6 ,50»', '6 ,50', 'espacio'),
+        (9, '6 + tabulador + 50', '6' || chr(9) || '50', 'espacio'), (10, '6 + U+00A0 + 50', '6' || chr(160) || '50', 'espacio'),
+        (11, '6 + U+2007 + 50', '6' || chr(8199) || '50', 'espacio'), (12, '6 + U+202F + 50', '6' || chr(8239) || '50', 'espacio'),
+        (13, '6 + U+200B + 50', '6' || chr(8203) || '50', 'espacio'), (14, '6 + U+FEFF + 50', '6' || chr(65279) || '50', 'espacio'),
+        -- una coma que NO es de miles: no se lee, se pide con punto (con el número, si es la coma decimal sola)
+        (20, '«6,50»', '6,50', 'coma:6.50'), (21, '«61,37»', '61,37', 'coma:61.37'), (22, '«6,5»', '6,5', 'coma:6.5'),
+        (23, '«1,00»', '1,00', 'coma:1.00'), (24, '«-6,50»', '-6,50', 'coma:-6.50'), (25, '«$ 6,50»', '$ 6,50', 'coma:6.50'),
+        (26, '«1.000,50»', '1.000,50', 'coma'), (27, '«12,34,56»', '12,34,56', 'coma'), (28, '«,50»', ',50', 'coma'),
+        -- lo que se leía y se sigue leyendo
+        (40, '«25,000.00»', '25,000.00', '25000.00'), (41, '«-1,029.33»', '-1,029.33', '-1029.33'),
+        (42, '«$54,172.37»', '$54,172.37', '54172.37'), (43, '«-1234.5»', '-1234.5', '-1234.50'), (44, '«1000»', '1000', '1000.00'),
+        (45, '«  25000.00  »', '  25000.00  ', '25000.00'), (46, '«$ 25,000.00»', '$ 25,000.00', '25000.00'),
+        (47, '«25,000.00 $»', '25,000.00 $', '25000.00'), (48, '«-$1,029.33»', '-$1,029.33', '-1029.33'),
+        (49, '«$-1,029.33»', '$-1,029.33', '-1029.33'), (50, '«- $1,029.33»', '- $1,029.33', '-1029.33'),
+        (51, '«+1,000.00»', '+1,000.00', '1000.00'), (52, '«1,000,000.00»', '1,000,000.00', '1000000.00'), (53, '«0»', '0', '0.00'),
+        (54, 'tabulador + 61.37 + salto', chr(9) || '61.37' || chr(10), '61.37'),
+        -- (los blancos de Unicode en los extremos: antes no se quitaban, y no se leía)
+        (55, 'U+00A0 + 25000.00 + U+00A0', chr(160) || '25000.00' || chr(160), '25000.00'),
+        (56, 'U+200B + 61.37 + U+FEFF', chr(8203) || '61.37' || chr(65279), '61.37'),
+        (57, '$ + U+00A0 + 54,172.37', '$' || chr(160) || '54,172.37', '54172.37'),
+        -- nada escrito: nulo (quien llama decide si hacía falta)
+        (60, 'vacío', '', 'nulo'), (61, 'solo espacios', '   ', 'nulo'), (62, 'solo «$»', '$', 'nulo'), (63, 'nulo', null, 'nulo'),
+        (64, 'solo U+00A0', chr(160), 'nulo'),
+        -- no es un monto: un «$» en medio ya no se quita (antes «6$50» se leía 650.00), ni lo que no se ve y no es un blanco (una
+        -- marca de dirección: U+202E delante de «05.6» lo enseña como «6.50»)
+        (70, '«6$50»', '6$50', 'no_es'), (71, 'dos «$» delante de 54.10', '$' || '$54.10', 'no_es'),
+        (72, 'U+202E + 05.6', chr(8238) || '05.6', 'no_es'),
+        (73, '«1e2»', '1e2', 'no_es'), (74, '«(25.00)»', '(25.00)', 'no_es'),
+        -- más de dos decimales, como siempre
+        (80, '«25,000.123»', '25,000.123', 'decimales')) as t(k, que, x, e)
+     where pg_temp.c6_saldo_lee(t.x) is distinct from t.e;
+    v_obt := 'tabla=' || case when v_tab = '' then 'bien' else 'NO LEE BIEN: ' || left(v_tab, 900) end;
+    -- (2) Conciliar, como lo manda la app (el texto tal cual, sin los blancos de los extremos)
+    v_n := (select count(*) from conciliaciones where cuenta = '1098');
+    begin
+      perform fn_conciliar('1098', d + 9, '25 000.00');
+      v_x := 'entró';
+    exception when others then
+      v_x := sqlstate || ':' || case when strpos(sqlerrm, 'El saldo del statement: «25 000.00» lleva un espacio dentro') = 1
+                                          and sqlerrm like '%escríbelo sin espacios%' then 'dice_sin_espacios'
+                                     else left(sqlerrm, 150) end;
+    end;
+    v_obt := v_obt || ' | conciliar: espacio=' || v_x;
+    begin
+      perform fn_conciliar('1098', d + 9, '6,50');
+      v_x := 'entró';
+    exception when others then
+      v_x := sqlstate || ':' || case when sqlerrm = 'El saldo del statement: «6,50» lleva una coma que no es de miles; escríbelo con punto: 6.50.'
+                                     then 'dice_con_punto_6.50' else left(sqlerrm, 150) end;
+    end;
+    v_obt := v_obt || ' coma=' || v_x || ' nada=' || ((select count(*) from conciliaciones where cuenta = '1098') - v_n);
+    v_c := fn_conciliar('1098', d + 9, ' $25,000.00 ');
+    v_obt := v_obt || ' bien=' || coalesce((select c.saldo_statement::text from conciliaciones c where c.id = (v_c->>'conciliacion')::uuid),
+                                           'sin conciliación');
+    -- (3) un lote a mano con un monto o un saldo así no entra; uno en CSV con la coma de miles, sí, y releído da lo mismo
+    v_n := (select count(*) from archivos_banco);
+    begin
+      perform fn_banco_importar_filas(jsonb_build_object('origen', 'mano', 'cuenta', '1098', 'nombre', 'c6-pruebas 170 espacio',
+                'filas', jsonb_build_array(jsonb_build_object('id', 'C6SX1', 'fecha', (d + 3)::text, 'monto', '-6 50',
+                                                              'descripcion', 'C6 CARGO 170'))));
+      v_x := 'entró';
+    exception when others then
+      v_x := sqlstate || ':' || case when strpos(sqlerrm, 'Fila 1: monto: «-6 50» lleva un espacio dentro') = 1 then 'fila_1'
+                                     else left(sqlerrm, 150) end;
+    end;
+    v_obt := v_obt || ' | lote: espacio=' || v_x;
+    begin
+      perform fn_banco_importar_filas(jsonb_build_object('origen', 'mano', 'cuenta', '1098', 'nombre', 'c6-pruebas 170 coma',
+                'saldo', '6,50', 'saldo_al', (d + 8)::text,
+                'filas', jsonb_build_array(jsonb_build_object('id', 'C6SX2', 'fecha', (d + 3)::text, 'monto', '-6.50',
+                                                              'descripcion', 'C6 CARGO 170'))));
+      v_x := 'entró';
+    exception when others then
+      v_x := sqlstate || ':' || case when sqlerrm = 'El saldo del lote: «6,50» lleva una coma que no es de miles; escríbelo con punto: 6.50.'
+                                     then 'el_saldo' else left(sqlerrm, 150) end;
+    end;
+    v_obt := v_obt || ' coma=' || v_x || ' nada=' || ((select count(*) from archivos_banco) - v_n);
+    v_c := fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '1098', 'nombre', 'c6-pruebas 170 miles.csv',
+             'saldo', '$54,172.37', 'saldo_al', (d + 8)::text,
+             'filas', jsonb_build_array(jsonb_build_object('id', 'C6SX3', 'fecha', (d + 5)::text, 'monto', '-1,029.33',
+                                                           'descripcion', 'C6 CHECK 2170'))));
+    v_obt := v_obt || format(' bien=%s/%s releido=%s', (select m.monto from movimientos_banco m where m.id = pg_temp.c6_mov('1098', 'C6SX3')),
+                             (select a.saldo from archivos_banco a where a.id = (v_c->>'archivo')::uuid),
+                             coalesce((select case when v.ok then 't' else 'f: ' || left(v.detalle::text, 150) end
+                                         from fn_banco_verificar(array['1098']) v where v.control = 'archivos, leídos otra vez fila por fila'),
+                                      'sin la fila'));
+    -- (4) un préstamo, una póliza y una línea del journal de la nómina
+    begin
+      perform fn_prestamo_guardar(jsonb_build_object('prestamista', 'C6 PRUEBAS PRESTAMISTA', 'descripcion', 'c6-pruebas 170', 'principal',
+                '48 000.00', 'tasa_anual', '6.99', 'cuota', '950.00', 'primer_pago', (d + 21)::text, 'saldo_inicial', '41,250.00',
+                'saldo_inicial_al', (d - 1)::text, 'plazo_meses', '60', 'cuenta_banco', '1098'));
+      v_x := 'entró';
+    exception when others then
+      v_x := sqlstate || ':' || case when strpos(sqlerrm, 'El principal: «48 000.00» lleva un espacio dentro') = 1 then 'el_principal'
+                                     else left(sqlerrm, 150) end;
+    end;
+    v_obt := v_obt || ' | prestamo=' || v_x;
+    begin
+      perform fn_prepagado_guardar(jsonb_build_object('descripcion', 'c6-pruebas 170', 'tipo', 'seguro', 'cuenta_gasto', '6200',
+                'monto', '4800,00', 'desde', d::text, 'hasta', (d + 364)::text));
+      v_x := 'entró';
+    exception when others then
+      v_x := sqlstate || ':' || case when sqlerrm = 'El monto: «4800,00» lleva una coma que no es de miles; escríbelo con punto: 4800.00.'
+                                     then 'el_monto' else left(sqlerrm, 150) end;
+    end;
+    v_obt := v_obt || ' poliza=' || v_x;
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 20, -4000.00, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 15, 'monto', '-4000.00', 'id', 'C6SX4', 'nombre', 'ZZ PAYROLL C6 170'))),
+              '1098', 'c6-pruebas-170-nomina.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m := pg_temp.c6_mov('1098', 'C6SX4');
+    begin
+      perform fn_banco_nomina(v_m, jsonb_build_array(
+                jsonb_build_object('cuenta', '5000', 'monto', '3 500.00', 'proyecto_id', current_setting('mx6.obra'), 'memo', 'Sueldos'),
+                jsonb_build_object('cuenta', '5015', 'monto', '500.00', 'memo', 'Impuestos patronales')), 'c6-pruebas: la 170');
+      v_x := 'entró';
+    exception when others then
+      v_x := sqlstate || ':' || case when strpos(sqlerrm, 'Línea 1: el monto: «3 500.00» lleva un espacio dentro') = 1 then 'linea_1'
+                                     else left(sqlerrm, 150) end;
+    end;
+    v_obt := v_obt || ' journal=' || v_x;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (170, v_nom, v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 

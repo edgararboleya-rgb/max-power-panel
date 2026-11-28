@@ -10,11 +10,13 @@
 -- ESTA MISMA ENTREGA (sus marcas: c2 2026100201, c3 2026092601 y c4
 -- 2026100901; ver «CAMBIOS A c2, c3 Y c4», abajo: en la ronda 4 cambiaron
 -- c2 y c4, y en la ronda 5 c4 —la 2540 corriente—; se pegan ANTES que este,
--- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026111401
--- (fn_banco_version; la del 14-nov-2026, la Fase 11c: «GUSTO» como palabra
--- entera también en los débitos, ver «LA FASE 11c», abajo. La anterior,
--- 2026111301, la del 13-nov, la Fase 11b: la costura con la nómina de c15,
--- ver «LA FASE 11b»; y antes, 2026100901, la ronda 5).
+-- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026112801
+-- (fn_banco_version; la del 28-nov-2026, C-F23: un saldo escrito con un
+-- espacio dentro o con coma decimal ya no se lee, ver «C-F23», abajo. La
+-- anterior, 2026111401, la del 14-nov, la Fase 11c: «GUSTO» como palabra
+-- entera también en los débitos, ver «LA FASE 11c»; antes, 2026111301, la
+-- del 13-nov, la Fase 11b: la costura con la nómina de c15, ver «LA FASE
+-- 11b»; y antes, 2026100901, la ronda 5).
 -- Si falta alguno o es anterior, para con MX000 y dice qué volver
 -- a pegar, sin tocar nada. Se puede volver a pegar encima de sí mismo las
 -- veces que haga falta: no duplica nada, no pisa lo que Edgar ajustó (un
@@ -118,7 +120,8 @@
 --       "…", "descripcion": "…", "memo": "…", "tipo": "…", "cheque": "…",
 --       "pendiente": false}]}. Solo las posteadas: una pendiente no entra
 --       nunca (cuenta en filas_fuera). Los montos y el saldo, con coma de
---       miles o sin ella («-1,029.33»).
+--       miles o sin ella («-1,029.33»); con un blanco dentro o con coma
+--       decimal («6 50», «6,50») no se leen: MX005 (C-F23).
 --   CASAR
 --   fn_banco_casar(p_movimiento uuid)            uno
 --   fn_banco_casar_todo(p_cuenta text default null, p_desde date default null)
@@ -1675,6 +1678,88 @@
 --   nuevo de esas secciones lleva comentarios cortos, y lo largo está aquí,
 --   en la cabecera, que no va en las partes.
 --
+-- C-F23 (28-nov-2026; marca 2026112801): EL SALDO ESCRITO CON UN ESPACIO O
+-- CON COMA DECIMAL. Lo dejó abierto la revisión de C-F2 (27-nov), que
+-- arregló lo mismo en la Bandeja (c17, fn_bandeja_monto_escrito, marca
+-- 2026112204). fn_banco_saldo_texto (2), el lector de un saldo o un monto
+-- escrito, quitaba TODOS los espacios y todos los «$» de donde estuvieran
+-- antes de leer: en Conciliar, «Saldo final del statement» = «25 000.00»
+-- se leía 25000.00 y «6 50», 650.00, sin avisar; «6$50», también 650.00.
+-- Y lo que quedaba lo leía fn_banco_monto, que acepta la coma decimal de
+-- algunos bancos en un archivo («-12,34»): «6,50» entraba como 6.50. Con
+-- un espacio de no separación (U+00A0) dentro sí decía que no era un
+-- monto, pero tampoco lo quitaba de los extremos (lo que se copia de una
+-- página web lo trae): « 25000.00 » con U+00A0 no se leía. No registraba
+-- nada mal (el saldo del statement no postea), pero enseñaba una
+-- diferencia que no era. Lo que cambia, y nada más (ninguna tabla, vista,
+-- permiso ni texto de la Bandeja; nada de lo guardado cambia de cifra):
+--   · LA MISMA LECTURA QUE LA BANDEJA, con signo («-1,029.33»; la Bandeja
+--     no lo admite): de dentro del número NO SE QUITA NADA salvo las comas
+--     de miles; se quitan solo los blancos de los extremos y un «$» delante
+--     (antes o después del signo: «-$1,029.33», «$-1,029.33») o detrás, con
+--     los blancos pegados a él («$ 54,172.37», «- $5.00»). Blanco es lo
+--     mismo que en c17, escrito por su código (un espacio, un tabulador, un
+--     salto de línea, U+00A0, U+2007, U+202F, los demás espacios de Unicode
+--     y los de ancho cero, U+200B, U+200C, U+200D, U+2060, U+FEFF): lo que
+--     [[:space:]] toma por blanco depende de cómo se creó la base. Siguen
+--     valiendo «25,000.00», «-1,029.33», «$54,172.37», «-1234.5», «1000»,
+--     los blancos de los extremos, y lo vacío (o solo «$»), que es nulo:
+--     quien llama decide si hacía falta. NO SE LEE, MX005 con lo que llamó
+--     (p_que) y lo escrito: un blanco dentro («6 50», «25 000.00», «- 5.00»,
+--     «6» U+00A0 «50»): «… lleva un espacio dentro (puede ser uno que no se
+--     ve, si se copió) y así no es un monto; escríbelo sin espacios, como
+--     25000.00 o 25,000.00.»; una coma que no es de miles («6,50», «6,5»,
+--     «1,00», «1.000,50», «12,34,56»): «… lleva una coma que no es de
+--     miles; escríbelo con punto: 6.50.» (con el número de Edgar cuando es
+--     la coma decimal sola; si no, «con punto, como 6.50 (la coma, solo
+--     para los miles: 25,000.00)»). Un «$» en medio («6$50») ya no se quita:
+--     no es un monto. Lo demás sigue como estaba: más de dos decimales o
+--     fuera de rango lo dice fn_banco_monto, igual que antes. c6 no llama a
+--     la función de c17 (se pega antes que ella): la lectura va escrita
+--     aquí, la misma.
+--   · QUIÉN LA LLAMA, mirado uno por uno (y qué texto le llega):
+--     fn_conciliar (el saldo del statement: lo único que la app manda
+--     escrito por Edgar, en Conciliar y en «Cambiar el saldo del
+--     statement»; conta.js solo le quita los blancos de los extremos, así
+--     que con esto basta y la app no cambia); y desde el SQL Editor,
+--     fn_conciliacion_apertura (el saldo y las partidas), fn_prestamo_guardar
+--     (principal, cuota, saldo inicial; la tasa tiene su propia lectura y
+--     sigue aceptando «6,99», un por ciento), fn_prestamo_cuota (p_monto: los
+--     botones de la app no lo mandan; con el movimiento, solo se compara con
+--     lo que cobró el banco), fn_prepagado_guardar (monto, saldo al corte,
+--     lo devuelto) y fn_banco_nomina (el journal del proveedor anterior).
+--     Y los LOTES de fn_banco_importar_filas: el monto de cada fila y el
+--     saldo del lote. De Plaid llegan como los escribe su función de borde
+--     (supabase/functions/plaid: toFixed(2), «-12.34»: nunca una coma ni un
+--     espacio); los de CSV y a mano los arma quien los sube (la app no lee
+--     CSV del banco: los que se subieron se armaron de los exports del
+--     banco, con montos sin comas). fn_banco_verificar RELEE cada lote
+--     guardado con esta misma función: en producción (28-nov, solo
+--     lectura) ningún «monto», «saldo», «plaid_monto» ni «plaid_saldo»
+--     guardado lleva un blanco dentro ni una coma, así que la relectura da
+--     lo mismo. Los archivos OFX/QFX no pasan por aquí (TRNAMT y BALAMT
+--     los lee fn_banco_monto, que no cambia: el formato admite la coma
+--     decimal).
+--   · LA MARCA SUBE a 2026112801: como en cada pegado con marca nueva, lo
+--     pendiente de la Bandeja se propone otra vez en el primer «Casar» (la
+--     marca va en la firma de cada propuesta: 153); lo que se propone no
+--     cambia. Y la guarda de la parte 2 pide la parte 1 de esta marca.
+--   Encima de producción (c6 2026111401): este archivo (entero o sus dos
+--   partes), o solo docs/conta/arreglos/2026-11-28-saldo-texto.sql (la
+--   función, la marca y el sello de las huellas del banco: lo mismo que deja
+--   este archivo, sin volver a pegarlo entero). Pruebas: la 170 de
+--   c6-pruebas.sql, que pide esta marca (la tabla de lo que se lee y lo que
+--   no, y los que la llaman: el saldo de Conciliar, un lote a mano y uno en
+--   CSV releído por fn_banco_verificar, el principal de un préstamo, el
+--   monto de una póliza y una línea del journal). Con el c6 anterior falla:
+--   la tabla dice lo que entonces se leía («6 50» → 650.00, «25 000.00» →
+--   25000.00, «6,50» → 6.50…), y todo eso entraba.
+--   LAS PARTES (pruebas/conta/partir-c6.py): el corte sigue al empezar la
+--   sección 5; la parte 1 mide 648,929 bytes y la parte 2, 608,510 (tope:
+--   650,000). La parte 1 queda a 1,071 bytes del tope (antes, a 2,115): el
+--   comentario de la función, corto, y lo largo aquí. El próximo cambio de
+--   más de 1 KB en las secciones 0 a 4 ya no cabe (C-F21).
+--
 -- EL TIEMPO (banco de pruebas, pruebas/conta/c6-volumen.sh, 27-sep, con
 -- la ronda 3: el libro de c4-volumen, 10.333 asientos, con 2026 ya
 -- cerrado —así lo deja: las pruebas corren en enero de 2027—, y 12 meses
@@ -1930,7 +2015,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026111401::bigint $$;
+as $$ select 2026112801::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -3598,6 +3683,9 @@ revoke execute on function public.fn_banco_monto(text, text) from public, anon, 
 -- todo lo que se teclea: la conciliación, la apertura, los préstamos, los
 -- prepagados, el journal de la nómina y los lotes a mano o en CSV (antes
 -- un lote rechazaba «54,172.37», que fn_conciliar sí aceptaba).
+-- (C-F23, 28-nov: ver «C-F23», arriba) Como fn_bandeja_monto_escrito (c17),
+-- con signo: un blanco dentro («6 50») o una coma que no es de miles
+-- («6,50») no se lee (MX005, y dice cómo escribirlo).
 create or replace function public.fn_banco_saldo_texto(p text, p_que text)
 returns numeric
 language plpgsql
@@ -3605,15 +3693,25 @@ immutable
 set search_path = public, pg_temp
 as $$
 declare
-  v text := replace(replace(coalesce(fn_banco_limpio(p), ''), '$', ''), ' ', '');
+  v text := regexp_replace(regexp_replace(btrim(regexp_replace(coalesce(p, ''),
+              '[\u0009-\u000D\u0085\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]', ' ', 'g')),
+              '^([+-]?) *[$] *', '\1'), ' *[$]$', '');
 begin
   if v = '' then
     return null;   -- no vino: quien llama decide si hacía falta
   end if;
-  if v ~ '^[+-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?$' then
-    v := replace(v, ',', '');
+  if position(' ' in v) > 0 then
+    raise exception using errcode = 'MX005',
+      message = format('%s: «%s» lleva un espacio dentro (puede ser uno que no se ve, si se copió) y así no es un monto; escríbelo '
+                       'sin espacios, como 25000.00 o 25,000.00.', p_que, p);
   end if;
-  return fn_banco_monto(v, p_que);
+  if position(',' in v) > 0 and v !~ '^[+-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?$' then
+    raise exception using errcode = 'MX005',
+      message = format('%s: «%s» lleva una coma que no es de miles; escríbelo con punto%s.', p_que, p,
+                       case when v ~ '^[+-]?[0-9]+,[0-9]{1,2}$' then ': ' || replace(v, ',', '.')
+                            else ', como 6.50 (la coma, solo para los miles: 25,000.00)' end);
+  end if;
+  return fn_banco_monto(replace(v, ',', ''), p_que);
 end $$;
 revoke execute on function public.fn_banco_saldo_texto(text, text) from public, anon, authenticated, service_role;
 
