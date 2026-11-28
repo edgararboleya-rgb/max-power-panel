@@ -9911,18 +9911,23 @@ function esFalloDeRed(err) {
          mano en pies) sigue con la regla por pie, descontando lo de esas recetas.
      Sin corridas (estimados viejos, hechos a mano), todo sigue igual que antes. */
   // NEC 358.30(A): a ≤ 3 ft de cada punta y cada `cada` ft como mucho
-  const strapsCorrida = (L, cada) => Math.max(2, Math.ceil(Math.max(0, L - 6) / cada) + 1);
+  // (el -1e-9: 16.67 ft / 8.33 da 2.0000000001 por la coma flotante y no debe sacar un strap de más)
+  const strapsCorrida = (L, cada) => Math.max(2, Math.ceil(Math.max(0, L - 6) / cada - 1e-9) + 1);
   // Las corridas de EMT por talla. Solo valen si caben en el tubo del estimado que
   // NO es de una receta completa (`ftTalla` aquí es ese): si Edgar cambió los pies a
   // mano y ya no cuadran, se avisa y esa talla va por pie.
   function corridasPorTalla(est, ftTalla, avisos) {
     let raw = est && est.corridas;
     if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch { raw = null; } }
-    const out = {};
+    const out = {}, otros = [];
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
     for (const nombre of Object.keys(raw)) {
       const nom = normTxt(nombre);
-      if (!(ES_TUBERIA(nom) && /EMT/.test(nom) && !ES_FLEX(nom))) continue;
+      if (!(ES_TUBERIA(nom) && /EMT/.test(nom) && !ES_FLEX(nom))) {
+        // un tubo que no es EMT (GRS, PVC, IMC…): no hay reglas para él; se dice, no se calla
+        if (ES_TUBERIA(nom) && !ES_FLEX(nom) && Array.isArray(raw[nombre]) && raw[nombre].length) otros.push(`${raw[nombre].length} de ${String(nombre).replace(/\s+/g, " ").trim()}`);
+        continue;
+      }
       const t = TALLAS.find(x => nom.startsWith(normTxt(x)));
       if (!t) continue;
       const ls = (Array.isArray(raw[nombre]) ? raw[nombre] : []).map(Number).filter(v => Number.isFinite(v) && v > 0);
@@ -9938,6 +9943,7 @@ function esFalloDeRed(err) {
         delete out[t];
       }
     }
+    if (otros.length) avisos.push(`Planos mandó corridas de tubo que no es EMT (${otros.join(", ")}): el estimador solo tiene reglas de EMT, así que esas corridas no sacan conectores ni straps automáticos. Ponlos a mano.`);
     return out;
   }
 
@@ -9969,7 +9975,7 @@ function esFalloDeRed(err) {
     // renglones, «takeoff-receta»: las luces solo labor); lo demás (recetas «sin
     // lineales», takeoff y a mano) es lo que cubre las corridas medidas en Planos
     const deRecetaCompleta = it => (it.deEnsamble && !it.sinLineales) || it.origen === "takeoff-receta";
-    const hayReceta = {}, hayCorr = {}, ftCorrTalla = {};
+    const hayReceta = {}, hayCorr = {}, ftCorrTalla = {}, filasCorr = {};
     for (const it of base) {
       const k = normTxt(it.item), q = n(it.cantidad);
       if (deRecetaCompleta(it)) { hayReceta[k] = (hayReceta[k] || 0) + q; continue; }
@@ -9977,12 +9983,25 @@ function esFalloDeRed(err) {
       // el tubo donde caben las corridas: el que NO trae una receta completa
       if (ES_TUBERIA(k) && /EMT/.test(k)) {
         const t = TALLAS.find(x => k.startsWith(normTxt(x)));
-        if (t) ftCorrTalla[t] = (ftCorrTalla[t] || 0) + q;
+        if (t) { ftCorrTalla[t] = (ftCorrTalla[t] || 0) + q; filasCorr[t] = (filasCorr[t] || 0) + 1; }
       }
     }
-    const corrTalla = corridasPorTalla(est, ftCorrTalla, avisos);
+    /* Los conectores y grapas de las recetas COMPLETAS de luz que Planos abre en
+       renglones (solo labor) llegan juntos con los demás en UN renglón; lo que es de
+       esas recetas viene aparte en la cabecera (corridas.__deReceta) y se pasa a lo
+       «de receta», sin pasar nunca de lo que hay en el renglón (si Edgar lo bajó). */
+    let rawC = est && est.corridas;
+    if (typeof rawC === "string") { try { rawC = JSON.parse(rawC); } catch { rawC = null; } }
+    const deRecHdr = rawC && typeof rawC === "object" && rawC.__deReceta && typeof rawC.__deReceta === "object" && !Array.isArray(rawC.__deReceta) ? rawC.__deReceta : {};
+    for (const nombre of Object.keys(deRecHdr)) {
+      const k = normTxt(nombre), q = Math.min(Math.max(0, n(deRecHdr[nombre])), hayCorr[k] || 0);
+      if (q > 0) { hayCorr[k] -= q; hayReceta[k] = (hayReceta[k] || 0) + q; }
+    }
+    const avisosCorr = [];   // lo de las corridas va aparte de «reglas que no corrieron»
+    const corrTalla = corridasPorTalla(est, ftCorrTalla, avisosCorr);
     const corrTodas = [].concat(...Object.values(corrTalla));
     const ftCorrTotal = Object.values(ftCorrTalla).reduce((s, v) => s + v, 0);
+    const filasCorrTotal = Object.values(filasCorr).reduce((s, v) => s + v, 0);
 
     const add = (cat, qty, motivo, reglaId) => {
       if (!cat || !(qty > 0)) return;
@@ -10055,9 +10074,10 @@ function esFalloDeRed(err) {
           const cada = Math.min(10, 100 / r.por);
           const ftRuns = runs.reduce((s, L) => s + L, 0);
           const ftC = r.talla ? (ftCorrTalla[t] || 0) : ftCorrTotal;
-          // lo que falta para llegar al tubo del takeoff es redondeo (Planos sube cada renglón al pie)
+          // lo que falta para llegar al tubo del takeoff es redondeo: Planos sube CADA renglón
+          // al pie (hasta 1 ft por renglón) y guarda cada corrida al centésimo
           let restoCorr = Math.max(0, ftC - ftRuns);
-          if (restoCorr <= 1 + 0.01 * runs.length) restoCorr = 0;
+          if (restoCorr <= (r.talla ? (filasCorr[t] || 1) : (filasCorrTotal || 1)) + 0.01 * runs.length) restoCorr = 0;
           const resto = restoCorr + Math.max(0, ft - ftC);   // + el tubo de las recetas completas
           const pideRuns = runs.reduce((s, L) => s + strapsCorrida(L, cada), 0);
           const pideResto = resto / 100 * r.por;
@@ -10072,7 +10092,7 @@ function esFalloDeRed(err) {
           let motivo = `regla: ${r.nom} — por corrida, NEC 358.30 (a ≤ 3 ft de cada punta y cada ${r2c(cada)} ft, mínimo 2): ${runs.length} corrida(s) medida(s)${r.talla ? " de " + t : ""}`
             + (resto > 0.5 ? ` · y ${r.por} por 100 ft en los ${Math.round(resto)} ft que no son corridas` : "");
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
-          add(cat, Math.ceil(pideRuns + pideResto - usa), motivo, r.id);
+          add(cat, Math.ceil(pideRuns + pideResto - usa - 1e-9), motivo, r.id);
           if (/strap|tornillo/i.test(r.id)) strapsPuestos += pideRuns + pideResto;
         }
       } else if (r.cuenta === "caja") {
@@ -10130,7 +10150,7 @@ function esFalloDeRed(err) {
           + (cerca ? `. Lo más parecido es «${String(cerca.item).replace(/\s+/g, " ").trim()}», que no es lo que pide esta regla: o das de alta la pieza buena, o cambia arriba cómo va sujeto el tubo` : ""));
       }
     }
-    return { autos: Object.values(autos).filter(a => a.cantidad > 0), avisos, cubiertos };
+    return { autos: Object.values(autos).filter(a => a.cantidad > 0), avisos, avisosCorridas: avisosCorr, cubiertos };
   }
 
 
@@ -10827,8 +10847,9 @@ function esFalloDeRed(err) {
     const rapido = est.modo === "rapido";
     // (v189) los consumibles por reglas corren en TODOS los modos menos el
     // rápido, que ignora los ítems por completo
-    const cons = rapido ? { autos: [], avisos: [], cubiertos: {} } : autosConsumibles(base, est, cfg);
+    const cons = rapido ? { autos: [], avisos: [], avisosCorridas: [], cubiertos: {} } : autosConsumibles(base, est, cfg);
     const autos = cons.autos, consAvisos = cons.avisos, consCubiertos = cons.cubiertos || {};
+    const consAvisosCorr = cons.avisosCorridas || [];   // (PL-F2) corridas de Planos que no cuentan
     /* (v190) Las luminarias que espera cuota, a PRECIO DE REFERENCIA. Entra
        por el mismo sitio que una cotización del proveedor —sin misceláneas,
        con el markup de cotización y fuera del overhead por porcentaje— porque
@@ -10966,7 +10987,7 @@ function esFalloDeRed(err) {
     // lo que los costos directos ponen en el bid, con su overhead y su profit:
     // se descuenta de la hora cargada para que siga siendo una hora de trabajo
     const costosCargados = (costos + generales) * (1 + (ohPct !== null ? ohPct : 0)) * (1 + profitPct);
-    return { items: base, autos, consAvisos, consCubiertos, refLuz, mermaMat, mermaHoras, misc, esc, matSubtotal, tax,
+    return { items: base, autos, consAvisos, consAvisosCorr, consCubiertos, refLuz, mermaMat, mermaHoras, misc, esc, matSubtotal, tax,
              totalMaterial, horasBase, horas, laborBase, benefits, totalLabor,
              prime, overhead, profit, markup, bid,
              miscPct, taxPct, ohHH, ohPct: (ohPct ?? null), profitPct, markupPct,
@@ -13319,7 +13340,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     return `
       <div class="cal-panel-card">
         <div class="cal-form-titulo">Consumibles automáticos — la tabla que manda</div>
-        ${(c.consAvisos || []).length ? `<div class="lev-nota" style="margin:.2rem 0 .5rem">${ico("alerta")} ${c.consAvisos.map(a => esc(a)).join("<br>" + ico("alerta") + " ")}</div>` : ""}
+        ${(c.consAvisos || []).concat(c.consAvisosCorr || []).length ? `<div class="lev-nota" style="margin:.2rem 0 .5rem">${ico("alerta")} ${(c.consAvisos || []).concat(c.consAvisosCorr || []).map(a => esc(a)).join("<br>" + ico("alerta") + " ")}</div>` : ""}
         <p class="modal-nota">Los ${reglas.length} números que convierten lo que mediste en fittings.
           Este trabajo va <strong>${esc(sopNom)}</strong>${Number(est.pct_rack) > 0 ? ` con el <strong>${Math.round(Number(est.pct_rack) * 100)} %</strong> del tubo en trapecio` : ""}
           (se cambia arriba). Las reglas que no entran con ese soporte salen en gris.
@@ -14290,6 +14311,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       <div class="cal-panel-card">
         <div class="cal-form-titulo">Ítems (${c.items.length}${c.autos.length ? ` + ${c.autos.length} automáticos` : ""})</div>
         ${(c.consAvisos || []).length ? `<div class="lev-nota" style="margin:.2rem 0 .5rem">${ico("alerta")} Reglas de consumibles que no corrieron:<br>${c.consAvisos.map(a => "• " + esc(a)).join("<br>")}<br><span class="muted">Da de alta esos ítems en el catálogo (docs/sql/e25) y saldrán solos.</span></div>` : ""}
+        ${(c.consAvisosCorr || []).length ? `<div class="lev-nota" style="margin:.2rem 0 .5rem">${ico("alerta")} Corridas de tubo que mandó Planos:<br>${c.consAvisosCorr.map(a => "• " + esc(a)).join("<br>")}</div>` : ""}
         ${filasPorSeccion || `<p class="cal-sin-eventos">Agrega ensambles, pega el takeoff o busca en el catálogo.</p>`}
       </div>`}
       ${tarjetaSegura(cardConsumiblesHTML, est, c, soloLectura)}

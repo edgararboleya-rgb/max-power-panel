@@ -6,11 +6,14 @@
 -- y el estimador (autosConsumibles) pone por corrida 2 conectores y los straps
 -- del NEC 358.30 (mínimo 2). Sin esta columna Planos crea el estimado igual,
 -- sin las corridas, y el estimador sigue con la regla por pie (como hoy).
+-- Una clave reservada, "__deReceta": {renglón: cantidad}, dice cuántos de los
+-- conectores y straps de los renglones son de recetas COMPLETAS de luz que Planos
+-- abrió (solo labor): esos son del tubo de la receta, no de las corridas.
 --
 -- Solo añade una columna vacía: no toca ningún estimado que ya exista.
 alter table public.estimados add column if not exists corridas jsonb;
 comment on column public.estimados.corridas is
-  'PL-F2: corridas de tubo de MXP Planos, {renglón de tubo: [pies de cada corrida]}. Null = sin corridas (regla por pie).';
+  'PL-F2: corridas de tubo de MXP Planos, {renglón de tubo: [pies de cada corrida]}, más "__deReceta": {renglón: cantidad} de las recetas completas de luz abiertas. Null = sin corridas (regla por pie).';
 
 -- Comprobación
 select column_name, data_type from information_schema.columns

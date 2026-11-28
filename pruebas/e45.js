@@ -50,7 +50,7 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   await p.evaluate(c => window.MXP_PRUEBA.e0.datos({ catalogo: c }), CAT);
   const corre = (base, est, cfg) => p.evaluate(([base, est, cfg]) => {
     const r = window.MXP_PRUEBA.e0.consumibles(base, est, cfg);
-    return { avisos: r.avisos, autos: r.autos.map(a => ({ item: a.item.replace(/\s+/g, ' ').trim(), q: a.cantidad, motivo: a.auto })) };
+    return { avisos: (r.avisos || []).concat(r.avisosCorridas || []), avisosReglas: r.avisos || [], autos: r.autos.map(a => ({ item: a.item.replace(/\s+/g, ' ').trim(), q: a.cantidad, motivo: a.auto })) };
   }, [base, est, cfg || {}]);
   const q = (r, frag) => { const a = r.autos.find(x => x.item.includes(frag)); return a ? a.q : 0; };
   const mot = (r, frag) => { const a = r.autos.find(x => x.item.includes(frag)); return a ? a.motivo : ''; };
@@ -138,17 +138,37 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   ok('1 ft de redondeo (Planos sube al pie) no saca un strap de más: 20', q(redondeo, STR) === 20, q(redondeo, STR));
   const empate = await corre([it(T12, 100, 'LF'), it('JB 1900 BOX', 5, 'E')], { soporte: 'pared', corridas: { [T12]: veces(5, 20) } });
   ok('cajas y corridas piden lo mismo (10): va por corrida, que dice de dónde sale', q(empate, CON) === 10 && /2 por corrida/.test(mot(empate, CON)), mot(empate, CON).slice(0, 60));
-  // las luces solo labor de receta COMPLETA: Planos manda sus conectores y grapas marcados
+  /* Las luces solo labor de receta COMPLETA (2ª revisión, 28/11): Planos manda SU tubo
+     en un renglón marcado «takeoff-receta», y sus conectores y grapas juntos con los
+     demás en UN renglón normal (no se parten: el editor les quitaría los botones), con
+     lo que es de esas recetas aparte en la cabecera (corridas.__deReceta). */
+  const CONr = '1/2"       EMT S.S. D/C CONNECTOR', STRr = '1/2"      EMT STRAP 1 HOLE STRAP';
   const abierta = [
-    it(T12, 370, 'LF'),   // el tubo de las recetas abiertas y el de los homeruns, juntos en un renglón
+    it(T12, 250, 'LF', '', false, 'takeoff-receta'),   // el tubo de las recetas abiertas (09-COND)
+    it(T12, 120, 'LF'),                                // los 3 homeruns medidos (08-ROUGH)
     it('JB 1900 DEEP BOX', 10, 'E'),
-    it('1/2"       EMT S.S. D/C CONNECTOR', 20, 'E', '', false, 'takeoff-receta'),
-    it('1/2"      EMT STRAP 1 HOLE STRAP', 30, 'E', '', false, 'takeoff-receta')
+    it(CONr, 20, 'E'),
+    it(STRr, 30, 'E')
   ];
-  const ab = await corre(abierta, { soporte: 'pared', corridas: { [T12]: veces(3, 40) } });
-  const abSin = await corre(abierta.map(x => Object.assign({}, x, { origen: 'takeoff' })), { soporte: 'pared', corridas: { [T12]: veces(3, 40) } });
-  ok('receta de luz abierta (solo labor): sus conectores son de SU tubo; los 3 homeruns sacan sus 6 (sin la marca, 0)', q(ab, CON) === 6 && q(abSin, CON) === 0, q(abSin, CON) + ' → ' + q(ab, CON));
+  const hdr = (dr) => ({ soporte: 'pared', corridas: { [T12]: veces(3, 40), __deReceta: dr } });
+  const ab = await corre(abierta, hdr({ [CONr]: 20, [STRr]: 30 }));
+  const abSin = await corre(abierta, { soporte: 'pared', corridas: { [T12]: veces(3, 40) } });
+  ok('receta de luz abierta (solo labor): sus conectores son de SU tubo; los 3 homeruns sacan sus 6 (sin lo de la cabecera, 0)', q(ab, CON) === 6 && q(abSin, CON) === 0, q(abSin, CON) + ' → ' + q(ab, CON));
   ok('… y sus straps: 15 de las corridas, y las 30 de la receta cubren su tubo (250 ft → 25)', q(ab, STR) === 15, q(ab, STR));
+  const borra = await corre(abierta.filter(x => !(x.item === T12 && x.origen === 'takeoff')), hdr({ [CONr]: 20, [STRr]: 30 }));
+  ok('si Edgar BORRA el renglón de los homeruns, sus corridas ya no cuentan (no caben en el tubo de las recetas): 0 conectores, 0 straps, y lo dice',
+    q(borra, CON) === 0 && q(borra, STR) === 0 && borra.avisos.some(a => /no está en el estimado como renglón/.test(a)), q(borra, CON) + ' / ' + q(borra, STR) + ' · ' + (borra.avisos[0] || '').slice(0, 60));
+  ok('… y ese aviso va aparte de «reglas que no corrieron»', borra.avisosReglas.length === 0, borra.avisosReglas.join(' | '));
+  const tope = await corre(abierta, hdr({ [CONr]: 999, [STRr]: 999 }));
+  ok('si la cabecera dice más de lo que hay en el renglón (Edgar lo bajó), solo pasa lo que hay: 6 conectores', q(tope, CON) === 6 && q(tope, STR) === 15, q(tope, CON) + ' / ' + q(tope, STR));
+  const dosFilas = await corre([it(T12, 61, 'LF'), it(T12, 41, 'LF')], { soporte: 'pared', corridas: { [T12]: [60.2, 40.3] } });
+  ok('el mismo tubo en dos renglones (homeruns y feeders, cada uno subido al pie): ese redondeo no saca un strap de más (7 + 5 = 12)', q(dosFilas, STR) === 12, q(dosFilas, STR));
+  // 8 corridas de 10 ft (16 straps), 5 straps a mano, y una receta completa con 69.9 ft y 7 straps (pide 6.99)
+  const coma = await corre([it(T12, 80, 'LF'), it(STRr, 5, 'E'), it(T12, 69.9, 'LF', 'RECEPTÁCULO 20A DUPLEX — EMT'), it(STRr, 7, 'E', 'RECEPTÁCULO 20A DUPLEX — EMT')],
+    { soporte: 'pared', corridas: { [T12]: veces(8, 10) } });
+  ok('la coma flotante (16 + 6.99 − 11.99 = 11.000000000000002) no saca un strap de más: faltan 11', q(coma, STR) === 11, q(coma, STR));
+  const grs = await corre(feeder.concat([it('1"         GRS CONDUIT', 90, 'LF')]), { soporte: 'pared', corridas: { [T12]: veces(10, 10), '1"         GRS CONDUIT': veces(3, 30) } });
+  ok('corridas de tubo que no es EMT (GRS): lo dice — el estimador solo tiene reglas de EMT — y las de EMT siguen (20)', q(grs, CON) === 20 && grs.avisos.some(a => /GRS/.test(a) && /solo tiene reglas/.test(a)), (grs.avisos.find(a => /GRS/.test(a)) || '').slice(0, 90));
   ok('cero errores de página', errs.length === 0, errs.join(' | '));
 
   await b.close(); srv.close();
