@@ -9993,7 +9993,7 @@ function esFalloDeRed(err) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
     const largos = v => (Array.isArray(v) ? v : []).map(Number).filter(x => Number.isFinite(x) && x > 0);
     for (const nombre of Object.keys(raw)) {
-      if (nombre === "__deReceta") continue;
+      if (nombre === "__deReceta" || nombre === "__aMano") continue;
       const nom = normTxt(nombre), v = raw[nombre];
       const grupos = Array.isArray(v) ? [{ cod: null, ls: largos(v) }]
         : (v && typeof v === "object" ? Object.keys(v).map(c => ({ cod: c, ls: largos(v[c]) })) : []);
@@ -10201,23 +10201,40 @@ function esFalloDeRed(err) {
        renglón puede juntar el homerun y la ruta: hasta ~1 ft por entrada) y la merma de un
        alias (factor 1.1). Sin partidas, por talla. */
     const margen = (n, ftRuns) => Math.max(1, n) + 2 + 0.12 * ftRuns;
+    /* (5ª revisión) los pies puestos A MANO en Planos van dentro del renglón de las tiradas;
+       Planos los manda aparte (corridas.__aMano = {tubo: {partida: pies}}): cuentan enteros
+       como tubo fuera, y el margen se aplica solo a lo demás */
+    const aManoHdr = {};
+    if (rawC && typeof rawC === "object" && rawC.__aMano && typeof rawC.__aMano === "object" && !Array.isArray(rawC.__aMano)) {
+      for (const nombre of Object.keys(rawC.__aMano)) {
+        const v = rawC.__aMano[nombre], nom = normTxt(nombre);
+        if (v && typeof v === "object") for (const c of Object.keys(v)) { const q = Math.max(0, n(v[c])); if (q > 0) aManoHdr[nom + "\u0001" + c] = (aManoHdr[nom + "\u0001" + c] || 0) + q; }
+      }
+    }
+    const aManoDeItem = nom => Object.keys(aManoHdr).filter(kr => kr.slice(0, kr.indexOf("\u0001")) === nom).reduce((s, kr) => s + aManoHdr[kr], 0);
     const tuboFuera = (mat, t, ftRunsT) => {
-      if (!conPartidas) { const f = ((ftCorrMat[mat] || {})[t] || 0) - ftRunsT; return f > margen((filasMat[mat] || {})[t] || 0, ftRunsT) ? f : 0; }
+      if (!conPartidas) {
+        const fh = Object.keys(filasItem).filter(nom => matTubo(nom) === mat && tallaDe(nom) === t).reduce((s, nom) => s + aManoDeItem(nom), 0);
+        const f = ((ftCorrMat[mat] || {})[t] || 0) - ftRunsT - fh;
+        return fh + (f > margen((filasMat[mat] || {})[t] || 0, ftRunsT) ? f : 0);
+      }
       const val = filasT.validas || {};
       let f = 0;
       for (const nom of Object.keys(filasItem)) {
         if (matTubo(nom) !== mat || tallaDe(nom) !== t) continue;
         if (val[nom + "\u0001*"] > 0) {   // corridas sueltas para el tubo entero
-          const exc = filasItem[nom].ft - val[nom + "\u0001*"];
-          if (exc > margen(filasItem[nom].n, val[nom + "\u0001*"])) f += exc;
+          const aM = Math.min(aManoDeItem(nom), filasItem[nom].ft);
+          const exc = filasItem[nom].ft - aM - val[nom + "\u0001*"];
+          f += aM + (exc > margen(filasItem[nom].n, val[nom + "\u0001*"]) ? exc : 0);
           continue;
         }
         for (const kr of Object.keys(filasRen)) {
           if (kr.slice(0, kr.indexOf("\u0001")) !== nom) continue;
           const fr = filasRen[kr], conRuns = val[kr] || 0;
           if (!(conRuns > 0)) { f += fr.ft; continue; }   // un renglón sin tiradas (a mano, o con corridas que no caben): entero
-          const exc = fr.ft - conRuns;
-          if (exc > margen(fr.n, conRuns)) f += exc;
+          const aM = Math.min(aManoHdr[kr] || 0, fr.ft);   // lo puesto a mano en Planos dentro de este renglón: entero
+          const exc = fr.ft - aM - conRuns;
+          f += aM + (exc > margen(fr.n, conRuns) ? exc : 0);
         }
       }
       return f;

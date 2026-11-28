@@ -371,6 +371,15 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   ok('PVC: 3 tiradas de 100 ft + un stub de 35 ft a mano con sus 2 90s y 2 connectors: 9 90s, 6 connectors y 22 couplings (2 por cada uno de los 11 90s)',
     qEx(stub, '1/2" PVC ELBOW') === 9 && qEx(stub, '1/2" PVC CONNECTOR') === 6 && qEx(stub, '1/2" PVC COUPLING') === 22,
     [qEx(stub, '1/2" PVC ELBOW'), qEx(stub, '1/2" PVC CONNECTOR'), qEx(stub, '1/2" PVC COUPLING')].join(' / '));
+  // 5ª revisión: los pies puestos a mano EN PLANOS van dentro del renglón de las tiradas; Planos los manda en __aMano
+  const enPlanos = (conHdr) => corre([
+    it(G1, 660, 'LF', '', false, 'takeoff', '06-FEED'),
+    it('1"         GRS 90 D.ELBOW', 3, 'E', '', false, 'takeoff', '09-COND'), it('1"            LOCKNUT', 4, 'E', '', false, 'takeoff', '09-COND'), it('1"         GROUNDING BUSHING', 2, 'E', '', false, 'takeoff', '09-COND')
+  ], { soporte: 'pared', corridas: Object.assign({ [G1]: { '06-FEED': veces(3, 200) } }, conHdr ? { __aMano: { [G1]: { '06-FEED': 60 } } } : {}) });
+  const ep = await enPlanos(true);
+  ok('GRS: 3 tiradas de 200 ft + 60 ft puestos a mano EN PLANOS (mismo renglón, en __aMano) con sus fittings contados: las tiradas llevan los suyos (9, 12, 6)',
+    qEx(ep, '1" GRS 90 D.ELBOW') === 9 && qEx(ep, '1" LOCKNUT') === 12 && qEx(ep, '1" GROUNDING BUSHING') === 6 && /hay 60 ft de 1" GRS sin tiradas/.test(mot(ep, '1" GRS 90 D.ELBOW')),
+    [qEx(ep, '1" GRS 90 D.ELBOW'), qEx(ep, '1" LOCKNUT'), qEx(ep, '1" GROUNDING BUSHING'), mot(ep, '1" GRS 90 D.ELBOW').slice(-60)].join(' / '));
   // con tubo fuera de las tiradas, lo de las recetas SIN tubo (que es de las tiradas) sí se descuenta
   const slFuera = await corre([
     it(P12, 50, 'LF', '', false, 'takeoff', '03-UG'), it(P12, 60, 'LF', '', false, 'manual', null),

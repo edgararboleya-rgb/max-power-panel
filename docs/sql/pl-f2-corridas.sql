@@ -11,6 +11,8 @@
 -- Una clave reservada, "__deReceta": {renglón: cantidad}, dice cuántos de los
 -- conectores y straps de los renglones son de recetas COMPLETAS de luz que Planos
 -- abrió (solo labor): esos son del tubo de la receta, no de las corridas.
+-- Y "__aMano": {tubo: {partida: pies}}, los pies de tubo puestos A MANO en Planos que
+-- van dentro del renglón de las corridas: son tubo fuera de las tiradas.
 --
 -- Solo añade una columna vacía: no toca ningún estimado que ya exista.
 alter table public.estimados add column if not exists corridas jsonb;
