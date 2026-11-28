@@ -33,7 +33,24 @@ const CAT = [
   { item: 'SELF-DRILLING SCREW #10',           unidad: 'E',  precio: 0.05,   horas_unidad: 0.01,  codigo: '09-COND' },
   { item: 'JB 1900 BOX',                       unidad: 'E',  precio: 1.04,   horas_unidad: 0.25,  codigo: '09-COND' },
   { item: 'JB 1900 DEEP BOX',                  unidad: 'E',  precio: 1.8261, horas_unidad: 0.25,  codigo: '09-COND' },
-  { item: '4"X4" BLANK COVER',                 unidad: 'E',  precio: 0.804,  horas_unidad: 0.07,  codigo: '09-COND' }
+  { item: '4"X4" BLANK COVER',                 unidad: 'E',  precio: 0.804,  horas_unidad: 0.07,  codigo: '09-COND' },
+  // (28/11) EMT grande, con los nombres del catálogo de Edgar: el tubo con guion y los fittings con espacio
+  { item: '1-1/4"  EMT CONDUIT',               unidad: 'LF', precio: 2.3383, horas_unidad: 0.05,  codigo: '09-COND' },
+  { item: '1 1/4"    EMT S.S. D/C CONNECTOR',  unidad: 'E',  precio: 0.53,   horas_unidad: 0.08,  codigo: '09-COND' },
+  { item: '1 1/4"    EMT S.S.  STEEL CONNECTOR', unidad: 'E', precio: 0.85,  horas_unidad: 0.08,  codigo: '09-COND' },
+  { item: '1 1/4"    EMT S.S. D/C COUPLING',   unidad: 'E',  precio: 0.5,    horas_unidad: 0.06,  codigo: '09-COND' },
+  { item: '2"           EMT S.S. D/C  CONNECTOR', unidad: 'E', precio: 1.9153, horas_unidad: 0.1, codigo: '09-COND' },
+  { item: '2"           EMT S.S. D/C COUPLING', unidad: 'E', precio: 1.6629, horas_unidad: 0.08,  codigo: '09-COND' },
+  { item: '2"           EMT POWER STRAP',      unidad: 'E',  precio: 0.9108, horas_unidad: 0.035, codigo: '09-COND' },
+  { item: '3"           EMT S.S. D/C CONNECTOR', unidad: 'E', precio: 7.4747, horas_unidad: 0.15, codigo: '09-COND' },
+  { item: '3"           EMT S.S. D/C COUPLING', unidad: 'E', precio: 4.7883, horas_unidad: 0.12,  codigo: '09-COND' },
+  { item: '3 1/2"    EMT S.S. D/C  COUPLING',  unidad: 'E',  precio: 2.67,   horas_unidad: 0.14,  codigo: '09-COND' },
+  { item: '1/2"  EMT UNISTRUT STRAP',          unidad: 'E',  precio: 0.60,   horas_unidad: 0.03,  codigo: '09-COND' },
+  { item: '1-1/4"  EMT UNISTRUT STRAP',        unidad: 'E',  precio: 1.10,   horas_unidad: 0.035, codigo: '09-COND' },
+  { item: '2"  EMT UNISTRUT STRAP',            unidad: 'E',  precio: 1.40,   horas_unidad: 0.04,  codigo: '09-COND' },
+  { item: '3"  EMT UNISTRUT STRAP',            unidad: 'E',  precio: 2.20,   horas_unidad: 0.05,  codigo: '09-COND' },
+  { item: '3/4"       UNISTRUT',               unidad: 'LF', precio: 2.805,  horas_unidad: 0.15,  codigo: '09-COND' },
+  { item: '1-5/8"    UNISTRUT',                unidad: 'LF', precio: 3.175,  horas_unidad: 0.15,  codigo: '09-COND' }
 ];
 // renglón: de dónde viene (sin receta = takeoff o a mano; con receta, completa o «sin lineales»)
 // la partida (codigo) solo va si se da: un estimador sin la columna codigo no la trae en ningún renglón;
@@ -216,6 +233,43 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
     it(CONr, 10, 'E', '', false, 'takeoff', null)          // 10 conectores de un takeoff de Bluebeam pegado aquí
   ], { soporte: 'pared', corridas: { [T12]: { '08-ROUGH': veces(10, 10) }, __deReceta: { [CONr]: 20 } } });
   ok('un takeoff de Bluebeam pegado en el panel no se cuenta como renglón de Planos: sus 10 conectores cubren puntas (pone 10, no 18)', q(bb, CON) === 10, q(bb, CON));
+
+  /* === 11. EMT grande (Edgar 28/11): cada fitting con SU tubo, y unistrut de 1-1/4" en adelante === */
+  const T114 = '1-1/4"  EMT CONDUIT', T2 = '2"         EMT CONDUIT', T3 = '3"         EMT CONDUIT', T312 = '3-1/2"  EMT CONDUIT', T112 = '1-1/2"  EMT CONDUIT';
+  const US = 'EMT UNISTRUT STRAP', FINO = '3/4" UNISTRUT', DEEP = '1-5/8" UNISTRUT';
+  const qEx = (r, nombre) => { const a = r.autos.find(x => x.item === nombre); return a ? a.q : 0; };
+  // F11: el 1-1/4" con sus conectores y acoples de 1 1/4" (el catálogo los escribe con espacio)
+  const f11 = await corre([it(T114, 100, 'LF')], { soporte: 'pared', corridas: { [T114]: [100] } });
+  ok('F11: un feeder de 1-1/4" EMT saca SUS 2 conectores y 10 acoples de 1 1/4" (antes 0 y 0)',
+    qEx(f11, '1 1/4" EMT S.S. D/C CONNECTOR') === 2 && qEx(f11, '1 1/4" EMT S.S. D/C COUPLING') === 10, qEx(f11, '1 1/4" EMT S.S. D/C CONNECTOR') + ' / ' + qEx(f11, '1 1/4" EMT S.S. D/C COUPLING'));
+  // F12: el 2" ya no coge piezas de 1/2"; y va en unistrut: strap de 2", 1 ft de canal FINO y 2 tapcons por apoyo
+  const f12 = await corre([it(T2, 90, 'LF')], { soporte: 'pared' });
+  ok('F12: 90 ft de 2" EMT a pared, sin corridas: nada de 1/2" (ni strap ni acople)', q(f12, '1/2"') === 0, JSON.stringify(f12.autos.filter(a => /1\/2"/.test(a.item)).map(a => a.item)));
+  ok('… y va en unistrut: 9 straps de 2", 9 ft de canal fino, 18 tapcons y 9 acoples de 2"',
+    qEx(f12, '2" EMT UNISTRUT STRAP') === 9 && qEx(f12, FINO) === 9 && q(f12, TAP) === 18 && qEx(f12, '2" EMT S.S. D/C COUPLING') === 9,
+    [qEx(f12, '2" EMT UNISTRUT STRAP'), qEx(f12, FINO), q(f12, TAP), qEx(f12, '2" EMT S.S. D/C COUPLING')].join(' / '));
+  // de 3" en adelante, canal DEEP; por corrida, los apoyos del NEC
+  const deep = await corre([it(T3, 90, 'LF')], { soporte: 'pared', corridas: { [T3]: veces(3, 30) } });
+  ok('3" EMT, 3 corridas de 30 ft: 12 apoyos (4 por corrida) → 12 straps de 3", 12 ft de canal DEEP, 24 tapcons, 6 conectores de 3"',
+    qEx(deep, '3" EMT UNISTRUT STRAP') === 12 && qEx(deep, DEEP) === 12 && qEx(deep, FINO) === 0 && q(deep, TAP) === 24 && qEx(deep, '3" EMT S.S. D/C CONNECTOR') === 6,
+    [qEx(deep, '3" EMT UNISTRUT STRAP'), qEx(deep, DEEP), qEx(deep, FINO), q(deep, TAP), qEx(deep, '3" EMT S.S. D/C CONNECTOR')].join(' / '));
+  // con cualquier soporte: power strap o a metal, el 2" va igual en unistrut; el 1/2" sigue con lo suyo
+  const pw = await corre([it(T2, 90, 'LF')], { soporte: 'power' });
+  ok('con power strap el 2" va igual en unistrut (9), sin power straps de 2", y sus 18 tapcons', qEx(pw, '2" EMT POWER STRAP') === 0 && qEx(pw, '2" EMT UNISTRUT STRAP') === 9 && q(pw, TAP) === 18,
+    [qEx(pw, '2" EMT POWER STRAP'), qEx(pw, '2" EMT UNISTRUT STRAP'), q(pw, TAP)].join(' / '));
+  const mt = await corre([it(T12, 40, 'LF'), it(T2, 90, 'LF')], { soporte: 'metal' });
+  ok('a metal: los tornillos solo para el 1/2" (4); el 2" en unistrut (9 straps, 9 ft de canal)', q(mt, 'SELF-DRILLING') === 4 && qEx(mt, '2" EMT UNISTRUT STRAP') === 9 && qEx(mt, FINO) === 9,
+    [q(mt, 'SELF-DRILLING'), qEx(mt, '2" EMT UNISTRUT STRAP'), qEx(mt, FINO)].join(' / '));
+  // el 1/2" a pared no cambia: one-hole, y no coge el unistrut strap de 1/2"
+  const chico = await corre([it(T12, 100, 'LF')], { soporte: 'pared' });
+  ok('el 1/2" a pared sigue igual: 10 one-hole, 20 tapcons, nada de unistrut', q(chico, STR) === 10 && q(chico, TAP) === 20 && q(chico, 'UNISTRUT') === 0, [q(chico, STR), q(chico, TAP), q(chico, 'UNISTRUT')].join(' / '));
+  // si falta el unistrut strap de una talla en el catálogo: avisa, y el canal y los tapcons de esos apoyos van igual
+  const falta = await corre([it(T112, 50, 'LF')], { soporte: 'pared' });
+  ok('1-1/2" sin su unistrut strap en el catálogo: lo avisa, y los 5 apoyos llevan igual su canal (5 ft) y tapcons (10)',
+    falta.avisosReglas.some(a => /Unistrut strap/.test(a) && /no encuentro/.test(a)) && qEx(falta, FINO) === 5 && q(falta, TAP) === 10, [qEx(falta, FINO), q(falta, TAP), (falta.avisosReglas[0] || '').slice(0, 60)].join(' / '));
+  // el 3-1/2" ahora se reconoce
+  const t312 = await corre([it(T312, 40, 'LF')], { soporte: 'pared' });
+  ok('el 3-1/2" EMT ya se reconoce: 4 acoples de 3 1/2" y 4 ft de canal deep', qEx(t312, '3 1/2" EMT S.S. D/C COUPLING') === 4 && qEx(t312, DEEP) === 4, [qEx(t312, '3 1/2" EMT S.S. D/C COUPLING'), qEx(t312, DEEP)].join(' / '));
   ok('cero errores de página', errs.length === 0, errs.join(' | '));
 
   await b.close(); srv.close();
