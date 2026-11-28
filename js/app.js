@@ -10058,6 +10058,7 @@ function esFalloDeRed(err) {
     // lineales», takeoff y a mano) es lo que cubre las corridas medidas en Planos
     const deRecetaCompleta = it => (it.deEnsamble && !it.sinLineales) || it.origen === "takeoff-receta";
     const hayReceta = {}, hayCorr = {}, hayTk = {}, hayMano = {}, ftCorrTalla = {}, filasCorr = {};
+    const ftCorrMat = { PVC: {}, GRS: {} }, filasMat = { PVC: {}, GRS: {} };
     const filasRen = {}, filasItem = {};   // el tubo de cada renglón (tubo + partida), para pegarle sus corridas
     /* ¿El estimador guarda la partida de cada renglón? Si la columna codigo existe,
        TODO renglón de la base la trae (aunque sea null, como los puestos a mano);
@@ -10080,6 +10081,8 @@ function esFalloDeRed(err) {
       }
       // el renglón de cada tubo con reglas por corrida (EMT, PVC, GRS), para pegarle sus corridas
       const mt = matTubo(k);
+      // (revisión 28/11) el PVC/GRS que no es de receta completa, por talla: para saber si hay tubo FUERA de las tiradas
+      if (mt === "PVC" || mt === "GRS") { const tM = tallaDe(k); if (tM) { ftCorrMat[mt][tM] = (ftCorrMat[mt][tM] || 0) + q; filasMat[mt][tM] = (filasMat[mt][tM] || 0) + 1; } }
       if (mt === "EMT" || mt === "PVC" || mt === "GRS") {
         const cod = String(it.codigo || "");
         const fr = filasRen[k + "\u0001" + cod] || (filasRen[k + "\u0001" + cod] = { ft: 0, n: 0 });
@@ -10255,31 +10258,43 @@ function esFalloDeRed(err) {
         if (!cat) { faltaItem = true; }
         else pon(r, cat, ap * r.por, `regla: ${r.nom} — ${r.por} por apoyo: ${r2c(ap)} apoyo(s) de unistrut (${ts.join(", ")})`);
       } else if (r.cuenta === "corrida" || r.cuenta === "codo") {
-        /* (28/11) PVC y GRS por tirada: lo de cada tirada que mandó Planos (corrida), o
-           por cada 90 que la tabla acaba de poner (codo: los 2 couplings del PVC) */
-        const porT = r.cuenta === "codo" ? (codosMat[r.mat] || {}) : (corrMat[r.mat] || {});
-        for (const t of Object.keys(porT)) {
-          const cuantos = r.cuenta === "codo" ? porT[t] : porT[t].length;
-          if (!(cuantos > 0)) continue;
+        /* (28/11) PVC y GRS por tirada: lo de cada tirada que mandó Planos (corrida), o por
+           cada 90 de esa talla que hay en el estimado (codo: los 2 couplings del PVC) */
+        const runsT = corrMat[r.mat] || {};
+        const cm = codosMat[r.mat] || (codosMat[r.mat] = {});
+        // los 90s se miran también en las tallas sin tiradas: los puestos a mano llevan sus couplings igual
+        const tallasR = r.cuenta === "codo" ? Object.keys(cm)
+          : r.codo ? [...new Set(Object.keys(runsT).concat(Object.keys(ftMat[r.mat] || {})))] : Object.keys(runsT);
+        for (const t of tallasR) {
+          const nRuns = (runsT[t] || []).length;
+          const cuantos = r.cuenta === "codo" ? (cm[t] || 0) : nRuns;
           const pide = cuantos * (r.por > 0 ? r.por : 0);
           const cat = buscaCatTalla(r.evita, t, ...r.busca);
-          /* los 90s de verdad, para sus couplings (Edgar: «cada uno lleva dos coupling»): los
-             que pide la regla, o los que ya hay en el estimado si son más (contados en Planos
-             o puestos a mano; con la regla en 0, los que haya) — aunque el 90 falte en el catálogo */
-          if (r.codo) {
-            const hay90 = cat ? (hayCorr[normTxt(cat.item)] || 0) : 0;
-            const cm = codosMat[r.mat] || (codosMat[r.mat] = {}); cm[t] = (cm[t] || 0) + Math.max(pide, hay90);
+          const k = cat ? normTxt(cat.item) : null;
+          /* (revisión 28/11) ¿Hay tubo de esta talla FUERA de las tiradas (puesto a mano, o
+             con corridas que ya no caben)? Entonces lo puesto a mano puede ser de ESE tubo:
+             no se descuenta de las tiradas (se dice en el motivo). Por lo alto. */
+          let fuera = 0;
+          if (r.cuenta === "corrida") {
+            const ftRunsT = (runsT[t] || []).reduce((s, L) => s + L, 0);
+            fuera = ((ftCorrMat[r.mat] || {})[t] || 0) - ftRunsT;
+            if (fuera <= ((filasMat[r.mat] || {})[t] || 0) + 0.01 * nRuns) fuera = 0;
           }
-          if (!(pide > 0)) continue;
-          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
-          const k = normTxt(cat.item);
           // lo de las recetas completas es de SU tubo; lo puesto a mano o de recetas sin tubo, de estas tiradas
           // (una pieza genérica —locknut, bushing— solo de lo puesto en el takeoff o a mano)
-          const usa = !r.descontar ? 0 : r.generica ? tomaMano(k, pide) : toma("corr", k, pide);
+          const usa = (pide > 0 && cat && r.descontar && !(fuera > 0)) ? (r.generica ? tomaMano(k, pide) : toma("corr", k, pide)) : 0;
+          const pone = pide > 0 ? Math.ceil(pide - usa - 1e-9) : 0;
+          /* los 90s de verdad, para sus couplings (Edgar: «cada uno lleva dos coupling»): los
+             que ya hay en el estimado (contados en Planos o puestos a mano) MÁS los que pone
+             esta regla — aunque el 90 falte en el catálogo, y enteros */
+          if (r.codo) cm[t] = (cm[t] || 0) + (k ? (hayCorr[k] || 0) : 0) + pone;
+          if (!(pide > 0)) continue;
+          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
           let motivo = r.cuenta === "codo" ? `regla: ${r.nom} — ${r.por} por cada 90: ${r2c(cuantos)} 90(s) de ${t} ${r.mat}`
             : `regla: ${r.nom} — ${r.por} por tirada: ${cuantos} tirada(s) de ${t} ${r.mat} que mandó Planos`;
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} a mano o en recetas`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
-          add(cat, Math.ceil(pide - usa - 1e-9), motivo, r.id);
+          if (fuera > 0 && (hayCorr[k] || 0) > 0) motivo += ` · lo puesto a mano no se descuenta: hay ${Math.round(fuera)} ft de ${t} ${r.mat} sin tiradas`;
+          add(cat, pone, motivo, r.id);
         }
       } else if (r.cuenta === "ftmat") {
         // (28/11) por pie de un material (los couplings del GRS: uno por tramo de 10 ft)
@@ -13490,7 +13505,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     cable100: "por cada 100 ft de conductor",
     apoyo: "por cada punto de apoyo del unistrut",
     corrida: "por cada tirada de ese tubo que mandó Planos",
-    codo: "por cada 90 que puso la tabla",
+    codo: "por cada 90 de esa talla en el estimado",
     ftmat: "por cada 100 ft de ese tubo"
   };
   function cardConsumiblesHTML(est, c, soloLectura) {
@@ -14518,7 +14533,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       ${esRapido ? "" : `
       <div class="cal-panel-card">
         <div class="cal-form-titulo">Ítems (${c.items.length}${c.autos.length ? ` + ${c.autos.length} automáticos` : ""})</div>
-        ${(c.consAvisos || []).length ? `<div class="lev-nota" style="margin:.2rem 0 .5rem">${ico("alerta")} Reglas de consumibles que no corrieron:<br>${c.consAvisos.map(a => "• " + esc(a)).join("<br>")}<br><span class="muted">Da de alta esos ítems en el catálogo (docs/sql/e25) y saldrán solos.</span></div>` : ""}
+        ${(c.consAvisos || []).length ? `<div class="lev-nota" style="margin:.2rem 0 .5rem">${ico("alerta")} Reglas de consumibles que no corrieron:<br>${c.consAvisos.map(a => "• " + esc(a)).join("<br>")}<br><span class="muted">Da de alta esos ítems en el catálogo (docs/sql/e25) y saldrán solos.</span>${c.consAvisos.some(a => /UNISTRUT STRAP/.test(a)) ? `<br><span class="muted">Los unistrut straps de 1-1/4" a 4" están en docs/sql/pl-f2-unistrut-straps.sql.</span>` : ""}</div>` : ""}
         ${(c.consAvisosCorr || []).length ? `<div class="lev-nota" style="margin:.2rem 0 .5rem">${ico("alerta")} Corridas de tubo que mandó Planos:<br>${c.consAvisosCorr.map(a => "• " + esc(a)).join("<br>")}</div>` : ""}
         ${filasPorSeccion || `<p class="cal-sin-eventos">Agrega ensambles, pega el takeoff o busca en el catálogo.</p>`}
       </div>`}

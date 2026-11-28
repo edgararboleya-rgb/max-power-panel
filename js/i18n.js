@@ -1957,6 +1957,8 @@
       if ((m = seg.match(/^ya venían ([\d.,]+) a mano o en recetas$/))) return m[1] + " already by hand or in recipes";
       if ((m = seg.match(/^y ([\d.,]+) por 100 ft en los ([\d.,]+) ft que no son corridas$/))) return `and ${m[1]} per 100 ft on the ${m[2]} ft that aren't runs`;
       if ((m = seg.match(/^y ([\d.,]+) más$/))) return `and ${m[1]} more`;
+      if ((m = seg.match(/^lo puesto a mano no se descuenta: hay ([\d.,]+) ft de (\S+) (PVC|GRS) sin tiradas$/)))
+        return `what was placed by hand isn't subtracted: there are ${m[1]} ft of ${m[2]} ${m[3]} without runs`;
       return D[seg] !== undefined ? D[seg] : seg;
     }).join(" · ");
   }
@@ -2551,6 +2553,7 @@
       "PVC: connectors (male adapter)": "PVC: connectors (male adapter)",
       "GRS: couplings (uno por tramo de 10 ft)": "GRS: couplings (one per 10 ft stick)", "GRS: 90s por tirada": "GRS: 90s per run",
       "GRS: locknuts (2 por punta)": "GRS: locknuts (2 per end)", "GRS: grounding bushing (1 por punta)": "GRS: grounding bushing (1 per end)",
+      "Los unistrut straps de 1-1/4\" a 4\" están en docs/sql/pl-f2-unistrut-straps.sql.": "The unistrut straps from 1-1/4\" to 4\" are in docs/sql/pl-f2-unistrut-straps.sql.",
       "Pared o losa — one-hole strap + tapcon": "Wall or slab — one-hole strap + tapcon",
       "Power strap (dos tornillos)": "Power strap (two screws)",
       "Metal deck / estructura — tornillo autorroscante": "Metal deck / structure — self-drilling screw",
@@ -2625,13 +2628,13 @@
     REGLAS.push(
       // «por cada 100 ft de tubo, por talla de tubo · siempre · aquí puso» (tarjeta de consumibles)
       // (28/11) + unistrut de EMT 1-1/4" y más, PVC y GRS por tirada, y «EMT hasta 1"» en las fijaciones del soporte
-      [/^por cada (100 ft de tubo|caja del estimado|trapecio|grapa que puso la tabla|100 ft de conductor|punto de apoyo del unistrut|tirada de ese tubo que mandó Planos|90 que puso la tabla|100 ft de ese tubo)(, por talla de tubo)? · (siempre|solo la parte del tubo en trapecio|solo con «[^»]+»|siempre, EMT de \S+ en adelante|siempre, EMT de \S+ a \S+|solo tubo (?:PVC|GRS))(, EMT hasta 1" \(de 1-1\/4" en adelante va unistrut\))?( — no entra en este trabajo| · aquí puso| · aquí no hizo falta comprar ninguno: las recetas ya traían| · aquí no puso nada)$/, s => {
+      [/^por cada (100 ft de tubo|caja del estimado|trapecio|grapa que puso la tabla|100 ft de conductor|punto de apoyo del unistrut|tirada de ese tubo que mandó Planos|90 de esa talla en el estimado|100 ft de ese tubo)(, por talla de tubo)? · (siempre|solo la parte del tubo en trapecio|solo con «[^»]+»|siempre, EMT de \S+ en adelante|siempre, EMT de \S+ a \S+|solo tubo (?:PVC|GRS))(, EMT hasta 1" \(de 1-1\/4" en adelante va unistrut\))?( — no entra en este trabajo| · aquí puso| · aquí no hizo falta comprar ninguno: las recetas ya traían| · aquí no puso nada)$/, s => {
         const m = s.match(/^por cada (.+?)(, por talla de tubo)? · (siempre, EMT de (\S+) en adelante|siempre, EMT de (\S+) a (\S+)|solo tubo (PVC|GRS)|siempre|solo la parte del tubo en trapecio|solo con «([^»]+)»)(, EMT hasta 1" \(de 1-1\/4" en adelante va unistrut\))?(.*)$/);
         const cuenta = { "100 ft de tubo": "per 100 ft of conduit", "caja del estimado": "per box in the estimate",
           "trapecio": "per trapeze", "grapa que puso la tabla": "per strap the table added",
           "100 ft de conductor": "per 100 ft of conductor", "punto de apoyo del unistrut": "per unistrut support point",
           "tirada de ese tubo que mandó Planos": "per run of that conduit sent by Planos",
-          "90 que puso la tabla": "per 90 the table added", "100 ft de ese tubo": "per 100 ft of that conduit" }[m[1]];
+          "90 de esa talla en el estimado": "per 90 of that size in the estimate", "100 ft de ese tubo": "per 100 ft of that conduit" }[m[1]];
         const cond = m[4] ? `always, EMT ${m[4]} and up` : m[5] ? `always, EMT ${m[5]} to ${m[6]}` : m[7] ? `${m[7]} conduit only`
           : m[3] === "siempre" ? "always" : m[3] === "solo la parte del tubo en trapecio" ? "only the conduit on trapeze"
           : `only with «${D[m[8]] !== undefined ? D[m[8]] : m[8]}»`;

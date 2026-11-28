@@ -332,6 +332,29 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   const pvc0 = await corre([it(P12, 100, 'LF'), it('1/2"     PVC  ELBOW', 8, 'E')], { soporte: 'pared', corridas: { [P12]: veces(4, 25) } }, { consumibles: '{"pvc90":0}' });
   ok('con «90s por tirada» en 0 (los cuenta Edgar): 8 90s contados → 16 couplings', qEx(pvc0, '1/2" PVC ELBOW') === 0 && qEx(pvc0, '1/2" PVC COUPLING') === 16,
     [qEx(pvc0, '1/2" PVC ELBOW'), qEx(pvc0, '1/2" PVC COUPLING')].join(' / '));
+  /* === 14. Segunda revisión de PVC/GRS (28/11) === */
+  // tubo de la misma talla FUERA de las tiradas (un renglón a mano): sus fittings a mano no se comen los de las tiradas
+  const E90 = '1/2"     PVC  ELBOW', ECP = '1/2"     PVC COUPLING', ECN = '1/2"     PVC CONNECTOR';
+  const fueraT = await corre([
+    it(P12, 100, 'LF', '', false, 'takeoff', '03-UG'), it(P12, 80, 'LF', '', false, 'manual', null),
+    it(E90, 6, 'E', '', false, 'manual', null), it(ECP, 12, 'E', '', false, 'manual', null), it(ECN, 4, 'E', '', false, 'manual', null)
+  ], { soporte: 'pared', corridas: { [P12]: { '03-UG': [50, 50] } } });
+  ok('PVC: 2 tiradas de Planos + 80 ft a mano con SUS 6 90s, 12 couplings y 4 connectors: la tabla pone los de las tiradas (6, 12, 4) → en total 12, 24 y 8',
+    qEx(fueraT, '1/2" PVC ELBOW') === 6 && qEx(fueraT, '1/2" PVC COUPLING') === 12 && qEx(fueraT, '1/2" PVC CONNECTOR') === 4,
+    [qEx(fueraT, '1/2" PVC ELBOW'), qEx(fueraT, '1/2" PVC COUPLING'), qEx(fueraT, '1/2" PVC CONNECTOR')].join(' / '));
+  ok('… y el motivo dice por qué no descontó lo puesto a mano', /lo puesto a mano no se descuenta: hay 80 ft de 1\/2" PVC sin tiradas/.test(mot(fueraT, '1/2" PVC ELBOW')), mot(fueraT, '1/2" PVC ELBOW').slice(0, 120));
+  const grsFuera = await corre([it(G1, 90, 'LF', '', false, 'takeoff', '09-COND'), it(G1, 60, 'LF', '', false, 'manual', null), it('1"            LOCKNUT', 8, 'E', '', false, 'manual', null)],
+    { soporte: 'pared', corridas: { [G1]: { '09-COND': veces(3, 30) } } });
+  ok('GRS con 60 ft a mano y sus 8 locknuts: las 3 tiradas llevan sus 12 locknuts, y los couplings van por todo el tubo (15)', qEx(grsFuera, '1" LOCKNUT') === 12 && qEx(grsFuera, '1" GRS COUPLING') === 15,
+    [qEx(grsFuera, '1" LOCKNUT'), qEx(grsFuera, '1" GRS COUPLING')].join(' / '));
+  // 90s fraccionarios: los couplings van con los 90s enteros que salen
+  const frac = await corre([it(P12, 75, 'LF')], { soporte: 'pared', corridas: { [P12]: veces(3, 25) } }, { consumibles: '{"pvc90":2.5}' });
+  ok('con «90s por tirada» en 2.5: 3 tiradas → 8 90s y 16 couplings (no 15)', qEx(frac, '1/2" PVC ELBOW') === 8 && qEx(frac, '1/2" PVC COUPLING') === 16,
+    [qEx(frac, '1/2" PVC ELBOW'), qEx(frac, '1/2" PVC COUPLING')].join(' / '));
+  // 90s puestos a mano en una talla SIN tiradas: también llevan sus 2 couplings
+  const sinTir = await corre([it(P12, 100, 'LF'), it(E90, 6, 'E')], { soporte: 'pared' });
+  ok('PVC sin tiradas con 6 90s a mano: 12 couplings, y nada más (sin tiradas no hay 90s ni connectors automáticos)', qEx(sinTir, '1/2" PVC COUPLING') === 12 && qEx(sinTir, '1/2" PVC ELBOW') === 0 && qEx(sinTir, '1/2" PVC CONNECTOR') === 0,
+    sinTir.autos.map(a => a.q + ' ' + a.item).join(' | '));
   const grsSin = await corre([it(G1, 90, 'LF')], { soporte: 'pared' });
   ok('GRS sin corridas (puesto a mano): solo los couplings por tramo (9); lo de por tirada necesita las tiradas de Planos', qEx(grsSin, '1" GRS COUPLING') === 9 && grsSin.autos.length === 1, grsSin.autos.map(a => a.q + ' ' + a.item).join(' | '));
   ok('cero errores de página', errs.length === 0, errs.join(' | '));
