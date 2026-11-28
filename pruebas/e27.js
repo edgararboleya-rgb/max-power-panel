@@ -407,7 +407,8 @@ CES MIAMI — QUOTE 55120
   }, EST);
   ok('las tres tarjetas se pintan sin lanzar', !pint.fallo && pint.largo > 3000, JSON.stringify([pint.fallo, pint.largo, pint.titulos]));
   // (28/11) +4: unistrut strap, canal fino, canal deep y tapcons del unistrut (EMT 1-1/4" y más)
-  ok('la tabla de consumibles trae sus 22 números editables', pint.consumibles === 22, pint.consumibles);
+  //         +7: PVC (90s, couplings de las 90s, connectors) y GRS (couplings, 90s, locknuts, grounding bushing)
+  ok('la tabla de consumibles trae sus 29 números editables', pint.consumibles === 29, pint.consumibles);
   ok('la de horas trae una casilla por regla (7: lift, permiso y viajes pasaron a Generales) y la de luz sus 9 familias', pint.horas === 7 && pint.luz === 9, JSON.stringify([pint.horas, pint.luz]));
   ok('(B2) cada una de las 5 luminarias pendientes trae su selector de familia y su hueco de precio propio', pint.selFam === 5 && pint.propios === 5, JSON.stringify([pint.selFam, pint.propios]));
   ok('el selector ofrece automático + las 9 familias + un precio tuyo, y dice QUÉ reconoció solo', pint.opcFam === 11 && /Autom[áa]tico/.test(pint.autoDice) && /2x2/.test(pint.autoDice), JSON.stringify([pint.opcFam, pint.autoDice]));

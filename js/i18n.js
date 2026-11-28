@@ -2521,6 +2521,15 @@
       "Unistrut (pies)": "Unistrut (ft)", "All-thread 1/4 (pies)": "All-thread 1/4 (ft)", "Tuercas 1/4": "1/4 nuts",
       "Arandelas 1/4": "1/4 washers", "Anclas 1/4": "1/4 anchors", "Grasa de alambrar": "Wire-pulling lube",
       "Libreta de números": "Wire marker book",
+      // (28/11) EMT de 1-1/4" y más en unistrut; PVC y GRS por tirada
+      "Unistrut strap (EMT 1-1/4\" y más)": "Unistrut strap (EMT 1-1/4\" and up)",
+      "Unistrut fino por apoyo (EMT 1-1/4\" a 2-1/2\")": "Shallow unistrut per support (EMT 1-1/4\" to 2-1/2\")",
+      "Unistrut deep por apoyo (EMT 3\" a 4\")": "Deep unistrut per support (EMT 3\" to 4\")",
+      "Tapcons del unistrut (EMT 1-1/4\" y más)": "Unistrut tapcons (EMT 1-1/4\" and up)",
+      "PVC: 90s por tirada": "PVC: 90s per run", "PVC: couplings de las 90s": "PVC: couplings for the 90s",
+      "PVC: connectors (male adapter)": "PVC: connectors (male adapter)",
+      "GRS: couplings (uno por tramo de 10 ft)": "GRS: couplings (one per 10 ft stick)", "GRS: 90s por tirada": "GRS: 90s per run",
+      "GRS: locknuts (2 por punta)": "GRS: locknuts (2 per end)", "GRS: grounding bushing (1 por punta)": "GRS: grounding bushing (1 per end)",
       "Pared o losa — one-hole strap + tapcon": "Wall or slab — one-hole strap + tapcon",
       "Power strap (dos tornillos)": "Power strap (two screws)",
       "Metal deck / estructura — tornillo autorroscante": "Metal deck / structure — self-drilling screw",
@@ -2594,17 +2603,22 @@
     });
     REGLAS.push(
       // «por cada 100 ft de tubo, por talla de tubo · siempre · aquí puso» (tarjeta de consumibles)
-      [/^por cada (100 ft de tubo|caja del estimado|trapecio|grapa que puso la tabla|100 ft de conductor)(, por talla de tubo)? · (siempre|solo la parte del tubo en trapecio|solo con «[^»]+»)( — no entra en este trabajo| · aquí puso| · aquí no hizo falta comprar ninguno: las recetas ya traían| · aquí no puso nada)$/, s => {
-        const m = s.match(/^por cada (100 ft de tubo|caja del estimado|trapecio|grapa que puso la tabla|100 ft de conductor)(, por talla de tubo)? · (siempre|solo la parte del tubo en trapecio|solo con «([^»]+)»)(.*)$/);
+      // (28/11) + unistrut de EMT 1-1/4" y más, PVC y GRS por tirada, y «EMT hasta 1"» en las fijaciones del soporte
+      [/^por cada (100 ft de tubo|caja del estimado|trapecio|grapa que puso la tabla|100 ft de conductor|punto de apoyo del unistrut|tirada de ese tubo que mandó Planos|90 que puso la tabla|100 ft de ese tubo)(, por talla de tubo)? · (siempre|solo la parte del tubo en trapecio|solo con «[^»]+»|siempre, EMT de \S+ en adelante|siempre, EMT de \S+ a \S+|solo tubo (?:PVC|GRS))(, EMT hasta 1" \(de 1-1\/4" en adelante va unistrut\))?( — no entra en este trabajo| · aquí puso| · aquí no hizo falta comprar ninguno: las recetas ya traían| · aquí no puso nada)$/, s => {
+        const m = s.match(/^por cada (.+?)(, por talla de tubo)? · (siempre, EMT de (\S+) en adelante|siempre, EMT de (\S+) a (\S+)|solo tubo (PVC|GRS)|siempre|solo la parte del tubo en trapecio|solo con «([^»]+)»)(, EMT hasta 1" \(de 1-1\/4" en adelante va unistrut\))?(.*)$/);
         const cuenta = { "100 ft de tubo": "per 100 ft of conduit", "caja del estimado": "per box in the estimate",
           "trapecio": "per trapeze", "grapa que puso la tabla": "per strap the table added",
-          "100 ft de conductor": "per 100 ft of conductor" }[m[1]];
-        const cond = m[3] === "siempre" ? "always" : m[3] === "solo la parte del tubo en trapecio" ? "only the conduit on trapeze"
-          : `only with «${D[m[4]] !== undefined ? D[m[4]] : m[4]}»`;
+          "100 ft de conductor": "per 100 ft of conductor", "punto de apoyo del unistrut": "per unistrut support point",
+          "tirada de ese tubo que mandó Planos": "per run of that conduit sent by Planos",
+          "90 que puso la tabla": "per 90 the table added", "100 ft de ese tubo": "per 100 ft of that conduit" }[m[1]];
+        const cond = m[4] ? `always, EMT ${m[4]} and up` : m[5] ? `always, EMT ${m[5]} to ${m[6]}` : m[7] ? `${m[7]} conduit only`
+          : m[3] === "siempre" ? "always" : m[3] === "solo la parte del tubo en trapecio" ? "only the conduit on trapeze"
+          : `only with «${D[m[8]] !== undefined ? D[m[8]] : m[8]}»`;
+        const hasta1 = m[9] ? ', EMT up to 1" (1-1/4" and up goes on unistrut)' : "";
         const fin = { " — no entra en este trabajo": " — doesn't apply to this job", " · aquí puso": " · here it added",
           " · aquí no hizo falta comprar ninguno: las recetas ya traían": " · none needed here: the recipes already had",
-          " · aquí no puso nada": " · added nothing here" }[m[5]];
-        return cuenta + (m[2] ? ", by conduit size" : "") + " · " + cond + fin; }],
+          " · aquí no puso nada": " · added nothing here" }[m[10]];
+        return cuenta + (m[2] ? ", by conduit size" : "") + " · " + cond + hasta1 + fin; }],
       [/^Los (\d+) números que convierten lo que mediste en fittings\. Este trabajo va$/,
         "The $1 numbers that turn what you measured into fittings. This job is"],
       [/^(del tubo en trapecio )?\(se cambia arriba\)\. Las reglas que no entran con ese soporte salen en gris\.( Ahora mismo generan)?$/, s =>

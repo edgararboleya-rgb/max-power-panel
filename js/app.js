@@ -9831,7 +9831,8 @@ function esFalloDeRed(err) {
 
   // Las tallas de tubo que se miden en el plano, como las escribe el catálogo.
   // (28/11) con el 3-1/2", que el catálogo vende y no se reconocía
-  const TALLAS = ['1/2"', '3/4"', '1"', '1-1/4"', '1-1/2"', '2"', '2-1/2"', '3"', '3-1/2"', '4"'];
+  // (y 5"/6", que el catálogo tiene en PVC y GRS)
+  const TALLAS = ['1/2"', '3/4"', '1"', '1-1/4"', '1-1/2"', '2"', '2-1/2"', '3"', '3-1/2"', '4"', '5"', '6"'];
   /* LA TALLA DE UNA PIEZA (F11 y F12, 28/11). El catálogo escribe la talla del tubo
      con guion («1-1/4"  EMT CONDUIT», «1-1/4" EMT POWER STRAP») y la de los fittings
      con espacio («1 1/4" EMT S.S. D/C CONNECTOR»): buscando «1-1/4"» los conectores y
@@ -9861,6 +9862,12 @@ function esFalloDeRed(err) {
   const I_GRANDE = TALLAS.indexOf('1-1/4"');
   const esGrande = t => TALLAS.indexOf(t) >= I_GRANDE;
   const enRango = (t, desde, hasta) => { const i = TALLAS.indexOf(t); return i >= 0 && i >= TALLAS.indexOf(desde) && i <= TALLAS.indexOf(hasta); };
+  // el material de un tubo: EMT, PVC o GRS (los que tienen reglas), OTRO (IMC, ENT…) o null si no es tubo / es flex
+  const matTubo = nom => {
+    const s = normTxt(nom);
+    if (!/CONDUIT/.test(s) || /FLEX|LIQUID|LFMC/.test(s)) return null;
+    return /EMT/.test(s) ? "EMT" : /PVC/.test(s) ? "PVC" : /\bGRS\b|RIGID|\bRMC\b/.test(s) ? "GRS" : "OTRO";
+  };
 
   /* El soporte del trabajo: se elige UNA vez por estimado y decide qué
      fijación entra. Lo que Edgar enumeró: one-hole a pared o losa, power
@@ -9909,6 +9916,20 @@ function esFalloDeRed(err) {
     { id: "strutFino", nom: "Unistrut fino por apoyo (EMT 1-1/4\" a 2-1/2\")", cuenta: "apoyo", por: 1, desde: '1-1/4"', hasta: '2-1/2"', talla: false, busca: ['3/4"', "UNISTRUT"], evita: ["STRAP"], descontar: false },
     { id: "strutDeep", nom: "Unistrut deep por apoyo (EMT 3\" a 4\")",         cuenta: "apoyo", por: 1, desde: '3"',     hasta: '4"',     talla: false, busca: ['1-5/8"', "UNISTRUT"], evita: ["STRAP"], descontar: false },
     { id: "tapconG",   nom: "Tapcons del unistrut (EMT 1-1/4\" y más)",       cuenta: "apoyo", por: 2, desde: '1-1/4"', hasta: '4"',     talla: false, busca: ["TAPCON"], descontar: false },
+    /* (Edgar 28/11) PVC y GRS, POR TIRADA (las corridas que manda Planos), cada pieza de
+       la talla de su tubo:
+       · PVC: 3 90s por tirada, 2 couplings por cada 90 (el tubo viene con campana: no
+         lleva coupling por tramo) y 2 connectors (male adapter) en las puntas. Sin
+         straps: casi siempre va bajo tierra (expuesto, se ponen a mano).
+       · GRS (rígido galvanizado): 1 coupling por cada tramo de 10 ft, 3 90s por tirada,
+         y en cada punta 2 locknuts + 1 grounding bushing. */
+    { id: "pvc90",   nom: "PVC: 90s por tirada",                     cuenta: "corrida", mat: "PVC", por: 3,  talla: true, codo: true, busca: ["PVC", "ELBOW"], descontar: true },
+    { id: "pvcCpl",  nom: "PVC: couplings de las 90s",               cuenta: "codo",    mat: "PVC", por: 2,  talla: true, busca: ["PVC", "COUPLING"], descontar: true },
+    { id: "pvcMA",   nom: "PVC: connectors (male adapter)",          cuenta: "corrida", mat: "PVC", por: 2,  talla: true, busca: ["PVC", "CONNECTOR"], descontar: true },
+    { id: "grsCpl",  nom: "GRS: couplings (uno por tramo de 10 ft)", cuenta: "ftmat",   mat: "GRS", por: 10, talla: true, busca: ["GRS", "COUPLING"], descontar: true },
+    { id: "grs90",   nom: "GRS: 90s por tirada",                     cuenta: "corrida", mat: "GRS", por: 3,  talla: true, codo: true, busca: ["GRS", "ELBOW"], descontar: true },
+    { id: "grsLock", nom: "GRS: locknuts (2 por punta)",             cuenta: "corrida", mat: "GRS", por: 4,  talla: true, busca: ["LOCKNUT"], descontar: true },
+    { id: "grsBush", nom: "GRS: grounding bushing (1 por punta)",    cuenta: "corrida", mat: "GRS", por: 2,  talla: true, busca: ["GROUNDING BUSHING"], descontar: true },
     { id: "strut",     nom: "Unistrut (pies)",      cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ["UNISTRUT 1-5/8"], soporte: "unistrut", rack: true, descontar: false },
     { id: "varilla",   nom: "All-thread 1/4 (pies)", cuenta: "trapecio", por: 6, cada: 8, talla: false, busca: ["ALL-THREAD"],   soporte: "unistrut", rack: true, descontar: false },
     { id: "tuerca",    nom: "Tuercas 1/4",          cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["HEX NUT"],      soporte: "unistrut", rack: true, descontar: false },
@@ -9963,7 +9984,9 @@ function esFalloDeRed(err) {
      puesto a mano en el panel no lleva partida y no debe quedarse con las corridas
      de otro renglón (2ª y 3ª revisión). Sin la columna (o con la lista suelta
      {tubo: [pies]}), todas las corridas de ese tubo van JUNTAS contra el tubo entero. */
-  function corridasPorTalla(est, filas, avisos) {
+  // (28/11) `mat`: EMT (por defecto), PVC o GRS — cada uno con sus reglas
+  function corridasPorTalla(est, filas, avisos, mat) {
+    mat = mat || "EMT";
     let raw = est && est.corridas;
     if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch { raw = null; } }
     const out = {}, otros = [];
@@ -9976,9 +9999,10 @@ function esFalloDeRed(err) {
         : (v && typeof v === "object" ? Object.keys(v).map(c => ({ cod: c, ls: largos(v[c]) })) : []);
       const nRuns = grupos.reduce((s, g) => s + g.ls.length, 0);
       if (!nRuns) continue;
-      if (!(ES_TUBERIA(nom) && /EMT/.test(nom) && !ES_FLEX(nom))) {
-        // un tubo que no es EMT (GRS, PVC, IMC…): no hay reglas para él; se dice, no se calla
-        if (ES_TUBERIA(nom) && !ES_FLEX(nom) && !/LIQUID|LFMC/.test(nom)) otros.push(`${nRuns} de ${String(nombre).replace(/\s+/g, " ").trim()}`);
+      const m = matTubo(nom);
+      if (m !== mat) {
+        // un tubo sin reglas (IMC, ENT…): se dice, no se calla (una vez, en la pasada del EMT)
+        if (mat === "EMT" && m === "OTRO") otros.push(`${nRuns} de ${String(nombre).replace(/\s+/g, " ").trim()}`);
         continue;
       }
       const t = tallaDe(nom);
@@ -9992,13 +10016,13 @@ function esFalloDeRed(err) {
         const fila = porRen ? ((filas.ren || {})[nom + "\u0001" + g.cod] || { ft: 0, n: 0 }) : delItem;
         const suma = g.ls.reduce((s, x) => s + x, 0), donde = porRen ? ` de la partida ${g.cod}` : "";
         if (!(fila.ft > 0)) {
-          avisos.push(`Planos mandó ${g.ls.length} corrida(s) de ${t} EMT${donde} (${Math.round(suma)} ft), pero ese tubo no está en el estimado como renglón (¿se borró o se cambió?): esas corridas no cuentan.`);
+          avisos.push(`Planos mandó ${g.ls.length} corrida(s) de ${t} ${mat}${donde} (${Math.round(suma)} ft), pero ese tubo no está en el estimado como renglón (¿se borró o se cambió?): esas corridas no cuentan.`);
         } else if (suma > fila.ft * 1.02 + Math.max(1, fila.n)) {
-          avisos.push(`Las corridas de ${t} EMT${donde} que mandó Planos (${Math.round(suma)} ft) no caben en el tubo del estimado (${Math.round(fila.ft)} ft): se cambió a mano. Esas corridas van por pie, como antes.`);
+          avisos.push(`Las corridas de ${t} ${mat}${donde} que mandó Planos (${Math.round(suma)} ft) no caben en el tubo del estimado (${Math.round(fila.ft)} ft): se cambió a mano. ${mat === "EMT" ? "Esas corridas van por pie, como antes." : "Sus fittings por tirada no salen: ponlos a mano."}`);
         } else out[t] = (out[t] || []).concat(g.ls);
       }
     }
-    if (otros.length) avisos.push(`Planos mandó corridas de tubo que no es EMT (${otros.join(", ")}): el estimador solo tiene reglas de EMT, así que esas corridas no sacan conectores ni straps automáticos. Ponlos a mano.`);
+    if (otros.length) avisos.push(`Planos mandó corridas de tubo que no es EMT, PVC ni GRS (${otros.join(", ")}): el estimador no tiene reglas para ese tubo, así que esas corridas no sacan fittings automáticos. Ponlos a mano.`);
     return out;
   }
 
@@ -10012,7 +10036,7 @@ function esFalloDeRed(err) {
     const autos = {}, avisos = [];
 
     // ── lo que hay medido y contado ──────────────────────────────────────
-    const ftTalla = {}, yaHay = {};
+    const ftTalla = {}, yaHay = {}, ftMat = { PVC: {}, GRS: {} };
     let cableFt = 0, cajas = 0;
     for (const it of base) {
       const nom = normTxt(it.item), q = n(it.cantidad);
@@ -10021,6 +10045,9 @@ function esFalloDeRed(err) {
         const t = tallaDe(nom);
         if (t) ftTalla[t] = (ftTalla[t] || 0) + q;
       }
+      // (28/11) los pies de PVC y GRS por talla (los couplings del GRS van por tramo de 10 ft)
+      const mtF = matTubo(nom);
+      if (mtF === "PVC" || mtF === "GRS") { const t = tallaDe(nom); if (t) ftMat[mtF][t] = (ftMat[mtF][t] || 0) + q; }
       if (ES_LINEAL_CABLE(nom)) cableFt += normTxt(it.unidad) === "MLF" ? q * 1000 : q;
       if (/\bBOX\b/.test(nom) && !/BLANK|COVER|HANGER/.test(nom)) cajas += q;
     }
@@ -10047,6 +10074,10 @@ function esFalloDeRed(err) {
       if (ES_TUBERIA(k) && /EMT/.test(k)) {
         const t = tallaDe(k);
         if (t) { ftCorrTalla[t] = (ftCorrTalla[t] || 0) + q; filasCorr[t] = (filasCorr[t] || 0) + 1; }
+      }
+      // el renglón de cada tubo con reglas por corrida (EMT, PVC, GRS), para pegarle sus corridas
+      const mt = matTubo(k);
+      if (mt === "EMT" || mt === "PVC" || mt === "GRS") {
         const cod = String(it.codigo || "");
         const fr = filasRen[k + "\u0001" + cod] || (filasRen[k + "\u0001" + cod] = { ft: 0, n: 0 });
         fr.ft += q; fr.n++;
@@ -10067,8 +10098,11 @@ function esFalloDeRed(err) {
       if (q > 0) { hayCorr[k] -= q; hayTk[k] -= q; hayReceta[k] = (hayReceta[k] || 0) + q; }
     }
     const avisosCorr = [];   // lo de las corridas va aparte de «reglas que no corrieron»
-    const corrTalla = corridasPorTalla(est, { ren: filasRen, item: filasItem, conPartidas }, avisosCorr);
+    const filasT = { ren: filasRen, item: filasItem, conPartidas };
+    const corrTalla = corridasPorTalla(est, filasT, avisosCorr);
     const corrTodas = [].concat(...Object.values(corrTalla));
+    // (28/11) las tiradas de PVC y GRS, por talla, para sus reglas por tirada
+    const corrMat = { PVC: corridasPorTalla(est, filasT, avisosCorr, "PVC"), GRS: corridasPorTalla(est, filasT, avisosCorr, "GRS") };
     const ftCorrTotal = Object.values(ftCorrTalla).reduce((s, v) => s + v, 0);
     const filasCorrTotal = Object.values(filasCorr).reduce((s, v) => s + v, 0);
 
@@ -10078,6 +10112,14 @@ function esFalloDeRed(err) {
       const a = (autos[k] = autos[k] || { item: cat.item, unidad: cat.unidad, precio: cat.precio,
         horas: cat.horas_unidad, cantidad: 0, auto: motivo, codigo: cat.codigo, reglaIds: [] });
       a.cantidad += qty;
+      /* (28/11) dos reglas pueden ir al MISMO renglón (los tapcons de los straps y los
+         del unistrut; el unistrut strap de rack y el de 1-1/4" y más): se apunta cuánto
+         puso cada una —la tabla enseña lo suyo, no el total— y el motivo las nombra a las dos */
+      if (reglaId) {
+        a.porRegla = a.porRegla || {};
+        if (a.reglaIds.length && a.reglaIds.indexOf(reglaId) === -1) a.auto += ` · y ${Math.round(qty * 100) / 100} más: ${String(motivo).replace(/^regla: /, "")}`;
+        a.porRegla[reglaId] = (a.porRegla[reglaId] || 0) + qty;
+      }
       // de qué regla salió: lo usa la tabla editable para enseñar, al lado de
       // cada número, lo que ese número produjo en ESTE estimado
       if (reglaId && a.reglaIds.indexOf(reglaId) === -1) a.reglaIds.push(reglaId);
@@ -10127,6 +10169,7 @@ function esFalloDeRed(err) {
     const ftChico = sumaSi(ftTalla, chica), ftCorrChico = sumaSi(ftCorrTalla, chica), filasChico = sumaSi(filasCorr, chica);
     const corrChicas = [].concat(...Object.keys(corrTalla).filter(chica).map(t => corrTalla[t]));
     const apoyosG = {};   // puntos de apoyo del unistrut, por talla
+    const codosMat = {};  // (28/11) los 90s que puso la tabla, por material y talla (para los couplings del PVC)
     for (const r of reglas) {
       if (r.soporte && r.soporte !== soporte) continue;
       if (r.rack && pctRack <= 0) continue;
@@ -10139,13 +10182,16 @@ function esFalloDeRed(err) {
         if (r.talla && r.grande) tallas = tallas.filter(esGrande);
         else if (r.talla && deSoporte) tallas = tallas.filter(chica);
         for (const t of tallas) {
-          // con trapecio (soporte unistrut), la parte en trapecio ya lleva sus straps de rack
-          const parte = r.rack ? pctRack : (r.grande && soporte === "unistrut" ? 1 - pctRack : 1);
-          const ft = (r.talla ? ftTalla[t] : (deSoporte ? ftChico : ftTotal)) * parte;
+          /* con trapecio (soporte unistrut), la parte en trapecio ya lleva sus straps de
+             rack: el unistrut strap de 1-1/4" y más cuenta solo lo demás — por corrida
+             igual (con su mínimo del NEC), y el resultado a esa parte (revisión 28/11) */
+          const parteG = (r.grande && soporte === "unistrut") ? 1 - pctRack : 1;
+          const ftEntero = (r.talla ? ftTalla[t] : (deSoporte ? ftChico : ftTotal)) * (r.rack ? pctRack : 1);
+          const ft = ftEntero * parteG;
           if (!(ft > 0)) continue;
           const cat = r.talla ? buscaCatTalla(r.evita, t, ...r.busca) : buscaCatEvita(r.evita, ...r.busca);
           // (una regla puesta en 0 está apagada: tampoco va por corrida)
-          const runs = (r.porCorrida === "strap" && !r.rack && r.por > 0 && parte === 1) ? (r.talla ? (corrTalla[t] || []) : corrChicas) : [];
+          const runs = (r.porCorrida === "strap" && !r.rack && r.por > 0) ? (r.talla ? (corrTalla[t] || []) : corrChicas) : [];
           if (!runs.length) {
             const pide = ft / 100 * r.por;
             // los apoyos del unistrut cuentan aunque falte el strap en el catálogo: el canal y los tapcons van igual
@@ -10164,9 +10210,9 @@ function esFalloDeRed(err) {
           // al pie (hasta 1 ft por renglón) y guarda cada corrida al centésimo
           let restoCorr = Math.max(0, ftC - ftRuns);
           if (restoCorr <= (r.talla ? (filasCorr[t] || 1) : (filasChico || 1)) + 0.01 * runs.length) restoCorr = 0;
-          const resto = restoCorr + Math.max(0, ft - ftC);   // + el tubo de las recetas completas
-          const pideRuns = runs.reduce((s, L) => s + strapsCorrida(L, cada), 0);
-          const pideResto = resto / 100 * r.por;
+          const resto = restoCorr + Math.max(0, ftEntero - ftC);   // + el tubo de las recetas completas
+          const pideRuns = runs.reduce((s, L) => s + strapsCorrida(L, cada), 0) * parteG;
+          const pideResto = resto / 100 * r.por * parteG;
           if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + pideRuns + pideResto;
           if (!cat) { faltaItem = true; if (r.talla && faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
           const k = normTxt(cat.item);
@@ -10191,6 +10237,35 @@ function esFalloDeRed(err) {
         const cat = buscaCatEvita(r.evita, ...r.busca);
         if (!cat) { faltaItem = true; }
         else pon(r, cat, ap * r.por, `regla: ${r.nom} — ${r.por} por apoyo: ${r2c(ap)} apoyo(s) de unistrut (${ts.join(", ")})`);
+      } else if (r.cuenta === "corrida" || r.cuenta === "codo") {
+        /* (28/11) PVC y GRS por tirada: lo de cada tirada que mandó Planos (corrida), o
+           por cada 90 que la tabla acaba de poner (codo: los 2 couplings del PVC) */
+        const porT = r.cuenta === "codo" ? (codosMat[r.mat] || {}) : (corrMat[r.mat] || {});
+        for (const t of Object.keys(porT)) {
+          const cuantos = r.cuenta === "codo" ? porT[t] : porT[t].length;
+          if (!(cuantos > 0) || !(r.por > 0)) continue;
+          const pide = cuantos * r.por;
+          // los 90s cuentan para sus couplings aunque falten en el catálogo o ya vinieran a mano
+          if (r.codo) { const cm = codosMat[r.mat] || (codosMat[r.mat] = {}); cm[t] = (cm[t] || 0) + pide; }
+          const cat = buscaCatTalla(r.evita, t, ...r.busca);
+          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
+          const k = normTxt(cat.item);
+          // lo de las recetas completas es de SU tubo; lo puesto a mano o de recetas sin tubo, de estas tiradas
+          const usa = r.descontar ? toma("corr", k, pide) : 0;
+          let motivo = r.cuenta === "codo" ? `regla: ${r.nom} — ${r.por} por cada 90: ${r2c(cuantos)} 90(s) de ${t} ${r.mat}`
+            : `regla: ${r.nom} — ${r.por} por tirada: ${cuantos} tirada(s) de ${t} ${r.mat} que mandó Planos`;
+          if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} a mano o en recetas`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
+          add(cat, Math.ceil(pide - usa - 1e-9), motivo, r.id);
+        }
+      } else if (r.cuenta === "ftmat") {
+        // (28/11) por pie de un material (los couplings del GRS: uno por tramo de 10 ft)
+        const porT = ftMat[r.mat] || {};
+        for (const t of Object.keys(porT)) {
+          if (!(porT[t] > 0)) continue;
+          const cat = buscaCatTalla(r.evita, t, ...r.busca);
+          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
+          pon(r, cat, porT[t] / 100 * r.por, `regla: ${r.nom} — ${r.por} por 100 ft de ${t} ${r.mat}`);
+        }
       } else if (r.cuenta === "caja") {
         const conCorr = r.porCorrida === "conector" && r.talla && r.por > 0 && corrTodas.length > 0;
         if (!(cajas > 0) && !conCorr) continue;
@@ -13387,7 +13462,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     trapecio: "por cada trapecio",
     strap: "por cada grapa que puso la tabla",
     cable100: "por cada 100 ft de conductor",
-    apoyo: "por cada punto de apoyo del unistrut"
+    apoyo: "por cada punto de apoyo del unistrut",
+    corrida: "por cada tirada de ese tubo que mandó Planos",
+    codo: "por cada 90 que puso la tabla",
+    ftmat: "por cada 100 ft de ese tubo"
   };
   function cardConsumiblesHTML(est, c, soloLectura) {
     const r2 = r2e27;
@@ -13401,8 +13479,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     (c.autos || []).forEach(a => {
       (a.reglaIds || []).forEach(id => {
         const h = hecho[id] = hecho[id] || { cant: 0, monto: 0, unidad: a.unidad || "" };
-        h.cant += Number(a.cantidad) || 0;
-        h.monto += (Number(a.cantidad) || 0) * (Number(a.precio) || 0);
+        // (28/11) lo que puso ESA regla, si el renglón lo comparten dos
+        const qR = a.porRegla && a.porRegla[id] !== undefined ? Number(a.porRegla[id]) || 0 : Number(a.cantidad) || 0;
+        h.cant += qR;
+        h.monto += qR * (Number(a.precio) || 0);
       });
     });
     const sopNom = (SOPORTES.find(s => s[0] === soporte) || ["", soporte])[1];
@@ -13414,7 +13494,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       const cond = r.soporte ? `solo con «${(SOPORTES.find(s => s[0] === r.soporte) || ["", r.soporte])[1]}»${hasta1}`
         : r.rack ? "solo la parte del tubo en trapecio"
         : r.grande ? "siempre, EMT de 1-1/4\" en adelante"
-        : r.cuenta === "apoyo" ? `siempre, EMT de ${r.desde} a ${r.hasta}` : "siempre" + hasta1;
+        : r.cuenta === "apoyo" ? `siempre, EMT de ${r.desde} a ${r.hasta}`
+        : r.mat ? `solo tubo ${r.mat}` : "siempre" + hasta1;
       const base = CONS_REGLAS.find(x => x.id === r.id) || r;
       const tocada = Number(r.por) !== Number(base.por) || Number(r.cada || 0) !== Number(base.cada || 0);
       return `

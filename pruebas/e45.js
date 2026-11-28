@@ -50,7 +50,18 @@ const CAT = [
   { item: '2"  EMT UNISTRUT STRAP',            unidad: 'E',  precio: 1.40,   horas_unidad: 0.04,  codigo: '09-COND' },
   { item: '3"  EMT UNISTRUT STRAP',            unidad: 'E',  precio: 2.20,   horas_unidad: 0.05,  codigo: '09-COND' },
   { item: '3/4"       UNISTRUT',               unidad: 'LF', precio: 2.805,  horas_unidad: 0.15,  codigo: '09-COND' },
-  { item: '1-5/8"    UNISTRUT',                unidad: 'LF', precio: 3.175,  horas_unidad: 0.15,  codigo: '09-COND' }
+  { item: '1-5/8"    UNISTRUT',                unidad: 'LF', precio: 3.175,  horas_unidad: 0.15,  codigo: '09-COND' },
+  // (28/11) PVC y GRS, con los nombres del catálogo de Edgar
+  { item: '1/2"      PVC CONDUIT SCH 40',      unidad: 'LF', precio: 0.4689, horas_unidad: 0.02,  codigo: '03-UG' },
+  { item: '1/2"     PVC  ELBOW',               unidad: 'E',  precio: 0.38,   horas_unidad: 0.05,  codigo: '03-UG' },
+  { item: '1/2"     PVC COUPLING',             unidad: 'E',  precio: 0.08,   horas_unidad: 0.03,  codigo: '03-UG' },
+  { item: '1/2"     PVC CONNECTOR',            unidad: 'E',  precio: 0.14,   horas_unidad: 0.04,  codigo: '03-UG' },
+  { item: '1/2"     PVC-LB-FITTING',           unidad: 'E',  precio: 1.806,  horas_unidad: 0.1,   codigo: '03-UG' },
+  { item: '1" GRS CONDUIT',                    unidad: 'LF', precio: 3.4408, horas_unidad: 0.06,  codigo: '09-COND' },
+  { item: '1"         GRS 90 D.ELBOW',         unidad: 'E',  precio: 3.7,    horas_unidad: 0.2,   codigo: '09-COND' },
+  { item: '1"         GRS COUPLING',           unidad: 'E',  precio: 0.7,    horas_unidad: 0.1,   codigo: '09-COND' },
+  { item: '1"            LOCKNUT',             unidad: 'E',  precio: 0.063,  horas_unidad: 0.02,  codigo: '09-COND' },
+  { item: '1"         GROUNDING BUSHING',      unidad: 'E',  precio: 4.35,   horas_unidad: 0.1,   codigo: '09-COND' }
 ];
 // renglón: de dónde viene (sin receta = takeoff o a mano; con receta, completa o «sin lineales»)
 // la partida (codigo) solo va si se da: un estimador sin la columna codigo no la trae en ningún renglón;
@@ -69,7 +80,7 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   await p.evaluate(c => window.MXP_PRUEBA.e0.datos({ catalogo: c }), CAT);
   const corre = (base, est, cfg) => p.evaluate(([base, est, cfg]) => {
     const r = window.MXP_PRUEBA.e0.consumibles(base, est, cfg);
-    return { avisos: (r.avisos || []).concat(r.avisosCorridas || []), avisosReglas: r.avisos || [], autos: r.autos.map(a => ({ item: a.item.replace(/\s+/g, ' ').trim(), q: a.cantidad, motivo: a.auto })) };
+    return { avisos: (r.avisos || []).concat(r.avisosCorridas || []), avisosReglas: r.avisos || [], autos: r.autos.map(a => ({ item: a.item.replace(/\s+/g, ' ').trim(), q: a.cantidad, motivo: a.auto, porRegla: a.porRegla || null })) };
   }, [base, est, cfg || {}]);
   const q = (r, frag) => { const a = r.autos.find(x => x.item.includes(frag)); return a ? a.q : 0; };
   const mot = (r, frag) => { const a = r.autos.find(x => x.item.includes(frag)); return a ? a.motivo : ''; };
@@ -186,8 +197,9 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   const coma = await corre([it(T12, 80, 'LF'), it(STRr, 5, 'E'), it(T12, 69.9, 'LF', 'RECEPTÁCULO 20A DUPLEX — EMT'), it(STRr, 7, 'E', 'RECEPTÁCULO 20A DUPLEX — EMT')],
     { soporte: 'pared', corridas: { [T12]: veces(8, 10) } });
   ok('la coma flotante (16 + 6.99 − 11.99 = 11.000000000000002) no saca un strap de más: faltan 11', q(coma, STR) === 11, q(coma, STR));
-  const grs = await corre(feeder.concat([it('1"         GRS CONDUIT', 90, 'LF')]), { soporte: 'pared', corridas: { [T12]: veces(10, 10), '1"         GRS CONDUIT': veces(3, 30) } });
-  ok('corridas de tubo que no es EMT (GRS): lo dice — el estimador solo tiene reglas de EMT — y las de EMT siguen (20)', q(grs, CON) === 20 && grs.avisos.some(a => /GRS/.test(a) && /solo tiene reglas/.test(a)), (grs.avisos.find(a => /GRS/.test(a)) || '').slice(0, 90));
+  // (28/11) un tubo SIN reglas (IMC): lo dice, y las de EMT siguen
+  const imc = await corre(feeder.concat([it('1" IMC CONDUIT', 90, 'LF')]), { soporte: 'pared', corridas: { [T12]: veces(10, 10), '1" IMC CONDUIT': veces(3, 30) } });
+  ok('corridas de un tubo sin reglas (IMC): lo dice, y las de EMT siguen (20)', q(imc, CON) === 20 && imc.avisos.some(a => /IMC/.test(a) && /no tiene reglas/.test(a)), (imc.avisos.find(a => /IMC/.test(a)) || '').slice(0, 90));
   /* === 9. Segunda revisión (28/11): cada corrida pegada a SU renglón (tubo + partida) === */
   // Planos: 1/2" EMT en 08-ROUGH (30 homeruns de 10 ft) y en 06-FEED (un feeder de 100 ft)
   const porRen = { [T12]: { '08-ROUGH': veces(30, 10), '06-FEED': [100] } };
@@ -270,6 +282,32 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   // el 3-1/2" ahora se reconoce
   const t312 = await corre([it(T312, 40, 'LF')], { soporte: 'pared' });
   ok('el 3-1/2" EMT ya se reconoce: 4 acoples de 3 1/2" y 4 ft de canal deep', qEx(t312, '3 1/2" EMT S.S. D/C COUPLING') === 4 && qEx(t312, DEEP) === 4, [qEx(t312, '3 1/2" EMT S.S. D/C COUPLING'), qEx(t312, DEEP)].join(' / '));
+  // revisión: soporte unistrut con parte en trapecio — el 2" sigue por corrida en lo que no va en trapecio
+  const rack = await corre([it(T2, 100, 'LF')], { soporte: 'unistrut', pct_rack: 0.1, corridas: { [T2]: veces(10, 10) } });
+  ok('soporte unistrut con 10 % en trapecio: el 2" sigue por corrida (20 apoyos × 90 % = 18) + 2 straps del trapecio = 20 straps, 18 ft de canal, 36 tapcons',
+    qEx(rack, '2" EMT UNISTRUT STRAP') === 20 && qEx(rack, FINO) === 18 && q(rack, TAP) === 36, [qEx(rack, '2" EMT UNISTRUT STRAP'), qEx(rack, FINO), q(rack, TAP)].join(' / '));
+  // revisión: dos reglas en el mismo renglón — cada una apunta lo suyo y el motivo nombra a las dos
+  const dos = await corre([it(T12, 100, 'LF'), it(T114, 100, 'LF')], { soporte: 'pared' });
+  const tapRow = dos.autos.find(a => a.item.includes(TAP)) || {};
+  ok('tapcons de los straps (20) y del unistrut (20) en UN renglón de 40, cada regla con lo suyo, y el motivo las nombra a las dos',
+    tapRow.q === 40 && tapRow.porRegla && tapRow.porRegla.tapcon === 20 && tapRow.porRegla.tapconG === 20 && /y 20 más: Tapcons del unistrut/.test(tapRow.motivo || ''), JSON.stringify(tapRow.porRegla) + ' · ' + String(tapRow.motivo || '').slice(0, 90));
+
+  /* === 12. PVC y GRS por tirada (Edgar 28/11) === */
+  const P12 = '1/2"      PVC CONDUIT SCH 40', G1 = '1" GRS CONDUIT';
+  const pvc = await corre([it(P12, 100, 'LF')], { soporte: 'pared', corridas: { [P12]: veces(4, 25) } });
+  ok('PVC 1/2", 4 tiradas: 3 90s por tirada (12), 2 couplings por cada 90 (24), 2 connectors por tirada (8)',
+    qEx(pvc, '1/2" PVC ELBOW') === 12 && qEx(pvc, '1/2" PVC COUPLING') === 24 && qEx(pvc, '1/2" PVC CONNECTOR') === 8,
+    [qEx(pvc, '1/2" PVC ELBOW'), qEx(pvc, '1/2" PVC COUPLING'), qEx(pvc, '1/2" PVC CONNECTOR')].join(' / '));
+  ok('… sin couplings por tramo (viene con campana), sin straps, sin LB, y sin piezas de EMT', !pvc.autos.some(a => /STRAP|TAPCON|LB-FITTING|EMT|UNISTRUT/.test(a.item)), pvc.autos.map(a => a.item).join(' | '));
+  const pvcMano = await corre([it(P12, 100, 'LF'), it('1/2"     PVC  ELBOW', 5, 'E')], { soporte: 'pared', corridas: { [P12]: veces(4, 25) } });
+  ok('PVC con 5 90s puestos a mano: pone 7 más, y los couplings siguen siendo de las 12 (24)', qEx(pvcMano, '1/2" PVC ELBOW') === 7 && qEx(pvcMano, '1/2" PVC COUPLING') === 24,
+    [qEx(pvcMano, '1/2" PVC ELBOW'), qEx(pvcMano, '1/2" PVC COUPLING')].join(' / '));
+  const grs = await corre([it(G1, 90, 'LF')], { soporte: 'pared', corridas: { [G1]: veces(3, 30) } });
+  ok('GRS 1", 3 tiradas de 30 ft: 9 couplings (uno por tramo de 10 ft), 9 90s, 12 locknuts (2 por punta) y 6 grounding bushings',
+    qEx(grs, '1" GRS COUPLING') === 9 && qEx(grs, '1" GRS 90 D.ELBOW') === 9 && qEx(grs, '1" LOCKNUT') === 12 && qEx(grs, '1" GROUNDING BUSHING') === 6,
+    [qEx(grs, '1" GRS COUPLING'), qEx(grs, '1" GRS 90 D.ELBOW'), qEx(grs, '1" LOCKNUT'), qEx(grs, '1" GROUNDING BUSHING')].join(' / '));
+  const grsSin = await corre([it(G1, 90, 'LF')], { soporte: 'pared' });
+  ok('GRS sin corridas (puesto a mano): solo los couplings por tramo (9); lo de por tirada necesita las tiradas de Planos', qEx(grsSin, '1" GRS COUPLING') === 9 && grsSin.autos.length === 1, grsSin.autos.map(a => a.q + ' ' + a.item).join(' | '));
   ok('cero errores de página', errs.length === 0, errs.join(' | '));
 
   await b.close(); srv.close();
