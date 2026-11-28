@@ -43,8 +43,8 @@
 
 ## b. Fases sin terminar
 
-- **C-P1**, alta, mediano: cerrar octubre de verdad: Bandeja limpia, cada cuenta cuadrada con su estado de cuenta al 31-oct y la utilidad comparada con QuickBooks.
-- **C-P2**, alta, grande: cuadrar la app con QuickBooks al 30 de noviembre y llevar diciembre en los dos a la vez (del 14 al 27).
+- **C-P1**, alta, mediano: cerrar octubre de verdad: Bandeja limpia, cada cuenta cuadrada con su estado de cuenta al 31-oct y los ingresos comparados con QuickBooks (en curso desde el 28-nov).
+- **C-P2**, alta, grande: cuadrar la app al 30 de noviembre y llevar diciembre en paralelo. Desde el 28-nov QuickBooks ya no se pone al día, así que hay que replantearlo contigo: cuadrar contra tus estados de cuenta en vez de contra QuickBooks.
 - **C-P3**, alta, chico: dejar lista la facturación desde la app para el 2 de enero.
 - **C-P4**, alta, chico: dejar lista la nómina para la primera corrida en Gusto, el 8 de enero.
 - **C-P5**, alta, mediano: apagar QuickBooks a fin de año y probar de verdad que el respaldo de la base se puede recuperar.
@@ -122,7 +122,7 @@
 
 - Contestar en la Bandeja las tarjetas del prestamista: las 7 cuotas del préstamo y los 2 desembolsos de la línea («Así es»), y el pago de la línea del 18-nov, poniendo cuánto fueron intereses según su estado de cuenta. Después, decirme cuánto dice el prestamista que debes de la línea.
 - Contestar dos preguntas: con qué nombre llegó al banco el dinero del préstamo a plazo, y si la línea debía algo antes del 1 de octubre.
-- Darme los estados de cuenta al 31 de octubre y la balanza de QuickBooks al 30 de noviembre.
+- Para cerrar octubre (C-P1): pegar el archivo de la retención en 0 que te pasé por el chat; subir la foto de 4 recibos de octubre y decirme cómo pagaste otro; contestar los movimientos de octubre en la Bandeja; y darme el saldo final de octubre de tu banco y de las dos Amex.
 - Preguntarle al CPA tres cosas: si el formulario es el 1120 o el 1120-S, cómo quiere que factures el avance de obra y dónde van las horas de diciembre que se pagan en enero.
 - Darme el porcentaje de carga de la mano de obra, a qué cuenta van las horas sin obra y una obra terminada que conozcas bien.
 - En Gusto: bajar el Payroll journal en CSV y la plantilla de importación, y dar de alta a los ayudantes antes del 11 de diciembre.
@@ -200,8 +200,8 @@ Notas técnicas de cada punto y de dónde sale. Nada de datos reales aquí: el r
 
 ### Fases sin terminar
 
-- **C-P1**: la página de cierre (c9) ya está pegada. Para cerrar faltan la Bandeja de octubre, la conciliación al 31-oct y la comparación con QuickBooks. Fuente: `f08-cierre.md`.
-- **C-P2**: f12b es el cuadre contra la balanza de QuickBooks al 30-nov, con la cédula de corte (c13); f13-14 es el paralelo de diciembre. Fuente: `CONTA-PLAN.md` §6 y §9.
+- **C-P1**: la página de cierre (c9) ya está pegada. 28-nov (solo lectura): el arranque al 30-sep cuadra con QuickBooks al centavo. QuickBooks no tiene los gastos de octubre y ya no se lleva (decisión de Edgar, 28-nov), así que octubre se compara con QuickBooks solo en ingresos; los gastos y los saldos, contra los estados de cuenta. Las diferencias de ingresos son tres facturas: dos a contratistas que esperaban su retención en `puentes_bandeja` (Edgar: 0; su último hito no es retención; se arreglan con un update de `retencion`) y una anulada con nota de crédito en noviembre que en octubre seguía de ingreso (ajuste en dos asientos, 31-oct y el día de la nota, aprobado; el SQL de pegar es privado, fuera del repo). Faltan: los movimientos de octubre en la Bandeja, 5 recibos de octubre en el puente (4 sin foto, 1 sin forma de pago), las conciliaciones al 31-oct y cerrar en c9 primero la apertura y después octubre. Fuente: `f08-cierre.md`.
+- **C-P2**: f12b es el cuadre contra la balanza de QuickBooks al 30-nov, con la cédula de corte (c13); f13-14 es el paralelo de diciembre. El 28-nov Edgar dijo que QuickBooks ya no se pone al día: sin QuickBooks al día no hay balanza al 30-nov ni paralelo; hay que replantear el punto. Fuente: `CONTA-PLAN.md` §6 y §9.
 - **C-P3**: desplegar la función `facturas`, llenar los ajustes y probar con una obra de prueba. Fuente: `f10-facturacion-wip.md` («Tú»).
 - **C-P4**: fijar las columnas de c15 con el CSV real de Gusto y hacer escenas en pantalla.js. Fuente: `f11-nomina.md`.
 - **C-P5**: f15 consiste en:
