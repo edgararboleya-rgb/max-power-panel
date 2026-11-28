@@ -356,6 +356,21 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   const merma = await corre([it(P12, 110, 'LF', '', false, 'takeoff', '03-UG'), it(E90, 12, 'E', '', false, 'takeoff', '03-UG')], { soporte: 'pared', corridas: { [P12]: { '03-UG': veces(4, 25) } } });
   ok('… ni la merma de un alias (110 ft con 100 ft de tiradas): sus 12 90s contados se descuentan (0 90s, 24 couplings)', qEx(merma, '1/2" PVC ELBOW') === 0 && qEx(merma, '1/2" PVC COUPLING') === 24,
     [qEx(merma, '1/2" PVC ELBOW'), qEx(merma, '1/2" PVC COUPLING')].join(' / '));
+  // 4ª revisión: un renglón a mano SIN tiradas cuenta entero como tubo fuera, aunque las tiradas sean largas
+  const grsLargo = await corre([
+    it(G1, 600, 'LF', '', false, 'takeoff', '03-UG'), it(G1, 60, 'LF', '', false, 'manual', null),
+    it('1"         GRS 90 D.ELBOW', 3, 'E', '', false, 'manual', null), it('1"            LOCKNUT', 4, 'E', '', false, 'manual', null), it('1"         GROUNDING BUSHING', 2, 'E', '', false, 'manual', null)
+  ], { soporte: 'pared', corridas: { [G1]: { '03-UG': veces(3, 200) } } });
+  ok('GRS: 3 tiradas de 200 ft + 60 ft a mano con SUS 3 90s, 4 locknuts y 2 bushings: las tiradas llevan los suyos (9, 12, 6) → en total 12, 16 y 8',
+    qEx(grsLargo, '1" GRS 90 D.ELBOW') === 9 && qEx(grsLargo, '1" LOCKNUT') === 12 && qEx(grsLargo, '1" GROUNDING BUSHING') === 6,
+    [qEx(grsLargo, '1" GRS 90 D.ELBOW'), qEx(grsLargo, '1" LOCKNUT'), qEx(grsLargo, '1" GROUNDING BUSHING')].join(' / '));
+  const stub = await corre([
+    it(P12, 300, 'LF', '', false, 'takeoff', '03-UG'), it(P12, 35, 'LF', '', false, 'manual', null),
+    it(E90, 2, 'E', '', false, 'manual', null), it(ECN, 2, 'E', '', false, 'manual', null)
+  ], { soporte: 'pared', corridas: { [P12]: { '03-UG': veces(3, 100) } } });
+  ok('PVC: 3 tiradas de 100 ft + un stub de 35 ft a mano con sus 2 90s y 2 connectors: 9 90s, 6 connectors y 22 couplings (2 por cada uno de los 11 90s)',
+    qEx(stub, '1/2" PVC ELBOW') === 9 && qEx(stub, '1/2" PVC CONNECTOR') === 6 && qEx(stub, '1/2" PVC COUPLING') === 22,
+    [qEx(stub, '1/2" PVC ELBOW'), qEx(stub, '1/2" PVC CONNECTOR'), qEx(stub, '1/2" PVC COUPLING')].join(' / '));
   // con tubo fuera de las tiradas, lo de las recetas SIN tubo (que es de las tiradas) sí se descuenta
   const slFuera = await corre([
     it(P12, 50, 'LF', '', false, 'takeoff', '03-UG'), it(P12, 60, 'LF', '', false, 'manual', null),

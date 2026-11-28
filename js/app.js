@@ -10019,7 +10019,11 @@ function esFalloDeRed(err) {
           avisos.push(`Planos mandó ${g.ls.length} corrida(s) de ${t} ${mat}${donde} (${Math.round(suma)} ft), pero ese tubo no está en el estimado como renglón (¿se borró o se cambió?): esas corridas no cuentan.`);
         } else if (suma > fila.ft * 1.02 + Math.max(1, fila.n)) {
           avisos.push(`Las corridas de ${t} ${mat}${donde} que mandó Planos (${Math.round(suma)} ft) no caben en el tubo del estimado (${Math.round(fila.ft)} ft): se cambió a mano. ${mat === "EMT" ? "Esas corridas van por pie, como antes." : "Sus fittings por tirada no salen: ponlos a mano."}`);
-        } else out[t] = (out[t] || []).concat(g.ls);
+        } else {
+          out[t] = (out[t] || []).concat(g.ls);
+          // (4ª revisión) los pies de tiradas válidas de cada renglón (o del tubo entero, «*»)
+          if (filas.validas) { const kv = nom + "\u0001" + (porRen ? g.cod : "*"); filas.validas[kv] = (filas.validas[kv] || 0) + suma; }
+        }
       }
     }
     if (otros.length) avisos.push(`Planos mandó corridas de tubo que no es EMT, PVC ni GRS (${otros.join(", ")}): el estimador no tiene reglas para ese tubo, así que esas corridas no sacan fittings automáticos. Ponlos a mano.`);
@@ -10106,7 +10110,7 @@ function esFalloDeRed(err) {
       if (q > 0) { hayCorr[k] -= q; hayTk[k] -= q; hayReceta[k] = (hayReceta[k] || 0) + q; }
     }
     const avisosCorr = [];   // lo de las corridas va aparte de «reglas que no corrieron»
-    const filasT = { ren: filasRen, item: filasItem, conPartidas };
+    const filasT = { ren: filasRen, item: filasItem, conPartidas, validas: {} };
     const corrTalla = corridasPorTalla(est, filasT, avisosCorr);
     const corrTodas = [].concat(...Object.values(corrTalla));
     // (28/11) las tiradas de PVC y GRS, por talla, para sus reglas por tirada
@@ -10190,6 +10194,34 @@ function esFalloDeRed(err) {
       return usa;
     };
     const r2c = v => Math.round(v * 100) / 100;
+    /* ¿Cuánto tubo de PVC/GRS de esta talla va FUERA de las tiradas? RENGLÓN POR RENGLÓN
+       (4ª revisión: medido por talla, el margen de las tiradas largas se tragaba un renglón
+       entero puesto a mano): un renglón sin tiradas cuenta entero; uno con tiradas, solo lo
+       que pase de sus tiradas más el redondeo de Planos (cada entrada sube al pie y un
+       renglón puede juntar el homerun y la ruta: hasta ~1 ft por entrada) y la merma de un
+       alias (factor 1.1). Sin partidas, por talla. */
+    const margen = (n, ftRuns) => Math.max(1, n) + 2 + 0.12 * ftRuns;
+    const tuboFuera = (mat, t, ftRunsT) => {
+      if (!conPartidas) { const f = ((ftCorrMat[mat] || {})[t] || 0) - ftRunsT; return f > margen((filasMat[mat] || {})[t] || 0, ftRunsT) ? f : 0; }
+      const val = filasT.validas || {};
+      let f = 0;
+      for (const nom of Object.keys(filasItem)) {
+        if (matTubo(nom) !== mat || tallaDe(nom) !== t) continue;
+        if (val[nom + "\u0001*"] > 0) {   // corridas sueltas para el tubo entero
+          const exc = filasItem[nom].ft - val[nom + "\u0001*"];
+          if (exc > margen(filasItem[nom].n, val[nom + "\u0001*"])) f += exc;
+          continue;
+        }
+        for (const kr of Object.keys(filasRen)) {
+          if (kr.slice(0, kr.indexOf("\u0001")) !== nom) continue;
+          const fr = filasRen[kr], conRuns = val[kr] || 0;
+          if (!(conRuns > 0)) { f += fr.ft; continue; }   // un renglón sin tiradas (a mano, o con corridas que no caben): entero
+          const exc = fr.ft - conRuns;
+          if (exc > margen(fr.n, conRuns)) f += exc;
+        }
+      }
+      return f;
+    };
 
     let strapsPuestos = 0;
     /* (Edgar 28/11) De 1-1/4" en adelante el EMT va en unistrut con CUALQUIER soporte:
@@ -10287,16 +10319,7 @@ function esFalloDeRed(err) {
           /* (revisión 28/11) ¿Hay tubo de esta talla FUERA de las tiradas (puesto a mano, o
              con corridas que ya no caben)? Entonces lo puesto a mano puede ser de ESE tubo:
              no se descuenta de las tiradas (se dice en el motivo). Por lo alto. */
-          let fuera = 0;
-          if (r.cuenta === "corrida") {
-            const ftRunsT = (runsT[t] || []).reduce((s, L) => s + L, 0);
-            fuera = ((ftCorrMat[r.mat] || {})[t] || 0) - ftRunsT;
-            /* (3ª revisión) lo que NO es tubo fuera: el redondeo de Planos (cada entrada sube
-               al pie, y un renglón puede juntar el homerun y la ruta del mismo tubo: hasta
-               ~1 ft por entrada) y la merma de un alias (factor 1.1). Solo un renglón de
-               verdad sin tiradas (80 ft puestos a mano) apaga el descuento. */
-            if (fuera <= Math.max(1, (filasMat[r.mat] || {})[t] || 0) + 2 + 0.12 * ftRunsT) fuera = 0;
-          }
+          const fuera = r.cuenta === "corrida" ? tuboFuera(r.mat, t, (runsT[t] || []).reduce((s, L) => s + L, 0)) : 0;
           // lo de las recetas completas es de SU tubo; lo puesto a mano o de recetas sin tubo, de estas tiradas
           // (una pieza genérica —locknut, bushing— solo de lo puesto en el takeoff o a mano)
           const usa = !(pide > 0 && cat && r.descontar) ? 0
