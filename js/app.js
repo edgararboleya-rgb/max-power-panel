@@ -9858,17 +9858,17 @@ function esFalloDeRed(err) {
        descontar: resta lo que ya traen las recetas y los renglones a mano */
   const CONS_REGLAS = [
     { id: "coupling",  nom: "Acoples",              cuenta: "ft100",  por: 10, talla: true,  busca: ["EMT", "COUPLING"],        descontar: true },
-    { id: "conector",  nom: "Conectores",           cuenta: "caja",   por: 2,  talla: true,  busca: ["EMT", "CONNECTOR"],       descontar: true },
+    { id: "conector",  nom: "Conectores",           cuenta: "caja",   por: 2,  talla: true,  busca: ["EMT", "CONNECTOR"],       descontar: true, porCorrida: "conector" },
     { id: "cajapaso",  nom: "Cajas de paso",        cuenta: "ft100",  por: 1,  talla: false, busca: ["JB 1900 BOX"],            descontar: true },
     { id: "tapaciega", nom: "Tapas ciegas",         cuenta: "ft100",  por: 1,  talla: false, busca: ["BLANK COVER"],            evita: ["RING", "CONCRETE", "WEATHERPROOF", "WP"], descontar: true },
-    { id: "strap1h",   nom: "One-hole strap",       cuenta: "ft100",  por: 10, talla: true,  busca: ["EMT", "STRAP"],           evita: ["POWER", "2 HOLE", "UNISTRUT", "MINERALLAC", "CLAMP"], soporte: "pared", descontar: true },
-    { id: "power",     nom: "Power strap",          cuenta: "ft100",  por: 10, talla: true,  busca: ["POWER STRAP"],            soporte: "power", descontar: true },
-    { id: "tornillo",  nom: "Tornillo a metal",     cuenta: "ft100",  por: 10, talla: false, busca: ["SELF-DRILLING SCREW"],    soporte: "metal", descontar: false },
+    { id: "strap1h",   nom: "One-hole strap",       cuenta: "ft100",  por: 10, talla: true,  busca: ["EMT", "STRAP"],           evita: ["POWER", "2 HOLE", "UNISTRUT", "MINERALLAC", "CLAMP"], soporte: "pared", descontar: true, porCorrida: "strap" },
+    { id: "power",     nom: "Power strap",          cuenta: "ft100",  por: 10, talla: true,  busca: ["POWER STRAP"],            soporte: "power", descontar: true, porCorrida: "strap" },
+    { id: "tornillo",  nom: "Tornillo a metal",     cuenta: "ft100",  por: 10, talla: false, busca: ["SELF-DRILLING SCREW"],    soporte: "metal", descontar: false, porCorrida: "strap" },
     { id: "ustrap",    nom: "Unistrut strap",       cuenta: "ft100",  por: 12, talla: true,  busca: ["UNISTRUT STRAP"],         soporte: "unistrut", rack: true, descontar: false },
     // (los EMT connector/coupling no llevan `evita`: en el catálogo de Edgar el
     //  nombre más corto ya es el bueno, y una palabra de más aquí dejaría la
     //  regla sin ítem, que se ve peor que un céntimo de diferencia)
-    { id: "tbar",      nom: "Colgador de T-bar",    cuenta: "ft100",  por: 10, talla: false, busca: ["T-BAR BOX HANGER"],       soporte: "tile", descontar: true },
+    { id: "tbar",      nom: "Colgador de T-bar",    cuenta: "ft100",  por: 10, talla: false, busca: ["T-BAR BOX HANGER"],       soporte: "tile", descontar: true, porCorrida: "strap" },
     { id: "tapcon",    nom: "Tapcons",              cuenta: "strap",  por: 2,  talla: false, busca: ["TAPCON"],                 soporte: "pared", descontar: false },
     { id: "strut",     nom: "Unistrut (pies)",      cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ["UNISTRUT 1-5/8"], soporte: "unistrut", rack: true, descontar: false },
     { id: "varilla",   nom: "All-thread 1/4 (pies)", cuenta: "trapecio", por: 6, cada: 8, talla: false, busca: ["ALL-THREAD"],   soporte: "unistrut", rack: true, descontar: false },
@@ -9894,6 +9894,49 @@ function esFalloDeRed(err) {
     });
   }
 
+  /* ══════════ POR CORRIDA (PL-F2, 28/11) ══════════
+     Edgar: «cuando tiras 10 pies de tubería… dos conectores, porque tienes que
+     hacer la punta A y la punta B. Y mínimo dos straps». Las reglas contaban por
+     pies sumados (1 strap cada 10 ft, 2 conectores por caja): en corridas cortas
+     faltaban straps, y una corrida que termina en un panel o un equipo no sacaba
+     conectores. Planos manda ahora cada corrida de tubo con su largo
+     (estimados.corridas = {renglón de tubo: [pies, …]}).
+     Con corridas:
+       · conectores: 2 por corrida; si las cajas sueltas piden más, gana lo de las cajas;
+       · straps (y tornillos o colgadores, según el soporte): NEC 358.30, uno a
+         ≤ 3 ft de cada punta y cada 10 ft como mucho → mínimo 2 por corrida;
+       · de eso se descuenta lo que ya traen las recetas «sin lineales» (su tubo lo
+         mide Edgar: sus conectores y grapas son de ESTAS corridas) y lo puesto a mano;
+       · el tubo que no es corrida (el que traen las recetas completas, o el puesto a
+         mano en pies) sigue con la regla por pie, descontando lo de esas recetas.
+     Sin corridas (estimados viejos, hechos a mano), todo sigue igual que antes. */
+  // NEC 358.30(A): a ≤ 3 ft de cada punta y cada `cada` ft como mucho
+  const strapsCorrida = (L, cada) => Math.max(2, Math.ceil(Math.max(0, L - 6) / cada) + 1);
+  // Las corridas de EMT por talla. Solo valen si caben en el tubo del estimado: si
+  // Edgar cambió los pies a mano y ya no cuadran, se avisa y esa talla va por pie.
+  function corridasPorTalla(est, ftTalla, avisos) {
+    let raw = est && est.corridas;
+    if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch { raw = null; } }
+    const out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    for (const nombre of Object.keys(raw)) {
+      const nom = normTxt(nombre);
+      if (!(ES_TUBERIA(nom) && /EMT/.test(nom) && !ES_FLEX(nom))) continue;
+      const t = TALLAS.find(x => nom.startsWith(normTxt(x)));
+      if (!t) continue;
+      const ls = (Array.isArray(raw[nombre]) ? raw[nombre] : []).map(Number).filter(v => Number.isFinite(v) && v > 0);
+      if (ls.length) out[t] = (out[t] || []).concat(ls);
+    }
+    for (const t of Object.keys(out)) {
+      const suma = out[t].reduce((s, v) => s + v, 0), ft = Number(ftTalla[t]) || 0;
+      if (!(ft > 0) || suma > ft * 1.02 + 1) {
+        avisos.push(`Las corridas de ${t} EMT que mandó Planos (${Math.round(suma)} ft) no caben en el tubo del estimado (${Math.round(ft)} ft): se cambió a mano. Para ${t} los straps y conectores van por pie, como antes.`);
+        delete out[t];
+      }
+    }
+    return out;
+  }
+
   /* El motor. Devuelve {autos, avisos}: los renglones automáticos y las reglas
      que no pudieron correr porque su ítem no está en el catálogo. */
   function autosConsumibles(base, est, cfg) {
@@ -9917,6 +9960,17 @@ function esFalloDeRed(err) {
       if (/\bBOX\b/.test(nom) && !/BLANK|COVER|HANGER/.test(nom)) cajas += q;
     }
     const ftTotal = Object.values(ftTalla).reduce((s, v) => s + v, 0);
+    // (PL-F2) lo que ya hay, según de dónde viene: las recetas COMPLETAS traen su
+    // propio tubo y sus fittings para ese tubo; lo demás (recetas «sin lineales»,
+    // takeoff y a mano) es lo que cubre las corridas medidas en Planos
+    const hayReceta = {}, hayCorr = {};
+    for (const it of base) {
+      const k = normTxt(it.item), q = n(it.cantidad);
+      if (it.deEnsamble && !it.sinLineales) hayReceta[k] = (hayReceta[k] || 0) + q;
+      else hayCorr[k] = (hayCorr[k] || 0) + q;
+    }
+    const corrTalla = corridasPorTalla(est, ftTalla, avisos);
+    const corrTodas = [].concat(...Object.values(corrTalla));
 
     const add = (cat, qty, motivo, reglaId) => {
       if (!cat || !(qty > 0)) return;
@@ -9950,6 +10004,16 @@ function esFalloDeRed(err) {
       add(cat, Math.ceil(q), motivo, r.id);
       return pide;
     };
+    // (PL-F2) tomar de lo que ya hay, de UNA de las dos procedencias
+    const usado = { corr: {}, receta: {} };
+    const libreDe = (cual, k) => Math.max(0, ((cual === "corr" ? hayCorr : hayReceta)[k] || 0) - (usado[cual][k] || 0));
+    const toma = (cual, k, quiere) => {
+      const usa = Math.min(libreDe(cual, k), Math.max(0, quiere));
+      usado[cual][k] = (usado[cual][k] || 0) + usa;
+      gastado[k] = (gastado[k] || 0) + usa;
+      return usa;
+    };
+    const r2c = v => Math.round(v * 100) / 100;
 
     let strapsPuestos = 0;
     for (const r of reglas) {
@@ -9964,19 +10028,53 @@ function esFalloDeRed(err) {
           if (!(ft > 0)) continue;
           const cat = r.talla ? buscaCatEvita(r.evita, t, ...r.busca) : buscaCatEvita(r.evita, ...r.busca);
           if (!cat) { faltaItem = true; continue; }
-          const pide = ft / 100 * r.por;
-          pon(r, cat, pide, `regla: ${r.nom} — ${r.por} por 100 ft${r.talla ? " de " + t : ""}`);
-          if (/strap|tornillo/i.test(r.id)) strapsPuestos += pide;
+          const runs = (r.porCorrida === "strap" && !r.rack) ? (r.talla ? (corrTalla[t] || []) : corrTodas) : [];
+          if (!runs.length) {
+            const pide = ft / 100 * r.por;
+            pon(r, cat, pide, `regla: ${r.nom} — ${r.por} por 100 ft${r.talla ? " de " + t : ""}`);
+            if (/strap|tornillo/i.test(r.id)) strapsPuestos += pide;
+            continue;
+          }
+          // (PL-F2) por corrida en lo medido; por pie en el resto
+          const cada = r.por > 0 ? 100 / r.por : 10;
+          const ftRuns = runs.reduce((s, L) => s + L, 0);
+          const resto = Math.max(0, ft - ftRuns);
+          const pideRuns = runs.reduce((s, L) => s + strapsCorrida(L, cada), 0);
+          const pideResto = resto / 100 * r.por;
+          const k = normTxt(cat.item);
+          const usa = r.descontar ? toma("corr", k, pideRuns) + toma("receta", k, pideResto) : 0;
+          let motivo = `regla: ${r.nom} — por corrida, NEC 358.30 (a ≤ 3 ft de cada punta y cada ${r2c(cada)} ft, mínimo 2): ${runs.length} corrida(s) medida(s)${r.talla ? " de " + t : ""}`
+            + (resto > 0.5 ? ` · y ${r.por} por 100 ft en los ${Math.round(resto)} ft que no son corridas` : "");
+          if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
+          add(cat, Math.ceil(pideRuns + pideResto - usa), motivo, r.id);
+          if (/strap|tornillo/i.test(r.id)) strapsPuestos += pideRuns + pideResto;
         }
       } else if (r.cuenta === "caja") {
-        if (!(cajas > 0)) continue;
+        const conCorr = r.porCorrida === "conector" && r.talla && corrTodas.length > 0;
+        if (!(cajas > 0) && !conCorr) continue;
         // los conectores van por caja, y por talla se reparten como el tubo
         const tallas = r.talla ? Object.keys(ftTalla) : ["__todas"];
         for (const t of tallas) {
           const parte = r.talla ? (ftTotal > 0 ? ftTalla[t] / ftTotal : 0) : 1;
           const cat = r.talla ? buscaCatEvita(r.evita, t, ...r.busca) : buscaCatEvita(r.evita, ...r.busca);
           if (!cat) { faltaItem = true; continue; }
-          pon(r, cat, cajas * r.por * parte, `regla: ${r.nom} — ${r.por} por caja${r.talla ? " (" + t + ")" : ""}`);
+          const porCajas = cajas * r.por * parte;
+          const runs = (r.porCorrida === "conector" && r.talla) ? (corrTalla[t] || []) : [];
+          if (!runs.length) { if (porCajas > 0) pon(r, cat, porCajas, `regla: ${r.nom} — ${r.por} por caja${r.talla ? " (" + t + ")" : ""}`); continue; }
+          // (PL-F2) dos por corrida (punta A y punta B), menos lo de las recetas sin tubo y lo puesto a mano.
+          // Si las cajas sueltas piden más que las corridas, gana lo de las cajas (por lo alto).
+          const k = normTxt(cat.item);
+          const pideRuns = runs.length * r.por;
+          const netCajas = Math.max(0, porCajas - Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0)));
+          const netRuns = Math.max(0, pideRuns - (r.descontar ? libreDe("corr", k) : 0));
+          if (netCajas >= netRuns) {
+            pon(r, cat, porCajas, `regla: ${r.nom} — ${r.por} por caja (${t}); las ${runs.length} corrida(s) medida(s) piden menos`);
+            continue;
+          }
+          const usa = r.descontar ? toma("corr", k, pideRuns) : 0;
+          let motivo = `regla: ${r.nom} — ${r.por} por corrida (punta A y punta B): ${runs.length} corrida(s) medida(s) de ${t}`;
+          if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas sin tubo o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
+          add(cat, Math.ceil(pideRuns - usa), motivo, r.id);
         }
       } else if (r.cuenta === "trapecio") {
         const cada = r.cada || 8, trapecios = ftTotal * pctRack / cada;
@@ -10487,7 +10585,9 @@ function esFalloDeRed(err) {
         return { item: cmp.item, unidad: cat.unidad, precio: cat.precio || 0,
                  horas: cat.horas_unidad || 0,
                  cantidad: porUnidad * Number(cantidad),
-                 deEnsamble: ens ? ens.nombre : "" };
+                 deEnsamble: ens ? ens.nombre : "",
+                 // (PL-F2) sin su tubo: sus conectores y grapas son para el tubo que Edgar mide en Planos
+                 sinLineales: !!sinLineales };
       });
   }
 

@@ -1,0 +1,127 @@
+/* E45 · STRAPS Y CONECTORES POR CORRIDA (PL-F2, 28/11).
+   Edgar: «cuando tiras 10 pies de tubería… dos conectores, porque tienes que
+   hacer la punta A y la punta B. Y mínimo dos one-hole strap». Planos manda las
+   corridas (estimados.corridas = {renglón de tubo: [pies, …]}) y el estimador:
+     · conectores: 2 por corrida (si las cajas sueltas piden más, gana lo de las cajas);
+     · straps: NEC 358.30, a ≤ 3 ft de cada punta y cada 10 ft → mínimo 2 por corrida;
+     · descuenta lo que traen las recetas «sin lineales» y lo puesto a mano;
+     · el tubo de las recetas completas sigue por pie con sus propios fittings;
+     · sin corridas, todo igual que antes.
+   Uso: NODE_PATH=/opt/node22/lib/node_modules node pruebas/e45.js            */
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const ROOT = path.resolve(__dirname, '..');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/json' };
+const srv = http.createServer((req, res) => {
+  let p = req.url.split('?')[0]; if (p === '/') p = '/index.html';
+  fs.readFile(path.join(ROOT, p), (e, d) => {
+    if (e) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(p)] || 'application/octet-stream' }); res.end(d);
+  });
+});
+const R = []; const ok = (n, c, d) => R.push((c ? '  ✓ ' : '  ✗ ') + n + (d !== undefined ? '   [' + d + ']' : ''));
+const CAT = [
+  { item: '1/2"     EMT CONDUIT',              unidad: 'LF', precio: 0.6124, horas_unidad: 0.03,  codigo: '09-COND' },
+  { item: '3/4"     EMT CONDUIT',              unidad: 'LF', precio: 1.10,   horas_unidad: 0.035, codigo: '09-COND' },
+  { item: '1/2"       EMT S.S. D/C COUPLING',  unidad: 'E',  precio: 0.4529, horas_unidad: 0.04,  codigo: '09-COND' },
+  { item: '3/4"       EMT S.S. D/C COUPLING',  unidad: 'E',  precio: 0.62,   horas_unidad: 0.04,  codigo: '09-COND' },
+  { item: '1/2"       EMT S.S. D/C CONNECTOR', unidad: 'E',  precio: 1.1679, horas_unidad: 0.06,  codigo: '09-COND' },
+  { item: '3/4"       EMT S.S. D/C CONNECTOR', unidad: 'E',  precio: 1.40,   horas_unidad: 0.06,  codigo: '09-COND' },
+  { item: '1/2"      EMT STRAP 1 HOLE STRAP',  unidad: 'E',  precio: 0.1459, horas_unidad: 0.02,  codigo: '09-COND' },
+  { item: '3/4"      EMT STRAP 1 HOLE STRAP',  unidad: 'E',  precio: 0.18,   horas_unidad: 0.02,  codigo: '09-COND' },
+  { item: 'TAPCON 1/4" x 1-1/4"',              unidad: 'E',  precio: 0.35,   horas_unidad: 0.01,  codigo: '09-COND' },
+  { item: 'SELF-DRILLING SCREW #10',           unidad: 'E',  precio: 0.05,   horas_unidad: 0.01,  codigo: '09-COND' },
+  { item: 'JB 1900 BOX',                       unidad: 'E',  precio: 1.04,   horas_unidad: 0.25,  codigo: '09-COND' },
+  { item: 'JB 1900 DEEP BOX',                  unidad: 'E',  precio: 1.8261, horas_unidad: 0.25,  codigo: '09-COND' },
+  { item: '4"X4" BLANK COVER',                 unidad: 'E',  precio: 0.804,  horas_unidad: 0.07,  codigo: '09-COND' }
+];
+// renglón: de dónde viene (sin receta = takeoff o a mano; con receta, completa o «sin lineales»)
+const it = (item, cantidad, unidad, deEnsamble, sinLineales) => ({ item, cantidad, unidad, precio: 0, horas: 0, deEnsamble: deEnsamble || '', sinLineales: !!sinLineales });
+const T12 = '1/2"     EMT CONDUIT';
+const veces = (n, L) => Array.from({ length: n }, () => L);
+
+(async () => {
+  await new Promise(r => srv.listen(8868, r));
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+  const p = await ctx.newPage(); const errs = [];
+  p.on('pageerror', e => errs.push(String(e).slice(0, 160)));
+  await p.goto('http://localhost:8868/index.html'); await p.waitForTimeout(500);
+  await p.evaluate(c => window.MXP_PRUEBA.e0.datos({ catalogo: c }), CAT);
+  const corre = (base, est, cfg) => p.evaluate(([base, est, cfg]) => {
+    const r = window.MXP_PRUEBA.e0.consumibles(base, est, cfg);
+    return { avisos: r.avisos, autos: r.autos.map(a => ({ item: a.item.replace(/\s+/g, ' ').trim(), q: a.cantidad, motivo: a.auto })) };
+  }, [base, est, cfg || {}]);
+  const q = (r, frag) => { const a = r.autos.find(x => x.item.includes(frag)); return a ? a.q : 0; };
+  const mot = (r, frag) => { const a = r.autos.find(x => x.item.includes(frag)); return a ? a.motivo : ''; };
+  const CON = '1/2" EMT S.S. D/C CONNECTOR', STR = '1/2" EMT STRAP 1 HOLE', TAP = 'TAPCON', CPL = '1/2" EMT S.S. D/C COUPLING';
+
+  /* === 1. Un feeder sin cajas: 10 corridas de 10 ft (lo que dijo Edgar) === */
+  const feeder = [it(T12, 100, 'LF')];
+  const sinC = await corre(feeder, { soporte: 'pared' });
+  const conC = await corre(feeder, { soporte: 'pared', corridas: { [T12]: veces(10, 10) } });
+  ok('antes, sin cajas, las corridas no sacaban ni un conector', q(sinC, CON) === 0, q(sinC, CON));
+  ok('ahora: 2 conectores por corrida (punta A y punta B) → 20', q(conC, CON) === 20, q(conC, CON));
+  ok('antes, 1 strap cada 10 ft → 10; ahora mínimo 2 por corrida → 20', q(sinC, STR) === 10 && q(conC, STR) === 20, q(sinC, STR) + ' → ' + q(conC, STR));
+  ok('y los tapcons siguen a los straps (2 por strap) → 40', q(conC, TAP) === 40, q(conC, TAP));
+  ok('los acoples no cambian (siguen por pie): 10', q(conC, CPL) === 10, q(conC, CPL));
+  ok('el renglón dice de dónde sale: por corrida y la regla del NEC', /2 por corrida \(punta A y punta B\): 10 corrida/.test(mot(conC, CON)) && /NEC 358\.30/.test(mot(conC, STR)), mot(conC, STR).slice(0, 110));
+
+  /* === 2. El NEC en corridas de distinto largo === */
+  const largos = await corre([it(T12, 117, 'LF')], { soporte: 'pared', corridas: { [T12]: [4, 16, 16.5, 30, 50.5] } });
+  // 4→2 · 16→2 · 16.5→3 · 30→4 · 50.5→6  = 17
+  ok('a ≤ 3 ft de cada punta y cada 10 ft: 4 ft→2, 16→2, 16.5→3, 30→4, 50.5→6 (17)', q(largos, STR) === 17, q(largos, STR));
+  const cfg12 = await corre([it(T12, 60, 'LF')], { soporte: 'pared', corridas: { [T12]: veces(3, 20) } }, { consumibles: '{"strap1h":12}' });
+  ok('si Edgar pone 12 por 100 ft, la separación pasa a 8.3 ft: 20 ft → 3 por corrida (9)', q(cfg12, STR) === 9, q(cfg12, STR));
+
+  /* === 3. Recetas «sin lineales»: sus conectores y grapas son de estas corridas === */
+  const sinLin = (L) => [
+    it(T12, 10 * L, 'LF'),
+    it('JB 1900 DEEP BOX', 10, 'E', 'RECEPTÁCULO 20A DUPLEX — EMT', true),
+    it('1/2"       EMT S.S. D/C CONNECTOR', 20, 'E', 'RECEPTÁCULO 20A DUPLEX — EMT', true),
+    it('1/2"      EMT STRAP 1 HOLE STRAP', 30, 'E', 'RECEPTÁCULO 20A DUPLEX — EMT', true)
+  ];
+  const s20 = await corre(sinLin(20), { soporte: 'pared', corridas: { [T12]: veces(10, 20) } });
+  ok('10 puntos sin tubo y 10 corridas de 20 ft: las recetas ya traen los 20 conectores y los 30 straps → no pone nada', q(s20, CON) === 0 && q(s20, STR) === 0, q(s20, CON) + ' / ' + q(s20, STR));
+  const s40 = await corre(sinLin(40), { soporte: 'pared', corridas: { [T12]: veces(10, 40) } });
+  ok('con corridas de 40 ft el NEC pide 5 por corrida (50): pone los 20 que faltan (antes ponía 10)', q(s40, STR) === 20, q(s40, STR));
+
+  /* === 4. Recetas COMPLETAS (traen su tubo) + homeruns medidos en Planos === */
+  const mixto = [
+    it(T12, 250, 'LF', 'RECEPTÁCULO 20A DUPLEX — EMT'),
+    it('JB 1900 DEEP BOX', 10, 'E', 'RECEPTÁCULO 20A DUPLEX — EMT'),
+    it('1/2"       EMT S.S. D/C CONNECTOR', 20, 'E', 'RECEPTÁCULO 20A DUPLEX — EMT'),
+    it('1/2"      EMT STRAP 1 HOLE STRAP', 30, 'E', 'RECEPTÁCULO 20A DUPLEX — EMT'),
+    it(T12, 120, 'LF')   // los 3 homeruns medidos
+  ];
+  const mAntes = await corre(mixto, { soporte: 'pared' });
+  const mAhora = await corre(mixto, { soporte: 'pared', corridas: { [T12]: veces(3, 40) } });
+  ok('los homeruns medidos sacan sus 6 conectores aunque las recetas completas ya traigan los suyos (antes 0)', q(mAntes, CON) === 0 && q(mAhora, CON) === 6, q(mAntes, CON) + ' → ' + q(mAhora, CON));
+  ok('y sus 15 straps (5 por corrida de 40 ft); las recetas cubren su propio tubo (antes 7)', q(mAntes, STR) === 7 && q(mAhora, STR) === 15, q(mAntes, STR) + ' → ' + q(mAhora, STR));
+
+  /* === 5. Cajas sueltas que piden MÁS que las corridas: gana lo de las cajas === */
+  const cajas = await corre([it(T12, 100, 'LF'), it('JB 1900 BOX', 30, 'E')], { soporte: 'pared', corridas: { [T12]: veces(5, 20) } });
+  ok('30 cajas sueltas (60 conectores) y 5 corridas (10): pone 60, por lo alto', q(cajas, CON) === 60, q(cajas, CON));
+
+  /* === 6. Soporte a metal: los tornillos van por corrida en todas las tallas === */
+  const metal = await corre([it(T12, 40, 'LF'), it('3/4"     EMT CONDUIT', 30, 'LF')], { soporte: 'metal', corridas: { [T12]: veces(2, 20), '3/4"     EMT CONDUIT': [30] } });
+  ok('soporte a metal: un tornillo por punto de apoyo, por corrida (20→3, 20→3, 30→4 = 10)', q(metal, 'SELF-DRILLING') === 10, q(metal, 'SELF-DRILLING'));
+
+  /* === 7. Lo que NO debe cambiar === */
+  const nada1 = await corre(mixto, { soporte: 'pared', corridas: {} });
+  ok('sin corridas (estimados viejos o a mano) da EXACTAMENTE lo mismo que antes', JSON.stringify(nada1.autos) === JSON.stringify(mAntes.autos));
+  const viejas = await corre(feeder, { soporte: 'pared', corridas: { [T12]: veces(20, 10) } });   // 200 ft de corridas en 100 ft de tubo
+  ok('corridas que ya no caben (Edgar cambió el tubo a mano): avisa y esa talla va por pie, como antes',
+    JSON.stringify(viejas.autos) === JSON.stringify(sinC.autos) && viejas.avisos.some(a => /no caben en el tubo del estimado/.test(a)), (viejas.avisos[0] || '').slice(0, 90));
+  const texto = await corre(feeder, { soporte: 'pared', corridas: JSON.stringify({ [T12]: veces(10, 10) }) });
+  ok('las corridas también se leen si llegan como texto JSON', q(texto, CON) === 20 && q(texto, STR) === 20);
+  const flex = await corre(feeder, { soporte: 'pared', corridas: { '3/8" FLEX. METAL CONDUIT': veces(5, 6), [T12]: veces(10, 10) } });
+  ok('el flex y lo que no es EMT no cuentan como corridas', q(flex, CON) === 20, q(flex, CON));
+  ok('cero errores de página', errs.length === 0, errs.join(' | '));
+
+  await b.close(); srv.close();
+  console.log('E45 · straps y conectores por corrida'); console.log(R.join('\n'));
+  const mal = R.filter(l => l.startsWith('  ✗')).length;
+  console.log(mal ? `FALLA (${mal})` : `TODO BIEN (${R.length})`);
+  process.exit(mal ? 1 : 0);
+})();
