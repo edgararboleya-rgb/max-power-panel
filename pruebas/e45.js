@@ -36,7 +36,7 @@ const CAT = [
   { item: '4"X4" BLANK COVER',                 unidad: 'E',  precio: 0.804,  horas_unidad: 0.07,  codigo: '09-COND' }
 ];
 // renglón: de dónde viene (sin receta = takeoff o a mano; con receta, completa o «sin lineales»)
-const it = (item, cantidad, unidad, deEnsamble, sinLineales, origen) => ({ item, cantidad, unidad, precio: 0, horas: 0, deEnsamble: deEnsamble || '', sinLineales: !!sinLineales, origen: origen || 'takeoff' });
+const it = (item, cantidad, unidad, deEnsamble, sinLineales, origen, codigo) => ({ item, cantidad, unidad, precio: 0, horas: 0, deEnsamble: deEnsamble || '', sinLineales: !!sinLineales, origen: origen || 'takeoff', codigo: codigo || '' });
 const T12 = '1/2"     EMT CONDUIT';
 const veces = (n, L) => Array.from({ length: n }, () => L);
 
@@ -169,6 +169,34 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   ok('la coma flotante (16 + 6.99 − 11.99 = 11.000000000000002) no saca un strap de más: faltan 11', q(coma, STR) === 11, q(coma, STR));
   const grs = await corre(feeder.concat([it('1"         GRS CONDUIT', 90, 'LF')]), { soporte: 'pared', corridas: { [T12]: veces(10, 10), '1"         GRS CONDUIT': veces(3, 30) } });
   ok('corridas de tubo que no es EMT (GRS): lo dice — el estimador solo tiene reglas de EMT — y las de EMT siguen (20)', q(grs, CON) === 20 && grs.avisos.some(a => /GRS/.test(a) && /solo tiene reglas/.test(a)), (grs.avisos.find(a => /GRS/.test(a)) || '').slice(0, 90));
+  /* === 9. Segunda revisión (28/11): cada corrida pegada a SU renglón (tubo + partida) === */
+  // Planos: 1/2" EMT en 08-ROUGH (30 homeruns de 10 ft) y en 06-FEED (un feeder de 100 ft)
+  const porRen = { [T12]: { '08-ROUGH': veces(30, 10), '06-FEED': [100] } };
+  const hr = it(T12, 300, 'LF', '', false, 'takeoff', '08-ROUGH'), fd = it(T12, 100, 'LF', '', false, 'takeoff', '06-FEED');
+  const todo = await corre([hr, fd], { soporte: 'pared', corridas: porRen });
+  ok('todo el estimado: 31 corridas → 62 conectores, 71 straps (30×2 + 11 del feeder de 100 ft)', q(todo, CON) === 62 && q(todo, STR) === 71, q(todo, CON) + ' / ' + q(todo, STR));
+  // una letra de la propuesta con SOLO los homeruns (el feeder en otra letra)
+  const letraA = await corre([hr], { soporte: 'pared', corridas: porRen });
+  ok('propuesta, letra A solo con los homeruns: lleva SUS 30 corridas (60 conectores, 60 straps), no va por pie', q(letraA, CON) === 60 && q(letraA, STR) === 60, q(letraA, CON) + ' / ' + q(letraA, STR));
+  const letraB = await corre([fd], { soporte: 'pared', corridas: porRen });
+  ok('… y la letra B, solo el feeder: su corrida (2 conectores, 11 straps)', q(letraB, CON) === 2 && q(letraB, STR) === 11, q(letraB, CON) + ' / ' + q(letraB, STR));
+  // al revés: A con 300 ft (10 homeruns + 200 ft puestos a mano, sin corridas); B con una ruta de otra partida (10 corridas)
+  const porRen2 = { [T12]: { '08-ROUGH': veces(10, 10), '10-FEED': veces(10, 10) } };
+  const A2 = await corre([it(T12, 300, 'LF', '', false, 'takeoff', '08-ROUGH')], { soporte: 'pared', corridas: porRen2 });
+  ok('… al revés: A NO se lleva las corridas de B aunque «quepan» en sus pies: 20 conectores, 40 straps (20 + 200 ft por pie)', q(A2, CON) === 20 && q(A2, STR) === 40, q(A2, CON) + ' / ' + q(A2, STR));
+  // Edgar cambió la partida del renglón (o lo borró): sus corridas no cuentan y lo dice
+  const otraPart = await corre([it(T12, 100, 'LF', '', false, 'takeoff', '09-COND')], { soporte: 'pared', corridas: { [T12]: { '08-ROUGH': veces(10, 10) } } });
+  ok('si el renglón ya no está (otra partida), sus corridas no cuentan y lo dice; va por pie (10 straps)', q(otraPart, STR) === 10 && q(otraPart, CON) === 0 && otraPart.avisos.some(a => /partida 08-ROUGH/.test(a) && /no está en el estimado/.test(a)), (otraPart.avisos[0] || '').slice(0, 90));
+  // un estimador sin la columna codigo (renglones sin partida): las corridas valen para el tubo entero
+  const sinCod = await corre([it(T12, 100, 'LF')], { soporte: 'pared', corridas: { [T12]: { '08-ROUGH': veces(10, 10) } } });
+  ok('renglones sin partida (estimador sin la columna codigo): valen para el tubo entero (20 / 20)', q(sinCod, CON) === 20 && q(sinCod, STR) === 20, q(sinCod, CON) + ' / ' + q(sinCod, STR));
+  // el tope de __deReceta es el renglón de PLANOS, no las recetas sin tubo ni lo puesto a mano
+  const tope2 = await corre([
+    it(T12, 200, 'LF'),
+    it(CONr, 12, 'E'),                                                   // el renglón de Planos (Edgar lo bajó de 20 a 12)
+    it(CONr, 40, 'E', 'RECEPTÁCULO 20A DUPLEX — EMT', true)              // 20 receptáculos sin tubo: 40 conectores
+  ], { soporte: 'pared', corridas: { [T12]: veces(20, 10), __deReceta: { [CONr]: 20 } } });
+  ok('si Edgar bajó el renglón de Planos a 12, solo esos 12 pasan a «de receta»: los 40 de los receptáculos cubren las 40 puntas (0 automáticos)', q(tope2, CON) === 0, q(tope2, CON));
   ok('cero errores de página', errs.length === 0, errs.join(' | '));
 
   await b.close(); srv.close();

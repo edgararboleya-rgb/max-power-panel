@@ -9913,34 +9913,45 @@ function esFalloDeRed(err) {
   // NEC 358.30(A): a ≤ 3 ft de cada punta y cada `cada` ft como mucho
   // (el -1e-9: 16.67 ft / 8.33 da 2.0000000001 por la coma flotante y no debe sacar un strap de más)
   const strapsCorrida = (L, cada) => Math.max(2, Math.ceil(Math.max(0, L - 6) / cada - 1e-9) + 1);
-  // Las corridas de EMT por talla. Solo valen si caben en el tubo del estimado que
-  // NO es de una receta completa (`ftTalla` aquí es ese): si Edgar cambió los pies a
-  // mano y ya no cuadran, se avisa y esa talla va por pie.
-  function corridasPorTalla(est, ftTalla, avisos) {
+  /* Las corridas de EMT por talla. Cada corrida viene pegada a SU renglón (tubo +
+     partida: {tubo: {partida: [pies]}}) y solo vale si ese renglón está en `base` y
+     ella cabe en sus pies (del tubo que NO es de una receta completa). Así, en una
+     propuesta cada letra lleva solo las corridas de sus renglones, y si Edgar
+     cambió o borró el renglón, esas corridas no cuentan (se avisa) y van por pie.
+     `filas` = {ren: {tubo␁partida: {ft, n}}, item: {tubo: {ft, n, conCodigo}}}.
+     (Una lista suelta {tubo: [pies]} vale para todos los renglones de ese tubo.) */
+  function corridasPorTalla(est, filas, avisos) {
     let raw = est && est.corridas;
     if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch { raw = null; } }
     const out = {}, otros = [];
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    const largos = v => (Array.isArray(v) ? v : []).map(Number).filter(x => Number.isFinite(x) && x > 0);
     for (const nombre of Object.keys(raw)) {
-      const nom = normTxt(nombre);
+      if (nombre === "__deReceta") continue;
+      const nom = normTxt(nombre), v = raw[nombre];
+      const grupos = Array.isArray(v) ? [{ cod: null, ls: largos(v) }]
+        : (v && typeof v === "object" ? Object.keys(v).map(c => ({ cod: c, ls: largos(v[c]) })) : []);
+      const nRuns = grupos.reduce((s, g) => s + g.ls.length, 0);
+      if (!nRuns) continue;
       if (!(ES_TUBERIA(nom) && /EMT/.test(nom) && !ES_FLEX(nom))) {
         // un tubo que no es EMT (GRS, PVC, IMC…): no hay reglas para él; se dice, no se calla
-        if (ES_TUBERIA(nom) && !ES_FLEX(nom) && Array.isArray(raw[nombre]) && raw[nombre].length) otros.push(`${raw[nombre].length} de ${String(nombre).replace(/\s+/g, " ").trim()}`);
+        if (ES_TUBERIA(nom) && !ES_FLEX(nom) && !/LIQUID|LFMC/.test(nom)) otros.push(`${nRuns} de ${String(nombre).replace(/\s+/g, " ").trim()}`);
         continue;
       }
       const t = TALLAS.find(x => nom.startsWith(normTxt(x)));
       if (!t) continue;
-      const ls = (Array.isArray(raw[nombre]) ? raw[nombre] : []).map(Number).filter(v => Number.isFinite(v) && v > 0);
-      if (ls.length) out[t] = (out[t] || []).concat(ls);
-    }
-    for (const t of Object.keys(out)) {
-      const suma = out[t].reduce((s, v) => s + v, 0), ft = Number(ftTalla[t]) || 0;
-      if (!(ft > 0)) {
-        avisos.push(`Planos mandó ${out[t].length} corrida(s) de ${t} EMT (${Math.round(suma)} ft), pero ese tubo no está en el estimado como renglón (¿se borró o se cambió?): esas corridas no cuentan.`);
-        delete out[t];
-      } else if (suma > ft * 1.02 + 1) {
-        avisos.push(`Las corridas de ${t} EMT que mandó Planos (${Math.round(suma)} ft) no caben en el tubo del estimado (${Math.round(ft)} ft): se cambió a mano. Para ${t} los straps y conectores van por pie, como antes.`);
-        delete out[t];
+      const delItem = (filas.item || {})[nom] || { ft: 0, n: 0, conCodigo: false };
+      for (const g of grupos) {
+        if (!g.ls.length) continue;
+        // por partida; sin partida (lista suelta, o un estimador sin la columna codigo), el tubo entero
+        const porRen = g.cod !== null && delItem.conCodigo;
+        const fila = porRen ? ((filas.ren || {})[nom + "\u0001" + g.cod] || { ft: 0, n: 0 }) : delItem;
+        const suma = g.ls.reduce((s, x) => s + x, 0), donde = porRen ? ` de la partida ${g.cod}` : "";
+        if (!(fila.ft > 0)) {
+          avisos.push(`Planos mandó ${g.ls.length} corrida(s) de ${t} EMT${donde} (${Math.round(suma)} ft), pero ese tubo no está en el estimado como renglón (¿se borró o se cambió?): esas corridas no cuentan.`);
+        } else if (suma > fila.ft * 1.02 + Math.max(1, fila.n)) {
+          avisos.push(`Las corridas de ${t} EMT${donde} que mandó Planos (${Math.round(suma)} ft) no caben en el tubo del estimado (${Math.round(fila.ft)} ft): se cambió a mano. Esas corridas van por pie, como antes.`);
+        } else out[t] = (out[t] || []).concat(g.ls);
       }
     }
     if (otros.length) avisos.push(`Planos mandó corridas de tubo que no es EMT (${otros.join(", ")}): el estimador solo tiene reglas de EMT, así que esas corridas no sacan conectores ni straps automáticos. Ponlos a mano.`);
@@ -9975,30 +9986,39 @@ function esFalloDeRed(err) {
     // renglones, «takeoff-receta»: las luces solo labor); lo demás (recetas «sin
     // lineales», takeoff y a mano) es lo que cubre las corridas medidas en Planos
     const deRecetaCompleta = it => (it.deEnsamble && !it.sinLineales) || it.origen === "takeoff-receta";
-    const hayReceta = {}, hayCorr = {}, ftCorrTalla = {}, filasCorr = {};
+    const hayReceta = {}, hayCorr = {}, hayTk = {}, ftCorrTalla = {}, filasCorr = {};
+    const filasRen = {}, filasItem = {};   // el tubo de cada renglón (tubo + partida), para pegarle sus corridas
     for (const it of base) {
       const k = normTxt(it.item), q = n(it.cantidad);
       if (deRecetaCompleta(it)) { hayReceta[k] = (hayReceta[k] || 0) + q; continue; }
       hayCorr[k] = (hayCorr[k] || 0) + q;
+      // lo que llegó de Planos en sus renglones (no de recetas del estimador ni puesto aquí a mano)
+      if (it.origen === "takeoff" && !it.deEnsamble) hayTk[k] = (hayTk[k] || 0) + q;
       // el tubo donde caben las corridas: el que NO trae una receta completa
       if (ES_TUBERIA(k) && /EMT/.test(k)) {
         const t = TALLAS.find(x => k.startsWith(normTxt(x)));
         if (t) { ftCorrTalla[t] = (ftCorrTalla[t] || 0) + q; filasCorr[t] = (filasCorr[t] || 0) + 1; }
+        const cod = String(it.codigo || "");
+        const fr = filasRen[k + "\u0001" + cod] || (filasRen[k + "\u0001" + cod] = { ft: 0, n: 0 });
+        fr.ft += q; fr.n++;
+        const fi = filasItem[k] || (filasItem[k] = { ft: 0, n: 0, conCodigo: false });
+        fi.ft += q; fi.n++; if (cod) fi.conCodigo = true;
       }
     }
     /* Los conectores y grapas de las recetas COMPLETAS de luz que Planos abre en
        renglones (solo labor) llegan juntos con los demás en UN renglón; lo que es de
        esas recetas viene aparte en la cabecera (corridas.__deReceta) y se pasa a lo
-       «de receta», sin pasar nunca de lo que hay en el renglón (si Edgar lo bajó). */
+       «de receta», sin pasar nunca de lo que hay en ESE renglón de Planos (si Edgar
+       lo bajó o lo borró, no se come lo de las recetas sin tubo ni lo puesto a mano). */
     let rawC = est && est.corridas;
     if (typeof rawC === "string") { try { rawC = JSON.parse(rawC); } catch { rawC = null; } }
     const deRecHdr = rawC && typeof rawC === "object" && rawC.__deReceta && typeof rawC.__deReceta === "object" && !Array.isArray(rawC.__deReceta) ? rawC.__deReceta : {};
     for (const nombre of Object.keys(deRecHdr)) {
-      const k = normTxt(nombre), q = Math.min(Math.max(0, n(deRecHdr[nombre])), hayCorr[k] || 0);
-      if (q > 0) { hayCorr[k] -= q; hayReceta[k] = (hayReceta[k] || 0) + q; }
+      const k = normTxt(nombre), q = Math.min(Math.max(0, n(deRecHdr[nombre])), hayTk[k] || 0, hayCorr[k] || 0);
+      if (q > 0) { hayCorr[k] -= q; hayTk[k] -= q; hayReceta[k] = (hayReceta[k] || 0) + q; }
     }
     const avisosCorr = [];   // lo de las corridas va aparte de «reglas que no corrieron»
-    const corrTalla = corridasPorTalla(est, ftCorrTalla, avisosCorr);
+    const corrTalla = corridasPorTalla(est, { ren: filasRen, item: filasItem }, avisosCorr);
     const corrTodas = [].concat(...Object.values(corrTalla));
     const ftCorrTotal = Object.values(ftCorrTalla).reduce((s, v) => s + v, 0);
     const filasCorrTotal = Object.values(filasCorr).reduce((s, v) => s + v, 0);
