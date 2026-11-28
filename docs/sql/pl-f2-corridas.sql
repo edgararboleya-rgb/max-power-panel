@@ -12,7 +12,9 @@
 -- conectores y straps de los renglones son de recetas COMPLETAS de luz que Planos
 -- abrió (solo labor): esos son del tubo de la receta, no de las corridas.
 -- Y "__aMano": {tubo: {partida: pies}}, los pies de tubo puestos A MANO en Planos que
--- van dentro del renglón de las corridas: son tubo fuera de las tiradas.
+-- van dentro del renglón de las corridas: son tubo fuera de las tiradas. Y "__merma":
+-- {tubo: {partida: pies}}, la merma de un alias con factor > 1 (no es tubo de las
+-- tiradas ni tubo aparte).
 --
 -- Solo añade una columna vacía: no toca ningún estimado que ya exista.
 alter table public.estimados add column if not exists corridas jsonb;

@@ -353,9 +353,17 @@ const veces = (n, L) => Array.from({ length: n }, () => L);
   ok('renglón de 32 ft con tiradas de 30.5 (redondeo) y sus 6 90s y 4 connectors contados: no pone 90s ni connectors, y 12 couplings',
     qEx(redo, '1/2" PVC ELBOW') === 0 && qEx(redo, '1/2" PVC CONNECTOR') === 0 && qEx(redo, '1/2" PVC COUPLING') === 12 && !/sin tiradas/.test(redo.autos.map(a => a.motivo).join(' ')),
     [qEx(redo, '1/2" PVC ELBOW'), qEx(redo, '1/2" PVC CONNECTOR'), qEx(redo, '1/2" PVC COUPLING')].join(' / '));
-  const merma = await corre([it(P12, 110, 'LF', '', false, 'takeoff', '03-UG'), it(E90, 12, 'E', '', false, 'takeoff', '03-UG')], { soporte: 'pared', corridas: { [P12]: { '03-UG': veces(4, 25) } } });
-  ok('… ni la merma de un alias (110 ft con 100 ft de tiradas): sus 12 90s contados se descuentan (0 90s, 24 couplings)', qEx(merma, '1/2" PVC ELBOW') === 0 && qEx(merma, '1/2" PVC COUPLING') === 24,
+  // la merma de un alias (factor 1.1) la manda Planos en __merma: no es tubo fuera
+  const merma = await corre([it(P12, 110, 'LF', '', false, 'takeoff', '03-UG'), it(E90, 12, 'E', '', false, 'takeoff', '03-UG')], { soporte: 'pared', corridas: { [P12]: { '03-UG': veces(4, 25) }, __merma: { [P12]: { '03-UG': 10 } } } });
+  ok('… ni la merma de un alias (110 ft con 100 ft de tiradas y 10 de merma en __merma): sus 12 90s contados se descuentan (0 90s, 24 couplings)', qEx(merma, '1/2" PVC ELBOW') === 0 && qEx(merma, '1/2" PVC COUPLING') === 24,
     [qEx(merma, '1/2" PVC ELBOW'), qEx(merma, '1/2" PVC COUPLING')].join(' / '));
+  // 6ª revisión: Planos mandó 20 ft a mano y Edgar bajó el renglón en el panel a lo de las tiradas: ya no hay tubo fuera
+  const bajado = await corre([it(G1, 110, 'LF', '', false, 'takeoff', '08-ROUGH'),
+    it('1"         GRS 90 D.ELBOW', 6, 'E', '', false, 'takeoff', '09-COND'), it('1"            LOCKNUT', 8, 'E', '', false, 'takeoff', '09-COND'), it('1"         GROUNDING BUSHING', 4, 'E', '', false, 'takeoff', '09-COND')],
+    { soporte: 'pared', corridas: { [G1]: { '08-ROUGH': [44.6, 64.7] }, __aMano: { [G1]: { '08-ROUGH': 20 } } } });
+  ok('renglón bajado en el panel a lo de las tiradas (la cabecera aún dice 20 ft a mano): lo contado se descuenta (0 90s, 0 locknuts, 0 bushings) y no dice «sin tiradas»',
+    qEx(bajado, '1" GRS 90 D.ELBOW') === 0 && qEx(bajado, '1" LOCKNUT') === 0 && qEx(bajado, '1" GROUNDING BUSHING') === 0 && !/sin tiradas/.test(bajado.autos.map(a => a.motivo).join(' ')),
+    [qEx(bajado, '1" GRS 90 D.ELBOW'), qEx(bajado, '1" LOCKNUT'), qEx(bajado, '1" GROUNDING BUSHING')].join(' / '));
   // 4ª revisión: un renglón a mano SIN tiradas cuenta entero como tubo fuera, aunque las tiradas sean largas
   const grsLargo = await corre([
     it(G1, 600, 'LF', '', false, 'takeoff', '03-UG'), it(G1, 60, 'LF', '', false, 'manual', null),
