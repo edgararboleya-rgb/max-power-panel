@@ -16,8 +16,208 @@
    Con IA (7-oct): paqueteParaArmar → (la IA arma) → verificarArmado → armadoAHoja,
    que entrega la misma hoja leída y los mismos textos que el camino de arriba.
    ============================================================================ */
+// ==== DINERO COMÚN · inicio (no se toca a mano fuera de este archivo) ====
+// ============================================================================================================================
+// DINERO COMÚN (O-F1 + O-F2 + O-F11, 28-nov-2026; pliego docs/propuestas/2026-11-28-OF1-OF2-OF11-pliego.md §1)
+// UNA sola lista de palabras y cifras de dinero para todo lo que lee el equipo (campo y license: sin finanzas). El dueño no
+// pasa por aquí: el filtro va a la SALIDA y los datos se guardan completos (regla 3 de la casa).
+//   hablaDeDinero(t)              → sí/no: la frase trae una palabra de dinero (se esconde la frase entera)
+//   taparCifras(t, marca)         → las cifras de dinero cambiadas por `marca` («•••» si no se da; «» las borra)
+//   tieneDinero(t)                → hablaDeDinero(t) o alguna cifra de dinero
+//   sinFrasesDeDinero(t, marca)   → fuera las frases con dinero, cifras tapadas en las demás; « · » y saltos de línea se quedan
+//   taparParaIA(t)                → taparCifras(t, "#,###") y además los números sueltos de 4 a 6 cifras (solo la IA del reparto)
+//   sinParentesisDeDinero(t, m)   → quita solo los paréntesis que hablan de dinero y tapa cifras (nombres de tareas)
+//   FUENTES, VERSION              → los textos de las expresiones (de aquí sale la gemela SQL: tools/dinero/generar-sql.mjs)
+// Las COPIAS (el cerebro, etapa6/cerebro-dinero-equipo/dinero-comun.js) se sacan de aquí con tools/dinero/sacar-bloque.mjs, y
+// la gemela SQL (fn_habla_de_dinero, fn_tapar_cifras, fn_tiene_dinero, fn_sin_frases_de_dinero) con el generador. La prueba
+// pruebas/dinero-comun.mjs mira que todas sean iguales y pruebas/dinero-comun-sql.sh que JS y PostgreSQL den lo mismo letra por
+// letra. Reglas de escritura (§1.7), para que PostgreSQL lea lo mismo: sin \b, \w, \s ni \d (clases escritas a mano), sin
+// cuantificadores perezosos, sin grupos con nombre, sin banderas salvo «g» (las mayúsculas se doblan con ci()), sin «;».
+// ============================================================================================================================
 (function (raiz) {
   "use strict";
+  const VERSION = "2026-11-28.2";
+  // ---- Las clases, escritas a mano (PostgreSQL con ICU cuenta como letra «ñ» o «ł» y como espacio el duro: así no depende)
+  const LETRA = "0-9A-Za-z_À-ÿ";
+  const B0 = "(?<![" + LETRA + "])", B1 = "(?![" + LETRA + "])";
+  const SP = "[ \\t\\n\\r\\f\\v\\u00a0\\u2009\\u202f]";
+  // Dobla las mayúsculas a mano: «pago» → «[pP][aA][gG][oO]». Lo escapado («\\$», «\\u00a0») y los rangos («a-z») no se tocan.
+  const otra = c => { const u = c.toUpperCase(), l = c.toLowerCase(); const x = c === l ? u : l; return x !== c && x.length === 1 && u.length === 1 && l.length === 1 ? x : ""; };
+  function ci(p) {
+    let o = "", i = 0, dentro = false;
+    while (i < p.length) {
+      const c = p[i];
+      if (c === "\\") { const n = p[i + 1] === "u" ? 6 : 2; o += p.slice(i, i + n); i += n; continue; }
+      if (dentro) {
+        if (c === "]") { dentro = false; o += c; i++; continue; }
+        if (p[i + 1] === "-" && p[i + 2] && p[i + 2] !== "]") { o += p.slice(i, i + 3); i += 3; continue; }
+        o += c + otra(c); i++; continue;
+      }
+      if (c === "[") { dentro = true; o += c; i++; if (p[i] === "^") { o += "^"; i++; } continue; }
+      const x = otra(c);
+      o += x ? "[" + c + x + "]" : c; i++;
+    }
+    return o;
+  }
+  const pal = p => B0 + ci(p) + B1;      // palabra entera
+  const raizDe = p => B0 + ci(p);        // raíz: «factur» vale para factura, facturar, facturado…
+  // 28-nov (cierre): cobrar y pagar en TODAS sus formas, también con pronombre pegado o tilde («Cobrarlo», «cóbrale», «págale»,
+  // «pagársela», «cobraste», «pagaremos»). Cobrar: cobr/cóbr + a·á·o·ó·é + lo que sea, o «e» solo en cobremos, cobren, cobreis,
+  // cóbrele(s), cóbrelo(s), cóbrela(s), cóbreselo; así «cobre» y «cobres» (el metal) y «cobrizo» se quedan. Pagar: pag/pág +
+  // a·á·o·ó o «ue»·«ué» + lo que sea (no «página», «apagado», «apagón»: les falta el borde o la letra).
+  const LETRAS = "[0-9A-Za-zÀ-ÿ]*";
+  const COBR = "c[oó]br(?:[aáoó]" + LETRAS + "|é" + LETRAS + "|e(?:mos|n|is|l[eoa]s?|sel[oa]s?))";
+  const PAG = "p[aá]g(?:[aáoó]|u[eé])" + LETRAS;
+
+  // ---- 1. Las palabras de dinero (FUERTES: esconden la frase entera). Lo que NO es dinero aunque se parezca: «cobre» (el
+  //      metal), «apagado» y «apagón», «comisionamiento», «costado», «chequear», «check de voltaje», «in charge», «charge
+  //      controller», «balance the panel» / «balance de fases», «margen de tiempo», «bid set», «buck-boost», «Payne».
+  const PALABRAS = [
+    "\\$", "€", raizDe("fact[uú]r"), pal("fact") + "\\.", raizDe("invoic"), pal("quickbooks"), pal("quick" + SP + "+books"), pal("qbo?"),
+    pal(COBR),
+    pal("(?:se|que|lo|le|les|cuando|me|te|nos)" + SP + "+cobren?"),
+    pal("hitos?"), pal("milestones?"), pal("precios?"), pal("prices?"), pal("pricing"),
+    pal(PAG),
+    pal("pay(?:s|ment|ments|ed|ing|able|ors?|ers?|ees?|pal)?"), pal("paid"), pal("unpaid"), pal("prepa(?:id|y|yment)"),
+    pal("dep[oó]sit(?:o|os|ar|ado|ada|ó|é|ed|s)?"),
+    pal("montos?"), pal("dinero"), pal("plata"), pal("saldos?"), pal("deudas?"), raizDe("adeud"), pal("owe[sd]?"), pal("owing"),
+    raizDe("reembols"), raizDe("refund"), pal("cr[eé]ditos?"), pal("credits?"), pal("fees?"),
+    pal("cost(?:o|os|e|es|s|ó|aron|ará|ar|ing)?"), pal("cuest(?:a|an|ó)"),
+    "(?<!" + B0 + ci("in") + SP + ")" + pal("charge[sd]?") + "(?!" + SP + "+" + ci("(?:controllers?|the" + SP + "+batter[a-z]*)") + ")",
+    pal("cheques?"),
+    B0 + ci("checks?" + SP + "+(?:de|del|from|of|for)" + SP + "+") + "\\$?[0-9][0-9,.]*(?![0-9,.])(?!" + SP + "*(?:V|A|VA|W|" + ci("volts?|amps?") + ")" + B1 + ")",
+    pal("pick" + SP + "*up" + SP + "+(?:the" + SP + "+|a" + SP + "+)?checks?"),
+    pal("zelle"), pal("venmo"), pal("cash"), pal("efectivo"),
+    pal("balance") + "(?!" + SP + "+" + ci("(?:de" + SP + "+)?(?:fases?|cargas?|loads?|phases?)") + B1 + "|" + SP + "+" + ci("(?:the|el|la|los|las)" + SP + "+(?:panel|load|loads|circuits?|fases?|cargas?|phases?|legs?)") + B1 + ")",
+    raizDe("retenci[oó]n"), pal("retainage"), pal("lump" + SP + "*sum"),
+    pal("bid") + "(?!" + SP + "+" + ci("(?:set|documents?|drawings?|plans?|package)") + B1 + ")",
+    raizDe("presupuesto"), raizDe("budget"), pal("markup"), pal("profit"),
+    pal("margen(?:es)?") + "(?!" + SP + "+" + ci("de" + SP + "+(?:[0-9]+" + SP + "+)?(?:tiempo|horas?|d[ií]as?|semanas?|minutos?|seguridad|error|maniobra)") + B1 + ")",
+    pal("comisi[oó]n(?:es)?"), raizDe("ganancia"), raizDe("tarifa"),
+    pal("d[oó]lar(?:es)?"), pal("dollars?"), pal("usd"), pal("bucks"), raizDe("descuento"), raizDe("discount"), raizDe("rebaja"),
+    pal("gast(?:o|os|ar|ado|ados|amos|é|ó|aron|ando)"), raizDe("n[oó]mina"), pal("payroll"), pal("sueldos?"), pal("salarios?"), pal("wages?"),
+    raizDe("anticipo"), pal("abonos?"), pal("abon[oó]"), pal("cuotas?"),
+    // 28-nov (cierre): sinónimos que faltaban (spanglish y lo que se copia de QuickBooks). «bill» solo no: es un nombre (Bill Smith)
+    pal("adelantos?"), pal("propinas?"), pal("expenses?"), pal("bill(?:ed|ing)"), pal("collected"), pal("overdue"), pal("past" + SP + "+due"),
+    pal("margins?") + "(?!" + SP + "+" + ci("of" + SP + "+(?:error|safety)") + B1 + ")",
+  ];
+
+  // ---- 2. Las cifras de dinero. Lo que va DETRÁS de un número y dice que NO es dinero (una medida, una hora, una fecha):
+  const UNI_CI_A = ci("in|inch|inches|ft|feet|pies?|pulg[a-zà-ÿ]*|metros?|mts?|yardas?|yards?|lf|amps?|amperios?|kva|kw|kwh|hp|tons?|toneladas?|awg|mcm|kcmil|gal|lbs?|sq|sqft|sf|square|btu|aic|sccr|polos?|poles?|hrs?|horas?|hours?|min|minutos?|pm|am|p\\.m\\.|a\\.m\\.");
+  const UNI_CI_B = ci("circuitos?|circuits?|espacios|spaces|breakers?|gfci|afci|outlets?|receptacles?|tomas?|luces|lights?|fixtures?|ohms?|volts?|watts?|lumens?|l[uú]menes|cfm|rpm|psi|phase|fases?|ph|d[ií]as?|days?|semanas?|weeks?|personas?|hombres?|veces|times|unidades|units?|piezas?|pcs|" +
+    "grapas|staples|tornillos|screws|cajas|boxes|rollos|rolls|conectores|connectors");
+  const UNI_CS = "mm|cm|m|A|V|VA|W|K|h|Ω|lm|kA|kV";   // con su mayúscula: «a Caroline» no es «20 A»
+  const UNIDAD = "(?:%|°|º|\"|”|″|'|’|[xX]" + B1 + "|×|/|-[0-9]|-" + ci("(?:ene|feb|mar|abr|may|jun|jul|ago|sept?|oct|nov|dic|jan|apr|aug|dec)") + B1 + "|:[0-9]|" + SP + "*(?:{{uni_ci_a}}|{{uni_ci_b}}|" + UNI_CS + ")" + B1 + ")";
+  const NO_UNIDAD = "(?!" + SP + "*{{unidad}})";
+  const CIFRA = "[0-9][0-9,]*(?:\\.[0-9]+)?";
+  // Palabras FUERTES tras las que una cifra de 2 o más («Reembolso 75», «costo del panel 350», «Precio 8.00») es dinero
+  const ANTES_A = ci(COBR + "|gast(?:o|os|amos|é|ó|aron)|n[oó]mina|payroll|sueldos?|salarios?|wages?|tarifas?|" +
+    PAG + "|paid|pays?|payment|precios?|prices?|cost(?:o|os|e|es|s|ó|aron|ará|ar|ing)|cuest[aó]n?|fees?");
+  const ANTES_B = ci("cr[eé]ditos?|credits?|reembols[a-zà-ÿ]*|refund[a-z]*|dep[oó]sit[a-zà-ÿ]*|saldos?|deudas?|owe[sd]?|cheques?|zelle|venmo|cash|efectivo|montos?|amount|lump" + SP + "*sum|bid|" +
+    "fact[uú]r" + LETRAS + "|invoices?|adelantos?|propinas?|descuento|discount|rebaja|retenci[oó]n|retainage|anticipo|abono|cuotas?|presupuestos?|budgets?|charge[sd]?|" +
+    "qued[oó]" + SP + "+en|sale" + SP + "+en|sali[oó]" + SP + "+en|total" + SP + "+a" + SP + "+pagar");
+  const FLOJAS = ci("(?:debe(?:n|mos)?|contratos?|extra|checks?|balance)");
+  const NO_ANTES = "(?<![" + LETRA + ".,#/-])";
+  const REGLAS = [
+    // R1 con «$» (o «€»): $1,200 · $ 99 · $1.5k · 99$ · € 300
+    "[$€]" + SP + "?" + CIFRA + "(?:" + SP + "?[kK]" + B1 + ")?",
+    "(?<![" + LETRA + ".,])" + CIFRA + SP + "?[$€]",
+    // R2 moneda: USD 500 · 500 usd · 500 dólares · 500 bucks · 1.5k dollars
+    B0 + ci("(?:usd|us\\$)") + SP + "*" + CIFRA + "(?:" + SP + "?[kK]" + B1 + ")?",
+    "(?<![" + LETRA + ".,#])" + CIFRA + "(?:" + SP + "?[kK])?" + SP + "*" + ci("(?:usd|dollars?|d[oó]lares|bucks|dlls?)") + B1,
+    // R3 miles con coma: 1,491.98 · 12,500 (no «28,800 VA», «4,000 lumens», «1,215 SF»)
+    NO_ANTES + "[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]{1,2})?(?![0-9,])" + NO_UNIDAD,
+    // R4 miles con espacio Y centavos: 1 491.98 (como C-F2); «2 100» sin centavos se queda
+    NO_ANTES + "[0-9]{1,3}(?:[ \\u00a0\\u202f][0-9]{3})+\\.[0-9]{2}(?![0-9])" + NO_UNIDAD,
+    // R5 decimales: 1491.98 · 935.00 · 1500.00 (no «Horas: 8.00», «1.25 in», ni el NEC «210.52(A)», «314.29», «410.10(D)»)
+    "(?<![" + LETRA + ".,#/:§-])(?:[0-9]{4,}\\.[0-9]{2}|[0-9]{3,}\\.00)(?![0-9.(])" + NO_UNIDAD,
+    // R6 la «k»: 1.5k · 12k · 2 k (no «3K/4K/5K», «Luces 5K», «3000K», «10k AIC», «22kW»)
+    NO_ANTES + "(?:[0-9]{1,3}[.,][0-9]+" + SP + "?[kK]|[0-9]{2,3}" + SP + "?[kK]|[0-9]" + SP + "?k)" + B1 + "(?!/|" + SP + "*(?:AIC|SCCR|Ω|" + ci("ohms?") + "|" + ci("btu") + "|W" + B1 + "|VA" + B1 + "|kVA))",
+    // R7 mil / grand / thousand: 3.5 mil · 2 grand (no «6 mil poly», «7 mil de cinta», «Cinta de 7 mil»)
+    "(?<![" + LETRA + ".,#])(?<!" + ci("(?:cinta|tape|poly|pl[aá]stico|barrera|vapor|film)") + SP + "+(?:" + ci("de") + SP + "+)?)[0-9]+(?:[.,][0-9]+)?" + SP + "*" + ci("(?:mil|grand|thousand)") + B1 +
+      "(?!" + SP + "*" + ci("(?:de" + SP + "+)?(?:pvc|vinyl|poly[a-z]*|plastic|pl[aá]stico|tape|cinta|film|vapor|thick[a-z]*|sheet[a-z]*|barrier|barrera|liner|wrap)") + ")",
+  ];
+  // R8 tras una palabra FUERTE (hasta 3 palabras en medio), sin unidad, ordinal ni nombre propio detrás. Con MIRAR ATRÁS y
+  //    sin grupos: el reemplazo es el mismo en JS y en PostgreSQL.
+  const TRAS_PALABRA = "(?=[0-9])(?<=" + B0 + "(?:{{antes_a}}|{{antes_b}})" + B1 + "(?:" + SP + "*(?:de|del|of|:|=|por|en|is|was|a|al|for)?" + SP + "*)(?:[A-Za-zÀ-ÿ]+" + SP + "+){0,3})" + NO_ANTES +
+    "(?:[0-9]{2,}(?:[,.][0-9]+)*|[0-9]\\.[0-9]{2})(?![0-9,])" + NO_UNIDAD + "(?!" + SP + "+(?:[0-9]+(?:st|nd|rd|th)" + B1 + "|[A-Z][A-Za-z.]*[a-z.](?:" + SP + "|,|$)))";
+  // R9 tras una palabra FLOJA (debe, contrato, extra, check, balance): solo la cifra PEGADA («Balance 2400», «Le debemos 300»;
+  //    no «Debe quedar a 48 del piso», «El contrato incluye 12 pot lights», «Check breaker 20»)
+  const TRAS_FLOJA = "(?=[0-9])(?<=" + B0 + FLOJAS + B1 + SP + "*(?:de|del|of|:|=)?" + SP + "*)" + NO_ANTES + "[0-9]{2,}(?:[,.][0-9]+)*(?![0-9,])" + NO_UNIDAD;
+  // ---- 3. Cómo se parten las frases: líneas por «\n», trozos por « · », frases tras «.», «!» o «?» (no tras «ref.», «No.»…)
+  const PARTIR_TROZO = "[ \\t]+·[ \\t]+";
+  const PARTIR_FRASE = "(?<=[.!?])(?<!" + B0 + ci("(?:ref|rev|fact|no|nos|aprox|approx|sr|sra|dr|st|ave|inc|ft|lbs|ea|pcs|vs|etc|ext)") + "\\.)[ \\t]+";
+  const BORDES = "^[ \\t]+|[ \\t]+$";
+  // 28-nov (cierre): una frase con dinero ya no se va ENTERA si trae obra. Primero pierde sus paréntesis de dinero; después se
+  // parte por la raya « — » / « – » (o la palomita « ✔ »); se quedan los trozos sin dinero que tengan alguna letra (no los que son solo cifras), unidos
+  // con « — ». Solo si no queda nada, la frase se va. «INSPECCIÓN FINAL aprobada — libera el Milestone 3» → «INSPECCIÓN FINAL
+  // aprobada» · «Duke instala la acometida (lo paga Don — seguimiento)» → «Duke instala la acometida» · «Factura 1234» → «».
+  const PARENTESIS = SP + "*\\([^()]*\\)";
+  const RAYA = "[ \\t]+[—–✔][ \\t]+";   // la raya, y la palomita de los renglones «… ✔ cobrado»
+  const LETRA_SOLA = "[A-Za-zÀ-ÿ]";
+
+  const PIEZAS = { espacio: SP, uni_ci_a: UNI_CI_A, uni_ci_b: UNI_CI_B, unidad: UNIDAD, antes_a: ANTES_A, antes_b: ANTES_B };
+  const FUENTES = Object.freeze({ piezas: Object.freeze(Object.assign({}, PIEZAS)), palabras: Object.freeze(PALABRAS.slice()), reglas: Object.freeze(REGLAS.slice()),
+    trasPalabra: TRAS_PALABRA, trasFloja: TRAS_FLOJA, partirTrozo: PARTIR_TROZO, partirFrase: PARTIR_FRASE, bordes: BORDES,
+    parentesis: PARENTESIS, raya: RAYA, letra: LETRA_SOLA });
+  // «{{nombre}}» es una pieza de FUENTES.piezas (en SQL, su propia función fn_dinero_rx_<nombre>())
+  const expandir = s => { let x = s, n = 0; while (/\{\{[a-z_]+\}\}/.test(x) && n++ < 9) x = x.replace(/\{\{([a-z_]+)\}\}/g, (m, k) => PIEZAS[k]); return x; };
+
+  const RX_PALABRA = new RegExp(PALABRAS.map(expandir).join("|"));
+  const RX_REGLAS = REGLAS.map(r => new RegExp(expandir(r), "g"));
+  const RX_TRAS_PALABRA = new RegExp(expandir(TRAS_PALABRA), "g"), RX_TRAS_FLOJA = new RegExp(expandir(TRAS_FLOJA), "g");
+  const RX_TROZO = new RegExp(PARTIR_TROZO), RX_FRASE = new RegExp(PARTIR_FRASE), RX_BORDES = new RegExp(BORDES, "g");
+  const RX_PARENTESIS = new RegExp(PARENTESIS, "g"), RX_RAYA = new RegExp(RAYA), RX_LETRA = new RegExp(LETRA_SOLA);
+
+  const texto = t => String(t === null || t === undefined ? "" : t);
+  const hablaDeDinero = t => RX_PALABRA.test(texto(t));
+  function taparCifras(t, marca) {
+    const m = marca === null || marca === undefined ? "•••" : String(marca);
+    let s = texto(t);
+    for (const rx of RX_REGLAS) s = s.replace(rx, () => m);
+    s = s.replace(RX_TRAS_PALABRA, () => m);
+    return s.replace(RX_TRAS_FLOJA, () => m);
+  }
+  const tieneDinero = t => hablaDeDinero(t) || taparCifras(t, "") !== texto(t);
+  // Fuera solo los paréntesis que hablan de dinero (con sus espacios de delante); lo demás tal cual
+  const quitarParentesisDeDinero = t => texto(t).replace(RX_PARENTESIS, m => hablaDeDinero(m) ? "" : m);
+  // Una frase: sin dinero, sus cifras tapadas; con dinero, solo lo de obra que quede (arriba) o null (la frase se va)
+  function frase(f, marca) {
+    if (!hablaDeDinero(f)) return taparCifras(f, marca);
+    const quedan = quitarParentesisDeDinero(f).split(RX_RAYA).map(p => p.replace(RX_BORDES, ""))
+      .filter(p => p !== "" && RX_LETRA.test(p) && !hablaDeDinero(p));
+    return quedan.length ? quedan.map(p => taparCifras(p, marca)).join(" — ") : null;
+  }
+  // Sin atajo: aunque no haya dinero pasa por los mismos pasos (así da lo mismo que PostgreSQL, letra por letra)
+  function sinFrasesDeDinero(t, marca) {
+    return texto(t).replace(/\r/g, "").split("\n").map(linea => linea.split(RX_TROZO).map(trozo => trozo.split(RX_FRASE)
+      .map(f => f.replace(RX_BORDES, "")).filter(f => f !== "").map(f => frase(f, marca)).filter(x => x !== null).join(" "))
+      .filter(x => x !== "").join(" · ")).filter(x => x !== "").join("\n");
+  }
+  // Los nombres de las tareas del estimado: fuera solo el paréntesis con dinero («(poner precio con el ticket)»)
+  const sinParentesisDeDinero = (t, marca) => taparCifras(quitarParentesisDeDinero(t), marca);
+
+  // ---- 4. Solo para la IA del reparto: además los números sueltos de 4 a 6 cifras sin unidad («Kitchen remodel 8893»).
+  //      Se respetan el año, una dirección («3018 W Tampa»), el código postal, el teléfono, la hora, el NEC, un permiso
+  //      («BLD-2025-12345») y lo que va tras «#», «No.», «PO», «model», «part», «unit», «lot»…
+  const CALLE = "(?:[NSEW]|N\\.|S\\.|E\\.|W\\.|North|South|East|West|St|Street|Ave|Avenue|Rd|Road|Blvd|Dr|Drive|Ln|Lane|Ct|Court|Way|Pl|Cir|Hwy|Pkwy|Ter|Terrace|Trl|Loop|Run|Bay)" + B1;
+  const RX_SUELTO = new RegExp("(?<![" + LETRA + ".,#/:§$~-])(?<!(?:#|§|" + B0 + ci("(?:no\\.|nos?|lot|unit|apt|suite|ste|line|l[ií]nea|secci[oó]n|section|nec|nfpa|fbc|ibc|irc|asce|ansi|ieee|ul|fs|f\\.s\\.|chapter|cap[ií]tulo|rule|code|c[oó]digo|art\\.?|article|item|page|p[aá]gina|model|modelo|part|po|p\\.o\\.|pedido|order|orden|sku|cat|fl|florida|zip)") + ")" + SP + "{0,2})" +
+    "(?!(?:19|20)[0-9][0-9](?![0-9]))([0-9]{4,6})(?:\\.[0-9]{1,2})?(?![" + LETRA + ",/(-]|\\.[0-9]|:[0-9])(?!" + SP + "+" + ci(CALLE) + ")(?!" + SP + "+(?:[0-9]+(?:st|nd|rd|th)" + B1 + "|[A-Z][A-Za-z.]*[a-z.](?:" + SP + "|,|$)))" + expandir(NO_UNIDAD), "g");
+  const RX_TELEFONO = /(?<![0-9])\(?[0-9]{3}\)?[ .-]?[0-9]{3}[ .-]?[0-9]{4}(?![0-9])/g;
+  function taparParaIA(t) {
+    const s = taparCifras(t, "#,###"), tel = [];
+    for (const x of s.matchAll(RX_TELEFONO)) tel.push([x.index, x.index + x[0].length]);
+    return s.replace(RX_SUELTO, (x, n, a) => tel.some(([i, f]) => a >= i && a < f) ? x : "#,###");
+  }
+
+  const API = Object.freeze({ hablaDeDinero, taparCifras, tieneDinero, sinFrasesDeDinero, taparParaIA, sinParentesisDeDinero, FUENTES, VERSION });
+  raiz.DineroComun = API;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+// ==== DINERO COMÚN · fin ====
+(function (raiz) {
+  "use strict";
+  // 28-nov (O-F2, pliego §1 y §3.6): el filtro común del dinero, del bloque de arriba (Alcance.Dinero)
+  const DINERO_COMUN = raiz.DineroComun;
 
   // ---------------------------------------------------------------- utilidades
   const sinAcentos = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -4550,8 +4750,35 @@
   // Dinero seguro ($ con cifra, «dollars», coma de miles) nunca vale; una cifra suelta con forma de monto («12828.84»,
   // «Deposit 5131», «(1500.00)», un entero de 4 o más cifras) solo vale si la IA la vio tal cual (una calle, un código postal).
   // Las almohadillas («$###.##») no se miran aquí: ese texto se tira solo, con su aviso (verificarArmado).
-  function dineroEnTextoArmar(s, base) {
+  // 28-nov (O-F2, pliego §3.6, P193): los montos REALES de la obra (contrato, hitos, facturas, opciones, estimados: los pone la
+  // app y NUNCA viajan a la IA). Un número de 100 o más que, leído en dólares, cae a ±1 de uno de ellos es dinero aunque
+  // estuviera en la hoja («Kitchen remodel 8893» con un total de 8,893.48). Con «k», el margen es el de su redondeo («8.9k» =
+  // 8,850 a 8,950). Una medida, un código o un artículo («200 A», «100 ft», «Eaton 1007701CH», «NEC 210.52») no cuentan.
+  function montoDeLaObraEn(s, montosObra) {
+    const montos = (Array.isArray(montosObra) ? montosObra : []).map(Number).filter(n => Number.isFinite(n) && Math.abs(n) >= 100).map(Math.abs);
+    if (!montos.length) return false;
     s = String(s || "");
+    // 28-nov (cierre): no detrás de «-» ni «/» (teléfonos «727-799-5420», permisos «BLD-26-0527221», fechas)
+    const rx = /(?<![\w.,\-\/])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s?(k|K)(?![A-Za-z]))?/g; let m;
+    while ((m = rx.exec(s))) {
+      const a = m.index, b = a + m[0].length, dec = m[2] || "";
+      const conK = !!m[3] && (m[3] === "k" || dec || m[1].replace(/,/g, "").length >= 2);
+      let v = Number(m[1].replace(/,/g, "") + (dec ? "." + dec : "")), tol = 1;
+      if (conK) { v *= 1000; tol = Math.max(1, 500 * Math.pow(10, -dec.length)); }
+      else if (m[3]) continue;                                  // «5K» es la luz, no cinco mil
+      if (!(v >= 100)) continue;
+      // (cierre) un número de modelo, pedido o pieza («model 7210», «PO 4512», «#1451») o una cantidad de material o de luz
+      // («2,000 lumens», «1,000 staples») no es dinero aunque coincida con un monto de la obra
+      if (/(?:\bmodel|\bmodelo|\bmod\.|#|\bno\.|\bpo|\bpart|\bsku|\bitem)\s*$/i.test(s.slice(0, a)) ||
+        /^\s*(?:lumens?|l[uú]menes|lm|staples|grapas|tornillos|screws|cajas|boxes|rollos|rolls)(?![A-Za-z])/i.test(s.slice(b))) continue;
+      if (!conK && noEsDineroArmar(s, a, a + m[1].length + (dec ? dec.length + 1 : 0))) continue;
+      if (montos.some(x => Math.abs(x - v) <= tol)) return true;
+    }
+    return false;
+  }
+  function dineroEnTextoArmar(s, base, montosObra) {
+    s = String(s || "");
+    if (montosObra && montoDeLaObraEn(s, montosObra)) return true;
     if (/\$\s*\d/.test(s) || /\$(?!\s*[#\d])/.test(s)) return true;
     if (/\b(?:dollars?|d[oó]lares|dlls?|usd|bucks|cents|centavos)\b/i.test(s)) return true;
     // 16-oct: «10 mil PVC tape» es el espesor y «10K AIC» o «3000K» no son miles
@@ -7297,7 +7524,10 @@
       });
       const c = limpiarLinea(s);
       // lo que viaja se mira otra vez ya limpio (la limpieza cambia rayas y comillas): lo que quede, se tapa ahí también
-      const t = tapa(c.limpia, tramosArmar(c.limpia));
+      // 28-nov (O-F2, §3.6): y por fin con la lista común del dinero (1.5k, USD, 1,491.98, «fee 75»), marca «#,###». Los números
+      // sueltos (modelos, pedidos: «Leviton 1451») siguen viajando; el juez los para con los montos de la obra.
+      const t0 = tapa(c.limpia, tramosArmar(c.limpia)), t = DINERO_COMUN ? DINERO_COMUN.taparCifras(t0, "#,###") : t0;
+      if (t !== t0) tapados++;
       return { n: i + 1, t, mapa: c.mapa, tapada: s, original };
     });
     return { lineas, tapados };
@@ -7342,10 +7572,11 @@
   // Busca dinero en cualquier texto del armado (un `.en`, un valor, un motivo, un porqué…). Devuelve dónde, o "".
   // Tanda 4: con la regla del armado (dineroEnTextoArmar) y lo que la IA vio (`base`: la hoja tapada y la ficha).
   // La MISMA función vive en el cerebro (limpiarArmado): las dos se cotejan en cerebro-puro.mjs.
-  function dineroEnElArmado(x, ruta, base) {
-    if (typeof x === "string") return dineroEnTextoArmar(x, base) ? (ruta || "(raíz)") : "";
-    if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) { const r = dineroEnElArmado(x[i], ruta + "." + i, base); if (r) return r; } return ""; }
-    if (esObjeto(x)) { for (const k of Object.keys(x)) { const r = dineroEnElArmado(x[k], ruta ? ruta + "." + k : k, base); if (r) return r; } }
+  // 28-nov (O-F2, §3.6): `montosObra` (opcional) = los montos reales de la obra que pasa la app; sin él, todo igual que antes
+  function dineroEnElArmado(x, ruta, base, montosObra) {
+    if (typeof x === "string") return dineroEnTextoArmar(x, base, montosObra) ? (ruta || "(raíz)") : "";
+    if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) { const r = dineroEnElArmado(x[i], ruta + "." + i, base, montosObra); if (r) return r; } return ""; }
+    if (esObjeto(x)) { for (const k of Object.keys(x)) { const r = dineroEnElArmado(x[k], ruta ? ruta + "." + k : k, base, montosObra); if (r) return r; } }
     return "";
   }
 
@@ -7364,11 +7595,15 @@
   // ---- El juez del teléfono (pliego §4.3). Nunca revienta: un armado roto se rechaza entero con «armado_invalido».
   // la línea de una deducción «con contratista» (sin «Contrato con:») tiene que hablar de eso (16-oct: builders, construction…)
   const PISTA_GC = /subcontract|general contractor|\bgc\b|contratista|prepared for|contractor|builders?|(?<!new\s)construction(?!\s+(?:drawings?|plans?|documents?|sets?))|constructors|contracting|developers?/i;
-  function verificarArmado(lineas, armado, ficha, perfilApp) {
-    try { return verificarArmadoCrudo(lineas, armado, ficha || {}, perfilApp || {}); }
+  // 28-nov (O-F2, §3.6): `opciones.montosObra` = los montos reales de la obra (contrato, hitos, facturas, opciones, estimados),
+  // solo del teléfono del dueño: un número del armado que cae a ±1 de uno de ellos tira el armado aunque estuviera en la hoja.
+  // Nunca van en `ficha` (la ficha viaja a la IA).
+  function verificarArmado(lineas, armado, ficha, perfilApp, opciones) {
+    try { return verificarArmadoCrudo(lineas, armado, ficha || {}, perfilApp || {}, opciones || {}); }
     catch (e) { return { error: "armado_invalido", motivo: "no se pudo leer el armado: " + String((e && e.message) || e).slice(0, 80) }; }
   }
-  function verificarArmadoCrudo(lineas, armado, ficha, perfil) {
+  function verificarArmadoCrudo(lineas, armado, ficha, perfil, opciones) {
+    const montosObra = Array.isArray((opciones || {}).montosObra) ? opciones.montosObra : null;
     lineas = Array.isArray(lineas) ? lineas : [];
     const N = lineas.length;
     const txt = n => String((lineas[n - 1] || {}).t || "");
@@ -7397,7 +7632,7 @@
       lj.juicio.clausulas_adaptadas = [...(lj.juicio.clausulas_adaptadas || []), ac.cierre];
     }
     const sinJuicio = Object.assign({}, armado); delete sinJuicio.juicio;
-    const donde = dineroEnElArmado(sinJuicio, "", base);
+    const donde = dineroEnElArmado(sinJuicio, "", base, montosObra);
     if (donde) return { error: "dinero_en_el_armado", donde };
 
     const a = JSON.parse(JSON.stringify(sinJuicio));
@@ -9239,7 +9474,10 @@
                 // 14-oct (pliego §10.10): «Cuéntale el trabajo» y el contrato que se corrige solo (dos rondas)
                 hojaDelChat, RX_LINEA_PRECIO_PAGOS, RX_CORRECCION_DINERO, correccionesParaArmar, MAX_CORRECCIONES, comoSeArregla, HALLAZGO_DE_PAPEL,
                 // 16-oct: las medidas no son dinero, y «Total: 9 mini-splits» no es el precio
-                medidaTras, totalQueNoEsPrecio, RX_TOTAL_MONTO, totalConMedidaYMonto, lineasBloqueDinero };
+                medidaTras, totalQueNoEsPrecio, RX_TOTAL_MONTO, totalConMedidaYMonto, lineasBloqueDinero,
+                // 28-nov (O-F1 + O-F2 + O-F11): el filtro común del dinero (el bloque DINERO COMÚN de arriba) y el juez con los
+                // montos reales de la obra
+                Dinero: DINERO_COMUN, montoDeLaObraEn };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   raiz.Alcance = API;
 })(typeof globalThis !== "undefined" ? globalThis : this);

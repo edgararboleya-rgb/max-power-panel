@@ -148,7 +148,14 @@ window.MXP_PORTAL_TXT = {
     garantiaT: "Your warranty", cubierta: "Covered until {x}", resena: "Leave us a Google review",
     aprobarTit: "Approve this document", aprobarNota: "Open it and read it first. When it looks right, tap Approve.",
     aprobarBtn: "Approve", abrirDoc: "Open the document", abiertoOk: "Opened. You can sign now.",
-    gcTodas: "All projects", gcPara: "For {x}"
+    gcTodas: "All projects", gcPara: "For {x}",
+    /* O-F12 (28-nov): la firma dice por cuánto se firma, y por qué no se firmó */
+    firmaPorX: "You are signing for {x}.", firmaUnExtra: "+ 1 add-on", firmaExtras: "+ {n} add-ons",
+    firmaFaltaElegir: "Please tap “Choose this one” on your proposal first, then sign.",
+    firmaTotalCambio: "Your total changed. Please check the amount and sign again.",
+    firmaPrecioCambio: "Max Power updated this proposal. Please review it and sign again.",
+    firmaConsentFalta: "Please accept electronic signing first.",
+    guardando: "Saving…", noGuardado: "Not saved — tap Choose this one"
   },
   es: {
     aaEtiqueta: "Letra más grande",
@@ -183,6 +190,13 @@ window.MXP_PORTAL_TXT = {
     garantiaT: "Tu garantía", cubierta: "Cubierta hasta el {x}", resena: "Déjanos tu reseña en Google",
     aprobarTit: "Aprobar este documento", aprobarNota: "Ábrelo y léelo primero. Si está bien, toca Aprobar.",
     aprobarBtn: "Aprobar", abrirDoc: "Abrir el documento", abiertoOk: "Abierto. Ya puedes firmar.",
-    gcTodas: "Todas las obras", gcPara: "Para {x}"
+    gcTodas: "Todas las obras", gcPara: "Para {x}",
+    /* O-F12 (28-nov) */
+    firmaPorX: "Vas a firmar por {x}.", firmaUnExtra: "+ 1 extra", firmaExtras: "+ {n} extras",
+    firmaFaltaElegir: "Primero toca “Elegir esta” en tu propuesta y después firma.",
+    firmaTotalCambio: "Tu total cambió. Revisa la cifra y vuelve a firmar.",
+    firmaPrecioCambio: "Max Power actualizó esta propuesta. Revísala y vuelve a firmar.",
+    firmaConsentFalta: "Primero acepta firmar electrónicamente.",
+    guardando: "Guardando…", noGuardado: "Sin guardar — toca Elegir esta"
   }
 };

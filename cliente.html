@@ -44,7 +44,7 @@
     </footer>
   </div>
 
-  <script src="js/portal-frases.js?v=239"></script>
+  <script src="js/portal-frases.js?v=240"></script>
   <script src="assets/logo.js?v=236"></script>
   <script>
   (function () {
@@ -314,6 +314,9 @@
       .catch(function () {
         caja.innerHTML = '<p class="cl-cargando">' + esc(TXT.errAbrir) + '</p>';
       });
+    // O-F12 (28-nov, Edgar): al volver con «atrás», el navegador puede devolver la página tal como se dejó (casillas
+    // incluidas) aunque los precios hayan cambiado: se vuelve a pedir lo de verdad al servidor.
+    window.addEventListener("pageshow", function (e) { if (e.persisted) cargar().catch(function () {}); });
 
     // Las etapas de la obra como un circuito (copia de MP.renderStages del brief):
     // las pasadas encendidas, la actual latiendo, las que faltan en cobre.
@@ -474,6 +477,9 @@
       // Un contrato vencido ya no se puede firmar (el guardián lo niega): no se le pone el botón
       function vencido(d) { return !!(d.pide_firma && !d.firmado_el && d.vence && String(d.vence).slice(0, 10) < hoyFL); }
       var porFirmar = !puedeFirmarYo ? [] : docsOk.filter(function (d) {
+        // O-F12 (revisión del 28-nov): un contrato cuya propuesta ya no viene en el paquete (otra de la obra se firmó, o
+        // Max Power la retiró) no se firma: sin botón (el servidor también lo niega)
+        if (d.pide_firma && d.propuesta_id && sows.length && !sowDe(d)) return false;
         if (d.pide_firma) return !d.firmado_el && !bloqueado(d) && !vencido(d);
         if (d.pide_aprobacion) return !d.aprobado_el;
         return false;
@@ -872,13 +878,89 @@
       caja.querySelectorAll("[data-sowcard]").forEach(function (card) {
         cuentasSow(Number(card.dataset.sowcard));
       });
+      // O-F12 (28-nov, Edgar): antes, cambiar una casilla de la propuesta YA elegida solo cambiaba la cifra de la
+      // pantalla: lo guardado seguía siendo lo de antes y eso era lo que se firmaba. Ahora la casilla se guarda sola
+      // (solo en la propuesta ya elegida): el botón dice «Saving…» y «Review and sign» espera mientras tanto (y si no se
+      // guardó, sigue esperando a que toque «Choose this one»).
+      // (Y aunque no se guardara, la firma lleva lo que el cliente ve y el servidor lo comprueba: abajo, eleccionDe.)
+      function sowPorId(idSow) {
+        for (var si = 0; si < sows.length; si++) if (sows[si].id === idSow) return sows[si];
+        return null;
+      }
+      function botonesFirma(apagar) {
+        caja.querySelectorAll("[data-firmar]").forEach(function (bf) { bf.disabled = apagar; bf.style.opacity = apagar ? ".5" : ""; });
+      }
+      var esperaCasillas = {}, vueltaCasillas = {};
+      function guardarCasillas(idSow) {
+        var s = sowPorId(idSow);
+        // (revisión del 28-nov) solo en la propuesta YA elegida: tocar una casilla no elige por el cliente
+        if (!s || s.vencida || s.estado === "firmada" || !s.elegida) return;
+        var tarjeta0 = caja.querySelector('[data-sowcard="' + idSow + '"]');
+        var boton = caja.querySelector('[data-elegir="' + idSow + '"]');
+        if (boton) { boton.disabled = true; boton.textContent = TXT.guardando; }
+        botonesFirma(true);
+        clearTimeout(esperaCasillas[idSow]);
+        esperaCasillas[idSow] = setTimeout(function () {
+          // (revisión) si entretanto la página se volvió a pintar (otro «Choose this one»), este guardado ya no vale
+          if (!tarjeta0 || !tarjeta0.isConnected) return;
+          var c = cuentasSow(idSow);
+          var vuelta = vueltaCasillas[idSow] = (vueltaCasillas[idSow] || 0) + 1;
+          fetch(PORTAL, { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(conAccion({ accion: "elegir_propuesta", propuesta_id: idSow, addons: c.marcados })) })
+            .then(function (r) {
+              if (!r.ok) { var e = new Error("bad"); e.estado = r.status; throw e; }
+              return r.json().catch(function () { return {}; });
+            })
+            .then(function (j) {
+              if (vuelta !== vueltaCasillas[idSow]) return; // llegó otra casilla después: vale la última
+              // Si el servidor contó otro total (Max Power cambió un precio), se vuelve a pintar con lo de verdad
+              if (j && j.total != null && Math.round(Number(j.total) * 100) !== Math.round(c.total * 100)) { cargar().catch(function () {}); return; }
+              s.elegida = true; s.addons_elegidos = c.marcados.slice();
+              if (j && j.total != null) s.total_aceptado = Number(j.total);
+              var card = caja.querySelector('[data-sowcard="' + idSow + '"]');
+              if (card) { card.classList.add("elegida"); card.classList.remove("apagada"); }
+              if (boton) { boton.disabled = false; boton.className = "btn sm btn-white"; boton.innerHTML = svg("check", 20, 2.4) + esc(TXT.opcElegida); }
+              botonesFirma(false);
+            })
+            .catch(function (e) {
+              if (vuelta !== vueltaCasillas[idSow]) return;
+              // (revisión del 28-nov) «Review and sign» sigue apagado hasta que «Choose this one» guarde: con el portal
+              // viejo se sellaría lo guardado y no lo que dice la pantalla
+              if (boton) { boton.disabled = false; boton.className = "btn sm btn-navy"; boton.textContent = TXT.noGuardado; }
+              // el servidor dijo que no (ya firmada en otra pestaña, por ejemplo): se pinta como está de verdad
+              if (e && e.estado >= 400 && e.estado < 500) cargar().catch(function () {});
+            });
+        }, 400);
+      }
       caja.querySelectorAll("[data-add]").forEach(function (c) {
-        c.addEventListener("change", function () { cuentasSow(Number(c.dataset.sow)); });
+        c.addEventListener("change", function () {
+          cuentasSow(Number(c.dataset.sow));
+          guardarCasillas(Number(c.dataset.sow));
+        });
       });
+      // O-F12 (28-nov, Edgar): lo que el cliente tiene en pantalla para ESE documento, en el momento de firmar. Viaja con
+      // la firma (el servidor lo vuelve a contar y, si no cuadra, no firma) y sale escrito en la ventana de firma.
+      function eleccionDe(docId) {
+        var d = null;
+        for (var di = 0; di < docsOk.length; di++) if (docsOk[di].id === docId) { d = docsOk[di]; break; }
+        var s = d ? sowDe(d) : null;
+        if (!s || s.estado === "firmada" || !caja.querySelector('[data-sowcard="' + s.id + '"]')) return null;
+        var c = cuentasSow(s.id);
+        var n = c.marcados.length;
+        return {
+          // (revisión del 28-nov) también el reparto de pagos que ve («Due today»): si Max Power lo cambió, no se firma
+          eleccion: { propuesta_id: s.id, base_id: s.base_id == null ? null : s.base_id, addons: c.marcados, total_visto: c.total,
+            reparto_visto: s.reparto_pct || [] },
+          totalTxt: usd(c.total),
+          detalle: (sows.length > 1 ? "SOW " + s.letra_sow : "") + (n ? (sows.length > 1 ? " " : "") + F(n === 1 ? TXT.firmaUnExtra : TXT.firmaExtras, { n: n }) : "")
+        };
+      }
       // El cliente elige SU contrato y sus extras, en SU teléfono
       caja.querySelectorAll("[data-elegir]").forEach(function (b) {
         b.addEventListener("click", function () {
           var idSow = Number(b.dataset.elegir);
+          // (revisión del 28-nov) un guardado de casillas que aún espera (o va en camino) ya no vale: manda este botón
+          for (var kE in esperaCasillas) { clearTimeout(esperaCasillas[kE]); vueltaCasillas[kE] = (vueltaCasillas[kE] || 0) + 1; }
           var c = cuentasSow(idSow);
           mandar({ accion: "elegir_propuesta", propuesta_id: idSow, addons: c.marcados }, b);
         });
@@ -895,7 +977,8 @@
         b.addEventListener("click", function () {
           var id = Number(b.dataset.firmar);
           var abrir = function () {
-            abrirFirma(id, b.dataset.titulo || "", b.dataset.url || "", b.dataset.visto === "1");
+            // O-F12: la elección se toma al abrir la ventana (lo que dice la ventana es lo que viaja con la firma)
+            abrirFirma(id, b.dataset.titulo || "", b.dataset.url || "", b.dataset.visto === "1", eleccionDe(id));
           };
           // Los avisos y el permiso van ANTES de abrir el contrato
           if (b.dataset.consentido === "1") abrir();
@@ -1115,7 +1198,9 @@
     // ---- Panel de firma: nombre + firma dibujada ----
     // yaLeyo: el botón de firmar solo se activa cuando el cliente ya abrió
     // el documento (antes, o desde el enlace de este mismo panel).
-    function abrirFirma(docId, titulo, urlDoc, yaLeyo) {
+    // O-F12 (28-nov, Edgar): «info» (de eleccionDe) es lo que el cliente tiene en pantalla: la ventana dice por cuánto
+    // firma y la firma lo lleva al servidor, que no firma si no cuadra.
+    function abrirFirma(docId, titulo, urlDoc, yaLeyo, info) {
       if (document.querySelector(".cl-firma-fondo")) return; // ya hay uno abierto
       var fondo = document.createElement("div");
       fondo.className = "cl-firma-fondo";
@@ -1128,6 +1213,8 @@
         '<div class="cl-firma-caja" role="dialog" aria-modal="true">' +
           '<h3>' + esc(TXT.firmaTitulo) + '</h3>' +
           '<div class="cl-firma-doc">' + svg("doc", 20) + '<span>' + esc(titulo) + '</span></div>' +
+          (info ? '<p class="cl-firma-nota cl-firma-total"><strong>' + esc(F(TXT.firmaPorX, { x: info.totalTxt })) + '</strong>' +
+            (info.detalle ? ' ' + esc(info.detalle) : '') + '</p>' : '') +
           puerta +
           '<input type="text" id="cl-firma-nombre" placeholder="' + esc(TXT.firmaNombre) + '" autocomplete="name">' +
           '<div class="cl-firma-tabs">' +
@@ -1268,6 +1355,7 @@
         } else if (!nombre || trazos === 0) { avisoRojo(fondo, "#cl-firma-ok", TXT.firmaFalta); return; }
         var cuerpoFirma = conAccion({ accion: "firmar_doc", id: docId, nombre: nombre,
                             firma: lienzo.toDataURL("image/png") });
+        if (info && info.eleccion) cuerpoFirma.eleccion = info.eleccion; // O-F12: lo que el cliente ve (el portal v38 no lo mira)
         if (casillaDos.checked) {
           var n2 = fondo.querySelector("#cl-firma2-nombre").value.trim();
           if (!n2 || trazos2 === 0) { avisoRojo(fondo, "#cl-firma-ok", TXT.firma2Falta); return; }
@@ -1280,7 +1368,12 @@
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify(cuerpoFirma)
         }).then(function (r) {
-          if (!r.ok) throw new Error("bad");
+          // O-F12: si el servidor no firma, dice por qué («codigo»); se lee para decírselo al cliente con su frase
+          if (!r.ok) {
+            return r.json().catch(function () { return {}; }).then(function (j) {
+              var e = new Error("bad"); e.respuesta = j || {}; throw e;
+            });
+          }
           // Pantalla de confirmación con su copia
           fondo.innerHTML =
             '<div class="cl-firma-caja cl-firma-fin" role="dialog" aria-modal="true">' +
@@ -1291,11 +1384,44 @@
             '</div>';
           fondo.querySelector("#cl-firma-fin").addEventListener("click", function () { fondo.remove(); });
           return cargar();
-        }).catch(function () {
-          b.disabled = false; b.textContent = TXT.reintentar;
-          cargar().catch(function () {}); // refresca por si ya se firmó en otra pestaña
+        }).catch(function (e) {
+          // O-F12 (28-nov, Edgar): antes, cualquier negativa salía como «Try again» sin decir por qué. Ahora cada una con
+          // su frase; «Try again» se queda para cuando no hubo respuesta (la red). Las del portal v38, por sus marcas.
+          var j = e && e.respuesta;
+          var cod = !j ? "" : (j.codigo || (j.vencida ? "vencida" : j.falta_consentimiento ? "falta_consentimiento"
+            : j.error === "elige primero una propuesta" ? "falta_elegir" : j.error === "no disponible" ? "no_disponible" : ""));
+          var enLaVentana = { falta_elegir: TXT.firmaFaltaElegir, vencida: TXT.opcVencida, falta_consentimiento: TXT.firmaConsentFalta };
+          var arriba = { total_distinto: TXT.firmaTotalCambio, precio_cambio: TXT.firmaPrecioCambio, otra_propuesta: TXT.firmaFaltaElegir };
+          b.disabled = false;
+          if (enLaVentana[cod]) {
+            b.textContent = TXT.firmaEnviar;
+            avisoRojo(fondo, "#cl-firma-ok", enLaVentana[cod]);
+          } else if (arriba[cod]) {
+            // El precio no es el de su pantalla: se cierra la ventana, se pinta lo de verdad y se le dice arriba
+            fondo.remove();
+            cargar().then(function () { avisoArriba(arriba[cod]); }).catch(function () {});
+          } else if (cod === "recargar") {
+            location.reload();
+          } else if (cod === "no_disponible") {
+            fondo.remove(); // ya no se puede firmar (firmado en otra pestaña, por ejemplo): se pinta como está
+            cargar().catch(function () {});
+          } else {
+            b.textContent = TXT.reintentar;
+            cargar().catch(function () {}); // refresca por si ya se firmó en otra pestaña
+          }
         });
       });
+    }
+    // O-F12: un aviso en rojo arriba de la propuesta (o de la página), después de volver a pintarla
+    function avisoArriba(texto) {
+      var aviso = document.createElement("div");
+      aviso.className = "cl-aviso-rojo cl-aviso-arriba";
+      aviso.setAttribute("role", "alert");
+      aviso.textContent = texto;
+      var tarjeta = caja.querySelector(".cl-propuesta");
+      if (tarjeta && tarjeta.children.length > 1) tarjeta.insertBefore(aviso, tarjeta.children[1]);
+      else caja.insertBefore(aviso, caja.firstChild);
+      try { aviso.scrollIntoView({ block: "center" }); } catch (e) { /* sin desplazar no pasa nada */ }
     }
   })();
   </script>

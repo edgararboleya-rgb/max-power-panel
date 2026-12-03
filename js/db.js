@@ -274,6 +274,8 @@
     }
   };
   const insertar = (tabla, fila) => api(tabla, { metodo: "POST", cuerpo: fila });
+  // 28-nov (O-F11): crear sin pedir la fila de vuelta (pendientes, citas y puntos del checklist; ver crearPendiente)
+  const insertarSinRespuesta = (tabla, fila) => api(tabla, { metodo: "POST", cuerpo: fila, headers: { Prefer: "return=minimal" } });
   const actualizar = (ruta, cambios) => api(ruta, { metodo: "PATCH", cuerpo: cambios });
   // v252: si la base todavía no tiene la columna pricing_basis (el SQL está pendiente), se guarda igual sin ella
   const COLUMNAS_NUEVAS = ["pricing_basis"];
@@ -454,7 +456,11 @@
     // obra en Material (5100), Subcontratos (5200) y Equipo (5300), con su asiento al lado. SOLO LECTURA: la app nunca escribe
     // en asientos ni en asiento_lineas (el candado de la base solo deja leerlas al dueño; al equipo le falla y queda vacía).
     ["v_costos_revision", "v_costos_revision?select=*", true],
-    ["costos_libro", "asiento_lineas?select=asiento_id,orden,cuenta,monto,proyecto_id,fase,co,memo,asientos(numero,fecha_contable,descripcion,tipo,camino,reversa_a,origen_tabla,origen_id)&proyecto_id=not.is.null&cuenta=in.(5100,5200,5300)", true]
+    ["costos_libro", "asiento_lineas?select=asiento_id,orden,cuenta,monto,proyecto_id,fase,co,memo,asientos(numero,fecha_contable,descripcion,tipo,camino,reversa_a,origen_tabla,origen_id)&proyecto_id=not.is.null&cuenta=in.(5100,5200,5300)", true],
+    // 28-nov (O-F11): la copia limpia de las citas para el equipo (vista de etapa6/DINERO-EQUIPO.sql parte A2: solo las generales
+    // y las suyas, sin las frases de dinero). Mientras la vista no exista da error y queda vacía: el equipo sigue con la tabla.
+    // Se lee por el nombre (crudo.eventos_equipo), NO por la lista de variables de abajo (esa acaba en propuestas_vigencia).
+    ["eventos_equipo", "eventos_equipo?select=*&order=fecha", true]
   ];
   // Las fuentes «suaves» que fallaron en la última vez que se bajaron (la pestaña Costos dice «No pude leer el libro
   // contable» en vez de enseñar una lista vacía como si no hubiera nada)
@@ -737,7 +743,9 @@
       proyectos: lista,
       // Regla de la casa: el equipo ve los eventos generales y LOS SUYOS;
       // los eventos asignados a otra persona no le aparecen.
-      eventos: eventos
+      // 28-nov (O-F11): el equipo lee la copia limpia (eventos_equipo) si la base ya la tiene; si no (antes de la parte A2), la
+      // tabla como hasta hoy. El filtro de la asignación se sigue aplicando encima. El dueño, la tabla de siempre.
+      eventos: (esDueno ? eventos : (Array.isArray(crudo.eventos_equipo) && crudo.eventos_equipo.length ? crudo.eventos_equipo : eventos))
         .filter(e => esDueno || !e.asignados || !e.asignados.length || e.asignados.includes(uid()))
         .map(e => ({
           id: e.id, fecha: e.fecha, hora: e.hora || "", titulo: e.titulo,
@@ -1219,7 +1227,9 @@
       api(`estimado_items?estimado_id=eq.${estimadoId}&origen=eq.levantamiento`, { metodo: "DELETE" }),
     // Una sola petición con todos los renglones, no treinta y cinco seguidas
     crearItemsEstimado: filas => (filas.length ? insertar("estimado_items", filas) : Promise.resolve([])),
-    crearPuntos: filas => (filas.length ? insertar("alcance_puntos", filas) : Promise.resolve([])),
+    // 28-nov (O-F11, pliego §3.8): crear SIN pedir la fila de vuelta (return=minimal), para todos: con el candado de leer del
+    // equipo (DINERO-EQUIPO.sql parte A4) la base rechazaría al campo una fila que no puede leer. Nadie usa la fila devuelta.
+    crearPuntos: filas => (filas.length ? insertarSinRespuesta("alcance_puntos", filas) : Promise.resolve([])),
     // No hay borrado de puntos por lote a propósito: 'alcance_puntos' no tiene
     // columna de origen, así que borrar por texto podría llevarse puntos que
     // Edgar escribió a mano. Al reconvertir, la app salta los que ya están.
@@ -1263,7 +1273,7 @@
     // Marcar una factura pagada (o devolverla a sin pagar) sin tocar SQL
     cambiarFactura: (id, cambios) => actualizar(`facturas?id=eq.${id}`, cambios),
     cambiarPerfil: (id, cambios) => actualizar(`perfiles?id=eq.${id}`, cambios),
-    crearPunto: fila => insertar("alcance_puntos", fila),
+    crearPunto: fila => insertarSinRespuesta("alcance_puntos", fila),
     cambiarPunto: (id, cambios) => actualizar(`alcance_puntos?id=eq.${id}`, cambios),
     eliminarPunto: id => api(`alcance_puntos?id=eq.${id}`, { metodo: "DELETE" }),
     crearRecibo: fila => insertar("recibos", { ...fila, autor_id: uid() }),
@@ -1429,11 +1439,11 @@
       cuerpo: { usuario_id: usuarioId, costo_hora: costoHora },
       headers: { Prefer: "resolution=merge-duplicates,return=representation" }
     }),
-    crearEvento: fila => insertar("eventos", { ...fila, autor_id: uid() }),
+    crearEvento: fila => insertarSinRespuesta("eventos", { ...fila, autor_id: uid() }),
     eliminarEvento: id => api(`eventos?id=eq.${id}`, { metodo: "DELETE" }),
     // Cerrar un día del calendario: hecho, cancelado o de vuelta a programado
     cambiarEvento: (id, cambios) => actualizar(`eventos?id=eq.${id}`, cambios),
-    crearPendiente: fila => insertar("pendientes", { ...fila, autor_id: uid() }),
+    crearPendiente: fila => insertarSinRespuesta("pendientes", { ...fila, autor_id: uid() }),
     // v282 (pliego §13 E6): «Ya lo miré» en lo de QuickBooks por mirar (solo el dueño: la tabla es solo suya)
     resolverCobroQB: id => actualizar(`cobros_pendientes?id=eq.${Number(id)}&resuelto=is.false`,
       { resuelto: true, resuelto_el: new Date().toISOString() }),
