@@ -606,7 +606,7 @@ begin
                 case when count(*) filter (where x.contabilizado_en is null and coalesce(x.fecha >= public.fn_puente_corte(), true)
                                              and x.estado <> 'anulada'
                                              and not (x.id::text = any (v_ids))) > 0
-                     then format('; esperando en la bandeja por otra cosa, %s (cuando se resuelva, entran solas o con «reintentar»: '
+                     then format('; en la bandeja (en error o esperando) por otra cosa, %s (cuando se resuelva, entran solas o con «reintentar»: '
                                  'select fn_puentes_correr();)',
                                  count(*) filter (where x.contabilizado_en is null and coalesce(x.fecha >= public.fn_puente_corte(), true)
                                                     and x.estado <> 'anulada'
@@ -659,11 +659,15 @@ begin
                                (select count(*) from public.fn_libro_huellas()),
                                case when (v_pue->'bandeja'->>'ok')::boolean is not distinct from true then ''
                                     when v_error is not null
-                                    then format('. El control bandeja de los puentes sale en rojo: enseña en error %s%s hasta que entre al '
+                                    then format('. El control bandeja de los puentes sale en rojo: enseña en error %s%s hasta que %s al '
                                                 'libro con «reintentar» (select fn_puentes_correr();), cuando se arregle lo que dice su motivo',
                                                 case when v_nerr > 1 then 'las facturas ' else 'la factura ' end || left(v_error, 400),
-                                                case when v_otros > 0 then format(' (y %s papeles más que no son facturas, de antes)', v_otros)
-                                                     else '' end)
+                                                case when v_otros = 1 then ' (y 1 papel más que no es una factura, de antes)'
+                                                     when v_otros > 1 then format(' (y %s papeles más que no son facturas, de antes)', v_otros)
+                                                     else '' end,
+                                                case when v_nerr > 1 then 'entren' else 'entre' end)
+                                    when v_otros = 1 then '. El control bandeja de los puentes sale en rojo por 1 papel en error que no es una factura, de antes: '
+                                                         'este arreglo no lo toca'
                                     else format('. El control bandeja de los puentes sale en rojo por %s papeles en error que no son facturas, '
                                                 'de antes: este arreglo no los toca', v_otros) end);
   v_filas := v_filas || case when v_error is null and v_npend = 0

@@ -11104,7 +11104,7 @@ declare
   v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
   v_obra  text := nullif(current_setting('mx3.obra', true), '');
   v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
-  v_nom   text := 'con dos estimados con pactos distintos, el mensaje de la factura que espera cita el convertido, como c11';
+  v_nom   text := 'con tres estimados con pactos distintos, el mensaje de la factura que espera cita el convertido, como c11';
   v_m     text := 'La factura #C3-1452 es a un contratista (GC) y no dice cuánto retiene el cliente (el estimado -3401451 pacta el 12 %: en '
                   'esta factura serían 1200.00). Dilo antes de que entre al libro (en el SQL Editor: update facturas set retencion = '
                   '<monto> where id = -3401452;), con 0 si esta factura no lleva retención.';
