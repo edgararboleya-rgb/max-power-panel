@@ -4740,10 +4740,15 @@ end $$;
 --     avisa sin frenar, y al emitir la de QuickBooks suelta el hito —sigue
 --     anulada, con su nota, su asiento y su id de QuickBooks— y queda
 --     apuntado como «de fuera de la app». Y UNA QUE NUNCA ENTRÓ AL LIBRO
---     (esperaba en la bandeja de los puentes: es a un contratista y no dice
---     su retención) y se anuló sin nota de crédito: también suelta su hito,
---     queda apuntada sin nota y su puente sigue donde estaba. Ningún control
---     se enciende.
+--     (esperaba en la bandeja de los puentes: es a un contratista, no dice
+--     su retención y su obra la tiene pactada en su estimado) y se anuló sin
+--     nota de crédito: también suelta su hito, queda apuntada sin nota y su
+--     puente sigue donde estaba. Ningún control se enciende. (3-dic-2026,
+--     C-F26: desde la marca 2026120301 de c3, la de un contratista SIN pacto
+--     ya no espera, entra con 0; por eso aquí la obra lleva un estimado de
+--     prueba con el 10 % mientras su puente la mira, y se quita enseguida:
+--     lo demás de la prueba no lo ve. Vale con el c3 de antes y con el de
+--     hoy.)
 do $$
 declare
   v_obt text; s0 text[]; v_fq bigint; v_nc text; v_h jsonb; v_x text; v_b jsonb; v_av jsonb; r jsonb; x record; v_k bigint;
@@ -4840,13 +4845,18 @@ begin
     select format('%s, %s', case count(*) when 1 then 'una sola fila' else count(*) || ' filas' end,
                   case when bool_and(ff.estado = 'emitida') then 'la viva' else 'y alguna NO está viva' end)
       into h from facturas ff where ff.hito_id = -1110000002;
-    -- (8) una de fuera que NUNCA entró al libro: a un contratista y sin decir su retención, espera en la bandeja de los puentes;
-    --     anulada desde Contabilidad queda sin nota de crédito (no hay asiento que compensar)
+    -- (8) una de fuera que NUNCA entró al libro: a un contratista, sin decir su retención y con la retención pactada en el
+    --     estimado de su obra, espera en la bandeja de los puentes; anulada desde Contabilidad queda sin nota de crédito (no hay
+    --     asiento que compensar). (C-F26: el estimado de prueba, con el 10 % como lo guarda la app, solo mientras su puente la
+    --     mira: sin pacto, c3 la metería al libro con retención 0.)
+    insert into estimados (id, nombre, proyecto_id, retencion_pct, estado, escenario) overriding system value
+    values (-1110000053, 'C11 PRUEBA Estimado con retención', 'c11-prueba-a', 0.10, 'convertido', null);
     insert into facturas (proyecto_id, num, fecha, monto, pagada, hito_id, qb_id, a_contratista)
     values ('c11-prueba-a', 'ZZ-QB-5302', pg_temp.c11('hoy')::date, 3333.34, false, -1110000003, 'ZZ-QBID-5302', true)
     returning id into v_fq2;
     set constraints public.trg_puente_facturas_despues immediate;
     set constraints public.trg_puente_facturas_despues deferred;
+    delete from estimados where id = -1110000053;
     perform pg_temp.c11_ser('dueno');
     v_ra := fn_factura_anular(v_fq2, 'c11-pruebas: nunca entró al libro', null);
     perform pg_temp.c11_ser('editor');

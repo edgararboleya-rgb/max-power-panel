@@ -315,6 +315,53 @@
 --     anulada con la nómina DE VERDAD de c15, si está; la 139, el journal
 --     que no decía qué pagó, los repartos que no se dejan leer y la marca).
 --
+-- CAMBIO DEL 3-dic-2026 (C-F26): LA FACTURA QUE NO DICE SU RETENCIÓN ESPERA
+-- SOLO SI SU OBRA LA TIENE PACTADA; la de un contratista sin pacto entra con
+-- 0. Mínimo, y sin tocar un asiento ni un dato: cambia el plan de las
+-- facturas (fn_puente_factura_plan) y nada más; ninguna tabla, trigger,
+-- permiso ni función nuevos. Volver a pegar este archivo no mueve nada de lo
+-- que ya está en el libro.
+--   · QUÉ PASABA. Una factura con a_contratista y la retención nula esperaba
+--     en la bandeja (código 'retencion') a que alguien escribiera la
+--     retención a mano (update facturas set retencion = …), aunque Edgar no
+--     retiene: lo dijo el 28-nov; su último pago (del 10 al 20 %) se cobra
+--     con la inspección final, y eso es un hito, no una retención. Hasta el
+--     1-ene las facturas a contratistas se hacen en QuickBooks: la función
+--     qb (Facturar desde la app) ya escribe la retención que pregunta (0 si
+--     se deja vacía), pero otras llegan a facturas por otro camino sin ella,
+--     y cada una se quedaba fuera del libro hasta arreglarla a mano.
+--   · QUÉ CAMBIA. La retención que la factura no dice es 0 cuando su obra NO
+--     la tiene pactada (ningún estimado de la obra con retencion_pct), sea o
+--     no a un contratista: entra al libro sin esperar, en su fecha, todo por
+--     cobrar en 1110, y su asiento lo dice (en la procedencia,
+--     reglas.retencion = «sin retención pactada: 0», y una nota). Si la obra
+--     SÍ la tiene pactada, espera como antes, y su mensaje dice el % y el
+--     monto con la escala de la app (retencion_pct es una fracción, 0.10 =
+--     el 10 %, como la lee c11; antes decía «0.1 %» y la centésima parte).
+--   · LO QUE NO CAMBIA. La firma de la factura (su papel, con la retención
+--     nula): lo que ya está en el libro no se rehace, tampoco una factura a
+--     un contratista que entró antes con la retención nula; una factura con
+--     su retención dicha entra como siempre (1110 y 1120); en el libro la
+--     retención ya no cambia (la guarda); la emisión de la app (c11) escribe
+--     siempre la suya. Lo que ya esperaba con 'retencion' entra la próxima
+--     vez que pase su puente (select fn_puentes_correr();, el «reintentar»),
+--     en la fecha de la factura (o, si su mes ya está cerrado, como todo
+--     papel tardío).
+--   · POR QUÉ EN EL PLAN Y NO CON UN TRIGGER QUE PONGA retencion = 0 en
+--     facturas: el trigger escribiría en el papel lo que nadie dijo, sería
+--     uno más en facturas (con su huella que sellar y sus controles), en un
+--     update de una factura que ya está en el libro con la retención nula
+--     chocaría con la guarda (MX003) o le cambiaría la firma (reverso y
+--     asiento nuevo), y miraría los estimados con los permisos de quien
+--     guarda la factura (sin verlos, pondría 0 callado aunque hubiera pacto)
+--     salvo como SECURITY DEFINER. El plan ya miraba el pacto, corre dentro
+--     del puente y no escribe en el papel.
+--   · La marca de versión sube a 2026120301. Sus pruebas: de la 140 a la 144
+--     de c3-pruebas.sql, y la 56 puesta al día (su factura a un GC espera
+--     porque su obra tiene retención pactada). Para producción, sin volver a
+--     pegar este archivo: docs/conta/arreglos/2026-12-03-retencion-cero.sql
+--     (deja lo mismo, y mete al libro lo que ya esperaba).
+--
 -- =====================================================================
 -- EL CONTRATO DE LOS PUENTES (lo siguen todos)
 -- =====================================================================
@@ -883,11 +930,11 @@ revoke execute on function public.fn_puente_ultimos4(text) from public, anon, au
 --                             retiene y paga al final (va a 1120). monto
 --                             sigue siendo el total facturado. 0 = sin
 --                             retención; nula = nadie lo dijo, que es lo
---                             mismo que 0 salvo que haya señal de retención
---                             (una factura a un GC, o una obra con retención
---                             pactada en su estimado): entonces la factura
---                             espera en la bandeja a que Edgar la diga. La
---                             llenará qb o f10.
+--                             mismo que 0 salvo que su obra tenga retención
+--                             pactada en su estimado: entonces la factura
+--                             espera en la bandeja a que Edgar la diga.
+--                             (Hasta el 3-dic-2026 esperaba también la de
+--                             un GC sin pacto: C-F26.) La llenará qb o f10.
 --   horas.aprobado_por / aprobado_el
 --                             Edgar aprueba las horas por período (la
 --                             clave de reparto de la nómina, f11).
@@ -4070,10 +4117,12 @@ revoke execute on function public.fn_puente_externo_plan(bigint) from public, an
 -- La factura emitida. Dr 1110 (lo que el cliente paga ahora) y 1120 (su
 -- retención), las dos con la factura como partida abierta y por obra; Cr el
 -- ingreso del tipo de su obra (mapeo), por el total facturado.
--- La retención la dice la factura (retencion). Si no la dice y hay señal de
--- que la lleva (es a un contratista, o su obra la tiene pactada en su
--- estimado), no se adivina: espera en la bandeja a que Edgar la diga (0 si
--- esta no lleva). Así nunca entra entera a 1110 sin que nadie lo vea.
+-- La retención la dice la factura (retencion). Si no la dice y su obra la
+-- tiene pactada en su estimado, no se adivina: espera en la bandeja a que
+-- Edgar la diga (0 si esta no lleva). Así nunca entra entera a 1110 sin
+-- que nadie lo vea. Si no la dice y no hay pacto, entra con 0, también la
+-- de un contratista (C-F26, 3-dic-2026: Edgar no retiene), y su asiento lo
+-- dice («sin retención pactada: 0»).
 -- Una factura que la APERTURA ya trae (su partida facturas/<id> en 1110 o
 -- 1120, abierta al 30-sep en la balanza de QuickBooks) no entra otra vez:
 -- su cuenta por cobrar y su ingreso (en 3900) ya están en el libro. Pasa
@@ -4192,23 +4241,28 @@ begin
              'fn_mapeo_confirmar(''tipo_proyecto'', %L);.', v_mt.tipo, v_mt.cuenta, v_mt.tipo), v_firma, v_doc);
   end if;
   v_ing := v_mt.cuenta;
+  -- La retención que la factura no dice (C-F26, 3-dic-2026): espera solo si
+  -- su obra la tiene PACTADA (un estimado de la obra con retencion_pct, que
+  -- la app guarda como fracción: 0.10 = el 10 %). Sin pacto entra con 0,
+  -- también la de un contratista, y el asiento lo dice (reglas.retencion y
+  -- una nota). La firma no cambia: es la del papel, con su retención nula.
   if f.retencion is null then
     select e.id, e.retencion_pct into v_est, v_pct
       from estimados e
      where e.proyecto_id = f.proyecto_id and coalesce(e.retencion_pct, 0) > 0
      order by (e.estado = 'ganado') desc, e.id desc
      limit 1;
-    if v_pct is not null or coalesce(f.a_contratista, false) then
+    if v_pct is not null then
       return fn_puente_plan_no('pendiente', 'retencion',
-        format('La factura #%s %s y no dice cuánto retiene el cliente%s. Dilo antes de que entre al libro (en el SQL Editor: '
-               'update facturas set retencion = <monto> where id = %s;), con 0 si esta factura no lleva retención.', f.num,
+        format('La factura #%s %s y no dice cuánto retiene el cliente (el estimado %s pacta el %s %%: en esta factura serían %s). '
+               'Dilo antes de que entre al libro (en el SQL Editor: update facturas set retencion = <monto> where id = %s;), con 0 '
+               'si esta factura no lleva retención.', f.num,
                case when coalesce(f.a_contratista, false) then 'es a un contratista (GC)' else 'es de una obra con retención pactada' end,
-               case when v_pct is not null
-                    then format(' (el estimado %s pacta el %s %%: en esta factura serían %s)', v_est, trim_scale(v_pct),
-                                round(v_monto * v_pct / 100, 2))
-                    else '' end,
-               f.id), v_firma, v_doc);
+               v_est, trim_scale(round(v_pct * 100, 2)), round(v_monto * v_pct, 2), f.id), v_firma, v_doc);
     end if;
+    v_notas := v_notas || to_jsonb(format('Sin retención pactada: 0. La factura no dice cuánto retiene el cliente%s y ningún estimado '
+                                          'de su obra pacta una retención: entra con retención 0, todo por cobrar en %s.',
+                                          case when coalesce(f.a_contratista, false) then ' (es a un contratista)' else '' end, v_cxc));
   end if;
   v_mal := coalesce(fn_puente_cuenta_mal(v_ing), fn_puente_cuenta_mal(v_cxc),
                     case when v_ret > 0 then fn_puente_cuenta_mal(v_cret) end);
@@ -4236,7 +4290,9 @@ begin
       'origen_tabla', 'facturas', 'origen_id', f.id::text,
       'procedencia', jsonb_build_object(
         'funcion', 'fn_puente_factura',
-        'reglas', jsonb_build_object('tipo_proyecto', to_jsonb(v_mt), 'cxc', v_cxc, 'retencion_cxc', v_cret),
+        'reglas', jsonb_build_object('tipo_proyecto', to_jsonb(v_mt), 'cxc', v_cxc, 'retencion_cxc', v_cret)
+                  || case when f.retencion is null then jsonb_build_object('retencion', 'sin retención pactada: 0')
+                          else '{}'::jsonb end,
         'papel', jsonb_strip_nulls(jsonb_build_object('qb_id', f.qb_id, 'hito_id', f.hito_id, 'a_contratista', f.a_contratista,
                                                       'estado', f.estado)),
         'notas', v_notas)));
@@ -9041,7 +9097,7 @@ comment on table public.horas_aprobaciones is
 comment on column public.recibos.llave_cliente     is 'La llave del teléfono (única): el doble toque sin señal entra una vez (409 = ya estaba). c3.';
 comment on column public.recibos.contabilizado_en  is 'El asiento vivo del recibo (c3). Lo pone solo el puente. Con asiento (aunque reversado), el recibo no se borra.';
 comment on column public.facturas.estado           is 'emitida (así nacen, desde QuickBooks), borrador (f10) o anulada (con su nota de crédito). c3.';
-comment on column public.facturas.retencion        is 'La parte de esta factura que el cliente retiene y paga al final (va a 1120). monto sigue siendo el total. 0 = sin retención; nula = no se dijo (con señal de retención, la factura espera en la bandeja). c3.';
+comment on column public.facturas.retencion        is 'La parte de esta factura que el cliente retiene y paga al final (va a 1120). monto sigue siendo el total. 0 = sin retención; nula = no se dijo: si su obra tiene retención pactada en su estimado, la factura espera en la bandeja; si no, entra con 0 (también a un contratista) y su asiento lo dice. c3.';
 comment on column public.trabajos_externos.proveedor_id is 'A quién se le debe este trabajo externo (proveedores): lo pone Edgar; nulo = el proveedor de su ayudante (externo_id), si lo hay. Sin proveedor, la deuda no sale por proveedor ni en el 1099 (aviso en la bandeja). c3.';
 comment on column public.cobros.llave_cliente      is 'La llave del teléfono (única): el mismo cobro mandado dos veces entra una (la segunda devuelve el que ya estaba). c3.';
 comment on column public.facturas.contabilizado_en is 'El asiento vivo de la factura (c3). En el libro: su monto, fecha, obra, número y retención ya no cambian; se anula con nota de crédito.';
@@ -9090,12 +9146,15 @@ comment on function public.fn_externo_anular(bigint, text)    is 'Anula un traba
 -- del cierre dicen también el mes abierto cuyo devengo deshizo el puente y
 -- que hoy vuelve a tener horas aprobadas y sin pagar. Quien pide «al menos
 -- 2026111401» sigue servido.)
+-- (2026120301, C-F26 del 3-dic: la factura que no dice su retención entra
+-- con 0 cuando su obra no la tiene pactada, también la de un contratista.
+-- Quien pide «al menos 2026111402» sigue servido.)
 create or replace function public.fn_puente_version()
 returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026111402::bigint $$;
+as $$ select 2026120301::bigint $$;
 revoke execute on function public.fn_puente_version() from public, anon, authenticated, service_role;
 
 

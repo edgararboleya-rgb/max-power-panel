@@ -180,6 +180,26 @@
 -- los tiene, la prueba sale «omitida» en vez de esperarla). Ninguna apaga un
 -- trigger.
 --
+-- LA FACTURA QUE NO DICE SU RETENCIÓN (3-dic-2026, C-F26; piden el c3 de la
+-- marca 2026120301: con el de antes, de la 140 a la 144 FALLAN, salvo la
+-- 142). Sin retención dicha, una factura espera en la bandeja solo si su
+-- obra tiene la retención PACTADA en su estimado; si no, entra con 0,
+-- también la de un contratista, y su asiento lo dice. La 140, la de un
+-- contratista sin pacto; la 141, con pacto (a un contratista y no: espera,
+-- y el mensaje dice el % y el monto); la 142, con la retención dicha (500 y
+-- 0), aunque la obra la tenga pactada; la 143, la que no es a un contratista
+-- (a_contratista en false y en nulo); y la 144, EL REINTENTO: la que ya
+-- esperaba como la dejó el c3 de antes entra cuando su puente vuelve a
+-- pasar (lo que hace fn_puentes_correr con cada papel que no está al día),
+-- en su fecha, y no se mueven ni la que ya estaba en el libro con la
+-- retención nula, ni la de antes del corte, ni la que espera porque su obra
+-- la tiene pactada. La 56 se puso al día: su factura a un GC espera porque
+-- su obra tiene la retención pactada. El pacto de prueba es un estimado de
+-- la obra de las pruebas (id negativo, «c3-pruebas: estimado con
+-- retención», el 10 % como lo guarda la app: 0.10) que se deshace con cada
+-- prueba. Si esa obra ya tiene retención pactada de verdad (todas las obras
+-- con tipo la tienen), la 140, la 141, la 143 y la 144 salen «omitida».
+--
 -- LOS PUENTES SON DIFERIDOS: corren al confirmar la transacción. Una
 -- prueba que nunca confirma los pone en «immediate» (set constraints
 -- trg_puente_…_despues immediate) para verlos correr al terminar cada
@@ -4594,8 +4614,11 @@ begin
 end $$;
 
 -- 56. La RETENCIÓN de una factura a un GC no entra entera a 1110: sin
---     retención dicha, la factura espera en la bandeja (retencion); dicha,
---     postea 1110 y 1120, y su retención se cobra desde 1120.
+--     retención dicha, y con la retención PACTADA en el estimado de su obra,
+--     la factura espera en la bandeja (retencion); dicha, postea 1110 y 1120,
+--     y su retención se cobra desde 1120. (3-dic-2026, C-F26: sin pacto ya
+--     no espera, entra con 0 —la 140—; por eso aquí la obra lleva un estimado
+--     de prueba con el 10 %, que se deshace con la prueba.)
 do $$
 declare
   v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
@@ -4607,7 +4630,7 @@ declare
   v_esp   text;
 begin
   if v_dueno is null or v_obra is null or v_desde is null then
-    insert into _pruebas values (56, 'retención de un GC: espera a que se diga, y va a 1120', '-',
+    insert into _pruebas values (56, 'retención de un GC con retención pactada: espera a que se diga, y va a 1120', '-',
                                  'omitida: falta dueño, obra o mes abierto', null);
     return;
   end if;
@@ -4617,6 +4640,10 @@ begin
     v_esp := format('antes=pendiente/retencion lineas=%s:9000.00:%s:-:-:facturas/-3200090 | %s:1000.00:%s:-:-:facturas/-3200090 | '
                     '%s:-10000.00:%s:-:-:- cobrada=0.00/0.00',
                     fn_puente_cuenta_de('cxc'), v_obra, fn_puente_cuenta_de('retencion_cxc'), v_obra, v_f->>'ingreso', v_obra);
+    -- (C-F26) la retención pactada: un estimado de prueba de la obra con el
+    -- 10 % (la app la guarda como fracción).
+    insert into estimados (id, nombre, proyecto_id, retencion_pct, estado, escenario) overriding system value
+    values (-3200091, 'c3-pruebas: estimado con retención', v_obra, 0.10, 'convertido', null);
     insert into facturas (id, proyecto_id, num, fecha, monto, a_contratista) overriding system value
     values (-3200090, v_obra, 'C3-2090', v_desde + 2, 10000.00, true);
     select d.estado || '/' || d.codigo into v_antes from puente_documentos d where d.tabla = 'facturas' and d.documento_id = '-3200090';
@@ -4638,7 +4665,7 @@ begin
     when sqlstate 'MXT00' then null;
     when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
   end;
-  insert into _pruebas values (56, 'retención de un GC: espera a que se diga, y va a 1120', v_esp, v_obt, v_obt = v_esp);
+  insert into _pruebas values (56, 'retención de un GC con retención pactada: espera a que se diga, y va a 1120', v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- 57. El DEVENGO sigue a las horas aprobadas: si unas horas se pasan a otra
@@ -10718,6 +10745,336 @@ begin
     when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
   end;
   insert into _pruebas values (139, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 140. LA FACTURA A UN CONTRATISTA QUE NO DICE SU RETENCIÓN, SIN RETENCIÓN
+--      PACTADA (3-dic-2026, C-F26). Entra al libro sin esperar, en su fecha,
+--      con retención 0: todo por cobrar en 1110 (ninguna línea a 1120); su
+--      asiento lo dice (reglas.retencion = «sin retención pactada: 0» y su
+--      nota); el papel no cambia (su retención sigue nula); y los controles
+--      documentos y partidas no la nombran. (Con el c3 de antes esperaba en la
+--      bandeja: puente=pendiente/retencion.)
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'una factura a un contratista sin retención dicha ni pactada entra al libro con 0, en su fecha, y su asiento lo dice';
+  v_f     jsonb;
+  v_a     asientos;
+  v_obt   text;
+  v_esp   text := '-';
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (140, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  if exists (select 1 from estimados e where e.proyecto_id = v_obra and coalesce(e.retencion_pct, 0) > 0) then
+    insert into _pruebas values (140, v_nom, v_esp, 'omitida: todas las obras con tipo tienen retención pactada en su estimado', null);
+    return;
+  end if;
+  begin
+    v_f := pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    v_esp := format('puente=contabilizado/- fecha=%s lineas=%s:4321.00:%s:-:-:facturas/-3401400 | %s:-4321.00:%s:-:-:- '
+                    'reglas=sin retención pactada: 0 nota=t papel=- controles=t',
+                    v_desde + 2, fn_puente_cuenta_de('cxc'), v_obra, v_f->>'ingreso', v_obra);
+    insert into facturas (id, proyecto_id, num, fecha, monto, a_contratista, qb_id) overriding system value
+    values (-3401400, v_obra, 'C3-1400', v_desde + 2, 4321.00, true, 'c3-pruebas-1400');
+    select * into v_a from asientos where id = pg_temp.c3_vivo('facturas', '-3401400');
+    select format('puente=%s fecha=%s lineas=%s reglas=%s nota=%s papel=%s controles=%s',
+                  coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401400'), '-'),
+                  coalesce(v_a.fecha_contable::text, '-'), pg_temp.c3_lineas(v_a.id),
+                  coalesce(v_a.procedencia->'reglas'->>'retencion', '-'),
+                  coalesce((v_a.procedencia->'notas')::text
+                             like '%Sin retención pactada: 0. La factura no dice cuánto retiene el cliente (es a un contratista) y%', false),
+                  coalesce((select f.retencion::text from facturas f where f.id = -3401400), '-'),
+                  not exists (select 1 from fn_puentes_verificar() v
+                               where v.control in ('documentos', 'partidas')
+                                 and (v.detalle::text like '%C3-14%' or v.detalle::text like '%-34014%')))
+      into v_obt;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
+  end;
+  insert into _pruebas values (140, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 141. CON LA RETENCIÓN PACTADA, ESPERA COMO ANTES (C-F26). La obra lleva un
+--      estimado de prueba con el 10 % (la app guarda la fracción: 0.10). Una
+--      factura sin retención dicha, a un contratista o no, espera en la
+--      bandeja (pendiente/retencion) y no entra al libro; su mensaje dice el
+--      % y lo que serían en esta factura (el 10 % de 10000.00 = 1000.00; de
+--      2500.00, 250.00), con la escala de la app (el c3 de antes decía
+--      «0.1 %» y la centésima parte), y cómo decirla.
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'con la retención pactada en el estimado de la obra, la factura sin retención dicha espera como antes, y el mensaje dice el % y el monto';
+  v_m1    text := 'La factura #C3-1411 es a un contratista (GC) y no dice cuánto retiene el cliente (el estimado -3401410 pacta el 10 %: en '
+                  'esta factura serían 1000.00). Dilo antes de que entre al libro (en el SQL Editor: update facturas set retencion = '
+                  '<monto> where id = -3401411;), con 0 si esta factura no lleva retención.';
+  v_m2    text := 'La factura #C3-1412 es de una obra con retención pactada y no dice cuánto retiene el cliente (el estimado -3401410 pacta '
+                  'el 10 %: en esta factura serían 250.00). Dilo antes de que entre al libro (en el SQL Editor: update facturas set '
+                  'retencion = <monto> where id = -3401412;), con 0 si esta factura no lleva retención.';
+  v_obt   text;
+  v_esp   text := 'contratista=pendiente/retencion asientos=0/0 mensaje=el_de_hoy | cliente=pendiente/retencion asientos=0/0 mensaje=el_de_hoy';
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (141, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  if exists (select 1 from estimados e where e.proyecto_id = v_obra and coalesce(e.retencion_pct, 0) > 0) then
+    insert into _pruebas values (141, v_nom, v_esp, 'omitida: todas las obras con tipo tienen retención pactada en su estimado', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    insert into estimados (id, nombre, proyecto_id, retencion_pct, estado, escenario) overriding system value
+    values (-3401410, 'c3-pruebas: estimado con retención', v_obra, 0.10, 'convertido', null);
+    insert into facturas (id, proyecto_id, num, fecha, monto, a_contratista) overriding system value
+    values (-3401411, v_obra, 'C3-1411', v_desde + 2, 10000.00, true),
+           (-3401412, v_obra, 'C3-1412', v_desde + 2, 2500.00, false);
+    select format('contratista=%s asientos=%s mensaje=%s | cliente=%s asientos=%s mensaje=%s',
+                  coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401411'), '-'),
+                  pg_temp.c3_cuantos('facturas', '-3401411'),
+                  coalesce((select case when d.motivo = v_m1 then 'el_de_hoy' else d.motivo end from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401411'), '-'),
+                  coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401412'), '-'),
+                  pg_temp.c3_cuantos('facturas', '-3401412'),
+                  coalesce((select case when d.motivo = v_m2 then 'el_de_hoy' else d.motivo end from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401412'), '-'))
+      into v_obt;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
+  end;
+  insert into _pruebas values (141, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 142. CON LA RETENCIÓN DICHA, COMO ANTES (C-F26). Aunque su obra la tenga
+--      pactada (un estimado de prueba con el 10 %), la que dice el papel
+--      manda: 500.00 de 5000.00 a un contratista → 1110 4500.00 y 1120
+--      500.00; un 0 dicho → todo a 1110. Ninguna lleva «sin retención
+--      pactada» (la dijo el papel).
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'con la retención dicha en la factura, como antes: la del papel manda (también un 0), aunque la obra la tenga pactada';
+  v_f     jsonb;
+  v_obt   text;
+  v_esp   text := '-';
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (142, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    v_f := pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    v_esp := format('dicha=contabilizado/- %s:4500.00:%s:-:-:facturas/-3401421 | %s:500.00:%s:-:-:facturas/-3401421 | %s:-5000.00:%s:-:-:- '
+                    'reglas=- | cero=contabilizado/- %s:800.00:%s:-:-:facturas/-3401422 | %s:-800.00:%s:-:-:- reglas=-',
+                    fn_puente_cuenta_de('cxc'), v_obra, fn_puente_cuenta_de('retencion_cxc'), v_obra, v_f->>'ingreso', v_obra,
+                    fn_puente_cuenta_de('cxc'), v_obra, v_f->>'ingreso', v_obra);
+    insert into estimados (id, nombre, proyecto_id, retencion_pct, estado, escenario) overriding system value
+    values (-3401420, 'c3-pruebas: estimado con retención', v_obra, 0.10, 'convertido', null);
+    insert into facturas (id, proyecto_id, num, fecha, monto, a_contratista, retencion) overriding system value
+    values (-3401421, v_obra, 'C3-1421', v_desde + 3, 5000.00, true, 500.00),
+           (-3401422, v_obra, 'C3-1422', v_desde + 3, 800.00, true, 0);
+    select format('dicha=%s %s reglas=%s | cero=%s %s reglas=%s',
+                  coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401421'), '-'),
+                  pg_temp.c3_lineas(pg_temp.c3_vivo('facturas', '-3401421')),
+                  coalesce((select a.procedencia->'reglas'->>'retencion' from asientos a
+                             where a.id = pg_temp.c3_vivo('facturas', '-3401421')), '-'),
+                  coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401422'), '-'),
+                  pg_temp.c3_lineas(pg_temp.c3_vivo('facturas', '-3401422')),
+                  coalesce((select a.procedencia->'reglas'->>'retencion' from asientos a
+                             where a.id = pg_temp.c3_vivo('facturas', '-3401422')), '-'))
+      into v_obt;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
+  end;
+  insert into _pruebas values (142, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 143. LA QUE NO ES A UN CONTRATISTA, COMO ANTES (C-F26): sin retención
+--      dicha ni pactada entra con 0, todo a 1110 (con a_contratista en false
+--      y en nulo), y ahora su asiento también lo dice («sin retención
+--      pactada: 0», y su nota, sin «es a un contratista»). Con pacto espera
+--      (la 141).
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'una factura que no es a un contratista, sin retención dicha ni pactada, entra con 0 como antes, y su asiento lo dice';
+  v_f     jsonb;
+  v_obt   text;
+  v_esp   text := '-';
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (143, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  if exists (select 1 from estimados e where e.proyecto_id = v_obra and coalesce(e.retencion_pct, 0) > 0) then
+    insert into _pruebas values (143, v_nom, v_esp, 'omitida: todas las obras con tipo tienen retención pactada en su estimado', null);
+    return;
+  end if;
+  begin
+    v_f := pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    v_esp := format('falso=contabilizado/- %s:1500.00:%s:-:-:facturas/-3401430 | %s:-1500.00:%s:-:-:- reglas=sin retención pactada: 0 '
+                    'nota=t | nulo=contabilizado/- %s:700.00:%s:-:-:facturas/-3401431 | %s:-700.00:%s:-:-:- reglas=sin retención '
+                    'pactada: 0 nota=t',
+                    fn_puente_cuenta_de('cxc'), v_obra, v_f->>'ingreso', v_obra, fn_puente_cuenta_de('cxc'), v_obra, v_f->>'ingreso', v_obra);
+    insert into facturas (id, proyecto_id, num, fecha, monto, a_contratista) overriding system value
+    values (-3401430, v_obra, 'C3-1430', v_desde + 3, 1500.00, false),
+           (-3401431, v_obra, 'C3-1431', v_desde + 3, 700.00, null);
+    select format('falso=%s %s reglas=%s nota=%s | nulo=%s %s reglas=%s nota=%s',
+                  coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401430'), '-'),
+                  pg_temp.c3_lineas(pg_temp.c3_vivo('facturas', '-3401430')),
+                  coalesce((select a.procedencia->'reglas'->>'retencion' from asientos a
+                             where a.id = pg_temp.c3_vivo('facturas', '-3401430')), '-'),
+                  coalesce((select (a.procedencia->'notas')::text
+                                     like '%Sin retención pactada: 0. La factura no dice cuánto retiene el cliente y ningún estimado%'
+                              from asientos a where a.id = pg_temp.c3_vivo('facturas', '-3401430')), false),
+                  coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401431'), '-'),
+                  pg_temp.c3_lineas(pg_temp.c3_vivo('facturas', '-3401431')),
+                  coalesce((select a.procedencia->'reglas'->>'retencion' from asientos a
+                             where a.id = pg_temp.c3_vivo('facturas', '-3401431')), '-'),
+                  coalesce((select (a.procedencia->'notas')::text
+                                     like '%Sin retención pactada: 0. La factura no dice cuánto retiene el cliente y ningún estimado%'
+                              from asientos a where a.id = pg_temp.c3_vivo('facturas', '-3401431')), false))
+      into v_obt;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
+  end;
+  insert into _pruebas values (143, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 144. EL REINTENTO (C-F26). Una factura a un contratista que YA ESPERABA su
+--      retención como la dejó el c3 de antes (pendiente/retencion, con su
+--      mensaje de entonces; su obra sin pacto) entra al libro cuando su
+--      puente vuelve a pasar —lo que hace fn_puentes_correr («reintentar»)
+--      con cada papel que no está al día—, en su fecha, con retención 0. Y
+--      lo demás no se mueve: la que ya estaba en el libro con la retención
+--      nula (sin_cambios, el mismo asiento, ningún reverso), la de antes del
+--      corte (fuera del libro) y la que espera porque su obra tiene la
+--      retención pactada (sigue esperando). Y la marca de versión de c3 es
+--      la de este cambio (2026120301 o más). (Con el c3 de antes, la que
+--      esperaba sigue esperando y la marca es f.)
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'el reintento: la factura a un contratista que ya esperaba su retención entra al libro con 0, en su fecha, y no se mueve nada más';
+  v_f     jsonb;
+  v_antes text;
+  v_l     uuid;
+  v_rw    jsonb;
+  v_rl    jsonb;
+  v_ra    jsonb;
+  v_rp    jsonb;
+  v_a     asientos;
+  v_obt   text;
+  v_esp   text := '-';
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (144, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  if exists (select 1 from estimados e where e.proyecto_id = v_obra and coalesce(e.retencion_pct, 0) > 0) then
+    insert into _pruebas values (144, v_nom, v_esp, 'omitida: todas las obras con tipo tienen retención pactada en su estimado', null);
+    return;
+  end if;
+  begin
+    v_f := pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    v_esp := format('antes=pendiente/retencion | la_que_esperaba=posteado contabilizado/- fecha=%s lineas=%s:3150.00:%s:-:-:facturas/-3401441 | '
+                    '%s:-3150.00:%s:-:-:- disparo=correr reglas=sin retención pactada: 0 | la_del_libro=sin_cambios mismo_asiento=t '
+                    'asientos=1/0 | antes_del_corte=no_aplica/antes_del_corte asientos=0/0 | con_pacto=pendiente/retencion asientos=0/0 | '
+                    'controles=t marca=t',
+                    v_desde + 4, fn_puente_cuenta_de('cxc'), v_obra, v_f->>'ingreso', v_obra);
+    -- La que esperaba, como la dejó el c3 de antes: pendiente/retencion con su mensaje de entonces (aquí, con un pacto de
+    -- prueba que se quita después: así su papel queda esperando y el plan de hoy, sin pacto, la contabiliza).
+    insert into estimados (id, nombre, proyecto_id, retencion_pct, estado, escenario) overriding system value
+    values (-3401440, 'c3-pruebas: estimado con retención', v_obra, 0.10, 'convertido', null);
+    insert into facturas (id, proyecto_id, num, fecha, monto, a_contratista, qb_id) overriding system value
+    values (-3401441, v_obra, 'C3-1441', v_desde + 4, 3150.00, true, 'c3-pruebas-1441');
+    perform fn_puente_marcar('facturas', '-3401441', 'pendiente', 'retencion',
+      'La factura #C3-1441 es a un contratista (GC) y no dice cuánto retiene el cliente. Dilo antes de que entre al libro (en el SQL '
+      'Editor: update facturas set retencion = <monto> where id = -3401441;), con 0 si esta factura no lleva retención.',
+      null, fn_puente_factura_plan(-3401441)->>'firma');
+    delete from estimados where id = -3401440;
+    select d.estado || '/' || d.codigo into v_antes from puente_documentos d where d.tabla = 'facturas' and d.documento_id = '-3401441';
+    -- La que ya estaba en el libro con la retención nula, y la de antes del corte.
+    insert into facturas (id, proyecto_id, num, fecha, monto, a_contratista, qb_id) overriding system value
+    values (-3401442, v_obra, 'C3-1442', v_desde + 1, 990.00, true, 'c3-pruebas-1442'),
+           (-3401443, v_obra, 'C3-1443', fn_puente_corte() - 3, 640.00, true, 'c3-pruebas-1443');
+    v_l := pg_temp.c3_vivo('facturas', '-3401442');
+    -- El reintento: el puente de cada una, como lo pasa fn_puentes_correr.
+    v_rw := fn_puente_factura(-3401441, 'correr');
+    v_rl := fn_puente_factura(-3401442, 'correr');
+    v_ra := fn_puente_factura(-3401443, 'correr');
+    -- La que espera porque su obra tiene la retención pactada: el reintento no la suelta.
+    insert into estimados (id, nombre, proyecto_id, retencion_pct, estado, escenario) overriding system value
+    values (-3401444, 'c3-pruebas: estimado con retención', v_obra, 0.10, 'convertido', null);
+    insert into facturas (id, proyecto_id, num, fecha, monto, a_contratista, qb_id) overriding system value
+    values (-3401445, v_obra, 'C3-1445', v_desde + 4, 2000.00, true, 'c3-pruebas-1445');
+    v_rp := fn_puente_factura(-3401445, 'correr');
+    select * into v_a from asientos where id = pg_temp.c3_vivo('facturas', '-3401441');
+    select format('antes=%s | la_que_esperaba=%s %s fecha=%s lineas=%s disparo=%s reglas=%s | la_del_libro=%s mismo_asiento=%s asientos=%s '
+                  '| antes_del_corte=%s/%s asientos=%s | con_pacto=%s/%s asientos=%s | controles=%s marca=%s',
+                  coalesce(v_antes, '-'), v_rw->>'accion',
+                  coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401441'), '-'),
+                  coalesce(v_a.fecha_contable::text, '-'), pg_temp.c3_lineas(v_a.id),
+                  coalesce(v_a.procedencia->>'disparo', '-'), coalesce(v_a.procedencia->'reglas'->>'retencion', '-'),
+                  v_rl->>'accion', coalesce(pg_temp.c3_vivo('facturas', '-3401442') = v_l, false),
+                  pg_temp.c3_cuantos('facturas', '-3401442'),
+                  v_ra->>'accion', v_ra->>'codigo', pg_temp.c3_cuantos('facturas', '-3401443'),
+                  v_rp->>'accion', v_rp->>'codigo', pg_temp.c3_cuantos('facturas', '-3401445'),
+                  not exists (select 1 from fn_puentes_verificar() v
+                               where v.control in ('documentos', 'partidas')
+                                 and (v.detalle::text like '%C3-14%' or v.detalle::text like '%-34014%')),
+                  coalesce((select case when substring(p.prosrc from '([0-9]{10})')::bigint >= 2026120301 then 't' else 'f' end
+                              from pg_proc p where p.oid = to_regprocedure('public.fn_puente_version()')), 'f'))
+      into v_obt;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
+  end;
+  insert into _pruebas values (144, v_nom, v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 
