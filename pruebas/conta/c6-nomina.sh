@@ -313,8 +313,9 @@ done
 revisa "c4-pruebas.sql: 113 filas, ninguna falla; la 25 («toda cifra baja a su asiento y a su papel»), en verde con la nómina" "113|0|ok" \
   "$(sed -n 's/^PRUEBAS total=\([0-9]*\) .* fallan=\([0-9]*\) .*/\1|\2/p' "$TMP/p7-c4.out")|$(sed -n 's/^LA 25 \([a-zA-Z]*\) .*/\1/p' "$TMP/p7-c4.out")"
 # (14-nov, Fase 11c: 169 filas, con la 168 y la 169 de «GUSTO» como palabra entera; 28-nov, C-F23: 170, con la 170, el
-# saldo escrito con un espacio o con coma decimal)
-revisa "c6-pruebas.sql: 170 filas, ninguna falla; la 164 y la 165 miran también los asientos de la nómina de verdad" "170|0|ok ok|sí" \
+# saldo escrito con un espacio o con coma decimal; 3-dic, C-F25: 172, con la 171, la tasa de un préstamo escrita con un
+# espacio dentro, y la 172, lo que ni siquiera es un número)
+revisa "c6-pruebas.sql: 172 filas, ninguna falla; la 164 y la 165 miran también los asientos de la nómina de verdad" "172|0|ok ok|sí" \
   "$(sed -n 's/^PRUEBAS total=\([0-9]*\) .* fallan=\([0-9]*\) .*/\1|\2/p' "$TMP/p7-c6.out")|$(sed -n 's/^LA 16[45] \([a-zA-Z]*\) .*/\1/p' "$TMP/p7-c6.out" | tr '\n' ' ' | sed 's/ $//')|$(grep -q '^LA 164 ok .*(con c15: 6 asiento(s) de nómina de verdad en el libro, 6 con su corrida)' "$TMP/p7-c6.out" && echo sí || echo no)"
 revisa "las pruebas no dejaron nada: los asientos de la nómina y sus papeles, los mismos" "6|6" \
   "$(ed -c "select count(*) || '|' || count(*) filter (where p.papel_existe) from v_asiento_papel p where p.origen_tabla in ('nomina_corridas', 'nomina_burden')")"

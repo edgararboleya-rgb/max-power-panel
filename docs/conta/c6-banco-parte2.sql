@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 2 (marca 2026112801).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 2 (marca 2026120301).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en dos pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -15,7 +15,7 @@
 set local lock_timeout = '500ms';
 
 -- LA GUARDA de la parte 2: la parte 1 de ESTA versión tiene que estar
--- pegada (su fn_banco_version() dice 2026112801). Si no, para aquí y no toca
+-- pegada (su fn_banco_version() dice 2026120301). Si no, para aquí y no toca
 -- nada (MX000).
 do $$
 declare
@@ -24,11 +24,11 @@ begin
   if to_regprocedure('public.fn_banco_version()') is not null then
     execute 'select public.fn_banco_version()' into v_ver;
   end if;
-  if v_ver is distinct from 2026112801 then
+  if v_ver is distinct from 2026120301 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 2 de 2) NO se aplicó, no se tocó nada: antes va la parte 1 de esta misma versión '
-                       '(marca 2026112801), y la base tiene %s. Pega c6-banco-parte1.sql y después esta; o el archivo '
+                       '(marca 2026120301), y la base tiene %s. Pega c6-banco-parte1.sql y después esta; o el archivo '
                        'entero, c6-banco.sql.',
                        case when v_ver is null then 'el banco sin pegar' else 'el banco de la marca ' || v_ver end);
   end if;
@@ -4793,7 +4793,20 @@ begin
   -- su «%» o con coma decimal, «6.99%», «6,99». Lo que no se entiende se
   -- dice en español, con lo que se espera; antes salía el error de Postgres
   -- en inglés, o el check de la tabla con la fila entera.)
-  v_t := replace(replace(coalesce(fn_banco_limpio(p_prestamo->>'tasa_anual'), ''), '%', ''), ' ', '');
+  -- (C-F25, 3-dic: ver «C-F25», arriba) Se quitan solo los blancos de los
+  -- extremos (los de fn_banco_saldo_texto) y el «%» de delante o de detrás,
+  -- con sus blancos («6.99 %», «% 6.99»). Un blanco dentro del número («6 9»
+  -- se leía 69 %) no se lee: MX005, y dice cómo escribirla (si sin los
+  -- blancos queda un número; si no, «6.99% APR», el 22023, como lo que no es
+  -- una tasa). Un «%» en medio («6%9»), tampoco (22023). La coma es decimal:
+  -- una tasa no tiene miles.
+  v_t := regexp_replace(regexp_replace(coalesce(p_prestamo->>'tasa_anual', ''),
+           '[\u0009-\u000D\u0085\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]', ' ', 'g'), '^[ %]+|[ %]+$', '', 'g');
+  if position(' ' in v_t) > 0 and replace(v_t, ' ', '') ~ '^[0-9]+([.,][0-9]+)?$' then
+    raise exception using errcode = 'MX005',
+      message = format('La tasa (tasa_anual): «%s» lleva un espacio dentro (puede ser uno que no se ve, si se copió) y así no es una '
+                       'tasa; escríbela sin espacios, como 6.99.', p_prestamo->>'tasa_anual');
+  end if;
   if v_t ~ '^[0-9]+,[0-9]+$' then
     v_t := replace(v_t, ',', '.');
   end if;

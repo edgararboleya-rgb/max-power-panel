@@ -265,6 +265,21 @@
 -- fn_banco_verificar), un préstamo, una póliza y el journal. Con el c6
 -- anterior (2026111401) falla: la tabla dice lo que entonces se leía.
 --
+-- C-F25 (3-dic-2026; piden la marca 2026120301): LA TASA DE UN PRÉSTAMO
+-- ESCRITA CON UN ESPACIO DENTRO, la 171, y de paso LO QUE NI SIQUIERA ES
+-- UN NÚMERO, la 172. fn_prestamo_guardar quitaba de la tasa todos los
+-- espacios y todos los «%»: «6 9» se leía 69 %, «1 5», 15 %, y «6%9», 69 %.
+-- Ahora se quitan solo los blancos de los extremos y el «%» de delante o
+-- de detrás; un blanco dentro no se lee (MX005) y dice cómo escribirla (si
+-- sin él queda un número: «6.99% APR» dice el 22023 de siempre), y
+-- «6,99», «6.99 %» y «% 6.99» se leen 6.99, como antes. La tabla de lo que
+-- lee y lo que no (pg_temp.c6_tasa_lee: un préstamo de prueba que se
+-- deshace) y un préstamo que se da de alta y se cambia. La 172:
+-- fn_banco_saldo_texto ya no habla de la coma ni del espacio cuando lo
+-- escrito ni siquiera es un número («(1,234.56)», «1,234.56 CR», «USD
+-- 25.00»): dice que no es un monto, sola y por Conciliar; lo de la 170,
+-- igual. Con el c6 anterior (2026112801) fallan las dos.
+--
 -- LA RONDA 4d (3-oct; piden la marca 2026100303): de la 154 a la 161. La
 -- 154 es EL CONTROL (el cuadre 59 de fn_banco_control, «el otro lado de
 -- cada casado», su fila en fn_banco_verificar y el freno de
@@ -315,12 +330,13 @@ begin
   -- (Estas pruebas son las de ESTA versión del banco: con una c6-banco.sql
   -- anterior pegada, sus pruebas nuevas saldrían en rojo por lo que falta,
   -- no por un fallo del libro.)
-  if public.fn_banco_version() < 2026112801 then
+  if public.fn_banco_version() < 2026120301 then
     raise exception using
       errcode = 'MX000',
-      message = format('c6-pruebas NO se corrió: la c6-banco.sql pegada es anterior (marca %s; estas pruebas piden 2026112801 o '
+      message = format('c6-pruebas NO se corrió: la c6-banco.sql pegada es anterior (marca %s; estas pruebas piden 2026120301 o '
                        'más). Vuelve a pegar la c6-banco.sql de esta entrega (entera, o sus dos partes), o el arreglo '
-                       'docs/conta/arreglos/2026-11-28-saldo-texto.sql.', public.fn_banco_version());
+                       'docs/conta/arreglos/2026-12-03-tasa.sql (es para la 2026112801; sobre una anterior va antes el '
+                       'de 2026-11-28-saldo-texto.sql).', public.fn_banco_version());
   end if;
 end $$;
 
@@ -1056,6 +1072,41 @@ exception
     return sqlstate || ' ' || sqlerrm;
 end $$;
 revoke execute on function pg_temp.c6_saldo_lee(text) from public, anon, authenticated, service_role;
+
+-- (C-F25) LO QUE LEE fn_prestamo_guardar de una tasa: la que guarda un
+-- préstamo de prueba (en el banco de prueba 1098, y se deshace al momento)
+-- o por qué no: «espacio» (un blanco dentro, y dice que se escriba sin
+-- espacios, como 6.99), «no_es» (el 22023 de siempre: no es una tasa) o
+-- «falta» (vacía: el préstamo no la dice); otro error, tal cual. La 171.
+-- Pide c6_montar() antes (el banco 1098) y un mes abierto (mx6.desde).
+create or replace function pg_temp.c6_tasa_lee(p text) returns text
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v text;
+  d date := current_setting('mx6.desde')::date;
+begin
+  v := fn_prestamo_guardar(jsonb_build_object('prestamista', 'C6 PRUEBAS TASA', 'principal', '48,000.00', 'tasa_anual', p,
+         'cuota', '950.00', 'primer_pago', (d + 21)::text, 'saldo_inicial', '41,250.00', 'saldo_inicial_al', (d - 1)::text,
+         'plazo_meses', '60', 'cuenta_banco', '1098'))->>'tasa_anual';
+  raise exception using errcode = 'MXT00';
+exception
+  when sqlstate 'MXT00' then
+    return v;
+  when sqlstate 'MX005' then
+    return case when sqlerrm = format('La tasa (tasa_anual): «%s» lleva un espacio dentro (puede ser uno que no se ve, si se copió) y así '
+                                      'no es una tasa; escríbela sin espacios, como 6.99.', p) then 'espacio'
+                else 'MX005 ' || sqlerrm end;
+  when sqlstate '22023' then
+    return case when sqlerrm = format('tasa_anual es el por ciento al año, un número de 0 a 99 con 4 decimales como mucho (6.99, '
+                                      '«6.99%%» o «6,99»): llegó «%s».', p) then 'no_es'
+                when sqlerrm like 'Un préstamo dice prestamista, principal, tasa_anual %' then 'falta'
+                else '22023 ' || sqlerrm end;
+  when others then
+    return sqlstate || ' ' || sqlerrm;
+end $$;
+revoke execute on function pg_temp.c6_tasa_lee(text) from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------
 -- Preparación: solo lee. Lo que usan todas las pruebas, en ajustes de la
@@ -11926,6 +11977,180 @@ begin
     when others then v_obt := sqlstate || ' ' || left(sqlerrm, 200);
   end;
   insert into _pruebas values (170, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 171. LA TASA DE UN PRÉSTAMO ESCRITA CON UN ESPACIO DENTRO (C-F25, 3-dic).
+--      fn_prestamo_guardar leía tasa_anual quitando TODOS los espacios y
+--      todos los «%»: «6 9» se leía 69 %, «1 5», 15 %, y «6%9», 69 %, sin
+--      avisar; y la tasa reparte cada cuota entre capital e interés. Ahora
+--      se quitan solo los blancos de los extremos (también U+00A0 y los de
+--      ancho cero) y el «%» de delante o de detrás, con sus blancos. (1) LA
+--      TABLA (pg_temp.c6_tasa_lee: lo que guarda un préstamo de prueba, que
+--      se deshace): un blanco dentro (un espacio, un tabulador, U+00A0, uno
+--      de ancho cero) no se lee, MX005, y dice que se escriba sin espacios,
+--      como 6.99 (solo si sin los blancos queda un número: lo que ni así es
+--      una tasa, «6.99% APR», «APR 6.99%», «6 % 9», «seis por ciento», dice
+--      el 22023 de siempre); un «%» entre las cifras tampoco (el 22023);
+--      «6.99», «6,99» (la coma es decimal), «6.99 %», «% 6.99», «6.99%»,
+--      «6.99%%», los blancos de los extremos y los pegados al «%» se leen
+--      como antes (y ahora también con U+00A0, que antes no); vacía (o solo
+--      «%»), el préstamo no la dice. (2) UN PRÉSTAMO que se da de alta con
+--      «6,99 %» guarda 6.99; cambiado con «6 9», no cambia y lo dice; con
+--      «% 7.25», 7.25; con la tasa vacía, se queda en 7.25. Con el c6
+--      anterior falla: la tabla dice lo que entonces se leía («6 9» → 69,
+--      «1 5» → 15, «6%9» → 69…), y el cambio a «6 9» entraba.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'tabla=bien | alta=6.9900 espacio=MX005:dice_como_6.99:sigue_6.9900 otra=7.2500 vacia=7.2500';
+  v_nom text := 'la tasa de un préstamo con un espacio dentro («6 9», «1 5») no se lee y dice cómo escribirla; «6,99», «6.99 %» y '
+                '«% 6.99» se leen 6.99, como antes';
+  v_tab text;
+  v_p   uuid;
+  v_x   text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (171, v_nom, v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- (1) la tabla: lo que se esperaba de cada texto y no salió (nada, si lee bien)
+    select coalesce(string_agg(format('%s → %s (y es %s)', t.que, t.lee, t.e), '; ' order by t.k), '') into v_tab
+      from (select v.*, pg_temp.c6_tasa_lee(v.x) as lee
+              from (values
+        -- un blanco DENTRO del número: no se lee (antes se quitaba)
+        (1, '«6 9»', '6 9', 'espacio'), (2, '«1 5»', '1 5', 'espacio'), (3, '«6.9 9»', '6.9 9', 'espacio'),
+        (4, '«6 ,99»', '6 ,99', 'espacio'), (5, '«6 9 %»', '6 9 %', 'espacio'), (6, '«% 1 5»', '% 1 5', 'espacio'),
+        (7, '6 + tabulador + 9', '6' || chr(9) || '9', 'espacio'), (8, '6 + U+00A0 + 9', '6' || chr(160) || '9', 'espacio'),
+        (9, '6 + U+200B + 9', '6' || chr(8203) || '9', 'espacio'),
+        -- un «%» ENTRE las cifras: no se lee (antes «6%9» era 69)
+        (10, '«6%9»', '6%9', 'no_es'), (11, '«6%.99»', '6%.99', 'no_es'),
+        -- lo que no es una tasa, como siempre
+        (12, '«seis»', 'seis', 'no_es'), (13, '«100»', '100', 'no_es'), (14, '«-1»', '-1', 'no_es'), (15, '«6,99999»', '6,99999', 'no_es'),
+        -- con un blanco dentro, pero ni sin él es una tasa: el 22023, no que se quite el espacio
+        (16, '«6.99% APR»', '6.99% APR', 'no_es'), (17, '«APR 6.99%»', 'APR 6.99%', 'no_es'), (18, '«6 % 9»', '6 % 9', 'no_es'),
+        (19, '«seis por ciento»', 'seis por ciento', 'no_es'),
+        -- lo que se leía y se sigue leyendo
+        (20, '«6.99»', '6.99', '6.9900'), (21, '«6,99»', '6,99', '6.9900'), (22, '«6.99 %»', '6.99 %', '6.9900'),
+        (23, '«% 6.99»', '% 6.99', '6.9900'), (24, '«6.99%»', '6.99%', '6.9900'), (25, '«%6.99»', '%6.99', '6.9900'),
+        (26, '«6.99%%»', '6.99%%', '6.9900'), (27, '«  6.99  »', '  6.99  ', '6.9900'), (28, '«6,99 %»', '6,99 %', '6.9900'),
+        (29, 'tabulador + 6.99 + salto', chr(9) || '6.99' || chr(10), '6.9900'), (30, '«0»', '0', '0.0000'),
+        (31, '«99.9999»', '99.9999', '99.9999'), (32, '«6,9999»', '6,9999', '6.9999'), (33, '«1,000» (la coma es decimal)', '1,000', '1.0000'),
+        -- (los blancos de Unicode en los extremos y junto al «%»: antes no se leía)
+        (34, 'U+00A0 + 6.99', chr(160) || '6.99', '6.9900'), (35, '6.99 + U+00A0 + «%»', '6.99' || chr(160) || '%', '6.9900'),
+        (36, '6.99 + U+FEFF', '6.99' || chr(65279), '6.9900'),
+        -- vacía: el préstamo no la dice
+        (40, 'vacía', '', 'falta'), (41, '«%»', '%', 'falta'), (42, 'solo espacios', '   ', 'falta')) as v(k, que, x, e)) t
+     where t.lee is distinct from t.e;
+    v_obt := 'tabla=' || case when v_tab = '' then 'bien' else 'NO LEE BIEN: ' || left(v_tab, 900) end;
+    -- (2) un préstamo (de prueba): el alta con «6,99 %», y cambiarlo con «6 9», con «% 7.25» y con la tasa vacía
+    v_p := (fn_prestamo_guardar(jsonb_build_object('prestamista', 'C6 PRUEBAS TASA', 'descripcion', 'c6-pruebas 171',
+             'principal', '48,000.00', 'tasa_anual', '6,99 %', 'cuota', '950.00', 'primer_pago', (d + 21)::text,
+             'saldo_inicial', '41,250.00', 'saldo_inicial_al', (d - 1)::text, 'plazo_meses', '60', 'cuenta_banco', '1098'))->>'id')::uuid;
+    v_obt := v_obt || ' | alta=' || (select p.tasa_anual from prestamos p where p.id = v_p);
+    begin
+      perform fn_prestamo_guardar(jsonb_build_object('id', v_p, 'tasa_anual', '6 9'));
+      v_x := 'entró';
+    exception when others then
+      v_x := sqlstate || ':' || case when sqlerrm = 'La tasa (tasa_anual): «6 9» lleva un espacio dentro (puede ser uno que no se ve, si se '
+                                                    'copió) y así no es una tasa; escríbela sin espacios, como 6.99.' then 'dice_como_6.99'
+                                     else left(sqlerrm, 150) end;
+    end;
+    v_obt := v_obt || ' espacio=' || v_x || ':sigue_' || (select p.tasa_anual from prestamos p where p.id = v_p);
+    perform fn_prestamo_guardar(jsonb_build_object('id', v_p, 'tasa_anual', '% 7.25'));
+    v_obt := v_obt || ' otra=' || (select p.tasa_anual from prestamos p where p.id = v_p);
+    perform fn_prestamo_guardar(jsonb_build_object('id', v_p, 'tasa_anual', ''));
+    v_obt := v_obt || ' vacia=' || (select p.tasa_anual from prestamos p where p.id = v_p);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (171, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 172. LO QUE NI SIQUIERA ES UN NÚMERO NO ES UN MONTO (C-F25, 3-dic, de
+--      paso). fn_banco_saldo_texto (C-F23, la 170) le daba a lo que no era
+--      un número el mensaje del espacio o el de la coma: «(1,234.56)» y
+--      «1,234.56-» decían que llevaban una coma que no es de miles, y
+--      «1,234.56 CR» y «USD 25.00», un espacio dentro. Ahora esos dos
+--      mensajes salen solo si, quitados los blancos y las comas, queda un
+--      número; si no, «… no es un monto.», con lo escrito tal cual.
+--      Rechaza lo mismo, con el mismo código (MX005). (1) LA TABLA
+--      (pg_temp.c6_saldo_lee): esos, y lo que es solo comas y blancos
+--      («,», «, ,»), dicen no_es; los de la 170 siguen diciendo lo suyo
+--      (el espacio, la coma con el número) y los montos se leen igual. (2)
+--      EL MENSAJE lleva lo escrito tal cual. (3) CONCILIAR con
+--      «(25,000.00)» no concilia nada y dice que no es un monto. Con el c6
+--      anterior falla: hablaban de la coma o del espacio.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'tabla=bien | mensaje=bien | conciliar=MX005:no_es_un_monto nada=0';
+  v_nom text := 'un saldo que ni siquiera es un número («(1,234.56)», «1,234.56 CR», «USD 25.00») dice que no es un monto, no que lleva '
+                'una coma o un espacio; lo demás, como en la 170';
+  v_tab text;
+  v_x   text;
+  v_r   text;
+  v_n   bigint;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (172, v_nom, v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- (1) la tabla: lo que se esperaba de cada texto y no salió (nada, si lee bien)
+    select coalesce(string_agg(format('%s → %s (y es %s)', t.que, pg_temp.c6_saldo_lee(t.x), t.e), '; ' order by t.k), '') into v_tab
+      from (values
+        -- ni siquiera es un número: «no es un monto» (antes, el de la coma o el del espacio)
+        (1, '«(1,234.56)»', '(1,234.56)', 'no_es'), (2, '«1,234.56-»', '1,234.56-', 'no_es'), (3, '«1,234.56 CR»', '1,234.56 CR', 'no_es'),
+        (4, '«USD 25.00»', 'USD 25.00', 'no_es'), (5, '«25.00 USD»', '25.00 USD', 'no_es'), (6, '«CR 1,234.56»', 'CR 1,234.56', 'no_es'),
+        (7, '«$ (12.34)»', '$ (12.34)', 'no_es'), (8, '«,»', ',', 'no_es'), (9, '«, ,»', ', ,', 'no_es'), (10, '«1,0a»', '1,0a', 'no_es'),
+        -- un número con un blanco dentro o con una coma que no es de miles: lo de la 170
+        (20, '«6 50»', '6 50', 'espacio'), (21, '«25 000.00»', '25 000.00', 'espacio'), (22, '«1, 000.00»', '1, 000.00', 'espacio'),
+        (23, '«- 6.50»', '- 6.50', 'espacio'), (24, '«6,50»', '6,50', 'coma:6.50'), (25, '«1.000,50»', '1.000,50', 'coma'),
+        (26, '«12,34,56»', '12,34,56', 'coma'), (27, '«,50»', ',50', 'coma'),
+        -- y lo que se lee
+        (30, '«25,000.00»', '25,000.00', '25000.00'), (31, '«-1,234.56»', '-1,234.56', '-1234.56'),
+        (32, '«$12,345.67»', '$12,345.67', '12345.67'), (33, '«  -1234.5 $ »', '  -1234.5 $ ', '-1234.50'), (34, 'vacío', '', 'nulo'),
+        (35, '«25,000.123»', '25,000.123', 'decimales')) as t(k, que, x, e)
+     where pg_temp.c6_saldo_lee(t.x) is distinct from t.e;
+    v_obt := 'tabla=' || case when v_tab = '' then 'bien' else 'NO LEE BIEN: ' || left(v_tab, 900) end;
+    -- (2) el mensaje, con lo escrito tal cual (también los blancos de los extremos)
+    v_x := '';
+    foreach v_r in array array['(1,234.56)', ' USD 25.00 ', '1,234.56 CR'] loop
+      begin
+        perform fn_banco_saldo_texto(v_r, 'El saldo');
+        v_x := v_x || format(' «%s» se leyó;', v_r);
+      exception when others then
+        if sqlstate <> 'MX005' or sqlerrm <> format('El saldo: «%s» no es un monto.', v_r) then
+          v_x := v_x || format(' «%s» dijo %s %s;', v_r, sqlstate, left(sqlerrm, 150));
+        end if;
+      end;
+    end loop;
+    v_obt := v_obt || ' | mensaje=' || coalesce(nullif(v_x, ''), 'bien');
+    -- (3) Conciliar, como lo manda la app (el texto tal cual, sin los blancos de los extremos)
+    v_n := (select count(*) from conciliaciones where cuenta = '1098');
+    begin
+      perform fn_conciliar('1098', d + 9, '(25,000.00)');
+      v_x := 'entró';
+    exception when others then
+      v_x := sqlstate || ':' || case when sqlerrm = 'El saldo del statement: «(25,000.00)» no es un monto.' then 'no_es_un_monto'
+                                     else left(sqlerrm, 150) end;
+    end;
+    v_obt := v_obt || ' | conciliar=' || v_x || ' nada=' || ((select count(*) from conciliaciones where cuenta = '1098') - v_n);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (172, v_nom, v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 

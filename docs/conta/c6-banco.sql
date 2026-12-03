@@ -10,13 +10,15 @@
 -- ESTA MISMA ENTREGA (sus marcas: c2 2026100201, c3 2026092601 y c4
 -- 2026100901; ver «CAMBIOS A c2, c3 Y c4», abajo: en la ronda 4 cambiaron
 -- c2 y c4, y en la ronda 5 c4 —la 2540 corriente—; se pegan ANTES que este,
--- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026112801
--- (fn_banco_version; la del 28-nov-2026, C-F23: un saldo escrito con un
--- espacio dentro o con coma decimal ya no se lee, ver «C-F23», abajo. La
--- anterior, 2026111401, la del 14-nov, la Fase 11c: «GUSTO» como palabra
--- entera también en los débitos, ver «LA FASE 11c»; antes, 2026111301, la
--- del 13-nov, la Fase 11b: la costura con la nómina de c15, ver «LA FASE
--- 11b»; y antes, 2026100901, la ronda 5).
+-- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026120301
+-- (fn_banco_version; la del 3-dic-2026, C-F25: la tasa de un préstamo
+-- escrita con un espacio dentro, «6 9», ya no se lee 69 %, ver «C-F25»,
+-- abajo. La anterior, 2026112801, la del 28-nov, C-F23: un saldo escrito
+-- con un espacio dentro o con coma decimal ya no se lee, ver «C-F23»; antes,
+-- 2026111401, la del 14-nov, la Fase 11c: «GUSTO» como palabra entera
+-- también en los débitos, ver «LA FASE 11c»; antes, 2026111301, la del
+-- 13-nov, la Fase 11b: la costura con la nómina de c15, ver «LA FASE 11b»;
+-- y antes, 2026100901, la ronda 5).
 -- Si falta alguno o es anterior, para con MX000 y dice qué volver
 -- a pegar, sin tocar nada. Se puede volver a pegar encima de sí mismo las
 -- veces que haga falta: no duplica nada, no pisa lo que Edgar ajustó (un
@@ -1760,6 +1762,74 @@
 --   comentario de la función, corto, y lo largo aquí. El próximo cambio de
 --   más de 1 KB en las secciones 0 a 4 ya no cabe (C-F21).
 --
+-- C-F25 (3-dic-2026; marca 2026120301): LA TASA DE UN PRÉSTAMO ESCRITA CON
+-- UN ESPACIO DENTRO. Lo dejó abierto la revisión de C-F23 (28-nov).
+-- fn_prestamo_guardar (7) leía tasa_anual con su propia lectura: quitaba
+-- TODOS los espacios y todos los «%» de donde estuvieran, así que «6 9» se
+-- leía 69 %, «1 5», 15 %, y «6%9», 69 %, sin avisar. La tasa reparte cada
+-- cuota entre capital e interés (fn_prestamo_particion): una tasa mal
+-- leída pondría mal el interés de cada cuota en el libro. Solo se escribe
+-- desde el SQL Editor (la app no da de alta préstamos: C-P10). Lo que
+-- cambia, y nada más (ninguna tabla, vista, permiso ni texto de la Bandeja;
+-- nada de lo guardado cambia: la tasa se guarda como número):
+--   · LA TASA: se quitan solo los blancos de los extremos (los mismos que
+--     en fn_banco_saldo_texto, escritos por su código: también U+00A0 y los
+--     de ancho cero) y el «%» de delante o de detrás, con los blancos
+--     pegados a él («6.99 %», «% 6.99», «6.99%%»). Lo que queda se lee como
+--     siempre: de 0 a 99 con 4 decimales como mucho, y la coma es decimal
+--     («6,99» → 6.99: una tasa no tiene miles). NO SE LEE un blanco dentro
+--     del número («6 9», «1 5», «6.9 9», «6 ,99», o un U+00A0 entre las
+--     cifras): MX005, «La tasa (tasa_anual): «6 9» lleva un espacio dentro
+--     (puede ser uno que no se ve, si se copió) y así no es una tasa;
+--     escríbela sin espacios, como 6.99.». Ese mensaje sale solo si,
+--     quitados los blancos, queda un número: lo que ni sin ellos es una tasa
+--     («6.99% APR», «APR 6.99%», «6 % 9», «seis por ciento») dice el 22023
+--     de siempre, que explica qué es una tasa (quitarle el espacio a «6.99%
+--     APR» no la arregla). Tampoco se lee un «%» entre las cifras («6%9»,
+--     «6%.99»): 22023, el mensaje de siempre. Lo vacío (o solo «%», o solo
+--     blancos) sigue siendo que no la dice: en un préstamo nuevo falta, y
+--     en uno que se cambia se queda la que tenía. Lo demás que se leía se
+--     lee igual («6.99», «6.99%», «6,99», « 6.99 », «%6.99»…), y ahora
+--     también con un U+00A0 en los extremos o un blanco que no es un
+--     espacio junto al «%» (lo que se copia de una página web), que antes
+--     no se leía.
+--   · LOS DEMÁS CAMPOS de los préstamos y los prepagados, mirados uno por
+--     uno: los montos (principal, cuota, saldo_inicial; monto, saldo_corte,
+--     devuelto) los lee fn_banco_saldo_texto (C-F23); las fechas,
+--     fn_puente_fecha_texto (c3); cuotas_al_anio, dia_pago y plazo_meses,
+--     una expresión de solo cifras que no quita nada de dentro («1 2» no se
+--     lee); la frecuencia, el estado, las cuentas y lo demás son palabras.
+--     Solo la tasa quitaba blancos de dentro.
+--   · DE PASO, fn_banco_saldo_texto (2): lo que ni siquiera es un número
+--     («(1,234.56)», «1,234.56-», «1,234.56 CR», «USD 25.00») decía que
+--     llevaba un espacio dentro o una coma que no es de miles; ahora dice
+--     «… no es un monto.», con lo escrito (lo dice fn_banco_monto). El
+--     mensaje del espacio y el de la coma salen solo si, quitados los
+--     blancos y las comas, queda un número. Rechaza exactamente lo mismo,
+--     con el mismo código (MX005), y lo que lee lo lee igual.
+--   · LA MARCA SUBE a 2026120301. Es la de la versión: la guarda de la
+--     parte 2 pide la parte 1 de esta marca (y la parte 1 cambia, con
+--     fn_banco_saldo_texto), y c6-pruebas la pide para sus pruebas nuevas.
+--     Como en cada pegado con marca nueva, lo pendiente de la Bandeja se
+--     propone otra vez en el primer «Casar» (la marca va en la firma de
+--     cada propuesta: 153); lo que se propone no cambia. Sin subirla no
+--     habría que tocar «Casar otra vez», pero la parte 2 de esta versión se
+--     dejaría pegar encima de la parte 1 de la anterior (con la misma
+--     marca) y sellaría las huellas de las dos, a medias.
+--   Encima de producción (c6 2026112801): este archivo (entero o sus dos
+--   partes), o solo docs/conta/arreglos/2026-12-03-tasa.sql (las dos
+--   funciones, la marca y el sello de las huellas del banco: lo mismo que
+--   deja este archivo, sin volver a pegarlo entero). Pruebas: la 171 (la
+--   tasa: la tabla de lo que se lee y lo que no, y un préstamo que se da de
+--   alta y se cambia) y la 172 (los mensajes de fn_banco_saldo_texto, sola
+--   y por Conciliar) de c6-pruebas.sql, que piden esta marca. Con el c6
+--   anterior fallan: «6 9» se leía 69 %, y «(25,000.00)» hablaba de la
+--   coma.
+--   LAS PARTES (pruebas/conta/partir-c6.py): el corte sigue al empezar la
+--   sección 5; la parte 1 mide 649,093 bytes y la parte 2, 609,514 (tope:
+--   650,000). La parte 1 queda a 907 bytes del tope (antes, a 1,071): lo de
+--   fn_banco_saldo_texto son tres líneas, y lo largo, aquí (C-F21).
+--
 -- EL TIEMPO (banco de pruebas, pruebas/conta/c6-volumen.sh, 27-sep, con
 -- la ronda 3: el libro de c4-volumen, 10.333 asientos, con 2026 ya
 -- cerrado —así lo deja: las pruebas corren en enero de 2027—, y 12 meses
@@ -2015,7 +2085,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026112801::bigint $$;
+as $$ select 2026120301::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -3699,6 +3769,9 @@ declare
 begin
   if v = '' then
     return null;   -- no vino: quien llama decide si hacía falta
+  end if;
+  if replace(replace(v, ' ', ''), ',', '') !~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$' then
+    return fn_banco_monto(p, p_que);  -- C-F25: ni es un número
   end if;
   if position(' ' in v) > 0 then
     raise exception using errcode = 'MX005',
@@ -16598,7 +16671,20 @@ begin
   -- su «%» o con coma decimal, «6.99%», «6,99». Lo que no se entiende se
   -- dice en español, con lo que se espera; antes salía el error de Postgres
   -- en inglés, o el check de la tabla con la fila entera.)
-  v_t := replace(replace(coalesce(fn_banco_limpio(p_prestamo->>'tasa_anual'), ''), '%', ''), ' ', '');
+  -- (C-F25, 3-dic: ver «C-F25», arriba) Se quitan solo los blancos de los
+  -- extremos (los de fn_banco_saldo_texto) y el «%» de delante o de detrás,
+  -- con sus blancos («6.99 %», «% 6.99»). Un blanco dentro del número («6 9»
+  -- se leía 69 %) no se lee: MX005, y dice cómo escribirla (si sin los
+  -- blancos queda un número; si no, «6.99% APR», el 22023, como lo que no es
+  -- una tasa). Un «%» en medio («6%9»), tampoco (22023). La coma es decimal:
+  -- una tasa no tiene miles.
+  v_t := regexp_replace(regexp_replace(coalesce(p_prestamo->>'tasa_anual', ''),
+           '[\u0009-\u000D\u0085\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]', ' ', 'g'), '^[ %]+|[ %]+$', '', 'g');
+  if position(' ' in v_t) > 0 and replace(v_t, ' ', '') ~ '^[0-9]+([.,][0-9]+)?$' then
+    raise exception using errcode = 'MX005',
+      message = format('La tasa (tasa_anual): «%s» lleva un espacio dentro (puede ser uno que no se ve, si se copió) y así no es una '
+                       'tasa; escríbela sin espacios, como 6.99.', p_prestamo->>'tasa_anual');
+  end if;
   if v_t ~ '^[0-9]+,[0-9]+$' then
     v_t := replace(v_t, ',', '.');
   end if;
