@@ -9896,8 +9896,18 @@ function esFalloDeRed(err) {
   const CONS_REGLAS = [
     { id: "coupling",  nom: "Acoples",              cuenta: "ft100",  por: 10, talla: true,  busca: ["EMT", "COUPLING"],        descontar: true },
     { id: "conector",  nom: "Conectores",           cuenta: "caja",   por: 2,  talla: true,  busca: ["EMT", "CONNECTOR"],       descontar: true, porCorrida: "conector" },
-    { id: "cajapaso",  nom: "Cajas de paso",        cuenta: "ft100",  por: 1,  talla: false, busca: ["JB 1900 BOX"],            descontar: true },
-    { id: "tapaciega", nom: "Tapas ciegas",         cuenta: "ft100",  por: 1,  talla: false, busca: ["BLANK COVER"],            evita: ["RING", "CONCRETE", "WEATHERPROOF", "WP"], descontar: true },
+    /* (F15, 03/12) la JB 1900 es una caja de 4" cuadrada: no recibe tubo de 1-1/4" o más
+       (y en un feeder el NEC 314.28 pide una pull box de 8 veces la talla). La caja de paso y
+       su tapa van solo con el EMT de 1" para abajo (`chico`); el EMT grande lleva su pull box. */
+    { id: "cajapaso",  nom: "Cajas de paso",        cuenta: "ft100",  por: 1,  talla: false, chico: true, busca: ["JB 1900 BOX"],            descontar: true },
+    { id: "tapaciega", nom: "Tapas ciegas",         cuenta: "ft100",  por: 1,  talla: false, chico: true, busca: ["BLANK COVER"],            evita: ["RING", "CONCRETE", "WEATHERPROOF", "WP"], descontar: true },
+    /* (F15, 03/12) EMT de 1-1/4" EN ADELANTE: una pull box NEMA-1 por cada 100 ft de cada
+       tirada pasados los primeros 100 (una tirada de hasta 100 ft no lleva: sus puntas van
+       al panel o al equipo), del tamaño que pide el NEC 314.28 en tiro recto: 8 veces la talla
+       (2" → 16", 3" → 24", 4" → 32" → la de 36"). SOLO con las tiradas que manda Planos: un
+       renglón sin tiradas puede juntar varios feeders, y entonces se avisa en vez de adivinar.
+       Número de arranque: Edgar lo corrige. */
+    { id: "pullbox",   nom: "Pull box NEC 314.28 (EMT 1-1/4\" y más)", cuenta: "tramo", por: 1, talla: true, grande: true, busca: ["PULL BOX", "NEMA-1"], descontar: true },
     { id: "strap1h",   nom: "One-hole strap",       cuenta: "ft100",  por: 10, talla: true,  busca: ["EMT", "STRAP"],           evita: ["POWER", "2 HOLE", "UNISTRUT", "MINERALLAC", "CLAMP"], soporte: "pared", descontar: true, porCorrida: "strap" },
     { id: "power",     nom: "Power strap",          cuenta: "ft100",  por: 10, talla: true,  busca: ["POWER STRAP"],            soporte: "power", descontar: true, porCorrida: "strap" },
     { id: "tornillo",  nom: "Tornillo a metal",     cuenta: "ft100",  por: 10, talla: false, busca: ["SELF-DRILLING SCREW"],    soporte: "metal", descontar: false, porCorrida: "strap" },
@@ -9930,7 +9940,9 @@ function esFalloDeRed(err) {
     { id: "grs90",   nom: "GRS: 90s por tirada",                     cuenta: "corrida", mat: "GRS", por: 3,  talla: true, codo: true, busca: ["GRS", "ELBOW"], descontar: true },
     { id: "grsLock", nom: "GRS: locknuts (2 por punta)",             cuenta: "corrida", mat: "GRS", por: 4,  talla: true, generica: true, busca: ["LOCKNUT"], descontar: true },
     { id: "grsBush", nom: "GRS: grounding bushing (1 por punta)",    cuenta: "corrida", mat: "GRS", por: 2,  talla: true, generica: true, busca: ["GROUNDING BUSHING"], descontar: true },
-    { id: "strut",     nom: "Unistrut (pies)",      cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ["UNISTRUT 1-5/8"], soporte: "unistrut", rack: true, descontar: false },
+    // (F13, 03/12) el catálogo lo llama «1-5/8" UNISTRUT»: buscando «UNISTRUT 1-5/8» (junto y en
+    // ese orden) no lo encontraba y el trapecio salía sin canal. Ahora por palabras, como el deep.
+    { id: "strut",     nom: "Unistrut (pies)",      cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ['1-5/8"', "UNISTRUT"], evita: ["STRAP"], soporte: "unistrut", rack: true, descontar: false },
     { id: "varilla",   nom: "All-thread 1/4 (pies)", cuenta: "trapecio", por: 6, cada: 8, talla: false, busca: ["ALL-THREAD"],   soporte: "unistrut", rack: true, descontar: false },
     { id: "tuerca",    nom: "Tuercas 1/4",          cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["HEX NUT"],      soporte: "unistrut", rack: true, descontar: false },
     { id: "arandela",  nom: "Arandelas 1/4",        cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["FLAT WASHER"],  soporte: "unistrut", rack: true, descontar: false },
@@ -10091,8 +10103,8 @@ function esFalloDeRed(err) {
       if (mt === "PVC" || mt === "GRS") { const tM = tallaDe(k); if (tM) { ftCorrMat[mt][tM] = (ftCorrMat[mt][tM] || 0) + q; filasMat[mt][tM] = (filasMat[mt][tM] || 0) + 1; } }
       if (mt === "EMT" || mt === "PVC" || mt === "GRS") {
         const cod = String(it.codigo || "");
-        const fr = filasRen[k + "\u0001" + cod] || (filasRen[k + "\u0001" + cod] = { ft: 0, n: 0 });
-        fr.ft += q; fr.n++;
+        const fr = filasRen[k + "\u0001" + cod] || (filasRen[k + "\u0001" + cod] = { ft: 0, n: 0, ls: [] });
+        fr.ft += q; fr.n++; fr.ls.push(q);   // (F14/F15) los pies de cada renglón, por si no trae tiradas
         const fi = filasItem[k] || (filasItem[k] = { ft: 0, n: 0 });
         fi.ft += q; fi.n++;
       }
@@ -10254,6 +10266,33 @@ function esFalloDeRed(err) {
       }
       return f;
     };
+    /* (F14 y F15, 03/12) Las tiradas del EMT de 1-1/4" y más (feeders): las que mandó Planos
+       y cabían en su renglón, y cada renglón de esa talla que se quedó SIN tiradas (puesto a
+       mano, de un estimado viejo, o con corridas que ya no caben) cuenta como UNA tirada con
+       sus pies. El tubo de las recetas completas no entra: la receta trae lo suyo. */
+    const tiradasEMT = t => {
+      const val = filasT.validas || {}, sinT = [];
+      for (const kr of Object.keys(filasRen)) {
+        const nom = kr.slice(0, kr.indexOf("\u0001"));
+        if (matTubo(nom) !== "EMT" || tallaDe(nom) !== t) continue;
+        if (val[kr] > 0 || val[nom + "\u0001*"] > 0) continue;
+        for (const L of (filasRen[kr].ls || [])) if (L > 0) sinT.push(L);
+      }
+      return { runs: corrTalla[t] || [], sinT };
+    };
+    // la pull box NEMA-1 del catálogo para un tubo: la más chica con el lado ≥ 8 veces la talla (NEC 314.28, tiro recto)
+    const pulgadas = t => { const m = String(t).match(/^(\d+)(?:-(\d+)\/(\d+))?"/); return m ? Number(m[1]) + (m[2] ? Number(m[2]) / Number(m[3]) : 0) : 0; };
+    const pullBoxPara = t => {
+      const pide = 8 * pulgadas(t);
+      let mejor = null, lado = Infinity;
+      for (const c of (estData.catalogo || [])) {
+        const m = normTxt(c.item).match(/^(\d+)" ?X ?(\d+)" ?X ?(\d+)" PULL BOX NEMA-1$/);
+        if (!m) continue;
+        const l = Math.min(Number(m[1]), Number(m[2]));
+        if (l >= pide && l < lado) { mejor = c; lado = l; }
+      }
+      return mejor ? { cat: mejor, lado, pide } : null;
+    };
 
     let strapsPuestos = 0;
     /* (Edgar 28/11) De 1-1/4" en adelante el EMT va en unistrut con CUALQUIER soporte:
@@ -10276,14 +10315,15 @@ function esFalloDeRed(err) {
         const deSoporte = r.porCorrida === "strap" && !r.rack && !r.grande;   // la fijación del soporte elegido: solo hasta 1"
         let tallas = r.talla ? Object.keys(ftTalla) : ["__todas"];
         if (r.talla && r.grande) tallas = tallas.filter(esGrande);
-        else if (r.talla && deSoporte) tallas = tallas.filter(chica);
+        else if (r.talla && (deSoporte || r.chico)) tallas = tallas.filter(chica);
         for (const t of tallas) {
           /* con trapecio (soporte unistrut), la parte en trapecio ya lleva sus straps de
              rack: el unistrut strap de 1-1/4" y más cuenta solo lo demás — por corrida
              igual (con su mínimo del NEC), y el resultado a esa parte (revisión 28/11) */
           // (redondeada: 1 - 0.7 da 0.30000000000000004 y sacaba 1 ft de canal y 1 tapcon de más)
           const parteG = (r.grande && soporte === "unistrut") ? Math.round((1 - pctRack) * 1e6) / 1e6 : 1;
-          const ftEntero = (r.talla ? ftTalla[t] : (deSoporte ? ftChico : ftTotal)) * (r.rack ? pctRack : 1);
+          // (F15) la caja de paso y su tapa (`chico`), como la fijación del soporte: solo el EMT de 1" para abajo
+          const ftEntero = (r.talla ? ftTalla[t] : ((deSoporte || r.chico) ? ftChico : ftTotal)) * (r.rack ? pctRack : 1);
           const ft = ftEntero * parteG;
           if (!(ft > 0)) continue;
           const cat = r.talla ? buscaCatTalla(r.evita, t, ...r.busca) : buscaCatEvita(r.evita, ...r.busca);
@@ -10381,15 +10421,40 @@ function esFalloDeRed(err) {
         }
       } else if (r.cuenta === "caja") {
         const conCorr = r.porCorrida === "conector" && r.talla && r.por > 0 && corrTodas.length > 0;
-        if (!(cajas > 0) && !conCorr) continue;
+        // (F14) el EMT de 1-1/4" y más va por tirada aunque no haya cajas ni corridas
+        const porTiradaG = r.porCorrida === "conector" && r.talla && r.por > 0;
+        if (!(cajas > 0) && !conCorr && !(porTiradaG && Object.keys(ftTalla).some(esGrande))) continue;
         // los conectores van por caja, y por talla se reparten como el tubo
         const tallas = r.talla ? Object.keys(ftTalla) : ["__todas"];
         for (const t of tallas) {
-          const parte = r.talla ? (ftTotal > 0 ? ftTalla[t] / ftTotal : 0) : 1;
-          const cat = r.talla ? buscaCatTalla(r.evita, t, ...r.busca) : buscaCatEvita(r.evita, ...r.busca);
-          if (!cat) { faltaItem = true; if (r.talla && faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
+          /* (F14, 03/12) Las cajas del estimado (4" cuadradas, de device) reciben tubo de 1" para
+             abajo: sus conectores se reparten SOLO entre esas tallas. Antes se repartían entre
+             todas por pies, y un feeder de 3" sin cajas se llevaba conectores de 3" por las cajas
+             de los circuitos de 1/2" (19 en vez de 4 en el ejemplo de la revisión). El EMT de
+             1-1/4" y más lleva 2 por tirada: las que mandó Planos, y cada renglón sin tiradas
+             cuenta como una. */
+          if (r.talla && esGrande(t)) {
+            if (!porTiradaG) continue;
+            const tg = tiradasEMT(t), nT = tg.runs.length + tg.sinT.length;
+            if (!(nT > 0)) continue;
+            const catG = buscaCatTalla(r.evita, t, ...r.busca);
+            if (!catG) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
+            const pideG = nT * 2;
+            const usaG = r.descontar ? toma("corr", normTxt(catG.item), pideG) : 0;
+            let motivoG = `regla: ${r.nom} — 2 por tirada (punta A y punta B) en ${t}: de 1-1/4" en adelante no van por caja`;
+            if (tg.runs.length) motivoG += ` · ${tg.runs.length} corrida(s) medida(s) en Planos`;
+            if (tg.sinT.length) motivoG += ` · ${tg.sinT.length} renglón(es) sin corridas: una tirada cada uno`;
+            if (usaG > 0) { motivoG += ` · ya venían ${r2c(usaG)} en las recetas sin tubo o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usaG; }
+            add(catG, Math.ceil(pideG - usaG - 1e-9), motivoG, r.id);
+            continue;
+          }
+          const parte = r.talla ? (ftChico > 0 ? ftTalla[t] / ftChico : 0) : 1;
           const porCajas = cajas * r.por * parte;
           const runs = (r.porCorrida === "conector" && r.talla && r.por > 0) ? (corrTalla[t] || []) : [];
+          // (F14) se entra aquí también solo por el EMT grande: una talla chica sin cajas ni corridas no pide nada
+          if (!(porCajas > 0) && !runs.length) continue;
+          const cat = r.talla ? buscaCatTalla(r.evita, t, ...r.busca) : buscaCatEvita(r.evita, ...r.busca);
+          if (!cat) { faltaItem = true; if (r.talla && faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
           if (!runs.length) { if (porCajas > 0) pon(r, cat, porCajas, `regla: ${r.nom} — ${r.por} por caja${r.talla ? " (" + t + ")" : ""}`); continue; }
           // (PL-F2) dos por corrida (punta A y punta B: siempre 2, el número de la tabla es por caja),
           // menos lo de las recetas sin tubo y lo puesto a mano.
@@ -10406,6 +10471,35 @@ function esFalloDeRed(err) {
           let motivo = `regla: ${r.nom} — 2 por corrida (punta A y punta B): ${runs.length} corrida(s) medida(s) de ${t}`;
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas sin tubo o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
           add(cat, Math.ceil(pideRuns - usa), motivo, r.id);
+        }
+      } else if (r.cuenta === "tramo") {
+        /* (F15, 03/12) la pull box de los feeders (EMT de 1-1/4" y más): `por` cada 100 ft de
+           cada tirada, pasados los primeros 100 (una tirada de 100 ft no lleva; de 101 a 200,
+           una). Las tiradas que mandó Planos y, sin ellas, cada renglón como una tirada. */
+        if (!(r.por > 0)) continue;
+        const enTirada = L => Math.max(0, Math.ceil(L * r.por / 100 - 1e-9) - 1);
+        // dos tallas pueden llevar la misma caja (3" y 2-1/2" → la de 24"): se juntan en un renglón con un solo motivo
+        const porCaja = {};
+        for (const t of Object.keys(ftTalla).filter(esGrande)) {
+          const tg = tiradasEMT(t);
+          /* SOLO con las tiradas de Planos. Un renglón sin tiradas (estimado viejo, o puesto a
+             mano) puede juntar varios feeders: 600 ft de 2" pueden ser 6 de 100 ft (ninguna caja)
+             o uno de 600 (cinco). Con cajas de $40 a $185 no se adivina: se avisa. */
+          const sinT = tg.sinT.filter(L => enTirada(L) > 0);
+          if (sinT.length) {
+            const pbS = pullBoxPara(t), ftS = sinT.reduce((s, L) => s + L, 0);
+            avisos.push(`${r.nom}: ${Math.round(ftS)} ft de ${t} EMT sin tiradas de Planos — no sé cuántas tiradas son, así que su pull box no sale sola: si hace falta, ponla a mano${pbS ? ` (la de ${pbS.lado}")` : ""}`);
+          }
+          const pide = tg.runs.reduce((s, L) => s + enTirada(L), 0);
+          if (!(pide > 0)) continue;
+          const pb = pullBoxPara(t);
+          if (!pb) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
+          const g = porCaja[pb.cat.item] || (porCaja[pb.cat.item] = { pb, pide: 0, ts: [], runs: 0 });
+          g.pide += pide; g.ts.push(t); g.runs += tg.runs.length;
+        }
+        for (const g of Object.values(porCaja)) {
+          const motivo = `regla: ${r.nom} — ${r.por} por cada 100 ft de cada tirada pasados los primeros 100: ${g.ts.join(", ")} → ${g.pb.lado}" (NEC 314.28: 8 veces la talla en tiro recto) · ${g.runs} corrida(s) medida(s) en Planos`;
+          pon(r, g.pb.cat, g.pide, motivo);
         }
       } else if (r.cuenta === "trapecio") {
         const cada = r.cada || 8, trapecios = ftTotal * pctRack / cada;
@@ -13580,7 +13674,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     apoyo: "por cada punto de apoyo del unistrut",
     corrida: "por cada tirada de ese tubo que mandó Planos",
     codo: "por cada 90 de esa talla en el estimado",
-    ftmat: "por cada 100 ft de ese tubo"
+    ftmat: "por cada 100 ft de ese tubo",
+    tramo: "por cada 100 ft de cada tirada, pasados los primeros 100"
   };
   function cardConsumiblesHTML(est, c, soloLectura) {
     const r2 = r2e27;
@@ -13610,7 +13705,11 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         : r.rack ? "solo la parte del tubo en trapecio"
         : r.grande ? "siempre, EMT de 1-1/4\" en adelante"
         : r.cuenta === "apoyo" ? `siempre, EMT de ${r.desde} a ${r.hasta}`
-        : r.mat ? `solo tubo ${r.mat}` : "siempre" + hasta1;
+        : r.mat ? `solo tubo ${r.mat}`
+        // (F14 y F15, 03/12) las cajas de 4" solo reciben EMT de 1" para abajo
+        : r.chico ? "siempre, EMT hasta 1\" (una caja de 4\" no recibe tubo más grueso)"
+        : r.porCorrida === "conector" ? "siempre, por caja el EMT hasta 1\" (de 1-1/4\" en adelante, 2 por tirada)"
+        : "siempre" + hasta1;
       const base = CONS_REGLAS.find(x => x.id === r.id) || r;
       const tocada = Number(r.por) !== Number(base.por) || Number(r.cada || 0) !== Number(base.cada || 0);
       return `
