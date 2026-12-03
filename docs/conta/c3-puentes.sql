@@ -338,6 +338,9 @@
 --     SÍ la tiene pactada, espera como antes, y su mensaje dice el % y el
 --     monto con la escala de la app (retencion_pct es una fracción, 0.10 =
 --     el 10 %, como la lee c11; antes decía «0.1 %» y la centésima parte).
+--     El estimado que cita es el que elige c11: el convertido más nuevo, y
+--     si no hay ninguno convertido, el más nuevo (antes miraba un estado
+--     «ganado» que los estimados no tienen, y citaba siempre el más nuevo).
 --   · LO QUE NO CAMBIA. La firma de la factura (su papel, con la retención
 --     nula): lo que ya está en el libro no se rehace, tampoco una factura a
 --     un contratista que entró antes con la retención nula; una factura con
@@ -356,7 +359,7 @@
 --     guarda la factura (sin verlos, pondría 0 callado aunque hubiera pacto)
 --     salvo como SECURITY DEFINER. El plan ya miraba el pacto, corre dentro
 --     del puente y no escribe en el papel.
---   · La marca de versión sube a 2026120301. Sus pruebas: de la 140 a la 144
+--   · La marca de versión sube a 2026120301. Sus pruebas: de la 140 a la 145
 --     de c3-pruebas.sql, y la 56 puesta al día (su factura a un GC espera
 --     porque su obra tiene retención pactada). Para producción, sin volver a
 --     pegar este archivo: docs/conta/arreglos/2026-12-03-retencion-cero.sql
@@ -4246,11 +4249,14 @@ begin
   -- la app guarda como fracción: 0.10 = el 10 %). Sin pacto entra con 0,
   -- también la de un contratista, y el asiento lo dice (reglas.retencion y
   -- una nota). La firma no cambia: es la del papel, con su retención nula.
+  -- El estimado que cita el mensaje es el que elige c11
+  -- (fn_emision_retencion_de): el convertido más nuevo, y si no hay
+  -- ninguno convertido, el más nuevo.
   if f.retencion is null then
     select e.id, e.retencion_pct into v_est, v_pct
       from estimados e
      where e.proyecto_id = f.proyecto_id and coalesce(e.retencion_pct, 0) > 0
-     order by (e.estado = 'ganado') desc, e.id desc
+     order by (e.estado = 'convertido') desc, e.id desc
      limit 1;
     if v_pct is not null then
       return fn_puente_plan_no('pendiente', 'retencion',

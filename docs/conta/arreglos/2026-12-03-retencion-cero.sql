@@ -29,7 +29,10 @@
 --      «reintentar»: la que ya no tiene que esperar entra al libro en su
 --      fecha (si su mes ya estuviera cerrado, el primer día del mes
 --      abierto, como todo papel tardío); la que tiene retención pactada
---      sigue esperando, y lo dice.
+--      sigue esperando, y lo dice; y la que el libro no acepta por su fecha
+--      (MX002: pasa del tope de fechas, o su mes no está abierto) se queda
+--      en la bandeja con lo que dijo el libro, como la deja «reintentar», y
+--      lo dice.
 --   No toca ninguna tabla, vista ni permiso, ni ninguna factura (su
 --   retención sigue nula: el asiento dice que fue 0 porque no había pacto),
 --   ni nada de lo que ya está en el libro, ni las facturas de antes del
@@ -43,8 +46,9 @@
 -- que empiezan por «ok:»; si algo no sale como se espera, para con MX000 y
 -- no queda nada hecho.
 --
--- DESPUÉS: nada. Las facturas a contratistas que lleguen sin retención
--- entran solas.
+-- DESPUÉS: nada, salvo lo que diga la fila de una factura que sigue en la
+-- bandeja, si sale alguna. Las facturas a contratistas que lleguen sin
+-- retención entran solas.
 -- =====================================================================
 set local lock_timeout = '500ms';
 
@@ -259,11 +263,14 @@ begin
   -- la app guarda como fracción: 0.10 = el 10 %). Sin pacto entra con 0,
   -- también la de un contratista, y el asiento lo dice (reglas.retencion y
   -- una nota). La firma no cambia: es la del papel, con su retención nula.
+  -- El estimado que cita el mensaje es el que elige c11
+  -- (fn_emision_retencion_de): el convertido más nuevo, y si no hay
+  -- ninguno convertido, el más nuevo.
   if f.retencion is null then
     select e.id, e.retencion_pct into v_est, v_pct
       from estimados e
      where e.proyecto_id = f.proyecto_id and coalesce(e.retencion_pct, 0) > 0
-     order by (e.estado = 'ganado') desc, e.id desc
+     order by (e.estado = 'convertido') desc, e.id desc
      limit 1;
     if v_pct is not null then
       return fn_puente_plan_no('pendiente', 'retencion',
@@ -364,8 +371,11 @@ end $$;
 -- 5 · LO QUE YA ESPERABA SU RETENCIÓN pasa otra vez por su puente, como
 --     con «reintentar» (fn_puentes_correr hace lo mismo con cada papel que
 --     no está al día): entra al libro en su fecha, o sigue esperando y se
---     dice por qué. Si el libro no la acepta, para con MX000 y no queda
---     nada hecho.
+--     dice por qué. Cada factura, en su propia subtransacción: si el libro
+--     no la acepta por su fecha (MX002: más allá del tope, un mes que no
+--     está abierto…), no entra y se queda en la bandeja con lo que dijo el
+--     libro, como la deja fn_puentes_correr, y las demás siguen. Cualquier
+--     otro rechazo para con MX000 (dice qué factura) y no queda nada hecho.
 -- ---------------------------------------------------------------------
 do $$
 declare
@@ -386,6 +396,10 @@ begin
         raise exception using errcode = 'MX000',
           message = 'El arreglo C-F26 NO se aplicó, no se tocó nada: la app estaba usando el libro en ese momento (un candado no llegó '
                     'en medio segundo). Vuelve a pegarlo en un rato.';
+      when sqlstate 'MX002' then
+        -- (lo que se intentó ya se deshizo con la subtransacción)
+        perform public.fn_puente_marcar_error('facturas', r.id::text, sqlstate, sqlerrm);
+        v_res := jsonb_build_object('accion', 'error', 'codigo', sqlstate, 'motivo', sqlerrm);
       when others then
         raise exception using errcode = 'MX000',
           message = format('El arreglo C-F26 NO se aplicó, no se tocó nada: la factura #%s (id %s) no pudo entrar al libro: %s (%s). '
@@ -423,6 +437,8 @@ declare
   v_s3     numeric;
   v_fecha  date;
   v_n      bigint;
+  v_siguen int := 0;
+  v_negat  text[] := '{}';
 begin
   v_ids := array(select e.value->>'id' from jsonb_array_elements(v_lista) e);
   if v_antes is null then
@@ -445,8 +461,10 @@ begin
   v_filas := v_filas || ('ok: desde ahora, una factura que no dice su retención entra al libro con 0 si su obra no la tiene pactada en '
                          'su estimado, también la de un contratista, y su asiento lo dice («sin retención pactada: 0»); con retención '
                          'pactada, espera en la bandeja y dice el % y el monto')::text;
-  -- Lo que esperaba su retención: entró (como tenía que entrar), o sigue
-  -- esperando y por qué.
+  -- Lo que esperaba su retención: entró (como tenía que entrar: lo de
+  -- cobrar y el ingreso se miran por su cuenta y su partida, no por el
+  -- signo, que en una factura en negativo es al revés), o sigue en la
+  -- bandeja y por qué (lo dice su puente).
   for v_x in select e.value from jsonb_array_elements(v_lista) e loop
     select * into f from public.facturas x where x.id = (v_x->>'id')::bigint;
     select * into d from public.puente_documentos x where x.tabla = 'facturas' and x.documento_id = f.id::text;
@@ -454,7 +472,8 @@ begin
       select * into v_asi from public.asientos x where x.id = f.contabilizado_en;
       select coalesce(sum(l.monto) filter (where l.cuenta = v_cxc and l.partida_tabla = 'facturas' and l.partida_id = f.id::text), 0),
              coalesce(sum(l.monto) filter (where l.cuenta = v_cret), 0),
-             coalesce(sum(l.monto) filter (where l.monto < 0), 0)
+             coalesce(sum(l.monto) filter (where l.partida_tabla is null
+                                             and l.cuenta = v_asi.procedencia->'reglas'->'tipo_proyecto'->>'cuenta'), 0)
         into v_s1, v_s2, v_s3
         from public.asiento_lineas l where l.asiento_id = v_asi.id;
       v_fecha := (public.fn_puente_fecha(f.fecha)->>'fecha')::date;
@@ -464,12 +483,19 @@ begin
          or v_asi.procedencia->'reglas'->>'retencion' is distinct from 'sin retención pactada: 0' then
         raise exception using errcode = 'MX000',
           message = format('El arreglo C-F26 NO se aplicó, no se tocó nada: la factura #%s no entró como tenía que entrar (asiento %s del '
-                           '%s: por cobrar %s de %s, retención %s).', f.num, v_asi.numero, v_asi.fecha_contable, v_s1,
-                           round(f.monto, 2), v_s2);
+                           '%s: por cobrar %s de %s, retención %s, ingreso %s). Avisa antes de pegar nada.',
+                           f.num, v_asi.numero, v_asi.fecha_contable, v_s1, round(f.monto, 2), v_s2, v_s3);
       end if;
       v_entran := v_entran || jsonb_build_object(f.id::text, v_asi.id);
+      -- (Una factura en negativo deja su partida de 1110 en negativo, y el
+      -- control partidas de los puentes la nombra, como a toda factura en
+      -- negativo que entra al libro: eso, y solo eso, no es «algo nuevo».)
+      if round(f.monto, 2) < 0 then
+        v_negat := v_negat || format('la factura #%s tiene %s en %s: en negativo (se cobró de más, o su ingreso se reversó)', f.num,
+                                     v_s1, v_cxc);
+      end if;
       v_filas := v_filas || format('ok: la factura #%s entró al libro (asiento %s del %s): %s por cobrar, con retención 0 porque su obra '
-                                   'no la tiene pactada%s', f.num, v_asi.numero,
+                                   'no la tiene pactada%s%s', f.num, v_asi.numero,
                                    format('%s-%s-%s', extract(day from v_asi.fecha_contable)::int,
                                           c_mes[extract(month from v_asi.fecha_contable)::int], extract(year from v_asi.fecha_contable)::int),
                                    to_char(round(f.monto, 2), 'FM999,999,990.00'),
@@ -477,12 +503,20 @@ begin
                                         then format(' (la factura es del %s-%s-%s, y ese mes ya está cerrado: entra el primer día del mes '
                                                     'abierto)', extract(day from f.fecha)::int, c_mes[extract(month from f.fecha)::int],
                                                     extract(year from f.fecha)::int)
+                                        else '' end,
+                                   case when round(f.monto, 2) < 0
+                                        then '. Es en negativo: el control partidas de los puentes la nombra, como a toda factura en '
+                                             'negativo en el libro'
                                         else '' end);
     elsif d.estado = 'pendiente' and d.codigo = 'retencion' then
-      v_filas := v_filas || format('ok: la factura #%s sigue esperando su retención, porque su obra la tiene pactada: %s', f.num, d.motivo);
+      v_siguen := v_siguen + 1;
+      v_filas := v_filas || format('ok: la factura #%s sigue esperando su retención: %s', f.num, d.motivo);
     else
-      v_filas := v_filas || format('ok: la factura #%s ya no espera su retención, pero sigue en la bandeja por otra cosa (%s): %s', f.num,
-                                   coalesce(d.estado || '/' || d.codigo, 'sin estado'), coalesce(d.motivo, '-'));
+      v_siguen := v_siguen + 1;
+      v_filas := v_filas || format('ok: la factura #%s sigue en la bandeja: %s%s', f.num,
+                                   coalesce(d.motivo, d.estado || '/' || d.codigo, '-'),
+                                   case when d.estado = 'error'
+                                        then ' (cuando se arregle, entra con «reintentar»: select fn_puentes_correr();)' else '' end);
     end if;
   end loop;
   if jsonb_array_length(v_lista) = 0 then
@@ -520,7 +554,8 @@ begin
            where x.value not in (select y.value from jsonb_array_elements_text(v_antes->'documentos') y)
           union all
           select x.value from jsonb_array_elements_text(coalesce(v_pue->'partidas'->'detalle'->'fallan', '[]'::jsonb)) x
-           where x.value not in (select y.value from jsonb_array_elements_text(v_antes->'partidas') y)) e;
+           where x.value not in (select y.value from jsonb_array_elements_text(v_antes->'partidas') y)
+             and x.value <> all (v_negat)) e;
   if v_raro is not null then
     raise exception using errcode = 'MX000',
       message = format('El arreglo C-F26 NO se aplicó, no se tocó nada: los controles documentos y partidas de los puentes dicen algo '
@@ -538,7 +573,8 @@ begin
                 case when count(*) filter (where x.contabilizado_en is null and coalesce(x.fecha >= public.fn_puente_corte(), true)
                                              and x.estado <> 'anulada'
                                              and not (x.id::text = any (v_ids))) > 0
-                     then format('; esperando en la bandeja por otra cosa, %s (cuando se resuelva, entran solas)',
+                     then format('; esperando en la bandeja por otra cosa, %s (cuando se resuelva, entran solas o con «reintentar»: '
+                                 'select fn_puentes_correr();)',
                                  count(*) filter (where x.contabilizado_en is null and coalesce(x.fecha >= public.fn_puente_corte(), true)
                                                     and x.estado <> 'anulada'
                                                     and not (x.id::text = any (v_ids))))
@@ -572,7 +608,13 @@ begin
   end if;
   v_filas := v_filas || format('ok: las huellas del libro, selladas con lo de hoy (%s), y las protecciones del libro y de los puentes en verde',
                                (select count(*) from public.fn_libro_huellas()));
-  v_filas := v_filas || 'ok: listo. No hay que hacer nada más: las facturas a contratistas que lleguen sin retención entran solas'::text;
+  v_filas := v_filas || case when v_siguen = 0
+                             then 'ok: listo. No hay que hacer nada más: las facturas a contratistas que lleguen sin retención entran solas'
+                             else format('ok: listo. El arreglo no pide nada más: lo que le falta a %s lo dice su fila de arriba. Las '
+                                         'facturas a contratistas que lleguen sin retención entran solas',
+                                         case when v_siguen = 1 then 'la factura que sigue en la bandeja'
+                                              else format('cada una de las %s facturas que siguen en la bandeja', v_siguen) end)
+                        end;
   perform set_config('mx_cf26.filas', array_to_string(v_filas, chr(10)), true);
 end $$;
 

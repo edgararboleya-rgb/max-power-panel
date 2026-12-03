@@ -319,7 +319,8 @@
 --     un PORCENTAJE en las obras por contratista. Hoy todas valen 0. Aquí
 --     siempre se escribe el monto; el control 70 avisa de toda factura que
 --     no salió de aquí con una «retención» que parece un porcentaje. Y c3
---     lee estimados.retencion_pct como por ciento en el mensaje con que
+--     (desde C-F26, marca 2026120301) lee estimados.retencion_pct como
+--     fracción, igual que aquí (× 100 para el %), en el mensaje con que
 --     pide la retención (solo el mensaje: no postea nada con eso).
 --
 -- EL PAGO EN LÍNEA (decisiones de Edgar: 11-nov, ACH por Stripe como pago

@@ -181,24 +181,27 @@
 -- trigger.
 --
 -- LA FACTURA QUE NO DICE SU RETENCIÓN (3-dic-2026, C-F26; piden el c3 de la
--- marca 2026120301: con el de antes, de la 140 a la 144 FALLAN, salvo la
+-- marca 2026120301: con el de antes, de la 140 a la 145 FALLAN, salvo la
 -- 142). Sin retención dicha, una factura espera en la bandeja solo si su
 -- obra tiene la retención PACTADA en su estimado; si no, entra con 0,
 -- también la de un contratista, y su asiento lo dice. La 140, la de un
 -- contratista sin pacto; la 141, con pacto (a un contratista y no: espera,
 -- y el mensaje dice el % y el monto); la 142, con la retención dicha (500 y
 -- 0), aunque la obra la tenga pactada; la 143, la que no es a un contratista
--- (a_contratista en false y en nulo); y la 144, EL REINTENTO: la que ya
+-- (a_contratista en false y en nulo); la 144, EL REINTENTO: la que ya
 -- esperaba como la dejó el c3 de antes entra cuando su puente vuelve a
 -- pasar (lo que hace fn_puentes_correr con cada papel que no está al día),
 -- en su fecha, y no se mueven ni la que ya estaba en el libro con la
 -- retención nula, ni la de antes del corte, ni la que espera porque su obra
--- la tiene pactada. La 56 se puso al día: su factura a un GC espera porque
--- su obra tiene la retención pactada. El pacto de prueba es un estimado de
--- la obra de las pruebas (id negativo, «c3-pruebas: estimado con
--- retención», el 10 % como lo guarda la app: 0.10) que se deshace con cada
--- prueba. Si esa obra ya tiene retención pactada de verdad (todas las obras
--- con tipo la tienen), la 140, la 141, la 143 y la 144 salen «omitida».
+-- la tiene pactada; y la 145, con dos estimados con pactos distintos (uno
+-- convertido y otro más nuevo en borrador), el mensaje cita el convertido,
+-- el mismo que elige c11. La 56 se puso al día: su factura a un GC espera
+-- porque su obra tiene la retención pactada. El pacto de prueba es un
+-- estimado de la obra de las pruebas (id negativo, «c3-pruebas: estimado
+-- con retención», el 10 % como lo guarda la app: 0.10; en la 145, el 12 % y
+-- el 5 %) que se deshace con cada prueba. Si esa obra ya tiene retención
+-- pactada de verdad (todas las obras con tipo la tienen), la 140, la 141,
+-- la 143, la 144 y la 145 salen «omitida».
 --
 -- LOS PUENTES SON DIFERIDOS: corren al confirmar la transacción. Una
 -- prueba que nunca confirma los pone en «immediate» (set constraints
@@ -11075,6 +11078,60 @@ begin
     when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
   end;
   insert into _pruebas values (144, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 145. CON DOS ESTIMADOS CON PACTOS DISTINTOS, EL MENSAJE CITA EL CONVERTIDO
+--      (C-F26, la revisión del 3-dic): el mismo que elige c11
+--      (fn_emision_retencion_de), no el más nuevo. La obra lleva dos
+--      estimados de prueba: uno convertido con el 12 % y otro, más nuevo, en
+--      borrador con el 5 %. La factura a un contratista sin retención dicha
+--      espera, y su mensaje dice el estimado convertido, su 12 % y lo que
+--      serían en esta factura (1200.00 de 10000.00). (El c3 de antes de la
+--      revisión ordenaba por un estado «ganado» que no existe y citaba el
+--      más nuevo: el del 5 %.)
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'con dos estimados con pactos distintos, el mensaje de la factura que espera cita el convertido, como c11';
+  v_m     text := 'La factura #C3-1452 es a un contratista (GC) y no dice cuánto retiene el cliente (el estimado -3401451 pacta el 12 %: en '
+                  'esta factura serían 1200.00). Dilo antes de que entre al libro (en el SQL Editor: update facturas set retencion = '
+                  '<monto> where id = -3401452;), con 0 si esta factura no lleva retención.';
+  v_obt   text;
+  v_esp   text := 'puente=pendiente/retencion asientos=0/0 mensaje=el_de_hoy';
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (145, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  if exists (select 1 from estimados e where e.proyecto_id = v_obra and coalesce(e.retencion_pct, 0) > 0) then
+    insert into _pruebas values (145, v_nom, v_esp, 'omitida: todas las obras con tipo tienen retención pactada en su estimado', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    insert into estimados (id, nombre, proyecto_id, retencion_pct, estado, escenario) overriding system value
+    values (-3401451, 'c3-pruebas: estimado convertido con retención', v_obra, 0.12, 'convertido', null),
+           (-3401450, 'c3-pruebas: estimado en borrador con retención', v_obra, 0.05, 'borrador', null);
+    insert into facturas (id, proyecto_id, num, fecha, monto, a_contratista) overriding system value
+    values (-3401452, v_obra, 'C3-1452', v_desde + 2, 10000.00, true);
+    select format('puente=%s asientos=%s mensaje=%s',
+                  coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401452'), '-'),
+                  pg_temp.c3_cuantos('facturas', '-3401452'),
+                  coalesce((select case when d.motivo = v_m then 'el_de_hoy' else d.motivo end from puente_documentos d
+                             where d.tabla = 'facturas' and d.documento_id = '-3401452'), '-'))
+      into v_obt;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
+  end;
+  insert into _pruebas values (145, v_nom, v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 
