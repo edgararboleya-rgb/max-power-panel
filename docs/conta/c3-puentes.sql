@@ -338,9 +338,18 @@
 --     SÍ la tiene pactada, espera como antes, y su mensaje dice el % y el
 --     monto con la escala de la app (retencion_pct es una fracción, 0.10 =
 --     el 10 %, como la lee c11; antes decía «0.1 %» y la centésima parte).
---     El estimado que cita es el que elige c11: el convertido más nuevo, y
---     si no hay ninguno convertido, el más nuevo (antes miraba un estado
---     «ganado» que los estimados no tienen, y citaba siempre el más nuevo).
+--     El estimado que cita sale con el mismo orden que el de c11
+--     (fn_emision_retencion_de): «(estado = 'convertido') desc, id desc».
+--     Así va primero un estimado con el estado nulo, si lo hay (desc pone
+--     los nulos delante), después el convertido más nuevo y, si no hay
+--     ninguno convertido, el más nuevo; entre los estimados, c3 y c11
+--     eligen el mismo (antes miraba un estado «ganado» que los estimados
+--     no tienen, y citaba siempre el más nuevo). Lo que c3 NO mira es
+--     emision_obras (la retención que Edgar fija por obra en Facturar, y
+--     que c11 usa antes que la del estimado): para c3, el pacto es solo el
+--     de un estimado de la obra. Una obra con su retención fijada en
+--     Facturar y sin estimado que la pacte entra con 0, y una con 0 fijado
+--     en Facturar y un estimado que la pacta espera.
 --   · LO QUE NO CAMBIA. La firma de la factura (su papel, con la retención
 --     nula): lo que ya está en el libro no se rehace, tampoco una factura a
 --     un contratista que entró antes con la retención nula; una factura con
@@ -4249,9 +4258,12 @@ begin
   -- la app guarda como fracción: 0.10 = el 10 %). Sin pacto entra con 0,
   -- también la de un contratista, y el asiento lo dice (reglas.retencion y
   -- una nota). La firma no cambia: es la del papel, con su retención nula.
-  -- El estimado que cita el mensaje es el que elige c11
-  -- (fn_emision_retencion_de): el convertido más nuevo, y si no hay
-  -- ninguno convertido, el más nuevo.
+  -- El estimado que cita el mensaje sale con el mismo orden que el de c11
+  -- (fn_emision_retencion_de): primero uno con el estado nulo, si lo hay
+  -- (desc pone los nulos delante), después el convertido más nuevo y, si
+  -- no hay ninguno convertido, el más nuevo. emision_obras (la retención
+  -- que Edgar fija por obra en Facturar, y que c11 mira antes) no se mira
+  -- aquí: el pacto es solo el de un estimado de la obra.
   if f.retencion is null then
     select e.id, e.retencion_pct into v_est, v_pct
       from estimados e

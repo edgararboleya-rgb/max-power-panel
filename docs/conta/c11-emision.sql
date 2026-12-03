@@ -319,9 +319,15 @@
 --     un PORCENTAJE en las obras por contratista. Hoy todas valen 0. Aquí
 --     siempre se escribe el monto; el control 70 avisa de toda factura que
 --     no salió de aquí con una «retención» que parece un porcentaje. Y c3
---     (desde C-F26, marca 2026120301) lee estimados.retencion_pct como
---     fracción, igual que aquí (× 100 para el %), en el mensaje con que
---     pide la retención (solo el mensaje: no postea nada con eso).
+--     (desde C-F26, marca 2026120301) mira estimados.retencion_pct en la
+--     factura que no dice su retención: si un estimado de su obra la pacta
+--     (retencion_pct > 0), la factura espera en la bandeja de los puentes;
+--     si ninguno, entra al libro con 0. El valor (el % y lo que serían en
+--     esa factura, leído como fracción, igual que aquí: × 100 para el %)
+--     solo va al mensaje con que pide la retención: c3 no postea nada con
+--     él. Y c3 NO mira emision_obras: la retención que Edgar fija aquí por
+--     obra no cambia lo que hace c3 (las facturas que salen de aquí llevan
+--     siempre la suya escrita).
 --
 -- EL PAGO EN LÍNEA (decisiones de Edgar: 11-nov, ACH por Stripe como pago
 -- principal; 12-nov, SOLO ACH POR AHORA: la tarjeta queda apagada hasta una

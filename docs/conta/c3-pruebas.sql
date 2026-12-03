@@ -193,15 +193,17 @@
 -- pasar (lo que hace fn_puentes_correr con cada papel que no está al día),
 -- en su fecha, y no se mueven ni la que ya estaba en el libro con la
 -- retención nula, ni la de antes del corte, ni la que espera porque su obra
--- la tiene pactada; y la 145, con dos estimados con pactos distintos (uno
--- convertido y otro más nuevo en borrador), el mensaje cita el convertido,
--- el mismo que elige c11. La 56 se puso al día: su factura a un GC espera
--- porque su obra tiene la retención pactada. El pacto de prueba es un
--- estimado de la obra de las pruebas (id negativo, «c3-pruebas: estimado
--- con retención», el 10 % como lo guarda la app: 0.10; en la 145, el 12 % y
--- el 5 %) que se deshace con cada prueba. Si esa obra ya tiene retención
--- pactada de verdad (todas las obras con tipo la tienen), la 140, la 141,
--- la 143, la 144 y la 145 salen «omitida».
+-- la tiene pactada; y la 145, con tres estimados con pactos distintos (uno
+-- convertido, otro más viejo y otro más nuevo, los dos en borrador), el
+-- mensaje cita el convertido, el mismo que elige c11 (si está, y la obra de
+-- las pruebas no tiene su retención fijada en Facturar, también lo compara
+-- con fn_emision_retencion_de). La 56 se puso al día: su factura a un GC
+-- espera porque su obra tiene la retención pactada. El pacto de prueba es
+-- un estimado de la obra de las pruebas (id negativo, «c3-pruebas:
+-- estimado con retención», el 10 % como lo guarda la app: 0.10; en la 145,
+-- el 12 %, el 8 % y el 5 %) que se deshace con cada prueba. Si esa obra ya
+-- tiene retención pactada de verdad (todas las obras con tipo la tienen),
+-- la 140, la 141, la 143, la 144 y la 145 salen «omitida».
 --
 -- LOS PUENTES SON DIFERIDOS: corren al confirmar la transacción. Una
 -- prueba que nunca confirma los pone en «immediate» (set constraints
@@ -11081,15 +11083,22 @@ begin
                                case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 
--- 145. CON DOS ESTIMADOS CON PACTOS DISTINTOS, EL MENSAJE CITA EL CONVERTIDO
---      (C-F26, la revisión del 3-dic): el mismo que elige c11
---      (fn_emision_retencion_de), no el más nuevo. La obra lleva dos
---      estimados de prueba: uno convertido con el 12 % y otro, más nuevo, en
---      borrador con el 5 %. La factura a un contratista sin retención dicha
---      espera, y su mensaje dice el estimado convertido, su 12 % y lo que
---      serían en esta factura (1200.00 de 10000.00). (El c3 de antes de la
---      revisión ordenaba por un estado «ganado» que no existe y citaba el
---      más nuevo: el del 5 %.)
+-- 145. CON TRES ESTIMADOS CON PACTOS DISTINTOS, EL MENSAJE CITA EL CONVERTIDO
+--      (C-F26, las revisiones del 3-dic): el mismo que elige c11
+--      (fn_emision_retencion_de), ni el más nuevo ni el más viejo. La obra
+--      lleva tres estimados de prueba: uno convertido con el 12 %, otro más
+--      viejo en borrador con el 8 % y otro más nuevo en borrador con el 5 %.
+--      La factura a un contratista sin retención dicha espera, y su mensaje
+--      dice el estimado convertido, su 12 % y lo que serían en esta factura
+--      (1200.00 de 10000.00). (El c3 de antes de la revisión ordenaba por un
+--      estado «ganado» que no existe y citaba el más nuevo, el del 5 %; un
+--      plan que ordenara solo por el id, de menor a mayor, citaría el más
+--      viejo, el del 8 %.) Si c11 está en la base (emision_obras y
+--      fn_emision_retencion_de) y la obra de las pruebas no tiene su
+--      retención fijada en Facturar (ninguna fila en emision_obras), el
+--      estimado que cita el mensaje es también el que elige
+--      fn_emision_retencion_de; sin c11, o con la obra fijada, no se compara
+--      (c3 no mira emision_obras) y la prueba no lo pide.
 do $$
 declare
   v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
@@ -11100,6 +11109,8 @@ declare
                   'esta factura serían 1200.00). Dilo antes de que entre al libro (en el SQL Editor: update facturas set retencion = '
                   '<monto> where id = -3401452;), con 0 si esta factura no lleva retención.';
   v_obt   text;
+  v_c11   boolean;
+  v_r11   jsonb;
   v_esp   text := 'puente=pendiente/retencion asientos=0/0 mensaje=el_de_hoy';
 begin
   if v_dueno is null or v_obra is null or v_desde is null then
@@ -11110,20 +11121,41 @@ begin
     insert into _pruebas values (145, v_nom, v_esp, 'omitida: todas las obras con tipo tienen retención pactada en su estimado', null);
     return;
   end if;
+  -- (Con c11 en la base y la obra sin su retención fijada en Facturar, el
+  -- estimado citado se compara también con el que elige c11.)
+  v_c11 := to_regclass('public.emision_obras') is not null and to_regprocedure('public.fn_emision_retencion_de(text)') is not null;
+  if v_c11 then
+    execute 'select not exists (select 1 from public.emision_obras o where o.proyecto_id = $1)' into v_c11 using v_obra;
+  end if;
+  if v_c11 then
+    v_esp := v_esp || ' c11=el_mismo';
+  end if;
   begin
     perform pg_temp.c3_montar();
     perform pg_temp.c3_inmediato();
     insert into estimados (id, nombre, proyecto_id, retencion_pct, estado, escenario) overriding system value
-    values (-3401451, 'c3-pruebas: estimado convertido con retención', v_obra, 0.12, 'convertido', null),
+    values (-3401453, 'c3-pruebas: estimado viejo en borrador con retención', v_obra, 0.08, 'borrador', null),
+           (-3401451, 'c3-pruebas: estimado convertido con retención', v_obra, 0.12, 'convertido', null),
            (-3401450, 'c3-pruebas: estimado en borrador con retención', v_obra, 0.05, 'borrador', null);
     insert into facturas (id, proyecto_id, num, fecha, monto, a_contratista) overriding system value
     values (-3401452, v_obra, 'C3-1452', v_desde + 2, 10000.00, true);
-    select format('puente=%s asientos=%s mensaje=%s',
+    if v_c11 then
+      execute 'select public.fn_emision_retencion_de($1)' into v_r11 using v_obra;
+    end if;
+    select format('puente=%s asientos=%s mensaje=%s%s',
                   coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
                              where d.tabla = 'facturas' and d.documento_id = '-3401452'), '-'),
                   pg_temp.c3_cuantos('facturas', '-3401452'),
                   coalesce((select case when d.motivo = v_m then 'el_de_hoy' else d.motivo end from puente_documentos d
-                             where d.tabla = 'facturas' and d.documento_id = '-3401452'), '-'))
+                             where d.tabla = 'facturas' and d.documento_id = '-3401452'), '-'),
+                  case when v_c11
+                       then ' c11=' || coalesce((select case when v_r11->>'estimado_id' = substring(d.motivo from 'el estimado (-?[0-9]+) pacta')
+                                                             then 'el_mismo'
+                                                             else coalesce(v_r11->>'estimado_id', v_r11->>'origen', '-') || '/'
+                                                                  || coalesce(substring(d.motivo from 'el estimado (-?[0-9]+) pacta'), '-') end
+                                                   from puente_documentos d
+                                                  where d.tabla = 'facturas' and d.documento_id = '-3401452'), '-')
+                       else '' end)
       into v_obt;
     raise exception using errcode = 'MXT00';
   exception

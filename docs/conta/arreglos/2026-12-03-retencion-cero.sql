@@ -47,8 +47,10 @@
 -- no queda nada hecho.
 --
 -- DESPUÉS: nada, salvo lo que diga la fila de una factura que sigue en la
--- bandeja, si sale alguna. Las facturas a contratistas que lleguen sin
--- retención entran solas.
+-- bandeja, si sale alguna, y la última fila, que nombra las facturas que
+-- quedan en la bandeja de los puentes (en error o esperando), también las
+-- que quedaron en error en un pegado anterior. Las facturas a contratistas
+-- que lleguen sin retención entran solas.
 -- =====================================================================
 set local lock_timeout = '500ms';
 
@@ -99,7 +101,7 @@ begin
   if (v_lib->'triggers'->>'ok')::boolean is distinct from true then
     raise exception using errcode = 'MX000',
       message = format('El arreglo C-F26 NO se aplicó, no se tocó nada: las protecciones del libro no están en verde (control triggers '
-                       'de fn_verificar_cadena), y eso va antes. Lo que dicen: %s',
+                       'de fn_verificar_cadena), y eso va antes. Lo que dicen: %s. Avisa antes de pegar nada.',
                        coalesce(left(v_lib->'triggers'->>'detalle', 600), 'no salió su fila'));
   end if;
   select jsonb_object_agg(p.control, jsonb_build_object('ok', p.ok, 'detalle', p.detalle)) into v_pue from public.fn_puentes_verificar() p;
@@ -263,9 +265,12 @@ begin
   -- la app guarda como fracción: 0.10 = el 10 %). Sin pacto entra con 0,
   -- también la de un contratista, y el asiento lo dice (reglas.retencion y
   -- una nota). La firma no cambia: es la del papel, con su retención nula.
-  -- El estimado que cita el mensaje es el que elige c11
-  -- (fn_emision_retencion_de): el convertido más nuevo, y si no hay
-  -- ninguno convertido, el más nuevo.
+  -- El estimado que cita el mensaje sale con el mismo orden que el de c11
+  -- (fn_emision_retencion_de): primero uno con el estado nulo, si lo hay
+  -- (desc pone los nulos delante), después el convertido más nuevo y, si
+  -- no hay ninguno convertido, el más nuevo. emision_obras (la retención
+  -- que Edgar fija por obra en Facturar, y que c11 mira antes) no se mira
+  -- aquí: el pacto es solo el de un estimado de la obra.
   if f.retencion is null then
     select e.id, e.retencion_pct into v_est, v_pct
       from estimados e
@@ -435,10 +440,15 @@ declare
   v_s1     numeric;
   v_s2     numeric;
   v_s3     numeric;
+  v_ing    text;
   v_fecha  date;
   v_n      bigint;
-  v_siguen int := 0;
   v_negat  text[] := '{}';
+  v_error  text;
+  v_nerr   int;
+  v_pend   text;
+  v_npend  int;
+  v_otros  int;
 begin
   v_ids := array(select e.value->>'id' from jsonb_array_elements(v_lista) e);
   if v_antes is null then
@@ -470,21 +480,33 @@ begin
     select * into d from public.puente_documentos x where x.tabla = 'facturas' and x.documento_id = f.id::text;
     if f.contabilizado_en is not null then
       select * into v_asi from public.asientos x where x.id = f.contabilizado_en;
+      -- (La cuenta de ingreso, por la regla de hoy de su obra, con el mismo
+      -- criterio que el plan: el tipo de la obra normalizado, su regla en
+      -- mapeo_tipo_proyecto, confirmada. La procedencia del asiento tiene
+      -- que decir esa misma.)
+      v_ing := null;
+      select m.cuenta into v_ing
+        from public.proyectos p
+        join public.mapeo_tipo_proyecto m on m.tipo = public.fn_puente_normalizar(p.tipo)
+       where p.id = f.proyecto_id and m.confirmado_el is not null;
       select coalesce(sum(l.monto) filter (where l.cuenta = v_cxc and l.partida_tabla = 'facturas' and l.partida_id = f.id::text), 0),
              coalesce(sum(l.monto) filter (where l.cuenta = v_cret), 0),
-             coalesce(sum(l.monto) filter (where l.partida_tabla is null
-                                             and l.cuenta = v_asi.procedencia->'reglas'->'tipo_proyecto'->>'cuenta'), 0)
+             coalesce(sum(l.monto) filter (where l.partida_tabla is null and l.cuenta = v_ing), 0)
         into v_s1, v_s2, v_s3
         from public.asiento_lineas l where l.asiento_id = v_asi.id;
       v_fecha := (public.fn_puente_fecha(f.fecha)->>'fecha')::date;
       if d.estado is distinct from 'contabilizado' or d.asiento_id is distinct from v_asi.id or f.retencion is not null
+         or v_ing is null or v_ing is distinct from v_asi.procedencia->'reglas'->'tipo_proyecto'->>'cuenta'
          or v_s1 <> round(f.monto, 2) or v_s2 <> 0 or v_s3 <> -round(f.monto, 2)
          or v_asi.fecha_contable is distinct from v_fecha
          or v_asi.procedencia->'reglas'->>'retencion' is distinct from 'sin retención pactada: 0' then
         raise exception using errcode = 'MX000',
           message = format('El arreglo C-F26 NO se aplicó, no se tocó nada: la factura #%s no entró como tenía que entrar (asiento %s del '
-                           '%s: por cobrar %s de %s, retención %s, ingreso %s). Avisa antes de pegar nada.',
-                           f.num, v_asi.numero, v_asi.fecha_contable, v_s1, round(f.monto, 2), v_s2, v_s3);
+                           '%s: por cobrar %s de %s, retención %s, ingreso %s en %s, la cuenta de la regla de hoy de su obra; su asiento '
+                           'dice %s). Avisa antes de pegar nada.',
+                           f.num, v_asi.numero, v_asi.fecha_contable, v_s1, round(f.monto, 2), v_s2, v_s3,
+                           coalesce(v_ing, '(ninguna: su obra no tiene una regla confirmada)'),
+                           coalesce(v_asi.procedencia->'reglas'->'tipo_proyecto'->>'cuenta', '-'));
       end if;
       v_entran := v_entran || jsonb_build_object(f.id::text, v_asi.id);
       -- (Una factura en negativo deja su partida de 1110 en negativo, y el
@@ -509,10 +531,8 @@ begin
                                              'negativo en el libro'
                                         else '' end);
     elsif d.estado = 'pendiente' and d.codigo = 'retencion' then
-      v_siguen := v_siguen + 1;
       v_filas := v_filas || format('ok: la factura #%s sigue esperando su retención: %s', f.num, d.motivo);
     else
-      v_siguen := v_siguen + 1;
       v_filas := v_filas || format('ok: la factura #%s sigue en la bandeja: %s%s', f.num,
                                    coalesce(d.motivo, d.estado || '/' || d.codigo, '-'),
                                    case when d.estado = 'error'
@@ -549,13 +569,26 @@ begin
                        'su retención (%s). Si alguien estaba usando la app, vuelve a pegarlo en un rato; si sale otra vez, avisa.', v_raro);
   end if;
   select jsonb_object_agg(p.control, jsonb_build_object('ok', p.ok, 'detalle', p.detalle)) into v_pue from public.fn_puentes_verificar() p;
-  select string_agg(e.value, ' · ') into v_raro
-    from (select x.value from jsonb_array_elements_text(coalesce(v_pue->'documentos'->'detalle'->'fallan', '[]'::jsonb)) x
-           where x.value not in (select y.value from jsonb_array_elements_text(v_antes->'documentos') y)
-          union all
-          select x.value from jsonb_array_elements_text(coalesce(v_pue->'partidas'->'detalle'->'fallan', '[]'::jsonb)) x
-           where x.value not in (select y.value from jsonb_array_elements_text(v_antes->'partidas') y)
-             and x.value <> all (v_negat)) e;
+  -- (Contando las veces: cada aviso puede salir ahora tantas veces como
+  -- antes, más, en partidas, las que añaden las facturas en negativo que
+  -- entraron. El aviso no dice la obra, y el número de una factura solo es
+  -- único en su obra: así, el aviso nuevo de otra factura con el mismo
+  -- número no queda tapado por el de la que entró.)
+  select string_agg(format('%s%s', a.valor, case when a.sobra > 1 then format(' (%s veces más que antes)', a.sobra) else '' end),
+                    ' · ' order by a.control, a.valor)
+    into v_raro
+    from (select h.control, h.valor,
+                 h.n - coalesce(b.n, 0) - case when h.control = 'partidas' then coalesce(g.n, 0) else 0 end as sobra
+            from (select c.control, x.value as valor, count(*) as n
+                    from unnest(array['documentos', 'partidas']) c(control)
+                    cross join lateral jsonb_array_elements_text(coalesce(v_pue->c.control->'detalle'->'fallan', '[]'::jsonb)) x
+                   group by 1, 2) h
+            left join (select c.control, y.value as valor, count(*) as n
+                         from unnest(array['documentos', 'partidas']) c(control)
+                         cross join lateral jsonb_array_elements_text(coalesce(v_antes->c.control, '[]'::jsonb)) y
+                        group by 1, 2) b on b.control = h.control and b.valor = h.valor
+            left join (select z.valor, count(*) as n from unnest(v_negat) z(valor) group by 1) g on g.valor = h.valor) a
+   where a.sobra > 0;
   if v_raro is not null then
     raise exception using errcode = 'MX000',
       message = format('El arreglo C-F26 NO se aplicó, no se tocó nada: los controles documentos y partidas de los puentes dicen algo '
@@ -606,14 +639,47 @@ begin
       message = format('El arreglo C-F26 NO se aplicó, no se tocó nada: las protecciones de los puentes no quedaron en verde. Lo que '
                        'dicen: %s', coalesce(left(v_pue->'triggers'->>'detalle', 600), 'no salió su fila'));
   end if;
-  v_filas := v_filas || format('ok: las huellas del libro, selladas con lo de hoy (%s), y las protecciones del libro y de los puentes en verde',
-                               (select count(*) from public.fn_libro_huellas()));
-  v_filas := v_filas || case when v_siguen = 0
+  -- Lo que queda en la bandeja de los puentes, dicho por su número: las
+  -- facturas en error (las que el libro no aceptó por su fecha, MX002, en
+  -- este pegado o en uno anterior; y cualquier otra), las que esperan (su
+  -- retención pactada, o cualquier otra cosa) y cuántos papeles que no son
+  -- facturas están en error (no los toca este arreglo).
+  select string_agg(format('#%s (%s)', x.num, coalesce(x.codigo, '-')), ', ' order by x.fecha, x.id) filter (where x.estado = 'error'),
+         count(*) filter (where x.estado = 'error'),
+         string_agg(format('#%s (%s)', x.num, coalesce(x.codigo, '-')), ', ' order by x.fecha, x.id) filter (where x.estado = 'pendiente'),
+         count(*) filter (where x.estado = 'pendiente')
+    into v_error, v_nerr, v_pend, v_npend
+    from (select fx.num, fx.fecha, fx.id, dx.estado, dx.codigo
+            from public.puente_documentos dx
+            join public.facturas fx on fx.id::text = dx.documento_id
+           where dx.tabla = 'facturas' and dx.estado in ('error', 'pendiente')) x;
+  select count(*) into v_otros from public.puente_documentos x where x.estado = 'error' and x.tabla <> 'facturas';
+  v_filas := v_filas || format('ok: las huellas del libro, selladas con lo de hoy (%s), y las protecciones del libro y de los puentes en verde '
+                               '(el control triggers de fn_verificar_cadena y el de fn_puentes_verificar)%s',
+                               (select count(*) from public.fn_libro_huellas()),
+                               case when (v_pue->'bandeja'->>'ok')::boolean is not distinct from true then ''
+                                    when v_error is not null
+                                    then format('. El control bandeja de los puentes sale en rojo: enseña en error %s%s hasta que entre al '
+                                                'libro con «reintentar» (select fn_puentes_correr();), cuando se arregle lo que dice su motivo',
+                                                case when v_nerr > 1 then 'las facturas ' else 'la factura ' end || left(v_error, 400),
+                                                case when v_otros > 0 then format(' (y %s papeles más que no son facturas, de antes)', v_otros)
+                                                     else '' end)
+                                    else format('. El control bandeja de los puentes sale en rojo por %s papeles en error que no son facturas, '
+                                                'de antes: este arreglo no los toca', v_otros) end);
+  v_filas := v_filas || case when v_error is null and v_npend = 0
                              then 'ok: listo. No hay que hacer nada más: las facturas a contratistas que lleguen sin retención entran solas'
-                             else format('ok: listo. El arreglo no pide nada más: lo que le falta a %s lo dice su fila de arriba. Las '
+                             else format('ok: listo. El arreglo no pide nada más, pero quedan facturas en la bandeja de los puentes: %s. Lo '
+                                         'que le falta a cada una lo dice la bandeja (select documento_id, estado, codigo, motivo from '
+                                         'puente_documentos where tabla = ''facturas'' and estado in (''error'', ''pendiente'');). Las '
                                          'facturas a contratistas que lleguen sin retención entran solas',
-                                         case when v_siguen = 1 then 'la factura que sigue en la bandeja'
-                                              else format('cada una de las %s facturas que siguen en la bandeja', v_siguen) end)
+                                         concat_ws('; ',
+                                           case when v_error is not null
+                                                then format('en error, %s: %s al libro hasta que se arregle lo que dice su motivo (con '
+                                                            'MX002, su fecha: pasa del tope de fechas del libro o su mes no está abierto) y '
+                                                            'se reintente (select fn_puentes_correr();)', left(v_error, 400),
+                                                            case when v_nerr > 1 then 'no entran' else 'no entra' end) end,
+                                           case when v_npend > 0
+                                                then format('esperando, %s: %s', v_npend, left(v_pend, 400)) end))
                         end;
   perform set_config('mx_cf26.filas', array_to_string(v_filas, chr(10)), true);
 end $$;
