@@ -44,8 +44,8 @@
 ## b. Fases sin terminar
 
 - **C-P1**, alta, mediano: cerrar octubre de verdad: Bandeja limpia, cada cuenta cuadrada con su estado de cuenta al 31-oct y los ingresos comparados con QuickBooks (en curso desde el 28-nov).
-- **C-P2**, alta, grande: cuadrar la app al 30 de noviembre y llevar diciembre en paralelo. Desde el 28-nov QuickBooks ya no se pone al día, así que hay que replantearlo contigo: cuadrar contra tus estados de cuenta en vez de contra QuickBooks.
-- **C-P3**, alta, chico: dejar lista la facturación desde la app para el 2 de enero.
+- **C-P2**, alta, grande: cerrar noviembre igual que octubre: la Bandeja de noviembre limpia y cada cuenta cuadrada con su estado de cuenta al 30-nov, ya no contra QuickBooks (decidido el 3-dic). Empieza cuando octubre esté cerrado.
+- **C-P3**, alta, chico: dejar lista la facturación desde la app para el 2 de enero (semana del 4 al 10-dic, decidido el 3-dic).
 - **C-P4**, alta, chico: dejar lista la nómina para la primera corrida en Gusto, el 8 de enero.
 - **C-P5**, alta, mediano: apagar QuickBooks a fin de año y probar de verdad que el respaldo de la base se puede recuperar.
 - **C-P6**, media, mediano: en enero, cerrar diciembre en la app y sacar los 1099 de 2026 antes del 1 de febrero.
@@ -204,7 +204,7 @@ Notas técnicas de cada punto y de dónde sale. Nada de datos reales aquí: el r
 ### Fases sin terminar
 
 - **C-P1**: la página de cierre (c9) ya está pegada. 28-nov (solo lectura): el arranque al 30-sep cuadra con QuickBooks al centavo. QuickBooks no tiene los gastos de octubre y ya no se lleva (decisión de Edgar, 28-nov), así que octubre se compara con QuickBooks solo en ingresos; los gastos y los saldos, contra los estados de cuenta. Las diferencias de ingresos son tres facturas: dos a contratistas que esperaban su retención en `puentes_bandeja` (Edgar: 0; su último hito no es retención; se arreglan con un update de `retencion`) y una anulada con nota de crédito en noviembre que en octubre seguía de ingreso (ajuste en dos asientos, 31-oct y el día de la nota, aprobado; el SQL de pegar es privado, fuera del repo; probado y aprobado por su revisor el 28-nov; pegado el 3-dic con la retención en 0: los ingresos de octubre ya dan lo mismo que QuickBooks). Los tres estados de cuenta de octubre (banco y dos tarjetas) cuadran movimiento a movimiento con la app; las tarjetas cortan a mitad de mes, así que su saldo al 31-oct se sacó con el estado de cuenta y los movimientos de esos días. Faltan: los movimientos de octubre en la Bandeja, 5 recibos de octubre en el puente (4 sin foto, 1 sin forma de pago), las conciliaciones al 31-oct y cerrar en c9 primero la apertura y después octubre. Fuente: `f08-cierre.md`.
-- **C-P2**: f12b es el cuadre contra la balanza de QuickBooks al 30-nov, con la cédula de corte (c13); f13-14 es el paralelo de diciembre. El 28-nov Edgar dijo que QuickBooks ya no se pone al día: sin QuickBooks al día no hay balanza al 30-nov ni paralelo; hay que replantear el punto. Fuente: `CONTA-PLAN.md` §6 y §9.
+- **C-P2**: f12b es el cuadre contra la balanza de QuickBooks al 30-nov, con la cédula de corte (c13); f13-14 es el paralelo de diciembre. El 28-nov Edgar dijo que QuickBooks ya no se pone al día: sin QuickBooks al día no hay balanza al 30-nov ni paralelo; hay que replantear el punto. 3-dic: Edgar decide cerrar noviembre como octubre, contra los estados de cuenta (sin la balanza de QuickBooks ni el paralelo); empieza con octubre cerrado. Fuente: `CONTA-PLAN.md` §6 y §9.
 - **C-P3**: desplegar la función `facturas`, llenar los ajustes y probar con una obra de prueba. Fuente: `f10-facturacion-wip.md` («Tú»).
 - **C-P4**: fijar las columnas de c15 con el CSV real de Gusto y hacer escenas en pantalla.js. Fuente: `f11-nomina.md`.
 - **C-P5**: f15 consiste en:
