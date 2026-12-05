@@ -104,33 +104,46 @@
 --     Title Case, donde la mayúscula no dice si algo es un nombre, las tres
 --     palabras se cuentan en minúscula si una no puede ser de un nombre
 --     (con, para, en, que, se… o «el/la/de» delante de una palabra de la
---     casa; «al» y «se» detrás de un calibre, y «se» delante de una cifra o
---     de una calle, no: son el aluminio y el cable SE de una lista de
---     materiales o el SE de una dirección, «#4/0 AL», «2/0 AL SE», «#4 AWG
---     AL», «4500 SE 1ST AVE») y no hay una palabra inglesa de factura ni de
---     un negocio (the, for, new, install, upgrade…; Job, Attn, Hi, LLC…):
---     «EL PANEL DE LA CASA», «EL BREAKER DE 20 SE DISPARA» y «TIRAR CABLE
---     DE LA CAJA AL PANEL» cuentan, «ATTN: MARÍA DEL CARMEN DE LA ROSA» no.
+--     casa; «al» y «se» detrás de un calibre de aluminio, y «se» delante de
+--     una cifra o de una calle, no: son el aluminio y el cable SE de una
+--     lista de materiales o el SE de una dirección, «#4/0 AL», «2/0 AL SE»,
+--     «#4 AWG AL», «3-350 AL», «4/0 XHHW-2 AL», «4500 SE 1ST AVE»; la
+--     medida de un cable NM o de un breaker no es un calibre: «TIRAR 12/2 AL
+--     OUTLET DE LA COCINA» y «EL BREAKER DE 20/2 SE DISPARA» cuentan) y no hay una palabra
+--     inglesa de factura ni de un negocio (the, for, new, install,
+--     upgrade…; Job, Attn, Hi, LLC…): «EL PANEL DE LA CASA», «EL BREAKER DE
+--     20 SE DISPARA» y «TIRAR CABLE DE LA CAJA AL PANEL» cuentan, «ATTN:
+--     MARÍA DEL CARMEN DE LA ROSA» no.
 --     Medido con frases escritas para eso (no es una garantía): ve 101 de
 --     106 frases de la app (antes 56), 548 de 594 escritas a mano (antes
---     131), y de 2217 frases en español, 2008 (antes 1014); pasadas a
---     MAYÚSCULAS, 1585 (antes 788), y a Title Case, 1576. De lo que veía el
+--     131), y de 2495 frases en español, 2262 (antes 1254); pasadas a
+--     MAYÚSCULAS, 1827 (antes 1028), y a Title Case, 1818. De lo que veía el
 --     de producción no ve, de lo medido, «La de Wilfredo ya se la mandé»,
---     «Para El AC de la Sala», «El Smoke detector de la sala suena»,
---     «TIRAR #4 AL PANEL DE LA BOMBA» («#4 AL» es también el aluminio) ni,
---     en MAYÚSCULAS, «CÁMARAS DEL FRENTE Y DE ATRÁS» o «EL INSPECTOR DE LA
---     CIUDAD VINO HOY» (con la forma de «EL PALACIO DE LOS JUGOS»). De 1813
---     líneas en
+--     «Para El AC de la Sala», «El Smoke detector de la sala suena», «El
+--     Fan de la Sala no prende» (con «Sala» también con mayúscula: la forma
+--     de «El Patio de la Casa Restaurant»), «TIRAR #4 AL PANEL DE LA BOMBA»
+--     o «TIRAR 1/0 AL SUBPANEL …» («#4 AL» y «1/0 AL» son también el
+--     aluminio), «EL BREAKER DE 2-100 SE DISPARA» (el «-100» tiene la forma
+--     del «3-350» de un juego en paralelo), «TIRAR 3 #10 THWN-2 AL PANEL
+--     DE LA COCINA» (el «-2» del aislante es el de una lista de aluminio)
+--     ni, en MAYÚSCULAS, «CÁMARAS DEL
+--     FRENTE Y DE ATRÁS» o «EL INSPECTOR DE LA CIUDAD VINO HOY» (con la
+--     forma de «EL PALACIO DE LOS JUGOS»). De 1813 líneas en
 --     inglés de factura eléctrica (direcciones de Florida con nombres
 --     españoles, clientes con tilde o apellidados Paredes, Cámara o Dias,
 --     negocios, correos) le parecen español tres (antes 9), las tres con
 --     una palabra española que el cliente lee («per hora», «cajas»,
---     «Gracias!»); y de 3692 en inglés (con nombres con «de la» o con
+--     «Gracias!»); y de 4014 en inglés (con nombres con «de la» o con
 --     artículo, negocios hispanos, marcas con guion, correos, listas,
---     conductores de aluminio y direcciones con SE), 83 (antes 296); en
---     MAYÚSCULAS, 70, y en Title Case, 64 (antes 220), con
+--     conductores de aluminio y direcciones con SE), 134 (antes 467); en
+--     MAYÚSCULAS, 115, y en Title Case, 109 (antes 391), con
 --     una palabra española, un negocio o un apellido que es una palabra de
---     la lista («Falta Cafe») o un nombre forzado para probarlo. Un nombre
+--     la lista («Falta Cafe», «Attn: Mr. Robert Quemado»), una lista de
+--     aluminio en MAYÚSCULAS sin «#» con la forma del T&M «TIRAR 12/2 AL …»
+--     («3-2 AL, 1-4 AL GND, …», «6/3 SE CABLE, …», «3/4 AL FLEX, …», que
+--     el de producción también frenaba), un nombre con «DE LA» y un solo
+--     material de aluminio («DE LA CRUZ RESIDENCE - 6/3 AL SER CABLE»,
+--     también en producción) o un nombre forzado para probarlo. Un nombre
 --     propio en español dentro de un texto en inglés todavía puede
 --     confundirlo; eso se confirma con la casilla.
 -- No toca ninguna tabla, vista ni permiso, ni nada guardado: los ajustes,
@@ -177,7 +190,7 @@ declare
     -- función, su huella en la c11 de antes (12-nov), en la de hoy (5-dic, con sus retoques y su segunda vuelta), en la
     -- primera versión de este arreglo (5-dic, sin sus retoques) y en la de los retoques (5-dic, sin su segunda vuelta): las dos
     -- estuvieron en el repositorio unas horas; en dos de las cuatro funciones son la de hoy
-    array['fn_emision_parece_espanol', '2c7e6bb08524796924ff039b6a1e63e2', '06ee30739d81f766f42e5611a4b29767', 'cd6679cc2488cd0eba55cfd817194ac7', 'fcbbfd14ba4f9d0481b9e9524df3edeb'],
+    array['fn_emision_parece_espanol', '2c7e6bb08524796924ff039b6a1e63e2', '8b11548302374f10081121e67a3dd80f', 'cd6679cc2488cd0eba55cfd817194ac7', 'fcbbfd14ba4f9d0481b9e9524df3edeb'],
     array['fn_emision_destinatario',   'ccf263091521a2878efdb6ad38919af3',   'ef00eb932b1a9f6bddb72d678b8d2722',   'ef00eb932b1a9f6bddb72d678b8d2722',   'ef00eb932b1a9f6bddb72d678b8d2722'],
     array['fn_emision_contenido',      '61833c2ec65d35164c20076bcc88ad86',      'da55efe97b77bec559842ceee76f2e71',      'da55efe97b77bec559842ceee76f2e71',      'da55efe97b77bec559842ceee76f2e71'],
     array['fn_emision_revisar',        '006ae7af5bcd3d38526d5310af3bf166',        'ab8fb960e5e6d8aa3bf14194ce2f3f0d',        '66c791a2e66c28afd4d27ee2024ea531',        'c6517a8cb3a2592c2f61001f9b03f3cd']];
@@ -461,14 +474,22 @@ end $$;
 --     palabras: «PERMIT: Y.» no), si una no puede ser de un nombre —con,
 --     sin, para, por, al, en, un, una, que o se, o el/la/los/las/de/del
 --     delante de una palabra de la casa: «EL PANEL», «DE LA SALA»; «al» y
---     «se» no cuentan ni anclan detrás de un calibre («#4 AL», «4/0 AL»,
---     «2-2-2-4 AL», «#4 AWG AL», «500 KCMIL AL», «2/0 AL SE») ni pegados a
---     «#» o a «/» («AL/CU»), y «se» tampoco delante de una cifra o de una
---     calle (ST, AVE, BLVD, HWY…): son el aluminio y el cable SE de una
---     lista de materiales o el SE de una dirección de Florida («4500 SE 1ST
---     AVE»); «EL BREAKER SE DISPARA CUANDO PRENDEN EL AC», «EL BREAKER DE
---     20 SE DISPARA», «TIRAR CABLE DE LA CAJA AL PANEL» o «CABLE DE LA CAJA
---     1 AL PANEL» sí— y si el
+--     «se» no cuentan ni anclan detrás de un calibre de aluminio («#4 AL»,
+--     «4/0 AL», «2-2-2-4 AL», «4/0-4/0-4/0-2/0 AL», «3-350 AL», «#4 AWG
+--     AL», «500 KCMIL AL», «2/0 AL SE»), ni detrás del aislante «-2» de un
+--     conductor («4/0 XHHW-2 AL», «USE-2 AL», «RHH/RHW-2 AL», «THWN-2 AL»;
+--     una lista cerrada: «EL PANEL DEL APTO B-2 SE CALIENTA» sí cuenta), ni
+--     pegados a «#» o a «/» («AL/CU»),
+--     y «se» tampoco delante de una cifra o de una calle (ST, AVE, BLVD,
+--     HWY…): son el aluminio y el cable SE de una lista de materiales o el
+--     SE de una dirección de Florida («4500 SE 1ST AVE»); la medida de un
+--     cable NM o de un breaker («12/2», «12-2», «20/2», «2/20») no es un
+--     calibre de aluminio (solo lo son «1/0»–«4/0», la serie de un cable
+--     —«2-2-2-4», «1/0-1/0-1/0-2»— y el «3-350» de un juego en paralelo);
+--     «EL BREAKER SE DISPARA CUANDO PRENDEN EL AC», «EL BREAKER DE 20 SE
+--     DISPARA», «TIRAR CABLE DE LA CAJA AL PANEL», «CABLE DE LA CAJA 1 AL
+--     PANEL», «TIRAR 12/2 AL OUTLET DE LA COCINA» o «EL BREAKER DE 20/2 SE
+--     DISPARA» sí— y si el
 --     texto no tiene una palabra inglesa de factura (the, and, for, with,
 --     at, of, to, in, your, please, thanks, invoice, attached, new,
 --     install, replace, repair, upgrade, circuit, lighting…) ni de un
@@ -480,26 +501,37 @@ end $$;
 --     una palabra española («MUCHAS GRACIAS POR SU NEGOCIO», «GRACIAS DON
 --     PEDRO», «LE AVISO CUANDO ESTÉ LISTA», «BREAKER QUEMADO»; «GRACIAS
 --     MADRE CAFE» no).
---   Medido en el banco (no es una garantía) con 2217 frases en español y
---   3692 en inglés, las de todas las vueltas y sus revisiones (T&M y correo
+--   Medido en el banco (no es una garantía) con 2495 frases en español y
+--   4014 en inglés, las de todas las vueltas y sus revisiones (T&M y correo
 --   escritos a mano, también con mayúsculas y con guion, y en MAYÚSCULAS con
---   una cifra junto al «SE» o al «AL»; negocios, nombres y direcciones
---   hispanas, marcas con guion, webs, conductores de aluminio y direcciones
---   con SE en MAYÚSCULAS), y con TODAS ellas pasadas también a MAYÚSCULAS y
---   a Title Case: de 106 frases de la app ve 101; de 594 escritas a mano,
---   548 (con la de producción, 131); de todo el español, 2008 (producción,
---   1014), en MAYÚSCULAS 1585 y en Title Case 1576 (producción, 788). De lo
---   que producción veía, no ve «La de Wilfredo ya se la mandé» («La» y «de»
---   delante de un nombre no cuentan), «Para El AC de la Sala» (la mayúscula
---   en medio de una frase), «El Smoke detector de la sala suena» (dos
---   palabras con mayúscula delante de «de la»), «TIRAR #4 AL PANEL DE LA
---   BOMBA» («#4 AL» es también el #4 de aluminio) ni, en MAYÚSCULAS o en
---   Title Case, «CÁMARAS DEL FRENTE Y DE ATRÁS» o «EL INSPECTOR DE LA
---   CIUDAD VINO HOY» (solo palabras que pueden ser de un nombre: la forma de
---   «EL PALACIO DE LOS JUGOS»). De 1813 líneas en inglés da verdad en tres
---   (con la de producción, 9; en MAYÚSCULAS y en Title Case, en una); y de
---   las 3692, en 83 (producción, 296), en MAYÚSCULAS en 70 y en Title Case
---   en 64 (producción, 220). Todas traen
+--   una cifra junto al «SE» o al «AL» o con la medida de un cable NM o de un
+--   breaker; negocios, nombres y direcciones hispanas, marcas con guion,
+--   webs, conductores de aluminio —con el aislante «-2» y sin «#»— y
+--   direcciones con SE en MAYÚSCULAS), y con TODAS ellas pasadas también a
+--   MAYÚSCULAS y a Title Case: de 106 frases de la app ve 101; de 594
+--   escritas a mano, 548 (con la de producción, 131); de todo el español,
+--   2262 (producción, 1254), en MAYÚSCULAS 1827 y en Title Case 1818
+--   (producción, 1028). De lo que producción veía, no ve
+--   «La de Wilfredo ya se la mandé» («La» y «de» delante de un nombre no
+--   cuentan), «Para El AC de la Sala» (la mayúscula en medio de una frase),
+--   «El Smoke detector de la sala suena» (dos palabras con mayúscula delante
+--   de «de la»), «El Fan de la Sala no prende» o «El Inspector de la Ciudad
+--   vino hoy» (con mayúscula también la palabra de detrás de «de la»: es la
+--   forma de «El Patio de la Casa Restaurant»; «El Fan de la sala no
+--   prende», sí), «TIRAR #4 AL PANEL DE LA BOMBA» o «TIRAR #6 AL …» («#4
+--   AL» es también el #4 de aluminio), «TIRAR 1/0 AL SUBPANEL DE LA CASA» o
+--   «TIRAR 4/0 AL METER …» («1/0 AL» es el 1/0 de aluminio), «EL BREAKER DE
+--   2-100 SE DISPARA» o «EL PANEL DEL APTO B-120 SE CALIENTA» (el «-100»
+--   tiene la forma del «3-350» de un juego en paralelo), «TIRAR 3 #10
+--   THWN-2 AL PANEL DE LA COCINA» (el «-2» del aislante delante de «AL» es
+--   el de una lista de aluminio; con «THHN», sí) ni, en MAYÚSCULAS o
+--   en Title Case,
+--   «CÁMARAS DEL FRENTE Y DE ATRÁS» o «EL INSPECTOR DE LA CIUDAD VINO HOY»
+--   (solo palabras que pueden ser de un nombre: la forma de «EL PALACIO DE
+--   LOS JUGOS»). De 1813 líneas en inglés da verdad en tres (con la de
+--   producción, 9; en MAYÚSCULAS y en Title Case, en una); y de las 4014,
+--   en 134 (producción, 467), en MAYÚSCULAS en 115 y en Title Case en 109
+--   (producción, 391). Todas traen
 --   una palabra española que el cliente lee («Unit price per hora»,
 --   «Replace 3 cajas? …», «… attached is the invoice. Gracias!», «Thanks
 --   again! Saludos, Ramiro», «Que tenga un buen día», «300 Calle de la
@@ -507,7 +539,20 @@ end $$;
 --   negocio o un apellido que es una palabra de la lista o de la casa con
 --   «de la» («Falta Cafe», «Puso Properties», «Usted Salon», «Customer:
 --   Hector Quemado», «Customer: Robert Cambie», «Attn: Mr. Robert Cambie»,
---   «Job: La Sala de Juegos arcade», «RESTAURANTE EL PATIO DE LA CASA - OUTDOOR FANS»), o son un
+--   «Attn: Mr. Robert Quemado» (con el nombre de pila entre «Mr.» y el
+--   apellido),
+--   «Job: La Sala de Juegos arcade», «RESTAURANTE EL PATIO DE LA CASA - OUTDOOR FANS»), una
+--   dirección en MAYÚSCULAS con SE y una calle que no acaba en ST, AVE,
+--   BLVD… («DE LA CRUZ RESIDENCE - 4500 SE ZZ TRL»), una lista de aluminio
+--   en MAYÚSCULAS sin «#» con la cuenta y el calibre («3-2 AL, 1-4 AL GND,
+--   …»), con una serie de dos («1/0-2 AL, …») o con la medida de un cable NM
+--   o de un tubo («12/2 AL MC, …», «6/3 SE CABLE, …», «6-3 SE CABLE, …»,
+--   «SE 6/3 AL, …», «3/4 AL FLEX, …»: la forma del T&M español «TIRAR 12/2
+--   AL …»; producción también las frenaba) o con el aislante sin el «-2»
+--   («(3) 4/0 XHHW AL, (1) 2/0 XHHW AL, …», como antes), un nombre con
+--   «DE LA» y un solo material de aluminio con la medida de un cable NM o
+--   de un tubo, o un SE CABLE («DE LA CRUZ RESIDENCE - 6/3 AL SER CABLE»;
+--   producción también lo frenaba), o son un
 --   nombre forzado para probarlo («Atico, LLC», «Familia de la Torre y de
 --   la Vega», «Hi Gracias, …», «El Rincon de la abuela», con la segunda
 --   palabra en minúscula); se confirma con la casilla. No ve todavía, entre otras,
@@ -583,13 +628,13 @@ as $$
                     'g')) >= 3
           or (p !~ '\m[[:lower:]]'
               and (   (    (select count(*) from regexp_matches(lower(p), '\m(el|la|los|las|del|de|con|sin|para|por|en|un|una|que)\M(?!-)(?! route\M)'
-                                                                          || '|(?<!#[1-8] |[/-][0-9]{1,4} |\m[1-8] awg |/[0-9] awg |\mkcmil |\mmcm |[#/])\mal\M(?!-)(?! ?[#/])'
-                                                                          || '|(?<!#[1-8] |[/-][0-9]{1,4} |[#/]|\mal )\mse\M(?!-)(?! ?[0-9#/])(?! ([[:alnum:]]+ ){0,2}(st|ave|blvd|hwy|dr|rd|'
+                                                                          || '|(?<!#[1-8] |/0 |-[0-9]{3,4} |\m(xhh[wn]|xhwn|th[hw]n|thh?w|use|rh[hw])-2 |[0-9]-[0-9/]{1,4}-[0-9]{1,4} |\m[1-8] awg |/[0-9] awg |\mkcmil |\mmcm |[#/])\mal\M(?!-)(?! ?[#/])'
+                                                                          || '|(?<!#[1-8] |/0 |-[0-9]{3,4} |\m(xhh[wn]|xhwn|th[hw]n|thh?w|use|rh[hw])-2 |[0-9]-[0-9/]{1,4}-[0-9]{1,4} |[#/]|\mal )\mse\M(?!-)(?! ?[0-9#/])(?! ([[:alnum:]]+ ){0,2}(st|ave|blvd|hwy|dr|rd|'
                                                                           || 'ct|ter|pl|ln|cir|way|pkwy|street|avenue|boulevard|highway|drive|road|court|terrace|place|lane|circle|parkway)\M)'
                                                                           || '|(?<=[[:alpha:]] )y(?= [[:alpha:]]{2})', 'g')) >= 3
                        and (   lower(p) ~ ('\m(con|sin|para|por|en|un|una|que)\M(?!-)(?! route\M)'
-                                           || '|(?<!#[1-8] |[/-][0-9]{1,4} |\m[1-8] awg |/[0-9] awg |\mkcmil |\mmcm |[#/])\mal\M(?!-)(?! ?[#/])'
-                                           || '|(?<!#[1-8] |[/-][0-9]{1,4} |[#/]|\mal )\mse\M(?!-)(?! ?[0-9#/])(?! ([[:alnum:]]+ ){0,2}(st|ave|blvd|hwy|dr|rd|'
+                                           || '|(?<!#[1-8] |/0 |-[0-9]{3,4} |\m(xhh[wn]|xhwn|th[hw]n|thh?w|use|rh[hw])-2 |[0-9]-[0-9/]{1,4}-[0-9]{1,4} |\m[1-8] awg |/[0-9] awg |\mkcmil |\mmcm |[#/])\mal\M(?!-)(?! ?[#/])'
+                                           || '|(?<!#[1-8] |/0 |-[0-9]{3,4} |\m(xhh[wn]|xhwn|th[hw]n|thh?w|use|rh[hw])-2 |[0-9]-[0-9/]{1,4}-[0-9]{1,4} |[#/]|\mal )\mse\M(?!-)(?! ?[0-9#/])(?! ([[:alnum:]]+ ){0,2}(st|ave|blvd|hwy|dr|rd|'
                                            || 'ct|ter|pl|ln|cir|way|pkwy|street|avenue|boulevard|highway|drive|road|court|terrace|place|lane|circle|parkway)\M)')
                             or lower(p) ~ ('\m(el|la|los|las|del|de)( (el|la|los|las))? (sala|cocina|casa|garage|garaje|baño|cuartos?|piscina|'
                                            || 'lanai|oficina|pasillo|comedor|closet|ático|atico|panel|bomba|nevera|secadora|lavadora|calentador|'
@@ -608,7 +653,7 @@ as $$
 $$;
 revoke execute on function public.fn_emision_parece_espanol(text) from public, anon, service_role;
 grant  execute on function public.fn_emision_parece_espanol(text) to authenticated;
-comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra o de cobro en español —pago, único, completar, movilización, instalar, reparación, medidor, interruptor, calentador…—, lo que se escribe a mano en T&M —cambié, instalé, puse, se cambió, tiramos, instalaron, falta, quemado, receptáculo…—, una palabra de correo —gracias, saludos, «por favor», aquí, aviso, confirme, recibido, usted…—, una unidad —horas, piezas, «50 pies», «2 dias»…—, «taller de…», «la luz», «Luz exterior», «N de M», la «y» suelta delante de una palabra en minúscula —no la inglesa de «in y configuration», «model y charger», «4-wire y …» o «Three-phase y …»—, o tres palabras sueltas del español, en minúscula o con mayúscula al empezar una frase —no la «Y» de una lista—; en un texto todo en MAYÚSCULAS o en Title Case, sobre el texto en minúscula, si una no puede ser de un nombre —con, para, en, que, se… o «el/la/de» delante de una palabra de la casa; «al» y «se» detrás de un calibre, y «se» delante de una cifra o de una calle, no: «#4/0 AL», «2/0 AL SE», «#4 AWG AL», «4500 SE 1ST AVE»; «EL BREAKER DE 20 SE DISPARA» sí— y no hay una palabra inglesa de factura ni de un negocio —the, for, at, new, install, upgrade, circuit…; Job, Attn, Hi, LLC, Restaurant…—, y las de un correo solas o delante de una palabra española: «EL PANEL DE LA CASA», «GRACIAS DON PEDRO»). Los nombres no cuentan: una tilde sola (José, Peña), «de»/«del» con su artículo delante de un nombre y la palabra con mayúscula al empezar una frase delante de un nombre (María del Carmen de la Rosa, Plaza de la Cruz, El Palacio de los Jugos, Con Edison; Sra., Don o las palabras de la casa que en T&M van con mayúscula —Sala, Cocina, Casa, Panel, Breaker…— no son un nombre: «El Panel de la Casa» sí cuenta; y si al nombre le sigue «de la» y una minúscula, tampoco: «El Fan de la sala no prende»), «Luz» de nombre de clienta, «Casa», «Tienda», «Edificio», «Cocina», «Nueva» o «Atico» con mayúscula delante de un nombre, los apellidos Paredes, Cámara, Viejo o Dias, «La Caja China», ni «taller», «pies», «pared» o «comercial-grade» del inglés, ni «techo», «nuevo», «cocina»… seguidos de un guion (techo-bloc, Nueva-Tech; «16 horas-hombre» o «sala-comedor» sí cuentan), ni «Quemado» o «Cambie» detrás de Mr., Mrs., Ms. o Dr. —con cualquier blanco, también el duro— o delante de un nombre; ni las direcciones de correo (con un dominio con punto) ni las web, que se quitan antes de mirar. Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía. La usan el borrador (fn_emision_revisar: las líneas y sus unidades, las notas, los ajustes y el nombre de la obra) y la pantalla, para el asunto y el mensaje del correo.';
+comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra o de cobro en español —pago, único, completar, movilización, instalar, reparación, medidor, interruptor, calentador…—, lo que se escribe a mano en T&M —cambié, instalé, puse, se cambió, tiramos, instalaron, falta, quemado, receptáculo…—, una palabra de correo —gracias, saludos, «por favor», aquí, aviso, confirme, recibido, usted…—, una unidad —horas, piezas, «50 pies», «2 dias»…—, «taller de…», «la luz», «Luz exterior», «N de M», la «y» suelta delante de una palabra en minúscula —no la inglesa de «in y configuration», «model y charger», «4-wire y …» o «Three-phase y …»—, o tres palabras sueltas del español, en minúscula o con mayúscula al empezar una frase —no la «Y» de una lista—; en un texto todo en MAYÚSCULAS o en Title Case, sobre el texto en minúscula, si una no puede ser de un nombre —con, para, en, que, se… o «el/la/de» delante de una palabra de la casa; «al» y «se» detrás de un calibre de aluminio o del aislante «-2» de un conductor, y «se» delante de una cifra o de una calle, no: «#4/0 AL», «2/0 AL SE», «#4 AWG AL», «3-350 AL», «4/0 XHHW-2 AL», «4500 SE 1ST AVE»; «EL BREAKER DE 20 SE DISPARA» o, con la medida de un cable NM o de un breaker, «TIRAR 12/2 AL OUTLET DE LA COCINA» y «EL BREAKER DE 20/2 SE DISPARA» sí— y no hay una palabra inglesa de factura ni de un negocio —the, for, at, new, install, upgrade, circuit…; Job, Attn, Hi, LLC, Restaurant…—, y las de un correo solas o delante de una palabra española: «EL PANEL DE LA CASA», «GRACIAS DON PEDRO»). Los nombres no cuentan: una tilde sola (José, Peña), «de»/«del» con su artículo delante de un nombre y la palabra con mayúscula al empezar una frase delante de un nombre (María del Carmen de la Rosa, Plaza de la Cruz, El Palacio de los Jugos, Con Edison; Sra., Don o las palabras de la casa que en T&M van con mayúscula —Sala, Cocina, Casa, Panel, Breaker…— no son un nombre: «El Panel de la Casa» sí cuenta; y si al nombre le sigue «de la» y una minúscula, tampoco: «El Fan de la sala no prende»), «Luz» de nombre de clienta, «Casa», «Tienda», «Edificio», «Cocina», «Nueva» o «Atico» con mayúscula delante de un nombre, los apellidos Paredes, Cámara, Viejo o Dias, «La Caja China», ni «taller», «pies», «pared» o «comercial-grade» del inglés, ni «techo», «nuevo», «cocina»… seguidos de un guion (techo-bloc, Nueva-Tech; «16 horas-hombre» o «sala-comedor» sí cuentan), ni «Quemado» o «Cambie» detrás de Mr., Mrs., Ms. o Dr. —con cualquier blanco, también el duro— o delante de un nombre; ni las direcciones de correo (con un dominio con punto) ni las web, que se quitan antes de mirar. Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía. La usan el borrador (fn_emision_revisar: las líneas y sus unidades, las notas, los ajustes y el nombre de la obra) y la pantalla, para el asunto y el mensaje del correo.';
 
 -- A quién se le factura una obra: al contratista si la obra es por contrato
 -- con él (como decide hoy la función qb); si no, al cliente. Lee contratistas
@@ -1138,7 +1183,7 @@ declare
   c_hueco  constant text := '^(por confirmar|por definir|por decidir|tbd|tbc|tba|pendiente|pending|'
                             || 'to be (confirmed|determined|decided|announced)|n/a|na|none|unknown|-+|\?+|\[[^]]*\]|<[^>]*>|_{3,}|\.{3,}|x{3,})$';
   c_esperado constant text[][] := array[
-    array['fn_emision_parece_espanol', '06ee30739d81f766f42e5611a4b29767'],
+    array['fn_emision_parece_espanol', '8b11548302374f10081121e67a3dd80f'],
     array['fn_emision_destinatario',   'ef00eb932b1a9f6bddb72d678b8d2722'],
     array['fn_emision_contenido',      'da55efe97b77bec559842ceee76f2e71'],
     array['fn_emision_revisar',        'ab8fb960e5e6d8aa3bf14194ce2f3f0d']];
@@ -1180,7 +1225,8 @@ begin
                       'MUCHAS GRACIAS POR SU NEGOCIO', 'GRACIAS DON PEDRO', 'CAMBIÉ EL BREAKER', 'BREAKER QUEMADO',
                       'Se Fue La Luz En La Cocina', '16 horas-hombre', 'Sala-comedor: 4 recessed y 2 outlets',
                       'El Fan de la sala no prende', 'El Inspector de la ciudad vino hoy', 'EL BREAKER SE DISPARA CUANDO PRENDEN EL AC',
-                      'TIRAR CABLE DE LA CAJA AL PANEL', 'EL BREAKER DE 20 SE DISPARA', 'CABLE DE LA CAJA 1 AL PANEL']) t;
+                      'TIRAR CABLE DE LA CAJA AL PANEL', 'EL BREAKER DE 20 SE DISPARA', 'CABLE DE LA CAJA 1 AL PANEL',
+                      'TIRAR 12/2 AL OUTLET DE LA COCINA', 'EL BREAKER DE 20/2 SE DISPARA', 'EL PANEL DEL APTO B-2 SE CALIENTA']) t;
   select count(*) filter (where public.fn_emision_parece_espanol(t)) into v_m
     from unnest(array['Single payment on completion', 'Milestone 1 — 20% mobilization', 'Milestone 2 of 4 — 40%',
                       'On passing the final inspection', 'Balance of the base scope', 'Phase 2 complete',
@@ -1207,7 +1253,9 @@ begin
                       'Hi Mr. Quemado, the invoice is attached.', 'Pay online at WWW.CASA-NUEVA.EXAMPLE',
                       'El Patio de la Casa Restaurant - patio string lights', 'FEEDER: (3) #4/0 AL, (1) #2/0 AL, (1) #4 AL GND, 2" PVC SCH 40',
                       '4/0 AL SER, 2/0 AL SE, #4 AL GEC', 'DE LA CRUZ RESIDENCE - 4500 SE 1ST AVE',
-                      'Hi Mr.' || chr(160) || 'Quemado, invoice attached', '(3) 4/0 AWG AL, (1) 2/0 AWG AL, (1) #4 AWG AL GND']) t;
+                      'Hi Mr.' || chr(160) || 'Quemado, invoice attached', '(3) 4/0 AWG AL, (1) 2/0 AWG AL, (1) #4 AWG AL GND',
+                      'FEEDER: 3-350 AL, 3-350 AL, 3-250 AL, 1-4/0 AL GND', 'SER CABLE: 2-2-2-4 AL, 4-4-4-6 AL, 6-6-6-6 AL',
+                      'FEEDER: (3) 4/0 XHHW-2 AL, (1) 2/0 XHHW-2 AL, (1) #4 XHHW-2 AL GND, 2" PVC SCH 40']) t;
   if v_n > 0 or v_m > 0 then
     raise exception using errcode = 'MX000',
       message = format('El arreglo de las facturas NO se aplicó, no se tocó nada: el detector del español no contestó lo que debía (%s en '

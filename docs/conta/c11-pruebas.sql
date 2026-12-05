@@ -281,7 +281,13 @@
 --    la ciudad vino hoy», y no confunde «#4/0 AL», «2/0 AL SE», «4/0 AWG
 --    AL», «4500 SE 1ST AVE» ni «Hi Mr. Quemado» con un espacio duro, y
 --    sigue viendo «EL BREAKER DE 20 SE DISPARA», «EL PANEL DE 100 SE
---    CALIENTA» y «CABLE DE LA CAJA 1 AL PANEL»;
+--    CALIENTA» y «CABLE DE LA CAJA 1 AL PANEL»; (y FALLA también con la
+--    versión de antes de esto) ve «TIRAR 12/2 AL OUTLET DE LA COCINA» y
+--    «EL BREAKER DE 20/2 SE DISPARA» (la medida del cable o del breaker no
+--    es un calibre de aluminio), y no confunde «3-350 AL» ni «2-2-2-4 AL»;
+--    (y FALLA también con la versión de antes de esto) no confunde una
+--    lista de aluminio con el aislante «-2» («4/0 XHHW-2 AL», «4/0 USE-2
+--    AL»), y sigue viendo «EL PANEL DEL APTO B-2 SE CALIENTA»;
 -- Y el cierre:
 -- 41 el cierre del mes (c9) mira la facturación: las filas 172 y 173;
 -- 42 nada queda al deshacer (tampoco la revisión guardada del cierre del
@@ -5971,6 +5977,20 @@ end $$;
 --     «EL BREAKER DE 20 SE DISPARA», «EL PANEL DE 100 SE CALIENTA» o «CABLE
 --     DE LA CAJA 1 AL PANEL»; y «Hi Mr. Quemado» con un espacio duro (NBSP)
 --     detrás del punto tampoco lo confunde.
+--     (FALLA también con la versión de antes de esto) En MAYÚSCULAS, la
+--     medida de un cable NM o de un breaker delante del «AL» o del «SE»
+--     («12/2», «12-2», «20/2», «2/20»), que producción veía, no es un
+--     calibre de aluminio: «TIRAR 12/2 AL OUTLET DE LA COCINA», «TIRAR 12-2
+--     AL OUTLET DE LA COCINA» y «EL BREAKER DE 20/2 SE DISPARA» los ve; el
+--     calibre es solo «1/0»–«4/0», la serie de un cable («2-2-2-4»,
+--     «4/0-4/0-4/0-2/0») o el «3-350» de un juego en paralelo, y esos
+--     siguen sin confundirlo.
+--     (FALLA también con la versión de antes de esto) El «-2» del aislante
+--     de un conductor de aluminio («XHHW-2», «USE-2», «RHW-2», «THWN-2»)
+--     tampoco: «FEEDER: (3) 4/0 XHHW-2 AL, (1) 2/0 XHHW-2 AL, (1) #4 XHHW-2
+--     AL GND, 2" PVC SCH 40» no lo confunde; y solo es ese aislante (una
+--     lista cerrada), no cualquier letra con guion y cifra: «EL PANEL DEL
+--     APTO B-2 SE CALIENTA» lo ve.
 do $$
 declare
   v_obt text; v_mal_es text; v_mal_en text; v_n_es int; v_n_en int;
@@ -5980,8 +6000,9 @@ declare
                 'mayúsculas («El Panel de la Casa»), el pasado de lo que se hizo, «Gracias Don …», «aviso», «Three-phase y …», la «Y» de '
                 'una lista y «Hi Mr. Cambie»; y tras la última, lo escrito todo en MAYÚSCULAS o en Title Case, las palabras con guion '
                 '(«16 horas-hombre») y «Hi Mr. Quemado»; y «El Fan de la sala no prende», el «AL» y el «SE» de los conductores y de las '
-                'direcciones en MAYÚSCULAS y «Mr.» con un espacio duro';
-  v_esp text := 'en español, las 47 dicen sí | en inglés, las 47 dicen no';
+                'direcciones en MAYÚSCULAS y «Mr.» con un espacio duro; y la medida de un cable NM o de un breaker («12/2 AL», «20/2 SE»), '
+                'y el aislante «-2» de un conductor de aluminio («4/0 XHHW-2 AL»)';
+  v_esp text := 'en español, las 51 dicen sí | en inglés, las 51 dicen no';
 begin
   begin
     select count(*), string_agg('«' || t || '»', ', ') filter (where not fn_emision_parece_espanol(t)) into v_n_es, v_mal_es
@@ -5997,7 +6018,9 @@ begin
                         '16 horas-hombre', 'Sala-comedor: 4 recessed y 2 outlets', 'Timbre-cámara en la puerta',
                         'El Fan de la sala no prende', 'El Dimmer de la sala hace ruido', 'La Cámara de la entrada no graba',
                         'El Inspector de la ciudad vino hoy', 'EL BREAKER SE DISPARA CUANDO PRENDEN EL AC', 'TIRAR CABLE DE LA CAJA AL PANEL',
-                        'EL BREAKER DE 20 SE DISPARA', 'EL PANEL DE 100 SE CALIENTA', 'CABLE DE LA CAJA 1 AL PANEL']) t;
+                        'EL BREAKER DE 20 SE DISPARA', 'EL PANEL DE 100 SE CALIENTA', 'CABLE DE LA CAJA 1 AL PANEL',
+                        'TIRAR 12/2 AL OUTLET DE LA COCINA', 'TIRAR 12-2 AL OUTLET DE LA COCINA', 'EL BREAKER DE 20/2 SE DISPARA',
+                        'EL PANEL DEL APTO B-2 SE CALIENTA']) t;
     select count(*), string_agg('«' || t || '»', ', ') filter (where fn_emision_parece_espanol(t)) into v_n_en, v_mal_en
       from unnest(array['Attn: María del Carmen de la Rosa', 'Hi Mrs. de la Rosa, the invoice for Plaza de la Cruz is attached.',
                         'Service for Luz de la Cruz at 1200 Ponce de Leon Blvd', 'Job: 300 Via de la Reina, Palm Beach - crew en route at 8am',
@@ -6018,7 +6041,10 @@ begin
                         'El Patio de la Casa Restaurant - patio string lights', 'FEEDER: (3) #4/0 AL, (1) #2/0 AL, (1) #4 AL GND, 2" PVC SCH 40',
                         '4/0 AL SER, 2/0 AL SE, #4 AL GEC', 'DE LA CRUZ RESIDENCE - 4500 SE 1ST AVE', 'Casa De La Playa, 1200 Se 2nd Ave',
                         'Hi Mr.' || chr(160) || 'Quemado, invoice attached', 'HI MR.' || chr(160) || 'QUEMADO, INVOICE ATTACHED',
-                        '(3) 4/0 AWG AL, (1) 2/0 AWG AL, (1) #4 AWG AL GND']) t;
+                        '(3) 4/0 AWG AL, (1) 2/0 AWG AL, (1) #4 AWG AL GND', 'FEEDER: 3-350 AL, 3-350 AL, 3-250 AL, 1-4/0 AL GND',
+                        'SER CABLE: 2-2-2-4 AL, 4-4-4-6 AL, 6-6-6-6 AL',
+                        'FEEDER: (3) 4/0 XHHW-2 AL, (1) 2/0 XHHW-2 AL, (1) #4 XHHW-2 AL GND, 2" PVC SCH 40',
+                        '4/0 USE-2 AL, 4/0 USE-2 AL, 2/0 USE-2 AL, #4 CU GND']) t;
     v_obt := format('en español, %s | en inglés, %s',
                     case when v_mal_es is null then format('las %s dicen sí', v_n_es) else 'NO lo ve en ' || v_mal_es end,
                     case when v_mal_en is null then format('las %s dicen no', v_n_en) else 'lo CONFUNDE en ' || v_mal_en end);

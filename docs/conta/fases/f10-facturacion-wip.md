@@ -340,13 +340,19 @@ saldrían el 2 de enero. Lo que encontró, y cómo quedó:
   palabras se cuentan sobre el texto en minúscula (la «y», solo entre dos
   palabras) si una no puede ser de un nombre (con, sin, para, por, al, en,
   un, una, que, se, o «el/la/de…» delante de una palabra de la casa: «EL
-  PANEL», «DE LA SALA»; «al» y «se» no cuentan detrás de un calibre —«#4
-  AL», «4/0 AL», «2-2-2-4 AL», «#4 AWG AL», «500 KCMIL AL», «2/0 AL SE»— ni
-  pegados a «#» o a «/» —«AL/CU»—, ni «se» delante de una cifra o de una
-  calle —«4500 SE 1ST AVE», «… SE … BLVD»—, que son el aluminio y el cable
-  SE de una lista de materiales o el SE de una dirección; «EL BREAKER SE
-  DISPARA…», «EL BREAKER DE 20 SE DISPARA», «TIRAR CABLE DE LA CAJA AL
-  PANEL» o «CABLE DE LA CAJA 1 AL PANEL» sí) y si no hay una palabra inglesa de factura (the,
+  PANEL», «DE LA SALA»; «al» y «se» no cuentan detrás de un calibre de
+  aluminio —«#4 AL», «4/0 AL», «2-2-2-4 AL», «4/0-4/0-4/0-2/0 AL», «3-350
+  AL», «#4 AWG AL», «500 KCMIL AL», «2/0 AL SE»—, ni detrás del aislante
+  «-2» de un conductor —«4/0 XHHW-2 AL», «USE-2 AL», «RHH/RHW-2 AL», «THWN-2
+  AL»: solo esos aislantes, no cualquier letra con guion y cifra; «EL PANEL
+  DEL APTO B-2 SE CALIENTA» sí cuenta—, ni pegados a «#» o a «/»
+  —«AL/CU»—, ni «se» delante de una cifra o de una calle —«4500 SE 1ST
+  AVE», «… SE … BLVD»—, que son el aluminio y el cable SE de una lista de
+  materiales o el SE de una dirección; la medida de un cable NM o de un
+  breaker —«12/2», «12-2», «20/2», «2/20»— no es un calibre de aluminio, y
+  «EL BREAKER SE DISPARA…», «EL BREAKER DE 20 SE DISPARA», «TIRAR CABLE DE
+  LA CAJA AL PANEL», «CABLE DE LA CAJA 1 AL PANEL», «TIRAR 12/2 AL OUTLET
+  DE LA COCINA» o «EL BREAKER DE 20/2 SE DISPARA» sí) y si no hay una palabra inglesa de factura (the,
   for, at, new, install, replace, upgrade, circuit, lighting…) ni de un
   negocio o un saludo (Job, Bill to, Customer, Attn, Hi, LLC, Restaurant,
   Bakery, Store…); las de un correo y «quemado», solas o delante de una
@@ -364,8 +370,9 @@ saldrían el 2 de enero. Lo que encontró, y cómo quedó:
   Medida (columnas: producción e21bb98 | retoques 5f32aee | segunda vuelta
   7cfe230 | ahora; las frases en el banco de pruebas, no en el repositorio;
   «en MAYÚSCULAS» y «en Title Case» son las mismas frases pasadas así; las
-  filas «revisión de la vuelta 4c» y «revisión de la vuelta 5» son los
-  corpus de sus revisores):
+  filas «revisión de la vuelta 4c», «revisión de la vuelta 5», «revisión
+  del retoque» y «revisión del retoque del cable NM» son los corpus de
+  sus revisores):
 
   | conjunto | n | e21bb98 | 5f32aee | 7cfe230 | ahora |
   |---|---|---|---|---|---|
@@ -404,19 +411,64 @@ saldrían el 2 de enero. Lo que encontró, y cómo quedó:
   | revisión de la vuelta 5: inglés de factura y de correo, también en MAYÚSCULAS y en Title Case (confunde) | 336 | 99 | 99 | 0 | 2 |
   | español en MAYÚSCULAS con una cifra junto al SE o al AL, escrito antes de medir (ve) | 30 | 21 | 26 | 13 | 26 |
   | inglés en MAYÚSCULAS con AL/SE junto a cifras o en direcciones, escrito antes de medir (confunde) | 19 | 3 | 3 | 0 | 0 |
-  | TODO el español (ve) | 2217 | 1014 | 1550 | 1420 | 2008 |
-  | TODO el inglés (confunde) | 3692 | 296 | 538 | 156 | 83 |
-  | TODO el español, en MAYÚSCULAS (ve) | 1932 | 788 | 1247 | 980 | 1585 |
-  | TODO el inglés, en MAYÚSCULAS (confunde) | 3442 | 220 | 362 | 37 | 70 |
-  | TODO el español, en Title Case (ve) | 1932 | 788 | 1247 | 980 | 1576 |
-  | TODO el inglés, en Title Case (confunde) | 3442 | 220 | 362 | 53 | 64 |
+  | revisión del retoque: cable NM y breakers en MAYÚSCULAS («TIRAR 12/2 AL …», «EL BREAKER DE 20/2 SE …») (ve) | 27 | 26 | 26 | 3 | 26 |
+  | revisión del retoque: T&M en MAYÚSCULAS (ve) | 48 | 31 | 40 | 23 | 42 |
+  | revisión del retoque: «El/La + Mayúscula + de la …» (ve) | 56 | 42 | 46 | 39 | 54 |
+  | revisión del retoque: sondas españolas (ve) | 51 | 48 | 50 | 24 | 43 |
+  | revisión del retoque: inglés realista con AL/SE, direcciones y negocios (confunde) | 135 | 44 | 44 | 1 | 2 |
+  | revisión del retoque: sondas inglesas dirigidas (confunde) | 82 | 57 | 57 | 1 | 34 |
+  | cable NM y breakers en MAYÚSCULAS, escrito antes de medir (ve) | 20 | 19 | 20 | 2 | 20 |
+  | inglés en MAYÚSCULAS con series de aluminio («2-2-2-4», «1/0-1/0-1/0-2», «3-350 AL»), escrito antes de medir (confunde) | 14 | 9 | 9 | 0 | 0 |
+  | revisión del retoque del cable NM: aluminio y SE en inglés, en MAYÚSCULAS (confunde) | 70 | 46 | 46 | 0 | 13 |
+  | revisión del retoque del cable NM: T&M con cable NM y breakers en MAYÚSCULAS (ve) | 55 | 53 | 54 | 5 | 53 |
+  | revisión del retoque del cable NM: sondas inglesas («XHHW-2 AL», «XHHW AL») (confunde) | 5 | 5 | 5 | 0 | 2 |
+  | revisión del retoque del cable NM: sondas españolas («2-100 SE», «2/0 AL») (ve) | 7 | 7 | 7 | 0 | 3 |
+  | inglés en MAYÚSCULAS con el aislante «-2» («4/0 XHHW-2 AL»), escrito antes de medir (confunde) | 16 | 10 | 10 | 0 | 0 |
+  | español en MAYÚSCULAS con una letra, un guion y una cifra delante del SE o del AL («APTO B-2 SE»), escrito antes de medir (ve) | 14 | 14 | 14 | 0 | 13 |
+  | TODO el español (ve) | 2495 | 1254 | 1807 | 1516 | 2262 |
+  | TODO el inglés (confunde) | 4014 | 467 | 709 | 158 | 134 |
+  | TODO el español, en MAYÚSCULAS (ve) | 2210 | 1028 | 1504 | 1059 | 1827 |
+  | TODO el inglés, en MAYÚSCULAS (confunde) | 3764 | 391 | 533 | 37 | 115 |
+  | TODO el español, en Title Case (ve) | 2210 | 1028 | 1504 | 1059 | 1818 |
+  | TODO el inglés, en Title Case (confunde) | 3764 | 391 | 533 | 53 | 109 |
+
+  (Las filas de la revisión del retoque, las de la revisión del retoque
+  del cable NM y las de debajo de cada una pasan también a MAYÚSCULAS y a
+  Title Case en las filas TODO. En e0e2f8a, antes del retoque del cable
+  NM, en MAYÚSCULAS, cualquier «N/M» o «N-M» delante del «AL» o del «SE»
+  contaba como calibre, y se perdía «TIRAR 12/2 AL OUTLET DE LA COCINA» o
+  «EL BREAKER DE 20/2 SE DISPARA»: de la fila del cable NM veía 8 de 27, y
+  de la escrita antes de medir, 6 de 20. Con el retoque del cable NM el
+  «-2» del aislante («4/0 XHHW-2 AL, …») volvía a contar y frenaba la
+  lista; el retoque del aislante lo quita con una lista cerrada de
+  aislantes (XHHW, XHHN, XHWN, THHN, THWN, THW, THHW, USE, RHW, RHH), no
+  con cualquier letra con guion y cifra, que perdía «EL PANEL DEL APTO B-2
+  SE CALIENTA». Frente a e0e2f8a, de las frases medidas —no es una
+  garantía para las demás—, en cada una de las tres formas ve 59 españolas
+  más y no deja de ver ninguna, y en inglés frenan 9 más, todas del corpus
+  de la revisión del retoque del cable NM y todas listas de aluminio en
+  MAYÚSCULAS sin «#» con la forma del T&M español «TIRAR 12/2 AL …» (ver
+  abajo); producción también las frenaba. Ninguna otra frase inglesa
+  medida cambia; fuera de lo medido, frena también, por ejemplo, un
+  nombre con «DE LA» y un solo material de aluminio con la medida de un
+  cable NM o de un tubo («DE LA CRUZ RESIDENCE - 6/3 AL SER CABLE»), que
+  producción también frenaba.)
 
   De lo que producción veía, no ve: «La de Wilfredo ya se la mandé» («La»
   y «de» delante de un nombre no cuentan, como en «La Quinta Inn» o «de la
   Rosa»), «Para El AC de la Sala» (la mayúscula en medio de la frase), «El
   Smoke detector de la sala suena» (dos palabras con mayúscula delante de
-  «de la»), «TIRAR #4 AL PANEL DE LA BOMBA» (en inglés, «#4 AL» es el #4 de
-  aluminio) y, en MAYÚSCULAS o en Title Case, «CÁMARAS DEL FRENTE Y DE
+  «de la»), «El Fan de la Sala no prende» o «El Inspector de la Ciudad vino
+  hoy» (con mayúscula también la palabra de detrás de «de la»: es la forma
+  de «El Patio de la Casa Restaurant», que no debe contar; «El Fan de la
+  sala no prende» sí), «TIRAR #4 AL PANEL DE LA BOMBA» o «TIRAR #6 AL …»
+  (en inglés, «#4 AL» es el #4 de aluminio), «TIRAR 1/0 AL SUBPANEL DE LA
+  CASA» o «TIRAR 4/0 AL METER …» («1/0 AL» es el 1/0 de aluminio), «EL
+  BREAKER DE 2-100 SE DISPARA» o «EL PANEL DEL APTO B-120 SE CALIENTA» (el
+  «-100» tiene la forma del «3-350» de un juego en paralelo; «EL BREAKER DE
+  2-30 SE DISPARA CADA RATO», sí), «TIRAR 3 #10 THWN-2 AL PANEL DE LA
+  COCINA» (el «-2» del aislante delante de «AL» es el de una lista de
+  aluminio; con «THHN», sí) y, en MAYÚSCULAS o en Title Case, «CÁMARAS DEL FRENTE Y DE
   ATRÁS» y «EL INSPECTOR DE LA CIUDAD VINO HOY» y las de su forma (todas
   sus palabras pueden ser de un nombre, como en «EL PALACIO DE LOS
   JUGOS»). De lo que veía
@@ -429,8 +481,21 @@ saldrían el 2 de enero. Lo que encontró, y cómo quedó:
   («pagos@maxpower»), un negocio o un apellido que es una palabra de la
   lista o de la casa («Falta Cafe», «Puso Properties», «Usted Salon»,
   «Customer: Hector Quemado», «Customer: Robert Cambie», «Attn: Mr. Robert
-  Cambie», «Job: La Sala de Juegos arcade», «RESTAURANTE EL PATIO DE LA CASA - OUTDOOR FANS», que
-  producción también frenaba), o un nombre forzado para probarlo («Atico,
+  Cambie», «Attn: Mr. Robert Quemado» (con el nombre de pila entre «Mr.» y
+  el apellido), «Job: La Sala de Juegos arcade», «RESTAURANTE EL PATIO DE LA CASA - OUTDOOR FANS», que
+  producción también frenaba), una dirección en MAYÚSCULAS con SE y una
+  calle que no acaba en ST, AVE, BLVD… («DE LA CRUZ RESIDENCE - 4500 SE ZZ
+  TRL», que producción también frenaba), una lista de aluminio en
+  MAYÚSCULAS sin «#» con la cuenta y el calibre («3-2 AL, 1-4 AL GND, …»,
+  «4-2 AL XHHW, …»), con una serie de dos («1/0-2 AL, …») o con la medida
+  de un cable NM o de un tubo («12/2 AL MC, …», «6/3 SE CABLE, …», «6-3 SE
+  CABLE, …», «SE 6/3 AL, …», «3/4 AL FLEX, …»), que tienen la forma del T&M
+  español «TIRAR 12/2 AL …» (producción también las frenaba; e0e2f8a no,
+  porque perdía el T&M), una lista con el aislante sin el «-2» («(3) 4/0
+  XHHW AL, (1) 2/0 XHHW AL, …»: frenaba en todas las versiones), un nombre
+  con «DE LA» y un solo material de aluminio con la medida de un cable NM o
+  de un tubo, o un SE CABLE («DE LA CRUZ RESIDENCE - 6/3 AL SER CABLE»: con
+  «de» y «la», ese «AL» basta; producción también lo frenaba), o un nombre forzado para probarlo («Atico,
   LLC», «Familia de la Torre y de la Vega», «Hi Gracias, …», «El Rincon de
   la abuela» con la segunda palabra en minúscula, que producción también
   frenaba); la casilla los resuelve. No ve
@@ -473,10 +538,16 @@ revisada: lo escrito todo en MAYÚSCULAS o en Title Case, «16
 horas-hombre» y «Hi Mr. Quemado»; y «El Fan de la sala no prende», el «AL»
 y el «SE» de los conductores y de las direcciones en MAYÚSCULAS —sin perder
 «EL BREAKER DE 20 SE DISPARA» ni «CABLE DE LA CAJA 1 AL PANEL»— y «Hi Mr.
-Quemado» con un espacio duro). El arreglo acepta también las dos
+Quemado» con un espacio duro; y, en el retoque, la medida de un cable NM o
+de un breaker: «TIRAR 12/2 AL OUTLET DE LA COCINA», «TIRAR 12-2 AL …» y
+«EL BREAKER DE 20/2 SE DISPARA», sin confundir «3-350 AL» ni «2-2-2-4
+AL»; y, en el retoque del aislante, el «-2» de una lista de aluminio
+—«4/0 XHHW-2 AL», «4/0 USE-2 AL»—, sin perder «EL PANEL DEL APTO B-2 SE
+CALIENTA»). El arreglo acepta también las dos
 versiones anteriores de sí mismo que estuvieron en el repositorio unas
-horas (8405c15 y 5f32aee); la de 7cfe230 no salió del banco, ni la de su
-revisión del árbol, y con ellas para con MX000 sin tocar nada.
+horas (8405c15 y 5f32aee); la de 7cfe230 no salió del banco, ni las de
+sus revisiones (la última, e0e2f8a, y su retoque del cable NM), y con
+ellas para con MX000 sin tocar nada.
 
 ### Lo que queda dicho y no hecho
 - **El nombre de la obra en inglés** para la factura (uno aparte del de la
