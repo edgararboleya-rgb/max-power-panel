@@ -10351,11 +10351,15 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
   // abrir el borrador que devolvió la base (uno nuevo, o el que ya había de ese hito o de esa retención)
   const alBorrador = r => { if (r && r.documento) S.fac.doc = r.documento.id; return r && r.nuevo === false ? "Ya había un borrador: es este" : "Borrador listo: míralo antes de emitir"; };
   const TIPOS_LINEA = { horas: "Horas", material: "Material", otro: "Otro" };
+  // (5-dic, retoques) la unidad sale en la factura junto a la cantidad («8 hr»): se proponen las inglesas (la base avisa si una
+  // parece español: «horas», «piezas»…)
+  const UNIDADES_EN = [["hr", "horas"], ["ea", "piezas (each)"], ["ft", "pies"], ["lf", "pies lineales"], ["day", "días"], ["lot", "lote"], ["ls", "global (lump sum)"]];
+  const unidadesHTML = () => `<datalist id="ct-fac-unidades">${UNIDADES_EN.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("")}</datalist>`;
   const lineaTmHTML = (l, i) => `<fieldset class="ct-fac-linea" data-linea="${i}"><legend>Línea ${i + 1}</legend>
       <label class="ct-campo ct-fac-desc">Descripción (en inglés)<input name="descripcion" value="${esc(l.descripcion || "")}" autocomplete="off" placeholder="Electrician labor"></label>
       <label class="ct-campo">Tipo<select name="tipo">${Object.keys(TIPOS_LINEA).map(k => `<option value="${k}"${(l.tipo || "horas") === k ? " selected" : ""}>${TIPOS_LINEA[k]}</option>`).join("")}</select></label>
       <label class="ct-campo">Cantidad<input name="cantidad" inputmode="decimal" value="${esc(l.cantidad == null ? "" : cantTxt(l.cantidad))}" autocomplete="off" placeholder="8"></label>
-      <label class="ct-campo">Unidad<input name="unidad" value="${esc(l.unidad || "")}" autocomplete="off" placeholder="hr"></label>
+      <label class="ct-campo">Unidad (en inglés)<input name="unidad" value="${esc(l.unidad || "")}" autocomplete="off" placeholder="hr" list="ct-fac-unidades"></label>
       <label class="ct-campo">Precio<input name="precio" inputmode="decimal" value="${esc(l.precio == null ? "" : l.precio)}" autocomplete="off" placeholder="85.00"></label>
       <label class="ct-campo ct-fac-desc">Detalle (opcional, en inglés)<input name="detalle" value="${esc(l.detalle || "")}" autocomplete="off"></label>
       <button type="button" class="accion secundaria chica" data-quitar-linea>Quitar esta línea</button>
@@ -10401,7 +10405,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     if (tm) tm.addEventListener("click", () => {
       const f = card.querySelector(".ct-form");
       montarForma(card, `<form class="ct-pide" novalidate><p class="ct-form-t">Factura T&amp;M de «${esc(o.obra)}»: una línea por cosa (horas, material…), en inglés. Después se pueden añadir más.</p>
-          <div class="ct-fac-lineas-ed">${lineaTmHTML({ tipo: "horas", unidad: "hr" }, 0)}</div>
+          <div class="ct-fac-lineas-ed">${lineaTmHTML({ tipo: "horas", unidad: "hr" }, 0)}</div>${unidadesHTML()}
           <div class="ct-acciones"><button type="button" class="accion secundaria chica" data-otra-linea>Otra línea</button></div>
           <div class="ct-acciones"><button class="accion" type="submit">Preparar el borrador</button><button class="accion secundaria" type="button" data-cerrar>Cancelar</button></div></form>`, () => {
         const lineas = leerLineasTm(f.querySelector("form"));
@@ -10537,7 +10541,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     montarForma(card, `<form class="ct-pide" novalidate><p class="ct-form-t">Cambiar el borrador. Lo que lee el cliente va en inglés.</p>
         ${dd.forma === "porcentaje" ? campoHTML("porcentaje", "Porcentaje del contrato (%)", "texto", `inputmode="decimal" value="${esc(String(num(dd.porcentaje)))}"`) : ""}
         ${conLinea ? `${campoHTML("descripcion", "Descripción de la línea (en inglés)", "texto", `value="${esc(l0.descripcion || "")}"`)}${campoHTML("detalle", "Detalle (opcional, en inglés)", "texto", `value="${esc(l0.detalle || "")}"`)}` : ""}
-        ${tm ? `<div class="ct-fac-lineas-ed">${(d.lineas || []).map((l, i) => lineaTmHTML(l, i)).join("") || lineaTmHTML({}, 0)}</div><div class="ct-acciones"><button type="button" class="accion secundaria chica" data-otra-linea>Otra línea</button></div>` : ""}
+        ${tm ? `<div class="ct-fac-lineas-ed">${(d.lineas || []).map((l, i) => lineaTmHTML(l, i)).join("") || lineaTmHTML({}, 0)}</div>${unidadesHTML()}<div class="ct-acciones"><button type="button" class="accion secundaria chica" data-otra-linea>Otra línea</button></div>` : ""}
         ${dd.forma !== "retencion" ? campoHTML("retencion_pct", `Retención de este borrador (%) · vacío = ${dd.retencion_origen === "borrador" ? "la de la obra" : `la de la obra (${esc(String(num(dd.retencion_pct) || 0))} %)`}`, "texto", `inputmode="decimal" value="${dd.retencion_origen === "borrador" ? esc(String(num(dd.retencion_pct))) : ""}"`) : ""}
         <fieldset class="ct-fac-cliente"><legend>A quién se factura (vacío todo = el de la obra)</legend>
           ${campoHTML("c_nombre", "Nombre", "texto", `value="${esc(cl.nombre || "")}"`)}${campoHTML("c_atencion", "Atención (persona)", "texto", `value="${esc(cl.atencion || "")}"`)}
@@ -10634,9 +10638,14 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
          ${campoHTML("cc", "Copia a alguien más (opcional)", "texto", `inputmode="email"`)}
          ${campoHTML("asunto", "Asunto (en inglés)", "texto", `value="${esc(`Invoice ${dd.numero} from ${(c.empresa && c.empresa.nombre) || ""}`.trim())}"`)}
          ${campoHTML("mensaje", "Mensaje (opcional, en inglés)", "textarea")}
+         <input type="hidden" name="sin_enlace" value="">
          <label class="ct-check ct-fac-idioma-correo" hidden><input type="checkbox" name="idioma_ok"> Lo mando así aunque parezca español (el cliente lo verá tal cual)</label>`, envios.length ? "Reenviar" : "Mandar"), async v => {
         if (S.ocupado) return;
-        const cuerpo = { accion: "enviar", documento: dd.id, para: v.para, ...(v.cc ? { cc: v.cc } : {}), ...(v.asunto ? { asunto: v.asunto } : {}), ...(v.mensaje ? { mensaje: v.mensaje } : {}) };
+        // (5-dic, retoques) «Mandar sin enlace de pago» (lo ofrece el error del enlace, abajo) entra POR AQUÍ, con sin_enlace = "1":
+        // con lo que el formulario tiene AHORA (si Edgar cambió el «Para» o el asunto después del error, va lo nuevo) y con las
+        // mismas comprobaciones que «Mandar» (lo obligatorio y el español del asunto y del mensaje)
+        const sinEnlace = v.sin_enlace === "1";
+        const cuerpo = { accion: "enviar", documento: dd.id, para: v.para, ...(v.cc ? { cc: v.cc } : {}), ...(v.asunto ? { asunto: v.asunto } : {}), ...(v.mensaje ? { mensaje: v.mensaje } : {}), ...(sinEnlace ? { sin_enlace: true } : {}) };
         // (5-dic, paquete A de C-P3) EL ASUNTO Y EL MENSAJE los escribe Edgar y el cliente los lee tal cual: si parecen español (la
         // misma regla de la base, fn_emision_parece_espanol), se dice y se pide cambiarlos o marcar que van así. Si la base no
         // contesta a esa pregunta, no se frena (es una ayuda; el envío dirá si no hay señal).
@@ -10650,7 +10659,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
             return;
           }
         }
-        funcionFac(card, cuerpo, exitoMandar, { espera: "Mandando el correo (con el PDF)…" });
+        funcionFac(card, cuerpo, exitoMandar, { espera: sinEnlace ? "Mandando el correo sin enlace de pago (con el PDF)…" : "Mandando el correo (con el PDF)…" });
       });
     });
     const mano = card.querySelector("[data-fac-mano]");
@@ -10681,10 +10690,21 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       res: "ct-fac-res", ms: 120000, pide: "la factura lo pide", girar: true, errorHTML: errorFacFuncHTML,
       alFallar: err => {
         const b = card.querySelector("[data-fac-sinenlace]"); if (b) b.addEventListener("click", () => S.fac.sinEnlace && S.fac.sinEnlace());
-        // (5-dic, paquete A de C-P3) al MANDAR, si falló el enlace de pago: el mismo correo (para, copia, asunto y mensaje) sin
-        // él. Antes solo se ofrecía hacer el PDF sin enlace, y «Mandar» lo volvía a pedir y volvía a fallar (un bucle)
+        // (5-dic, paquete A de C-P3) al MANDAR, si falló el enlace de pago: el correo sin él. Antes solo se ofrecía hacer el PDF sin
+        // enlace, y «Mandar» lo volvía a pedir y volvía a fallar (un bucle). (5-dic, retoques) Va por el MISMO camino que «Mandar»:
+        // el formulario (que sigue abierto) se envía otra vez con sin_enlace, así salen sus valores de AHORA —antes salía el cuerpo
+        // del primer intento aunque Edgar hubiera corregido el «Para» o el asunto— y pasan las mismas comprobaciones (el español)
         const m = card.querySelector("[data-fac-mandar-sinenlace]");
-        if (m) m.addEventListener("click", () => funcionFac(card, { ...cuerpo, sin_enlace: true }, exito, { ...opciones, espera: "Mandando el correo sin enlace de pago (con el PDF)…" }));
+        if (m) m.addEventListener("click", () => {
+          const form = card.querySelector(".ct-form form"), h = form && form.querySelector('[name="sin_enlace"]');
+          if (!h || typeof form.requestSubmit !== "function") {
+            m.insertAdjacentHTML("afterend", `<span class="ct-sub ct-fac-sinform"> Cerraste el correo: ábrelo otra vez («Mandar por correo») y vuelve a mandarlo.</span>`);
+            m.disabled = true;
+            return;
+          }
+          h.value = "1";
+          try { form.requestSubmit(); } finally { h.value = ""; }
+        });
         const a = card.querySelector("[data-fac-apuntar]");
         if (a && err.datos && err.datos.datos) a.addEventListener("click", () => {
           const x = err.datos.datos;
@@ -10703,7 +10723,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     const delEnlace = cuerpo && !cuerpo.sin_enlace && /^STRIPE|^ENLACE$/.test(String(err.codigo || ""));
     const tipo = /^MX|^22/.test(String(err.codigo || "")) || err.estado === 409 ? "warn" : "bad";
     const salida = !delEnlace ? ""
-      : cuerpo.accion === "enviar" ? ` <button type="button" class="accion secundaria chica" data-fac-mandar-sinenlace>Mandar sin enlace de pago</button><br><span class="ct-sub">Sale el mismo correo (a quien pusiste, con tu asunto y tu mensaje), con el PDF y el «How to pay», sin el botón de pago.</span>`
+      : cuerpo.accion === "enviar" ? ` <button type="button" class="accion secundaria chica" data-fac-mandar-sinenlace>Mandar sin enlace de pago</button><br><span class="ct-sub">Sale el correo con lo que tiene ahora el formulario de arriba (a quién, la copia, el asunto y el mensaje: si los cambias, va lo nuevo), con el PDF y el «How to pay», sin el botón de pago.</span>`
       : cuerpo.accion === "pdf" ? ` <button type="button" class="accion secundaria chica" data-fac-sinenlace>Hacer el PDF sin enlace de pago</button>` : "";
     return `<p class="ct-aviso ${ENLACE_FALLA.includes(String(err.codigo || "")) || tipo === "warn" ? "warn" : "bad"}">${esc(err.message)}${salida}</p>`;
   }

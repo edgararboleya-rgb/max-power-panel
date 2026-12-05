@@ -6,7 +6,9 @@
    127.0.0.1:5433) a la misma llamada, como el dueño (authenticated, aal2).
    Este script:
      1. arma <bd> (BORRA la que haya con ese nombre): un clon de la plantilla
-        (de fábrica g15a: la cadena entera pegada como en producción, con la
+        (de fábrica g16a desde el 5-dic —g15a ya no está en el banco que arma
+        rearmar-banco.sh; g16a es lo mismo con el tablero c16—; antes g15a:
+        la cadena entera pegada como en producción, con la
         nómina c15 y el cierre con sus filas 180 a 183) con las capas de la
         Fase 11b del árbol en el orden de producción (CAPAS: c3, c6, c10,
         c12, c13, c15 y c9 otra vez), 06-produccion-facturas.sql,
@@ -37,7 +39,7 @@
    cambian, se vuelve a correr y la prueba de la pantalla sigue con lo nuevo.
 
    Uso (solo el banco; nada de red):
-     node pruebas/conta/f12-capturar.js <bd> [plantilla=g15a]
+     node pruebas/conta/f12-capturar.js <bd> [plantilla=g16a]
    (13-nov, Fase 11b: de fábrica g15a + las capas de la 11b; antes, g10a. La
    salida guarda la huella de cada archivo pegado: pantalla.js la compara con
    la del árbol.)
@@ -50,9 +52,9 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { execFileSync } = require('child_process');
 
 const ARGS = process.argv.slice(2).filter(a => !a.startsWith('--')), SOLO_MONTAR = process.argv.includes('--solo-montar');
-const BD = ARGS[0], PLANTILLA = ARGS[1] || 'g15a';
-if (!BD || !/^[a-z][a-z0-9_]*$/.test(BD) || ['g15a', 'g12a', 'g10a', 'g9a', 'g8a', 'f9fix', 'p1fab', 'c9perf', PLANTILLA].includes(BD)) {
-  console.error('uso: node pruebas/conta/f12-capturar.js <bd nueva> [plantilla=g15a]   (nunca una plantilla)'); process.exit(2);
+const BD = ARGS[0], PLANTILLA = ARGS[1] || 'g16a';
+if (!BD || !/^[a-z][a-z0-9_]*$/.test(BD) || ['g16a', 'g15a', 'g12a', 'g10a', 'g9a', 'g8a', 'f9fix', 'p1fab', 'c9perf', PLANTILLA].includes(BD)) {
+  console.error('uso: node pruebas/conta/f12-capturar.js <bd nueva> [plantilla=g16a]   (nunca una plantilla)'); process.exit(2);
 }
 const ROOT = path.resolve(__dirname, '..', '..');
 const SALIDA = path.join(__dirname, 'pantalla-f12.json');
@@ -117,6 +119,19 @@ console.log(`armando ${BD} desde ${PLANTILLA}…`);
 su(`drop database if exists ${BD}`);
 su(`create database ${BD} template ${PLANTILLA} owner editor_sql`);
 su(`grant create on database ${BD} to editor_sql`);
+// (5-dic) EL DÍA DE LA CAPTURA, FINGIDO. Lo que depende de «hoy» (los días que le quedan a un COI, el mes que todavía no ha
+// terminado, lo que se propone del mes anterior…) sale del día de la captura de siempre, el 15-nov-2026 —la semilla vive en
+// octubre y noviembre—, y no del reloj de quien la vuelve a correr (corrida el 5-dic con el reloj de verdad, el COI del 2-dic
+// ya había vencido y la bolsa de noviembre ya se podía repartir). Como f16-semilla.sql con «-v hoy»: solo la hora de AHORA cae
+// ese día (cualquier otra fecha es la suya), y c2 vuelve a sellar sus huellas, antes de pegar nada. HOY=AAAA-MM-DD lo cambia.
+const HOY_FINGIDO = process.env.HOY || '2026-11-15';
+if (!/^\d{4}-\d{2}-\d{2}$/.test(HOY_FINGIDO)) { console.error('HOY va como AAAA-MM-DD'); process.exit(2); }
+psql(`create or replace function public.fn_fecha_miami(t timestamptz) returns date language sql stable
+  set search_path = public, pg_temp as $b$
+    select case when t between now() - interval '6 hours' and now() + interval '6 hours'
+                then date '${HOY_FINGIDO}' else (t at time zone 'America/New_York')::date end $b$;
+select fn_libro_huellas_sellar('f12-capturar.js: el reloj del banco de pruebas en ${HOY_FINGIDO}') is not null;`);
+console.log(`  hoy fingido: ${HOY_FINGIDO}`);
 // (13-nov, Fase 11b) las capas de la 11b como las pega Edgar en producción (c15 ya está en g15a: encima, la del árbol; c9 otra vez al final)
 const CAPAS = ['docs/conta/c3-puentes.sql', 'docs/conta/c6-banco.sql', 'docs/conta/c10-costo-obra.sql', 'docs/conta/c12-wip.sql', 'docs/conta/c13-cedula.sql',
   'docs/conta/c15-nomina.sql', 'docs/conta/c9-cierre.sql', 'pruebas/conta/06-produccion-facturas.sql', 'docs/conta/c14-subs.sql'];

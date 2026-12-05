@@ -130,6 +130,9 @@ select fn_proveedor_alta('ZZ SUPPLY UNO', 'Net 30', array['zz supply uno', 'zz s
 select fn_proveedor_alta('ZZ SUPPLY DOS', 'Net 15', array['zz supply dos']) is not null as ok \gset
 select fn_proveedor_alta('ZZ SUB ZANJAS', 'Net 15', array['zz sub zanjas']) is not null as ok \gset
 select fn_tarjeta_alta('2009', '2100-2009', 'ZZ Blue') is not null as ok \gset
+-- (5-dic) y la Gold (la del banco por Plaid, sección 6): el g16a de antes la traía dada de alta; el que arma hoy
+-- rearmar-banco.sh, no, y sin ella c6 no la tiene por propia («2100-2013 no es un banco ni una tarjeta de la empresa»)
+select fn_tarjeta_alta('2013', '2100-2013', 'ZZ Gold') is not null as ok \gset
 commit;
 
 -- ===== 1b. el dueño: los términos de las facturas (Facturas → Ajustes): Net 30 =====

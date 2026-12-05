@@ -58,13 +58,34 @@
 --      único al completar», la de las obras de un solo pago, se le
 --      escapaba). Repasado contra las frases de js/portal-frases.js: ve 100
 --      de 106 (antes 56) y ninguna de 140 frases en inglés de la casa.
+-- Y sus retoques (el mismo día, al repasarla; en dos de esas cuatro
+-- funciones, fn_emision_revisar y fn_emision_parece_espanol):
+--   4. LA UNIDAD DE UNA LÍNEA T&M («8 horas», «2 piezas») sale en la
+--      factura junto a la cantidad, y el aviso del idioma no la miraba:
+--      ahora la mira, la nombra («las unidades «horas», «piezas»») y dice
+--      qué poner en inglés (hr, ea, ft, day, lot).
+--   5. EL NOMBRE DE LA OBRA sale en la factura (el recuadro Project) y en
+--      la primera frase del correo («… for <obra>»), y las obras se nombran
+--      en español. Es un nombre propio y puede quedarse así: si parece
+--      español, un aviso que NO frena (obra_en_espanol, como obra_cerrada o
+--      cliente_distinto) lo dice en el borrador.
+--   6. EL DETECTOR conoce también lo que se escribe a mano en T&M y en
+--      «Cambiar» (instalar, cambiar, reparación, hito, luces, medidor,
+--      nuevo, amperios, tomacorriente…), las unidades (horas, piezas, pies,
+--      metros, días…), los nombres de obra (oficina, taller, residencia,
+--      edificio, remodelación…) y la «y» suelta entre dos palabras («rough y
+--      trim»; solo en minúscula: «Building Y and Z» es un rótulo). Repasado
+--      otra vez: de las frases de la app y de la casa ve 101 de 106, y de 40
+--      escritas a mano, las 40; ninguna de las 140 en inglés (ni de otras
+--      51 de T&M, unidades y nombres de obra) le parece español.
 -- La pantalla (js/conta.js) y la función de borde «facturas» van con esto
 -- (el PDF toma el «Milestone» de la línea también con un contenido de
 -- antes), pero no dependen de ello. Sobre una base que ya tiene la versión
 -- anterior se pega esta ENTERA encima o, en producción, el arreglo
 -- docs/conta/arreglos/2026-12-05-facturas-a.sql (las mismas cuatro
--- funciones, comprobadas antes y después). Las pruebas 58, 59 y 60 de
--- c11-pruebas.sql lo miran (fallan con la versión anterior).
+-- funciones, comprobadas antes y después). Las pruebas 58 a 63 de
+-- c11-pruebas.sql lo miran (fallan con la versión anterior; la 61, la 62 y
+-- la 63, también con la primera de este día, sin los retoques).
 --
 -- Qué hace. Desde el corte (1-ene-2027, configurable) Max Power deja de
 -- facturar en QuickBooks: el 🧾 de un hito ya no llama a la función qb,
@@ -1533,6 +1554,19 @@ comment on function public.fn_emision_tarjeta_texto() is 'c11: por qué la tarje
 -- (revisión, supervisión, único: «Unico» es una marca), y ninguna de 140
 -- frases en inglés de la casa —sus traducciones, los «How to pay» y los
 -- términos de f10, las líneas T&M— da verdad.
+-- (5-dic, retoques) Y lo que Edgar escribe a mano en T&M y en «Cambiar»,
+-- que no es una frase de la app: instalar, cambiar, reparación, hito,
+-- luces, medidor, nuevo, amperios, tomacorriente…; las unidades de una
+-- línea (horas, piezas, pies, metros, días, rollos…: «dia» sin acento no,
+-- que en inglés es el diámetro); las palabras de un nombre de obra
+-- (oficina, taller, residencia, edificio, tienda, remodelación…: el
+-- nombre de la obra sale en la factura y en el correo); y la «y» suelta
+-- entre dos palabras («rough y trim»), solo en minúscula («Building Y and
+-- Z» es un rótulo). Con ellas: 101 de 106 frases de la app y de la casa, y
+-- 40 de 40 escritas a mano; ninguna de las 140 en inglés de arriba, ni de
+-- otras 51 de T&M, unidades (hr, ea, ft, lot…) y nombres de obra en
+-- inglés. Lo que sí confunde: un nombre propio en español dentro de un
+-- texto en inglés («100 Nueva Vista Dr»); el aviso se confirma y sigue.
 create or replace function public.fn_emision_parece_espanol(p text) returns boolean
 language sql immutable
 set search_path = public, pg_temp
@@ -1545,13 +1579,19 @@ as $$
                          || 'únic[oa]s?|completar|complet[oa]s?|completad[oa]s?|movilizaci[oó]n|movilizar|pasar|saldo|alcance|adicional|'
                          || 'generador|fase|evaluaci[oó]n|programaci[oó]n|garaje|probad[oa]|conectad[oa]|montad[oa]|equipos?|servicio|'
                          || 'contrato|propuesta|aceptar|arrancar|requerido|cocina|comedor|ba[ñn]o|due[ñn]o|permiso|revisión|tr[aá]mite|'
-                         || 'canalizaci[oó]n|cajas|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o)\M')
+                         || 'canalizaci[oó]n|cajas|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o|'
+                         -- (5-dic, retoques) lo que se escribe a mano en T&M y en «Cambiar», las unidades y los nombres de obra
+                         || 'instalar|instalad[oa]s?|cambiar|cambiad[oa]s?|reparar|reparaci[oó]n|reparad[oa]s?|hitos?|luces|medidor(es)?|'
+                         || 'nuev[oa]s?|amperios?|tomacorrientes?|reemplazo|hora|piezas?|pzas?|unidad(es)?|metros|pies|d[ií]as|día|rollos?|visitas?|'
+                         || 'oficinas?|taller(es)?|residencia|edificio|tienda|remodelaci[oó]n|ampliaci[oó]n|apartamentos?)\M')
           or lower(p) ~ '\m[0-9]+ de [0-9]+\M'
+          -- (5-dic, retoques) la «y» suelta entre dos palabras («rough y trim»), en minúscula: «Building Y and Z» es un rótulo
+          or p ~ '\m[[:alpha:]]{2,} y [[:alpha:]]{2,}\M'
           or (select count(*) from regexp_matches(lower(p), '\m(el|la|los|las|del|de|con|sin|para|por|al|y|en|un|una|que|se)\M', 'g')) >= 3)
 $$;
 revoke execute on function public.fn_emision_parece_espanol(text) from public, anon, service_role;
 grant  execute on function public.fn_emision_parece_espanol(text) to authenticated;
-comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra o de cobro en español —pago, único, completar, movilización…—, «N de M», o tres palabras sueltas del español). Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía. La usan el borrador (fn_emision_revisar) y la pantalla, para el asunto y el mensaje del correo.';
+comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra o de cobro en español —pago, único, completar, movilización, instalar, reparación, medidor…—, una unidad —horas, piezas, pies…—, una palabra de nombre de obra —oficina, taller, residencia…—, «N de M», la «y» suelta entre dos palabras, o tres palabras sueltas del español). Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía. La usan el borrador (fn_emision_revisar: las líneas y sus unidades, las notas, los ajustes y el nombre de la obra) y la pantalla, para el asunto y el mensaje del correo.';
 
 -- La cuenta de un papel de los puentes (c3, puente_cuentas): «cxc» es la de
 -- cobrar (1110) y «retencion_cxc» la de la retención por cobrar (1120).
@@ -1818,6 +1858,7 @@ declare
   v_ret  jsonb;
   v_dest jsonb;
   v_viva boolean := false;
+  v_uni  text;
   -- (lo que no es un dato: la lista de js/app.js, alcVacio; la misma de fn_emision_destinatario)
   c_hueco constant text := '^(por confirmar|por definir|por decidir|tbd|tbc|tba|pendiente|pending|'
                            || 'to be (confirmed|determined|decided|announced)|n/a|na|none|unknown|-+|\?+|\[[^]]*\]|<[^>]*>|_{3,}|\.{3,}|x{3,})$';
@@ -1864,6 +1905,14 @@ begin
     v := v || jsonb_build_array(jsonb_build_object('codigo', 'obra_cerrada', 'frena', false, 'texto',
       format('La obra «%s» está %s: se puede facturar igual; solo mira que sea lo que quieres.', pr.nombre,
              case pr.estado when 'completado' then 'terminada' else 'marcada como no aprobada' end)));
+  end if;
+  -- (5-dic, retoques) EL NOMBRE DE LA OBRA sale en la factura (el recuadro Project) y en la primera frase del correo («… for
+  -- <obra>»), y las obras se nombran en español. Es un nombre propio y puede quedarse así: se dice y NO frena.
+  if fn_emision_parece_espanol(pr.nombre) then
+    v := v || jsonb_build_array(jsonb_build_object('codigo', 'obra_en_espanol', 'frena', false, 'texto',
+      format('El nombre de la obra («%s») parece español, y el cliente lo lee: sale en la factura (Project) y en la primera frase del '
+             'correo («… for %s»). Es un nombre propio y puede quedarse así; si prefieres que lo lea en inglés, cámbiale el nombre a '
+             'la obra antes de emitir.', pr.nombre, pr.nombre)));
   end if;
   -- A quién se factura, según la obra HOY: si la obra cambió de destinatario
   -- (del cliente al contratista, o al revés) desde que se armó el borrador,
@@ -2063,27 +2112,34 @@ begin
   -- El idioma (una ayuda): lo que ve el cliente va en inglés. (5-dic, paquete A de C-P3) La descripción de la línea del hito
   -- es también lo que sale como «Milestone» en el recuadro de la obra (fn_emision_contenido: hito.titulo; antes salía ahí el
   -- título de la ficha, crudo y sin mirar): si parece español, el aviso lo dice, para que se sepa que llega al cliente por
-  -- dos sitios.
+  -- dos sitios. (5-dic, retoques) LA UNIDAD de una línea («8 horas», «2 piezas») sale también, junto a la cantidad (la columna
+  -- Qty del PDF): se mira, se nombra y se dice qué poner en inglés.
+  select string_agg(distinct '«' || btrim(l.unidad) || '»', ', '), count(distinct btrim(l.unidad)) into v_uni, v_n
+    from emision_lineas l
+   where l.documento_id = d.id and fn_emision_parece_espanol(l.unidad);
   select string_agg(distinct x.que, ', ') into v_txt
     from (select 'una línea' as que from emision_lineas l
            where l.documento_id = d.id and (fn_emision_parece_espanol(l.descripcion) or fn_emision_parece_espanol(l.detalle))
+          union all select case when v_n > 1 then 'las unidades ' else 'la unidad ' end || v_uni where v_uni is not null
           union all select 'las notas' where fn_emision_parece_espanol(d.notas)
           union all select 'el «How to pay»' where fn_emision_parece_espanol(cfg.como_pagar)
           union all select 'los términos' where fn_emision_parece_espanol(cfg.terminos_texto)) x;
   if v_txt is not null then
     v := v || jsonb_build_array(jsonb_build_object('codigo', 'en_espanol', 'frena', true, 'texto',
-      format('Parece que hay texto en español (%s) y lo que ve el cliente va en inglés: cámbialo, o confirma que está bien así.%s',
+      format('Parece que hay texto en español (%s) y lo que ve el cliente va en inglés: cámbialo, o confirma que está bien así.%s%s',
              v_txt,
              case when d.forma = 'hito'
                        and exists (select 1 from emision_lineas l
                                     where l.documento_id = d.id and l.tipo = 'hito' and fn_emision_parece_espanol(l.descripcion))
-                  then ' La descripción de la línea del hito sale también como «Milestone» en el recuadro de la obra.' else '' end)));
+                  then ' La descripción de la línea del hito sale también como «Milestone» en el recuadro de la obra.' else '' end,
+             case when v_uni is not null
+                  then ' La unidad sale junto a la cantidad («8 hr»): en inglés, hr, ea, ft, day o lot.' else '' end)));
   end if;
   return v;
 end $$;
 revoke execute on function public.fn_emision_revisar(uuid) from public, anon, service_role;
 grant  execute on function public.fn_emision_revisar(uuid) to authenticated;
-comment on function public.fn_emision_revisar(uuid) is 'c11: lo que hay que mirar antes de emitir un borrador: una lista de {codigo, texto, frena}: el corte, los datos de la empresa y el «How to pay», a quién se factura («Por confirmar», «TBD»… no es un nombre; y si la obra cambió de destinatario), la regla de ingreso de la obra, que sume, el hito (ya cobrado, ya facturado —por su fila de facturas o por el documento que salió de él—, o marcado como facturado en la ficha sin factura viva aquí: solo se factura un hito pendiente, y si es por una factura que se anuló dice cuál, con su nota de crédito, y qué hacer; cambió; en la obra hay una factura viva de un hito que se borró; está pendiente y ya tuvo una factura que se anuló y todavía lo apunta: se dice, no frena, y al emitir la anulada lo suelta), el contrato (y si con esta factura lo facturado pasa de él), la retención (y si es el depósito y lleva retención), un texto que parece español (y si es la descripción de la línea del hito, que sale también como «Milestone»)… Solo lee.';
+comment on function public.fn_emision_revisar(uuid) is 'c11: lo que hay que mirar antes de emitir un borrador: una lista de {codigo, texto, frena}: el corte, los datos de la empresa y el «How to pay», a quién se factura («Por confirmar», «TBD»… no es un nombre; y si la obra cambió de destinatario), la regla de ingreso de la obra, que sume, el hito (ya cobrado, ya facturado —por su fila de facturas o por el documento que salió de él—, o marcado como facturado en la ficha sin factura viva aquí: solo se factura un hito pendiente, y si es por una factura que se anuló dice cuál, con su nota de crédito, y qué hacer; cambió; en la obra hay una factura viva de un hito que se borró; está pendiente y ya tuvo una factura que se anuló y todavía lo apunta: se dice, no frena, y al emitir la anulada lo suelta), el contrato (y si con esta factura lo facturado pasa de él), la retención (y si es el depósito y lleva retención), un texto que parece español (también la unidad de una línea; y si es la descripción de la línea del hito, que sale también como «Milestone»), el nombre de la obra si parece español (obra_en_espanol: lo lee el cliente; no frena)… Solo lee.';
 
 -- EL CONTENIDO: el documento entero como lo recibe el cliente. Para un
 -- borrador es la vista previa (sin número: p_numero nulo); al emitir es lo

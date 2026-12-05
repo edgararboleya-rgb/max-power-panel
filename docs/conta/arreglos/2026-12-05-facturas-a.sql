@@ -7,7 +7,7 @@
 -- c11-emision.sql de hoy entera deja lo mismo.
 --
 -- POR QUÉ. La auditoría del 5-dic armó facturas de prueba, con datos
--- inventados, como saldrían el 2 de enero, y encontró tres cosas que el
+-- inventados, como saldrían el 2 de enero, y encontró cuatro cosas que el
 -- cliente vería:
 --   1. «POR CONFIRMAR» EN LA FACTURA. Una obra creada sin datos guarda
 --      «Por confirmar» en el cliente y en la dirección, y «Por definir» en
@@ -20,7 +20,13 @@
 --   3. EL AVISO DEL ESPAÑOL NO VEÍA «PAGO ÚNICO AL COMPLETAR» (el título que
 --      la app pone a las obras de un solo pago), ni «movilización», ni
 --      «Milestone 2 de 4»: casi la mitad de las frases con que la app
---      escribe los hitos.
+--      escribe los hitos. Tampoco lo que se escribe a mano en una factura
+--      por horas («Instalar 3 tomacorrientes», «Medidor nuevo», «rough y
+--      trim»), ni la unidad de sus líneas («8 horas», «2 piezas»), que el
+--      cliente lee junto a la cantidad.
+--   4. EL NOMBRE DE LA OBRA sale en la factura y en la primera frase del
+--      correo («… for Taller Tres»), y las obras se nombran en español, sin
+--      que nada lo dijera.
 --
 -- QUÉ HACE: lo mismo que deja la c11-emision.sql de hoy, sin volver a
 -- pegarla entera. Cambia cuatro funciones de la facturación y nada más:
@@ -29,32 +35,42 @@
 --     lista que usa la app) cuenta como vacío y no llega a la factura;
 --   · fn_emision_revisar: sin un nombre de verdad, el borrador frena
 --     («falta a quién se le factura»), también uno que ya lo tenía guardado;
---     y si la línea del hito parece español, el aviso dice que sale también
---     como «Milestone»;
+--     si la línea del hito parece español, el aviso dice que sale también
+--     como «Milestone»; el aviso del español mira también la unidad de cada
+--     línea («horas» → hr); y si el nombre de la obra parece español, un
+--     aviso que NO frena lo dice (es un nombre propio: puede quedarse);
 --   · fn_emision_contenido: en el recuadro de la obra, «Milestone: …» es la
 --     descripción de la línea del hito (la que se deja en inglés), nunca el
 --     título de la ficha;
 --   · fn_emision_parece_espanol: el detector conoce pago, único, completar,
 --     movilización, pasar, saldo, alcance, fase, servicio, contrato… y «N de
---     M» (ve 100 de 106 frases de la app; antes 56), y ninguna de las frases
---     en inglés de la casa le parece español.
+--     M»; lo que se escribe a mano (instalar, cambiar, reparación, hito,
+--     luces, medidor, nuevo…), las unidades (horas, piezas, pies…), las
+--     palabras de un nombre de obra (oficina, taller, residencia…) y la «y»
+--     suelta entre dos palabras. Ve 101 de 106 frases de la app (antes 56)
+--     y 40 de 40 escritas a mano, y ninguna de las frases en inglés de la
+--     casa le parece español.
 -- No toca ninguna tabla, vista ni permiso, ni nada guardado: los ajustes,
 -- los borradores, las facturas, las obras y los hitos quedan como estaban.
 -- No emite nada. Una factura ya emitida no cambia (hoy no hay ninguna).
 --
 -- ANTES DE TOCAR NADA mira que la base esté como se espera: la facturación
--- de la app con su revisión del 12-nov, y esas cuatro funciones tal como
--- las dejó su archivo (el de antes o el de hoy). Si no, para con MX000, no
--- toca nada y dice por qué. AL FINAL lo comprueba en la base: el detector
--- con frases de la app, las obras que tienen «Por confirmar» (sin cambiar
--- ninguna) y una obra de mentira creada sin datos con un hito «Pago único al
--- completar», que se deshace al momento. Enseña filas que empiezan por
--- «ok:»; si algo no sale como se espera, para con MX000 y no queda nada
--- hecho.
+-- de la app con su revisión del 12-nov, el libro (c2) de la marca que pide
+-- (2026100201 o después), y esas cuatro funciones tal como las dejó su
+-- archivo (el del 12-nov, el de hoy, o la primera versión de este arreglo,
+-- sin sus retoques). Si no, para con MX000, no toca nada y dice por qué. AL
+-- FINAL lo comprueba en la base: el detector con frases de la app y escritas
+-- a mano, las obras que tienen «Por confirmar» o el nombre en español (sin
+-- cambiar ninguna) y una obra de mentira creada sin datos, con el nombre en
+-- español y un hito «Pago único al completar», y una línea por horas en
+-- «horas», que se deshace al momento. Enseña filas que empiezan por «ok:»;
+-- si algo no sale como se espera, para con MX000 y no queda nada hecho.
 --
 -- DESPUÉS: desplegar la función «facturas» nueva (supabase/functions/
 -- facturas: index.ts y pdf.ts) y publicar la app; y pegar
--- docs/conta/c11-pruebas.sql: 60 filas en true.
+-- docs/conta/c11-pruebas.sql: 63 filas en true (con la facturación de
+-- antes de este arreglo, c11-pruebas para con MX000 y dice que antes va
+-- este arreglo).
 -- =====================================================================
 set local lock_timeout = '500ms';
 
@@ -68,12 +84,16 @@ declare
   v_h   text;
   v_mal text := '';
   v_nue int := 0;
+  v_vie int := 0;
+  v_int int := 0;
+  v_v   bigint;
   c_esperado constant text[][] := array[
-    -- función, su huella en la c11 de antes (12-nov), su huella en la de hoy (5-dic)
-    array['fn_emision_parece_espanol', '2c7e6bb08524796924ff039b6a1e63e2', 'cd6679cc2488cd0eba55cfd817194ac7'],
-    array['fn_emision_destinatario',   'ccf263091521a2878efdb6ad38919af3',   'ef00eb932b1a9f6bddb72d678b8d2722'],
-    array['fn_emision_contenido',      '61833c2ec65d35164c20076bcc88ad86',      'da55efe97b77bec559842ceee76f2e71'],
-    array['fn_emision_revisar',        '006ae7af5bcd3d38526d5310af3bf166',        '66c791a2e66c28afd4d27ee2024ea531']];
+    -- función, su huella en la c11 de antes (12-nov), en la de hoy (5-dic, con sus retoques) y en la primera versión de
+    -- este arreglo (5-dic, sin sus retoques: la que estuvo en el repositorio unas horas; en dos de las cuatro es la de hoy)
+    array['fn_emision_parece_espanol', '2c7e6bb08524796924ff039b6a1e63e2', 'fcbbfd14ba4f9d0481b9e9524df3edeb', 'cd6679cc2488cd0eba55cfd817194ac7'],
+    array['fn_emision_destinatario',   'ccf263091521a2878efdb6ad38919af3',   'ef00eb932b1a9f6bddb72d678b8d2722',   'ef00eb932b1a9f6bddb72d678b8d2722'],
+    array['fn_emision_contenido',      '61833c2ec65d35164c20076bcc88ad86',      'da55efe97b77bec559842ceee76f2e71',      'da55efe97b77bec559842ceee76f2e71'],
+    array['fn_emision_revisar',        '006ae7af5bcd3d38526d5310af3bf166',        'c6517a8cb3a2592c2f61001f9b03f3cd',        '66c791a2e66c28afd4d27ee2024ea531']];
 begin
   if to_regclass('public.emision_config') is null or to_regclass('public.emision_documentos') is null
      or to_regclass('public.emision_lineas') is null or to_regprocedure('public.fn_emision_pegado()') is null then
@@ -107,6 +127,17 @@ begin
     raise exception using errcode = 'MX000',
       message = 'El arreglo de las facturas NO se aplicó, no se tocó nada: se pega en el SQL Editor de Supabase.';
   end if;
+  -- (la marca del libro que pide la facturación: la misma que mira c11-emision.sql al pegarse)
+  if to_regprocedure('public.fn_libro_version()') is null then
+    raise exception using errcode = 'MX000',
+      message = 'El arreglo de las facturas NO se aplicó, no se tocó nada: el libro (c2-libro.sql) de esta base no dice su marca.';
+  end if;
+  execute 'select public.fn_libro_version()' into v_v;
+  if coalesce(v_v, 0) < 2026100201 then
+    raise exception using errcode = 'MX000',
+      message = format('El arreglo de las facturas NO se aplicó, no se tocó nada: el libro (c2-libro.sql) pegado es anterior (marca %s; '
+                       'la facturación pide 2026100201 o después).', coalesce(v_v::text, 'ninguna'));
+  end if;
   -- (las huellas de lo que este arreglo cambia: sin espacios ni saltos de línea, para que no dependan de cómo se pegó)
   for v_i in 1 .. array_length(c_esperado, 1) loop
     select md5(regexp_replace(btrim(p.prosrc), '\s+', ' ', 'g')) into v_h
@@ -117,7 +148,11 @@ begin
       v_mal := v_mal || format('%s%s no está (o no es de c11)', case when v_mal = '' then '' else '; ' end, c_esperado[v_i][1]);
     elsif v_h = c_esperado[v_i][3] then
       v_nue := v_nue + 1;
-    elsif v_h <> c_esperado[v_i][2] then
+    elsif v_h = c_esperado[v_i][2] then
+      v_vie := v_vie + 1;
+    elsif v_h = c_esperado[v_i][4] then
+      v_int := v_int + 1;
+    else
       v_mal := v_mal || format('%s%s no es la de c11-emision.sql del 12-nov ni la de hoy (su huella es %s)',
                                case when v_mal = '' then '' else '; ' end, c_esperado[v_i][1], v_h);
     end if;
@@ -137,7 +172,7 @@ begin
       message = format('El arreglo de las facturas NO se aplicó, no se tocó nada: los permisos de la facturación no están como los deja '
                        'su archivo (%s). Eso va antes: pega la c11-emision.sql de hoy, entera.', left(v_x, 400));
   end if;
-  perform set_config('mx_cpa.ya', v_nue::text, true);
+  perform set_config('mx_cpa.ya', case when v_nue = 4 then 'ya' when v_vie = 0 and v_int > 0 then 'primera' else 'antes' end, true);
   -- la foto de lo guardado, para comprobar al final que nada cambió; y los cuadres de la facturación de antes
   perform set_config('mx_cpa.foto', (
     select md5(concat_ws('|',
@@ -172,6 +207,19 @@ end $$;
 -- (revisión, supervisión, único: «Unico» es una marca), y ninguna de 140
 -- frases en inglés de la casa —sus traducciones, los «How to pay» y los
 -- términos de f10, las líneas T&M— da verdad.
+-- (5-dic, retoques) Y lo que Edgar escribe a mano en T&M y en «Cambiar»,
+-- que no es una frase de la app: instalar, cambiar, reparación, hito,
+-- luces, medidor, nuevo, amperios, tomacorriente…; las unidades de una
+-- línea (horas, piezas, pies, metros, días, rollos…: «dia» sin acento no,
+-- que en inglés es el diámetro); las palabras de un nombre de obra
+-- (oficina, taller, residencia, edificio, tienda, remodelación…: el
+-- nombre de la obra sale en la factura y en el correo); y la «y» suelta
+-- entre dos palabras («rough y trim»), solo en minúscula («Building Y and
+-- Z» es un rótulo). Con ellas: 101 de 106 frases de la app y de la casa, y
+-- 40 de 40 escritas a mano; ninguna de las 140 en inglés de arriba, ni de
+-- otras 51 de T&M, unidades (hr, ea, ft, lot…) y nombres de obra en
+-- inglés. Lo que sí confunde: un nombre propio en español dentro de un
+-- texto en inglés («100 Nueva Vista Dr»); el aviso se confirma y sigue.
 create or replace function public.fn_emision_parece_espanol(p text) returns boolean
 language sql immutable
 set search_path = public, pg_temp
@@ -184,13 +232,19 @@ as $$
                          || 'únic[oa]s?|completar|complet[oa]s?|completad[oa]s?|movilizaci[oó]n|movilizar|pasar|saldo|alcance|adicional|'
                          || 'generador|fase|evaluaci[oó]n|programaci[oó]n|garaje|probad[oa]|conectad[oa]|montad[oa]|equipos?|servicio|'
                          || 'contrato|propuesta|aceptar|arrancar|requerido|cocina|comedor|ba[ñn]o|due[ñn]o|permiso|revisión|tr[aá]mite|'
-                         || 'canalizaci[oó]n|cajas|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o)\M')
+                         || 'canalizaci[oó]n|cajas|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o|'
+                         -- (5-dic, retoques) lo que se escribe a mano en T&M y en «Cambiar», las unidades y los nombres de obra
+                         || 'instalar|instalad[oa]s?|cambiar|cambiad[oa]s?|reparar|reparaci[oó]n|reparad[oa]s?|hitos?|luces|medidor(es)?|'
+                         || 'nuev[oa]s?|amperios?|tomacorrientes?|reemplazo|hora|piezas?|pzas?|unidad(es)?|metros|pies|d[ií]as|día|rollos?|visitas?|'
+                         || 'oficinas?|taller(es)?|residencia|edificio|tienda|remodelaci[oó]n|ampliaci[oó]n|apartamentos?)\M')
           or lower(p) ~ '\m[0-9]+ de [0-9]+\M'
+          -- (5-dic, retoques) la «y» suelta entre dos palabras («rough y trim»), en minúscula: «Building Y and Z» es un rótulo
+          or p ~ '\m[[:alpha:]]{2,} y [[:alpha:]]{2,}\M'
           or (select count(*) from regexp_matches(lower(p), '\m(el|la|los|las|del|de|con|sin|para|por|al|y|en|un|una|que|se)\M', 'g')) >= 3)
 $$;
 revoke execute on function public.fn_emision_parece_espanol(text) from public, anon, service_role;
 grant  execute on function public.fn_emision_parece_espanol(text) to authenticated;
-comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra o de cobro en español —pago, único, completar, movilización…—, «N de M», o tres palabras sueltas del español). Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía. La usan el borrador (fn_emision_revisar) y la pantalla, para el asunto y el mensaje del correo.';
+comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra o de cobro en español —pago, único, completar, movilización, instalar, reparación, medidor…—, una unidad —horas, piezas, pies…—, una palabra de nombre de obra —oficina, taller, residencia…—, «N de M», la «y» suelta entre dos palabras, o tres palabras sueltas del español). Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía. La usan el borrador (fn_emision_revisar: las líneas y sus unidades, las notas, los ajustes y el nombre de la obra) y la pantalla, para el asunto y el mensaje del correo.';
 
 -- A quién se le factura una obra: al contratista si la obra es por contrato
 -- con él (como decide hoy la función qb); si no, al cliente. Lee contratistas
@@ -409,6 +463,7 @@ declare
   v_ret  jsonb;
   v_dest jsonb;
   v_viva boolean := false;
+  v_uni  text;
   -- (lo que no es un dato: la lista de js/app.js, alcVacio; la misma de fn_emision_destinatario)
   c_hueco constant text := '^(por confirmar|por definir|por decidir|tbd|tbc|tba|pendiente|pending|'
                            || 'to be (confirmed|determined|decided|announced)|n/a|na|none|unknown|-+|\?+|\[[^]]*\]|<[^>]*>|_{3,}|\.{3,}|x{3,})$';
@@ -455,6 +510,14 @@ begin
     v := v || jsonb_build_array(jsonb_build_object('codigo', 'obra_cerrada', 'frena', false, 'texto',
       format('La obra «%s» está %s: se puede facturar igual; solo mira que sea lo que quieres.', pr.nombre,
              case pr.estado when 'completado' then 'terminada' else 'marcada como no aprobada' end)));
+  end if;
+  -- (5-dic, retoques) EL NOMBRE DE LA OBRA sale en la factura (el recuadro Project) y en la primera frase del correo («… for
+  -- <obra>»), y las obras se nombran en español. Es un nombre propio y puede quedarse así: se dice y NO frena.
+  if fn_emision_parece_espanol(pr.nombre) then
+    v := v || jsonb_build_array(jsonb_build_object('codigo', 'obra_en_espanol', 'frena', false, 'texto',
+      format('El nombre de la obra («%s») parece español, y el cliente lo lee: sale en la factura (Project) y en la primera frase del '
+             'correo («… for %s»). Es un nombre propio y puede quedarse así; si prefieres que lo lea en inglés, cámbiale el nombre a '
+             'la obra antes de emitir.', pr.nombre, pr.nombre)));
   end if;
   -- A quién se factura, según la obra HOY: si la obra cambió de destinatario
   -- (del cliente al contratista, o al revés) desde que se armó el borrador,
@@ -654,27 +717,34 @@ begin
   -- El idioma (una ayuda): lo que ve el cliente va en inglés. (5-dic, paquete A de C-P3) La descripción de la línea del hito
   -- es también lo que sale como «Milestone» en el recuadro de la obra (fn_emision_contenido: hito.titulo; antes salía ahí el
   -- título de la ficha, crudo y sin mirar): si parece español, el aviso lo dice, para que se sepa que llega al cliente por
-  -- dos sitios.
+  -- dos sitios. (5-dic, retoques) LA UNIDAD de una línea («8 horas», «2 piezas») sale también, junto a la cantidad (la columna
+  -- Qty del PDF): se mira, se nombra y se dice qué poner en inglés.
+  select string_agg(distinct '«' || btrim(l.unidad) || '»', ', '), count(distinct btrim(l.unidad)) into v_uni, v_n
+    from emision_lineas l
+   where l.documento_id = d.id and fn_emision_parece_espanol(l.unidad);
   select string_agg(distinct x.que, ', ') into v_txt
     from (select 'una línea' as que from emision_lineas l
            where l.documento_id = d.id and (fn_emision_parece_espanol(l.descripcion) or fn_emision_parece_espanol(l.detalle))
+          union all select case when v_n > 1 then 'las unidades ' else 'la unidad ' end || v_uni where v_uni is not null
           union all select 'las notas' where fn_emision_parece_espanol(d.notas)
           union all select 'el «How to pay»' where fn_emision_parece_espanol(cfg.como_pagar)
           union all select 'los términos' where fn_emision_parece_espanol(cfg.terminos_texto)) x;
   if v_txt is not null then
     v := v || jsonb_build_array(jsonb_build_object('codigo', 'en_espanol', 'frena', true, 'texto',
-      format('Parece que hay texto en español (%s) y lo que ve el cliente va en inglés: cámbialo, o confirma que está bien así.%s',
+      format('Parece que hay texto en español (%s) y lo que ve el cliente va en inglés: cámbialo, o confirma que está bien así.%s%s',
              v_txt,
              case when d.forma = 'hito'
                        and exists (select 1 from emision_lineas l
                                     where l.documento_id = d.id and l.tipo = 'hito' and fn_emision_parece_espanol(l.descripcion))
-                  then ' La descripción de la línea del hito sale también como «Milestone» en el recuadro de la obra.' else '' end)));
+                  then ' La descripción de la línea del hito sale también como «Milestone» en el recuadro de la obra.' else '' end,
+             case when v_uni is not null
+                  then ' La unidad sale junto a la cantidad («8 hr»): en inglés, hr, ea, ft, day o lot.' else '' end)));
   end if;
   return v;
 end $$;
 revoke execute on function public.fn_emision_revisar(uuid) from public, anon, service_role;
 grant  execute on function public.fn_emision_revisar(uuid) to authenticated;
-comment on function public.fn_emision_revisar(uuid) is 'c11: lo que hay que mirar antes de emitir un borrador: una lista de {codigo, texto, frena}: el corte, los datos de la empresa y el «How to pay», a quién se factura («Por confirmar», «TBD»… no es un nombre; y si la obra cambió de destinatario), la regla de ingreso de la obra, que sume, el hito (ya cobrado, ya facturado —por su fila de facturas o por el documento que salió de él—, o marcado como facturado en la ficha sin factura viva aquí: solo se factura un hito pendiente, y si es por una factura que se anuló dice cuál, con su nota de crédito, y qué hacer; cambió; en la obra hay una factura viva de un hito que se borró; está pendiente y ya tuvo una factura que se anuló y todavía lo apunta: se dice, no frena, y al emitir la anulada lo suelta), el contrato (y si con esta factura lo facturado pasa de él), la retención (y si es el depósito y lleva retención), un texto que parece español (y si es la descripción de la línea del hito, que sale también como «Milestone»)… Solo lee.';
+comment on function public.fn_emision_revisar(uuid) is 'c11: lo que hay que mirar antes de emitir un borrador: una lista de {codigo, texto, frena}: el corte, los datos de la empresa y el «How to pay», a quién se factura («Por confirmar», «TBD»… no es un nombre; y si la obra cambió de destinatario), la regla de ingreso de la obra, que sume, el hito (ya cobrado, ya facturado —por su fila de facturas o por el documento que salió de él—, o marcado como facturado en la ficha sin factura viva aquí: solo se factura un hito pendiente, y si es por una factura que se anuló dice cuál, con su nota de crédito, y qué hacer; cambió; en la obra hay una factura viva de un hito que se borró; está pendiente y ya tuvo una factura que se anuló y todavía lo apunta: se dice, no frena, y al emitir la anulada lo suelta), el contrato (y si con esta factura lo facturado pasa de él), la retención (y si es el depósito y lleva retención), un texto que parece español (también la unidad de una línea; y si es la descripción de la línea del hito, que sale también como «Milestone»), el nombre de la obra si parece español (obra_en_espanol: lo lee el cliente; no frena)… Solo lee.';
 
 -- ---------------------------------------------------------------------
 -- 3 · LO QUE QUEDA, comprobado en la base (y lo que enseña el SQL Editor).
@@ -698,10 +768,10 @@ declare
   c_hueco  constant text := '^(por confirmar|por definir|por decidir|tbd|tbc|tba|pendiente|pending|'
                             || 'to be (confirmed|determined|decided|announced)|n/a|na|none|unknown|-+|\?+|\[[^]]*\]|<[^>]*>|_{3,}|\.{3,}|x{3,})$';
   c_esperado constant text[][] := array[
-    array['fn_emision_parece_espanol', 'cd6679cc2488cd0eba55cfd817194ac7'],
+    array['fn_emision_parece_espanol', 'fcbbfd14ba4f9d0481b9e9524df3edeb'],
     array['fn_emision_destinatario',   'ef00eb932b1a9f6bddb72d678b8d2722'],
     array['fn_emision_contenido',      'da55efe97b77bec559842ceee76f2e71'],
-    array['fn_emision_revisar',        '66c791a2e66c28afd4d27ee2024ea531']];
+    array['fn_emision_revisar',        'c6517a8cb3a2592c2f61001f9b03f3cd']];
 begin
   -- las cuatro, las de hoy; y sus permisos, los de la capa (solo authenticated, que por dentro mira que sea el dueño)
   v_x := null;
@@ -721,27 +791,31 @@ begin
     raise exception using errcode = 'MX000',
       message = format('El arreglo de las facturas NO se aplicó, no se tocó nada: no quedaron como deben %s.', v_x);
   end if;
-  v_filas := v_filas || case when current_setting('mx_cpa.ya', true) = '4'
-    then 'ok: la facturación de la app ya tenía este arreglo (o la c11-emision.sql de hoy): sus cuatro funciones se volvieron a poner igual, y nada guardado se tocó'
-    else 'ok: la facturación de la app estaba como la dejó su archivo del 12-nov: cambiaron cuatro de sus funciones (lo que no es un dato, el «Milestone» y el detector del español); ninguna tabla, vista ni permiso'
+  v_filas := v_filas || case current_setting('mx_cpa.ya', true)
+    when 'ya' then 'ok: la facturación de la app ya tenía este arreglo (o la c11-emision.sql de hoy): sus cuatro funciones se volvieron a poner igual, y nada guardado se tocó'
+    when 'primera' then 'ok: la facturación de la app tenía la primera versión de este arreglo (sin sus retoques): cambiaron dos de sus funciones (el aviso del español mira la unidad de la línea y el nombre de la obra, y el detector ve lo que se escribe a mano); ninguna tabla, vista ni permiso'
+    else 'ok: la facturación de la app estaba como la dejó su archivo del 12-nov: cambiaron cuatro de sus funciones (lo que no es un dato, el «Milestone», el detector del español, la unidad de la línea y el nombre de la obra); ninguna tabla, vista ni permiso'
     end;
   -- EL DETECTOR, con las frases con que la app escribe los hitos, y con las de la casa en inglés
   select count(*) filter (where not public.fn_emision_parece_espanol(t)) into v_n
     from unnest(array['Pago único al completar', 'Pago unico al completar', 'Milestone 1 — 20% movilización', 'Milestone 2 de 4 — 40%',
-                      'Al pasar la inspección final', 'Saldo del alcance base', 'Fase 2 completa', 'Al completar']) t;
+                      'Al pasar la inspección final', 'Saldo del alcance base', 'Fase 2 completa', 'Al completar',
+                      'Instalar 3 tomacorrientes', 'Medidor nuevo', 'Reparación de luces', 'Milestone 3 — 3% rough y trim', 'horas',
+                      'piezas', 'Taller Tres']) t;
   select count(*) filter (where public.fn_emision_parece_espanol(t)) into v_m
     from unnest(array['Single payment on completion', 'Milestone 1 — 20% mobilization', 'Milestone 2 of 4 — 40%',
                       'On passing the final inspection', 'Balance of the base scope', 'Phase 2 complete',
                       'Supervision and review fee for the permit', 'Please include the invoice number with your payment.',
                       'By bank transfer (ACH or wire): please call us to confirm our bank details before sending; we never change them by email.',
                       'Billed per the signed proposal and any approved change orders. Questions about this invoice: call us or reply to this email.',
-                      'Progress billing — 30% of contract amount ($50,000.00)']) t;
+                      'Progress billing — 30% of contract amount ($50,000.00)', 'Install 3 receptacles', 'New meter base',
+                      'Milestone 3 — 3% rough and trim', 'hr', 'ea', '1/2 in EMT conduit, 3/4" dia', 'Building Y and Z']) t;
   if v_n > 0 or v_m > 0 then
     raise exception using errcode = 'MX000',
       message = format('El arreglo de las facturas NO se aplicó, no se tocó nada: el detector del español no contestó lo que debía (%s en '
                        'español que no vio, %s en inglés que confundió).', v_n, v_m);
   end if;
-  v_filas := v_filas || 'ok: el aviso del español ya ve «Pago único al completar», «Milestone 1 — 20% movilización» y «Milestone 2 de 4 — 40%» (antes no), y no confunde las frases en inglés de la casa (los «How to pay» y los términos de la guía, «Progress billing…»)'::text;
+  v_filas := v_filas || 'ok: el aviso del español ya ve «Pago único al completar», «Milestone 1 — 20% movilización», «Milestone 2 de 4 — 40%», «Instalar 3 tomacorrientes», «Medidor nuevo», «rough y trim» y las unidades «horas» y «piezas» (antes no), y no confunde las frases en inglés de la casa (los «How to pay» y los términos de la guía, «Progress billing…», «hr», «ea»)'::text;
   select * into cfg from public.emision_config where id = 1;
   v_x := concat_ws(' y ', case when public.fn_emision_parece_espanol(cfg.como_pagar) then 'tu «How to pay»' end,
                           case when public.fn_emision_parece_espanol(cfg.terminos_texto) then 'tus términos' end);
@@ -773,6 +847,16 @@ begin
                 case when v_m = 0 then ''
                      when v_m = 1 then '. Una lo tiene en el nombre del cliente: su factura frenará hasta que se lo pongas en la obra'
                      else format('. %s lo tienen en el nombre del cliente: sus facturas frenarán hasta que se lo pongas en la obra', v_m) end) end;
+  -- LAS OBRAS CON EL NOMBRE EN ESPAÑOL (solo se leen: ninguna cambia). Su nombre sale en la factura y en el correo; el borrador
+  -- lo dirá con un aviso que no frena. Las que se pueden facturar (no las terminadas ni las no aprobadas), y hasta tres de ejemplo
+  select count(*), string_agg('«' || x.nombre || '»', ', ' order by x.nombre) filter (where x.k <= 3) into v_n, v_x
+    from (select p.nombre, row_number() over (order by p.nombre) as k
+            from public.proyectos p
+           where p.estado not in ('completado', 'no_aprobado') and public.fn_emision_parece_espanol(p.nombre)) x;
+  v_filas := v_filas || case when v_n = 0
+    then 'ok: ninguna obra abierta tiene el nombre en español; si una lo tiene algún día, su borrador lo dirá (sin frenar)'
+    else format('ok: %s con el nombre en español (%s%s): el nombre sale en la factura y en el correo, y su borrador lo dirá con un aviso que no frena (es un nombre propio: puede quedarse; no se cambió ninguna obra)',
+                case when v_n = 1 then '1 obra abierta' else v_n || ' obras abiertas' end, v_x, case when v_n > 3 then '…' else '' end) end;
   select count(*), count(*) filter (where btrim(coalesce(d.cliente->>'nombre', '')) ~* c_hueco) into v_n, v_m
     from public.emision_documentos d where d.estado = 'borrador';
   v_filas := v_filas || case when v_n = 0 then 'ok: no hay borradores de factura abiertos: nada que mirar'
@@ -784,7 +868,7 @@ begin
   begin
     begin
       insert into public.proyectos (id, tipo, nombre, estado, cliente, direccion)
-      values ('zz-arreglo-facturas-a', 'servicio', 'ZZ PRUEBA del arreglo', 'ejecucion', 'Por confirmar', 'Por confirmar');
+      values ('zz-arreglo-facturas-a', 'servicio', 'ZZ PRUEBA Oficina del arreglo', 'ejecucion', 'Por confirmar', 'Por confirmar');
       if v_ref then
         execute 'update public.proyectos set ref = ''Por definir'' where id = ''zz-arreglo-facturas-a''';
       end if;
@@ -803,7 +887,11 @@ begin
       case when not exists (select 1 from jsonb_array_elements(v_b->'avisos') x
                              where x->>'codigo' = 'en_espanol' and (x->>'frena')::boolean and x->>'texto' like '%«Milestone»%')
            then 'no avisó del español' end,
-      case when (v_b->'vista_previa')::text ~ 'Por (confirmar|definir)' then 'la vista previa lleva «Por confirmar»' end);
+      case when (v_b->'vista_previa')::text ~ 'Por (confirmar|definir)' then 'la vista previa lleva «Por confirmar»' end,
+      case when not exists (select 1 from jsonb_array_elements(v_b->'avisos') x
+                             where x->>'codigo' = 'obra_en_espanol' and not (x->>'frena')::boolean
+                               and x->>'texto' like '%«ZZ PRUEBA Oficina del arreglo»%')
+           then 'no avisó (sin frenar) del nombre de la obra' end);
     v_b := public.fn_emision_borrador(jsonb_build_object('documento', v_doc, 'descripcion', 'Single payment on completion',
                                                          'detalle', 'On completion of the work'));
     v_b := public.fn_emision_documento(v_doc);
@@ -812,6 +900,21 @@ begin
            then 'escrita en inglés siguió el aviso del español' end,
       case when v_b->'vista_previa'->'hito'->>'titulo' is distinct from 'Single payment on completion' or (v_b->'vista_previa')::text like '%Pago único%'
            then 'el «Milestone» no salió de la línea' end);
+    -- y una por horas, con la descripción en inglés y la unidad en español: el aviso nombra la unidad; con «hr», nada
+    v_b := public.fn_emision_borrador(jsonb_build_object('forma', 'tm', 'proyecto_id', 'zz-arreglo-facturas-a', 'lineas',
+             jsonb_build_array(jsonb_build_object('tipo', 'horas', 'descripcion', 'Electrical labor', 'cantidad', 8, 'unidad', 'horas',
+                                                  'precio', 95))));
+    v_doc := (v_b->'documento'->>'id')::uuid;
+    v_a := concat_ws(', ', nullif(v_a, ''),
+      case when not exists (select 1 from jsonb_array_elements(v_b->'avisos') x
+                             where x->>'codigo' = 'en_espanol' and (x->>'frena')::boolean and x->>'texto' like '%(la unidad «horas»)%')
+           then 'la unidad «horas» no avisó' end);
+    v_b := public.fn_emision_borrador(jsonb_build_object('documento', v_doc, 'lineas',
+             jsonb_build_array(jsonb_build_object('tipo', 'horas', 'descripcion', 'Electrical labor', 'cantidad', 8, 'unidad', 'hr',
+                                                  'precio', 95))));
+    v_a := concat_ws(', ', nullif(v_a, ''),
+      case when exists (select 1 from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'en_espanol')
+           then 'con «hr» siguió el aviso del español' end);
     raise exception using errcode = 'MXT05';
   exception
     when sqlstate 'MXT05' then null;
@@ -824,7 +927,7 @@ begin
   end if;
   v_filas := v_filas || case when v_semb is not null
     then format('ok: no se pudo probar con una obra de mentira (la base no dejó crearla: %s); lo demás está comprobado arriba', v_semb)
-    else 'ok: probado con una obra de mentira creada sin datos y un hito «Pago único al completar» (ya no queda nada de ella): el borrador frena por el nombre y por el español, y con la línea escrita en inglés la factura dice «Milestone: Single payment on completion»' end;
+    else 'ok: probado con una obra de mentira creada sin datos, con el nombre en español y un hito «Pago único al completar» (ya no queda nada de ella): el borrador frena por el nombre del cliente y por el español, avisa sin frenar del nombre de la obra, y con la línea escrita en inglés la factura dice «Milestone: Single payment on completion»; y una línea por horas en «horas» avisa de la unidad (con «hr», no)' end;
   -- nada de lo guardado cambió; y los cuadres de la facturación, como estaban
   if current_setting('mx_cpa.foto', true) is distinct from (
     select md5(concat_ws('|',
@@ -850,7 +953,7 @@ begin
   select count(*) into v_n from public.v_emision_control k where k.nivel = 'cuadre';
   v_filas := v_filas || case when v_x = '' then format('ok: los cuadres de la facturación, en verde (%s de %s), como estaban', v_n, v_n)
     else format('ok: los cuadres de la facturación, como estaban. OJO, no es de este arreglo y ya estaba así: en rojo el %s', v_x) end;
-  v_filas := v_filas || 'ok: listo. Lo que sigue: desplegar la función «facturas» nueva (index.ts y pdf.ts) y publicar la app; después, pegar docs/conta/c11-pruebas.sql (60 filas en true)'::text;
+  v_filas := v_filas || 'ok: listo. Lo que sigue: desplegar la función «facturas» nueva (index.ts y pdf.ts) y publicar la app; después, pegar docs/conta/c11-pruebas.sql (63 filas en true)'::text;
   perform set_config('mx_cpa.filas', array_to_string(v_filas, chr(10)), true);
 end $$;
 

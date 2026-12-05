@@ -9,7 +9,9 @@
         (de fábrica g16a desde el 14-nov: producción con la lista v305, y
         encima las capas de la 11c; antes, g12a) con
         f16-semilla.sql (un libro en uso de la apertura al 30-sep a HOY,
-        inventado) y c16-tablero.sql; <bd>_m, igual pero con «hoy» fingido
+        inventado; desde el 5-dic, HOY es fingido: el 15-nov-2026, el día
+        de la captura de siempre —HOY=AAAA-MM-DD lo cambia—, también en
+        <bd>_p) y c16-tablero.sql; <bd>_m, igual pero con «hoy» fingido
         en el 10-mar-2027 (la semilla lo sabe hacer: -v hoy=…), para ver las
         gráficas con varios meses de libro; <bd>_o, con «hoy» en el
         20-ene-2027 (el primer mes del año nuevo, ya sin QuickBooks: las
@@ -91,6 +93,11 @@ const { execFileSync } = require('child_process');
 
 const ARGS = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const BD = ARGS[0], PLANTILLA = ARGS[1] || 'g16a', BDM = BD + '_m', HOY_M = '2027-03-10', BDO = BD + '_o', HOY_O = '2027-01-20', BDP = BD + '_p';
+// (5-dic) «HOY» TAMBIÉN FINGIDO en la base de hoy y en la de producción: el día de la captura de siempre, el 15-nov-2026 (HOY=AAAA-MM-DD
+// lo cambia). Con el reloj de verdad la captura cambiaba de forma según el día en que se corriera (el 5-dic, el WIP aparte de los
+// resultados, «sin comparar» de los gastos y del mes pasado y los cambios del ajuste del WIP salían vacíos, y la pantalla se caía)
+const HOY_H = process.env.HOY || '2026-11-15';
+if (!/^\d{4}-\d{2}-\d{2}$/.test(HOY_H)) { console.error('HOY va como AAAA-MM-DD'); process.exit(2); }
 const SAGRADAS = ['g16a', 'g15a', 'g12a', 'g10a', 'g9a', 'g8a', 'f9fix', 'p1fab', 'c9perf', PLANTILLA];
 if (!BD || !/^[a-z][a-z0-9_]*$/.test(BD) || [BD, BDM, BDO, BDP].some(x => SAGRADAS.includes(x))) {
   console.error('uso: node pruebas/conta/f16-capturar.js <bd nueva> [plantilla=g16a]   (nunca una plantilla)'); process.exit(2);
@@ -115,6 +122,13 @@ const pegar = (bd, archivo) => execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR
 const sembrar = (bd, hoy) => execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', ...(hoy ? ['-v', 'hoy=' + hoy] : []), '-U', 'editor_sql', '-d', bd, '-f', path.join(__dirname, 'f16-semilla.sql'),
   ...(SEMILLA_NOM ? ['-f', SEMILLA_NOM] : [])], { env: ENV, stdio: ['ignore', 'pipe', 'pipe'] });
 const psql = (bd, sql) => execFileSync('psql', ['-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', '-U', 'editor_sql', '-d', bd, '-f', '-'], { env: ENV, input: sql, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 1 << 28 }).toString();
+// (5-dic) el reloj de una base, fingido ANTES de pegar nada (como f16-semilla.sql con «-v hoy», pero también hacia atrás): solo la hora
+// de AHORA cae ese día (cualquier otra fecha es la suya), y c2 vuelve a sellar sus huellas
+const fingir = (bd, dia) => psql(bd, `create or replace function public.fn_fecha_miami(t timestamptz) returns date language sql stable
+  set search_path = public, pg_temp as $b$
+    select case when t between now() - interval '6 hours' and now() + interval '6 hours'
+                then date '${dia}' else (t at time zone 'America/New_York')::date end $b$;
+select fn_libro_huellas_sellar('f16-capturar.js: el reloj del banco de pruebas en ${dia}') is not null;`);
 const dolar = s => { let t = 'q'; while (s.includes(`$${t}$`)) t += 'x'; return `$${t}$${s}$${t}$`; };
 // Una orden como la pantalla por PostgREST: quien (dueno | equipo), su nivel y la consulta (devuelve un jsonb). Un error vuelve
 // como {ERROR, message, detail, hint}. «previo»: lo que hace antes el SQL Editor en la misma transacción (con rollback no queda)
@@ -149,10 +163,11 @@ const sano = (r, que) => { if (!r || r.ERROR || r.ok !== true) throw new Error(`
 
 // ---------- 1. armar las cuatro bases (la de producción, sin semilla) ----------
 for (const [bd, hoy, semilla] of [[BD, null, true], [BDM, HOY_M, true], [BDO, HOY_O, true], [BDP, null, false]]) {
-  console.log(`armando ${bd} desde ${PLANTILLA}${hoy ? ` (hoy fingido: ${hoy})` : ''}${semilla ? '' : ' (sin semilla: producción al pegar c16)'}…`);
+  console.log(`armando ${bd} desde ${PLANTILLA} (hoy fingido: ${hoy || HOY_H})${semilla ? '' : ' (sin semilla: producción al pegar c16)'}…`);
   su(`drop database if exists ${bd}`);
   su(`create database ${bd} template ${PLANTILLA} owner editor_sql`);
   su(`grant create on database ${bd} to editor_sql`);
+  fingir(bd, hoy || HOY_H);
   // (11c) las capas del árbol de la Fase 11c, como las pega Edgar encima de la lista v305
   for (const f of CAPAS) pegar(bd, path.join(ROOT, f));
   if (semilla) sembrar(bd, hoy);

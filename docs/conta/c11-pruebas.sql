@@ -4,11 +4,12 @@
 --
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c11-emision.sql
 -- (el de ahora: el que trae la tabla emision_soltados, dice en cada
--- documento a cuál sustituyó y trae la revisión del 5-dic —en producción,
--- con el arreglo docs/conta/arreglos/2026-12-05-facturas-a.sql—; con uno
--- anterior este archivo para al empezar y lo dice), pegar este archivo
--- entero → Run. Sale la tabla _pruebas: 60 filas, todas con ok = true (las
--- que salen «omitida» dicen por qué y no son un fallo).
+-- documento a cuál sustituyó y trae la revisión del 5-dic con sus retoques
+-- —en producción, con el arreglo docs/conta/arreglos/2026-12-05-facturas-a.sql—;
+-- con uno anterior este archivo para al empezar con MX000 y dice que antes
+-- va el arreglo), pegar este archivo entero → Run. Sale la tabla _pruebas:
+-- 63 filas, todas con ok = true (las que salen «omitida» dicen por qué y no
+-- son un fallo).
 -- Si el editor se cansa antes del final, la corrida sigue en el servidor y
 -- se lee después en pruebas.c11_resultado (ver el final).
 -- En el banco de pruebas (Postgres 17 en el puerto 5433, con la cadena
@@ -237,6 +238,14 @@
 -- 60 EL «MILESTONE» DEL RECUADRO DE LA OBRA es la descripción de la línea
 --    del hito, no el título crudo de la ficha: escrita en inglés, el
 --    español no llega al cliente por ningún sitio;
+-- Y sus retoques (FALLAN también con la primera versión del 5-dic):
+-- 61 LA UNIDAD DE UNA LÍNEA T&M («horas», «piezas») entra en el aviso del
+--    español, que la nombra y dice qué poner en inglés;
+-- 62 EL NOMBRE DE LA OBRA, si parece español, se dice en el borrador con un
+--    aviso que NO frena (obra_en_espanol), y se emite igual;
+-- 63 EL DETECTOR ve lo que se escribe a mano (instalar, reparación,
+--    medidor, nuevo…), las unidades, los nombres de obra y «rough y trim»,
+--    y no sus versiones en inglés;
 -- Y el cierre:
 -- 41 el cierre del mes (c9) mira la facturación: las filas 172 y 173;
 -- 42 nada queda al deshacer (tampoco la revisión guardada del cierre del
@@ -261,8 +270,9 @@ set local lock_timeout = '500ms';
 -- (Estas pruebas son las del c11-emision.sql de ahora: el que trae la tabla
 -- emision_soltados, dice en cada documento a cuál sustituyó y, desde el
 -- 5-dic, no pasa a la factura lo que no es un dato ni el título crudo del
--- hito. Con uno anterior —o sin c11—, paran aquí, sin tocar nada, y dicen
--- qué pegar.)
+-- hito, y avisa de la unidad y del nombre de la obra en español. Con uno
+-- anterior —o sin c11—, paran aquí, sin tocar nada, y dicen qué pegar: en
+-- producción, antes va el arreglo 2026-12-05-facturas-a.sql.)
 do $$
 begin
   if to_regclass('public.emision_soltados') is null or to_regprocedure('public.fn_emision_pegado()') is null
@@ -274,7 +284,8 @@ begin
                         else 'es el de antes de su revisión del 12-nov' end || ').',
       hint    = 'Pega antes docs/conta/c11-emision.sql entero (encima del anterior: no pisa nada) y después vuelve a pegar este archivo.';
   end if;
-  -- (la revisión del 5-dic: el «Milestone» de la línea, lo que no es un dato, y el detector del español)
+  -- (la revisión del 5-dic: el «Milestone» de la línea, lo que no es un dato, y el detector del español; y sus retoques: la
+  -- unidad de la línea, el nombre de la obra y lo que se escribe a mano)
   if not exists (select 1 from pg_proc p
                   where p.oid = to_regprocedure('public.fn_emision_contenido(uuid,text,date,bigint)') and p.prosrc like '%c_hueco%')
      or not exists (select 1 from pg_proc p
@@ -282,7 +293,17 @@ begin
     raise exception using errcode = 'MX000',
       message = 'c11-pruebas NO se corrió, no se tocó nada: esta base tiene el c11-emision.sql de antes del 5-dic (el que deja pasar '
                 '«Por confirmar» y el título del hito en español a la factura).',
-      hint    = 'Pega antes docs/conta/arreglos/2026-12-05-facturas-a.sql (o docs/conta/c11-emision.sql entero) y después vuelve a pegar este archivo.';
+      hint    = 'Pega antes docs/conta/arreglos/2026-12-05-facturas-a.sql (en producción; o docs/conta/c11-emision.sql entero) y '
+                'después vuelve a pegar este archivo.';
+  end if;
+  if not exists (select 1 from pg_proc p
+                  where p.oid = to_regprocedure('public.fn_emision_revisar(uuid)') and p.prosrc like '%obra_en_espanol%')
+     or not exists (select 1 from pg_proc p
+                     where p.oid = to_regprocedure('public.fn_emision_parece_espanol(text)') and p.prosrc like '%tomacorriente%') then
+    raise exception using errcode = 'MX000',
+      message = 'c11-pruebas NO se corrió, no se tocó nada: esta base tiene la primera versión del c11-emision.sql del 5-dic, sin sus '
+                'retoques (la unidad de la línea y el nombre de la obra en el aviso del español).',
+      hint    = 'Pega antes docs/conta/c11-emision.sql entero (encima: no pisa nada) y después vuelve a pegar este archivo.';
   end if;
 end $$;
 
@@ -5570,6 +5591,127 @@ begin
     when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   insert into _pruebas values (60, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- Los retoques de esa revisión (5-dic, tras repasarla; FALLAN con la capa
+-- de su primera versión y con la de antes):
+-- 61. LA UNIDAD DE UNA LÍNEA T&M sale en la factura junto a la cantidad
+--     («8 horas», «2 piezas»: la columna Qty del PDF), y el aviso del
+--     español miraba la descripción y el detalle, no la unidad. Ahora la
+--     mira, la nombra y dice qué poner en inglés; con hr y ea, nada.
+do $$
+declare
+  v_obt text; v_b jsonb; v_doc uuid; a text; b text;
+  v_nom text := 'LA UNIDAD DE UNA LÍNEA T&M: sale en la factura junto a la cantidad («8 horas»); si parece español, el aviso del idioma '
+                'frena aunque las descripciones estén en inglés, la nombra y dice qué poner; con hr y ea, sin aviso';
+  v_esp text := 'con «horas» y «piezas» (las descripciones en inglés): el aviso frena, dice «las unidades «horas», «piezas»» y qué poner en '
+                'inglés; la vista previa las lleva | con «hr» y «ea»: sin aviso del idioma';
+begin
+  if pg_temp.c11_omitir(61, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c11_sembrar();
+    v_b := pg_temp.c11_borrador(jsonb_build_object('forma', 'tm', 'proyecto_id', 'c11-prueba-d', 'lineas', jsonb_build_array(
+             jsonb_build_object('tipo', 'horas', 'descripcion', 'Electrical labor', 'cantidad', 8, 'unidad', 'horas', 'precio', 95),
+             jsonb_build_object('tipo', 'material', 'descripcion', 'Breaker 20A', 'cantidad', 2, 'unidad', 'piezas', 'precio', 18.50))));
+    v_doc := (v_b->'documento'->>'id')::uuid;
+    a := case when exists (select 1 from jsonb_array_elements(v_b->'avisos') x
+                            where x->>'codigo' = 'en_espanol' and (x->>'frena')::boolean
+                              and x->>'texto' like 'Parece que hay texto en español (las unidades «horas», «piezas») %'
+                              and x->>'texto' like '%en inglés, hr, ea, ft, day o lot.')
+              then 'el aviso frena, dice «las unidades «horas», «piezas»» y qué poner en inglés'
+              else 'el aviso: ' || coalesce((select x->>'texto' from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'en_espanol'),
+                                            '(no sale)') end
+         || case when (select string_agg(x->>'unidad', ',' order by (x->>'n')::int)
+                         from jsonb_array_elements(v_b->'vista_previa'->'lineas') x) = 'horas,piezas'
+                 then '; la vista previa las lleva' else '; la vista previa: ' || left((v_b->'vista_previa'->'lineas')::text, 300) end;
+    v_b := pg_temp.c11_borrador(jsonb_build_object('documento', v_doc, 'lineas', jsonb_build_array(
+             jsonb_build_object('tipo', 'horas', 'descripcion', 'Electrical labor', 'cantidad', 8, 'unidad', 'hr', 'precio', 95),
+             jsonb_build_object('tipo', 'material', 'descripcion', 'Breaker 20A', 'cantidad', 2, 'unidad', 'ea', 'precio', 18.50))));
+    b := case when not exists (select 1 from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'en_espanol')
+              then 'sin aviso del idioma'
+              else 'CON aviso: ' || (select x->>'texto' from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'en_espanol') end;
+    v_obt := format('con «horas» y «piezas» (las descripciones en inglés): %s | con «hr» y «ea»: %s', a, b);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (61, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 62. EL NOMBRE DE LA OBRA sale en la factura (el recuadro Project) y en la
+--     primera frase del correo («… for <obra>»), y las obras se nombran en
+--     español. Es un nombre propio y puede quedarse así: si parece español,
+--     un aviso que NO frena (obra_en_espanol, como obra_cerrada o
+--     cliente_distinto) lo dice en el borrador, y se emite igual. Una obra
+--     con el nombre en inglés, sin ese aviso.
+do $$
+declare
+  v_obt text; v_b jsonb; v_doc uuid; v_r jsonb; a text; b text;
+  v_nom text := 'EL NOMBRE DE LA OBRA, que sale en la factura y en el correo: si parece español, el borrador lo dice con un aviso que no '
+                'frena (obra_en_espanol) y se emite igual; con el nombre en inglés, sin ese aviso';
+  v_esp text := 'la obra «C11 PRUEBA Oficina del centro»: el borrador avisa sin frenar (obra_en_espanol, con el nombre y dónde sale), se '
+                'puede emitir y se emite | la obra «C11 PRUEBA Uno»: sin ese aviso';
+begin
+  if pg_temp.c11_omitir(62, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c11_sembrar();
+    update proyectos set nombre = 'C11 PRUEBA Oficina del centro' where id = 'c11-prueba-d';
+    v_b := pg_temp.c11_borrador(jsonb_build_object('forma', 'tm', 'proyecto_id', 'c11-prueba-d', 'lineas', jsonb_build_array(
+             jsonb_build_object('tipo', 'horas', 'descripcion', 'Electrical labor', 'cantidad', 2, 'unidad', 'hr', 'precio', 95))));
+    v_doc := (v_b->'documento'->>'id')::uuid;
+    a := case when exists (select 1 from jsonb_array_elements(v_b->'avisos') x
+                            where x->>'codigo' = 'obra_en_espanol' and not (x->>'frena')::boolean
+                              and x->>'texto' like 'El nombre de la obra («C11 PRUEBA Oficina del centro») parece español%'
+                              and x->>'texto' like '%(Project)%' and x->>'texto' like '%«… for C11 PRUEBA Oficina del centro»%')
+              then 'el borrador avisa sin frenar (obra_en_espanol, con el nombre y dónde sale)'
+              else 'el borrador: ' || coalesce((v_b->'avisos')::text, '(sin avisos)') end
+         || case when (v_b->>'puede_emitir')::boolean then ', se puede emitir' else ', NO se puede emitir' end;
+    v_r := pg_temp.c11_emitir(v_doc);
+    a := a || case when v_r->>'estado' = 'emitida' then ' y se emite' else ' y al emitir: ' || coalesce(v_r::text, '(nada)') end;
+    v_b := pg_temp.c11_borrador(jsonb_build_object('forma', 'hito', 'hito_id', -1110000001));
+    b := case when not exists (select 1 from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'obra_en_espanol')
+              then 'sin ese aviso' else 'CON el aviso: ' || (v_b->'avisos')::text end;
+    v_obt := format('la obra «C11 PRUEBA Oficina del centro»: %s | la obra «%s»: %s', a,
+                    (select nombre from proyectos where id = 'c11-prueba-a'), b);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (62, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 63. EL DETECTOR, CON LO QUE SE ESCRIBE A MANO. Las frases de la app ya las
+--     veía (58); lo que Edgar escribe en T&M y en «Cambiar» («Instalar 3
+--     tomacorrientes», «Reparación de luces», «Medidor nuevo», «Hito 2 —
+--     40%»), las unidades («piezas», «pies»), los nombres de obra («Oficina
+--     ZZ», «Taller Tres») y la «y» suelta entre dos palabras («rough y
+--     trim») no. Ahora sí; y sus versiones en inglés, «dia» (diámetro) y una
+--     «Y» mayúscula de rótulo («Building Y and Z») siguen sin parecérselo.
+do $$
+declare
+  v_obt text; v_mal_es text; v_mal_en text; v_n_es int; v_n_en int;
+  v_nom text := 'EL DETECTOR, CON LO QUE SE ESCRIBE A MANO en T&M y en «Cambiar» (instalar, cambiar, reparación, hito, luces, medidor, '
+                'nuevo…), las unidades, los nombres de obra y la «y» suelta entre palabras («rough y trim»); y no confunde sus versiones en '
+                'inglés';
+  v_esp text := 'en español, las 14 dicen sí | en inglés, las 14 dicen no';
+begin
+  begin
+    select count(*), string_agg('«' || t || '»', ', ') filter (where not fn_emision_parece_espanol(t)) into v_n_es, v_mal_es
+      from unnest(array['Instalar 3 tomacorrientes', 'Cambiar breaker principal', 'Reparación de luces', 'Hito 2 — 40%', 'Medidor nuevo',
+                        'Luces del patio', 'Panel nuevo de 200 amperios', 'Milestone 3 — 3% rough y trim', 'Panel y breakers',
+                        'piezas', 'pies', 'unidades', 'Oficina ZZ', 'Taller Tres']) t;
+    select count(*), string_agg('«' || t || '»', ', ') filter (where fn_emision_parece_espanol(t)) into v_n_en, v_mal_en
+      from unnest(array['Install 3 receptacles', 'Replace main breaker', 'Light fixture repair', 'Milestone 2 — 40%', 'New meter base',
+                        'Patio lights', 'New 200A panel', 'Milestone 3 — 3% rough and trim', 'Panel and breakers',
+                        '1/2 in EMT conduit, 3/4" dia', 'hr', 'ea', 'ZZ Office', 'Building Y and Z']) t;
+    v_obt := format('en español, %s | en inglés, %s',
+                    case when v_mal_es is null then format('las %s dicen sí', v_n_es) else 'NO lo ve en ' || v_mal_es end,
+                    case when v_mal_en is null then format('las %s dicen no', v_n_en) else 'lo CONFUNDE en ' || v_mal_en end);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (63, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- ---------------------------------------------------------------------

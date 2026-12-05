@@ -67,8 +67,10 @@
 //          es dejarlo solo por cuenta de banco y el enlace lo acababa de
 //          crear p1 (todavía acepta tarjeta y no se imprimió en ningún
 //          sitio), se DESACTIVA por la función stripe (desactivar_enlace):
-//          no queda vivo un enlace con tarjeta. Uno que ya estaba (ya se
-//          restringió antes y puede estar en un PDF mandado) no se toca.
+//          no queda vivo un enlace con tarjeta. Uno que ya estaba (puede
+//          estar en un PDF mandado) no se toca, y el error dice que ya
+//          existía y que, si aceptaba tarjeta, se desactive en Cobros en
+//          línea (5-dic, retoques: no se sabe si se restringió alguna vez).
 //     Después sube el PDF al bucket privado «facturas» en
 //     <año>/<número>/<número>-<sha256 corto>.pdf (cada versión distinta,
 //     otro nombre: nada se pisa) y lo registra (fn_emision_pdf: ruta,
@@ -107,7 +109,8 @@
 //     secretos faltan (sin valores). Sin FACTURAS_REMITENTE, sin sesión lo
 //     avisa (avisos: el correo sale del de la empresa, que no se puede
 //     mirar sin la sesión); con la sesión del dueño (aal2) lee los Ajustes
-//     de hoy y, si no hay quién mande el correo, lo pone en «falta».
+//     de hoy y, si no hay quién mande el correo, lo pone en «falta». Un JWT
+//     que no es una sesión (la llave anon: role anon) cuenta como sin sesión.
 //   Todo lo de la base va por la API (PostgREST y Storage) CON LA SESIÓN DE
 //   EDGAR: nunca como service_role ni directo a la base. Las funciones de
 //   c11 son SECURITY INVOKER con es_dueno() por dentro; Storage, con las
@@ -147,7 +150,7 @@ function env(k: string): string {
   return typeof v === "string" ? v : "";
 }
 
-const VERSION = "facturas 2026-12-05.1";
+const VERSION = "facturas 2026-12-05.2";
 const STRIPE_VERSION = "2026-09-30.endive"; // la misma que la función stripe
 const SITIO_DE_FABRICA = "https://edgararboleya-rgb.github.io/max-power-panel/";
 const MAX_CUERPO = 100_000;
@@ -369,7 +372,10 @@ async function enlaceAch(c: Conf, jwt: string, documento: string, numero: string
   } catch (err) {
     // (5-dic, paquete A de C-P3) p1 crea el enlace con [us_bank_account, card]: si se acaba de crear y no se pudo dejar solo por
     // cuenta de banco, se desactiva (por p1, con la función stripe) para que no quede vivo uno que acepta tarjeta. Uno que ya
-    // estaba (r.nuevo no es true: ya se restringió antes y puede estar en un PDF mandado) no se toca.
+    // estaba (r.nuevo no es true) no se toca: puede estar en un PDF mandado.
+    // (5-dic, retoques) …pero no se sabe si aquel se limitó alguna vez (uno hecho con «Crear enlace» en Cobros en línea, o por el
+    // barrido de p1, acepta tarjeta hasta que esta función lo restringe): el error lo dice y dice qué hacer. No se le pregunta a
+    // Stripe (sería otra llamada que también puede fallar) ni se toca la función stripe.
     if (err instanceof Fallo && /^STRIPE_/.test(err.codigo) && r.nuevo === true) {
       let baja: string;
       try {
@@ -379,6 +385,10 @@ async function enlaceAch(c: Conf, jwt: string, documento: string, numero: string
         baja = `OJO: el enlace que se acababa de crear acepta también tarjeta y NO se pudo desactivar (${mensajeDe(e2).slice(0, 160)}): desactívalo en Cobros en línea.`;
       }
       throw new Fallo(err.estado, `${err.message} ${baja}`, err.codigo, err.datos, err.pista);
+    }
+    if (err instanceof Fallo && /^STRIPE_/.test(err.codigo)) {
+      throw new Fallo(err.estado, `${err.message} El enlace ya existía (no se creó ahora) y no se tocó: si este enlace aceptaba tarjeta, desactívalo en Cobros en línea.`,
+        err.codigo, err.datos, err.pista);
     }
     throw err;
   }
@@ -625,7 +635,9 @@ async function salud(c: Conf, req: Request): Promise<Json> {
   if (c.remitente) {
     remitente = remitenteSecreto(c.remitente) ? "FACTURAS_REMITENTE (puesto)" : "FACTURAS_REMITENTE (no vale)";
     if (!remitenteSecreto(c.remitente)) falta.push(FACTURAS_REMITENTE_MAL);
-  } else if (!jwt || jwt.split(".").length !== 3 || !c.url || !c.apikey) {
+  } else if (!jwt || jwt.split(".").length !== 3 || cargaJwt(jwt)?.role !== "authenticated" || !c.url || !c.apikey) {
+    // (5-dic, retoques) un JWT que no es una sesión —la llave anon clásica, role anon, que supabase-js manda sin sesión— va por
+    // aquí: antes tomaba el camino de la sesión y decía «no se pudo mirar (La sesión no vale o venció…)»
     remitente = "el correo de la empresa (Ajustes): sin tu sesión no se puede mirar";
     avisos.push("Sin FACTURAS_REMITENTE, el correo sale desde el correo de la empresa (Facturas → Ajustes), que tiene que ser de tu dominio verificado en Resend (el mismo del cartero). Con tu sesión (el botón «Comprobar» de Facturas → Ajustes) se mira si está puesto.");
   } else {

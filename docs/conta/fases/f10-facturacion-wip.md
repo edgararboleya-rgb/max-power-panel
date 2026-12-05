@@ -182,11 +182,96 @@ falso por dos cosas que el banco no tenía: el índice único de `facturas` por
 hito que cuenta las anuladas, y el candado de Supabase que no deja borrar
 directo en Storage. El banco las trae ahora
 (`pruebas/conta/06-produccion-facturas.sql`); c11 se arregló y se revisó en
-contra, y hoy **c11-pruebas tiene 57 pruebas**, que pasan con eso puesto y
-sin ello. La corrida pone un tope de medio segundo a cualquier espera (no
+contra, y c11-pruebas pasó a 57 pruebas, que pasan con eso puesto y sin
+ello (63 desde la revisión del 5-dic, más abajo). La corrida pone un tope de medio segundo a cualquier espera (no
 deja esperando a la app) y no crea índices en las tablas de la app.
 
+### La revisión del 5-dic (paquete A de C-P3, con sus retoques)
+La auditoría del 5-dic armó facturas de prueba, con datos inventados, como
+saldrían el 2 de enero. Lo que encontró, y cómo quedó:
+- **Quién manda el correo.** El remitente sale de los **Ajustes de hoy**
+  (`emision_config`): el nombre de la empresa **entre comillas** y su correo
+  (`"ZZ Power, Inc." <facturas@…>`), y el cliente contesta a ese correo
+  (`reply_to`). Antes salía el congelado al emitir: una factura emitida sin
+  correo no se podía mandar nunca, aunque el correo se pusiera después. Un
+  secreto **opcional**, `FACTURAS_REMITENTE` (`Nombre <correo@dominio>`; una
+  coma en el nombre vale, sale entre comillas), lo fija para todas; si no
+  tiene esa forma, la función da CONFIG y «salud» lo pone en «falta». El
+  correo tiene que ser del **dominio verificado en Resend** (el del cartero):
+  con un Gmail no sale. Debajo del correo, en Ajustes, lo dice.
+- **«salud» por GET y «Comprobar».** La función contesta también
+  `GET …/functions/v1/facturas?accion=salud` (desde el navegador), con
+  `remitente` y `avisos`. En Facturas → Ajustes, **«Comprobar»** pregunta a
+  las dos funciones (facturas y stripe, con la sesión del dueño) si el correo
+  y el pago en línea pueden salir, y dice qué falta; no manda ni cobra nada,
+  y dice lo que no puede ver (el dominio en Resend, ACH activo en Stripe). Sin
+  sesión, «salud» solo avisa; **un JWT que no es una sesión** (la llave anon
+  clásica, `role: anon`) cuenta como sin sesión (retoque).
+- **«Mandar sin enlace de pago».** Si al mandar falla el enlace de pago
+  (STRIPE_…, ENLACE), la pantalla ofrece mandar el correo sin él, con el PDF y
+  el «How to pay». **Sale con lo que el formulario tiene en ese momento**
+  (retoque: si Edgar corrigió el «Para» o el asunto después del error, va lo
+  nuevo) y pasa por las **mismas comprobaciones que «Mandar»** (lo
+  obligatorio y el español del asunto y del mensaje): es el mismo envío del
+  formulario, con `sin_enlace`. Antes solo se ofrecía hacer el PDF sin enlace,
+  y «Mandar» volvía a pedirlo y a fallar (un bucle).
+- **STRIPE_CONFIG**: si la función stripe no está desplegada (404) o le falta
+  su configuración, el error es del enlace (la factura se hace y se manda sin
+  él), no un CONFIG de esta función.
+- **El enlace que no se deja solo por cuenta de banco (M4).** p1 crea el
+  enlace aceptando también tarjeta; esta función lo restringe a ACH antes de
+  imprimirlo. Si Stripe no deja y el enlace **se acababa de crear**, se
+  desactiva (por la función stripe) y el error lo dice; si no se pudo
+  desactivar, dice que se haga en Cobros en línea. Uno que **ya existía** no
+  se toca (puede estar en un correo mandado), y el error dice que ya existía
+  y que, **si aceptaba tarjeta, se desactive en Cobros en línea** (retoque).
+  La función stripe no se tocó.
+- **El «Milestone» del recuadro de la obra** es la **descripción de la línea
+  del hito** (la que se deja en inglés en el borrador), no el título de la
+  ficha, que la app escribe en español («Milestone: Pago único al
+  completar»). El PDF lo toma de la línea también con un contenido congelado
+  antes de esta revisión.
+- **«Por confirmar» no es un nombre.** Lo que no es un dato (la lista de
+  `app.js`: «Por confirmar», «Por definir», «TBD», «pendiente», «N/A»…)
+  cuenta como vacío: no llega a la factura (ni el cliente, ni la dirección,
+  ni la referencia de la obra) y, sin un nombre de verdad, el borrador frena
+  (`falta_cliente`). El botón **«Tomar el de la obra»** vuelve a tomar a quién
+  se factura de la obra, cuando ya se corrigió allí.
+- **Los avisos del español.** El detector (`fn_emision_parece_espanol`) ve
+  las frases con que la app escribe los hitos («Pago único al completar»,
+  «20% movilización», «2 de 4»…) y, con los retoques, lo que se escribe a
+  mano en una factura por horas o en «Cambiar» (instalar, cambiar,
+  reparación, hito, luces, medidor, nuevo…), las unidades y la «y» suelta
+  entre dos palabras («rough y trim»); ninguna de las 140 frases en inglés de
+  la casa le parece español. El aviso del borrador (`en_espanol`, frena hasta
+  confirmarlo con la casilla «Lo mando así aunque parezca español (el cliente
+  lo verá tal cual)») mira las líneas, **sus unidades** («8 horas»: la
+  pantalla propone hr, ea, ft, lf, day, lot, ls), las notas, el «How to pay» y
+  los términos, y dice si la línea del hito sale también como «Milestone».
+  Al mandar, la pantalla mira también el asunto y el mensaje del correo.
+- **El nombre de la obra** sale en la factura (Project) y en la primera
+  frase del correo («… for <obra>»), y las obras se nombran en español. Es un
+  nombre propio: si parece español, un aviso que **no frena**
+  (`obra_en_espanol`, en amarillo, como «la obra está terminada») lo dice en
+  el borrador; puede quedarse así.
+- **En el teléfono**: al abrir un borrador la pantalla baja hasta él; en
+  Ajustes, un dato por renglón, «· obligatorio» y una pista en los que se
+  suelen poner mal.
+
+En la base son cuatro funciones de c11 (`fn_emision_destinatario`,
+`fn_emision_contenido`, `fn_emision_revisar` y `fn_emision_parece_espanol`),
+sin tablas, vistas, permisos ni SECURITY DEFINER nuevos; en producción van
+con el arreglo `docs/conta/arreglos/2026-12-05-facturas-a.sql` (desde la c11
+del 12-nov; se puede pegar dos veces). La función «facturas» es la
+**versión 2** («facturas 2026-12-05.2», PDF «facturas-pdf 2026-12-05.1»):
+hay que desplegarla. **c11-pruebas tiene ahora 63 pruebas** (de la 58 a la 63,
+lo de esta revisión; fallan con la c11 de antes).
+
 ### Lo que queda dicho y no hecho
+- **El nombre de la obra en inglés** para la factura (uno aparte del de la
+  app) no existe: hoy el aviso lo dice y Edgar decide.
+- **«Comprobar» no ve** si el dominio está verificado en Resend ni si ACH está
+  activo en Stripe: lo dice en pantalla, y lo prueba el ensayo.
 - **Volver a facturar un hito anulado ANTES del corte**: no hay camino. El 🧾
   de QuickBooks lo ve facturado (su candado no mira si la factura está
   anulada, y está el índice) y la app no emite antes del corte. Si hiciera
@@ -225,3 +310,19 @@ deja esperando a la app) y no crea índices en las tablas de la app.
 5. Decidir desde qué mes lo exige el cierre (de fábrica, el mes en que se
    pega) y confirmar el método con el CPA.
 6. Probar la emisión antes del corte **solo con una obra de prueba**.
+
+**La revisión del 5-dic** (paquete A de C-P3), en este orden:
+1. En el SQL Editor, pegar `docs/conta/arreglos/2026-12-05-facturas-a.sql`
+   entero, en un solo mensaje (Run). Todas las filas empiezan por «ok:»; si
+   algo no cuadra, sale un error MX000 que dice qué pasa y no queda nada
+   hecho. Se puede pegar dos veces, y antes o después de los otros arreglos de
+   diciembre.
+2. Desplegar la función «facturas» nueva (`index.ts` y `pdf.ts`; Verify JWT
+   apagado, como siempre). No pide ningún secreto nuevo obligatorio
+   (`FACTURAS_REMITENTE` es opcional).
+3. Publicar la app (`js/conta.js` y `css/conta.css`).
+4. Pegar `docs/conta/c11-pruebas.sql`: **63 filas en true**. Con la c11 de
+   antes del arreglo para al empezar con MX000 y dice que antes va el
+   arreglo; no toca nada.
+5. Facturas → Ajustes → **«Comprobar»**: dice quién manda el correo y qué
+   falta para el correo y el pago en línea.

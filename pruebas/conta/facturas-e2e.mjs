@@ -40,7 +40,12 @@
        por cuenta de banco se desactiva (y uno que ya estaba, no); mandarla
        sin enlace; la función stripe sin desplegar es STRIPE_CONFIG; y el
        «Milestone» del PDF es la línea del hito en inglés, también con un
-       contenido congelado por la c11 de antes.
+       contenido congelado por la c11 de antes. Y sus retoques (F41b y
+       F44d, y la F44c más estricta): salud con la llave anon (un JWT que no
+       es una sesión) va por el camino de sin sesión; un enlace que ya
+       existía y no se pudo limitar a cuenta de banco no se toca, pero el
+       error lo dice («si este enlace aceptaba tarjeta, desactívalo en Cobros
+       en línea»).
    Al final deja los PDF y sus páginas en PNG (pdftoppm) en FOTOS_DIR (o en
    el temporal del sistema) para mirarlos.
 
@@ -349,7 +354,8 @@ const hijos = [];
   q(`insert into hitos (id, proyecto_id, titulo, condicion, monto, estado, orden, es_deposito) overriding system value values
        (-1010100005, 'u10-prueba-c', 'C11 PRUEBA Panel upgrade', null, 640.00, 'pendiente', 1, false),
        (-1010100006, 'u10-prueba-c', 'C11 PRUEBA Service call', null, 185.00, 'pendiente', 2, false),
-       (-1010100007, 'u10-prueba-c', 'Pago único al completar', 'Al completar el trabajo', 500.00, 'pendiente', 3, false)`);
+       (-1010100007, 'u10-prueba-c', 'Pago único al completar', 'Al completar el trabajo', 500.00, 'pendiente', 3, false),
+       (-1010100008, 'u10-prueba-c', 'C11 PRUEBA Trip charge', null, 95.00, 'pendiente', 4, false)`);
   await comoEdgar(`select fn_emision_config(${literal({ corte: HOY, empresa: { nombre: 'ZZ Electric C11 PRUEBA, Inc.', licencia: 'ZZ-0000', direccion: '100 ZZ Test Ave, Testville, FL 00000', telefono: '(000) 000-0000', correo: 'billing@c11-pruebas.invalid', web: 'c11-pruebas.invalid' }, como_pagar: 'Check payable to ZZ Electric C11 PRUEBA, Inc. Please write the invoice number on the check.' })});`);
   await comoEdgar(`select fn_emision_obra('{"proyecto_id":"u10-prueba-a","retencion_pct":10}');`);
 
@@ -533,7 +539,7 @@ const hijos = [];
   // ---- «salud» desde el navegador, y quién mandaría el correo ----
   r = await llamarGet('?accion=salud');
   ok('F40 salud también por GET (…/functions/v1/facturas?accion=salud, desde el navegador): 200, la versión de hoy, FACTURAS_REMITENTE «puesto» sin enseñarlo, nada que falte; CORS deja GET',
-    r.estado === 200 && r.j.ok === true && r.j.version === 'facturas 2026-12-05.1' && r.j.remitente === 'FACTURAS_REMITENTE (puesto)' && Array.isArray(r.j.falta) && r.j.falta.length === 0 && /GET/.test(r.cors) &&
+    r.estado === 200 && r.j.ok === true && r.j.version === 'facturas 2026-12-05.2' && r.j.remitente === 'FACTURAS_REMITENTE (puesto)' && Array.isArray(r.j.falta) && r.j.falta.length === 0 && /GET/.test(r.cors) &&
     !JSON.stringify(r.j).includes('billing@c11-pruebas.invalid'), r);
   delete process.env.FACTURAS_REMITENTE;
   const sinSesion = await llamarGet('?accion=salud');
@@ -544,6 +550,15 @@ const hijos = [];
     (sinSesion.j.falta || []).length === 0 && (sinSesion.j.avisos || []).some((a) => /Sin FACTURAS_REMITENTE/.test(a)) && /sin tu sesión no se puede mirar/.test(sinSesion.j.remitente || '') &&
     conSesion.j.remitente === 'el correo de la empresa (Ajustes): "ZZ Electric C11 PRUEBA, Inc." <billing@c11-pruebas.invalid>' && (conSesion.j.falta || []).length === 0 &&
     vacia.j.remitente === 'ninguno' && (vacia.j.falta || []).some((f) => /quién manda el correo/.test(f)), { sinSesion: sinSesion.j, conSesion: conSesion.j, vacia: vacia.j });
+  // (5-dic, retoques) la llave anon clásica ES un JWT (role anon), y la manda supabase-js sin sesión: no es una sesión
+  const anon = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ iss: 'supabase', ref: 'zz-c11-pruebas', role: 'anon', iat: 1700000000, exp: 4102444800 })}.firma`;
+  const nAuth = gw.llamadas.filter((x) => x === 'GET /auth/v1/user').length;
+  const anonGet = await llamarGet('?accion=salud', anon);
+  const anonPost = await llamar({ accion: 'salud' }, { tok: anon });
+  ok('F41b salud con la llave anon (un JWT que no es una sesión: role anon) toma el camino de sin sesión: el aviso de siempre, sin «no se pudo mirar (La sesión no vale…)», y sin preguntarle a Auth; por GET y por POST',
+    [anonGet, anonPost].every((x) => x.estado === 200 && /sin tu sesión no se puede mirar/.test(x.j.remitente || '') && (x.j.avisos || []).some((a) => /Sin FACTURAS_REMITENTE/.test(a)) &&
+      !/no se pudo mirar/.test(JSON.stringify(x.j)) && (x.j.falta || []).length === 0) && gw.llamadas.filter((x) => x === 'GET /auth/v1/user').length === nAuth,
+    { anonGet: anonGet.j, anonPost: anonPost.j });
   // ---- una factura emitida SIN el correo de la empresa: con el correo puesto DESPUÉS, sale (antes: CONFIG para siempre — H06) ----
   const bX = await borrador({ forma: 'hito', hito_id: -1010100005 });
   const eX = await emitir(bX.documento.id);
@@ -595,9 +610,24 @@ const hijos = [];
   const plY2 = q(`select plink from stripe_enlaces where factura_id = ${eY.factura_id} and estado = 'activo'`);
   portero.falla = { estado: 500, cuerpo: { error: { type: 'api_error', message: 'Stripe simulado: caído a propósito' } } };
   const r44c = await llamar({ accion: 'pdf', documento: bY.documento.id });
-  ok('F44c uno que YA estaba (restringido antes; puede estar en un PDF mandado) no se toca si Stripe falla al volver a restringirlo: STRIPE_CAIDO y sigue activo, solo por cuenta de banco',
-    r.estado === 200 && r.j.enlace && r44c.estado === 502 && r44c.j.codigo === 'STRIPE_CAIDO' && !/desactivado/.test(r44c.j.error || '') && !!plY2 &&
+  ok('F44c uno que YA estaba (restringido antes; puede estar en un PDF mandado) no se toca si Stripe falla al volver a restringirlo: STRIPE_CAIDO y sigue activo, solo por cuenta de banco; el error dice que ya existía',
+    r.estado === 200 && r.j.enlace && r44c.estado === 502 && r44c.j.codigo === 'STRIPE_CAIDO' && !/desactivado/.test(r44c.j.error || '') && /ya existía/.test(r44c.j.error || '') && !!plY2 &&
     q(`select estado from stripe_enlaces where plink = '${plY2}'`) === 'activo' && sim.estado.links.get(plY2).active !== false && JSON.stringify(sim.estado.links.get(plY2).payment_method_types) === '["us_bank_account"]', { r: r.j, r44c: r44c.j });
+  // (5-dic, retoques) uno que YA existía y nunca se limitó a cuenta de banco (lo hizo «Crear enlace» en Cobros en línea, o el
+  // barrido de p1): si Stripe no deja restringirlo, no se toca —puede estar en un correo—, pero el error lo dice y dice qué hacer
+  const bV = await borrador({ forma: 'hito', hito_id: -1010100008 });
+  const eV = await emitir(bV.documento.id);
+  const rCrear = await fetch(`http://127.0.0.1:${P_GW}/functions/v1/stripe`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt(UID)}` }, body: JSON.stringify({ accion: 'crear_enlace', factura_id: eV.factura_id, con_retencion: false }) });
+  const jCrear = await rCrear.json().catch(() => ({}));
+  const plV = q(`select plink from stripe_enlaces where factura_id = ${eV.factura_id} and estado = 'activo'`);
+  const tiposAntes = plV && sim.estado.links.get(plV) ? JSON.stringify(sim.estado.links.get(plV).payment_method_types) : '';
+  portero.falla = { estado: 400, cuerpo: { error: { type: 'invalid_request_error', message: 'Received unknown parameter: payment_method_types', param: 'payment_method_types' } } };
+  r = await llamar({ accion: 'pdf', documento: bV.documento.id });
+  ok('F44d uno que YA existía y acepta tarjeta (hecho antes, sin limitar): si Stripe no deja dejarlo solo por cuenta de banco, no se toca (sigue activo) pero el error lo dice: «si este enlace aceptaba tarjeta, desactívalo en Cobros en línea»; ningún PDF',
+    rCrear.ok && jCrear.nuevo === true && !!plV && /card/.test(tiposAntes) && r.estado === 502 && r.j.codigo === 'STRIPE_ACH' &&
+    /ya existía/.test(r.j.error || '') && /si este enlace aceptaba tarjeta, desactívalo en Cobros en línea/.test(r.j.error || '') && !/quedó desactivado/.test(r.j.error || '') &&
+    q(`select estado from stripe_enlaces where plink = '${plV}'`) === 'activo' && sim.estado.links.get(plV).active !== false && (await documento(bV.documento.id)).pdfs.length === 0,
+    { jCrear, plV, tiposAntes, r: r.j });
   // ---- la función stripe sin desplegar: STRIPE_CONFIG (es del enlace: la factura se hace y se manda sin él) ----
   gw.sinStripe = true;
   r = await llamar({ accion: 'enviar', documento: bY.documento.id });

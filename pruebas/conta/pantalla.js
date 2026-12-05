@@ -1867,7 +1867,7 @@ const fRetDe = p => F.retObra[p] != null ? { pct: F.retObra[p], origen: 'obra' }
 const F_HUECO = /^(por confirmar|por definir|por decidir|tbd|tbc|tba|pendiente|pending|to be (confirmed|determined|decided|announced)|n\/a|na|none|unknown|-+|\?+|\[[^\]]*\]|<[^>]*>|_{3,}|\.{3,}|x{3,})$/i;
 const fSinHuecos = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v && !F_HUECO.test(String(v).trim())));
 const fDest = p => { const o = fObra(p); return { a_contratista: !!o.a_contratista, cliente: fSinHuecos({ nombre: o.cliente, atencion: o.a_contratista ? o.atencion : undefined, direccion: o.a_contratista ? undefined : o.direccion, correo: o.correo }) }; };
-const fPareceEsp = t => !!t && /[ñ¿¡áéíóú]|\b(de la|del|los|las|obra|materiales|trabajo|factura|mano de obra)\b/i.test(t);
+const fPareceEsp = t => !!t && /[ñ¿¡áéíóú]|\b(de la|del|los|las|obra|materiales|trabajo|factura|mano de obra|piezas)\b/i.test(t);
 // fn_emision_numero con fn_emision_formato: MXP-2026-0001 (las facturas) y MXP-R-2026-0001 (las facturas de la retención)
 const fNumero = (serie, anio, sec) => `MXP-${serie === 'retenciones' ? 'R-' : ''}${anio}-${sec >= 1000 ? sec : String(sec).padStart(4, '0')}`;
 const fTomado = num => F.fuera.some(x => x.num === num) || F.docs.some(d => d.numero === num && d.factura_id);
@@ -1895,6 +1895,8 @@ function fAvisos(d) {
   if (!String((d.cliente || {}).nombre || '').trim()) av('falta_cliente', true, 'Falta a quién se le factura (el nombre del cliente o del contratista): ponlo en el borrador o en la obra.');
   else if (F_HUECO.test(String(d.cliente.nombre).trim())) av('falta_cliente', true, `A quién se le factura dice «${String(d.cliente.nombre).trim()}», y eso no es un nombre: ponlo en la obra y toca «Tomar el de la obra», o escríbelo en el borrador (Cambiar).`);
   if (o.estado === 'completado') av('obra_cerrada', false, `La obra «${o.obra}» está terminada: se puede facturar igual; solo mira que sea lo que quieres.`);
+  // (5-dic, retoques) el nombre de la obra en español: lo lee el cliente (Project y el correo); no frena
+  if (fPareceEsp(o.obra)) av('obra_en_espanol', false, `El nombre de la obra («${o.obra}») parece español, y el cliente lo lee: sale en la factura (Project) y en la primera frase del correo («… for ${o.obra}»). Es un nombre propio y puede quedarse así; si prefieres que lo lea en inglés, cámbiale el nombre a la obra antes de emitir.`);
   if (!d.lineas.length || d.monto <= 0) av('sin_monto', true, 'El borrador no tiene líneas o suma cero: una factura tiene que sumar más de cero.');
   const fact = fFacturadoObra(d.proyecto_id);
   if (d.forma === 'hito') {
@@ -1923,9 +1925,11 @@ function fAvisos(d) {
   if (d.forma !== 'retencion' && d.a_contratista && !d.retencion_pct) av('contratista_sin_retencion', false, 'Es a un contratista y va sin retención: si él retiene un porcentaje, ponlo en la obra antes de emitir.');
   if (d.forma === 'hito' && d.es_deposito && d.retencion > 0) av('deposito_con_retencion', false, `Es el depósito y lleva retención (${fNum(d.retencion_pct)} %: se le retienen ${fUsd(d.retencion)} y paga ahora ${fUsd(d.a_pagar)}). Si del depósito no se retiene, pon en 0 la retención de este borrador.`);
   // (string_agg(distinct …): en orden alfabético)
-  const esp = [d.lineas.some(l => fPareceEsp(l.descripcion) || fPareceEsp(l.detalle)) ? 'una línea' : null, fPareceEsp(d.notas) ? 'las notas' : null,
-    fPareceEsp(cfg.como_pagar) ? 'el «How to pay»' : null, fPareceEsp(cfg.terminos_texto) ? 'los términos' : null].filter(Boolean).sort();
-  if (esp.length) av('en_espanol', true, `Parece que hay texto en español (${esp.join(', ')}) y lo que ve el cliente va en inglés: cámbialo, o confirma que está bien así.${d.forma === 'hito' && d.lineas.some(l => l.tipo === 'hito' && fPareceEsp(l.descripcion)) ? ' La descripción de la línea del hito sale también como «Milestone» en el recuadro de la obra.' : ''}`);
+  // (5-dic, retoques) la unidad de cada línea también (sale junto a la cantidad)
+  const unis = [...new Set(d.lineas.filter(l => fPareceEsp(l.unidad)).map(l => `«${String(l.unidad).trim()}»`))].sort();
+  const esp = [d.lineas.some(l => fPareceEsp(l.descripcion) || fPareceEsp(l.detalle)) ? 'una línea' : null, unis.length ? `${unis.length > 1 ? 'las unidades' : 'la unidad'} ${unis.join(', ')}` : null,
+    fPareceEsp(d.notas) ? 'las notas' : null, fPareceEsp(cfg.como_pagar) ? 'el «How to pay»' : null, fPareceEsp(cfg.terminos_texto) ? 'los términos' : null].filter(Boolean).sort();
+  if (esp.length) av('en_espanol', true, `Parece que hay texto en español (${esp.join(', ')}) y lo que ve el cliente va en inglés: cámbialo, o confirma que está bien así.${d.forma === 'hito' && d.lineas.some(l => l.tipo === 'hito' && fPareceEsp(l.descripcion)) ? ' La descripción de la línea del hito sale también como «Milestone» en el recuadro de la obra.' : ''}${unis.length ? ' La unidad sale junto a la cantidad («8 hr»): en inglés, hr, ea, ft, day o lot.' : ''}`);
   return v;
 }
 const fLineaJ = l => ({ n: l.n, ref: l.ref, tipo: l.tipo, precio: l.precioD / 10000, unidad: l.unidad, detalle: l.detalle, importe: l.importe / 100, cantidad: l.cantD / 10000, descripcion: l.descripcion });
@@ -2263,7 +2267,7 @@ const F_AVISO_ENLACE = 'El «How to pay» de esta factura habla de un enlace de 
 // Pide el dueño con aal2 (lo lee del JWT). F.fnFalla: la siguiente respuesta mala ({ estado, cuerpo }).
 function funcionFacturas(b, auth) {
   let aal = null; try { aal = JSON.parse(Buffer.from(String(auth).replace(/^Bearer /, '').split('.')[1], 'base64url').toString()).aal; } catch { /* sin sesión */ }
-  const V = { version: 'facturas 2026-12-05.1' };
+  const V = { version: 'facturas 2026-12-05.2' };
   // (5-dic) con la sesión del dueño dice quién mandaría el correo (el de los Ajustes; sin él, «ninguno» y lo pone en falta)
   if (b.accion === 'salud') {
     const correo = String((F.config.empresa || {}).correo || '').trim(), nombre = String((F.config.empresa || {}).nombre || '').trim();
@@ -2341,6 +2345,10 @@ const W_OB = {
 const W_INGRESO = { residencial: '4010', comercial: '4020', servicio: '4030' };
 const W_CNOM = { 1200: 'Costo y utilidad en exceso de facturación', 2400: 'Facturación en exceso de costo', 2410: 'Provisión por pérdida en contratos', 5950: 'Pérdida en contrato',
   4010: 'Contrato — residencial', 4020: 'Contrato — comercial', 4030: 'Servicio y T&M' };
+// (5-dic) EL DÍA DEL WIP, FINGIDO: la escena se escribió a mediados de noviembre (octubre terminado y noviembre en curso) y
+// la base de mentira miraba el reloj de verdad: desde el 1-dic, «Otro mes» veía noviembre terminado y fallaba. Lo que esta base
+// decide con «hoy» (qué mes toca, si un mes terminó, si una obra se puede revisar o el ajuste postear) lo decide con este día.
+const W_HOY = '2026-11-15';
 const W_MESES = [{ periodo: '2026-10', desde: '2026-10-01', hasta: '2026-10-31' }, { periodo: '2026-11', desde: '2026-11-01', hasta: '2026-11-30' }, { periodo: '2026-12', desde: '2026-12-01', hasta: '2026-12-31' }];
 const W = {};
 function wReset() {
@@ -2490,13 +2498,13 @@ function wEstado(periodo, plan) {
   return { id: a.id, vivo: true, fecha: a.fecha, obras: a.obras, al_dia: al, numero: a.numero, cambios, perdida: wD(a.perdida), reverso: null, creado_el: a.creado_el, por_fuera: false, asiento_id: a.asiento_id,
     creado_por: UID, lineas_hoy: nlin, reverso_auto: { id: a.auto.id, fecha: a.auto.fecha, numero: a.auto.numero }, sub_facturado: wD(a.sub), sobre_facturado: wD(a.sobre) };
 }
-const wToca = () => (W_MESES.find(p => p.hasta < HOY && !W.cerrados.has(p.periodo)) || W_MESES.find(p => p.desde <= HOY && HOY <= p.hasta) || W_MESES[0]).periodo;
+const wToca = () => (W_MESES.find(p => p.hasta < W_HOY && !W.cerrados.has(p.periodo)) || W_MESES.find(p => p.desde <= W_HOY && W_HOY <= p.hasta) || W_MESES[0]).periodo;
 const wNomObra = pid => (W_OB[pid] || {}).obra || pid;
 const wLineasOut = ls => ls.map(l => ({ memo: l.memo, obra: wNomObra(l.proyecto_id), monto: wD(l.monto), cuenta: l.cuenta, proyecto_id: l.proyecto_id, cuenta_nombre: W_CNOM[l.cuenta] }));
 // fn_wip_resumen
 function wResumen(periodo) {
   const per = wPer(periodo); if (!per) return wErr('MX002', `No existe el mes «${periodo || ''}» (va como AAAA-MM).`);
-  const nom = wMes(per.periodo), cerr = W.cerrados.has(per.periodo), term = per.hasta < HOY, exig = !!W.cfg.exigir_desde && per.periodo >= W.cfg.exigir_desde;
+  const nom = wMes(per.periodo), cerr = W.cerrados.has(per.periodo), term = per.hasta < W_HOY, exig = !!W.cfg.exigir_desde && per.periodo >= W.cfg.exigir_desde;
   let filas, est, lin, puede = false, porq = null, tot;
   if (cerr) {
     const a = wVivo(per.periodo);
@@ -2533,7 +2541,7 @@ const wSchedule = periodo => (W.cerrados.has(periodo) ? (wVivo(periodo) ? wVivo(
 function wControl(periodo) {
   const per = wPer(periodo) || W_MESES[0], nom = wMes(per.periodo), mnom = wCap(nom), cerr = W.cerrados.has(per.periodo);
   const noap = `No aplica: ${nom} ya está cerrado; su WIP es el que se posteó.`;
-  const exige = !!W.cfg.exigir_desde && per.periodo >= W.cfg.exigir_desde, termino = per.hasta < HOY;
+  const exige = !!W.cfg.exigir_desde && per.periodo >= W.cfg.exigir_desde, termino = per.hasta < W_HOY;
   const cuando = !exige && !W.cfg.exigir_desde ? `En ${nom} el WIP todavía no se exige para cerrar (no se ha dicho desde qué mes).` : !exige ? `En ${nom} el WIP todavía no se exige para cerrar (se exige desde ${wMes(W.cfg.exigir_desde)}).`
     : !termino ? `${mnom} termina el ${fDia(per.hasta)}: se hace al cerrar el mes.` : null;
   const plan = cerr ? null : wPlan(per.periodo), est = cerr ? null : wEstado(per.periodo, plan), filas = cerr ? [] : plan.filas, t = cerr ? null : plan.tot;
@@ -2696,7 +2704,7 @@ const W_FN = {
     const per = wPer(a.p_periodo); if (!per) return wErr('MX002', `No existe el mes «${a.p_periodo || ''}» (va como AAAA-MM).`);
     const nom = wMes(per.periodo), Nom = wCap(nom);
     if (W.cerrados.has(per.periodo)) return wErr('MX002', `${Nom} ya está cerrado: su WIP no se toca. Lo que haya cambiado se revisa en el mes abierto.`);
-    if (per.desde > HOY) return wErr('MX002', `${Nom} todavía no empieza (hoy es ${fDia(HOY)} en Miami): una obra se revisa en el mes que se está cerrando.`);
+    if (per.desde > W_HOY) return wErr('MX002', `${Nom} todavía no empieza (hoy es ${fDia(W_HOY)} en Miami): una obra se revisa en el mes que se está cerrando.`);
     if (!W_OB[a.p_proyecto]) return wErr('MX008', `No existe la obra «${a.p_proyecto || ''}».`);
     const o = wObra(a.p_proyecto);
     let term = p.terminada === true;
@@ -2762,7 +2770,7 @@ const W_FN = {
     const per = wPer(a.p_periodo); if (!per) return wErr('MX002', `No existe el mes «${a.p_periodo || ''}» (va como AAAA-MM).`);
     const nom = wMes(per.periodo), Nom = wCap(nom);
     if (W.cerrados.has(per.periodo)) return wErr('MX002', `${Nom} ya está cerrado: su ajuste de WIP no se toca (si lo tuvo, ya se deshizo solo el día 1). Lo que haya cambiado entra en el ajuste del mes abierto.`);
-    if (per.hasta >= HOY) return wErr('MX002', `${Nom} todavía no termina (su último día es el ${fDia(per.hasta)}; hoy es ${fDia(HOY)} en Miami): el ajuste del WIP se postea con el mes terminado, desde el ${fDia(wSig(per.hasta))}. Hasta entonces siguen entrando costos y facturas.`);
+    if (per.hasta >= W_HOY) return wErr('MX002', `${Nom} todavía no termina (su último día es el ${fDia(per.hasta)}; hoy es ${fDia(W_HOY)} en Miami): el ajuste del WIP se postea con el mes terminado, desde el ${fDia(wSig(per.hasta))}. Hasta entonces siguen entrando costos y facturas.`);
     const plan = wPlan(per.periodo), est = wEstado(per.periodo, plan), t = plan.tot;
     const porObra = (x, y) => x.obra.localeCompare(y.obra);
     const fuera = plan.filas.filter(f => f.estado === 'pendiente').sort(porObra).map(f => ({ obra: f.obra, falta: f.falta, falta_texto: f.falta_texto, proyecto_id: f.proyecto_id }));
@@ -2802,7 +2810,7 @@ const W_FN = {
   }
 };
 const W_VISTAS = {
-  v_wip_schedule: () => W_MESES.filter(p => p.desde <= HOY).flatMap(p => wSchedule(p.periodo)),
+  v_wip_schedule: () => W_MESES.filter(p => p.desde <= W_HOY).flatMap(p => wSchedule(p.periodo)),
   v_wip_obras: () => Object.keys(W_OB).map(wObra).sort((a, b) => a.obra.localeCompare(b.obra)),
   v_wip_control: () => wControl(wToca()),
   v_wip_ajustes: () => W.ajustes.map(x => ({ vivo: !x.deshecho_el, fecha: x.fecha, obras: x.obras, lineas: x.lineas, motivo: x.motivo, numero: x.numero, perdida: wD(x.perdida), periodo: x.periodo, ajuste_id: x.id,
@@ -8771,14 +8779,24 @@ async function escenaF19(b, errs) {
     n0 = llamadas.length;
     await fm2.locator('button[type="submit"]').click(); await pintado(q);
     const lmF = ultima(n0, 'facturas:enviar');
-    ok('(5-dic) Mandar con el enlace de pago que falla (STRIPE_ACH) · el error en llano y «Mandar sin enlace de pago», con lo que hace (el mismo correo, sin el botón de pago); ya no «Hacer el PDF sin enlace» (con eso, «Mandar» volvía a pedir el enlace y a fallar)',
+    ok('(5-dic) Mandar con el enlace de pago que falla (STRIPE_ACH) · el error en llano y «Mandar sin enlace de pago», con lo que hace (el correo con lo que tiene el formulario, sin el botón de pago); ya no «Hacer el PDF sin enlace» (con eso, «Mandar» volvía a pedir el enlace y a fallar)',
       lmF && !lmF.args.sin_enlace && (await q.locator('#ct-fac-doc .ct-fac-res [data-fac-mandar-sinenlace]').count()) === 1 && !(await q.locator('#ct-fac-doc .ct-fac-res [data-fac-sinenlace]').count()) &&
-      /quedó desactivado/.test(await texto(q, '#ct-fac-doc .ct-fac-res')) && /Sale el mismo correo \(a quien pusiste, con tu asunto y tu mensaje\)/.test(await texto(q, '#ct-fac-doc .ct-fac-res')), await texto(q, '#ct-fac-doc .ct-fac-res'));
+      /quedó desactivado/.test(await texto(q, '#ct-fac-doc .ct-fac-res')) && /Sale el correo con lo que tiene ahora el formulario de arriba \(a quién, la copia, el asunto y el mensaje: si los cambias, va lo nuevo\)/.test(await texto(q, '#ct-fac-doc .ct-fac-res')), await texto(q, '#ct-fac-doc .ct-fac-res'));
+    // (5-dic, retoques) Edgar corrige el formulario DESPUÉS del error (otro «Para» y el asunto en español) y toca «Mandar sin enlace»:
+    // pasa por las mismas comprobaciones que «Mandar» (el español del asunto) y sale con lo de AHORA (antes, el cuerpo del primer intento)
+    await fm2.locator('[name="para"]').fill('zz.dos@c11-pruebas.invalid'); await fm2.locator('[name="asunto"]').fill('Factura de la obra');
+    n0 = llamadas.length;
+    await toca(q, '#ct-fac-doc .ct-fac-res [data-fac-mandar-sinenlace]'); await q.waitForTimeout(400);
+    ok('(5-dic, retoques) …«Mandar sin enlace» con el asunto cambiado a español DESPUÉS del error: pasa por la misma comprobación que «Mandar» (le pregunta a la base) y NO manda nada: lo dice y saca la casilla',
+      !ultima(n0, 'facturas:enviar') && desde(n0).some(l => l.fn === 'fn_emision_parece_espanol') && /parecen español, y el cliente los lee tal cual/.test(await texto(q, '#ct-fac-doc .ct-form')) &&
+      await q.locator('#ct-fac-doc .ct-form .ct-fac-idioma-correo').isVisible(), await texto(q, '#ct-fac-doc .ct-form'));
+    await fm2.locator('[name="asunto"]').fill('Invoice reminder (second notice)');
     n0 = llamadas.length;
     await toca(q, '#ct-fac-doc .ct-fac-res [data-fac-mandar-sinenlace]');
     const lmS = ultima(n0, 'facturas:enviar');
-    ok('…«Mandar sin enlace de pago» manda el MISMO correo (para, copia, asunto y mensaje) con sin_enlace: true, una sola vez, y queda: «Reenviada a …» y el envío apuntado',
-      lmS && lmF && JSON.stringify(lmS.args) === JSON.stringify({ ...lmF.args, sin_enlace: true }) && desde(n0).filter(l => l.fn === 'facturas:enviar').length === 1 && /Reenviada a zz\.uno@c11-pruebas\.invalid \(copia zz\.edgar@c11-pruebas\.invalid, zz\.pm@c11-pruebas\.invalid\)/.test(await texto(q, '#ct-fac-doc')) && /\(4 envíos\)|Reenvío a zz\.uno@/.test(await texto(q, '#ct-fac-envios')),
+    ok('…con el asunto en inglés, «Mandar sin enlace de pago» manda lo que el formulario tiene AHORA (el «Para» y el asunto nuevos, la copia y el mensaje) con sin_enlace: true, una sola vez, y queda: «Reenviada a zz.dos@…» y el envío apuntado (antes salía el cuerpo del primer intento)',
+      lmS && lmF && JSON.stringify(lmS.args) === JSON.stringify({ ...lmF.args, para: 'zz.dos@c11-pruebas.invalid', asunto: 'Invoice reminder (second notice)', sin_enlace: true }) && lmF.args.para === 'zz.uno@c11-pruebas.invalid' &&
+      desde(n0).filter(l => l.fn === 'facturas:enviar').length === 1 && /Reenviada a zz\.dos@c11-pruebas\.invalid \(copia zz\.edgar@c11-pruebas\.invalid, zz\.pm@c11-pruebas\.invalid\)/.test(await texto(q, '#ct-fac-doc')) && /\(4 envíos\)|Reenvío a zz\.dos@/.test(await texto(q, '#ct-fac-envios')),
       lmS && JSON.stringify(lmS.args));
     await toca(q, '#ct-fac-doc [data-fac-mandar]');
     fm2 = q.locator('#ct-fac-doc .ct-form');
@@ -8830,15 +8848,34 @@ async function escenaF19(b, errs) {
     await ft.locator('[data-otra-linea]').click();
     const l2 = ft.locator('.ct-fac-linea').nth(1);
     await l2.locator('[name="descripcion"]').fill('Materiales de la obra'); await l2.locator('[name="tipo"]').selectOption('material'); await l2.locator('[name="cantidad"]').fill('1'); await l2.locator('[name="precio"]').fill('412.37');
+    await l2.locator('[name="unidad"]').fill('piezas');
+    ok('(5-dic, retoques) T&M · la unidad dice «(en inglés)» y propone las inglesas (hr, ea, ft, lf, day, lot, ls) en una lista; se puede escribir otra',
+      /Unidad \(en inglés\)/.test(await l2.textContent()) && (await l2.locator('[name="unidad"]').getAttribute('list')) === 'ct-fac-unidades' &&
+      JSON.stringify(await ft.locator('datalist#ct-fac-unidades option').evaluateAll(xs => xs.map(x => x.value))) === '["hr","ea","ft","lf","day","lot","ls"]');
     n0 = llamadas.length;
     await ft.locator('button[type="submit"]').click(); await pintado(q);
     lb = ultima(n0, 'fn_emision_borrador');
     doc = docCard(q);
     ok('T&M · las líneas van como TEXTO, sin «$» (la base valida y calcula): 8 hr × 85.00 y 1 × 412.37; el borrador suma $1,092.37 (lo dice la base)',
-      lb && JSON.stringify(lb.args.p.lineas) === JSON.stringify([{ descripcion: 'Electrician labor', tipo: 'horas', cantidad: '8', precio: '85.00', unidad: 'hr' }, { descripcion: 'Materiales de la obra', tipo: 'material', cantidad: '1', precio: '412.37' }]) && /\$1,092\.37/.test(await doc.locator('.ct-kpis').textContent()), lb && JSON.stringify(lb.args));
+      lb && JSON.stringify(lb.args.p.lineas) === JSON.stringify([{ descripcion: 'Electrician labor', tipo: 'horas', cantidad: '8', precio: '85.00', unidad: 'hr' }, { descripcion: 'Materiales de la obra', tipo: 'material', cantidad: '1', precio: '412.37', unidad: 'piezas' }]) && /\$1,092\.37/.test(await doc.locator('.ct-kpis').textContent()), lb && JSON.stringify(lb.args));
     ok('…la vista previa T&M en inglés (QTY / RATE / AMOUNT: «8 hr», $85.00, $680.00) y «Time & materials»', /Time & materials/.test(await texto(q, '#ct-fac-previa')) && /8 hr/.test(await texto(q, '#ct-fac-previa .ct-fx-lineas')) && /\$85\.00/.test(await texto(q, '#ct-fac-previa .ct-fx-lineas')) && /\$680\.00/.test(await texto(q, '#ct-fac-previa .ct-fx-lineas')));
-    ok('…el texto que parece español frena con el aviso de la base, pero «Emitir» se deja tocar para confirmarlo', (await doc.locator('[data-aviso="en_espanol"].bad').count()) === 1 && !(await doc.locator('[data-fac-emitir]').isDisabled()));
+    ok('…el texto que parece español frena con el aviso de la base, pero «Emitir» se deja tocar para confirmarlo; (5-dic, retoques) el aviso nombra también la unidad («piezas») y dice qué poner en inglés',
+      (await doc.locator('[data-aviso="en_espanol"].bad').count()) === 1 && !(await doc.locator('[data-fac-emitir]').isDisabled()) &&
+      /Parece que hay texto en español \(la unidad «piezas», una línea\)/.test(await doc.locator('[data-aviso="en_espanol"]').textContent()) && /en inglés, hr, ea, ft, day o lot\./.test(await doc.locator('[data-aviso="en_espanol"]').textContent()),
+      await doc.locator('[data-aviso="en_espanol"]').textContent());
     await foto(q, 'c11-4-tm-espanol');
+    // (5-dic, retoques) EL NOMBRE DE LA OBRA EN ESPAÑOL: la base lo avisa SIN frenar (amarillo, como «la obra está terminada»), y
+    // «Emitir» sigue como estaba (aquí, tocable: lo único que frena es el idioma de las líneas, que se confirma)
+    { const oB = fObra('c11-prueba-b'), nomB = oB.obra, idTm = F.docs[F.docs.length - 1].id;
+      oB.obra = 'C11 PRUEBA Casa del Lago';
+      await ve(q, 'facturas', { doc: idTm }); doc = docCard(q);
+      const tO = await texto(q, '#ct-fac-doc [data-aviso="obra_en_espanol"]');
+      ok('(5-dic, retoques) El nombre de la obra en español · la base lo avisa SIN frenar (en amarillo: «… parece español, y el cliente lo lee: sale en la factura (Project) y en la primera frase del correo…»), y «Emitir» sigue tocable, sin «No se emite todavía»',
+        (await doc.locator('[data-aviso="obra_en_espanol"].warn').count()) === 1 && /El nombre de la obra \(«C11 PRUEBA Casa del Lago»\) parece español/.test(tO) && /\(Project\)/.test(tO) &&
+        !(await doc.locator('[data-fac-emitir]').isDisabled()) && !(await doc.locator('.ct-fac-porque').count()), tO);
+      await foto(q, 'c11-4b-obra-espanol');
+      oB.obra = nomB;
+      await ve(q, 'facturas', { doc: idTm }); doc = docCard(q); }
     await toca(q, '#ct-fac-doc [data-fac-emitir]');
     ok('…y la confirmación pide además la casilla del idioma, que dice lo que pasa: «Lo mando así aunque parezca español (el cliente lo verá tal cual)»', (await q.locator('#ct-fac-doc .ct-form [name="idioma"]').count()) === 1 &&
       /Lo mando así aunque parezca español \(el cliente lo verá tal cual\)/.test(await texto(q, '#ct-fac-doc .ct-form')) && !/está bien así \(el cliente lo lee en inglés\)/.test(await texto(q, '#ct-fac-doc .ct-form')), await texto(q, '#ct-fac-doc .ct-form'));
@@ -9556,7 +9593,8 @@ async function escenaF19(b, errs) {
         `capturado ${F12.capturado.c13}/${F12.capturado.c14}, hoy ${h('c13-cedula.sql')}/${h('c14-subs.sql')}: vuelve a correr node pruebas/conta/f12-capturar.js <bd nueva>`);
       // (11b) y con las capas de la Fase 11b de este árbol, sobre g15a (lo que habrá en producción al pegar lo del 13-nov)
       const hh = f => require('crypto').createHash('sha1').update(fs.readFileSync(path.join(ROOT, f))).digest('hex').slice(0, 12), capas = Object.entries(F12.capturado.capas || {});
-      ok('(11b) …sobre g15a, con las capas de la 11b de este árbol pegadas en el orden de producción (c3, c6, c10, c12, c13, c15 y c9 otra vez)', F12.capturado.plantilla === 'g15a' && capas.length >= 7 && capas.every(([f, v]) => hh(f) === v),
+      // (5-dic) sobre g16a desde que g15a no está en el banco (rearmar-banco.sh): la misma cadena, con el tablero c16 encima
+      ok('(11b) …sobre g15a (o g16a: la misma cadena con c16), con las capas de la 11b de este árbol pegadas en el orden de producción (c3, c6, c10, c12, c13, c15 y c9 otra vez)', ['g15a', 'g16a'].includes(F12.capturado.plantilla) && capas.length >= 7 && capas.every(([f, v]) => hh(f) === v),
         capas.filter(([f, v]) => hh(f) !== v).map(([f]) => f).join(', ') + ': vuelve a correr node pruebas/conta/f12-capturar.js <bd nueva>'); }
 
     // ==================== LA CÉDULA ====================
@@ -10249,7 +10287,8 @@ async function escenaF19(b, errs) {
         `capturado ${F15.capturado.c15}, hoy ${h(path.join(ROOT, 'docs', 'conta', 'c15-nomina.sql'))}: vuelve a correr node pruebas/conta/f15-capturar.js <bd nueva>`);
       // (11b) y con las capas de la Fase 11b de este árbol, sobre g15a: las costuras que leen las otras páginas (claves «x…») son de ellas
       const capas = Object.entries(F15.capturado.capas || {});
-      ok('(11b) …sobre g15a, con las capas de la 11b de este árbol pegadas en el orden de producción (c3, c6, c10, c12, c13, c15 y c9 otra vez)', F15.capturado.plantilla === 'g15a' && capas.length === 7 && capas.every(([f, v]) => h(path.join(ROOT, f)) === v),
+      // (5-dic) sobre g16a desde que g15a no está en el banco (rearmar-banco.sh): la misma cadena, con el tablero c16 encima
+      ok('(11b) …sobre g15a (o g16a: la misma cadena con c16), con las capas de la 11b de este árbol pegadas en el orden de producción (c3, c6, c10, c12, c13, c15 y c9 otra vez)', ['g15a', 'g16a'].includes(F15.capturado.plantilla) && capas.length === 7 && capas.every(([f, v]) => h(path.join(ROOT, f)) === v),
         capas.filter(([f, v]) => h(path.join(ROOT, f)) !== v).map(([f]) => f).join(', ') + ': vuelve a correr node pruebas/conta/f15-capturar.js <bd nueva>'); }
 
     // ==================== LA PÁGINA, VACÍA ====================
