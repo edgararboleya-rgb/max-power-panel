@@ -1,6 +1,6 @@
 # Pendientes de max-power-panel
 
-Última revisión: 3-dic-2026. Este archivo es la lista de trabajo de la app y se mantiene al día aquí.
+Última revisión: 5-dic-2026. Este archivo es la lista de trabajo de la app y se mantiene al día aquí.
 
 **Reglas:** el uso se reinicia el viernes, y para mejorar las apps se usa como máximo el 60 %. Cada viernes se propone el plan de la semana, empezando por fallas y prioridad alta. El jueves se proponen puntos chicos si sobra uso. Nada se cambia sin que Edgar apruebe. Al terminar cada punto, se marca hecho con la fecha y se explica en español sencillo. Los puntos se hacen en Opus cuando da el mismo resultado; Fable solo en el punto que lo necesite para salir bien, y antes de empezar se dice por qué. Nunca se baja la calidad ni la seguridad por ahorrar uso.
 
@@ -8,7 +8,7 @@
 
 ## a. Fallas
 
-- **C-F3**, alta, mediano: si la Bandeja nueva no carga bien, vuelve el botón viejo de la IA, que puede anotar la cuota de un préstamo como si fuera un gasto.
+- **C-F3**, alta, mediano: si la Bandeja nueva no carga bien, vuelve el botón viejo de la IA, que puede anotar la cuota de un préstamo como si fuera un gasto (semana del 4 al 10-dic, en Fable porque un error pone la cuota en los libros como gasto; en curso desde el 5-dic).
 - **C-F4**, media, chico: cuando le cuentas con tus palabras un pago de la línea de crédito, la IA dice que hay que darla de alta, y ya lo está.
 - **C-F5**, media, mediano: la IA de antes no sabe de la nómina; si apruebas lo que propone para un cargo de Gusto, se salta la página de Nómina.
 - **C-F6**, media, mediano: la IA gasta de más: propone en cargos que la Bandeja ya sabe qué son, y lo de una consulta que se corta no se suma al tope del mes.
@@ -46,7 +46,7 @@
 
 - **C-P1**, alta, mediano: cerrar octubre de verdad: Bandeja limpia, cada cuenta cuadrada con su estado de cuenta al 31-oct y los ingresos comparados con QuickBooks (en curso desde el 28-nov).
 - **C-P2**, alta, grande: cerrar noviembre igual que octubre: la Bandeja de noviembre limpia y cada cuenta cuadrada con su estado de cuenta al 30-nov, ya no contra QuickBooks (decidido el 3-dic). Empieza cuando octubre esté cerrado.
-- **C-P3**, alta, chico: dejar lista la facturación desde la app para el 2 de enero (semana del 4 al 10-dic, decidido el 3-dic).
+- **C-P3**, alta, chico: dejar lista la facturación desde la app para el 2 de enero (semana del 4 al 10-dic, decidido el 3-dic; en curso desde el 5-dic, en Opus).
 - **C-P4**, alta, chico: dejar lista la nómina para la primera corrida en Gusto, el 8 de enero.
 - **C-P5**, alta, mediano: apagar QuickBooks a fin de año y probar de verdad que el respaldo de la base se puede recuperar.
 - **C-P6**, media, mediano: en enero, cerrar diciembre en la app y sacar los 1099 de 2026 antes del 1 de febrero.
