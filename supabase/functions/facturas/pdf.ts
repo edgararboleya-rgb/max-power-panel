@@ -30,7 +30,7 @@
 // deno-lint-ignore-file no-explicit-any
 type Json = Record<string, any>;
 
-export const PDF_VERSION = "facturas-pdf 2026-11-12.3";
+export const PDF_VERSION = "facturas-pdf 2026-12-05.1";
 
 export interface Librerias {
   PDFLib: any;          // el módulo de pdf-lib (1.17.x)
@@ -124,6 +124,16 @@ const cantidad = (v: unknown) => String(v ?? "").replace(/(\.\d*?)0+$/, "$1").re
 // el % del contrato para la barrita (0–100), solo para dibujar
 const pctBarra = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0; };
 
+// (5-dic, paquete A de C-P3) El «Milestone» del recuadro de la obra: la descripción de la LÍNEA del hito —la que se deja en
+// inglés en el borrador y la que mira el aviso del idioma—, nunca el título de la ficha. La app arma esos títulos en
+// español («Pago único al completar») y un contenido congelado antes de la revisión de c11 del 5-dic trae ahí el título
+// crudo (contenido.hito.titulo): por eso no se lee. Lo mismo hace la vista previa de la pantalla (js/conta.js).
+export function hitoEn(c: Json): string {
+  if (c.forma !== "hito") return "";
+  const ls: Json[] = Array.isArray(c.lineas) ? c.lineas : [];
+  const l = ls.find((x) => x && x.tipo === "hito") ?? ls[0];
+  return String(l?.descripcion ?? "").trim();
+}
 // Lo que dice la factura según su forma, debajo del número
 export function subtitulo(c: Json): string {
   const ord = Number(c.ordinal);
@@ -277,7 +287,7 @@ export async function pintarFactura(libs: Librerias, contenido: Json, op: Opcion
     [obra.nombre || "", B, 9.6, "ink"],
     ...(obra.direccion ? [[obra.direccion, R, 8.6, "ink"] as [string, any, number, keyof typeof C]] : []),
     ...(obra.ref ? [[`Ref. ${obra.ref}`, R, 8.6, "ink2"] as [string, any, number, keyof typeof C]] : []),
-    ...(c.hito && c.hito.titulo ? [[`Milestone: ${c.hito.titulo}`, R, 8.6, "ink2"] as [string, any, number, keyof typeof C]] : []),
+    ...(hitoEn(c) ? [[`Milestone: ${hitoEn(c)}`, R, 8.6, "ink2"] as [string, any, number, keyof typeof C]] : []),
   ], w2);
   const k = c.contrato;
   const filasK: Array<[string, string, boolean]> = k ? [

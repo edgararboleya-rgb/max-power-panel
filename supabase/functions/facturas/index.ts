@@ -19,16 +19,23 @@
 //                       solo para dejar el enlace de pago de una factura
 //                       SOLO por cuenta de banco (Payment Links: Write)
 //   FACTURAS_REMITENTE  (opcional) quién manda, como en el cartero:
-//                       «Nombre <correo@dominio-verificado-en-Resend>». Sin
-//                       él, el nombre y el correo de la empresa que Edgar
-//                       pone en Facturas → Ajustes.
+//                       «Nombre <correo@dominio-verificado-en-Resend>» (el
+//                       nombre puede llevar coma: se pone entre comillas
+//                       solo). Sin él, el nombre y el correo de la empresa
+//                       que Edgar pone en Facturas → Ajustes, LOS DE HOY
+//                       (5-dic: antes, los congelados en la factura al
+//                       emitirla, y una emitida sin correo no se mandaba
+//                       nunca); si hoy no hay, los congelados. Ese correo
+//                       tiene que ser de un dominio verificado en Resend.
 //   FACTURAS_SITIO      (opcional) la dirección de la app, de donde salen el
 //                       membrete del PDF (assets/lockup.png) y el del correo
 //                       (assets/membrete-email.png). De fábrica, la de
 //                       GitHub Pages de la app.
 //   SUPABASE_URL y SUPABASE_ANON_KEY los pone Supabase solo.
-//   …/functions/v1/facturas con {"accion":"salud"} dice qué falta sin
-//   enseñar nada.
+//   …/functions/v1/facturas?accion=salud (desde el navegador) o un POST con
+//   {"accion":"salud"} dice qué falta sin enseñar nada; con la sesión del
+//   dueño (el botón «Comprobar» de Facturas → Ajustes) mira además si hay
+//   quién mande el correo.
 //
 // Qué hace (Edgar, con su sesión de dueño y el código del teléfono, aal2):
 //   · «pdf» {documento, sin_enlace?}: pinta el PDF de una factura EMITIDA
@@ -55,8 +62,13 @@
 //       3. se le vuelve a preguntar a la base (fn_emision_pago) y se exige
 //          que ese enlace «vale» (activo, sin retención, por lo que el libro
 //          debe hoy). Si algo falla, no se imprime ningún enlace: el error lo
-//          dice y la pantalla ofrece hacer el PDF sin enlace (el «How to
-//          pay» de la casa sigue).
+//          dice y la pantalla ofrece hacer el PDF (o mandar el correo) sin
+//          enlace (el «How to pay» de la casa sigue). (5-dic) Si lo que falla
+//          es dejarlo solo por cuenta de banco y el enlace lo acababa de
+//          crear p1 (todavía acepta tarjeta y no se imprimió en ningún
+//          sitio), se DESACTIVA por la función stripe (desactivar_enlace):
+//          no queda vivo un enlace con tarjeta. Uno que ya estaba (ya se
+//          restringió antes y puede estar en un PDF mandado) no se toca.
 //     Después sube el PDF al bucket privado «facturas» en
 //     <año>/<número>/<número>-<sha256 corto>.pdf (cada versión distinta,
 //     otro nombre: nada se pisa) y lo registra (fn_emision_pdf: ruta,
@@ -76,8 +88,11 @@
 //     (contenido.referencias), y el correo dice que la libera.
 //   · «enviar» {documento, para?, cc?, asunto?, mensaje?, sin_enlace?}: lo
 //     de «pdf» y, con ese PDF adjunto, el correo por Resend como lo manda el
-//     cartero: el remitente de la casa, COPIA A EDGAR (el correo de su
-//     sesión) y responder-a la empresa; en inglés, con el membrete, el
+//     cartero: el remitente de la casa (FACTURAS_REMITENTE o el de los
+//     Ajustes de hoy, con el nombre entre comillas), COPIA A EDGAR (el
+//     correo de su sesión) y responder-a la empresa (el correo de los
+//     Ajustes de hoy; si no hay, el de la factura; si tampoco, el de la
+//     sesión); en inglés, con el membrete, el
 //     resumen, el botón de pago (si hay enlace) y el «How to pay». Lo
 //     registra en la factura (fn_emision_envio, con el id de Resend: el
 //     mismo dos veces no entra dos veces). La tabla correos es del cartero
@@ -88,7 +103,11 @@
 //     (datos.resend_id) para apuntarlo sin volver a mandarlo.
 //   · «ver» {documento, pdf_id?}: una dirección firmada (10 min) del último
 //     PDF (o del que se pida).
-//   · «salud» (sin sesión): la versión y qué secretos faltan (sin valores).
+//   · «salud» (POST o GET ?accion=salud; sin sesión): la versión y qué
+//     secretos faltan (sin valores). Sin FACTURAS_REMITENTE, sin sesión lo
+//     avisa (avisos: el correo sale del de la empresa, que no se puede
+//     mirar sin la sesión); con la sesión del dueño (aal2) lee los Ajustes
+//     de hoy y, si no hay quién mande el correo, lo pone en «falta».
 //   Todo lo de la base va por la API (PostgREST y Storage) CON LA SESIÓN DE
 //   EDGAR: nunca como service_role ni directo a la base. Las funciones de
 //   c11 son SECURITY INVOKER con es_dueno() por dentro; Storage, con las
@@ -98,9 +117,13 @@
 //   SESION 401 · NO_DUENO 403 · MFA 403 (falta el código del teléfono) ·
 //   FORMA 400 · ACCION 400 · CONFIG 500 (un secreto que falta) · SIN_C11
 //   500 (la base no tiene c11) · los de la base tal cual (MX008, MX011,
-//   22023…: 409; 42501: 403) · los de la función stripe tal cual · STRIPE_ACH
-//   / STRIPE_PERMISO / STRIPE_CAIDO 502 · ENLACE 409 · STORAGE 502 · RESEND
-//   502 · SIN_APUNTAR 500 (salió el correo y no quedó apuntado).
+//   22023…: 409; 42501: 403) · los de la función stripe tal cual (su CONFIG,
+//   como STRIPE_CONFIG) · STRIPE_ACH / STRIPE_PERMISO / STRIPE_CAIDO 502 ·
+//   STRIPE_CONFIG 500 (la función stripe no está desplegada, o le falta la
+//   llave) · ENLACE 409 · STORAGE 502 · RESEND 502 · SIN_APUNTAR 500 (salió
+//   el correo y no quedó apuntado). Todo lo que empieza por STRIPE_ y ENLACE
+//   es del enlace de pago: la factura se puede hacer o mandar sin él
+//   (sin_enlace), y la pantalla lo ofrece.
 //
 // Lo que NO hace: emitir, anular o cambiar una factura (eso es de la base,
 // desde la pantalla); cobrar (Stripe y p1); tocar la función stripe, el
@@ -124,14 +147,14 @@ function env(k: string): string {
   return typeof v === "string" ? v : "";
 }
 
-const VERSION = "facturas 2026-11-12.4";
+const VERSION = "facturas 2026-12-05.1";
 const STRIPE_VERSION = "2026-09-30.endive"; // la misma que la función stripe
 const SITIO_DE_FABRICA = "https://edgararboleya-rgb.github.io/max-power-panel/";
 const MAX_CUERPO = 100_000;
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
 // ---- la configuración (se lee en cada llamada: en las pruebas cambia) ----
@@ -285,10 +308,13 @@ async function funcionStripe(c: Conf, jwt: string, cuerpo: Json): Promise<Json> 
       method: "POST", headers: { apikey: c.apikey, Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" }, body: JSON.stringify(cuerpo),
     }, 60_000);
   } catch (e) { throw new Fallo(502, `La función de los cobros en línea (stripe) no contestó (${mensajeDe(e).slice(0, 80)}).`, "STRIPE_CAIDO"); }
-  if (r.status === 404) throw new Fallo(500, "La función de los cobros en línea (stripe) no está desplegada: sin ella no hay enlace de pago.", "CONFIG");
+  // (5-dic) lo que falta de la función stripe es del enlace de pago, no de la factura: STRIPE_CONFIG (la pantalla ofrece
+  // hacerla o mandarla sin enlace), no el CONFIG de esta función (un secreto de aquí, que sin enlace tampoco se arregla)
+  if (r.status === 404) throw new Fallo(500, "La función de los cobros en línea (stripe) no está desplegada: sin ella no hay enlace de pago.", "STRIPE_CONFIG");
   const j = obj(await r.json().catch(() => ({})));
   if (!r.ok || j.ok === false) {
-    throw new Fallo(r.status >= 500 ? 502 : 409, String(j.error ?? `La función stripe contestó ${r.status}.`), String(j.codigo ?? "STRIPE"), undefined, j.pista);
+    const cod = String(j.codigo ?? "STRIPE");
+    throw new Fallo(r.status >= 500 ? 502 : 409, String(j.error ?? `La función stripe contestó ${r.status}.`), cod === "CONFIG" ? "STRIPE_CONFIG" : cod, undefined, j.pista);
   }
   return j;
 }
@@ -304,7 +330,7 @@ function formulario(o: Json, prefijo = ""): string[] {
 async function stripePost(c: Conf, ruta: string, cuerpo: Json, idem: string): Promise<Json> {
   if (!c.stripe_modo) {
     throw new Fallo(500, /^sk_/.test(c.stripe) ? "Usa la llave RESTRINGIDA de Stripe (rk_…), no la secreta: cámbiala en Supabase → Edge Functions → Secrets."
-      : "Falta STRIPE_SECRET_KEY (la llave restringida de los cobros en línea) en Supabase → Edge Functions → Secrets.", "CONFIG");
+      : "Falta STRIPE_SECRET_KEY (la llave restringida de los cobros en línea) en Supabase → Edge Functions → Secrets.", "STRIPE_CONFIG");
   }
   let r: Response;
   try {
@@ -333,10 +359,28 @@ async function enlaceAch(c: Conf, jwt: string, documento: string, numero: string
   if (typeof e.id !== "string" || typeof e.url !== "string" || typeof e.plink !== "string" || !/^plink_/.test(e.plink)) {
     throw new Fallo(502, "La función de los cobros en línea no devolvió el enlace entero (id, url, plink): no se imprimió ninguno.", "STRIPE_ENLACE");
   }
-  const link = await stripePost(c, `/v1/payment_links/${encodeURIComponent(e.plink)}`, { payment_method_types: ["us_bank_account"] }, `mxp-facturas-ach-${e.plink}-${crypto.randomUUID()}`);
-  const tipos = Array.isArray(link.payment_method_types) ? link.payment_method_types : null;
-  if (!tipos || tipos.length !== 1 || tipos[0] !== "us_bank_account") {
-    throw new Fallo(502, `Stripe dejó el enlace de la factura ${numero} con [${(tipos ?? []).join(", ")}], no solo por cuenta de banco: no se imprimió.`, "STRIPE_ACH");
+  let link: Json;
+  try {
+    link = await stripePost(c, `/v1/payment_links/${encodeURIComponent(e.plink)}`, { payment_method_types: ["us_bank_account"] }, `mxp-facturas-ach-${e.plink}-${crypto.randomUUID()}`);
+    const tipos = Array.isArray(link.payment_method_types) ? link.payment_method_types : null;
+    if (!tipos || tipos.length !== 1 || tipos[0] !== "us_bank_account") {
+      throw new Fallo(502, `Stripe dejó el enlace de la factura ${numero} con [${(tipos ?? []).join(", ")}], no solo por cuenta de banco: no se imprimió.`, "STRIPE_ACH");
+    }
+  } catch (err) {
+    // (5-dic, paquete A de C-P3) p1 crea el enlace con [us_bank_account, card]: si se acaba de crear y no se pudo dejar solo por
+    // cuenta de banco, se desactiva (por p1, con la función stripe) para que no quede vivo uno que acepta tarjeta. Uno que ya
+    // estaba (r.nuevo no es true: ya se restringió antes y puede estar en un PDF mandado) no se toca.
+    if (err instanceof Fallo && /^STRIPE_/.test(err.codigo) && r.nuevo === true) {
+      let baja: string;
+      try {
+        await funcionStripe(c, jwt, { accion: "desactivar_enlace", enlace: e.id, motivo: `Factura ${numero}: Stripe no lo dejó solo por cuenta de banco (aceptaba tarjeta)` });
+        baja = "El enlace que se acababa de crear (aceptaba también tarjeta) quedó desactivado.";
+      } catch (e2) {
+        baja = `OJO: el enlace que se acababa de crear acepta también tarjeta y NO se pudo desactivar (${mensajeDe(e2).slice(0, 160)}): desactívalo en Cobros en línea.`;
+      }
+      throw new Fallo(err.estado, `${err.message} ${baja}`, err.codigo, err.datos, err.pista);
+    }
+    throw err;
   }
   if (link.active === false) throw new Fallo(409, `El enlace de la factura ${numero} ya no está activo en Stripe: vuelve a intentarlo (se pide uno nuevo).`, "ENLACE");
   const p2 = await rpc(c, jwt, "fn_emision_pago", { p_documento: documento });
@@ -437,6 +481,29 @@ function correos(v: unknown): string[] {
   const lista = Array.isArray(v) ? v : String(v ?? "").split(/[,;]/);
   return [...new Set(lista.map((x) => String(x).trim().toLowerCase()).filter(Boolean))];
 }
+// (5-dic, paquete A de C-P3) El remitente: «"Nombre" <correo>», con el nombre ENTRE COMILLAS (una coma en el nombre —«…, Inc.»—
+// sin comillas parte el «From» en dos direcciones); sin nombre, el correo solo; "" si el correo no vale.
+export function remitenteDe(nombre: unknown, correo: unknown): string {
+  const c = String(correo ?? "").trim();
+  if (!CORREO.test(c)) return "";
+  const n = String(nombre ?? "").replace(/[<>"\\\r\n]/g, "").replace(/\s+/g, " ").trim();
+  return n ? `"${n}" <${c}>` : c;
+}
+// FACTURAS_REMITENTE como se escriba («Nombre <correo>», «"Nombre" <correo>» o solo el correo), puesto en esa forma; "" si no vale
+export function remitenteSecreto(s: unknown): string {
+  const t = String(s ?? "").trim();
+  if (!t) return "";
+  const m = /^(.*?)\s*<([^<>]*)>$/.exec(t);
+  return m ? remitenteDe(m[1].trim().replace(/^"(.*)"$/, "$1"), m[2]) : remitenteDe("", t);
+}
+const FACTURAS_REMITENTE_MAL = "FACTURAS_REMITENTE no tiene la forma «Nombre <correo@tu-dominio-verificado>»: corrígelo en Supabase → Edge Functions → Secrets (o bórralo, y el correo sale del de la empresa en Facturas → Ajustes).";
+// La empresa de los Ajustes de HOY (emision_config, que el dueño lee por la API con su sesión); null si no se pudo leer
+async function empresaDeHoy(c: Conf, jwt: string): Promise<Json | null> {
+  try {
+    const f = await api(c, jwt, "emision_config?select=empresa&id=eq.1");
+    return Array.isArray(f) && f.length === 1 ? obj(obj(f[0]).empresa) : null;
+  } catch { return null; }
+}
 const html = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[x] as string));
 const conSaltos = (s: unknown) => html(s).replace(/\r?\n/g, "<br>");
 export function cuerpoCorreo(cont: Json, enlace: { url: string; monto?: unknown } | null, mensaje: string | null, sitio: string): { html: string; texto: string } {
@@ -489,6 +556,7 @@ export function cuerpoCorreo(cont: Json, enlace: { url: string; monto?: unknown 
 }
 async function enviar(c: Conf, jwt: string, yo: Yo, documento: string, cuerpo: Json): Promise<Json> {
   if (!c.resend) throw new Fallo(500, "Falta RESEND_API_KEY (la del cartero) en Supabase → Edge Functions → Secrets.", "CONFIG");
+  if (c.remitente && !remitenteSecreto(c.remitente)) throw new Fallo(500, FACTURAS_REMITENTE_MAL, "CONFIG");
   const h = await hacerPdf(c, jwt, documento, cuerpo.sin_enlace === true);
   const cont = obj(h.doc.contenido), dd = obj(h.doc.documento), e = obj(cont.empresa), numero = String(dd.numero);
   const para = correos(cuerpo.para ?? cont.cliente?.correo);
@@ -500,12 +568,17 @@ async function enviar(c: Conf, jwt: string, yo: Yo, documento: string, cuerpo: J
   if (ccMalos.length) throw new Fallo(400, `«${ccMalos.join(", ")}» no parece un correo (copia).`, "FORMA");
   if (para.length + cc.length > 10) throw new Fallo(400, "Como mucho 10 direcciones entre para y copia.", "FORMA");
   const limpio = (s: unknown) => String(s ?? "").replace(/[<>"\r\n]/g, "").trim();
-  const remitente = c.remitente || (e.correo && CORREO.test(String(e.correo).trim()) ? `${limpio(e.nombre) || "Invoices"} <${String(e.correo).trim()}>` : "");
-  if (!remitente) throw new Fallo(500, "Falta quién manda el correo: pon el correo de la empresa en Facturas → Ajustes (de un dominio verificado en Resend) o FACTURAS_REMITENTE en Secrets.", "CONFIG");
+  // (5-dic, paquete A de C-P3) QUIÉN MANDA: FACTURAS_REMITENTE; si no, el nombre y el correo de la empresa de los Ajustes de HOY
+  // (antes solo los congelados en la factura: una emitida sin el correo no se mandaba nunca, aunque después se pusiera); si hoy
+  // no hay, los congelados. Siempre con el nombre ENTRE COMILLAS («"…, Inc." <…>»: una coma sin comillas parte el «From»).
+  const hoy = await empresaDeHoy(c, jwt);
+  const remitente = remitenteSecreto(c.remitente) || remitenteDe(hoy?.nombre || e.nombre, hoy?.correo) || remitenteDe(e.nombre, e.correo);
+  if (!remitente) throw new Fallo(500, "Falta quién manda el correo: pon el correo de la empresa en Facturas → Ajustes (de tu dominio verificado en Resend, el mismo del cartero) o FACTURAS_REMITENTE en Secrets.", "CONFIG");
   const asunto = limpio(cuerpo.asunto) || `Invoice ${numero} from ${limpio(e.nombre) || "us"}`;
   const mensaje = typeof cuerpo.mensaje === "string" && cuerpo.mensaje.trim() ? cuerpo.mensaje.trim().slice(0, 2000) : null;
   const { html: cuerpoHtml, texto } = cuerpoCorreo(cont, h.enlace, mensaje, c.sitio);
-  const responderA = e.correo && CORREO.test(String(e.correo).trim()) ? String(e.correo).trim() : yo.email;
+  // responder-a: el correo de la empresa de hoy; si no, el de la factura; si tampoco, el de la sesión de Edgar
+  const responderA = [hoy?.correo, e.correo].map((x) => String(x ?? "").trim()).find((x) => CORREO.test(x)) || yo.email;
   const n = (Array.isArray(h.doc.envios) ? h.doc.envios.length : 0) + 1;
   let r: Response;
   try {
@@ -537,26 +610,57 @@ async function enviar(c: Conf, jwt: string, yo: Yo, documento: string, cuerpo: J
 }
 
 // ---- la puerta ----
-function salud(c: Conf): Json {
-  const falta: string[] = [];
+// (5-dic, paquete A de C-P3) «salud» dice también QUIÉN MANDARÍA EL CORREO. Con FACTURAS_REMITENTE, si tiene la forma (sin
+// enseñarlo). Sin él, sale del correo de la empresa de los Ajustes, que sin sesión no se puede leer: se avisa (avisos); con la
+// sesión del dueño y su código (el botón «Comprobar» de Facturas → Ajustes) se lee y, si no hay, va en «falta».
+async function salud(c: Conf, req: Request): Promise<Json> {
+  const falta: string[] = [], avisos: string[] = [];
   if (c.banco_mal) falta.push(c.banco_mal);
   if (!c.url) falta.push("SUPABASE_URL");
   if (!c.apikey) falta.push("SUPABASE_ANON_KEY");
   if (!c.resend) falta.push("RESEND_API_KEY (para mandar el correo)");
   if (!c.stripe_modo) falta.push("STRIPE_SECRET_KEY restringida (para el enlace de pago solo por cuenta de banco)");
-  return { ok: true, funcion: "facturas", pdf: PDF_VERSION, resend: !!c.resend, stripe: c.stripe_modo, remitente: c.remitente ? "puesto" : "el de la empresa (Ajustes)", sitio: c.sitio, banco_de_pruebas: c.banco, falta };
+  let remitente: string;
+  const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (c.remitente) {
+    remitente = remitenteSecreto(c.remitente) ? "FACTURAS_REMITENTE (puesto)" : "FACTURAS_REMITENTE (no vale)";
+    if (!remitenteSecreto(c.remitente)) falta.push(FACTURAS_REMITENTE_MAL);
+  } else if (!jwt || jwt.split(".").length !== 3 || !c.url || !c.apikey) {
+    remitente = "el correo de la empresa (Ajustes): sin tu sesión no se puede mirar";
+    avisos.push("Sin FACTURAS_REMITENTE, el correo sale desde el correo de la empresa (Facturas → Ajustes), que tiene que ser de tu dominio verificado en Resend (el mismo del cartero). Con tu sesión (el botón «Comprobar» de Facturas → Ajustes) se mira si está puesto.");
+  } else {
+    let emp: Json | null = null, porque = "";
+    try { await quien(c, jwt); emp = await empresaDeHoy(c, jwt); if (!emp) porque = "la base no dio los ajustes"; }
+    catch (e) { porque = mensajeDe(e); }
+    const r = emp ? remitenteDe(emp.nombre, emp.correo) : "";
+    if (r) remitente = `el correo de la empresa (Ajustes): ${r}`;
+    else if (emp) {
+      remitente = "ninguno";
+      falta.push("quién manda el correo: el correo de la empresa en Facturas → Ajustes (de tu dominio verificado en Resend, el mismo del cartero) o FACTURAS_REMITENTE en Secrets");
+    } else {
+      remitente = `el correo de la empresa (Ajustes): no se pudo mirar (${porque.slice(0, 160)})`;
+      avisos.push(`No se pudo mirar el correo de la empresa en los Ajustes: ${porque.slice(0, 160)}`);
+    }
+  }
+  return { ok: true, funcion: "facturas", pdf: PDF_VERSION, resend: !!c.resend, stripe: c.stripe_modo, remitente, sitio: c.sitio, banco_de_pruebas: c.banco, falta, avisos };
 }
 export async function atender(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   try {
-    if (req.method !== "POST") throw new Fallo(405, "Solo POST.", "FORMA");
+    // (5-dic) «salud» también desde el navegador: GET …/functions/v1/facturas?accion=salud (como la de stripe, ?paso=salud)
+    if (req.method === "GET") {
+      const u = new URL(req.url);
+      if ((u.searchParams.get("accion") ?? u.searchParams.get("paso")) === "salud") return responder(await salud(conf(req), req));
+      throw new Fallo(405, "Solo POST (y GET ?accion=salud).", "FORMA");
+    }
+    if (req.method !== "POST") throw new Fallo(405, "Solo POST (y GET ?accion=salud).", "FORMA");
     const crudo = await req.text();
     if (crudo.length > MAX_CUERPO) throw new Fallo(413, "El cuerpo es demasiado grande.", "FORMA");
     let cuerpo: Json;
     try { cuerpo = obj(JSON.parse(crudo || "{}")); } catch { throw new Fallo(400, "El cuerpo no es JSON.", "FORMA"); }
     const c = conf(req);
     const accion = String(cuerpo.accion ?? "");
-    if (accion === "salud") return responder(salud(c));
+    if (accion === "salud") return responder(await salud(c, req));
     if (c.banco_mal) throw new Fallo(500, c.banco_mal, "CONFIG");
     if (!c.url || !c.apikey) throw new Fallo(500, "Falta SUPABASE_URL o SUPABASE_ANON_KEY en la función (los pone Supabase solo: vuelve a desplegarla).", "CONFIG");
     const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
@@ -596,7 +700,7 @@ export async function atender(req: Request): Promise<Response> {
 }
 
 // Para las pruebas: las piezas puras
-export const _probar = { cuerpoCorreo, correos, formulario, subtitulo, esBancoDePruebas, hablaDeEnlace };
+export const _probar = { cuerpoCorreo, correos, formulario, subtitulo, esBancoDePruebas, hablaDeEnlace, remitenteDe, remitenteSecreto };
 
 if (G.Deno?.serve) {
   const puerto = Number(env("MXP_PUERTO") || 0);

@@ -71,6 +71,8 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
@@ -125,7 +127,18 @@ function psqlArchivo(archivo, extra = []) {
 // ---- 1. la base ----------------------------------------------------------
 if (!process.env.SIN_CONSTRUIR) {
   log(`construyo ${BD} en el puerto ${PGPORT} (c1..c8, c10 y c17: menos de un minuto)…`);
-  const archivos = ['03-storage-simulacro.sql', ...['c1-plan-de-cuentas', 'c2-libro', 'c3-puentes', 'c4-estados', 'c6-banco'].map((f) => `../../docs/conta/${f}.sql`), '05-puentes-correr.sql'];
+  // (5-dic, paquete A de C-P3) LA SEMILLA DE ESTA PRUEBA, con el c3 de hoy. La prueba pide DOS facturas con saldo en el libro (las
+  // de Casa Pérez: 1101, ya marcada cobrada, y 1103). La 1102 (Oficina NCH, a un contratista, sin su retención escrita) esperaba
+  // en la bandeja de los puentes porque el c3 de antes pedía la retención de toda factura a un contratista; desde C-F26 (c3,
+  // marca 2026120301) solo la pide si un estimado de su obra la pacta, y si no entra con 0, así que con el c3 del árbol entraba
+  // al libro, eran TRES y la B17-02 cortaba la corrida. Aquí la obra NCH tiene su estimado con la retención pactada (10 %),
+  // antes de que corran los puentes: la 1102 vuelve a esperar por esa razón (la de hoy), con el c3 de antes y con el de hoy.
+  const semillaB17 = path.join(mkdtempSync(path.join(os.tmpdir(), 'b17-semilla-')), 'b17-semilla.sql');
+  writeFileSync(semillaB17, `-- bandeja-e2e.mjs: la retención pactada de la obra NCH (su factura 1102 espera la retención en los puentes)
+insert into estimados (nombre, cliente, proyecto_id, estado, escenario, retencion_pct)
+values ('ZZ B17 estimado de la Oficina NCH (retención pactada)', 'NCH Group', 'oficina-nch-7xq2', 'convertido', null, 0.10);
+`);
+  const archivos = ['03-storage-simulacro.sql', ...['c1-plan-de-cuentas', 'c2-libro', 'c3-puentes', 'c4-estados', 'c6-banco'].map((f) => `../../docs/conta/${f}.sql`), semillaB17, '05-puentes-correr.sql'];
   try {
     execFileSync('./correr.sh', [BD, ...archivos], { cwd: AQUI, env: { ...process.env, PGHOST: '127.0.0.1', PGPORT }, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) { console.error('correr.sh falló:\n' + (e.stdout?.toString().split('\n').slice(-15).join('\n') ?? '') + (e.stderr?.toString().slice(-2000) ?? '')); process.exit(2); }

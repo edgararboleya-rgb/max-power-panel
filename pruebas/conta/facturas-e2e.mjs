@@ -29,7 +29,18 @@
        enlace); una anulada (ni PDF ni correo); un borrador (no);
      · la función también en Deno (si hay Deno: el binario de DENO, o
        /opt/node22/bin/deno): el mismo PDF, byte a byte, que en Node;
-     · ninguna llave en ninguna respuesta.
+     · ninguna llave en ninguna respuesta;
+     · (5-dic, paquete A de C-P3: lo que la auditoría del 5-dic encontró,
+       de la F40 a la F46b; fallan con la función de antes) «salud» por GET
+       y quién mandaría el correo (sin sesión, un aviso; con la del dueño,
+       el de los Ajustes o «falta»); una factura emitida sin el correo de la
+       empresa sale cuando el correo se pone DESPUÉS (los Ajustes de hoy), con
+       el nombre entre comillas, y FACTURAS_REMITENTE con coma también; uno
+       que no vale, CONFIG; el enlace recién creado que Stripe no deja solo
+       por cuenta de banco se desactiva (y uno que ya estaba, no); mandarla
+       sin enlace; la función stripe sin desplegar es STRIPE_CONFIG; y el
+       «Milestone» del PDF es la línea del hito en inglés, también con un
+       contenido congelado por la c11 de antes.
    Al final deja los PDF y sus páginas en PNG (pdftoppm) en FOTOS_DIR (o en
    el temporal del sistema) para mirarlos.
 
@@ -159,6 +170,8 @@ async function pasarelaSupabase(req, res) {
       return enviar(200, { id: claims.sub, email: CORREO_DE[claims.sub], aud: 'authenticated' });
     }
     if (u.pathname === '/functions/v1/stripe') {
+      // (5-dic) la función stripe sin desplegar: 404, como Supabase
+      if (gw.sinStripe) return enviar(404, { code: 'NOT_FOUND', message: 'Requested function was not found' });
       const r = await modStripe.atender(new Request(`http://127.0.0.1:${P_GW}/functions/v1/stripe`, { method: req.method, headers: { 'Content-Type': 'application/json', Authorization: req.headers.authorization || '' }, body: cuerpo.toString() }));
       return enviar(r.status, Buffer.from(await r.arrayBuffer()));
     }
@@ -172,6 +185,11 @@ async function pasarelaSupabase(req, res) {
         const t = await comoQuien(`select (${fn}(${Object.keys(a).map((k) => `${k} => ${literal(a[k])}`).join(', ')}))::text;`, claims);
         return enviar(200, Buffer.from(t || 'null'));
       } catch (e) { const r = errorPostgrest(e); return enviar(r.estado, r.cuerpo); }
+    }
+    // (5-dic) los Ajustes de hoy (la función lee la empresa de emision_config con la sesión de quien llama: las RLS de verdad)
+    if (u.pathname === '/rest/v1/emision_config' && req.method === 'GET') {
+      const t = await comoQuien(`select coalesce(json_agg(t), '[]')::text from (select empresa from emision_config where id = 1) t;`, claims);
+      return enviar(200, Buffer.from(t));
     }
     if (u.pathname === '/rest/v1/perfiles' && req.method === 'GET') {
       const id = (u.searchParams.get('id') || '').replace(/^eq\./, '');
@@ -324,6 +342,14 @@ const hijos = [];
        (-1010100002, 'u10-prueba-a', 'C11 PRUEBA Trim-out', null, 17265.98, 'pendiente', 2, false),
        (-1010100003, 'u10-prueba-b', 'C11 PRUEBA Deposit', 'Due at contract signing', 1200.00, 'pendiente', 0, true),
        (-1010100004, 'u10-prueba-b', 'C11 PRUEBA Final', null, 2800.00, 'pendiente', 1, false)`);
+  // (5-dic, paquete A de C-P3) una obra de servicio con tres hitos para lo nuevo: el remitente, el enlace que no se deja solo por
+  // cuenta de banco, y un hito con el título y la condición en español (como los arma la app)
+  q(`insert into proyectos (id, tipo, nombre, estado, cliente, direccion, cliente_email) values
+       ('u10-prueba-c', 'servicio', 'C11 PRUEBA Taller Tres', 'ejecucion', 'ZZ Cliente Tres', '3 ZZ Test Rd, Testville, FL 00000', 'zz.tres@c11-pruebas.invalid')`);
+  q(`insert into hitos (id, proyecto_id, titulo, condicion, monto, estado, orden, es_deposito) overriding system value values
+       (-1010100005, 'u10-prueba-c', 'C11 PRUEBA Panel upgrade', null, 640.00, 'pendiente', 1, false),
+       (-1010100006, 'u10-prueba-c', 'C11 PRUEBA Service call', null, 185.00, 'pendiente', 2, false),
+       (-1010100007, 'u10-prueba-c', 'Pago único al completar', 'Al completar el trabajo', 500.00, 'pendiente', 3, false)`);
   await comoEdgar(`select fn_emision_config(${literal({ corte: HOY, empresa: { nombre: 'ZZ Electric C11 PRUEBA, Inc.', licencia: 'ZZ-0000', direccion: '100 ZZ Test Ave, Testville, FL 00000', telefono: '(000) 000-0000', correo: 'billing@c11-pruebas.invalid', web: 'c11-pruebas.invalid' }, como_pagar: 'Check payable to ZZ Electric C11 PRUEBA, Inc. Please write the invoice number on the check.' })});`);
   await comoEdgar(`select fn_emision_obra('{"proyecto_id":"u10-prueba-a","retencion_pct":10}');`);
 
@@ -400,8 +426,9 @@ const hijos = [];
   r = await llamar({ accion: 'enviar', documento: docA, mensaje: 'The rough-in inspection passed today.' });
   const c1 = rs.correos[0] || { cuerpo: {} };
   const adj = (c1.cuerpo.attachments || [])[0] || {};
-  ok('F19 enviar: ok, un correo a Resend: de la casa, para el cliente de la obra, copia a Edgar (su sesión), responder-a la empresa, asunto «Invoice … from …»',
-    r.estado === 200 && r.j.ok && rs.correos.length === 1 && c1.cuerpo.from === ENTORNO.FACTURAS_REMITENTE && JSON.stringify(c1.cuerpo.to) === '["zz.uno@c11-pruebas.invalid"]' &&
+  // (5-dic) el remitente de FACTURAS_REMITENTE sale con el nombre entre comillas: «"ZZ Electric C11 PRUEBA" <billing@…>»
+  ok('F19 enviar: ok, un correo a Resend: de la casa (FACTURAS_REMITENTE, con el nombre entre comillas), para el cliente de la obra, copia a Edgar (su sesión), responder-a la empresa, asunto «Invoice … from …»',
+    r.estado === 200 && r.j.ok && rs.correos.length === 1 && c1.cuerpo.from === '"ZZ Electric C11 PRUEBA" <billing@c11-pruebas.invalid>' && JSON.stringify(c1.cuerpo.to) === '["zz.uno@c11-pruebas.invalid"]' &&
     JSON.stringify(c1.cuerpo.cc) === '["zz.edgar@c11-pruebas.invalid"]' && c1.cuerpo.reply_to === 'billing@c11-pruebas.invalid' && c1.cuerpo.subject === `Invoice ${eA.numero} from ZZ Electric C11 PRUEBA, Inc.`, { r: r.j, correo: { ...c1.cuerpo, html: undefined, text: undefined, attachments: undefined } });
   ok('F20 …con el PDF adjunto («Invoice-<número>.pdf») que es EL REGISTRADO (mismo sha256), y el cuerpo en inglés con el botón de pago y el mensaje de Edgar',
     adj.filename === `Invoice-${eA.numero}.pdf` && sha(Buffer.from(adj.content || '', 'base64')) === pA.sha256 && c1.cuerpo.html.includes(enlA[2]) && /Pay \$1,111\.11 by bank transfer/.test(c1.cuerpo.html) &&
@@ -490,6 +517,108 @@ const hijos = [];
   r = await llamar({ accion: 'pdf', documento: bT.documento.id });
   const r2 = await llamar({ accion: 'enviar', documento: bT.documento.id });
   ok('F35 una anulada: ni PDF ni correo (409 MX008 con su nota de crédito)', r.estado === 409 && r.j.codigo === 'MX008' && /anulada \(nota de crédito NC-/.test(r.j.error) && r2.estado === 409 && rs.correos.length === 6 && eT.estado === 'emitida', { r: r.j, r2: r2.j });
+
+  // =====================================================================
+  // (5-dic, paquete A de C-P3) LO QUE ENCONTRÓ LA AUDITORÍA DEL 5-dic (cp3b, H01 a H17): FALLAN con la función de antes
+  // =====================================================================
+  const EMPRESA = { nombre: 'ZZ Electric C11 PRUEBA, Inc.', licencia: 'ZZ-0000', direccion: '100 ZZ Test Ave, Testville, FL 00000', telefono: '(000) 000-0000', correo: 'billing@c11-pruebas.invalid', web: 'c11-pruebas.invalid' };
+  const { correo: _sinCorreo, ...EMPRESA_SIN_CORREO } = EMPRESA;
+  const ajustes = (p) => comoEdgar(`select fn_emision_config(${literal(p)});`);
+  const llamarGet = async (qs, tok = null) => {
+    const r0 = await modFacturas.atender(new Request(`http://127.0.0.1/functions/v1/facturas${qs}`, { method: 'GET', headers: tok ? { Authorization: `Bearer ${tok}` } : {} }));
+    const t = await r0.text(); respuestas.push(t);
+    let j = null; try { j = JSON.parse(t); } catch { /* sin json */ }
+    return { estado: r0.status, j: j || {}, cors: r0.headers.get('access-control-allow-methods') || '' };
+  };
+  // ---- «salud» desde el navegador, y quién mandaría el correo ----
+  r = await llamarGet('?accion=salud');
+  ok('F40 salud también por GET (…/functions/v1/facturas?accion=salud, desde el navegador): 200, la versión de hoy, FACTURAS_REMITENTE «puesto» sin enseñarlo, nada que falte; CORS deja GET',
+    r.estado === 200 && r.j.ok === true && r.j.version === 'facturas 2026-12-05.1' && r.j.remitente === 'FACTURAS_REMITENTE (puesto)' && Array.isArray(r.j.falta) && r.j.falta.length === 0 && /GET/.test(r.cors) &&
+    !JSON.stringify(r.j).includes('billing@c11-pruebas.invalid'), r);
+  delete process.env.FACTURAS_REMITENTE;
+  const sinSesion = await llamarGet('?accion=salud');
+  const conSesion = await llamar({ accion: 'salud' });
+  await ajustes({ empresa: EMPRESA_SIN_CORREO });
+  const vacia = await llamar({ accion: 'salud' });
+  ok('F41 sin FACTURAS_REMITENTE, salud lo dice: sin sesión, un aviso (sale del correo de la empresa, que sin sesión no se mira); con la sesión de Edgar, el que saldría («"ZZ Electric C11 PRUEBA, Inc." <billing@…>», entre comillas); y con el correo de la empresa vacío, «falta» quién manda el correo (antes: falta [] — H01)',
+    (sinSesion.j.falta || []).length === 0 && (sinSesion.j.avisos || []).some((a) => /Sin FACTURAS_REMITENTE/.test(a)) && /sin tu sesión no se puede mirar/.test(sinSesion.j.remitente || '') &&
+    conSesion.j.remitente === 'el correo de la empresa (Ajustes): "ZZ Electric C11 PRUEBA, Inc." <billing@c11-pruebas.invalid>' && (conSesion.j.falta || []).length === 0 &&
+    vacia.j.remitente === 'ninguno' && (vacia.j.falta || []).some((f) => /quién manda el correo/.test(f)), { sinSesion: sinSesion.j, conSesion: conSesion.j, vacia: vacia.j });
+  // ---- una factura emitida SIN el correo de la empresa: con el correo puesto DESPUÉS, sale (antes: CONFIG para siempre — H06) ----
+  const bX = await borrador({ forma: 'hito', hito_id: -1010100005 });
+  const eX = await emitir(bX.documento.id);
+  const nX = rs.correos.length;
+  r = await llamar({ accion: 'enviar', documento: bX.documento.id });
+  const r42a = r;
+  await ajustes({ empresa: EMPRESA });
+  r = await llamar({ accion: 'enviar', documento: bX.documento.id });
+  const cX = (rs.correos[rs.correos.length - 1] || { cuerpo: {} }).cuerpo;
+  const congeladoX = (await documento(bX.documento.id)).contenido.empresa;
+  ok('F42 una factura emitida sin el correo de la empresa: sin nadie que la mande, 500 CONFIG; puesto el correo en Ajustes DESPUÉS, sale (antes seguía en CONFIG: el remitente era el congelado) «de» la empresa de hoy con el nombre ENTRE COMILLAS (lleva coma: «, Inc.»), y responder-a ese correo; lo congelado no cambia',
+    r42a.estado === 500 && r42a.j.codigo === 'CONFIG' && /Falta quién manda el correo/.test(r42a.j.error || '') && r.estado === 200 && rs.correos.length === nX + 1 &&
+    cX.from === '"ZZ Electric C11 PRUEBA, Inc." <billing@c11-pruebas.invalid>' && cX.reply_to === 'billing@c11-pruebas.invalid' && !('correo' in congeladoX) && eX.estado === 'emitida',
+    { r42a: r42a.j, r: r.j, from: cX.from, reply_to: cX.reply_to, congeladoX });
+  // ---- FACTURAS_REMITENTE con una coma y sin comillas; y uno que no vale ----
+  process.env.FACTURAS_REMITENTE = 'ZZ Power, Inc. <facturas@c11-pruebas.invalid>';
+  r = await llamar({ accion: 'enviar', documento: bX.documento.id });
+  const cX2 = (rs.correos[rs.correos.length - 1] || { cuerpo: {} }).cuerpo;
+  process.env.FACTURAS_REMITENTE = 'ZZ Power Billing';
+  const nMal = rs.correos.length;
+  const rMal = await llamar({ accion: 'enviar', documento: bX.documento.id });
+  const sMal = await llamarGet('?accion=salud');
+  process.env.FACTURAS_REMITENTE = ENTORNO.FACTURAS_REMITENTE;
+  ok('F43 FACTURAS_REMITENTE «ZZ Power, Inc. <…>» (coma, sin comillas) sale como «"ZZ Power, Inc." <…>» (antes, tal cual: la coma parte el «From» — H10b); uno sin correo («ZZ Power Billing»): 500 CONFIG en llano, sin mandar nada, y salud lo pone en «falta»',
+    r.estado === 200 && cX2.from === '"ZZ Power, Inc." <facturas@c11-pruebas.invalid>' && rMal.estado === 500 && rMal.j.codigo === 'CONFIG' && /no tiene la forma/.test(rMal.j.error || '') &&
+    rs.correos.length === nMal && (sMal.j.falta || []).some((f) => /FACTURAS_REMITENTE no tiene la forma/.test(f)) && sMal.j.remitente === 'FACTURAS_REMITENTE (no vale)',
+    { from: cX2.from, rMal: rMal.j, sMal: sMal.j });
+  const P = modFacturas._probar;
+  ok('F43b las piezas: remitenteDe pone el nombre entre comillas y sin comillas ni «<>» dentro; sin nombre, el correo solo; un correo que no vale, nada; remitenteSecreto acepta «"Nombre" <correo>» y el correo solo',
+    typeof P.remitenteDe === 'function' && typeof P.remitenteSecreto === 'function' && modFacturas._probar.remitenteDe('A "B", Inc. <x>', 'a@b.co') === '"A B, Inc. x" <a@b.co>' && modFacturas._probar.remitenteDe('', 'a@b.co') === 'a@b.co' &&
+    modFacturas._probar.remitenteDe('A', 'no-es') === '' && modFacturas._probar.remitenteSecreto('"ZZ, Inc." <a@b.co>') === '"ZZ, Inc." <a@b.co>' &&
+    modFacturas._probar.remitenteSecreto(' a@b.co ') === 'a@b.co' && modFacturas._probar.remitenteSecreto('<no>') === '');
+  // ---- si Stripe no deja el enlace solo por cuenta de banco: el recién creado (acepta tarjeta) se desactiva (M4) ----
+  const bY = await borrador({ forma: 'hito', hito_id: -1010100006 });
+  const eY = await emitir(bY.documento.id);
+  portero.falla = { estado: 400, cuerpo: { error: { type: 'invalid_request_error', message: 'Received unknown parameter: payment_method_types', param: 'payment_method_types' } } };
+  r = await llamar({ accion: 'pdf', documento: bY.documento.id });
+  const enlY = q(`select coalesce(string_agg(estado || ':' || plink, ',' order by creado_el), '') from stripe_enlaces where factura_id = ${eY.factura_id}`);
+  const plY = (enlY.split(',')[0] || '').split(':')[1];
+  ok('F44 Stripe no deja restringir el enlace que p1 acaba de crear (acepta tarjeta): 502 STRIPE_ACH, y ese enlace queda DESACTIVADO en Stripe y en p1 (antes quedaba vivo, con tarjeta — H08), y lo dice; ningún PDF',
+    r.estado === 502 && r.j.codigo === 'STRIPE_ACH' && /quedó desactivado/.test(r.j.error || '') && /^desactivado:plink_/.test(enlY) && !/(^|,)activo:/.test(enlY) && sim.estado.links.get(plY) && sim.estado.links.get(plY).active === false &&
+    (await documento(bY.documento.id)).pdfs.length === 0, { r: r.j, enlY });
+  const nY = rs.correos.length;
+  r = await llamar({ accion: 'enviar', documento: bY.documento.id, mensaje: 'Thank you.', sin_enlace: true });
+  const cY = (rs.correos[rs.correos.length - 1] || { cuerpo: {} }).cuerpo;
+  ok('F44b …y mandarla SIN enlace (lo que ofrece la pantalla, con el mismo para y mensaje): sale con el PDF y el «How to pay», sin botón de pago (H09)',
+    r.estado === 200 && rs.correos.length === nY + 1 && r.j.enlace === null && !/by bank transfer<\/a>/.test(cY.html || '') && /How to pay/.test(cY.html || '') && /Thank you\./.test(cY.html || '') && (r.j.avisos || []).some((a) => /lo pediste así/.test(a)), r.j);
+  r = await llamar({ accion: 'pdf', documento: bY.documento.id });
+  const plY2 = q(`select plink from stripe_enlaces where factura_id = ${eY.factura_id} and estado = 'activo'`);
+  portero.falla = { estado: 500, cuerpo: { error: { type: 'api_error', message: 'Stripe simulado: caído a propósito' } } };
+  const r44c = await llamar({ accion: 'pdf', documento: bY.documento.id });
+  ok('F44c uno que YA estaba (restringido antes; puede estar en un PDF mandado) no se toca si Stripe falla al volver a restringirlo: STRIPE_CAIDO y sigue activo, solo por cuenta de banco',
+    r.estado === 200 && r.j.enlace && r44c.estado === 502 && r44c.j.codigo === 'STRIPE_CAIDO' && !/desactivado/.test(r44c.j.error || '') && !!plY2 &&
+    q(`select estado from stripe_enlaces where plink = '${plY2}'`) === 'activo' && sim.estado.links.get(plY2).active !== false && JSON.stringify(sim.estado.links.get(plY2).payment_method_types) === '["us_bank_account"]', { r: r.j, r44c: r44c.j });
+  // ---- la función stripe sin desplegar: STRIPE_CONFIG (es del enlace: la factura se hace y se manda sin él) ----
+  gw.sinStripe = true;
+  r = await llamar({ accion: 'enviar', documento: bY.documento.id });
+  const r45b = await llamar({ accion: 'enviar', documento: bY.documento.id, sin_enlace: true });
+  gw.sinStripe = false;
+  ok('F45 la función stripe sin desplegar: 500 STRIPE_CONFIG (antes CONFIG, como un secreto de esta función: la pantalla no ofrecía mandarla sin enlace), y sin enlace sale',
+    r.estado === 500 && r.j.codigo === 'STRIPE_CONFIG' && /no está desplegada/.test(r.j.error || '') && r45b.estado === 200, { r: r.j, r45b: r45b.j });
+  // ---- el «Milestone» del recuadro de la obra: la línea del hito, en inglés; nunca el título de la ficha en español ----
+  const bW = await borrador({ forma: 'hito', hito_id: -1010100007 });
+  await borrador({ documento: bW.documento.id, descripcion: 'Single payment on completion', detalle: 'On completion of the work' });
+  const eW = await emitir(bW.documento.id);
+  r = await llamar({ accion: 'pdf', documento: bW.documento.id });
+  const tW = textoPdf(objetos.get(r.j.pdf && r.j.pdf.ruta) || Buffer.alloc(0), 'f-milestone').replace(/\s+/g, ' ');
+  ok('F46 un hito con el título y la condición en español («Pago único al completar»), con su línea escrita en inglés: el PDF dice «Milestone: Single payment on completion» y no lleva «Pago único» ni «Al completar» por ningún sitio',
+    r.estado === 200 && eW.estado === 'emitida' && /Milestone: Single payment/.test(tW) && !/Pago único|Pago unico|Al completar/i.test(tW), tW.slice(0, 900));
+  const pdfMod = await import(pathToFileURL(path.join(R, 'supabase/functions/facturas/pdf.ts')).href);
+  const contViejo = { ...(await documento(bW.documento.id)).contenido };
+  contViejo.hito = { ...contViejo.hito, titulo: 'Pago único al completar' };
+  const tV = textoPdf(Buffer.from(await pdfMod.pintarFactura(librerias(), contViejo, {})), 'f-milestone-viejo').replace(/\s+/g, ' ');
+  ok('F46b con un contenido congelado como lo dejaba la c11 de antes (hito.titulo = el título crudo de la ficha), el PDF dice igual el de la línea: «Milestone: Single payment on completion», sin «Pago único»',
+    /Milestone: Single payment/.test(tV) && !/Pago único|Pago unico/i.test(tV), tV.slice(0, 900));
 
   // ---- Deno: la misma función, el mismo archivo ----
   const deno = [DENO, path.join(os.tmpdir(), 'deno')].find((x) => x && existsSync(x));

@@ -10041,6 +10041,13 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
   // emisión lo dice (aviso). Mover el corte de forma que cambie hoy por dónde
   // va el 🧾 se pregunta antes y la base lo confirma (aviso); el corte no va
   // después de la primera factura viva de la app (corte_hasta).
+  // (5-dic, paquete A de C-P3) Si al MANDAR falla el enlace de pago, «Mandar
+  // sin enlace de pago» con el mismo correo; el asunto y el mensaje en
+  // español se preguntan antes (fn_emision_parece_espanol); el «Milestone» de
+  // la vista previa es la línea del hito; «Tomar el de la obra» cuando a
+  // quién se factura no es un nombre («Por confirmar»); el documento abierto
+  // se lleva a la vista en el teléfono; y en Ajustes, un campo por renglón,
+  // sus pistas y «Comprobar» (la salud de las funciones facturas y stripe).
   // ============================================================
   const SUBS_FAC = { facturas: "Facturas", obras: "Por facturar", ajustes: "Ajustes" };
   const FORMA_FAC = { hito: "Hito", porcentaje: "Porcentaje del contrato", tm: "T&M (horas y material)", retencion: "Retención" };
@@ -10073,6 +10080,10 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
   const hayCifra = v => /[1-9]/.test(String(v == null ? "" : v));
   // ¿El «How to pay» habla de un enlace de pago (que una factura sin enlace no lleva)? La misma regla que la función facturas
   const hablaDeEnlace = s => /\b(link|links|click|button|stripe|qr)\b|\bpay(ing)? online\b|\bonline payment/i.test(String(s == null ? "" : s));
+  // (5-dic, paquete A de C-P3) El «Milestone» del recuadro de la obra: la descripción de la LÍNEA del hito (la que se deja en
+  // inglés), nunca el título de la ficha (la app lo arma en español). Lo mismo que el PDF (pdf.ts hitoEn), también con un
+  // contenido congelado antes de la revisión de c11 del 5-dic, que trae ahí el título crudo
+  const hitoEn = c => { if (c.forma !== "hito") return ""; const ls = Array.isArray(c.lineas) ? c.lineas : []; const l = ls.find(x => x && x.tipo === "hito") || ls[0]; return String((l && l.descripcion) || "").trim(); };
   // Lo que el cliente cita al pagar (lo mismo que el PDF, pdf.ts referenciaEn): su número; la de la retención (serie propia
   // MXP-R-…, que no es una factura del libro), los números de las facturas cuya retención reclama (contenido.referencias)
   const listaEn = xs => xs.length <= 1 ? (xs[0] || "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
@@ -10115,7 +10126,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       <div class="ct-fx-cable" aria-hidden="true"></div>
       <div class="ct-fx-tres">
         ${caja("Bill to", `<b>${esc(cl.nombre || "—")}</b>${cl.atencion ? `<span>Attn: ${esc(cl.atencion)}</span>` : ""}${cl.direccion ? `<span>${esc(cl.direccion)}</span>` : ""}${cl.correo ? `<span class="ct-fx-gris">${esc(cl.correo)}</span>` : ""}`)}
-        ${caja("Project", `<b>${esc(o.nombre || "—")}</b>${o.direccion ? `<span>${esc(o.direccion)}</span>` : ""}${o.ref ? `<span class="ct-fx-gris">Ref. ${esc(o.ref)}</span>` : ""}${c.hito && c.hito.titulo ? `<span class="ct-fx-gris">Milestone: ${esc(c.hito.titulo)}</span>` : ""}`)}
+        ${caja("Project", `<b>${esc(o.nombre || "—")}</b>${o.direccion ? `<span>${esc(o.direccion)}</span>` : ""}${o.ref ? `<span class="ct-fx-gris">Ref. ${esc(o.ref)}</span>` : ""}${hitoEn(c) ? `<span class="ct-fx-gris">Milestone: ${esc(hitoEn(c))}</span>` : ""}`)}
         ${caja(k ? "Contract status" : "Invoice terms", `<dl class="ct-fx-k">${kfilas.map(([a, b, f]) => `<div${f ? ` class="f"` : ""}><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>${k ? `<div class="ct-fx-barra"><span class="ct-fx-pista"><i style="width:${pct}%"></i></span><b>${esc(k.pct)}%</b></div>` : ""}`)}
       </div>
       <table class="ct-fx-lineas"><thead><tr><th>Description</th>${tm ? `<th class="r ct-fx-pc">Qty</th><th class="r ct-fx-pc">Rate</th>` : ""}<th class="r">Amount</th></tr></thead><tbody>${lineas || `<tr><td colspan="${tm ? 4 : 2}" class="ct-fx-gris">No lines yet.</td></tr>`}</tbody></table>
@@ -10442,12 +10453,27 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     return dd.estado === "borrador" ? pintarBorrador(d, mia) : pintarEmitida(d, pago, mia);
   }
   const notaFacHTML = id => { const n = S.fac.nota; if (!n || n.doc !== id) return ""; S.fac.nota = null; return `<p class="ct-aviso ${n.tipo || "ok"}" role="status">${esc(n.texto)}</p>`; };
+  // (5-dic, paquete A de C-P3, M5) En el teléfono, la tarjeta del corte («Se factura aquí») y los avisos del control empujan el
+  // documento debajo del primer pantallazo, y al abrirlo (desde el 🧾 de la ficha, «Facturar» o la lista) solo se veía «Borrador
+  // del hito listo». Se lleva a la vista, justo debajo de la barra de arriba (que es pegajosa): solo si su principio cae en la
+  // parte de abajo de la pantalla o fuera de ella; si ya se ve arriba (la computadora), no se mueve nada.
+  function alDocumento(card) {
+    if (!card || typeof card.getBoundingClientRect !== "function") return;
+    const alto = window.innerHeight || document.documentElement.clientHeight || 0, r = card.getBoundingClientRect();
+    if (!alto || r.top <= alto * 0.6) return;
+    const barra = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--membrete-alto")) || 64;
+    window.scrollTo({ top: Math.max(0, window.scrollY + r.top - barra - 8), behavior: "auto" });
+  }
   const CODIGOS_REFRESCAR = ["hito_cambio", "contrato_cambio", "retencion_cambio", "destinatario_cambio"];
   function pintarBorrador(d, mia) {
     const dd = d.documento, avisos = Array.isArray(d.avisos) ? d.avisos : [];
     const frenan = avisos.filter(a => a.frena), espanol = avisos.some(a => a.codigo === "en_espanol");
     const soloEspanol = frenan.length === 1 && espanol;
     const refrescar = avisos.some(a => CODIGOS_REFRESCAR.includes(a.codigo));
+    // (5-dic, paquete A de C-P3) «Tomar el de la obra»: el borrador vuelve a tomar a quién se factura de la obra (cliente: null),
+    // con un toque. Sale con falta_cliente («Por confirmar» no es un nombre: ponlo en la obra y tócalo) y con cliente_distinto
+    // (lo escrito en el borrador ya no es lo de la obra), una sola vez
+    const tomarEn = avisos.findIndex(a => a.codigo === "falta_cliente" || a.codigo === "cliente_distinto");
     const que = dd.forma === "hito" ? `${dd.es_deposito ? "Depósito" : "Hito"} «${esc(dd.hito || "—")}»` : dd.forma === "porcentaje" ? `${esc(String(num(dd.porcentaje)))} % del contrato (<span class="ct-num">${fmt(dd.base)}</span>)` : esc(FORMA_FAC[dd.forma] || dd.forma);
     facCuerpo().innerHTML = `<section class="ct-card ct-fac-doc" id="ct-fac-doc" data-doc="${esc(dd.id)}">
         <div class="ct-cab"><h2>Borrador · ${esc(dd.obra || dd.proyecto_id)}</h2>${pill("borrador", "warn")}</div>
@@ -10458,7 +10484,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
           ${kpiHTML("Retención", fmt(dd.retencion), `${esc(String(num(dd.retencion_pct) || 0))} % · ${esc(RETENCION_DE[dd.retencion_origen] || dd.retencion_origen || "")}`)}
           ${kpiHTML("A pagar ahora", fmt(dd.a_pagar))}
         </div>
-        ${avisos.length ? `<ul class="ct-jr-avisos ct-fac-avisos">${avisos.map(a => `<li class="ct-aviso ${a.frena ? "bad" : "warn"}" data-aviso="${esc(a.codigo)}">${esc(a.texto)}${a.codigo === "deposito_con_retencion" ? ` <button type="button" class="accion secundaria chica" data-fac-ret0>Sin retención en este depósito</button>` : ""}</li>`).join("")}</ul>` : `<p class="ct-aviso ok">Nada lo frena: se puede emitir.</p>`}
+        ${avisos.length ? `<ul class="ct-jr-avisos ct-fac-avisos">${avisos.map((a, i) => `<li class="ct-aviso ${a.frena ? "bad" : "warn"}" data-aviso="${esc(a.codigo)}">${esc(a.texto)}${a.codigo === "deposito_con_retencion" ? ` <button type="button" class="accion secundaria chica" data-fac-ret0>Sin retención en este depósito</button>` : ""}${i === tomarEn ? ` <button type="button" class="accion secundaria chica" data-fac-tomar-obra>Tomar el de la obra</button>` : ""}</li>`).join("")}</ul>` : `<p class="ct-aviso ok">Nada lo frena: se puede emitir.</p>`}
         <div class="ct-acciones">
           <button type="button" class="accion" data-fac-emitir${d.puede_emitir || soloEspanol ? "" : " disabled"}>Emitir la factura</button>
           <button type="button" class="accion secundaria" data-fac-cambiar>Cambiar</button>
@@ -10477,6 +10503,10 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     // (el depósito con retención: un toque la pone en 0 en ESTE borrador; la de la obra no cambia)
     const r0 = card.querySelector("[data-fac-ret0]");
     if (r0) r0.addEventListener("click", () => accionFac(card, "fn_emision_borrador", { p: { documento: dd.id, retencion_pct: "0" } }, () => "El depósito va sin retención: mira cómo queda"));
+    // (5-dic) a quién se factura, otra vez el de la obra (cliente: null: la base lo vuelve a leer de la obra)
+    const tob = card.querySelector("[data-fac-tomar-obra]");
+    if (tob) tob.addEventListener("click", () => accionFac(card, "fn_emision_borrador", { p: { documento: dd.id, cliente: null } }, () => "A quién se factura: el de la obra. Mira cómo queda"));
+    alDocumento(card);
     card.querySelector("[data-fac-tirar]").addEventListener("click", () => montarForma(card, formaHTML("¿Tirar este borrador? No tiene número ni está en el libro: no queda nada.", "", "Tirarlo"),
       () => accionFac(card, "fn_emision_descartar", { p_documento: dd.id }, () => { S.fac.doc = null; S.fac.sub = "facturas"; return "Borrador tirado"; })));
     card.querySelector("[data-fac-cambiar]").addEventListener("click", () => formaBorrador(card, d));
@@ -10490,7 +10520,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       montarForma(card, formaHTML(`Vas a emitir la factura a <b>${esc((dd.cliente && dd.cliente.nombre) || "—")}</b> por <b class="ct-num">${fmt(dd.monto)}</b>${num(dd.retencion) ? ` (retenidos <span class="ct-num">${fmt(dd.retencion)}</span>; a pagar ahora <span class="ct-num">${fmt(dd.a_pagar)}</span>)` : ""}.
           ${numeroTxt} <b>Después ya no se cambia</b>: si sale mal, se anula con una nota de crédito y se hace otra.`,
         `<label class="ct-check"><input type="checkbox" name="si" required data-falta="Marca que la revisaste: después de emitirla no se cambia."> La revisé y se emite así</label>
-         ${espanol ? `<label class="ct-check"><input type="checkbox" name="idioma" required data-falta="La base ve texto que parece español: cámbialo o confirma que está bien así."> Lo que parece español está bien así (el cliente lo lee en inglés)</label>` : ""}`, "Emitir"), v => {
+         ${espanol ? `<label class="ct-check"><input type="checkbox" name="idioma" required data-falta="La base ve texto que parece español: cámbialo («Cambiar») o marca que lo mandas así."> Lo mando así aunque parezca español (el cliente lo verá tal cual)</label>` : ""}`, "Emitir"), v => {
         accionFac(card, "fn_emision_emitir", { p_documento: dd.id, p_visto: d.visto, p_opciones: v.idioma ? { idioma_revisado: true } : {} }, r => {
           // (si la serie saltó un número que ya llevaba una factura hecha fuera de la app, la base lo dice en «aviso»)
           S.fac.nota = { doc: dd.id, tipo: r.tardio || r.aviso ? "warn" : "ok", texto: `Emitida ${r.numero}${r.asiento ? ` (asiento ${r.asiento})` : " (sin asiento: es la de la retención)"}.${r.tardio ? ` ${typeof r.tardio === "string" ? r.tardio : "El mes de hoy estaba cerrado: el asiento entró con otra fecha contable (" + (r.fecha_contable || "—") + ")."}` : ""}${r.aviso ? ` ${r.aviso}` : ""} Ahora, el PDF y mandarla.` };
@@ -10579,6 +10609,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       </section>
       <section class="ct-card ct-fac-previa" id="ct-fac-previa"><p class="ct-nota">Lo que recibió el cliente (congelado al emitir; el PDF se pinta de esto).</p>${facturaHTML(c, { etiqueta: `Invoice ${dd.numero}`, enlace: pdfs.length && pdfs[pdfs.length - 1].pago && pdfs[pdfs.length - 1].pago.url, cobra: pdfs.length && pdfs[pdfs.length - 1].pago ? pdfs[pdfs.length - 1].pago.monto : null })}</section>`;
     const card = $("ct-fac-doc");
+    alDocumento(card);
     card.querySelector("[data-fac-volver]").addEventListener("click", () => ir("facturas", { sub: "facturas" }));
     card.querySelectorAll("[data-fac-ver]").forEach(b => b.addEventListener("click", () => funcionFac(card, { accion: "ver", documento: dd.id, pdf_id: b.dataset.facVer }, r => {
       S.fac.ultimo = { doc: dd.id, url: r.url };
@@ -10591,6 +10622,10 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     }, { espera: "Haciendo el PDF (y el enlace de pago)…" });
     const pdfB = card.querySelector("[data-fac-pdf]"); if (pdfB) pdfB.addEventListener("click", () => hacerPdf(false));
     S.fac.sinEnlace = () => hacerPdf(true);
+    const exitoMandar = r => {
+      S.fac.nota = { doc: dd.id, tipo: (r.avisos || []).length ? "warn" : "ok", texto: `${r.reenvio ? "Reenviada" : "Mandada"} a ${r.para}${r.cc ? ` (copia ${r.cc})` : ""}.${(r.avisos || []).length ? " " + r.avisos.join(" ") : ""}` };
+      return `${r.reenvio ? "Reenviada" : "Mandada"} la ${dd.numero}`;
+    };
     const mandar = card.querySelector("[data-fac-mandar]");
     if (mandar) mandar.addEventListener("click", () => {
       if (!mfaActivo()) { mostrarErrorForma(card, "Mandar la factura pide el código del teléfono: actívalo en Conexiones y seguridad y entra con él."); return; }
@@ -10598,11 +10633,24 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
         `${campoHTML("para", "Para (uno o varios, separados por comas)", "texto", `inputmode="email" required value="${esc((c.cliente && c.cliente.correo) || "")}" data-falta="Di a quién se manda (su correo)."`)}
          ${campoHTML("cc", "Copia a alguien más (opcional)", "texto", `inputmode="email"`)}
          ${campoHTML("asunto", "Asunto (en inglés)", "texto", `value="${esc(`Invoice ${dd.numero} from ${(c.empresa && c.empresa.nombre) || ""}`.trim())}"`)}
-         ${campoHTML("mensaje", "Mensaje (opcional, en inglés)", "textarea")}`, envios.length ? "Reenviar" : "Mandar"), v => {
-        funcionFac(card, { accion: "enviar", documento: dd.id, para: v.para, ...(v.cc ? { cc: v.cc } : {}), ...(v.asunto ? { asunto: v.asunto } : {}), ...(v.mensaje ? { mensaje: v.mensaje } : {}) }, r => {
-          S.fac.nota = { doc: dd.id, tipo: (r.avisos || []).length ? "warn" : "ok", texto: `${r.reenvio ? "Reenviada" : "Mandada"} a ${r.para}${r.cc ? ` (copia ${r.cc})` : ""}.${(r.avisos || []).length ? " " + r.avisos.join(" ") : ""}` };
-          return `${r.reenvio ? "Reenviada" : "Mandada"} la ${dd.numero}`;
-        }, { espera: "Mandando el correo (con el PDF)…" });
+         ${campoHTML("mensaje", "Mensaje (opcional, en inglés)", "textarea")}
+         <label class="ct-check ct-fac-idioma-correo" hidden><input type="checkbox" name="idioma_ok"> Lo mando así aunque parezca español (el cliente lo verá tal cual)</label>`, envios.length ? "Reenviar" : "Mandar"), async v => {
+        if (S.ocupado) return;
+        const cuerpo = { accion: "enviar", documento: dd.id, para: v.para, ...(v.cc ? { cc: v.cc } : {}), ...(v.asunto ? { asunto: v.asunto } : {}), ...(v.mensaje ? { mensaje: v.mensaje } : {}) };
+        // (5-dic, paquete A de C-P3) EL ASUNTO Y EL MENSAJE los escribe Edgar y el cliente los lee tal cual: si parecen español (la
+        // misma regla de la base, fn_emision_parece_espanol), se dice y se pide cambiarlos o marcar que van así. Si la base no
+        // contesta a esa pregunta, no se frena (es una ayuda; el envío dirá si no hay señal).
+        const texto = [v.asunto, v.mensaje].filter(Boolean).join("\n");
+        if (texto && !v.idioma_ok) {
+          let esp = false;
+          try { esp = (await DB._rpc("fn_emision_parece_espanol", { p: texto })) === true; } catch { esp = false; }
+          if (esp) {
+            const casilla = card.querySelector(".ct-fac-idioma-correo"); if (casilla) casilla.hidden = false;
+            mostrarErrorForma(card, "El asunto o el mensaje parecen español, y el cliente los lee tal cual: escríbelos en inglés, o marca que los mandas así.");
+            return;
+          }
+        }
+        funcionFac(card, cuerpo, exitoMandar, { espera: "Mandando el correo (con el PDF)…" });
       });
     });
     const mano = card.querySelector("[data-fac-mano]");
@@ -10633,6 +10681,10 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       res: "ct-fac-res", ms: 120000, pide: "la factura lo pide", girar: true, errorHTML: errorFacFuncHTML,
       alFallar: err => {
         const b = card.querySelector("[data-fac-sinenlace]"); if (b) b.addEventListener("click", () => S.fac.sinEnlace && S.fac.sinEnlace());
+        // (5-dic, paquete A de C-P3) al MANDAR, si falló el enlace de pago: el mismo correo (para, copia, asunto y mensaje) sin
+        // él. Antes solo se ofrecía hacer el PDF sin enlace, y «Mandar» lo volvía a pedir y volvía a fallar (un bucle)
+        const m = card.querySelector("[data-fac-mandar-sinenlace]");
+        if (m) m.addEventListener("click", () => funcionFac(card, { ...cuerpo, sin_enlace: true }, exito, { ...opciones, espera: "Mandando el correo sin enlace de pago (con el PDF)…" }));
         const a = card.querySelector("[data-fac-apuntar]");
         if (a && err.datos && err.datos.datos) a.addEventListener("click", () => {
           const x = err.datos.datos;
@@ -10641,15 +10693,19 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       }
     }, opciones));
   }
-  const ENLACE_FALLA = ["STRIPE_ACH", "STRIPE_PERMISO", "STRIPE_CAIDO", "STRIPE_ENLACE", "STRIPE", "ENLACE", "CONFIG", "MX008"];
+  const ENLACE_FALLA = ["STRIPE_ACH", "STRIPE_PERMISO", "STRIPE_CAIDO", "STRIPE_ENLACE", "STRIPE_CONFIG", "STRIPE", "ENLACE", "CONFIG", "MX008"];
   function errorFacFuncHTML(err, cuerpo) {
     if (esFalloDeRed(err) || !navigator.onLine) return `<p class="ct-aviso bad">Sin señal: no se hizo nada.</p>`;
     if (err.estado === 404 && !err.codigo) return `<p class="ct-aviso bad">La función «facturas» no está desplegada en Supabase (Edge Functions → facturas): sin ella no hay PDF ni correo. Mientras, la factura se puede entregar en mano.</p>`;
     if (err.codigo === "MFA") return `<p class="ct-aviso warn">Falta el código del teléfono: entra otra vez con él.</p>`;
     if (err.codigo === "SIN_APUNTAR") return `<p class="ct-aviso bad">${esc(err.message)} <button type="button" class="accion secundaria chica" data-fac-apuntar>Apuntar el envío</button></p>`;
-    const conPdf = cuerpo && (cuerpo.accion === "pdf" || cuerpo.accion === "enviar") && !cuerpo.sin_enlace && /^STRIPE|^ENLACE$/.test(String(err.codigo || ""));
+    // lo que falló es el enlace de pago (STRIPE_…, ENLACE): la factura se hace —o se manda— sin él, con el «How to pay» de la casa
+    const delEnlace = cuerpo && !cuerpo.sin_enlace && /^STRIPE|^ENLACE$/.test(String(err.codigo || ""));
     const tipo = /^MX|^22/.test(String(err.codigo || "")) || err.estado === 409 ? "warn" : "bad";
-    return `<p class="ct-aviso ${ENLACE_FALLA.includes(String(err.codigo || "")) || tipo === "warn" ? "warn" : "bad"}">${esc(err.message)}${conPdf ? ` <button type="button" class="accion secundaria chica" data-fac-sinenlace>Hacer el PDF sin enlace de pago</button>` : ""}</p>`;
+    const salida = !delEnlace ? ""
+      : cuerpo.accion === "enviar" ? ` <button type="button" class="accion secundaria chica" data-fac-mandar-sinenlace>Mandar sin enlace de pago</button><br><span class="ct-sub">Sale el mismo correo (a quien pusiste, con tu asunto y tu mensaje), con el PDF y el «How to pay», sin el botón de pago.</span>`
+      : cuerpo.accion === "pdf" ? ` <button type="button" class="accion secundaria chica" data-fac-sinenlace>Hacer el PDF sin enlace de pago</button>` : "";
+    return `<p class="ct-aviso ${ENLACE_FALLA.includes(String(err.codigo || "")) || tipo === "warn" ? "warn" : "bad"}">${esc(err.message)}${salida}</p>`;
   }
 
   // ---------- Ajustes: lo que sale en la factura ----------
@@ -10663,20 +10719,26 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     const c = cfg[0], e = c.empresa || {}, est = S.fac.estado || {};
     // (por qué la tarjeta está apagada: el texto de la base, el mismo de la factura, el pago y el control)
     const tarjetaTxt = est.tarjeta_texto || "La tarjeta está apagada: se enciende cuando el sistema de cobros sepa registrar el recargo. Por ahora el pago en línea es solo por cuenta de banco (ACH), y la factura no le ofrece tarjeta al cliente.";
-    const EMP = [["nombre", "Nombre de la empresa (como sale en la factura)"], ["licencia", "Licencia"], ["direccion", "Dirección"], ["telefono", "Teléfono"], ["correo", "Correo (el de las facturas)"], ["web", "Web"]];
+    // (5-dic, paquete A de C-P3, M5 e I4) en el teléfono, un campo por renglón; los obligatorios dicen que lo son; y cada campo que
+    // se suele poner mal, su pista (la licencia: solo el número; el correo: de tu dominio verificado —con un Gmail no sale—)
+    const EMP = [["nombre", "Nombre de la empresa (como sale en la factura) · obligatorio", "Tal cual lo lee el cliente, en inglés: «… Electrical Solutions, Inc.»."],
+      ["licencia", "Licencia", "Solo el número: el PDF ya escribe «Licensed Electrical Contractor»."], ["direccion", "Dirección", ""], ["telefono", "Teléfono", ""],
+      ["correo", "Correo (el de las facturas)", "Tiene que ser de tu dominio verificado (el mismo con el que manda el cartero): con un Gmail el correo no sale. Ponlo ANTES de emitir. Desde él salen las facturas (salvo que en Supabase esté FACTURAS_REMITENTE) y a él contesta el cliente."],
+      ["web", "Web", ""]];
     facCuerpo().innerHTML = `<section class="ct-card ct-fac-ajustes" id="ct-fac-ajustes"><h2>Lo que sale en la factura</h2>
         ${notaFacHTML("ajustes")}
         <form class="ct-pide" id="ct-fac-ajustes-form" novalidate>
           <p class="ct-nota">Todo lo que lee el cliente va en inglés. Sin el nombre de la empresa y el «How to pay» no se emite.</p>
-          <fieldset class="ct-fac-cliente"><legend>La empresa</legend>${EMP.map(([k, t]) => campoHTML(`e_${k}`, t, "texto", `value="${esc(e[k] || "")}"`)).join("")}</fieldset>
-          <label class="ct-campo">How to pay (en inglés)<textarea name="como_pagar" rows="3" placeholder="Check payable to … · Bank wire: call us for the details.">${esc(c.como_pagar || "")}</textarea>
+          <fieldset class="ct-fac-cliente ct-fac-empresa"><legend>La empresa</legend>${EMP.map(([k, t, pista]) => `<label class="ct-campo">${esc(t)}<input name="e_${k}" autocomplete="off" value="${esc(e[k] || "")}"${k === "correo" ? ` inputmode="email"` : ""}>${pista ? `<span class="ct-sub">${esc(pista)}</span>` : ""}</label>`).join("")}</fieldset>
+          <label class="ct-campo">How to pay (en inglés) · obligatorio<textarea name="como_pagar" rows="5" placeholder="Check payable to … · Bank wire: call us for the details.">${esc(c.como_pagar || "")}</textarea>
             <span class="ct-sub">Sale igual en TODAS las facturas, también en las que no llevan enlace de pago (la de la retención, o un PDF hecho sin enlace). No hables aquí del enlace: cuando una factura lo lleva, el PDF y el correo añaden solos «Pay $… online by bank transfer (ACH)» con su enlace y su código QR.</span></label>
           <p class="ct-aviso warn ct-fac-como-aviso" id="ct-fac-como-aviso"${hablaDeEnlace(c.como_pagar) ? "" : " hidden"}>Este «How to pay» habla de un enlace de pago: en las facturas que no lo llevan (la de la retención, o un PDF sin enlace) el cliente lo buscará y no estará. Escríbelo para que sirva con enlace y sin él.</p>
           <div class="ct-fila">
             ${campoHTML("terminos_dias", "Días para pagar (0 = Due on receipt)", "texto", `inputmode="numeric" value="${esc(c.terminos_dias)}"`)}
             ${campoHTML("pdf_dias", "Avisar de una factura sin PDF o sin mandar a los … días", "texto", `inputmode="numeric" value="${esc(c.pdf_dias)}"`)}
           </div>
-          <label class="ct-campo">Términos (opcional, en inglés)<textarea name="terminos_texto" rows="2">${esc(c.terminos_texto || "")}</textarea></label>
+          <label class="ct-campo">Términos (opcional, en inglés)<textarea name="terminos_texto" rows="3">${esc(c.terminos_texto || "")}</textarea>
+            <span class="ct-sub">No repitas cuándo vence: la factura ya lo dice («Payment is due on receipt.», o los días de arriba).</span></label>
           <label class="ct-check"><input type="checkbox" name="ach"${c.ach ? " checked" : ""}> Ofrecer el pago en línea por cuenta de banco (ACH, con Stripe)</label>
           <p class="ct-aviso warn ct-fac-tarjeta">${esc(tarjetaTxt)}${c.tarjeta_pct != null ? ` En los ajustes quedó un porcentaje de tarjeta puesto (${esc(c.tarjeta_pct)} %): no se usa.` : ""}</p>
           <details class="ct-fac-avanzado"><summary>El corte y el número</summary>
@@ -10688,9 +10750,14 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
           </details>
           <div class="ct-acciones"><button type="submit" class="accion">Guardar los ajustes</button></div>
         </form><div class="ct-form" hidden></div>
+        <div class="ct-fac-bloque ct-fac-comprobar"><h3>¿Sale el correo y el pago en línea?</h3>
+          <p class="ct-sub">Pregunta a las dos funciones de Supabase (la de las facturas y la de los cobros en línea) qué les falta, sin mandar ni cobrar nada: quién mandaría el correo, la llave de Resend y la de Stripe.</p>
+          <div class="ct-acciones"><button type="button" class="accion secundaria" data-fac-comprobar>Comprobar</button></div>
+          <div class="ct-fac-comprobado" aria-live="polite"></div></div>
         <p class="ct-sub">Cambiado ${esc(fechaHora(c.actualizado))}.</p>
       </section>`;
     const card = $("ct-fac-ajustes"), form = $("ct-fac-ajustes-form");
+    card.querySelector("[data-fac-comprobar]").addEventListener("click", ev => comprobarFac(card, ev.currentTarget));
     // el aviso del «How to pay» que habla de un enlace, mientras se escribe
     form.elements.como_pagar.addEventListener("input", ev => { $("ct-fac-como-aviso").hidden = !hablaDeEnlace(ev.target.value); });
     form.addEventListener("submit", ev => {
@@ -10724,6 +10791,41 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
         : `Con el corte en el <b>${esc(fechaLarga(p.corte))}</b>, el 🧾 de cada hito vuelve a mandar la factura a QuickBooks hasta ese día; aquí solo se preparan borradores.`,
         "", "Sí, mover el corte"), () => guardar());
     });
+  }
+
+  // (5-dic, paquete A de C-P3, I4) «COMPROBAR»: la salud de las dos funciones de borde, con la sesión del dueño. La de las facturas
+  // dice quién mandaría el correo (FACTURAS_REMITENTE, o el correo de la empresa de estos Ajustes: con la sesión lo puede leer) y si
+  // está la llave de Resend; la de los cobros en línea (stripe), si su llave y sus secretos están y en qué modo. Solo lee: no manda
+  // ni cobra nada. Lo que ninguna de las dos puede ver (el dominio verificado en Resend, ACH activo en Stripe) se dice.
+  async function comprobarFac(card, boton) {
+    const caja = card.querySelector(".ct-fac-comprobado"); if (!caja || S.ocupado) return;
+    if (!navigator.onLine) { caja.innerHTML = `<p class="ct-aviso bad">Sin señal: no se miró nada.</p>`; return; }
+    boton.disabled = true; boton.classList.add("ct-girando");
+    caja.innerHTML = `<p class="ct-aviso ct-espera" role="status">Preguntando a las funciones de Supabase…</p>`;
+    const [fa, st] = await Promise.allSettled([DB._funcion("facturas", { accion: "salud" }, 20000), DB._funcion("stripe", { accion: "salud" }, 20000)]);
+    boton.disabled = false; boton.classList.remove("ct-girando");
+    const filas = [], sinDesplegar = e => e && e.estado === 404 && !e.codigo;
+    if (fa.status === "rejected") {
+      filas.push(["bad", sinDesplegar(fa.reason) ? "La función «facturas» no está desplegada en Supabase (Edge Functions → facturas): sin ella no hay PDF ni correo."
+        : `La función «facturas» no contestó: ${(fa.reason && fa.reason.message) || "sin texto"}.`]);
+    } else {
+      const f = fa.value || {};
+      filas.push([f.resend ? "ok" : "bad", f.resend ? "El correo (Resend): la llave está." : "El correo (Resend): falta la llave (RESEND_API_KEY) en Supabase → Edge Functions → Secrets."]);
+      if (!Array.isArray(f.avisos)) filas.push(["warn", `La función «facturas» desplegada es la de antes (${f.version || "sin versión"}): no sabe decir quién manda el correo. Despliega la nueva (supabase/functions/facturas).`]);
+      else filas.push([/^(ninguno|FACTURAS_REMITENTE \(no vale\))/.test(String(f.remitente || "")) ? "bad" : /no se pudo|no se puede/.test(String(f.remitente || "")) ? "warn" : "ok", `Quién manda el correo: ${f.remitente || "—"}.`]);
+      (Array.isArray(f.falta) ? f.falta : []).forEach(x => filas.push(["bad", `Falta: ${x}.`]));
+      (Array.isArray(f.avisos) ? f.avisos : []).forEach(x => filas.push(["warn", x]));
+    }
+    if (st.status === "rejected") {
+      filas.push(["bad", sinDesplegar(st.reason) ? "La función de los cobros en línea (stripe) no está desplegada: sin ella no hay enlace de pago (las facturas salen sin él)."
+        : `La función de los cobros en línea (stripe) no contestó: ${(st.reason && st.reason.message) || "sin texto"}.`]);
+    } else {
+      const s = st.value || {}, faltan = Array.isArray(s.falta) ? s.falta : [];
+      filas.push([faltan.length ? "bad" : s.modo === "real" ? "ok" : "warn", faltan.length ? `Los cobros en línea (Stripe): falta ${faltan.join(", ")}.`
+        : s.modo === "real" ? "Los cobros en línea (Stripe): la llave real (restringida) y sus secretos están." : "Los cobros en línea (Stripe): la llave es de PRUEBA (rk_test_): los enlaces no cobran de verdad."]);
+    }
+    caja.innerHTML = `<ul class="ct-jr-avisos">${filas.map(([t, x]) => `<li class="ct-aviso ${t}">${esc(x)}</li>`).join("")}</ul>
+      <p class="ct-sub">Lo que esto no puede ver: que el dominio del correo esté verificado en Resend, y que el pago por cuenta de banco (ACH) esté activo en Stripe y su llave pueda escribir enlaces. Eso lo dice la primera factura que te mandes a ti mismo.</p>`;
   }
 
   // ============================================================

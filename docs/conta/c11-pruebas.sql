@@ -3,11 +3,12 @@
 -- (c11-emision.sql). 12-nov-2026.
 --
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c11-emision.sql
--- (el de ahora: el que trae la tabla emision_soltados y dice en cada
--- documento a cuál sustituyó; con uno anterior este archivo para al empezar
--- y lo dice), pegar este archivo entero → Run. Sale la tabla _pruebas: 57
--- filas, todas con ok = true (las que salen «omitida» dicen por qué y no son
--- un fallo).
+-- (el de ahora: el que trae la tabla emision_soltados, dice en cada
+-- documento a cuál sustituyó y trae la revisión del 5-dic —en producción,
+-- con el arreglo docs/conta/arreglos/2026-12-05-facturas-a.sql—; con uno
+-- anterior este archivo para al empezar y lo dice), pegar este archivo
+-- entero → Run. Sale la tabla _pruebas: 60 filas, todas con ok = true (las
+-- que salen «omitida» dicen por qué y no son un fallo).
 -- Si el editor se cansa antes del final, la corrida sigue en el servidor y
 -- se lee después en pruebas.c11_resultado (ver el final).
 -- En el banco de pruebas (Postgres 17 en el puerto 5433, con la cadena
@@ -224,6 +225,18 @@
 -- 57 LO SUSTITUIDO SE VE: el documento de la factura nueva dice a cuál
 --    sustituyó (de la app o de QuickBooks) y el de la anulada, cuál la
 --    sustituyó; el que no sustituyó a nadie, nada;
+-- Lo que la auditoría del 5-dic encontró que vería el cliente (paquete A de
+-- C-P3; FALLAN con la capa de antes de esa revisión):
+-- 58 EL DETECTOR DEL ESPAÑOL conoce las frases con que la app escribe los
+--    hitos («Pago único al completar», «… 20% movilización», «2 de 4»…) y
+--    no confunde las inglesas de la casa;
+-- 59 «POR CONFIRMAR» NO ES UN NOMBRE: lo que no es un dato no llega a la
+--    factura; sin el nombre, falta_cliente frena y emitir da MX008; tomado
+--    después de la obra, se emite sin dirección ni referencia de mentira;
+--    con un contratista, la persona «TBD» de la obra deja la suya;
+-- 60 EL «MILESTONE» DEL RECUADRO DE LA OBRA es la descripción de la línea
+--    del hito, no el título crudo de la ficha: escrita en inglés, el
+--    español no llega al cliente por ningún sitio;
 -- Y el cierre:
 -- 41 el cierre del mes (c9) mira la facturación: las filas 172 y 173;
 -- 42 nada queda al deshacer (tampoco la revisión guardada del cierre del
@@ -246,8 +259,10 @@
 set local lock_timeout = '500ms';
 
 -- (Estas pruebas son las del c11-emision.sql de ahora: el que trae la tabla
--- emision_soltados y dice en cada documento a cuál sustituyó. Con uno
--- anterior —o sin c11—, paran aquí, sin tocar nada, y dicen qué pegar.)
+-- emision_soltados, dice en cada documento a cuál sustituyó y, desde el
+-- 5-dic, no pasa a la factura lo que no es un dato ni el título crudo del
+-- hito. Con uno anterior —o sin c11—, paran aquí, sin tocar nada, y dicen
+-- qué pegar.)
 do $$
 begin
   if to_regclass('public.emision_soltados') is null or to_regprocedure('public.fn_emision_pegado()') is null
@@ -256,8 +271,18 @@ begin
     raise exception using errcode = 'MX000',
       message = 'c11-pruebas NO se corrió, no se tocó nada: esta base no tiene el c11-emision.sql de ahora ('
                 || case when to_regclass('public.emision_soltados') is null then 'le falta la tabla emision_soltados'
-                        else 'es el de antes de su última revisión' end || ').',
+                        else 'es el de antes de su revisión del 12-nov' end || ').',
       hint    = 'Pega antes docs/conta/c11-emision.sql entero (encima del anterior: no pisa nada) y después vuelve a pegar este archivo.';
+  end if;
+  -- (la revisión del 5-dic: el «Milestone» de la línea, lo que no es un dato, y el detector del español)
+  if not exists (select 1 from pg_proc p
+                  where p.oid = to_regprocedure('public.fn_emision_contenido(uuid,text,date,bigint)') and p.prosrc like '%c_hueco%')
+     or not exists (select 1 from pg_proc p
+                     where p.oid = to_regprocedure('public.fn_emision_parece_espanol(text)') and p.prosrc like '%movilizaci%') then
+    raise exception using errcode = 'MX000',
+      message = 'c11-pruebas NO se corrió, no se tocó nada: esta base tiene el c11-emision.sql de antes del 5-dic (el que deja pasar '
+                '«Por confirmar» y el título del hito en español a la factura).',
+      hint    = 'Pega antes docs/conta/arreglos/2026-12-05-facturas-a.sql (o docs/conta/c11-emision.sql entero) y después vuelve a pegar este archivo.';
   end if;
 end $$;
 
@@ -5353,6 +5378,198 @@ begin
     when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   insert into _pruebas values (57, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- LO QUE VE EL CLIENTE (5-dic, paquete A de C-P3; FALLAN con la capa de
+-- antes de esta revisión)
+-- ---------------------------------------------------------------------
+-- 58. EL DETECTOR DEL ESPAÑOL CONOCE LAS FRASES DE LA APP. Los hitos y sus
+--     condiciones los escribe la app en español («Pago único al completar»,
+--     «Milestone 1 — 20% movilización», «Milestone 2 de 4 — 40%», «Al pasar
+--     la inspección final»…: las de js/portal-frases.js) y el detector no
+--     veía casi la mitad. Ahora sí; y sus traducciones, los «How to pay» y
+--     los términos de f10 y las palabras que en inglés se escriben igual sin
+--     el acento («Supervision», «Unico», una marca) siguen sin parecérselo.
+do $$
+declare
+  v_obt text; v_mal_es text; v_mal_en text; v_n_es int; v_n_en int;
+  v_nom text := 'EL DETECTOR DEL ESPAÑOL conoce las frases con que la app escribe los hitos y sus condiciones (pago, único, completar, '
+                'movilización, «2 de 4», pasar, saldo, alcance, fase, cobrado…), y no confunde con español sus traducciones, los «How '
+                'to pay» y los términos de f10, ni lo que en inglés se escribe igual sin el acento';
+  v_esp text := 'en español, las 10 dicen sí | en inglés, las 13 dicen no';
+begin
+  begin
+    select count(*), string_agg('«' || t || '»', ', ') filter (where not fn_emision_parece_espanol(t)) into v_n_es, v_mal_es
+      from unnest(array['Pago único al completar', 'Pago completo al terminar (sin depósito, por el monto del contrato)',
+                        'Milestone 1 — 20% movilización', 'Milestone 2 de 4 — 40%', 'Al pasar la inspección final',
+                        'Saldo del alcance base', 'Fase 2 completa', 'Cobrado el 3-nov', 'Al completar',
+                        'Pago unico al completar']) t;
+    select count(*), string_agg('«' || t || '»', ', ') filter (where fn_emision_parece_espanol(t)) into v_n_en, v_mal_en
+      from unnest(array['Single payment on completion', 'Milestone 1 — 20% mobilization', 'Milestone 2 of 4 — 40%',
+                        'On passing the final inspection', 'Balance of the base scope', 'Phase 2 complete',
+                        'Supervision and review fee for the permit', 'Unico Systems air handler wiring',
+                        'By check: payable to ZZ Electric C11 PRUEBA, Inc., mailed to 100 ZZ Test Ave, Testville, FL 00000.',
+                        'By bank transfer (ACH or wire): please call (000) 000-0000 to confirm our bank details before sending; we never change them by email.',
+                        'Please include the invoice number with your payment.',
+                        'Billed per the signed proposal ZZ-P-1 and any approved change orders. Questions about this invoice: call (000) 000-0000 or reply to this email. Thank you for your business.',
+                        'Progress billing — 30% of contract amount ($50,000.00)']) t;
+    v_obt := format('en español, %s | en inglés, %s',
+                    case when v_mal_es is null then format('las %s dicen sí', v_n_es) else 'NO lo ve en ' || v_mal_es end,
+                    case when v_mal_en is null then format('las %s dicen no', v_n_en) else 'lo CONFUNDE en ' || v_mal_en end);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (58, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 59. «POR CONFIRMAR» NO ES UN NOMBRE. Una obra creada sin datos guarda
+--     «Por confirmar» en el cliente y en la dirección y «Por definir» en la
+--     referencia (js/app.js), y eso llegaba a la factura sin ningún aviso
+--     («Bill to: Por confirmar», «Ref. Por definir»). Ahora lo que no es un
+--     dato (la lista de js/app.js) cuenta como vacío: sin el nombre el
+--     borrador frena con falta_cliente y emitir da MX008; lo escrito a mano
+--     así en el borrador tampoco vale; puesto el nombre en la obra, «Tomar
+--     el de la obra» (cliente: null) lo toma, y se emite sin dirección ni
+--     referencia de mentira. Y, con un contratista, una persona «TBD» en la
+--     obra deja la del contratista.
+do $$
+declare
+  v_obt text; v_esp text; v_b jsonb; v_doc uuid; v_r jsonb; v_c jsonb; v_gc text;
+  a text; b text; c text; d text; e text;
+  v_nom text := '«POR CONFIRMAR» NO ES UN NOMBRE: lo que no es un dato (Por confirmar, Por definir, TBD, pendiente…: la lista de '
+                'js/app.js) no llega a la factura; sin el nombre el borrador frena (falta_cliente) y emitir da MX008; escrito así a mano '
+                'tampoco vale; con el nombre puesto en la obra se toma de ella y se emite sin dirección ni referencia de mentira';
+begin
+  v_esp := 'la obra sin datos: a quién se factura sale vacío (sin «Por confirmar») | su borrador: frena con falta_cliente, la vista previa '
+           'no dice «Por confirmar» ni «Por definir» (ni a quién, ni la dirección, ni la referencia) y emitir da MX008 | escrito a mano '
+           '«TBD» y «pending»: frena («dice «TBD», y eso no es un nombre») y la vista previa no los lleva | con el nombre en la obra y '
+           '«Tomar el de la obra»: a ZZ Cliente Cinco, ya no frena por eso, y se emite: su contenido, sin dirección ni referencia | '
+           || case when pg_temp.c11('hay_gc') = 'true' then 'con un contratista y la persona de la obra «TBD»: la del contratista'
+                   else 'sin la tabla contratistas: lo del contratista no se mira' end;
+  if pg_temp.c11_omitir(59, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c11_sembrar();
+    insert into proyectos (id, tipo, nombre, estado, cliente, direccion, ref) values
+      ('c11-prueba-e', 'servicio', 'C11 PRUEBA Cinco', 'ejecucion', 'Por confirmar', 'Por confirmar', 'Por definir');
+    insert into hitos (id, proyecto_id, titulo, condicion, monto, estado, orden, es_deposito) overriding system value values
+      (-1110000008, 'c11-prueba-e', 'C11 PRUEBA Panel upgrade', 'Due on completion', 750.00, 'pendiente', 1, false);
+    perform pg_temp.c11_ser('dueno');
+    v_c := fn_emision_destinatario('c11-prueba-e');
+    perform pg_temp.c11_ser('editor');
+    a := case when v_c = '{"a_contratista": false, "cliente": {}}'::jsonb then 'a quién se factura sale vacío (sin «Por confirmar»)'
+              else 'a quién se factura sale ' || v_c::text end;
+    v_b := pg_temp.c11_borrador(jsonb_build_object('forma', 'hito', 'hito_id', -1110000008));
+    v_doc := (v_b->'documento'->>'id')::uuid;
+    b := case when exists (select 1 from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'falta_cliente' and (x->>'frena')::boolean)
+              then 'frena con falta_cliente' else 'NO frena con falta_cliente' end
+         || case when (v_b->'vista_previa')::text !~ 'Por (confirmar|definir)' and (v_b->'vista_previa'->'cliente') = '{}'::jsonb
+                      and not (v_b->'vista_previa'->'obra' ? 'direccion') and not (v_b->'vista_previa'->'obra' ? 'ref')
+                 then ', la vista previa no dice «Por confirmar» ni «Por definir» (ni a quién, ni la dirección, ni la referencia)'
+                 else ', la vista previa dice ' || coalesce((v_b->'vista_previa'->'cliente')::text, '') || ' ' || coalesce((v_b->'vista_previa'->'obra')::text, '') end
+         || ' y emitir da ' || pg_temp.c11_cod(format('select fn_emision_emitir(%L, %L)', v_doc, v_b->>'visto'));
+    v_b := pg_temp.c11_borrador(jsonb_build_object('documento', v_doc, 'cliente', jsonb_build_object('nombre', 'TBD', 'direccion', 'pending')));
+    c := case when exists (select 1 from jsonb_array_elements(v_b->'avisos') x
+                            where x->>'codigo' = 'falta_cliente' and (x->>'frena')::boolean and x->>'texto' like 'A quién se le factura dice «TBD», y eso no es un nombre:%')
+              then 'frena («dice «TBD», y eso no es un nombre»)' else 'NO frena así: ' || coalesce((v_b->'avisos')::text, '') end
+         || case when v_b->'vista_previa'->'cliente' = '{}'::jsonb then ' y la vista previa no los lleva'
+                 else ' y la vista previa lleva ' || (v_b->'vista_previa'->'cliente')::text end;
+    update proyectos set cliente = 'ZZ Cliente Cinco' where id = 'c11-prueba-e';
+    v_b := pg_temp.c11_borrador(jsonb_build_object('documento', v_doc, 'cliente', null));
+    v_r := pg_temp.c11_emitir(v_doc);
+    perform pg_temp.c11_ser('dueno');
+    v_c := fn_emision_documento(v_doc)->'contenido';
+    perform pg_temp.c11_ser('editor');
+    d := format('a %s', coalesce(v_b->'documento'->'cliente'->>'nombre', '(nadie)'))
+         || case when not exists (select 1 from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'falta_cliente')
+                 then ', ya no frena por eso' else ', SIGUE frenando' end
+         || case when v_r->>'estado' = 'emitida' and v_c->'cliente' = '{"nombre": "ZZ Cliente Cinco"}'::jsonb
+                      and not (v_c->'obra' ? 'direccion') and not (v_c->'obra' ? 'ref') and v_c::text !~ 'Por (confirmar|definir)'
+                 then ', y se emite: su contenido, sin dirección ni referencia'
+                 else ', y al emitir: ' || coalesce(v_r->>'estado', '?') || ' ' || coalesce((v_c->'cliente')::text, '') || ' ' || coalesce((v_c->'obra')::text, '') end;
+    if pg_temp.c11('hay_gc') = 'true' then
+      v_gc := pg_temp.c11_contratista();
+      if v_gc is null then
+        update proyectos set contratista_contacto = 'TBD' where id = 'c11-prueba-b';
+        perform pg_temp.c11_ser('dueno');
+        v_c := fn_emision_destinatario('c11-prueba-b');
+        perform pg_temp.c11_ser('editor');
+        e := case when v_c->'cliente'->>'atencion' = 'Zz Contact' and v_c->'cliente'->>'nombre' = 'ZZ General Contractor C11 PRUEBA'
+                  then 'con un contratista y la persona de la obra «TBD»: la del contratista'
+                  else 'con un contratista y la persona de la obra «TBD»: ' || v_c::text end;
+      else
+        e := 'con un contratista: ' || v_gc;
+      end if;
+    else
+      e := 'sin la tabla contratistas: lo del contratista no se mira';
+    end if;
+    v_obt := format('la obra sin datos: %s | su borrador: %s | escrito a mano «TBD» y «pending»: %s | con el nombre en la obra y «Tomar el '
+                    'de la obra»: %s | %s', a, b, c, d, e);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (59, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 60. EL «MILESTONE» DEL RECUADRO DE LA OBRA. El PDF y la vista previa
+--     escribían ahí el título del hito de la ficha, crudo y en español
+--     («Pago único al completar»), aunque la línea se hubiera escrito en
+--     inglés y el aviso del idioma ya no dijera nada. Ahora el contenido
+--     lleva ahí la descripción de la línea del hito: la que se deja en
+--     inglés y la que mira el aviso (que dice, si parece español, que sale
+--     también como «Milestone»). Escrita en inglés, el título de la ficha
+--     no llega al cliente por ningún sitio; la pantalla de Edgar lo sigue
+--     viendo en su idioma.
+do $$
+declare
+  v_obt text; v_b jsonb; v_doc uuid; v_r jsonb; v_c jsonb; v_d jsonb;
+  a text; b text; c text;
+  v_nom text := 'EL «MILESTONE» DEL RECUADRO DE LA OBRA: el contenido lleva ahí la descripción de la línea del hito, no el título de la '
+                'ficha; con la línea en español el aviso del idioma frena y dice que sale también como «Milestone»; escrita en inglés, '
+                'el título en español no llega al cliente por ningún sitio (ni en la vista previa ni en lo emitido)';
+  v_esp text := 'el hito «Pago único al completar» (con su condición en español): el aviso frena (una línea) y dice que sale también como '
+                '«Milestone»; el «Milestone» es la línea | escrita en inglés: sin aviso, el «Milestone» dice «Single payment on '
+                'completion» y la vista previa ya no lleva «Pago único» por ningún sitio | emitida: igual en lo congelado, y la pantalla '
+                'de Edgar sigue viendo el hito como «Pago único al completar»';
+begin
+  if pg_temp.c11_omitir(60, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c11_sembrar();
+    insert into hitos (id, proyecto_id, titulo, condicion, monto, estado, orden, es_deposito) overriding system value values
+      (-1110000009, 'c11-prueba-d', 'Pago único al completar', 'Al completar el trabajo', 500.00, 'pendiente', 1, false);
+    v_b := pg_temp.c11_borrador(jsonb_build_object('forma', 'hito', 'hito_id', -1110000009));
+    v_doc := (v_b->'documento'->>'id')::uuid;
+    a := case when exists (select 1 from jsonb_array_elements(v_b->'avisos') x
+                            where x->>'codigo' = 'en_espanol' and (x->>'frena')::boolean and x->>'texto' like '%(una línea)%'
+                              and x->>'texto' like '% La descripción de la línea del hito sale también como «Milestone» en el recuadro de la obra.')
+              then 'el aviso frena (una línea) y dice que sale también como «Milestone»'
+              else 'el aviso: ' || coalesce((select x->>'texto' from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'en_espanol'), '(no sale)') end
+         || case when v_b->'vista_previa'->'hito'->>'titulo' = v_b->'lineas'->0->>'descripcion' then '; el «Milestone» es la línea'
+                 else '; el «Milestone» dice ' || coalesce(v_b->'vista_previa'->'hito'->>'titulo', '(nada)') end;
+    v_b := pg_temp.c11_borrador(jsonb_build_object('documento', v_doc, 'descripcion', 'Single payment on completion',
+                                                   'detalle', 'On completion of the work'));
+    b := case when not exists (select 1 from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'en_espanol') then 'sin aviso'
+              else 'CON aviso' end
+         || format(', el «Milestone» dice «%s»', coalesce(v_b->'vista_previa'->'hito'->>'titulo', '(nada)'))
+         || case when (v_b->'vista_previa')::text not like '%Pago único%' and (v_b->'vista_previa')::text not like '%Al completar%'
+                 then ' y la vista previa ya no lleva «Pago único» por ningún sitio' else ' y la vista previa SIGUE llevando el español' end;
+    v_r := pg_temp.c11_emitir(v_doc);
+    perform pg_temp.c11_ser('dueno');
+    v_d := fn_emision_documento(v_doc);
+    perform pg_temp.c11_ser('editor');
+    v_c := v_d->'contenido';
+    c := case when v_r->>'estado' = 'emitida' and v_c->'hito'->>'titulo' = 'Single payment on completion' and v_c::text not like '%Pago único%'
+              then 'igual en lo congelado' else 'en lo congelado: ' || coalesce((v_c->'hito')::text, '(sin hito)') end
+         || case when v_d->'documento'->>'hito' = 'Pago único al completar' then ', y la pantalla de Edgar sigue viendo el hito como «Pago único al completar»'
+                 else ', y la pantalla ve el hito como ' || coalesce(v_d->'documento'->>'hito', '(nada)') end;
+    v_obt := format('el hito «Pago único al completar» (con su condición en español): %s | escrita en inglés: %s | emitida: %s', a, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (60, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- ---------------------------------------------------------------------

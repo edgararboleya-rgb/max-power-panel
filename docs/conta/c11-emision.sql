@@ -33,6 +33,39 @@
 -- borrador ya no añade «esta la sustituye» por una anulada que también lo
 -- apunte: dice solo que ya se facturó.
 --
+-- REVISIÓN DEL 5-dic-2026 (paquete A de C-P3: lo que la auditoría del 5-dic
+-- encontró que el cliente vería). Tres cosas, en cuatro funciones; sin
+-- tablas, vistas, funciones ni permisos nuevos, y sin tocar nada guardado:
+--   1. «POR CONFIRMAR» NO ES UN NOMBRE. Una obra creada sin datos guarda
+--      «Por confirmar» en el cliente y en la dirección y «Por definir» en la
+--      referencia, y eso salía en la factura («Bill to: Por confirmar») sin
+--      ningún aviso. Ahora lo que no es un dato —la lista de js/app.js:
+--      «Por confirmar», «Por definir», «TBD», «pendiente», «N/A»…— cuenta
+--      como vacío: fn_emision_destinatario no lo pasa (sin el nombre, el
+--      borrador frena con falta_cliente), fn_emision_contenido no lo
+--      imprime, y fn_emision_revisar frena un borrador que ya lo tenía
+--      guardado («…eso no es un nombre»).
+--   2. EL «MILESTONE» DEL RECUADRO DE LA OBRA. El PDF y la vista previa
+--      escribían ahí el título del hito de la ficha, crudo («Milestone:
+--      Milestone 3 — 20% depósito final»), aunque la línea se hubiera
+--      escrito en inglés y el aviso del idioma ya no dijera nada. Ahora el
+--      contenido lleva ahí la descripción de la línea del hito (la que se
+--      deja en inglés y la que mira el aviso), y el aviso lo dice cuando esa
+--      descripción parece español.
+--   3. EL DETECTOR DEL ESPAÑOL (fn_emision_parece_espanol) conoce las
+--      palabras con que la app escribe los hitos y sus condiciones: pago,
+--      único, completar, movilización, pasar, saldo, alcance, fase… («Pago
+--      único al completar», la de las obras de un solo pago, se le
+--      escapaba). Repasado contra las frases de js/portal-frases.js: ve 100
+--      de 106 (antes 56) y ninguna de 140 frases en inglés de la casa.
+-- La pantalla (js/conta.js) y la función de borde «facturas» van con esto
+-- (el PDF toma el «Milestone» de la línea también con un contenido de
+-- antes), pero no dependen de ello. Sobre una base que ya tiene la versión
+-- anterior se pega esta ENTERA encima o, en producción, el arreglo
+-- docs/conta/arreglos/2026-12-05-facturas-a.sql (las mismas cuatro
+-- funciones, comprobadas antes y después). Las pruebas 58, 59 y 60 de
+-- c11-pruebas.sql lo miran (fallan con la versión anterior).
+--
 -- Qué hace. Desde el corte (1-ene-2027, configurable) Max Power deja de
 -- facturar en QuickBooks: el 🧾 de un hito ya no llama a la función qb,
 -- viene aquí. Cinco piezas:
@@ -1485,22 +1518,40 @@ grant  execute on function public.fn_emision_tarjeta_texto() to authenticated;
 comment on function public.fn_emision_tarjeta_texto() is 'c11: por qué la tarjeta está apagada, en llano (decisión del 12-nov-2026: por ahora solo ACH; se enciende cuando el sistema de cobros sepa registrar el recargo). Un solo texto para los ajustes, el pago, el control y la pantalla.';
 
 -- ¿Parece español? Una ayuda, no una garantía: lo que ve el cliente va en
--- inglés. Verdad si trae ¿ o ¡, una palabra de obra en español, o tres o
--- más palabras sueltas de las que el inglés casi no usa.
+-- inglés. Verdad si trae ¿ o ¡, una palabra de obra o de cobro en español,
+-- «N de M» («Milestone 2 de 4»), o tres o más palabras sueltas de las que
+-- el inglés casi no usa.
+-- (5-dic, paquete A de C-P3) Las palabras, repasadas contra las frases con
+-- que la app escribe los hitos y sus condiciones (las de js/portal-frases.js,
+-- que el portal traduce): se le escapaban casi la mitad, entre ellas «Pago
+-- único al completar», la de las obras de un solo pago, y «Milestone 1 —
+-- 20% movilización». Ahora también pago, pagado, cobrado, único, completar,
+-- completo, movilización, pasar, saldo, alcance, adicional, fase, servicio,
+-- contrato, propuesta, permiso, equipo… (con ellas, 100 de 106 de esas
+-- frases; las seis que no, ya son inglés: «Milestone 3 — 30% final»). Las
+-- que en inglés se escriben igual sin el acento solo cuentan con él
+-- (revisión, supervisión, único: «Unico» es una marca), y ninguna de 140
+-- frases en inglés de la casa —sus traducciones, los «How to pay» y los
+-- términos de f10, las líneas T&M— da verdad.
 create or replace function public.fn_emision_parece_espanol(p text) returns boolean
 language sql immutable
 set search_path = public, pg_temp
 as $$
   select p is not null
      and (   p ~ '[¿¡]'
-          or lower(p) ~ ('\m(trabajos?|inspecci[oó]n|instalaci[oó]n|dep[oó]sito|facturas?|a[ñn]adido|aprobad[oa]|el[eé]ctric[oa]s?|'
-                         || 'terminar|terminad[oa]|firmar|seg[uú]n|hasta|pagar|cobro|obra|avance|anticipo|retenci[oó]n|cambio|'
-                         || 'materiales|horas|tuber[ií]a|tablero|cableado|luminarias?|pendiente|incluye|entrega)\M')
+          or lower(p) ~ ('\m(trabajos?|inspecci[oó]n|instalaci[oó]n|dep[oó]sito|facturas?|facturad[oa]s?|a[ñn]adido|aprobad[oa]|el[eé]ctric[oa]s?|'
+                         || 'terminar|terminad[oa]s?|firmar|firmad[oa]|seg[uú]n|hasta|pagar|pagos?|pagad[oa]s?|cobro|cobrad[oa]s?|obra|avance|'
+                         || 'anticipo|retenci[oó]n|cambio|materiales|horas|tuber[ií]a|tablero|cableado|luminarias?|pendiente|incluye|entrega|'
+                         || 'únic[oa]s?|completar|complet[oa]s?|completad[oa]s?|movilizaci[oó]n|movilizar|pasar|saldo|alcance|adicional|'
+                         || 'generador|fase|evaluaci[oó]n|programaci[oó]n|garaje|probad[oa]|conectad[oa]|montad[oa]|equipos?|servicio|'
+                         || 'contrato|propuesta|aceptar|arrancar|requerido|cocina|comedor|ba[ñn]o|due[ñn]o|permiso|revisión|tr[aá]mite|'
+                         || 'canalizaci[oó]n|cajas|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o)\M')
+          or lower(p) ~ '\m[0-9]+ de [0-9]+\M'
           or (select count(*) from regexp_matches(lower(p), '\m(el|la|los|las|del|de|con|sin|para|por|al|y|en|un|una|que|se)\M', 'g')) >= 3)
 $$;
 revoke execute on function public.fn_emision_parece_espanol(text) from public, anon, service_role;
 grant  execute on function public.fn_emision_parece_espanol(text) to authenticated;
-comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra en español, o tres palabras sueltas del español). Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía.';
+comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra o de cobro en español —pago, único, completar, movilización…—, «N de M», o tres palabras sueltas del español). Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía. La usan el borrador (fn_emision_revisar) y la pantalla, para el asunto y el mensaje del correo.';
 
 -- La cuenta de un papel de los puentes (c3, puente_cuentas): «cxc» es la de
 -- cobrar (1110) y «retencion_cxc» la de la retención por cobrar (1120).
@@ -1575,6 +1626,19 @@ comment on function public.fn_emision_retencion_de(text) is 'c11: la retención 
 -- A quién se le factura una obra: al contratista si la obra es por contrato
 -- con él (como decide hoy la función qb); si no, al cliente. Lee contratistas
 -- si existe (es de otra parte de la app).
+-- (5-dic, paquete A de C-P3) LO QUE NO ES UN DATO CUENTA COMO VACÍO. Una
+-- obra creada sin datos guarda «Por confirmar» en el cliente y en la
+-- dirección, y «Por definir» en la referencia (js/app.js, al crearla), y la
+-- app los trata como vacíos (js/app.js, alcVacio: «"Por confirmar", "TBD",
+-- "pendiente" no son datos»). Aquí pasaban tal cual a la factura: «Bill to:
+-- Por confirmar», sin ningún aviso. Ahora, con LA MISMA LISTA que la app
+-- (por confirmar, por definir, por decidir, TBD, TBC, TBA, pendiente,
+-- pending, to be confirmed/determined/decided/announced, N/A, NA, none,
+-- unknown, guiones, interrogaciones, un [hueco] o <hueco> entre corchetes,
+-- ___, ..., xxx; sin distinguir mayúsculas), un dato así no se pasa: sin el
+-- nombre, el borrador frena con falta_cliente. La misma lista está en
+-- fn_emision_contenido (la dirección y la referencia de la obra, y lo que
+-- se escribió a mano en el borrador) y en fn_emision_revisar (el nombre).
 create or replace function public.fn_emision_destinatario(p_proyecto text) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -1583,6 +1647,9 @@ declare
   v_pr  jsonb;
   v_gc  jsonb;
   v_con boolean;
+  -- (lo que no es un dato: la lista de js/app.js, alcVacio)
+  c_hueco constant text := '^(por confirmar|por definir|por decidir|tbd|tbc|tba|pendiente|pending|'
+                           || 'to be (confirmed|determined|decided|announced)|n/a|na|none|unknown|-+|\?+|\[[^]]*\]|<[^>]*>|_{3,}|\.{3,}|x{3,})$';
 begin
   if not fn_emision_ve() then
     return '{}'::jsonb;
@@ -1597,16 +1664,22 @@ begin
   end if;
   return jsonb_build_object(
     'a_contratista', v_con,
-    'cliente', jsonb_strip_nulls(jsonb_build_object(
-      'nombre',    nullif(btrim(case when v_gc is not null then v_gc->>'nombre' else v_pr->>'cliente' end), ''),
-      'atencion',  case when v_gc is not null
-                        then nullif(btrim(coalesce(nullif(btrim(v_pr->>'contratista_contacto'), ''), v_gc->>'contacto')), '') end,
-      'direccion', case when v_gc is null then nullif(btrim(v_pr->>'direccion'), '') end,
-      'correo',    nullif(btrim(case when v_gc is not null then v_gc->>'email' else v_pr->>'cliente_email' end), ''))));
+    'cliente', (select coalesce(jsonb_object_agg(e.key, btrim(e.value #>> '{}')), '{}'::jsonb)
+                  from jsonb_each(jsonb_strip_nulls(jsonb_build_object(
+                         'nombre',    nullif(btrim(case when v_gc is not null then v_gc->>'nombre' else v_pr->>'cliente' end), ''),
+                         -- (la persona de esta obra; si no hay, o no es un dato, la del contratista)
+                         'atencion',  case when v_gc is not null
+                                           then case when btrim(coalesce(v_pr->>'contratista_contacto', '')) <> ''
+                                                          and btrim(v_pr->>'contratista_contacto') !~* c_hueco
+                                                     then btrim(v_pr->>'contratista_contacto')
+                                                     else nullif(btrim(v_gc->>'contacto'), '') end end,
+                         'direccion', case when v_gc is null then nullif(btrim(v_pr->>'direccion'), '') end,
+                         'correo',    nullif(btrim(case when v_gc is not null then v_gc->>'email' else v_pr->>'cliente_email' end), '')))) e
+                 where btrim(e.value #>> '{}') !~* c_hueco));
 end $$;
 revoke execute on function public.fn_emision_destinatario(text) from public, anon, service_role;
 grant  execute on function public.fn_emision_destinatario(text) to authenticated;
-comment on function public.fn_emision_destinatario(text) is 'c11: a quién se le factura una obra: {a_contratista, cliente: {nombre, atencion, direccion, correo}}: el contratista si la obra es por contrato con él; si no, el cliente de la obra.';
+comment on function public.fn_emision_destinatario(text) is 'c11: a quién se le factura una obra: {a_contratista, cliente: {nombre, atencion, direccion, correo}}: el contratista si la obra es por contrato con él; si no, el cliente de la obra. Lo que no es un dato («Por confirmar», «Por definir», «TBD», «pendiente»…: la lista de js/app.js) cuenta como vacío y no se pasa.';
 
 -- Los enlaces de pago de p1 (stripe_enlaces), si p1 está; si no, nada.
 create or replace function public.fn_emision_enlaces()
@@ -1745,6 +1818,9 @@ declare
   v_ret  jsonb;
   v_dest jsonb;
   v_viva boolean := false;
+  -- (lo que no es un dato: la lista de js/app.js, alcVacio; la misma de fn_emision_destinatario)
+  c_hueco constant text := '^(por confirmar|por definir|por decidir|tbd|tbc|tba|pendiente|pending|'
+                           || 'to be (confirmed|determined|decided|announced)|n/a|na|none|unknown|-+|\?+|\[[^]]*\]|<[^>]*>|_{3,}|\.{3,}|x{3,})$';
 begin
   select * into d from emision_documentos where id = p_documento;
   if not found or d.estado <> 'borrador' then
@@ -1771,6 +1847,12 @@ begin
   if coalesce(btrim(d.cliente->>'nombre'), '') = '' then
     v := v || jsonb_build_array(jsonb_build_object('codigo', 'falta_cliente', 'frena', true, 'texto',
       'Falta a quién se le factura (el nombre del cliente o del contratista): ponlo en el borrador o en la obra.'));
+  elsif btrim(d.cliente->>'nombre') ~* c_hueco then
+    -- (5-dic, paquete A de C-P3) «Por confirmar», «TBD»… no es un nombre: la lista de fn_emision_destinatario (la de
+    -- js/app.js). Un borrador de antes de esta revisión lo puede tener guardado; uno nuevo ya no lo toma de la obra.
+    v := v || jsonb_build_array(jsonb_build_object('codigo', 'falta_cliente', 'frena', true, 'texto',
+      format('A quién se le factura dice «%s», y eso no es un nombre: ponlo en la obra y toca «Tomar el de la obra», o '
+             'escríbelo en el borrador (Cambiar).', btrim(d.cliente->>'nombre'))));
   end if;
   -- La obra
   select * into pr from proyectos where id = d.proyecto_id;
@@ -1978,7 +2060,10 @@ begin
       format('Es el depósito y lleva retención (%s %%: se le retienen %s y paga ahora %s). Si del depósito no se retiene, pon en 0 la '
              'retención de este borrador.', trim_scale(d.retencion_pct), fn_emision_usd(d.retencion), fn_emision_usd(d.a_pagar))));
   end if;
-  -- El idioma (una ayuda): lo que ve el cliente va en inglés
+  -- El idioma (una ayuda): lo que ve el cliente va en inglés. (5-dic, paquete A de C-P3) La descripción de la línea del hito
+  -- es también lo que sale como «Milestone» en el recuadro de la obra (fn_emision_contenido: hito.titulo; antes salía ahí el
+  -- título de la ficha, crudo y sin mirar): si parece español, el aviso lo dice, para que se sepa que llega al cliente por
+  -- dos sitios.
   select string_agg(distinct x.que, ', ') into v_txt
     from (select 'una línea' as que from emision_lineas l
            where l.documento_id = d.id and (fn_emision_parece_espanol(l.descripcion) or fn_emision_parece_espanol(l.detalle))
@@ -1987,14 +2072,18 @@ begin
           union all select 'los términos' where fn_emision_parece_espanol(cfg.terminos_texto)) x;
   if v_txt is not null then
     v := v || jsonb_build_array(jsonb_build_object('codigo', 'en_espanol', 'frena', true, 'texto',
-      format('Parece que hay texto en español (%s) y lo que ve el cliente va en inglés: cámbialo, o confirma que está bien así.',
-             v_txt)));
+      format('Parece que hay texto en español (%s) y lo que ve el cliente va en inglés: cámbialo, o confirma que está bien así.%s',
+             v_txt,
+             case when d.forma = 'hito'
+                       and exists (select 1 from emision_lineas l
+                                    where l.documento_id = d.id and l.tipo = 'hito' and fn_emision_parece_espanol(l.descripcion))
+                  then ' La descripción de la línea del hito sale también como «Milestone» en el recuadro de la obra.' else '' end)));
   end if;
   return v;
 end $$;
 revoke execute on function public.fn_emision_revisar(uuid) from public, anon, service_role;
 grant  execute on function public.fn_emision_revisar(uuid) to authenticated;
-comment on function public.fn_emision_revisar(uuid) is 'c11: lo que hay que mirar antes de emitir un borrador: una lista de {codigo, texto, frena}: el corte, los datos de la empresa y el «How to pay», a quién se factura (y si la obra cambió de destinatario), la regla de ingreso de la obra, que sume, el hito (ya cobrado, ya facturado —por su fila de facturas o por el documento que salió de él—, o marcado como facturado en la ficha sin factura viva aquí: solo se factura un hito pendiente, y si es por una factura que se anuló dice cuál, con su nota de crédito, y qué hacer; cambió; en la obra hay una factura viva de un hito que se borró; está pendiente y ya tuvo una factura que se anuló y todavía lo apunta: se dice, no frena, y al emitir la anulada lo suelta), el contrato (y si con esta factura lo facturado pasa de él), la retención (y si es el depósito y lleva retención), un texto que parece español… Solo lee.';
+comment on function public.fn_emision_revisar(uuid) is 'c11: lo que hay que mirar antes de emitir un borrador: una lista de {codigo, texto, frena}: el corte, los datos de la empresa y el «How to pay», a quién se factura («Por confirmar», «TBD»… no es un nombre; y si la obra cambió de destinatario), la regla de ingreso de la obra, que sume, el hito (ya cobrado, ya facturado —por su fila de facturas o por el documento que salió de él—, o marcado como facturado en la ficha sin factura viva aquí: solo se factura un hito pendiente, y si es por una factura que se anuló dice cuál, con su nota de crédito, y qué hacer; cambió; en la obra hay una factura viva de un hito que se borró; está pendiente y ya tuvo una factura que se anuló y todavía lo apunta: se dice, no frena, y al emitir la anulada lo suelta), el contrato (y si con esta factura lo facturado pasa de él), la retención (y si es el depósito y lleva retención), un texto que parece español (y si es la descripción de la línea del hito, que sale también como «Milestone»)… Solo lee.';
 
 -- EL CONTENIDO: el documento entero como lo recibe el cliente. Para un
 -- borrador es la vista previa (sin número: p_numero nulo); al emitir es lo
@@ -2005,6 +2094,17 @@ comment on function public.fn_emision_revisar(uuid) is 'c11: lo que hay que mira
 --     (las facturas emitidas y sin anular), esta, y el % con esta.
 --   totales.retenido_a_la_fecha: lo que el libro tiene en la retención por
 --     cobrar de las facturas de la obra, con esta.
+--   (5-dic, paquete A de C-P3) hito.titulo: lo que el PDF y la vista previa
+--     escriben en el recuadro de la obra («Milestone: …»). Es LA
+--     DESCRIPCIÓN DE LA LÍNEA DEL HITO —la que se deja en inglés en el
+--     borrador y la que mira el aviso del idioma—, NO el título de la ficha:
+--     la app arma esos títulos en español («Milestone 3 — 20% depósito
+--     final», «Pago único al completar») y antes salían tal cual aunque la
+--     línea se hubiera escrito en inglés. El título de la ficha no va en el
+--     contenido.
+--   Y lo que no es un dato («Por confirmar», «Por definir», «TBD»…: la lista
+--     de fn_emision_destinatario, la de js/app.js) no se imprime: ni en la
+--     dirección ni en la referencia de la obra, ni en a quién se factura.
 create or replace function public.fn_emision_contenido(p_documento uuid, p_numero text, p_fecha date, p_factura bigint)
 returns jsonb
 language plpgsql stable
@@ -2022,6 +2122,10 @@ declare
   v_con    numeric;
   v_ach    boolean;
   v_fecha  date := coalesce(p_fecha, fn_fecha_miami(now()));
+  v_cli    jsonb;
+  -- (lo que no es un dato: la lista de js/app.js, alcVacio; la misma de fn_emision_destinatario)
+  c_hueco constant text := '^(por confirmar|por definir|por decidir|tbd|tbc|tba|pendiente|pending|'
+                           || 'to be (confirmed|determined|decided|announced)|n/a|na|none|unknown|-+|\?+|\[[^]]*\]|<[^>]*>|_{3,}|\.{3,}|x{3,})$';
 begin
   if not fn_emision_ve() then
     return null;
@@ -2034,9 +2138,17 @@ begin
   v_ach := cfg.ach and d.forma <> 'retencion' and to_regclass('public.stripe_enlaces') is not null;
   select to_jsonb(p) into v_pr from proyectos p where p.id = d.proyecto_id;
   if d.hito_id is not null then
-    select jsonb_build_object('id', x.id, 'titulo', x.titulo, 'es_deposito', coalesce(x.es_deposito, false)) into v_h
+    -- (el «Milestone» del recuadro de la obra: la descripción de la línea del hito, no el título de la ficha)
+    select jsonb_build_object('id', x.id,
+                              'titulo', (select nullif(btrim(l.descripcion), '') from emision_lineas l
+                                          where l.documento_id = d.id and l.tipo = 'hito' order by l.n limit 1),
+                              'es_deposito', coalesce(x.es_deposito, false)) into v_h
       from hitos x where x.id = d.hito_id;
   end if;
+  -- a quién se factura, sin lo que no es un dato (lo escrito a mano en el borrador, o lo guardado antes de esta revisión)
+  select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) into v_cli
+    from jsonb_each(coalesce(d.cliente, '{}'::jsonb)) e
+   where jsonb_typeof(e.value) <> 'string' or btrim(e.value #>> '{}') !~* c_hueco;
   select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
            'n', l.n, 'tipo', l.tipo, 'descripcion', l.descripcion, 'detalle', l.detalle,
            'cantidad', trim_scale(l.cantidad)::text, 'unidad', l.unidad,
@@ -2067,10 +2179,11 @@ begin
                                    'etiqueta', case when cfg.terminos_dias = 0 then 'Due on receipt' else 'Net ' || cfg.terminos_dias end,
                                    'texto', nullif(btrim(cfg.terminos_texto), '')),
     'empresa', cfg.empresa,
-    'cliente', d.cliente,
+    'cliente', v_cli,
     'a_contratista', d.a_contratista,
-    'obra', jsonb_build_object('id', d.proyecto_id, 'nombre', v_pr->>'nombre', 'direccion', nullif(btrim(v_pr->>'direccion'), ''),
-                               'ref', nullif(btrim(v_pr->>'ref'), '')),
+    'obra', jsonb_build_object('id', d.proyecto_id, 'nombre', v_pr->>'nombre',
+                               'direccion', case when btrim(v_pr->>'direccion') !~* c_hueco then nullif(btrim(v_pr->>'direccion'), '') end,
+                               'ref', case when btrim(v_pr->>'ref') !~* c_hueco then nullif(btrim(v_pr->>'ref'), '') end),
     'hito', v_h,
     'ordinal', case when d.forma <> 'retencion' then v_n + 1 end,
     'lineas', v_lin,
@@ -2098,7 +2211,7 @@ begin
 end $$;
 revoke execute on function public.fn_emision_contenido(uuid, text, date, bigint) from public, anon, service_role;
 grant  execute on function public.fn_emision_contenido(uuid, text, date, bigint) to authenticated;
-comment on function public.fn_emision_contenido(uuid, text, date, bigint) is 'c11: el documento entero como lo recibe el cliente: {v, forma, numero, fecha, vence, terminos, empresa, cliente, a_contratista, obra, hito, ordinal, lineas, totales, contrato, como_pagar, pago_en_linea: {ach, tarjeta: false, texto}, referencias (la de la retención), notas}, con los montos como texto de dos decimales. Para un borrador es la vista previa (sin número); al emitir es lo que se congela. Solo lee.';
+comment on function public.fn_emision_contenido(uuid, text, date, bigint) is 'c11: el documento entero como lo recibe el cliente: {v, forma, numero, fecha, vence, terminos, empresa, cliente, a_contratista, obra, hito: {id, titulo (la descripción de la línea del hito: lo que sale como «Milestone»; no el título de la ficha), es_deposito}, ordinal, lineas, totales, contrato, como_pagar, pago_en_linea: {ach, tarjeta: false, texto}, referencias (la de la retención), notas}, con los montos como texto de dos decimales; lo que no es un dato («Por confirmar», «Por definir», «TBD»…) no va. Para un borrador es la vista previa (sin número); al emitir es lo que se congela. Solo lee.';
 
 -- LA HUELLA DE UN BORRADOR («visto»): md5 de TODO lo que la pantalla enseña
 -- y la emisión congelaría: la vista previa entera (fn_emision_contenido sin
