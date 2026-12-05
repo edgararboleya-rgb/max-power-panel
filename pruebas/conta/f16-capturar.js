@@ -53,6 +53,20 @@
    «hoy» es de ese día): la pantalla los enseña tal cual. Si c16 o la semilla
    cambian, se vuelve a correr y pantalla.js sigue con lo nuevo (comprueba la
    huella de los dos archivos).
+   (5-dic, segunda vuelta) OJO, EL RELOJ FINGIDO ES SOLO EL DÍA DE LA APP:
+   fingir «hoy» cambia fn_fecha_miami, y now() —el reloj de Postgres— sigue
+   siendo el de verdad; lo que cuenta días con now() no se finge. En la
+   captura se ve en una tarjeta: el control 22 de los cobros en línea (p1,
+   v_stripe_control: «ningún cobro sin depositar de más de N días») cuenta
+   desde now(), y el cobro pi_ZZF16B de la semilla (cobrado dos días antes
+   del día fingido) sale «de hace más de 10 días» si se captura más de unos
+   12 días después del 15-nov. Así, la captura del 5-dic dice en Conexiones
+   «Hay cobros en línea de hace más de 10 días que no se han depositado», que
+   un 15-nov de verdad no diría (y «la rutina no ha corrido» de la IA ya no
+   sale). pantalla.js no mira esa frase. No se finge: habría que cambiar la
+   vista de p1 o correr las fechas de Stripe, y lo capturado ya no sería lo
+   que hace la base. Si un día se comprueba esa tarjeta, se recaptura con el
+   reloj de la máquina en ese día.
 
    (14-nov, Fase 11c: EL TABLERO APRENDE LA NÓMINA) La plantilla de fábrica
    es ahora g16a (producción cuando Edgar pegue la lista v305: c15 dentro) y,
@@ -96,6 +110,7 @@ const BD = ARGS[0], PLANTILLA = ARGS[1] || 'g16a', BDM = BD + '_m', HOY_M = '202
 // (5-dic) «HOY» TAMBIÉN FINGIDO en la base de hoy y en la de producción: el día de la captura de siempre, el 15-nov-2026 (HOY=AAAA-MM-DD
 // lo cambia). Con el reloj de verdad la captura cambiaba de forma según el día en que se corriera (el 5-dic, el WIP aparte de los
 // resultados, «sin comparar» de los gastos y del mes pasado y los cambios del ajuste del WIP salían vacíos, y la pantalla se caía)
+// (now() no se finge: lo que cuenta días con él, como el control 22 de Stripe, sigue el reloj de verdad; ver la cabecera)
 const HOY_H = process.env.HOY || '2026-11-15';
 if (!/^\d{4}-\d{2}-\d{2}$/.test(HOY_H)) { console.error('HOY va como AAAA-MM-DD'); process.exit(2); }
 const SAGRADAS = ['g16a', 'g15a', 'g12a', 'g10a', 'g9a', 'g8a', 'f9fix', 'p1fab', 'c9perf', PLANTILLA];

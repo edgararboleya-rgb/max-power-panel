@@ -1822,11 +1822,14 @@ const C10_FN = {
 // supabase/functions/facturas/index.ts. Datos inventados («C11 PRUEBA», «ZZ»). Sin estado.c11, 404 (PGRST205/PGRST202).
 const F_EMPRESA = { web: 'c11-pruebas.invalid', correo: 'billing@c11-pruebas.invalid', nombre: 'ZZ Electric C11 PRUEBA, Inc.', licencia: 'ZZ-0000', telefono: '(000) 000-0000', direccion: '100 ZZ Test Ave, Testville, FL 00000' };
 const F_COMO_PAGAR = 'Check payable to ZZ Electric C11 PRUEBA, Inc. Please write the invoice number on the check.';
+// (5-dic, segunda vuelta) Los nombres de las obras, neutros («C11 PRUEBA Uno», como los de c11-pruebas): la base simulada mira ahora el
+// español con la regla de la de verdad, y «Oficina Uno» o «Casa Dos» darían en cada borrador el aviso del nombre de la obra (el que no
+// frena); la escena de ese aviso cambia el nombre a uno en español a propósito.
 const F_OBRAS = {
-  'c11-prueba-a': { obra: 'C11 PRUEBA Oficina Uno', tipo: 'comercial', estado: 'ejecucion', cliente: 'ZZ Cliente Uno', direccion: '1 ZZ Test Rd, Testville, FL 00000', correo: 'zz.uno@c11-pruebas.invalid', contrato: 1850055, a_contratista: false },
-  'c11-prueba-b': { obra: 'C11 PRUEBA Casa Dos', tipo: 'residencial', estado: 'ejecucion', cliente: 'ZZ Cliente Dos', direccion: '2 ZZ Test Rd, Testville, FL 00000', correo: 'zz.dos@c11-pruebas.invalid', contrato: 400000, a_contratista: false },
+  'c11-prueba-a': { obra: 'C11 PRUEBA Uno', tipo: 'comercial', estado: 'ejecucion', cliente: 'ZZ Cliente Uno', direccion: '1 ZZ Test Rd, Testville, FL 00000', correo: 'zz.uno@c11-pruebas.invalid', contrato: 1850055, a_contratista: false },
+  'c11-prueba-b': { obra: 'C11 PRUEBA Dos', tipo: 'residencial', estado: 'ejecucion', cliente: 'ZZ Cliente Dos', direccion: '2 ZZ Test Rd, Testville, FL 00000', correo: 'zz.dos@c11-pruebas.invalid', contrato: 400000, a_contratista: false },
   'c11-prueba-c': { obra: 'C11 PRUEBA Nave Tres', tipo: 'comercial', estado: 'ejecucion', cliente: 'ZZ Contractor C11 PRUEBA, LLC', atencion: 'ZZ Project Manager', correo: 'zz.pm@c11-pruebas.invalid', contrato: 900000, a_contratista: true },
-  'c11-prueba-d': { obra: 'C11 PRUEBA Taller Cuatro', tipo: 'servicio', estado: 'completado', cliente: 'ZZ Cliente Cuatro', contrato: null, a_contratista: false }
+  'c11-prueba-d': { obra: 'C11 PRUEBA Cuatro', tipo: 'servicio', estado: 'completado', cliente: 'ZZ Cliente Cuatro', contrato: null, a_contratista: false }
 };
 const F = {};
 const c2s = c => { const n = Math.abs(c); return `${c < 0 ? '-' : ''}${Math.floor(n / 100)}.${String(n % 100).padStart(2, '0')}`; };   // centavos → «1234.57»
@@ -1867,7 +1870,43 @@ const fRetDe = p => F.retObra[p] != null ? { pct: F.retObra[p], origen: 'obra' }
 const F_HUECO = /^(por confirmar|por definir|por decidir|tbd|tbc|tba|pendiente|pending|to be (confirmed|determined|decided|announced)|n\/a|na|none|unknown|-+|\?+|\[[^\]]*\]|<[^>]*>|_{3,}|\.{3,}|x{3,})$/i;
 const fSinHuecos = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v && !F_HUECO.test(String(v).trim())));
 const fDest = p => { const o = fObra(p); return { a_contratista: !!o.a_contratista, cliente: fSinHuecos({ nombre: o.cliente, atencion: o.a_contratista ? o.atencion : undefined, direccion: o.a_contratista ? undefined : o.direccion, correo: o.correo }) }; };
-const fPareceEsp = t => !!t && /[ñ¿¡áéíóú]|\b(de la|del|los|las|obra|materiales|trabajo|factura|mano de obra|piezas)\b/i.test(t);
+// (5-dic, segunda vuelta) EL ESPAÑOL, con la MISMA regla que la base (fn_emision_parece_espanol, c11-emision.sql): antes era una
+// regla propia (los acentos, «del»…) y la escena del nombre de la obra probaba un nombre que la base de verdad no marcaba. Sus
+// reglas van copiadas TAL CUAL, en la sintaxis de Postgres (F_ESP_SQL; la escena de c11 comprueba que cada una está en el archivo,
+// y las dos listas de la «y»), y fRe las pasa a JavaScript: \m y \M son el borde de palabra, [[:alpha:]] una letra. (Tras revisar
+// la segunda vuelta) la base quita antes las direcciones de correo (correo), y aquí también.
+const F_ESP_PALABRAS = 'trabajos?|inspecci[oó]n|instalaci[oó]n|dep[oó]sito|facturas?|facturad[oa]s?|a[ñn]adido|aprobad[oa]|el[eé]ctric[oa]s?|terminar|terminad[oa]s?|firmar|firmad[oa]|seg[uú]n|hasta|pagar|pagos?|pagad[oa]s?|cobro|cobrad[oa]s?|obra|avance|anticipo|retenci[oó]n|cambio|materiales|horas|tuber[ií]a|tablero|cableado|luminarias?|pendiente|incluye|entrega|únic[oa]s?|completar|complet[oa]s?|completad[oa]s?|movilizaci[oó]n|movilizar|pasar|saldo|alcance|adicional|generador|fase|evaluaci[oó]n|programaci[oó]n|garaje|probad[oa]|conectad[oa]|montad[oa]|equipos?|servicio|contrato|propuesta|aceptar|arrancar|requerido|ba[ñn]o|due[ñn]o|permiso|revisión|tr[aá]mite|canalizaci[oó]n|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o|instalar|instalad[oa]s?|cambiar|cambiad[oa]s?|reparar|reparaci[oó]n|reparad[oa]s?|hitos?|luces|medidor(es)?|amperios?|tomacorrientes?|reemplazo|piezas?|pzas?|unidad(es)?|metros|días|día|rollos?|viajes?|visitas?|oficinas?|talleres|residencia|remodelaci[oó]n|ampliaci[oó]n|apartamentos?|local(es)? comercial(es)?|centros? comercial(es)?|interruptor(es)?|humo|conectar|desconectar|desconectad[oa]s?|calentador(es)?|vías?|conexi[oó]n(es)?|alambres?|ayudantes?|piscinas?|cuartos?|l[aá]mparas?|empotrad[oa]s?|traser[oa]s?|reemplazar|revisar|corregir|pasillos?|tubos?|ventilador(es)?|galón|galones|lotes?|juegos?|arreglar|arreglos?|ajustes?|bajar|subir|colocar|desmontar|resanar|picar|cotizar|cotizaci[oó]n|comprad[oa]s?|compras?|canaletas?|zanjas?|port[oó]n|seguridad|f[ií]sica|subterr[aá]ne[oa]s?|[aá]tico|estufas?|lavadoras?|secadoras?|abanicos?|bombillos?|movimiento|afuera|diagn[oó]stico|problemas?|limpieza|precios?|descuentos?|sábados?|clientes?';
+const F_ESP_SQL = {
+  // sobre lower(p): palabras, nDeM, de y unidad; sobre p (con mayúsculas), las demás; y antes, sin las direcciones de correo (correo)
+  palabras: `\\m(${F_ESP_PALABRAS})\\M`, nDeM: '\\m[0-9]+ de [0-9]+\\M', de: '\\m(taller|timbres?|tiendas?|edificios?) del? [[:alpha:]]',
+  unidad: '(\\m[0-9]+([.,/][0-9]+)? ?(pies|dias)|^\\s*(pies|dias|cajas?|hora|cocinas?|comedor(es)?)\\s*$|\\mpies (lineales|cuadrados)|\\mpie (lineal|cuadrado))\\M',
+  minuscula: '\\m(tiendas?|edificios?|techos?|nuev[oa]s?|paredes|cámaras?|camaras|viej[oa]s?|varillas?|sabados?|cajas|cocinas?|comedor(es)?|hora)\\M',
+  inicio: '^\\s*(Nuev[oa]s?|Hora)(?! [[:upper:]])\\M',
+  cajaDe: '(^\\s*(Paredes|C[aá]maras?|Varillas?|Cajas?)|\\mcajas?) (del?|para) (?!(el|la|los|las) [[:upper:]])[[:lower:]0-9]',
+  articulo: '\\m([Ee]l|[Ll]os|[Ll]as?|[Uu]na?|[Dd]el?|[Ee]n|[Ss]in|[Cc]on|[Pp]oste|[Cc]aja|[Ee]sta|[Ee]sa|[Cc]ada|[Tt]oda|[Ss]u|[Mm]i) (luz|casa|pared|timbre|caja)\\M',
+  luz: '(^\\s*Luz|\\mluz) ((exterior|interior|principal|trasera|delantera|quemada)\\M|(del?|en) (?!(el|la|los|las) [[:upper:]])[[:lower:]])',
+  y: '\\m([[:alpha:]]{2,}) y ([[:lower:]][[:alpha:]]+)\\M', func: '\\m(el|la|los|las|del|de|con|sin|para|por|al|y|en|un|una|que|se)\\M(?!-)',
+  correo: '[^[:space:]]+@[^[:space:]]+'
+};
+// \m y \M, el borde de palabra; dentro de un corchete, [:alpha:] una letra, [:lower:] y [:upper:] una minúscula y una mayúscula, [:space:] un blanco
+const fM = '(?<![\\p{L}\\p{N}_])', fMf = '(?<=[\\p{L}\\p{N}_])(?![\\p{L}\\p{N}_])';
+const fRe = (sql, g) => new RegExp(sql.replace(/\\m/g, fM).replace(/\\M/g, fMf).replace(/\[:alpha:\]/g, '\\p{L}')
+  .replace(/\[:lower:\]/g, '\\p{Ll}').replace(/\[:upper:\]/g, '\\p{Lu}').replace(/\[:space:\]/g, '\\s'), g ? 'gu' : 'u');
+const F_ESP = Object.fromEntries(Object.entries(F_ESP_SQL).map(([k, v]) => [k, fRe(v, k === 'y' || k === 'func' || k === 'correo')]));
+const F_Y_ANTES = new Set(['in', 'an', 'the', 'and', 'or', 'of', 'to', 'for', 'with', 'on', 'at', 'by', 'per', 'as', 'into', 'from',
+  'install', 'installed', 'use', 'used', 'using', 'run', 'add', 'added', 'replace', 'provide', 'supply', 'connect', 'new', 'spare', 'model',
+  'wire', 'wired', 'phase', 'grounded']);
+const F_Y_DESPUES = new Set(['configuration', 'connection', 'connections', 'connected', 'connector', 'connectors', 'axis', 'splitter', 'adapter',
+  'adaptor', 'fitting', 'fittings', 'point', 'type', 'branch', 'splice', 'coordinate', 'coordinates', 'charger', 'harness', 'system', 'systems']);
+const fPareceEsp = t => {
+  if (t == null) return false;
+  const s = String(t).replace(F_ESP.correo, ' '), l = s.toLowerCase();
+  return /[¿¡]/.test(s) || F_ESP.palabras.test(l) || F_ESP.nDeM.test(l) || F_ESP.de.test(l) || F_ESP.unidad.test(l) || F_ESP.minuscula.test(s) ||
+    F_ESP.inicio.test(s) || F_ESP.cajaDe.test(s) || F_ESP.articulo.test(s) || F_ESP.luz.test(s) ||
+    [...s.matchAll(F_ESP.y)].some(m => !F_Y_ANTES.has(m[1].toLowerCase()) && !F_Y_DESPUES.has(m[2].toLowerCase())) || (s.match(F_ESP.func) || []).length >= 3;
+};
+// y el aviso del nombre de la obra (fn_emision_revisar) mira además la palabra con que se nombra un sitio en español
+const F_OBRA_SITIO = /(?<![\p{L}\p{N}_])(Taller|Casa|Tienda|Edificio|Restaurante|Escuela|Iglesia|Bodega|Colegio|Finca|Cocina|Comedor) \p{L}/u;
 // fn_emision_numero con fn_emision_formato: MXP-2026-0001 (las facturas) y MXP-R-2026-0001 (las facturas de la retención)
 const fNumero = (serie, anio, sec) => `MXP-${serie === 'retenciones' ? 'R-' : ''}${anio}-${sec >= 1000 ? sec : String(sec).padStart(4, '0')}`;
 const fTomado = num => F.fuera.some(x => x.num === num) || F.docs.some(d => d.numero === num && d.factura_id);
@@ -1896,7 +1935,7 @@ function fAvisos(d) {
   else if (F_HUECO.test(String(d.cliente.nombre).trim())) av('falta_cliente', true, `A quién se le factura dice «${String(d.cliente.nombre).trim()}», y eso no es un nombre: ponlo en la obra y toca «Tomar el de la obra», o escríbelo en el borrador (Cambiar).`);
   if (o.estado === 'completado') av('obra_cerrada', false, `La obra «${o.obra}» está terminada: se puede facturar igual; solo mira que sea lo que quieres.`);
   // (5-dic, retoques) el nombre de la obra en español: lo lee el cliente (Project y el correo); no frena
-  if (fPareceEsp(o.obra)) av('obra_en_espanol', false, `El nombre de la obra («${o.obra}») parece español, y el cliente lo lee: sale en la factura (Project) y en la primera frase del correo («… for ${o.obra}»). Es un nombre propio y puede quedarse así; si prefieres que lo lea en inglés, cámbiale el nombre a la obra antes de emitir.`);
+  if (fPareceEsp(o.obra) || F_OBRA_SITIO.test(String(o.obra || ''))) av('obra_en_espanol', false, `El nombre de la obra («${o.obra}») parece español, y el cliente lo lee: sale en la factura (Project) y en la primera frase del correo («… for ${o.obra}»). Es un nombre propio y puede quedarse así; si prefieres que lo lea en inglés, cámbiale el nombre a la obra antes de emitir.`);
   if (!d.lineas.length || d.monto <= 0) av('sin_monto', true, 'El borrador no tiene líneas o suma cero: una factura tiene que sumar más de cero.');
   const fact = fFacturadoObra(d.proyecto_id);
   if (d.forma === 'hito') {
@@ -3517,7 +3556,7 @@ function tabla(nombre, q) {
   if (estado.c10ZelleNom && nombre === 'v_banco_bandeja') filas = filas.concat(F15.extras.zelle_nomina.bandeja);
   if (estado.c10ZelleNom && nombre === 'v_jornal_pendientes') filas = filas.concat(F15.extras.zelle_nomina.pendiente);
   if (nombre === 'v_nomina_papel') filas = estado.c15 && !estado.c15NoDueno ? (F15.extras.papel.nomina_papel[N.aal] || []) : [];
-  if (nombre === 'proyectos' && estado.c11App) filas = filas.concat([{ id: 'c11-prueba-a', nombre: 'C11 PRUEBA Oficina Uno', estado: 'ejecucion', tipo: 'comercial', cliente: 'ZZ Cliente Uno', cliente_email: 'zz.uno@c11-pruebas.invalid' }]);
+  if (nombre === 'proyectos' && estado.c11App) filas = filas.concat([{ id: 'c11-prueba-a', nombre: 'C11 PRUEBA Uno', estado: 'ejecucion', tipo: 'comercial', cliente: 'ZZ Cliente Uno', cliente_email: 'zz.uno@c11-pruebas.invalid' }]);
   if (nombre === 'hitos' && estado.c11App) filas = F.hitos.filter(h => h.p === 'c11-prueba-a').map(h => ({ id: h.id, proyecto_id: h.p, titulo: h.titulo, condicion: h.condicion, monto: h.monto / 100, estado: h.estado, orden: h.orden, es_deposito: h.dep }));
   if (nombre === 'finanzas_proyecto' && estado.c11App) filas = filas.concat([{ proyecto_id: 'c11-prueba-a', contrato: 18500.55, cobrado: 0 }]);
   if (nombre === 'v_banco_bandeja' && estado.c10) filas = filas.concat(J.movs.filter(m => !J.fuera.has(m.movimiento_id)));
@@ -8589,7 +8628,7 @@ async function escenaF19(b, errs) {
     ok('Por facturar · cada obra con su contrato, lo facturado, lo que falta y su retención (10 %, de la obra), sus hitos con «Facturar», y por porcentaje / T&M',
       (await q.locator('.ct-fac-obra').count()) === 3 && /\$18,500\.55/.test(await obraA.textContent()) && /Retención: 10 %/.test(await obraA.locator('.ct-fac-ret').textContent()) && /la de la obra/.test(await obraA.locator('.ct-fac-ret').textContent()) &&
       (await obraA.locator('[data-fac-hito]').count()) === 2 && (await obraA.locator('[data-fac-pct]').count()) === 1 && (await obraA.locator('[data-fac-tm]').count()) === 1, await obraA.textContent());
-    ok('…la obra terminada (Taller Cuatro) sale solo con «Todas», y la del contratista lo dice', !(await q.locator('.ct-fac-obra[data-obra="c11-prueba-d"]').count()) && /se le factura al contratista/.test(await texto(q, '.ct-fac-obra[data-obra="c11-prueba-c"]')));
+    ok('…la obra terminada (Cuatro) sale solo con «Todas», y la del contratista lo dice', !(await q.locator('.ct-fac-obra[data-obra="c11-prueba-d"]').count()) && /se le factura al contratista/.test(await texto(q, '.ct-fac-obra[data-obra="c11-prueba-c"]')));
     n0 = llamadas.length;
     await obraA.locator('[data-fac-hito="-1110000001"]').click(); await pintado(q);
     let lb = ultima(n0, 'fn_emision_borrador');
@@ -8764,7 +8803,7 @@ async function escenaF19(b, errs) {
     await ve(q, 'facturas', { sub: 'facturas' });
     const filaA = q.locator(`.ct-fac-fila[data-doc="${idA}"]`);
     ok('La lista · la emitida con su número, obra y cliente, «Hito «…»», monto $1,234.57 con su retención, a pagar $1,111.11, «debe $1,111.11», PDF y «mandada a …» (3 envíos)',
-      /MXP-\d{4}-0001/.test(await filaA.textContent()) && /C11 PRUEBA Oficina Uno · ZZ Cliente Uno/.test(await filaA.textContent()) && /\$1,234\.57/.test(await filaA.textContent()) && /retención \$123\.46/.test(await filaA.textContent()) &&
+      /MXP-\d{4}-0001/.test(await filaA.textContent()) && /C11 PRUEBA Uno · ZZ Cliente Uno/.test(await filaA.textContent()) && /\$1,234\.57/.test(await filaA.textContent()) && /retención \$123\.46/.test(await filaA.textContent()) &&
       /debe \$1,111\.11/.test(await filaA.textContent()) && /PDF/.test(await filaA.locator('[data-col="PDF y envío"]').textContent()) && /\(3 envíos\)/.test(await filaA.textContent()), await filaA.textContent());
     ok('…arriba la cuenta de la base (1 emitida · 0 borradores · la siguiente MXP-…-0002) y «Emitidas (1)»', /1 emitida · 0 borradores · la siguiente, MXP-\d{4}-0002/.test(await texto(q, '.ct-pag-sub')) && /Emitidas \(1\)/.test(await texto(q, '[data-fac-filtro="emitida"]')));
 
@@ -8787,8 +8826,9 @@ async function escenaF19(b, errs) {
     await fm2.locator('[name="para"]').fill('zz.dos@c11-pruebas.invalid'); await fm2.locator('[name="asunto"]').fill('Factura de la obra');
     n0 = llamadas.length;
     await toca(q, '#ct-fac-doc .ct-fac-res [data-fac-mandar-sinenlace]'); await q.waitForTimeout(400);
-    ok('(5-dic, retoques) …«Mandar sin enlace» con el asunto cambiado a español DESPUÉS del error: pasa por la misma comprobación que «Mandar» (le pregunta a la base) y NO manda nada: lo dice y saca la casilla',
+    ok('(5-dic, retoques) …«Mandar sin enlace» con el asunto cambiado a español DESPUÉS del error: pasa por la misma comprobación que «Mandar» (le pregunta a la base) y NO manda nada: lo dice y saca la casilla; (segunda vuelta) y dice qué tocar después: la casilla y otra vez «Mandar sin enlace de pago», no el «Reenviar» de arriba (que volvería a pedir el enlace)',
       !ultima(n0, 'facturas:enviar') && desde(n0).some(l => l.fn === 'fn_emision_parece_espanol') && /parecen español, y el cliente los lee tal cual/.test(await texto(q, '#ct-fac-doc .ct-form')) &&
+      /marca la casilla y vuelve a tocar «Mandar sin enlace de pago» \(abajo\)/.test(await texto(q, '#ct-fac-doc .ct-form')) && /«Reenviar» de aquí volvería a pedir el enlace de pago/.test(await texto(q, '#ct-fac-doc .ct-form')) &&
       await q.locator('#ct-fac-doc .ct-form .ct-fac-idioma-correo').isVisible(), await texto(q, '#ct-fac-doc .ct-form'));
     await fm2.locator('[name="asunto"]').fill('Invoice reminder (second notice)');
     n0 = llamadas.length;
@@ -8798,6 +8838,33 @@ async function escenaF19(b, errs) {
       lmS && lmF && JSON.stringify(lmS.args) === JSON.stringify({ ...lmF.args, para: 'zz.dos@c11-pruebas.invalid', asunto: 'Invoice reminder (second notice)', sin_enlace: true }) && lmF.args.para === 'zz.uno@c11-pruebas.invalid' &&
       desde(n0).filter(l => l.fn === 'facturas:enviar').length === 1 && /Reenviada a zz\.dos@c11-pruebas\.invalid \(copia zz\.edgar@c11-pruebas\.invalid, zz\.pm@c11-pruebas\.invalid\)/.test(await texto(q, '#ct-fac-doc')) && /\(4 envíos\)|Reenvío a zz\.dos@/.test(await texto(q, '#ct-fac-envios')),
       lmS && JSON.stringify(lmS.args));
+    // (5-dic, segunda vuelta) LO QUE DICE ESE TEXTO: con el asunto en español, la casilla marcada y otra vez «Mandar sin enlace de
+    // pago», sale tal cual y sin enlace (sin volver a preguntar); y si Edgar cerró el correo, el botón lo dice y no manda nada
+    F.fnFalla = { estado: 502, cuerpo: { codigo: 'STRIPE_ACH', error: 'Stripe no dejó el enlace solo por cuenta de banco (prueba): no se imprimió ningún enlace.' } };
+    await toca(q, '#ct-fac-doc [data-fac-mandar]');
+    fm2 = q.locator('#ct-fac-doc .ct-form');
+    n0 = llamadas.length;
+    await fm2.locator('button[type="submit"]').click(); await pintado(q);
+    await fm2.locator('[name="asunto"]').fill('Factura de la obra');
+    await toca(q, '#ct-fac-doc .ct-fac-res [data-fac-mandar-sinenlace]'); await q.waitForTimeout(400);
+    const sinCasilla = !desde(n0).filter(l => l.fn === 'facturas:enviar').slice(1).length && await q.locator('#ct-fac-doc .ct-form .ct-fac-idioma-correo').isVisible();
+    await fm2.locator('[name="idioma_ok"]').check();
+    n0 = llamadas.length;
+    await toca(q, '#ct-fac-doc .ct-fac-res [data-fac-mandar-sinenlace]');
+    const lmC = ultima(n0, 'facturas:enviar');
+    ok('(5-dic, segunda vuelta) …con el asunto en español: la casilla marcada y otra vez «Mandar sin enlace de pago» (lo que dice el texto) manda tal cual, con sin_enlace: true, una sola vez y sin volver a preguntar',
+      sinCasilla && lmC && lmC.args.asunto === 'Factura de la obra' && lmC.args.sin_enlace === true && desde(n0).filter(l => l.fn === 'facturas:enviar').length === 1 &&
+      !desde(n0).some(l => l.fn === 'fn_emision_parece_espanol') && /Reenviada a /.test(await texto(q, '#ct-fac-doc')), lmC && JSON.stringify(lmC.args));
+    F.fnFalla = { estado: 502, cuerpo: { codigo: 'STRIPE_ACH', error: 'Stripe no dejó el enlace solo por cuenta de banco (prueba): no se imprimió ningún enlace.' } };
+    await toca(q, '#ct-fac-doc [data-fac-mandar]');
+    fm2 = q.locator('#ct-fac-doc .ct-form');
+    await fm2.locator('button[type="submit"]').click(); await pintado(q);
+    await fm2.locator('[data-cerrar]').click();
+    n0 = llamadas.length;
+    await toca(q, '#ct-fac-doc .ct-fac-res [data-fac-mandar-sinenlace]'); await q.waitForTimeout(300);
+    ok('(5-dic, segunda vuelta) Cerraste el correo y tocas «Mandar sin enlace de pago» · no manda nada: lo dice con el nombre del botón que hay («Cerraste el correo: ábrelo otra vez («Reenviar por correo») y vuelve a mandarlo») y el botón se apaga',
+      !desde(n0).some(l => l.fn === 'facturas:enviar') && /Cerraste el correo: ábrelo otra vez \(«Reenviar por correo»\) y vuelve a mandarlo\./.test(await texto(q, '#ct-fac-doc .ct-fac-res')) &&
+      await q.locator('#ct-fac-doc .ct-fac-res [data-fac-mandar-sinenlace]').isDisabled(), await texto(q, '#ct-fac-doc .ct-fac-res'));
     await toca(q, '#ct-fac-doc [data-fac-mandar]');
     fm2 = q.locator('#ct-fac-doc .ct-form');
     await fm2.locator('[name="asunto"]').fill('Factura de la obra');
@@ -8865,7 +8932,28 @@ async function escenaF19(b, errs) {
       await doc.locator('[data-aviso="en_espanol"]').textContent());
     await foto(q, 'c11-4-tm-espanol');
     // (5-dic, retoques) EL NOMBRE DE LA OBRA EN ESPAÑOL: la base lo avisa SIN frenar (amarillo, como «la obra está terminada»), y
-    // «Emitir» sigue como estaba (aquí, tocable: lo único que frena es el idioma de las líneas, que se confirma)
+    // «Emitir» sigue como estaba (aquí, tocable: lo único que frena es el idioma de las líneas, que se confirma). (Segunda vuelta)
+    // «Casa del Lago» la marca la base de verdad (c11-pruebas, la 65: la palabra de sitio «Casa …» del aviso del nombre de la obra);
+    // y la base simulada usa la misma regla que ella, copiada: se comprueba aquí contra el archivo
+    { const c11src = fs.readFileSync(path.join(ROOT, 'docs', 'conta', 'c11-emision.sql'), 'utf8');
+      const iE = c11src.indexOf('create or replace function public.fn_emision_parece_espanol(p text)'), cuerpo = c11src.slice(iE, c11src.indexOf('\n$$;', iE));
+      const kE = cuerpo.indexOf("lower(p) ~ ('\\m("), listaSql = [...cuerpo.slice(kE, cuerpo.indexOf(")\\M')", kE) + 5).matchAll(/'([^']*)'/g)].map(m => m[1]).join('');
+      // cada regla de F_ESP_SQL, tal cual, en su sitio del cuerpo (sobre lower(p) o sobre p), y las dos listas de la «y»
+      const enLower = ['nDeM', 'de', 'unidad'], enP = ['minuscula', 'inicio', 'cajaDe', 'articulo', 'luz'];
+      const listaY = cola => { const j = cuerpo.indexOf(cola); return j < 0 ? null : [...cuerpo.slice(j + cola.length, cuerpo.indexOf(')', j + cola.length)).matchAll(/'([^']*)'/g)].map(m => m[1]); };
+      const faltan = [...enLower.filter(k => !cuerpo.includes(`lower(p) ~ '${F_ESP_SQL[k]}'`)), ...enP.filter(k => !cuerpo.includes(`p ~ '${F_ESP_SQL[k]}'`)),
+        ...(cuerpo.includes(`regexp_matches(p, '${F_ESP_SQL.y}', 'g')`) ? [] : ['y']), ...(cuerpo.includes(`regexp_matches(p, '${F_ESP_SQL.func}', 'g')`) ? [] : ['func']),
+        ...(cuerpo.includes(`from (select regexp_replace(p, '${F_ESP_SQL.correo}', ' ', 'g') as p)`) ? [] : ['correo']),
+        ...(JSON.stringify(listaY('where lower(m[1]) not in (')) === JSON.stringify([...F_Y_ANTES]) ? [] : ['antes de la y']),
+        ...(JSON.stringify(listaY('and lower(m[2]) not in (')) === JSON.stringify([...F_Y_DESPUES]) ? [] : ['después de la y'])];
+      ok('(5-dic, segunda vuelta) La base simulada mira el español con las mismas reglas que fn_emision_parece_espanol (c11-emision.sql: sus palabras, «taller de…», «50 pies», «Luz» solo delante de una palabra española, «la luz», las palabras que con mayúscula son un nombre —«Paredes», «Cámara», «La Caja China»—, la «y» inglesa fuera, sin las direcciones de correo…) y el nombre de la obra con las mismas palabras de sitio que fn_emision_revisar',
+        iE > 0 && kE > 0 && listaSql === F_ESP_SQL.palabras && !faltan.length &&
+        c11src.includes("pr.nombre ~ '\\m(Taller|Casa|Tienda|Edificio|Restaurante|Escuela|Iglesia|Bodega|Colegio|Finca|Cocina|Comedor) [[:alpha:]]'") &&
+        !fPareceEsp('Install taller light poles in the parking lot') && !fPareceEsp('Panel wired in y configuration') && fPareceEsp('Interruptor de 3 vías') &&
+        !fPareceEsp('Luz approved change order #3 on 12/10') && fPareceEsp('Luz exterior') && F_OBRA_SITIO.test('C11 PRUEBA Casa del Lago') &&
+        !fPareceEsp('Hi Mr. Paredes, attached is the invoice.') && !fPareceEsp('Zelle: pagos@example.com') && !fPareceEsp('La Caja China - outdoor receptacles') &&
+        !fPareceEsp('Crew en route to 2200 Ponce de Leon Blvd; will de-energize panel at 8 am') && fPareceEsp('Cámaras del parqueo') && fPareceEsp('Caja de paso'),
+        faltan.length ? 'no están en el archivo: ' + faltan.join(', ') : listaSql.slice(0, 120)); }
     { const oB = fObra('c11-prueba-b'), nomB = oB.obra, idTm = F.docs[F.docs.length - 1].id;
       oB.obra = 'C11 PRUEBA Casa del Lago';
       await ve(q, 'facturas', { doc: idTm }); doc = docCard(q);

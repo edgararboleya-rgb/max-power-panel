@@ -183,10 +183,10 @@ hito que cuenta las anuladas, y el candado de Supabase que no deja borrar
 directo en Storage. El banco las trae ahora
 (`pruebas/conta/06-produccion-facturas.sql`); c11 se arregló y se revisó en
 contra, y c11-pruebas pasó a 57 pruebas, que pasan con eso puesto y sin
-ello (63 desde la revisión del 5-dic, más abajo). La corrida pone un tope de medio segundo a cualquier espera (no
+ello (65 desde la revisión del 5-dic, más abajo). La corrida pone un tope de medio segundo a cualquier espera (no
 deja esperando a la app) y no crea índices en las tablas de la app.
 
-### La revisión del 5-dic (paquete A de C-P3, con sus retoques)
+### La revisión del 5-dic (paquete A de C-P3, con sus retoques y su segunda vuelta)
 La auditoría del 5-dic armó facturas de prueba, con datos inventados, como
 saldrían el 2 de enero. Lo que encontró, y cómo quedó:
 - **Quién manda el correo.** El remitente sale de los **Ajustes de hoy**
@@ -214,7 +214,11 @@ saldrían el 2 de enero. Lo que encontró, y cómo quedó:
   nuevo) y pasa por las **mismas comprobaciones que «Mandar»** (lo
   obligatorio y el español del asunto y del mensaje): es el mismo envío del
   formulario, con `sin_enlace`. Antes solo se ofrecía hacer el PDF sin enlace,
-  y «Mandar» volvía a pedirlo y a fallar (un bucle).
+  y «Mandar» volvía a pedirlo y a fallar (un bucle). Si el asunto o el
+  mensaje parecen español, no manda y dice qué tocar después (segunda
+  vuelta): **marcar la casilla y volver a tocar «Mandar sin enlace de
+  pago»**; el «Mandar» del formulario volvería a pedir el enlace. Si el
+  correo ya se cerró, el botón lo dice y no manda nada.
 - **STRIPE_CONFIG**: si la función stripe no está desplegada (404) o le falta
   su configuración, el error es del enlace (la factura se hace y se manda sin
   él), no un CONFIG de esta función.
@@ -241,9 +245,44 @@ saldrían el 2 de enero. Lo que encontró, y cómo quedó:
   las frases con que la app escribe los hitos («Pago único al completar»,
   «20% movilización», «2 de 4»…) y, con los retoques, lo que se escribe a
   mano en una factura por horas o en «Cambiar» (instalar, cambiar,
-  reparación, hito, luces, medidor, nuevo…), las unidades y la «y» suelta
-  entre dos palabras («rough y trim»); ninguna de las 140 frases en inglés de
-  la casa le parece español. El aviso del borrador (`en_espanol`, frena hasta
+  reparación, hito, luces, medidor, nuevo, y con la segunda vuelta
+  interruptor, «Detector de humo», «Luz exterior», calentador, «3 vías»…),
+  las unidades y la «y» suelta entre dos palabras («rough y trim», «Panel y
+  cable»). La segunda vuelta quitó lo que confundía el inglés de una factura
+  eléctrica y los nombres: «taller» (más alto) cuenta solo como «talleres» o
+  «taller de…», «pies» y «dias» detrás de un número o solas (la unidad), la
+  «y» de «wired in y configuration» o «model y charger» no; «Luz» (una
+  clienta: «Luz approved change order #3») solo en «la luz», «Luz
+  exterior», «Luz del frente»…; «casa», «pared» y «timbre» detrás de un
+  artículo («Scope pared down» no); «Casa», «Tienda», «Edificio», «Techo» o
+  «Nueva Vista» con mayúscula tampoco (son un nombre propio: «Casa Grande
+  Ave», «Tienda La Fe»), ni «Camara» o «Dias» (apellidos); y una tilde sola
+  no cuenta (los clientes la llevan: José, Peña). Al revisar la segunda
+  vuelta salieron más nombres que son palabras: «Paredes», «Cámara»,
+  «Viejo», «Varillas» o «Sabado» (apellidos: «Hi Mr. Paredes, attached is…»
+  frenaba «Mandar»), «Cocina 305», «La Caja China», «Via Nueva», «Calle
+  Nueva», «Ferreteria La Nueva», «comercial-grade» mal escrito, el «de-» de
+  «de-energize» y la «y» de «grounded y system». Ahora esas palabras
+  cuentan en minúscula, solas o al principio de una línea en español
+  («Cámaras del parqueo», «Varillas de tierra», «Caja de paso», «Hora
+  extra», «Nuevo panel»), no con mayúscula dentro de un texto; «caja»
+  detrás de un artículo o en «caja de…»; «comercial» en «local/centro
+  comercial»; y **las direcciones de correo no cuentan** (se quitan antes
+  de mirar: «pagos@…» en el «How to pay» ya no frena). Medido en el banco,
+  con frases escritas para eso (no es una garantía): de 106 frases de la
+  app y de la casa en español ve 101 (las cinco que no ya son inglés), de
+  594 escritas a mano 545, y de 1813 líneas en inglés (T&M, materiales,
+  direcciones de Florida con nombres españoles, clientes con tilde o
+  apellidados Paredes, Cámara o Dias, negocios, correos, unidades; 1063 de
+  ellas, de las tres revisiones) da verdad en tres, las tres con una
+  palabra española en minúscula («Unit price per hora», «luz interior
+  design», «Replace 3 cajas? …»). Un nombre propio en español dentro de un
+  texto en inglés todavía puede confundirlo (escrito en minúscula, o una
+  frase con tres palabras sueltas del español), y eso se confirma con la
+  casilla. Lo escrito a mano que todavía no ve: un nombre de obra solo
+  («Casa Pérez», «Tienda Doral»: lo ve el aviso del nombre de la obra),
+  «Bodega», «Cable THHN 12», «Viejo panel» o un verbo que no está en la
+  lista. El aviso del borrador (`en_espanol`, frena hasta
   confirmarlo con la casilla «Lo mando así aunque parezca español (el cliente
   lo verá tal cual)») mira las líneas, **sus unidades** («8 horas»: la
   pantalla propone hr, ea, ft, lf, day, lot, ls), las notas, el «How to pay» y
@@ -253,7 +292,13 @@ saldrían el 2 de enero. Lo que encontró, y cómo quedó:
   frase del correo («… for <obra>»), y las obras se nombran en español. Es un
   nombre propio: si parece español, un aviso que **no frena**
   (`obra_en_espanol`, en amarillo, como «la obra está terminada») lo dice en
-  el borrador; puede quedarse así.
+  el borrador; puede quedarse así. Además del detector, mira la palabra con
+  mayúscula con que se nombra un sitio en español («Taller Ruiz», «Casa del
+  Lago», «Tienda Doral», «Edificio…», «Restaurante…», «Escuela…», «Iglesia…»,
+  «Bodega…», «Cocina…», «Comedor…»); una obra con
+  nombre de calle como «Casa Grande Rd» también lo verá, y no frena. Con ese
+  aviso el borrador no dice «Nada lo frena» (enseña el aviso en amarillo),
+  pero «Emitir» se deja tocar.
 - **En el teléfono**: al abrir un borrador la pantalla baja hasta él; en
   Ajustes, un dato por renglón, «· obligatorio» y una pista en los que se
   suelen poner mal.
@@ -264,8 +309,12 @@ sin tablas, vistas, permisos ni SECURITY DEFINER nuevos; en producción van
 con el arreglo `docs/conta/arreglos/2026-12-05-facturas-a.sql` (desde la c11
 del 12-nov; se puede pegar dos veces). La función «facturas» es la
 **versión 2** («facturas 2026-12-05.2», PDF «facturas-pdf 2026-12-05.1»):
-hay que desplegarla. **c11-pruebas tiene ahora 63 pruebas** (de la 58 a la 63,
-lo de esta revisión; fallan con la c11 de antes).
+hay que desplegarla. **c11-pruebas tiene ahora 65 pruebas** (de la 58 a la 65,
+lo de esta revisión; fallan con la c11 de antes; la 64 y la 65, también con
+la de los retoques sin su segunda vuelta, y con la segunda vuelta antes de
+revisarla: los apellidos y los correos). El arreglo acepta también las dos
+versiones anteriores de sí mismo, que estuvieron en el repositorio unas
+horas.
 
 ### Lo que queda dicho y no hecho
 - **El nombre de la obra en inglés** para la factura (uno aparte del de la
@@ -321,8 +370,8 @@ lo de esta revisión; fallan con la c11 de antes).
    apagado, como siempre). No pide ningún secreto nuevo obligatorio
    (`FACTURAS_REMITENTE` es opcional).
 3. Publicar la app (`js/conta.js` y `css/conta.css`).
-4. Pegar `docs/conta/c11-pruebas.sql`: **63 filas en true**. Con la c11 de
-   antes del arreglo para al empezar con MX000 y dice que antes va el
-   arreglo; no toca nada.
+4. Pegar `docs/conta/c11-pruebas.sql`: **65 filas en true**. Con la c11 de
+   antes del arreglo (o con una versión anterior del arreglo) para al empezar
+   con MX000 y dice que antes va el arreglo; no toca nada.
 5. Facturas → Ajustes → **«Comprobar»**: dice quién manda el correo y qué
    falta para el correo y el pago en línea.

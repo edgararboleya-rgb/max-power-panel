@@ -10655,7 +10655,11 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
           try { esp = (await DB._rpc("fn_emision_parece_espanol", { p: texto })) === true; } catch { esp = false; }
           if (esp) {
             const casilla = card.querySelector(".ct-fac-idioma-correo"); if (casilla) casilla.hidden = false;
-            mostrarErrorForma(card, "El asunto o el mensaje parecen español, y el cliente los lee tal cual: escríbelos en inglés, o marca que los mandas así.");
+            // (5-dic, segunda vuelta) si llegó por «Mandar sin enlace de pago», el botón del formulario volvería a pedir el enlace (y a
+            // fallar): se dice cuál tocar después
+            mostrarErrorForma(card, sinEnlace
+              ? `El asunto o el mensaje parecen español, y el cliente los lee tal cual: escríbelos en inglés, o marca la casilla y vuelve a tocar «Mandar sin enlace de pago» (abajo). El «${envios.length ? "Reenviar" : "Mandar"}» de aquí volvería a pedir el enlace de pago.`
+              : "El asunto o el mensaje parecen español, y el cliente los lee tal cual: escríbelos en inglés, o marca que los mandas así.");
             return;
           }
         }
@@ -10698,7 +10702,8 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
         if (m) m.addEventListener("click", () => {
           const form = card.querySelector(".ct-form form"), h = form && form.querySelector('[name="sin_enlace"]');
           if (!h || typeof form.requestSubmit !== "function") {
-            m.insertAdjacentHTML("afterend", `<span class="ct-sub ct-fac-sinform"> Cerraste el correo: ábrelo otra vez («Mandar por correo») y vuelve a mandarlo.</span>`);
+            const bm = card.querySelector("[data-fac-mandar]"), nombre = (bm && bm.textContent.trim()) || "Mandar por correo";
+            m.insertAdjacentHTML("afterend", `<span class="ct-sub ct-fac-sinform"> Cerraste el correo: ábrelo otra vez («${esc(nombre)}») y vuelve a mandarlo.</span>`);
             m.disabled = true;
             return;
           }

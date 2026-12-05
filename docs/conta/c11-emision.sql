@@ -78,14 +78,70 @@
 --      otra vez: de las frases de la app y de la casa ve 101 de 106, y de 40
 --      escritas a mano, las 40; ninguna de las 140 en inglés (ni de otras
 --      51 de T&M, unidades y nombres de obra) le parece español.
+-- Y su segunda vuelta (el mismo día, tras revisar los retoques; en las
+-- mismas dos funciones, fn_emision_parece_espanol y fn_emision_revisar):
+--   7. EL DETECTOR CONFUNDÍA EL INGLÉS DE UNA FACTURA ELÉCTRICA con tres de
+--      sus palabras nuevas, y en una línea el aviso frena: «taller» (más
+--      alto: «Install taller light poles»), «pies» («Pies and cakes
+--      bakery») y la «y» de la conexión en estrella («wired in y
+--      configuration»). Ahora «taller» cuenta como «talleres» o «taller
+--      de…», «pies» y «dias» detrás de un número («50 pies») o solas (la
+--      unidad), y la «y» suelta solo delante de una palabra en minúscula y
+--      no al lado de las palabras inglesas que la usan («install y
+--      connector», «model y charger»). Y los nombres no cuentan: «Luz» (una
+--      clienta: «Luz approved change order #3») solo en «la luz», «Luz
+--      exterior», «Luz del frente»…; «casa», «pared» y «timbre» detrás de
+--      un artículo («Scope pared down» no); «Tienda», «Edificio», «Techo»
+--      o «Nueva Vista» con mayúscula, ni «Camara», «Dias» o «galon». Y ve
+--      lo que se le escapaba de lo escrito a mano: «Interruptor de 3 vías»,
+--      «Detector de humo», «Luz exterior», «Conectar el calentador», «Local
+--      comercial», «Revisar la luz del pasillo», «Panel y cable»…; una
+--      tilde sola no cuenta (los nombres de los clientes la llevan).
+--   8. EL AVISO DEL NOMBRE DE LA OBRA (el que no frena) mira además la
+--      palabra con mayúscula con que se nombra un sitio en español
+--      («Taller Ruiz», «Casa del Lago», «Tienda Doral», «Restaurante El
+--      Sabor»), que el detector ya no cuenta sola porque también es inglés
+--      o un nombre propio dentro de una línea en inglés.
+-- Y tras revisar esa segunda vuelta (el mismo día; en las mismas dos
+-- funciones, fn_emision_parece_espanol y fn_emision_revisar):
+--   9. LOS APELLIDOS Y LOS NOMBRES DE NEGOCIOS Y CALLES QUE SON PALABRAS:
+--      la lista se mira en minúscula, y «Hi Mr. Paredes, attached is…»
+--      frenaba «Mandar», y una nota «Change order #3 approved by Mr.
+--      Paredes», la emisión. Ahora «paredes», «cámara(s)», «viejo»,
+--      «varillas», «sabado», «cajas», «cocina», «comedor» y «hora» cuentan
+--      en minúscula, solas o al principio de una línea en español
+--      («Cámaras del parqueo», «Hora extra»), no con mayúscula dentro de
+--      un texto (Paredes, Pilar Cámara, «Cocina 305», «Maria de la Hora»);
+--      «caja» detrás de un artículo o en «caja de/para…» («La Caja China»
+--      no); «comercial» en «local/centro comercial» («comercial-grade», mal
+--      escrito, no); «Nuevo/Nueva» con mayúscula solo al principio («Via
+--      Nueva», «Calle Nueva», «Ferreteria La Nueva» no); el «de-» de
+--      «de-energize» no cuenta como palabra suelta; la «y» de «grounded y
+--      system» es la inglesa; y las direcciones de correo («pagos@…» en el
+--      «How to pay», «carlos.paredes@…») se quitan antes de mirar. El aviso
+--      del nombre de la obra (el que no frena) mira también «Cocina …» y
+--      «Comedor …» («Cocina Gómez»), que el detector ya no cuenta con
+--      mayúscula.
+--      Medido en el banco, con frases escritas para eso (no es una
+--      garantía): de 106 frases de la app y de la casa en español ve 101;
+--      de 594 escritas a mano, 545 (con la de producción, 131); y de 1813
+--      líneas en inglés de factura eléctrica —T&M, materiales, direcciones
+--      de Florida con nombres españoles, clientes con tilde o apellidados
+--      Paredes, Cámara o Dias, negocios, correos, unidades; 1063 de ellas,
+--      de las tres revisiones— da verdad en tres (con la de producción, 9),
+--      las tres con una palabra española en minúscula: «Unit price per
+--      hora», «luz interior design» y «Replace 3 cajas? …». Un nombre
+--      propio en español dentro de un texto en inglés todavía puede
+--      confundirlo; se confirma con la casilla.
 -- La pantalla (js/conta.js) y la función de borde «facturas» van con esto
 -- (el PDF toma el «Milestone» de la línea también con un contenido de
 -- antes), pero no dependen de ello. Sobre una base que ya tiene la versión
 -- anterior se pega esta ENTERA encima o, en producción, el arreglo
 -- docs/conta/arreglos/2026-12-05-facturas-a.sql (las mismas cuatro
--- funciones, comprobadas antes y después). Las pruebas 58 a 63 de
+-- funciones, comprobadas antes y después). Las pruebas 58 a 65 de
 -- c11-pruebas.sql lo miran (fallan con la versión anterior; la 61, la 62 y
--- la 63, también con la primera de este día, sin los retoques).
+-- la 63, también con la primera de este día, sin los retoques; la 64 y la
+-- 65, también con la de los retoques, sin su segunda vuelta).
 --
 -- Qué hace. Desde el corte (1-ene-2027, configurable) Max Power deja de
 -- facturar en QuickBooks: el 🧾 de un hito ya no llama a la función qb,
@@ -1559,14 +1615,83 @@ comment on function public.fn_emision_tarjeta_texto() is 'c11: por qué la tarje
 -- luces, medidor, nuevo, amperios, tomacorriente…; las unidades de una
 -- línea (horas, piezas, pies, metros, días, rollos…: «dia» sin acento no,
 -- que en inglés es el diámetro); las palabras de un nombre de obra
--- (oficina, taller, residencia, edificio, tienda, remodelación…: el
--- nombre de la obra sale en la factura y en el correo); y la «y» suelta
--- entre dos palabras («rough y trim»), solo en minúscula («Building Y and
--- Z» es un rótulo). Con ellas: 101 de 106 frases de la app y de la casa, y
--- 40 de 40 escritas a mano; ninguna de las 140 en inglés de arriba, ni de
--- otras 51 de T&M, unidades (hr, ea, ft, lot…) y nombres de obra en
--- inglés. Lo que sí confunde: un nombre propio en español dentro de un
--- texto en inglés («100 Nueva Vista Dr»); el aviso se confirma y sigue.
+-- (oficina, residencia, edificio, tienda, remodelación…: el nombre de la
+-- obra sale en la factura y en el correo); y la «y» suelta entre dos
+-- palabras («rough y trim»), solo en minúscula («Building Y and Z» es un
+-- rótulo).
+-- (5-dic, segunda vuelta) Tres de esas palabras también son inglés, y en
+-- una línea el aviso frena: «taller» (más alto: «Install taller light
+-- poles»), «pies» (pasteles: «Pies and cakes bakery») y la «y» de la
+-- conexión en estrella («wired in y configuration»). Ahora «taller» cuenta
+-- solo como «talleres» o «taller de/del…» («taller de-rated» no);
+-- «pies» y «dias», detrás de un número («50 pies», «2 dias») o solas (la
+-- unidad), y «pies lineales/cuadrados»; y la «y» suelta, solo delante de
+-- una palabra en minúscula («Gomez y Asociados» es un nombre), no detrás
+-- de una palabra inglesa («in», «the», «install», «model», «wired»…) ni
+-- delante de una que la usa («configuration», «connector», «splitter»,
+-- «branch», «splice», «charger», «harness»…); «Panel y cable» sí. Y LOS
+-- NOMBRES NO CUENTAN: «Luz» es un nombre de clienta («Luz approved change
+-- order #3», «luz@…»), así que cuenta en «la luz», «de luz», «sin luz»…
+-- y en «Luz/luz exterior», «Luz del frente», «Luz de emergencia», «Luz en
+-- el patio» (no en «Luz del Carmen» ni en «Luz de la Cruz»); «casa»,
+-- «pared» y «timbre», detrás de un artículo («la casa», «la pared», «el
+-- timbre»: «pared down» y «Casa Grande Ave» no) o en «timbre de…»;
+-- «tienda», «edificio», «comercial», «techo» y «nuevo» solo en minúscula,
+-- que con mayúscula son un nombre o una marca («Tienda La Fe», «Edificio
+-- Brickell Bay», «Comercial office» mal escrito, «Techo-Bloc», «100 Nueva
+-- Vista Dr»; «Nuevo panel» sí, que lo que sigue va en minúscula), y
+-- «tienda/edificio de…»; «cámara» con tilde o en plural, y «galón» con
+-- tilde («Camara», «Dias» y «galon» son apellidos o inglés mal escrito);
+-- y las tres palabras sueltas, en minúscula («El Rey de las Fritas» es un
+-- restaurante). El nombre de obra «Taller Ruiz» o «Tienda Doral» lo sigue
+-- viendo el aviso del nombre de la obra (fn_emision_revisar), que no
+-- frena. Y lo que Edgar escribe a mano y se le escapaba: interruptor,
+-- humo, conectar, calentador, vías (con tilde: «vias» es inglés),
+-- conexión, alambre, ayudante, piscina, caja, cuarto, lámpara, empotrada,
+-- revisar, reemplazar, arreglar, bajar, subir, colocar, paredes, cámaras,
+-- seguridad, precio, descuento, cliente, galones, lote, viaje, viejo…
+-- Una tilde sola no cuenta: los nombres de los clientes la llevan (José,
+-- Peña) y van en el correo.
+-- (5-dic, tras revisar la segunda vuelta) Varias de esas palabras son
+-- también un apellido o el nombre de un negocio o de una calle de Florida,
+-- y la lista se mira en minúscula: «Hi Mr. Paredes, attached is…» frenaba
+-- «Mandar», y una nota «Change order #3 approved by Mr. Paredes», la
+-- emisión. Ahora «paredes», «cámara(s)», «viejo», «varillas», «sabado»,
+-- «cajas», «cocina», «comedor» y «hora» cuentan solo en minúscula (Paredes,
+-- Pilar Cámara, «Cocina 305» o «Maria de la Hora» son nombres), o solas
+-- («Cocina», «hora», la unidad «caja»); al principio de la línea, «Nuevo/
+-- Nueva …» y «Hora …» delante de una palabra en minúscula («Nuevo panel»,
+-- «Hora extra»; «Nueva Vista Dr» no) y «Paredes/Cámaras/Varillas/Caja
+-- de/del/para …» («Cámaras del parqueo», «Varillas de tierra», «Caja de
+-- 4x4»; «Paredes de la Torre» no); «caja» detrás de un artículo o en «caja
+-- de/para…» («La Caja China», «caja china» no); «comercial» solo en «local
+-- comercial» o «centro comercial» («comercial-grade», mal escrito, no);
+-- «Nuevo/Nueva» con mayúscula, solo al principio («Via Nueva», «Calle
+-- Nueva», «Ferreteria La Nueva» no); un «de-» o «un-» con guion no es una
+-- palabra suelta («de-energize»: «Crew en route to … Ponce de Leon Blvd;
+-- will de-energize…» ya no suma tres); la «y» de «grounded y system» es la
+-- inglesa; y LAS DIRECCIONES DE CORREO NO SON TEXTO: se quitan antes de
+-- mirar («pagos@…» o «facturas@…» en el «How to pay», «carlos.paredes@…»
+-- en el mensaje). Medido en el banco con frases escritas para eso (no es
+-- una garantía): de 106 frases de la app y de la casa en español ve 101
+-- (las cinco que no, ya son inglés: «Milestone 3 — 3% final»); de 594
+-- escritas a mano, 545; y de 1813 líneas en inglés (las 140 de la casa, 51
+-- de T&M, 96, 270 y 697 de las tres revisiones y 559 mías de factura
+-- eléctrica: T&M, materiales, direcciones de Florida con nombres españoles
+-- —Calle Ocho, Casa Grande Ave, Via Nueva, Ponce de Leon Blvd—, clientes
+-- con tilde o apellidados Paredes, Cámara o Viejo, negocios como «La Caja
+-- China» o «Cocina 305», correos, unidades) da verdad en tres, las tres con
+-- una palabra española en minúscula: «Unit price per hora», «luz interior
+-- design» (una marca escrita en minúscula) y «Replace 3 cajas? …». Lo
+-- escrito a mano que todavía no ve: un nombre de obra solo («Casa Pérez»,
+-- «Tienda Doral»: lo ve el aviso del nombre de la obra), «Bodega», «Cable
+-- THHN 12», «Viejo panel» o un verbo que no está en la lista («Etiquetar el
+-- panel»); el aviso se confirma con la casilla y sigue.
+-- (Cómo se quitan los correos: la última línea de la función, «from (select
+-- regexp_replace(p, …) as p) sin_correos», da una columna p con el texto ya
+-- sin ellos, y dentro de la consulta p es esa columna —en una función SQL
+-- la columna gana al parámetro del mismo nombre—: todas las reglas miran el
+-- texto sin correos.)
 create or replace function public.fn_emision_parece_espanol(p text) returns boolean
 language sql immutable
 set search_path = public, pg_temp
@@ -1578,20 +1703,39 @@ as $$
                          || 'anticipo|retenci[oó]n|cambio|materiales|horas|tuber[ií]a|tablero|cableado|luminarias?|pendiente|incluye|entrega|'
                          || 'únic[oa]s?|completar|complet[oa]s?|completad[oa]s?|movilizaci[oó]n|movilizar|pasar|saldo|alcance|adicional|'
                          || 'generador|fase|evaluaci[oó]n|programaci[oó]n|garaje|probad[oa]|conectad[oa]|montad[oa]|equipos?|servicio|'
-                         || 'contrato|propuesta|aceptar|arrancar|requerido|cocina|comedor|ba[ñn]o|due[ñn]o|permiso|revisión|tr[aá]mite|'
-                         || 'canalizaci[oó]n|cajas|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o|'
-                         -- (5-dic, retoques) lo que se escribe a mano en T&M y en «Cambiar», las unidades y los nombres de obra
+                         || 'contrato|propuesta|aceptar|arrancar|requerido|ba[ñn]o|due[ñn]o|permiso|revisión|tr[aá]mite|'
+                         || 'canalizaci[oó]n|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o|'
                          || 'instalar|instalad[oa]s?|cambiar|cambiad[oa]s?|reparar|reparaci[oó]n|reparad[oa]s?|hitos?|luces|medidor(es)?|'
-                         || 'nuev[oa]s?|amperios?|tomacorrientes?|reemplazo|hora|piezas?|pzas?|unidad(es)?|metros|pies|d[ií]as|día|rollos?|visitas?|'
-                         || 'oficinas?|taller(es)?|residencia|edificio|tienda|remodelaci[oó]n|ampliaci[oó]n|apartamentos?)\M')
+                         || 'amperios?|tomacorrientes?|reemplazo|piezas?|pzas?|unidad(es)?|metros|días|día|rollos?|viajes?|visitas?|'
+                         || 'oficinas?|talleres|residencia|remodelaci[oó]n|ampliaci[oó]n|apartamentos?|local(es)? comercial(es)?|centros? comercial(es)?|'
+                         || 'interruptor(es)?|humo|conectar|desconectar|desconectad[oa]s?|calentador(es)?|vías?|conexi[oó]n(es)?|'
+                         || 'alambres?|ayudantes?|piscinas?|cuartos?|l[aá]mparas?|empotrad[oa]s?|traser[oa]s?|'
+                         || 'reemplazar|revisar|corregir|pasillos?|tubos?|ventilador(es)?|galón|galones|lotes?|juegos?|'
+                         || 'arreglar|arreglos?|ajustes?|bajar|subir|colocar|desmontar|resanar|picar|cotizar|cotizaci[oó]n|comprad[oa]s?|compras?|'
+                         || 'canaletas?|zanjas?|port[oó]n|seguridad|f[ií]sica|subterr[aá]ne[oa]s?|'
+                         || '[aá]tico|estufas?|lavadoras?|secadoras?|abanicos?|bombillos?|movimiento|afuera|diagn[oó]stico|problemas?|'
+                         || 'limpieza|precios?|descuentos?|sábados?|clientes?)\M')
           or lower(p) ~ '\m[0-9]+ de [0-9]+\M'
-          -- (5-dic, retoques) la «y» suelta entre dos palabras («rough y trim»), en minúscula: «Building Y and Z» es un rótulo
-          or p ~ '\m[[:alpha:]]{2,} y [[:alpha:]]{2,}\M'
-          or (select count(*) from regexp_matches(lower(p), '\m(el|la|los|las|del|de|con|sin|para|por|al|y|en|un|una|que|se)\M', 'g')) >= 3)
+          or lower(p) ~ '\m(taller|timbres?|tiendas?|edificios?) del? [[:alpha:]]'
+          or lower(p) ~ '(\m[0-9]+([.,/][0-9]+)? ?(pies|dias)|^\s*(pies|dias|cajas?|hora|cocinas?|comedor(es)?)\s*$|\mpies (lineales|cuadrados)|\mpie (lineal|cuadrado))\M'
+          or p ~ '\m(tiendas?|edificios?|techos?|nuev[oa]s?|paredes|cámaras?|camaras|viej[oa]s?|varillas?|sabados?|cajas|cocinas?|comedor(es)?|hora)\M'
+          or p ~ '^\s*(Nuev[oa]s?|Hora)(?! [[:upper:]])\M'
+          or p ~ '(^\s*(Paredes|C[aá]maras?|Varillas?|Cajas?)|\mcajas?) (del?|para) (?!(el|la|los|las) [[:upper:]])[[:lower:]0-9]'
+          or p ~ '\m([Ee]l|[Ll]os|[Ll]as?|[Uu]na?|[Dd]el?|[Ee]n|[Ss]in|[Cc]on|[Pp]oste|[Cc]aja|[Ee]sta|[Ee]sa|[Cc]ada|[Tt]oda|[Ss]u|[Mm]i) (luz|casa|pared|timbre|caja)\M'
+          or p ~ '(^\s*Luz|\mluz) ((exterior|interior|principal|trasera|delantera|quemada)\M|(del?|en) (?!(el|la|los|las) [[:upper:]])[[:lower:]])'
+          or exists (select 1 from regexp_matches(p, '\m([[:alpha:]]{2,}) y ([[:lower:]][[:alpha:]]+)\M', 'g') m
+                      where lower(m[1]) not in ('in', 'an', 'the', 'and', 'or', 'of', 'to', 'for', 'with', 'on', 'at', 'by', 'per', 'as', 'into', 'from',
+                                                'install', 'installed', 'use', 'used', 'using', 'run', 'add', 'added', 'replace', 'provide', 'supply',
+                                                'connect', 'new', 'spare', 'model', 'wire', 'wired', 'phase', 'grounded')
+                        and lower(m[2]) not in ('configuration', 'connection', 'connections', 'connected', 'connector', 'connectors', 'axis', 'splitter',
+                                                'adapter', 'adaptor', 'fitting', 'fittings', 'point', 'type', 'branch', 'splice', 'coordinate',
+                                                'coordinates', 'charger', 'harness', 'system', 'systems'))
+          or (select count(*) from regexp_matches(p, '\m(el|la|los|las|del|de|con|sin|para|por|al|y|en|un|una|que|se)\M(?!-)', 'g')) >= 3)
+    from (select regexp_replace(p, '[^[:space:]]+@[^[:space:]]+', ' ', 'g') as p) sin_correos
 $$;
 revoke execute on function public.fn_emision_parece_espanol(text) from public, anon, service_role;
 grant  execute on function public.fn_emision_parece_espanol(text) to authenticated;
-comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra o de cobro en español —pago, único, completar, movilización, instalar, reparación, medidor…—, una unidad —horas, piezas, pies…—, una palabra de nombre de obra —oficina, taller, residencia…—, «N de M», la «y» suelta entre dos palabras, o tres palabras sueltas del español). Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía. La usan el borrador (fn_emision_revisar: las líneas y sus unidades, las notas, los ajustes y el nombre de la obra) y la pantalla, para el asunto y el mensaje del correo.';
+comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra o de cobro en español —pago, único, completar, movilización, instalar, reparación, medidor, interruptor, calentador…—, una unidad —horas, piezas, «50 pies», «2 dias»…—, «taller de…», «la luz», «Luz exterior», «N de M», la «y» suelta delante de una palabra en minúscula —no la inglesa de «in y configuration» o «model y charger»—, o tres palabras sueltas del español en minúscula). Los nombres no cuentan: una tilde sola (José, Peña), «Luz» de nombre de clienta, «Casa», «Tienda», «Edificio», «Cocina» o «Nueva» con mayúscula, los apellidos Paredes, Cámara, Viejo o Dias, «La Caja China», ni «taller», «pies», «pared» o «comercial-grade» del inglés; ni las direcciones de correo, que se quitan antes de mirar. Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía. La usan el borrador (fn_emision_revisar: las líneas y sus unidades, las notas, los ajustes y el nombre de la obra) y la pantalla, para el asunto y el mensaje del correo.';
 
 -- La cuenta de un papel de los puentes (c3, puente_cuentas): «cxc» es la de
 -- cobrar (1110) y «retencion_cxc» la de la retención por cobrar (1120).
@@ -1908,7 +2052,13 @@ begin
   end if;
   -- (5-dic, retoques) EL NOMBRE DE LA OBRA sale en la factura (el recuadro Project) y en la primera frase del correo («… for
   -- <obra>»), y las obras se nombran en español. Es un nombre propio y puede quedarse así: se dice y NO frena.
-  if fn_emision_parece_espanol(pr.nombre) then
+  -- (5-dic, segunda vuelta) Además del detector, las palabras con que empieza el nombre de un sitio en español, con mayúscula
+  -- («Taller Ruiz», «Casa del Lago», «Tienda Doral», «Edificio Brickell», «Restaurante El Sabor»): el detector ya no las cuenta
+  -- solas —«taller» también es inglés, y «Casa», «Tienda» o «Edificio» con mayúscula son un nombre propio en una línea en inglés,
+  -- donde el aviso frena—, y aquí no frena. (Tras revisar la segunda vuelta) también «Cocina …» y «Comedor …» («Cocina Gómez»),
+  -- que el detector ya no cuenta con mayúscula («Cocina 305» es un restaurante).
+  if fn_emision_parece_espanol(pr.nombre)
+     or pr.nombre ~ '\m(Taller|Casa|Tienda|Edificio|Restaurante|Escuela|Iglesia|Bodega|Colegio|Finca|Cocina|Comedor) [[:alpha:]]' then
     v := v || jsonb_build_array(jsonb_build_object('codigo', 'obra_en_espanol', 'frena', false, 'texto',
       format('El nombre de la obra («%s») parece español, y el cliente lo lee: sale en la factura (Project) y en la primera frase del '
              'correo («… for %s»). Es un nombre propio y puede quedarse así; si prefieres que lo lea en inglés, cámbiale el nombre a '

@@ -5,10 +5,11 @@
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c11-emision.sql
 -- (el de ahora: el que trae la tabla emision_soltados, dice en cada
 -- documento a cuál sustituyó y trae la revisión del 5-dic con sus retoques
--- —en producción, con el arreglo docs/conta/arreglos/2026-12-05-facturas-a.sql—;
+-- y su segunda vuelta —en producción, con el arreglo
+-- docs/conta/arreglos/2026-12-05-facturas-a.sql—;
 -- con uno anterior este archivo para al empezar con MX000 y dice que antes
 -- va el arreglo), pegar este archivo entero → Run. Sale la tabla _pruebas:
--- 63 filas, todas con ok = true (las que salen «omitida» dicen por qué y no
+-- 65 filas, todas con ok = true (las que salen «omitida» dicen por qué y no
 -- son un fallo).
 -- Si el editor se cansa antes del final, la corrida sigue en el servidor y
 -- se lee después en pruebas.c11_resultado (ver el final).
@@ -246,6 +247,18 @@
 -- 63 EL DETECTOR ve lo que se escribe a mano (instalar, reparación,
 --    medidor, nuevo…), las unidades, los nombres de obra y «rough y trim»,
 --    y no sus versiones en inglés;
+-- Y su segunda vuelta (FALLAN también con la de los retoques):
+-- 64 EL DETECTOR no confunde el inglés de una factura eléctrica («taller»,
+--    «pies», la «y» de «wired in y configuration», las direcciones de
+--    Florida con nombres españoles, los clientes con tilde) y ve lo que se
+--    le escapaba de lo escrito a mano («Interruptor de 3 vías», «Detector
+--    de humo», «Luz exterior», «Conectar el calentador»…); tampoco los
+--    apellidos que son palabras (Paredes, Cámara, Viejo), los nombres de
+--    negocios y calles («La Caja China», «Via Nueva», «Cocina 305») ni una
+--    dirección de correo («pagos@…»);
+-- 65 EN EL BORRADOR: una obra «Casa del Lago» o «Taller Ruiz» avisa del
+--    nombre sin frenar, y una línea en inglés con «taller», «y» y «pies»,
+--    o una nota que nombra al señor Paredes, no frena por el idioma;
 -- Y el cierre:
 -- 41 el cierre del mes (c9) mira la facturación: las filas 172 y 173;
 -- 42 nada queda al deshacer (tampoco la revisión guardada del cierre del
@@ -270,7 +283,8 @@ set local lock_timeout = '500ms';
 -- (Estas pruebas son las del c11-emision.sql de ahora: el que trae la tabla
 -- emision_soltados, dice en cada documento a cuál sustituyó y, desde el
 -- 5-dic, no pasa a la factura lo que no es un dato ni el título crudo del
--- hito, y avisa de la unidad y del nombre de la obra en español. Con uno
+-- hito, y avisa de la unidad y del nombre de la obra en español, con el
+-- detector de su segunda vuelta. Con uno
 -- anterior —o sin c11—, paran aquí, sin tocar nada, y dicen qué pegar: en
 -- producción, antes va el arreglo 2026-12-05-facturas-a.sql.)
 do $$
@@ -303,7 +317,20 @@ begin
     raise exception using errcode = 'MX000',
       message = 'c11-pruebas NO se corrió, no se tocó nada: esta base tiene la primera versión del c11-emision.sql del 5-dic, sin sus '
                 'retoques (la unidad de la línea y el nombre de la obra en el aviso del español).',
-      hint    = 'Pega antes docs/conta/c11-emision.sql entero (encima: no pisa nada) y después vuelve a pegar este archivo.';
+      hint    = 'Pega antes docs/conta/arreglos/2026-12-05-facturas-a.sql (en producción; también acepta esta versión; o '
+                'docs/conta/c11-emision.sql entero) y después vuelve a pegar este archivo.';
+  end if;
+  -- (la segunda vuelta de esos retoques: el detector ya no confunde «taller», «pies» ni la «y» del inglés, y ve «interruptor»,
+  -- «humo», «calentador»…; y el aviso del nombre de la obra mira «Taller …», «Casa …»)
+  if not exists (select 1 from pg_proc p
+                  where p.oid = to_regprocedure('public.fn_emision_parece_espanol(text)') and p.prosrc like '%interruptor%')
+     or not exists (select 1 from pg_proc p
+                     where p.oid = to_regprocedure('public.fn_emision_revisar(uuid)') and p.prosrc like '%Taller|Casa|%') then
+    raise exception using errcode = 'MX000',
+      message = 'c11-pruebas NO se corrió, no se tocó nada: esta base tiene el c11-emision.sql del 5-dic con sus retoques, sin su '
+                'segunda vuelta (el detector del español que confunde «taller», «pies» y la «y» del inglés).',
+      hint    = 'Pega antes docs/conta/arreglos/2026-12-05-facturas-a.sql (en producción; también acepta esta versión; o '
+                'docs/conta/c11-emision.sql entero) y después vuelve a pegar este archivo.';
   end if;
 end $$;
 
@@ -5686,9 +5713,11 @@ end $$;
 --     veía (58); lo que Edgar escribe en T&M y en «Cambiar» («Instalar 3
 --     tomacorrientes», «Reparación de luces», «Medidor nuevo», «Hito 2 —
 --     40%»), las unidades («piezas», «pies»), los nombres de obra («Oficina
---     ZZ», «Taller Tres») y la «y» suelta entre dos palabras («rough y
+--     ZZ», «Talleres Ruiz») y la «y» suelta entre dos palabras («rough y
 --     trim») no. Ahora sí; y sus versiones en inglés, «dia» (diámetro) y una
 --     «Y» mayúscula de rótulo («Building Y and Z») siguen sin parecérselo.
+--     (Segunda vuelta: «Taller Tres» ya no la ve el detector —«taller»
+--     también es inglés—; la ve el aviso del nombre de la obra: la 65.)
 do $$
 declare
   v_obt text; v_mal_es text; v_mal_en text; v_n_es int; v_n_en int;
@@ -5701,7 +5730,7 @@ begin
     select count(*), string_agg('«' || t || '»', ', ') filter (where not fn_emision_parece_espanol(t)) into v_n_es, v_mal_es
       from unnest(array['Instalar 3 tomacorrientes', 'Cambiar breaker principal', 'Reparación de luces', 'Hito 2 — 40%', 'Medidor nuevo',
                         'Luces del patio', 'Panel nuevo de 200 amperios', 'Milestone 3 — 3% rough y trim', 'Panel y breakers',
-                        'piezas', 'pies', 'unidades', 'Oficina ZZ', 'Taller Tres']) t;
+                        'piezas', 'pies', 'unidades', 'Oficina ZZ', 'Talleres Ruiz']) t;
     select count(*), string_agg('«' || t || '»', ', ') filter (where fn_emision_parece_espanol(t)) into v_n_en, v_mal_en
       from unnest(array['Install 3 receptacles', 'Replace main breaker', 'Light fixture repair', 'Milestone 2 — 40%', 'New meter base',
                         'Patio lights', 'New 200A panel', 'Milestone 3 — 3% rough and trim', 'Panel and breakers',
@@ -5712,6 +5741,146 @@ begin
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   insert into _pruebas values (63, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- La segunda vuelta de esos retoques (5-dic, tras revisarlos; FALLAN también
+-- con la capa de los retoques):
+-- 64. EL DETECTOR, CON EL INGLÉS DE UNA FACTURA ELÉCTRICA. Tres palabras de
+--     los retoques también son inglés, y en una línea el aviso frena:
+--     «taller» (más alto), «pies» (pasteles) y la «y» de la conexión en
+--     estrella («wired in y configuration»). Ahora no; ni las direcciones de
+--     Florida con nombres españoles (Calle Ocho, Casa Grande Ave, Vista Del
+--     Lago Dr), ni los clientes con tilde (una tilde sola no cuenta), ni
+--     «Luz» de nombre. Y ve lo que se le escapaba de lo escrito a mano:
+--     interruptor, humo, «Luz exterior», conectar, calentador, vías,
+--     comercial, revisar, alambre, ayudante, «50 pies», «taller de…».
+--     (Tras revisar la segunda vuelta: las palabras nuevas también
+--     confundían nombres e inglés —«Luz approved change order #3» (una
+--     clienta), «luz@…», «Scope pared down», «Attn: Maria Dias», «Bill to:
+--     Luis Camara», «Tienda La Fe», «El Rey de las Fritas», «install y
+--     connector», «model y charger»—, y «Panel y cable» se le escapaba;
+--     esas frases están aquí y fallan con la versión de antes de esa
+--     revisión.)
+--     (Tras revisarla otra vez: «Paredes», «Cámara», «Viejo», «Sabado» y
+--     «Varillas» son también apellidos —«Hi Mr. Paredes, attached is…»,
+--     «Customer: Pilar Cámara»—; «comercial-grade», «La Caja China», «Via
+--     Nueva», «Ferreteria La Nueva», «Cocina 305», el «de-» de
+--     «de-energize» y la «y» de «grounded y system» son inglés o un nombre;
+--     y una dirección de correo —«carlos.paredes@…», «pagos@…» en el «How
+--     to pay»— no es texto. Esas frases están aquí y fallan con la versión
+--     de antes de esa revisión; y lo escrito a mano que las usa —«Cámaras
+--     del parqueo», «Varillas de tierra», «Caja de paso», «Cables viejos»,
+--     «Nuevo breaker de 20»— lo sigue viendo.)
+do $$
+declare
+  v_obt text; v_mal_es text; v_mal_en text; v_n_es int; v_n_en int;
+  v_nom text := 'EL DETECTOR, CON EL INGLÉS DE UNA FACTURA ELÉCTRICA: no confunde «taller», «pies» ni la «y» de «wired in y '
+                'configuration», ni las direcciones de Florida con nombres españoles, ni los clientes con tilde o llamados Luz, Dias o '
+                'Camara, ni los apellidos Paredes, Cámara, Viejo, Sabado o Varillas, ni los nombres «La Caja China», «Via Nueva» o «Cocina '
+                '305», ni «comercial-grade», «de-energize» o «grounded y system», ni una dirección de correo; y ve lo que se le '
+                'escapaba de lo escrito a mano (interruptor, humo, «Luz exterior», conectar, calentador, vías…)';
+  v_esp text := 'en español, las 33 dicen sí | en inglés, las 57 dicen no';
+begin
+  begin
+    select count(*), string_agg('«' || t || '»', ', ') filter (where not fn_emision_parece_espanol(t)) into v_n_es, v_mal_es
+      from unnest(array['Interruptor de 3 vías', 'Detector de humo', 'Luz exterior', 'Conectar el calentador', 'Local comercial',
+                        'Revisar la luz del pasillo', 'Alambre THHN #10', 'Ayudante', '50 pies de cable', 'pies', 'Taller de carros',
+                        'Talleres Ruiz', 'Ventilador de techo con luz', 'Bomba de la piscina', 'Panel de la casa',
+                        'Panel y cable', 'Breakers y cable', 'Luz de emergencia', 'Luz del frente no prende', 'Poste de luz nuevo',
+                        'Ajustar el timbre', 'Cerrar huecos en la pared', 'Renta de lift 2 dias', 'Tienda de la esquina',
+                        'Cámaras del parqueo', 'Varillas de tierra', 'Pintar paredes y techo', 'Cables viejos', 'Caja de paso',
+                        'Tirar cable hasta la caja', 'Nuevo breaker de 20', 'caja', 'Circuito de la cocina']) t;
+    select count(*), string_agg('«' || t || '»', ', ') filter (where fn_emision_parece_espanol(t)) into v_n_en, v_mal_en
+      from unnest(array['Install taller light poles in the parking lot', 'Taller ceilings require longer conduit runs',
+                        'Pies and cakes bakery', 'Panel wired in y configuration', 'Relocate fixture 2 ft along the y axis',
+                        'Install y splitter for low-voltage lights', 'Service at 1450 SW 8th St (Calle Ocho), Miami',
+                        '101 Casa Grande Ave, Coral Gables', '4400 Vista Del Lago Dr, Boca Raton',
+                        'Casa Marina Resort, Key West — pool lighting', '2200 Ponce de Leon Blvd, Coral Gables', 'Bill to: José Peña',
+                        'Hello Luz, here is the invoice for the panel upgrade.', 'Luz Martínez residence', 'Connect water heater',
+                        'Install 3-way switch', 'Smoke detectors, hardwired', '50 ft of wire', 'Via Mizner retail suite',
+                        'hr', 'ea', 'ft', 'lot',
+                        'Luz approved change order #3 on 12/10.', 'Luz requested two additional outlets in the lanai.',
+                        'Luz asked us to move the switch by the door.', 'Luz de la Cruz residence', 'Contact luz@example.com for access',
+                        'Scope pared down per owner request', 'Doorbell chime timbre adjusted', 'Attn: Maria Dias', 'Bill to: Luis Camara',
+                        'Tienda La Fe — new storefront sign circuit', 'Edificio Brickell Bay — common area lighting',
+                        'El Rey de las Fritas - kitchen hood circuit', 'Install y connector for landscape lights',
+                        'Install Tesla model y charger', 'Gomez y Asociados - office lighting', 'Low-voltage lights on the Techo-Bloc seat wall',
+                        '100 Nueva Vista Dr', 'Comercial office build-out, 2nd floor',
+                        'Attn: Carlos Paredes, Facilities', 'Hi Mr. Paredes, attached is the invoice.', 'Customer: Pilar Cámara',
+                        'Bill to: Ana Viejo', 'Hi Mr. Sabado, attached is the invoice.', 'Varillas Electric Supply - materials pickup',
+                        'Contact carlos.paredes@example.com for gate access', 'Zelle: pagos@example.com',
+                        'Install comercial-grade receptacles (spec grade)', 'La Caja China - outdoor receptacles',
+                        'Ferreteria La Nueva - new storefront sign circuit', 'Job site: 1234 Via Nueva, Coral Gables, FL 33134',
+                        'Service at 88 Calle Nueva - replace panel', 'Cocina 305 - kitchen hood circuit',
+                        'Crew en route to 2200 Ponce de Leon Blvd; will de-energize panel at 8 am', 'Solidly grounded y system, 208/120V']) t;
+    v_obt := format('en español, %s | en inglés, %s',
+                    case when v_mal_es is null then format('las %s dicen sí', v_n_es) else 'NO lo ve en ' || v_mal_es end,
+                    case when v_mal_en is null then format('las %s dicen no', v_n_en) else 'lo CONFUNDE en ' || v_mal_en end);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (64, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 65. EN EL BORRADOR. El detector ya no cuenta «taller» ni «Casa» solas
+--     (también son inglés), así que el aviso del nombre de la obra —el que
+--     no frena— mira además la palabra con mayúscula con que se nombra un
+--     sitio en español: una obra «Casa del Lago» o «Taller Ruiz» lo dice. Y
+--     una línea en inglés con «taller», la «y» de la conexión y «pies» ya no
+--     frena por el idioma: se puede emitir. (Tras revisar la segunda vuelta:
+--     tampoco una línea «Scope pared down…» ni la nota «Luz approved change
+--     order #3…», que con la versión de antes frenaban; y, tras revisarla
+--     otra vez, tampoco una nota que nombra a un cliente apellidado Paredes:
+--     la nota es ahora «Change order #3 approved by Luz and Mr. Paredes on
+--     12/10.», que con la versión de antes de esa revisión frenaba.)
+do $$
+declare
+  v_obt text; v_b jsonb; v_doc uuid; a text; b text;
+  v_nom text := 'EN EL BORRADOR: una obra «Casa del Lago» o «Taller Ruiz» avisa del nombre sin frenar (obra_en_espanol), y las líneas en '
+                'inglés con «taller», la «y» de la conexión, «pies» o «pared», y una nota que nombra a Luz y al señor Paredes, no frenan por el '
+                'idioma';
+  v_esp text := 'la obra «C11 PRUEBA Casa del Lago», con cuatro líneas en inglés («taller», «in y configuration», «Pies», «pared down») '
+                'y la nota «… approved by Luz and Mr. Paredes…»: avisa sin frenar '
+                'del nombre de la obra, sin aviso del idioma, y se puede emitir | la obra «C11 PRUEBA Taller Ruiz»: avisa sin frenar del '
+                'nombre de la obra';
+begin
+  if pg_temp.c11_omitir(65, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c11_sembrar();
+    update proyectos set nombre = 'C11 PRUEBA Casa del Lago' where id = 'c11-prueba-d';
+    v_b := pg_temp.c11_borrador(jsonb_build_object('forma', 'tm', 'proyecto_id', 'c11-prueba-d', 'lineas', jsonb_build_array(
+             jsonb_build_object('tipo', 'horas', 'descripcion', 'Install taller light poles in the parking lot', 'cantidad', 6, 'unidad', 'hr', 'precio', 95),
+             jsonb_build_object('tipo', 'horas', 'descripcion', 'Panel wired in y configuration', 'cantidad', 2, 'unidad', 'hr', 'precio', 95),
+             jsonb_build_object('tipo', 'material', 'descripcion', 'Pies and cakes bakery — display case circuit', 'cantidad', 1, 'unidad', 'lot', 'precio', 140),
+             jsonb_build_object('tipo', 'horas', 'descripcion', 'Scope pared down per owner request', 'cantidad', 1, 'unidad', 'hr', 'precio', 95))));
+    v_doc := (v_b->'documento'->>'id')::uuid;
+    v_b := pg_temp.c11_borrador(jsonb_build_object('documento', v_doc, 'notas', 'Change order #3 approved by Luz and Mr. Paredes on 12/10.'));
+    a := case when v_b->'documento'->>'notas' is distinct from 'Change order #3 approved by Luz and Mr. Paredes on 12/10.'
+              then 'SIN la nota (no se guardó); '
+              else '' end
+      || case when exists (select 1 from jsonb_array_elements(v_b->'avisos') x
+                            where x->>'codigo' = 'obra_en_espanol' and not (x->>'frena')::boolean
+                              and x->>'texto' like 'El nombre de la obra («C11 PRUEBA Casa del Lago») parece español%')
+              then 'avisa sin frenar del nombre de la obra' else 'del nombre de la obra: ' || coalesce((v_b->'avisos')::text, '(sin avisos)') end
+         || case when not exists (select 1 from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'en_espanol')
+                 then ', sin aviso del idioma'
+                 else ', CON aviso del idioma: ' || (select x->>'texto' from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'en_espanol') end
+         || case when (v_b->>'puede_emitir')::boolean then ', y se puede emitir' else ', y NO se puede emitir' end;
+    update proyectos set nombre = 'C11 PRUEBA Taller Ruiz' where id = 'c11-prueba-d';
+    perform pg_temp.c11_ser('dueno');
+    v_b := fn_emision_documento(v_doc);
+    perform pg_temp.c11_ser('editor');
+    b := case when exists (select 1 from jsonb_array_elements(v_b->'avisos') x
+                            where x->>'codigo' = 'obra_en_espanol' and not (x->>'frena')::boolean
+                              and x->>'texto' like 'El nombre de la obra («C11 PRUEBA Taller Ruiz») parece español%')
+              then 'avisa sin frenar del nombre de la obra' else 'del nombre de la obra: ' || coalesce((v_b->'avisos')::text, '(sin avisos)') end;
+    v_obt := format('la obra «C11 PRUEBA Casa del Lago», con cuatro líneas en inglés («taller», «in y configuration», «Pies», «pared '
+                    'down») y la nota «… approved by Luz and Mr. Paredes…»: %s | la obra «C11 PRUEBA Taller Ruiz»: %s', a, b);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (65, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- ---------------------------------------------------------------------

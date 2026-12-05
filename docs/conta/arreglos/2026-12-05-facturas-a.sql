@@ -27,6 +27,18 @@
 --   4. EL NOMBRE DE LA OBRA sale en la factura y en la primera frase del
 --      correo («… for Taller Tres»), y las obras se nombran en español, sin
 --      que nada lo dijera.
+-- Y, al repasar este mismo arreglo (su segunda vuelta), que el detector del
+-- español confundía el inglés de una factura eléctrica con palabras que
+-- también son inglés o un nombre —«taller» («Install taller light
+-- poles»), «pies» («Pies and cakes bakery»), la «y» de «wired in y
+-- configuration», «Luz» («Luz approved change order #3»: una clienta),
+-- «pared» («Scope pared down»), «Camara» o «Dias» (apellidos)—, y en una
+-- línea el aviso frena; y que no veía «Interruptor de 3 vías», «Detector
+-- de humo», «Luz exterior» ni «Conectar el calentador». Y, al revisarlo
+-- otra vez, que algunas de sus palabras son también apellidos («Hi Mr.
+-- Paredes, attached is…», «Customer: Pilar Cámara») o nombres de negocios
+-- y calles («La Caja China», «Cocina 305», «Via Nueva»), y que una
+-- dirección de correo («pagos@…» en el «How to pay») no es texto.
 --
 -- QUÉ HACE: lo mismo que deja la c11-emision.sql de hoy, sin volver a
 -- pegarla entera. Cambia cuatro funciones de la facturación y nada más:
@@ -37,19 +49,34 @@
 --     («falta a quién se le factura»), también uno que ya lo tenía guardado;
 --     si la línea del hito parece español, el aviso dice que sale también
 --     como «Milestone»; el aviso del español mira también la unidad de cada
---     línea («horas» → hr); y si el nombre de la obra parece español, un
---     aviso que NO frena lo dice (es un nombre propio: puede quedarse);
+--     línea («horas» → hr); y si el nombre de la obra parece español
+--     («Oficina NCH», «Taller Ruiz», «Tienda Doral»), un aviso que NO frena
+--     lo dice (es un nombre propio: puede quedarse);
 --   · fn_emision_contenido: en el recuadro de la obra, «Milestone: …» es la
 --     descripción de la línea del hito (la que se deja en inglés), nunca el
 --     título de la ficha;
 --   · fn_emision_parece_espanol: el detector conoce pago, único, completar,
 --     movilización, pasar, saldo, alcance, fase, servicio, contrato… y «N de
 --     M»; lo que se escribe a mano (instalar, cambiar, reparación, hito,
---     luces, medidor, nuevo…), las unidades (horas, piezas, pies…), las
---     palabras de un nombre de obra (oficina, taller, residencia…) y la «y»
---     suelta entre dos palabras. Ve 101 de 106 frases de la app (antes 56)
---     y 40 de 40 escritas a mano, y ninguna de las frases en inglés de la
---     casa le parece español.
+--     luces, medidor, nuevo, interruptor, humo, «Luz exterior», calentador,
+--     vías…), las unidades (horas, piezas, «50 pies»…), las palabras de un
+--     nombre de obra (oficina, residencia, «taller de…»…) y la «y» suelta
+--     entre dos palabras, pero no la inglesa («in y configuration», «model
+--     y charger»), ni «taller», «pies» o «pared» del inglés, ni los nombres:
+--     una tilde sola (los clientes la llevan), «Luz» de una clienta (cuenta
+--     «la luz», «Luz exterior»), los apellidos Paredes, Cámara, Viejo o
+--     Dias, «Tienda …», «Cocina …», «La Caja …» o «Via Nueva» con
+--     mayúscula (cuentan en minúscula o al principio de una línea en
+--     español: «Cámaras del parqueo», «Caja de paso»), ni las direcciones
+--     de correo, que se quitan antes de mirar. Medido con frases escritas
+--     para eso (no es una garantía): ve 101 de 106 frases de la app (antes
+--     56) y 545 de 594 escritas a mano (antes 131), y de 1813 líneas en
+--     inglés de factura eléctrica (direcciones de Florida con nombres
+--     españoles, clientes con tilde o apellidados Paredes, Cámara o Dias,
+--     negocios, correos) le parecen español tres (antes 9), las tres con
+--     una palabra española escrita en minúscula («per hora», «luz
+--     interior», «cajas»). Un nombre propio en español dentro de un texto en
+--     inglés todavía puede confundirlo; eso se confirma con la casilla.
 -- No toca ninguna tabla, vista ni permiso, ni nada guardado: los ajustes,
 -- los borradores, las facturas, las obras y los hitos quedan como estaban.
 -- No emite nada. Una factura ya emitida no cambia (hoy no hay ninguna).
@@ -57,18 +84,20 @@
 -- ANTES DE TOCAR NADA mira que la base esté como se espera: la facturación
 -- de la app con su revisión del 12-nov, el libro (c2) de la marca que pide
 -- (2026100201 o después), y esas cuatro funciones tal como las dejó su
--- archivo (el del 12-nov, el de hoy, o la primera versión de este arreglo,
--- sin sus retoques). Si no, para con MX000, no toca nada y dice por qué. AL
+-- archivo (el del 12-nov, el de hoy, o una versión anterior de este
+-- arreglo: la primera, sin sus retoques, o la de los retoques, sin su
+-- segunda vuelta). Si no, para con MX000, no toca nada y dice por qué. AL
 -- FINAL lo comprueba en la base: el detector con frases de la app y escritas
 -- a mano, las obras que tienen «Por confirmar» o el nombre en español (sin
 -- cambiar ninguna) y una obra de mentira creada sin datos, con el nombre en
 -- español y un hito «Pago único al completar», y una línea por horas en
--- «horas», que se deshace al momento. Enseña filas que empiezan por «ok:»;
+-- «horas» y la descripción en inglés con «taller», que se deshace al
+-- momento. Enseña filas que empiezan por «ok:»;
 -- si algo no sale como se espera, para con MX000 y no queda nada hecho.
 --
 -- DESPUÉS: desplegar la función «facturas» nueva (supabase/functions/
 -- facturas: index.ts y pdf.ts) y publicar la app; y pegar
--- docs/conta/c11-pruebas.sql: 63 filas en true (con la facturación de
+-- docs/conta/c11-pruebas.sql: 65 filas en true (con la facturación de
 -- antes de este arreglo, c11-pruebas para con MX000 y dice que antes va
 -- este arreglo).
 -- =====================================================================
@@ -86,14 +115,16 @@ declare
   v_nue int := 0;
   v_vie int := 0;
   v_int int := 0;
+  v_seg int := 0;
   v_v   bigint;
   c_esperado constant text[][] := array[
-    -- función, su huella en la c11 de antes (12-nov), en la de hoy (5-dic, con sus retoques) y en la primera versión de
-    -- este arreglo (5-dic, sin sus retoques: la que estuvo en el repositorio unas horas; en dos de las cuatro es la de hoy)
-    array['fn_emision_parece_espanol', '2c7e6bb08524796924ff039b6a1e63e2', 'fcbbfd14ba4f9d0481b9e9524df3edeb', 'cd6679cc2488cd0eba55cfd817194ac7'],
-    array['fn_emision_destinatario',   'ccf263091521a2878efdb6ad38919af3',   'ef00eb932b1a9f6bddb72d678b8d2722',   'ef00eb932b1a9f6bddb72d678b8d2722'],
-    array['fn_emision_contenido',      '61833c2ec65d35164c20076bcc88ad86',      'da55efe97b77bec559842ceee76f2e71',      'da55efe97b77bec559842ceee76f2e71'],
-    array['fn_emision_revisar',        '006ae7af5bcd3d38526d5310af3bf166',        'c6517a8cb3a2592c2f61001f9b03f3cd',        '66c791a2e66c28afd4d27ee2024ea531']];
+    -- función, su huella en la c11 de antes (12-nov), en la de hoy (5-dic, con sus retoques y su segunda vuelta), en la
+    -- primera versión de este arreglo (5-dic, sin sus retoques) y en la de los retoques (5-dic, sin su segunda vuelta): las dos
+    -- estuvieron en el repositorio unas horas; en dos de las cuatro funciones son la de hoy
+    array['fn_emision_parece_espanol', '2c7e6bb08524796924ff039b6a1e63e2', '21fd1293ef4e54edb8a77f71071cd35c', 'cd6679cc2488cd0eba55cfd817194ac7', 'fcbbfd14ba4f9d0481b9e9524df3edeb'],
+    array['fn_emision_destinatario',   'ccf263091521a2878efdb6ad38919af3',   'ef00eb932b1a9f6bddb72d678b8d2722',   'ef00eb932b1a9f6bddb72d678b8d2722',   'ef00eb932b1a9f6bddb72d678b8d2722'],
+    array['fn_emision_contenido',      '61833c2ec65d35164c20076bcc88ad86',      'da55efe97b77bec559842ceee76f2e71',      'da55efe97b77bec559842ceee76f2e71',      'da55efe97b77bec559842ceee76f2e71'],
+    array['fn_emision_revisar',        '006ae7af5bcd3d38526d5310af3bf166',        'ab8fb960e5e6d8aa3bf14194ce2f3f0d',        '66c791a2e66c28afd4d27ee2024ea531',        'c6517a8cb3a2592c2f61001f9b03f3cd']];
 begin
   if to_regclass('public.emision_config') is null or to_regclass('public.emision_documentos') is null
      or to_regclass('public.emision_lineas') is null or to_regprocedure('public.fn_emision_pegado()') is null then
@@ -152,6 +183,8 @@ begin
       v_vie := v_vie + 1;
     elsif v_h = c_esperado[v_i][4] then
       v_int := v_int + 1;
+    elsif v_h = c_esperado[v_i][5] then
+      v_seg := v_seg + 1;
     else
       v_mal := v_mal || format('%s%s no es la de c11-emision.sql del 12-nov ni la de hoy (su huella es %s)',
                                case when v_mal = '' then '' else '; ' end, c_esperado[v_i][1], v_h);
@@ -172,7 +205,8 @@ begin
       message = format('El arreglo de las facturas NO se aplicó, no se tocó nada: los permisos de la facturación no están como los deja '
                        'su archivo (%s). Eso va antes: pega la c11-emision.sql de hoy, entera.', left(v_x, 400));
   end if;
-  perform set_config('mx_cpa.ya', case when v_nue = 4 then 'ya' when v_vie = 0 and v_int > 0 then 'primera' else 'antes' end, true);
+  perform set_config('mx_cpa.ya', case when v_nue = 4 then 'ya' when v_vie = 0 and v_int > 0 then 'primera'
+                                       when v_vie = 0 and v_seg > 0 then 'segunda' else 'antes' end, true);
   -- la foto de lo guardado, para comprobar al final que nada cambió; y los cuadres de la facturación de antes
   perform set_config('mx_cpa.foto', (
     select md5(concat_ws('|',
@@ -212,14 +246,83 @@ end $$;
 -- luces, medidor, nuevo, amperios, tomacorriente…; las unidades de una
 -- línea (horas, piezas, pies, metros, días, rollos…: «dia» sin acento no,
 -- que en inglés es el diámetro); las palabras de un nombre de obra
--- (oficina, taller, residencia, edificio, tienda, remodelación…: el
--- nombre de la obra sale en la factura y en el correo); y la «y» suelta
--- entre dos palabras («rough y trim»), solo en minúscula («Building Y and
--- Z» es un rótulo). Con ellas: 101 de 106 frases de la app y de la casa, y
--- 40 de 40 escritas a mano; ninguna de las 140 en inglés de arriba, ni de
--- otras 51 de T&M, unidades (hr, ea, ft, lot…) y nombres de obra en
--- inglés. Lo que sí confunde: un nombre propio en español dentro de un
--- texto en inglés («100 Nueva Vista Dr»); el aviso se confirma y sigue.
+-- (oficina, residencia, edificio, tienda, remodelación…: el nombre de la
+-- obra sale en la factura y en el correo); y la «y» suelta entre dos
+-- palabras («rough y trim»), solo en minúscula («Building Y and Z» es un
+-- rótulo).
+-- (5-dic, segunda vuelta) Tres de esas palabras también son inglés, y en
+-- una línea el aviso frena: «taller» (más alto: «Install taller light
+-- poles»), «pies» (pasteles: «Pies and cakes bakery») y la «y» de la
+-- conexión en estrella («wired in y configuration»). Ahora «taller» cuenta
+-- solo como «talleres» o «taller de/del…» («taller de-rated» no);
+-- «pies» y «dias», detrás de un número («50 pies», «2 dias») o solas (la
+-- unidad), y «pies lineales/cuadrados»; y la «y» suelta, solo delante de
+-- una palabra en minúscula («Gomez y Asociados» es un nombre), no detrás
+-- de una palabra inglesa («in», «the», «install», «model», «wired»…) ni
+-- delante de una que la usa («configuration», «connector», «splitter»,
+-- «branch», «splice», «charger», «harness»…); «Panel y cable» sí. Y LOS
+-- NOMBRES NO CUENTAN: «Luz» es un nombre de clienta («Luz approved change
+-- order #3», «luz@…»), así que cuenta en «la luz», «de luz», «sin luz»…
+-- y en «Luz/luz exterior», «Luz del frente», «Luz de emergencia», «Luz en
+-- el patio» (no en «Luz del Carmen» ni en «Luz de la Cruz»); «casa»,
+-- «pared» y «timbre», detrás de un artículo («la casa», «la pared», «el
+-- timbre»: «pared down» y «Casa Grande Ave» no) o en «timbre de…»;
+-- «tienda», «edificio», «comercial», «techo» y «nuevo» solo en minúscula,
+-- que con mayúscula son un nombre o una marca («Tienda La Fe», «Edificio
+-- Brickell Bay», «Comercial office» mal escrito, «Techo-Bloc», «100 Nueva
+-- Vista Dr»; «Nuevo panel» sí, que lo que sigue va en minúscula), y
+-- «tienda/edificio de…»; «cámara» con tilde o en plural, y «galón» con
+-- tilde («Camara», «Dias» y «galon» son apellidos o inglés mal escrito);
+-- y las tres palabras sueltas, en minúscula («El Rey de las Fritas» es un
+-- restaurante). El nombre de obra «Taller Ruiz» o «Tienda Doral» lo sigue
+-- viendo el aviso del nombre de la obra (fn_emision_revisar), que no
+-- frena. Y lo que Edgar escribe a mano y se le escapaba: interruptor,
+-- humo, conectar, calentador, vías (con tilde: «vias» es inglés),
+-- conexión, alambre, ayudante, piscina, caja, cuarto, lámpara, empotrada,
+-- revisar, reemplazar, arreglar, bajar, subir, colocar, paredes, cámaras,
+-- seguridad, precio, descuento, cliente, galones, lote, viaje, viejo…
+-- Una tilde sola no cuenta: los nombres de los clientes la llevan (José,
+-- Peña) y van en el correo.
+-- (5-dic, tras revisar la segunda vuelta) Varias de esas palabras son
+-- también un apellido o el nombre de un negocio o de una calle de Florida,
+-- y la lista se mira en minúscula: «Hi Mr. Paredes, attached is…» frenaba
+-- «Mandar», y una nota «Change order #3 approved by Mr. Paredes», la
+-- emisión. Ahora «paredes», «cámara(s)», «viejo», «varillas», «sabado»,
+-- «cajas», «cocina», «comedor» y «hora» cuentan solo en minúscula (Paredes,
+-- Pilar Cámara, «Cocina 305» o «Maria de la Hora» son nombres), o solas
+-- («Cocina», «hora», la unidad «caja»); al principio de la línea, «Nuevo/
+-- Nueva …» y «Hora …» delante de una palabra en minúscula («Nuevo panel»,
+-- «Hora extra»; «Nueva Vista Dr» no) y «Paredes/Cámaras/Varillas/Caja
+-- de/del/para …» («Cámaras del parqueo», «Varillas de tierra», «Caja de
+-- 4x4»; «Paredes de la Torre» no); «caja» detrás de un artículo o en «caja
+-- de/para…» («La Caja China», «caja china» no); «comercial» solo en «local
+-- comercial» o «centro comercial» («comercial-grade», mal escrito, no);
+-- «Nuevo/Nueva» con mayúscula, solo al principio («Via Nueva», «Calle
+-- Nueva», «Ferreteria La Nueva» no); un «de-» o «un-» con guion no es una
+-- palabra suelta («de-energize»: «Crew en route to … Ponce de Leon Blvd;
+-- will de-energize…» ya no suma tres); la «y» de «grounded y system» es la
+-- inglesa; y LAS DIRECCIONES DE CORREO NO SON TEXTO: se quitan antes de
+-- mirar («pagos@…» o «facturas@…» en el «How to pay», «carlos.paredes@…»
+-- en el mensaje). Medido en el banco con frases escritas para eso (no es
+-- una garantía): de 106 frases de la app y de la casa en español ve 101
+-- (las cinco que no, ya son inglés: «Milestone 3 — 3% final»); de 594
+-- escritas a mano, 545; y de 1813 líneas en inglés (las 140 de la casa, 51
+-- de T&M, 96, 270 y 697 de las tres revisiones y 559 mías de factura
+-- eléctrica: T&M, materiales, direcciones de Florida con nombres españoles
+-- —Calle Ocho, Casa Grande Ave, Via Nueva, Ponce de Leon Blvd—, clientes
+-- con tilde o apellidados Paredes, Cámara o Viejo, negocios como «La Caja
+-- China» o «Cocina 305», correos, unidades) da verdad en tres, las tres con
+-- una palabra española en minúscula: «Unit price per hora», «luz interior
+-- design» (una marca escrita en minúscula) y «Replace 3 cajas? …». Lo
+-- escrito a mano que todavía no ve: un nombre de obra solo («Casa Pérez»,
+-- «Tienda Doral»: lo ve el aviso del nombre de la obra), «Bodega», «Cable
+-- THHN 12», «Viejo panel» o un verbo que no está en la lista («Etiquetar el
+-- panel»); el aviso se confirma con la casilla y sigue.
+-- (Cómo se quitan los correos: la última línea de la función, «from (select
+-- regexp_replace(p, …) as p) sin_correos», da una columna p con el texto ya
+-- sin ellos, y dentro de la consulta p es esa columna —en una función SQL
+-- la columna gana al parámetro del mismo nombre—: todas las reglas miran el
+-- texto sin correos.)
 create or replace function public.fn_emision_parece_espanol(p text) returns boolean
 language sql immutable
 set search_path = public, pg_temp
@@ -231,20 +334,39 @@ as $$
                          || 'anticipo|retenci[oó]n|cambio|materiales|horas|tuber[ií]a|tablero|cableado|luminarias?|pendiente|incluye|entrega|'
                          || 'únic[oa]s?|completar|complet[oa]s?|completad[oa]s?|movilizaci[oó]n|movilizar|pasar|saldo|alcance|adicional|'
                          || 'generador|fase|evaluaci[oó]n|programaci[oó]n|garaje|probad[oa]|conectad[oa]|montad[oa]|equipos?|servicio|'
-                         || 'contrato|propuesta|aceptar|arrancar|requerido|cocina|comedor|ba[ñn]o|due[ñn]o|permiso|revisión|tr[aá]mite|'
-                         || 'canalizaci[oó]n|cajas|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o|'
-                         -- (5-dic, retoques) lo que se escribe a mano en T&M y en «Cambiar», las unidades y los nombres de obra
+                         || 'contrato|propuesta|aceptar|arrancar|requerido|ba[ñn]o|due[ñn]o|permiso|revisión|tr[aá]mite|'
+                         || 'canalizaci[oó]n|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o|'
                          || 'instalar|instalad[oa]s?|cambiar|cambiad[oa]s?|reparar|reparaci[oó]n|reparad[oa]s?|hitos?|luces|medidor(es)?|'
-                         || 'nuev[oa]s?|amperios?|tomacorrientes?|reemplazo|hora|piezas?|pzas?|unidad(es)?|metros|pies|d[ií]as|día|rollos?|visitas?|'
-                         || 'oficinas?|taller(es)?|residencia|edificio|tienda|remodelaci[oó]n|ampliaci[oó]n|apartamentos?)\M')
+                         || 'amperios?|tomacorrientes?|reemplazo|piezas?|pzas?|unidad(es)?|metros|días|día|rollos?|viajes?|visitas?|'
+                         || 'oficinas?|talleres|residencia|remodelaci[oó]n|ampliaci[oó]n|apartamentos?|local(es)? comercial(es)?|centros? comercial(es)?|'
+                         || 'interruptor(es)?|humo|conectar|desconectar|desconectad[oa]s?|calentador(es)?|vías?|conexi[oó]n(es)?|'
+                         || 'alambres?|ayudantes?|piscinas?|cuartos?|l[aá]mparas?|empotrad[oa]s?|traser[oa]s?|'
+                         || 'reemplazar|revisar|corregir|pasillos?|tubos?|ventilador(es)?|galón|galones|lotes?|juegos?|'
+                         || 'arreglar|arreglos?|ajustes?|bajar|subir|colocar|desmontar|resanar|picar|cotizar|cotizaci[oó]n|comprad[oa]s?|compras?|'
+                         || 'canaletas?|zanjas?|port[oó]n|seguridad|f[ií]sica|subterr[aá]ne[oa]s?|'
+                         || '[aá]tico|estufas?|lavadoras?|secadoras?|abanicos?|bombillos?|movimiento|afuera|diagn[oó]stico|problemas?|'
+                         || 'limpieza|precios?|descuentos?|sábados?|clientes?)\M')
           or lower(p) ~ '\m[0-9]+ de [0-9]+\M'
-          -- (5-dic, retoques) la «y» suelta entre dos palabras («rough y trim»), en minúscula: «Building Y and Z» es un rótulo
-          or p ~ '\m[[:alpha:]]{2,} y [[:alpha:]]{2,}\M'
-          or (select count(*) from regexp_matches(lower(p), '\m(el|la|los|las|del|de|con|sin|para|por|al|y|en|un|una|que|se)\M', 'g')) >= 3)
+          or lower(p) ~ '\m(taller|timbres?|tiendas?|edificios?) del? [[:alpha:]]'
+          or lower(p) ~ '(\m[0-9]+([.,/][0-9]+)? ?(pies|dias)|^\s*(pies|dias|cajas?|hora|cocinas?|comedor(es)?)\s*$|\mpies (lineales|cuadrados)|\mpie (lineal|cuadrado))\M'
+          or p ~ '\m(tiendas?|edificios?|techos?|nuev[oa]s?|paredes|cámaras?|camaras|viej[oa]s?|varillas?|sabados?|cajas|cocinas?|comedor(es)?|hora)\M'
+          or p ~ '^\s*(Nuev[oa]s?|Hora)(?! [[:upper:]])\M'
+          or p ~ '(^\s*(Paredes|C[aá]maras?|Varillas?|Cajas?)|\mcajas?) (del?|para) (?!(el|la|los|las) [[:upper:]])[[:lower:]0-9]'
+          or p ~ '\m([Ee]l|[Ll]os|[Ll]as?|[Uu]na?|[Dd]el?|[Ee]n|[Ss]in|[Cc]on|[Pp]oste|[Cc]aja|[Ee]sta|[Ee]sa|[Cc]ada|[Tt]oda|[Ss]u|[Mm]i) (luz|casa|pared|timbre|caja)\M'
+          or p ~ '(^\s*Luz|\mluz) ((exterior|interior|principal|trasera|delantera|quemada)\M|(del?|en) (?!(el|la|los|las) [[:upper:]])[[:lower:]])'
+          or exists (select 1 from regexp_matches(p, '\m([[:alpha:]]{2,}) y ([[:lower:]][[:alpha:]]+)\M', 'g') m
+                      where lower(m[1]) not in ('in', 'an', 'the', 'and', 'or', 'of', 'to', 'for', 'with', 'on', 'at', 'by', 'per', 'as', 'into', 'from',
+                                                'install', 'installed', 'use', 'used', 'using', 'run', 'add', 'added', 'replace', 'provide', 'supply',
+                                                'connect', 'new', 'spare', 'model', 'wire', 'wired', 'phase', 'grounded')
+                        and lower(m[2]) not in ('configuration', 'connection', 'connections', 'connected', 'connector', 'connectors', 'axis', 'splitter',
+                                                'adapter', 'adaptor', 'fitting', 'fittings', 'point', 'type', 'branch', 'splice', 'coordinate',
+                                                'coordinates', 'charger', 'harness', 'system', 'systems'))
+          or (select count(*) from regexp_matches(p, '\m(el|la|los|las|del|de|con|sin|para|por|al|y|en|un|una|que|se)\M(?!-)', 'g')) >= 3)
+    from (select regexp_replace(p, '[^[:space:]]+@[^[:space:]]+', ' ', 'g') as p) sin_correos
 $$;
 revoke execute on function public.fn_emision_parece_espanol(text) from public, anon, service_role;
 grant  execute on function public.fn_emision_parece_espanol(text) to authenticated;
-comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra o de cobro en español —pago, único, completar, movilización, instalar, reparación, medidor…—, una unidad —horas, piezas, pies…—, una palabra de nombre de obra —oficina, taller, residencia…—, «N de M», la «y» suelta entre dos palabras, o tres palabras sueltas del español). Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía. La usan el borrador (fn_emision_revisar: las líneas y sus unidades, las notas, los ajustes y el nombre de la obra) y la pantalla, para el asunto y el mensaje del correo.';
+comment on function public.fn_emision_parece_espanol(text) is 'c11: si un texto parece español (¿ o ¡, una palabra de obra o de cobro en español —pago, único, completar, movilización, instalar, reparación, medidor, interruptor, calentador…—, una unidad —horas, piezas, «50 pies», «2 dias»…—, «taller de…», «la luz», «Luz exterior», «N de M», la «y» suelta delante de una palabra en minúscula —no la inglesa de «in y configuration» o «model y charger»—, o tres palabras sueltas del español en minúscula). Los nombres no cuentan: una tilde sola (José, Peña), «Luz» de nombre de clienta, «Casa», «Tienda», «Edificio», «Cocina» o «Nueva» con mayúscula, los apellidos Paredes, Cámara, Viejo o Dias, «La Caja China», ni «taller», «pies», «pared» o «comercial-grade» del inglés; ni las direcciones de correo, que se quitan antes de mirar. Una ayuda para que lo que ve el cliente vaya en inglés; no una garantía. La usan el borrador (fn_emision_revisar: las líneas y sus unidades, las notas, los ajustes y el nombre de la obra) y la pantalla, para el asunto y el mensaje del correo.';
 
 -- A quién se le factura una obra: al contratista si la obra es por contrato
 -- con él (como decide hoy la función qb); si no, al cliente. Lee contratistas
@@ -513,7 +635,13 @@ begin
   end if;
   -- (5-dic, retoques) EL NOMBRE DE LA OBRA sale en la factura (el recuadro Project) y en la primera frase del correo («… for
   -- <obra>»), y las obras se nombran en español. Es un nombre propio y puede quedarse así: se dice y NO frena.
-  if fn_emision_parece_espanol(pr.nombre) then
+  -- (5-dic, segunda vuelta) Además del detector, las palabras con que empieza el nombre de un sitio en español, con mayúscula
+  -- («Taller Ruiz», «Casa del Lago», «Tienda Doral», «Edificio Brickell», «Restaurante El Sabor»): el detector ya no las cuenta
+  -- solas —«taller» también es inglés, y «Casa», «Tienda» o «Edificio» con mayúscula son un nombre propio en una línea en inglés,
+  -- donde el aviso frena—, y aquí no frena. (Tras revisar la segunda vuelta) también «Cocina …» y «Comedor …» («Cocina Gómez»),
+  -- que el detector ya no cuenta con mayúscula («Cocina 305» es un restaurante).
+  if fn_emision_parece_espanol(pr.nombre)
+     or pr.nombre ~ '\m(Taller|Casa|Tienda|Edificio|Restaurante|Escuela|Iglesia|Bodega|Colegio|Finca|Cocina|Comedor) [[:alpha:]]' then
     v := v || jsonb_build_array(jsonb_build_object('codigo', 'obra_en_espanol', 'frena', false, 'texto',
       format('El nombre de la obra («%s») parece español, y el cliente lo lee: sale en la factura (Project) y en la primera frase del '
              'correo («… for %s»). Es un nombre propio y puede quedarse así; si prefieres que lo lea en inglés, cámbiale el nombre a '
@@ -768,10 +896,10 @@ declare
   c_hueco  constant text := '^(por confirmar|por definir|por decidir|tbd|tbc|tba|pendiente|pending|'
                             || 'to be (confirmed|determined|decided|announced)|n/a|na|none|unknown|-+|\?+|\[[^]]*\]|<[^>]*>|_{3,}|\.{3,}|x{3,})$';
   c_esperado constant text[][] := array[
-    array['fn_emision_parece_espanol', 'fcbbfd14ba4f9d0481b9e9524df3edeb'],
+    array['fn_emision_parece_espanol', '21fd1293ef4e54edb8a77f71071cd35c'],
     array['fn_emision_destinatario',   'ef00eb932b1a9f6bddb72d678b8d2722'],
     array['fn_emision_contenido',      'da55efe97b77bec559842ceee76f2e71'],
-    array['fn_emision_revisar',        'c6517a8cb3a2592c2f61001f9b03f3cd']];
+    array['fn_emision_revisar',        'ab8fb960e5e6d8aa3bf14194ce2f3f0d']];
 begin
   -- las cuatro, las de hoy; y sus permisos, los de la capa (solo authenticated, que por dentro mira que sea el dueño)
   v_x := null;
@@ -793,7 +921,8 @@ begin
   end if;
   v_filas := v_filas || case current_setting('mx_cpa.ya', true)
     when 'ya' then 'ok: la facturación de la app ya tenía este arreglo (o la c11-emision.sql de hoy): sus cuatro funciones se volvieron a poner igual, y nada guardado se tocó'
-    when 'primera' then 'ok: la facturación de la app tenía la primera versión de este arreglo (sin sus retoques): cambiaron dos de sus funciones (el aviso del español mira la unidad de la línea y el nombre de la obra, y el detector ve lo que se escribe a mano); ninguna tabla, vista ni permiso'
+    when 'primera' then 'ok: la facturación de la app tenía la primera versión de este arreglo (sin sus retoques): cambiaron dos de sus funciones (el aviso del español mira la unidad de la línea y el nombre de la obra, y el detector ve lo que se escribe a mano y no confunde los nombres ni las direcciones de correo); ninguna tabla, vista ni permiso'
+    when 'segunda' then 'ok: la facturación de la app tenía este arreglo sin su segunda vuelta (la versión de los retoques): cambiaron dos de sus funciones (el detector del español ya no confunde «taller», «pies» ni la «y» del inglés, ni nombres como «Luz», «Dias», «Paredes», «Tienda …» o «Cocina 305», ni una dirección de correo, y ve lo que se escribe a mano, y el aviso del nombre de la obra mira «Taller …», «Casa …» y «Tienda …»); ninguna tabla, vista ni permiso'
     else 'ok: la facturación de la app estaba como la dejó su archivo del 12-nov: cambiaron cuatro de sus funciones (lo que no es un dato, el «Milestone», el detector del español, la unidad de la línea y el nombre de la obra); ninguna tabla, vista ni permiso'
     end;
   -- EL DETECTOR, con las frases con que la app escribe los hitos, y con las de la casa en inglés
@@ -801,7 +930,8 @@ begin
     from unnest(array['Pago único al completar', 'Pago unico al completar', 'Milestone 1 — 20% movilización', 'Milestone 2 de 4 — 40%',
                       'Al pasar la inspección final', 'Saldo del alcance base', 'Fase 2 completa', 'Al completar',
                       'Instalar 3 tomacorrientes', 'Medidor nuevo', 'Reparación de luces', 'Milestone 3 — 3% rough y trim', 'horas',
-                      'piezas', 'Taller Tres']) t;
+                      'piezas', 'Interruptor de 3 vías', 'Detector de humo', 'Luz exterior', 'Conectar el calentador', '50 pies de cable',
+                      'Talleres Ruiz', 'Revisar la luz del pasillo', 'Panel y cable', 'Cámaras del parqueo', 'Caja de paso', 'Hora extra']) t;
   select count(*) filter (where public.fn_emision_parece_espanol(t)) into v_m
     from unnest(array['Single payment on completion', 'Milestone 1 — 20% mobilization', 'Milestone 2 of 4 — 40%',
                       'On passing the final inspection', 'Balance of the base scope', 'Phase 2 complete',
@@ -809,13 +939,22 @@ begin
                       'By bank transfer (ACH or wire): please call us to confirm our bank details before sending; we never change them by email.',
                       'Billed per the signed proposal and any approved change orders. Questions about this invoice: call us or reply to this email.',
                       'Progress billing — 30% of contract amount ($50,000.00)', 'Install 3 receptacles', 'New meter base',
-                      'Milestone 3 — 3% rough and trim', 'hr', 'ea', '1/2 in EMT conduit, 3/4" dia', 'Building Y and Z']) t;
+                      'Milestone 3 — 3% rough and trim', 'hr', 'ea', '1/2 in EMT conduit, 3/4" dia', 'Building Y and Z',
+                      'Install taller light poles in the parking lot', 'Pies and cakes bakery', 'Panel wired in y configuration',
+                      '101 Casa Grande Ave, Coral Gables', 'Service at SW 8th St (Calle Ocho), Miami', 'Bill to: José Peña',
+                      'Hello Luz, here is the invoice for the panel upgrade.', 'Luz approved change order #3 on 12/10.',
+                      'Scope pared down per owner request', 'Attn: Maria Dias', 'Bill to: Luis Camara',
+                      'Install y connector for landscape lights', 'Tienda La Fe — new storefront sign circuit',
+                      'Hi Mr. Paredes, attached is the invoice.', 'Customer: Pilar Cámara', 'Zelle: pagos@example.com',
+                      'La Caja China - outdoor receptacles', 'Cocina 305 - kitchen hood circuit', 'Job site: 1234 Via Nueva, Coral Gables, FL 33134',
+                      'Install comercial-grade receptacles (spec grade)',
+                      'Crew en route to 2200 Ponce de Leon Blvd; will de-energize panel at 8 am']) t;
   if v_n > 0 or v_m > 0 then
     raise exception using errcode = 'MX000',
       message = format('El arreglo de las facturas NO se aplicó, no se tocó nada: el detector del español no contestó lo que debía (%s en '
                        'español que no vio, %s en inglés que confundió).', v_n, v_m);
   end if;
-  v_filas := v_filas || 'ok: el aviso del español ya ve «Pago único al completar», «Milestone 1 — 20% movilización», «Milestone 2 de 4 — 40%», «Instalar 3 tomacorrientes», «Medidor nuevo», «rough y trim» y las unidades «horas» y «piezas» (antes no), y no confunde las frases en inglés de la casa (los «How to pay» y los términos de la guía, «Progress billing…», «hr», «ea»)'::text;
+  v_filas := v_filas || 'ok: el aviso del español ya ve «Pago único al completar», «Milestone 2 de 4 — 40%», «Instalar 3 tomacorrientes», «Interruptor de 3 vías», «Detector de humo», «Luz exterior», «Cámaras del parqueo», «Caja de paso», «rough y trim» y las unidades «horas» y «piezas» (antes no), y no confunde el inglés de una factura: los «How to pay» y los términos de la guía, «Install taller light poles», «Pies and cakes bakery», «wired in y configuration», «101 Casa Grande Ave», «Calle Ocho», «Via Nueva», «Luz approved change order #3», «Scope pared down», «Hi Mr. Paredes», «Customer: Pilar Cámara», «La Caja China», «Cocina 305», un cliente «José Peña», un correo «pagos@…», «hr», «ea»'::text;
   select * into cfg from public.emision_config where id = 1;
   v_x := concat_ws(' y ', case when public.fn_emision_parece_espanol(cfg.como_pagar) then 'tu «How to pay»' end,
                           case when public.fn_emision_parece_espanol(cfg.terminos_texto) then 'tus términos' end);
@@ -852,7 +991,9 @@ begin
   select count(*), string_agg('«' || x.nombre || '»', ', ' order by x.nombre) filter (where x.k <= 3) into v_n, v_x
     from (select p.nombre, row_number() over (order by p.nombre) as k
             from public.proyectos p
-           where p.estado not in ('completado', 'no_aprobado') and public.fn_emision_parece_espanol(p.nombre)) x;
+           where p.estado not in ('completado', 'no_aprobado')
+             and (public.fn_emision_parece_espanol(p.nombre)
+                  or p.nombre ~ '\m(Taller|Casa|Tienda|Edificio|Restaurante|Escuela|Iglesia|Bodega|Colegio|Finca|Cocina|Comedor) [[:alpha:]]')) x;
   v_filas := v_filas || case when v_n = 0
     then 'ok: ninguna obra abierta tiene el nombre en español; si una lo tiene algún día, su borrador lo dirá (sin frenar)'
     else format('ok: %s con el nombre en español (%s%s): el nombre sale en la factura y en el correo, y su borrador lo dirá con un aviso que no frena (es un nombre propio: puede quedarse; no se cambió ninguna obra)',
@@ -900,18 +1041,19 @@ begin
            then 'escrita en inglés siguió el aviso del español' end,
       case when v_b->'vista_previa'->'hito'->>'titulo' is distinct from 'Single payment on completion' or (v_b->'vista_previa')::text like '%Pago único%'
            then 'el «Milestone» no salió de la línea' end);
-    -- y una por horas, con la descripción en inglés y la unidad en español: el aviso nombra la unidad; con «hr», nada
+    -- y una por horas, con la descripción en inglés («taller» es inglés) y la unidad en español: el aviso nombra solo la
+    -- unidad; con «hr», nada
     v_b := public.fn_emision_borrador(jsonb_build_object('forma', 'tm', 'proyecto_id', 'zz-arreglo-facturas-a', 'lineas',
-             jsonb_build_array(jsonb_build_object('tipo', 'horas', 'descripcion', 'Electrical labor', 'cantidad', 8, 'unidad', 'horas',
-                                                  'precio', 95))));
+             jsonb_build_array(jsonb_build_object('tipo', 'horas', 'descripcion', 'Install taller light poles in the parking lot',
+                                                  'cantidad', 8, 'unidad', 'horas', 'precio', 95))));
     v_doc := (v_b->'documento'->>'id')::uuid;
     v_a := concat_ws(', ', nullif(v_a, ''),
       case when not exists (select 1 from jsonb_array_elements(v_b->'avisos') x
                              where x->>'codigo' = 'en_espanol' and (x->>'frena')::boolean and x->>'texto' like '%(la unidad «horas»)%')
-           then 'la unidad «horas» no avisó' end);
+           then 'la unidad «horas» no avisó (o avisó también de la línea en inglés)' end);
     v_b := public.fn_emision_borrador(jsonb_build_object('documento', v_doc, 'lineas',
-             jsonb_build_array(jsonb_build_object('tipo', 'horas', 'descripcion', 'Electrical labor', 'cantidad', 8, 'unidad', 'hr',
-                                                  'precio', 95))));
+             jsonb_build_array(jsonb_build_object('tipo', 'horas', 'descripcion', 'Install taller light poles in the parking lot',
+                                                  'cantidad', 8, 'unidad', 'hr', 'precio', 95))));
     v_a := concat_ws(', ', nullif(v_a, ''),
       case when exists (select 1 from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'en_espanol')
            then 'con «hr» siguió el aviso del español' end);
@@ -927,7 +1069,7 @@ begin
   end if;
   v_filas := v_filas || case when v_semb is not null
     then format('ok: no se pudo probar con una obra de mentira (la base no dejó crearla: %s); lo demás está comprobado arriba', v_semb)
-    else 'ok: probado con una obra de mentira creada sin datos, con el nombre en español y un hito «Pago único al completar» (ya no queda nada de ella): el borrador frena por el nombre del cliente y por el español, avisa sin frenar del nombre de la obra, y con la línea escrita en inglés la factura dice «Milestone: Single payment on completion»; y una línea por horas en «horas» avisa de la unidad (con «hr», no)' end;
+    else 'ok: probado con una obra de mentira creada sin datos, con el nombre en español y un hito «Pago único al completar» (ya no queda nada de ella): el borrador frena por el nombre del cliente y por el español, avisa sin frenar del nombre de la obra, y con la línea escrita en inglés la factura dice «Milestone: Single payment on completion»; y una línea por horas («Install taller light poles…») en «horas» avisa solo de la unidad (con «hr», de nada)' end;
   -- nada de lo guardado cambió; y los cuadres de la facturación, como estaban
   if current_setting('mx_cpa.foto', true) is distinct from (
     select md5(concat_ws('|',
@@ -953,7 +1095,7 @@ begin
   select count(*) into v_n from public.v_emision_control k where k.nivel = 'cuadre';
   v_filas := v_filas || case when v_x = '' then format('ok: los cuadres de la facturación, en verde (%s de %s), como estaban', v_n, v_n)
     else format('ok: los cuadres de la facturación, como estaban. OJO, no es de este arreglo y ya estaba así: en rojo el %s', v_x) end;
-  v_filas := v_filas || 'ok: listo. Lo que sigue: desplegar la función «facturas» nueva (index.ts y pdf.ts) y publicar la app; después, pegar docs/conta/c11-pruebas.sql (63 filas en true)'::text;
+  v_filas := v_filas || 'ok: listo. Lo que sigue: desplegar la función «facturas» nueva (index.ts y pdf.ts) y publicar la app; después, pegar docs/conta/c11-pruebas.sql (65 filas en true)'::text;
   perform set_config('mx_cpa.filas', array_to_string(v_filas, chr(10)), true);
 end $$;
 
