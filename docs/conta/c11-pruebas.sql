@@ -5,11 +5,11 @@
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c11-emision.sql
 -- (el de ahora: el que trae la tabla emision_soltados, dice en cada
 -- documento a cuál sustituyó y trae la revisión del 5-dic con sus retoques
--- y su segunda vuelta —en producción, con el arreglo
--- docs/conta/arreglos/2026-12-05-facturas-a.sql—;
+-- y su segunda vuelta, con las revisiones de esta —en producción, con el
+-- arreglo docs/conta/arreglos/2026-12-05-facturas-a.sql—;
 -- con uno anterior este archivo para al empezar con MX000 y dice que antes
 -- va el arreglo), pegar este archivo entero → Run. Sale la tabla _pruebas:
--- 65 filas, todas con ok = true (las que salen «omitida» dicen por qué y no
+-- 66 filas, todas con ok = true (las que salen «omitida» dicen por qué y no
 -- son un fallo).
 -- Si el editor se cansa antes del final, la corrida sigue en el servidor y
 -- se lee después en pruebas.c11_resultado (ver el final).
@@ -259,6 +259,29 @@
 -- 65 EN EL BORRADOR: una obra «Casa del Lago» o «Taller Ruiz» avisa del
 --    nombre sin frenar, y una línea en inglés con «taller», «y» y «pies»,
 --    o una nota que nombra al señor Paredes, no frena por el idioma;
+-- Y la revisión de esa segunda vuelta (FALLA también con la segunda
+-- vuelta, antes de ella):
+-- 66 EL DETECTOR ve lo que producción veía y se le escapaba («Por favor
+--    confirme que la recibió», «8 horas@$95»), las palabras de un correo
+--    («Muchas gracias por su negocio», «Gracias Don Pedro», «Le aviso…»),
+--    el pasado de T&M («Cambié el breaker», «Breaker quemado», «Se aprobó
+--    el Change Order…») y el T&M con mayúsculas («El Panel de la Casa»); y
+--    no confunde los nombres con «de la» («María del Carmen de la Rosa»,
+--    «Plaza de la Cruz», «El Palacio de los Jugos»), ni las marcas con
+--    guion («techo-bloc», «Nueva-Tech»), ni «Atico International», «Luz
+--    interior design» o «Luz en route», ni la «y» de «4-wire y …» o
+--    «Three-phase y …», ni la «Y» de una lista, ni «Hi Mr. Cambie»; (y tras
+--    la última revisión, FALLA también con la anterior) ve lo escrito todo
+--    en MAYÚSCULAS o en Title Case («EL PANEL DE LA CASA», «SE LA MANDO
+--    POR AQUÍ», «Se Fue La Luz En La Cocina») y las palabras con guion
+--    («16 horas-hombre», «Sala-comedor»), y no confunde «ATTN: MARÍA DEL
+--    CARMEN DE LA ROSA», «LA FONDA DE LA CASA - KITCHEN PANEL UPGRADE»,
+--    «Hi Mr. Quemado» ni «Quemado's BBQ»; (y FALLA también con la versión
+--    de antes de esto) ve «El Fan de la sala no prende» y «El Inspector de
+--    la ciudad vino hoy», y no confunde «#4/0 AL», «2/0 AL SE», «4/0 AWG
+--    AL», «4500 SE 1ST AVE» ni «Hi Mr. Quemado» con un espacio duro, y
+--    sigue viendo «EL BREAKER DE 20 SE DISPARA», «EL PANEL DE 100 SE
+--    CALIENTA» y «CABLE DE LA CAJA 1 AL PANEL»;
 -- Y el cierre:
 -- 41 el cierre del mes (c9) mira la facturación: las filas 172 y 173;
 -- 42 nada queda al deshacer (tampoco la revisión guardada del cierre del
@@ -284,7 +307,7 @@ set local lock_timeout = '500ms';
 -- emision_soltados, dice en cada documento a cuál sustituyó y, desde el
 -- 5-dic, no pasa a la factura lo que no es un dato ni el título crudo del
 -- hito, y avisa de la unidad y del nombre de la obra en español, con el
--- detector de su segunda vuelta. Con uno
+-- detector de su segunda vuelta y de la revisión de esta. Con uno
 -- anterior —o sin c11—, paran aquí, sin tocar nada, y dicen qué pegar: en
 -- producción, antes va el arreglo 2026-12-05-facturas-a.sql.)
 do $$
@@ -331,6 +354,26 @@ begin
                 'segunda vuelta (el detector del español que confunde «taller», «pies» y la «y» del inglés).',
       hint    = 'Pega antes docs/conta/arreglos/2026-12-05-facturas-a.sql (en producción; también acepta esta versión; o '
                 'docs/conta/c11-emision.sql entero) y después vuelve a pegar este archivo.';
+  end if;
+  -- (la revisión de esa segunda vuelta: el detector ve «Por favor confirme que la recibió», «gracias», «Cambié el breaker»…, y no
+  -- confunde «de la Rosa» ni una palabra pegada con un guion)
+  if not exists (select 1 from pg_proc p
+                  where p.oid = to_regprocedure('public.fn_emision_parece_espanol(text)') and p.prosrc like '%gracias%') then
+    raise exception using errcode = 'MX000',
+      message = 'c11-pruebas NO se corrió, no se tocó nada: esta base tiene el c11-emision.sql del 5-dic con su segunda vuelta, sin la '
+                'revisión de esta (el detector del español que no ve «Por favor confirme que la recibió» y confunde «de la Rosa»).',
+      hint    = 'Pega antes docs/conta/c11-emision.sql entero (no pisa nada) y después vuelve a pegar este archivo. (Esa versión no '
+                'llegó a producción: allí va docs/conta/arreglos/2026-12-05-facturas-a.sql.)';
+  end if;
+  -- (y la última revisión: el detector ve lo escrito todo en MAYÚSCULAS o en Title Case y «16 horas-hombre»; en MAYÚSCULAS no
+  -- cuenta si hay una palabra inglesa de factura o de un negocio, como «bill to»)
+  if not exists (select 1 from pg_proc p
+                  where p.oid = to_regprocedure('public.fn_emision_parece_espanol(text)') and p.prosrc like '%bill to%') then
+    raise exception using errcode = 'MX000',
+      message = 'c11-pruebas NO se corrió, no se tocó nada: esta base tiene el c11-emision.sql del 5-dic con la revisión de su segunda '
+                'vuelta, sin la última (el detector del español que no ve lo escrito todo en MAYÚSCULAS ni «16 horas-hombre»).',
+      hint    = 'Pega antes docs/conta/c11-emision.sql entero (no pisa nada) y después vuelve a pegar este archivo. (Esa versión no '
+                'llegó a producción: allí va docs/conta/arreglos/2026-12-05-facturas-a.sql.)';
   end if;
 end $$;
 
@@ -5766,7 +5809,7 @@ end $$;
 --     «Customer: Pilar Cámara»—; «comercial-grade», «La Caja China», «Via
 --     Nueva», «Ferreteria La Nueva», «Cocina 305», el «de-» de
 --     «de-energize» y la «y» de «grounded y system» son inglés o un nombre;
---     y una dirección de correo —«carlos.paredes@…», «pagos@…» en el «How
+--     y una dirección de correo —«mario.paredes@…», «pagos@…» en el «How
 --     to pay»— no es texto. Esas frases están aquí y fallan con la versión
 --     de antes de esa revisión; y lo escrito a mano que las usa —«Cámaras
 --     del parqueo», «Varillas de tierra», «Caja de paso», «Cables viejos»,
@@ -5806,9 +5849,9 @@ begin
                         'El Rey de las Fritas - kitchen hood circuit', 'Install y connector for landscape lights',
                         'Install Tesla model y charger', 'Gomez y Asociados - office lighting', 'Low-voltage lights on the Techo-Bloc seat wall',
                         '100 Nueva Vista Dr', 'Comercial office build-out, 2nd floor',
-                        'Attn: Carlos Paredes, Facilities', 'Hi Mr. Paredes, attached is the invoice.', 'Customer: Pilar Cámara',
+                        'Attn: Mario Paredes, Facilities', 'Hi Mr. Paredes, attached is the invoice.', 'Customer: Pilar Cámara',
                         'Bill to: Ana Viejo', 'Hi Mr. Sabado, attached is the invoice.', 'Varillas Electric Supply - materials pickup',
-                        'Contact carlos.paredes@example.com for gate access', 'Zelle: pagos@example.com',
+                        'Contact mario.paredes@example.com for gate access', 'Zelle: pagos@example.com',
                         'Install comercial-grade receptacles (spec grade)', 'La Caja China - outdoor receptacles',
                         'Ferreteria La Nueva - new storefront sign circuit', 'Job site: 1234 Via Nueva, Coral Gables, FL 33134',
                         'Service at 88 Calle Nueva - replace panel', 'Cocina 305 - kitchen hood circuit',
@@ -5881,6 +5924,107 @@ begin
     when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   insert into _pruebas values (65, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- La revisión de esa segunda vuelta (5-dic; FALLA también con ella):
+-- 66. EL DETECTOR, CON LO QUE SE LE ESCAPABA Y LO QUE TODAVÍA CONFUNDÍA.
+--     Las tres palabras sueltas miraban solo la minúscula, y se le
+--     escapaban «Por favor confirme que la recibió» y «Se la mando por
+--     aquí», que producción veía; quitaba como correo «8 horas@$95»; no
+--     conocía las palabras de un correo («Muchas gracias por su negocio»)
+--     ni el pasado de lo que se escribe a mano en T&M («Cambié el
+--     breaker», «Breaker quemado»). Y confundía los nombres con «de la»
+--     («Attn: María del Carmen de la Rosa», «Plaza de la Cruz», «El Palacio
+--     de los Jugos»: ya en producción), una marca o un dominio con guion
+--     («techo-bloc», «Nueva-Tech», «www.casa-nueva.example»), «Atico
+--     International», «Luz interior design studio», «Luz en route», «2 Pies
+--     Bakery» y la «y» de «y or n». La «y» de la estrella detrás de un
+--     número («4-wire y feeder») es inglesa; «Wire y conduit», español.
+--     (Tras revisar esto) Los nombres son solo los de «de/del (+ artículo)»
+--     y los de una mayúscula al empezar una frase, y las palabras de la casa
+--     con mayúscula no son un nombre: «Se cambió el Panel de la Casa», «El
+--     Panel de la Casa» o «Cable para el AC de la Sala», que producción
+--     veía, los ve; también el pasado de lo que se hizo («Se aprobó el
+--     Change Order…», «Tiramos el Cable…»), «Gracias Don Pedro» y «Le
+--     aviso…». Y no confunde «Three-phase y …» ni «Pre-wired y …», la «Y»
+--     de una lista («Permit pulled: Y. …») ni «Hi Mr. Cambie».
+--     (Tras la última revisión; FALLA también con la anterior) Lo escrito
+--     todo en MAYÚSCULAS o en Title Case, que producción veía («EL PANEL DE
+--     LA CASA», «SE LA MANDO POR AQUÍ», «Se Fue La Luz En La Cocina») o no
+--     («MUCHAS GRACIAS POR SU NEGOCIO», «GRACIAS DON PEDRO», «BREAKER
+--     QUEMADO»), lo ve; y las palabras con guion, que juntaba en una («16
+--     horas-hombre», «Sala-comedor: …», «Timbre-cámara …»). Y no confunde
+--     un nombre en MAYÚSCULAS con una palabra inglesa de factura o de un
+--     negocio («ATTN: MARÍA DEL CARMEN DE LA ROSA», «EL PALACIO DE LOS JUGOS
+--     - INSTALL NEW 100A SUBPANEL», «LA FONDA DE LA CASA - KITCHEN PANEL
+--     UPGRADE»), «Quemado» detrás de «Mr.» o delante de «'s» («Hi Mr.
+--     Quemado», «Quemado's BBQ»), ni una web en MAYÚSCULAS con guion
+--     («WWW.CASA-NUEVA.EXAMPLE»).
+--     (FALLA también con la versión de antes de esto) La mayúscula al
+--     empezar delante de un nombre seguido de «de la» y una minúscula («El
+--     Fan de la sala no prende», «El Inspector de la ciudad vino hoy»), que
+--     producción veía, la ve («El Patio de la Casa Restaurant», no); en
+--     MAYÚSCULAS no confunde los conductores de aluminio ni el cable SE
+--     («#4/0 AL», «2/0 AL SE», «4/0 AWG AL») ni el SE de una dirección
+--     («4500 SE 1ST AVE»), y sigue viendo «EL BREAKER SE DISPARA…», «TIRAR
+--     CABLE DE LA CAJA AL PANEL» y, con una cifra junto al «SE» o al «AL»,
+--     «EL BREAKER DE 20 SE DISPARA», «EL PANEL DE 100 SE CALIENTA» o «CABLE
+--     DE LA CAJA 1 AL PANEL»; y «Hi Mr. Quemado» con un espacio duro (NBSP)
+--     detrás del punto tampoco lo confunde.
+do $$
+declare
+  v_obt text; v_mal_es text; v_mal_en text; v_n_es int; v_n_en int;
+  v_nom text := 'EL DETECTOR, CON LO QUE SE LE ESCAPABA (las tres palabras con mayúscula al empezar, «horas@$95», las palabras de un correo, '
+                'el pasado de T&M, «quemado») Y LO QUE TODAVÍA CONFUNDÍA (los nombres con «de la», las marcas con guion, «Atico», «Luz '
+                'interior design», «Luz en route», «2 Pies», la «y» de «y or n» o detrás de un número); y tras revisarlo, el T&M con '
+                'mayúsculas («El Panel de la Casa»), el pasado de lo que se hizo, «Gracias Don …», «aviso», «Three-phase y …», la «Y» de '
+                'una lista y «Hi Mr. Cambie»; y tras la última, lo escrito todo en MAYÚSCULAS o en Title Case, las palabras con guion '
+                '(«16 horas-hombre») y «Hi Mr. Quemado»; y «El Fan de la sala no prende», el «AL» y el «SE» de los conductores y de las '
+                'direcciones en MAYÚSCULAS y «Mr.» con un espacio duro';
+  v_esp text := 'en español, las 47 dicen sí | en inglés, las 47 dicen no';
+begin
+  begin
+    select count(*), string_agg('«' || t || '»', ', ') filter (where not fn_emision_parece_espanol(t)) into v_n_es, v_mal_es
+      from unnest(array['Por favor confirme que la recibió', 'Se la mando por aquí', 'Muchas gracias por su negocio', 'Saludos, Ramiro',
+                        'Le confirmo que recibimos el pago', 'Labor 8 horas@$95', 'Material: 2 piezas@$12', 'Cambié el breaker',
+                        'Conecté el AC', 'Instalé el fan', 'Puse 3 outlets', 'Breaker quemado', 'Outlet quemado en la sala',
+                        'Reconectar el AC', 'Receptáculos nuevos', 'Wire y conduit', 'Phase y neutro', 'Luz exterior en el garaje',
+                        'Pasé el cable por el atico', 'Se cambió el panel de la Sra. García', 'Se cambió el Panel de la Casa',
+                        'El Panel de la Casa', 'Cable para el AC de la Sala', 'Tiramos el Cable del Panel al Garage',
+                        'Se aprobó el Change Order de la Cocina', 'Gracias Don Pedro', 'Le aviso cuando esté lista',
+                        'EL PANEL DE LA CASA', 'SE LA MANDO POR AQUÍ', 'CABLE PARA EL AC DE LA SALA', 'MUCHAS GRACIAS POR SU NEGOCIO',
+                        'GRACIAS DON PEDRO', 'BREAKER QUEMADO', 'Se Fue La Luz En La Cocina', 'Tirar Cable De La Caja Al Panel',
+                        '16 horas-hombre', 'Sala-comedor: 4 recessed y 2 outlets', 'Timbre-cámara en la puerta',
+                        'El Fan de la sala no prende', 'El Dimmer de la sala hace ruido', 'La Cámara de la entrada no graba',
+                        'El Inspector de la ciudad vino hoy', 'EL BREAKER SE DISPARA CUANDO PRENDEN EL AC', 'TIRAR CABLE DE LA CAJA AL PANEL',
+                        'EL BREAKER DE 20 SE DISPARA', 'EL PANEL DE 100 SE CALIENTA', 'CABLE DE LA CAJA 1 AL PANEL']) t;
+    select count(*), string_agg('«' || t || '»', ', ') filter (where fn_emision_parece_espanol(t)) into v_n_en, v_mal_en
+      from unnest(array['Attn: María del Carmen de la Rosa', 'Hi Mrs. de la Rosa, the invoice for Plaza de la Cruz is attached.',
+                        'Service for Luz de la Cruz at 1200 Ponce de Leon Blvd', 'Job: 300 Via de la Reina, Palm Beach - crew en route at 8am',
+                        'El Palacio de los Jugos - walk-in cooler circuit', 'La Quinta Inn - parking lot pole lights',
+                        'Al, the invoice for the panel upgrade is attached.', 'Con Edison meter base, 200A', 'Del Taco - drive-thru menu board circuit',
+                        'Las Olas Blvd storefront - track lighting', 'Atico International - warehouse high-bay retrofit',
+                        'Luz interior design studio - install track lighting', 'Remove and reinstall 6 techo-bloc pavers for conduit trench',
+                        'Luz en route to sign the change order', 'Nueva-Tech Solutions - server room circuits', 'Pay online at www.casa-nueva.example',
+                        'Nuevo''s Bakery - display case circuit', '2 Pies Bakery - add circuit for oven', 'GFCI required y or n: y',
+                        'Reconnect transformer secondary as delta y transformer', '4-wire Y, 120/208V', '3-phase Y transformer, 75 kVA',
+                        'Verify 4-wire y feeder rotation', 'Gracias Madre Cafe - patio string lights', 'Por Favor Taqueria - walk-in cooler circuit',
+                        'Please confirm receipt of this invoice.', 'Zelle: pagos@example.com', 'Three-phase y feeder to the new panel',
+                        'Pre-wired y feeder per drawing', 'Permit pulled: Y. Inspection passed: Y. Final walkthrough: Y.',
+                        'Hi Mr. Cambie, the invoice is attached.', 'ATTN: MARÍA DEL CARMEN DE LA ROSA',
+                        'EL PALACIO DE LOS JUGOS - INSTALL NEW 100A SUBPANEL', 'LA FONDA DE LA CASA - KITCHEN PANEL UPGRADE',
+                        'Plaza De La Cruz - Lobby Lighting Retrofit', 'PERMIT PULLED: Y. INSPECTION PASSED: Y. FINAL: Y.',
+                        'Hi Mr. Quemado, the invoice is attached.', 'Quemado''s BBQ - smoker circuit', 'SEE WWW.CASA-NUEVA.EXAMPLE/PAY',
+                        'El Patio de la Casa Restaurant - patio string lights', 'FEEDER: (3) #4/0 AL, (1) #2/0 AL, (1) #4 AL GND, 2" PVC SCH 40',
+                        '4/0 AL SER, 2/0 AL SE, #4 AL GEC', 'DE LA CRUZ RESIDENCE - 4500 SE 1ST AVE', 'Casa De La Playa, 1200 Se 2nd Ave',
+                        'Hi Mr.' || chr(160) || 'Quemado, invoice attached', 'HI MR.' || chr(160) || 'QUEMADO, INVOICE ATTACHED',
+                        '(3) 4/0 AWG AL, (1) 2/0 AWG AL, (1) #4 AWG AL GND']) t;
+    v_obt := format('en español, %s | en inglés, %s',
+                    case when v_mal_es is null then format('las %s dicen sí', v_n_es) else 'NO lo ve en ' || v_mal_es end,
+                    case when v_mal_en is null then format('las %s dicen no', v_n_en) else 'lo CONFUNDE en ' || v_mal_en end);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (66, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- ---------------------------------------------------------------------

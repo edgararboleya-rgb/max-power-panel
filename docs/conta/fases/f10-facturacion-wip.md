@@ -183,7 +183,7 @@ hito que cuenta las anuladas, y el candado de Supabase que no deja borrar
 directo en Storage. El banco las trae ahora
 (`pruebas/conta/06-produccion-facturas.sql`); c11 se arregló y se revisó en
 contra, y c11-pruebas pasó a 57 pruebas, que pasan con eso puesto y sin
-ello (65 desde la revisión del 5-dic, más abajo). La corrida pone un tope de medio segundo a cualquier espera (no
+ello (66 desde la revisión del 5-dic, más abajo). La corrida pone un tope de medio segundo a cualquier espera (no
 deja esperando a la app) y no crea índices en las tablas de la app.
 
 ### La revisión del 5-dic (paquete A de C-P3, con sus retoques y su segunda vuelta)
@@ -282,8 +282,161 @@ saldrían el 2 de enero. Lo que encontró, y cómo quedó:
   casilla. Lo escrito a mano que todavía no ve: un nombre de obra solo
   («Casa Pérez», «Tienda Doral»: lo ve el aviso del nombre de la obra),
   «Bodega», «Cable THHN 12», «Viejo panel» o un verbo que no está en la
-  lista. El aviso del borrador (`en_espanol`, frena hasta
-  confirmarlo con la casilla «Lo mando así aunque parezca español (el cliente
+  lista.
+  **Al revisar eso otra vez** (el mismo día) se midió antes de tocar nada,
+  con frases nuevas escritas a mano (de correo y de T&M) y en inglés
+  (nombres con «de la», negocios hispanos al principio de la línea, marcas
+  con guion, correos), y se arregló: las tres palabras sueltas cuentan
+  también con mayúscula al empezar el texto o una frase («Por favor confirme
+  que la recibió» y «Se la mando por aquí», que producción veía, se le
+  escapaban desde los retoques); un «de», «del», «la», «las», «los» o «el»
+  delante de un nombre no cuenta («Attn: María del Carmen de la Rosa», «Hi
+  Mrs. de la Rosa, the invoice for Plaza de la Cruz is attached.», «El
+  Palacio de los Jugos», «La Quinta Inn», «Del Taco» frenaban ya en
+  producción; «de la Sra. García» sí cuenta); ve las palabras de un correo
+  que el inglés no tiene (gracias, saludos, «por favor», aquí, confirme,
+  recibido, usted…: «Muchas gracias por su negocio») y el pasado con tilde
+  de T&M (cambié, instalé, conecté, puse, quité, revisé, terminé…), quemado,
+  reconectar y receptáculo; solo quita como correo lo que lo parece, con un
+  dominio con punto («8 horas@$95» vuelve a frenar, como en producción); una
+  palabra pegada a otra con un guion no cuenta («techo-bloc», «Nueva-Tech»,
+  «www.casa-nueva.example»), ni «Atico International», «Nuevo's Bakery»,
+  «Luz interior design studio», «Luz en route», «2 Pies Bakery», ni la «y»
+  de «y or n», de «delta y transformer» o de la estrella detrás de un número
+  («4-wire y feeder»); «Wire y conduit» y «Phase y neutro», sin número, sí.
+  **Y al revisar eso** se vio que no contar «el», «la» o «de la» delante de
+  cualquier palabra con mayúscula le hacía perder el T&M escrito con
+  mayúsculas («Se cambió el Panel de la Casa», «El Panel de la Casa», «Cable
+  para el AC de la Sala», que producción veía). Ahora un nombre deja fuera
+  solo un «de»/«del» con su artículo delante de él y la palabra con
+  mayúscula al empezar una frase delante de él; «el», «la», «los» y «las»
+  en minúscula cuentan en lo demás; y las palabras de la casa que en T&M se
+  escriben con mayúscula (Sala, Cocina, Casa, Garage, Baño, Cuarto, Piscina,
+  Lanai, Oficina, Pasillo, Comedor, Closet, Ático, Panel, Bomba, Nevera,
+  Secadora, Lavadora, Calentador, Breaker, Outlet, Meter, Switch, Cable) no
+  son un nombre. Ve también el pasado de lo que se hizo (cambió, reemplazó,
+  quemó, aprobó, hizo, puso…; cambiamos, tiramos, pusimos…; cambiaron,
+  instalaron…), «falta», «aviso» y «Gracias Don Pedro», «Saludos Sra. López»
+  (los saludos con mayúscula delante de Sr., Sra., Don o Doña; no detrás de
+  Mr., Mrs., Ms. o Dr., con cualquier blanco detrás del punto, también el
+  duro: «Hi Mr. Cambie»); y no confunde la «Y» de una lista
+  («Permit pulled: Y. Inspection passed: Y. …»), «Con Edison» o «Para Ti
+  Boutique» al empezar una frase, ni la «y» de «Three-phase y …», «Three
+  phase y …» o «Pre-wired y …» (un número en letra, o una palabra que acaba
+  en phase o wire(d)). La palabra con mayúscula al empezar una frase
+  delante de un nombre sí cuenta si detrás del nombre sigue «de/del», con
+  su artículo o sin él, y una minúscula: es T&M con una palabra en
+  mayúscula («El Fan de la sala no prende», «El Inspector de la ciudad vino
+  hoy», «La Cámara de la entrada no graba», que producción veía), no un
+  negocio («El Patio de la Casa Restaurant» no cuenta).
+  **Y al revisarlo otra vez** se vio que lo escrito **todo en MAYÚSCULAS o
+  en Title Case** se le escapaba («EL PANEL DE LA CASA», «SE LA MANDO POR
+  AQUÍ», «Se Fue La Luz En La Cocina»: producción lo veía, porque contaba
+  las tres palabras sin mirar la mayúscula, y por eso también frenaba
+  «ATTN: MARÍA DEL CARMEN DE LA ROSA»), y que juntar las palabras unidas
+  por un guion le hacía perder «16 horas-hombre» (producción lo veía) y
+  «Sala-comedor: …» o «Timbre-cámara …». Ahora, si ninguna palabra empieza
+  con minúscula, la mayúscula no dice si algo es un nombre, y las tres
+  palabras se cuentan sobre el texto en minúscula (la «y», solo entre dos
+  palabras) si una no puede ser de un nombre (con, sin, para, por, al, en,
+  un, una, que, se, o «el/la/de…» delante de una palabra de la casa: «EL
+  PANEL», «DE LA SALA»; «al» y «se» no cuentan detrás de un calibre —«#4
+  AL», «4/0 AL», «2-2-2-4 AL», «#4 AWG AL», «500 KCMIL AL», «2/0 AL SE»— ni
+  pegados a «#» o a «/» —«AL/CU»—, ni «se» delante de una cifra o de una
+  calle —«4500 SE 1ST AVE», «… SE … BLVD»—, que son el aluminio y el cable
+  SE de una lista de materiales o el SE de una dirección; «EL BREAKER SE
+  DISPARA…», «EL BREAKER DE 20 SE DISPARA», «TIRAR CABLE DE LA CAJA AL
+  PANEL» o «CABLE DE LA CAJA 1 AL PANEL» sí) y si no hay una palabra inglesa de factura (the,
+  for, at, new, install, replace, upgrade, circuit, lighting…) ni de un
+  negocio o un saludo (Job, Bill to, Customer, Attn, Hi, LLC, Restaurant,
+  Bakery, Store…); las de un correo y «quemado», solas o delante de una
+  palabra española («MUCHAS GRACIAS POR SU NEGOCIO», «GRACIAS DON PEDRO»,
+  «BREAKER QUEMADO»; «GRACIAS MADRE CAFE» no). Ya no junta los guiones:
+  una palabra que cuenta solo en minúscula no cuenta seguida de un guion
+  («techo-bloc», «Nueva-Tech»), y una dirección web se quita como un correo
+  («www.casa-nueva.example»). «Quemado» con mayúscula cuenta como «Gracias»
+  (no detrás de Mr. ni delante de un nombre o de «'s»: «Hi Mr. Quemado»,
+  «Quemado's BBQ»). Probé también contar en MAYÚSCULAS las palabras que
+  solo cuentan en minúscula (nuevo, cajas, hora, cocina, atico…) y «50
+  PIES»: en MAYÚSCULAS ve 88 frases más, pero confunde 18 más de (c), y 7
+  más tal como están escritas («750 NUEVA AURORA AVE», «CÁMARA
+  RESIDENCE», «ATICO LOFTS», «750 Nueva Aurora Ave»), y no va.
+  Medida (columnas: producción e21bb98 | retoques 5f32aee | segunda vuelta
+  7cfe230 | ahora; las frases en el banco de pruebas, no en el repositorio;
+  «en MAYÚSCULAS» y «en Title Case» son las mismas frases pasadas así; las
+  filas «revisión de la vuelta 4c» y «revisión de la vuelta 5» son los
+  corpus de sus revisores):
+
+  | conjunto | n | e21bb98 | 5f32aee | 7cfe230 | ahora |
+  |---|---|---|---|---|---|
+  | (a) app y casa, español (ve) | 106 | 56 | 101 | 101 | 101 |
+  | (b) a mano, vueltas anteriores (ve) | 594 | 131 | 398 | 545 | 548 |
+  | (c) inglés, vueltas anteriores (confunde) | 1813 | 9 | 113 | 3 | 3 |
+  | (a) app y casa, español, en MAYÚSCULAS (ve) | 106 | 56 | 100 | 100 | 100 |
+  | (b) a mano, vueltas anteriores, en MAYÚSCULAS (ve) | 594 | 131 | 372 | 426 | 440 |
+  | (c) inglés, vueltas anteriores, en MAYÚSCULAS (confunde) | 1813 | 9 | 72 | 0 | 1 |
+  | (a) app y casa, español, en Title Case (ve) | 106 | 56 | 100 | 100 | 100 |
+  | (b) a mano, vueltas anteriores, en Title Case (ve) | 594 | 131 | 372 | 426 | 433 |
+  | (c) inglés, vueltas anteriores, en Title Case (confunde) | 1813 | 9 | 72 | 0 | 1 |
+  | correo y T&M de la vuelta 4 (ve) | 127 | 22 | 45 | 48 | 122 |
+  | inglés de la vuelta 4 (confunde) | 244 | 11 | 33 | 24 | 0 |
+  | español de las revisiones de las vueltas 4 y 4b (ve) | 255 | 127 | 168 | 140 | 230 |
+  | inglés de las revisiones de las vueltas 4 y 4b (confunde) | 362 | 53 | 95 | 39 | 12 |
+  | español del revisor 4b (ve) | 243 | 110 | 159 | 139 | 218 |
+  | inglés del revisor 4b (confunde) | 348 | 33 | 75 | 43 | 49 |
+  | es-mias-12 de la vuelta 4c (ve) | 69 | 39 | 51 | 38 | 64 |
+  | en-mias-12 de la vuelta 4c (confunde) | 129 | 17 | 25 | 3 | 8 |
+  | revisión de la vuelta 4c: inglés de factura y de correo (confunde) | 211 | 11 | 20 | 10 | 4 |
+  | revisión de la vuelta 4c: inglés adversario (confunde) | 88 | 22 | 24 | 4 | 7 |
+  | revisión de la vuelta 4c: inglés en MAYÚSCULAS, realista (confunde) | 44 | 2 | 2 | 0 | 0 |
+  | revisión de la vuelta 4c: frases exactas de sus hallazgos, inglés (confunde) | 33 | 6 | 17 | 17 | 3 |
+  | revisión de la vuelta 4c: correo y T&M (ve) | 119 | 31 | 61 | 58 | 101 |
+  | revisión de la vuelta 4c: mayúscula al empezar, nombres (ve) | 80 | 30 | 39 | 39 | 64 |
+  | revisión de la vuelta 4c: «El/La + Mayúscula + de la …» (ve) | 47 | 36 | 37 | 21 | 41 |
+  | revisión de la vuelta 4c: frases exactas de sus hallazgos, español (ve) | 17 | 3 | 8 | 2 | 16 |
+  | español escrito para la vuelta 5, antes de arreglar (ve) | 56 | 40 | 43 | 28 | 48 |
+  | inglés escrito para la vuelta 5, antes de arreglar (confunde) | 45 | 17 | 17 | 0 | 4 |
+  | frases exactas de los hallazgos de la revisión 4c, español (ve) | 13 | 13 | 13 | 1 | 13 |
+  | frases exactas de los hallazgos de la revisión 4c, inglés (confunde) | 12 | 8 | 8 | 0 | 0 |
+  | revisión de la vuelta 5: T&M en MAYÚSCULAS con una cifra junto al SE o al AL (ve) | 35 | 33 | 33 | 13 | 33 |
+  | revisión de la vuelta 5: T&M en MAYÚSCULAS, también en Title Case (ve) | 144 | 132 | 135 | 72 | 132 |
+  | revisión de la vuelta 5: «El/La + Mayúscula + de la …», también en MAYÚSCULAS y en Title Case (ve) | 216 | 162 | 192 | 135 | 188 |
+  | revisión de la vuelta 5: inglés de factura y de correo, también en MAYÚSCULAS y en Title Case (confunde) | 336 | 99 | 99 | 0 | 2 |
+  | español en MAYÚSCULAS con una cifra junto al SE o al AL, escrito antes de medir (ve) | 30 | 21 | 26 | 13 | 26 |
+  | inglés en MAYÚSCULAS con AL/SE junto a cifras o en direcciones, escrito antes de medir (confunde) | 19 | 3 | 3 | 0 | 0 |
+  | TODO el español (ve) | 2217 | 1014 | 1550 | 1420 | 2008 |
+  | TODO el inglés (confunde) | 3692 | 296 | 538 | 156 | 83 |
+  | TODO el español, en MAYÚSCULAS (ve) | 1932 | 788 | 1247 | 980 | 1585 |
+  | TODO el inglés, en MAYÚSCULAS (confunde) | 3442 | 220 | 362 | 37 | 70 |
+  | TODO el español, en Title Case (ve) | 1932 | 788 | 1247 | 980 | 1576 |
+  | TODO el inglés, en Title Case (confunde) | 3442 | 220 | 362 | 53 | 64 |
+
+  De lo que producción veía, no ve: «La de Wilfredo ya se la mandé» («La»
+  y «de» delante de un nombre no cuentan, como en «La Quinta Inn» o «de la
+  Rosa»), «Para El AC de la Sala» (la mayúscula en medio de la frase), «El
+  Smoke detector de la sala suena» (dos palabras con mayúscula delante de
+  «de la»), «TIRAR #4 AL PANEL DE LA BOMBA» (en inglés, «#4 AL» es el #4 de
+  aluminio) y, en MAYÚSCULAS o en Title Case, «CÁMARAS DEL FRENTE Y DE
+  ATRÁS» y «EL INSPECTOR DE LA CIUDAD VINO HOY» y las de su forma (todas
+  sus palabras pueden ser de un nombre, como en «EL PALACIO DE LOS
+  JUGOS»). De lo que veía
+  7cfe230, en MAYÚSCULAS «FAN DEL ATICO» y «ATICO SIN LUZ», y en Title Case
+  «50 Pies De Cable» o «2 Dias» («Atico» y «Pies» con mayúscula son también
+  «Atico Lofts» y «2 Pies Bakery»). Lo que confunde del inglés trae una
+  palabra española que el cliente lee («Unit price per hora? no», «Replace
+  3 cajas? …», «… Gracias!», «Thanks again! Saludos, Ramiro», «Que tenga un
+  buen día», «300 Calle de la Única»), una dirección de correo sin dominio
+  («pagos@maxpower»), un negocio o un apellido que es una palabra de la
+  lista o de la casa («Falta Cafe», «Puso Properties», «Usted Salon»,
+  «Customer: Hector Quemado», «Customer: Robert Cambie», «Attn: Mr. Robert
+  Cambie», «Job: La Sala de Juegos arcade», «RESTAURANTE EL PATIO DE LA CASA - OUTDOOR FANS», que
+  producción también frenaba), o un nombre forzado para probarlo («Atico,
+  LLC», «Familia de la Torre y de la Vega», «Hi Gracias, …», «El Rincon de
+  la abuela» con la segunda palabra en minúscula, que producción también
+  frenaba); la casilla los resuelve. No ve
+  todavía «Mover el meter», «Buenas noches», «Con mucho gusto», «El Panel
+  del Garage» o «LA LUZ DEL PORCH NO PRENDE» (dos palabras sueltas).
+  El aviso del borrador (`en_espanol`, frena hasta confirmarlo con la casilla «Lo mando así aunque parezca español (el cliente
   lo verá tal cual)») mira las líneas, **sus unidades** («8 horas»: la
   pantalla propone hr, ea, ft, lf, day, lot, ls), las notas, el «How to pay» y
   los términos, y dice si la línea del hito sale también como «Milestone».
@@ -309,12 +462,21 @@ sin tablas, vistas, permisos ni SECURITY DEFINER nuevos; en producción van
 con el arreglo `docs/conta/arreglos/2026-12-05-facturas-a.sql` (desde la c11
 del 12-nov; se puede pegar dos veces). La función «facturas» es la
 **versión 2** («facturas 2026-12-05.2», PDF «facturas-pdf 2026-12-05.1»):
-hay que desplegarla. **c11-pruebas tiene ahora 65 pruebas** (de la 58 a la 65,
+hay que desplegarla. **c11-pruebas tiene ahora 66 pruebas** (de la 58 a la 66,
 lo de esta revisión; fallan con la c11 de antes; la 64 y la 65, también con
 la de los retoques sin su segunda vuelta, y con la segunda vuelta antes de
-revisarla: los apellidos y los correos). El arreglo acepta también las dos
-versiones anteriores de sí mismo, que estuvieron en el repositorio unas
-horas.
+revisarla: los apellidos y los correos; la 66, también con la segunda vuelta
+revisada, 7cfe230: lo que se le escapaba, los nombres con «de la», y tras
+revisar eso el T&M con mayúsculas, «Gracias Don …», la «Y» de una lista y
+«Three-phase y …»; y tras revisarlo otra vez, también con esa versión
+revisada: lo escrito todo en MAYÚSCULAS o en Title Case, «16
+horas-hombre» y «Hi Mr. Quemado»; y «El Fan de la sala no prende», el «AL»
+y el «SE» de los conductores y de las direcciones en MAYÚSCULAS —sin perder
+«EL BREAKER DE 20 SE DISPARA» ni «CABLE DE LA CAJA 1 AL PANEL»— y «Hi Mr.
+Quemado» con un espacio duro). El arreglo acepta también las dos
+versiones anteriores de sí mismo que estuvieron en el repositorio unas
+horas (8405c15 y 5f32aee); la de 7cfe230 no salió del banco, ni la de su
+revisión del árbol, y con ellas para con MX000 sin tocar nada.
 
 ### Lo que queda dicho y no hecho
 - **El nombre de la obra en inglés** para la factura (uno aparte del de la
@@ -370,7 +532,7 @@ horas.
    apagado, como siempre). No pide ningún secreto nuevo obligatorio
    (`FACTURAS_REMITENTE` es opcional).
 3. Publicar la app (`js/conta.js` y `css/conta.css`).
-4. Pegar `docs/conta/c11-pruebas.sql`: **65 filas en true**. Con la c11 de
+4. Pegar `docs/conta/c11-pruebas.sql`: **66 filas en true**. Con la c11 de
    antes del arreglo (o con una versión anterior del arreglo) para al empezar
    con MX000 y dice que antes va el arreglo; no toca nada.
 5. Facturas → Ajustes → **«Comprobar»**: dice quién manda el correo y qué

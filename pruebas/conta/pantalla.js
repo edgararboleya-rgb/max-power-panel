@@ -1873,37 +1873,90 @@ const fDest = p => { const o = fObra(p); return { a_contratista: !!o.a_contratis
 // (5-dic, segunda vuelta) EL ESPAÑOL, con la MISMA regla que la base (fn_emision_parece_espanol, c11-emision.sql): antes era una
 // regla propia (los acentos, «del»…) y la escena del nombre de la obra probaba un nombre que la base de verdad no marcaba. Sus
 // reglas van copiadas TAL CUAL, en la sintaxis de Postgres (F_ESP_SQL; la escena de c11 comprueba que cada una está en el archivo,
-// y las dos listas de la «y»), y fRe las pasa a JavaScript: \m y \M son el borde de palabra, [[:alpha:]] una letra. (Tras revisar
-// la segunda vuelta) la base quita antes las direcciones de correo (correo), y aquí también.
-const F_ESP_PALABRAS = 'trabajos?|inspecci[oó]n|instalaci[oó]n|dep[oó]sito|facturas?|facturad[oa]s?|a[ñn]adido|aprobad[oa]|el[eé]ctric[oa]s?|terminar|terminad[oa]s?|firmar|firmad[oa]|seg[uú]n|hasta|pagar|pagos?|pagad[oa]s?|cobro|cobrad[oa]s?|obra|avance|anticipo|retenci[oó]n|cambio|materiales|horas|tuber[ií]a|tablero|cableado|luminarias?|pendiente|incluye|entrega|únic[oa]s?|completar|complet[oa]s?|completad[oa]s?|movilizaci[oó]n|movilizar|pasar|saldo|alcance|adicional|generador|fase|evaluaci[oó]n|programaci[oó]n|garaje|probad[oa]|conectad[oa]|montad[oa]|equipos?|servicio|contrato|propuesta|aceptar|arrancar|requerido|ba[ñn]o|due[ñn]o|permiso|revisión|tr[aá]mite|canalizaci[oó]n|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o|instalar|instalad[oa]s?|cambiar|cambiad[oa]s?|reparar|reparaci[oó]n|reparad[oa]s?|hitos?|luces|medidor(es)?|amperios?|tomacorrientes?|reemplazo|piezas?|pzas?|unidad(es)?|metros|días|día|rollos?|viajes?|visitas?|oficinas?|talleres|residencia|remodelaci[oó]n|ampliaci[oó]n|apartamentos?|local(es)? comercial(es)?|centros? comercial(es)?|interruptor(es)?|humo|conectar|desconectar|desconectad[oa]s?|calentador(es)?|vías?|conexi[oó]n(es)?|alambres?|ayudantes?|piscinas?|cuartos?|l[aá]mparas?|empotrad[oa]s?|traser[oa]s?|reemplazar|revisar|corregir|pasillos?|tubos?|ventilador(es)?|galón|galones|lotes?|juegos?|arreglar|arreglos?|ajustes?|bajar|subir|colocar|desmontar|resanar|picar|cotizar|cotizaci[oó]n|comprad[oa]s?|compras?|canaletas?|zanjas?|port[oó]n|seguridad|f[ií]sica|subterr[aá]ne[oa]s?|[aá]tico|estufas?|lavadoras?|secadoras?|abanicos?|bombillos?|movimiento|afuera|diagn[oó]stico|problemas?|limpieza|precios?|descuentos?|sábados?|clientes?';
+// y las listas de la «y»), y fRe las pasa a JavaScript: \m y \M son el borde de palabra, [[:alpha:]] una letra. (Tras revisar
+// la segunda vuelta) la base quita antes las direcciones de correo (correo), y aquí también. (Tras revisarla otra vez) solo las
+// que lo parecen, con un dominio con punto («horas@$95» no); junta en una las palabras unidas por un guion (guion: «techo-bloc»);
+// las palabras de un correo y el pasado sin tilde, en minúscula o con mayúscula no delante de un nombre (cortesia, cortesiaMay);
+// «50 pies» en minúscula (unidadN); la «y» de la estrella, inglesa detrás de un número (F_Y_NUMERO); y las tres palabras sueltas
+// también con mayúscula al empezar una frase, sin contar «de/del/la/las/los/el» delante de un nombre (funcA + funcB). (Tras revisar
+// eso) Un nombre deja fuera solo «de/del» con su artículo y la mayúscula al empezar una frase, y no lo son las palabras de la casa con
+// mayúscula (nombre: «El Panel de la Casa» cuenta); el pasado de lo que se hizo («cambió», «tiramos», «instalaron»); «aviso» y
+// «Gracias Don …» (no detrás de «Mr.»); la «Y» de una lista no cuenta; y la «y» de «Three-phase y …» es inglesa (yCompuesta).
+// (Tras revisar eso otra vez) Ya no junta las palabras unidas por un guion: una palabra de la regla minuscula no cuenta seguida de un guion
+// («techo-bloc»; «16 horas-hombre» sí), ni la de inicio («Nueva-Tech»), y una web se quita como un correo (web); «quemado» va con
+// las de un correo (cortesia, cortesiaMay: «Hi Mr. Quemado», «Quemado's BBQ» no); y lo escrito TODO EN MAYÚSCULAS o en Title Case
+// (ninguna palabra empieza con minúscula: mayus), donde la mayúscula no dice si algo es un nombre: las tres palabras sobre el texto en
+// minúscula (mayCuenta), si una no puede ser de un nombre (mayAncla, mayAnclaCasa) y no hay una palabra inglesa de factura ni de un
+// negocio (mayIngles, mayNegocio), y las de un correo solas o delante de una palabra española (mayCortesia). La mayúscula al empezar
+// una frase delante de un nombre sí cuenta si detrás del nombre sigue «de/del», con su artículo o sin él, y una minúscula (funcA:
+// «El Fan de la sala no prende»; «El Palacio de los Jugos» no); en MAYÚSCULAS, «al» y «se» no cuentan ni anclan detrás de un
+// calibre, ni el «se» delante de una cifra o de una calle (F_ESP_ALSE, en mayCuenta y mayAncla: «#4/0 AL», «2/0 AL SE», «4500 SE 1ST
+// AVE»; «EL BREAKER DE 20 SE DISPARA» sí); y detrás de Mr., Mrs., Ms. o Dr. vale cualquier blanco, también el duro (cortesiaMay,
+// mayCortesia). fRe pasa los blancos tal como los ve la base.
+const F_ESP_PALABRAS = 'trabajos?|inspecci[oó]n|instalaci[oó]n|dep[oó]sito|facturas?|facturad[oa]s?|a[ñn]adido|aprobad[oa]|el[eé]ctric[oa]s?|terminar|terminad[oa]s?|firmar|firmad[oa]|seg[uú]n|hasta|pagar|pagos?|pagad[oa]s?|cobro|cobrad[oa]s?|obra|avance|anticipo|retenci[oó]n|cambio|materiales|horas|tuber[ií]a|tablero|cableado|luminarias?|pendiente|incluye|entrega|únic[oa]s?|completar|complet[oa]s?|completad[oa]s?|movilizaci[oó]n|movilizar|pasar|saldo|alcance|adicional|generador|fase|evaluaci[oó]n|programaci[oó]n|garaje|probad[oa]|conectad[oa]|montad[oa]|equipos?|servicio|contrato|propuesta|aceptar|arrancar|requerido|ba[ñn]o|due[ñn]o|permiso|revisión|tr[aá]mite|canalizaci[oó]n|circuitos?|funcionando|reemplazad[oa]|terminaciones|supervisión|adjunt[oa]|env[ií]o|instalar|instalad[oa]s?|cambiar|cambiad[oa]s?|reparar|reparaci[oó]n|reparad[oa]s?|hitos?|luces|medidor(es)?|amperios?|tomacorrientes?|reemplazo|piezas?|pzas?|unidad(es)?|metros|días|día|rollos?|viajes?|visitas?|oficinas?|talleres|residencia|remodelaci[oó]n|ampliaci[oó]n|apartamentos?|local(es)? comercial(es)?|centros? comercial(es)?|interruptor(es)?|humo|conectar|desconectar|desconectad[oa]s?|calentador(es)?|vías?|conexi[oó]n(es)?|alambres?|ayudantes?|piscinas?|cuartos?|l[aá]mparas?|empotrad[oa]s?|traser[oa]s?|reemplazar|revisar|corregir|pasillos?|tubos?|ventilador(es)?|galón|galones|lotes?|juegos?|arreglar|arreglos?|ajustes?|bajar|subir|colocar|desmontar|resanar|picar|cotizar|cotizaci[oó]n|comprad[oa]s?|compras?|canaletas?|zanjas?|port[oó]n|seguridad|f[ií]sica|subterr[aá]ne[oa]s?|ático|estufas?|lavadoras?|secadoras?|abanicos?|bombillos?|movimiento|afuera|diagn[oó]stico|problemas?|limpieza|precios?|descuentos?|sábados?|clientes?|cambié|instalé|conecté|reconecté|puse|quité|revisé|terminé|arreglé|pasé|probé|coloqué|reconectar|recept[aá]culos?|cambió|instaló|conectó|reconectó|reemplazó|revisó|quemó|movió|arregló|quitó|probó|terminó|colocó|bajó|subió|aprobó|hizo|puso|dañó|cortó|fundió|quedó|faltan?|cambiamos|instalamos|conectamos|reconectamos|reemplazamos|revisamos|arreglamos|quitamos|probamos|terminamos|colocamos|pusimos|tiramos|pasamos|hicimos|cambiaron|instalaron|conectaron|reemplazaron|revisaron|arreglaron|quitaron|probaron|terminaron|colocaron|pusieron|hicieron|confirm(e|ar|o|a|amos|ad[oa]s?|aci[oó]n)|recib(í|i|i[oó]|id[oa]s?|imos|an?|os?)|atentamente|cordiales|cordialmente|disculp[ea]|quedo|usted(es)?|preguntas?|av[ií]s(a|e|ame|eme)|tardes';
+// el «al» y el «se» de la regla de las MAYÚSCULAS (mayCuenta, mayAncla): no cuentan detrás de un calibre («#4 AL», «4/0 AL», «2-2-2-4 AL»,
+// «#4 AWG AL», «500 KCMIL AL») ni pegados a «#» o «/»; el «al», tampoco delante de «#» o «/»; el «se», tampoco detrás de «al», delante de una
+// cifra, «#» o «/» («SE 1ST AVE») ni delante de una calle («SE … BLVD», «SE … HWY»): «EL BREAKER DE 20 SE DISPARA» o «CABLE DE LA CAJA 1 AL PANEL» sí
+const F_ESP_ALSE = '|(?<!#[1-8] |[/-][0-9]{1,4} |\\m[1-8] awg |/[0-9] awg |\\mkcmil |\\mmcm |[#/])\\mal\\M(?!-)(?! ?[#/])'
+  + '|(?<!#[1-8] |[/-][0-9]{1,4} |[#/]|\\mal )\\mse\\M(?!-)(?! ?[0-9#/])(?! ([[:alnum:]]+ ){0,2}(st|ave|blvd|hwy|dr|rd|ct|ter|pl|ln|cir|way|pkwy|street|avenue|boulevard|highway|drive|road|court|terrace|place|lane|circle|parkway)\\M)';
 const F_ESP_SQL = {
-  // sobre lower(p): palabras, nDeM, de y unidad; sobre p (con mayúsculas), las demás; y antes, sin las direcciones de correo (correo)
+  // sobre lower(p): palabras, nDeM, de y unidad; sobre p (con mayúsculas), las demás; y antes, sin las direcciones web (web, en
+  // mayúscula o en minúscula) ni las de correo (correo); y en MAYÚSCULAS o en Title Case, las may* sobre lower(p)
   palabras: `\\m(${F_ESP_PALABRAS})\\M`, nDeM: '\\m[0-9]+ de [0-9]+\\M', de: '\\m(taller|timbres?|tiendas?|edificios?) del? [[:alpha:]]',
-  unidad: '(\\m[0-9]+([.,/][0-9]+)? ?(pies|dias)|^\\s*(pies|dias|cajas?|hora|cocinas?|comedor(es)?)\\s*$|\\mpies (lineales|cuadrados)|\\mpie (lineal|cuadrado))\\M',
-  minuscula: '\\m(tiendas?|edificios?|techos?|nuev[oa]s?|paredes|cámaras?|camaras|viej[oa]s?|varillas?|sabados?|cajas|cocinas?|comedor(es)?|hora)\\M',
-  inicio: '^\\s*(Nuev[oa]s?|Hora)(?! [[:upper:]])\\M',
+  unidad: '(^\\s*(pies|dias|cajas?|hora|cocinas?|comedor(es)?)\\s*$|\\mpies (lineales|cuadrados)|\\mpie (lineal|cuadrado))\\M',
+  unidadN: '\\m[0-9]+([.,/][0-9]+)? ?(pies|dias|PIES|DIAS)\\M',
+  minuscula: '\\m(tiendas?|edificios?|techos?|nuev[oa]s?|paredes|cámaras?|camaras|viej[oa]s?|varillas?|sabados?|cajas|cocinas?|comedor(es)?|hora|atico)\\M(?!-)',
+  inicio: "^\\s*(Nuev[oa]s?|Hora|Atico)\\M(?! [[:upper:]]|[''’-])",
+  cortesia: '\\m(gracias|saludos?|por favor|aqu[ií]|av[ií]s[oó]|avisamos|cambie|instale|conecte|reconecte|arregle|coloque|quemad[oa]s?)\\M',
+  cortesiaMay: "(?<!\\m(Mr|Mrs|Ms|Dr)\\.?[[:space:]\\u00a0\\u2007\\u202f\\ufeff]+)\\m(Gracias|Saludos?|Por favor|Aqu[ií]|Av[ií]so|Avisamos|Cambie|Instale|Conecte|Reconecte|Arregle|Coloque|Quemad[oa]s?)\\M(?! (?!(Sra?|Srta|Sres|Dra?|Don|Doña)\\M)[[:upper:]]|[''’])",
   cajaDe: '(^\\s*(Paredes|C[aá]maras?|Varillas?|Cajas?)|\\mcajas?) (del?|para) (?!(el|la|los|las) [[:upper:]])[[:lower:]0-9]',
   articulo: '\\m([Ee]l|[Ll]os|[Ll]as?|[Uu]na?|[Dd]el?|[Ee]n|[Ss]in|[Cc]on|[Pp]oste|[Cc]aja|[Ee]sta|[Ee]sa|[Cc]ada|[Tt]oda|[Ss]u|[Mm]i) (luz|casa|pared|timbre|caja)\\M',
-  luz: '(^\\s*Luz|\\mluz) ((exterior|interior|principal|trasera|delantera|quemada)\\M|(del?|en) (?!(el|la|los|las) [[:upper:]])[[:lower:]])',
-  y: '\\m([[:alpha:]]{2,}) y ([[:lower:]][[:alpha:]]+)\\M', func: '\\m(el|la|los|las|del|de|con|sin|para|por|al|y|en|un|una|que|se)\\M(?!-)',
-  correo: '[^[:space:]]+@[^[:space:]]+'
+  luz: '(^\\s*Luz|\\mluz) ((exterior|interior|principal)\\M(?! (?!(del?|en|para|con|sin|y|que|no|nuevas?|rotas?|fundidas?|apagadas?|prendidas?|da[ñn]adas?)\\M)[[:lower:]])|(trasera|delantera|quemada)\\M|(del?|en) (?!route\\M)(?!(el|la|los|las) [[:upper:]])[[:lower:]])',
+  y: '((?:[0-9]|\\m(?:[Ss]ingle|[Tt]wo|[Tt]hree|[Ff]our))[- ]?)?\\m([[:alpha:]]{2,}) y ([[:lower:]][[:alpha:]]+)\\M', yCompuesta: '.(phase|wired?)$',
+  // las tres palabras sueltas: un trozo por cada clase (funcA: «el/la/los/las», «de/del» y la mayúscula al empezar una frase; funcB: las
+  // demás), con «@N» —un nombre: una palabra con mayúscula y minúsculas que no es Sr./Sra./Don… ni una palabra de la casa— cambiado por
+  // nombre, como hace la base con replace()
+  funcA: '\\m(el|la|los|las)\\M(?!-)(?:(?<!\\m[Dd]el? (?:el|la|los|las))|(?! @N))|\\m(del|de)\\M(?!-)(?! ((el|la|los|las) )?@N)|(^|[.!?:;\\n])\\s*(El|La|Los|Las|Del|De)\\M(?!-)(?! ((el|la|los|las|del|de) )*@N[[:alpha:]]*\\M(?! ((del?|el|la|los|las) )+(?!(del?|el|la|los|las)\\M)[[:lower:]]))',
+  funcB: '|(\\m(con|sin|para|por|al|y|en|un|una|que|se)\\M|(^|[.!?:;\\n])\\s*(Con|Sin|Para|Por|Al|En|Un|Una|Que|Se)\\M(?! @N))(?!-)(?! route\\M)',
+  nombre: '(?!(Sra?|Srta|Sres|Dra?|Don|Doña|Sala|Cocina|Casa|Garage|Garaje|Baño|Cuartos?|Piscina|Lanai|Oficina|Pasillo|Comedor|Closet|Ático|Panel|Bomba|Nevera|Secadora|Lavadora|Calentador|Breakers?|Outlets?|Meter|Switch|Cables?)\\M)[[:upper:]][[:lower:]]',
+  correo: '[^[:space:]]+@[[:alnum:]-]+([.][[:alnum:]-]+)*[.][[:alpha:]][[:alnum:]-]*', web: '(https?://|\\mwww[.])[^[:space:]]+',
+  // en MAYÚSCULAS o en Title Case (p !~ mayus), sobre lower(p)
+  mayus: '\\m[[:lower:]]',
+  mayCuenta: '\\m(el|la|los|las|del|de|con|sin|para|por|en|un|una|que)\\M(?!-)(?! route\\M)' + F_ESP_ALSE + '|(?<=[[:alpha:]] )y(?= [[:alpha:]]{2})',
+  mayAncla: '\\m(con|sin|para|por|en|un|una|que)\\M(?!-)(?! route\\M)' + F_ESP_ALSE,
+  mayAnclaCasa: '\\m(el|la|los|las|del|de)( (el|la|los|las))? (sala|cocina|casa|garage|garaje|baño|cuartos?|piscina|lanai|oficina|pasillo|comedor|closet|ático|atico|panel|bomba|nevera|secadora|lavadora|calentador|breakers?|outlets?|meter|switch|cables?)\\M',
+  mayNegocio: '\\m(job|bill to|ship to|customer|attn|hi|hello|dear|restaurant|bakery|grill|lounge|boutique|shop|store|salon|llc|inc|corp|apartments|apts|condos?|hoa|church|market|supermarket|daycare|school|motel|showroom|warehouse|steakhouse|realty|properties|holdings|group|studio|clinic)\\M',
+  mayIngles: '\\m(the|and|for|with|at|of|to|from|by|on|in|is|are|your|our|please|thanks?|invoice|attached|new|install|installed|replace|replaced|repair|upgrade|circuits?|lighting)\\M',
+  mayCortesia: "(?<!\\m(mr|mrs|ms|dr)\\.?[[:space:]\\u00a0\\u2007\\u202f\\ufeff]+)\\m(gracias|saludos?|por favor|aqu[ií]|av[ií]s[oó]|avisamos|cambie|instale|conecte|reconecte|arregle|coloque|quemad[oa]s?)\\M(?:(?![''’])(?!\\s*[[:alnum:]])| (el|la|los|las|del|de|con|sin|para|por|al|en|un|una|que|se|sra?|srta|sres|dra?|don|doña|y|a|le|les|lo|su|sus|mi|cuando|si|ma[ñn]ana|hoy|ya|no|muchas|señora?)\\M)"
 };
-// \m y \M, el borde de palabra; dentro de un corchete, [:alpha:] una letra, [:lower:] y [:upper:] una minúscula y una mayúscula, [:space:] un blanco
-const fM = '(?<![\\p{L}\\p{N}_])', fMf = '(?<=[\\p{L}\\p{N}_])(?![\\p{L}\\p{N}_])';
-const fRe = (sql, g) => new RegExp(sql.replace(/\\m/g, fM).replace(/\\M/g, fMf).replace(/\[:alpha:\]/g, '\\p{L}')
-  .replace(/\[:lower:\]/g, '\\p{Ll}').replace(/\[:upper:\]/g, '\\p{Lu}').replace(/\[:space:\]/g, '\\s'), g ? 'gu' : 'u');
-const F_ESP = Object.fromEntries(Object.entries(F_ESP_SQL).map(([k, v]) => [k, fRe(v, k === 'y' || k === 'func' || k === 'correo')]));
+// \m y \M, el borde de palabra; dentro de un corchete, [:alpha:] una letra, [:alnum:] una letra o una cifra, [:lower:] y [:upper:]
+// una minúscula y una mayúscula, [:space:] un blanco; y \s, un blanco. Los blancos son los de la base (los de [[:space:]] con su
+// locale, C.UTF-8): no el espacio duro (NBSP) ni sus primos, que el \s de JavaScript sí cuenta y la base no
+const fM = '(?<![\\p{L}\\p{N}_])', fMf = '(?<=[\\p{L}\\p{N}_])(?![\\p{L}\\p{N}_])', fBlancos = '\\t\\n\\v\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u2028\\u2029\\u205f\\u3000';
+const fRe = (sql, g, i) => new RegExp(sql.replace(/\\m/g, fM).replace(/\\M/g, fMf).replace(/\\s/g, `[${fBlancos}]`).replace(/\[:alpha:\]/g, '\\p{L}')
+  .replace(/\[:alnum:\]/g, '\\p{L}\\p{N}').replace(/\[:lower:\]/g, '\\p{Ll}').replace(/\[:upper:\]/g, '\\p{Lu}').replace(/\[:space:\]/g, fBlancos),
+  (g ? 'g' : '') + (i ? 'i' : '') + 'u');
+const F_ESP = Object.fromEntries(Object.entries(F_ESP_SQL).filter(([k]) => !['funcA', 'funcB', 'nombre'].includes(k))
+  .map(([k, v]) => [k, fRe(v, k === 'y' || k === 'correo' || k === 'web' || k === 'mayCuenta', k === 'web')]));
+F_ESP.func = fRe((F_ESP_SQL.funcA + F_ESP_SQL.funcB).replaceAll('@N', F_ESP_SQL.nombre), true);
 const F_Y_ANTES = new Set(['in', 'an', 'the', 'and', 'or', 'of', 'to', 'for', 'with', 'on', 'at', 'by', 'per', 'as', 'into', 'from',
   'install', 'installed', 'use', 'used', 'using', 'run', 'add', 'added', 'replace', 'provide', 'supply', 'connect', 'new', 'spare', 'model',
-  'wire', 'wired', 'phase', 'grounded']);
+  'wired', 'grounded']);
 const F_Y_DESPUES = new Set(['configuration', 'connection', 'connections', 'connected', 'connector', 'connectors', 'axis', 'splitter', 'adapter',
-  'adaptor', 'fitting', 'fittings', 'point', 'type', 'branch', 'splice', 'coordinate', 'coordinates', 'charger', 'harness', 'system', 'systems']);
+  'adaptor', 'fitting', 'fittings', 'point', 'type', 'branch', 'splice', 'coordinate', 'coordinates', 'charger', 'harness', 'system', 'systems',
+  'transformer', 'transformers', 'or']);
+const F_Y_NUMERO = new Set(['wire', 'phase']);  // detrás de un número, en cifra o en letra («4-wire y …», «Three phase y …»): la estrella del inglés
 const fPareceEsp = t => {
   if (t == null) return false;
-  const s = String(t).replace(F_ESP.correo, ' '), l = s.toLowerCase();
-  return /[¿¡]/.test(s) || F_ESP.palabras.test(l) || F_ESP.nDeM.test(l) || F_ESP.de.test(l) || F_ESP.unidad.test(l) || F_ESP.minuscula.test(s) ||
-    F_ESP.inicio.test(s) || F_ESP.cajaDe.test(s) || F_ESP.articulo.test(s) || F_ESP.luz.test(s) ||
-    [...s.matchAll(F_ESP.y)].some(m => !F_Y_ANTES.has(m[1].toLowerCase()) && !F_Y_DESPUES.has(m[2].toLowerCase())) || (s.match(F_ESP.func) || []).length >= 3;
+  const s = String(t).replace(F_ESP.web, ' ').replace(F_ESP.correo, ' '), l = s.toLowerCase();
+  return /[¿¡]/.test(s) || F_ESP.palabras.test(l) || F_ESP.nDeM.test(l) || F_ESP.de.test(l) || F_ESP.unidad.test(l) || F_ESP.unidadN.test(s) ||
+    F_ESP.minuscula.test(s) || F_ESP.inicio.test(s) || F_ESP.cortesia.test(s) || F_ESP.cortesiaMay.test(s) || F_ESP.cajaDe.test(s) ||
+    F_ESP.articulo.test(s) || F_ESP.luz.test(s) ||
+    [...s.matchAll(F_ESP.y)].some(m => !F_Y_ANTES.has(m[2].toLowerCase()) && !F_Y_DESPUES.has(m[3].toLowerCase()) &&
+      (m[1] === undefined || !F_Y_NUMERO.has(m[2].toLowerCase())) && !F_ESP.yCompuesta.test(m[2].toLowerCase())) ||
+    (s.match(F_ESP.func) || []).length >= 3 ||
+    (!F_ESP.mayus.test(s) && (((l.match(F_ESP.mayCuenta) || []).length >= 3 && (F_ESP.mayAncla.test(l) || F_ESP.mayAnclaCasa.test(l)) &&
+      !F_ESP.mayNegocio.test(l) && !F_ESP.mayIngles.test(l)) || F_ESP.mayCortesia.test(l)));
 };
 // y el aviso del nombre de la obra (fn_emision_revisar) mira además la palabra con que se nombra un sitio en español
 const F_OBRA_SITIO = /(?<![\p{L}\p{N}_])(Taller|Casa|Tienda|Edificio|Restaurante|Escuela|Iglesia|Bodega|Colegio|Finca|Cocina|Comedor) \p{L}/u;
@@ -8938,21 +8991,73 @@ async function escenaF19(b, errs) {
     { const c11src = fs.readFileSync(path.join(ROOT, 'docs', 'conta', 'c11-emision.sql'), 'utf8');
       const iE = c11src.indexOf('create or replace function public.fn_emision_parece_espanol(p text)'), cuerpo = c11src.slice(iE, c11src.indexOf('\n$$;', iE));
       const kE = cuerpo.indexOf("lower(p) ~ ('\\m("), listaSql = [...cuerpo.slice(kE, cuerpo.indexOf(")\\M')", kE) + 5).matchAll(/'([^']*)'/g)].map(m => m[1]).join('');
-      // cada regla de F_ESP_SQL, tal cual, en su sitio del cuerpo (sobre lower(p) o sobre p), y las dos listas de la «y»
-      const enLower = ['nDeM', 'de', 'unidad'], enP = ['minuscula', 'inicio', 'cajaDe', 'articulo', 'luz'];
+      // cada regla de F_ESP_SQL, tal cual, en su sitio del cuerpo (sobre lower(p) o sobre p), y las tres listas de la «y»; (tras
+      // revisar la tercera vuelta) las tres palabras sueltas en dos trozos (funcA y funcB), y antes de mirar, los correos y el guion;
+      // (y tras revisar eso) las tres palabras sueltas son los trozos de su replace() —funcA + funcB— con «@N» cambiado por nombre, y la
+      // «y» detrás de una palabra que acaba en phase o wire(d) (yCompuesta); (y tras revisar eso otra vez) antes de mirar, la web y los
+      // correos (ya no el guion), y la regla de las MAYÚSCULAS, la última, con sus trozos de texto juntos (sin los «' || '»)
+      const jMay = cuerpo.indexOf("or (p !~ '"), bMay = jMay < 0 ? '' : cuerpo.slice(jMay, cuerpo.indexOf('\n    from (select', jMay)).replace(/'\s*\|\|\s*'/g, '');
+      // y su forma entera (los y/o y los paréntesis), con los blancos juntados
+      const fBl = x => x.replace(/\s+/g, ' ').replace(/\( /g, '(').trim(), S_ = F_ESP_SQL;
+      const bMayEsperado = `or (p !~ '${S_.mayus}' and (((select count(*) from regexp_matches(lower(p), '${S_.mayCuenta}', 'g')) >= 3 and (lower(p) ~ ('${S_.mayAncla}') ` +
+        `or lower(p) ~ ('${S_.mayAnclaCasa}')) and lower(p) !~ ('${S_.mayNegocio}') and lower(p) !~ ('${S_.mayIngles}')) or lower(p) ~ ('${S_.mayCortesia}'))))`;
+      const jFn = cuerpo.indexOf('regexp_matches(p, replace('), jN = cuerpo.indexOf("'@N', ", jFn), jFin = cuerpo.indexOf("'g')) >= 3\n", jN);
+      const trozos = (a, b) => a < 0 || b < 0 ? null : [...cuerpo.slice(a, b).matchAll(/'([^']*)'/g)].map(m => m[1]).join('');
+      const enLower = ['nDeM', 'de', 'unidad'], enP = ['unidadN', 'minuscula', 'inicio', 'cortesia', 'cortesiaMay', 'cajaDe', 'articulo', 'luz'];
       const listaY = cola => { const j = cuerpo.indexOf(cola); return j < 0 ? null : [...cuerpo.slice(j + cola.length, cuerpo.indexOf(')', j + cola.length)).matchAll(/'([^']*)'/g)].map(m => m[1]); };
       const faltan = [...enLower.filter(k => !cuerpo.includes(`lower(p) ~ '${F_ESP_SQL[k]}'`)), ...enP.filter(k => !cuerpo.includes(`p ~ '${F_ESP_SQL[k]}'`)),
-        ...(cuerpo.includes(`regexp_matches(p, '${F_ESP_SQL.y}', 'g')`) ? [] : ['y']), ...(cuerpo.includes(`regexp_matches(p, '${F_ESP_SQL.func}', 'g')`) ? [] : ['func']),
-        ...(cuerpo.includes(`from (select regexp_replace(p, '${F_ESP_SQL.correo}', ' ', 'g') as p)`) ? [] : ['correo']),
-        ...(JSON.stringify(listaY('where lower(m[1]) not in (')) === JSON.stringify([...F_Y_ANTES]) ? [] : ['antes de la y']),
-        ...(JSON.stringify(listaY('and lower(m[2]) not in (')) === JSON.stringify([...F_Y_DESPUES]) ? [] : ['después de la y'])];
-      ok('(5-dic, segunda vuelta) La base simulada mira el español con las mismas reglas que fn_emision_parece_espanol (c11-emision.sql: sus palabras, «taller de…», «50 pies», «Luz» solo delante de una palabra española, «la luz», las palabras que con mayúscula son un nombre —«Paredes», «Cámara», «La Caja China»—, la «y» inglesa fuera, sin las direcciones de correo…) y el nombre de la obra con las mismas palabras de sitio que fn_emision_revisar',
+        ...(cuerpo.includes(`regexp_matches(p, '${F_ESP_SQL.y}', 'g')`) ? [] : ['y']),
+        ...(cuerpo.includes(`and lower(m[2]) !~ '${F_ESP_SQL.yCompuesta}')`) ? [] : ['yCompuesta']),
+        ...(jFn > 0 && trozos(jFn, jN) === F_ESP_SQL.funcA + F_ESP_SQL.funcB ? [] : ['funcA/funcB']),
+        ...(jN > 0 && trozos(jN + 6, jFin) === F_ESP_SQL.nombre ? [] : ['nombre']),
+        ...(cuerpo.includes(`from (select regexp_replace(regexp_replace(p, '${F_ESP_SQL.web}', ' ', 'gi'),`) ? [] : ['web']),
+        ...(cuerpo.includes(`'${F_ESP_SQL.correo}', ' ', 'g') as p) sin_correos`) ? [] : ['correo']),
+        ...(bMay.startsWith(`or (p !~ '${F_ESP_SQL.mayus}'`) ? [] : ['mayus']),
+        ...(bMay.includes(`regexp_matches(lower(p), '${F_ESP_SQL.mayCuenta}', 'g')) >= 3`) ? [] : ['mayCuenta']),
+        ...(bMay.includes(`lower(p) ~ ('${F_ESP_SQL.mayAncla}')`) ? [] : ['mayAncla']),
+        ...(bMay.includes(`lower(p) ~ ('${F_ESP_SQL.mayAnclaCasa}')`) ? [] : ['mayAnclaCasa']),
+        ...(bMay.includes(`lower(p) !~ ('${F_ESP_SQL.mayNegocio}')`) ? [] : ['mayNegocio']),
+        ...(bMay.includes(`lower(p) !~ ('${F_ESP_SQL.mayIngles}')`) ? [] : ['mayIngles']),
+        ...(bMay.includes(`lower(p) ~ ('${F_ESP_SQL.mayCortesia}')`) ? [] : ['mayCortesia']),
+        ...(fBl(bMay) === fBl(bMayEsperado) ? [] : ['la forma de la regla de las MAYÚSCULAS']),
+        ...(JSON.stringify(listaY('where lower(m[2]) not in (')) === JSON.stringify([...F_Y_ANTES]) ? [] : ['antes de la y']),
+        ...(JSON.stringify(listaY('and lower(m[3]) not in (')) === JSON.stringify([...F_Y_DESPUES]) ? [] : ['después de la y']),
+        ...(JSON.stringify(listaY('and (m[1] is null or lower(m[2]) not in (')) === JSON.stringify([...F_Y_NUMERO]) ? [] : ['la y detrás de un número'])];
+      ok('(5-dic, segunda vuelta) La base simulada mira el español con las mismas reglas que fn_emision_parece_espanol (c11-emision.sql: sus palabras, «taller de…», «50 pies», «Luz» solo delante de una palabra española, «la luz», las palabras que con mayúscula son un nombre —«Paredes», «Cámara», «La Caja China»—, la «y» inglesa fuera, sin las direcciones de correo…; y, tras revisarla otra vez, las tres palabras sueltas con mayúscula al empezar una frase y sin «de la» delante de un nombre, las palabras de un correo, el pasado de T&M, el guion y la «y» detrás de un número; y tras revisar eso, «El Panel de la Casa» y el pasado de lo que se hizo sí, «Three-phase y …», la «Y» de una lista y «Hi Mr. Cambie» no; y «El Fan de la sala no prende» y «EL BREAKER DE 20 SE DISPARA» sí, «#4/0 AL», «2/0 AL SE», «4/0 AWG AL», «4500 SE 1ST AVE» y «Hi Mr. Quemado» con un espacio duro no) y el nombre de la obra con las mismas palabras de sitio que fn_emision_revisar',
         iE > 0 && kE > 0 && listaSql === F_ESP_SQL.palabras && !faltan.length &&
         c11src.includes("pr.nombre ~ '\\m(Taller|Casa|Tienda|Edificio|Restaurante|Escuela|Iglesia|Bodega|Colegio|Finca|Cocina|Comedor) [[:alpha:]]'") &&
         !fPareceEsp('Install taller light poles in the parking lot') && !fPareceEsp('Panel wired in y configuration') && fPareceEsp('Interruptor de 3 vías') &&
         !fPareceEsp('Luz approved change order #3 on 12/10') && fPareceEsp('Luz exterior') && F_OBRA_SITIO.test('C11 PRUEBA Casa del Lago') &&
         !fPareceEsp('Hi Mr. Paredes, attached is the invoice.') && !fPareceEsp('Zelle: pagos@example.com') && !fPareceEsp('La Caja China - outdoor receptacles') &&
-        !fPareceEsp('Crew en route to 2200 Ponce de Leon Blvd; will de-energize panel at 8 am') && fPareceEsp('Cámaras del parqueo') && fPareceEsp('Caja de paso'),
+        !fPareceEsp('Crew en route to 2200 Ponce de Leon Blvd; will de-energize panel at 8 am') && fPareceEsp('Cámaras del parqueo') && fPareceEsp('Caja de paso') &&
+        fPareceEsp('Por favor confirme que la recibió') && fPareceEsp('Se la mando por aquí') && fPareceEsp('Muchas gracias por su negocio') &&
+        fPareceEsp('Labor 8 horas@$95') && fPareceEsp('Cambié el breaker') && fPareceEsp('Breaker quemado') && fPareceEsp('Wire y conduit') &&
+        fPareceEsp('Se cambió el panel de la Sra. García') && !fPareceEsp('Attn: María del Carmen de la Rosa') &&
+        !fPareceEsp('Hi Mrs. de la Rosa, the invoice for Plaza de la Cruz is attached.') && !fPareceEsp('El Palacio de los Jugos - walk-in cooler circuit') &&
+        !fPareceEsp('Remove and reinstall 6 techo-bloc pavers for conduit trench') && !fPareceEsp('Atico International - warehouse high-bay retrofit') &&
+        !fPareceEsp('Luz interior design studio - install track lighting') && !fPareceEsp('Luz en route to sign the change order') &&
+        !fPareceEsp('2 Pies Bakery - add circuit for oven') && !fPareceEsp('Verify 4-wire y feeder rotation') && !fPareceEsp('Gracias Madre Cafe - patio string lights') &&
+        fPareceEsp('Se cambió el Panel de la Casa') && fPareceEsp('El Panel de la Casa') && fPareceEsp('Cable para el AC de la Sala') &&
+        fPareceEsp('Le dejé el Cable en la Cocina') && fPareceEsp('Tiramos el Cable del Panel al Garage') && fPareceEsp('Gracias Don Pedro') &&
+        fPareceEsp('Le aviso cuando esté lista') && !fPareceEsp('Three-phase y feeder to the new panel') && !fPareceEsp('Pre-wired y feeder per drawing') &&
+        !fPareceEsp('Permit pulled: Y. Inspection passed: Y. Final walkthrough: Y.') && !fPareceEsp('Hi Mr. Cambie, the invoice is attached.') &&
+        !fPareceEsp('Con Edison meter base, 200A') && !fPareceEsp('El Patio de la Casa Restaurant - patio string lights') &&
+        fPareceEsp('EL PANEL DE LA CASA') && fPareceEsp('SE LA MANDO POR AQUÍ') && fPareceEsp('Se Fue La Luz En La Cocina') &&
+        fPareceEsp('MUCHAS GRACIAS POR SU NEGOCIO') && fPareceEsp('GRACIAS DON PEDRO') && fPareceEsp('BREAKER QUEMADO') &&
+        fPareceEsp('16 horas-hombre') && fPareceEsp('Sala-comedor: 4 recessed y 2 outlets') && fPareceEsp('ROUGH Y TRIM DE LA COCINA') &&
+        !fPareceEsp('ATTN: MARÍA DEL CARMEN DE LA ROSA') && !fPareceEsp('EL PALACIO DE LOS JUGOS - INSTALL NEW 100A SUBPANEL') &&
+        !fPareceEsp('LA FONDA DE LA CASA - KITCHEN PANEL UPGRADE') && !fPareceEsp('PERMIT PULLED: Y. INSPECTION PASSED: Y. FINAL: Y.') &&
+        !fPareceEsp('GRACIAS MADRE CAFE - PATIO STRING LIGHTS') && !fPareceEsp('Hi Mr. Quemado, the invoice is attached.') &&
+        !fPareceEsp("Quemado's BBQ - smoker circuit") && !fPareceEsp('SEE WWW.CASA-NUEVA.EXAMPLE/PAY') && !fPareceEsp('CREW EN ROUTE AT 8AM') &&
+        !fPareceEsp('TRIP CHARGE') && !fPareceEsp('SOLAR READY PANEL') &&
+        fPareceEsp('El Fan de la sala no prende') && fPareceEsp('El Inspector de la ciudad vino hoy') && fPareceEsp('La Cámara de la entrada no graba') &&
+        !fPareceEsp('La Quinta Inn - replace corridor lights') && !fPareceEsp('Del Taco - drive-thru circuit') &&
+        !fPareceEsp('FEEDER: (3) #4/0 AL, (1) #2/0 AL, (1) #4 AL GND, 2" PVC SCH 40') && !fPareceEsp('4/0 AL SER, 2/0 AL SE, #4 AL GEC') &&
+        !fPareceEsp('DE LA CRUZ RESIDENCE - 4500 SE 1ST AVE') && !fPareceEsp('Casa De La Playa, 1200 Se 2nd Ave') &&
+        fPareceEsp('EL BREAKER SE DISPARA CUANDO PRENDEN EL AC') && fPareceEsp('TIRAR CABLE DE LA CAJA AL PANEL') &&
+        !fPareceEsp('Hi Mr.\u00a0Quemado, invoice attached') && !fPareceEsp('HI MR.\u00a0QUEMADO, INVOICE ATTACHED') && fPareceEsp('GRACIAS\u00a0DON PEDRO') &&
+        fPareceEsp('EL BREAKER DE 20 SE DISPARA') && fPareceEsp('EL PANEL DE 100 SE CALIENTA') && fPareceEsp('CABLE DE LA CAJA 1 AL PANEL') &&
+        !fPareceEsp('(3) 4/0 AWG AL, (1) 2/0 AWG AL, (1) #4 AWG AL GND') && !fPareceEsp('DE LA CRUZ RESIDENCE - 4500 SE ZZ BLVD'),
         faltan.length ? 'no están en el archivo: ' + faltan.join(', ') : listaSql.slice(0, 120)); }
     { const oB = fObra('c11-prueba-b'), nomB = oB.obra, idTm = F.docs[F.docs.length - 1].id;
       oB.obra = 'C11 PRUEBA Casa del Lago';
