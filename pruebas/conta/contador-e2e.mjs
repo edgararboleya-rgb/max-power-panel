@@ -213,8 +213,8 @@ if (!process.env.SIN_CONSTRUIR) {
       '-c', `select format('total=%s ok=%s fallan=%s omitidas=%s', count(*), count(*) filter (where ok), count(*) filter (where not ok), count(*) filter (where ok is null)) || coalesce(' · ' || string_agg(n || ' ' || prueba, '; ') filter (where ok is not true), '') from _pruebas`],
       { env: PG_ENV, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 }).toString().trim();
   } catch (e) { pruebasC8 = 'error: ' + String(e.stderr || e.message).slice(-1500); }
-  ok('E2E-02 c8-pruebas.sql en verde (38 de 38: las de la 7b, las dos del 31-oct y las seis de la 7c) y no deja nada (ni propuestas, ni reglas, ni ráfagas)',
-     /^total=38 ok=38 fallan=0 omitidas=0/.test(pruebasC8) && q(`select (select count(*) from contador_propuestas) + (select count(*) from contador_reglas) + (select count(*) from contador_lotes)`) === '0', pruebasC8);
+  ok('E2E-02 c8-pruebas.sql en verde (39 de 39: las de la 7b, las dos del 31-oct, las seis de la 7c y la del 5-dic, C-F3: el candado del prestamista) y no deja nada (ni propuestas, ni reglas, ni ráfagas)',
+     /^total=39 ok=39 fallan=0 omitidas=0/.test(pruebasC8) && q(`select (select count(*) from contador_propuestas) + (select count(*) from contador_reglas) + (select count(*) from contador_lotes)`) === '0', pruebasC8);
   // re-pegar las capas con c8 puesto: nada de c8 cuelga de sus vistas (las de c8 leen solo tablas)
   log('re-pego c1, c3, c4, c6, c7, s1 y p1 con c8 puesto, y c8 otra vez…');
   const repegar = [];

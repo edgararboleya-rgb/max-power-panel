@@ -6,6 +6,12 @@
 -- una tercera forma, y los cargos de una línea de uno en uno).
 -- 27-nov-2026 (C-F2: un monto escrito con un espacio dentro, como «6 50», ya
 -- no se lee como 650.00: se dice que no es un monto; marca 2026112204).
+-- 5-dic-2026 (C-F3: EL FRENO DEL PRESTAMISTA TAMBIÉN EN LA PUERTA DE LA IA DE
+-- ANTES. fn_bandeja_freno_c8 dice si lo que c8 va a registrar es de un
+-- prestamista y no baja ninguna deuda; fn_contador_clasificar, la de
+-- c8-contador.sql de hoy, se lo pregunta antes de tocar el libro. Y el
+-- cuadre 45 mira que esa puerta traiga el candado. Marca 2026120501. Ver
+-- «C-F3», abajo, en la sección 7).
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -84,7 +90,9 @@
 --     clasificarlo a una cuenta»: los registran c8 y c6 por sus puertas y
 --     aquí solo se anotan después— ya no se pinta en un movimiento del que
 --     la app sabe de quién es (un prestamista, o Edgar: `sabe`): eso se
---     contesta en la lista, que sí frena. La validación de una opción de c6
+--     contesta en la lista, que sí frena. (C-F3, 5-dic: y lo de c8 frena ya
+--     en la base, pinte lo que pinte la pantalla: fn_bandeja_freno_c8.) La
+--     validación de una opción de c6
 --     devuelve además la opción que validó (su puerta y sus argumentos): la
 --     pantalla la compara con el botón que Edgar tocó. El depósito casado
 --     con un cobro anotado «neto de su comisión» se recomienda solo si lo
@@ -381,7 +389,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026112204::bigint $$;
+as $$ select 2026120501::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -2024,6 +2032,83 @@ end $$;
 revoke execute on function public.fn_bandeja_prestamista_quiza(uuid[]) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_prestamista_quiza(uuid[]) to authenticated;
 comment on function public.fn_bandeja_prestamista_quiza(uuid[]) is 'c17: los movimientos pendientes que pueden ser de un prestamista ({id: true}), mirados de una vez (cada descriptor contra todos): los únicos que fn_bandeja_leer manda mirar con fn_bandeja_prestamista.';
+
+-- (C-F3, 5-dic) EL FRENO DEL PRESTAMISTA EN LA PUERTA DE LA IA DE ANTES (c8).
+-- El freno de esta capa (fn_bandeja_hacer: lo que el banco dice que es de un
+-- prestamista no entra como un gasto, algo personal o un pago por trabajo
+-- sin leerlo y escribir por qué) no alcanzaba a lo que se registra por la
+-- puerta de c8: «Según la IA · ✓ Así es» y «Según yo» van por la función de
+-- borde a fn_contador_clasificar, que llama a c6 SIEMPRE con un motivo, y
+-- para c6 un motivo escrito es «lo leí y aun así». Desde la quinta vuelta la
+-- pantalla no pinta esos botones en un movimiento de un prestamista, pero
+-- eso depende de que la Bandeja nueva cargue (`sabe`): si su lectura falla,
+-- la página vuelve a las tarjetas de antes, con el botón, y la cuota entraba
+-- entera como un gasto de un toque (y c8 aprendía la regla para las
+-- siguientes). El candado tiene que estar en la base.
+-- ESTA FUNCIÓN ES LO QUE c8 PREGUNTA antes de tocar nada (su
+-- fn_contador_clasificar de hoy la llama por su nombre si existe: c8 se pega
+-- antes que esta capa y no depende de ella). Con el MISMO criterio de «es un
+-- prestamista» (fn_bandeja_prestamista: una línea de crédito o un préstamo
+-- dados de alta, o una marca de préstamo de negocio; nunca un Zelle ni una
+-- palabra suelta), de un movimiento PENDIENTE:
+--   · si alguna de las líneas va a una cuenta de deuda (un pasivo: la cuota
+--     repartida entre lo que baja la deuda y los intereses, que es lo que
+--     una regla de c8 puede decir), nulo: no es «un gasto entero»;
+--   · si ninguna baja una deuda (todo a un gasto, a un costo, a un activo o
+--     a lo del dueño), devuelve EL TEXTO DEL FRENO, en llano y para Edgar; c8
+--     lo lanza como MX008 y no registra nada, ni cierra su propuesta, ni
+--     aprende la regla.
+-- Vale igual para lo que SALE hacia un prestamista (su cuota, el pago de la
+-- línea) y para lo que ENTRA de uno (su desembolso: es una deuda).
+-- POR LA PUERTA DE c8 ESE FRENO NO SE LEVANTA: su motivo se escribe antes de
+-- leerlo. Se levanta donde siempre, en la tarjeta de la Bandeja nueva
+-- (fn_bandeja_hacer: lo enseña, y solo entra con el porqué escrito después,
+-- junto a la huella de ese freno); el texto lo dice. Esta capa no pasa por
+-- c8 para registrar nada (va derecho a las puertas de c6): no se frena a sí
+-- misma. No es de la API (la llama c8, desde la función de borde); solo lee.
+create or replace function public.fn_bandeja_freno_c8(p_movimiento uuid, p_lineas jsonb) returns text
+language plpgsql stable
+set search_path = public, pg_temp
+as $$
+declare
+  m   movimientos_banco;
+  pr  jsonb;
+  c_d constant text := ' No se registró nada. Se contesta en la tarjeta nueva de ese movimiento, en la Bandeja: ahí, si de verdad es otra '
+                       'cosa, lo eliges en la lista y te pregunto por qué. Si ahora no te sale así, vuelve a abrir la Bandeja en un rato.';
+begin
+  select * into m from movimientos_banco where id = p_movimiento;
+  if not found or m.estado <> 'pendiente' or m.monto = 0 then
+    return null;
+  end if;
+  pr := fn_bandeja_prestamista(m.desc_norm);
+  if pr is null then
+    return null;
+  end if;
+  -- ¿alguna línea baja (o sube) una deuda? Entonces no es «entero como un gasto»
+  -- (lo que no es una lista no tiene líneas: frena)
+  if exists (select 1
+               from jsonb_array_elements(case when jsonb_typeof(p_lineas) = 'array' then p_lineas else '[]'::jsonb end) x
+               join cuentas k on k.codigo = btrim(x->>'cuenta')
+              where k.tipo = 'pasivo') then
+    return null;
+  end if;
+  if m.monto < 0 and pr->>'por' = 'linea' then
+    return format('El banco dice que este dinero va a tu línea de crédito de %s: es un pago de la línea —lo que baja la deuda no es un '
+                  'gasto, y sus intereses se dicen en su tarjeta—, y por aquí entraría entero como un gasto, como algo tuyo o como un '
+                  'pago por trabajo.', pr->>'prestamista') || c_d;
+  elsif m.monto < 0 then
+    return format('El banco dice que este dinero va a %s, un prestamista%s: es la cuota de un préstamo —una parte baja la deuda y otra '
+                  'son intereses—, y por aquí entraría entera como un gasto, como algo tuyo o como un pago por trabajo.',
+                  pr->>'prestamista', case when (pr->>'conocido')::boolean then ' que ya tienes dado de alta' else '' end) || c_d;
+  elsif pr->>'por' = 'linea' then
+    return format('El banco dice que este dinero viene de tu línea de crédito de %s: es una deuda, y por aquí entraría como otra cosa.',
+                  pr->>'prestamista') || c_d;
+  end if;
+  return format('El banco dice que este dinero lo deposita %s, un prestamista%s: es una deuda, y por aquí entraría como otra cosa.',
+                pr->>'prestamista', case when (pr->>'conocido')::boolean then ' que ya tienes dado de alta' else '' end) || c_d;
+end $$;
+revoke execute on function public.fn_bandeja_freno_c8(uuid, jsonb) from public, anon, authenticated, service_role;
+comment on function public.fn_bandeja_freno_c8(uuid, jsonb) is 'c17: (C-F3) lo que la puerta de la IA de antes (c8: fn_contador_clasificar) pregunta antes de registrar: si el movimiento pendiente es de un prestamista (fn_bandeja_prestamista) y ninguna de las líneas va a una cuenta de deuda, el texto del freno, en llano (c8 lo lanza como MX008 y no registra); si no, nulo. Por esa puerta no se levanta: se contesta en la tarjeta de la Bandeja, que pide el porqué después de leerlo. No es de la API; solo lee.';
 
 -- (Sexta vuelta) LA LÍNEA DE CRÉDITO, DADA DE ALTA. Desde el SQL Editor (no
 -- es de la API):
@@ -6287,7 +6372,8 @@ as $$
                       select 'la API ejecuta ' || p.proname
                         from pg_proc p where p.pronamespace = 'public'::regnamespace
                          and p.proname in ('fn_bandeja_dimelo_contexto', 'fn_bandeja_dimelo_guardar', 'fn_bandeja_solo_programado',
-                                           'fn_bandeja_precondiciones', 'fn_bandeja_guarda', 'fn_bandeja_sin_datos', 'fn_bandeja_sin_datos_jsonb')
+                                           'fn_bandeja_precondiciones', 'fn_bandeja_guarda', 'fn_bandeja_sin_datos', 'fn_bandeja_sin_datos_jsonb',
+                                           'fn_bandeja_freno_c8')
                          and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('service_role', p.oid, 'execute'))
                       union all
                       select 'sin RLS: ' || k.relname
@@ -6298,6 +6384,18 @@ as $$
                         from pg_class k where k.relnamespace = 'public'::regnamespace
                          and k.relname in ('bandeja_config', 'bandeja_memoria', 'bandeja_dimelo', 'bandeja_hechos')
                          and (has_table_privilege('anon', k.oid, 'select') or has_table_privilege('service_role', k.oid, 'select'))) x) t
+      union all
+      -- 45 (C-F3): la puerta de la IA de antes (c8: fn_contador_clasificar) trae el candado del prestamista: pregunta a
+      --     fn_bandeja_freno_c8 antes de registrar. Si alguien vuelve a pegar una c8-contador.sql anterior al 5-dic, el candado
+      --     se va sin avisar (la pantalla seguiría sin pintar el botón solo mientras la Bandeja nueva cargue): aquí se ve
+      select 45, 'bandeja: el freno del prestamista está también en la puerta de la IA de antes', 'cuadre', t.ok, case when t.ok then 0 else 1 end, 0,
+             case when not t.ok then 'fn_contador_clasificar (c8) no pregunta a fn_bandeja_freno_c8: la cuota de un préstamo puede entrar '
+                                     'entera como un gasto por «Según la IA · ✓ Así es» → pega la c8-contador.sql de hoy (o el arreglo '
+                                     'docs/conta/arreglos/2026-12-05-freno-prestamista.sql)' end
+        from (select coalesce((select p.prosrc ~ 'fn_bandeja_freno_c8\(\$1, \$2\)'
+                                 from pg_proc p
+                                where p.oid = to_regprocedure('public.fn_contador_clasificar(uuid,uuid,jsonb,text,boolean,uuid)')), false)
+                     and to_regprocedure('public.fn_bandeja_freno_c8(uuid,jsonb)') is not null as ok) t
       union all
       -- 50: una regla «que entre solo» es de un comercio, y de algo personal o de un gasto que no lleva obra (lo impide la
       --     tabla, salvo la regla de la cuenta, que puede cambiar después; aquí se ve)
@@ -6351,7 +6449,7 @@ as $$
 $$;
 revoke execute on function public.fn_bandeja_control() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_control() to authenticated;
-comment on function public.fn_bandeja_control() is 'c17: el control de la Bandeja nueva: la configuración, que nada entró solo fuera de lo permitido (nunca algo de obra), que cada propuesta aprobada tiene su registro, los permisos y las reglas «que entre solo» (cuadres), y lo registrado que se des-casó por fuera, los recibos que llegaron después y esperan, los préstamos sin dar de alta, la tarea y lo de la IA que quedó abierto en lo ya registrado (avisos).';
+comment on function public.fn_bandeja_control() is 'c17: el control de la Bandeja nueva: la configuración, que nada entró solo fuera de lo permitido (nunca algo de obra), que cada propuesta aprobada tiene su registro, los permisos, que la puerta de la IA de antes trae el freno del prestamista (45, C-F3) y las reglas «que entre solo» (cuadres), y lo registrado que se des-casó por fuera, los recibos que llegaron después y esperan, los préstamos sin dar de alta, la tarea y lo de la IA que quedó abierto en lo ya registrado (avisos).';
 
 drop view if exists public.v_bandeja_control;
 create view public.v_bandeja_control with (security_invoker = true) as

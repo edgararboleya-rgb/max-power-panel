@@ -174,7 +174,8 @@
     // sesión y la frase a medio escribir; la rutina que registra sola (cuándo se llamó, la llamada en curso, si faltó el código, su
     // error); lo de la IA (c8) que se está cerrando o no se pudo cerrar; qué listas de la franja están desplegadas; si se ven todos
     // los grupos y cuál está abierto
-    bn: { instalado: null, datos: null, err: null, nuevos: new Set(), mas: new Set(), dim: new Map(), frases: new Map(),
+    // (C-F3) quiza: con la Bandeja nueva caída (err), los pendientes que pueden ser de un prestamista ({id: true}; null: no se supo)
+    bn: { instalado: null, datos: null, err: null, quiza: null, nuevos: new Set(), mas: new Set(), dim: new Map(), frases: new Map(),
       solo: { el: 0, promesa: null, sinCodigo: false, err: null }, ia: { cerrando: new Set(), mal: new Set(), hechas: new Set() }, abiertas: {}, verGrupos: false, grupoAbierto: null,
       // (segunda vuelta) la respuesta que se perdió por el camino (no se sabe si se guardó: se comprueba al releer) y lo último visto de «Registrado solo»
       duda: null, vistoSolos: undefined,
@@ -3158,7 +3159,7 @@
         ${jr ? "" : `${m._esStripe ? `<p class="ct-aviso warn ct-aviso-dep">Depósito de Stripe: casa solo con su depósito en «Cobros en línea» (cuando Stripe mande su detalle${(m._stripe || []).length ? ", o con «Es el depósito…» aquí abajo" : ""}). No lo clasifiques ni lo registres aquí: el dinero entraría dos veces. Si es de antes de instalar los cobros en línea, sácalo allí con «Ya está en el libro» y vuelve aquí.</p>` : ""}
         ${m._stripeFuera ? `<p class="ct-aviso ct-aviso-dep">Depósito de Stripe de fuera de la app (${esc(m._stripeFuera.fuera_motivo || "ya está en el libro")}): regístralo aquí como siempre.</p>` : ""}
         ${m.posible_duplicado_de ? `<p class="ct-aviso warn">Se parece al del ${fecha(m.duplicado_fecha)} «${esc(m.duplicado_descripcion)}»${m.duplicado_origen && !bn ? ` (entró por ${esc(m.duplicado_origen)})` : ""}.</p>` : ""}
-        ${chq ? "" : !(bn && bn.sabe) ? iaBloqueHTML(m) : iaMira(m) ? bnSinIAHTML(m, bn) : ""}
+        ${chq ? "" : bnCaidaPrest(m) ? (iaMira(m) ? bnCaidaPrestHTML(m) : "") : !(bn && bn.sabe) ? iaBloqueHTML(m) : iaMira(m) ? bnSinIAHTML(m, bn) : ""}
         <div class="ct-acciones">${nomBotonHTML(m)}${(m._stripe || []).map(q => `<button type="button" class="accion" data-stripe-po="${esc(q.po)}">Es el depósito de Stripe del ${fechaLarga(q.llegada)}: casarlo</button>`).join("")}${ops.map((o, i) => bn ? bnBotonBancoHTML(o, i, bn) : `<button type="button" class="accion${i || (m._stripe || []).length ? " secundaria" : ""}" data-op="${i}">${esc(o.texto)}</button>`).join("")}
           ${m._esStripe ? "" : `<button type="button" class="accion secundaria ct-otra" data-otra>Otra cosa…</button>`}</div>
         <div class="ct-form" hidden></div>
@@ -3275,9 +3276,10 @@
     // (quinta vuelta) en la tarjeta nueva, de un dinero que la app sabe de quién es (`sabe`: un prestamista, o Edgar) no se ofrece
     // clasificarlo a una cuenta ni pasarlo entre cuentas por la puerta de antes (entraba de un toque, sin el freno de la Bandeja: la
     // cuota de un préstamo, entera a «Intereses»): eso se contesta en la lista de arriba, que frena y pide el porqué
-    const tb = bnDe(m), sabe = !!(tb && tb.sabe);
+    // (C-F3) y con la Bandeja nueva caída, tampoco en el pendiente que puede ser de un prestamista
+    const tb = bnDe(m), caida = bnCaidaPrest(m), sabe = !!(tb && tb.sabe) || caida;
     f.hidden = false;
-    f.innerHTML = `<div class="ct-otra-menu"><p class="ct-form-t">¿Qué es este movimiento?</p>${sabe ? `<p class="ct-nota" data-bn-otra-sabe>«Un gasto o un costo» y «Dinero entre cuentas propias» no salen aquí: ${tb.sabe === "edgar" ? "el banco dice que este dinero lo mandaste tú" : tb.linea ? (num(m.monto) < 0 ? "el banco dice que este dinero va a tu línea de crédito" : "el banco dice que este dinero viene de tu línea de crédito") : num(m.monto) < 0 ? "el banco dice que este dinero va a un prestamista" : "el banco dice que este dinero lo deposita un prestamista"}. Si de verdad es eso, elígelo arriba, en la lista: ahí te pregunto por qué.</p>` : ""}<div class="ct-acciones">
+    f.innerHTML = `<div class="ct-otra-menu"><p class="ct-form-t">¿Qué es este movimiento?</p>${caida ? `<p class="ct-nota" data-bn-otra-sabe>«Un gasto o un costo» y «Dinero entre cuentas propias» no salen aquí: este movimiento puede ser de un prestamista. Se contesta en su tarjeta de la Bandeja, que ahora no cargó: vuelve a abrir la Bandeja en un rato.</p>` : sabe ? `<p class="ct-nota" data-bn-otra-sabe>«Un gasto o un costo» y «Dinero entre cuentas propias» no salen aquí: ${tb.sabe === "edgar" ? "el banco dice que este dinero lo mandaste tú" : tb.linea ? (num(m.monto) < 0 ? "el banco dice que este dinero va a tu línea de crédito" : "el banco dice que este dinero viene de tu línea de crédito") : num(m.monto) < 0 ? "el banco dice que este dinero va a un prestamista" : "el banco dice que este dinero lo deposita un prestamista"}. Si de verdad es eso, elígelo arriba, en la lista: ahí te pregunto por qué.</p>` : ""}<div class="ct-acciones">
       ${sabe ? "" : `<button type="button" class="accion secundaria" data-que="clasificar">Un gasto o un costo: clasificarlo a una cuenta</button>
       <button type="button" class="accion secundaria" data-que="transferencia">Dinero entre cuentas propias</button>`}
       <button type="button" class="accion secundaria" data-que="partida">Una partida en tránsito del 30-sep</button>
@@ -3290,7 +3292,7 @@
   const grupoCuenta = t => ({ activo: "Activo", pasivo: "Pasivo", capital: "Capital", ingreso: "Ingresos", costo: "Costo de obra", gasto: "Gastos", otro_ingreso: "Otros ingresos", otro_gasto: "Otros gastos" })[t] || t;
   async function formaOtra(card, m, que) {
     // (quinta vuelta: por si el botón llegara a pintarse) lo de un prestamista, o de Edgar, no se clasifica ni se traspasa por aquí
-    if ((que === "clasificar" || que === "transferencia") && (bnDe(m) || {}).sabe) return;
+    if ((que === "clasificar" || que === "transferencia") && ((bnDe(m) || {}).sabe || bnCaidaPrest(m))) return;
     if (que === "clasificar") {
       const orden = ["costo", "gasto", "otro_gasto", "activo", "pasivo", "capital", "otro_ingreso", "ingreso"];
       const grupos = orden.map(t => {
@@ -3571,7 +3573,7 @@
       const lec = bnLec();
       const r = await DB._rpc("fn_bandeja_leer", { p: {} });
       if (!r || typeof r !== "object" || !r.version || !r.tarjetas || typeof r.tarjetas !== "object") { S.bn.instalado = false; S.bn.datos = null; S.bn.err = null; return null; }
-      S.bn.instalado = true; S.bn.datos = r; S.bn.err = null;
+      S.bn.instalado = true; S.bn.datos = r; S.bn.err = null; S.bn.quiza = null;
       S.bn.lec.puesta = Math.max(S.bn.lec.puesta, lec); S.bn.mirando.de.clear();
       // (lo que venga de una parte pedida antes de esta lectura ya no vale: se pide otra vez)
       S.bn.partes.toque += 1;
@@ -3581,9 +3583,20 @@
       S.bn.datos = null;
       if (faltaC10(err)) { S.bn.instalado = false; S.bn.err = null; return null; }
       S.bn.err = err;
+      // (C-F3) LA BANDEJA NUEVA NO CARGÓ y las tarjetas salen como antes, con «Según la IA · ✓ Así es», «Según yo» y «Otra cosa… →
+      // clasificarlo»: la cuota de un préstamo podía entrar por ahí entera como un gasto. La base ya lo frena en la puerta de la IA
+      // (c8 pregunta a c17: MX008), pero el botón no se ofrece: se pregunta, con una llamada ligera, qué pendientes pueden ser de un
+      // prestamista (de más, nunca de menos). Si tampoco contesta, las tarjetas salen como antes y frena la base
+      try { const z = await DB._rpc("fn_bandeja_prestamista_quiza", { p_ids: null }); S.bn.quiza = z && typeof z === "object" ? z : null; }
+      catch (_) { S.bn.quiza = null; }
       return null;
     }
   }
+  // (C-F3) con la Bandeja nueva caída, ¿este pendiente puede ser de un prestamista?
+  const bnCaidaPrest = m => !!(S.bn.err && S.bn.quiza && m && S.bn.quiza[m.movimiento_id]);
+  const bnCaidaPrestHTML = m => `<p class="ct-nota ct-bn-sin-ia" data-bn-caida-prest>${num(m.monto) < 0
+      ? "Este cargo puede ser la cuota de un préstamo o el pago de una línea de crédito (una parte baja la deuda y otra son intereses): aquí no salen ni la propuesta de la IA ni «Según yo», que lo registrarían entero como un gasto."
+      : "Este depósito puede ser dinero de un prestamista (una deuda, no un ingreso ni algo tuyo): aquí no salen ni la propuesta de la IA ni «Según yo»."} Se contesta en su tarjeta de la Bandeja, que ahora no cargó: vuelve a abrir la Bandeja en un rato.</p>`;
   // ---------- LA BANDEJA LLENA (tercera vuelta): leer por partes y poner al día sin releer ni repintar todo ----------
   // La base recomienda POR RELOJ (cada llamada contesta mucho antes del corte de la API) y devuelve en «faltan» los movimientos que no
   // le dio tiempo a pensar, con su tarjeta «pensando». La pantalla pinta lo que hay y pide el resto por partes ({ids}); cada parte se

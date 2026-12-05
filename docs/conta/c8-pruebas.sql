@@ -6,9 +6,10 @@
 -- obra de la línea, 31 y 32; y la 7c: la fase y los materiales en las pistas,
 -- la confianza calibrada y «fuerte», «¿De qué obra?» en la bandeja, la
 -- rutina, la alarma 74 y el marcador del mes, 33 a 38).
+-- 5-dic-2026 (C-F3: la 39, el candado del prestamista en la puerta de c8).
 --
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c8-contador.sql,
--- pegar este archivo entero → Run. Sale la tabla _pruebas: 38 filas, todas
+-- pegar este archivo entero → Run. Sale la tabla _pruebas: 39 filas, todas
 -- con ok = true. Si el editor se cansa antes del final, la corrida sigue en
 -- el servidor y se lee después en pruebas.c8_resultado (ver el final).
 -- En el banco de pruebas (Postgres 17 en el puerto 5433, con la cadena
@@ -126,7 +127,14 @@
 -- API, nulo apagada / sin candidatos / bloqueada, MX009 sin funcion_url, sin
 -- secreto o sin pg_net, y con pg_net la llamada con el secreto a un localhost
 -- que no escucha), fn_contador_rutina_marcar con la alarma 74 en rojo y en
--- verde, y el marcador del mes (acertadas, cambiadas y elegidas); y (la
+-- verde, y el marcador del mes (acertadas, cambiadas y elegidas); EL
+-- CANDADO DEL PRESTAMISTA (39, C-F3): fn_contador_clasificar pregunta a la
+-- Bandeja nueva antes de tocar nada (fn_bandeja_freno_c8, si existe: aquí,
+-- una de mentira que se deshace, para que la prueba valga con c17 y sin
+-- ella): sin ella todo entra como siempre; con ella, lo que frena no entra
+-- por «Así es» ni por «Según yo» con su motivo (MX008 con su texto; el
+-- movimiento sigue pendiente, la propuesta también, ninguna regla
+-- aprendida) y lo que no frena entra igual; y (la
 -- 25) que al final c2 (fn_verificar_cadena), c3, c6 (fn_banco_control) y
 -- c4 (fn_estados_control, salvo lo que ya estaba en rojo ANTES de empezar,
 -- que la prueba dice: en el banco, «cuadre: apertura en el libro», que no
@@ -2877,6 +2885,87 @@ begin
     'cuenta: acertadas +5, cambiadas +1 | obra: acertadas +1, cambiadas +1, elegidas +1',
     v_obt,
     v_obt = 'cuenta: acertadas +5, cambiadas +1 | obra: acertadas +1, cambiadas +1, elegidas +1');
+end $$;
+
+-- 39. (C-F3, 5-dic) EL CANDADO DEL PRESTAMISTA EN LA PUERTA DE c8. Antes de
+--     tocar nada, fn_contador_clasificar (por donde pasan «Así es» y «Según
+--     yo») pregunta a la Bandeja nueva: fn_bandeja_freno_c8(movimiento,
+--     líneas), de c17, que se pega después. La llama por su nombre y solo si
+--     existe. Aquí la función es DE MENTIRA (frena lo que lleva «ZZFRENO» y
+--     dice la cuenta que recibió) y se deshace con la prueba: así vale con
+--     c17 pegada y sin ella. Lo de verdad (quién es un prestamista y el
+--     texto para Edgar) lo prueba c17-pruebas.sql, la 87.
+--       a. sin la función (c8 sola): todo entra como siempre;
+--       b. con ella, «Así es» en lo que frena: MX008 con SU texto y las
+--          líneas ya validadas; el movimiento sigue pendiente y sin asiento,
+--          la propuesta sigue pendiente y no se aprende ninguna regla;
+--       c. «Según yo» con su motivo escrito: tampoco (por esta puerta un
+--          motivo no levanta ese freno: se escribe antes de leerlo);
+--       d. lo que la función no frena entra como siempre, y aprende su regla.
+do $$
+declare
+  v_obt text; v_m uuid; v_m2 uuid; v_m3 uuid; v_l uuid; v_r jsonb; v_p uuid; v_a text; v_b text; v_c text; v_d text;
+  c_esp constant text := 'sin la función: aprobada | «Así es»: MX008 «c8-pruebas: freno de prueba (6300)», pendiente y sin asiento, propuesta pendiente, 0 reglas | '
+                         '«Según yo» con su motivo: MX008 «c8-pruebas: freno de prueba (3200)», pendiente y sin asiento, propuesta pendiente, 0 reglas | '
+                         'lo que no frena: aprobada, con su regla';
+begin
+  begin
+    perform pg_temp.c8_montar();
+    perform pg_temp.c8_solo_mis_reglas();
+    perform pg_temp.c8_sin_reglas('ZZFRENO|ZZLIBRE|ZZSOLA');
+    -- a. sin la función (si c17 está pegada, se quita dentro de la prueba: se deshace)
+    drop function if exists public.fn_bandeja_freno_c8(uuid, jsonb);
+    v_m3 := pg_temp.c8_cargo('c8-t39-0', pg_temp.c8('d')::date, 12.39, 'C8 PRUEBA ZZSOLA ZZFRENO 7 OCALA FL');
+    v_l := pg_temp.c8_lote(3);
+    v_r := pg_temp.c8_ia(v_m3, v_l, '[{"cuenta": "6300"}]', 'c8-pruebas: la 39, sin la función', 0.9);
+    v_r := fn_contador_aprobar((v_r->>'propuesta')::uuid, pg_temp.c8('dueno')::uuid, null, false);
+    v_a := 'sin la función: ' || coalesce(v_r->>'estado', 'nulo');
+    -- la función de mentira: frena lo que lleva «ZZFRENO» y dice la primera cuenta que recibió
+    create function public.fn_bandeja_freno_c8(p_movimiento uuid, p_lineas jsonb) returns text
+    language sql stable set search_path = public, pg_temp as $f$
+      select 'c8-pruebas: freno de prueba (' || coalesce(p_lineas->0->>'cuenta', 'sin líneas') || ')'
+        from movimientos_banco m where m.id = p_movimiento and m.desc_norm ~ 'ZZFRENO'
+    $f$;
+    v_m := pg_temp.c8_cargo('c8-t39-1', pg_temp.c8('d')::date, 412.39, 'C8 PRUEBA ZZFRENO 31 OCALA FL');
+    v_m2 := pg_temp.c8_cargo('c8-t39-2', pg_temp.c8('d')::date, 21.39, 'C8 PRUEBA ZZLIBRE 12 OCALA FL');
+    v_r := pg_temp.c8_ia(v_m, v_l, '[{"cuenta": "6300"}]', 'c8-pruebas: la 39, lo que frena', 0.95);
+    v_p := (v_r->>'propuesta')::uuid;
+    -- b. «Así es»
+    begin
+      perform fn_contador_aprobar(v_p, pg_temp.c8('dueno')::uuid, null, true);
+      v_b := 'ENTRÓ';
+    exception when others then v_b := format('%s «%s»', sqlstate, sqlerrm);
+    end;
+    v_b := format('«Así es»: %s, %s, propuesta %s, %s reglas', v_b,
+                  (select case when m.estado = 'pendiente' and m.asiento_id is null then 'pendiente y sin asiento' else m.estado || ' CON ASIENTO' end
+                     from movimientos_banco m where m.id = v_m),
+                  (select q.estado from contador_propuestas q where q.id = v_p),
+                  (select count(*) from contador_reglas r where r.patron ~ 'ZZFRENO'));
+    -- c. «Según yo», con su motivo escrito
+    begin
+      perform fn_contador_clasificar(v_m, pg_temp.c8('dueno')::uuid, '[{"cuenta": "3200"}]', 'c8-pruebas: es mío, de verdad', true, null);
+      v_c := 'ENTRÓ';
+    exception when others then v_c := format('%s «%s»', sqlstate, sqlerrm);
+    end;
+    v_c := format('«Según yo» con su motivo: %s, %s, propuesta %s, %s reglas', v_c,
+                  (select case when m.estado = 'pendiente' and m.asiento_id is null then 'pendiente y sin asiento' else m.estado || ' CON ASIENTO' end
+                     from movimientos_banco m where m.id = v_m),
+                  (select q.estado from contador_propuestas q where q.id = v_p),
+                  (select count(*) from contador_reglas r where r.patron ~ 'ZZFRENO'));
+    -- d. lo que la función no frena
+    v_r := pg_temp.c8_ia(v_m2, v_l, '[{"cuenta": "6300"}]', 'c8-pruebas: la 39, lo que no frena', 0.95);
+    v_r := fn_contador_aprobar((v_r->>'propuesta')::uuid, pg_temp.c8('dueno')::uuid, null, true);
+    v_d := format('lo que no frena: %s, %s', v_r->>'estado',
+                  case when exists (select 1 from contador_reglas r where r.patron ~ 'ZZLIBRE') and (select m.asiento_id is not null from movimientos_banco m where m.id = v_m2)
+                       then 'con su regla' else 'SIN su regla o sin asiento' end);
+    v_obt := format('%s | %s | %s | %s', v_a, v_b, v_c, v_d);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (39, '(C-F3) el candado del prestamista en la puerta de c8: fn_contador_clasificar pregunta a la Bandeja nueva (fn_bandeja_freno_c8, aquí de mentira) antes de tocar nada: sin ella todo entra como siempre; lo que frena no entra por «Así es» ni por «Según yo» con su motivo (MX008 con su texto, el movimiento y la propuesta siguen pendientes, ninguna regla aprendida); lo que no frena entra igual',
+    c_esp, v_obt, v_obt = c_esp);
 end $$;
 
 

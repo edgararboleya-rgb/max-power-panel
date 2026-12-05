@@ -2,6 +2,8 @@
 -- c17-pruebas.sql — la Bandeja nueva se prueba a sí misma
 -- (c17-bandeja.sql). 22-nov-2026 (sexta vuelta y su segunda pasada, la 6b: 85 pruebas).
 -- 27-nov-2026 (C-F2, el monto escrito con un espacio dentro: 86 pruebas).
+-- 5-dic-2026 (C-F3, la 87: el freno del prestamista en la puerta de la IA de
+--   antes; pide la c8-contador.sql de ese día, que es la que pregunta).
 -- 28-nov-2026 (C-F24, la 54: el permiso pendiente, un día de 2099 sin visitas
 --   ni horas, que la prueba busca sola: ya no depende de las visitas de la semana;
 --   y la 19, el siguiente cargo con su obra del día, en 2099, por lo mismo).
@@ -210,7 +212,7 @@
 -- 80 la máscara no se come las sumas; la huella de un freno no trae el
 --    porqué; y la opción del banco que se quedó vieja se dice en llano;
 -- 81 nada queda, y los controles de c3, c6 y c8 siguen como estaban
---    (corre la última, después de la 82, la 83, la 84, la 85 y la 86);
+--    (corre la última, después de la 82, la 83, la 84, la 85, la 86 y la 87);
 -- 82 LA LÍNEA DE CRÉDITO, APARTE DEL PRÉSTAMO A PLAZO del mismo prestamista:
 --    con el descriptor ancho todo es «del préstamo»; la línea no se da de
 --    alta mientras choque; estrechado el del préstamo y dada de alta, la
@@ -236,6 +238,16 @@
 --    (por la recomendación y por el «Dímelo») y en los dos montos de una
 --    cuota; los blancos de los extremos y los pegados al «$» se quitan, y
 --    la coma decimal se sigue pidiendo con punto.
+-- (5-dic, C-F3)
+-- 87 EL FRENO DEL PRESTAMISTA EN LA PUERTA DE LA IA DE ANTES (c8): «Así es»
+--    y «Según yo» en la cuota de un prestamista (un gasto, algo personal, un
+--    pago por trabajo) dan MX008 con el texto en llano y no dejan nada (ni
+--    asiento, ni la propuesta cerrada, ni una regla aprendida); repartida
+--    entre la deuda y los intereses, entra; un comercio cualquiera, como
+--    siempre; el desembolso tampoco entra como algo del dueño; dice si está
+--    dado de alta o si es la línea; un Zelle y lo ya registrado no frenan;
+--    en la tarjeta frena igual y ahí se levanta con el porqué leído; no es
+--    de la API; y el cuadre 45 se pone rojo con una c8 sin el candado.
 -- =====================================================================
 create temp table if not exists _pruebas(n int, prueba text, esperado text, obtenido text, ok boolean);
 truncate _pruebas;
@@ -545,7 +557,7 @@ do $$
 declare
   v_obt text;
   v_esp text := 'nada falta | 4 tablas con RLS | 1 vista | funciones sin comentario c17: ninguna | ninguna SECURITY DEFINER | '
-                'configuración: 1 fila | marca 2026112204';
+                'configuración: 1 fila | marca 2026120501';
 begin
   begin
     perform pg_temp.b17_ser('editor');
@@ -1611,7 +1623,7 @@ do $$
 declare
   v_obt text; m uuid; a text; b text;
   v_nom text := 'el control de la capa: sus cuadres en verde; y si algo quedara registrado como «entró solo» sin poder serlo (un depósito), el cuadre «nada entró solo fuera de lo permitido» lo pone en rojo';
-  v_esp text := 'cuadres en verde: 5 de 5 | un depósito «solo»: rojo';
+  v_esp text := 'cuadres en verde: 6 de 6 | un depósito «solo»: rojo';
 begin
   if pg_temp.b17_omitir(26, v_nom, v_esp) then return; end if;
   begin
@@ -5145,7 +5157,153 @@ begin
   insert into _pruebas values (86, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82, la 83, la 84, la 85 y la 86).
+-- 87. EL FRENO DEL PRESTAMISTA EN LA PUERTA DE LA IA DE ANTES (C-F3, 5-dic).
+do $$
+declare
+  v_obt text; m uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; m6 uuid; mz uuid; v_prop uuid; v_prop4 uuid; v_p uuid; r1 jsonb; r2 jsonb; x jsonb;
+  a text; b text; c text; d text; e text; f text; g text; h text; i text; j text; t text; v_n0 bigint; v_r0 bigint;
+  c_d constant text := ' No se registró nada. Se contesta en la tarjeta nueva de ese movimiento, en la Bandeja: ahí, si de verdad es otra cosa, lo eliges en la lista y te pregunto por qué. Si ahora no te sale así, vuelve a abrir la Bandeja en un rato.';
+  v_nom text := 'EL FRENO DEL PRESTAMISTA EN LA PUERTA DE LA IA DE ANTES (C-F3, 5-dic). El freno de la Bandeja (lo que sale hacia un prestamista es la cuota de un préstamo: no entra como un gasto, algo personal o un pago por trabajo sin leerlo y escribir por qué) vivía en fn_bandeja_hacer; lo que se registra por la puerta de c8 («Según la IA · ✓ Así es» y «Según yo», por la función de borde) no pasa por ahí, y solo la pantalla dejaba de pintar esos botones, mientras la Bandeja nueva cargara: si su lectura fallaba, el botón volvía y la cuota entraba ENTERA como un gasto de un toque, y c8 aprendía la regla para las siguientes. Ahora fn_contador_clasificar pregunta antes a fn_bandeja_freno_c8 (el mismo criterio: fn_bandeja_prestamista) y, si frena, MX008 con el texto, en llano: nada entra, la propuesta sigue pendiente y no se aprende nada. Por esa puerta no se levanta (ni con un motivo escrito): se levanta en la tarjeta, con el porqué escrito después de leerlo';
+  v_esp text := '«Así es» en la cuota de un prestamista: MX008, lo dice en llano; sigue pendiente, sin asiento, la propuesta pendiente y nada aprendido | '
+                '«Según yo» como algo personal (con su motivo) y como un pago por trabajo: MX008 los dos | '
+                'repartida entre la deuda y los intereses: entra (2540 350.00, 7100 62.87) | un comercio cualquiera: entra como siempre | '
+                'el desembolso de un prestamista como algo del dueño: MX008, es una deuda | '
+                'dado de alta: lo dice | de la línea de crédito: es un pago de la línea | un Zelle, lo ya registrado y lo que no existe: no frena | '
+                'en la tarjeta: frena igual; leído y con su porqué, entra | no es de la API | el cuadre 45: verde; con una c8 sin el candado, rojo y dice qué pegar';
+begin
+  if pg_temp.b17_omitir(87, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    select count(*) into v_r0 from contador_reglas;
+    -- (1) LA CUOTA DE UN PRESTAMISTA (sin dar de alta) con la propuesta de la IA de antes: un gasto de «Intereses». «Así es» por c8
+    m := pg_temp.b17_mov('B17-87A', -412.87, 'ORIG CO NAME:ZZLEND CAPITAL ORIG ID:9000018701 CO ENTRY DESCR:PAYMENT BDIECISIETE');
+    insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+    values (m, 'edgar', '{"lineas": [{"cuenta": "7100"}], "motivo": "c17-pruebas: intereses de un préstamo", "confianza": 0.9}', 'pendiente') returning id into v_prop;
+    begin
+      x := fn_contador_aprobar(v_prop, pg_temp.b17('dueno')::uuid, null, true);
+      t := 'ENTRÓ: ' || left(x::text, 200);
+    exception when others then
+      t := case when sqlstate = 'MX008'
+                     and sqlerrm = 'El banco dice que este dinero va a Zzlend, un prestamista: es la cuota de un préstamo —una parte baja la deuda y otra son intereses—, '
+                                   'y por aquí entraría entera como un gasto, como algo tuyo o como un pago por trabajo.' || c_d
+                then 'MX008, lo dice en llano' else 'NO: ' || sqlstate || ' ' || left(sqlerrm, 400) end;
+    end;
+    a := format('%s; %s', t,
+           case when (select mb.estado = 'pendiente' and mb.asiento_id is null from movimientos_banco mb where mb.id = m)
+                     and (select q.estado from contador_propuestas q where q.id = v_prop) = 'pendiente'
+                     and (select count(*) from contador_reglas) = v_r0
+                     and not exists (select 1 from bandeja_hechos hh where hh.movimiento_id = m)
+                then 'sigue pendiente, sin asiento, la propuesta pendiente y nada aprendido'
+                else 'ALGO QUEDÓ: ' || (select mb.estado from movimientos_banco mb where mb.id = m) || ' / ' || (select q.estado from contador_propuestas q where q.id = v_prop) end);
+    -- (2) «SEGÚN YO»: como algo personal, con su motivo escrito (por esta puerta el motivo no levanta el freno); y como un pago por trabajo
+    begin
+      perform fn_contador_clasificar(m, pg_temp.b17('dueno')::uuid, '[{"cuenta": "3200"}]', 'c17-pruebas: es mío, de verdad', true, null);
+      b := 'ENTRÓ';
+    exception when others then
+      b := case when sqlstate = 'MX008' and sqlerrm like 'El banco dice que este dinero va a Zzlend, un prestamista:%' then 'MX008' else 'NO: ' || sqlstate || ' ' || left(sqlerrm, 200) end;
+    end;
+    begin
+      perform fn_contador_clasificar(m, pg_temp.b17('dueno')::uuid, '[{"cuenta": "5200", "proyecto_id": "b17-prueba-a"}]', null, false, null);
+      b := b || ' y ENTRÓ';
+    exception when others then
+      b := case when b = 'MX008' and sqlstate = 'MX008' and sqlerrm like 'El banco dice que este dinero va a Zzlend, un prestamista:%'
+                     and (select mb.estado = 'pendiente' and mb.asiento_id is null from movimientos_banco mb where mb.id = m)
+                then 'MX008 los dos' else 'NO: ' || b || ' / ' || sqlstate || ' ' || left(sqlerrm, 200) end;
+    end;
+    -- (3) LA CUOTA REPARTIDA entre lo que baja la deuda y los intereses (lo que puede decir una regla de c8): no es «un gasto entero»
+    m2 := pg_temp.b17_mov('B17-87B', -412.87, 'ORIG CO NAME:ZZLEND CAPITAL ORIG ID:9000018701 CO ENTRY DESCR:PAYMENT BDIECISIETE', null, null, pg_temp.b17_d() + 1);
+    begin
+      x := fn_contador_clasificar(m2, pg_temp.b17('dueno')::uuid, '[{"cuenta": "2540", "monto": "350.00"}, {"cuenta": "7100", "monto": "62.87"}]',
+                                  'c17-pruebas: lo dice su estado de cuenta', false, null);
+      c := case when pg_temp.b17_asiento((x->>'asiento_id')::uuid) ~ '2540 350.00.*7100 62.87' then 'entra (2540 350.00, 7100 62.87)'
+                else 'NO: ' || left(coalesce(pg_temp.b17_asiento((x->>'asiento_id')::uuid), x::text), 300) end;
+    exception when others then c := 'NO: ' || sqlstate || ' ' || left(sqlerrm, 300);
+    end;
+    -- (4) UN COMERCIO CUALQUIERA: como siempre
+    m4 := pg_temp.b17_mov('B17-87D', -45.87, 'BDIECISIETE COSAS 87');
+    insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+    values (m4, 'edgar', '{"lineas": [{"cuenta": "6300"}], "motivo": "c17-pruebas", "confianza": 1}', 'pendiente') returning id into v_prop4;
+    begin
+      x := fn_contador_aprobar(v_prop4, pg_temp.b17('dueno')::uuid, null, false);
+      d := case when x->>'estado' = 'aprobada' and (select mb.casado_clase from movimientos_banco mb where mb.id = m4) = 'clasificado' then 'entra como siempre'
+                else 'NO: ' || left(x::text, 300) end;
+    exception when others then d := 'NO: ' || sqlstate || ' ' || left(sqlerrm, 300);
+    end;
+    -- (5) EL DESEMBOLSO de un prestamista como algo del dueño, con su motivo: es una deuda
+    m3 := pg_temp.b17_mov('B17-87C', pg_temp.b17_mas_que_todo(5000.87), 'ORIG CO NAME:ZZLEND CAPITAL ORIG ID:9000018701 CO ENTRY DESCR:DEPOSIT BDIECISIETE');
+    begin
+      perform fn_contador_clasificar(m3, pg_temp.b17('dueno')::uuid, '[{"cuenta": "3200"}]', 'c17-pruebas: es dinero mío', false, null);
+      e := 'ENTRÓ';
+    exception when others then
+      e := case when sqlstate = 'MX008' and sqlerrm = 'El banco dice que este dinero lo deposita Zzlend, un prestamista: es una deuda, y por aquí entraría como otra cosa.' || c_d
+                     and (select mb.estado = 'pendiente' from movimientos_banco mb where mb.id = m3)
+                then 'MX008, es una deuda' else 'NO: ' || sqlstate || ' ' || left(sqlerrm, 300) end;
+    end;
+    -- (6) DADO DE ALTA (un préstamo a plazo por su descriptor) y LA LÍNEA DE CRÉDITO del mismo prestamista
+    v_p := (fn_prestamo_guardar(jsonb_build_object('prestamista', 'Zzlend / ZZ Banco Uno', 'descripcion', 'c17-pruebas: préstamo a plazo de prueba',
+              'principal', '9000.00', 'tasa_anual', '40.00', 'cuota', '312.87', 'primer_pago', (pg_temp.b17_d() + 7)::text, 'dia_pago', 15,
+              'plazo_meses', 39, 'frecuencia', 'semanal', 'cuenta', '2540', 'cuenta_largo', '2550',
+              'saldo_inicial', '9000.00', 'saldo_inicial_al', pg_temp.b17_d()::text, 'descriptor', '\mZZLEND CAPITAL31\M'))->>'id')::uuid;
+    perform fn_bandeja_linea('{"nombre": "Zzlend", "descriptor": "\\mZZLEND CAPITAL47\\M"}');
+    m5 := pg_temp.b17_mov('B17-87E', -312.87, 'ORIG CO NAME:ZZLEND CAPITAL31 ORIG ID:9000018702 CO ENTRY DESCR:PAYMENT BDIECISIETE');
+    m6 := pg_temp.b17_mov('B17-87F', -1000.87, 'ORIG CO NAME:ZZLEND CAPITAL47 ORIG ID:9000018703 CO ENTRY DESCR:PAYMENT BDIECISIETE');
+    begin
+      perform fn_contador_clasificar(m5, pg_temp.b17('dueno')::uuid, '[{"cuenta": "7100"}]', null, false, null);
+      f := 'ENTRÓ';
+    exception when others then
+      f := case when sqlstate = 'MX008' and sqlerrm like 'El banco dice que este dinero va a Zzlend / ZZ Banco Uno, un prestamista que ya tienes dado de alta: es la cuota de un préstamo%'
+                then 'lo dice' else 'NO: ' || sqlstate || ' ' || left(sqlerrm, 300) end;
+    end;
+    begin
+      perform fn_contador_clasificar(m6, pg_temp.b17('dueno')::uuid, '[{"cuenta": "7100"}]', null, false, null);
+      g := 'ENTRÓ';
+    exception when others then
+      g := case when sqlstate = 'MX008' and sqlerrm = 'El banco dice que este dinero va a tu línea de crédito de Zzlend: es un pago de la línea —lo que baja la deuda no es un gasto, '
+                                   'y sus intereses se dicen en su tarjeta—, y por aquí entraría entero como un gasto, como algo tuyo o como un pago por trabajo.' || c_d
+                then 'es un pago de la línea' else 'NO: ' || sqlstate || ' ' || left(sqlerrm, 400) end;
+    end;
+    -- (7) LO QUE NO FRENA: un Zelle (nunca es un prestamista), lo ya registrado (m2) y un movimiento que no existe
+    mz := pg_temp.b17_mov('B17-87Z', -200.87, 'ZELLE PAYMENT TO ZZLEND CAPITAL BDIECISIETE 87');
+    h := case when fn_bandeja_freno_c8(mz, '[{"cuenta": "7100"}]') is null and fn_bandeja_freno_c8(m2, '[{"cuenta": "7100"}]') is null
+                   and fn_bandeja_freno_c8(gen_random_uuid(), '[{"cuenta": "7100"}]') is null
+                   -- (y sin líneas, o con algo que no es una lista, la cuota frena: no hay nada que baje una deuda)
+                   and fn_bandeja_freno_c8(m, null) is not null and fn_bandeja_freno_c8(m, '{"cuenta": "2540"}') is not null
+                   and fn_bandeja_freno_c8(m, '[{"cuenta": "2540"}]') is null
+              then 'no frena' else 'NO' end;
+    -- (8) EN LA TARJETA (fn_bandeja_hacer) el mismo movimiento frena igual, y ahí sí se levanta: leído, y con su porqué
+    r1 := pg_temp.b17_hacer(m, 'gasto', '{"cuenta": "7100"}', '{"fuente": "mas"}');
+    r2 := pg_temp.b17_hacer(m, 'gasto', '{"cuenta": "7100"}',
+                            jsonb_build_object('fuente', 'mas', 'visto', r1->>'freno', 'motivo', 'este mes fue solo el cargo de intereses: lo dice su estado de cuenta'));
+    i := case when not (r1->>'hecho')::boolean and (r1->>'propio')::boolean and r1->>'freno' is not null
+                   and r1->>'por_que' like 'El banco dice que este dinero va a Zzlend, un prestamista: es la cuota de un préstamo%'
+                   and (r2->>'hecho')::boolean and pg_temp.b17_asiento((r2->>'asiento_id')::uuid) ~ '7100 412.87'
+              then 'frena igual; leído y con su porqué, entra' else 'NO: ' || left(r1::text, 250) || ' / ' || left(r2::text, 250) end;
+    -- (9) no es de la API; y EL CUADRE 45: verde con el candado; con una c8 que no pregunta (aquí, la de hoy sin esa llamada), rojo
+    perform pg_temp.b17_ser('editor');
+    j := case when not has_function_privilege('authenticated', 'public.fn_bandeja_freno_c8(uuid,jsonb)', 'execute')
+                   and not has_function_privilege('anon', 'public.fn_bandeja_freno_c8(uuid,jsonb)', 'execute')
+                   and not has_function_privilege('service_role', 'public.fn_bandeja_freno_c8(uuid,jsonb)', 'execute') then 'no es de la API' else 'ES DE LA API' end;
+    t := case when exists (select 1 from fn_bandeja_control() k where k.orden = 45 and k.nivel = 'cuadre' and k.ok) then 'verde' else 'NO ESTÁ VERDE' end;
+    execute replace(pg_get_functiondef('public.fn_contador_clasificar(uuid,uuid,jsonb,text,boolean,uuid)'::regprocedure),
+                    'fn_bandeja_freno_c8($1, $2)', 'fn_bandeja_freno_no($1, $2)');
+    t := t || case when exists (select 1 from fn_bandeja_control() k where k.orden = 45 and not k.ok and k.detalle like '%pega la c8-contador.sql de hoy%')
+                        and (select p.detalle from fn_bandeja_pegado() p where p.que = 'control')
+                            like 'ROJO: bandeja: el freno del prestamista está también en la puerta de la IA de antes%'
+                   then '; con una c8 sin el candado, rojo y dice qué pegar' else '; SIN EL CANDADO NO AVISA' end;
+    v_obt := format('«Así es» en la cuota de un prestamista: %s | «Según yo» como algo personal (con su motivo) y como un pago por trabajo: %s | '
+                    'repartida entre la deuda y los intereses: %s | un comercio cualquiera: %s | el desembolso de un prestamista como algo del dueño: %s | '
+                    'dado de alta: %s | de la línea de crédito: %s | un Zelle, lo ya registrado y lo que no existe: %s | en la tarjeta: %s | %s | el cuadre 45: %s',
+                    a, b, c, d, e, f, g, h, i, j, t);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (87, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82, la 83, la 84, la 85, la 86 y la 87).
 do $$
 declare
   v_obt text;

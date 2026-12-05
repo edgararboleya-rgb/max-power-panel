@@ -5,6 +5,14 @@
 -- confianza de la obra calibrada con lo medido en producción, la fase y los
 -- materiales de cada obra en las pistas, la rutina que propone sola dos
 -- veces al día, el marcador honesto del mes y la alarma 74).
+-- 5-dic-2026 (C-F3: EL CANDADO DEL PRESTAMISTA EN LA PUERTA DE LA IA. Lo
+-- que el banco dice que es de un prestamista —la cuota de un préstamo, el
+-- pago de una línea de crédito, su desembolso— ya no entra por aquí como
+-- un gasto, algo personal o un pago por trabajo: fn_contador_clasificar,
+-- el único camino de esta capa al libro, pregunta antes a la Bandeja nueva
+-- (c17: fn_bandeja_freno_c8) y, si frena, MX008 con lo que dice, en llano.
+-- Antes ese freno vivía solo en la pantalla. Solo cambia esa función; esta
+-- capa no tiene función de marca: se reconoce por ese cambio).
 -- Se pega en el SQL Editor DESPUÉS de c1, c2, c3, c4, c6, c7, s1 y p1.
 -- Idempotente: se puede volver a pegar entero (no pisa la configuración,
 -- ni las reglas que Edgar dicte o apruebe, ni una propuesta, ni nada de lo
@@ -2617,6 +2625,23 @@ comment on function public.fn_contador_regla_aprender(uuid, jsonb, uuid) is 'c8:
 -- (el rastro es uno). Una aprobada anterior del mismo movimiento cuyo
 -- asiento ya no vive queda «caducada». Si p_recordar, aprende (o
 -- actualiza) la regla del comercio.
+-- (5-dic, C-F3) EL CANDADO DEL PRESTAMISTA. Esta puerta llama a c6 SIEMPRE
+-- con un motivo (c6 lo exige), y para c6 un motivo escrito es «lo leí y aun
+-- así»: lo que el banco dice que va a un prestamista (la cuota de un
+-- préstamo) entraba entero como un gasto con un toque en «Según la IA · ✓
+-- Así es», y además se aprendía la regla para las cuotas siguientes. La
+-- Bandeja nueva (c17) lo frena en su puerta, pero ese freno no alcanzaba a
+-- esta: solo la pantalla dejaba de pintar el botón, y si la Bandeja nueva
+-- no cargaba, el botón volvía. Ahora, antes de tocar nada, esta función le
+-- pregunta a c17 (fn_bandeja_freno_c8, con el MISMO criterio de «es un
+-- prestamista»: fn_bandeja_prestamista) y, si frena, MX008 con su texto: no
+-- entra, la propuesta sigue pendiente y no se aprende ninguna regla. Por
+-- aquí ese freno no se levanta con un motivo (el de esta puerta se escribe
+-- antes de leerlo): se contesta en la Bandeja nueva, que lo enseña y pide
+-- el porqué después. c17 se pega DESPUÉS de esta capa: por eso se le llama
+-- solo si está (por su nombre, con execute); sin c17 no hay Bandeja nueva
+-- ni lista de prestamistas, y todo sigue como antes. El control de c17
+-- (cuadre 45) avisa si esta función se queda sin el candado.
 create or replace function public.fn_contador_clasificar(p_movimiento uuid, p_dueno uuid, p_lineas jsonb, p_motivo text,
                                                          p_recordar boolean default true, p_propuesta uuid default null)
 returns jsonb
@@ -2639,6 +2664,7 @@ declare
   v_pid    uuid;
   v_regla  jsonb;
   v_i      int;
+  v_freno  text;
 begin
   perform fn_contador_exigir();
   perform fn_contador_dueno_fijar(p_dueno);
@@ -2667,6 +2693,14 @@ begin
                        (select string_agg(k.codigo || ' (' || k.nombre || ')', ', ')
                           from jsonb_array_elements(v_lineas) x join cuentas k on k.codigo = x->>'cuenta'
                          where k.regla_obra = 'obligatoria' and nullif(x->>'proyecto_id', '') is null));
+  end if;
+  -- (5-dic, C-F3) EL CANDADO DEL PRESTAMISTA: lo que la Bandeja nueva (c17)
+  -- frena en su puerta, aquí también, y antes de tocar la propuesta
+  if to_regprocedure('public.fn_bandeja_freno_c8(uuid,jsonb)') is not null then
+    execute 'select public.fn_bandeja_freno_c8($1, $2)' into v_freno using m.id, v_lineas;
+    if v_freno is not null then
+      raise exception using errcode = 'MX008', message = v_freno;
+    end if;
   end if;
   -- la propuesta pendiente (la que se dice, o la del movimiento)
   if p_propuesta is not null then
@@ -2744,7 +2778,7 @@ begin
     'regla', v_regla, 'c6', v_res));
 end $$;
 revoke execute on function public.fn_contador_clasificar(uuid, uuid, jsonb, text, boolean, uuid) from public, anon, authenticated, service_role;
-comment on function public.fn_contador_clasificar(uuid, uuid, jsonb, text, boolean, uuid) is 'c8: EL ÚNICO CAMINO AL LIBRO: fn_banco_clasificar (c6) en nombre del dueño con las líneas de Edgar; la propuesta pendiente queda aprobada o editada (o se inserta una de Edgar), y si se pide, se aprende la regla del comercio.';
+comment on function public.fn_contador_clasificar(uuid, uuid, jsonb, text, boolean, uuid) is 'c8: EL ÚNICO CAMINO AL LIBRO: fn_banco_clasificar (c6) en nombre del dueño con las líneas de Edgar; la propuesta pendiente queda aprobada o editada (o se inserta una de Edgar), y si se pide, se aprende la regla del comercio. (C-F3) Antes pregunta a la Bandeja nueva, si está (fn_bandeja_freno_c8): lo de un prestamista no entra por aquí como un gasto, algo personal o un pago por trabajo (MX008).';
 
 -- «ASÍ ES»: aprobar la propuesta con sus propias líneas (con la obra
 -- propuesta, si la trae: 7b). Si Edgar manda p_proyecto_id, su obra manda:

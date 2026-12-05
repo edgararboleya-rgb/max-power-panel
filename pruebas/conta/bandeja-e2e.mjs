@@ -564,6 +564,19 @@ let dZelle = null;
      && /^El banco dice que este dinero va a Zzlend, un prestamista: es la cuota de un préstamo/.test(a.por_que ?? '')
      && a.sugerido === undefined && /INTERESES/.test(a.ejemplo ?? '')
      && nAsientos() === a0 && estadoMov(N.cuota) === 'pendiente' && mem === '0', { r, a, mem });
+  // (C-F3, 5-dic) EL BOTÓN DE ANTES, por la función de borde de verdad: «Según la IA · ✓ Así es» (aprobar) y «Según yo» (clasificar, con
+  // su motivo escrito) sobre esa misma cuota, con una propuesta pendiente de la IA de antes que la manda entera a «Intereses»
+  const prop = q(`insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+                  values (${lit(N.cuota)}, 'edgar', '{"lineas": [{"cuenta": "7100"}], "motivo": "e2e: intereses de un préstamo", "confianza": 0.9}', 'pendiente') returning id`).split('\n')[0];
+  const reglas0 = q('select count(*) from contador_reglas');
+  const v1 = await llamar({ accion: 'aprobar', propuesta: prop, recordar: true }, { jwt: D2 });
+  const v2 = await llamar({ accion: 'clasificar', movimiento: N.cuota, lineas: [{ cuenta: '3200' }], motivo: 'es mío, de verdad', recordar: true }, { jwt: D2 });
+  const propEstado = q(`select estado from contador_propuestas where id = ${lit(prop)}`);
+  ok('B17-44 (C-F3) EL BOTÓN DE ANTES NO REGISTRA LA CUOTA DE UN PRESTAMISTA: «Según la IA · ✓ Así es» y «Según yo» (con su motivo) por la función de borde contestan 409 MX008 con el texto en llano de la base (es la cuota de un préstamo; se contesta en su tarjeta nueva de la Bandeja), nada entra al libro, el movimiento y la propuesta siguen pendientes y la IA de antes no aprende ninguna regla',
+     v1.estado === 409 && v1.j?.ok === false && v1.j.codigo === 'MX008' && v2.estado === 409 && v2.j?.codigo === 'MX008'
+     && [v1, v2].every((v) => /^El banco dice que este dinero va a Zzlend, un prestamista: es la cuota de un préstamo/.test(v.j?.error ?? '') && /Se contesta en la tarjeta nueva de ese movimiento, en la Bandeja/.test(v.j.error))
+     && nAsientos() === a0 && estadoMov(N.cuota) === 'pendiente' && propEstado === 'pendiente' && q('select count(*) from contador_reglas') === reglas0, { v1, v2, propEstado });
+  q(`update contador_propuestas set estado = 'rechazada', motivo_edgar = 'e2e: se cierra', aprobado_el = now() where id = ${lit(prop)}`);
 }
 {
   // (b) LA MÁSCARA (3): los teléfonos y las cuentas que todavía pasaban, en lo que escribe el banco (descripción y nota) y en la frase

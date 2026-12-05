@@ -14,7 +14,7 @@
 #
 # <plantilla>: una base del banco con la cadena ya pegada (c1 … c16; la de
 # la casa, g16a con las capas del árbol encima). Se CLONA (la plantilla no
-# se toca) y a la copia se le pega c17-bandeja.sql, la semilla de la fase
+# se toca) y a la copia se le pega c8-contador.sql (5-dic) y c17-bandeja.sql, la semilla de la fase
 # 19 (f19-semilla.sql: una Bandeja con treinta movimientos) y, encima, EL
 # VOLUMEN: cargos de 27 comercios corrientes (uno con 34 cargos, otro con
 # 22…), 80 comercios de un solo cargo, Zelle a personas, depósitos de
@@ -110,7 +110,10 @@ su_psql -d postgres -c "drop database if exists \"$BD\" with (force)" > "$TMP/cl
   && su_psql -d postgres -c "grant create on database \"$BD\" to editor_sql" >> "$TMP/clon.out" 2>&1 \
   || { tail -n 5 "$TMP/clon.out"; echo "FALLÓ la copia (¿alguien está conectado a $PLANTILLA?)" >&2; exit 2; }
 
-echo "== c17-bandeja.sql y la semilla de la fase 19"
+echo "== c8-contador.sql (5-dic, C-F3: trae el candado que c17 mira en su cuadre 45), c17-bandeja.sql y la semilla de la fase 19"
+PGPASSWORD=editor_sql psql -X -q -1 -v ON_ERROR_STOP=1 -h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5432}" -U editor_sql -d "$BD" \
+  -f "$DOCS/c8-contador.sql" > "$TMP/pegado-c8.out" 2>&1 \
+  || { tail -n 12 "$TMP/pegado-c8.out"; echo "FALLÓ el pegado de c8" >&2; exit 2; }
 PGPASSWORD=editor_sql psql -X -q -1 -v ON_ERROR_STOP=1 -h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5432}" -U editor_sql -d "$BD" \
   -f "$DOCS/c17-bandeja.sql" > "$TMP/pegado.out" 2>&1 \
   || { tail -n 12 "$TMP/pegado.out"; echo "FALLÓ el pegado de c17" >&2; exit 2; }

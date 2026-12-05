@@ -867,8 +867,81 @@ publicar la app). `c6`, `c18` y la función `contador` no se tocan.
   con la coma en la 6b). Con la app nueva y la base de antes, la pantalla ya
   lo frena sola.
 
+## El freno del prestamista, también en el botón de antes (C-F3, 5-dic, marca 2026120501)
+
+Lo dejó anotado la revisión de la quinta vuelta («el candado de verdad iría
+en la función `contador` o en c8») y quedó en la lista (`PENDIENTES.md`,
+C-F3). Cambian `c8-contador.sql` (una función; esa capa no tiene marca),
+`c17-bandeja.sql` (la marca sube; son 61 funciones), sus pruebas y, poco, la
+pantalla (`js/conta.js`: hay que publicar la app). `c6`, `c3`, `c18` y la
+función `contador` no se tocan: no hay que volver a desplegarla.
+
+- **Qué pasaba.** El freno de la Bandeja (lo que el banco dice que va a un
+  prestamista es la cuota de un préstamo: no entra como un gasto, algo
+  personal o un pago por trabajo sin leerlo y escribir por qué) vive en
+  `fn_bandeja_hacer`. «Según la IA · ✓ Así es» y «Según yo» no pasan por ahí:
+  van por la función de borde a `fn_contador_clasificar` (c8), que llama a c6
+  siempre con un motivo, y para c6 un motivo escrito es «lo leí y aun así».
+  Desde la quinta vuelta la pantalla no pinta esos botones en un movimiento
+  de un prestamista, pero solo mientras la Bandeja nueva cargue (`sabe`): si
+  su lectura fallaba, la página volvía a las tarjetas de antes, con el botón,
+  y la cuota entraba entera como un gasto de un toque (y c8 aprendía la regla
+  para las siguientes).
+- **Dónde quedó el candado, y por qué ahí.** En la puerta de c8, con el
+  criterio de c17. `fn_contador_clasificar` —el único camino de c8 al libro:
+  por ella pasan «Así es» y «Según yo»— pregunta antes de tocar nada a
+  `fn_bandeja_freno_c8(movimiento, líneas)`, que es de c17 y usa
+  `fn_bandeja_prestamista` (el mismo «es un prestamista» de la Bandeja). Si
+  devuelve un texto, c8 lo lanza como MX008 y no registra nada: ni asiento, ni
+  la propuesta cerrada, ni una regla aprendida. c8 se pega antes que c17 y no
+  depende de ella: la llama por su nombre y solo si existe (sin c17 no hay
+  Bandeja nueva ni lista de prestamistas, y todo sigue como antes). Las otras
+  formas se descartaron: un trigger de c17 en las tablas del banco no vale
+  (c6 quita los triggers ajenos de sus tablas al pegarse, y cuenta los suyos
+  en sus huellas); que c17 reemplazara la función de c8 dejaba dos copias de
+  la misma función y se perdía sin avisar al volver a pegar c8; y llevarlo a
+  c6 obligaba a tocar el banco y su marca, con dos arreglos de c6 por pegar.
+- **Cuándo frena.** Un movimiento PENDIENTE que el banco dice de un
+  prestamista (una línea de crédito o un préstamo dados de alta, o una marca
+  de préstamo; nunca un Zelle), cuando ninguna de las líneas va a una cuenta
+  de deuda (un pasivo). Vale para lo que sale (la cuota, el pago de la línea)
+  y para lo que entra (el desembolso). Si una línea baja la deuda y otra son
+  intereses —lo que puede decir una regla de c8—, no frena. El texto dice si
+  el préstamo está dado de alta o si es la línea, y dónde se contesta.
+- **Cómo se levanta.** Por la puerta de c8, no: su motivo se escribe antes de
+  leer el freno. Se levanta donde siempre, en la tarjeta de la Bandeja nueva
+  (`fn_bandeja_hacer`: enseña el freno, y solo entra con el porqué escrito
+  después, junto a la huella de ese freno). La Bandeja no pasa por c8 para
+  registrar nada: no se frena a sí misma.
+- **El cuadre 45** del control de la Bandeja mira que `fn_contador_clasificar`
+  traiga la llamada. Si alguien pega encima una `c8-contador.sql` anterior al
+  5-dic, el candado se va: el cuadre se pone rojo y dice qué pegar. Por eso
+  una base con la c17 de hoy y la c8 de antes sale en rojo al pegar: las dos
+  van juntas (el arreglo `docs/conta/arreglos/2026-12-05-freno-prestamista.sql`
+  pone las dos).
+- **La pantalla.** Si la lectura de la Bandeja nueva falla, la página pregunta
+  con una llamada ligera (`fn_bandeja_prestamista_quiza`) qué pendientes
+  pueden ser de un prestamista; en esos no pinta ni «Según la IA» ni «Según
+  yo» (dice por qué, y que se contesta cuando cargue la Bandeja) y «Otra
+  cosa…» no ofrece clasificarlo ni pasarlo entre cuentas. Si esa pregunta
+  tampoco contesta, las tarjetas salen como antes y frena la base.
+- **Lo que no cubre** (queda en la lista): «Otra cosa… → clasificarlo a una
+  cuenta» y los botones del banco de la tarjeta de antes llaman derecho a las
+  puertas de c6, que no tienen este freno (c6 no sabe de la lista de
+  prestamistas de c17). Con la Bandeja caída la pantalla ya no ofrece
+  clasificar lo que puede ser de un prestamista, pero eso es la pantalla; el
+  candado en la base pide tocar c6. Y la tarjeta provisional de un movimiento
+  recién llegado sigue pintando la IA de antes hasta que llega su lectura:
+  ahí frena la base.
+
 ## Las pruebas
 
+- (5-dic, C-F3) `c17-pruebas.sql` tiene 87 filas (la 87: el freno en la puerta
+  de la IA de antes; pide la `c8-contador.sql` de ese día) y `c8-pruebas.sql`,
+  39 (la 39: la puerta pregunta, con una función de mentira que se deshace:
+  vale con c17 y sin ella). `bandeja-e2e.mjs` suma la B17-44 (el botón de
+  antes por la función de borde de verdad: 409 MX008). `pantalla.js` suma dos
+  en la escena f19 (la Bandeja caída).
 - `docs/conta/c17-pruebas.sql`: 86 filas (sobre la base limpia, con la semilla
   f19, con mil pendientes y —sexta vuelta— sobre un clon «como producción»:
   con un préstamo del prestamista de verdad dado de alta con descriptor ancho
@@ -985,7 +1058,8 @@ publicar la app). `c6`, `c18` y la función `contador` no se tocan.
   - La cuota de un prestamista sin alta deja su propuesta de la IA de antes
     pendiente y sin pintar; a los 7 días «Qué atender» pide contestarla en
     la Bandeja (alarma 71), donde ya no hay botón para eso.
-  - El freno de la IA de antes en la cuota de un prestamista vive en la
+  - (HECHO el 5-dic, C-F3: ver «El freno del prestamista, también en el botón
+    de antes».) El freno de la IA de antes en la cuota de un prestamista vive en la
     pantalla y cuelga de `sabe`: si la lectura de la Bandeja nueva falla (la
     página lo avisa y vuelve a las tarjetas de antes), si falla el filtro
     previo de prestamistas, o en la tarjeta provisional de un movimiento

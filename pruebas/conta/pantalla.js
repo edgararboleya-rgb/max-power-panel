@@ -3234,7 +3234,7 @@ const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1co
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
 const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null };
 function b19Reset() { B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
-  estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; }
+  estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
 const NO_FN = fn => ({ status: 404, error: { code: 'PGRST202', message: `Could not find the function public.${fn} in the schema cache`, details: null, hint: null } });
@@ -3265,6 +3265,8 @@ function b19Rpc(fn, a) {
     return Array.isArray(p.ids) ? parteDe(b19Leer(), p.ids) : b19Leer();
   }
   if (fn === 'fn_bandeja_facturas') return F19.facturas;
+  // (C-F3) con la Bandeja nueva caída, la pantalla pregunta qué pendientes pueden ser de un prestamista (c17Quiza: {id: true}, o 'falla')
+  if (fn === 'fn_bandeja_prestamista_quiza') return estado.c17Quiza === 'falla' ? { status: 500, error: { code: '57014', message: 'canceling statement due to statement timeout', details: null, hint: null } } : (estado.c17Quiza || {});
   // (cuarta vuelta) un botón de «Lo que dice el banco»: la base dice en llano qué es esa opción (por su huella), antes de registrar nada
   if (fn === 'fn_bandeja_validar' && B19.guion === 'boton_banco' && a.p_accion === 'banco') {
     const t = b19Leer().tarjetas[a.p_movimiento];
@@ -5036,6 +5038,36 @@ async function escenaF19(b, errs) {
           && /el banco dice que este dinero va a un prestamista\. Si de verdad es eso, elígelo arriba, en la lista/.test(menu)
           && (await kq.locator('.ct-ia [data-ia-clasificar]').count()) === 1 && (await kq.locator('[data-bn-sin-ia]').count()) === 0 && (await kq.locator('.ct-otra-menu [data-que]').count()) === 5,
           `${sinIA.slice(0, 120)} · ${menu.slice(0, 200)} · la IA en el comercio: ${await kq.locator('.ct-ia [data-ia-clasificar]').count()} · sus «Otra cosa»: ${await kq.locator('.ct-otra-menu [data-que]').count()}`);
+        // (C-F3, 5-dic) SI LA BANDEJA NUEVA NO CARGA, las tarjetas vuelven a ser las de antes. La base ya frena en la puerta de la IA
+        // (c8 pregunta a c17), y la pantalla no ofrece el botón: pregunta qué pendientes pueden ser de un prestamista
+        const iaFalsa = () => { const s = window.MXP_CONTA._estado;
+          s.ia = { estado: { pendientes_sin_propuesta: 0 }, err: null, rojo: [], bandeja: new Map(), cuentas: [{ codigo: '7100', nombre: 'Intereses', tipo: 'otro_gasto', regla_obra: 'ninguna' }] };
+          document.getElementById('ct-bj-buscar').dispatchEvent(new Event('input', { bubbles: true })); };
+        estado.c17Falla = { fn: 'fn_bandeja_leer', veces: 99 }; estado.c17Quiza = { [car.movimiento_id]: true };
+        let nq = llamadas.length;
+        await ve(q, 'bandeja'); await q.evaluate(iaFalsa); await q.waitForTimeout(150);
+        const franja = await plano(q, '#ct-bn-franja');
+        const cf = await fila(q, car.movimiento_id);
+        const nota = (await cf.locator('[data-bn-caida-prest]').count()) ? (await cf.locator('[data-bn-caida-prest]').first().textContent()).trim() : '(sin la nota)';
+        await cf.locator('[data-otra]').click(); await q.waitForTimeout(150);
+        const menuC = await plano(q, `.ct-mov[data-id="${car.movimiento_id}"] .ct-otra-menu`);
+        const kf = await fila(q, ID.kl1);
+        await kf.locator('[data-otra]').click(); await q.waitForTimeout(150);
+        ok('(C-F3) SI LA BANDEJA NUEVA NO CARGA (su lectura falla y la página vuelve a las tarjetas de antes), EL BOTÓN DE ANTES NO OFRECE REGISTRAR LA CUOTA DE UN PRESTAMISTA: la pantalla pregunta a la base qué pendientes pueden ser de un prestamista (una llamada ligera) y en esos no pinta ni «Según la IA · ✓ Así es» ni «Según yo» (dice por qué, y que se contesta cuando cargue la Bandeja), y «Otra cosa…» no ofrece clasificarlo ni pasarlo entre cuentas. Los demás movimientos siguen con sus opciones de siempre',
+          /no contestaron/.test(franja) && cuantas(nq, 'fn_bandeja_prestamista_quiza') === 1 && (await cf.locator('.ct-ia, [data-ia-asi], [data-ia-clasificar], [data-bn-asi]').count()) === 0
+          && /^Este cargo puede ser la cuota de un préstamo o el pago de una línea de crédito .*aquí no salen ni la propuesta de la IA ni «Según yo».* Se contesta en su tarjeta de la Bandeja, que ahora no cargó: vuelve a abrir la Bandeja en un rato\.$/.test(nota)
+          && (await cf.locator('.ct-otra-menu [data-que="clasificar"], .ct-otra-menu [data-que="transferencia"]').count()) === 0 && (await cf.locator('.ct-otra-menu [data-que]').count()) === 3
+          && /este movimiento puede ser de un prestamista/.test(menuC)
+          && (await kf.locator('.ct-ia [data-ia-clasificar]').count()) === 1 && (await kf.locator('[data-bn-caida-prest]').count()) === 0 && (await kf.locator('.ct-otra-menu [data-que]').count()) === 5,
+          `${franja.slice(0, 80)} · quiza ${cuantas(nq, 'fn_bandeja_prestamista_quiza')} · ${nota.slice(0, 140)} · ${menuC.slice(0, 160)} · la IA en el comercio: ${await kf.locator('.ct-ia [data-ia-clasificar]').count()}`);
+        // (y si tampoco contesta esa pregunta, las tarjetas salen como antes: ahí frena la base, con su texto)
+        estado.c17Quiza = 'falla'; nq = llamadas.length;
+        await ve(q, 'bandeja'); await q.evaluate(iaFalsa); await q.waitForTimeout(150);
+        const cg = await fila(q, car.movimiento_id);
+        ok('(C-F3) …y si esa pregunta tampoco contesta, la tarjeta sale como antes, sin tapar la página (ahí frena la base: la puerta de la IA no registra la cuota de un prestamista)',
+          cuantas(nq, 'fn_bandeja_prestamista_quiza') === 1 && (await q.locator('.ct-rojo').count()) === 0 && (await cg.locator('[data-bn-caida-prest]').count()) === 0 && (await cg.locator('.ct-ia [data-ia-clasificar]').count()) === 1,
+          `quiza ${cuantas(nq, 'fn_bandeja_prestamista_quiza')} · rojo ${await q.locator('.ct-rojo').count()} · la IA: ${await cg.locator('.ct-ia [data-ia-clasificar]').count()}`);
+        estado.c17Falla = null; estado.c17Quiza = null;
         await q.evaluate(() => { window.MXP_CONTA._estado.ia = window.__ia0; });
       }
     }

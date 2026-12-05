@@ -10,7 +10,7 @@
      1. arma <bd> (BORRA la que haya con ese nombre): un clon de la plantilla
         (de fábrica g16a: producción con la lista v305) con las capas del
         árbol que han cambiado desde entonces, en el orden en que las pega
-        Edgar (c3, c6 en dos partes, c10, c15, c16), y encima c17-bandeja.sql,
+        Edgar (c3, c6 en dos partes, c8, c10, c15, c16), y encima c17-bandeja.sql,
         c18-fiscal.sql y f19-semilla.sql (una Bandeja con veinte movimientos
         inventados: comercios, un prestamista, el depósito de un procesador
         de tarjetas, un Zelle, el cajero, cuotas, intereses);
@@ -102,7 +102,8 @@ const SALIDA = path.join(__dirname, 'pantalla-f19.json');
 const ENV = { ...process.env, PGHOST: '127.0.0.1', PGPORT: '5433', PGPASSWORD: 'editor_sql' };
 const DUENO = '00000000-0000-4000-a000-000000000001';
 const huella = f => crypto.createHash('sha1').update(fs.readFileSync(path.join(ROOT, f))).digest('hex').slice(0, 12);
-const CAPAS = ['docs/conta/c3-puentes.sql', 'docs/conta/c6-banco-parte1.sql', 'docs/conta/c6-banco-parte2.sql', 'docs/conta/c10-costo-obra.sql',
+// (5-dic, C-F3: y c8-contador.sql, que desde ese día trae el candado del prestamista que c17 mira en su cuadre 45)
+const CAPAS = ['docs/conta/c3-puentes.sql', 'docs/conta/c6-banco-parte1.sql', 'docs/conta/c6-banco-parte2.sql', 'docs/conta/c8-contador.sql', 'docs/conta/c10-costo-obra.sql',
   'docs/conta/c15-nomina.sql', 'docs/conta/c16-tablero.sql', 'docs/conta/c17-bandeja.sql', 'docs/conta/c18-fiscal.sql'];
 const SEMILLA = 'pruebas/conta/f19-semilla.sql';
 
