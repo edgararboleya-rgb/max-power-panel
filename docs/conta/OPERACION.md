@@ -10,6 +10,16 @@ Cómo facturar, mandar, cobrar y anular, qué mirar el primer día y qué hacer
 si algo falla. El ensayo de diciembre tiene su guía aparte:
 `docs/conta/guia-ensayo-facturacion.md`.
 
+**Para el día a día, vaya directo a estos tres apartados (al final):**
+
+- **§9. El calendario del mes:** qué hacer cada semana, a fin de mes, cada
+  trimestre y a fin de año.
+- **§10. Los problemas típicos:** qué hacer si la Bandeja no carga, si algo
+  sale en rojo, si un pegado se para, si el banco se desconecta, si un recibo
+  no casa, si devuelven un cheque o si una factura salió mal.
+- **§11. Las decisiones pendientes de la portada:** tres cosas que le toca
+  decidir a usted, con nuestra recomendación.
+
 ## 1. Las tres reglas que no se negocian
 
 1. **El libro no se edita ni se borra.** Nunca un `update` ni un `delete` sobre
@@ -126,6 +136,10 @@ Lo que no existe: «reabrir octubre un momento», «borrar y volver a postear»,
 arriba.
 
 ## 6. Lo que se hace cada mes, en orden
+
+(Esta es la lista corta, con el porqué de cada paso. El mismo trabajo,
+repartido por semanas y con el nombre exacto de cada botón, está en el §9:
+cada punto de aquí tiene allí su paso.)
 
 1. Importar el banco hasta el último día del mes (Plaid lo hace solo; una
    tarjeta que corta antes, su actividad reciente en QFX).
@@ -623,3 +637,461 @@ corriéndolos el 9-dic en una copia armada como producción. Lo marcado
 **[Paquete B]** es el punto I7 del plan de C-P3: cuando esté en producción
 hay que quitar de §8.5 los pasos a mano y poner al día el punto 5 del §6.
 El plan B de §8.8 está propuesto, no aprobado.
+
+## 9. El calendario del mes
+
+Para Edgar. Qué hacer y cuándo, con el nombre de cada botón tal como sale en
+la app. Todo está en **Contabilidad**. Los ejemplos son inventados.
+
+Un aviso sobre los nombres: la pestaña que se toca lleva el nombre corto
+(Bancos, Estados, Cierre, WIP, Cédula, Cobros, Subs, Conexiones). Al
+abrirla, el título de la página es el largo, que es el que usamos aquí
+(Bancos y tarjetas, Estados financieros, Cierre del mes, WIP (obra en
+curso), Cédula de corte, Cobros en línea, Subs y 1099, Conexiones y
+seguridad).
+
+La app trabaja sola en dos momentos: el banco manda sus movimientos cada
+mañana, y la ronda revisa los libros cada mañana (§4). Lo suyo es contestar
+lo que la app pregunta y, una vez al mes, cerrar.
+
+### 9.1. Dos o tres veces por semana (10 minutos)
+
+1. Abra **Resumen** y lea **«Qué atender»**. Cada renglón lleva a su página.
+2. Abra **Bandeja**. Cada movimiento del banco es una tarjeta:
+   - si la app propone bien, toque **«Así es»**;
+   - si propone otra cosa, escriba qué es en **«¿Qué es? Dímelo con tus
+     palabras»**, o elija en **«Más opciones»**;
+   - si hay muchos iguales, contéstelos de una vez en **«Decide por grupo»**;
+   - si se equivocó: baje a **«Lo que contestaste estos días»** y toque
+     **«Deshacer»**.
+3. Los recibos: suba la foto de cada compra a su obra. Fuera de
+   Contabilidad, en la obra, abra **«Materiales»**; en la tarjeta «Compras y
+   recibos» toque **«Registrar compra»** y **«Con foto del recibo»**, elija
+   la foto y toque **«Subir recibo»**. El cargo del banco se casa solo con
+   su recibo. Si subió recibos y la Bandeja sigue igual, toque **«Casar otra
+   vez»**, arriba.
+
+Los pagos a quien cobra por horas salen como «Mano de obra · {persona}»: se
+contestan con «Así es», nunca a mano (§6, punto 2).
+
+### 9.2. Una vez por semana (15 minutos)
+
+| Dónde | Qué mirar | Qué hacer |
+|---|---|---|
+| **Bandeja** | Que no quede nada de más de una semana | Contestarlo. Lo que no sepa, déjelo y pregúntenos: es mejor una tarjeta esperando que una mal contestada. |
+| **Bandeja**, arriba | «Llegó el recibo de un cargo que ya habías registrado» | Diga cuál es: **«Es su recibo: cámbialo»** o **«Es otra compra»** (§10.5). |
+| **Bandeja → «Registrado solo»** | Lo que entró solo esta semana | Leerlo. Si algo está mal, **«Deshacer»**. |
+| **Conexiones y seguridad** | Cada banco debe decir **«activa»** | Si dice «con error»: §10.4. |
+| **Cobros en línea** | Si arriba sale **«Hay que mirar esto:»** | Lo que dice cada renglón. |
+| **Facturas** (desde enero de 2027) | Avisos arriba: «… sin su PDF», «… sin mandar» | Terminarlas (§8.4). |
+| **Nómina** (desde enero de 2027), cada vez que Gusto paga | La nómina nueva | En la tarjeta «Subir el «Payroll journal» de Gusto», toque **«Elegir el archivo (CSV)»**. Abra la nómina y toque **«Postear»** (lo confirma con **«Sí, postearla»**). Después, en **«Cargos de Gusto»**, casar cada cargo del banco con su nómina. Pide el código del teléfono. |
+
+### 9.3. A fin de mes (del día 1 al 5 del mes siguiente, una hora)
+
+En este orden. Cada paso deja listo el siguiente.
+
+1. **El banco, completo.** En **Bancos y tarjetas**, cada cuenta debe tener
+   movimientos hasta el último día del mes. Si una no llega (una tarjeta que
+   corta a mitad de mes, o un banco desconectado), baje su archivo del banco
+   y súbalo con **«Importar un estado de cuenta»** y **«Subir y casar»**.
+   El archivo tiene que ser QFX, OFX o QBO (el banco lo llama «Quicken» o
+   «QuickBooks»). Un PDF o un CSV no sirve.
+2. **La Bandeja, en cero** para ese mes. Nada del mes sin contestar.
+3. **Conciliar.** En **Conciliar**, por cada cuenta: elija la cuenta, ponga
+   la «Fecha de corte» (el último día del mes) y el «Saldo final del
+   statement» tal como lo dice el banco, y toque **«Calcular»**.
+   - Si cuadra, sale **«Confirmar la conciliación»**: tóquelo.
+   - Si no cuadra, la página dice qué sobra o qué falta. Lo que está «En el
+     banco y no en libros» se arregla con **«Resolverlos en la bandeja»**. No
+     cambie el saldo para que cuadre.
+4. **La nómina del mes** (desde enero de 2027): todas posteadas y con sus
+   cargos casados. Después, en Nómina → **«Ajustes»**, toque **«Repartir a
+   las obras»**.
+5. **WIP** (obras de precio fijo). En **WIP (obra en curso)**, revise el
+   costo total estimado de cada obra; la que no toca este mes, **«Dejarla
+   fuera este mes»** (en algunas obras el botón dice «Dejarla fuera este mes
+   (con su nota)»). La app le pide una nota: escriba por qué. Después toque **«Postear el ajuste de WIP»**. Si cambia
+   algo de una obra después, el botón pasa a decir **«Volver a postear el
+   ajuste»**: tóquelo otra vez.
+6. **Depreciación**, si hay activos. En **Cierre del mes → «Activos fijos»**,
+   toque **«Depreciar {mes}»** (por ejemplo, «Depreciar octubre 2026»).
+7. **Facturas cobradas.** Las facturas que la lista del cierre avisa como
+   cobradas en el libro y sin marcar en su obra, márquelas usted: fuera de
+   Contabilidad, en la obra, **«Marcar cobrada»**. Hoy nada las marca solas
+   (§6, punto 5). Solo avisa: no detiene el cierre.
+8. **Subs y 1099.** En **Subs y 1099**: a cada pago «sin nombre», diga de
+   quién es; de lo «sin clasificar», diga si fue un servicio o no; y tenga
+   al día el COI de quien trabajó ese mes (§6, punto 6). Hágalo cada mes:
+   en enero, con el año entero junto, cuesta mucho más. Solo avisa: no
+   detiene el cierre.
+9. **Cédula de corte.** En **Cédula de corte**, lo que salga «no cuadra» o
+   sin auxiliar se explica ahí mismo. Solo avisa: no detiene el cierre.
+10. **Cerrar.** En **Cierre del mes → «El cierre»**:
+    - toque **«Volver a revisar»**;
+    - la tarjeta «… lo que detiene el cierre» debe decir **«nada»**, en
+      verde. Si lista algo, cada renglón dice dónde se arregla (§4);
+    - toque el botón rojo **«Cerrar octubre 2026»** (con el mes que toque);
+    - escriba la frase que pide, en mayúsculas: `CERRAR OCTUBRE 2026`;
+    - toque **«Cerrar octubre 2026 para siempre»**.
+
+    Cerrar pide el código del teléfono y no se deshace (§5).
+11. **El paquete del mes para el contador.** Al cerrar, la app guarda sola el
+    mayor, la balanza y los estados. En el mismo apartado toque
+    **«Descargar el cierre»** y, si quiere el PDF, **«Imprimir los estados
+    (PDF)»**. Guarde los archivos y mándeselos al contador desde su correo.
+    (La app todavía no los manda sola por correo.) Si en vez de «Descargar
+    el cierre» sale **«Volver a exportar»**, el guardado no terminó:
+    tóquelo.
+12. Mientras dure la comparación con QuickBooks: **Estados financieros →
+    «Contra QuickBooks»**.
+
+Un mes no cerrado no es una urgencia: se puede cerrar el día 10. Lo que no
+se debe hacer es cerrar con algo sin entender.
+
+### 9.4. Cada trimestre
+
+- **Nómina → «941 · 940 · RT-6»**: teclee lo que presentó Gusto
+  (**«Teclearla»**) y compare con el libro.
+- **Cierre del mes → «Reserva»**: mire la reserva de impuestos. Cuando pague
+  un estimado, **«Marcar un pago como estimado»**.
+- **Cierre del mes → «DR-15»**: lo que toca declarar de use tax.
+
+### 9.5. A fin de año, para el contador
+
+1. Cierre diciembre como cualquier mes (§9.3).
+2. **Estados financieros → «Para el contador»**: elija el año y el
+   formulario de la empresa. Si el contador ya dijo cuál es, marque «El
+   contador ya confirmó este formulario».
+   - Si sale en rojo **«Algo de este paquete no cuadra»**, no lo mande:
+     avísenos.
+   - Si sale **«Este paquete NO es el año entero.»** (pasa con 2026: la app
+     empieza en octubre), el contador necesita también lo de QuickBooks.
+3. Descargue las tres cosas y mándeselas: **«Imprimir o guardar como PDF»**,
+   **«Descargar la balanza con sus líneas (CSV)»** y **«Descargar el resumen
+   por línea (CSV)»**.
+4. **Subs y 1099 → «1099»**: la hoja del 1099, con cada pago ya dicho de
+   quién es. Si lo hizo cada mes (§9.3, paso 8), aquí solo queda revisarla.
+
+## 10. Los problemas típicos
+
+Para Edgar. De cada cosa: qué se ve, qué hacer y qué **no** hacer. Los
+mensajes van como salen en la app.
+
+La regla para todos: **si no entiende un rojo, no toque nada, copie el
+mensaje y avísenos.** Ninguna de estas cosas pierde datos por esperar un día.
+
+### 10.1. La Bandeja no carga
+
+| Qué se ve | Qué quiere decir | Qué hacer |
+|---|---|---|
+| Tarjeta roja **«Sin señal»** | No hay internet. La contabilidad no guarda nada en el teléfono. | Cuando vuelva la señal, **«Reintentar»** (o espere: lo reintenta sola). |
+| Tarjeta roja **«La base no contestó bien»**, con un mensaje | La base tardó o falló esa vez. | Toque **«Reintentar»**. Si sigue igual, salga de Contabilidad y vuelva a entrar. Si sigue a los 10 minutos, copie el mensaje y avísenos. |
+| Tarjeta roja **«El control del banco no cuadra»**, con una tabla (Vista, Trajo, Debía, Detalle) | Un control está en rojo y la página no pinta nada a propósito. | §10.2. |
+| Franja amarilla **«Las recomendaciones de la Bandeja («Así es», «Dímelo» y lo que entra solo) no contestaron: …»** | La parte nueva de la Bandeja falló; los movimientos salen con sus opciones de siempre. | Puede seguir con esas opciones, o esperar y abrir la Bandeja más tarde. Si dura todo el día, avísenos. |
+| **«No pude terminar de mirar … movimientos»** | Hay muchos pendientes y no dio tiempo. | Nada: se contestan igual con «Dímelo» o «Más opciones», y al abrir la Bandeja otra vez lo reintenta. |
+| **«No pude poner la Bandeja al día (lo que contestaste sí se guardó).»** | Su respuesta quedó guardada; falló volver a leer la lista. | Si dice «Lo intento otra vez en un momento», espere. Si no, toque **«Casar otra vez»**, arriba. No conteste lo mismo otra vez. |
+| Aviso amarillo **«Primero activa el código del teléfono (Conexiones y seguridad) y entra con él: «Así es» y «Dímelo» lo piden. Mientras tanto, «Más opciones» sigue aquí abajo.»** | «Así es» y «Dímelo» piden el código del teléfono, y usted entró sin él o todavía no lo tiene activado. | Si ya lo tiene activado: salga y entre otra vez con el código. Si no: actívelo en **Conexiones y seguridad** y entre con él. No cuente con «Más opciones» mientras tanto: sin el código, su lista «Elige de la lista qué es» y el «Así es» de los botones de «Lo que dice el banco» también salen apagados, así que casi no deja registrar nada. No es otro fallo: es el mismo código que falta. |
+| Un título **«Falta … en la base»** (en otra página) | Esa parte todavía no está puesta en la base. | **«Reintentar»**; si sigue, avísenos. No es un error suyo. |
+
+Lo que no se hace: registrar a mano en otro lado lo que la Bandeja no deja
+contestar. Espera sin problema.
+
+### 10.2. Un control en rojo
+
+Cada página revisa sus números antes de pintarlos. Si algo no cuadra, **la
+página no enseña cifras**: es a propósito, porque pintar una cifra dudosa
+sería peor. El título dice de qué es:
+
+- «El control del banco no cuadra» (Resumen, Bancos, Bandeja, Conciliar)
+- «El control de los estados no cuadra» (Estados financieros)
+- «El costo por obra no cuadra», «El WIP no cuadra»
+- «La facturación no cuadra» (§8.8), «Los cobros en línea no cuadran»
+- «La nómina no cuadra» (con su botón **«Volver a mirar»**)
+- «La cédula no cuadra», «Los subs no cuadran», «La IA contable no cuadra»
+
+Qué hacer:
+
+1. Lea el **Detalle** de la tarjeta: casi siempre dice qué pasó y dónde.
+2. Si el detalle manda a algo de todos los días (un cargo sin clasificar, un
+   recibo que llegó tarde, una cuenta sin conciliar), hágalo en su página.
+3. Si no lo entiende, o habla de «libro», de «cadena» o de un mes cerrado:
+   **no toque nada** y avísenos con una foto de la tarjeta (§4).
+4. Mientras esté en rojo, el mes no se cierra. Es lo esperado.
+
+Hay un rojo que es normal y se arregla solo al contestar: el del recibo que
+llegó después de registrar su cargo. Sale dentro de la Bandeja con sus dos
+botones (§10.5) y no tapa la página.
+
+Lo que no se hace nunca: cambiar un número para que el control se ponga
+verde (§1, regla 3).
+
+### 10.3. Un pegado en el SQL Editor se para con MX000
+
+Cuando le pedimos pegar un archivo en el SQL Editor de Supabase, el archivo
+comprueba primero que todo esté como espera. Si algo no lo está, **se para
+solo** con un error que nombra `MX000` y una frase en español.
+
+- **No quedó nada a medias.** Un archivo que se para con MX000 no cambió
+  nada. No hay que deshacer nada.
+- Lea la frase. Lo más frecuente es que pida pegar antes otro archivo, o que
+  diga que ese arreglo ya no hace falta.
+- Si pide otro archivo y lo tiene en la lista que le mandamos, péguelo y
+  después repita este.
+- Si no, copie el mensaje entero y mándenoslo. **No** cambie nada dentro del
+  archivo, no lo pegue por trozos y no lo repita una y otra vez.
+
+Cuando un pegado sale bien, contesta con filas que empiezan por «ok: …».
+Compárelas con las que le mandamos: si falta una o dice otra cosa, avísenos
+antes de seguir con el siguiente archivo.
+
+Otra cosa distinta: con un archivo muy grande, el editor a veces enseña un
+**error de red** aunque la base siga trabajando. No cierre la pestaña ni
+cambie de ventana, espere unos minutos y avísenos antes de pegarlo otra vez.
+
+### 10.4. Plaid desconectado (el banco no manda movimientos)
+
+Cómo se nota: en Resumen → «Qué atender» sale **«{Banco} (Plaid) pide
+volver a conectar.»**, o en Bancos y tarjetas una cuenta lleva días sin
+movimientos nuevos.
+
+1. Entre con el código del teléfono.
+2. Abra **Conexiones y seguridad** y busque «Conexión automática con el
+   banco (Plaid)». El banco con problema dice **«con error»** y debajo
+   «Error: …».
+3. Toque **«Volver a conectar»**. Se abre la ventana segura de Plaid: entre
+   con el usuario y la clave **del banco**. La app nunca los ve.
+4. Toque **«Sincronizar ahora»**.
+   - Debe ver «Sincronizado: … movimientos nuevos» o «Sincronizado: nada
+     nuevo en el banco».
+5. Si junto al banco dice **«… sin fijar»**: elija a qué cuenta va cada
+   cuenta del banco. Hasta fijarlas todas no se sincroniza nada.
+
+Si no se deja reconectar hoy, no pasa nada: baje el archivo de movimientos
+desde la página del banco y súbalo en **Bancos y tarjetas → «Importar un
+estado de cuenta» → «Subir y casar»**. Bájelo en formato QFX, OFX o QBO
+(«Quicken» o «QuickBooks»); un PDF o un CSV no sirve.
+
+Cuando Plaid vuelva, lo que ya entró por archivo **no se cuenta dos veces**,
+pero puede que la app le pregunte:
+
+- Si el banco lo describe igual que el archivo, la app lo reconoce sola. Al
+  sincronizar lo dice: «… ya estaba(n)».
+- Si lo describe distinto (pasa a menudo), entra en la Bandeja con el
+  aviso «Se parece al del {día} «…»». Al sincronizar lo dice: «… posible(s) duplicado(s)». La tarjeta pide: «Se
+  parece a otro movimiento que ya está. Dime primero si es el mismo o es
+  otro: está en «Más opciones».»
+  Para contestar, abra **«Más opciones»** en esa tarjeta. Abajo, en **«Lo
+  que dice el banco»**, hay dos botones:
+  - Es el mismo que subió por archivo (lo normal aquí): toque el botón que
+    empieza por **«Es el mismo (no entra)»**. La app se lo repite en llano:
+    «Es el mismo movimiento que ya entró por otro lado: este no cuenta.»
+  - De verdad son dos (dos compras iguales esos días): toque **«Es otro
+    movimiento»**. La app contesta: «Es otro movimiento, distinto del que ya
+    estaba: los dos cuentan.»
+  - Si la frase dice lo que usted quiere, toque **«Así es»**. Sin ese
+    toque no se registra nada. Si se equivocó de botón, **«Cancelar»**.
+    (Si la app pide un motivo, escríbalo en una frase.)
+- **No** lo registre como un gasto nuevo ni diga que es otro «para quitarlo
+  de la Bandeja»: el gasto quedaría dos veces. Si duda, compare con el
+  estado de cuenta del banco: si ahí sale una sola vez, es el mismo.
+
+Lo que no se hace: tocar **«Desconectar»** para «empezar de cero». Avísenos
+antes.
+
+### 10.5. Un recibo que no casa
+
+**a) Hay un cargo en la Bandeja y no tiene recibo.** La tarjeta dice:
+«¿Tienes la foto del recibo de esta compra? Súbela a su obra y este cargo
+se casa solo con ella.»
+
+1. Suba la foto a su obra: en la obra, **«Materiales»** → **«Registrar
+   compra»** → **«Con foto del recibo»** → **«Subir recibo»** (§9.1).
+2. Vuelva a la Bandeja y toque **«Casar otra vez»**.
+
+**b) Subió el recibo y el cargo sigue sin casar.** Casi siempre es que el
+monto o la fecha no son los del banco (una propina, dos tickets en un solo
+cargo, un recibo leído con un número mal).
+
+1. Mire el recibo en su obra («Materiales»). Si el monto se leyó mal,
+   corríjalo ahí con el lápiz del recibo («Corregir total, proveedor o
+   descripción») y, en la Bandeja, toque «Casar otra vez».
+2. Si el recibo está bien y aun así no casa, dígalo en la tarjeta del cargo
+   con **«¿Qué es? Dímelo con tus palabras»**. Por ejemplo: «es el recibo de
+   ZZ Supply del martes, con propina».
+3. **No** registre el cargo como un gasto nuevo «para salir del paso»: el
+   gasto quedaría dos veces.
+
+**c) Registró el cargo y el recibo llegó después.** Arriba de la Bandeja
+sale **«Llegó el recibo de un cargo que ya habías registrado»**, con la
+nota «Hasta que digas cuál de las dos cosas es, ese gasto está dos veces en
+el libro.»
+
+- Si es el recibo de ese cargo: **«Es su recibo: cámbialo»**.
+- Si es otra compra del mismo monto: escriba el porqué y toque **«Es otra
+  compra»**.
+
+Mientras no conteste, el control del banco lo dice en rojo («ningún ticket
+después de clasificar»). Es lo esperado y se quita al contestar.
+
+### 10.6. Un cheque devuelto
+
+Cómo se nota: el banco trae una salida por el monto de un cheque que usted
+ya había depositado. En la Bandeja, su tarjeta dice: «Parece un cheque que
+el banco devolvió: se devuelve su cobro (en «Más opciones») y la factura
+vuelve a quedar por cobrar. No es un gasto.»
+
+1. En esa tarjeta, toque **«Más opciones»**. Abajo, en **«Lo que dice el
+   banco»**, toque el botón del cheque. Empieza de una de estas dos
+   maneras:
+   - **«Devolver el cobro del {día} por {monto}…»** (lo normal), o
+   - **«Rebotó el cheque de la factura #…»**.
+
+   Si hay varios botones «Devolver el cobro del…», elija el del día y el
+   monto del depósito que rebotó.
+2. Al tocarlo todavía no se registra nada. La app le repite en llano lo que
+   va a hacer, con una de estas frases:
+   - «Es un cheque que el banco devolvió: se deshace el cobro del {día} por
+     {monto} y la factura vuelve a quedar por cobrar.»
+   - o, si la factura es de QuickBooks y se cobró antes de octubre de 2026:
+     «Es un cheque devuelto de la factura #…: vuelve a quedar por cobrar
+     ($…).»
+
+   Las dos hacen lo mismo para usted: la factura vuelve a quedar por
+   cobrar. Si es eso, toque **«Así es»**. Si no, **«Cancelar»**.
+   - Si «Así es» sale apagado, entró sin el código del teléfono: salga y
+     entre con él (§10.1).
+   - Si en «Lo que dice el banco» no hay ningún botón que empiece por
+     «Devolver el cobro» o «Rebotó el cheque», no elija otro: avísenos.
+3. **No** lo clasifique como un gasto. El dinero no se gastó: se lo siguen
+   debiendo.
+4. Si el banco cobra una comisión por la devolución, llega como otro cargo
+   aparte. Ese sí es un gasto del banco.
+5. **Avísenos ese día.** El libro queda bien, pero en Proyectos la factura
+   sigue marcada como cobrada y hoy no hay botón para desmarcarla. La
+   dejamos nosotros igual que el libro.
+6. Avísele al cliente. Cuando pague otra vez, el depósito llega a la
+   Bandeja como un cobro nuevo de esa factura: «Así es».
+
+### 10.7. Una factura mal emitida
+
+Una factura emitida no se edita ni se borra. Se anula y se hace otra:
+
+1. Abra la factura y toque **«Anular con nota de crédito»**, escriba por
+   qué y toque **«Anular»**.
+2. Si sale «Su enlace de pago sigue activo en Stripe…», toque
+   **«Desactivar el enlace»**.
+3. Avísele al cliente: el PDF que ya tiene no dice que está anulada.
+4. Haga la buena desde cero. Lleva número nuevo.
+
+Si todavía era un borrador, no hay nada que anular: **«Tirar el borrador»**.
+Todos los casos (la que ya tiene un cobro, la que tiene un pago en camino,
+la hecha en QuickBooks) están en el §8.6.
+
+### 10.8. Otros casos, en una línea
+
+| Qué pasa | Qué hacer |
+|---|---|
+| Contestó mal un movimiento en la Bandeja | «Lo que contestaste estos días» → **«Deshacer»**, y contéstelo bien. |
+| Confirmó una conciliación y estaba mal | En Conciliar, ábrala y toque **«Reabrir (con su motivo)»**. |
+| Posteó el WIP y después cambió algo de una obra | **«Volver a postear el ajuste»**. |
+| Cerró el mes y apareció un papel de ese mes | Nada a mano: entra solo en el mes abierto (§5). |
+| Cerró el mes y un asiento estaba mal | No se reabre. Avísenos: se corrige con un reverso en el mes abierto (§5). |
+| Al cerrar, el guardado falló («Sin señal: no se exportó nada…») | El mes sí quedó cerrado. Con señal, **«Volver a exportar»**. |
+| La app pide el código del teléfono y no lo tiene a mano | Sin él no se cierra, no se factura y no se conectan bancos. Si perdió el teléfono, avísenos (§7). |
+| Algo «entró solo» y no debía | Bandeja → «Registrado solo» → **«Deshacer»**. Ahí mismo decide si lo de ese comercio deja de entrar solo. |
+| «Dímelo» dice «La IA está apagada…» o «La IA llegó a su tope de gasto de este mes…» | Elija usted en «Más opciones». El tope se mira en Conexiones y seguridad. |
+
+## 11. Decisiones pendientes de la portada
+
+Para Edgar. La portada es **Contabilidad → Resumen**. Hay tres cosas que
+hoy funcionan con un valor «de fábrica» y que le toca confirmar a usted.
+**Ninguna frena nada ni cambia el libro:** solo cambian lo que la portada
+enseña. Los estados financieros dicen lo mismo decida lo que decida.
+
+### 11.1. ¿Se ve el dinero de la nómina sin el código del teléfono?
+
+*En llano.* Quien entra a Contabilidad sin el código del teléfono, ¿puede
+ver en la portada cuánto costó la nómina?
+
+- **Hoy («libro», de fábrica):** sí ve los totales (lo que costó cada mes,
+  lo que se debe). Lo de cada nómina **nunca** se ve sin el código, con
+  ninguna de las dos opciones.
+- **La otra («codigo»):** sin el código, la tarjeta de la nómina y la de
+  gastos no escriben ese dinero; dicen «con el código del teléfono».
+
+*Recomendación:* dejarlo en **«libro»**. Esconderlo en la portada no lo
+protege de verdad, porque el mismo total sigue a la vista en Estados
+financieros. Lo que de verdad protege es tener activo el código del
+teléfono en su cuenta: con él activo, quien entra sin el código no ve nada
+de Contabilidad.
+
+*Si no se decide:* se queda en «libro». Nada se rompe. Si un día prefiere
+«codigo», nos avisa: es cambiar una palabra y pegar un archivo.
+
+### 11.2. Los términos de las facturas: ¿a cuántos días vencen?
+
+*En llano.* La portada ordena lo que le deben por lo vencido que está
+(corriente, 1–30 días, 31–60…). Para las facturas viejas de QuickBooks la
+app no sabe a cuántos días las daba usted, así que usa el número de
+**Facturas → Ajustes → «Días para pagar (0 = Due on receipt)»**. Hoy es 0:
+toda factura cuenta como vencida desde el día siguiente.
+
+Ojo: ese mismo número es el que pone la fecha de vencimiento en las
+facturas nuevas que salgan de la app.
+
+*Recomendación:* ponga ahí lo que de verdad dicen sus contratos. Si cobra
+al entregar la factura, deje el 0. Si da 15 o 30 días, ponga 15 o 30: lo
+vencido de la portada se acomoda solo. Hágalo **antes de la primera factura
+de enero**, y en el mismo sitio revise el texto de «Términos (opcional, en
+inglés)», que es lo que el cliente lee en la factura. En el ensayo de
+diciembre se deja en 0, como dice su guía
+(`docs/conta/guia-ensayo-facturacion.md`): esto se decide después del
+ensayo y antes de la primera factura de verdad.
+
+*Si no se decide:* se queda en 0. La portada enseñará como «vencido» dinero
+que quizá todavía está en plazo, y las facturas nuevas dirán «Due on
+receipt». No pasa nada grave, pero el cliente lee esa fecha.
+
+### 11.3. La regla del WIP en ventas (para hablar con el contador)
+
+*En llano.* El WIP es el ajuste de fin de mes de las obras de precio fijo:
+corrige el ingreso para que cuente lo trabajado y no lo facturado. Se
+postea el último día y se deshace solo el día 1. La pregunta es cómo lo
+enseña la portada:
+
+- **Hoy:** «Ventas» enseña lo facturado, **sin** el ajuste del WIP (el
+  ajuste va al lado, dicho). «Resultados» sigue el libro, salvo ese
+  «deshacer» del día 1 mientras el mes nuevo no tiene su propio ajuste: lo
+  enseña aparte, para que el mes no empiece con una cifra rara.
+- **Las otras:** todo el WIP dentro de las cifras, o todo aparte.
+
+*Recomendación:* dejarlo como está y enseñárselo al contador cuando reciba
+el primer paquete. Es la forma que menos confunde mes a mes. Si él prefiere
+otra, se cambia en un solo sitio.
+
+*Si no se decide:* sigue como hoy. Los estados financieros y el paquete del
+contador no cambian con esta regla; solo cambia cómo se lee la portada.
+
+*Para nosotros.* Los botones y mensajes de los §9 y §10 se comprobaron el
+9-dic-2026 en el código de la pantalla de Contabilidad y de la ficha (base
+34d3ab6). En «Más opciones → Lo que dice el banco» hay dos textos
+distintos: el del **botón** es el de c6 (`v_banco_bandeja.opciones`, pasado
+por `bnOpcionLlana`): «Devolver el cobro del…», «Rebotó el cheque de la
+factura #…», «Es el mismo (no entra)», «Es otro movimiento»; el de la
+**confirmación** (la caja con «Así es» y «Cancelar», que sale tras
+`fn_bandeja_validar`) es el de c17 (`fn_bandeja_opcion_texto`: el cheque
+devuelto tiene dos frases, la de `fn_banco_devolver` —lo normal— y la de
+`fn_banco_clasificar` con `factura_id` —factura de QuickBooks cobrada antes
+del corte—; el posible duplicado, las dos de `fn_banco_duplicado`). Sin el
+código del teléfono, ese «Así es» y la lista de «Más opciones» salen
+apagados.
+Lo de Plaid y el archivo (§10.4) sigue las reglas 2 y 3 de la importación en
+c6: repetido solo con la misma fecha, monto y descripción; si no, «posible
+duplicado» y espera la respuesta. La foto del recibo se sube en la pantalla
+«Materiales» de la ficha (no en «Gastos», que solo lista). Las tres decisiones salen de la
+cabecera de `c16-tablero.sql` («▶ PARA DECIDIR» y
+`fn_tablero_nomina_criterio()`) y de `docs/conta/fases/tablero-c16.md`; la
+cuarta de esa lista (cómo proyectar lo vencido) no está en PENDIENTES
+«C-P27» y no se trae aquí. El hueco del cheque devuelto en Proyectos
+(§10.6, paso 5) es el anotado en `f19-bandeja.md` (quinta vuelta): cuando se
+arregle, se quita ese paso.
