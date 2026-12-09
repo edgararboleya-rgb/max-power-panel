@@ -310,7 +310,8 @@ for s in c4 c6; do
   echo "     $s-pruebas: $(grep '^PRUEBAS' "$TMP/p7-$s.out")"
   grep '^FALLA \|ERROR' "$TMP/p7-$s.out" | head -n 8
 done
-revisa "c4-pruebas.sql: 113 filas, ninguna falla; la 25 («toda cifra baja a su asiento y a su papel»), en verde con la nómina" "113|0|ok" \
+# (9-dic, C-F27: 114 filas, con la 114, un monto con un espacio dentro no se lee.)
+revisa "c4-pruebas.sql: 114 filas, ninguna falla; la 25 («toda cifra baja a su asiento y a su papel»), en verde con la nómina" "114|0|ok" \
   "$(sed -n 's/^PRUEBAS total=\([0-9]*\) .* fallan=\([0-9]*\) .*/\1|\2/p' "$TMP/p7-c4.out")|$(sed -n 's/^LA 25 \([a-zA-Z]*\) .*/\1/p' "$TMP/p7-c4.out")"
 # (14-nov, Fase 11c: 169 filas, con la 168 y la 169 de «GUSTO» como palabra entera; 28-nov, C-F23: 170, con la 170, el
 # saldo escrito con un espacio o con coma decimal; 3-dic, C-F25: 172, con la 171, la tasa de un préstamo escrita con un

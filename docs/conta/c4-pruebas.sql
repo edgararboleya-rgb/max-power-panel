@@ -73,6 +73,10 @@
 -- la 39 le da fondos al banco antes de medir (la nómina de octubre lo
 -- dejaba en rojo y su sobregiro se movía con la prueba).
 --
+-- C-F27 (9-dic; c4-estados.sql con la marca 2026120901): la 114, un monto
+-- con un espacio dentro no se lee (fn_estados_monto, por la balanza de
+-- QuickBooks y por fn_diferencia_anotar). Con el c4 anterior sale en rojo.
+--
 -- CUÁNDO: recién pegado c4-estados.sql y ANTES de postear la apertura de
 -- verdad. Con la apertura ya en el libro (o la apertura cerrada), las
 -- pruebas que postean una apertura de prueba (29 a 36, 50, 51, 53, 56, 61,
@@ -7346,6 +7350,175 @@ begin
   end;
   insert into _pruebas values (113, 'lo que c6 selló no se relee en cada pantalla; la cadena sigue', v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- =====================================================================
+-- C-F27 (9-dic; pide c4 con la marca 2026120901): la 114. Falla con la
+-- versión anterior de c4-estados.sql.
+-- =====================================================================
+
+-- 114. UN MONTO CON UN ESPACIO DENTRO NO SE LEE: fn_estados_monto, que lee
+--      cada monto de la balanza de QuickBooks (debe, haber, saldo,
+--      retención) y el de fn_diferencia_anotar, quitaba todos los espacios
+--      de dentro: «6 50» entraba como 650.00, «25 000.00» como 25000.00 y
+--      «(1 234.56)» como -1234.56. Ahora lee como fn_banco_saldo_texto
+--      (c6): la tabla de lo que se lee (comas de miles, el menos, el
+--      paréntesis, el «$», los blancos de los extremos —también los
+--      raros— y los pegados al «$» o al paréntesis, un número JSON) y la
+--      de lo que no, con lo que dice (un blanco dentro —también uno que no
+--      se ve—, una coma que no es de miles, lo que no es un número, un
+--      signo dentro del paréntesis). Y por sus dos puertas: anotar una
+--      diferencia de «6 50» y cargar una balanza con «25 000.00» en el
+--      debe o «(1 234.56)» en el saldo paran con MX005 y no dejan nada.
+--      Lo mismo la balanza de apertura (fn_apertura_balanza_cargar), en
+--      el debe y en la retención. Los blancos raros van con chr(): los
+--      de U+2028, U+2029, U+3000 y U+FEFF también. Y la función pegada
+--      lleva su clase de blancos escrita por su código, sin ningún
+--      carácter que no se vea (un editor puede quitarlo al pegar).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'lee=23/23 no_lee=24/24 anotar=MX005:espacio/0 balanza=MX005:Fila 1 debe:espacio,MX005:Fila 2 saldo:espacio/0 '
+                || 'apertura=MX005:Fila 1 debe:espacio,MX005:Fila 1 retención:espacio/0 fuente=por_código';
+  v_mes text := nullif(current_setting('mx4.mes', true), '');
+  v_mal text := '';
+  v_si  int := 0;
+  v_no  int := 0;
+  v_ns  int := 0;
+  v_nn  int := 0;
+  v_n   numeric;
+  v_e   text;
+  v_x   text := '';
+  r     record;
+begin
+  if v_mes is null then
+    insert into _pruebas values (114, 'un monto con un espacio dentro no se lee (la balanza de QuickBooks, anotar una diferencia)', v_esp,
+                                 'omitida: falta el mes abierto', null);
+    return;
+  end if;
+  begin
+    -- lo que se lee, y cuánto
+    for r in select * from (values
+        (1, to_jsonb('650'::text), 650.00), (2, to_jsonb('25,000.00'::text), 25000.00), (3, to_jsonb('-1,029.33'::text), -1029.33),
+        (4, to_jsonb('(1,234.56)'::text), -1234.56), (5, to_jsonb('$54,172.37'::text), 54172.37),
+        (6, to_jsonb('($1,234.56)'::text), -1234.56), (7, to_jsonb('-$5'::text), -5.00), (8, to_jsonb('$-5'::text), -5.00),
+        (9, to_jsonb('5$'::text), 5.00), (10, to_jsonb('$ 5'::text), 5.00), (11, to_jsonb(' 100 '::text), 100.00),
+        (12, to_jsonb('( 1,234.56 )'::text), -1234.56), (13, to_jsonb('( $ 12.50 )'::text), -12.50),
+        (14, to_jsonb(E'\t100\n'::text), 100.00), (15, to_jsonb((chr(160) || '25,000.00' || chr(8239))::text), 25000.00),
+        (16, to_jsonb('.5'::text), 0.50), (17, to_jsonb('+7'::text), 7.00), (18, to_jsonb('1.230'::text), 1.23),
+        (19, '1234567.89'::jsonb, 1234567.89), (20, '-12.5'::jsonb, -12.50),
+        (21, to_jsonb((chr(65279) || '5' || chr(8232))::text), 5.00), (22, to_jsonb((chr(12288) || '(12.50)' || chr(8233))::text), -12.50),
+        (23, to_jsonb('- $ 5'::text), -5.00)) as t(k, x, e) order by t.k loop
+      v_ns := v_ns + 1;
+      v_n := null;
+      v_e := null;
+      begin
+        v_n := fn_estados_monto(r.x, 'c4-pruebas');
+      exception when others then v_e := sqlstate;
+      end;
+      if v_n is not distinct from r.e then
+        v_si := v_si + 1;
+      else
+        v_mal := v_mal || format(' [%s: %s→%s]', r.k, r.x #>> '{}', coalesce(v_n::text, v_e, 'nulo'));
+      end if;
+    end loop;
+    -- lo que no se lee, y lo que dice (siempre MX005, con lo escrito)
+    for r in select * from (values
+        (1, '6 50', 'lleva un espacio dentro'), (2, '25 000.00', 'lleva un espacio dentro'),
+        (3, '(1 234.56)', 'lleva un espacio dentro'), (4, '1, 234', 'lleva un espacio dentro'), (5, '- 5', 'lleva un espacio dentro'),
+        (6, '25' || chr(160) || '000.00', 'lleva un espacio dentro'), (7, '6' || chr(8203) || '50', 'lleva un espacio dentro'),
+        (8, E'6\t50', 'lleva un espacio dentro'), (9, '$1 000', 'lleva un espacio dentro'),
+        (10, '6,50', 'lleva una coma que no es de miles; escríbelo con punto: 6.50.'),
+        (11, '1.234,56', 'lleva una coma que no es de miles; escríbelo con punto, como 6.50'),
+        (12, '12,34,567', 'lleva una coma que no es de miles'), (13, 'abc', 'no es un monto.'),
+        (14, '1,234.56 CR', '«1,234.56 CR» no es un monto.'), (15, 'USD 25.00', '«USD 25.00» no es un monto.'),
+        (16, '(-5)', '«(-5)» no es un monto.'), (17, '1$2', '«1$2» no es un monto.'), (18, '$', '«$» no es un monto.'),
+        (19, '1.005', 'trae más de dos decimales'),
+        (20, '25' || chr(8232) || '000.00', 'lleva un espacio dentro'), (21, '6' || chr(65279) || '50', 'lleva un espacio dentro'),
+        (22, '25' || chr(12288) || '000.00', 'lleva un espacio dentro'), (23, '1' || chr(8233) || '0.01', 'lleva un espacio dentro'),
+        (24, '$ - 5', 'lleva un espacio dentro')) as t(k, x, dice) order by t.k loop
+      v_nn := v_nn + 1;
+      v_n := null;
+      v_e := null;
+      begin
+        v_n := fn_estados_monto(to_jsonb(r.x), 'c4-pruebas');
+      exception when sqlstate 'MX005' then v_e := sqlerrm;
+                when others then v_e := sqlstate;
+      end;
+      if v_e is not null and position(r.dice in v_e) > 0 and (r.k = 19 or position('«' || r.x || '»' in v_e) > 0) then
+        v_no := v_no + 1;
+      else
+        v_mal := v_mal || format(' [no %s: %s→%s]', r.k, r.x, coalesce(v_n::text, v_e, 'nulo'));
+      end if;
+    end loop;
+    v_obt := format('lee=%s/%s no_lee=%s/%s', v_si, v_ns, v_no, v_nn);
+    -- por la puerta de las diferencias
+    v_e := null;
+    begin
+      perform fn_diferencia_anotar(v_mes, '6100', '6 50', 'puente', 'c4-pruebas 114: una diferencia con un espacio dentro');
+      v_e := 'entró';
+    exception when sqlstate 'MX005' then
+      v_e := 'MX005:' || case when sqlerrm like 'El monto de la diferencia: «6 50» lleva un espacio dentro%' then 'espacio'
+                              else left(sqlerrm, 60) end;
+    end;
+    v_obt := v_obt || format(' anotar=%s/%s', v_e,
+                             (select count(*) from diferencias d
+                               where d.explicacion = 'c4-pruebas 114: una diferencia con un espacio dentro'));
+    -- y por la de la balanza de QuickBooks: el debe de la fila 1 y el saldo de la 2
+    for r in select * from (values
+        (1, '[{"cuenta_qb": "ZZ c4-pruebas 114 A", "debe": "25 000.00"}, {"cuenta_qb": "ZZ c4-pruebas 114 B", "haber": "25000.00"}]'::jsonb,
+            'Fila 1 (ZZ c4-pruebas 114 A), debe: «25 000.00» lleva un espacio dentro%', 'Fila 1 debe'),
+        (2, '[{"cuenta_qb": "ZZ c4-pruebas 114 A", "saldo": "1,234.56"}, {"cuenta_qb": "ZZ c4-pruebas 114 B", "saldo": "(1 234.56)"}]'::jsonb,
+            'Fila 2 (ZZ c4-pruebas 114 B), saldo: «(1 234.56)» lleva un espacio dentro%', 'Fila 2 saldo')) as t(k, filas, dice, que)
+             order by t.k loop
+      v_e := null;
+      begin
+        perform fn_comparacion_qb_cargar(v_mes, 'docs/c4-pruebas/qb-114.csv', r.filas);
+        v_e := 'entró';
+      exception when sqlstate 'MX005' then
+        v_e := 'MX005:' || case when sqlerrm like r.dice then r.que || ':espacio' else left(sqlerrm, 60) end;
+                when others then v_e := sqlstate || ':' || left(sqlerrm, 60);
+      end;
+      v_x := v_x || case when v_x = '' then '' else ',' end || v_e;
+    end loop;
+    v_obt := v_obt || format(' balanza=%s/%s', v_x,
+                             (select count(*) from comparacion_qb q where q.documento = 'docs/c4-pruebas/qb-114.csv'));
+    -- y por la de la balanza de apertura: el debe y la retención
+    v_x := '';
+    for r in select * from (values
+        (1, '[{"cuenta_qb": "ZZ c4-pruebas 114 A", "debe": "25 000.00"}, {"cuenta_qb": "ZZ c4-pruebas 114 B", "haber": "25000.00"}]'::jsonb,
+            'Fila 1 (ZZ c4-pruebas 114 A), debe: «25 000.00» lleva un espacio dentro%', 'Fila 1 debe'),
+        (2, '[{"cuenta_qb": "ZZ c4-pruebas 114 A", "debe": "1,000.00", "retencion": "6 50"}]'::jsonb,
+            'Fila 1 (ZZ c4-pruebas 114 A), retención: «6 50» lleva un espacio dentro%', 'Fila 1 retención')) as t(k, filas, dice, que)
+             order by t.k loop
+      v_e := null;
+      begin
+        perform fn_apertura_balanza_cargar('docs/c4-pruebas/qb-114-apertura.csv', r.filas);
+        v_e := 'entró';
+      exception when sqlstate 'MX005' then
+        v_e := 'MX005:' || case when sqlerrm like r.dice then r.que || ':espacio' else left(sqlerrm, 60) end;
+                when others then v_e := sqlstate || ':' || left(sqlerrm, 60);
+      end;
+      v_x := v_x || case when v_x = '' then '' else ',' end || v_e;
+    end loop;
+    v_obt := v_obt || format(' apertura=%s/%s', v_x,
+                             (select count(*) from apertura_balanza_qb b where b.documento = 'docs/c4-pruebas/qb-114-apertura.csv'));
+    -- y la función, tal como quedó pegada: su clase de blancos va por su código (como en c6), no con caracteres que no
+    -- se ven y que un editor puede quitar o cambiar al pegar el archivo
+    v_obt := v_obt || ' fuente=' || coalesce((
+      select case when p.prosrc ~ ('[' || chr(133) || chr(160) || chr(5760) || chr(8192) || '-' || chr(8205) || chr(8232) || chr(8233)
+                                   || chr(8239) || chr(8287) || chr(8288) || chr(12288) || chr(65279) || ']') then 'con_blancos_que_no_se_ven'
+                  when position('u00A0' in p.prosrc) > 0 and position('uFEFF' in p.prosrc) > 0 and position('u2028' in p.prosrc) > 0
+                    then 'por_código' else 'sin_la_clase' end
+        from pg_proc p where p.oid = to_regprocedure('public.fn_estados_monto(jsonb,text)')), 'no_está');
+    v_obt := v_obt || left(v_mal, 300);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 120);
+  end;
+  insert into _pruebas values (114, 'un monto con un espacio dentro no se lee (la balanza de QuickBooks, anotar una diferencia)', v_esp,
+                               coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 
 -- 110. NO DEJA RASTRO: todo lo de arriba se deshizo. El libro, los papeles,

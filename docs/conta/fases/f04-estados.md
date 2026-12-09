@@ -140,3 +140,45 @@ conciliación de apertura (f06).
   `fn_puentes_correr` (una tarjeta personal dada de alta en 2900, una retención
   en 0). Evidencia en `pruebas/conta/resultados/2026-10-15-produccion/`.
 - ▶ Pendiente: pegar los cinco bloques privados de la apertura.
+
+## Un monto con un espacio dentro (C-F27, 9-dic) — sin pegar
+- **Qué pasaba.** `fn_estados_monto` lee cada monto que llega de fuera a los
+  estados: el debe, el haber, el saldo y la retención de cada fila de la
+  balanza de QuickBooks (`fn_apertura_balanza_cargar`,
+  `fn_comparacion_qb_cargar`) y el `p_monto` de `fn_diferencia_anotar`, que se
+  teclea en el SQL Editor. Quitaba todos los espacios antes de leer: «6 50»
+  entraba como 650.00, «25 000.00» como 25000.00 y «(1 234.56)» como
+  -1234.56, sin avisar. Lo mismo que C-F2 (la Bandeja) y C-F23/C-F25 (el
+  banco).
+- **Ahora** (c4 con la marca **2026120901**) lee con el criterio de
+  `fn_banco_saldo_texto` (c6): los blancos raros (tabulador, U+00A0, los que
+  no se ven) cuentan como un espacio; los de los extremos y los pegados al
+  «$» o al paréntesis se quitan; un blanco dentro del número para con MX005
+  («… lleva un espacio dentro … escríbelo sin espacios, como 25000.00 o
+  25,000.00.»); una coma que no es de miles («6,50», que ya no se leía) dice
+  ahora «… escríbelo con punto: 6.50.»; y lo que no es un número, «… no es un
+  monto.», con lo escrito (también «(-5)», que se leía +5, y «1$2», que se
+  leía 12). Lo demás se lee igual: «25,000.00», «-1,029.33», «(1,234.56)»,
+  «($1,234.56)», «$54,172.37», un número JSON; vacío = nulo.
+  «- $ 5» se lee -5.00 (el blanco pegado al «$» se quita), y «- 5» o «$ - 5»
+  paran con «lleva un espacio dentro»: es el criterio de c6.
+- **Los blancos raros van por su código.** En `c4-estados.sql` y en el
+  arreglo la clase de blancos está escrita como `\u00A0`, `\u2028`…, igual que
+  en c6, no con el carácter: un editor (el SQL Editor avisa de los saltos de
+  línea raros y ofrece quitarlos) no puede quitar ni cambiar ninguno al
+  pegar. Ninguno de los dos archivos lleva un carácter que no se vea, y la
+  114 lo vigila en la función ya pegada.
+- **Qué no cambia.** Ninguna tabla, vista ni permiso; nada de lo ya cargado o
+  anotado (no corrige hacia atrás). Nadie más llama a `fn_estados_monto`: c6,
+  c9, c13, c16 y c18 no la usan, y la pantalla (`js/conta.js`) no carga
+  balanzas ni anota diferencias (solo dice que se hace desde el SQL Editor).
+  c6 y c16 piden la marca de c4 «o posterior»: no hay que volver a pegarlos.
+- **Prueba:** la **114** de `c4-pruebas.sql` (ahora **114 filas**; en rojo con
+  el c4 anterior). Mira también la balanza de apertura (el debe y la
+  retención) y los blancos U+2028, U+2029, U+3000 y U+FEFF. `pruebas/conta/c6-nomina.sh` cuenta 114.
+- **Para producción**, sin volver a pegar c4 entero:
+  `docs/conta/arreglos/2026-12-09-monto-c4.sql` (se pega después del lote del
+  9-dic; no depende de él). Comprueba la marca (2026100901), la huella de la
+  función y las huellas y protecciones de c4 antes de tocar nada; cambia la
+  función y la marca, vuelve a sellar las huellas de c4 y enseña sus filas
+  «ok:». Pegado otra vez dice que ya lo tenía.

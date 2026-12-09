@@ -167,6 +167,42 @@
 -- c6 sigue pidiendo 2026100201 al menos: pegar c6 sin volver a pegar c4
 -- también vale.
 --
+-- CAMBIO DEL 9-dic (marca 2026120901; C-F27): UN MONTO CON UN ESPACIO
+-- DENTRO YA NO SE LEE. fn_estados_monto (7.0) lee cada monto que llega de
+-- fuera: el debe, el haber, el saldo y la retención de cada fila de la
+-- balanza de QuickBooks (fn_apertura_balanza_cargar, fn_comparacion_qb_
+-- cargar) y el p_monto de fn_diferencia_anotar, que se teclea en el SQL
+-- Editor. Quitaba TODOS los espacios antes de leer: «6 50» entraba como
+-- 650.00, «25 000.00» como 25000.00 y «(1 234.56)» como -1234.56, sin
+-- avisar. Es lo que ya se arregló en la Bandeja (C-F2) y en el banco
+-- (C-F23, C-F25: fn_banco_saldo_texto, de c6), y ahora lee con el mismo
+-- criterio:
+--   · los blancos raros (tabulador, salto de línea, U+00A0, los de ancho
+--     cero que no se ven) cuentan como un espacio; los de los extremos y
+--     los pegados al «$» o al paréntesis se quitan (« 100 », «$ 5»,
+--     «( 1,234.56 )» se leen como siempre; antes, con un U+00A0 o un
+--     tabulador en un extremo, «no es un monto»);
+--   · si queda un blanco DENTRO y sin él es un número, MX005 «… lleva un
+--     espacio dentro (puede ser uno que no se ve, si se copió) y así no es
+--     un monto; escríbelo sin espacios, como 25000.00 o 25,000.00.»;
+--   · una coma que no es de miles («6,50», «1.234,56») ya no se leía («no
+--     es un monto»): se sigue sin leer, y ahora dice «… escríbelo con
+--     punto: 6.50.»;
+--   · lo que no es un número («abc», «1,234.56 CR», «USD 25.00») dice,
+--     como antes, «… no es un monto.», con lo escrito. También un signo
+--     dentro del paréntesis («(-5)» se leía +5 y «(+5)», -5) y un «$» que
+--     no va delante ni detrás («1$2» se leía 12).
+--   Lo demás se lee igual: «25,000.00», «-1,029.33», «(1,234.56)»,
+--   «($1,234.56)», «$54,172.37», «-$5», «5$», «.5», un número JSON; vacío
+--   o nulo = nulo; más de dos decimales o fuera de rango, MX005 como antes.
+--   Ninguna tabla, vista ni permiso cambia, ni nada de lo guardado: lo que
+--   ya se cargó o se anotó queda como está. Nadie más la llama (c6, c9,
+--   c13, c16 y c18 no la usan; conta.js no carga balanzas ni anota
+--   diferencias: se hace desde el SQL Editor). Su prueba: la 114 de
+--   c4-pruebas.sql. Para producción, sin volver a pegar el archivo entero:
+--   docs/conta/arreglos/2026-12-09-monto-c4.sql. c6 y c16 siguen pidiendo
+--   las marcas de antes: no hay que volver a pegarlos.
+--
 -- =====================================================================
 -- CÓMO SE LEEN LAS CIFRAS (lo mismo en todas las vistas)
 -- =====================================================================
@@ -6161,14 +6197,27 @@ select r.periodo, r.periodo_tipo, r.corte, r.cuentas, r.cuentas_ok, r.cuentas_ma
 -- ---------------------------------------------------------------------
 -- Un monto que llega de fuera (un CSV de QuickBooks, lo que Edgar teclea):
 -- texto o número JSON, con coma de miles o sin ella, con signo menos o entre
--- paréntesis (como los pone QuickBooks). Nunca más de dos decimales: el
--- redondeo se decide en el origen (MX005, como en c2). Vacío = nulo.
+-- paréntesis (como los pone QuickBooks), con «$» delante o detrás. Nunca
+-- más de dos decimales: el redondeo se decide en el origen (MX005, como en
+-- c2). Vacío = nulo.
+-- (C-F27, 9-dic: ver «CAMBIO DEL 9-dic», en la cabecera) Lee como
+-- fn_banco_saldo_texto (c6): los blancos raros (tabulador, U+00A0, los que
+-- no se ven) cuentan como un espacio; los de los extremos y los pegados al
+-- «$» o al paréntesis se quitan; un blanco DENTRO del número («6 50»,
+-- «25 000.00») no se lee, y dice cómo escribirlo. Antes los quitaba todos
+-- y leía 650.00 y 25000.00 sin avisar. Una coma que no es de miles
+-- («6,50») tampoco se leía; ahora dice qué escribir. Y un signo dentro del
+-- paréntesis («(-5)», que se leía +5) no es un monto.
+-- Los blancos raros van escritos por su código (\uXXXX), como en c6, no
+-- con el carácter: así el archivo se puede pegar y revisar sin que un
+-- editor quite o cambie uno que no se ve.
 create or replace function public.fn_estados_monto(p_valor jsonb, p_que text)
 returns numeric
 language plpgsql immutable
 set search_path = public, pg_temp
 as $$
 declare
+  v_ori text;
   v_txt text;
   v_neg boolean := false;
   v_n   numeric;
@@ -6176,7 +6225,9 @@ begin
   if p_valor is null or jsonb_typeof(p_valor) = 'null' then
     return null;
   end if;
-  v_txt := btrim(case when jsonb_typeof(p_valor) = 'string' then p_valor #>> '{}' else p_valor::text end);
+  v_ori := case when jsonb_typeof(p_valor) = 'string' then p_valor #>> '{}' else p_valor::text end;
+  v_txt := btrim(regexp_replace(v_ori,
+             '[\u0009-\u000D\u0085\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]', ' ', 'g'));
   if v_txt = '' then
     return null;
   end if;
@@ -6184,13 +6235,22 @@ begin
     v_neg := true;
     v_txt := btrim(substr(v_txt, 2, length(v_txt) - 2));
   end if;
-  v_txt := replace(replace(v_txt, '$', ''), ' ', '');
-  if v_txt ~ '^[+-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?$' then
-    v_txt := replace(v_txt, ',', '');
+  v_txt := regexp_replace(regexp_replace(v_txt, '^([+-]?) *[$] *', '\1'), ' *[$]$', '');
+  if replace(replace(v_txt, ' ', ''), ',', '') !~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$' or (v_neg and v_txt ~ '^[+-]') then
+    raise exception using errcode = 'MX005', message = format('%s: «%s» no es un monto.', p_que, v_ori);
   end if;
-  if v_txt !~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$' then
-    raise exception using errcode = 'MX005', message = format('%s: «%s» no es un monto.', p_que, p_valor #>> '{}');
+  if position(' ' in v_txt) > 0 then
+    raise exception using errcode = 'MX005',
+      message = format('%s: «%s» lleva un espacio dentro (puede ser uno que no se ve, si se copió) y así no es un monto; escríbelo '
+                       'sin espacios, como 25000.00 o 25,000.00.', p_que, v_ori);
   end if;
+  if position(',' in v_txt) > 0 and v_txt !~ '^[+-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?$' then
+    raise exception using errcode = 'MX005',
+      message = format('%s: «%s» lleva una coma que no es de miles; escríbelo con punto%s.', p_que, v_ori,
+                       case when v_txt ~ '^[+-]?[0-9]+,[0-9]{1,2}$' then ': ' || replace(v_txt, ',', '.')
+                            else ', como 6.50 (la coma, solo para los miles: 25,000.00)' end);
+  end if;
+  v_txt := replace(v_txt, ',', '');
   v_n := v_txt::numeric;
   if scale(v_n) > 2 and v_n <> round(v_n, 2) then
     raise exception using errcode = 'MX005',
@@ -8132,13 +8192,15 @@ revoke execute on function public.fn_apertura(date, text, text) from public, ano
 -- que c6 selló y las huellas de las vistas por su árbol (ver la cabecera,
 -- «CAMBIOS PARA c6 (ronda 4)»). 2026100901 (9-oct): la 2540 (préstamos de
 -- negocio, corriente) se propone en pasivo circulante, como la 2520; c6
--- sigue pidiendo 2026100201 al menos.
+-- sigue pidiendo 2026100201 al menos. 2026120901 (9-dic, C-F27):
+-- fn_estados_monto no lee un monto con un blanco dentro (ver la cabecera,
+-- «CAMBIO DEL 9-dic»).
 create or replace function public.fn_estados_version()
 returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026100901::bigint $$;
+as $$ select 2026120901::bigint $$;
 revoke execute on function public.fn_estados_version() from public, anon, authenticated, service_role;
 
 -- =====================================================================
