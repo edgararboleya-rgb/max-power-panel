@@ -573,8 +573,9 @@ ellas para con MX000 sin tocar nada.
   C-P3 paquete B): la Bandeja (c17, marca 2026120901). Al cobrar la factura
   por una tarjeta de la Bandeja, o su rutina cuando la cobró un pago en línea
   (`fn_bandeja_cobradas`), la factura queda cobrada, «Cobrado» de la obra
-  sube una sola vez y el hito pasa de «facturado» a «cobrado» si cuadra a
-  ±$1 (ver `f19-bandeja.md`). **El aviso 64** mira ahora también el hito: la
+  sube una sola vez (en una obra con «Cobrado» atrasado, solo el dinero
+  nuevo de esa factura: el atraso viejo lo corrige Edgar) y el hito pasa de
+  «facturado» a «cobrado» si cuadra a ±$1 (ver `f19-bandeja.md`). **El aviso 64** mira ahora también el hito: la
   cobrada entera en el libro y ya marcada cuyo hito sigue como «facturado»
   (el cliente lo ve «Invoiced»); y, al revés, el hito que dice «cobrado» de
   una factura de la app sin marcar que en el libro todavía debe (un pago que

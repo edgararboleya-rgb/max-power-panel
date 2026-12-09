@@ -4432,7 +4432,28 @@ async function escenaF19(b, errs) {
       && /^Factura #ZZ-1201 de ZZ .+: su hito pasó a cobrado \(la factura ya estaba marcada\)\. .+ · la tarea de la base$/.test(ras.l[1])
       && /^Factura #MXP-2027-0003 de ZZ .+: la marqué cobrada y sumé \$5,000\.00 a «Cobrado»; su hito pasó a cobrado\. .+ · la tarea de la base$/.test(ras.l[2])
       && /Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra/.test(ras.nota), JSON.stringify(ras));
+    // (segunda revisión del 9-dic) EL RASTRO LARGO: la base guarda 100 renglones y la pantalla enseña 30. Antes no decía que había
+    // más, y el título contaba renglones como «facturas» (también el segundo renglón de una misma factura: la marca y, otro día, su hito)
+    B19.rastro = Array.from({ length: 35 }, (_, i) => ({ el: `2026-12-0${1 + (i % 9)}T11:18:0${i % 10}+00:00`, que: i === 34 ? 'hito' : 'cobrada', corrio: 'rutina',
+      id: i === 34 ? 9133 : 9100 + i, num: 'ZZ-' + (i === 34 ? 2033 : 2000 + i), proyecto_id: 'casa-perez-k3m9', ...(i === 34 ? { hito: { id: 80, antes: 'facturado' } } : { sumado: 100 + i }) }));
+    await ve(q, 'conexiones'); await ve(q, 'bandeja'); await q.waitForSelector('#ct-bn-cobradas', { timeout: 8000 }).catch(() => {});
+    const ras2 = await q.locator('#ct-bn-cobradas').count() ? await q.evaluate(() => ({ t: document.querySelector('#ct-bn-cobradas summary').textContent.replace(/\s+/g, ' ').trim(),
+      n: document.querySelectorAll('#ct-bn-cobradas li').length, p: document.querySelector('#ct-bn-cobradas li').textContent.replace(/\s+/g, ' ').trim(), nota: document.querySelector('#ct-bn-cobradas .ct-nota').textContent })) : { t: '(no hay lista)', n: 0, p: '', nota: '' };
+    ok('(C-P3 paquete B, segunda revisión) …con 35 renglones apuntados, la lista enseña los últimos 30 Y LO DICE («las últimas 30 anotaciones de 35»; la nota: la app guarda las últimas 100), y el título cuenta FACTURAS distintas (29: la #ZZ-2033 tiene dos renglones, su marca y su hito), no renglones',
+      ras2.t === 'Lo que la app marcó sola en tus obras · 29 facturas que el libro ya tenía cobradas · las últimas 30 anotaciones de 35' && ras2.n === 30
+      && /^Factura #ZZ-2033 de ZZ .+: su hito pasó a cobrado/.test(ras2.p) && /Aquí salen las últimas 30; la app guarda las últimas 100\.$/.test(ras2.nota), JSON.stringify(ras2));
     B19.rastro = null;
+    // (segunda revisión del 9-dic) LA RUTINA DE LO COBRADO FALLA dentro de fn_bandeja_solo (que no falla hacia fuera: lo devuelve en
+    // cobradas.error): antes la pantalla solo leía `marcadas` e `hitos` y el fallo no se veía. Ahora sale en la franja, y a la pasada buena se quita
+    B19.cobradas = { error: 'f19: fallo provocado de la rutina de lo cobrado' };
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = 0; });
+    await ve(q, 'conexiones'); await ve(q, 'bandeja'); await q.waitForSelector('.ct-bn-cobradas-mal', { timeout: 8000 }).catch(() => {});
+    const malCob = await q.locator('.ct-bn-cobradas-mal').count() ? await plano(q, '.ct-bn-cobradas-mal') : '(no hay aviso)';
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = 0; });
+    await ve(q, 'conexiones'); await ve(q, 'bandeja'); await q.waitForTimeout(400);
+    ok('(C-P3 paquete B, segunda revisión) Si la rutina de lo cobrado FALLA al abrir la Bandeja (cobradas.error), la franja LO DICE (qué no se pudo, que no deja nada a medias y que se intenta otra vez); y a la pasada siguiente que sale bien, el aviso se quita',
+      /^No pude dejar dicho en tus obras lo que el libro ya cobró \(una factura pagada en línea que sigue sin marcar\): f19: fallo provocado de la rutina de lo cobrado No frena nada ni deja nada a medias: se intenta otra vez al abrir la Bandeja y en la tarea de la mañana y de la tarde\. Si sigue saliendo, avisa\.$/.test(malCob)
+      && (await q.locator('.ct-bn-cobradas-mal').count()) === 0, malCob + ' · después: ' + (await q.locator('.ct-bn-cobradas-mal').count()));
     await q.evaluate(() => { window.MXP_CONTA._estado.bn.datos.version = 2026120901; });
     await ve(q, 'cobros'); await q.waitForSelector('.ct-cobros-pie', { timeout: 8000 }).catch(() => {});
     const pie1 = await q.locator('.ct-cobros-pie').count() ? await plano(q, '.ct-cobros-pie') : '(no hay pie)';
@@ -4442,6 +4463,12 @@ async function escenaF19(b, errs) {
     await ve(q, 'conexiones'); await ve(q, 'cobros'); await q.waitForSelector('.ct-cobros-pie', { timeout: 8000 }).catch(() => {});
     const pie0 = await q.locator('.ct-cobros-pie').count() ? await plano(q, '.ct-cobros-pie') : '(no hay pie)';
     ok('(C-P3 paquete B) …y con una Bandeja anterior (la que no marca nada sola), el pie de antes', /^La casilla «pagada» y QuickBooks los sigues llevando tú durante el paralelo: esta pantalla no los toca\.$/.test(pie0), pie0);
+    // (segunda revisión del 9-dic) SIN LEER la Bandeja (se abrió «Cobros en línea» antes, o su lectura falló): no se sabe qué marca tiene
+    // la base. Antes caía al texto nuevo (prometía que la app marca sola aunque la base tuviera una Bandeja anterior); ahora, el de antes
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.bn.datos = null; s.bn.instalado = null; });
+    await ve(q, 'conexiones'); await ve(q, 'cobros'); await q.waitForSelector('.ct-cobros-pie', { timeout: 8000 }).catch(() => {});
+    const pieN = await q.locator('.ct-cobros-pie').count() ? await plano(q, '.ct-cobros-pie') : '(no hay pie)';
+    ok('(C-P3 paquete B, segunda revisión) …y SIN HABER LEÍDO la Bandeja (no se sabe su marca), también el pie de antes: el nuevo sale solo con la marca del 9-dic leída', /^La casilla «pagada» y QuickBooks los sigues llevando tú durante el paralelo: esta pantalla no los toca\.$/.test(pieN), pieN);
     await cx.close(); b19Reset();
   }
   {

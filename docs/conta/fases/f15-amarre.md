@@ -22,7 +22,10 @@ las fechas de pago de la última nómina vieja (≤ 31-dic) y la primera en Gust
   encendida; (3) lo que quede sin saldo en el libro sin un cobro (un
   incobrable, un asiento a mano) no lo marca nadie: lo enseña el control 64
   de la facturación y lo decide Edgar. La app ya no ofrece sumar a
-  «Cobrado» lo que ya está contado.
+  «Cobrado» lo que ya está contado (y sí pregunta si «Cobrado» de la obra
+  va por debajo de lo que suman sus facturas cobradas). OJO: hoy la ficha no
+  tiene un botón para DESMARCAR una factura (se hace en la tabla o por SQL);
+  si se quiere que Edgar lo haga solo, falta ese botón.
 - Verificar que corren `pg_cron`, `contador` y el correo de cierre.
 - Publicar **`docs/conta/OPERACION.md`** con el criterio de f08 y las listas:
   calendario del mes (qué día importas el banco, qué día corre la ronda, qué

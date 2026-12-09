@@ -4,6 +4,10 @@
    «Ya cobré» en el hito de esa factura, la app NO debe ofrecerle sumar otra vez ese
    dinero. La decisión es pura (cobradoYaContado): entra lo que la base dice de las
    facturas de ese hito, sale si ya está contado.
+   (Segunda revisión, 09/12) …salvo que quien marcó la factura NO sumara (la función de
+   QuickBooks cuando el monto no cuadra con el hito, o Edgar diciendo «no»): si «Cobrado»
+   de la obra queda por debajo de lo que suman sus facturas marcadas cobradas, se pregunta
+   igual, por lo que falta. También pura (cobradoQueFalta).
    Uso: NODE_PATH=/opt/node22/lib/node_modules node pruebas/e45.js          */
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
@@ -40,6 +44,21 @@ const R = []; const ok = (n, c, d) => R.push((c ? '  ✓ ' : '  ✗ ') + n + (d 
   ok('sin estado escrito (las de antes) y cobrada: NO se ofrece', await ya([{ id: 1, num: 'ZZ-1', pagada: true }]) === true);
   ok('una anulada y la buena cobrada: NO se ofrece', await ya([{ id: 1, pagada: true, estado: 'anulada' }, { id: 2, pagada: true, estado: 'emitida' }]) === true);
   ok('filas raras en la lista no la rompen', await ya([null, 7, { id: 2, pagada: true, estado: 'emitida' }]) === true);
+
+  /* 3. (segunda revisión) …pero si «Cobrado» de la obra va por debajo de lo que suman sus facturas cobradas, falta dinero por
+        contar: cuánto (0 = no se pregunta). cobradoQueFalta(cobrado, las de la pantalla, las del hito recién leídas) */
+  const falta = (c, a, f) => p.evaluate(([c, a, f]) => window.MXP_PRUEBA.cobradoQueFalta(c, a, f), [c, a, f]);
+  const A = [{ id: 1, num: 'ZZ-1', monto: 1000, pagada: true, estado: 'emitida' }, { id: 2, num: 'ZZ-2', monto: 500, pagada: false, estado: 'emitida' }];
+  ok('«Cobrado» ya llega a lo que suman las cobradas: no falta nada (no se pregunta)', await falta(1000, A, []) === 0 && await falta(1800, A, []) === 0);
+  ok('«Cobrado» en 0 con una factura de 1000 marcada (quien la marcó no sumó): faltan 1000', await falta(0, A, []) === 1000);
+  ok('la del hito recién leída manda sobre la de la pantalla: la marcó Contabilidad hace un momento (500) y «Cobrado» sigue en 1000: faltan 500',
+    await falta(1000, A, [{ id: 2, num: 'ZZ-2', monto: 500, pagada: true, estado: 'emitida' }]) === 500);
+  ok('…y si la recién leída no trae su monto, vale el de la pantalla', await falta(1000, A, [{ id: 2, pagada: true }]) === 500);
+  ok('una factura del hito que la pantalla aún no tenía también cuenta', await falta(1000, A, [{ id: 3, num: 'ZZ-3', monto: 250.5, pagada: true, estado: 'emitida' }]) === 250.5);
+  ok('la #1110 (dinero personal) y las anuladas no cuentan', await falta(0, [{ id: 1, num: '1110', monto: 900, pagada: true }, { id: 2, num: 'ZZ-2', monto: 300, pagada: true, estado: 'anulada' }], []) === 0);
+  ok('una diferencia de centavos (hasta 2) no es un descuadre', await falta(999.99, A, []) === 0 && await falta(999.97, A, []) === 0.03);
+  ok('sin «Cobrado» escrito (nulo, texto) o sin listas: 0, no se pregunta de más', await falta(null, A, []) === 0 && await falta('1000', A, []) === 0 && await falta(0, null, undefined) === 0);
+  ok('filas raras no la rompen', await falta(0, [null, 7, { pagada: true, monto: 50 }, { id: 9, monto: 'x', pagada: true }, { id: 1, num: 'ZZ-1', monto: 1000, pagada: true }], [null]) === 1000);
 
   ok('la página cargó sin errores', errs.length === 0, errs.join(' | '));
   console.log('E45 · «Cobrado» no se cuenta dos veces al marcar un hito\n' + R.join('\n'));

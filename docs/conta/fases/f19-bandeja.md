@@ -1037,22 +1037,62 @@ Ahora:
 - **Lo que la rutina marca queda escrito** (revisión del 9-dic): cada pasada
   que marca algo añade sus renglones a `bandeja_config.solo_ultimo.cobradas`
   (los últimos 100: `{el, corrio: pantalla | rutina, que: cobrada | hito, id,
-  num, proyecto_id, sumado, hito: {id, antes}}`), corra desde la pantalla o
-  desde la tarea de la base, que lo conserva de una corrida a otra. La
-  Bandeja lo enseña en **«Lo que la app marcó sola en tus obras»** (así se ve
-  también lo que la tarea hizo de madrugada), y `fn_bandeja_deshacer` lo
+  num, proyecto_id, sumado, cobrado_obra, hito: {id, antes}}`), corra desde
+  la pantalla o desde la tarea de la base, que lo conserva de una corrida a
+  otra. (Segunda revisión) El rastro se arma con la fila de `bandeja_config`
+  tomada (`for update`, en la rutina y en la tarea): dos pasadas a la vez ya
+  no pierden renglones. La Bandeja lo enseña en **«Lo que la app marcó sola
+  en tus obras»** (así se ve también lo que la tarea hizo de madrugada; los
+  últimos 30 renglones, y si hay más lo dice —«las últimas 30 anotaciones de
+  N»—; el título cuenta facturas distintas, no renglones), y `fn_bandeja_deshacer` lo
   consulta: si se deshace un pago a cuenta de la Bandeja de una factura que
   cerró la rutina (el resto entró por un pago en línea), la factura vuelve a
   «por cobrar», «Cobrado» baja lo de ese pago, **su hito vuelve a
   «facturado»** y el renglón queda con su `deshecho_el`. No hace falta
   ninguna tabla ni columna nueva.
+- **El tope de lo que una factura sube a «Cobrado»** (segunda revisión del
+  9-dic, `fn_bandeja_cobrado_tope`; la usan las tarjetas y la rutina). En una
+  obra **al día** («Cobrado» no va por detrás de lo que dicen las DEMÁS
+  facturas) la regla de siempre es exacta y no cambia nada: sube lo que
+  falte, con tope en todo el dinero de la factura. En una obra **atrasada**
+  («Cobrado» por detrás de sus facturas marcadas: un atraso viejo) esa regla
+  no distinguía el dinero nuevo del atraso: subía con una factura parte del
+  atraso viejo, y la factura que se desmarcó a mano sin bajar «Cobrado» y se
+  cobraba otra vez se sumaba **otra vez** (la sonda del revisor: 3,200.50 →
+  6,401.00). Ahí el tope es **el dinero nuevo de esa factura**: lo cobrado en
+  el libro menos el abono que la ficha ya le tenía (`facturas.cobrado`: al
+  marcarla, la ficha lo deja en su monto, y quien solo quita la casilla lo
+  deja ahí). Además **la capa recuerda**: cada marca apunta cuánto sumó y en
+  cuánto dejó «Cobrado» (`sumado` y `cobrado_obra`, en
+  `bandeja_hechos.datos.marcadas[]` y en el rastro de la rutina); al marcar
+  otra vez la misma factura, si «Cobrado» no ha bajado de como quedó
+  entonces, aquello sigue dentro y no se suma otra vez (aunque alguien
+  pusiera el abono en cero); si bajó (Edgar lo restó al desmarcarla), vuelve.
+  **El atraso viejo no lo pone al día la app**: lo avisa la ficha («Cobrado
+  no cuadra») y lo corrige Edgar. Límites: la memoria son los registros sin
+  deshacer y los últimos 100 renglones del rastro; y en una obra atrasada
+  nadie puede saber con certeza si un dinero está dentro de «Cobrado» (es un
+  solo número): si «Cobrado» se movió por otras cosas entre medias, la regla
+  puede quedarse corta —nunca pasa de lo que dicen las facturas—.
 - **La app** (`js/app.js` y `js/db.js`): al marcar un hito «Ya cobré», si su
   factura ya está marcada cobrada no ofrece sumar a «Cobrado» (ese dinero ya
-  está contado); y una factura se marca cobrada solo si sigue sin cobrar (si
-  entretanto la marcó la Bandeja, tampoco ofrece sumar). `pruebas/e45.js`.
+  está contado) —**salvo** que «Cobrado» de la obra quede por debajo de lo
+  que suman sus facturas marcadas cobradas (quien marcó la factura no sumó:
+  la función de QuickBooks cuando el monto no cuadra con el hito, o Edgar
+  diciendo «no»): entonces pregunta igual, por lo que falta y nunca más que
+  el hito (`cobradoQueFalta`, segunda revisión)—; y una factura se marca
+  cobrada solo si sigue sin cobrar (si entretanto la marcó la Bandeja,
+  tampoco ofrece sumar). `pruebas/e45.js`.
+- **Si la rutina de lo cobrado falla** (segunda revisión): dentro de
+  `fn_bandeja_solo` no falla hacia fuera (lo devuelve en `cobradas.error`,
+  y nada queda a medias). La tarea de la base lo deja en
+  `solo_ultimo.error` («lo cobrado: …») también con «entra solo» encendido
+  —lo dice el control 80—, y la pantalla lo dice en la franja de la Bandeja.
+  Antes, encendido, no lo veía nadie.
 - **El pie de «Cobros en línea»** (`js/conta.js`) ya no dice que la casilla
   «pagada» la lleva Edgar: dice que la app la marca sola (con una Bandeja
-  anterior, el pie de antes), y dice cuándo: al abrir la Bandeja con el
+  anterior, o sin haberla leído todavía —segunda revisión: el texto nuevo
+  sale solo con la marca del 9-dic leída—, el pie de antes), y dice cuándo: al abrir la Bandeja con el
   código del teléfono, y dos veces al día aunque no se abra. Al abrir la
   Bandeja se avisa de lo que la rutina marcó en ese momento, y la lista «Lo
   que la app marcó sola en tus obras» lo deja a la vista.
@@ -1061,7 +1101,10 @@ Ahora:
 
 **Lo que no hace.** No hay un botón «Deshacer» de lo que marca la rutina: si
 un pago en línea se devuelve, el libro vuelve a decir que la factura debe y
-la casilla se desmarca a mano (por eso la casilla no se retira: f15); lo
+la casilla se desmarca a mano (por eso la casilla no se retira: f15. OJO:
+hoy la ficha no tiene un botón para desmarcar una factura; «a mano» es en la
+tabla o por SQL, y ahí conviene dejar también su abono —`cobrado`— como dice
+el libro y corregir «Cobrado» de la obra); lo
 avisan c3 («pagada en la app y abierta en el libro») y Cobros en línea, y el
 rastro dice qué factura, cuánto de «Cobrado» y qué hito movió la app. Un pago a
 cuenta que entra por un pago en línea no deja su abono en la ficha (la
@@ -1111,6 +1154,18 @@ otra, MX000 y dice qué pegar antes).
 
 ## Las pruebas
 
+- (9-dic, segunda revisión) `c17-pruebas.sql` tiene 93 filas: la 92 es el
+  tope de lo que una factura sube a «Cobrado» (la sonda del revisor en una
+  obra atrasada, con el abono puesto y en cero; bajando «Cobrado» a mano; el
+  pago a cuenta por una tarjeta y el resto en línea; lo mismo por una
+  tarjeta; y la obra al día, donde la memoria no estorba) y la 93, el fallo
+  de la rutina de lo cobrado con «entra solo» encendido (queda en
+  `solo_ultimo.error`, lo dice el control 80, y se quita a la corrida
+  buena). Con la c17 de la primera revisión: 91 t / 2 f. `pantalla.js` suma
+  tres en la escena f19 (el rastro largo, el fallo de la rutina a la vista y
+  el pie sin haber leído la Bandeja). `pruebas/e45.js`: 20. Los dos pasos a
+  la vez sobre el rastro (el `for update`) se probaron con una sonda de dos
+  sesiones, fuera de la suite.
 - (9-dic, revisión) `c17-pruebas.sql` tiene 91 filas: la 91 es lo que la
   rutina deja escrito, el hito que vuelve a «facturado» al deshacer el pago a
   cuenta de una factura que cerró la rutina, el que marcó Edgar a mano (no se

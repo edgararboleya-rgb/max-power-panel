@@ -280,6 +280,16 @@
 --    que marcó Edgar a mano no se toca; la tarea de la base deja dicho lo
 --    cobrado también con «entra solo» apagado, sin registrar nada, y con
 --    él encendido conserva lo escrito.
+-- (9-dic, C-P3 paquete B, segunda revisión)
+-- 92 EL TOPE DE LO QUE UNA FACTURA SUBE A «COBRADO» ES SU DINERO NUEVO: en
+--    una obra con «Cobrado» atrasado, la que se desmarcó a mano sin bajar
+--    «Cobrado» y se cobra otra vez no se suma otra vez (con su abono puesto
+--    o en cero), y bajando «Cobrado» sí; el pago a cuenta ya contado no se
+--    suma otra vez con el resto; lo mismo por una tarjeta; y en una obra al
+--    día la memoria no estorba.
+-- 93 EL FALLO DE LA RUTINA DE LO COBRADO, CON «ENTRA SOLO» ENCENDIDO, SE VE:
+--    queda en solo_ultimo.error, lo dice el control 80, nada queda a medias
+--    y se quita a la corrida buena.
 -- =====================================================================
 create temp table if not exists _pruebas(n int, prueba text, esperado text, obtenido text, ok boolean);
 truncate _pruebas;
@@ -5855,7 +5865,238 @@ begin
   insert into _pruebas values (91, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 91).
+-- 92. EL TOPE DE LO QUE UNA FACTURA SUBE A «COBRADO» ES SU DINERO NUEVO, Y LO QUE ESTA CAPA YA SUMÓ POR ELLA NO SE SUMA OTRA VEZ
+-- (C-P3 paquete B, segunda revisión del 9-dic).
+do $$
+declare
+  v_obt text; m uuid; m2 uuid; r jsonb; x jsonb; a text; b text; c text; d text; e text; f text; v_d date; v_k uuid; v_c0 numeric;
+  v_nom text := 'EL TOPE DE LO QUE UNA FACTURA SUBE A «COBRADO» ES SU DINERO NUEVO (C-P3 paquete B, segunda revisión del 9-dic). En una obra cuyo «Cobrado» ya va POR DETRÁS de sus facturas marcadas (un atraso viejo), la regla «sube lo que falte, con tope en lo cobrado de la factura» no distinguía el atraso viejo del dinero nuevo: (1) la sonda del revisor: una factura que la rutina marcó y sumó, su cobro se anula, se desmarca A MANO sin bajar «Cobrado», y se cobra otra vez: la rutina sumaba ese dinero OTRA VEZ (3200.50 → 6401.00), deje o no puesto su abono quien la desmarca; (2) si Edgar SÍ bajó «Cobrado» al desmarcarla, se suma como siempre; (3) una factura con un pago a cuenta ya contado (500.00, por una tarjeta) y el resto por un pago en línea (750.00): la rutina subía los 1250.00 enteros (500.00 del atraso viejo); (4) lo mismo que (1) por una tarjeta: el depósito se des-casa y su cobro se anula fuera de la Bandeja (sin «Deshacer»), la factura se desmarca a mano y se cobra otra vez con otra tarjeta; (5) y en una obra AL DÍA la memoria no estorba: la que se desmarcó bajando «Cobrado» y se cobra otra vez después de que otras facturas lo subieran, suma su dinero. Cada marca apunta en cuánto dejó «Cobrado» (cobrado_obra)';
+  v_esp text := 'obra atrasada (una factura marcada de 7319.75 y Cobrado 0.00): la rutina marca la de 3200.50: Cobrado 3200.50, apuntado que quedó en 3200.50 | '
+                'se anula su cobro, se desmarca a mano sin bajar «Cobrado» y se cobra otra vez: cobrada, hito cobrado, Cobrado 3200.50 (no otra vez), sumado nada | y con su abono puesto en cero: cobrada, Cobrado 3200.50 (tampoco) | '
+                'otra vez, pero bajando «Cobrado» a mano: cobrada, Cobrado 3200.50 (sumó 3200.50) | '
+                'un pago a cuenta de 500.00 por una tarjeta y el resto por un pago en línea: Cobrado +500.00 y +750.00 (no +1250.00) | '
+                'por una tarjeta, des-casado y anulado fuera de la Bandeja, desmarcada a mano y cobrada otra vez con otra tarjeta: Cobrado +900.00 y +0.00 | '
+                'obra al día: marcada +600.00; desmarcada bajando «Cobrado», otra factura +800.00, y cobrada otra vez: +600.00';
+begin
+  if pg_temp.b17_omitir(92, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    v_d := pg_temp.b17_d();
+    insert into finanzas_proyecto (proyecto_id, contrato, cobrado) values ('b17-prueba-a', 50000.00, 0)
+    on conflict (proyecto_id) do update set contrato = 50000.00, cobrado = 0;
+    insert into hitos (id, proyecto_id, titulo, monto, estado, orden) overriding system value values
+      (-1700921, 'b17-prueba-a', 'B17 hito 92 A', 3200.50, 'facturado', 1),
+      (-1700922, 'b17-prueba-a', 'B17 hito 92 B', 1250.00, 'facturado', 2),
+      (-1700923, 'b17-prueba-a', 'B17 hito 92 C', 900.00,  'facturado', 3);
+    -- LA OBRA ATRASADA: una factura de 7,319.75 marcada cobrada (la marcó QuickBooks, o Edgar) y «Cobrado» en 0
+    perform pg_temp.b17_factura(-1700920, 'B17-92Z', 'b17-prueba-a', 7319.75);
+    update facturas set pagada = true where id = -1700920;
+    -- (1) LA SONDA DEL REVISOR. Un pago en línea de la de 3,200.50: la rutina la marca y suma
+    perform pg_temp.b17_factura_hito(-1700921, 'B17-92A', 'b17-prueba-a', 3200.50, -1700921);
+    perform pg_temp.b17_ser('dueno');
+    x := fn_cobro_registrar(jsonb_build_object('fecha', v_d::text, 'monto', '3200.50', 'medio', 'transferencia', 'cuenta', pg_temp.b17('banco'),
+           'referencia', 'B17-92-PAGO-1', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -1700921, 'monto', '3200.50'))));
+    perform pg_temp.b17_ser('editor');
+    r := pg_temp.b17_solo();
+    a := 'Cobrado ' || (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a')
+         || ', apuntado que quedó en ' || coalesce((select y->>'cobrado_obra' from bandeja_config g cross join lateral jsonb_array_elements(g.solo_ultimo->'cobradas') y
+                                                    where g.id = 1 and y->>'id' = '-1700921' and y->>'que' = 'cobrada'), 'NADA');
+    -- su cobro se anula (el pago se devolvió), la factura se desmarca A MANO y su hito vuelve a «facturado»; «Cobrado» NO se baja
+    select k.id into v_k from cobros k join aplicaciones_cobro ap on ap.cobro_id = k.id where ap.factura_id = -1700921 and k.estado = 'vigente';
+    perform pg_temp.b17_ser('dueno');
+    perform fn_cobro_anular(v_k, 'c17-pruebas: el pago en línea se devolvió');
+    perform pg_temp.b17_ser('editor');
+    update facturas set pagada = false, cobrada_el = null where id = -1700921;
+    update hitos set estado = 'facturado' where id = -1700921;
+    -- y se cobra otra vez: la rutina la marca, y ese dinero YA estaba en «Cobrado»
+    perform pg_temp.b17_ser('dueno');
+    x := fn_cobro_registrar(jsonb_build_object('fecha', v_d::text, 'monto', '3200.50', 'medio', 'transferencia', 'cuenta', pg_temp.b17('banco'),
+           'referencia', 'B17-92-PAGO-2', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -1700921, 'monto', '3200.50'))));
+    perform pg_temp.b17_ser('editor');
+    r := pg_temp.b17_solo();
+    b := (select case when f2.pagada then 'cobrada' else 'POR COBRAR' end from facturas f2 where f2.id = -1700921)
+         || ', hito ' || (select hh.estado from hitos hh where hh.id = -1700921)
+         || ', Cobrado ' || (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') || ' (no otra vez)'
+         || ', sumado ' || coalesce((select y->>'sumado' from jsonb_array_elements(r->'cobradas'->'marcadas') y where y->>'id' = '-1700921'), 'nada');
+    -- (1b) LO MISMO, y quien la desmarca pone además SU ABONO EN CERO (al marcarla, la ficha lo dejó en su monto): la ficha ya no
+    -- dice que ese dinero esté contado, pero esta capa lo recuerda («Cobrado» no ha bajado de como lo dejó su marca)
+    select k.id into v_k from cobros k join aplicaciones_cobro ap on ap.cobro_id = k.id where ap.factura_id = -1700921 and k.estado = 'vigente';
+    perform pg_temp.b17_ser('dueno');
+    perform fn_cobro_anular(v_k, 'c17-pruebas: se devolvió');
+    perform pg_temp.b17_ser('editor');
+    update facturas set pagada = false, cobrada_el = null, cobrado = 0 where id = -1700921;
+    update hitos set estado = 'facturado' where id = -1700921;
+    perform pg_temp.b17_ser('dueno');
+    x := fn_cobro_registrar(jsonb_build_object('fecha', v_d::text, 'monto', '3200.50', 'medio', 'transferencia', 'cuenta', pg_temp.b17('banco'),
+           'referencia', 'B17-92-PAGO-2B', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -1700921, 'monto', '3200.50'))));
+    perform pg_temp.b17_ser('editor');
+    r := pg_temp.b17_solo();
+    b := b || ' | y con su abono puesto en cero: '
+         || (select case when f2.pagada then 'cobrada' else 'POR COBRAR' end from facturas f2 where f2.id = -1700921)
+         || ', Cobrado ' || (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') || ' (tampoco)';
+    -- (2) OTRA VEZ, PERO EDGAR BAJA «COBRADO» A MANO al desmarcarla: ese dinero ya no está, y al cobrarla se suma como siempre
+    select k.id into v_k from cobros k join aplicaciones_cobro ap on ap.cobro_id = k.id where ap.factura_id = -1700921 and k.estado = 'vigente';
+    perform pg_temp.b17_ser('dueno');
+    perform fn_cobro_anular(v_k, 'c17-pruebas: se devolvió otra vez');
+    perform pg_temp.b17_ser('editor');
+    update facturas set pagada = false, cobrada_el = null where id = -1700921;
+    update hitos set estado = 'facturado' where id = -1700921;
+    update finanzas_proyecto set cobrado = cobrado - 3200.50 where proyecto_id = 'b17-prueba-a';
+    perform pg_temp.b17_ser('dueno');
+    x := fn_cobro_registrar(jsonb_build_object('fecha', v_d::text, 'monto', '3200.50', 'medio', 'transferencia', 'cuenta', pg_temp.b17('banco'),
+           'referencia', 'B17-92-PAGO-3', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -1700921, 'monto', '3200.50'))));
+    perform pg_temp.b17_ser('editor');
+    r := pg_temp.b17_solo();
+    c := (select case when f2.pagada then 'cobrada' else 'POR COBRAR' end from facturas f2 where f2.id = -1700921)
+         || ', Cobrado ' || (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a')
+         || ' (sumó ' || coalesce((select y->>'sumado' from jsonb_array_elements(r->'cobradas'->'marcadas') y where y->>'id' = '-1700921'), 'NADA') || ')';
+    -- (3) UN PAGO A CUENTA POR UNA TARJETA (500.00: ya contado) Y EL RESTO POR UN PAGO EN LÍNEA (750.00): la rutina sube 750.00
+    perform pg_temp.b17_factura_hito(-1700922, 'B17-92B', 'b17-prueba-a', 1250.00, -1700922);
+    v_c0 := (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    m := pg_temp.b17_mov('B17-92M1', 500.00, 'ZELLE PAYMENT FROM ZZ BDIECISIETE SIGMA LLC 1');
+    r := pg_temp.b17_hacer(m, 'cobro', '{"facturas": [{"id": -1700922, "monto": "500.00"}]}', '{"fuente": "mas"}');
+    if r ? 'freno' then
+      r := pg_temp.b17_hacer(m, 'cobro', '{"facturas": [{"id": -1700922, "monto": "500.00"}]}',
+             jsonb_build_object('fuente', 'mas', 'motivo', 'c17-pruebas: es otro dinero, un pago a cuenta de otra factura', 'visto', r->>'freno'));
+    end if;
+    d := 'Cobrado +' || ((select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') - v_c0)::numeric(14,2);
+    v_c0 := (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    perform pg_temp.b17_ser('dueno');
+    x := fn_cobro_registrar(jsonb_build_object('fecha', v_d::text, 'monto', '750.00', 'medio', 'transferencia', 'cuenta', pg_temp.b17('banco'),
+           'referencia', 'B17-92-PAGO-4', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -1700922, 'monto', '750.00'))));
+    perform pg_temp.b17_ser('editor');
+    r := pg_temp.b17_solo();
+    d := d || ' y +' || ((select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') - v_c0)::numeric(14,2)
+         || case when (select f2.pagada from facturas f2 where f2.id = -1700922) then ' (no +1250.00)' else ' (SIN MARCAR)' end;
+    -- (4) LO MISMO QUE (1), POR UNA TARJETA: el cobro entero de 900.00 por una tarjeta (suma); el depósito se des-casa y su cobro
+    -- se anula FUERA de la Bandeja (el registro no se deshace: «Cobrado» no baja), la factura se desmarca a mano, y se cobra otra
+    -- vez con otra tarjeta
+    perform pg_temp.b17_factura_hito(-1700923, 'B17-92C', 'b17-prueba-a', 900.00, -1700923);
+    v_c0 := (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    m := pg_temp.b17_mov('B17-92M2', 900.00, 'ZELLE PAYMENT FROM ZZ BDIECISIETE SIGMA LLC 2');
+    r := pg_temp.b17_hacer(m, 'cobro', '{"facturas": [{"id": -1700923, "monto": "900.00"}]}', '{"fuente": "mas"}');
+    if r ? 'freno' then
+      r := pg_temp.b17_hacer(m, 'cobro', '{"facturas": [{"id": -1700923, "monto": "900.00"}]}',
+             jsonb_build_object('fuente', 'mas', 'motivo', 'c17-pruebas: es otro dinero, el cobro de otra factura', 'visto', r->>'freno'));
+    end if;
+    e := 'Cobrado +' || ((select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') - v_c0)::numeric(14,2);
+    v_c0 := (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    select k.id into v_k from cobros k join aplicaciones_cobro ap on ap.cobro_id = k.id where ap.factura_id = -1700923 and k.estado = 'vigente';
+    perform pg_temp.b17_ser('dueno');
+    perform fn_banco_descasar(m, 'c17-pruebas: ese depósito no era de esta factura');
+    perform fn_cobro_anular(v_k, 'c17-pruebas: ese depósito no era de esta factura');
+    perform pg_temp.b17_ser('editor');
+    update facturas set pagada = false, cobrada_el = null where id = -1700923;
+    update hitos set estado = 'facturado' where id = -1700923;
+    m2 := pg_temp.b17_mov('B17-92M3', 900.00, 'ZELLE PAYMENT FROM ZZ BDIECISIETE SIGMA LLC 3');
+    r := pg_temp.b17_hacer(m2, 'cobro', '{"facturas": [{"id": -1700923, "monto": "900.00"}]}', '{"fuente": "mas"}');
+    if r ? 'freno' then
+      r := pg_temp.b17_hacer(m2, 'cobro', '{"facturas": [{"id": -1700923, "monto": "900.00"}]}',
+             jsonb_build_object('fuente', 'mas', 'motivo', 'c17-pruebas: es otro dinero, el cobro de otra factura', 'visto', r->>'freno'));
+    end if;
+    e := e || ' y +' || ((select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') - v_c0)::numeric(14,2)
+         || case when (select f2.pagada from facturas f2 where f2.id = -1700923) and (select hh.estado from hitos hh where hh.id = -1700923) = 'cobrado'
+                 then '' else ' (SIN MARCAR: ' || left(r::text, 200) || ')' end;
+    -- (5) UNA OBRA AL DÍA («Cobrado» = lo que dicen sus facturas): la memoria no estorba. La de 600.00 se marca y suma; su cobro
+    -- se anula y Edgar la desmarca BAJANDO «Cobrado»; otra de 800.00 se cobra (y «Cobrado» pasa de como lo dejó la primera); y la
+    -- de 600.00 se cobra otra vez: suma sus 600.00
+    update finanzas_proyecto fp
+       set cobrado = (select sum(case when f2.pagada then f2.monto else coalesce(f2.cobrado, 0) end) from facturas f2 where f2.proyecto_id = 'b17-prueba-a' and f2.num <> '1110')
+     where fp.proyecto_id = 'b17-prueba-a';
+    perform pg_temp.b17_factura(-1700924, 'B17-92D', 'b17-prueba-a', 600.00);
+    perform pg_temp.b17_factura(-1700925, 'B17-92E', 'b17-prueba-a', 800.00);
+    v_c0 := (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    perform pg_temp.b17_ser('dueno');
+    x := fn_cobro_registrar(jsonb_build_object('fecha', v_d::text, 'monto', '600.00', 'medio', 'transferencia', 'cuenta', pg_temp.b17('banco'),
+           'referencia', 'B17-92-PAGO-5', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -1700924, 'monto', '600.00'))));
+    perform pg_temp.b17_ser('editor');
+    r := pg_temp.b17_solo();
+    f := 'marcada +' || ((select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') - v_c0)::numeric(14,2);
+    select k.id into v_k from cobros k join aplicaciones_cobro ap on ap.cobro_id = k.id where ap.factura_id = -1700924 and k.estado = 'vigente';
+    perform pg_temp.b17_ser('dueno');
+    perform fn_cobro_anular(v_k, 'c17-pruebas: se devolvió');
+    perform pg_temp.b17_ser('editor');
+    update facturas set pagada = false, cobrada_el = null where id = -1700924;
+    update finanzas_proyecto set cobrado = cobrado - 600.00 where proyecto_id = 'b17-prueba-a';
+    v_c0 := (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    perform pg_temp.b17_ser('dueno');
+    x := fn_cobro_registrar(jsonb_build_object('fecha', v_d::text, 'monto', '800.00', 'medio', 'transferencia', 'cuenta', pg_temp.b17('banco'),
+           'referencia', 'B17-92-PAGO-6', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -1700925, 'monto', '800.00'))));
+    perform pg_temp.b17_ser('editor');
+    r := pg_temp.b17_solo();
+    f := f || '; desmarcada bajando «Cobrado», otra factura +' || ((select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') - v_c0)::numeric(14,2);
+    v_c0 := (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    perform pg_temp.b17_ser('dueno');
+    x := fn_cobro_registrar(jsonb_build_object('fecha', v_d::text, 'monto', '600.00', 'medio', 'transferencia', 'cuenta', pg_temp.b17('banco'),
+           'referencia', 'B17-92-PAGO-7', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -1700924, 'monto', '600.00'))));
+    perform pg_temp.b17_ser('editor');
+    r := pg_temp.b17_solo();
+    f := f || ', y cobrada otra vez: +' || ((select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') - v_c0)::numeric(14,2)
+         || case when (select f2.pagada from facturas f2 where f2.id = -1700924) then '' else ' (SIN MARCAR)' end;
+    v_obt := format('obra atrasada (una factura marcada de 7319.75 y Cobrado 0.00): la rutina marca la de 3200.50: %s | '
+                    'se anula su cobro, se desmarca a mano sin bajar «Cobrado» y se cobra otra vez: %s | otra vez, pero bajando «Cobrado» a mano: %s | '
+                    'un pago a cuenta de 500.00 por una tarjeta y el resto por un pago en línea: %s | '
+                    'por una tarjeta, des-casado y anulado fuera de la Bandeja, desmarcada a mano y cobrada otra vez con otra tarjeta: %s | '
+                    'obra al día: %s', a, b, c, d, e, f);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (92, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 93. EL FALLO DE LA RUTINA DE LO COBRADO, CON «ENTRA SOLO» ENCENDIDO, SE VE (C-P3 paquete B, segunda revisión del 9-dic).
+do $$
+declare
+  v_obt text; r jsonb; r2 jsonb; x jsonb; a text; b text; v_d date; v_def text;
+  v_nom text := 'EL FALLO DE LA RUTINA DE LO COBRADO, CON «ENTRA SOLO» ENCENDIDO, SE VE (C-P3 paquete B, segunda revisión del 9-dic). fn_bandeja_solo no falla hacia fuera si lo de las cobradas falla: lo devuelve en cobradas.error. La tarea de la base, encendida, no lo copiaba a solo_ultimo.error: el control 80 seguía verde y un fallo repetido de madrugada pasaba sin aviso. Ahora queda en solo_ultimo.error («lo cobrado: …»), lo dice el control 80, nada queda a medias, y a la corrida siguiente que sale bien se quita';
+  v_esp text := 'la rutina falla al marcar: la tarea devuelve su error (lo cobrado: …), queda en solo_ultimo.error, el control 80 avisa, la factura sigue por cobrar y «Cobrado» igual | '
+                'arreglado, la tarea siguiente: sin error, el control 80 en verde, cobrada, Cobrado 432.10';
+begin
+  if pg_temp.b17_omitir(93, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    v_d := pg_temp.b17_d();
+    insert into finanzas_proyecto (proyecto_id, contrato, cobrado) values ('b17-prueba-a', 50000.00, 0)
+    on conflict (proyecto_id) do update set contrato = 50000.00, cobrado = 0;
+    perform pg_temp.b17_factura(-1700931, 'B17-93A', 'b17-prueba-a', 432.10);
+    perform pg_temp.b17_ser('dueno');
+    x := fn_cobro_registrar(jsonb_build_object('fecha', v_d::text, 'monto', '432.10', 'medio', 'transferencia', 'cuenta', pg_temp.b17('banco'),
+           'referencia', 'B17-93-PAGO-EN-LINEA', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -1700931, 'monto', '432.10'))));
+    perform pg_temp.b17_ser('editor');
+    perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
+    update bandeja_config set solo = true where id = 1;
+    perform set_config('mx_bandeja.escribe', '', true);
+    -- se provoca el fallo: la función que pasa el hito, rota (se deja como estaba después; y todo esto se deshace al final)
+    v_def := pg_get_functiondef('public.fn_bandeja_hito_cobrado(bigint)'::regprocedure);
+    execute 'create or replace function public.fn_bandeja_hito_cobrado(p_factura bigint) returns jsonb language plpgsql set search_path = public, pg_temp as '
+            || '$f$ begin raise exception ''c17-pruebas: fallo provocado''; end $f$';
+    r := fn_bandeja_solo_programado();
+    a := case when r->>'error' like 'lo cobrado: %c17-pruebas: fallo provocado%' then 'la tarea devuelve su error (lo cobrado: …)' else 'LA TAREA NO LO DICE: ' || left(r::text, 300) end
+         || case when (select g.solo_ultimo->>'error' like 'lo cobrado: %c17-pruebas: fallo provocado%' from bandeja_config g where g.id = 1)
+                 then ', queda en solo_ultimo.error' else ', NO QUEDA EN solo_ultimo.error' end
+         || case when (select not k.ok and k.detalle like '%lo cobrado: %' from fn_bandeja_control() k where k.orden = 80) then ', el control 80 avisa' else ', EL CONTROL 80 SIGUE VERDE' end
+         || case when (select not coalesce(f2.pagada, false) from facturas f2 where f2.id = -1700931) then ', la factura sigue por cobrar' else ', LA FACTURA QUEDÓ MARCADA' end
+         || case when (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = 0 then ' y «Cobrado» igual' else ' y «COBRADO» CAMBIÓ' end;
+    execute v_def;
+    r2 := fn_bandeja_solo_programado();
+    b := case when not (r2 ? 'error') and (select not (g.solo_ultimo ? 'error') from bandeja_config g where g.id = 1) then 'sin error' else 'CON ERROR: ' || left(r2::text, 300) end
+         || case when (select k.ok from fn_bandeja_control() k where k.orden = 80) then ', el control 80 en verde' else ', EL CONTROL 80 AVISA' end
+         || (select case when f2.pagada then ', cobrada' else ', POR COBRAR' end from facturas f2 where f2.id = -1700931)
+         || ', Cobrado ' || (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    v_obt := format('la rutina falla al marcar: %s | arreglado, la tarea siguiente: %s', a, b);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (93, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 93).
 do $$
 declare
   v_obt text;

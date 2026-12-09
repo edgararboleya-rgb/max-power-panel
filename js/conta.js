@@ -176,7 +176,7 @@
     // los grupos y cuál está abierto
     // (C-F3) quiza: con la Bandeja nueva caída (err), los pendientes que pueden ser de un prestamista ({id: true}; null: no se supo)
     bn: { instalado: null, datos: null, err: null, quiza: null, nuevos: new Set(), mas: new Set(), dim: new Map(), frases: new Map(),
-      solo: { el: 0, promesa: null, sinCodigo: false, err: null }, ia: { cerrando: new Set(), mal: new Set(), hechas: new Set() }, abiertas: {}, verGrupos: false, grupoAbierto: null,
+      solo: { el: 0, promesa: null, sinCodigo: false, err: null, errCob: null }, ia: { cerrando: new Set(), mal: new Set(), hechas: new Set() }, abiertas: {}, verGrupos: false, grupoAbierto: null,
       // (segunda vuelta) la respuesta que se perdió por el camino (no se sabe si se guardó: se comprueba al releer) y lo último visto de «Registrado solo»
       duda: null, vistoSolos: undefined,
       // (tercera vuelta) las recomendaciones que faltan se piden por partes (toque: algo cambió mientras llegaba una; esa parte se pide otra
@@ -3941,10 +3941,13 @@
   // (C-P3 paquete B, 9-dic) EL PIE DE «COBROS EN LÍNEA». Hasta el 9-dic decía que la casilla «pagada» la llevaba Edgar durante el
   // paralelo: era verdad mientras la marcaba QuickBooks. Desde la Bandeja de la marca 2026120901 la marca la app cuando el libro cobra la
   // factura entera (también por un pago en línea: la rutina de fn_bandeja_solo). Con una Bandeja anterior, o sin ella, el pie de antes
-  const BN_COBRADAS_DESDE = 2026120901;
+  const BN_COBRADAS_DESDE = 2026120901, BN_COBRADAS_VER = 30;
   function cobrosPie() {
+    // (segunda revisión del 9-dic) el texto nuevo SOLO si se leyó la Bandeja y su marca es la del 9-dic o posterior. Sin versión leída
+    // (se abrió «Cobros en línea» antes que la Bandeja, o su lectura falló) no se sabe si la base marca sola: el pie de antes, que
+    // no promete nada (antes caía al texto nuevo aunque la base tuviera una Bandeja anterior)
     const v = S.bn && S.bn.datos ? Number(S.bn.datos.version) : null;
-    if ((S.bn && S.bn.instalado === false) || (v && v < BN_COBRADAS_DESDE))
+    if (!(v >= BN_COBRADAS_DESDE))
       return "La casilla «pagada» y QuickBooks los sigues llevando tú durante el paralelo: esta pantalla no los toca.";
     // (revisión del 9-dic) dicho como es: al abrir la Bandeja hace falta el código del teléfono (sin él la rutina no corre); la tarea
     // de la base lo hace dos veces al día aunque «entra solo» esté apagado; y lo que marca queda apuntado en la Bandeja
@@ -3983,11 +3986,15 @@
         x.sinCodigo = false;
         for (let i = 0; i < BN_SOLO_RONDAS; i++) {
           const r = await DB._rpc("fn_bandeja_solo", { p: { corrio: "pantalla" } });
+          x.errCob = null;
           if (!r || typeof r !== "object" || typeof r.encendido !== "boolean") break;
           const regs = Array.isArray(r.registrados) ? r.registrados : [];
           t.registrados.push(...regs);
           t.ia.push(...(Array.isArray(r.propuestas_ia) ? r.propuestas_ia : []));
           if (r.cobradas && typeof r.cobradas === "object") {
+            // (segunda revisión del 9-dic) la rutina de lo cobrado falló dentro de fn_bandeja_solo (que no falla hacia fuera): se
+            // guarda y se dice en la franja; antes solo se leían `marcadas` e `hitos` y el fallo no se veía en ningún sitio
+            if (r.cobradas.error) x.errCob = String(r.cobradas.error);
             t.cobradas.marcadas.push(...(Array.isArray(r.cobradas.marcadas) ? r.cobradas.marcadas : []));
             t.cobradas.hitos.push(...(Array.isArray(r.cobradas.hitos) ? r.cobradas.hitos : []));
           }
@@ -5038,8 +5045,10 @@
     const tandas = (Array.isArray(d.tandas) ? d.tandas : []).map(t => ({ t, suyos: rec.filter(r => r.tanda === t.tanda) })), enTanda = new Set(tandas.map(z => z.t.tanda));
     const sueltos = rec.filter(r => !r.tanda || !enTanda.has(r.tanda));
     const ult = bnCfg().solo_ultimo, nSolo = mem.filter(r => r.solo).length;
-    // (lo último, arriba; las 30 más recientes)
-    const cobs = (ult && Array.isArray(ult.cobradas) ? ult.cobradas.filter(r => r && typeof r === "object") : []).slice(-30).reverse();
+    // (lo último, arriba; las 30 más recientes. Segunda revisión del 9-dic: si hay más renglones que los que se enseñan, se dice
+    // cuántos; y el título cuenta FACTURAS distintas, no renglones: una misma factura puede tener dos —la marca y, otro día, su hito—)
+    const cobsTodas = ult && Array.isArray(ult.cobradas) ? ult.cobradas.filter(r => r && typeof r === "object") : [];
+    const cobs = cobsTodas.slice(-BN_COBRADAS_VER).reverse(), nCobF = new Set(cobs.map(r => String(r.id))).size;
     bnVistoSolos(solos);
     const total = solos.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0), nuevos = solos.filter(bnEsNuevo).length;
     const partes = [
@@ -5057,13 +5066,14 @@
       // (cuarta vuelta) la relectura de detrás de una respuesta falló (no era un cuadre): se dice aquí, sin tapar la página
       S.bn.detras.mal ? `<p class="ct-nota ct-bn-detras-mal" data-bn-detras-mal role="status">No pude poner la Bandeja al día (lo que contestaste sí se guardó). ${S.bn.detras.t ? "Lo intento otra vez en un momento." : "Toca «Casar otra vez», arriba, para leerla de nuevo."}</p>` : "",
       x.err ? `<p class="ct-aviso warn ct-bn-solo-mal">Lo que entra solo no contestó: ${esc(bnError(x.err, true))} No frena nada: cada movimiento tiene su «Así es».</p>` : "",
+      x.errCob ? `<p class="ct-aviso warn ct-bn-cobradas-mal">No pude dejar dicho en tus obras lo que el libro ya cobró (una factura pagada en línea que sigue sin marcar): ${esc(String(x.errCob).slice(0, 200))} No frena nada ni deja nada a medias: se intenta otra vez al abrir la Bandeja y en la tarea de la mañana y de la tarde. Si sigue saliendo, avisa.</p>` : "",
       ult && ult.error && !ctl.some(k => Number(k.orden) === 80) ? `<p class="ct-aviso warn ct-bn-rutina-mal">La tarea de la base que registra sola falló la última vez. No frena nada: lo que tenía que entrar entra al abrir la Bandeja.</p>` : "",
       x.sinCodigo && nSolo ? `<p class="ct-nota ct-bn-sin-codigo-f">Lo que entra solo espera a que entres con el código del teléfono (o a la tarea de la base, dos veces al día).</p>` : "",
       // (revisión del 9-dic) LO QUE LA APP MARCÓ SOLA EN LAS OBRAS (lo que el libro ya había cobrado entero): también lo de la tarea
       cobs.length ? `<details class="ct-bn-lista ct-bn-cobradas" id="ct-bn-cobradas"${S.bn.abiertas.cobradas ? " open" : ""}>
-        <summary><b>Lo que la app marcó sola en tus obras</b> · ${plural(cobs.length, "factura", "facturas")} que el libro ya tenía ${cobs.length === 1 ? "cobrada" : "cobradas"}</summary>
+        <summary><b>Lo que la app marcó sola en tus obras</b> · ${plural(nCobF, "factura", "facturas")} que el libro ya tenía ${nCobF === 1 ? "cobrada" : "cobradas"}${cobsTodas.length > cobs.length ? ` · las últimas ${cobs.length} anotaciones de ${cobsTodas.length}` : ""}</summary>
         <ul class="ct-bn-mem-l">${cobs.map(bnCobradaItHTML).join("")}</ul>
-        <p class="ct-nota">Son facturas que el libro ya tenía cobradas enteras (un pago en línea, un anticipo aplicado) y que en la ficha de su obra seguían sin marcar. Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra, devuelve su hito a «facturado» y corrige «Cobrado».</p>
+        <p class="ct-nota">Son facturas que el libro ya tenía cobradas enteras (un pago en línea, un anticipo aplicado) y que en la ficha de su obra seguían sin marcar. Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra, devuelve su hito a «facturado» y corrige «Cobrado».${cobsTodas.length > cobs.length ? ` Aquí salen las últimas ${cobs.length}; la app guarda las últimas 100.` : ""}</p>
       </details>` : "",
       solos.length ? `<details class="ct-bn-lista ct-bn-solos" id="ct-bn-solos"${S.bn.abiertas.solos || nuevos ? " open" : ""}>
         <summary><b>Registrado solo</b> · ${plural(solos.length, "cargo", "cargos")} en los últimos ${BN_DIAS_SOLOS} días · <span class="ct-num">${fmt(total)}</span>${nuevos ? ` ${pill(nuevos === 1 ? "1 nuevo" : `${nuevos} nuevos`, "ok")}` : ""}</summary>
