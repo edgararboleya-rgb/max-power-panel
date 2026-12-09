@@ -591,7 +591,11 @@ ellas para con MX000 sin tocar nada.
    estimado de cada obra y «Postear el ajuste» antes de cerrar.
 5. Decidir desde qué mes lo exige el cierre (de fábrica, el mes en que se
    pega) y confirmar el método con el CPA.
-6. Probar la emisión antes del corte **solo con una obra de prueba**.
+6. Probar la emisión antes del corte **solo con una obra de prueba**. La
+   guía del ensayo (una hora, del 15 al 17-dic), paso a paso:
+   `docs/conta/guia-ensayo-facturacion.md`. El manual del día a día desde el
+   2 de enero (facturar, mandar, cobrar, anular, qué mirar y el plan B):
+   `docs/conta/OPERACION.md`, §8.
 
 **La revisión del 5-dic** (paquete A de C-P3), en este orden:
 1. En el SQL Editor, pegar `docs/conta/arreglos/2026-12-05-facturas-a.sql`
