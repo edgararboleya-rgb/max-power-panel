@@ -7,9 +7,22 @@ las fechas de pago de la última nómina vieja (≤ 31-dic) y la primera en Gust
 (≥ 4-ene).
 
 ## 🟢 Verde — se trabaja encima (`/effort auto`)
-- **Apagar la función `qb`** y activar el camino nuevo de 🧾 desde el 1-ene;
-  retirar la casilla manual `pagada`/`cobrado` (desde ahora las mantiene
-  `cobros`).
+- **Apagar la función `qb`** y activar el camino nuevo de 🧾 desde el 1-ene.
+  **La casilla manual `pagada`/`cobrado` NO se retira** (decidido el 9-dic,
+  C-P3 paquete B). Desde el corte la mantiene la app sola —la Bandeja, al
+  cobrar una factura por una tarjeta, y su rutina cuando la cobra un pago en
+  línea: la factura queda cobrada, «Cobrado» de la obra sube una sola vez y
+  el hito pasa de «facturado» a «cobrado» (`c17-bandeja.sql`, marca
+  2026120901; ver `f19-bandeja.md`, «Cobrado y el hito, después del
+  corte»)—, pero la casilla se queda en la ficha por tres razones: (1) es por
+  donde Edgar DESMARCA una factura si un pago en línea se devuelve (la rutina
+  no deshace sola lo que marcó; lo que marcó queda apuntado en la Bandeja,
+  en «Lo que la app marcó sola en tus obras»); (2) las facturas de antes del corte que
+  sigan abiertas en QuickBooks las sigue marcando `qb` mientras esté
+  encendida; (3) lo que quede sin saldo en el libro sin un cobro (un
+  incobrable, un asiento a mano) no lo marca nadie: lo enseña el control 64
+  de la facturación y lo decide Edgar. La app ya no ofrece sumar a
+  «Cobrado» lo que ya está contado.
 - Verificar que corren `pg_cron`, `contador` y el correo de cierre.
 - Publicar **`docs/conta/OPERACION.md`** con el criterio de f08 y las listas:
   calendario del mes (qué día importas el banco, qué día corre la ronda, qué

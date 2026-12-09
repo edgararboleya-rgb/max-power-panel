@@ -132,6 +132,17 @@ insert into horas (id, fecha, usuario_id, proyecto_id, horas, notas) overriding 
   (-1900012, pg_temp.s19_hoy() - 6, '00000000-0000-4000-a000-000000000003', 'casa-perez-k3m9', 6, 'f19-semilla'),
   (-1900013, pg_temp.s19_hoy() - 4, '00000000-0000-4000-a000-000000000002', 'casa-perez-k3m9', 4, 'f19-semilla'),
   (-1900014, pg_temp.s19_hoy() - 4, '00000000-0000-4000-a000-000000000002', 'oficina-nch-7xq2', 4, 'f19-semilla');
+-- (9-dic) EL AVISO DE LA TARIFA, SIN DEPENDER DEL DÍA. El pago de $500.00 a ZZ Ayudante Uno (zp1, hace 4 días) tiene que salir con
+-- el aviso de c10 «la tarifa que sale se aleja de la suya» (f19-capturar: «mas_cuadrilla» queda «dicho», no registrado). Según el
+-- día de la semana en que se capture, hace 6 días y hace 4 caen en la misma semana de pago (16 h: sale a $31.25, un 9.6 % más que
+-- su tarifa) o en dos (8 h: $62.50, un 119.3 % más). Con el 25 % de fábrica el aviso salía solo en el segundo caso y la captura
+-- fallaba los demás días. Aquí el aviso se pone al 5 %: sale siempre
+do $$
+begin
+  perform set_config('mx_jornal.escribe', 'jornal_config', true);
+  update jornal_config set aviso_tarifa_pct = 5 where id = 1;
+  perform set_config('mx_jornal.escribe', '', true);
+end $$;
 
 -- 5. Un préstamo dado de alta (sus cuotas llegan por el banco)
 select fn_prestamo_guardar(jsonb_build_object(

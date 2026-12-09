@@ -12,6 +12,26 @@
 -- c8-contador.sql de hoy, se lo pregunta antes de tocar el libro. Y el
 -- cuadre 45 mira que esa puerta traiga el candado. Marca 2026120501. Ver
 -- «C-F3», abajo, en la sección 7).
+-- 9-dic-2026 (marca 2026120901; dos cosas:
+--   · C-P3 PAQUETE B: «COBRADO», «PAGADA» Y EL HITO, DESPUÉS DEL CORTE. Al
+--     quedar cobrada una factura por un cobro de la Bandeja, su hito pasa de
+--     «facturado» a «cobrado» (la regla de la función de QuickBooks: el
+--     monto cuadra a ±$1; nunca hacia atrás), y Deshacer lo devuelve. Y lo
+--     que el libro cobra sin pasar por una tarjeta —un pago en línea, que p1
+--     no deja dicho en la ficha— lo deja dicho la rutina
+--     (fn_bandeja_cobradas, desde fn_bandeja_solo): la factura cobrada,
+--     «Cobrado» de la obra sin contarlo dos veces, y su hito. Ver «COBRADO Y
+--     EL HITO, DESPUÉS DEL CORTE», antes de fn_bandeja_proyectos.
+--   · C-F28 (2): EL FRENO DE c8, MÁS ESTRECHO. fn_bandeja_freno_c8 dejaba
+--     pasar lo de un prestamista con que ALGUNA línea fuera a CUALQUIER
+--     pasivo, aunque fuera un centavo; ahora, solo lo que reparte el
+--     movimiento entero entre la deuda de ESE prestamista y sus intereses.
+--     Su firma y lo que devuelve no cambian.
+--   Revisión del mismo día: la rutina hace UNA consulta por paso (no una por
+--   factura abierta) y DEJA ESCRITO lo que marca (bandeja_config.solo_ultimo
+--   → cobradas: lo enseña la Bandeja y lo consulta Deshacer, que ahora
+--   devuelve a «facturado» también el hito que pasó la rutina); y la tarea
+--   de la base la corre aunque «entra solo» esté apagado.)
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -389,7 +409,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026120501::bigint $$;
+as $$ select 2026120901::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -2050,29 +2070,70 @@ comment on function public.fn_bandeja_prestamista_quiza(uuid[]) is 'c17: los mov
 -- antes que esta capa y no depende de ella). Con el MISMO criterio de «es un
 -- prestamista» (fn_bandeja_prestamista: una línea de crédito o un préstamo
 -- dados de alta, o una marca de préstamo de negocio; nunca un Zelle ni una
--- palabra suelta), de un movimiento PENDIENTE:
---   · si alguna de las líneas va a una cuenta de deuda (un pasivo: la cuota
---     repartida entre lo que baja la deuda y los intereses, que es lo que
---     una regla de c8 puede decir), nulo: no es «un gasto entero»;
---   · si ninguna baja una deuda (todo a un gasto, a un costo, a un activo o
---     a lo del dueño), devuelve EL TEXTO DEL FRENO, en llano y para Edgar; c8
---     lo lanza como MX008 y no registra nada, ni cierra su propuesta, ni
---     aprende la regla.
--- Vale igual para lo que SALE hacia un prestamista (su cuota, el pago de la
--- línea) y para lo que ENTRA de uno (su desembolso: es una deuda).
+-- palabra suelta), de un movimiento PENDIENTE devuelve NULO (deja pasar) o
+-- EL TEXTO DEL FRENO, en llano y para Edgar; c8 lo lanza como MX008 y no
+-- registra nada, ni cierra su propuesta, ni aprende la regla.
+-- (C-F28, 9-dic) QUÉ DEJA PASAR. Hasta el 9-dic bastaba con que ALGUNA línea
+-- fuera a CUALQUIER pasivo: un centavo a una tarjeta, a lo que se debe a un
+-- proveedor o a un préstamo de otro, y el resto de la cuota entraba como un
+-- gasto. Ahora deja pasar SOLO lo que reparte el movimiento ENTERO entre LA
+-- DEUDA DE ESE PRESTAMISTA y SUS INTERESES:
+--   · la deuda de ese prestamista: la cuenta de su línea de crédito
+--     (bandeja_config.lineas: cuenta); la de su préstamo dado de alta
+--     (prestamos.cuenta y cuenta_largo); y, de uno sin dar de alta, la 2540
+--     (la de los préstamos de negocio sin alta: la que usa esta capa);
+--   · sus intereses: la cuenta de intereses de esa línea o de ese préstamo
+--     (cuenta_interes); sin alta, la 7100;
+--   · TODAS las líneas van a una de esas cuentas y suman el movimiento al
+--     centavo (una sola línea sin monto es el movimiento entero; con varias,
+--     cada una dice el suyo): ni un centavo a un gasto, a algo del dueño, a
+--     un pago por trabajo o a otra deuda;
+--   · alguna parte baja (o sube) la deuda;
+--   · LO QUE SALE (una cuota, un pago): los intereses tienen un tope. De un
+--     préstamo dado de alta, lo que ese préstamo puede cobrar de intereses
+--     en DOS períodos sobre lo que se debía al empezar el libro
+--     (saldo_inicial × tasa_anual / cuotas_al_anio × 2: el doble, por la
+--     cuota atrasada y porque el prestamista cuenta por días; con tasa 0,
+--     nada). De una línea de crédito o de un prestamista sin dar de alta (no
+--     se sabe su tasa), a la deuda va al menos LA MITAD del movimiento: el
+--     pago de una línea que es casi todo intereses se contesta en su
+--     tarjeta, que pregunta por ellos;
+--   · LO QUE ENTRA (un desembolso) va ENTERO a la deuda: no lleva intereses.
+-- Todo entero a la deuda pasa (como hasta hoy): es el error que no infla
+-- ningún gasto, y lo dice el control «préstamos» de c6 contra el estado de
+-- cuenta. Lo demás frena, y el texto dice por qué. Vale igual para lo que
+-- SALE hacia un prestamista (su cuota, el pago de la línea) y para lo que
+-- ENTRA de uno (su desembolso: es una deuda).
 -- POR LA PUERTA DE c8 ESE FRENO NO SE LEVANTA: su motivo se escribe antes de
 -- leerlo. Se levanta donde siempre, en la tarjeta de la Bandeja nueva
 -- (fn_bandeja_hacer: lo enseña, y solo entra con el porqué escrito después,
 -- junto a la huella de ese freno); el texto lo dice. Esta capa no pasa por
 -- c8 para registrar nada (va derecho a las puertas de c6): no se frena a sí
--- misma. No es de la API (la llama c8, desde la función de borde); solo lee.
+-- misma. No es de la API (la llama c8, desde la función de borde); solo lee,
+-- y solo tablas y funciones que el dueño puede leer por la API (prestamos,
+-- bandeja_config, cuentas): quien la llame con la sesión del dueño no
+-- tropieza con un permiso. SU FIRMA Y LO QUE DEVUELVE NO CAMBIAN: (uuid,
+-- jsonb) → nulo = deja pasar; un texto = frena, y es lo que lee Edgar.
 create or replace function public.fn_bandeja_freno_c8(p_movimiento uuid, p_lineas jsonb) returns text
 language plpgsql stable
 set search_path = public, pg_temp
 as $$
 declare
-  m   movimientos_banco;
-  pr  jsonb;
+  m     movimientos_banco;
+  pr    jsonb;
+  p     prestamos;
+  v_deu text[];           -- las cuentas de la deuda de ese prestamista
+  v_int text;             -- su cuenta de intereses
+  v_abs numeric;
+  v_n   int;              -- las líneas
+  v_sm  int;              -- las que no dicen un monto que se lea
+  v_nd  int;              -- las que van a su deuda
+  v_d   numeric;          -- lo que va a su deuda
+  v_i   numeric;          -- lo que va a sus intereses
+  v_ot  text;             -- las demás cuentas, en llano
+  v_op  boolean;          -- alguna de las demás es otra deuda (un pasivo)
+  v_max numeric;
+  v_mal text;
   c_d constant text := ' No se registró nada. Se contesta en la tarjeta nueva de ese movimiento, en la Bandeja: ahí, si de verdad es otra '
                        'cosa, lo eliges en la lista y te pregunto por qué. Si ahora no te sale así, vuelve a abrir la Bandeja en un rato.';
 begin
@@ -2084,14 +2145,80 @@ begin
   if pr is null then
     return null;
   end if;
-  -- ¿alguna línea baja (o sube) una deuda? Entonces no es «entero como un gasto»
-  -- (lo que no es una lista no tiene líneas: frena)
-  if exists (select 1
-               from jsonb_array_elements(case when jsonb_typeof(p_lineas) = 'array' then p_lineas else '[]'::jsonb end) x
-               join cuentas k on k.codigo = btrim(x->>'cuenta')
-              where k.tipo = 'pasivo') then
-    return null;
+  v_abs := abs(m.monto);
+  -- LA DEUDA DE ESE PRESTAMISTA Y SUS INTERESES
+  if pr->>'por' = 'linea' then
+    select array[coalesce(nullif(btrim(y.y->>'cuenta'), ''), '2510')], coalesce(nullif(btrim(y.y->>'cuenta_interes'), ''), '7100')
+      into v_deu, v_int
+      from bandeja_config g cross join lateral jsonb_array_elements(g.lineas) as y(y)
+     where g.id = 1 and coalesce(y.y->>'activa', 'true') = 'true' and lower(y.y->>'nombre') = lower(pr->>'prestamista')
+     limit 1;
+  elsif pr->>'prestamo_id' is not null then
+    select * into p from prestamos where id = (pr->>'prestamo_id')::uuid;
+    if found then
+      v_deu := array_remove(array[p.cuenta, p.cuenta_largo], null);
+      v_int := p.cuenta_interes;
+    end if;
   end if;
+  v_deu := coalesce(v_deu, array[coalesce(nullif(btrim(pr->>'cuenta'), ''), '2540')]);
+  v_int := coalesce(v_int, '7100');
+  -- LAS LÍNEAS (lo que no es una lista no tiene líneas): cuánto va a su deuda, cuánto a sus intereses y qué va a otra cuenta
+  select count(*), count(*) filter (where z.monto is null), count(*) filter (where z.cuenta = any (v_deu)),
+         coalesce(sum(z.monto) filter (where z.cuenta = any (v_deu)), 0),
+         coalesce(sum(z.monto) filter (where z.cuenta = v_int and z.cuenta <> all (v_deu)), 0),
+         string_agg(distinct coalesce(fn_bandeja_cuenta_llana(z.cuenta), 'una cuenta que no se lee'), ', ')
+           filter (where z.cuenta <> all (v_deu) and z.cuenta <> v_int),
+         coalesce(bool_or(k.tipo = 'pasivo') filter (where z.cuenta <> all (v_deu) and z.cuenta <> v_int), false)
+    into v_n, v_sm, v_nd, v_d, v_i, v_ot, v_op
+    from (select btrim(coalesce(x->>'cuenta', '')) as cuenta,
+                 case when replace(btrim(coalesce(x->>'monto', '')), ',', '') ~ '^[0-9]{1,12}(\.[0-9]{1,2})?$'
+                      then replace(btrim(x->>'monto'), ',', '')::numeric
+                      -- (una sola línea sin monto es el movimiento entero: así las manda c8)
+                      when nullif(btrim(coalesce(x->>'monto', '')), '') is null and count(*) over () = 1 then v_abs end as monto
+            from jsonb_array_elements(case when jsonb_typeof(p_lineas) = 'array' then p_lineas else '[]'::jsonb end) x) z
+    left join cuentas k on k.codigo = z.cuenta;
+  if v_nd > 0 and v_ot is null and v_sm = 0 and v_d > 0 and v_d + v_i = v_abs then
+    if m.monto > 0 then
+      v_mal := case when v_i > 0 then format('%s irían a intereses, y el dinero que entra de un prestamista sube la deuda entero', fn_bandeja_usd(v_i)) end;
+    elsif p.id is not null then
+      v_max := round(p.saldo_inicial * p.tasa_anual / 100 / p.cuotas_al_anio * 2, 2);
+      v_mal := case when v_i > v_max and p.tasa_anual = 0
+                    then format('%s irían a intereses, y ese préstamo está dado de alta sin intereses (tasa 0)', fn_bandeja_usd(v_i))
+                    when v_i > v_max
+                    then format('%s irían a intereses, y ese préstamo (se debían %s, al %s %% al año) no cobra más de %s ni en dos cuotas',
+                                fn_bandeja_usd(v_i), fn_bandeja_usd(p.saldo_inicial), trim_scale(p.tasa_anual), fn_bandeja_usd(v_max)) end;
+    else
+      v_mal := case when v_d * 2 < v_abs
+                    then format('a la deuda irían solo %s de %s, menos de la mitad, y lo demás a intereses', fn_bandeja_usd(v_d), fn_bandeja_usd(v_abs)) end;
+    end if;
+    if v_mal is null then
+      return null;
+    end if;
+  elsif v_nd > 0 or v_op then
+    -- algo va a una deuda, pero no como corresponde
+    v_mal := case when v_ot is not null and v_nd = 0 then format('iría a %s, que no es la deuda de ese prestamista', v_ot)
+                  when v_ot is not null then format('una parte iría a %s, que no es la deuda de ese prestamista ni sus intereses', v_ot)
+                  when v_sm > 0 then 'no dice cuánto va a cada cuenta'
+                  when v_d <= 0 then 'nada baja la deuda'
+                  else format('las líneas suman %s y el movimiento es de %s', fn_bandeja_usd(v_d + v_i), fn_bandeja_usd(v_abs)) end;
+  end if;
+  if v_mal is not null then
+    -- (C-F28) algo va a una deuda, pero no reparte el movimiento entre la de ese prestamista y sus intereses
+    if m.monto < 0 and pr->>'por' = 'linea' then
+      return format('El banco dice que este dinero va a tu línea de crédito de %s: es un pago de la línea —lo que baja la deuda va a su '
+                    'cuenta y sus intereses a la suya—, y por aquí no quedaría así: %s.', pr->>'prestamista', v_mal) || c_d;
+    elsif m.monto < 0 then
+      return format('El banco dice que este dinero va a %s, un prestamista%s: es la cuota de un préstamo —una parte baja la deuda y otra '
+                    'son intereses—, y por aquí no quedaría así: %s.',
+                    pr->>'prestamista', case when (pr->>'conocido')::boolean then ' que ya tienes dado de alta' else '' end, v_mal) || c_d;
+    elsif pr->>'por' = 'linea' then
+      return format('El banco dice que este dinero viene de tu línea de crédito de %s: es una deuda, y por aquí no quedaría así: %s.',
+                    pr->>'prestamista', v_mal) || c_d;
+    end if;
+    return format('El banco dice que este dinero lo deposita %s, un prestamista%s: es una deuda, y por aquí no quedaría así: %s.',
+                  pr->>'prestamista', case when (pr->>'conocido')::boolean then ' que ya tienes dado de alta' else '' end, v_mal) || c_d;
+  end if;
+  -- ninguna línea toca una deuda: todo a un gasto, a un costo, a un activo o a lo del dueño
   if m.monto < 0 and pr->>'por' = 'linea' then
     return format('El banco dice que este dinero va a tu línea de crédito de %s: es un pago de la línea —lo que baja la deuda no es un '
                   'gasto, y sus intereses se dicen en su tarjeta—, y por aquí entraría entero como un gasto, como algo tuyo o como un '
@@ -2108,7 +2235,8 @@ begin
                 pr->>'prestamista', case when (pr->>'conocido')::boolean then ' que ya tienes dado de alta' else '' end) || c_d;
 end $$;
 revoke execute on function public.fn_bandeja_freno_c8(uuid, jsonb) from public, anon, authenticated, service_role;
-comment on function public.fn_bandeja_freno_c8(uuid, jsonb) is 'c17: (C-F3) lo que la puerta de la IA de antes (c8: fn_contador_clasificar) pregunta antes de registrar: si el movimiento pendiente es de un prestamista (fn_bandeja_prestamista) y ninguna de las líneas va a una cuenta de deuda, el texto del freno, en llano (c8 lo lanza como MX008 y no registra); si no, nulo. Por esa puerta no se levanta: se contesta en la tarjeta de la Bandeja, que pide el porqué después de leerlo. No es de la API; solo lee.';
+comment on function public.fn_bandeja_freno_c8(uuid, jsonb) is 'c17: (C-F3) lo que la puerta de la IA de antes (c8: fn_contador_clasificar) pregunta antes de registrar: si el movimiento pendiente es de un prestamista (fn_bandeja_prestamista), deja pasar (nulo) solo lo que reparte el movimiento entero entre la deuda de ese prestamista y sus intereses (C-F28: todas las líneas a esas cuentas, al centavo; lo que sale, con un tope de intereses o al menos la mitad a la deuda; lo que entra, entero a la deuda); si no, el texto del freno, en llano (c8 lo lanza como MX008 y no registra). Por esa puerta no se levanta: se contesta en la tarjeta de la Bandeja, que pide el porqué después de leerlo. No es de la API; solo lee.';
+
 
 -- (Sexta vuelta) LA LÍNEA DE CRÉDITO, DADA DE ALTA. Desde el SQL Editor (no
 -- es de la API):
@@ -3364,8 +3492,97 @@ comment on function public.fn_bandeja_ensayo(uuid) is 'c17: ensaya la puerta de 
 --     que haga falta para no quedar por debajo de lo que sus facturas dicen
 --     cobrado, y nunca más que lo que este cobro aplicó. (La #1110 no
 --     cuenta en lo cobrado de la obra: la regla 5 de Proyectos.)
+--   · (C-P3 paquete B, 9-dic) y EL HITO de la factura que queda cobrada pasa
+--     de «facturado» a «cobrado» (fn_bandeja_hito_cobrado, abajo).
 -- Devuelve lo que cambió, con cómo estaba: [{id, num, que, pagada,
--- cobrada_el, cobrado, proyecto_id, sumado}]. Deshacer lo devuelve.
+-- cobrada_el, cobrado, proyecto_id, sumado, hito: {id, antes}}]. Deshacer lo
+-- devuelve.
+--
+-- (C-P3 paquete B, 9-dic) «COBRADO» Y EL HITO, DESPUÉS DEL CORTE. Hasta el
+-- corte de la facturación (1-ene-2027) quien dejaba dicho en la ficha que
+-- una factura se cobró era la función de QuickBooks (qb): la marcaba pagada
+-- y, si su monto cuadraba con su hito a ±$1, pasaba el hito a «cobrado» y le
+-- sumaba el total a «Cobrado». De las facturas que emite la app, qb no sabe
+-- nada. Y ya en diciembre, cuando esta capa marcaba primero la factura, qb
+-- no tocaba el hito («ya la había marcado otro»): se quedaba en «facturado»
+-- (el portal del cliente dice «Invoiced» en vez de «Paid») hasta que Edgar
+-- tocaba «Ya cobré», y entonces la app le ofrecía sumar OTRA VEZ ese dinero
+-- a «Cobrado». Un pago en línea (p1) ni siquiera marcaba la factura: p1 no
+-- toca la ficha. Ahora:
+--   · EL HITO (fn_bandeja_hito_cobrado): la MISMA regla de qb. La factura ya
+--     está marcada cobrada, no está anulada, tiene hito, su monto cuadra con
+--     el del hito a ±$1, y el hito está en «facturado»: pasa a «cobrado».
+--     NUNCA HACIA ATRÁS: uno ya cobrado no se toca, uno «pendiente» tampoco
+--     (alguien lo devolvió a mano), y si el monto no cuadra se queda como
+--     está (lo dice el control 64 de la facturación, y lo marca Edgar). NO
+--     SUMA NADA a «Cobrado»: lo cobrado lo sube quien marca la factura, una
+--     vez, con la regla de abajo.
+--   · «COBRADO» (fn_bandeja_cobrado_sube): la regla de siempre de esta capa,
+--     ahora en un solo sitio: sube lo que falte para llegar a lo que las
+--     facturas de la obra dicen cobrado (las marcadas, enteras; las demás,
+--     su abono; sin la #1110 ni las anuladas), y nunca más que el tope que
+--     se le da (lo que aplicó el cobro). Si «Cobrado» ya lo tenía contado
+--     (Edgar lo sumó a mano), no sube nada: NO SE CUENTA DOS VECES. Solo en
+--     las obras con contrato escrito en su ficha.
+--   · LO QUE COBRÓ EL LIBRO SIN PASAR POR UNA TARJETA (fn_bandeja_cobradas:
+--     un pago en línea, un anticipo aplicado): la rutina de fn_bandeja_solo
+--     lo deja dicho igual. Más abajo.
+--   · DESHACER (fn_bandeja_deshacer) devuelve el hito a «facturado» solo si
+--     lo movió un registro de esta capa y su factura deja de estar cobrada.
+create or replace function public.fn_bandeja_hito_cobrado(p_factura bigint) returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  f record;
+  h record;
+begin
+  perform fn_bandeja_quien();
+  select x.id, x.hito_id, x.monto, coalesce(x.pagada, false) as pagada, coalesce(x.estado, 'emitida') as estado
+    into f from facturas x where x.id = p_factura;
+  if not found or f.hito_id is null or not f.pagada or f.estado = 'anulada' or f.monto is null then
+    return null;
+  end if;
+  select y.id, y.estado, y.monto into h from hitos y where y.id = f.hito_id for update;
+  if not found or h.estado is distinct from 'facturado' or h.monto is null or abs(round(f.monto, 2) - round(h.monto, 2)) > 1 then
+    return null;
+  end if;
+  update hitos set estado = 'cobrado' where id = h.id and estado = 'facturado';
+  if not found then
+    return null;
+  end if;
+  return jsonb_build_object('id', h.id, 'antes', 'facturado');
+end $$;
+revoke execute on function public.fn_bandeja_hito_cobrado(bigint) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_hito_cobrado(bigint) to authenticated;
+comment on function public.fn_bandeja_hito_cobrado(bigint) is 'c17: (C-P3 paquete B) el hito de una factura que ya está marcada cobrada pasa de «facturado» a «cobrado» si su monto cuadra con el de la factura a ±$1 (la regla de la función de QuickBooks). Nunca hacia atrás: uno cobrado o pendiente no se toca. No suma nada a «Cobrado». Devuelve {id, antes} o nulo. Solo el dueño, con su sesión.';
+
+create or replace function public.fn_bandeja_cobrado_sube(p_proyecto text, p_tope numeric) returns numeric
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_cob numeric;
+  v_obj numeric;
+  v_sum numeric := 0;
+begin
+  perform fn_bandeja_quien();
+  select fp.cobrado into v_cob from finanzas_proyecto fp where fp.proyecto_id = p_proyecto and fp.contrato is not null for update;
+  if found then
+    select coalesce(sum(case when coalesce(f2.pagada, false) then coalesce(f2.monto, 0) else coalesce(f2.cobrado, 0) end), 0) into v_obj
+      from facturas f2
+     where f2.proyecto_id = p_proyecto and f2.num is distinct from '1110' and coalesce(f2.estado, 'emitida') <> 'anulada';
+    v_sum := least(greatest(v_obj - coalesce(v_cob, 0), 0), greatest(coalesce(p_tope, 0), 0));
+    if v_sum > 0 then
+      update finanzas_proyecto set cobrado = round(coalesce(cobrado, 0) + v_sum, 2) where proyecto_id = p_proyecto;
+    end if;
+  end if;
+  return v_sum;
+end $$;
+revoke execute on function public.fn_bandeja_cobrado_sube(text, numeric) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_cobrado_sube(text, numeric) to authenticated;
+comment on function public.fn_bandeja_cobrado_sube(text, numeric) is 'c17: sube «Cobrado» de una obra con contrato (finanzas_proyecto.cobrado) lo que falte para llegar a lo que sus facturas dicen cobrado (las marcadas, enteras; las demás, su abono; sin la #1110 ni las anuladas), y nunca más que el tope: si ya estaba contado, nada. Devuelve lo que sumó. Solo el dueño, con su sesión.';
+
 create or replace function public.fn_bandeja_proyectos(p_cobro uuid, p_fecha date) returns jsonb
 language plpgsql
 set search_path = public, pg_temp
@@ -3374,9 +3591,8 @@ declare
   r       record;
   v_marc  jsonb := '[]'::jsonb;
   v_que   text;
-  v_obj   numeric;
-  v_cob   numeric;
   v_sum   numeric;
+  v_hito  jsonb;
 begin
   perform fn_bandeja_quien();
   for r in select f.id, f.num, f.proyecto_id, f.monto, coalesce(f.pagada, false) as pagada, f.cobrada_el, f.cobrado,
@@ -3398,28 +3614,167 @@ begin
     else
       continue;
     end if;
-    v_sum := 0;
-    if r.num is distinct from '1110' then
-      select fp.cobrado into v_cob from finanzas_proyecto fp where fp.proyecto_id = r.proyecto_id and fp.contrato is not null for update;
-      if found then
-        select coalesce(sum(case when coalesce(f2.pagada, false) then coalesce(f2.monto, 0) else coalesce(f2.cobrado, 0) end), 0) into v_obj
-          from facturas f2
-         where f2.proyecto_id = r.proyecto_id and f2.num is distinct from '1110' and coalesce(f2.estado, 'emitida') <> 'anulada';
-        v_sum := least(greatest(v_obj - coalesce(v_cob, 0), 0), r.aplicado);
-        if v_sum > 0 then
-          update finanzas_proyecto set cobrado = round(coalesce(cobrado, 0) + v_sum, 2) where proyecto_id = r.proyecto_id;
-        end if;
-      end if;
-    end if;
+    v_sum := case when r.num is distinct from '1110' then fn_bandeja_cobrado_sube(r.proyecto_id, r.aplicado) else 0 end;
+    -- (C-P3 paquete B) el hito de la que quedó cobrada: de «facturado» a «cobrado», si cuadra
+    v_hito := case when v_que = 'cobrada' then fn_bandeja_hito_cobrado(r.id) end;
     v_marc := v_marc || jsonb_strip_nulls(jsonb_build_object(
-                'id', r.id, 'num', r.num, 'que', v_que, 'proyecto_id', r.proyecto_id, 'sumado', nullif(v_sum, 0),
+                'id', r.id, 'num', r.num, 'que', v_que, 'proyecto_id', r.proyecto_id, 'sumado', nullif(v_sum, 0), 'hito', v_hito,
                 'antes', jsonb_build_object('pagada', r.pagada, 'cobrada_el', r.cobrada_el, 'cobrado', r.cobrado)));
   end loop;
   return v_marc;
 end $$;
 revoke execute on function public.fn_bandeja_proyectos(uuid, date) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_proyectos(uuid, date) to authenticated;
-comment on function public.fn_bandeja_proyectos(uuid, date) is 'c17: lo que un cobro del libro deja dicho en Proyectos: la factura sin saldo queda cobrada, la pagada a cuenta con su abono, y «Cobrado» del proyecto sube lo que haga falta. Devuelve lo que cambió y cómo estaba (para deshacerlo).';
+comment on function public.fn_bandeja_proyectos(uuid, date) is 'c17: lo que un cobro del libro deja dicho en Proyectos: la factura sin saldo queda cobrada (y su hito, si cuadra, pasa de facturado a cobrado), la pagada a cuenta con su abono, y «Cobrado» del proyecto sube lo que haga falta. Devuelve lo que cambió y cómo estaba (para deshacerlo).';
+
+-- (C-P3 paquete B, 9-dic) LO QUE EL LIBRO YA COBRÓ ENTERO Y LA FICHA NO DICE.
+-- Un pago en línea (p1) entra solo al libro contra su factura y NO toca la
+-- ficha (p1 no escribe la casilla «pagada», ni «Cobrado», ni el hito: así
+-- está hecho, y no se cambia); un anticipo aplicado a una factura, tampoco.
+-- Antes del corte lo dejaba dicho la función de QuickBooks; de las facturas
+-- de la app no sabe nada. Esta rutina lo deja dicho con las MISMAS reglas de
+-- fn_bandeja_proyectos, para cada factura EMITIDA y EN EL LIBRO que el libro
+-- tiene cobrada ENTERA POR SUS COBROS (no debe nada en la cuenta por cobrar
+-- ni en la retención por cobrar, y lo que entró por sus cobros —más el
+-- descuento que se le dio al cobrar— es su monto, al centavo) y que en la
+-- ficha sigue sin marcar:
+--   · queda cobrada (pagada; cobrada_el, el día de su último cobro);
+--   · «Cobrado» de la obra sube lo que falte y nunca más que lo que el libro
+--     cobró de ella (fn_bandeja_cobrado_sube): si Edgar ya lo había sumado a
+--     mano, nada;
+--   · su hito pasa a «cobrado» si cuadra (fn_bandeja_hito_cobrado).
+-- Una factura que quedó sin saldo DE OTRA FORMA (un asiento a mano, un
+-- incobrable) NO se marca: no la cobró nadie; la enseña el control 64 de la
+-- facturación y la decide Edgar. Y, segunda pasada, EL HITO QUE SE QUEDÓ
+-- ATRÁS: una factura ya marcada cobrada, que el libro tiene cobrada entera
+-- igual, y con su hito todavía en «facturado» (las de diciembre: las marcó
+-- esta capa antes del 9-dic) → el hito pasa a «cobrado», sin sumar nada (lo
+-- cobrado ya lo subió quien la marcó).
+-- NO HAY «DESHACER» de lo que marca la rutina (no es una respuesta de Edgar
+-- a una tarjeta): si el pago en línea se devuelve después, el libro vuelve a
+-- decir que la factura debe, la casilla se desmarca a mano (por eso la
+-- casilla no se retira: f15) y lo avisan c3 («pagada en la app y abierta en
+-- el libro») y Cobros en línea.
+-- (9-dic, revisión) PERO QUEDA ESCRITO: cada pasada que marca algo lo deja
+-- en bandeja_config.solo_ultimo → «cobradas» (las últimas 100: qué factura,
+-- de qué obra, cuánto subió «Cobrado», qué hito, cuándo y quién corrió —la
+-- pantalla o la tarea—). La Bandeja lo enseña («Lo que la app marcó sola»),
+-- así que lo que la tarea hizo de madrugada también se ve; y
+-- fn_bandeja_deshacer lo consulta: si la factura que cerró la rutina deja
+-- de estar cobrada al deshacer un pago a cuenta de la Bandeja, su hito
+-- vuelve a «facturado» y el renglón queda con su «deshecho_el».
+-- La llama fn_bandeja_solo (al abrir la Bandeja, con el código del teléfono)
+-- y la tarea de la base, dos veces al día, ESTÉ O NO ENCENDIDO lo de «entra
+-- solo» (fn_bandeja_solo_programado: con lo de solo apagado corre solo
+-- esto). p: {ms (su reloj: 1.5 s de fábrica), corrio (pantalla | rutina)}.
+-- Devuelve {marcadas: [{id, num, proyecto_id, sumado, hito}], hitos: [{id,
+-- num, proyecto_id, hito}], completo}. UNA consulta por paso: la vista de lo
+-- cobrado se calcula una vez y el bucle recorre solo las que califican.
+create or replace function public.fn_bandeja_cobradas(p jsonb default '{}'::jsonb) returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  r       record;
+  v_marc  jsonb := '[]'::jsonb;
+  v_hit   jsonb := '[]'::jsonb;
+  v_ids   bigint[] := '{}';
+  v_fecha date;
+  v_sum   numeric;
+  v_hito  jsonb;
+  v_ms    numeric;
+  v_fin   timestamptz;
+  v_comp  boolean := true;
+  v_k     int := 0;
+  v_cor   text := case when p->>'corrio' = 'rutina' then 'rutina' else 'pantalla' end;
+  v_el    timestamptz := clock_timestamp();
+  v_ras   jsonb;
+begin
+  perform fn_bandeja_quien();
+  v_ms := least(greatest(coalesce(fn_bandeja_num(p->>'ms'), 1500), 100), 25000);
+  v_fin := clock_timestamp() + make_interval(secs => v_ms / 1000.0);
+  -- 1. las cobradas enteras en el libro, por sus cobros, y sin marcar en la ficha. (9-dic, revisión) UNA sola consulta: la vista
+  -- de lo cobrado se calcula una vez para todas, y el bucle recorre SOLO las que califican. Antes se preguntaba a la vista por
+  -- cada factura abierta (cada pregunta recorre las líneas de todas las facturas del libro), y si el reloj cortaba, la pasada
+  -- siguiente empezaba otra vez por las mismas que no califican: con muchas abiertas, las recién pagadas no llegaban nunca
+  for r in select f.id, f.num, f.proyecto_id, f.cobrada_el, f.cobrado, coalesce(c.cobrado_libro, 0) as cob
+             from facturas f
+             join facturas_cobro c on c.id = f.id
+            where not coalesce(f.pagada, false) and coalesce(f.estado, 'emitida') = 'emitida' and f.contabilizado_en is not null
+              and f.monto > 0
+              and coalesce(c.saldo_cxc, 0) = 0 and coalesce(c.saldo_retencion, 0) = 0 and coalesce(c.cobrado_libro, 0) > 0
+              and coalesce(c.cobrado_libro, 0) + coalesce(c.descuento_libro, 0) = round(f.monto, 2)
+            order by f.id loop
+    if v_k > 0 and clock_timestamp() > v_fin then
+      v_comp := false;
+      exit;
+    end if;
+    v_k := v_k + 1;
+    select max(coalesce(a.fecha, k.fecha)) into v_fecha
+      from aplicaciones_cobro a join cobros k on k.id = a.cobro_id
+     where a.factura_id = r.id and k.estado = 'vigente';
+    update facturas
+       set pagada = true,
+           cobrada_el = coalesce(cobrada_el, (coalesce(v_fecha, fn_fecha_miami(now())) + time '12:00') at time zone 'America/New_York')
+     where id = r.id and not coalesce(pagada, false);
+    continue when not found;
+    v_ids := v_ids || r.id;
+    v_sum := case when r.num is distinct from '1110' then fn_bandeja_cobrado_sube(r.proyecto_id, r.cob) else 0 end;
+    v_hito := fn_bandeja_hito_cobrado(r.id);
+    v_marc := v_marc || jsonb_strip_nulls(jsonb_build_object(
+                'id', r.id, 'num', r.num, 'proyecto_id', r.proyecto_id, 'sumado', nullif(v_sum, 0), 'hito', v_hito,
+                'antes', jsonb_build_object('pagada', false, 'cobrada_el', r.cobrada_el, 'cobrado', r.cobrado)));
+  end loop;
+  -- 2. el hito que se quedó atrás: su factura ya está marcada y el libro la tiene cobrada entera igual (una sola consulta, también)
+  if v_comp then
+    for r in select f.id, f.num, f.proyecto_id
+               from facturas f
+               join hitos h on h.id = f.hito_id
+               join facturas_cobro c on c.id = f.id
+              where coalesce(f.pagada, false) and coalesce(f.estado, 'emitida') = 'emitida' and f.contabilizado_en is not null
+                and f.monto > 0 and h.estado = 'facturado' and abs(round(f.monto, 2) - round(h.monto, 2)) <= 1
+                and f.id <> all (v_ids)
+                and coalesce(c.saldo_cxc, 0) = 0 and coalesce(c.saldo_retencion, 0) = 0 and coalesce(c.cobrado_libro, 0) > 0
+                and coalesce(c.cobrado_libro, 0) + coalesce(c.descuento_libro, 0) = round(f.monto, 2)
+              order by f.id loop
+      if v_k > 0 and clock_timestamp() > v_fin then
+        v_comp := false;
+        exit;
+      end if;
+      v_k := v_k + 1;
+      v_hito := fn_bandeja_hito_cobrado(r.id);
+      continue when v_hito is null;
+      v_hit := v_hit || jsonb_build_object('id', r.id, 'num', r.num, 'proyecto_id', r.proyecto_id, 'hito', v_hito);
+    end loop;
+  end if;
+  -- 3. (9-dic, revisión) EL RASTRO: lo que esta pasada dejó dicho queda escrito en bandeja_config.solo_ultimo → «cobradas» (las
+  -- últimas 100: {el, corrio, que: cobrada | hito, id, num, proyecto_id, sumado, hito: {id, antes}}), corra desde la pantalla o
+  -- desde la tarea de la base. Lo enseña la Bandeja («Lo que la app marcó sola») y lo consulta fn_bandeja_deshacer
+  if v_marc <> '[]'::jsonb or v_hit <> '[]'::jsonb then
+    select coalesce(jsonb_agg(z.e order by z.n), '[]'::jsonb) into v_ras
+      from (select y.e, y.n, row_number() over (order by y.n desc) as rn
+              from (select e, n from jsonb_array_elements(
+                             (select case when jsonb_typeof(g.solo_ultimo->'cobradas') = 'array' then g.solo_ultimo->'cobradas'
+                                          else '[]'::jsonb end from bandeja_config g where g.id = 1)) with ordinality as o(e, n)
+                    union all
+                    select (e - 'antes') || jsonb_build_object('el', v_el, 'corrio', v_cor, 'que', 'cobrada'), 100000 + n
+                      from jsonb_array_elements(v_marc) with ordinality as o(e, n)
+                    union all
+                    select e || jsonb_build_object('el', v_el, 'corrio', v_cor, 'que', 'hito'), 200000 + n
+                      from jsonb_array_elements(v_hit) with ordinality as o(e, n)) y) z
+     where z.rn <= 100;
+    perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
+    update bandeja_config g
+       set solo_ultimo = coalesce(case when jsonb_typeof(g.solo_ultimo) = 'object' then g.solo_ultimo end, '{}'::jsonb)
+                         || jsonb_build_object('cobradas', v_ras)
+     where g.id = 1;
+    perform set_config('mx_bandeja.escribe', '', true);
+  end if;
+  return jsonb_build_object('marcadas', v_marc, 'hitos', v_hit, 'completo', v_comp);
+end $$;
+revoke execute on function public.fn_bandeja_cobradas(jsonb) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_cobradas(jsonb) to authenticated;
+comment on function public.fn_bandeja_cobradas(jsonb) is 'c17: (C-P3 paquete B) LO QUE EL LIBRO YA COBRÓ ENTERO Y LA FICHA NO DICE (un pago en línea, un anticipo aplicado: no pasan por una tarjeta): cada factura emitida y en el libro, cobrada entera por sus cobros y sin marcar, queda cobrada, «Cobrado» de su obra sube lo que falte (nunca dos veces) y su hito pasa a cobrado si cuadra; y el hito que se quedó en facturado con su factura ya cobrada, a cobrado. La llama fn_bandeja_solo. Devuelve {marcadas, hitos, completo}. Solo el dueño, con su sesión.';
 
 create or replace function public.fn_bandeja_hacer(p_movimiento uuid, p_accion text, p_datos jsonb default '{}'::jsonb,
                                                    p_opciones jsonb default '{}'::jsonb)
@@ -3980,6 +4335,10 @@ comment on function public.fn_bandeja_anotar(uuid, jsonb) is 'c17: anota en el r
 --     segundo): cada factura que ese cobro tocó, cobrada solo si el libro no
 --     le deja saldo, y con lo abonado que el libro diga; y a «Cobrado» de la
 --     obra se le resta lo que ese registro le sumó.
+--   · (C-P3 paquete B, 9-dic) EL HITO que esta capa pasó a «cobrado» al
+--     quedar cobrada su factura vuelve a «facturado» si la factura deja de
+--     estar cobrada. Solo el que movió un registro de esta capa: el que
+--     marcó Edgar a mano no se toca.
 --   · LA TARIFA del procesador que ese cobro confirmó pierde esa vez.
 --   · «QUE LO SIGUIENTE ENTRE SOLO» de esa contraparte SE APAGA (la regla
 --     sigue recordada: se propone): quien deshace una respuesta no quiere
@@ -4015,6 +4374,7 @@ declare
   v_a0    numeric;
   v_a1    numeric;
   v_baja  numeric;
+  v_p0    boolean;
   v_mot   text := nullif(btrim(regexp_replace(coalesce(p_motivo, ''), '\s+', ' ', 'g')), '');
 begin
   v_quien := fn_bandeja_quien();
@@ -4066,7 +4426,8 @@ begin
       select coalesce(fc.saldo_libro, 0), coalesce(fc.cobrado_libro, 0) into v_sl, v_cl
         from facturas_cobro fc where fc.id = (x->>'id')::bigint;
       v_ok := found;
-      select case when coalesce(f.pagada, false) then coalesce(f.monto, 0) else coalesce(f.cobrado, 0) end into v_a0
+      select case when coalesce(f.pagada, false) then coalesce(f.monto, 0) else coalesce(f.cobrado, 0) end, coalesce(f.pagada, false)
+        into v_a0, v_p0
         from facturas f where f.id = (x->>'id')::bigint;
       if v_ok and v_sl > 0 then
         update facturas f
@@ -4081,6 +4442,47 @@ begin
         update finanzas_proyecto
            set cobrado = round(greatest(coalesce(cobrado, 0) - v_baja, 0), 2)
          where proyecto_id = x->>'proyecto_id';
+      end if;
+      -- (C-P3 paquete B) EL HITO que un registro de esta capa pasó a «cobrado» vuelve a «facturado» SOLO si su factura deja de
+      -- estar cobrada con este deshacer (la que sigue cobrada —el cobro ya estaba anotado y sigue vivo— conserva su hito). Lo
+      -- movió este registro, u otro que sigue en pie (el segundo pago a cuenta cerró la factura y se deshace el primero). El que
+      -- marcó Edgar a mano, o la función de QuickBooks, no lo lleva escrito ningún registro: no se toca.
+      -- (9-dic, revisión) O LO MOVIÓ LA RUTINA (fn_bandeja_cobradas): un pago a cuenta por una tarjeta y el resto por un pago en
+      -- línea; la rutina cerró la factura y pasó el hito, y ahora se deshace el pago a cuenta. Antes el hito se quedaba en
+      -- «cobrado» (el portal decía «Paid» de una factura que debe): lo que la rutina movió está en su rastro
+      -- (bandeja_config.solo_ultimo → cobradas), y ese renglón queda con su «deshecho_el»
+      if coalesce(v_p0, false)
+         and exists (select 1 from facturas f where f.id = (x->>'id')::bigint and not coalesce(f.pagada, false)) then
+        update hitos hh
+           set estado = 'facturado'
+         where hh.estado = 'cobrado'
+           and hh.id = (select f.hito_id from facturas f where f.id = (x->>'id')::bigint)
+           and (exists (select 1
+                          from bandeja_hechos o
+                         cross join lateral jsonb_array_elements(case when jsonb_typeof(o.datos->'marcadas') = 'array'
+                                                                      then o.datos->'marcadas' else '[]'::jsonb end) y
+                         where (o.id = h.id or o.deshecho_el is null)
+                           and y->>'id' = x->>'id' and y->'hito'->>'id' = hh.id::text)
+                or exists (select 1
+                             from bandeja_config g
+                            cross join lateral jsonb_array_elements(case when jsonb_typeof(g.solo_ultimo->'cobradas') = 'array'
+                                                                         then g.solo_ultimo->'cobradas' else '[]'::jsonb end) y
+                            where g.id = 1 and y->>'id' = x->>'id' and y->'hito'->>'id' = hh.id::text
+                              and not (y ? 'deshecho_el')));
+        if exists (select 1
+                     from bandeja_config g
+                    cross join lateral jsonb_array_elements(case when jsonb_typeof(g.solo_ultimo->'cobradas') = 'array'
+                                                                 then g.solo_ultimo->'cobradas' else '[]'::jsonb end) y
+                    where g.id = 1 and y->>'id' = x->>'id' and not (y ? 'deshecho_el')) then
+          perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
+          update bandeja_config g
+             set solo_ultimo = jsonb_set(g.solo_ultimo, '{cobradas}',
+                   (select jsonb_agg(case when y.e->>'id' = x->>'id' and not (y.e ? 'deshecho_el')
+                                          then y.e || jsonb_build_object('deshecho_el', clock_timestamp()) else y.e end order by y.n)
+                      from jsonb_array_elements(g.solo_ultimo->'cobradas') with ordinality as y(e, n)))
+           where g.id = 1;
+          perform set_config('mx_bandeja.escribe', '', true);
+        end if;
       end if;
     end loop;
     -- la tarifa del procesador que este cobro confirmó (o enseñó): pierde esa vez
@@ -4120,7 +4522,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_deshacer(uuid, text, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_deshacer(uuid, text, jsonb) to authenticated;
-comment on function public.fn_bandeja_deshacer(uuid, text, jsonb) is 'c17: deshace, con su motivo, algo que la Bandeja registró: lo des-casa por c6 (el pago a la cuadrilla, por c10), anula el cobro que ese registro creó, deja Proyectos como dice el libro (la factura, su abono y «Cobrado» de la obra), quita la vez de la tarifa que confirmó, apaga «que entre solo» de esa contraparte (salvo deja_solo: false) y lo deja marcado: lo deshecho no vuelve a entrar solo.';
+comment on function public.fn_bandeja_deshacer(uuid, text, jsonb) is 'c17: deshace, con su motivo, algo que la Bandeja registró: lo des-casa por c6 (el pago a la cuadrilla, por c10), anula el cobro que ese registro creó, deja Proyectos como dice el libro (la factura, su abono, «Cobrado» de la obra y el hito que este registro pasó a cobrado), quita la vez de la tarifa que confirmó, apaga «que entre solo» de esa contraparte (salvo deja_solo: false) y lo deja marcado: lo deshecho no vuelve a entrar solo.';
 
 -- DESHACER UNA DECISIÓN DE GRUPO entera («Así es para los 25», con la obra
 -- equivocada): todos los registros vivos de esa tanda, con UN motivo. Cada
@@ -5051,7 +5453,9 @@ comment on function public.fn_bandeja_recibos(jsonb) is 'c17: el recibo que lleg
 -- rutina)}. Devuelve {encendido, registrados: [...], esperan (siempre 0: ya
 -- nada espera a una obra), no (la puerta no los aceptó), completo (false:
 -- cortó por reloj; se la llama otra vez), propuestas_ia, recibos:
--- {esperan}}.
+-- {esperan}, cobradas (C-P3 paquete B: lo que fn_bandeja_cobradas dejó dicho
+-- en Proyectos en esta pasada —{marcadas, hitos, completo}— o {error}; solo
+-- si hizo algo: corre siempre, esté o no encendido lo de «entra solo»)}.
 create or replace function public.fn_bandeja_solo(p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql
 set search_path = public, pg_temp
@@ -5064,6 +5468,7 @@ declare
   c       jsonb;
   r       jsonb;
   v_rec   jsonb;
+  v_cob   jsonb;
   v_reg   jsonb := '[]'::jsonb;
   v_ia    jsonb := '[]'::jsonb;
   v_no    int := 0;
@@ -5081,10 +5486,21 @@ begin
   exception when others then
     v_rec := jsonb_build_object('esperan', 0, 'error', left(sqlerrm, 300));
   end;
+  -- (C-P3 paquete B) lo que el libro ya cobró entero y la ficha no dice (un pago en línea): se deja dicho aquí, esté o no
+  -- encendido lo de «entra solo». Si no se puede, nada queda a medias y lo dice (`cobradas.error`); sale solo si hizo algo
+  begin
+    v_cob := fn_bandeja_cobradas(jsonb_build_object('ms', round(v_ms / 4), 'corrio', coalesce(p->>'corrio', 'pantalla')));
+    if v_cob->'marcadas' = '[]'::jsonb and v_cob->'hitos' = '[]'::jsonb then
+      v_cob := null;
+    end if;
+  exception when others then
+    v_cob := jsonb_build_object('error', left(sqlerrm, 300));
+  end;
   select * into cfg from bandeja_config where id = 1;
   if not coalesce(cfg.solo, false) or not exists (select 1 from bandeja_memoria bm where bm.activa and bm.solo) then
-    return jsonb_build_object('encendido', coalesce(cfg.solo, false), 'registrados', '[]'::jsonb, 'esperan', 0, 'no', 0, 'completo', true,
-                              'recibos', v_rec);
+    return jsonb_strip_nulls(jsonb_build_object('cobradas', v_cob))
+           || jsonb_build_object('encendido', coalesce(cfg.solo, false), 'registrados', '[]'::jsonb, 'esperan', 0, 'no', 0, 'completo', true,
+                                 'recibos', v_rec);
   end if;
   for m in select mb.* from movimientos_banco mb
             where mb.estado = 'pendiente' and mb.monto < 0 and abs(mb.monto) <= cfg.solo_tope
@@ -5123,17 +5539,25 @@ begin
     end if;
   end loop;
   return jsonb_strip_nulls(jsonb_build_object('encendido', true, 'registrados', v_reg, 'esperan', 0, 'no', v_no, 'completo', v_comp,
-                                              'propuestas_ia', nullif(v_ia, '[]'::jsonb), 'recibos', v_rec));
+                                              'propuestas_ia', nullif(v_ia, '[]'::jsonb), 'recibos', v_rec, 'cobradas', v_cob));
 end $$;
 revoke execute on function public.fn_bandeja_solo(jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_solo(jsonb) to authenticated;
-comment on function public.fn_bandeja_solo(jsonb) is 'c17: LA RUTINA QUE REGISTRA SOLA (una regla de Edgar, no la IA): primero mira si llegó el recibo de algún cargo que ya estaba registrado (no cambia ninguno: esperan arriba la respuesta de Edgar); después, los cargos de un comercio con regla «que entre solo» de algo personal o de un gasto que no lleva obra, descritos por el banco como cuando se puso la regla, hasta el tope, que c6 da por «sin ticket», sin sospecha de duplicado, nunca deshechos, y que la puerta de c6 hoy no frena. Nunca un depósito, un Zelle, un cheque, el cajero, la nómina, un traspaso ni un costo de obra. Corta por reloj (3 s de fábrica).';
+comment on function public.fn_bandeja_solo(jsonb) is 'c17: LA RUTINA QUE REGISTRA SOLA (una regla de Edgar, no la IA): primero mira si llegó el recibo de algún cargo que ya estaba registrado (no cambia ninguno: esperan arriba la respuesta de Edgar) y deja dicho en Proyectos lo que el libro ya cobró entero sin pasar por una tarjeta (fn_bandeja_cobradas: un pago en línea); después, los cargos de un comercio con regla «que entre solo» de algo personal o de un gasto que no lleva obra, descritos por el banco como cuando se puso la regla, hasta el tope, que c6 da por «sin ticket», sin sospecha de duplicado, nunca deshechos, y que la puerta de c6 hoy no frena. Nunca un depósito, un Zelle, un cheque, el cajero, la nómina, un traspaso ni un costo de obra. Corta por reloj (3 s de fábrica).';
 
 -- LA TAREA SIN PANTALLA (pg_cron, o el SQL Editor; sin API): corre la
 -- rutina EN NOMBRE DEL DUEÑO que encendió lo de solo (el mecanismo de c10,
 -- copiado) y cierra por la puerta de c8 las propuestas de la IA que lo
 -- registrado deja abiertas. NUNCA FALLA HACIA FUERA: lo que pase queda en
 -- bandeja_config.solo_ultimo y lo dice el control.
+-- (9-dic, revisión) CON «ENTRA SOLO» APAGADO ya no sale sin hacer nada: no
+-- registra ningún cargo, pero deja dicho en Proyectos lo que el libro ya
+-- cobró entero (fn_bandeja_cobradas, en nombre del dueño; 5 s). Devuelve
+-- {encendido: false} si no había nada que marcar (como antes) y
+-- {encendido: false, cobradas: n} si marcó; solo_ultimo no cuenta una
+-- corrida que no hubo: solo guarda el rastro de lo marcado (lo escribe
+-- fn_bandeja_cobradas) y, si eso falló, su error. Encendido, solo_ultimo
+-- conserva ese rastro (cobradas) de una corrida a otra.
 create or replace function public.fn_bandeja_solo_programado() returns jsonb
 language plpgsql
 set search_path = public, pg_temp
@@ -5154,9 +5578,6 @@ begin
       message = 'La tarea que registra sola la dispara pg_cron (o el SQL Editor); la app llama a fn_bandeja_solo.';
   end if;
   select * into cfg from bandeja_config where id = 1;
-  if not coalesce(cfg.solo, false) then
-    return jsonb_build_object('encendido', false);
-  end if;
   begin
     select p.id into v_dueno
       from perfiles p
@@ -5173,7 +5594,14 @@ begin
     if not es_dueno() then
       raise exception using errcode = '42501', message = 'el dueño en cuyo nombre se registra ya no es el dueño';
     end if;
-    v_res := fn_bandeja_solo(jsonb_build_object('ms', 20000, 'corrio', 'rutina'));
+    -- (9-dic, revisión) CON LO DE «ENTRA SOLO» APAGADO no se registra nada, pero lo que el libro ya cobró entero se deja dicho
+    -- igual en Proyectos (fn_bandeja_cobradas: no registra nada en el libro): antes la tarea salía aquí sin hacer nada, y lo de
+    -- un pago en línea esperaba a que Edgar abriera la Bandeja con su código
+    if coalesce(cfg.solo, false) then
+      v_res := fn_bandeja_solo(jsonb_build_object('ms', 20000, 'corrio', 'rutina'));
+    else
+      v_res := jsonb_build_object('cobradas', fn_bandeja_cobradas(jsonb_build_object('ms', 5000, 'corrio', 'rutina')));
+    end if;
     if to_regprocedure('public.fn_contador_rechazar(uuid,uuid,text)') is not null then
       for i in select jsonb_array_elements_text(coalesce(v_res->'propuestas_ia', '[]'::jsonb)) loop
         begin
@@ -5192,19 +5620,42 @@ begin
     v_res := null;
     v_cerr := 0;
   end;
+  -- (el rastro de lo que la rutina dejó dicho en Proyectos lo escribe fn_bandeja_cobradas en solo_ultimo → cobradas: se conserva)
+  select * into cfg from bandeja_config where id = 1;
+  if not coalesce(cfg.solo, false) then
+    -- apagado: solo_ultimo no cuenta una corrida que no hubo; solo se anota (o se quita) el fallo de lo de las cobradas
+    if v_err is not null or cfg.solo_ultimo ? 'error' then
+      perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
+      update bandeja_config
+         set solo_ultimo = case when v_err is not null
+                                then coalesce(solo_ultimo, '{}'::jsonb) || jsonb_build_object('el', clock_timestamp(), 'error', left(v_err, 600))
+                                else solo_ultimo - 'error' end
+       where id = 1;
+      perform set_config('mx_bandeja.escribe', '', true);
+    end if;
+    return jsonb_strip_nulls(jsonb_build_object(
+             'encendido', false,
+             'cobradas', nullif(coalesce(jsonb_array_length(v_res->'cobradas'->'marcadas'), 0)
+                                + coalesce(jsonb_array_length(v_res->'cobradas'->'hitos'), 0), 0),
+             'error', left(v_err, 600)));
+  end if;
   v_ult := jsonb_strip_nulls(jsonb_build_object(
     'el', clock_timestamp(), 'registrados', coalesce(jsonb_array_length(v_res->'registrados'), 0),
     'monto', (select coalesce(sum((x->>'monto')::numeric), 0) from jsonb_array_elements(coalesce(v_res->'registrados', '[]'::jsonb)) x),
     'esperan', coalesce((v_res->>'esperan')::int, 0), 'no', coalesce((v_res->>'no')::int, 0),
     'recibos', nullif(coalesce((v_res->'recibos'->>'esperan')::int, 0), 0),
-    'completo', coalesce((v_res->>'completo')::boolean, v_err is null), 'ia_cerradas', v_cerr, 'error', left(v_err, 600)));
+    'completo', coalesce((v_res->>'completo')::boolean, v_err is null), 'ia_cerradas', v_cerr, 'error', left(v_err, 600),
+    'cobradas', case when jsonb_typeof(cfg.solo_ultimo->'cobradas') = 'array' then cfg.solo_ultimo->'cobradas' end));
   perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
   update bandeja_config set solo_ultimo = v_ult where id = 1;
   perform set_config('mx_bandeja.escribe', '', true);
-  return v_ult || jsonb_build_object('encendido', true);
+  return (v_ult - 'cobradas') || jsonb_strip_nulls(jsonb_build_object(
+           'encendido', true,
+           'cobradas', nullif(coalesce(jsonb_array_length(v_res->'cobradas'->'marcadas'), 0)
+                              + coalesce(jsonb_array_length(v_res->'cobradas'->'hitos'), 0), 0)));
 end $$;
 revoke execute on function public.fn_bandeja_solo_programado() from public, anon, authenticated, service_role;
-comment on function public.fn_bandeja_solo_programado() is 'c17: la tarea de madrugada y de la tarde (pg_cron, o el SQL Editor; sin API): corre fn_bandeja_solo (20 s) en nombre del dueño que lo encendió, cierra por la puerta de c8 las propuestas de la IA que deja abiertas y deja en bandeja_config.solo_ultimo lo que pasó. Nunca falla hacia fuera.';
+comment on function public.fn_bandeja_solo_programado() is 'c17: la tarea de madrugada y de la tarde (pg_cron, o el SQL Editor; sin API): corre fn_bandeja_solo (20 s) en nombre del dueño que lo encendió, cierra por la puerta de c8 las propuestas de la IA que deja abiertas y deja en bandeja_config.solo_ultimo lo que pasó. Con «entra solo» apagado no registra nada: solo deja dicho en Proyectos lo que el libro ya cobró entero (fn_bandeja_cobradas). Nunca falla hacia fuera.';
 
 -- Las dos tareas, solo donde hay pg_cron (producción): a las 11:18 UTC
 -- (después de Plaid, 11:00, y del jornal de c10, 11:12; antes de la IA de

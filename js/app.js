@@ -4670,6 +4670,15 @@ function esFalloDeRed(err) {
       `(Si ese dinero ya estaba contado, dile que no.)`)) return;
     await DB.cambiarFinanzas(p.id, { cobrado: despues });
   }
+  // (C-P3 paquete B, 9-dic) ¿ESE DINERO YA ESTÁ CONTADO en «Cobrado»? Cuando el libro cobra una
+  // factura, Contabilidad (la Bandeja, c17) la marca pagada y sube «Cobrado» ella misma, una sola
+  // vez; y quien la marca a mano ya contestó entonces si sumarla. Por eso, si la factura de un
+  // hito YA está marcada cobrada, al marcar el hito no se ofrece sumar otra vez: era contar dos
+  // veces el mismo dinero. `filas`: las facturas de ese hito recién leídas de la base (no las de
+  // la pantalla, que pueden ser de hace un rato). Una anulada no cuenta. Pura: pruebas/e45.js.
+  function cobradoYaContado(filas) {
+    return Array.isArray(filas) && filas.some(f => !!f && f.pagada === true && f.estado !== "anulada");
+  }
 
   // ¿"Cobrado" cuadra con las facturas que están marcadas pagadas?
   // Son dos casillas distintas que nadie mantenía juntas — de ahí salió
@@ -6033,11 +6042,14 @@ function esFalloDeRed(err) {
     cobrandoFacturas.add(clave);
     btn.disabled = true;
     try {
-      await DB.cambiarFactura(btn.dataset.id, { pagada: true });
-      if (!personal) await sumarACobrado(p, monto, `la factura #${btn.dataset.num}`);
+      // (9-dic) Se marca SOLO SI SIGUE SIN COBRAR: si mientras la pantalla estaba abierta la marcó
+      // Contabilidad (entró su pago), ella ya subió «Cobrado», y aquí no se ofrece sumarlo otra vez
+      const filas = await DB.cobrarFactura(btn.dataset.id);
+      const yaEstaba = Array.isArray(filas) && filas.length === 0;
+      if (!personal && !yaEstaba) await sumarACobrado(p, monto, `la factura #${btn.dataset.num}`);
       cobrandoFacturas.delete(clave);
       await recargar(p ? p.id : undefined, "dinero");
-      avisar("✓ Factura marcada cobrada");
+      avisar(yaEstaba ? "Esa factura ya estaba marcada cobrada: no sumé nada a «Cobrado»" : "✓ Factura marcada cobrada");
     } catch (err) { cobrandoFacturas.delete(clave); avisar("No se pudo: " + err.message, true); btn.disabled = false; }
   }
   // Un aviso con el botón «Deshacer» (los 5 segundos del aviso)
@@ -7144,10 +7156,14 @@ function esFalloDeRed(err) {
         btn.disabled = true;
         try {
           await DB.cambiarHito(btn.dataset.hito, { estado: "cobrado" });
-          await sumarACobrado(p, monto, `el hito "${btn.dataset.titulo}"`);
+          // (9-dic) Si su factura ya está marcada cobrada, ese dinero ya está contado: no se ofrece
+          // sumarlo otra vez. Si no se puede leer, se pregunta como siempre
+          let contado = false;
+          try { contado = cobradoYaContado(await DB.facturasDeHito(btn.dataset.hito)); } catch { /* se pregunta */ }
+          if (!contado) await sumarACobrado(p, monto, `el hito "${btn.dataset.titulo}"`);
           cobrandoHitos.delete(clave);
           await recargar(undefined, "dinero");
-          avisar("Hito marcado cobrado ✓");
+          avisar(contado ? "Hito marcado cobrado ✓ (su factura ya estaba cobrada: no sumé nada a «Cobrado»)" : "Hito marcado cobrado ✓");
         } catch (err) {
           cobrandoHitos.delete(clave);
           avisar("No se pudo: " + err.message, true);
@@ -19380,6 +19396,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // devolvió el asistente en vivo) sin llamar a la nube ni gastar un centavo.
   window.MXP_PRUEBA = {
     agrupaMateriales,
+    cobradoYaContado,
     seccionTakeoff: it => seccionTakeoff(it),
     // E0 · La lógica del $0 es pura, así que se prueba sin nube y sin sesión:
     // se le pone un catálogo de mentira y se le pregunta. Ver pruebas/e0.js.

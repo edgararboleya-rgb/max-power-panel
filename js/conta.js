@@ -2567,7 +2567,7 @@
         ${ayudaHTML(`<p class="ct-nota">Stripe junta los cobros, descuenta sus comisiones y deposita el neto en Chase. Cada depósito deja dos asientos (sale de Stripe, llega a Chase) y casa solo con el movimiento «STRIPE» que trae Plaid.</p>`)}
         ${payouts.length ? `<div class="ct-lista">${payouts.map(x => payoutHTML(x, mfa)).join("")}</div>` : `<p class="ct-vacio">Todavía no hay depósitos de Stripe.</p>`}
       </section>
-      <p class="ct-nota ct-cobros-pie">La casilla «pagada» y QuickBooks los sigues llevando tú durante el paralelo: esta pantalla no los toca.</p>`;
+      <p class="ct-nota ct-cobros-pie">${cobrosPie()}</p>`;
     wireCobros();
   }
 
@@ -3938,6 +3938,35 @@
     bnCerrarIA(S.bn.datos.ia_abiertas);
     bnCerrarIA(S.bn.datos.ia_caducar, "caducar");
   }
+  // (C-P3 paquete B, 9-dic) EL PIE DE «COBROS EN LÍNEA». Hasta el 9-dic decía que la casilla «pagada» la llevaba Edgar durante el
+  // paralelo: era verdad mientras la marcaba QuickBooks. Desde la Bandeja de la marca 2026120901 la marca la app cuando el libro cobra la
+  // factura entera (también por un pago en línea: la rutina de fn_bandeja_solo). Con una Bandeja anterior, o sin ella, el pie de antes
+  const BN_COBRADAS_DESDE = 2026120901;
+  function cobrosPie() {
+    const v = S.bn && S.bn.datos ? Number(S.bn.datos.version) : null;
+    if ((S.bn && S.bn.instalado === false) || (v && v < BN_COBRADAS_DESDE))
+      return "La casilla «pagada» y QuickBooks los sigues llevando tú durante el paralelo: esta pantalla no los toca.";
+    // (revisión del 9-dic) dicho como es: al abrir la Bandeja hace falta el código del teléfono (sin él la rutina no corre); la tarea
+    // de la base lo hace dos veces al día aunque «entra solo» esté apagado; y lo que marca queda apuntado en la Bandeja
+    return "Cuando un pago en línea deja una factura sin saldo, la app la marca cobrada en su obra ella sola —con «Cobrado» y su hito—: al abrir la Bandeja con tu código del teléfono, y dos veces al día aunque no la abras. Queda apuntado en la Bandeja, en «Lo que la app marcó sola en tus obras». Si el pago se devuelve, desmárcala tú en la obra. Lo de QuickBooks, mientras lo uses, lo sigues llevando tú.";
+  }
+  // (revisión del 9-dic) EL RASTRO de lo que la rutina marcó (bandeja_config.solo_ultimo → cobradas: lo escribe fn_bandeja_cobradas,
+  // corra desde la pantalla o desde la tarea de la base). Un renglón: qué factura, de qué obra, qué hizo, cuándo y quién
+  function bnCobradaItHTML(r) {
+    const obra = ((S.proyectos || []).find(p => p.id === r.proyecto_id) || {}).nombre || "", sum = num(r.sumado) || 0;
+    const que = r.que === "hito" ? "su hito pasó a cobrado (la factura ya estaba marcada)"
+      : `la marqué cobrada${sum > 0 ? ` y sumé ${fmt(sum)} a «Cobrado»` : " (a «Cobrado» no hizo falta sumar nada)"}${r.hito ? "; su hito pasó a cobrado" : ""}`;
+    return `<li data-bn-cobrada="${esc(r.id)}"><span class="ct-bn-mem-t">Factura #${esc(r.num || r.id)}${obra ? ` de ${esc(obra)}` : ""}: ${esc(que)}.${r.deshecho_el ? ` <b>Después se deshizo un pago suyo: volvió a «por cobrar»${r.hito ? " y su hito a «facturado»" : ""}.</b>` : ""}</span>
+      <small class="ct-bn-mem-n">${esc(fechaHora(r.el))} · ${r.corrio === "rutina" ? "la tarea de la base" : "al abrir la Bandeja"}</small></li>`;
+  }
+  // (C-P3 paquete B) lo que la rutina dejó dicho en Proyectos de lo que el libro ya había cobrado (fn_bandeja_solo → cobradas)
+  function bnCobradasTexto(c) {
+    const nf = c.marcadas.length, nh = c.hitos.length, sum = c.marcadas.reduce((s, x) => s + (num(x && x.sumado) || 0), 0);
+    if (!nf && !nh) return "";
+    const nums = l => l.map(x => "#" + (x && (x.num || x.id))).slice(0, 4).join(", ") + (l.length > 4 ? "…" : "");
+    return (nf ? `El libro ya tenía ${nf === 1 ? "cobrada la factura" : "cobradas las facturas"} ${nums(c.marcadas)}: ${nf === 1 ? "la marqué cobrada" : "las marqué cobradas"} en su obra${sum > 0 ? ` y sumé ${fmt(sum)} a «Cobrado»` : ""}.` : "")
+      + (nh ? `${nf ? " " : ""}${nh === 1 ? "El hito" : "Los hitos"} de ${nums(c.hitos)} ${nh === 1 ? "pasó" : "pasaron"} a cobrado.` : "");
+  }
   // LO QUE YA ME DIJISTE QUE ENTRE SOLO (fn_bandeja_solo): al abrir la Bandeja, antes de leerla. Nunca lanza ni frena la página: lo
   // que no entre ahora entra en la próxima pasada o en la tarea de la base. `forzar`: tras «Casar otra vez», sin esperar su turno
   function bandejaSolo(forzar) {
@@ -3946,7 +3975,7 @@
     if (x.promesa) return x.promesa;
     if (!forzar && x.el && Date.now() - x.el < BN_SOLO_CADA_MS) return Promise.resolve(null);
     x.promesa = (async () => {
-      const t = { registrados: [], ia: [] };
+      const t = { registrados: [], ia: [], cobradas: { marcadas: [], hitos: [] } };
       try {
         await leerMfa();
         // registrar toca el libro: pide el código del teléfono, como el «Así es» (sin él lo hace la tarea de la base)
@@ -3958,6 +3987,10 @@
           const regs = Array.isArray(r.registrados) ? r.registrados : [];
           t.registrados.push(...regs);
           t.ia.push(...(Array.isArray(r.propuestas_ia) ? r.propuestas_ia : []));
+          if (r.cobradas && typeof r.cobradas === "object") {
+            t.cobradas.marcadas.push(...(Array.isArray(r.cobradas.marcadas) ? r.cobradas.marcadas : []));
+            t.cobradas.hitos.push(...(Array.isArray(r.cobradas.hitos) ? r.cobradas.hitos : []));
+          }
           // (tercera vuelta: lo ya registrado cuyo recibo llegó después NO se cambia solo —el banco no deja volver atrás un cambio así—:
           // sale arriba, en «Llegó su recibo», con sus dos respuestas)
           if (r.completo !== false || !regs.length) break;
@@ -3967,14 +4000,16 @@
         // una base sin c17: la función no existe. Se sabe una vez, y todo sigue como antes
         if (faltaC10(err)) { S.bn.instalado = false; return null; }
         if (!esFalloDeRed(err)) x.err = err;
-        if (!t.registrados.length) return null;
+        if (!t.registrados.length && !t.cobradas.marcadas.length && !t.cobradas.hitos.length) return null;
       } finally { x.el = Date.now(); x.promesa = null; }
+      // (C-P3 paquete B) lo que el libro ya había cobrado y la rutina dejó dicho en Proyectos: se avisa (junto a lo registrado solo, si lo hay)
+      const cob = bnCobradasTexto(t.cobradas);
       if (t.registrados.length) {
         for (const r of t.registrados) if (r && r.hecho_id) S.bn.nuevos.add(r.hecho_id);
         S.saldos = null; S.bn.abiertas.solos = true;
-        S.hooks.avisar(`Registrado solo: ${plural(t.registrados.length, "cargo", "cargos")} por ${fmt(t.registrados.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0))}, de comercios que ya me dijiste. Está en la Bandeja, en «Registrado solo»: ahí se deshace.`);
+        S.hooks.avisar(`Registrado solo: ${plural(t.registrados.length, "cargo", "cargos")} por ${fmt(t.registrados.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0))}, de comercios que ya me dijiste. Está en la Bandeja, en «Registrado solo»: ahí se deshace.${cob ? " " + cob : ""}`);
         bnCerrarIA(t.ia, "solo");
-      }
+      } else if (cob) S.hooks.avisar(cob);
       return t;
     })();
     return x.promesa;
@@ -5003,6 +5038,8 @@
     const tandas = (Array.isArray(d.tandas) ? d.tandas : []).map(t => ({ t, suyos: rec.filter(r => r.tanda === t.tanda) })), enTanda = new Set(tandas.map(z => z.t.tanda));
     const sueltos = rec.filter(r => !r.tanda || !enTanda.has(r.tanda));
     const ult = bnCfg().solo_ultimo, nSolo = mem.filter(r => r.solo).length;
+    // (lo último, arriba; las 30 más recientes)
+    const cobs = (ult && Array.isArray(ult.cobradas) ? ult.cobradas.filter(r => r && typeof r === "object") : []).slice(-30).reverse();
     bnVistoSolos(solos);
     const total = solos.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0), nuevos = solos.filter(bnEsNuevo).length;
     const partes = [
@@ -5022,6 +5059,12 @@
       x.err ? `<p class="ct-aviso warn ct-bn-solo-mal">Lo que entra solo no contestó: ${esc(bnError(x.err, true))} No frena nada: cada movimiento tiene su «Así es».</p>` : "",
       ult && ult.error && !ctl.some(k => Number(k.orden) === 80) ? `<p class="ct-aviso warn ct-bn-rutina-mal">La tarea de la base que registra sola falló la última vez. No frena nada: lo que tenía que entrar entra al abrir la Bandeja.</p>` : "",
       x.sinCodigo && nSolo ? `<p class="ct-nota ct-bn-sin-codigo-f">Lo que entra solo espera a que entres con el código del teléfono (o a la tarea de la base, dos veces al día).</p>` : "",
+      // (revisión del 9-dic) LO QUE LA APP MARCÓ SOLA EN LAS OBRAS (lo que el libro ya había cobrado entero): también lo de la tarea
+      cobs.length ? `<details class="ct-bn-lista ct-bn-cobradas" id="ct-bn-cobradas"${S.bn.abiertas.cobradas ? " open" : ""}>
+        <summary><b>Lo que la app marcó sola en tus obras</b> · ${plural(cobs.length, "factura", "facturas")} que el libro ya tenía ${cobs.length === 1 ? "cobrada" : "cobradas"}</summary>
+        <ul class="ct-bn-mem-l">${cobs.map(bnCobradaItHTML).join("")}</ul>
+        <p class="ct-nota">Son facturas que el libro ya tenía cobradas enteras (un pago en línea, un anticipo aplicado) y que en la ficha de su obra seguían sin marcar. Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra, devuelve su hito a «facturado» y corrige «Cobrado».</p>
+      </details>` : "",
       solos.length ? `<details class="ct-bn-lista ct-bn-solos" id="ct-bn-solos"${S.bn.abiertas.solos || nuevos ? " open" : ""}>
         <summary><b>Registrado solo</b> · ${plural(solos.length, "cargo", "cargos")} en los últimos ${BN_DIAS_SOLOS} días · <span class="ct-num">${fmt(total)}</span>${nuevos ? ` ${pill(nuevos === 1 ? "1 nuevo" : `${nuevos} nuevos`, "ok")}` : ""}</summary>
         <div class="ct-bn-hechos">${solos.map(bnHechoItHTML).join("")}</div>
@@ -5055,7 +5098,7 @@
   function wireBnFranja() {
     const fr = $("ct-bn-franja"); if (!fr || !bnViva()) return;
     const d = S.bn.datos;
-    [["ct-bn-solos", "solos"], ["ct-bn-recientes", "recientes"], ["ct-bn-mem", "mem"]].forEach(([id, k]) => { const det = $(id); if (det) det.addEventListener("toggle", () => { S.bn.abiertas[k] = det.open; }); });
+    [["ct-bn-solos", "solos"], ["ct-bn-recientes", "recientes"], ["ct-bn-mem", "mem"], ["ct-bn-cobradas", "cobradas"]].forEach(([id, k]) => { const det = $(id); if (det) det.addEventListener("toggle", () => { S.bn.abiertas[k] = det.open; }); });
     fr.querySelectorAll("[data-bn-hecho]").forEach(card => {
       const h = (d.solos || []).concat(d.recientes || []).find(x => x.hecho_id === card.dataset.bnHecho); if (!h) return;
       // (lo de un comercio cuya regla «que entre solo» sigue encendida —haya entrado solo o lo haya contestado Edgar, que es quien la

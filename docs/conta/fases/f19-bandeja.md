@@ -997,8 +997,136 @@ Lo dejó abierto la revisión de C-F3, puntos (1) y (3). Cambia `c6-banco.sql`
   83 (el jornal). Con c17 de verdad, `c17-pruebas.sql` entera sigue en verde
   (la Bandeja contesta lo de un prestamista por su tarjeta).
 
+## «Cobrado» y el hito, después del corte (C-P3 paquete B, 9-dic, marca 2026120901)
+
+**En sencillo.** Hasta el corte de la facturación (1-ene-2027) quien dejaba
+dicho en la ficha de la obra que una factura se cobró era la conexión con
+QuickBooks: la marcaba pagada, pasaba su hito a «cobrado» y sumaba el dinero
+a «Cobrado». Las facturas que emite la app, QuickBooks no las ve. Y ya en
+diciembre, cuando la Bandeja marcaba primero la factura, QuickBooks no tocaba
+su hito: se quedaba en «facturado» (el cliente lo ve «Invoiced» en su portal),
+y al tocar «Ya cobré» la app ofrecía sumar ese dinero a «Cobrado» otra vez.
+Ahora:
+
+- **Al cobrar una factura en la Bandeja**, su hito pasa solo de «facturado» a
+  «cobrado» (`fn_bandeja_hito_cobrado`), con la regla de QuickBooks: el monto
+  del hito y el de la factura cuadran a ±$1. **Nunca hacia atrás**: uno ya
+  cobrado o uno «pendiente» no se toca; si no cuadra, se queda como está y lo
+  dice el aviso 64 de la facturación. No suma nada a «Cobrado»: eso lo hace
+  una vez quien marca la factura.
+- **«Deshacer»** devuelve el hito a «facturado» solo si lo movió la app —un
+  registro de la Bandeja (queda escrito en
+  `bandeja_hechos.datos.marcadas[].hito`) o la rutina (su rastro, abajo)— y
+  su factura deja de estar cobrada. El que marcó Edgar a mano no se toca (lo
+  dice el aviso 64 si la factura es de la app y todavía debe).
+- **Lo que el libro cobra sin pasar por una tarjeta** —un pago en línea: p1
+  no toca la ficha, y no se cambió— lo deja dicho una rutina
+  (`fn_bandeja_cobradas`, que llama `fn_bandeja_solo`: al abrir la Bandeja,
+  con el código del teléfono; y la tarea de la base, dos veces al día, **esté
+  o no encendido lo de «entra solo»** —apagado, `fn_bandeja_solo_programado`
+  no registra ningún cargo y corre solo esto—): cada factura emitida y en el libro
+  que el libro tiene cobrada **entera por sus cobros** queda cobrada (con el
+  día de su cobro), «Cobrado» de la obra sube lo que falte (**nunca dos
+  veces**: `fn_bandeja_cobrado_sube`, la regla de siempre, ahora en un solo
+  sitio) y su hito pasa a «cobrado». Segunda pasada: el hito que se quedó en
+  «facturado» con su factura ya marcada y cobrada en el libro (los de
+  diciembre) pasa a «cobrado», sin sumar. Hace **una consulta por paso** (la
+  vista `facturas_cobro` se calcula una vez y el bucle recorre solo las que
+  califican; antes preguntaba por cada factura abierta y, si el reloj
+  cortaba, volvía a empezar por las mismas).
+- **Lo que la rutina marca queda escrito** (revisión del 9-dic): cada pasada
+  que marca algo añade sus renglones a `bandeja_config.solo_ultimo.cobradas`
+  (los últimos 100: `{el, corrio: pantalla | rutina, que: cobrada | hito, id,
+  num, proyecto_id, sumado, hito: {id, antes}}`), corra desde la pantalla o
+  desde la tarea de la base, que lo conserva de una corrida a otra. La
+  Bandeja lo enseña en **«Lo que la app marcó sola en tus obras»** (así se ve
+  también lo que la tarea hizo de madrugada), y `fn_bandeja_deshacer` lo
+  consulta: si se deshace un pago a cuenta de la Bandeja de una factura que
+  cerró la rutina (el resto entró por un pago en línea), la factura vuelve a
+  «por cobrar», «Cobrado» baja lo de ese pago, **su hito vuelve a
+  «facturado»** y el renglón queda con su `deshecho_el`. No hace falta
+  ninguna tabla ni columna nueva.
+- **La app** (`js/app.js` y `js/db.js`): al marcar un hito «Ya cobré», si su
+  factura ya está marcada cobrada no ofrece sumar a «Cobrado» (ese dinero ya
+  está contado); y una factura se marca cobrada solo si sigue sin cobrar (si
+  entretanto la marcó la Bandeja, tampoco ofrece sumar). `pruebas/e45.js`.
+- **El pie de «Cobros en línea»** (`js/conta.js`) ya no dice que la casilla
+  «pagada» la lleva Edgar: dice que la app la marca sola (con una Bandeja
+  anterior, el pie de antes), y dice cuándo: al abrir la Bandeja con el
+  código del teléfono, y dos veces al día aunque no se abra. Al abrir la
+  Bandeja se avisa de lo que la rutina marcó en ese momento, y la lista «Lo
+  que la app marcó sola en tus obras» lo deja a la vista.
+- **El portal del cliente** no se tocó: `cliente.html` pinta `h.estado`, y
+  con el hito en «cobrado» sale «Paid» (`TXT.hPagado`).
+
+**Lo que no hace.** No hay un botón «Deshacer» de lo que marca la rutina: si
+un pago en línea se devuelve, el libro vuelve a decir que la factura debe y
+la casilla se desmarca a mano (por eso la casilla no se retira: f15); lo
+avisan c3 («pagada en la app y abierta en el libro») y Cobros en línea, y el
+rastro dice qué factura, cuánto de «Cobrado» y qué hito movió la app. Un pago a
+cuenta que entra por un pago en línea no deja su abono en la ficha (la
+rutina solo marca lo cobrado entero). Una factura que quedó sin saldo sin un
+cobro (un incobrable, un asiento a mano) no se marca: la enseña el aviso 64.
+Al marcar a mano una factura que ya tiene un abono puesto
+por la Bandeja, la app sigue preguntando por el monto entero (el aviso dice
+«si ese dinero ya estaba contado, dile que no»).
+
+## El freno de c8, más estrecho (C-F28 punto 2, 9-dic, marca 2026120901)
+
+`fn_bandeja_freno_c8` (lo que la puerta de la IA de antes pregunta antes de
+registrar) dejaba pasar lo de un prestamista con que ALGUNA línea fuera a
+CUALQUIER pasivo, aunque fuera un centavo y no fuera su deuda. Ahora deja
+pasar (nulo) solo lo que reparte el movimiento ENTERO entre **la deuda de ese
+prestamista** y **sus intereses**:
+
+| De quién | Su deuda | Sus intereses | Tope de lo que sale |
+|---|---|---|---|
+| Una línea de crédito dada de alta | `bandeja_config.lineas[].cuenta` | su `cuenta_interes` (7100) | al menos la mitad a la deuda |
+| Un préstamo dado de alta | `prestamos.cuenta` y `cuenta_largo` | `prestamos.cuenta_interes` | intereses ≤ `saldo_inicial × tasa_anual / cuotas_al_anio × 2` (dos períodos; con tasa 0, nada) |
+| Sin dar de alta (una marca) | 2540 | 7100 | al menos la mitad a la deuda |
+
+Todas las líneas van a esas cuentas y suman el movimiento al centavo (una
+sola línea sin monto es el movimiento entero); alguna parte va a la deuda; y
+lo que ENTRA (un desembolso) va entero a la deuda, sin intereses. Todo entero
+a la deuda pasa, como hasta hoy. Lo demás frena, y el texto dice por qué
+(«una parte iría a Camioneta y gasolina, que no es la deuda de ese
+prestamista ni sus intereses»; «a la deuda irían solo $0.01 de $412.87, menos
+de la mitad»; «$138.47 irían a intereses, y ese préstamo… no cobra más de
+$138.46 ni en dos cuotas»). **Por qué esos topes:** de un préstamo dado de
+alta se sabe la tasa, así que el tope es lo que puede cobrar (el doble, por
+la cuota atrasada y porque el prestamista cuenta por días); de una línea o
+de un prestamista sin alta no se sabe, y «la mitad» deja fuera el centavo
+simbólico sin frenar un reparto corriente. El pago de una línea que es casi
+todo intereses frena por aquí y se contesta en su tarjeta, que pregunta por
+ellos. **La firma no cambia** (`(uuid, jsonb) returns text`; nulo = deja
+pasar, un texto = frena), no es de la API, y solo lee tablas que el dueño
+puede leer (no llama a ninguna función vedada a `authenticated`): c6 y c10
+pueden preguntarle por su nombre. Los puntos 1 y 3 de C-F28 (el candado en
+`fn_banco_clasificar` y en `fn_jornal_pago`) son de c6 y c10.
+
+En producción, las dos cosas van en
+`docs/conta/arreglos/2026-12-09-cobrado-y-freno.sql` (después del lote del
+5-dic; acepta la c17 de la marca 2026120501 y la de hoy —«ya tenía»—; con
+otra, MX000 y dice qué pegar antes).
+
 ## Las pruebas
 
+- (9-dic, revisión) `c17-pruebas.sql` tiene 91 filas: la 91 es lo que la
+  rutina deja escrito, el hito que vuelve a «facturado» al deshacer el pago a
+  cuenta de una factura que cerró la rutina, el que marcó Edgar a mano (no se
+  toca) y la tarea de la base con «entra solo» apagado y encendido. La 50 de
+  `c11-pruebas.sql` mira además el hito «cobrado» de una factura que debe.
+  `pantalla.js` suma una más (la lista «Lo que la app marcó sola»).
+  `f19-semilla.sql` pone el aviso de la tarifa de c10 al 5 %: la captura ya
+  no depende del día de la semana.
+- (9-dic, C-P3 paquete B y C-F28) `c17-pruebas.sql` tenía 90 filas: la 88
+  («Cobrado» y el hito al cobrar por una tarjeta: queda escrito, Deshacer lo
+  devuelve, lo de Edgar ni se suma dos veces ni vuelve atrás, ±$1, el
+  pendiente, dos pagos a cuenta, el cobro que sigue vivo), la 89 (la rutina
+  de lo que el libro cobró sin pasar por una tarjeta) y la 90 (el freno más
+  estrecho). `c11-pruebas.sql` sigue en 66: la 50 mira además el hito en el
+  aviso 64. `pantalla.js` suma cuatro en la escena f19 (el aviso de lo que
+  marcó la rutina y el pie de Cobros en línea). `pruebas/e45.js`: 11.
 - (5-dic, C-F3) `c17-pruebas.sql` tiene 87 filas (la 87: el freno en la puerta
   de la IA de antes; pide la `c8-contador.sql` de ese día) y `c8-pruebas.sql`,
   39 (la 39: la puerta pregunta, con una función de mentira que se deshace:

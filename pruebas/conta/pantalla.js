@@ -3386,7 +3386,8 @@ function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
 const NO_FN = fn => ({ status: 404, error: { code: 'PGRST202', message: `Could not find the function public.${fn} in the schema cache`, details: null, hint: null } });
 const b19Falta = que => ({ status: 400, error: { code: 'F19', message: `pantalla-f19.json no trae esa llamada (${que}): vuelve a capturar con f19-capturar.js o corrige la comprobación`, details: null, hint: null } });
-const b19Leer = () => ({ ...F19.leer, ...(B19.despues ? B19.despues.leer : {}) });
+// (revisión del 9-dic) `B19.rastro`: lo que la rutina dejó escrito de lo que marcó (bandeja_config.solo_ultimo → cobradas), si la prueba lo pide
+const b19Leer = () => { const l = { ...F19.leer, ...(B19.despues ? B19.despues.leer : {}) }; return B19.rastro ? { ...l, config: { ...l.config, solo_ultimo: { ...(l.config.solo_ultimo || {}), cobradas: B19.rastro } } } : l; };
 // (las filas de después: las de la cadena vienen enteras; las de un guion, las del principio que siguen y las que llegaron en él)
 // (B19.extra: un movimiento que LLEGA del banco por otro lado mientras Edgar contesta: lo trae la lectura siguiente)
 // (cuarta vuelta) «nuevas» trae también las filas que un guion CAMBIÓ (con una segunda tarjeta dada de alta, el pago de la tarjeta pasa
@@ -3437,7 +3438,9 @@ function b19Rpc(fn, a) {
     // el cargo que llega después de la regla «que entre solo» (la cadena: «llega» y «entra_solo»); y, tercera vuelta, el que llega
     // después de deshacer lo que entró solo («llega2» y «no_entra»: la regla se apagó)
     if (B19.llega && F19.cadena[B19.paso] && /^llega/.test(F19.cadena[B19.paso].paso)) { const sig = F19.cadena[B19.paso].paso === 'llega' ? 'entra_solo' : 'no_entra'; B19.paso += 1; B19.llega = false; return b19Paso(sig); }
-    return { encendido: b19Leer().config.solo !== false, registrados: [], esperan: 0, no: 0, completo: true };
+    // (C-P3 paquete B, 9-dic) lo que el libro ya había cobrado y la rutina dejó dicho en Proyectos: una vez, si la prueba lo pide
+    const cobradas = B19.cobradas; B19.cobradas = null;
+    return { encendido: b19Leer().config.solo !== false, registrados: [], esperan: 0, no: 0, completo: true, ...(cobradas ? { cobradas } : {}) };
   }
   if (fn === 'fn_bandeja_hacer') {
     const g = B19.guion ? F19.guiones[B19.guion] : null, pg = g && g[B19.pasoG];
@@ -4397,6 +4400,50 @@ async function escenaF19(b, errs) {
 
   // ---- con c17: la computadora ----
   estado.c17 = true; estado.c18 = true; b19Reset();
+  // (C-P3 paquete B, 9-dic) LO QUE EL LIBRO YA COBRÓ SIN PASAR POR UNA TARJETA (un pago en línea): la rutina de la Bandeja lo deja dicho
+  // en Proyectos (la factura cobrada, «Cobrado» y su hito) y la pantalla lo avisa; y el pie de «Cobros en línea» ya no dice que la
+  // casilla «pagada» la lleva Edgar (con una Bandeja anterior, sí)
+  {
+    const { cx, q } = await abrirCtx(1280);
+    B19.cobradas = { marcadas: [{ id: 9001, num: 'MXP-2027-0003', proyecto_id: 'zz-obra-uno', sumado: 5000, hito: { id: 71, antes: 'facturado' }, antes: { pagada: false } }],
+                     hitos: [{ id: 9002, num: 'ZZ-1201', proyecto_id: 'zz-obra-dos', hito: { id: 72, antes: 'facturado' } }], completo: true };
+    let n0 = llamadas.length;
+    await ve(q, 'bandeja');
+    ok('(C-P3 paquete B) Al abrir la Bandeja, lo que el libro ya había cobrado y la rutina marcó en Proyectos SE AVISA: la factura, lo que sumó a «Cobrado» y el hito que pasó a cobrado',
+      cuantas(n0, 'fn_bandeja_solo') === 1 && (await tostada(q)) === 'El libro ya tenía cobrada la factura #MXP-2027-0003: la marqué cobrada en su obra y sumé $5,000.00 a «Cobrado». El hito de #ZZ-1201 pasó a cobrado.', await tostada(q));
+    B19.cobradas = { marcadas: [{ id: 9003, num: 'MXP-2027-0004', proyecto_id: 'zz-obra-uno' }, { id: 9004, num: 'MXP-2027-0005', proyecto_id: 'zz-obra-uno' }], hitos: [], completo: true };
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = 0; });
+    await ve(q, 'conexiones'); await ve(q, 'bandeja');
+    ok('(C-P3 paquete B) …con dos facturas y nada que sumar (Edgar ya lo había contado): lo dice en plural y sin monto',
+      (await tostada(q)) === 'El libro ya tenía cobradas las facturas #MXP-2027-0004, #MXP-2027-0005: las marqué cobradas en su obra.', await tostada(q));
+    // (revisión del 9-dic) LO QUE LA RUTINA MARCÓ QUEDA A LA VISTA en la Bandeja, también lo de la tarea de la base (antes solo salía
+    // la tostada, y solo si la rutina corría al abrir la Bandeja): los renglones como los escribe fn_bandeja_cobradas
+    B19.rastro = [
+      { el: '2026-12-08T11:18:03+00:00', que: 'cobrada', corrio: 'rutina', id: 9001, num: 'MXP-2027-0003', proyecto_id: 'casa-perez-k3m9', sumado: 5000, hito: { id: 71, antes: 'facturado' } },
+      { el: '2026-12-08T20:54:02+00:00', que: 'hito', corrio: 'rutina', id: 9002, num: 'ZZ-1201', proyecto_id: 'oficina-nch-7xq2', hito: { id: 72, antes: 'facturado' } },
+      { el: '2026-12-09T14:02:00+00:00', que: 'cobrada', corrio: 'pantalla', id: 9003, num: 'MXP-2027-0004', proyecto_id: 'casa-perez-k3m9', sumado: 750, hito: { id: 73, antes: 'facturado' }, deshecho_el: '2026-12-09T15:00:00+00:00' }];
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = Date.now(); });
+    await ve(q, 'conexiones'); await ve(q, 'bandeja'); await q.waitForSelector('#ct-bn-cobradas', { timeout: 8000 }).catch(() => {});
+    const ras = await q.locator('#ct-bn-cobradas').count() ? await q.evaluate(() => ({ t: document.querySelector('#ct-bn-cobradas summary').textContent.replace(/\s+/g, ' ').trim(),
+      l: [...document.querySelectorAll('#ct-bn-cobradas li')].map(li => li.textContent.replace(/\s+/g, ' ').trim()), nota: document.querySelector('#ct-bn-cobradas .ct-nota').textContent })) : { t: '(no hay lista)', l: [], nota: '' };
+    ok('(C-P3 paquete B, revisión) Lo que la rutina marcó sola QUEDA A LA VISTA en la Bandeja («Lo que la app marcó sola en tus obras»): lo último arriba, con su obra, lo que sumó a «Cobrado», su hito, cuándo y quién corrió (la tarea de la base o la pantalla); y lo que después se deshizo, dicho',
+      ras.t === 'Lo que la app marcó sola en tus obras · 3 facturas que el libro ya tenía cobradas' && ras.l.length === 3
+      && /^Factura #MXP-2027-0004 de ZZ .+: la marqué cobrada y sumé \$750\.00 a «Cobrado»; su hito pasó a cobrado\. Después se deshizo un pago suyo: volvió a «por cobrar» y su hito a «facturado»\. .+ · al abrir la Bandeja$/.test(ras.l[0])
+      && /^Factura #ZZ-1201 de ZZ .+: su hito pasó a cobrado \(la factura ya estaba marcada\)\. .+ · la tarea de la base$/.test(ras.l[1])
+      && /^Factura #MXP-2027-0003 de ZZ .+: la marqué cobrada y sumé \$5,000\.00 a «Cobrado»; su hito pasó a cobrado\. .+ · la tarea de la base$/.test(ras.l[2])
+      && /Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra/.test(ras.nota), JSON.stringify(ras));
+    B19.rastro = null;
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.datos.version = 2026120901; });
+    await ve(q, 'cobros'); await q.waitForSelector('.ct-cobros-pie', { timeout: 8000 }).catch(() => {});
+    const pie1 = await q.locator('.ct-cobros-pie').count() ? await plano(q, '.ct-cobros-pie') : '(no hay pie)';
+    ok('(C-P3 paquete B) El pie de «Cobros en línea», con la Bandeja del 9-dic: la app marca sola la factura cobrada (con «Cobrado» y su hito); ya no dice que la casilla la llevas tú',
+      /^Cuando un pago en línea deja una factura sin saldo, la app la marca cobrada en su obra ella sola —con «Cobrado» y su hito—: al abrir la Bandeja con tu código del teléfono, y dos veces al día aunque no la abras\. Queda apuntado en la Bandeja, en «Lo que la app marcó sola en tus obras»\. Si el pago se devuelve, desmárcala tú en la obra\. Lo de QuickBooks, mientras lo uses, lo sigues llevando tú\.$/.test(pie1), pie1);
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.datos.version = 2026120501; });
+    await ve(q, 'conexiones'); await ve(q, 'cobros'); await q.waitForSelector('.ct-cobros-pie', { timeout: 8000 }).catch(() => {});
+    const pie0 = await q.locator('.ct-cobros-pie').count() ? await plano(q, '.ct-cobros-pie') : '(no hay pie)';
+    ok('(C-P3 paquete B) …y con una Bandeja anterior (la que no marca nada sola), el pie de antes', /^La casilla «pagada» y QuickBooks los sigues llevando tú durante el paralelo: esta pantalla no los toca\.$/.test(pie0), pie0);
+    await cx.close(); b19Reset();
+  }
   {
     let n0 = llamadas.length;
     const { cx, q } = await abrirCtx(1280);

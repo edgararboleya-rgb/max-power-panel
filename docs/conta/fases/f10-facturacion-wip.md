@@ -569,9 +569,20 @@ ellas para con MX000 sin tocar nada.
   la app y otra versión del puente de gastos de c3. Hasta entonces lo
   retenido a un sub entra al costo el día que se paga.
 - **La nota de crédito parcial** no existe: se anula entera y se hace otra.
-- **Quién marca «pagada» en la ficha después del corte**: hoy lo hace la
-  rutina de `qb` desde QuickBooks; las facturas de la app no están ahí. El
-  aviso 64 dice cuál ya está cobrada en el libro; mientras, a mano.
+- **Quién marca «pagada» en la ficha después del corte** (resuelto el 9-dic,
+  C-P3 paquete B): la Bandeja (c17, marca 2026120901). Al cobrar la factura
+  por una tarjeta de la Bandeja, o su rutina cuando la cobró un pago en línea
+  (`fn_bandeja_cobradas`), la factura queda cobrada, «Cobrado» de la obra
+  sube una sola vez y el hito pasa de «facturado» a «cobrado» si cuadra a
+  ±$1 (ver `f19-bandeja.md`). **El aviso 64** mira ahora también el hito: la
+  cobrada entera en el libro y ya marcada cuyo hito sigue como «facturado»
+  (el cliente lo ve «Invoiced»); y, al revés, el hito que dice «cobrado» de
+  una factura de la app sin marcar que en el libro todavía debe (un pago que
+  se deshizo o se devolvió). Lo que quede en el 64 es lo que la Bandeja
+  no marca sola: lo que quedó sin saldo sin un cobro, o un hito cuyo monto
+  no cuadra con el de su factura. En producción:
+  `docs/conta/arreglos/2026-12-09-cobrado-y-freno.sql` (de c11 solo cambia
+  `fn_emision_control`). La casilla «pagada» no se retira (f15).
 - **Una apertura con saldo en 1200/2400** no se continúa sola: el CPA decide
   si la apertura entra sin WIP.
 - **Del verde que se movió**: `crearAlcance`, ligar el CO de texto de

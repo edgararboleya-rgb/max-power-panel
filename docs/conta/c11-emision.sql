@@ -10,6 +10,17 @@
 -- emitida, ni la serie). Después se pega c11-pruebas.sql. No depende de
 -- c12 ni c12 de ella.
 --
+-- 9-dic-2026 (C-P3 paquete B: «cobrado» y «pagada» después del corte). Una
+-- sola cosa cambia aquí: EL CONTROL 64 mira también el hito. Además de la
+-- factura de la app cobrada entera en el libro y sin marcar en la ficha,
+-- avisa de la que YA está marcada y tiene su hito todavía como «facturado»
+-- (el portal del cliente la enseña «Invoiced», no «Paid»), y su texto dice
+-- que ahora la Bandeja (c17, marca 2026120901) las marca sola. Y al revés
+-- (revisión del mismo día): avisa del hito que dice «cobrado» de una factura
+-- de la app sin marcar y que en el libro todavía debe. Solo cambia
+-- fn_emision_control; ninguna tabla, ni la emisión. En producción va con
+-- docs/conta/arreglos/2026-12-09-cobrado-y-freno.sql.
+--
 -- REVISIÓN DEL 12-nov-2026, después de pegarlo en producción. La base de
 -- la app tiene un índice único que este archivo no conocía —
 -- ux_facturas_hito: un hito, UNA sola fila de facturas, contando también
@@ -749,7 +760,9 @@
 --   60 aviso   ninguna factura emitida hace más de N días sin PDF
 --   62 aviso   ni sin mandar (o entregar en mano)
 --   64 aviso   ninguna factura de la app cobrada entera en el libro y sin
---              marcar como cobrada en la ficha de su obra
+--              marcar como cobrada en la ficha de su obra; ni (C-P3 paquete
+--              B, 9-dic) marcada y con su hito todavía como «facturado»; ni
+--              un hito «cobrado» de una factura sin marcar que aún debe
 --   70 aviso   ninguna factura que no salió de la app con una retención que
 --              parece un porcentaje (el conflicto con qb)
 --   72 aviso   ninguna factura fechada desde el corte que no salió de la
@@ -845,10 +858,16 @@
 --     vuelve a mandar). v_emision_estado.corte_hasta es el último día en
 --     que se puede poner.
 --   · LO QUE NO HACE: no marca «pagada» (la casilla de la ficha es de
---     Edgar; desde el corte nadie la marca sola —antes lo hacía
---     QuickBooks—: el control 64 dice qué facturas de la app ya están
---     cobradas enteras en el libro y siguen sin marcar; quién la lleva
---     desde el corte está por decidir con la otra sesión, f15); no manda
+--     Edgar; antes del corte la marcaba QuickBooks). (C-P3 paquete B, 9-dic)
+--     DESDE EL CORTE LA MARCA LA BANDEJA (c17-bandeja.sql, marca
+--     2026120901): al cobrar la factura por una tarjeta de la Bandeja, y su
+--     rutina cuando la cobró un pago en línea (fn_bandeja_cobradas); con
+--     ella sube «Cobrado» de la obra, una sola vez, y el hito pasa de
+--     «facturado» a «cobrado» si su monto cuadra a ±$1. El control 64 dice
+--     lo que quede: las cobradas enteras en el libro y sin marcar, y las
+--     marcadas cuyo hito sigue como «facturado» (el cliente lo ve
+--     «Invoiced»). La casilla NO se retira (f15): es por donde se desmarca
+--     si un pago en línea se devuelve. Esta capa tampoco manda
 --     correos ni habla con Stripe (la función de borde); no propone las
 --     líneas T&M desde las horas (se escriben); no hace catálogo, SOV ni
 --     paquete del GC (Fase 18).
@@ -4392,8 +4411,12 @@ declare
   v_cxc     text := fn_emision_cuenta('cxc');
   v_cret    text := fn_emision_cuenta('retencion_cxc');
   v_n       bigint;
+  v_n2      bigint;
+  v_n3      bigint;
   v_tot     bigint;
   v_d       text;
+  v_d2      text;
+  v_d3      text;
   v_patron  text;
   v_storage boolean := to_regclass('storage.objects') is not null;
   c_fn constant text[] := array['fn_emision_precondiciones', 'fn_emision_exigir_dueno', 'fn_emision_ve', 'fn_emision_guarda',
@@ -4671,8 +4694,14 @@ begin
   return next;
 
   -- 64 (aviso): una factura de la app que el LIBRO ya tiene cobrada entera (no debe nada en la cuenta por cobrar ni en la
-  -- retención por cobrar) y que en la ficha de su obra sigue sin marcar como cobrada. Desde el corte nadie marca esa casilla
-  -- sola (antes la marcaba QuickBooks): esta capa no la toca —es de Edgar—, pero lo dice.
+  -- retención por cobrar) y que en la ficha de su obra sigue sin marcar como cobrada. Esta capa no toca la casilla —es de
+  -- Edgar—, pero lo dice. (C-P3 paquete B, 9-dic) Desde el corte la marca la Bandeja (c17: al cobrarla por una tarjeta, o su
+  -- rutina, si la cobró un pago en línea), y con ella pasa a «cobrado» su hito. Por eso este aviso mira además EL HITO: la
+  -- cobrada entera en el libro, YA marcada en la ficha, cuyo hito sigue como «facturado» (el portal del cliente lo enseña
+  -- «Invoiced», no «Paid»): antes no lo veía nadie. Lo que quede aquí es lo que la Bandeja no marca sola: lo que quedó sin
+  -- saldo sin sus cobros, o un hito cuyo monto no cuadra con el de su factura. (9-dic, revisión) Y AL REVÉS: el hito que dice
+  -- «cobrado» (el cliente lo ve «Paid») de una factura de la app que NO está marcada y que en el libro todavía debe: un pago
+  -- que se deshizo o se devolvió después de que el hito pasara a cobrado.
   select count(*), string_agg(format('%s (%s, de %s)', d.numero, fn_emision_usd(d.monto), coalesce(p.nombre, d.proyecto_id)), ', '
                               order by d.numero)
     into v_n, v_d
@@ -4682,12 +4711,50 @@ begin
    cross join lateral fn_emision_saldo(d.factura_id) s
    where d.estado = 'emitida' and d.anulado_el is null and f.estado <> 'anulada'
      and s.cxc = 0 and s.retencion = 0 and not coalesce(f.pagada, false);
-  orden := 64; cuadre := 'facturas: las cobradas en el libro, marcadas como cobradas en su obra'; nivel := 'aviso'; ok := v_n = 0;
-  detalle := case when v_n = 0 then 'Ninguna factura de la app que el libro tenga cobrada entera está sin marcar como cobrada en la '
-                                    'ficha de su obra.'
-                  else left(v_d, 1500) || ' → el libro ya las tiene cobradas enteras y en la ficha de su obra siguen sin marcar: '
-                       'mientras no se marquen, la ficha y el portal del cliente las enseñan como pendientes de pago. Márcalas como '
-                       'cobradas en la obra (Dinero → la factura → cobrada); hoy nada lo hace solo.' end;
+  select count(*), string_agg(format('%s (su hito «%s», de %s%s)', d.numero, left(h.titulo, 60), coalesce(p.nombre, d.proyecto_id),
+                                     case when abs(round(coalesce(h.monto, 0), 2) - round(coalesce(f.monto, 0), 2)) > 1
+                                          then format('; el hito es de %s y la factura de %s', fn_emision_usd(round(h.monto, 2)),
+                                                      fn_emision_usd(round(f.monto, 2)))
+                                          else '' end), ', ' order by d.numero)
+    into v_n2, v_d2
+    from emision_documentos d
+    join facturas f on f.id = d.factura_id
+    join hitos h on h.id = f.hito_id
+    left join proyectos p on p.id = d.proyecto_id
+   cross join lateral fn_emision_saldo(d.factura_id) s
+   where d.estado = 'emitida' and d.anulado_el is null and f.estado <> 'anulada'
+     and s.cxc = 0 and s.retencion = 0 and coalesce(f.pagada, false) and h.estado = 'facturado';
+  select count(*), string_agg(format('%s (su hito «%s», de %s; en el libro debe %s)', d.numero, left(h.titulo, 60),
+                                     coalesce(p.nombre, d.proyecto_id), fn_emision_usd(s.cxc + s.retencion)), ', ' order by d.numero)
+    into v_n3, v_d3
+    from emision_documentos d
+    join facturas f on f.id = d.factura_id
+    join hitos h on h.id = f.hito_id
+    left join proyectos p on p.id = d.proyecto_id
+   cross join lateral fn_emision_saldo(d.factura_id) s
+   where d.estado = 'emitida' and d.anulado_el is null and f.estado <> 'anulada'
+     and s.cxc + s.retencion > 0 and not coalesce(f.pagada, false) and h.estado = 'cobrado';
+  orden := 64; cuadre := 'facturas: las cobradas en el libro, marcadas como cobradas en su obra'; nivel := 'aviso';
+  ok := v_n = 0 and v_n2 = 0 and v_n3 = 0;
+  detalle := case when v_n = 0 and v_n2 = 0 and v_n3 = 0
+                  then 'Ninguna factura de la app que el libro tenga cobrada entera está sin marcar como cobrada en la '
+                       'ficha de su obra, ni con su hito todavía como facturado; y ningún hito dice cobrado de una factura que debe.'
+                  else concat_ws(' ',
+                    case when v_n > 0 then
+                       left(v_d, 1200) || ' → el libro ya las tiene cobradas enteras y en la ficha de su obra siguen sin marcar: '
+                       'mientras no se marquen, la ficha y el portal del cliente las enseñan como pendientes de pago. La Bandeja las '
+                       'marca sola (al abrirla con tu código del teléfono, y dos veces al día) cuando se cobraron por sus cobros: si '
+                       'siguen aquí después de abrirla, quedaron sin saldo de otra forma. Márcalas como cobradas en la obra (Dinero → '
+                       'la factura → cobrada).' end,
+                    case when v_n2 > 0 then
+                       left(v_d2, 1200) || ' → cobradas en el libro y marcadas en su obra, pero su hito sigue como «facturado»: '
+                       'el cliente lo ve en su portal como «Invoiced», no «Paid». La Bandeja lo pasa a cobrado sola cuando el monto '
+                       'del hito cuadra con el de la factura; si sigue aquí, márcalo en la obra (Dinero → el hito → «Ya cobré»): ese '
+                       'dinero ya está contado en «Cobrado».' end,
+                    case when v_n3 > 0 then
+                       left(v_d3, 1200) || ' → su hito dice «cobrado» (el cliente lo ve en su portal como «Paid») y la factura no está '
+                       'marcada como cobrada y en el libro todavía debe: un pago que se deshizo o se devolvió. Si de verdad no se ha '
+                       'cobrado, devuelve el hito a «facturado» en la obra (Dinero → el hito) y mira «Cobrado» de esa obra.' end) end;
   return next;
 
   -- 70 (aviso): una factura que no salió de la app con una «retención» que parece un porcentaje

@@ -1,6 +1,12 @@
 -- =====================================================================
 -- c11-pruebas.sql — la emisión de facturas se prueba a sí misma
 -- (c11-emision.sql). 12-nov-2026.
+-- 9-dic-2026 (C-P3 paquete B): siguen siendo 66. La 50 mira además el hito
+-- en el aviso 64 (la factura cobrada y marcada cuyo hito sigue como
+-- «facturado»), y la 43 deja el hito cobrado, como lo deja la Bandeja. Piden
+-- la c11-emision.sql de ese día: en producción, el arreglo
+-- docs/conta/arreglos/2026-12-09-cobrado-y-freno.sql (antes, este archivo
+-- para al empezar con MX000 y lo dice).
 --
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c11-emision.sql
 -- (el de ahora: el que trae la tabla emision_soltados, dice en cada
@@ -190,7 +196,8 @@
 -- 48 el corte tiene vuelta atrás (solo cuentan las facturas vivas), y avisa;
 -- 49 el visto es de la vista previa entera (otra factura de la obra, otro
 --    día); el depósito con retención se dice;
--- 50 el control 64: cobrada entera en el libro y sin marcar en la obra;
+-- 50 el control 64: cobrada entera en el libro y sin marcar en la obra; y
+--    (C-P3 paquete B, 9-dic) marcada pero con su hito todavía «facturado»;
 -- Lo que encontró la revisión final (12-nov; FALLA con la capa de antes):
 -- 51 SOLO SE FACTURA UN HITO PENDIENTE: el que la ficha ya tiene como
 --    facturado y aquí no tiene factura (se facturó en QuickBooks a mano) no
@@ -380,6 +387,15 @@ begin
                 'vuelta, sin la última (el detector del español que no ve lo escrito todo en MAYÚSCULAS ni «16 horas-hombre»).',
       hint    = 'Pega antes docs/conta/c11-emision.sql entero (no pisa nada) y después vuelve a pegar este archivo. (Esa versión no '
                 'llegó a producción: allí va docs/conta/arreglos/2026-12-05-facturas-a.sql.)';
+  end if;
+  -- (C-P3 paquete B, 9-dic) y el aviso 64 que mira también el hito de la factura cobrada (la prueba 50)
+  if not exists (select 1 from pg_proc p
+                  where p.oid = to_regprocedure('public.fn_emision_control()') and p.prosrc like '%su hito sigue como «facturado»%') then
+    raise exception using errcode = 'MX000',
+      message = 'c11-pruebas NO se corrió, no se tocó nada: esta base tiene el c11-emision.sql de antes del 9-dic (su aviso 64 no mira el '
+                'hito de la factura ya cobrada).',
+      hint    = 'Pega antes el arreglo docs/conta/arreglos/2026-12-09-cobrado-y-freno.sql (o docs/conta/c11-emision.sql entero: no pisa '
+                'nada) y después vuelve a pegar este archivo.';
   end if;
 end $$;
 
@@ -4528,11 +4544,17 @@ end $$;
 do $$
 declare
   v_obt text; r1 jsonb; r2 jsonb; v_x text;
-  a text; b text; c text;
+  a text; b text; c text; d text; e text; g text;
   v_nom text := 'el control 64 (una factura de la app cobrada ENTERA en el libro y sin marcar como cobrada en la ficha de su obra): avisa con '
-                'su número y qué hacer; con su retención todavía por cobrar no la nombra; marcada en la obra, verde';
+                'su número y qué hacer; con su retención todavía por cobrar no la nombra. (C-P3 paquete B, 9-dic) Y MIRA EL HITO: marcada '
+                'en la obra pero con su hito todavía como «facturado» (el cliente lo ve «Invoiced»), nombra el hito y dice qué hacer —y '
+                'si su monto no cuadra con el de la factura, lo dice—; con el hito cobrado, verde. Con la capa de antes, marcada la '
+                'factura el aviso se apagaba y el hito en «facturado» no lo veía nadie. (Revisión del 9-dic) Y AL REVÉS: el hito que '
+                'dice «cobrado» de una factura sin marcar que en el libro todavía debe (un pago que se deshizo o se devolvió)';
   v_esp text := 'verde | cobrada entera en el libro y sin marcar en la obra: el 64 la nombra y dice qué hacer (y no nombra a la que todavía '
-                'tiene su retención por cobrar) | marcada como cobrada en la obra: verde';
+                'tiene su retención por cobrar) | marcada como cobrada en la obra, con su hito todavía como facturado: el 64 nombra su hito '
+                'y dice qué hacer | si el monto del hito no cuadra con el de la factura: lo dice | con su hito cobrado: verde | '
+                'un hito cobrado de una factura sin marcar que todavía debe: el 64 lo nombra y dice qué hacer; devuelto a facturado: verde';
 begin
   if pg_temp.c11_omitir(50, v_nom, v_esp) then return; end if;
   if pg_temp.c11_omitir_rojo(50, v_nom, v_esp, array[64]) then return; end if;
@@ -4557,8 +4579,35 @@ begin
               then 'el 64 la nombra y dice qué hacer (y no nombra a la que todavía tiene su retención por cobrar)' else 'el 64: ' || coalesce(v_x, '(no está)') end;
     -- (como la marca Edgar en la ficha de la obra)
     update facturas set pagada = true where id = (r1->>'factura_id')::bigint;
-    c := pg_temp.c11_ctl(64);
-    v_obt := format('%s | cobrada entera en el libro y sin marcar en la obra: %s | marcada como cobrada en la obra: %s', coalesce(a, '(no está)'), b, coalesce(c, '(no está)'));
+    -- (C-P3 paquete B) su hito sigue como «facturado»: el 64 lo nombra (antes aquí se ponía verde)
+    v_x := pg_temp.c11_ctl(64);
+    c := case when v_x like 'rojo: ' || (r1->>'numero') || ' (su hito «%», de C11 PRUEBA Uno) → cobradas en el libro y marcadas en su obra, pero su '
+                            'hito sigue como «facturado»: el cliente lo ve en su portal como «Invoiced», no «Paid».%'
+                   and v_x like '%márcalo en la obra (Dinero → el hito → «Ya cobré»): ese dinero ya está contado en «Cobrado».'
+                   and position('siguen sin marcar' in v_x) = 0 and position(r2->>'numero' in v_x) = 0
+              then 'el 64 nombra su hito y dice qué hacer' else 'el 64: ' || coalesce(v_x, '(no está)') end;
+    -- (un hito cuyo monto no cuadra con el de su factura a ±$1: la Bandeja no lo pasa sola, y el aviso dice los dos montos)
+    update hitos set monto = monto - 300 where id = -1110000001;
+    v_x := pg_temp.c11_ctl(64);
+    d := case when v_x like 'rojo: ' || (r1->>'numero') || ' (su hito «%», de C11 PRUEBA Uno; el hito es de $3,033.33 y la factura de $3,333.33) → %'
+              then 'lo dice' else 'el 64: ' || coalesce(v_x, '(no está)') end;
+    -- (como lo deja la Bandeja, o Edgar con «Ya cobré»)
+    update hitos set estado = 'cobrado' where id = -1110000001;
+    e := pg_temp.c11_ctl(64);
+    -- (revisión del 9-dic) Y AL REVÉS: el hito dice «cobrado» (el cliente lo ve «Paid») de una factura sin marcar que en el libro
+    -- todavía debe (aquí, la de la retención por cobrar: un pago que se deshizo, o un «Ya cobré» antes de tiempo). Lo nombra
+    update hitos set estado = 'cobrado' where id = -1110000006;
+    v_x := pg_temp.c11_ctl(64);
+    g := case when v_x like 'rojo: ' || (r2->>'numero') || ' (su hito «%», de C11 PRUEBA %; en el libro debe $%) → su hito dice «cobrado» (el cliente '
+                            'lo ve en su portal como «Paid») y la factura no está marcada como cobrada y en el libro todavía debe:%'
+                   and v_x like '%devuelve el hito a «facturado» en la obra%' and position(r1->>'numero' in v_x) = 0
+              then 'el 64 lo nombra y dice qué hacer' else 'el 64: ' || coalesce(v_x, '(no está)') end;
+    update hitos set estado = 'facturado' where id = -1110000006;
+    g := g || '; devuelto a facturado: ' || coalesce(pg_temp.c11_ctl(64), '(no está)');
+    v_obt := format('%s | cobrada entera en el libro y sin marcar en la obra: %s | marcada como cobrada en la obra, con su hito todavía como '
+                    'facturado: %s | si el monto del hito no cuadra con el de la factura: %s | con su hito cobrado: %s | '
+                    'un hito cobrado de una factura sin marcar que todavía debe: %s',
+                    coalesce(a, '(no está)'), b, c, d, coalesce(e, '(no está)'), g);
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -6242,6 +6291,9 @@ begin
     v_64 := pg_temp.c11_ctl(64);
     update facturas set pagada = true where id = (r1->>'factura_id')::bigint;
     v_64b := pg_temp.c11_ctl(64);
+    -- (C-P3 paquete B, 9-dic: y su hito pasa a cobrado, como lo deja la Bandeja al cobrarla; con el hito en «facturado» el 64
+    -- seguiría avisando, ahora del hito: la prueba 50)
+    update hitos set estado = 'cobrado' where id = -1110000001;
     s3 := pg_temp.c11_rojos();
     v_b := pg_temp.c11_borrador(jsonb_build_object('forma', 'retencion', 'proyecto_id', 'c11-prueba-a'));
     perform pg_temp.c11_emitir((v_b->'documento'->>'id')::uuid);
