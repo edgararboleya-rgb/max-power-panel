@@ -36,7 +36,7 @@
 --              fila de QuickBooks que entra; quién y cuándo los pone la
 --              base, fn_estados_quien; el historial solo acepta lo que
 --              escriben sus triggers).
---   vistas     28 (ver el contrato, abajo).
+--   vistas     29 (ver el contrato, abajo).
 --   funciones  del SQL Editor: fn_estados_sembrar (los renglones y el
 --              mapeo de arranque; la llama el propio pegado y no pisa lo
 --              que Edgar cambió), fn_estados_mapeo_derivar, fn_estados_mapeo,
@@ -100,7 +100,7 @@
 --     rehace con los suyos (el movimiento del banco, la cuota de un
 --     préstamo, el mes de prepagados), y así el asiento de un papel del
 --     banco no sale «el papel ya no está». No es de c4: no va en sus
---     huellas ni en sus 28 vistas;
+--     huellas ni en sus 29 vistas (28 entonces; 29 desde el 9-dic);
 --   · fn_estados_version(): la MARCA de esta versión (2026092601), como las
 --     de c2 y c3; c6 la pide al pegarse. Su prueba: la 111 de
 --     c4-pruebas.sql.
@@ -203,6 +203,34 @@
 --   docs/conta/arreglos/2026-12-09-monto-c4.sql. c6 y c16 siguen pidiendo
 --   las marcas de antes: no hay que volver a pegarlos.
 --
+-- CAMBIO DEL 9-dic (marca 2026120902; C-P23): EL TRIMESTRE Y EL
+-- PORCENTAJE DE CADA GASTO, en el estado de resultados y en el balance.
+--   · v_trimestres (3.1b, la vista 29): los trimestres de los meses que el
+--     libro tiene ('2026-Q4', '2027-Q1'…) y 'trimestre', el que va en
+--     curso hasta hoy. No son períodos del libro (periodos no cambia, y
+--     nada se postea ni se cierra en un trimestre): son fechas;
+--   · v_resultados y v_balance_general dan también una fila por cada uno:
+--     se filtran igual (periodo = '2026-Q4'). En el estado de resultados,
+--     «mes» es el trimestre y «mes_anterior» el trimestre anterior entero;
+--     el balance es el del último día del trimestre (el de su último mes;
+--     en 'trimestre', el de hoy), con sus columnas ajustadas como un mes.
+--     Las filas de los meses, la apertura, los años y 'hoy' no cambian
+--     (comparadas, md5 de su contenido, contra las del c4 anterior);
+--   · v_resultados lleva una columna más, la última: pct_ingresos, cuánto
+--     es cada renglón de los ingresos del período (el costo de obra sobre
+--     ventas, cada gasto, el margen); nulo si no hay ingresos;
+--   · fn_estados_control acepta un trimestre: controla v_resultados y
+--     v_balance_general con los mismos cuadres que un mes (activo = pasivo
+--     + capital, el resultado del estado = el del balance); cualquier otra
+--     vista pedida con un trimestre sale en false.
+--   Ninguna tabla ni permiso cambia (la vista nueva, como las demás:
+--   security_invoker y solo SELECT para authenticated; el equipo lee 0
+--   filas). c16 y c18 leen v_resultados por sus columnas con nombre: no
+--   hay que volver a pegarlos (piden la marca de antes o una posterior).
+--   Sus pruebas: la 115 y la 116 de c4-pruebas.sql. Para producción, sin
+--   volver a pegar el archivo entero:
+--   docs/conta/arreglos/2026-12-09-trimestre-c4.sql.
+--
 -- =====================================================================
 -- CÓMO SE LEEN LAS CIFRAS (lo mismo en todas las vistas)
 -- =====================================================================
@@ -273,6 +301,11 @@
 --   v_estados_mapeo_propuesto  lo que se deriva de cuentas.tipo y el código.
 --   v_cortes               una por período más 'hoy' (del primero del mes a
 --                          hoy, en Miami): desde y corte.
+--   v_trimestres           una por trimestre con algún mes en el libro
+--                          ('2026-Q4') más 'trimestre' (el que va en curso,
+--                          hasta hoy): desde, corte, estado (cerrado si sus
+--                          tres meses lo están) y cuántos meses tiene. No
+--                          son períodos del libro: solo fechas (C-P23).
 --   v_ejercicios           una por año: cerrado o no.
 --   v_libro                una por línea del libro (asiento, papel, mapeo,
 --                          ejercicio, dimensiones, tercero, partida). monto,
@@ -298,7 +331,9 @@
 --                          saldo_final (debe − haber). El total, en cero
 --                          (cuadra = true).
 --   v_balanza_obra         lo mismo por cuenta, obra y cost code.
---   v_balance_general      a cada corte (también 'hoy'): cuentas de balance,
+--   v_balance_general      a cada corte (también 'hoy', el cierre de cada
+--                          trimestre y 'trimestre', que es hoy; se filtra
+--                          igual: periodo = '2026-Q4'): cuentas de balance,
 --                          componentes del capital ('resultado' del año;
 --                          'resultado_apertura', lo de enero al día de la
 --                          apertura TAL COMO LO POSTEÓ fn_apertura —la línea
@@ -335,6 +370,15 @@
 --                          hasta este período) y acumulado_ajustado. Cifras
 --                          con el signo del estado (ingresos y costos en
 --                          positivo; utilidad negativa = pérdida).
+--                          pct_ingresos: cuánto es el renglón (su «mes») de
+--                          los ingresos del período (la sección de
+--                          ingresos), en % con un decimal: el costo de obra
+--                          sobre ventas, cada gasto sobre ventas, el margen.
+--                          Nulo si el período no tiene ingresos (se pinta
+--                          «—»). También por TRIMESTRE (periodo = '2026-Q4',
+--                          o 'trimestre', el que va en curso hasta hoy):
+--                          «mes» es entonces el trimestre y mes_anterior, el
+--                          trimestre anterior entero (C-P23).
 --   v_flujo_caja           por método ('directo', 'indirecto'): renglones,
 --                          secciones (operación, inversión, financiamiento,
 --                          ajustes y el bloque 'sin_dinero', que se revela
@@ -747,6 +791,14 @@
 --       'hoy'                                   750 (6)   824 (6)
 --       los estados (4)                         763 (3)   862 (3)
 --       el año (4)                              857 (3)   911 (3)
+--     (C-P23, 9-dic, la marca 2026120902, PG17, el mismo libro; el mes,
+--     medido a la vez, para comparar: v_resultados 137, v_balance_general
+--     369, los estados (4) 949)
+--     v_trimestres                                             46
+--     v_resultados (el trimestre / el que va en curso)    133/144
+--     v_balance_general (al cierre del trimestre)             300
+--     fn_estados_control, el trimestre (2 vistas)             620
+--       como en producción (tope 300 ms)                  742 (1)
 --     este archivo, pegado otra vez                 565       568
 --       su resumen del final                        161       185
 --       el Panel pedido mientras se pega           1849      2065
@@ -938,7 +990,7 @@ stable
 set search_path = public, pg_temp
 as $$
   with c4(v) as (
-    select unnest(array['v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_ejercicios', 'v_libro', 'v_mayor',
+    select unnest(array['v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_trimestres', 'v_ejercicios', 'v_libro', 'v_mayor',
                         'v_asiento_papel', 'v_qb_balanzas', 'v_balanza_base', 'v_balanza', 'v_balanza_obra',
                         'v_balance_general', 'v_resultados', 'v_flujo_lineas', 'v_flujo_caja', 'v_efectivo_movimientos',
                         'v_flujo_real_por_mes', 'v_saldos_dinero', 'v_cxc_antiguedad', 'v_cxp_antiguedad', 'v_gasto_lineas',
@@ -2427,6 +2479,7 @@ end $$;
 -- crear en este mismo pegado).
 -- =====================================================================
 drop view if exists public.v_cortes cascade;
+drop view if exists public.v_trimestres cascade;
 drop view if exists public.v_ejercicios cascade;
 drop view if exists public.v_libro cascade;
 drop view if exists public.v_asiento_papel cascade;
@@ -2450,6 +2503,55 @@ union all
 select 'hoy', 'hoy', extract(year from h.hoy)::int, date_trunc('month', h.hoy::timestamp)::date, h.hoy,
        'abierto',
        coalesce((select p.paralelo from public.periodos p where p.tipo = 'mes' and h.hoy between p.desde and p.hasta), false)
+  from (select public.fn_fecha_miami(now()) as hoy) h
+ where exists (select 1 from public.periodos);
+
+-- ---------------------------------------------------------------------
+-- 3.1b · v_trimestres — los TRIMESTRES (C-P23, 9-dic-2026). No son
+-- períodos del libro (periodos tiene meses, la apertura y años: nada se
+-- postea ni se cierra «en un trimestre»): son fechas, sacadas de los meses
+-- que el libro tiene. Los leen v_resultados y v_balance_general (que dan
+-- también su estado para cada uno) y fn_estados_control; y la pantalla,
+-- para ofrecerlos.
+--   periodo    '2026-Q4' (el año y Q1 a Q4, como los llama QuickBooks), o
+--              'trimestre': el trimestre EN CURSO hasta hoy (hoy en Miami);
+--   tipo       'trimestre', o 'trimestre_hoy' el que va hasta hoy;
+--   trimestre  1 a 4;
+--   desde      su primer día (1-ene, 1-abr, 1-jul, 1-oct);
+--   corte      su último día (en 'trimestre', hoy): el balance «al cierre
+--              del trimestre» es el de ese día;
+--   estado     'cerrado' si sus tres meses están cerrados; si no, 'abierto';
+--   paralelo   si alguno de sus meses es del paralelo con QuickBooks;
+--   meses      cuántos de sus tres meses tiene el libro (el trimestre en
+--              que empieza el libro puede tener menos: lo de antes está en
+--              QuickBooks).
+-- Sale una fila por cada trimestre con al menos un mes en periodos. Como
+-- 'hoy' en v_cortes, 'trimestre' sale solo si quien mira ve el libro: el
+-- equipo no ve ni una fila.
+-- ---------------------------------------------------------------------
+create view public.v_trimestres with (security_invoker = true) as
+with m as (
+  select p.anio, (extract(month from p.desde)::int + 2) / 3 as q, p.paralelo,
+         jsonb_path_query_first(to_jsonb(p), 'strict $.estado') #>> '{}' as estado   -- (sin fijarle el tipo: ver 2.1)
+    from public.periodos p
+   where p.tipo = 'mes'
+)
+select (t.anio::text || '-Q' || t.q::text)::text as periodo, 'trimestre'::text as tipo, t.anio, t.q as trimestre,
+       make_date(t.anio, 3 * t.q - 2, 1) as desde,
+       (make_date(t.anio, 3 * t.q - 2, 1) + interval '3 months')::date - 1 as corte,
+       case when t.meses = 3 and t.cerrados = 3 then 'cerrado' else 'abierto' end::text as estado,
+       t.paralelo, t.meses
+  from (select m.anio, m.q, count(*)::int as meses, (count(*) filter (where m.estado = 'cerrado'))::int as cerrados,
+               bool_or(m.paralelo) as paralelo
+          from m
+         group by m.anio, m.q) t
+union all
+select 'trimestre', 'trimestre_hoy', extract(year from h.hoy)::int, extract(quarter from h.hoy)::int,
+       date_trunc('quarter', h.hoy::timestamp)::date, h.hoy, 'abierto',
+       coalesce((select bool_or(p.paralelo) from public.periodos p
+                  where p.tipo = 'mes' and p.desde >= date_trunc('quarter', h.hoy::timestamp)::date and p.desde <= h.hoy), false),
+       (select count(*)::int from public.periodos p
+         where p.tipo = 'mes' and p.desde >= date_trunc('quarter', h.hoy::timestamp)::date and p.desde <= h.hoy)
   from (select public.fn_fecha_miami(now()) as hoy) h
  where exists (select 1 from public.periodos);
 
@@ -3088,22 +3190,26 @@ with apr as materialized (
               else al.cuenta = '3900' and al.memo like 'Resultado de enero a septiembre%' end
 )
 select c.periodo, c.tipo as periodo_tipo, c.corte, c.anio, x.*
-  from public.v_cortes c
+  from (select c0.periodo, c0.tipo, c0.corte, c0.anio from public.v_cortes c0
+        union all
+        -- (C-P23: el cierre de cada trimestre, y 'trimestre', que es hoy)
+        select t.periodo, t.tipo, t.corte, t.anio from public.v_trimestres t) c
   cross join lateral (
     with l as materialized (
       -- Lo que cuenta al corte; y, en los cortes de un período (no en
-      -- 'hoy'), los ajustes del CPA fechados después que corrigen hasta él
-      -- (al_corte = false): van aparte, a las columnas «ajustadas».
+      -- 'hoy' ni en 'trimestre', que también es hoy), los ajustes del CPA
+      -- fechados después que corrigen hasta él (al_corte = false): van
+      -- aparte, a las columnas «ajustadas».
       select v.cuenta, v.estado, v.seccion, v.linea, v.signo, v.contra, v.efectivo, v.caja, v.monto, v.asiento_id, v.numero,
              v.ejercicio, v.proyecto_id, v.tercero_tipo, v.tercero_id, v.partida_tabla, v.partida_id, v.fecha <= c.corte as al_corte
         from public.v_libro v
        where v.fecha <= c.corte
-          or (c.tipo in ('mes', 'apertura', 'anio') and v.tipo = 'ajuste_cpa'
+          or (c.tipo in ('mes', 'apertura', 'anio', 'trimestre') and v.tipo = 'ajuste_cpa'
               and case when c.tipo = 'anio' then v.ejercicio <= c.anio else v.efectivo_hasta <= c.corte end)
     ), pf as materialized (
       -- Con qué filtros se baja a esos ajustes posteriores (por FECHA: el
       -- período que corrige termina a más tardar el día del corte).
-      select c.tipo in ('mes', 'apertura', 'anio') as hay,
+      select c.tipo in ('mes', 'apertura', 'anio', 'trimestre') as hay,
              case when c.tipo = 'anio' then jsonb_build_object('tipo', 'ajuste_cpa', 'ejercicio_hasta', c.anio)
                   else jsonb_build_object('tipo', 'ajuste_cpa', 'efectivo_hasta_hasta', c.corte) end as filtros
     ), k as materialized (
@@ -3554,7 +3660,14 @@ select c.periodo, c.tipo as periodo_tipo, c.corte, c.anio, x.*
 
 -- ---------------------------------------------------------------------
 -- 4.3 · v_resultados — el estado de resultados de cada período (un mes, o
--- el año entero en el período de tipo 'anio'), con:
+-- el año entero en el período de tipo 'anio'; y, desde el 9-dic, C-P23,
+-- cada trimestre de v_trimestres: «mes» es el trimestre, «mes_anterior» el
+-- trimestre anterior entero, y lo demás igual; en 'trimestre', el que va
+-- en curso, un ajuste del CPA fechado DESPUÉS de hoy que corrige un mes ya
+-- pasado sale aquí en «posteriores», mientras que el balance de
+-- 'trimestre' es el de 'hoy', sin columnas ajustadas: en el trimestre en
+-- curso los posteriores solo se ven en el estado de resultados; los dos
+-- cuadran igual, porque el control compara las cifras sin ajustar), con:
 --   mes           lo del período: las líneas de resultados de su ejercicio
 --                 fechadas dentro del período (en el período 'anio', el
 --                 año entero);
@@ -3576,6 +3689,11 @@ select c.periodo, c.tipo as periodo_tipo, c.corte, c.anio, x.*
 --                 del CPA en enero corrigiendo diciembre): no cambian el
 --                 acumulado de la fecha, pero el año «con ajustes» es
 --                 acumulado + posteriores (acumulado_ajustado);
+--   pct_ingresos  (C-P23) cuánto es «mes» de los ingresos del período (el
+--                 subtotal de la sección de ingresos), en %, con un decimal:
+--                 el costo de obra sobre ventas, cada gasto sobre ventas,
+--                 la utilidad sobre ventas. Nulo si el período no tiene
+--                 ingresos o salen en negativo: se pinta «—», nunca 0 %;
 -- con el signo del estado (cifra = signo × (debe − haber)): los ingresos y
 -- los costos en positivo. Un ajuste de un ejercicio ANTERIOR fechado en
 -- este período no entra aquí (c2: no cae en el resultado de este año); en
@@ -3590,17 +3708,25 @@ select c.periodo, c.tipo as periodo_tipo, c.corte, c.anio, x.*
 drop view if exists public.v_resultados cascade;
 create view public.v_resultados with (security_invoker = true) as
 select p.periodo, p.tipo as periodo_tipo, p.desde, p.hasta, p.anio, x.*
-  from public.periodos p
+  from (select p0.periodo, p0.tipo, p0.desde, p0.hasta, p0.anio from public.periodos p0
+        union all
+        -- (C-P23: cada trimestre, y 'trimestre', el que va en curso hasta hoy)
+        select t.periodo, t.tipo, t.desde, t.corte, t.anio from public.v_trimestres t) p
   cross join lateral (
     with k as materialized (
       -- Los límites: el período, el anterior y el año; y el primer día con
-      -- resultados en el libro (el siguiente a la apertura).
+      -- resultados en el libro (el siguiente a la apertura). El anterior
+      -- de un trimestre es el trimestre anterior, entero (también el de
+      -- 'trimestre', el que va en curso).
       select y.*, y.ant_desde >= y.libro_desde as hay_ant,
              greatest(make_date(p.anio, 1, 1), y.libro_desde) as acum_desde
         from (select case when p.tipo = 'anio' then make_date(p.anio - 1, 1, 1)
+                          when p.tipo in ('trimestre', 'trimestre_hoy') then (p.desde - interval '3 months')::date
                           else (p.desde - interval '1 month')::date end                     as ant_desde,
                      p.desde - 1                                                            as ant_hasta,
                      case when p.tipo = 'anio' then p.anio - 1
+                          when p.tipo in ('trimestre', 'trimestre_hoy')
+                            then extract(year from (p.desde - interval '3 months'))::int
                           else extract(year from (p.desde - interval '1 month'))::int end   as ant_anio,
                      make_date(p.anio, 1, 1)                                                as anio_desde,
                      coalesce((select pa.hasta + 1 from public.periodos pa where pa.tipo = 'apertura' order by pa.desde limit 1),
@@ -3671,6 +3797,10 @@ select p.periodo, p.tipo as periodo_tipo, p.desde, p.hasta, p.anio, x.*
         left join public.estados_lineas lt on lt.estado = 'resultados' and lt.seccion = 'totales' and lt.linea = t.linea
        where exists (select 1 from cm)
        group by t.linea, t.secciones, lt.orden, lt.etiqueta_es, lt.etiqueta_en
+    ), ti as materialized (
+      -- Los ingresos del período (la sección 'ingresos': las ventas), para
+      -- el porcentaje de cada renglón (C-P23).
+      select coalesce(sum(cm.signo * cm.s_mes), 0) as ingresos from cm where cm.seccion = 'ingresos'
     )
     select g.nivel, g.seccion, g.seccion_orden, g.linea, g.linea_orden, g.orden, g.cuenta, g.etiqueta_es, g.etiqueta_en,
            (g.signo * g.s_mes)::numeric(14,2)                        as mes,
@@ -3717,8 +3847,13 @@ select p.periodo, p.tipo as periodo_tipo, p.desde, p.hasta, p.anio, x.*
                                                                           'tipo', 'ajuste_cpa')
                                           || case when p.tipo = 'anio' then '{}'::jsonb
                                                   else jsonb_build_object('efectivo_hasta_hasta', p.hasta) end,
-                               'desde', (p.hasta + 1)::text))) as bajar
-      from g, k
+                               'desde', (p.hasta + 1)::text))) as bajar,
+           -- (C-P23) cuánto es de los ingresos del período: 100 × mes /
+           -- ingresos, con un decimal. Nulo si el período no tiene ingresos
+           -- (o salen en negativo): la pantalla pinta «—», no un 0 %. Va la
+           -- última: una columna nueva de una vista solo cabe al final.
+           case when ti.ingresos > 0 then round(100 * g.signo * g.s_mes / ti.ingresos, 1) end as pct_ingresos
+      from g, k, ti
   ) x;
 
 
@@ -8200,7 +8335,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026120901::bigint $$;
+as $$ select 2026120902::bigint $$;
 revoke execute on function public.fn_estados_version() from public, anon, authenticated, service_role;
 
 -- =====================================================================
@@ -8247,13 +8382,13 @@ as $$
   -- (Cada vista por su árbol guardado —la regla _RETURN de pg_rewrite— y
   -- sus opciones, como las del banco en c6: cualquier cambio de su
   -- definición lo cambia, sin reconstruir su texto. Con pg_get_viewdef las
-  -- 28 tardaban de 30 a 70 ms en CADA llamada al control, que las
+  -- 28 de entonces tardaban de 30 a 70 ms en CADA llamada al control, que las
   -- recalcula; así, unos 10 ms. Ronda 4 de c6.)
   select 'vista'::text, c.relname, md5(r.ev_action::text || coalesce(array_to_string(c.reloptions, ','), ''))
     from pg_class c
     join pg_rewrite r on r.ev_class = c.oid and r.rulename = '_RETURN'
    where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'
-     and c.relname in ('v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_ejercicios', 'v_libro', 'v_mayor',
+     and c.relname in ('v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_trimestres', 'v_ejercicios', 'v_libro', 'v_mayor',
                        'v_asiento_papel', 'v_qb_balanzas', 'v_balanza_base', 'v_balanza', 'v_balanza_obra',
                        'v_balance_general', 'v_resultados', 'v_flujo_lineas', 'v_flujo_caja', 'v_efectivo_movimientos',
                        'v_flujo_real_por_mes', 'v_saldos_dinero', 'v_cxc_antiguedad', 'v_cxp_antiguedad', 'v_gasto_lineas',
@@ -8326,6 +8461,13 @@ revoke execute on function public.fn_estados_huellas_sellar() from public, anon,
 --   se controlan las vistas que van por corte (v_estados_mapeo, v_cortes,
 --   v_balance_general, v_saldos_dinero, v_cxc_antiguedad, v_cxp_antiguedad
 --   y v_obras_dinero); una por período pedida con 'hoy' sale en false.
+--   O un TRIMESTRE (C-P23): '2026-Q4', o 'trimestre' (el que va en curso
+--   hasta hoy), de v_trimestres. Con un trimestre se controlan el estado
+--   de resultados y el balance al cierre del trimestre (v_resultados,
+--   v_balance_general y v_estados_mapeo), con los mismos cuadres que un
+--   mes: activo = pasivo + capital, el resultado del estado = el del
+--   balance, la caja chica, la apertura y las protecciones; otra vista
+--   pedida con un trimestre sale en false (sin lista, esas tres).
 --   p_vistas: las que usa la pantalla (nulo = todas). Un nombre que el
 --   control no conoce (un error de dedo, una vista de paso), un nulo o una
 --   lista vacía salen en una fila en false: no se pinta. Pedir
@@ -8373,6 +8515,10 @@ declare
                             'v_comparacion_obra'];
   v_corte   text[] := array['v_estados_mapeo', 'v_cortes', 'v_balance_general', 'v_saldos_dinero', 'v_cxc_antiguedad',
                             'v_cxp_antiguedad', 'v_obras_dinero'];
+  -- Las que valen con un trimestre (C-P23): el estado de resultados y el
+  -- balance, con su cuadre entre los dos, y el mapeo.
+  v_trim    text[] := array['v_estados_mapeo', 'v_balance_general', 'v_resultados'];
+  v_es_trim boolean := false;
   v_hoy     boolean := p_periodo = 'hoy';
   v_pp      periodos;
   v_pid     text;          -- el período ('hoy' con 'hoy')
@@ -8404,7 +8550,7 @@ declare
   v_hue     text[] := '{}';
   v_tablas  text[] := array['estados_historial', 'estados_lineas', 'estados_mapeo', 'estados_config', 'apertura_mapeo_qb',
                             'apertura_balanza_qb', 'comparacion_qb', 'diferencias'];
-  v_vistas  text[] := array['v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_ejercicios', 'v_libro', 'v_mayor',
+  v_vistas  text[] := array['v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_trimestres', 'v_ejercicios', 'v_libro', 'v_mayor',
                             'v_asiento_papel', 'v_balanza_base', 'v_balanza', 'v_balanza_obra', 'v_balance_general',
                             'v_resultados', 'v_flujo_lineas', 'v_flujo_caja', 'v_efectivo_movimientos',
                             'v_flujo_real_por_mes', 'v_saldos_dinero', 'v_cxc_antiguedad', 'v_cxp_antiguedad',
@@ -8484,12 +8630,21 @@ begin
     v_anio := extract(year from v_hasta)::int;
   else
     select * into v_pp from periodos pp where pp.periodo = p_periodo;
-    if not found then
-      raise exception using errcode = '22023',
-        message = format('No existe el período %s (un mes como ''2026-10'', la apertura, un año, o ''hoy'').',
-                         coalesce(p_periodo, '(nulo)'));
+    if found then
+      v_pid := v_pp.periodo; v_tipo := v_pp.tipo; v_desde := v_pp.desde; v_hasta := v_pp.hasta; v_anio := v_pp.anio;
+    else
+      -- (C-P23) o un trimestre: '2026-Q4', o 'trimestre' (el que va en
+      -- curso hasta hoy). No son períodos del libro: sus fechas las da
+      -- v_trimestres, de los meses que el libro tiene.
+      select t.periodo, t.tipo, t.desde, t.corte, t.anio into v_pid, v_tipo, v_desde, v_hasta, v_anio
+        from v_trimestres t where t.periodo = p_periodo;
+      if not found then
+        raise exception using errcode = '22023',
+          message = format('No existe el período %s (un mes como ''2026-10'', la apertura, un año, un trimestre como '
+                           '''2026-Q4'', ''trimestre'' —el que va en curso— o ''hoy'').', coalesce(p_periodo, '(nulo)'));
+      end if;
+      v_es_trim := true;
     end if;
-    v_pid := v_pp.periodo; v_tipo := v_pp.tipo; v_desde := v_pp.desde; v_hasta := v_pp.hasta; v_anio := v_pp.anio;
   end if;
 
   -- 0. Lo que se pide. Lo que el control no conoce, una lista vacía, un
@@ -8507,7 +8662,7 @@ begin
                       'conoce: %s.', coalesce(v_x, 'nula'), array_to_string(v_conoce, ', '));
     return next;
   end loop;
-  v_pedidas := case when p_vistas is null then case when v_hoy then v_corte else v_conoce end
+  v_pedidas := case when p_vistas is null then case when v_hoy then v_corte when v_es_trim then v_trim else v_conoce end
                     else array(select distinct x.v from unnest(p_vistas) as x(v) where x.v = any (v_conoce)) end;
   if 'v_gasto_por_proveedor' = any (v_pedidas) and not 'v_gasto_lineas' = any (v_pedidas) then
     v_pedidas := v_pedidas || 'v_gasto_lineas'::text;
@@ -8521,6 +8676,15 @@ begin
     end loop;
     v_pedidas := array(select x.v from unnest(v_pedidas) as x(v) where x.v = any (v_corte));
   end if;
+  if v_es_trim then
+    for v_x in select x.v from unnest(v_pedidas) as x(v) where not (x.v = any (v_trim)) order by 1 loop
+      orden := 0; vista := v_x; filas := null; esperadas := null; ok := false;
+      detalle := format('La vista %s no va por trimestre: con %L solo se controlan y se pintan el estado de resultados y el '
+                        'balance (v_resultados, v_balance_general). Pídela con un mes o con el año.', v_x, v_pid);
+      return next;
+    end loop;
+    v_pedidas := array(select x.v from unnest(v_pedidas) as x(v) where x.v = any (v_trim));
+  end if;
 
   -- 1. Lo que el libro dice que cada vista tiene que devolver, en UNA
   -- pasada por sus tablas (asiento_lineas, asientos, el mapeo, las
@@ -8531,11 +8695,13 @@ begin
     with p as (select v_pid as periodo, v_tipo as tipo, v_desde as desde, v_hasta as hasta, v_anio as anio,
                       make_date(v_anio, 1, 1) as ene,
                       case when v_tipo = 'anio' then make_date(v_anio - 1, 1, 1)
+                           when v_es_trim then (v_desde - interval '3 months')::date
                            else (v_desde - interval '1 month')::date end as ad,
                       v_desde - 1 as ah,
                       case when v_tipo = 'anio' then v_anio - 1
+                           when v_es_trim then extract(year from (v_desde - interval '3 months'))::int
                            else extract(year from (v_desde - interval '1 month'))::int end as aa,
-                      v_tipo in ('mes', 'apertura', 'anio') as con_post),
+                      v_tipo in ('mes', 'apertura', 'anio', 'trimestre') as con_post),
     m as materialized (select * from v_estados_mapeo),
     k as materialized (select (select pc.cuenta from puente_cuentas pc where pc.rol = 'cxc') as cxc,
                               (select pc.cuenta from puente_cuentas pc where pc.rol = 'retencion_cxc') as ret,
@@ -8563,7 +8729,8 @@ begin
         left join periodos pe on pe.periodo = case when a.tipo = 'ajuste_cpa' then a.afecta_periodo else a.periodo end
     ),
     lp as materialized (select l.* from l, p
-                         where (p.tipo = 'anio' and l.anio = p.anio) or (p.tipo not in ('anio', 'hoy') and l.periodo = p.periodo)),
+                         where (p.tipo = 'anio' and l.anio = p.anio)
+                            or (p.tipo not in ('anio', 'hoy', 'trimestre', 'trimestre_hoy') and l.periodo = p.periodo)),
     b as materialized (select l.* from l, p where l.fecha <= p.hasta),
     -- Lo del corte más los ajustes del CPA posteriores que lo corrigen
     -- (las columnas «ajustadas» del balance).
@@ -9790,7 +9957,7 @@ declare
   v      text;
   v_cols text;
 begin
-  foreach v in array array['v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_ejercicios', 'v_libro', 'v_mayor',
+  foreach v in array array['v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_trimestres', 'v_ejercicios', 'v_libro', 'v_mayor',
                            'v_asiento_papel', 'v_balanza_base', 'v_balanza', 'v_balanza_obra', 'v_balance_general',
                            'v_resultados', 'v_flujo_lineas', 'v_flujo_caja', 'v_efectivo_movimientos', 'v_flujo_real_por_mes',
                            'v_saldos_dinero', 'v_cxc_antiguedad', 'v_cxp_antiguedad', 'v_gasto_lineas', 'v_gasto_por_categoria',
@@ -9822,6 +9989,7 @@ comment on table public.diferencias         is 'c4: lo que el libro y QuickBooks
 comment on view public.v_estados_mapeo_propuesto is 'c4: el mapeo que se deriva de cuentas.tipo y del código, para cada cuenta del plan.';
 comment on view public.v_estados_mapeo       is 'c4: el mapeo de cada cuenta (el guardado; sin fila, el propuesto y sin_fila = true), con nombres y órdenes.';
 comment on view public.v_cortes              is 'c4: las fechas de corte: el último día de cada período y hoy (Miami).';
+comment on view public.v_trimestres          is 'c4: los trimestres de los meses que el libro tiene (2026-Q4…) y ''trimestre'', el que va en curso hasta hoy: sus fechas, para v_resultados, v_balance_general y fn_estados_control.';
 comment on view public.v_ejercicios          is 'c4: cada año y si está cerrado (su resultado se arrastra a utilidades retenidas).';
 comment on view public.v_libro               is 'c4: el libro línea por línea, con su asiento, su papel, su mapeo y su ejercicio. A esta vista baja toda cifra.';
 comment on view public.v_mayor               is 'c4: el libro mayor: v_libro con el saldo corrido de cada cuenta.';
@@ -9829,8 +9997,8 @@ comment on view public.v_asiento_papel       is 'c4: del asiento a su papel (rec
 comment on view public.v_balanza_base        is 'c4: la base de v_balanza y v_balanza_obra (las dos agrupaciones de una pasada).';
 comment on view public.v_balanza             is 'c4: la balanza de comprobación de cada período: saldo inicial, debe, haber y saldo final por cuenta, y el total en cero.';
 comment on view public.v_balanza_obra        is 'c4: la balanza por cuenta, obra y cost code.';
-comment on view public.v_balance_general     is 'c4: el balance general a cada corte: activo = pasivo + capital (con el resultado del ejercicio, el arrastre y lo por cerrar).';
-comment on view public.v_resultados          is 'c4: el estado de resultados de cada período: el mes, el anterior, la variación, lo del año y los ajustes posteriores.';
+comment on view public.v_balance_general     is 'c4: el balance general a cada corte (el fin de cada período, de cada trimestre y hoy): activo = pasivo + capital (con el resultado del ejercicio, el arrastre y lo por cerrar).';
+comment on view public.v_resultados          is 'c4: el estado de resultados de cada período (mes, trimestre o año): el período, el anterior, la variación, lo del año, los ajustes posteriores y cuánto es cada renglón de los ingresos (pct_ingresos).';
 comment on view public.v_flujo_lineas        is 'c4: las piezas que explican el dinero (cada línea que no es dinero, y sus reclasificaciones), con su renglón del flujo directo y del indirecto.';
 comment on view public.v_flujo_caja          is 'c4: el flujo de efectivo de cada período, directo e indirecto, con lo que se movió sin dinero aparte y su cuadre por sección.';
 comment on view public.v_efectivo_movimientos is 'c4: el dinero que se movió, asiento por asiento (su neto en los bancos), y si se anula con su reverso en el mes.';
@@ -9929,17 +10097,17 @@ end $$;
 -- =====================================================================
 select 'c4 · ' || x.que as control, x.ok, to_jsonb(x.detalle) as detalle
   from (values
-    ('vistas', (select count(*) = 28 from pg_class v
+    ('vistas', (select count(*) = 29 from pg_class v
                  where v.relnamespace = 'public'::regnamespace and v.relkind = 'v'
                    and 'security_invoker=true' = any (coalesce(v.reloptions, '{}'))
-                   and v.relname in ('v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_ejercicios', 'v_libro',
+                   and v.relname in ('v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_trimestres', 'v_ejercicios', 'v_libro',
                                       'v_mayor', 'v_asiento_papel', 'v_balanza_base', 'v_balanza', 'v_balanza_obra',
                                       'v_balance_general', 'v_resultados', 'v_flujo_lineas', 'v_flujo_caja',
                                       'v_efectivo_movimientos', 'v_flujo_real_por_mes', 'v_saldos_dinero', 'v_cxc_antiguedad',
                                       'v_cxp_antiguedad', 'v_gasto_lineas', 'v_gasto_por_categoria', 'v_gasto_por_proveedor',
                                       'v_costo_por_obra', 'v_obras_dinero', 'v_qb_balanzas', 'v_comparacion',
                                       'v_comparacion_obra', 'v_comparacion_resumen')),
-     '28 vistas, todas security_invoker, solo SELECT para authenticated'),
+     '29 vistas, todas security_invoker, solo SELECT para authenticated'),
     -- (9-oct: y, para saberlo, las filas guardadas que difieren de lo que
     -- este c4 propone —la 2540 guardada a largo plazo por un c4 anterior—;
     -- lo guardado manda, y no es un error)

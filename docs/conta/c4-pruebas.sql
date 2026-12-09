@@ -25,7 +25,7 @@
 -- explica por qué: sin eso, con la app subiendo tickets, Postgres cortaba a
 -- uno de los dos y el puente dejaba ese recibo en la bandeja; pedirlos
 -- tarde es MXT10, la 90). Las pruebas que cierran meses o el año
--- (7, 8, 13, 14, 15, 16, 25, 37, 52 y 75) toman antes, como primeras
+-- (7, 8, 13, 14, 15, 16, 25, 37, 52, 75 y 115) toman antes, como primeras
 -- sentencias de su subtransacción, esos cajones y «lock table
 -- public.periodos in exclusive mode», y rehacen fn_fecha_miami dentro de
 -- ella (el MXT00 la deshace; la
@@ -76,6 +76,16 @@
 -- C-F27 (9-dic; c4-estados.sql con la marca 2026120901): la 114, un monto
 -- con un espacio dentro no se lee (fn_estados_monto, por la balanza de
 -- QuickBooks y por fn_diferencia_anotar). Con el c4 anterior sale en rojo.
+--
+-- C-P23 (9-dic; c4-estados.sql con la marca 2026120902): la 115, el
+-- trimestre (v_trimestres; v_resultados y v_balance_general por trimestre
+-- y su control), y la 116, el porcentaje de cada renglón sobre los
+-- ingresos (pct_ingresos); la 1 y la 2 cuentan 29 vistas. Con el c4
+-- anterior, las cuatro en rojo. Son 116 filas. Las dos fingen «hoy»
+-- dentro de su subtransacción (como la 68: el libro no deja postear a
+-- más de 45 días), así que no dependen del día en que se corran; la 116
+-- va en el primer trimestre abierto sin nada en resultados (en
+-- producción, enero de 2027).
 --
 -- CUÁNDO: recién pegado c4-estados.sql y ANTES de postear la apertura de
 -- verdad. Con la apertura ya en el libro (o la apertura cerrada), las
@@ -942,7 +952,7 @@ revoke execute on function pg_temp.c4_escenario_completo() from public, anon, au
 -- A · Lo que se crea y quién lo ve
 -- =====================================================================
 
--- 1. Las 28 vistas, todas security_invoker y con SELECT solo para
+-- 1. Las 29 vistas, todas security_invoker y con SELECT solo para
 --    authenticated (anon y service_role, nada); las 8 tablas con RLS y su
 --    única policy de lectura del dueño («(select es_dueno())», o la de
 --    antes, «es_dueno()»: dicen lo mismo); ninguna función de c4 SECURITY
@@ -953,7 +963,7 @@ revoke execute on function pg_temp.c4_escenario_completo() from public, anon, au
 --    fijaría el tipo y esas dos pruebas de c2 saldrían en rojo (0A000).
 do $$
 declare
-  v_vistas text[] := array['v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_ejercicios', 'v_libro', 'v_mayor',
+  v_vistas text[] := array['v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_trimestres', 'v_ejercicios', 'v_libro', 'v_mayor',
                            'v_asiento_papel', 'v_balanza_base', 'v_balanza', 'v_balanza_obra', 'v_balance_general',
                            'v_resultados', 'v_flujo_lineas', 'v_flujo_caja', 'v_efectivo_movimientos', 'v_flujo_real_por_mes',
                            'v_saldos_dinero', 'v_cxc_antiguedad', 'v_cxp_antiguedad', 'v_gasto_lineas', 'v_gasto_por_categoria',
@@ -962,7 +972,7 @@ declare
   v_tablas text[] := array['estados_historial', 'estados_lineas', 'estados_mapeo', 'estados_config', 'apertura_mapeo_qb',
                            'apertura_balanza_qb', 'comparacion_qb', 'diferencias'];
   v_obt text;
-  v_esp text := 'vistas=28 invoker=28 select_auth=28 otros_privilegios=0 tablas_rls=8 policies=8 definer=0 api=fn_estados_control(text,text[]) columnas_fijadas=0';
+  v_esp text := 'vistas=29 invoker=29 select_auth=29 otros_privilegios=0 tablas_rls=8 policies=8 definer=0 api=fn_estados_control(text,text[]) columnas_fijadas=0';
 begin
   select format('vistas=%s invoker=%s select_auth=%s otros_privilegios=%s tablas_rls=%s policies=%s definer=%s api=%s columnas_fijadas=%s',
     (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v' and c.relname = any (v_vistas)),
@@ -1010,7 +1020,7 @@ end $$;
 --    llamar (42501). anon no abre ninguna vista (42501).
 do $$
 declare
-  v_vistas text[] := array['v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_ejercicios', 'v_libro', 'v_mayor',
+  v_vistas text[] := array['v_estados_mapeo_propuesto', 'v_estados_mapeo', 'v_cortes', 'v_trimestres', 'v_ejercicios', 'v_libro', 'v_mayor',
                            'v_asiento_papel', 'v_balanza_base', 'v_balanza', 'v_balanza_obra', 'v_balance_general',
                            'v_resultados', 'v_flujo_lineas', 'v_flujo_caja', 'v_efectivo_movimientos', 'v_flujo_real_por_mes',
                            'v_saldos_dinero', 'v_cxc_antiguedad', 'v_cxp_antiguedad', 'v_gasto_lineas', 'v_gasto_por_categoria',
@@ -7518,6 +7528,263 @@ begin
     when others then v_obt := sqlstate || ' ' || left(sqlerrm, 120);
   end;
   insert into _pruebas values (114, 'un monto con un espacio dentro no se lee (la balanza de QuickBooks, anotar una diferencia)', v_esp,
+                               coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- =====================================================================
+-- C-P23 (9-dic; pide c4 con la marca 2026120902): la 115 y la 116, el
+-- trimestre y el porcentaje de cada gasto. Fallan con la versión anterior
+-- de c4-estados.sql (no tiene v_trimestres ni pct_ingresos).
+-- =====================================================================
+
+-- 115. EL TRIMESTRE, EN EL ESTADO DE RESULTADOS Y EN EL BALANCE: con el
+--      libro lleno (el escenario de todos los tipos de asiento) y una
+--      cuenta de ingreso de prueba en el mes siguiente y en el trimestre
+--      siguiente, el trimestre del mes de la prueba ('2026-Q4', de
+--      v_trimestres) da: en v_resultados, en cada fila, «mes» = la suma de
+--      «mes» de sus meses y «acumulado» = el de su último mes; en
+--      v_balance_general, las mismas filas y cifras (y el mismo «bajar»)
+--      que su último mes; cada cifra de las dos baja a su asiento y a su
+--      papel; fn_estados_control con el trimestre controla las tres vistas
+--      (filas = esperadas, más de 0) con sus seis cuadres en verde (activo
+--      = pasivo + capital y el resultado del estado = el del balance entre
+--      ellos), y otra vista pedida con un trimestre sale sola en rojo; el
+--      trimestre siguiente trae de «anterior» este trimestre entero (800
+--      contra 1000: −200, −20.0 %); y 'trimestre' (el que va en curso
+--      hasta hoy) pasa su control, su balance es el de 'hoy' y su utilidad
+--      es la del libro del primer día del trimestre a hoy.
+do $$
+declare
+  v_obt  text;
+  v_esp  text;
+  v_d    date := nullif(current_setting('mx4.desde', true), '')::date;
+  v_td   date;
+  v_th   date;
+  v_t    text;
+  v_um   text;
+  v_n1   date;
+  v_ts   text;
+  v_hoy  date;
+begin
+  if v_d is null or nullif(current_setting('mx4.sig', true), '') is null then
+    insert into _pruebas values (115, 'el trimestre: resultados = la suma de sus meses, balance = el de su último mes, con su control', '-',
+                                 'omitida: falta el mes abierto o el siguiente', null);
+    return;
+  end if;
+  v_td := date_trunc('quarter', v_d::timestamp)::date;
+  v_th := (v_td + interval '3 months')::date - 1;
+  v_t  := extract(year from v_d)::int || '-Q' || extract(quarter from v_d)::int;
+  select p.periodo into v_um from periodos p where p.tipo = 'mes' and p.hasta = v_th;
+  select p.desde into v_n1 from periodos p where p.tipo = 'mes' and p.estado = 'abierto' and p.desde = v_th + 1;
+  v_ts := extract(year from v_th + 1)::int || '-Q' || extract(quarter from v_th + 1)::int;
+  if v_um is null then
+    insert into _pruebas values (115, 'el trimestre: resultados = la suma de sus meses, balance = el de su último mes, con su control', '-',
+                                 'omitida: el libro no tiene el último mes del trimestre', null);
+    return;
+  end if;
+  v_esp := format('fila=%s:trimestre:%s:%s resultados=suma_de_sus_meses acumulado=el_de_su_ultimo_mes balance=el_de_su_ultimo_mes '
+                  'bajan=t/t control=3:t cuadres=6:t otra_vista=v_balanza:0:f%s en_curso=t/t/t',
+                  v_t, v_td, v_th, case when v_n1 is not null then ' siguiente=800.00/1000.00/-200.00/-20.0' else '' end);
+  begin
+    perform pg_temp.c4_candados_recibos();
+    lock table public.periodos in exclusive mode;
+    perform pg_temp.c4_escenario_completo();
+    -- (el reloj fingido, para que la prueba no dependa del día: «hoy» es el día 6 del trimestre siguiente —o el de verdad, si
+    -- ya pasó—; el libro no deja postear a más de 45 días, y así 'trimestre', el que va en curso, tiene dentro el servicio de
+    -- ese trimestre. El MXT00 lo deshace.)
+    perform pg_temp.c4_fingir_hoy(greatest(v_th + 6, fn_fecha_miami(now())));
+    insert into cuentas (codigo, nombre, nombre_en, tipo, saldo_normal, imputable, regla_obra, regla_cost_code)
+    values ('4097', 'c4-pruebas: servicio', 'c4 test service', 'ingreso', 'haber', true, 'prohibida', 'prohibida');
+    perform fn_estados_mapeo_derivar();
+    perform fn_postear(jsonb_build_object('fecha', ((v_d + interval '1 month')::date + 2)::text,
+      'descripcion', 'c4-pruebas: servicio del trimestre',
+      'lineas', jsonb_build_array(jsonb_build_object('cuenta', fn_puente_cuenta_de('banco'), 'monto', '1000.00'),
+                                  jsonb_build_object('cuenta', '4097', 'monto', '-1000.00'))));
+    if v_n1 is not null then
+      perform fn_postear(jsonb_build_object('fecha', (v_n1 + 2)::text, 'descripcion', 'c4-pruebas: servicio del trimestre siguiente',
+        'lineas', jsonb_build_array(jsonb_build_object('cuenta', fn_puente_cuenta_de('banco'), 'monto', '800.00'),
+                                    jsonb_build_object('cuenta', '4097', 'monto', '-800.00'))));
+    end if;
+    v_hoy := fn_fecha_miami(now());
+    perform pg_temp.c4_bajar_preparar();
+    select format('fila=%s resultados=%s acumulado=%s balance=%s bajan=%s/%s control=%s cuadres=%s otra_vista=%s',
+      (select concat_ws(':', t.periodo, t.tipo, t.desde, t.corte) from v_trimestres t where t.periodo = v_t),
+      -- cada fila del trimestre = la suma de sus meses (y ninguna de un mes falta en el trimestre)
+      (select case when count(*) filter (where q.nivel is not null) > 0
+                        and bool_and(q.nivel is not null and coalesce(q.mes, 0) = coalesce(m.mes, 0)) then 'suma_de_sus_meses'
+                   else 'no: ' || coalesce(string_agg(coalesce(q.nivel, m.nivel) || ':' || coalesce(q.cuenta, q.linea, m.cuenta, m.linea)
+                                                      || ':' || coalesce(q.mes::text, 'falta') || '/' || coalesce(m.mes::text, '-'), ' ')
+                                             filter (where q.nivel is null or coalesce(q.mes, 0) <> coalesce(m.mes, 0)), '(sin filas)') end
+         from (select r.nivel, r.seccion, r.linea, r.cuenta, r.mes from v_resultados r where r.periodo = v_t) q
+         full join (select r.nivel, r.seccion, r.linea, r.cuenta, sum(r.mes) as mes
+                      from v_resultados r
+                     where r.periodo_tipo = 'mes' and r.desde between v_td and v_th
+                     group by r.nivel, r.seccion, r.linea, r.cuenta) m
+           on m.nivel = q.nivel and m.seccion = q.seccion and m.linea = q.linea and m.cuenta is not distinct from q.cuenta),
+      (select case when count(*) > 0 and bool_and(coalesce(q.acumulado, 0) = coalesce(u.acumulado, 0)
+                                                  and coalesce(q.acumulado_ajustado, 0) = coalesce(u.acumulado_ajustado, 0))
+                   then 'el_de_su_ultimo_mes' else 'no' end
+         from (select r.nivel, r.seccion, r.linea, r.cuenta, r.acumulado, r.acumulado_ajustado from v_resultados r where r.periodo = v_t) q
+         full join (select r.nivel, r.seccion, r.linea, r.cuenta, r.acumulado, r.acumulado_ajustado
+                      from v_resultados r where r.periodo = v_um) u
+           on u.nivel = q.nivel and u.seccion = q.seccion and u.linea = q.linea and u.cuenta is not distinct from q.cuenta),
+      (select case when count(*) filter (where b.periodo = v_t) > 0
+                        and md5(coalesce(string_agg((to_jsonb(b) - 'periodo' - 'periodo_tipo')::text, '|'
+                                                    order by (to_jsonb(b) - 'periodo' - 'periodo_tipo')::text)
+                                           filter (where b.periodo = v_t), ''))
+                          = md5(coalesce(string_agg((to_jsonb(b) - 'periodo' - 'periodo_tipo')::text, '|'
+                                                    order by (to_jsonb(b) - 'periodo' - 'periodo_tipo')::text)
+                                           filter (where b.periodo = v_um), ''))
+                   then 'el_de_su_ultimo_mes' else 'no' end
+         from v_balance_general b where b.periodo in (v_t, v_um)),
+      (select case when x.r like 'filas=%' and x.r not like 'filas=0 %' then 't' else x.r end
+         from (select pg_temp.c4_revisar_bajar('v_resultados', v_t) as r) x),
+      (select case when x.r like 'filas=%' and x.r not like 'filas=0 %' then 't' else x.r end
+         from (select pg_temp.c4_revisar_bajar('v_balance_general', v_t) as r) x),
+      (select count(*) || ':' || case when bool_and(c.ok and c.filas = c.esperadas and c.filas > 0) then 't'
+                                      else 'f ' || string_agg(c.vista || ' ' || coalesce(c.detalle, ''), '; ') filter (where not c.ok) end
+         from fn_estados_control(v_t) c where c.orden > 0 and c.vista not like 'cuadre:%'),
+      (select count(*) || ':' || case when bool_and(c.ok) then 't'
+                                      else 'f ' || string_agg(c.vista || ' ' || coalesce(c.detalle, ''), '; ') filter (where not c.ok) end
+         from fn_estados_control(v_t) c where c.vista like 'cuadre:%'),
+      (select string_agg(c.vista || ':' || c.orden || ':' || case when c.ok then 't' else 'f' end, ',')
+         from fn_estados_control(v_t, array['v_resultados', 'v_balanza']) c where c.orden = 0))
+      into v_obt;
+    if v_n1 is not null then
+      v_obt := v_obt || ' siguiente=' || coalesce((select concat_ws('/', r.mes, r.mes_anterior, r.variacion, r.variacion_pct)
+                                                     from v_resultados r
+                                                    where r.periodo = v_ts and r.nivel = 'cuenta' and r.cuenta = '4097'), '(sin fila)');
+    end if;
+    v_obt := v_obt || format(' en_curso=%s/%s/%s',
+      (select case when bool_and(c.ok) and count(*) filter (where c.vista in ('v_resultados', 'v_balance_general')) = 2 then 't'
+                   else 'f ' || coalesce(string_agg(c.vista || ' ' || coalesce(c.detalle, ''), '; ') filter (where not c.ok), '') end
+         from fn_estados_control('trimestre') c),
+      (select case when md5(coalesce(string_agg((to_jsonb(b) - 'periodo' - 'periodo_tipo')::text, '|'
+                                                order by (to_jsonb(b) - 'periodo' - 'periodo_tipo')::text)
+                                       filter (where b.periodo = 'trimestre'), ''))
+                          = md5(coalesce(string_agg((to_jsonb(b) - 'periodo' - 'periodo_tipo')::text, '|'
+                                                    order by (to_jsonb(b) - 'periodo' - 'periodo_tipo')::text)
+                                           filter (where b.periodo = 'hoy'), ''))
+                        and count(*) filter (where b.periodo = 'trimestre') > 0 then 't' else 'f' end
+         from v_balance_general b where b.periodo in ('trimestre', 'hoy')),
+      (select case when coalesce((select r.mes from v_resultados r
+                                   where r.periodo = 'trimestre' and r.nivel = 'total' and r.linea = 'utilidad_neta'), 0)
+                          = coalesce((select -sum(v.monto) from v_libro v
+                                       where v.estado = 'resultados' and v.ejercicio = extract(year from v_hoy)::int
+                                         and v.fecha between date_trunc('quarter', v_hoy::timestamp)::date and v_hoy), 0)
+                   then 't' else 'f' end));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 120);
+  end;
+  insert into _pruebas values (115, 'el trimestre: resultados = la suma de sus meses, balance = el de su último mes, con su control',
+                               coalesce(v_esp, '-'), coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 116. EL PORCENTAJE DE CADA GASTO SOBRE LOS INGRESOS (pct_ingresos de
+--      v_resultados): en un mes sin nada más en resultados, con 1,000.00
+--      de ingreso, 250.00 de costo de obra y dos gastos (100.00 y 333.33),
+--      el ingreso es 100.0, el costo 25.0 (el costo de obra sobre ventas),
+--      los gastos 10.0 y 33.3, su sección 43.3, la utilidad bruta 75.0 y
+--      la neta 31.7; y en toda fila es round(100 × mes / ingresos, 1). En
+--      el mes siguiente, con un gasto y SIN ingresos, toda fila lo trae
+--      nulo (la pantalla pinta «—», no 0 %); con los ingresos en negativo
+--      (una devolución sola), también. Y en el trimestre, sobre los
+--      ingresos del trimestre (el gasto 250.00 de 1,000.00: 25.0; los
+--      gastos 58.3; la utilidad neta 16.7). (Va en el primer mes de un
+--      trimestre abierto que no tenga nada en resultados en sus tres
+--      meses: los porcentajes son sobre TODO el ingreso del período, y con
+--      ventas de verdad en el mes o en el trimestre serían otros. En
+--      producción, con octubre a diciembre de 2026 en uso, cae en enero de
+--      2027.)
+do $$
+declare
+  v_obt  text;
+  v_esp  text;
+  v_m0   text;
+  v_d    date;
+  v_m1   text;
+  v_t    text;
+begin
+  select p.periodo, p.desde, s.periodo into v_m0, v_d, v_m1
+    from periodos p
+    join periodos s on s.tipo = 'mes' and s.estado = 'abierto' and s.desde = (p.desde + interval '1 month')::date
+   where p.tipo = 'mes' and p.estado = 'abierto' and p.desde >= nullif(current_setting('mx4.desde', true), '')::date
+     and extract(month from p.desde)::int in (1, 4, 7, 10)
+     and not exists (select 1 from asiento_lineas al join asientos a on a.id = al.asiento_id
+                       join cuentas c on c.codigo = al.cuenta
+                      where c.tipo not in ('activo', 'pasivo', 'capital')
+                        and a.fecha_contable between p.desde and (p.desde + interval '3 months')::date - 1)
+   order by p.desde limit 1;
+  if v_m0 is null then
+    insert into _pruebas values (116, 'el porcentaje de cada renglón sobre los ingresos del período; sin ingresos, nulo', '-',
+                                 'omitida: ningún trimestre abierto sin nada en resultados', null);
+    return;
+  end if;
+  v_t := extract(year from v_d)::int || '-Q' || extract(quarter from v_d)::int;
+  v_esp := 'mes=100.0/100.0/25.0/25.0/10.0/33.3/43.3/75.0/31.7/31.7 formula=t sin_ingresos=todos_nulos trimestre=25.0/58.3/16.7 '
+           || 'negativos=todos_nulos';
+  begin
+    insert into cuentas (codigo, nombre, nombre_en, tipo, saldo_normal, imputable, regla_obra, regla_cost_code)
+    values ('4097', 'c4-pruebas: servicio', 'c4 test service', 'ingreso', 'haber', true, 'prohibida', 'prohibida'),
+           ('5097', 'c4-pruebas: costo de obra', 'c4 test job cost', 'costo', 'debe', true, 'prohibida', 'prohibida'),
+           ('6097', 'c4-pruebas: gasto', 'c4 test expense', 'gasto', 'debe', true, 'prohibida', 'prohibida'),
+           ('6098', 'c4-pruebas: otro gasto', 'c4 test expense 2', 'gasto', 'debe', true, 'prohibida', 'prohibida');
+    perform fn_estados_mapeo_derivar();
+    -- (el reloj fingido, para que no dependa del día: el libro no deja postear a más de 45 días de hoy)
+    perform pg_temp.c4_fingir_hoy(greatest(v_d + 35, fn_fecha_miami(now())));
+    perform fn_postear(jsonb_build_object('fecha', (v_d + 2)::text, 'descripcion', 'c4-pruebas: el mes con ingresos',
+      'lineas', jsonb_build_array(jsonb_build_object('cuenta', fn_puente_cuenta_de('banco'), 'monto', '316.67'),
+                                  jsonb_build_object('cuenta', '5097', 'monto', '250.00'),
+                                  jsonb_build_object('cuenta', '6097', 'monto', '100.00'),
+                                  jsonb_build_object('cuenta', '6098', 'monto', '333.33'),
+                                  jsonb_build_object('cuenta', '4097', 'monto', '-1000.00'))));
+    perform fn_postear(jsonb_build_object('fecha', ((v_d + interval '1 month')::date + 2)::text,
+      'descripcion', 'c4-pruebas: el mes sin ingresos',
+      'lineas', jsonb_build_array(jsonb_build_object('cuenta', '6097', 'monto', '150.00'),
+                                  jsonb_build_object('cuenta', fn_puente_cuenta_de('banco'), 'monto', '-150.00'))));
+    select format('mes=%s formula=%s sin_ingresos=%s trimestre=%s',
+      (select concat_ws('/',
+                max(r.pct_ingresos::text) filter (where r.nivel = 'cuenta' and r.cuenta = '4097'),
+                max(r.pct_ingresos::text) filter (where r.nivel = 'seccion' and r.seccion = 'ingresos'),
+                max(r.pct_ingresos::text) filter (where r.nivel = 'cuenta' and r.cuenta = '5097'),
+                max(r.pct_ingresos::text) filter (where r.nivel = 'seccion' and r.seccion = 'costo'),
+                max(r.pct_ingresos::text) filter (where r.nivel = 'cuenta' and r.cuenta = '6097'),
+                max(r.pct_ingresos::text) filter (where r.nivel = 'cuenta' and r.cuenta = '6098'),
+                max(r.pct_ingresos::text) filter (where r.nivel = 'seccion' and r.seccion = 'gastos'),
+                max(r.pct_ingresos::text) filter (where r.nivel = 'total' and r.linea = 'utilidad_bruta'),
+                max(r.pct_ingresos::text) filter (where r.nivel = 'total' and r.linea = 'utilidad_operacion'),
+                max(r.pct_ingresos::text) filter (where r.nivel = 'total' and r.linea = 'utilidad_neta'))
+         from v_resultados r where r.periodo = v_m0),
+      (select case when count(*) >= 10 and bool_and(r.pct_ingresos is not distinct from round(100 * r.mes / i.mes, 1)) then 't' else 'f' end
+         from v_resultados r,
+              (select x.mes from v_resultados x where x.periodo = v_m0 and x.nivel = 'seccion' and x.seccion = 'ingresos') i
+        where r.periodo = v_m0),
+      (select case when count(*) > 0 and count(r.pct_ingresos) = 0 then 'todos_nulos' else count(*) || ':' || count(r.pct_ingresos) end
+         from v_resultados r where r.periodo = v_m1),
+      (select concat_ws('/',
+                max(r.pct_ingresos::text) filter (where r.nivel = 'cuenta' and r.cuenta = '6097'),
+                max(r.pct_ingresos::text) filter (where r.nivel = 'seccion' and r.seccion = 'gastos'),
+                max(r.pct_ingresos::text) filter (where r.nivel = 'total' and r.linea = 'utilidad_neta'))
+         from v_resultados r where r.periodo = v_t))
+      into v_obt;
+    -- los ingresos en negativo (una devolución sola en el mes): tampoco hay porcentaje
+    perform fn_postear(jsonb_build_object('fecha', ((v_d + interval '1 month')::date + 3)::text,
+      'descripcion', 'c4-pruebas: una devolución sola',
+      'lineas', jsonb_build_array(jsonb_build_object('cuenta', '4097', 'monto', '50.00'),
+                                  jsonb_build_object('cuenta', fn_puente_cuenta_de('banco'), 'monto', '-50.00'))));
+    v_obt := v_obt || ' negativos=' ||
+      (select case when count(*) > 0 and count(r.pct_ingresos) = 0
+                        and max(r.mes) filter (where r.nivel = 'seccion' and r.seccion = 'ingresos') = -50.00 then 'todos_nulos'
+                   else count(*) || ':' || count(r.pct_ingresos) end
+         from v_resultados r where r.periodo = v_m1);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 120);
+  end;
+  insert into _pruebas values (116, 'el porcentaje de cada renglón sobre los ingresos del período; sin ingresos, nulo', coalesce(v_esp, '-'),
                                coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 

@@ -38,6 +38,9 @@
 #     que este banco), y avisa —sin fallar— de las que pasan de 0,2 s; con
 #     más (el libro de esfuerzo, 666 por mes), no más de 2 s, y avisa de
 #     las que pasan de 0,8 s;
+#   · (C-P23, 9-dic) el estado de resultados y el balance del TRIMESTRE del
+#     último mes ('2027-Q4') y del que va en curso, y su control, con los
+#     mismos topes;
 #   · fn_estados_control como la pide cada pantalla, con su lista (el
 #     Panel, los estados, 'hoy', el año), EN UNA LLAMADA (sin su tope por
 #     reloj: c4.control_tope = 0): no más de 8 s y nada en rojo (es la
@@ -383,6 +386,12 @@ done
 for v in v_balance_general v_saldos_dinero v_cxc_antiguedad v_cxp_antiguedad v_obras_dinero; do
   vista "$v (hoy)" "$v where periodo = 'hoy'"
 done
+# (C-P23, 9-dic) el trimestre del último mes, y el que va en curso hasta hoy: el estado de resultados y el balance
+TRI="${P%%-*}-Q$(( (10#${P#*-} + 2) / 3 ))"
+vista "v_trimestres" "v_trimestres"
+vista "v_resultados ($TRI, el trimestre)" "v_resultados where periodo = '$TRI'"
+vista "v_balance_general ($TRI, al cierre del trimestre)" "v_balance_general where periodo = '$TRI'"
+vista "v_resultados (trimestre en curso)" "v_resultados where periodo = 'trimestre'"
 vista "v_flujo_real_por_mes (todos los meses)" "v_flujo_real_por_mes"
 vista "v_comparacion_resumen" "v_comparacion_resumen"
 vista "v_libro ($P)" "v_libro where periodo = '$P'"
@@ -397,6 +406,9 @@ ctl "el Panel ($P, 9 vistas)" "$P" "array['v_saldos_dinero', 'v_flujo_real_por_m
 ctl "el Panel a hoy" "hoy" "null"
 ctl "los estados ($P, 4 vistas)" "$P" "array['v_balanza', 'v_balance_general', 'v_resultados', 'v_flujo_caja']"
 ctl "el año ($A, estados)" "$A" "array['v_balanza', 'v_balance_general', 'v_resultados', 'v_flujo_caja']"
+# (C-P23) el trimestre: Resultados pide las dos; Balance, la suya; y el que va en curso
+ctl "el trimestre ($TRI, resultados y balance)" "$TRI" "array['v_resultados', 'v_balance_general']"
+ctl "el trimestre en curso (resultados y balance)" "trimestre" "array['v_resultados', 'v_balance_general']"
 # (Sin lista, todas las vistas: el SQL Editor, sin el tope de 8 s de la API.)
 mide "todas las vistas ($P, SQL Editor, tope 60 s)" 60000 "set local statement_timeout = '60s'; set local c4.control_tope = '0'; select count(*) || ' filas, en rojo: ' || coalesce(string_agg(vista || coalesce(' (' || left(detalle, 80) || ')', ''), '; ') filter (where ok is not true), 'ninguna') from fn_estados_control('$P', null)"
 for x in "$P|null" "hoy|null" "$A|array['v_balanza', 'v_balance_general', 'v_resultados', 'v_flujo_caja']"; do
@@ -439,6 +451,7 @@ pantalla "el Panel ($P, 9 vistas)" "$P" "array['v_saldos_dinero', 'v_flujo_real_
 pantalla "el Panel a hoy" "hoy" "null"
 pantalla "los estados ($P, 4 vistas)" "$P" "array['v_balanza', 'v_balance_general', 'v_resultados', 'v_flujo_caja']"
 pantalla "el año ($A, estados)" "$A" "array['v_balanza', 'v_balance_general', 'v_resultados', 'v_flujo_caja']"
+pantalla "el trimestre ($TRI, resultados y balance)" "$TRI" "array['v_resultados', 'v_balance_general']"
 echo "== Volver a pegar c4-estados.sql sobre este libro, con el Panel pidiendo su control mientras (como la app, tope 8 s)"
 # El pegado tiene tomadas las vistas hasta que termina: el Panel pedido
 # mientras tanto espera y después corre lo suyo; con el resumen corto del

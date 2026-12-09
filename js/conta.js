@@ -197,7 +197,7 @@
     cadena: null, iaSola: { parada: false, memo: null },
     // Estados financieros: qué estado (sub), qué período, la bajada cuenta → asiento,
     // el método del flujo, la caché de v_cortes (con el día en que se leyó) y la serie contra el doble pintado
-    est: { sub: "resultados", periodo: null, cuenta: null, asiento: null, metodo: "directo", cortes: null, cortesDia: null, todos: false, avisoHoy: false, serie: 0 },
+    est: { sub: "resultados", periodo: null, cuenta: null, asiento: null, metodo: "directo", cortes: null, cortesDia: null, trims: null, conTrim: false, todos: false, avisoHoy: false, avisoTrim: null, serie: 0 },
     // (c18) las cuentas y los reportes en inglés: si la capa está (null: no se sabe; false: no), lo que leyó fn_fiscal_leer, en qué idioma
     // salen los nombres de los estados (y si lo eligió Edgar en esta sesión), el año del paquete y el último paquete armado
     fis: { instalado: null, datos: null, idioma: "es", elegido: false, anio: null, paquete: null },
@@ -7045,6 +7045,8 @@
   const fmtNeg = v => { const n = num(v); return n == null || Number.isNaN(n) ? "—" : money.format(n).replace("-", MENOS); };
   const fmtSigno = v => { const n = num(v); if (n == null || Number.isNaN(n)) return "—"; return n > 0 ? "+" + money.format(n) : n < 0 ? MENOS + money.format(Math.abs(n)) : money.format(0); };
   const fmtPct = v => { const n = num(v); if (n == null || Number.isNaN(n)) return "—"; return `${n > 0 ? "+" : n < 0 ? MENOS : ""}${Math.abs(n).toFixed(1)} %`; };
+  // (C-P23) una parte de los ingresos (no una variación): sin «+»; nulo (el período no tiene ingresos) va «—»
+  const fmtPctIng = v => { const n = num(v); if (n == null || Number.isNaN(n)) return "—"; return `${n < 0 ? MENOS : ""}${Math.abs(n).toFixed(1)} %`; };
   // un 0.00 que la vista devolvió se atenúa (es dato, no vacío); un NULL siempre va «—»
   const cero = v => num(v) === 0 ? " ct-cero" : "";
   const UMBRAL_CENTAVOS = "1.00"; // comparación para pintar «Centavos», no una suma
@@ -7071,6 +7073,9 @@
     if (!c) return "";
     if (c.tipo === "hoy") return "Hoy";
     if (c.tipo === "anio") return `Año ${c.anio}`;
+    // (C-P23) los trimestres de v_trimestres: «Trimestre 4 · 2026», y el que va en curso hasta hoy
+    if (c.tipo === "trimestre_hoy") return "Trimestre en curso";
+    if (c.tipo === "trimestre") return `Trimestre ${c.trimestre} · ${c.anio}`;
     const [a, m] = partes(c.desde);
     return `${cap(MES_LARGO[m] || "")} ${a}${c.tipo === "apertura" ? " · apertura" : ""}`;
   };
@@ -7079,9 +7084,11 @@
     if (!c) return "";
     const [a, m, d] = partes(c.corte);
     if (c.tipo === "hoy") return `Al día de hoy, ${fechaLarga(c.corte)} · lo que va del mes`;
+    if (c.tipo === "trimestre_hoy") { const [, m0] = partes(c.desde); return `Del 1 de ${MES_LARGO[m0] || ""} a hoy, ${fechaLarga(c.corte)} · lo que va del trimestre`; }
     if (c.tipo === "apertura" || alCorte) return `Al ${d} de ${MES_LARGO[m] || ""} de ${a}`;
     if (c.tipo === "anio") return `Del 1 de enero al 31 de diciembre de ${a}`;
-    const [, , d0] = partes(c.desde);
+    const [, m0, d0] = partes(c.desde);
+    if (c.tipo === "trimestre") return `Del ${d0} de ${MES_LARGO[m0] || ""} al ${d} de ${MES_LARGO[m] || ""} de ${a}`;
     return `Del ${d0} al ${d} de ${MES_LARGO[m] || ""} de ${a}`;
   }
   const cortePill = c => c && c.estado === "cerrado" ? pill("Cerrado", "ok") : pill("Abierto");
@@ -7346,12 +7353,30 @@
 
   // ---------- la barra: qué estado, qué período ----------
   const enBalance = () => S.est.sub === "balance" && !S.est.cuenta && !S.est.asiento;
+  // (C-P23) EL TRIMESTRE vale en Resultados y en Balance (v_resultados y v_balance_general lo dan, y fn_estados_control lo controla
+  // con los mismos cuadres que un mes); la balanza, el flujo, la comparación y el mayor siguen por mes o por año. Los trimestres
+  // los dice la base (v_trimestres): aquí no se calcula ninguna fecha. El que va en curso («hasta hoy») se ofrece en Resultados;
+  // en el Balance es lo mismo que «Hoy», que ya está.
+  const esTrim = c => !!c && (c.tipo === "trimestre" || c.tipo === "trimestre_hoy");
+  // …y vale también AL BAJAR desde ellos a una cuenta o a un asiento: el trimestre sigue elegido (al volver, ahí está) y el mayor
+  // enseña el trimestre entero, que es lo que explica la cifra que se tocó. v_mayor y el control van por mes: se piden los meses
+  // del trimestre (mesesDeTrim), cada uno con su control.
+  const enTrim = () => S.est.sub === "resultados" || S.est.sub === "balance";
+  const mesesDeTrim = t => (S.est.cortes || []).filter(c => c.tipo === "mes" && String(c.desde) >= String(t.desde) && String(c.desde) <= String(t.corte))
+    .sort((x, y) => String(x.desde).localeCompare(String(y.desde)));
+  // el mes con el que se controla lo que no va por trimestre (un asiento): el último ya empezado del trimestre
+  const mesDeControl = t => { const hoy = hoyMiami(), ms = mesesDeTrim(t); return ms.filter(c => String(c.desde) <= hoy).pop() || ms[0] || null; };
+  const todosLosPeriodos = () => (S.est.cortes || []).concat(S.est.trims || []);
   function periodosOfrecidos(cortes) {
     const hoy = hoyMiami();
-    const base = cortes.filter(c => ["mes", "apertura", "anio"].includes(c.tipo));
+    const trims = enTrim() ? (S.est.trims || []) : [];
+    // cada trimestre, detrás de sus meses (los dos vienen de la base por «desde» de más nuevo a más viejo; el orden es estable)
+    const base = cortes.filter(c => ["mes", "apertura", "anio"].includes(c.tipo)).concat(trims.filter(c => c.tipo === "trimestre"))
+      .sort((x, y) => String(y.desde).localeCompare(String(x.desde)));
     const visibles = base.filter(c => S.est.todos || String(c.desde) <= hoy || c.periodo === S.est.periodo);
     const filaHoy = enBalance() ? cortes.find(c => c.tipo === "hoy") : null;
-    return { lista: (filaHoy ? [filaHoy] : []).concat(visibles), escondidos: base.length - visibles.length };
+    const trimHoy = S.est.sub === "resultados" ? trims.find(c => c.tipo === "trimestre_hoy") : null;
+    return { lista: (filaHoy ? [filaHoy] : []).concat(trimHoy ? [trimHoy] : []).concat(visibles), escondidos: base.length - visibles.length };
   }
   // el mes que contiene hoy; si no, el mes más reciente ya empezado
   function mesPorRegla(cortes) {
@@ -7362,18 +7387,28 @@
   function resolverPeriodo() {
     const cortes = S.est.cortes;
     if (S.est.periodo === "hoy" && !enBalance()) { S.est.periodo = null; S.est.avisoHoy = true; }
+    // (C-P23) un trimestre elegido, al pasar a donde no vale: en el Balance, «el que va en curso» es «Hoy»; en lo demás (la
+    // balanza, el flujo, la comparación), el último mes ya empezado de ese trimestre, y se dice. Al bajar a una cuenta o a un
+    // asiento desde Resultados o Balance el trimestre NO se cambia
+    const t = (S.est.trims || []).find(c => c.periodo === S.est.periodo);
+    if (t && t.tipo === "trimestre_hoy" && enBalance()) S.est.periodo = "hoy";
+    else if (t && !(enTrim() && (t.tipo === "trimestre" || S.est.sub === "resultados"))) {
+      const hoy = hoyMiami();
+      const m = mesesDeTrim(t).filter(c => String(c.desde) <= hoy).pop();
+      S.est.periodo = m ? m.periodo : null; S.est.avisoTrim = nombrePeriodo(t);
+    }
     const { lista } = periodosOfrecidos(cortes);
     if (!lista.some(c => c.periodo === S.est.periodo)) {
       const m = mesPorRegla(cortes);
       S.est.periodo = m ? m.periodo : (lista[0] || cortes[0]).periodo;
     }
-    return cortes.find(c => c.periodo === S.est.periodo) || cortes[0];
+    return todosLosPeriodos().find(c => c.periodo === S.est.periodo) || cortes[0];
   }
   function barraHTML(cortes, corte) {
     const { lista, escondidos } = periodosOfrecidos(cortes);
     // (c18) «Para el contador» es del año entero y elige su año él mismo: los períodos de la barra no van con él
     const periodos = S.est.sub === "paquete" ? "" : `<div class="ct-chips ct-est-periodos" id="ct-est-periodos" aria-label="Qué período">${lista.map(c => `<button type="button" class="ct-chip chica" data-periodo="${esc(c.periodo)}" aria-pressed="${c.periodo === S.est.periodo ? "true" : "false"}">${esc(nombrePeriodo(c))}</button>`).join("")}${escondidos > 0 || S.est.todos ? `<button type="button" class="ct-chip chica" id="ct-est-mas">${S.est.todos ? "Menos períodos" : "Más períodos"}</button>` : ""}</div>
-      <p class="ct-est-ctx" id="ct-est-ctx"><span class="ct-num">${esc(rangoTexto(corte, enBalance()))}</span><span id="ct-est-ctx-n" class="ct-num"></span> ${cortePill(corte)}${S.est.avisoHoy ? `<span class="ct-sub">«Hoy» solo vale para el balance: se enseña el mes completo.</span>` : ""}</p>`;
+      <p class="ct-est-ctx" id="ct-est-ctx"><span class="ct-num">${esc(rangoTexto(corte, enBalance()))}</span><span id="ct-est-ctx-n" class="ct-num"></span> ${cortePill(corte)}${S.est.avisoHoy ? `<span class="ct-sub">«Hoy» solo vale para el balance: se enseña el mes completo.</span>` : ""}${S.est.avisoTrim ? `<span class="ct-sub">El trimestre solo vale para Resultados y Balance: se enseña ${esc(nombrePeriodoMin(corte))}.</span>` : ""}</p>`;
     return `<section class="ct-card ct-est-barra" id="ct-est-barra" aria-busy="false">
       <div class="ct-chips ct-est-subs" aria-label="Qué estado">${Object.keys(SUBS).concat(S.fis.datos ? ["paquete"] : []).map(k => `<button type="button" class="ct-chip" data-sub="${k}" aria-pressed="${k === S.est.sub ? "true" : "false"}">${esc(SUBS[k] || "Para el contador")}</button>`).join("")}</div>
       ${periodos}
@@ -7398,6 +7433,12 @@
     if (S.est.cortes) return S.est.cortes;
     const c = await DB._leer("v_cortes?select=periodo,tipo,anio,desde,corte,estado,paralelo&order=desde.desc,tipo.asc");
     if (!Array.isArray(c) || !c.length) return [];
+    // (C-P23) los trimestres, de v_trimestres (c4 del 9-dic, marca 2026120902). Con un c4 anterior la vista no existe: se sabe aquí,
+    // y la pantalla sale como antes (sin trimestres y sin pedir la columna «% de ingresos», que tampoco existe)
+    let t = [], con = true;
+    try { t = await DB._leer("v_trimestres?select=periodo,tipo,anio,trimestre,desde,corte,estado,paralelo,meses&order=desde.desc,tipo.asc"); }
+    catch (err) { if (esFalloDeRed(err) || !faltaC10(err)) throw err; con = false; t = []; }
+    S.est.trims = Array.isArray(t) ? t : []; S.est.conTrim = con;
     S.est.cortes = c; S.est.cortesDia = hoyMiami();
     return c;
   }
@@ -7427,6 +7468,7 @@
       if (mia !== S.est.serie || S.pagina !== "estados") return;
     }
     if (S.est.sub === "paquete" && !S.fis.datos) S.est.sub = "resultados";
+    S.est.avisoTrim = null;
     const corte = resolverPeriodo();
     if (!S.est.cuenta && !S.est.asiento) S.hooks.titulo(KICKER, TITULOS.estados);
     main().innerHTML = cabPagina("Estados financieros", "Cada cifra viene lista de la base y se controla antes de pintarse. Toca una cuenta para bajar a su mayor y a cada asiento.") +
@@ -7455,13 +7497,13 @@
     try {
       [ctrl, filas] = await Promise.all([
         controlarEstados(periodo, VISTAS_SUB.resultados),
-        DB._leer(`v_resultados?select=nivel,seccion,seccion_orden,linea,linea_orden,orden,cuenta,etiqueta_es${selEn()},mes,mes_anterior,variacion,variacion_pct,acumulado,acumulado_desde,posteriores,acumulado_ajustado,asientos,desde,hasta,anio,periodo_tipo&periodo=eq.${P()}&order=seccion_orden.asc,linea_orden.asc,orden.asc`)
+        DB._leer(`v_resultados?select=nivel,seccion,seccion_orden,linea,linea_orden,orden,cuenta,etiqueta_es${selEn()},mes,mes_anterior,variacion,variacion_pct,acumulado,acumulado_desde,posteriores,acumulado_ajustado,asientos,desde,hasta,anio,periodo_tipo${S.est.conTrim ? ",pct_ingresos" : ""}&periodo=eq.${P()}&order=seccion_orden.asc,linea_orden.asc,orden.asc`)
       ]);
       if (!vivo(mia)) return;
       cotejar(ctrl, { v_resultados: filas.length });
     } catch (err) { if (!vivo(mia)) return; return pintarErrorEst(err); }
     chipsOcupados(false);
-    const anio = corte.tipo === "anio";
+    const anio = corte.tipo === "anio", trim = esTrim(corte);
     if (!filas.length) {
       const ap = S.est.cortes.find(c => c.tipo === "apertura");
       const txt = corte.tipo === "apertura" ? `La apertura no tiene estado de resultados: es la foto del ${fechaLarga(corte.corte)}, no un mes.`
@@ -7474,10 +7516,15 @@
     const neta = total("utilidad_neta"), bruta = total("utilidad_bruta");
     const conAjustes = filas.some(f => num(f.acumulado_ajustado) !== num(f.acumulado));
     const sinAnterior = filas.every(f => f.mes_anterior == null);
-    const colMes = anio ? "Año" : "Mes", colAnt = anio ? "Año anterior" : "Mes anterior";
+    const colMes = anio ? "Año" : trim ? "Trimestre" : "Mes", colAnt = anio ? "Año anterior" : trim ? "Trimestre anterior" : "Mes anterior";
+    // (C-P23) «% de ingresos»: cuánto es cada renglón de los ingresos del período (el costo de obra sobre ventas, cada gasto, el
+    // margen). Lo calcula la base (pct_ingresos); sin ingresos en el período viene nulo y va «—», nunca 0 %
+    const conPct = S.est.conTrim, colPct = fisEn() ? "% of Income" : "% de ingresos";
+    const sinPct = conPct && filas.every(f => f.pct_ingresos == null);
     const celda = (v, col) => `<td class="r ct-num${cero(v)}" data-col="${col}">${fmtNeg(v)}</td>`;
-    const cifras = f => `${celda(f.mes, colMes)}${celda(f.mes_anterior, colAnt)}<td class="r ct-num" data-col="Variación">${varHTML(f)}</td>${celda(f.acumulado, "Acumulado")}${conAjustes ? celda(f.acumulado_ajustado, "Con ajustes") : ""}`;
-    const nCols = conAjustes ? 6 : 5;
+    const celdaPct = f => conPct ? `<td class="r ct-num ct-pct-ing" data-col="${colPct}">${fmtPctIng(f.pct_ingresos)}</td>` : "";
+    const cifras = f => `${celda(f.mes, colMes)}${celdaPct(f)}${celda(f.mes_anterior, colAnt)}<td class="r ct-num" data-col="Variación">${varHTML(f)}</td>${celda(f.acumulado, "Acumulado")}${conAjustes ? celda(f.acumulado_ajustado, "Con ajustes") : ""}`;
+    const nCols = (conAjustes ? 6 : 5) + (conPct ? 1 : 0);
     // clave de orden del estado: los totales se intercalan por linea_orden (250 bruta, 350 operación, 600 neta)
     const bloques = filas.filter(f => f.nivel === "seccion").map(f => ({ clave: nOrd(f.seccion_orden), f, tipo: "seccion" }))
       .concat(filas.filter(f => f.nivel === "total").map(f => ({ clave: nOrd(f.linea_orden), f, tipo: "total" })))
@@ -7501,17 +7548,22 @@
     const notas = [];
     if (sinAnterior) {
       if (anio) notas.push("Sin año anterior en el libro.");
+      else if (trim) { const desdeLibro = (neta || filas[0]).acumulado_desde; notas.push(`Sin trimestre anterior en el libro: lo de antes está en QuickBooks${desdeLibro ? ` (el libro empieza el ${fechaLarga(desdeLibro)})` : ""}.`); }
       else { const [a, m] = partes(corte.desde); const mp = m === 1 ? 12 : m - 1, ap = m === 1 ? a - 1 : a; const desdeLibro = (neta || filas[0]).acumulado_desde; notas.push(`Sin mes anterior en el libro: ${MES_LARGO[mp]} de ${ap} está en QuickBooks (el libro empieza el ${fechaLarga(desdeLibro)}).`); }
     }
     if (!conAjustes) notas.push("Sin ajustes posteriores del CPA en este período.");
+    if (corte.tipo === "trimestre_hoy") notas.push("El trimestre en curso va del primer día del trimestre a hoy; «Trimestre anterior» es el trimestre anterior entero.");
+    else if (trim && num(corte.meses) < 3) notas.push(`El libro tiene ${plural(num(corte.meses), "mes", "meses")} de los 3 de este trimestre.`);
+    if (conPct) notas.push(sinPct ? `Sin ingresos en ${anio ? "el año" : trim ? "el trimestre" : "el mes"}: no hay porcentaje sobre ingresos (por eso va «—»).`
+      : `«${colPct}» es cada renglón sobre los ingresos ${anio ? "del año" : trim ? "del trimestre" : "del mes"} (el total de la sección de ingresos): el costo de obra sobre ventas, cada gasto sobre ventas.`);
     cuerpo().innerHTML = `<section class="ct-card" id="ct-est-resultados">${cabHTML(H2.resultados)}${franja}
       <div class="ct-kpis cuatro">
-        ${kpiHTML(anio ? "Ingresos del año" : "Ingresos del mes", fmtNeg(secIng && secIng.mes))}
+        ${kpiHTML(anio ? "Ingresos del año" : trim ? "Ingresos del trimestre" : "Ingresos del mes", fmtNeg(secIng && secIng.mes))}
         ${kpiHTML("Utilidad bruta", fmtNeg(bruta && bruta.mes))}
         ${kpiHTML(neta && num(neta.mes) < 0 ? "Pérdida neta" : "Utilidad neta", fmtNeg(neta && neta.mes))}
         ${kpiHTML("Acumulado del año", fmtNeg(neta && neta.acumulado), neta && neta.acumulado_desde ? `desde el ${fechaLarga(neta.acumulado_desde)}` : "")}
       </div>
-      <div class="ct-tabla-env"><table class="ct-tabla ct-est-tabla"><thead><tr><th>Cuenta</th><th class="r">${colMes}</th><th class="r">${colAnt}</th><th class="r">Variación</th><th class="r">Acumulado</th>${conAjustes ? `<th class="r">Con ajustes</th>` : ""}</tr></thead><tbody>${tabla}</tbody></table></div>
+      <div class="ct-tabla-env"><table class="ct-tabla ct-est-tabla"><thead><tr><th>Cuenta</th><th class="r">${colMes}</th>${conPct ? `<th class="r">${esc(colPct)}</th>` : ""}<th class="r">${colAnt}</th><th class="r">Variación</th><th class="r">Acumulado</th>${conAjustes ? `<th class="r">Con ajustes</th>` : ""}</tr></thead><tbody>${tabla}</tbody></table></div>
       ${notas.map(n => `<p class="ct-nota">${esc(n)}</p>`).join("")}
       <p class="ct-nota">${esc(notaFuente(["v_resultados", "v_balance_general (el cuadre)"], corte))}</p>
     </section>`;
@@ -7545,7 +7597,7 @@
     const total = l => filas.find(f => f.nivel === "total" && f.linea === l);
     const q = total("cuadra"), ta = total("total_activo"), tp = total("total_pasivo"), tc = total("total_capital"), tpc = total("pasivo_mas_capital");
     const efectivo = filas.find(f => f.nivel === "linea" && f.linea === "efectivo");
-    const hoy = corte.tipo === "hoy";
+    const hoy = corte.tipo === "hoy" || corte.tipo === "trimestre_hoy";
     const conAjustes = filas.some(f => num(f.cifra_ajustada) !== num(f.cifra));
     if (q && q.asientos != null) ctxN(` · ${plural(q.asientos, "asiento", "asientos")} al corte`); // v_balance_general cuenta todo el libro hasta el corte
     const celda = f => `<td class="r ct-num${cero(f.cifra)}" data-col="Al corte">${fmtNeg(f.cifra)}</td>${conAjustes ? `<td class="r ct-num${cero(f.cifra_ajustada)}" data-col="Con ajustes">${fmtNeg(f.cifra_ajustada)}</td>` : ""}`;
@@ -7636,16 +7688,25 @@
     S.hooks.titulo(KICKER, `Mayor · ${cuenta}`);
     cargandoEn("Controlando con la base…");
     const periodo = S.est.periodo;
-    const fp = corte.tipo === "anio" ? `&anio=eq.${encodeURIComponent(corte.anio)}` : `&periodo=eq.${P()}`;
-    let filas, b, ajeno;
+    // (C-P23) EL MAYOR DE UN TRIMESTRE: v_mayor y v_balanza no tienen trimestres (ni fn_estados_control los acepta con ellas), pero el
+    // saldo corrido de v_mayor es de toda la historia y filtrar por período no lo cambia: se piden los meses del trimestre juntos, con
+    // el control de cada mes. Lo que trae es el saldo inicial del primer mes; el saldo al corte, el final del último (las dos cifras
+    // de la base: aquí no se suma nada).
+    const trim = esTrim(corte) ? mesesDeTrim(corte) : null;
+    if (trim && !trim.length) return pintarErrorEst(errorControl("El trimestre no tiene meses en el libro", [{ vista: "v_cortes", filas: 0, esperadas: "1 a 3", detalle: `${nombrePeriodo(corte)}: v_cortes no trae ninguno de sus meses; no hay mayor que enseñar` }]));
+    const enMeses = trim ? `in.(${trim.map(c => encodeURIComponent(c.periodo)).join(",")})` : `eq.${P()}`;
+    const fp = corte.tipo === "anio" ? `&anio=eq.${encodeURIComponent(corte.anio)}` : `&periodo=${enMeses}`;
+    let filas, b, b0, ajeno;
     try {
       const [, m, bs] = await Promise.all([
-        controlarEstados(periodo, ["v_mayor"]),
+        trim ? Promise.all(trim.map(c => controlarEstados(c.periodo, ["v_mayor"]))) : controlarEstados(periodo, ["v_mayor"]),
         DB._leer(`v_mayor?select=asiento_id,numero,orden,fecha,descripcion,memo,camino,tipo,origen_tabla,monto,debe,haber,saldo,saldo_en_su_lado,reversado,proyecto_id,cadena_pos,ejercicio,cuenta_nombre,saldo_normal&cuenta=eq.${encodeURIComponent(cuenta)}${fp}&order=fecha.asc,cadena_pos.asc,orden.asc`),
-        DB._leer(`v_balanza?select=cuenta,cuenta_nombre,estado,saldo_inicial,debe,haber,saldo_final,saldo_en_su_lado,asientos&periodo=eq.${P()}&cuenta=eq.${encodeURIComponent(cuenta)}`)
+        DB._leer(`v_balanza?select=cuenta,cuenta_nombre,estado,saldo_inicial,debe,haber,saldo_final,saldo_en_su_lado,asientos${trim ? ",periodo,desde" : ""}&periodo=${enMeses}&cuenta=eq.${encodeURIComponent(cuenta)}${trim ? "&order=desde.asc" : ""}`)
       ]);
       if (!vivo(mia)) return;
-      filas = m; b = Array.isArray(bs) && bs.length ? bs[0] : null;
+      filas = m;
+      // b: la fila de la balanza con el saldo al corte (en un trimestre, la de su último mes); b0: la que dice lo que trae (la del primero)
+      b = Array.isArray(bs) && bs.length ? bs[bs.length - 1] : null; b0 = b ? bs[0] : null;
       // un ajuste del CPA de otro ejercicio se lista aquí pero corre con el saldo de su año (v_mayor particiona por ejercicio)
       ajeno = filas.some(f => f.tipo === "ajuste_cpa" && Number(f.ejercicio) !== Number(corte.anio));
       const ultima = filas[filas.length - 1];
@@ -7661,10 +7722,12 @@
     // se le aplica el lado de la cuenta: lo dice v_mayor (saldo_normal) y, sin movimientos, el signo de saldo_en_su_lado contra saldo_final
     const lado = filas[0] ? (filas[0].saldo_normal === "haber" ? -1 : 1)
       : (b && num(b.saldo_final) && num(b.saldo_en_su_lado)) ? Math.sign(num(b.saldo_en_su_lado)) * Math.sign(num(b.saldo_final)) : 1;
-    const trae = b && b.saldo_inicial != null ? fmtNeg((num(b.saldo_inicial) * lado) || 0) : null;
+    const trae = b0 && b0.saldo_inicial != null ? fmtNeg((num(b0.saldo_inicial) * lado) || 0) : null;
+    // (C-P23) en un trimestre: qué meses junta y, en una cuenta de resultados, cómo se lee su cifra del estado en este mayor
+    const notaTrim = trim ? ` El mayor del trimestre junta ${trim.length === 1 ? "su mes" : "sus meses"} (${trim.map(nombrePeriodoMin).join(", ")}), cada uno con su control.${b && b.estado === "resultados" ? " Lo del trimestre en el estado de resultados es lo que va del saldo que trae al saldo al corte." : ""}` : "";
     const volver = `<div class="ct-acciones"><button type="button" class="accion secundaria" id="ct-est-volver">‹ ${esc(SUBS[S.est.sub] || "Estados")}</button></div>`;
     if (!filas.length) {
-      cuerpo().innerHTML = `<section class="ct-card" id="ct-est-mayor">${cabHTML(`${cuenta} · ${nombre}`)}${vacioHTML(`La cuenta ${cuenta} no tiene movimientos en ${nombrePeriodoMin(corte)}. Saldo que trae: ${trae || "sin saldo anterior"}.`, "v_mayor")}${volver}</section>`;
+      cuerpo().innerHTML = `<section class="ct-card" id="ct-est-mayor">${cabHTML(`${cuenta} · ${nombre}`)}${vacioHTML(`La cuenta ${cuenta} no tiene movimientos en ${nombrePeriodoMin(corte)}. Saldo que trae: ${trae || "sin saldo anterior"}.`, "v_mayor")}${notaTrim ? `<p class="ct-nota" id="ct-est-mayor-trim">${esc(notaTrim.trim())}</p>` : ""}${volver}</section>`;
       engancharBotones();
       return;
     }
@@ -7684,10 +7747,10 @@
       <div class="ct-kpis tres">
         ${kpiHTML("Saldo que trae", trae || "—", trae ? "en su lado" : "sin saldo anterior")}
         ${kpiHTML(`Saldo al ${fecha(corte.corte)}`, alCorte, sinBalanza ? "sin fila en la balanza" : "en su lado")}
-        ${kpiHTML("Asientos", esc(b && b.asientos != null ? b.asientos : new Set(filas.map(f => f.asiento_id)).size))}
+        ${kpiHTML("Asientos", esc(!trim && b && b.asientos != null ? b.asientos : new Set(filas.map(f => f.asiento_id)).size))}
       </div>
       <div class="ct-tabla-env"><table class="ct-tabla ct-est-tabla tres"><thead><tr><th>Movimiento</th><th class="r">Debe</th><th class="r">Haber</th><th class="r">Saldo</th></tr></thead><tbody>${tabla}</tbody></table></div>
-      <p class="ct-nota">Fuente: v_mayor (saldo corrido por la base) · v_balanza para lo que trae · fn_estados_control · ${esc(nombrePeriodo(corte))}. Toca un asiento para verlo con sus líneas y su papel.</p>
+      <p class="ct-nota">Fuente: v_mayor (saldo corrido por la base) · v_balanza para lo que trae · fn_estados_control · ${esc(nombrePeriodo(corte))}. Toca un asiento para verlo con sus líneas y su papel.${notaTrim ? `<span id="ct-est-mayor-trim">${esc(notaTrim)}</span>` : ""}</p>
       ${volver}
     </section>`;
     engancharBotones();
@@ -7697,7 +7760,9 @@
   async function pintarAsiento(id, corte, mia) {
     S.hooks.titulo(KICKER, "Asiento");
     cargandoEn("Controlando con la base…");
-    const periodo = S.est.periodo;
+    // (C-P23) con un trimestre elegido, el control del asiento va con un mes suyo (v_libro y v_asiento_papel no tienen trimestres)
+    const mc = esTrim(corte) ? mesDeControl(corte) : null;
+    const periodo = mc ? mc.periodo : S.est.periodo;
     let lineas, papel, url = null, errFoto = null;
     try {
       const [, ls, ps] = await Promise.all([

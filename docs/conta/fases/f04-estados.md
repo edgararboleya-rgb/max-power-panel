@@ -182,3 +182,140 @@ conciliación de apertura (f06).
   función y las huellas y protecciones de c4 antes de tocar nada; cambia la
   función y la marca, vuelve a sellar las huellas de c4 y enseña sus filas
   «ok:». Pegado otra vez dice que ya lo tenía.
+
+## El trimestre y el porcentaje de cada gasto (C-P23, 9-dic) — sin pegar
+- **Qué se ve ahora en Contabilidad → Estados.**
+  - En **Resultados** y en **Balance**, además de cada mes y del año, un
+    botón por **trimestre** («Trimestre 4 · 2026»), detrás de sus meses. En
+    Resultados está también «Trimestre en curso» (del primer día del
+    trimestre a hoy); en el Balance eso es «Hoy», que ya estaba. El balance
+    de un trimestre es el de su último día. El control es el mismo del mes
+    (activo = pasivo + capital, y la utilidad del estado = la del balance):
+    si no cuadra, no se pinta.
+  - En Resultados, una columna más, **«% de ingresos»** («% of Income» con
+    los nombres en inglés, como en QuickBooks): cuánto es cada renglón de
+    los ingresos del período (el costo de obra sobre ventas, cada gasto
+    sobre ventas, la utilidad sobre ventas). Si el período no tiene
+    ingresos, va «—» (nunca 0 %) y una nota lo dice.
+  - **Bajar desde un trimestre.** Al tocar una cuenta en Resultados o en
+    Balance con un trimestre elegido se abre **el mayor del trimestre**:
+    los movimientos de sus meses juntos, lo que traía la cuenta al empezar
+    el trimestre y su saldo al corte (en una cuenta de resultados, la
+    cifra del estado es lo que va de uno a otro, y la nota lo dice). El
+    trimestre sigue elegido: al volver («‹ Resultados», «‹ Balance» o el
+    «←» de la app) está el mismo trimestre. `v_mayor` y `v_balanza` no
+    tienen trimestres ni `fn_estados_control` los acepta con ellas: la
+    pantalla pide los meses del trimestre (`periodo=in.(…)`; el saldo
+    corrido de `v_mayor` es de toda la historia y no cambia al filtrar) y
+    el control de `v_mayor` **mes por mes**; el del asiento va con el
+    último mes empezado del trimestre. No se tocó c4 para esto, y la
+    pantalla no suma nada: «lo que trae» es el saldo inicial del primer
+    mes en `v_balanza` y el saldo al corte el final del último.
+  - La balanza, el flujo y la comparación con QuickBooks siguen por mes o
+    por año: con un trimestre elegido, al pasar a ellos se enseña el último
+    mes ya empezado de ese trimestre, y se dice.
+  - En `trimestre` (el que va en curso), un ajuste del CPA fechado después
+    de hoy que corrige un mes pasado sale en «posteriores» del estado de
+    resultados; el balance de `trimestre` es el de `hoy`, sin ajustadas.
+- **En la base** (c4 con la marca **2026120902**):
+  - `v_trimestres` (la vista 29): los trimestres de los meses que el libro
+    tiene (`2026-Q4`…) y `trimestre` (el que va en curso hasta hoy), con
+    `desde`, `corte`, `estado` (cerrado si sus tres meses lo están) y
+    `meses`. **No son períodos del libro**: `periodos` no cambia, y nada se
+    postea ni se cierra en un trimestre. Como las demás: `security_invoker`
+    y solo SELECT para `authenticated` (el equipo lee 0 filas).
+  - `v_resultados` y `v_balance_general` dan también cada trimestre (se
+    filtran igual: `periodo = '2026-Q4'`). En resultados, `mes` es el
+    trimestre y `mes_anterior` el trimestre anterior entero; el balance es
+    el de `corte`, con sus columnas ajustadas como un mes (en `trimestre`,
+    como `hoy`: sin ajustes posteriores). Las filas de los meses, la
+    apertura, los años y `hoy` salen idénticas (el arreglo lo comprueba,
+    md5 de cada fila, antes y después).
+  - `v_resultados.pct_ingresos` (la última columna): `round(100 × mes /
+    ingresos del período, 1)`; nulo si los ingresos son 0 o negativos. Los
+    ingresos son el subtotal de la sección `ingresos` (no los «otros
+    ingresos»). Ninguna cifra se calcula en JavaScript.
+  - `fn_estados_control` acepta un trimestre: controla `v_resultados`,
+    `v_balance_general` y `v_estados_mapeo` (sin lista, esas tres), con los
+    cuadres del mes; otra vista pedida con un trimestre sale en `false`
+    («no va por trimestre»).
+  - c16 y c18 leen `v_resultados` por sus columnas: no hay que volver a
+    pegarlos (c16-pruebas 62/65 con 3 omitidas y c18-pruebas 15/15, igual
+    antes y después).
+- **La pantalla** (`js/conta.js`, solo la pestaña «Estados») lee
+  `v_trimestres` junto con `v_cortes`. **Con un c4 anterior** la vista no
+  existe (404): la pantalla lo nota una vez y sale como siempre, sin
+  trimestres y sin pedir `pct_ingresos`. Es decir: la app de hoy no rompe
+  nada si el arreglo todavía no se pegó, y el arreglo no rompe la app de
+  antes.
+- **Pruebas:** la **115** (el trimestre: cada fila = la suma de sus meses,
+  el acumulado y el balance = los de su último mes, cada cifra baja a su
+  asiento, el control con sus 6 cuadres, otra vista en rojo, el trimestre
+  siguiente con su «anterior», y el que va en curso) y la **116** (el
+  porcentaje: 100.0/25.0/10.0/33.3…, la fórmula en toda fila, sin ingresos
+  y con ingresos en negativo todo nulo, y en el trimestre) de
+  `c4-pruebas.sql` (ahora **116 filas**; la 1 y la 2 cuentan 29 vistas).
+  Con el c4 anterior: 4 en rojo (1, 2, 115, 116). `c4-volumen.sh` mide el
+  trimestre y su control (con el volumen de Edgar: 108 ms el estado de
+  resultados, 169 ms el balance, 331 ms el control; los del mes no
+  cambian). `pantalla.js`: la escena `escenaCP23` (`SOLO=cp23`), 24
+  comprobaciones a 1280 px y 24 a 390 px (9 de ellas, la bajada desde el
+  trimestre a la cuenta y al asiento y la vuelta).
+- **Para producción**, sin volver a pegar c4 entero:
+  `docs/conta/arreglos/2026-12-09-trimestre-c4.sql`. Va **después** del
+  lote y de `2026-12-09-monto-c4.sql` (pide la marca 2026120901; con la
+  2026100901 para y dice que falta ese arreglo). Pesa 192 KB (lleva
+  `fn_estados_control` entera): se pega igual, entero, en el SQL Editor;
+  en el banco de pruebas ya no cabe en `psql -c "$(cat …)"` (el sistema
+  corta un argumento a los 128 KB) y se prueba mandándolo en un solo
+  mensaje con libpq. Pegado otra vez dice que ya lo tenía.
+- **A mano en `pruebas/conta/README.md`** (otra sesión lo tiene esta noche):
+  el paso 10 dice «113 filas» de c4-pruebas y son **116**; donde diga 28
+  vistas de c4, son 29.
+
+### Cargar la balanza de QuickBooks desde la app — diseño (no se construyó)
+No se hizo esta noche, a propósito: no cabe sin tocar lo que hoy protege a
+esas tablas, y eso merece su propia vuelta con revisión.
+- **Por qué no es un botón más.** Las tablas de c4 (`comparacion_qb`,
+  `apertura_balanza_qb`, `diferencias`) no las escribe nadie desde la API:
+  solo el SQL Editor (`fn_estados_exigir_dueno` pide `fn_desde_editor()`), y
+  ninguna función de c4 es SECURITY DEFINER (lo vigilan la prueba 1 de c4 y
+  el control «permisos» de c2). Para cargar desde la app hay dos caminos, y
+  los dos cambian esa regla:
+  1. **(el recomendado) una puerta SECURITY DEFINER, como las del banco**
+     (`fn_banco_importar_filas` de c6): `fn_comparacion_qb_cargar_app
+     (p_periodo, p_documento, p_filas, p_con_posteriores, p_al)`, con grant
+     solo a `authenticated`, que exige dueño **y sesión aal2** (el código
+     del teléfono: la misma comprobación de c15/c11, no solo el
+     `db_pre_request`), llama a `fn_comparacion_qb_cargar` tal cual (misma
+     lectura de montos, `fn_estados_monto`: «6 50» no entra; mismas guardas:
+     no borra, no edita, la anterior queda desplazada con rastro) y deja en
+     `estados_historial` que entró por la app. Hay que darla de alta en lo
+     que c2 y c4 consideran «sellado» para que sus controles no la marquen.
+  2. abrir INSERT por RLS a `authenticated` (dueño) en `comparacion_qb`:
+     descartado; los triggers de quién/cuándo y las guardas llaman funciones
+     que la API no ejecuta, y abriría la tabla a escrituras sin pasar por la
+     función.
+- **Solo la balanza del MES para comparar** (`comparacion_qb`, tipo
+  `balanza` y `por_obra`). La de la **apertura** no: ya está posteada y no
+  se recarga.
+- **La pantalla** (Estados → Contra QuickBooks): «Cargar la balanza de
+  QuickBooks de este mes» → elegir el CSV del Trial Balance → la app lo lee
+  en el navegador y **enseña antes de mandar** las filas (cuenta, debe,
+  haber o saldo), el total (debe = haber) y lo que no entendió; nada de
+  montos reescritos: cada monto viaja como texto, tal como venía, y lo lee
+  la base. El documento (el CSV) se sube a Storage, como hoy se pide su
+  ruta. Al confirmar: una llamada; si la base para (una cuenta sin mapeo,
+  un monto con un espacio, una fila total), se enseña su mensaje. Con una
+  balanza vigente, avisa que la desplaza (no la borra) y pide confirmar.
+  Sin el código del teléfono, el botón no está.
+- **Lo que no hace:** no mapea cuentas nuevas de QuickBooks (sigue en el SQL
+  Editor: `fn_apertura_mapeo_qb`), no retira balanzas, no anota diferencias.
+- **Pruebas que harían falta:** en c4-pruebas, la puerta (equipo y anon
+  42501, dueño sin aal2 no, «6 50» MX005, dos cargas no duplican, nada se
+  borra), el control «permisos» de c2 y «protecciones de c4» en verde con
+  ella; en pantalla.js, el archivo, la vista previa, el rojo de la base y
+  el teléfono. Y un arreglo de producción propio.
+- **Lo decide Edgar** (es de seguridad, no de dinero): si quiere una
+  función más con permiso para escribir desde la app (camino 1). Mientras
+  tanto la carga sigue como hoy, desde el SQL Editor, una vez al mes.

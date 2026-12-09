@@ -371,6 +371,20 @@ const RES_NOV = [
   res('2026-11', 'total', 'totales', 9000, 'utilidad_operacion', 350, 350, null, 'Utilidad de operación', 5100, 8000, -2900, -36.3, 13100),
   res('2026-11', 'total', 'totales', 9000, 'utilidad_neta', 600, 600, null, 'Utilidad neta', 5100, 8000, -2900, -36.3, 13100)
 ];
+// (C-P23, 9-dic) el % de ingresos como lo da la base (pct_ingresos de v_resultados: 100 × mes / ingresos del período, un decimal;
+// sin ingresos, nulo), el trimestre 2026-Q4 (octubre + noviembre: cada renglón suma sus meses, sin trimestre anterior en el libro,
+// con el acumulado de noviembre) y el trimestre en curso (hasta hoy): solo un cargo del banco, sin ingresos
+const conPct = filas => { const s = filas.find(f => f.nivel === 'seccion' && f.seccion === 'ingresos'), ing = s ? s.mes : 0; return filas.map(f => ({ ...f, pct_ingresos: ing > 0 ? Math.round(1000 * f.mes / ing) / 10 : null })); };
+const RES_T4 = conPct(RES_NOV.map(f => { const o = RES_OCT.find(x => x.nivel === f.nivel && x.linea === f.linea && x.cuenta === f.cuenta);
+  return { ...f, periodo: '2026-Q4', periodo_tipo: 'trimestre', desde: '2026-10-01', hasta: '2026-12-31', mes: f.mes + o.mes, mes_anterior: null, variacion: null, variacion_pct: null }; }));
+const TRIM_HOY = (() => { const [a, m] = HOY.split('-').map(Number), q = Math.floor((m - 1) / 3) + 1; return { anio: a, trimestre: q, desde: `${a}-${String(3 * q - 2).padStart(2, '0')}-01` }; })();
+const RES_TH = conPct([
+  res('trimestre', 'cuenta', 'gastos', 300, 'gastos', 300, 61300, '6130', 'Cargos bancarios', 25, 1900, -1875, -98.7, 3925, 1),
+  res('trimestre', 'seccion', 'gastos', 300, 'gastos', 300, 300, null, 'Gastos de operación', 25, 1900, -1875, -98.7, 3925),
+  res('trimestre', 'total', 'totales', 9000, 'utilidad_bruta', 250, 250, null, 'Utilidad bruta', 0, 7000, -7000, -100.0, 17000),
+  res('trimestre', 'total', 'totales', 9000, 'utilidad_operacion', 350, 350, null, 'Utilidad de operación', -25, 5100, -5125, -100.5, 13075),
+  res('trimestre', 'total', 'totales', 9000, 'utilidad_neta', 600, 600, null, 'Utilidad neta', -25, 5100, -5125, -100.5, 13075)
+].map(f => ({ ...f, periodo_tipo: 'trimestre_hoy', desde: TRIM_HOY.desde, hasta: HOY, anio: TRIM_HOY.anio })));
 const bal = (periodo, nivel, seccion, so, linea, lo, orden, cuenta, comp, et, cifra, asientos, cuadra) => ({ periodo, periodo_tipo: periodo === 'hoy' ? 'hoy' : 'mes', corte: periodo === 'hoy' ? HOY : '2026-10-31', anio: 2026, nivel, seccion, seccion_orden: so, linea, linea_orden: lo, orden, cuenta, componente: comp, etiqueta_es: et, etiqueta_en: et, saldo: nivel === 'total' ? null : cifra, cifra, saldo_ajustado: nivel === 'total' ? null : cifra, cifra_ajustada: cifra, asientos, asiento_id: null, numero: null, cuadra: cuadra === undefined ? null : cuadra, bajar: {} });
 const BAL = p => [
   bal(p, 'cuenta', 'activo_circulante', 100, 'efectivo', 110, 10100, '1010', null, 'Chase Checking', 26500, 3),
@@ -416,6 +430,12 @@ const MAY = [
   // un ajuste del CPA al cierre de 2026 posteado en enero de 2027: v_mayor lo lista en 2027 pero lo corre con el saldo de 2026, y v_balanza de 2027 no trae la cuenta
   may(ASI.i, '2027-000002', '2027-01-15', 'Ajuste del CPA · depreciación 2026', 400, 1900, '6300', 'Vehículos', 'debe', 2, { periodo: '2027-01', periodo_efectivo: '2026-12', anio: 2027, ejercicio: 2026, tipo: 'ajuste_cpa', camino: 'mano', origen_tabla: null })
 ];
+// (C-P23) noviembre, para BAJAR DESDE UN TRIMESTRE (solo con estado.cp23Mayor: las demás escenas ven noviembre como siempre): la 5100
+// con su compra de noviembre (8,000 de octubre + 9,000 = los 17,000 del trimestre) y la 1010 sin movimientos en noviembre
+const ASI_NOV = 'aaaaaaaa-5555-4555-8555-555555555511';
+const MAY_NOV = [may(ASI_NOV, '2026-000512', '2026-11-12', 'Trabajo externo 63 · material', 9000, 17000, '5100', 'Material de obra', 'debe', 512, { periodo: '2026-11', periodo_efectivo: '2026-11', origen_tabla: 'trabajos_externos' })];
+const BZA_NOV = [bza(10100, '1010', 'Chase Checking', 'balance', 'activo_circulante', 26500, 0, 0, 26500, 0), bza(51000, '5100', 'Material de obra', 'resultados', 'costo', 8000, 9000, 0, 17000, 1)]
+  .map(f => ({ ...f, periodo: '2026-11', desde: '2026-11-01', hasta: '2026-11-30' }));
 const lib = (id, numero, fecha, desc, orden, cuenta, nombre, debe, haber, extra) => ({ asiento_id: id, numero, orden, fecha, periodo: '2026-10', periodo_efectivo: '2026-10', anio: 2026, ejercicio: 2026, tipo: 'normal', camino: 'puente', descripcion: desc, motivo: null, reversa_a: null, sustituye_a: null, origen_tabla: 'recibos', origen_id: id === ASI.d ? '8812' : '7001', documento_ruta: null, cadena_pos: id === ASI.d ? 405 : 401, cuenta, cuenta_nombre: nombre, debe, haber, monto: debe - haber, memo: null, proyecto_id: null, cost_code: null, tercero_tipo: null, tercero_id: null, partida_tabla: null, partida_id: null, ...(extra || {}) });
 const LIB = [
   lib(ASI.a, '2026-000401', '2026-10-02', 'Pago a proveedor', 1, '2010', 'Cuentas por pagar', 1200, 0), lib(ASI.a, '2026-000401', '2026-10-02', 'Pago a proveedor', 2, '1010', 'Chase Checking', 0, 1200),
@@ -463,6 +483,14 @@ const CORTES = [
   { periodo: '2026-09-APERTURA', tipo: 'apertura', anio: 2026, desde: '2026-09-30', corte: '2026-09-30', estado: 'cerrado', paralelo: true },
   { periodo: '2026', tipo: 'anio', anio: 2026, desde: '2026-01-01', corte: '2026-12-31', estado: 'abierto', paralelo: true }
 ];
+// (C-P23) v_trimestres: el que va en curso (hasta hoy), el de un mes futuro (escondido tras «Más períodos») y el 2026-Q4
+const TRIMS = (() => { const [fa, fm] = FUTURO.split('-').map(Number), fq = Math.floor((fm - 1) / 3) + 1, d = (a, q) => `${a}-${String(3 * q - 2).padStart(2, '0')}-01`,
+  fin = (a, q) => new Date(Date.UTC(a, 3 * q, 0)).toISOString().slice(0, 10);
+  return [
+    { periodo: 'trimestre', tipo: 'trimestre_hoy', anio: TRIM_HOY.anio, trimestre: TRIM_HOY.trimestre, desde: TRIM_HOY.desde, corte: HOY, estado: 'abierto', paralelo: true, meses: 3 },
+    { periodo: `${fa}-Q${fq}`, tipo: 'trimestre', anio: fa, trimestre: fq, desde: d(fa, fq), corte: fin(fa, fq), estado: 'abierto', paralelo: false, meses: 3 },
+    { periodo: '2026-Q4', tipo: 'trimestre', anio: 2026, trimestre: 4, desde: '2026-10-01', corte: '2026-12-31', estado: 'abierto', paralelo: true, meses: 3 }
+  ].sort((x, y) => y.desde.localeCompare(x.desde)); })();
 const saldo = (cuenta, nombre, tipo, libros, banco, al, pend, pendMonto) => ({
   cuenta, cuenta_nombre: nombre, tipo, activa: true, saldo_libros: libros, saldo_libros_como_banco: tipo === 'tarjeta' ? -libros : libros,
   ultimo_archivo_id: banco == null ? null : 'f-' + cuenta, ultimo_archivo: banco == null ? null : `Archivo de prueba ${cuenta}`, ultimo_importado_el: banco == null ? null : '2026-10-16T14:00:00+00:00',
@@ -528,7 +556,8 @@ const T = {
     { movimiento_id: 'm-casado', cuenta: '2100-2013', fecha: '2026-10-01', monto: -31.56, descripcion: 'GASOLINERA EJEMPLO', memo: null, cheque: null, tipo_banco: 'DEBIT', estado: 'casado', estado_motivo: null, casado_clase: 'apertura', casado_regla: 'R0 apertura', casado_auto: true, asiento_numero: null, papel_tabla: null, papel_id: null, archivo: 'Archivo de prueba', propuesta_motivo: null }
   ],
   // los estados (c4): octubre con cifras, noviembre solo en resultados, nada para el año ni la apertura (0 filas = vacío legítimo)
-  v_cortes: CORTES, v_resultados: [...RES_OCT, ...RES_NOV], v_balance_general: [...BAL('2026-10'), ...BAL('hoy')], v_balanza: BZA, v_mayor: MAY, v_libro: LIB, v_asiento_papel: PAP, v_flujo_caja: FLU,
+  v_cortes: CORTES, v_trimestres: TRIMS, v_resultados: [...conPct(RES_OCT), ...conPct(RES_NOV), ...RES_T4, ...RES_TH],
+  v_balance_general: [...BAL('2026-10'), ...BAL('hoy'), ...BAL('2026-10').map(f => ({ ...f, periodo: '2026-Q4', periodo_tipo: 'trimestre', corte: '2026-12-31' }))], v_balanza: BZA, v_mayor: MAY, v_libro: LIB, v_asiento_papel: PAP, v_flujo_caja: FLU,
   v_comparacion_resumen: [{ periodo: '2026-10', periodo_tipo: 'mes', corte: '2026-10-31', cuentas: 12, cuentas_ok: 10, cuentas_mal: 3, sin_mapeo: 1, sin_explicar: 150.40, ok: false, utilidad_libro: 8000, utilidad_qb: 7900, utilidad_diferencia: 100, utilidad_mes_libro: 8000, utilidad_mes_qb: 7900, periodo_anterior: '2026-09-APERTURA', bajar: {} }],
   v_comparacion: CMP
 };
@@ -3277,6 +3306,7 @@ const estado = { controlMal: false, controlFilas: null, fallar: false, casarRond
   // los interruptores de los estados: el control en rojo, el conteo distinto para una vista, el «Sigue» del tope por reloj (cuenta llamadas; 90 o más = nunca termina),
   // el equipo (no dueño), la apertura sin postear, el balance descuadrado, una vista que no existe en la base, un mayor que no termina donde dice la balanza
   // y Storage que no contesta al firmar la foto
+  sinTrimestres: false, // (C-P23) un c4 de antes del 9-dic: sin v_trimestres ni pct_ingresos
   estadosMal: false, estadosFilas: null, estadosFilasVista: null, estadosSigue: 0, estadosNoDueno: false, estadosSinApertura: false, estadosDescuadre: false, estadosVistaRota: false, estadosMayorRoto: false, estadosFotoRota: false,
   // los de Stripe: p1 sin pegar (404), el modo de la llave, la salud sin llave, el depósito STRIPE en la bandeja, un cuadre en rojo, un conteo distinto,
   // una alarma, y el siguiente error que contesta la función ({ estado, cuerpo })
@@ -3579,6 +3609,8 @@ function tabla(nombre, q) {
   if (estado.c17 && nombre === 'cuentas') filas = F19.cuentas.map(c => ({ ...c, imputable: true, activa: true }));
   if (estado.c17 && nombre === 'proyectos') filas = F19.proyectos;
   // (segunda vuelta) con c18, las vistas de los estados traen además el nombre en inglés de cada renglón (los del banco, por su nombre en español)
+  if (estado.sinTrimestres && nombre === 'v_resultados') filas = filas.filter(f => !/trimestre/.test(f.periodo_tipo)).map(({ pct_ingresos, ...f }) => f);
+  if (estado.sinTrimestres && nombre === 'v_balance_general') filas = filas.filter(f => !/trimestre/.test(f.periodo_tipo));
   if (estado.c18 && ['v_balance_general', 'v_flujo_caja', 'v_resultados'].includes(nombre)) filas = filas.map(f => ((f.etiqueta_en == null || f.etiqueta_en === f.etiqueta_es) && F19.fiscal.etiquetas[f.etiqueta_es] ? { ...f, etiqueta_en: F19.fiscal.etiquetas[f.etiqueta_es] } : f));
   // (fase 8) las vistas y tablas de c9; el mayor de la apertura y la línea de la IA de octubre; el asiento del pago al IRS
   if (C9_VISTAS[nombre]) filas = C9_VISTAS[nombre]();
@@ -3620,6 +3652,8 @@ function tabla(nombre, q) {
   if (nombre === 'v_libro' && estado.c10) filas = filas.concat(J.libro);
   if (nombre === 'cuentas' && estado.c10) filas = filas.concat([['5200', 'Subcontratos', 'costo', 'obligatoria'], ['5010', 'Mano de obra (nómina)', 'costo', 'opcional'], ['7900', 'Otros gastos', 'otro_gasto', 'prohibida']].map(([codigo, nombre, tipo, regla_obra]) => ({ codigo, nombre, tipo, regla_obra, imputable: true, activa: true })));
   if (nombre === 'v_mayor' && estado.c9) filas = filas.concat(C9_MAYOR);
+  if (nombre === 'v_mayor' && estado.cp23Mayor) filas = filas.concat(MAY_NOV);
+  if (nombre === 'v_balanza' && estado.cp23Mayor) filas = filas.concat(BZA_NOV);
   if (nombre === 'asientos' && estado.c9) filas = C9_ASIENTOS;
   // las cuentas de activo fijo (15xx) y su contra-cuenta 1590, que el alta no ofrece
   if (nombre === 'cuentas' && estado.c9) filas = filas.concat([['1510', 'Vehículos'], ['1520', 'Herramienta y equipo'], ['1590', 'Depreciación acumulada']].map(([codigo, nombre]) => ({ codigo, nombre, tipo: 'activo', regla_obra: 'prohibida', imputable: true, activa: true })));
@@ -4005,6 +4039,9 @@ async function simular(ctx, rol) {
       lecturas.push(nombre + u.search);
       // una vista de c4 que no existe en la base (c4 sin pegar): PostgREST contesta 404 con 42P01
       if (estado.estadosVistaRota && nombre === 'v_balanza') return route.fulfill({ status: 404, headers: CORS, contentType: 'application/json', body: JSON.stringify({ code: '42P01', message: 'relation "v_balanza" does not exist', details: null, hint: null }) });
+      // (C-P23) un c4 de antes del 9-dic: v_trimestres no existe (404, 42P01) y v_resultados no tiene pct_ingresos (pedirla sería 400, 42703)
+      if (estado.sinTrimestres && nombre === 'v_trimestres') return route.fulfill({ status: 404, headers: CORS, contentType: 'application/json', body: JSON.stringify({ code: '42P01', message: 'relation "public.v_trimestres" does not exist', details: null, hint: null }) });
+      if (estado.sinTrimestres && nombre === 'v_resultados' && /pct_ingresos/.test(u.searchParams.get('select') || '')) return route.fulfill({ status: 400, headers: CORS, contentType: 'application/json', body: JSON.stringify({ code: '42703', message: 'column v_resultados.pct_ingresos does not exist', details: null, hint: null }) });
       // el equipo (no dueño) recibe [] con 200 de toda vista de c4: la RLS no deja ver el libro
       // (fase 11, arreglos) la nómina deja ver otra cosa sin el código del teléfono: el nivel de la sesión que pide
       if (/^(v_nomina_|nomina_)/.test(nombre)) N.aal = xAal(req.headers()['authorization'] || '') === 'aal2' ? 'aal2' : 'aal1';
@@ -4049,7 +4086,198 @@ const fila = async (pg, id) => { const c = pg.locator(`.ct-mov[data-id="${id}"]`
 // espías sobre los hooks del contrato (app.js los pasa al abrir y los vuelve a pasar en cada entrada; S.hooks los guarda y conta.js los busca en cada llamada)
 const espiar = pg => pg.evaluate(() => { window.__pag = window.__pag || []; window.__vol = window.__vol || []; const h = window.MXP_CONTA._estado.hooks; if (h.__espiado) return; h.__espiado = true;
   const p0 = h.pagina, v0 = h.volver; h.pagina = k => { window.__pag.push(k); p0(k); }; h.volver = v => { window.__vol.push(v); v0(v); }; });
-
+// (9-dic, C-P23) LA ESCENA DEL TRIMESTRE Y DEL PORCENTAJE DE CADA GASTO (c4 con la marca 2026120902), en su función: la corrida
+// entera la llama al final y SOLO=cp23 node pruebas/conta/pantalla.js corre solo ella. En la computadora (1280) y en el teléfono
+// (390): los chips de trimestre (de v_trimestres, detrás de sus meses; el futuro, escondido), «Trimestre en curso» solo en
+// Resultados, la columna «% de ingresos» tal como la da la base (y «—» sin ingresos), el control con el trimestre, el balance al
+// cierre del trimestre, el trimestre que cae al mes donde no vale, el rojo, un c4 de antes (sin la vista ni la columna: como
+// siempre) y, con c18, la columna en inglés.
+async function escenaCP23(b, errs) {
+  const abrirCtx = async w => {
+    const cx = await b.newContext({ viewport: { width: w, height: w < 700 ? 844 : 1000 }, deviceScaleFactor: w < 1024 ? 2 : 1, isMobile: w < 1024, hasTouch: w < 1024, serviceWorkers: 'block' });
+    await simular(cx, 'dueno');
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push(`cp23 ${w}: ` + String(e).slice(0, 200)));
+    await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+    await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q);
+    return { cx, q };
+  };
+  const ve = async (q, k, op) => { await q.evaluate(([k, o]) => window.MXP_CONTA.ir(k, o || {}), [k, op || null]); await pintado(q); };
+  const plano = async (q, sel) => (await texto(q, sel)).replace(/\s+/g, ' ').trim();
+  const est = q => q.evaluate(() => { const e = window.MXP_CONTA._estado.est; return { sub: e.sub, periodo: e.periodo, conTrim: e.conTrim, trims: (e.trims || []).length }; });
+  const toca = async (q, sel) => { await q.locator(sel).first().evaluate(x => x.click()); await pintado(q); };
+  const pctDe = async (q, cuenta) => (await q.locator('#ct-est-resultados tr.ct-fila-cuenta', { hasText: cuenta }).locator('td.ct-pct-ing').textContent()).trim();
+  const ancho = q => q.evaluate(() => ({ doc: document.documentElement.scrollWidth, ven: window.innerWidth }));
+  const FUTQ = TRIMS.find(t => t.tipo === 'trimestre' && t.desde > HOY).periodo;
+  for (const w of [1280, 390]) {
+    estado.sinTrimestres = false; estado.c18 = false;
+    const { cx, q } = await abrirCtx(w);
+    let n0 = llamadas.length, l0 = lecturas.length;
+    await ve(q, 'estados'); await ve(q, 'estados', { sub: 'resultados', periodo: '2026-10' }); await q.waitForSelector('#ct-est-resultados .ct-kpi', { timeout: 8000 });
+    const chips = await q.locator('#ct-est-periodos [data-periodo]').evaluateAll(bs => bs.map(x => x.dataset.periodo + '=' + x.textContent.trim()));
+    const pos = k => chips.findIndex(c => c.startsWith(k + '='));
+    ok(`(${w} px) C-P23 · LOS TRIMESTRES EN LA BARRA, en palabras y de la base (v_trimestres, leída con los cortes): «Trimestre en curso» el primero, «Trimestre 4 · 2026» detrás de sus meses y antes de la apertura; el trimestre que empieza después de hoy, escondido tras «Más períodos»`,
+      lecturas.slice(l0).some(l => /^v_trimestres\?.*order=desde\.desc/.test(l)) && chips[0] === 'trimestre=Trimestre en curso' && chips.includes('2026-Q4=Trimestre 4 · 2026')
+        && pos('2026-10') >= 0 && pos('2026-10') < pos('2026-Q4') && pos('2026-Q4') < pos('2026-09-APERTURA') && pos(FUTQ) < 0 && !chips.some(c => /Q\d|trimestre_hoy/.test(c.split('=')[1])), chips.join(' | '));
+    // el porcentaje, en el mes
+    const th = await plano(q, '#ct-est-resultados thead');
+    ok(`(${w} px) C-P23 · «% DE INGRESOS» EN EL ESTADO DE RESULTADOS (octubre): la lectura pide pct_ingresos a la base y la tabla lo enseña al lado del mes: 5100 36.4 %, 6130 2.3 %, el costo de obra 54.5 % de las ventas, los ingresos 100.0 % y la utilidad neta 36.4 %; la nota dice sobre qué es`,
+      lecturas.slice(l0).some(l => /^v_resultados\?select=[^&]*pct_ingresos[^&]*&periodo=eq\.2026-10/.test(l)) && /Mes\s*% de ingresos\s*Mes anterior/.test(th)
+        && (await pctDe(q, '5100')) === '36.4 %' && (await pctDe(q, '6130')) === '2.3 %'
+        && (await q.locator('#ct-est-resultados tr.ct-subtotal', { hasText: 'Total costo de obra' }).locator('td.ct-pct-ing').textContent()).trim() === '54.5 %'
+        && (await q.locator('#ct-est-resultados tr.ct-subtotal', { hasText: 'Total ingresos' }).locator('td.ct-pct-ing').textContent()).trim() === '100.0 %'
+        && (await q.locator('#ct-est-resultados tr.ct-neto td.ct-pct-ing').textContent()).trim() === '36.4 %'
+        && /«% de ingresos» es cada renglón sobre los ingresos del mes .*el costo de obra sobre ventas/.test(await plano(q, '#ct-est-resultados')), th + ' · ' + (await pctDe(q, '5100')));
+    // la pantalla no calcula: enseña lo que la base diga
+    { const f = T.v_resultados.find(x => x.periodo === '2026-10' && x.cuenta === '6300'), antes = f.pct_ingresos; f.pct_ingresos = 77.7;
+      await toca(q, '[data-periodo="2026-10"]');
+      ok(`(${w} px) C-P23 · …y el porcentaje es EL DE LA BASE, no una cuenta de la pantalla: si la vista dice 77.7 para la 6300, se pinta «77.7 %»`, (await pctDe(q, '6300')) === '77.7 %', await pctDe(q, '6300'));
+      f.pct_ingresos = antes; }
+    // el trimestre en Resultados
+    n0 = llamadas.length; l0 = lecturas.length;
+    await toca(q, '[data-periodo="2026-Q4"]'); await q.waitForSelector('#ct-est-resultados .ct-kpi', { timeout: 8000 });
+    const cT = desde(n0).filter(l => l.fn === 'fn_estados_control');
+    const kT = await plano(q, '#ct-est-resultados .ct-kpis'), antT = await q.locator('#ct-est-resultados td[data-col="Trimestre anterior"]').allTextContents();
+    ok(`(${w} px) C-P23 · EL TRIMESTRE EN RESULTADOS: «Trimestre 4 · 2026» pide el control con p_periodo 2026-Q4 y [v_resultados, v_balance_general] (el mismo cuadre del mes) y lee v_resultados con periodo=eq.2026-Q4; el contexto dice «Del 1 de octubre al 31 de diciembre de 2026»`,
+      cT.length === 1 && cT[0].args.p_periodo === '2026-Q4' && JSON.stringify(cT[0].args.p_vistas) === '["v_resultados","v_balance_general"]'
+        && lecturas.slice(l0).some(l => /^v_resultados\?.*periodo=eq\.2026-Q4/.test(l)) && /Del 1 de octubre al 31 de diciembre de 2026/.test(await plano(q, '#ct-est-ctx')), JSON.stringify(cT.map(c => c.args)) + ' · ' + await plano(q, '#ct-est-ctx'));
+    ok(`(${w} px) C-P23 · …con sus cifras de la vista: «Ingresos del trimestre» $42,000.00, utilidad neta $13,100.00, las columnas «Trimestre» y «Trimestre anterior» (todas «—»: lo de antes está en QuickBooks, y la nota lo dice), la 5100 40.5 % de los ingresos del trimestre y la franja «Cuadra · la utilidad neta es la misma que trae el balance»`,
+      /Ingresos del trimestre\s*\$42,000\.00/.test(kT) && /Utilidad neta\s*\$13,100\.00/.test(kT) && antT.length === 12 && antT.every(t => t.trim() === '—')
+        && (w < 700 || /Cuenta\s*Trimestre\s*% de ingresos\s*Trimestre anterior/.test(await plano(q, '#ct-est-resultados thead')))
+        && (await q.locator('#ct-est-resultados td[data-col="Trimestre"]').count()) === 12
+        && /Sin trimestre anterior en el libro: lo de antes está en QuickBooks \(el libro empieza el 1 oct 2026\)/.test(await plano(q, '#ct-est-resultados'))
+        && (await pctDe(q, '5100')) === '40.5 %' && /Cuadra · la utilidad neta es la misma que trae el balance/.test(await plano(q, '#ct-est-resultados .ct-cuadre')), kT + ' · ' + antT.length);
+    { const a = await ancho(q);
+      ok(`(${w} px) C-P23 · …y la tabla con una columna más no ensancha la página${w < 700 ? ': en el teléfono cada cifra va con su rótulo («% DE INGRESOS» encima de la suya)' : ''}`,
+        a.doc <= a.ven + 1 && (w >= 700 || await q.locator('#ct-est-resultados tr.ct-fila-cuenta td.ct-pct-ing').first().evaluate(td => getComputedStyle(td, '::before').content.includes('% de ingresos') && td.getBoundingClientRect().width > 40)), JSON.stringify(a)); }
+    await foto(q, `cp23-${w}-trimestre-resultados`);
+    // el balance al cierre del trimestre
+    n0 = llamadas.length; l0 = lecturas.length;
+    await toca(q, '[data-sub="balance"]'); await q.waitForSelector('#ct-est-balance .ct-kpi', { timeout: 8000 });
+    const cB = desde(n0).filter(l => l.fn === 'fn_estados_control');
+    const chB = await plano(q, '#ct-est-periodos');
+    ok(`(${w} px) C-P23 · EL BALANCE AL CIERRE DEL TRIMESTRE: al pasar a Balance el trimestre sigue elegido, el control va con 2026-Q4 y [v_balance_general], el contexto dice «Al 31 de diciembre de 2026», la franja «Cuadra · activo … = $0.00»; aquí está «Hoy» y no «Trimestre en curso» (son lo mismo)`,
+      (await est(q)).periodo === '2026-Q4' && cB.length === 1 && cB[0].args.p_periodo === '2026-Q4' && JSON.stringify(cB[0].args.p_vistas) === '["v_balance_general"]'
+        && lecturas.slice(l0).some(l => /^v_balance_general\?.*periodo=eq\.2026-Q4/.test(l)) && /Al 31 de diciembre de 2026/.test(await plano(q, '#ct-est-ctx'))
+        && /Cuadra · activo \$44,000\.00 − pasivo \$24,000\.00 − capital \$20,000\.00 = \$0\.00/.test(await plano(q, '#ct-est-balance .ct-cuadre'))
+        && /Hoy/.test(chB) && !/Trimestre en curso/.test(chB) && /Trimestre 4 · 2026/.test(chB), await plano(q, '#ct-est-ctx') + ' · ' + chB.slice(0, 80));
+    await foto(q, `cp23-${w}-trimestre-balance`);
+    // BAJAR DESDE EL TRIMESTRE: la cuenta tocada abre el mayor del TRIMESTRE (sus meses juntos, cada uno con su control), el
+    // asiento se abre desde ahí, y al volver el trimestre sigue elegido (antes caía a un mes solo y lo perdía)
+    estado.cp23Mayor = true;
+    { const ctrlDe = n => desde(n).filter(l => l.fn === 'fn_estados_control').map(l => l.args.p_periodo + ':' + (l.args.p_vistas || []).join('+')).sort();
+      const pulsado = () => q.locator('#ct-est-periodos [data-periodo][aria-pressed="true"]').evaluateAll(bs => bs.map(x => x.dataset.periodo).join(','));
+      const estB = () => q.evaluate(() => { const e = window.MXP_CONTA._estado.est; return { sub: e.sub, periodo: e.periodo, cuenta: e.cuenta, asiento: e.asiento }; });
+      // desde el Balance al cierre del trimestre: la 1010
+      n0 = llamadas.length; l0 = lecturas.length;
+      const cif1010 = (await plano(q, '#ct-est-balance tr:has(.ct-cuenta-btn[data-cuenta="1010"])'));
+      await toca(q, '#ct-est-balance .ct-cuenta-btn[data-cuenta="1010"]'); await q.waitForSelector('#ct-est-mayor .ct-asiento-btn', { timeout: 8000 });
+      let e = await estB(), mTxt = await plano(q, '#ct-est-mayor');
+      ok(`(${w} px) C-P23 · BAJAR DESDE EL BALANCE DEL TRIMESTRE (la 1010): el trimestre SIGUE elegido (est.periodo 2026-Q4, su chip pulsado, sin el aviso de «se enseña noviembre»); v_mayor y v_balanza se leen con los meses del trimestre (periodo=in.(2026-10,2026-11)) y el control va MES POR MES con [v_mayor], nunca con el trimestre`,
+        e.periodo === '2026-Q4' && e.cuenta === '1010' && (await pulsado()) === '2026-Q4' && !/se enseña/.test(await plano(q, '#ct-est-ctx'))
+          && lecturas.slice(l0).some(l => /^v_mayor\?.*cuenta=eq\.1010.*periodo=in\.\(2026-10,2026-11\).*order=fecha\.asc,cadena_pos\.asc,orden\.asc/.test(l))
+          && lecturas.slice(l0).some(l => /^v_balanza\?.*periodo=in\.\(2026-10,2026-11\).*cuenta=eq\.1010.*order=desde\.asc/.test(l))
+          && JSON.stringify(ctrlDe(n0)) === '["2026-10:v_mayor","2026-11:v_mayor"]', JSON.stringify(e) + ' · ' + JSON.stringify(ctrlDe(n0)) + ' · ' + lecturas.slice(l0).join(' ').slice(0, 300));
+      ok(`(${w} px) C-P23 · …y ese mayor EXPLICA la cifra del balance: trae $25,000.00 (lo que traía el primer mes), sus 3 movimientos y «Saldo al 31 dic» $26,500.00, lo mismo que decía el balance; dice qué meses junta`,
+        /\$26,500\.00/.test(cif1010) && /Saldo que trae\s*\$25,000\.00/.test(await plano(q, '#ct-est-mayor .ct-kpis')) && /Saldo al 31 dic\s*\$26,500\.00/.test(await plano(q, '#ct-est-mayor .ct-kpis'))
+          && (await q.locator('#ct-est-mayor .ct-asiento-btn').count()) === 3 && /El mayor del trimestre junta sus meses \(octubre 2026, noviembre 2026\), cada uno con su control\./.test(await plano(q, '#ct-est-mayor-trim'))
+          && !/estado de resultados/.test(await plano(q, '#ct-est-mayor-trim')) && /Trimestre 4 · 2026/.test(await plano(q, '#ct-est-mayor .ct-nota')), (await plano(q, '#ct-est-mayor .ct-kpis')) + ' · ' + await plano(q, '#ct-est-mayor-trim'));
+      await toca(q, '#ct-est-volver'); await q.waitForSelector('#ct-est-balance .ct-kpi', { timeout: 8000 });
+      e = await estB();
+      ok(`(${w} px) C-P23 · …y «‹ Balance» VUELVE AL TRIMESTRE: est.periodo 2026-Q4, el contexto «Al 31 de diciembre de 2026» y el balance del trimestre en pantalla`,
+        e.periodo === '2026-Q4' && !e.cuenta && (await pulsado()) === '2026-Q4' && /Al 31 de diciembre de 2026/.test(await plano(q, '#ct-est-ctx')), JSON.stringify(e) + ' · ' + await plano(q, '#ct-est-ctx'));
+      // una cuenta sin movimientos en el trimestre
+      await toca(q, '#ct-est-balance .ct-cuenta-btn[data-cuenta="1050"]'); await q.waitForSelector('#ct-est-mayor .ct-vacio', { timeout: 8000 });
+      ok(`(${w} px) C-P23 · …una cuenta sin movimientos en el trimestre (1050) lo dice con el trimestre: «no tiene movimientos en trimestre 4 · 2026. Saldo que trae: $500.00.»`,
+        /La cuenta 1050 no tiene movimientos en trimestre 4 · 2026\. Saldo que trae: \$500\.00\./.test(await plano(q, '#ct-est-mayor .ct-vacio')) && (await estB()).periodo === '2026-Q4', await plano(q, '#ct-est-mayor'));
+      // desde Resultados del trimestre: la 5100, sus $17,000.00
+      await toca(q, '[data-sub="resultados"]'); await q.waitForSelector('#ct-est-resultados .ct-kpi', { timeout: 8000 });
+      const cif5100 = (await q.locator('#ct-est-resultados tr.ct-fila-cuenta', { hasText: '5100' }).locator('td[data-col="Trimestre"]').textContent()).trim();
+      n0 = llamadas.length; l0 = lecturas.length;
+      await toca(q, '#ct-est-resultados .ct-cuenta-btn[data-cuenta="5100"]'); await q.waitForSelector('#ct-est-mayor .ct-asiento-btn', { timeout: 8000 });
+      e = await estB(); mTxt = await plano(q, '#ct-est-mayor');
+      ok(`(${w} px) C-P23 · BAJAR DESDE RESULTADOS DEL TRIMESTRE (la 5100, $17,000.00): el mayor del trimestre trae $0.00 y termina en $17,000.00 con los movimientos de octubre Y de noviembre (3), el trimestre sigue elegido, el control va por octubre y por noviembre, y la nota dice cómo se lee la cifra`,
+        cif5100 === '$17,000.00' && e.periodo === '2026-Q4' && e.cuenta === '5100' && (await pulsado()) === '2026-Q4' && JSON.stringify(ctrlDe(n0)) === '["2026-10:v_mayor","2026-11:v_mayor"]'
+          && /Saldo que trae\s*\$0\.00/.test(await plano(q, '#ct-est-mayor .ct-kpis')) && /Saldo al 31 dic\s*\$17,000\.00/.test(await plano(q, '#ct-est-mayor .ct-kpis')) && /Asientos\s*3/.test(await plano(q, '#ct-est-mayor .ct-kpis'))
+          && (await q.locator('#ct-est-mayor .ct-asiento-btn').count()) === 3 && /Trabajo externo 63/.test(mTxt) && /Recibo 8812/.test(mTxt) && !/no tiene movimientos/.test(mTxt)
+          && /Lo del trimestre en el estado de resultados es lo que va del saldo que trae al saldo al corte\./.test(await plano(q, '#ct-est-mayor-trim')), cif5100 + ' · ' + JSON.stringify(e) + ' · ' + JSON.stringify(ctrlDe(n0)) + ' · ' + await plano(q, '#ct-est-mayor .ct-kpis'));
+      { const a = await ancho(q); ok(`(${w} px) C-P23 · …sin ensanchar la página`, a.doc <= a.ven + 1, JSON.stringify(a)); }
+      await foto(q, `cp23-${w}-trimestre-mayor`);
+      // al asiento y de vuelta, paso a paso
+      n0 = llamadas.length;
+      await toca(q, `.ct-asiento-btn[data-asiento="${ASI.d}"]`); await q.waitForSelector('#ct-est-asiento', { timeout: 8000 });
+      e = await estB();
+      ok(`(${w} px) C-P23 · …DE AHÍ AL ASIENTO: se abre con sus líneas, su control va con un mes del trimestre (noviembre, el último empezado: [v_libro, v_asiento_papel]) y no con el trimestre, que sigue elegido`,
+        e.periodo === '2026-Q4' && e.asiento === ASI.d && JSON.stringify(ctrlDe(n0)) === '["2026-11:v_libro+v_asiento_papel"]' && (await q.locator('.ct-rojo').count()) === 0, JSON.stringify(e) + ' · ' + JSON.stringify(ctrlDe(n0)));
+      await toca(q, '#ct-est-volver'); await q.waitForSelector('#ct-est-mayor .ct-asiento-btn', { timeout: 8000 });
+      const e1 = await estB(), k1 = await plano(q, '#ct-est-mayor .ct-kpis');
+      await toca(q, '#ct-est-volver'); await q.waitForSelector('#ct-est-resultados .ct-kpi', { timeout: 8000 });
+      e = await estB();
+      ok(`(${w} px) C-P23 · …Y DE VUELTA: «‹ Mayor 5100» deja el mayor del trimestre ($17,000.00) y «‹ Resultados» deja el estado de resultados del TRIMESTRE (est.periodo 2026-Q4, su chip pulsado, «Del 1 de octubre al 31 de diciembre de 2026», la 5100 en $17,000.00)`,
+        e1.periodo === '2026-Q4' && e1.cuenta === '5100' && !e1.asiento && /\$17,000\.00/.test(k1) && e.periodo === '2026-Q4' && !e.cuenta && (await pulsado()) === '2026-Q4'
+          && /Del 1 de octubre al 31 de diciembre de 2026/.test(await plano(q, '#ct-est-ctx')) && /Ingresos del trimestre/.test(await plano(q, '#ct-est-resultados .ct-kpis'))
+          && (await q.locator('#ct-est-resultados tr.ct-fila-cuenta', { hasText: '5100' }).locator('td[data-col="Trimestre"]').textContent()).trim() === '$17,000.00', JSON.stringify(e1) + ' · ' + JSON.stringify(e) + ' · ' + await plano(q, '#ct-est-ctx'));
+      // el «←» de la app hace lo mismo
+      await toca(q, '#ct-est-resultados .ct-cuenta-btn[data-cuenta="5100"]'); await q.waitForSelector('#ct-est-mayor .ct-asiento-btn', { timeout: 8000 });
+      const fue = await q.evaluate(() => window.MXP_CONTA.atras()); await pintado(q); await q.waitForSelector('#ct-est-resultados .ct-kpi', { timeout: 8000 });
+      e = await estB();
+      ok(`(${w} px) C-P23 · …y con el «←» de la app, igual: vuelve a Resultados del trimestre`, fue === true && e.periodo === '2026-Q4' && !e.cuenta && (await pulsado()) === '2026-Q4', JSON.stringify(e));
+      await toca(q, '[data-sub="balance"]'); await q.waitForSelector('#ct-est-balance .ct-kpi', { timeout: 8000 });
+    }
+    estado.cp23Mayor = false;
+    // donde el trimestre no vale: cae al último mes empezado del trimestre, y se dice
+    n0 = llamadas.length;
+    await toca(q, '[data-sub="balanza"]');
+    ok(`(${w} px) C-P23 · DONDE EL TRIMESTRE NO VALE (la balanza): cae al último mes ya empezado de ese trimestre (noviembre), lo dice («El trimestre solo vale para Resultados y Balance: se enseña noviembre 2026.»), no ofrece chips de trimestre y nadie pidió el control de la balanza con un trimestre`,
+      (await est(q)).periodo === '2026-11' && /El trimestre solo vale para Resultados y Balance: se enseña noviembre 2026\./.test(await plano(q, '#ct-est-ctx'))
+        && (await q.locator('[data-periodo="2026-Q4"], [data-periodo="trimestre"]').count()) === 0 && !desde(n0).some(l => l.fn === 'fn_estados_control' && /Q|trimestre/.test(l.args.p_periodo)), await plano(q, '#ct-est-ctx'));
+    // el trimestre en curso: sin ingresos, «—»
+    n0 = llamadas.length;
+    await toca(q, '[data-sub="resultados"]'); await toca(q, '[data-periodo="trimestre"]'); await q.waitForSelector('#ct-est-resultados .ct-kpi', { timeout: 8000 });
+    const pcs = await q.locator('#ct-est-resultados td.ct-pct-ing').allTextContents();
+    ok(`(${w} px) C-P23 · «TRIMESTRE EN CURSO» (hasta hoy) Y UN PERÍODO SIN INGRESOS: el control va con p_periodo «trimestre», el contexto dice «Del 1 de … a hoy … lo que va del trimestre», y como el trimestre no tiene ingresos TODA celda de «% de ingresos» dice «—» (ninguna 0.0 %) y la nota lo explica`,
+      desde(n0).some(l => l.fn === 'fn_estados_control' && l.args.p_periodo === 'trimestre') && /Del 1 de \S+ a hoy, .* · lo que va del trimestre/.test(await plano(q, '#ct-est-ctx'))
+        && pcs.length === T.v_resultados.filter(f => f.periodo === 'trimestre').length && pcs.length >= 3 && pcs.every(t => t.trim() === '—')
+        && /Sin ingresos en el trimestre: no hay porcentaje sobre ingresos \(por eso va «—»\)\./.test(await plano(q, '#ct-est-resultados'))
+        && /El trimestre en curso va del primer día del trimestre a hoy/.test(await plano(q, '#ct-est-resultados')), pcs.join('|') + ' · ' + await plano(q, '#ct-est-ctx'));
+    await foto(q, `cp23-${w}-trimestre-en-curso`);
+    n0 = llamadas.length;
+    await toca(q, '[data-sub="balance"]'); await q.waitForSelector('#ct-est-balance .ct-kpi', { timeout: 8000 });
+    ok(`(${w} px) C-P23 · …y con «Trimestre en curso» elegido, el Balance es el de «Hoy» (el mismo día): el período pasa a hoy y el control va con hoy`,
+      (await est(q)).periodo === 'hoy' && desde(n0).some(l => l.fn === 'fn_estados_control' && l.args.p_periodo === 'hoy') && !desde(n0).some(l => l.fn === 'fn_estados_control' && l.args.p_periodo === 'trimestre'), JSON.stringify(await est(q)));
+    // «Más períodos» enseña el trimestre futuro
+    await toca(q, '#ct-est-mas');
+    ok(`(${w} px) C-P23 · «Más períodos» enseña también el trimestre que todavía no empieza`, (await q.locator(`[data-periodo="${FUTQ}"]`).count()) === 1, FUTQ);
+    await toca(q, '#ct-est-mas');
+    // el rojo del control con un trimestre
+    await toca(q, '[data-sub="resultados"]'); await toca(q, '[data-periodo="2026-Q4"]'); await q.waitForSelector('#ct-est-resultados .ct-kpi', { timeout: 8000 });
+    estado.estadosMal = true;
+    await q.locator('[data-periodo="2026-Q4"]').first().evaluate(x => x.click()); await q.waitForSelector('#ct-est-cuerpo .ct-rojo', { timeout: 8000 });
+    ok(`(${w} px) C-P23 · EL CONTROL EN ROJO CON UN TRIMESTRE NO PINTA: «El control de los estados no cuadra», sin KPI ni cifras del trimestre`,
+      /El control de los estados no cuadra/.test(await plano(q, '.ct-rojo h2')) && (await q.locator('#ct-est-cuerpo .ct-kpi').count()) === 0 && (await q.locator('#ct-est-resultados').count()) === 0, await plano(q, '.ct-rojo h2'));
+    estado.estadosMal = false;
+    // un c4 de antes (sin v_trimestres ni pct_ingresos): como siempre
+    estado.sinTrimestres = true; l0 = lecturas.length;
+    await ve(q, 'estados'); await ve(q, 'estados', { sub: 'resultados', periodo: '2026-10' }); await q.waitForSelector('#ct-est-resultados .ct-kpi', { timeout: 8000 });
+    ok(`(${w} px) C-P23 · CON LOS ESTADOS DE ANTES DEL ARREGLO (la base no tiene v_trimestres: 404), la pantalla sale COMO SIEMPRE: octubre con sus KPI, sin chips de trimestre, sin la columna «% de ingresos» y sin pedir pct_ingresos (que no existe); nada en rojo`,
+      (await est(q)).conTrim === false && lecturas.slice(l0).some(l => /^v_trimestres\?/.test(l)) && !lecturas.slice(l0).some(l => /^v_resultados\?.*pct_ingresos/.test(l))
+        && /Ingresos del mes\s*\$22,000\.00/.test(await plano(q, '#ct-est-resultados .ct-kpis')) && (await q.locator('[data-periodo="2026-Q4"], [data-periodo="trimestre"], td.ct-pct-ing').count()) === 0
+        && !/% de ingresos/.test(await plano(q, '#ct-est-resultados')) && (await q.locator('.ct-rojo').count()) === 0, JSON.stringify(await est(q)));
+    estado.sinTrimestres = false;
+    // con c18 (los nombres en inglés, como los ve el contador), la columna también
+    estado.c18 = true;
+    await q.evaluate(() => { const f = window.MXP_CONTA._estado.fis; f.instalado = null; f.datos = null; f.elegido = false; });
+    await ve(q, 'estados'); await ve(q, 'estados', { sub: 'resultados', periodo: '2026-Q4' }); await q.waitForSelector('#ct-est-resultados .ct-kpi', { timeout: 8000 });
+    ok(`(${w} px) C-P23 · CON LOS NOMBRES EN INGLÉS (c18), la columna dice «% of Income» (como en QuickBooks) y los renglones van en inglés; los chips y lo de Edgar siguen en español`,
+      (await q.locator('#ct-est-resultados td.ct-pct-ing').first().getAttribute('data-col')) === '% of Income' && (w < 700 || /% of Income/.test(await plano(q, '#ct-est-resultados thead')))
+        && (await plano(q, '#ct-est-resultados tbody')).includes(F19.fiscal.leer.secciones.costo) && /Trimestre 4 · 2026/.test(await plano(q, '#ct-est-periodos')) && (await pctDe(q, '5100')) === '40.5 %',
+      await plano(q, '#ct-est-resultados thead'));
+    { const a = await ancho(q); ok(`(${w} px) C-P23 · …sin desplazamiento lateral`, a.doc <= a.ven + 1, JSON.stringify(a)); }
+    estado.c18 = false;
+    await cx.close();
+  }
+  estado.sinTrimestres = false; estado.c18 = false; estado.estadosMal = false; estado.cp23Mayor = false;
+}
 //@F19-ESCENA-INI
 // ---- (fase 19) LA BANDEJA NUEVA (c17) Y LAS CUENTAS EN INGLÉS (c18), 21-nov-2026 ----
 // Lo pidió Edgar: «que me deje decírselo con mis palabras», una sola recomendación por tarjeta, decidir por grupo, que lo ya dicho
@@ -5846,6 +6074,16 @@ async function escenaF19(b, errs) {
     console.log('pantalla.js · SOLO la escena de las facturas (c11)\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo c11)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (9-dic) SOLO=cp23: solo la escena del trimestre y del porcentaje de cada gasto (C-P23)
+  if (process.env.SOLO === 'cp23') {
+    await escenaCP23(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO la escena del trimestre y del porcentaje (C-P23)\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo C-P23)');
     process.exit(malas ? 1 : 0);
   }
   // (fase 19) SOLO=f19: solo la escena de la Bandeja nueva y las cuentas en inglés (para trabajar en ella sin esperar a las demás)
@@ -12698,6 +12936,8 @@ async function escenaF19(b, errs) {
   }
   // (fase 19) la Bandeja nueva (c17) y las cuentas en inglés (c18)
   await escenaF19(b, errs);
+  // (9-dic, C-P23) el trimestre y el porcentaje de cada gasto en los Estados
+  await escenaCP23(b, errs);
   ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
   console.log('pantalla.js · la pantalla del banco con la base simulada\n' + R.join('\n'));
