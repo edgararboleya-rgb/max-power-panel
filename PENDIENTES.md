@@ -1,6 +1,6 @@
 # Pendientes de max-power-panel
 
-Última revisión: 5-dic-2026. Este archivo es la lista de trabajo de la app y se mantiene al día aquí.
+Última revisión: 9-dic-2026. Este archivo es la lista de trabajo de la app y se mantiene al día aquí.
 
 **Reglas:** el uso se reinicia el viernes, y para mejorar las apps se usa como máximo el 60 %. Cada viernes se propone el plan de la semana, empezando por fallas y prioridad alta. El jueves se proponen puntos chicos si sobra uso. Nada se cambia sin que Edgar apruebe. Al terminar cada punto, se marca hecho con la fecha y se explica en español sencillo. Los puntos se hacen en Opus cuando da el mismo resultado; Fable solo en el punto que lo necesite para salir bien, y antes de empezar se dice por qué. Nunca se baja la calidad ni la seguridad por ahorrar uso.
 
@@ -23,13 +23,21 @@
 - **C-F15**, media, chico: si un préstamo nuevo del mismo prestamista llega con el nombre de la línea de crédito, la app lo toma por la línea y no deja corregirlo (depende de tu respuesta).
 - **C-F26**, media, chico: cada factura a un contratista se queda fuera del libro esperando que digas cuánto retiene, aunque tú no retienes; hoy hay que arreglarlo a mano cada vez (aprobado el 3-dic; hecho y revisado, falta que lo pegues).
 - **C-F25**, media, chico: en un préstamo, la tasa de interés escrita con un espacio, como «6 9», se lee 69 %; solo pasa en la consola técnica, pero repartiría mal cada cuota entre capital e intereses (aprobado el 3-dic; hecho y revisado, falta que lo pegues).
-- **C-F27**, media, chico: al cargar la balanza de QuickBooks o anotar una diferencia desde la consola técnica, un monto con un espacio dentro, como «6 50», se lee 650; es lo mismo que ya se arregló en el banco (C-F2, C-F23) (propuesto el 3-dic; falta tu visto bueno).
-- **C-F28**, media, chico: la clasificación a mano («Otra cosa…» → un gasto) todavía deja anotar la cuota de un préstamo como gasto si la Bandeja no carga; y el freno del botón de antes se levanta con cualquier línea a una cuenta de deuda, aunque sea de un centavo (propuesto el 5-dic; falta tu visto bueno; mejor después de pegar C-F25 y C-F26).
+- **C-F27**, media, chico: al cargar la balanza de QuickBooks o anotar una diferencia desde la consola técnica, un monto con un espacio dentro, como «6 50», se lee 650; es lo mismo que ya se arregló en el banco (C-F2, C-F23) (hecho y revisado el 9-dic con tu «tomen la decisión ustedes»; falta que lo pegues: `docs/conta/arreglos/2026-12-09-monto-c4.sql`).
+- **C-F28**, media, chico: la clasificación a mano («Otra cosa…» → un gasto) todavía deja anotar la cuota de un préstamo como gasto si la Bandeja no carga; y el freno del botón de antes se levanta con cualquier línea a una cuenta de deuda, aunque sea de un centavo (hecho y revisado el 9-dic: la clasificación a mano ya frena la cuota, en `docs/conta/arreglos/2026-12-09-freno-banco.sql`; y por el botón de antes solo pasa lo que va entero a la deuda de ese prestamista y a sus intereses, en `docs/conta/arreglos/2026-12-09-cobrado-y-freno.sql`; falta que los pegues).
+- **C-F29**, media, chico: la Bandeja propone una obra «porque la cuadrilla estuvo allí ese día» en cargos que nunca llevan obra: los préstamos, los seguros, las suscripciones y lo personal (salió al preparar el cierre de octubre y noviembre, 9-dic; semana del 11 al 17-dic).
+- **C-F30**, media, mediano: para un cargo de miles de dólares de un proveedor de material, la Bandeja propone una obra chica de servicio; falta un tope de sensatez y poder repartir por obra un pago que cubre varias facturas del proveedor (9-dic; semana del 11 al 17-dic).
+- **C-F31**, media, chico: lo que ya contestaste para que entre solo (por ejemplo, compras a plazos o peajes) no se aplica a los cargos que ya estaban esperando; falta un botón «aplicar a los que esperan» (9-dic; semana del 11 al 17-dic).
+- **C-F32**, baja, chico: cargos que la app ya sabe qué son siguen esperando en la Bandeja: los intereses y la anualidad de las tarjetas; hay que ver por qué (9-dic; semana del 18 al 24-dic).
+- **C-F33**, media, mediano: un cobro que llega con el nombre de la empresa del cliente, y no el suyo, no se casa con su factura aunque el monto sea exacto; falta poder decir «este pagador es este cliente» (9-dic; semana del 11 al 17-dic).
+- **C-F34**, baja, chico: el mismo comercio sale en varios grupos de la Bandeja (alguno en más de 10) porque el banco le pega códigos distintos (9-dic; semana del 18 al 24-dic).
+- **C-F35**, media, chico: un mismo cargo que llega por el archivo del banco y por la conexión automática con textos distintos no se detecta como repetido, y podría contarse dos veces (9-dic; semana del 11 al 17-dic).
+- **C-F36**, media, chico: las transferencias que te mandan los clientes llegan sin el nombre de quien paga; hay que ver si la conexión con el banco lo trae en otro campo (9-dic; semana del 11 al 17-dic).
+- **C-F37**, alta, chico: la conexión con QuickBooks no trajo a la app algunas facturas de octubre a diciembre: las de un cliente sin obra en la app y las partes de una factura con trabajos en varias casas; sin ellas sus cobros no tienen contra qué casar (9-dic; se arregla con tu sí, antes de cerrar noviembre).
 - **C-F16**, baja, chico: varios textos de la Bandeja confunden: avisos que se contradicen, una pregunta que manda a la caja equivocada y mensajes técnicos.
 - **C-F17**, baja, chico: una compra cuya descripción diga «Gusto» o «payroll» sale como cargo de nómina hasta que la clasificas a mano.
 - **C-F18**, baja, mediano: si anulas la factura de un hito antes del 1 de enero, no hay forma de volver a facturarlo.
 - **C-F19**, baja, chico: en el teléfono, una fila de la balanza del paquete del contador sale descolocada.
-- **C-F20**, baja, chico: algunas pruebas de la contabilidad salen en rojo ciertos días del mes sin que haya nada roto.
 - **C-F21**, baja, chico: uno de los archivos del banco que se pegan está casi en su tamaño máximo (le quedan unos 900 bytes), y el próximo cambio ya no cabe sin partirlo de otra forma.
 - **C-F22**, baja, mediano: la portada de Contabilidad carga a tiempo, pero justo; con más datos podría tardar.
 - **O-F1**, alta, chico: la tabla de horas estimadas de las obras quedó sin candado; cualquiera con una cuenta en la app, aunque esté dado de baja, las puede ver.
@@ -47,13 +55,13 @@
 
 - **C-P1**, alta, mediano: cerrar octubre de verdad: Bandeja limpia, cada cuenta cuadrada con su estado de cuenta al 31-oct y los ingresos comparados con QuickBooks (en curso desde el 28-nov).
 - **C-P2**, alta, grande: cerrar noviembre igual que octubre: la Bandeja de noviembre limpia y cada cuenta cuadrada con su estado de cuenta al 30-nov, ya no contra QuickBooks (decidido el 3-dic). Empieza cuando octubre esté cerrado.
-- **C-P3**, alta, chico: dejar lista la facturación desde la app para el 2 de enero (semana del 4 al 10-dic, decidido el 3-dic; en curso desde el 5-dic, en Opus). El 5-dic se probó de punta a punta en una copia: funciona. Para el 2 de enero faltan tus Ajustes, el correo remitente y un ensayo en vivo, y unos arreglos chicos nuestros. El 5-dic quedó hecho y revisado el primero de esos arreglos (el paquete A): la factura sale en inglés, la app avisa si algo está en español, el correo sale con tu remitente, se puede mandar sin enlace de pago y Ajustes se ve bien en el teléfono. Falta pegarlo, desplegar la función y publicar la app (está en «Lo tuyo»).
+- **C-P3**, alta, chico: dejar lista la facturación desde la app para el 2 de enero (semana del 4 al 10-dic, decidido el 3-dic; en curso desde el 5-dic, en Opus). El 5-dic se probó de punta a punta en una copia: funciona. Para el 2 de enero faltan tus Ajustes, el correo remitente y un ensayo en vivo, y unos arreglos chicos nuestros. El 5-dic quedó hecho y revisado el primero de esos arreglos (el paquete A): la factura sale en inglés, la app avisa si algo está en español, el correo sale con tu remitente, se puede mandar sin enlace de pago y Ajustes se ve bien en el teléfono. Falta pegarlo, desplegar la función y publicar la app (está en «Lo tuyo»). El 9-dic quedó hecho y revisado el paquete B: al cobrar una factura en la Bandeja su hito pasa a «cobrado»; lo que entra por un pago en línea deja la factura cobrada, sube «Cobrado» una sola vez y queda apuntado en la Bandeja; y la app ya no ofrece sumar dos veces. También quedó escrita la guía del ensayo (`docs/conta/guia-ensayo-facturacion.md`) y el día a día desde el 2 de enero (`docs/conta/OPERACION.md`).
 - **C-P4**, alta, chico: dejar lista la nómina para la primera corrida en Gusto, el 8 de enero.
 - **C-P5**, alta, mediano: apagar QuickBooks a fin de año y probar de verdad que el respaldo de la base se puede recuperar.
 - **C-P6**, media, mediano: en enero, cerrar diciembre en la app y sacar los 1099 de 2026 antes del 1 de febrero.
 - **C-P7**, media, chico: poner el costo y lo facturado de las obras que ya iban antes del 30 de septiembre; sin eso, el cierre se detiene.
 - **C-P8**, media, chico: terminar el costo por obra: faltan dos datos tuyos y validar una obra que conozcas.
-- **C-P9**, media, chico: que la lista del cierre del mes revise también la Bandeja nueva y las cuentas en inglés.
+- **C-P9**, media, chico: que la lista del cierre del mes revise también la Bandeja nueva y las cuentas en inglés (hecho y revisado el 9-dic: el cierre ya no deja cerrar con un cargo de la Bandeja nueva sin contestar, con una propuesta suya sin resolver o con un cargo registrado cuyo recibo sigue esperando; falta que pegues `docs/conta/c9-cierre.sql` entero).
 - **C-P10**, media, mediano: dar de alta préstamos y líneas de crédito desde la app, sin la consola técnica.
 - **C-P11**, media, mediano: poder cobrar desde la Bandeja una factura vieja de antes del cambio a la app.
 - **C-P12**, media, mediano: que el paquete de cada cierre salga en inglés para el contador y te llegue por correo.
@@ -92,6 +100,7 @@
 - **C-D8**, baja, chico: en la portada, cuántas semanas de gastos cubre el dinero que tienes.
 - **C-D9**, baja, chico: poder decir con tus palabras qué es un grupo de cargos repetidos.
 - **C-D10**, baja, mediano: que el anticipo de un cliente se vea en su obra.
+- **C-D11**, media, chico: conciliar una tarjeta que corta a mitad de mes: que la pantalla ayude con «saldo del corte más lo que pasó después» (9-dic; semana del 11 al 17-dic).
 - **O-D1**, media, mediano: un botón «Aa» para agrandar la letra y subir el contraste, para leer al sol en la obra.
 - **O-D2**, media, mediano: que el estimador te avise si el impuesto puesto no es el del condado de la obra.
 - **O-D3**, baja, grande: modo oscuro en toda la app.
@@ -145,6 +154,7 @@
 
 ## Hecho
 
+- 9-dic-2026 (C-F20): las pruebas de la contabilidad ya no salen en rojo ciertos días del mes. Usaban «hoy» y ahora usan una fecha fija. Solo cambiaron las pruebas; no hay nada que pegar para la app.
 - 3-dic-2026 (C-P1, en curso): pegaste la retención en 0 (5 facturas a contratistas entraron al libro) y el ajuste de la factura que se anuló en noviembre. Los ingresos de octubre ya dan lo mismo que QuickBooks; noviembre sube lo mismo que bajó octubre y el año no cambia.
 - 3-dic-2026 (C-F23): pegaste el arreglo del saldo. En Conciliar, un saldo con un espacio dentro («25 000.00») o con coma de decimales («6,50») ya no se lee mal: la app te dice cómo escribirlo. «25,000.00» y «-1,029.33» se siguen leyendo igual.
 - 28-nov-2026 (C-F24): la prueba 54 de la Bandeja ya no sale en rojo cuando tu calendario tiene visitas a una sola obra. Ahora pone su cargo de prueba en un día de 2099 sin visitas ni horas. La 19 tenía el mismo fallo y también se arregló. Solo cambió la prueba: la app ya hacía bien en proponer esa obra. La próxima vez que pegues las pruebas de la Bandeja tienen que salir 86 de 86.
