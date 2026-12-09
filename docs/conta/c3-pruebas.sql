@@ -190,6 +190,19 @@
 -- los tiene, la prueba sale «omitida» en vez de esperarla). Ninguna apaga un
 -- trigger.
 --
+-- EL PAGO CLASIFICADO A MANO A QUIEN COBRA POR HORAS (9-dic-2026, C-F7; piden
+-- el c3 de la marca 2026120901: con el de antes, la 146 y la 147 FALLAN). Un
+-- Zelle de un ayudante que Edgar clasificó a mano en la Bandeja (sin
+-- repartirlo por horas) no dice qué horas pagó: el devengo del mes frena y
+-- lo explica, en vez de contar ese costo dos veces. La 146: devengar no
+-- devenga y dice el pago y las dos salidas; con «No es de la cuadrilla»
+-- devenga esas horas, y con «Así es» las aparta. La 147: con el mes ya
+-- devengado el control lo dice en rojo y el mes no se cierra; con el devengo
+-- deshecho ya no manda a devengar; y la fila del cierre (c9) lo cuenta.
+-- Salen «omitida» sin c10 o sin c6, o si la base no deja montar el Zelle de
+-- prueba. Sus ayudantes: c3_zelle, c3_a_mano, c3_dice y c3_asi_es. La 134 se
+-- puso al día: del pago el corte mira el signo, no la cifra.
+--
 -- LA FACTURA QUE NO DICE SU RETENCIÓN (3-dic-2026, C-F26; piden el c3 de la
 -- marca 2026120301: con el de antes, de la 140 a la 145 FALLAN, salvo la
 -- 142). Sin retención dicha, una factura espera en la bandeja solo si su
@@ -849,7 +862,12 @@ stable
 set search_path = public, pg_temp
 as $$
   select coalesce(
-    (select 'f' || case when f.v like '%se deshizo porque%' and f.v like '%no se puede comprobar si ese mes%' then '/deshecho/sin_leer'
+    (select 'f' || case -- (9-dic-2026, C-F7: un pago clasificado a mano a quien cobra por horas)
+                        when f.v like '%se deshizo porque%' and f.v like '%clasificado(s) a mano en la Bandeja%'
+                        then '/deshecho/a_mano:' || coalesce(substring(f.v from 'fue por esas horas \(([0-9.]+) h\)'), '?') || 'h'
+                        when f.v like '%puede tener un costo dos veces%clasificado(s) a mano en la Bandeja%'
+                        then '/a_mano:' || coalesce(substring(f.v from 'fue por esas horas \(([0-9.]+) h\)'), '?') || 'h'
+                        when f.v like '%se deshizo porque%' and f.v like '%no se puede comprobar si ese mes%' then '/deshecho/sin_leer'
                         when f.v like '%se deshizo porque%'
                         then '/deshecho:' || coalesce(substring(f.v from 'tiene ([0-9.]+) h aprobadas y sin pagar'), '?') || 'h:'
                              || coalesce(substring(f.v from '\(([0-9.]+) a estándar\)'), '?')
@@ -1070,6 +1088,130 @@ begin
 end $$;
 revoke execute on function pg_temp.c3_jornal_descasar(uuid) from public, anon, authenticated, service_role;
 
+-- EL PAGO CLASIFICADO A MANO (9-dic-2026, C-F7: las pruebas 146 y 147).
+--   · c3_zelle(n, fecha, monto): el Zelle a la persona de prueba, como lo
+--     trae Plaid, PENDIENTE en la Bandeja, y la persona dada de alta en el
+--     jornal con su patrón (como en c3_jornal, sin repartirlo). Devuelve el
+--     movimiento.
+--   · c3_a_mano(mov): Edgar lo clasifica A MANO («Otra cosa… → un costo»):
+--     a 5200 con la obra de las pruebas, por la puerta del banco
+--     (fn_banco_clasificar), sin repartirlo por horas.
+--   · c3_dice(mov, qué): lo que Edgar dice de ese pago en su tarjeta
+--     (fn_jornal_pago): 'no_cuadrilla' o 'quitar'.
+--   · c3_asi_es(mov, desde, hasta): «Así es» en su tarjeta (la propuesta y
+--     aplicar: queda repartido por sus horas).
+-- Todo como el dueño por la API; lo que c6 o c10 no dejen, MXT21 (la prueba
+-- sale «omitida»).
+create or replace function pg_temp.c3_zelle(p_n int, p_fecha date, p_monto numeric) returns uuid
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_dueno uuid := current_setting('mx3.dueno')::uuid;
+  v_p     uuid := '00000000-0000-4000-a000-0000000c3a01';
+  v_ext   text := 'c3-pruebas-m' || p_n;
+  v_mov   uuid;
+  v_txt   text;
+begin
+  begin
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', v_dueno, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    perform fn_banco_importar_filas(jsonb_build_object(
+      'origen', 'plaid', 'cuenta', current_setting('mx3.banco'), 'nombre', 'Plaid · c3-pruebas · ' || v_ext,
+      'filas', jsonb_build_array(jsonb_build_object(
+                 'id', v_ext, 'fecha', p_fecha::text, 'plaid_monto', p_monto::text,
+                 'descripcion', 'Zelle payment to C3 PRUEBA ZZJORN ' || (9000 + p_n), 'tipo', 'DEBIT', 'pendiente', false))));
+    select m.id into v_mov from movimientos_banco m where m.id_externo = v_ext order by m.importado_el desc limit 1;
+    perform fn_banco_casar(v_mov);
+    -- (las personas de verdad cuyo patrón casaría con el Zelle de prueba, aparcadas: se deshace con la prueba)
+    select fn_jornal_texto(m.desc_norm, m.memo) into v_txt from movimientos_banco m where m.id = v_mov;
+    perform set_config('mx_jornal.escribe', 'jornal_personas', true);
+    update jornal_personas jp set activa = false where jp.activa and jp.usuario_id <> v_p and v_txt ~* jp.patron;
+    perform set_config('mx_jornal.escribe', '', true);
+    execute 'set local role authenticated';
+    perform fn_jornal_persona(jsonb_build_object('usuario_id', v_p, 'patron', '\mPRUEBA ZZJORN\M'));
+    execute 'reset role';
+  exception
+    when sqlstate '55P03' then raise;
+    when others then
+      raise exception using errcode = 'MXT21',
+        message = format('c6 o c10 no dejaron montar el Zelle de prueba en esta base (%s: %s)', sqlstate, left(sqlerrm, 220));
+  end;
+  return v_mov;
+end $$;
+revoke execute on function pg_temp.c3_zelle(int, date, numeric) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c3_a_mano(p_mov uuid) returns void
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  begin
+    execute 'reset role';
+    perform set_config('request.jwt.claims',
+                       json_build_object('sub', current_setting('mx3.dueno'), 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    execute 'set local role authenticated';
+    perform fn_banco_clasificar(p_mov, jsonb_build_array(jsonb_build_object('cuenta', '5200', 'proyecto_id', current_setting('mx3.obra'))),
+                                'c3-pruebas: clasificado a mano, sin repartir por horas (se deshace)');
+    execute 'reset role';
+  exception
+    when sqlstate '55P03' then raise;
+    when others then
+      raise exception using errcode = 'MXT21',
+        message = format('c6 no dejó clasificar a mano el Zelle de prueba en esta base (%s: %s)', sqlstate, left(sqlerrm, 220));
+  end;
+end $$;
+revoke execute on function pg_temp.c3_a_mano(uuid) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c3_dice(p_mov uuid, p_que text) returns void
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  begin
+    execute 'reset role';
+    perform set_config('request.jwt.claims',
+                       json_build_object('sub', current_setting('mx3.dueno'), 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    perform set_config('request.jwt.claim.sub', current_setting('mx3.dueno'), true);
+    execute 'set local role authenticated';
+    execute 'select public.fn_jornal_pago($1)' using jsonb_build_object('movimiento_id', p_mov, p_que, true);
+    execute 'reset role';
+  exception
+    when sqlstate '55P03' then raise;
+    when others then
+      raise exception using errcode = 'MXT21',
+        message = format('c10 no dejó decir «%s» del Zelle de prueba en esta base (%s: %s)', p_que, sqlstate, left(sqlerrm, 220));
+  end;
+end $$;
+revoke execute on function pg_temp.c3_dice(uuid, text) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c3_asi_es(p_mov uuid, p_desde date, p_hasta date) returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_op   jsonb := jsonb_build_object('motivo', 'c3-pruebas: el jornal de prueba (se deshace)');
+  v_prop jsonb;
+  r      jsonb;
+begin
+  begin
+    execute 'reset role';
+    perform set_config('request.jwt.claims',
+                       json_build_object('sub', current_setting('mx3.dueno'), 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    execute 'set local role authenticated';
+    v_prop := fn_jornal_propuesta(p_mov, p_desde, p_hasta, v_op);
+    r := fn_jornal_aplicar(p_mov, p_desde, p_hasta, v_prop->>'visto', v_op);
+    execute 'reset role';
+  exception
+    when sqlstate '55P03' then raise;
+    when others then
+      raise exception using errcode = 'MXT21',
+        message = format('c6 o c10 no dejaron aceptar con «Así es» el Zelle de prueba en esta base (%s: %s)', sqlstate, left(sqlerrm, 220));
+  end;
+  return r;
+end $$;
+revoke execute on function pg_temp.c3_asi_es(uuid, date, date) from public, anon, authenticated, service_role;
+
 create or replace function pg_temp.c3_confirmar() returns void
 language plpgsql
 set search_path = public, pg_temp
@@ -1242,7 +1384,11 @@ begin
     when sqlstate '55P03' then raise;
     when others then
       v := sqlstate
-           || case when sqlerrm like '%' || p_mes || ' no se cierra así%se deshizo porque%'
+           || case -- (9-dic-2026, C-F7: lo frena un pago clasificado a mano a quien cobra por horas, y dice cómo se resuelve)
+                   when sqlerrm like '%' || p_mes || ' no se cierra%clasificado(s) a mano en la Bandeja%«Así es»%«No es de la cuadrilla»%'
+                                     || 'fn_horas_devengar(''' || p_mes || ''')%'
+                   then '/a_mano' || case when sqlerrm like '%se deshizo porque%' then '/deshecho' else '' end
+                   when sqlerrm like '%' || p_mes || ' no se cierra así%se deshizo porque%'
                    then case when sqlerrm like '%no se puede comprobar%c10-costo-obra.sql%fn_horas_devengar(''' || p_mes || ''')%'
                              then '/dice_que_pegar'
                              when sqlerrm like '%Devéngalo antes: select fn_horas_devengar(''' || p_mes || ''')%' then '/dice_como'
@@ -10088,8 +10234,11 @@ end $$;
 --      permisos de más; los dos leen lo de c10 solo si está (to_regclass:
 --      c10 se pega después y es opcional) y NO LEEN NI UN IMPORTE (ni el
 --      monto de un reparto ni la tarifa de nadie: solo qué reporte de horas
---      cubre y cuál es su asiento); y el plan dice si los leyó como toca
---      (sin c10: no_esta; con c10: ok). Solo lee el catálogo y un plan.
+--      cubre y cuál es su asiento; desde C-F7, 9-dic-2026, del pago
+--      clasificado a mano mira además el SIGNO —que el movimiento del banco
+--      es una salida y que su línea es un cargo—, nunca la cifra); y el plan
+--      dice si los leyó como toca (sin c10: no_esta; con c10: ok). Solo lee
+--      el catálogo y un plan.
 do $$
 declare
   v_obt text;
@@ -10129,7 +10278,11 @@ begin
                            where p.oid in (to_regprocedure('public.fn_puente_devengo_corte(bigint[],date)'),
                                            to_regprocedure('public.fn_puente_asientos_jornal()'))
                           having count(*) = 2), '-'),
-                coalesce((select case when bool_and(p.prosrc !~* '\m(monto|tarifa_sale|tarifa_equipo|tarifa|costo_hora)\M') then 't' else 'f' end
+                -- (9-dic-2026, C-F7: del pago clasificado a mano el corte mira solo el SIGNO —que el movimiento del banco es una
+                -- salida, «m.monto < 0», y que la línea de su asiento es un cargo, «l.monto > 0»—, nunca la cifra: esas dos
+                -- comparaciones, escritas exactamente así, se apartan antes de mirar; cualquier otro uso de un importe sigue en rojo)
+                coalesce((select case when bool_and(regexp_replace(p.prosrc, '\m(m\.monto < 0|l\.monto > 0)(?![0-9.])', '', 'g')
+                                                    !~* '\m(monto|tarifa_sale|tarifa_equipo|tarifa|costo_hora)\M') then 't' else 'f' end
                             from pg_proc p
                            where p.oid in (to_regprocedure('public.fn_puente_devengo_corte(bigint[],date)'),
                                            to_regprocedure('public.fn_puente_asientos_jornal()'))
@@ -11195,6 +11348,239 @@ begin
     when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
   end;
   insert into _pruebas values (145, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- =====================================================================
+-- C-F7 (9-dic-2026): EL PAGO CLASIFICADO A MANO A QUIEN COBRA POR HORAS. La
+-- 146 y la 147 (ver la cabecera). Con el c3 de antes (marca 2026120301) las
+-- dos FALLAN: el devengo entraba con esas horas (el costo, dos veces en el
+-- mes), el control no decía nada con el devengo vivo y, con el devengo
+-- deshecho, mandaba a devengarlas. (Van antes de la 118, que tiene que ser
+-- la última.)
+-- =====================================================================
+
+-- 146. EL DEVENGO FRENA Y LO EXPLICA. Dos horas aprobadas de la persona de
+--      prueba (8 h el día 12 y 4 h el día 26, a 30) y su Zelle del día 14
+--      (217.31) CLASIFICADO A MANO en la Bandeja (a 5200 con la obra, sin
+--      repartirlo por horas). (a) fn_horas_devengar NO devenga: dice el pago
+--      (de quién, de qué día, su asiento, cuántas horas suyas caen en su
+--      semana o en la anterior: 8) y las dos salidas, en llano; ni un
+--      asiento. Antes devengaba las dos (360.00) con el pago ya en el mes:
+--      la primera, dos veces. (b) LA SALIDA «NO ES DE LA CUADRILLA»: se
+--      des-casa, Edgar lo dice en su tarjeta y lo clasifica otra vez; ahora
+--      el devengo entra con las dos (360.00). (c) LA SALIDA «ASÍ ES»: se
+--      des-casa, se quita lo dicho y se acepta con «Así es» por la primera
+--      hora: el devengo se pone al día solo y lleva solo la que nadie pagó
+--      (120.00); en el mes, 120.00 de devengo y 217.31 de pago real.
+do $$
+declare
+  v_dueno  uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra   text := nullif(current_setting('mx3.obra', true), '');
+  v_desde  date := nullif(current_setting('mx3.desde_dev', true), '')::date;
+  v_mes    text := nullif(current_setting('mx3.mes_dev', true), '');
+  v_mo     text := fn_puente_cuenta_de('mano_obra');
+  v_m      uuid;
+  v_r      jsonb;
+  v_x      text;
+  v_t      text;
+  v_fr     text;
+  v_a      text;
+  v_b      text;
+  v_c      text;
+  v_obt    text;
+  v_esp    text;
+  v_nom    text := '(C-F7) el pago a quien cobra por horas clasificado a mano en la Bandeja: el devengo del mes frena y lo explica en vez de contar ese costo dos veces; con «No es de la cuadrilla» devenga esas horas, y con «Así es» las aparta';
+begin
+  -- (si el mes ya trae un devengo de verdad vivo, no es un MX008: el devengo se queda como estaba —retenido— y lo dice igual)
+  v_fr := case when v_mes is not null and pg_temp.c3_vivo('horas_devengo', v_mes) is not null then 'retenido' else 'MX008' end;
+  v_esp := format('devengar=%s/lo_explica/sin_devengar | no_es_de_la_cuadrilla=%s/360.00 | asi_es=120.00/t/mes=120.00+217.31',
+                  v_fr, pg_temp.c3_dev_accion(v_mes));
+  if v_dueno is null or v_obra is null or v_desde is null or v_mes is null then
+    insert into _pruebas values (146, v_nom, v_esp, pg_temp.c3_sin_mes_devengo('falta dueño, obra o mes abierto'), null);
+    return;
+  end if;
+  if pg_temp.c3_jornal_falta() is not null then
+    insert into _pruebas values (146, v_nom, v_esp, pg_temp.c3_jornal_falta(), null);
+    return;
+  end if;
+  begin
+    set local lock_timeout = '500ms';
+    perform pg_temp.c3_jpersona();
+    perform pg_temp.c3_jhora(-3511461, v_desde + 11, 8.0, 'C3-J46');
+    perform pg_temp.c3_jhora(-3511462, v_desde + 25, 4.0, 'C3-J46');
+    v_m := pg_temp.c3_zelle(146, v_desde + 13, 217.31);
+    perform pg_temp.c3_a_mano(v_m);
+    -- a) Devengar frena, y lo explica.
+    begin
+      v_r := pg_temp.c3_devengar_dueno(v_mes);
+      v_x := v_r->>'accion';
+      v_t := v_r->>'motivo';
+    exception
+      when sqlstate 'MX008' then
+        execute 'reset role';
+        v_x := 'MX008';
+        v_t := sqlerrm;
+    end;
+    v_a := format('%s/%s/%s', v_x,
+                  case when v_t like 'El mes ' || v_mes || ' no se devenga todavía. Hay 1 pago(s) clasificado(s) a mano en la Bandeja a quien '
+                                     || 'cobra por horas, sin repartir por sus horas: Zzjorn C3 PRUEBA, el ' || to_char(v_desde + 13, 'DD/MM/YYYY')
+                                     || ' (asiento %; 8 h suyas). Son 8 h aprobadas de la semana de ese pago o de la anterior%pondría su '
+                                     || 'costo dos veces en el mes.%Des-casa ese pago%«Así es»%«No es de la cuadrilla»%Después: select '
+                                     || 'fn_horas_devengar(''' || v_mes || ''');'
+                       then 'lo_explica' else 'NO_LO_EXPLICA: ' || left(coalesce(v_t, '-'), 200) end,
+                  coalesce((select l.monto::text from asiento_lineas l
+                             where l.asiento_id = pg_temp.c3_vivo('horas_devengo', v_mes) and l.cuenta = v_mo
+                               and l.proyecto_id = v_obra and l.co = 'C3-J46'), 'sin_devengar'));
+    -- b) «No es de la cuadrilla»: des-casado, dicho en su tarjeta y clasificado otra vez. Ahora devenga las dos horas.
+    perform pg_temp.c3_jornal_descasar(v_m);
+    perform pg_temp.c3_dice(v_m, 'no_cuadrilla');
+    perform pg_temp.c3_a_mano(v_m);
+    v_r := pg_temp.c3_devengar_dueno(v_mes);
+    v_b := format('%s/%s', v_r->>'accion',
+                  coalesce((select l.monto::text from asiento_lineas l
+                             where l.asiento_id = pg_temp.c3_vivo('horas_devengo', v_mes) and l.cuenta = v_mo
+                               and l.proyecto_id = v_obra and l.co = 'C3-J46'), '-'));
+    -- c) «Así es»: des-casado, sin lo dicho, y aceptado por la primera hora. El devengo se pone al día solo.
+    perform pg_temp.c3_jornal_descasar(v_m);
+    perform pg_temp.c3_dice(v_m, 'quitar');
+    perform pg_temp.c3_asi_es(v_m, v_desde + 11, v_desde + 11);
+    perform pg_temp.c3_confirmar();
+    v_c := format('%s/%s/mes=%s+%s',
+                  coalesce((select l.monto::text from asiento_lineas l
+                             where l.asiento_id = pg_temp.c3_vivo('horas_devengo', v_mes) and l.cuenta = v_mo
+                               and l.proyecto_id = v_obra and l.co = 'C3-J46'), '-'),
+                  pg_temp.c3_ctl_devengo(v_mes), pg_temp.c3_mo(v_mes, v_obra, 'C3-J46'), pg_temp.c3_pago(v_mes, v_obra, 'C3-J46'));
+    v_obt := format('devengar=%s | no_es_de_la_cuadrilla=%s | asi_es=%s', v_a, v_b, v_c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT21' then v_obt := 'omitida: ' || sqlerrm;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
+  end;
+  execute 'reset role';
+  insert into _pruebas values (146, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 147. CON EL MES YA DEVENGADO, Y CON EL DEVENGO DESHECHO: EL CONTROL Y EL
+--      CIERRE. (a) El mes devengado con una hora (8 h × 30 = 240.00);
+--      DESPUÉS Edgar clasifica a mano el Zelle de esa persona, de esa semana:
+--      el control devengo lo dice en rojo (puede estar dos veces: 8 h) y el
+--      mes no se cierra (MX008, con las dos salidas); aceptado con «Así es»,
+--      el devengo se pone al día solo (esa hora sale), el control queda en
+--      verde y el mes se cierra. Antes: control en verde y mes cerrado con
+--      el costo dos veces. (b) La fila del cierre que lo cuenta (c9, si
+--      está): detiene. (c) El devengo que el puente DESHIZO (una nómina pagó
+--      todo lo que llevaba) y que vuelve a tener una hora aprobada (4 h),
+--      con el Zelle de esa semana clasificado a mano: el control ya NO manda
+--      a devengar (antes: «select fn_horas_devengar…», y devengar dejaba ese
+--      costo dos veces): dice el pago y las dos salidas; devengar frena; el
+--      mes no se cierra; con «No es de la cuadrilla» vuelve a pedir que se
+--      devengue (4 h, 120.00), como siempre.
+do $$
+declare
+  v_dueno  uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra   text := nullif(current_setting('mx3.obra', true), '');
+  v_desde  date := nullif(current_setting('mx3.desde_dev', true), '')::date;
+  v_mes    text := nullif(current_setting('mx3.mes_dev', true), '');
+  v_mo     text := fn_puente_cuenta_de('mano_obra');
+  v_k      uuid := '00000000-0000-4000-a000-00000c300147';
+  v_c9     boolean := to_regprocedure('public.fn_cierre_revisar(text)') is not null;
+  v_m      uuid;
+  v_x      text;
+  v_a      text;
+  v_b      text;
+  v_d      text := 'sin_c9';
+  v_e      text;
+  v_f      text;
+  v_g      text;
+  v_obt    text;
+  v_esp    text;
+  v_nom    text := '(C-F7) el pago clasificado a mano con el mes ya devengado, y con el devengo deshecho: el control devengo lo dice (ya no manda a devengar), el cierre lo cuenta y el mes no se cierra hasta que Edgar diga qué fue; con «Así es» o «No es de la cuadrilla» sigue como siempre';
+begin
+  v_esp := format('devengado=f/a_mano:8h/MX008/a_mano asi_es=sin_linea/t/cerrado | cierre=%s | deshecho=f/deshecho/a_mano:4h/MX008/a_mano/deshecho '
+                  'devengar=MX008/lo_explica no_es_de_la_cuadrilla=f/deshecho:4h:120.00',
+                  case when v_c9 then 'detiene/en_su_fila' else 'sin_c9' end);
+  if v_dueno is null or v_obra is null or v_desde is null or v_mes is null then
+    insert into _pruebas values (147, v_nom, v_esp, pg_temp.c3_sin_mes_devengo('falta dueño, obra o mes abierto'), null);
+    return;
+  end if;
+  if pg_temp.c3_jornal_falta() is not null then
+    insert into _pruebas values (147, v_nom, v_esp, pg_temp.c3_jornal_falta(), null);
+    return;
+  end if;
+  begin
+    -- a) El mes devengado; después, el Zelle clasificado a mano. Y la salida «Así es».
+    begin
+      perform pg_temp.c3_dv_abrir(true);
+      perform pg_temp.c3_jhora(-3511471, v_desde + 11, 8.0, 'C3-J47');
+      perform pg_temp.c3_devengar_dueno(v_mes);
+      v_m := pg_temp.c3_zelle(147, v_desde + 13, 217.31);
+      perform pg_temp.c3_a_mano(v_m);
+      v_a := pg_temp.c3_ctl_devengo(v_mes) || '/' || pg_temp.c3_cerrar_prueba(v_mes);
+      perform pg_temp.c3_jornal_descasar(v_m);
+      perform pg_temp.c3_asi_es(v_m, v_desde + 11, v_desde + 11);
+      perform pg_temp.c3_confirmar();
+      v_b := coalesce((select l.monto::text from asiento_lineas l
+                        where l.asiento_id = pg_temp.c3_vivo('horas_devengo', v_mes) and l.cuenta = v_mo
+                          and l.proyecto_id = v_obra and l.co = 'C3-J47'), 'sin_linea')
+             || '/' || pg_temp.c3_ctl_devengo(v_mes) || '/' || pg_temp.c3_cerrar_prueba(v_mes);
+      raise exception using errcode = 'MXT00';
+    exception
+      when sqlstate 'MXT00' then null;
+    end;
+    -- b) La fila del cierre que lo cuenta (c9, si está).
+    if v_c9 then
+      begin
+        perform pg_temp.c3_dv_abrir();
+        perform pg_temp.c3_jhora(-3511471, v_desde + 11, 8.0, 'C3-J47');
+        perform pg_temp.c3_devengar_dueno(v_mes);
+        v_m := pg_temp.c3_zelle(147, v_desde + 13, 217.31);
+        perform pg_temp.c3_a_mano(v_m);
+        v_d := pg_temp.c3_cierre_devengo(v_mes);
+        raise exception using errcode = 'MXT00';
+      exception
+        when sqlstate 'MXT00' then null;
+      end;
+    end if;
+    -- c) El devengo deshecho por el puente, una hora aprobada después y el Zelle de esa semana clasificado a mano.
+    begin
+      perform pg_temp.c3_dv_abrir(true);
+      perform pg_temp.c3_dv_deshecho(v_mes, v_desde, v_k, 'C3-J47', -3511471);
+      perform pg_temp.c3_jhora(-3511472, v_desde + 19, 4.0, 'C3-J47');
+      v_m := pg_temp.c3_zelle(1472, v_desde + 20, 110.00);
+      perform pg_temp.c3_a_mano(v_m);
+      v_e := pg_temp.c3_ctl_devengo(v_mes) || '/' || pg_temp.c3_cerrar_prueba(v_mes);
+      begin
+        v_x := pg_temp.c3_devengar_dueno(v_mes)->>'accion';
+        v_f := 'DEVENGA:' || v_x;
+      exception
+        when sqlstate 'MX008' then
+          execute 'reset role';
+          v_f := 'MX008/' || case when sqlerrm like 'El mes ' || v_mes || ' no se devenga todavía.%clasificado(s) a mano en la Bandeja%'
+                                                    || 'Zzjorn C3 PRUEBA, el ' || to_char(v_desde + 20, 'DD/MM/YYYY') || ' (asiento %; 4 h suyas). '
+                                                    || 'Son 4 h aprobadas%«Así es»%«No es de la cuadrilla»%'
+                                  then 'lo_explica' else 'NO_LO_EXPLICA: ' || left(sqlerrm, 200) end;
+      end;
+      perform pg_temp.c3_jornal_descasar(v_m);
+      perform pg_temp.c3_dice(v_m, 'no_cuadrilla');
+      perform pg_temp.c3_a_mano(v_m);
+      v_g := pg_temp.c3_ctl_devengo(v_mes);
+      raise exception using errcode = 'MXT00';
+    exception
+      when sqlstate 'MXT00' then null;
+    end;
+    v_obt := format('devengado=%s asi_es=%s | cierre=%s | deshecho=%s devengar=%s no_es_de_la_cuadrilla=%s', v_a, v_b, v_d, v_e, v_f, v_g);
+  exception
+    when sqlstate 'MXT21' then v_obt := 'omitida: ' || sqlerrm;
+    when sqlstate 'MXT22' then v_obt := 'omitida: ' || sqlerrm;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 90);
+  end;
+  execute 'reset role';
+  insert into _pruebas values (147, v_nom, v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 

@@ -4,7 +4,8 @@
 -- obras por las horas aprobadas, con su burden real; y los cargos de Gusto
 -- del banco se casan con lo que cada nómina dejó por pagar) · c15, la
 -- Fase 11.
--- 13-nov-2026 (y 14-nov: la Fase 11c, abajo). Se pega en el SQL Editor
+-- 13-nov-2026 (y 14-nov: la Fase 11c, abajo; y 9-dic-2026, C-F7: el texto
+-- de su aviso 80, abajo). Se pega en el SQL Editor
 -- DESPUÉS de c1, c2, c3, c4, c6 (el del 14-nov-2026 o posterior: su marca,
 -- 2026111401) y c10 (y de c7, s1, p1, c8, c9, c11, c12, c13 y c14 si se
 -- usan: la cadena de siempre). Idempotente: se puede volver a pegar entero
@@ -94,6 +95,27 @@
 --     movimientos recién llegados que nombran a Gusto solo en el memo, en
 --     las cinco puertas; y uno con un Augusto en el memo) de c15-pruebas.sql
 --     (69 filas).
+--
+-- C-F7 (9-dic-2026): EL AVISO 80 YA NO CONTRADICE A c3. Solo un texto de
+-- fn_nomina_control_filas; ninguna tabla, permiso ni función nuevos, y nada
+-- de lo guardado se toca. Del último mes terminado con nómina que tiene
+-- horas trabajadas y sin pagar, el aviso 80 decía «si quieres ese costo en
+-- su mes, devéngalo… no es un error». Pero si Edgar ya había devengado ese
+-- mes y el puente deshizo su devengo (una nómina pagó todo lo que llevaba,
+-- y después se aprobaron más horas o se anuló esa nómina), c3 pide
+-- devengarlo otra vez EN ROJO y el mes no se cierra sin eso (su control
+-- «devengo», desde el 14-nov). Ahora, en ese caso —un devengo alguna vez,
+-- ninguno vivo, su papel en c3 «no_aplica», y en lo que quedó sin pagar
+-- alguna hora que el devengo llevaría (con obra, de alguien con tarifa en
+-- Costos)—, el aviso dice lo mismo que c3: hay que devengarlo otra vez
+-- antes de cerrar, con la orden. En el mes que nunca se devengó, o si lo
+-- que quedó sin pagar no se puede devengar (horas sin obra o de quien no
+-- tiene tarifa: c3 no pide nada y el mes se cierra), sigue diciendo «si
+-- quieres». c15 no lleva marca de
+-- versión (quien necesita saber si está mira sus funciones): la fecha de
+-- este cambio queda aquí y en el comentario de la función. Su prueba: la 71
+-- de c15-pruebas.sql. Para producción, sin volver a pegar este archivo:
+-- docs/conta/arreglos/2026-12-09-ayudantes.sql.
 --
 -- Y LOS ARREGLOS DE LA VERIFICACIÓN DE LA FASE 11c (14-nov): DOS LECTURAS
 -- LIGERAS, PARA LA PORTADA Y PARA EL CIERRE. La portada de Contabilidad
@@ -6937,6 +6959,8 @@ declare
   v_tapa  boolean;
   v_n2    int;
   v_devn  text;
+  v_devd  boolean;
+  v_dvb   int := 0;
   v_cerr  boolean;
   v_x     text;
   c_sin   constant text := 'Hay nóminas en la base y para comprobar esto hace falta el código del teléfono: entra con él.';
@@ -7565,17 +7589,31 @@ begin
      order by a.numero desc limit 1;
     select coalesce(to_jsonb(p)->>'estado', 'abierto') <> 'abierto' into v_cerr from periodos p where p.periodo = v_mes;
   end if;
+  -- (9-dic-2026, C-F7) ¿ESE MES LO DEVENGÓ EDGAR Y SU DEVENGO LO DESHIZO EL PUENTE? (un devengo alguna vez, ninguno vivo, y su
+  -- papel en c3 «no_aplica»: lo mismo que mira el control «devengo» de c3). Entonces devengarlo otra vez no es «si quieres»:
+  -- c3 lo pide en rojo y el mes no se cierra sin eso. Este aviso decía del mismo mes «si quieres… no es un error», y se
+  -- contradecían. Quien no lee los papeles de los puentes (no es el dueño) ve el texto de siempre.
+  v_devd := v_mes is not null and v_devn is null and not coalesce(v_cerr, false)
+            and exists (select 1 from asientos a
+                         where a.origen_tabla = 'horas_devengo' and a.origen_id = v_mes and a.camino not in ('reverso', 'reverso_automatico'))
+            and exists (select 1 from puente_documentos d
+                         where d.tabla = 'horas_devengo' and d.documento_id = v_mes and d.estado = 'no_aplica');
   if v_mes is not null and v_vp then
     select count(distinct q.usuario_id), coalesce(sum(q.horas), 0),
            format('%s h de %s persona(s)%s', fn_nomina_h(coalesce(sum(q.horas), 0)), count(distinct q.usuario_id),
                   case when sum(q.estandar) is null then ''
                        else format(', unos %s a su tarifa estándar', fn_nomina_usd(sum(q.estandar))) end
                   || case when count(*) filter (where q.estandar is null) > 0
-                          then ' (parte, de quien no tiene tarifa estándar en Costos: esas no se pueden devengar)' else '' end)
-      into v_n, v_s, v_txt from fn_nomina_cola(v_mes) q;
+                          then ' (parte, de quien no tiene tarifa estándar en Costos: esas no se pueden devengar)' else '' end),
+           count(*) filter (where q.proyecto_id is not null and q.estandar is not null)
+      into v_n, v_s, v_txt, v_dvb from fn_nomina_cola(v_mes) q;
   else
     v_n := 0; v_s := 0; v_txt := null;
   end if;
+  -- (9-dic-2026, C-F7) «Hay que devengarlo otra vez» solo si en esa cola queda algo que el devengo llevaría: una hora con obra,
+  -- de alguien con tarifa en Costos. Con el resto (horas sin obra, o de quien no tiene tarifa) c3 no pide nada y el mes se
+  -- cierra: el aviso no puede decir «el mes no se cierra sin eso».
+  v_devd := v_devd and coalesce(v_dvb, 0) > 0;
   orden := 80; control := 'lo trabajado en el mes y todavía no pagado por ninguna nómina'; nivel := 'aviso';
   ok := (v_s = 0 or v_devn is not null or coalesce(v_cerr, false)) and (v_vp or v_mes is null);
   detalle := case when v_mes is null then 'Todavía no hay un mes terminado con nómina.'
@@ -7590,12 +7628,20 @@ begin
                     then format('En %s quedaron %s trabajadas y sin pagar al terminar el mes, y %s se cerró sin devengarlas: su costo entra '
                                 'con la nómina que las paga, en el mes siguiente. No es un error: es el desfase de siempre entre lo '
                                 'trabajado y lo pagado; al cierre del año el CPA decide si lo ajusta.', v_mes, v_txt, v_mes)
+                  when v_devd
+                    then format('En %s quedaron %s trabajadas y sin pagar al terminar el mes, y el devengo que ese mes tenía se deshizo: '
+                                'hay que devengarlo otra vez antes de cerrarlo (select fn_horas_devengar(%L);), y el mes no se cierra sin '
+                                'eso. Es lo mismo que pide el control de los puentes («devengo»). Si al devengar la app pregunta por un '
+                                'pago clasificado a mano en la Bandeja, contesta eso primero.', v_mes, v_txt, v_mes)
                   else format('En %s quedaron %s trabajadas y sin pagar al terminar el mes: sin devengo, su costo entra con la nómina que las '
                               'paga, en el mes siguiente. Si quieres ese costo en su mes, devéngalo antes de cerrarlo: select '
                               'fn_horas_devengar(%L); (lleva lo trabajado y todavía no pagado, a su tarifa estándar, y se deshace solo el día '
                               '1). No es un error: es el desfase de siempre entre lo trabajado y lo pagado; al cierre del año el CPA decide '
                               'si lo ajusta.', v_mes, v_txt, v_mes) end;
-  corto := case when v_mes is not null and v_vp and v_s <> 0 and v_devn is null and not coalesce(v_cerr, false)
+  corto := case when v_mes is not null and v_vp and v_s <> 0 and v_devd
+                then format('En %s quedaron %s h trabajadas y sin pagar al terminar el mes, y su devengo se deshizo: devéngalo otra vez '
+                            'antes de cerrarlo.', v_mes, fn_nomina_h(v_s))
+                when v_mes is not null and v_vp and v_s <> 0 and v_devn is null and not coalesce(v_cerr, false)
                 then format('En %s quedaron %s h trabajadas y sin pagar al terminar el mes, sin devengar: su costo entra con la nómina que '
                             'las pague.', v_mes, fn_nomina_h(v_s)) end;
   if v_tapa and orden = any (c_dinero) then ok := false; detalle := c_sin; corto := c_sin; end if;
@@ -7708,7 +7754,7 @@ begin
 end $$;
 revoke execute on function public.fn_nomina_control_filas(boolean) from public, anon, service_role;
 grant  execute on function public.fn_nomina_control_filas(boolean) to authenticated;
-comment on function public.fn_nomina_control_filas(boolean) is 'c15: las filas del control de la nómina (las de fn_nomina_control: orden, control, nivel, ok, detalle, corto). Con p_solo_cuadres en verdadero, SOLO LOS CUADRES (10, 15, 20, 25 y 90: lo que detiene el cierre), sin calcular los 14 avisos: lo que pide la portada (c16) para decir si la nómina cuadra con el libro. Con falso (de fábrica), las 19: es lo que devuelve fn_nomina_control. Lo que mira el dinero de una nómina pide el código del teléfono (sin él lo dice y no se da por bueno). A quien no es el dueño, nada.';
+comment on function public.fn_nomina_control_filas(boolean) is 'c15: las filas del control de la nómina (las de fn_nomina_control: orden, control, nivel, ok, detalle, corto). Con p_solo_cuadres en verdadero, SOLO LOS CUADRES (10, 15, 20, 25 y 90: lo que detiene el cierre), sin calcular los 14 avisos: lo que pide la portada (c16) para decir si la nómina cuadra con el libro. Con falso (de fábrica), las 19: es lo que devuelve fn_nomina_control. Lo que mira el dinero de una nómina pide el código del teléfono (sin él lo dice y no se da por bueno). A quien no es el dueño, nada. (9-dic-2026, C-F7: el aviso 80, si el devengo que ese mes tenía se deshizo, dice que hay que devengarlo otra vez antes de cerrar, como lo pide c3.)';
 
 -- EL CONTROL, como siempre: todas sus filas.
 create or replace function public.fn_nomina_control()

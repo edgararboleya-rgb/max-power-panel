@@ -6,7 +6,7 @@
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c15-nomina.sql (y,
 -- si el c9-cierre.sql que tienes nombra las filas 180 a 183 en su cabecera,
 -- después de volver a pegarlo), pegar este archivo entero → Run. Sale la
--- tabla _pruebas: 70 filas, todas con ok = true (las que salen «omitida»
+-- tabla _pruebas: 71 filas, todas con ok = true (las que salen «omitida»
 -- dicen por qué y no son un fallo; una fila 99 solo sale si algo de este
 -- archivo falló). Si el editor se cansa antes del final, la corrida sigue en
 -- el servidor y se lee después en pruebas.c15_resultado (ver el final).
@@ -262,6 +262,14 @@
 --    nómina; al equipo, nada; anon y service_role no las ejecutan; y el
 --    aviso 35 y la fila 180 del cierre ya no arman la propuesta de cada
 --    cargo para contarlos.
+-- C-F7 (9-dic-2026; con el c15 de antes, la 71 FALLA: el aviso decía «si
+-- quieres» del mes que c3 pide devengar en rojo):
+-- 71 el aviso 80 ya no contradice a c3: del mes que Edgar devengó y cuyo
+--    devengo deshizo el puente (la nómina pagó todo lo que llevaba) y que
+--    vuelve a tener horas aprobadas y sin pagar, dice que hay que devengarlo
+--    otra vez antes de cerrar, con la orden (lo mismo que el control
+--    «devengo» de c3, en rojo); devengado otra vez, verde; y del mes que
+--    nunca se devengó sigue diciendo «si quieres».
 -- Y el cierre de la suite:
 -- 50 con una nómina posteada, sus cargos casados, la cuota, un bono anulado,
 --    una declaración y un lote, NINGÚN control de c2, c3, c4, c6, c8, c9,
@@ -5705,6 +5713,99 @@ begin
   perform pg_temp.c15_ser('editor');
   insert into _pruebas values (70, 'las dos lecturas ligeras de la nómina (los arreglos de la verificación de la Fase 11c), para la portada y el cierre: los movimientos de Gusto que esperan SIN armar su propuesta son los mismos que los de la lista entera de los cargos, uno por uno (recién llegados, casados y des-casados después en la Bandeja); el control SOLO con sus cuadres da las mismas cinco filas que el control entero, también en rojo; sin el código del teléfono se ve lo del banco y nada de lo que lleva dinero de una nómina (los cuadres lo dicen y no se dan por buenos); al equipo, nada; anon y service_role no las ejecutan; y el aviso 35 y la fila 180 del cierre ya no arman la propuesta de cada cargo para contarlos',
     v_esp, v_obt, v_obt is not distinct from v_esp);
+end $$;
+
+-- 71. (C-F7, 9-dic) EL AVISO 80 YA NO CONTRADICE A c3. (a) El mes que NUNCA
+--     se devengó, con su nómina posteada y 6 h de ZZ Ayudante Uno aprobadas
+--     después del período de pago: terminado el mes, el aviso 80 (rojo)
+--     dice «si quieres ese costo en su mes, devéngalo», como siempre. (b) El
+--     mes que Edgar DEVENGÓ y cuyo devengo deshizo el puente (la nómina pagó
+--     todo lo que llevaba: c15 lo pone al día al postear y se queda sin
+--     horas), y que después tiene esas 6 h aprobadas y sin pagar: el control
+--     «devengo» de c3 lo pide en rojo, y el aviso 80 dice LO MISMO (hay que
+--     devengarlo otra vez antes de cerrarlo, con la orden; ya no «si
+--     quieres… no es un error»), también en su texto corto. (c) Devengado
+--     otra vez: el aviso, verde («el mes está devengado»), y c3 también.
+--     (b0, de la revisión) Con el devengo deshecho, si lo único que queda sin
+--     pagar son horas SIN OBRA (el devengo no las lleva), c3 no pide nada y
+--     el aviso no dice «hay que devengarlo… el mes no se cierra sin eso».
+do $$
+declare
+  v_obt text; v_c uuid; r jsonb; v_m text := pg_temp.c15('mes'); v_m2 text := pg_temp.c15('mes2'); v_d2 date;
+  a text; b text; b0 text; c text; v_80 text; v_80c text; v_80ok boolean; v_dev boolean; v_pap text;
+  v_nom text := '(C-F7) el aviso 80 ya no contradice a c3: del mes cuyo devengo deshizo el puente y que vuelve a tener horas sin pagar dice que hay que devengarlo otra vez antes de cerrar (como el control «devengo» de c3, en rojo), no «si quieres»; devengado otra vez, verde; del mes que nunca se devengó sigue diciendo «si quieres»';
+  v_esp text := 'nunca devengado: rojo, «si quieres» | devengado y deshecho, con 2 h sin obra después: c3 verde; el aviso 80 no dice '
+                'que haya que devengarlo | devengado y deshecho (no_aplica), con 6 h después: c3 lo pide en rojo; el aviso 80: '
+                'rojo, dice que hay que devengarlo otra vez y que el mes no se cierra sin eso, con la orden, sin «si quieres»; el corto '
+                'también | devengado otra vez: el aviso 80 verde y dice que está devengado; c3 verde';
+begin
+  if pg_temp.c15_omitir(71, v_nom, v_esp) then return; end if;
+  if not pg_temp.c15_c3_11b() or v_m2 is null then
+    insert into _pruebas values (71, v_nom, v_esp, 'omitida: ' || case when v_m2 is null then 'el mes siguiente al de las pruebas no existe o no está abierto'
+        else 'el c3-puentes.sql de esta base es anterior a la Fase 11b (no devenga un mes con nómina): vuelve a pegar c3-puentes.sql' end, null);
+    return;
+  end if;
+  select q.desde into v_d2 from periodos q where q.periodo = v_m2;
+  begin
+    -- a) el mes que nunca se devengó
+    begin
+      v_c := pg_temp.c15_lista();
+      r := pg_temp.c15_postear(v_c);
+      perform pg_temp.c15_hora(41, 'p1', pg_temp.c15_d(20), 'c15-prueba-b', 6);
+      perform pg_temp.c15_fingir_hoy(v_d2 + 6);
+      select k.detalle, k.ok into v_80, v_80ok from fn_nomina_control() k where k.orden = 80;
+      a := format('nunca devengado: %s, %s', case when v_80ok then 'verde' else 'rojo' end,
+                  case when v_80 like 'En ' || v_m || ' quedaron %Si quieres ese costo en su mes, devéngalo antes de cerrarlo: select fn_horas_devengar(''' || v_m || ''');%No es un error%'
+                       then '«si quieres»' else 'DICE: ' || left(coalesce(v_80, '-'), 200) end);
+      raise exception using errcode = 'MXT00';
+    exception
+      when sqlstate 'MXT00' then null;
+    end;
+    -- b) devengado, deshecho por el puente al postear la nómina que lo paga todo, y 6 h aprobadas después
+    v_c := pg_temp.c15_lista();
+    perform fn_horas_devengar(v_m);
+    r := pg_temp.c15_postear(v_c);
+    select coalesce((select d.estado from puente_documentos d where d.tabla = 'horas_devengo' and d.documento_id = v_m), 'sin_papel')
+      into v_pap;
+    -- b0) lo único que queda sin pagar no se puede devengar (2 h sin obra): c3 no pide nada, y el aviso tampoco
+    perform pg_temp.c15_hora(42, 'p1', pg_temp.c15_d(20), null, 2);
+    perform pg_temp.c15_fingir_hoy(v_d2 + 6);
+    select k.ok into v_dev from fn_puentes_verificar() k where k.control = 'devengo';
+    select k.detalle into v_80 from fn_nomina_control() k where k.orden = 80;
+    b0 := format('devengado y deshecho, con 2 h sin obra después: c3 %s; el aviso 80 %s', case when v_dev then 'verde' else 'rojo' end,
+                 case when v_80 like 'En ' || v_m || ' quedaron %' and v_80 not like '%hay que devengarlo otra vez%'
+                           and v_80 not like '%el mes no se cierra sin eso%'
+                      then 'no dice que haya que devengarlo' else 'DICE: ' || left(coalesce(v_80, '-'), 300) end);
+    perform pg_temp.c15_hora(41, 'p1', pg_temp.c15_d(20), 'c15-prueba-b', 6);
+    select k.ok into v_dev from fn_puentes_verificar() k where k.control = 'devengo';
+    select k.detalle, k.corto, k.ok into v_80, v_80c, v_80ok from fn_nomina_control() k where k.orden = 80;
+    b := format('devengado y deshecho (%s), con 6 h después: c3 %s; el aviso 80: %s, %s; el corto %s', v_pap,
+                case when v_dev is false
+                          and exists (select 1 from fn_puentes_verificar() k
+                                       cross join lateral jsonb_array_elements_text(k.detalle->'fallan') f(v)
+                                       where k.control = 'devengo' and f.v like 'el devengo de ' || v_m || ' se deshizo porque %fn_horas_devengar(''' || v_m || ''')%')
+                     then 'lo pide en rojo' else 'NO lo pide' end,
+                case when v_80ok then 'verde' else 'rojo' end,
+                case when v_80 like 'En ' || v_m || ' quedaron %y el devengo que ese mes tenía se deshizo: hay que devengarlo otra vez antes de cerrarlo (select fn_horas_devengar(''' || v_m || ''');), y el mes no se cierra sin eso.%'
+                          and v_80 not like '%Si quieres%' and v_80 not like '%No es un error%'
+                     then 'dice que hay que devengarlo otra vez y que el mes no se cierra sin eso, con la orden, sin «si quieres»'
+                     else 'DICE: ' || left(coalesce(v_80, '-'), 300) end,
+                case when v_80c like 'En ' || v_m || ' quedaron %y su devengo se deshizo: devéngalo otra vez antes de cerrarlo.' then 'también'
+                     else 'DICE: ' || left(coalesce(v_80c, '-'), 200) end);
+    -- c) devengado otra vez
+    perform fn_horas_devengar(v_m);
+    select k.ok into v_dev from fn_puentes_verificar() k where k.control = 'devengo';
+    select k.detalle, k.ok into v_80, v_80ok from fn_nomina_control() k where k.orden = 80;
+    c := format('devengado otra vez: el aviso 80 %s y %s; c3 %s', case when v_80ok then 'verde' else 'rojo' end,
+                case when v_80 like 'En ' || v_m || ' quedaron %el mes está devengado (asiento %' then 'dice que está devengado' else 'DICE: ' || left(coalesce(v_80, '-'), 200) end,
+                case when v_dev then 'verde' else 'rojo' end);
+    v_obt := format('%s | %s | %s | %s', a, b0, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' | ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (71, v_nom, v_esp, v_obt, v_obt is not distinct from v_esp);
 end $$;
 
 -- =====================================================================

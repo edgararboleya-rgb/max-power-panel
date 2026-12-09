@@ -84,7 +84,7 @@
 -- delante del psql de abajo.
 --
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c10-costo-obra.sql,
--- pegar este archivo entero → Run. Sale la tabla _pruebas: 82 filas, todas
+-- pegar este archivo entero → Run. Sale la tabla _pruebas: 84 filas, todas
 -- con ok = true (las que salen «omitida» dicen por qué y no son un fallo).
 -- Si el editor se cansa antes del final, la corrida sigue en el servidor y
 -- se lee después en pruebas.c10_resultado (ver el final).
@@ -312,8 +312,8 @@
 --    después —«despues_de»—: muchos pagos viejos que preguntan ya no tapan
 --    al que entra) y registra EN NOMBRE DE ALGUIEN (desde el SQL Editor sin
 --    sesión, ni la rutina ni lo que se dice de un pago: 42501, y nada cambia);
--- 82 nada queda, otra vez (lo de la 58, después de las pruebas 65 a 81 y
---    de la 83).
+-- 82 nada queda, otra vez (lo de la 58, después de las pruebas 65 a 81, de
+--    la 83 y de la 84).
 -- EL CANDADO DEL PRESTAMISTA (C-F28, 9-dic-2026; c10 no cambia: pide el c6
 -- de la marca 2026120901, y con uno anterior sale en rojo):
 -- 83 un pago «a la cuadrilla» que el banco dice que va a un prestamista NO
@@ -326,6 +326,18 @@
 --    la prueba: vale con c17 pegada y sin ella). Lo que no frena entra como
 --    siempre; y si quien llama es la Bandeja nueva (fn_bandeja_hacer, la de
 --    public; aquí de mentira), que ya lo frenó con su porqué, entra.
+-- EL NOMBRE DE PILA (C-F8, 9-dic-2026; pide la marca 2026120901 de c10: con
+-- el de antes, la 84 falla —el pago a la otra persona entra solo—, y la 1 y
+-- la 66, que se pusieron al día, también):
+-- 84 con solo el nombre de pila un pago no entra solo: a quien la base dio de
+--    alta sola con un nombre de UNA palabra («Zzana»), el Zelle a otra
+--    persona que se llama parecido («ZZANA OTRA») se propone (su tarjeta) y
+--    pregunta (solo_nombre); la rutina no lo registra y lo dice en llano;
+--    con su nombre y apellido puestos por Edgar en Personas, el de la otra
+--    persona deja de reconocerse y el suyo entra solo; a quien se reconoce
+--    sola por nombre y apellido no le cambia nada. (La 66, su último tramo:
+--    con dos destinatarios salen los dos frenos, nombre_ambiguo y
+--    solo_nombre.)
 -- C-F20 (9-dic-2026): la 31, la 49 y la 53 ya no dependen del día en que
 -- se corren. Dejan a propósito un pago a la cuadrilla esperando en la
 -- Bandeja, y el control 85 (un aviso de la v5, posterior a ellas) lo pone en
@@ -1053,7 +1065,7 @@ do $$
 declare
   v_obt text; v_pre text; v_tab int; v_vis int; v_fn int; v_fn2 int; v_sin text; v_cfg text;
   v_esp text := 'nada falta | 6 tablas | 7 vistas | 48 funciones (48 nombres) | sin comentario c10: ninguno | '
-                'configuración: 1 fila, id 1, cuenta del jornal que sirve | marca 2026111501';
+                'configuración: 1 fila, id 1, cuenta del jornal que sirve | marca 2026120901';
 begin
   begin
     perform pg_temp.c10_ser('editor');
@@ -5544,7 +5556,9 @@ begin
     v_r := pg_temp.c10_rutina('{"segundos": 0}'::jsonb);
     m2 := pg_temp.c10_cargo('c10-t66-2', pg_temp.c10_ds(), 210.00, 'Zelle payment to ZZANA BETA C10 PRUEBA 9662');
     -- (i) ya dada de alta sola, llega un pago a otro con su nombre: los dos preguntan
-    h := format('los dos %s y %s', case when pg_temp.c10_solo(m1) = 'pregunta [nombre_ambiguo]' and pg_temp.c10_solo(m2) = 'pregunta [nombre_ambiguo]'
+    -- (C-F8, 9-dic-2026: su nombre es una sola palabra, y eso también frena —solo_nombre, la prueba 84—: salen los dos frenos)
+    h := format('los dos %s y %s', case when pg_temp.c10_solo(m1) = 'pregunta [nombre_ambiguo,solo_nombre]'
+                                             and pg_temp.c10_solo(m2) = 'pregunta [nombre_ambiguo,solo_nombre]'
                                         then 'preguntan (su nombre casa con dos personas)' else pg_temp.c10_solo(m1) || ' / ' || pg_temp.c10_solo(m2) end,
                 case when pg_temp.c10_registrados(pg_temp.c10_rutina(), array[m1, m2]) = '0'
                           and (select count(*) from movimientos_banco m where m.id in (m1, m2) and m.estado = 'pendiente') = 2
@@ -7300,8 +7314,88 @@ begin
   insert into _pruebas values (83, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
+-- 84. (C-F8, 9-dic) CON SOLO EL NOMBRE DE PILA, UN PAGO NO ENTRA SOLO. Una
+--     persona de la cuadrilla con UN solo nombre en la app («Zzana»), dada
+--     de alta sola: el banco trae un Zelle a OTRA persona que se llama
+--     parecido («ZZANA OTRA»), por lo que valen sus horas de esa semana.
+--     Con el c10 de antes (marca 2026111501) entraba solo como pago de sus
+--     horas. Desde la 2026120901:
+--       a. se reconoce y se PROPONE (su tarjeta, que se puede aceptar), pero
+--          pregunta: «solo_nombre»;
+--       b. la rutina no lo registra y dice por qué, en llano: ni asiento, ni
+--          reparto, ni horas aprobadas;
+--       c. cuando Edgar pone su nombre y apellido en Costo por obra →
+--          Personas, el pago a la otra persona deja de reconocerse y el
+--          suyo entra solo;
+--       d. a quien la base reconoce sola por nombre y apellido no le cambia
+--          nada (otra persona de prueba, con su nombre de tres palabras:
+--          entra solo).
+do $$
+declare
+  v_nom text := '(C-F8) con solo el nombre de pila, un pago no entra solo: a quien la base dio de alta sola con un nombre de una palabra, el Zelle a otra persona que se llama parecido se propone (su tarjeta) y pregunta, no se registra y lo dice en llano; con su nombre y apellido puestos por Edgar en Personas, el de la otra persona ya no se reconoce y el suyo entra solo; a quien se reconoce sola por nombre y apellido no le cambia nada';
+  v_esp text := 'el pago a «ZZANA OTRA»: pregunta [solo_nombre], y su tarjeta se puede aceptar | la rutina: no lo registra y lo dice; nada '
+                'cambia | con nombre y apellido en Personas: el de la otra persona, no reconocido; el suyo: entra solo | por nombre y '
+                'apellido, sola: entra solo';
+  v_obt text; a text; b text; c text; d text;
+  m1 uuid; m2 uuid; m3 uuid; v_r jsonb; v_j jsonb; v_n0 bigint;
+begin
+  if pg_temp.c10_omitir(84, v_nom, v_esp) then return; end if;
+  if pg_temp.c10_omitir_ds(84, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c10_sembrar();
+    -- (p1, con un solo nombre en la app)
+    update perfiles set nombre = 'Zzana' where id = pg_temp.c10('p1')::uuid;
+    perform pg_temp.c10_hora(1, 'p1', pg_temp.c10_w1(0), 'c10-prueba-a', 8);
+    perform pg_temp.c10_hora(2, 'p2', pg_temp.c10_w1(1), 'c10-prueba-b', 6);
+    perform pg_temp.c10_aparcar();
+    m1 := pg_temp.c10_cargo('c10-t84-1', pg_temp.c10_ds(), 200.00, 'Zelle payment to ZZANA OTRA C10 PRUEBA 9841');
+    m3 := pg_temp.c10_cargo('c10-t84-3', pg_temp.c10_ds(), 144.00, 'Zelle payment to ZZBETO C10 PRUEBA 9843');
+    -- (el alta sola de las dos, sin registrar todavía)
+    perform pg_temp.c10_rutina('{"segundos": 0}'::jsonb);
+    select count(*) into v_n0 from asientos;
+    v_j := pg_temp.c10_propuesta(m1);
+    a := format('el pago a «ZZANA OTRA»: %s, y su tarjeta %s', pg_temp.c10_solo(m1),
+                case when (v_j->>'reconocido')::boolean and (v_j->>'puede_aplicar')::boolean
+                          and v_j->'persona'->>'usuario_id' = pg_temp.c10('p1') and v_j->'persona'->>'alta' = 'sola'
+                     then 'se puede aceptar' else 'NO: ' || left(v_j::text, 200) end);
+    -- b. la rutina
+    v_r := pg_temp.c10_rutina();
+    b := format('la rutina: %s; %s',
+                case when pg_temp.c10_registrados(v_r, array[m1]) = '0'
+                          and exists (select 1 from jsonb_array_elements(v_r->'no_entraron') x
+                                       where x->>'movimiento_id' = m1::text
+                                         and x->>'por_que' like 'La app conoce a Zzana solo por su nombre («ZZANA»), y el banco puede traer un pago a otra persona que se llame igual: mira que este pago sea suyo y acéptalo tú con «Así es». Para que sus pagos entren solos, pon en Costo por obra → Personas su nombre y apellido, como los escribe el banco.%')
+                     then 'no lo registra y lo dice' else 'MAL: ' || left(v_r::text, 400) end,
+                case when (select m.estado from movimientos_banco m where m.id = m1) = 'pendiente'
+                          and not exists (select 1 from horas h where h.id = -1010000001 and h.aprobado_el is not null)
+                          and not exists (select 1 from jornal_repartos r where r.movimiento_id = m1)
+                          and not exists (select 1 from asiento_lineas l join asientos x on x.id = l.asiento_id
+                                           where x.origen_tabla = 'movimientos_banco' and x.origen_id = m1::text)
+                     then 'nada cambia' else 'ALGO cambió' end);
+    -- d. (antes de c: lo registró la misma corrida) quien se reconoce sola por nombre y apellido
+    d := 'por nombre y apellido, sola: '
+         || case when pg_temp.c10_registrados(v_r, array[m3]) like '1:%'
+                      and exists (select 1 from jornal_personas j where j.usuario_id = pg_temp.c10('p2')::uuid and j.alta = 'sola')
+                 then 'entra solo' else 'NO entra: ' || pg_temp.c10_solo(m3) end;
+    -- c. Edgar pone su nombre y apellido en Costo por obra → Personas
+    perform pg_temp.c10_alta('p1', '\mZZANA C10 PRUEBA\M');
+    m2 := pg_temp.c10_cargo('c10-t84-2', pg_temp.c10_ds(), 208.00, 'Zelle payment to ZZANA C10 PRUEBA 9842');
+    v_r := pg_temp.c10_rutina();
+    c := format('con nombre y apellido en Personas: el de la otra persona, %s; el suyo: %s', pg_temp.c10_solo(m1),
+                case when pg_temp.c10_registrados(v_r, array[m2]) like '1:%' then 'entra solo'
+                     else 'NO entra: ' || pg_temp.c10_solo(m2) || ' ' || left((v_r->'no_entraron')::text, 500) end);
+    v_obt := format('%s | %s | %s | %s', a, b, c, d);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c10_ser('editor');
+  insert into _pruebas values (84, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
 -- 82. Nada queda, otra vez: después de las pruebas de la cuadrilla sola (65
---     a 81) y de la del candado del prestamista (83), lo que c10 toca está como antes de la primera prueba (lo mismo
+--     a 81), de la del candado del prestamista (83) y de la del nombre de pila (84), lo que c10 toca está como antes de la primera prueba (lo mismo
 --     que mira la 58, que corre antes que ellas): ni una persona dada de
 --     alta sola, ni un pago con algo dicho, ni un reparto, ni lo automático
 --     apagado, ni la marca de la nómina cambiada.

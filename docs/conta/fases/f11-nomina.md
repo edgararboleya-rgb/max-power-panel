@@ -279,7 +279,7 @@ v305).
   - Con c3 en rojo por un mes así, el aviso 80 de c15 dice del mismo mes
     «si quieres ese costo en su mes, devéngalo… no es un error». La orden
     es la misma; choca el «si quieres». Se arregla con el próximo pegado
-    de c15.
+    de c15. **Hecho el 9-dic (C-F7), abajo.**
   - Si la marca de la nómina (c15) no contesta o no está, c3 toma el
     journal de c15 como uno que no dice qué pagó y ese mes deshecho se
     cierra callado. Hace falta romper c15 (se arregla volviéndolo a
@@ -290,13 +290,113 @@ v305).
     repartido como jornal en Costo por obra) c3 no las ve pagadas: con el
     devengo deshecho, ahora pide devengarlas, y hacerlo dejaría el costo
     dos veces en el mes. La regla de siempre: el Zelle de una persona por
-    sus horas se reparte como jornal.
+    sus horas se reparte como jornal. **Hecho el 9-dic (C-F7), abajo.**
   - Con tres meses así a la vez, el mensaje de «Cerrar» (400 letras por
     fila) corta la orden del segundo mes; la fila del cierre (700) las trae
     enteras. Ya pasaba.
   - El tramo «b» de la 137 tiene el libro tomado durante una revisión
     entera del cierre: con un libro de un año, unos 3 s. Cabe en la regla
     de unos 5 s, pero crece con el libro.
+
+## C-F7 (9-dic): el pago de un ayudante clasificado a mano y el devengo
+Cierra los dos puntos de arriba. Cambian `c3-puentes.sql` (marca 2026120901;
+`c3-pruebas.sql`, 147 filas) y un texto de `c15-nomina.sql` (`c15-pruebas.sql`,
+71 filas). Ninguna tabla, trigger, permiso ni función nuevos; ningún asiento
+ni dato se toca. Para producción: `docs/conta/arreglos/2026-12-09-ayudantes.sql`
+(lleva también lo de C-F8: `f09-costo-por-obra.md`).
+- **Qué pasaba.** El Zelle de un ayudante que Edgar no acepta con «Así es»
+  (el jornal: repartido por sus horas) sino que clasifica a mano («Otra
+  cosa… → un costo») no dice qué horas pagó, y c3 no lo veía. Reproducido en
+  el banco antes de tocar nada (las pruebas 146 y 147 con el c3 de antes):
+  devengar ese mes metía esas horas otra vez (360.00 de devengo con el pago
+  de 217.31 ya en el mes); con el mes ya devengado, clasificar el pago a mano
+  no decía nada y el mes se cerraba así; y con el devengo deshecho por el
+  puente, el control «devengo» mandaba devengarlas.
+- **Lo que se decidió: frenar y explicar, no adivinar.** La otra salida era
+  dar por pagadas las horas de esa persona en la semana del pago y no
+  devengarlas. No se hizo: un pago clasificado a mano puede ser un reembolso
+  o un bono, y sacar horas del devengo por una suposición pone en el libro un
+  número que nadie dijo. Así no se escribe nada hasta que Edgar contesta, y
+  las dos respuestas van por puertas que ya existían.
+- **Qué cambia en c3.**
+  - `fn_puente_devengo_corte` dice además qué reportes de horas PUEDEN estar
+    pagados por un pago clasificado a mano (`a_mano`): los de una persona con
+    un pago suyo ya resuelto en el banco por otro camino, sin reparto
+    aplicado, con algo cargado a un costo o un gasto, su asiento vivo y
+    fechado hasta el fin del mes, cuando el reporte cae en la semana de ese
+    pago o en la anterior (la regla del aviso 70 de c10). De quién es el
+    pago: el patrón de una persona activa de Costo por obra → Personas
+    contra la descripción del banco, o lo que Edgar dijo de un cheque. Del
+    pago mira el signo, nunca la cifra. El pago del que Edgar dijo «No es de
+    la cuadrilla» no cuenta.
+  - `fn_puente_devengo_plan`, en un mes ABIERTO, si alguna hora que entraría
+    está así, no postea: `pendiente: pago_a_mano`. `fn_horas_devengar` lo
+    dice (MX008) y no devenga; si ya había un devengo, se queda como estaba.
+  - El control «devengo» (`fn_puentes_verificar`) lo dice en rojo, con el
+    devengo vivo y con el devengo deshecho (ya no manda devengar), y la fila
+    «puentes: devengo» del cierre detiene. La guarda del cierre
+    (`fn_puente_periodos_devengo`) no deja cerrar el mes así.
+- **Cómo lo resuelve Edgar** (lo dice cada mensaje): des-casa ese pago en la
+  Bandeja y, si era su pago por horas, lo acepta con «Así es» (queda
+  repartido, y esas horas ya no se devengan; si el mes estaba devengado, el
+  devengo se pone al día solo); si era otra cosa, dice «No es de la
+  cuadrilla» en su tarjeta y lo clasifica otra vez (y esas horas se devengan
+  como cualquier hora sin pagar).
+- **Lo que no cambia.** El mes que Edgar nunca devengó (nada salta: el
+  devengo es opcional; en producción, el 9-dic, no hay ningún devengo). Un
+  mes cerrado. Sin c10 o sin c6, todo como antes.
+- **El aviso 80 de c15.** Del mes que Edgar devengó y cuyo devengo deshizo el
+  puente (un devengo alguna vez, ninguno vivo, su papel «no_aplica») y al que
+  le queda sin pagar alguna hora que el devengo llevaría (con obra, de
+  alguien con tarifa en Costos), ahora dice lo mismo que c3: hay que
+  devengarlo otra vez antes de cerrarlo, con la orden. Del mes que nunca se
+  devengó sigue diciendo «si quieres»; también si lo que quedó sin pagar no
+  se puede devengar (horas sin obra, o de quien no tiene tarifa): ahí c3 no
+  pide nada y el mes se cierra. c15 no
+  lleva marca de versión: la fecha queda en su cabecera y en el comentario
+  de `fn_nomina_control_filas`.
+- **Pruebas.** c3: la 146 (devengar frena y lo explica; con «No es de la
+  cuadrilla» devenga; con «Así es» aparta esas horas) y la 147 (con el mes
+  devengado y con el devengo deshecho: el control, la fila del cierre y el
+  cierre); la 134 se puso al día (el corte mira el signo de un pago, no su
+  cifra). c15: la 71 (el aviso 80 en los cuatro casos). Con las capas de antes
+  fallan la 146, la 147 y la 71.
+- **Lo que queda dicho y no hecho.**
+  - Solo se reconoce el pago de quien está dado de alta (activo) en Costo
+    por obra → Personas, o el cheque del que Edgar dijo de quién es. El Zelle
+    clasificado a mano de alguien que no está ahí no frena nada: c3 no
+    adivina por el nombre.
+  - **Tampoco frena el pago de alguien DADO DE BAJA en Personas** (o a quien
+    la app no pudo dar de alta: nombre corto, común o repetido). Medido en la
+    revisión: 8 h aprobadas, su Zelle clasificado a mano a 5200 y después la
+    baja → `fn_horas_devengar` devenga 240.00, el control sale en verde y el
+    mes se cierra con el costo dos veces. No se frenó a propósito: a quien
+    está de baja la Bandeja no le pinta la tarjeta del jornal, así que
+    ninguna de las dos respuestas («Así es», «No es de la cuadrilla») tiene
+    botón, y el mes quedaría sin poder cerrarse y sin salida. Lo que hace
+    Edgar: no dar de baja a quien cobró por horas en un mes que va a
+    devengar hasta haber contestado sus pagos; o no devengar ese mes.
+  - **Con dos pagos a mano en un mes ya devengado, el devengo no se mueve
+    hasta contestar el último.** Mientras quede uno sin contestar, el plan
+    del mes es `pago_a_mano` y el devengo vivo se queda como estaba, aunque
+    otro pago ya se haya aceptado con «Así es» o una nómina haya pagado
+    horas. En ese rato el aviso de c10 (`devengo_estandar`: «ese devengo se
+    pone al día solo… no hay que hacer nada») y el de c15 al postear o
+    anular una nómina («se deshizo aquí mismo») dicen algo que todavía no
+    pasó. No pasa en silencio: el control «devengo» sigue en rojo y el mes
+    no se cierra. Medido: devengo de 360.00 y dos Zelle a mano; aceptado el
+    primero, el devengo sigue en 360.00 y el control en rojo por el segundo;
+    contestado el segundo, devengo 0.00, pagos 327.31, control verde y mes
+    cerrado. Queda por hacer: que esos dos avisos digan «se pondrá al día
+    cuando contestes el otro pago» cuando el plan del mes sea `pago_a_mano`.
+  - La ventana es la del aviso 70 de c10: la semana del pago y la anterior.
+    Un pago clasificado a mano que pagó horas de tres semanas atrás no frena.
+  - Un pago clasificado a mano a una cuenta que no es un costo ni un gasto
+    (un préstamo a un empleado) no frena: no hay costo doble.
+  - No hay pantalla para devengar: `fn_horas_devengar` se corre en el SQL
+    Editor, y ahí sale el mensaje.
+  - Con varios pagos así, el mensaje nombra los tres primeros y cuántos más
+    (la fila del cierre enseña 700 letras).
 
 ## ▶ Pendientes
 - **Edgar, antes del 4-ene**: bajar de Gusto un «Payroll journal» en CSV

@@ -374,6 +374,77 @@
 --     pegar este archivo: docs/conta/arreglos/2026-12-03-retencion-cero.sql
 --     (deja lo mismo, y mete al libro lo que ya esperaba).
 --
+-- CAMBIO DEL 9-dic-2026 (C-F7): EL PAGO A QUIEN COBRA POR HORAS CLASIFICADO A
+-- MANO EN LA BANDEJA: EL DEVENGO FRENA Y LO EXPLICA, en vez de contar ese
+-- costo dos veces. Sin tocar un asiento ni un dato: cambian el corte y el
+-- plan del devengo, el control «devengo» y la guarda del cierre; ninguna
+-- tabla, trigger, permiso ni función nuevos. Volver a pegar este archivo no
+-- mueve nada de lo que ya está en el libro.
+--   · QUÉ PASABA. El Zelle (o el cheque) de un ayudante que Edgar no acepta
+--     con «Así es» (el jornal de c10: repartido por sus horas) sino que
+--     clasifica a mano («Otra cosa… → un costo», p. ej. 5200) no dice qué
+--     horas pagó, y c3 no lo veía: (1) fn_horas_devengar devengaba esas
+--     horas, ya aprobadas, con su pago real en el mismo mes: el costo, dos
+--     veces en el mes (y de menos en el siguiente, por el reverso del día
+--     1); (2) con el devengo del mes deshecho por el puente, el control
+--     «devengo» MANDABA devengarlas («select fn_horas_devengar…») y el mes
+--     no se cerraba sin hacerlo; (3) con el devengo vivo, clasificar ese
+--     pago a mano no decía nada, y el mes se cerraba con el doble. Solo lo
+--     avisaba c10 (su aviso 70, que no detiene).
+--   · LO QUE SE DECIDIÓ: FRENAR Y EXPLICAR, NO ADIVINAR. La otra salida era
+--     dar por pagadas las horas de esa persona en la semana del pago (o la
+--     anterior) y no devengarlas. No se hizo: un pago clasificado a mano
+--     puede ser un reembolso o un bono, y sacar horas del devengo por una
+--     suposición escribiría en el libro un número que nadie dijo. Aquí no se
+--     supone nada en ninguno de los dos sentidos: se pregunta, y las dos
+--     respuestas van por puertas que ya existen.
+--   · QUÉ CAMBIA. (1) EL CORTE (fn_puente_devengo_corte) dice además qué
+--     reportes PUEDEN estar pagados así (a_mano): los de una persona con un
+--     pago suyo resuelto en el banco por otro camino, sin reparto aplicado,
+--     con algo cargado a un costo o un gasto, su asiento vivo y fechado
+--     hasta el fin del mes, cuando el reporte cae en la semana de ese pago
+--     o en la anterior (la regla del aviso 70 de c10). De quién es el pago:
+--     el patrón de una persona activa del jornal contra la descripción del
+--     banco, o lo que Edgar dijo de un cheque. Del pago se mira el SIGNO
+--     (una salida, un cargo), nunca la cifra. (2) EL PLAN
+--     (fn_puente_devengo_plan), en un mes ABIERTO, si alguna hora que
+--     entraría está así, no postea: «pendiente: pago_a_mano», con el pago
+--     (de quién, de qué día, su asiento, cuántas horas), y cómo se resuelve.
+--     fn_horas_devengar lo dice (MX008) y no devenga; si ya había un
+--     devengo, se queda como estaba (retenido) —también mientras quede
+--     OTRO pago a mano sin contestar: el devengo se pone al día al
+--     contestar el último—. (3) EL CONTROL «devengo» lo
+--     dice en rojo, con el devengo vivo («puede tener un costo dos veces») y
+--     con el devengo deshecho (ya no manda devengar). (4) LA GUARDA DEL
+--     CIERRE no deja cerrar el mes así (MX008).
+--   · CÓMO SE RESUELVE (lo dice cada mensaje). Edgar des-casa ese pago en la
+--     Bandeja y: si era su pago por horas, lo acepta con «Así es» (queda
+--     repartido; el corte de los jornales aparta esas horas y, si el mes
+--     estaba devengado, el devengo se pone al día solo); si era otra cosa,
+--     dice «No es de la cuadrilla» en su tarjeta y lo clasifica otra vez (y
+--     esas horas se devengan, como cualquier hora sin pagar).
+--   · LO QUE NO CAMBIA. El mes que Edgar nunca devengó (nada salta: el
+--     devengo es opcional); un mes CERRADO (no se toca: se mira como
+--     siempre); el pago de alguien que NO está dado de alta en Costo por obra
+--     → Personas ni dicho por Edgar (no se reconoce de quién es: c3 no
+--     adivina por el nombre) —tampoco el de alguien DADO DE BAJA ahí: a
+--     quien está de baja la Bandeja no le ofrece «Así es» ni «No es de la
+--     cuadrilla», y frenar dejaría el mes sin salida; no se da de baja a
+--     quien cobró por horas en un mes que se va a devengar sin contestar
+--     antes sus pagos (f11-nomina.md)—; el pago clasificado a una cuenta que no es un
+--     costo ni un gasto (un préstamo a un empleado no es un costo: no hay
+--     doble); sin c10 o sin c6, todo como antes. Si esas tablas están y no
+--     se dejan leer, es «jornales: error», como ya pasaba con los repartos:
+--     no se devenga a ciegas.
+--   · EL AVISO 80 DE LA NÓMINA (c15) decía «si quieres ese costo en su mes,
+--     devéngalo… no es un error» del mismo mes en que este control pedía
+--     devengarlo en rojo: se arregla en c15 (su texto, el mismo 9-dic).
+--   · La marca de versión sube a 2026120901. Sus pruebas: la 146 y la 147 de
+--     c3-pruebas.sql (con el c3 de antes fallan las dos), y la 134 puesta al
+--     día (el corte mira el signo de un pago, no su cifra). Para producción,
+--     sin volver a pegar este archivo:
+--     docs/conta/arreglos/2026-12-09-ayudantes.sql.
+--
 -- =====================================================================
 -- EL CONTRATO DE LOS PUENTES (lo siguen todos)
 -- =====================================================================
@@ -7025,8 +7096,32 @@ grant  execute on function public.fn_horas_aprobar(uuid, date, date, jsonb) to a
 --   · SI NO SE DEJAN LEER (otra forma de las tablas, un permiso), tampoco se
 --     supone nada: «jornales»: error, con lo que dijo la base, y el plan no
 --     devenga a ciegas (ver fn_puente_devengo_plan).
+--
+-- Y LOS PAGOS CLASIFICADOS A MANO (9-dic-2026, C-F7). El tercer pago posible
+-- de unas horas: el Zelle (o el cheque) de quien cobra por horas que Edgar NO
+-- repartió como jornal, sino que clasificó a mano en la Bandeja («Otra
+-- cosa… → un costo»). Ese pago no dice qué horas pagó. De esos mismos
+-- reportes, cuáles PUEDEN estar pagados así: los de una persona con un pago
+-- suyo ya resuelto en el banco por otro camino, sin reparto aplicado, que
+-- lleva algo a un costo o un gasto con su asiento vivo y fechado hasta
+-- p_hasta, cuando el reporte cae en la semana de ese pago o en la anterior
+-- (las dos que ofrece la propuesta del jornal; es la regla del aviso 70 de
+-- c10, fn_jornal_fuera, escrita aquí: c10 se pega después y su función solo
+-- contesta al dueño). De quién es el pago: de la persona ACTIVA del jornal
+-- cuyo patrón casa con la descripción del banco (jornal_personas), o de la
+-- que Edgar dijo (un cheque: jornal_pagos). El pago del que Edgar dijo «no
+-- es de la cuadrilla» no cuenta: lo dijo él.
+--   · NO SE DA NADA POR PAGADO: esto no saca ninguna hora del devengo. El
+--     plan (fn_puente_devengo_plan) FRENA con ello y lo explica: no se sabe
+--     si esas horas ya se pagaron, y devengarlas podría dejar su costo dos
+--     veces en el mes.
+--   · Se lee solo si están las tablas (jornal_personas de c10 y
+--     movimientos_banco de c6; jornal_pagos, si está), en el mismo bloque que
+--     los repartos: si algo no se deja leer, «jornales»: error, y el plan no
+--     devenga a ciegas.
 -- Devuelve {marca, error, pagadas: [{horas_id, asiento, fecha}], jornales,
--- jornales_error, pagadas_jornal: [{horas_id, asiento, fecha}]}.
+-- jornales_error, pagadas_jornal: [{horas_id, asiento, fecha}], a_mano:
+-- [{horas_id, usuario_id, movimiento, fecha, asiento}] (solo si hay alguno)}.
 create or replace function public.fn_puente_devengo_corte(p_ids bigint[], p_hasta date)
 returns jsonb
 language plpgsql
@@ -7043,6 +7138,8 @@ declare
   v_jor   text := 'no_esta';
   v_jerr  text;
   v_pagj  jsonb := '[]'::jsonb;
+  -- (9-dic-2026, C-F7: los pagos clasificados a mano)
+  v_mano  jsonb := '[]'::jsonb;
 begin
   if to_regprocedure('public.fn_nomina_horas_con_pago()') is not null then
     -- (leída entera a dos listas antes de usar nada: si la lectura falla, no
@@ -7106,15 +7203,72 @@ begin
            ||     'limit 1) q'
          into v_pagj
         using coalesce(p_ids, '{}'::bigint[]), p_hasta;
+      -- (9-dic-2026, C-F7) LOS PAGOS CLASIFICADOS A MANO a quien cobra por
+      -- horas: ver arriba. Primero las personas de esos reportes que cobran
+      -- por horas (o de quienes Edgar dijo que es un pago); después, SUS
+      -- pagos resueltos por otro camino en las fechas que tocan (desde la
+      -- semana del reporte más viejo: el pago de una semana cubre esa y la
+      -- anterior); y al final cada reporte con el primero de esos pagos en
+      -- cuya ventana cae. El texto del banco se arma como lo arma c10
+      -- (fn_jornal_texto: la descripción normalizada y la nota).
+      if to_regclass('public.jornal_personas') is not null and to_regclass('public.movimientos_banco') is not null then
+        if row_security_active('public.jornal_personas'::regclass) or row_security_active('public.movimientos_banco'::regclass)
+           or (to_regclass('public.jornal_pagos') is not null and row_security_active('public.jornal_pagos'::regclass)) then
+          raise exception using errcode = '42501',
+            message = 'esta sesión no lee enteros los pagos del banco a quien cobra por horas (sus permisos por fila)';
+        end if;
+        execute 'with hh as materialized (select h.id, h.usuario_id, h.fecha from public.horas h where h.id = any ($1)), '
+             ||      'jp as materialized (select j.usuario_id, j.patron from public.jornal_personas j '
+             ||                           'where j.activa and j.usuario_id in (select hh.usuario_id from hh)), '
+             ||      'mv as materialized ( '
+             ||        'select m.id, m.fecha, a.numero, a.cadena_pos, q.usuario_id, '
+             ||               'm.fecha - (extract(isodow from m.fecha)::int - 1) as lunes '
+             ||          'from public.movimientos_banco m '
+             ||          'join public.asientos a on a.id = m.asiento_id '
+             ||         'cross join lateral ( '
+             ||           'select j.usuario_id from jp j '
+             ||            'where btrim(coalesce(m.desc_norm, '''') || '' '' '
+             ||                         '|| btrim(regexp_replace(upper(coalesce(m.memo, '''')), ''[^[:alnum:]#&]+'', '' '', ''g''))) ~* j.patron '
+             || case when to_regclass('public.jornal_pagos') is not null
+                     then 'union select g.usuario_id from public.jornal_pagos g '
+                       || 'where g.movimiento_id = m.id and g.usuario_id in (select hh.usuario_id from hh) '
+                     else '' end
+             ||         ') q '
+             ||         'where (select count(*) from hh) > 0 '
+             ||           'and m.estado = ''casado'' and m.monto < 0 '
+             ||           'and m.fecha between (select min(hh.fecha) from hh) - 6 and $2 + 13 '
+             ||           'and a.camino not in (''reverso'', ''reverso_automatico'') and a.fecha_contable <= $2 '
+             ||           'and not exists (select 1 from public.asientos x where x.reversa_a = a.id and x.camino = ''reverso'') '
+             ||           'and exists (select 1 from public.asiento_lineas l join public.cuentas c on c.codigo = l.cuenta '
+             ||                        'where l.asiento_id = a.id and l.monto > 0 and c.tipo in (''costo'', ''gasto'', ''otro_gasto'')) '
+             || case when to_regclass('public.jornal_repartos') is not null
+                     then 'and not exists (select 1 from public.jornal_repartos r where r.movimiento_id = m.id and r.estado = ''aplicado'') '
+                     else '' end
+             || case when to_regclass('public.jornal_pagos') is not null
+                     then 'and not exists (select 1 from public.jornal_pagos g where g.movimiento_id = m.id and g.no_cuadrilla) '
+                     else '' end
+             ||      ') '
+             || 'select coalesce(jsonb_agg(jsonb_build_object(''horas_id'', hh.id, ''usuario_id'', hh.usuario_id, ''movimiento'', q.id, '
+             ||                                              '''fecha'', q.fecha, ''asiento'', q.numero) order by hh.id), ''[]''::jsonb) '
+             ||   'from hh '
+             ||  'cross join lateral (select mv.id, mv.fecha, mv.numero from mv '
+             ||                       'where mv.usuario_id = hh.usuario_id and hh.fecha between mv.lunes - 7 and mv.lunes + 6 '
+             ||                       'order by mv.fecha, mv.cadena_pos limit 1) q'
+           into v_mano
+          using coalesce(p_ids, '{}'::bigint[]), p_hasta;
+      end if;
       v_jor := 'ok';
     exception when others then
       v_jor  := 'error';
       v_jerr := sqlstate || ': ' || left(sqlerrm, 200);
       v_pagj := '[]'::jsonb;
+      v_mano := '[]'::jsonb;
     end;
   end if;
   return jsonb_strip_nulls(jsonb_build_object('marca', v_marca, 'error', v_error, 'pagadas', v_pag,
-                                              'jornales', v_jor, 'jornales_error', v_jerr, 'pagadas_jornal', v_pagj));
+                                              'jornales', v_jor, 'jornales_error', v_jerr, 'pagadas_jornal', v_pagj))
+         -- (9-dic-2026, C-F7: la clave solo va si hay alguno; sin pagos a mano, lo que devuelve es lo de siempre)
+         || case when jsonb_array_length(v_mano) > 0 then jsonb_build_object('a_mano', v_mano) else '{}'::jsonb end;
 end $$;
 revoke execute on function public.fn_puente_devengo_corte(bigint[], date) from public, anon, authenticated, service_role;
 
@@ -7157,6 +7311,12 @@ declare
   v_jor_ids jsonb;
   v_jor_de  jsonb;
   v_jor_cor text;
+  -- (9-dic-2026, C-F7: los pagos clasificados a mano)
+  v_man_n   int;
+  v_man_h   numeric;
+  v_man_ids jsonb;
+  v_man_pag jsonb;
+  v_man_que text;
 begin
   select * into v_per from periodos where periodo = p_mes and tipo = 'mes';
   if not found then
@@ -7340,6 +7500,77 @@ begin
                        'las que un jornal pagó dentro del mes: no se devenga. Vuelve a pegar c10-costo-obra.sql y '
                        'c3-puentes.sql y devenga otra vez; si sigue igual, avisa.',
                        p_mes, coalesce(v_corte->>'jornales_error', 'sin detalle')));
+  end if;
+  -- (9-dic-2026, C-F7) UN PAGO CLASIFICADO A MANO A QUIEN COBRA POR HORAS: SE
+  -- FRENA Y SE EXPLICA. De las horas que entrarían (aprobadas, con obra y con
+  -- costo, sin pago de una nómina ni de un jornal al fin del mes), las de una
+  -- persona con un pago suyo clasificado a mano en la Bandeja —no repartido
+  -- como jornal— en la semana de ese pago o en la anterior, con su asiento
+  -- vivo y fechado hasta el fin del mes (fn_puente_devengo_corte: a_mano).
+  -- Ese pago no dice qué horas pagó: si fue por esas, devengarlas dejaría su
+  -- costo DOS VECES en el mes (el devengo a estándar en 5000 y el pago real
+  -- donde Edgar lo clasificó); si fue por otra cosa, hay que devengarlas. No
+  -- se sabe, y no se adivina en ninguno de los dos sentidos: el mes NO SE
+  -- DEVENGA hasta que Edgar lo diga, por las puertas de siempre —des-casar
+  -- ese pago en la Bandeja y aceptarlo con «Así es» (queda repartido por sus
+  -- horas, y el devengo las aparta), o decir «No es de la cuadrilla» en su
+  -- tarjeta y clasificarlo otra vez (y el devengo las lleva)—. Si ya había
+  -- un devengo, se queda como estaba (fn_puente_aplicar no reversa por un
+  -- dato que falta): lo dice el control devengo, en rojo, y el mes no se
+  -- cierra así. Su firma no es la de ningún devengo. SOLO EN UN MES ABIERTO:
+  -- uno cerrado ya no se devenga ni se toca, y se mira como siempre.
+  --   Antes de este cambio: c3 no veía ese pago, el devengo llevaba esas
+  --   horas, y el control «devengo» (con el devengo deshecho) mandaba a
+  --   devengarlas: el costo quedaba dos veces en el mes sin que nada lo
+  --   dijera (solo el aviso 70 de c10, que no detiene).
+  if v_per.estado = 'abierto' and jsonb_array_length(coalesce(v_corte->'a_mano', '[]'::jsonb)) > 0 then
+    select count(*), coalesce(sum(h.horas), 0), jsonb_agg(h.id order by h.id)
+      into v_man_n, v_man_h, v_man_ids
+      from jsonb_to_recordset(v_corte->'a_mano') as x(horas_id bigint)
+      join horas h on h.id = x.horas_id
+      join costos_equipo ce on ce.usuario_id = h.usuario_id
+     where h.fecha between v_per.desde and v_per.hasta and h.aprobado_el is not null and h.proyecto_id is not null
+       and scale(h.horas) is not null and h.horas > 0 and h.horas <= 24
+       and not exists (select 1 from perfiles p where p.id = h.usuario_id and p.rol = 'dueno')
+       and h.id <> all (v_pag) and h.id <> all (v_jpag);
+    if v_man_n > 0 then
+      -- (los pagos, uno por fila: de quién, de qué día, su asiento y cuántas de esas horas caen en su ventana; y la frase que
+      -- los nombra: los tres primeros y cuántos más —la fila del cierre enseña 700 letras—)
+      select jsonb_agg(jsonb_build_object('usuario_id', g.usuario_id, 'persona', g.persona, 'fecha', g.fecha, 'asiento', g.asiento,
+                                          'reportes', g.n, 'horas', g.h) order by g.fecha, g.asiento)
+        into v_man_pag
+        from (select x.usuario_id, coalesce(nullif(btrim(pf.nombre), ''), 'alguien sin nombre en la app') as persona, x.fecha, x.asiento,
+                     count(*) as n, sum(h.horas) as h
+                from jsonb_to_recordset(v_corte->'a_mano') as x(horas_id bigint, usuario_id uuid, fecha date, asiento text)
+                join horas h on h.id = x.horas_id
+                left join perfiles pf on pf.id = x.usuario_id
+               where x.horas_id in (select (i.v)::bigint from jsonb_array_elements_text(v_man_ids) i(v))
+               group by x.usuario_id, pf.nombre, x.fecha, x.asiento) g;
+      select string_agg(format('%s, el %s (asiento %s; %s h suyas)', e.v->>'persona', to_char((e.v->>'fecha')::date, 'DD/MM/YYYY'),
+                               e.v->>'asiento', trim_scale((e.v->>'horas')::numeric)), '; ' order by e.o) filter (where e.o <= 3)
+             || case when count(*) > 3 then format('; y %s más', count(*) - 3) else '' end
+        into v_man_que
+        from jsonb_array_elements(v_man_pag) with ordinality as e(v, o);
+      v_firma := md5(jsonb_build_object('horas', coalesce(v_detalle, '[]'::jsonb), 'a_mano', 'sin_decir')::text);
+      return v_res || jsonb_build_object(
+        'accion', 'pendiente', 'codigo', 'pago_a_mano', 'firma', v_firma, 'total', 0, 'fuera', v_fuera,
+        'documento', jsonb_build_object('mes', p_mes, 'horas', coalesce(v_detalle, '[]'::jsonb)),
+        'a_mano', jsonb_build_object(
+          'reportes', v_man_n, 'horas', v_man_h, 'ids', v_man_ids, 'pagos', v_man_pag,
+          -- (qué hay, y cómo se resuelve: las dos frases que repiten el control devengo y la guarda del cierre)
+          'que', format('%s pago(s) clasificado(s) a mano en la Bandeja a quien cobra por horas, sin repartir por sus horas: %s',
+                        jsonb_array_length(v_man_pag), v_man_que),
+          'como', format('Des-casa ese pago en la Bandeja (con su motivo) y, si era su pago por horas, acéptalo con «Así es»: queda '
+                         'repartido y esas horas ya no se devengan. Si era otra cosa (un reembolso, un bono), di «No es de la '
+                         'cuadrilla» en su tarjeta y clasifícalo otra vez. Después: select fn_horas_devengar(%L);', p_mes)),
+        'motivo', format('El mes %s no se devenga todavía. Hay %s pago(s) clasificado(s) a mano en la Bandeja a quien cobra por horas, '
+                         'sin repartir por sus horas: %s. Son %s h aprobadas de la semana de ese pago o de la anterior, y la app no '
+                         'sabe si ese pago fue por ellas: si lo fue, devengarlas pondría su costo dos veces en el mes. Dilo tú. '
+                         'Des-casa ese pago en la Bandeja (con su motivo) y, si era su pago por horas, acéptalo con «Así es»: queda '
+                         'repartido y esas horas ya no se devengan. Si era otra cosa (un reembolso, un bono), di «No es de la '
+                         'cuadrilla» en su tarjeta y clasifícalo otra vez. Después: select fn_horas_devengar(%L);',
+                         p_mes, jsonb_array_length(v_man_pag), v_man_que, trim_scale(v_man_h), p_mes));
+    end if;
   end if;
   if v_total = 0 then
     return v_res || jsonb_build_object(
@@ -7570,6 +7801,16 @@ begin
                            'fn_horas_devengar(%L);) y ciérralo después.',
                            new.periodo, v_por, coalesce(v_plan->'corte'->'jornales'->>'error', 'sin detalle'), new.periodo);
       end if;
+      -- (9-dic-2026, C-F7) Y si lo que frena devengarlo es un pago clasificado a mano a quien cobra por horas: tampoco se
+      -- cierra así (antes mandaba a devengar, y devengar dejaba ese costo dos veces en el mes).
+      if v_plan->>'codigo' = 'pago_a_mano' then
+        raise exception using errcode = 'MX008',
+          message = format('El mes %s no se cierra así: su devengo estándar se deshizo porque %s, y el mes vuelve a tener horas '
+                           'aprobadas y sin pagar, pero no se puede devengar todavía: hay %s. La app no sabe si ese pago fue por esas '
+                           'horas (%s h); cerrado ya no se devenga. %s Y ciérralo después.',
+                           new.periodo, v_por, v_plan->'a_mano'->>'que', trim_scale((v_plan->'a_mano'->>'horas')::numeric),
+                           v_plan->'a_mano'->>'como');
+      end if;
     end if;
     return new;
   end if;
@@ -7588,6 +7829,16 @@ begin
                        'los jornales (%s), y cerrado ya no se pone al día. Vuelve a pegar c10-costo-obra.sql y c3-puentes.sql, '
                        'ponlo al día (select fn_horas_devengar(%L);) y ciérralo después.',
                        new.periodo, v_vivo.numero, coalesce(v_plan->'corte'->'jornales'->>'error', 'sin detalle'), new.periodo);
+  end if;
+  -- (9-dic-2026, C-F7) Con un pago clasificado a mano a quien cobra por horas y horas suyas de esas semanas sin pago
+  -- repartido: no se sabe si el devengo y ese pago son el mismo costo dos veces, y cerrado ya no se pone al día.
+  if v_plan->>'codigo' = 'pago_a_mano' then
+    raise exception using errcode = 'MX008',
+      message = format('El mes %s no se cierra con su devengo estándar (%s) sin aclarar esto: hay %s. Si ese pago fue por esas horas '
+                       '(%s h), su costo puede estar dos veces en el mes (en el devengo y en el pago), y cerrado ya no se pone al '
+                       'día. %s Y ciérralo después.',
+                       new.periodo, v_vivo.numero, v_plan->'a_mano'->>'que', trim_scale((v_plan->'a_mano'->>'horas')::numeric),
+                       v_plan->'a_mano'->>'como');
   end if;
   if v_vivo.procedencia->>'firma' is distinct from v_plan->>'firma' then
     raise exception using errcode = 'MX008',
@@ -8765,6 +9016,13 @@ begin
                                              'c3-puentes.sql; si sigue igual, avisa. El devengo se queda como estaba mientras '
                                              'tanto, y el mes no se cierra así.', x.periodo, x.numero,
                                              coalesce(x.plan->'corte'->'jornales'->>'error', 'sin detalle'))
+                                 -- (9-dic-2026, C-F7: un pago clasificado a mano a quien cobra por horas; solo en un mes abierto)
+                                 when x.plan->>'codigo' = 'pago_a_mano'
+                                 then format('el devengo de %s (%s) puede tener un costo dos veces: hay %s. Si ese pago fue por esas '
+                                             'horas (%s h), están en el devengo y en el pago. %s Mientras, el devengo se queda como '
+                                             'estaba y el mes no se cierra.',
+                                             x.periodo, x.numero, x.plan->'a_mano'->>'que',
+                                             trim_scale((x.plan->'a_mano'->>'horas')::numeric), x.plan->'a_mano'->>'como')
                                  when x.doble_n > 0 and x.doble_jn = 0
                                  then format('el devengo de %s (%s) cuenta %s h que la nómina ya pagó dentro del mes (%s): están dos '
                                              'veces en 5000 (y en 2210 como por pagar). select fn_horas_devengar(''%s''); lo pone '
@@ -8868,6 +9126,13 @@ begin
                             (select trim_scale(coalesce(sum((e->>'horas')::numeric), 0))
                                from jsonb_array_elements(s.plan->'documento'->'horas') e),
                             s.plan->>'total', s.periodo)
+                -- (9-dic-2026, C-F7: antes mandaba a devengar, y devengar dejaba ese costo dos veces en el mes)
+                when s.plan->>'codigo' = 'pago_a_mano'
+                then format('el devengo de %s se deshizo porque %s, y ese mes vuelve a tener horas sin pagar, pero no se devenga '
+                            'todavía: hay %s. La app no sabe si ese pago fue por esas horas (%s h): devengarlas podría poner su '
+                            'costo dos veces en el mes. %s El mes no se cierra así.',
+                            s.periodo, s.por, s.plan->'a_mano'->>'que', trim_scale((s.plan->'a_mano'->>'horas')::numeric),
+                            s.plan->'a_mano'->>'como')
                 else format('el devengo de %s se deshizo porque %s, y hoy no se puede comprobar si ese mes vuelve a tener horas '
                             'por devengar: no se pudo leer qué horas pagaron ya los jornales, los pagos repartidos por horas (%s). '
                             'Vuelve a pegar c10-costo-obra.sql y c3-puentes.sql; si sigue igual, avisa. El mes no se cierra así.',
@@ -8887,6 +9152,7 @@ begin
                             and a.camino not in ('reverso', 'reverso_automatico'))
            offset 0) s
    where s.plan->>'accion' = 'postear'
+      or s.plan->>'codigo' = 'pago_a_mano'
       or (s.plan->>'codigo' = 'jornales_sin_leer' and jsonb_array_length(s.plan->'documento'->'horas') > 0);
   control := 'devengo';
   ok      := jsonb_array_length(v_malos) = 0;
@@ -9167,12 +9433,15 @@ comment on function public.fn_externo_anular(bigint, text)    is 'Anula un traba
 -- (2026120301, C-F26 del 3-dic: la factura que no dice su retención entra
 -- con 0 cuando su obra no la tiene pactada, también la de un contratista.
 -- Quien pide «al menos 2026111402» sigue servido.)
+-- (2026120901, C-F7 del 9-dic: el devengo frena, y lo explica, si hay un pago
+-- clasificado a mano a quien cobra por horas con horas suyas de esas semanas
+-- sin pago repartido. Quien pide «al menos 2026120301» sigue servido.)
 create or replace function public.fn_puente_version()
 returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026120301::bigint $$;
+as $$ select 2026120901::bigint $$;
 revoke execute on function public.fn_puente_version() from public, anon, authenticated, service_role;
 
 

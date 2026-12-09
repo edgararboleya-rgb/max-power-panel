@@ -12,7 +12,9 @@
 -- cabecera); v5 del 15-nov-2026 (LA CUADRILLA, SOLA: los Zelle a la cuadrilla
 -- entran solos al libro, repartidos por sus horas, y un cheque pregunta de
 -- quién es; lo decidió Edgar: «LO QUE CAMBIÓ EN LA v5», al final de esta
--- cabecera). Se pega en el SQL Editor DESPUÉS de c1, c2,
+-- cabecera); marca 2026120901 del 9-dic-2026 (C-F8: con solo el nombre de
+-- pila de una persona, un pago no entra solo: «CAMBIO DEL 9-dic-2026», al
+-- final de esta cabecera). Se pega en el SQL Editor DESPUÉS de c1, c2,
 -- c3, c4 y c6 (c7, s1, p1, c8 y c9 pueden faltar: lo que no está no se
 -- mira, y se dice; la nómina, c15, se pega DESPUÉS de este archivo y es
 -- opcional: si está, se le pregunta al vuelo qué horas pagó). Idempotente:
@@ -824,6 +826,37 @@
 --   · Sus pruebas: c10-pruebas.sql, de la 65 a la 82 (la 80 y la 81, las de
 --     la revisión); a la vez de verdad, pruebas/conta/c10-concurrencia.sh;
 --     con miles de horas, pruebas/conta/c10-volumen.sh.
+--
+-- CAMBIO DEL 9-dic-2026 (C-F8): CON SOLO EL NOMBRE DE PILA, UN PAGO NO ENTRA
+-- SOLO. Mínimo: cambia fn_jornal_frenos (un freno más) y la marca; ninguna
+-- tabla, vista, permiso ni función nuevos, y ningún dato se toca.
+--   · QUÉ PASABA. La base reconoce el pago de cada persona de la cuadrilla
+--     por su nombre de la app como palabra(s) entera(s) en la descripción
+--     del banco. Si ese nombre es UNA palabra («Zzana»), un Zelle a otra
+--     persona que se llame igual («ZELLE PAYMENT TO ZZANA OTRA») casa
+--     también, y si su monto se parecía a lo que valen las horas de esa
+--     semana, entraba solo como pago de sus horas (a 5200, con sus obras,
+--     con ella como tercero para el 1099, y sus horas aprobadas). Con dos
+--     destinatarios distintos en el banco ya preguntaba (nombre_ambiguo);
+--     con uno solo, no tenía cómo saberlo.
+--   · QUÉ CAMBIA. A quien la base dio de alta SOLA (jornal_personas.alta =
+--     'sola') con un nombre de una sola palabra, su pago se reconoce y SE
+--     PROPONE (su tarjeta en la Bandeja, con el reparto hecho y su «Así
+--     es»), pero no entra solo: freno «solo_nombre», de los que preguntan,
+--     con lo que hay que hacer para que vuelva a entrar solo (poner en
+--     Costo por obra → Personas su nombre y apellido como los escribe el
+--     banco: pasa a ser alta «edgar»). Entra solo, como siempre, quien se
+--     reconoce por nombre y apellido (dos palabras o más) o por el patrón
+--     que Edgar puso; y el cheque del que Edgar dice de quién es.
+--   · LO QUE NO CAMBIA. El alta sola (se sigue dando de alta a quien tiene
+--     un solo nombre: así su pago se propone), el «Así es», lo ya
+--     registrado (no se deshace nada: «Registrado solo» enseña cómo
+--     escribió el banco cada pago, con su «Deshacer»), el aviso 85 (lo
+--     cuenta, como todo pago que espera una respuesta) ni la pantalla.
+--   · La marca sube a 2026120901. Su prueba: la 84 de c10-pruebas.sql (con
+--     el c10 de antes falla: el pago a la otra persona entra solo). Para
+--     producción, sin volver a pegar este archivo:
+--     docs/conta/arreglos/2026-12-09-ayudantes.sql.
 -- =====================================================================
 -- (Lo primero, como en c4 y c6: el pegado espera un candado como mucho
 -- medio segundo. Con la app leyendo o repartiendo, para con 55P03 («lock
@@ -1567,13 +1600,15 @@ comment on function public.fn_jornal_patron_sugerido(uuid) is 'c10: el patrón q
 -- (AAAAMMDDNN). Hasta la v4 c10 no llevaba marca: quien necesitaba saber si
 -- estaba miraba sus tablas o sus funciones (c3, c9, c13, c15 y c16 lo siguen
 -- haciendo así). La pantalla la lee para saber si la base ya registra sola.
+-- (2026120901, C-F8 del 9-dic-2026: con solo el nombre de pila un pago no
+-- entra solo. Quien pide «al menos 2026111501» sigue servido.)
 create or replace function public.fn_jornal_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026111501::bigint $$;
+as $$ select 2026120901::bigint $$;
 revoke execute on function public.fn_jornal_version() from public, anon, service_role;
 grant  execute on function public.fn_jornal_version() to authenticated;
-comment on function public.fn_jornal_version() is 'c10: la marca de esta versión del jornal y el costo por obra (AAAAMMDDNN; 2026111501: la cuadrilla, sola). La pantalla la mira para saber si la base ya registra sola los pagos a la cuadrilla.';
+comment on function public.fn_jornal_version() is 'c10: la marca de esta versión del jornal y el costo por obra (AAAAMMDDNN; 2026120901: C-F8, con solo el nombre de pila un pago no entra solo; la anterior, 2026111501: la cuadrilla, sola). La pantalla la mira para saber si la base ya registra sola los pagos a la cuadrilla.';
 
 -- ¿ES UN CHEQUE? El número del cheque de un movimiento (texto), vacío si es
 -- un cheque sin número que se deje leer, y nulo si no es un cheque. Lo dice
@@ -2960,7 +2995,10 @@ comment on function public.fn_jornal_cuadrilla() is 'c10: la cuadrilla que la ba
 --     mirar: LA PERSONA QUE YA COBRA POR NÓMINA (una nómina le pagó horas en
 --     90 días: el pago puede ser un bono o un reembolso), UN NOMBRE QUE YA
 --     NO DISTINGUE (a quien la base dio de alta sola, cuando el banco
---     escribe su nombre con dos apellidos distintos), LA SEMANA ANTERIOR
+--     escribe su nombre con dos apellidos distintos), SOLO COINCIDE SU
+--     NOMBRE (C-F8, 9-dic-2026: a quien la base dio de alta sola con un
+--     nombre de UNA palabra; entra solo quien se reconoce por nombre y
+--     apellido, o por el patrón que Edgar puso), LA SEMANA ANTERIOR
 --     SIN PAGO (el pago, por su día, pagaría la semana en curso, y la
 --     anterior tiene horas suyas sin pago: ¿de cuál es?);
 --   · LA SEMANA QUE PAGA TODAVÍA NO TERMINA: no es una pregunta; espera, y
@@ -3072,6 +3110,25 @@ begin
     end if;
   end if;
 
+  -- (C-F8, 9-dic-2026) SOLO COINCIDE SU NOMBRE: a quien la base dio de alta
+  -- sola y cuyo nombre en la app es UNA palabra («Zzana») se le reconoce por
+  -- esa palabra entera, y el banco puede traer un pago a OTRA persona que se
+  -- llame igual («ZZANA OTRA»): con un solo destinatario en el banco no hay
+  -- cómo saberlo (con dos ya pregunta: arriba). Entra solo únicamente quien
+  -- se reconoce por nombre Y apellido (dos palabras o más), o por el patrón
+  -- que Edgar puso en Costo por obra → Personas (alta «edgar»). Con el
+  -- nombre solo, el pago SE PROPONE (su tarjeta, con el reparto hecho) y
+  -- espera el «Así es». No toca a quien Edgar dio de alta, ni un cheque del
+  -- que él dijo de quién es.
+  if p_j->'persona'->>'por' = 'patron' and p_j->'persona'->>'alta' = 'sola'
+     and coalesce(substring(p_j->'persona'->>'patron' from '^\\m(.*)\\M$'), p_j->'persona'->>'patron', '') !~ '[[:alnum:]][^[:alnum:]]+[[:alnum:]]' then
+    v_f := v_f || jsonb_build_object('codigo', 'solo_nombre', 'clase', 'pregunta', 'corto', 'Solo coincide su nombre', 'texto',
+      format('La app conoce a %s solo por su nombre («%s»), y el banco puede traer un pago a otra persona que se llame igual: mira '
+             'que este pago sea suyo y acéptalo tú con «Así es». Para que sus pagos entren solos, pon en Costo por obra → Personas su '
+             'nombre y apellido, como los escribe el banco.', v_nombre,
+             coalesce(substring(p_j->'persona'->>'patron' from '^\\m(.*)\\M$'), p_j->'persona'->>'patron', '')));
+  end if;
+
   -- LA SEMANA ANTERIOR SIN PAGO: el pago, por su día, paga la semana en
   -- curso, y la anterior tiene horas suyas sin pago. ¿De cuál es?
   if p_j->'periodo'->>'regla' = 'semana_en_curso' then
@@ -3128,7 +3185,7 @@ begin
 end $$;
 revoke execute on function public.fn_jornal_frenos(uuid, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_jornal_frenos(uuid, jsonb) to authenticated;
-comment on function public.fn_jornal_frenos(uuid, jsonb) is 'c10: lo que frena el registro solo de un pago reconocido, dado su cálculo con la semana que toca: estado (entra, espera —entrará solo—, pregunta —pide una respuesta de Edgar—, no —Edgar dijo que no, o lo automático está apagado—, ninguno), por_que (una frase clara), frenos [{codigo, clase, corto, texto}], entra_el y reintenta. Entra solo lo que se puede aplicar sin ningún aviso que pida decidir (todos los avisos del cálculo frenan menos otro_mes, otro_anio, el del devengo que se pone al día solo y los de la obra terminada, no aprobada o sin aprobar —obra_terminada, obra_sin_aprobar: su parte va a esa obra igual—), sin que la persona cobre ya por nómina, sin dudas con su nombre, sin la semana anterior sin pago, con la semana que paga ya terminada, sin un intento reciente que el banco frenó y sin que Edgar lo deshiciera antes. Solo lee; a quien no es el dueño, ninguno.';
+comment on function public.fn_jornal_frenos(uuid, jsonb) is 'c10: lo que frena el registro solo de un pago reconocido, dado su cálculo con la semana que toca: estado (entra, espera —entrará solo—, pregunta —pide una respuesta de Edgar—, no —Edgar dijo que no, o lo automático está apagado—, ninguno), por_que (una frase clara), frenos [{codigo, clase, corto, texto}], entra_el y reintenta. Entra solo lo que se puede aplicar sin ningún aviso que pida decidir (todos los avisos del cálculo frenan menos otro_mes, otro_anio, el del devengo que se pone al día solo y los de la obra terminada, no aprobada o sin aprobar —obra_terminada, obra_sin_aprobar: su parte va a esa obra igual—), sin que la persona cobre ya por nómina, sin dudas con su nombre —y (C-F8, 9-dic-2026) reconocida por nombre y apellido o por el patrón que puso Edgar: a quien la base dio de alta sola con un nombre de una sola palabra, su pago se propone y no entra solo (solo_nombre)—, sin la semana anterior sin pago, con la semana que paga ya terminada, sin un intento reciente que el banco frenó y sin que Edgar lo deshiciera antes. Solo lee; a quien no es el dueño, ninguno.';
 
 
 -- ---------------------------------------------------------------------

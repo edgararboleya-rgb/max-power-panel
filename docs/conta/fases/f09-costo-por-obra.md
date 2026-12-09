@@ -342,7 +342,8 @@ Un revisor aparte la miró entera antes de que la pegaras. Lo que cambió:
 - **Un nombre de una sola palabra.** Arriba, en «La revisión», el punto 5:
   la base no adivina más de lo que el banco le deja ver. Lo más seguro es
   que cada perfil de la cuadrilla lleve nombre y apellido como los escribe
-  el banco (o corregir su patrón en Costo por obra → Personas).
+  el banco (o corregir su patrón en Costo por obra → Personas). **Hecho el
+  9-dic (C-F8): con solo el nombre, el pago ya no entra solo** (abajo).
 - **Un cheque cobrado tarde.** La semana que paga un cheque sale del día en
   que el banco lo cobra, como un Zelle. Cobrado una o dos semanas después,
   puede caer en otra semana: la tarjeta de «Registrado solo» dice cuál, y se
@@ -358,6 +359,53 @@ Un revisor aparte la miró entera antes de que la pegaras. Lo que cambió:
   salen en rojo según el día de la semana: el control 85 —un pago espera con
   su semana terminada— no cuenta como «nuevo en rojo» en lo que esas pruebas
   miran (sí, si dice que la corrida sin pantalla falló).
+
+- **(9-dic-2026, C-F8) Con solo el nombre de pila, un pago no entra solo.**
+  Marca 2026120901 de `c10-costo-obra.sql`; `c10-pruebas.sql` tiene 84 filas.
+  - *Qué pasaba.* A quien la base dio de alta sola con un nombre de UNA
+    palabra en la app se le reconoce por esa palabra en la descripción del
+    banco. Un Zelle a otra persona que se llame igual casaba también y, si
+    el monto se parecía a lo que valen sus horas de esa semana, entraba solo
+    como pago de sus horas.
+  - *Qué cambia.* Solo `fn_jornal_frenos`: un freno nuevo, `solo_nombre`, de
+    los que preguntan. A quien está dado de alta sola (`alta = 'sola'`) con un
+    patrón de una palabra, su pago se reconoce y **se propone** (su tarjeta
+    en la Bandeja, con el reparto hecho y su «Así es»), pero no entra solo.
+    La tarjeta dice por qué y cómo se quita: poner su nombre y apellido en
+    Costo por obra → Personas, como los escribe el banco (pasa a `alta =
+    'edgar'`). Entra solo, como siempre, quien se reconoce por nombre y
+    apellido (dos palabras o más), por el patrón que puso Edgar, o el cheque
+    del que Edgar dice de quién es.
+  - *Lo que no cambia.* Se sigue dando de alta sola a quien tiene un solo
+    nombre (así su pago se propone). Nada de lo ya registrado se deshace. No
+    cambia ninguna tabla, vista ni permiso, ni la pantalla (pinta los frenos
+    que le llegan).
+  - *Lo que hay que saber.* Si los ayudantes tienen un solo nombre en la
+    app, desde este cambio TODOS sus Zelle esperan el «Así es» hasta que
+    Edgar les ponga nombre y apellido en Personas. El arreglo de producción
+    dice quiénes son, en dos grupos: los que YA están así en Personas (alta
+    sola, patrón de una palabra) y los que todavía NO están en Personas pero
+    la app daría de alta sola con un solo nombre en su próxima pasada (lo
+    que devuelve `fn_jornal_cuadrilla` con `sola` y un patrón de una
+    palabra). El segundo grupo importa: en producción, el 9-dic, Personas
+    está vacía, y sin él el arreglo decía «hoy nadie está así» de quien iba a
+    quedar así al día siguiente. Con alguien en cualquiera de los dos
+    grupos, la última fila del arreglo no dice «no hay que hacer nada más».
+  - *El límite de la regla.* «Nombre y apellido» se mide como DOS PALABRAS
+    o más en el patrón (sin acentos ni signos). Un nombre compuesto sin
+    apellido («Zzmaría José») cuenta como dos palabras y sus pagos entran
+    solos; también casaría un Zelle a otra persona con ese mismo nombre
+    compuesto y otro apellido. Una inicial cuenta como palabra («Zzana P.»).
+    La app no sabe qué palabra es un apellido: quien tenga un nombre
+    compuesto se da de alta a mano en Personas con su apellido.
+  - *Pruebas.* La 84 (el pago a «ZZANA OTRA» se propone y pregunta; la
+    rutina no lo registra y lo dice; con nombre y apellido en Personas, el
+    de la otra persona deja de reconocerse y el suyo entra solo; quien se
+    reconoce sola por nombre y apellido entra como siempre). La 1 (la marca)
+    y el último tramo de la 66 (con dos destinatarios salen los dos frenos)
+    se pusieron al día. Con el c10 de antes fallan las tres.
+  - *Producción.* `docs/conta/arreglos/2026-12-09-ayudantes.sql` (lleva
+    también lo de C-F7: `f11-nomina.md`).
 
 ### Tú
 1. Pegar `c10-costo-obra.sql` (10 filas) y `c10-pruebas.sql` (82 filas), con

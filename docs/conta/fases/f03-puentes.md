@@ -134,3 +134,10 @@ haber nacido de un journal o de un devengo reversible**.
   nueva); tipos residencial 4010, comercial 4020, servicio 4030. Cada regla
   lleva la nota de quién la aprobó; `puente_reglas_historial` guarda cada
   cambio.
+- **(9-dic-2026, C-F7; marca 2026120901) El devengo frena ante un pago de un
+  ayudante clasificado a mano.** Si el Zelle (o el cheque) de quien cobra por
+  horas se clasificó a mano en la Bandeja en vez de repartirse por sus horas,
+  y esa persona tiene horas aprobadas de esa semana o de la anterior sin pago
+  repartido, `fn_horas_devengar` no devenga el mes: dice el pago y cómo se
+  resuelve. El control «devengo» y el cierre dicen lo mismo. Entero, en
+  `f11-nomina.md` («C-F7 (9-dic)»). `c3-pruebas.sql`: 147 filas.
