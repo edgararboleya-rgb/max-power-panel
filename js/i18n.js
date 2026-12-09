@@ -1913,7 +1913,7 @@
     "Unistrut / trapecio colgado": "Unistrut / hung trapeze",
     "Ceiling tile — colgador de T-bar": "Ceiling tile — T-bar hanger",
     // Las reglas de consumibles automáticos
-    "Acoples": "Couplings", "Conectores": "Connectors", "Cajas de paso": "Pull boxes", "Tapas ciegas": "Blank covers",
+    "Acoples": "Couplings", "Conectores": "Connectors", "Cajas de paso": "Junction boxes (JB 1900)", "Tapas ciegas": "Blank covers",
     "Tornillo a metal": "Metal screws", "Colgador de T-bar": "T-bar hangers",
     "Unistrut (pies)": "Unistrut (ft)", "All-thread 1/4 (pies)": "1/4 all-thread (ft)",
     "Tuercas 1/4": "1/4 nuts", "Arandelas 1/4": "1/4 washers", "Anclas 1/4": "1/4 anchors",
@@ -1929,7 +1929,50 @@
     "Downlight / recessed redondo": "Downlight / round recessed", "Strip / wrap / lineal": "Strip / wrap / linear",
     "Precio tuyo": "Your price"
   });
-  
+  /* (28/11) El motivo de un consumible automático, trozo a trozo (separado por « · »):
+     «12 E · regla: Acoples — 10 por 100 ft de 1/2" · ya venían 4 en las recetas», y lo
+     de PL-F2 (por corrida, NEC), el unistrut por apoyo, PVC/GRS por tirada y el renglón
+     que comparten dos reglas («· y 20 más · regla: …»). Lo usan las dos reglas de abajo. */
+  function trMotivoCons(s) {
+    return s.split(" · ").map(seg => {
+      let m = seg.match(/^regla: (.+?) — ([\d.,]+) por (.+)$/);
+      if (m) {
+        const nom = D[m[1]] !== undefined ? D[m[1]] : m[1];
+        const por = m[3]
+          .replace(/^100 ft de conductor$/, "100 ft of conductor")
+          .replace(/^100 ft de (.+)$/, "100 ft of $1")
+          .replace(/^caja \((.+)\); las (\d+) corrida\(s\) medida\(s\) piden menos$/, "box ($1); the $2 measured run(s) ask for fewer")
+          .replace(/^caja( \(.+\))?$/, "box$1")
+          .replace(/^trapecio, uno cada (\d+) ft$/, "trapeze, one every $1 ft")
+          .replace(/^grapa$/, "strap")
+          .replace(/^corrida \(punta A y punta B\): (\d+) corrida\(s\) medida\(s\) de (\S+)$/, "run (end A and end B): $1 measured run(s) of $2")
+          .replace(/^apoyo: ([\d.,]+) apoyo\(s\) de unistrut \((.+)\)$/, "support: $1 unistrut support(s) ($2)")
+          .replace(/^tirada: (\d+) tirada\(s\) de (\S+) (PVC|GRS) que mandó Planos$/, "run: $1 run(s) of $2 $3 sent by Planos")
+          .replace(/^cada 90: ([\d.,]+) 90\(s\) de (\S+) (PVC|GRS)$/, "90: $1 90(s) of $2 $3")
+          // (03/12) F14: conectores del EMT grande por tirada · F15: la pull box de los feeders
+          .replace(/^tirada \(punta A y punta B\) en (\S+): de 1-1\/4" en adelante no van por caja$/, "run (end A and end B) on $1: from 1-1/4\" up they don't go by box")
+          .replace(/^cada 100 ft de cada tirada pasados los primeros 100: (.+?) → (\d+)" \(NEC 314\.28: 8 veces la talla en tiro recto\)$/, "100 ft of each run past the first 100: $1 → $2\" (NEC 314.28: 8 times the trade size on a straight pull)");
+        return "rule: " + nom + " — " + m[2] + " per " + por;
+      }
+      if ((m = seg.match(/^(\d+) corrida\(s\) medida\(s\) en Planos$/))) return m[1] + " run(s) measured in Planos";
+      if ((m = seg.match(/^(\d+) renglón\(es\) sin corridas: una tirada cada uno$/))) return m[1] + " line(s) without runs: one run each";
+      m = seg.match(/^regla: (.+?) — por corrida, NEC 358\.30 \(a ≤ 3 ft de cada punta y cada ([\d.,]+) ft, mínimo 2\): (\d+) corrida\(s\) medida\(s\)(?: de (\S+))?$/);
+      if (m) {
+        const nom = D[m[1]] !== undefined ? D[m[1]] : m[1];
+        return `rule: ${nom} — per run, NEC 358.30 (within 3 ft of each end and every ${m[2]} ft, minimum 2): ${m[3]} measured run(s)${m[4] ? " of " + m[4] : ""}`;
+      }
+      if ((m = seg.match(/^ya venían ([\d.,]+) en las recetas$/))) return m[1] + " already in the recipes";
+      if ((m = seg.match(/^ya venían ([\d.,]+) en las recetas o a mano$/))) return m[1] + " already in the recipes or by hand";
+      if ((m = seg.match(/^ya venían ([\d.,]+) en las recetas sin tubo o a mano$/))) return m[1] + " already in the recipes without conduit or by hand";
+      if ((m = seg.match(/^ya venían ([\d.,]+) a mano o en recetas$/))) return m[1] + " already by hand or in recipes";
+      if ((m = seg.match(/^y ([\d.,]+) por 100 ft en los ([\d.,]+) ft que no son corridas$/))) return `and ${m[1]} per 100 ft on the ${m[2]} ft that aren't runs`;
+      if ((m = seg.match(/^y ([\d.,]+) más$/))) return `and ${m[1]} more`;
+      if ((m = seg.match(/^lo puesto a mano no se descuenta: hay ([\d.,]+) ft de (\S+) (PVC|GRS) sin tiradas$/)))
+        return `what was placed by hand isn't subtracted: there are ${m[1]} ft of ${m[2]} ${m[3]} without runs`;
+      return D[seg] !== undefined ? D[seg] : seg;
+    }).join(" · ");
+  }
+
   REGLAS.push(
     // La flechita de Change Order del reporte de horas
     [/^Contrato — (.+)$/, "Contract — $1"],
@@ -1983,6 +2026,11 @@
         + (m[3] ? ". The closest is «" + m[4] + "», which is NOT what this rule asks for: either add the right part, or change above how the conduit is supported" : "");
     }],
     [/^«(.+)» no está en el catálogo — corre docs\/sql\/e27\.sql$/, "«$1» isn't in the catalog — run docs/sql/e27.sql"],
+    // (03/12) F15: el feeder sin tiradas de Planos no saca su pull box solo
+    [/^Pull box NEC 314\.28 \(EMT 1-1\/4" y más\): (\d+) ft de (\S+) EMT sin tiradas de Planos — no sé cuántas tiradas son, así que su pull box no sale sola: si hace falta, ponla a mano( \(la de (\d+)"\))?$/, s => {
+      const m = s.match(/^Pull box NEC 314\.28 \(EMT 1-1\/4" y más\): (\d+) ft de (\S+) EMT sin tiradas de Planos — no sé cuántas tiradas son, así que su pull box no sale sola: si hace falta, ponla a mano( \(la de (\d+)"\))?$/);
+      return `Pull box NEC 314.28 (EMT 1-1/4" and up): ${m[1]} ft of ${m[2]} EMT without runs from Planos — I don't know how many runs that is, so its pull box isn't added on its own: if one is needed, add it by hand${m[3] ? ` (the ${m[4]}" one)` : ""}`;
+    }],
     // De dónde sale cada hora propuesta (solas o con «· 0.5 h cada uno» detrás)
     [/^(\d+) breaker\(s\) LISTADOS en el estimado — si el trabajo tiene más circuitos que breakers comprados, cámbialo( · [\d.]+ h cada uno)?$/, s => s
       .replace(/ breaker\(s\) LISTADOS en el estimado — si el trabajo tiene más circuitos que breakers comprados, cámbialo/, " breaker(s) LISTED in the estimate — if the job has more circuits than breakers purchased, change it")
@@ -1998,22 +2046,7 @@
     }],
     // De qué regla salió un consumible automático: «regla: Acoples — 10 por 100 ft de 1/2"»,
     // también dentro del renglón «12 E · regla: … · ya venían 4 en las recetas · motivo»
-    [/^(?:[\d.,]+ [^·]*· )?regla: .+? — [\d.,]+ por .+$/, s => s.split(" · ").map(seg => {
-      let m = seg.match(/^regla: (.+?) — ([\d.,]+) por (.+)$/);
-      if (m) {
-        const nom = D[m[1]] !== undefined ? D[m[1]] : m[1];
-        const por = m[3]
-          .replace(/^100 ft de conductor$/, "100 ft of conductor")
-          .replace(/^100 ft de (.+)$/, "100 ft of $1")
-          .replace(/^caja( \(.+\))?$/, "box$1")
-          .replace(/^trapecio, uno cada (\d+) ft$/, "trapeze, one every $1 ft")
-          .replace(/^grapa$/, "strap");
-        return "rule: " + nom + " — " + m[2] + " per " + por;
-      }
-      m = seg.match(/^ya venían ([\d.,]+) en las recetas$/);
-      if (m) return m[1] + " already in the recipes";
-      return D[seg] !== undefined ? D[seg] : seg;
-    }).join(" · ")],
+    [/^(?:[\d.,]+ [^·]*· )?regla: .+? — (?:[\d.,]+ por|por corrida, NEC) .+$/, s => trMotivoCons(s)],
     // Los «No se pudo …: motivo» de esta parte (el motivo se traduce si está en el diccionario)
     [/^No se pudo (agregar|corregir|guardar|pasar|anotar|registrar|asignar|anular|subir el recibo|subir la foto|cargar el estimador): ([\s\S]+)$/, s => {
       const m = s.match(/^No se pudo (agregar|corregir|guardar|pasar|anotar|registrar|asignar|anular|subir el recibo|subir la foto|cargar el estimador): ([\s\S]+)$/);
@@ -2521,11 +2554,22 @@
     // ---------- F2 · Consumibles automáticos, horas del proyecto, auditoría del catálogo ----------
     Object.assign(D, {
       // Nombres de las reglas de consumibles (CONS_REGLAS, línea ~8407) y de los soportes (SOPORTES, ~8386)
-      "Acoples": "Couplings", "Conectores": "Connectors", "Cajas de paso": "Pull boxes", "Tapas ciegas": "Blank covers",
+      "Acoples": "Couplings", "Conectores": "Connectors", "Cajas de paso": "Junction boxes (JB 1900)", "Tapas ciegas": "Blank covers",
       "Tornillo a metal": "Metal screws", "Colgador de T-bar": "T-bar hangers",
       "Unistrut (pies)": "Unistrut (ft)", "All-thread 1/4 (pies)": "All-thread 1/4 (ft)", "Tuercas 1/4": "1/4 nuts",
       "Arandelas 1/4": "1/4 washers", "Anclas 1/4": "1/4 anchors", "Grasa de alambrar": "Wire-pulling lube",
       "Libreta de números": "Wire marker book",
+      // (28/11) EMT de 1-1/4" y más en unistrut; PVC y GRS por tirada
+      "Unistrut strap (EMT 1-1/4\" y más)": "Unistrut strap (EMT 1-1/4\" and up)",
+      "Unistrut fino por apoyo (EMT 1-1/4\" a 2-1/2\")": "Shallow unistrut per support (EMT 1-1/4\" to 2-1/2\")",
+      "Unistrut deep por apoyo (EMT 3\" a 4\")": "Deep unistrut per support (EMT 3\" to 4\")",
+      "Tapcons del unistrut (EMT 1-1/4\" y más)": "Unistrut tapcons (EMT 1-1/4\" and up)",
+      "Pull box NEC 314.28 (EMT 1-1/4\" y más)": "Pull box NEC 314.28 (EMT 1-1/4\" and up)",
+      "PVC: 90s por tirada": "PVC: 90s per run", "PVC: couplings de las 90s": "PVC: couplings for the 90s",
+      "PVC: connectors (male adapter)": "PVC: connectors (male adapter)",
+      "GRS: couplings (uno por tramo de 10 ft)": "GRS: couplings (one per 10 ft stick)", "GRS: 90s por tirada": "GRS: 90s per run",
+      "GRS: locknuts (2 por punta)": "GRS: locknuts (2 per end)", "GRS: grounding bushing (1 por punta)": "GRS: grounding bushing (1 per end)",
+      "Los unistrut straps de 1-1/4\" a 4\" están en docs/sql/pl-f2-unistrut-straps.sql.": "The unistrut straps from 1-1/4\" to 4\" are in docs/sql/pl-f2-unistrut-straps.sql.",
       "Pared o losa — one-hole strap + tapcon": "Wall or slab — one-hole strap + tapcon",
       "Power strap (dos tornillos)": "Power strap (two screws)",
       "Metal deck / estructura — tornillo autorroscante": "Metal deck / structure — self-drilling screw",
@@ -2599,17 +2643,27 @@
     });
     REGLAS.push(
       // «por cada 100 ft de tubo, por talla de tubo · siempre · aquí puso» (tarjeta de consumibles)
-      [/^por cada (100 ft de tubo|caja del estimado|trapecio|grapa que puso la tabla|100 ft de conductor)(, por talla de tubo)? · (siempre|solo la parte del tubo en trapecio|solo con «[^»]+»)( — no entra en este trabajo| · aquí puso| · aquí no hizo falta comprar ninguno: las recetas ya traían| · aquí no puso nada)$/, s => {
-        const m = s.match(/^por cada (100 ft de tubo|caja del estimado|trapecio|grapa que puso la tabla|100 ft de conductor)(, por talla de tubo)? · (siempre|solo la parte del tubo en trapecio|solo con «([^»]+)»)(.*)$/);
+      // (28/11) + unistrut de EMT 1-1/4" y más, PVC y GRS por tirada, y «EMT hasta 1"» en las fijaciones del soporte
+      // (03/12) + la caja de paso y los conectores solo hasta 1", y la pull box por tirada de los feeders
+      [/^por cada (100 ft de tubo|caja del estimado|trapecio|grapa que puso la tabla|100 ft de conductor|punto de apoyo del unistrut|tirada de ese tubo que mandó Planos|90 de esa talla en el estimado|100 ft de ese tubo|100 ft de cada tirada, pasados los primeros 100)(, por talla de tubo)? · (siempre, EMT hasta 1" \(una caja de 4" no recibe tubo más grueso\)|siempre, por caja el EMT hasta 1" \(de 1-1\/4" en adelante, 2 por tirada\)|siempre|solo la parte del tubo en trapecio|solo con «[^»]+»|siempre, EMT de \S+ en adelante|siempre, EMT de \S+ a \S+|solo tubo (?:PVC|GRS))(, EMT hasta 1" \(de 1-1\/4" en adelante va unistrut\))?( — no entra en este trabajo| · aquí puso| · aquí no hizo falta comprar ninguno: las recetas ya traían| · aquí no puso nada)$/, s => {
+        const m = s.match(/^por cada (.+?)(, por talla de tubo)? · (siempre, EMT hasta 1" \(una caja de 4" no recibe tubo más grueso\)|siempre, por caja el EMT hasta 1" \(de 1-1\/4" en adelante, 2 por tirada\)|siempre, EMT de (\S+) en adelante|siempre, EMT de (\S+) a (\S+)|solo tubo (PVC|GRS)|siempre|solo la parte del tubo en trapecio|solo con «([^»]+)»)(, EMT hasta 1" \(de 1-1\/4" en adelante va unistrut\))?(.*)$/);
         const cuenta = { "100 ft de tubo": "per 100 ft of conduit", "caja del estimado": "per box in the estimate",
           "trapecio": "per trapeze", "grapa que puso la tabla": "per strap the table added",
-          "100 ft de conductor": "per 100 ft of conductor" }[m[1]];
-        const cond = m[3] === "siempre" ? "always" : m[3] === "solo la parte del tubo en trapecio" ? "only the conduit on trapeze"
-          : `only with «${D[m[4]] !== undefined ? D[m[4]] : m[4]}»`;
+          "100 ft de conductor": "per 100 ft of conductor", "punto de apoyo del unistrut": "per unistrut support point",
+          "tirada de ese tubo que mandó Planos": "per run of that conduit sent by Planos",
+          "90 de esa talla en el estimado": "per 90 of that size in the estimate", "100 ft de ese tubo": "per 100 ft of that conduit",
+          "100 ft de cada tirada, pasados los primeros 100": "per 100 ft of each run, past the first 100" }[m[1]];
+        // (03/12) F14 y F15: las cajas de 4" solo reciben EMT de 1" para abajo
+        const condCaja = { 'siempre, EMT hasta 1" (una caja de 4" no recibe tubo más grueso)': 'always, EMT up to 1" (a 4" box doesn\'t take larger conduit)',
+          'siempre, por caja el EMT hasta 1" (de 1-1/4" en adelante, 2 por tirada)': 'always, by box for EMT up to 1" (1-1/4" and up, 2 per run)' }[m[3]];
+        const cond = condCaja ? condCaja : m[4] ? `always, EMT ${m[4]} and up` : m[5] ? `always, EMT ${m[5]} to ${m[6]}` : m[7] ? `${m[7]} conduit only`
+          : m[3] === "siempre" ? "always" : m[3] === "solo la parte del tubo en trapecio" ? "only the conduit on trapeze"
+          : `only with «${D[m[8]] !== undefined ? D[m[8]] : m[8]}»`;
+        const hasta1 = m[9] ? ', EMT up to 1" (1-1/4" and up goes on unistrut)' : "";
         const fin = { " — no entra en este trabajo": " — doesn't apply to this job", " · aquí puso": " · here it added",
           " · aquí no hizo falta comprar ninguno: las recetas ya traían": " · none needed here: the recipes already had",
-          " · aquí no puso nada": " · added nothing here" }[m[5]];
-        return cuenta + (m[2] ? ", by conduit size" : "") + " · " + cond + fin; }],
+          " · aquí no puso nada": " · added nothing here" }[m[10]];
+        return cuenta + (m[2] ? ", by conduit size" : "") + " · " + cond + hasta1 + fin; }],
       [/^Los (\d+) números que convierten lo que mediste en fittings\. Este trabajo va$/,
         "The $1 numbers that turn what you measured into fittings. This job is"],
       [/^(del tubo en trapecio )?\(se cambia arriba\)\. Las reglas que no entran con ese soporte salen en gris\.( Ahora mismo generan)?$/, s =>
@@ -2622,12 +2676,8 @@
       [/^✓ Tabla guardada — (\d+) número\(s\) tuyos mandan sobre los de arranque$/, s => {
         const n = s.match(/\d+/)[0]; return `✓ Table saved — ${n} of your own ${n === "1" ? "numbers overrides" : "numbers override"} the starting ones`; }],
       // El renglón AUTO: «12 E · regla: Acoples — 10 por 100 ft de 3/4" EMT · ya venían 5 en las recetas»
-      [/^([\d.]+) (\S+ )?· regla: .+ — [\d.]+ por /, s => s
-        .replace(/· regla: (.+?) — ([\d.]+) por /, (x, nom, n) => `· rule: ${D[nom] !== undefined ? D[nom] : nom} — ${n} per `)
-        .replace(/per 100 ft de conductor/, "per 100 ft of conductor").replace(/per 100 ft de /, "per 100 ft of ")
-        .replace(/per caja/, "per box").replace(/per trapecio, uno cada ([\d.]+) ft/, "per trapeze, one every $1 ft")
-        .replace(/per grapa/, "per strap")
-        .replace(/ · ya venían ([\d.]+) en las recetas/, " · $1 already came in the recipes")
+      // (28/11) trozo a trozo con trMotivoCons: también por corrida, por apoyo, PVC/GRS y dos reglas en un renglón
+      [/^([\d.]+) (\S+ )?· regla: .+ — (?:[\d.]+ por |por corrida, NEC)/, s => trMotivoCons(s)
         .replace(/ · material por cotizar$/, " · material to be quoted").replace(/ · sin precio en el catálogo$/, " · no price in the catalog")
         .replace(/ · nadie ha dicho por qué va en cero$/, " · nobody has said why it's at zero")
         .replace(/ · este nombre no está en el catálogo$/, " · this name isn't in the catalog")
