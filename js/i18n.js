@@ -2573,6 +2573,7 @@
       "Flex: conector recto por whip": "Flex: straight connector per whip", "Flex: conector de ángulo por whip": "Flex: angle connector per whip",
       "Liquid-tight: conector recto por whip": "Liquid-tight: straight connector per whip", "Liquid-tight: conector de ángulo por whip": "Liquid-tight: angle connector per whip",
       "Un whip cada cuántos pies de flex": "One whip every how many feet of flex",
+      "puestos a mano": "placed by hand",
       "PVC: 90s por tirada": "PVC: 90s per run", "PVC: couplings de las 90s": "PVC: couplings for the 90s",
       "PVC: connectors (male adapter)": "PVC: connectors (male adapter)",
       "GRS: couplings (uno por tramo de 10 ft)": "GRS: couplings (one per 10 ft stick)", "GRS: 90s por tirada": "GRS: 90s per run",
@@ -2653,7 +2654,7 @@
       // «por cada 100 ft de tubo, por talla de tubo · siempre · aquí puso» (tarjeta de consumibles)
       // (28/11) + unistrut de EMT 1-1/4" y más, PVC y GRS por tirada, y «EMT hasta 1"» en las fijaciones del soporte
       // (03/12) + la caja de paso y los conectores solo hasta 1", y la pull box por tirada de los feeders
-      [/^por cada (100 ft de tubo|caja del estimado|trapecio|grapa que puso la tabla|100 ft de conductor|punto de apoyo del unistrut|tirada de ese tubo que mandó Planos|90 de esa talla en el estimado|100 ft de ese tubo|100 ft de cada tirada, pasados los primeros 100|whip \(un tramo de flex\))(, por talla de tubo)? · (siempre, EMT hasta 1" \(una caja de 4" no recibe tubo más grueso\)|siempre, por caja el EMT hasta 1" \(de 1-1\/4" en adelante, 2 por tirada\)|siempre|solo la parte del tubo en trapecio|solo con «[^»]+»|siempre, EMT de \S+ en adelante|siempre, EMT de \S+ a \S+|solo tubo (?:PVC|GRS|ENT|FMC|LFMC))(, EMT hasta 1" \(de 1-1\/4" en adelante va unistrut\))?( — no entra en este trabajo| · aquí puso| · aquí no hizo falta comprar ninguno: las recetas ya traían| · aquí no puso nada)$/, s => {
+      [/^por cada (100 ft de tubo|caja del estimado|trapecio|grapa que puso la tabla|100 ft de conductor|punto de apoyo del unistrut|tirada de ese tubo que mandó Planos|90 de esa talla en el estimado|100 ft de ese tubo|100 ft de cada tirada, pasados los primeros 100|whip \(un tramo de flex\))(, por talla de tubo)? · (siempre, EMT hasta 1" \(una caja de 4" no recibe tubo más grueso\)|siempre, por caja el EMT hasta 1" \(de 1-1\/4" en adelante, 2 por tirada\)|siempre|solo la parte del tubo en trapecio|solo con «[^»]+»|siempre, EMT de \S+ en adelante|siempre, EMT de \S+ a \S+|solo tubo (?:PVC|GRS|ENT|FMC|LFMC))(, EMT hasta 1" \(de 1-1\/4" en adelante va unistrut\))?( — no entra en este trabajo| · aquí puso| · aquí no hizo falta comprar ninguno: las recetas ya traían| · aquí no hizo falta comprar ninguno: ya había| · aquí no puso nada)$/, s => {
         const m = s.match(/^por cada (.+?)(, por talla de tubo)? · (siempre, EMT hasta 1" \(una caja de 4" no recibe tubo más grueso\)|siempre, por caja el EMT hasta 1" \(de 1-1\/4" en adelante, 2 por tirada\)|siempre, EMT de (\S+) en adelante|siempre, EMT de (\S+) a (\S+)|solo tubo (PVC|GRS|ENT|FMC|LFMC)|siempre|solo la parte del tubo en trapecio|solo con «([^»]+)»)(, EMT hasta 1" \(de 1-1\/4" en adelante va unistrut\))?(.*)$/);
         const cuenta = { "100 ft de tubo": "per 100 ft of conduit", "caja del estimado": "per box in the estimate",
           "trapecio": "per trapeze", "grapa que puso la tabla": "per strap the table added",
@@ -2671,6 +2672,7 @@
         const hasta1 = m[9] ? ', EMT up to 1" (1-1/4" and up goes on unistrut)' : "";
         const fin = { " — no entra en este trabajo": " — doesn't apply to this job", " · aquí puso": " · here it added",
           " · aquí no hizo falta comprar ninguno: las recetas ya traían": " · none needed here: the recipes already had",
+          " · aquí no hizo falta comprar ninguno: ya había": " · none needed here: there were already",
           " · aquí no puso nada": " · added nothing here" }[m[10]];
         return cuenta + (m[2] ? ", by conduit size" : "") + " · " + cond + hasta1 + fin; }],
       [/^Los (\d+) números que convierten lo que mediste en fittings\. Este trabajo va$/,

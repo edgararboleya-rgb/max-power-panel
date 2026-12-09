@@ -10000,8 +10000,9 @@ function esFalloDeRed(err) {
     { id: "pullbox",   nom: "Pull box NEC 314.28 (EMT 1-1/4\" y más)", cuenta: "tramo", por: 1, talla: true, grande: true, busca: ["PULL BOX", "NEMA-1"], descontar: true },
     { id: "strap1h",   nom: "One-hole strap",       cuenta: "ft100",  por: 10, talla: true,  busca: ["EMT", "STRAP"],           evita: ["POWER", "2 HOLE", "UNISTRUT", "MINERALLAC", "CLAMP"], soporte: "pared", descontar: true, porCorrida: "strap" },
     { id: "power",     nom: "Power strap",          cuenta: "ft100",  por: 10, talla: true,  busca: ["POWER STRAP"],            soporte: "power", descontar: true, porCorrida: "strap" },
-    { id: "tornillo",  nom: "Tornillo a metal",     cuenta: "ft100",  por: 10, talla: false, busca: ["SELF-DRILLING SCREW"],    soporte: "metal", descontar: false, porCorrida: "strap" },
-    { id: "ustrap",    nom: "Unistrut strap",       cuenta: "ft100",  por: 12, talla: true,  busca: ["UNISTRUT STRAP"],         soporte: "unistrut", rack: true, descontar: false },
+    // (F4, revisión 09/12) el tornillo y el unistrut strap del trapecio también descuentan lo puesto a mano (no lo de las recetas)
+    { id: "tornillo",  nom: "Tornillo a metal",     cuenta: "ft100",  por: 10, talla: false, busca: ["SELF-DRILLING SCREW"],    soporte: "metal", descontar: false, descontarMano: true, porCorrida: "strap" },
+    { id: "ustrap",    nom: "Unistrut strap",       cuenta: "ft100",  por: 12, talla: true,  busca: ["UNISTRUT STRAP"],         soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
     // (los EMT connector/coupling no llevan `evita`: en el catálogo de Edgar el
     //  nombre más corto ya es el bueno, y una palabra de más aquí dejaría la
     //  regla sin ítem, que se ve peor que un céntimo de diferencia)
@@ -10447,7 +10448,10 @@ function esFalloDeRed(err) {
           if (!runs.length) {
             const pide = ft / 100 * r.por;
             // los apoyos del unistrut cuentan aunque falte el strap en el catálogo: el canal y los tapcons van igual
-            if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + pide;
+            /* (F4, revisión 09/12) y si hay MÁS unistrut straps de esa talla que los que pide la
+               regla (puestos a mano o en recetas, y que no gastó ya el trapecio), cada uno es un
+               apoyo con su canal y sus tapcons */
+            if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + (cat ? Math.max(pide, Math.max(0, (yaHay[normTxt(cat.item)] || 0) - (gastado[normTxt(cat.item)] || 0))) : pide);
             if (!cat) { faltaItem = true; if (r.talla && faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
             pon(r, cat, pide, `regla: ${r.nom} — ${r.por} por 100 ft${r.talla ? " de " + t : ""}`);
             /* (F4, 09/12) los tapcons van con los straps que HAY en el trabajo, no solo con los
@@ -10468,7 +10472,8 @@ function esFalloDeRed(err) {
           const resto = restoCorr + Math.max(0, ftEntero - ftC);   // + el tubo de las recetas completas
           const pideRuns = runs.reduce((s, L) => s + strapsCorrida(L, cada), 0) * parteG;
           const pideResto = resto / 100 * r.por * parteG;
-          if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + pideRuns + pideResto;
+          // (F4, revisión 09/12) los apoyos: con los straps que HAY si son más que los que pide (los que no gastó ya el trapecio)
+          if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + (cat ? Math.max(pideRuns + pideResto, Math.max(0, (yaHay[normTxt(cat.item)] || 0) - (gastado[normTxt(cat.item)] || 0))) : pideRuns + pideResto);
           if (!cat) { faltaItem = true; if (r.talla && faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
           const k = normTxt(cat.item);
           let usa = 0;
@@ -10477,6 +10482,8 @@ function esFalloDeRed(err) {
             const deRec = toma("receta", k, pideResto);
             // lo puesto a mano que sobra de las corridas, también cubre el resto
             usa += deRec + toma("corr", k, pideResto - deRec);
+          } else if (r.descontarMano) {
+            usa = tomaMano(k, pideRuns + pideResto);   // (F4, revisión 09/12) el tornillo por corrida: lo puesto a mano
           }
           let motivo = `regla: ${r.nom} — por corrida, NEC 358.30 (a ≤ 3 ft de cada punta y cada ${r2c(cada)} ft, mínimo 2): ${runs.length} corrida(s) medida(s)${r.talla ? " de " + t : ""}`
             + (resto > 0.5 ? ` · y ${r.por} por 100 ft en los ${Math.round(resto)} ft que no son corridas` : "");
@@ -13859,7 +13866,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
           <span class="alcance-estado">${esc(CONS_CUENTA_TXT[r.cuenta] || r.cuenta)}${r.talla ? ", por talla de tubo" : ""} · ${esc(cond)}${
             fuera ? " — no entra en este trabajo"
             : h ? ` · aquí puso <strong>${r2(h.cant)}</strong> = ${fmt(r2(h.monto))}`
-            : cub > 0 ? ` · aquí no hizo falta comprar ninguno: las recetas ya traían <strong>${r2(cub)}</strong>`
+            : cub > 0 ? (r.descontarMano
+              // (F4, revisión 09/12) en estas reglas lo que cubre es lo puesto a mano o contado en Planos, no las recetas
+              ? ` · aquí no hizo falta comprar ninguno: ya había <strong>${r2(cub)}</strong> puestos a mano`
+              : ` · aquí no hizo falta comprar ninguno: las recetas ya traían <strong>${r2(cub)}</strong>`)
             : " · aquí no puso nada"}</span>
         </span>
         <input type="number" class="cons-por" data-id="${esc(r.id)}" min="0" step="0.01" value="${esc(r.por)}"
