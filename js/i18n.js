@@ -1965,6 +1965,7 @@
       if ((m = seg.match(/^ya venían ([\d.,]+) en las recetas o a mano$/))) return m[1] + " already in the recipes or by hand";
       if ((m = seg.match(/^ya venían ([\d.,]+) en las recetas sin tubo o a mano$/))) return m[1] + " already in the recipes without conduit or by hand";
       if ((m = seg.match(/^ya venían ([\d.,]+) a mano o en recetas$/))) return m[1] + " already by hand or in recipes";
+      if ((m = seg.match(/^ya venían ([\d.,]+) puestos a mano$/))) return m[1] + " already placed by hand";   // (F4, 09/12)
       if ((m = seg.match(/^y ([\d.,]+) por 100 ft en los ([\d.,]+) ft que no son corridas$/))) return `and ${m[1]} per 100 ft on the ${m[2]} ft that aren't runs`;
       if ((m = seg.match(/^y ([\d.,]+) más$/))) return `and ${m[1]} more`;
       if ((m = seg.match(/^lo puesto a mano no se descuenta: hay ([\d.,]+) ft de (\S+) (PVC|GRS) sin tiradas$/)))

@@ -10002,10 +10002,10 @@ function esFalloDeRed(err) {
        UNISTRUT') de 3" a 4"— y 2 tapcons para fijarlo. Las fijaciones de arriba
        (one-hole, power, tornillo, T-bar) quedan para el EMT de 1" para abajo. */
     { id: "ustrapG",   nom: "Unistrut strap (EMT 1-1/4\" y más)", cuenta: "ft100", por: 10, talla: true, grande: true, busca: ["EMT", "UNISTRUT STRAP"], descontar: true, porCorrida: "strap" },
-    { id: "tapcon",    nom: "Tapcons",              cuenta: "strap",  por: 2,  talla: false, busca: ["TAPCON"],                 soporte: "pared", descontar: false },
-    { id: "strutFino", nom: "Unistrut fino por apoyo (EMT 1-1/4\" a 2-1/2\")", cuenta: "apoyo", por: 1, desde: '1-1/4"', hasta: '2-1/2"', talla: false, busca: ['3/4"', "UNISTRUT"], evita: ["STRAP"], descontar: false },
-    { id: "strutDeep", nom: "Unistrut deep por apoyo (EMT 3\" a 4\")",         cuenta: "apoyo", por: 1, desde: '3"',     hasta: '4"',     talla: false, busca: ['1-5/8"', "UNISTRUT"], evita: ["STRAP"], descontar: false },
-    { id: "tapconG",   nom: "Tapcons del unistrut (EMT 1-1/4\" y más)",       cuenta: "apoyo", por: 2, desde: '1-1/4"', hasta: '4"',     talla: false, busca: ["TAPCON"], descontar: false },
+    { id: "tapcon",    nom: "Tapcons",              cuenta: "strap",  por: 2,  talla: false, busca: ["TAPCON"],                 soporte: "pared", descontar: false, descontarMano: true },
+    { id: "strutFino", nom: "Unistrut fino por apoyo (EMT 1-1/4\" a 2-1/2\")", cuenta: "apoyo", por: 1, desde: '1-1/4"', hasta: '2-1/2"', talla: false, busca: ['3/4"', "UNISTRUT"], evita: ["STRAP"], descontar: false, descontarMano: true },
+    { id: "strutDeep", nom: "Unistrut deep por apoyo (EMT 3\" a 4\")",         cuenta: "apoyo", por: 1, desde: '3"',     hasta: '4"',     talla: false, busca: ['1-5/8"', "UNISTRUT"], evita: ["STRAP"], descontar: false, descontarMano: true },
+    { id: "tapconG",   nom: "Tapcons del unistrut (EMT 1-1/4\" y más)",       cuenta: "apoyo", por: 2, desde: '1-1/4"', hasta: '4"',     talla: false, busca: ["TAPCON"], descontar: false, descontarMano: true },
     /* (Edgar 28/11) PVC y GRS, POR TIRADA (las corridas que manda Planos), cada pieza de
        la talla de su tubo:
        · PVC: 3 90s por tirada, 2 couplings por cada 90 (el tubo viene con campana: no
@@ -10022,14 +10022,15 @@ function esFalloDeRed(err) {
     { id: "grsBush", nom: "GRS: grounding bushing (1 por punta)",    cuenta: "corrida", mat: "GRS", por: 2,  talla: true, generica: true, busca: ["GROUNDING BUSHING"], descontar: true },
     // (F13, 03/12) el catálogo lo llama «1-5/8" UNISTRUT»: buscando «UNISTRUT 1-5/8» (junto y en
     // ese orden) no lo encontraba y el trapecio salía sin canal. Ahora por palabras, como el deep.
-    { id: "strut",     nom: "Unistrut (pies)",      cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ['1-5/8"', "UNISTRUT"], evita: ["STRAP"], soporte: "unistrut", rack: true, descontar: false },
-    { id: "varilla",   nom: "All-thread 1/4 (pies)", cuenta: "trapecio", por: 6, cada: 8, talla: false, busca: ["ALL-THREAD"],   soporte: "unistrut", rack: true, descontar: false },
-    { id: "tuerca",    nom: "Tuercas 1/4",          cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["HEX NUT"],      soporte: "unistrut", rack: true, descontar: false },
-    { id: "arandela",  nom: "Arandelas 1/4",        cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["FLAT WASHER"],  soporte: "unistrut", rack: true, descontar: false },
-    { id: "ancla",     nom: "Anclas 1/4",           cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ["CONCRETE ANCHOR"], soporte: "unistrut", rack: true, descontar: false },
-    { id: "tape",      nom: "Tape",                 cuenta: "cable100", por: 0.2, talla: false, busca: ["ELECTRICAL TAPE"],     descontar: false },
-    { id: "grasa",     nom: "Grasa de alambrar",    cuenta: "cable100", por: 0.1, talla: false, busca: ["PULLING LUBRICANT"],   descontar: false },
-    { id: "libreta",   nom: "Libreta de números",   cuenta: "cable100", por: 0.02, talla: false, busca: ["WIRE MARKER BOOK"],   descontar: false }
+    { id: "strut",     nom: "Unistrut (pies)",      cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ['1-5/8"', "UNISTRUT"], evita: ["STRAP"], soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
+    { id: "varilla",   nom: "All-thread 1/4 (pies)", cuenta: "trapecio", por: 6, cada: 8, talla: false, busca: ["ALL-THREAD"],   soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
+    { id: "tuerca",    nom: "Tuercas 1/4",          cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["HEX NUT"],      soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
+    { id: "arandela",  nom: "Arandelas 1/4",        cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["FLAT WASHER"],  soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
+    { id: "ancla",     nom: "Anclas 1/4",           cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ["CONCRETE ANCHOR"], soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
+    // (F4, 09/12) descontarMano: lo puesto a mano o contado en Planos se descuenta; lo de las recetas, no
+    { id: "tape",      nom: "Tape",                 cuenta: "cable100", por: 0.2, talla: false, busca: ["ELECTRICAL TAPE"],     descontar: false, descontarMano: true },
+    { id: "grasa",     nom: "Grasa de alambrar",    cuenta: "cable100", por: 0.1, talla: false, busca: ["PULLING LUBRICANT"],   descontar: false, descontarMano: true },
+    { id: "libreta",   nom: "Libreta de números",   cuenta: "cable100", por: 0.02, talla: false, busca: ["WIRE MARKER BOOK"],   descontar: false, descontarMano: true }
   ];
 
   // Lo que Edgar haya corregido, encima de la tabla de arranque.
@@ -10246,6 +10247,16 @@ function esFalloDeRed(err) {
            poder decir «no puso nada porque las recetas ya traían 651» — que es
            lo contrario de un fallo, pero se ve igual (18/09). */
         if (usa > 0) cubiertos[r.id] = (cubiertos[r.id] || 0) + usa;
+      } else if (r.descontarMano) {
+        /* (F4, 09/12) Los tapcons, el unistrut, el trapecio, el tape, la grasa y la libreta
+           no descontaban NADA: si Edgar ponía 500 tapcons o un rollo de tape a mano, la
+           regla los volvía a poner. Ahora descuentan lo puesto a mano o contado en Planos,
+           pero NO lo que traen las recetas: los tapcons de una receta son para fijar SUS
+           cajas, no los straps del tubo (y lo mismo el tape de una receta). */
+        const k = normTxt(cat.item);
+        const usa = tomaMano(k, q);
+        q = q - usa;
+        if (usa > 0) { motivo += ` · ya venían ${Math.round(usa * 100) / 100} puestos a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
       }
       // (el -1e-9: 30 % de 20 apoyos da 6.000000000000001 por la coma flotante y no debe sacar uno de más)
       add(cat, Math.ceil(q - 1e-9), motivo, r.id);
@@ -10415,7 +10426,10 @@ function esFalloDeRed(err) {
             if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + pide;
             if (!cat) { faltaItem = true; if (r.talla && faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
             pon(r, cat, pide, `regla: ${r.nom} — ${r.por} por 100 ft${r.talla ? " de " + t : ""}`);
-            if (/strap|tornillo/i.test(r.id) && !r.grande) strapsPuestos += pide;
+            /* (F4, 09/12) los tapcons van con los straps que HAY en el trabajo, no solo con los
+               que pide la regla: si a mano (o en recetas) hay más straps que los que pide, cada
+               uno lleva sus 2 tapcons igual */
+            if (/strap|tornillo/i.test(r.id) && !r.grande) strapsPuestos += Math.max(pide, yaHay[normTxt(cat.item)] || 0);
             continue;
           }
           // (PL-F2) por corrida en lo medido; por pie en el resto. Cada 10 ft como
@@ -10444,7 +10458,7 @@ function esFalloDeRed(err) {
             + (resto > 0.5 ? ` · y ${r.por} por 100 ft en los ${Math.round(resto)} ft que no son corridas` : "");
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
           add(cat, Math.ceil(pideRuns + pideResto - usa - 1e-9), motivo, r.id);
-          if (/strap|tornillo/i.test(r.id) && !r.grande) strapsPuestos += pideRuns + pideResto;
+          if (/strap|tornillo/i.test(r.id) && !r.grande) strapsPuestos += Math.max(pideRuns + pideResto, yaHay[k] || 0);   // (F4) con los straps que hay
         }
       } else if (r.cuenta === "apoyo") {
         // por cada punto de apoyo del unistrut (EMT 1-1/4" y más), en las tallas de la regla
