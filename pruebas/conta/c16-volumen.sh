@@ -2,12 +2,18 @@
 # =====================================================================
 # c16-volumen.sh — lo que c16-pruebas.sql no puede ver con los pocos
 # asientos de una base de pruebas: que el tablero entero (fn_tablero, sus
-# 16 tarjetas) contesta en MENOS DE UN SEGUNDO con un libro grande, y que
+# 17 tarjetas) contesta en MENOS DE UN SEGUNDO con un libro grande, y que
 # con miles de asientos sus cuadres con el libro siguen al centavo.
 # (14-nov, Fase 11c: con la tarjeta de la nómina. Sobre una plantilla con la
 # nómina de c15, la semilla trae dos nóminas de Gusto y sus cargos, y la
 # tarjeta se mide con ellas; sobre una sin c15 —g12a—, la tarjeta dice que
 # c15 no está y lo demás se mide igual.)
+# (9-dic, C-F22 y C-D8: 17 tarjetas, con la de las semanas que cubre el
+# dinero; el mapeo de c4 se lee una vez por pasada y Stripe, una vez por
+# vista. Para medir OTRA versión de c16 sobre el mismo libro —el antes y el
+# después—: C16_SQL=/ruta/a/c16-tablero.sql. Y dice además el tiempo EN
+# CALIENTE: seis pasadas seguidas en la misma conexión, como las hace la API,
+# que reutiliza sus conexiones; las siete «en frío» abren cada una la suya.)
 #
 #   ./c16-volumen.sh <plantilla> [nombre_bd]   (por defecto c16_volumen)
 #
@@ -25,13 +31,20 @@
 #   · c16-tablero.sql, y las estadísticas de la base (analyze), como las
 #     tiene una base en uso.
 # Y comprueba, como el dueño por la API (su rol y el tope de 8 s):
-#   1. LAS TARJETAS: las 16 contestan (la de la nómina, o dice que c15 no
-#      está), nada queda en «sigue», y los cuadres
+#   1. LAS TARJETAS: todas contestan (17; 16 con un c16 anterior al 9-dic;
+#      la de la nómina, o dice que c15 no está), nada queda en «sigue», y los cuadres
 #      con el libro (el embudo de cobro, lo por cobrar, lo por pagar y la
 #      caja) en verde, al centavo;
 #   2. LOS TIEMPOS: siete pasadas de fn_tablero con el tope de fábrica; la
 #      mediana de las seis últimas, por debajo de 1 s (la meta), y ninguna
-#      por encima de 2 s. Dice además la tarjeta más lenta.
+#      por encima de 2 s. Dice además la tarjeta más lenta y la mediana en
+#      caliente (informativa: no falla por ella);
+#   3. LA PORTADA (9-dic, C-F22): desde hoy la pantalla pide el tablero en
+#      DOS MITADES A LA VEZ (TB_MITAD_A de js/conta.js y lo demás). Seis
+#      veces, las dos llamadas juntas, cada una en su conexión: lo que tarda
+#      la más lenta de las dos es lo que espera la portada. La mediana, por
+#      debajo de 600 ms; entre las dos traen todas las tarjetas, sin nada en
+#      «sigue», y lo mismo que la pasada entera (salvo «ms»).
 #
 # Salida: 0 todo bien · 1 algo falla · 2 no se pudo cargar. Borra su base
 # al terminar (con CONSERVAR=1 la deja). Nombres inventados («ZZ…»); nada
@@ -45,6 +58,8 @@ DOCS="$DIR/../../docs/conta"
 PLANTILLA="$1"
 BD="${2:-c16_volumen}"
 N="${N:-760}"
+C16_SQL="${C16_SQL:-$DOCS/c16-tablero.sql}"
+[ -r "$C16_SQL" ] || { echo "No puedo leer $C16_SQL" >&2; exit 64; }
 for x in "$PLANTILLA" "$BD"; do
   [[ "$x" =~ ^[a-z][a-z0-9_]{0,62}$ ]] || { echo "Nombre de base inválido: '$x'" >&2; exit 64; }
 done
@@ -141,9 +156,9 @@ ed -v n="$N" -f "$TMP/volumen.sql" > "$TMP/volumen.out" 2>&1 \
   || { tail -n 12 "$TMP/volumen.out"; echo "FALLÓ la carga del volumen" >&2; exit 2; }
 grep -o 'CARGA .*' "$TMP/volumen.out" | sed 's/^CARGA /     (/; s/$/)/'
 
-echo "== c16-tablero.sql"
+echo "== c16-tablero.sql$([ "$C16_SQL" = "$DOCS/c16-tablero.sql" ] || echo " (el de $C16_SQL)")"
 PGPASSWORD=editor_sql psql -X -q -1 -v ON_ERROR_STOP=1 -h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5432}" -U editor_sql -d "$BD" \
-  -f "$DOCS/c16-tablero.sql" > "$TMP/pegado.out" 2>&1 \
+  -f "$C16_SQL" > "$TMP/pegado.out" 2>&1 \
   || { tail -n 12 "$TMP/pegado.out"; echo "FALLÓ el pegado de c16" >&2; exit 2; }
 
 # (las estadísticas, como las tiene una base en uso: autovacuum las saca solo al rato de una carga grande; recién
@@ -161,12 +176,15 @@ api() {  # api <archivo de salida> <sql>
 
 echo "== 1. Las tarjetas"
 api "$TMP/tarjetas.out" "select 'R ' || (select count(*) from jsonb_array_elements_text(t -> 'tarjetas') k where (t -> k ->> 'ok')::boolean or t -> k ->> 'falta' is not null)
-          || ' contestan | sigue ' || jsonb_array_length(t -> 'sigue')
+          || ' de ' || jsonb_array_length(t -> 'tarjetas') || ' contestan (marca ' || (t ->> 'version') || ') | sigue ' || jsonb_array_length(t -> 'sigue')
           || ' | cuadres ' || concat_ws(' ', 'embudo=' || (t -> 'cobros' -> 'cuadre' ->> 'ok'), 'cobrar=' || (t -> 'por_cobrar' -> 'cuadre' ->> 'ok'),
                                         'pagar=' || (t -> 'por_pagar' -> 'cuadre' ->> 'ok'), 'caja=' || (t -> 'caja' -> 'cuadre' ->> 'ok'))
           from (select fn_tablero('{\"tope_ms\": 0}') as t offset 0) x"
-revisa "las 16 tarjetas contestan (la de la nómina, o dice que c15 no está), nada en «sigue» y los cuadres con el libro en verde" \
-  "16 contestan | sigue 0 | cuadres embudo=true cobrar=true pagar=true caja=true" "$(sed -n 's/^R //p' "$TMP/tarjetas.out")"
+# (17 tarjetas desde la marca 2026120901; 16 con un c16 anterior, que se puede medir con C16_SQL)
+MARCA="$(ed -c "select public.fn_tablero_version()")"
+[ "${MARCA:-0}" -ge 2026120901 ] && NT=17 || NT=16
+revisa "las $NT tarjetas contestan (la de la nómina, o dice que c15 no está), nada en «sigue» y los cuadres con el libro en verde" \
+  "$NT de $NT contestan (marca $MARCA) | sigue 0 | cuadres embudo=true cobrar=true pagar=true caja=true" "$(sed -n 's/^R //p' "$TMP/tarjetas.out")"
 
 echo "== 2. Los tiempos (siete pasadas, cada una su llamada, con el tope de fábrica)"
 TODAS=""; SIGUE=0
@@ -184,9 +202,44 @@ if [ -n "$TODAS" ]; then
   [ "$PEOR" -lt 2000 ] && echo "ok   la peor, ${PEOR} ms (tope 2 s)" || { echo "FALLA: la peor, ${PEOR} ms (tope 2 s)"; malos=1; }
   revisa "con el tope de fábrica, nada quedó en «sigue»" "0" "$SIGUE"
 fi
+# EN CALIENTE: seis pasadas seguidas en UNA conexión (la API reutiliza las suyas); la primera calienta y no cuenta
+api "$TMP/caliente.out" "do \$\$ declare t jsonb; s text := ''; i int; begin for i in 1..7 loop t := public.fn_tablero('{}'); if i > 1 then s := s || ' ' || (t ->> 'ms'); end if; end loop; raise notice 'R%', s; end \$\$"
+CAL="$(sed -n 's/^.*NOTICE:  R //p' "$TMP/caliente.out")"
+[ -n "$CAL" ] && echo "     (en caliente, la misma conexión, pasadas 2 a 7: $CAL ms · mediana $(printf '%s\n' $CAL | sort -n | sed -n '3p') ms)"
 api "$TMP/lenta.out" "select 'R ' || string_agg(k || ' ' || (t -> k ->> 'ms') || ' ms', ', ' order by (t -> k ->> 'ms')::int desc)
           from (select fn_tablero('{}') as t offset 0) x, jsonb_array_elements_text(t -> 'tarjetas') k"
-echo "     (por tarjeta, una pasada: $(sed -n 's/^R //p' "$TMP/lenta.out" | cut -c1-200) …)"
+echo "     (por tarjeta, una pasada: $(sed -n 's/^R //p' "$TMP/lenta.out" | cut -c1-260) …)"
+
+echo "== 3. La portada: el tablero en dos mitades a la vez (lo que hace la pantalla desde el 9-dic)"
+# (las mismas listas que js/conta.js: TB_MITAD_A, y lo demás; con un c16 anterior al 9-dic, sin la tarjeta de las semanas)
+MA='["cobros","facturas","por_cobrar","por_pagar","caja","prestamos","resultados","gastos","ventas"]'
+MB='["acciones","bancos","conexiones","cobros_en_linea","use_tax","obras","nomina","cobertura"]'
+[ "$NT" = 17 ] || MB='["acciones","bancos","conexiones","cobros_en_linea","use_tax","obras","nomina"]'
+mitad() {  # mitad <archivo> <lista>: los ms, cuántas contestan y cuántas siguen
+  api "$1" "select 'R ' || (t ->> 'ms') || ' ' || (select count(*) from jsonb_array_elements_text(t -> 'tarjetas') k where (t -> k ->> 'ok')::boolean or t -> k ->> 'falta' is not null)
+            || ' ' || jsonb_array_length(t -> 'sigue') from (select fn_tablero('{\"tarjetas\": $2}') as t offset 0) x"
+}
+LENTAS=""; CONT=0; SIG=0
+for i in 1 2 3 4 5 6 7; do
+  mitad "$TMP/ma$i.out" "$MA" & mitad "$TMP/mb$i.out" "$MB" & wait
+  read -r A_MS A_OK A_SG <<< "$(sed -n 's/^R //p' "$TMP/ma$i.out")"; read -r B_MS B_OK B_SG <<< "$(sed -n 's/^R //p' "$TMP/mb$i.out")"
+  if [ -z "${A_MS:-}" ] || [ -z "${B_MS:-}" ]; then echo "FALLA: las mitades de la vuelta $i no salieron: $(grep -hm1 ERROR "$TMP/ma$i.out" "$TMP/mb$i.out")"; malos=1; continue; fi
+  [ "$i" -gt 1 ] && { LENTAS="$LENTAS $(( A_MS > B_MS ? A_MS : B_MS ))"; CONT=$((A_OK + B_OK)); SIG=$((SIG + A_SG + B_SG)); }
+done
+if [ -n "$LENTAS" ]; then
+  MED2="$(printf '%s\n' $LENTAS | sort -n | sed -n '3p')"
+  echo "     (la más lenta de las dos, vueltas 2 a 7:$LENTAS ms)"
+  [ "$MED2" -lt 600 ] && echo "ok   la portada tiene su tablero en ${MED2} ms de mediana (las dos mitades a la vez; la pasada entera, ${MEDIANA:-?} ms)" \
+    || { echo "FALLA: las dos mitades a la vez, ${MED2} ms de mediana (se esperaba menos de 600)"; malos=1; }
+  revisa "entre las dos mitades contestan todas las tarjetas y nada quedó en «sigue»" "$NT 0" "$CONT $SIG"
+fi
+# (y dicen lo mismo que la pasada entera: cada tarjeta, igual salvo lo que tardó)
+api "$TMP/iguales.out" "select 'R ' || coalesce(string_agg(k, ', '), 'iguales')
+          from (select fn_tablero('{\"tope_ms\": 0}') as t offset 0) x,
+               (select fn_tablero('{\"tope_ms\": 0, \"tarjetas\": $MA}') || fn_tablero('{\"tope_ms\": 0, \"tarjetas\": $MB}') as m offset 0) y,
+               jsonb_array_elements_text(t -> 'tarjetas') k
+         where (t -> k) - 'ms' is distinct from (m -> k) - 'ms'"
+revisa "las dos mitades dicen lo mismo que la pasada entera (cada tarjeta, salvo lo que tardó)" "iguales" "$(sed -n 's/^R //p' "$TMP/iguales.out")"
 
 [ "$malos" = 0 ] && echo "TODO BIEN" || echo "ALGO FALLA"
 exit "$malos"

@@ -3012,10 +3012,20 @@ function rpcTablero(a) {
   const p = (a && a.p) || {}, pedidas = Array.isArray(p.tarjetas) ? p.tarjetas : null;
   // (11c) la base con el c16 de antes (la v305, marca 2026111303): no conoce la tarjeta de la nómina (22023 con su nombre, como la base)
   // ni la acción «Nómina»; lo demás, lo de hoy
-  if (estado.c16Escena === 'c16_viejo') {
-    const viejas = TODAS16.filter(k => k !== 'nomina');
-    if (pedidas && pedidas.includes('nomina')) { const e = xCopia(F16.errores.tarjeta_mala); e.error.message = e.error.message.replace(/millas/g, 'nomina').replace(/, nomina\./, '.'); return e; }
-    const r = xCopia(F16.hoy.todas); delete r.nomina; r.version = 2026111303; delete r.capas.c15; r.acciones.lista = r.acciones.lista.filter(x => x.clave !== 'nomina');
+  // (9-dic, C-D8) y la base con el c16 del 14-nov (marca 2026111403: lo que tiene producción hasta que Edgar pegue el del 9-dic): conoce la
+  // nómina y NO la tarjeta de las semanas («cobertura»); la base nombra las que no conoce antes de «Las que hay: …», como la de verdad
+  if (estado.c16Escena === 'c16_viejo' || estado.c16Escena === 'c16_nov14') {
+    const fuera = estado.c16Escena === 'c16_viejo' ? ['nomina', 'cobertura'] : ['cobertura'];
+    const viejas = TODAS16.filter(k => !fuera.includes(k));
+    if (pedidas && pedidas.some(k => fuera.includes(k))) { const e = xCopia(F16.errores.tarjeta_mala);
+      e.error.message = `No conozco la tarjeta «${pedidas.filter(k => fuera.includes(k)).join(', ')}». Las que hay: ${viejas.join(', ')}.`; return e; }
+    if (estado.c16Escena === 'c16_nov14') {
+      const r = xCopia(F16.hoy.todas); delete r.cobertura; r.version = 2026111403;
+      r.tarjetas = pedidas ? viejas.filter(k => pedidas.includes(k)) : viejas.slice(); r.sigue = [];
+      for (const k of TODAS16) if (!r.tarjetas.includes(k)) delete r[k];
+      return r;
+    }
+    const r = xCopia(F16.hoy.todas); delete r.nomina; delete r.cobertura; r.version = 2026111303; delete r.capas.c15; r.acciones.lista = r.acciones.lista.filter(x => x.clave !== 'nomina');
     r.tarjetas = pedidas ? viejas.filter(k => pedidas.includes(k)) : viejas.slice(); r.sigue = [];
     for (const k of TODAS16) if (!r.tarjetas.includes(k)) delete r[k];
     return r;
@@ -3032,13 +3042,21 @@ function rpcTablero(a) {
     return r;
   }
   if (estado.c16Escena === 'tope') {
-    if (!pedidas && !estado.c16TopeDado) { estado.c16TopeDado = true; return xCopia(F16.tope.primera); }
-    if (pedidas && JSON.stringify(pedidas) === JSON.stringify(F16.tope.primera.sigue)) return xCopia(F16.tope.segunda);
+    // ((9-dic, C-F22) la portada pide dos mitades a la vez: a cada una, lo suyo de la primera llamada del banco —lo que alcanzó y lo que
+    // siguió—; lo que siguió en las dos se pide junto después, y llega lo de la segunda)
+    const sigSet = F16.tope.primera.sigue.slice().sort().join();
+    if (pedidas && pedidas.slice().sort().join() === sigSet) return xCopia(F16.tope.segunda);
+    if ((estado.c16TopeDado || 0) < (pedidas ? 2 : 1)) {
+      estado.c16TopeDado = (estado.c16TopeDado || 0) + 1;
+      const r = xCopia(F16.tope.primera);
+      if (pedidas) { r.tarjetas = TODAS16.filter(k => pedidas.includes(k)); for (const k of TODAS16) if (!r.tarjetas.includes(k)) delete r[k]; r.sigue = r.sigue.filter(k => pedidas.includes(k)); }
+      return r;
+    }
   }
   const todas = estado.c16Escena === 'capas' ? F16.capas : estado.c16Escena === 'falla' ? F16.falla : estado.c16Escena === 'renta' ? F16.aparte.renta
     : F16_NOM[estado.c16Escena] ? F16_NOM[estado.c16Escena]() : e.todas;
   const r = xCopia(todas);
-  const aparte = { reembolso: F16.aparte.reembolso, primer_mes: F16.aparte.primer_mes, devuelto_antes: F16.aparte.devuelto_antes }[estado.c16Escena];
+  const aparte = { reembolso: F16.aparte.reembolso, primer_mes: F16.aparte.primer_mes, devuelto_antes: F16.aparte.devuelto_antes, parado: F16.aparte.parado, cargo_grande: F16.aparte.cargo_grande }[estado.c16Escena];
   if (aparte) for (const k of aparte.tarjetas) r[k] = xCopia(aparte[k]);
   r.tarjetas = pedidas ? TODAS16.filter(k => pedidas.includes(k)) : TODAS16.slice(); r.sigue = [];
   for (const k of TODAS16) if (!r.tarjetas.includes(k)) delete r[k];
@@ -3047,7 +3065,17 @@ function rpcTablero(a) {
   // (el otro año de las ventas: lo que contestó el banco a {ventas: {anio}}; un año que no se capturó, lo que diría la base: 22023 si no parece un año)
   const anio = p.ventas && p.ventas.anio;
   if (anio != null && r.ventas) { if (!e.ventas || !e.ventas[anio]) throw new Error(`la base simulada no tiene las ventas de ${anio}: vuelve a correr f16-capturar.js`); r.ventas = xCopia(e.ventas[anio]); }
+  // (9-dic, C-D8) la tarjeta de las semanas falla sola (una vez), como falla una tarjeta en la base: {ok: false, motivo, codigo, error}
+  if (estado.c16CobFalla && r.cobertura) { estado.c16CobFalla = false; r.cobertura = { ok: false, tarjeta: 'cobertura', motivo: F16.falla.use_tax.motivo, codigo: F16.falla.use_tax.codigo, error: F16.falla.use_tax.error, ms: 1 }; }
+  // (9-dic, C-D7) una tarjeta que no cuadra con el libro (la base lo dice en su «cuadre»): la marca de arriba lo cuenta
+  if (estado.c16CuadreRojo && r[estado.c16CuadreRojo] && r[estado.c16CuadreRojo].cuadre) r[estado.c16CuadreRojo].cuadre = { ...r[estado.c16CuadreRojo].cuadre, ok: false, libro: '100.00', suma: '90.00' };
   return r;
+}
+// (9-dic, C-D7) «Revisar ahora»: los diez controles del libro (fn_verificar_cadena, c2), en verde salvo los que se digan
+const CADENA16 = ['hash', 'enlace', 'numeracion', 'contadores', 'cuadre', 'reversos', 'periodos', 'triggers', 'cuentas', 'permisos'];
+function rpcCadena() {
+  if (estado.cadenaRota) return { status: 500, error: { code: '57014', message: 'canceling statement due to statement timeout', details: null, hint: null } };
+  return CADENA16.map(c => ({ control: c, ok: !(estado.cadenaRojos || []).includes(c), detalle: {} }));
 }
 const xAal = auth => { try { return JSON.parse(Buffer.from(String(auth || '').replace(/^Bearer /, '').split('.')[1], 'base64url').toString()).aal || null; } catch { return null; } };
 const X_LETRAS = t => String(t || '').replace(/[^\p{L}\p{N}]/gu, '').length;
@@ -3707,6 +3735,7 @@ function rpc(fn, a, auth) {
   if (fn.startsWith('fn_fiscal_')) return estado.c18 ? f19Rpc(fn, a) : NO_FN(fn);
   // (tablero, c16) el tablero de la portada (c16): lo que contestó el banco
   if (fn === 'fn_tablero') return rpcTablero(a);
+  if (fn === 'fn_verificar_cadena') return rpcCadena();
   // (11b) las costuras con la nómina dentro (del banco, pantalla-f15.json): la cédula, el detalle de una obra y el WIP
   if (estado.n13 && fn.startsWith('fn_cedula')) return nRpc13(fn, a, auth);
   if (estado.n10 && fn === 'fn_margen_obra') { const v = nLeer(`x10|fn_margen_obra|${a.p_proyecto}`); return v === undefined ? xMal(`fn_margen_obra(${a.p_proyecto}): el banco no la leyó`) : v; }
@@ -6158,6 +6187,17 @@ async function escenaF19(b, errs) {
     console.log('pantalla.js · SOLO la escena del trimestre y del porcentaje (C-P23)\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo C-P23)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (9-dic) SOLO=f16: solo la escena del tablero de la portada (c16): las acciones, «Qué atender», las tarjetas, la marca del libro
+  // (C-D7), las semanas que cubre el dinero (C-D8) y las dos mitades (C-F22)
+  if (process.env.SOLO === 'f16') {
+    await escenaF16();
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO la escena del tablero de la portada (c16)\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo el tablero)');
     process.exit(malas ? 1 : 0);
   }
   // (fase 19) SOLO=f19: solo la escena de la Bandeja nueva y las cuentas en inglés (para trabajar en ella sin esperar a las demás)
@@ -11911,7 +11951,8 @@ async function escenaF19(b, errs) {
   // (13-nov, marca 2026111303: la revisión final) la caja del mes en curso hasta hoy, «según el banco» sumado solo del mismo día, lo
   // devuelto de un cobro de antes aparte (la escena nueva del banco), Privacidad con los montos sin signo de dólar y el teléfono con
   // todas las tablas abiertas ----
-  {
+  // (9-dic) en una función, para poder correrla sola: SOLO=f16 node pruebas/conta/pantalla.js (como SOLO=c11 y SOLO=f19)
+  async function escenaF16() {
     const T16 = F16.hoy.todas;
     const num = v => (v == null || v === '') ? null : Number(v);
     { const h16 = f => require('crypto').createHash('sha1').update(fs.readFileSync(path.join(ROOT, f))).digest('hex').slice(0, 12);
@@ -11925,10 +11966,11 @@ async function escenaF19(b, errs) {
         `capturado c16 ${F16.capturado.c16}${F16.capturado.c16_del_arbol === false ? ' (el prototipo, no el del árbol)' : ''}, semilla ${F16.capturado.semilla}${F16.capturado.semilla_nomina ? ` + la de la nómina aparte (${F16.capturado.semilla_nomina})` : ''}; hoy c16 ${h16('docs/conta/c16-tablero.sql')}, semilla ${h16('pruebas/conta/f16-semilla.sql')}${capas16.filter(([f, v]) => h16(f) !== v).map(([f]) => `; ${f} cambió`).join('')}: integra el c16 y la semilla de la nómina en el árbol y vuelve a correr node pruebas/conta/f16-capturar.js <bd nueva>`);
       // ((11c) la marca del c16 de verdad: el prototipo con el que se hizo la pantalla era la 2026111401; la primera vuelta de la fase, la
       // 2026111402; con los arreglos de su verificación, la 2026111403)
-      ok('Tablero · …y es la del contrato de la 11c (el c16 de verdad con los arreglos de la verificación, marca 2026111403, con la tarjeta de la nómina al final) en todas sus escenas', T16.version === 2026111403 && TODAS16[TODAS16.length - 1] === 'nomina' && TODAS16.length === 16 &&
-        [F16.marzo.todas, F16.enero.todas, F16.produccion.todas, F16.aparte.renta, F16.aparte.reembolso, F16.aparte.primer_mes, F16.aparte.devuelto_antes, F16.sin_codigo, F16.nomina.sin_c15,
+      // ((9-dic) la 2026120901: las semanas que cubre el dinero —C-D8, la tarjeta «cobertura», la 17— y el mapeo de c4 una vez —C-F22—)
+      ok('Tablero · …y es la del contrato del 9-dic (el c16 de la marca 2026120901: con la tarjeta de la nómina y, al final, la de las semanas que cubre el dinero) en todas sus escenas', T16.version === 2026120901 && TODAS16[TODAS16.length - 2] === 'nomina' && TODAS16[TODAS16.length - 1] === 'cobertura' && TODAS16.length === 17 &&
+        [F16.marzo.todas, F16.enero.todas, F16.produccion.todas, F16.aparte.renta, F16.aparte.reembolso, F16.aparte.primer_mes, F16.aparte.devuelto_antes, F16.aparte.parado, F16.aparte.cargo_grande, F16.sin_codigo, F16.nomina.sin_c15,
          F16.nomina.una_persona.codigo, F16.nomina.una_persona.sin_codigo, F16.nomina.por_postear.codigo, F16.nomina.por_postear.sin_codigo,
-         F16.nomina.criterio_codigo, F16.nomina.aparte, F16.nomina.otras, F16.nomina.proxima_importada.codigo, F16.nomina.proxima_importada.sin_codigo, F16.nomina.descasado.codigo, F16.nomina.descasado.sin_codigo].every(x => x && x.version === 2026111403),
+         F16.nomina.criterio_codigo, F16.nomina.aparte, F16.nomina.otras, F16.nomina.proxima_importada.codigo, F16.nomina.proxima_importada.sin_codigo, F16.nomina.descasado.codigo, F16.nomina.descasado.sin_codigo].every(x => x && x.version === 2026120901),
         `marca ${T16.version}, ${TODAS16.length} tarjetas, la última ${TODAS16[TODAS16.length - 1]}`); }
     // ni un total, ni una resta, ni un porcentaje de dinero en la pantalla: el bloque del tablero de conta.js no suma nada (ni reduce ni suma)
     { const js = fs.readFileSync(path.join(ROOT, 'js', 'conta.js'), 'utf8'), a = js.indexOf('// EL TABLERO (c16)'), z = js.indexOf('// BANCOS Y TARJETAS: primero las cuentas');
@@ -11946,6 +11988,12 @@ async function escenaF19(b, errs) {
     const visTxt = async loc => (await loc.evaluate(e => e.innerText)).replace(/\s+/g, ' ');
     const filasV = async (q, k) => (await tarj(q, k).locator('.ct-tb-bf-v').allTextContents()).map(t => t.replace(/\s+/g, ' ').trim());
     const llam16 = n0 => desde(n0).filter(l => l.fn === 'fn_tablero');
+    // (9-dic, C-F22) LAS DOS MITADES en que la portada pide el tablero a la vez (TB_MITAD_A de js/conta.js y lo demás), de una lista de
+    // tarjetas en su orden; y lo que pidieron unas llamadas, junto y ordenado
+    const MITAD_A16 = ['cobros', 'facturas', 'por_cobrar', 'por_pagar', 'caja', 'prestamos', 'resultados', 'gastos', 'ventas'];
+    const TODO16 = ['acciones', ...ORD16, 'cobertura'];
+    const mitades16 = lista => [lista.filter(k => MITAD_A16.includes(k)), lista.filter(k => !MITAD_A16.includes(k))];
+    const pedidas16 = ls => ls.flatMap(l => (l.args.p && l.args.p.tarjetas) || ['(todas)']);
     const quieto = async q => { await pintado(q); await q.waitForFunction(() => !document.querySelector('#ct-tb [aria-busy="true"]'), null, { timeout: 8000 }).catch(() => {}); await q.waitForTimeout(250); };
     const abrir16 = async (w, op = {}) => {
       const cx = await b.newContext({ viewport: { width: w, height: w < 700 ? 844 : 1000 }, deviceScaleFactor: w < 1024 ? 2 : 1, isMobile: w < 1024, hasTouch: w < 1024, serviceWorkers: 'block', colorScheme: op.tema || 'light' });
@@ -11994,7 +12042,15 @@ async function escenaF19(b, errs) {
     let n0 = llamadas.length;
     let { cx, q } = await abrir16(1280, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } });
     const pedida = llam16(n0)[0];
-    ok('Tablero · la portada pide fn_tablero UNA vez, con todo lo de fábrica (p = {}), y no pinta las fichas de antes', llam16(n0).length === 1 && JSON.stringify(pedida.args) === '{"p":{}}' && (await q.locator('.ct-ficha').count()) === 0 && (await q.locator('#ct-tb-falta').count()) === 0, JSON.stringify(llam16(n0).map(l => l.args)));
+    ok('(9-dic, C-F22) Tablero · la portada pide fn_tablero en DOS MITADES A LA VEZ, con lo de fábrica: una con lo que usa las partidas por cobrar y por pagar y lo que sale del libro por fechas (9 tarjetas) y otra con lo demás (las acciones, 6 tarjetas, la nómina y las semanas que cubre el dinero); entre las dos, las 17 de la base, ninguna repetida; y no pinta las fichas de antes',
+      llam16(n0).length === 2 && !!pedida && JSON.stringify(llam16(n0).map(l => l.args)) === JSON.stringify(mitades16(TODO16).map(tarjetas => ({ p: { tarjetas } }))) &&
+      pedidas16(llam16(n0)).slice().sort().join() === TODAS16.slice().sort().join() && JSON.stringify(mitades16(TODO16)[0].slice().sort()) === JSON.stringify(MITAD_A16.slice().sort()) &&
+      (await q.locator('.ct-ficha').count()) === 0 && (await q.locator('#ct-tb-falta').count()) === 0, JSON.stringify(llam16(n0).map(l => l.args)));
+    // (…y la lista de la mitad A es la de js/conta.js, la de c16-volumen.sh y la de f16-capturar.js: las tres miden y capturan lo que la pantalla pide)
+    { const lee = f => fs.readFileSync(path.join(ROOT, f), 'utf8'), lista = t => (t || '').replace(/[\[\]"'\s]/g, '').split(',').filter(Boolean).sort().join();
+      const js = (lee('js/conta.js').match(/const TB_MITAD_A = (\[[^\]]*\])/) || [])[1], sh = (lee('pruebas/conta/c16-volumen.sh').match(/^MA='(\[[^\]]*\])'/m) || [])[1], cap = (lee('pruebas/conta/f16-capturar.js').match(/const MITAD_A = (\[[^\]]*\])/) || [])[1];
+      ok('(9-dic, C-F22) Tablero · …la mitad A es la misma lista en js/conta.js, en c16-volumen.sh (que mide las dos mitades a la vez) y en f16-capturar.js (que comprueba que pedirlas da lo mismo que el tablero entero)',
+        lista(js) === MITAD_A16.slice().sort().join() && lista(sh) === lista(js) && lista(cap) === lista(js), [js, sh, cap].join(' | ')); }
     ok(`Tablero · el orden de QuickBooks: arriba Personalizar y Privacidad; luego las acciones rápidas, «Qué atender», «El negocio de un vistazo» y las ${ORD16.length} tarjetas en el orden de la base (la de la nómina, la última)`,
       JSON.stringify(await q.locator('#ct-tb .ct-tb').evaluateAll(es => es.map(e => e.dataset.tb))) === JSON.stringify(ORD16) && (await q.locator('.ct-pag-acc #ct-tb-personalizar, .ct-pag-acc #ct-tb-privado').count()) === 2 &&
       (await q.evaluate(() => { const r = document.getElementById('ct-tb'); const i = el => [...r.children].indexOf(el); return i(document.getElementById('ct-tb-acc-caja')) < i(document.getElementById('ct-atender')) && i(document.getElementById('ct-atender')) < i(r.querySelector('.ct-tb-vistazo')) && i(r.querySelector('.ct-tb-vistazo')) < i(document.getElementById('ct-tb-rejilla')); })),
@@ -12321,7 +12377,7 @@ async function escenaF19(b, errs) {
     n0 = llamadas.length;
     await recargar(q);
     const pidio = llam16(n0)[0];
-    ok(`Tablero · …al recargar siguen escondidas y la base solo calcula las que se ven (pide las acciones y las ${ORD16.length - 2})`, (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length - 2 && pidio && JSON.stringify(pidio.args.p.tarjetas) === JSON.stringify(['acciones', ...ORD16.filter(k => k !== 'gastos' && k !== 'ventas')]), JSON.stringify(pidio && pidio.args));
+    ok(`Tablero · …al recargar siguen escondidas y la base solo calcula las que se ven (pide las acciones y las ${ORD16.length - 2})`, (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length - 2 && pidio && JSON.stringify(llam16(n0).map(l => l.args.p.tarjetas)) === JSON.stringify(mitades16(TODO16.filter(k => k !== 'gastos' && k !== 'ventas'))), JSON.stringify(llam16(n0).map(l => l.args)));
     n0 = llamadas.length;
     await q.locator('#ct-tb-personalizar').click(); await q.waitForSelector('#ct-tb-pers'); await q.locator('#ct-tb-pers-todas').click(); await quieto(q);
     ok(`Tablero · …«Ver todas»: vuelven las ${ORD16.length} y se piden solo las dos que faltaban`, (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length && JSON.stringify(llam16(n0).map(l => l.args.p)) === '[{"tarjetas":["gastos","ventas"]}]' && (await visTxt(tarj(q, 'gastos'))).includes(usd(T16.gastos.total)) && (await q.evaluate(() => localStorage.getItem('mxp.tablero.ocultas'))) === null, JSON.stringify(llam16(n0).map(l => l.args)));
@@ -12410,7 +12466,9 @@ async function escenaF19(b, errs) {
     ({ cx, q } = await abrir16(1280));
     { const l = llam16(n0), sig = F16.tope.primera.sigue;
       ok(`Tablero · el tope por reloj: lo que no alcanzó (${sig.length} de ${TODAS16.length}) llega en «sigue», se pinta «Leyendo…» y se pide otra vez solo eso; al llegar, todas con sus números`,
-        l.length === 2 && JSON.stringify(l[0].args) === '{"p":{}}' && JSON.stringify(l[1].args.p.tarjetas) === JSON.stringify(sig) && (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length && !/Leyendo…/.test(await visTxt(q.locator('#ct-tb-rejilla'))) &&
+        // ((9-dic, C-F22) las dos mitades y, después, UNA llamada con lo que siguió en las dos)
+        l.length === 3 && JSON.stringify(l.slice(0, 2).map(x => x.args.p.tarjetas)) === JSON.stringify(mitades16(TODO16)) && l[2].args.p.tarjetas.slice().sort().join() === sig.slice().sort().join() && (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length && !/Leyendo…/.test(await visTxt(q.locator('#ct-tb'))) &&
+        (await visTxt(q.locator('#ct-tb-cob'))).includes(F16.tope.segunda.cobertura.texto) &&
         (await visTxt(tarj(q, 'obras'))).includes(usd(F16.tope.segunda.obras.wip.sub_facturado)) && (await q.locator('#ct-tb .ct-tb-chip').count()) === T16.acciones.lista.length, JSON.stringify(l.map(x => x.args)));
       // ((11c) la tarjeta de la nómina también puede llegar en la segunda: lo suyo en «Qué atender» —que viene en ella— sale al llegar, sin
       // esperar a la siguiente visita a Resumen)
@@ -12427,7 +12485,9 @@ async function escenaF19(b, errs) {
     { const sig = F16.tope.primera.sigue.filter(k => k !== 'acciones'), l = llam16(n0);
       const dicen = await q.locator('#ct-tb .ct-tb').evaluateAll(ts => ts.filter(t => /La base no alcanzó a leer esta tarjeta a tiempo/.test(t.innerText) && t.querySelector('[data-tb-reintentar]')).map(t => t.dataset.tb));
       ok('Tablero · si la base nunca alcanza (siempre «sigue»), se vuelve a pedir tres veces y después cada tarjeta que falta dice «La base no alcanzó a leer esta tarjeta a tiempo» con «Reintentar» (nada se queda «Leyendo…»)',
-        l.length === 4 && JSON.stringify(dicen.slice().sort()) === JSON.stringify(sig.slice().sort()) && !/Leyendo…/.test(await visTxt(q.locator('#ct-tb'))), `${l.length} llamadas · ${dicen.join(',')}`);
+        // ((9-dic, C-F22 y C-D8) las dos mitades y tres vueltas más; la franja de las semanas, que no es de la rejilla, lo dice también)
+        l.length === 5 && JSON.stringify(dicen.slice().sort()) === JSON.stringify(sig.filter(k => k !== 'cobertura').sort()) && !/Leyendo…/.test(await visTxt(q.locator('#ct-tb'))) &&
+        /La base no alcanzó a leer a tiempo cuántas semanas/.test(await visTxt(q.locator('#ct-tb-cob'))) && (await q.locator('#ct-tb-cob [data-tb-reintentar="cobertura"]').count()) === 1, `${l.length} llamadas · ${dicen.join(',')}`);
       estado.c16Escena = 'hoy'; n0 = llamadas.length;
       await tarj(q, 'gastos').locator('[data-tb-reintentar="gastos"]').click(); await quieto(q);
       ok('Tablero · …«Reintentar» en una pide solo esa y la pinta', JSON.stringify(llam16(n0).map(l => l.args.p)) === '[{"tarjetas":["gastos"]}]' && (await visTxt(tarj(q, 'gastos'))).includes(usd(T16.gastos.total))); }
@@ -12636,7 +12696,7 @@ async function escenaF19(b, errs) {
       { const p0 = llam16(n0)[0];
         ok('(11c) Nómina · Personalizar la deja esconder (lo guarda el navegador); escondida, la base la sigue calculando (al final de lo pedido) y «Qué atender» y la acción siguen con lo de la nómina',
           (await tarj(q, 'nomina').count()) === 0 && (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length - 1 && (await q.evaluate(() => localStorage.getItem('mxp.tablero.ocultas'))) === '["nomina"]' &&
-          !!p0 && JSON.stringify(p0.args.p.tarjetas) === JSON.stringify(['acciones', ...ORD16.filter(k => k !== 'nomina'), 'nomina']) && (await q.locator('#ct-atender [data-atn="nomina-cargos"]').count()) === 1 &&
+          !!p0 && JSON.stringify(llam16(n0).map(l => l.args.p.tarjetas)) === JSON.stringify(mitades16(TODO16)) && pedidas16(llam16(n0)).includes('nomina') && (await q.locator('#ct-atender [data-atn="nomina-cargos"]').count()) === 1 &&
           (await q.locator('#ct-tb .ct-tb-chip[data-tb-acc="nomina"] .ct-tb-n').textContent()) === String(A.n), JSON.stringify(p0 && p0.args)); }
       await q.locator('#ct-tb-personalizar').click(); await q.waitForSelector('#ct-tb-pers'); await q.locator('#ct-tb-pers-todas').click(); await quieto(q); await q.locator('#ct-tb-pers-listo').click();
       await foto(q, 'f16-1280-nomina');
@@ -12717,15 +12777,15 @@ async function escenaF19(b, errs) {
       let n0 = llamadas.length;
       ({ cx, q } = await abrir16(1280, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
       const t0 = await visTxt(tarj(q, 'nomina')), l0 = llam16(n0);
-      ok('(11c) Nómina · con el c16 de antes (marca 2026111303, sin la tarjeta de la nómina): una llamada con lo de fábrica, las demás tarjetas con sus números, la de la nómina dice qué pegar (sin rojo ni cifras) y no hay acción «Nómina»',
-        l0.length === 1 && JSON.stringify(l0[0].args) === '{"p":{}}' && /vuelve a pegar docs\/conta\/c16-tablero\.sql \(el del 14-nov\)/.test(t0) && !/\$/.test(t0) && (await tarj(q, 'nomina').locator('.ct-aviso.bad').count()) === 0 &&
+      ok('(11c) Nómina · con el c16 de antes (marca 2026111303, sin la tarjeta de la nómina ni la de las semanas): las dos mitades; la que las pide recibe 22023 y se pide otra vez sin ellas; las demás tarjetas con sus números, la de la nómina dice qué pegar (sin rojo ni cifras), no hay acción «Nómina» ni franja de las semanas',
+        l0.length === 3 && JSON.stringify(l0.map(x => x.args.p.tarjetas)) === JSON.stringify([...mitades16(TODO16), mitades16(TODO16)[1].filter(k => k !== 'nomina' && k !== 'cobertura')]) && (await q.locator('#ct-tb-cob').count()) === 0 && /vuelve a pegar docs\/conta\/c16-tablero\.sql \(el del 14-nov\)/.test(t0) && !/\$/.test(t0) && (await tarj(q, 'nomina').locator('.ct-aviso.bad').count()) === 0 &&
         (await q.locator('#ct-tb .ct-tb-chip[data-tb-acc="nomina"]').count()) === 0 && (await visTxt(tarj(q, 'gastos'))).includes(usd(T16.gastos.total)) && (await q.locator('.ct-ficha').count()) === 0, t0.slice(0, 200));
       await cx.close();
       n0 = llamadas.length;
       ({ cx, q } = await abrir16(390, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': '["gastos"]' } }));
       const l1 = llam16(n0);
       ok('(11c) Nómina · …con tarjetas escondidas, la primera llamada pide la nómina, la base de antes dice 22023 y se pide otra vez sin ella: sale el tablero (sin la portada de siempre ni el rojo)',
-        l1.length === 2 && l1[0].args.p.tarjetas.includes('nomina') && !l1[1].args.p.tarjetas.includes('nomina') && (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length - 1 &&
+        l1.length === 3 && l1[1].args.p.tarjetas.includes('nomina') && !l1[2].args.p.tarjetas.includes('nomina') && !l1[2].args.p.tarjetas.includes('cobertura') && (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length - 1 &&
         (await q.locator('#ct-tb-falta').count()) === 0 && /vuelve a pegar/.test(await visTxt(tarj(q, 'nomina'))), JSON.stringify(l1.map(l => l.args)));
       await cx.close(); }
 
@@ -12951,8 +13011,263 @@ async function escenaF19(b, errs) {
       await cx.close();
     }
 
+    // ==================== (9-dic) LAS SEMANAS QUE CUBRE EL DINERO (C-D8), LA MARCA DEL LIBRO (C-D7) Y LA PORTADA A LA VEZ (C-F22) ====================
+    // Las semanas: lo que contestó el banco (pantalla-f16.json: hoy, con su número y su porqué; producción sin la apertura y el
+    // 20-oct-2026, sin número). La marca: con la ronda de la base de mentira de c9 (de hoy, de ayer, sin c9, con un control del libro
+    // en rojo), «Revisar ahora» (fn_verificar_cadena) y una tarjeta que no cuadra. Y los tiempos, con la base tardando 300 ms en cada
+    // viaje. Al terminar, c9 y su ronda quedan como estaban.
+    { const c9Antes = estado.c9, rondaAntes = C9.ronda;
+      const COB = T16.cobertura, MESES3 = ['', 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+      const horaM = iso => new Intl.DateTimeFormat('es', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+      const ayer = new Date(Date.parse(HOY + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10), diaCorto = d => `${Number(d.slice(8, 10))} ${MESES3[Number(d.slice(5, 7))]}`;
+      const ronda = (dia, filas) => filas.map((x, i) => ({ id: 9000 + i, periodo: x.orden < 200 ? HOY.slice(0, 7) : null, fecha: dia, corrida_el: dia + 'T11:45:00+00:00', ...x }));
+      const libroOk = fila9(100, 'libro: cadena, numeración, guardas y permisos', 'detiene', true, 'Los 10 controles de fn_verificar_cadena (c2) están en verde.', null, 'conexiones');
+      const verde = fila9(222, 'reserva: próximo estimado', 'aviso', true, 'El próximo impuesto estimado vence el 2027-01-15.', null, 'cierre');
+      const salud = async q => q.locator('#ct-salud').evaluate(e => ({ estado: e.dataset.salud, txt: e.innerText.replace(/\s+/g, ' ').trim(), svg: !!e.querySelector(':scope > svg'), rol: e.getAttribute('role'),
+        palabra: ((e.querySelector('.ct-salud-palabra') || {}).textContent || '').trim(), botones: [...e.querySelectorAll('button')].map(b => b.textContent.replace(/\s+/g, ' ').trim()), arriba: Math.round(e.getBoundingClientRect().top + window.scrollY) }));
+      const pag = q => q.evaluate(() => window.MXP_CONTA._estado.pagina);
+      const sinDesborde = q => q.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+      estado.c16 = true; estado.c16Escena = 'hoy'; estado.c9 = true; C9.ronda = ronda(HOY, [libroOk, verde]);
+
+      // ---- C-D8 · la franja: la frase de la base, su porqué plegado, sus números, su enlace ----
+      let { cx, q } = await abrir16(1280, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } });
+      { const orden = await q.locator('#ct-tb').evaluate(r => [...r.children].map(c => c.id || c.className.split(' ')[0]));
+        const fr = q.locator('#ct-tb-cob'), cerrado = await visTxt(fr);
+        ok('(9-dic, C-D8) Semanas · en la portada, debajo de las acciones rápidas y antes de «Qué atender», UNA frase con las palabras de la base («Con lo que tienes hoy en el banco cubres unas N semanas de gastos.»); su porqué va plegado («¿Por qué?») y hasta tocarlo no hay más cifra de dinero a la vista que la de su aviso; y (la revisión) como hay cargos de esas semanas esperando en la Bandeja, el AVISO de la base va A LA VISTA debajo de la frase, con su icono y su botón «Abrir la Bandeja», fuera del pliegue',
+          COB.estado === 'ok' && /^Con lo que tienes hoy en el banco cubres unas \d+ semanas de gastos\.$/.test(COB.texto) && orden.indexOf('ct-tb-cob-caja') === orden.indexOf('ct-tb-acc-caja') + 1 && orden.indexOf('ct-atender') === orden.indexOf('ct-tb-cob-caja') + 1 &&
+          cerrado.startsWith(COB.texto) && /¿Por qué\?/.test(cerrado) && /^Ojo, puede ser menos: en la Bandeja esperan? \d+ cargos? /.test(COB.aviso) && cerrado.includes(COB.aviso) && !/\$/.test(cerrado.replace(COB.aviso, '')) &&
+          (await fr.locator(':scope > .ct-tb-cob-av > svg').count()) === 1 && (await fr.locator(':scope > .ct-tb-cob-ir > button[data-tb-ir]').textContent()).replace(/\s+/g, ' ').trim() === 'Abrir la Bandeja ›' && (await fr.locator('details .ct-tb-cob-av').count()) === 0 &&
+          (await fr.locator('details.ct-tb-cob-pq').getAttribute('open')) === null && (await tarj(q, 'cobertura').count()) === 0, `${orden.join(' > ')} | ${cerrado}`);
+        await fr.locator('details.ct-tb-cob-pq > summary').click(); await q.waitForTimeout(120);
+        await fr.locator('details.ct-tb-tabla > summary').click(); await q.waitForTimeout(120);
+        const abierto = await visTxt(fr), filas = await fr.locator('table tbody tr').evaluateAll(trs => trs.map(tr => tr.innerText.replace(/\s+/g, ' ').trim()));
+        ok(`(9-dic, C-D8) Semanas · «¿Por qué?» lo explica con las cifras de la base: el dinero del libro a hoy (${usd(COB.dinero.monto)}), lo que salió en las ${COB.gasto.semanas} semanas completas (${usd(COB.gasto.total)}: ${usd(COB.gasto.por_semana)} por semana), lo que no cuenta, sus avisos (${COB.notas.length}) y semana por semana (${COB.gasto.serie.length} filas); la pantalla no divide nada`,
+          abierto.includes(COB.porque) && COB.notas.every(n => abierto.includes(n)) && COB.porque.includes(usd(COB.dinero.monto)) && COB.porque.includes(usd(COB.gasto.total)) && COB.porque.includes(usd(COB.gasto.por_semana)) &&
+          filas.length === COB.gasto.serie.length && COB.gasto.serie.every((w, i) => filas[i].includes(w.etiqueta) && filas[i].includes(usd(w.monto))) && abierto.includes(`Promedio: ${usd(COB.gasto.por_semana)} por semana.`) &&
+          !/[^.\w]\/\s*\d/.test((fs.readFileSync(path.join(ROOT, 'js', 'conta.js'), 'utf8').match(/function tbCoberturaHTML[\s\S]*?\n  }\n/) || [''])[0].replace(/<\/\w+>|\/\/.*$/gm, '')), abierto.slice(0, 300));
+        await foto(q, 'f16-1280-semanas');
+        // Privacidad: los montos del porqué, tapados; las semanas no son un monto
+        await q.locator('#ct-tb-privado').click(); await q.waitForTimeout(250);
+        await q.locator('#ct-tb-cob details.ct-tb-cob-pq > summary').click(); await q.waitForTimeout(120);
+        const tapado = await q.locator('#ct-tb-cob').evaluate(e => { e.querySelectorAll('details').forEach(d => { d.open = true; }); return e.innerText.replace(/\s+/g, ' '); });
+        ok('(9-dic, C-D8) Semanas · con Privacidad, la frase sigue (las semanas no son dinero) y los montos de su porqué y de su tabla van tapados', tapado.includes(COB.texto) && !/\$\s?\d/.test(tapado) && (tapado.match(/\$•••/g) || []).length >= 4, tapado.slice(0, 260));
+        await q.locator('#ct-tb-privado').click(); await q.waitForTimeout(250);
+        // no es una tarjeta de la rejilla: Personalizar no la lista (ni a la marca del libro) y siguen las mismas tarjetas
+        await q.locator('#ct-tb-personalizar').click(); await q.waitForSelector('#ct-tb-pers');
+        const ops = await q.locator('#ct-tb-pers [data-tb-ver]').evaluateAll(xs => xs.map(x => x.dataset.tbVer));
+        ok(`(9-dic, C-D8 y C-D7) Semanas y marca · no son tarjetas de la rejilla: «Personalizar» ofrece las ${ORD16.length} de siempre (ni las semanas ni la marca se pueden esconder) y la rejilla tiene las ${ORD16.length}`,
+          JSON.stringify(ops) === JSON.stringify(ORD16) && (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length && (await q.locator('#ct-salud').count()) === 1, ops.join());
+        await q.locator('#ct-tb-pers-listo').click();
+        // su enlace: a Estados → Flujo de caja
+        await q.locator('#ct-tb-cob details.ct-tb-cob-pq > summary').click(); await q.waitForTimeout(120);
+        const enlace = (await q.locator('#ct-tb-cob details .ct-tb-ir[data-tb-ir]').first().textContent()).replace(/\s+/g, ' ').trim();
+        await q.locator('#ct-tb-cob details .ct-tb-ir[data-tb-ir]').first().click(); await pintado(q);
+        ok('(9-dic, C-D8) Semanas · su enlace «Ver el flujo de caja» lleva a Estados → Flujo de caja', /^Ver el flujo de caja/.test(enlace) && (await q.evaluate(() => [window.MXP_CONTA._estado.pagina, window.MXP_CONTA._estado.est && window.MXP_CONTA._estado.est.sub].join())) === 'estados,flujo', enlace + ' → ' + await q.evaluate(() => [window.MXP_CONTA._estado.pagina, window.MXP_CONTA._estado.est && window.MXP_CONTA._estado.est.sub].join()));
+      }
+      await cx.close();
+
+      // ---- C-D8 · sin datos, sin número: producción sin la apertura y el primer mes del libro (390 px) ----
+      for (const [esc16, c, que] of [['produccion', F16.produccion.todas.cobertura, 'producción sin la apertura en el libro'], ['primer_mes', F16.aparte.primer_mes.cobertura, 'el 20-oct-2026, con dos semanas completas de libro']]) {
+        estado.c16Escena = esc16;
+        ({ cx, q } = await abrir16(390, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+        const t = await visTxt(q.locator('#ct-tb-cob'));
+        ok(`(9-dic, C-D8) Semanas · sin datos suficientes (${que}: «${c.estado}») NO hay número: la franja dice por qué en llano, sin «¿Por qué?» ni cifras; en el teléfono, sin desplazamiento lateral`,
+          c.estado !== 'ok' && c.semanas == null && t === c.texto && !/\d+ semanas de gastos|cubres/.test(t) && /^Todavía no puedo decirte/.test(t) && (await q.locator('#ct-tb-cob.sin').count()) === 1 && (await q.locator('#ct-tb-cob details').count()) === 0 && await sinDesborde(q), t);
+        if (esc16 === 'produccion') await foto(q, 'f16-390-semanas-sin-apertura');
+        await cx.close();
+      }
+      // ---- C-D8 (la revisión) · EL LIBRO ATRASADO: la base no da un número y la franja lo dice; el aviso y el camino a la Bandeja, a la vista (390 px) ----
+      for (const [esc16, c, que, re] of [['parado', F16.aparte.parado.cobertura, 'el libro parado un mes: las últimas semanas sin ningún gasto registrado', /^Todavía no puedo decirte cuántas semanas de gastos cubre lo que tienes: el libro no tiene ningún gasto registrado en las últimas \d+ semanas \(.+\)\. Ponlo al día y te lo digo\.$/],
+        ['cargo_grande', F16.aparte.cargo_grande.cobertura, 'un cargo grande esperando en la Bandeja: más del 10 % del gasto de esas semanas', /^Todavía no puedo decirte cuántas semanas de gastos cubre lo que tienes: en la Bandeja esperan \d+ cargos por \$[\d,.]+ de las últimas \d+ semanas \(.+\) que todavía no están en el libro\. Ponla al día y te lo digo\.$/]]) {
+        estado.c16Escena = esc16;
+        ({ cx, q } = await abrir16(390, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+        const fr = q.locator('#ct-tb-cob'), frase = await visTxt(fr.locator('.ct-tb-cob-txt')), cerrado = await visTxt(fr);
+        const avisoVisto = c.aviso ? await visTxt(fr.locator(':scope > .ct-tb-cob-av')) : '', botones = await fr.locator(':scope > .ct-tb-cob-ir > button').evaluateAll(bs => bs.map(b => b.textContent.replace(/\s+/g, ' ').trim()));
+        ok(`(9-dic, C-D8, la revisión) Semanas · con el libro atrasado (${que}: «${c.estado}») NO hay número: la franja dice en llano por qué y qué hacer, sin «cubres» ni semanas inventadas, en gris y con su icono; ${c.aviso ? 'lo otro que falta (los cargos de la Bandeja) va debajo, a la vista; ' : ''}«Abrir la Bandeja» está fuera del pliegue; en el teléfono, sin desplazamiento lateral`,
+          c.estado === 'sin_al_dia' && c.semanas == null && c.semanas_enteras == null && re.test(c.texto) && frase === c.texto && !/cubres|unas \d+ semanas/.test(cerrado) && (await q.locator('#ct-tb-cob.sin').count()) === 1 &&
+          (c.aviso ? /^Además, en la Bandeja esperan \d+ cargos de esas semanas por \$/.test(c.aviso) && avisoVisto === c.aviso : (await fr.locator('.ct-tb-cob-av').count()) === 0) &&
+          JSON.stringify(botones) === '["Abrir la Bandeja ›"]' && (await fr.locator('details.ct-tb-cob-pq').getAttribute('open')) === null && await sinDesborde(q), cerrado);
+        await fr.locator('details.ct-tb-cob-pq > summary').click(); await q.waitForTimeout(120);
+        await fr.locator('details.ct-tb-tabla > summary').click(); await q.waitForTimeout(120);
+        const filas = await fr.locator('table tbody tr').evaluateAll(trs => trs.map(tr => tr.innerText.replace(/\s+/g, ' ').trim()));
+        ok(`(9-dic, C-D8, la revisión) Semanas · …y su «¿Por qué?» sigue enseñando las cuentas y semana por semana (${c.gasto.serie.length} filas${esc16 === 'parado' ? `, ${c.al_dia.ultimas_en_cero} últimas en $0.00` : ''}), para que se vea qué falta; sin desplazamiento lateral`,
+          (await visTxt(fr)).includes(c.porque) && filas.length === c.gasto.serie.length && c.gasto.serie.every((w, i) => filas[i].includes(w.etiqueta) && filas[i].includes(usd(w.monto))) &&
+          (esc16 !== 'parado' || (c.al_dia.ultimas_en_cero >= 2 && c.gasto.serie.slice(-c.al_dia.ultimas_en_cero).every(w => Number(w.monto) === 0))) && await sinDesborde(q), filas.join(' ‖ '));
+        await foto(q, `f16-390-semanas-${esc16 === 'parado' ? 'libro-parado' : 'cargo-grande'}`);
+        if (esc16 === 'cargo_grande') {
+          await fr.locator(':scope > .ct-tb-cob-ir > button').click(); await pintado(q);
+          ok('(9-dic, C-D8, la revisión) Semanas · «Abrir la Bandeja» lleva a la Bandeja', (await pag(q)) === 'bandeja', await pag(q));
+        }
+        await cx.close();
+      }
+      estado.c16Escena = 'hoy';
+
+      // ---- C-D8 · la tarjeta de las semanas falla sola: lo dice su franja, con «Reintentar»; lo demás sigue ----
+      estado.c16CobFalla = true; let n0 = llamadas.length;
+      ({ cx, q } = await abrir16(390, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+      { const t = await visTxt(q.locator('#ct-tb-cob'));
+        const abiertoA = await q.locator('#ct-tb-cob').evaluate(e => { e.querySelectorAll('details').forEach(d => { d.open = true; }); return document.documentElement.scrollWidth <= window.innerWidth + 1; });
+        n0 = llamadas.length;
+        await q.locator('#ct-tb-cob [data-tb-reintentar="cobertura"]').click(); await quieto(q);
+        const t2 = await visTxt(q.locator('#ct-tb-cob'));
+        ok('(9-dic, C-D8) Semanas · si la base no puede leerla (falla sola), su franja lo dice con las palabras de la base y «Reintentar», las demás tarjetas siguen con sus números, y «Reintentar» pide solo esa y sale la frase',
+          t.includes(F16.falla.use_tax.motivo) && !/semanas de gastos\.$/.test(t) && abiertoA && JSON.stringify(llam16(n0).map(l => l.args.p)) === '[{"tarjetas":["cobertura"]}]' && t2.startsWith(COB.texto) && (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length &&
+          (await visTxt(tarj(q, 'gastos'))).includes(usd(T16.gastos.total)), `${t} → ${t2.slice(0, 80)}`);
+        // (390 px, con el porqué y su tabla abiertos: nada se sale)
+        const m = await q.locator('#ct-tb-cob').evaluate(e => { e.querySelectorAll('details').forEach(d => { d.open = true; }); const cb = e.getBoundingClientRect();
+          return { sw: document.documentElement.scrollWidth, vw: window.innerWidth, fuera: [...e.querySelectorAll('*')].filter(x => { const b = x.getBoundingClientRect(); return b.width && (b.right > cb.right + 1 || b.left < cb.left - 1); }).length,
+            toque: Math.round(e.querySelector('details.ct-tb-cob-pq > summary').getBoundingClientRect().height) }; });
+        ok('(9-dic, C-D8) Semanas · 390 px, con el porqué y su tabla abiertos: sin desplazamiento lateral, nada se sale de la franja y «¿Por qué?» se toca bien (44 px o más de alto)', m.sw <= m.vw + 1 && m.fuera === 0 && m.toque >= 44, JSON.stringify(m));
+        await foto(q, 'f16-390-semanas'); }
+      await cx.close(); estado.c16CobFalla = false;
+
+      // ---- C-D8 · con el c16 del 14-nov (lo que tiene producción hasta que Edgar pegue el del 9-dic): sin franja, y nada se rompe ----
+      estado.c16Escena = 'c16_nov14'; n0 = llamadas.length;
+      ({ cx, q } = await abrir16(1280, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+      { const l = llam16(n0), [mA, mB] = mitades16(TODO16);
+        ok('(9-dic, C-D8) Semanas · con el c16 del 14-nov (marca 2026111403: conoce la nómina y no la tarjeta de las semanas), la mitad que la pide recibe 22023 y se pide otra vez SIN ella y CON la nómina: sale el tablero entero con sus números (la nómina también), sin la franja de las semanas, sin la portada de siempre y sin rojo',
+          l.length === 3 && JSON.stringify(l.map(x => x.args.p.tarjetas)) === JSON.stringify([mA, mB, mB.filter(k => k !== 'cobertura')]) && (await q.locator('#ct-tb-cob').count()) === 0 && (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length &&
+          (await q.locator('.ct-ficha').count()) === 0 && (await q.locator('#ct-tb-falta').count()) === 0 && (await q.locator('#ct-tb .ct-aviso.bad').count()) === 0 && !/vuelve a pegar/.test(await visTxt(tarj(q, 'nomina'))) &&
+          (await q.locator('#ct-tb .ct-tb-chip[data-tb-acc="nomina"]').count()) === 1 && (await visTxt(tarj(q, 'gastos'))).includes(usd(T16.gastos.total)), JSON.stringify(l.map(x => x.args)));
+        // …y ya no la vuelve a pedir en esa visita (otro período de los resultados, y esconder y volver a ver una tarjeta)
+        n0 = llamadas.length;
+        await q.locator('#ct-tb-personalizar').click(); await q.waitForSelector('#ct-tb-pers');
+        await q.locator('[data-tb-ver="obras"]').uncheck(); await q.waitForTimeout(150); await q.locator('[data-tb-ver="obras"]').check(); await quieto(q);
+        await q.locator('#ct-tb-pers-listo').click();
+        await q.evaluate(() => window.MXP_CONTA.ir('bancos')); await pintado(q); await volverResumen(q);
+        ok('(9-dic, C-D8) Semanas · …y en esa visita ya no la vuelve a pedir (al volver a la portada, las dos mitades van sin ella)', llam16(n0).length >= 2 && !pedidas16(llam16(n0)).includes('cobertura') && pedidas16(llam16(n0)).includes('nomina') && (await q.locator('#ct-tb-cob').count()) === 0, JSON.stringify(llam16(n0).map(x => x.args)));
+        await q.evaluate(() => { try { localStorage.removeItem('mxp.tablero.ocultas'); } catch { /* nada */ } }); }
+      await cx.close(); estado.c16Escena = 'hoy';
+
+      // ---- C-D7 · LA MARCA: «Libro sano», revisado hoy (la ronda de esta mañana, con los controles del libro en verde) ----
+      C9.ronda = ronda(HOY, [libroOk, verde]);
+      ({ cx, q } = await abrir16(1280, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+      { const s = await salud(q), primero = await q.locator('#ct-tb').evaluate(r => r.firstElementChild && r.firstElementChild.id), rojosAtn = await q.locator('#ct-atender .ct-atn.rojo').count();
+        ok(`(9-dic, C-D7) Marca · con la ronda de hoy y los controles del libro en verde, y nada de la portada en rojo: «LIBRO SANO» en verde, con su icono y su palabra (no solo el color), y dice cuándo se miró («Revisado hoy a las ${horaM(HOY + 'T11:45:00+00:00')}»); va la primera de la portada, sin botón`,
+          s.estado === 'sano' && s.palabra === 'Libro sano' && s.svg && s.rol === 'status' && s.txt.includes(`Revisado hoy a las ${horaM(HOY + 'T11:45:00+00:00')}: los controles del libro y los de esta página están en verde.`) && s.botones.length === 0 && primero === 'ct-salud' && rojosAtn === 0 && s.arriba < 400, JSON.stringify(s));
+        await foto(q, 'f16-1280-marca-sano');
+        await q.locator('#ct-tb-privado').click(); await q.waitForTimeout(250);
+        ok('(9-dic, C-D7) Marca · con Privacidad sigue arriba, igual', (await salud(q)).txt === s.txt, (await salud(q)).txt);
+        await q.locator('#ct-tb-privado').click(); await q.waitForTimeout(250); }
+      await cx.close();
+
+      // ---- C-D7 · «Sin revisar hoy»: la ronda es de ayer; «Revisar ahora» corre los controles del libro en el momento ----
+      C9.ronda = ronda(ayer, [libroOk, verde]); n0 = llamadas.length;
+      ({ cx, q } = await abrir16(390, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+      { const s = await salud(q);
+        ok(`(9-dic, C-D7) Marca · si la última ronda es de ayer: «SIN REVISAR HOY» (ámbar, con su palabra), dice cuándo fue la última («el ${diaCorto(ayer)} a las ${horaM(ayer + 'T11:45:00+00:00')}») y ofrece «Revisar ahora»; en el teléfono va arriba y sin desplazamiento lateral`,
+          s.estado === 'pend' && s.palabra === 'Sin revisar hoy' && s.svg && s.txt.includes(`La última revisión del libro fue el ${diaCorto(ayer)} a las ${horaM(ayer + 'T11:45:00+00:00')}. Lo que esta página comprueba está en verde.`) && JSON.stringify(s.botones) === '["Revisar ahora"]' && s.arriba < 400 && await sinDesborde(q) &&
+          desde(n0).filter(l => l.fn === 'fn_verificar_cadena').length === 0, JSON.stringify(s));
+        await foto(q, 'f16-390-marca-sin-revisar');
+        n0 = llamadas.length;
+        await q.locator('#ct-salud-revisar').click(); await q.waitForSelector('#ct-salud.sano', { timeout: 8000 });
+        const s2 = await salud(q), lc = desde(n0).filter(l => l.fn === 'fn_verificar_cadena');
+        ok('(9-dic, C-D7) Marca · «Revisar ahora» pide a la base los controles del libro (fn_verificar_cadena, una vez, sin argumentos) y, con los diez en verde, pasa a «LIBRO SANO · Revisado hoy a las …» (la hora de ahora), sin releer nada más',
+          lc.length === 1 && JSON.stringify(lc[0].args) === '{}' && desde(n0).length === 1 && s2.estado === 'sano' && /Revisado hoy a las \d{1,2}:\d{2}: los controles del libro/.test(s2.txt) && s2.botones.length === 0, JSON.stringify(s2)); }
+      await cx.close();
+
+      // ---- C-D7 · sin la ronda (c9 sin pegar o pg_cron apagado): sin revisar; y «Revisar ahora» con un control del libro en rojo ----
+      estado.c9 = false; estado.cadenaRota = true;
+      ({ cx, q } = await abrir16(1280, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+      { const s = await salud(q);
+        await q.locator('#ct-salud-revisar').click(); await q.waitForSelector('#ct-salud .ct-salud-err', { timeout: 8000 });
+        const sErr = await salud(q);
+        ok('(9-dic, C-D7) Marca · sin ninguna ronda (la base todavía no la ha corrido): «SIN REVISAR HOY», lo dice en llano y ofrece «Revisar ahora»; si la base no contesta a la revisión, lo dice en rojo, NO se pone en verde y el botón sigue',
+          s.estado === 'pend' && s.txt.includes('La base todavía no ha corrido su revisión del libro de cada mañana.') && JSON.stringify(s.botones) === '["Revisar ahora"]' && sErr.estado === 'pend' && /No se pudo revisar ahora/.test(sErr.txt) && JSON.stringify(sErr.botones) === '["Revisar ahora"]', JSON.stringify([s, sErr]));
+        estado.cadenaRota = false; estado.cadenaRojos = ['permisos'];
+        await q.locator('#ct-salud-revisar').click(); await q.waitForSelector('#ct-salud.rojo', { timeout: 8000 });
+        const s2 = await salud(q);
+        await q.locator('#ct-salud-ir').click(); await pintado(q);
+        ok('(9-dic, C-D7) Marca · «Revisar ahora» con un control del libro en rojo: «EN ROJO · Un control no cuadra», con su icono y su palabra, y «Ver qué está en rojo» lleva a Cierre del mes',
+          s2.estado === 'rojo' && s2.palabra === 'En rojo' && s2.svg && /Un control no cuadra/.test(s2.txt) && JSON.stringify(s2.botones) === '["Ver qué está en rojo ›"]' && (await pag(q)) === 'cierre', JSON.stringify(s2) + ' → ' + await pag(q)); }
+      await cx.close(); estado.cadenaRojos = []; estado.c9 = true;
+
+      // ---- C-D7 · la ronda de hoy trae un control del LIBRO en rojo (detrás de otros cuatro que detienen el cierre) ----
+      C9.ronda = ronda(HOY, [
+        fila9(10, 'orden: los períodos anteriores cerrados', 'detiene', false, 'La apertura sigue abierta.', 'Cierra la apertura.', 'cierre'),
+        fila9(40, 'banco: todo lo del mes casado o clasificado', 'detiene', false, 'Esperan 3 movimientos.', 'Clasifícalos en la Bandeja.', 'bandeja'),
+        fila9(50, 'banco: cada cuenta conciliada al último día', 'detiene', false, 'Falta conciliar una cuenta.', 'Concilia.', 'conciliar'),
+        fila9(70, 'obras: cada línea de costo con su obra', 'detiene', false, 'Hay 1 línea sin obra.', 'Ponle su obra.', 'obras'),
+        fila9(101, 'libro: permisos', 'detiene', false, 'Una función ajena lee el libro con permisos de más.', 'Vuelve a pegar c2-libro.sql.', 'conexiones'), verde]);
+      ({ cx, q } = await abrir16(1280, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+      { const s = await salud(q), items = await q.locator('#ct-atender .ct-atn').evaluateAll(ls => ls.map(l => ({ atn: l.dataset.atn || '', rojo: l.classList.contains('rojo'), t: l.innerText.replace(/\s+/g, ' ').trim() })));
+        const deRonda = items.filter(i => /^La ronda de hoy|rojos? más de la ronda/.test(i.t));
+        ok('(9-dic, C-D7) Marca · un control del LIBRO en rojo en la ronda de hoy: «EN ROJO · Un control no cuadra (el libro se revisó hoy a las …)»; en «Qué atender» ese control va el PRIMERO de la ronda y marcado, aunque otros cuatro detengan el cierre (que NO ponen la marca en rojo: son cosas por hacer); se ven tres y «…y 2 rojos más»',
+          s.estado === 'rojo' && s.palabra === 'En rojo' && s.txt.includes(`Un control no cuadra (el libro se revisó hoy a las ${horaM(HOY + 'T11:45:00+00:00')}).`) && JSON.stringify(s.botones) === '["Ver qué está en rojo ›"]' &&
+          deRonda.length === 4 && deRonda[0].atn === 'ctl-libro-101' && deRonda[0].rojo && /Libro: permisos \(detiene el cierre\)/.test(deRonda[0].t) && deRonda.slice(1).every(i => !i.rojo) && /…y 2 rojos más de la ronda/.test(deRonda[3].t) && items.filter(i => i.rojo).length === 1,
+          JSON.stringify(s) + ' | ' + deRonda.map(i => `${i.rojo ? 'ROJO ' : ''}${i.t.slice(0, 60)}`).join(' ‖ '));
+        await foto(q, 'f16-1280-marca-rojo');
+        await q.locator('#ct-salud-ir').click(); await q.waitForTimeout(500);
+        const foco = await q.evaluate(() => { const a = document.activeElement, li = a && a.closest('.ct-atn'); return { en: li ? li.dataset.atn : null, aqui: li ? li.classList.contains('ct-salud-aqui') : false, boton: a ? a.textContent.trim() : '', visible: li ? (r => r.top >= 0 && r.bottom <= window.innerHeight)(li.getBoundingClientRect()) : false }; });
+        await q.keyboard.press('Enter'); await pintado(q);
+        ok('(9-dic, C-D7) Marca · «Ver qué está en rojo» LLEVA a lo que está en rojo: su aviso en «Qué atender» queda a la vista, señalado y con el foco en su botón («Cierre»); Enter abre Cierre del mes',
+          foco.en === 'ctl-libro-101' && foco.aqui && foco.visible && foco.boton === 'Cierre' && (await pag(q)) === 'cierre', JSON.stringify(foco) + ' → ' + await pag(q)); }
+      await cx.close();
+
+      // ---- C-D7 (la revisión) · la revisión de la ronda FALLÓ ENTERA: no hay filas «libro: …», solo «revisión: <período>» en rojo. La marca, en rojo ----
+      C9.ronda = ronda(HOY, [fila9(1, 'revisión: ' + HOY.slice(0, 7), 'detiene', false, 'La revisión del período no pudo correr.', 'Abre Cierre del mes y vuelve a revisar.', 'cierre'), verde]);
+      ({ cx, q } = await abrir16(390, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+      { const s = await salud(q), items = await q.locator('#ct-atender .ct-atn').evaluateAll(ls => ls.map(l => ({ atn: l.dataset.atn || '', rojo: l.classList.contains('rojo'), t: l.innerText.replace(/\s+/g, ' ').trim() })));
+        ok('(9-dic, C-D7, la revisión) Marca · si la revisión de la ronda de hoy falló entera (su única fila es «revisión: <período>», en rojo, sin las del libro): la marca NO se queda en «Sin revisar hoy»: «EN ROJO · Un control no cuadra», y «Ver qué está en rojo» lleva a su aviso en «Qué atender», marcado',
+          s.estado === 'rojo' && s.palabra === 'En rojo' && /Un control no cuadra\./.test(s.txt) && JSON.stringify(s.botones) === '["Ver qué está en rojo ›"]' && items.filter(i => i.rojo).length === 1 && items.find(i => i.rojo).atn === 'ctl-revision-1' && await sinDesborde(q),
+          JSON.stringify(s) + ' | ' + items.filter(i => i.rojo).map(i => i.t.slice(0, 90)).join(' ‖ '));
+        // «Revisar ahora» no existe en rojo; y con los controles del libro corridos a mano en verde, la revisión rota sigue contando
+        await q.locator('#ct-salud-ir').click(); await q.waitForTimeout(500);
+        const foco = await q.evaluate(() => { const a = document.activeElement, li = a && a.closest('.ct-atn'); return { en: li ? li.dataset.atn : null, aqui: li ? li.classList.contains('ct-salud-aqui') : false }; });
+        ok('(9-dic, C-D7, la revisión) Marca · …y el botón deja el foco en ese aviso, señalado', foco.en === 'ctl-revision-1' && foco.aqui, JSON.stringify(foco)); }
+      await cx.close();
+
+      // ---- C-D7 · una tarjeta del tablero que no cuadra con el libro pone la marca en rojo y el botón lleva a su tarjeta ----
+      C9.ronda = ronda(HOY, [libroOk, verde]); estado.c16CuadreRojo = 'por_pagar';
+      ({ cx, q } = await abrir16(390, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+      { const s = await salud(q);
+        await q.locator('#ct-salud-ir').click();
+        // (baja con desplazamiento suave, y en el teléfono la tarjeta queda lejos: se espera a que llegue)
+        await q.waitForFunction(() => { const r = document.querySelector('#ct-tb .ct-tb[data-tb="por_pagar"]').getBoundingClientRect(); return r.top < window.innerHeight && r.bottom > 0; }, null, { timeout: 6000 }).catch(() => {});
+        const d = await q.evaluate(() => { const t = document.querySelector('#ct-tb .ct-tb[data-tb="por_pagar"]'), r = t.getBoundingClientRect(); return { aqui: t.classList.contains('ct-salud-aqui'), visible: r.top < window.innerHeight && r.bottom > 0, txt: t.innerText.replace(/\s+/g, ' ').slice(0, 80) }; });
+        ok('(9-dic, C-D7) Marca · una tarjeta que no cuadra con el libro (aquí, «Por pagar»): «EN ROJO», y «Ver qué está en rojo» baja hasta su tarjeta, que lo dice («No cuadra con el libro…») y queda señalada',
+          s.estado === 'rojo' && /Un control no cuadra/.test(s.txt) && d.aqui && d.visible && /No cuadra con el libro/.test(d.txt), JSON.stringify([s.txt, d])); }
+      await cx.close(); estado.c16CuadreRojo = null;
+
+      // ---- C-D7 · sin c16 (la portada de siempre): la marca también está, arriba de las fichas ----
+      estado.c16 = false;
+      ({ cx, q } = await abrir16(390, { espera: '#conta-raiz .ct-ficha' }));
+      { const s = await salud(q), antes = await q.evaluate(() => { const m = document.getElementById('ct-salud'), f = document.querySelector('.ct-fichas'); return !!m && !!f && !!(m.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING); });
+        ok('(9-dic, C-D7) Marca · sin c16 en la base (la portada de siempre): la marca también va arriba, antes de las fichas («Libro sano · Revisado hoy a las …»), sin desplazamiento lateral', s.estado === 'sano' && s.palabra === 'Libro sano' && antes && await sinDesborde(q), JSON.stringify(s)); }
+      await cx.close(); estado.c16 = true;
+
+      // ---- C-F22 · LA PORTADA, A LA VEZ: con la base tardando 300 ms en cada viaje ----
+      ({ cx, q } = await abrir16(1280, { prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+      { let vuelo = 0, maxTb = 0, tb = 0, maxTodo = 0;
+        await cx.route(/supabase\.co\/(rest|auth)\/v1\//, async route => {
+          const esTb = /rpc\/fn_tablero$/.test(new URL(route.request().url()).pathname);
+          vuelo += 1; maxTodo = Math.max(maxTodo, vuelo); if (esTb) { tb += 1; maxTb = Math.max(maxTb, tb); }
+          await new Promise(r => setTimeout(r, 300));
+          vuelo -= 1; if (esTb) tb -= 1;
+          return route.fallback();
+        });
+        await q.evaluate(() => window.MXP_CONTA.ir('bancos')); await q.waitForSelector('.ct-cuenta', { timeout: 12000 }); await pintado(q);
+        n0 = llamadas.length; const l0 = lecturas.length; maxTodo = 0; maxTb = 0;
+        const t0 = Date.now();
+        await q.evaluate(() => window.MXP_CONTA.ir('resumen')); await q.waitForSelector('#ct-tb .ct-tb', { timeout: 15000 });
+        const ms = Date.now() - t0, viajes = desde(n0).length + lecturas.length - l0;
+        await quieto(q);
+        ok(`(9-dic, C-F22) Portada · con la base tardando 300 ms en cada viaje, la portada sale en menos de 1.5 s (tardó ${ms} ms con ${viajes} viajes): las dos mitades del tablero vuelan juntas y las demás lecturas (conexiones, controles de Stripe y de la IA, la ronda, la mano de obra) ya no van en fila detrás del control del banco (en fila serían más de 2.4 s)`,
+          ms < 1500 && maxTb === 2 && maxTodo >= 6 && llam16(n0).length === 2 && (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length && (await salud(q)).estado === 'sano' && (await visTxt(q.locator('#ct-tb-cob'))).startsWith(COB.texto), `${ms} ms · ${viajes} viajes · a la vez: ${maxTodo} (tablero ${maxTb})`); }
+      await cx.close();
+
+      // ---- C-F22 · nada se pinta antes de que el control del banco pase (como siempre), aunque lo demás ya haya llegado ----
+      estado.controlMal = true;
+      ({ cx, q } = await abrir16(1280, { espera: '.ct-rojo', prefs: { 'mxp.tablero.privado': null, 'mxp.tablero.ocultas': null } }));
+      ok('(9-dic, C-F22) Portada · con todo pedido a la vez, la regla no cambia: si el control del banco no cuadra, la portada es roja y no pinta ni el tablero, ni la marca, ni las semanas', (await q.locator('.ct-rojo').count()) === 1 && (await q.locator('#ct-tb').count()) === 0 && (await q.locator('#ct-salud').count()) === 0 && (await q.locator('#ct-tb-cob').count()) === 0, await texto(q, '.ct-rojo h2'));
+      await cx.close(); estado.controlMal = false;
+
+      estado.c9 = c9Antes; C9.ronda = rondaAntes;
+    }
+
     estado.c16 = false; estado.c16Escena = 'hoy';
   }
+  await escenaF16();
 
   // ---- Sin señal ----
   await ctx.setOffline(true);

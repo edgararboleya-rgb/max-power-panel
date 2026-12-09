@@ -37,7 +37,10 @@
         producción sin la apertura (la caja en rojo sin alarma falsa; en
         <bd>_p); y la caja y las ventas el 20-oct-2026, el primer mes del
         libro (el reloj de <bd> vuelto a ese día dentro de la transacción: un
-        solo mes, la cifra sola); y un cheque de hace 40 días que rebota hace
+        solo mes, la cifra sola); el libro atrasado (9-dic, C-D8: parado
+        un mes, con el reloj de <bd> el 16-dic-2026, y con un cargo grande
+        esperando en la Bandeja: las semanas que cubre el dinero, SIN
+        número); y un cheque de hace 40 días que rebota hace
         5 (lo devuelto de un cobro de antes, que no está restado de lo
         cobrado en los 30 días: va aparte; en <bd>);
      3. comprueba que pedir unas tarjetas sueltas da lo mismo que esas
@@ -195,7 +198,11 @@ update proyectos set nombre = 'ZZ Taller Tres', cliente = 'ZZ Cliente Taller', d
 }
 
 // ---------- 2. lo que la pantalla pide ----------
-const TODAS = ['acciones', 'cobros', 'bancos', 'resultados', 'gastos', 'caja', 'facturas', 'ventas', 'por_cobrar', 'por_pagar', 'conexiones', 'cobros_en_linea', 'use_tax', 'prestamos', 'obras', 'nomina'];
+const TODAS = ['acciones', 'cobros', 'bancos', 'resultados', 'gastos', 'caja', 'facturas', 'ventas', 'por_cobrar', 'por_pagar', 'conexiones', 'cobros_en_linea', 'use_tax', 'prestamos', 'obras', 'nomina',
+  // (9-dic, C-D8) las semanas de gastos que cubre el dinero que hay
+  'cobertura'];
+// (9-dic, C-F22) las dos mitades en que la portada pide el tablero a la vez (TB_MITAD_A de js/conta.js y lo demás)
+const MITAD_A = ['cobros', 'facturas', 'por_cobrar', 'por_pagar', 'caja', 'prestamos', 'resultados', 'gastos', 'ventas'];
 const PERIODOS = ['mes', 'mes_pasado', 'anio', 'anio_pasado'];
 function escena(bd, nombre, op = {}) {
   // el tablero entero; la tarjeta de resultados con cada período del selector; la de ventas con el año anterior (el otro botón)
@@ -219,6 +226,14 @@ const enero = escena(BDO, 'enero');
 console.log('el tablero en producción, al pegar c16 (sin semilla)…');
 const produccion = escena(BDP, 'produccion', { produccion: true });
 if (produccion.todas.libro.apertura_en_el_libro !== false) throw new Error('producción: se esperaba el libro sin la apertura (así está producción hasta que Edgar la pegue)');
+// (9-dic, C-D8) las semanas que cubre el dinero: hoy y en marzo, con su número y su porqué; en producción sin la apertura, sin número
+for (const [n, e] of [['hoy', hoy], ['marzo', marzo]]) {
+  const c = e.todas.cobertura;
+  if (!(c.estado === 'ok' && Number(c.semanas) > 0 && /cubres .* de gastos\.$/.test(c.texto) && c.porque && c.gasto.serie.length === c.gasto.semanas && Number(c.dinero.monto) === Number(e.todas.caja.hoy.neto)))
+    throw new Error(`${n}: se esperaba la cobertura con su número, su porqué y el dinero de la caja de hoy: ` + JSON.stringify(c).slice(0, 600));
+}
+if (!(produccion.todas.cobertura.estado === 'sin_apertura' && produccion.todas.cobertura.semanas == null))
+  throw new Error('producción: se esperaba la cobertura sin número (sin la apertura): ' + JSON.stringify(produccion.todas.cobertura).slice(0, 400));
 
 // el tope por reloj: con un tope corto alcanzan unas y las demás salen en «sigue»; la segunda llamada pide lo que siguió (sin tope que la corte)
 console.log('el tope por reloj…');
@@ -304,10 +319,47 @@ create or replace function public.fn_fecha_miami(t timestamptz) returns date lan
     select case when t between now() - interval '6 hours' and now() + interval '6 hours'
                 then least((t at time zone 'America/New_York')::date, date '2026-10-20')
                 else (t at time zone 'America/New_York')::date end $b$;`;
-const [primer_mes] = pedir(BD, [tablero({ tarjetas: ['caja', 'ventas'] })], PRIMER_MES);
+// ((9-dic, C-D8) y las semanas que cubre el dinero: el 20-oct el libro tiene dos semanas completas, así que NO hay número y lo dice)
+const [primer_mes] = pedir(BD, [tablero({ tarjetas: ['caja', 'ventas', 'cobertura'] })], PRIMER_MES);
 sano(primer_mes, 'primer mes');
+if (!(primer_mes.cobertura.ok === true && primer_mes.cobertura.estado === 'sin_semanas' && primer_mes.cobertura.semanas == null && !/\d+ semanas de gastos/.test(primer_mes.cobertura.texto)))
+  throw new Error('el primer mes del libro: se esperaba la cobertura sin número (menos de 4 semanas completas): ' + JSON.stringify(primer_mes.cobertura));
 if (primer_mes.hoy !== '2026-10-20' || primer_mes.caja.meses_con_libro !== 1 || primer_mes.ventas.meses_con_libro !== 1)
   throw new Error('el primer mes del libro: se esperaba un solo mes en la caja y en las ventas: ' + JSON.stringify([primer_mes.hoy, primer_mes.caja.meses_con_libro, primer_mes.ventas.meses_con_libro]));
+
+// (c2) (9-dic, C-D8, la revisión) EL LIBRO ATRASADO: con un promedio sacado de un libro que no está al día saldría un número inflado,
+//      así que la base NO lo da («sin_al_dia»). Dos maneras, cada una en su transacción que se deshace:
+//      · PARADO: el reloj de la base, un mes más allá (16-dic-2026) sin que el libro tenga nada nuevo: las últimas semanas, en cero;
+//      · LA BANDEJA: un cargo grande (más del 10 % del gasto de esas semanas) esperando en la Bandeja, del martes pasado.
+console.log('aparte: el libro atrasado (parado un mes; un cargo grande esperando en la Bandeja)…');
+const PARADO = `
+create or replace function public.fn_fecha_miami(t timestamptz) returns date language sql stable
+  set search_path = public, pg_temp as $b$
+    select case when t between now() - interval '6 hours' and now() + interval '6 hours'
+                then date '2026-12-16' else (t at time zone 'America/New_York')::date end $b$;`;
+const [parado] = pedir(BD, [tablero({ tarjetas: ['caja', 'cobertura'] })], PARADO);
+sano(parado, 'el libro parado');
+const CARGO_GRANDE = `
+do $d$ begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '${DUENO}', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claim.sub', '${DUENO}', true);
+  execute 'set local role authenticated';
+  perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '1010', 'nombre', 'Plaid · f16-capturar · un cargo grande',
+            'filas', jsonb_build_array(jsonb_build_object('id', 'ZZ0000F16GRANDE', 'fecha', (fn_fecha_miami(now()) - 9)::text, 'plaid_monto', '5210.37',
+                                                          'descripcion', 'ZZ MADERERA INVENTADA', 'tipo', 'DEBIT', 'pendiente', false))));
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+end $d$;`;
+const [cargo_grande] = pedir(BD, [tablero({ tarjetas: ['caja', 'cobertura'] })], CARGO_GRANDE);
+sano(cargo_grande, 'un cargo grande en la Bandeja');
+for (const [n, c, falta, re] of [['parado', parado.cobertura, 'paro', /ningún gasto registrado en las últimas \d+ semanas/], ['un cargo grande', cargo_grande.cobertura, 'bandeja', /en la Bandeja esperan \d+ cargos por \$/]])
+  if (!(c.ok === true && c.estado === 'sin_al_dia' && c.semanas == null && c.semanas_enteras == null && !/cubres/.test(c.texto) && re.test(c.texto) && c.al_dia.al_dia === false && c.al_dia.falta === falta && c.porque && c.gasto.serie.length === c.gasto.semanas))
+    throw new Error(`el libro atrasado (${n}): se esperaba la cobertura sin número (sin_al_dia, ${falta}) y diciéndolo: ` + JSON.stringify(c).slice(0, 700));
+if (!(cargo_grande.cobertura.al_dia.ir && cargo_grande.cobertura.al_dia.ir.pagina === 'bandeja'))
+  throw new Error('un cargo grande: se esperaba el camino a la Bandeja: ' + JSON.stringify(cargo_grande.cobertura.al_dia));
+// (y la de hoy, con unos pocos cargos esperando —menos del 10 %—: con su número y el aviso A LA VISTA, que nombra la Bandeja)
+if (!(hoy.todas.cobertura.estado === 'ok' && /en la Bandeja esperan? \d+ cargos? de las últimas \d+ semanas por \$/.test(hoy.todas.cobertura.aviso || '') && hoy.todas.cobertura.al_dia.ir.pagina === 'bandeja' && Number(hoy.todas.cobertura.al_dia.parte) < 0.1))
+  throw new Error('hoy: se esperaba la cobertura con su número y el aviso de la Bandeja a la vista: ' + JSON.stringify([hoy.todas.cobertura.aviso, hoy.todas.cobertura.al_dia]));
 
 // (d) un cheque de hace 40 días (fuera de los 30 del embudo) aplicado a una factura de la semilla que rebota hace 5: lo cobrado en los
 //     30 días no cambia y el rebote no está «ya restado» de nada: la base lo manda aparte (cobrado.devuelto_antes)
@@ -453,7 +505,9 @@ if (!clave.ERROR || clave.ERROR !== '22023') throw new Error('una tarjeta que no
 // ---------- 3. pedir unas sueltas da lo mismo que el tablero entero (salvo «ms») ----------
 console.log('las tarjetas sueltas…');
 const sinMs = x => { const c = { ...x }; delete c.ms; return JSON.stringify(c); };
-const sueltas = [['gastos', 'prestamos'], ['caja'], ['resultados', 'por_pagar', 'obras'], TODAS.filter(k => k !== 'gastos' && k !== 'ventas')];
+const sueltas = [['gastos', 'prestamos'], ['caja'], ['resultados', 'por_pagar', 'obras'], TODAS.filter(k => k !== 'gastos' && k !== 'ventas'),
+  // (9-dic, C-F22) las dos mitades que la portada pide a la vez
+  TODAS.filter(k => MITAD_A.includes(k)), TODAS.filter(k => !MITAD_A.includes(k))];
 const rs = pedir(BD, sueltas.map(t => tablero({ tarjetas: t })));
 const distintas = [];
 sueltas.forEach((t, i) => { sano(rs[i], 'sueltas'); for (const k of t) if (sinMs(rs[i][k]) !== sinMs(hoy.todas[k])) distintas.push(`${k} (pedida con ${t.join('+')})`); });
@@ -490,7 +544,7 @@ const salida = {
   hoy, marzo, enero, produccion,
   tope: { tope_ms: topeMs, primera: tope1, segunda: tope2 },
   capas, falla,
-  aparte: { reembolso, renta, primer_mes, devuelto_antes },
+  aparte: { reembolso, renta, primer_mes, devuelto_antes, parado, cargo_grande },
   // (11c) la nómina: el tablero entero sin el código; sin c15; una nómina de una persona y una sin postear, con y sin el código
   sin_codigo, nomina: { sin_c15, una_persona: { codigo: una_c, sin_codigo: una_s }, por_postear: { codigo: pp_c, sin_codigo: pp_s },
     // ((11c, el c16 de verdad) el criterio «codigo» sin el código —con él da lo mismo que «libro»: comprobado—; la cuenta de reembolsos al

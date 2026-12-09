@@ -1,6 +1,10 @@
 -- =====================================================================
 -- c16-pruebas.sql — el tablero de la portada se prueba a sí mismo
--- (c16-tablero.sql). 14-nov-2026, Fase 11c (la marca 2026111403: EL TABLERO
+-- (c16-tablero.sql). 9-dic-2026 (la marca 2026120901: LAS SEMANAS QUE CUBRE
+-- EL DINERO —C-D8, la tarjeta 17— y el mapeo de c4 leído una vez por pasada
+-- —C-F22—: de la 66 a la 69, y la 1, la 3, la 5, la 30 a la 34, la 53, la
+-- 58, la 61 y la 64, puestas al día; «LO QUE CAMBIÓ EL 9-DIC», abajo).
+-- Antes, el 14-nov-2026, Fase 11c (la marca 2026111403: EL TABLERO
 -- APRENDE LA NÓMINA de Gusto —c15—: su tarjeta, su acción rápida, lo que
 -- pide atender y la proyección de la caja; de la 51 a la 61, y la 1, la 3,
 -- la 5, la 7, la 15, la 30 a la 35, la 44, la 45 y la 50, puestas al día; y
@@ -10,7 +14,7 @@
 -- y los de la revisión final, de la 46 a la 50.)
 --
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c16-tablero.sql,
--- pegar este archivo entero → Run. Sale la tabla _pruebas: 65 filas, todas
+-- pegar este archivo entero → Run. Sale la tabla _pruebas: 69 filas, todas
 -- con ok = true (las que salen «omitida» dicen por qué y no son un fallo;
 -- una fila 99 solo sale si algo de este archivo falló). Si el editor se
 -- cansa antes del final, la corrida sigue en el servidor y se lee después
@@ -55,6 +59,30 @@
 -- Los controles ajenos (c2, c3, c4, c6, c8, c9, c10, c11, c12, c14, c15) se
 -- comparan con cómo estaban SIN c16 (dentro de un bloque que lo quita y se
 -- deshace): lo que ya estaba en rojo se dice y no se cuenta.
+--
+-- LO QUE CAMBIÓ EL 9-DIC (marca 2026120901), y por qué:
+--  · NUEVAS: la 66 (las semanas que cubre el dinero contra una cuenta
+--    independiente del libro, con lo que haya en la base: con número o
+--    diciendo por qué no), la 67 (qué cuenta como gasto: con asientos de
+--    prueba, un retiro, un traspaso entre cuentas de efectivo, el capital
+--    de un préstamo y un gasto reversado no cuentan; los intereses sí) y la
+--    68 (el mapeo de c4 se lee una vez por pasada: lo apuntado no sobrevive
+--    a la llamada ni se hereda de otra, y las tarjetas dan lo mismo en la
+--    pasada que sueltas). Las tres fallan con el c16 de la marca
+--    2026111403 y pasan con el de hoy.
+--  · NUEVA, DE LA REVISIÓN: la 69 (con el libro atrasado no se da un
+--    número: el libro parado dos semanas —con el reloj fingido—, y cargos
+--    de esas semanas esperando en la Bandeja: pocos, el aviso va a la
+--    vista; muchos, sin número). La cuenta independiente de la 66 mira
+--    también si el libro está al día (las semanas sin ningún gasto y los
+--    cargos de la Bandeja). Falla con el c16 de la marca 2026111403 (no
+--    trae la tarjeta) y con el primer borrador del 9-dic (daba «unas N
+--    semanas» con el libro parado).
+--  · PUESTAS AL DÍA (son 17 tarjetas): la 1 (la marca), la 3 y la 34 (la
+--    función nueva), la 5, la 30, la 31, la 32, la 53, la 58, la 61 y la 64
+--    (las cuentas de tarjetas) y la 33 (las semanas fuera de rango).
+--  · Lo de Stripe leído una vez (C-F22) no tiene prueba nueva: cada cifra
+--    sigue comparada con v_stripe_estado (la 21, la 39 y la 40).
 --
 -- LO QUE CAMBIÓ EL 14-NOV (Fase 11c), y por qué:
 --  · NUEVAS, de la 51 a la 61: la tarjeta de la nómina contra el libro
@@ -107,7 +135,7 @@
 --  4 el catálogo: nada SECURITY DEFINER, todas con search_path, ninguna
 --    volátil (no pueden escribir), solo nombres fn_tablero_*, y «permisos»
 --    de c2 en verde con c16 puesto;
---  5 el tablero entero: las 16 tarjetas, en su orden, todas contestan (o
+--  5 el tablero entero: las 17 tarjetas, en su orden, todas contestan (o
 --    dicen qué capa falta), el libro en llano y las capas;
 --  6 rápido: una pasada como el dueño por la API, con el tope de fábrica;
 -- CADA TARJETA CONTRA EL LIBRO, al centavo:
@@ -1405,7 +1433,7 @@ declare
   v_tot int := cardinality(fn_tablero_funciones());
 begin
   v_esp := format('precondiciones: nada falta | funciones: %1$s de %1$s (%1$s con su comentario «c16: …») | otras con nombre de c16: 0 | '
-                  'tablas o vistas de c16: 0 | el pegado: 6 filas | marca: 2026111403', v_tot);
+                  'tablas o vistas de c16: 0 | el pegado: 6 filas | marca: 2026120901', v_tot);
   begin
     v_pre := fn_tablero_precondiciones();
     select count(*) filter (where to_regprocedure('public.' || f) is not null),
@@ -1487,7 +1515,9 @@ declare
     'select count(*) from public.fn_tablero_cxp()', 'select public.fn_tablero_stripe()', 'select public.fn_tablero_saldos()',
     -- (14-nov, Fase 11c) la tarjeta de la nómina y sus piezas
     'select public.fn_tablero_nomina()', 'select public.fn_tablero_nomina_estado()', 'select public.fn_tablero_nomina_debe()',
-    'select count(*) from public.fn_tablero_nomina_pagos()', 'select public.fn_tablero_nomina_tapada()'];
+    'select count(*) from public.fn_tablero_nomina_pagos()', 'select public.fn_tablero_nomina_tapada()',
+    -- (9-dic, C-D8) las semanas que cubre el dinero
+    'select public.fn_tablero_cobertura()'];
   v_esp text;
 begin
   v_esp := format('anon y service_role, funciones que pueden ejecutar: 0 y 0 | anon y service_role llaman al tablero: 42501 y 42501 | '
@@ -1550,7 +1580,7 @@ begin
     v_esp, v_obt, v_obt = v_esp or v_obt = v_esp || ' (c2 ya en rojo por otra cosa)');
 end $$;
 
--- 5. EL TABLERO ENTERO, como el dueño: las 16 tarjetas en su orden, cada una
+-- 5. EL TABLERO ENTERO, como el dueño: las 17 tarjetas en su orden, cada una
 --    contesta (o dice qué capa no está, si es eso: ninguna falla), el libro
 --    en llano («lo de antes vive en QuickBooks»), las capas, y nada en
 --    «sigue» sin tope.
@@ -1558,7 +1588,7 @@ do $$
 declare
   v_obt text; v_esp text; t jsonb; v_k text; v_ok int := 0; v_falta text[] := '{}'; v_mal text[] := '{}'; v_espf text[] := '{}';
   c_orden constant text[] := array['acciones', 'cobros', 'bancos', 'resultados', 'gastos', 'caja', 'facturas', 'ventas', 'por_cobrar',
-                                   'por_pagar', 'conexiones', 'cobros_en_linea', 'use_tax', 'prestamos', 'obras', 'nomina'];
+                                   'por_pagar', 'conexiones', 'cobros_en_linea', 'use_tax', 'prestamos', 'obras', 'nomina', 'cobertura'];
 begin
   -- (lo que debe decir que su capa no está, por las capas de esta base)
   if not pg_temp.c16_capa('c6') then v_espf := v_espf || 'bancos'::text; end if;
@@ -1569,7 +1599,7 @@ begin
   -- (14-nov, Fase 11c) la de la nómina, sin c15
   if not pg_temp.c16_hay_c15() then v_espf := v_espf || 'nomina'::text; end if;
   v_esp := format('ok: true | las tarjetas, en su orden: sí | contestan: %s | dicen qué capa no está: %s | fallan: ninguna | el libro: en llano | '
-                  'capas: las de esta base | sigue: nada', 16 - cardinality(v_espf),
+                  'capas: las de esta base | sigue: nada', 17 - cardinality(v_espf),
                   coalesce(nullif(array_to_string(v_espf, ', '), ''), 'ninguna'));
   begin
     t := pg_temp.c16_t();
@@ -1593,7 +1623,7 @@ begin
                     case when jsonb_array_length(t -> 'sigue') = 0 then 'nada' else t ->> 'sigue' end);
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (5, 'EL TABLERO ENTERO, como el dueño: las 16 tarjetas en su orden; cada una contesta, o dice que su capa no está (ninguna falla); el libro en llano («lo de antes vive en QuickBooks»); las capas de esta base; sin tope, nada en «sigue»',
+  insert into _pruebas values (5, 'EL TABLERO ENTERO, como el dueño: las 17 tarjetas en su orden (la 17, desde el 9-dic: las semanas que cubre el dinero); cada una contesta, o dice que su capa no está (ninguna falla); el libro en llano («lo de antes vive en QuickBooks»); las capas de esta base; sin tope, nada en «sigue»',
     v_esp, v_obt, v_obt = v_esp);
 end $$;
 
@@ -2943,7 +2973,7 @@ begin
    where (t0 -> k ->> 'ok')::boolean is false and t0 -> k ->> 'falta' is not null;
   v_mas := (select count(*) from unnest(array['prestamos', 'use_tax', 'cobros_en_linea']) k where (t0 -> k ->> 'ok')::boolean);
   v_esp := format('préstamos: falta c6 | use tax: falta c9 | cobros en línea: falta p1 | conexiones: contesta, Stripe sin instalar (p1) | '
-                  'acciones, pedir un pago: no disponible (p1) | el tablero: 16 contestan, %s dicen que falta su capa, 0 fallan', v_antes + v_mas);
+                  'acciones, pedir un pago: no disponible (p1) | el tablero: 17 contestan, %s dicen que falta su capa, 0 fallan', v_antes + v_mas);
   begin
     execute 'alter view public.v_prestamos rename to v_prestamos_c16_fuera';
     execute 'alter view public.v_dr15_mes rename to v_dr15_mes_c16_fuera';
@@ -2984,7 +3014,7 @@ declare
   v_obt text; v_esp text; t jsonb; e text;
 begin
   if pg_temp.c16_omitir(31, 'una tarjeta que falla', 'la que falla lo dice y las demás contestan') then return; end if;
-  v_esp := 'no se pudieron leer, con 42501: caja, cobros, facturas, por_cobrar | las demás contestan: 12 | la tarjeta sola: 42501';
+  v_esp := 'no se pudieron leer, con 42501: caja, cobros, facturas, por_cobrar | las demás contestan: 13 | la tarjeta sola: 42501';
   begin
     execute 'revoke select on public.v_cxc_antiguedad from authenticated';
     t := pg_temp.c16_t();
@@ -3001,19 +3031,19 @@ begin
     when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   perform pg_temp.c16_ser('editor');
-  insert into _pruebas values (31, 'UNA TARJETA QUE FALLA: sin permiso para leer la antigüedad de lo por cobrar de c4, las cuatro tarjetas que la usan dicen que no se pudieron leer (con su código, 42501) y las otras doce contestan; la tarjeta sola, por la API, da el error',
+  insert into _pruebas values (31, 'UNA TARJETA QUE FALLA: sin permiso para leer la antigüedad de lo por cobrar de c4, las cuatro tarjetas que la usan dicen que no se pudieron leer (con su código, 42501) y las otras trece contestan; la tarjeta sola, por la API, da el error',
     v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- 32. EL TOPE POR RELOJ: con un tope de 1 ms, lo que no alcanzó sale en
 --     «sigue» ({ok: false, sigue: true}, sin error) y, pedido otra vez, llega
---     igual que sin tope; entre las dos llamadas, las 16 tarjetas.
+--     igual que sin tope; entre las dos llamadas, las 17 tarjetas.
 do $$
 declare
   v_obt text; v_esp text; t0 jsonb := pg_temp.c16('t')::jsonb; t1 jsonb; t2 jsonb; v_dif text;
 begin
   if pg_temp.c16_omitir(32, 'el tope por reloj', 'lo que no alcanzó sale en «sigue» y llega al pedirlo otra vez') then return; end if;
-  v_esp := 'la primera: ok, lo que no alcanzó en «sigue» (sin error) | la segunda: lo de «sigue», igual que sin tope | entre las dos: las 16';
+  v_esp := 'la primera: ok, lo que no alcanzó en «sigue» (sin error) | la segunda: lo de «sigue», igual que sin tope | entre las dos: las 17';
   begin
     t1 := pg_temp.c16_t('{"tope_ms": 1}');
     t2 := pg_temp.c16_t(jsonb_build_object('tarjetas', t1 -> 'sigue', 'tope_ms', 0));
@@ -3031,14 +3061,14 @@ begin
                          else 'distinto en: ' || coalesce(v_dif, 'sigue otra vez') end,
                     case when (select count(distinct k) from (select jsonb_array_elements_text(t1 -> 'tarjetas') k
                                                               except select jsonb_array_elements_text(t1 -> 'sigue')
-                                                              union select jsonb_array_elements_text(t2 -> 'tarjetas')) u) = 16
-                         then 'las 16' else 'faltan' end);
+                                                              union select jsonb_array_elements_text(t2 -> 'tarjetas')) u) = 17
+                         then 'las 17' else 'faltan' end);
     if jsonb_array_length(t1 -> 'sigue') = 0 then
       v_obt := replace(v_obt, 'no hizo falta (todo alcanzó en 1 ms)', 'lo de «sigue», igual que sin tope');
     end if;
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (32, 'EL TOPE POR RELOJ: con un tope de 1 ms, lo que no alcanzó sale en «sigue» ({ok: false, sigue: true}, sin error) y, pedido otra vez, llega igual que sin tope; entre las dos llamadas, las 16 tarjetas',
+  insert into _pruebas values (32, 'EL TOPE POR RELOJ: con un tope de 1 ms, lo que no alcanzó sale en «sigue» ({ok: false, sigue: true}, sin error) y, pedido otra vez, llega igual que sin tope; entre las dos llamadas, las 17 tarjetas',
     v_esp, v_obt, v_obt = v_esp);
 end $$;
 
@@ -3072,7 +3102,10 @@ begin
       -- (14-nov, Fase 11c) la nómina: sus meses van de 1 a 24, esté o no c15; y no tiene más claves
       (18, 'una nómina de 0 meses', 'select public.fn_tablero(''{"nomina": {"meses": 0}}'')', '22023'),
       (19, 'una nómina de 25 meses', 'select public.fn_tablero_nomina(25)', '22023'),
-      (20, 'la nómina con una clave de más', 'select public.fn_tablero(''{"nomina": {"dias": 30}}'')', '22023')) x(o, que, s, codigo)
+      (20, 'la nómina con una clave de más', 'select public.fn_tablero(''{"nomina": {"dias": 30}}'')', '22023'),
+      -- (9-dic, C-D8) las semanas del promedio van de 4 a 26; y no tiene más claves
+      (21, 'un promedio de 3 semanas', 'select public.fn_tablero(''{"cobertura": {"semanas": 3}}'')', '22023'),
+      (22, 'las semanas con una clave de más', 'select public.fn_tablero(''{"cobertura": {"dias": 30}}'')', '22023')) x(o, que, s, codigo)
     order by o loop
     v_esp := v_esp || r.que || ': ' || r.codigo || ' · ';
     v_obt := v_obt || r.que || ': ' || pg_temp.c16_estado(r.s) || ' · ';
@@ -3106,7 +3139,8 @@ begin
                              public.fn_tablero_antiguedad(''pagar''), public.fn_tablero_conexiones(), public.fn_tablero_cobros_en_linea(),
                              public.fn_tablero_use_tax(), public.fn_tablero_prestamos(), public.fn_tablero_obras(), public.fn_tablero_libro(),
                              public.fn_tablero_capas(), public.fn_tablero_nomina(), public.fn_tablero_nomina_estado(), public.fn_tablero_nomina_debe(),
-                             to_jsonb(public.fn_tablero_nomina_tapada()), (select to_jsonb(count(*)) from public.fn_tablero_nomina_pagos()))');
+                             to_jsonb(public.fn_tablero_nomina_tapada()), (select to_jsonb(count(*)) from public.fn_tablero_nomina_pagos()),
+                             public.fn_tablero_cobertura())');
     select coalesce(sum(s.n_tup_ins + s.n_tup_upd + s.n_tup_del - coalesce((j0 ->> s.relname)::bigint, 0)), 0),
            string_agg(s.relname, ', ' order by s.relname) filter (where s.n_tup_ins + s.n_tup_upd + s.n_tup_del <> coalesce((j0 ->> s.relname)::bigint, 0))
       into v1, v_t
@@ -3999,7 +4033,7 @@ begin
                     'por postear: no se sabe (ni un cero) | des-casados: no se sabe | cuadres en rojo: no más que con el código | '
                     'sin comprobar: %s (los cuadres que la nómina tapa sin el código; más de cero) | lo de la empresa (los meses, lo que se debe y cuándo '
                     'sale, la bolsa, los cargos que esperan en el banco): igual que con el código | qué atender: entrar con el código | '
-                    'su acción rápida: sin el código, y dice que las por postear se ven con él | el tablero entero sin el código: 16 tarjetas '
+                    'su acción rápida: sin el código, y dice que las por postear se ven con él | el tablero entero sin el código: 17 tarjetas '
                     'contestan o dicen qué capa falta | en llano: sí', v_hoy, v_num, v_sin);
     select string_agg(k, ', ' order by k) into v_de
       from unnest(array['personas', 'bruto', 'neto', 'impuestos', 'deducciones', 'reembolsos', 'por_pagar', 'a_favor', 'periodo', 'periodo_desde',
@@ -4487,18 +4521,18 @@ begin
        and case when k = 'bancos' then (t -> k -> 'totales') is not distinct from (t0 -> k -> 'totales')
                 else (t -> k) - 'ms' is not distinct from (t0 -> k) - 'ms' end;
     v_esp := 'las capas: la nómina (c15) no está | su tarjeta: dice que la nómina no está pegada, sin error | su acción rápida: no disponible (c15) | '
-             || 'las otras 13 tarjetas: como con ella | la caja: '
+             || 'las otras 14 tarjetas: como con ella | la caja: '
              || case when p is null then 'sin proyección en esta base (como antes)'
                      else format('la proyección no resta la nómina (ningún mes la trae), lo que se debe de ella va en «no incluye» (%s) y la línea a la '
                                  'vista dice que no cuenta la nómina', case when v_nom <> 0 then pg_temp.c16_m(v_nom) else 'nada' end) end
              || ' | en llano: sí';
-    v_obt := format('las capas: %s | su tarjeta: %s | su acción rápida: %s | las otras 13 tarjetas: %s | la caja: %s | en llano: %s',
+    v_obt := format('las capas: %s | su tarjeta: %s | su acción rápida: %s | las otras 14 tarjetas: %s | la caja: %s | en llano: %s',
                     case when (t -> 'capas' ->> 'c15')::boolean is false then 'la nómina (c15) no está' else 'dicen que c15 está' end,
                     case when (t -> 'nomina' ->> 'ok')::boolean is false and t -> 'nomina' ->> 'falta' = 'c15' and t -> 'nomina' ->> 'codigo' is null
                               and t -> 'nomina' ->> 'motivo' like '%no está pegada%' then 'dice que la nómina no está pegada, sin error'
                          else coalesce(left(t ->> 'nomina', 300), 'no está') end,
                     case when (a ->> 'disponible')::boolean is false and a ->> 'falta' = 'c15' then 'no disponible (c15)' else coalesce(a::text, 'no está') end,
-                    case when v_otras = 13 then 'como con ella' else format('%s iguales', v_otras) end,
+                    case when v_otras = 14 then 'como con ella' else format('%s iguales', v_otras) end,
                     case when p is null then case when v_c15 and t0 -> 'caja' -> 'proyeccion' is not null and t0 -> 'caja' -> 'proyeccion' <> 'null'::jsonb
                                                        and t -> 'caja' ->> 'sin_proyeccion' not like '%ni de impuestos en esos meses%'
                                                   then 'sin proyección: ' || coalesce(t -> 'caja' ->> 'sin_proyeccion', '?')
@@ -4613,12 +4647,12 @@ declare
 begin
   if pg_temp.c16_nom_omitir(61, 'si lo de la nómina no se deja leer', 'su tarjeta lo dice y las demás siguen', false) then return; end if;
   v_esp := 'la tarjeta de la nómina: no se pudo leer, con 42501 | su acción rápida: dice que no se pudo leer, sin número | las demás acciones: '
-           || 'las 6, como siempre | las otras 15 tarjetas: contestan o dicen qué capa falta';
+           || 'las 6, como siempre | las otras 16 tarjetas: contestan o dicen qué capa falta';
   begin
     execute 'revoke select on public.nomina_archivos from authenticated';
     t := pg_temp.c16_t();
     select x into a from jsonb_array_elements(t -> 'acciones' -> 'lista') x where x ->> 'clave' = 'nomina';
-    v_obt := format('la tarjeta de la nómina: %s | su acción rápida: %s | las demás acciones: %s | las otras 15 tarjetas: %s',
+    v_obt := format('la tarjeta de la nómina: %s | su acción rápida: %s | las demás acciones: %s | las otras 16 tarjetas: %s',
                     case when (t -> 'nomina' ->> 'ok')::boolean is false and t -> 'nomina' ->> 'motivo' like 'Esta tarjeta no se pudo leer%'
                               and t -> 'nomina' ->> 'codigo' = '42501' then 'no se pudo leer, con 42501' else left(t ->> 'nomina', 300) end,
                     case when (a ->> 'disponible')::boolean and a ->> 'detalle' like '%no se pudo leer%' and jsonb_typeof(a -> 'n') = 'null'
@@ -4629,7 +4663,7 @@ begin
                               and jsonb_array_length(t -> 'acciones' -> 'lista') = 7 then 'las 6, como siempre'
                          else 'otras: ' || left(t -> 'acciones' ->> 'lista', 300) end,
                     case when (select count(*) from jsonb_array_elements_text(t -> 'tarjetas') k
-                                where k <> 'nomina' and ((t -> k ->> 'ok')::boolean or t -> k ->> 'falta' is not null)) = 15
+                                where k <> 'nomina' and ((t -> k ->> 'ok')::boolean or t -> k ->> 'falta' is not null)) = 16
                          then 'contestan o dicen qué capa falta'
                          else 'fallan: ' || coalesce((select string_agg(k, ', ') from jsonb_array_elements_text(t -> 'tarjetas') k
                                                       where k <> 'nomina' and not ((t -> k ->> 'ok')::boolean or t -> k ->> 'falta' is not null)), '?') end);
@@ -4854,7 +4888,7 @@ begin
     select x into a from jsonb_array_elements(pg_temp.c16_j('select public.fn_tablero_acciones()') -> 'lista') x where x ->> 'clave' = 'nomina';
     t := pg_temp.c16_t();
     v_esp := 'con un cargo de Gusto esperando y la propuesta de los cargos rota: la lista entera de la nómina falla (MXT64) | la tarjeta contesta, '
-             || 'con sus cargos (uno o más) y sus cuadres, igual que antes de romperla | su acción rápida, igual | el tablero entero: 16 tarjetas '
+             || 'con sus cargos (uno o más) y sus cuadres, igual que antes de romperla | su acción rápida, igual | el tablero entero: 17 tarjetas '
              || 'contestan o dicen qué capa falta, y la de la nómina contesta | «control» trae los cuadres en rojo y los que no se pueden '
              || 'comprobar, sin los avisos';
     v_obt := format('con un cargo de Gusto esperando y la propuesta de los cargos rota: la lista entera de la nómina %s | la tarjeta %s | su acción '
@@ -4924,6 +4958,432 @@ begin
   perform pg_temp.c16_ser('editor');
   insert into _pruebas values (65, 'EN GASTOS, LO QUE SE TAPA SIN EL CÓDIGO SE DICE UNA VEZ: con el criterio «codigo», una nómina de Gusto en el libro y sin el código del teléfono, la tarjeta de gastos deja fuera las cuentas de la nómina y lo dice en «tapado» (con su botón a Conexiones); su nota ya no repite la misma frase. Con el criterio de fábrica, ni «tapado» ni esa frase',
     coalesce(v_esp, 'en «tapado», y no otra vez en la nota'), v_obt, case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- =====================================================================
+-- 9-DIC-2026 (marca 2026120901): LAS SEMANAS QUE CUBRE EL DINERO (C-D8) Y
+-- EL MAPEO UNA VEZ POR PASADA (C-F22). De la 66 a la 69. Las cuatro fallan
+-- con el c16 de antes (no tiene la tarjeta ni apunta el mapeo) y pasan con
+-- el de hoy.
+-- =====================================================================
+-- LA CUENTA INDEPENDIENTE de la 66 y la 67 (sin nada de c16): el efectivo
+-- del libro a hoy, y lo que salió de él en las últimas p_semanas semanas
+-- completas (lunes a domingo, la última termina el domingo anterior a
+-- hoy), asiento por asiento, con lo que no es un gasto aparte.
+create or replace function pg_temp.c16_cobertura(p_semanas int default 8) returns jsonb language plpgsql as $$
+declare
+  v_hoy date := fn_fecha_miami(now());
+  v_ap date; v_libro date; v_en boolean; v_fin date; v_lun date; v_hay int; v_ini date;
+  v_din numeric; v_sal numeric := 0; v_cap numeric := 0; v_pre numeric := 0; v_cxc numeric := 0; v_gas numeric := 0;
+  v_pres text[] := '{}';
+  r record; x numeric; y numeric; z numeric; w numeric;
+  v_sem numeric[]; v_cero int := 0; v_ult0 int := 0; v_cn int := 0; v_cm numeric := 0; v_falta text; i int;
+begin
+  select pa.hasta into v_ap from periodos pa where pa.tipo = 'apertura' order by pa.desde limit 1;
+  v_libro := coalesce(v_ap + 1, (select min(pm.desde) from periodos pm));
+  v_en := exists (select 1 from asientos a where a.tipo = 'apertura' and a.reversa_a is null
+                     and not exists (select 1 from asientos r2 where r2.reversa_a = a.id));
+  if v_libro is null or v_libro > v_hoy then return jsonb_build_object('estado', 'sin_libro'); end if;
+  if v_ap is not null and not v_en then return jsonb_build_object('estado', 'sin_apertura'); end if;
+  v_fin := v_hoy - 1;
+  while extract(isodow from v_fin) <> 7 loop v_fin := v_fin - 1; end loop;
+  v_lun := v_libro;
+  while extract(isodow from v_lun) <> 1 loop v_lun := v_lun + 1; end loop;
+  v_hay := 0;
+  while v_hay < p_semanas and v_fin - 7 * (v_hay + 1) + 1 >= v_lun loop v_hay := v_hay + 1; end loop;
+  if v_hay < 4 then return jsonb_build_object('estado', 'sin_semanas', 'semanas', v_hay); end if;
+  v_ini := v_fin - 7 * v_hay + 1;
+  select coalesce(sum(l.monto), 0) into v_din
+    from asiento_lineas l join asientos a on a.id = l.asiento_id
+   where a.fecha_contable <= v_hoy and l.cuenta in (select m.cuenta from v_estados_mapeo m where m.efectivo);
+  if to_regclass('public.v_prestamos') is not null then
+    execute 'select coalesce(array_agg(u), ''{}'') from (select cuenta as u from public.v_prestamos union select cuenta_largo from public.v_prestamos) q where u is not null'
+      into v_pres;
+  end if;
+  v_sem := array_fill(0::numeric, array[v_hay]);
+  for r in select a.id, a.fecha_contable as f from asientos a
+            where a.fecha_contable >= v_ini and a.fecha_contable <= v_fin and a.reversa_a is null
+              and not exists (select 1 from asientos r2 where r2.reversa_a = a.id) loop
+    select -coalesce(sum(l.monto), 0) into x from asiento_lineas l
+     where l.asiento_id = r.id and l.cuenta in (select m.cuenta from v_estados_mapeo m where m.efectivo);
+    continue when x <= 0;
+    select greatest(coalesce(sum(l.monto), 0), 0) into y from asiento_lineas l
+     where l.asiento_id = r.id
+       and l.cuenta in (select m.cuenta from v_estados_mapeo m
+                         where m.estado = 'balance' and not coalesce(m.efectivo, false)
+                           and (m.seccion = 'capital' or m.linea in ('accionista_por_cobrar', 'prestamo_accionista')));
+    select greatest(coalesce(sum(l.monto), 0), 0) into z from asiento_lineas l
+     where l.asiento_id = r.id
+       and (l.cuenta in (select m.cuenta from v_estados_mapeo m
+                          where m.estado = 'balance' and not coalesce(m.efectivo, false)
+                            and m.linea in ('prestamos_corto', 'prestamos_largo', 'linea_credito'))
+            or l.cuenta = any (v_pres))
+       and l.cuenta not in (select m.cuenta from v_estados_mapeo m where m.efectivo);
+    select greatest(coalesce(sum(l.monto), 0), 0) into w from asiento_lineas l
+     where l.asiento_id = r.id
+       and (l.cuenta in (select m.cuenta from v_estados_mapeo m
+                          where m.estado = 'balance' and not coalesce(m.efectivo, false)
+                            and m.linea in ('cuentas_por_cobrar', 'retencion_por_cobrar'))
+            or l.cuenta in (select pc.cuenta from puente_cuentas pc where pc.rol in ('cxc', 'retencion_cxc')))
+       and l.cuenta not in (select m.cuenta from v_estados_mapeo m where m.efectivo);
+    v_sal := v_sal + x;
+    y := least(x, y); z := least(x - y, z); w := least(x - y - z, w);
+    v_cap := v_cap + y; v_pre := v_pre + z; v_cxc := v_cxc + w;
+    v_gas := v_gas + (x - y - z - w);
+    v_sem[1 + (r.f - v_ini) / 7] := v_sem[1 + (r.f - v_ini) / 7] + (x - y - z - w);
+  end loop;
+  -- ¿el libro está al día en esas semanas? Las que no tienen ningún gasto (y cuántas de las últimas, seguidas) y los cargos que
+  -- esperan en la Bandeja con fecha de esas semanas (de la vista de la Bandeja de c6, si está)
+  for i in 1 .. v_hay loop
+    if v_sem[i] <= 0 then v_cero := v_cero + 1; v_ult0 := v_ult0 + 1; else v_ult0 := 0; end if;
+  end loop;
+  if to_regclass('public.v_banco_bandeja') is not null then
+    execute 'select count(*), coalesce(-sum(b.monto), 0) from public.v_banco_bandeja b
+              where b.fecha >= $1 and b.fecha <= $2 and b.monto < 0 and b.motivo is distinct from ''llego_su_ticket'' and b.motivo is distinct from ''quitada'''
+      into v_cn, v_cm using v_ini, v_fin;
+  end if;
+  v_falta := case when v_gas <= 0 then null when v_cero * 2 >= v_hay then 'ceros' when v_ult0 >= 2 then 'paro'
+                  when v_cn > 0 and v_cm * 10 > v_gas then 'bandeja' end;
+  if v_gas > 0 and v_din > 0 and v_falta is not null then
+    return jsonb_build_object(
+      'estado', 'sin_al_dia', 'falta', v_falta, 'en_cero', v_cero, 'ultimas', v_ult0, 'cargos_n', v_cn, 'cargos', v_cm::numeric(14,2),
+      'semanas', v_hay, 'desde', v_ini, 'hasta', v_fin, 'dinero', v_din::numeric(14,2), 'salio', v_sal::numeric(14,2),
+      'retiros', v_cap::numeric(14,2), 'prestamos', v_pre::numeric(14,2), 'por_cobrar', v_cxc::numeric(14,2), 'gasto', v_gas::numeric(14,2),
+      'por_semana', round(v_gas / v_hay, 2));
+  end if;
+  return jsonb_build_object(
+    'falta', v_falta, 'en_cero', v_cero, 'ultimas', v_ult0, 'cargos_n', v_cn, 'cargos', v_cm::numeric(14,2),
+    'estado', case when v_gas <= 0 then 'sin_gasto' when v_din <= 0 then 'sin_dinero' else 'ok' end,
+    'semanas', v_hay, 'desde', v_ini, 'hasta', v_fin, 'dinero', v_din::numeric(14,2), 'salio', v_sal::numeric(14,2),
+    'retiros', v_cap::numeric(14,2), 'prestamos', v_pre::numeric(14,2), 'por_cobrar', v_cxc::numeric(14,2), 'gasto', v_gas::numeric(14,2),
+    'por_semana', round(v_gas / v_hay, 2),
+    'cubre', case when v_gas > 0 and v_din > 0 then round(v_din * v_hay / v_gas, 1) end,
+    'enteras', case when v_gas > 0 and v_din > 0 then floor(v_din * v_hay / v_gas)::int end);
+end $$;
+-- (lo de la tarjeta y lo de la cuenta de aquí, en una línea cada uno, para comparar)
+create or replace function pg_temp.c16_cob_linea(p jsonb, p_tarjeta boolean) returns text language sql as $$
+  select case when p_tarjeta then
+    format('estado: %s | dinero: %s | semanas: %s (%s a %s) | salió: %s | retiros: %s | préstamos: %s | por cobrar: %s | gasto: %s | por semana: %s | cubre: %s (%s enteras)'
+           || ' | al día: %s (semanas sin ningún gasto: %s, las últimas %s; en la Bandeja: %s por %s)',
+           p ->> 'estado', pg_temp.c16_mj(p -> 'dinero' -> 'monto'), coalesce(p -> 'gasto' ->> 'semanas', '—'),
+           coalesce(p -> 'gasto' ->> 'desde', '—'), coalesce(p -> 'gasto' ->> 'hasta', '—'),
+           pg_temp.c16_mj(p -> 'gasto' -> 'salio'), pg_temp.c16_mj(p -> 'gasto' -> 'fuera' -> 'retiros'),
+           pg_temp.c16_mj(p -> 'gasto' -> 'fuera' -> 'prestamos'), pg_temp.c16_mj(p -> 'gasto' -> 'fuera' -> 'por_cobrar'),
+           pg_temp.c16_mj(p -> 'gasto' -> 'total'), pg_temp.c16_mj(p -> 'gasto' -> 'por_semana'),
+           coalesce(p ->> 'semanas', '—'), coalesce(p ->> 'semanas_enteras', '—'),
+           case when p -> 'al_dia' is null then '—' else coalesce(p -> 'al_dia' ->> 'falta', 'sí') end,
+           coalesce(p -> 'al_dia' ->> 'semanas_en_cero', '—'), coalesce(p -> 'al_dia' ->> 'ultimas_en_cero', '—'),
+           coalesce(p -> 'al_dia' -> 'cargos' ->> 'n', '—'), pg_temp.c16_mj(p -> 'al_dia' -> 'cargos' -> 'monto'))
+  else
+    format('estado: %s | dinero: %s | semanas: %s (%s a %s) | salió: %s | retiros: %s | préstamos: %s | por cobrar: %s | gasto: %s | por semana: %s | cubre: %s (%s enteras)'
+           || ' | al día: %s (semanas sin ningún gasto: %s, las últimas %s; en la Bandeja: %s por %s)',
+           p ->> 'estado', pg_temp.c16_mj(p -> 'dinero'), coalesce(p ->> 'semanas', '—'), coalesce(p ->> 'desde', '—'), coalesce(p ->> 'hasta', '—'),
+           pg_temp.c16_mj(p -> 'salio'), pg_temp.c16_mj(p -> 'retiros'), pg_temp.c16_mj(p -> 'prestamos'), pg_temp.c16_mj(p -> 'por_cobrar'),
+           pg_temp.c16_mj(p -> 'gasto'), pg_temp.c16_mj(p -> 'por_semana'), coalesce(p ->> 'cubre', '—'), coalesce(p ->> 'enteras', '—'),
+           case when p -> 'en_cero' is null then '—' else coalesce(p ->> 'falta', 'sí') end,
+           coalesce(p ->> 'en_cero', '—'), coalesce(p ->> 'ultimas', '—'), coalesce(p ->> 'cargos_n', '—'), pg_temp.c16_mj(p -> 'cargos')) end
+$$;
+
+-- 66. LAS SEMANAS QUE CUBRE EL DINERO (C-D8) contra el libro, al centavo,
+--     con lo que haya en esta base: el estado (si hay número o por qué no),
+--     el dinero (el efectivo del libro a hoy: la caja de hoy de la tarjeta
+--     del flujo de caja), las semanas completas (de lunes a domingo, la
+--     última termina antes de hoy), lo que salió, lo que no es un gasto, el
+--     promedio y las semanas que cubre; la frase dice las semanas enteras
+--     (o no dice ningún número); las barras suman el total; y en el tablero
+--     entero sale lo mismo.
+do $$
+declare
+  v_obt text; v_esp text; c jsonb; e jsonb; t jsonb; k jsonb; v_fr text; v_frase text; v_caja text;
+begin
+  if to_regprocedure('public.fn_tablero_cobertura(integer)') is null then
+    insert into _pruebas values (66, 'LAS SEMANAS QUE CUBRE EL DINERO (C-D8)', 'la tarjeta «cobertura» contra el libro',
+      'el c16 pegado no trae la tarjeta de las semanas (es anterior al 9-dic): vuelve a pegar c16-tablero.sql', false);
+    return;
+  end if;
+  if pg_temp.c16_omitir(66, 'las semanas que cubre el dinero', 'la tarjeta «cobertura» contra el libro') then return; end if;
+  begin
+    e := pg_temp.c16_cobertura(8);
+    c := pg_temp.c16_j('select public.fn_tablero_cobertura()');
+    t := pg_temp.c16_t('{"tarjetas": ["caja", "cobertura"], "caja": {"proyeccion": 0}}'::jsonb);
+    k := t -> 'caja';
+    v_fr := case when e ->> 'estado' <> 'ok' then 'sin número'
+                 when (e ->> 'enteras')::int < 1 then 'menos de una semana'
+                 when (e ->> 'enteras')::int = 1 then 'más o menos una semana'
+                 when (e ->> 'enteras')::int > 104 then 'más de dos años'
+                 else 'unas ' || (e ->> 'enteras') || ' semanas' end;
+    v_frase := case when c ->> 'estado' <> 'ok' then case when c ->> 'texto' ~ '[0-9]+ semanas de gastos' or c -> 'semanas' <> 'null'::jsonb then 'DA UN NÚMERO SIN DATOS: ' || (c ->> 'texto') else 'sin número' end
+                    else coalesce(substring(c ->> 'texto' from 'cubres (.*) de gastos\.$'), 'otra frase: ' || (c ->> 'texto')) end;
+    -- (con número o sin dinero, la tarjeta dice lo que hay: es la caja de hoy de la tarjeta del flujo de caja)
+    v_caja := case when e ->> 'estado' in ('ok', 'sin_dinero', 'sin_gasto', 'sin_al_dia')
+                   then case when (k ->> 'ok')::boolean and pg_temp.c16_mj(c -> 'dinero' -> 'monto') = pg_temp.c16_mj(k -> 'hoy' -> 'neto') then 'igual'
+                             else 'otra: ' || coalesce(k -> 'hoy' ->> 'neto', '?') end
+                   else 'igual' end;
+    v_esp := pg_temp.c16_cob_linea(e, false) || ' | la frase: ' || v_fr || ' | las barras: suman el gasto | la caja de hoy del flujo de caja: igual | '
+             || 'en el tablero entero: lo mismo | la última semana termina antes de hoy, en domingo: sí';
+    v_obt := pg_temp.c16_cob_linea(c, true) || ' | la frase: ' || v_frase || ' | las barras: '
+             || case when c -> 'gasto' -> 'serie' is null then 'suman el gasto'
+                     when (select coalesce(sum((s ->> 'monto')::numeric), 0) from jsonb_array_elements(c -> 'gasto' -> 'serie') s) = (c -> 'gasto' ->> 'total')::numeric
+                          and jsonb_array_length(c -> 'gasto' -> 'serie') = (c -> 'gasto' ->> 'semanas')::int then 'suman el gasto'
+                     else 'no suman' end
+             || ' | la caja de hoy del flujo de caja: ' || v_caja
+             || ' | en el tablero entero: ' || case when (t -> 'cobertura') - 'ms' = c then 'lo mismo' else 'otra cosa' end
+             || ' | la última semana termina antes de hoy, en domingo: '
+             || case when c -> 'gasto' ->> 'hasta' is null then 'sí'
+                     when (c -> 'gasto' ->> 'hasta')::date < pg_temp.c16_hoy() and extract(isodow from (c -> 'gasto' ->> 'hasta')::date) = 7
+                          and extract(isodow from (c -> 'gasto' ->> 'desde')::date) = 1 then 'sí' else 'no' end;
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (66, 'LAS SEMANAS QUE CUBRE EL DINERO (C-D8), contra el libro y al centavo, con lo que haya en esta base: si hay número o por qué no (sin libro, sin la apertura, menos de 4 semanas completas, sin gasto o sin dinero); el dinero (el efectivo del libro a hoy: la caja de hoy del flujo de caja); las semanas completas de lunes a domingo; lo que salió del efectivo, lo que no es un gasto (retiros, capital de préstamos, lo que va a por cobrar) y el promedio; la frase con las semanas enteras; las barras; y lo mismo en el tablero entero',
+    v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 67. QUÉ CUENTA COMO GASTO (C-D8), con asientos de prueba el último
+--     domingo (dentro de un bloque que se deshace): un gasto pagado del
+--     banco CUENTA; un retiro del dueño NO; un traspaso entre dos cuentas de
+--     efectivo NO (ni sale); de la cuota de un préstamo, el capital NO y
+--     los intereses SÍ; un gasto reversado y su reverso, NO. Y lo mal
+--     pedido: 3 y 27 semanas, 22023; 12 semanas, las usa.
+do $$
+declare
+  v_obt text; v_esp text; c0 jsonb; c1 jsonb; c12 jsonb; v_hoy date := pg_temp.c16_hoy(); d date; v_id uuid;
+  v_efe text[]; v_ret text; v_pre text; v_gas text; v_int text; v_otra text;
+begin
+  if to_regprocedure('public.fn_tablero_cobertura(integer)') is null then
+    insert into _pruebas values (67, 'QUÉ CUENTA COMO GASTO EN LAS SEMANAS QUE CUBRE EL DINERO (C-D8)', 'los retiros, los traspasos y el capital de un préstamo no cuentan',
+      'el c16 pegado no trae la tarjeta de las semanas (es anterior al 9-dic): vuelve a pegar c16-tablero.sql', false);
+    return;
+  end if;
+  if pg_temp.c16_omitir(67, 'qué cuenta como gasto', 'los retiros, los traspasos y el capital de un préstamo no cuentan', true) then return; end if;
+  c0 := pg_temp.c16_j('select public.fn_tablero_cobertura()');
+  if c0 ->> 'estado' not in ('ok', 'sin_gasto', 'sin_dinero', 'sin_al_dia') then
+    insert into _pruebas values (67, 'QUÉ CUENTA COMO GASTO EN LAS SEMANAS QUE CUBRE EL DINERO (C-D8)', 'los retiros, los traspasos y el capital de un préstamo no cuentan',
+      'omitida: en esta base la tarjeta todavía no saca el promedio (' || (c0 ->> 'estado') || ': ' || left(c0 ->> 'texto', 200) || '); lo que dice entonces lo mira la 66', null);
+    return;
+  end if;
+  d := (c0 -> 'gasto' ->> 'hasta')::date;
+  -- (las cuentas, del mapeo de c4 de esta base: dos de efectivo, una de capital, una de préstamo, un gasto y los intereses)
+  select array_agg(m.cuenta order by m.cuenta) into v_efe from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta
+   where m.efectivo and q.imputable and q.activa;
+  select min(m.cuenta) into v_ret from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta
+   where m.estado = 'balance' and m.linea = 'distribuciones' and q.imputable and q.activa;
+  select min(m.cuenta) into v_pre from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta
+   where m.estado = 'balance' and m.linea in ('prestamos_corto', 'prestamos_largo') and q.imputable and q.activa;
+  select min(m.cuenta) into v_gas from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta
+   where m.estado = 'resultados' and m.seccion = 'gastos' and m.cuenta = '6500' and q.imputable and q.activa;
+  select min(m.cuenta) into v_int from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta
+   where m.estado = 'resultados' and m.seccion = 'otros_gastos' and q.imputable and q.activa;
+  if cardinality(v_efe) < 2 or v_ret is null or v_pre is null or v_gas is null or v_int is null then
+    insert into _pruebas values (67, 'QUÉ CUENTA COMO GASTO EN LAS SEMANAS QUE CUBRE EL DINERO (C-D8)', 'los retiros, los traspasos y el capital de un préstamo no cuentan',
+      'omitida: el plan de cuentas de esta base no tiene las cuentas de la prueba (dos de efectivo, distribuciones, un préstamo, la 6500 y los intereses)', null);
+    return;
+  end if;
+  v_esp := 'un gasto pagado del banco (123.45): cuenta | un retiro del dueño (1000.01): no cuenta, va en retiros | un traspaso entre cuentas de '
+           || 'efectivo (500.00): ni sale | la cuota de un préstamo (300.07 de capital y 20.03 de intereses): el capital no, los intereses sí | '
+           || 'un gasto reversado (55.55): no cuenta | salió +1443.56, gasto +143.48, dinero −1443.56 | 3 semanas: 22023 · 27 semanas: 22023 · '
+           || '12 semanas por el tablero: las pide';
+  begin
+    perform pg_temp.c16_postear(d, 'cobertura, un gasto', jsonb_build_array(
+      jsonb_build_object('cuenta', v_gas, 'monto', '123.45'), jsonb_build_object('cuenta', v_efe[1], 'monto', '-123.45')));
+    perform pg_temp.c16_postear(d, 'cobertura, un retiro', jsonb_build_array(
+      jsonb_build_object('cuenta', v_ret, 'monto', '1000.01'), jsonb_build_object('cuenta', v_efe[1], 'monto', '-1000.01')));
+    perform pg_temp.c16_postear(d, 'cobertura, un traspaso', jsonb_build_array(
+      jsonb_build_object('cuenta', v_efe[2], 'monto', '500.00'), jsonb_build_object('cuenta', v_efe[1], 'monto', '-500.00')));
+    perform pg_temp.c16_postear(d, 'cobertura, una cuota', jsonb_build_array(
+      jsonb_build_object('cuenta', v_pre, 'monto', '300.07'), jsonb_build_object('cuenta', v_int, 'monto', '20.03'),
+      jsonb_build_object('cuenta', v_efe[1], 'monto', '-320.10')));
+    v_id := pg_temp.c16_postear(d, 'cobertura, un gasto que se reversa', jsonb_build_array(
+      jsonb_build_object('cuenta', v_gas, 'monto', '55.55'), jsonb_build_object('cuenta', v_efe[1], 'monto', '-55.55')));
+    perform pg_temp.c16_ser('dueno');
+    perform fn_reversar(v_id, 'C16 PRUEBA: cobertura, el reverso (se deshace)');
+    perform pg_temp.c16_ser('editor');
+    c1 := pg_temp.c16_j('select public.fn_tablero_cobertura()');
+    c12 := pg_temp.c16_t('{"tarjetas": ["cobertura"], "cobertura": {"semanas": 12}}'::jsonb) -> 'cobertura';
+    v_otra := format('salió +%s, gasto +%s, dinero −%s',
+                     pg_temp.c16_m((c1 -> 'gasto' ->> 'salio')::numeric - (c0 -> 'gasto' ->> 'salio')::numeric),
+                     pg_temp.c16_m((c1 -> 'gasto' ->> 'total')::numeric - (c0 -> 'gasto' ->> 'total')::numeric),
+                     pg_temp.c16_m((c0 -> 'dinero' ->> 'monto')::numeric - (c1 -> 'dinero' ->> 'monto')::numeric));
+    v_obt := format('un gasto pagado del banco (123.45): %s | un retiro del dueño (1000.01): %s | un traspaso entre cuentas de efectivo (500.00): %s | '
+                    'la cuota de un préstamo (300.07 de capital y 20.03 de intereses): %s | un gasto reversado (55.55): %s | %s | '
+                    '3 semanas: %s · 27 semanas: %s · 12 semanas por el tablero: %s',
+                    case when (c1 -> 'gasto' ->> 'total')::numeric - (c0 -> 'gasto' ->> 'total')::numeric = 143.48 then 'cuenta' else 'no sale la cuenta' end,
+                    case when (c1 -> 'gasto' -> 'fuera' ->> 'retiros')::numeric - (c0 -> 'gasto' -> 'fuera' ->> 'retiros')::numeric = 1000.01
+                         then 'no cuenta, va en retiros' else 'retiros +' || pg_temp.c16_m((c1 -> 'gasto' -> 'fuera' ->> 'retiros')::numeric - (c0 -> 'gasto' -> 'fuera' ->> 'retiros')::numeric) end,
+                    case when (c1 -> 'gasto' ->> 'salio')::numeric - (c0 -> 'gasto' ->> 'salio')::numeric = 1443.56 then 'ni sale' else 'sale' end,
+                    case when (c1 -> 'gasto' -> 'fuera' ->> 'prestamos')::numeric - (c0 -> 'gasto' -> 'fuera' ->> 'prestamos')::numeric = 300.07
+                         then 'el capital no, los intereses sí' else 'préstamos +' || pg_temp.c16_m((c1 -> 'gasto' -> 'fuera' ->> 'prestamos')::numeric - (c0 -> 'gasto' -> 'fuera' ->> 'prestamos')::numeric) end,
+                    case when pg_temp.c16_cob_linea(c1, true) = pg_temp.c16_cob_linea(pg_temp.c16_cobertura(8), false) then 'no cuenta' else 'no cuadra con la cuenta de aquí' end,
+                    v_otra,
+                    pg_temp.c16_estado('select public.fn_tablero_cobertura(3)'), pg_temp.c16_estado('select public.fn_tablero(''{"cobertura": {"semanas": 27}}'')'),
+                    case when (c12 -> 'gasto' ->> 'pedidas')::int = 12 and (c12 -> 'gasto' ->> 'semanas')::int between 4 and 12 then 'las pide' else coalesce(c12 -> 'gasto' ->> 'pedidas', '?') end);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c16_ser('editor');
+  insert into _pruebas values (67, 'QUÉ CUENTA COMO GASTO EN LAS SEMANAS QUE CUBRE EL DINERO (C-D8), con asientos de prueba el último domingo (se deshacen): un gasto pagado del banco cuenta; un retiro del dueño no (va aparte, en retiros); un traspaso entre dos cuentas de efectivo ni sale; de la cuota de un préstamo, el capital no cuenta y los intereses sí; un gasto reversado y su reverso no cuentan; y lo mal pedido (3 o 27 semanas) da 22023',
+    v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 68. EL MAPEO DE c4, UNA VEZ POR PASADA (C-F22): fn_tablero lo apunta al
+--     empezar y lo borra al terminar. Se comprueba que (a) fn_tablero_mapa
+--     devuelve lo apuntado si lo hay (aquí, un mapeo de mentira de una sola
+--     cuenta) y la vista si no; (b) una pasada del tablero NO se fía de lo
+--     que hubiera apuntado de antes (con el de mentira puesto, da lo mismo
+--     que sin él) y al terminar no deja nada apuntado; (c) las tarjetas que
+--     leen el mapeo dan lo mismo en la pasada entera (con lo apuntado) que
+--     llamadas sueltas (leyendo la vista).
+do $$
+declare
+  v_obt text; v_esp text; t0 jsonb; t1 jsonb; v_a int; v_b int; v_c int; v_queda text; v_ig text;
+  c_falso constant text := '[{"cuenta": "ZZ16", "nombre": "de mentira", "estado": "balance", "seccion": "activo_circulante", "linea": "efectivo", "etiqueta": "de mentira", "orden": 1, "efectivo": true, "caja": false}]';
+begin
+  if pg_temp.c16_omitir(68, 'el mapeo, una vez por pasada', 'apuntado mientras dura la pasada y borrado al terminar') then return; end if;
+  v_esp := 'sin nada apuntado, la vista de c4 | con uno de mentira apuntado, ese (1 cuenta) | una pasada con el de mentira puesto de antes: '
+           || 'igual que sin él | al terminar la pasada: nada apuntado | resultados, gastos, ventas y caja, en la pasada y sueltas: iguales';
+  begin
+    perform set_config('mxp.tablero_mapa', '', true);
+    select count(*) into v_a from fn_tablero_mapa();
+    select count(*) into v_b from v_estados_mapeo;
+    t0 := pg_temp.c16_t('{"tarjetas": ["resultados", "gastos", "ventas", "caja", "cobertura"]}'::jsonb);
+    perform set_config('mxp.tablero_mapa', c_falso, true);
+    select count(*) into v_c from fn_tablero_mapa() m where m.cuenta = 'ZZ16';
+    t1 := pg_temp.c16_t('{"tarjetas": ["resultados", "gastos", "ventas", "caja", "cobertura"]}'::jsonb);
+    v_queda := coalesce(current_setting('mxp.tablero_mapa', true), '');
+    perform set_config('mxp.tablero_mapa', '', true);
+    select string_agg(k, ', ' order by k) into v_ig
+      from (values ('resultados', pg_temp.c16_j('select public.fn_tablero_resultados()')), ('gastos', pg_temp.c16_j('select public.fn_tablero_gastos()')),
+                   ('ventas', pg_temp.c16_j('select public.fn_tablero_ventas()')), ('caja', pg_temp.c16_j('select public.fn_tablero_caja()'))) x(k, j)
+     where (t0 -> x.k) - 'ms' is distinct from x.j;
+    v_obt := format('sin nada apuntado, %s | con uno de mentira apuntado, %s | una pasada con el de mentira puesto de antes: %s | al terminar la pasada: %s | '
+                    'resultados, gastos, ventas y caja, en la pasada y sueltas: %s',
+                    case when v_a = v_b and v_b > 0 then 'la vista de c4' else format('%s filas (la vista tiene %s)', v_a, v_b) end,
+                    case when v_c = 1 then 'ese (1 cuenta)' else 'no lo mira (sigue leyendo la vista cada vez)' end,
+                    case when (select jsonb_object_agg(k, (t1 -> k) - 'ms') from jsonb_array_elements_text(t1 -> 'tarjetas') k)
+                              = (select jsonb_object_agg(k, (t0 -> k) - 'ms') from jsonb_array_elements_text(t0 -> 'tarjetas') k) then 'igual que sin él' else 'OTRA COSA' end,
+                    case when v_queda = '' then 'nada apuntado' else 'quedó apuntado' end,
+                    coalesce('distintas: ' || v_ig, 'iguales'));
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c16_ser('editor');
+  perform set_config('mxp.tablero_mapa', '', true);
+  insert into _pruebas values (68, 'EL MAPEO DE c4, UNA VEZ POR PASADA (C-F22): fn_tablero lo lee al empezar, lo deja apuntado mientras dura su llamada y lo borra al terminar: la función del mapeo devuelve lo apuntado si lo hay y la vista si no; una pasada no se fía de lo que hubiera apuntado de antes y no deja nada; y las tarjetas que lo leen dan lo mismo en la pasada entera que sueltas',
+    v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 69. CON EL LIBRO ATRASADO, SIN NÚMERO (C-D8, la revisión del 9-dic). Un
+--     promedio sacado de un libro que no está al día sale bajo y las
+--     semanas, infladas. Con asientos de prueba el último domingo (un
+--     gasto y dinero de sobra en el banco, para que la base que sea tenga
+--     gasto y dinero; se deshacen):
+--     (a) EL LIBRO PARADO: con el reloj dos semanas completas después del
+--         último asiento del libro, las dos últimas semanas no tienen
+--         ningún gasto: sin número («sin_al_dia»), y la frase lo dice;
+--     (b) UN CARGO CHICO esperando en la Bandeja con fecha de esas
+--         semanas: el aviso va A LA VISTA («aviso»), no solo en las notas;
+--     (c) UN CARGO GRANDE (más del 10 % del gasto): sin número, y la frase
+--         manda a la Bandeja.
+--     En los tres, el estado y sus cuentas son los de la cuenta de aquí.
+do $$
+declare
+  v_obt text; v_esp text; c0 jsonb; ca jsonb; cb jsonb; cc jsonb; ea jsonb; eb jsonb; ec jsonb; v_hoy date := pg_temp.c16_hoy(); d date;
+  v_efe text; v_cap text; v_gas text; v_ult date; v_fake date; v_din numeric; v_tot numeric; v_grande numeric;
+  v_banco boolean := coalesce(pg_temp.c16('hay_banco') = 'true', false) and pg_temp.c16('banco') is not null; v_b text; v_c text; v_no text;
+  c_titulo constant text := 'CON EL LIBRO ATRASADO, SIN NÚMERO (C-D8)';
+begin
+  if to_regprocedure('public.fn_tablero_cobertura(integer)') is null then
+    insert into _pruebas values (69, c_titulo, 'con el libro parado o con muchos cargos esperando en la Bandeja no se da un número',
+      'el c16 pegado no trae la tarjeta de las semanas (es anterior al 9-dic): vuelve a pegar c16-tablero.sql', false);
+    return;
+  end if;
+  if pg_temp.c16_omitir(69, 'con el libro atrasado, sin número', 'con el libro parado o con muchos cargos esperando en la Bandeja no se da un número', true) then return; end if;
+  c0 := pg_temp.c16_j('select public.fn_tablero_cobertura()');
+  if c0 ->> 'estado' not in ('ok', 'sin_gasto', 'sin_dinero', 'sin_al_dia') then
+    insert into _pruebas values (69, c_titulo, 'con el libro parado o con muchos cargos esperando en la Bandeja no se da un número',
+      'omitida: en esta base la tarjeta todavía no saca el promedio (' || (c0 ->> 'estado') || ': ' || left(c0 ->> 'texto', 200) || '); lo que dice entonces lo mira la 66', null);
+    return;
+  end if;
+  d := (c0 -> 'gasto' ->> 'hasta')::date;
+  select max(a.fecha_contable) into v_ult from asientos a;
+  select min(m.cuenta) into v_efe from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta where m.efectivo and q.imputable and q.activa;
+  select min(m.cuenta) into v_cap from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta
+   where m.estado = 'balance' and m.seccion = 'capital' and q.imputable and q.activa;
+  select min(m.cuenta) into v_gas from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta
+   where m.estado = 'resultados' and m.seccion = 'gastos' and m.cuenta = '6500' and q.imputable and q.activa;
+  if v_efe is null or v_cap is null or v_gas is null or v_ult > v_hoy + 14 then
+    insert into _pruebas values (69, c_titulo, 'con el libro parado o con muchos cargos esperando en la Bandeja no se da un número',
+      'omitida: ' || case when v_ult > v_hoy + 14 then 'el libro tiene asientos fechados más de dos semanas después de hoy (' || v_ult || '): no se puede fingir que se paró'
+                          else 'el plan de cuentas de esta base no tiene las cuentas de la prueba (una de efectivo, una de capital y la 6500)' end, null);
+    return;
+  end if;
+  -- (el lunes que sigue al último asiento, más dos semanas: las dos últimas semanas completas quedan sin nada)
+  v_fake := greatest(v_ult, v_hoy);
+  v_fake := v_fake + ((8 - extract(isodow from v_fake)::int) % 7) + 14;
+  v_esp := '(a) el libro parado: sin_al_dia, sin número, la frase dice «ningún gasto registrado en las últimas», y sus cuentas son las de aquí | '
+           || case when v_banco then '(b) un cargo chico en la Bandeja: el aviso va a la vista y nombra la Bandeja, y sus cuentas son las de aquí | '
+                                     || '(c) un cargo grande en la Bandeja: sin_al_dia, sin número, la frase manda a la Bandeja y lleva a ella, y sus cuentas son las de aquí'
+                   else '(b) y (c): el banco (c6) no está en esta base' end;
+  begin
+    v_din := (c0 -> 'dinero' ->> 'monto')::numeric;
+    perform pg_temp.c16_postear(d, 'atrasado, un gasto', jsonb_build_array(
+      jsonb_build_object('cuenta', v_gas, 'monto', '4321.09'), jsonb_build_object('cuenta', v_efe, 'monto', '-4321.09')));
+    perform pg_temp.c16_postear(d, 'atrasado, dinero de sobra', jsonb_build_array(
+      jsonb_build_object('cuenta', v_efe, 'monto', (greatest(-v_din, 0) + 90000.13)::text),
+      jsonb_build_object('cuenta', v_cap, 'monto', (-(greatest(-v_din, 0) + 90000.13))::text)));
+    -- (b) y (c), con el reloj de verdad: un cargo chico y luego uno grande, los dos del último domingo
+    if v_banco then
+      begin
+        perform pg_temp.c16_nom_cargo('ZZ0000006901', d, 1.37, 'ZZ FERRETERIA INVENTADA');
+        cb := pg_temp.c16_j('select public.fn_tablero_cobertura()'); eb := pg_temp.c16_cobertura(8);
+        v_tot := (cb -> 'gasto' ->> 'total')::numeric;
+        v_grande := round(v_tot * 0.5 + 100.37, 2);
+        perform pg_temp.c16_nom_cargo('ZZ0000006902', d, v_grande, 'ZZ MADERERA INVENTADA');
+        cc := pg_temp.c16_j('select public.fn_tablero_cobertura()'); ec := pg_temp.c16_cobertura(8);
+      exception when others then
+        v_no := sqlstate || ': ' || left(sqlerrm, 200);
+      end;
+      perform pg_temp.c16_ser('editor');
+    end if;
+    -- (a) el libro parado: el reloj, dos semanas completas después de lo último que tiene el libro
+    perform pg_temp.c16_fingir_hoy(v_fake);
+    ca := pg_temp.c16_j('select public.fn_tablero_cobertura()'); ea := pg_temp.c16_cobertura(8);
+    v_obt := format('(a) el libro parado: %s, %s, la frase %s, y sus cuentas %s | ',
+                    ca ->> 'estado',
+                    case when ca -> 'semanas' = 'null'::jsonb and ca ->> 'texto' !~ 'cubres' then 'sin número' else 'DA UN NÚMERO: ' || (ca ->> 'texto') end,
+                    case when ca ->> 'texto' ~ 'ningún gasto registrado en las últimas [0-9]+ semanas' then 'dice «ningún gasto registrado en las últimas»' else 'dice: ' || (ca ->> 'texto') end,
+                    case when pg_temp.c16_cob_linea(ca, true) = pg_temp.c16_cob_linea(ea, false) and (ca -> 'al_dia' ->> 'ultimas_en_cero')::int >= 2 then 'son las de aquí'
+                         else 'NO son las de aquí: ' || pg_temp.c16_cob_linea(ca, true) || ' ≠ ' || pg_temp.c16_cob_linea(ea, false) end);
+    if not v_banco then
+      v_obt := v_obt || '(b) y (c): el banco (c6) no está en esta base';
+    elsif v_no is not null then
+      v_obt := v_obt || '(b) y (c): esta base no dejó sembrar un cargo en la Bandeja (' || v_no || ')';
+    else
+      v_b := format('(b) un cargo chico en la Bandeja: el aviso %s, y sus cuentas %s | ',
+                    case when cb ->> 'estado' in ('ok', 'sin_al_dia') and (coalesce(cb ->> 'aviso', '') || (cb ->> 'texto')) ~ 'en la Bandeja espera' and (cb -> 'al_dia' -> 'cargos' ->> 'n')::int >= 1
+                         then 'va a la vista y nombra la Bandeja' else 'NO va a la vista: ' || coalesce(cb ->> 'aviso', 'nulo') || ' (' || (cb ->> 'estado') || ')' end,
+                    case when pg_temp.c16_cob_linea(cb, true) = pg_temp.c16_cob_linea(eb, false) then 'son las de aquí'
+                         else 'NO son las de aquí: ' || pg_temp.c16_cob_linea(cb, true) || ' ≠ ' || pg_temp.c16_cob_linea(eb, false) end);
+      v_c := format('(c) un cargo grande en la Bandeja: %s, %s, la frase %s, y sus cuentas %s',
+                    cc ->> 'estado',
+                    case when cc -> 'semanas' = 'null'::jsonb and cc ->> 'texto' !~ 'cubres' then 'sin número' else 'DA UN NÚMERO: ' || (cc ->> 'texto') end,
+                    case when (cc ->> 'texto' ~ 'en la Bandeja esperan' or coalesce(cc ->> 'aviso', '') ~ 'en la Bandeja esperan') and cc -> 'al_dia' -> 'ir' ->> 'pagina' = 'bandeja'
+                         then 'manda a la Bandeja y lleva a ella' else 'dice: ' || (cc ->> 'texto') end,
+                    case when pg_temp.c16_cob_linea(cc, true) = pg_temp.c16_cob_linea(ec, false) and (cc -> 'al_dia' -> 'cargos' ->> 'monto')::numeric >= v_grande then 'son las de aquí'
+                         else 'NO son las de aquí: ' || pg_temp.c16_cob_linea(cc, true) || ' ≠ ' || pg_temp.c16_cob_linea(ec, false) end);
+      v_obt := v_obt || v_b || v_c;
+    end if;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c16_ser('editor');
+  if v_no is not null and v_obt not like 'error%' then
+    v_esp := split_part(v_esp, ' | (b)', 1) || ' | (b) y (c): esta base no dejó sembrar un cargo en la Bandeja (' || v_no || ')';
+  end if;
+  insert into _pruebas values (69, 'CON EL LIBRO ATRASADO, SIN NÚMERO (C-D8), con un gasto y dinero de prueba el último domingo (se deshacen): (a) con el reloj dos semanas completas después del último asiento, las dos últimas semanas no tienen ningún gasto y la tarjeta NO da un número (sin_al_dia) y lo dice; (b) con un cargo chico de esas semanas esperando en la Bandeja, el aviso va a la vista (no solo en las notas del porqué); (c) con uno grande (más del 10 % del gasto), tampoco da número y manda a la Bandeja. El estado y sus cuentas, los de una cuenta independiente',
+    v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- 44. LAS DEMÁS CAPAS, COMO SIN c16: los controles de c2, c3, c4, c6, c8,
