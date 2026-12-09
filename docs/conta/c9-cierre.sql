@@ -7,6 +7,12 @@
 -- revisa, y se dice). Idempotente: se puede volver a pegar entero (no
 -- pisa la configuración, ni un cierre, ni un activo, ni lo que la ronda ya
 -- escribió). Después se pega c9-pruebas.sql.
+-- Marca de la versión: 2026120901 (fn_cierre_version). 9-dic-2026 (C-P9):
+-- la revisión mira también la Bandeja nueva (c17: filas 184, 185 y 186, y
+-- la 40 habla como ella) y las cuentas en inglés y el paquete fiscal (c18:
+-- filas 187 y 188). Si c17 o c18 no están, su fila lo dice en verde y no
+-- frena. Este archivo se vuelve a pegar ENTERO después de c17 y de c18
+-- (como después de c10 a c15); no hace falta ningún arreglo aparte.
 --
 -- Qué hace:
 --   · EL CIERRE. Hoy un período se cierra con fn_cerrar_periodo (c2), que
@@ -108,6 +114,39 @@
 --      183  nómina (c15): sus avisos, en una fila                           aviso
 --           (las cuatro las arma c15, fn_nomina_cierre; en la apertura y en
 --           un año la 180 y la 181 no aplican)
+--      184  bandeja (c17, si está): los cuadres de fn_bandeja_control, en
+--           una fila; su nombre dice cuáles están en rojo (algo entró solo
+--           que no debía, una propuesta aprobada sin su registro, los
+--           permisos, el freno del prestamista en la puerta de la IA de
+--           antes, una regla «que entre solo» que no debe estar). Sin c17:
+--           la fila lo dice, en verde                                      detiene
+--      185  bandeja (c17): sus avisos, en una fila (en un mes, el aviso 65
+--           —un recibo esperando— no se repite aquí si todos los que
+--           esperan son de ese mes: lo dice y lo frena la 186)             aviso
+--      186  bandeja (c17; solo en un mes): nada ya registrado del mes
+--           espera una respuesta en la Bandeja (un cargo ya registrado
+--           cuyo recibo llegó después: el gasto está dos veces hasta que
+--           Edgar diga «es su recibo» o «es otra compra»). En verde dice
+--           cuánto del mes se contestó en la Bandeja y cuánto entró solo   detiene
+--           (lo que sigue SIN CONTESTAR en la Bandeja —un movimiento del
+--           mes pendiente— lo cuenta y lo frena la 40, la de siempre: con
+--           c17 dice además cuántos tienen una propuesta del «Dímelo»
+--           esperando, y manda a contestar con los botones de la Bandeja
+--           nueva. No se repite en la 186 para no decir lo mismo dos veces)
+--      187  cuentas en inglés y paquete fiscal (c18, si está): los cuadres
+--           de fn_fiscal_control, en una fila; su nombre dice cuáles están
+--           en rojo (una línea del mapeo que no existe, un costo fuera del
+--           costo de ventas, el Schedule L que no cuadra, la balanza del
+--           paquete que no suma 0 o no es la de los libros). Sin c18: la
+--           fila lo dice, en verde                                         detiene
+--      188  cuentas en inglés y paquete fiscal (c18): sus avisos, en una
+--           fila (una cuenta sin su línea propia, el tipo de entidad sin
+--           confirmar con el CPA: la fila manda a la casilla «El contador
+--           ya confirmó este formulario» de Estados → «Para el contador»,
+--           no al SQL Editor)                                              aviso
+--           (los nombres de la 184 a la 188 son cortos a propósito: la
+--           ronda corta el título del aviso al teléfono a 60 letras y el
+--           número de lo que está en rojo va al final del nombre)
 --     En verde cada capa deja UN renglón resumen; en rojo, un renglón por
 --     control, con el detalle que esa capa escribió. Cada renglón dice qué
 --     hacer y a qué página ir (ir_a: bandeja, conciliar, movimientos,
@@ -256,6 +295,21 @@
 --     deja cerrar con ella), «la caja chica no queda en rojo» y los cuadres
 --     contra QuickBooks avisan (la comparación con QuickBooks es la tarea de
 --     Edgar de f08, no un freno).
+--   · LA BANDEJA NUEVA Y LAS CUENTAS EN INGLÉS (9-dic, C-P9) entran con la
+--     misma regla: sus cuadres detienen (184 y 187) y sus avisos avisan
+--     (185 y 188). QUE UN MES NO SE CIERRE CON ALGO DE LA BANDEJA SIN
+--     CONTESTAR: FRENA, no avisa. Lo que no se contestó no está en los
+--     libros de ese mes (o está dos veces), y un cierre no se deshace. Un
+--     movimiento del mes sin contestar ya frenaba (la 40) y sigue frenando
+--     ahí, una sola vez; lo nuevo que frena es la 186: lo ya registrado del
+--     mes que la Bandeja tiene esperando (el recibo que llegó después).
+--     Los cuadres de c18 frenan también el cierre de un mes aunque el
+--     paquete sea del año: un cuadre suyo en rojo es que el mapeo está roto
+--     o que la balanza en inglés no es la de los libros, se arregla en
+--     minutos, y es mejor verlo el mes en que pasa que en enero con el CPA
+--     esperando. (La cédula de c13 es distinta: pide papeles de fuera, y
+--     por eso solo avisa.) Los dos controles son de HOY, no del período:
+--     como fn_verificar_cadena, dicen cómo está la capa en este momento.
 --   · LA CONCILIACIÓN «AL ÚLTIMO DÍA DEL MES» vale para cada cuenta con
 --     estado de cuenta en uso (bancos 10xx menos la caja chica, y las
 --     tarjetas de la tabla tarjetas, con movimientos del banco hasta ese
@@ -307,7 +361,9 @@
 --      tabla: la configuración, las tablas y vistas, el bucket «cierres»,
 --      el estado de cada período, cuál es el siguiente cierre y QUÉ LO
 --      DETIENE HOY (resumido), los activos, la reserva, la ronda (pg_cron sí
---      o no) y el paso siguiente. Si algo de lo que da por hecho falta,
+--      o no), una fila que empieza por «ok:» y dice que el cierre ya revisa
+--      la Bandeja nueva y las cuentas en inglés (con la versión,
+--      2026120901), y el paso siguiente. Si algo de lo que da por hecho falta,
 --      para con MX000 y no queda nada.
 --   3. SQL Editor → pegar docs/conta/c9-pruebas.sql → sus filas, todas en
 --      true (las que dependen de poder cerrar octubre con datos reales
@@ -332,6 +388,7 @@
 --   fn_depreciacion_mes(p_periodo text)                    postea el asiento del mes (idempotente)
 --   fn_reserva_estimado_marcar(p_asiento uuid, p_nota text, p_anio_fiscal int) / fn_reserva_estimado_anular(p_id uuid, p_motivo text)
 --   fn_cierre_hash_mayor(p_periodo text) / fn_cierre_balanza(p_periodo text) / fn_cierre_confirmacion(p_periodo text)
+--   fn_cierre_version()                                    la marca de la versión pegada (2026120901)
 -- Y lee: v_cierre_estado, v_cierres, v_ronda_ultima, v_activos_fijos,
 -- v_reserva_impuestos, v_dr15_mes, cierre_config.
 -- Lo que llama pg_cron: fn_ronda(). Montos en dólares, numeric(14,2).
@@ -370,6 +427,16 @@ begin
 end $$;
 revoke execute on function public.fn_cierre_sin_api() from public, anon, authenticated, service_role;
 comment on function public.fn_cierre_sin_api() is 'c9: la guarda de la ronda: solo pg_cron o el SQL Editor (fn_desde_editor, c2).';
+
+-- La marca de la versión pegada (9-dic-2026: la primera que la lleva; las
+-- pruebas la piden para saber que el c9 pegado es el que mira c17 y c18).
+create or replace function public.fn_cierre_version() returns bigint
+language sql immutable
+set search_path = public, pg_temp
+as $$ select 2026120901::bigint $$;
+revoke execute on function public.fn_cierre_version() from public, anon, service_role;
+grant  execute on function public.fn_cierre_version() to authenticated;
+comment on function public.fn_cierre_version() is 'c9: la marca de la versión pegada de c9-cierre.sql (2026120901: la revisión mira también la Bandeja nueva —c17— y las cuentas en inglés y el paquete fiscal —c18—).';
 
 -- Lo que falta para pegar c9, en llano (nulo = nada). La usan la
 -- precondición de abajo y las pruebas.
@@ -1010,10 +1077,15 @@ declare
   v_hay_c8   boolean := to_regclass('public.contador_propuestas') is not null;
   v_hay_c8c  boolean := to_regclass('public.v_contador_control') is not null;
   v_hay_p1   boolean := to_regclass('public.v_stripe_control') is not null;
+  -- (9-dic, C-P9) la Bandeja nueva (c17) y las cuentas en inglés (c18), por su nombre y solo si existen
+  v_hay_c17  boolean := to_regprocedure('public.fn_bandeja_control()') is not null
+                        and to_regclass('public.bandeja_dimelo') is not null and to_regclass('public.bandeja_hechos') is not null;
+  v_hay_c18  boolean := to_regprocedure('public.fn_fiscal_control()') is not null;
   v_txt      text;
   v_txt2     text;
   v_n        bigint;
   v_n2       bigint;
+  v_sin65    boolean := false;
   v_n3       bigint;
   v_s        numeric;
   v_s2       numeric;
@@ -1140,13 +1212,31 @@ begin
       execute 'select count(*) from public.contador_propuestas cp join public.movimientos_banco m on m.id = cp.movimiento_id '
               'where m.periodo = $1 and cp.estado = ''pendiente''' into v_n3 using p.periodo;
     end if;
+    -- (9-dic, C-P9) Con la Bandeja nueva (c17) lo que queda sin contestar del
+    -- mes es esto mismo: se dice con sus palabras, se cuenta cuántos tienen
+    -- una propuesta del «Dímelo» esperando, y se manda a sus botones. Frena
+    -- igual que antes, y una sola vez (la 186 no lo repite).
+    v_i := 0;
+    if v_hay_c17 and v_n > 0 then
+      begin
+        execute 'select count(distinct q.movimiento_id) from public.bandeja_dimelo q join public.movimientos_banco m on m.id = q.movimiento_id '
+                'where m.periodo = $1 and m.estado = ''pendiente'' and q.estado = ''pendiente''' into v_i using p.periodo;
+      exception when others then
+        v_i := 0;
+      end;
+    end if;
     v_rows := v_rows || fn_cierre_fila(40, 'banco: todo lo del mes casado o clasificado', 'detiene', v_n = 0,
       case when v_n = 0 then format('Todos los movimientos del banco de %s están casados o clasificados.', v_nom)
-           else format('%s movimiento(s) del banco de %s sin clasificar ni casar: cargos por %s y depósitos por %s%s%s. Lo que no se clasifique no está en los libros de este mes.',
-                       v_n, v_nom, fn_cierre_usd(-v_s), fn_cierre_usd(v_s2),
+                              || case when v_hay_c17 then ' Nada de ese mes queda sin contestar en la Bandeja.' else '' end
+           else format('%s movimiento(s) del banco de %s sin clasificar ni casar%s: cargos por %s y depósitos por %s%s%s%s. Lo que no se clasifique no está en los libros de este mes.',
+                       v_n, v_nom, case when v_hay_c17 then ' (siguen sin contestar en la Bandeja)' else '' end,
+                       fn_cierre_usd(-v_s), fn_cierre_usd(v_s2),
                        case when v_n2 > 0 then format('; %s posible(s) duplicado(s) sin decidir', v_n2) else '' end,
-                       case when v_n3 > 0 then format('; %s de ellos tienen propuesta de la IA esperando tu toque', v_n3) else '' end) end,
-      case when v_n > 0 then 'Abre la Bandeja y resuelve cada uno: «Así es» a la propuesta de la IA, «Según yo», «Casar» con su ticket, o ignóralo con su motivo.' end,
+                       case when v_n3 > 0 then format('; %s de ellos tienen propuesta de la IA esperando tu toque', v_n3) else '' end,
+                       case when coalesce(v_i, 0) > 0 then format('; %s tienen una propuesta del «Dímelo» esperando que la apruebes', v_i) else '' end) end,
+      case when v_n = 0 then null
+           when v_hay_c17 then 'Abre la Bandeja y contesta cada tarjeta: «Así es» si la recomendación es buena, «Dímelo con tus palabras» si no lo es, o «Más opciones». El mes no se cierra con ninguna sin contestar.'
+           else 'Abre la Bandeja y resuelve cada uno: «Así es» a la propuesta de la IA, «Según yo», «Casar» con su ticket, o ignóralo con su motivo.' end,
       'bandeja');
 
     -- 42. Las propuestas de la IA del mes sin decidir.
@@ -1609,6 +1699,164 @@ begin
     end;
   end if;
 
+  -- 184 a 186. LA BANDEJA NUEVA (c17), si está (9-dic, C-P9): los cuadres de
+  -- fn_bandeja_control (184: uno en rojo detiene —algo entró solo que no
+  -- debía, una propuesta aprobada del «Dímelo» sin su registro, los permisos
+  -- de la capa, la puerta de la IA de antes sin el freno del prestamista,
+  -- una regla «que entre solo» que no debe estar—) y sus avisos (185: lo
+  -- registrado que se des-casó por fuera, un recibo que espera, un préstamo
+  -- sin dar de alta, la tarea que registra sola, lo de la IA abierto en lo
+  -- ya registrado: avisan). Dos filas fijas, en un rango que nadie más usa;
+  -- el NOMBRE dice cuáles están en rojo (la ronda avisa de un rojo nuevo por
+  -- el nombre) y el detalle trae el principio de cada uno, con su número.
+  -- El control es de HOY (no del período), como el del libro. Y, en un mes,
+  -- la 186: nada YA REGISTRADO de ese mes espera una respuesta en la Bandeja
+  -- (el cargo cuyo recibo llegó después: el gasto está dos veces hasta que
+  -- Edgar diga). Detiene. Lo que sigue SIN CONTESTAR del mes lo frena la 40.
+  -- Si c17 no está, la 184 lo dice, en verde, y no frena nada.
+  if not v_hay_c17 then
+    v_rows := v_rows || fn_cierre_fila(184, 'bandeja: sus cuadres (c17)', 'detiene', true,
+      'La Bandeja nueva (c17) no está en esta base: no hay nada suyo que revisar, y esto no frena. Lo que quede sin clasificar del banco lo cuenta el control 40.',
+      null, 'bandeja');
+  else
+    begin
+      v_ok := false;
+      -- El aviso 65 de c17 (un recibo esperando por lo ya registrado) y la 186
+      -- miran lo mismo. En un mes, si TODOS los que esperan son de ese mes, la
+      -- 186 ya lo dice entero y frena: el 65 no se repite en la 185 (un solo
+      -- recibo no da dos filas ni dos avisos al teléfono). Si alguno es de otro
+      -- mes, el 65 se queda en la 185: es la única fila que lo nombra aquí.
+      v_sin65 := v_mes
+                 and exists (select 1 from movimientos_banco m
+                              where m.periodo = p.periodo and m.estado = 'casado' and m.propuesta->>'motivo' = 'llego_su_ticket')
+                 and not exists (select 1 from movimientos_banco m
+                                  where m.periodo is distinct from p.periodo and m.estado = 'casado' and m.propuesta->>'motivo' = 'llego_su_ticket');
+      for r in execute 'select q.n, count(*) filter (where not q.ok) as rojos, count(*) as filas, '
+                    || 'string_agg(q.o::text, '', '' order by q.o) filter (where not q.ok) as cuales, '
+                    || 'string_agg(q.o || '': '' || q.control || case when q.detalle = '''' then '''' else '' — '' end '
+                    ||            '|| case when length(q.detalle) > q.tope then left(q.detalle, q.tope - 1) || ''…'' else q.detalle end, '
+                    ||            ''' · '' order by q.o) filter (where not q.ok) as detalle '
+                    || 'from (select x.orden as o, case when x.nivel = ''aviso'' then ''aviso'' else ''cuadre'' end as n, x.ok is true as ok, '
+                    ||              'regexp_replace(x.control, ''^bandeja: '', '''') as control, coalesce(x.detalle, '''') as detalle, '
+                    ||              'greatest(120, 1100 / greatest(count(*) filter (where x.ok is not true) '
+                    ||                                            'over (partition by x.nivel = ''aviso''), 1))::int as tope '
+                    ||         'from public.fn_bandeja_control() x where not ($1 and x.orden = 65)) q '
+                    || 'group by q.n order by q.n desc' using v_sin65 loop
+        if r.n <> 'aviso' then v_ok := true; end if;
+        v_rows := v_rows || fn_cierre_fila(case when r.n = 'aviso' then 185 else 184 end,
+          case when r.n = 'aviso' then 'bandeja: sus avisos (c17)' else 'bandeja: sus cuadres (c17)' end
+            || case when r.rojos > 0 then format(' — %s en rojo: %s', r.rojos, r.cuales) else '' end,
+          case when r.n = 'aviso' then 'aviso' else 'detiene' end, r.rojos = 0,
+          case when r.rojos = 0 then format('Los %s, en verde.', r.filas)
+                    || case when r.n = 'aviso' and v_sin65 then ' (El recibo que llegó después lo dice la fila de abajo, que es la que frena.)' else '' end
+               else coalesce(r.detalle, 'en rojo, sin detalle') end,
+          case when r.rojos = 0 then null
+               when r.n = 'aviso' then 'Abre la Bandeja: lo que te toca a ti sale arriba, en llano. Cada uno dice aquí, después de la flecha, qué hacer.'
+               else 'Abre la Bandeja: lo que te toca a ti (deshacer algo que entró solo, apagar una regla) sale arriba, en llano. '
+                    'Si arriba no sale nada, no es tuyo: avisa a quien te lleva la app; cada uno dice aquí, después de la flecha, qué hay que hacer. '
+                    '(Para quien lleva la app: select * from fn_bandeja_control() where not ok;)' end,
+          'bandeja');
+      end loop;
+      if not v_ok then
+        -- (el control no devolvió sus cuadres: no se da por bueno lo que no se pudo mirar)
+        v_rows := v_rows || fn_cierre_fila(184, 'bandeja: sus cuadres (c17)', 'detiene', false,
+          'El control de la Bandeja (fn_bandeja_control) no devolvió sus cuadres: no se sabe si están en verde.',
+          'Avisa: vuelve a pegar c17-bandeja.sql y revisa otra vez.', 'bandeja');
+      end if;
+    exception when others then
+      v_rows := v_rows || fn_cierre_fila(184, 'bandeja: sus cuadres (c17)', 'detiene', false,
+        format('No se pudo revisar la Bandeja: %s %s.', sqlstate, sqlerrm),
+        'Avisa: el control de la Bandeja (c17) no responde.', 'bandeja');
+    end;
+    if v_mes then
+      begin
+        -- lo ya registrado del mes cuyo recibo llegó después y espera la respuesta de Edgar (lo que la Bandeja enseña arriba)
+        select count(*), coalesce(sum(abs(m.monto)), 0),
+               left(string_agg(format('%s %s «%s»', m.fecha, fn_cierre_usd(m.monto), left(coalesce(m.descripcion, ''), 40)), '; ' order by m.fecha, m.id), 700)
+          into v_n, v_s, v_txt
+          from movimientos_banco m
+         where m.periodo = p.periodo and m.estado = 'casado' and m.propuesta->>'motivo' = 'llego_su_ticket';
+        -- lo que la Bandeja registró de ese mes y sigue vivo: lo que contestó Edgar y lo que entró solo (se dice, no frena)
+        execute 'select count(*) filter (where not h.solo), count(*) filter (where h.solo), coalesce(sum(abs(h.monto)) filter (where h.solo), 0) '
+                'from public.bandeja_hechos h join public.movimientos_banco m on m.id = h.movimiento_id '
+                'where m.periodo = $1 and h.deshecho_el is null and m.estado <> ''pendiente'''
+          into v_n2, v_n3, v_s2 using p.periodo;
+        v_rows := v_rows || fn_cierre_fila(186, 'bandeja: nada ya registrado del mes espera respuesta (c17)', 'detiene', v_n = 0,
+          case when v_n = 0
+               then format('Nada de lo ya registrado de %s espera una respuesta en la Bandeja. De ese mes contestaste %s movimiento(s) en la Bandeja y %s entraron solos%s.',
+                           v_nom, v_n2, v_n3,
+                           case when v_n3 > 0 then format(' (por %s: están en Movimientos, por si quieres mirarlos antes de cerrar)', fn_cierre_usd(v_s2)) else '' end)
+               else format('%s cargo(s) de %s que ya estaban registrados y cuyo recibo llegó después, por %s: %s. Mientras no contestes, ese gasto está dos veces en los libros del mes.',
+                           v_n, v_nom, fn_cierre_usd(v_s), v_txt) end,
+          case when v_n > 0 then 'Abre la Bandeja: salen arriba. En cada uno toca «Es su recibo: cámbialo» o «Es otra compra».' end,
+          'bandeja');
+      exception when others then
+        v_rows := v_rows || fn_cierre_fila(186, 'bandeja: nada ya registrado del mes espera respuesta (c17)', 'detiene', false,
+          format('No se pudo mirar lo que espera en la Bandeja: %s %s.', sqlstate, sqlerrm),
+          'Avisa: la Bandeja (c17) no responde.', 'bandeja');
+      end;
+    end if;
+  end if;
+
+  -- 187 y 188. LAS CUENTAS EN INGLÉS Y EL PAQUETE FISCAL (c18), si están
+  -- (9-dic, C-P9): los cuadres de fn_fiscal_control (187: uno en rojo detiene
+  -- —la configuración, una línea del mapeo que no está en el catálogo de su
+  -- formulario, un costo de obra fuera del costo de ventas, el Schedule L que
+  -- no cuadra, la balanza del paquete que no suma 0 o no es la de los
+  -- libros—) y sus avisos (188: el activo del Schedule L distinto del
+  -- balance, una cuenta sin su línea propia, el tipo de entidad sin
+  -- confirmar con el CPA: avisan). Dos filas fijas, con el nombre que dice
+  -- cuáles están en rojo, en un rango que nadie más usa. El control es de
+  -- HOY: mira el paquete del año en curso y del anterior, no el del período.
+  -- Si c18 no está, la 187 lo dice, en verde, y no frena nada.
+  if not v_hay_c18 then
+    v_rows := v_rows || fn_cierre_fila(187, 'cuentas en inglés: sus cuadres (c18)', 'detiene', true,
+      'Las cuentas en inglés y el paquete fiscal (c18) no están en esta base: no hay nada suyo que revisar, y esto no frena.',
+      null, 'estados');
+  else
+    begin
+      v_ok := false;
+      for r in execute 'select q.n, count(*) filter (where not q.ok) as rojos, count(*) as filas, '
+                    || 'string_agg(q.o::text, '', '' order by q.o) filter (where not q.ok) as cuales, '
+                    || 'string_agg(q.o || '': '' || q.control || case when q.detalle = '''' then '''' else '' — '' end '
+                    ||            '|| case when length(q.detalle) > q.tope then left(q.detalle, q.tope - 1) || ''…'' else q.detalle end, '
+                    ||            ''' · '' order by q.o) filter (where not q.ok) as detalle '
+                    || 'from (select x.orden as o, case when x.nivel = ''aviso'' then ''aviso'' else ''cuadre'' end as n, x.ok is true as ok, '
+                    ||              'regexp_replace(x.control, ''^fiscal: '', '''') as control, '
+                    ||              'regexp_replace(coalesce(x.detalle, ''''), '' → cuando lo confirme: select fn_fiscal_forma.*$'', '''') as detalle, '
+                    ||              'greatest(120, 1100 / greatest(count(*) filter (where x.ok is not true) '
+                    ||                                            'over (partition by x.nivel = ''aviso''), 1))::int as tope '
+                    ||         'from public.fn_fiscal_control() x) q '
+                    || 'group by q.n order by q.n desc' loop
+        if r.n <> 'aviso' then v_ok := true; end if;
+        v_rows := v_rows || fn_cierre_fila(case when r.n = 'aviso' then 188 else 187 end,
+          case when r.n = 'aviso' then 'cuentas en inglés: sus avisos (c18)'
+               else 'cuentas en inglés: sus cuadres (c18)' end
+            || case when r.rojos > 0 then format(' — %s en rojo: %s', r.rojos, r.cuales) else '' end,
+          case when r.n = 'aviso' then 'aviso' else 'detiene' end, r.rojos = 0,
+          case when r.rojos = 0 then format('Los %s, en verde.', r.filas) else coalesce(r.detalle, 'en rojo, sin detalle') end,
+          case when r.rojos = 0 then null
+               when r.n = 'aviso' then 'No frena. Si es lo del tipo de entidad (el 50): pregúntale al CPA si la empresa presenta el 1120 o el 1120-S y, '
+                                       'cuando lo confirme, abre Estados → «Para el contador», elige el formulario y marca «El contador ya confirmó '
+                                       'este formulario» (pide el código del teléfono). No hace falta correr nada en el SQL Editor. '
+                                       'Lo demás: avisa a quien te lleva la app; cada uno dice aquí, después de la flecha, qué hay que hacer.'
+               else 'No es tuyo: avisa a quien te lleva la app (casi siempre es ponerle a una cuenta su línea); cada uno dice aquí, después de '
+                    'la flecha, qué hay que hacer. Si lo que no cuadra es la balanza o el Schedule L, mira primero el balance general en Estados. '
+                    '(Para quien lleva la app: select * from fn_fiscal_control() where not ok;)' end,
+          'estados');
+      end loop;
+      if not v_ok then
+        v_rows := v_rows || fn_cierre_fila(187, 'cuentas en inglés: sus cuadres (c18)', 'detiene', false,
+          'El control de las cuentas en inglés (fn_fiscal_control) no devolvió sus cuadres: no se sabe si están en verde.',
+          'Avisa: vuelve a pegar c18-fiscal.sql y revisa otra vez.', 'estados');
+      end if;
+    exception when others then
+      v_rows := v_rows || fn_cierre_fila(187, 'cuentas en inglés: sus cuadres (c18)', 'detiene', false,
+        format('No se pudieron revisar las cuentas en inglés y el paquete fiscal: %s %s.', sqlstate, sqlerrm),
+        'Avisa: el control del paquete fiscal (c18) no responde.', 'estados');
+    end;
+  end if;
+
   -- 150. Cambios del período (informativo): reversos y asientos de la IA.
   select count(*) filter (where a.camino in ('reverso', 'reverso_automatico')),
          coalesce(sum(d.deb) filter (where a.camino in ('reverso', 'reverso_automatico')), 0),
@@ -1702,7 +1950,7 @@ begin
 end $$;
 revoke execute on function public.fn_cierre_revisar(text) from public, anon, service_role;
 grant  execute on function public.fn_cierre_revisar(text) to authenticated;
-comment on function public.fn_cierre_revisar(text) is 'c9: la revisión de un período antes de cerrarlo: una fila por control, en orden (orden), con su nivel (detiene o aviso), ok, detalle en llano con números, qué hacer e ir_a (bandeja, conciliar, movimientos, estados, cobros, conexiones, cierre, cedula, subs, nomina o nulo). Reutiliza los controles de c2, c3, c4, c6, p1 y c8. Guarda la última revisión del período abierto en cierre_revisiones. Solo el dueño; con POST.';
+comment on function public.fn_cierre_revisar(text) is 'c9: la revisión de un período antes de cerrarlo: una fila por control, en orden (orden), con su nivel (detiene o aviso), ok, detalle en llano con números, qué hacer e ir_a (bandeja, conciliar, movimientos, estados, cobros, conexiones, cierre, cedula, subs, nomina o nulo). Reutiliza los controles de c2, c3, c4, c6, p1 y c8, y, si están, los de c10 a c15, los de la Bandeja nueva (c17: filas 184 a 186) y los de las cuentas en inglés y el paquete fiscal (c18: 187 y 188). Guarda la última revisión del período abierto en cierre_revisiones. Solo el dueño; con POST.';
 
 
 -- ---------------------------------------------------------------------
@@ -2921,10 +3169,16 @@ begin
   else
     return query select 'ronda pg_cron'::text, 'sin pg_cron en esta base (en Supabase: Database → Extensions → pg_cron; la tarea se programa al pegar)'::text;
   end if;
+  -- (9-dic, C-P9) que se vea que este pegado es el que mira la Bandeja nueva y las cuentas en inglés
+  return query select 'la bandeja y las cuentas en inglés'::text,
+                      format('ok: el cierre ya revisa también la Bandeja nueva (c17: %s) y las cuentas en inglés y el paquete fiscal (c18: %s) · versión %s',
+                             case when to_regprocedure('public.fn_bandeja_control()') is not null then 'está pegada' else 'NO está en esta base; su fila lo dice y no frena' end,
+                             case when to_regprocedure('public.fn_fiscal_control()') is not null then 'está pegada' else 'NO está en esta base; su fila lo dice y no frena' end,
+                             fn_cierre_version());
   return query select 'siguiente paso'::text,
                       'pega docs/conta/c9-pruebas.sql; en la app, Contabilidad → Cierre: resuelve lo que detiene (la Bandeja, Conciliar al último día del mes, lo que diga «libro: permisos»), cierra la apertura («CERRAR LA APERTURA») y después octubre («CERRAR OCTUBRE 2026»), y «Exportar». La ronda corre sola cada mañana; lo que encuentre se ve al abrir.'::text;
 end $$;
 revoke execute on function public.fn_cierre_pegado() from public, anon, authenticated, service_role;
-comment on function public.fn_cierre_pegado() is 'c9: lo que enseña el final del pegado: la configuración, las tablas y vistas, el bucket, el estado de cada período, el siguiente cierre y qué lo detiene hoy, los activos, la reserva, la ronda (pg_cron sí o no) y el paso siguiente.';
+comment on function public.fn_cierre_pegado() is 'c9: lo que enseña el final del pegado: la configuración, las tablas y vistas, el bucket, el estado de cada período, el siguiente cierre y qué lo detiene hoy, los activos, la reserva, la ronda (pg_cron sí o no), si el cierre ya revisa la Bandeja nueva y las cuentas en inglés (con la versión) y el paso siguiente.';
 
 select * from public.fn_cierre_pegado();

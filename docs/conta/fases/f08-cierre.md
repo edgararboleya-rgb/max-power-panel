@@ -133,3 +133,111 @@ confirmadas.
 **Lo que falta para cerrar octubre de verdad:** la Bandeja limpia (los
 movimientos de octubre clasificados), la conciliación de cada cuenta al
 31-oct confirmada, y comparar la utilidad con QuickBooks.
+
+## 9-dic · El cierre mira también la Bandeja nueva y las cuentas en inglés (C-P9)
+
+Hasta hoy la lista del cierre no leía ni el control de la Bandeja nueva (c17)
+ni el de las cuentas en inglés y el paquete fiscal (c18). Desde la versión
+`2026120901` de `c9-cierre.sql` (`fn_cierre_version()`), sí. La pantalla no
+cambia: las filas nuevas salen en la misma lista, con su botón.
+
+**Para Edgar, en llano**
+
+- **Un mes no se cierra con algo sin contestar en la Bandeja.** Si queda un
+  movimiento del mes sin contestar, la lista lo dice («siguen sin contestar en
+  la Bandeja»), dice cuántos tienen un «Dímelo» esperando que lo apruebes, y
+  te manda a contestar con «Así es», «Dímelo con tus palabras» o «Más
+  opciones». Esto ya frenaba; ahora lo dice con las palabras de la Bandeja
+  nueva.
+- **Tampoco se cierra si un recibo llegó después.** Si ya habías registrado
+  un cargo y después llegó su recibo, el gasto está dos veces hasta que digas
+  «Es su recibo: cámbialo» o «Es otra compra». Esos salen arriba en la
+  Bandeja, y el cierre espera a que los contestes.
+- **Si el control de la Bandeja o el de las cuentas en inglés tiene algo en
+  rojo, el cierre lo enseña** con lo que hay que hacer. Lo serio frena; lo
+  que solo hay que mirar, avisa.
+- Hoy vas a ver un aviso que no frena: «el tipo de entidad está confirmado
+  con el CPA». **No se quita solo.** Pregúntale al CPA si la empresa presenta
+  el 1120 o el 1120-S y, cuando lo confirme, abre Estados → «Para el
+  contador», elige el formulario y marca «El contador ya confirmó este
+  formulario» (pide el código del teléfono). No hace falta correr nada en el
+  SQL Editor. La fila del cierre dice lo mismo.
+- Si una de estas filas en rojo no es tuya (un archivo que hay que volver a
+  pegar, una cuenta sin su línea), la fila lo dice: «avisa a quien te lleva
+  la app».
+
+**Las filas (técnico)**
+
+| Fila | Qué mira | Nivel |
+|---|---|---|
+| 40 | (la de siempre) los movimientos del mes sin clasificar. Con c17 dice además cuántos tienen una propuesta del «Dímelo» pendiente y manda a los botones de la Bandeja nueva | detiene |
+| 184 | los cuadres de `fn_bandeja_control` (10, 20, 30, 40, 45, 50), en una fila; su nombre dice cuáles están en rojo | detiene |
+| 185 | los avisos de `fn_bandeja_control` (60, 65, 70, 80, 90), en una fila. En un mes, el 65 no sale aquí si todos los recibos que esperan son de ese mes: lo dice la 186 | aviso |
+| 186 | solo en un mes: ningún cargo del mes ya registrado con su recibo esperando respuesta (`casado` con `propuesta.motivo = 'llego_su_ticket'`). En verde dice cuántos movimientos del mes se contestaron en la Bandeja y cuántos entraron solos | detiene |
+| 187 | los cuadres de `fn_fiscal_control` (10, 20, 30, 35, 36), en una fila | detiene |
+| 188 | los avisos de `fn_fiscal_control` (37, 40, 50), en una fila. Para el 50 manda a la casilla «El contador ya confirmó este formulario» de Estados → «Para el contador»; la orden de SQL que trae el detalle de c18 se quita aquí | aviso |
+
+- **Por su nombre y solo si existen**, como las filas 170 a 183: c9 llama a
+  `fn_bandeja_control()` y a `fn_fiscal_control()` con SQL dinámico y no
+  depende de c17 ni de c18. **Si la capa no está, la 184 o la 187 lo dicen en
+  verde y no frenan**; la 185, la 186 y la 188 no salen.
+- Si el control de una capa falla o no devuelve sus cuadres, la fila sale en
+  rojo: lo que no se pudo mirar no se da por bueno.
+- Los dos controles son de hoy, no del período, como `fn_verificar_cadena`.
+  `fn_fiscal_control` arma el paquete del año en curso y del anterior: en el
+  banco de pruebas añade unos 50 ms a la revisión, y con el libro de volumen
+  de `c18-volumen.sh` el paquete de un año tarda menos de 0.8 s.
+
+**Decisiones**
+
+- **Lo que queda sin contestar en la Bandeja frena, no avisa.** Lo que no se
+  contestó no está en los libros del mes, o está dos veces, y un cierre no se
+  deshace.
+- **No se dice lo mismo dos veces.** Los movimientos pendientes del mes los
+  sigue contando la 40, una sola vez; la 186 cuenta solo lo ya registrado que
+  espera respuesta. Así `MX010` y el aviso de la ronda no repiten el mismo
+  problema. El recibo que llegó después lo mira también el aviso 65 de c17:
+  en un mes, si todos los que esperan son de ese mes, **el 65 no se repite en
+  la 185** (la 186 lo dice entero y frena; un solo recibo no da dos filas ni
+  dos avisos al teléfono). Si alguno es de otro mes, o en la apertura, el 65
+  se queda en la 185, porque ahí es la única fila que lo nombra. La 186 puede
+  coincidir además con el cuadre de c6 «ningún ticket después de clasificar»
+  (fila 110+): c6 lo calcula desde los tickets y la 186 desde lo que la
+  Bandeja enseña; se dejan las dos, así que ese recibo puede salir en dos
+  filas que frenan (la de c6 y la 186).
+- **Los cuadres de c18 frenan también el cierre de un mes**, aunque el paquete
+  sea del año: un cuadre suyo en rojo es que el mapeo está roto o que la
+  balanza en inglés no es la de los libros, y se arregla en minutos. La cédula
+  de c13 sigue como aviso porque pide papeles de fuera.
+- **La ronda** avisa de un rojo nuevo por el nombre de la fila; por eso el
+  nombre de la 184, la 185, la 187 y la 188 lleva los números de lo que está
+  en rojo. El título del aviso al teléfono se corta a 60 letras, así que los
+  nombres son cortos («bandeja: sus cuadres (c17)», «cuentas en inglés: sus
+  avisos (c18)»…) para que el número quepa. La mañana siguiente al pegado
+  puede llegar un aviso al teléfono por la 188 (el tipo de entidad), una vez.
+- **Lo que lee Edgar primero.** El «qué hacer» de la 184, la 187 y la 188
+  empieza por lo que le toca a él (o por «no es tuyo: avisa a quien te lleva
+  la app») y deja la consulta SQL al final, entre paréntesis y marcada «para
+  quien lleva la app».
+
+**Cómo se pega.** `c9-cierre.sql` entero, como dice su convención (se vuelve a
+pegar después de c10 a c15, y ahora también después de c17 y c18), con la
+pantalla de Contabilidad cerrada, y después `c9-pruebas.sql`. No hace falta
+un arreglo aparte: el archivo es idempotente, comprueba lo que da por hecho
+antes de tocar nada (`MX000`) y no pisa la configuración, los cierres ni lo
+que la ronda escribió. La tabla del final tiene ahora **13 filas**; la nueva
+es `la bandeja y las cuentas en inglés` y dice «ok: el cierre ya revisa
+también la Bandeja nueva (c17: está pegada) y las cuentas en inglés y el
+paquete fiscal (c18: está pegada) · versión 2026120901».
+
+**Pruebas.** `c9-pruebas.sql` pasa de 36 a **41 filas**. La 37 comprueba la
+marca y las filas fijas; la 38, que sin c17 y sin c18 la fila lo dice y no
+frena; la 39, que un cuadre de la Bandeja en rojo detiene y un aviso avisa; la
+40, la Bandeja del mes (sin contestar, contestado, el recibo que llegó
+después —que la 185 no repite—, `MX010`); la 41, lo mismo para c18, y además
+que la 188 manda a la casilla de la pantalla y no al SQL Editor y que los
+nombres caben en el título del aviso al teléfono. La 1, la 3 y la 36 piden además
+la marca de la versión y la fila nueva del pegado. Con el c9 anterior salen en
+FALLA la 1, la 3, la 36 y de la 37 a la 41. El aparcado de la suite contesta
+«es otra compra» en lo que la 186 tenga en rojo, dentro de la prueba, y se
+deshace.

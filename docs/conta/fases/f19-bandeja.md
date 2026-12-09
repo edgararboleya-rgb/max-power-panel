@@ -1022,9 +1022,11 @@ función `contador` no se tocan: no hay que volver a desplegarla.
 - **El paquete completo de la Fase 17** (los doce hashes, las conciliaciones,
   la cédula de activos, el READ ME) no es esto: esto es su primera pieza, la
   balanza con sus líneas.
-- **El cierre (c9) no lee todavía** los controles de c17 ni de c18. Lo del
-  control de c17 que Edgar tiene que saber ya sale en la Bandeja, y el paquete
-  de c18 dice él mismo si algo suyo no cuadra.
+- **El cierre (c9) ya lee** los controles de c17 y de c18 (9-dic, C-P9, con
+  `c9-cierre.sql` 2026120901): sus cuadres detienen el cierre y sus avisos
+  avisan, y un mes no se cierra con algo de la Bandeja sin contestar. Las
+  filas y las decisiones están en `f08-cierre.md`. Hasta que ese c9 se pegue
+  en producción, el cierre sigue sin mirarlos.
 - **Los precios del «Dímelo»** siguen copiados de c8 dentro de c17 (sacarlos a
   una función común obliga a volver a pegar c8): si cambia el modelo o cambia
   c8, hay que cambiarlos en los dos sitios.

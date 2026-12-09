@@ -1,9 +1,15 @@
 -- =====================================================================
 -- c9-pruebas.sql — el cierre del mes, la ronda, los activos fijos y la
 -- reserva de impuestos se prueban a sí mismos (c9-cierre.sql). 7-nov-2026.
+-- 9-dic-2026 (C-P9): de la 37 a la 41, las de la Bandeja nueva (c17) y las
+-- cuentas en inglés y el paquete fiscal (c18) en la revisión del cierre; la
+-- 1, la 3 y la 36 piden además la marca de la versión (fn_cierre_version,
+-- 2026120901). Con un c9-cierre.sql anterior al 9-dic salen en FALLA la 1,
+-- la 3, la 36, la 37 y la 38 (y la 39, la 40 y la 41 si c17 y c18 están):
+-- hay que volver a pegar c9-cierre.sql entero.
 --
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c9-cierre.sql,
--- pegar este archivo entero → Run. Sale la tabla _pruebas: 36 filas, todas
+-- pegar este archivo entero → Run. Sale la tabla _pruebas: 41 filas, todas
 -- con ok = true (las que salen «omitida» dicen por qué y no son un fallo).
 -- Si el editor se cansa antes del final, la corrida sigue en el servidor y
 -- se lee después en pruebas.c9_resultado (ver el final).
@@ -115,6 +121,24 @@
 -- 36 pegar c9 dos veces no hace daño: lo comprueba el banco (dos pegados
 --    seguidos antes de esta suite); aquí, que fn_cierre_pegado responde y
 --    que la configuración no se pisó.
+-- 37 (9-dic, C-P9) la marca de la versión y las filas fijas de la Bandeja
+--    nueva (184; 185 y 186 si c17 está, la 186 solo en un mes) y de las
+--    cuentas en inglés y el paquete fiscal (187; 188 si c18 está), con su
+--    nivel y su página, en la apertura y en un mes;
+-- 38 sin c17 y sin c18 (se quitan dentro de la prueba y se deshace): la 184 y
+--    la 187 lo dicen, en verde, y no frenan; ni 185, ni 186, ni 188; y la 40
+--    habla como antes;
+-- 39 un cuadre de la Bandeja en rojo detiene (la 184 lo nombra por su número
+--    y dice cuál) y fn_cierre_cerrar no cierra (MX010); un aviso suyo en
+--    rojo avisa (185) y no detiene (sin c17, omitida);
+-- 40 LA BANDEJA DEL MES: un movimiento del mes sin contestar frena (la 40,
+--    una sola vez: la 186 no lo repite), dice que sigue sin contestar en la
+--    Bandeja y cuántos tienen una propuesta del «Dímelo» esperando, y manda
+--    a sus botones; ya registrado, la Bandeja lo cuenta; y si su recibo
+--    llega después y espera, la 186 frena con cuánto, y no se cierra (MX010)
+--    (sin c17, omitida);
+-- 41 un cuadre de las cuentas en inglés en rojo detiene (la 187 lo nombra y
+--    dice cuál) y un aviso avisa (188) (sin c18, omitida).
 -- Última sentencia: select * from _pruebas order by n;
 -- =====================================================================
 create temp table if not exists _pruebas(n int, prueba text, esperado text, obtenido text, ok boolean);
@@ -166,7 +190,7 @@ end $$;
 
 create or replace function pg_temp.c9(k text) returns text language sql as $$ select v from _c9 where k = $1 $$;
 
--- Las funciones que crea c9-cierre.sql, por su nombre exacto (las 31). No
+-- Las funciones que crea c9-cierre.sql, por su nombre exacto (las 32). No
 -- se buscan por prefijo: en producción hay funciones de otras partes de la
 -- app que empiezan igual (fn_cierre_obra, la foto de cierre de una obra) y
 -- no son del cierre del mes.
@@ -176,7 +200,7 @@ create or replace function pg_temp.c9_es_suya(p_nombre text) returns boolean lan
     'fn_cierre_confirmacion', 'fn_cierre_cuadre', 'fn_cierre_dueno', 'fn_cierre_exigir_dueno', 'fn_cierre_export',
     'fn_cierre_fila', 'fn_cierre_guarda', 'fn_cierre_hash_mayor', 'fn_cierre_llano', 'fn_cierre_mes_nombre',
     'fn_cierre_nombre', 'fn_cierre_pegado', 'fn_cierre_periodo', 'fn_cierre_precondiciones', 'fn_cierre_revisar',
-    'fn_cierre_siguiente', 'fn_cierre_sin_api', 'fn_cierre_usd', 'fn_cierre_use_tax_base', 'fn_depreciacion_mes',
+    'fn_cierre_siguiente', 'fn_cierre_sin_api', 'fn_cierre_usd', 'fn_cierre_use_tax_base', 'fn_cierre_version', 'fn_depreciacion_mes',
     'fn_depreciacion_plan', 'fn_reserva_estimado_anular', 'fn_reserva_estimado_marcar', 'fn_reserva_proximo_estimado', 'fn_ronda',
     'fn_ronda_globales'])
 $$;
@@ -288,6 +312,16 @@ begin
         perform fn_banco_ignorar(r.id, 'c9-pruebas: aparcado mientras dura la prueba (se deshace)');
       exception when others then
         insert into _c9_aparcado values (p_periodo, 'ignorar el movimiento ' || r.id, sqlstate || ' ' || sqlerrm);
+      end;
+    end loop;
+    -- (9-dic, C-P9) lo ya registrado del mes cuyo recibo llegó después y espera
+    -- en la Bandeja (la fila 186): «es otra compra», con su motivo
+    for r in select m.id from movimientos_banco m
+              where m.periodo = p.periodo and m.estado = 'casado' and m.propuesta->>'motivo' = 'llego_su_ticket' loop
+      begin
+        perform fn_banco_duplicado(r.id, false, 'c9-pruebas: aparcado mientras dura la prueba (se deshace)');
+      exception when others then
+        insert into _c9_aparcado values (p_periodo, 'decir «es otra compra» en el movimiento ' || r.id, sqlstate || ' ' || sqlerrm);
       end;
     end loop;
     for r in select distinct m.cuenta from movimientos_banco m where m.fecha <= p.hasta order by 1 loop
@@ -467,7 +501,8 @@ begin
     select count(*) into v_fn from pg_proc where pronamespace = 'public'::regnamespace
        and proname in ('fn_cierre_revisar', 'fn_cierre_cerrar', 'fn_cierre_export', 'fn_cierre_config', 'fn_cierre_hash_mayor', 'fn_cierre_balanza',
                        'fn_cierre_confirmacion', 'fn_cierre_pegado', 'fn_cierre_precondiciones', 'fn_ronda', 'fn_activo_alta', 'fn_activo_baja',
-                       'fn_depreciacion_mes', 'fn_depreciacion_plan', 'fn_reserva_estimado_marcar', 'fn_reserva_estimado_anular');
+                       'fn_depreciacion_mes', 'fn_depreciacion_plan', 'fn_reserva_estimado_marcar', 'fn_reserva_estimado_anular',
+                       'fn_cierre_version');
     -- cada tabla, vista y función de c9 con su comentario «c9: …»
     select count(*) into v_sin
       from (select c.oid, obj_description(c.oid, 'pg_class') as d from pg_class c
@@ -494,12 +529,19 @@ begin
       v_cron := 'sin cron';
     end if;
     v_obt := format('%s · tablas %s · vistas %s · funciones %s · sin comentario %s · %s · %s · %s', v_pre, v_tab, v_vis, v_fn, v_sin, v_cfg, v_bk, v_cron);
+    -- (9-dic, C-P9) la marca de la versión: sin ella, el c9 pegado es anterior y no mira ni la Bandeja nueva ni las cuentas en inglés
+    if to_regprocedure('public.fn_cierre_version()') is null then
+      v_obt := 'el c9-cierre.sql pegado es anterior al 9-dic (no trae fn_cierre_version): vuelve a pegarlo entero · ' || v_obt;
+    else
+      execute 'select public.fn_cierre_version()' into v_fn;
+      v_obt := v_obt || ' · versión ' || case when v_fn >= 2026120901 then 'al día' else v_fn::text || ' (anterior: vuelve a pegar c9-cierre.sql)' end;
+    end if;
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (1, 'el pegado: precondiciones, 7 tablas, 6 vistas, 16 funciones, todo con comentario c9, la configuración, el bucket (si hay Storage) y pg_cron (si hay cron)',
-    'nada falta · tablas 7 · vistas 6 · funciones 16 · sin comentario 0 · ronda true · pct … · metodo linea_recta|manual · push … · bucket 1 · policies 4 (o sin storage) · cron 45 11 * * * (o sin cron)',
+  insert into _pruebas values (1, 'el pegado: precondiciones, 7 tablas, 6 vistas, 17 funciones, todo con comentario c9, la configuración, el bucket (si hay Storage), pg_cron (si hay cron) y la marca de la versión (2026120901 o posterior)',
+    'nada falta · tablas 7 · vistas 6 · funciones 17 · sin comentario 0 · ronda true · pct … · metodo linea_recta|manual · push … · bucket 1 · policies 4 (o sin storage) · cron 45 11 * * * (o sin cron) · versión al día',
     v_obt,
-    v_obt ~ '^nada falta · tablas 7 · vistas 6 · funciones 16 · sin comentario 0 · ronda (t|f) · pct [^·]+ · metodo (linea_recta|manual) · push (t|f) · (bucket 1 · policies 4|sin storage) · (cron 45 11 \* \* \*|sin cron)$');
+    v_obt ~ '^nada falta · tablas 7 · vistas 6 · funciones 17 · sin comentario 0 · ronda (t|f) · pct [^·]+ · metodo (linea_recta|manual) · push (t|f) · (bucket 1 · policies 4|sin storage) · (cron 45 11 \* \* \*|sin cron) · versión al día$');
 end $$;
 
 -- 2. Las precondiciones en rojo: desde la app, y sin una función de la que
@@ -544,7 +586,7 @@ begin
      where p.pronamespace = 'public'::regnamespace
        and p.proname in ('fn_cierre_revisar', 'fn_cierre_cerrar', 'fn_cierre_export', 'fn_cierre_config', 'fn_activo_alta', 'fn_activo_baja',
                          'fn_depreciacion_mes', 'fn_reserva_estimado_marcar', 'fn_reserva_estimado_anular', 'fn_cierre_hash_mayor',
-                         'fn_cierre_balanza', 'fn_cierre_confirmacion')
+                         'fn_cierre_balanza', 'fn_cierre_confirmacion', 'fn_cierre_version')
        and not (has_function_privilege('authenticated', p.oid, 'execute')
                 and not has_function_privilege('anon', p.oid, 'execute')
                 and not has_function_privilege('service_role', p.oid, 'execute'));
@@ -581,6 +623,10 @@ begin
     select count(*) into v_due from fn_cierre_revisar(pg_temp.c9('mes'));
     select count(*) into v_vdue from v_cierre_estado;
     perform pg_temp.c9_ser('editor');
+    -- (9-dic, C-P9) la marca de la versión está entre las de la pantalla
+    if to_regprocedure('public.fn_cierre_version()') is null then
+      v_api := 'falta fn_cierre_version (el c9 pegado es anterior al 9-dic)';
+    end if;
     v_obt := format('pantalla mal: %s | sin api mal: %s | anon %s | service_role %s | equipo %s, ve %s filas | dueño %s filas, ve %s de %s',
                     v_api, v_sin, v_anon, v_srv, v_eq, v_veq, case when v_due >= 10 then 'revisa' else v_due::text end, v_vdue,
                     (select count(*) from periodos where tipo in ('mes', 'apertura')));
@@ -1945,17 +1991,317 @@ end $$;
 --     filas y que la configuración sigue siendo UNA fila con id 1.
 do $$
 declare
-  v_obt text; v_n int; v_cfg int;
+  v_obt text; v_n int; v_cfg int; v_okf text;
 begin
   begin
     perform pg_temp.c9_ser('editor');
-    select count(*) into v_n from fn_cierre_pegado();
+    select count(*), coalesce(max(x.detalle) filter (where x.que = 'la bandeja y las cuentas en inglés'), 'no sale') into v_n, v_okf from fn_cierre_pegado() x;
     select count(*) into v_cfg from cierre_config;
-    v_obt := format('pegado %s filas | configuración %s fila (id %s)', v_n, v_cfg, (select id from cierre_config limit 1));
+    v_obt := format('pegado %s filas | configuración %s fila (id %s) | la fila de la Bandeja y las cuentas en inglés: %s', v_n, v_cfg, (select id from cierre_config limit 1),
+                    case when v_okf ~ '^ok: el cierre ya revisa también la Bandeja nueva \(c17: .+\) y las cuentas en inglés y el paquete fiscal \(c18: .+\) · versión [0-9]{10}$'
+                         then 'ok, con la versión' else v_okf end);
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (36, 'fn_cierre_pegado responde (lo que enseña el final del pegado) y la configuración es una fila; pegar dos veces no la pisa (lo corre el banco)',
-    'pegado 12 filas | configuración 1 fila (id 1)', v_obt, v_obt = 'pegado 12 filas | configuración 1 fila (id 1)');
+  insert into _pruebas values (36, 'fn_cierre_pegado responde (lo que enseña el final del pegado: 13 filas desde el 9-dic, con la que empieza por «ok:» y dice que el cierre ya revisa la Bandeja nueva y las cuentas en inglés) y la configuración es una fila; pegar dos veces no la pisa (lo corre el banco)',
+    'pegado 13 filas | configuración 1 fila (id 1) | la fila de la Bandeja y las cuentas en inglés: ok, con la versión', v_obt,
+    v_obt = 'pegado 13 filas | configuración 1 fila (id 1) | la fila de la Bandeja y las cuentas en inglés: ok, con la versión');
+end $$;
+
+-- =====================================================================
+-- 9-dic-2026 (C-P9): LA BANDEJA NUEVA (c17) Y LAS CUENTAS EN INGLÉS Y EL
+-- PAQUETE FISCAL (c18) EN LA REVISIÓN DEL CIERRE. Filas 184 a 188, y la 40.
+-- =====================================================================
+
+-- 37. La marca de la versión y las filas fijas: la 184 y la 187 SIEMPRE (si
+--     la capa no está, lo dicen en verde); con c17, también la 185 y, en un
+--     mes, la 186 (nunca en la apertura); con c18, la 188. Los cuadres
+--     detienen, los avisos avisan; la Bandeja lleva a «bandeja» y lo fiscal
+--     a «estados».
+do $$
+declare
+  v_obt text; v_esp text; v_ver text; v_ap text; v_mes text;
+  v_c17 boolean := to_regprocedure('public.fn_bandeja_control()') is not null;
+  v_c18 boolean := to_regprocedure('public.fn_fiscal_control()') is not null;
+begin
+  begin
+    perform pg_temp.c9_ser('editor');
+    if to_regprocedure('public.fn_cierre_version()') is null then
+      v_ver := 'sin marca (c9 anterior al 9-dic)';
+    else
+      execute 'select public.fn_cierre_version()::text' into v_ver;
+    end if;
+    perform pg_temp.c9_ser('dueno');
+    select coalesce(string_agg(format('%s %s %s', x.orden, x.nivel, coalesce(x.ir_a, '-')), ', ' order by x.orden), 'ninguna') into v_ap
+      from fn_cierre_revisar(pg_temp.c9('apertura')) x where x.orden between 184 and 189;
+    select coalesce(string_agg(format('%s %s %s', x.orden, x.nivel, coalesce(x.ir_a, '-')), ', ' order by x.orden), 'ninguna') into v_mes
+      from fn_cierre_revisar(coalesce(pg_temp.c9('mes'), pg_temp.c9('mes_futuro'))) x where x.orden between 184 and 189;
+    perform pg_temp.c9_ser('editor');
+    v_obt := format('versión %s | la apertura: %s | un mes: %s', v_ver, v_ap, v_mes);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c9_ser('editor');
+  v_esp := format('versión 2026120901 | la apertura: %s | un mes: %s',
+                  concat_ws(', ', '184 detiene bandeja', case when v_c17 then '185 aviso bandeja' end,
+                                  '187 detiene estados', case when v_c18 then '188 aviso estados' end),
+                  concat_ws(', ', '184 detiene bandeja', case when v_c17 then '185 aviso bandeja' end, case when v_c17 then '186 detiene bandeja' end,
+                                  '187 detiene estados', case when v_c18 then '188 aviso estados' end));
+  insert into _pruebas values (37, '(9-dic, C-P9) la marca de la versión y las filas fijas de la Bandeja nueva (184 siempre; con c17, 185 y —solo en un mes— 186) y de las cuentas en inglés y el paquete fiscal (187 siempre; con c18, 188): los cuadres detienen, los avisos avisan, cada una con su página',
+    v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 38. Sin c17 y sin c18 (sus controles se quitan dentro de la prueba y se
+--     deshace): la 184 y la 187 lo dicen, en verde, y no frenan; no hay 185,
+--     186 ni 188; y la 40 no habla de la Bandeja nueva.
+do $$
+declare
+  v_obt text; v_a text; v_b text; v_n int; v_c text; v_per text := coalesce(pg_temp.c9('mes'), pg_temp.c9('mes_futuro'));
+  v_esp text := '184: verde, detiene, dice que c17 no está y que no frena | 187: verde, detiene, dice que c18 no está y que no frena | otras de 184 a 189: 0 | la 40 no nombra a la Bandeja nueva';
+begin
+  begin
+    perform pg_temp.c9_ser('editor');
+    if to_regprocedure('public.fn_bandeja_control()') is not null then
+      drop function public.fn_bandeja_control() cascade;
+    end if;
+    if to_regprocedure('public.fn_fiscal_control()') is not null then
+      drop function public.fn_fiscal_control() cascade;
+    end if;
+    perform pg_temp.c9_ser('dueno');
+    v_a := pg_temp.c9_fila(v_per, 184);
+    v_b := pg_temp.c9_fila(v_per, 187);
+    select count(*) into v_n from fn_cierre_revisar(v_per) x where x.orden between 184 and 189 and x.orden not in (184, 187);
+    select concat(x.detalle, ' ', x.que_hacer) into v_c from fn_cierre_revisar(v_per) x where x.orden = 40;
+    perform pg_temp.c9_ser('editor');
+    v_obt := format('184: %s | 187: %s | otras de 184 a 189: %s | %s',
+      case when v_a like 'verde|detiene|bandeja|%(c17) no está en esta base%no frena%' then 'verde, detiene, dice que c17 no está y que no frena' else coalesce(v_a, 'no sale') end,
+      case when v_b like 'verde|detiene|estados|%(c18) no están en esta base%no frena%' then 'verde, detiene, dice que c18 no está y que no frena' else coalesce(v_b, 'no sale') end,
+      v_n,
+      case when v_c is null then 'la 40 no sale' when v_c ~* '(sin contestar en la Bandeja|Dímelo)' then 'LA 40 NOMBRA A LA BANDEJA NUEVA: ' || left(v_c, 200)
+           else 'la 40 no nombra a la Bandeja nueva' end);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c9_ser('editor');
+  insert into _pruebas values (38, '(9-dic, C-P9) sin la Bandeja nueva (c17) y sin las cuentas en inglés (c18) —se quitan sus controles dentro de la prueba y se deshace—: la 184 y la 187 lo dicen, en verde, y no frenan; ni 185, ni 186, ni 188; la 40, como antes',
+    v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 39. Un cuadre de la Bandeja en rojo DETIENE (la 184 lo nombra por su
+--     número, 40, y dice cuál: una función fn_bandeja_… SECURITY DEFINER,
+--     que se crea dentro de la prueba y se deshace) y fn_cierre_cerrar no
+--     cierra (MX010); un aviso suyo en rojo (80: la tarea que registra sola
+--     falló) AVISA en la 185 y no detiene.
+do $$
+declare
+  v_obt text; v_a text; v_b text; v_c text; v_e text; v_msg text; v_estado text; v_r text;
+  v_per text := coalesce(pg_temp.c9('mes'), pg_temp.c9('apertura'));
+  v_esp text := 'con el cuadre 40 en rojo: la 184 rojo, detiene, bandeja, lo nombra por su número y dice cuál | entre lo que detiene: sí | con el aviso 80 en rojo: la 185 rojo, aviso, bandeja, lo nombra | '
+                'fn_cierre_cerrar: MX010, período abierto';
+begin
+  if to_regprocedure('public.fn_bandeja_control()') is null then
+    insert into _pruebas values (39, '(9-dic, C-P9) un cuadre de la Bandeja nueva en rojo detiene y un aviso avisa', 'omitida', 'omitida: sin la Bandeja nueva (c17) en esta base', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c9_ser('editor');
+    lock table public.periodos in exclusive mode;
+    create function public.fn_bandeja_c9_prueba() returns int language sql security definer set search_path = public, pg_temp as 'select 1';
+    revoke execute on function public.fn_bandeja_c9_prueba() from public, anon, authenticated, service_role;
+    perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
+    execute $q$ update public.bandeja_config set solo_ultimo = '{"error": "C9 PRUEBA: la tarea falló (se deshace)"}'::jsonb where id = 1 $q$;
+    perform set_config('mx_bandeja.escribe', '', true);
+    perform pg_temp.c9_ser('dueno');
+    select format('%s|%s|%s|%s|%s', case when x.ok then 'verde' else 'rojo' end, x.nivel, x.ir_a, x.control, x.detalle) into v_a
+      from fn_cierre_revisar(v_per) x where x.orden = 184;
+    select format('%s|%s|%s|%s|%s', case when x.ok then 'verde' else 'rojo' end, x.nivel, x.ir_a, x.control, x.detalle) into v_b
+      from fn_cierre_revisar(v_per) x where x.orden = 185;
+    v_r := pg_temp.c9_rojos(v_per);
+    begin
+      perform fn_cierre_cerrar(v_per, fn_cierre_confirmacion(v_per));
+      v_e := 'entró';
+    exception when others then v_e := sqlstate; v_msg := sqlerrm;
+    end;
+    perform pg_temp.c9_ser('editor');
+    select estado into v_estado from periodos where periodo = v_per;
+    v_obt := format('con el cuadre 40 en rojo: la 184 %s | entre lo que detiene: %s | con el aviso 80 en rojo: la 185 %s | fn_cierre_cerrar: %s, período %s',
+      case when v_a ~ '^rojo\|detiene\|bandeja\|bandeja: sus cuadres \(c17\) — [0-9]+ en rojo: ([0-9]+, )*40(, [0-9]+)*\|' and v_a like '%SECURITY DEFINER: fn_bandeja_c9_prueba%'
+           then 'rojo, detiene, bandeja, lo nombra por su número y dice cuál' else coalesce(left(v_a, 400), 'no sale') end,
+      case when v_r like '%bandeja: sus cuadres (c17) — %' then 'sí' else 'NO: ' || left(v_r, 300) end,
+      case when v_b ~ '^rojo\|aviso\|bandeja\|bandeja: sus avisos \(c17\) — [0-9]+ en rojo: ([0-9]+, )*80(, [0-9]+)*\|' and v_b like '%C9 PRUEBA: la tarea falló%'
+                and v_r not like '%bandeja: sus avisos%'
+           then 'rojo, aviso, bandeja, lo nombra' else coalesce(left(v_b, 400), 'no sale') end,
+      case when v_e = 'MX010' and v_msg like 'No se cierra %: % cosa(s) lo detienen. %' then 'MX010' else coalesce(v_e, '') || ' ' || left(coalesce(v_msg, ''), 200) end,
+      v_estado);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c9_ser('editor');
+  insert into _pruebas values (39, '(9-dic, C-P9) un cuadre de la Bandeja nueva en rojo DETIENE: la 184 lo nombra por su número y dice cuál, y fn_cierre_cerrar no cierra (MX010); un aviso suyo en rojo AVISA en la 185 y no detiene',
+    v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 40. LA BANDEJA DEL MES. Un movimiento del mes SIN CONTESTAR frena: lo
+--     cuenta la 40 (una sola vez: la 186 sigue en verde), dice que sigue sin
+--     contestar en la Bandeja, cuántos tienen una propuesta del «Dímelo»
+--     esperando, y manda a los botones de la Bandeja nueva. Contestado en la
+--     Bandeja («es tuyo»), la 40 baja y la 186 lo cuenta entre lo contestado.
+--     Y si su recibo llega después y espera («llego_su_ticket»: el estado se
+--     pone por debajo, como lo deja c6), la 186 frena con cuánto, y
+--     fn_cierre_cerrar no cierra (MX010). Ese recibo no sale dos veces: la
+--     185 no repite el aviso 65 de c17 (salvo que espere además uno de otro
+--     mes: entonces sí lo nombra, porque la 186 solo mira este).
+do $$
+declare
+  v_obt text; v_mov uuid; v_fecha date; v_a text; v_b text; v_c text; v_d text; v_f text; v_g text; v_r jsonb; v_e text; v_msg text; v_estado text; v_rj text;
+  v_antes int; v_dim0 int; v_h0 int; v_185 text; v_otros boolean;
+  v_esp text := 'sin contestar: la 40 rojo, detiene, bandeja, uno más, dice que sigue sin contestar y 1 más con «Dímelo» esperando, manda a «Así es» y «Dímelo con tus palabras»; la 186 no lo repite | '
+                'contestado: la 40 como antes y la 186 lo cuenta | su recibo llegó después: la 186 rojo, detiene, bandeja, dice cuánto y qué botones; entre lo que detiene: sí; la 185 no lo repite | '
+                'fn_cierre_cerrar: MX010, período abierto';
+begin
+  if to_regprocedure('public.fn_bandeja_control()') is null or to_regprocedure('public.fn_bandeja_hacer(uuid,text,jsonb,jsonb)') is null
+     or pg_temp.c9('mes') is null then
+    insert into _pruebas values (40, '(9-dic, C-P9) la Bandeja del mes: lo que queda sin contestar frena', 'omitida',
+      'omitida: sin la Bandeja nueva (c17) en esta base, o sin un mes terminado abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c9_ser('editor');
+    lock table public.periodos in exclusive mode;
+    select hasta into v_fecha from periodos where periodo = pg_temp.c9('mes');
+    select concat(x.ok::text, '|', x.detalle) into v_a from fn_cierre_revisar(pg_temp.c9('mes')) x where x.orden = 40;
+    v_antes := case when v_a like 'true|%' then 0 else coalesce(pg_temp.c9_num(split_part(v_a, '|', 2)), 0) end;
+    v_dim0  := coalesce(nullif(substring(v_a from '; ([0-9]+) tienen una propuesta del «Dímelo»'), '')::int, 0);
+    v_h0    := coalesce(nullif(substring(pg_temp.c9_fila(pg_temp.c9('mes'), 186) from 'contestaste ([0-9]+) movimiento'), '')::int, 0);
+    -- un cargo del mes, pendiente, con una propuesta del «Dímelo» esperando
+    v_mov := pg_temp.c9_cargo('c9-t40', v_fecha, 140.40, 'C9 PRUEBA FERRETERIA 40 OCALA FL');
+    perform set_config('mx_bandeja.escribe', 'bandeja_dimelo', true);
+    execute $q$ insert into public.bandeja_dimelo (movimiento_id, frase, accion, datos, texto, estado)
+                values ($1, 'C9 PRUEBA (se deshace)', 'personal', '{}'::jsonb, 'C9 PRUEBA: es tuyo (se deshace)', 'pendiente') $q$ using v_mov;
+    perform set_config('mx_bandeja.escribe', '', true);
+    perform pg_temp.c9_ser('dueno');
+    select format('%s|%s|%s|%s|%s', case when x.ok then 'verde' else 'rojo' end, x.nivel, x.ir_a, x.detalle, x.que_hacer) into v_b
+      from fn_cierre_revisar(pg_temp.c9('mes')) x where x.orden = 40;
+    v_c := pg_temp.c9_fila(pg_temp.c9('mes'), 186);
+    -- contestado en la Bandeja: es tuyo, no de la empresa
+    v_r := fn_bandeja_hacer(v_mov, 'personal', '{}'::jsonb, '{}'::jsonb);
+    if coalesce((v_r->>'hecho')::boolean, false) is not true then
+      perform pg_temp.c9_ser('editor');
+      v_obt := 'omitida: la Bandeja no dejó registrar el cargo de prueba como «es tuyo» en esta base: ' || left(v_r::text, 300);
+      raise exception using errcode = 'MXT00';
+    end if;
+    select concat(x.ok::text, '|', x.detalle) into v_d from fn_cierre_revisar(pg_temp.c9('mes')) x where x.orden = 40;
+    v_f := pg_temp.c9_fila(pg_temp.c9('mes'), 186);
+    -- su recibo llegó después y espera la respuesta (lo que c6 deja escrito en el movimiento)
+    perform pg_temp.c9_ser('editor');
+    perform fn_banco_marca('movimiento:' || v_mov);
+    update movimientos_banco set propuesta = jsonb_build_object('motivo', 'llego_su_ticket', 'opciones', '[]'::jsonb) where id = v_mov;
+    perform fn_banco_marca(null);
+    perform pg_temp.c9_ser('dueno');
+    select format('%s|%s|%s|%s|%s', case when x.ok then 'verde' else 'rojo' end, x.nivel, x.ir_a, x.detalle, x.que_hacer) into v_g
+      from fn_cierre_revisar(pg_temp.c9('mes')) x where x.orden = 186;
+    v_rj := pg_temp.c9_rojos(pg_temp.c9('mes'));
+    -- la 185 (los avisos de c17) no repite el 65 si todo lo que espera es de este mes; si algo de otro mes espera, sí lo nombra
+    select x.control into v_185 from fn_cierre_revisar(pg_temp.c9('mes')) x where x.orden = 185;
+    v_otros := exists (select 1 from movimientos_banco m where m.periodo is distinct from pg_temp.c9('mes') and m.estado = 'casado' and m.propuesta->>'motivo' = 'llego_su_ticket');
+    begin
+      perform fn_cierre_cerrar(pg_temp.c9('mes'), fn_cierre_confirmacion(pg_temp.c9('mes')));
+      v_e := 'entró';
+    exception when others then v_e := sqlstate; v_msg := sqlerrm;
+    end;
+    perform pg_temp.c9_ser('editor');
+    select estado into v_estado from periodos where periodo = pg_temp.c9('mes');
+    v_obt := format('sin contestar: la 40 %s; %s | contestado: %s | su recibo llegó después: la 186 %s; entre lo que detiene: %s; %s | fn_cierre_cerrar: %s, período %s',
+      case when v_b like 'rojo|detiene|bandeja|%' and pg_temp.c9_num(split_part(v_b, '|', 4)) = v_antes + 1
+                and split_part(v_b, '|', 4) like '%(siguen sin contestar en la Bandeja)%'
+                and nullif(substring(v_b from '; ([0-9]+) tienen una propuesta del «Dímelo» esperando que la apruebes'), '')::int = v_dim0 + 1
+                and split_part(v_b, '|', 5) like '%«Así es»%«Dímelo con tus palabras»%'
+           then 'rojo, detiene, bandeja, uno más, dice que sigue sin contestar y 1 más con «Dímelo» esperando, manda a «Así es» y «Dímelo con tus palabras»'
+           else coalesce(left(v_b, 500), 'no sale') end,
+      case when v_c is null then 'la 186 no sale' when v_c like '%C9 PRUEBA%' or v_c like '%$140.40%' then 'LA 186 LO REPITE: ' || left(v_c, 200) else 'la 186 no lo repite' end,
+      case when (case when v_d like 'true|%' then 0 else coalesce(pg_temp.c9_num(split_part(v_d, '|', 2)), 0) end) = v_antes
+                and (v_f not like 'verde|%' or nullif(substring(v_f from 'contestaste ([0-9]+) movimiento'), '')::int = v_h0 + 1)
+           then 'la 40 como antes y la 186 lo cuenta' else left(concat(v_d, ' // ', v_f), 400) end,
+      case when v_g like 'rojo|detiene|bandeja|%' and split_part(v_g, '|', 4) like '%cuyo recibo llegó después%' and split_part(v_g, '|', 4) like '%-$140.40 «C9 PRUEBA FERRETERIA 40 OCALA FL»%'
+                and split_part(v_g, '|', 4) like '%dos veces%' and split_part(v_g, '|', 5) like '%«Es su recibo: cámbialo»%«Es otra compra»%'
+           then 'rojo, detiene, bandeja, dice cuánto y qué botones' else coalesce(left(v_g, 500), 'no sale') end,
+      case when v_rj like '%bandeja: nada ya registrado del mes espera respuesta (c17)%' then 'sí' else 'NO: ' || left(v_rj, 300) end,
+      case when v_185 is null then 'la 185 no sale'
+           when v_otros and v_185 ~ 'en rojo: ([0-9]+, )*65(, |$)' then 'la 185 no lo repite'   -- (algo de OTRO mes espera: el 65 se queda, es lo único que lo nombra)
+           when not v_otros and v_185 !~ 'en rojo: ([0-9]+, )*65(, |$)' then 'la 185 no lo repite'
+           else 'LA 185: ' || v_185 || case when v_otros then ' (y hay de otro mes)' else '' end end,
+      case when v_e = 'MX010' and v_msg like 'No se cierra %: % cosa(s) lo detienen. %' then 'MX010' else coalesce(v_e, '') || ' ' || left(coalesce(v_msg, ''), 200) end,
+      v_estado);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c9_ser('editor');
+  insert into _pruebas values (40, '(9-dic, C-P9) LA BANDEJA DEL MES: un movimiento del mes sin contestar frena en la 40 (una sola vez; dice que sigue sin contestar en la Bandeja, cuántos tienen un «Dímelo» esperando, y manda a sus botones); contestado, la Bandeja lo cuenta; si su recibo llega después y espera, la 186 frena con cuánto, y el mes no se cierra (MX010)',
+    v_esp, v_obt, case when v_obt like 'omitida:%' then null else v_obt = v_esp end);
+end $$;
+
+-- 41. Un cuadre de las cuentas en inglés en rojo DETIENE (la 187 lo nombra
+--     por su número, 20, y dice cuál: una cuenta con una línea del Form 1120
+--     que no está en el catálogo, puesta dentro de la prueba y deshecha) y un
+--     aviso AVISA (la 188: el tipo de entidad sin confirmar, el 50).
+--     La 188 manda a la casilla «El contador ya confirmó este formulario» de
+--     Estados → «Para el contador» y no enseña ninguna orden de SQL, y los
+--     nombres de la 187 y la 188 caben en las 60 letras del título del aviso
+--     al teléfono (fn_ronda), con el número de lo que está en rojo.
+do $$
+declare
+  v_obt text; v_a text; v_b text; v_r text; v_cta text; v_q text; v_nom text;
+  v_per text := coalesce(pg_temp.c9('mes'), pg_temp.c9('apertura'));
+  v_esp text := 'con el cuadre 20 en rojo: la 187 rojo, detiene, estados, lo nombra por su número y dice cuál | entre lo que detiene: sí | con el aviso 50 en rojo: la 188 rojo, aviso, estados, lo nombra, y no detiene; manda a la casilla de la pantalla y no al SQL Editor; el título cabe en el aviso al teléfono';
+begin
+  if to_regprocedure('public.fn_fiscal_control()') is null or to_regclass('public.fiscal_cuentas') is null then
+    insert into _pruebas values (41, '(9-dic, C-P9) un cuadre de las cuentas en inglés y el paquete fiscal en rojo detiene y un aviso avisa', 'omitida',
+      'omitida: sin las cuentas en inglés (c18) en esta base', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c9_ser('editor');
+    execute 'select fc.codigo from public.fiscal_cuentas fc order by fc.codigo limit 1' into v_cta;
+    perform set_config('mx_fiscal.escribe', 'fiscal_cuentas', true);
+    execute 'update public.fiscal_cuentas set linea_1120 = ''C9-PRUEBA'' where codigo = $1' using v_cta;
+    perform set_config('mx_fiscal.escribe', 'fiscal_config', true);
+    execute 'update public.fiscal_config set confirmada = false where id = 1';
+    perform set_config('mx_fiscal.escribe', '', true);
+    perform pg_temp.c9_ser('dueno');
+    select format('%s|%s|%s|%s|%s', case when x.ok then 'verde' else 'rojo' end, x.nivel, x.ir_a, x.control, x.detalle) into v_a
+      from fn_cierre_revisar(v_per) x where x.orden = 187;
+    select format('%s|%s|%s|%s|%s', case when x.ok then 'verde' else 'rojo' end, x.nivel, x.ir_a, x.control, x.detalle), x.que_hacer, x.control into v_b, v_q, v_nom
+      from fn_cierre_revisar(v_per) x where x.orden = 188;
+    v_r := pg_temp.c9_rojos(v_per);
+    perform pg_temp.c9_ser('editor');
+    v_obt := format('con el cuadre 20 en rojo: la 187 %s | entre lo que detiene: %s | con el aviso 50 en rojo: la 188 %s',
+      case when v_a ~ '^rojo\|detiene\|estados\|cuentas en inglés: sus cuadres \(c18\) — [0-9]+ en rojo: ([0-9]+, )*20(, [0-9]+)*\|'
+                and v_a like '%' || v_cta || ' → 1120 «C9-PRUEBA»%'
+           then 'rojo, detiene, estados, lo nombra por su número y dice cuál' else coalesce(left(v_a, 400), 'no sale') end,
+      case when v_r like '%cuentas en inglés: sus cuadres (c18) — %' then 'sí' else 'NO: ' || left(v_r, 300) end,
+      case when v_b ~ '^rojo\|aviso\|estados\|cuentas en inglés: sus avisos \(c18\) — [0-9]+ en rojo: ([0-9]+, )*50(, [0-9]+)*\|'
+                and v_b like '%CPA%' and v_r not like '%cuentas en inglés: sus avisos%'
+           then 'rojo, aviso, estados, lo nombra, y no detiene' else coalesce(left(v_b, 400), 'no sale') end
+      || case when v_q like '%Estados → «Para el contador»%«El contador ya confirmó este formulario»%' and v_q like '%No hace falta correr nada en el SQL Editor%'
+                   and v_b not like '%select fn_fiscal_forma%' and v_q not like '%select %'
+              then '; manda a la casilla de la pantalla y no al SQL Editor' else '; NO MANDA A LA CASILLA: ' || coalesce(left(v_q, 300), 'nulo') || ' // ' || coalesce(left(v_b, 300), '') end
+      || case when length(v_nom) <= 60 and length(split_part(v_a, '|', 4)) <= 60 then '; el título cabe en el aviso al teléfono'
+              else format('; EL TÍTULO NO CABE (%s y %s letras)', length(v_nom), length(split_part(v_a, '|', 4))) end);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c9_ser('editor');
+  insert into _pruebas values (41, '(9-dic, C-P9) un cuadre de las cuentas en inglés y el paquete fiscal en rojo DETIENE: la 187 lo nombra por su número y dice cuál; un aviso suyo en rojo AVISA en la 188 y no detiene',
+    v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 
