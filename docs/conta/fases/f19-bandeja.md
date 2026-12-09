@@ -932,7 +932,70 @@ función `contador` no se tocan: no hay que volver a desplegarla.
   clasificar lo que puede ser de un prestamista, pero eso es la pantalla; el
   candado en la base pide tocar c6. Y la tarjeta provisional de un movimiento
   recién llegado sigue pintando la IA de antes hasta que llega su lectura:
-  ahí frena la base.
+  ahí frena la base. (HECHO el 9-dic, C-F28: la sección siguiente.)
+
+## El freno del prestamista, también al registrar a mano y en el jornal (C-F28, 9-dic, marca de c6 2026120901)
+
+Lo dejó abierto la revisión de C-F3, puntos (1) y (3). Cambia `c6-banco.sql`
+(una función, `fn_banco_clasificar`; la marca sube) y sus pruebas. `c17`,
+`c8`, `c10` y la pantalla no se tocan.
+
+- **Qué pasaba.** «Otra cosa… → Un gasto o un costo» y los botones del banco
+  de la tarjeta de antes llaman derecho, por la API, a `fn_banco_clasificar`
+  (c6), que no pasaba por el freno: con la Bandeja nueva caída, la cuota de un
+  prestamista entraba entera como un gasto, sin porqué. Por esa misma función
+  entra el jornal de c10 (`fn_jornal_aplicar`, y con él `fn_jornal_pago`,
+  `fn_jornal_solo` y la tarea de madrugada).
+- **El candado.** `fn_banco_clasificar`, antes de mirar nada más del
+  movimiento, pregunta lo mismo que c8: `fn_bandeja_freno_c8(movimiento,
+  líneas)`, por su nombre y solo si existe (c6 se pega antes que c17). Nulo:
+  sigue; un texto: MX008 con ese texto, y nada se registra. Un motivo escrito
+  no lo levanta por ahí. c6 no sabe nada del criterio (quién es un
+  prestamista, qué líneas dejan pasar): es de c17, y puede cambiar sin tocar
+  c6 mientras la firma y el significado sigan.
+- **El pase de la Bandeja nueva.** c17 registra por esa misma puerta
+  (`fn_bandeja_puerta`) y la ensaya sin motivo (`fn_bandeja_ensayo`); su freno
+  ya lo levantó Edgar en la tarjeta, con su porqué. Por eso c6 no pregunta
+  cuando quien llama es `fn_bandeja_hacer`. Lo sabe por la pila de llamadas de
+  la base (`GET DIAGNOSTICS … PG_CONTEXT`): un marco «PL/pgSQL function
+  fn_bandeja_hacer(…) line N at …», al principio de una línea y sin esquema
+  delante (solo la función de `public` sale así, y esa solo la crea el dueño
+  de la base). No es un argumento ni un ajuste de la sesión: no se puede
+  mandar desde la API. Se pide `fn_bandeja_hacer` y no `fn_bandeja_puerta`
+  porque la puerta está en la API para el dueño y por sí sola no frena nada.
+  (c8 no necesitó pase: c17 no registra por c8.)
+- **El jornal (c10) no cambia.** Su único camino al libro es
+  `fn_banco_clasificar`: un pago «a la cuadrilla» que el banco dice que va a
+  un prestamista ya no entra con «Así es» (MX008), ni solo (queda preguntando,
+  con el texto del freno), ni al decir de quién es un cheque (`fn_jornal_pago`
+  lo anota, no lo registra y lo dice). c10 no puede preguntar por su cuenta
+  antes de anotar: corre con los permisos de quien llama, y
+  `fn_bandeja_freno_c8` no es de la API (haría falta una función SECURITY
+  DEFINER nueva, o un permiso nuevo en c17). Por la tarjeta de la Bandeja
+  nueva («es de la cuadrilla», con su porqué) sí entra.
+- **Lo que no cubre.** (a) La acción «banco» de la Bandeja nueva (una opción
+  que c6 guardó y que llama a `fn_banco_clasificar`): pasa con el pase, y
+  `fn_bandeja_hacer` solo frena «gasto», «personal», «contratista» y
+  «cuadrilla». Si c6 llegara a guardar una opción que mande a un gasto la
+  cuota de un prestamista, entraría de un toque: mirarlo en c17. (b)
+  `fn_bandeja_puerta` sigue en la API para el dueño y llama a las puertas sin
+  freno propio; con este cambio, llamada derecho ya no se salta el freno en
+  «gasto», «personal», «contratista» ni «cuadrilla» (frena c6). (c) Las otras
+  puertas de c6 (`fn_banco_transferencia`, `fn_banco_cobrar`,
+  `fn_banco_pagar_proveedor`, `fn_banco_nomina`) no preguntan. (d) El control
+  de c17 (cuadre 45) vigila el candado de c8, no el de c6: si alguien pega
+  encima una `c6-banco.sql` anterior al 9-dic, lo dicen la marca y
+  `c6-pruebas.sql` (la 173), no un cuadre.
+- **En producción.** `docs/conta/arreglos/2026-12-09-freno-banco.sql` (7 filas
+  «ok:»; la segunda vez dice «ya tenía»): la función, la marca, y el sello de
+  las huellas del banco y de las del libro (c2 vigila `fn_banco_clasificar`
+  por su nombre). Va DESPUÉS del lote de diciembre: pide el banco de la marca
+  2026120301 y la Bandeja con `fn_bandeja_freno_c8`; si no, MX000 y dice qué
+  pegar antes. Después, «Casar otra vez» una vez (marca nueva).
+- **Pruebas.** `c6-pruebas.sql`, la 173 (con la función de c17 de mentira:
+  vale con c17 y sin ella; el pase, y que no se finge); `c10-pruebas.sql`, la
+  83 (el jornal). Con c17 de verdad, `c17-pruebas.sql` entera sigue en verde
+  (la Bandeja contesta lo de un prestamista por su tarjeta).
 
 ## Las pruebas
 

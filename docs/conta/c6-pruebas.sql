@@ -280,6 +280,27 @@
 -- 25.00»): dice que no es un monto, sola y por Conciliar; lo de la 170,
 -- igual. Con el c6 anterior (2026112801) fallan las dos.
 --
+-- C-F28 (9-dic-2026; pide la marca 2026120901): EL CANDADO DEL PRESTAMISTA
+-- EN fn_banco_clasificar, la 173. Antes de mirar nada más, la puerta
+-- pregunta a la Bandeja nueva (fn_bandeja_freno_c8, de c17: por su nombre y
+-- solo si está) y lo que diga sale como MX008, sin registrar nada, con
+-- motivo o sin él, desde el editor o por la API. La función es aquí DE
+-- MENTIRA (frena lo que lleva «ZZFRENO»; se deshace con la prueba): vale
+-- con c17 pegada y sin ella, y no depende de a quién tiene c17 por
+-- prestamista (eso lo prueba c17-pruebas.sql). Y EL PASE: no pregunta
+-- cuando quien llama es fn_bandeja_hacer, la de public (también de mentira
+-- aquí); una función de pg_temp con ese nombre, o nombrarla en la consulta,
+-- no vale. Con el c6 anterior (2026120301) falla: la cuota entra.
+--
+-- C-F20 (9-dic-2026): la 131 ya no depende del día en que se corre. Su
+-- reloj fingido solo iba hacia delante (el mayor entre hoy y el día
+-- pedido): desde el mes siguiente al primer mes abierto, «hoy» era el día
+-- de verdad, había otro mes terminado al que la tarjeta de prueba no
+-- llegaba, y salía «sin_mes=f» sin que nada estuviera roto. Ahora esa
+-- prueba pone «hoy» JUSTO en el día que dice (pg_temp.c6_fingir_hoy_justo:
+-- el día siguiente al fin de su mes), sea cual sea el día de verdad. Lo
+-- que prueba no cambia. Las demás siguen con el reloj de siempre.
+--
 -- LA RONDA 4d (3-oct; piden la marca 2026100303): de la 154 a la 161. La
 -- 154 es EL CONTROL (el cuadre 59 de fn_banco_control, «el otro lado de
 -- cada casado», su fila en fn_banco_verificar y el freno de
@@ -330,13 +351,13 @@ begin
   -- (Estas pruebas son las de ESTA versión del banco: con una c6-banco.sql
   -- anterior pegada, sus pruebas nuevas saldrían en rojo por lo que falta,
   -- no por un fallo del libro.)
-  if public.fn_banco_version() < 2026120301 then
+  if public.fn_banco_version() < 2026120901 then
     raise exception using
       errcode = 'MX000',
-      message = format('c6-pruebas NO se corrió: la c6-banco.sql pegada es anterior (marca %s; estas pruebas piden 2026120301 o '
+      message = format('c6-pruebas NO se corrió: la c6-banco.sql pegada es anterior (marca %s; estas pruebas piden 2026120901 o '
                        'más). Vuelve a pegar la c6-banco.sql de esta entrega (entera, o sus dos partes), o el arreglo '
-                       'docs/conta/arreglos/2026-12-03-tasa.sql (es para la 2026112801; sobre una anterior va antes el '
-                       'de 2026-11-28-saldo-texto.sql).', public.fn_banco_version());
+                       'docs/conta/arreglos/2026-12-09-freno-banco.sql (es para la 2026120301; sobre una anterior van antes '
+                       'los de 2026-11-28-saldo-texto.sql y 2026-12-03-tasa.sql).', public.fn_banco_version());
   end if;
 end $$;
 
@@ -878,6 +899,26 @@ begin
   $f$, p_hoy);
 end $$;
 revoke execute on function pg_temp.c6_fingir_hoy(date) from public, anon, authenticated, service_role;
+
+-- (C-F20, 9-dic) El reloj fingido JUSTO: «hoy» en Miami pasa a ser ese día,
+-- sea anterior o posterior al de verdad (el de arriba solo va hacia
+-- delante: nunca antes de hoy). Para la prueba que necesita estar en un día
+-- concreto —el siguiente al fin de su mes, la 131— se corra cuando se
+-- corra. Cualquier otro instante se mueve los mismos días. Como el otro,
+-- dentro de la subtransacción: el MXT00 devuelve fn_fecha_miami como era.
+create or replace function pg_temp.c6_fingir_hoy_justo(p_hoy date) returns void
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  execute format($f$
+    create or replace function public.fn_fecha_miami(t timestamptz) returns date
+    language sql stable
+    set search_path = public, pg_temp
+    as $b$ select (t at time zone 'America/New_York')::date + (%L::date - (now() at time zone 'America/New_York')::date) $b$
+  $f$, p_hoy);
+end $$;
+revoke execute on function pg_temp.c6_fingir_hoy_justo(date) from public, anon, authenticated, service_role;
 
 create or replace function pg_temp.c6_cerrar_hasta(p_periodo text) returns void
 language plpgsql
@@ -8512,7 +8553,9 @@ begin
     perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d, d + 6, -58.75, jsonb_build_array(
               jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 1, 'monto', '-58.75', 'id', 'C6FM1', 'nombre', 'C6 SHELL OIL 57444'))),
             null, 'c6-pruebas-corte-7.qfx');
-    perform pg_temp.c6_fingir_hoy(v_fin + 1);
+    -- (C-F20: JUSTO el día siguiente al fin del mes, se corra cuando se corra; con el reloj que solo va hacia delante, pasado
+    -- ese mes «hoy» era el día de verdad y había otro mes terminado sin cubrir)
+    perform pg_temp.c6_fingir_hoy_justo(v_fin + 1);
     select format('cubierto=%s mes=%s alarma=%s', extract(day from s.cubierto_hasta)::int,
                   case when s.mes_sin_cubrir = current_setting('mx6.mes') then 't' else 'f' end,
                   case when s.alarma and s.alarma_texto like '%' || current_setting('mx6.mes') || '%' then 't' else 'f' end)
@@ -12152,6 +12195,139 @@ begin
   end;
   insert into _pruebas values (172, v_nom, v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 173. (C-F28, 9-dic) EL CANDADO DEL PRESTAMISTA EN fn_banco_clasificar.
+--      Antes de mirar nada más, la puerta pregunta a la Bandeja nueva:
+--      fn_bandeja_freno_c8(movimiento, líneas), de c17, que se pega
+--      después. La llama por su nombre y solo si existe. Aquí la función es
+--      DE MENTIRA (frena lo que lleva «ZZFRENO» y dice la cuenta que
+--      recibió) y se deshace con la prueba: vale con c17 pegada y sin ella.
+--        a. sin la función (c6 sola): entra como siempre;
+--        b. con ella, lo que frena, sin motivo: MX008 con SU texto y las
+--           líneas que se le dieron; el movimiento sigue pendiente y sin
+--           asiento;
+--        c. con un motivo escrito: tampoco (por esta puerta no se levanta);
+--        d. el dueño, por la API: tampoco;
+--        e. lo que la función no frena entra como siempre;
+--        f. EL PASE: si quien llama es fn_bandeja_hacer, la de public (aquí
+--           de mentira: llama a la puerta y nada más), no se pregunta y
+--           entra (la de verdad ya lo frenó, con su porqué);
+--        g. el pase no se finge: una función de pg_temp con ese mismo
+--           nombre, o nombrarla en la consulta, no vale (MX008).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'sin la función: casado | sin motivo: MX008 «c6-pruebas: freno de prueba (6130)», pendiente y sin asiento | con su motivo: '
+                'MX008 «c6-pruebas: freno de prueba (6130)», pendiente y sin asiento | el dueño por la API: MX008 «c6-pruebas: freno de '
+                'prueba (7100)», pendiente y sin asiento | lo que no frena: casado | por fn_bandeja_hacer: casado | una de pg_temp con '
+                'ese nombre: MX008, pendiente y sin asiento | nombrarla en la consulta: MX008, pendiente y sin asiento';
+  v_x   text;
+  v_m   uuid;
+  v_r   text[] := '{}';
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (173, '(C-F28) el candado del prestamista en fn_banco_clasificar', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, -1000.00, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 3, 'monto', '-411.73', 'id', 'C6FR0', 'nombre', 'C6 ZZFRENO CAPITAL CERO'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 3, 'monto', '-412.73', 'id', 'C6FR1', 'nombre', 'C6 ZZFRENO CAPITAL UNO'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 4, 'monto', '-21.73', 'id', 'C6FR2', 'nombre', 'C6 ZZLIBRE FERRETERIA'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 5, 'monto', '-413.73', 'id', 'C6FR3', 'nombre', 'C6 ZZFRENO CAPITAL TRES'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 6, 'monto', '-414.73', 'id', 'C6FR4', 'nombre', 'C6 ZZFRENO CAPITAL CUATRO'))),
+              '1098', 'c6-pruebas-freno.qfx');
+    perform fn_banco_casar_todo('1098');
+    -- a. sin la función (si c17 está pegada, se quita dentro de la prueba: se deshace)
+    drop function if exists public.fn_bandeja_freno_c8(uuid, jsonb);
+    perform fn_banco_clasificar(pg_temp.c6_mov('1098', 'C6FR0'), '[{"cuenta": "6130"}]'::jsonb, null);
+    v_r := v_r || ('sin la función: ' || (select m.estado from movimientos_banco m where m.id = pg_temp.c6_mov('1098', 'C6FR0')));
+    -- la función de mentira: frena lo que lleva «ZZFRENO» y dice la primera cuenta que recibió
+    create function public.fn_bandeja_freno_c8(p_movimiento uuid, p_lineas jsonb) returns text
+    language sql stable set search_path = public, pg_temp as $f$
+      select 'c6-pruebas: freno de prueba (' || coalesce(p_lineas->0->>'cuenta', 'sin líneas') || ')'
+        from movimientos_banco m where m.id = p_movimiento and m.desc_norm ~ 'ZZFRENO'
+    $f$;
+    revoke execute on function public.fn_bandeja_freno_c8(uuid, jsonb) from public, anon, authenticated, service_role;
+    v_m := pg_temp.c6_mov('1098', 'C6FR1');
+    -- b. sin motivo
+    begin
+      perform fn_banco_clasificar(v_m, '[{"cuenta": "6130"}]'::jsonb, null);
+      v_x := 'ENTRÓ';
+    exception when others then v_x := format('%s «%s»', sqlstate, sqlerrm);
+    end;
+    v_r := v_r || format('sin motivo: %s, %s', v_x,
+                         (select case when m.estado = 'pendiente' and m.asiento_id is null then 'pendiente y sin asiento' else m.estado || ' CON ASIENTO' end
+                            from movimientos_banco m where m.id = v_m));
+    -- c. con su motivo escrito
+    begin
+      perform fn_banco_clasificar(v_m, '[{"cuenta": "6130"}]'::jsonb, 'c6-pruebas: es un gasto, de verdad');
+      v_x := 'ENTRÓ';
+    exception when others then v_x := format('%s «%s»', sqlstate, sqlerrm);
+    end;
+    v_r := v_r || format('con su motivo: %s, %s', v_x,
+                         (select case when m.estado = 'pendiente' and m.asiento_id is null then 'pendiente y sin asiento' else m.estado || ' CON ASIENTO' end
+                            from movimientos_banco m where m.id = v_m));
+    -- d. el dueño, por la API
+    perform pg_temp.c6_como('dueno');
+    begin
+      perform fn_banco_clasificar(v_m, '[{"cuenta": "7100"}]'::jsonb, 'c6-pruebas: es un gasto, de verdad');
+      v_x := 'ENTRÓ';
+    exception when others then v_x := format('%s «%s»', sqlstate, sqlerrm);
+    end;
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_r := v_r || format('el dueño por la API: %s, %s', v_x,
+                         (select case when m.estado = 'pendiente' and m.asiento_id is null then 'pendiente y sin asiento' else m.estado || ' CON ASIENTO' end
+                            from movimientos_banco m where m.id = v_m));
+    -- e. lo que la función no frena
+    perform fn_banco_clasificar(pg_temp.c6_mov('1098', 'C6FR2'), '[{"cuenta": "6130"}]'::jsonb, null);
+    v_r := v_r || ('lo que no frena: ' || (select m.estado from movimientos_banco m where m.id = pg_temp.c6_mov('1098', 'C6FR2')));
+    -- f. EL PASE: fn_bandeja_hacer, la de public (de mentira: si c17 está pegada, la suya vuelve al deshacerse la prueba)
+    create or replace function public.fn_bandeja_hacer(p_movimiento uuid, p_accion text, p_datos jsonb default '{}'::jsonb,
+                                                       p_opciones jsonb default '{}'::jsonb)
+    returns jsonb language plpgsql set search_path = public, pg_temp as $f$
+    begin
+      return fn_banco_clasificar(p_movimiento, p_datos, null);
+    end $f$;
+    perform public.fn_bandeja_hacer(pg_temp.c6_mov('1098', 'C6FR3'), 'gasto', '[{"cuenta": "6130"}]'::jsonb);
+    v_r := v_r || ('por fn_bandeja_hacer: ' || (select m.estado from movimientos_banco m where m.id = pg_temp.c6_mov('1098', 'C6FR3')));
+    -- g. el pase no se finge
+    v_m := pg_temp.c6_mov('1098', 'C6FR4');
+    create function pg_temp.fn_bandeja_hacer(p_movimiento uuid, p_accion text, p_datos jsonb, p_opciones jsonb)
+    returns jsonb language plpgsql set search_path = public, pg_temp as $f$
+    begin
+      return fn_banco_clasificar(p_movimiento, p_datos, null);
+    end $f$;
+    begin
+      perform pg_temp.fn_bandeja_hacer(v_m, 'gasto', '[{"cuenta": "6130"}]'::jsonb, '{}'::jsonb);
+      v_x := 'ENTRÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    drop function pg_temp.fn_bandeja_hacer(uuid, text, jsonb, jsonb);
+    v_r := v_r || format('una de pg_temp con ese nombre: %s, %s', v_x,
+                         (select case when m.estado = 'pendiente' and m.asiento_id is null then 'pendiente y sin asiento' else m.estado || ' CON ASIENTO' end
+                            from movimientos_banco m where m.id = v_m));
+    begin
+      execute 'select public.fn_banco_clasificar($1, $2, null) /* fn_bandeja_hacer(uuid,text,jsonb,jsonb) line 1 at RETURN */'
+        using v_m, '[{"cuenta": "6130"}]'::jsonb;
+      v_x := 'ENTRÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    v_r := v_r || format('nombrarla en la consulta: %s, %s', v_x,
+                         (select case when m.estado = 'pendiente' and m.asiento_id is null then 'pendiente y sin asiento' else m.estado || ' CON ASIENTO' end
+                            from movimientos_banco m where m.id = v_m));
+    v_obt := array_to_string(v_r, ' | ');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := array_to_string(v_r || (sqlstate || ' ' || left(sqlerrm, 200)), ' | ');
+  end;
+  insert into _pruebas values (173, '(C-F28) el candado del prestamista en fn_banco_clasificar: pregunta a la Bandeja nueva (fn_bandeja_freno_c8, aquí de mentira) antes de mirar nada más; sin ella todo entra como siempre; lo que frena no entra, con motivo o sin él, ni por la API (MX008 con su texto, pendiente y sin asiento); lo que no frena entra; y no pregunta si quien llama es fn_bandeja_hacer, la de public (el pase no se finge)',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 
 -- 61. NO DEJA RASTRO: todo lo de arriba se deshizo. El libro, los papeles,

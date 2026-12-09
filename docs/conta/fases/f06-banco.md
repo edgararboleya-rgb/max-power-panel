@@ -283,6 +283,28 @@ tránsito, sin tocar 1010.
   dos semanas» 26, con sus textos. Las cifras del préstamo real salieron del
   repo (es público): la prueba usa un préstamo inventado.
 
+## El candado del prestamista en `fn_banco_clasificar` (9-dic, C-F28, marca 2026120901)
+
+- **Qué.** Antes de mirar nada más del movimiento, `fn_banco_clasificar`
+  pregunta a la Bandeja nueva (`fn_bandeja_freno_c8` de c17, por su nombre y
+  solo si está): si contesta un texto, MX008 con ese texto y no se registra
+  nada, con motivo o sin él. No pregunta cuando quien llama es la propia
+  Bandeja nueva (`fn_bandeja_hacer`, reconocida por la pila de llamadas de la
+  base, no por nada que llegue de fuera). El porqué, el pase y lo que no
+  cubre: `f19-bandeja.md`, «El freno del prestamista, también al registrar a
+  mano y en el jornal».
+- **Encima de producción.** `c6-banco.sql` entero (o sus dos partes) o el
+  arreglo `docs/conta/arreglos/2026-12-09-freno-banco.sql`, después del lote
+  de diciembre; y «Casar otra vez» una vez.
+- **Pruebas.** `c6-pruebas.sql`: 173 filas (la 173). Y, C-F20, la 131 ya no
+  depende del día en que se corre (pone «hoy» justo en el día siguiente al
+  fin de su mes; antes su reloj fingido solo iba hacia delante, y desde el
+  mes siguiente salía «sin_mes=f»). `pruebas/conta/c6-en-uso.sh` le dice a
+  `c3-pruebas.sql` en qué día está su base (`mx3.fecha_ref`), y las del
+  devengo salen «omitida» por el tope de fecha se corra cuando se corra.
+- **Las partes.** La parte 1 no crece (649,093 bytes: sigue a 907 del tope;
+  C-F21 sigue abierto); lo nuevo va en la parte 2 (611,211).
+
 ## La conexión automática con Plaid (17-oct) — construida y probada, sin pegar
 - **Qué es.** Tres piezas. `docs/conta/c7-plaid.sql`: las tablas
   `plaid_conexiones` (institución, las cuentas de Plaid y a qué cuenta del plan

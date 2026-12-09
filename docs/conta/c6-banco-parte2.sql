@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 2 (marca 2026120301).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 2 (marca 2026120901).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en dos pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -15,7 +15,7 @@
 set local lock_timeout = '500ms';
 
 -- LA GUARDA de la parte 2: la parte 1 de ESTA versión tiene que estar
--- pegada (su fn_banco_version() dice 2026120301). Si no, para aquí y no toca
+-- pegada (su fn_banco_version() dice 2026120901). Si no, para aquí y no toca
 -- nada (MX000).
 do $$
 declare
@@ -24,11 +24,11 @@ begin
   if to_regprocedure('public.fn_banco_version()') is not null then
     execute 'select public.fn_banco_version()' into v_ver;
   end if;
-  if v_ver is distinct from 2026120301 then
+  if v_ver is distinct from 2026120901 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 2 de 2) NO se aplicó, no se tocó nada: antes va la parte 1 de esta misma versión '
-                       '(marca 2026120301), y la base tiene %s. Pega c6-banco-parte1.sql y después esta; o el archivo '
+                       '(marca 2026120901), y la base tiene %s. Pega c6-banco-parte1.sql y después esta; o el archivo '
                        'entero, c6-banco.sql.',
                        case when v_ver is null then 'el banco sin pegar' else 'el banco de la marca ' || v_ver end);
   end if;
@@ -1495,6 +1495,13 @@ grant  execute on function public.fn_banco_transferencia(uuid, text, text) to au
 --     un supply, un costo), porque así es como se cuela dos veces.
 -- Un cargo personal en la tarjeta de la empresa no se ignora: va a 3200
 -- (f07, regla b: o a 1130 si Edgar lo devuelve).
+-- (9-dic, C-F28) EL CANDADO DEL PRESTAMISTA: lo que el banco dice que es de
+-- un prestamista no entra por aquí como un gasto, algo personal o un pago
+-- por trabajo. Lo decide la Bandeja nueva (c17: fn_bandeja_freno_c8, por su
+-- nombre y solo si está), y lo que diga se lanza como MX008, antes de mirar
+-- nada más; un motivo escrito no lo levanta. No se pregunta cuando quien
+-- llama es la propia Bandeja nueva (fn_bandeja_hacer, en la pila de
+-- llamadas: ya lo frenó ella, con su porqué). Ver «C-F28», arriba.
 -- ---------------------------------------------------------------------
 create or replace function public.fn_banco_clasificar(p_movimiento uuid, p_lineas jsonb, p_motivo text default null)
 returns jsonb
@@ -1538,11 +1545,28 @@ declare
   v_noacc  int;
   v_expl   text;
   v_contr  text;
+  v_pila   text;
+  v_freno  text;
 begin
   perform fn_banco_exigir_dueno();
   m := fn_banco_tomar(p_movimiento);
   if jsonb_typeof(p_lineas) is distinct from 'array' or jsonb_array_length(p_lineas) = 0 then
     raise exception using errcode = '22023', message = 'Di de qué es: una lista de líneas ({"cuenta": "…", …}).';
+  end if;
+  -- (9-dic, C-F28) EL CANDADO DEL PRESTAMISTA, antes de mirar nada más: lo
+  -- que la Bandeja nueva (c17) frena en su tarjeta, y c8 en su puerta, aquí
+  -- también. c17 se pega después de esta capa: se le llama por su nombre y
+  -- solo si está. El pase: quien llama es fn_bandeja_hacer, la de public (un
+  -- marco suyo en la pila de llamadas, que escribe el servidor: sin esquema
+  -- delante y al principio de la línea); ella ya lo frenó, con su porqué
+  if to_regprocedure('public.fn_bandeja_freno_c8(uuid,jsonb)') is not null then
+    get diagnostics v_pila = pg_context;
+    if v_pila !~ '(^|\n)PL/pgSQL function fn_bandeja_hacer\([^)\n]*\) line [0-9]+ at ' then
+      execute 'select public.fn_bandeja_freno_c8($1, $2)' into v_freno using m.id, p_lineas;
+      if v_freno is not null then
+        raise exception using errcode = 'MX008', message = v_freno;
+      end if;
+    end if;
   end if;
   -- (Ronda 4d: el cobro que la app registró con este movimiento ya lo tiene
   -- en el libro: se anula antes, o se casa con él)
@@ -8762,7 +8786,7 @@ comment on function public.fn_banco_casar_con(uuid, jsonb, text)    is 'c6: Edga
 comment on function public.fn_banco_cobrar(uuid, jsonb, text)       is 'c6: un depósito sin cobro: registra el cobro de sus facturas (fn_cobro_registrar) con este movimiento; neto de la comisión de un procesador de tarjeta, el cobro por el bruto y la comisión a 6130. Nunca a ingreso.';
 comment on function public.fn_banco_pagar_proveedor(uuid, uuid, jsonb) is 'c6: un pago a un proveedor: Dr 2010 por lo que se le debe (primero lo de QuickBooks, después sus partidas) / Cr el banco. Nunca a 5100.';
 comment on function public.fn_banco_transferencia(uuid, text, text) is 'c6: dinero entre cuentas propias (pago de la tarjeta, la reserva): un asiento; el otro lado casa con él.';
-comment on function public.fn_banco_clasificar(uuid, jsonb, text)   is 'c6: lo que no casó con nada, con sus líneas (Edgar dice de qué es). Primero casar: lo que ya está en el libro no se clasifica.';
+comment on function public.fn_banco_clasificar(uuid, jsonb, text)   is 'c6: lo que no casó con nada, con sus líneas (Edgar dice de qué es). Primero casar: lo que ya está en el libro no se clasifica. (C-F28) Antes pregunta a la Bandeja nueva, si está (fn_bandeja_freno_c8): lo de un prestamista no entra por aquí como un gasto, algo personal o un pago por trabajo (MX008), salvo que llame la propia Bandeja (fn_bandeja_hacer).';
 comment on function public.fn_banco_ignorar(uuid, text)             is 'c6: lo que no es de la empresa, con su motivo.';
 comment on function public.fn_banco_duplicado(uuid, boolean, text)  is 'c6: dice si un «posible duplicado» es el mismo movimiento que ya entró (se ignora) o no; y si el ticket que llegó después de clasificar un cargo es el suyo.';
 comment on function public.fn_banco_devolver(uuid, uuid, text)      is 'c6: un cheque devuelto: la devolución del cobro (fn_cobro_devolver) con este movimiento; el de un depósito de varios (la aplicación que rebotó): el cobro se devuelve y lo demás se registra otra vez ese día.';

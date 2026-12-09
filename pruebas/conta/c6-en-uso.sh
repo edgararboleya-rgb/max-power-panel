@@ -136,10 +136,20 @@ revisa "las nóminas de octubre y noviembre, en el libro con su journal" "2" \
   "$(ed -c "select count(*) from asientos where origen_tabla = 'nomina_proveedor'")"
 revisa "octubre y noviembre amortizados, con octubre abierto" "2026-10,2026-11:abierto" \
   "$(ed -c "select string_agg(distinct a.periodo, ',' order by a.periodo) || ':' || (select estado from periodos where periodo = '2026-10') from prepagados_amortizaciones a where a.vigente")"
+# (C-F20, 9-dic-2026) LA FECHA DE REFERENCIA. Esta base está en noviembre de
+# 2026 (su última nómina, el viernes 6), pero c3-pruebas elegía el mes del
+# devengo con el tope de fecha de HOY (hoy + 45 días): desde mediados de
+# noviembre diciembre ya cabe en ese tope, las del devengo corren en vez de
+# salir «omitida», y la comprobación de abajo salía en rojo sin que nada
+# estuviera roto. Se le dice a c3-pruebas en qué día está esta base
+# (mx3.fecha_ref, en su misma sesión): elige el mes del devengo como ese
+# día, se corra cuando se corra. FECHA_REF= (vacía) lo apaga: como antes.
+FECHA_REF="${FECHA_REF-2026-11-06}"
 for s in c3 c6; do
   i=$(date +%s.%N)
   PGOPTIONS='-c client_min_messages=warning' PGPASSWORD=editor_sql psql -X -q -1 -h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5432}" \
-    -U editor_sql -d "$BD" -v ON_ERROR_STOP=1 -c '\o /dev/null' -f "$DOCS/$s-pruebas.sql" -c '\o' \
+    -U editor_sql -d "$BD" -v ON_ERROR_STOP=1 -c '\o /dev/null' -c "set mx3.fecha_ref = '$FECHA_REF'" \
+    -f "$DOCS/$s-pruebas.sql" -c '\o' \
     -At -c "select format('PRUEBAS total=%s ok=%s fallan=%s omitidas=%s', count(*), count(*) filter (where ok),
                           count(*) filter (where not ok), count(*) filter (where ok is null)) from _pruebas" \
     -c "select n || '|' || case when ok then 'ok' when not ok then 'FALLA' else 'omitida' end || '|' || prueba || '|' || left(obtenido, 200)

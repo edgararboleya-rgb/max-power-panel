@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 2 (marca 2026120301).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 2 (marca 2026120901).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en dos pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -214,7 +214,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026120301::bigint $$;
+as $$ select 2026120901::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -10044,6 +10044,6 @@ grant  execute on function public.fn_banco_casar_todo(text, date) to authenticat
 
 
 -- (Fin de la parte 1 de 2.)
-select 'c6 · parte 1 de 2' as control, public.fn_banco_version() = 2026120301 as ok,
-       to_jsonb('Pegada la parte 1 de c6-banco.sql (marca 2026120301). Ahora pega c6-banco-parte2.sql: hasta entonces el banco '
+select 'c6 · parte 1 de 2' as control, public.fn_banco_version() = 2026120901 as ok,
+       to_jsonb('Pegada la parte 1 de c6-banco.sql (marca 2026120901). Ahora pega c6-banco-parte2.sql: hasta entonces el banco '
                 'está a medias y su control lo dice en rojo.'::text) as detalle;

@@ -10,10 +10,13 @@
 -- ESTA MISMA ENTREGA (sus marcas: c2 2026100201, c3 2026092601 y c4
 -- 2026100901; ver «CAMBIOS A c2, c3 Y c4», abajo: en la ronda 4 cambiaron
 -- c2 y c4, y en la ronda 5 c4 —la 2540 corriente—; se pegan ANTES que este,
--- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026120301
--- (fn_banco_version; la del 3-dic-2026, C-F25: la tasa de un préstamo
--- escrita con un espacio dentro, «6 9», ya no se lee 69 %, ver «C-F25»,
--- abajo. La anterior, 2026112801, la del 28-nov, C-F23: un saldo escrito
+-- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026120901
+-- (fn_banco_version; la del 9-dic-2026, C-F28: el candado del prestamista
+-- en fn_banco_clasificar —lo que el banco dice que es de un prestamista ya
+-- no entra por aquí como un gasto sin pasar por su tarjeta de la Bandeja—,
+-- ver «C-F28», abajo. La anterior, 2026120301, la del 3-dic, C-F25: la tasa
+-- de un préstamo escrita con un espacio dentro, «6 9», ya no se lee 69 %,
+-- ver «C-F25», abajo. La de antes, 2026112801, la del 28-nov, C-F23: un saldo escrito
 -- con un espacio dentro o con coma decimal ya no se lee, ver «C-F23»; antes,
 -- 2026111401, la del 14-nov, la Fase 11c: «GUSTO» como palabra entera
 -- también en los débitos, ver «LA FASE 11c»; antes, 2026111301, la del
@@ -1830,6 +1833,80 @@
 --   650,000). La parte 1 queda a 907 bytes del tope (antes, a 1,071): lo de
 --   fn_banco_saldo_texto son tres líneas, y lo largo, aquí (C-F21).
 --
+-- C-F28 (9-dic-2026; marca 2026120901): EL CANDADO DEL PRESTAMISTA EN
+-- fn_banco_clasificar. Lo dejó abierto la revisión de C-F3 (5-dic). El
+-- freno de «lo que el banco dice que es de un prestamista» (la cuota de un
+-- préstamo, el pago de una línea de crédito, su desembolso: no entra como
+-- un gasto entero, como algo personal ni como un pago por trabajo sin
+-- leerlo y escribir por qué) vive en la Bandeja nueva (c17:
+-- fn_bandeja_hacer) y, desde C-F3, en la puerta de la IA de antes (c8:
+-- fn_contador_clasificar). Pero fn_banco_clasificar la llama también la
+-- pantalla DERECHO, por la API: «Otra cosa… → Un gasto o un costo» y los
+-- botones del banco de la tarjeta de antes; y por ella pasa el jornal de
+-- c10 (fn_jornal_aplicar, y con él fn_jornal_pago, fn_jornal_solo y la
+-- tarea de madrugada) y el banco de la nómina (c15). Por ahí la cuota de un
+-- prestamista entraba entera como un gasto, sin porqué (la pantalla solo
+-- escondía el botón si la Bandeja nueva había cargado). Lo que cambia, y
+-- nada más (ninguna tabla, vista ni permiso; nada de lo guardado):
+--   · fn_banco_clasificar (5), antes de mirar nada más del movimiento,
+--     PREGUNTA A c17 lo mismo que pregunta c8: fn_bandeja_freno_c8
+--     (movimiento, líneas) → texto. Nulo: sigue como siempre. Un texto:
+--     MX008 con ese texto, y no se registra nada. La llama POR SU NOMBRE Y
+--     SOLO SI EXISTE (esta capa se pega antes que c17: sin c17 no hay
+--     Bandeja nueva ni lista de prestamistas, y todo sigue como antes). El
+--     criterio (quién es un prestamista, qué líneas dejan pasar) es de c17
+--     y solo de c17: aquí no se repite ni se supone nada de él. Un motivo
+--     escrito NO lo levanta por esta puerta (como en c8: se escribe antes
+--     de leer el freno).
+--   · EL PASE DE LA BANDEJA NUEVA. c17 registra por esta misma puerta
+--     (fn_bandeja_puerta → aquí, o → fn_jornal_pago de c10 → aquí), y su
+--     freno ya lo levantó Edgar en su tarjeta, leyéndolo y escribiendo el
+--     porqué (fn_bandeja_hacer); además ENSAYA esta puerta sin motivo
+--     (fn_bandeja_ensayo, en una subtransacción que siempre se deshace)
+--     para leer de una vez lo que diga c6. Si esta puerta frenara ahí, la
+--     tarjeta no podría contestarse nunca. Por eso NO se pregunta cuando
+--     quien llama es fn_bandeja_hacer. CÓMO SE SABE, sin que nadie pueda
+--     fingirlo desde la API: por LA PILA DE LLAMADAS de la propia base
+--     (GET DIAGNOSTICS … PG_CONTEXT), que tiene que traer un marco
+--     «PL/pgSQL function fn_bandeja_hacer(…) line N at …», al principio de
+--     una línea y SIN esquema delante. La pila la escribe el servidor: no
+--     es un argumento, ni un ajuste de la sesión (un «set_config» se puede
+--     mandar desde fuera con cualquier función que lo exponga; esto no), ni
+--     nada que llegue en la petición. Y el nombre sale sin esquema solo si
+--     la función es la de «public» (el search_path de esta función es
+--     «public, pg_temp», y una función de pg_temp o de otro esquema sale
+--     con su esquema): una función con ese nombre en public solo la crea
+--     el dueño de la base. Se pide fn_bandeja_hacer, y NO fn_bandeja_puerta
+--     (la que llama de verdad a esta): fn_bandeja_puerta está en la API
+--     para el dueño y por sí sola no frena nada; el freno con su porqué es
+--     de fn_bandeja_hacer, y todo lo de c17 que registra pasa por ella
+--     (fn_bandeja_grupo, fn_bandeja_aprobar, fn_bandeja_solo). Si la base
+--     escribiera sus mensajes en otro idioma (lc_messages; Supabase, en
+--     inglés) el pase no se reconocería: frena de más, nunca de menos.
+--   · c8 pregunta lo mismo antes de llamar aquí (C-F3): la misma función,
+--     las mismas líneas, la misma respuesta. No estorba.
+--   · c10 NO CAMBIA: su único camino al libro es esta función
+--     (fn_jornal_aplicar), y con el candado aquí un pago «a la cuadrilla»
+--     que el banco dice que va a un prestamista ya no entra ni por «Así
+--     es», ni por «¿de quién es este cheque?» (fn_jornal_pago), ni solo
+--     (fn_jornal_solo, la tarea de madrugada): no se registra, y la tarjeta
+--     dice por qué (c10-pruebas, la 83). c10 no puede preguntar por su
+--     cuenta: corre con los permisos de quien llama, y fn_bandeja_freno_c8
+--     no es de la API.
+--   · LA MARCA SUBE a 2026120901 (lo de siempre: en el primer «Casar» lo
+--     pendiente se propone otra vez; lo que se propone no cambia).
+--   Encima de producción (c6 2026120301): este archivo (entero o sus dos
+--   partes), o solo docs/conta/arreglos/2026-12-09-freno-banco.sql (la
+--   función, la marca y el sello de las huellas). Pruebas: la 173 de
+--   c6-pruebas.sql (con la función de c17 de mentira: vale con c17 y sin
+--   ella; con el c6 anterior falla: la cuota entra) y la 83 de
+--   c10-pruebas.sql; con c17 de verdad, c17-pruebas.sql entera (la Bandeja
+--   sigue contestando lo de un prestamista por su tarjeta).
+--   LAS PARTES (pruebas/conta/partir-c6.py): el corte sigue al empezar la
+--   sección 5; la parte 1 mide lo mismo (649,093 bytes: solo cambian las
+--   cifras de la marca) y sigue a 907 bytes del tope; lo nuevo va en la
+--   parte 2 (C-F21 sigue abierto).
+--
 -- EL TIEMPO (banco de pruebas, pruebas/conta/c6-volumen.sh, 27-sep, con
 -- la ronda 3: el libro de c4-volumen, 10.333 asientos, con 2026 ya
 -- cerrado —así lo deja: las pruebas corren en enero de 2027—, y 12 meses
@@ -2085,7 +2162,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026120301::bigint $$;
+as $$ select 2026120901::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -13373,6 +13450,13 @@ grant  execute on function public.fn_banco_transferencia(uuid, text, text) to au
 --     un supply, un costo), porque así es como se cuela dos veces.
 -- Un cargo personal en la tarjeta de la empresa no se ignora: va a 3200
 -- (f07, regla b: o a 1130 si Edgar lo devuelve).
+-- (9-dic, C-F28) EL CANDADO DEL PRESTAMISTA: lo que el banco dice que es de
+-- un prestamista no entra por aquí como un gasto, algo personal o un pago
+-- por trabajo. Lo decide la Bandeja nueva (c17: fn_bandeja_freno_c8, por su
+-- nombre y solo si está), y lo que diga se lanza como MX008, antes de mirar
+-- nada más; un motivo escrito no lo levanta. No se pregunta cuando quien
+-- llama es la propia Bandeja nueva (fn_bandeja_hacer, en la pila de
+-- llamadas: ya lo frenó ella, con su porqué). Ver «C-F28», arriba.
 -- ---------------------------------------------------------------------
 create or replace function public.fn_banco_clasificar(p_movimiento uuid, p_lineas jsonb, p_motivo text default null)
 returns jsonb
@@ -13416,11 +13500,28 @@ declare
   v_noacc  int;
   v_expl   text;
   v_contr  text;
+  v_pila   text;
+  v_freno  text;
 begin
   perform fn_banco_exigir_dueno();
   m := fn_banco_tomar(p_movimiento);
   if jsonb_typeof(p_lineas) is distinct from 'array' or jsonb_array_length(p_lineas) = 0 then
     raise exception using errcode = '22023', message = 'Di de qué es: una lista de líneas ({"cuenta": "…", …}).';
+  end if;
+  -- (9-dic, C-F28) EL CANDADO DEL PRESTAMISTA, antes de mirar nada más: lo
+  -- que la Bandeja nueva (c17) frena en su tarjeta, y c8 en su puerta, aquí
+  -- también. c17 se pega después de esta capa: se le llama por su nombre y
+  -- solo si está. El pase: quien llama es fn_bandeja_hacer, la de public (un
+  -- marco suyo en la pila de llamadas, que escribe el servidor: sin esquema
+  -- delante y al principio de la línea); ella ya lo frenó, con su porqué
+  if to_regprocedure('public.fn_bandeja_freno_c8(uuid,jsonb)') is not null then
+    get diagnostics v_pila = pg_context;
+    if v_pila !~ '(^|\n)PL/pgSQL function fn_bandeja_hacer\([^)\n]*\) line [0-9]+ at ' then
+      execute 'select public.fn_bandeja_freno_c8($1, $2)' into v_freno using m.id, p_lineas;
+      if v_freno is not null then
+        raise exception using errcode = 'MX008', message = v_freno;
+      end if;
+    end if;
   end if;
   -- (Ronda 4d: el cobro que la app registró con este movimiento ya lo tiene
   -- en el libro: se anula antes, o se casa con él)
@@ -20640,7 +20741,7 @@ comment on function public.fn_banco_casar_con(uuid, jsonb, text)    is 'c6: Edga
 comment on function public.fn_banco_cobrar(uuid, jsonb, text)       is 'c6: un depósito sin cobro: registra el cobro de sus facturas (fn_cobro_registrar) con este movimiento; neto de la comisión de un procesador de tarjeta, el cobro por el bruto y la comisión a 6130. Nunca a ingreso.';
 comment on function public.fn_banco_pagar_proveedor(uuid, uuid, jsonb) is 'c6: un pago a un proveedor: Dr 2010 por lo que se le debe (primero lo de QuickBooks, después sus partidas) / Cr el banco. Nunca a 5100.';
 comment on function public.fn_banco_transferencia(uuid, text, text) is 'c6: dinero entre cuentas propias (pago de la tarjeta, la reserva): un asiento; el otro lado casa con él.';
-comment on function public.fn_banco_clasificar(uuid, jsonb, text)   is 'c6: lo que no casó con nada, con sus líneas (Edgar dice de qué es). Primero casar: lo que ya está en el libro no se clasifica.';
+comment on function public.fn_banco_clasificar(uuid, jsonb, text)   is 'c6: lo que no casó con nada, con sus líneas (Edgar dice de qué es). Primero casar: lo que ya está en el libro no se clasifica. (C-F28) Antes pregunta a la Bandeja nueva, si está (fn_bandeja_freno_c8): lo de un prestamista no entra por aquí como un gasto, algo personal o un pago por trabajo (MX008), salvo que llame la propia Bandeja (fn_bandeja_hacer).';
 comment on function public.fn_banco_ignorar(uuid, text)             is 'c6: lo que no es de la empresa, con su motivo.';
 comment on function public.fn_banco_duplicado(uuid, boolean, text)  is 'c6: dice si un «posible duplicado» es el mismo movimiento que ya entró (se ignora) o no; y si el ticket que llegó después de clasificar un cargo es el suyo.';
 comment on function public.fn_banco_devolver(uuid, uuid, text)      is 'c6: un cheque devuelto: la devolución del cobro (fn_cobro_devolver) con este movimiento; el de un depósito de varios (la aplicación que rebotó): el cobro se devuelve y lo demás se registra otra vez ese día.';

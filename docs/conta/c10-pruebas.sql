@@ -312,7 +312,33 @@
 --    después —«despues_de»—: muchos pagos viejos que preguntan ya no tapan
 --    al que entra) y registra EN NOMBRE DE ALGUIEN (desde el SQL Editor sin
 --    sesión, ni la rutina ni lo que se dice de un pago: 42501, y nada cambia);
--- 82 nada queda, otra vez (lo de la 58, después de las pruebas 65 a 81).
+-- 82 nada queda, otra vez (lo de la 58, después de las pruebas 65 a 81 y
+--    de la 83).
+-- EL CANDADO DEL PRESTAMISTA (C-F28, 9-dic-2026; c10 no cambia: pide el c6
+-- de la marca 2026120901, y con uno anterior sale en rojo):
+-- 83 un pago «a la cuadrilla» que el banco dice que va a un prestamista NO
+--    ENTRA por esta capa: ni con «Así es» (fn_jornal_aplicar: MX008 con lo
+--    que dice la Bandeja nueva), ni solo (fn_jornal_solo: no lo registra y
+--    lo dice), ni al decir de quién es un cheque (fn_jornal_pago: lo anota,
+--    no lo registra y lo dice). El candado es el de c6: el único camino de
+--    c10 al libro es fn_banco_clasificar, que pregunta a fn_bandeja_freno_c8
+--    (de c17; aquí DE MENTIRA —frena lo que lleva «ZZFRENO»— y se deshace con
+--    la prueba: vale con c17 pegada y sin ella). Lo que no frena entra como
+--    siempre; y si quien llama es la Bandeja nueva (fn_bandeja_hacer, la de
+--    public; aquí de mentira), que ya lo frenó con su porqué, entra.
+-- C-F20 (9-dic-2026): la 31, la 49 y la 53 ya no dependen del día en que
+-- se corren. Dejan a propósito un pago a la cuadrilla esperando en la
+-- Bandeja, y el control 85 (un aviso de la v5, posterior a ellas) lo pone en
+-- rojo en cuanto termina la semana que ese pago paga: según el día de la
+-- semana, «nada nuevo en rojo» salía «85 en rojo» sin que nada estuviera
+-- roto. «Lo nuevo en rojo» (c10_propios) ya no cuenta el 85 cuando lo único
+-- que dice es eso, que un pago espera (es del calendario, no de lo que
+-- esas pruebas miran); si dice que la última corrida sin pantalla falló,
+-- sí lo cuenta. El 85 lo prueban la 77, la 79 y la 81, con c10_jc(85).
+-- Y la 57 ya no sale en rojo en enero: con el pago en enero, el último día
+-- del mes anterior y el 31 de diciembre del año anterior son el mismo día,
+-- y sus dos avisos (otro mes, otro año) se juntaban en uno; las horas «de
+-- otro año» van entonces el 30 de diciembre. Lo que prueba no cambia.
 -- Última sentencia: select * from _pruebas order by n;
 -- =====================================================================
 create temp table if not exists _pruebas(n int, prueba text, esperado text, obtenido text, ok boolean);
@@ -713,8 +739,11 @@ insert into _c10 select 'mc_rojos', coalesce(string_agg(k.orden::text, ',' order
 -- «control del jornal: nada nuevo en rojo; del margen: nada nuevo en rojo»
 create or replace function pg_temp.c10_propios() returns text language sql as $$
   select format('control del jornal: %s en rojo; del margen: %s en rojo',
+                -- (C-F20: el 85 —un pago a la cuadrilla espera en la Bandeja con su semana ya terminada— depende del día de la semana
+                -- en que se corre; aquí no cuenta, salvo que diga que la última corrida sin pantalla falló)
                 (select coalesce(string_agg(k.orden::text, ',' order by k.orden), 'nada nuevo') from v_jornal_control k
-                  where not k.ok and k.orden::text <> all (string_to_array(pg_temp.c10('jc_rojos'), ','))),
+                  where not k.ok and k.orden::text <> all (string_to_array(pg_temp.c10('jc_rojos'), ','))
+                    and not (k.orden = 85 and k.detalle !~ 'La última corrida sin pantalla \([^)]*\) falló')),
                 (select coalesce(string_agg(k.orden::text, ',' order by k.orden), 'nada nuevo') from v_margen_control k
                   where not k.ok and k.orden::text <> all (string_to_array(pg_temp.c10('mc_rojos'), ','))))
 $$;
@@ -3922,7 +3951,9 @@ begin
                           and (select k.nivel from v_jornal_control k where k.orden = 35) = 'aviso' and b !~ 'fn_|v_jornal|v_margen'
                      then 'el 35 en rojo, de nivel aviso, lo nombra y dice qué hacer, sin nombrar funciones' else b end,
                 case when (select coalesce(string_agg(k.orden::text, ',' order by k.orden), '') from v_jornal_control k
-                            where not k.ok and k.orden <> 35 and k.orden::text <> all (string_to_array(pg_temp.c10('jc_rojos'), ','))) = ''
+                            where not k.ok and k.orden <> 35 and k.orden::text <> all (string_to_array(pg_temp.c10('jc_rojos'), ','))
+                              -- (C-F20: ni el 85 cuando solo dice que un pago espera con su semana terminada; ver c10_propios)
+                              and not (k.orden = 85 and k.detalle !~ 'La última corrida sin pantalla \([^)]*\) falló')) = ''
                           and split_part(pg_temp.c10_propios(), 'del margen: ', 2) = 'nada nuevo en rojo'
                      then 'los demás, como estaban' else pg_temp.c10_propios() end);
     perform pg_temp.c10_ser('dueno');
@@ -4582,6 +4613,11 @@ begin
     v_m0 := date_trunc('month', pg_temp.c10_d())::date;
     v_fin := v_m0 - 1;                                           -- el último día del mes anterior al del pago
     v_ano := date_trunc('year', pg_temp.c10_d())::date - 1;      -- el 31 de diciembre del año anterior
+    -- (C-F20, 9-dic-2026: con el pago en enero ese día ES el último del mes anterior, las horas de (a) y las de (b) caían juntas
+    -- —12 h en un solo aviso— y la prueba salía en rojo todo enero: entonces las del año anterior van el 30 de diciembre)
+    if v_ano = v_fin then
+      v_ano := v_ano - 1;
+    end if;
     perform pg_temp.c10_hora(1, 'p1', v_fin, 'c10-prueba-a', 8);
     perform pg_temp.c10_hora(2, 'p1', v_m0, 'c10-prueba-b', 2);
     perform pg_temp.c10_hora(3, 'p1', v_ano, 'c10-prueba-h', 4);
@@ -7154,8 +7190,118 @@ begin
   insert into _pruebas values (81, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
+-- 83. (C-F28, 9-dic) EL CANDADO DEL PRESTAMISTA TAMBIÉN POR EL JORNAL. c10
+--     no tiene puerta propia al libro: todo pasa por fn_banco_clasificar
+--     (c6), que desde la marca 2026120901 pregunta antes a la Bandeja nueva
+--     (fn_bandeja_freno_c8, de c17). Aquí esa función es DE MENTIRA (frena
+--     lo que lleva «ZZFRENO» y dice la cuenta que recibió) y se deshace con
+--     la prueba: vale con c17 pegada y sin ella.
+--       a. «Así es» en un Zelle a la cuadrilla que frena: MX008 con SU
+--          texto; ni asiento, ni reparto, ni horas aprobadas;
+--       b. la rutina que registra sola: no lo registra, lo dice, y queda
+--          preguntando;
+--       c. «¿de quién es este cheque?» (fn_jornal_pago) en un cheque que
+--          frena: queda anotado de quién es, no se registra y lo dice;
+--       d. si quien llama es la Bandeja nueva (fn_bandeja_hacer, la de
+--          public, de mentira aquí: llama a fn_jornal_pago como la puerta
+--          de c17), que ya lo frenó con su porqué: entra;
+--       e. lo que no frena entra solo, como siempre.
+do $$
+declare
+  v_nom text := '(C-F28) el candado del prestamista también por el jornal: un pago «a la cuadrilla» que la Bandeja nueva frena (fn_bandeja_freno_c8, aquí de mentira) no entra con «Así es» (MX008 con su texto), ni solo, ni al decir de quién es un cheque (se anota, no se registra y lo dice); entra si llama la propia Bandeja (fn_bandeja_hacer), y lo que no frena entra como siempre';
+  v_esp text := '«Así es»: MX008 «c10-pruebas: freno de prueba (5200)», nada cambia | la rutina: no lo registra y lo dice; después: pregunta [no_entro] | '
+                'el cheque que Edgar dice de quién es: anotado, no entra y lo dice; nada cambia | por la Bandeja nueva: entra | lo que no frena: entra solo';
+  v_obt text; a text; b text; c text; d text; e text;
+  mA uuid; mB uuid; mC uuid; mD uuid; v_r jsonb; v_n0 bigint; v_x text;
+begin
+  if pg_temp.c10_omitir(83, v_nom, v_esp) then return; end if;
+  if pg_temp.c10_omitir_ds(83, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c10_sembrar();
+    perform pg_temp.c10_aparcar();
+    perform pg_temp.c10_hora(1, 'p1', pg_temp.c10_w1(0), 'c10-prueba-a', 8);
+    perform pg_temp.c10_hora(2, 'p2', pg_temp.c10_w1(1), 'c10-prueba-b', 6);
+    perform pg_temp.c10_alta('p1');
+    -- la función de mentira (si c17 está pegada, la suya vuelve al deshacerse la prueba)
+    drop function if exists public.fn_bandeja_freno_c8(uuid, jsonb);
+    create function public.fn_bandeja_freno_c8(p_movimiento uuid, p_lineas jsonb) returns text
+    language sql stable set search_path = public, pg_temp as $f$
+      select 'c10-pruebas: freno de prueba (' || coalesce(p_lineas->0->>'cuenta', 'sin líneas') || ')'
+        from movimientos_banco m where m.id = p_movimiento and m.desc_norm ~ 'ZZFRENO'
+    $f$;
+    revoke execute on function public.fn_bandeja_freno_c8(uuid, jsonb) from public, anon, authenticated, service_role;
+    mA := pg_temp.c10_cargo('c10-t83-1', pg_temp.c10_ds(), 200.00, 'Zelle payment to C10 PRUEBA ZZANA ZZFRENO 9831');
+    select count(*) into v_n0 from asientos;
+    -- a. «Así es»
+    begin
+      perform pg_temp.c10_aplicar(mA, pg_temp.c10_w1(0), pg_temp.c10_w1(6));
+      v_x := 'ENTRÓ';
+    exception when others then v_x := format('%s «%s»', sqlstate, sqlerrm);
+    end;
+    perform pg_temp.c10_ser('editor');
+    a := format('«Así es»: %s, %s', v_x,
+                case when (select count(*) from asientos) = v_n0 and (select m.estado from movimientos_banco m where m.id = mA) = 'pendiente'
+                          and not exists (select 1 from horas h where h.id = -1010000001 and h.aprobado_el is not null)
+                          and not exists (select 1 from jornal_repartos r where r.movimiento_id = mA)
+                     then 'nada cambia' else 'ALGO cambió' end);
+    -- b. la rutina que registra sola
+    v_r := pg_temp.c10_rutina();
+    b := format('la rutina: %s; después: %s',
+                case when pg_temp.c10_registrados(v_r, array[mA]) = '0'
+                          and exists (select 1 from jsonb_array_elements(v_r->'no_entraron') x
+                                       where x->>'movimiento_id' = mA::text
+                                         and x->>'por_que' = 'No entró solo: c10-pruebas: freno de prueba (5200)')
+                          and (select count(*) from asientos) = v_n0
+                     then 'no lo registra y lo dice' else 'MAL: ' || left(v_r::text, 300) end,
+                pg_temp.c10_solo(mA));
+    -- c. el cheque que Edgar dice de quién es
+    mC := pg_temp.c10_cargo('c10-t83-2', pg_temp.c10_ds(), 144.00, 'CHECK 9832 C10 PRUEBA ZZFRENO');
+    v_r := pg_temp.c10_dice(jsonb_build_object('movimiento_id', mC, 'usuario_id', pg_temp.c10('p2')));
+    c := format('el cheque que Edgar dice de quién es: %s; %s',
+                case when not (v_r->>'registrado')::boolean and v_r->>'dicho' = 'es_de'
+                          and v_r->>'nota' = 'Anotado: este pago es de Zzbeto C10 PRUEBA. No entró solo: c10-pruebas: freno de prueba (5200)'
+                          and exists (select 1 from jornal_pagos g where g.movimiento_id = mC and g.usuario_id = pg_temp.c10('p2')::uuid)
+                     then 'anotado, no entra y lo dice' else 'MAL: ' || left(v_r::text, 300) end,
+                case when (select count(*) from asientos) = v_n0 and (select m.estado from movimientos_banco m where m.id = mC) = 'pendiente'
+                          and not exists (select 1 from horas h where h.id = -1010000002 and h.aprobado_el is not null)
+                          and not exists (select 1 from jornal_repartos r where r.movimiento_id = mC)
+                     then 'nada cambia' else 'ALGO cambió' end);
+    -- d. EL PASE: la Bandeja nueva (fn_bandeja_hacer, la de public; de mentira: llama a fn_jornal_pago como la puerta de c17)
+    create or replace function public.fn_bandeja_hacer(p_movimiento uuid, p_accion text, p_datos jsonb default '{}'::jsonb,
+                                                       p_opciones jsonb default '{}'::jsonb)
+    returns jsonb language plpgsql set search_path = public, pg_temp as $f$
+    declare
+      r jsonb;
+    begin
+      execute 'select public.fn_jornal_pago($1)'
+        using jsonb_build_object('movimiento_id', p_movimiento, 'solo', true) into r;
+      return r;
+    end $f$;
+    grant execute on function public.fn_bandeja_hacer(uuid, text, jsonb, jsonb) to authenticated;
+    perform pg_temp.c10_ser('dueno');
+    v_r := public.fn_bandeja_hacer(mC, 'cuadrilla', '{}'::jsonb);
+    perform pg_temp.c10_ser('editor');
+    d := 'por la Bandeja nueva: '
+         || case when (v_r->>'registrado')::boolean and (select m.estado from movimientos_banco m where m.id = mC) = 'casado'
+                      and exists (select 1 from jornal_repartos r where r.movimiento_id = mC and r.estado = 'aplicado')
+                 then 'entra' else 'NO entra: ' || left(v_r::text, 300) end;
+    -- e. lo que no frena
+    mD := pg_temp.c10_cargo('c10-t83-3', pg_temp.c10_ds(), 200.00, 'Zelle payment to C10 PRUEBA ZZANA 9833');
+    v_r := pg_temp.c10_rutina();
+    e := 'lo que no frena: ' || case when pg_temp.c10_registrados(v_r, array[mD]) like '1:%' then 'entra solo'
+                                     else 'NO entra: ' || left((v_r->'no_entraron')::text, 900) end;
+    v_obt := format('%s | %s | %s | %s | %s', a, b, c, d, e);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c10_ser('editor');
+  insert into _pruebas values (83, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
 -- 82. Nada queda, otra vez: después de las pruebas de la cuadrilla sola (65
---     a 81), lo que c10 toca está como antes de la primera prueba (lo mismo
+--     a 81) y de la del candado del prestamista (83), lo que c10 toca está como antes de la primera prueba (lo mismo
 --     que mira la 58, que corre antes que ellas): ni una persona dada de
 --     alta sola, ni un pago con algo dicho, ni un reparto, ni lo automático
 --     apagado, ni la marca de la nómina cambiada.

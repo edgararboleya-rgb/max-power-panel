@@ -348,6 +348,17 @@ Un revisor aparte la miró entera antes de que la pegaras. Lo que cambió:
   puede caer en otra semana: la tarjeta de «Registrado solo» dice cuál, y se
   deshace si no era.
 
+- **(9-dic-2026, C-F28 y C-F20) `c10-pruebas.sql` tiene 83 filas;
+  `c10-costo-obra.sql` no cambia.** La 83 es la del candado del prestamista:
+  el único camino de c10 al libro, `fn_banco_clasificar` de c6, pregunta
+  desde la marca 2026120901 a la Bandeja nueva, y un pago «a la cuadrilla»
+  que el banco dice que va a un prestamista ya no entra por el jornal (ni
+  con «Así es», ni solo, ni al decir de quién es un cheque); con el c6
+  anterior sale en rojo. Ver `f19-bandeja.md`. Y la 31, la 49 y la 53 ya no
+  salen en rojo según el día de la semana: el control 85 —un pago espera con
+  su semana terminada— no cuenta como «nuevo en rojo» en lo que esas pruebas
+  miran (sí, si dice que la corrida sin pantalla falló).
+
 ### Tú
 1. Pegar `c10-costo-obra.sql` (10 filas) y `c10-pruebas.sql` (82 filas), con
    la app cerrada. Nada más: ninguna otra capa cambia.

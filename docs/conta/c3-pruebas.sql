@@ -61,6 +61,16 @@
 -- tenía su primer journal y el anterior seguía abierto, el mes elegido era
 -- el de después, pasado el tope, y las seis salían en rojo (MX002): ahora
 -- salen «omitida» con el tope (la 120 lo vigila; ronda 3 de c6).
+-- (C-F20, 9-dic-2026) LA FECHA DE REFERENCIA: ese tope sale de «hoy», así
+-- que el mismo libro elige un mes del devengo u otro según el día en que
+-- se corran las pruebas. Quien las corre sobre una base con fechas fijas
+-- (pruebas/conta/c6-en-uso.sh: «noviembre en uso», el 6-nov-2026) puede
+-- decir en qué día está esa base, ANTES de pegar este archivo y en la misma
+-- sesión: set mx3.fecha_ref = '2026-11-06'; El mes del devengo se elige
+-- entonces con el tope de ESE día (solo si es anterior a hoy: el tope de
+-- verdad nunca es menor, así que lo que se elige se puede postear), y lo
+-- que sale «omitida» lo dice. Sin ese ajuste (el SQL Editor), como siempre:
+-- con el día de hoy. Ninguna prueba cambia.
 --
 -- CON LA NÓMINA DE GUSTO (c15, la Fase 11b, 13-nov-2026): c3 ya devenga un
 -- mes con nómina (solo lo que ninguna nómina pagó). El mes del devengo de
@@ -637,10 +647,13 @@ as $$
   select case when nullif(current_setting('mx3.mes', true), '') is not null
                    and nullif(current_setting('mx3.mes_dev', true), '') is null
                    and nullif(current_setting('mx3.mes_dev_tope', true), '') is not null
-              then format('omitida: el primer mes abierto que c3 deja devengar (%s) pasa del tope de fecha de c2 (%s: no se '
+              then format('omitida: el primer mes abierto que c3 deja devengar (%s) pasa del tope de fecha de c2 (%s%s: no se '
                           'postea todavía; con un journal de nómina que no dice qué horas pagó, el devengo estándar se niega, '
                           'MX008)',
-                          current_setting('mx3.mes_dev_tope', true), current_setting('mx3.tope', true))
+                          current_setting('mx3.mes_dev_tope', true), current_setting('mx3.tope', true),
+                          -- (C-F20: con la fecha de referencia que puso quien corre las pruebas)
+                          coalesce(', el del ' || nullif(current_setting('mx3.fecha_ref_vale', true), '')
+                                   || ', la fecha de referencia de esta corrida', ''))
               when nullif(current_setting('mx3.mes', true), '') is not null
                    and nullif(current_setting('mx3.mes_dev', true), '') is null
               then 'omitida: todos los meses abiertos desde el corte tienen un journal de nómina que no dice qué horas pagó '
@@ -1468,6 +1481,8 @@ declare
   v_r       record;
   v_cod     text;
   v_con_plan boolean := to_regprocedure('public.fn_puente_devengo_plan(text)') is not null;
+  v_hoy     date := fn_fecha_miami(now());
+  v_ref     date;
 begin
   select id into v_dueno from perfiles where rol = 'dueno' and coalesce(activo, true) order by creado limit 1;
   select id into v_equipo from perfiles where rol <> 'dueno' and coalesce(activo, true) order by creado limit 1;
@@ -1498,10 +1513,26 @@ begin
   -- abierto, el mes del devengo era el de después, pasaba del tope, y las
   -- seis salían en rojo (MX002) en vez de «omitida». (27-sep, la ronda 3
   -- de c6; c3-puentes.sql no cambia.)
-  v_tope := greatest(fn_fecha_miami(now()) + 45,
+  -- (C-F20, 9-dic) LA FECHA DE REFERENCIA (mx3.fecha_ref, si quien corre las
+  -- pruebas la puso en esta sesión y es anterior a hoy): el tope con el que
+  -- se elige el mes del devengo es el de ese día, y así la elección no
+  -- depende del día en que se corre. Nunca pasa del tope de verdad.
+  begin
+    v_ref := nullif(btrim(coalesce(current_setting('mx3.fecha_ref', true), '')), '')::date;
+  exception when others then
+    raise exception using errcode = '22023',
+      message = format('c3-pruebas: mx3.fecha_ref tiene que ser una fecha (AAAA-MM-DD), y dice «%s».', current_setting('mx3.fecha_ref', true));
+  end;
+  if v_ref is not null and v_ref < v_hoy then
+    v_hoy := v_ref;
+  else
+    v_ref := null;
+  end if;
+  perform set_config('mx3.fecha_ref_vale', coalesce(v_ref::text, ''), false);
+  v_tope := greatest(v_hoy + 45,
                      coalesce((select (date_trunc('month', min(p.desde)::timestamp) + interval '2 month')::date - 1
                                  from periodos p where p.tipo = 'mes' and p.estado = 'abierto'),
-                              fn_fecha_miami(now()) + 45));
+                              v_hoy + 45));
   -- (13-nov-2026, la Fase 11b) c3 ya devenga un mes con la nómina de c15:
   -- el mes del devengo es el primero que c3 DEJA DEVENGAR, y lo dice su
   -- propio plan (no «nomina_en_el_mes»: sin un journal de nómina que no diga
