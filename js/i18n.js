@@ -403,6 +403,11 @@
     "Marcar hecha": "Mark done", "Regla del día": "Rule of the day",
     "Fotos de hoy": "Today's photos", "Tomar": "Take", "Todavía no hay fotos de hoy": "No photos yet today",
     "Foto de hoy": "Today's photo",
+    // 28-nov (O-F11): el título de una cita que entero hablaba de dinero, para el equipo
+    "Cita": "Appointment",
+    "Eso lo lleva Edgar directamente — pregúntale a él.": "Edgar handles that one directly — ask him.",
+    // 28-nov (cierre O-F2): la nota de horas que lleva dinero no la corrige el equipo
+    "La nota la corrige Edgar.": "Edgar corrects that note.",
     "Nota para Edgar": "Note for Edgar", "Ej.: faltó un breaker de 20 A": "E.g.: we're short a 20 A breaker",
     "Enviar": "Send", "Enviado a Edgar ✓": "Sent to Edgar ✓",
     "Proyectos": "Projects", "Chat": "Chat", "Menú de abajo": "Bottom menu",

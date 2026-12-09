@@ -15,6 +15,15 @@
   "use strict";
 
   const DB = window.MXP_DB;
+  // 28-nov (O-F1 + O-F2 + O-F11): el filtro común del dinero (js/alcance.js, bloque «DINERO COMÚN»), el mismo de la base, del
+  // asistente y de la rutina. Solo se aplica a quien no tiene finanzas (Jian, Osbel, Gustavo): el dueño ve todo como siempre.
+  // Si un teléfono trajera un alcance.js viejo sin el bloque, se usa la regla de antes (nunca se rompe la app por esto).
+  const D = (typeof Alcance !== "undefined" && Alcance && Alcance.Dinero) || (() => {
+    const viejo = t => /\$|factur|cobr|\bhitos?\b|precios?\b|invoice|payment|pag[oaó]d?[ao]?s?\b|dep[oó]sito|monto|dinero|saldo|deuda/i.test(String(t || ""));
+    const tapar = (t, m) => String(t ?? "").replace(/\$\s?[\d][\d,.]*/g, () => (m === null || m === undefined ? "•••" : m));
+    return { hablaDeDinero: viejo, taparCifras: tapar, tieneDinero: viejo, taparParaIA: t => tapar(t, "#,###"), sinParentesisDeDinero: tapar,
+      sinFrasesDeDinero: (t, m) => String(t ?? "").split("\n").filter(l => !viejo(l)).map(l => tapar(l, m)).join("\n") };
+  })();
 
   // ---------- Constantes de la app ----------
   // Íconos eléctricos dibujados a medida: trazo con el gradiente firma
@@ -139,8 +148,20 @@
   const fmt = n => (n === null || n === undefined ? "—" : dinero.format(n));
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // 28-nov (O-F2): para el equipo tapa TODA cifra de dinero de la lista común («$1,200», «1.5k», «1,491.98», «500 USD»,
+  // «Reembolso 75»), no solo la que lleva «$». Las medidas («28,800 VA», «1,215 SF», «#12», «8.00 h») se quedan.
   const sinMontos = t => (usuario && usuario.finanzas)
-    ? t : String(t ?? "").replace(/\$\s?[\d][\d,.]*/g, "$•••");
+    ? t : D.taparCifras(t, "$•••");
+  // 28-nov (O-F1 + O-F2): para el equipo, fuera las FRASES que hablan de dinero («Cobrado al completo», «Facturado en
+  // QuickBooks») y tapadas las cifras de las que quedan; « · » y los saltos de línea se conservan. El dueño, tal cual.
+  const frasesEquipo = t => (usuario && usuario.finanzas) ? String(t ?? "") : D.sinFrasesDeDinero(t, "•••");
+  // El título de una cita para el equipo: si entero hablaba de dinero («Recoger cheque de Ron») queda «Cita». El dueño, tal cual.
+  const tituloCita = t => (usuario && usuario.finanzas) ? t : (frasesEquipo(t) || (String(t ?? "").trim() ? "Cita" : ""));
+  // Un material como lo lee quien mira (la pantalla Materiales y «Enviar al supply» usan ESTA misma): al equipo, la descripción sin
+  // las frases de dinero (el precio del CO del material 97) y la cantidad con las cifras de dinero tapadas. El dueño, tal cual.
+  const materialParaEquipo = m => (usuario && usuario.finanzas)
+    ? { descripcion: m.descripcion, cantidad: m.cantidad }
+    : { descripcion: frasesEquipo(m.descripcion) || "•••", cantidad: m.cantidad ? D.taparCifras(m.cantidad, "•••") : m.cantidad };
   // Una hora que no es de reloj («Por confirmar», «Todo el día», «8:00 - 10:00 AM», «Después de las
   // 2 PM») no cabe en una línea en la columna de la hora del teléfono: se parte en dos en vez de
   // montarse sobre el título (28-oct). Las de reloj («8:00 AM», «10:30 AM», «14:00») siguen igual.
@@ -267,14 +288,23 @@
   const COPIA_LLAVE = "mxp_copia";
   let modoSinSenal = false;
   const LLAVES_DINERO = /^(contrato|cobrado|facturado|porCobrar|porFacturar|monto|montos|precio|precioUnit|costo|costoHora|costos|subtotal|impuesto|total|saldo|hitos|facturas|facturasAnuladas|finanzas|presupuesto|margen|valor|pagado|deuda|retencion)$/i;
-  function copiaSinDinero(x) {
-    if (Array.isArray(x)) return x.map(copiaSinDinero);
+  // 28-nov (O-F2 + O-F11): en los textos libres (notas, títulos, descripciones, la situación de la obra…) fuera las frases de
+  // dinero con la lista común; los pendientes que hablan de dinero ni se guardan; el resto de textos, con la regla del «$» de
+  // siempre (ids, fechas y direcciones de internet no se tocan: no llevan «$cifra»).
+  // (cierre) también «estado»: el de los SOW/CO es texto libre («depósito 50% cobrado el 21-ago»); los de una palabra
+  // («ejecucion», «programado», «pedido») no cambian
+  const LLAVES_TEXTO_LIBRE = /^(descripcion|nota|notas|titulo|texto|proximaAccion|estadoDetalle|ref|cantidad|ubicacion|grupo|estado)$/;
+  function copiaSinDinero(x, llave) {
+    if (Array.isArray(x)) {
+      const lista = llave === "pendientes" ? x.filter(p => !(p && typeof p === "object" && D.tieneDinero(p.descripcion))) : x;
+      return lista.map(v => copiaSinDinero(v));
+    }
     if (x && typeof x === "object") {
       const o = {};
-      for (const [k, v] of Object.entries(x)) { if (!LLAVES_DINERO.test(k)) o[k] = copiaSinDinero(v); }
+      for (const [k, v] of Object.entries(x)) { if (!LLAVES_DINERO.test(k)) o[k] = copiaSinDinero(v, k); }
       return o;
     }
-    if (typeof x === "string") return x.replace(/\$\s?[\d][\d,.]*/g, "$•••");
+    if (typeof x === "string") return LLAVES_TEXTO_LIBRE.test(llave || "") ? D.sinFrasesDeDinero(x, "$•••") : x.replace(/\$\s?[\d][\d,.]*/g, "$•••");
     return x;
   }
   function guardarCopia(st) {
@@ -436,7 +466,8 @@
     documentos: ["documentos", "documentos_equipo", "documento_visitas", "propuestas_vigencia"],
     fotos: ["fotos"],
     decisiones: ["decisiones_cliente"],
-    inspecciones: ["inspecciones", "eventos"],
+    // 28-nov (O-F11): eventos_equipo (la copia limpia de las citas que lee el equipo) va donde va «eventos»
+    inspecciones: ["inspecciones", "eventos", "eventos_equipo"],
     gestiones: ["gestiones"],
     externos: ["trabajos_externos", "externos_equipo", "finanzas_proyecto"],
     materiales: ["materiales", "materiales_equipo", "pendientes"],
@@ -446,8 +477,8 @@
     costos_mat: ["materiales", "materiales_equipo", "v_costos_revision"],
     equipo: ["perfiles", "costos_equipo"],
     ayudantes: ["externos_equipo"],
-    eventos: ["eventos", "inspecciones"],
-    eventos_pend: ["eventos", "inspecciones", "pendientes"],
+    eventos: ["eventos", "eventos_equipo", "inspecciones"],
+    eventos_pend: ["eventos", "eventos_equipo", "inspecciones", "pendientes"],
     cola: ["horas", "pendientes", "alcance_puntos", "materiales", "materiales_equipo", "fotos"],
     // v280 (pliego §13 E4): lo que toca la IA al apuntar un reporte dictado, y el reparto de horas por fase
     horas_ia: ["horas", "horas_tareas", "pendientes", "recibos", "recibos_equipo"],
@@ -1376,7 +1407,7 @@ function esFalloDeRed(err) {
       const cuerpo = lista.length ? lista.map(e => `
         <div class="agenda-ev${e.alerta ? " alerta" : ""}${e.proyecto ? " abre" : ""}" ${e.proyecto ? `data-proy="${esc(e.proyecto)}"` : ""}>
           <span class="agenda-hora${horaSinReloj(e.hora) ? " sin-reloj" : ""}">${esc(e.hora || "—")}</span>
-          <span class="agenda-que">${esc(sinMontos(e.titulo))}</span>
+          <span class="agenda-que">${esc(sinMontos(tituloCita(e.titulo)))}</span>
           <span class="agenda-quien">${(e.asignados || []).length ? esc(e.asignados.map(n => n.split(" ")[0]).join(" + ")) : ""}${e.proyecto ? `${(e.asignados || []).length ? " · " : ""}${esc(nombreProyecto(e.proyecto))}` : ""}</span>
           ${k < 2 ? `<span class="agenda-botones">${enlaceMapa(e.ubicacion || ((proyectos().find(x => x.id === e.proyecto) || {}).direccion))}${k === 0 && e.proyecto ? `<button type="button" class="btn-ir btn-foto-rapida" data-proy="${esc(e.proyecto)}" title="Tomar una foto de esta obra">${ico("camara")}Foto</button>` : ""}</span>` : ""}
         </div>`).join("") : `<div class="agenda-nada">Nada programado.</div>`;
@@ -1439,14 +1470,18 @@ function esFalloDeRed(err) {
   // Notas de dinero que viven como pendientes («salió facturado… ya cobrada»,
   // «cobrar el hito que falta»): no son tareas de obra y en la pantalla del
   // campo no salen (regla 3: ni facturas, ni hitos, ni cobros, ni precios).
-  const hablaDeDinero = t => /\$|factur|cobr|\bhitos?\b|precios?\b|invoice|payment|pag[oaó]d?[ao]?s?\b|dep[oó]sito|monto|dinero|saldo|deuda/i.test(String(t || ""));
+  // 28-nov (O-F2): la lista común (ya no se come «cobre», «apagado» ni «comisionamiento», y ve fee, reembolso, QuickBooks,
+  // Zelle, gasto…). La regla de antes se queda LETRA POR LETRA solo para el checklist del contrato (alcSincronizarPuntos):
+  // con la nueva, renglones de obra se caerían del checklist y la sincronización borra los puntos sin hacer.
+  const hablaDeDinero = t => D.hablaDeDinero(t);
+  const hablaDeDineroChecklist = t => /\$|factur|cobr|\bhitos?\b|precios?\b|invoice|payment|pag[oaó]d?[ao]?s?\b|dep[oó]sito|monto|dinero|saldo|deuda/i.test(String(t || ""));
   // Los pendientes que puede ver quien mira: al equipo de campo no le salen los
   // que hablan de dinero, en NINGUNA pantalla (inicio, checklist, calendario, ficha)
   // Tareas que se acaban de eliminar y esperan sus 6 s de «Deshacer»: no salen
   // en ninguna pantalla aunque la base todavía las tenga («pend:12», «punto:5»)
   const tareasBorrando = new Map();
   const pendientesVisibles = () => (state && state.pendientes ? state.pendientes : []).filter(x =>
-    ((usuario && usuario.finanzas) || !hablaDeDinero(x.descripcion)) && !tareasBorrando.has("pend:" + x.id));
+    ((usuario && usuario.finanzas) || !D.tieneDinero(x.descripcion)) && !tareasBorrando.has("pend:" + x.id));
   // Las tareas que crea el asistente llevan «[via Claude]» (o «· [via Claude]»)
   // dentro del texto. En pantalla la marca sale aparte, debajo y pequeña; lo
   // guardado en la base no se toca.
@@ -1513,7 +1548,7 @@ function esFalloDeRed(err) {
     // Las tareas: los pendientes sin resolver de la obra de ahora, urgentes primero.
     // Sin obra, los urgentes abiertos de cualquier obra.
     const abiertas = (state.pendientes || [])
-      .filter(x => !x.resuelto && !hablaDeDinero(x.descripcion) && (obra ? x.proyecto === pid : prioDe(x.prioridad) === "urgente"))
+      .filter(x => !x.resuelto && !D.tieneDinero(x.descripcion) && (obra ? x.proyecto === pid : prioDe(x.prioridad) === "urgente"))
       .sort((a, b) => PRIO[prioDe(a.prioridad)].orden - PRIO[prioDe(b.prioridad)].orden);
     const tareas = abiertas.slice(0, 8);
     // Las fotos de hoy de la obra de ahora (las más nuevas primero; los videos no)
@@ -1549,7 +1584,8 @@ function esFalloDeRed(err) {
       ? `<p class="hoy-reportaste">Reportaste ${totalHoras} h en ${t(obrasHoras.join(" + "))}</p>` : "";
     let tarjeta;
     if (ahora) {
-      const dir = ahora.ubicacion || (obra && obra.direccion && obra.direccion !== "Por confirmar" ? obra.direccion : "");
+      // 28-nov (cierre O-F11): el sitio de la cita, al equipo, sin frases de dinero (como en el calendario)
+      const dir = frasesEquipo(ahora.ubicacion || "") || (obra && obra.direccion && obra.direccion !== "Por confirmar" ? obra.direccion : "");
       const anillo = dir
         ? `<a class="btn sm btn-ring hoy-anillo" id="hoy-llegar" href="${esc(urlMapa(sinDinero(dir)))}" target="_blank" rel="noopener">Cómo llegar</a>` : "";
       let etapas = "";
@@ -1560,12 +1596,12 @@ function esFalloDeRed(err) {
         <article class="card card-night hoy-ahora">
           <div class="wire-cu" aria-hidden="true"></div>
           <div class="hoy-ahora-cab"><span class="label-cu">Ahora</span>${ahora.hora ? `<span class="hoy-hora">${t(ahora.hora)}</span>` : ""}</div>
-          <h2 class="hoy-obra">${t(obra ? obra.nombre : ahora.titulo)}</h2>
+          <h2 class="hoy-obra">${t(obra ? obra.nombre : tituloCita(ahora.titulo))}</h2>
           ${dir ? `<div class="hoy-dir">${SVG_PIN}<span>${t(dir)}</span></div>` : ""}
           <div class="hoy-alcance">
             <div class="label-cu">Alcance del día</div>
-            <p class="hoy-alcance-titulo">${t(ahora.titulo)}</p>
-            ${ahora.nota && !hablaDeDinero(ahora.nota) ? `<p class="hoy-alcance-nota">${t(ahora.nota)}</p>` : ""}
+            <p class="hoy-alcance-titulo">${t(tituloCita(ahora.titulo))}</p>
+            ${frasesEquipo(ahora.nota) ? `<p class="hoy-alcance-nota">${t(frasesEquipo(ahora.nota))}</p>` : ""}
           </div>
           ${etapas}
           ${reportaste}
@@ -1580,7 +1616,7 @@ function esFalloDeRed(err) {
       if (proxima) {
         const d = new Date(Date.parse(proxima.fecha + "T12:00:00"));
         const dia = d.toLocaleDateString(LOCALE, { weekday: "short" }).replace(".", "").replace(/^./, c => c.toUpperCase()) + " " + d.getDate();
-        const donde = proxima.proyecto ? nombreProyecto(proxima.proyecto) : proxima.titulo;
+        const donde = proxima.proyecto ? nombreProyecto(proxima.proyecto) : tituloCita(proxima.titulo);
         proximaTxt = [dia, proxima.hora, donde].filter(Boolean).join(" · ");
       }
       tarjeta = `
@@ -1595,7 +1631,7 @@ function esFalloDeRed(err) {
     }
     const despuesHTML = despues.length ? `
       <div class="hoy-despues">${despues.map(e =>
-        `<p>Después: ${t([e.hora, e.proyecto ? nombreProyecto(e.proyecto) : e.titulo].filter(Boolean).join(" · "))}</p>`).join("")}
+        `<p>Después: ${t([e.hora, e.proyecto ? nombreProyecto(e.proyecto) : tituloCita(e.titulo)].filter(Boolean).join(" · "))}</p>`).join("")}
       </div>` : "";
     $("inicio-hoy").innerHTML = saludo + tarjeta + despuesHTML;
 
@@ -1656,7 +1692,7 @@ function esFalloDeRed(err) {
         <h2 class="label-cu hoy-titulo">Fotos de hoy</h2>
         <div class="hoy-fotos">
           <button type="button" class="btn btn-navy hoy-tomar" id="hoy-tomar">${SVG_CAMARA}<span>Tomar</span></button>
-          ${fotosHoy.map(f => `<a class="hoy-foto" data-ruta="${esc(f.ruta)}" target="_blank" rel="noopener"><img data-ruta="${esc(f.ruta)}" data-mini="${esc(DB.rutaMini(f.ruta))}" alt="${t(f.nota) || "Foto de hoy"}" loading="lazy"></a>`).join("")}
+          ${fotosHoy.map(f => `<a class="hoy-foto" data-ruta="${esc(f.ruta)}" target="_blank" rel="noopener"><img data-ruta="${esc(f.ruta)}" data-mini="${esc(DB.rutaMini(f.ruta))}" alt="${t(frasesEquipo(f.nota)) || "Foto de hoy"}" loading="lazy"></a>`).join("")}
           ${fotosHoy.length ? "" : `<p class="hoy-vacio">Todavía no hay fotos de hoy</p>`}
         </div>
       </div>` : ""}`;
@@ -3002,7 +3038,8 @@ function esFalloDeRed(err) {
       const pasaTipo = (p.tipo || "residencial") === tipoActivo;
       const pasaEtapa = p.estado === etapaActiva;
       const pasaTexto = !texto ||
-        [p.nombre, p.cliente, p.direccion, p.via, p.ref]
+        // 28-nov (O-F1): el equipo no busca en las frases de dinero de la ref («cobrado» no le dice qué obras lo llevan)
+        [p.nombre, p.cliente, p.direccion, p.via, (usuario && usuario.finanzas) ? p.ref : frasesEquipo(p.ref)]
           .join(" ").toLowerCase().includes(texto);
       return pasaTipo && pasaEtapa && pasaTexto;
     });
@@ -3193,12 +3230,15 @@ function esFalloDeRed(err) {
     const reg = (state.registroHoras || [])
       .filter(r => r.proyecto === p.id).slice(-5).reverse();
     if (!reg.length) return "";
+    // 28-nov (O-F2; cierre): las notas de horas, al equipo sin las frases de dinero («Se cobra aparte a Roberto»), TAMBIÉN las
+    // suyas: muchas las dicta Edgar por el asistente en la fila del trabajador («LED debajo de la isla (change order $…)»)
+    const notaDe = r => usuario.finanzas ? sinMontos(r.notas || "") : sinMontos(frasesEquipo(r.notas));
     return `<div class="horas-registro">` + reg.map(r =>
       `<div class="alcance-item">
         <span class="alcance-tipo">${esc(r.horas)}h</span>
         <span class="alcance-info">
           <span class="alcance-titulo">${esc(r.trabajador)}${r.fase ? " · " + esc(r.fase) : ""}</span>
-          <span class="alcance-estado">${esc(r.fecha)}${r.notas ? " · " + esc(sinMontos(r.notas)) : ""}</span>
+          <span class="alcance-estado">${esc(r.fecha)}${r.notas && notaDe(r) ? " · " + esc(notaDe(r)) : ""}</span>
         </span>
       </div>`).join("") + `</div>`;
   }
@@ -3207,14 +3247,20 @@ function esFalloDeRed(err) {
   function desgloseHTML(p, opc = {}) {
     if (!p.alcances || !p.alcances.length) return "";
     if (!usuario.finanzas) {
-      const items = p.alcances.map(a => `
+      // 28-nov (cierre O-F1/O-F2): el título y el estado, al equipo, sin palabras de dinero (Mirabella: «CO #1 — Crédito de
+      // alcance (descuento)», «depósito 50% cobrado»; Barona: «Facturado y cobrado el 30-oct»). Del título queda lo de obra
+      // («CO #1»; el alcance de Heather sin «($125 embebido)»); si no queda nada, su número de CO o el tipo. Del estado, lo que
+      // quede («En ejecución»); si no queda nada no se pinta. Lo mismo hace la vista alcances_equipo de la base (DINERO-EQUIPO.sql, A2).
+      const tituloAlc = a => { const t = String(a.titulo ?? ""), r = sinMontos(frasesEquipo(t)); if (r || !t) return r;
+        const co = t.match(/^(?:CO|Change Order)[ -]?#?[0-9]+/); return co ? co[0] : (a.tipo || "SOW"); };
+      const items = p.alcances.map(a => { const est = sinMontos(frasesEquipo(a.estado || "")); return `
         <div class="alcance-item">
           <span class="alcance-tipo">${esc(a.tipo || "SOW")}</span>
           <span class="alcance-info">
-            <span class="alcance-titulo">${esc(sinMontos(a.titulo))}</span>
-            <span class="alcance-estado">${esc(sinMontos(a.estado || ""))}</span>
+            <span class="alcance-titulo">${esc(tituloAlc(a))}</span>
+            ${est ? `<span class="alcance-estado">${esc(est)}</span>` : ""}
           </span>
-        </div>`).join("");
+        </div>`; }).join("");
       return `<div class="detalle-seccion" id="ficha-contrato"><h3>Contrato y cambios (SOW / CO)</h3>${items}</div>`;
     }
     const filas = p.alcances.map(a => {
@@ -3635,13 +3681,16 @@ function esFalloDeRed(err) {
       const d = new Date(); d.setDate(d.getDate() - 15);
       return fechaISO(d.getFullYear(), d.getMonth(), d.getDate());
     })();
+    // 28-nov (O-F2): al equipo, el texto del punto sin las frases de dinero («cobrado», «no se cobró»); si no queda nada, el
+    // punto no le sale (ni en la lista ni en la cuenta). El dueño, igual que siempre.
     const delAlcance = (state.puntos || [])
       .filter(x => x.proyecto === pid && !tareasBorrando.has("punto:" + x.id))
       .map(x => ({
-        tipo: "punto", id: x.id, texto: x.texto, hecha: x.hecho,
+        tipo: "punto", id: x.id, texto: (usuario && usuario.finanzas) ? x.texto : frasesEquipo(x.texto), hecha: x.hecho,
         prioridad: prioDe(x.prioridad), origen: "alcance",
         autor: "", fecha: "", orden: x.orden || 0, grupo: x.grupo || ""
-      }));
+      }))
+      .filter(t => (usuario && usuario.finanzas) || t.texto);
     const delCampo = pendientesVisibles()
       .filter(x => x.proyecto === pid && (!x.resuelto || (x.fecha || "") >= haceQuince))
       .map(x => ({
@@ -3678,7 +3727,7 @@ function esFalloDeRed(err) {
     // «[via Claude]» sale del texto y va aparte, debajo
     const pv = partirVia(t.texto);
     const meta = [t.proyectoNombre || "", t.autor || "", t.fecha || "",
-                  !ficha && t.grupo ? sinMontos(t.grupo) : ""]
+                  !ficha && t.grupo ? sinMontos(frasesEquipo(t.grupo)) : ""]
       .filter(Boolean).join(" · ");
     const selector = `
       <select class="tarea-prio ${p}" title="Categoría de la tarea">
@@ -4184,9 +4233,20 @@ function esFalloDeRed(err) {
   let asisAvance = "";   // (cerebro v30) por dónde va un trabajo largo del asistente
 
   function asisLlave() { return "mxp_asistente_" + (DB.uid() || "x"); }
+  // 28-nov (O-F2, segunda red; la primera es el cerebro): lo que el asistente le dice al equipo sale sin las frases de dinero.
+  const ASIS_SIN_DINERO = "Eso lo lleva Edgar directamente — pregúntale a él.";
+  // (cierre) párrafo por párrafo, como respuestaAlEquipo del cerebro: así no se pierden las líneas en blanco entre párrafos
+  const asisTextoEquipo = t => String(t ?? "").replace(/\r/g, "").split(/\n[ \t]*\n/).map(p => frasesEquipo(p)).filter(Boolean).join("\n\n") || ASIS_SIN_DINERO;
   function asisCargar() {
     try { asisMsgs = JSON.parse(localStorage.getItem(asisLlave())) || []; }
     catch { asisMsgs = []; }
+    if (!Array.isArray(asisMsgs)) asisMsgs = [];
+    // al equipo, lo que guardó una versión vieja (crudo) se limpia y se vuelve a guardar limpio (solo lo que trae dinero: lo
+    // demás se queda letra por letra)
+    if (usuario && !usuario.finanzas && asisMsgs.some(m => m && m.rol === "assistant" && D.tieneDinero(m.texto))) {
+      asisMsgs = asisMsgs.map(m => m && m.rol === "assistant" && D.tieneDinero(m.texto) ? { ...m, texto: asisTextoEquipo(m.texto) } : m);
+      asisGuardar();
+    }
   }
   function asisGuardar() {
     // Se guardan los últimos 40 para que no crezca sin fin
@@ -4237,7 +4297,7 @@ function esFalloDeRed(err) {
     const burbujas = asisMsgs.map(m => `
       <div class="burbuja${m.rol === "user" ? " mia" : ""}">
         <span class="burbuja-quien">${m.rol === "user" ? esc(usuario.nombre.split(" ")[0]) : ico("chispa") + " Asistente"}</span>
-        <span class="burbuja-texto">${esc(m.texto)}</span>
+        <span class="burbuja-texto">${esc(m.rol === "assistant" && !usuario.finanzas ? asisTextoEquipo(m.texto) : m.texto)}</span>
       </div>`).join("");
 
     $("asistente-panel").innerHTML = `
@@ -4295,11 +4355,12 @@ function esFalloDeRed(err) {
       asisAvance = "";
       const r = await DB.preguntarAsistente(asisMsgs, av => {
         // (cerebro v30) el trabajo largo sigue solo: se enseña por dónde va
-        asisAvance = "Sigo trabajando (" + (av.tanda || 2) + ")…" + (av.avance ? " " + String(av.avance).slice(0, 200) : "");
+        const avTxt = av.avance ? frasesEquipo(av.avance) : "";
+        asisAvance = "Sigo trabajando (" + (av.tanda || 2) + ")…" + (avTxt ? " " + String(avTxt).slice(0, 200) : "");
         pintarAsistente();
       }, asisContexto || asisContextoDeLaApp("asistente"));
       asisAvance = "";
-      if (r && r.respuesta) asisMsgs.push({ rol: "assistant", texto: r.respuesta });
+      if (r && r.respuesta) asisMsgs.push({ rol: "assistant", texto: usuario.finanzas ? r.respuesta : asisTextoEquipo(r.respuesta) });
       else if (r && r.error === "sin_llave") asisMsgs.push({ rol: "assistant", texto: "Todavía no me han conectado la llave del asistente. Edgar tiene que ponerla en Supabase (ANTHROPIC_API_KEY)." });
       else asisMsgs.push({ rol: "assistant", texto: "No pude contestar eso. Inténtalo otra vez en un momento." });
     } catch (err) {
@@ -4731,8 +4792,10 @@ function esFalloDeRed(err) {
     // Lo urgente de verdad: los pendientes de obra Y los puntos del alcance urgentes sin hacer
     const urgPend = pendientesVisibles().filter(x =>
       x.proyecto === p.id && !x.resuelto && x.prioridad === "urgente");
+    // 28-nov (O-F2): al equipo, el punto sin sus frases de dinero; el que queda vacío no cuenta ni sale
     const urgPuntos = (state.puntos || []).filter(x =>
-      x.proyecto === p.id && !x.hecho && prioDe(x.prioridad) === "urgente");
+      x.proyecto === p.id && !x.hecho && prioDe(x.prioridad) === "urgente")
+      .map(x => usuario.finanzas ? x : { ...x, texto: frasesEquipo(x.texto) }).filter(x => usuario.finanzas || x.texto);
     const urg = urgPend.length + urgPuntos.length > 0;
     const primerUrg = partirVia(urgPend.length ? urgPend[0].descripcion : urgPuntos.length ? urgPuntos[0].texto : "").texto;
     const resumen = av && p.estado !== "completado" ? `${av.pct}%` : "";
@@ -4936,7 +4999,7 @@ function esFalloDeRed(err) {
     // Pendientes de obra abiertos + puntos del alcance urgentes sin hacer
     const pend = pendientesAbiertos(p.id);
     const urgPend = pend.filter(x => x.prioridad === "urgente").length;
-    const urgPuntos = (state.puntos || []).filter(x => x.proyecto === p.id && !x.hecho && prioDe(x.prioridad) === "urgente").length;
+    const urgPuntos = (state.puntos || []).filter(x => x.proyecto === p.id && !x.hecho && prioDe(x.prioridad) === "urgente" && (fin || frasesEquipo(x.texto))).length;
     const urg = urgPend + urgPuntos;
     if (pend.length || urg) {
       const txtUrg = `${urg} ${urg === 1 ? "urgente" : "urgentes"}`;
@@ -5010,12 +5073,17 @@ function esFalloDeRed(err) {
 
   // ---- Paneles: cada uno devuelve {izq, der} ----
   function panelResumenHTML(p) {
+    // 28-nov (O-F1): al equipo, sin las frases de cobro («Cobrado al completo», «Facturado en QuickBooks»); cada línea solo si
+    // queda algo. El dueño lo ve tal cual (frasesEquipo y sinMontos no le tocan nada).
+    const proxima = sinMontos(frasesEquipo(p.proximaAccion));
+    const situacion = sinMontos(frasesEquipo(p.estadoDetalle));
+    const ref = sinMontos(frasesEquipo(p.ref));
     const ahora = `
       <div class="detalle-seccion ficha-ahora" id="ficha-ahora">
         <h3>Qué toca ahora</h3>
-        ${p.proximaAccion ? `<h4 class="fa-etq">Próxima acción</h4><p>${esc(sinMontos(p.proximaAccion))}</p>` : ""}
-        ${p.estadoDetalle ? `<h4 class="fa-etq">Situación</h4><p>${esc(sinMontos(p.estadoDetalle))}</p>` : ""}
-        ${p.ref ? `<div class="fa-ref detalle-ref">Ref: ${esc(sinMontos(p.ref))}</div>` : ""}
+        ${p.proximaAccion && proxima ? `<h4 class="fa-etq">Próxima acción</h4><p>${esc(proxima)}</p>` : ""}
+        ${p.estadoDetalle && situacion ? `<h4 class="fa-etq">Situación</h4><p>${esc(situacion)}</p>` : ""}
+        ${p.ref && ref ? `<div class="fa-ref detalle-ref">Ref: ${esc(ref)}</div>` : ""}
       </div>`;
     return { izq: ahora + eventosProyectoHTML(p), der: horasHTML(p) + arranqueHTML(p) };
   }
@@ -6179,7 +6247,9 @@ function esFalloDeRed(err) {
         const faltaAlgo = hechos < lista.length;
         const pctB = Math.round(hechos / lista.length * 100);
         // El nombre del bloque sale en grande también en el teléfono del campo: sin montos
-        const titulo = g ? `<span data-no-i18n>${esc(sinMontos(g))}</span>` : "<span>Sin bloque</span>";
+        // 28-nov (O-F2): al equipo, sin las frases de dinero; si el nombre entero hablaba de dinero, «•••» (el bloque sigue aparte)
+        const gVis = sinMontos(frasesEquipo(g));
+        const titulo = g ? `<span data-no-i18n>${esc(gVis || "•••")}</span>` : "<span>Sin bloque</span>";
         const dato = info ? "<span>no cuenta para el avance</span>" : `${hechos} de ${lista.length}`;
         const barra = info ? "" : `<div class="barra fina"><div class="barra-relleno${pctB >= 100 ? " ok" : ""}" style="width:${pctB}%"></div></div>`;
         const kb = g ? huella(g) : "";
@@ -6472,7 +6542,7 @@ function esFalloDeRed(err) {
         i.fecha ? fechaBonita(i.fecha) : "",
         i.permiso ? "Permiso " + i.permiso : "",
         i.jurisdiccion || "",
-        i.notas ? sinMontos(i.notas) : ""
+        i.notas ? sinMontos(frasesEquipo(i.notas)) : ""
       ].filter(Boolean);
       const detalles = partes.map(esc).join(" · ");
       // El dueño ve UN botón con el resultado («Programada ▾»); el select y la
@@ -6549,7 +6619,9 @@ function esFalloDeRed(err) {
     const cuantas = fichaVista.fotosTodas.has(p.id) ? todas.length : (esEscritorio() ? 15 : 9);
     const fotos = todas.slice(0, cuantas);
     const items = fotos.map(f => {
-      const nota = f.nota ? sinMontos(f.nota) : "";
+      // 28-nov (O-F2): la nota y el candado de «Corregir la nota» (abajo) con el MISMO filtro: si al autor se le recortó algo, no
+      // puede guardar encima de la nota recortada
+      const nota = f.nota ? sinMontos(frasesEquipo(f.nota)) : "";
       const pie = [nota, [f.autor, f.fecha].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
       // Los botones de siempre, con las MISMAS condiciones: el dueño enseña u oculta
       // (si no hay luz verde) y corrige cualquier nota; el campo solo la de sus fotos,
@@ -6559,7 +6631,7 @@ function esFalloDeRed(err) {
           <button type="button" class="foto-cliente${f.portal ? " on" : ""}" data-id="${f.id}" data-portal="${f.portal ? 1 : 0}"
             title="${f.portal ? "El cliente sí ve esta foto" : "El cliente no la ve"}">${f.portal ? "El cliente la ve · ocultársela" : "Enseñársela al cliente"}</button>`}
           <button type="button" class="foto-nota" data-id="${f.id}" data-nota="${esc(f.nota || "")}"
-            title="Corregir la descripción de la foto">Corregir la nota</button>` : (f.autorId === usuario.id && sinMontos(f.nota || "") === (f.nota || "") ? `
+            title="Corregir la descripción de la foto">Corregir la nota</button>` : (f.autorId === usuario.id && !D.tieneDinero(f.nota || "") ? `
           <button type="button" class="foto-nota" data-id="${f.id}" data-nota="${esc(f.nota || "")}"
             title="Corregir la descripción de tu foto">Corregir la nota</button>` : "");
       const video = esVideo(f.ruta);
@@ -8023,15 +8095,20 @@ function esFalloDeRed(err) {
       `<h3 class="historial-titulo">Mis reportes (toca ${ico("lapiz")} para corregir)</h3>` +
       mios.slice(-10).reverse().map(r => {
         const p = proyectos().find(x => x.id === r.proyecto);
+        // 28-nov (cierre O-F2): la nota, al equipo, sin dinero (muchas las dicta Edgar en la fila del trabajador: «change order
+        // $…», «Se cobra aparte a Roberto»). Si llevaba dinero no se le pone en el cuadro de corregir ni se manda al guardar:
+        // así no pisa lo de Edgar con un texto recortado (como «Corregir la nota» de las fotos)
+        const notaVis = usuario.finanzas ? (r.notas || "") : sinMontos(frasesEquipo(r.notas));
+        const notaBloq = !usuario.finanzas && D.tieneDinero(r.notas || "");
         return `<div class="alcance-item">
             <span class="alcance-tipo">${esc(r.horas)}h</span>
             <span class="alcance-info">
               <span class="alcance-titulo">${esc(p ? p.nombre : r.proyecto)}</span>
-              <span class="alcance-estado">${esc(r.fecha)}${r.fase ? " · " + esc(r.fase) : ""}${r.co ? " · " + esc(r.co) : ""}${r.notas ? " · " + esc(r.notas) : ""}</span>
+              <span class="alcance-estado">${esc(r.fecha)}${r.fase ? " · " + esc(r.fase) : ""}${r.co ? " · " + esc(r.co) : ""}${notaVis ? " · " + esc(notaVis) : ""}</span>
             </span>
             <button type="button" class="insp-borrar btn-horas-editar" data-id="${r.id}" title="Corregir o eliminar" aria-label="Corregir o eliminar">${ico("lapiz")}</button>
           </div>
-          <form class="cal-form form-horas-editar" data-id="${r.id}" data-fase="${esc(r.fase)}" hidden>
+          <form class="cal-form form-horas-editar" data-id="${r.id}" data-fase="${esc(r.fase)}"${notaBloq ? ` data-nota-bloqueada="1"` : ""} hidden>
             <div class="modal-fila">
               <label>Fecha
                 <input name="fecha" type="date" value="${esc(r.fecha)}" required>
@@ -8049,9 +8126,9 @@ function esFalloDeRed(err) {
             <label>Change Order (opcional — vacío = contrato normal)
               <input name="co" type="text" value="${esc(r.co || "")}" placeholder="Ej: CO #1" autocomplete="off">
             </label>
-            <label>Notas (aquí puedes agregar lo que te faltó)
+            ${notaBloq ? `<p class="modal-nota">La nota la corrige Edgar.</p>` : `<label>Notas (aquí puedes agregar lo que te faltó)
               <textarea name="notas" rows="3" autocomplete="off">${esc(r.notas || "")}</textarea>
-            </label>
+            </label>`}
             <div class="modal-botones">
               <button type="button" class="accion secundaria btn-horas-borrar" data-id="${r.id}">Eliminar</button>
               <button type="submit" class="accion">Guardar cambios</button>
@@ -8102,14 +8179,16 @@ function esFalloDeRed(err) {
         e.preventDefault();
         const d = new FormData(form);
         try {
-          await DB.cambiarHoras(form.dataset.id, {
+          const cambios = {
             fecha: d.get("fecha"),
             horas: Number(d.get("horas")),
             proyecto_id: d.get("proyecto"),
             fase: d.get("fase"),
             co: (d.get("co") || "").toString().trim() || null,
             notas: (d.get("notas") || "").toString().trim() || null
-          });
+          };
+          if (form.dataset.notaBloqueada) delete cambios.notas;   // la nota con dinero no se toca (la corrige Edgar)
+          await DB.cambiarHoras(form.dataset.id, cambios);
           await recargar();
           avisar("Reporte corregido ✓");
         } catch (err) { avisar("No se pudo corregir: " + err.message, true); }
@@ -8531,11 +8610,11 @@ function esFalloDeRed(err) {
     const lineaComprado = m => conComprado && m.estado === "comprado" && m.compradoEl
       ? `<span class="alcance-estado mat-comprado-el"><span>${esc("Comprado " + costosFechaCorta(costosDiaFL(m.compradoEl)))}</span> <span>${esc(costosHoraFL(m.compradoEl))}</span>${m.compradoPor ? ` <span>${esc("· " + m.compradoPor)}</span>` : ""}</span>` : "";
 
-    const filaMat = m => `
+    const filaMat = m => { const mv = materialParaEquipo(m); return `
       <div class="mat-item ${m.estado}">
         <span class="mat-icono">${m.estado === "falta" ? ico("rojo") : "✓"}</span>
         <span class="alcance-info">
-          <span class="alcance-titulo">${esc(sinMontos(m.descripcion))}${m.cantidad ? ` <span class="mat-cant">— ${esc(sinMontos(m.cantidad))}</span>` : ""}</span>
+          <span class="alcance-titulo">${esc(mv.descripcion)}${mv.cantidad ? ` <span class="mat-cant">— ${esc(mv.cantidad)}</span>` : ""}</span>
           <span class="alcance-estado">${esc(nombreProy(m.proyecto))} · ${esc(m.autor)} ${esc(m.fecha)}</span>
           ${lineaComprado(m)}
         </span>
@@ -8580,7 +8659,7 @@ function esFalloDeRed(err) {
           <button type="button" class="accion secundaria btn-mat-eliminar" data-id="${m.id}">Eliminar</button>
           <button type="submit" class="accion">Guardar cambios</button>
         </div>
-      </form>` : ""}`;
+      </form>` : ""}`; };
 
     // Pendientes de obra abiertos donde falta un material, dicho explícito (y que no
     // hayan sido pasados ya a la lista)
@@ -9000,7 +9079,8 @@ function esFalloDeRed(err) {
         // el último sitio por donde un precio escrito en la cantidad
         // ("1 día (~$280)") se le podía escapar a Jian o a Osbel.
         // Para el dueño, sinMontos devuelve el texto tal cual.
-        for (const m of items) texto += `• ${alSupply(sinMontos(m.descripcion))}${m.cantidad ? ` — ${alSupply(sinMontos(m.cantidad))}` : ""}\n`;
+        // 28-nov (O-F2): la MISMA limpieza que la pantalla (materialParaEquipo)
+        for (const m of items) { const mv = materialParaEquipo(m); texto += `• ${alSupply(mv.descripcion)}${mv.cantidad ? ` — ${alSupply(mv.cantidad)}` : ""}\n`; }
       }
       if (navigator.share) {
         try { await navigator.share({ title: "Lista de materiales", text: texto }); return; }
@@ -11947,13 +12027,16 @@ function esFalloDeRed(err) {
   async function pedirRepartoIA(est, foto) {
     const f = foto || fotoDe(est);
     const materialPct = f.bid > 0 ? Math.round(f.material / f.bid * 1000) / 10 : 0;
-    const monto = s => /\$\s*\d|\b\d{1,3}(,\d{3})+(\.\d{2})?\b|\b\d+\.\d{2}\b|\b(dolares|dólares|dollars|usd)\b/i.test(s);
+    // 28-nov (O-F2 §3.7): fuera el renglón que lleva dinero según la lista común (o la regla de antes: nunca menos que hoy), y a
+    // los que quedan se les tapan además los números sueltos de 4 a 6 cifras («Kitchen remodel 8893», «1.5k», «fee 450»)
+    const montoViejo = s => /\$\s*\d|\b\d{1,3}(,\d{3})+(\.\d{2})?\b|\b\d+\.\d{2}\b|\b(dolares|dólares|dollars|usd)\b/i.test(s);
+    const monto = s => D.tieneDinero(s) || montoViejo(s);
     const renglones = itemsDelEstimado(est).map(it => `${it.cantidad || ""} ${nombreParaCliente(it.item)}`.trim())
       .concat((Array.isArray(est.lineas_material) ? est.lineas_material : [])
         .filter(l => l.tipo !== "log" && l.tipo !== "sub").map(l => String(l.desc || "")))
-      .filter(t => t && !monto(t)).slice(0, 60);
+      .filter(t => t && !monto(t)).map(t => D.taparParaIA(t)).slice(0, 60);
     const j = await DB.decidirReparto({
-      nombre: monto(est.nombre || "") ? "" : (est.nombre || ""), modo: est.modo || "", tipo: est.tipo || "",
+      nombre: monto(est.nombre || "") ? "" : D.taparParaIA(est.nombre || ""), modo: est.modo || "", tipo: est.tipo || "",
       tamano: tamanoDe(f.bid), horas: Math.round(Number(f.horas) || 0), material_pct: materialPct,
       retencion_pct: Math.round(retencionDe(est) * 1000) / 10, trabajo: renglones,
       proyecto_id: est.proyecto_id || null
@@ -15678,7 +15761,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       const titulos = evsDia.slice(0, 3).map(e => {
         const quien = (e.asignados || []).map(x => String(x).split(" ")[0]).join(", ");
         // Regla 3: el campo no ve cifras en el título del evento
-        const tit = sinMontos(e.titulo || "");
+        // 28-nov (O-F11): y sin las frases de dinero («Recoger cheque» → «Cita»)
+        const tit = sinMontos(tituloCita(e.titulo || ""));
         const corto = tit.replace(/^[^—-]*[—-]\s*/, "").trim() || tit;
         return `<span class="cal-ev" title="${esc(tit)}${quien ? " · " + esc(quien) : ""}">${esc(corto)}</span>`;
       }).join("");
@@ -15711,9 +15795,9 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const fila = e => `<div class="agenda-item">
           <span class="agenda-hora">${esc(e.fecha.slice(5))} ${esc(e.hora || "")}</span>
           <span class="agenda-info">
-            <span class="agenda-titulo">${esc(sinMontos(e.titulo))}</span>
+            <span class="agenda-titulo">${esc(sinMontos(tituloCita(e.titulo)))}</span>
             ${e.asignados && e.asignados.length ? `<span class="agenda-lugar">${ico("persona")} ${esc(e.asignados.join(", "))}</span>` : ""}
-            ${e.ubicacion ? `<span class="agenda-lugar">${ico("pin")} ${esc(e.ubicacion)}</span>` : ""}
+            ${e.ubicacion && frasesEquipo(e.ubicacion) ? `<span class="agenda-lugar">${ico("pin")} ${esc(frasesEquipo(e.ubicacion))}</span>` : ""}
           </span>
         </div>`;
     const mas = evs.slice(3);
@@ -15736,11 +15820,11 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
           return `<div class="agenda-item${e.alerta ? " alerta" : ""}${e.estadoEv === "cancelado" ? " ev-cancelado" : ""}">
               <span class="agenda-hora${horaSinReloj(e.hora) ? " sin-reloj" : ""}">${esc(e.hora || "")}</span>
               <span class="agenda-info">
-                <span class="agenda-titulo"${e.estadoEv === "cancelado" ? ' style="text-decoration:line-through;opacity:.6"' : ""}>${esc(sinMontos(e.titulo))}${e.estadoEv === "hecho" ? " ✓" : ""}${e.estadoEv === "cancelado" ? " (cancelado)" : ""}</span>
+                <span class="agenda-titulo"${e.estadoEv === "cancelado" ? ' style="text-decoration:line-through;opacity:.6"' : ""}>${esc(sinMontos(tituloCita(e.titulo)))}${e.estadoEv === "hecho" ? " ✓" : ""}${e.estadoEv === "cancelado" ? " (cancelado)" : ""}</span>
                 ${p ? `<span class="agenda-lugar">${ico("llave")} ${esc(nombreVis(p.nombre))}</span>` : ""}
                 ${e.asignados && e.asignados.length ? `<span class="agenda-lugar">${ico("persona")} ${esc(e.asignados.join(", "))}</span>` : ""}
-                ${e.ubicacion ? `<span class="agenda-lugar">${ico("pin")} ${esc(e.ubicacion)}</span>` : ""}
-                ${e.nota ? `<span class="agenda-nota">${esc(sinMontos(e.nota))}</span>` : ""}
+                ${e.ubicacion && frasesEquipo(e.ubicacion) ? `<span class="agenda-lugar">${ico("pin")} ${esc(frasesEquipo(e.ubicacion))}</span>` : ""}
+                ${e.nota && frasesEquipo(e.nota) ? `<span class="agenda-nota">${esc(sinMontos(frasesEquipo(e.nota)))}</span>` : ""}
               </span>
               ${usuario.editar && e.estadoEv === "programado" && !String(e.id).startsWith("insp-") ? `
               <button type="button" class="chip-cobrar ev-cerrar" data-id="${e.id}" data-estado="hecho" title="Se hizo — cerrar este día">✓</button>
@@ -16612,7 +16696,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     // ser otra versión) y cualquiera que escriba en la propuesta podría meter un juicio. Si el juez de aquí lo tira o lo deja
     // distinto, no vale: se quita y se dice.
     const armado0 = armadoLocal || delChat;
-    const armado = armado0 && alcArmadoSigueValiendo(armado0) ? armado0 : null;
+    const armado = armado0 && alcArmadoSigueValiendo(armado0, proy.id) ? armado0 : null;
     const delChatOk = !!(armado && armado === delChat);
     alcActivo = {
       proyecto: proy, propuesta: prop || null,
@@ -19305,12 +19389,39 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     return ad;
   }
 
+  // 28-nov (O-F2 §3.6, el P193): los montos de verdad de la obra (contrato, cobrado, SOW, hitos, facturas, las opciones de sus
+  // propuestas y lo que ofertó su estimado), todos del state del dueño. Van SOLO al juez (verificarArmado), nunca a la ficha que
+  // viaja a la IA: el juez rechaza en lo que devolvió la IA un número que, leído en dólares, cae a ±1 de uno de estos.
+  function montosDeLaObra(proyectoId) {
+    const out = [];
+    const mete = v => { const n = Number(v); if (Number.isFinite(n) && n >= 100) out.push(Math.round(n * 100) / 100); };
+    try {
+      const p = proyectoPorId(proyectoId);
+      if (p) {
+        mete(p.contrato); mete(p.cobrado); mete(p.presupuestoMateriales);
+        for (const a of p.alcances || []) { mete(a.monto); mete(a.cobrado); }
+        for (const h of p.hitos || []) mete(h.monto);
+        for (const f of (p.facturas || []).concat(p.facturasAnuladas || [])) mete(f.monto);
+      }
+      const props = ((propData && propData.propuestas) || []).filter(x => x && String(x.proyecto_id) === String(proyectoId));
+      const ids = new Set(props.map(x => x.id));
+      for (const o of (propData && propData.opciones) || []) if (o && ids.has(o.propuesta_id)) mete((Number(o.centavos) || 0) / 100);
+      const ests = ((estData && estData.estimados) || []).filter(e => e && e.proyecto_id === proyectoId);
+      for (const e of ests) { try { mete(fotoDe(e).bid); } catch { /* sin foto */ } }
+      const pe = alcPrecioEstimado(proyectoId);
+      if (pe) mete(pe.monto);
+    } catch { /* lo que se pudo juntar */ }
+    return [...new Set(out)];
+  }
+
   // (hallazgo 8) ¿Sigue valiendo un armado guardado? El juez del teléfono otra vez (verificarArmado: el dinero, el molde y el
   // juicio con sus cláusulas adaptadas): si da error o deja el juicio distinto del guardado, no vale.
-  function alcArmadoSigueValiendo(M) {
+  // 28-nov (O-F2 §3.6): con los montos de la obra (proyectoId; si no se da, la del alcance abierto).
+  function alcArmadoSigueValiendo(M, proyectoId) {
     try {
       if (!M || !M.paquete || !Array.isArray(M.lineas)) return false;
-      const V = Alcance.verificarArmado(M.lineas, M.paquete, M.ficha || {}, M.perfil || {});
+      const pid = proyectoId || (alcActivo && alcActivo.proyecto ? alcActivo.proyecto.id : null);
+      const V = Alcance.verificarArmado(M.lineas, M.paquete, M.ficha || {}, M.perfil || {}, { montosObra: pid ? montosDeLaObra(pid) : [] });
       if (!V || V.error || !V.armado_limpio) return false;
       return JSON.stringify(V.armado_limpio.juicio || null) === JSON.stringify(M.paquete.juicio || null);
     } catch { return false; }
@@ -19499,7 +19610,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     // el perfil que usan el juez y armadoAHoja: el que viajó, más las lecciones de un hecho que aplica el programa
     const perfil = alcPerfilConLecciones(M0.perfil, M0.lecciones_hecho, M0.ficha);
     let V;
-    try { V = Alcance.verificarArmado(M0.hoja.lineas, r.lectura, M0.ficha, perfil); }
+    // 28-nov (O-F2 §3.6): el juez, además, con los montos de la obra (no viajan a la IA)
+    try { V = Alcance.verificarArmado(M0.hoja.lineas, r.lectura, M0.ficha, perfil, { montosObra: A && A.proyecto ? montosDeLaObra(A.proyecto.id) : [] }); }
     catch { V = { error: "armado_invalido" }; }
     if (!V || V.error) {
       A.armado_error = { texto: alcErrorArmado({ error: (V && V.error) || "armado_invalido" }), codigo: (V && V.error) || "armado_invalido", esfuerzo: M0.esfuerzo };
@@ -20526,7 +20638,9 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // respetan; los pendientes que no estén en el contrato se quitan.
   async function alcSincronizarPuntos(proyectoId, items) {
     // (tanda 4) la lista de tareas la ven Jian y Osbel: un renglón con un monto no entra (regla 3 de la casa)
-    const conDinero = t => { try { return Alcance.traeDineroEstricto(t) || Alcance.pareceDinero(t) || Alcance.esMontoArmar(t) || hablaDeDinero(t) && /\d{3}/.test(t); } catch { return true; } };
+    // 28-nov (O-F2): con el detector VIEJO a propósito (hablaDeDineroChecklist): el nuevo cambiaría qué renglones entran y los
+    // puntos sin hacer que no estén en la lista se borran. Lo que el equipo ve de cada punto lo limpia la pantalla (frasesEquipo).
+    const conDinero = t => { try { return Alcance.traeDineroEstricto(t) || Alcance.pareceDinero(t) || Alcance.esMontoArmar(t) || hablaDeDineroChecklist(t) && /\d{3}/.test(t); } catch { return true; } };
     const titulos = (items || []).map(it => String(it.titulo || "").trim()).filter(Boolean).filter(t => !conDinero(t));
     if (!titulos.length) return false;
     const actuales = ((state && state.puntos) ? state.puntos : []).filter(x => x.proyecto === proyectoId);
