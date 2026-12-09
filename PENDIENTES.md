@@ -12,8 +12,8 @@
 - **C-F4**, media, chico: cuando le cuentas con tus palabras un pago de la línea de crédito, la IA dice que hay que darla de alta, y ya lo está.
 - **C-F5**, media, mediano: la IA de antes no sabe de la nómina; si apruebas lo que propone para un cargo de Gusto, se salta la página de Nómina.
 - **C-F6**, media, mediano: la IA gasta de más: propone en cargos que la Bandeja ya sabe qué son, y lo de una consulta que se corta no se suma al tope del mes.
-- **C-F7**, media, mediano: si devengas las horas de un ayudante cuyo Zelle clasificaste a mano, el costo queda dos veces en el mes.
-- **C-F8**, media, chico: si un ayudante tiene un solo nombre en la app, un pago a otra persona que se llame parecido puede entrar solo como pago de sus horas.
+- **C-F7**, media, mediano: si devengas las horas de un ayudante cuyo Zelle clasificaste a mano, el costo queda dos veces en el mes (hecho y revisado el 9-dic: al devengar, la app frena y te pregunta por ese pago; falta que lo pegues, archivo 16).
+- **C-F8**, media, chico: si un ayudante tiene un solo nombre en la app, un pago a otra persona que se llame parecido puede entrar solo como pago de sus horas (hecho y revisado el 9-dic: con un solo nombre, su pago espera tu «Así es»; falta que lo pegues, archivo 16).
 - **C-F9**, media, mediano: algunos totales los suma el teléfono y no la base, y pueden no cuadrar con el libro por un centavo.
 - **C-F10**, media, mediano: las horas de diciembre que se pagan en enero caen en el año siguiente; hay que preguntarle al CPA cómo lo quiere.
 - **C-F11**, media, mediano: lo que le retienes a un subcontratista no queda como dinero que le debes; entra al costo el día que le pagas.
@@ -34,12 +34,13 @@
 - **C-F35**, media, chico: un mismo cargo que llega por el archivo del banco y por la conexión automática con textos distintos no se detecta como repetido, y podría contarse dos veces (9-dic; semana del 11 al 17-dic).
 - **C-F36**, media, chico: las transferencias que te mandan los clientes llegan sin el nombre de quien paga; hay que ver si la conexión con el banco lo trae en otro campo (9-dic; semana del 11 al 17-dic).
 - **C-F37**, alta, chico: la conexión con QuickBooks no trajo a la app algunas facturas de octubre a diciembre: las de un cliente sin obra en la app y las partes de una factura con trabajos en varias casas; sin ellas sus cobros no tienen contra qué casar (9-dic; se arregla con tu sí, antes de cerrar noviembre).
+- **C-F38**, baja, chico: varios avisos dicen «desmarca la factura en la obra», pero la ficha no tiene un botón para desmarcar una factura cobrada; hoy solo se puede por la consola técnica (salió en la revisión del 9-dic; semana del 18 al 24-dic).
 - **C-F16**, baja, chico: varios textos de la Bandeja confunden: avisos que se contradicen, una pregunta que manda a la caja equivocada y mensajes técnicos.
 - **C-F17**, baja, chico: una compra cuya descripción diga «Gusto» o «payroll» sale como cargo de nómina hasta que la clasificas a mano.
 - **C-F18**, baja, mediano: si anulas la factura de un hito antes del 1 de enero, no hay forma de volver a facturarlo.
 - **C-F19**, baja, chico: en el teléfono, una fila de la balanza del paquete del contador sale descolocada.
 - **C-F21**, baja, chico: uno de los archivos del banco que se pegan está casi en su tamaño máximo (le quedan unos 900 bytes), y el próximo cambio ya no cabe sin partirlo de otra forma.
-- **C-F22**, baja, mediano: la portada de Contabilidad carga a tiempo, pero justo; con más datos podría tardar.
+- **C-F22**, baja, mediano: la portada de Contabilidad carga a tiempo, pero justo; con más datos podría tardar (hecho y revisado el 9-dic: tarda más o menos la mitad; falta que lo pegues, archivo 18, y publicar la app).
 - **O-F1**, alta, chico: la tabla de horas estimadas de las obras quedó sin candado; cualquiera con una cuenta en la app, aunque esté dado de baja, las puede ver.
 - **O-F2**, alta, mediano: el repositorio público trae nombres de obras y clientes, montos de estimados y tus precios, y cualquiera en internet los puede leer (decides tú cómo sacarlos).
 - **O-F3**, alta, chico: la clave que manda los avisos al teléfono del equipo estuvo a la vista y no se ha cambiado; con ella alguien podría mandar avisos falsos.
@@ -75,11 +76,11 @@
 - **C-P20**, baja, grande: el contador de guardia: una IA que te explica por qué algo no cuadra y te avisa de lo raro, sin anotar sola.
 - **C-P21**, baja, grande: preparar en la app los pagos a subs y proveedores, y mandarlos al banco en un solo lote.
 - **C-P22**, baja, chico: un acceso de solo lectura para tu contador.
-- **C-P23**, baja, mediano: detalles de los estados: ver un trimestre, el porcentaje de cada gasto y cargar la balanza de QuickBooks desde la app.
+- **C-P23**, baja, mediano: detalles de los estados: ver un trimestre, el porcentaje de cada gasto y cargar la balanza de QuickBooks desde la app (el 9-dic quedaron hechos y revisados el trimestre y el «% de ingresos»; falta que lo pegues, archivo 17, y publicar la app. Cargar la balanza desde la app necesita una función con permiso de escribir: lo decides tú; mientras, se sigue haciendo en el SQL Editor una vez al mes).
 - **C-P24**, baja, mediano: partir un Zelle que trae horas y reembolso, y corregir parte de una factura con una nota de crédito.
 - **C-P25**, baja, chico: opciones que faltan en el banco: elegir qué facturas de un proveedor pagas y cambiar el tipo de una partida.
 - **C-P26**, baja, chico: que los gastos fijos de cada mes se registren solos, y que la app lleve sola el impuesto de uso en vez de solo preguntarlo.
-- **C-P27**, baja, chico: completar la guía de qué hacer si algo falla, y las decisiones pendientes de la portada.
+- **C-P27**, baja, chico: completar la guía de qué hacer si algo falla, y las decisiones pendientes de la portada (hecho y revisado el 9-dic: `docs/conta/OPERACION.md` trae el calendario de cada mes, los problemas típicos y qué hacer, y las decisiones de la portada).
 - **O-P1**, media, mediano: guardar en el repositorio una copia del código del portal, el asistente y el correo, que hoy no tiene respaldo aquí.
 - **O-P2**, media, grande: que la IA lea la cotización del proveedor renglón por renglón y te proponga antes de tocar el estimado.
 - **O-P3**, baja, mediano: que un estimado congelado no recalcule sus renglones con los precios de hoy.
@@ -96,8 +97,8 @@
 - **C-D4**, media, mediano: menos texto en cada tarjeta, con lo demás detrás de «ver detalle».
 - **C-D5**, media, mediano: el cierre del mes como un circuito que se enciende paso a paso.
 - **C-D6**, media, grande: pasar la Bandeja vieja de «Más opciones» al lenguaje sencillo de la nueva, sin códigos de cuenta.
-- **C-D7**, baja, chico: una marca siempre visible de que el libro está sano y revisado hoy.
-- **C-D8**, baja, chico: en la portada, cuántas semanas de gastos cubre el dinero que tienes.
+- **C-D7**, baja, chico: una marca siempre visible de que el libro está sano y revisado hoy (hecho y revisado el 9-dic en la portada: «LIBRO SANO», «EN ROJO» o «SIN REVISAR HOY»; llega al publicar la app. Falta que se vea también en las demás páginas de Contabilidad).
+- **C-D8**, baja, chico: en la portada, cuántas semanas de gastos cubre el dinero que tienes (hecho y revisado el 9-dic: si el libro va atrasado no da número y dice qué falta; falta que lo pegues, archivo 18, y publicar la app).
 - **C-D9**, baja, chico: poder decir con tus palabras qué es un grupo de cargos repetidos.
 - **C-D10**, baja, mediano: que el anticipo de un cliente se vea en su obra.
 - **C-D11**, media, chico: conciliar una tarjeta que corta a mitad de mes: que la pantalla ayude con «saldo del corte más lo que pasó después» (9-dic; semana del 11 al 17-dic).
@@ -133,12 +134,13 @@
 
 - Contestar en la Bandeja las tarjetas del prestamista: las 7 cuotas del préstamo y los 2 desembolsos de la línea («Así es»), y el pago de la línea del 18-nov, poniendo cuánto fueron intereses según su estado de cuenta. Después, decirme cuánto dice el prestamista que debes de la línea.
 - Contestar dos preguntas: con qué nombre llegó al banco el dinero del préstamo a plazo, y si la línea debía algo antes del 1 de octubre.
-- Para cerrar octubre (C-P1): pegar en el SQL Editor los arreglos de C-F25 (12 filas «ok:») y C-F26 (7) y después tocar «Casar otra vez» en la Bandeja una vez; pegar también el de C-F3 (7 filas «ok:»), en cualquier orden; subir la foto de 4 recibos de octubre y decirme cómo pagaste otro; contestar los movimientos de octubre en la Bandeja; conciliar cada cuenta al 31-oct con los saldos que te di por el chat; y cerrar en «Cierre del mes» primero la apertura y después octubre.
+- **El lote del 9-dic: pegar en el SQL Editor los archivos 8 a 18, en orden** (te los mandé numerados, con su paso a paso; también en `pruebas/conta/README.md`, «El lote del 9-dic»). Después, tocar «Casar otra vez» una vez y decirme sí para desplegar la función de facturas y publicar la app. Unos 30 minutos.
+- Para cerrar octubre (C-P1), el jueves: seguir la guía del cierre que te mandé (las preguntas de dinero, los papeles que hay que bajar y el orden de trabajo); subir la foto de los recibos que tengas; contestar los movimientos de octubre en la Bandeja; conciliar cada cuenta al 31-oct con su estado de cuenta; y cerrar en «Cierre del mes» primero la apertura y después octubre.
 - Preguntarle al CPA: si el formulario es el 1120 o el 1120-S; cómo quiere que factures el avance de obra; dónde van las horas de diciembre que se pagan en enero; si acepta el avance de obra «costo a costo» y si lo quiere al 31 de diciembre; si el 1099 de 2026 se arma con QuickBooks (enero a septiembre) más la app (octubre a diciembre); y si el cierre de 2026 se hace igual.
 - Darme el porcentaje de carga de la mano de obra, a qué cuenta van las horas sin obra y una obra terminada que conozcas bien.
 - En Gusto: bajar el Payroll journal en CSV y la plantilla de importación, y dar de alta a los ayudantes antes del 11 de diciembre.
 - Facturación desde la app (C-P3), en este orden:
-  - Ahora, cuando me digas que sí: (1) pega en el SQL Editor `docs/conta/arreglos/2026-12-05-facturas-a.sql` entero; salen 10 filas «ok:» (si lo pegas otra vez, la primera dice «ya tenía»). (2) Yo despliego la función `facturas` nueva (v2, con «Verify JWT» apagado como la de hoy) y publico la app (`js/conta.js` y `css/conta.css`, con su `?v=` nuevo). (3) Pega `docs/conta/c11-pruebas.sql`: 66 filas, todas en true. (4) En Facturas → Ajustes, toca «Comprobar».
+  - Ahora: el archivo 11 del lote (lo de arriba). Cuando me digas que sí, despliego la función `facturas` nueva (v2, con «Verify JWT» apagado como la de hoy) y publico la app. Después, pega `docs/conta/c11-pruebas.sql` (66 filas, todas en true) y, en Facturas → Ajustes, toca «Comprobar».
   - Esta semana: preguntarle a Operaciones qué dominio de correo usa el cartero (el correo de las facturas tiene que ser de ese dominio, no un Gmail).
   - Antes del 11-dic (a más tardar el 17): en Facturas → Ajustes, en inglés, el nombre de la empresa, la licencia, la dirección, el teléfono, la web, el correo de facturas, el «How to pay» y los términos (te mandé un texto propuesto). La retención no hace falta: no retienes. Pon el correo ANTES de emitir cualquier factura.
   - Antes del 14-dic: decidir desde qué mes exige el cierre el WIP. Hoy lo exige desde noviembre y no hay nada puesto, así que noviembre no cierra. Recomendación: enero 2027 (en WIP → Ajustes).
