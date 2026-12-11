@@ -1,6 +1,6 @@
 # Pendientes de max-power-panel
 
-Última revisión: 9-dic-2026. Este archivo es la lista de trabajo de la app y se mantiene al día aquí.
+Última revisión: 11-dic-2026. Este archivo es la lista de trabajo de la app y se mantiene al día aquí.
 
 **Reglas:** el uso se reinicia el viernes, y para mejorar las apps se usa como máximo el 60 %. Cada viernes se propone el plan de la semana, empezando por fallas y prioridad alta. El jueves se proponen puntos chicos si sobra uso. Nada se cambia sin que Edgar apruebe. Al terminar cada punto, se marca hecho con la fecha y se explica en español sencillo. Los puntos se hacen en Opus cuando da el mismo resultado; Fable solo en el punto que lo necesite para salir bien, y antes de empezar se dice por qué. Nunca se baja la calidad ni la seguridad por ahorrar uso.
 
@@ -134,7 +134,7 @@
 
 - Contestar en la Bandeja las tarjetas del prestamista: las 7 cuotas del préstamo y los 2 desembolsos de la línea («Así es»), y el pago de la línea del 18-nov, poniendo cuánto fueron intereses según su estado de cuenta. Después, decirme cuánto dice el prestamista que debes de la línea.
 - Contestar dos preguntas: con qué nombre llegó al banco el dinero del préstamo a plazo, y si la línea debía algo antes del 1 de octubre.
-- **El lote del 9-dic: pegar en el SQL Editor los archivos 8 a 18, en orden** (te los mandé numerados, con su paso a paso; también en `pruebas/conta/README.md`, «El lote del 9-dic»). Después, tocar «Casar otra vez» una vez y decirme sí para desplegar la función de facturas y publicar la app. Unos 30 minutos.
+- **El lote del 9-dic quedó pegado el 11-dic** (los archivos 8 a 18, todos con sus filas «ok» y sin errores), y tocaste «Casar otra vez». Falta: (1) decirme sí para desplegar la función de facturas y publicar la app; hasta entonces no toques «Ya cobré»; (2) pegar las 4 pruebas (c9, c11, c16 y c17 -pruebas) y mandarme lo que salga; (3) poner nombre y apellido de los dos ayudantes que nombra el archivo 16 en Costo por obra → Personas, como los escribe el banco (mientras, sus Zelle esperan tu «Así es» en la Bandeja).
 - Para cerrar octubre (C-P1), el jueves: seguir la guía del cierre que te mandé (las preguntas de dinero, los papeles que hay que bajar y el orden de trabajo); subir la foto de los recibos que tengas; contestar los movimientos de octubre en la Bandeja; conciliar cada cuenta al 31-oct con su estado de cuenta; y cerrar en «Cierre del mes» primero la apertura y después octubre.
 - Preguntarle al CPA: si el formulario es el 1120 o el 1120-S; cómo quiere que factures el avance de obra; dónde van las horas de diciembre que se pagan en enero; si acepta el avance de obra «costo a costo» y si lo quiere al 31 de diciembre; si el 1099 de 2026 se arma con QuickBooks (enero a septiembre) más la app (octubre a diciembre); y si el cierre de 2026 se hace igual.
 - Darme el porcentaje de carga de la mano de obra, a qué cuenta van las horas sin obra y una obra terminada que conozcas bien.
@@ -156,6 +156,7 @@
 
 ## Hecho
 
+- 11-dic-2026 (C-F25, C-F26, C-F3, C-P3 paquetes A y B, C-F28, C-F27, C-P9, C-F7, C-F8, C-P23, C-D8 y C-F22): pegaste el lote del 9-dic, los archivos 8 a 18, sin ningún error. Al pegar la retención en cero entró al libro una factura que esperaba. La app no tenía ninguna factura cobrada por poner al día. Lo que se ve en pantalla llega al publicar la app.
 - 9-dic-2026 (C-F20): las pruebas de la contabilidad ya no salen en rojo ciertos días del mes. Usaban «hoy» y ahora usan una fecha fija. Solo cambiaron las pruebas; no hay nada que pegar para la app.
 - 3-dic-2026 (C-P1, en curso): pegaste la retención en 0 (5 facturas a contratistas entraron al libro) y el ajuste de la factura que se anuló en noviembre. Los ingresos de octubre ya dan lo mismo que QuickBooks; noviembre sube lo mismo que bajó octubre y el año no cambia.
 - 3-dic-2026 (C-F23): pegaste el arreglo del saldo. En Conciliar, un saldo con un espacio dentro («25 000.00») o con coma de decimales («6,50») ya no se lee mal: la app te dice cómo escribirlo. «25,000.00» y «-1,029.33» se siguen leyendo igual.
