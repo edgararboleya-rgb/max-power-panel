@@ -9961,7 +9961,8 @@ function esFalloDeRed(err) {
   // Las tallas de tubo que se miden en el plano, como las escribe el catálogo.
   // (28/11) con el 3-1/2", que el catálogo vende y no se reconocía
   // (y 5"/6", que el catálogo tiene en PVC y GRS)
-  const TALLAS = ['1/2"', '3/4"', '1"', '1-1/4"', '1-1/2"', '2"', '2-1/2"', '3"', '3-1/2"', '4"', '5"', '6"'];
+  // (09/12) y el 3/8", que solo existe en flex y liquid-tight (los whips de luminaria)
+  const TALLAS = ['3/8"', '1/2"', '3/4"', '1"', '1-1/4"', '1-1/2"', '2"', '2-1/2"', '3"', '3-1/2"', '4"', '5"', '6"'];
   /* LA TALLA DE UNA PIEZA (F11 y F12, 28/11). El catálogo escribe la talla del tubo
      con guion («1-1/4"  EMT CONDUIT», «1-1/4" EMT POWER STRAP») y la de los fittings
      con espacio («1 1/4" EMT S.S. D/C CONNECTOR»): buscando «1-1/4"» los conectores y
@@ -9991,11 +9992,20 @@ function esFalloDeRed(err) {
   const I_GRANDE = TALLAS.indexOf('1-1/4"');
   const esGrande = t => TALLAS.indexOf(t) >= I_GRANDE;
   const enRango = (t, desde, hasta) => { const i = TALLAS.indexOf(t); return i >= 0 && i >= TALLAS.indexOf(desde) && i <= TALLAS.indexOf(hasta); };
-  // el material de un tubo: EMT, PVC o GRS (los que tienen reglas), OTRO (IMC, ENT…) o null si no es tubo / es flex
+  // el material de un tubo: EMT, PVC, GRS o ENT (los que tienen reglas), OTRO (IMC…) o null si no es tubo / es flex
   const matTubo = nom => {
     const s = normTxt(nom);
     if (!/CONDUIT/.test(s) || /FLEX|LIQUID|LFMC/.test(s)) return null;
-    return /EMT/.test(s) ? "EMT" : /PVC/.test(s) ? "PVC" : /\bGRS\b|RIGID|\bRMC\b/.test(s) ? "GRS" : "OTRO";
+    return /EMT/.test(s) ? "EMT" : /PVC/.test(s) ? "PVC" : /\bGRS\b|RIGID|\bRMC\b/.test(s) ? "GRS" : /\bENT\b/.test(s) ? "ENT" : "OTRO";
+  };
+  /* (09/12) El flex (FMC) y el liquid-tight (LFMC) van en whips cortos (un luminario, un
+     motor, un equipo): Planos no los manda como corridas. Se cuentan por pies: un whip cada
+     `cada` pies (6 de arranque, NEC 410.117(C) para luminarias), con un conector recto y uno
+     de ángulo por whip. */
+  const matFlex = nom => {
+    const s = normTxt(nom);
+    if (!/CONDUIT/.test(s)) return null;
+    return /LIQUID|LFMC|SEALTITE/.test(s) ? "LFMC" : /FLEX/.test(s) ? "FMC" : null;
   };
 
   /* El soporte del trabajo: se elige UNA vez por estimado y decide qué
@@ -10039,8 +10049,9 @@ function esFalloDeRed(err) {
     { id: "pullbox",   nom: "Pull box NEC 314.28 (EMT 1-1/4\" y más)", cuenta: "tramo", por: 1, talla: true, grande: true, busca: ["PULL BOX", "NEMA-1"], descontar: true },
     { id: "strap1h",   nom: "One-hole strap",       cuenta: "ft100",  por: 10, talla: true,  busca: ["EMT", "STRAP"],           evita: ["POWER", "2 HOLE", "UNISTRUT", "MINERALLAC", "CLAMP"], soporte: "pared", descontar: true, porCorrida: "strap" },
     { id: "power",     nom: "Power strap",          cuenta: "ft100",  por: 10, talla: true,  busca: ["POWER STRAP"],            soporte: "power", descontar: true, porCorrida: "strap" },
-    { id: "tornillo",  nom: "Tornillo a metal",     cuenta: "ft100",  por: 10, talla: false, busca: ["SELF-DRILLING SCREW"],    soporte: "metal", descontar: false, porCorrida: "strap" },
-    { id: "ustrap",    nom: "Unistrut strap",       cuenta: "ft100",  por: 12, talla: true,  busca: ["UNISTRUT STRAP"],         soporte: "unistrut", rack: true, descontar: false },
+    // (F4, revisión 09/12) el tornillo y el unistrut strap del trapecio también descuentan lo puesto a mano (no lo de las recetas)
+    { id: "tornillo",  nom: "Tornillo a metal",     cuenta: "ft100",  por: 10, talla: false, busca: ["SELF-DRILLING SCREW"],    soporte: "metal", descontar: false, descontarMano: true, porCorrida: "strap" },
+    { id: "ustrap",    nom: "Unistrut strap",       cuenta: "ft100",  por: 12, talla: true,  busca: ["UNISTRUT STRAP"],         soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
     // (los EMT connector/coupling no llevan `evita`: en el catálogo de Edgar el
     //  nombre más corto ya es el bueno, y una palabra de más aquí dejaría la
     //  regla sin ítem, que se ve peor que un céntimo de diferencia)
@@ -10051,10 +10062,10 @@ function esFalloDeRed(err) {
        UNISTRUT') de 3" a 4"— y 2 tapcons para fijarlo. Las fijaciones de arriba
        (one-hole, power, tornillo, T-bar) quedan para el EMT de 1" para abajo. */
     { id: "ustrapG",   nom: "Unistrut strap (EMT 1-1/4\" y más)", cuenta: "ft100", por: 10, talla: true, grande: true, busca: ["EMT", "UNISTRUT STRAP"], descontar: true, porCorrida: "strap" },
-    { id: "tapcon",    nom: "Tapcons",              cuenta: "strap",  por: 2,  talla: false, busca: ["TAPCON"],                 soporte: "pared", descontar: false },
-    { id: "strutFino", nom: "Unistrut fino por apoyo (EMT 1-1/4\" a 2-1/2\")", cuenta: "apoyo", por: 1, desde: '1-1/4"', hasta: '2-1/2"', talla: false, busca: ['3/4"', "UNISTRUT"], evita: ["STRAP"], descontar: false },
-    { id: "strutDeep", nom: "Unistrut deep por apoyo (EMT 3\" a 4\")",         cuenta: "apoyo", por: 1, desde: '3"',     hasta: '4"',     talla: false, busca: ['1-5/8"', "UNISTRUT"], evita: ["STRAP"], descontar: false },
-    { id: "tapconG",   nom: "Tapcons del unistrut (EMT 1-1/4\" y más)",       cuenta: "apoyo", por: 2, desde: '1-1/4"', hasta: '4"',     talla: false, busca: ["TAPCON"], descontar: false },
+    { id: "tapcon",    nom: "Tapcons",              cuenta: "strap",  por: 2,  talla: false, busca: ["TAPCON"],                 soporte: "pared", descontar: false, descontarMano: true },
+    { id: "strutFino", nom: "Unistrut fino por apoyo (EMT 1-1/4\" a 2-1/2\")", cuenta: "apoyo", por: 1, desde: '1-1/4"', hasta: '2-1/2"', talla: false, busca: ['3/4"', "UNISTRUT"], evita: ["STRAP"], descontar: false, descontarMano: true },
+    { id: "strutDeep", nom: "Unistrut deep por apoyo (EMT 3\" a 4\")",         cuenta: "apoyo", por: 1, desde: '3"',     hasta: '4"',     talla: false, busca: ['1-5/8"', "UNISTRUT"], evita: ["STRAP"], descontar: false, descontarMano: true },
+    { id: "tapconG",   nom: "Tapcons del unistrut (EMT 1-1/4\" y más)",       cuenta: "apoyo", por: 2, desde: '1-1/4"', hasta: '4"',     talla: false, busca: ["TAPCON"], descontar: false, descontarMano: true },
     /* (Edgar 28/11) PVC y GRS, POR TIRADA (las corridas que manda Planos), cada pieza de
        la talla de su tubo:
        · PVC: 3 90s por tirada, 2 couplings por cada 90 (el tubo viene con campana: no
@@ -10069,16 +10080,27 @@ function esFalloDeRed(err) {
     { id: "grs90",   nom: "GRS: 90s por tirada",                     cuenta: "corrida", mat: "GRS", por: 3,  talla: true, codo: true, busca: ["GRS", "ELBOW"], descontar: true },
     { id: "grsLock", nom: "GRS: locknuts (2 por punta)",             cuenta: "corrida", mat: "GRS", por: 4,  talla: true, generica: true, busca: ["LOCKNUT"], descontar: true },
     { id: "grsBush", nom: "GRS: grounding bushing (1 por punta)",    cuenta: "corrida", mat: "GRS", por: 2,  talla: true, generica: true, busca: ["GROUNDING BUSHING"], descontar: true },
+    /* (09/12) LOS TUBOS QUE NO SACABAN ACCESORIOS. ENT (smurf): 2 connectors por tirada
+       de Planos, como el PVC; los couplings quedan en 0 (apagados) hasta que Edgar diga si
+       lo compra en rollo o en tramos de 10 ft. Flex (FMC) y liquid-tight (LFMC): por
+       whip, un conector recto y uno de ángulo, un whip cada 6 ft (se cambia en la tabla). */
+    { id: "entCon",    nom: "ENT: connectors por tirada",                cuenta: "corrida", mat: "ENT",  por: 2, talla: true, busca: ["ENT", "CONNECTOR"], descontar: true },
+    { id: "entCpl",    nom: "ENT: couplings (por 100 ft)",               cuenta: "ftmat",   mat: "ENT",  por: 0, talla: true, busca: ["ENT", "COUPLING"], descontar: true },
+    { id: "fmcRecto",  nom: "Flex: conector recto por whip",             cuenta: "whip", mat: "FMC",  por: 1, cada: 6, talla: true, busca: ["FLEX", "ST.", "CONNECT"], descontar: true },
+    { id: "fmcAng",    nom: "Flex: conector de ángulo por whip",         cuenta: "whip", mat: "FMC",  por: 1, cada: 6, talla: true, busca: ["FLEX", "ANG", "CONNECT"], descontar: true },
+    { id: "lfmcRecto", nom: "Liquid-tight: conector recto por whip",     cuenta: "whip", mat: "LFMC", por: 1, cada: 6, talla: true, busca: ["LT.", "STRAIGHT"], descontar: true },
+    { id: "lfmcAng",   nom: "Liquid-tight: conector de ángulo por whip", cuenta: "whip", mat: "LFMC", por: 1, cada: 6, talla: true, busca: ["LT.", "ANGLE"], descontar: true },
     // (F13, 03/12) el catálogo lo llama «1-5/8" UNISTRUT»: buscando «UNISTRUT 1-5/8» (junto y en
     // ese orden) no lo encontraba y el trapecio salía sin canal. Ahora por palabras, como el deep.
-    { id: "strut",     nom: "Unistrut (pies)",      cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ['1-5/8"', "UNISTRUT"], evita: ["STRAP"], soporte: "unistrut", rack: true, descontar: false },
-    { id: "varilla",   nom: "All-thread 1/4 (pies)", cuenta: "trapecio", por: 6, cada: 8, talla: false, busca: ["ALL-THREAD"],   soporte: "unistrut", rack: true, descontar: false },
-    { id: "tuerca",    nom: "Tuercas 1/4",          cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["HEX NUT"],      soporte: "unistrut", rack: true, descontar: false },
-    { id: "arandela",  nom: "Arandelas 1/4",        cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["FLAT WASHER"],  soporte: "unistrut", rack: true, descontar: false },
-    { id: "ancla",     nom: "Anclas 1/4",           cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ["CONCRETE ANCHOR"], soporte: "unistrut", rack: true, descontar: false },
-    { id: "tape",      nom: "Tape",                 cuenta: "cable100", por: 0.2, talla: false, busca: ["ELECTRICAL TAPE"],     descontar: false },
-    { id: "grasa",     nom: "Grasa de alambrar",    cuenta: "cable100", por: 0.1, talla: false, busca: ["PULLING LUBRICANT"],   descontar: false },
-    { id: "libreta",   nom: "Libreta de números",   cuenta: "cable100", por: 0.02, talla: false, busca: ["WIRE MARKER BOOK"],   descontar: false }
+    { id: "strut",     nom: "Unistrut (pies)",      cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ['1-5/8"', "UNISTRUT"], evita: ["STRAP"], soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
+    { id: "varilla",   nom: "All-thread 1/4 (pies)", cuenta: "trapecio", por: 6, cada: 8, talla: false, busca: ["ALL-THREAD"],   soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
+    { id: "tuerca",    nom: "Tuercas 1/4",          cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["HEX NUT"],      soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
+    { id: "arandela",  nom: "Arandelas 1/4",        cuenta: "trapecio", por: 4, cada: 8, talla: false, busca: ["FLAT WASHER"],  soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
+    { id: "ancla",     nom: "Anclas 1/4",           cuenta: "trapecio", por: 2, cada: 8, talla: false, busca: ["CONCRETE ANCHOR"], soporte: "unistrut", rack: true, descontar: false, descontarMano: true },
+    // (F4, 09/12) descontarMano: lo puesto a mano o contado en Planos se descuenta; lo de las recetas, no
+    { id: "tape",      nom: "Tape",                 cuenta: "cable100", por: 0.2, talla: false, busca: ["ELECTRICAL TAPE"],     descontar: false, descontarMano: true },
+    { id: "grasa",     nom: "Grasa de alambrar",    cuenta: "cable100", por: 0.1, talla: false, busca: ["PULLING LUBRICANT"],   descontar: false, descontarMano: true },
+    { id: "libreta",   nom: "Libreta de números",   cuenta: "cable100", por: 0.02, talla: false, busca: ["WIRE MARKER BOOK"],   descontar: false, descontarMano: true }
   ];
 
   // Lo que Edgar haya corregido, encima de la tabla de arranque.
@@ -10167,7 +10189,7 @@ function esFalloDeRed(err) {
         }
       }
     }
-    if (otros.length) avisos.push(`Planos mandó corridas de tubo que no es EMT, PVC ni GRS (${otros.join(", ")}): el estimador no tiene reglas para ese tubo, así que esas corridas no sacan fittings automáticos. Ponlos a mano.`);
+    if (otros.length) avisos.push(`Planos mandó corridas de tubo que no es EMT, PVC, GRS ni ENT (${otros.join(", ")}): el estimador no tiene reglas para ese tubo, así que esas corridas no sacan fittings automáticos. Ponlos a mano.`);
     return out;
   }
 
@@ -10181,7 +10203,7 @@ function esFalloDeRed(err) {
     const autos = {}, avisos = [];
 
     // ── lo que hay medido y contado ──────────────────────────────────────
-    const ftTalla = {}, yaHay = {}, ftMat = { PVC: {}, GRS: {} };
+    const ftTalla = {}, yaHay = {}, ftMat = { PVC: {}, GRS: {}, ENT: {} };
     let cableFt = 0, cajas = 0;
     for (const it of base) {
       const nom = normTxt(it.item), q = n(it.cantidad);
@@ -10192,7 +10214,7 @@ function esFalloDeRed(err) {
       }
       // (28/11) los pies de PVC y GRS por talla (los couplings del GRS van por tramo de 10 ft)
       const mtF = matTubo(nom);
-      if (mtF === "PVC" || mtF === "GRS") { const t = tallaDe(nom); if (t) ftMat[mtF][t] = (ftMat[mtF][t] || 0) + q; }
+      if (mtF === "PVC" || mtF === "GRS" || mtF === "ENT") { const t = tallaDe(nom); if (t) ftMat[mtF][t] = (ftMat[mtF][t] || 0) + q; }
       if (ES_LINEAL_CABLE(nom)) cableFt += normTxt(it.unidad) === "MLF" ? q * 1000 : q;
       if (/\bBOX\b/.test(nom) && !/BLANK|COVER|HANGER/.test(nom)) cajas += q;
     }
@@ -10203,7 +10225,8 @@ function esFalloDeRed(err) {
     // lineales», takeoff y a mano) es lo que cubre las corridas medidas en Planos
     const deRecetaCompleta = it => (it.deEnsamble && !it.sinLineales) || it.origen === "takeoff-receta";
     const hayReceta = {}, hayCorr = {}, hayTk = {}, hayMano = {}, haySL = {}, ftCorrTalla = {}, filasCorr = {};
-    const ftCorrMat = { PVC: {}, GRS: {} }, filasMat = { PVC: {}, GRS: {} };
+    const ftCorrMat = { PVC: {}, GRS: {}, ENT: {} }, filasMat = { PVC: {}, GRS: {}, ENT: {} };
+    const ftFlex = { FMC: {}, LFMC: {} };   // (09/12) los pies de flex y liquid-tight que no son de recetas completas, por talla
     const filasRen = {}, filasItem = {};   // el tubo de cada renglón (tubo + partida), para pegarle sus corridas
     /* ¿El estimador guarda la partida de cada renglón? Si la columna codigo existe,
        TODO renglón de la base la trae (aunque sea null, como los puestos a mano);
@@ -10229,8 +10252,11 @@ function esFalloDeRed(err) {
       // el renglón de cada tubo con reglas por corrida (EMT, PVC, GRS), para pegarle sus corridas
       const mt = matTubo(k);
       // (revisión 28/11) el PVC/GRS que no es de receta completa, por talla: para saber si hay tubo FUERA de las tiradas
-      if (mt === "PVC" || mt === "GRS") { const tM = tallaDe(k); if (tM) { ftCorrMat[mt][tM] = (ftCorrMat[mt][tM] || 0) + q; filasMat[mt][tM] = (filasMat[mt][tM] || 0) + 1; } }
-      if (mt === "EMT" || mt === "PVC" || mt === "GRS") {
+      if (mt === "PVC" || mt === "GRS" || mt === "ENT") { const tM = tallaDe(k); if (tM) { ftCorrMat[mt][tM] = (ftCorrMat[mt][tM] || 0) + q; filasMat[mt][tM] = (filasMat[mt][tM] || 0) + 1; } }
+      // (09/12) el flex y el liquid-tight que no trae una receta completa (esa trae sus whips con sus conectores)
+      const mf = matFlex(k);
+      if (mf) { const tF = tallaDe(k); if (tF) ftFlex[mf][tF] = (ftFlex[mf][tF] || 0) + q; }
+      if (mt === "EMT" || mt === "PVC" || mt === "GRS" || mt === "ENT") {
         const cod = String(it.codigo || "");
         const fr = filasRen[k + "\u0001" + cod] || (filasRen[k + "\u0001" + cod] = { ft: 0, n: 0, ls: [] });
         fr.ft += q; fr.n++; fr.ls.push(q);   // (F14/F15) los pies de cada renglón, por si no trae tiradas
@@ -10255,7 +10281,7 @@ function esFalloDeRed(err) {
     const corrTalla = corridasPorTalla(est, filasT, avisosCorr);
     const corrTodas = [].concat(...Object.values(corrTalla));
     // (28/11) las tiradas de PVC y GRS, por talla, para sus reglas por tirada
-    const corrMat = { PVC: corridasPorTalla(est, filasT, avisosCorr, "PVC"), GRS: corridasPorTalla(est, filasT, avisosCorr, "GRS") };
+    const corrMat = { PVC: corridasPorTalla(est, filasT, avisosCorr, "PVC"), GRS: corridasPorTalla(est, filasT, avisosCorr, "GRS"), ENT: corridasPorTalla(est, filasT, avisosCorr, "ENT") };
     const ftCorrTotal = Object.values(ftCorrTalla).reduce((s, v) => s + v, 0);
     const filasCorrTotal = Object.values(filasCorr).reduce((s, v) => s + v, 0);
 
@@ -10295,6 +10321,16 @@ function esFalloDeRed(err) {
            poder decir «no puso nada porque las recetas ya traían 651» — que es
            lo contrario de un fallo, pero se ve igual (18/09). */
         if (usa > 0) cubiertos[r.id] = (cubiertos[r.id] || 0) + usa;
+      } else if (r.descontarMano) {
+        /* (F4, 09/12) Los tapcons, el unistrut, el trapecio, el tape, la grasa y la libreta
+           no descontaban NADA: si Edgar ponía 500 tapcons o un rollo de tape a mano, la
+           regla los volvía a poner. Ahora descuentan lo puesto a mano o contado en Planos,
+           pero NO lo que traen las recetas: los tapcons de una receta son para fijar SUS
+           cajas, no los straps del tubo (y lo mismo el tape de una receta). */
+        const k = normTxt(cat.item);
+        const usa = tomaMano(k, q);
+        q = q - usa;
+        if (usa > 0) { motivo += ` · ya venían ${Math.round(usa * 100) / 100} puestos a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
       }
       // (el -1e-9: 30 % de 20 apoyos da 6.000000000000001 por la coma flotante y no debe sacar uno de más)
       add(cat, Math.ceil(q - 1e-9), motivo, r.id);
@@ -10461,10 +10497,16 @@ function esFalloDeRed(err) {
           if (!runs.length) {
             const pide = ft / 100 * r.por;
             // los apoyos del unistrut cuentan aunque falte el strap en el catálogo: el canal y los tapcons van igual
-            if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + pide;
+            /* (F4, revisión 09/12) y si hay MÁS unistrut straps de esa talla que los que pide la
+               regla (puestos a mano o en recetas, y que no gastó ya el trapecio), cada uno es un
+               apoyo con su canal y sus tapcons */
+            if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + (cat ? Math.max(pide, Math.max(0, (yaHay[normTxt(cat.item)] || 0) - (gastado[normTxt(cat.item)] || 0))) : pide);
             if (!cat) { faltaItem = true; if (r.talla && faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
             pon(r, cat, pide, `regla: ${r.nom} — ${r.por} por 100 ft${r.talla ? " de " + t : ""}`);
-            if (/strap|tornillo/i.test(r.id) && !r.grande) strapsPuestos += pide;
+            /* (F4, 09/12) los tapcons van con los straps que HAY en el trabajo, no solo con los
+               que pide la regla: si a mano (o en recetas) hay más straps que los que pide, cada
+               uno lleva sus 2 tapcons igual */
+            if (/strap|tornillo/i.test(r.id) && !r.grande) strapsPuestos += Math.max(pide, yaHay[normTxt(cat.item)] || 0);
             continue;
           }
           // (PL-F2) por corrida en lo medido; por pie en el resto. Cada 10 ft como
@@ -10479,7 +10521,8 @@ function esFalloDeRed(err) {
           const resto = restoCorr + Math.max(0, ftEntero - ftC);   // + el tubo de las recetas completas
           const pideRuns = runs.reduce((s, L) => s + strapsCorrida(L, cada), 0) * parteG;
           const pideResto = resto / 100 * r.por * parteG;
-          if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + pideRuns + pideResto;
+          // (F4, revisión 09/12) los apoyos: con los straps que HAY si son más que los que pide (los que no gastó ya el trapecio)
+          if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + (cat ? Math.max(pideRuns + pideResto, Math.max(0, (yaHay[normTxt(cat.item)] || 0) - (gastado[normTxt(cat.item)] || 0))) : pideRuns + pideResto);
           if (!cat) { faltaItem = true; if (r.talla && faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
           const k = normTxt(cat.item);
           let usa = 0;
@@ -10488,12 +10531,14 @@ function esFalloDeRed(err) {
             const deRec = toma("receta", k, pideResto);
             // lo puesto a mano que sobra de las corridas, también cubre el resto
             usa += deRec + toma("corr", k, pideResto - deRec);
+          } else if (r.descontarMano) {
+            usa = tomaMano(k, pideRuns + pideResto);   // (F4, revisión 09/12) el tornillo por corrida: lo puesto a mano
           }
           let motivo = `regla: ${r.nom} — por corrida, NEC 358.30 (a ≤ 3 ft de cada punta y cada ${r2c(cada)} ft, mínimo 2): ${runs.length} corrida(s) medida(s)${r.talla ? " de " + t : ""}`
             + (resto > 0.5 ? ` · y ${r.por} por 100 ft en los ${Math.round(resto)} ft que no son corridas` : "");
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
           add(cat, Math.ceil(pideRuns + pideResto - usa - 1e-9), motivo, r.id);
-          if (/strap|tornillo/i.test(r.id) && !r.grande) strapsPuestos += pideRuns + pideResto;
+          if (/strap|tornillo/i.test(r.id) && !r.grande) strapsPuestos += Math.max(pideRuns + pideResto, yaHay[k] || 0);   // (F4) con los straps que hay
         }
       } else if (r.cuenta === "apoyo") {
         // por cada punto de apoyo del unistrut (EMT 1-1/4" y más), en las tallas de la regla
@@ -10547,6 +10592,24 @@ function esFalloDeRed(err) {
           const cat = buscaCatTalla(r.evita, t, ...r.busca);
           if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
           pon(r, cat, porT[t] / 100 * r.por, `regla: ${r.nom} — ${r.por} por 100 ft de ${t} ${r.mat}`);
+        }
+      } else if (r.cuenta === "whip") {
+        /* (09/12) flex y liquid-tight: un whip cada `cada` pies de esa talla (del tubo que no
+           trae una receta completa: esa trae sus whips con sus conectores). Se descuenta lo
+           puesto a mano y lo de las recetas «sin lineales». */
+        if (!(r.por > 0)) continue;
+        const cada = Number(r.cada) > 0 ? Number(r.cada) : 6;
+        const porT = ftFlex[r.mat] || {};
+        for (const t of Object.keys(porT)) {
+          if (!(porT[t] > 0)) continue;
+          const whips = Math.ceil(porT[t] / cada - 1e-9);
+          const cat = buscaCatTalla(r.evita, t, ...r.busca);
+          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
+          const pide = whips * r.por;
+          const usa = r.descontar ? toma("corr", normTxt(cat.item), pide) : 0;
+          let motivo = `regla: ${r.nom} — ${r.por} por whip, uno cada ${r2c(cada)} ft: ${whips} whip(s) de ${t} ${r.mat}`;
+          if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} a mano o en recetas`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
+          add(cat, Math.ceil(pide - usa - 1e-9), motivo, r.id);
         }
       } else if (r.cuenta === "caja") {
         const conCorr = r.porCorrida === "conector" && r.talla && r.por > 0 && corrTodas.length > 0;
@@ -13807,7 +13870,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     corrida: "por cada tirada de ese tubo que mandó Planos",
     codo: "por cada 90 de esa talla en el estimado",
     ftmat: "por cada 100 ft de ese tubo",
-    tramo: "por cada 100 ft de cada tirada, pasados los primeros 100"
+    tramo: "por cada 100 ft de cada tirada, pasados los primeros 100",
+    whip: "por cada whip (un tramo de flex)"
   };
   function cardConsumiblesHTML(est, c, soloLectura) {
     const r2 = r2e27;
@@ -13851,14 +13915,17 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
           <span class="alcance-estado">${esc(CONS_CUENTA_TXT[r.cuenta] || r.cuenta)}${r.talla ? ", por talla de tubo" : ""} · ${esc(cond)}${
             fuera ? " — no entra en este trabajo"
             : h ? ` · aquí puso <strong>${r2(h.cant)}</strong> = ${fmt(r2(h.monto))}`
-            : cub > 0 ? ` · aquí no hizo falta comprar ninguno: las recetas ya traían <strong>${r2(cub)}</strong>`
+            : cub > 0 ? (r.descontarMano
+              // (F4, revisión 09/12) en estas reglas lo que cubre es lo puesto a mano o contado en Planos, no las recetas
+              ? ` · aquí no hizo falta comprar ninguno: ya había <strong>${r2(cub)}</strong> puestos a mano`
+              : ` · aquí no hizo falta comprar ninguno: las recetas ya traían <strong>${r2(cub)}</strong>`)
             : " · aquí no puso nada"}</span>
         </span>
         <input type="number" class="cons-por" data-id="${esc(r.id)}" min="0" step="0.01" value="${esc(r.por)}"
           ${soloLectura ? "disabled" : ""} title="Cuántos por cada unidad de la cuenta"
           style="width:5rem;font:inherit;padding:.25rem .4rem;border:1px solid var(--mp-line);border-radius:8px;text-align:right">
-        ${r.cuenta === "trapecio" ? `<input type="number" class="cons-cada" data-id="${esc(r.id)}" min="1" step="1" value="${esc(r.cada || 8)}"
-          ${soloLectura ? "disabled" : ""} title="Un trapecio cada cuántos pies de tubo"
+        ${r.cuenta === "trapecio" || r.cuenta === "whip" ? `<input type="number" class="cons-cada" data-id="${esc(r.id)}" min="1" step="1" value="${esc(r.cada || (r.cuenta === "whip" ? 6 : 8))}"
+          ${soloLectura ? "disabled" : ""} title="${r.cuenta === "whip" ? "Un whip cada cuántos pies de flex" : "Un trapecio cada cuántos pies de tubo"}"
           style="width:4rem;font:inherit;padding:.25rem .4rem;border:1px solid var(--mp-line);border-radius:8px;text-align:right">` : ""}
       </div>`;
     }).join("");
