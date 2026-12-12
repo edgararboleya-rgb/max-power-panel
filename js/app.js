@@ -4731,6 +4731,33 @@ function esFalloDeRed(err) {
       `(Si ese dinero ya estaba contado, dile que no.)`)) return;
     await DB.cambiarFinanzas(p.id, { cobrado: despues });
   }
+  // (C-P3 paquete B, 9-dic) ¿ESE DINERO YA ESTÁ CONTADO en «Cobrado»? Cuando el libro cobra una
+  // factura, Contabilidad (la Bandeja, c17) la marca pagada y sube «Cobrado» ella misma, una sola
+  // vez; y quien la marca a mano ya contestó entonces si sumarla. Por eso, si la factura de un
+  // hito YA está marcada cobrada, al marcar el hito no se ofrece sumar otra vez: era contar dos
+  // veces el mismo dinero. `filas`: las facturas de ese hito recién leídas de la base (no las de
+  // la pantalla, que pueden ser de hace un rato). Una anulada no cuenta. Pura: pruebas/e45.js.
+  function cobradoYaContado(filas) {
+    return Array.isArray(filas) && filas.some(f => !!f && f.pagada === true && f.estado !== "anulada");
+  }
+  // (9-dic, segunda revisión) …PERO ¿DE VERDAD ESTÁ CONTADO? Quien marcó esa factura pudo no sumar
+  // (la función de QuickBooks cuando el monto no cuadra con el hito, o Edgar diciendo «no»): si
+  // «Cobrado» de la obra queda POR DEBAJO de lo que suman sus facturas marcadas cobradas, al tocar
+  // «Ya cobré» se pregunta igual, y por lo que falta (nunca más que el hito). Devuelve cuánto le
+  // falta a «Cobrado» (0 si no falta, o si no se sabe). `dePantalla`: las facturas de la obra que
+  // tiene la pantalla; `frescas`: las del hito recién leídas (mandan sobre las de la pantalla, por
+  // su id). Sin la #1110 (dinero personal) ni las anuladas. Pura: pruebas/e45.js.
+  function cobradoQueFalta(cobrado, dePantalla, frescas) {
+    if (typeof cobrado !== "number" || !isFinite(cobrado)) return 0;
+    const porId = new Map();
+    for (const l of [dePantalla, frescas])
+      for (const f of (Array.isArray(l) ? l : [])) if (f && f.id != null) porId.set(String(f.id), Object.assign({}, porId.get(String(f.id)), f));
+    let pagadas = 0;
+    for (const f of porId.values())
+      if (f.pagada === true && f.estado !== "anulada" && String(f.num) !== "1110") pagadas += Number(f.monto) || 0;
+    const falta = Math.round((pagadas - cobrado) * 100) / 100;
+    return falta > 0.02 ? falta : 0;
+  }
 
   // ¿"Cobrado" cuadra con las facturas que están marcadas pagadas?
   // Son dos casillas distintas que nadie mantenía juntas — de ahí salió
@@ -6101,11 +6128,14 @@ function esFalloDeRed(err) {
     cobrandoFacturas.add(clave);
     btn.disabled = true;
     try {
-      await DB.cambiarFactura(btn.dataset.id, { pagada: true });
-      if (!personal) await sumarACobrado(p, monto, `la factura #${btn.dataset.num}`);
+      // (9-dic) Se marca SOLO SI SIGUE SIN COBRAR: si mientras la pantalla estaba abierta la marcó
+      // Contabilidad (entró su pago), ella ya subió «Cobrado», y aquí no se ofrece sumarlo otra vez
+      const filas = await DB.cobrarFactura(btn.dataset.id);
+      const yaEstaba = Array.isArray(filas) && filas.length === 0;
+      if (!personal && !yaEstaba) await sumarACobrado(p, monto, `la factura #${btn.dataset.num}`);
       cobrandoFacturas.delete(clave);
       await recargar(p ? p.id : undefined, "dinero");
-      avisar("✓ Factura marcada cobrada");
+      avisar(yaEstaba ? "Esa factura ya estaba marcada cobrada: no sumé nada a «Cobrado»" : "✓ Factura marcada cobrada");
     } catch (err) { cobrandoFacturas.delete(clave); avisar("No se pudo: " + err.message, true); btn.disabled = false; }
   }
   // Un aviso con el botón «Deshacer» (los 5 segundos del aviso)
@@ -7216,10 +7246,29 @@ function esFalloDeRed(err) {
         btn.disabled = true;
         try {
           await DB.cambiarHito(btn.dataset.hito, { estado: "cobrado" });
-          await sumarACobrado(p, monto, `el hito "${btn.dataset.titulo}"`);
+          // (9-dic) Si su factura ya está marcada cobrada, ese dinero ya está contado: no se ofrece
+          // sumarlo otra vez. Si no se puede leer, se pregunta como siempre
+          let contado = false, falta = 0, pF = p;
+          try {
+            const frescas = await DB.facturasDeHito(btn.dataset.hito);
+            contado = cobradoYaContado(frescas);
+            // (tercera revisión) «Cobrado» recién leído de la base, no el de la pantalla: la Bandeja
+            // pudo subirlo hace un momento, con la ficha abierta. Lo usan la cuenta de lo que falta y
+            // el «antes» de sumarACobrado. Si no se puede leer y la factura ya está cobrada, no se suma
+            if (p) {
+              const fresco = await DB.cobradoDeObra(p.id);
+              if (typeof fresco === "number" && isFinite(fresco)) pF = Object.assign({}, p, { cobrado: fresco });
+              else if (contado) throw new Error("sin «Cobrado» fresco");
+            }
+            // (segunda revisión) …salvo que «Cobrado» vaya por debajo de lo que suman las facturas
+            // cobradas de la obra (quien marcó la factura no sumó): entonces se pregunta, por lo que falta
+            if (contado && pF) falta = Math.min(monto, cobradoQueFalta(pF.cobrado, pF.facturas, frescas));
+          } catch { /* sin factura leída se pregunta; con la factura ya cobrada, no se suma */ }
+          if (!contado) await sumarACobrado(pF, monto, `el hito "${btn.dataset.titulo}"`);
+          else if (falta > 0) await sumarACobrado(pF, falta, `el hito "${btn.dataset.titulo}" (su factura ya estaba cobrada, pero «Cobrado» va por debajo de lo que suman las facturas cobradas de esta obra)`);
           cobrandoHitos.delete(clave);
           await recargar(undefined, "dinero");
-          avisar("Hito marcado cobrado ✓");
+          avisar(contado && !(falta > 0) ? "Hito marcado cobrado ✓ (su factura ya estaba cobrada: no sumé nada a «Cobrado»)" : "Hito marcado cobrado ✓");
         } catch (err) {
           cobrandoHitos.delete(clave);
           avisar("No se pudo: " + err.message, true);
@@ -20037,6 +20086,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // devolvió el asistente en vivo) sin llamar a la nube ni gastar un centavo.
   window.MXP_PRUEBA = {
     agrupaMateriales,
+    cobradoYaContado,
+    cobradoQueFalta,
     seccionTakeoff: it => seccionTakeoff(it),
     // E0 · La lógica del $0 es pura, así que se prueba sin nube y sin sesión:
     // se le pone un catálogo de mentira y se le pregunta. Ver pruebas/e0.js.
