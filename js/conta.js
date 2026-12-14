@@ -225,8 +225,9 @@
       // tanda; de: qué tanda pidió cada tarjeta, para no fundir lo de una tanda anterior); y si lo de detrás falló (se dice en la franja)
       // (P1, 14-dic) y la relectura entera, una sola y cuando Edgar para: t es su reloj (la calma o un reintento: uno solo), calma si
       // ese reloj es el de la calma, corriendo si va una, otra si hay que lanzar otra al acabar ("nueva" o "reintento"), y franjaLec
-      // el número de la lectura de la franja que salió después de la última respuesta (si no llegó, la relectura la pide)
-      partes: { toque: 0, corriendo: false, err: null }, detras: { ids: new Set(), t: null, n: 0, vuelo: 0, mal: false, calma: false, corriendo: false, otra: null, franjaLec: 0 }, pensando: new Set(), quedo: null,
+      // el número de la lectura de la franja que salió después de la última respuesta (si no llegó, la relectura la pide); abre: cuántas
+      // veces se leyó la Bandeja entera (lo que se pidió al momento antes de eso se tira)
+      partes: { toque: 0, corriendo: false, err: null }, detras: { ids: new Set(), t: null, n: 0, vuelo: 0, mal: false, calma: false, corriendo: false, otra: null, franjaLec: 0, abre: 0 }, pensando: new Set(), quedo: null,
       // lec: cada lectura de fn_bandeja_leer lleva su número al SALIR; las listas de la franja solo se toman de la más nueva que haya llegado
       mirando: { n: 0, de: new Map() }, lec: { n: 0, puesta: 0 } },
     plaid: null, plaidErr: null, mfa: null,
@@ -3101,6 +3102,8 @@
 
   async function pintarBandeja() {
     S.bj.serie += 1;
+    // (P1, revisión) esta lectura trae todo: la relectura de la calma que esperaba no sale después (ni a la vez)
+    bnSinCalma();
     cargando();
     if (!navigator.onLine) return sinSenal(pintarBandeja);
     // (v5) la cuadrilla, sola: la base registra los pagos que nada frena ANTES de leer la bandeja (no lanza; sin la v5, nada)
@@ -4167,6 +4170,15 @@
       bnRelee(reintento);
     }, ms);
   }
+  // (revisión) LA BANDEJA SE LEE ENTERA (al abrirla, tras «Deshacer», «Es su recibo», un «cambió» o al volver): eso ya trae lo que la
+  // relectura de la calma iba a traer, así que esa no sale (ni la que esperaba a que acabara la que corre, que se corta por la serie);
+  // y lo que se pidió al momento y llegue después se tira. Antes de P1 la serie tiraba las dos. Un reintento pendiente sigue, como antes
+  function bnSinCalma() {
+    const x = S.bn.detras;
+    x.abre += 1;
+    if (x.calma) { clearTimeout(x.t); x.t = null; x.calma = false; x.vuelo -= 1; }
+    if (x.otra === "nueva") x.otra = null;
+  }
   // AL MOMENTO, después de contestar: los hermanos que esperan (los de una respuesta sin «Recordarlo»; los de una con él ya los pidió
   // bnMirar) y las listas de la franja, en una sola lectura. Con las guardas de bnMirar: cada tarjeta lleva el número de esta tanda y
   // solo se funde si nadie la pidió después y sigue en la Bandeja (lo contestado mientras tanto no vuelve); las listas de la franja,
@@ -4176,11 +4188,14 @@
   function bnAhora() {
     const d = S.bn.datos, x = S.bn.detras, m = S.bn.mirando;
     if (!d || !bnViva() || S.pagina !== "bandeja" || !navigator.onLine) return;
-    const n = ++m.n, pedidos = bnConHermanos([...x.ids]).filter(id => d.tarjetas[id]);
+    const n = ++m.n, abre = x.abre, pedidos = bnConHermanos([...x.ids]).filter(id => d.tarjetas[id]);
     pedidos.forEach(id => m.de.set(id, n));
     const lec = bnLec();
     x.vuelo += 1;
     DB._rpc("fn_bandeja_leer", { p: { ids: pedidos } }).then(r => {
+      // (revisión) si Edgar salió de la Bandeja o se leyó entera mientras tanto, se tira, como antes la relectura de detrás: al volver
+      // se lee entera (y lo que esperaba sigue esperando)
+      if (S.pagina !== "bandeja" || x.abre !== abre) return;
       if (!bnViva() || S.bn.datos !== d || !r || typeof r !== "object" || !r.tarjetas || typeof r.tarjetas !== "object") return;
       const sigo = pedidos.filter(id => m.de.get(id) === n && d.tarjetas[id]), quiero = new Set(sigo);
       const parte = { ...r, tarjetas: {}, faltan: (Array.isArray(r.faltan) ? r.faltan : []).filter(id => quiero.has(id)) };
@@ -4188,7 +4203,6 @@
       if (!bnFundir(parte, sigo, lec)) return;
       sigo.forEach(id => { m.de.delete(id); x.ids.delete(id); });
       if (d.faltan.length) bnSeguir();
-      if (S.pagina !== "bandeja") return;
       bnQuieto(() => { bnRepintarFranja(); bnRepintarGrupos(); bnRefrescarTarjetas(sigo); });
     }).catch(() => {}).finally(() => { x.vuelo -= 1; });
   }

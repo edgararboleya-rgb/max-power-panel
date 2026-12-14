@@ -6348,6 +6348,36 @@ async function escenaLote1(b, errs) {
       JSON.stringify({ solo: cuantas(n0, 'fn_bandeja_solo'), sesion: auth.length, ...r6 }));
   }
 
+  // ---- 7. (P1, revisión) LA RELECTURA DE LA CALMA NO SALE DETRÁS DE UNA BANDEJA RECIÉN LEÍDA ENTERA ----
+  // «Así es» y, antes de los 2 s, la Bandeja se lee entera otra vez (como tras «Deshacer», «Es su recibo», un «cambió» o salir y volver):
+  // esa lectura ya trae todo, así que la relectura de la calma que esperaba no sale (antes de P1, la serie la tiraba)
+  await reinicio(); B19.acumula = true;
+  n0 = llamadas.length; l0 = lecturas.length;
+  await contestar('ww1');
+  await q.evaluate(() => window.MXP_CONTA.ir('bandeja')); await pintado(q);
+  await q.waitForTimeout(2600); await pintado(q);
+  const trasPintar = conteo(n0, l0);
+  ok('(14-dic, P1, revisión) «ASÍ ES» Y LA BANDEJA ENTERA OTRA VEZ ANTES DE LOS 2 s: la relectura de la calma ya no sale después (ni a la vez): la lista, lo de la IA de antes y el control, UNA vez (los de la Bandeja entera), sin rojo y con lo contestado fuera de la lista',
+    trasPintar.hacer === 1 && trasPintar.lista === 1 && trasPintar.olaB === 1 && trasPintar.control === 1 && (await rojo()) === 0 && (await q.locator(`.ct-mov[data-id="${ID.ww1}"]`).count()) === 0,
+    JSON.stringify(trasPintar));
+
+  // ---- 7b. (P1, revisión) LO QUE SE PIDIÓ AL MOMENTO Y LLEGA CON EDGAR YA FUERA DE LA BANDEJA SE TIRA, como antes ----
+  {
+    let parteVa = false, esperaParte = 0;
+    await q.route(/\/rest\/v1\/rpc\/fn_bandeja_leer$/, async r => { let bb = {}; try { bb = JSON.parse(r.request().postData() || '{}'); } catch { /* nada */ }
+      if (bb.p && Array.isArray(bb.p.ids)) { parteVa = true; esperaParte += 1; await new Promise(listo => setTimeout(listo, 800)); esperaParte -= 1; } return r.fallback(); });
+    await reinicio(); B19.acumula = true;
+    const antes = await q.evaluate(() => window.MXP_CONTA._estado.bn.lec.puesta);
+    await contestar('od1');
+    for (let i = 0; i < 40 && !parteVa; i++) await q.waitForTimeout(25);
+    await q.evaluate(() => { void window.MXP_CONTA.ir('resumen'); });
+    await q.waitForTimeout(1200); await pintado(q);
+    const despues = await q.evaluate(() => window.MXP_CONTA._estado.bn.lec.puesta);
+    await quitarRutas(() => esperaParte);
+    ok('…y la lectura de los hermanos que salió al contestar, si llega con Edgar ya en otra página, no se funde (antes la relectura de detrás se tiraba igual; al volver, la Bandeja se lee entera)',
+      parteVa && despues === antes, JSON.stringify({ parteVa, antes, despues }));
+  }
+
   await cx.close();
   b19Reset();
 }
