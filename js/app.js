@@ -355,10 +355,13 @@
       salirApp();
       return;
     }
-    entrarConEstado();
+    // (P3, 14-dic) lo que se acaba de bajar es lo de ahora: «Hoy» no lo vuelve a pedir entero (antes, al arrancar, las 38 tablas
+    // salían dos veces seguidas: aquí y en refrescarInicio)
+    entrarConEstado(true);
   }
   // Con state ya cargado (de la red o de la copia): quién es y a la portada
-  function entrarConEstado() {
+  // `recienBajado`: true solo desde arrancarApp, con la carga entera recién hecha (con la copia del teléfono, no: hay que refrescar)
+  function entrarConEstado(recienBajado) {
     const perfil = state.perfil;
     if (!perfil) {
       avisar("Tu cuenta no tiene perfil asignado. Avísale a Edgar.", true);
@@ -385,7 +388,7 @@
     $("fab").hidden = false;
     armarLateral();
     arrancarChat();
-    irHome();
+    irHome(recienBajado === true ? "recien" : undefined);
     // v279 (pliego §13 D7): si se entró tocando el aviso de horas, directo a «Mis horas»
     abrirDesdeDireccion(abrirPendiente || location.href);
   }
@@ -846,7 +849,9 @@ function esFalloDeRed(err) {
   // ============================================================
   // NIVEL 1 · HOME
   // ============================================================
-  function irHome() {
+  // `como`: "recien" solo al arrancar (los datos se acaban de bajar enteros: no se piden otra vez). Cualquier otra vuelta a «Hoy»
+  // refresca siempre, como antes: es lo único que pone al día lo que se hizo fuera (Contabilidad, el asistente, el chat)
+  function irHome(como) {
     tipoActivo = null;
     etapaActiva = null;
     // Los resúmenes de urgentes y avisos se abren en su sitio; al volver al
@@ -869,7 +874,7 @@ function esFalloDeRed(err) {
     pintarInicio();
     pintarCategorias();
     pintarResumen();
-    refrescarInicio();
+    if (como !== "recien") refrescarInicio();
   }
 
   // Refresco silencioso: al volver al inicio, trae los datos frescos
