@@ -109,6 +109,20 @@
 --   para la cuenta del subcontratista (5200) o para la nula, o con la cuenta
 --   nula en lo que se le da al «Dímelo», la 110. La 110 dice «omitido» en el
 --   grupo si en el mes no hay un día sin horas.
+-- 14-dic-2026 (C-F29, tercera revisión; 113 pruebas: la 112 y la 113, con la
+--   misma marca 2026121403; en producción, los arreglos de la obra de ese
+--   día y del tope de la obra, rehechos). AL LEER LA BANDEJA, la tarjeta de
+--   un grupo SIN RECOMENDACIÓN, o con SOLO UN AVISO, no miraba si se le
+--   podía proponer la obra de ese día: con la recomendación nula la
+--   condición salía nula y se saltaba (la revisión de C-F30 solo le puso el
+--   tope). Seguía con la obra de la cuadrilla, sin decir por qué no, y el
+--   grupo nunca decía falta_obra: en la pantalla, «la del día de cada uno»
+--   se ofrecía y la lista decía «a <obra> (donde estuvo la cuadrilla ese
+--   día)» en cargos que después el grupo dejaba todos esperando. Ahora se
+--   mira (la 112: un comercio que no se reconoce y se repite cada mes, y
+--   otro con una compra suelta que sí la lleva; la 113: la cuota de un
+--   prestamista y un peaje con una propuesta de la IA de antes repartida en
+--   dos cuentas). Con la c17 de antes fallan la 112 y la 113.
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -443,6 +457,20 @@
 -- 109 LO QUE YA ESTÁ EN EL LIBRO POR SUS RECIBOS: el proveedor con recibos a
 --    su cuenta sin pagar se avisa (y el pago justo es el pago de su cuenta);
 --    dos recibos con la tarjeta y un cargo por la suma no entran sin porqué.
+-- (14-dic, C-F30, revisión)
+-- 110 EL PAGO A UN SUBCONTRATISTA no se compara con el presupuesto de
+--    material ni tiene las salidas de una compra;
+-- 111 el tope al leer la Bandeja, la obra por tiempo y material, la IA de
+--    antes y la cuenta de la bodega.
+-- (14-dic, C-F29, tercera revisión)
+-- 112 UN GRUPO SIN RECOMENDACIÓN TAMBIÉN MIRA SI SE LE PUEDE PROPONER LA
+--    OBRA DE ESE DÍA: el de un comercio que no se reconoce y se repite cada
+--    mes no ofrece «la del día de cada uno» y cada tarjeta dice por qué
+--    (también leído por partes), y decidido así ninguno entra; el de otro
+--    con una compra suelta que sí la lleva la sigue ofreciendo;
+-- 113 UNA TARJETA CON SOLO UN AVISO (la cuota de un prestamista; un peaje
+--    con la propuesta de la IA de antes repartida en dos cuentas) tampoco
+--    trae la obra de ese día si no puede llevarla, y dice por qué.
 -- =====================================================================
 -- (14-dic-2026, C-F39) NADA A LA PANTALLA HASTA EL FINAL. El SQL Editor de
 -- Supabase deja de esperar a los 3 minutos y cierra la conexión; si después
@@ -7881,7 +7909,141 @@ begin
   insert into _pruebas values (111, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 111).
+-- 112. UN GRUPO SIN RECOMENDACIÓN TAMBIÉN MIRA SI SE LE PUEDE PROPONER LA OBRA DE ESE DÍA (C-F29, tercera revisión del 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text;
+  c_s     constant text := 'C:BDIECISIETE STORAGE UNITS';
+  c_n     constant text := 'C:BDIECISIETE ANDAMIOS';
+  c_razon constant text := 'se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción';
+  mS1 uuid; mS2 uuid; mS3 uuid; mN1 uuid; mN2 uuid; mN3 uuid; mN4 uuid;
+  l jsonb; lp jsonb; t jsonb; gS jsonb; gN jsonb; r jsonb;
+  v_nom text := 'UN GRUPO SIN RECOMENDACIÓN TAMBIÉN MIRA SI SE LE PUEDE PROPONER LA OBRA DE ESE DÍA (C-F29, tercera revisión). Al leer la Bandeja, la tarjeta de un grupo cuya recomendación no miró la obra se mira aparte (Edgar puede elegir para todo el grupo una cuenta de obra con «la del día de cada uno»); pero con la recomendación NULA —un comercio que la app no reconoce, sin nada recordado ni propuesta de la IA de antes— la condición salía nula y no se miraba: cada tarjeta seguía con la obra de la cuadrilla, sin decir por qué no, y el grupo nunca decía falta_obra, aunque decidirlo así los dejara a todos esperando. Ahora, con la cuadrilla en UNA sola obra esos días (de 2099: ningún día de verdad), el grupo de un comercio que no se reconoce y se repite cada mes por el mismo monto no ofrece «la del día de cada uno» y cada tarjeta dice por qué (también leído por partes, como la pide la pantalla); decidido así, ninguno entra. Y el de otro comercio que no se reconoce, con tres cargos de cada mes y una compra suelta, la sigue ofreciendo: la suelta lleva la obra de ese día';
+begin
+  v_esp := 'el grupo de un comercio que no se reconoce y se repite cada mes: sin recomendación, ninguna tarjeta trae la obra de ese día, '
+           'cada una dice por qué y el grupo no ofrece «la del día de cada uno» | '
+           'leído por partes, lo mismo | '
+           'decidido como «Material» con «la del día de cada uno»: ninguno entra, los tres piden su obra y dicen por qué | '
+           'el grupo de otro, con tres de cada mes y una compra suelta: la suelta con la obra de ese día, las otras dicen por qué, '
+           'y el grupo sigue con «la del día de cada uno»';
+  if pg_temp.b17_omitir(112, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    -- la cuadrilla, en UNA sola obra cada uno de esos días
+    perform pg_temp.b17_hora(-1701121, date '2099-04-07', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1701122, date '2099-05-07', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1701123, date '2099-06-07', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1701124, date '2099-06-21', 'b17-prueba-a', 6);
+    -- UN COMERCIO QUE LA APP NO RECONOCE, el mismo monto al centavo el día 7 de tres meses seguidos (sin propuesta de la IA de antes)
+    mS1 := pg_temp.b17_mov('B17-112S1', -177.12, 'BDIECISIETE STORAGE UNITS 1121', null, null, date '2099-04-07');
+    mS2 := pg_temp.b17_mov('B17-112S2', -177.12, 'BDIECISIETE STORAGE UNITS 1121', null, null, date '2099-05-07');
+    mS3 := pg_temp.b17_mov('B17-112S3', -177.12, 'BDIECISIETE STORAGE UNITS 1121', null, null, date '2099-06-07');
+    -- OTRO, con lo mismo y una compra suelta por otro monto, otro día con la cuadrilla
+    mN1 := pg_temp.b17_mov('B17-112N1', -88.12, 'BDIECISIETE ANDAMIOS 1122', null, null, date '2099-04-07');
+    mN2 := pg_temp.b17_mov('B17-112N2', -88.12, 'BDIECISIETE ANDAMIOS 1122', null, null, date '2099-05-07');
+    mN3 := pg_temp.b17_mov('B17-112N3', -88.12, 'BDIECISIETE ANDAMIOS 1122', null, null, date '2099-06-07');
+    mN4 := pg_temp.b17_mov('B17-112N4', -413.12, 'BDIECISIETE ANDAMIOS 1122', null, null, date '2099-06-21');
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-112') || '{"ms": 4000}');
+    t := l->'tarjetas';
+    select x into gS from jsonb_array_elements(l->'grupos') x where x->>'clave' = c_s;
+    select x into gN from jsonb_array_elements(l->'grupos') x where x->>'clave' = c_n;
+    a := case when (gS->>'n')::int = 3 and not (gS ? 'rec') and not (gS ? 'mixto') and coalesce((gS->>'falta_obra')::boolean, false)
+                   and not exists (select 1 from unnest(array[mS1, mS2, mS3]) m(m)
+                                    where t->(m.m::text) ? 'rec' or t->(m.m::text) ? 'obra_dia' or t->(m.m::text)->>'obra_no' is distinct from c_razon)
+              then 'sin recomendación, ninguna tarjeta trae la obra de ese día, cada una dice por qué y el grupo no ofrece «la del día de cada uno»'
+              else 'NO: ' || left(coalesce(gS::text, 'sin grupo') || ' / ' || coalesce((t->(mS1::text))::text, 'nulo') || ' / '
+                                   || coalesce((t->(mS3::text))::text, 'nulo'), 900) end;
+    -- LEÍDO POR PARTES (la pantalla pide así las tarjetas que faltan y las de un grupo)
+    lp := pg_temp.b17_leer(jsonb_build_object('ids', jsonb_build_array(mS1, mS2, mS3), 'ms', 4000));
+    b := case when coalesce((lp->>'parte')::boolean, false)
+                   and coalesce((select (x->>'falta_obra')::boolean from jsonb_array_elements(lp->'grupos') x where x->>'clave' = c_s), false)
+                   and not exists (select 1 from unnest(array[mS1, mS2, mS3]) m(m)
+                                    where lp->'tarjetas'->(m.m::text) ? 'obra_dia' or lp->'tarjetas'->(m.m::text)->>'obra_no' is distinct from c_razon)
+              then 'lo mismo'
+              else 'NO: ' || left(coalesce((lp->'grupos')::text, 'nulo') || ' / ' || coalesce((lp->'tarjetas'->(mS2::text))::text, 'nulo'), 700) end;
+    -- DECIDIDO como «Material» sin obra («la del día de cada uno»): ninguno entra, y cada uno pide su obra diciendo por qué
+    r := pg_temp.b17_grupo_todo(c_s, 'gasto', '{"cuenta": "5100"}', jsonb_build_object('recordar', false, 'movimientos', jsonb_build_array(mS1, mS2, mS3)));
+    c := case when coalesce((r->>'hechos')::int, -1) = 0 and jsonb_array_length(coalesce(r->'quedan', '[]'::jsonb)) = 3
+                   and not exists (select 1 from jsonb_array_elements(r->'quedan') q
+                                    where not coalesce((q->>'pide_obra')::boolean, false)
+                                       or q->>'por_que' is distinct from 'No te propongo la obra de ese día: ' || c_razon || '. Dime su obra en su tarjeta.')
+                   and (select count(*) from movimientos_banco mb where mb.id in (mS1, mS2, mS3) and mb.estado = 'pendiente') = 3
+              then 'ninguno entra, los tres piden su obra y dicen por qué'
+              else 'NO: ' || left(r::text, 700) || pg_temp.b17_vueltas('el grupo', r) end;
+    -- EL OTRO GRUPO: a la compra suelta sí se le pone la obra de ese día, así que el grupo sigue ofreciéndola
+    d := case when (gN->>'n')::int = 4 and not (gN ? 'rec') and not (gN ? 'falta_obra')
+                   and t->(mN4::text)->>'obra_dia' = 'B17 PRUEBA Obra A' and not (t->(mN4::text) ? 'obra_no')
+                   and not exists (select 1 from unnest(array[mN1, mN2, mN3]) m(m)
+                                    where t->(m.m::text) ? 'obra_dia' or t->(m.m::text)->>'obra_no' is distinct from c_razon)
+              then 'la suelta con la obra de ese día, las otras dicen por qué, y el grupo sigue con «la del día de cada uno»'
+              else 'NO: ' || left(coalesce(gN::text, 'sin grupo') || ' / ' || coalesce((t->(mN4::text))::text, 'nulo') || ' / '
+                                   || coalesce((t->(mN1::text))::text, 'nulo'), 900) end;
+    v_obt := format('el grupo de un comercio que no se reconoce y se repite cada mes: %s | leído por partes, %s | '
+                    'decidido como «Material» con «la del día de cada uno»: %s | el grupo de otro, con tres de cada mes y una compra suelta: %s',
+                    a, b, c, d);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (112, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 113. UNA TARJETA CON SOLO UN AVISO TAMPOCO TRAE LA OBRA DE ESE DÍA SI NO PUEDE LLEVARLA (C-F29, tercera revisión del 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text;
+  mL1 uuid; mL2 uuid; mG1 uuid; mG2 uuid; mG3 uuid;
+  l jsonb; t jsonb; gS jsonb;
+  v_nom text := 'UNA TARJETA CON SOLO UN AVISO TAMPOCO TRAE LA OBRA DE ESE DÍA SI NO PUEDE LLEVARLA (C-F29, tercera revisión). Una recomendación que es solo un aviso (no tiene acción) daba la misma condición nula que la que no está: la tarjeta seguía con la obra de la cuadrilla. Con la cuadrilla en UNA sola obra esos días (de 2099): la cuota de un prestamista que no está dado de alta (dos cargos: sin grupo, cada uno con su aviso) no trae la obra de ese día y dice que va a un prestamista; y el cargo de un peaje con una propuesta de la IA de antes repartida en dos cuentas (su aviso la manda a «Más opciones») tampoco, y dice por qué, como los otros dos cargos de ese peaje, cuyo grupo no ofrece «la del día de cada uno»';
+begin
+  v_esp := 'la cuota de un prestamista: solo el aviso, sin grupo, sin la obra de ese día, y dice que va a un prestamista | '
+           'el peaje con la IA de antes repartida en dos cuentas: solo el aviso, sin la obra de ese día y dice por qué; '
+           'su grupo (las otras dos) no ofrece «la del día de cada uno»';
+  if pg_temp.b17_omitir(113, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_hora(-1701131, date '2099-04-08', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1701132, date '2099-05-08', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1701133, date '2099-06-08', 'b17-prueba-a', 6);
+    -- LA CUOTA DE UN PRESTAMISTA que no está dado de alta (por las marcas del oficio), dos meses por montos distintos
+    mL1 := pg_temp.b17_mov('B17-113L1', -312.13, 'ORIG CO NAME:ZZLEND CAPITAL ORIG ID:9000017942 CO ENTRY DESCR:PAYMENT BDIECISIETE', null, null, date '2099-04-08');
+    mL2 := pg_temp.b17_mov('B17-113L2', -298.13, 'ORIG CO NAME:ZZLEND CAPITAL ORIG ID:9000017942 CO ENTRY DESCR:PAYMENT BDIECISIETE', null, null, date '2099-05-08');
+    -- UN PEAJE (inventado: sin nada ya registrado de él en una base en uso; el nombre dice «Camioneta y gasolina»): tres cargos; el
+    -- primero, con una propuesta de la IA de antes repartida en dos cuentas
+    mG1 := pg_temp.b17_mov('B17-113G1', -41.13, 'BDIECISIETE TURNPIKE TOLL 113', null, null, date '2099-04-08');
+    mG2 := pg_temp.b17_mov('B17-113G2', -52.13, 'BDIECISIETE TURNPIKE TOLL 113', null, null, date '2099-05-08');
+    mG3 := pg_temp.b17_mov('B17-113G3', -63.13, 'BDIECISIETE TURNPIKE TOLL 113', null, null, date '2099-06-08');
+    insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+    values (mG1, 'edgar', '{"lineas": [{"cuenta": "6300", "monto": 30.00}, {"cuenta": "3200", "monto": 11.13}], "motivo": "c17-pruebas", "confianza": 0.9}',
+            'pendiente');
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-113') || '{"ms": 4000}');
+    t := l->'tarjetas';
+    a := case when not exists (select 1 from unnest(array[mL1, mL2]) m(m)
+                                where not (t->(m.m::text)->'rec' ? 'aviso') or t->(m.m::text)->'rec' ? 'accion' or t->(m.m::text) ? 'obra_dia'
+                                   or t->(m.m::text)->>'obra_no' is distinct from 'va a Zzlend, un prestamista: es la cuota de un préstamo')
+                   and not exists (select 1 from jsonb_array_elements(l->'grupos') x where x->>'clave' = t->(mL1::text)->>'clave')
+              then 'solo el aviso, sin grupo, sin la obra de ese día, y dice que va a un prestamista'
+              else 'NO: ' || left(coalesce((t->(mL1::text))::text, 'nulo') || ' / ' || coalesce((l->'grupos')::text, 'nulo'), 900) end;
+    select x into gS from jsonb_array_elements(l->'grupos') x where x->>'clave' = t->(mG1::text)->>'clave';
+    b := case when t->(mG1::text)->'rec'->>'aviso' like 'La IA propone repartirlo entre%' and not (t->(mG1::text)->'rec' ? 'accion')
+                   and not (t->(mG1::text) ? 'obra_dia')
+                   and t->(mG1::text)->>'obra_no' = 'por el nombre del comercio (BDIECISIETE TURNPIKE TOLL), es «Camioneta y gasolina», que no va a una obra'
+                   and (gS->>'n')::int = 2 and not (gS->'movimientos' ? mG1::text) and coalesce((gS->>'falta_obra')::boolean, false)
+              then 'solo el aviso, sin la obra de ese día y dice por qué; su grupo (las otras dos) no ofrece «la del día de cada uno»'
+              else 'NO: ' || left(coalesce((t->(mG1::text))::text, 'nulo') || ' / ' || coalesce(gS::text, 'sin grupo'), 900) end;
+    v_obt := format('la cuota de un prestamista: %s | el peaje con la IA de antes repartida en dos cuentas: %s', a, b);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (113, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 113).
 do $$
 declare
   v_obt text;

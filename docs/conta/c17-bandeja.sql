@@ -161,6 +161,22 @@
 --   «Más opciones». El «Ojo» del proveedor con recibos sin pagar sale
 --   marcado. La validación de la bodega admite solo su cuenta (1300), no
 --   otra del inventario.
+--   (C-F29, tercera revisión del mismo día, con la misma marca 2026121403:
+--   los arreglos de la obra de ese día y del tope de la obra se rehicieron,
+--   sin pegarse todavía.) AL LEER LA BANDEJA, LA TARJETA DE UN GRUPO SIN
+--   RECOMENDACIÓN, O CON SOLO UN AVISO (la cuota de un prestamista, la
+--   propuesta de la IA de antes repartida en dos cuentas), TAMBIÉN MIRA SI
+--   SE LE PUEDE PROPONER LA OBRA DE ESE DÍA (fn_bandeja_obra_dia_no), no
+--   solo el tope: con la recomendación nula, la condición que decide si «la
+--   recomendación ya la miró» salía nula y se saltaba. La tarjeta seguía con
+--   la obra de la cuadrilla (obra_dia), sin decir por qué no, y el grupo
+--   nunca decía falta_obra: la pantalla ofrecía «la del día de cada uno» y
+--   la lista decía «a <obra> (donde estuvo la cuadrilla ese día)» en cargos
+--   que después el grupo dejaba todos esperando. La revisión de C-F30 lo
+--   había dejado fuera a propósito porque alargaba la lectura de un cierre;
+--   ahora lo de cada contraparte ya se mira una vez por grupo (lo ya
+--   registrado y «se repite cada mes») y lo que queda por tarjeta es poco
+--   (medido con la Bandeja de un cierre: ver pruebas/conta/README.md).
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -7874,30 +7890,30 @@ begin
       -- (14-dic, C-F29, revisión) LA OBRA DEL DÍA DE ESTA TARJETA: la que le pondría «la del día de cada uno» de su grupo (la de
       -- las horas de la cuadrilla ese día), si este cargo puede llevarla; si no, por qué (obra_no). Lo dice su recomendación
       -- cuando la miró (una cuenta de obra sin obra propia). En un grupo, si la recomendación no la miró (es otra cosa, no la
-      -- hay, o trae otra obra), se mira aquí: Edgar puede elegir para todo el grupo una cuenta de obra, y fn_bandeja_grupo deja
-      -- entonces cada cargo que no puede llevarla (sin recomendación, aquí solo el tope de C-F30: ver abajo). Mientras la
-      -- tarjeta se piensa (pensando), no se sabe todavía
+      -- hay, es solo un aviso, o trae otra obra), se mira aquí: Edgar puede elegir para todo el grupo una cuenta de obra, y
+      -- fn_bandeja_grupo deja entonces cada cargo que no puede llevarla. Mientras la tarjeta se piensa (pensando), no se sabe
+      -- todavía
+      -- (14-dic, C-F29, tercera revisión) «LA RECOMENDACIÓN YA LA MIRÓ» ES SÍ O NO, NUNCA NULO: sin recomendación (un comercio que
+      -- no se reconoce) o con solo un aviso (la cuota de un prestamista, la IA de antes repartida en dos cuentas, lo que se
+      -- deshizo), la condición salía nula, el «no» de abajo también, y no se miraba nada: la tarjeta seguía con la obra de la
+      -- cuadrilla y el grupo nunca decía falta_obra (la revisión de C-F30 le había puesto solo el tope). Ahora nulo es «no la
+      -- miró»: se mira aquí, con lo que ya se leyó una vez por grupo (lo ya registrado de su contraparte, «se repite cada mes»)
       v_odia := case when (x->>'monto')::numeric < 0 and c->>'clase' in ('comercio', 'zelle_a') then v_dias->(x->>'fd') end;
       v_ono := null;
       if v_odia is not null and not v_corta then
         if rec ? 'obra_no' then
           v_ono := rec->>'obra_no';
-        elsif u.uk like 'G:%' and coalesce(rec->>'accion', '') = '' then
-          -- (14-dic, C-F30, revisión) LA TARJETA SIN RECOMENDACIÓN de un grupo (un comercio que no se reconoce; con la recomendación
-          -- nula, la condición de abajo era nula y no se miraba nada): el tope, con lo ya leído (no se sabe qué es: su contrato). Lo
-          -- de C-F29 (lo que se repite cada mes, lo ya registrado de esa contraparte) no se mira aquí: lo mira el grupo al decidirse,
-          -- y deja el que no la lleva diciendo por qué. Mirarlo en cada tarjeta así alargaba un 20 % la lectura de un cierre (cientos)
-          v_ono := fn_bandeja_obra_cabe(v_odia->>'id', (x->>'monto')::numeric, null, ctx->'topes');
         elsif u.uk like 'G:%'
-              and not ((rec->>'accion' = 'contratista'
-                        or (rec->>'accion' = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = rec->'datos'->>'cuenta') = 'obligatoria'))
-                       and coalesce(rec->'datos'->>'proyecto_id', v_odia->>'id') = v_odia->>'id') then
+              and not coalesce((rec->>'accion' = 'contratista'
+                                or (rec->>'accion' = 'gasto'
+                                    and (select k.regla_obra from cuentas k where k.codigo = rec->'datos'->>'cuenta') = 'obligatoria'))
+                               and coalesce(rec->'datos'->>'proyecto_id', v_odia->>'id') = v_odia->>'id', false) then
           v_ono := fn_bandeja_obra_dia_no(v_id, jsonb_build_object('c', c)
                                                 || case when ctx ? 'prest' then jsonb_build_object('prest', ctx->'prest') else '{}'::jsonb end
                                                 || v_cctx);
           -- (14-dic, C-F30) y si cabe en esa obra (el tope de sensatez), como lo mirará el grupo (con la cuenta de lo que la
-          -- tarjeta recomienda: el pago a un subcontratista, 5200; otra cosa, no se sabe: su contrato. Si Edgar decide el grupo
-          -- como material, el grupo lo mira con esa cuenta y deja el que no cabe, diciendo por qué)
+          -- tarjeta recomienda: el pago a un subcontratista, 5200; otra cosa, o sin recomendación, no se sabe qué es: su contrato.
+          -- Si Edgar decide el grupo como material, el grupo lo mira con esa cuenta y deja el que no cabe, diciendo por qué)
           if v_ono is null then
             v_ono := fn_bandeja_obra_cabe(v_odia->>'id', (x->>'monto')::numeric,
                                           case rec->>'accion' when 'gasto' then rec->'datos'->>'cuenta' when 'contratista' then '5200' end,

@@ -57,6 +57,15 @@
 -- se miran una vez por grupo, y lo contestado en la Bandeja se lee por un
 -- índice nuevo: la lectura tarda como antes de este arreglo.
 --
+-- UN GRUPO SIN RECOMENDACIÓN (tercera revisión del mismo día; el arreglo
+-- sigue sin pegarse): al leer la Bandeja, la compra de un grupo sin
+-- recomendación (un comercio que la app no reconoce) o con solo un aviso
+-- (la cuota de un prestamista) se quedaba con la obra de la cuadrilla sin
+-- mirar si podía llevarla, y el grupo seguía ofreciendo «la del día de
+-- cada uno» aunque al decidirlo se quedaran todos esperando. Ahora también
+-- se mira en esas: si no se le puede poner a ninguna, el grupo te pide la
+-- obra para todos.
+--
 -- LO QUE NO TOCA: el libro (ningún asiento), ningún movimiento del banco,
 -- lo que recuerdas, lo ya contestado, las propuestas de la IA de antes,
 -- ninguna tabla ni permiso (solo añade un índice para leer más rápido lo
@@ -102,7 +111,7 @@ declare
     array['fn_bandeja_obra_dia_mes(jsonb)', '', '1a9ab8747e3e4de52de04cb86a4b1694'],
     array['fn_bandeja_recomendar(uuid,jsonb)', '200be4419ea28eb9dd932d062b3a0e9a', 'd1f2083150e11312df610ec39a1e2790'],
     array['fn_bandeja_grupo(text,text,jsonb,jsonb)', 'c480f6c179aa3125aaac1da09584955c', '0939095c4e8be9dbfc9d9dfa0f0f56e1'],
-    array['fn_bandeja_leer(jsonb)', 'aba956acc7d6511c7b9e5f2df6f6d440', '5f95f6ee8dfa250f3ee646518ef70108'],
+    array['fn_bandeja_leer(jsonb)', 'aba956acc7d6511c7b9e5f2df6f6d440', '255e19d872269abb95bab156f0b66aae'],
     array['fn_bandeja_dimelo_contexto(uuid,uuid,text)', '7b7954c99c9e32c0d8f628fd213ef48e', '86f05d08ebef7d4b647ed28228496005']];
   -- (lo que recomienda un grupo cambia de firma: antes tres argumentos, hoy cuatro —el último, {n, de, por}—; está una de las dos)
   c_rec_vieja constant text := 'a89868469572deaff2d38221e3722096';
@@ -1379,17 +1388,24 @@ begin
       -- (14-dic, C-F29, revisión) LA OBRA DEL DÍA DE ESTA TARJETA: la que le pondría «la del día de cada uno» de su grupo (la de
       -- las horas de la cuadrilla ese día), si este cargo puede llevarla; si no, por qué (obra_no). Lo dice su recomendación
       -- cuando la miró (una cuenta de obra sin obra propia). En un grupo, si la recomendación no la miró (es otra cosa, no la
-      -- hay, o trae otra obra), se mira aquí: Edgar puede elegir para todo el grupo una cuenta de obra, y fn_bandeja_grupo deja
-      -- entonces cada cargo que no puede llevarla. Mientras la tarjeta se piensa (pensando), no se sabe todavía
+      -- hay, es solo un aviso, o trae otra obra), se mira aquí: Edgar puede elegir para todo el grupo una cuenta de obra, y
+      -- fn_bandeja_grupo deja entonces cada cargo que no puede llevarla. Mientras la tarjeta se piensa (pensando), no se sabe
+      -- todavía
+      -- (14-dic, C-F29, tercera revisión) «LA RECOMENDACIÓN YA LA MIRÓ» ES SÍ O NO, NUNCA NULO: sin recomendación (un comercio que
+      -- no se reconoce) o con solo un aviso (la cuota de un prestamista, la IA de antes repartida en dos cuentas, lo que se
+      -- deshizo), la condición salía nula, el «no» de abajo también, y no se miraba nada: la tarjeta seguía con la obra de la
+      -- cuadrilla y el grupo nunca decía falta_obra. Ahora nulo es «no la miró»: se mira aquí, con lo que ya se leyó una vez por
+      -- grupo (lo ya registrado de su contraparte, «se repite cada mes»)
       v_odia := case when (x->>'monto')::numeric < 0 and c->>'clase' in ('comercio', 'zelle_a') then v_dias->(x->>'fd') end;
       v_ono := null;
       if v_odia is not null and not v_corta then
         if rec ? 'obra_no' then
           v_ono := rec->>'obra_no';
         elsif u.uk like 'G:%'
-              and not ((rec->>'accion' = 'contratista'
-                        or (rec->>'accion' = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = rec->'datos'->>'cuenta') = 'obligatoria'))
-                       and coalesce(rec->'datos'->>'proyecto_id', v_odia->>'id') = v_odia->>'id') then
+              and not coalesce((rec->>'accion' = 'contratista'
+                                or (rec->>'accion' = 'gasto'
+                                    and (select k.regla_obra from cuentas k where k.codigo = rec->'datos'->>'cuenta') = 'obligatoria'))
+                               and coalesce(rec->'datos'->>'proyecto_id', v_odia->>'id') = v_odia->>'id', false) then
           v_ono := fn_bandeja_obra_dia_no(v_id, jsonb_build_object('c', c)
                                                 || case when ctx ? 'prest' then jsonb_build_object('prest', ctx->'prest') else '{}'::jsonb end
                                                 || v_cctx);
@@ -1849,7 +1865,7 @@ declare
     array['fn_bandeja_recomendar(uuid,jsonb)', 'd1f2083150e11312df610ec39a1e2790'],
     array['fn_bandeja_grupo(text,text,jsonb,jsonb)', '0939095c4e8be9dbfc9d9dfa0f0f56e1'],
     array['fn_bandeja_grupo_rec(text,text,boolean,jsonb)', 'a4ae8125a3b644fd216162551f94ded0'],
-    array['fn_bandeja_leer(jsonb)', '5f95f6ee8dfa250f3ee646518ef70108'],
+    array['fn_bandeja_leer(jsonb)', '255e19d872269abb95bab156f0b66aae'],
     array['fn_bandeja_dimelo_contexto(uuid,uuid,text)', '86f05d08ebef7d4b647ed28228496005']];
 begin
   if public.fn_bandeja_version() is distinct from 2026121401 then

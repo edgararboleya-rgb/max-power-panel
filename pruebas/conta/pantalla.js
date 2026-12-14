@@ -3420,7 +3420,11 @@ const b19Falta = que => ({ status: 400, error: { code: 'F19', message: `pantalla
 // c17-pruebas (la 94 y la 96); aquí, lo que da en cada caso (revisión del 14-dic, igual que la base):
 //   'todos': a las dos compras del grupo con obra del día no se les propone, y las otras dos no la tienen: nadie la llevaría. Su
 //            tarjeta sin obra_dia y con obra_no; el grupo y su recomendación con falta_obra, y el texto de la base para ese caso;
-//   'sin_rec': lo mismo, sin recomendación (Edgar elige la categoría): falta_obra del grupo;
+//   'sin_rec': lo mismo, sin recomendación (Edgar elige la categoría): falta_obra del grupo. Como lo da la base (C-F29, tercera
+//            revisión: la 112 de c17-pruebas), un grupo sin recomendación es el de unas tarjetas que tampoco la traen (un comercio que la
+//            app no reconoce): sin `rec` en ninguna, y la de un día con la cuadrilla, sin obra_dia y con obra_no. Antes la base de
+//            mentira dejaba la recomendación de cada tarjeta y ponía falta_obra a mano, algo que la base de entonces no daba nunca;
+//            la de hoy, sí;
 //   'uno': solo a una de las dos no se le propone: el grupo SIGUE con «la del día de cada uno» (sin falta_obra) y su texto lo dice;
 //   'mirando': la base todavía está pensando una de las dos (pensando; el grupo, pendiente y sin recomendación)
 const B19_RAZON = 'se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción';
@@ -3434,6 +3438,7 @@ const b19SinDia = l => {
   for (const id of (m === 'uno' || m === 'mirando' ? conDia.slice(0, 1) : conDia)) {
     tj[id] = m === 'mirando' ? { ...tj[id], pensando: true } : (({ obra_dia, ...t }) => ({ ...t, obra_no: B19_RAZON }))(tj[id]);
   }
+  if (m === 'sin_rec') for (const id of (g0.movimientos || [])) if (tj[id]) tj[id] = (({ rec, ...t }) => t)(tj[id]);
   return { ...l, tarjetas: tj, grupos: l.grupos.map(g => g.clave !== 'C:HOME DEPOT' ? g
     : m === 'sin_rec' ? (({ rec, ...x }) => ({ ...x, falta_obra: true }))(g)
     : m === 'mirando' ? (({ rec, ...x }) => ({ ...x, pendiente: true }))(g)

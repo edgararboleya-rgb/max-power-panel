@@ -34,6 +34,11 @@
 --   · Y si ese proveedor tiene recibos subidos a su cuenta sin pagar, la
 --     Bandeja te avisa de que ese cargo puede ser el pago de su cuenta (si
 --     lo pones como gasto, ese material quedaría dos veces en el libro).
+--   · (Rehecho el mismo día, sin pegarse todavía, con el arreglo de la obra
+--     de ese día.) Al leer la Bandeja, la compra de un grupo sin
+--     recomendación, o con solo un aviso, mira si cabe en la obra de ese día
+--     y también si se le puede proponer: si no se le puede poner a ninguna,
+--     el grupo te pide la obra para todos.
 --
 -- LO QUE NO TOCA: el libro (al pegarlo no se registra nada), ningún
 -- movimiento del banco, lo que recuerdas, lo ya contestado, las propuestas
@@ -88,7 +93,7 @@ declare
     array['fn_bandeja_recomendar(uuid,jsonb)', 'd1f2083150e11312df610ec39a1e2790', '106c692adc84873cd478852fb66096cf'],
     array['fn_bandeja_grupo(text,text,jsonb,jsonb)', '0939095c4e8be9dbfc9d9dfa0f0f56e1', 'e37619e9474dd76282c29b0e0de581ed'],
     array['fn_bandeja_dimelo_contexto(uuid,uuid,text)', '86f05d08ebef7d4b647ed28228496005', 'd099dd5f7800953fb8ea14fb77135f9d'],
-    array['fn_bandeja_leer(jsonb)', '5f95f6ee8dfa250f3ee646518ef70108', 'cda0494f9805a4c9aa232f368c8796e7'],
+    array['fn_bandeja_leer(jsonb)', '255e19d872269abb95bab156f0b66aae', 'ae4932bd800fc521968d20b6f8c60114'],
     array['fn_bandeja_control()', '738dfeb781d17cd337373f68387dbfc5', 'a48f7f10054b4b891f2dccc8c1130070']];
 begin
   if to_regprocedure('public.fn_bandeja_version()') is null or to_regprocedure('public.fn_bandeja_leer(jsonb)') is null
@@ -2719,30 +2724,30 @@ begin
       -- (14-dic, C-F29, revisión) LA OBRA DEL DÍA DE ESTA TARJETA: la que le pondría «la del día de cada uno» de su grupo (la de
       -- las horas de la cuadrilla ese día), si este cargo puede llevarla; si no, por qué (obra_no). Lo dice su recomendación
       -- cuando la miró (una cuenta de obra sin obra propia). En un grupo, si la recomendación no la miró (es otra cosa, no la
-      -- hay, o trae otra obra), se mira aquí: Edgar puede elegir para todo el grupo una cuenta de obra, y fn_bandeja_grupo deja
-      -- entonces cada cargo que no puede llevarla (sin recomendación, aquí solo el tope de C-F30: ver abajo). Mientras la
-      -- tarjeta se piensa (pensando), no se sabe todavía
+      -- hay, es solo un aviso, o trae otra obra), se mira aquí: Edgar puede elegir para todo el grupo una cuenta de obra, y
+      -- fn_bandeja_grupo deja entonces cada cargo que no puede llevarla. Mientras la tarjeta se piensa (pensando), no se sabe
+      -- todavía
+      -- (14-dic, C-F29, tercera revisión) «LA RECOMENDACIÓN YA LA MIRÓ» ES SÍ O NO, NUNCA NULO: sin recomendación (un comercio que
+      -- no se reconoce) o con solo un aviso (la cuota de un prestamista, la IA de antes repartida en dos cuentas, lo que se
+      -- deshizo), la condición salía nula, el «no» de abajo también, y no se miraba nada: la tarjeta seguía con la obra de la
+      -- cuadrilla y el grupo nunca decía falta_obra (la revisión de C-F30 le había puesto solo el tope). Ahora nulo es «no la
+      -- miró»: se mira aquí, con lo que ya se leyó una vez por grupo (lo ya registrado de su contraparte, «se repite cada mes»)
       v_odia := case when (x->>'monto')::numeric < 0 and c->>'clase' in ('comercio', 'zelle_a') then v_dias->(x->>'fd') end;
       v_ono := null;
       if v_odia is not null and not v_corta then
         if rec ? 'obra_no' then
           v_ono := rec->>'obra_no';
-        elsif u.uk like 'G:%' and coalesce(rec->>'accion', '') = '' then
-          -- (14-dic, C-F30, revisión) LA TARJETA SIN RECOMENDACIÓN de un grupo (un comercio que no se reconoce; con la recomendación
-          -- nula, la condición de abajo era nula y no se miraba nada): el tope, con lo ya leído (no se sabe qué es: su contrato). Lo
-          -- de C-F29 (lo que se repite cada mes, lo ya registrado de esa contraparte) no se mira aquí: lo mira el grupo al decidirse,
-          -- y deja el que no la lleva diciendo por qué. Mirarlo en cada tarjeta así alargaba un 20 % la lectura de un cierre (cientos)
-          v_ono := fn_bandeja_obra_cabe(v_odia->>'id', (x->>'monto')::numeric, null, ctx->'topes');
         elsif u.uk like 'G:%'
-              and not ((rec->>'accion' = 'contratista'
-                        or (rec->>'accion' = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = rec->'datos'->>'cuenta') = 'obligatoria'))
-                       and coalesce(rec->'datos'->>'proyecto_id', v_odia->>'id') = v_odia->>'id') then
+              and not coalesce((rec->>'accion' = 'contratista'
+                                or (rec->>'accion' = 'gasto'
+                                    and (select k.regla_obra from cuentas k where k.codigo = rec->'datos'->>'cuenta') = 'obligatoria'))
+                               and coalesce(rec->'datos'->>'proyecto_id', v_odia->>'id') = v_odia->>'id', false) then
           v_ono := fn_bandeja_obra_dia_no(v_id, jsonb_build_object('c', c)
                                                 || case when ctx ? 'prest' then jsonb_build_object('prest', ctx->'prest') else '{}'::jsonb end
                                                 || v_cctx);
           -- (14-dic, C-F30) y si cabe en esa obra (el tope de sensatez), como lo mirará el grupo (con la cuenta de lo que la
-          -- tarjeta recomienda: el pago a un subcontratista, 5200; otra cosa, no se sabe: su contrato. Si Edgar decide el grupo
-          -- como material, el grupo lo mira con esa cuenta y deja el que no cabe, diciendo por qué)
+          -- tarjeta recomienda: el pago a un subcontratista, 5200; otra cosa, o sin recomendación, no se sabe qué es: su contrato.
+          -- Si Edgar decide el grupo como material, el grupo lo mira con esa cuenta y deja el que no cabe, diciendo por qué)
           if v_ono is null then
             v_ono := fn_bandeja_obra_cabe(v_odia->>'id', (x->>'monto')::numeric,
                                           case rec->>'accion' when 'gasto' then rec->'datos'->>'cuenta' when 'contratista' then '5200' end,
@@ -3145,7 +3150,7 @@ declare
     array['fn_bandeja_recomendar(uuid,jsonb)', '106c692adc84873cd478852fb66096cf'],
     array['fn_bandeja_grupo(text,text,jsonb,jsonb)', 'e37619e9474dd76282c29b0e0de581ed'],
     array['fn_bandeja_dimelo_contexto(uuid,uuid,text)', 'd099dd5f7800953fb8ea14fb77135f9d'],
-    array['fn_bandeja_leer(jsonb)', 'cda0494f9805a4c9aa232f368c8796e7'],
+    array['fn_bandeja_leer(jsonb)', 'ae4932bd800fc521968d20b6f8c60114'],
     array['fn_bandeja_control()', 'a48f7f10054b4b891f2dccc8c1130070']];
 begin
   if public.fn_bandeja_version() is distinct from 2026121403 then
