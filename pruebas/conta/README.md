@@ -140,6 +140,20 @@ rehace, y el pegado termina con sus 9 filas.
   omitida (la 78), c11-pruebas 66 de 66, c15-pruebas 71 de 71, c16-pruebas
   63 y 6 omitidas, c17-pruebas 93 de 93; ninguna en `false`.
 
+- **La lentitud, lote 1 de la base (14-dic).** Arreglos que solo hacen
+  que la base gaste menos: ninguno cambia lo que la app registra ni lo que
+  enseña. Cada uno entero, en una pestaña vacía, Run, mejor con la app
+  quieta. No dependen entre sí ni de lo de esa semana (C-F29 a C-F35,
+  C-D11): no tocan nada de lo que esos tocan, y se pueden pegar antes o
+  después. Pegados otra vez dicen «ya estaba» y no tocan nada. Si sale
+  **55P03** (la app estaba leyendo esa tabla o esa vista), no se tocó
+  nada: se pega otra vez en un minuto. Detalle y pruebas, abajo, en «La
+  lentitud, lote 1 de la base (14-dic)».
+
+  | Qué se pega | Qué arregla | Qué debe verse al final |
+  |---|---|---|
+  | `docs/conta/arreglos/2026-12-14-rls-una-vez.sql` | B1: 112 policies de 67 tablas (las de la app y las dos del plan de cuentas) preguntan «¿es el dueño?», «¿está activo?» o «¿quién pide?» una vez por consulta, no una vez por fila. La Bandeja (`v_contador_bandeja`) pasa de unos 220 a unos 55 ms de CPU en el banco | **6 filas «ok: …»**: la primera, «… las 112 policies (67 tablas) … ahora lo preguntan una vez por consulta: 171 llamadas envueltas …» (pegado otra vez, «ok: ya estaba …»). Si una de las 112 no es como estaba el 14-dic, para con **MX000**, dice cuál y no toca nada |
+
 - **Esta entrega (la ronda 5 de c6, el c4 con la 2540 corriente y el c1 de
   90 cuentas, 9-oct). Pegada en producción el 15-oct (c1 → c4 → c6 en sus
   dos partes; `resultados/2026-10-15-produccion/`).** **Encima de lo de
@@ -1809,6 +1823,67 @@ depósito de tu cuenta personal (solo mira las cuentas de la empresa; EL
 CONTROL sí lo pone en rojo); y un depósito «Online Transfer from SAV»
 (Plaid, sin número) por lo que una factura tiene abierto ofrece primero la
 factura, sin motivo. Lo de mientras, en §0 («Esta entrega»).
+
+### La lentitud, lote 1 de la base (14-dic)
+
+Del plan de la lentitud. Solo cambian CUÁNTO trabaja la base; lo que
+guarda y lo que contesta, igual.
+
+**B1 · `docs/conta/arreglos/2026-12-14-rls-una-vez.sql`.** Las policies
+que llaman a `es_dueno()`, `es_activo()` o `auth.uid()` sueltas las hace
+Postgres una vez por fila; envueltas en `(select …)`, una vez por
+consulta (un InitPlan). Las dos funciones son STABLE y no miran la fila:
+la respuesta es la misma. El arreglo lleva la lista de las 112 policies
+(67 tablas, 171 llamadas sueltas), sacada de `pg_policies` de producción
+el 14-dic con solo lectura: de cada una, su using y su with check de
+antes, letra por letra, y los de después (cada llamada suelta —fuera de
+cualquier `( SELECT …)`— envuelta; las que ya iban envueltas se quedan, y
+no se toca nada con argumentos ni que dependa de la fila). Las 42 de
+nómina que marca el asesor de Supabase ya iban envueltas (su
+`( SELECT (auth.jwt() ->> 'aal'::text))` lo confunde) y no se tocan; las
+3 de `costos_revision` tampoco (ya van dentro de su
+`(select coalesce(es_dueno(), false))`). El `01-rls-select-es-dueno.sql`
+del banco no servía para producción: llevaba las expresiones del banco
+(otros nombres y otras condiciones en varias tablas).
+- Antes de tocar nada, cada policy de la lista tiene que estar como el
+  14-dic (o ya envuelta), con su cmd, sus roles y su permisiva; si no,
+  MX000 con cuál y qué dice, y nada tocado. Después, en la misma
+  transacción: cada una igual a su «después»; quitando el envoltorio
+  `( SELECT f() AS f)`, su texto es el de antes letra por letra; ninguna
+  llamada suelta; las otras 221 policies, iguales; y el dueño y una
+  persona activa del equipo cuentan las mismas filas en cada una de las 67
+  tablas. Solo hace `alter policy` de las que faltan (pegado otra vez no
+  pide ninguna tabla). Avisa, sin tocarla, de una policy nueva que no esté
+  en la lista y pregunte por fila.
+- `c1-plan-de-cuentas.sql` crea ya las de `cuentas` y `cuentas_historial`
+  con `(select es_dueno())` (y no las rehace si ya están así): volver a
+  pegarlo no deshace B1. Las demás tablas de la lista no las crea ningún
+  archivo del repositorio (vienen de la app; `c8-contador.sql` solo crea
+  `asistente_uso` y `asistente_ajustes` en una base que no las tiene).
+- En el banco (todas las capas, con las 333 policies de public puestas
+  letra por letra como en producción —`perf/` del 14-dic, fuera del
+  repositorio—, y el volumen de producción): pegado dos veces, la segunda
+  «ya estaba»; con una policy cambiada, una que falta, otros roles o
+  `es_activo()` VOLATILE, MX000 y nada tocado; a medias (un c1 viejo
+  volvió a poner las de cuentas), solo esas 2; con la app leyendo
+  `proyectos`, MX000 por 55P03 y nada tocado. Comprobado aparte, con otro
+  programa: las 112 quedan como su «después», normalizadas iguales a las
+  de antes, y las 221 idénticas. Las 20 rutas de Contabilidad, idénticas
+  con `jq -S` (también con la cuadrilla en uso); c4-pruebas 113/116,
+  c6-pruebas 172/173, c10-pruebas 83/84 y c17-pruebas 93/93, igual antes y
+  después (las que fallan son las mismas y fallan igual sin el arreglo);
+  `pruebas/seguridad/correr.sh` (e37) da lo mismo sin las policies de
+  producción, con ellas y con el arreglo (en este banco, 18 de 20 después
+  de E37 en los tres casos: la 4 y la 10 chocan con
+  `02b-restricciones-produccion.sql`, y no son de esto); los controles de
+  las capas (cadena, puentes, banco, estados, Bandeja, jornal, margen),
+  iguales.
+- CPU como el dueño, con las estadísticas puestas (`analyze`: sin ellas el
+  plan no es el de producción y no se ve): `v_contador_bandeja` de unos
+  220 a unos 55 ms (`es_dueno()` pasa de 23.462 llamadas a 31; el plan
+  de producción es el mismo: «Seq Scan on proyectos po … loops=543 Filter:
+  es_dueno()»). Las tablas del arranque del banco son chicas y ahí no se
+  ve (cada fila ahorra una llamada a `es_dueno()`).
 
 ## 0b. La prueba final en el banco, de cero
 

@@ -582,8 +582,17 @@ begin
               where pl.schemaname = 'public' and pl.tablename = t and pl.policyname <> t || '_dueno' loop
       execute format('drop policy %I on public.%I', p.policyname, t);
     end loop;
-    execute format('drop policy if exists %I on public.%I', t || '_dueno', t);
-    execute format('create policy %I on public.%I for select to authenticated using (es_dueno())', t || '_dueno', t);
+    -- «(select es_dueno())»: una vez por consulta, no por fila (como el
+    -- libro en c2 y los estados en c4; arreglo B1 del 14-dic-2026). Dice lo
+    -- mismo que «es_dueno()». Se rehace solo si no es esa.
+    if not exists (select 1 from pg_policies pl
+                    where pl.schemaname = 'public' and pl.tablename = t and pl.policyname = t || '_dueno'
+                      and pl.cmd = 'SELECT' and pl.roles = '{authenticated}' and pl.permissive = 'PERMISSIVE'
+                      and pl.with_check is null
+                      and regexp_replace(pl.qual, '[[:space:]]', '', 'g') = '(SELECTes_dueno()ASes_dueno)') then
+      execute format('drop policy if exists %I on public.%I', t || '_dueno', t);
+      execute format('create policy %I on public.%I for select to authenticated using ((select es_dueno()))', t || '_dueno', t);
+    end if;
   end loop;
 end $$;
 
