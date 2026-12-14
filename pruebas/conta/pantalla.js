@@ -3409,7 +3409,7 @@ const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1co
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
 const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null };
 function b19Reset() { B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
-  estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; }
+  estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; estado.c17Visita = null; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
 const NO_FN = fn => ({ status: 404, error: { code: 'PGRST202', message: `Could not find the function public.${fn} in the schema cache`, details: null, hint: null } });
@@ -3440,16 +3440,24 @@ const b19SinDia = l => {
     : m === 'uno' ? { ...g, rec: { ...(g.rec || {}), texto: B19_SIN_DIA.uno } }
     : { ...g, falta_obra: true, rec: { ...(g.rec || {}), falta_obra: true, texto: B19_SIN_DIA.todos } }) };
 };
+// (14-dic, C-F29, segunda revisión) `estado.c17Visita` ({id, no}): el banco (c6) escribe de ese cargo lo de la obra de la visita
+// («Obra propuesta: … (ese día hubo una visita a esa obra).»), y con `no` su tarjeta trae obra_no (la base no le propone la obra de ese
+// día): así lo dan c6 y c17 (la 95 de c17-pruebas)
+const B19_VISITA = ' Obra propuesta: ZZ Casa Roble (ese día hubo una visita a esa obra).';
+const b19Visita = l => { const v = estado.c17Visita, t = v && l.tarjetas && l.tarjetas[v.id];
+  return !t || !v.no ? l : { ...l, tarjetas: { ...l.tarjetas, [v.id]: { ...t, obra_no: B19_RAZON } } }; };
 const b19Leer = () => { const l0 = { ...F19.leer, ...(B19.despues ? B19.despues.leer : {}) };
   const l = B19.rastro ? { ...l0, config: { ...l0.config, solo_ultimo: { ...(l0.config.solo_ultimo || {}), cobradas: B19.rastro } } } : l0;
-  return estado.c17SinDia ? b19SinDia(l) : l; };
+  return b19Visita(estado.c17SinDia ? b19SinDia(l) : l); };
 // (las filas de después: las de la cadena vienen enteras; las de un guion, las del principio que siguen y las que llegaron en él)
 // (B19.extra: un movimiento que LLEGA del banco por otro lado mientras Edgar contesta: lo trae la lectura siguiente)
 // (cuarta vuelta) «nuevas» trae también las filas que un guion CAMBIÓ (con una segunda tarjeta dada de alta, el pago de la tarjeta pasa
 // a tener tres opciones del banco): van en lugar de las del principio
-const b19Filas = () => { if (!B19.despues) return F19.bandeja.concat(B19.extra || []); if (B19.despues.filas) return B19.despues.filas.concat(B19.extra || []);
+const b19Filas0 = () => { if (!B19.despues) return F19.bandeja.concat(B19.extra || []); if (B19.despues.filas) return B19.despues.filas.concat(B19.extra || []);
   const nuevas = B19.despues.nuevas || [], cambian = new Set(nuevas.map(f => f.movimiento_id));
   return F19.bandeja.filter(f => !cambian.has(f.movimiento_id)).concat(nuevas).filter(f => B19.despues.ids.includes(f.movimiento_id)).concat(B19.extra || []); };
+const b19Filas = () => !estado.c17Visita ? b19Filas0()
+  : b19Filas0().map(f => f.movimiento_id === estado.c17Visita.id ? { ...f, texto: (f.texto || '') + B19_VISITA } : f);
 const mismos = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(x => b.includes(x));
 // las propuestas de la IA de antes (c8) que la escena aprueba por su puerta y la Bandeja anota
 const b19IA = () => [F19.ia_aprobar, ...Object.values(F19.ia_mas || {})];
@@ -5359,6 +5367,23 @@ async function escenaF19(b, errs) {
         crudo.tipo_banco === 'DEBIT' && crudo.origen === 'plaid' && /^hace \d+ días?$/.test(meta) && /puente y casa sola/.test(crudo.texto)
         && viejoW === 'No tiene recibo ni nada en el libro que lo explique. Si tienes la foto del recibo, súbela a su obra: este cargo queda registrado solo con ella. Si no, di de qué es.', `${meta} · ${viejoW}`);
     }
+    // (14-dic, C-F29, segunda revisión) LO QUE EL BANCO ESCRIBE DE LA OBRA DE LA VISITA («Obra propuesta: …») no sale en «Lo que dice el
+    // banco» de una tarjeta a la que la base no le propone la obra de ese día (obra_no: la tarjeta dice por qué no; abajo seguía diciendo
+    // esa obra); en las demás, sigue
+    for (const no of [true, false]) {
+      await reinicio(q, () => { estado.c17Visita = { id: ID.ww1, no }; });
+      const cv = await fila(q, ID.ww1);
+      await cv.locator('[data-bn-mas] > summary').click(); await q.waitForTimeout(150);
+      const viejoV = await plano(q, `.ct-mov[data-id="${ID.ww1}"] .ct-bn-viejo .ct-texto`);
+      ok(no ? '(14-dic, C-F29, segunda revisión) UNA TARJETA A LA QUE NO SE LE PROPONE LA OBRA DE ESE DÍA (obra_no) ya no enseña en «Más opciones → Lo que dice el banco» lo que el banco escribe de la obra de la visita («Obra propuesta: ZZ Casa Roble (ese día hubo una visita a esa obra).»): el resto del texto, igual'
+            : '(14-dic, C-F29, segunda revisión) …y una tarjeta sin obra_no lo sigue enseñando (es lo que dice el banco)',
+        no ? viejoV === 'No tiene recibo ni nada en el libro que lo explique. Si tienes la foto del recibo, súbela a su obra: este cargo queda registrado solo con ella. Si no, di de qué es.'
+           : /Obra propuesta: ZZ Casa Roble \(ese día hubo una visita a esa obra\)\./.test(viejoV), viejoV);
+    }
+    // (y la tarjeta como la dejaba lo de arriba, para lo que sigue)
+    await reinicio(q);
+    c = await fila(q, ID.ww1);
+    await c.locator('[data-bn-mas] > summary').click(); await q.waitForTimeout(150);
 
     {
       // -- (P12b) el depósito del procesador sin facturas que cuadren: dice de quién es y qué hacer --

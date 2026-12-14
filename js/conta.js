@@ -3683,12 +3683,21 @@
   // prestamista, o dice que lo mandó Edgar: lo dice la base, `sabe`), eso en vez de la suposición del banco («¿es una parte de una
   // factura…?»), que es justo lo que no es
   // (6b) y si es de una línea de crédito dada de alta (`linea`), lo dice así: un pago de la línea, o dinero de la línea
+  // (14-dic, C-F29, segunda revisión) y si a esa tarjeta no se le propone la obra de ese día (obra_no: es la hipoteca, un seguro, algo
+  // tuyo…), sin lo que el banco escribe de la obra de la visita («Obra propuesta: … (…).»): la tarjeta dice por qué no, y aquí abajo
+  // seguía diciendo esa obra. Lo mismo que la base le quita a lo que se le enseña a la IA del «Dímelo»
+  const bnSinVisita = (s, t) => {
+    const x = String(s || ""), i = x.indexOf(" Obra propuesta: ");
+    if (i < 0 || !(t.obra_no || (t.rec && t.rec.obra_no))) return x;
+    const j = x.indexOf(").", i);
+    return x.slice(0, i) + (j >= 0 ? x.slice(j + 2) : "");
+  };
   const bnTextoBanco = (m, t) => t.sabe === "prestamista" && t.linea
       ? (num(m.monto) > 0 ? "El banco lo escribe como lo de tu línea de crédito: es dinero de tu línea de crédito (una deuda), no el pago de un cliente. Si no es eso, elígelo arriba, en la lista." : "El banco lo escribe como lo de tu línea de crédito: es un pago de tu línea de crédito. Si no es eso, elígelo arriba, en la lista.")
     : t.sabe === "prestamista"
       ? (num(m.monto) > 0 ? "El banco dice que este dinero lo deposita un prestamista: es una deuda, no el pago de un cliente. Si no es eso, elígelo arriba, en la lista." : "El banco dice que este dinero va a un prestamista: es la cuota de un préstamo. Si no es eso, elígelo arriba, en la lista.")
     : t.sabe === "edgar" ? "El banco dice que este dinero lo mandaste tú: es dinero tuyo a la empresa, no el pago de un cliente. Si no es eso, elígelo arriba, en la lista."
-    : bnLlano(m.texto);
+    : bnLlano(bnSinVisita(m.texto, t));
   // (quinta vuelta) LA IA DE ANTES Y «SEGÚN YO» NO SE PINTAN EN UN MOVIMIENTO DEL QUE LA APP SABE DE QUIÉN ES (`sabe`: el banco mismo nombra
   // a un prestamista, o dice que el dinero lo mandó Edgar). La IA de antes propone una cuenta de gasto para todo cargo sin recibo: la
   // cuota de un préstamo sin dar de alta salía, debajo de «No es un gasto entero… espera aquí», con «Según la IA · Intereses · ✓ Así es»,

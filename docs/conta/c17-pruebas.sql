@@ -59,6 +59,19 @@
 --   Bandeja cuentan por sí solos, sin nada en el libro (la 98). Con la c17
 --   de la primera versión fallan la 96, la 97 y la 98; quitando lo que dijo
 --   Edgar, o lo contestado en la Bandeja, falla la 98.
+--   (Segunda revisión del mismo día, 100 pruebas: la 99 y la 100, con la
+--   misma marca.) LO DE ANTES DEL CORTE CUENTA en «se repite cada mes» y UN
+--   CARGO FIJO SE VE CON DOS MESES; una tienda que repite un precio un mes
+--   después sigue con su obra; y, al leer la Bandeja, lo ya registrado de
+--   una contraparte se mira una vez por grupo (la 99). LO QUE NO ES UNA
+--   COMPRA —la nómina que el banco todavía no miró, el cajero y un
+--   traspaso— no lleva la obra de ese día aunque la IA de antes proponga
+--   una cuenta de obra (la 100: ninguna prueba miraba esa parte). Con la
+--   c17 de la primera revisión falla la 99; quitando de la función la
+--   nómina, el cajero o el traspaso, la 100; sin lo de antes del corte, sin
+--   el mes único o sin mirar los otros montos, la 99; con lo ya registrado
+--   vacío al leer la Bandeja, la 99; con «cada mes» en falso al leerla, la
+--   94 y la 96.
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -362,6 +375,18 @@
 --    a peaje; «es mío» no lleva la obra (ni al «Dímelo», ni en la lista del
 --    grupo, ni decidiendo el grupo como «Material»); y lo contestado en la
 --    Bandeja cuenta aunque el libro no lo enseñe entre sus últimos cargos.
+-- (14-dic, C-F29, segunda revisión)
+-- 99 LO DE ANTES DEL CORTE CUENTA, Y UN CARGO FIJO SE VE CON DOS MESES:
+--    una póliza con su mes de septiembre (ignorado) se repite cada mes; sin
+--    él, y con otra póliza de la misma aseguradora por otro monto, no; un
+--    cargo fijo de octubre y noviembre (sin nada más de esa contraparte)
+--    pide la obra y dice por qué; una tienda que repite un precio un mes
+--    después, con otras compras entre medias, sigue con su obra; y al leer
+--    la Bandeja, las tarjetas de un grupo dicen lo ya registrado de su
+--    contraparte (mirado una vez por grupo);
+-- 100 LO QUE NO ES UNA COMPRA: la nómina que el banco todavía no miró, un
+--    retiro de cajero y un traspaso a otra cuenta tuya, con «Material» de la
+--    IA de antes: sin la obra de ese día, y dicen por qué.
 -- =====================================================================
 -- (14-dic-2026, C-F39) NADA A LA PANTALLA HASTA EL FINAL. El SQL Editor de
 -- Supabase deja de esperar a los 3 minutos y cierra la conexión; si después
@@ -6748,7 +6773,131 @@ begin
   insert into _pruebas values (98, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 98).
+-- 99. LO DE ANTES DEL CORTE CUENTA, Y UN CARGO FIJO SE VE CON DOS MESES (C-F29, segunda revisión del 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text; e text; f text;
+  v_corte date := coalesce((select max(p.hasta) + 1 from periodos p where p.tipo = 'apertura'), date '2026-10-01');
+  mA0 uuid; mA uuid; mB uuid; mC uuid; mD uuid; mP0 uuid; mP1 uuid; mP2 uuid; rC jsonb; rD jsonb; r jsonb; l jsonb; gr jsonb;
+  v_nom text := 'LO DE ANTES DEL CORTE CUENTA, Y UN CARGO FIJO SE VE CON DOS MESES (C-F29, segunda revisión). Lo del 30-sep y antes entra al banco «ignorado» (está en QuickBooks), y la regla de «se repite cada mes» no lo miraba: en el cierre de octubre y noviembre, un cargo del día 20 tenía un solo hermano después del corte y seguía llevando la obra de la cuadrilla (la hipoteca sin la palabra, el seguro de la camioneta, la renta del contenedor). Ahora (1) lo ignorado de antes del corte cuenta: una póliza de una aseguradora que cobra otra póliza por otro monto (así un solo mes no basta) se ve cada mes con el de septiembre; (2) con un solo mes más, un cargo fijo —una contraparte que no cobra nada más en esas semanas— ya es «cada mes» (la tarjeta pide la obra y dice por qué); (3) en una tienda donde se compra a menudo, una compra repetida al centavo un mes después sigue con su obra de ese día; y (4) al leer la Bandeja, lo ya registrado de una contraparte se mira una vez para todo su grupo (antes, en cada compra: con la Bandeja de un cierre la primera lectura pasaba del tope) y cada tarjeta del grupo lo dice igual';
+begin
+  v_esp := 'lo de antes del corte, ignorado | la póliza con su mes de antes del corte: se repite cada mes | '
+           'la otra aseguradora, sin ese mes: puede llevar la obra de ese día | '
+           'un cargo fijo de dos meses: sin obra, y dice por qué | la tienda que repite un precio un mes después: con la obra de ese día | '
+           'al leer la Bandeja, un grupo con lo ya registrado como algo tuyo: las dos sin la obra del día, y dicen por qué';
+  if pg_temp.b17_omitir(99, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    -- (1) ANTES DEL CORTE. Dos pólizas de una aseguradora (cada mes, el día 20: una por 455.99, otra por 311.99), con la de septiembre
+    -- de la primera; y otra aseguradora igual, sin septiembre. (Nombres sin «seguro» ni «insurance»: el nombre no lo delata)
+    mA0 := pg_temp.b17_mov('B17-99A0', -455.99, 'BDIECISIETE ARGOS 0991', null, null, v_corte - 10);
+    perform pg_temp.b17_mov('B17-99A1', -455.99, 'BDIECISIETE ARGOS 0991', null, null, v_corte + 19);
+    mA := pg_temp.b17_mov('B17-99A2', -455.99, 'BDIECISIETE ARGOS 0991', null, null, (v_corte - 10 + interval '2 months')::date);
+    perform pg_temp.b17_mov('B17-99A3', -311.99, 'BDIECISIETE ARGOS 0991', null, null, v_corte + 21);
+    perform pg_temp.b17_mov('B17-99A4', -311.99, 'BDIECISIETE ARGOS 0991', null, null, (v_corte - 8 + interval '2 months')::date);
+    perform pg_temp.b17_mov('B17-99B1', -455.97, 'BDIECISIETE BOREAS 0992', null, null, v_corte + 19);
+    mB := pg_temp.b17_mov('B17-99B2', -455.97, 'BDIECISIETE BOREAS 0992', null, null, (v_corte - 10 + interval '2 months')::date);
+    perform pg_temp.b17_mov('B17-99B3', -311.97, 'BDIECISIETE BOREAS 0992', null, null, v_corte + 21);
+    perform pg_temp.b17_mov('B17-99B4', -311.97, 'BDIECISIETE BOREAS 0992', null, null, (v_corte - 8 + interval '2 months')::date);
+    perform pg_temp.b17_ser('dueno');
+    a := case when (select mb.estado from movimientos_banco mb where mb.id = mA0) = 'ignorado' then 'ignorado'
+              else 'NO: ' || coalesce((select mb.estado from movimientos_banco mb where mb.id = mA0), 'no entró') end;
+    b := coalesce(fn_bandeja_obra_dia_no(mA), 'puede llevar la obra de ese día');
+    c := coalesce(fn_bandeja_obra_dia_no(mB), 'puede llevar la obra de ese día');
+    perform pg_temp.b17_ser('editor');
+    b := case when b = 'se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción' then 'se repite cada mes' else 'NO: ' || b end;
+    c := case when c = 'puede llevar la obra de ese día' then c else 'NO: ' || c end;
+    -- (2) UN CARGO FIJO DE DOS MESES (sin nada más de esa contraparte), con la cuadrilla en una sola obra el día del segundo; la IA de
+    -- antes proponía «Equipo y renta», que pide obra
+    perform pg_temp.b17_hora(-1700991, date '2099-05-12', 'b17-prueba-a', 6);
+    perform pg_temp.b17_mov('B17-99C1', -189.99, 'BDIECISIETE CALISTO 0993', null, null, date '2099-04-12');
+    mC := pg_temp.b17_mov('B17-99C2', -189.99, 'BDIECISIETE CALISTO 0993', null, null, date '2099-05-12');
+    insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+    values (mC, 'edgar', '{"lineas": [{"cuenta": "5300"}], "motivo": "c17-pruebas", "confianza": 0.9}', 'pendiente');
+    rC := pg_temp.b17_rec(mC);
+    d := pg_temp.b17_94(rC, 'se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción');
+    -- (3) LA TIENDA: el mismo precio al centavo un mes después, y otras compras entre medias: lleva su obra de ese día
+    perform pg_temp.b17_hora(-1700992, date '2099-05-14', 'b17-prueba-a', 6);
+    perform pg_temp.b17_mov('B17-99D1', -77.99, 'BDIECISIETE ELECTRIC SUPPLY 0994', null, null, date '2099-04-14');
+    perform pg_temp.b17_mov('B17-99D2', -120.19, 'BDIECISIETE ELECTRIC SUPPLY 0994', null, null, date '2099-04-21');
+    perform pg_temp.b17_mov('B17-99D3', -44.19, 'BDIECISIETE ELECTRIC SUPPLY 0994', null, null, date '2099-05-02');
+    mD := pg_temp.b17_mov('B17-99D4', -77.99, 'BDIECISIETE ELECTRIC SUPPLY 0994', null, null, date '2099-05-14');
+    rD := pg_temp.b17_rec(mD);
+    e := case when rD->>'accion' = 'gasto' and rD->'datos'->>'cuenta' = '5100' and rD->'datos'->>'proyecto_id' = 'b17-prueba-a' and not (rD ? 'obra_no')
+              then 'con la obra de ese día' else 'NO: ' || left(coalesce(rD::text, 'nulo'), 500) end;
+    -- (4) AL LEER LA BANDEJA (lo de un grupo, una vez por grupo): lo de antes, contestado en la Bandeja como algo tuyo; y dos cargos que
+    -- esperan, en días con la cuadrilla, con la propuesta de «Material» de la IA de antes
+    mP0 := pg_temp.b17_mov('B17-99P0', -61.99, 'BDIECISIETE PERLA 0995');
+    perform pg_temp.b17_hacer(mP0, 'personal', '{}');
+    mP1 := pg_temp.b17_mov('B17-99P1', -83.99, 'BDIECISIETE PERLA 0995', null, null, date '2099-05-12');
+    mP2 := pg_temp.b17_mov('B17-99P2', -97.99, 'BDIECISIETE PERLA 0995', null, null, date '2099-05-14');
+    insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+    select x.m, 'edgar', '{"lineas": [{"cuenta": "5100"}], "motivo": "c17-pruebas", "confianza": 0.9}'::jsonb, 'pendiente'
+      from (values (mP1), (mP2)) as x(m);
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-99P') || '{"ms": 4000}');
+    select x into gr from jsonb_array_elements(l->'grupos') x where x->>'clave' = 'C:BDIECISIETE PERLA';
+    f := case when (gr->>'n')::int = 2 and coalesce((gr->>'falta_obra')::boolean, false)
+                   and not (l->'tarjetas'->(mP1::text) ? 'obra_dia') and not (l->'tarjetas'->(mP2::text) ? 'obra_dia')
+                   and l->'tarjetas'->(mP1::text)->>'obra_no' = 'lo que ya se registró de «BDIECISIETE PERLA» no iba a una obra'
+                   and l->'tarjetas'->(mP2::text)->>'obra_no' = 'lo que ya se registró de «BDIECISIETE PERLA» no iba a una obra'
+                   and l->'tarjetas'->(mP1::text)->'rec'->>'obra_no' = 'lo que ya se registró de «BDIECISIETE PERLA» no iba a una obra'
+              then 'las dos sin la obra del día, y dicen por qué'
+              else 'NO: ' || left(coalesce(gr::text, 'sin grupo') || ' / ' || coalesce((l->'tarjetas'->(mP1::text))::text, 'nulo'), 700) end;
+    v_obt := format('lo de antes del corte, %s | la póliza con su mes de antes del corte: %s | la otra aseguradora, sin ese mes: %s | '
+                    'un cargo fijo de dos meses: %s | la tienda que repite un precio un mes después: %s | '
+                    'al leer la Bandeja, un grupo con lo ya registrado como algo tuyo: %s', a, b, c, d, e, f);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (99, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 100. LO QUE NO ES UNA COMPRA: LA NÓMINA, EL CAJERO Y EL DINERO ENTRE TUS CUENTAS (C-F29, segunda revisión del 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text;
+  c_d constant date := date '2099-08-11';
+  mA uuid; mB uuid; mC uuid;
+  v_nom text := 'LO QUE NO ES UNA COMPRA (C-F29, segunda revisión): un pago de la nómina que el banco todavía no miró, un retiro de cajero y un traspaso a otra cuenta tuya, en un día con la cuadrilla en una sola obra, con la propuesta de la IA de antes de «Material» (que pide obra): la tarjeta sigue con la cuenta que propone la IA pero no le pone la obra de ese día; la pide y dice por qué («es de la nómina», «es un retiro de cajero», «es dinero entre tus cuentas»), sin hablar de la cuadrilla. (Ninguna prueba miraba esta parte: quitando la de la nómina, las 98 de antes seguían en verde)';
+begin
+  v_esp := 'la nómina que el banco no miró todavía: sin obra, y dice por qué | el retiro de cajero: sin obra, y dice por qué | '
+           'el traspaso a otra cuenta tuya: sin obra, y dice por qué';
+  if pg_temp.b17_omitir(100, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_hora(-1701001, c_d, 'b17-prueba-a', 6);
+    -- (la nómina, como la trae Plaid y antes de «Casar»: el banco todavía no la reconoce como nómina, y la IA de antes ya la propuso)
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.b17('dueno'), 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    perform set_config('request.jwt.claim.sub', pg_temp.b17('dueno'), true);
+    perform fn_banco_importar_filas(jsonb_build_object(
+      'origen', 'plaid', 'cuenta', pg_temp.b17('banco'), 'nombre', 'Plaid · c17-pruebas · B17-100C',
+      'filas', jsonb_build_array(jsonb_build_object('id', 'B17-100C', 'fecha', c_d::text, 'plaid_monto', '1203.17',
+                                                    'descripcion', 'GUSTO PAYROLL BDIECISIETE 1001', 'tipo', 'DEBIT', 'pendiente', false))));
+    perform pg_temp.b17_ser('editor');
+    select m.id into mC from movimientos_banco m where m.id_externo = 'B17-100C' order by m.importado_el desc limit 1;
+    mA := pg_temp.b17_mov('B17-100A', -101.17, 'ATM WITHDRAWAL 1234 ZZ MAIN ST BDIECISIETE', null, null, c_d);
+    mB := pg_temp.b17_mov('B17-100B', -102.17, 'ONLINE TRANSFER TO SAV ...4417 REF #IB0BDIECISIETE', null, null, c_d);
+    insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+    select x.m, 'edgar', '{"lineas": [{"cuenta": "5100"}], "motivo": "c17-pruebas", "confianza": 0.9}'::jsonb, 'pendiente'
+      from (values (mA), (mB), (mC)) as x(m);
+    c := pg_temp.b17_94(pg_temp.b17_rec(mC), 'es de la nómina');
+    a := pg_temp.b17_94(pg_temp.b17_rec(mA), 'es un retiro de cajero');
+    b := pg_temp.b17_94(pg_temp.b17_rec(mB), 'es dinero entre tus cuentas');
+    v_obt := format('la nómina que el banco no miró todavía: %s | el retiro de cajero: %s | el traspaso a otra cuenta tuya: %s', c, a, b);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (100, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 100).
 do $$
 declare
   v_obt text;

@@ -76,6 +76,25 @@
 --   un monto parecido (69.00 contra 69.08) ya no cuenta, ni lo que se paga
 --   cada semana (el Zelle a un subcontratista). (3) Quien se queda al
 --   decidir el grupo dice por qué («No te propongo la obra de ese día: …»).
+--   (Segunda revisión del mismo día, la misma marca: el arreglo todavía no
+--   se había pegado.) (1) LO DE ANTES DEL CORTE CUENTA en «se repite cada
+--   mes»: lo del 30-sep y antes entra ignorado, y sin él la hipoteca del
+--   día 20 tenía en el cierre de octubre y noviembre un solo cargo hermano;
+--   se cuenta como lo cuenta c6 (lo ignorado de antes del corte, sí). Y con
+--   UN solo mes más en el paso basta si esa contraparte no tiene otro cargo
+--   por otro monto en esas semanas (un cargo fijo: la hipoteca, el seguro,
+--   la renta de un contenedor); en una tienda donde se compra a menudo
+--   siempre los hay. (2) LA LECTURA NO SE ALARGA: con la Bandeja de un
+--   cierre (cientos de compras de una tienda en días con la cuadrilla y el
+--   libro con su historia) la primera lectura —la que recomienda entero el
+--   grupo más grande— pasaba del tope de la casa. Lo ya registrado de una
+--   contraparte se mira una vez por grupo (fn_bandeja_obra_dia_hist), y
+--   «se repite cada mes» de todas las compras de un grupo en una sola
+--   consulta (fn_bandeja_obra_dia_mes: el monto no se puede buscar por su
+--   índice con la sesión de Edgar, y tarjeta por tarjeta se leía la cuenta
+--   entera en cada una); lo contestado en la Bandeja va por un índice nuevo
+--   (bandeja_hechos_clave_idx) y el libro solo se mira si la Bandeja no
+--   dijo ya que lleva obra, y solo en lo que no se registró por la Bandeja.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -2466,16 +2485,29 @@ comment on function public.fn_bandeja_obra_del_dia(date) is 'c17: la única obra
 --      subcontratista, caía dentro de esos treinta días. Ahora un monto
 --      parecido no es el mismo, y lo que se paga cada semana o cada
 --      quincena, o se compra a menudo por el mismo precio, no es «cada
---      mes».);
+--      mes».)
+--      (Segunda revisión del 14-dic.) LO DE ANTES DEL CORTE TAMBIÉN CUENTA:
+--      lo del 30-sep y antes entra al banco «ignorado» (está en QuickBooks),
+--      y sin él la hipoteca del día 20, en el cierre de octubre y noviembre,
+--      tenía un solo cargo hermano después del corte y seguía llevando la
+--      obra del día. Se cuenta como c6 cuenta sus duplicados: lo ignorado
+--      de antes del corte sí (sin el que ya se dijo que era el mismo que
+--      otro), lo ignorado después, no. Y basta UN mes más por el mismo monto
+--      en el paso (la hipoteca de octubre y la de noviembre, sin septiembre)
+--      si en esas semanas no hay otro cargo de esa contraparte por otro
+--      monto: así es un cargo fijo de cada mes; en una tienda donde se
+--      compra a menudo siempre hay otros, y su compra repetida sigue con su
+--      obra. Se buscan en la MISMA cuenta del banco (como c6): por su
+--      índice de cuenta y monto, sin leer el banco entero en cada tarjeta;
 --   4. lo que Edgar dijo de esa contraparte (bandeja_memoria, si vale para
 --      lo que el banco describe ahora): si lleva obra, se propone la del día
 --      (manda sobre lo que diga el nombre); si es algo suyo o un gasto que
 --      no va a una obra, no;
---   5. lo que ya se registró de esa contraparte: lo contestado en la
---      Bandeja (bandeja_hechos, sin lo deshecho) y lo que está en el libro
---      (los últimos cargos suyos ya casados: las cuentas de su asiento). Si
---      algo llevaba obra, se propone; si todo fue algo suyo o un gasto que
---      no va a una obra, no;
+--   5. lo que ya se registró de esa contraparte (fn_bandeja_obra_dia_hist):
+--      lo contestado en la Bandeja (bandeja_hechos, sin lo deshecho) y lo
+--      que está en el libro (los últimos cargos suyos ya casados: las
+--      cuentas de su asiento). Si algo llevaba obra, se propone; si todo
+--      fue algo suyo o un gasto que no va a una obra, no;
 --   6. lo que sugiere el nombre del comercio (fn_bandeja_sugerida): algo
 --      personal (la hipoteca, las compras a plazos, las plataformas de la
 --      casa) o un gasto que no va a una obra (gasolina y peajes, seguros, el
@@ -2487,7 +2519,18 @@ comment on function public.fn_bandeja_obra_del_dia(date) is 'c17: la única obra
 -- de un grupo cuya recomendación no la miró, porque Edgar puede elegir para
 -- el grupo una cuenta de obra), no en cada tarjeta. p_ctx: lo que
 -- fn_bandeja_leer ya calculó ({c: la contraparte, prest: qué pendientes
--- pueden ser de un prestamista}); sin él, lo mira. Solo lee.
+-- pueden ser de un prestamista, hist: {clave, v} lo del paso 5 de esa
+-- contraparte, que es el mismo para todas las tarjetas de un grupo});
+-- sin él, lo mira. Solo lee.
+-- (Segunda revisión del 14-dic: con la Bandeja de un cierre —cientos de
+-- compras de una tienda en días con la cuadrilla y el libro con su
+-- historia— esta función costaba 6 ms por tarjeta y la primera lectura,
+-- la que recomienda entero el grupo más grande, pasaba del tope de la
+-- casa. Lo caro era leer, en CADA compra del grupo, lo ya registrado de la
+-- misma tienda: ahora se lee una vez por grupo (hist), lo contestado en la
+-- Bandeja va por su índice y el libro solo se mira si la Bandeja no dijo
+-- ya que lleva obra, y solo en lo que no se registró por la Bandeja; y lo
+-- del paso 3 va por el índice de cuenta y monto.)
 create or replace function public.fn_bandeja_obra_dia_no(p_movimiento uuid, p_ctx jsonb default null) returns text
 language plpgsql stable
 set search_path = public, pg_temp
@@ -2498,17 +2541,9 @@ declare
   c      jsonb;
   pr     jsonb;
   sg     jsonb;
-  x      record;
   v_mot  text;
   v_cl   text;
-  v_tok  text;
-  v_n    int;
-  v_fue  int;
-  v_o    boolean;
-  v_p    boolean;
-  v_con  boolean := false;
-  v_sin  boolean := false;
-  c_mes  constant numeric := 30.44;
+  v_hist text;
 begin
   select * into m from movimientos_banco where id = p_movimiento;
   if not found or m.monto >= 0 then
@@ -2545,22 +2580,10 @@ begin
     return format('va a %s, un prestamista: es la cuota de un préstamo', pr->>'prestamista');
   end if;
   if v_cl is not null then
-    -- 3. CADA MES POR EL MISMO MONTO, AL CENTAVO. Los candidatos, por el monto exacto y la fecha (la contraparte se mira solo
-    --    en esos pocos); de cada uno, a cuántos meses está (k) y si cae cerca del mismo día del mes que este (en el paso). Es
-    --    «cada mes» con dos meses distintos o más en el paso y ninguno fuera: otro por lo mismo a una, dos o tres semanas, o a
-    --    mitad de mes, dice que se paga cada semana o que se compra a menudo por ese precio. (El mismo día no cuenta: dos
-    --    compras iguales en la misma visita no dicen nada.)
-    select count(distinct y.k) filter (where y.paso), count(*) filter (where not y.paso)
-      into v_n, v_fue
-      from (select z.k, z.k <> 0 and abs(z.fecha - (m.fecha + make_interval(months => z.k))::date) <= 4 as paso
-              from (select z.fecha, z.desc_norm, z.memo, z.monto, z.tipo_banco, z.cheque, round((z.fecha - m.fecha) / c_mes)::int as k
-                      from movimientos_banco z
-                     where z.id <> m.id and z.monto = m.monto and z.estado <> 'ignorado'
-                       and z.fecha between m.fecha - 400 and m.fecha + 400 and z.fecha <> m.fecha
-                     order by abs(z.fecha - m.fecha)
-                     limit 24) z
-             where fn_bandeja_contraparte(z.desc_norm, z.memo, z.monto, z.tipo_banco, z.cheque)->>'clave' = v_cl) y;
-    if v_n >= 2 and v_fue = 0 then
+    -- 3. CADA MES POR EL MISMO MONTO, AL CENTAVO (fn_bandeja_obra_dia_mes): lo que leer la Bandeja ya miró de todas sus tarjetas en
+    --    UNA consulta (mes: {movimiento: sí o no}), o se mira aquí
+    if coalesce(case when p_ctx->'mes' ? m.id::text then (p_ctx->'mes'->>m.id::text)::boolean
+                     else (fn_bandeja_obra_dia_mes(jsonb_build_object(m.id::text, v_cl))->>m.id::text)::boolean end, false) then
       return 'se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción';
     end if;
     -- 4. LO QUE EDGAR DIJO de esa contraparte (si vale para lo que el banco describe ahora)
@@ -2579,49 +2602,12 @@ begin
                when 'prestamo' then format('me dijiste que lo de «%s» es dinero de un préstamo', c->>'nombre')
                else format('lo que me dijiste de «%s» no va a una obra', c->>'nombre') end;
     end if;
-    -- 5. LO QUE YA SE REGISTRÓ de esa contraparte: en la Bandeja…
-    for x in select h.accion, h.datos
-               from bandeja_hechos h
-              where h.memoria_clave = v_cl and h.deshecho_el is null and h.movimiento_id <> m.id
-              order by h.el desc
-              limit 6 loop
-      if x.accion in ('contratista', 'cuadrilla') or x.datos ? 'proyecto_id' then
-        v_con := true;
-      elsif x.accion in ('personal', 'traspaso', 'prestamo', 'aporte')
-            or (x.accion = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = x.datos->>'cuenta') = 'prohibida') then
-        v_sin := true;
-      end if;
-    end loop;
-    -- … y en el libro: sus últimos cargos ya casados (los candidatos, por la palabra más larga de su nombre)
-    select w.w into v_tok
-      from unnest(string_to_array(substr(v_cl, position(':' in v_cl) + 1), ' ')) as w(w)
-     where length(w.w) >= 3 and w.w not in ('PERMISOS', 'SERVICIOS', 'COMISIONES')
-     order by length(w.w) desc, w.w
-     limit 1;
-    if v_tok is not null then
-      for x in select y.cuenta, y.asiento_id
-                 from (select z.desc_norm, z.memo, z.monto, z.tipo_banco, z.cheque, z.cuenta, z.asiento_id
-                         from movimientos_banco z
-                        where z.id <> m.id and z.monto < 0 and z.estado in ('casado', 'en_transito') and z.asiento_id is not null
-                          and position(v_tok in upper(z.desc_norm)) > 0
-                        order by z.fecha desc
-                        limit 12) y
-                where fn_bandeja_contraparte(y.desc_norm, y.memo, y.monto, y.tipo_banco, y.cheque)->>'clave' = v_cl
-                limit 6 loop
-        select coalesce(bool_or(k.regla_obra = 'obligatoria'), false), coalesce(bool_and(k.regla_obra = 'prohibida'), false) into v_o, v_p
-          from asiento_lineas l
-          join cuentas k on k.codigo = l.cuenta
-         where l.asiento_id = x.asiento_id and l.cuenta <> x.cuenta;
-        if v_o then
-          v_con := true;
-        elsif v_p then
-          v_sin := true;
-        end if;
-      end loop;
-    end if;
-    if v_con then
+    -- 5. LO QUE YA SE REGISTRÓ de esa contraparte (en la Bandeja y en el libro): lo que ya calculó quien llama para todo su grupo,
+    --    o se mira aquí
+    v_hist := case when p_ctx->'hist'->>'clave' = v_cl then p_ctx->'hist'->>'v' else fn_bandeja_obra_dia_hist(v_cl) end;
+    if v_hist = 'con' then
       return null;   -- (algo de lo de antes llevaba obra: se propone la del día, diga lo que diga el nombre)
-    elsif v_sin then
+    elsif v_hist = 'sin' then
       return format('lo que ya se registró de «%s» no iba a una obra', c->>'nombre');
     end if;
   end if;
@@ -2636,7 +2622,201 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_obra_dia_no(uuid, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_obra_dia_no(uuid, jsonb) to authenticated;
-comment on function public.fn_bandeja_obra_dia_no(uuid, jsonb) is 'c17: si en un cargo se puede proponer la obra de ese día (la de las horas de la cuadrilla o la de la visita): nulo si se puede; si no, el porqué en llano (no es una compra, va a un prestamista, se repite cada mes por el mismo monto, lo que Edgar dijo o lo que ya se registró de esa contraparte no va a una obra, o el nombre del comercio dice que no). Solo lee.';
+comment on function public.fn_bandeja_obra_dia_no(uuid, jsonb) is 'c17: si en un cargo se puede proponer la obra de ese día (la de las horas de la cuadrilla o la de la visita): nulo si se puede; si no, el porqué en llano (no es una compra, va a un prestamista, se repite cada mes por el mismo monto —también con lo de antes del corte—, lo que Edgar dijo o lo que ya se registró de esa contraparte no va a una obra, o el nombre del comercio dice que no). p_ctx puede traer lo ya calculado ({c, prest, hist}). Solo lee.';
+
+-- (14-dic, C-F29, segunda revisión) LO YA REGISTRADO DE UNA CONTRAPARTE,
+-- ¿llevaba obra? El paso 5 de fn_bandeja_obra_dia_no, aparte: depende solo
+-- de la contraparte (p_clave), así que fn_bandeja_leer y fn_bandeja_grupo
+-- lo miran UNA vez por grupo y se lo pasan a cada tarjeta (antes se leía en
+-- cada compra de la tienda, y con cientos de compras en días con la
+-- cuadrilla la primera lectura de la Bandeja pasaba del tope). Devuelve
+-- 'con' si algo de lo de antes llevaba obra (un pago a un subcontratista o
+-- a la cuadrilla, o un gasto con su obra), 'sin' si todo fue algo de Edgar
+-- o un gasto que no va a una obra, y nulo si no hay nada que mirar. Mira:
+--   · lo contestado en la Bandeja (bandeja_hechos, sin lo deshecho y sin lo
+--     de un movimiento que sigue esperando —ese no se registró—), los seis
+--     últimos, por su índice;
+--   · y, si eso no dijo ya que lleva obra, lo que está en el libro por otro
+--     camino (la pantalla de antes, la IA de antes): los últimos cargos
+--     suyos ya casados que la Bandeja no registró (lo de la Bandeja ya se
+--     miró arriba), por la palabra más larga de su nombre, y las cuentas de
+--     su asiento.
+-- Solo lee.
+create index if not exists bandeja_hechos_clave_idx on public.bandeja_hechos (memoria_clave, el desc) where deshecho_el is null;
+create or replace function public.fn_bandeja_obra_dia_hist(p_clave text) returns text
+language plpgsql stable
+set search_path = public, pg_temp
+as $$
+declare
+  x     record;
+  v_tok text;
+  v_o   boolean;
+  v_p   boolean;
+  v_sin boolean := false;
+begin
+  if p_clave is null then
+    return null;
+  end if;
+  -- en la Bandeja
+  for x in select h.accion, h.datos
+             from bandeja_hechos h
+            where h.memoria_clave = p_clave and h.deshecho_el is null
+              and not exists (select 1 from movimientos_banco mb where mb.id = h.movimiento_id and mb.estado = 'pendiente')
+            order by h.el desc
+            limit 6 loop
+    if x.accion in ('contratista', 'cuadrilla') or x.datos ? 'proyecto_id' then
+      return 'con';
+    elsif x.accion in ('personal', 'traspaso', 'prestamo', 'aporte')
+          or (x.accion = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = x.datos->>'cuenta') = 'prohibida') then
+      v_sin := true;
+    end if;
+  end loop;
+  -- … y en el libro, lo registrado por otro camino (los candidatos, por la palabra más larga de su nombre)
+  select w.w into v_tok
+    from unnest(string_to_array(substr(p_clave, position(':' in p_clave) + 1), ' ')) as w(w)
+   where length(w.w) >= 3 and w.w not in ('PERMISOS', 'SERVICIOS', 'COMISIONES')
+   order by length(w.w) desc, w.w
+   limit 1;
+  if v_tok is not null then
+    for x in select y.cuenta, y.asiento_id
+               from (select z.desc_norm, z.memo, z.monto, z.tipo_banco, z.cheque, z.cuenta, z.asiento_id
+                       from movimientos_banco z
+                      where z.monto < 0 and z.estado in ('casado', 'en_transito') and z.asiento_id is not null
+                        and position(v_tok in upper(z.desc_norm)) > 0
+                        and not exists (select 1 from bandeja_hechos h where h.movimiento_id = z.id and h.deshecho_el is null)
+                      order by z.fecha desc
+                      limit 12) y
+              where fn_bandeja_contraparte(y.desc_norm, y.memo, y.monto, y.tipo_banco, y.cheque)->>'clave' = p_clave
+              limit 6 loop
+      select coalesce(bool_or(k.regla_obra = 'obligatoria'), false), coalesce(bool_and(k.regla_obra = 'prohibida'), false) into v_o, v_p
+        from asiento_lineas l
+        join cuentas k on k.codigo = l.cuenta
+       where l.asiento_id = x.asiento_id and l.cuenta <> x.cuenta;
+      if v_o then
+        return 'con';
+      elsif v_p then
+        v_sin := true;
+      end if;
+    end loop;
+  end if;
+  return case when v_sin then 'sin' end;
+end $$;
+revoke execute on function public.fn_bandeja_obra_dia_hist(text) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_obra_dia_hist(text) to authenticated;
+comment on function public.fn_bandeja_obra_dia_hist(text) is 'c17: lo ya registrado de una contraparte (lo contestado en la Bandeja y lo del libro por otro camino): con si algo llevaba obra, sin si todo fue algo de Edgar o un gasto que no va a una obra, nulo si no hay nada. El paso 5 de fn_bandeja_obra_dia_no, que leer la Bandeja y decidir un grupo miran una vez por grupo. Solo lee.';
+
+-- (14-dic, C-F29, segunda revisión) ¿SE REPITE CADA MES POR EL MISMO MONTO?
+-- El paso 3 de fn_bandeja_obra_dia_no, para MUCHOS cargos en UNA consulta.
+-- p: {movimiento: clave de su contraparte}. Devuelve {movimiento: true si
+-- se repite cada mes, false si no} (solo de los cargos de p). Es «cada
+-- mes» si otros cargos de esa misma contraparte, en la MISMA cuenta, por
+-- el MISMO monto al centavo, caen en meses distintos y cerca del mismo día
+-- del mes (cuatro días arriba o abajo) y NINGUNO por ese monto cae fuera
+-- de ese paso (otro a una, dos o tres semanas, o a mitad de mes, dice que
+-- se paga cada semana o que se compra a menudo por ese precio; el mismo
+-- día no cuenta: dos compras iguales en la misma visita no dicen nada):
+--   · con dos meses o más en el paso;
+--   · o con UNO solo (la de octubre y la de noviembre, sin septiembre) si
+--     en esas semanas (35 días arriba o abajo) esa contraparte no tiene
+--     otro cargo por otro monto: así es un cargo fijo de cada mes; en una
+--     tienda donde se compra a menudo siempre los hay.
+-- Lo ignorado de antes del corte CUENTA (como en c6: es la historia, que
+-- está en QuickBooks; sin el que ya se dijo que era el mismo que otro); lo
+-- ignorado después del corte, no (Edgar lo apartó). De cada cargo se miran
+-- los 24 candidatos más cercanos por ese monto, y de esos, los que de
+-- verdad son de su contraparte (de cada texto distinto se pregunta una
+-- vez); los otros cargos por otro monto se buscan por las palabras del
+-- nombre de la contraparte.
+-- POR QUÉ ASÍ: el monto no se puede buscar por su índice con la sesión de
+-- Edgar (la regla de la tabla va antes, y la comparación de montos no es de
+-- las que pueden ir antes de ella), así que buscarlo cargo por cargo leía
+-- la cuenta entera en cada tarjeta: con la Bandeja de un cierre, la
+-- primera lectura pasaba del tope. Aquí se lee el banco UNA vez para todas.
+-- Solo lee.
+create or replace function public.fn_bandeja_obra_dia_mes(p jsonb) returns jsonb
+language plpgsql stable
+set search_path = public, pg_temp
+as $$
+-- (en plpgsql y no en sql: así su plan se guarda y no se vuelve a hacer en cada llamada)
+declare
+  r jsonb;
+begin
+  with corte as (
+    select coalesce((select max(pe.hasta) + 1 from periodos pe where pe.tipo = 'apertura'), date '2026-10-01') as d),
+  m as (
+    -- (las palabras del nombre de su contraparte, para buscar sus otros cargos sin pasar cada movimiento por fn_bandeja_contraparte:
+    -- cualquiera de ellas, porque el nombre de una marca conocida puede no estar entero en el texto —QBOOKS es QUICKBOOKS—)
+    select mb.id, mb.cuenta, mb.monto, mb.fecha, e.value as cl,
+           array(select w.w from unnest(string_to_array(substr(e.value, position(':' in e.value) + 1), ' ')) as w(w)
+                  where length(w.w) >= 3 and w.w not in ('PERMISOS', 'SERVICIOS', 'COMISIONES')) as pal
+      from jsonb_each_text(case when jsonb_typeof(p) = 'object' then p else '{}'::jsonb end) e
+      join movimientos_banco mb
+        on mb.id = case when e.key ~ '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' then e.key::uuid end
+     where mb.monto < 0 and e.value is not null),
+  -- LOS CANDIDATOS: la misma cuenta y el mismo monto (en un solo recorrido del banco para todos); los 24 más cercanos de cada cargo
+  z as (
+    select x.* from (
+      select m.id, m.cl, m.fecha as mf, z.fecha, z.desc_norm, z.memo, z.tipo_banco, z.cheque,
+             row_number() over (partition by m.id order by abs(z.fecha - m.fecha), z.id) as r
+        from m
+        cross join corte
+        join movimientos_banco z on z.cuenta = m.cuenta and z.monto = m.monto
+       where z.id <> m.id and z.fecha <> m.fecha and z.fecha between m.fecha - 400 and m.fecha + 400
+         and (z.estado <> 'ignorado' or (z.fecha < corte.d and z.duplicado is null))) x
+     where x.r <= 24),
+  -- (de quién es cada texto distinto, una vez —materialized: si no, el plan puede volver a preguntarlo en cada fila—: muchos
+  -- candidatos dicen lo mismo, el mismo cargo de cada mes)
+  zk as materialized (
+    select t.desc_norm, t.memo, t.tipo_banco, t.cheque,
+           fn_bandeja_contraparte(t.desc_norm, t.memo, -1, t.tipo_banco, t.cheque)->>'clave' as cl
+      from (select distinct z.desc_norm, z.memo, z.tipo_banco, z.cheque from z) t),
+  y as (
+    select z.id, x.k, x.k <> 0 and abs(z.fecha - (z.mf + make_interval(months => x.k))::date) <= 4 as paso
+      from z
+      join zk on zk.desc_norm is not distinct from z.desc_norm and zk.memo is not distinct from z.memo
+             and zk.tipo_banco is not distinct from z.tipo_banco and zk.cheque is not distinct from z.cheque
+      cross join lateral (select round((z.fecha - z.mf) / 30.44)::int as k) x
+     where zk.cl = z.cl),
+  v as materialized (
+    select m.id, m.cuenta, m.monto, m.fecha, m.cl, m.pal,
+           count(distinct y.k) filter (where y.paso) as n, count(y.id) filter (where not y.paso) as fue
+      from m left join y on y.id = m.id
+     group by m.id, m.cuenta, m.monto, m.fecha, m.cl, m.pal),
+  -- CON UN SOLO MES MÁS EN EL PASO, los otros cargos de esa contraparte por otro monto en esas semanas: se leen una vez por
+  -- contraparte (y no cargo por cargo; los que llevan alguna palabra de su nombre) y se mira cada cargo contra ellos
+  g as (
+    select v.cuenta, v.cl, v.pal, min(v.fecha) - 35 as desde, max(v.fecha) + 35 as hasta
+      from v where v.n = 1 and v.fue = 0 and cardinality(v.pal) > 0
+     group by v.cuenta, v.cl, v.pal),
+  gz as (
+    select g.cl, z.fecha, z.monto, z.desc_norm, z.memo, z.tipo_banco, z.cheque
+      from g
+      cross join corte
+      join movimientos_banco z on z.cuenta = g.cuenta and z.fecha between g.desde and g.hasta
+     where z.monto < 0 and (z.estado <> 'ignorado' or (z.fecha < corte.d and z.duplicado is null))
+       and exists (select 1 from unnest(g.pal) w(w) where position(w.w in z.desc_norm) > 0 or position(w.w in upper(coalesce(z.memo, ''))) > 0)),
+  gk as materialized (
+    select t.desc_norm, t.memo, t.tipo_banco, t.cheque,
+           fn_bandeja_contraparte(t.desc_norm, t.memo, -1, t.tipo_banco, t.cheque)->>'clave' as cl
+      from (select distinct gz.desc_norm, gz.memo, gz.tipo_banco, gz.cheque from gz) t),
+  gd as materialized (
+    select gz.cl, gz.fecha, gz.monto
+      from gz
+      join gk on gk.desc_norm is not distinct from gz.desc_norm and gk.memo is not distinct from gz.memo
+             and gk.tipo_banco is not distinct from gz.tipo_banco and gk.cheque is not distinct from gz.cheque
+     where gk.cl = gz.cl)
+  select coalesce(jsonb_object_agg(v.id::text,
+           case when v.fue > 0 or v.n = 0 then false
+                when v.n >= 2 then true
+                when cardinality(v.pal) = 0 then false
+                else not exists (select 1 from gd where gd.cl = v.cl and gd.monto <> v.monto and abs(gd.fecha - v.fecha) <= 35) end),
+         '{}'::jsonb) into r
+    from v;
+  return r;
+end $$;
+revoke execute on function public.fn_bandeja_obra_dia_mes(jsonb) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_obra_dia_mes(jsonb) to authenticated;
+comment on function public.fn_bandeja_obra_dia_mes(jsonb) is 'c17: de muchos cargos a la vez ({movimiento: clave de su contraparte}), si cada uno se repite cada mes por el mismo monto al centavo en la misma cuenta (dos meses o más en el paso, o uno solo sin otros cargos de esa contraparte por otro monto en esas semanas; ninguno fuera del paso; lo ignorado de antes del corte cuenta): {movimiento: true o false}. El paso 3 de fn_bandeja_obra_dia_no, que leer la Bandeja mira una vez para todas sus tarjetas. Solo lee.';
 
 
 -- ---------------------------------------------------------------------
@@ -5500,9 +5680,12 @@ begin
     -- (14-dic, C-F29) SOLO EN LO QUE PUEDE LLEVARLA: la hipoteca, la cuota de un prestamista, un seguro, una suscripción, lo
     -- personal, un peaje o la gasolina no van a la obra donde estuvo la cuadrilla aunque la cuenta que sale pida obra (la de la
     -- IA de antes, la de lo recordado o la del nombre). Entonces la obra se pide, y el porqué dice por qué no se propone
+    -- (segunda revisión: con lo que leer la Bandeja ya miró de todas sus tarjetas —mes— y de esa contraparte para todo su grupo —hist—)
     if ob is not null then
-      v_obno := fn_bandeja_obra_dia_no(m.id, jsonb_build_object('c', c) || case when p_ctx ? 'prest' then jsonb_build_object('prest', p_ctx->'prest')
-                                                                                else '{}'::jsonb end);
+      v_obno := fn_bandeja_obra_dia_no(m.id, jsonb_build_object('c', c)
+                                             || case when p_ctx ? 'prest' then jsonb_build_object('prest', p_ctx->'prest') else '{}'::jsonb end
+                                             || case when p_ctx ? 'hist' then jsonb_build_object('hist', p_ctx->'hist') else '{}'::jsonb end
+                                             || case when p_ctx ? 'mes' then jsonb_build_object('mes', p_ctx->'mes') else '{}'::jsonb end);
       if v_obno is not null then
         ob := null;
       end if;
@@ -5618,6 +5801,7 @@ declare
   r        jsonb;
   ob       jsonb;
   v_ono    text;
+  v_hctx   jsonb;
   v_hechos jsonb := '[]'::jsonb;
   v_quedan jsonb := '[]'::jsonb;
   v_ia     jsonb := '[]'::jsonb;
@@ -5694,8 +5878,18 @@ begin
         ob := fn_bandeja_obra_del_dia(coalesce(m.fecha_transaccion, m.fecha));
         -- (14-dic, C-F29) «la del día de cada uno» solo en lo que puede llevarla (fn_bandeja_obra_dia_no): lo demás se queda y
         -- pide su obra
+        -- (segunda revisión: lo ya registrado de la contraparte y «se repite cada mes» de los cargos que la pantalla enseñó, una vez
+        -- por llamada y no en cada cargo: todos son del mismo grupo)
         if ob is not null then
-          v_ono := fn_bandeja_obra_dia_no(m.id, jsonb_build_object('c', c));
+          if v_hctx is null then
+            v_hctx := jsonb_build_object('hist', jsonb_build_object('clave', p_clave, 'v', fn_bandeja_obra_dia_hist(p_clave)))
+                      || case when jsonb_typeof(op->'movimientos') = 'array'
+                              then jsonb_build_object('mes', fn_bandeja_obra_dia_mes(
+                                     (select coalesce(jsonb_object_agg(e, p_clave), '{}'::jsonb)
+                                        from jsonb_array_elements_text(op->'movimientos') e)))
+                              else '{}'::jsonb end;
+          end if;
+          v_ono := fn_bandeja_obra_dia_no(m.id, jsonb_build_object('c', c) || v_hctx);
           if v_ono is null then
             d := d || jsonb_build_object('proyecto_id', ob->>'proyecto_id');
           end if;
@@ -6898,6 +7092,11 @@ declare
   v_dias    jsonb := '{}'::jsonb;
   v_odia    jsonb;
   v_ono     text;
+  v_hctx    jsonb := '{}'::jsonb;
+  v_mes     jsonb;
+  v_mesp    jsonb;
+  v_mesu    jsonb;
+  v_cctx    jsonb;
   v_sabe    text;
   c_libre   constant text[] := array['sin_ticket', 'clasificar', 'dudosa', 'sin_propuesta'];
   c_lote    constant text[] := array['interes_tarjeta', 'cargo_banco', 'interes', 'cuota_prestamo'];
@@ -6980,15 +7179,43 @@ begin
     if v_n > 0 and (clock_timestamp() > v_fin or (v_max is not null and v_n >= v_max)) then
       v_corta := true;
     end if;
+    -- (14-dic, C-F29, segunda revisión) LO QUE LA OBRA DE ESE DÍA PIDE MIRAR DE UN GRUPO, una vez por grupo y no en cada tarjeta:
+    -- lo ya registrado de su contraparte (hist: fn_bandeja_obra_dia_hist) y si cada uno de sus cargos se repite cada mes por el
+    -- mismo monto (mes: fn_bandeja_obra_dia_mes, todos en UNA consulta; tarjeta por tarjeta se leía la cuenta entera en cada una).
+    -- Con la Bandeja de un cierre, mirarlo en cada compra de una tienda llevaba la primera lectura por encima del tope. Solo si
+    -- alguno de sus cargos es de un día con la cuadrilla en una sola obra: es lo único que lo usa
+    -- (El «cada mes» se mira grupo por grupo mientras van los grupos de varias compras —la primera lectura recomienda entero el más
+    -- grande y corta por reloj: no se mira lo que no llegará a recomendar—; en una lectura por partes —ids—, o al llegar a la primera
+    -- compra suelta, el de TODAS las que quedan, de una vez: v_mesp)
+    v_hctx := '{}'::jsonb;
+    v_mesu := '{}'::jsonb;
+    if not v_corta and u.uk like 'G:%' then
+      select coalesce(jsonb_object_agg(t.y->>'id', t.y->'c'->>'clave'), '{}'::jsonb) into v_mes
+        from jsonb_array_elements(u.xs) t(y)
+       where (t.y->>'monto')::numeric < 0 and v_dias ? (t.y->>'fd');
+      if v_mes <> '{}'::jsonb then
+        if v_mesp is null and (v_parte or jsonb_array_length(u.xs) = 1) then
+          select fn_bandeja_obra_dia_mes(coalesce(jsonb_object_agg(t.x->>'id', t.x->'c'->>'clave'), '{}'::jsonb)) into v_mesp
+            from jsonb_array_elements(v_base) as t(x)
+           where (t.x->>'monto')::numeric < 0 and t.x->'c'->>'clase' in ('comercio', 'zelle_a') and t.x->'c'->>'clave' is not null
+             and v_dias ? (t.x->>'fd');
+        end if;
+        v_hctx := jsonb_build_object('hist', jsonb_build_object('clave', substr(u.uk, 3), 'v', fn_bandeja_obra_dia_hist(substr(u.uk, 3))));
+        v_mesu := case when v_mesp ?& array(select jsonb_object_keys(v_mes)) then v_mesp else fn_bandeja_obra_dia_mes(v_mes) end;
+      end if;
+    end if;
     for x in select value from jsonb_array_elements(u.xs) loop
       c := x->'c';
       v_id := (x->>'id')::uuid;
+      -- (a cada tarjeta, solo lo suyo: pasarle lo de todo su grupo era copiar cientos de veces lo mismo)
+      v_cctx := v_hctx || case when v_mesu ? (x->>'id') then jsonb_build_object('mes', jsonb_build_object(x->>'id', v_mesu->(x->>'id')))
+                               else '{}'::jsonb end;
       if v_corta then
         v_faltan := v_faltan || v_id;
         rec := null;
         continue when v_parte;   -- (lo pedido que no dio tiempo: la pantalla conserva lo que tenía y lo vuelve a pedir)
       else
-        rec := fn_bandeja_recomendar(v_id, ctx || jsonb_build_object('c', c));
+        rec := fn_bandeja_recomendar(v_id, ctx || jsonb_build_object('c', c) || v_cctx);
         v_n := v_n + 1;
       end if;
       select jsonb_strip_nulls(jsonb_build_object('dimelo_id', q.id, 'estado', q.estado, 'frase', q.frase, 'accion', q.accion, 'datos', q.datos,
@@ -7037,7 +7264,8 @@ begin
                         or (rec->>'accion' = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = rec->'datos'->>'cuenta') = 'obligatoria'))
                        and coalesce(rec->'datos'->>'proyecto_id', v_odia->>'id') = v_odia->>'id') then
           v_ono := fn_bandeja_obra_dia_no(v_id, jsonb_build_object('c', c)
-                                                || case when ctx ? 'prest' then jsonb_build_object('prest', ctx->'prest') else '{}'::jsonb end);
+                                                || case when ctx ? 'prest' then jsonb_build_object('prest', ctx->'prest') else '{}'::jsonb end
+                                                || v_cctx);
         end if;
       end if;
       v_tk := v_tk || v_id::text;

@@ -57,6 +57,22 @@
 #   5. EL CONTROL de la capa: no más de 0,8 s y ningún cuadre en rojo.
 # Lo de 3 y 4 se deshace (cada medición va en una transacción que no se
 # confirma): la Bandeja sigue llena para la medición siguiente.
+#   (14-dic, C-F29, segunda revisión) Y LA BANDEJA DE UN CIERRE: sobre la
+#   de 1,000, la cuadrilla en UNA sola obra cada día del mes (menos el
+#   domingo), uno de cada tres cargos de las tiendas y de la gasolina ya
+#   registrado (por la Bandeja, y por el camino de antes), y la propuesta de
+#   la IA de antes con una cuenta de obra en lo que no la lleva (gasolina,
+#   peajes, el seguro, las plataformas, las compras a plazos, el teléfono).
+#   Así cada compra de una tienda mira si puede llevar la obra de ese día.
+#   La revisión del 14-dic midió que mirarlo en cada tarjeta llevaba la
+#   primera lectura al doble (la que recomienda entero el grupo más grande)
+#   y por encima del tope. Se exige lo mismo que en 1 (ninguna llamada de
+#   leer pasa de 0,8 s, cada tarjeta una vez, nada queda por pedir) y que
+#   las tiendas sigan con su obra de ese día (nueve de cada diez o más: una
+#   compra que se repite al centavo cada mes se queda) y lo de la IA de
+#   antes que no lleva obra, ninguna (APPLE.COM/BILL, que no se reconoce
+#   por el nombre ni aquí se repite por el mismo monto, se informa aparte:
+#   ninguna regla lo distingue de un proveedor nuevo).
 #   6. Al final, c17-pruebas.sql ENTERO sobre esa Bandeja de 1,000: nada en
 #      rojo (las pruebas valen en una base en uso).
 #
@@ -383,6 +399,107 @@ mide_todo "Con $PEND" 6
 echo "== El volumen: más del doble (unos 1,000 pendientes)"
 carga 2 1.7
 mide_todo "Con $PEND" 14
+
+# (14-dic, C-F29, segunda revisión) LA BANDEJA DE UN CIERRE (ver arriba)
+cat > "$TMP/cierre.sql" <<'SQL'
+\set ON_ERROR_STOP 1
+insert into proyectos (id, tipo, nombre, cliente, estado)
+values ('zzv17-obra', 'residencial', 'ZZ VOLUMEN Obra', 'ZZ Volumen Cliente LLC', 'ejecucion') on conflict (id) do nothing;
+-- la cuadrilla, en esa obra cada día del mes menos el domingo
+insert into horas (id, fecha, usuario_id, proyecto_id, horas, notas) overriding system value
+select -9170000 - (g::date - date_trunc('month', fn_fecha_miami(now()))::date), g::date,
+       (select id from perfiles where rol = 'dueno' and coalesce(activo, true) order by creado limit 1), 'zzv17-obra', 7.5, 'c17-volumen'
+  from generate_series(date_trunc('month', fn_fecha_miami(now()))::date, fn_fecha_miami(now()), interval '1 day') g
+ where extract(dow from g) <> 0;
+-- lo ya registrado: uno de cada tres cargos de las tiendas y de la gasolina (las tiendas, a la obra de ese día), como el dueño:
+-- por la Bandeja, y uno de cada tres de esos por el camino de antes (la pantalla del banco)
+do $$
+declare
+  v_d text := (select id::text from perfiles where rol = 'dueno' and coalesce(activo, true) order by creado limit 1);
+  x record; r jsonb; v_b int := 0; v_a int := 0; v_f int := 0; v_l jsonb;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', v_d, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claim.sub', v_d, true);
+  execute 'set local role authenticated';
+  for x in select mb.id, mb.descripcion, row_number() over (order by mb.fecha, mb.id) as k
+             from movimientos_banco mb
+            where mb.estado = 'pendiente' and mb.id_externo like 'ZZV17-%' and mb.monto < 0
+              and mb.descripcion ~ '^(THE HOME DEPOT|LOWES|CITY ELECTRIC|ZZ ELECTRIC WHOLESALE|SHELL|RACETRAC|WAWA)' loop
+    continue when x.k % 3 <> 0;
+    v_l := case when x.descripcion ~ '^(SHELL|RACETRAC|WAWA)' then '[{"cuenta": "6300"}]'::jsonb
+                else '[{"cuenta": "5100", "proyecto_id": "zzv17-obra"}]'::jsonb end;
+    begin
+      if x.k % 9 = 0 then
+        perform fn_banco_clasificar(x.id, v_l, 'c17-volumen: lo de antes');
+        v_a := v_a + 1;
+      else
+        r := fn_bandeja_hacer(x.id, 'gasto', v_l->0, '{}'::jsonb);
+        if coalesce((r->>'hecho')::boolean, false) then v_b := v_b + 1; else v_f := v_f + 1; end if;
+      end if;
+    exception when others then
+      v_f := v_f + 1;
+    end;
+  end loop;
+  raise notice 'CIERRE % por la Bandeja, % por el camino de antes, % no entraron; % pendientes', v_b, v_a, v_f,
+    (select count(*) from movimientos_banco where estado = 'pendiente');
+end $$;
+-- la IA de antes: una cuenta de obra en lo que no la lleva (como la vio Edgar en el cierre de octubre y noviembre), en lo que sigue
+-- esperando (después de registrar: así ninguna queda abierta por un registro, que es otra cosa —el aviso 90—)
+insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+select mb.id, 'edgar', jsonb_build_object('lineas', jsonb_build_array(jsonb_build_object('cuenta', '5300')), 'motivo', 'c17-volumen', 'confianza', 0.9),
+       'pendiente'
+  from movimientos_banco mb
+ where mb.estado = 'pendiente' and mb.id_externo like 'ZZV17-%' and mb.monto < 0
+   and mb.descripcion ~ '^(SHELL|RACETRAC|WAWA|SUNPASS|GEICO|NETFLIX|KLARNA|AFFIRM|AFTERPAY|VERIZON|GOOGLE|MICROSOFT|APPLE)'
+   and not exists (select 1 from contador_propuestas q where q.movimiento_id = mb.id and q.estado = 'pendiente');
+SQL
+# lo que propone, con la Bandeja de un cierre: las tiendas siguen con su obra de ese día; lo de la IA de antes que no la lleva, no
+cat > "$TMP/cierre-mide.sql" <<'SQL'
+do $$
+declare
+  l jsonb; v_t int; v_td int; v_i int; v_id int; v_a int; v_ad int;
+begin
+  l := fn_bandeja_leer('{"ms": 4000}');
+  -- (las compras de un día con la cuadrilla en una sola obra: el domingo no trabaja)
+  select count(*), count(*) filter (where t.value ? 'obra_dia') into v_t, v_td
+    from jsonb_each(l->'tarjetas') t join movimientos_banco mb on mb.id::text = t.key
+   where mb.descripcion ~ '^(THE HOME DEPOT|LOWES|CITY ELECTRIC|ZZ ELECTRIC WHOLESALE)' and mb.monto < 0
+     and fn_bandeja_obra_del_dia(coalesce(mb.fecha_transaccion, mb.fecha)) is not null;
+  select count(*) filter (where mb.descripcion !~ '^APPLE'), count(*) filter (where mb.descripcion !~ '^APPLE' and (t.value->'rec'->'datos' ? 'proyecto_id' or t.value ? 'obra_dia')),
+         count(*) filter (where mb.descripcion ~ '^APPLE'), count(*) filter (where mb.descripcion ~ '^APPLE' and (t.value->'rec'->'datos' ? 'proyecto_id' or t.value ? 'obra_dia'))
+    into v_i, v_id, v_a, v_ad
+    from jsonb_each(l->'tarjetas') t join movimientos_banco mb on mb.id::text = t.key
+   where exists (select 1 from contador_propuestas q where q.movimiento_id = mb.id and q.propuesta->>'motivo' = 'c17-volumen')
+     and fn_bandeja_obra_del_dia(coalesce(mb.fecha_transaccion, mb.fecha)) is not null;
+  raise notice 'R tiendas=% R tiendas_dia=% R ia=% R ia_obra=% R apple=% R apple_obra=% R faltan=%', v_t, v_td, v_i, v_id, v_a, v_ad, jsonb_array_length(l->'faltan');
+end $$;
+SQL
+echo "== La Bandeja de un cierre: la cuadrilla en una sola obra cada día del mes y lo de antes ya registrado (C-F29, segunda revisión)"
+ed -v ON_ERROR_STOP=1 -f "$TMP/cierre.sql" > "$TMP/cierre.out" 2>&1 \
+  || { tail -n 12 "$TMP/cierre.out"; echo "FALLÓ la carga del cierre" >&2; exit 2; }
+ed -c "analyze" > /dev/null 2>&1
+echo "     ($(sed -n 's/^.*CIERRE //p' "$TMP/cierre.out"))"
+f="$TMP/mcierre"
+pide "$f-leer.out" "set local vol.ms = '$PROD_RELOJ_LEER'; set local statement_timeout = 0; $(cat "$TMP/leer.sql")"
+if [ -z "$(dato "$f-leer.out" llamadas)" ]; then echo "FALLA: leer no terminó: $(grep -m1 -iE 'error|cancel' "$f-leer.out" | cut -c1-200)"; malos=1; else
+  echo "     ($(dato "$f-leer.out" tarjetas) tarjetas y $(dato "$f-leer.out" grupos) grupos; la primera llamada recomienda $(dato "$f-leer.out" primera); $(dato "$f-leer.out" llamadas) llamadas, la peor de $(dato "$f-leer.out" peor) ms, $(dato "$f-leer.out" total) ms entre todas)"
+  [ "$(dato "$f-leer.out" peor)" -le "$PROD_LLAMADA_MS" ] && echo "ok   con la Bandeja de un cierre, ninguna llamada de leer pasa de $PROD_LLAMADA_MS ms ($(dato "$f-leer.out" peor))" \
+    || { echo "FALLA: con la Bandeja de un cierre, una llamada de leer tardó $(dato "$f-leer.out" peor) ms (tope $PROD_LLAMADA_MS)"; malos=1; }
+  revisa "con la Bandeja de un cierre, cada tarjeta se recomienda una vez: todas, ninguna dos veces, nada queda por pedir" \
+    "$(dato "$f-leer.out" tarjetas) recomendadas, 0 dos veces, faltan 0" \
+    "$(dato "$f-leer.out" recomendadas) recomendadas, $(dato "$f-leer.out" dobles) dos veces, faltan $(dato "$f-leer.out" faltan)"
+fi
+pide "$f-obra.out" "$(cat "$TMP/cierre-mide.sql")"
+echo "     (en los días con la cuadrilla: de $(dato "$f-obra.out" tiendas) compras de las tiendas, $(dato "$f-obra.out" tiendas_dia) con la obra de ese día; de $(dato "$f-obra.out" ia) cargos con la cuenta de obra de la IA de antes, $(dato "$f-obra.out" ia_obra) con una obra)"
+# (se informa: un comercio que la app no conoce —APPLE.COM/BILL, con un monto distinto cada vez en este volumen— con la cuenta de obra de
+# la IA de antes sí lleva la obra de ese día; ninguna regla lo distingue de un proveedor nuevo)
+echo "     (se informa: APPLE.COM/BILL, que no se reconoce por el nombre ni se repite por el mismo monto aquí, con la cuenta de obra de la IA de antes: $(dato "$f-obra.out" apple_obra) de $(dato "$f-obra.out" apple) con la obra de ese día)"
+[ -n "$(dato "$f-obra.out" tiendas)" ] && [ "$(dato "$f-obra.out" tiendas)" -gt 0 ] \
+  && [ $(( $(dato "$f-obra.out" tiendas_dia) * 10 )) -ge $(( $(dato "$f-obra.out" tiendas) * 9 )) ] \
+  && echo "ok   las tiendas siguen con su obra de ese día ($(dato "$f-obra.out" tiendas_dia) de $(dato "$f-obra.out" tiendas))" \
+  || { echo "FALLA: las tiendas con su obra de ese día: $(dato "$f-obra.out" tiendas_dia) de $(dato "$f-obra.out" tiendas) $(grep -m1 -iE 'error' "$f-obra.out" | cut -c1-160)"; malos=1; }
+revisa "lo que la IA de antes proponía con una cuenta de obra y no la lleva (gasolina, peajes, el seguro, el teléfono, las plataformas, las compras a plazos): ninguno con una obra" \
+  "0" "$(dato "$f-obra.out" ia_obra)"
 
 echo "== c17-pruebas.sql entero sobre esa Bandeja"
 t0=$(date +%s)
