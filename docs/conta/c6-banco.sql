@@ -11,11 +11,13 @@
 -- ESTA MISMA ENTREGA (sus marcas: c2 2026100201, c3 2026092601 y c4
 -- 2026100901; ver «CAMBIOS A c2, c3 Y c4», abajo: en la ronda 4 cambiaron
 -- c2 y c4, y en la ronda 5 c4 —la 2540 corriente—; se pegan ANTES que este,
--- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026121401
+-- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026121402
 -- (fn_banco_version; la del 14-dic-2026, C-F35: el mismo cargo que llega
 -- por Plaid y por el estado de cuenta del banco con OTRO texto queda
--- marcado «posible duplicado» de SU gemelo, y dos cargos del mismo monto
--- de un mismo CSV ya no se marcan: se avisa; ver «C-F35», abajo. La
+-- marcado «posible duplicado» de SU gemelo, siempre de alguno, y dos
+-- cargos del mismo monto de un mismo CSV ya no se marcan: se avisa; ver
+-- «C-F35», abajo. La 2026121401, un borrador del mismo día que no llegó a
+-- producción, descartaba el gemelo que ya tenía uno propuesto. La
 -- anterior, 2026120901, la del 9-dic, C-F28: el candado del prestamista
 -- en fn_banco_clasificar —lo que el banco dice que es de un prestamista ya
 -- no entra por aquí como un gasto sin pasar por su tarjeta de la Bandeja—,
@@ -1912,7 +1914,7 @@
 --   cifras de la marca) y sigue a 907 bytes del tope; lo nuevo va en la
 --   parte 2 (C-F21 sigue abierto).
 --
--- C-F35 (14-dic-2026; marca 2026121401): EL MISMO CARGO POR PLAID Y POR EL
+-- C-F35 (14-dic-2026; marca 2026121402): EL MISMO CARGO POR PLAID Y POR EL
 -- ESTADO DE CUENTA, CON OTRO TEXTO. Plaid y el banco no escriben igual el
 -- mismo cargo («Mascotin» y «MASCOTIN SEGURO 800 …»), y el banco lo
 -- fecha uno a tres días antes o después. El importador (3, el paso 3) ya
@@ -1929,43 +1931,61 @@
 -- uno. Lo que cambia (en fn_banco_importar_interno, y nada más: ninguna
 -- tabla, vista, permiso ni nada de lo guardado):
 --   · 3 a) EL OTRO CAMINO, PRIMERO: Plaid contra el archivo o un CSV (y al
---     revés), mismo monto a 3 días o menos, diga lo que diga. Entre
---     varios, el que comparte más palabras con su texto (de 4 letras o
---     más, con alguna letra) y después el más cercano. Y NO SE OFRECE EL
---     QUE YA TIENE SU GEMELO de este camino: un id de este camino, uno de
---     este camino marcado «posible duplicado» de él (vivo, o ya dicho «es
---     el mismo»; si se dijo «no es el mismo», sigue libre), o él mismo
---     marcado de uno de este camino que sigue vivo.
+--     revés), mismo monto a 3 días o menos, diga lo que diga: si hay uno,
+--     SIEMPRE se marca de alguno. Entre varios: primero el que comparte
+--     más palabras con su texto (de 4 letras o más, con alguna letra);
+--     después el LIBRE antes que el que ya tiene un gemelo PROPUESTO de
+--     este camino (uno de este camino marcado «posible duplicado» de él,
+--     o él marcado de uno de este camino, vivos y sin contestar); después
+--     el más cercano. Solo se descarta el que ya tiene su gemelo SEGURO:
+--     un id de este camino, o uno de este camino que se dijo «es el
+--     mismo» que él.
+--     (La 2026121401, un borrador del mismo día que no llegó a producción,
+--     descartaba también el que tenía un gemelo propuesto. Pero lo
+--     propuesto puede ser lo equivocado: si llegaba primero por Plaid un
+--     cargo de otra tienda con el mismo monto, el gemelo de verdad entraba
+--     después SIN marca, y al decir «no es el mismo» del primero el cargo
+--     quedaba dos veces sin nada que preguntar. Ahora queda marcado él
+--     también: una pregunta más, nunca un cargo doble callado.)
 --   · 3 b) lo demás, como antes (lo escrito a mano, el que entró por este
 --     camino con otro id y la misma fecha, monto y descripción, el archivo
 --     contra un CSV, el mismo cheque), sin volver a mirar Plaid contra el
---     estado de cuenta (ya lo vio a) y sin ofrecer el que ya tiene gemelo).
---   · DEL MISMO CSV: un cargo del mismo monto a 3 días o menos con otro
---     texto, de otro lote del mismo CSV, YA NO SE MARCA (se marcaba porque
---     un CSV sin ids no tiene con qué distinguirlos): entra como nuevo y el
---     lote lo AVISA, con hasta cinco ejemplos, por si fuera el mismo. Lo
---     del mismo Plaid o del mismo archivo (cada uno con su id) sigue como
---     estaba: dos pagos iguales el mismo día a dos personas, o la cuota del
---     mismo monto cada dos semanas, no se marcan.
+--     estado de cuenta (ya lo vio a), salvo el de la misma fecha, monto y
+--     descripción (el banco que cambió el FITID).
+--   · DEL MISMO CSV: un cargo del mismo monto a 3 días o menos, con otro
+--     texto o con el mismo y otro día, de otro lote del mismo CSV, YA NO
+--     SE MARCA (se marcaba porque un CSV sin ids no tiene con qué
+--     distinguirlos): entra como nuevo y el lote lo AVISA, con hasta cinco
+--     ejemplos, por si fuera el mismo. Lo del mismo Plaid o del mismo
+--     archivo (cada uno con su id) sigue como estaba: dos pagos iguales el
+--     mismo día a dos personas, o la cuota del mismo monto cada dos
+--     semanas, no se marcan.
 --   · NADA SE IGNORA NI SE BORRA SOLO: la marca solo hace esperar al cargo
 --     (no se casa, no se clasifica, no entra solo por ninguna regla: las
 --     puertas del casado lo frenan, MX008) hasta que Edgar dice si es el
 --     mismo, como siempre.
---   · LA MARCA SUBE a 2026121401 (lo de siempre: en el primer «Casar» lo
+--   · LA MARCA SUBE a 2026121402 (lo de siempre: en el primer «Casar» lo
 --     pendiente se propone otra vez; lo que se propone no cambia).
 --   LO QUE YA ENTRÓ no se vuelve a marcar: la marca es parte de lo que dijo
 --   la importación (la guarda no la deja cambiar, y fn_banco_verificar
 --   compara cuántas marcó cada archivo); y los pares que ya están quedaron
---   marcados al entrar, salvo los de esos casos. Para verlos en una base:
+--   marcados al entrar con el c6 de producción, que marcaba de alguno
+--   siempre (de uno equivocado en esos casos). Para verlos en una base:
 --   docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql (solo lee).
 --   Encima de producción (c6 2026120901): este archivo (entero o sus tres
 --   partes), o solo docs/conta/arreglos/2026-12-14-duplicados-csv-plaid.sql
 --   (la función, la marca y el sello de las huellas). Pruebas: la 174 (el
 --   peaje y el seguro: cada uno de Plaid, marcado de su gemelo; lo marcado
---   no se registra; dicho «es el mismo», el cargo entra una vez) y la 175
+--   no se registra; dicho «es el mismo», el cargo entra una vez), la 175
 --   (los dos órdenes, el QFX y Plaid a 3 días sí y a 4 no, el de Plaid
---   cuyo parecido ya tiene gemelo, el mismo CSV con su aviso y el mismo
---   Plaid) de c6-pruebas.sql. Con el c6 anterior fallan las dos.
+--   cuyo parecido ya tiene un gemelo propuesto, el mismo CSV con su aviso
+--   y el mismo Plaid), la 176 (cómo se elige: las palabras antes que el
+--   orden en que entraron, que la distancia y que lo libre; lo libre antes
+--   que lo propuesto, por los dos lados; lo seguro, nunca) y la 177 (el
+--   gemelo de verdad que llega después de uno equivocado, en los dos
+--   órdenes, sin registrar nada dos veces) de c6-pruebas.sql. Con el c6 de
+--   producción fallan la 174, la 175 y la 176 (la 177 pasa: marcaba de
+--   alguno siempre); con el borrador 2026121401, la 175, la 176 y la 177.
 --
 -- EL TIEMPO (banco de pruebas, pruebas/conta/c6-volumen.sh, 27-sep, con
 -- la ronda 3: el libro de c4-volumen, 10.333 asientos, con 2026 ya
@@ -2222,7 +2242,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026121401::bigint $$;
+as $$ select 2026121402::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -5873,13 +5893,14 @@ revoke execute on function public.fn_banco_cuenta_de(text, text, text, boolean) 
 --      antes del corte, ignorado: el cargo del 30-sep que la descarga
 --      siguiente trae fechado el 1-oct.) (C-F35) Plaid contra el estado de
 --      cuenta (el archivo o un CSV) se mira PRIMERO, diga lo que diga cada
---      uno: entre varios, el que comparte más palabras con su texto y
---      después el más cercano; y no se ofrece el que ya tiene su gemelo de
---      este camino (un id de este camino, uno de este camino marcado de él
---      y vivo o dicho «es el mismo», o él marcado de uno de este camino
---      vivo). Dos de lotes distintos del MISMO CSV con otro texto ya no se
---      marcan: el lote lo avisa (dos tiendas, dos personas; si fuera el
---      mismo, se ignora con su motivo);
+--      uno, y si hay uno siempre se marca de alguno: entre varios, el que
+--      comparte más palabras con su texto, después el libre antes que el
+--      que ya tiene un gemelo propuesto (sin contestar) de este camino, y
+--      después el más cercano; nunca el que ya tiene su gemelo seguro (un
+--      id de este camino, o uno de este camino dicho «es el mismo»). Dos de
+--      lotes distintos del MISMO CSV (con otro texto, o con el mismo y otro
+--      día) ya no se marcan: el lote lo avisa (dos tiendas, dos personas;
+--      si fuera el mismo, se ignora con su motivo);
 --   4. si no, es nuevo.
 -- Dos cafés iguales el mismo día en el mismo archivo son dos: nada casa
 -- con lo que entra en la misma importación, y el paso 2 y el 3 no usan dos
@@ -6122,12 +6143,19 @@ begin
       -- (C-F35) a) EL MISMO CARGO POR EL OTRO CAMINO: lo que trae Plaid y lo
       -- que trae el estado de cuenta del banco (el archivo o un CSV), con el
       -- mismo monto a 3 días o menos, DIGAN LO QUE DIGAN (Plaid y el banco
-      -- no lo escriben igual). Entre varios así, primero el que comparte
-      -- más palabras con su texto (de 4 letras o más, con alguna letra) y
-      -- después el más cercano. Y no se ofrece el que YA TIENE su gemelo de
-      -- este mismo camino: un id suyo, uno de este camino marcado «posible
-      -- duplicado» de él (sin decir «no es el mismo», y vivo o ya dicho
-      -- «es el mismo»), o él marcado de uno de este camino que sigue vivo.
+      -- no lo escriben igual). Siempre se marca de uno, si lo hay. Entre
+      -- varios así, primero el que comparte más palabras con su texto (de 4
+      -- letras o más, con alguna letra); después el LIBRE antes que el que
+      -- ya tiene un gemelo PROPUESTO de este camino (uno de este camino
+      -- marcado «posible duplicado» de él, o él marcado de uno de este
+      -- camino, vivos y sin contestar); y después el más cercano.
+      -- Lo PROPUESTO no se descarta: puede ser el equivocado (un cargo de
+      -- Plaid que no es el suyo llegó antes), y si se descartara, el gemelo
+      -- de verdad entraría sin marca y, al decir «no es el mismo» del otro,
+      -- el cargo quedaría dos veces sin nada que preguntar. Lo que sí se
+      -- descarta es el que ya tiene su gemelo SEGURO: un id de este camino
+      -- (ya casaron por su fecha, monto y texto) o uno de este camino que
+      -- se dijo «es el mismo» que él.
       -- Antes, con dos cargos del mismo monto y día en el CSV (un peaje y un
       -- seguro), los dos de Plaid quedaban marcados del mismo: al decir
       -- «no es el mismo» de uno, el otro cargo quedaba dos veces.
@@ -6139,15 +6167,17 @@ begin
            and case when p_origen = 'plaid' then m.origen in ('archivo', 'csv') else m.origen = 'plaid' end
            and not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.origen = p_origen)
            and not exists (select 1 from movimientos_banco x
-                            where x.posible_duplicado_de = m.id and x.origen = p_origen
-                              and (x.duplicado = 'es_el_mismo' or (x.duplicado is null and x.estado <> 'ignorado')))
-           and not exists (select 1 from movimientos_banco y
-                            where y.id = m.posible_duplicado_de and m.duplicado is null and y.origen = p_origen
-                              and y.estado <> 'ignorado')
+                            where x.posible_duplicado_de = m.id and x.origen = p_origen and x.duplicado = 'es_el_mismo')
          order by (select count(*)
                      from (select w from unnest(string_to_array(m.desc_norm, ' ')) w where length(w) >= 4 and w ~ '[A-Z]'
                            intersect
                            select w from unnest(string_to_array(r.dn, ' ')) w where length(w) >= 4 and w ~ '[A-Z]') c) desc,
+                  (exists (select 1 from movimientos_banco x
+                            where x.posible_duplicado_de = m.id and x.origen = p_origen and x.duplicado is null
+                              and x.estado <> 'ignorado')
+                   or exists (select 1 from movimientos_banco y
+                               where y.id = m.posible_duplicado_de and m.duplicado is null and y.origen = p_origen
+                                 and y.estado <> 'ignorado')),
                   abs(m.fecha - r.fecha), m.importado_el, m.fila
          limit 1;
       end if;
@@ -6158,10 +6188,13 @@ begin
       -- los casos los piden, y así la búsqueda va siempre por el índice de
       -- monto y fecha. Lo de antes del corte, ignorado, también cuenta:
       -- ronda 4.) Lo demás de Plaid contra el estado de cuenta ya lo vio
-      -- a): aquí no (el que ya tiene su gemelo no se vuelve a ofrecer).
-      -- (C-F35) Y DEL MISMO CSV, sin la misma fecha y descripción, tampoco:
-      -- dos cargos del mismo monto en dos lotes del mismo CSV son dos (dos
-      -- personas, dos tiendas); se avisa, abajo.
+      -- a): si llega aquí, los de ese lado ya tienen su gemelo seguro, y
+      -- solo vuelve el de la misma fecha, monto y descripción (el banco que
+      -- cambió el FITID). (C-F35) Y DEL MISMO CSV, sin la misma fecha y
+      -- descripción, tampoco: dos cargos del mismo monto a 3 días o menos
+      -- en dos lotes del mismo CSV (con otro texto, o con el mismo y otro
+      -- día) son dos casi siempre (dos personas, dos tiendas, el mismo
+      -- peaje dos días); se avisa, abajo.
       if v_dup is null then
         select m.id into v_dup
           from movimientos_banco m
@@ -6206,8 +6239,9 @@ begin
         v_usados := v_usados || v_dup;
       end if;
     elsif p_origen = 'csv' then
-      -- (C-F35) DEL MISMO CSV, un cargo del mismo monto a 3 días o menos con
-      -- otro texto (ver 3 b): entra como nuevo, sin marca, y se avisa.
+      -- (C-F35) DEL MISMO CSV, un cargo del mismo monto a 3 días o menos,
+      -- con otro texto o con el mismo y otro día (ver 3 b): entra como
+      -- nuevo, sin marca, y se avisa.
       select m.* into v_qm
         from movimientos_banco m
        where m.cuenta = p_cuenta and m.monto = r.monto and m.fecha between r.fecha - 3 and r.fecha + 3
@@ -6264,9 +6298,10 @@ begin
                   array_to_string(v_rdup_tx, '; '), case when v_rdup > 5 then '; …' else '' end) end);
   end if;
   if v_par > 0 then
-    v_avisos := v_avisos || to_jsonb(format('%s cargo(s) de este CSV tienen el mismo monto que otro de un CSV de antes, a 3 días o menos, '
-                                            'con otro texto (%s%s). Entraron como cargos nuevos, sin marca: lo normal es que sean dos '
-                                            '(dos tiendas, dos personas). Si alguno es el mismo, ignóralo y escribe por qué.', v_par,
+    v_avisos := v_avisos || to_jsonb(format('%s cargo(s) de este CSV tienen el mismo monto que otro de un CSV de antes, a 3 días o menos '
+                                            '(con otro texto, o con el mismo y otro día: %s%s). Entraron como cargos nuevos, sin marca: lo '
+                                            'normal es que sean dos (dos tiendas, dos personas, el mismo comercio dos días). Si alguno es el '
+                                            'mismo (el banco le cambió la fecha), ignóralo y escribe por qué.', v_par,
                                             array_to_string(v_par_tx, '; '), case when v_par > 5 then '; …' else '' end));
   end if;
   if v_ncor > 0 then

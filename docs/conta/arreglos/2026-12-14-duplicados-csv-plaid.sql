@@ -19,34 +19,44 @@
 -- mismo CSV, en dos cargas distintas (dos tiendas, dos personas), se
 -- marcaban como si fueran uno.
 --
--- QUÉ HACE: lo mismo que deja la c6-banco.sql de hoy (marca 2026121401),
+-- QUÉ HACE: lo mismo que deja la c6-banco.sql de hoy (marca 2026121402),
 -- sin volver a pegarla entera.
 --   1. Al entrar un cargo, primero busca su gemelo DEL OTRO LADO (Plaid
 --      contra el banco), con el mismo monto a 3 días o menos y diga lo
---      que diga; entre varios, el que comparte palabras con su texto y
---      después el más cercano; y nunca uno que ya tiene su gemelo.
+--      que diga, y si hay uno, siempre lo marca de alguno: entre varios,
+--      el que comparte palabras con su texto, después el que todavía no
+--      tiene un gemelo propuesto, y después el más cercano. Nunca uno que
+--      ya tiene su gemelo seguro (dijiste que es el mismo, o ya casaron
+--      por su id). Si el que tiene un gemelo propuesto es el único, lo
+--      marca de él igual: la propuesta puede ser la equivocada, y así el
+--      cargo nunca queda dos veces sin nada que preguntar.
 --   2. Dos cargos del mismo monto de un mismo CSV ya no se marcan: entran
 --      los dos y la carga lo avisa, por si fuera el mismo.
 --   3. Nada se ignora ni se borra solo: la marca solo hace esperar al
 --      cargo (no se registra por ningún camino) hasta que tú dices si es
 --      el mismo, como siempre.
---   4. La marca del banco sube a 2026121401 (fn_banco_version) y sus
+--   4. La marca del banco sube a 2026121402 (fn_banco_version) y sus
 --      huellas (y las del libro, si hiciera falta) se sellan otra vez.
 --   No toca ninguna tabla, vista ni permiso, ni nada de lo guardado: los
 --   movimientos, sus marcas, los asientos y los préstamos quedan como
 --   estaban.
 --
--- LO QUE YA ENTRÓ NO SE VUELVE A MARCAR, y no hace falta: los pares que
--- ya están quedaron marcados al entrar (la base ya lo hacía, dijera lo
--- que dijera el texto, en los dos órdenes), salvo los de esos dos casos.
--- Además la marca es parte de lo que dijo la importación: la base no deja
--- cambiarla después, y su revisión compara cuántas marcó cada carga. Para
--- VER los pares que hay hoy, y si alguno cuenta dos veces, está la
--- consulta docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql (solo
--- lee). Lo que salga «SIN LIGAR» lo decides tú en la Bandeja.
+-- LO QUE YA ENTRÓ NO SE VUELVE A MARCAR, y no hace falta: el banco que
+-- tienes hoy (2026120901) ya marcaba de alguno, siempre, dijera lo que
+-- dijera el texto y en los dos órdenes; lo que cambia es DE CUÁL. Así
+-- que ningún par entró sin marca por eso, y lo que puede estar mal es una
+-- marca puesta en el gemelo equivocado. Además la marca es parte de lo
+-- que dijo la importación: la base no deja cambiarla después, y su
+-- revisión compara cuántas marcó cada carga. Para VER los pares que hay
+-- hoy, y si alguno cuenta dos veces, está la consulta
+-- docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql (solo lee).
+-- Lo que salga «SIN LIGAR», «antes del corte» o «marcado de OTRO» lo
+-- decides tú en la Bandeja; si salen muchos en «otra cuenta» (el CSV de
+-- una tarjeta cargado a otra cuenta que su Plaid), avisa antes de tocar
+-- nada.
 --
 -- ANTES DE TOCAR NADA mira que la base esté como se espera: el banco de la
--- marca 2026120901 (o ya de la 2026121401, si se pega otra vez), sus
+-- marca 2026120901 (o ya de la 2026121402, si se pega otra vez), sus
 -- huellas y las del libro como las dejó su último pegado, y sus
 -- protecciones en verde. Si no, para con MX000, no toca nada y dice qué
 -- pegar antes. AL FINAL lo comprueba en la base con una cuenta de prueba
@@ -82,11 +92,13 @@ begin
       message = 'El arreglo C-F35 NO se aplicó, no se tocó nada: esta base no tiene el banco (c6-banco.sql) pegado.';
   end if;
   v_ver := public.fn_banco_version();
-  if v_ver is distinct from 2026120901 and v_ver is distinct from 2026121401 then
+  if v_ver is distinct from 2026120901 and v_ver is distinct from 2026121402 then
     raise exception using errcode = 'MX000',
       message = format('El arreglo C-F35 NO se aplicó, no se tocó nada: es para el banco de la marca 2026120901 (el del lote de '
                        'diciembre, con el freno del prestamista del 9-dic), y esta base tiene el de la %s. %s', v_ver,
-                       case when v_ver > 2026121401 then 'Ese banco ya trae este arreglo: no hace falta pegarlo.'
+                       case when v_ver > 2026121402 then 'Ese banco ya trae este arreglo: no hace falta pegarlo.'
+                            when v_ver = 2026121401 then 'Esa es la de un borrador de este mismo arreglo, que no debía llegar a '
+                                                         'producción: pega la c6-banco.sql de hoy, entera (o sus tres partes, en orden).'
                             when v_ver = 2026120301 then 'Antes va el arreglo del freno del prestamista, '
                                                          'docs/conta/arreglos/2026-12-09-freno-banco.sql, y después este (o la '
                                                          'c6-banco.sql de hoy, entera o en sus tres partes, en vez de los dos).'
@@ -355,12 +367,19 @@ begin
       -- (C-F35) a) EL MISMO CARGO POR EL OTRO CAMINO: lo que trae Plaid y lo
       -- que trae el estado de cuenta del banco (el archivo o un CSV), con el
       -- mismo monto a 3 días o menos, DIGAN LO QUE DIGAN (Plaid y el banco
-      -- no lo escriben igual). Entre varios así, primero el que comparte
-      -- más palabras con su texto (de 4 letras o más, con alguna letra) y
-      -- después el más cercano. Y no se ofrece el que YA TIENE su gemelo de
-      -- este mismo camino: un id suyo, uno de este camino marcado «posible
-      -- duplicado» de él (sin decir «no es el mismo», y vivo o ya dicho
-      -- «es el mismo»), o él marcado de uno de este camino que sigue vivo.
+      -- no lo escriben igual). Siempre se marca de uno, si lo hay. Entre
+      -- varios así, primero el que comparte más palabras con su texto (de 4
+      -- letras o más, con alguna letra); después el LIBRE antes que el que
+      -- ya tiene un gemelo PROPUESTO de este camino (uno de este camino
+      -- marcado «posible duplicado» de él, o él marcado de uno de este
+      -- camino, vivos y sin contestar); y después el más cercano.
+      -- Lo PROPUESTO no se descarta: puede ser el equivocado (un cargo de
+      -- Plaid que no es el suyo llegó antes), y si se descartara, el gemelo
+      -- de verdad entraría sin marca y, al decir «no es el mismo» del otro,
+      -- el cargo quedaría dos veces sin nada que preguntar. Lo que sí se
+      -- descarta es el que ya tiene su gemelo SEGURO: un id de este camino
+      -- (ya casaron por su fecha, monto y texto) o uno de este camino que
+      -- se dijo «es el mismo» que él.
       -- Antes, con dos cargos del mismo monto y día en el CSV (un peaje y un
       -- seguro), los dos de Plaid quedaban marcados del mismo: al decir
       -- «no es el mismo» de uno, el otro cargo quedaba dos veces.
@@ -372,15 +391,17 @@ begin
            and case when p_origen = 'plaid' then m.origen in ('archivo', 'csv') else m.origen = 'plaid' end
            and not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.origen = p_origen)
            and not exists (select 1 from movimientos_banco x
-                            where x.posible_duplicado_de = m.id and x.origen = p_origen
-                              and (x.duplicado = 'es_el_mismo' or (x.duplicado is null and x.estado <> 'ignorado')))
-           and not exists (select 1 from movimientos_banco y
-                            where y.id = m.posible_duplicado_de and m.duplicado is null and y.origen = p_origen
-                              and y.estado <> 'ignorado')
+                            where x.posible_duplicado_de = m.id and x.origen = p_origen and x.duplicado = 'es_el_mismo')
          order by (select count(*)
                      from (select w from unnest(string_to_array(m.desc_norm, ' ')) w where length(w) >= 4 and w ~ '[A-Z]'
                            intersect
                            select w from unnest(string_to_array(r.dn, ' ')) w where length(w) >= 4 and w ~ '[A-Z]') c) desc,
+                  (exists (select 1 from movimientos_banco x
+                            where x.posible_duplicado_de = m.id and x.origen = p_origen and x.duplicado is null
+                              and x.estado <> 'ignorado')
+                   or exists (select 1 from movimientos_banco y
+                               where y.id = m.posible_duplicado_de and m.duplicado is null and y.origen = p_origen
+                                 and y.estado <> 'ignorado')),
                   abs(m.fecha - r.fecha), m.importado_el, m.fila
          limit 1;
       end if;
@@ -391,10 +412,13 @@ begin
       -- los casos los piden, y así la búsqueda va siempre por el índice de
       -- monto y fecha. Lo de antes del corte, ignorado, también cuenta:
       -- ronda 4.) Lo demás de Plaid contra el estado de cuenta ya lo vio
-      -- a): aquí no (el que ya tiene su gemelo no se vuelve a ofrecer).
-      -- (C-F35) Y DEL MISMO CSV, sin la misma fecha y descripción, tampoco:
-      -- dos cargos del mismo monto en dos lotes del mismo CSV son dos (dos
-      -- personas, dos tiendas); se avisa, abajo.
+      -- a): si llega aquí, los de ese lado ya tienen su gemelo seguro, y
+      -- solo vuelve el de la misma fecha, monto y descripción (el banco que
+      -- cambió el FITID). (C-F35) Y DEL MISMO CSV, sin la misma fecha y
+      -- descripción, tampoco: dos cargos del mismo monto a 3 días o menos
+      -- en dos lotes del mismo CSV (con otro texto, o con el mismo y otro
+      -- día) son dos casi siempre (dos personas, dos tiendas, el mismo
+      -- peaje dos días); se avisa, abajo.
       if v_dup is null then
         select m.id into v_dup
           from movimientos_banco m
@@ -439,8 +463,9 @@ begin
         v_usados := v_usados || v_dup;
       end if;
     elsif p_origen = 'csv' then
-      -- (C-F35) DEL MISMO CSV, un cargo del mismo monto a 3 días o menos con
-      -- otro texto (ver 3 b): entra como nuevo, sin marca, y se avisa.
+      -- (C-F35) DEL MISMO CSV, un cargo del mismo monto a 3 días o menos,
+      -- con otro texto o con el mismo y otro día (ver 3 b): entra como
+      -- nuevo, sin marca, y se avisa.
       select m.* into v_qm
         from movimientos_banco m
        where m.cuenta = p_cuenta and m.monto = r.monto and m.fecha between r.fecha - 3 and r.fecha + 3
@@ -497,9 +522,10 @@ begin
                   array_to_string(v_rdup_tx, '; '), case when v_rdup > 5 then '; …' else '' end) end);
   end if;
   if v_par > 0 then
-    v_avisos := v_avisos || to_jsonb(format('%s cargo(s) de este CSV tienen el mismo monto que otro de un CSV de antes, a 3 días o menos, '
-                                            'con otro texto (%s%s). Entraron como cargos nuevos, sin marca: lo normal es que sean dos '
-                                            '(dos tiendas, dos personas). Si alguno es el mismo, ignóralo y escribe por qué.', v_par,
+    v_avisos := v_avisos || to_jsonb(format('%s cargo(s) de este CSV tienen el mismo monto que otro de un CSV de antes, a 3 días o menos '
+                                            '(con otro texto, o con el mismo y otro día: %s%s). Entraron como cargos nuevos, sin marca: lo '
+                                            'normal es que sean dos (dos tiendas, dos personas, el mismo comercio dos días). Si alguno es el '
+                                            'mismo (el banco le cambió la fecha), ignóralo y escribe por qué.', v_par,
                                             array_to_string(v_par_tx, '; '), case when v_par > 5 then '; …' else '' end));
   end if;
   if v_ncor > 0 then
@@ -668,7 +694,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026121401::bigint $$;
+as $$ select 2026121402::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 comment on function public.fn_banco_version()                       is 'c6: la marca de esta versión del banco (AAAAMMDDNN).';
 
@@ -702,7 +728,7 @@ end $$;
 do $$
 declare
   v_filas text[] := '{}';
-  v_ya    boolean := current_setting('mx_cf35.antes', true) = '2026121401';
+  v_ya    boolean := current_setting('mx_cf35.antes', true) = '2026121402';
   v_sello boolean := coalesce(current_setting('mx_cf35.sello', true), '') = 'si';
   v_src   text;
   v_hue   text;
@@ -714,16 +740,16 @@ declare
   v_res   text;
   v_err   text;
 begin
-  if public.fn_banco_version() is distinct from 2026121401 then
+  if public.fn_banco_version() is distinct from 2026121402 then
     raise exception using errcode = 'MX000',
-      message = format('El arreglo C-F35 NO se aplicó, no se tocó nada: la marca del banco quedó en %s, y es 2026121401.',
+      message = format('El arreglo C-F35 NO se aplicó, no se tocó nada: la marca del banco quedó en %s, y es 2026121402.',
                        public.fn_banco_version());
   end if;
-  v_filas := v_filas || case when v_ya then 'ok: ya tenía la marca del banco 2026121401 (este arreglo ya estaba pegado): no se cambió nada'
-                             else 'ok: la marca del banco pasó a 2026121401' end;
+  v_filas := v_filas || case when v_ya then 'ok: ya tenía la marca del banco 2026121402 (este arreglo ya estaba pegado): no se cambió nada'
+                             else 'ok: la marca del banco pasó a 2026121402' end;
   select p.prosrc into v_src from pg_proc p
    where p.oid = to_regprocedure('public.fn_banco_importar_interno(text,text,text,text,text,text,jsonb,integer,boolean)');
-  if v_src !~ 'C-F35' or v_src !~ 'intersect'
+  if v_src !~ 'C-F35' or v_src !~ 'intersect' or v_src !~ 'gemelo SEGURO'
      or has_function_privilege('anon', 'public.fn_banco_importar_interno(text,text,text,text,text,text,jsonb,integer,boolean)', 'execute')
      or has_function_privilege('authenticated', 'public.fn_banco_importar_interno(text,text,text,text,text,text,jsonb,integer,boolean)', 'execute')
      or has_function_privilege('service_role', 'public.fn_banco_importar_interno(text,text,text,text,text,text,jsonb,integer,boolean)', 'execute')
@@ -734,7 +760,7 @@ begin
                 'siempre. Avisa.';
   end if;
   v_filas := v_filas || case when v_ya then 'ok: ya tenía la importación nueva: el mismo cargo por Plaid y por el banco queda marcado de su gemelo (sigue puesto)'
-                             else 'ok: la importación nueva quedó puesta: el mismo cargo por Plaid y por el banco queda marcado «posible duplicado» de su gemelo, diga lo que diga cada uno' end;
+                             else 'ok: la importación nueva quedó puesta: el mismo cargo por Plaid y por el banco queda marcado «posible duplicado» de su gemelo, diga lo que diga cada uno, y siempre de alguno' end;
   -- LA PRUEBA, con una cuenta de prueba que no existe (se crea y se deshace
   -- al momento, con todo lo que entra en ella: no queda nada):
   --   · una carga del banco (CSV) con un peaje y un seguro del mismo monto
@@ -742,7 +768,10 @@ begin
   --     sincronización el peaje: cada uno tiene que quedar marcado de SU
   --     gemelo;
   --   · otra carga del mismo CSV con otro cargo del mismo monto al día
-  --     siguiente de uno que ya estaba: no se marca, y la carga lo avisa.
+  --     siguiente de uno que ya estaba: no se marca, y la carga lo avisa;
+  --   · el CSV trae un servicio de video; Plaid trae primero una compra de
+  --     otra tienda del mismo monto (queda marcada del video: es el único)
+  --     y después el video: tiene que quedar marcado él también.
   select x into v_cta from unnest(array['1096', '1095', '1094']) x
    where not exists (select 1 from public.cuentas c where c.codigo = x)
      and not exists (select 1 from public.archivos_banco a where a.cuenta = x or a.ultimos4 = x)
@@ -758,17 +787,24 @@ begin
                 'filas', jsonb_build_array(
                   jsonb_build_object('fecha', v_d, 'monto', '-25.17', 'descripcion', 'ZZ PRUEBA ARREGLO PEAJE 0417'),
                   jsonb_build_object('fecha', v_d, 'monto', '-25.17', 'descripcion', 'ZZ PRUEBA ARREGLO SEGURO MASCOTA'),
-                  jsonb_build_object('fecha', v_d + 4, 'monto', '-40.03', 'descripcion', 'ZZ PRUEBA ARREGLO UNA TIENDA'))));
+                  jsonb_build_object('fecha', v_d + 4, 'monto', '-40.03', 'descripcion', 'ZZ PRUEBA ARREGLO UNA TIENDA'),
+                  jsonb_build_object('fecha', v_d + 8, 'monto', '-15.49', 'descripcion', 'ZZ PRUEBA ARREGLO PANTALLIN 866'))));
       perform public.fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', v_cta, 'nombre', 'ZZ prueba del arreglo C-F35 (2)',
                 'filas', jsonb_build_array(
                   jsonb_build_object('id', 'zz-arreglo-cf35-seguro', 'fecha', v_d + 1, 'plaid_monto', '25.17', 'descripcion', 'Seguro Mascota'))));
       perform public.fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', v_cta, 'nombre', 'ZZ prueba del arreglo C-F35 (3)',
                 'filas', jsonb_build_array(
                   jsonb_build_object('id', 'zz-arreglo-cf35-peaje', 'fecha', v_d, 'plaid_monto', '25.17', 'descripcion', 'Peaje 0417'))));
+      perform public.fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', v_cta, 'nombre', 'ZZ prueba del arreglo C-F35 (5)',
+                'filas', jsonb_build_array(
+                  jsonb_build_object('id', 'zz-arreglo-cf35-tienda', 'fecha', v_d + 10, 'plaid_monto', '15.49', 'descripcion', 'Ferreteria Sur'))));
+      perform public.fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', v_cta, 'nombre', 'ZZ prueba del arreglo C-F35 (6)',
+                'filas', jsonb_build_array(
+                  jsonb_build_object('id', 'zz-arreglo-cf35-video', 'fecha', v_d + 8, 'plaid_monto', '15.49', 'descripcion', 'Pantallin'))));
       v_r := public.fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', v_cta, 'nombre', 'ZZ prueba del arreglo C-F35 (4)',
                 'filas', jsonb_build_array(
                   jsonb_build_object('fecha', v_d + 5, 'monto', '-40.03', 'descripcion', 'ZZ PRUEBA ARREGLO OTRA TIENDA'))));
-      select format('seguro=%s peaje=%s tienda=%s aviso=%s',
+      select format('seguro=%s peaje=%s tienda=%s aviso=%s otra=%s video=%s',
                     (select coalesce(o.descripcion, 'sin marca') from public.movimientos_banco p
                        left join public.movimientos_banco o on o.id = p.posible_duplicado_de
                       where p.cuenta = v_cta and p.id_externo = 'zz-arreglo-cf35-seguro'),
@@ -777,7 +813,13 @@ begin
                       where p.cuenta = v_cta and p.id_externo = 'zz-arreglo-cf35-peaje'),
                     (select case when p.posible_duplicado_de is null then 'sin marca' else 'marcada' end from public.movimientos_banco p
                       where p.cuenta = v_cta and p.descripcion = 'ZZ PRUEBA ARREGLO OTRA TIENDA'),
-                    coalesce((select bool_or(a #>> '{}' like '%ZZ PRUEBA ARREGLO OTRA TIENDA%') from jsonb_array_elements(v_r->'avisos') a), false))
+                    coalesce((select bool_or(a #>> '{}' like '%ZZ PRUEBA ARREGLO OTRA TIENDA%') from jsonb_array_elements(v_r->'avisos') a), false),
+                    (select coalesce(o.descripcion, 'sin marca') from public.movimientos_banco p
+                       left join public.movimientos_banco o on o.id = p.posible_duplicado_de
+                      where p.cuenta = v_cta and p.id_externo = 'zz-arreglo-cf35-tienda'),
+                    (select coalesce(o.descripcion, 'sin marca') from public.movimientos_banco p
+                       left join public.movimientos_banco o on o.id = p.posible_duplicado_de
+                      where p.cuenta = v_cta and p.id_externo = 'zz-arreglo-cf35-video'))
         into v_res;
       raise exception using errcode = 'MXT35';
     exception
@@ -790,7 +832,8 @@ begin
         v_err := sqlstate || ': ' || left(sqlerrm, 300);
     end;
     if v_err is not null or v_res is distinct from
-         'seguro=ZZ PRUEBA ARREGLO SEGURO MASCOTA peaje=ZZ PRUEBA ARREGLO PEAJE 0417 tienda=sin marca aviso=t'
+         'seguro=ZZ PRUEBA ARREGLO SEGURO MASCOTA peaje=ZZ PRUEBA ARREGLO PEAJE 0417 tienda=sin marca aviso=t '
+         'otra=ZZ PRUEBA ARREGLO PANTALLIN 866 video=ZZ PRUEBA ARREGLO PANTALLIN 866'
        or exists (select 1 from public.cuentas c where c.codigo = v_cta)
        or exists (select 1 from public.movimientos_banco m where m.cuenta = v_cta)
        or exists (select 1 from public.archivos_banco a where a.cuenta = v_cta) then
@@ -798,7 +841,7 @@ begin
         message = format('El arreglo C-F35 NO se aplicó, no se tocó nada: la prueba no salió como se espera (%s). Avisa.',
                          coalesce(v_err, v_res, 'no salió nada'));
     end if;
-    v_filas := v_filas || 'ok: probado con una cuenta de prueba que se deshizo al momento: el seguro y el peaje del mismo monto quedaron marcados cada uno de su gemelo, y dos compras del mismo monto de un mismo CSV entraron las dos, con su aviso. No quedó nada'::text;
+    v_filas := v_filas || 'ok: probado con una cuenta de prueba que se deshizo al momento: el seguro y el peaje del mismo monto quedaron marcados cada uno de su gemelo; el cargo que llegó por Plaid después de una compra de otra tienda del mismo monto quedó marcado también; y dos compras del mismo monto de un mismo CSV entraron las dos, con su aviso. No quedó nada'::text;
   else
     v_filas := v_filas || 'ok: no hay una cuenta libre para la prueba (1096, 1095 o 1094); la importación nueva se comprobó en la función'::text;
   end if;
@@ -857,7 +900,7 @@ begin
                 'quedaron como estaban (¿alguien usaba la app en ese momento?). Vuelve a pegarlo en un minuto; si se repite, avisa.';
   end if;
   v_filas := v_filas || 'ok: nada de lo guardado cambió: los movimientos del banco y sus marcas, las cargas, los asientos y los préstamos siguen como estaban'::text;
-  v_filas := v_filas || 'ok: lo que ya entró no se vuelve a marcar (ya quedó marcado al entrar). Para ver los pares de Plaid y del banco que hay hoy, corre la consulta docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql (solo lee)'::text;
+  v_filas := v_filas || 'ok: lo que ya entró no se vuelve a marcar (el banco de antes ya lo marcaba de alguno al entrar). Para ver los pares de Plaid y del banco que hay hoy, y si alguno cuenta dos veces, corre la consulta docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql (solo lee)'::text;
   v_filas := v_filas || case when v_ya then 'ok: listo, ya estaba todo puesto. Si no tocaste «Casar otra vez» en Contabilidad → Bandeja después de pegarlo la primera vez, tócalo una vez'
                              else 'ok: listo. Ahora, en Contabilidad → Bandeja, toca «Casar otra vez» una vez (lo pendiente se vuelve a proponer con la marca nueva; lo que se propone no cambia)' end;
   perform set_config('mx_cf35.filas', array_to_string(v_filas, chr(10)), true);
