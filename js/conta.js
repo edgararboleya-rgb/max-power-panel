@@ -572,7 +572,9 @@
     // no contesta) no hay nada que atender de ella; sin señal, el error es de la página entera, como siempre.
     // (P2, 14-dic) el código del teléfono, fresco: si la rutina de la cuadrilla lo pidió en esta misma pintada, ya lo está (antes se
     // pedía otra vez, y al entrar a Contabilidad salía /auth/v1/user dos veces seguidas)
-    if (!(S.mfa && S.mfaEl >= t0)) olvidarMfa();
+    // (revisión) solo se suelta lo guardado: la lectura que ya va en camino no se tira, se espera. Tirarla (olvidarMfa) dejaba sin
+    // código a quien la esperaba: Resumen → Bandeja → Resumen deprisa y la rutina de la Bandeja no registraba lo que entra solo
+    if (!(S.mfa && S.mfaEl >= t0)) S.mfa = null;
     S.plaid = null;
     const sinEso = e => { if (esFalloDeRed(e)) throw e; return []; };
     const demasP = Promise.all([
@@ -2212,7 +2214,8 @@
   // sesión pasa a aal2 y, desde entonces, entrar a la app pide el código.
   // «Conectar un banco» (Plaid) solo con el código activo y pasado.
   // ============================================================
-  const mfaActivo = () => !!(S.mfa && !S.mfa.error && S.mfa.verificados.length && S.mfa.nivel === "aal2");
+  // (`m`: una lectura concreta; sin ella, la guardada)
+  const mfaActivo = (m = S.mfa) => !!(m && !m.error && m.verificados.length && m.nivel === "aal2");
   // (P2, 14-dic) dos lecturas a la vez comparten la que está en camino (antes, cada una pedía /auth/v1/user por su lado: al entrar
   // a una página que no es el Resumen ni la Bandeja, la de la página y la de la rutina de la cuadrilla). `S.mfaEl`: cuándo salió la
   // lectura que se guardó
@@ -2238,7 +2241,8 @@
     p.then(() => { if (S.mfaVuelo === p) S.mfaVuelo = null; }, () => { if (S.mfaVuelo === p) S.mfaVuelo = null; });
     return p;
   }
-  // lo que se sabía del código del teléfono deja de valer: la próxima vez se lee otra vez (y la lectura en camino no lo pisa)
+  // lo que se sabía del código del teléfono deja de valer: la próxima vez se lee otra vez (y la lectura en camino no lo pisa). Solo al
+  // activar o quitar el código: quien quiera una lectura fresca suelta S.mfa y deja la que va en camino (otros la esperan)
   const olvidarMfa = () => { S.mfa = null; S.mfaVuelo = null; };
   function mfaHTML(m) {
     if (!m) return "";
@@ -4309,9 +4313,9 @@
     x.promesa = (async () => {
       const t = { registrados: [], ia: [], cobradas: { marcadas: [], hitos: [] } };
       try {
-        await leerMfa();
         // registrar toca el libro: pide el código del teléfono, como el «Así es» (sin él lo hace la tarea de la base)
-        if (!mfaActivo()) { x.sinCodigo = true; return null; }
+        // (revisión) se decide con lo que devolvió SU lectura, como antes de compartirla: no con S.mfa, que otra pantalla pudo soltar
+        if (!mfaActivo(await leerMfa())) { x.sinCodigo = true; return null; }
         x.sinCodigo = false;
         for (let i = 0; i < BN_SOLO_RONDAS; i++) {
           const r = await DB._rpc("fn_bandeja_solo", { p: { corrio: "pantalla" } });
@@ -5962,9 +5966,9 @@
     x.promesa = (async () => {
       const t = { registrados: [], altas: [], esperan: 0, preguntan: 0, dijoNo: 0, encendido: true, ia: [] };
       try {
-        await leerMfa();
         // registrar toca el libro: pide el código del teléfono, como el «Así es» (sin él lo hace la tarea de madrugada de la base)
-        if (!mfaActivo()) { x.sinCodigo = true; return null; }
+        // (revisión) con lo que devolvió SU lectura, como en la rutina de la Bandeja
+        if (!mfaActivo(await leerMfa())) { x.sinCodigo = true; return null; }
         x.sinCodigo = false;
         let sigue = null;
         for (let i = 0; i < SOLO_RONDAS; i++) {

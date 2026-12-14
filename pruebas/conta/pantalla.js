@@ -6203,6 +6203,9 @@ async function escenaLote1(b, errs) {
   // un «Así es» de la recomendación; vuelve cuando la base contestó (la pantalla no deja contestar otra con una en camino)
   const contestar = async k => { const c = await fila(q, ID[k]); await c.locator('[data-bn-asi]').click(); await q.waitForFunction(() => !window.MXP_CONTA._estado.ocupado, null, { timeout: 8000 }); };
   const rojo = async () => (await q.locator('#conta-raiz .ct-rojo').count()) + (/La base no contestó bien/.test(await plano('#conta-raiz')) ? 1 : 0);
+  // (revisión) las rutas de una escena se quitan con ellas quietas: un pedido que todavía esperaba en una y contestara ya quitada se
+  // contestaría dos veces («Route is already handled», y la corrida se cae). `esperan()`: cuántos esperan en ellas ahora
+  const quitarRutas = async esperan => { for (let i = 0, quietas = 0; i < 200 && quietas < 4; i++) { await q.waitForTimeout(50); quietas = esperan() > 0 ? 0 : quietas + 1; } await q.unrouteAll({ behavior: 'wait' }); };
   // la lista de la Bandeja (v_banco_bandeja) puede tardar lo que diga `lento`; y cuántas van a la vez
   let lento = 0, enVuelo = 0, maxVuelo = 0;
   await q.route(/\/rest\/v1\/v_banco_bandeja\?/, async r => { enVuelo += 1; maxVuelo = Math.max(maxVuelo, enVuelo); if (lento) await new Promise(listo => setTimeout(listo, lento)); enVuelo -= 1; return r.fallback(); });
@@ -6316,12 +6319,35 @@ async function escenaLote1(b, errs) {
     await q.waitForFunction(() => !window.MXP_CONTA._estado.ocupado, null, { timeout: 8000 });
     await pintado(q); await q.waitForTimeout(200);
     const enRespuesta = maxLect;
-    await q.unroute(/supabase\.co\/rest\/v1\//);
+    await quitarRutas(() => lect);
     ok('(14-dic, P4) COMO MUCHO CUATRO LECTURAS DE CONTABILIDAD A LA VEZ (cada una tarda aquí 0.6 s): al abrir el Resumen y la Bandeja, y con la relectura de detrás; las demás esperan su turno (antes, el Resumen pedía una docena de golpe) y la página sale igual',
       enResumen === 4 && enBandeja <= 4 && enBandeja >= 3 && enRespuesta <= 4 && (await rojo()) === 0 && (await q.locator('#ct-bj-lista .ct-mov').count()) === F19.bandeja.length - 2, JSON.stringify({ enResumen, enBandeja, enRespuesta }));
     ok('…y LO QUE ESCRIBE NO HACE COLA: con cuatro lecturas en camino (la cola llena), el «Así es» siguiente sale a la base en el momento',
       lectAntes === 4 && !!hacer && hacer.lect === 4 && hacer.t - tToque < 300, JSON.stringify({ lectAntes, hacer: hacer && { ms: hacer.t - tToque, lect: hacer.lect } }));
   }
+
+  // ---- 6. (P2, revisión) EL CÓDIGO DEL TELÉFONO, COMPARTIDO, NO DEJA SIN CORRER LA RUTINA DE LA BANDEJA ----
+  // Resumen → Bandeja → Resumen deprisa (300 ms entre toques), con la sesión (/auth/v1/user) tardando 1.5 s y «entra solo» pendiente.
+  // La Bandeja espera la lectura del código que lanzó el primer Resumen; el segundo Resumen no puede tirarla: si la tirara, la rutina
+  // vería «sin código» y no registraría nada (fn_bandeja_solo no saldría y la franja diría «espera a que entres con el código»)
+  {
+    const auth = []; let esperaAuth = 0;
+    await q.route(/\/auth\/v1\/user$/, async r => { auth.push(Date.now()); esperaAuth += 1; await new Promise(listo => setTimeout(listo, 1500)); esperaAuth -= 1; return r.fallback(); });
+    await reinicio();
+    n0 = llamadas.length; auth.length = 0;
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.jr.solo.el = Date.now(); s.bn.solo.el = 0; s.bn.solo.sinCodigo = false; });
+    await q.evaluate(() => { void window.MXP_CONTA.ir('resumen'); }); await q.waitForTimeout(300);
+    await q.evaluate(() => { void window.MXP_CONTA.ir('bandeja'); }); await q.waitForTimeout(300);
+    await q.evaluate(() => { void window.MXP_CONTA.ir('resumen'); });
+    await q.waitForFunction(() => { const s = window.MXP_CONTA._estado; return !s.bn.solo.promesa && s.bn.solo.el > 0; }, null, { timeout: 15000 });
+    await pintado(q); await q.waitForTimeout(200);
+    const r6 = await q.evaluate(() => { const s = window.MXP_CONTA._estado; return { pagina: s.pagina, sinCodigo: s.bn.solo.sinCodigo, codigo: !!(s.mfa && !s.mfa.error && s.mfa.verificados.length && s.mfa.nivel === 'aal2') }; });
+    await quitarRutas(() => esperaAuth);
+    ok('(14-dic, P2, revisión) RESUMEN → BANDEJA → RESUMEN DEPRISA CON LA SESIÓN LENTA: la Bandeja comparte la lectura del código del teléfono que lanzó el primer Resumen y el segundo Resumen no la tira, así que «entra solo» corre UNA vez con el código (fn_bandeja_solo sale, sin «espera a que entres con el código») y la portada queda con el código activo',
+      cuantas(n0, 'fn_bandeja_solo') === 1 && r6.sinCodigo === false && r6.codigo && r6.pagina === 'resumen' && (await rojo()) === 0,
+      JSON.stringify({ solo: cuantas(n0, 'fn_bandeja_solo'), sesion: auth.length, ...r6 }));
+  }
+
   await cx.close();
   b19Reset();
 }
