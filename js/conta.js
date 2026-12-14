@@ -174,8 +174,9 @@
     // sesión y la frase a medio escribir; la rutina que registra sola (cuándo se llamó, la llamada en curso, si faltó el código, su
     // error); lo de la IA (c8) que se está cerrando o no se pudo cerrar; qué listas de la franja están desplegadas; si se ven todos
     // los grupos y cuál está abierto
-    bn: { instalado: null, datos: null, err: null, nuevos: new Set(), mas: new Set(), dim: new Map(), frases: new Map(),
-      solo: { el: 0, promesa: null, sinCodigo: false, err: null }, ia: { cerrando: new Set(), mal: new Set(), hechas: new Set() }, abiertas: {}, verGrupos: false, grupoAbierto: null,
+    // (C-F3) quiza: con la Bandeja nueva caída (err), los pendientes que pueden ser de un prestamista ({id: true}; null: no se supo)
+    bn: { instalado: null, datos: null, err: null, quiza: null, nuevos: new Set(), mas: new Set(), dim: new Map(), frases: new Map(),
+      solo: { el: 0, promesa: null, sinCodigo: false, err: null, errCob: null }, ia: { cerrando: new Set(), mal: new Set(), hechas: new Set() }, abiertas: {}, verGrupos: false, grupoAbierto: null,
       // (segunda vuelta) la respuesta que se perdió por el camino (no se sabe si se guardó: se comprueba al releer) y lo último visto de «Registrado solo»
       duda: null, vistoSolos: undefined,
       // (tercera vuelta) las recomendaciones que faltan se piden por partes (toque: algo cambió mientras llegaba una; esa parte se pide otra
@@ -196,7 +197,7 @@
     cadena: null, iaSola: { parada: false, memo: null },
     // Estados financieros: qué estado (sub), qué período, la bajada cuenta → asiento,
     // el método del flujo, la caché de v_cortes (con el día en que se leyó) y la serie contra el doble pintado
-    est: { sub: "resultados", periodo: null, cuenta: null, asiento: null, metodo: "directo", cortes: null, cortesDia: null, todos: false, avisoHoy: false, serie: 0 },
+    est: { sub: "resultados", periodo: null, cuenta: null, asiento: null, metodo: "directo", cortes: null, cortesDia: null, trims: null, conTrim: false, todos: false, avisoHoy: false, avisoTrim: null, serie: 0 },
     // (c18) las cuentas y los reportes en inglés: si la capa está (null: no se sabe; false: no), lo que leyó fn_fiscal_leer, en qué idioma
     // salen los nombres de los estados (y si lo eligió Edgar en esta sesión), el año del paquete y el último paquete armado
     fis: { instalado: null, datos: null, idioma: "es", elegido: false, anio: null, paquete: null },
@@ -245,7 +246,7 @@
     // el período de los resultados, la vista de la caja (saldo | mov), el año de las ventas (nulo: el de hoy), las tarjetas que se están releyendo, si «Personalizar» está
     // abierto, los tooltips y las cruces de lo dibujado, y lo de quien mira (Privacidad y las tarjetas que esconde: nulo = lo que diga
     // su navegador; se pone al tocarlo, por si el navegador no deja guardar)
-    tab: { d: null, serie: 0, periodo: "mes", cajaVista: "saldo", ventasAnio: null, leyendo: new Set(), personalizar: false, tips: [], cruz: {}, priv: null, ocultas: null, pintado: null, sinNomina: false }
+    tab: { d: null, serie: 0, periodo: "mes", cajaVista: "saldo", ventasAnio: null, leyendo: new Set(), personalizar: false, tips: [], cruz: {}, priv: null, ocultas: null, pintado: null, sinNomina: false, sinCobertura: false, salud: null, cadena: null, cadenaErr: null }
   };
   // Las páginas, en el orden del menú. TITULOS va en el membrete de la app y en el lateral; PESTANAS, corto, en las pestañas del teléfono
   // (fase 8) «Cierre del mes» va después de los estados: es lo último del mes, con lo de arriba ya hecho
@@ -505,8 +506,25 @@
     await jornalSolo("pantalla");
     if (S.pagina !== "resumen" || mia !== S.tab.serie) return;
     // (tablero, c16) el tablero (c16) se pide a la vez que lo de siempre; sin c16 en la base (404), la portada de siempre con su aviso
-    const tableroP = leerTablero(tbPedido()).then(d => ({ d }), err => ({ err }));
+    // ((9-dic, C-F22) en dos mitades a la vez: tbLeerPortada)
+    const tableroP = tbLeerPortada(tbPedido()).then(d => ({ d }), err => ({ err }));
     let lista, suaves, mes = null, stripeCtl = [], iaCtl = [], ronda = [], jornal = null, tb = null, reciboTarde = null;
+    // (9-dic, C-F22) LO DEMÁS, A LA VEZ. Las conexiones (frescas: la portada es donde se mira si algo pide atención), el control de los
+    // cobros en línea (p1; sin Stripe, nada), el de la IA contable (c8), la ronda de cada mañana (c9) y la mano de obra (c10) no dependen
+    // del control del banco ni unas de otras: se piden juntas mientras el banco se controla. Antes iban en fila, una detrás de otra
+    // (siete viajes a la base después del banco). Nada se pinta hasta que el control del banco pasa, igual que antes; sin una capa (o si
+    // no contesta) no hay nada que atender de ella; sin señal, el error es de la página entera, como siempre.
+    S.mfa = null; S.plaid = null;
+    const sinEso = e => { if (esFalloDeRed(e)) throw e; return []; };
+    const demasP = Promise.all([
+      leerMfa(), leerPlaid(),
+      leerStripe(true).then(() => S.stripe ? DB._leer("v_stripe_control?select=*&order=orden.asc").catch(sinEso) : []),
+      DB._leer("v_contador_control?select=*&order=orden.asc").catch(sinEso),
+      DB._leer("v_ronda_ultima?select=*&order=periodo.asc,orden.asc").catch(sinEso),
+      leerJornalResumen()
+    ]);
+    // (si el banco falla antes, su error es el que se pinta: el de estas lecturas no queda suelto)
+    demasP.catch(() => {});
     try {
       lista = await leerSaldos();
       const vistas = Object.keys(PAGINA_VISTA);
@@ -520,17 +538,8 @@
       if (duro.length) throw errorControl("El control del banco no cuadra", duro);
       suaves = mal.filter(m => !duro.includes(m) && m !== reciboTarde);
       if (!lista.length) throw errorControl("La base no devolvió ninguna cuenta de banco ni tarjeta", [{ vista: "v_banco_saldos", filas: 0, esperadas: "1 o más", detalle: "La empresa tiene Chase y las dos Amex. Si la vista no las trae, algo está mal (¿la sesión no es la del dueño?)." }]);
-      // las conexiones, frescas: la portada es donde se mira si algo pide atención
-      S.mfa = null; await leerMfa();
-      S.plaid = null; await leerPlaid();
-      await leerStripe(true);
-      if (S.stripe) stripeCtl = await DB._leer("v_stripe_control?select=*&order=orden.asc").catch(e => { if (esFalloDeRed(e)) throw e; return []; });
-      // el control de la IA contable (c8); sin c8 (o si no contesta) no hay nada que atender de ella
-      iaCtl = await DB._leer("v_contador_control?select=*&order=orden.asc").catch(e => { if (esFalloDeRed(e)) throw e; return []; });
-      // la ronda de cada mañana (c9): sus rojos van a «Qué atender»; sin c9 (o si no contesta) no hay nada que atender de ella
-      ronda = await DB._leer("v_ronda_ultima?select=*&order=periodo.asc,orden.asc").catch(e => { if (esFalloDeRed(e)) throw e; return []; });
-      // (fase 9) los pagos de mano de obra que esperan reparto y los rojos del jornal y del margen (c10; sin c10, nada)
-      jornal = await leerJornalResumen();
+      // (lo demás ya viene de camino: las conexiones, los controles de Stripe y de la IA, la ronda y la mano de obra)
+      [, , stripeCtl, iaCtl, ronda, jornal] = await demasP;
       tb = await tableroP;
       if (tb.err && esFalloDeRed(tb.err)) throw tb.err;
       // (tablero, c16) sin el tablero, «Este mes» de siempre (con el tablero, la tarjeta de resultados dice eso y más)
@@ -546,8 +555,10 @@
     const atender = atenderDeHoy({ vis, viejo, bandejaRoja, suaves, stripeCtl, iaCtl, ronda, jornal });
     // (cuarta vuelta: cuántos son lo dice la Bandeja si su rutina ya los miró; si todavía no —se abre antes el Resumen—, el control
     // del banco, que los nombra uno por uno en su detalle. Antes decía «un cargo» con tres esperando)
-    if (reciboTarde) { const n = ((S.bn.datos && S.bn.datos.recibos) || []).length || (String(reciboTarde.detalle || "").match(/el cargo [0-9a-f]{8}-[0-9a-f]{4}-/g) || []).length; atender.unshift({ txt: `Llegó el recibo de ${n > 1 ? `${n} cargos que ya estaban registrados` : "un cargo que ya estaba registrado"}: ese gasto está dos veces en el libro hasta que digas si es su recibo o es otra compra. Está arriba, en la Bandeja.`, ir: "bandeja" }); }
+    if (reciboTarde) { const n = ((S.bn.datos && S.bn.datos.recibos) || []).length || (String(reciboTarde.detalle || "").match(/el cargo [0-9a-f]{8}-[0-9a-f]{4}-/g) || []).length; atender.unshift({ txt: `Llegó el recibo de ${n > 1 ? `${n} cargos que ya estaban registrados` : "un cargo que ya estaba registrado"}: ese gasto está dos veces en el libro hasta que digas si es su recibo o es otra compra. Está arriba, en la Bandeja.`, ir: "bandeja", rojo: true, clave: "ctl-recibo" }); }
     const sub = `${plural(vis.length, "cuenta", "cuentas")} · ${pend ? `<b>${plural(pend, "movimiento espera", "movimientos esperan")}</b> en la bandeja` : "la bandeja está al día"} · hoy, ${fechaLarga(hoyMiami())}`;
+    // (9-dic, C-D7) la marca del libro: con qué se pinta (y se vuelve a pintar si llega una tarjeta después, o tras «Revisar ahora»)
+    S.tab.salud = { ronda, atender }; S.tab.cadenaErr = null;
     // (tablero, c16) EL TABLERO: lo que llegó de fn_tablero; lo que no alcanzó el tope por reloj se pide otra vez, solo eso
     if (tb.d) {
       S.tab.d = null; S.tab.leyendo = new Set();
@@ -584,8 +595,9 @@
     const avisoTb = faltaC16(tb.err) ? `<p class="ct-tb-falta" id="ct-tb-falta">${ICO_TB.ajustes}<span>Para ver el tablero con gráficas, pega <span class="ct-num">docs/conta/c16-tablero.sql</span></span></p>`
       : tb.err.codigo === "42501" ? `<p class="ct-tb-falta mal" id="ct-tb-falta">${ICO_TB.alerta}<span>${esc(tb.err.message)}</span></p>`
       : `<p class="ct-tb-falta mal" id="ct-tb-falta">${ICO_TB.alerta}<span>El tablero con gráficas no contestó (${esc(tb.err.message || "sin texto")}): aquí va lo de siempre.</span> <button type="button" class="ct-tb-ir" id="ct-tb-otra">Reintentar</button></p>`;
-    main().innerHTML = cabPagina("Resumen", sub) + avisoTb + fichas + atenderHTML(atender, false);
+    main().innerHTML = cabPagina("Resumen", sub) + saludHTML() + avisoTb + fichas + atenderHTML(atender, false);
     main().querySelectorAll("[data-ir]").forEach(b => b.addEventListener("click", () => ir(b.dataset.ir, b.dataset.irSub ? { sub: b.dataset.irSub } : {})));
+    wireSalud();
     const otra = $("ct-tb-otra"); if (otra) otra.addEventListener("click", pintarResumen);
   }
   // «Qué atender» (lo de hoy, la misma lista con o sin el tablero): cada alarma con el botón a su página
@@ -593,7 +605,7 @@
     const atender = [];
     for (const c of vis) if (c.alarma && c.alarma_texto) atender.push({ txt: `${c.cuenta_nombre}: ${c.alarma_texto}`, ir: "bancos" });
     if (bandejaRoja) atender.push({ txt: `${plural(vis.filter(c => (diasDesde(c.pendiente_mas_viejo) || 0) > 30).length, "cuenta tiene", "cuentas tienen")} movimientos de más de 30 días en la bandeja (el más viejo del ${fechaLarga(viejo)}).`, ir: "bandeja" });
-    for (const m of suaves) atender.push({ txt: `El control del banco no cuadra en ${m.vista}: ${PESTANAS[PAGINA_VISTA[m.vista]]} se pone en rojo hasta que cuadre.`, det: m.detalle, ir: PAGINA_VISTA[m.vista] });
+    for (const m of suaves) atender.push({ txt: `El control del banco no cuadra en ${m.vista}: ${PESTANAS[PAGINA_VISTA[m.vista]]} se pone en rojo hasta que cuadre.`, det: m.detalle, ir: PAGINA_VISTA[m.vista], rojo: true, clave: `ctl-banco-${m.vista}` });
     if (!mfaActivo()) atender.push({ txt: S.mfa && S.mfa.verificados.length ? "El código del teléfono está activo pero esta sesión entró sin él: sal y vuelve a entrar con el código para conectar bancos y mover cobros." : "El código del teléfono (segundo paso para entrar) no está activo: sin él no se conecta ningún banco ni se tocan los cobros en línea.", ir: "conexiones" });
     for (const c of S.plaid || []) {
       // (en llano: el código del banco —ITEM_LOGIN_REQUIRED y así— está en Conexiones, no en la portada)
@@ -602,22 +614,113 @@
     }
     for (const f of stripeCtl) {
       if (f.nivel === "alarma" && f.ok === false) atender.push({ txt: ALARMA_STRIPE[f.orden] || String(f.control || "").replace(/^stripe: /, ""), det: f.detalle, ir: "cobros" });
-      else if (f.nivel === "cuadre" && f.ok !== true) atender.push({ txt: `Los cobros en línea no cuadran (${String(f.control || "").replace(/^stripe: /, "")}): la página lo explica y no pinta hasta que cuadre.`, det: f.detalle, ir: "cobros" });
+      else if (f.nivel === "cuadre" && f.ok !== true) atender.push({ txt: `Los cobros en línea no cuadran (${String(f.control || "").replace(/^stripe: /, "")}): la página lo explica y no pinta hasta que cuadre.`, det: f.detalle, ir: "cobros", rojo: true, clave: `ctl-stripe-${f.orden}` });
     }
     for (const f of Array.isArray(iaCtl) ? iaCtl : []) {
       const a = ALARMA_IA[f.orden];
       if (f.nivel === "alarma" && f.ok === false) atender.push({ txt: a ? a[0] : String(f.control || "").replace(/^ia: /, ""), det: f.detalle, ir: a ? a[1] : "bandeja" });
       // (7b) una obra propuesta que se cerró después: la Bandeja sigue pintando la IA y la propuesta dice qué hacer
       else if (f.nivel === "cuadre" && f.ok !== true && CUADRES_IA_A_LA_VISTA.includes(Number(f.orden))) atender.push({ txt: `${plural(nOk(f.filas) || 1, "propuesta de la IA trae una obra que ya no está activa", "propuestas de la IA traen una obra que ya no está activa")}: en la Bandeja, elige otra obra al aprobarla o di «No es eso».`, det: f.detalle, ir: "bandeja" });
-      else if (f.nivel === "cuadre" && f.ok !== true) atender.push({ txt: `La IA contable no cuadra (${String(f.control || "").replace(/^(ia|vista): /, "")}): la Bandeja no pinta sus propuestas hasta que cuadre.`, det: f.detalle, ir: "bandeja" });
+      else if (f.nivel === "cuadre" && f.ok !== true) atender.push({ txt: `La IA contable no cuadra (${String(f.control || "").replace(/^(ia|vista): /, "")}): la Bandeja no pinta sus propuestas hasta que cuadre.`, det: f.detalle, ir: "bandeja", rojo: true, clave: `ctl-ia-${f.orden}` });
     }
     // (fase 8) lo que la ronda de la mañana dejó en rojo: lo que detiene el cierre primero; tres a la vista y el resto en Cierre del mes
-    const rojosRonda = rojosDeRonda(ronda);
-    for (const f of rojosRonda.slice(0, 3)) atender.push({ txt: `${rondaDe(f.fecha)}${f.periodo ? ` · ${nombrePer(f.periodo)}` : ""}: ${controlTxt(f.control)}${f.nivel === "detiene" ? " (detiene el cierre)" : ""}.`, det: f.detalle, ir: "cierre", sub: "cierre" });
-    if (rojosRonda.length > 3) atender.push({ txt: `…y ${plural(rojosRonda.length - 3, "rojo más", "rojos más")} de la ronda: la lista entera está en Cierre del mes.`, ir: "cierre", sub: "cierre" });
+    // ((9-dic, C-D7) los controles del propio libro —cadena, numeración, guardas y permisos: «libro: …»— van los primeros y siempre a la
+    // vista, con su marca: son los que ponen en rojo la marca de arriba)
+    const rojosTodos = rojosDeRonda(ronda), rojosRonda = rojosTodos.filter(esDeLaMarca).concat(rojosTodos.filter(f => !esDeLaMarca(f)));
+    const aLaVista = Math.max(3, rojosRonda.filter(esDeLaMarca).length);
+    for (const f of rojosRonda.slice(0, aLaVista)) atender.push({ txt: `${rondaDe(f.fecha)}${f.periodo ? ` · ${nombrePer(f.periodo)}` : ""}: ${controlTxt(f.control)}${f.nivel === "detiene" ? " (detiene el cierre)" : ""}.`, det: f.detalle, ir: "cierre", sub: "cierre", ...(esDelLibro(f) ? { rojo: true, clave: `ctl-libro-${f.orden}` } : esRevisionRota(f) ? { rojo: true, clave: `ctl-revision-${f.orden}` } : {}) });
+    if (rojosRonda.length > aLaVista) atender.push({ txt: `…y ${plural(rojosRonda.length - aLaVista, "rojo más", "rojos más")} de la ronda: la lista entera está en Cierre del mes.`, ir: "cierre", sub: "cierre" });
     // (fase 9) la mano de obra: los pagos que esperan su reparto por horas y los rojos de sus controles
     for (const a of atenderJornal(jornal)) atender.push(a);
     return atender;
+  }
+  // ---------- (9-dic, C-D7) LA MARCA DEL LIBRO: sano y revisado hoy, en rojo, o sin revisar hoy ----------
+  // Siempre arriba de la portada (con el tablero y sin él; no se esconde con «Personalizar»), con su palabra y su icono además del
+  // color. De dónde sale, sin pedirle nada nuevo a la base:
+  //  · LOS CONTROLES DEL LIBRO (fn_verificar_cadena de c2: la cadena, la numeración, las guardas y los permisos) los corre la ronda de
+  //    cada mañana (c9, 6:45; 7:45 en verano) y los guarda: son sus filas «libro: …» de v_ronda_ultima, que la portada ya lee para «Qué
+  //    atender». De ahí salen el verde o el rojo del libro y CUÁNDO SE MIRÓ. (Correrlos al abrir la portada costaría 0.4 s con un año
+  //    de libro: C-F22.)
+  //  · LOS DE LA PORTADA, los que esta página comprueba al abrirse: el control del banco, el recibo que llegó tarde (un gasto dos
+  //    veces en el libro), los cuadres de Stripe y de la IA, y el cuadre con el libro de las tarjetas del tablero que lo traen (el
+  //    embudo, por cobrar, por pagar y la caja). Cada uno lleva «rojo» en su aviso de «Qué atender».
+  // «LIBRO SANO» (verde): la ronda de HOY encontró los controles del libro en verde y nada de la portada está en rojo; dice a qué
+  // hora se miró. «EN ROJO»: algo de eso no cuadra; su botón lleva a lo que está en rojo (su aviso en «Qué atender», con el botón a su
+  // página, o su tarjeta). «SIN REVISAR HOY» (ámbar): nada en rojo, pero la ronda de hoy no ha corrido (antes de las 6:45, o pg_cron
+  // apagado): dice cuándo fue la última y ofrece «Revisar ahora», que corre los controles del libro en el momento (vale para hoy).
+  // Lo que pide atención sin ser un control roto (movimientos viejos en la Bandeja, el código del teléfono, lo que detiene el cierre)
+  // no pone la marca en rojo: sigue en «Qué atender».
+  const esDelLibro = f => /^libro:/i.test(String((f && f.control) || ""));
+  // ((9-dic, la revisión) si la revisión del período FALLÓ ENTERA, la ronda no trae sus filas «libro: …» sino una sola, «revisión:
+  // <período>», en rojo (fn_ronda de c9): nadie miró el libro, y eso también pone la marca en rojo. «Revisar ahora» no la quita: solo
+  // corre los controles del libro, no la revisión del período)
+  const esRevisionRota = f => /^revisi[oó]n:/i.test(String((f && f.control) || "")) && f.ok === false;
+  const esDeLaMarca = f => esDelLibro(f) || esRevisionRota(f);
+  const saludHora = iso => { try { return new Intl.DateTimeFormat("es", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(new Date(iso)); } catch { return ""; } };
+  const saludDia = iso => { try { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso)); } catch { return ""; } };
+  const TB_CUADRAN = ["cobros", "por_cobrar", "por_pagar", "caja"];
+  function saludDeHoy() {
+    const s = S.tab.salud || {}, filas = Array.isArray(s.ronda) ? s.ronda : [], u = filas[0] || null, hoy = hoyMiami();
+    const delLibro = filas.filter(esDelLibro);
+    // («Revisar ahora» de hoy manda sobre una ronda anterior a él)
+    const viva = S.tab.cadena && S.tab.cadena.dia === hoy ? S.tab.cadena : null;
+    const usaViva = !!viva && (!delLibro.length || !(Date.parse(u.corrida_el) > Date.parse(viva.cuando)));
+    const revisadoHoy = usaViva || (delLibro.length > 0 && String(u.fecha || "").slice(0, 10) === hoy);
+    const cuando = usaViva ? viva.cuando : delLibro.length ? u.corrida_el : null;
+    const rojos = [];
+    for (const a of s.atender || []) if (a.rojo && !(usaViva && String(a.clave || "").startsWith("ctl-libro-"))) rojos.push({ atn: a.clave });
+    if (usaViva) for (const c of viva.rojos) rojos.push({ pagina: "cierre", control: c });
+    const d = S.tab.d;
+    if (d) for (const k of TB_CUADRAN) if (d[k] && d[k].ok === true && d[k].cuadre && d[k].cuadre.ok === false && !tbOcultas().has(k)) rojos.push({ tb: k });
+    return { estado: rojos.length ? "rojo" : revisadoHoy ? "sano" : "pend", rojos, cuando };
+  }
+  function saludHTML() {
+    const x = saludDeHoy(), n = x.rojos.length;
+    const cuando = !x.cuando ? "" : saludDia(x.cuando) === hoyMiami() ? `hoy a las ${saludHora(x.cuando)}` : `el ${fecha(saludDia(x.cuando))} a las ${saludHora(x.cuando)}`;
+    const [ico, palabra, det] = x.estado === "sano" ? ["ok", "Libro sano", `Revisado ${cuando}: los controles del libro y los de esta página están en verde.`]
+      : x.estado === "rojo" ? ["alerta", "En rojo", `${n === 1 ? "Un control no cuadra" : `${n} controles no cuadran`}${cuando ? ` (el libro se revisó ${cuando})` : ""}.`]
+      : ["nada", "Sin revisar hoy", `${cuando ? `La última revisión del libro fue ${cuando}.` : "La base todavía no ha corrido su revisión del libro de cada mañana."} Lo que esta página comprueba está en verde.`];
+    const boton = x.estado === "rojo" ? `<button type="button" class="accion secundaria chica" id="ct-salud-ir">Ver qué está en rojo<span aria-hidden="true"> ›</span></button>`
+      : x.estado === "pend" ? `<button type="button" class="accion secundaria chica" id="ct-salud-revisar">Revisar ahora</button>` : "";
+    return `<div class="ct-salud ${x.estado}" id="ct-salud" role="status" data-salud="${x.estado}">${ICO_TB[ico]}<p class="ct-salud-txt"><b class="ct-salud-palabra">${palabra}</b> <span>${esc(det)}</span>${S.tab.cadenaErr ? ` <span class="ct-salud-err">${esc(S.tab.cadenaErr)}</span>` : ""}</p>${boton}</div>`;
+  }
+  function wireSalud() {
+    const v = $("ct-salud-ir"); if (v) v.addEventListener("click", saludIr);
+    const r = $("ct-salud-revisar"); if (r) r.addEventListener("click", saludRevisar);
+  }
+  function saludRepintar() {
+    const viejo = $("ct-salud"); if (!viejo || !S.tab.salud) return;
+    const t = document.createElement("div"); t.innerHTML = saludHTML();
+    viejo.replaceWith(t.firstElementChild);
+    wireSalud();
+  }
+  // a lo que está en rojo: su aviso en «Qué atender» (con el botón a su página), su tarjeta, o Cierre del mes (un control del libro)
+  function saludIr() {
+    const r = saludDeHoy().rojos[0]; if (!r) return;
+    if (r.pagina) return ir(r.pagina, { sub: "cierre" });
+    const el = (r.tb ? document.querySelector(`#ct-tb .ct-tb[data-tb="${r.tb}"]`) : [...document.querySelectorAll("#ct-atender .ct-atn")].find(li => li.dataset.atn === r.atn)) || $("ct-atender");
+    if (!el) return;
+    document.querySelectorAll(".ct-salud-aqui").forEach(n => n.classList.remove("ct-salud-aqui"));
+    el.classList.add("ct-salud-aqui");
+    const quieto = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ block: "center", behavior: quieto ? "auto" : "smooth" });
+    const b = el.querySelector("button"); if (b) b.focus({ preventScroll: true });
+  }
+  // «Revisar ahora»: los controles del libro (fn_verificar_cadena, c2), en el momento; lo que digan vale para hoy
+  async function saludRevisar() {
+    const b = $("ct-salud-revisar"), mia = S.tab.serie;
+    if (b) { if (b.disabled) return; b.disabled = true; b.textContent = "Revisando…"; }
+    S.tab.cadenaErr = null;
+    try {
+      const filas = await DB._rpc("fn_verificar_cadena", {});
+      if (!Array.isArray(filas) || !filas.length) throw new Error("La base no devolvió los controles del libro.");
+      S.tab.cadena = { dia: hoyMiami(), cuando: new Date().toISOString(), n: filas.length, rojos: filas.filter(f => f.ok !== true).map(f => String(f.control || "")) };
+    } catch (err) {
+      S.tab.cadenaErr = esFalloDeRed(err) || !navigator.onLine ? "Sin señal: no se pudo revisar ahora." : `No se pudo revisar ahora: ${err.message || "la base no contestó"}.`;
+    }
+    if (mia !== S.tab.serie || S.pagina !== "resumen") return;
+    saludRepintar();
+    const n = $("ct-salud-revisar") || $("ct-salud-ir"); if (n) n.focus({ preventScroll: true });
   }
   // (11c) «Qué atender» de la nómina: lo que la base pone en la tarjeta (nomina.atender), con sus palabras y su apartado
   const atenderNominaTb = n => n && n.ok === true ? (n.atender || []).filter(a => a && a.texto && a.ir && PESTANAS[a.ir.pagina])
@@ -648,7 +751,17 @@
   // ============================================================
   // EL TABLERO (c16): la portada «como la de QuickBooks», con
   // gráficas, datos, números y enlaces de interés. Todo sale de fn_tablero
-  // (docs/conta/c16-tablero.sql, marca 2026111303): una llamada con una clave
+  // (docs/conta/c16-tablero.sql).
+  // (9-dic-2026, con el c16 de la marca 2026120901; docs/conta/fases/tablero-c16.md)
+  //  · C-D8: LAS SEMANAS DE GASTOS QUE CUBRE EL DINERO, una franja debajo de las
+  //    acciones rápidas con la frase de la base y su porqué plegado
+  //    (tbCoberturaHTML; la tarjeta «cobertura» de la base, que no va en la
+  //    rejilla ni en «Personalizar»). Con un c16 anterior no sale.
+  //  · C-D7: LA MARCA DEL LIBRO, la primera de la portada (saludHTML, arriba,
+  //    junto a «Qué atender»: también sale sin el tablero).
+  //  · C-F22: al abrir, el tablero se pide en DOS MITADES A LA VEZ
+  //    (tbLeerPortada) y lo demás de la portada ya no va en fila.
+  // (13-nov, marca 2026111303) Una llamada con una clave
   // por tarjeta, cada una con sus cifras YA CALCULADAS por la base (totales,
   // porcentajes, diferencias, las series de cada gráfica, los tramos de
   // antigüedad, lo que queda por revisar); lo que no alcanzó el tope por reloj
@@ -802,6 +915,10 @@
   // (11c) la marca de c16 desde la que la base trae la tarjeta de la nómina; con una de antes, la nómina no se pide (la base no la conoce)
   const TB_NOMINA_DESDE = 2026111401;
   const tbSinNomina = () => !!S.tab.sinNomina || (!!S.tab.d && S.tab.d.version != null && Number(S.tab.d.version) < TB_NOMINA_DESDE);
+  // (9-dic, C-D8) la marca de c16 desde la que la base dice cuántas semanas de gastos cubre el dinero que hay («cobertura»); con una de
+  // antes no se pide (la base no la conoce) y su franja no sale
+  const TB_COBERTURA_DESDE = 2026120901;
+  const tbSinCobertura = () => !!S.tab.sinCobertura || (!!S.tab.d && S.tab.d.version != null && Number(S.tab.d.version) < TB_COBERTURA_DESDE);
   const TAPADO = "$•••";
   // lo que recuerda el navegador de quien mira (si no hay almacenamiento, lo de esta visita)
   const tbLeer = (k, def) => { try { const v = localStorage.getItem(k); return v == null ? def : v; } catch { return def; } };
@@ -844,9 +961,10 @@
     const p = {};
     const vis = tbVisibles();
     // ((11c) la de la nómina, aunque esté escondida: lo que pide algo de ella va en «Qué atender»; con el c16 de antes, nunca: no la conoce)
-    const sinNom = tbSinNomina();
-    const base = solo || (vis.length === TB_ORDEN.length ? null : ["acciones", ...vis, ...(vis.includes("nomina") ? [] : ["nomina"])]);
-    const pedidas = base && sinNom ? base.filter(k => k !== "nomina") : base;
+    // ((9-dic, C-D8) y la de las semanas que cubre el dinero, que no es de la rejilla: va en su franja, arriba)
+    const sinNom = tbSinNomina(), sinCob = tbSinCobertura();
+    const base = solo || (vis.length === TB_ORDEN.length ? null : ["acciones", ...vis, ...(vis.includes("nomina") ? [] : ["nomina"]), "cobertura"]);
+    const pedidas = base ? base.filter(k => !(sinNom && k === "nomina") && !(sinCob && k === "cobertura")) : base;
     if (pedidas) p.tarjetas = pedidas;
     if (S.tab.periodo !== "mes" && (!pedidas || pedidas.includes("resultados"))) p.resultados = { periodo: S.tab.periodo };
     if (S.tab.ventasAnio != null && (!pedidas || pedidas.includes("ventas"))) p.ventas = { anio: S.tab.ventasAnio };
@@ -859,25 +977,52 @@
     try { d = await DB._rpc("fn_tablero", { p }); }
     catch (err) {
       // (11c) la base con el c16 de antes no conoce la tarjeta de la nómina (22023): se pide otra vez sin ella, y ya no se pide
-      if (String(err.codigo || "") === "22023" && Array.isArray(p && p.tarjetas) && p.tarjetas.includes("nomina") && /nomina/.test(String(err.message || ""))) {
-        S.tab.sinNomina = true;
-        const q = { ...p, tarjetas: p.tarjetas.filter(k => k !== "nomina") };
+      // ((9-dic, C-D8) ni la de las semanas, con uno de antes del 9-dic. La base las nombra antes de «Las que hay: …», que es su lista)
+      const dice = String(err.message || "").split("Las que hay")[0];
+      const fuera = ["nomina", "cobertura"].filter(k => Array.isArray(p && p.tarjetas) && p.tarjetas.includes(k) && dice.includes(k));
+      if (String(err.codigo || "") === "22023" && fuera.length) {
+        if (fuera.includes("nomina")) S.tab.sinNomina = true;
+        if (fuera.includes("cobertura")) S.tab.sinCobertura = true;
+        const q = { ...p, tarjetas: p.tarjetas.filter(k => !fuera.includes(k)) };
         d = await DB._rpc("fn_tablero", { p: q });
       } else throw err;
     }
     if (!d || typeof d !== "object" || d.ok !== true) { const e = new Error("El tablero no devolvió lo que se esperaba (sin «ok»)."); e.codigo = "TABLERO"; throw e; }
     return d;
   }
+  // (9-dic, C-F22) AL ABRIR LA PORTADA, EL TABLERO SE PIDE EN DOS MITADES A LA VEZ. La base tarda lo mismo en cada tarjeta, pero las
+  // dos llamadas corren al mismo tiempo: con un año de libro (pruebas/conta/c16-volumen.sh), 0.33 s en vez de 0.6 s, y cada mitad tiene
+  // para ella sola el tope por reloj de la base. No cambia nada de lo que se enseña: pedir unas tarjetas sueltas da lo mismo que esas
+  // tarjetas en el tablero entero (lo comprueba f16-capturar.js). LAS MITADES no repiten lo que la base lee una vez por llamada: la A
+  // lleva todo lo que usa las partidas por cobrar y por pagar (el embudo, las facturas, las dos antigüedades, la caja, los préstamos)
+  // y lo que sale del libro por fechas (resultados, gastos, ventas); la B, lo demás (las acciones, los bancos, las conexiones, Stripe,
+  // el use tax, las obras, la nómina y las semanas que cubre el dinero). Con «Personalizar», cada mitad pide lo suyo de lo que se ve; si
+  // una se queda vacía, va una sola llamada. Volver a pedir unas tarjetas (lo que siguió, otro período, «Reintentar») es una llamada.
+  const TB_MITAD_A = ["cobros", "facturas", "por_cobrar", "por_pagar", "caja", "prestamos", "resultados", "gastos", "ventas"];
+  function tbPartir(p) {
+    const todas = Array.isArray(p.tarjetas) ? p.tarjetas : ["acciones", ...TB_ORDEN.filter(k => !(k === "nomina" && tbSinNomina())), ...(tbSinCobertura() ? [] : ["cobertura"])];
+    const a = todas.filter(k => TB_MITAD_A.includes(k)), b = todas.filter(k => !TB_MITAD_A.includes(k));
+    if (!a.length || !b.length) return [p];
+    const de = ks => ({ tarjetas: ks, ...(p.resultados && ks.includes("resultados") ? { resultados: p.resultados } : {}), ...(p.ventas && ks.includes("ventas") ? { ventas: p.ventas } : {}) });
+    return [de(a), de(b)];
+  }
+  async function tbLeerPortada(p) {
+    const partes = tbPartir(p);
+    if (partes.length === 1) return leerTablero(p);
+    const [x, y] = await Promise.all(partes.map(q => leerTablero(q)));
+    // (lo de las dos, junto: sus tarjetas y lo que siguió en cada una; el día, la marca, el libro y las capas son los mismos)
+    return { ...x, ...y, tarjetas: [...(x.tarjetas || []), ...(y.tarjetas || [])], sigue: [...(Array.isArray(x.sigue) ? x.sigue : []), ...(Array.isArray(y.sigue) ? y.sigue : [])] };
+  }
   // lo que llega se junta con lo que ya había (una tarjeta pedida otra vez reemplaza a la de antes)
   function tbJuntar(d) {
     const viejo = S.tab.d || {};
     const nuevo = { ...viejo, ok: true, hoy: d.hoy, generado_el: d.generado_el, version: d.version, libro: d.libro || viejo.libro, capas: d.capas || viejo.capas };
-    for (const k of ["acciones", ...TB_ORDEN]) if (d[k] !== undefined) nuevo[k] = d[k];
+    for (const k of ["acciones", ...TB_ORDEN, "cobertura"]) if (d[k] !== undefined) nuevo[k] = d[k];
     // (11c) con el c16 de antes, la tarjeta de la nómina dice qué pegar (no hay ninguna cifra que enseñar)
     if (d.version != null && Number(d.version) < TB_NOMINA_DESDE && d.nomina === undefined)
       nuevo.nomina = { ok: false, tarjeta: "nomina", falta: "c16 del 14-nov", motivo: "Para ver aquí la nómina, vuelve a pegar docs/conta/c16-tablero.sql (el del 14-nov): el que tiene la base todavía no la trae." };
     S.tab.d = nuevo;
-    return Array.isArray(d.sigue) ? d.sigue.filter(k => k === "acciones" || TB_TITULO[k]) : [];
+    return Array.isArray(d.sigue) ? d.sigue.filter(k => k === "acciones" || k === "cobertura" || TB_TITULO[k]) : [];
   }
 
   // ---------- la página ----------
@@ -889,8 +1034,10 @@
       `<button type="button" class="accion secundaria ct-tb-btn" id="ct-tb-personalizar" aria-expanded="${S.tab.personalizar ? "true" : "false"}" aria-controls="ct-tb-pers-caja">${ICO_TB.ajustes}Personalizar</button>
        <button type="button" class="accion secundaria ct-tb-btn" id="ct-tb-privado" aria-pressed="${priv ? "true" : "false"}">${priv ? ICO_TB.ojoNo : ICO_TB.ojo}${priv ? "Montos tapados" : "Privacidad"}</button>`) +
       `<div id="ct-tb" class="ct-tb-raiz${priv ? " privado" : ""}">
+        ${saludHTML()}
         <div id="ct-tb-pers-caja">${S.tab.personalizar ? tbPersonalizarHTML() : ""}</div>
         <div id="ct-tb-acc-caja">${tbAccionesHTML(S.tab.d.acciones)}</div>
+        <div id="ct-tb-cob-caja">${tbCoberturaHTML(S.tab.d.cobertura)}</div>
         ${atenderHTML(atender, priv)}
         <div class="ct-tb-vistazo"><h2 class="ct-tb-h">El negocio de un vistazo</h2>
         <p class="ct-tb-libro" id="ct-tb-libro">${tx((S.tab.d.libro && S.tab.d.libro.texto) || "")}</p></div>
@@ -899,6 +1046,7 @@
       </div>`;
     const raizTb = $("ct-tb");
     wireAtender(main());
+    wireSalud();
     $("ct-tb-privado").addEventListener("click", () => tbPonerPrivado(!tbPrivado(), sub, atender));
     $("ct-tb-personalizar").addEventListener("click", () => { S.tab.personalizar = !S.tab.personalizar; tbPintarPersonalizar(); });
     wireTipsTb(raizTb);
@@ -923,7 +1071,7 @@
   function atenderHTML(atender, priv) {
     const t = s => esc(priv ? tapar(s) : s);
     return `<section class="ct-card ct-atender${atender.length ? "" : " ok"}" id="ct-atender"><h2>Qué atender</h2>
-        ${atender.length ? `<ul class="ct-atn-lista">${atender.map(a => `<li class="ct-atn"${a.clave ? ` data-atn="${esc(a.clave)}"` : ""}><div class="ct-atn-txt">${t(a.txt)}${a.det ? `<small>${t(a.det)}</small>` : ""}</div><button type="button" class="accion secundaria chica" data-ir="${a.ir}"${a.sub ? ` data-ir-sub="${esc(a.sub)}"` : ""}>${esc(PESTANAS[a.ir])}</button></li>`).join("")}</ul>`
+        ${atender.length ? `<ul class="ct-atn-lista">${atender.map(a => `<li class="ct-atn${a.rojo ? " rojo" : ""}"${a.clave ? ` data-atn="${esc(a.clave)}"` : ""}><div class="ct-atn-txt">${t(a.txt)}${a.det ? `<small>${t(a.det)}</small>` : ""}</div><button type="button" class="accion secundaria chica" data-ir="${a.ir}"${a.sub ? ` data-ir-sub="${esc(a.sub)}"` : ""}>${esc(PESTANAS[a.ir])}</button></li>`).join("")}</ul>`
           : `<p class="ct-nota">Nada urgente: lo que espera en la bandeja no pasa de 30 días, las cuentas no tienen alarmas y las conexiones están bien.</p>`}
       </section>`;
   }
@@ -932,6 +1080,10 @@
   function tbRepintar(k) {
     const raizTb = $("ct-tb"); if (!raizTb) return;
     if (k === "acciones") { const c = $("ct-tb-acc-caja"); if (c) { c.innerHTML = tbAccionesHTML(S.tab.d.acciones); wireTb(c); } return; }
+    // ((9-dic, C-D8) las semanas que cubre el dinero: su franja)
+    if (k === "cobertura") { const c = $("ct-tb-cob-caja"); if (c) { c.innerHTML = tbCoberturaHTML(S.tab.d.cobertura); wireTb(c); } return; }
+    // ((9-dic, C-D7) una tarjeta que cuadra con el libro llegó después: la marca de arriba se pone al día con ella)
+    if (TB_CUADRAN.includes(k)) saludRepintar();
     // ((11c) lo de la nómina en «Qué atender» viene en su tarjeta: se pone al día con ella, aunque esté escondida)
     if (k === "nomina") tbAtenderNomina();
     const viejo = raizTb.querySelector(`.ct-tb[data-tb="${k}"]`); if (!viejo) return;
@@ -958,7 +1110,7 @@
     if (otra) return tbReleer(sigue, intento + 1);
   }
   function tbMarcarLeyendo(k, si) {
-    const el = k === "acciones" ? $("ct-tb-acc-caja") : document.querySelector(`#ct-tb .ct-tb[data-tb="${k}"]`);
+    const el = k === "acciones" ? $("ct-tb-acc-caja") : k === "cobertura" ? $("ct-tb-cob") : document.querySelector(`#ct-tb .ct-tb[data-tb="${k}"]`);
     if (!el) return;
     el.setAttribute("aria-busy", si ? "true" : "false");
     el.classList.toggle("leyendo", !!si);
@@ -1006,6 +1158,7 @@
     S.tab.tips = []; S.tab.cruz = {};
     r.innerHTML = tbVisibles().map(k => tbTarjetaHTML(k)).join("");
     wireTb(r); tbDibujar(r);
+    saludRepintar();
     // la que se vuelve a ver y no se había pedido: se pide ahora
     const faltan = tbVisibles().filter(k => !S.tab.d[k]);
     if (faltan.length) tbReleer(faltan);
@@ -1057,6 +1210,36 @@
     if (a.ok !== true) return `<nav class="ct-tb-acc" aria-label="Acciones rápidas"><span class="ct-tb-acc-t">Acciones rápidas</span>${S.tab.leyendo.has("acciones") ? `<span class="ct-tb-nota">Leyendo…</span>` : `<span class="ct-tb-nota">${tx(a.motivo || "No se pudieron leer.")}</span> <button type="button" class="ct-tb-ir" data-tb-reintentar="acciones">Reintentar</button>`}</nav>`;
     return `<nav class="ct-tb-acc" aria-label="Acciones rápidas"><span class="ct-tb-acc-t">Acciones rápidas</span>
       <div class="ct-tb-acc-lista">${(a.lista || []).map((x, i) => `<button type="button" class="ct-tb-chip${x.alarma ? " alarma" : ""}" data-tb-acc="${esc(x.clave)}"${x.disponible === false ? " disabled" : irAttr(x.ir)} title="${tx(x.detalle || "")}" aria-describedby="ct-tb-acc-d${i}">${ICO_ACC[x.clave] || ""}<span>${esc(x.texto)}</span>${nOk(x.n) ? `<b class="ct-tb-n${x.alarma ? " alarma" : ""}">${esc(x.n)}</b>` : ""}</button><span class="ct-tb-sr" id="ct-tb-acc-d${i}">${x.alarma ? "Pide atención: " : ""}${tx(x.detalle || "")}${x.falta ? ` (falta ${esc(x.falta)} en la base)` : ""}</span>`).join("")}</div></nav>`;
+  }
+
+  // ---------- (9-dic, C-D8) cuántas semanas de gastos cubre el dinero que hay: una frase, con su porqué al tocarla ----------
+  // Todo lo dice la base (fn_tablero_cobertura, la tarjeta «cobertura» de fn_tablero): la frase («Con lo que tienes hoy en el banco
+  // cubres unas 5 semanas de gastos.», o por qué todavía no hay número), el porqué con sus cifras, lo que hay que saber y lo que
+  // salió cada semana. Aquí no se divide ni se promedia nada. Con Privacidad, los montos del porqué van tapados (las semanas no son
+  // un monto). Con el c16 de antes del 9-dic la base no la trae y la franja no sale.
+  function tbCoberturaHTML(c) {
+    if (!c) return "";
+    const leyendo = S.tab.leyendo.has("cobertura");
+    const caja = (cuerpo, clase) => `<section class="ct-card ct-tb-cob${clase ? " " + clase : ""}${leyendo ? " leyendo" : ""}" id="ct-tb-cob" aria-label="Cuántas semanas de gastos cubre el dinero que tienes" aria-busy="${leyendo ? "true" : "false"}">${cuerpo}</section>`;
+    if (c.ok !== true) {
+      if (leyendo) return caja(`<p class="ct-tb-nota">Leyendo cuántas semanas de gastos cubre lo que tienes…</p>`);
+      return caja(`<p class="ct-tb-nota">${c.sigue ? "La base no alcanzó a leer a tiempo cuántas semanas de gastos cubre lo que tienes." : tx(c.motivo || "No se pudo leer cuántas semanas de gastos cubre lo que tienes.")}</p><button type="button" class="ct-tb-ir" data-tb-reintentar="cobertura">Reintentar</button>`, "sin");
+    }
+    // ((9-dic, la revisión) con el libro atrasado la base NO da un número («sin_al_dia») y lo dice en la frase; y si hay número pero
+    // algo de esas semanas falta en el libro, su «aviso» va aquí, A LA VISTA debajo de la frase —no dentro de «¿Por qué?»—, con el
+    // botón a la Bandeja si lo que falta está allí)
+    const hay = c.estado === "ok", g = c.gasto || {}, ad = c.al_dia || {};
+    const aviso = c.aviso ? `<p class="ct-tb-cob-av">${ICO_TB.alerta}<span>${tx(c.aviso)}</span></p>` : "";
+    const aBandeja = ad.ir && (c.aviso || c.estado === "sin_al_dia") ? `<div class="ct-tb-cob-ir">${irBtn(ad.ir, "Abrir la Bandeja")}</div>` : "";
+    const serie = (hay || c.estado === "sin_al_dia") && Array.isArray(g.serie) && g.serie.length ? tablaTb(["Semana", "Salió en costos y gastos"], g.serie.map(w => ({ celdas: [tx(w.etiqueta), tm(w.monto)] })), { id: "cobertura", titulo: "Ver semana por semana", mas: `<p class="ct-tb-nota">Promedio: <b class="ct-num">${tm(g.por_semana)}</b> por semana.</p>` }) : "";
+    return caja(`<p class="ct-tb-cob-txt">${hay ? ICO_TB.ok : ICO_TB.nada}<span>${tx(c.texto || "")}</span></p>
+      ${aviso}${aBandeja}
+      ${c.porque ? `<details class="ct-tb-cob-pq"><summary>¿Por qué?</summary>
+        <p>${tx(c.porque)}</p>
+        ${(Array.isArray(c.notas) ? c.notas : []).map(n => `<p class="ct-tb-nota">${tx(n)}</p>`).join("")}
+        ${serie}
+        ${irBtn(c.ir, "Ver el flujo de caja")}
+      </details>` : ""}`, hay ? "" : "sin");
   }
 
   // ---------- una tarjeta: su marco, su cuerpo y su enlace ----------
@@ -2566,7 +2749,7 @@
         ${ayudaHTML(`<p class="ct-nota">Stripe junta los cobros, descuenta sus comisiones y deposita el neto en Chase. Cada depósito deja dos asientos (sale de Stripe, llega a Chase) y casa solo con el movimiento «STRIPE» que trae Plaid.</p>`)}
         ${payouts.length ? `<div class="ct-lista">${payouts.map(x => payoutHTML(x, mfa)).join("")}</div>` : `<p class="ct-vacio">Todavía no hay depósitos de Stripe.</p>`}
       </section>
-      <p class="ct-nota ct-cobros-pie">La casilla «pagada» y QuickBooks los sigues llevando tú durante el paralelo: esta pantalla no los toca.</p>`;
+      <p class="ct-nota ct-cobros-pie">${cobrosPie()}</p>`;
     wireCobros();
   }
 
@@ -3158,7 +3341,7 @@
         ${jr ? "" : `${m._esStripe ? `<p class="ct-aviso warn ct-aviso-dep">Depósito de Stripe: casa solo con su depósito en «Cobros en línea» (cuando Stripe mande su detalle${(m._stripe || []).length ? ", o con «Es el depósito…» aquí abajo" : ""}). No lo clasifiques ni lo registres aquí: el dinero entraría dos veces. Si es de antes de instalar los cobros en línea, sácalo allí con «Ya está en el libro» y vuelve aquí.</p>` : ""}
         ${m._stripeFuera ? `<p class="ct-aviso ct-aviso-dep">Depósito de Stripe de fuera de la app (${esc(m._stripeFuera.fuera_motivo || "ya está en el libro")}): regístralo aquí como siempre.</p>` : ""}
         ${m.posible_duplicado_de ? `<p class="ct-aviso warn">Se parece al del ${fecha(m.duplicado_fecha)} «${esc(m.duplicado_descripcion)}»${m.duplicado_origen && !bn ? ` (entró por ${esc(m.duplicado_origen)})` : ""}.</p>` : ""}
-        ${chq ? "" : !(bn && bn.sabe) ? iaBloqueHTML(m) : iaMira(m) ? bnSinIAHTML(m, bn) : ""}
+        ${chq ? "" : bnCaidaPrest(m) ? (iaMira(m) ? bnCaidaPrestHTML(m) : "") : !(bn && bn.sabe) ? iaBloqueHTML(m) : iaMira(m) ? bnSinIAHTML(m, bn) : ""}
         <div class="ct-acciones">${nomBotonHTML(m)}${(m._stripe || []).map(q => `<button type="button" class="accion" data-stripe-po="${esc(q.po)}">Es el depósito de Stripe del ${fechaLarga(q.llegada)}: casarlo</button>`).join("")}${ops.map((o, i) => bn ? bnBotonBancoHTML(o, i, bn) : `<button type="button" class="accion${i || (m._stripe || []).length ? " secundaria" : ""}" data-op="${i}">${esc(o.texto)}</button>`).join("")}
           ${m._esStripe ? "" : `<button type="button" class="accion secundaria ct-otra" data-otra>Otra cosa…</button>`}</div>
         <div class="ct-form" hidden></div>
@@ -3275,9 +3458,10 @@
     // (quinta vuelta) en la tarjeta nueva, de un dinero que la app sabe de quién es (`sabe`: un prestamista, o Edgar) no se ofrece
     // clasificarlo a una cuenta ni pasarlo entre cuentas por la puerta de antes (entraba de un toque, sin el freno de la Bandeja: la
     // cuota de un préstamo, entera a «Intereses»): eso se contesta en la lista de arriba, que frena y pide el porqué
-    const tb = bnDe(m), sabe = !!(tb && tb.sabe);
+    // (C-F3) y con la Bandeja nueva caída, tampoco en el pendiente que puede ser de un prestamista
+    const tb = bnDe(m), caida = bnCaidaPrest(m), sabe = !!(tb && tb.sabe) || caida;
     f.hidden = false;
-    f.innerHTML = `<div class="ct-otra-menu"><p class="ct-form-t">¿Qué es este movimiento?</p>${sabe ? `<p class="ct-nota" data-bn-otra-sabe>«Un gasto o un costo» y «Dinero entre cuentas propias» no salen aquí: ${tb.sabe === "edgar" ? "el banco dice que este dinero lo mandaste tú" : tb.linea ? (num(m.monto) < 0 ? "el banco dice que este dinero va a tu línea de crédito" : "el banco dice que este dinero viene de tu línea de crédito") : num(m.monto) < 0 ? "el banco dice que este dinero va a un prestamista" : "el banco dice que este dinero lo deposita un prestamista"}. Si de verdad es eso, elígelo arriba, en la lista: ahí te pregunto por qué.</p>` : ""}<div class="ct-acciones">
+    f.innerHTML = `<div class="ct-otra-menu"><p class="ct-form-t">¿Qué es este movimiento?</p>${caida ? `<p class="ct-nota" data-bn-otra-sabe>«Un gasto o un costo» y «Dinero entre cuentas propias» no salen aquí: este movimiento puede ser de un prestamista. Se contesta en su tarjeta de la Bandeja, que ahora no cargó: vuelve a abrir la Bandeja en un rato.</p>` : sabe ? `<p class="ct-nota" data-bn-otra-sabe>«Un gasto o un costo» y «Dinero entre cuentas propias» no salen aquí: ${tb.sabe === "edgar" ? "el banco dice que este dinero lo mandaste tú" : tb.linea ? (num(m.monto) < 0 ? "el banco dice que este dinero va a tu línea de crédito" : "el banco dice que este dinero viene de tu línea de crédito") : num(m.monto) < 0 ? "el banco dice que este dinero va a un prestamista" : "el banco dice que este dinero lo deposita un prestamista"}. Si de verdad es eso, elígelo arriba, en la lista: ahí te pregunto por qué.</p>` : ""}<div class="ct-acciones">
       ${sabe ? "" : `<button type="button" class="accion secundaria" data-que="clasificar">Un gasto o un costo: clasificarlo a una cuenta</button>
       <button type="button" class="accion secundaria" data-que="transferencia">Dinero entre cuentas propias</button>`}
       <button type="button" class="accion secundaria" data-que="partida">Una partida en tránsito del 30-sep</button>
@@ -3290,7 +3474,7 @@
   const grupoCuenta = t => ({ activo: "Activo", pasivo: "Pasivo", capital: "Capital", ingreso: "Ingresos", costo: "Costo de obra", gasto: "Gastos", otro_ingreso: "Otros ingresos", otro_gasto: "Otros gastos" })[t] || t;
   async function formaOtra(card, m, que) {
     // (quinta vuelta: por si el botón llegara a pintarse) lo de un prestamista, o de Edgar, no se clasifica ni se traspasa por aquí
-    if ((que === "clasificar" || que === "transferencia") && (bnDe(m) || {}).sabe) return;
+    if ((que === "clasificar" || que === "transferencia") && ((bnDe(m) || {}).sabe || bnCaidaPrest(m))) return;
     if (que === "clasificar") {
       const orden = ["costo", "gasto", "otro_gasto", "activo", "pasivo", "capital", "otro_ingreso", "ingreso"];
       const grupos = orden.map(t => {
@@ -3571,7 +3755,7 @@
       const lec = bnLec();
       const r = await DB._rpc("fn_bandeja_leer", { p: {} });
       if (!r || typeof r !== "object" || !r.version || !r.tarjetas || typeof r.tarjetas !== "object") { S.bn.instalado = false; S.bn.datos = null; S.bn.err = null; return null; }
-      S.bn.instalado = true; S.bn.datos = r; S.bn.err = null;
+      S.bn.instalado = true; S.bn.datos = r; S.bn.err = null; S.bn.quiza = null;
       S.bn.lec.puesta = Math.max(S.bn.lec.puesta, lec); S.bn.mirando.de.clear();
       // (lo que venga de una parte pedida antes de esta lectura ya no vale: se pide otra vez)
       S.bn.partes.toque += 1;
@@ -3581,9 +3765,20 @@
       S.bn.datos = null;
       if (faltaC10(err)) { S.bn.instalado = false; S.bn.err = null; return null; }
       S.bn.err = err;
+      // (C-F3) LA BANDEJA NUEVA NO CARGÓ y las tarjetas salen como antes, con «Según la IA · ✓ Así es», «Según yo» y «Otra cosa… →
+      // clasificarlo»: la cuota de un préstamo podía entrar por ahí entera como un gasto. La base ya lo frena en la puerta de la IA
+      // (c8 pregunta a c17: MX008), pero el botón no se ofrece: se pregunta, con una llamada ligera, qué pendientes pueden ser de un
+      // prestamista (de más, nunca de menos). Si tampoco contesta, las tarjetas salen como antes y frena la base
+      try { const z = await DB._rpc("fn_bandeja_prestamista_quiza", { p_ids: null }); S.bn.quiza = z && typeof z === "object" ? z : null; }
+      catch (_) { S.bn.quiza = null; }
       return null;
     }
   }
+  // (C-F3) con la Bandeja nueva caída, ¿este pendiente puede ser de un prestamista?
+  const bnCaidaPrest = m => !!(S.bn.err && S.bn.quiza && m && S.bn.quiza[m.movimiento_id]);
+  const bnCaidaPrestHTML = m => `<p class="ct-nota ct-bn-sin-ia" data-bn-caida-prest>${num(m.monto) < 0
+      ? "Este cargo puede ser la cuota de un préstamo o el pago de una línea de crédito (una parte baja la deuda y otra son intereses): aquí no salen ni la propuesta de la IA ni «Según yo», que lo registrarían entero como un gasto."
+      : "Este depósito puede ser dinero de un prestamista (una deuda, no un ingreso ni algo tuyo): aquí no salen ni la propuesta de la IA ni «Según yo»."} Se contesta en su tarjeta de la Bandeja, que ahora no cargó: vuelve a abrir la Bandeja en un rato.</p>`;
   // ---------- LA BANDEJA LLENA (tercera vuelta): leer por partes y poner al día sin releer ni repintar todo ----------
   // La base recomienda POR RELOJ (cada llamada contesta mucho antes del corte de la API) y devuelve en «faltan» los movimientos que no
   // le dio tiempo a pensar, con su tarjeta «pensando». La pantalla pinta lo que hay y pide el resto por partes ({ids}); cada parte se
@@ -3925,6 +4120,38 @@
     bnCerrarIA(S.bn.datos.ia_abiertas);
     bnCerrarIA(S.bn.datos.ia_caducar, "caducar");
   }
+  // (C-P3 paquete B, 9-dic) EL PIE DE «COBROS EN LÍNEA». Hasta el 9-dic decía que la casilla «pagada» la llevaba Edgar durante el
+  // paralelo: era verdad mientras la marcaba QuickBooks. Desde la Bandeja de la marca 2026120901 la marca la app cuando el libro cobra la
+  // factura entera (también por un pago en línea: la rutina de fn_bandeja_solo). Con una Bandeja anterior, o sin ella, el pie de antes
+  const BN_COBRADAS_DESDE = 2026120901, BN_COBRADAS_VER = 30;
+  function cobrosPie() {
+    // (segunda revisión del 9-dic) el texto nuevo SOLO si se leyó la Bandeja y su marca es la del 9-dic o posterior. Sin versión leída
+    // (se abrió «Cobros en línea» antes que la Bandeja, o su lectura falló) no se sabe si la base marca sola: el pie de antes, que
+    // no promete nada (antes caía al texto nuevo aunque la base tuviera una Bandeja anterior)
+    const v = S.bn && S.bn.datos ? Number(S.bn.datos.version) : null;
+    if (!(v >= BN_COBRADAS_DESDE))
+      return "La casilla «pagada» y QuickBooks los sigues llevando tú durante el paralelo: esta pantalla no los toca.";
+    // (revisión del 9-dic) dicho como es: al abrir la Bandeja hace falta el código del teléfono (sin él la rutina no corre); la tarea
+    // de la base lo hace dos veces al día aunque «entra solo» esté apagado; y lo que marca queda apuntado en la Bandeja
+    return "Cuando un pago en línea deja una factura sin saldo, la app la marca cobrada en su obra ella sola —con «Cobrado» y su hito—: al abrir la Bandeja con tu código del teléfono, y dos veces al día aunque no la abras. Queda apuntado en la Bandeja, en «Lo que la app marcó sola en tus obras». Si el pago se devuelve, desmárcala tú en la obra. Lo de QuickBooks, mientras lo uses, lo sigues llevando tú.";
+  }
+  // (revisión del 9-dic) EL RASTRO de lo que la rutina marcó (bandeja_config.solo_ultimo → cobradas: lo escribe fn_bandeja_cobradas,
+  // corra desde la pantalla o desde la tarea de la base). Un renglón: qué factura, de qué obra, qué hizo, cuándo y quién
+  function bnCobradaItHTML(r) {
+    const obra = ((S.proyectos || []).find(p => p.id === r.proyecto_id) || {}).nombre || "", sum = num(r.sumado) || 0;
+    const que = r.que === "hito" ? "su hito pasó a cobrado (la factura ya estaba marcada)"
+      : `la marqué cobrada${sum > 0 ? ` y sumé ${fmt(sum)} a «Cobrado»` : " (a «Cobrado» no hizo falta sumar nada)"}${r.hito ? "; su hito pasó a cobrado" : ""}`;
+    return `<li data-bn-cobrada="${esc(r.id)}"><span class="ct-bn-mem-t">Factura #${esc(r.num || r.id)}${obra ? ` de ${esc(obra)}` : ""}: ${esc(que)}.${r.deshecho_el ? ` <b>Después se deshizo un pago suyo: volvió a «por cobrar»${r.hito ? " y su hito a «facturado»" : ""}.</b>` : ""}</span>
+      <small class="ct-bn-mem-n">${esc(fechaHora(r.el))} · ${r.corrio === "rutina" ? "la tarea de la base" : "al abrir la Bandeja"}</small></li>`;
+  }
+  // (C-P3 paquete B) lo que la rutina dejó dicho en Proyectos de lo que el libro ya había cobrado (fn_bandeja_solo → cobradas)
+  function bnCobradasTexto(c) {
+    const nf = c.marcadas.length, nh = c.hitos.length, sum = c.marcadas.reduce((s, x) => s + (num(x && x.sumado) || 0), 0);
+    if (!nf && !nh) return "";
+    const nums = l => l.map(x => "#" + (x && (x.num || x.id))).slice(0, 4).join(", ") + (l.length > 4 ? "…" : "");
+    return (nf ? `El libro ya tenía ${nf === 1 ? "cobrada la factura" : "cobradas las facturas"} ${nums(c.marcadas)}: ${nf === 1 ? "la marqué cobrada" : "las marqué cobradas"} en su obra${sum > 0 ? ` y sumé ${fmt(sum)} a «Cobrado»` : ""}.` : "")
+      + (nh ? `${nf ? " " : ""}${nh === 1 ? "El hito" : "Los hitos"} de ${nums(c.hitos)} ${nh === 1 ? "pasó" : "pasaron"} a cobrado.` : "");
+  }
   // LO QUE YA ME DIJISTE QUE ENTRE SOLO (fn_bandeja_solo): al abrir la Bandeja, antes de leerla. Nunca lanza ni frena la página: lo
   // que no entre ahora entra en la próxima pasada o en la tarea de la base. `forzar`: tras «Casar otra vez», sin esperar su turno
   function bandejaSolo(forzar) {
@@ -3933,7 +4160,7 @@
     if (x.promesa) return x.promesa;
     if (!forzar && x.el && Date.now() - x.el < BN_SOLO_CADA_MS) return Promise.resolve(null);
     x.promesa = (async () => {
-      const t = { registrados: [], ia: [] };
+      const t = { registrados: [], ia: [], cobradas: { marcadas: [], hitos: [] } };
       try {
         await leerMfa();
         // registrar toca el libro: pide el código del teléfono, como el «Así es» (sin él lo hace la tarea de la base)
@@ -3941,10 +4168,18 @@
         x.sinCodigo = false;
         for (let i = 0; i < BN_SOLO_RONDAS; i++) {
           const r = await DB._rpc("fn_bandeja_solo", { p: { corrio: "pantalla" } });
+          x.errCob = null;
           if (!r || typeof r !== "object" || typeof r.encendido !== "boolean") break;
           const regs = Array.isArray(r.registrados) ? r.registrados : [];
           t.registrados.push(...regs);
           t.ia.push(...(Array.isArray(r.propuestas_ia) ? r.propuestas_ia : []));
+          if (r.cobradas && typeof r.cobradas === "object") {
+            // (segunda revisión del 9-dic) la rutina de lo cobrado falló dentro de fn_bandeja_solo (que no falla hacia fuera): se
+            // guarda y se dice en la franja; antes solo se leían `marcadas` e `hitos` y el fallo no se veía en ningún sitio
+            if (r.cobradas.error) x.errCob = String(r.cobradas.error);
+            t.cobradas.marcadas.push(...(Array.isArray(r.cobradas.marcadas) ? r.cobradas.marcadas : []));
+            t.cobradas.hitos.push(...(Array.isArray(r.cobradas.hitos) ? r.cobradas.hitos : []));
+          }
           // (tercera vuelta: lo ya registrado cuyo recibo llegó después NO se cambia solo —el banco no deja volver atrás un cambio así—:
           // sale arriba, en «Llegó su recibo», con sus dos respuestas)
           if (r.completo !== false || !regs.length) break;
@@ -3954,14 +4189,16 @@
         // una base sin c17: la función no existe. Se sabe una vez, y todo sigue como antes
         if (faltaC10(err)) { S.bn.instalado = false; return null; }
         if (!esFalloDeRed(err)) x.err = err;
-        if (!t.registrados.length) return null;
+        if (!t.registrados.length && !t.cobradas.marcadas.length && !t.cobradas.hitos.length) return null;
       } finally { x.el = Date.now(); x.promesa = null; }
+      // (C-P3 paquete B) lo que el libro ya había cobrado y la rutina dejó dicho en Proyectos: se avisa (junto a lo registrado solo, si lo hay)
+      const cob = bnCobradasTexto(t.cobradas);
       if (t.registrados.length) {
         for (const r of t.registrados) if (r && r.hecho_id) S.bn.nuevos.add(r.hecho_id);
         S.saldos = null; S.bn.abiertas.solos = true;
-        S.hooks.avisar(`Registrado solo: ${plural(t.registrados.length, "cargo", "cargos")} por ${fmt(t.registrados.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0))}, de comercios que ya me dijiste. Está en la Bandeja, en «Registrado solo»: ahí se deshace.`);
+        S.hooks.avisar(`Registrado solo: ${plural(t.registrados.length, "cargo", "cargos")} por ${fmt(t.registrados.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0))}, de comercios que ya me dijiste. Está en la Bandeja, en «Registrado solo»: ahí se deshace.${cob ? " " + cob : ""}`);
         bnCerrarIA(t.ia, "solo");
-      }
+      } else if (cob) S.hooks.avisar(cob);
       return t;
     })();
     return x.promesa;
@@ -4990,6 +5227,10 @@
     const tandas = (Array.isArray(d.tandas) ? d.tandas : []).map(t => ({ t, suyos: rec.filter(r => r.tanda === t.tanda) })), enTanda = new Set(tandas.map(z => z.t.tanda));
     const sueltos = rec.filter(r => !r.tanda || !enTanda.has(r.tanda));
     const ult = bnCfg().solo_ultimo, nSolo = mem.filter(r => r.solo).length;
+    // (lo último, arriba; las 30 más recientes. Segunda revisión del 9-dic: si hay más renglones que los que se enseñan, se dice
+    // cuántos; y el título cuenta FACTURAS distintas, no renglones: una misma factura puede tener dos —la marca y, otro día, su hito—)
+    const cobsTodas = ult && Array.isArray(ult.cobradas) ? ult.cobradas.filter(r => r && typeof r === "object") : [];
+    const cobs = cobsTodas.slice(-BN_COBRADAS_VER).reverse(), nCobF = new Set(cobs.map(r => String(r.id))).size;
     bnVistoSolos(solos);
     const total = solos.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0), nuevos = solos.filter(bnEsNuevo).length;
     const partes = [
@@ -5007,8 +5248,15 @@
       // (cuarta vuelta) la relectura de detrás de una respuesta falló (no era un cuadre): se dice aquí, sin tapar la página
       S.bn.detras.mal ? `<p class="ct-nota ct-bn-detras-mal" data-bn-detras-mal role="status">No pude poner la Bandeja al día (lo que contestaste sí se guardó). ${S.bn.detras.t ? "Lo intento otra vez en un momento." : "Toca «Casar otra vez», arriba, para leerla de nuevo."}</p>` : "",
       x.err ? `<p class="ct-aviso warn ct-bn-solo-mal">Lo que entra solo no contestó: ${esc(bnError(x.err, true))} No frena nada: cada movimiento tiene su «Así es».</p>` : "",
+      x.errCob ? `<p class="ct-aviso warn ct-bn-cobradas-mal">No pude dejar dicho en tus obras lo que el libro ya cobró (una factura pagada en línea que sigue sin marcar): ${esc(String(x.errCob).slice(0, 200))} No frena nada ni deja nada a medias: se intenta otra vez al abrir la Bandeja y en la tarea de la mañana y de la tarde. Si sigue saliendo, avisa.</p>` : "",
       ult && ult.error && !ctl.some(k => Number(k.orden) === 80) ? `<p class="ct-aviso warn ct-bn-rutina-mal">La tarea de la base que registra sola falló la última vez. No frena nada: lo que tenía que entrar entra al abrir la Bandeja.</p>` : "",
       x.sinCodigo && nSolo ? `<p class="ct-nota ct-bn-sin-codigo-f">Lo que entra solo espera a que entres con el código del teléfono (o a la tarea de la base, dos veces al día).</p>` : "",
+      // (revisión del 9-dic) LO QUE LA APP MARCÓ SOLA EN LAS OBRAS (lo que el libro ya había cobrado entero): también lo de la tarea
+      cobs.length ? `<details class="ct-bn-lista ct-bn-cobradas" id="ct-bn-cobradas"${S.bn.abiertas.cobradas ? " open" : ""}>
+        <summary><b>Lo que la app marcó sola en tus obras</b> · ${plural(nCobF, "factura", "facturas")} que el libro ya tenía ${nCobF === 1 ? "cobrada" : "cobradas"}${cobsTodas.length > cobs.length ? ` · las últimas ${cobs.length} anotaciones de ${cobsTodas.length}` : ""}</summary>
+        <ul class="ct-bn-mem-l">${cobs.map(bnCobradaItHTML).join("")}</ul>
+        <p class="ct-nota">Son facturas que el libro ya tenía cobradas enteras (un pago en línea, un anticipo aplicado) y que en la ficha de su obra seguían sin marcar. Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra, devuelve su hito a «facturado» y corrige «Cobrado».${cobsTodas.length > cobs.length ? ` Aquí salen las últimas ${cobs.length}; la app guarda las últimas 100.` : ""}</p>
+      </details>` : "",
       solos.length ? `<details class="ct-bn-lista ct-bn-solos" id="ct-bn-solos"${S.bn.abiertas.solos || nuevos ? " open" : ""}>
         <summary><b>Registrado solo</b> · ${plural(solos.length, "cargo", "cargos")} en los últimos ${BN_DIAS_SOLOS} días · <span class="ct-num">${fmt(total)}</span>${nuevos ? ` ${pill(nuevos === 1 ? "1 nuevo" : `${nuevos} nuevos`, "ok")}` : ""}</summary>
         <div class="ct-bn-hechos">${solos.map(bnHechoItHTML).join("")}</div>
@@ -5042,7 +5290,7 @@
   function wireBnFranja() {
     const fr = $("ct-bn-franja"); if (!fr || !bnViva()) return;
     const d = S.bn.datos;
-    [["ct-bn-solos", "solos"], ["ct-bn-recientes", "recientes"], ["ct-bn-mem", "mem"]].forEach(([id, k]) => { const det = $(id); if (det) det.addEventListener("toggle", () => { S.bn.abiertas[k] = det.open; }); });
+    [["ct-bn-solos", "solos"], ["ct-bn-recientes", "recientes"], ["ct-bn-mem", "mem"], ["ct-bn-cobradas", "cobradas"]].forEach(([id, k]) => { const det = $(id); if (det) det.addEventListener("toggle", () => { S.bn.abiertas[k] = det.open; }); });
     fr.querySelectorAll("[data-bn-hecho]").forEach(card => {
       const h = (d.solos || []).concat(d.recientes || []).find(x => x.hecho_id === card.dataset.bnHecho); if (!h) return;
       // (lo de un comercio cuya regla «que entre solo» sigue encendida —haya entrado solo o lo haya contestado Edgar, que es quien la
@@ -7032,6 +7280,8 @@
   const fmtNeg = v => { const n = num(v); return n == null || Number.isNaN(n) ? "—" : money.format(n).replace("-", MENOS); };
   const fmtSigno = v => { const n = num(v); if (n == null || Number.isNaN(n)) return "—"; return n > 0 ? "+" + money.format(n) : n < 0 ? MENOS + money.format(Math.abs(n)) : money.format(0); };
   const fmtPct = v => { const n = num(v); if (n == null || Number.isNaN(n)) return "—"; return `${n > 0 ? "+" : n < 0 ? MENOS : ""}${Math.abs(n).toFixed(1)} %`; };
+  // (C-P23) una parte de los ingresos (no una variación): sin «+»; nulo (el período no tiene ingresos) va «—»
+  const fmtPctIng = v => { const n = num(v); if (n == null || Number.isNaN(n)) return "—"; return `${n < 0 ? MENOS : ""}${Math.abs(n).toFixed(1)} %`; };
   // un 0.00 que la vista devolvió se atenúa (es dato, no vacío); un NULL siempre va «—»
   const cero = v => num(v) === 0 ? " ct-cero" : "";
   const UMBRAL_CENTAVOS = "1.00"; // comparación para pintar «Centavos», no una suma
@@ -7058,6 +7308,9 @@
     if (!c) return "";
     if (c.tipo === "hoy") return "Hoy";
     if (c.tipo === "anio") return `Año ${c.anio}`;
+    // (C-P23) los trimestres de v_trimestres: «Trimestre 4 · 2026», y el que va en curso hasta hoy
+    if (c.tipo === "trimestre_hoy") return "Trimestre en curso";
+    if (c.tipo === "trimestre") return `Trimestre ${c.trimestre} · ${c.anio}`;
     const [a, m] = partes(c.desde);
     return `${cap(MES_LARGO[m] || "")} ${a}${c.tipo === "apertura" ? " · apertura" : ""}`;
   };
@@ -7066,9 +7319,11 @@
     if (!c) return "";
     const [a, m, d] = partes(c.corte);
     if (c.tipo === "hoy") return `Al día de hoy, ${fechaLarga(c.corte)} · lo que va del mes`;
+    if (c.tipo === "trimestre_hoy") { const [, m0] = partes(c.desde); return `Del 1 de ${MES_LARGO[m0] || ""} a hoy, ${fechaLarga(c.corte)} · lo que va del trimestre`; }
     if (c.tipo === "apertura" || alCorte) return `Al ${d} de ${MES_LARGO[m] || ""} de ${a}`;
     if (c.tipo === "anio") return `Del 1 de enero al 31 de diciembre de ${a}`;
-    const [, , d0] = partes(c.desde);
+    const [, m0, d0] = partes(c.desde);
+    if (c.tipo === "trimestre") return `Del ${d0} de ${MES_LARGO[m0] || ""} al ${d} de ${MES_LARGO[m] || ""} de ${a}`;
     return `Del ${d0} al ${d} de ${MES_LARGO[m] || ""} de ${a}`;
   }
   const cortePill = c => c && c.estado === "cerrado" ? pill("Cerrado", "ok") : pill("Abierto");
@@ -7333,12 +7588,30 @@
 
   // ---------- la barra: qué estado, qué período ----------
   const enBalance = () => S.est.sub === "balance" && !S.est.cuenta && !S.est.asiento;
+  // (C-P23) EL TRIMESTRE vale en Resultados y en Balance (v_resultados y v_balance_general lo dan, y fn_estados_control lo controla
+  // con los mismos cuadres que un mes); la balanza, el flujo, la comparación y el mayor siguen por mes o por año. Los trimestres
+  // los dice la base (v_trimestres): aquí no se calcula ninguna fecha. El que va en curso («hasta hoy») se ofrece en Resultados;
+  // en el Balance es lo mismo que «Hoy», que ya está.
+  const esTrim = c => !!c && (c.tipo === "trimestre" || c.tipo === "trimestre_hoy");
+  // …y vale también AL BAJAR desde ellos a una cuenta o a un asiento: el trimestre sigue elegido (al volver, ahí está) y el mayor
+  // enseña el trimestre entero, que es lo que explica la cifra que se tocó. v_mayor y el control van por mes: se piden los meses
+  // del trimestre (mesesDeTrim), cada uno con su control.
+  const enTrim = () => S.est.sub === "resultados" || S.est.sub === "balance";
+  const mesesDeTrim = t => (S.est.cortes || []).filter(c => c.tipo === "mes" && String(c.desde) >= String(t.desde) && String(c.desde) <= String(t.corte))
+    .sort((x, y) => String(x.desde).localeCompare(String(y.desde)));
+  // el mes con el que se controla lo que no va por trimestre (un asiento): el último ya empezado del trimestre
+  const mesDeControl = t => { const hoy = hoyMiami(), ms = mesesDeTrim(t); return ms.filter(c => String(c.desde) <= hoy).pop() || ms[0] || null; };
+  const todosLosPeriodos = () => (S.est.cortes || []).concat(S.est.trims || []);
   function periodosOfrecidos(cortes) {
     const hoy = hoyMiami();
-    const base = cortes.filter(c => ["mes", "apertura", "anio"].includes(c.tipo));
+    const trims = enTrim() ? (S.est.trims || []) : [];
+    // cada trimestre, detrás de sus meses (los dos vienen de la base por «desde» de más nuevo a más viejo; el orden es estable)
+    const base = cortes.filter(c => ["mes", "apertura", "anio"].includes(c.tipo)).concat(trims.filter(c => c.tipo === "trimestre"))
+      .sort((x, y) => String(y.desde).localeCompare(String(x.desde)));
     const visibles = base.filter(c => S.est.todos || String(c.desde) <= hoy || c.periodo === S.est.periodo);
     const filaHoy = enBalance() ? cortes.find(c => c.tipo === "hoy") : null;
-    return { lista: (filaHoy ? [filaHoy] : []).concat(visibles), escondidos: base.length - visibles.length };
+    const trimHoy = S.est.sub === "resultados" ? trims.find(c => c.tipo === "trimestre_hoy") : null;
+    return { lista: (filaHoy ? [filaHoy] : []).concat(trimHoy ? [trimHoy] : []).concat(visibles), escondidos: base.length - visibles.length };
   }
   // el mes que contiene hoy; si no, el mes más reciente ya empezado
   function mesPorRegla(cortes) {
@@ -7349,18 +7622,28 @@
   function resolverPeriodo() {
     const cortes = S.est.cortes;
     if (S.est.periodo === "hoy" && !enBalance()) { S.est.periodo = null; S.est.avisoHoy = true; }
+    // (C-P23) un trimestre elegido, al pasar a donde no vale: en el Balance, «el que va en curso» es «Hoy»; en lo demás (la
+    // balanza, el flujo, la comparación), el último mes ya empezado de ese trimestre, y se dice. Al bajar a una cuenta o a un
+    // asiento desde Resultados o Balance el trimestre NO se cambia
+    const t = (S.est.trims || []).find(c => c.periodo === S.est.periodo);
+    if (t && t.tipo === "trimestre_hoy" && enBalance()) S.est.periodo = "hoy";
+    else if (t && !(enTrim() && (t.tipo === "trimestre" || S.est.sub === "resultados"))) {
+      const hoy = hoyMiami();
+      const m = mesesDeTrim(t).filter(c => String(c.desde) <= hoy).pop();
+      S.est.periodo = m ? m.periodo : null; S.est.avisoTrim = nombrePeriodo(t);
+    }
     const { lista } = periodosOfrecidos(cortes);
     if (!lista.some(c => c.periodo === S.est.periodo)) {
       const m = mesPorRegla(cortes);
       S.est.periodo = m ? m.periodo : (lista[0] || cortes[0]).periodo;
     }
-    return cortes.find(c => c.periodo === S.est.periodo) || cortes[0];
+    return todosLosPeriodos().find(c => c.periodo === S.est.periodo) || cortes[0];
   }
   function barraHTML(cortes, corte) {
     const { lista, escondidos } = periodosOfrecidos(cortes);
     // (c18) «Para el contador» es del año entero y elige su año él mismo: los períodos de la barra no van con él
     const periodos = S.est.sub === "paquete" ? "" : `<div class="ct-chips ct-est-periodos" id="ct-est-periodos" aria-label="Qué período">${lista.map(c => `<button type="button" class="ct-chip chica" data-periodo="${esc(c.periodo)}" aria-pressed="${c.periodo === S.est.periodo ? "true" : "false"}">${esc(nombrePeriodo(c))}</button>`).join("")}${escondidos > 0 || S.est.todos ? `<button type="button" class="ct-chip chica" id="ct-est-mas">${S.est.todos ? "Menos períodos" : "Más períodos"}</button>` : ""}</div>
-      <p class="ct-est-ctx" id="ct-est-ctx"><span class="ct-num">${esc(rangoTexto(corte, enBalance()))}</span><span id="ct-est-ctx-n" class="ct-num"></span> ${cortePill(corte)}${S.est.avisoHoy ? `<span class="ct-sub">«Hoy» solo vale para el balance: se enseña el mes completo.</span>` : ""}</p>`;
+      <p class="ct-est-ctx" id="ct-est-ctx"><span class="ct-num">${esc(rangoTexto(corte, enBalance()))}</span><span id="ct-est-ctx-n" class="ct-num"></span> ${cortePill(corte)}${S.est.avisoHoy ? `<span class="ct-sub">«Hoy» solo vale para el balance: se enseña el mes completo.</span>` : ""}${S.est.avisoTrim ? `<span class="ct-sub">El trimestre solo vale para Resultados y Balance: se enseña ${esc(nombrePeriodoMin(corte))}.</span>` : ""}</p>`;
     return `<section class="ct-card ct-est-barra" id="ct-est-barra" aria-busy="false">
       <div class="ct-chips ct-est-subs" aria-label="Qué estado">${Object.keys(SUBS).concat(S.fis.datos ? ["paquete"] : []).map(k => `<button type="button" class="ct-chip" data-sub="${k}" aria-pressed="${k === S.est.sub ? "true" : "false"}">${esc(SUBS[k] || "Para el contador")}</button>`).join("")}</div>
       ${periodos}
@@ -7385,6 +7668,12 @@
     if (S.est.cortes) return S.est.cortes;
     const c = await DB._leer("v_cortes?select=periodo,tipo,anio,desde,corte,estado,paralelo&order=desde.desc,tipo.asc");
     if (!Array.isArray(c) || !c.length) return [];
+    // (C-P23) los trimestres, de v_trimestres (c4 del 9-dic, marca 2026120902). Con un c4 anterior la vista no existe: se sabe aquí,
+    // y la pantalla sale como antes (sin trimestres y sin pedir la columna «% de ingresos», que tampoco existe)
+    let t = [], con = true;
+    try { t = await DB._leer("v_trimestres?select=periodo,tipo,anio,trimestre,desde,corte,estado,paralelo,meses&order=desde.desc,tipo.asc"); }
+    catch (err) { if (esFalloDeRed(err) || !faltaC10(err)) throw err; con = false; t = []; }
+    S.est.trims = Array.isArray(t) ? t : []; S.est.conTrim = con;
     S.est.cortes = c; S.est.cortesDia = hoyMiami();
     return c;
   }
@@ -7414,6 +7703,7 @@
       if (mia !== S.est.serie || S.pagina !== "estados") return;
     }
     if (S.est.sub === "paquete" && !S.fis.datos) S.est.sub = "resultados";
+    S.est.avisoTrim = null;
     const corte = resolverPeriodo();
     if (!S.est.cuenta && !S.est.asiento) S.hooks.titulo(KICKER, TITULOS.estados);
     main().innerHTML = cabPagina("Estados financieros", "Cada cifra viene lista de la base y se controla antes de pintarse. Toca una cuenta para bajar a su mayor y a cada asiento.") +
@@ -7442,13 +7732,13 @@
     try {
       [ctrl, filas] = await Promise.all([
         controlarEstados(periodo, VISTAS_SUB.resultados),
-        DB._leer(`v_resultados?select=nivel,seccion,seccion_orden,linea,linea_orden,orden,cuenta,etiqueta_es${selEn()},mes,mes_anterior,variacion,variacion_pct,acumulado,acumulado_desde,posteriores,acumulado_ajustado,asientos,desde,hasta,anio,periodo_tipo&periodo=eq.${P()}&order=seccion_orden.asc,linea_orden.asc,orden.asc`)
+        DB._leer(`v_resultados?select=nivel,seccion,seccion_orden,linea,linea_orden,orden,cuenta,etiqueta_es${selEn()},mes,mes_anterior,variacion,variacion_pct,acumulado,acumulado_desde,posteriores,acumulado_ajustado,asientos,desde,hasta,anio,periodo_tipo${S.est.conTrim ? ",pct_ingresos" : ""}&periodo=eq.${P()}&order=seccion_orden.asc,linea_orden.asc,orden.asc`)
       ]);
       if (!vivo(mia)) return;
       cotejar(ctrl, { v_resultados: filas.length });
     } catch (err) { if (!vivo(mia)) return; return pintarErrorEst(err); }
     chipsOcupados(false);
-    const anio = corte.tipo === "anio";
+    const anio = corte.tipo === "anio", trim = esTrim(corte);
     if (!filas.length) {
       const ap = S.est.cortes.find(c => c.tipo === "apertura");
       const txt = corte.tipo === "apertura" ? `La apertura no tiene estado de resultados: es la foto del ${fechaLarga(corte.corte)}, no un mes.`
@@ -7461,10 +7751,15 @@
     const neta = total("utilidad_neta"), bruta = total("utilidad_bruta");
     const conAjustes = filas.some(f => num(f.acumulado_ajustado) !== num(f.acumulado));
     const sinAnterior = filas.every(f => f.mes_anterior == null);
-    const colMes = anio ? "Año" : "Mes", colAnt = anio ? "Año anterior" : "Mes anterior";
+    const colMes = anio ? "Año" : trim ? "Trimestre" : "Mes", colAnt = anio ? "Año anterior" : trim ? "Trimestre anterior" : "Mes anterior";
+    // (C-P23) «% de ingresos»: cuánto es cada renglón de los ingresos del período (el costo de obra sobre ventas, cada gasto, el
+    // margen). Lo calcula la base (pct_ingresos); sin ingresos en el período viene nulo y va «—», nunca 0 %
+    const conPct = S.est.conTrim, colPct = fisEn() ? "% of Income" : "% de ingresos";
+    const sinPct = conPct && filas.every(f => f.pct_ingresos == null);
     const celda = (v, col) => `<td class="r ct-num${cero(v)}" data-col="${col}">${fmtNeg(v)}</td>`;
-    const cifras = f => `${celda(f.mes, colMes)}${celda(f.mes_anterior, colAnt)}<td class="r ct-num" data-col="Variación">${varHTML(f)}</td>${celda(f.acumulado, "Acumulado")}${conAjustes ? celda(f.acumulado_ajustado, "Con ajustes") : ""}`;
-    const nCols = conAjustes ? 6 : 5;
+    const celdaPct = f => conPct ? `<td class="r ct-num ct-pct-ing" data-col="${colPct}">${fmtPctIng(f.pct_ingresos)}</td>` : "";
+    const cifras = f => `${celda(f.mes, colMes)}${celdaPct(f)}${celda(f.mes_anterior, colAnt)}<td class="r ct-num" data-col="Variación">${varHTML(f)}</td>${celda(f.acumulado, "Acumulado")}${conAjustes ? celda(f.acumulado_ajustado, "Con ajustes") : ""}`;
+    const nCols = (conAjustes ? 6 : 5) + (conPct ? 1 : 0);
     // clave de orden del estado: los totales se intercalan por linea_orden (250 bruta, 350 operación, 600 neta)
     const bloques = filas.filter(f => f.nivel === "seccion").map(f => ({ clave: nOrd(f.seccion_orden), f, tipo: "seccion" }))
       .concat(filas.filter(f => f.nivel === "total").map(f => ({ clave: nOrd(f.linea_orden), f, tipo: "total" })))
@@ -7488,17 +7783,22 @@
     const notas = [];
     if (sinAnterior) {
       if (anio) notas.push("Sin año anterior en el libro.");
+      else if (trim) { const desdeLibro = (neta || filas[0]).acumulado_desde; notas.push(`Sin trimestre anterior en el libro: lo de antes está en QuickBooks${desdeLibro ? ` (el libro empieza el ${fechaLarga(desdeLibro)})` : ""}.`); }
       else { const [a, m] = partes(corte.desde); const mp = m === 1 ? 12 : m - 1, ap = m === 1 ? a - 1 : a; const desdeLibro = (neta || filas[0]).acumulado_desde; notas.push(`Sin mes anterior en el libro: ${MES_LARGO[mp]} de ${ap} está en QuickBooks (el libro empieza el ${fechaLarga(desdeLibro)}).`); }
     }
     if (!conAjustes) notas.push("Sin ajustes posteriores del CPA en este período.");
+    if (corte.tipo === "trimestre_hoy") notas.push("El trimestre en curso va del primer día del trimestre a hoy; «Trimestre anterior» es el trimestre anterior entero.");
+    else if (trim && num(corte.meses) < 3) notas.push(`El libro tiene ${plural(num(corte.meses), "mes", "meses")} de los 3 de este trimestre.`);
+    if (conPct) notas.push(sinPct ? `Sin ingresos en ${anio ? "el año" : trim ? "el trimestre" : "el mes"}: no hay porcentaje sobre ingresos (por eso va «—»).`
+      : `«${colPct}» es cada renglón sobre los ingresos ${anio ? "del año" : trim ? "del trimestre" : "del mes"} (el total de la sección de ingresos): el costo de obra sobre ventas, cada gasto sobre ventas.`);
     cuerpo().innerHTML = `<section class="ct-card" id="ct-est-resultados">${cabHTML(H2.resultados)}${franja}
       <div class="ct-kpis cuatro">
-        ${kpiHTML(anio ? "Ingresos del año" : "Ingresos del mes", fmtNeg(secIng && secIng.mes))}
+        ${kpiHTML(anio ? "Ingresos del año" : trim ? "Ingresos del trimestre" : "Ingresos del mes", fmtNeg(secIng && secIng.mes))}
         ${kpiHTML("Utilidad bruta", fmtNeg(bruta && bruta.mes))}
         ${kpiHTML(neta && num(neta.mes) < 0 ? "Pérdida neta" : "Utilidad neta", fmtNeg(neta && neta.mes))}
         ${kpiHTML("Acumulado del año", fmtNeg(neta && neta.acumulado), neta && neta.acumulado_desde ? `desde el ${fechaLarga(neta.acumulado_desde)}` : "")}
       </div>
-      <div class="ct-tabla-env"><table class="ct-tabla ct-est-tabla"><thead><tr><th>Cuenta</th><th class="r">${colMes}</th><th class="r">${colAnt}</th><th class="r">Variación</th><th class="r">Acumulado</th>${conAjustes ? `<th class="r">Con ajustes</th>` : ""}</tr></thead><tbody>${tabla}</tbody></table></div>
+      <div class="ct-tabla-env"><table class="ct-tabla ct-est-tabla"><thead><tr><th>Cuenta</th><th class="r">${colMes}</th>${conPct ? `<th class="r">${esc(colPct)}</th>` : ""}<th class="r">${colAnt}</th><th class="r">Variación</th><th class="r">Acumulado</th>${conAjustes ? `<th class="r">Con ajustes</th>` : ""}</tr></thead><tbody>${tabla}</tbody></table></div>
       ${notas.map(n => `<p class="ct-nota">${esc(n)}</p>`).join("")}
       <p class="ct-nota">${esc(notaFuente(["v_resultados", "v_balance_general (el cuadre)"], corte))}</p>
     </section>`;
@@ -7532,7 +7832,7 @@
     const total = l => filas.find(f => f.nivel === "total" && f.linea === l);
     const q = total("cuadra"), ta = total("total_activo"), tp = total("total_pasivo"), tc = total("total_capital"), tpc = total("pasivo_mas_capital");
     const efectivo = filas.find(f => f.nivel === "linea" && f.linea === "efectivo");
-    const hoy = corte.tipo === "hoy";
+    const hoy = corte.tipo === "hoy" || corte.tipo === "trimestre_hoy";
     const conAjustes = filas.some(f => num(f.cifra_ajustada) !== num(f.cifra));
     if (q && q.asientos != null) ctxN(` · ${plural(q.asientos, "asiento", "asientos")} al corte`); // v_balance_general cuenta todo el libro hasta el corte
     const celda = f => `<td class="r ct-num${cero(f.cifra)}" data-col="Al corte">${fmtNeg(f.cifra)}</td>${conAjustes ? `<td class="r ct-num${cero(f.cifra_ajustada)}" data-col="Con ajustes">${fmtNeg(f.cifra_ajustada)}</td>` : ""}`;
@@ -7623,16 +7923,25 @@
     S.hooks.titulo(KICKER, `Mayor · ${cuenta}`);
     cargandoEn("Controlando con la base…");
     const periodo = S.est.periodo;
-    const fp = corte.tipo === "anio" ? `&anio=eq.${encodeURIComponent(corte.anio)}` : `&periodo=eq.${P()}`;
-    let filas, b, ajeno;
+    // (C-P23) EL MAYOR DE UN TRIMESTRE: v_mayor y v_balanza no tienen trimestres (ni fn_estados_control los acepta con ellas), pero el
+    // saldo corrido de v_mayor es de toda la historia y filtrar por período no lo cambia: se piden los meses del trimestre juntos, con
+    // el control de cada mes. Lo que trae es el saldo inicial del primer mes; el saldo al corte, el final del último (las dos cifras
+    // de la base: aquí no se suma nada).
+    const trim = esTrim(corte) ? mesesDeTrim(corte) : null;
+    if (trim && !trim.length) return pintarErrorEst(errorControl("El trimestre no tiene meses en el libro", [{ vista: "v_cortes", filas: 0, esperadas: "1 a 3", detalle: `${nombrePeriodo(corte)}: v_cortes no trae ninguno de sus meses; no hay mayor que enseñar` }]));
+    const enMeses = trim ? `in.(${trim.map(c => encodeURIComponent(c.periodo)).join(",")})` : `eq.${P()}`;
+    const fp = corte.tipo === "anio" ? `&anio=eq.${encodeURIComponent(corte.anio)}` : `&periodo=${enMeses}`;
+    let filas, b, b0, ajeno;
     try {
       const [, m, bs] = await Promise.all([
-        controlarEstados(periodo, ["v_mayor"]),
+        trim ? Promise.all(trim.map(c => controlarEstados(c.periodo, ["v_mayor"]))) : controlarEstados(periodo, ["v_mayor"]),
         DB._leer(`v_mayor?select=asiento_id,numero,orden,fecha,descripcion,memo,camino,tipo,origen_tabla,monto,debe,haber,saldo,saldo_en_su_lado,reversado,proyecto_id,cadena_pos,ejercicio,cuenta_nombre,saldo_normal&cuenta=eq.${encodeURIComponent(cuenta)}${fp}&order=fecha.asc,cadena_pos.asc,orden.asc`),
-        DB._leer(`v_balanza?select=cuenta,cuenta_nombre,estado,saldo_inicial,debe,haber,saldo_final,saldo_en_su_lado,asientos&periodo=eq.${P()}&cuenta=eq.${encodeURIComponent(cuenta)}`)
+        DB._leer(`v_balanza?select=cuenta,cuenta_nombre,estado,saldo_inicial,debe,haber,saldo_final,saldo_en_su_lado,asientos${trim ? ",periodo,desde" : ""}&periodo=${enMeses}&cuenta=eq.${encodeURIComponent(cuenta)}${trim ? "&order=desde.asc" : ""}`)
       ]);
       if (!vivo(mia)) return;
-      filas = m; b = Array.isArray(bs) && bs.length ? bs[0] : null;
+      filas = m;
+      // b: la fila de la balanza con el saldo al corte (en un trimestre, la de su último mes); b0: la que dice lo que trae (la del primero)
+      b = Array.isArray(bs) && bs.length ? bs[bs.length - 1] : null; b0 = b ? bs[0] : null;
       // un ajuste del CPA de otro ejercicio se lista aquí pero corre con el saldo de su año (v_mayor particiona por ejercicio)
       ajeno = filas.some(f => f.tipo === "ajuste_cpa" && Number(f.ejercicio) !== Number(corte.anio));
       const ultima = filas[filas.length - 1];
@@ -7648,10 +7957,12 @@
     // se le aplica el lado de la cuenta: lo dice v_mayor (saldo_normal) y, sin movimientos, el signo de saldo_en_su_lado contra saldo_final
     const lado = filas[0] ? (filas[0].saldo_normal === "haber" ? -1 : 1)
       : (b && num(b.saldo_final) && num(b.saldo_en_su_lado)) ? Math.sign(num(b.saldo_en_su_lado)) * Math.sign(num(b.saldo_final)) : 1;
-    const trae = b && b.saldo_inicial != null ? fmtNeg((num(b.saldo_inicial) * lado) || 0) : null;
+    const trae = b0 && b0.saldo_inicial != null ? fmtNeg((num(b0.saldo_inicial) * lado) || 0) : null;
+    // (C-P23) en un trimestre: qué meses junta y, en una cuenta de resultados, cómo se lee su cifra del estado en este mayor
+    const notaTrim = trim ? ` El mayor del trimestre junta ${trim.length === 1 ? "su mes" : "sus meses"} (${trim.map(nombrePeriodoMin).join(", ")}), cada uno con su control.${b && b.estado === "resultados" ? " Lo del trimestre en el estado de resultados es lo que va del saldo que trae al saldo al corte." : ""}` : "";
     const volver = `<div class="ct-acciones"><button type="button" class="accion secundaria" id="ct-est-volver">‹ ${esc(SUBS[S.est.sub] || "Estados")}</button></div>`;
     if (!filas.length) {
-      cuerpo().innerHTML = `<section class="ct-card" id="ct-est-mayor">${cabHTML(`${cuenta} · ${nombre}`)}${vacioHTML(`La cuenta ${cuenta} no tiene movimientos en ${nombrePeriodoMin(corte)}. Saldo que trae: ${trae || "sin saldo anterior"}.`, "v_mayor")}${volver}</section>`;
+      cuerpo().innerHTML = `<section class="ct-card" id="ct-est-mayor">${cabHTML(`${cuenta} · ${nombre}`)}${vacioHTML(`La cuenta ${cuenta} no tiene movimientos en ${nombrePeriodoMin(corte)}. Saldo que trae: ${trae || "sin saldo anterior"}.`, "v_mayor")}${notaTrim ? `<p class="ct-nota" id="ct-est-mayor-trim">${esc(notaTrim.trim())}</p>` : ""}${volver}</section>`;
       engancharBotones();
       return;
     }
@@ -7671,10 +7982,10 @@
       <div class="ct-kpis tres">
         ${kpiHTML("Saldo que trae", trae || "—", trae ? "en su lado" : "sin saldo anterior")}
         ${kpiHTML(`Saldo al ${fecha(corte.corte)}`, alCorte, sinBalanza ? "sin fila en la balanza" : "en su lado")}
-        ${kpiHTML("Asientos", esc(b && b.asientos != null ? b.asientos : new Set(filas.map(f => f.asiento_id)).size))}
+        ${kpiHTML("Asientos", esc(!trim && b && b.asientos != null ? b.asientos : new Set(filas.map(f => f.asiento_id)).size))}
       </div>
       <div class="ct-tabla-env"><table class="ct-tabla ct-est-tabla tres"><thead><tr><th>Movimiento</th><th class="r">Debe</th><th class="r">Haber</th><th class="r">Saldo</th></tr></thead><tbody>${tabla}</tbody></table></div>
-      <p class="ct-nota">Fuente: v_mayor (saldo corrido por la base) · v_balanza para lo que trae · fn_estados_control · ${esc(nombrePeriodo(corte))}. Toca un asiento para verlo con sus líneas y su papel.</p>
+      <p class="ct-nota">Fuente: v_mayor (saldo corrido por la base) · v_balanza para lo que trae · fn_estados_control · ${esc(nombrePeriodo(corte))}. Toca un asiento para verlo con sus líneas y su papel.${notaTrim ? `<span id="ct-est-mayor-trim">${esc(notaTrim)}</span>` : ""}</p>
       ${volver}
     </section>`;
     engancharBotones();
@@ -7684,7 +7995,9 @@
   async function pintarAsiento(id, corte, mia) {
     S.hooks.titulo(KICKER, "Asiento");
     cargandoEn("Controlando con la base…");
-    const periodo = S.est.periodo;
+    // (C-P23) con un trimestre elegido, el control del asiento va con un mes suyo (v_libro y v_asiento_papel no tienen trimestres)
+    const mc = esTrim(corte) ? mesDeControl(corte) : null;
+    const periodo = mc ? mc.periodo : S.est.periodo;
     let lineas, papel, url = null, errFoto = null;
     try {
       const [, ls, ps] = await Promise.all([
@@ -10028,6 +10341,13 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
   // emisión lo dice (aviso). Mover el corte de forma que cambie hoy por dónde
   // va el 🧾 se pregunta antes y la base lo confirma (aviso); el corte no va
   // después de la primera factura viva de la app (corte_hasta).
+  // (5-dic, paquete A de C-P3) Si al MANDAR falla el enlace de pago, «Mandar
+  // sin enlace de pago» con el mismo correo; el asunto y el mensaje en
+  // español se preguntan antes (fn_emision_parece_espanol); el «Milestone» de
+  // la vista previa es la línea del hito; «Tomar el de la obra» cuando a
+  // quién se factura no es un nombre («Por confirmar»); el documento abierto
+  // se lleva a la vista en el teléfono; y en Ajustes, un campo por renglón,
+  // sus pistas y «Comprobar» (la salud de las funciones facturas y stripe).
   // ============================================================
   const SUBS_FAC = { facturas: "Facturas", obras: "Por facturar", ajustes: "Ajustes" };
   const FORMA_FAC = { hito: "Hito", porcentaje: "Porcentaje del contrato", tm: "T&M (horas y material)", retencion: "Retención" };
@@ -10060,6 +10380,10 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
   const hayCifra = v => /[1-9]/.test(String(v == null ? "" : v));
   // ¿El «How to pay» habla de un enlace de pago (que una factura sin enlace no lleva)? La misma regla que la función facturas
   const hablaDeEnlace = s => /\b(link|links|click|button|stripe|qr)\b|\bpay(ing)? online\b|\bonline payment/i.test(String(s == null ? "" : s));
+  // (5-dic, paquete A de C-P3) El «Milestone» del recuadro de la obra: la descripción de la LÍNEA del hito (la que se deja en
+  // inglés), nunca el título de la ficha (la app lo arma en español). Lo mismo que el PDF (pdf.ts hitoEn), también con un
+  // contenido congelado antes de la revisión de c11 del 5-dic, que trae ahí el título crudo
+  const hitoEn = c => { if (c.forma !== "hito") return ""; const ls = Array.isArray(c.lineas) ? c.lineas : []; const l = ls.find(x => x && x.tipo === "hito") || ls[0]; return String((l && l.descripcion) || "").trim(); };
   // Lo que el cliente cita al pagar (lo mismo que el PDF, pdf.ts referenciaEn): su número; la de la retención (serie propia
   // MXP-R-…, que no es una factura del libro), los números de las facturas cuya retención reclama (contenido.referencias)
   const listaEn = xs => xs.length <= 1 ? (xs[0] || "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
@@ -10102,7 +10426,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       <div class="ct-fx-cable" aria-hidden="true"></div>
       <div class="ct-fx-tres">
         ${caja("Bill to", `<b>${esc(cl.nombre || "—")}</b>${cl.atencion ? `<span>Attn: ${esc(cl.atencion)}</span>` : ""}${cl.direccion ? `<span>${esc(cl.direccion)}</span>` : ""}${cl.correo ? `<span class="ct-fx-gris">${esc(cl.correo)}</span>` : ""}`)}
-        ${caja("Project", `<b>${esc(o.nombre || "—")}</b>${o.direccion ? `<span>${esc(o.direccion)}</span>` : ""}${o.ref ? `<span class="ct-fx-gris">Ref. ${esc(o.ref)}</span>` : ""}${c.hito && c.hito.titulo ? `<span class="ct-fx-gris">Milestone: ${esc(c.hito.titulo)}</span>` : ""}`)}
+        ${caja("Project", `<b>${esc(o.nombre || "—")}</b>${o.direccion ? `<span>${esc(o.direccion)}</span>` : ""}${o.ref ? `<span class="ct-fx-gris">Ref. ${esc(o.ref)}</span>` : ""}${hitoEn(c) ? `<span class="ct-fx-gris">Milestone: ${esc(hitoEn(c))}</span>` : ""}`)}
         ${caja(k ? "Contract status" : "Invoice terms", `<dl class="ct-fx-k">${kfilas.map(([a, b, f]) => `<div${f ? ` class="f"` : ""}><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>${k ? `<div class="ct-fx-barra"><span class="ct-fx-pista"><i style="width:${pct}%"></i></span><b>${esc(k.pct)}%</b></div>` : ""}`)}
       </div>
       <table class="ct-fx-lineas"><thead><tr><th>Description</th>${tm ? `<th class="r ct-fx-pc">Qty</th><th class="r ct-fx-pc">Rate</th>` : ""}<th class="r">Amount</th></tr></thead><tbody>${lineas || `<tr><td colspan="${tm ? 4 : 2}" class="ct-fx-gris">No lines yet.</td></tr>`}</tbody></table>
@@ -10327,11 +10651,15 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
   // abrir el borrador que devolvió la base (uno nuevo, o el que ya había de ese hito o de esa retención)
   const alBorrador = r => { if (r && r.documento) S.fac.doc = r.documento.id; return r && r.nuevo === false ? "Ya había un borrador: es este" : "Borrador listo: míralo antes de emitir"; };
   const TIPOS_LINEA = { horas: "Horas", material: "Material", otro: "Otro" };
+  // (5-dic, retoques) la unidad sale en la factura junto a la cantidad («8 hr»): se proponen las inglesas (la base avisa si una
+  // parece español: «horas», «piezas»…)
+  const UNIDADES_EN = [["hr", "horas"], ["ea", "piezas (each)"], ["ft", "pies"], ["lf", "pies lineales"], ["day", "días"], ["lot", "lote"], ["ls", "global (lump sum)"]];
+  const unidadesHTML = () => `<datalist id="ct-fac-unidades">${UNIDADES_EN.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("")}</datalist>`;
   const lineaTmHTML = (l, i) => `<fieldset class="ct-fac-linea" data-linea="${i}"><legend>Línea ${i + 1}</legend>
       <label class="ct-campo ct-fac-desc">Descripción (en inglés)<input name="descripcion" value="${esc(l.descripcion || "")}" autocomplete="off" placeholder="Electrician labor"></label>
       <label class="ct-campo">Tipo<select name="tipo">${Object.keys(TIPOS_LINEA).map(k => `<option value="${k}"${(l.tipo || "horas") === k ? " selected" : ""}>${TIPOS_LINEA[k]}</option>`).join("")}</select></label>
       <label class="ct-campo">Cantidad<input name="cantidad" inputmode="decimal" value="${esc(l.cantidad == null ? "" : cantTxt(l.cantidad))}" autocomplete="off" placeholder="8"></label>
-      <label class="ct-campo">Unidad<input name="unidad" value="${esc(l.unidad || "")}" autocomplete="off" placeholder="hr"></label>
+      <label class="ct-campo">Unidad (en inglés)<input name="unidad" value="${esc(l.unidad || "")}" autocomplete="off" placeholder="hr" list="ct-fac-unidades"></label>
       <label class="ct-campo">Precio<input name="precio" inputmode="decimal" value="${esc(l.precio == null ? "" : l.precio)}" autocomplete="off" placeholder="85.00"></label>
       <label class="ct-campo ct-fac-desc">Detalle (opcional, en inglés)<input name="detalle" value="${esc(l.detalle || "")}" autocomplete="off"></label>
       <button type="button" class="accion secundaria chica" data-quitar-linea>Quitar esta línea</button>
@@ -10377,7 +10705,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     if (tm) tm.addEventListener("click", () => {
       const f = card.querySelector(".ct-form");
       montarForma(card, `<form class="ct-pide" novalidate><p class="ct-form-t">Factura T&amp;M de «${esc(o.obra)}»: una línea por cosa (horas, material…), en inglés. Después se pueden añadir más.</p>
-          <div class="ct-fac-lineas-ed">${lineaTmHTML({ tipo: "horas", unidad: "hr" }, 0)}</div>
+          <div class="ct-fac-lineas-ed">${lineaTmHTML({ tipo: "horas", unidad: "hr" }, 0)}</div>${unidadesHTML()}
           <div class="ct-acciones"><button type="button" class="accion secundaria chica" data-otra-linea>Otra línea</button></div>
           <div class="ct-acciones"><button class="accion" type="submit">Preparar el borrador</button><button class="accion secundaria" type="button" data-cerrar>Cancelar</button></div></form>`, () => {
         const lineas = leerLineasTm(f.querySelector("form"));
@@ -10429,12 +10757,27 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     return dd.estado === "borrador" ? pintarBorrador(d, mia) : pintarEmitida(d, pago, mia);
   }
   const notaFacHTML = id => { const n = S.fac.nota; if (!n || n.doc !== id) return ""; S.fac.nota = null; return `<p class="ct-aviso ${n.tipo || "ok"}" role="status">${esc(n.texto)}</p>`; };
+  // (5-dic, paquete A de C-P3, M5) En el teléfono, la tarjeta del corte («Se factura aquí») y los avisos del control empujan el
+  // documento debajo del primer pantallazo, y al abrirlo (desde el 🧾 de la ficha, «Facturar» o la lista) solo se veía «Borrador
+  // del hito listo». Se lleva a la vista, justo debajo de la barra de arriba (que es pegajosa): solo si su principio cae en la
+  // parte de abajo de la pantalla o fuera de ella; si ya se ve arriba (la computadora), no se mueve nada.
+  function alDocumento(card) {
+    if (!card || typeof card.getBoundingClientRect !== "function") return;
+    const alto = window.innerHeight || document.documentElement.clientHeight || 0, r = card.getBoundingClientRect();
+    if (!alto || r.top <= alto * 0.6) return;
+    const barra = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--membrete-alto")) || 64;
+    window.scrollTo({ top: Math.max(0, window.scrollY + r.top - barra - 8), behavior: "auto" });
+  }
   const CODIGOS_REFRESCAR = ["hito_cambio", "contrato_cambio", "retencion_cambio", "destinatario_cambio"];
   function pintarBorrador(d, mia) {
     const dd = d.documento, avisos = Array.isArray(d.avisos) ? d.avisos : [];
     const frenan = avisos.filter(a => a.frena), espanol = avisos.some(a => a.codigo === "en_espanol");
     const soloEspanol = frenan.length === 1 && espanol;
     const refrescar = avisos.some(a => CODIGOS_REFRESCAR.includes(a.codigo));
+    // (5-dic, paquete A de C-P3) «Tomar el de la obra»: el borrador vuelve a tomar a quién se factura de la obra (cliente: null),
+    // con un toque. Sale con falta_cliente («Por confirmar» no es un nombre: ponlo en la obra y tócalo) y con cliente_distinto
+    // (lo escrito en el borrador ya no es lo de la obra), una sola vez
+    const tomarEn = avisos.findIndex(a => a.codigo === "falta_cliente" || a.codigo === "cliente_distinto");
     const que = dd.forma === "hito" ? `${dd.es_deposito ? "Depósito" : "Hito"} «${esc(dd.hito || "—")}»` : dd.forma === "porcentaje" ? `${esc(String(num(dd.porcentaje)))} % del contrato (<span class="ct-num">${fmt(dd.base)}</span>)` : esc(FORMA_FAC[dd.forma] || dd.forma);
     facCuerpo().innerHTML = `<section class="ct-card ct-fac-doc" id="ct-fac-doc" data-doc="${esc(dd.id)}">
         <div class="ct-cab"><h2>Borrador · ${esc(dd.obra || dd.proyecto_id)}</h2>${pill("borrador", "warn")}</div>
@@ -10445,7 +10788,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
           ${kpiHTML("Retención", fmt(dd.retencion), `${esc(String(num(dd.retencion_pct) || 0))} % · ${esc(RETENCION_DE[dd.retencion_origen] || dd.retencion_origen || "")}`)}
           ${kpiHTML("A pagar ahora", fmt(dd.a_pagar))}
         </div>
-        ${avisos.length ? `<ul class="ct-jr-avisos ct-fac-avisos">${avisos.map(a => `<li class="ct-aviso ${a.frena ? "bad" : "warn"}" data-aviso="${esc(a.codigo)}">${esc(a.texto)}${a.codigo === "deposito_con_retencion" ? ` <button type="button" class="accion secundaria chica" data-fac-ret0>Sin retención en este depósito</button>` : ""}</li>`).join("")}</ul>` : `<p class="ct-aviso ok">Nada lo frena: se puede emitir.</p>`}
+        ${avisos.length ? `<ul class="ct-jr-avisos ct-fac-avisos">${avisos.map((a, i) => `<li class="ct-aviso ${a.frena ? "bad" : "warn"}" data-aviso="${esc(a.codigo)}">${esc(a.texto)}${a.codigo === "deposito_con_retencion" ? ` <button type="button" class="accion secundaria chica" data-fac-ret0>Sin retención en este depósito</button>` : ""}${i === tomarEn ? ` <button type="button" class="accion secundaria chica" data-fac-tomar-obra>Tomar el de la obra</button>` : ""}</li>`).join("")}</ul>` : `<p class="ct-aviso ok">Nada lo frena: se puede emitir.</p>`}
         <div class="ct-acciones">
           <button type="button" class="accion" data-fac-emitir${d.puede_emitir || soloEspanol ? "" : " disabled"}>Emitir la factura</button>
           <button type="button" class="accion secundaria" data-fac-cambiar>Cambiar</button>
@@ -10464,6 +10807,10 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     // (el depósito con retención: un toque la pone en 0 en ESTE borrador; la de la obra no cambia)
     const r0 = card.querySelector("[data-fac-ret0]");
     if (r0) r0.addEventListener("click", () => accionFac(card, "fn_emision_borrador", { p: { documento: dd.id, retencion_pct: "0" } }, () => "El depósito va sin retención: mira cómo queda"));
+    // (5-dic) a quién se factura, otra vez el de la obra (cliente: null: la base lo vuelve a leer de la obra)
+    const tob = card.querySelector("[data-fac-tomar-obra]");
+    if (tob) tob.addEventListener("click", () => accionFac(card, "fn_emision_borrador", { p: { documento: dd.id, cliente: null } }, () => "A quién se factura: el de la obra. Mira cómo queda"));
+    alDocumento(card);
     card.querySelector("[data-fac-tirar]").addEventListener("click", () => montarForma(card, formaHTML("¿Tirar este borrador? No tiene número ni está en el libro: no queda nada.", "", "Tirarlo"),
       () => accionFac(card, "fn_emision_descartar", { p_documento: dd.id }, () => { S.fac.doc = null; S.fac.sub = "facturas"; return "Borrador tirado"; })));
     card.querySelector("[data-fac-cambiar]").addEventListener("click", () => formaBorrador(card, d));
@@ -10477,7 +10824,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       montarForma(card, formaHTML(`Vas a emitir la factura a <b>${esc((dd.cliente && dd.cliente.nombre) || "—")}</b> por <b class="ct-num">${fmt(dd.monto)}</b>${num(dd.retencion) ? ` (retenidos <span class="ct-num">${fmt(dd.retencion)}</span>; a pagar ahora <span class="ct-num">${fmt(dd.a_pagar)}</span>)` : ""}.
           ${numeroTxt} <b>Después ya no se cambia</b>: si sale mal, se anula con una nota de crédito y se hace otra.`,
         `<label class="ct-check"><input type="checkbox" name="si" required data-falta="Marca que la revisaste: después de emitirla no se cambia."> La revisé y se emite así</label>
-         ${espanol ? `<label class="ct-check"><input type="checkbox" name="idioma" required data-falta="La base ve texto que parece español: cámbialo o confirma que está bien así."> Lo que parece español está bien así (el cliente lo lee en inglés)</label>` : ""}`, "Emitir"), v => {
+         ${espanol ? `<label class="ct-check"><input type="checkbox" name="idioma" required data-falta="La base ve texto que parece español: cámbialo («Cambiar») o marca que lo mandas así."> Lo mando así aunque parezca español (el cliente lo verá tal cual)</label>` : ""}`, "Emitir"), v => {
         accionFac(card, "fn_emision_emitir", { p_documento: dd.id, p_visto: d.visto, p_opciones: v.idioma ? { idioma_revisado: true } : {} }, r => {
           // (si la serie saltó un número que ya llevaba una factura hecha fuera de la app, la base lo dice en «aviso»)
           S.fac.nota = { doc: dd.id, tipo: r.tardio || r.aviso ? "warn" : "ok", texto: `Emitida ${r.numero}${r.asiento ? ` (asiento ${r.asiento})` : " (sin asiento: es la de la retención)"}.${r.tardio ? ` ${typeof r.tardio === "string" ? r.tardio : "El mes de hoy estaba cerrado: el asiento entró con otra fecha contable (" + (r.fecha_contable || "—") + ")."}` : ""}${r.aviso ? ` ${r.aviso}` : ""} Ahora, el PDF y mandarla.` };
@@ -10494,7 +10841,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     montarForma(card, `<form class="ct-pide" novalidate><p class="ct-form-t">Cambiar el borrador. Lo que lee el cliente va en inglés.</p>
         ${dd.forma === "porcentaje" ? campoHTML("porcentaje", "Porcentaje del contrato (%)", "texto", `inputmode="decimal" value="${esc(String(num(dd.porcentaje)))}"`) : ""}
         ${conLinea ? `${campoHTML("descripcion", "Descripción de la línea (en inglés)", "texto", `value="${esc(l0.descripcion || "")}"`)}${campoHTML("detalle", "Detalle (opcional, en inglés)", "texto", `value="${esc(l0.detalle || "")}"`)}` : ""}
-        ${tm ? `<div class="ct-fac-lineas-ed">${(d.lineas || []).map((l, i) => lineaTmHTML(l, i)).join("") || lineaTmHTML({}, 0)}</div><div class="ct-acciones"><button type="button" class="accion secundaria chica" data-otra-linea>Otra línea</button></div>` : ""}
+        ${tm ? `<div class="ct-fac-lineas-ed">${(d.lineas || []).map((l, i) => lineaTmHTML(l, i)).join("") || lineaTmHTML({}, 0)}</div>${unidadesHTML()}<div class="ct-acciones"><button type="button" class="accion secundaria chica" data-otra-linea>Otra línea</button></div>` : ""}
         ${dd.forma !== "retencion" ? campoHTML("retencion_pct", `Retención de este borrador (%) · vacío = ${dd.retencion_origen === "borrador" ? "la de la obra" : `la de la obra (${esc(String(num(dd.retencion_pct) || 0))} %)`}`, "texto", `inputmode="decimal" value="${dd.retencion_origen === "borrador" ? esc(String(num(dd.retencion_pct))) : ""}"`) : ""}
         <fieldset class="ct-fac-cliente"><legend>A quién se factura (vacío todo = el de la obra)</legend>
           ${campoHTML("c_nombre", "Nombre", "texto", `value="${esc(cl.nombre || "")}"`)}${campoHTML("c_atencion", "Atención (persona)", "texto", `value="${esc(cl.atencion || "")}"`)}
@@ -10566,6 +10913,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       </section>
       <section class="ct-card ct-fac-previa" id="ct-fac-previa"><p class="ct-nota">Lo que recibió el cliente (congelado al emitir; el PDF se pinta de esto).</p>${facturaHTML(c, { etiqueta: `Invoice ${dd.numero}`, enlace: pdfs.length && pdfs[pdfs.length - 1].pago && pdfs[pdfs.length - 1].pago.url, cobra: pdfs.length && pdfs[pdfs.length - 1].pago ? pdfs[pdfs.length - 1].pago.monto : null })}</section>`;
     const card = $("ct-fac-doc");
+    alDocumento(card);
     card.querySelector("[data-fac-volver]").addEventListener("click", () => ir("facturas", { sub: "facturas" }));
     card.querySelectorAll("[data-fac-ver]").forEach(b => b.addEventListener("click", () => funcionFac(card, { accion: "ver", documento: dd.id, pdf_id: b.dataset.facVer }, r => {
       S.fac.ultimo = { doc: dd.id, url: r.url };
@@ -10578,6 +10926,10 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     }, { espera: "Haciendo el PDF (y el enlace de pago)…" });
     const pdfB = card.querySelector("[data-fac-pdf]"); if (pdfB) pdfB.addEventListener("click", () => hacerPdf(false));
     S.fac.sinEnlace = () => hacerPdf(true);
+    const exitoMandar = r => {
+      S.fac.nota = { doc: dd.id, tipo: (r.avisos || []).length ? "warn" : "ok", texto: `${r.reenvio ? "Reenviada" : "Mandada"} a ${r.para}${r.cc ? ` (copia ${r.cc})` : ""}.${(r.avisos || []).length ? " " + r.avisos.join(" ") : ""}` };
+      return `${r.reenvio ? "Reenviada" : "Mandada"} la ${dd.numero}`;
+    };
     const mandar = card.querySelector("[data-fac-mandar]");
     if (mandar) mandar.addEventListener("click", () => {
       if (!mfaActivo()) { mostrarErrorForma(card, "Mandar la factura pide el código del teléfono: actívalo en Conexiones y seguridad y entra con él."); return; }
@@ -10585,11 +10937,33 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
         `${campoHTML("para", "Para (uno o varios, separados por comas)", "texto", `inputmode="email" required value="${esc((c.cliente && c.cliente.correo) || "")}" data-falta="Di a quién se manda (su correo)."`)}
          ${campoHTML("cc", "Copia a alguien más (opcional)", "texto", `inputmode="email"`)}
          ${campoHTML("asunto", "Asunto (en inglés)", "texto", `value="${esc(`Invoice ${dd.numero} from ${(c.empresa && c.empresa.nombre) || ""}`.trim())}"`)}
-         ${campoHTML("mensaje", "Mensaje (opcional, en inglés)", "textarea")}`, envios.length ? "Reenviar" : "Mandar"), v => {
-        funcionFac(card, { accion: "enviar", documento: dd.id, para: v.para, ...(v.cc ? { cc: v.cc } : {}), ...(v.asunto ? { asunto: v.asunto } : {}), ...(v.mensaje ? { mensaje: v.mensaje } : {}) }, r => {
-          S.fac.nota = { doc: dd.id, tipo: (r.avisos || []).length ? "warn" : "ok", texto: `${r.reenvio ? "Reenviada" : "Mandada"} a ${r.para}${r.cc ? ` (copia ${r.cc})` : ""}.${(r.avisos || []).length ? " " + r.avisos.join(" ") : ""}` };
-          return `${r.reenvio ? "Reenviada" : "Mandada"} la ${dd.numero}`;
-        }, { espera: "Mandando el correo (con el PDF)…" });
+         ${campoHTML("mensaje", "Mensaje (opcional, en inglés)", "textarea")}
+         <input type="hidden" name="sin_enlace" value="">
+         <label class="ct-check ct-fac-idioma-correo" hidden><input type="checkbox" name="idioma_ok"> Lo mando así aunque parezca español (el cliente lo verá tal cual)</label>`, envios.length ? "Reenviar" : "Mandar"), async v => {
+        if (S.ocupado) return;
+        // (5-dic, retoques) «Mandar sin enlace de pago» (lo ofrece el error del enlace, abajo) entra POR AQUÍ, con sin_enlace = "1":
+        // con lo que el formulario tiene AHORA (si Edgar cambió el «Para» o el asunto después del error, va lo nuevo) y con las
+        // mismas comprobaciones que «Mandar» (lo obligatorio y el español del asunto y del mensaje)
+        const sinEnlace = v.sin_enlace === "1";
+        const cuerpo = { accion: "enviar", documento: dd.id, para: v.para, ...(v.cc ? { cc: v.cc } : {}), ...(v.asunto ? { asunto: v.asunto } : {}), ...(v.mensaje ? { mensaje: v.mensaje } : {}), ...(sinEnlace ? { sin_enlace: true } : {}) };
+        // (5-dic, paquete A de C-P3) EL ASUNTO Y EL MENSAJE los escribe Edgar y el cliente los lee tal cual: si parecen español (la
+        // misma regla de la base, fn_emision_parece_espanol), se dice y se pide cambiarlos o marcar que van así. Si la base no
+        // contesta a esa pregunta, no se frena (es una ayuda; el envío dirá si no hay señal).
+        const texto = [v.asunto, v.mensaje].filter(Boolean).join("\n");
+        if (texto && !v.idioma_ok) {
+          let esp = false;
+          try { esp = (await DB._rpc("fn_emision_parece_espanol", { p: texto })) === true; } catch { esp = false; }
+          if (esp) {
+            const casilla = card.querySelector(".ct-fac-idioma-correo"); if (casilla) casilla.hidden = false;
+            // (5-dic, segunda vuelta) si llegó por «Mandar sin enlace de pago», el botón del formulario volvería a pedir el enlace (y a
+            // fallar): se dice cuál tocar después
+            mostrarErrorForma(card, sinEnlace
+              ? `El asunto o el mensaje parecen español, y el cliente los lee tal cual: escríbelos en inglés, o marca la casilla y vuelve a tocar «Mandar sin enlace de pago» (abajo). El «${envios.length ? "Reenviar" : "Mandar"}» de aquí volvería a pedir el enlace de pago.`
+              : "El asunto o el mensaje parecen español, y el cliente los lee tal cual: escríbelos en inglés, o marca que los mandas así.");
+            return;
+          }
+        }
+        funcionFac(card, cuerpo, exitoMandar, { espera: sinEnlace ? "Mandando el correo sin enlace de pago (con el PDF)…" : "Mandando el correo (con el PDF)…" });
       });
     });
     const mano = card.querySelector("[data-fac-mano]");
@@ -10620,6 +10994,22 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       res: "ct-fac-res", ms: 120000, pide: "la factura lo pide", girar: true, errorHTML: errorFacFuncHTML,
       alFallar: err => {
         const b = card.querySelector("[data-fac-sinenlace]"); if (b) b.addEventListener("click", () => S.fac.sinEnlace && S.fac.sinEnlace());
+        // (5-dic, paquete A de C-P3) al MANDAR, si falló el enlace de pago: el correo sin él. Antes solo se ofrecía hacer el PDF sin
+        // enlace, y «Mandar» lo volvía a pedir y volvía a fallar (un bucle). (5-dic, retoques) Va por el MISMO camino que «Mandar»:
+        // el formulario (que sigue abierto) se envía otra vez con sin_enlace, así salen sus valores de AHORA —antes salía el cuerpo
+        // del primer intento aunque Edgar hubiera corregido el «Para» o el asunto— y pasan las mismas comprobaciones (el español)
+        const m = card.querySelector("[data-fac-mandar-sinenlace]");
+        if (m) m.addEventListener("click", () => {
+          const form = card.querySelector(".ct-form form"), h = form && form.querySelector('[name="sin_enlace"]');
+          if (!h || typeof form.requestSubmit !== "function") {
+            const bm = card.querySelector("[data-fac-mandar]"), nombre = (bm && bm.textContent.trim()) || "Mandar por correo";
+            m.insertAdjacentHTML("afterend", `<span class="ct-sub ct-fac-sinform"> Cerraste el correo: ábrelo otra vez («${esc(nombre)}») y vuelve a mandarlo.</span>`);
+            m.disabled = true;
+            return;
+          }
+          h.value = "1";
+          try { form.requestSubmit(); } finally { h.value = ""; }
+        });
         const a = card.querySelector("[data-fac-apuntar]");
         if (a && err.datos && err.datos.datos) a.addEventListener("click", () => {
           const x = err.datos.datos;
@@ -10628,15 +11018,19 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       }
     }, opciones));
   }
-  const ENLACE_FALLA = ["STRIPE_ACH", "STRIPE_PERMISO", "STRIPE_CAIDO", "STRIPE_ENLACE", "STRIPE", "ENLACE", "CONFIG", "MX008"];
+  const ENLACE_FALLA = ["STRIPE_ACH", "STRIPE_PERMISO", "STRIPE_CAIDO", "STRIPE_ENLACE", "STRIPE_CONFIG", "STRIPE", "ENLACE", "CONFIG", "MX008"];
   function errorFacFuncHTML(err, cuerpo) {
     if (esFalloDeRed(err) || !navigator.onLine) return `<p class="ct-aviso bad">Sin señal: no se hizo nada.</p>`;
     if (err.estado === 404 && !err.codigo) return `<p class="ct-aviso bad">La función «facturas» no está desplegada en Supabase (Edge Functions → facturas): sin ella no hay PDF ni correo. Mientras, la factura se puede entregar en mano.</p>`;
     if (err.codigo === "MFA") return `<p class="ct-aviso warn">Falta el código del teléfono: entra otra vez con él.</p>`;
     if (err.codigo === "SIN_APUNTAR") return `<p class="ct-aviso bad">${esc(err.message)} <button type="button" class="accion secundaria chica" data-fac-apuntar>Apuntar el envío</button></p>`;
-    const conPdf = cuerpo && (cuerpo.accion === "pdf" || cuerpo.accion === "enviar") && !cuerpo.sin_enlace && /^STRIPE|^ENLACE$/.test(String(err.codigo || ""));
+    // lo que falló es el enlace de pago (STRIPE_…, ENLACE): la factura se hace —o se manda— sin él, con el «How to pay» de la casa
+    const delEnlace = cuerpo && !cuerpo.sin_enlace && /^STRIPE|^ENLACE$/.test(String(err.codigo || ""));
     const tipo = /^MX|^22/.test(String(err.codigo || "")) || err.estado === 409 ? "warn" : "bad";
-    return `<p class="ct-aviso ${ENLACE_FALLA.includes(String(err.codigo || "")) || tipo === "warn" ? "warn" : "bad"}">${esc(err.message)}${conPdf ? ` <button type="button" class="accion secundaria chica" data-fac-sinenlace>Hacer el PDF sin enlace de pago</button>` : ""}</p>`;
+    const salida = !delEnlace ? ""
+      : cuerpo.accion === "enviar" ? ` <button type="button" class="accion secundaria chica" data-fac-mandar-sinenlace>Mandar sin enlace de pago</button><br><span class="ct-sub">Sale el correo con lo que tiene ahora el formulario de arriba (a quién, la copia, el asunto y el mensaje: si los cambias, va lo nuevo), con el PDF y el «How to pay», sin el botón de pago.</span>`
+      : cuerpo.accion === "pdf" ? ` <button type="button" class="accion secundaria chica" data-fac-sinenlace>Hacer el PDF sin enlace de pago</button>` : "";
+    return `<p class="ct-aviso ${ENLACE_FALLA.includes(String(err.codigo || "")) || tipo === "warn" ? "warn" : "bad"}">${esc(err.message)}${salida}</p>`;
   }
 
   // ---------- Ajustes: lo que sale en la factura ----------
@@ -10650,20 +11044,26 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     const c = cfg[0], e = c.empresa || {}, est = S.fac.estado || {};
     // (por qué la tarjeta está apagada: el texto de la base, el mismo de la factura, el pago y el control)
     const tarjetaTxt = est.tarjeta_texto || "La tarjeta está apagada: se enciende cuando el sistema de cobros sepa registrar el recargo. Por ahora el pago en línea es solo por cuenta de banco (ACH), y la factura no le ofrece tarjeta al cliente.";
-    const EMP = [["nombre", "Nombre de la empresa (como sale en la factura)"], ["licencia", "Licencia"], ["direccion", "Dirección"], ["telefono", "Teléfono"], ["correo", "Correo (el de las facturas)"], ["web", "Web"]];
+    // (5-dic, paquete A de C-P3, M5 e I4) en el teléfono, un campo por renglón; los obligatorios dicen que lo son; y cada campo que
+    // se suele poner mal, su pista (la licencia: solo el número; el correo: de tu dominio verificado —con un Gmail no sale—)
+    const EMP = [["nombre", "Nombre de la empresa (como sale en la factura) · obligatorio", "Tal cual lo lee el cliente, en inglés: «… Electrical Solutions, Inc.»."],
+      ["licencia", "Licencia", "Solo el número: el PDF ya escribe «Licensed Electrical Contractor»."], ["direccion", "Dirección", ""], ["telefono", "Teléfono", ""],
+      ["correo", "Correo (el de las facturas)", "Tiene que ser de tu dominio verificado (el mismo con el que manda el cartero): con un Gmail el correo no sale. Ponlo ANTES de emitir. Desde él salen las facturas (salvo que en Supabase esté FACTURAS_REMITENTE) y a él contesta el cliente."],
+      ["web", "Web", ""]];
     facCuerpo().innerHTML = `<section class="ct-card ct-fac-ajustes" id="ct-fac-ajustes"><h2>Lo que sale en la factura</h2>
         ${notaFacHTML("ajustes")}
         <form class="ct-pide" id="ct-fac-ajustes-form" novalidate>
           <p class="ct-nota">Todo lo que lee el cliente va en inglés. Sin el nombre de la empresa y el «How to pay» no se emite.</p>
-          <fieldset class="ct-fac-cliente"><legend>La empresa</legend>${EMP.map(([k, t]) => campoHTML(`e_${k}`, t, "texto", `value="${esc(e[k] || "")}"`)).join("")}</fieldset>
-          <label class="ct-campo">How to pay (en inglés)<textarea name="como_pagar" rows="3" placeholder="Check payable to … · Bank wire: call us for the details.">${esc(c.como_pagar || "")}</textarea>
+          <fieldset class="ct-fac-cliente ct-fac-empresa"><legend>La empresa</legend>${EMP.map(([k, t, pista]) => `<label class="ct-campo">${esc(t)}<input name="e_${k}" autocomplete="off" value="${esc(e[k] || "")}"${k === "correo" ? ` inputmode="email"` : ""}>${pista ? `<span class="ct-sub">${esc(pista)}</span>` : ""}</label>`).join("")}</fieldset>
+          <label class="ct-campo">How to pay (en inglés) · obligatorio<textarea name="como_pagar" rows="5" placeholder="Check payable to … · Bank wire: call us for the details.">${esc(c.como_pagar || "")}</textarea>
             <span class="ct-sub">Sale igual en TODAS las facturas, también en las que no llevan enlace de pago (la de la retención, o un PDF hecho sin enlace). No hables aquí del enlace: cuando una factura lo lleva, el PDF y el correo añaden solos «Pay $… online by bank transfer (ACH)» con su enlace y su código QR.</span></label>
           <p class="ct-aviso warn ct-fac-como-aviso" id="ct-fac-como-aviso"${hablaDeEnlace(c.como_pagar) ? "" : " hidden"}>Este «How to pay» habla de un enlace de pago: en las facturas que no lo llevan (la de la retención, o un PDF sin enlace) el cliente lo buscará y no estará. Escríbelo para que sirva con enlace y sin él.</p>
           <div class="ct-fila">
             ${campoHTML("terminos_dias", "Días para pagar (0 = Due on receipt)", "texto", `inputmode="numeric" value="${esc(c.terminos_dias)}"`)}
             ${campoHTML("pdf_dias", "Avisar de una factura sin PDF o sin mandar a los … días", "texto", `inputmode="numeric" value="${esc(c.pdf_dias)}"`)}
           </div>
-          <label class="ct-campo">Términos (opcional, en inglés)<textarea name="terminos_texto" rows="2">${esc(c.terminos_texto || "")}</textarea></label>
+          <label class="ct-campo">Términos (opcional, en inglés)<textarea name="terminos_texto" rows="3">${esc(c.terminos_texto || "")}</textarea>
+            <span class="ct-sub">No repitas cuándo vence: la factura ya lo dice («Payment is due on receipt.», o los días de arriba).</span></label>
           <label class="ct-check"><input type="checkbox" name="ach"${c.ach ? " checked" : ""}> Ofrecer el pago en línea por cuenta de banco (ACH, con Stripe)</label>
           <p class="ct-aviso warn ct-fac-tarjeta">${esc(tarjetaTxt)}${c.tarjeta_pct != null ? ` En los ajustes quedó un porcentaje de tarjeta puesto (${esc(c.tarjeta_pct)} %): no se usa.` : ""}</p>
           <details class="ct-fac-avanzado"><summary>El corte y el número</summary>
@@ -10675,9 +11075,14 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
           </details>
           <div class="ct-acciones"><button type="submit" class="accion">Guardar los ajustes</button></div>
         </form><div class="ct-form" hidden></div>
+        <div class="ct-fac-bloque ct-fac-comprobar"><h3>¿Sale el correo y el pago en línea?</h3>
+          <p class="ct-sub">Pregunta a las dos funciones de Supabase (la de las facturas y la de los cobros en línea) qué les falta, sin mandar ni cobrar nada: quién mandaría el correo, la llave de Resend y la de Stripe.</p>
+          <div class="ct-acciones"><button type="button" class="accion secundaria" data-fac-comprobar>Comprobar</button></div>
+          <div class="ct-fac-comprobado" aria-live="polite"></div></div>
         <p class="ct-sub">Cambiado ${esc(fechaHora(c.actualizado))}.</p>
       </section>`;
     const card = $("ct-fac-ajustes"), form = $("ct-fac-ajustes-form");
+    card.querySelector("[data-fac-comprobar]").addEventListener("click", ev => comprobarFac(card, ev.currentTarget));
     // el aviso del «How to pay» que habla de un enlace, mientras se escribe
     form.elements.como_pagar.addEventListener("input", ev => { $("ct-fac-como-aviso").hidden = !hablaDeEnlace(ev.target.value); });
     form.addEventListener("submit", ev => {
@@ -10711,6 +11116,41 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
         : `Con el corte en el <b>${esc(fechaLarga(p.corte))}</b>, el 🧾 de cada hito vuelve a mandar la factura a QuickBooks hasta ese día; aquí solo se preparan borradores.`,
         "", "Sí, mover el corte"), () => guardar());
     });
+  }
+
+  // (5-dic, paquete A de C-P3, I4) «COMPROBAR»: la salud de las dos funciones de borde, con la sesión del dueño. La de las facturas
+  // dice quién mandaría el correo (FACTURAS_REMITENTE, o el correo de la empresa de estos Ajustes: con la sesión lo puede leer) y si
+  // está la llave de Resend; la de los cobros en línea (stripe), si su llave y sus secretos están y en qué modo. Solo lee: no manda
+  // ni cobra nada. Lo que ninguna de las dos puede ver (el dominio verificado en Resend, ACH activo en Stripe) se dice.
+  async function comprobarFac(card, boton) {
+    const caja = card.querySelector(".ct-fac-comprobado"); if (!caja || S.ocupado) return;
+    if (!navigator.onLine) { caja.innerHTML = `<p class="ct-aviso bad">Sin señal: no se miró nada.</p>`; return; }
+    boton.disabled = true; boton.classList.add("ct-girando");
+    caja.innerHTML = `<p class="ct-aviso ct-espera" role="status">Preguntando a las funciones de Supabase…</p>`;
+    const [fa, st] = await Promise.allSettled([DB._funcion("facturas", { accion: "salud" }, 20000), DB._funcion("stripe", { accion: "salud" }, 20000)]);
+    boton.disabled = false; boton.classList.remove("ct-girando");
+    const filas = [], sinDesplegar = e => e && e.estado === 404 && !e.codigo;
+    if (fa.status === "rejected") {
+      filas.push(["bad", sinDesplegar(fa.reason) ? "La función «facturas» no está desplegada en Supabase (Edge Functions → facturas): sin ella no hay PDF ni correo."
+        : `La función «facturas» no contestó: ${(fa.reason && fa.reason.message) || "sin texto"}.`]);
+    } else {
+      const f = fa.value || {};
+      filas.push([f.resend ? "ok" : "bad", f.resend ? "El correo (Resend): la llave está." : "El correo (Resend): falta la llave (RESEND_API_KEY) en Supabase → Edge Functions → Secrets."]);
+      if (!Array.isArray(f.avisos)) filas.push(["warn", `La función «facturas» desplegada es la de antes (${f.version || "sin versión"}): no sabe decir quién manda el correo. Despliega la nueva (supabase/functions/facturas).`]);
+      else filas.push([/^(ninguno|FACTURAS_REMITENTE \(no vale\))/.test(String(f.remitente || "")) ? "bad" : /no se pudo|no se puede/.test(String(f.remitente || "")) ? "warn" : "ok", `Quién manda el correo: ${f.remitente || "—"}.`]);
+      (Array.isArray(f.falta) ? f.falta : []).forEach(x => filas.push(["bad", `Falta: ${x}.`]));
+      (Array.isArray(f.avisos) ? f.avisos : []).forEach(x => filas.push(["warn", x]));
+    }
+    if (st.status === "rejected") {
+      filas.push(["bad", sinDesplegar(st.reason) ? "La función de los cobros en línea (stripe) no está desplegada: sin ella no hay enlace de pago (las facturas salen sin él)."
+        : `La función de los cobros en línea (stripe) no contestó: ${(st.reason && st.reason.message) || "sin texto"}.`]);
+    } else {
+      const s = st.value || {}, faltan = Array.isArray(s.falta) ? s.falta : [];
+      filas.push([faltan.length ? "bad" : s.modo === "real" ? "ok" : "warn", faltan.length ? `Los cobros en línea (Stripe): falta ${faltan.join(", ")}.`
+        : s.modo === "real" ? "Los cobros en línea (Stripe): la llave real (restringida) y sus secretos están." : "Los cobros en línea (Stripe): la llave es de PRUEBA (rk_test_): los enlaces no cobran de verdad."]);
+    }
+    caja.innerHTML = `<ul class="ct-jr-avisos">${filas.map(([t, x]) => `<li class="ct-aviso ${t}">${esc(x)}</li>`).join("")}</ul>
+      <p class="ct-sub">Lo que esto no puede ver: que el dominio del correo esté verificado en Resend, y que el pago por cuenta de banco (ACH) esté activo en Stripe y su llave pueda escribir enlaces. Eso lo dice la primera factura que te mandes a ti mismo.</p>`;
   }
 
   // ============================================================

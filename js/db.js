@@ -1272,6 +1272,13 @@
     eliminarHito: id => api(`hitos?id=eq.${id}`, { metodo: "DELETE" }),
     // Marcar una factura pagada (o devolverla a sin pagar) sin tocar SQL
     cambiarFactura: (id, cambios) => actualizar(`facturas?id=eq.${id}`, cambios),
+    // (C-P3 paquete B, 9-dic) Marcar una factura cobrada SOLO SI SIGUE SIN COBRAR: devuelve la fila
+    // que cambió, o [] si ya estaba marcada (la marcó Contabilidad al entrar su pago, y ya subió
+    // «Cobrado»: la app no ofrece sumarlo otra vez)
+    cobrarFactura: id => actualizar(`facturas?id=eq.${id}&pagada=not.is.true`, { pagada: true }),
+    // Las facturas de un hito, recién leídas (¿ya está cobrada la suya?; con su monto: ¿«Cobrado»
+    // de la obra llega a lo que suman sus facturas cobradas?)
+    facturasDeHito: hito => leer(`facturas?select=id,num,monto,pagada,cobrado,estado&hito_id=eq.${hito}`),
     cambiarPerfil: (id, cambios) => actualizar(`perfiles?id=eq.${id}`, cambios),
     crearPunto: fila => insertarSinRespuesta("alcance_puntos", fila),
     cambiarPunto: (id, cambios) => actualizar(`alcance_puntos?id=eq.${id}`, cambios),
@@ -1433,6 +1440,11 @@
     // que es la que cuadra la app con el banco)
     cambiarFinanzas: (proyectoId, cambios) =>
       actualizar(`finanzas_proyecto?proyecto_id=eq.${encodeURIComponent(proyectoId)}`, cambios),
+    // (9-dic) «Cobrado» de la obra recién leído de la base (el de la pantalla puede ser de antes de
+    // que Contabilidad lo subiera). null si no hay fila o no se sabe
+    cobradoDeObra: proyectoId =>
+      leer(`finanzas_proyecto?select=cobrado&proyecto_id=eq.${encodeURIComponent(proyectoId)}`)
+        .then(f => Array.isArray(f) && f[0] && f[0].cobrado !== null && f[0].cobrado !== undefined ? Number(f[0].cobrado) : null),
     // Guarda (o actualiza) el costo por hora de un trabajador
     guardarCosto: (usuarioId, costoHora) => api("costos_equipo", {
       metodo: "POST",

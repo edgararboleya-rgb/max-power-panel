@@ -338,6 +338,20 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-mes-filas b { font-size: var(--fs-5); color: var(--mp-ink); letter-spacing: -.01em; white-space: nowrap; }
 @media (min-width: 700px) { #conta-raiz .ct-fichas { grid-template-columns: repeat(4, minmax(0, 1fr)); } #conta-raiz .ct-mes-filas b { font-size: var(--fs-7); } }
 @media (min-width: 1024px) { #conta-raiz .ct-ficha .ct-val { font-size: var(--fs-8); } }
+/* (9-dic, C-D7) la marca del libro, arriba de la portada: sano (verde), en rojo, o sin revisar hoy (ámbar); siempre con su palabra y su icono */
+#conta-raiz .ct-salud { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .6rem; margin: 0; padding: .5rem .8rem; border-radius: 10px; min-width: 0;
+  border: 1.5px solid var(--mp-warn-bd); background: var(--warn-bg); color: var(--warn-ink); font-size: .9rem; line-height: 1.35; }
+#conta-raiz .ct-salud.sano { border-color: var(--ok); background: var(--ok-bg); color: var(--ok-ink); }
+#conta-raiz .ct-salud.rojo { border-color: var(--bad-line); background: var(--mp-danger-bg); color: var(--bad); }
+#conta-raiz .ct-salud > svg { width: 1.25rem; height: 1.25rem; flex: none; margin: 0; }
+#conta-raiz .ct-salud-txt { flex: 1 1 12rem; min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--mp-ink-2); }
+#conta-raiz .ct-salud-palabra { font-weight: 800; text-transform: uppercase; letter-spacing: .02em; font-size: .82rem; margin-right: .25rem; color: var(--warn-ink); }
+#conta-raiz .ct-salud.sano .ct-salud-palabra { color: var(--ok-ink); }
+#conta-raiz .ct-salud.rojo .ct-salud-palabra, #conta-raiz .ct-salud-err { color: var(--bad); }
+#conta-raiz .ct-salud-err { display: block; font-weight: 700; }
+#conta-raiz .ct-salud .accion { flex: none; min-height: var(--tap); }
+#conta-raiz .ct-atn.rojo { border-left: 3px solid var(--bad); padding-left: .55rem; }
+#conta-raiz .ct-salud-aqui { outline: 3px solid var(--bad); outline-offset: 2px; border-radius: 6px; }
 #conta-raiz .ct-atender { border-left: 4px solid var(--warn-ink); }
 #conta-raiz .ct-atender.ok { border-left-color: var(--ok); }
 #conta-raiz .ct-atn-lista { list-style: none; margin: 0; padding: 0; }
@@ -975,6 +989,11 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-check { display: flex; align-items: flex-start; gap: .55rem; font-size: .92rem; font-weight: 600; color: var(--mp-ink); min-height: var(--tap); padding: .45rem 0; cursor: pointer; }
 #conta-raiz .ct-check input { width: 22px; height: 22px; margin: .05rem 0 0; flex: none; accent-color: var(--cu-dark); }
 #conta-raiz .ct-fac-ajustes .ct-fila { margin: .3rem 0; }
+/* (5-dic, paquete A de C-P3) los datos de la empresa en Ajustes: en el teléfono, un campo por renglón (de dos en dos las casillas
+   quedaban estrechas y el texto se cortaba), con su pista debajo; en la computadora, de dos en dos */
+#conta-raiz .ct-fac-ajustes .ct-fac-empresa { grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) { #conta-raiz .ct-fac-ajustes .ct-fac-empresa { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#conta-raiz .ct-fac-ajustes .ct-campo > .ct-sub { font-weight: 500; }
 #conta-raiz .ct-fac-avanzado summary { cursor: pointer; font-weight: 700; color: var(--mp-ink-2); padding: .4rem 0; min-height: var(--tap); }
 /* una factura: el borrador o la emitida */
 #conta-raiz .ct-fac-doc .ct-cab h2 { overflow-wrap: anywhere; }
@@ -1441,6 +1460,22 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-tb-n { min-width: 22px; height: 22px; border-radius: 999px; background: var(--mp-sky-3); color: var(--mp-ink); font-size: .75rem; font-weight: 800;
   display: inline-grid; place-items: center; padding: 0 6px; font-variant-numeric: tabular-nums; }
 #conta-raiz .ct-tb-n.alarma { background: var(--bad); color: var(--mp-white); }
+/* (9-dic, C-D8) cuántas semanas de gastos cubre el dinero que hay: una frase, y su porqué plegado */
+#conta-raiz .ct-tb-cob { display: grid; gap: .35rem; padding: .7rem .9rem; min-width: 0; border-left: 4px solid var(--mp-blue); }
+#conta-raiz .ct-tb-cob.sin { border-left-color: var(--mp-line-2); }
+#conta-raiz .ct-tb-cob.leyendo { opacity: .6; }
+#conta-raiz .ct-tb-cob-txt { margin: 0; font-size: 1.05rem; font-weight: 800; color: var(--mp-ink); line-height: 1.3; overflow-wrap: anywhere; }
+#conta-raiz .ct-tb-cob.sin .ct-tb-cob-txt { font-size: .95rem; font-weight: 600; color: var(--mp-ink-2); }
+#conta-raiz .ct-tb-cob-txt .ct-tb-i { color: var(--ok); }
+#conta-raiz .ct-tb-cob.sin .ct-tb-cob-txt .ct-tb-i { color: var(--mp-ink-3); }
+/* ((9-dic, la revisión) el aviso de que el libro no está al día en esas semanas: a la vista, debajo de la frase, con su icono) */
+#conta-raiz .ct-tb-cob-av { display: flex; align-items: flex-start; gap: .4rem; margin: 0; padding: .4rem .6rem; border-radius: 8px; background: var(--warn-bg); color: var(--warn-ink); font-size: .9rem; font-weight: 600; line-height: 1.4; min-width: 0; overflow-wrap: anywhere; }
+#conta-raiz .ct-tb-cob-av > svg { width: 1.1rem; height: 1.1rem; flex: none; margin-top: .1rem; }
+#conta-raiz .ct-tb-cob-av > span { min-width: 0; }
+#conta-raiz .ct-tb-cob-ir .ct-tb-ir { min-height: var(--tap); }
+#conta-raiz .ct-tb-cob-pq > summary { cursor: pointer; min-height: var(--tap); display: inline-flex; align-items: center; font-weight: 700; font-size: .88rem; color: var(--cu-dark); }
+#conta-raiz .ct-tb-cob-pq > summary:focus-visible { outline: 3px solid var(--mp-blue); outline-offset: 2px; }
+#conta-raiz .ct-tb-cob-pq p { margin: .3rem 0; font-size: .9rem; line-height: 1.45; color: var(--mp-ink-2); overflow-wrap: anywhere; }
 /* «El negocio de un vistazo» y la rejilla */
 #conta-raiz .ct-tb-vistazo { display: grid; gap: .1rem; margin-top: .35rem; }
 #conta-raiz .ct-tb-h { margin: 0; font-size: var(--fs-h2); font-weight: 800; letter-spacing: -.01em; }
