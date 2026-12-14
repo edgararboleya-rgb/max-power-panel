@@ -14,6 +14,29 @@
 --   ni horas, que la prueba busca sola: ya no depende de las visitas de la semana;
 --   y la 19, el siguiente cargo con su obra del día, en 2099, por lo mismo).
 --
+-- 14-dic-2026 (C-F39; nada de la app cambia): la corrida no manda NADA a la pantalla
+-- hasta el final y confirma lo guardado antes de enseñar la tabla. Antes,
+-- si el SQL Editor dejaba de esperar (a los 3 minutos), el aviso del final
+-- («ya existe, se salta») o la propia tabla rompían la conexión y Postgres
+-- deshacía la corrida entera, sin guardar nada (le pasó a c11-pruebas el
+-- 11-dic): ahora pruebas.c17_resultado queda igual, y se lee con
+--   select * from pruebas.c17_resultado order by n;
+-- Cada fila trae además cuántos segundos tardó su prueba («segundos»,
+-- también en pruebas.c17_resultado) y a qué hora terminó («hora»). En
+-- el banco, psql -1 dice al final «WARNING: there is no transaction in
+-- progress»: es su propio COMMIT, que ya no tiene nada que confirmar.
+-- Y LAS DOCE QUE ESPERABAN QUE UNA RUTINA QUE CORTA POR RELOJ LO HICIERA
+-- TODO DE UNA VEZ (la 17, 18, 27, 29, 33, 35, 36, 44, 54, 66, 73 y 76: la
+-- rutina que registra sola y sus recibos, un grupo y deshacer una tanda)
+-- la llaman como la pantalla: otra vez mientras diga que no terminó
+-- (pg_temp.b17_solo_todo, b17_grupo_todo y b17_tanda_todo; la 33, con el
+-- reloj de la tarea de la base, porque su cargo frenado se come el de la
+-- pantalla: C-F40). Con la base lenta una llamada no llegaba a todo: el
+-- 11-dic la 54 salió en rojo sin que la app fallara. Si una falla, lo
+-- obtenido dice cuántas vueltas dio la rutina y qué dijo la última. En el
+-- banco siguen siendo una llamada; con cada cargo más lento que el reloj
+-- (pruebas/conta/rutinas-lentas.sql) las doce fallaban y ahora pasan.
+--
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
 --     -f docs/conta/c17-pruebas.sql).
@@ -291,7 +314,21 @@
 --    queda en solo_ultimo.error, lo dice el control 80, nada queda a medias
 --    y se quita a la corrida buena.
 -- =====================================================================
+-- (14-dic-2026, C-F39) NADA A LA PANTALLA HASTA EL FINAL. El SQL Editor de
+-- Supabase deja de esperar a los 3 minutos y cierra la conexión; si después
+-- la corrida le manda cualquier cosa (un aviso como «ya existe, se salta», una
+-- tabla), Postgres ve la conexión rota y deshace la corrida ENTERA, sin
+-- guardar nada (le pasó a c11-pruebas el 11-dic). Así que, mientras corre, a
+-- la pantalla solo le puede llegar un error (los avisos se callan, también los
+-- de las capas), el resultado se guarda y se confirma antes de enseñar la
+-- tabla (el «commit» del final) y cada fila dice cuántos segundos tardó su
+-- prueba. Dura lo que dura la corrida.
+set local client_min_messages = error;
+
 create temp table if not exists _pruebas(n int, prueba text, esperado text, obtenido text, ok boolean);
+-- (14-dic, C-F39) cuánto tardó cada prueba: la hora de su fila y, al final, los segundos desde la anterior
+alter table _pruebas add column if not exists segundos numeric(8,1),
+                     add column if not exists hora timestamptz default clock_timestamp();
 truncate _pruebas;
 
 create temp table if not exists _b17 (k text primary key, v text);
@@ -452,6 +489,129 @@ begin
   perform pg_temp.b17_ser('editor');
   return r;
 end $$;
+-- (14-dic, C-F39) LAS RUTINAS QUE CORTAN POR RELOJ, LLAMADAS COMO LAS LLAMA LA PANTALLA. La rutina que registra sola
+-- (fn_bandeja_solo), un grupo (fn_bandeja_grupo) y deshacer una tanda (fn_bandeja_deshacer_tanda) no empiezan otro cargo
+-- pasado su reloj (3 s de fábrica) y dicen que no terminaron; la pantalla las llama otra vez. En el banco una llamada llega
+-- a todo, pero producción va varias veces más lenta: el 11-dic la 54 registró el primer cargo y se le acabó el reloj antes
+-- del segundo («la rutina: NO: B17-54C casado, B17-54D pendiente…»), y no era un fallo de la app. Las pruebas que esperan
+-- que la rutina lo haga TODO la llaman así, juntando lo de cada vuelta; en el banco sigue siendo una sola llamada. Si aun
+-- así no sale, lo obtenido dice cuántas vueltas dio y qué dijo la última (pg_temp.b17_vueltas). (Lo prueba, con cada cargo
+-- más lento que el reloj, pruebas/conta/rutinas-lentas.sql.)
+-- La rutina, hasta 10 vueltas: otra vez (1) si cortó por reloj (completo = false) y entró algo, como la pantalla; (2) si lo
+-- cobrado cortó por reloj (cobradas.completo = false); y (3) lo de los recibos que llegan después, que no dice si terminó
+-- (fn_bandeja_recibos tiene la mitad del reloj): si la llamada tardó más que esa mitad, puede que no los mirara todos, y la
+-- siguiente sigue donde estaba (los que ya esperan se saltan en un momento): otra vez mientras lo que esperan cambie.
+-- Devuelve lo de la última vuelta, con «registrados», «propuestas_ia» y lo cobrado de TODAS, y «vueltas».
+create or replace function pg_temp.b17_solo_todo(p jsonb default '{}'::jsonb) returns jsonb language plpgsql as $$
+declare
+  r      jsonb;
+  t0     timestamptz;
+  i      int := 0;
+  v_reg  jsonb := '[]'::jsonb;
+  v_ia   jsonb := '[]'::jsonb;
+  v_mar  jsonb := '[]'::jsonb;
+  v_hit  jsonb := '[]'::jsonb;
+  v_rec  text;
+  v_ant  text;
+  v_ms   numeric := coalesce(fn_bandeja_num(p->>'ms'), fn_bandeja_num(p->>'segundos') * 1000, 3000);
+begin
+  loop
+    i := i + 1;
+    t0 := clock_timestamp();
+    r := pg_temp.b17_solo(p);
+    v_reg := v_reg || coalesce(r->'registrados', '[]'::jsonb);
+    v_ia := v_ia || coalesce(r->'propuestas_ia', '[]'::jsonb);
+    v_mar := v_mar || coalesce(r->'cobradas'->'marcadas', '[]'::jsonb);
+    v_hit := v_hit || coalesce(r->'cobradas'->'hitos', '[]'::jsonb);
+    v_rec := r->'recibos'->>'esperan';
+    exit when i >= 10
+           or not ((coalesce(r->>'completo', '') = 'false' and jsonb_array_length(coalesce(r->'registrados', '[]'::jsonb)) > 0)
+                   or coalesce(r->'cobradas'->>'completo', '') = 'false'
+                   or (clock_timestamp() - t0 >= make_interval(secs => v_ms / 2000.0) and v_rec is distinct from v_ant));
+    v_ant := v_rec;
+  end loop;
+  return r || jsonb_build_object('registrados', v_reg, 'vueltas', i)
+           || case when v_ia <> '[]'::jsonb then jsonb_build_object('propuestas_ia', v_ia) else '{}'::jsonb end
+           || case when r ? 'cobradas' or v_mar <> '[]'::jsonb or v_hit <> '[]'::jsonb
+                   then jsonb_build_object('cobradas', coalesce(r->'cobradas', '{}'::jsonb) || jsonb_build_object('marcadas', v_mar, 'hitos', v_hit))
+                   else '{}'::jsonb end;
+end $$;
+-- Un grupo, como la pantalla: mientras diga «sigue», otra vez con la misma tanda y sin lo que ya miró (registrado o
+-- frenado), hasta 60 vueltas (las de la pantalla). Sin lista de movimientos, la de la segunda vuelta son los pendientes que
+-- quedan. Devuelve lo de la última, con «hechos», «monto», «registrados», «quedan» y lo de la IA de TODAS, lo recordado de la
+-- última que lo dijo, y «vueltas».
+create or replace function pg_temp.b17_grupo_todo(p_clave text, p_accion text, p_datos jsonb default '{}'::jsonb, p_op jsonb default '{}'::jsonb)
+returns jsonb language plpgsql as $$
+declare
+  op      jsonb := coalesce(p_op, '{}'::jsonb);
+  r       jsonb;
+  i       int := 0;
+  v_n     int := 0;
+  v_monto numeric := 0;
+  v_reg   jsonb := '[]'::jsonb;
+  v_qued  jsonb := '[]'::jsonb;
+  v_ia    jsonb := '[]'::jsonb;
+  v_iai   jsonb := '[]'::jsonb;
+  v_mem   jsonb;
+  v_vis   jsonb;
+begin
+  loop
+    i := i + 1;
+    r := pg_temp.b17_grupo(p_clave, p_accion, p_datos, op);
+    v_n := v_n + coalesce((r->>'hechos')::int, 0);
+    v_monto := v_monto + coalesce((r->>'monto')::numeric, 0);
+    v_reg := v_reg || coalesce(r->'registrados', '[]'::jsonb);
+    v_qued := v_qued || coalesce(r->'quedan', '[]'::jsonb);
+    v_ia := v_ia || coalesce(r->'propuestas_ia', '[]'::jsonb);
+    v_iai := v_iai || coalesce(r->'propuestas_ia_iguales', '[]'::jsonb);
+    v_mem := coalesce(r->'recordado', v_mem);
+    exit when not coalesce((r->>'sigue')::boolean, false) or i >= 60;
+    select coalesce(jsonb_agg(x->>'movimiento_id'), '[]'::jsonb) into v_vis
+      from jsonb_array_elements(coalesce(r->'registrados', '[]'::jsonb) || coalesce(r->'quedan', '[]'::jsonb)) x;
+    exit when jsonb_array_length(v_vis) = 0;
+    op := op || jsonb_build_object('tanda', r->>'tanda', 'movimientos',
+            (select coalesce(jsonb_agg(z.m), '[]'::jsonb)
+               from jsonb_array_elements_text(case when jsonb_typeof(op->'movimientos') = 'array' then op->'movimientos'
+                                                   else (select coalesce(jsonb_agg(mb.id), '[]'::jsonb) from movimientos_banco mb
+                                                          where mb.estado = 'pendiente') end) z(m)
+              where not v_vis ? z.m));
+    exit when jsonb_array_length(op->'movimientos') = 0;
+  end loop;
+  return r || jsonb_build_object('hechos', v_n, 'monto', v_monto, 'registrados', v_reg, 'quedan', v_qued, 'vueltas', i)
+           || jsonb_strip_nulls(jsonb_build_object('recordado', v_mem, 'propuestas_ia', nullif(v_ia, '[]'::jsonb),
+                                                   'propuestas_ia_iguales', nullif(v_iai, '[]'::jsonb)));
+end $$;
+-- Deshacer una tanda entera, como la pantalla: mientras diga «sigue» y haya deshecho alguno, otra vez, hasta 60 vueltas.
+-- Corre como quien la llama (las pruebas, como el dueño). Devuelve lo de la última, con «deshechos» y lo de la IA de TODAS,
+-- la regla apagada y lo olvidado de la última que lo dijo, y «vueltas».
+create or replace function pg_temp.b17_tanda_todo(p_tanda uuid, p_motivo text, p_opciones jsonb default '{}'::jsonb)
+returns jsonb language plpgsql as $$
+declare
+  r      jsonb;
+  i      int := 0;
+  v_n    int := 0;
+  v_ia   jsonb := '[]'::jsonb;
+  v_apag text;
+  v_olv  text;
+begin
+  loop
+    i := i + 1;
+    r := fn_bandeja_deshacer_tanda(p_tanda, p_motivo, p_opciones);
+    v_n := v_n + coalesce((r->>'deshechos')::int, 0);
+    v_ia := v_ia || coalesce(r->'ia_caducar', '[]'::jsonb);
+    v_apag := coalesce(r->>'solo_apagado', v_apag);
+    v_olv := coalesce(r->>'olvidado', v_olv);
+    exit when not coalesce((r->>'sigue')::boolean, false) or coalesce((r->>'deshechos')::int, 0) = 0 or i >= 60;
+  end loop;
+  return r || jsonb_build_object('deshechos', v_n, 'vueltas', i)
+           || jsonb_strip_nulls(jsonb_build_object('solo_apagado', v_apag, 'olvidado', v_olv, 'ia_caducar', nullif(v_ia, '[]'::jsonb)));
+end $$;
+-- Lo que se añade a lo obtenido SOLO si la prueba falla: cuántas vueltas dio y qué dijo la última
+create or replace function pg_temp.b17_vueltas(p_que text, r jsonb) returns text language sql immutable as $$
+  select format(' (%s: %s vuelta(s); la última: %s)', p_que, coalesce(r->>'vueltas', '1'),
+                concat_ws(', ', 'completo ' || (r->>'completo'), 'sigue ' || (r->>'sigue'), 'no ' || (r->>'no'),
+                          'recibos esperando ' || (r->'recibos'->>'esperan'), 'quedan ' || jsonb_array_length(r->'quedan')))
+$$;
 -- unas horas de prueba (del dueño, id negativo) en una obra, un día
 create or replace function pg_temp.b17_hora(p_id bigint, p_fecha date, p_obra text, p_horas numeric) returns void language sql as $$
   insert into horas (id, fecha, usuario_id, proyecto_id, horas, notas) overriding system value
@@ -1245,8 +1405,9 @@ begin
     perform pg_temp.b17_mov('B17-17A', -51.17, 'BDIECISIETE FERRETERIA 123 OCALA FL');
     perform pg_temp.b17_mov('B17-17B', -62.29, 'BDIECISIETE FERRETERIA 123 OCALA FL');
     perform pg_temp.b17_mov('B17-17C', -73.31, 'BDIECISIETE FERRETERIA 0456 BELLEVIEW FL');
-    r := pg_temp.b17_grupo(c_clave, 'gasto', '{"cuenta":"5100"}');
-    r2 := pg_temp.b17_grupo(c_clave, 'gasto', '{"cuenta":"5100","proyecto_id":"b17-prueba-a"}', '{"solo":true}');
+    -- (14-dic, C-F39) cada grupo como lo llama la pantalla: otra vez mientras diga «sigue» (con la base lenta, una llamada no da para los tres)
+    r := pg_temp.b17_grupo_todo(c_clave, 'gasto', '{"cuenta":"5100"}');
+    r2 := pg_temp.b17_grupo_todo(c_clave, 'gasto', '{"cuenta":"5100","proyecto_id":"b17-prueba-a"}', '{"solo":true}');
     v_obt := format('sin obra: %s hechos, %s piden la obra, %s | con obra: %s hechos por −%s | recordado: %s%s | rastro: %s de grupo, en %s tanda',
       r->>'hechos', (select count(*) from jsonb_array_elements(r->'quedan') x where (x->>'pide_obra')::boolean),
       case when r->'recordado'->>'clave' = c_clave then 'recordado' else 'NO recordado' end,
@@ -1256,6 +1417,7 @@ begin
       (select count(*) from bandeja_hechos h where h.memoria_clave = c_clave and h.fuente = 'grupo' and h.accion = 'gasto'
           and h.datos->>'proyecto_id' = 'b17-prueba-a'),
       (select count(distinct h.tanda) from bandeja_hechos h where h.memoria_clave = c_clave and h.tanda = (r2->>'tanda')::uuid));
+    if v_obt is distinct from v_esp then v_obt := v_obt || pg_temp.b17_vueltas('sin obra', r) || pg_temp.b17_vueltas('con obra', r2); end if;
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -1278,12 +1440,12 @@ begin
     perform pg_temp.b17_montar();
     perform pg_temp.b17_mov('B17-18A', -11.17, 'BDIECISIETE PAPELERIA 77 OCALA FL');
     perform pg_temp.b17_mov('B17-18B', -12.29, 'BDIECISIETE PAPELERIA 77 OCALA FL');
-    r := pg_temp.b17_grupo(c_clave, 'gasto', '{"cuenta":"6500"}', '{"solo":true}');
+    r := pg_temp.b17_grupo_todo(c_clave, 'gasto', '{"cuenta":"6500"}', '{"solo":true}');   -- (14-dic, C-F39: como la pantalla)
     m1 := pg_temp.b17_mov('B17-18C', -31.19, 'BDIECISIETE PAPELERIA 77 OCALA FL');
     m2 := pg_temp.b17_mov('B17-18D', -612.37, 'BDIECISIETE PAPELERIA 77 OCALA FL');
     m3 := pg_temp.b17_mov('B17-18E', 20.11, 'BDIECISIETE PAPELERIA 77 OCALA FL');
     m4 := pg_temp.b17_mov('B17-18F', -40.23, 'ZELLE PAYMENT TO ZZ BDIECISIETE PAPELERIA 99');
-    s1 := pg_temp.b17_solo();
+    s1 := pg_temp.b17_solo_todo();   -- (14-dic, C-F39: como la pantalla, otra vez si cortó por reloj)
     perform pg_temp.b17_ser('dueno');
     perform fn_bandeja_deshacer((s1->'registrados'->0->>'hecho_id')::uuid, 'c17-pruebas: no era de la oficina');
     perform pg_temp.b17_ser('editor');
@@ -1295,9 +1457,10 @@ begin
       case when (select count(*) from movimientos_banco mb where mb.id in (m2, m3, m4) and mb.estado = 'pendiente') = 3 then 'en la Bandeja'
            else 'ALGUNO ENTRÓ' end,
       case when (select mb.estado from movimientos_banco mb where mb.id = m1) = 'pendiente' then 'en la Bandeja' else 'NO volvió' end);
-    s2 := pg_temp.b17_solo();
+    s2 := pg_temp.b17_solo_todo();
     v_obt := v_obt || format(' | otra vez la rutina: %s | el control: %s', jsonb_array_length(s2->'registrados'),
       case when not exists (select 1 from fn_bandeja_control() k where k.nivel = 'cuadre' and not k.ok) then 'verde' else 'ROJO' end);
+    if v_obt is distinct from v_esp then v_obt := v_obt || pg_temp.b17_vueltas('la regla', r) || pg_temp.b17_vueltas('la rutina', s1); end if;
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -1716,10 +1879,11 @@ begin
     m1 := pg_temp.b17_mov('B17-27A', -11.17, 'BDIECISIETE PAPELERIA 77 OCALA FL');
     m2 := pg_temp.b17_mov('B17-27B', -12.19, 'BDIECISIETE PAPELERIA 77 OCALA FL');
     m3 := pg_temp.b17_mov('B17-27C', -13.23, 'BDIECISIETE PAPELERIA 77 OCALA FL');
-    r := pg_temp.b17_grupo(c_clave, 'gasto', '{"cuenta":"6500"}', jsonb_build_object('movimientos', jsonb_build_array(m1, m2)));
+    -- (14-dic, C-F39) como la pantalla: otra vez mientras diga «sigue», sin lo que ya miró
+    r := pg_temp.b17_grupo_todo(c_clave, 'gasto', '{"cuenta":"6500"}', jsonb_build_object('movimientos', jsonb_build_array(m1, m2)));
     f1 := pg_temp.b17_mov('B17-27D', -12.17, 'MONTHLY SERVICE FEE BDIECISIETE');
     f2 := pg_temp.b17_mov('B17-27E', -15.19, 'MONTHLY SERVICE FEE BDIECISIETE');
-    r2 := pg_temp.b17_grupo('M:cargo_banco', null, '{}', jsonb_build_object('movimientos', jsonb_build_array(f1, f2)));
+    r2 := pg_temp.b17_grupo_todo('M:cargo_banco', null, '{}', jsonb_build_object('movimientos', jsonb_build_array(f1, f2)));
     -- tres depósitos del mismo cliente, menores que una factura abierta (c6 los supone pagos parciales): Edgar dice que son anticipos
     perform pg_temp.b17_factura(-1700027, 'B17-27', 'b17-prueba-a', 9000.17);
     d1 := pg_temp.b17_mov('B17-27F', 500.13, 'ZELLE PAYMENT FROM ZZ BDIECISIETE GAMMA LLC 111');
@@ -1748,6 +1912,7 @@ begin
       v_e1 || case when (select count(*) from movimientos_banco mb where mb.id in (d1, d2, d3) and mb.estado = 'pendiente') = 3
                    then ', los 3 siguen pendientes' else ', ALGUNO ENTRÓ' end,
       v_e2);
+    if v_obt is distinct from v_esp then v_obt := v_obt || pg_temp.b17_vueltas('la lista', r) || pg_temp.b17_vueltas('el lote', r2); end if;
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -1844,7 +2009,8 @@ begin
     insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
     values (m4, 'edgar', '{"lineas": [{"cuenta": "6500"}], "motivo": "c17-pruebas: otra cosa", "confianza": 1}', 'pendiente')
     returning id into v_p4;
-    rg := pg_temp.b17_grupo('C:BDIECISIETE PELIS', 'personal', '{}', jsonb_build_object('recordar', false, 'movimientos', jsonb_build_array(m3, m4)));
+    -- (14-dic, C-F39) como la pantalla: otra vez mientras diga «sigue» (lo de la IA, de todas las vueltas)
+    rg := pg_temp.b17_grupo_todo('C:BDIECISIETE PELIS', 'personal', '{}', jsonb_build_object('recordar', false, 'movimientos', jsonb_build_array(m3, m4)));
     e := case when (r2->>'hecho')::boolean and r2->'propuestas_ia' ? v_p2::text and r2->'propuestas_ia_iguales' ? v_p2::text
                    and not coalesce(r->'propuestas_ia_iguales' ? v_prop::text, false)
                    and (rg->>'hechos')::int = 2 and rg->'propuestas_ia' ? v_p3::text and rg->'propuestas_ia' ? v_p4::text
@@ -1866,6 +2032,7 @@ begin
     d := case when not (l2->'ia_abiertas' ? v_prop::text) and exists (select 1 from fn_bandeja_control() k where k.orden = 90 and k.ok)
               then 'ya no sale, y el aviso se apaga' else 'SIGUE' end;
     v_obt := format('al registrar: %s | al leer: %s | el control: %s | cerrada: %s | lo mismo que proponía: %s', a, b, c, d, e);
+    if v_obt is distinct from v_esp then v_obt := v_obt || pg_temp.b17_vueltas('el grupo', rg); end if;
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -2012,7 +2179,10 @@ begin
     -- el recibo del primero se sube DESPUÉS de que c6 lo mirara (y espera: le falta un dato)
     perform pg_temp.b17_recibo(-1700331, 'b17-prueba-a', 58.31, 'ZZ BDIECISIETE VARIOS', '');
     select count(*) into v_n0 from asientos;
-    s1 := pg_temp.b17_solo();
+    -- (14-dic, C-F39) con el reloj de la tarea de la base (20 s), no con el de la pantalla: el cargo frenado se vuelve a
+    -- probar el primero en cada llamada si va antes que el otro, y con la base lenta se come los 3 s de cada una (la pantalla
+    -- deja de llamar cuando no entra nada: C-F40; entra con la tarea de la base). Así la prueba mira los dos en una pasada
+    s1 := pg_temp.b17_solo_todo('{"ms": 20000}');
     r1 := pg_temp.b17_hacer(m1, 'personal', '{}', '{"fuente": "mas"}');
     v_obt := format('la regla: %s | la rutina: entra %s (%s), frenado %s | el del recibo: %s | a mano «es mío»: %s | %s',
       case when (r->>'hecho')::boolean and (r->'recordado'->>'solo')::boolean then 'es tuyo, entra solo' else 'NO: ' || left(r::text, 200) end,
@@ -2024,6 +2194,7 @@ begin
       case when (select a.procedencia->>'motivo_edgar' from asientos a join movimientos_banco mb on mb.asiento_id = a.id where mb.id = m2)
                 like 'Gasto personal de Edgar pagado desde la empresa (ZZ BDIECISIETE VARIOS): regla suya en la Bandeja (entró solo)'
            then 'el que entró lleva la línea de la regla' else 'LA LÍNEA ES OTRA' end);
+    if v_obt is distinct from v_esp then v_obt := v_obt || pg_temp.b17_vueltas('la rutina', s1); end if;
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -2108,7 +2279,7 @@ begin
     perform pg_temp.b17_recibo(-1700351, 'b17-prueba-a', 77.31, 'ZZ BDIECISIETE MADERAS', '9917', v_viejo);
     perform pg_temp.b17_recibo(-1700352, 'b17-prueba-a', 50.07, 'ZZ BDIECISIETE MADERAS', '9917', v_viejo);
     v_rojo1 := pg_temp.b17_dos_veces();
-    s1 := pg_temp.b17_solo();
+    s1 := pg_temp.b17_solo_todo();   -- (14-dic, C-F39: con la base lenta, una pasada no mira los dos recibos)
     v_rojo2 := pg_temp.b17_dos_veces();
     v_sig := case when v_rojo2 and (select count(*) from movimientos_banco mb where mb.id in (m, m2) and mb.casado_clase = 'clasificado') = 2
                        and (select count(*) from bandeja_hechos h where h.movimiento_id in (m, m2) and h.deshecho_el is null) = 2
@@ -2118,7 +2289,7 @@ begin
     select x into f2 from jsonb_array_elements(l->'recibos') x where x->>'movimiento_id' = m2::text;
     select x into o from jsonb_array_elements(f->'opciones') x where x->>'es' = 'recibo' limit 1;
     r1 := pg_temp.b17_hacer(m, 'banco', jsonb_build_object('opcion', o->'opcion', 'huella', o->>'huella'), '{"fuente":"mas"}');
-    s2 := pg_temp.b17_solo();
+    s2 := pg_temp.b17_solo_todo();
     v_rojo3 := pg_temp.b17_dos_veces();
     v_obt := format('registrados: %s | llegan los recibos: %s | la rutina: %s | %s | la Bandeja: %s | «es su recibo», de un toque: %s | %s | otra pasada de la rutina: %s',
       case when (r->>'hecho')::boolean and (rp->>'hecho')::boolean then '5100 a la obra B, y uno personal' else 'NO: ' || left(r::text || rp::text, 300) end,
@@ -2145,6 +2316,7 @@ begin
            then 'el «es mío» sigue siendo suyo, esperando' else 'EL «ES MÍO» CAMBIÓ' end,
       case when (s2->'recibos'->>'esperan')::int = 1 and (select mb.casado_clase from movimientos_banco mb where mb.id = m2) = 'clasificado'
            then 'tampoco' else 'NO: ' || left(s2::text, 300) end);
+    if v_obt is distinct from v_esp then v_obt := v_obt || pg_temp.b17_vueltas('la rutina', s1) || pg_temp.b17_vueltas('la otra pasada', s2); end if;
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -2177,7 +2349,7 @@ begin
     perform pg_temp.b17_hacer(m1, 'gasto', '{"cuenta":"5100","proyecto_id":"b17-prueba-b"}');
     perform pg_temp.b17_hacer(m2, 'gasto', '{"cuenta":"5100","proyecto_id":"b17-prueba-b"}');
     perform pg_temp.b17_recibo(-1700361, 'b17-prueba-a', 64.37, 'ZZ BDIECISIETE MADERAS');
-    s1 := pg_temp.b17_solo();
+    s1 := pg_temp.b17_solo_todo();   -- (14-dic, C-F39: con la base lenta, una pasada no mira los dos)
     -- (los dos, como Edgar los dejó: registrados por él, ninguno cambiado por el recibo)
     select count(*) into v_cl1 from movimientos_banco mb2 where mb2.id in (m1, m2) and mb2.casado_clase = 'clasificado';
     l := pg_temp.b17_leer();
@@ -2190,7 +2362,7 @@ begin
                             '{"fuente":"mas","motivo":"fueron dos compras iguales"}');
     r3 := pg_temp.b17_hacer(ma, 'banco', jsonb_build_object('opcion', o1->'opcion', 'huella', o1->>'huella'),
                             jsonb_build_object('fuente', 'mas', 'motivo', 'fueron dos compras iguales el mismo día', 'visto', r2->>'freno'));
-    s2 := pg_temp.b17_solo();
+    s2 := pg_temp.b17_solo_todo();
     l2 := pg_temp.b17_leer();
     f2 := l2->'recibos'->0;
     select o into o2 from jsonb_array_elements(f2->'opciones') o where o->>'es' = 'recibo' limit 1;
@@ -2217,6 +2389,7 @@ begin
            then 'cambiado, el gasto del recibo una vez' else 'NO: ' || left(coalesce(r1::text, 'nulo'), 300) end,
       jsonb_array_length(pg_temp.b17_leer()->'recibos'),
       case when pg_temp.b17_dos_veces() then 'ROJO' else 'verde' end);
+    if v_obt is distinct from v_esp then v_obt := v_obt || pg_temp.b17_vueltas('la rutina', s1) || pg_temp.b17_vueltas('la otra pasada', s2); end if;
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -2544,10 +2717,11 @@ begin
       perform pg_temp.b17_mov('B17-44-' || i, -(15 + i * 0.11 + (i % 3))::numeric(14,2), 'BDIECISIETE BAZAR 77 OCALA FL', null, null, pg_temp.b17_d());
       -- (catorce cargos de montos distintos: ninguno parece el duplicado de otro)
     end loop;
-    r := pg_temp.b17_grupo(c_clave, 'personal', '{}', '{"recordar": false}');
+    -- (14-dic, C-F39) el grupo y deshacerlo, como la pantalla: otra vez mientras digan «sigue» (catorce no caben en una llamada lenta)
+    r := pg_temp.b17_grupo_todo(c_clave, 'personal', '{}', '{"recordar": false}');
     l := pg_temp.b17_leer();
     perform pg_temp.b17_ser('dueno');
-    d := fn_bandeja_deshacer_tanda((r->>'tanda')::uuid, 'c17-pruebas: eran de la oficina');
+    d := pg_temp.b17_tanda_todo((r->>'tanda')::uuid, 'c17-pruebas: eran de la oficina');
     perform pg_temp.b17_ser('editor');
     l2 := pg_temp.b17_leer();
     v_obt := format('el grupo: %s hechos, %s | la Bandeja: %s | deshecha con un porqué: %s | %s | en el retiro del dueño: %s | %s',
@@ -2562,6 +2736,7 @@ begin
         where al.cuenta = '3200' and a.creado_el > now() - interval '5 minutes' and a.descripcion ~ 'BDIECISIETE BAZAR'),
       case when not exists (select 1 from jsonb_array_elements(l2->'tandas') t where t->>'tanda' = r->>'tanda') then 'la decisión ya no sale'
            else 'LA DECISIÓN SIGUE' end);
+    if v_obt is distinct from v_esp then v_obt := v_obt || pg_temp.b17_vueltas('el grupo', r) || pg_temp.b17_vueltas('deshacer', d); end if;
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -3005,7 +3180,9 @@ begin
     m4 := pg_temp.b17_mov('B17-54D', -410.23, 'CITY OF BDIECISIETE BLDG PERMIT 23');
     m6 := pg_temp.b17_mov('B17-54F', -23.17, 'ZZ BDIECISIETE DEPOT INSURANCE 02');
     m7 := pg_temp.b17_mov('B17-54G', -19.19, 'ZZ BDIECISIETE DEPOT PIZZA 03');
-    s := pg_temp.b17_solo();
+    -- (14-dic, C-F39) la rutina corta por reloj (completo = false) y la pantalla la llama otra vez mientras siga entrando algo:
+    -- aquí también (con la base lenta, 3 s no daban para los dos cargos: el 11-dic, «NO: B17-54C casado, B17-54F pendiente…»)
+    s := pg_temp.b17_solo_todo();
     rec7 := pg_temp.b17_rec(m7);
     v_obt := format('las claves: %s | %s | el permiso pendiente: %s | la rutina: %s | lo recordado no se aplica si el banco ahora dice otra cosa: %s',
       case when k1 = 'C:CITY OF BDIECISIETE SERVICIOS' and k2 = 'C:CITY OF BDIECISIETE PERMISOS' then 'SERVICIOS y PERMISOS' else format('NO: %s / %s', k1, k2) end,
@@ -3018,7 +3195,8 @@ begin
                 and (select l.cuenta from asiento_lineas l join movimientos_banco mb on mb.asiento_id = l.asiento_id where mb.id = m3 and l.cuenta <> pg_temp.b17('banco')) = '6110'
                 and (select l.cuenta from asiento_lineas l join movimientos_banco mb on mb.asiento_id = l.asiento_id where mb.id = m6 and l.cuenta <> pg_temp.b17('banco')) = '6200'
            then 'entra la luz siguiente (6110) y el seguro siguiente (6200); el permiso y la pizza, no'
-           else 'NO: ' || coalesce((select string_agg(mb.id_externo || ' ' || mb.estado, ', ' order by mb.id_externo) from movimientos_banco mb where mb.id in (m3, m4, m6, m7)), '?') end,
+           else 'NO: ' || coalesce((select string_agg(mb.id_externo || ' ' || mb.estado, ', ' order by mb.id_externo) from movimientos_banco mb where mb.id in (m3, m4, m6, m7)), '?')
+                || pg_temp.b17_vueltas('la rutina', s) end,
       case when rec7->>'accion' = 'gasto' and rec7->'datos'->>'cuenta' = '6350' and rec7->>'fuente' = 'nombre' then '6350 por el nombre'
            else 'NO: ' || left(coalesce(rec7::text, 'nulo'), 300) end);
     raise exception using errcode = 'MXT00';
@@ -3719,7 +3897,7 @@ begin
                    and (select bm.activa and not bm.solo from bandeja_memoria bm where bm.clave = 'C:BDIECISIETE CINE')
               then 'la regla sigue recordada, ya no entra sola, y lo dice' else 'NO: ' || left(u::text, 300) end;
     m2 := pg_temp.b17_mov('B17-66B', -22.17, 'BDIECISIETE CINE 4455');
-    s := pg_temp.b17_solo();
+    s := pg_temp.b17_solo_todo();   -- (14-dic, C-F39: las rutinas, como las llama la pantalla)
     c := case when (select mb.estado from movimientos_banco mb where mb.id = m2) = 'pendiente' and pg_temp.b17_rec(m2)->>'accion' = 'personal'
                    and pg_temp.b17_rec(m2)->>'fuente' = 'memoria' then 'no entra solo, se propone' else 'ENTRÓ SOLO' end;
     -- otra regla, y deshacer diciendo que siga encendida
@@ -3729,7 +3907,7 @@ begin
     u2 := fn_bandeja_deshacer((r3->>'hecho_id')::uuid, 'c17-pruebas: este no, los demás sí', '{"deja_solo": false}');
     perform pg_temp.b17_ser('editor');
     m4 := pg_temp.b17_mov('B17-66D', -24.23, 'BDIECISIETE BOLERA 12');
-    s2 := pg_temp.b17_solo();
+    s2 := pg_temp.b17_solo_todo();
     e := case when not (u2 ? 'solo_apagado') and (select bm.solo from bandeja_memoria bm where bm.clave = 'C:BDIECISIETE BOLERA')
                    and (select mb.estado from movimientos_banco mb where mb.id = m4) = 'casado'
                    and (select mb.estado from movimientos_banco mb where mb.id = m3) = 'pendiente'
@@ -3738,16 +3916,17 @@ begin
     for i in 1 .. 3 loop
       perform pg_temp.b17_mov('B17-66G' || i, -(31 + i * 1.07)::numeric(14,2), 'BDIECISIETE FERIA 9');
     end loop;
-    g := pg_temp.b17_grupo('C:BDIECISIETE FERIA', 'personal', '{}', '{"recordar": true, "solo": true}');
+    g := pg_temp.b17_grupo_todo('C:BDIECISIETE FERIA', 'personal', '{}', '{"recordar": true, "solo": true}');
     l := pg_temp.b17_leer(pg_temp.b17_entre('B17-66'));
     perform pg_temp.b17_ser('dueno');
-    d := fn_bandeja_deshacer_tanda((g->>'tanda')::uuid, 'c17-pruebas: eran de la oficina');
+    d := pg_temp.b17_tanda_todo((g->>'tanda')::uuid, 'c17-pruebas: eran de la oficina');
     perform pg_temp.b17_ser('editor');
     f := case when (g->>'hechos')::int = 3 and exists (select 1 from jsonb_array_elements(l->'tandas') t where t->>'tanda' = g->>'tanda' and t->>'clave' = 'C:BDIECISIETE FERIA')
                    and (d->>'deshechos')::int = 3 and d->>'solo_apagado' = 'BDIECISIETE FERIA'
                    and (select bm.activa and not bm.solo from bandeja_memoria bm where bm.clave = 'C:BDIECISIETE FERIA')
               then 'apaga la suya' else 'NO: ' || left(d::text, 300) end;
     v_obt := format('%s | deshecho: %s | el cargo siguiente: %s | con «déjala encendida»: %s | deshacer el grupo entero: %s', a, b, c, e, f);
+    if v_obt is distinct from v_esp then v_obt := v_obt || pg_temp.b17_vueltas('la rutina', s2) || pg_temp.b17_vueltas('el grupo', g) || pg_temp.b17_vueltas('deshacer', d); end if;
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -4216,7 +4395,7 @@ begin
     perform pg_temp.b17_hacer(m1, 'gasto', '{"cuenta":"5100","proyecto_id":"b17-prueba-b"}');
     perform pg_temp.b17_hacer(m2, 'gasto', '{"cuenta":"5100","proyecto_id":"b17-prueba-b"}');
     perform pg_temp.b17_recibo(-1700731, 'b17-prueba-a', 73.37, 'ZZ BDIECISIETE FERRETERIA');
-    perform pg_temp.b17_solo();
+    perform pg_temp.b17_solo_todo();   -- (14-dic, C-F39: con la base lenta, una pasada no mira los dos)
     l := pg_temp.b17_leer();
     select x into fa from jsonb_array_elements(l->'recibos') x where (x->>'movimiento_id')::uuid in (m1, m2) order by x->>'movimiento_id' limit 1;
     select x into fb from jsonb_array_elements(l->'recibos') x where (x->>'movimiento_id')::uuid in (m1, m2) order by x->>'movimiento_id' desc limit 1;
@@ -4436,9 +4615,10 @@ begin
     for i in 1 .. 3 loop
       perform pg_temp.b17_mov('B17-76G' || i, -(41 + i * 1.07)::numeric(14,2), 'BDIECISIETE KIOSCO 76');
     end loop;
-    g := pg_temp.b17_grupo('C:BDIECISIETE KIOSCO', 'personal', '{}', '{"recordar": true}');
+    -- (14-dic, C-F39) el grupo y deshacerlo, como la pantalla: otra vez mientras digan «sigue»
+    g := pg_temp.b17_grupo_todo('C:BDIECISIETE KIOSCO', 'personal', '{}', '{"recordar": true}');
     perform pg_temp.b17_ser('dueno');
-    d := fn_bandeja_deshacer_tanda((g->>'tanda')::uuid, 'c17-pruebas: eran de la oficina', '{"olvida": true}');
+    d := pg_temp.b17_tanda_todo((g->>'tanda')::uuid, 'c17-pruebas: eran de la oficina', '{"olvida": true}');
     perform pg_temp.b17_ser('editor');
     m4 := (select mb.id from movimientos_banco mb where mb.id_externo = 'B17-76G1');
     rec4 := pg_temp.b17_rec(m4);
@@ -4448,6 +4628,7 @@ begin
                 and not exists (select 1 from bandeja_memoria bm where bm.clave = 'C:BDIECISIETE KIOSCO' and bm.activa)
                 and coalesce(rec4->>'fuente', '') <> 'memoria'
            then 'igual' else 'NO: ' || left(d::text || ' // ' || coalesce(rec4::text, 'nulo'), 400) end);
+    if v_obt is distinct from v_esp then v_obt := v_obt || pg_temp.b17_vueltas('el grupo', g) || pg_temp.b17_vueltas('deshacer', d); end if;
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -6117,6 +6298,13 @@ end $$;
 reset c4.control_tope;
 reset mxp.cierre_sin_push;
 
+-- (14-dic, C-F39) CUÁNTO TARDÓ CADA PRUEBA: los segundos desde la fila
+-- anterior (la primera, desde que empezó la corrida). Producción va varias
+-- veces más lenta que el banco: así se ve cuál es la que tarda.
+update _pruebas p
+   set segundos = round(extract(epoch from p.hora - coalesce((select max(q.hora) from _pruebas q where q.hora < p.hora),
+                                                            now()))::numeric, 1);
+
 -- =====================================================================
 -- EL RESULTADO TAMBIÉN QUEDA EN UNA TABLA DE VERDAD (como las demás
 -- capas): si el SQL Editor deja de esperar, la corrida sigue en el servidor
@@ -6130,9 +6318,19 @@ create schema if not exists pruebas;
 revoke all on schema pruebas from public, anon, authenticated, service_role;
 create unlogged table if not exists pruebas.c17_resultado
   (n int, prueba text, esperado text, obtenido text, ok boolean, corrida timestamptz not null default now());
+-- (14-dic, C-F39) y cuántos segundos tardó cada una (la tabla que dejó una corrida de antes no la tenía)
+alter table pruebas.c17_resultado add column if not exists segundos numeric(8,1);
 revoke all on pruebas.c17_resultado from public, anon, authenticated, service_role;
 truncate pruebas.c17_resultado;
-insert into pruebas.c17_resultado (n, prueba, esperado, obtenido, ok)
-select n, prueba, esperado, obtenido, ok from _pruebas;
+insert into pruebas.c17_resultado (n, prueba, esperado, obtenido, ok, segundos)
+select n, prueba, esperado, obtenido, ok, segundos from _pruebas;
+
+-- (14-dic, C-F39) GUARDADO Y CONFIRMADO ANTES DE ENSEÑARLO. Si el SQL Editor
+-- ya dejó de esperar, enseñar la tabla rompe la conexión, y antes eso
+-- deshacía también lo guardado. Con este «commit», pruebas.c17_resultado
+-- queda aunque la pantalla ya no esté. (En el banco, psql -1 dice al final
+-- «WARNING: there is no transaction in progress»: es su propio COMMIT, que
+-- ya no tiene nada que confirmar; no es un fallo.)
+commit;
 
 select * from _pruebas order by n;

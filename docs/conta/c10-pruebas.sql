@@ -83,6 +83,25 @@
 -- con volumen en movimientos_banco y PGOPTIONS='-c random_page_cost=1.1'
 -- delante del psql de abajo.
 --
+-- 14-dic-2026 (C-F39; nada de la app cambia): la corrida no manda NADA a la pantalla
+-- hasta el final y confirma lo guardado antes de enseñar la tabla. Antes,
+-- si el SQL Editor dejaba de esperar (a los 3 minutos), el aviso del final
+-- («ya existe, se salta») o la propia tabla rompían la conexión y Postgres
+-- deshacía la corrida entera, sin guardar nada (le pasó a c11-pruebas el
+-- 11-dic): ahora pruebas.c10_resultado queda igual, y se lee con
+--   select * from pruebas.c10_resultado order by n;
+-- Cada fila trae además cuántos segundos tardó su prueba («segundos»,
+-- también en pruebas.c10_resultado) y a qué hora terminó («hora»). En
+-- el banco, psql -1 dice al final «WARNING: there is no transaction in
+-- progress»: es su propio COMMIT, que ya no tiene nada que confirmar.
+-- Y LAS SIETE QUE ESPERABAN QUE LA RUTINA DE LA CUADRILLA LO MIRARA TODO
+-- DE UNA VEZ (la 68, 71, 74, 80, 81, 83 y 84) la llaman como la pantalla:
+-- otra vez, con «sigue», mientras diga que no terminó
+-- (pg_temp.c10_rutina_todo). Si una falla, lo obtenido dice cuántas
+-- vueltas dio la rutina y qué dijo la última. En el banco siguen siendo
+-- una llamada; con cada pago más lento que el reloj
+-- (pruebas/conta/rutinas-lentas.sql) las siete fallaban y ahora pasan.
+--
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c10-costo-obra.sql,
 -- pegar este archivo entero → Run. Sale la tabla _pruebas: 84 filas, todas
 -- con ok = true (las que salen «omitida» dicen por qué y no son un fallo).
@@ -353,7 +372,21 @@
 -- otro año» van entonces el 30 de diciembre. Lo que prueba no cambia.
 -- Última sentencia: select * from _pruebas order by n;
 -- =====================================================================
+-- (14-dic-2026, C-F39) NADA A LA PANTALLA HASTA EL FINAL. El SQL Editor de
+-- Supabase deja de esperar a los 3 minutos y cierra la conexión; si después
+-- la corrida le manda cualquier cosa (un aviso como «ya existe, se salta», una
+-- tabla), Postgres ve la conexión rota y deshace la corrida ENTERA, sin
+-- guardar nada (le pasó a c11-pruebas el 11-dic). Así que, mientras corre, a
+-- la pantalla solo le puede llegar un error (los avisos se callan, también los
+-- de las capas), el resultado se guarda y se confirma antes de enseñar la
+-- tabla (el «commit» del final) y cada fila dice cuántos segundos tardó su
+-- prueba. Dura lo que dura la corrida.
+set local client_min_messages = error;
+
 create temp table if not exists _pruebas(n int, prueba text, esperado text, obtenido text, ok boolean);
+-- (14-dic, C-F39) cuánto tardó cada prueba: la hora de su fila y, al final, los segundos desde la anterior
+alter table _pruebas add column if not exists segundos numeric(8,1),
+                     add column if not exists hora timestamptz default clock_timestamp();
 truncate _pruebas;
 
 -- Lo común: quién es quién, el día del pago, las semanas de las horas.
@@ -1009,6 +1042,51 @@ begin
   perform pg_temp.c10_ser('editor');
   return r;
 end $$;
+-- (14-dic, C-F39) LA RUTINA COMO LA LLAMA LA PANTALLA. fn_jornal_solo no empieza otro pago pasado su tiempo (3 s de
+-- fábrica): dice que no terminó (completo = false) y por dónde seguir («sigue»), y la pantalla la vuelve a llamar con
+-- «despues_de» mientras no termine y no esté ocupada. En el banco una llamada mira todos los pagos de una prueba; en
+-- producción, varias veces más lenta, no tiene por qué (el 11-dic, en la Bandeja, una prueba así salió en rojo sin que la
+-- app fallara). Las pruebas que esperan que la rutina lo mire TODO la llaman así, hasta 12 vueltas (las de la pantalla),
+-- juntando lo de cada vuelta: lo registrado, lo que no entró, las altas y lo de la IA, y sumadas sus cuentas (esperan,
+-- preguntan, dijo_no: cada llamada cuenta lo que ella miró); lo demás, de la última, con «vueltas». En el banco sigue
+-- siendo una sola llamada. (Lo prueba, con cada pago más lento que el reloj, pruebas/conta/rutinas-lentas.sql.)
+create or replace function pg_temp.c10_rutina_todo(p jsonb default '{}'::jsonb) returns jsonb language plpgsql as $$
+declare
+  q     jsonb := coalesce(p, '{}'::jsonb);
+  r     jsonb;
+  i     int := 0;
+  v_reg jsonb := '[]'::jsonb;
+  v_no  jsonb := '[]'::jsonb;
+  v_alt jsonb := '[]'::jsonb;
+  v_ia  jsonb := '[]'::jsonb;
+  v_esp int := 0;
+  v_pre int := 0;
+  v_dno int := 0;
+begin
+  loop
+    i := i + 1;
+    r := pg_temp.c10_rutina(q);
+    v_reg := v_reg || coalesce(r->'registrados', '[]'::jsonb);
+    v_no := v_no || coalesce(r->'no_entraron', '[]'::jsonb);
+    v_alt := v_alt || coalesce(r->'altas', '[]'::jsonb);
+    v_ia := v_ia || coalesce(r->'propuestas_ia', '[]'::jsonb);
+    v_esp := v_esp + coalesce((r->>'esperan')::int, 0);
+    v_pre := v_pre + coalesce((r->>'preguntan')::int, 0);
+    v_dno := v_dno + coalesce((r->>'dijo_no')::int, 0);
+    -- (sin «sigue» no llegó a mirar ninguno: otra vuelta haría lo mismo)
+    exit when coalesce((r->>'completo')::boolean, true) or coalesce((r->>'ocupado')::boolean, false)
+              or jsonb_typeof(r->'sigue') is distinct from 'string' or i >= 12;
+    q := (q - 'despues_de') || jsonb_build_object('despues_de', r->>'sigue');
+  end loop;
+  return r || jsonb_build_object('registrados', v_reg, 'no_entraron', v_no, 'altas', v_alt, 'esperan', v_esp, 'preguntan', v_pre,
+                                 'dijo_no', v_dno, 'vueltas', i)
+           || case when v_ia <> '[]'::jsonb then jsonb_build_object('propuestas_ia', v_ia) else '{}'::jsonb end;
+end $$;
+-- Lo que se añade a lo obtenido SOLO si la prueba falla: cuántas vueltas dio la rutina y qué dijo la última
+create or replace function pg_temp.c10_vueltas(r jsonb) returns text language sql immutable as $$
+  select format(' (la rutina: %s vuelta(s); la última: completo %s, quedan %s%s)', coalesce(r->>'vueltas', '1'), r->>'completo',
+                r->>'quedan', case when (r->>'ocupado')::boolean then ', ocupada' else '' end)
+$$;
 create or replace function pg_temp.c10_dice(p jsonb) returns jsonb language plpgsql as $$
 declare
   r jsonb;
@@ -5741,7 +5819,8 @@ begin
     exception when sqlstate 'MXT01' then null;
     end;
     -- (c) la rutina: registra el único que entra; los demás, como estaban
-    v_r := pg_temp.c10_rutina();
+    -- (14-dic, C-F39) la rutina como la llama la pantalla: otra vez, con «sigue», mientras no termine
+    v_r := pg_temp.c10_rutina_todo();
     c := format('la rutina registra %s; %s', pg_temp.c10_registrados(v_r, v_m),
                 case when (select count(*) from jsonb_array_elements(v_r->'no_entraron') x
                             where (x->>'movimiento_id')::uuid = any (v_m) and x->>'estado' = 'pregunta' and length(x->>'por_que') > 20) = 5
@@ -5749,7 +5828,7 @@ begin
                           and (select count(*) from jornal_repartos r where r.movimiento_id = any (v_m)) = 1
                           and (select count(*) from horas h where h.id in (-1010000002, -1010000003) and h.aprobado_el is not null) = 0
                      then 'los otros 5 no entraron, cada uno con su pregunta, y siguen pendientes y sin reparto'
-                     else 'ALGO se tocó: ' || left((v_r->'no_entraron')::text, 300) end);
+                     else 'ALGO se tocó: ' || left((v_r->'no_entraron')::text, 300) || pg_temp.c10_vueltas(v_r) end);
     -- (d) las horas ya cubiertas por el que entró
     d := pg_temp.c10_solo(mC);
     v_r := pg_temp.c10_rutina();
@@ -6037,8 +6116,10 @@ begin
     perform pg_temp.c10_aparcar();
     mA := pg_temp.c10_cargo('c10-t71-1', pg_temp.c10_ds(), 200.00, 'Zelle payment to ZZANA C10 PRUEBA 9711');
     mB := pg_temp.c10_cargo('c10-t71-2', pg_temp.c10_ds(), 144.00, 'Zelle payment to ZZBETO C10 PRUEBA 9712');
-    v_r := pg_temp.c10_rutina();
+    -- (14-dic, C-F39) la rutina como la llama la pantalla: otra vez, con «sigue», mientras no termine
+    v_r := pg_temp.c10_rutina_todo();
     a := 'la rutina registra ' || pg_temp.c10_registrados(v_r, array[mA, mB]);
+    if a is distinct from 'la rutina registra 2: Zzana 200.00, Zzbeto 144.00' then a := a || pg_temp.c10_vueltas(v_r); end if;
     -- (a) Edgar deshace el de Zzana
     select r.id into rA from jornal_repartos r where r.movimiento_id = mA and r.estado = 'aplicado';
     v_d := pg_temp.c10_deshacer(rA, 'c10-pruebas: no era de esta semana');
@@ -6381,8 +6462,11 @@ begin
     perform pg_temp.c10_rutina('{"segundos": 0}'::jsonb);
     -- (a) un teléfono abre la tarjeta del pago de Zzana (se queda con su huella); el otro abre Contabilidad
     v_j := pg_temp.c10_propuesta(mA);
-    v_r := pg_temp.c10_rutina();
-    a := format('un teléfono abre la tarjeta; el otro abre Contabilidad y la rutina registra %s, %s', pg_temp.c10_registrados(v_r, array[mA, mB, mC]),
+    -- (14-dic, C-F39) la rutina como la llama la pantalla: otra vez, con «sigue», mientras no termine
+    v_r := pg_temp.c10_rutina_todo();
+    a := format('un teléfono abre la tarjeta; el otro abre Contabilidad y la rutina registra %s, %s',
+                pg_temp.c10_registrados(v_r, array[mA, mB, mC])
+                || case when pg_temp.c10_registrados(v_r, array[mA, mB, mC]) <> '2: Zzana 200.00, Zzbeto 144.00' then pg_temp.c10_vueltas(v_r) else '' end,
                 case when exists (select 1 from pg_locks l where l.pid = pg_backend_pid() and l.locktype = 'advisory' and l.granted
                                      and l.classid = 820261115 and l.objid = hashtext('jornal:solo')::oid)
                      then format('con su candado y el de las %s personas',
@@ -7053,8 +7137,10 @@ begin
         perform pg_temp.c10_ser('editor');
     end;
     -- (c) la rutina, como al abrir Contabilidad: entran los dos
-    v_r := pg_temp.c10_rutina();
+    -- (14-dic, C-F39) la rutina como la llama la pantalla: otra vez, con «sigue», mientras no termine
+    v_r := pg_temp.c10_rutina_todo();
     c := format('la rutina registra %s', pg_temp.c10_registrados(v_r, array[mA, mB]));
+    if c is distinct from 'la rutina registra 2: Zzana 200.00, Zzbeto 144.00' then c := c || pg_temp.c10_vueltas(v_r); end if;
     select * into ra from jornal_repartos r where r.movimiento_id = mA and r.estado = 'aplicado';
     select * into rb from jornal_repartos r where r.movimiento_id = mB and r.estado = 'aplicado';
     d := pg_temp.c10_asiento(ra.asiento_id);
@@ -7172,9 +7258,10 @@ begin
                 case when (select count(*) from movimientos_banco m where m.id in (m1, m2) and m.estado = 'pendiente') = 2
                           and not exists (select 1 from jornal_repartos r where r.movimiento_id in (m1, m2)) then 'pendientes' else 'TOCADOS' end);
     -- después de un movimiento que ya no existe: se empieza por el principio
-    v_r := pg_temp.c10_rutina(jsonb_build_object('despues_de', '00000000-0000-4000-a000-0000000c10fe'));
+    -- (14-dic, C-F39: y sigue, como la pantalla, si con la base lenta no le da para los dos en una llamada)
+    v_r := pg_temp.c10_rutina_todo(jsonb_build_object('despues_de', '00000000-0000-4000-a000-0000000c10fe'));
     e := case when (v_r->>'completo')::boolean and (select count(*) from jsonb_array_elements(v_r->'no_entraron') x where (x->>'movimiento_id')::uuid in (m1, m2)) = 2
-              then 'empieza por el principio (mira los 2 que quedan)' else left(v_r::text, 300) end;
+              then 'empieza por el principio (mira los 2 que quedan)' else left(v_r::text, 300) || pg_temp.c10_vueltas(v_r) end;
     v_r := pg_temp.c10_rutina(jsonb_build_object('despues_de', m3));
     e := e || ' | después del último: ' || case when (v_r->>'completo')::boolean and (v_r->>'quedan')::int = 0 and jsonb_array_length(v_r->'no_entraron') = 0
                                                       and jsonb_array_length(v_r->'registrados') = 0 then 'nada que mirar, completo' else left(v_r::text, 300) end;
@@ -7259,14 +7346,15 @@ begin
                           and not exists (select 1 from jornal_repartos r where r.movimiento_id = mA)
                      then 'nada cambia' else 'ALGO cambió' end);
     -- b. la rutina que registra sola
-    v_r := pg_temp.c10_rutina();
+    -- (14-dic, C-F39) la rutina como la llama la pantalla: otra vez, con «sigue», mientras no termine
+    v_r := pg_temp.c10_rutina_todo();
     b := format('la rutina: %s; después: %s',
                 case when pg_temp.c10_registrados(v_r, array[mA]) = '0'
                           and exists (select 1 from jsonb_array_elements(v_r->'no_entraron') x
                                        where x->>'movimiento_id' = mA::text
                                          and x->>'por_que' = 'No entró solo: c10-pruebas: freno de prueba (5200)')
                           and (select count(*) from asientos) = v_n0
-                     then 'no lo registra y lo dice' else 'MAL: ' || left(v_r::text, 300) end,
+                     then 'no lo registra y lo dice' else 'MAL: ' || left(v_r::text, 300) || pg_temp.c10_vueltas(v_r) end,
                 pg_temp.c10_solo(mA));
     -- c. el cheque que Edgar dice de quién es
     mC := pg_temp.c10_cargo('c10-t83-2', pg_temp.c10_ds(), 144.00, 'CHECK 9832 C10 PRUEBA ZZFRENO');
@@ -7301,9 +7389,9 @@ begin
                  then 'entra' else 'NO entra: ' || left(v_r::text, 300) end;
     -- e. lo que no frena
     mD := pg_temp.c10_cargo('c10-t83-3', pg_temp.c10_ds(), 200.00, 'Zelle payment to C10 PRUEBA ZZANA 9833');
-    v_r := pg_temp.c10_rutina();
+    v_r := pg_temp.c10_rutina_todo();
     e := 'lo que no frena: ' || case when pg_temp.c10_registrados(v_r, array[mD]) like '1:%' then 'entra solo'
-                                     else 'NO entra: ' || left((v_r->'no_entraron')::text, 900) end;
+                                     else 'NO entra: ' || left((v_r->'no_entraron')::text, 900) || pg_temp.c10_vueltas(v_r) end;
     v_obt := format('%s | %s | %s | %s | %s', a, b, c, d, e);
     raise exception using errcode = 'MXT00';
   exception
@@ -7359,13 +7447,14 @@ begin
                           and v_j->'persona'->>'usuario_id' = pg_temp.c10('p1') and v_j->'persona'->>'alta' = 'sola'
                      then 'se puede aceptar' else 'NO: ' || left(v_j::text, 200) end);
     -- b. la rutina
-    v_r := pg_temp.c10_rutina();
+    -- (14-dic, C-F39) la rutina como la llama la pantalla: otra vez, con «sigue», mientras no termine
+    v_r := pg_temp.c10_rutina_todo();
     b := format('la rutina: %s; %s',
                 case when pg_temp.c10_registrados(v_r, array[m1]) = '0'
                           and exists (select 1 from jsonb_array_elements(v_r->'no_entraron') x
                                        where x->>'movimiento_id' = m1::text
                                          and x->>'por_que' like 'La app conoce a Zzana solo por su nombre («ZZANA»), y el banco puede traer un pago a otra persona que se llame igual: mira que este pago sea suyo y acéptalo tú con «Así es». Para que sus pagos entren solos, pon en Costo por obra → Personas su nombre y apellido, como los escribe el banco.%')
-                     then 'no lo registra y lo dice' else 'MAL: ' || left(v_r::text, 400) end,
+                     then 'no lo registra y lo dice' else 'MAL: ' || left(v_r::text, 400) || pg_temp.c10_vueltas(v_r) end,
                 case when (select m.estado from movimientos_banco m where m.id = m1) = 'pendiente'
                           and not exists (select 1 from horas h where h.id = -1010000001 and h.aprobado_el is not null)
                           and not exists (select 1 from jornal_repartos r where r.movimiento_id = m1)
@@ -7376,14 +7465,14 @@ begin
     d := 'por nombre y apellido, sola: '
          || case when pg_temp.c10_registrados(v_r, array[m3]) like '1:%'
                       and exists (select 1 from jornal_personas j where j.usuario_id = pg_temp.c10('p2')::uuid and j.alta = 'sola')
-                 then 'entra solo' else 'NO entra: ' || pg_temp.c10_solo(m3) end;
+                 then 'entra solo' else 'NO entra: ' || pg_temp.c10_solo(m3) || pg_temp.c10_vueltas(v_r) end;
     -- c. Edgar pone su nombre y apellido en Costo por obra → Personas
     perform pg_temp.c10_alta('p1', '\mZZANA C10 PRUEBA\M');
     m2 := pg_temp.c10_cargo('c10-t84-2', pg_temp.c10_ds(), 208.00, 'Zelle payment to ZZANA C10 PRUEBA 9842');
-    v_r := pg_temp.c10_rutina();
+    v_r := pg_temp.c10_rutina_todo();
     c := format('con nombre y apellido en Personas: el de la otra persona, %s; el suyo: %s', pg_temp.c10_solo(m1),
                 case when pg_temp.c10_registrados(v_r, array[m2]) like '1:%' then 'entra solo'
-                     else 'NO entra: ' || pg_temp.c10_solo(m2) || ' ' || left((v_r->'no_entraron')::text, 500) end);
+                     else 'NO entra: ' || pg_temp.c10_solo(m2) || ' ' || left((v_r->'no_entraron')::text, 500) || pg_temp.c10_vueltas(v_r) end);
     v_obt := format('%s | %s | %s | %s', a, b, c, d);
     raise exception using errcode = 'MXT00';
   exception
@@ -7416,6 +7505,13 @@ end $$;
 reset c4.control_tope;
 reset mxp.cierre_sin_push;
 
+-- (14-dic, C-F39) CUÁNTO TARDÓ CADA PRUEBA: los segundos desde la fila
+-- anterior (la primera, desde que empezó la corrida). Producción va varias
+-- veces más lenta que el banco: así se ve cuál es la que tarda.
+update _pruebas p
+   set segundos = round(extract(epoch from p.hora - coalesce((select max(q.hora) from _pruebas q where q.hora < p.hora),
+                                                            now()))::numeric, 1);
+
 -- =====================================================================
 -- EL RESULTADO TAMBIÉN QUEDA EN UNA TABLA DE VERDAD (como c2, c3, c4, c6,
 -- p1, c8 y c9): si el SQL Editor deja de esperar, la corrida sigue en el
@@ -7430,9 +7526,19 @@ create schema if not exists pruebas;
 revoke all on schema pruebas from public, anon, authenticated, service_role;
 create unlogged table if not exists pruebas.c10_resultado
   (n int, prueba text, esperado text, obtenido text, ok boolean, corrida timestamptz not null default now());
+-- (14-dic, C-F39) y cuántos segundos tardó cada una (la tabla que dejó una corrida de antes no la tenía)
+alter table pruebas.c10_resultado add column if not exists segundos numeric(8,1);
 revoke all on pruebas.c10_resultado from public, anon, authenticated, service_role;
 truncate pruebas.c10_resultado;
-insert into pruebas.c10_resultado (n, prueba, esperado, obtenido, ok)
-select n, prueba, esperado, obtenido, ok from _pruebas;
+insert into pruebas.c10_resultado (n, prueba, esperado, obtenido, ok, segundos)
+select n, prueba, esperado, obtenido, ok, segundos from _pruebas;
+
+-- (14-dic, C-F39) GUARDADO Y CONFIRMADO ANTES DE ENSEÑARLO. Si el SQL Editor
+-- ya dejó de esperar, enseñar la tabla rompe la conexión, y antes eso
+-- deshacía también lo guardado. Con este «commit», pruebas.c10_resultado
+-- queda aunque la pantalla ya no esté. (En el banco, psql -1 dice al final
+-- «WARNING: there is no transaction in progress»: es su propio COMMIT, que
+-- ya no tiene nada que confirmar; no es un fallo.)
+commit;
 
 select * from _pruebas order by n;

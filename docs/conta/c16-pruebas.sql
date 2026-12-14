@@ -13,6 +13,18 @@
 -- arreglos de las dos revisiones, cada uno con su prueba, de la 36 a la 43,
 -- y los de la revisión final, de la 46 a la 50.)
 --
+-- 14-dic-2026 (C-F39; las pruebas no cambian): la corrida no manda NADA a la pantalla
+-- hasta el final y confirma lo guardado antes de enseñar la tabla. Antes,
+-- si el SQL Editor dejaba de esperar (a los 3 minutos), el aviso del final
+-- («ya existe, se salta») o la propia tabla rompían la conexión y Postgres
+-- deshacía la corrida entera, sin guardar nada (le pasó a c11-pruebas el
+-- 11-dic): ahora pruebas.c16_resultado queda igual, y se lee con
+--   select * from pruebas.c16_resultado order by n;
+-- Cada fila trae además cuántos segundos tardó su prueba («segundos»,
+-- también en pruebas.c16_resultado) y a qué hora terminó («hora»). En
+-- el banco, psql -1 dice al final «WARNING: there is no transaction in
+-- progress»: es su propio COMMIT, que ya no tiene nada que confirmar.
+--
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c16-tablero.sql,
 -- pegar este archivo entero → Run. Sale la tabla _pruebas: 69 filas, todas
 -- con ok = true (las que salen «omitida» dicen por qué y no son un fallo;
@@ -234,10 +246,24 @@
 -- la nómina (52 a 60) escriben por las puertas de c15 y de c6 dentro de su
 -- bloque, como las de esas capas: lo que toman lo sueltan al deshacerse.
 -- =====================================================================
+-- (14-dic-2026, C-F39) NADA A LA PANTALLA HASTA EL FINAL. El SQL Editor de
+-- Supabase deja de esperar a los 3 minutos y cierra la conexión; si después
+-- la corrida le manda cualquier cosa (un aviso como «ya existe, se salta», una
+-- tabla), Postgres ve la conexión rota y deshace la corrida ENTERA, sin
+-- guardar nada (le pasó a c11-pruebas el 11-dic). Así que, mientras corre, a
+-- la pantalla solo le puede llegar un error (los avisos se callan, también los
+-- de las capas), el resultado se guarda y se confirma antes de enseñar la
+-- tabla (el «commit» del final) y cada fila dice cuántos segundos tardó su
+-- prueba. Dura lo que dura la corrida.
+set local client_min_messages = error;
+
 -- (Dura lo que dura la corrida, una transacción.)
 set local lock_timeout = '500ms';
 
 create temp table if not exists _pruebas(n int, prueba text, esperado text, obtenido text, ok boolean);
+-- (14-dic, C-F39) cuánto tardó cada prueba: la hora de su fila y, al final, los segundos desde la anterior
+alter table _pruebas add column if not exists segundos numeric(8,1),
+                     add column if not exists hora timestamptz default clock_timestamp();
 truncate _pruebas;
 
 -- Lo común: quién es quién, hoy, el libro, el mes de las pruebas, las capas.
@@ -5463,6 +5489,13 @@ update _pruebas
                   || 'momento en que nadie esté usando la app. Lo que dio: ' || left(obtenido, 300)
  where ok is false and obtenido like '%55P03%';
 
+-- (14-dic, C-F39) CUÁNTO TARDÓ CADA PRUEBA: los segundos desde la fila
+-- anterior (la primera, desde que empezó la corrida). Producción va varias
+-- veces más lenta que el banco: así se ve cuál es la que tarda.
+update _pruebas p
+   set segundos = round(extract(epoch from p.hora - coalesce((select max(q.hora) from _pruebas q where q.hora < p.hora),
+                                                            now()))::numeric, 1);
+
 -- =====================================================================
 -- EL RESULTADO TAMBIÉN QUEDA EN UNA TABLA DE VERDAD (como las demás
 -- capas): si el SQL Editor deja de esperar, la corrida sigue en el
@@ -5478,9 +5511,19 @@ create schema if not exists pruebas;
 revoke all on schema pruebas from public, anon, authenticated, service_role;
 create unlogged table if not exists pruebas.c16_resultado
   (n int, prueba text, esperado text, obtenido text, ok boolean, corrida timestamptz not null default now());
+-- (14-dic, C-F39) y cuántos segundos tardó cada una (la tabla que dejó una corrida de antes no la tenía)
+alter table pruebas.c16_resultado add column if not exists segundos numeric(8,1);
 revoke all on pruebas.c16_resultado from public, anon, authenticated, service_role;
 truncate pruebas.c16_resultado;
-insert into pruebas.c16_resultado (n, prueba, esperado, obtenido, ok)
-select n, prueba, esperado, obtenido, ok from _pruebas;
+insert into pruebas.c16_resultado (n, prueba, esperado, obtenido, ok, segundos)
+select n, prueba, esperado, obtenido, ok, segundos from _pruebas;
+
+-- (14-dic, C-F39) GUARDADO Y CONFIRMADO ANTES DE ENSEÑARLO. Si el SQL Editor
+-- ya dejó de esperar, enseñar la tabla rompe la conexión, y antes eso
+-- deshacía también lo guardado. Con este «commit», pruebas.c16_resultado
+-- queda aunque la pantalla ya no esté. (En el banco, psql -1 dice al final
+-- «WARNING: there is no transaction in progress»: es su propio COMMIT, que
+-- ya no tiene nada que confirmar; no es un fallo.)
+commit;
 
 select * from _pruebas order by n;
