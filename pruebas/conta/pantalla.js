@@ -3407,8 +3407,8 @@ const sha1corto = f => require('crypto').createHash('sha1').update(fs.readFileSy
 const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1corto(f));
 // (segunda vuelta) LOS GUIONES (F19.guiones): varios pasos seguidos del banco en una sola transacción (el recibo que llega después,
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
-const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null };
-function b19Reset() { B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
+const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null, acumula: false };
+function b19Reset() { B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
   estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
@@ -3423,6 +3423,18 @@ const b19Leer = () => { const l = { ...F19.leer, ...(B19.despues ? B19.despues.l
 const b19Filas = () => { if (!B19.despues) return F19.bandeja.concat(B19.extra || []); if (B19.despues.filas) return B19.despues.filas.concat(B19.extra || []);
   const nuevas = B19.despues.nuevas || [], cambian = new Set(nuevas.map(f => f.movimiento_id));
   return F19.bandeja.filter(f => !cambian.has(f.movimiento_id)).concat(nuevas).filter(f => B19.despues.ids.includes(f.movimiento_id)).concat(B19.extra || []); };
+// (P1, 14-dic) VARIAS RESPUESTAS SUELTAS SEGUIDAS (B19.acumula): de cada una se capturó la Bandeja de después de ESA sola. Juntas, como
+// en la base de verdad: lo contestado no vuelve a la lista, lo que cada una cambió en una tarjeta se queda, y la franja lleva todas
+// (sin esto, la relectura de después de la segunda traería de vuelta la primera). Solo para respuestas sin guion, sin filas nuevas
+const b19Junta = (antes, nuevo) => {
+  const base = antes || { ids: F19.bandeja.map(f => f.movimiento_id), leer: {} }, t0 = F19.leer.tarjetas;
+  const ids = base.ids.filter(id => nuevo.ids.includes(id)), sigue = new Set(ids), tPrev = (antes && antes.leer.tarjetas) || t0, tNuevo = nuevo.leer.tarjetas || t0, tarjetas = {};
+  for (const id of Object.keys(tPrev)) if (sigue.has(id)) tarjetas[id] = tPrev[id];
+  for (const id of Object.keys(tNuevo)) if (sigue.has(id) && JSON.stringify(tNuevo[id]) !== JSON.stringify(t0[id])) tarjetas[id] = tNuevo[id];
+  const juntar = (k, clave) => { const m = new Map(); for (const x of [...((antes && antes.leer[k]) || F19.leer[k] || []), ...(nuevo.leer[k] || [])]) m.set(x[clave], x); return [...m.values()]; };
+  const grupos = (nuevo.leer.grupos || F19.leer.grupos || []).map(g => ({ ...g, movimientos: (g.movimientos || []).filter(id => sigue.has(id)) })).filter(g => g.movimientos.length >= 2);
+  return { ids, leer: { ...((antes && antes.leer) || {}), ...nuevo.leer, tarjetas, grupos, recientes: juntar('recientes', 'hecho_id').sort((x, y) => String(y.el).localeCompare(String(x.el))), memoria: juntar('memoria', 'clave') } };
+};
 const mismos = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(x => b.includes(x));
 // las propuestas de la IA de antes (c8) que la escena aprueba por su puerta y la Bandeja anota
 const b19IA = () => [F19.ia_aprobar, ...Object.values(F19.ia_mas || {})];
@@ -3525,7 +3537,7 @@ function b19Rpc(fn, a) {
     const firma = `hacer|${a.p_movimiento}|${a.p_accion}|${d.proyecto_id || ''}|${op.motivo ? 'm' : ''}${op.visto ? 'v' : ''}`;
     const s = Object.values(F19.sueltas).find(x => x.firma === firma);
     if (!s) return b19Falta(firma);
-    if (s.resp.hecho === true) B19.despues = s.despues;
+    if (s.resp.hecho === true) B19.despues = B19.acumula ? b19Junta(B19.despues, s.despues) : s.despues;
     return s.resp;
   }
   if (fn === 'fn_bandeja_grupo') {
@@ -6160,7 +6172,88 @@ async function escenaF19(b, errs) {
     }
     await cx.close();
   }
+  // (14-dic) lo que la Bandeja pide después de contestar (el lote 1 de la lentitud): en su función, también sola (SOLO=lote1)
+  await escenaLote1(b, errs);
   estado.c17 = false; estado.c18 = false; b19Reset(); conCodigo(false);
+}
+
+// (14-dic, el lote 1 de la lentitud) CUÁNDO Y CUÁNTAS VECES SE PIDE, sin cambiar lo que se lee ni lo que se pinta. La Bandeja nueva (c17)
+// con la base simulada de f19 y, para varias respuestas seguidas, la que las junta (B19.acumula). Se cuenta lo que la pantalla pide:
+// las funciones (llamadas) y las vistas (lecturas), y a qué hora salen.
+//   · P1: varias respuestas seguidas → al momento, una lectura de lo suyo por respuesta; la relectura entera, UNA, cuando Edgar para.
+//   · P1: la relectura que corre cuando llega otra respuesta se corta en silencio entre olas (sin rojo, sin repintar), nunca hay dos
+//     a la vez, y al acabar sale una sola.
+//   · P1: al abrir la Bandeja nunca se corta, aunque la serie cambie a mitad: se pinta entera.
+async function escenaLote1(b, errs) {
+  const ID = F19.ids;
+  estado.c17 = true; estado.c18 = true; b19Reset();
+  estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
+  const cx = await b.newContext({ viewport: { width: 1280, height: 1000 }, serviceWorkers: 'block' });
+  await simular(cx, 'dueno');
+  const q = await cx.newPage(); q.on('pageerror', e => errs.push('lote1: ' + String(e).slice(0, 200)));
+  await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+  await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+  await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q);
+  const plano = async sel => (await texto(q, sel)).replace(/\s+/g, ' ').trim();
+  const cuantas = (n0, fn) => desde(n0).filter(l => l.fn === fn).length;
+  const vistas = (l0, v) => lecturas.slice(l0).filter(x => x.startsWith(v + '?')).length;
+  const conteo = (n0, l0) => ({ hacer: cuantas(n0, 'fn_bandeja_hacer'), partes: cuantas(n0, 'fn_bandeja_leer'), control: cuantas(n0, 'fn_banco_control'), lista: vistas(l0, 'v_banco_bandeja'), olaB: vistas(l0, 'v_contador_bandeja') });
+  const reinicio = async () => { b19Reset(); await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bn.grupoAbierto = null; s.bj.abierta = null; s.bj.grupo = null; s.bn.ia.hechas.clear(); s.bn.ia.mal.clear(); s.bn.quedo = null; });
+    await q.evaluate(() => window.MXP_CONTA.ir('bandeja')); await pintado(q); };
+  // un «Así es» de la recomendación; vuelve cuando la base contestó (la pantalla no deja contestar otra con una en camino)
+  const contestar = async k => { const c = await fila(q, ID[k]); await c.locator('[data-bn-asi]').click(); await q.waitForFunction(() => !window.MXP_CONTA._estado.ocupado, null, { timeout: 8000 }); };
+  const rojo = async () => (await q.locator('#conta-raiz .ct-rojo').count()) + (/La base no contestó bien/.test(await plano('#conta-raiz')) ? 1 : 0);
+  // la lista de la Bandeja (v_banco_bandeja) puede tardar lo que diga `lento`; y cuántas van a la vez
+  let lento = 0, enVuelo = 0, maxVuelo = 0;
+  await q.route(/\/rest\/v1\/v_banco_bandeja\?/, async r => { enVuelo += 1; maxVuelo = Math.max(maxVuelo, enVuelo); if (lento) await new Promise(listo => setTimeout(listo, lento)); enVuelo -= 1; return r.fallback(); });
+
+  // ---- 1. TRES RESPUESTAS SEGUIDAS, UNA POR SEGUNDO ----
+  await reinicio(); B19.acumula = true;
+  let n0 = llamadas.length, l0 = lecturas.length;
+  for (const k of ['ww1', 'od1', 'zl1']) { const t = Date.now(); await contestar(k); await q.waitForTimeout(Math.max(0, 1000 - (Date.now() - t))); }
+  const enMedio = conteo(n0, l0);
+  await pintado(q); await q.waitForTimeout(200);
+  const alFinal = conteo(n0, l0);
+  ok('(14-dic, P1) TRES «ASÍ ES» SEGUIDOS (uno por segundo): al momento, por cada respuesta, UNA lectura de lo suyo (fn_bandeja_leer {ids}: los hermanos y la franja) y nada más; antes, cada una releía la Bandeja entera (19 pedidos, el control del banco al final) y se amontonaban',
+    enMedio.hacer === 3 && enMedio.partes === 3 && enMedio.lista === 0 && enMedio.control === 0 && enMedio.olaB === 0, JSON.stringify(enMedio));
+  ok('…y cuando Edgar para (~2 s sin contestar), la relectura entera sale UNA vez: la lista, lo de la IA de antes, la mano de obra y el control del banco; la Bandeja queda con lo de las tres (la lista sin ellas, «Lo que contestaste estos días · 3 movimientos») y sin rojo',
+    alFinal.lista === 1 && alFinal.control === 1 && alFinal.olaB === 1 && alFinal.partes === 3 && (await q.locator('#ct-bj-lista .ct-mov').count()) === F19.bandeja.length - 3
+    && /Lo que contestaste estos días · 3 movimientos/.test(await plano('#ct-bn-recientes > summary')) && (await rojo()) === 0, `${JSON.stringify(alFinal)} · ${await q.locator('#ct-bj-lista .ct-mov').count()} · ${await plano('#ct-bn-recientes > summary')}`);
+
+  // ---- 2. LA RELECTURA QUE CORRE CUANDO LLEGA OTRA RESPUESTA SE CORTA EN SILENCIO ----
+  await reinicio(); B19.acumula = true;
+  await q.evaluate(id => { document.querySelector(`.ct-mov[data-id="${id}"]`).dataset.pruebaViva = '1'; }, ID.hd1);
+  n0 = llamadas.length; l0 = lecturas.length; lento = 2500; maxVuelo = 0;
+  await contestar('ww1');
+  // (la relectura de la calma sale; su lista tarda 2.5 s en llegar. Mientras, otra respuesta: su calma vence con aquella todavía
+  // en camino, así que la nueva espera a que acabe)
+  await q.waitForFunction(() => window.MXP_CONTA._estado.bn.detras.corriendo, null, { timeout: 6000 });
+  await q.waitForTimeout(300);
+  await contestar('od1');
+  await pintado(q); await q.waitForTimeout(200);
+  const cortada = conteo(n0, l0);
+  ok('(14-dic, P1) LA RELECTURA QUE CORRE CUANDO LLEGA OTRA RESPUESTA SE CORTA EN SU SIGUIENTE OLA, EN SILENCIO: la de la primera respuesta lee la lista y ya no pide lo de la IA de antes ni la mano de obra (antes seguía sus cuatro olas y se tiraba); nunca hay dos a la vez (la de la segunda espera a que aquella acabe); y al final sale UNA entera',
+    cortada.hacer === 2 && cortada.lista === 2 && cortada.olaB === 1 && maxVuelo === 1 && cortada.partes === 2, `${JSON.stringify(cortada)} · a la vez ${maxVuelo}`);
+  ok('…sin rojo ni «La base no contestó bien», sin repintar la lista (la marca de otra tarjeta sigue), y con lo de las dos en la franja',
+    (await rojo()) === 0 && (await q.locator('[data-bn-detras-mal]').count()) === 0 && (await q.locator(`.ct-mov[data-id="${ID.hd1}"][data-prueba-viva="1"]`).count()) === 1
+    && (await q.locator('#ct-bj-lista .ct-mov').count()) === F19.bandeja.length - 2 && /Lo que contestaste estos días · 2 movimientos/.test(await plano('#ct-bn-recientes > summary')), await plano('#ct-bn-franja').then(x => x.slice(0, 160)));
+  lento = 0;
+
+  // ---- 3. AL ABRIR LA BANDEJA NUNCA SE CORTA ----
+  await reinicio();
+  n0 = llamadas.length; l0 = lecturas.length; lento = 1200;
+  const abre = q.evaluate(() => window.MXP_CONTA.ir('bandeja'));
+  await q.waitForTimeout(400);
+  // (como si a mitad de su primera ola hubiera salido otra relectura o llegado otra respuesta)
+  await q.evaluate(() => { window.MXP_CONTA._estado.bj.serie += 5; });
+  await abre; await pintado(q); await q.waitForTimeout(200);
+  const abierta = conteo(n0, l0);
+  ok('(14-dic, P1) AL ABRIR LA BANDEJA NUNCA SE CORTA (el corte es solo de la relectura de detrás): aunque la serie cambie a mitad de su primera ola, lee todo, pasa el control y se pinta entera, sin «La base no contestó bien»',
+    abierta.lista === 1 && abierta.olaB === 1 && abierta.control === 1 && (await q.locator('#ct-bj-lista .ct-mov').count()) === F19.bandeja.length && (await q.locator('.ct-cargando').count()) === 0 && (await rojo()) === 0, JSON.stringify(abierta));
+  lento = 0;
+  await q.unroute(/\/rest\/v1\/v_banco_bandeja\?/);
+  await cx.close();
+  b19Reset();
 }
 
 //@F19-ESCENA-FIN
@@ -6208,6 +6301,16 @@ async function escenaF19(b, errs) {
     console.log('pantalla.js · SOLO la escena de la fase 19 (la Bandeja nueva y las cuentas en inglés)\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo la fase 19)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (14-dic) SOLO=lote1: solo lo que la Bandeja pide después de contestar (el lote 1 de la lentitud; también va dentro de f19)
+  if (process.env.SOLO === 'lote1') {
+    await escenaLote1(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO el lote 1 de la lentitud (lo que la Bandeja pide y cuándo)\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo el lote 1)');
     process.exit(malas ? 1 : 0);
   }
   // ---- el campo: ni la loseta, ni el lateral, ni «Más» ----
