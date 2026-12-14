@@ -36,6 +36,19 @@
 -- obtenido dice cuántas vueltas dio la rutina y qué dijo la última. En el
 -- banco siguen siendo una llamada; con cada cargo más lento que el reloj
 -- (pruebas/conta/rutinas-lentas.sql) las doce fallaban y ahora pasan.
+-- 14-dic-2026 (C-F29, 95 pruebas: la 94 y la 95; piden la c17-bandeja.sql de
+--   ese día, marca 2026121401 —en producción, el arreglo
+--   docs/conta/arreglos/2026-12-14-obra-del-dia.sql—, y la 1 espera esa
+--   marca). LA OBRA DE ESE DÍA, SOLO EN LO QUE PUEDE LLEVARLA: con la
+--   cuadrilla en una sola obra (días de 2099), la tienda de material la
+--   lleva; el prestamista, el seguro, la suscripción de cada mes, lo que ya
+--   se registró como algo tuyo (en la Bandeja o en el libro), el peaje, la
+--   compra a plazos y el Zelle personal, no (aunque la IA de antes proponga
+--   una cuenta de obra): la tarjeta la pide y dice por qué, sin hablar de la
+--   cuadrilla; al «Dímelo» no le llega; el grupo no ofrece «la del día de
+--   cada uno» y decidirlo sin obra no la pone (la 94). Y lo mismo con la obra
+--   de la VISITA que vio c6 en el calendario (la 95). Con el c17 de antes
+--   fallan la 1, la 94 y la 95.
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -313,6 +326,17 @@
 -- 93 EL FALLO DE LA RUTINA DE LO COBRADO, CON «ENTRA SOLO» ENCENDIDO, SE VE:
 --    queda en solo_ultimo.error, lo dice el control 80, nada queda a medias
 --    y se quita a la corrida buena.
+-- (14-dic, C-F29)
+-- 94 LA OBRA DE ESE DÍA, SOLO EN LO QUE PUEDE LLEVARLA: la tienda de
+--    material la lleva (y el «Dímelo» la recibe); el prestamista, el seguro,
+--    la suscripción que se repite cada mes por el mismo monto, lo que ya se
+--    registró como algo tuyo en la Bandeja y en el libro, el peaje, la
+--    compra a plazos y el Zelle personal, no: la tarjeta pide la obra y dice
+--    por qué, sin hablar de la cuadrilla; el «Dímelo» no la recibe; el grupo
+--    de la suscripción no ofrece «la del día de cada uno», y decidido sin
+--    obra ninguno entra;
+-- 95 la obra de la VISITA del calendario (la que propone c6), igual: la
+--    tienda la lleva; el seguro, no.
 -- =====================================================================
 -- (14-dic-2026, C-F39) NADA A LA PANTALLA HASTA EL FINAL. El SQL Editor de
 -- Supabase deja de esperar a los 3 minutos y cierra la conexión; si después
@@ -772,7 +796,7 @@ do $$
 declare
   v_obt text;
   v_esp text := 'nada falta | 4 tablas con RLS | 1 vista | funciones sin comentario c17: ninguna | ninguna SECURITY DEFINER | '
-                'configuración: 1 fila | marca 2026120901';
+                'configuración: 1 fila | marca 2026121401';
 begin
   begin
     perform pg_temp.b17_ser('editor');
@@ -6277,7 +6301,172 @@ begin
   insert into _pruebas values (93, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 93).
+-- 94. LA OBRA DE ESE DÍA, SOLO EN LO QUE PUEDE LLEVARLA (C-F29, 14-dic).
+-- Lo que la tarjeta dice cuando NO propone la obra de ese día: la recomendación sigue (la cuenta que pide obra), sin obra
+-- puesta, pidiéndola, y el porqué dice por qué no la propone (p_razon), sin hablar de la cuadrilla ni de la visita.
+create or replace function pg_temp.b17_94(r jsonb, p_razon text) returns text language sql immutable as $$
+  select case when r->>'accion' in ('gasto', 'contratista') and not coalesce(r->'datos' ? 'proyecto_id', false)
+                   and coalesce((r->>'pide_obra')::boolean, false) and r->>'obra_no' = p_razon
+                   and right(coalesce(r->>'porque', ''), length('No te propongo la obra de ese día: ' || p_razon || '.'))
+                       = 'No te propongo la obra de ese día: ' || p_razon || '.'
+                   and coalesce(r->>'porque', '') !~* '(cuadrilla|visita)'
+              then 'sin obra, y dice por qué'
+              else 'NO: ' || left(coalesce(r::text, 'nulo'), 400) end
+$$;
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text; e text; f text; g text; h text; i text; j text; k text;
+  c_d   constant date := date '2099-03-09';
+  c_sus constant text := 'C:BDIECISIETE LEDGERSOFT SUBSCRIPTION';
+  mA uuid; mB uuid; mC1 uuid; mC2 uuid; mC uuid; mD0 uuid; mD uuid; mE0 uuid; mE uuid; mF uuid; mG uuid; mH0 uuid; mH uuid; mI uuid;
+  rA jsonb; rB jsonb; rC jsonb; rD jsonb; rE jsonb; rF jsonb; rG jsonb; rH jsonb; rI jsonb;
+  kA jsonb; kB jsonb; kI jsonb; l jsonb; gr jsonb; r jsonb;
+  v_nom text := 'LA OBRA DE ESE DÍA, SOLO EN LO QUE PUEDE LLEVARLA (C-F29). Al preparar el cierre de octubre y noviembre la Bandeja proponía «la obra: ese día la cuadrilla trabajó solo en esa obra» en la hipoteca, cuotas de un prestamista, seguros, la suscripción del programa de contabilidad, compras a plazos, Zelle personales, peajes y gasolina: bastaba con que la cuenta que salía (aquí, la de la IA de antes) pidiera obra. Ahora, con la cuadrilla en UNA sola obra esos días (de 2099: ningún día de verdad), la tienda de material sigue con su obra de ese día; el prestamista no (es su cuota), ni el seguro, ni la suscripción que se repite cada mes por el mismo monto, ni lo que ya se registró como algo tuyo (en la Bandeja o en el libro), ni el peaje, ni la compra a plazos, ni el Zelle personal: la tarjeta pide la obra y dice por qué no la propone, sin hablar de la cuadrilla; al «Dímelo» no le llega la obra del día; el grupo de la suscripción no ofrece «la del día de cada uno», y decidirlo sin obra no le pone ninguna';
+begin
+  v_esp := 'la tienda de material: con la obra de ese día, y el «Dímelo» la recibe | '
+           'el prestamista: es su cuota, sin obra, y el «Dímelo» no recibe la obra del día | '
+           'el seguro: sin obra, y dice por qué; el «Dímelo» no recibe la obra del día | '
+           'la suscripción de cada mes: sin obra, y dice por qué | '
+           'lo de la tienda que ya se registró como algo tuyo: sin obra, y dice por qué | '
+           'lo que el libro ya tiene como algo tuyo: sin obra, y dice por qué | '
+           'el peaje: sin obra, y dice por qué | '
+           'la compra a plazos: sin obra, y dice por qué | '
+           'el Zelle personal: sin obra, y dice por qué | '
+           'su grupo: no ofrece «la del día de cada uno», y la tarjeta no trae su obra del día | '
+           'el grupo decidido sin obra: ninguno entra, los tres piden su obra';
+  if pg_temp.b17_omitir(94, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    -- la cuadrilla, en UNA sola obra cada uno de esos tres días
+    perform pg_temp.b17_hora(-1700941, date '2099-01-09', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1700942, date '2099-02-09', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1700943, c_d, 'b17-prueba-a', 6);
+    -- LA TIENDA DE MATERIAL (por su nombre: «Material», que pide obra)
+    mI := pg_temp.b17_mov('B17-94I', -133.94, 'BDIECISIETE ELECTRIC SUPPLY 55', null, null, c_d);
+    -- LO DEMÁS, cada uno con una propuesta pendiente de la IA de antes con una cuenta que pide obra (como en producción)
+    mA := pg_temp.b17_mov('B17-94A', -194.17, 'ORIG CO NAME:ZZLEND CAPITAL ORIG ID:9000017940 CO ENTRY DESCR:PAYMENT BDIECISIETE', null, null, c_d);
+    mB := pg_temp.b17_mov('B17-94B', -294.17, 'BDIECISIETE MUTUAL INSURANCE 0194', null, null, c_d);
+    mC1 := pg_temp.b17_mov('B17-94C1', -44.94, 'BDIECISIETE LEDGERSOFT SUBSCRIPTION', null, null, date '2099-01-09');
+    mC2 := pg_temp.b17_mov('B17-94C2', -44.94, 'BDIECISIETE LEDGERSOFT SUBSCRIPTION', null, null, date '2099-02-09');
+    mC := pg_temp.b17_mov('B17-94C3', -44.94, 'BDIECISIETE LEDGERSOFT SUBSCRIPTION', null, null, c_d);
+    -- (lo que ya se registró como algo tuyo: en la Bandeja, y en el libro por el camino de antes)
+    mD0 := pg_temp.b17_mov('B17-94D0', -61.94, 'BDIECISIETE BOUTIQUE 77');
+    perform pg_temp.b17_hacer(mD0, 'personal', '{}');
+    mD := pg_temp.b17_mov('B17-94D', -88.94, 'BDIECISIETE BOUTIQUE 77', null, null, c_d);
+    mE0 := pg_temp.b17_mov('B17-94E0', -71.94, 'BDIECISIETE JOYERIA 12');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_banco_clasificar(mE0, '[{"cuenta": "3200"}]'::jsonb, 'c17-pruebas: es mío');
+    perform pg_temp.b17_ser('editor');
+    mE := pg_temp.b17_mov('B17-94E', -97.94, 'BDIECISIETE JOYERIA 12', null, null, c_d);
+    mF := pg_temp.b17_mov('B17-94F', -9.94, 'BDIECISIETE EXPRESSWAY TOLL 0194', null, null, c_d);
+    mG := pg_temp.b17_mov('B17-94G', -71.17, 'BDIECISIETE AFFIRMPAY 77', null, null, c_d);
+    mH0 := pg_temp.b17_mov('B17-94H0', -150.94, 'ZELLE PAYMENT TO ZZ BDIECISIETE PRIMO 9401');
+    perform pg_temp.b17_hacer(mH0, 'personal', '{}');
+    mH := pg_temp.b17_mov('B17-94H', -175.94, 'ZELLE PAYMENT TO ZZ BDIECISIETE PRIMO 9402', null, null, c_d);
+    insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+    select x.m, 'edgar', jsonb_build_object('lineas', jsonb_build_array(jsonb_build_object('cuenta', x.c)), 'motivo', 'c17-pruebas', 'confianza', 0.9), 'pendiente'
+      from (values (mA, '5100'), (mB, '5300'), (mC1, '5500'), (mC2, '5500'), (mC, '5500'), (mD, '5100'), (mE, '5100'), (mF, '5600'),
+                   (mG, '5100'), (mH, '5200')) as x(m, c);
+    rA := pg_temp.b17_rec(mA); rB := pg_temp.b17_rec(mB); rC := pg_temp.b17_rec(mC); rD := pg_temp.b17_rec(mD); rE := pg_temp.b17_rec(mE);
+    rF := pg_temp.b17_rec(mF); rG := pg_temp.b17_rec(mG); rH := pg_temp.b17_rec(mH); rI := pg_temp.b17_rec(mI);
+    -- lo que el «Dímelo» le enseña a la IA
+    perform pg_temp.b17_ser('editor');
+    kA := fn_bandeja_dimelo_contexto(mA, pg_temp.b17('dueno')::uuid, 'es la cuota del préstamo');
+    kB := fn_bandeja_dimelo_contexto(mB, pg_temp.b17('dueno')::uuid, 'es el seguro de la camioneta');
+    kI := fn_bandeja_dimelo_contexto(mI, pg_temp.b17('dueno')::uuid, 'es material para la obra');
+    a := case when rI->>'accion' = 'gasto' and rI->'datos'->>'cuenta' = '5100' and rI->'datos'->>'proyecto_id' = 'b17-prueba-a'
+                   and rI->>'porque' = format('Por el nombre del comercio (BDIECISIETE ELECTRIC SUPPLY). La obra: ese día (%s) la cuadrilla trabajó solo en esa obra.',
+                                              fn_bandeja_dia(c_d))
+                   and not (rI ? 'obra_no') and kI->'movimiento'->'obra_del_dia'->>'proyecto_id' = 'b17-prueba-a'
+              then 'con la obra de ese día, y el «Dímelo» la recibe'
+              else 'NO: ' || left(coalesce(rI::text, 'nulo') || ' / ' || coalesce((kI->'movimiento')::text, 'nulo'), 500) end;
+    b := case when rA ? 'aviso' and not (rA ? 'accion') and rA->>'pill' = 'Cuota de un préstamo' and rA->>'aviso' like '%Zzlend%'
+                   and coalesce(rA->>'aviso', '') !~* 'cuadrilla' and not (kA->'movimiento' ? 'obra_del_dia')
+              then 'es su cuota, sin obra, y el «Dímelo» no recibe la obra del día'
+              else 'NO: ' || left(coalesce(rA::text, 'nulo') || ' / ' || coalesce((kA->'movimiento'->'obra_del_dia')::text, 'sin obra del día'), 500) end;
+    c := pg_temp.b17_94(rB, 'por el nombre del comercio (BDIECISIETE MUTUAL INSURANCE), es «Seguros», que no va a una obra')
+         || case when kB->'movimiento' ? 'obra_del_dia' then '; EL «DÍMELO» RECIBE LA OBRA DEL DÍA' else '; el «Dímelo» no recibe la obra del día' end;
+    d := pg_temp.b17_94(rC, 'se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción');
+    e := pg_temp.b17_94(rD, 'lo que ya se registró de «BDIECISIETE BOUTIQUE» no iba a una obra');
+    f := pg_temp.b17_94(rE, 'lo que ya se registró de «BDIECISIETE JOYERIA» no iba a una obra');
+    g := pg_temp.b17_94(rF, 'por el nombre del comercio (BDIECISIETE EXPRESSWAY TOLL), es «Camioneta y gasolina», que no va a una obra');
+    h := pg_temp.b17_94(rG, 'por el nombre del comercio (BDIECISIETE AFFIRMPAY), es algo tuyo');
+    i := pg_temp.b17_94(rH, 'lo que ya se registró de «ZZ Bdiecisiete Primo» no iba a una obra');
+    -- EL GRUPO de la suscripción (los tres cargos, la misma propuesta): su recomendación no ofrece «la del día de cada uno», el grupo
+    -- lo dice también sin recomendación (falta_obra) y sus tarjetas no traen la obra del día; la de la tienda, sí
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-94') || '{"ms": 4000}');
+    select x into gr from jsonb_array_elements(l->'grupos') x where x->>'clave' = c_sus;
+    j := case when gr->'rec'->>'texto' = 'Son «Consumibles». A estos no te propongo la obra de ese día: se repite cada mes por el mismo monto, '
+                                         'como una cuota, un seguro o una suscripción. Elige la obra para todos, o contéstalos uno por uno.'
+                   and coalesce((gr->'rec'->>'falta_obra')::boolean, false) and coalesce((gr->>'falta_obra')::boolean, false)
+                   and not (l->'tarjetas'->(mC1::text) ? 'obra_dia') and not (l->'tarjetas'->(mC2::text) ? 'obra_dia')
+                   and not (l->'tarjetas'->(mC::text) ? 'obra_dia') and l->'tarjetas'->(mI::text)->>'obra_dia' = 'B17 PRUEBA Obra A'
+              then 'no ofrece «la del día de cada uno», y la tarjeta no trae su obra del día'
+              else 'NO: ' || left(coalesce(gr::text, 'sin grupo') || ' / ' || coalesce((l->'tarjetas'->(mC::text))::text, 'nulo'), 600) end;
+    -- decidido el grupo SIN obra («la del día de cada uno»): ninguno entra, y cada uno pide su obra
+    r := pg_temp.b17_grupo_todo(c_sus, 'gasto', '{"cuenta": "5500"}', jsonb_build_object('recordar', false, 'movimientos', jsonb_build_array(mC1, mC2, mC)));
+    k := case when coalesce((r->>'hechos')::int, -1) = 0 and jsonb_array_length(coalesce(r->'quedan', '[]'::jsonb)) = 3
+                   and not exists (select 1 from jsonb_array_elements(r->'quedan') q where not coalesce((q->>'pide_obra')::boolean, false))
+                   and (select count(*) from movimientos_banco mb where mb.id in (mC1, mC2, mC) and mb.estado = 'pendiente') = 3
+              then 'ninguno entra, los tres piden su obra'
+              else 'NO: ' || left(r::text, 500) || pg_temp.b17_vueltas('el grupo', r) end;
+    v_obt := format('la tienda de material: %s | el prestamista: %s | el seguro: %s | la suscripción de cada mes: %s | '
+                    'lo de la tienda que ya se registró como algo tuyo: %s | lo que el libro ya tiene como algo tuyo: %s | el peaje: %s | '
+                    'la compra a plazos: %s | el Zelle personal: %s | su grupo: %s | el grupo decidido sin obra: %s', a, b, c, d, e, f, g, h, i, j, k);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (94, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 95. LA OBRA DE LA VISITA (la que vio c6 en el calendario), igual (C-F29, 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; m1 uuid; m2 uuid; r1 jsonb; r2 jsonb; k1 jsonb; k2 jsonb;
+  c_d constant date := date '2099-03-16';
+  v_nom text := 'LA OBRA DE LA VISITA (C-F29): un día sin horas de la cuadrilla, pero con una visita a UNA obra en el calendario (de 2099: ningún día de verdad), c6 propone esa obra en los cargos sin recibo. La tienda de material la lleva («ese día hubo una visita a esa obra»); el seguro, que la IA de antes proponía como «Equipo y renta», no: pide la obra y dice por qué, sin hablar de la visita. Y al «Dímelo» del seguro no le llega lo que c6 escribe de esa obra («Obra propuesta: …»); al de la tienda, sí';
+begin
+  v_esp := 'la tienda de material: con la obra de la visita | el seguro: sin obra, y dice por qué | '
+           'lo que el banco le dice a la IA: de la tienda, con la obra de la visita; del seguro, sin ella';
+  if pg_temp.b17_omitir(95, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    insert into eventos (id, fecha, titulo, proyecto_id, estado) overriding system value
+    values (-1700951, c_d, 'c17-pruebas: visita', 'b17-prueba-a', 'programado');
+    m1 := pg_temp.b17_mov('B17-95A', -122.95, 'BDIECISIETE ELECTRIC SUPPLY 56', null, null, c_d);
+    m2 := pg_temp.b17_mov('B17-95B', -295.95, 'BDIECISIETE PREMIUM INSURANCE 0195', null, null, c_d);
+    insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+    values (m2, 'edgar', '{"lineas": [{"cuenta": "5300"}], "motivo": "c17-pruebas", "confianza": 0.9}', 'pendiente');
+    r1 := pg_temp.b17_rec(m1);
+    r2 := pg_temp.b17_rec(m2);
+    a := case when r1->>'accion' = 'gasto' and r1->'datos'->>'cuenta' = '5100' and r1->'datos'->>'proyecto_id' = 'b17-prueba-a'
+                   and r1->>'porque' = 'Por el nombre del comercio (BDIECISIETE ELECTRIC SUPPLY). La obra: ese día hubo una visita a esa obra.'
+              then 'con la obra de la visita'
+              else 'NO: ' || left(coalesce(r1::text, 'nulo') || ' / ' || coalesce((select mb.propuesta->>'obra' from movimientos_banco mb where mb.id = m1), 'c6 sin obra'), 500) end;
+    b := pg_temp.b17_94(r2, 'por el nombre del comercio (BDIECISIETE PREMIUM INSURANCE), es «Seguros», que no va a una obra');
+    perform pg_temp.b17_ser('editor');
+    k1 := fn_bandeja_dimelo_contexto(m1, pg_temp.b17('dueno')::uuid, 'es material para la obra');
+    k2 := fn_bandeja_dimelo_contexto(m2, pg_temp.b17('dueno')::uuid, 'es el seguro de la camioneta');
+    c := case when k1->'movimiento'->>'lo_que_dice_el_banco' like '%Obra propuesta: B17 PRUEBA Obra A%'
+                   and k2->'movimiento'->>'lo_que_dice_el_banco' not like '%Obra propuesta%'
+                   and k2->'movimiento'->>'lo_que_dice_el_banco' like 'Sin ticket ni asiento que lo explique.%'
+                   and not (k2->'movimiento' ? 'obra_del_dia')
+              then 'de la tienda, con la obra de la visita; del seguro, sin ella'
+              else 'NO: ' || left(coalesce(k1->'movimiento'->>'lo_que_dice_el_banco', 'nulo') || ' / ' || coalesce((k2->'movimiento')::text, 'nulo'), 600) end;
+    v_obt := format('la tienda de material: %s | el seguro: %s | lo que el banco le dice a la IA: %s', a, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (95, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 95).
 do $$
 declare
   v_obt text;

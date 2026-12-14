@@ -3409,13 +3409,23 @@ const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1co
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
 const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null };
 function b19Reset() { B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
-  estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; }
+  estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
 const NO_FN = fn => ({ status: 404, error: { code: 'PGRST202', message: `Could not find the function public.${fn} in the schema cache`, details: null, hint: null } });
 const b19Falta = que => ({ status: 400, error: { code: 'F19', message: `pantalla-f19.json no trae esa llamada (${que}): vuelve a capturar con f19-capturar.js o corrige la comprobación`, details: null, hint: null } });
 // (revisión del 9-dic) `B19.rastro`: lo que la rutina dejó escrito de lo que marcó (bandeja_config.solo_ultimo → cobradas), si la prueba lo pide
-const b19Leer = () => { const l = { ...F19.leer, ...(B19.despues ? B19.despues.leer : {}) }; return B19.rastro ? { ...l, config: { ...l.config, solo_ultimo: { ...(l.config.solo_ultimo || {}), cobradas: B19.rastro } } } : l; };
+// (14-dic, C-F29) `estado.c17SinDia`: el grupo de Home Depot como lo da la base cuando a alguna de sus compras NO se le propone la obra
+// de ese día (fn_bandeja_obra_dia_no: se repite cada mes por el mismo monto, es algo tuyo…): falta_obra en el GRUPO y su texto sin la
+// cuadrilla (lo que la base dice así lo comprueba c17-pruebas, la 94). 'rec': con su recomendación (que no trae su propio falta_obra);
+// 'sin_rec': sin recomendación (Edgar elige la categoría)
+const B19_SIN_DIA = 'Son «Material». A estos no te propongo la obra de ese día: se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción. Elige la obra para todos, o contéstalos uno por uno.';
+const b19SinDia = l => ({ ...l, grupos: (l.grupos || []).map(g => g.clave !== 'C:HOME DEPOT' ? g
+  : estado.c17SinDia === 'sin_rec' ? (({ rec, ...x }) => ({ ...x, falta_obra: true }))(g)
+  : { ...g, falta_obra: true, rec: (({ falta_obra, ...r }) => ({ ...r, texto: B19_SIN_DIA }))(g.rec || {}) }) });
+const b19Leer = () => { const l0 = { ...F19.leer, ...(B19.despues ? B19.despues.leer : {}) };
+  const l = B19.rastro ? { ...l0, config: { ...l0.config, solo_ultimo: { ...(l0.config.solo_ultimo || {}), cobradas: B19.rastro } } } : l0;
+  return estado.c17SinDia ? b19SinDia(l) : l; };
 // (las filas de después: las de la cadena vienen enteras; las de un guion, las del principio que siguen y las que llegaron en él)
 // (B19.extra: un movimiento que LLEGA del banco por otro lado mientras Edgar contesta: lo trae la lectura siguiente)
 // (cuarta vuelta) «nuevas» trae también las filas que un guion CAMBIÓ (con una segunda tarjeta dada de alta, el pago de la tarjeta pasa
@@ -4368,7 +4378,7 @@ async function escenaF19(b, errs) {
   };
   // la Bandeja otra vez como al principio (la base de mentira y lo que la pantalla recuerda de la sesión)
   // (la base simulada vuelve al principio: lo que la página recuerda de esta sesión —las propuestas de la IA de antes que ya cerró— también)
-  const reinicio = async q => { b19Reset(); await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bn.grupoAbierto = null; s.bj.abierta = null; s.bj.grupo = null;
+  const reinicio = async (q, antes) => { b19Reset(); if (antes) antes(); await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bn.grupoAbierto = null; s.bj.abierta = null; s.bj.grupo = null;
     s.bn.ia.hechas.clear(); s.bn.ia.mal.clear(); s.bn.quedo = null; }); await ve(q, 'bandeja'); };
   const esta = (q, k) => q.locator(`.ct-mov[data-id="${ID[k]}"]`).count();
   // ni nombres de funciones ni códigos de cuenta (los montos y las fechas no cuentan)
@@ -4975,6 +4985,21 @@ async function escenaF19(b, errs) {
     await c.locator('[data-bn-ia-asi]').click(); await esperarLlamada(q, n0, 'fn_bandeja_aprobar'); await pintado(q); await q.waitForTimeout(200);
     ok('(segunda vuelta) Un error de las REGLAS de la base (MX008: la propuesta ya no está pendiente) se dice con sus palabras («Esa propuesta ya no está pendiente: vuelve a abrir la Bandeja.»), sin «no se guardó» ni un error técnico; y nada se registró',
       (await c.locator('[data-bn-caja="dim"] .ct-bn-res').textContent()).trim() === D.contratista.aprobar_tarde.message && (await esta(q, 'zp1')) === 1, await c.locator('[data-bn-caja="dim"] .ct-bn-res').textContent());
+
+    // (14-dic, C-F29) EL GRUPO SIN «LA DEL DÍA DE CADA UNO»: cuando la base dice que a alguna de sus compras no se le propone la obra de
+    // ese día (falta_obra del grupo), la obra se pide para todos, con su recomendación y sin ella (la categoría la elige Edgar)
+    for (const modo of ['rec', 'sin_rec']) {
+      await reinicio(q, () => { estado.c17SinDia = modo; });
+      const gs = q.locator('[data-bn-grupo="C:HOME DEPOT"]');
+      await gs.locator('summary').first().click(); await q.waitForTimeout(150);
+      if (modo === 'sin_rec') { await gs.locator('[data-bn-g-cat]').selectOption('costo/material'); await q.waitForTimeout(150); }
+      const txt = await plano(q, '[data-bn-grupo="C:HOME DEPOT"]');
+      ok(`(14-dic, C-F29) EL GRUPO SIN «LA DEL DÍA DE CADA UNO» (${modo === 'rec' ? 'con su recomendación' : 'sin recomendación, eligiendo «Material»'}): la base dice que a alguna de sus compras no se le propone la obra de ese día (falta_obra del grupo); la obra se pide para todos («Elige la obra…», obligatoria), sin la nota de «la del día» y sin hablar de la cuadrilla`,
+        (await gs.locator('[data-bn-g-cat]').inputValue()) === 'costo/material' && (await gs.locator('[name="bn_obra"][required]').count()) === 1
+        && /Elige la obra…/.test(await gs.locator('[name="bn_obra"] option').first().textContent()) && !/La del día de cada uno/.test(await gs.locator('[name="bn_obra"]').innerHTML())
+        && (await gs.locator('.ct-bn-obra-dia').count()) === 0 && !/estuvo la cuadrilla|la cuadrilla no estuvo/.test(txt) && (modo === 'sin_rec' || txt.includes('A estos no te propongo la obra de ese día')),
+        txt.slice(0, 400));
+    }
 
     // -- DECIDIR POR GRUPO: un lote del banco y un comercio --
     await reinicio(q);

@@ -5106,7 +5106,10 @@
     env.innerHTML = bnGruposHTML(S.bandeja); wireBnGrupos(S.bandeja);
   }
   // lo que ya viene dicho para los campos de un grupo (el subcontratista que recomiendan sus tarjetas; si a todos les falta la obra)
-  const bnPreGrupo = g => (g.rec ? { ...(g.rec.datos || {}), falta_obra: g.rec.falta_obra === true } : null);
+  // (14-dic, C-F29: y si a alguno la base no le propone la obra de ese día —falta_obra del grupo, con recomendación o sin ella—, no
+  // se ofrece «la del día de cada uno»: se elige la obra para todos, o se contestan uno por uno)
+  const bnPreGrupo = g => (g.rec ? { ...(g.rec.datos || {}), falta_obra: g.rec.falta_obra === true || g.falta_obra === true }
+    : g.falta_obra === true ? { falta_obra: true } : null);
   // «ASÍ ES PARA LOS N»: una respuesta para todos los que se ven (la base pasa cada uno por sus guardas; el que algo frena se queda
   // y se dice por qué). Con muchos, la base corta por reloj y dice «sigue»: se la llama otra vez
   async function bnAsiGrupo(card, g) {

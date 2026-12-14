@@ -42,6 +42,27 @@
 --   queda también en solo_ultimo.error (lo ve el control 80); (3) el rastro
 --   se arma con la fila de bandeja_config tomada («for update»): dos pasadas
 --   a la vez ya no se pisan.)
+-- 14-dic-2026 (C-F29, marca 2026121401): LA OBRA DE ESE DÍA, SOLO EN LO QUE
+--   PUEDE LLEVARLA. La tarjeta proponía la obra donde estuvo la cuadrilla
+--   ese día (o la de la visita que vio c6) en cualquier cargo cuya cuenta
+--   pidiera obra, viniera de donde viniera esa cuenta (la IA de antes, lo
+--   recordado, el nombre): al preparar el cierre de octubre y noviembre salía
+--   en la hipoteca, cuotas de un prestamista, seguros, la suscripción del
+--   programa de contabilidad, compras a plazos, Zelle personales, peajes,
+--   gasolina, la renta de un contenedor y una impresora. Ahora la obra de
+--   ese día se propone solo si la contraparte puede llevarla
+--   (fn_bandeja_obra_dia_no): no si no es una compra (nómina, traspaso,
+--   cajero, lo que c6 ya reconoce como una cuota), si va a un prestamista,
+--   si se repite cada mes por el mismo monto, si lo que Edgar dijo o lo que
+--   ya se registró de esa contraparte no va a una obra, o si el nombre del
+--   comercio dice que es algo personal o un gasto sin obra. Entonces la
+--   tarjeta pide la obra y dice por qué no la propone («No te propongo la
+--   obra de ese día: …»), sin hablar de la cuadrilla; su grupo no ofrece
+--   «la del día de cada uno» (fn_bandeja_grupo_rec lo dice, y lee falta_obra),
+--   decidir el grupo no la pone, y el «Dímelo» no la recibe (ni lo que c6
+--   escribe de la obra de la visita: «Obra propuesta: …»). Una tienda de
+--   material sigue con su obra del día. Ver «LA OBRA DEL DÍA», en la sección
+--   7. En producción, el arreglo docs/conta/arreglos/2026-12-14-obra-del-dia.sql.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -241,7 +262,9 @@
 --     propio Edgar, como dinero suyo: nunca como el pago de un cliente (y
 --     si Edgar contesta que sí lo es, frena: el freno de esta capa).
 --   · Un cargo de un comercio de obra, sin recibo, en un día en que la
---     cuadrilla reportó horas en UNA sola obra: se PROPONE esa obra.
+--     cuadrilla reportó horas en UNA sola obra: se PROPONE esa obra. (C-F29)
+--     Solo si ese cargo puede llevarla: no la cuota de un préstamo, lo que se
+--     repite cada mes por el mismo monto, lo personal ni un gasto general.
 --   · El recibo subido a una obra sigue casando su cargo con esa obra por c6
 --     («primero casar»). Y si el recibo llega DESPUÉS de registrar el cargo
 --     aquí, la Bandeja lo enseña arriba con «Es su recibo: cámbialo» (el
@@ -419,7 +442,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026120901::bigint $$;
+as $$ select 2026121401::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -2397,6 +2420,197 @@ $$;
 revoke execute on function public.fn_bandeja_obra_del_dia(date) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_obra_del_dia(date) to authenticated;
 comment on function public.fn_bandeja_obra_del_dia(date) is 'c17: la única obra en la que la cuadrilla reportó horas ese día ({proyecto_id, nombre, por}), o nulo si fueron varias o ninguna.';
+
+-- (14-dic, C-F29) ¿SE PUEDE PROPONER LA OBRA DE ESE DÍA EN ESTE CARGO?
+-- La obra donde estuvo la cuadrilla ese día (o la de la visita que vio c6)
+-- es una buena pista para una compra de material, y una mala para todo lo
+-- demás. Al preparar el cierre de octubre y noviembre la Bandeja proponía
+-- «la obra: ese día la cuadrilla trabajó solo en esa obra» en la hipoteca de
+-- la casa, cuotas de un prestamista, seguros, la suscripción del programa de
+-- contabilidad, compras a plazos, Zelle personales, peajes, gasolina, cosas
+-- de la casa, la renta de un contenedor y una impresora: bastaba con que la
+-- cuenta que salía (la de la IA de antes, la de lo recordado o la del
+-- nombre) fuera de las que piden obra. Esta función dice si la contraparte
+-- de ESE cargo puede llevar la obra de ese día: nulo si puede; si no, el
+-- porqué en palabras de Edgar (va detrás de «No te propongo la obra de ese
+-- día: …»). Quien llama ya miró que la cuenta que propone pida obra
+-- (regla_obra obligatoria, o un pago a un subcontratista): con una cuenta
+-- que la prohíbe no hay nada que proponer. Por orden:
+--   1. lo que no es una compra: la nómina, dinero entre tus cuentas, el
+--      cajero (la contraparte), y lo que c6 ya reconoce como la cuota de un
+--      préstamo, un traspaso o un cargo del banco o de la tarjeta;
+--   2. lo que va a un prestamista (fn_bandeja_prestamista: los préstamos y
+--      las líneas dados de alta, y las marcas del oficio);
+--   3. LO QUE SE REPITE CADA MES POR EL MISMO MONTO (una cuota, un seguro,
+--      una suscripción, una renta): otros dos cargos o más de esa misma
+--      contraparte por el mismo monto (a un 1 %), a un mes, dos, tres… de
+--      distancia (cinco días arriba o abajo), pendientes o ya registrados;
+--   4. lo que Edgar dijo de esa contraparte (bandeja_memoria, si vale para
+--      lo que el banco describe ahora): si lleva obra, se propone la del día
+--      (manda sobre lo que diga el nombre); si es algo suyo o un gasto que
+--      no va a una obra, no;
+--   5. lo que ya se registró de esa contraparte: lo contestado en la
+--      Bandeja (bandeja_hechos, sin lo deshecho) y lo que está en el libro
+--      (los últimos cargos suyos ya casados: las cuentas de su asiento). Si
+--      algo llevaba obra, se propone; si todo fue algo suyo o un gasto que
+--      no va a una obra, no;
+--   6. lo que sugiere el nombre del comercio (fn_bandeja_sugerida): algo
+--      personal (la hipoteca, las compras a plazos, las plataformas de la
+--      casa) o un gasto que no va a una obra (gasolina y peajes, seguros, el
+--      teléfono, el programa de la oficina…).
+-- Una tienda de material (o un proveedor que no dice nada de esto) sigue
+-- con su obra del día. Lo 3 y lo 5 leen otros movimientos: por eso esta
+-- función se llama SOLO cuando hay una obra del día que proponer (la tarjeta
+-- de una compra con la cuenta de obra), no en cada tarjeta. p_ctx: lo que
+-- fn_bandeja_leer ya calculó ({c: la contraparte, prest: qué pendientes
+-- pueden ser de un prestamista}); sin él, lo mira. Solo lee.
+create or replace function public.fn_bandeja_obra_dia_no(p_movimiento uuid, p_ctx jsonb default null) returns text
+language plpgsql stable
+set search_path = public, pg_temp
+as $$
+declare
+  m      movimientos_banco;
+  mem    bandeja_memoria;
+  c      jsonb;
+  pr     jsonb;
+  sg     jsonb;
+  x      record;
+  v_mot  text;
+  v_cl   text;
+  v_tok  text;
+  v_tol  numeric;
+  v_n    int;
+  v_o    boolean;
+  v_p    boolean;
+  v_con  boolean := false;
+  v_sin  boolean := false;
+  c_mes  constant numeric := 30.44;
+begin
+  select * into m from movimientos_banco where id = p_movimiento;
+  if not found or m.monto >= 0 then
+    return null;   -- (solo los cargos: de un depósito no se propone la obra por el día en que llegó)
+  end if;
+  c := coalesce(p_ctx->'c', fn_bandeja_contraparte(m.desc_norm, m.memo, m.monto, m.tipo_banco, m.cheque));
+  v_cl := c->>'clave';
+  -- 1. LO QUE NO ES UNA COMPRA
+  if c->>'clase' = 'nomina' then
+    return 'es de la nómina';
+  elsif c->>'clase' = 'transferencia' then
+    return 'es dinero entre tus cuentas';
+  elsif c->>'clase' = 'cajero' then
+    return 'es un retiro de cajero';
+  end if;
+  v_mot := coalesce(m.propuesta->>'motivo', '');
+  if v_mot = 'cuota_prestamo'
+     or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(m.propuesta->'opciones') = 'array' then m.propuesta->'opciones'
+                                                        else '[]'::jsonb end) o
+                 where o->>'llamar' = 'fn_prestamo_cuota') then
+    return 'el banco lo reconoce como la cuota de un préstamo';
+  elsif v_mot = 'nomina' then
+    return 'es de la nómina';
+  elsif v_mot in ('transferencia_otro_lado', 'transferencia_un_lado') then
+    return 'el banco lo reconoce como dinero entre tus cuentas';
+  elsif v_mot in ('interes_tarjeta', 'cargo_banco') then
+    return 'el banco lo reconoce como un cargo del banco o de la tarjeta';
+  end if;
+  -- 2. LO QUE VA A UN PRESTAMISTA
+  pr := case when p_ctx ? 'prest' and not (p_ctx->'prest' ? m.id::text) then null else fn_bandeja_prestamista(m.desc_norm) end;
+  if pr->>'por' = 'linea' then
+    return format('es un pago de tu línea de crédito de %s', pr->>'prestamista');
+  elsif pr is not null then
+    return format('va a %s, un prestamista: es la cuota de un préstamo', pr->>'prestamista');
+  end if;
+  if v_cl is not null then
+    -- 3. CADA MES POR EL MISMO MONTO (los candidatos, por el monto y la fecha; la contraparte se mira solo en esos pocos)
+    v_tol := greatest(0.01, round(abs(m.monto) * 0.01, 2));
+    select count(*) into v_n
+      from (select z.desc_norm, z.memo, z.monto, z.tipo_banco, z.cheque
+              from movimientos_banco z
+             where z.id <> m.id and z.monto < 0 and z.estado <> 'ignorado'
+               and z.monto between m.monto - v_tol and m.monto + v_tol
+               and z.fecha between m.fecha - 400 and m.fecha + 400
+               and abs(z.fecha - m.fecha) >= 20
+               and abs((z.fecha - m.fecha) - round((z.fecha - m.fecha) / c_mes) * c_mes) <= 5
+             order by abs(z.fecha - m.fecha)
+             limit 24) y
+     where fn_bandeja_contraparte(y.desc_norm, y.memo, y.monto, y.tipo_banco, y.cheque)->>'clave' = v_cl;
+    if v_n >= 2 then
+      return 'se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción';
+    end if;
+    -- 4. LO QUE EDGAR DIJO de esa contraparte (si vale para lo que el banco describe ahora)
+    select * into mem from bandeja_memoria bm where bm.clave = v_cl and bm.activa;
+    if found and fn_bandeja_memoria_vale(mem.accion || '|' || coalesce(mem.datos->>'cuenta', case when mem.accion = 'personal' then '3200' else '' end),
+                                         mem.sugerida, m.desc_norm) then
+      if mem.accion in ('contratista', 'cuadrilla')
+         or (mem.accion = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = mem.datos->>'cuenta') = 'obligatoria') then
+        return null;
+      end if;
+      return case mem.accion
+               when 'personal' then format('me dijiste que lo de «%s» es tuyo', c->>'nombre')
+               when 'gasto' then format('me dijiste que lo de «%s» es «%s», que no va a una obra', c->>'nombre',
+                                        fn_bandeja_cuenta_llana(mem.datos->>'cuenta'))
+               when 'traspaso' then format('me dijiste que lo de «%s» es dinero entre tus cuentas', c->>'nombre')
+               when 'prestamo' then format('me dijiste que lo de «%s» es dinero de un préstamo', c->>'nombre')
+               else format('lo que me dijiste de «%s» no va a una obra', c->>'nombre') end;
+    end if;
+    -- 5. LO QUE YA SE REGISTRÓ de esa contraparte: en la Bandeja…
+    for x in select h.accion, h.datos
+               from bandeja_hechos h
+              where h.memoria_clave = v_cl and h.deshecho_el is null and h.movimiento_id <> m.id
+              order by h.el desc
+              limit 6 loop
+      if x.accion in ('contratista', 'cuadrilla') or x.datos ? 'proyecto_id' then
+        v_con := true;
+      elsif x.accion in ('personal', 'traspaso', 'prestamo', 'aporte')
+            or (x.accion = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = x.datos->>'cuenta') = 'prohibida') then
+        v_sin := true;
+      end if;
+    end loop;
+    -- … y en el libro: sus últimos cargos ya casados (los candidatos, por la palabra más larga de su nombre)
+    select w.w into v_tok
+      from unnest(string_to_array(substr(v_cl, position(':' in v_cl) + 1), ' ')) as w(w)
+     where length(w.w) >= 3 and w.w not in ('PERMISOS', 'SERVICIOS', 'COMISIONES')
+     order by length(w.w) desc, w.w
+     limit 1;
+    if v_tok is not null then
+      for x in select y.cuenta, y.asiento_id
+                 from (select z.desc_norm, z.memo, z.monto, z.tipo_banco, z.cheque, z.cuenta, z.asiento_id
+                         from movimientos_banco z
+                        where z.id <> m.id and z.monto < 0 and z.estado in ('casado', 'en_transito') and z.asiento_id is not null
+                          and position(v_tok in upper(z.desc_norm)) > 0
+                        order by z.fecha desc
+                        limit 12) y
+                where fn_bandeja_contraparte(y.desc_norm, y.memo, y.monto, y.tipo_banco, y.cheque)->>'clave' = v_cl
+                limit 6 loop
+        select coalesce(bool_or(k.regla_obra = 'obligatoria'), false), coalesce(bool_and(k.regla_obra = 'prohibida'), false) into v_o, v_p
+          from asiento_lineas l
+          join cuentas k on k.codigo = l.cuenta
+         where l.asiento_id = x.asiento_id and l.cuenta <> x.cuenta;
+        if v_o then
+          v_con := true;
+        elsif v_p then
+          v_sin := true;
+        end if;
+      end loop;
+    end if;
+    if v_con then
+      return null;   -- (algo de lo de antes llevaba obra: se propone la del día, diga lo que diga el nombre)
+    elsif v_sin then
+      return format('lo que ya se registró de «%s» no iba a una obra', c->>'nombre');
+    end if;
+  end if;
+  -- 6. LO QUE SUGIERE EL NOMBRE DEL COMERCIO
+  sg := fn_bandeja_sugerida(m.desc_norm);
+  if sg->>'accion' = 'personal' then
+    return format('por el nombre del comercio (%s), es algo tuyo', c->>'nombre');
+  elsif sg->>'accion' = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = sg->>'cuenta') = 'prohibida' then
+    return format('por el nombre del comercio (%s), es «%s», que no va a una obra', c->>'nombre', fn_bandeja_cuenta_llana(sg->>'cuenta'));
+  end if;
+  return null;
+end $$;
+revoke execute on function public.fn_bandeja_obra_dia_no(uuid, jsonb) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_obra_dia_no(uuid, jsonb) to authenticated;
+comment on function public.fn_bandeja_obra_dia_no(uuid, jsonb) is 'c17: si en un cargo se puede proponer la obra de ese día (la de las horas de la cuadrilla o la de la visita): nulo si se puede; si no, el porqué en llano (no es una compra, va a un prestamista, se repite cada mes por el mismo monto, lo que Edgar dijo o lo que ya se registró de esa contraparte no va a una obra, o el nombre del comercio dice que no). Solo lee.';
 
 
 -- ---------------------------------------------------------------------
@@ -4922,6 +5136,7 @@ declare
   v_netok boolean := false;
   v_cf    date;
   v_cm    numeric;
+  v_obno  text;
   c_tr    constant text[] := array['transferencia_otro_lado', 'cobro_que_lo_nombra', 'otro_lado_clasificado'];
 begin
   perform fn_bandeja_exigir_dueno();
@@ -5256,6 +5471,16 @@ begin
                    case when m.propuesta->'obra' ? 'proyecto_id'
                         then jsonb_build_object('proyecto_id', m.propuesta->'obra'->>'proyecto_id', 'nombre', m.propuesta->'obra'->>'nombre',
                                                 'por', 'ese día hubo una visita a esa obra') end);
+    -- (14-dic, C-F29) SOLO EN LO QUE PUEDE LLEVARLA: la hipoteca, la cuota de un prestamista, un seguro, una suscripción, lo
+    -- personal, un peaje o la gasolina no van a la obra donde estuvo la cuadrilla aunque la cuenta que sale pida obra (la de la
+    -- IA de antes, la de lo recordado o la del nombre). Entonces la obra se pide, y el porqué dice por qué no se propone
+    if ob is not null then
+      v_obno := fn_bandeja_obra_dia_no(m.id, jsonb_build_object('c', c) || case when p_ctx ? 'prest' then jsonb_build_object('prest', p_ctx->'prest')
+                                                                                else '{}'::jsonb end);
+      if v_obno is not null then
+        ob := null;
+      end if;
+    end if;
     if ob is not null then
       v_dat := v_dat || jsonb_build_object('proyecto_id', ob->>'proyecto_id');
     end if;
@@ -5302,10 +5527,14 @@ begin
   end if;
   return jsonb_strip_nulls(jsonb_build_object(
     'accion', v_acc, 'datos', case when (v->>'ok')::boolean then v->'datos' else v_dat end, 'texto', v->>'texto',
-    'porque', nullif(concat_ws(' ', v_por, case when ob is not null then 'La obra: ' || (ob->>'por') || '.' end), ''),
+    'porque', nullif(concat_ws(' ', v_por, case when ob is not null then 'La obra: ' || (ob->>'por') || '.'
+                                                when v_obno is not null then 'No te propongo la obra de ese día: ' || v_obno || '.' end), ''),
     -- (la obra floja de una propuesta de c8, sin otra que poner en su lugar: hay que elegirla)
     'fuente', v_fte, 'pide_obra', case when v_oia is not null and not v_firme and not (v_dat ? 'proyecto_id') then to_jsonb(true)
                                        else v->'pide_obra' end,
+    -- (14-dic, C-F29) por qué no se propuso la obra de ese día, habiéndola: la tarjeta no la enseña y su grupo no ofrece «la del
+    -- día de cada uno»
+    'obra_no', v_obno,
     'propuesta_ia', v_ia,
     'pide_motivo', case when v_acc in ('aporte', 'otro_ingreso') or (v_acc = 'personal' and m.monto > 0)
                              or (v_acc = 'banco' and v->'datos'->'pide' ?| array['p_motivo', 'p_notas', 'p_partidas.motivo']) then true end,
@@ -5316,7 +5545,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_recomendar(uuid, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_recomendar(uuid, jsonb) to authenticated;
-comment on function public.fn_bandeja_recomendar(uuid, jsonb) is 'c17: LA recomendación de un movimiento pendiente (una o ninguna): {accion de la lista cerrada, datos, texto llano, porque, fuente (banco, app, memoria, ia, nombre), pide_obra, pide_motivo, pide, propuesta_ia (la propuesta pendiente de c8 de la que sale: se aprueba por su camino)}, o {aviso}, o {aviso, elige} (c6 ofrece varias opciones igual de válidas: se pregunta cuál), o nulo. La primera opción de c6 solo se recomienda si es la única de su puerta que no pide un porqué; un depósito de un prestamista se propone como préstamo antes de mirar facturas, y lo que sale hacia uno se avisa (es su cuota) antes que lo recordado; dinero del propio Edgar, nunca como el cobro de un cliente; un cobro ya anotado que espera su depósito, antes que cualquier factura; un pagador recordado sin factura que cuadre, se pregunta; lo recordado de un comercio no vale si la descripción de ahora sugiere otra cosa; y lo que Edgar deshizo de ese movimiento no se le propone otra vez. No escribe nada.';
+comment on function public.fn_bandeja_recomendar(uuid, jsonb) is 'c17: LA recomendación de un movimiento pendiente (una o ninguna): {accion de la lista cerrada, datos, texto llano, porque, fuente (banco, app, memoria, ia, nombre), pide_obra, pide_motivo, pide, propuesta_ia (la propuesta pendiente de c8 de la que sale: se aprueba por su camino)}, o {aviso}, o {aviso, elige} (c6 ofrece varias opciones igual de válidas: se pregunta cuál), o nulo. La primera opción de c6 solo se recomienda si es la única de su puerta que no pide un porqué; un depósito de un prestamista se propone como préstamo antes de mirar facturas, y lo que sale hacia uno se avisa (es su cuota) antes que lo recordado; dinero del propio Edgar, nunca como el cobro de un cliente; un cobro ya anotado que espera su depósito, antes que cualquier factura; un pagador recordado sin factura que cuadre, se pregunta; lo recordado de un comercio no vale si la descripción de ahora sugiere otra cosa; lo que Edgar deshizo de ese movimiento no se le propone otra vez; y la obra de ese día (la de las horas de la cuadrilla o la de la visita) solo en un cargo que puede llevarla (si no, obra_no dice por qué y la obra se pide). No escribe nada.';
 
 
 -- ---------------------------------------------------------------------
@@ -5435,7 +5664,9 @@ begin
       d := d0;
       if v_obra and not (d ? 'proyecto_id') then
         ob := fn_bandeja_obra_del_dia(coalesce(m.fecha_transaccion, m.fecha));
-        if ob is not null then
+        -- (14-dic, C-F29) «la del día de cada uno» solo en lo que puede llevarla (fn_bandeja_obra_dia_no): lo demás se queda y
+        -- pide su obra
+        if ob is not null and fn_bandeja_obra_dia_no(m.id, jsonb_build_object('c', c)) is null then
           d := d || jsonb_build_object('proyecto_id', ob->>'proyecto_id');
         end if;
       end if;
@@ -5991,6 +6222,10 @@ declare
   v_fact   jsonb;
   v_env    jsonb;
   v_cli    text;
+  v_od     jsonb;
+  v_t      text;
+  v_i      int;
+  v_j      int;
   c_max    constant int := 40;
 begin
   perform fn_contador_exigir();
@@ -6074,12 +6309,26 @@ begin
     'proveedores', case when to_regclass('public.proveedores') is null then '[]'::jsonb
                         else (select coalesce(jsonb_agg(jsonb_build_object('proveedor_id', x.id, 'nombre', x.nombre) order by x.nombre), '[]'::jsonb)
                                 from (select pv.id, pv.nombre from proveedores pv where coalesce(pv.activo, true) order by pv.creado_el desc limit 60) x) end);
+  -- (14-dic, C-F29) LA OBRA DEL DÍA, en un cargo solo si puede llevarla (fn_bandeja_obra_dia_no): si no, la IA no la recibe y no
+  -- la pone (la hipoteca, un seguro, lo que se repite cada mes, lo personal…: la obra se pregunta). Y lo que c6 escribe de la obra
+  -- de la visita («Obra propuesta: … (la obra con visita…).»), tampoco: sale de lo que dice el banco
+  v_od := fn_bandeja_obra_del_dia(coalesce(m.fecha_transaccion, m.fecha));
+  v_t := m.propuesta->>'texto';
+  if m.monto < 0 and (v_od is not null or position(' Obra propuesta: ' in coalesce(v_t, '')) > 0)
+     and fn_bandeja_obra_dia_no(m.id, jsonb_build_object('c', c)) is not null then
+    v_od := null;
+    v_i := position(' Obra propuesta: ' in coalesce(v_t, ''));
+    if v_i > 0 then
+      v_j := position(').' in substr(v_t, v_i));
+      v_t := left(v_t, v_i - 1) || case when v_j > 0 then substr(v_t, v_i + v_j + 1) else '' end;
+    end if;
+  end if;
   v_mov := jsonb_strip_nulls(jsonb_build_object(
     'fecha', m.fecha, 'monto', m.monto, 'es', case when m.monto < 0 then 'dinero que salió' else 'dinero que entró' end,
     'descripcion', m.descripcion, 'memo', m.memo,
     'cuenta', m.cuenta, 'cuenta_nombre', (select k.nombre from cuentas k where k.codigo = m.cuenta), 'tipo_banco', m.tipo_banco,
     'contraparte', jsonb_build_object('clase', c->>'clase', 'nombre', c_ia->>'nombre'),
-    'obra_del_dia', fn_bandeja_obra_del_dia(coalesce(m.fecha_transaccion, m.fecha)) - 'por',
+    'obra_del_dia', v_od - 'por',
     'prestamista', pr - 'cuenta' - 'por',
     'lo_manda_edgar', case when m.monto > 0 and v_c6 = 'aporte_edgar' then true end,
     -- (de un prestamista, lo que c6 dice del depósito —«estas facturas abiertas lo explican»— no se le pasa a la IA: empujaría a cobrarlo)
@@ -6107,7 +6356,7 @@ begin
                                                   then 'El préstamo está dado de alta, pero el banco lo escribe distinto de como quedó apuntado.'
                                                   else 'Ese préstamo todavía no está dado de alta en la app: hay que darlo de alta (una vez, con '
                                                        'su contrato) antes de poder repartir sus cuotas.' end)
-                                 else left(fn_bandeja_llano(m.propuesta->>'texto'), 500) end,
+                                 else left(fn_bandeja_llano(v_t), 500) end,
     'opciones_del_banco', (select nullif(jsonb_agg(jsonb_build_object('opcion', (n - 1)::int, 'texto', fn_bandeja_opcion_texto(o, m.monto, m.id),
                                                                       'huella', fn_bandeja_opcion_huella(o)) order by n), '[]'::jsonb)
                              from jsonb_array_elements(case when jsonb_typeof(m.propuesta->'opciones') = 'array' then m.propuesta->'opciones'
@@ -6493,14 +6742,23 @@ comment on function public.fn_bandeja_rechazar(uuid, text) is 'c17: «No, es otr
 -- «cuadrilla|<persona>»…) y su texto llano. p_falta_obra: a TODOS los del
 -- grupo les falta la obra (ese día la cuadrilla no estuvo en una sola): el
 -- texto lo dice, en vez de volver a ofrecer «la del día de cada uno».
-create or replace function public.fn_bandeja_grupo_rec(p_k text, p_fuente text, p_falta_obra boolean default false) returns jsonb
+-- (14-dic, C-F29) p_sin_dia: a alguna de sus tarjetas no se le propone la
+-- obra de ese día, y por qué (fn_bandeja_obra_dia_no: se repite cada mes por
+-- el mismo monto, es algo tuyo…): el grupo tampoco ofrece «la del día de
+-- cada uno» (falta_obra) y el texto no habla de la cuadrilla.
+drop function if exists public.fn_bandeja_grupo_rec(text, text, boolean);
+create or replace function public.fn_bandeja_grupo_rec(p_k text, p_fuente text, p_falta_obra boolean default false, p_sin_dia text default null)
+returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
 as $$
 declare
   v_acc  text := split_part(coalesce(p_k, ''), '|', 1);
   v_dato text := split_part(coalesce(p_k, ''), '|', 2);
-  v_obra text := case when coalesce(p_falta_obra, false)
+  v_obra text := case when p_sin_dia is not null
+                      then format('. A estos no te propongo la obra de ese día: %s. Elige la obra para todos, o contéstalos uno por uno',
+                                  p_sin_dia)
+                      when coalesce(p_falta_obra, false)
                       then '. A estos les falta la obra: ese día la cuadrilla no estuvo en una sola. Elige la obra para todos, o '
                            'contéstalos uno por uno'
                       else '. Cada uno va a la obra donde estuvo la cuadrilla ese día (el que no tenga una sola, se queda para que '
@@ -6527,11 +6785,11 @@ begin
                                                       where y->>'codigo' = v_dato), 'otra cuenta tuya'))
                else format('Son «%s»%s.', fn_bandeja_cuenta_llana(v_dato),
                            case when (select k2.regla_obra from cuentas k2 where k2.codigo = v_dato) = 'obligatoria' then v_obra else '' end) end,
-    'falta_obra', case when coalesce(p_falta_obra, false) then true end);
+    'falta_obra', case when coalesce(p_falta_obra, false) or p_sin_dia is not null then true end);
 end $$;
-revoke execute on function public.fn_bandeja_grupo_rec(text, text, boolean) from public, anon, service_role;
-grant  execute on function public.fn_bandeja_grupo_rec(text, text, boolean) to authenticated;
-comment on function public.fn_bandeja_grupo_rec(text, text, boolean) is 'c17: lo que recomienda un grupo de cargos cuyas tarjetas coinciden: {accion, datos, texto llano, fuente} a partir de la clave de sus tarjetas; dice cuándo a todos les falta la obra.';
+revoke execute on function public.fn_bandeja_grupo_rec(text, text, boolean, text) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_grupo_rec(text, text, boolean, text) to authenticated;
+comment on function public.fn_bandeja_grupo_rec(text, text, boolean, text) is 'c17: lo que recomienda un grupo de cargos cuyas tarjetas coinciden: {accion, datos, texto llano, fuente} a partir de la clave de sus tarjetas; dice cuándo a todos les falta la obra, y cuándo a alguno no se le propone la obra de ese día (y por qué).';
 
 create or replace function public.fn_bandeja_leer(p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql stable
@@ -6700,7 +6958,9 @@ begin
                   -- préstamo») y no se recuerda (`no_recordar`: la pantalla no ofrece la casilla; fn_bandeja_recordar no guarda nada)
                   'linea', case when x->'pr'->>'por' = 'linea' then true end,
                   'no_recordar', case when x->'pr'->>'por' = 'linea' then true end,
-                  'obra_dia', case when (x->>'monto')::numeric < 0 and c->>'clase' in ('comercio', 'zelle_a') then v_dias->>(x->>'fd') end,
+                  -- (14-dic, C-F29: no, si a esa tarjeta no se le propone la obra de ese día —rec.obra_no—)
+                  'obra_dia', case when (x->>'monto')::numeric < 0 and c->>'clase' in ('comercio', 'zelle_a') and not coalesce(rec ? 'obra_no', false)
+                                   then v_dias->>(x->>'fd') end,
                   -- (pensando: su recomendación no dio tiempo en esta llamada; viene en la siguiente)
                   'pensando', case when v_corta then true end,
                   'deshecho', case when exists (select 1 from bandeja_hechos h where h.movimiento_id = v_id and h.deshecho_el is not null)
@@ -6708,7 +6968,7 @@ begin
       v_lista := v_lista || jsonb_build_object('id', v_id, 'f', x->>'f', 'monto', x->'monto', 'clave', c->>'clave', 'nombre', c->>'nombre',
                                                'clase', c->>'clase', 'motivo', x->>'motivo', 'u', u.uk, 'ev', not v_corta,
                                                'acc', rec->>'accion', 'k', v_k, 'fte', rec->>'fuente', 'pide', rec->'pide',
-                                               'pm', rec->'pide_motivo', 'po', rec->'pide_obra',
+                                               'pm', rec->'pide_motivo', 'po', rec->'pide_obra', 'no', rec->'obra_no',
                                                'av', case when rec ? 'aviso' then true end);
     end loop;
   end loop;
@@ -6726,12 +6986,16 @@ begin
                    'memoria', (select jsonb_build_object('accion', bm.accion, 'datos', bm.datos, 'texto', bm.texto, 'solo', bm.solo)
                                  from bandeja_memoria bm where bm.clave = a.clave and bm.activa),
                    'rec', case when a.ev and a.nk = 1 and a.nr * 10 >= a.n * 6
-                               then fn_bandeja_grupo_rec(a.k, coalesce(a.fte, 'app'), a.npo = a.n) end)) as g
+                               then fn_bandeja_grupo_rec(a.k, coalesce(a.fte, 'app'), a.npo = a.n, a.vno) end,
+                   -- (14-dic, C-F29) a alguna de sus tarjetas no se le propone la obra de ese día: el grupo no ofrece «la del día de
+                   -- cada uno», ni con su recomendación ni con otra categoría que elija Edgar
+                   'falta_obra', case when a.vno is not null then true end)) as g
             from (select y->>'clave' as clave, min(y->>'nombre') as nombre, min(y->>'clase') as clase, count(*) as n,
                          sum((y->>'monto')::numeric) as total, jsonb_agg(y->>'id' order by y->>'f', y->>'id') as movs,
                          count(distinct y->>'k') as nk, count(y->>'k') as nr, min(y->>'k') as k,
                          mode() within group (order by y->>'fte') as fte,
-                         bool_and((y->>'ev')::boolean) as ev, count(*) filter (where y->>'po' = 'true') as npo
+                         bool_and((y->>'ev')::boolean) as ev, count(*) filter (where y->>'po' = 'true') as npo,
+                         min(y->>'no') as vno
                     from unnest(v_lista) as y
                    -- (lo que el banco ya reconoce va en su lote; lo que se contesta en otra parte no entra en un grupo)
                    where y->>'u' like 'G:%' and (not (y->>'ev')::boolean or (y->>'acc' is distinct from 'banco' and y->>'av' is null))
