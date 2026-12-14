@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 3 DE 3 (marca 2026121405).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 3 DE 3 (marca 2026121406).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -18,7 +18,7 @@
 set local lock_timeout = '500ms';
 
 -- LA GUARDA de la parte 3 de 3: antes tiene que estar pegada, de ESTA
--- versión (su fn_banco_version() dice 2026121405), la parte 2. Lo dice el
+-- versión (su fn_banco_version() dice 2026121406), la parte 2. Lo dice el
 -- comentario de esa función: la última parte pegada; o el de siempre, si el
 -- archivo entero (o todas sus partes) ya se pegó, y entonces las huellas
 -- selladas del banco son las de ahora (si no lo son, algo se pegó a medias
@@ -35,11 +35,11 @@ begin
     execute 'select public.fn_banco_version()' into v_ver;
     v_com := obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc');
   end if;
-  if v_ver is distinct from 2026121405 then
+  if v_ver is distinct from 2026121406 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 3 de 3) NO se aplicó, no se tocó nada: antes van las partes de esta misma versión '
-                       '(marca 2026121405), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
+                       '(marca 2026121406), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
                        'archivo entero, c6-banco.sql.',
                        case when v_ver is null then 'el banco sin pegar' else 'el banco de la marca ' || v_ver end);
   end if;
@@ -53,13 +53,13 @@ begin
     end if;
     v_paso := case when v_entero then 3 end;
   else
-    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026121405\)\. '))[1]::int;
+    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026121406\)\. '))[1]::int;
   end if;
   if v_paso is null or v_paso < 2 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 3 de 3) NO se aplicó, no se tocó nada: antes va la parte %s de esta misma versión '
-                       '(marca 2026121405); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
+                       '(marca 2026121406); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
                        coalesce(v_paso + 1, 1),
                        case when v_paso is not null then 'la última pegada es la ' || v_paso
                             when v_com = 'c6: la marca de esta versión del banco (AAAAMMDDNN).' then 'el banco no está entero (sus huellas no son las que se sellaron)'
@@ -68,6 +68,264 @@ begin
 end $$;
 
 -- >>>>> desde aquí, c6-banco.sql tal cual (parte 3 de 3) >>>>>
+
+create or replace function public.fn_banco_descasar(p_movimiento uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  m        movimientos_banco;
+  v_conc   conciliaciones;
+  v_res    jsonb;
+  v_quit   text;
+  v_motivo text := fn_banco_limpio(p_motivo);
+begin
+  perform fn_banco_exigir_dueno();
+  if coalesce(length(v_motivo), 0) < 3 then
+    raise exception using errcode = '22023', message = 'Des-casar dice por qué (motivo): queda escrito.';
+  end if;
+  perform pg_advisory_xact_lock(820261001, hashtext('casar'));
+  select * into m from movimientos_banco where id = p_movimiento for update;
+  if not found then
+    raise exception using errcode = '22023', message = 'No existe ese movimiento del banco.';
+  end if;
+  if m.estado = 'pendiente' then
+    raise exception using errcode = 'MX008', message = 'Ese movimiento está pendiente: no hay nada que des-casar.';
+  end if;
+  -- (Ronda 4: el de un archivo retirado —entró a la cuenta equivocada— no
+  -- vuelve: se sube su archivo a la cuenta buena.)
+  if exists (select 1 from archivos_banco a where a.id = m.archivo_id and a.retirado_el is not null) then
+    raise exception using errcode = 'MX008',
+      message = format('Ese movimiento es de un archivo retirado de %s (entró a la cuenta equivocada): no vuelve. Sube su archivo a la '
+                       'cuenta buena.', m.cuenta);
+  end if;
+  -- Uno de antes del corte casado con una partida de la apertura (el
+  -- statement cortó antes del 30-sep: fn_banco_apertura_previas) se suelta
+  -- de ella y vuelve a ignorado, con su motivo de siempre. Dentro de una
+  -- conciliación confirmada no (la partida ya no estaba en tránsito en
+  -- ella): se reabre antes, de la última hacia atrás.
+  if m.fecha < fn_puente_corte() and m.estado = 'casado' and m.casado_clase = 'apertura' then
+    select * into v_conc from conciliaciones cc
+     where cc.cuenta = m.cuenta and cc.estado = 'confirmada' and cc.tipo = 'normal'
+     order by cc.fecha_corte desc limit 1;
+    if found then
+      raise exception using errcode = 'MX008',
+        message = format('Esa partida de la apertura ya contó como llegada en las conciliaciones confirmadas de %s: reábrelas antes, de '
+                         'la última (la del %s) hacia atrás (fn_conciliacion_reabrir, con su motivo), des-cásalo y vuelve a '
+                         'conciliarlas.', v_conc.cuenta, v_conc.fecha_corte);
+    end if;
+    v_res := fn_banco_descasar_interno(m.id, v_motivo);
+    perform fn_banco_marca('movimiento:' || m.id);
+    update movimientos_banco
+       set estado = 'ignorado', propuesta = null,
+           estado_motivo = format('Del %s, antes del corte (%s): está en QuickBooks y en el saldo de apertura. Si seguía en tránsito al '
+                                  '30-sep, lo dice la conciliación de apertura.', m.fecha, fn_puente_corte())
+     where id = m.id;
+    perform fn_banco_marca(null);
+    return fn_banco_resumen(p_movimiento) || jsonb_build_object('deshecho', 'apertura', 'motivo_deshecho', v_motivo);
+  end if;
+  if m.fecha < fn_puente_corte() then
+    raise exception using errcode = 'MX002', message = 'Ese movimiento es de antes del corte: está en QuickBooks y se queda ignorado.';
+  end if;
+  select * into v_conc from conciliaciones cc
+   where cc.cuenta = m.cuenta and cc.estado = 'confirmada' and cc.fecha_corte >= m.fecha
+   order by cc.fecha_corte limit 1;
+  if found then
+    raise exception using errcode = 'MX008',
+      message = format('La conciliación de %s al %s está confirmada con este movimiento: reábrela antes (fn_conciliacion_reabrir, '
+                       'con su motivo), des-cásalo y vuelve a conciliar.', v_conc.cuenta, v_conc.fecha_corte);
+  end if;
+  -- (Ronda 4) Lo que el banco borró o Plaid quitó (fn_banco_quitada) no
+  -- fue: ignorado no vuelve a pendiente (nada lo casaría con razón), y
+  -- casado, al des-casarlo queda ignorado con ese motivo. Si de verdad fue,
+  -- el banco lo trae otra vez con su nuevo id y entra como nuevo.
+  v_quit := fn_banco_quitada(m.id);
+  if m.estado = 'ignorado' and v_quit is not null then
+    raise exception using errcode = 'MX008',
+      message = format('Ese movimiento no fue: %s. No vuelve a pendiente; si de verdad fue, el banco lo traerá otra vez (con su nuevo '
+                       'id) y entrará como nuevo.', v_quit);
+  end if;
+  if m.estado = 'ignorado' then
+    perform fn_banco_marca('movimiento:' || m.id);
+    update movimientos_banco
+       set estado = 'pendiente', estado_motivo = null, propuesta = null,
+           duplicado = case when duplicado = 'es_el_mismo' then null else duplicado end
+     where id = m.id;
+    perform fn_banco_marca(null);
+    perform fn_banco_casar_interno(null, null, m.id, true);
+    return fn_banco_resumen(p_movimiento) || jsonb_build_object('deshecho', 'ignorado', 'motivo_deshecho', v_motivo);
+  end if;
+  v_res := fn_banco_descasar_interno(m.id, v_motivo);
+  if v_quit is not null then
+    perform fn_banco_marca('movimiento:' || m.id);
+    update movimientos_banco
+       set estado = 'ignorado', propuesta = null,
+           estado_motivo = format('No fue: %s. Des-casado (%s): no entra.', v_quit, v_motivo)
+     where id = m.id and estado = 'pendiente';
+    perform fn_banco_marca(null);
+    return fn_banco_resumen(p_movimiento)
+           || jsonb_strip_nulls(jsonb_build_object('deshecho', v_res->>'deshecho', 'motivo_deshecho', v_motivo,
+                                                   'reverso', v_res->>'reverso', 'quitado', v_quit));
+  end if;
+  perform fn_banco_casar_interno(null, null, m.id, true);
+  return fn_banco_resumen(p_movimiento)
+         || jsonb_strip_nulls(jsonb_build_object('deshecho', v_res->>'deshecho', 'motivo_deshecho', v_motivo,
+                                                 'reverso', v_res->>'reverso'));
+end $$;
+revoke execute on function public.fn_banco_descasar(uuid, text) from public, anon, authenticated, service_role;
+grant  execute on function public.fn_banco_descasar(uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- fn_banco_descriptor(clave, patron, cuenta, notas) — el SQL Editor ajusta
+-- lo que se reconoce en la descripción de un movimiento (1.2), con
+-- rastro. Ninguno postea por sí solo (ver 1.2). No es de la API.
+--   select fn_banco_descriptor('zelle_edgar', 'ZELLE (PAYMENT )?FROM EDGAR (M )?APELLIDO');
+-- ---------------------------------------------------------------------
+create or replace function public.fn_banco_descriptor(p_clave text, p_patron text, p_cuenta text default null,
+                                                      p_notas text default null)
+returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_d banco_descriptores;
+begin
+  perform fn_banco_exigir_dueno();
+  select * into v_d from banco_descriptores where clave = p_clave;
+  if not found then
+    raise exception using errcode = '22023',
+      message = format('«%s» no es un descriptor del banco (%s).', p_clave,
+                       (select string_agg(d.clave, ', ' order by d.clave) from banco_descriptores d));
+  end if;
+  if p_cuenta is not null and fn_puente_cuenta_mal(p_cuenta) is not null then
+    raise exception using errcode = 'MX004', message = fn_puente_cuenta_mal(p_cuenta);
+  end if;
+  -- (Ronda 4b: una regla fija casa sola —R7—, y el dinero del banco que va
+  -- al patrimonio del accionista nunca casa solo: pide su motivo escrito)
+  if p_cuenta is not null and fn_banco_es_accionista(p_cuenta) then
+    raise exception using errcode = 'MX004',
+      message = format('%s es del patrimonio del accionista (préstamo, aportación, distribución): un descriptor no lleva el dinero '
+                       'del banco ahí solo. Ese dinero va con su motivo escrito (fn_banco_clasificar), o sin él solo desde una cuenta '
+                       'personal tuya dada de alta (fn_banco_cuenta_personal).', p_cuenta);
+  end if;
+  perform fn_banco_marca('descriptor:' || p_clave);
+  update banco_descriptores
+     set patron = coalesce(fn_banco_limpio(p_patron), patron), cuenta = coalesce(p_cuenta, cuenta),
+         notas = coalesce(fn_banco_limpio(p_notas), notas)
+   where clave = p_clave
+  returning * into v_d;
+  perform fn_banco_marca(null);
+  return to_jsonb(v_d);
+end $$;
+revoke execute on function public.fn_banco_descriptor(text, text, text, text) from public, anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------
+-- (Ronda 4b) fn_banco_cuenta_personal(ultimos4, nombre, activa, motivo) —
+-- el SQL Editor da de alta una cuenta PERSONAL de Edgar por sus 4 últimos
+-- (1.2b), o la da de baja con su motivo. Es lo único que hace de un número
+-- «la cuenta personal de Edgar»: el dinero que va y viene de ella se
+-- propone como lo que es —préstamo del accionista (2900), aportación
+-- (3100), distribución (3200), préstamo al accionista (1130)— y sus
+-- botones entran sin motivo. Un número que es de la empresa (el de un
+-- estado de cuenta, una tarjeta dada de alta, el nombre de QuickBooks) no
+-- se da de alta como personal. No es de la API. (Ronda 4c: las propuestas
+-- de lo pendiente que lo nombra se rehacen aquí mismo, sin esperar al
+-- siguiente «Casar».)
+--   select fn_banco_cuenta_personal('7781', 'Chase personal de Edgar');
+--   select fn_banco_cuenta_personal('7781', null, false, 'La cerró en noviembre');
+-- ---------------------------------------------------------------------
+create or replace function public.fn_banco_cuenta_personal(p_ultimos4 text, p_nombre text default null,
+                                                           p_activa boolean default true, p_motivo text default null)
+returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_u4  text := right(regexp_replace(coalesce(p_ultimos4, ''), '[^0-9]', '', 'g'), 4);
+  v_old banco_cuentas_personales;
+  v_new banco_cuentas_personales;
+  v_cta text;
+  v_id  uuid;
+  v_n   int := 0;
+begin
+  perform fn_banco_exigir_dueno();
+  if v_u4 !~ '^[0-9]{4}$' then
+    raise exception using errcode = '22023',
+      message = format('Los 4 últimos de la cuenta personal (como los dice el banco: «CHK ...7781» es ''7781''); llegó «%s».',
+                       coalesce(p_ultimos4, 'nulo'));
+  end if;
+  select * into v_old from banco_cuentas_personales where ultimos4 = v_u4 for update;
+  if coalesce(p_activa, true) then
+    -- (un número de la empresa no es personal: el de un estado de cuenta, una
+    -- tarjeta dada de alta —también la personal en 2900, que ya lo es por c3—
+    -- o el nombre con que QuickBooks trae una cuenta)
+    v_cta := coalesce(fn_banco_numero_de(v_u4),
+                      (select t.cuenta from tarjetas t where t.ultimos4 = v_u4 and t.activa order by t.cuenta limit 1));
+    if v_cta is not null then
+      raise exception using errcode = 'MX004',
+        message = format('····%s es de %s (%s): una cuenta de la empresa, o una tarjeta dada de alta en c3, no es tu cuenta personal. '
+                         'Si de verdad es tuya (el número cambió de dueño), retira antes lo que la hace de la empresa.', v_u4, v_cta,
+                         coalesce((select c.nombre from cuentas c where c.codigo = v_cta), 'sin nombre'));
+    end if;
+    if fn_banco_limpio(p_nombre) is null and v_old.ultimos4 is null then
+      raise exception using errcode = '22023',
+        message = 'Di de qué cuenta es (su nombre: «Chase personal de Edgar»), para que la bandeja la nombre.';
+    end if;
+    v_new := v_old;
+    v_new.ultimos4 := v_u4;
+    v_new.nombre := coalesce(fn_banco_limpio(p_nombre), v_old.nombre);
+    v_new.activa := true;
+    v_new.motivo := coalesce(fn_banco_limpio(p_motivo), case when v_old.activa then v_old.motivo end);
+  else
+    if v_old.ultimos4 is null then
+      raise exception using errcode = '22023', message = format('····%s no está dada de alta como cuenta personal.', v_u4);
+    end if;
+    if fn_banco_limpio(p_motivo) is null then
+      raise exception using errcode = 'MX008',
+        message = 'Una cuenta personal se da de baja con su motivo escrito (la cerró, no era suya…): queda en el rastro.';
+    end if;
+    v_new := v_old;
+    v_new.nombre := coalesce(fn_banco_limpio(p_nombre), v_old.nombre);
+    v_new.activa := false;
+    v_new.motivo := fn_banco_limpio(p_motivo);
+  end if;
+  perform fn_banco_marca('personal:' || v_u4);
+  if v_old.ultimos4 is null then
+    insert into banco_cuentas_personales (ultimos4, nombre, activa, motivo)
+    values (v_new.ultimos4, v_new.nombre, v_new.activa, v_new.motivo)
+    returning * into v_new;
+  elsif (v_new.nombre, v_new.activa, v_new.motivo) is distinct from (v_old.nombre, v_old.activa, v_old.motivo) then
+    update banco_cuentas_personales set nombre = v_new.nombre, activa = v_new.activa, motivo = v_new.motivo
+     where ultimos4 = v_u4
+    returning * into v_new;
+  else
+    v_new := v_old;
+  end if;
+  perform fn_banco_marca(null);
+  -- (Ronda 4c) Y LAS PROPUESTAS QUE LA NOMBRAN SE REHACEN YA, sin esperar al
+  -- siguiente «Casar»: lo pendiente desde el corte cuya descripción o nota
+  -- nombra esos 4 últimos. Antes, dada de baja, la bandeja seguía
+  -- enseñando sus botones viejos al patrimonio sin motivo (pulsados daban
+  -- MX008: el principio se mira en vivo) hasta el siguiente «Casar».
+  if v_new is distinct from v_old then
+    for v_id in select x.id from movimientos_banco x
+                 where x.estado = 'pendiente' and x.fecha >= fn_puente_corte()
+                   and (x.desc_norm ~ ('(^| )X*' || v_u4 || '( |$)')
+                        or fn_banco_norm(x.memo) ~ ('(^| )X*' || v_u4 || '( |$)'))
+                 order by x.fecha, x.id loop
+      perform fn_banco_casar_interno(null, null, v_id, true);
+      v_n := v_n + 1;
+    end loop;
+  end if;
+  return to_jsonb(v_new) - 'creado_por' - 'cambiado_por'
+         || jsonb_build_object('rehechas', v_n,
+                               'aviso', case when v_n > 0
+                                             then format('Rehecha la propuesta de %s movimiento(s) pendiente(s) que la nombran.', v_n)
+                                             else 'Ningún movimiento pendiente la nombra: las propuestas de lo que llegue ya la verán.' end);
+end $$;
+revoke execute on function public.fn_banco_cuenta_personal(text, text, boolean, text) from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------
 -- (14-dic-2026, C-F33) QUIÉN PAGA POR UN CLIENTE (1.2c), desde la tarjeta
@@ -6558,6 +6816,10 @@ comment on function public.fn_banco_pagador_alta(uuid, text, text) is 'c6 (C-F33
 comment on function public.fn_banco_pagador_baja(uuid, text)       is 'c6 (C-F33): quita que un pagador paga por un cliente, con su motivo (queda en banco_pagadores). No es SECURITY DEFINER.';
 comment on function public.fn_banco_pagador_de(text)               is 'c6 (C-F33): el nombre de quien paga que trae la descripción de un depósito (la primera tira de palabras que no son del banco), o nulo. Solo mira el texto: la ejecuta también authenticated.';
 comment on function public.fn_banco_version()                       is 'c6: la marca de esta versión del banco (AAAAMMDDNN).';
+comment on function public.fn_banco_intuit(text)                   is 'c6 (C-F36): ¿es de QuickBooks (Intuit), y qué? «pago» (el pago en línea de QuickBooks Payments, entero), «comision» (su TRAN FEE, aparte) o «suscripcion» (el programa), por el texto del banco; nulo si no (ni un préstamo ni la nómina de QuickBooks). Interna.';
+comment on function public.fn_banco_pago_qb_proponer(public.movimientos_banco, jsonb, jsonb) is 'c6 (C-F36): en la propuesta de un pago en línea de QuickBooks, primero la factura (o varias, o dos o tres que suman) que QuickBooks marcó pagada por ese monto exacto entre 10 días antes y 1 después; lo ya registrado sigue primero y lo neto de comisión, al final. Nada se registra solo. Interna.';
+comment on function public.fn_banco_dia(date)                      is 'c6 (C-F36): un día en palabras («4 de diciembre»). Interna.';
+comment on function public.fn_banco_lista(text[])                  is 'c6 (C-F36): una lista en palabras («a, b y c»). Interna.';
 comment on function public.fn_banco_dice_nomina(text, text)         is 'c6: ¿el movimiento nombra la nómina (Gusto)? Recibe su descripción y su memo (desc_norm y memo de movimientos_banco), los junta y los normaliza como la Bandeja (R6), y busca el descriptor «nomina» como PALABRA ENTERA («GUSTO», no «AUGUSTO»). Un Zelle, nunca (lo que dice lo escribe una persona: «con gusto, gracias»). El único sitio que lo decide: el débito y el depósito de R6 (la Bandeja) y la nómina (c15: sus cargos de Gusto), con el mismo texto. Solo lee el patrón de ese descriptor, con los permisos de quien llama (no es SECURITY DEFINER): al dueño, sí o no; al equipo, siempre false; anon y service_role no la ejecutan.';
 comment on function public.fn_banco_papel_nomina()                  is 'c6: el papel de los asientos de la nómina de Gusto (c15: orígenes nomina_corridas y nomina_burden) para v_papel_fases, con sus cuatro columnas. Lee v_nomina_papel de c15 si está (sin c15, nada), con los permisos de quien mira: con el código del teléfono (o desde el SQL Editor), el papel de c15 tal cual; sin él, de cada asiento de la nómina dice que su papel es su nómina y que se ve con el código, sin cifras ni nombres. No es SECURITY DEFINER. La llama la vista, no conta.js.';
 

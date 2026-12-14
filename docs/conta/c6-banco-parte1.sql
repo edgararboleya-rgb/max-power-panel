@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 3 (marca 2026121405).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 3 (marca 2026121406).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -219,7 +219,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026121405::bigint $$;
+as $$ select 2026121406::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -2716,6 +2716,18 @@ declare
   d      record;
 begin
   v_tipo := fn_banco_tipo_cuenta(m.cuenta);
+  -- (14-dic-2026, C-F36) EL PAGO EN LÍNEA DE QUICKBOOKS (fn_banco_intuit)
+  -- no es dinero entre cuentas propias aunque el banco lo escriba como una
+  -- transferencia («REAL TIME TRANSFER RECD FROM … FROM: Intuit Payments
+  -- Inc.», a veces con el tipo XFER): es un tercero, QuickBooks Payments,
+  -- que manda lo que pagó un cliente. Antes, por XFER, salía «el banco
+  -- nombra a alguien sin número de cuenta», con los botones del accionista
+  -- y de las cuentas propias.
+  if v_tipo = 'banco' and m.monto > 0
+     and fn_banco_intuit(case when m.memo is null then m.desc_norm else btrim(m.desc_norm || ' ' || fn_banco_norm(m.memo)) end)
+         = 'pago' then
+    return jsonb_build_object('clase', 'tercero', 'pago_qb', true);
+  end if;
   v_tr := coalesce(m.tipo_banco, '') = 'XFER' or fn_banco_dice('transferencia', m.desc_norm);
   if v_tipo = 'banco' and m.monto < 0 then
     -- (el pago de una tarjeta, del lado del banco que paga: el nombre del
@@ -3583,6 +3595,10 @@ as $$
                         'PAID', 'BUSINESS', 'COMPANY', 'AND',
                         -- (las de los depósitos: lo que llega, por dónde y con qué referencia)
                         'RECEIVED', 'RECV', 'RCVD', 'FUNDS', 'INST', 'INSTANT', 'RTP', 'XFR', 'TRF', 'VIA', 'MEMO',
+                        -- (14-dic-2026, C-F36: las del pago inmediato, «REAL TIME TRANSFER
+                        -- RECD FROM ABA/CONTR BNK-… FROM: …»: el nombre va detrás de su
+                        -- segundo FROM; antes salía «RECD»)
+                        'RECD', 'ABA', 'CONTR', 'BNK', 'IID', 'BREF',
                         'NOTE', 'SENDER', 'ORIGINATOR', 'BNF', 'BENEFICIARY', 'ORG', 'OBI', 'FED', 'FEDWIRE', 'IMAD',
                         'OMAD', 'SVC', 'BOOK', 'REAL', 'TIME', 'SAME', 'DAY', 'INFO', 'DETAIL', 'PAYER', 'PAYEE',
                         'TO', 'ID', 'CO', 'NO', 'NR', 'OF', 'ON', 'IN', 'AT', 'BY', 'DR', 'CR', 'AM', 'PM', 'XX'])),
@@ -3653,6 +3669,70 @@ as $$
                   or p_txt ~ 'QB PAYMENTS', false)
 $$;
 revoke execute on function public.fn_banco_procesador(text) from public, anon, authenticated, service_role;
+
+-- (14-dic-2026, C-F36) ¿ES DE QUICKBOOKS (INTUIT), Y QUÉ ES? Por el texto
+-- del banco (la descripción, y la nota si la hay, normalizadas):
+--   'pago'        el PAGO EN LÍNEA de QuickBooks Payments: lo que UN
+--                 cliente pagó en línea UNA factura de QuickBooks, entero
+--                 («REAL TIME TRANSFER RECD FROM ABA/CONTR BNK-… FROM:
+--                 Intuit Payments Inc. REF: …»: lo que nombra a «Intuit
+--                 Payments»). Por eso no trae el nombre del cliente. Los
+--                 depósitos de Intuit escritos de otra forma («QBPAYMENTS
+--                 DEPOSIT», «INTUIT … DEPOSIT») no se dan por esto: no se
+--                 sabe si llegan enteros o netos de la comisión, y siguen
+--                 como el depósito de un procesador (fn_banco_procesador);
+--   'comision'    lo que QuickBooks Payments se queda por esos pagos,
+--                 cobrado APARTE en otro cargo («ORIG CO NAME:INTUIT …
+--                 CO ENTRY DESCR:TRAN FEE …»);
+--   'suscripcion' el programa de contabilidad («INTUIT *QUICKBOOKS
+--                 800-446-8848 CA», «INTUIT *QBOOKS ONLINE»);
+-- o nulo. No es de aquí lo que dice préstamo (CAPITAL, FINANCING, LOAN: un
+-- préstamo de QuickBooks, que es de los préstamos y de la Bandeja) ni la
+-- nómina de QuickBooks (PAYROLL: entra por su journal). El signo lo mira
+-- quien la llama: un pago es un depósito; la comisión y la suscripción,
+-- cargos.
+create or replace function public.fn_banco_intuit(p_dn text)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case
+           when coalesce(p_dn, '') !~ '(^| )(INTUIT|QBPAYMENTS|QB PAYMENTS|QUICKBOOKS|QBOOKS)( |$)' then null
+           when p_dn ~ '(^| )(CAPITAL|FINANCING|LOAN|LOANS|PAYROLL)( |$)' then null
+           when p_dn ~ '(^| )(TRAN|TRANS|TRANSACTION) FEES?( |$)' then 'comision'
+           when p_dn ~ '(^| )INTUIT PAYMENTS?( |$)' then 'pago'
+           when p_dn ~ '(^| )INTUIT( |$)' and p_dn ~ '(^| )(QUICKBOOKS|QBOOKS|QBO)( |$)' then 'suscripcion'
+         end
+$$;
+revoke execute on function public.fn_banco_intuit(text) from public, anon, authenticated, service_role;
+
+-- (14-dic-2026, C-F36) Un día en palabras, para lo que lee Edgar: «4 de
+-- diciembre» (sin el año: lo que se nombra así está a unos días del
+-- movimiento).
+create or replace function public.fn_banco_dia(p date)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select extract(day from p)::int || ' de '
+         || (array['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre',
+                   'diciembre'])[extract(month from p)::int]
+$$;
+revoke execute on function public.fn_banco_dia(date) from public, anon, authenticated, service_role;
+
+-- (14-dic-2026, C-F36) Una lista en palabras: «a», «a y b», «a, b y c».
+create or replace function public.fn_banco_lista(p text[])
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case when coalesce(cardinality(p), 0) <= 1 then p[1]
+              else array_to_string(p[1:cardinality(p) - 1], ', ') || ' y ' || p[cardinality(p)] end
+$$;
+revoke execute on function public.fn_banco_lista(text[]) from public, anon, authenticated, service_role;
 
 -- ¿NOMBRA el banco AL COMERCIO de un ticket? Una palabra de 4 letras o más
 -- de su proveedor (sin THE, INC, LLC…) en la descripción (NAME,
@@ -5544,7 +5624,9 @@ revoke execute on function public.fn_banco_archivo_retirar(uuid, text) from publ
 --   R7  intereses del banco → 4910 y cargos del banco o de la tarjeta →
 --       6130: reglas FIJAS (automáticas) solo si el tipo del banco (INT;
 --       FEE o SRVCHG), el signo y el descriptor dicen lo mismo; si solo
---       uno lo dice, se propone.
+--       uno lo dice, se propone. (14-dic-2026, C-F36: la comisión de
+--       QuickBooks Payments, «TRAN FEE» de Intuit, se PROPONE a esa misma
+--       cuenta; nunca sola.)
 --   R8  cuota de un préstamo (su descriptor): propone la partición y espera
 --       a fn_prestamo_cuota (el statement del prestamista manda).
 --   R9  cheque devuelto o reverso: propone la devolución del cobro
@@ -6472,6 +6554,15 @@ begin
                                                -- (las palabras de su obra y su cliente: un depósito que las
                                                -- nombra; una vez por obra, no por factura)
                                                'nom', nm.nom)
+                            -- (14-dic-2026, C-F36: la que la app da por pagada CON SU DÍA —la
+                            -- rutina de QuickBooks pone pagada y cobrada_el—: el día, en Miami,
+                            -- y cómo se cobró si lo dice. Lo mira el pago en línea de
+                            -- QuickBooks: fn_banco_pago_qb_proponer)
+                            || case when coalesce(fa.pagada, false) and fa.cobrada_el is not null
+                                    then jsonb_strip_nulls(jsonb_build_object(
+                                           'qb_el', (fa.cobrada_el at time zone 'America/New_York')::date,
+                                           'metodo', nullif(btrim(fa.metodo_cobro), '')))
+                                    else '{}'::jsonb end
                             order by f.id), '[]'::jsonb)
     -- (lo de cada factura, sumado por su número y después con sus datos:
     -- antes se agrupaba por los datos de la factura)
@@ -6725,6 +6816,11 @@ begin
     'fact', md5(concat_ws('|',
               (select count(*) from asiento_lineas l, k where l.cuenta in (k.cxc, k.ret)),
               (select count(*) || ':' || coalesce(max(f.id), 0) from facturas f),
+              -- (14-dic-2026, C-F36: las que la app da por pagadas y su día —la
+              -- rutina de QuickBooks las marca DESPUÉS de que llega el depósito
+              -- a veces—: marcar una rehace la propuesta de los depósitos)
+              (select count(*) || ':' || coalesce(max(f.cobrada_el)::text, '') || ':' || coalesce(sum(f.id), 0)
+                 from facturas f where coalesce(f.pagada, false) and f.cobrada_el is not null),
               -- (14-dic-2026, C-F33: quién paga por un cliente, dicho o quitado)
               (select count(*) || ':' || count(*) filter (where a.activa) || ':'
                       || coalesce(max(coalesce(a.baja_el, a.creado_el))::text, '')
@@ -7144,9 +7240,9 @@ revoke execute on function public.fn_banco_apertura_casadas(text, uuid) from pub
 -- base que esta parte se pegó (en el comentario de fn_banco_version; la
 -- última parte le devuelve el de siempre, como el archivo entero), para que
 -- la guarda de la siguiente lo compruebe.
-comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121405). Faltan la parte 2 y la 3, en orden.';
+comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121406). Faltan la parte 2 y la 3, en orden.';
 select 'c6 · parte 1 de 3' as control,
-       public.fn_banco_version() = 2026121405
-         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121405). Faltan la parte 2 y la 3, en orden.' as ok,
-       to_jsonb('Pegada la parte 1 de 3 de c6-banco.sql (marca 2026121405). Ahora pega c6-banco-parte2.sql: hasta pegar '
+       public.fn_banco_version() = 2026121406
+         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121406). Faltan la parte 2 y la 3, en orden.' as ok,
+       to_jsonb('Pegada la parte 1 de 3 de c6-banco.sql (marca 2026121406). Ahora pega c6-banco-parte2.sql: hasta pegar '
                 'la 3 el banco está a medias y su control lo dice en rojo.'::text) as detalle;

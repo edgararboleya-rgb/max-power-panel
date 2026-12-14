@@ -333,6 +333,29 @@
 -- inventados («ZZ … PRUEBA»). Con el c6 de antes (2026121404) fallan las
 -- tres.
 --
+-- C-F36 (14-dic-2026; piden la marca 2026121406): EL PAGO EN LÍNEA DE
+-- QUICKBOOKS, de la 196 a la 201. El depósito de QuickBooks Payments
+-- («REAL TIME TRANSFER RECD FROM … FROM: Intuit Payments Inc. …») es lo
+-- que UN cliente pagó en línea UNA factura, entero (la comisión llega
+-- aparte, «TRAN FEE»): por eso no trae el nombre del cliente. La 196: la
+-- factura que QuickBooks marcó pagada por ese monto va primero (antes iba
+-- la más nueva, sin pagar) y la propuesta lo dice con su número y el día;
+-- por XFER, sin el ruido de «el banco nombra a alguien» ni la pregunta de
+-- quién paga; nada se registra hasta pulsarla. La 197: varias marcadas
+-- pagadas del mismo monto (todas, la más cercana antes), y la ventana (de
+-- 10 días antes a 1 después, con sus bordes). La 198: ninguna sola, la
+-- suma justa de dos o de tres marcadas; ninguna (y lo neto de comisión,
+-- al final: QuickBooks manda el pago entero). La 199: lo que ya está
+-- registrado (el cobro anotado casa solo como siempre; uno fuera de la
+-- ventana va primero y lo de QuickBooks pide su porqué): nunca dos veces.
+-- La 200: la comisión («TRAN FEE» de Intuit) a 6130 y la suscripción de
+-- QuickBooks a 6500, propuestas y nunca solas; lo que no es de Intuit, el
+-- préstamo de QuickBooks y la nómina no. La 201: QuickBooks la marca
+-- pagada DESPUÉS de llegar el depósito: el siguiente «Casar» lo rehace.
+-- Las obras, los clientes y las facturas son inventados («ZZ … PRUEBA»,
+-- ids negativos, montos de más de un millón) y se deshacen con cada
+-- prueba. Con el c6 de antes (2026121405) fallan las seis.
+--
 -- C-F35 (14-dic-2026; piden la marca 2026121403): EL MISMO CARGO POR PLAID
 -- Y POR EL ESTADO DE CUENTA, CON OTRO TEXTO, de la 174 a la 180 y de la
 -- 189 a la 195. El cargo
@@ -15285,6 +15308,493 @@ begin
   end;
   insert into _pruebas values (195, '(C-F35) Plaid quita el cargo que contaba, su gemelo del estado de cuenta ya se dijo «es el mismo» (ignorado) y no hay otro de Plaid en su lugar: la carga lo avisa; y no avisa con su reemplazo a la vista, sin contestar, ni por la corrección de Plaid',
                                v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- ---------------------------------------------------------------------
+-- C-F36 (14-dic-2026; piden la marca 2026121406): EL PAGO EN LÍNEA DE
+-- QUICKBOOKS. El depósito que manda QuickBooks Payments («REAL TIME
+-- TRANSFER RECD FROM ABA/CONTR BNK-… FROM: Intuit Payments Inc. REF: …»)
+-- es lo que UN cliente pagó en línea UNA factura de QuickBooks, ENTERO; la
+-- comisión llega aparte («ORIG CO NAME:INTUIT … CO ENTRY DESCR:TRAN FEE
+-- …»), y la suscripción del programa es otro cargo («INTUIT *QUICKBOOKS
+-- 800-446-8848 CA»). Las obras son las de C-F33 (c6_f33_obras), las
+-- facturas son de prueba (ids negativos, montos de más de un millón: nada
+-- de verdad se les cruza) y todo se deshace con cada prueba. El número de
+-- ruta del banco que sale en el texto (099999999) es inventado.
+--   · c6_f36_prop(movimiento, n): su propuesta en corto: el motivo, sus
+--     primeras n opciones (las facturas de un cobro, juntas con «+»; «com»
+--     si lleva comisión; «cobro» si casa con un cobro anotado; si no, la
+--     función sin «fn_banco_»), con * la que viene de QuickBooks y ? la que
+--     pide su porqué; y qué encontró de QuickBooks (qb=…).
+--   · c6_f36_dia(fecha): el día como lo escribe la propuesta («5 de
+--     octubre»), escrito aquí aparte para no comprobar la función con ella
+--     misma.
+--   · c6_f36_rtp(ref): el texto del depósito de QuickBooks Payments.
+--   · c6_f36_qb(fecha): el momento en que QuickBooks la marcó pagada (las
+--     15:00 de ese día en Miami).
+-- ---------------------------------------------------------------------
+create or replace function pg_temp.c6_f36_prop(p_mov uuid, p_n int default 6) returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select format('%s[%s]%s', m.propuesta->>'motivo',
+                (select string_agg(case when coalesce((o.o->>'pago_qb')::boolean, false) then '*' else '' end
+                                   || case o.o->>'llamar'
+                                        when 'fn_banco_cobrar'
+                                        then (select string_agg(coalesce(e.e->>'factura_id',
+                                                                         case when e.e ? 'comision' then 'com' else 'ant' end),
+                                                                '+' order by e.k)
+                                                from jsonb_array_elements(case when jsonb_typeof(o.o->'args'->'p_aplicaciones') = 'array'
+                                                                               then o.o->'args'->'p_aplicaciones' else '[]'::jsonb end)
+                                                     with ordinality as e(e, k))
+                                        when 'fn_banco_casar_con' then 'cobro'
+                                        else replace(o.o->>'llamar', 'fn_banco_', '') end
+                                   || case when coalesce((o.o->>'pide_motivo')::boolean, false) then '?' else '' end,
+                                   ',' order by o.n)
+                   from jsonb_array_elements(case when jsonb_typeof(m.propuesta->'opciones') = 'array' then m.propuesta->'opciones'
+                                                  else '[]'::jsonb end) with ordinality as o(o, n)
+                  where o.n <= p_n),
+                case when m.propuesta ? 'pago_qb'
+                     then ' qb=' || coalesce(m.propuesta->'pago_qb'->>'resultado', m.propuesta->'pago_qb'->>'clase') else '' end)
+    from movimientos_banco m where m.id = p_mov
+$$;
+revoke execute on function pg_temp.c6_f36_prop(uuid, int) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_f36_dia(p date) returns text
+language sql
+immutable
+as $$
+  select extract(day from p)::int || ' de '
+         || (array['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre',
+                   'diciembre'])[extract(month from p)::int]
+$$;
+revoke execute on function pg_temp.c6_f36_dia(date) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_f36_rtp(p_ref text) returns text
+language sql
+immutable
+as $$
+  select 'REAL TIME TRANSFER RECD FROM ABA/CONTR BNK-099999999 FROM: Intuit Payments Inc. REF: ' || p_ref
+         || ' INFO: TEXT- IID: 2026120400' || right(p_ref, 2) || ' RECD: 09:14:22 TRN: 33600' || right(p_ref, 2)
+         || 'ZZ BREF: 0a1b2c3d-0000-4000-8000-0000000000' || right(p_ref, 2)
+$$;
+revoke execute on function pg_temp.c6_f36_rtp(text) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_f36_qb(p date) returns timestamptz
+language sql
+immutable
+as $$ select (p + time '15:00') at time zone 'America/New_York' $$;
+revoke execute on function pg_temp.c6_f36_qb(date) from public, anon, authenticated, service_role;
+
+-- 196. (C-F36) LA FACTURA QUE QUICKBOOKS MARCÓ PAGADA, PRIMERO. Dos
+--      facturas abiertas del mismo monto: la de la obra Alfa, que
+--      QuickBooks marcó pagada (en línea) dos días antes del depósito, y
+--      otra, más nueva, de Beta, sin pagar. Antes iba primero la de Beta
+--      (la más nueva) y nada decía que el depósito era de QuickBooks. Ahora
+--      la de Alfa va primero, marcada, y la propuesta lo dice: «Pago en
+--      línea de QuickBooks», con su número y el día en que QuickBooks la
+--      marcó pagada; sin la pregunta de quién paga (lo manda QuickBooks, no
+--      el cliente). El mismo depósito por XFER (otra factura, marcada
+--      pagada la víspera) sale igual, sin «el banco nombra a alguien sin
+--      número» ni sus botones del accionista y de las cuentas propias.
+--      Nada se registra hasta pulsarla; pulsada, el cobro es de esa
+--      factura, por el depósito entero. Y el nombre que trae el banco en
+--      un pago inmediato, detrás de «FROM:» (no «RECD»).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'uno=deposito_sin_cobro[*-661001,-661002] qb=unica texto=t ofrece=-/- pendiente=t cobros=0 '
+                || 'xfer=deposito_sin_cobro[*-661003,-661002,-661001] qb=unica ruido=0 '
+                || 'de=ZZ GAMMA HOLDINGS LLC|INTUIT pulsar=casado:cobro:-661001:2416020.16';
+  v_m1  uuid;
+  v_m2  uuid;
+  v_o   jsonb;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (196, '(C-F36) el pago en línea de QuickBooks: la factura que QuickBooks marcó pagada va primero',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661001, 'c6-f33-a', 'C6-196A', d + 1, 2416020.16, 0, true, pg_temp.c6_f36_qb(d + 4), 'quickbooks'),
+           (-661002, 'c6-f33-b', 'C6-196B', d + 2, 2416020.16, 0, false, null, null),
+           (-661003, 'c6-f33-a2', 'C6-196C', d + 2, 1311300.13, 0, true, pg_temp.c6_f36_qb(d + 5), null);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '2416020.16', 'id', 'C6F36A1',
+                                 'nombre', pg_temp.c6_f36_rtp('9F8E7D6C5B41')),
+              jsonb_build_object('tipo', 'XFER', 'fecha', d + 6, 'monto', '1311300.13', 'id', 'C6F36A2',
+                                 'nombre', pg_temp.c6_f36_rtp('1A2B3C4D5E62')))),
+            '1098', 'c6-pruebas-f36-196.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F36A1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F36A2');
+    v_obt := 'uno=' || pg_temp.c6_f36_prop(v_m1)
+             || format(' texto=%s ofrece=%s/%s pendiente=%s cobros=%s',
+                       (select case when m.propuesta->>'texto' like 'Pago en línea de QuickBooks:%'
+                                         and m.propuesta->>'texto' like '%#C6-196A%'
+                                         and m.propuesta->>'texto' like '%' || pg_temp.c6_f36_dia(d + 4) || '%'
+                                         and m.propuesta->>'texto' not like '%#C6-196B%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m1),
+                       (select coalesce(m.propuesta->'pagador_ofrece'->>'pagador', '-') from movimientos_banco m where m.id = v_m1),
+                       (select coalesce(m.propuesta->'pagador_ofrece'->>'pagador', '-') from movimientos_banco m where m.id = v_m2),
+                       (select case when m.estado = 'pendiente' and m.casado_id is null then 't' else 'f' end
+                          from movimientos_banco m where m.id = v_m1),
+                       (select count(*) from aplicaciones_cobro ap where ap.factura_id in (-661001, -661002, -661003)))
+             || ' xfer=' || pg_temp.c6_f36_prop(v_m2, 3)
+             || format(' ruido=%s',
+                       (select count(*) from movimientos_banco m
+                          cross join jsonb_array_elements(case when jsonb_typeof(m.propuesta->'opciones') = 'array'
+                                                               then m.propuesta->'opciones' else '[]'::jsonb end) o
+                         where m.id = v_m2
+                           and (o->>'llamar' in ('fn_banco_clasificar', 'fn_banco_transferencia') or m.propuesta ? 'otro_lado')));
+    v_obt := v_obt || ' de=' || (select string_agg(coalesce(fn_banco_pagador_de(x.t), '-'), '|' order by x.n)
+                                   from unnest(array['REAL TIME TRANSFER RECD FROM ABA/CONTR BNK-099999999 FROM: ZZ GAMMA HOLDINGS LLC REF: 77AA INFO: TEXT- IID: 1 RECD: 10:00:00 TRN: 1ZZ',
+                                                     pg_temp.c6_f36_rtp('9F8E7D6C5B41')]) with ordinality as x(t, n));
+    -- pulsarla, como el dueño, con lo que dice tal cual
+    v_o := (select m.propuesta->'opciones'->0 from movimientos_banco m where m.id = v_m1);
+    perform pg_temp.c6_como('dueno');
+    perform fn_banco_cobrar((v_o->'args'->>'p_movimiento')::uuid, v_o->'args'->'p_aplicaciones', v_o->'args'->>'p_notas');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || format(' pulsar=%s:%s:%s',
+                             (select m.estado from movimientos_banco m where m.id = v_m1),
+                             (select c.clase from banco_casados c where c.movimiento_id = v_m1 and c.deshecho_el is null),
+                             (select string_agg(ap.factura_id || ':' || ap.monto, ',' order by ap.factura_id)
+                                from aplicaciones_cobro ap join cobros c on c.id = ap.cobro_id
+                               where c.movimiento_id = v_m1::text and c.estado = 'vigente'));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (196, '(C-F36) el pago en línea de QuickBooks: la factura que QuickBooks marcó pagada por ese monto va primero, la propuesta lo dice (número y día), sin la pregunta de quién paga ni el ruido de un XFER; nada se registra hasta pulsarla',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 197. (C-F36) VARIAS DEL MISMO MONTO, Y LA VENTANA. Un depósito de
+--      QuickBooks y seis facturas abiertas del mismo monto: tres que
+--      QuickBooks marcó pagadas dentro de la ventana (2 días antes, 10 días
+--      antes —el borde— y un día después —el otro borde—), dos fuera (11
+--      días antes y 2 después) y una sin pagar. Van primero las tres, la
+--      más cercana de antes primero, y después las demás como siempre; la
+--      propuesta dice que son varias y las nombra, para que Edgar elija.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'varias=deposito_sin_cobro[*-661011,*-661012,*-661013,-661016,-661015,-661014] qb=varias texto=t pendiente=t';
+  v_m   uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (197, '(C-F36) varias marcadas pagadas del mismo monto, y la ventana', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661011, 'c6-f33-a',  'C6-197A', d + 1, 3523350.35, 0, true,  pg_temp.c6_f36_qb(d + 14), 'quickbooks'),
+           (-661012, 'c6-f33-a2', 'C6-197B', d + 2, 3523350.35, 0, true,  pg_temp.c6_f36_qb(d + 6), null),
+           (-661013, 'c6-f33-b',  'C6-197C', d + 3, 3523350.35, 0, true,  pg_temp.c6_f36_qb(d + 17), 'quickbooks'),
+           (-661014, 'c6-f33-a',  'C6-197D', d + 4, 3523350.35, 0, true,  pg_temp.c6_f36_qb(d + 5), 'quickbooks'),
+           (-661015, 'c6-f33-b',  'C6-197E', d + 5, 3523350.35, 0, true,  pg_temp.c6_f36_qb(d + 18), 'quickbooks'),
+           (-661016, 'c6-f33-a2', 'C6-197F', d + 6, 3523350.35, 0, false, null, null);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 20, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 16, 'monto', '3523350.35', 'id', 'C6F36B1',
+                                 'nombre', pg_temp.c6_f36_rtp('5C5C5C5C5C71')))),
+            '1098', 'c6-pruebas-f36-197.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m := pg_temp.c6_mov('1098', 'C6F36B1');
+    v_obt := 'varias=' || pg_temp.c6_f36_prop(v_m)
+             || format(' texto=%s pendiente=%s',
+                       (select case when m.propuesta->>'texto' like 'Pago en línea de QuickBooks:%'
+                                         and m.propuesta->>'texto' like '%#C6-197A%' and m.propuesta->>'texto' like '%#C6-197B%'
+                                         and m.propuesta->>'texto' like '%#C6-197C%' and m.propuesta->>'texto' not like '%#C6-197D%'
+                                         and m.propuesta->>'texto' not like '%#C6-197E%'
+                                         and m.propuesta->>'texto' like '%' || pg_temp.c6_f36_dia(d + 6) || '%'
+                                         and m.propuesta->>'texto' like '%' || pg_temp.c6_f36_dia(d + 17) || '%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m),
+                       (select case when m.estado = 'pendiente' then 't' else 'f' end from movimientos_banco m where m.id = v_m));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (197, '(C-F36) varias facturas del mismo monto marcadas pagadas por QuickBooks: todas primero (la más cercana de antes, primero) y nombradas; la ventana, de 10 días antes a 1 después, con sus bordes',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 198. (C-F36) NINGUNA SOLA: LA SUMA JUSTA DE DOS O DE TRES; Y NINGUNA.
+--      Cuatro facturas que QuickBooks marcó pagadas esos días (ninguna del
+--      monto del depósito) y una sin pagar. Un depósito que suman justo
+--      dos de ellas, otro que suman justo tres, y otro que no suma
+--      ninguna combinación: en ese, la factura sin pagar por su monto va
+--      primero, y la que sería «neta de comisión» va al final (QuickBooks
+--      manda el pago entero: su comisión llega en otro cargo); la propuesta
+--      dice que no encontró ninguna marcada pagada.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'dos=deposito_sin_cobro[*-661021+-661022] qb=suma tres=deposito_sin_cobro[*-661021+-661022+-661023] qb=suma '
+                || 'ninguna=deposito_sin_cobro[-661024,-661025,-661025+com] qb=ninguna textos=t/t/t';
+  v_m1  uuid;
+  v_m2  uuid;
+  v_m3  uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (198, '(C-F36) la suma justa de dos o tres marcadas pagadas; ninguna', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661021, 'c6-f33-a',  'C6-198A', d + 1, 1203300.12, 0, true,  pg_temp.c6_f36_qb(d + 18), 'quickbooks'),
+           (-661022, 'c6-f33-b',  'C6-198B', d + 2, 1405500.14, 0, true,  pg_temp.c6_f36_qb(d + 19), 'quickbooks'),
+           (-661023, 'c6-f33-a2', 'C6-198C', d + 3, 1607700.16, 0, true,  pg_temp.c6_f36_qb(d + 19), null),
+           (-661024, 'c6-f33-b',  'C6-198D', d + 4, 1999900.19, 0, false, null, null),
+           (-661025, 'c6-f33-a',  'C6-198E', d + 5, 2040000.00, 0, true,  pg_temp.c6_f36_qb(d + 19), 'quickbooks');
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 22, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 20, 'monto', '2608800.26', 'id', 'C6F36C1',
+                                 'nombre', pg_temp.c6_f36_rtp('7D7D7D7D7D81')),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 21, 'monto', '4216500.42', 'id', 'C6F36C2',
+                                 'nombre', pg_temp.c6_f36_rtp('7D7D7D7D7D82')),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 20, 'monto', '1999900.19', 'id', 'C6F36C3',
+                                 'nombre', pg_temp.c6_f36_rtp('7D7D7D7D7D83')))),
+            '1098', 'c6-pruebas-f36-198.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F36C1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F36C2');
+    v_m3 := pg_temp.c6_mov('1098', 'C6F36C3');
+    v_obt := 'dos=' || pg_temp.c6_f36_prop(v_m1, 1) || ' tres=' || pg_temp.c6_f36_prop(v_m2, 1)
+             || ' ninguna=' || pg_temp.c6_f36_prop(v_m3, 3)
+             || format(' textos=%s/%s/%s',
+                       (select case when m.propuesta->>'texto' like 'Pago en línea de QuickBooks:%'
+                                         and m.propuesta->>'texto' like '%#C6-198A%' and m.propuesta->>'texto' like '%#C6-198B%'
+                                         and m.propuesta->>'texto' like '%juntas%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m1),
+                       (select case when m.propuesta->>'texto' like '%#C6-198A%' and m.propuesta->>'texto' like '%#C6-198B%'
+                                         and m.propuesta->>'texto' like '%#C6-198C%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m2),
+                       (select case when m.propuesta->>'texto' like 'Pago en línea de QuickBooks:%'
+                                         and m.propuesta->>'texto' like '%No encuentro ninguna factura que QuickBooks marcara pagada%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m3));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (198, '(C-F36) ninguna factura sola: la suma justa de dos o de tres marcadas pagadas por QuickBooks; y ninguna (lo neto de comisión, al final)',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 199. (C-F36) LO QUE YA ESTÁ REGISTRADO, NUNCA DOS VECES. (a) Edgar anotó
+--      el cobro de la factura que QuickBooks marcó pagada (con la fecha de
+--      QuickBooks): el depósito, dos días después, casa solo con ESE cobro
+--      (el cruce exacto de siempre) y no hay otro cobro. (b) Un cobro
+--      anotado del mismo monto, 18 días antes (fuera de la ventana del
+--      cruce): va primero («es el cobro del …»), y la factura de otro
+--      cliente que QuickBooks marcó pagada por ese monto va detrás y pide
+--      su porqué; la propuesta dice que ya hay un cobro y que registrar
+--      otro lo metería dos veces. Nada se registra solo.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'auto=casado:cobro:1 anotado=deposito_cobro[cobro,*-661033?] qb=cobro texto=t pendiente=t';
+  v_m1  uuid;
+  v_m2  uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (199, '(C-F36) lo que ya está registrado, nunca dos veces', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661031, 'c6-f33-a',  'C6-199A', d + 1, 1777700.17, 0, true, pg_temp.c6_f36_qb(d + 4), 'quickbooks'),
+           (-661032, 'c6-f33-a2', 'C6-199B', d + 1, 1888800.18, 0, true, pg_temp.c6_f36_qb(d + 2), 'quickbooks'),
+           (-661033, 'c6-f33-b',  'C6-199C', d + 2, 1888800.18, 0, true, pg_temp.c6_f36_qb(d + 18), 'quickbooks');
+    perform fn_cobro_registrar(jsonb_build_object('fecha', (d + 4)::text, 'monto', '1777700.17', 'cuenta', '1098', 'medio', 'quickbooks',
+              'referencia', 'C6-199A', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -661031, 'monto', '1777700.17'))));
+    perform fn_cobro_registrar(jsonb_build_object('fecha', (d + 2)::text, 'monto', '1888800.18', 'cuenta', '1098', 'medio', 'quickbooks',
+              'referencia', 'C6-199B', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -661032, 'monto', '1888800.18'))));
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 21, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1777700.17', 'id', 'C6F36D1',
+                                 'nombre', pg_temp.c6_f36_rtp('8E8E8E8E8E91')),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 20, 'monto', '1888800.18', 'id', 'C6F36D2',
+                                 'nombre', pg_temp.c6_f36_rtp('8E8E8E8E8E92')))),
+            '1098', 'c6-pruebas-f36-199.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F36D1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F36D2');
+    v_obt := format('auto=%s:%s:%s', (select m.estado from movimientos_banco m where m.id = v_m1),
+                    (select c.clase from banco_casados c where c.movimiento_id = v_m1 and c.deshecho_el is null),
+                    (select count(distinct c.id) from cobros c join aplicaciones_cobro ap on ap.cobro_id = c.id
+                      where ap.factura_id = -661031 and c.estado = 'vigente'))
+             || ' anotado=' || pg_temp.c6_f36_prop(v_m2, 2)
+             || format(' texto=%s pendiente=%s',
+                       (select case when m.propuesta->>'texto' like 'Pago en línea de QuickBooks:%'
+                                         and m.propuesta->>'texto' like '%ya hay un cobro anotado%'
+                                         and m.propuesta->>'texto' like '%dos veces%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m2),
+                       (select case when m.estado = 'pendiente' then 't' else 'f' end from movimientos_banco m where m.id = v_m2));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (199, '(C-F36) lo que ya está registrado, nunca dos veces: el cobro anotado casa solo como siempre; uno fuera de la ventana va primero y la factura que QuickBooks marcó pagada, detrás y con su porqué',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 200. (C-F36) LA COMISIÓN Y LA SUSCRIPCIÓN. El cargo «TRAN FEE» de Intuit
+--      es la comisión de QuickBooks Payments: se propone a 6130 (cargos
+--      bancarios y comisiones de tarjeta), una sola opción, y no entra
+--      solo (sigue «sin ticket»: la Bandeja nueva lo junta por su
+--      comercio, como antes); pulsada, a 6130 por el cargo. La suscripción de QuickBooks
+--      (en el banco o en la tarjeta) se propone a 6500 (oficina y
+--      software), sin obra, y tampoco entra sola. El «TRAN FEE» de otra
+--      empresa no es de QuickBooks; el préstamo de QuickBooks (un
+--      depósito) no es un pago en línea. Y lo que reconoce el texto: solo
+--      lo que nombra a «Intuit Payments» es el pago en línea (lo de Intuit
+--      escrito de otra forma sigue como el depósito de un procesador).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'fee=sin_ticket[clasificar] qb=comision:6130:pendiente otro=sin_ticket[] '
+                || 'subs=sin_ticket[clasificar] qb=suscripcion:6500:pendiente tarjeta=sin_ticket[clasificar] qb=suscripcion:6500 '
+                || 'capital=- pulsar=casado:6130:724.86 '
+                || 'lee=pago|-|-|-|comision|suscripcion|suscripcion|-|-|-|-';
+  v_m   uuid;
+  v_o   jsonb;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (200, '(C-F36) la comisión y la suscripción de QuickBooks', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 6, 'monto', '-724.86', 'id', 'C6F36E1',
+                                 'nombre', 'ORIG CO NAME:INTUIT 47205311 ORIG ID:9999999999 DESC DATE:261206 CO ENTRY DESCR:TRAN FEE SEC:CCD TRACE#:099999990000001 EED:261206 IND ID:000000000001 IND NAME:ZZ ELECTRICO PRUEBA TRN: 3409999999TC'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 6, 'monto', '-12.34', 'id', 'C6F36E2',
+                                 'nombre', 'ORIG CO NAME:ZZ OTRA PRUEBA ORIG ID:8888888888 DESC DATE:261206 CO ENTRY DESCR:TRAN FEE SEC:CCD TRACE#:099999990000002 EED:261206 IND ID:000000000002 IND NAME:ZZ ELECTRICO PRUEBA TRN: 3409999998TC'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 7, 'monto', '-115.00', 'id', 'C6F36E3',
+                                 'nombre', 'INTUIT *QUICKBOOKS 800-446-8848 CA'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 7, 'monto', '25000.00', 'id', 'C6F36E4',
+                                 'nombre', 'ORIG CO NAME:QUICKBOOKS CAPITAL ORIG ID:7777777777 CO ENTRY DESCR:LOAN SEC:CCD'))),
+            '1098', 'c6-pruebas-f36-200.qfx');
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '000000009996', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 7, 'monto', '-85.00', 'id', 'C6F36E5',
+                                 'nombre', 'INTUIT *QBOOKS ONLINE 800-446-8848 CA'))),
+            '2100-9996', 'c6-pruebas-f36-200t.qfx');
+    perform fn_banco_casar_todo('1098');
+    perform fn_banco_casar_todo('2100-9996');
+    v_obt := format('fee=%s:%s:%s otro=%s subs=%s:%s:%s tarjeta=%s:%s capital=%s',
+                    pg_temp.c6_f36_prop(pg_temp.c6_mov('1098', 'C6F36E1')),
+                    (select m.propuesta->'opciones'->0->'args'->'p_lineas'->0->>'cuenta' from movimientos_banco m
+                      where m.id = pg_temp.c6_mov('1098', 'C6F36E1')),
+                    (select m.estado from movimientos_banco m where m.id = pg_temp.c6_mov('1098', 'C6F36E1')),
+                    pg_temp.c6_f36_prop(pg_temp.c6_mov('1098', 'C6F36E2')),
+                    pg_temp.c6_f36_prop(pg_temp.c6_mov('1098', 'C6F36E3')),
+                    (select m.propuesta->'opciones'->0->'args'->'p_lineas'->0->>'cuenta' from movimientos_banco m
+                      where m.id = pg_temp.c6_mov('1098', 'C6F36E3')),
+                    (select m.estado from movimientos_banco m where m.id = pg_temp.c6_mov('1098', 'C6F36E3')),
+                    pg_temp.c6_f36_prop(pg_temp.c6_mov('2100-9996', 'C6F36E5')),
+                    (select m.propuesta->'opciones'->0->'args'->'p_lineas'->0->>'cuenta' from movimientos_banco m
+                      where m.id = pg_temp.c6_mov('2100-9996', 'C6F36E5')),
+                    (select coalesce(m.propuesta->'pago_qb'->>'clase', '-') from movimientos_banco m
+                      where m.id = pg_temp.c6_mov('1098', 'C6F36E4')));
+    -- pulsar la comisión, como el dueño, con lo que dice tal cual
+    v_m := pg_temp.c6_mov('1098', 'C6F36E1');
+    v_o := (select m.propuesta->'opciones'->0 from movimientos_banco m where m.id = v_m);
+    perform pg_temp.c6_como('dueno');
+    perform fn_banco_clasificar((v_o->'args'->>'p_movimiento')::uuid, v_o->'args'->'p_lineas', v_o->'args'->>'p_motivo');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || format(' pulsar=%s:%s',
+                             (select m.estado from movimientos_banco m where m.id = v_m),
+                             (select string_agg(l.cuenta || ':' || l.monto, ',' order by l.orden)
+                                from movimientos_banco m join asiento_lineas l on l.asiento_id = m.asiento_id
+                               where m.id = v_m and l.cuenta <> m.cuenta));
+    v_obt := v_obt || ' lee=' || (select string_agg(coalesce(fn_banco_intuit(fn_banco_norm(x.t)), '-'), '|' order by x.n)
+                                    from unnest(array[pg_temp.c6_f36_rtp('ABABABABAB01'), 'INTUIT PYMT SOLN DEPOSIT 261204',
+                                                      'QBPAYMENTS DEPOSIT 261204', 'INTUIT 55566671 DEPOSIT ZZ PRUEBA',
+                                                      'ORIG CO NAME:INTUIT 47205311 CO ENTRY DESCR:TRAN FEE SEC:CCD',
+                                                      'INTUIT *QUICKBOOKS 800-446-8848 CA', 'INTUIT *QBOOKS ONLINE 800-446-8848 CA',
+                                                      'ORIG CO NAME:QUICKBOOKS CAPITAL CO ENTRY DESCR:LOAN',
+                                                      'INTUIT PAYROLL S 261204 ZZ ELECTRICO PRUEBA',
+                                                      'ORIG CO NAME:ZZ OTRA PRUEBA CO ENTRY DESCR:TRAN FEE',
+                                                      'THE HOME DEPOT #6345 ZZ PRUEBA FL']) with ordinality as x(t, n));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (200, '(C-F36) la comisión de QuickBooks Payments («TRAN FEE») a 6130 y la suscripción de QuickBooks a 6500, propuestas y nunca solas; lo que no es de Intuit, su préstamo y su nómina, no',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 201. (C-F36) QUICKBOOKS LA MARCA PAGADA DESPUÉS. El depósito llega antes
+--      de que la app sepa que QuickBooks marcó pagada su factura: la
+--      propuesta no encuentra ninguna marcada (la factura va como una más).
+--      La rutina de QuickBooks la marca pagada (pagada y cobrada_el): el
+--      siguiente «Casar» rehace la propuesta del depósito (lo marcado está
+--      en su firma) y ya va primero, de QuickBooks.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'antes=deposito_sin_cobro[-661041] qb=ninguna despues=deposito_sin_cobro[*-661041] qb=unica';
+  v_m   uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (201, '(C-F36) QuickBooks la marca pagada después', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661041, 'c6-f33-b', 'C6-201A', d + 1, 2121200.21, 0, false, null, null);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '2121200.21', 'id', 'C6F36F1',
+                                 'nombre', pg_temp.c6_f36_rtp('9A9A9A9A9AA1')))),
+            '1098', 'c6-pruebas-f36-201.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m := pg_temp.c6_mov('1098', 'C6F36F1');
+    v_obt := 'antes=' || pg_temp.c6_f36_prop(v_m);
+    update facturas set pagada = true, cobrada_el = pg_temp.c6_f36_qb(d + 5), metodo_cobro = 'quickbooks' where id = -661041;
+    perform fn_banco_casar_todo('1098');
+    v_obt := v_obt || ' despues=' || pg_temp.c6_f36_prop(v_m);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (201, '(C-F36) QuickBooks la marca pagada después de llegar el depósito: el siguiente «Casar» rehace su propuesta',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 
 -- 61. NO DEJA RASTRO: todo lo de arriba se deshizo. El libro, los papeles,

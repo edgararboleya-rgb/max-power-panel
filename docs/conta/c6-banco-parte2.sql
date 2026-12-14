@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 3 (marca 2026121405).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 3 (marca 2026121406).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -18,7 +18,7 @@
 set local lock_timeout = '500ms';
 
 -- LA GUARDA de la parte 2 de 3: antes tiene que estar pegada, de ESTA
--- versión (su fn_banco_version() dice 2026121405), la parte 1. Lo dice el
+-- versión (su fn_banco_version() dice 2026121406), la parte 1. Lo dice el
 -- comentario de esa función: la última parte pegada; o el de siempre, si el
 -- archivo entero (o todas sus partes) ya se pegó, y entonces las huellas
 -- selladas del banco son las de ahora (si no lo son, algo se pegó a medias
@@ -35,11 +35,11 @@ begin
     execute 'select public.fn_banco_version()' into v_ver;
     v_com := obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc');
   end if;
-  if v_ver is distinct from 2026121405 then
+  if v_ver is distinct from 2026121406 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 2 de 3) NO se aplicó, no se tocó nada: antes van las partes de esta misma versión '
-                       '(marca 2026121405), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
+                       '(marca 2026121406), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
                        'archivo entero, c6-banco.sql.',
                        case when v_ver is null then 'el banco sin pegar' else 'el banco de la marca ' || v_ver end);
   end if;
@@ -53,13 +53,13 @@ begin
     end if;
     v_paso := case when v_entero then 3 end;
   else
-    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026121405\)\. '))[1]::int;
+    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026121406\)\. '))[1]::int;
   end if;
   if v_paso is null or v_paso < 1 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 2 de 3) NO se aplicó, no se tocó nada: antes va la parte %s de esta misma versión '
-                       '(marca 2026121405); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
+                       '(marca 2026121406); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
                        coalesce(v_paso + 1, 1),
                        case when v_paso is not null then 'la última pegada es la ' || v_paso
                             when v_com = 'c6: la marca de esta versión del banco (AAAAMMDDNN).' then 'el banco no está entero (sus huellas no son las que se sellaron)'
@@ -168,8 +168,12 @@ declare
   v_txt_fin text;
   v_dice_nom boolean := false;
   v_nom_dep  boolean := false;
+  v_qb     text;
 begin
   v_tipo := coalesce(k->'tipos'->>m.cuenta, fn_banco_tipo_cuenta(m.cuenta));
+  -- (14-dic-2026, C-F36) ¿De QuickBooks (Intuit)? El pago en línea (un
+  -- depósito), su comisión o la suscripción del programa (fn_banco_intuit).
+  v_qb := fn_banco_intuit(v_txt);
   -- (Ronda 4c) EL CRITERIO, una vez y antes de todo: ¿quién es el otro lado
   -- (fn_banco_otro_lado)? Solo en lo que puede ser dinero entre cuentas: una
   -- transferencia (XFER o su descriptor, en NAME), el pago de una tarjeta
@@ -177,7 +181,11 @@ begin
   -- empresa) o el pago recibido en la tarjeta. Lo demás es un tercero. Los
   -- descriptores, en la descripción del banco (NAME): el MEMO lo escribe
   -- quien manda el dinero.
-  v_es_tr := coalesce(m.tipo_banco, '') = 'XFER' or coalesce(v_dn ~* (k->'pat'->>'transferencia'), false);
+  -- (14-dic-2026, C-F36: el pago en línea de QuickBooks, aunque llegue como
+  -- XFER o diga «TRANSFER», es un tercero que paga por un cliente: nunca
+  -- dinero entre cuentas propias, ni «alguien que el banco nombra»)
+  v_es_tr := not (v_tipo = 'banco' and m.monto > 0 and v_qb is not distinct from 'pago')
+             and (coalesce(m.tipo_banco, '') = 'XFER' or coalesce(v_dn ~* (k->'pat'->>'transferencia'), false));
   v_es_pt := v_tipo = 'banco' and m.monto < 0
              and (coalesce(v_dn ~* (k->'pat'->>'pago_tarjeta'), false)
                   or exists (select 1 from jsonb_array_elements(k->'propias') x
@@ -541,6 +549,38 @@ begin
                          'cobrar). No es un gasto del banco.' end,
       'opciones', case when v_lista is not null or v_part is not null
                        then coalesce(v_lista, '[]'::jsonb) || coalesce(v_part, '[]'::jsonb) end));
+  end if;
+
+  -- 3b. (14-dic-2026, C-F36) LA COMISIÓN DE QUICKBOOKS PAYMENTS: el cargo
+  -- «TRAN FEE» de Intuit («ORIG CO NAME:INTUIT … CO ENTRY DESCR:TRAN FEE
+  -- …») es lo que QuickBooks se queda por los pagos en línea de los
+  -- clientes: el pago llega ENTERO en su depósito y la comisión, aparte, en
+  -- este cargo (a menudo el mismo día). Una regla FIJA DE PROPUESTA, como
+  -- la de los intereses de la tarjeta: una sola opción, a la cuenta de los
+  -- cargos del banco (la del descriptor «cargo_banco»: 6130, «Cargos
+  -- bancarios y comisiones de tarjeta»), sin obra; NUNCA entra sola (la
+  -- regla fija que postea, R7, pide el tipo FEE o SRVCHG del banco y su
+  -- descriptor, y esto es un ACH). Su motivo sigue siendo el de un cargo
+  -- «sin ticket»: la Bandeja nueva ya lo junta con los demás de su
+  -- comercio («Intuit · comisiones de tarjeta»), lo que Edgar le enseñó
+  -- vale igual, y se acepta con su toque; aquí solo se le añade su opción y
+  -- su texto. Antes salía «sin ticket», sin ningún botón. Va antes que el
+  -- cargo del banco por su descriptor (4): si Edgar ajustó ese patrón y
+  -- también lo nombra, esto dice qué es (va a la misma cuenta).
+  if m.monto < 0 and v_qb is not distinct from 'comision' then
+    v_cta := coalesce(k->'dest'->>'cargo_banco', '6130');
+    return jsonb_build_object(
+      'motivo', 'sin_ticket', 'regla', 'R10', 'pago_qb', jsonb_build_object('clase', 'comision'),
+      'texto', format('Comisión de QuickBooks Payments: lo que QuickBooks se queda por los pagos en línea de tus clientes (cada pago '
+                      'llega entero en su depósito, y la comisión, aparte, en este cargo). Va a %s (%s), sin obra. No entra solo: '
+                      'confírmalo.', v_cta, coalesce((select c.nombre from cuentas c where c.codigo = v_cta), 'sin nombre')),
+      'opciones', jsonb_build_array(jsonb_build_object('texto', 'Comisión de QuickBooks Payments · ' || v_cta,
+                                     'llamar', 'fn_banco_clasificar',
+                                     'args', jsonb_build_object('p_movimiento', m.id,
+                                                                'p_lineas', jsonb_build_array(jsonb_build_object(
+                                                                  'cuenta', v_cta,
+                                                                  'memo', left('Comisión de QuickBooks Payments · '
+                                                                               || coalesce(m.descripcion, ''), 200)))))));
   end if;
 
   -- 4. Un cargo del banco o de la tarjeta que la regla fija no tomó (el tipo
@@ -1865,6 +1905,29 @@ begin
       'tickets', p_otros, 'obra', v_obra, 'opciones', v_pagos));
   end if;
 
+  -- 12c. (14-dic-2026, C-F36) LA SUSCRIPCIÓN DE QUICKBOOKS (el programa de
+  -- contabilidad: «INTUIT *QUICKBOOKS 800-446-8848 CA»), en el banco o en
+  -- la tarjeta, sin su recibo en el libro: se propone a «Oficina y
+  -- software» (6500), sin obra, con un clic; NUNCA entra sola. Sigue siendo
+  -- un cargo «sin ticket» (lo que Edgar ya enseñó a la Bandeja de este
+  -- comercio vale igual, y si sube el recibo casa solo con él); solo se le
+  -- añade su opción. Si la cuenta 6500 no está activa, como antes.
+  if m.monto < 0 and v_qb is not distinct from 'suscripcion' and fn_puente_cuenta_mal('6500') is null then
+    return jsonb_strip_nulls(jsonb_build_object(
+      'motivo', 'sin_ticket', 'regla', 'R10', 'pago_qb', jsonb_build_object('clase', 'suscripcion'),
+      'texto', format('Suscripción de QuickBooks (el programa de contabilidad): va a 6500 (%s), sin obra. Si tienes su recibo, '
+                      'súbelo: entra por su puente y casa solo. Si no, confírmalo: no entra solo.',
+                      coalesce((select c.nombre from cuentas c where c.codigo = '6500'), 'sin nombre'))
+               || case when v_pagos is not null then ' Si fue el pago de la cuenta de un proveedor, está abajo.' else '' end,
+      'opciones', jsonb_build_array(jsonb_build_object('texto', 'Suscripción de QuickBooks · 6500', 'llamar', 'fn_banco_clasificar',
+                                     'args', jsonb_build_object('p_movimiento', m.id,
+                                                                'p_lineas', jsonb_build_array(jsonb_build_object(
+                                                                  'cuenta', '6500',
+                                                                  'memo', left('Suscripción de QuickBooks · '
+                                                                               || coalesce(m.descripcion, ''), 200))))))
+                  || coalesce(v_pagos, '[]'::jsonb)));
+  end if;
+
   -- 13. Un cargo sin ticket: de qué es (con la obra de la visita de ese día,
   -- si la hay: sin ella, el texto no la nombra). Un Zelle a una persona
   -- dice sus dos caminos (el retiro de Edgar, un subcontratista): antes
@@ -1991,6 +2054,277 @@ revoke execute on function public.fn_banco_opciones_principio(public.movimientos
   from public, anon, authenticated, service_role;
 
 
+-- (14-dic-2026, C-F36) EL PAGO EN LÍNEA DE QUICKBOOKS, en la propuesta de
+-- un depósito del banco (lo primero que se le hace a la de siempre, en
+-- fn_banco_proponer). Un depósito de QuickBooks Payments (fn_banco_intuit:
+-- «REAL TIME TRANSFER RECD FROM … FROM: Intuit Payments Inc. …») es lo que
+-- UN cliente pagó en línea UNA factura de QuickBooks, ENTERO (la comisión
+-- llega aparte, en su cargo «TRAN FEE»), de 1 a 3 días después de que
+-- QuickBooks la marcó pagada; por eso el banco no nombra al cliente. La
+-- app sabe qué facturas marcó pagadas QuickBooks y qué día (la rutina de
+-- QuickBooks pone facturas.pagada y cobrada_el): ESA CASILLA NO MUEVE
+-- DINERO (c3, punto 10): la factura sigue abierta en el libro hasta que su
+-- depósito llega y se registra su cobro. Aquí se junta lo uno con lo otro:
+--   · LAS DE QUICKBOOKS: las facturas que la app da por pagadas con su día
+--     entre 10 días antes del depósito y 1 después (en Miami), y que
+--     todavía deben algo en el libro (el contexto de las facturas: qb_el).
+--   · UNA SOLA cuyo saldo es EXACTAMENTE el depósito (lo que debe en su
+--     cuenta por cobrar; o eso con su retención; o solo su retención): va
+--     PRIMERO, marcada «pago_qb», y la propuesta lo dice con su número y
+--     el día en que QuickBooks la marcó pagada.
+--   · VARIAS del mismo monto: todas primero (la más cercana de antes del
+--     depósito, primero), nombradas: Edgar elige la que diga QuickBooks.
+--   · NINGUNA SOLA: dos o tres de ellas que SUMEN el depósito al centavo
+--     (lo que deben en su cuenta por cobrar), de las 40 más cercanas.
+--   · NI ESO: lo dice, y lo demás queda como estaba.
+--   · Lo NETO DE UNA COMISIÓN (una factura, o el lote del procesador,
+--     «cobrada con tarjeta: el procesador se quedó …») va al final:
+--     QuickBooks manda el pago entero.
+--   · LO QUE YA ESTÁ REGISTRADO va primero y no se toca: un cobro anotado
+--     que lo explica (fn_banco_casar_con: el del mismo monto fuera de la
+--     ventana del cruce, varios que lo suman, uno de otro monto, o lo que
+--     ya está en el libro y casaría); entonces lo de QuickBooks va detrás
+--     y pide su porqué (registrar otro cobro metería el mismo dinero dos
+--     veces). El que casa solo (el cruce exacto con un cobro anotado en su
+--     ventana) casa solo como siempre: nunca llega aquí.
+-- NADA SE REGISTRA SOLO por esto: son opciones que Edgar confirma. La
+-- opción de QuickBooks es la de siempre (fn_banco_cobrar con sus
+-- facturas), sin comisión. Su motivo es el de siempre (si antes no
+-- cuadraba nada y ahora una o varias de QuickBooks lo explican justo,
+-- «deposito_sin_cobro»), su texto empieza por «Pago en línea de
+-- QuickBooks:» y la propuesta lleva «pago_qb»: {clase: 'pago', resultado
+-- (unica, varias, suma, sumas, ninguna o cobro), desde, hasta, facturas
+-- (las de sus opciones: id, num, proyecto_id, monto, pagada_el)}.
+-- Solo en un depósito de un banco con el motivo de un depósito.
+create or replace function public.fn_banco_pago_qb_proponer(m public.movimientos_banco, p_prop jsonb, p_ctx jsonb default null)
+returns jsonb
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+declare
+  v_txt    text := case when m.memo is null then m.desc_norm else btrim(m.desc_norm || ' ' || fn_banco_norm(m.memo)) end;
+  v_desde  date := m.fecha - 10;
+  v_hasta  date := m.fecha + 1;
+  v_fact   jsonb;
+  v_unas   jsonb;
+  v_sumas  jsonb;
+  v_mias   jsonb;
+  v_ops    jsonb;
+  v_ya     boolean;
+  v_pide   boolean;
+  v_res    text;
+  v_frase  text;
+  v_lista  text;
+  v_obra   text;
+  v_motivo text := p_prop->>'motivo';
+begin
+  if p_prop is null or m.monto <= 0
+     or coalesce(p_ctx->'tipos'->>m.cuenta, fn_banco_tipo_cuenta(m.cuenta)) is distinct from 'banco'
+     or fn_banco_intuit(v_txt) is distinct from 'pago'
+     or coalesce(v_motivo, '') not in ('deposito_sin_cobro', 'deposito_parcial', 'deposito_sin_factura', 'deposito_cobro',
+                                        'deposito_cobros', 'deposito_otro_cobro', 'varios_candidatos') then
+    return p_prop;
+  end if;
+  v_fact := case when jsonb_typeof(p_ctx->'facturas') = 'array' then p_ctx->'facturas' else fn_banco_contexto_facturas() end;
+  -- LAS DE QUICKBOOKS, en su orden: las marcadas antes del depósito (o ese
+  -- día) primero, la más cercana primero; después la del día siguiente; y
+  -- entre iguales, la que dice que se cobró por QuickBooks, y su número.
+  with q as (
+    select (x->>'id')::bigint as id, x->>'num' as num, x->>'proyecto_id' as pid,
+           coalesce((x->>'s1')::numeric, 0) as s1, coalesce((x->>'s2')::numeric, 0) as s2, (x->>'qb_el')::date as qb,
+           row_number() over (order by ((x->>'qb_el')::date > m.fecha), abs((x->>'qb_el')::date - m.fecha),
+                                       (coalesce(x->>'metodo', '') !~* '(quickbooks|intuit|qb)'), x->>'num', (x->>'id')::bigint) as o
+      from jsonb_array_elements(coalesce(v_fact, '[]'::jsonb)) x
+     where x ? 'qb_el' and (x->>'qb_el')::date between v_desde and v_hasta
+       and (coalesce((x->>'s1')::numeric, 0) > 0 or coalesce((x->>'s2')::numeric, 0) > 0)),
+  -- (una sola, por lo que debe EXACTO: su cuenta por cobrar; o eso con su
+  -- retención; o solo su retención)
+  u as (
+    select q.o, q.id, q.num, q.pid, q.qb, m.monto as monto,
+           case when q.s1 = m.monto
+                then jsonb_build_array(jsonb_build_object('factura_id', q.id, 'monto', q.s1::text))
+                when q.s1 > 0 and q.s2 > 0 and q.s1 + q.s2 = m.monto
+                then jsonb_build_array(jsonb_build_object('factura_id', q.id, 'monto', q.s1::text),
+                                       jsonb_build_object('factura_id', q.id, 'monto', q.s2::text, 'es_retencion', true))
+                else jsonb_build_array(jsonb_build_object('factura_id', q.id, 'monto', q.s2::text, 'es_retencion', true)) end as apps,
+           case when q.s1 = m.monto then ''
+                when q.s1 > 0 and q.s2 > 0 and q.s1 + q.s2 = m.monto then ' con su retención'
+                else ', su retención' end as que
+      from q
+     where q.s1 = m.monto or (q.s1 > 0 and q.s2 > 0 and q.s1 + q.s2 = m.monto) or (q.s2 > 0 and q.s2 = m.monto))
+  select jsonb_agg(jsonb_build_object('o', u.o, 'id', u.id, 'num', u.num, 'proyecto_id', u.pid, 'qb', u.qb, 'monto', u.monto,
+                                      'apps', u.apps, 'que', u.que) order by u.o)
+    into v_unas
+    from u;
+  -- NINGUNA SOLA: dos o tres que suman el depósito al centavo (por lo que
+  -- deben en su cuenta por cobrar), entre las 40 más cercanas.
+  if v_unas is null then
+    with q as (
+      select (x->>'id')::bigint as id, x->>'num' as num, x->>'proyecto_id' as pid, (x->>'s1')::numeric as s1,
+             (x->>'qb_el')::date as qb
+        from jsonb_array_elements(coalesce(v_fact, '[]'::jsonb)) x
+       where x ? 'qb_el' and (x->>'qb_el')::date between v_desde and v_hasta
+         and coalesce((x->>'s1')::numeric, 0) > 0 and (x->>'s1')::numeric < m.monto
+       order by abs((x->>'qb_el')::date - m.fecha), (x->>'id')::bigint
+       limit 40),
+    c as (
+      select jsonb_build_array(to_jsonb(a), to_jsonb(b)) as fs, a.num || ',' || b.num as k
+        from q a join q b on (b.num, b.id) > (a.num, a.id) and a.s1 + b.s1 = m.monto
+      union all
+      select jsonb_build_array(to_jsonb(a), to_jsonb(b), to_jsonb(e)), a.num || ',' || b.num || ',' || e.num
+        from q a join q b on (b.num, b.id) > (a.num, a.id) join q e on (e.num, e.id) > (b.num, b.id)
+       where a.s1 + b.s1 + e.s1 = m.monto)
+    select jsonb_agg(z.j order by z.n, z.k)
+      into v_sumas
+      from (select jsonb_array_length(c.fs) as n, c.k,
+                   jsonb_build_object('facturas', (select jsonb_agg(jsonb_build_object('id', f->'id', 'num', f->'num',
+                                                                                        'proyecto_id', f->'pid', 'qb', f->'qb',
+                                                                                        'monto', f->'s1') order by i)
+                                                     from jsonb_array_elements(c.fs) with ordinality as t(f, i)),
+                                      'apps', (select jsonb_agg(jsonb_build_object('factura_id', f->'id', 'monto', f->>'s1') order by i)
+                                                 from jsonb_array_elements(c.fs) with ordinality as t(f, i))) as j
+              from c
+             order by 1, 2
+             limit 6) z;
+  end if;
+  -- LO QUE YA ESTÁ REGISTRADO (un cobro anotado, lo que ya está en el
+  -- libro): va primero y lo de QuickBooks detrás, con su porqué. Y si las
+  -- opciones de cobrar ya lo piden (un cobro anotado de otro monto), las de
+  -- QuickBooks también.
+  v_ya := exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array' then p_prop->'opciones'
+                                                           else '[]'::jsonb end) o
+                   where o->>'llamar' = 'fn_banco_casar_con');
+  v_pide := v_ya or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array'
+                                                                    then p_prop->'opciones' else '[]'::jsonb end) o
+                             where o->>'llamar' = 'fn_banco_cobrar' and coalesce((o->>'pide_motivo')::boolean, false));
+  -- (las opciones de QuickBooks)
+  select jsonb_agg(case when v_pide
+                        then fn_banco_opcion_motivo(x.o) || jsonb_build_object('texto', (x.o->>'texto') || ' (con su motivo)')
+                        else x.o end order by x.n)
+    into v_mias
+    from (select u.n,
+                 jsonb_build_object('texto', format('Factura #%s (%s)%s: QuickBooks la marcó pagada el %s', u.j->>'num',
+                                                    u.j->>'proyecto_id', u.j->>'que', fn_banco_dia((u.j->>'qb')::date)),
+                                    'llamar', 'fn_banco_cobrar', 'pago_qb', true,
+                                    'args', jsonb_build_object('p_movimiento', m.id, 'p_aplicaciones', u.j->'apps')) as o
+            from jsonb_array_elements(coalesce(v_unas, '[]'::jsonb)) with ordinality as u(j, n)
+          union all
+          select 100 + s.n,
+                 jsonb_build_object('texto', format('Facturas %s: QuickBooks las marcó pagadas %s, y juntas suman este depósito',
+                                                    fn_banco_lista(array(select '#' || (f->>'num')
+                                                                           from jsonb_array_elements(s.j->'facturas')
+                                                                                with ordinality as t(f, k) order by k)),
+                                                    fn_banco_lista(array(select 'el ' || fn_banco_dia((f->>'qb')::date)
+                                                                           from jsonb_array_elements(s.j->'facturas')
+                                                                                with ordinality as t(f, k) order by k))),
+                                    'llamar', 'fn_banco_cobrar', 'pago_qb', true,
+                                    'args', jsonb_build_object('p_movimiento', m.id, 'p_aplicaciones', s.j->'apps')) as o
+            from jsonb_array_elements(coalesce(v_sumas, '[]'::jsonb)) with ordinality as s(j, n)) x;
+  v_res := case when v_ya then 'cobro'
+                when jsonb_array_length(coalesce(v_unas, '[]'::jsonb)) = 1 then 'unica'
+                when jsonb_array_length(coalesce(v_unas, '[]'::jsonb)) > 1 then 'varias'
+                when jsonb_array_length(coalesce(v_sumas, '[]'::jsonb)) = 1 then 'suma'
+                when jsonb_array_length(coalesce(v_sumas, '[]'::jsonb)) > 1 then 'sumas'
+                else 'ninguna' end;
+  -- LAS OPCIONES, en su orden: lo ya registrado; lo de QuickBooks; lo demás
+  -- como estaba, sin repetir lo de QuickBooks (la misma factura por lo
+  -- mismo); y al final lo neto de una comisión.
+  with b as (
+    select o, n,
+           o->>'llamar' = 'fn_banco_casar_con' as ya,
+           o->>'llamar' = 'fn_banco_cobrar' and jsonb_path_exists(coalesce(o->'args'->'p_aplicaciones', '[]'::jsonb), '$[*].comision')
+             as com,
+           o->>'llamar' = 'fn_banco_cobrar'
+             and exists (select 1 from jsonb_array_elements(coalesce(v_mias, '[]'::jsonb)) mi
+                          where (select jsonb_agg(e order by e->>'factura_id', coalesce(e->>'es_retencion', ''), e->>'monto')
+                                   from jsonb_array_elements(mi->'args'->'p_aplicaciones') e)
+                                = (select jsonb_agg(e - 'es_retencion'
+                                                    || case when coalesce((e->>'es_retencion')::boolean, false)
+                                                            then jsonb_build_object('es_retencion', true) else '{}'::jsonb end
+                                                    order by e->>'factura_id', coalesce(e->>'es_retencion', ''), e->>'monto')
+                                     from jsonb_array_elements(coalesce(o->'args'->'p_aplicaciones', '[]'::jsonb)) e)) as repetida
+      from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array' then p_prop->'opciones' else '[]'::jsonb end)
+           with ordinality as x(o, n))
+  select jsonb_agg(z.o order by z.g, z.n)
+    into v_ops
+    from (select o, n, 1 as g from b where ya
+          union all
+          select o, n, 2 from jsonb_array_elements(coalesce(v_mias, '[]'::jsonb)) with ordinality as y(o, n)
+          union all
+          select o, n, 3 from b where not ya and not com and not repetida
+          union all
+          select o, n, 4 from b where com and not repetida) z;
+  -- LO QUE DICE, en llano: qué es el depósito y qué encontró.
+  v_lista := fn_banco_lista(array(select format('#%s (%s, el %s)', u->>'num', coalesce(p.nombre, u->>'proyecto_id'),
+                                                fn_banco_dia((u->>'qb')::date))
+                                    from jsonb_array_elements(coalesce(v_unas, '[]'::jsonb)) with ordinality as t(u, k)
+                                    left join proyectos p on p.id = u->>'proyecto_id'
+                                   order by k));
+  if jsonb_array_length(coalesce(v_unas, '[]'::jsonb)) = 1 then
+    select coalesce(p.nombre, v_unas->0->>'proyecto_id') into v_obra from proyectos p where p.id = v_unas->0->>'proyecto_id';
+    v_obra := coalesce(v_obra, v_unas->0->>'proyecto_id');
+  end if;
+  v_frase := 'Pago en línea de QuickBooks: este depósito lo manda QuickBooks Payments, con lo que un cliente pagó en línea una factura '
+             || 'de QuickBooks; por eso el banco no dice quién. Llega entero: la comisión de QuickBooks llega aparte, en otro cargo. '
+             || case v_res
+                  when 'cobro'
+                  then 'Pero ya hay un cobro anotado (o algo en el libro) que lo explica, arriba: si es él, cásalo con él; registrar '
+                       || 'otro cobro metería el mismo dinero dos veces.'
+                       || case when v_mias is not null
+                               then ' Lo que QuickBooks marcó pagado esos días por este monto va detrás, y pide su porqué.'
+                               else '' end
+                  when 'unica'
+                  then format('QuickBooks marcó pagada la factura #%s (%s) el %s, justo por este monto%s: si es ella, elígela y su '
+                              'cobro se registra con este depósito. Nada se registra solo.', v_unas->0->>'num', v_obra,
+                              fn_banco_dia((v_unas->0->>'qb')::date), v_unas->0->>'que')
+                  when 'varias'
+                  then format('QuickBooks marcó pagadas %s facturas por este mismo monto entre el %s y el %s: %s. No sé cuál es: '
+                              'elige la que diga QuickBooks (su pago dice qué factura cobró). Nada se registra solo.',
+                              jsonb_array_length(v_unas), fn_banco_dia(v_desde), fn_banco_dia(v_hasta), v_lista)
+                  when 'suma'
+                  then format('Ninguna factura que QuickBooks marcó pagada esos días es de este monto, pero las facturas %s, que '
+                              'QuickBooks marcó pagadas %s, juntas lo suman justo (QuickBooks a veces junta varios pagos en un '
+                              'depósito): si son ellas, elígelas. Nada se registra solo.',
+                              fn_banco_lista(array(select '#' || (f->>'num')
+                                                     from jsonb_array_elements(v_sumas->0->'facturas') with ordinality as t(f, k)
+                                                    order by k)),
+                              fn_banco_lista(array(select 'el ' || fn_banco_dia((f->>'qb')::date)
+                                                     from jsonb_array_elements(v_sumas->0->'facturas') with ordinality as t(f, k)
+                                                    order by k)))
+                  when 'sumas'
+                  then format('Ninguna factura que QuickBooks marcó pagada esos días es de este monto, pero hay %s combinaciones de '
+                              'dos o tres de ellas que juntas lo suman justo: elige la que diga QuickBooks. Nada se registra solo.',
+                              jsonb_array_length(v_sumas))
+                  else format('No encuentro ninguna factura que QuickBooks marcara pagada del %s al %s por este monto, ni dos o tres '
+                              'que lo sumen. Mira en QuickBooks qué factura cobró este pago y elígela abajo; si QuickBooks todavía no '
+                              'la marcó pagada, en cuanto la app lo sepa esta propuesta se rehace.',
+                              fn_banco_dia(v_desde), fn_banco_dia(v_hasta)) end;
+  return p_prop
+         || jsonb_build_object(
+              'motivo', case when v_mias is not null and not v_ya and v_motivo in ('deposito_parcial', 'deposito_sin_factura')
+                             then 'deposito_sin_cobro' else v_motivo end,
+              'texto', v_frase,
+              'pago_qb', jsonb_build_object(
+                           'clase', 'pago', 'resultado', v_res, 'desde', v_desde, 'hasta', v_hasta,
+                           'facturas', coalesce((select jsonb_agg(jsonb_build_object('id', f->'id', 'num', f->'num',
+                                                                                     'proyecto_id', f->'proyecto_id',
+                                                                                     'monto', f->'monto', 'pagada_el', f->'qb')
+                                                                  order by k)
+                                                   from (select u as f, k from jsonb_array_elements(coalesce(v_unas, '[]'::jsonb))
+                                                                                with ordinality as t(u, k)
+                                                         union all
+                                                         select ff, 100 * s + kk
+                                                           from jsonb_array_elements(coalesce(v_sumas, '[]'::jsonb))
+                                                                with ordinality as t(sj, s)
+                                                          cross join lateral jsonb_array_elements(sj->'facturas')
+                                                                with ordinality as t2(ff, kk)) w), '[]'::jsonb)))
+         || case when v_ops is not null then jsonb_build_object('opciones', v_ops) else '{}'::jsonb end;
+end $$;
+revoke execute on function public.fn_banco_pago_qb_proponer(public.movimientos_banco, jsonb, jsonb)
+  from public, anon, authenticated, service_role;
+
+
 -- (14-dic-2026, C-F33) QUIÉN PAGA POR UN CLIENTE, en la propuesta de un
 -- depósito del banco (lo último que se le hace, en fn_banco_proponer). Dos
 -- cosas, y ninguna registra nada:
@@ -2047,7 +2381,11 @@ begin
   if p_prop is null or m.monto <= 0
      or coalesce(p_ctx->'tipos'->>m.cuenta, fn_banco_tipo_cuenta(m.cuenta)) is distinct from 'banco'
      or coalesce(p_prop->>'motivo', '') not in ('deposito_sin_cobro', 'deposito_parcial', 'deposito_sin_factura', 'deposito_cobro',
-                                                 'deposito_cobros', 'deposito_otro_cobro', 'varios_candidatos', 'otro_lado_nombrado') then
+                                                 'deposito_cobros', 'deposito_otro_cobro', 'varios_candidatos', 'otro_lado_nombrado')
+     -- (14-dic-2026, C-F36: el pago en línea de QuickBooks lo manda
+     -- QuickBooks Payments, no quien paga por un cliente: ni se pregunta ni
+     -- se ordena por un pagador; lo suyo lo hace fn_banco_pago_qb_proponer)
+     or fn_banco_intuit(v_txt) is not distinct from 'pago' then
     return p_prop;
   end if;
   -- 1. Los pagadores que Edgar ya dijo y que este depósito nombra.
@@ -2217,7 +2555,11 @@ stable
 set search_path = public, pg_temp
 as $$
 declare
-  v_base jsonb := fn_banco_proponer_base(m, p_cands, p_obra, p_ctx, p_otros);
+  -- (14-dic-2026, C-F36: lo primero, EL PAGO EN LÍNEA DE QUICKBOOKS en un
+  -- depósito de QuickBooks Payments —la factura que QuickBooks marcó
+  -- pagada por ese monto, primero—: fn_banco_pago_qb_proponer; lo demás,
+  -- el aviso de la apertura y las capas de abajo, encima de eso)
+  v_base jsonb := fn_banco_pago_qb_proponer(m, fn_banco_proponer_base(m, p_cands, p_obra, p_ctx, p_otros), p_ctx);
   -- (ronda 4b: y, al salir, EL PRINCIPIO en sus opciones —el patrimonio del
   -- accionista y el depósito que explica una factura piden su motivo—:
   -- fn_banco_opciones_principio; y, lo último, 14-dic-2026, C-F33: QUIÉN
@@ -6459,273 +6801,15 @@ begin
   return jsonb_strip_nulls(jsonb_build_object('deshecho', c.clase, 'reverso', v_rev->>'numero', 'reverso_id', v_rev->>'id'));
 end $$;
 revoke execute on function public.fn_banco_descasar_interno(uuid, text) from public, anon, authenticated, service_role;
-
-create or replace function public.fn_banco_descasar(p_movimiento uuid, p_motivo text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-  m        movimientos_banco;
-  v_conc   conciliaciones;
-  v_res    jsonb;
-  v_quit   text;
-  v_motivo text := fn_banco_limpio(p_motivo);
-begin
-  perform fn_banco_exigir_dueno();
-  if coalesce(length(v_motivo), 0) < 3 then
-    raise exception using errcode = '22023', message = 'Des-casar dice por qué (motivo): queda escrito.';
-  end if;
-  perform pg_advisory_xact_lock(820261001, hashtext('casar'));
-  select * into m from movimientos_banco where id = p_movimiento for update;
-  if not found then
-    raise exception using errcode = '22023', message = 'No existe ese movimiento del banco.';
-  end if;
-  if m.estado = 'pendiente' then
-    raise exception using errcode = 'MX008', message = 'Ese movimiento está pendiente: no hay nada que des-casar.';
-  end if;
-  -- (Ronda 4: el de un archivo retirado —entró a la cuenta equivocada— no
-  -- vuelve: se sube su archivo a la cuenta buena.)
-  if exists (select 1 from archivos_banco a where a.id = m.archivo_id and a.retirado_el is not null) then
-    raise exception using errcode = 'MX008',
-      message = format('Ese movimiento es de un archivo retirado de %s (entró a la cuenta equivocada): no vuelve. Sube su archivo a la '
-                       'cuenta buena.', m.cuenta);
-  end if;
-  -- Uno de antes del corte casado con una partida de la apertura (el
-  -- statement cortó antes del 30-sep: fn_banco_apertura_previas) se suelta
-  -- de ella y vuelve a ignorado, con su motivo de siempre. Dentro de una
-  -- conciliación confirmada no (la partida ya no estaba en tránsito en
-  -- ella): se reabre antes, de la última hacia atrás.
-  if m.fecha < fn_puente_corte() and m.estado = 'casado' and m.casado_clase = 'apertura' then
-    select * into v_conc from conciliaciones cc
-     where cc.cuenta = m.cuenta and cc.estado = 'confirmada' and cc.tipo = 'normal'
-     order by cc.fecha_corte desc limit 1;
-    if found then
-      raise exception using errcode = 'MX008',
-        message = format('Esa partida de la apertura ya contó como llegada en las conciliaciones confirmadas de %s: reábrelas antes, de '
-                         'la última (la del %s) hacia atrás (fn_conciliacion_reabrir, con su motivo), des-cásalo y vuelve a '
-                         'conciliarlas.', v_conc.cuenta, v_conc.fecha_corte);
-    end if;
-    v_res := fn_banco_descasar_interno(m.id, v_motivo);
-    perform fn_banco_marca('movimiento:' || m.id);
-    update movimientos_banco
-       set estado = 'ignorado', propuesta = null,
-           estado_motivo = format('Del %s, antes del corte (%s): está en QuickBooks y en el saldo de apertura. Si seguía en tránsito al '
-                                  '30-sep, lo dice la conciliación de apertura.', m.fecha, fn_puente_corte())
-     where id = m.id;
-    perform fn_banco_marca(null);
-    return fn_banco_resumen(p_movimiento) || jsonb_build_object('deshecho', 'apertura', 'motivo_deshecho', v_motivo);
-  end if;
-  if m.fecha < fn_puente_corte() then
-    raise exception using errcode = 'MX002', message = 'Ese movimiento es de antes del corte: está en QuickBooks y se queda ignorado.';
-  end if;
-  select * into v_conc from conciliaciones cc
-   where cc.cuenta = m.cuenta and cc.estado = 'confirmada' and cc.fecha_corte >= m.fecha
-   order by cc.fecha_corte limit 1;
-  if found then
-    raise exception using errcode = 'MX008',
-      message = format('La conciliación de %s al %s está confirmada con este movimiento: reábrela antes (fn_conciliacion_reabrir, '
-                       'con su motivo), des-cásalo y vuelve a conciliar.', v_conc.cuenta, v_conc.fecha_corte);
-  end if;
-  -- (Ronda 4) Lo que el banco borró o Plaid quitó (fn_banco_quitada) no
-  -- fue: ignorado no vuelve a pendiente (nada lo casaría con razón), y
-  -- casado, al des-casarlo queda ignorado con ese motivo. Si de verdad fue,
-  -- el banco lo trae otra vez con su nuevo id y entra como nuevo.
-  v_quit := fn_banco_quitada(m.id);
-  if m.estado = 'ignorado' and v_quit is not null then
-    raise exception using errcode = 'MX008',
-      message = format('Ese movimiento no fue: %s. No vuelve a pendiente; si de verdad fue, el banco lo traerá otra vez (con su nuevo '
-                       'id) y entrará como nuevo.', v_quit);
-  end if;
-  if m.estado = 'ignorado' then
-    perform fn_banco_marca('movimiento:' || m.id);
-    update movimientos_banco
-       set estado = 'pendiente', estado_motivo = null, propuesta = null,
-           duplicado = case when duplicado = 'es_el_mismo' then null else duplicado end
-     where id = m.id;
-    perform fn_banco_marca(null);
-    perform fn_banco_casar_interno(null, null, m.id, true);
-    return fn_banco_resumen(p_movimiento) || jsonb_build_object('deshecho', 'ignorado', 'motivo_deshecho', v_motivo);
-  end if;
-  v_res := fn_banco_descasar_interno(m.id, v_motivo);
-  if v_quit is not null then
-    perform fn_banco_marca('movimiento:' || m.id);
-    update movimientos_banco
-       set estado = 'ignorado', propuesta = null,
-           estado_motivo = format('No fue: %s. Des-casado (%s): no entra.', v_quit, v_motivo)
-     where id = m.id and estado = 'pendiente';
-    perform fn_banco_marca(null);
-    return fn_banco_resumen(p_movimiento)
-           || jsonb_strip_nulls(jsonb_build_object('deshecho', v_res->>'deshecho', 'motivo_deshecho', v_motivo,
-                                                   'reverso', v_res->>'reverso', 'quitado', v_quit));
-  end if;
-  perform fn_banco_casar_interno(null, null, m.id, true);
-  return fn_banco_resumen(p_movimiento)
-         || jsonb_strip_nulls(jsonb_build_object('deshecho', v_res->>'deshecho', 'motivo_deshecho', v_motivo,
-                                                 'reverso', v_res->>'reverso'));
-end $$;
-revoke execute on function public.fn_banco_descasar(uuid, text) from public, anon, authenticated, service_role;
-grant  execute on function public.fn_banco_descasar(uuid, text) to authenticated;
-
--- ---------------------------------------------------------------------
--- fn_banco_descriptor(clave, patron, cuenta, notas) — el SQL Editor ajusta
--- lo que se reconoce en la descripción de un movimiento (1.2), con
--- rastro. Ninguno postea por sí solo (ver 1.2). No es de la API.
---   select fn_banco_descriptor('zelle_edgar', 'ZELLE (PAYMENT )?FROM EDGAR (M )?APELLIDO');
--- ---------------------------------------------------------------------
-create or replace function public.fn_banco_descriptor(p_clave text, p_patron text, p_cuenta text default null,
-                                                      p_notas text default null)
-returns jsonb
-language plpgsql
-set search_path = public, pg_temp
-as $$
-declare
-  v_d banco_descriptores;
-begin
-  perform fn_banco_exigir_dueno();
-  select * into v_d from banco_descriptores where clave = p_clave;
-  if not found then
-    raise exception using errcode = '22023',
-      message = format('«%s» no es un descriptor del banco (%s).', p_clave,
-                       (select string_agg(d.clave, ', ' order by d.clave) from banco_descriptores d));
-  end if;
-  if p_cuenta is not null and fn_puente_cuenta_mal(p_cuenta) is not null then
-    raise exception using errcode = 'MX004', message = fn_puente_cuenta_mal(p_cuenta);
-  end if;
-  -- (Ronda 4b: una regla fija casa sola —R7—, y el dinero del banco que va
-  -- al patrimonio del accionista nunca casa solo: pide su motivo escrito)
-  if p_cuenta is not null and fn_banco_es_accionista(p_cuenta) then
-    raise exception using errcode = 'MX004',
-      message = format('%s es del patrimonio del accionista (préstamo, aportación, distribución): un descriptor no lleva el dinero '
-                       'del banco ahí solo. Ese dinero va con su motivo escrito (fn_banco_clasificar), o sin él solo desde una cuenta '
-                       'personal tuya dada de alta (fn_banco_cuenta_personal).', p_cuenta);
-  end if;
-  perform fn_banco_marca('descriptor:' || p_clave);
-  update banco_descriptores
-     set patron = coalesce(fn_banco_limpio(p_patron), patron), cuenta = coalesce(p_cuenta, cuenta),
-         notas = coalesce(fn_banco_limpio(p_notas), notas)
-   where clave = p_clave
-  returning * into v_d;
-  perform fn_banco_marca(null);
-  return to_jsonb(v_d);
-end $$;
-revoke execute on function public.fn_banco_descriptor(text, text, text, text) from public, anon, authenticated, service_role;
-
--- ---------------------------------------------------------------------
--- (Ronda 4b) fn_banco_cuenta_personal(ultimos4, nombre, activa, motivo) —
--- el SQL Editor da de alta una cuenta PERSONAL de Edgar por sus 4 últimos
--- (1.2b), o la da de baja con su motivo. Es lo único que hace de un número
--- «la cuenta personal de Edgar»: el dinero que va y viene de ella se
--- propone como lo que es —préstamo del accionista (2900), aportación
--- (3100), distribución (3200), préstamo al accionista (1130)— y sus
--- botones entran sin motivo. Un número que es de la empresa (el de un
--- estado de cuenta, una tarjeta dada de alta, el nombre de QuickBooks) no
--- se da de alta como personal. No es de la API. (Ronda 4c: las propuestas
--- de lo pendiente que lo nombra se rehacen aquí mismo, sin esperar al
--- siguiente «Casar».)
---   select fn_banco_cuenta_personal('7781', 'Chase personal de Edgar');
---   select fn_banco_cuenta_personal('7781', null, false, 'La cerró en noviembre');
--- ---------------------------------------------------------------------
-create or replace function public.fn_banco_cuenta_personal(p_ultimos4 text, p_nombre text default null,
-                                                           p_activa boolean default true, p_motivo text default null)
-returns jsonb
-language plpgsql
-set search_path = public, pg_temp
-as $$
-declare
-  v_u4  text := right(regexp_replace(coalesce(p_ultimos4, ''), '[^0-9]', '', 'g'), 4);
-  v_old banco_cuentas_personales;
-  v_new banco_cuentas_personales;
-  v_cta text;
-  v_id  uuid;
-  v_n   int := 0;
-begin
-  perform fn_banco_exigir_dueno();
-  if v_u4 !~ '^[0-9]{4}$' then
-    raise exception using errcode = '22023',
-      message = format('Los 4 últimos de la cuenta personal (como los dice el banco: «CHK ...7781» es ''7781''); llegó «%s».',
-                       coalesce(p_ultimos4, 'nulo'));
-  end if;
-  select * into v_old from banco_cuentas_personales where ultimos4 = v_u4 for update;
-  if coalesce(p_activa, true) then
-    -- (un número de la empresa no es personal: el de un estado de cuenta, una
-    -- tarjeta dada de alta —también la personal en 2900, que ya lo es por c3—
-    -- o el nombre con que QuickBooks trae una cuenta)
-    v_cta := coalesce(fn_banco_numero_de(v_u4),
-                      (select t.cuenta from tarjetas t where t.ultimos4 = v_u4 and t.activa order by t.cuenta limit 1));
-    if v_cta is not null then
-      raise exception using errcode = 'MX004',
-        message = format('····%s es de %s (%s): una cuenta de la empresa, o una tarjeta dada de alta en c3, no es tu cuenta personal. '
-                         'Si de verdad es tuya (el número cambió de dueño), retira antes lo que la hace de la empresa.', v_u4, v_cta,
-                         coalesce((select c.nombre from cuentas c where c.codigo = v_cta), 'sin nombre'));
-    end if;
-    if fn_banco_limpio(p_nombre) is null and v_old.ultimos4 is null then
-      raise exception using errcode = '22023',
-        message = 'Di de qué cuenta es (su nombre: «Chase personal de Edgar»), para que la bandeja la nombre.';
-    end if;
-    v_new := v_old;
-    v_new.ultimos4 := v_u4;
-    v_new.nombre := coalesce(fn_banco_limpio(p_nombre), v_old.nombre);
-    v_new.activa := true;
-    v_new.motivo := coalesce(fn_banco_limpio(p_motivo), case when v_old.activa then v_old.motivo end);
-  else
-    if v_old.ultimos4 is null then
-      raise exception using errcode = '22023', message = format('····%s no está dada de alta como cuenta personal.', v_u4);
-    end if;
-    if fn_banco_limpio(p_motivo) is null then
-      raise exception using errcode = 'MX008',
-        message = 'Una cuenta personal se da de baja con su motivo escrito (la cerró, no era suya…): queda en el rastro.';
-    end if;
-    v_new := v_old;
-    v_new.nombre := coalesce(fn_banco_limpio(p_nombre), v_old.nombre);
-    v_new.activa := false;
-    v_new.motivo := fn_banco_limpio(p_motivo);
-  end if;
-  perform fn_banco_marca('personal:' || v_u4);
-  if v_old.ultimos4 is null then
-    insert into banco_cuentas_personales (ultimos4, nombre, activa, motivo)
-    values (v_new.ultimos4, v_new.nombre, v_new.activa, v_new.motivo)
-    returning * into v_new;
-  elsif (v_new.nombre, v_new.activa, v_new.motivo) is distinct from (v_old.nombre, v_old.activa, v_old.motivo) then
-    update banco_cuentas_personales set nombre = v_new.nombre, activa = v_new.activa, motivo = v_new.motivo
-     where ultimos4 = v_u4
-    returning * into v_new;
-  else
-    v_new := v_old;
-  end if;
-  perform fn_banco_marca(null);
-  -- (Ronda 4c) Y LAS PROPUESTAS QUE LA NOMBRAN SE REHACEN YA, sin esperar al
-  -- siguiente «Casar»: lo pendiente desde el corte cuya descripción o nota
-  -- nombra esos 4 últimos. Antes, dada de baja, la bandeja seguía
-  -- enseñando sus botones viejos al patrimonio sin motivo (pulsados daban
-  -- MX008: el principio se mira en vivo) hasta el siguiente «Casar».
-  if v_new is distinct from v_old then
-    for v_id in select x.id from movimientos_banco x
-                 where x.estado = 'pendiente' and x.fecha >= fn_puente_corte()
-                   and (x.desc_norm ~ ('(^| )X*' || v_u4 || '( |$)')
-                        or fn_banco_norm(x.memo) ~ ('(^| )X*' || v_u4 || '( |$)'))
-                 order by x.fecha, x.id loop
-      perform fn_banco_casar_interno(null, null, v_id, true);
-      v_n := v_n + 1;
-    end loop;
-  end if;
-  return to_jsonb(v_new) - 'creado_por' - 'cambiado_por'
-         || jsonb_build_object('rehechas', v_n,
-                               'aviso', case when v_n > 0
-                                             then format('Rehecha la propuesta de %s movimiento(s) pendiente(s) que la nombran.', v_n)
-                                             else 'Ningún movimiento pendiente la nombra: las propuestas de lo que llegue ya la verán.' end);
-end $$;
-revoke execute on function public.fn_banco_cuenta_personal(text, text, boolean, text) from public, anon, authenticated, service_role;
 -- <<<<< hasta aquí, c6-banco.sql tal cual (parte 2 de 3) <<<<<
 
 -- (Fin de la parte 2 de 3.) Lo escribe partir-c6.py: deja dicho en la
 -- base que esta parte se pegó (en el comentario de fn_banco_version; la
 -- última parte le devuelve el de siempre, como el archivo entero), para que
 -- la guarda de la siguiente lo compruebe.
-comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2026121405). Falta la parte 3.';
+comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2026121406). Falta la parte 3.';
 select 'c6 · parte 2 de 3' as control,
-       public.fn_banco_version() = 2026121405
-         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2026121405). Falta la parte 3.' as ok,
-       to_jsonb('Pegada la parte 2 de 3 de c6-banco.sql (marca 2026121405). Ahora pega c6-banco-parte3.sql: hasta pegar '
+       public.fn_banco_version() = 2026121406
+         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2026121406). Falta la parte 3.' as ok,
+       to_jsonb('Pegada la parte 2 de 3 de c6-banco.sql (marca 2026121406). Ahora pega c6-banco-parte3.sql: hasta pegar '
                 'la 3 el banco está a medias y su control lo dice en rojo.'::text) as detalle;
