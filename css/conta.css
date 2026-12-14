@@ -1983,3 +1983,17 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-bn-esp .ct-acciones { margin: 0; }
 #conta-raiz .ct-bn-esp-res { flex: 1 1 100%; margin: .15rem 0 0; font-size: .86rem; line-height: 1.4; overflow-wrap: anywhere; }
 @media (min-width: 900px) { #conta-raiz .ct-bn-g-c > .ct-bn-esp, #conta-raiz .ct-bn-g-c > .ct-bn-esp-res { grid-column: 1 / -1; } }
+/* (14-dic, C-F30) el cargo que no cabe en la obra que se iba a proponer: su porqué, marcado; repartirlo entre obras (cada obra con su
+   parte, en un renglón: la obra y el monto) y «Material en bodega» */
+#conta-raiz .ct-bn-por.ct-bn-grande { padding: .45rem .6rem; border-radius: 10px; border-left: 4px solid var(--warn-ink); background: var(--warn-bg); color: var(--warn-ink); }
+#conta-raiz .ct-bn-rep { display: grid; gap: .4rem; min-width: 0; padding: .5rem .6rem; border-radius: 10px; border: 1px dashed var(--mp-line); }
+#conta-raiz .ct-bn-rep[hidden], #conta-raiz .ct-bn-obra[hidden] { display: none; }
+#conta-raiz .ct-bn-rep > * { min-width: 0; }
+#conta-raiz .ct-bn-rep > .ct-nota { margin: 0; }
+#conta-raiz .ct-bn-rep-filas { display: grid; gap: .35rem; min-width: 0; }
+#conta-raiz .ct-bn-rep-fila { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem; gap: .4rem; min-width: 0; }
+#conta-raiz .ct-bn-rep-fila select, #conta-raiz .ct-bn-rep-fila input { min-width: 0; width: 100%; min-height: var(--tap); font-size: 1rem; }
+#conta-raiz .ct-bn-rep-fila input { text-align: right; }
+#conta-raiz .ct-bn-rep .ct-acciones { margin: 0; }
+#conta-raiz .ct-bn-alt:empty { display: none; }
+#conta-raiz .ct-bn-alt { min-width: 0; }

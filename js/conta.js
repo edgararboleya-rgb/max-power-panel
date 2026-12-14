@@ -4268,6 +4268,8 @@
   function bnSoloVale(t, accion, cuenta, monto) {
     if (!t || t.clase !== "comercio" || bnCfg().solo === false || t.sabe === "prestamista") return false;
     if (accion !== "personal" && !(accion === "gasto" && cuenta && reglaObra(cuenta) !== "obligatoria")) return false;
+    // (C-F30) ni el material a la bodega: es material de obras, que se decide cada vez (la base tampoco lo deja)
+    if (accion === "gasto" && /^13/.test(String(cuenta))) return false;
     return monto == null || Math.abs(num(monto) || 0) <= (num(bnCfg().solo_tope) || 0);
   }
   const bnSoloHTML = (nombre, marcado, apagado, enGrupo) => `<label class="ct-casilla ct-bn-solo"><input type="checkbox" ${enGrupo ? "data-bn-g-solo" : "data-bn-solo"}${marcado ? " checked" : ""}${apagado ? " disabled" : ""}> Y que lo siguiente de ${esc(nombre || "ese comercio")} entre solo (hasta ${esc(fmt(bnCfg().solo_tope))} cada cargo)</label>`;
@@ -4291,6 +4293,71 @@
   // comprueba con la huella de ese freno (`visto`), que la caja guarda en data-bn-visto
   const bnMotivoHTML = (accion, visible, dis) => `<p class="ct-aviso warn ct-bn-freno" data-bn-freno hidden></p>
       <label class="ct-campo ct-bn-motivo"${visible ? "" : " hidden"}><span data-bn-motivo-et>${esc(bnEtiquetaMotivo(accion))}</span><textarea data-bn-motivo rows="2" maxlength="300"${dis || ""}></textarea></label>`;
+  // (14-dic, C-F30) REPARTIR ENTRE OBRAS un cargo (el pago con la tarjeta de varias facturas de un proveedor, de varias obras): cada
+  // obra con su parte. Mientras se escribe, la BASE dice cuánto llevan y cuánto falta (fn_bandeja_validar: solo lee; el teléfono no
+  // suma nada), y «Así es» manda las partes: la base vuelve a comprobar que suman el cargo al centavo y lo registra en un asiento, con
+  // una línea por obra. Se ofrece en un cargo cuya cuenta va a obras (en la recomendación y en «Más opciones»)
+  const BN_REP_MAX = 12;
+  const bnRepPuede = (cuenta, m) => !!m && num(m.monto) < 0 && ["obligatoria", "opcional"].includes(reglaObra(cuenta));
+  const bnRepFilaHTML = dis => `<div class="ct-bn-rep-fila" data-bn-rep-fila><select data-bn-rep-obra aria-label="Obra"${dis}>${opcionesObraBn("Elige la obra…", "")}</select><input type="text" inputmode="decimal" autocomplete="off" data-bn-rep-monto aria-label="Cuánto va a esa obra" placeholder="0.00"${dis}></div>`;
+  const bnRepHTML = (m, dis) => `<div class="ct-bn-rep" data-bn-rep hidden>
+      <p class="ct-nota">Pon cuánto va a cada obra: entre todas, ${esc(fmt(Math.abs(num(m.monto) || 0)))}, el cargo entero.</p>
+      <div class="ct-bn-rep-filas" data-bn-rep-filas>${bnRepFilaHTML(dis)}${bnRepFilaHTML(dis)}</div>
+      <div class="ct-acciones"><button type="button" class="accion secundaria" data-bn-rep-mas${dis}>Otra obra</button></div>
+      <p class="ct-bn-fact-suma ct-bn-rep-suma" data-bn-rep-suma role="status">Elige cada obra y pon su parte.</p></div>`;
+  const bnRepBotonHTML = dis => `<button type="button" class="accion secundaria" data-bn-rep-abrir aria-expanded="false"${dis}>Repartir entre obras</button>`;
+  // lo escrito: null (no se está repartiendo), { partes } o { error, foco }. Solo mira que cada parte tenga su obra y un monto
+  // escrito como tal; si suman el cargo lo dice la base
+  function bnRepLeer(bl) {
+    const rep = bl.querySelector("[data-bn-rep]");
+    if (!rep || rep.hidden) return null;
+    const partes = [], vistas = new Set();
+    for (const f of rep.querySelectorAll("[data-bn-rep-fila]")) {
+      const so = f.querySelector("[data-bn-rep-obra]"), el = f.querySelector("[data-bn-rep-monto]"), le = montoEscrito(el.value);
+      if (!so.value && !String(el.value || "").trim()) continue;
+      if (!so.value) return { error: "Elige la obra de cada parte.", foco: so };
+      if (le.error) return { error: le.error, foco: el };
+      if (!/^\d+(\.\d{1,2})?$/.test(le.v || "") || !(Number(le.v) > 0)) return { error: "Pon cuánto va a esa obra, como 123.45.", foco: el };
+      if (vistas.has(so.value)) return { error: "Esa obra está dos veces: junta sus montos en una sola parte.", foco: so };
+      vistas.add(so.value); partes.push({ proyecto_id: so.value, monto: le.v });
+    }
+    if (partes.length < 2) return { error: "Para repartirlo, pon al menos dos obras, cada una con su parte.", foco: rep.querySelector("[data-bn-rep-obra]") };
+    return { partes };
+  }
+  // abrir y cerrar el reparto (la obra sola se esconde mientras tanto), añadir una obra, y lo que la base dice de lo escrito
+  function wireBnRep(bl, m, cuenta) {
+    const rep = bl.querySelector("[data-bn-rep]"), abrir = bl.querySelector("[data-bn-rep-abrir]");
+    if (!rep || !abrir) return;
+    const sel = bl.querySelector("[data-bn-obra], [name=bn_obra]"), lab = sel ? sel.closest("label") : null, suma = rep.querySelector("[data-bn-rep-suma]");
+    let serie = 0, reloj = null;
+    const decir = (txt, clase) => { suma.textContent = txt; suma.className = `ct-bn-fact-suma ct-bn-rep-suma${clase ? ` ${clase}` : ""}`; };
+    const mirar = async () => {
+      const n = ++serie, x = bnRepLeer(bl);
+      if (!x || x.error) return decir(x && x.error ? x.error : "Elige cada obra y pon su parte.", "");
+      try {
+        const v = await DB._rpc("fn_bandeja_validar", { p_movimiento: m.movimiento_id, p_accion: "gasto", p_datos: { cuenta, partes: x.partes } });
+        if (n === serie && suma.isConnected) decir(v && v.ok ? v.texto || "" : (v && v.falta) || "", v && v.ok ? "bien" : "mal");
+      } catch { /* sin respuesta: «Así es» lo comprueba igual en la base */ }
+    };
+    abrir.addEventListener("click", () => {
+      const ya = !rep.hidden;
+      rep.hidden = ya;
+      abrir.setAttribute("aria-expanded", String(!ya));
+      abrir.textContent = ya ? "Repartir entre obras" : "Una sola obra";
+      if (lab) lab.hidden = !ya;
+      if (sel) sel.disabled = !ya;
+      const c = bl.querySelector(".ct-bn-res"); if (c) c.innerHTML = "";
+      if (!ya) { const s0 = rep.querySelector("[data-bn-rep-obra]"); if (s0) s0.focus(); mirar(); }
+    });
+    rep.querySelector("[data-bn-rep-mas]").addEventListener("click", () => {
+      const filas = rep.querySelector("[data-bn-rep-filas]");
+      if (filas.querySelectorAll("[data-bn-rep-fila]").length >= BN_REP_MAX) return decir(`Como mucho ${BN_REP_MAX} obras en un mismo cargo.`, "mal");
+      filas.insertAdjacentHTML("beforeend", bnRepFilaHTML(""));
+      const u = filas.lastElementChild.querySelector("[data-bn-rep-obra]"); if (u) u.focus();
+    });
+    const pronto = () => { clearTimeout(reloj); reloj = setTimeout(mirar, 350); };
+    rep.addEventListener("input", pronto); rep.addEventListener("change", pronto);
+  }
   // UNA RESPUESTA en llano, con lo que le falte por decir (la obra, los datos que el banco pide, el porqué escrito) y si se recuerda.
   // La misma pieza para la recomendación (`tipo` "rec") y para lo que entendió el «Dímelo» ("dim")
   function bnRespuestaHTML(t, p, tipo, m) {
@@ -4298,19 +4365,27 @@
     // (lo que entendió el «Dímelo» con su obra se aprueba con ella o con otra, no sin obra)
     // (tampoco la que trae una propuesta de la IA de antes: sin la obra de Edgar, su puerta pondría la suya)
     const vacio = !ob ? null : ob.pide ? (ob.sel ? null : "Elige la obra…") : (tipo === "dim" || p.propuesta_ia) && ob.sel ? null : "Sin obra";
+    // (C-F30) en una recomendación de un gasto de obra, el cargo se puede repartir entre obras (no la que viene de la IA de antes: la
+    // registra su puerta, de una línea)
+    const rep = tipo === "rec" && p.accion === "gasto" && !p.propuesta_ia && bnRepPuede((p.datos || {}).cuenta, m);
     // (el porqué de lo que entendió el «Dímelo» es texto libre de la IA: se dice que es suyo y con otra letra que el de la app)
+    // (C-F30: `grande`, el cargo no cabe en la obra que se iba a proponer: su porqué se marca, y dice las salidas)
     return `<p class="ct-bn-t" data-bn-t>${esc(p.texto || "")}</p>
-      ${p.porque ? (tipo === "dim" ? `<p class="ct-bn-por ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(p.porque)}</p>` : `<p class="ct-bn-por">${esc(p.porque)}</p>`) : ""}
+      ${p.porque ? (tipo === "dim" ? `<p class="ct-bn-por ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(p.porque)}</p>` : `<p class="ct-bn-por${p.grande ? " ct-bn-grande" : ""}"${p.grande ? " data-bn-grande" : ""}>${esc(p.porque)}</p>`) : ""}
       ${ob ? `<label class="ct-campo ct-bn-obra">${ob.pide ? "¿De qué obra?" : "Obra"}<select data-bn-obra${dis}>${opcionesObraBn(vacio, ob.sel)}</select></label>` : ""}
+      ${rep ? bnRepHTML(m, dis) : ""}
       ${campos.map(c => campoHTML(c, null, null, `data-bn-campo="${esc(c)}"${dis}`)).join("")}
       ${bnMotivoHTML(p.accion, !!p.pide_motivo, dis)}
-      ${bnRecordarHTML(t, p, m ? m.monto : null, tipo === "dim" ? p.recordar === true : true)}`;
+      ${bnRecordarHTML(t, p, m ? m.monto : null, tipo === "dim" ? p.recordar === true : !p.sin_marcar)}`;
   }
   // lo que Edgar puso en la caja de una respuesta: { obra, hayObra, motivo, visto (la huella del freno que leyó), campos, recordar, solo }
   // o { error, foco }
   function bnLeerCaja(bl, p) {
-    const sel = bl.querySelector("[data-bn-obra]"), ob = bnObraDe(p), obra = sel ? sel.value : "";
-    if (sel && ob && ob.pide && !obra) return { error: "Elige antes la obra.", foco: sel };
+    // (C-F30) repartido entre obras: las partes en lugar de la obra
+    const rp = bnRepLeer(bl);
+    if (rp && rp.error) return rp;
+    const sel = bl.querySelector("[data-bn-obra]"), ob = bnObraDe(p), obra = sel && !rp ? sel.value : "";
+    if (sel && ob && ob.pide && !obra && !rp) return { error: "Elige antes la obra.", foco: sel };
     const cm = bl.querySelector(".ct-bn-motivo"), ta = bl.querySelector("[data-bn-motivo]"), pideMotivo = !!(cm && !cm.hidden && ta);
     const motivo = pideMotivo ? String(ta.value || "").replace(/\s+/g, " ").trim() : "";
     if (pideMotivo && motivo.length < 3) return { error: "Escríbelo en unas palabras: queda escrito en el libro.", foco: ta };
@@ -4323,7 +4398,7 @@
       campos[c] = v;
     }
     const rc = bl.querySelector("[data-bn-recordar]"), so = bl.querySelector("[data-bn-solo]");
-    return { obra, hayObra: !!sel, motivo, visto: (motivo && bl.dataset.bnVisto) || "", campos, recordar: rc ? rc.checked : null, solo: !!(rc && rc.checked && so && so.checked) };
+    return { obra, hayObra: !!sel, partes: rp ? rp.partes : null, motivo, visto: (motivo && bl.dataset.bnVisto) || "", campos, recordar: rc ? rc.checked : null, solo: !!(rc && rc.checked && so && so.checked) };
   }
   const bnErrorCaja = (bl, v) => { resCaja(bl, "ct-bn-res").innerHTML = `<p class="ct-aviso bad ct-error">${esc(v.error)}</p>`; if (v.foco) v.foco.focus(); };
   // lo que el «Dímelo» dijo de un movimiento: lo de esta sesión o, si no, lo que quedó guardado en la base
@@ -4359,8 +4434,13 @@
     return nombreCuenta(cod) || "Gasto";
   }
   function bnRecHTML(t, rec, m) {
+    const dis = mfaActivo() ? "" : " disabled", g = rec.grande || null;
+    // (C-F30) repartir entre obras, en un gasto de obra; y si el cargo no cabe en la obra que se iba a proponer (grande), también
+    // «Material en bodega» (si está en el plan): se enseña lo que registraría, con su «Así es»
+    const rep = rec.accion === "gasto" && !rec.propuesta_ia && bnRepPuede((rec.datos || {}).cuenta, m);
     return `<div class="ct-bn-rec" data-bn-caja="rec">${bnRespuestaHTML(t, rec, "rec", m)}
-      <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-asi${mfaActivo() ? "" : " disabled"}>Así es</button></div></div>`;
+      <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-asi${dis}>Así es</button>${rep ? bnRepBotonHTML(dis) : ""}${g && g.bodega ? `<button type="button" class="accion secundaria" data-bn-bodega="${esc(g.bodega)}"${dis}>Material en bodega</button>` : ""}</div>
+      ${g && g.bodega ? `<div class="ct-bn-alt" data-bn-alt></div>` : ""}</div>`;
   }
   // lo que entendió el «Dímelo»: UNA propuesta con «Así es» y «No, es otra cosa», o lo que le falta
   function bnPropHTML(t, d, m) {
@@ -4471,8 +4551,11 @@
       // (en un grupo, «la del día de cada uno»... salvo que a TODOS les falte: ese día la cuadrilla no estuvo en una sola obra, y ofrecerla
       // otra vez no avanza —lo dice la base, falta_obra—: entonces hay que elegir una para todos)
       const delDia = grupo && !(pre && pre.falta_obra);
+      // (C-F30) en la tarjeta de un cargo, un gasto de obra se puede repartir entre obras (en un grupo no: las partes suman UN cargo)
+      const rep = a === "gasto" && !grupo && bnRepPuede(s.cuenta, m);
       return `<label class="ct-campo">¿De qué obra?<select name="bn_obra"${delDia ? "" : ` required data-falta="${grupo ? "Elige la obra para todos, o contéstalos uno por uno." : "Falta la obra."}"`}>${opcionesObraBn(delDia ? "La del día de cada uno" : "Elige la obra…", "")}</select></label>
       ${delDia ? `<p class="ct-nota ct-bn-obra-dia">«La del día»: la obra en la que estuvo la cuadrilla el día de cada compra. Si ese día no hubo una sola, ese se queda y te la pregunto.</p>` : ""}
+      ${rep ? `${bnRepHTML(m, "")}<div class="ct-acciones">${bnRepBotonHTML("")}</div>` : ""}
       ${pv.length ? `<label class="ct-campo">¿A qué subcontratista le pagaste?<select name="bn_proveedor" data-bn-proveedor><option value="">No está en la lista</option>${pv.map(p => `<option value="${esc(p.proveedor_id)}"${String(p.proveedor_id) === selPv ? " selected" : ""}>${esc(p.nombre || "")}</option>`).join("")}</select></label>
         <p class="ct-nota ct-bn-prov-n">Con su nombre, lo que le pagas en el año queda sumado para su 1099. Si no está en la lista, se registra sin nombre.</p>` : ""}`;
     }
@@ -4500,7 +4583,13 @@
   function bnDatosCat(f, s, m) {
     const v = n => { const el = f.querySelector(`[name="${n}"]`); return el ? String(el.value || "").trim() : ""; };
     const a = s.accion, d = {};
-    if (a === "gasto") { d.cuenta = s.cuenta || v("bn_cuenta"); if (v("bn_obra")) d.proyecto_id = v("bn_obra"); }
+    if (a === "gasto") {
+      d.cuenta = s.cuenta || v("bn_cuenta");
+      // (C-F30) repartido entre obras: las partes, sin una obra sola
+      const rp = bnRepLeer(f);
+      if (rp && rp.error) return rp;
+      if (rp) d.partes = rp.partes; else if (v("bn_obra")) d.proyecto_id = v("bn_obra");
+    }
     else if (a === "contratista" || a === "anticipo") { if (v("bn_obra")) d.proyecto_id = v("bn_obra"); if (a === "contratista" && v("bn_proveedor")) d.proveedor_id = v("bn_proveedor"); }
     else if (a === "cuadrilla") d.usuario_id = v("bn_persona");
     else if (a === "traspaso") d.cuenta = v("bn_cuenta_propia");
@@ -4681,6 +4770,7 @@
       <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-op-asi${mfaActivo() ? "" : " disabled"}>Así es</button><button type="button" class="accion secundaria" data-bn-op-no>${fuente === "mas" ? "Cancelar" : "No es esa"}</button></div></div>`;
     const bl = cont.querySelector('[data-bn-caja="op"]'), btn = bl.querySelector("[data-bn-op-asi]");
     bl.querySelector("[data-bn-op-no]").addEventListener("click", cerrar);
+    wireBnRecordar(bl);
     btn.addEventListener("click", async () => {
       const v = bnLeerCaja(bl, p);
       if (v.error) return bnErrorCaja(bl, v);
@@ -4688,7 +4778,9 @@
       if (Object.keys(v.campos).length) datos.campos = v.campos;
       if (v.motivo) op.motivo = v.motivo;
       if (v.visto) op.visto = v.visto;
-      const r = await bnRpc(bl, "fn_bandeja_hacer", { p_movimiento: m.movimiento_id, p_accion: "banco", p_datos: datos, p_opciones: op }, "Registrándolo en el libro…", btn, [m.movimiento_id]);
+      // (C-F30: la caja de «Material en bodega» es un gasto, y se puede recordar)
+      if (v.recordar != null) { op.recordar = v.recordar; if (v.solo) op.solo = true; }
+      const r = await bnRpc(bl, "fn_bandeja_hacer", { p_movimiento: m.movimiento_id, p_accion: p.accion || "banco", p_datos: datos, p_opciones: op }, "Registrándolo en el libro…", btn, [m.movimiento_id]);
       if (!r) return;
       if (r.hecho !== true) return bnNoHecho(bl, r, m);
       await bnHecho(r, m);
@@ -4720,6 +4812,26 @@
     const pide = v.datos && Array.isArray(v.datos.pide) ? v.datos.pide : [];
     bnOpcionCaja(f, m, t, { accion: "banco", datos: { opcion: i, huella }, texto: v.texto || bnOpcionLlana(o.texto), pide }, "mas", cerrar);
   }
+  // (14-dic, C-F30) «MATERIAL EN BODEGA»: el cargo que no cabe en la obra que se iba a proponer puede ser material para tenerlo. La
+  // base dice en llano qué registraría (fn_bandeja_validar: solo lee) y la caja lo enseña con su «Así es» (un gasto a esa cuenta, sin
+  // obra), como una opción más. Su «Recordarlo» sale SIN marcar: lo de ese comercio suele ir a una obra, y una compra para la bodega
+  // no debe enseñarle a la Bandeja que todo lo de ahí va a la bodega (si Edgar lo quiere, lo marca)
+  async function bnBodega(bl, m, t, cuenta) {
+    const alt = bl.querySelector("[data-bn-alt]");
+    if (!alt) return;
+    const cerrar = () => { alt.innerHTML = ""; };
+    alt.innerHTML = `<p class="ct-aviso ct-espera" role="status">Un momento…</p>`;
+    let v;
+    try { v = await DB._rpc("fn_bandeja_validar", { p_movimiento: m.movimiento_id, p_accion: "gasto", p_datos: { cuenta } }); }
+    catch (err) { if (alt.isConnected) alt.innerHTML = `<p class="ct-aviso bad" data-bn-no-hecho>${esc(bnError(err, true))}</p>`; return; }
+    if (!alt.isConnected) return;
+    if (!v || v.ok !== true) {
+      if (v && v.fuera) return bnOtraVez({ fuera: true }, m);
+      alt.innerHTML = `<p class="ct-aviso warn" data-bn-no-hecho>${esc((v && v.falta) || "Eso no se puede registrar así: dime qué es abajo.")}</p>`;
+      return;
+    }
+    bnOpcionCaja(alt, m, t, { accion: "gasto", datos: v.datos || { cuenta }, texto: v.texto || "", sin_marcar: true }, "recomendacion", cerrar);
+  }
   // «ASÍ ES» de la recomendación
   async function bnAsiRec(card, m, rec) {
     const bl = card.querySelector('[data-bn-caja="rec"]'), btn = bl.querySelector("[data-bn-asi]"), v = bnLeerCaja(bl, rec);
@@ -4733,7 +4845,9 @@
       return accionIA(bl, cuerpo, r => resumenClasificado(r, true), { boton: btn, espera: "Registrándolo en el libro…", res: "ct-bn-res" });
     }
     const datos = { ...(rec.datos || {}) };
-    if (v.hayObra) { if (v.obra) datos.proyecto_id = v.obra; else delete datos.proyecto_id; }
+    // (C-F30) repartido entre obras: las partes, sin una obra sola
+    if (v.partes) { datos.partes = v.partes; delete datos.proyecto_id; }
+    else if (v.hayObra) { if (v.obra) datos.proyecto_id = v.obra; else delete datos.proyecto_id; }
     if (Object.keys(v.campos).length) datos.campos = v.campos;
     const op = { fuente: "recomendacion" };
     if (v.motivo) op.motivo = v.motivo;
@@ -4893,6 +5007,9 @@
       wireBnRecordar(cajaRec);
       bnAlCambiarObra(cajaRec, m, rec);
       cajaRec.querySelector("[data-bn-asi]").addEventListener("click", () => bnAsiRec(card, m, rec));
+      wireBnRep(cajaRec, m, (rec.datos || {}).cuenta);
+      const bod = cajaRec.querySelector("[data-bn-bodega]");
+      if (bod) bod.addEventListener("click", () => bnBodega(cajaRec, m, t, bod.dataset.bnBodega));
     }
     // (cuarta vuelta) «¿CUÁL ES?»: cada opción entre las que el banco no sabe elegir; la tocada se enseña entera, con su «Así es»
     const el = bl.querySelector("[data-bn-elige]");
@@ -4945,6 +5062,7 @@
         <div class="ct-acciones"><button type="submit" class="accion" data-bn-cat-asi>Así es</button></div>`;
       if (!s) return;
       wireBnRecordar(campos);
+      wireBnRep(campos, m, s.cuenta);
       const fact = campos.querySelector("[data-bn-fact]"); if (fact) bnCargarFacturas(fact, m, t);
     });
     f.addEventListener("submit", async ev => {
@@ -4952,10 +5070,11 @@
       const s = bnSub(sel.value), caja = resCaja(f, "ct-bn-res");
       const mal = (msg, foco) => { caja.innerHTML = `<p class="ct-aviso bad ct-error">${esc(msg)}</p>`; if (foco) foco.focus(); };
       if (!s) return mal("Elige antes qué es.", sel);
-      const falta = [...f.querySelectorAll("[required]")].find(el => !String(el.value || "").trim());
+      // (C-F30: la obra sola no se pide mientras se reparte entre obras: queda apagada)
+      const falta = [...f.querySelectorAll("[required]")].find(el => !el.disabled && !String(el.value || "").trim());
       if (falta) return mal(falta.dataset.falta || "Falta un dato.", falta);
       const x = bnDatosCat(f, s, m);
-      if (x.error) return mal(x.error);
+      if (x.error) return mal(x.error, x.foco);
       const cm = f.querySelector(".ct-bn-motivo"), ta = f.querySelector("[data-bn-motivo]"), escrito = cm && !cm.hidden && ta ? String(ta.value || "").replace(/\s+/g, " ").trim() : "";
       if (cm && !cm.hidden && escrito.length < 3) return mal("Escríbelo en unas palabras: queda escrito en el libro.", ta);
       // (la línea que la respuesta lleva siempre —de dónde salió el dinero— y, si la puerta frenó, lo que Edgar le contesta)

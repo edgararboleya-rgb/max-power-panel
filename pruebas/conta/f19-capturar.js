@@ -345,6 +345,28 @@ suelta('grupo_ferre', 'grupo|C:ZZ FERRETERIA CENTRAL|gasto|', grupo('C:ZZ FERRET
   if (Number(r.hechos) !== 2 || todas.length !== 2 || iguales.length !== 1 || iguales[0] !== propDe('fe1') || !todas.includes(propDe('ia3')))
     throw new Error('el grupo de la ferretería como herramienta debía registrar los dos y decir que solo la propuesta de fe1 proponía lo mismo: ' + JSON.stringify(r).slice(0, 500));
 }
+// (14-dic, C-F30) REPARTIR ENTRE OBRAS y «MATERIAL EN BODEGA», en la compra de Home Depot que pide su obra (hd3): lo que la base
+// dice de unas partes que suman el cargo y de otras que no (la pantalla se lo pregunta mientras Edgar escribe), lo que registra
+// repartido, y lo que dice y registra a la bodega. La firma de lo registrado lleva detrás las partes o la cuenta de la bodega
+// (pantalla.js la arma igual: f30Firma)
+const f30Firma = d => d.partes ? `|partes:${d.partes.map(x => `${x.proyecto_id}=${x.monto}`).join(',')}` : /^13/.test(String(d.cuenta || '')) ? `|cuenta:${d.cuenta}` : '';
+const F30 = (() => {
+  const hd3 = Math.round(Math.abs(Number(bandeja.find(f => f.movimiento_id === ids.hd3).monto)) * 100);
+  const usd = c => (c / 100).toFixed(2);
+  const partes = [{ proyecto_id: 'casa-perez-k3m9', monto: '300.00' }, { proyecto_id: 'oficina-nch-7xq2', monto: usd(hd3 - 30000) }];
+  const cortas = [{ proyecto_id: 'casa-perez-k3m9', monto: '300.00' }, { proyecto_id: 'oficina-nch-7xq2', monto: usd(hd3 - 40000) }];
+  const [vOk, vNo, vBod] = pedir([
+    { sql: `select fn_bandeja_validar('${ids.hd3}', 'gasto', ${j({ cuenta: '5100', partes })})` },
+    { sql: `select fn_bandeja_validar('${ids.hd3}', 'gasto', ${j({ cuenta: '5100', partes: cortas })})` },
+    { sql: `select fn_bandeja_validar('${ids.hd3}', 'gasto', ${j({ cuenta: '1300' })})` }]).map((r, i) => sano(r, 'C-F30 validar ' + i));
+  if (vOk.ok !== true || !/repartido entre 2 obras/.test(vOk.texto || '') || vNo.ok !== false || !/faltan \$100\.00/.test(vNo.falta || '') || vBod.ok !== true || !/bodega/.test(vBod.texto || ''))
+    throw new Error('C-F30: la base debía validar las partes que suman, decir cuánto falta a las que no, y la bodega: ' + JSON.stringify([vOk, vNo, vBod]).slice(0, 600));
+  const RR = { fuente: 'recomendacion', recordar: true };
+  suelta('repartir_hd3', `hacer|${ids.hd3}|gasto||${f30Firma({ partes })}`, hacer(ids.hd3, 'gasto', { cuenta: '5100', partes }, RR), true, [ids.hd3]);
+  suelta('bodega_hd3', `hacer|${ids.hd3}|gasto||${f30Firma({ cuenta: '1300' })}`, hacer(ids.hd3, 'gasto', { cuenta: '1300' }, RR), true, [ids.hd3]);
+  if (!/repartido entre 2 obras/.test(sueltas.repartir_hd3.resp.texto || '') || !/bodega/.test(sueltas.bodega_hd3.resp.texto || '')) throw new Error('C-F30: lo registrado debía decir el reparto y la bodega');
+  return { partes, cortas, validar: { [JSON.stringify(partes)]: vOk, [JSON.stringify(cortas)]: vNo }, bodega: vBod };
+})();
 // (segunda vuelta) los depósitos NO se deciden por grupo: la base lo rechaza con su regla (MX008), dicho en llano
 const grupoDep = pedir([grupo('P:INTUIT', 'anticipo', { proyecto_id: 'casa-perez-k3m9' }, { movimientos: movsDe('P:INTUIT') })])[0];
 if (!grupoDep || grupoDep.ERROR !== 'MX008') throw new Error('decidir por grupo los depósitos del procesador debía rechazarse con MX008: ' + JSON.stringify(grupoDep));
@@ -912,7 +934,7 @@ const out = {
   que: 'La base simulada de la Bandeja nueva (c17) y de las cuentas en inglés (c18), sacada del banco de pruebas por pruebas/conta/f19-capturar.js: cada respuesta es la que dio la base, como el dueño.',
   capturado: psql('select fn_fecha_miami(now())').trim(), plantilla: PLANTILLA,
   huellas: { 'docs/conta/c17-bandeja.sql': huella('docs/conta/c17-bandeja.sql'), 'docs/conta/c18-fiscal.sql': huella('docs/conta/c18-fiscal.sql'), [SEMILLA]: huella(SEMILLA) },
-  dueno: DUENO, ids, propuesta_ia: propIA, cuentas, proyectos, bandeja, leer, facturas, validar, sueltas, grupo_depositos: grupoDep, guiones, cadena, dimelo, ia_aprobar: iaAprobar, ia_mas: iaMas, mas_viejo: masViejo, partes, fiscal
+  dueno: DUENO, ids, propuesta_ia: propIA, cuentas, proyectos, bandeja, leer, facturas, validar, f30: F30, sueltas, grupo_depositos: grupoDep, guiones, cadena, dimelo, ia_aprobar: iaAprobar, ia_mas: iaMas, mas_viejo: masViejo, partes, fiscal
 };
 const texto = JSON.stringify(out, null, 1);
 const sinIds = texto.replace(/casa-perez-k3m9|oficina-nch-7xq2|taller-ruiz-5b2n/g, '');

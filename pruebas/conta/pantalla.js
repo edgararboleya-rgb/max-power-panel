@@ -3409,7 +3409,7 @@ const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1co
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
 const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null };
 function b19Reset() { B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
-  estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; estado.c17Visita = null; }
+  estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; estado.c17Visita = null; estado.c17Grande = false; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
 const NO_FN = fn => ({ status: 404, error: { code: 'PGRST202', message: `Could not find the function public.${fn} in the schema cache`, details: null, hint: null } });
@@ -3446,9 +3446,22 @@ const b19SinDia = l => {
 const B19_VISITA = ' Obra propuesta: ZZ Casa Roble (ese día hubo una visita a esa obra).';
 const b19Visita = l => { const v = estado.c17Visita, t = v && l.tarjetas && l.tarjetas[v.id];
   return !t || !v.no ? l : { ...l, tarjetas: { ...l.tarjetas, [v.id]: { ...t, obra_no: B19_RAZON } } }; };
+// (14-dic, C-F30) `estado.c17Grande`: la compra de Home Depot que pide su obra (hd3) como la da la base cuando el cargo NO CABE en la
+// obra que se iba a proponer (fn_bandeja_obra_cabe: es más que todo su contrato): sin obra, su porqué con la razón y las salidas, y
+// `grande` con la bodega. Lo que la base contesta así lo comprueba c17-pruebas (de la 104 a la 109); lo que dice de las partes y de
+// la bodega, y lo que registra, está capturado (F19.f30 y sus acciones sueltas)
+const F30 = F19.f30;
+const B19_GRANDE = 'este cargo ($1,320.55) es más que todo el contrato de la obra ZZ Casa Roble ($350.00)';
+const b19Grande = l => { const id = F19.ids.hd3, t = l.tarjetas && l.tarjetas[id];
+  if (!estado.c17Grande || !t || !t.rec) return l;
+  const { proyecto_id, ...datos } = t.rec.datos || {};
+  return { ...l, tarjetas: { ...l.tarjetas, [id]: { ...t, obra_no: B19_GRANDE, rec: { ...t.rec, datos, pide_obra: true, obra_no: B19_GRANDE, grande: { bodega: '1300' },
+    porque: `${t.rec.porque || ''} No te propongo la obra de ese día: ${B19_GRANDE}. Si es material para varias obras, repártelo entre ellas («Repartir entre obras»); si es para tenerlo en la bodega, ponlo como «Material en bodega».`.trim() } } } }; };
 const b19Leer = () => { const l0 = { ...F19.leer, ...(B19.despues ? B19.despues.leer : {}) };
   const l = B19.rastro ? { ...l0, config: { ...l0.config, solo_ultimo: { ...(l0.config.solo_ultimo || {}), cobradas: B19.rastro } } } : l0;
-  return b19Visita(estado.c17SinDia ? b19SinDia(l) : l); };
+  return b19Grande(b19Visita(estado.c17SinDia ? b19SinDia(l) : l)); };
+// (C-F30) lo que distingue lo registrado repartido entre obras, o a la bodega (f19-capturar.js arma la misma firma)
+const f30Firma = d => d.partes ? `|partes:${d.partes.map(x => `${x.proyecto_id}=${x.monto}`).join(',')}` : /^13/.test(String(d.cuenta || '')) ? `|cuenta:${d.cuenta}` : '';
 // (las filas de después: las de la cadena vienen enteras; las de un guion, las del principio que siguen y las que llegaron en él)
 // (B19.extra: un movimiento que LLEGA del banco por otro lado mientras Edgar contesta: lo trae la lectura siguiente)
 // (cuarta vuelta) «nuevas» trae también las filas que un guion CAMBIÓ (con una segunda tarjeta dada de alta, el pago de la tarjeta pasa
@@ -3493,6 +3506,10 @@ function b19Rpc(fn, a) {
       return b19Falta(`${B19.guion}: se capturó la opción ${G[0].resp.opcion} de ese movimiento, con su huella (llegó la ${d.opcion})`);
     return b19PasoG('validar') || b19Falta(`el guion ${B19.guion} ya había pasado por validar`);
   }
+  // (C-F30) las partes de hd3 (las que suman y las que no) y la bodega: lo que dijo la base al capturar
+  if (fn === 'fn_bandeja_validar' && a.p_movimiento === F19.ids.hd3 && a.p_accion === 'gasto' && Array.isArray(d.partes))
+    return F30.validar[JSON.stringify(d.partes)] || { ok: false, falta: 'f19: esas partes no se capturaron' };
+  if (fn === 'fn_bandeja_validar' && a.p_movimiento === F19.ids.hd3 && a.p_accion === 'gasto' && d.cuenta === '1300') return F30.bodega;
   if (fn === 'fn_bandeja_validar') return a.p_movimiento === F19.ids.hd3 && a.p_accion === 'gasto' && d.proyecto_id === 'oficina-nch-7xq2' ? F19.validar : { ok: false, falta: 'f19: sin capturar' };
   if (fn === 'fn_bandeja_solo') {
     // (14-dic, C-F31) «APLICAR A LOS QUE ESPERAN» en la regla de Netflix (su guion): la primera llamada, sin tanda ni «tras»; la base
@@ -3567,7 +3584,8 @@ function b19Rpc(fn, a) {
     // (tercera vuelta) el cobro con comisión que deja confirmada la tarifa del procesador
     if (B19.guion === 'tarifa' && a.p_movimiento === F19.ids.in1 && a.p_accion === 'cobro') return b19PasoG('cobro') || b19Falta('el guion de la tarifa ya había pasado por el cobro');
     // (la firma: lo que distingue una llamada de otra; «m» si lleva un porqué escrito y «v» si además lleva la huella del freno que se leyó)
-    const firma = `hacer|${a.p_movimiento}|${a.p_accion}|${d.proyecto_id || ''}|${op.motivo ? 'm' : ''}${op.visto ? 'v' : ''}`;
+    // (C-F30: y, detrás, las partes de lo repartido entre obras o la cuenta de la bodega)
+    const firma = `hacer|${a.p_movimiento}|${a.p_accion}|${d.proyecto_id || ''}|${op.motivo ? 'm' : ''}${op.visto ? 'v' : ''}${f30Firma(d)}`;
     const s = Object.values(F19.sueltas).find(x => x.firma === firma);
     if (!s) return b19Falta(firma);
     if (s.resp.hecho === true) B19.despues = s.despues;
@@ -5070,6 +5088,70 @@ async function escenaF19(b, errs) {
         `${obras.join(' | ')} · ${res}`);
     }
 
+    // (14-dic, C-F30) UN CARGO QUE NO CABE EN LA OBRA QUE SE IBA A PROPONER (la base de mentira: estado.c17Grande, la compra de Home
+    // Depot hd3 como la da la base cuando es más que todo el contrato de esa obra): su porqué marcado, y las salidas: «Repartir entre
+    // obras» (cada obra con su parte; mientras se escribe, la BASE dice cuánto falta) y «Material en bodega»
+    await reinicio(q, () => { estado.c17Grande = true; });
+    {
+      let c2 = await fila(q, ID.hd3);
+      ok('(14-dic, C-F30) UN CARGO QUE NO CABE EN LA OBRA QUE SE IBA A PROPONER: la tarjeta pide la obra, su porqué sale marcado (no te la propongo, y por qué) y ofrece «Repartir entre obras» y «Material en bodega»',
+        (await c2.locator('[data-bn-grande]').count()) === 1 && (await c2.locator('[data-bn-grande]').textContent()).includes(`No te propongo la obra de ese día: ${B19_GRANDE}.`)
+        && (await c2.locator('[data-bn-rep-abrir]').count()) === 1 && (await c2.locator('[data-bn-bodega="1300"]').count()) === 1 && (await c2.locator('[data-bn-rep]').isHidden())
+        && (await c2.locator('[data-bn-obra]').inputValue()) === '',
+        await plano(q, `.ct-mov[data-id="${ID.hd3}"] [data-bn-caja="rec"]`));
+      await c2.locator('[data-bn-rep-abrir]').click(); await q.waitForTimeout(150);
+      const filas = c2.locator('[data-bn-rep-fila]');
+      ok('…«Repartir entre obras» abre dos renglones (la obra y su parte), con «Otra obra», y esconde la obra sola',
+        (await filas.count()) === 2 && (await c2.locator('.ct-bn-obra').isHidden()) && (await c2.locator('[data-bn-rep-mas]').count()) === 1
+        && (await c2.locator('[data-bn-rep-abrir]').textContent()).trim() === 'Una sola obra' && (await c2.locator('[data-bn-rep-abrir]').getAttribute('aria-expanded')) === 'true');
+      n0 = llamadas.length;
+      await c2.locator('[data-bn-asi]').click(); await q.waitForTimeout(200);
+      ok('…«Así es» sin las partes no llama a nada: «Para repartirlo, pon al menos dos obras, cada una con su parte.»',
+        cuantas(n0, 'fn_bandeja_hacer') === 0 && /Para repartirlo, pon al menos dos obras/.test(await c2.locator('[data-bn-caja="rec"] .ct-bn-res').textContent()));
+      n0 = llamadas.length;
+      await filas.nth(0).locator('[data-bn-rep-obra]').selectOption(F30.cortas[0].proyecto_id); await filas.nth(0).locator('[data-bn-rep-monto]').fill(F30.cortas[0].monto);
+      await filas.nth(1).locator('[data-bn-rep-obra]').selectOption(F30.cortas[1].proyecto_id); await filas.nth(1).locator('[data-bn-rep-monto]').fill(F30.cortas[1].monto);
+      await q.waitForTimeout(800);
+      l = ultima(n0, 'fn_bandeja_validar');
+      const suma = async () => (await c2.locator('[data-bn-rep-suma]').textContent()).trim();
+      ok('…mientras se escribe, la BASE dice lo que falta (fn_bandeja_validar con las partes: el teléfono no suma)',
+        !!l && l.args.p_accion === 'gasto' && l.args.p_datos.cuenta === '5100' && JSON.stringify(l.args.p_datos.partes) === JSON.stringify(F30.cortas)
+        && (await suma()) === F30.validar[JSON.stringify(F30.cortas)].falta && /mal/.test(await c2.locator('[data-bn-rep-suma]').getAttribute('class')), await suma());
+      await filas.nth(1).locator('[data-bn-rep-monto]').fill(F30.partes[1].monto); await q.waitForTimeout(800);
+      ok('…con las partes que suman el cargo, lo que registraría («Es un gasto de «Material» repartido entre 2 obras…»)',
+        (await suma()) === F30.validar[JSON.stringify(F30.partes)].texto && /bien/.test(await c2.locator('[data-bn-rep-suma]').getAttribute('class')), await suma());
+      n0 = llamadas.length;
+      await tocar(q, c2.locator('[data-bn-asi]'));
+      l = ultima(n0, 'fn_bandeja_hacer');
+      ok('…«Así es» manda las partes (sin una obra sola) y queda registrado, repartido',
+        !!l && l.args.p_accion === 'gasto' && l.args.p_datos.cuenta === '5100' && JSON.stringify(l.args.p_datos.partes) === JSON.stringify(F30.partes) && !('proyecto_id' in l.args.p_datos)
+        && l.args.p_opciones.fuente === 'recomendacion' && (await esta(q, 'hd3')) === 0 && /repartido entre 2 obras/.test(await tostada(q)), `${JSON.stringify(l && l.args.p_datos)} · ${await tostada(q)}`);
+      // «MATERIAL EN BODEGA»: la base dice qué registraría y la caja lo enseña con su «Así es» (sin «que entre solo»)
+      await reinicio(q, () => { estado.c17Grande = true; });
+      c2 = await fila(q, ID.hd3);
+      n0 = llamadas.length;
+      await c2.locator('[data-bn-bodega]').click(); await esperarLlamada(q, n0, 'fn_bandeja_validar'); await q.waitForTimeout(250);
+      const alt = c2.locator('[data-bn-alt]');
+      l = ultima(n0, 'fn_bandeja_validar');
+      ok('…«Material en bodega» pregunta a la base qué registraría (un gasto a 1300, sin obra) y lo enseña con su «Así es», sin «que entre solo» y con «Recordarlo» SIN marcar (lo de ese comercio suele ir a una obra)',
+        !!l && l.args.p_datos.cuenta === '1300' && !('proyecto_id' in l.args.p_datos) && (await alt.locator('[data-bn-t]').textContent()).trim() === F30.bodega.texto
+        && (await alt.locator('[data-bn-op-asi]').count()) === 1 && (await alt.locator('[data-bn-solo]').count()) === 0 && (await alt.locator('[data-bn-obra]').count()) === 0
+        && (await alt.locator('[data-bn-recordar]').count()) === 1 && !(await alt.locator('[data-bn-recordar]').isChecked()),
+        await plano(q, `.ct-mov[data-id="${ID.hd3}"] [data-bn-alt]`));
+      n0 = llamadas.length;
+      await tocar(q, alt.locator('[data-bn-op-asi]'));
+      l = ultima(n0, 'fn_bandeja_hacer');
+      ok('…y «Así es» lo registra a la bodega, sin obra (y sin recordarlo)', !!l && l.args.p_accion === 'gasto' && l.args.p_datos.cuenta === '1300' && !l.args.p_datos.proyecto_id && l.args.p_opciones.recordar === false
+        && (await esta(q, 'hd3')) === 0 && /bodega/.test(await tostada(q)), `${JSON.stringify(l && l.args)} · ${await tostada(q)}`);
+      // sin «grande»: un gasto de obra ofrece repartir (no la bodega); un gasto que no va a obra, nada de eso
+      await reinicio(q);
+      c2 = await fila(q, ID.hd3);
+      const enObra = (await c2.locator('[data-bn-rep-abrir]').count()) === 1 && (await c2.locator('[data-bn-bodega]').count()) === 0 && (await c2.locator('[data-bn-grande]').count()) === 0;
+      c2 = await fila(q, ID.ww1);
+      ok('…sin eso, un gasto de obra ofrece «Repartir entre obras» (no la bodega) y uno que no va a una obra (la gasolina), ninguno',
+        enObra && (await c2.locator('[data-bn-rep-abrir]').count()) === 0 && (await c2.locator('[data-bn-bodega]').count()) === 0);
+    }
+
     // -- DECIDIR POR GRUPO: un lote del banco y un comercio --
     await reinicio(q);
     let g = q.locator('[data-bn-grupo="M:interes_tarjeta"]');
@@ -6043,6 +6125,20 @@ async function escenaF19(b, errs) {
     ok('…la tarjeta abierta cabe; «Así es» es un botón de dedo (44 px o más de alto, casi todo el ancho) y la caja de «Dímelo» escribe a 16 px (el iPhone no hace zoom)',
       a.doc <= a.ven + 1 && caja.height >= 44 && caja.width >= tarj.width * 0.7 && ta >= 16, JSON.stringify({ alto: caja.height, ancho: caja.width, tarjeta: tarj.width, letra: ta }));
     await foto(q, 'f19-390-tarjeta');
+    {
+      // (14-dic, C-F30) «REPARTIR ENTRE OBRAS», EN EL TELÉFONO: cada renglón (la obra y su parte) cabe en la tarjeta, de dedo
+      await c.locator('[data-bn-rep-abrir]').tap(); await q.waitForTimeout(150);
+      await c.locator('[data-bn-rep-mas]').tap(); await q.waitForTimeout(150);
+      a = await ancho();
+      const rp = await c.evaluate(card => { const r = e => e.getBoundingClientRect(), cr = r(card);
+        const fs = [...card.querySelectorAll('[data-bn-rep-fila]')].map(f => [...f.querySelectorAll('select, input')].map(e => { const b = r(e); return { izq: Math.round(b.left), der: Math.round(b.right), alto: Math.round(b.height), letra: parseFloat(getComputedStyle(e).fontSize) }; }));
+        return { tarjeta: [Math.round(cr.left), Math.round(cr.right)], fs }; });
+      ok('(14-dic, C-F30) …«Repartir entre obras» en el teléfono: tres renglones (la obra y su parte, una al lado de la otra) caben en la tarjeta, de dedo (44 px o más) y a 16 px',
+        a.doc <= a.ven + 1 && rp.fs.length === 3 && rp.fs.every(f => f.length === 2 && f[0].der <= f[1].izq && f.every(e => e.izq >= rp.tarjeta[0] && e.der <= rp.tarjeta[1] + 1 && e.alto >= 44 && e.letra >= 16)),
+        JSON.stringify(rp));
+      await foto(q, 'f19-390-repartir');
+      await c.locator('[data-bn-rep-abrir]').tap(); await q.waitForTimeout(150);
+    }
     {
       // (tercera vuelta) EL AVISO, EN EL TELÉFONO: los de la Bandeja son largos y traen lo que Edgar necesita leer
       const largo = 'HOME DEPOT: 2 registrados por $334.47 · 2 se quedan (está dicho en el grupo) · recordado. Y este aviso sigue un poco más para medir lo que tarda en irse cuando es largo.';

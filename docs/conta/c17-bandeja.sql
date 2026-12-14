@@ -111,6 +111,38 @@
 --   comprobar con ya_esperaban). No toca ninguna tabla. Ver «APLICAR A LOS
 --   QUE ESPERAN», en la sección 12. En producción, el arreglo
 --   docs/conta/arreglos/2026-12-14-aplicar-esperan.sql.
+-- 14-dic-2026 (C-F30, marca 2026121403): UN CARGO DE MILES NO VA A UNA OBRA
+--   CHICA, Y UN PAGO SE PUEDE REPARTIR ENTRE OBRAS. En producción, a dos
+--   cargos de miles de un proveedor de material la tarjeta les proponía la
+--   obra de ese día, una visita de servicio cuyo contrato es de unos
+--   cientos. Ahora:
+--   · EL TOPE DE SENSATEZ (fn_bandeja_obra_cabe, con fn_bandeja_obra_topes):
+--     la obra que se iba a proponer (la del día de la cuadrilla, la de la
+--     visita que vio c6 o la que traía firme la IA de antes) no se propone
+--     si el cargo no cabe en ella: si es más que todo su contrato, o si con
+--     él lo gastado en esa obra pasaría de su contrato; sin contrato, con su
+--     presupuesto de material (más que todo él, o el material pasaría del
+--     doble). Sin esos datos en la ficha, no hay tope. La tarjeta lo dice en
+--     llano («No te propongo la obra de ese día: este cargo (…) es más que
+--     todo el contrato de la obra …») y ofrece las salidas: repartirlo entre
+--     obras, «Material en bodega» y, si el proveedor tiene recibos a su
+--     cuenta sin pagar, el pago de su cuenta (grande). El grupo («la del
+--     día de cada uno») lo deja esperando, y al «Dímelo» no le llega esa obra.
+--   · REPARTIR ENTRE OBRAS: «gasto» con {cuenta, partes: [{proyecto_id,
+--     monto}]}, de dos a doce obras distintas que suman el cargo al centavo.
+--     La puerta de c6 (fn_banco_clasificar) ya registra varias líneas, cada
+--     una con su obra: un asiento, y Deshacer lo deshace entero. No se
+--     decide por grupo, no se recuerda la parte de cada obra (solo la
+--     cuenta) y nunca entra solo.
+--   · «MATERIAL EN BODEGA» (1300, si está en el plan): una categoría más de
+--     Costo de obra, para lo que se compra sin obra todavía. Es un activo:
+--     no entra solo. Pasarlo después a una obra no se hace desde aquí (lo
+--     dice el texto).
+--   · LO QUE YA ESTÁ EN EL LIBRO POR SUS RECIBOS: si c6 dice que ese
+--     proveedor tiene recibos subidos a su cuenta sin pagar, la tarjeta de
+--     un gasto lo avisa (registrarlo como material lo pondría dos veces) y
+--     dónde está su pago. Ver «C-F30», en la sección 7. En producción, el
+--     arreglo docs/conta/arreglos/2026-12-14-tope-obra.sql.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -233,8 +265,11 @@
 --   gasto         un gasto o un costo (o, en un cargo, la compra de un
 --                 equipo), con su obra si la cuenta la pide
 --                 (fn_banco_clasificar). En un depósito es la devolución de
---                 una compra.
---   personal      un cargo personal pagado desde la empresa: retiro del
+--                 una compra. (C-F30) En un cargo, también REPARTIDO ENTRE
+--                 OBRAS (partes: dos o más obras, cada una con su parte,
+--                 que suman el cargo al centavo: una línea por obra), y el
+--                 material que se queda EN LA BODEGA (13xx), sin obra.
+--   personal     un cargo personal pagado desde la empresa: retiro del
 --                 accionista, 3200 (fn_banco_clasificar, con la línea de
 --                 esta capa, después del ensayo). En un depósito es la
 --                 devolución de algo suyo (baja lo retirado), con su línea
@@ -315,6 +350,8 @@
 --     cuadrilla reportó horas en UNA sola obra: se PROPONE esa obra. (C-F29)
 --     Solo si ese cargo puede llevarla: no la cuota de un préstamo, lo que se
 --     repite cada mes por el mismo monto, lo personal ni un gasto general.
+--     (C-F30) Y solo si cabe en esa obra: no un cargo que es más que todo
+--     su contrato (o con el que lo gastado pasaría de él).
 --   · El recibo subido a una obra sigue casando su cargo con esa obra por c6
 --     («primero casar»). Y si el recibo llega DESPUÉS de registrar el cargo
 --     aquí, la Bandeja lo enseña arriba con «Es su recibo: cámbialo» (el
@@ -492,7 +529,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026121402::bigint $$;
+as $$ select 2026121403::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -1362,6 +1399,8 @@ as $$
     (105, 'costo',    'Costo de obra',     'gasto',   'equipo',        'Equipo y renta',                        'gasto',        '5300', null),
     (106, 'costo',    'Costo de obra',     'gasto',   'consumibles',   'Consumibles',                           'gasto',        '5500', null),
     (107, 'costo',    'Costo de obra',     'gasto',   'flete',         'Flete',                                 'gasto',        '5600', null),
+    -- (14-dic, C-F30) lo que se compra sin obra todavía (para varias, o para tenerlo): un activo, no un gasto del mes
+    (108, 'costo',    'Costo de obra',     'gasto',   'bodega',        'Material en bodega',                    'gasto',        '1300', null),
     (201, 'general',  'Gastos generales',  'gasto',   'camioneta',     'Camioneta y gasolina',                  'gasto',        '6300', null),
     (202, 'general',  'Gastos generales',  'gasto',   'peajes',        'Peajes',                                'gasto',        '6300', null),
     (203, 'general',  'Gastos generales',  'gasto',   'seguros',       'Seguros',                               'gasto',        '6200', null),
@@ -1439,6 +1478,7 @@ begin
          when '5300' then 'Equipo y renta'
          when '5500' then 'Consumibles'
          when '5600' then 'Flete'
+         when '1300' then 'Material en bodega'
          when '6300' then 'Camioneta y gasolina'
          when '6200' then 'Seguros'
          when '6120' then 'Teléfono e internet'
@@ -2836,6 +2876,183 @@ revoke execute on function public.fn_bandeja_obra_dia_mes(jsonb) from public, an
 grant  execute on function public.fn_bandeja_obra_dia_mes(jsonb) to authenticated;
 comment on function public.fn_bandeja_obra_dia_mes(jsonb) is 'c17: de muchos cargos a la vez ({movimiento: clave de su contraparte}), si cada uno se repite cada mes por el mismo monto al centavo en la misma cuenta (dos meses o más en el paso, o uno solo sin otros cargos de esa contraparte por otro monto en esas semanas; ninguno fuera del paso; lo ignorado de antes del corte cuenta): {movimiento: true o false}. El paso 3 de fn_bandeja_obra_dia_no, que leer la Bandeja mira una vez para todas sus tarjetas. Solo lee.';
 
+-- (14-dic, C-F30) ¿CABE ESTE CARGO EN ESA OBRA? EL TOPE DE SENSATEZ.
+-- En producción, a dos cargos de miles de un proveedor de material (unos
+-- 8,100 y unos 4,000) la tarjeta les proponía la obra de ese día: una
+-- visita de servicio cuyo contrato es de unos cientos. La obra de ese día
+-- (o la de la visita, o la que la IA de antes trae firme) es una pista
+-- para una compra que cabe en esa obra; un cargo mucho mayor que lo que la
+-- obra puede llevar es material para varias obras, para la bodega, o el
+-- pago de la cuenta del proveedor. Lo que cada obra puede llevar sale de su
+-- ficha y del libro (fn_bandeja_obra_topes):
+--   · el contrato (finanzas_proyecto.contrato, el mismo precio que usan el
+--     WIP de c12 y el costo por obra de c10) y lo gastado en ella (sus
+--     líneas de costo en el libro, con obra: lo que ya se registró, con sus
+--     reversos);
+--   · sin contrato, el presupuesto de material de la ficha
+--     (finanzas_proyecto.presupuesto_materiales) y el material ya registrado
+--     en ella (51xx).
+-- NO CABE (fn_bandeja_obra_cabe devuelve el porqué, en llano, detrás de «No
+-- te propongo la obra de ese día: …»):
+--   · con contrato: si el cargo es más que todo el contrato, o si con él lo
+--     gastado en esa obra pasaría del contrato (la obra costaría más de lo
+--     que se cobra por ella);
+--   · sin contrato y con presupuesto de material (si lo que se registra es
+--     material, o no se sabe qué): si el cargo es más que todo ese
+--     presupuesto, o si con él el material de la obra pasaría del doble de lo
+--     presupuestado (un presupuesto es una estimación: pasarse un poco es
+--     normal, el doble no).
+-- Sin contrato ni presupuesto en la ficha no hay con qué comparar: cabe (se
+-- propone como siempre). Es solo para PROPONER: Edgar puede elegir esa obra
+-- igual (su respuesta no se frena por esto).
+-- p_topes: lo que fn_bandeja_obra_topes ya leyó ({obra: {…}}: leer la
+-- Bandeja lo lee una vez para todas las obras de ese día); sin él, se lee
+-- aquí. Solo lee.
+create or replace function public.fn_bandeja_obra_topes(p_ids text[]) returns jsonb
+language plpgsql stable
+set search_path = public, pg_temp
+as $$
+declare
+  r jsonb;
+begin
+  if coalesce(cardinality(p_ids), 0) = 0 then
+    return '{}'::jsonb;
+  end if;
+  -- (lo gastado: las líneas de costo con esa obra, por su índice de obra; el contrato y el presupuesto, de la ficha de la app,
+  -- si está en esta base)
+  with o as (select p.id, p.nombre from proyectos p where p.id = any (p_ids)),
+       g as (select l.proyecto_id, sum(l.monto) as costo, sum(l.monto) filter (where l.cuenta like '51%') as material
+               from asiento_lineas l
+               join cuentas k on k.codigo = l.cuenta and k.tipo = 'costo'
+              where l.proyecto_id = any (p_ids)
+              group by l.proyecto_id)
+  select coalesce(jsonb_object_agg(o.id, jsonb_build_object('nombre', o.nombre, 'gastado', round(coalesce(g.costo, 0), 2),
+                                                            'gastado_material', round(coalesce(g.material, 0), 2))), '{}'::jsonb)
+    into r
+    from o left join g on g.proyecto_id = o.id;
+  if to_regclass('public.finanzas_proyecto') is not null then
+    select r || coalesce(jsonb_object_agg(f.proyecto_id, (r->f.proyecto_id) || jsonb_strip_nulls(jsonb_build_object(
+                  'contrato', case when f.contrato > 0 then round(f.contrato, 2) end,
+                  'material', case when f.presupuesto_materiales > 0 then round(f.presupuesto_materiales, 2) end))), '{}'::jsonb)
+      into r
+      from finanzas_proyecto f
+     where f.proyecto_id = any (p_ids) and r ? f.proyecto_id;
+  end if;
+  return r;
+end $$;
+revoke execute on function public.fn_bandeja_obra_topes(text[]) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_obra_topes(text[]) to authenticated;
+comment on function public.fn_bandeja_obra_topes(text[]) is 'c17: lo que cada obra puede llevar, para el tope de sensatez de la obra propuesta (C-F30): {obra: {nombre, contrato (el de su ficha), material (su presupuesto de material), gastado (sus líneas de costo en el libro), gastado_material (51xx)}}. Solo lee.';
+
+create or replace function public.fn_bandeja_obra_cabe(p_proyecto text, p_monto numeric, p_cuenta text default null, p_topes jsonb default null)
+returns text
+language plpgsql stable
+set search_path = public, pg_temp
+as $$
+declare
+  t    jsonb;
+  v_m  numeric := abs(coalesce(p_monto, 0));
+  v_c  numeric;
+  v_p  numeric;
+  v_g  numeric;
+  v_gm numeric;
+  v_n  text;
+begin
+  if p_proyecto is null or v_m = 0 then
+    return null;
+  end if;
+  t := case when jsonb_typeof(p_topes) = 'object' and p_topes ? p_proyecto then p_topes->p_proyecto
+            else fn_bandeja_obra_topes(array[p_proyecto])->p_proyecto end;
+  if t is null then
+    return null;   -- (esa obra no está en Proyectos: lo dirá la validación)
+  end if;
+  v_n := t->>'nombre';
+  v_c := fn_bandeja_num(t->>'contrato');
+  v_p := fn_bandeja_num(t->>'material');
+  v_g := coalesce(fn_bandeja_num(t->>'gastado'), 0);
+  v_gm := coalesce(fn_bandeja_num(t->>'gastado_material'), 0);
+  if v_c is not null then
+    if v_m > v_c then
+      return format('este cargo (%s) es más que todo el contrato de la obra %s (%s)', fn_bandeja_usd(v_m), v_n, fn_bandeja_usd(v_c));
+    elsif v_g + v_m > v_c then
+      return format('con este cargo (%s), lo gastado en la obra %s llegaría a %s, más que todo su contrato (%s)', fn_bandeja_usd(v_m), v_n,
+                    fn_bandeja_usd(v_g + v_m), fn_bandeja_usd(v_c));
+    end if;
+  elsif v_p is not null and (p_cuenta is null or p_cuenta like '51%') then
+    if v_m > v_p then
+      return format('este cargo (%s) es más que todo el material presupuestado para la obra %s (%s)', fn_bandeja_usd(v_m), v_n,
+                    fn_bandeja_usd(v_p));
+    elsif v_gm + v_m > 2 * v_p then
+      return format('con este cargo (%s), el material de la obra %s llegaría a %s, más del doble de lo presupuestado (%s)', fn_bandeja_usd(v_m),
+                    v_n, fn_bandeja_usd(v_gm + v_m), fn_bandeja_usd(v_p));
+    end if;
+  end if;
+  return null;
+end $$;
+revoke execute on function public.fn_bandeja_obra_cabe(text, numeric, text, jsonb) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_obra_cabe(text, numeric, text, jsonb) to authenticated;
+comment on function public.fn_bandeja_obra_cabe(text, numeric, text, jsonb) is 'c17: el tope de sensatez de la obra que se iba a proponer en un cargo (C-F30): nulo si cabe (o si su ficha no tiene contrato ni presupuesto de material con que comparar); si no, el porqué en llano (es más que todo su contrato, o con él lo gastado pasaría de su contrato; sin contrato, lo mismo con su presupuesto de material y el doble). p_topes: lo ya leído por fn_bandeja_obra_topes. Solo lee.';
+
+-- (14-dic, C-F30) LO QUE YA ESTÁ EN EL LIBRO POR SUS RECIBOS: si c6 propone
+-- para un cargo el pago de la cuenta de un proveedor (fn_banco_pagar_proveedor:
+-- ese proveedor tiene recibos subidos a su cuenta, con su material ya en el
+-- libro, sin pagar), a quién y cuánto se le debe (lo que c6 guardó con la
+-- opción). Con varios, el que más se le debe. Nada si no hay.
+create or replace function public.fn_bandeja_cuenta_prov(p_opciones jsonb)
+returns table (nombre text, debe numeric)
+language sql stable
+set search_path = public, pg_temp
+as $$
+  select coalesce((select pv.nombre from proveedores pv where pv.id::text = o->>'proveedor'),
+                  nullif(regexp_replace(coalesce(o->>'texto', ''), '^(Pago a|Abono a) ([^(]+?)( \(.*)?$', '\2'), '')),
+         (select coalesce(sum(fn_bandeja_num(i->>'saldo')), 0)
+            from jsonb_array_elements(case when jsonb_typeof(o->'partidas_abiertas') = 'array' then o->'partidas_abiertas' else '[]'::jsonb end) i)
+    from jsonb_array_elements(case when jsonb_typeof(p_opciones) = 'array' then p_opciones else '[]'::jsonb end) o
+   where o->>'llamar' = 'fn_banco_pagar_proveedor'
+     -- (solo si de verdad se le debe algo: c6 nombra también al proveedor que no tiene nada abierto)
+     and (select coalesce(sum(fn_bandeja_num(i->>'saldo')), 0)
+            from jsonb_array_elements(case when jsonb_typeof(o->'partidas_abiertas') = 'array' then o->'partidas_abiertas' else '[]'::jsonb end) i) > 0
+   order by 2 desc
+   limit 1
+$$;
+revoke execute on function public.fn_bandeja_cuenta_prov(jsonb) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_cuenta_prov(jsonb) to authenticated;
+comment on function public.fn_bandeja_cuenta_prov(jsonb) is 'c17: de las opciones de c6 de un cargo, el proveedor con recibos a su cuenta sin pagar (la opción de pagarle) y cuánto se le debe; con varios, el que más (C-F30). Solo lee.';
+
+-- (14-dic, C-F30) LAS SALIDAS de un cargo que no cabe en la obra que se iba a
+-- proponer, en llano: repartirlo entre las obras, «Material en bodega» (si
+-- esa categoría está en esta base) y, si c6 dice que ese proveedor tiene
+-- recibos subidos a su cuenta sin pagar (una opción de pagarle), su pago.
+-- Devuelve {texto, bodega (la cuenta), proveedor (su nombre), debe}.
+create or replace function public.fn_bandeja_grande(p_movimiento uuid) returns jsonb
+language plpgsql stable
+set search_path = public, pg_temp
+as $$
+declare
+  m      movimientos_banco;
+  v_bod  text;
+  v_prov text;
+  v_debe numeric;
+begin
+  select * into m from movimientos_banco where id = p_movimiento;
+  select c.cuenta into v_bod
+    from fn_bandeja_cat() c join cuentas k on k.codigo = c.cuenta
+   where c.clave = 'bodega' and k.imputable and coalesce((to_jsonb(k)->>'activa')::boolean, true);
+  select x.nombre, x.debe into v_prov, v_debe from fn_bandeja_cuenta_prov(m.propuesta->'opciones') x;
+  return jsonb_strip_nulls(jsonb_build_object(
+    'bodega', v_bod, 'proveedor', v_prov, 'debe', v_debe,
+    'texto', concat_ws(' ',
+               'Si es material para varias obras, repártelo entre ellas («Repartir entre obras»)'
+               || case when v_bod is not null then '; si es para tenerlo en la bodega, ponlo como «Material en bodega».' else '.' end,
+               case when v_prov is not null
+                    then format('Y si con él pagaste recibos de %s que ya subiste a su cuenta (le debes %s), es el pago de su cuenta: está en '
+                                '«Lo que dice el banco».', v_prov, fn_bandeja_usd(v_debe)) end)));
+end $$;
+revoke execute on function public.fn_bandeja_grande(uuid) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_grande(uuid) to authenticated;
+comment on function public.fn_bandeja_grande(uuid) is 'c17: las salidas de un cargo que no cabe en la obra que se iba a proponer (C-F30): {texto en llano, bodega (la cuenta de «Material en bodega», si está), proveedor y debe (si c6 dice que ese proveedor tiene recibos a su cuenta sin pagar)}. Solo lee.';
+
+
 
 -- ---------------------------------------------------------------------
 -- 8. VALIDAR una acción de la LISTA CERRADA para un movimiento: lo que
@@ -3137,9 +3354,61 @@ begin
         v_falta := 'Falta decir qué tipo de gasto es.';
       elsif k.codigo in ('3200', '1130') or not exists (select 1 from v_contador_cuentas c2 where c2.codigo = k.codigo)
             -- (un gasto es un costo o un gasto; en un cargo, también la compra de un equipo —15xx—. Una deuda, el patrimonio o lo
-            -- que se debe de nómina tienen su propia respuesta, no «gasto»)
-            or not (k.tipo in ('costo', 'gasto', 'otro_gasto') or (m.monto < 0 and k.tipo = 'activo' and k.codigo like '15%')) then
+            -- que se debe de nómina tienen su propia respuesta, no «gasto». C-F30: y el material en bodega —13xx—, que se compra o
+            -- se devuelve)
+            or not (k.tipo in ('costo', 'gasto', 'otro_gasto') or (m.monto < 0 and k.tipo = 'activo' and k.codigo like '15%')
+                    or (k.tipo = 'activo' and k.codigo like '13%')) then
         v_falta := format('«%s» no se puede usar desde la Bandeja como un gasto.', k.nombre);
+      elsif d ? 'partes' then
+        -- (14-dic, C-F30) REPARTIR ENTRE OBRAS: un cargo que paga material de varias obras (la tarjeta con la que se pagan varias
+        -- facturas de un proveedor). Cada parte, su obra y su monto; de dos a doce obras distintas, y suman el cargo al centavo. La
+        -- puerta de c6 ya registra varias líneas, cada una con su obra (fn_banco_clasificar): un asiento, que se deshace entero
+        o := jsonb_build_object('cuenta', k.codigo);
+        if m.monto >= 0 then
+          v_falta := 'Repartir entre obras es para un cargo (dinero que salió).';
+        elsif k.regla_obra not in ('obligatoria', 'opcional') then
+          v_falta := format('«%s» no va a una obra: no se reparte entre obras.', fn_bandeja_cuenta_llana(k.codigo));
+        elsif jsonb_typeof(d->'partes') is distinct from 'array' or jsonb_array_length(d->'partes') < 2 then
+          v_falta := 'Para repartirlo, di al menos dos obras, cada una con su parte.';
+        elsif jsonb_array_length(d->'partes') > 12 then
+          v_falta := 'Como mucho doce obras en un mismo cargo.';
+        else
+          for x in select value from jsonb_array_elements(d->'partes') loop
+            exit when v_falta is not null;
+            v_id := case when jsonb_typeof(x) = 'object' then nullif(btrim(coalesce(x->>'proyecto_id', '')), '') end;
+            v_int := fn_bandeja_monto_escrito(case when jsonb_typeof(x) = 'object' then x->>'monto' end);
+            v_m := case when v_int is distinct from 'coma' and v_int is distinct from 'espacio' then fn_bandeja_num(v_int) end;
+            v_obra := null;
+            select p.nombre, p.estado into v_obra, v_est from proyectos p where p.id = v_id;
+            if v_id is null then
+              v_falta := 'Falta la obra de una de las partes.';
+            elsif v_obra is null then
+              v_falta := 'Una de las obras no existe en Proyectos.';
+            elsif v_int = 'coma' then
+              v_falta := 'Escribe los centavos con punto, como 61.37.';
+            elsif v_m is null or v_m <= 0 or v_int ~ '\.[0-9]{3,}$' then
+              v_falta := format('Falta cuánto va a la obra %s: un monto mayor que cero, como 123.45.', v_obra);
+            elsif exists (select 1 from jsonb_array_elements(v_apps) y where y->>'proyecto_id' = v_id) then
+              v_falta := format('La obra %s está dos veces: junta sus montos en una sola parte.', v_obra);
+            else
+              v_apps := v_apps || jsonb_build_object('proyecto_id', v_id, 'monto', to_char(v_m, 'FM999999999990.00'));
+              v_suma := v_suma + v_m;
+              v_txt := v_txt || format('%s%s %s', v_obra, case when v_est = any (c_activa) then '' else ' (que ya no está en marcha)' end,
+                                       fn_bandeja_usd(v_m));
+            end if;
+          end loop;
+          if v_falta is null and v_suma <> abs(m.monto) then
+            v_falta := format('Las partes suman %s y el cargo es de %s: tienen que sumar lo mismo, al centavo (%s %s).', fn_bandeja_usd(v_suma),
+                              v_usd, case when v_suma < abs(m.monto) then 'faltan' else 'sobran' end, fn_bandeja_usd(abs(abs(m.monto) - v_suma)));
+          end if;
+          if v_falta is null then
+            o := o || jsonb_build_object('partes', v_apps);
+          end if;
+        end if;
+        v_texto := format('Es un gasto de «%s» repartido entre %s obras: %s (en total, %s).', fn_bandeja_cuenta_llana(k.codigo),
+                          coalesce(nullif(jsonb_array_length(v_apps), 0), jsonb_array_length(case when jsonb_typeof(d->'partes') = 'array'
+                                                                                                  then d->'partes' else '[]'::jsonb end)),
+                          coalesce(nullif(array_to_string(v_txt, ', '), ''), '…'), v_usd);
       else
         o := jsonb_build_object('cuenta', k.codigo);
         v_id := nullif(btrim(coalesce(d->>'proyecto_id', '')), '');
@@ -3156,7 +3425,16 @@ begin
           v_falta := format('Falta decir de qué obra es: «%s» va siempre a una obra.', fn_bandeja_cuenta_llana(k.codigo));
           v_pide := true;
         end if;
-        v_texto := case when m.monto < 0 and k.tipo = 'activo'
+        v_texto := case when k.tipo = 'activo' and k.codigo like '13%'
+                        -- (14-dic, C-F30) EL MATERIAL EN BODEGA: lo que se compra sin obra todavía. Queda en la bodega (un activo), no en
+                        -- el costo de una obra; pasarlo a una obra cuando se use no se hace desde la Bandeja
+                        then case when m.monto < 0
+                                  then format('Es material que se queda en la bodega («%s»): %s. No va todavía al costo de ninguna obra; cuando lo '
+                                              'uses en una, pídele a quien te lleva la app que lo pase a esa obra.',
+                                              fn_bandeja_cuenta_llana(k.codigo), v_usd)
+                                  else format('Es la devolución de material de la bodega («%s»): entran %s y baja lo que hay en la bodega.',
+                                              fn_bandeja_cuenta_llana(k.codigo), v_usd) end
+                        when m.monto < 0 and k.tipo = 'activo'
                         -- (cuarta vuelta: una compra que va al activo fijo —15xx— no es «un gasto de Vehículos»)
                         then format('Es la compra de un equipo que se queda en la empresa («%s»): %s. No es un gasto del mes.',
                                     fn_bandeja_cuenta_llana(k.codigo), v_usd)
@@ -3609,8 +3887,9 @@ begin
   end case;
   -- «que entre solo»: solo un comercio, y solo lo que NO lleva obra (un gasto general, o algo personal). Un costo de obra se
   -- PROPONE cada vez con la obra del día: qué obra fue no lo sabe una regla, y de esas compras suele llegar el recibo
+  -- (14-dic, C-F30) ni el material a la bodega (13xx): es material de obras, que se decide cada vez
   v_solo := coalesce(p_solo, false) and c->>'clase' = 'comercio'
-            and (p_accion = 'personal' or (p_accion = 'gasto' and not (t ? 'obra')));
+            and (p_accion = 'personal' or (p_accion = 'gasto' and not (t ? 'obra') and coalesce(t->>'cuenta', '') not like '13%'));
   perform set_config('mx_bandeja.escribe', 'bandeja_memoria', true);
   insert into bandeja_memoria as bm (clave, nombre, clase, accion, datos, texto, solo, activa, origen, creada_por, sugerida, privado, solo_desde)
   values (c->>'clave', c->>'nombre', c->>'clase', p_accion, t, v_txt, v_solo, true,
@@ -3636,6 +3915,7 @@ begin
     'clave', r.clave, 'nombre', r.nombre, 'texto', r.texto, 'solo', r.solo,
     'solo_no', case when coalesce(p_solo, false) and not r.solo
                     then case when t ? 'obra' then 'Lo que va a una obra no entra solo: te lo propongo cada vez con la obra del día.'
+                              when coalesce(t->>'cuenta', '') like '13%' then 'El material a la bodega no entra solo: te lo pregunto cada vez.'
                               else 'Solo los cargos de un comercio (un gasto general o algo personal) pueden entrar solos.' end end));
 end $$;
 revoke execute on function public.fn_bandeja_recordar(uuid, text, jsonb, boolean, text) from public, anon, service_role;
@@ -3803,6 +4083,12 @@ begin
   select * into m from movimientos_banco where id = p_movimiento;
   case p_accion
     when 'gasto' then
+      -- (14-dic, C-F30) REPARTIDO ENTRE OBRAS: una línea por obra, con su parte (ya validadas: suman el cargo al centavo)
+      if jsonb_typeof(d->'partes') = 'array' then
+        return fn_banco_clasificar(m.id, (select jsonb_agg(jsonb_build_object('cuenta', d->>'cuenta', 'proyecto_id', t.a->>'proyecto_id',
+                                                                              'monto', t.a->>'monto') order by t.n)
+                                            from jsonb_array_elements(d->'partes') with ordinality as t(a, n)), p_motivo);
+      end if;
       return fn_banco_clasificar(m.id, jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
                'cuenta', d->>'cuenta', 'proyecto_id', d->>'proyecto_id'))), p_motivo);
     when 'personal' then
@@ -4447,6 +4733,8 @@ begin
     select * into mem from bandeja_memoria bm where bm.clave = c->>'clave' and bm.activa and bm.solo and bm.accion = p_accion;
     if not (m.monto < 0 and c->>'clase' = 'comercio' and p_accion in ('gasto', 'personal') and v_libre and v_c6 = 'sin_ticket'
             and m.posible_duplicado_de is null and not (d ? 'proyecto_id')
+            -- (14-dic, C-F30) ni lo repartido entre obras, ni el material a la bodega: son de obras, se deciden cada vez
+            and not (d ? 'partes') and coalesce(d->>'cuenta', '') not like '13%'
             -- (cuarta vuelta) ni lo que sale hacia un prestamista (la cuota de un préstamo), ni lo que ya esperaba en la Bandeja
             -- cuando se puso la regla («que lo SIGUIENTE entre solo»; C-F31: salvo con el toque de Edgar)
             and fn_bandeja_prestamista(m.desc_norm) is null
@@ -5379,6 +5667,12 @@ declare
   v_cf    date;
   v_cm    numeric;
   v_obno  text;
+  v_cabe  text;
+  v_cabia boolean := false;
+  v_caia  text;
+  v_gran  jsonb;
+  v_pnom  text;
+  v_pdebe numeric;
   c_tr    constant text[] := array['transferencia_otro_lado', 'cobro_que_lo_nombra', 'otro_lado_clasificado'];
 begin
   perform fn_bandeja_exigir_dueno();
@@ -5668,6 +5962,13 @@ begin
           v_firme := v_oia is not null and coalesce((q.propuesta->'flags'->>'obra_fuerte')::boolean, false)
                      and (select k.regla_obra from cuentas k where k.codigo = v_cta) in ('obligatoria', 'opcional')
                      and exists (select 1 from proyectos pj where pj.id = v_oia and pj.estado in ('aprobado', 'ejecucion', 'pausa'));
+          -- (14-dic, C-F30) ni la obra firme de la IA de antes si el cargo no cabe en ella (el tope de sensatez): se pide, y se dice por qué
+          if v_firme and m.monto < 0 then
+            v_caia := fn_bandeja_obra_cabe(v_oia, m.monto, v_cta, p_ctx->'topes');
+            if v_caia is not null then
+              v_firme := false;
+            end if;
+          end if;
           v_dat := jsonb_strip_nulls(jsonb_build_object('cuenta', v_cta, 'proyecto_id', case when v_firme then v_oia end));
         end if;
         v_por := case q.fuente when 'regla' then 'Por una regla que la app ya aprendió de ti.'
@@ -5726,9 +6027,32 @@ begin
         ob := null;
       end if;
     end if;
+    -- (14-dic, C-F30) Y SOLO SI EL CARGO CABE EN ESA OBRA (el tope de sensatez: fn_bandeja_obra_cabe): un cargo de miles no va a una
+    -- visita de servicio de unos cientos. Entonces la obra se pide, el porqué lo dice y la tarjeta ofrece las salidas (grande)
+    if ob is not null then
+      v_cabe := fn_bandeja_obra_cabe(ob->>'proyecto_id', m.monto, v_dat->>'cuenta', p_ctx->'topes');
+      if v_cabe is not null then
+        ob := null;
+      end if;
+    end if;
     if ob is not null then
       v_dat := v_dat || jsonb_build_object('proyecto_id', ob->>'proyecto_id');
     end if;
+  end if;
+  -- (la obra firme de la IA de antes que no cabía, si no se propone otra en su lugar)
+  if v_cabe is null and ob is null and v_caia is not null then
+    v_cabe := v_caia;
+    v_cabia := true;
+  end if;
+  if v_cabe is not null then
+    v_obno := v_cabe;
+    v_gran := fn_bandeja_grande(m.id);
+  end if;
+  -- (14-dic, C-F30) LO QUE YA ESTÁ EN EL LIBRO POR SUS RECIBOS: si c6 dice que ese proveedor tiene recibos subidos a su cuenta sin
+  -- pagar (una opción de pagarle), un gasto lo avisa: si este cargo paga alguno, como gasto ese material quedaría dos veces
+  if m.monto < 0 and v_acc in ('gasto', 'contratista') and v_gran is null
+     and exists (select 1 from jsonb_array_elements(ops) o where o->>'llamar' = 'fn_banco_pagar_proveedor') then
+    select x.nombre, x.debe into v_pnom, v_pdebe from fn_bandeja_cuenta_prov(ops) x;
   end if;
   v := fn_bandeja_validar(m.id, v_acc, v_dat);
   if not coalesce((v->>'ok')::boolean, false) and not coalesce((v->>'pide_obra')::boolean, false) then
@@ -5773,13 +6097,23 @@ begin
   return jsonb_strip_nulls(jsonb_build_object(
     'accion', v_acc, 'datos', case when (v->>'ok')::boolean then v->'datos' else v_dat end, 'texto', v->>'texto',
     'porque', nullif(concat_ws(' ', v_por, case when ob is not null then 'La obra: ' || (ob->>'por') || '.'
-                                                when v_obno is not null then 'No te propongo la obra de ese día: ' || v_obno || '.' end), ''),
+                                                when v_obno is not null and v_cabia then 'No te propongo la obra que proponía la IA: ' || v_obno || '.'
+                                                when v_obno is not null then 'No te propongo la obra de ese día: ' || v_obno || '.' end,
+                                 v_gran->>'texto',
+                                 case when v_pnom is not null
+                                      then format('Ojo: %s tiene recibos a su cuenta sin pagar (le debes %s). Si este cargo paga alguno, es el '
+                                                  'pago de su cuenta, en «Lo que dice el banco»: como gasto, ese material quedaría dos veces.',
+                                                  v_pnom, fn_bandeja_usd(v_pdebe)) end), ''),
     -- (la obra floja de una propuesta de c8, sin otra que poner en su lugar: hay que elegirla)
     'fuente', v_fte, 'pide_obra', case when v_oia is not null and not v_firme and not (v_dat ? 'proyecto_id') then to_jsonb(true)
                                        else v->'pide_obra' end,
     -- (14-dic, C-F29) por qué no se propuso la obra de ese día, habiéndola: la tarjeta no la enseña, y en su grupo «la del día de
     -- cada uno» la deja (se queda y pide su obra)
     'obra_no', v_obno,
+    -- (14-dic, C-F30) el cargo no cabe en la obra que se iba a proponer: las salidas que la tarjeta ofrece (repartir entre obras, la
+    -- bodega, el pago de la cuenta del proveedor); y el proveedor con recibos a su cuenta sin pagar, en un gasto que no es «grande»
+    'grande', case when v_gran is not null then v_gran - 'texto' end,
+    'proveedor', case when v_pnom is not null then jsonb_build_object('nombre', v_pnom, 'debe', v_pdebe) end,
     'propuesta_ia', v_ia,
     'pide_motivo', case when v_acc in ('aporte', 'otro_ingreso') or (v_acc = 'personal' and m.monto > 0)
                              or (v_acc = 'banco' and v->'datos'->'pide' ?| array['p_motivo', 'p_notas', 'p_partidas.motivo']) then true end,
@@ -5811,7 +6145,9 @@ comment on function public.fn_bandeja_recomendar(uuid, jsonb) is 'c17: LA recome
 -- (la de una llamada anterior que cortó por reloj), ms (el reloj: 3 s de
 -- fábrica, muy por debajo del corte de la API)}. Sin obra en los datos,
 -- cada gasto de obra va a la del día de la cuadrilla (Edgar lo eligió así
--- para el grupo); el que no tenga una sola, se queda. Devuelve {clave,
+-- para el grupo); el que no tenga una sola, se queda (C-F30: y el que no
+-- cabe en ella, el tope de sensatez, también; repartir entre obras no se
+-- decide por grupo: 22023). Devuelve {clave,
 -- tanda, hechos, monto, quedan: [{movimiento_id, por_que}], recordado,
 -- propuestas_ia, propuestas_ia_iguales (de esas, las que proponían lo mismo
 -- que se registró), sigue (cortó por reloj: llámala otra vez, con su tanda)}.
@@ -5848,6 +6184,7 @@ declare
   v_ultimo uuid;
   v_obra   boolean := false;
   v_k      int := 0;
+  v_topes  jsonb := '{}'::jsonb;
 begin
   v_quien := fn_bandeja_quien();
   if coalesce(p_clave, '') !~ '^(C|D|P|M|Z[<>]):.+' then
@@ -5865,6 +6202,10 @@ begin
     end if;
     if p_accion is null or p_accion not in ('gasto', 'personal', 'traspaso', 'cuadrilla', 'contratista') then
       raise exception using errcode = '22023', message = 'Falta decir qué son los cargos de ese grupo.';
+    end if;
+    -- (14-dic, C-F30) repartir entre obras es de un cargo: sus partes suman ESE cargo
+    if d0 ? 'partes' then
+      raise exception using errcode = '22023', message = 'Repartir entre obras se hace cargo por cargo, en su tarjeta: las partes suman ese cargo.';
     end if;
     v_obra := p_accion = 'contratista'
               or (p_accion = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = d0->>'cuenta') = 'obligatoria');
@@ -5926,6 +6267,14 @@ begin
                               else '{}'::jsonb end;
           end if;
           v_ono := fn_bandeja_obra_dia_no(m.id, jsonb_build_object('c', c) || v_hctx);
+          -- (14-dic, C-F30) y solo si el cargo cabe en esa obra (el tope de sensatez): lo que cada obra puede llevar se lee una vez
+          -- por obra en cada llamada
+          if v_ono is null then
+            if not (v_topes ? (ob->>'proyecto_id')) then
+              v_topes := v_topes || fn_bandeja_obra_topes(array[ob->>'proyecto_id']);
+            end if;
+            v_ono := fn_bandeja_obra_cabe(ob->>'proyecto_id', m.monto, d0->>'cuenta', v_topes);
+          end if;
           if v_ono is null then
             d := d || jsonb_build_object('proyecto_id', ob->>'proyecto_id');
           end if;
@@ -5936,6 +6285,13 @@ begin
     if coalesce((r->>'hecho')::boolean, false) then
       v_hechos := v_hechos || jsonb_build_object('movimiento_id', m.id, 'hecho_id', r->>'hecho_id', 'monto', m.monto, 'texto', r->>'texto');
       v_monto := v_monto + m.monto;
+      -- (C-F30: lo que acaba de entrar a esa obra cuenta para el tope de los siguientes cargos de esta llamada)
+      if not v_lote and d ? 'proyecto_id' and v_topes ? (d->>'proyecto_id') then
+        v_topes := jsonb_set(v_topes, array[d->>'proyecto_id'], (v_topes->(d->>'proyecto_id')) || jsonb_build_object(
+                     'gastado', coalesce(fn_bandeja_num(v_topes->(d->>'proyecto_id')->>'gastado'), 0) + abs(m.monto),
+                     'gastado_material', coalesce(fn_bandeja_num(v_topes->(d->>'proyecto_id')->>'gastado_material'), 0)
+                                         + case when coalesce(d->>'cuenta', '') like '51%' then abs(m.monto) else 0 end));
+      end if;
       v_ia := v_ia || coalesce(r->'propuestas_ia', '[]'::jsonb);
       v_ia_ig := v_ia_ig || coalesce(r->'propuestas_ia_iguales', '[]'::jsonb);
     else
@@ -6632,6 +6988,7 @@ declare
   v_t      text;
   v_i      int;
   v_j      int;
+  v_no     boolean;
   c_max    constant int := 40;
 begin
   perform fn_contador_exigir();
@@ -6693,7 +7050,8 @@ begin
                      cross join lateral jsonb_array_elements(a.g->'sub') with ordinality as b(s, si)),
     'cuentas', (select coalesce(jsonb_agg(jsonb_build_object('cuenta', k.codigo, 'nombre', k.nombre, 'obra', k.regla_obra) order by k.codigo), '[]'::jsonb)
                   from v_contador_cuentas vc join cuentas k on k.codigo = vc.codigo
-                 where k.tipo in ('costo', 'gasto', 'otro_gasto') or k.codigo ~ '^15'),
+                 -- (C-F30: y el material en bodega, 13xx, que la validación ya admite)
+                 where k.tipo in ('costo', 'gasto', 'otro_gasto') or k.codigo ~ '^1[35]'),
     'obras', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', x.id, 'nombre', x.nombre, 'cliente', x.cliente, 'estado', x.estado))
                                         order by x.act desc, x.nombre), '[]'::jsonb)
                 from (select p.id, p.nombre, p.cliente, p.estado, (p.estado in ('aprobado', 'ejecucion', 'pausa')) as act
@@ -6718,13 +7076,16 @@ begin
   -- (14-dic, C-F29) LA OBRA DEL DÍA, en un cargo solo si puede llevarla (fn_bandeja_obra_dia_no): si no, la IA no la recibe y no
   -- la pone (la hipoteca, un seguro, lo que se repite cada mes, lo personal…: la obra se pregunta). Y lo que c6 escribe de la obra
   -- de la visita («Obra propuesta: … (la obra con visita…).»), tampoco: sale de lo que dice el banco
+  -- (14-dic, C-F30) ni la obra en la que el cargo no cabe (el tope de sensatez: fn_bandeja_obra_cabe), la del día o la de la visita
   v_od := fn_bandeja_obra_del_dia(coalesce(m.fecha_transaccion, m.fecha));
   v_t := m.propuesta->>'texto';
-  if m.monto < 0 and (v_od is not null or position(' Obra propuesta: ' in coalesce(v_t, '')) > 0)
-     and fn_bandeja_obra_dia_no(m.id, jsonb_build_object('c', c)) is not null then
-    v_od := null;
+  if m.monto < 0 and (v_od is not null or position(' Obra propuesta: ' in coalesce(v_t, '')) > 0) then
+    v_no := fn_bandeja_obra_dia_no(m.id, jsonb_build_object('c', c)) is not null;
+    if v_no or (v_od is not null and fn_bandeja_obra_cabe(v_od->>'proyecto_id', m.monto, null) is not null) then
+      v_od := null;
+    end if;
     v_i := position(' Obra propuesta: ' in coalesce(v_t, ''));
-    if v_i > 0 then
+    if v_i > 0 and (v_no or fn_bandeja_obra_cabe(m.propuesta->'obra'->>'proyecto_id', m.monto, null) is not null) then
       v_j := position(').' in substr(v_t, v_i));
       v_t := left(v_t, v_i - 1) || case when v_j > 0 then substr(v_t, v_i + v_j + 1) else '' end;
     end if;
@@ -7102,7 +7463,9 @@ comment on function public.fn_bandeja_rechazar(uuid, text) is 'c17: «No, es otr
 --      la única obra con horas de la cuadrilla el día de esa compra: lo que
 --      «la del día de cada uno» le pondría) y obra_no (14-dic, C-F29: ese día
 --      hubo una obra, pero a este cargo no se le propone; el porqué, en
---      llano)}} (rec puede ser {aviso, elige: [{opcion,
+--      llano; C-F30: también si el cargo no cabe en esa obra, y entonces
+--      rec.grande trae las salidas: repartir, la bodega, el pago de la
+--      cuenta del proveedor)}} (rec puede ser {aviso, elige: [{opcion,
 --      huella, texto, boton}], pill}: el banco lo reconoce de varias formas
 --      y se pregunta cuál; o {aviso, deshecha}: es lo que Edgar deshizo),
 --      grupos: [{clave, nombre, clase, n, total, movimientos (por fecha),
@@ -7327,6 +7690,12 @@ begin
            where (t.x->>'monto')::numeric < 0 and t.x->'c'->>'clase' in ('comercio', 'zelle_a') and t.x->>'fd' is not null) d
     cross join lateral (select fn_bandeja_obra_del_dia(d.f::date) as ob) o
    where o.ob->>'nombre' is not null;
+  -- (14-dic, C-F30) LO QUE CADA OBRA PUEDE LLEVAR (su contrato, su presupuesto de material y lo ya gastado), una vez por llamada
+  -- para todas: el tope de sensatez de cada compra que se le propondría (fn_bandeja_obra_cabe). Las de esos días y las que están en
+  -- marcha (la de una visita o la firme de la IA de antes también se miran: sin ellas aquí, cada tarjeta las leería otra vez)
+  ctx := ctx || jsonb_build_object('topes', fn_bandeja_obra_topes(array(select e.value->>'id' from jsonb_each(v_dias) e
+                                                                        union
+                                                                        select pj.id from proyectos pj where pj.estado in ('aprobado', 'ejecucion', 'pausa'))));
   -- 2. LAS RECOMENDACIONES, por UNIDADES: un grupo de cargos de una misma contraparte (o un lote de c6) se recomienda ENTERO o
   --    no se recomienda (lo que dice el grupo sale de lo que dicen todas sus tarjetas); lo demás, de uno en uno. Primero los
   --    grupos, del más grande al más chico (es lo que la pantalla enseña arriba), y después el resto por fecha; o, si la
@@ -7442,6 +7811,11 @@ begin
           v_ono := fn_bandeja_obra_dia_no(v_id, jsonb_build_object('c', c)
                                                 || case when ctx ? 'prest' then jsonb_build_object('prest', ctx->'prest') else '{}'::jsonb end
                                                 || v_cctx);
+          -- (14-dic, C-F30) y si cabe en esa obra (el tope de sensatez), como lo mirará el grupo
+          if v_ono is null then
+            v_ono := fn_bandeja_obra_cabe(v_odia->>'id', (x->>'monto')::numeric,
+                                          case when rec->>'accion' = 'gasto' then rec->'datos'->>'cuenta' end, ctx->'topes');
+          end if;
         end if;
       end if;
       v_tk := v_tk || v_id::text;
@@ -7705,6 +8079,8 @@ as $$
                where v.solo
                  and (v.monto >= 0 or v.accion not in ('gasto', 'personal') or coalesce(v.memoria_clave, '') not like 'C:%'
                       or abs(v.monto) > 5000 or v.datos ? 'proyecto_id'
+                      -- (14-dic, C-F30) ni lo repartido entre obras, ni el material a la bodega
+                      or v.datos ? 'partes' or coalesce(v.datos->>'cuenta', '') like '13%'
                       or (v.accion = 'gasto'
                           and (select k.regla_obra from cuentas k where k.codigo = v.datos->>'cuenta') = 'obligatoria')
                       -- (cuarta vuelta) ni lo que el banco dice que va a un prestamista: la cuota de un préstamo
@@ -7762,6 +8138,8 @@ as $$
         from (select count(*) as n, left(string_agg(bm.clave, '; '), 600) as d
                 from bandeja_memoria bm
                where bm.solo and not (bm.clase = 'comercio' and bm.accion in ('gasto', 'personal') and not (bm.datos ? 'obra')
+                                      -- (C-F30: ni el material a la bodega)
+                                      and coalesce(bm.datos->>'cuenta', '') not like '13%'
                                       and (bm.accion = 'personal'
                                            or (select k.regla_obra from cuentas k where k.codigo = bm.datos->>'cuenta') is distinct from 'obligatoria'))) t
       union all
