@@ -10047,6 +10047,11 @@ function esFalloDeRed(err) {
        renglón sin tiradas puede juntar varios feeders, y entonces se avisa en vez de adivinar.
        Número de arranque: Edgar lo corrige. */
     { id: "pullbox",   nom: "Pull box NEC 314.28 (EMT 1-1/4\" y más)", cuenta: "tramo", por: 1, talla: true, grande: true, busca: ["PULL BOX", "NEMA-1"], descontar: true },
+    /* (F3, 14/12) los 90s de fábrica del EMT de 1-1/4" EN ADELANTE: ese tubo casi no se
+       dobla en obra, y el feeder salía sin codos (el PVC y el GRS ya llevaban 3 por tirada;
+       el EMT chico los trae en sus recetas o se dobla). 2 por tirada, la entrada y la
+       salida (pregunta 3.6, opción a). Número de arranque: Edgar lo corrige en la tabla. */
+    { id: "emt90G",    nom: "EMT 1-1/4\" y más: 90s por tirada", cuenta: "corrida", mat: "EMT", por: 2, talla: true, grande: true, busca: ["EMT", "ELBOW"], descontar: true },
     { id: "strap1h",   nom: "One-hole strap",       cuenta: "ft100",  por: 10, talla: true,  busca: ["EMT", "STRAP"],           evita: ["POWER", "2 HOLE", "UNISTRUT", "MINERALLAC", "CLAMP"], soporte: "pared", descontar: true, porCorrida: "strap" },
     { id: "power",     nom: "Power strap",          cuenta: "ft100",  por: 10, talla: true,  busca: ["POWER STRAP"],            soporte: "power", descontar: true, porCorrida: "strap" },
     // (F4, revisión 09/12) el tornillo y el unistrut strap del trapecio también descuentan lo puesto a mano (no lo de las recetas)
@@ -10548,6 +10553,26 @@ function esFalloDeRed(err) {
         const cat = buscaCatEvita(r.evita, ...r.busca);
         if (!cat) { faltaItem = true; }
         else pon(r, cat, ap * r.por, `regla: ${r.nom} — ${r.por} por apoyo: ${r2c(ap)} apoyo(s) de unistrut (${ts.join(", ")})`);
+      } else if (r.cuenta === "corrida" && r.mat === "EMT") {
+        /* (F3, 14/12) Los 90s del EMT de 1-1/4" y más (feeders): `por` por tirada (de arranque
+           2: la entrada y la salida; pregunta 3.6, opción a). Las tiradas se cuentan como los
+           conectores del EMT grande: las que mandó Planos, y cada renglón sin tiradas como una.
+           Se descuentan los 90s contados en Planos o puestos a mano, no los de las recetas
+           completas (esos son de SU tubo). Con `por` en 0 la regla queda apagada. */
+        if (!(r.por > 0)) continue;
+        for (const t of Object.keys(ftTalla).filter(t => !r.grande || esGrande(t))) {
+          const tg = tiradasEMT(t), nT = tg.runs.length + tg.sinT.length;
+          if (!(nT > 0)) continue;
+          const cat = buscaCatTalla(r.evita, t, ...r.busca);
+          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
+          const pide = nT * r.por;
+          const usa = r.descontar ? toma("corr", normTxt(cat.item), pide) : 0;
+          let motivo = `regla: ${r.nom} — ${r2c(r.por)} por tirada en ${t} EMT (entrada y salida)`;
+          if (tg.runs.length) motivo += ` · ${tg.runs.length} corrida(s) medida(s) en Planos`;
+          if (tg.sinT.length) motivo += ` · ${tg.sinT.length} renglón(es) sin corridas: una tirada cada uno`;
+          if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas sin tubo o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
+          add(cat, Math.ceil(pide - usa - 1e-9), motivo, r.id);
+        }
       } else if (r.cuenta === "corrida" || r.cuenta === "codo") {
         /* (28/11) PVC y GRS por tirada: lo de cada tirada que mandó Planos (corrida), o por
            cada 90 de esa talla que hay en el estimado (codo: los 2 couplings del PVC) */
