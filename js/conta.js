@@ -557,6 +557,10 @@
     // (así los saldos, el tablero y «Qué atender» ya los cuentan). No lanza; no se repite antes de 45 s; sin la v5, nada
     await jornalSolo("pantalla");
     if (S.pagina !== "resumen" || mia !== S.tab.serie) return;
+    // (P2) el control del banco y los saldos, lo primero (antes, el control iba detrás de los saldos, en su propia ola): con el tope
+    // de lecturas (P4) son los primeros en salir, y nada de lo que se pide detrás los hace esperar
+    const vistas = Object.keys(PAGINA_VISTA), ctlP = controlYa(vistas), saldosP = leerSaldos();
+    saldosP.catch(() => {});
     // (tablero, c16) el tablero (c16) se pide a la vez que lo de siempre; sin c16 en la base (404), la portada de siempre con su aviso
     // ((9-dic, C-F22) en dos mitades a la vez: tbLeerPortada)
     const tableroP = tbLeerPortada(tbPedido()).then(d => ({ d }), err => ({ err }));
@@ -580,10 +584,8 @@
     ]);
     // (si el banco falla antes, su error es el que se pinta: el de estas lecturas no queda suelto)
     demasP.catch(() => {});
-    // (P2) el control del banco, a la vez que los saldos y lo demás (antes, detrás de los saldos)
-    const vistas = Object.keys(PAGINA_VISTA), ctlP = controlYa(vistas);
     try {
-      lista = await leerSaldos();
+      lista = await saldosP;
       const mal = evaluarControl(await ctlP, vistas, { v_banco_saldos: lista.length });
       // (la Bandeja nueva) el recibo que llegó después de registrar su cargo: con c17 no tapa la portada; va a «Qué atender», y la
       // Bandeja lo enseña arriba con sus dos respuestas. Sin c17 (se pregunta solo si ese cuadre está en rojo), rojo como siempre
