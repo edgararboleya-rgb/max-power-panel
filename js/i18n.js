@@ -1953,6 +1953,8 @@
           .replace(/^cada 90: ([\d.,]+) 90\(s\) de (\S+) (PVC|GRS)$/, "90: $1 90(s) of $2 $3")
           // (03/12) F14: conectores del EMT grande por tirada · F15: la pull box de los feeders
           .replace(/^tirada \(punta A y punta B\) en (\S+): de 1-1\/4" en adelante no van por caja$/, "run (end A and end B) on $1: from 1-1/4\" up they don't go by box")
+          // (F3, 14/12) los 90s del EMT grande
+          .replace(/^tirada en (\S+) EMT \(entrada y salida\)$/, "run on $1 EMT (in and out)")
           .replace(/^cada 100 ft de cada tirada pasados los primeros 100: (.+?) → (\d+)" \(NEC 314\.28: 8 veces la talla en tiro recto\)$/, "100 ft of each run past the first 100: $1 → $2\" (NEC 314.28: 8 times the trade size on a straight pull)");
         return "rule: " + nom + " — " + m[2] + " per " + por;
       }
@@ -2568,6 +2570,7 @@
       "Unistrut deep por apoyo (EMT 3\" a 4\")": "Deep unistrut per support (EMT 3\" to 4\")",
       "Tapcons del unistrut (EMT 1-1/4\" y más)": "Unistrut tapcons (EMT 1-1/4\" and up)",
       "Pull box NEC 314.28 (EMT 1-1/4\" y más)": "Pull box NEC 314.28 (EMT 1-1/4\" and up)",
+      "EMT 1-1/4\" y más: 90s por tirada": "EMT 1-1/4\" and up: 90s per run",   // (F3, 14/12)
       // (09/12) ENT, flex y liquid-tight
       "ENT: connectors por tirada": "ENT: connectors per run", "ENT: couplings (por 100 ft)": "ENT: couplings (per 100 ft)",
       "Flex: conector recto por whip": "Flex: straight connector per whip", "Flex: conector de ángulo por whip": "Flex: angle connector per whip",
