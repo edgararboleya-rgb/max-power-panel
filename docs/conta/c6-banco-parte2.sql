@@ -1500,6 +1500,13 @@ begin
       -- nombra al procesador, y primero las que la app ya da por cobradas.
       -- Antes solo se probaba UNA factura y el lote salía «sin factura que
       -- lo explique», sin botones y con el texto llevando al anticipo.
+      -- (14-dic-2026, C-F36, ronda de arreglo: en el PAGO EN LÍNEA de
+      -- QuickBooks —fn_banco_intuit 'pago'— no se prueban: llega entero,
+      -- una factura, y su comisión aparte; dos o tres que lo suman justo
+      -- las propone fn_banco_pago_qb_proponer. Eran casi todo su tiempo:
+      -- unos 550 ms por depósito en el banco de pruebas con 150 facturas
+      -- abiertas, varias veces eso en producción, para opciones que iban
+      -- al final.)
       select case when a.marcada and b.marcada then 1 else 3 end, greatest(a.fecha, b.fecha),
              format('Facturas #%s y #%s cobradas con tarjeta, depositadas juntas: el procesador se quedó %s de comisión (→ %s)',
                     a.num, b.num, a.s1 + b.s1 - m.monto, coalesce(k->'dest'->>'cargo_banco', '6130')),
@@ -1507,7 +1514,7 @@ begin
                                jsonb_build_object('factura_id', b.id, 'monto', b.s1::text),
                                jsonb_build_object('comision', (a.s1 + b.s1 - m.monto)::text))
         from f a join f b on b.id > a.id
-       where v_proc and a.s1 > 0 and b.s1 > 0 and a.s1 + b.s1 > m.monto
+       where v_proc and v_qb is distinct from 'pago' and a.s1 > 0 and b.s1 > 0 and a.s1 + b.s1 > m.monto
          and a.s1 + b.s1 - m.monto <= round(0.035 * a.s1 + 0.30, 2) + round(0.035 * b.s1 + 0.30, 2)
       union all
       select case when a.marcada and b.marcada and c.marcada then 1 else 4 end, greatest(a.fecha, b.fecha, c.fecha),
@@ -1518,7 +1525,7 @@ begin
                                jsonb_build_object('factura_id', c.id, 'monto', c.s1::text),
                                jsonb_build_object('comision', (a.s1 + b.s1 + c.s1 - m.monto)::text))
         from f a join f b on b.id > a.id join f c on c.id > b.id
-       where v_proc and a.s1 > 0 and b.s1 > 0 and c.s1 > 0 and a.s1 + b.s1 + c.s1 > m.monto
+       where v_proc and v_qb is distinct from 'pago' and a.s1 > 0 and b.s1 > 0 and c.s1 > 0 and a.s1 + b.s1 + c.s1 > m.monto
          and a.s1 + b.s1 + c.s1 - m.monto
              <= round(0.035 * a.s1 + 0.30, 2) + round(0.035 * b.s1 + 0.30, 2) + round(0.035 * c.s1 + 0.30, 2))
     select jsonb_agg(case when o.p
@@ -2068,6 +2075,13 @@ revoke execute on function public.fn_banco_opciones_principio(public.movimientos
 --   · LAS DE QUICKBOOKS: las facturas que la app da por pagadas con su día
 --     entre 10 días antes del depósito y 1 después (en Miami), y que
 --     todavía deben algo en el libro (el contexto de las facturas: qb_el).
+--     Ese día es cobrada_el: el momento en que la app SUPO que estaba
+--     pagada (la rutina de QuickBooks lo pone cuando la ve pagada, con la
+--     hora de esa vuelta; también una marca a mano o la Bandeja), no el
+--     día que QuickBooks dice. La rutina pasa dos veces al día: suele ser
+--     el mismo día o el siguiente. El borde de «1 después» cuenta con eso;
+--     si la rutina dejara de pasar unos días, la factura caería fuera de
+--     la ventana (y la propuesta diría que no encuentra ninguna).
 --   · UNA SOLA cuyo saldo es EXACTAMENTE el depósito (lo que debe en su
 --     cuenta por cobrar; o eso con su retención; o solo su retención): va
 --     PRIMERO, marcada «pago_qb», y la propuesta lo dice con su número y
@@ -2080,13 +2094,25 @@ revoke execute on function public.fn_banco_opciones_principio(public.movimientos
 --   · Lo NETO DE UNA COMISIÓN (una factura, o el lote del procesador,
 --     «cobrada con tarjeta: el procesador se quedó …») va al final:
 --     QuickBooks manda el pago entero.
---   · LO QUE YA ESTÁ REGISTRADO va primero y no se toca: un cobro anotado
---     que lo explica (fn_banco_casar_con: el del mismo monto fuera de la
---     ventana del cruce, varios que lo suman, uno de otro monto, o lo que
---     ya está en el libro y casaría); entonces lo de QuickBooks va detrás
---     y pide su porqué (registrar otro cobro metería el mismo dinero dos
---     veces). El que casa solo (el cruce exacto con un cobro anotado en su
---     ventana) casa solo como siempre: nunca llega aquí.
+--   · LO QUE YA ESTÁ REGISTRADO POR ESTE MONTO va primero y no se toca: un
+--     cobro anotado del mismo monto fuera de la ventana del cruce, varios
+--     que lo suman justo, el cobro que la app registró con este depósito,
+--     o lo que ya está en el libro por lo mismo y casaría
+--     (fn_banco_casar_con); entonces lo de QuickBooks va detrás y pide su
+--     porqué (registrar otro cobro metería el mismo dinero dos veces). El
+--     que casa solo (el cruce exacto con un cobro anotado en su ventana)
+--     casa solo como siempre: nunca llega aquí.
+--   · UN COBRO ANOTADO DE OTRO MONTO (fn_banco_casar_con con «corrige»: el
+--     cheque anotado por otro monto; o con «comision»: el cobro con
+--     tarjeta depositado neto) NO es lo ya registrado de este dinero: es
+--     de otra factura y otro monto. Lo de QuickBooks va primero (con su
+--     nota, que fn_banco_cobrar pide mientras ese cobro siga libre); el
+--     «corrígelo», detrás; el «neto de comisión», al final, como lo neto
+--     de una factura (un pago de QuickBooks llega entero). (Ronda de
+--     arreglo del 14-dic: antes cualquier opción de fn_banco_casar_con
+--     contaba como lo ya registrado, el cobro de otra factura iba primero
+--     y la tarjeta decía, en falso, que registrar la de QuickBooks
+--     metería el mismo dinero dos veces.)
 -- NADA SE REGISTRA SOLO por esto: son opciones que Edgar confirma. La
 -- opción de QuickBooks es la de siempre (fn_banco_cobrar con sus
 -- facturas), sin comisión. Su motivo es el de siempre (si antes no
@@ -2112,6 +2138,7 @@ declare
   v_mias   jsonb;
   v_ops    jsonb;
   v_ya     boolean;
+  v_otro   boolean;
   v_pide   boolean;
   v_res    text;
   v_frase  text;
@@ -2136,8 +2163,9 @@ begin
            row_number() over (order by ((x->>'qb_el')::date > m.fecha), abs((x->>'qb_el')::date - m.fecha),
                                        (coalesce(x->>'metodo', '') !~* '(quickbooks|intuit|qb)'), x->>'num', (x->>'id')::bigint) as o
       from jsonb_array_elements(coalesce(v_fact, '[]'::jsonb)) x
-     where x ? 'qb_el' and (x->>'qb_el')::date between v_desde and v_hasta
-       and (coalesce((x->>'s1')::numeric, 0) > 0 or coalesce((x->>'s2')::numeric, 0) > 0)),
+     -- (lo que deben ya viene abierto del contexto, y lo exacto, abajo, pide
+     -- un monto igual al depósito: no hace falta mirarlo aquí)
+     where x ? 'qb_el' and (x->>'qb_el')::date between v_desde and v_hasta),
   -- (una sola, por lo que debe EXACTO: su cuenta por cobrar; o eso con su
   -- retención; o solo su retención)
   u as (
@@ -2188,13 +2216,20 @@ begin
              order by 1, 2
              limit 6) z;
   end if;
-  -- LO QUE YA ESTÁ REGISTRADO (un cobro anotado, lo que ya está en el
-  -- libro): va primero y lo de QuickBooks detrás, con su porqué. Y si las
-  -- opciones de cobrar ya lo piden (un cobro anotado de otro monto), las de
-  -- QuickBooks también.
+  -- LO QUE YA ESTÁ REGISTRADO POR ESTE MONTO (un cobro anotado, los que lo
+  -- suman, lo que ya está en el libro): va primero y lo de QuickBooks
+  -- detrás, con su porqué. Un cobro anotado de OTRO monto («corrige», o
+  -- «comision»: neto de la tarjeta) no lo es (ronda de arreglo). Y si las
+  -- opciones de cobrar ya piden su porqué (un cobro anotado de otro monto
+  -- libre: fn_banco_cobrar pide la nota), las de QuickBooks también.
   v_ya := exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array' then p_prop->'opciones'
                                                            else '[]'::jsonb end) o
-                   where o->>'llamar' = 'fn_banco_casar_con');
+                   where o->>'llamar' = 'fn_banco_casar_con'
+                     and not coalesce(o->'args'->'p_con' ? 'corrige', false) and not coalesce(o->'args'->'p_con' ? 'comision', false));
+  v_otro := exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array' then p_prop->'opciones'
+                                                             else '[]'::jsonb end) o
+                     where o->>'llamar' = 'fn_banco_casar_con'
+                       and (coalesce(o->'args'->'p_con' ? 'corrige', false) or coalesce(o->'args'->'p_con' ? 'comision', false)));
   v_pide := v_ya or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array'
                                                                     then p_prop->'opciones' else '[]'::jsonb end) o
                              where o->>'llamar' = 'fn_banco_cobrar' and coalesce((o->>'pide_motivo')::boolean, false));
@@ -2227,14 +2262,17 @@ begin
                 when jsonb_array_length(coalesce(v_sumas, '[]'::jsonb)) = 1 then 'suma'
                 when jsonb_array_length(coalesce(v_sumas, '[]'::jsonb)) > 1 then 'sumas'
                 else 'ninguna' end;
-  -- LAS OPCIONES, en su orden: lo ya registrado; lo de QuickBooks; lo demás
-  -- como estaba, sin repetir lo de QuickBooks (la misma factura por lo
-  -- mismo); y al final lo neto de una comisión.
+  -- LAS OPCIONES, en su orden: lo ya registrado por este monto; lo de
+  -- QuickBooks; lo demás como estaba (el cobro anotado de otro monto que
+  -- se corrige, también), sin repetir lo de QuickBooks (la misma factura
+  -- por lo mismo); y al final lo neto de una comisión (una factura, un
+  -- lote o un cobro anotado).
   with b as (
     select o, n,
-           o->>'llamar' = 'fn_banco_casar_con' as ya,
-           o->>'llamar' = 'fn_banco_cobrar' and jsonb_path_exists(coalesce(o->'args'->'p_aplicaciones', '[]'::jsonb), '$[*].comision')
-             as com,
+           o->>'llamar' = 'fn_banco_casar_con'
+             and not coalesce(o->'args'->'p_con' ? 'corrige', false) and not coalesce(o->'args'->'p_con' ? 'comision', false) as ya,
+           (o->>'llamar' = 'fn_banco_cobrar' and jsonb_path_exists(coalesce(o->'args'->'p_aplicaciones', '[]'::jsonb), '$[*].comision'))
+             or (o->>'llamar' = 'fn_banco_casar_con' and coalesce(o->'args'->'p_con' ? 'comision', false)) as com,
            o->>'llamar' = 'fn_banco_cobrar'
              and exists (select 1 from jsonb_array_elements(coalesce(v_mias, '[]'::jsonb)) mi
                           where (select jsonb_agg(e order by e->>'factura_id', coalesce(e->>'es_retencion', ''), e->>'monto')
@@ -2299,7 +2337,17 @@ begin
                   else format('No encuentro ninguna factura que QuickBooks marcara pagada del %s al %s por este monto, ni dos o tres '
                               'que lo sumen. Mira en QuickBooks qué factura cobró este pago y elígela abajo; si QuickBooks todavía no '
                               'la marcó pagada, en cuanto la app lo sepa esta propuesta se rehace.',
-                              fn_banco_dia(v_desde), fn_banco_dia(v_hasta)) end;
+                              fn_banco_dia(v_desde), fn_banco_dia(v_hasta)) end
+             -- (ronda de arreglo: un cobro anotado de OTRO monto, abajo; lo
+             -- de QuickBooks no se lo salta, pero pide su nota)
+             || case when v_otro and not v_ya
+                     then case when v_mias is not null
+                               then ' Abajo hay también un cobro anotado sin su depósito, de otro monto. Si de verdad fuera este '
+                                    || 'dinero, corrígelo desde ahí; si no, registrar lo de QuickBooks pide una nota que diga por qué '
+                                    || '(la app la pide mientras ese cobro siga sin su depósito).'
+                               else ' Abajo hay un cobro anotado sin su depósito, de otro monto: si de verdad fuera este dinero, '
+                                    || 'corrígelo desde ahí.' end
+                     else '' end;
   return p_prop
          || jsonb_build_object(
               'motivo', case when v_mias is not null and not v_ya and v_motivo in ('deposito_parcial', 'deposito_sin_factura')
