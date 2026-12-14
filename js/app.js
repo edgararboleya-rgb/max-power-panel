@@ -4008,20 +4008,31 @@ function esFalloDeRed(err) {
 
   let chatCargaEnVuelo = null; // dos timers no piden lo mismo dos veces a la vez
   // (P7, 14-dic) de quién es la lista que hay: con otra cuenta (salió y entró otra persona) se baja entera otra vez
-  let chatDe = null;
+  // (revisión) y con qué acceso se bajó: activa y en el grupo es lo que la base mira para dejarle ver los mensajes
+  let chatDe = null, chatAcceso = null;
   const CHAT_MARGEN_MS = 5 * 60000;
+  // "activo|en_grupo" de esta cuenta como lo ve la base («fuera» si ya no la deja ver su perfil); null si no se pudo leer
+  const accesoChat = uid => (typeof DB.leerAccesoChat === "function" ? DB.leerAccesoChat() : Promise.resolve(null))
+    .then(fs => { if (!Array.isArray(fs)) return null; const p = fs.find(x => x && x.id === uid); return p ? `${p.activo !== false}|${p.en_grupo !== false}` : "fuera"; })
+    .catch(() => null);
   function cargarChat() {
     if (!chatCargaEnVuelo) {
       chatCargaEnVuelo = (async () => {
         // (P7) la primera vez, todos; después, solo los creados desde el último que se tiene, con 5 minutos de margen (uno que se
         // guardó con la hora un poco antes que el último también entra), y se juntan por id. Antes, cada minuto, la tabla entera.
         // La app solo añade mensajes (ni los cambia ni los borra), así que la lista queda igual que bajándola entera
-        const uid = DB.miUid(), ult = chatDe === uid && chatMensajes.length ? Date.parse(chatMensajes[chatMensajes.length - 1].creado || "") : NaN;
-        const desde = Number.isFinite(ult) ? new Date(ult - CHAT_MARGEN_MS).toISOString() : null;
-        const [ms, lect] = await Promise.all([DB.leerMensajes(desde), DB.leerLecturas()]);
+        // (con un db.js de antes, sin leerAccesoChat, entera siempre, como antes)
+        const uid = DB.miUid(), ult = chatDe === uid && chatMensajes.length && typeof DB.leerAccesoChat === "function" ? Date.parse(chatMensajes[chatMensajes.length - 1].creado || "") : NaN;
+        let desde = Number.isFinite(ult) ? new Date(ult - CHAT_MARGEN_MS).toISOString() : null;
+        const [primeros, lect, acceso] = await Promise.all([DB.leerMensajes(desde), DB.leerLecturas(), accesoChat(uid)]);
+        let ms = primeros;
+        // (revisión) LO QUE LA BASE DEJA VER CAMBIÓ: sacaron a esta persona del grupo (los mensajes del grupo ya no le llegan), la
+        // metieron (le llegan también los de antes) o dejó de estar activa. Lo ya bajado no vale: se baja entera, como antes en cada
+        // sondeo. Si no se pudo saber, también. (Lo que alguien borre a mano en la base sigue saliendo hasta recargar: la app no borra)
+        if (desde && (acceso === null || acceso !== chatAcceso)) { desde = null; ms = await DB.leerMensajes(null); }
         const juntos = new Map(desde ? chatMensajes.map(m => [m.id, m]) : []);
         for (const m of ms || []) juntos.set(m.id, m);
-        chatDe = uid;
+        chatDe = uid; chatAcceso = acceso;
         chatMensajes = [...juntos.values()].sort((a, b) =>
           String(a.creado || "").localeCompare(String(b.creado || "")) || (a.id - b.id));
         chatLecturas = Object.fromEntries((lect || []).map(l => [l.conv, l.visto]));
