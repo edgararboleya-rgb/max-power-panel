@@ -680,6 +680,44 @@ begin
   return r || jsonb_build_object('deshechos', v_n, 'vueltas', i)
            || jsonb_strip_nulls(jsonb_build_object('solo_apagado', v_apag, 'olvidado', v_olv, 'ia_caducar', nullif(v_ia, '[]'::jsonb)));
 end $$;
+-- (14-dic, C-F31) «APLICAR A LOS QUE ESPERAN»: la regla «que entre solo» de un comercio, aplicada con el toque de Edgar a lo
+-- que ya esperaba (fn_bandeja_solo con {clave, ya_esperaban}). Una llamada como el dueño, y como la pantalla: mientras diga
+-- «sigue» (cortó por reloj, o por «max» en estas pruebas), otra vez con su tanda y desde donde se quedó («tras»), hasta 60
+-- vueltas. Devuelve lo de la última, con «registrados», «quedan», «hechos», «monto» y lo de la IA de TODAS, y «vueltas».
+create or replace function pg_temp.b17_esperan(p_clave text, p_op jsonb default '{}'::jsonb) returns jsonb language plpgsql as $$
+declare
+  r jsonb;
+begin
+  perform pg_temp.b17_ser('dueno');
+  r := fn_bandeja_solo(jsonb_build_object('clave', p_clave, 'ya_esperaban', true, 'corrio', 'pantalla') || coalesce(p_op, '{}'::jsonb));
+  perform pg_temp.b17_ser('editor');
+  return r;
+end $$;
+create or replace function pg_temp.b17_esperan_todo(p_clave text, p_op jsonb default '{}'::jsonb) returns jsonb language plpgsql as $$
+declare
+  op      jsonb := coalesce(p_op, '{}'::jsonb);
+  r       jsonb;
+  i       int := 0;
+  v_n     int := 0;
+  v_monto numeric := 0;
+  v_reg   jsonb := '[]'::jsonb;
+  v_qued  jsonb := '[]'::jsonb;
+  v_ia    jsonb := '[]'::jsonb;
+begin
+  loop
+    i := i + 1;
+    r := pg_temp.b17_esperan(p_clave, op);
+    v_n := v_n + coalesce((r->>'hechos')::int, 0);
+    v_monto := v_monto + coalesce((r->>'monto')::numeric, 0);
+    v_reg := v_reg || coalesce(r->'registrados', '[]'::jsonb);
+    v_qued := v_qued || coalesce(r->'quedan', '[]'::jsonb);
+    v_ia := v_ia || coalesce(r->'propuestas_ia', '[]'::jsonb);
+    exit when not (r ? 'sigue') or i >= 60;
+    op := op || jsonb_build_object('tanda', r->>'tanda', 'tras', r->'sigue');
+  end loop;
+  return r || jsonb_build_object('hechos', v_n, 'monto', v_monto, 'registrados', v_reg, 'quedan', v_qued, 'vueltas', i)
+           || case when v_ia <> '[]'::jsonb then jsonb_build_object('propuestas_ia', v_ia) else '{}'::jsonb end;
+end $$;
 -- Lo que se añade a lo obtenido SOLO si la prueba falla: cuántas vueltas dio y qué dijo la última
 create or replace function pg_temp.b17_vueltas(p_que text, r jsonb) returns text language sql immutable as $$
   select format(' (%s: %s vuelta(s); la última: %s)', p_que, coalesce(r->>'vueltas', '1'),
@@ -846,7 +884,7 @@ do $$
 declare
   v_obt text;
   v_esp text := 'nada falta | 4 tablas con RLS | 1 vista | funciones sin comentario c17: ninguna | ninguna SECURITY DEFINER | '
-                'configuración: 1 fila | marca 2026121401';
+                'configuración: 1 fila | marca 2026121402';
 begin
   begin
     perform pg_temp.b17_ser('editor');
@@ -6897,7 +6935,212 @@ begin
   insert into _pruebas values (100, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 100).
+-- 101. «APLICAR A LOS QUE ESPERAN» (C-F31, 14-dic): la regla «que entre solo», con el toque de Edgar, a lo que ya esperaba.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; m6 uuid; m7 uuid; m8 uuid; m9 uuid; mo uuid; md uuid;
+  r1 jsonb; r6 jsonb; s0 jsonb; s jsonb; t jsonb; l jsonb; a text; b text; c text; d text; e text; f text;
+  c_clave constant text := 'C:ZZ BDIECISIETE KIOSKO';
+  v_nom text := '«APLICAR A LOS QUE ESPERAN». Una regla «que lo siguiente entre solo» vale para lo que llega DESPUÉS (la 72): los cargos de ese comercio que ya esperaban se quedaban esperando, y en producción esperaban así 118 compras a plazos, 11 peajes y una suscripción con su regla ya puesta. Ahora, con el toque de Edgar en esa regla, entran los que ya esperaban con lo que dice la regla, con los MISMOS controles que lo que entra solo (la clave del comercio, el tope, que el banco no tenga otra explicación ni lo crea un duplicado, que nunca se haya deshecho, que no vaya a un prestamista y que el banco lo describa como cuando se puso la regla; y la puerta del banco, cargo por cargo); el que no, se queda y se dice por qué. Todos los de esa clave, no solo los de un grupo de la pantalla. Lo decidió Edgar de una vez: queda como una tanda suya (no «registrado solo») y se deshace entera';
+  v_esp text := 'la regla: lo siguiente entra solo, y la rutina no toca lo que ya esperaba | '
+                'aplicada a los que esperan: entran 3 por -42.53 (los dos que esperaban y el que llegó sin pasar la rutina), en UNA tanda suya, como dice la regla (6500) | '
+                'se quedan, cada uno con su porqué: B17-101D:tope, B17-101E:duplicado, B17-101F:deshecho, B17-101G:describe, B17-101H:prestamista | '
+                'lo de otro comercio y el depósito con ese nombre: ni se miran | la Bandeja: la tanda con sus 3, para deshacerla entera | '
+                'deshecha la tanda: vuelven los 3, y lo siguiente deja de entrar solo | el control: verde';
+begin
+  if pg_temp.b17_omitir(101, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m1 := pg_temp.b17_mov('B17-101A', -10.11, 'ZZ BDIECISIETE KIOSKO 101 OCALA FL');
+    m2 := pg_temp.b17_mov('B17-101B', -11.21, 'ZZ BDIECISIETE KIOSKO 102 OCALA FL');
+    m3 := pg_temp.b17_mov('B17-101C', -12.31, 'ZZ BDIECISIETE KIOSKO 103 OCALA FL');
+    m4 := pg_temp.b17_mov('B17-101D', -613.41, 'ZZ BDIECISIETE KIOSKO 104 OCALA FL');   -- (pasa del tope: 500)
+    m5 := pg_temp.b17_mov('B17-101E', -12.31, 'ZZ BDIECISIETE KIOSKO 103 OCALA FL');    -- (el mismo día y el mismo monto que B17-101C)
+    m6 := pg_temp.b17_mov('B17-101F', -14.51, 'ZZ BDIECISIETE KIOSKO 106 OCALA FL');    -- (registrado y deshecho antes)
+    m7 := pg_temp.b17_mov('B17-101G', -15.61, 'ZZ BDIECISIETE KIOSKO PIZZA 107');        -- (el banco ahora sugiere una comida)
+    m8 := pg_temp.b17_mov('B17-101H', -16.71, 'ZZ BDIECISIETE KIOSKO 108 ZZLEND');       -- (el banco dice que va a un prestamista)
+    mo := pg_temp.b17_mov('B17-101I', -17.81, 'BDIECISIETE OTRO PUESTO 109');            -- (otro comercio)
+    md := pg_temp.b17_mov('B17-101J', 18.91, 'ZZ BDIECISIETE KIOSKO 110 OCALA FL');       -- (un depósito con ese nombre)
+    r6 := pg_temp.b17_hacer(m6, 'gasto', '{"cuenta":"6500"}', '{"fuente": "mas"}');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_deshacer((r6->>'hecho_id')::uuid, 'c17-pruebas: no era de la oficina');
+    perform pg_temp.b17_ser('editor');
+    -- la regla, contestando UNA tarjeta: lo que ya esperaba no entra solo
+    r1 := pg_temp.b17_hacer(m1, 'gasto', '{"cuenta":"6500"}', '{"recordar": true, "solo": true, "fuente": "mas"}');
+    s0 := pg_temp.b17_solo_todo();
+    a := case when (r1->>'hecho')::boolean and (r1->'recordado'->>'solo')::boolean and jsonb_array_length(s0->'registrados') = 0
+                   and (select count(*) from movimientos_banco mb where mb.id in (m2, m3, m4, m5, m6, m7, m8) and mb.estado = 'pendiente') = 7
+              then 'lo siguiente entra solo, y la rutina no toca lo que ya esperaba' else 'NO: ' || left(r1::text || ' // ' || s0::text, 400) end;
+    -- uno más de ese comercio, sin que pase la rutina (también es de esa clave)
+    m9 := pg_temp.b17_mov('B17-101K', -19.01, 'ZZ BDIECISIETE KIOSKO 111 OCALA FL');
+    s := pg_temp.b17_esperan_todo(c_clave);
+    b := case when (select string_agg(mb.id_externo, ',' order by mb.id_externo) from movimientos_banco mb
+                     where mb.id in (select (x->>'movimiento_id')::uuid from jsonb_array_elements(s->'registrados') x)) = 'B17-101B,B17-101C,B17-101K'
+                   and (s->>'hechos')::int = 3 and (s->>'monto')::numeric = -42.53
+                   and (select count(*) from bandeja_hechos h
+                         where h.movimiento_id in (m2, m3, m9) and h.deshecho_el is null and h.fuente = 'grupo' and not h.solo
+                           and h.tanda = (s->>'tanda')::uuid and h.memoria_clave = c_clave and h.datos->>'cuenta' = '6500'
+                           and (h.datos->>'ya_esperaban')::boolean) = 3
+                   and (select count(*) from movimientos_banco mb join asiento_lineas l on l.asiento_id = mb.asiento_id
+                         where mb.id in (m2, m3, m9) and mb.estado = 'casado' and l.cuenta = '6500') = 3
+              then format('entran 3 por %s (los dos que esperaban y el que llegó sin pasar la rutina), en UNA tanda suya, como dice la regla (6500)', s->>'monto')
+              else 'NO: ' || left(s::text, 600) end;
+    c := (select string_agg(mb.id_externo || ':' || (x->>'por'), ', ' order by mb.id_externo)
+            from jsonb_array_elements(s->'quedan') x join movimientos_banco mb on mb.id = (x->>'movimiento_id')::uuid)
+         || case when (select bool_and(coalesce(x->>'por_que', '') ~ '^[[:upper:]¿«].*\.$') from jsonb_array_elements(s->'quedan') x) then ''
+                 else ' (ALGUNO SIN SU PORQUÉ EN LLANO: ' || left((s->'quedan')::text, 400) || ')' end;
+    d := case when (select count(*) from movimientos_banco mb where mb.id in (mo, md) and mb.estado = 'pendiente') = 2
+                   and not exists (select 1 from jsonb_array_elements(coalesce(s->'registrados', '[]'::jsonb) || coalesce(s->'quedan', '[]'::jsonb)) x
+                                    where (x->>'movimiento_id')::uuid in (mo, md))
+              then 'ni se miran' else 'NO: ' || left(s::text, 300) end;
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-101'));
+    e := case when exists (select 1 from jsonb_array_elements(l->'tandas') x
+                            where x->>'tanda' = s->>'tanda' and (x->>'n')::int = 3 and x->>'clave' = c_clave)
+              then 'la tanda con sus 3, para deshacerla entera' else 'NO: ' || left((l->'tandas')::text, 300) end;
+    perform pg_temp.b17_ser('dueno');
+    t := pg_temp.b17_tanda_todo((s->>'tanda')::uuid, 'c17-pruebas: me equivoqué de cuenta');
+    perform pg_temp.b17_ser('editor');
+    f := case when (t->>'deshechos')::int = 3 and t->>'solo_apagado' = 'ZZ BDIECISIETE KIOSKO'
+                   and (select count(*) from movimientos_banco mb where mb.id in (m2, m3, m9) and mb.estado = 'pendiente') = 3
+                   and not (select bm.solo from bandeja_memoria bm where bm.clave = c_clave)
+              then 'vuelven los 3, y lo siguiente deja de entrar solo' else 'NO: ' || left(t::text, 300) end;
+    v_obt := format('la regla: %s | aplicada a los que esperan: %s | se quedan, cada uno con su porqué: %s | lo de otro comercio y el depósito con ese nombre: %s | '
+                    'la Bandeja: %s | deshecha la tanda: %s | el control: %s', a, b, c, d, e, f,
+                    case when not exists (select 1 from fn_bandeja_control() k where k.nivel = 'cuadre' and not k.ok) then 'verde' else 'ROJO' end);
+    if v_obt is distinct from v_esp then v_obt := v_obt || pg_temp.b17_vueltas('aplicar', s); end if;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (101, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 102. «APLICAR A LOS QUE ESPERAN» NO VALE PARA TODO (C-F31, 14-dic): sin la casilla, apagado, de obra, de un prestamista, sin dueño.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; r jsonb; x text; a text; b text; c text; d text; e text; f text; g text; h text;
+  v_cl text; v_ob text := 'C:ZZ BDIECISIETE TALLER';
+  c_clave constant text := 'C:ZZ BDIECISIETE PUESTO';
+  v_nom text := '«APLICAR A LOS QUE ESPERAN» NO VALE PARA TODO: solo una regla «que entre solo» que Edgar puso (activa, de un comercio, de un gasto que no va a una obra o de algo personal), con lo de «entra solo» encendido, y solo por el dueño con su sesión. Una regla sin la casilla se contesta en su grupo con «Así es»; una regla de obra (aunque alguien la hubiera dejado «que entre sola») y una con nombre de prestamista no aplican nada, y la puerta tampoco deja pasar un cargo de obra por este camino. Nada se registra';
+  v_esp text := 'sin la casilla «que entre solo»: MX008 | con lo de «entra solo» apagado: MX008 | una regla de obra: MX008, y la puerta tampoco lo deja pasar | '
+                'una regla con nombre de prestamista: MX008 | algo que no recuerdo: 22023 | otra persona del equipo: 42501 | nada se registró';
+begin
+  if pg_temp.b17_omitir(102, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m1 := pg_temp.b17_mov('B17-102A', -20.12, 'ZZ BDIECISIETE PUESTO 201 OCALA FL');
+    m2 := pg_temp.b17_mov('B17-102B', -21.22, 'ZZ BDIECISIETE PUESTO 202 OCALA FL');
+    m3 := pg_temp.b17_mov('B17-102C', -22.32, 'ZZ BDIECISIETE TALLER 203 OCALA FL');
+    m4 := pg_temp.b17_mov('B17-102D', -23.42, 'ORIG CO NAME:ZZLEND CAPITAL ORIG ID:9000017102 CO ENTRY DESCR:PAYMENT BDIECISIETE');
+    m5 := pg_temp.b17_mov('B17-102E', -24.52, 'ZZ BDIECISIETE PUESTO 205 OCALA FL');
+    -- recordado SIN «que entre solo»
+    r := pg_temp.b17_hacer(m1, 'gasto', '{"cuenta":"6500"}', '{"recordar": true, "fuente": "mas"}');
+    begin perform pg_temp.b17_esperan(c_clave); x := 'pasó'; exception when others then x := sqlstate; end;
+    a := x;
+    -- con la casilla, pero lo de «entra solo» apagado
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_memoria(jsonb_build_object('clave', c_clave, 'solo', true));
+    perform fn_bandeja_config('{"solo": false}');
+    perform pg_temp.b17_ser('editor');
+    begin perform pg_temp.b17_esperan(c_clave); x := 'pasó'; exception when others then x := sqlstate; end;
+    b := x;
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_config('{"solo": true}');
+    perform pg_temp.b17_ser('editor');
+    -- una regla de obra (5100, Material) que alguien dejó «que entre sola» (la tabla solo impide la obra fija; el control 50 la ve)
+    perform set_config('mx_bandeja.escribe', 'bandeja_memoria', true);
+    insert into bandeja_memoria (clave, nombre, clase, accion, datos, texto, solo, activa, creada_por, solo_desde)
+    values (v_ob, 'ZZ BDIECISIETE TALLER', 'comercio', 'gasto', '{"cuenta": "5100"}', 'ZZ BDIECISIETE TALLER → Material', true, true,
+            pg_temp.b17('dueno')::uuid, now() + interval '1 day');
+    perform set_config('mx_bandeja.escribe', '', true);
+    begin perform pg_temp.b17_esperan(v_ob); x := 'pasó'; exception when others then x := sqlstate; end;
+    r := pg_temp.b17_hacer(m3, 'gasto', '{"cuenta":"5100","proyecto_id":"b17-prueba-a"}', jsonb_build_object('fuente', 'grupo', 'ya_esperaban', true));
+    c := x || case when not (r->>'hecho')::boolean then ', y la puerta tampoco lo deja pasar' else ', y la puerta LO DEJÓ PASAR' end;
+    -- una regla con nombre de prestamista (la que la 69 monta a mano)
+    v_cl := (fn_bandeja_contraparte((select mb.desc_norm from movimientos_banco mb where mb.id = m4), null, -23.42, 'DEBIT', null))->>'clave';
+    perform set_config('mx_bandeja.escribe', 'bandeja_memoria', true);
+    insert into bandeja_memoria (clave, nombre, clase, accion, datos, texto, solo, activa, creada_por, solo_desde)
+    values (v_cl, 'ZZLEND CAPITAL', 'comercio', 'gasto', '{"cuenta": "7100"}', 'ZZLEND CAPITAL → Intereses', true, true,
+            pg_temp.b17('dueno')::uuid, now() + interval '1 day');
+    perform set_config('mx_bandeja.escribe', '', true);
+    begin perform pg_temp.b17_esperan(v_cl); x := 'pasó'; exception when others then x := sqlstate; end;
+    d := x;
+    begin perform pg_temp.b17_esperan('C:ZZ BDIECISIETE NADA QUE RECUERDE'); x := 'pasó'; exception when others then x := sqlstate; end;
+    e := x;
+    begin
+      perform pg_temp.b17_ser('otro');
+      perform fn_bandeja_solo(jsonb_build_object('clave', c_clave, 'ya_esperaban', true));
+      x := 'pasó';
+    exception when others then x := sqlstate;
+    end;
+    perform pg_temp.b17_ser('editor');
+    f := x;
+    g := case when not exists (select 1 from bandeja_hechos hh where hh.movimiento_id in (m2, m3, m4, m5))
+                   and (select count(*) from movimientos_banco mb where mb.id in (m2, m3, m4, m5) and mb.estado = 'pendiente') = 4
+              then 'nada se registró' else 'SE REGISTRÓ ALGO' end;
+    v_obt := format('sin la casilla «que entre solo»: %s | con lo de «entra solo» apagado: %s | una regla de obra: %s | '
+                    'una regla con nombre de prestamista: %s | algo que no recuerdo: %s | otra persona del equipo: %s | %s', a, b, c, d, e, f, g);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (102, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 103. «APLICAR A LOS QUE ESPERAN» CORTA POR RELOJ Y SIGUE (C-F31, 14-dic): cada llamada avanza, en la misma tanda, sin mirar dos veces.
+do $$
+declare
+  v_obt text; m0 uuid; m1 uuid; m2 uuid; m3 uuid; m4 uuid; s1 jsonb; s2 jsonb; s3 jsonb; t jsonb; a text; b text; c text; d text;
+  c_clave constant text := 'C:ZZ BDIECISIETE PEAJE';
+  v_nom text := '«APLICAR A LOS QUE ESPERAN» CORTA POR RELOJ, COMO LA RUTINA (3 s de fábrica; producción va varias veces más lenta que el banco y la API corta a los 8 s): no empieza otro cargo pasado su reloj (aquí, con «max» 1, como si cada cargo tardara más que el reloj) y dice «sigue» con dónde se quedó; la pantalla la llama otra vez con su tanda y desde ahí. Cada llamada registra al menos uno, todo queda en UNA tanda, y lo que ya miró no se mira otra vez (el que se queda se dice una sola vez)';
+  v_esp text := 'primera llamada: 1, y dice que sigue | segunda, desde ahí: 1, y sigue | tercera: 1, el del tope se queda (una vez) y termina | '
+                'los 3 en la misma tanda, y se deshacen juntos';
+begin
+  if pg_temp.b17_omitir(103, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m0 := pg_temp.b17_mov('B17-103A', -3.13, 'ZZ BDIECISIETE PEAJE 301 OCALA FL');
+    m1 := pg_temp.b17_mov('B17-103B', -3.23, 'ZZ BDIECISIETE PEAJE 302 OCALA FL');
+    m2 := pg_temp.b17_mov('B17-103C', -3.33, 'ZZ BDIECISIETE PEAJE 303 OCALA FL');
+    m3 := pg_temp.b17_mov('B17-103D', -3.43, 'ZZ BDIECISIETE PEAJE 304 OCALA FL');
+    m4 := pg_temp.b17_mov('B17-103E', -603.53, 'ZZ BDIECISIETE PEAJE 305 OCALA FL');
+    perform pg_temp.b17_hacer(m0, 'gasto', '{"cuenta":"6300"}', '{"recordar": true, "solo": true, "fuente": "mas"}');
+    s1 := pg_temp.b17_esperan(c_clave, '{"max": 1}');
+    a := case when (s1->>'hechos')::int = 1 and (s1->>'completo')::boolean is false and jsonb_typeof(s1->'sigue') = 'object'
+                   and s1->>'tanda' ~ '^[0-9a-f-]{36}$' then '1, y dice que sigue' else 'NO: ' || left(s1::text, 300) end;
+    s2 := pg_temp.b17_esperan(c_clave, jsonb_build_object('max', 1, 'tanda', s1->>'tanda', 'tras', s1->'sigue'));
+    b := case when (s2->>'hechos')::int = 1 and s2 ? 'sigue' and s2->>'tanda' = s1->>'tanda'
+                   and s2->'registrados'->0->>'movimiento_id' is distinct from s1->'registrados'->0->>'movimiento_id'
+              then '1, y sigue' else 'NO: ' || left(s2::text, 300) end;
+    s3 := pg_temp.b17_esperan(c_clave, jsonb_build_object('max', 1, 'tanda', s1->>'tanda', 'tras', s2->'sigue'));
+    -- (en el orden del banco —el día y después su id—, el del tope puede salir en cualquiera de las tres: se dice una sola vez)
+    c := case when (s3->>'hechos')::int = 1 and not (s3 ? 'sigue') and (s3->>'completo')::boolean
+                   and (select count(*) from jsonb_array_elements(coalesce(s1->'quedan', '[]') || coalesce(s2->'quedan', '[]') || coalesce(s3->'quedan', '[]')) x) = 1
+                   and (select count(*) from jsonb_array_elements(coalesce(s1->'quedan', '[]') || coalesce(s2->'quedan', '[]') || coalesce(s3->'quedan', '[]')) x
+                         where (x->>'movimiento_id')::uuid = m4 and x->>'por' = 'tope') = 1
+                   and (select count(distinct x->>'movimiento_id') from jsonb_array_elements((s1->'registrados') || (s2->'registrados') || (s3->'registrados')) x) = 3
+              then '1, el del tope se queda (una vez) y termina' else 'NO: ' || left(s3::text, 300) end;
+    perform pg_temp.b17_ser('dueno');
+    t := pg_temp.b17_tanda_todo((s1->>'tanda')::uuid, 'c17-pruebas: eran de otra cuenta', '{"deja_solo": false}');
+    perform pg_temp.b17_ser('editor');
+    d := case when (select count(*) from bandeja_hechos h where h.tanda = (s1->>'tanda')::uuid and h.movimiento_id in (m1, m2, m3)) = 3
+                   and (t->>'deshechos')::int = 3 and (select count(*) from movimientos_banco mb where mb.id in (m1, m2, m3) and mb.estado = 'pendiente') = 3
+              then 'los 3 en la misma tanda, y se deshacen juntos' else 'NO: ' || left(t::text, 300) end;
+    v_obt := format('primera llamada: %s | segunda, desde ahí: %s | tercera: %s | %s', a, b, c, d);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (103, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 103).
 do $$
 declare
   v_obt text;

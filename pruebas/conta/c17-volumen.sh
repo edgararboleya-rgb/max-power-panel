@@ -54,6 +54,11 @@
 #      comercio de gasolina con más cargos: los que ya esperaban cuando se
 #      puso la regla NO entran solos (cuarta vuelta); los 25 que llegan
 #      después, sí: cada llamada no más de 0,8 s hasta que dice «completo».
+#      (14-dic, C-F31) Y «APLICAR A LOS QUE ESPERAN» en esa regla: los que
+#      ya esperaban entran con el toque de Edgar, llamada a llamada con su
+#      tanda y desde donde se quedó; cada uno contestado (registrado, o
+#      dicho por qué no), en una sola tanda, y ninguna llamada de más de
+#      0,8 s.
 #   5. EL CONTROL de la capa: no más de 0,8 s y ningún cuadre en rojo.
 # Lo de 3 y 4 se deshace (cada medición va en una transacción que no se
 # confirma): la Bandeja sigue llena para la medición siguiente.
@@ -303,6 +308,7 @@ declare
   c_ms constant int := current_setting('vol.ms')::int;
   l jsonb; g jsonb; r jsonb; s jsonb; t0 timestamptz; v_ms int; v_peor int := 0; v_k int := 0; v_reg int := 0; v_uno uuid;
   v_antes int; v_desc text; v_cta text; v_mov uuid; i int;
+  e jsonb; p jsonb; v_esp int; v_k3 int := 0; v_peor3 int := 0; v_reg3 int := 0; v_q3 int := 0; v_tanda text;
 begin
   l := fn_bandeja_leer('{"ms": 4000}');
   select y into g from jsonb_array_elements(l->'grupos') y
@@ -330,8 +336,23 @@ begin
     v_k := v_k + 1; v_peor := greatest(v_peor, v_ms); v_reg := v_reg + jsonb_array_length(s->'registrados');
     exit when coalesce((s->>'completo')::boolean, true) or v_k >= 60;
   end loop;
-  raise notice 'R grupo=% R n=% R llamadas=% R peor=% R registrados=% R completo=% R antes=%', replace(g->>'clave', ' ', '_'), (g->>'n')::int, v_k, v_peor, v_reg,
-               s->>'completo', v_antes;
+  -- (14-dic, C-F31) Y «APLICAR A LOS QUE ESPERAN» EN ESA MISMA REGLA: los que ya esperaban cuando se puso entran ahora, con el
+  -- toque de Edgar, llamada a llamada como la pantalla (con su tanda y desde donde se quedó), cada una con el reloj de producción
+  v_esp := (select count(*) from movimientos_banco mb where mb.estado = 'pendiente' and mb.monto < 0
+              and fn_bandeja_contraparte(mb.desc_norm, mb.memo, mb.monto, mb.tipo_banco, mb.cheque)->>'clave' = g->>'clave');
+  p := jsonb_build_object('clave', g->>'clave', 'ya_esperaban', true, 'corrio', 'pantalla', 'ms', c_ms);
+  loop
+    t0 := clock_timestamp();
+    e := fn_bandeja_solo(p);
+    v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int;
+    v_k3 := v_k3 + 1; v_peor3 := greatest(v_peor3, v_ms); v_reg3 := v_reg3 + (e->>'hechos')::int;
+    v_q3 := v_q3 + jsonb_array_length(coalesce(e->'quedan', '[]'::jsonb)); v_tanda := e->>'tanda';
+    exit when not (e ? 'sigue') or v_k3 >= 60;
+    p := p || jsonb_build_object('tanda', e->>'tanda', 'tras', e->'sigue');
+  end loop;
+  raise notice 'R grupo=% R n=% R llamadas=% R peor=% R registrados=% R completo=% R antes=% R esp_esperaban=% R esp_llamadas=% R esp_peor=% R esp_registrados=% R esp_contestados=% R esp_tandas=%',
+               replace(g->>'clave', ' ', '_'), (g->>'n')::int, v_k, v_peor, v_reg, s->>'completo', v_antes,
+               v_esp, v_k3, v_peor3, v_reg3, v_reg3 + v_q3, (select count(distinct h.tanda) from bandeja_hechos h where h.tanda = v_tanda::uuid and not h.solo);
 end $$;
 SQL
 
@@ -382,6 +403,13 @@ mide_todo() {  # mide_todo <cuántos, para decirlo> <llamadas de leer que se adm
     [ "$(dato "$f-solo.out" registrados)" -ge 1 ] && [ "$(dato "$f-solo.out" peor)" -le "$PROD_LLAMADA_MS" ] \
       && echo "ok   ninguna llamada de la rutina pasa de $PROD_LLAMADA_MS ms ($(dato "$f-solo.out" peor))" \
       || { echo "FALLA: la rutina: $(dato "$f-solo.out" registrados) registrados, una llamada de $(dato "$f-solo.out" peor) ms (tope $PROD_LLAMADA_MS)"; malos=1; }
+    # (14-dic, C-F31) «aplicar a los que esperan» en esa regla
+    echo "     (aplicar la regla a los $(dato "$f-solo.out" esp_esperaban) que ya esperaban: $(dato "$f-solo.out" esp_llamadas) llamadas, la peor de $(dato "$f-solo.out" esp_peor) ms; entraron $(dato "$f-solo.out" esp_registrados))"
+    revisa "aplicar la regla a los que esperan: cada uno contestado (registrado, o dicho por qué no), en una sola tanda" \
+      "$(dato "$f-solo.out" esp_esperaban) contestados, 1 tanda" "$(dato "$f-solo.out" esp_contestados) contestados, $(dato "$f-solo.out" esp_tandas) tanda"
+    [ "$(dato "$f-solo.out" esp_registrados)" -ge 1 ] && [ "$(dato "$f-solo.out" esp_peor)" -le "$PROD_LLAMADA_MS" ] \
+      && echo "ok   ninguna llamada de aplicar la regla pasa de $PROD_LLAMADA_MS ms ($(dato "$f-solo.out" esp_peor))" \
+      || { echo "FALLA: aplicar la regla: $(dato "$f-solo.out" esp_registrados) registrados, una llamada de $(dato "$f-solo.out" esp_peor) ms (tope $PROD_LLAMADA_MS)"; malos=1; }
   fi
 
   echo "== $1. El control de la capa"

@@ -1975,3 +1975,11 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-fis-t tr.ct-fis-comp td { font-style: italic; }
 /* los apartados de los Estados, en el teléfono, en dos renglones: con «Para el contador» el último quedaba fuera de la fila */
 @media (max-width: 767px) { #conta-raiz .ct-est-subs { flex-wrap: wrap; overflow-x: visible; } }
+/* (14-dic, C-F31) «Aplicar a los que esperan»: debajo de una regla de «Lo que recuerdo» (una fila entera) y dentro del grupo de ese
+   comercio; y lo que dejó, escrito junto a la regla */
+#conta-raiz .ct-bn-esp { flex: 1 1 100%; display: grid; gap: .35rem; min-width: 0; margin: .15rem 0 .1rem; padding: .45rem .6rem; border-radius: 10px; border: 1px dashed var(--mp-line); background: var(--mp-card); }
+#conta-raiz .ct-bn-esp > * { min-width: 0; }
+#conta-raiz .ct-bn-esp > p { margin: 0; font-size: .86rem; line-height: 1.4; overflow-wrap: anywhere; }
+#conta-raiz .ct-bn-esp .ct-acciones { margin: 0; }
+#conta-raiz .ct-bn-esp-res { flex: 1 1 100%; margin: .15rem 0 0; font-size: .86rem; line-height: 1.4; overflow-wrap: anywhere; }
+@media (min-width: 900px) { #conta-raiz .ct-bn-g-c > .ct-bn-esp, #conta-raiz .ct-bn-g-c > .ct-bn-esp-res { grid-column: 1 / -1; } }

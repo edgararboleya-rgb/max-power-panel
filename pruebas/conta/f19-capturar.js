@@ -419,6 +419,30 @@ guiones.tanda_deja = guion('tanda_deja', `
   if ((c.resp.registrados || []).length || c.despues.ids.length !== b.despues.ids.length + 1) throw new Error('guion tanda_solo: el cargo que llegó después debía esperar en la Bandeja: ' + JSON.stringify(c.resp));
   if (Number(d.resp.deshechos) !== 2 || d.resp.solo_apagado || regla(d.despues.leer).solo !== true) throw new Error('guion tanda_deja: con deja_solo en falso la regla debía seguir encendida: ' + JSON.stringify(d.resp));
 }
+// (14-dic, C-F31) «APLICAR A LOS QUE ESPERAN»: llegan dos cargos más de Netflix (uno por encima del tope) y Edgar contesta UNA
+// tarjeta (nf1) «es mío» con «que lo siguiente entre solo»: los otros tres ya esperaban y no entran solos. Con su toque en esa
+// regla, la base pasa por los que esperan —aquí con «max» 1, como si cada cargo tardara más que el reloj: la primera llamada dice
+// «sigue» y la pantalla la llama otra vez con su tanda y desde ahí—, registra los dos que valen en UNA tanda y dice por qué se queda
+// el del tope; y la tanda se deshace entera (y la regla deja de entrar sola)
+guiones.esperan = guion('esperan', `
+  perform pg_temp.llega('nf6', 7, -15.99, 'NETFLIX.COM');
+  perform pg_temp.llega('nf7', 6, -612.49, 'NETFLIX.COM');
+  perform pg_temp.paso('inicio', format($q$select fn_bandeja_hacer(%L, 'personal', '{}', '{"fuente":"mas","recordar":true,"solo":true}')$q$, pg_temp.mov('nf1')));
+  r := pg_temp.paso('esperan', $q$select fn_bandeja_solo('{"clave":"C:NETFLIX","ya_esperaban":true,"corrio":"pantalla","max":1}')$q$);
+  r2 := pg_temp.paso('esperan2', format($q$select fn_bandeja_solo(%L)$q$, jsonb_build_object('clave', 'C:NETFLIX', 'ya_esperaban', true,
+          'corrio', 'pantalla', 'max', 1, 'tanda', r->>'tanda', 'tras', r->'sigue')));
+  perform pg_temp.paso('deshacer_tanda', format($q$select fn_bandeja_deshacer_tanda(%L, 'no eran míos: son de la oficina')$q$, r->>'tanda'));`);
+{
+  const [i0, a, b, c] = guiones.esperan;
+  const regla = l => ((l.memoria || LEER0.memoria || []).find(x => x.clave === 'C:NETFLIX') || {});
+  const nf = l => Object.entries(l.tarjetas || {}).filter(([, t]) => t.clave === 'C:NETFLIX').length;
+  if (i0.resp.hecho !== true || regla(i0.despues.leer).solo !== true || nf(i0.despues.leer) !== 3) throw new Error('guion esperan: la regla de Netflix debía quedar «que entre solo» con tres cargos esperando: ' + JSON.stringify(i0.resp).slice(0, 300));
+  if (Number(a.resp.hechos) !== 1 || a.resp.completo !== false || !a.resp.sigue || !a.resp.tanda) throw new Error('guion esperan: la primera llamada debía registrar uno y decir «sigue»: ' + JSON.stringify(a.resp).slice(0, 400));
+  if (Number(b.resp.hechos) !== 1 || b.resp.sigue || b.resp.tanda !== a.resp.tanda || (b.resp.quedan || []).length !== 1 || b.resp.quedan[0].por !== 'tope'
+      || !((b.despues.leer.tandas || [])[0] || {}).tanda || b.despues.leer.tandas[0].tanda !== a.resp.tanda || Number(b.despues.leer.tandas[0].n) !== 2)
+    throw new Error('guion esperan: la segunda debía registrar el otro, en la misma tanda, y dejar el del tope diciendo por qué: ' + JSON.stringify(b.resp).slice(0, 500));
+  if (Number(c.resp.deshechos) !== 2 || c.resp.solo_apagado !== 'NETFLIX' || regla(c.despues.leer).solo !== false) throw new Error('guion esperan: deshacer la tanda debía devolver los dos y apagar la regla: ' + JSON.stringify(c.resp));
+}
 // (tercera vuelta) LA TARIFA DE UN PROCESADOR, a la vista y con su «Olvidar»: el cobro con comisión que Edgar confirma deja
 // confirmada la tarifa que lo explica; olvidarla le quita esa confirmación
 guiones.tarifa = guion('tarifa', `

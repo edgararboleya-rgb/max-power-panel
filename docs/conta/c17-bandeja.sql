@@ -95,6 +95,22 @@
 --   entera en cada una); lo contestado en la Bandeja va por un índice nuevo
 --   (bandeja_hechos_clave_idx) y el libro solo se mira si la Bandeja no
 --   dijo ya que lleva obra, y solo en lo que no se registró por la Bandeja.
+-- 14-dic-2026 (C-F31, marca 2026121402): «APLICAR A LOS QUE ESPERAN». Una
+--   regla «que lo siguiente entre solo» vale para lo que el banco trae
+--   DESPUÉS de ponerla (solo_desde): los cargos de ese comercio que ya
+--   esperaban se quedaban esperando (en producción, 118 compras a plazos, 11
+--   peajes y una suscripción, con su regla ya puesta). Ahora, con el toque de
+--   Edgar en esa regla («Lo que recuerdo», o el grupo de ese comercio), la
+--   rutina que registra sola pasa por TODOS los cargos pendientes de esa
+--   clave, también los que ya esperaban, con los mismos controles de lo que
+--   entra solo (menos «llegó después»), y los registra con lo que dice la
+--   regla; el que no, se queda y dice por qué. Lo decidió él: queda como una
+--   decisión suya de grupo (una tanda, que se deshace entera), no como
+--   «registrado solo». Corta por reloj y dice «sigue», como un grupo
+--   (fn_bandeja_solo con {clave, ya_esperaban}; fn_bandeja_hacer lo vuelve a
+--   comprobar con ya_esperaban). No toca ninguna tabla. Ver «APLICAR A LOS
+--   QUE ESPERAN», en la sección 12. En producción, el arreglo
+--   docs/conta/arreglos/2026-12-14-aplicar-esperan.sql.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -198,7 +214,9 @@
 --     ticket»), no parece un duplicado, y la puerta de c6, HOY y sin motivo,
 --     lo acepta. Y «lo SIGUIENTE» es lo que el banco trae DESPUÉS de que
 --     Edgar pone la regla (bandeja_memoria.solo_desde): lo que ya esperaba
---     en la Bandeja se propone con lo recordado, no entra solo. Un costo de
+--     en la Bandeja se propone con lo recordado, no entra solo (C-F31: salvo
+--     que Edgar toque «Aplicar a los que esperan» en esa regla: entonces
+--     entra, con los mismos controles, como una decisión suya). Un costo de
 --     obra, un depósito, un Zelle, un cheque, un retiro de cajero, la
 --     nómina, un traspaso, un préstamo o su cuota (lo que sale hacia un
 --     prestamista, lo diga la regla o no: se mira la descripción) NUNCA
@@ -474,7 +492,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026121401::bigint $$;
+as $$ select 2026121402::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -3722,7 +3740,9 @@ comment on function public.fn_bandeja_config(jsonb) is 'c17: cambia la configura
 --     y nada queda a medias: lo que la puerta rechaza se deshace entero.
 --     p_opciones: {fuente (recomendacion | dimelo | grupo | solo | mas),
 --     motivo (lo que Edgar escribió), visto (la huella del freno que vio),
---     recordar, solo, dimelo_id, corrio, tanda}.
+--     recordar, solo, dimelo_id, corrio, tanda, ya_esperaban (C-F31: la regla
+--     de un comercio aplicada por Edgar a lo que ya esperaba; con fuente
+--     «grupo»)}.
 --
 --     EL FRENO. Las puertas de c6 frenan lo que puede estar dos veces en el
 --     libro o va a donde no debe, con un «si de verdad es otra cosa, dilo en
@@ -4376,6 +4396,7 @@ declare
   p        text;
   v_dup0   text;
   v_prop0  jsonb;
+  v_esp    boolean;
   c_regla  constant text := '^(MX[0-9A-Z]+|22023|22007|23514)$';
   c_expl   constant text := '(propone un cobro o una factura que explica este depósito|Este depósito lo explica)';
 begin
@@ -4414,20 +4435,31 @@ begin
   -- por el banco como cuando Edgar puso la regla (fn_bandeja_memoria_vale).
   -- Y no lleva un motivo escrito por nadie: si la puerta, hoy, lo frena, no
   -- entra.
-  if v_fuente = 'solo' then
+  -- (14-dic, C-F31) LO QUE YA ESPERABA, CON LA REGLA: Edgar toca «Aplicar a
+  -- los que esperan» en una regla «que entre solo» y fn_bandeja_solo le pasa
+  -- aquí, uno a uno, los cargos de ese comercio (fuente «grupo», con su tanda
+  -- y ya_esperaban: lo decidió él, de una vez). Se comprueba lo mismo que en
+  -- lo que entra solo, menos «llegó después de la regla» (es justo lo que ya
+  -- esperaba), y además que lo que se registra es lo que dice la regla (su
+  -- cuenta). Tampoco lleva motivo.
+  v_esp := v_fuente = 'grupo' and coalesce(op->>'ya_esperaban', '') = 'true';
+  if v_fuente = 'solo' or v_esp then
     select * into mem from bandeja_memoria bm where bm.clave = c->>'clave' and bm.activa and bm.solo and bm.accion = p_accion;
     if not (m.monto < 0 and c->>'clase' = 'comercio' and p_accion in ('gasto', 'personal') and v_libre and v_c6 = 'sin_ticket'
             and m.posible_duplicado_de is null and not (d ? 'proyecto_id')
             -- (cuarta vuelta) ni lo que sale hacia un prestamista (la cuota de un préstamo), ni lo que ya esperaba en la Bandeja
-            -- cuando se puso la regla («que lo SIGUIENTE entre solo»)
+            -- cuando se puso la regla («que lo SIGUIENTE entre solo»; C-F31: salvo con el toque de Edgar)
             and fn_bandeja_prestamista(m.desc_norm) is null
-            and (mem.solo_desde is null or m.importado_el > mem.solo_desde)
+            and (v_esp or mem.solo_desde is null or m.importado_el > mem.solo_desde)
+            and (not v_esp or p_accion = 'personal' or d->>'cuenta' is not distinct from mem.datos->>'cuenta')
             and (p_accion = 'personal' or (select k.regla_obra from cuentas k where k.codigo = d->>'cuenta') is distinct from 'obligatoria')
             and coalesce((select g.solo and abs(m.monto) <= g.solo_tope from bandeja_config g where g.id = 1), false)
             and mem.clave is not null
             and fn_bandeja_memoria_vale(p_accion || '|' || coalesce(d->>'cuenta', ''), mem.sugerida, m.desc_norm)
             and not exists (select 1 from bandeja_hechos h where h.movimiento_id = m.id and h.deshecho_el is not null)) then
-      return jsonb_build_object('hecho', false, 'movimiento_id', m.id, 'por_que', 'Esto no puede entrar solo: se te pregunta.');
+      return jsonb_build_object('hecho', false, 'movimiento_id', m.id,
+                                'por_que', case when v_esp then 'Esto no cumple lo que me dijiste para que entre solo: contéstalo en su tarjeta.'
+                                                else 'Esto no puede entrar solo: se te pregunta.' end);
     end if;
     v_motivo := null;
   end if;
@@ -4601,7 +4633,9 @@ begin
     v_mot := coalesce(v_motivo,
                       case when p_accion = 'personal' and v_libre and m.monto < 0
                            then format('Gasto personal de Edgar pagado desde la empresa (%s): %s', c->>'nombre',
-                                       case when v_fuente = 'solo' then 'regla suya en la Bandeja (entró solo)' else 'lo dijo en la Bandeja' end) end);
+                                       case when v_fuente = 'solo' then 'regla suya en la Bandeja (entró solo)'
+                                            when v_esp then 'regla suya en la Bandeja (él la aplicó a lo que ya esperaba)'
+                                            else 'lo dijo en la Bandeja' end) end);
     if v_mot is null then
       return jsonb_build_object('hecho', false, 'movimiento_id', m.id, 'pide_motivo', true,
                'por_que', case when p_accion = 'aporte'
@@ -4681,7 +4715,9 @@ begin
             d || jsonb_strip_nulls(jsonb_build_object('marcadas', nullif(v_marc, '[]'::jsonb), 'cobro', v_cobro,
                                                       'cobro_nuevo', case when v_cobro is not null then v_nuevo end,
                                                       'motivo', case when v_con and (v_fr is not null or v_propio is not null) then v_mot end,
-                                                      'tarifa', case when v_tar is not null then v_tar - 'veces' - 'origen' end)),
+                                                      'tarifa', case when v_tar is not null then v_tar - 'veces' - 'origen' end,
+                                                      -- (C-F31) entró con su regla, aplicada por Edgar a lo que ya esperaba
+                                                      'ya_esperaban', case when v_esp then true end)),
             v->>'texto', v_fuente, v_fuente = 'solo', c->>'clave',
             case when coalesce(op->>'dimelo_id', '') ~ '^[0-9a-fA-F-]{36}$' then (op->>'dimelo_id')::uuid end,
             m.monto, m.asiento_id, v_corrio, v_quien, v_tanda);
@@ -6049,6 +6085,37 @@ comment on function public.fn_bandeja_recibos(jsonb) is 'c17: el recibo que lleg
 -- {esperan}, cobradas (C-P3 paquete B: lo que fn_bandeja_cobradas dejó dicho
 -- en Proyectos en esta pasada —{marcadas, hitos, completo}— o {error}; solo
 -- si hizo algo: corre siempre, esté o no encendido lo de «entra solo»)}.
+--
+-- (14-dic, C-F31) «APLICAR A LOS QUE ESPERAN». «Que lo SIGUIENTE entre
+-- solo» deja esperando lo que ya esperaba cuando Edgar puso la regla (es lo
+-- de arriba: solo_desde); en producción esperaban así 118 compras a plazos,
+-- 11 peajes y una suscripción, con su regla ya puesta. Con p {clave,
+-- ya_esperaban: true} —el toque de Edgar en esa regla, en «Lo que recuerdo»
+-- o en el grupo de ese comercio— ESTA MISMA RUTINA pasa por TODOS los
+-- cargos pendientes de esa clave (no solo los de un grupo de la pantalla:
+-- también uno suelto, o uno que la pantalla todavía no ha mirado), también
+-- los que ya esperaban, con los MISMOS controles de arriba salvo «llegó
+-- después de la regla», y registra los que los cumplen con lo que dice la
+-- regla. No es «registrado solo»: lo decidió él, de una vez. Cada uno entra
+-- por fn_bandeja_hacer como una decisión de grupo (fuente «grupo», con su
+-- tanda y ya_esperaban, que vuelve a comprobar todo lo de lo que entra solo,
+-- y la puerta de c6, cargo por cargo, sin motivo), y la tanda se deshace
+-- entera (fn_bandeja_deshacer_tanda; y deshacerla apaga la regla, como un
+-- grupo, salvo deja_solo: false). La regla tiene que ser una «que entre
+-- solo» activa de un comercio, de algo personal o de un gasto que no va a
+-- una obra ni a un prestamista, y lo de «entra solo» tiene que estar
+-- encendido; si no, MX008 y nada se toca (lo que espera se contesta en su
+-- grupo, con «Así es»). Lo que no entra se queda y dice por qué (quedan:
+-- [{movimiento_id, por, por_que}], con por: duplicado | deshecho | sin_mirar
+-- | otra | tope | prestamista | describe | puerta, y por_que en llano). Corta
+-- por su reloj (ms: 3 s de fábrica, como un grupo; y, en las pruebas, por
+-- «max»: cuántos cargos pasan por la puerta en una llamada) y dice «sigue»:
+-- {f, id}, el último que miró; la pantalla la llama otra vez con su tanda y
+-- {tras: sigue}, y lo ya mirado no se mira otra vez (cada llamada avanza al
+-- menos uno). No mira los recibos que llegaron ni lo cobrado: eso lo hace la
+-- pasada de siempre. Devuelve {clave, nombre, tanda, encendido, registrados,
+-- hechos, monto, quedan, no, completo, sigue, propuestas_ia,
+-- propuestas_ia_iguales}.
 create or replace function public.fn_bandeja_solo(p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql
 set search_path = public, pg_temp
@@ -6069,74 +6136,183 @@ declare
   v_comp  boolean := true;
   v_ms    numeric;
   v_fin   timestamptz;
+  -- (C-F31) la regla de un comercio, aplicada con el toque de Edgar a lo que ya esperaba
+  v_esp   boolean := jsonb_typeof(p) = 'object' and coalesce(p->>'ya_esperaban', '') = 'true';
+  v_clave text;
+  v_tanda uuid;
+  v_max   int;
+  v_tf    date;
+  v_tid   uuid;
+  v_uf    date;
+  v_uid   uuid;
+  v_por   text;
+  v_qued  jsonb := '[]'::jsonb;
+  v_ia_ig jsonb := '[]'::jsonb;
+  v_monto numeric := 0;
 begin
   v_quien := fn_bandeja_quien();
-  -- (el reloj: «segundos» es el nombre de antes; «ms» manda)
-  v_ms := least(greatest(coalesce(fn_bandeja_num(p->>'ms'), fn_bandeja_num(p->>'segundos') * 1000, 3000), 100), 25000);
-  v_fin := clock_timestamp() + make_interval(secs => v_ms / 1000.0);
-  begin
-    v_rec := fn_bandeja_recibos(jsonb_build_object('ms', round(v_ms / 2)));
-  exception when others then
-    v_rec := jsonb_build_object('esperan', 0, 'error', left(sqlerrm, 300));
-  end;
-  -- (C-P3 paquete B) lo que el libro ya cobró entero y la ficha no dice (un pago en línea): se deja dicho aquí, esté o no
-  -- encendido lo de «entra solo». Si no se puede, nada queda a medias y lo dice (`cobradas.error`); sale solo si hizo algo
-  begin
-    v_cob := fn_bandeja_cobradas(jsonb_build_object('ms', round(v_ms / 4), 'corrio', coalesce(p->>'corrio', 'pantalla')));
-    if v_cob->'marcadas' = '[]'::jsonb and v_cob->'hitos' = '[]'::jsonb then
-      v_cob := null;
+  if v_esp then
+    -- (C-F31) LA REGLA QUE SE APLICA: una «que entre solo» que Edgar puso (activa, de un comercio, de algo personal o de un gasto
+    -- que no va a una obra ni a un prestamista), con lo de «entra solo» encendido. Si no, nada se toca
+    v_clave := nullif(btrim(coalesce(p->>'clave', '')), '');
+    if v_clave is null or left(v_clave, 2) <> 'C:' then
+      raise exception using errcode = '22023', message = 'Falta qué regla aplicar (la de un comercio).';
     end if;
-  exception when others then
-    v_cob := jsonb_build_object('error', left(sqlerrm, 300));
-  end;
-  select * into cfg from bandeja_config where id = 1;
-  if not coalesce(cfg.solo, false) or not exists (select 1 from bandeja_memoria bm where bm.activa and bm.solo) then
-    return jsonb_strip_nulls(jsonb_build_object('cobradas', v_cob))
-           || jsonb_build_object('encendido', coalesce(cfg.solo, false), 'registrados', '[]'::jsonb, 'esperan', 0, 'no', 0, 'completo', true,
-                                 'recibos', v_rec);
+    select * into mem from bandeja_memoria bm where bm.clave = v_clave and bm.activa;
+    if not found then
+      raise exception using errcode = '22023', message = 'Eso no está entre lo que la Bandeja recuerda.';
+    end if;
+    if not (mem.solo and mem.clase = 'comercio' and mem.accion in ('gasto', 'personal')) then
+      raise exception using errcode = 'MX008',
+        message = format('Lo de %s no está marcado «que lo siguiente entre solo»: lo que espera de ahí se contesta en su grupo, con «Así es».',
+                         mem.nombre);
+    end if;
+    if mem.datos ? 'obra' or (mem.accion = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = mem.datos->>'cuenta') = 'obligatoria') then
+      raise exception using errcode = 'MX008',
+        message = 'Lo que va a una obra no entra así: a qué obra fue cada compra no lo sabe una regla. Contéstalo en su grupo, con la obra.';
+    end if;
+    if fn_bandeja_prestamista(mem.nombre) is not null then
+      raise exception using errcode = 'MX008',
+        message = 'Lo que se le paga a un prestamista es la cuota de un préstamo (una parte baja la deuda y otra son intereses): no entra así, se contesta uno a uno.';
+    end if;
+    select * into cfg from bandeja_config where id = 1;
+    if not coalesce(cfg.solo, false) then
+      raise exception using errcode = 'MX008',
+        message = 'Lo de «entra solo» está apagado (en «Lo que recuerdo»): enciéndelo para aplicar lo que me dijiste, o contesta cada grupo con «Así es».';
+    end if;
+    -- (la misma decisión aunque corte por reloj: una sola tanda; y desde el último que miró la llamada anterior)
+    v_tanda := case when coalesce(p->>'tanda', '') ~ '^[0-9a-fA-F-]{36}$' then (p->>'tanda')::uuid else gen_random_uuid() end;
+    v_max := case when coalesce(p->>'max', '') ~ '^[0-9]{1,5}$' and (p->>'max')::int > 0 then (p->>'max')::int end;
+    if jsonb_typeof(p->'tras') = 'object' and coalesce(p->'tras'->>'f', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+       and coalesce(p->'tras'->>'id', '') ~ '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' then
+      v_tf := (p->'tras'->>'f')::date;
+      v_tid := (p->'tras'->>'id')::uuid;
+    end if;
+    v_fin := clock_timestamp() + make_interval(secs => least(greatest(coalesce(fn_bandeja_num(p->>'ms'), 3000), 50), 6000) / 1000.0);
+  else
+    -- (el reloj: «segundos» es el nombre de antes; «ms» manda)
+    v_ms := least(greatest(coalesce(fn_bandeja_num(p->>'ms'), fn_bandeja_num(p->>'segundos') * 1000, 3000), 100), 25000);
+    v_fin := clock_timestamp() + make_interval(secs => v_ms / 1000.0);
+    begin
+      v_rec := fn_bandeja_recibos(jsonb_build_object('ms', round(v_ms / 2)));
+    exception when others then
+      v_rec := jsonb_build_object('esperan', 0, 'error', left(sqlerrm, 300));
+    end;
+    -- (C-P3 paquete B) lo que el libro ya cobró entero y la ficha no dice (un pago en línea): se deja dicho aquí, esté o no
+    -- encendido lo de «entra solo». Si no se puede, nada queda a medias y lo dice (`cobradas.error`); sale solo si hizo algo
+    begin
+      v_cob := fn_bandeja_cobradas(jsonb_build_object('ms', round(v_ms / 4), 'corrio', coalesce(p->>'corrio', 'pantalla')));
+      if v_cob->'marcadas' = '[]'::jsonb and v_cob->'hitos' = '[]'::jsonb then
+        v_cob := null;
+      end if;
+    exception when others then
+      v_cob := jsonb_build_object('error', left(sqlerrm, 300));
+    end;
+    select * into cfg from bandeja_config where id = 1;
+    if not coalesce(cfg.solo, false) or not exists (select 1 from bandeja_memoria bm where bm.activa and bm.solo) then
+      return jsonb_strip_nulls(jsonb_build_object('cobradas', v_cob))
+             || jsonb_build_object('encendido', coalesce(cfg.solo, false), 'registrados', '[]'::jsonb, 'esperan', 0, 'no', 0, 'completo', true,
+                                   'recibos', v_rec);
+    end if;
   end if;
   for m in select mb.* from movimientos_banco mb
-            where mb.estado = 'pendiente' and mb.monto < 0 and abs(mb.monto) <= cfg.solo_tope
-              -- (cuarta vuelta: solo «sin ticket». «dudosa» no es hoy un motivo de c6; si lo fuera, no es para entrar solo)
-              and coalesce(mb.propuesta->>'motivo', '') = 'sin_ticket'
-              and mb.posible_duplicado_de is null
-              and not exists (select 1 from bandeja_hechos h where h.movimiento_id = mb.id and h.deshecho_el is not null)
+            where mb.estado = 'pendiente' and mb.monto < 0
+              -- (lo que la pasada de siempre deja fuera antes de mirar nada; al aplicar una regla a lo que esperaba se mira abajo,
+              -- cargo por cargo, para decir por qué se queda)
+              and (v_esp or (abs(mb.monto) <= cfg.solo_tope
+                             -- (cuarta vuelta: solo «sin ticket». «dudosa» no es hoy un motivo de c6; si lo fuera, no es para entrar solo)
+                             and coalesce(mb.propuesta->>'motivo', '') = 'sin_ticket'
+                             and mb.posible_duplicado_de is null
+                             and not exists (select 1 from bandeja_hechos h where h.movimiento_id = mb.id and h.deshecho_el is not null)))
+              -- (C-F31: lo que una llamada anterior de la misma tanda ya miró no se mira otra vez)
+              and (v_tf is null or (mb.fecha, mb.id) > (v_tf, v_tid))
             order by mb.fecha, mb.id loop
     c := fn_bandeja_contraparte(m.desc_norm, m.memo, m.monto, m.tipo_banco, m.cheque);
     continue when c->>'clase' <> 'comercio' or not (c ? 'clave');
-    select * into mem from bandeja_memoria bm where bm.clave = c->>'clave' and bm.activa and bm.solo and bm.accion in ('gasto', 'personal');
-    continue when not found;
-    -- (cuarta vuelta) «QUE LO SIGUIENTE ENTRE SOLO» es lo que el banco trajo DESPUÉS de poner la regla: lo que ya esperaba en la
-    -- Bandeja se propone con lo recordado, no entra solo (antes entraba en la siguiente pasada, sin su «Así es»)
-    continue when mem.solo_desde is not null and m.importado_el <= mem.solo_desde;
-    -- (ni lo que sale hacia un prestamista: es la cuota de un préstamo)
-    continue when fn_bandeja_prestamista(m.desc_norm) is not null;
-    -- (lo que va a una obra no entra solo: se propone)
-    continue when mem.datos ? 'obra'
-               or (mem.accion = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = mem.datos->>'cuenta') = 'obligatoria');
-    -- (ni lo que el banco describe distinto de cuando se puso la regla: el permiso de una ciudad cuya regla es de la luz)
-    continue when not fn_bandeja_memoria_vale(mem.accion || '|' || coalesce(mem.datos->>'cuenta', case when mem.accion = 'personal' then '3200' else '' end),
-                                              mem.sugerida, m.desc_norm);
-    if v_k > 0 and clock_timestamp() > v_fin then
+    if v_esp then
+      -- (C-F31) solo los de ESA clave, y lo que la pasada de siempre filtra antes de mirar, aquí dice por qué se queda
+      continue when c->>'clave' is distinct from v_clave;
+      v_por := case when m.posible_duplicado_de is not null then 'duplicado'
+                    when exists (select 1 from bandeja_hechos h where h.movimiento_id = m.id and h.deshecho_el is not null) then 'deshecho'
+                    when coalesce(m.propuesta->>'motivo', 'sin_propuesta') = 'sin_propuesta' then 'sin_mirar'
+                    when m.propuesta->>'motivo' <> 'sin_ticket' then 'otra'
+                    when abs(m.monto) > cfg.solo_tope then 'tope' end;
+    else
+      select * into mem from bandeja_memoria bm where bm.clave = c->>'clave' and bm.activa and bm.solo and bm.accion in ('gasto', 'personal');
+      continue when not found;
+      -- (cuarta vuelta) «QUE LO SIGUIENTE ENTRE SOLO» es lo que el banco trajo DESPUÉS de poner la regla: lo que ya esperaba en la
+      -- Bandeja se propone con lo recordado, no entra solo (antes entraba en la siguiente pasada, sin su «Así es»). Lo que ya
+      -- esperaba entra solo con el toque de Edgar (C-F31: ya_esperaban)
+      continue when mem.solo_desde is not null and m.importado_el <= mem.solo_desde;
+      v_por := null;
+    end if;
+    -- (lo mismo en las dos: ni lo que sale hacia un prestamista —es la cuota de un préstamo—; ni lo que va a una obra —se
+    -- propone—; ni lo que el banco describe distinto de cuando se puso la regla —el permiso de una ciudad cuya regla es de la luz—)
+    v_por := coalesce(v_por,
+               case when fn_bandeja_prestamista(m.desc_norm) is not null then 'prestamista'
+                    when mem.datos ? 'obra'
+                         or (mem.accion = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = mem.datos->>'cuenta') = 'obligatoria')
+                      then 'obra'
+                    when not fn_bandeja_memoria_vale(mem.accion || '|' || coalesce(mem.datos->>'cuenta', case when mem.accion = 'personal' then '3200' else '' end),
+                                                     mem.sugerida, m.desc_norm)
+                      then 'describe' end);
+    if v_por is not null then
+      if v_esp then
+        v_qued := v_qued || jsonb_build_object('movimiento_id', m.id, 'por', v_por, 'por_que', case v_por
+                    when 'duplicado' then 'Se parece a otro movimiento: dime primero si es el mismo.'
+                    when 'deshecho' then 'Ya lo deshiciste una vez: contéstalo en su tarjeta.'
+                    when 'sin_mirar' then 'El banco todavía no lo ha mirado: toca «Casar otra vez» y vuelve a aplicarla.'
+                    when 'otra' then 'Para este el banco tiene otra explicación (su recibo, un traspaso…): míralo en su tarjeta.'
+                    when 'tope' then format('Pasa de %s, lo más que entra solo: contéstalo en su tarjeta.', fn_bandeja_usd(cfg.solo_tope))
+                    when 'prestamista' then 'El banco dice que va a un prestamista: es la cuota de un préstamo, no un gasto entero.'
+                    when 'obra' then 'Va a una obra, y a cuál fue no lo sabe una regla.'
+                    else 'El banco lo describe distinto de cuando me lo dijiste: puede ser otra cosa. Míralo en su tarjeta.' end);
+        v_uf := m.fecha;
+        v_uid := m.id;
+      end if;
+      continue;
+    end if;
+    if v_k > 0 and (clock_timestamp() > v_fin or (v_max is not null and v_k >= v_max)) then
       v_comp := false;
       exit;
     end if;
     v_k := v_k + 1;
-    r := fn_bandeja_hacer(m.id, mem.accion, mem.datos - 'obra', jsonb_build_object('fuente', 'solo', 'corrio', coalesce(p->>'corrio', 'pantalla')));
+    r := fn_bandeja_hacer(m.id, mem.accion, mem.datos - 'obra',
+                          case when v_esp then jsonb_build_object('fuente', 'grupo', 'tanda', v_tanda, 'ya_esperaban', true,
+                                                                  'corrio', coalesce(p->>'corrio', 'pantalla'))
+                               else jsonb_build_object('fuente', 'solo', 'corrio', coalesce(p->>'corrio', 'pantalla')) end);
+    if v_esp then
+      v_uf := m.fecha;
+      v_uid := m.id;
+    end if;
     if coalesce((r->>'hecho')::boolean, false) then
       v_reg := v_reg || jsonb_build_object('hecho_id', r->>'hecho_id', 'movimiento_id', m.id, 'fecha', m.fecha, 'monto', m.monto,
                                            'descripcion', m.descripcion, 'texto', r->>'texto');
       v_ia := v_ia || coalesce(r->'propuestas_ia', '[]'::jsonb);
+      v_ia_ig := v_ia_ig || coalesce(r->'propuestas_ia_iguales', '[]'::jsonb);
+      v_monto := v_monto + m.monto;
     else
       v_no := v_no + 1;
+      if v_esp then
+        -- (la puerta del banco, hoy y sin motivo, lo frena: se queda, con lo que dijo en llano; su porqué se escribe en su tarjeta)
+        v_qued := v_qued || jsonb_strip_nulls(jsonb_build_object('movimiento_id', m.id, 'por', 'puerta',
+                    'por_que', coalesce(nullif(r->>'por_que', ''), 'No se registró: sigue en la Bandeja.'), 'pide_motivo', r->'pide_motivo'));
+      end if;
     end if;
   end loop;
+  if v_esp then
+    return jsonb_strip_nulls(jsonb_build_object(
+      'clave', v_clave, 'nombre', mem.nombre, 'tanda', v_tanda, 'encendido', true, 'registrados', v_reg, 'hechos', jsonb_array_length(v_reg),
+      'monto', v_monto, 'quedan', v_qued, 'no', v_no, 'completo', v_comp,
+      'sigue', case when not v_comp then jsonb_build_object('f', v_uf, 'id', v_uid) end,
+      'propuestas_ia', nullif(v_ia, '[]'::jsonb), 'propuestas_ia_iguales', nullif(v_ia_ig, '[]'::jsonb)));
+  end if;
   return jsonb_strip_nulls(jsonb_build_object('encendido', true, 'registrados', v_reg, 'esperan', 0, 'no', v_no, 'completo', v_comp,
                                               'propuestas_ia', nullif(v_ia, '[]'::jsonb), 'recibos', v_rec, 'cobradas', v_cob));
 end $$;
 revoke execute on function public.fn_bandeja_solo(jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_solo(jsonb) to authenticated;
-comment on function public.fn_bandeja_solo(jsonb) is 'c17: LA RUTINA QUE REGISTRA SOLA (una regla de Edgar, no la IA): primero mira si llegó el recibo de algún cargo que ya estaba registrado (no cambia ninguno: esperan arriba la respuesta de Edgar) y deja dicho en Proyectos lo que el libro ya cobró entero sin pasar por una tarjeta (fn_bandeja_cobradas: un pago en línea); después, los cargos de un comercio con regla «que entre solo» de algo personal o de un gasto que no lleva obra, descritos por el banco como cuando se puso la regla, hasta el tope, que c6 da por «sin ticket», sin sospecha de duplicado, nunca deshechos, y que la puerta de c6 hoy no frena. Nunca un depósito, un Zelle, un cheque, el cajero, la nómina, un traspaso ni un costo de obra. Corta por reloj (3 s de fábrica).';
+comment on function public.fn_bandeja_solo(jsonb) is 'c17: LA RUTINA QUE REGISTRA SOLA (una regla de Edgar, no la IA): primero mira si llegó el recibo de algún cargo que ya estaba registrado (no cambia ninguno: esperan arriba la respuesta de Edgar) y deja dicho en Proyectos lo que el libro ya cobró entero sin pasar por una tarjeta (fn_bandeja_cobradas: un pago en línea); después, los cargos de un comercio con regla «que entre solo» de algo personal o de un gasto que no lleva obra, descritos por el banco como cuando se puso la regla, hasta el tope, que c6 da por «sin ticket», sin sospecha de duplicado, nunca deshechos, y que la puerta de c6 hoy no frena. Nunca un depósito, un Zelle, un cheque, el cajero, la nómina, un traspaso ni un costo de obra. Corta por reloj (3 s de fábrica). (C-F31) Con {clave, ya_esperaban: true}, el toque de Edgar en una regla «que entre solo»: lo mismo, para TODOS los cargos pendientes de esa clave, también lo que ya esperaba cuando se puso la regla; cada uno como una decisión suya de grupo (una tanda, que se deshace entera); lo que no entra dice por qué (quedan); corta por reloj y dice «sigue» (desde dónde: tras).';
 
 -- LA TAREA SIN PANTALLA (pg_cron, o el SQL Editor; sin API): corre la
 -- rutina EN NOMBRE DEL DUEÑO que encendió lo de solo (el mecanismo de c10,

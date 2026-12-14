@@ -185,6 +185,8 @@
       // (cuarta vuelta) las tarjetas de una contraparte de la que Edgar acaba de decir algo, que se miran otra vez en el momento (n: la
       // tanda; de: qué tanda pidió cada tarjeta, para no fundir lo de una tanda anterior); y si lo de detrás falló (se dice en la franja)
       partes: { toque: 0, corriendo: false, err: null }, detras: { ids: new Set(), t: null, n: 0, vuelo: 0, mal: false }, pensando: new Set(), quedo: null,
+      // (14-dic, C-F31) lo que dejó «Aplicar a los que esperan» en una regla: {clave, texto, ok}, escrito junto a esa regla
+      esperanRes: null,
       // lec: cada lectura de fn_bandeja_leer lleva su número al SALIR; las listas de la franja solo se toman de la más nueva que haya llegado
       mirando: { n: 0, de: new Map() }, lec: { n: 0, puesta: 0 } },
     plaid: null, plaidErr: null, mfa: null,
@@ -5026,6 +5028,7 @@
           // (cuarta vuelta: el grupo no tiene caja de «Dímelo»: lo que hay es la lista de abajo, y así se dice)
           : g.mixto ? `<p class="ct-bn-sin" data-bn-g-t data-bn-g-mixto>Aquí dentro hay cosas distintas: sus tarjetas no dicen todas lo mismo. Míralos abajo; si de verdad son lo mismo, elígelo una vez en la lista y vale para los ${n}, y si no, «Verlos uno por uno».</p>`
           : `<p class="ct-bn-sin" data-bn-g-t>Todavía no sé qué son. Elígelo una vez aquí abajo y vale para los ${n}.</p>`}
+        ${lote ? "" : bnEsperanHTML(((S.bn.datos && S.bn.datos.memoria) || []).find(r => r.clave === g.clave), g.ms.length, true) + bnEsperanResHTML(g.clave)}
         ${bnGrupoListaHTML(g, false)}
         ${lote ? "" : `<label class="ct-campo">Son…<select data-bn-g-cat data-bn-g-cat0="${esc(cat)}"${dis}>${bnCatOpciones(lado, cat, true, extra)}</select></label>
           <div class="ct-bn-g-campos" data-bn-g-campos>${s ? bnCamposHTML(s, null, bnPreGrupo(g)) : ""}</div>
@@ -5073,6 +5076,8 @@
     const tocar = () => { card.dataset.tocada = "1"; };
     card.addEventListener("input", tocar); card.addEventListener("change", tocar);
     const asi = card.querySelector("[data-bn-g-asi]"); if (asi) asi.addEventListener("click", () => bnAsiGrupo(card, g));
+    // (14-dic, C-F31) «Aplicar a los que esperan», si ese comercio tiene una regla «que entre solo»
+    wireBnEsperan(card);
     card.querySelector("[data-bn-g-ver]").addEventListener("click", () => {
       S.bj.grupo = { clave: g.clave, nombre: g.nombre || "", ids: new Set(g.ms.map(m => m.movimiento_id)) };
       // (se va a contestarlos en la lista: el grupo se pliega, y así sus cuentas se ponen al día con cada respuesta)
@@ -5238,6 +5243,98 @@
       ${suyos.length ? `<details class="ct-bn-tanda-l"><summary>Verlos uno por uno</summary><div class="ct-bn-hechos">${suyos.map(bnHechoItHTML).join("")}</div></details>` : ""}
     </article>`;
   }
+  // ---------- (14-dic, C-F31) «APLICAR A LOS QUE ESPERAN» ----------
+  // Una regla «que lo siguiente entre solo» vale para lo que el banco trae DESPUÉS de ponerla: los cargos de ese comercio que ya
+  // esperaban se quedaban esperando (118 compras a plazos, 11 peajes y una suscripción, con su regla ya puesta). En esa regla («Lo que
+  // recuerdo») y en el grupo de ese comercio, un botón: con el toque de Edgar (y su confirmación), la base pasa por TODOS los cargos de
+  // ese comercio que esperan con los mismos controles que lo que entra solo, registra los que los cumplen como una decisión suya (una
+  // tanda, que se deshace entera en «Lo que contestaste estos días») y dice por qué se queda cada uno de los demás. Con muchos, la base
+  // corta por reloj y dice «sigue»: se la llama otra vez con su tanda y desde donde se quedó
+  // ¿se puede aplicar? Una regla «que entre solo» de un comercio, de algo personal o de un gasto que no va a una obra, con lo de «entra
+  // solo» encendido (la base lo comprueba otra vez)
+  const bnReglaAplica = r => !!r && r.solo === true && !r.obra && r.clase === "comercio" && ["gasto", "personal"].includes(r.accion) && bnCfg().solo !== false;
+  // los cargos de la Bandeja de esa clave (la base mira todos los suyos, también los que no forman un grupo)
+  const bnEsperanN = clave => { const tj = (S.bn.datos && S.bn.datos.tarjetas) || {};
+    return (S.bandeja || []).filter(f => num(f.monto) < 0 && (tj[f.movimiento_id] || {}).clave === clave).length; };
+  function bnEsperanHTML(regla, n, enGrupo) {
+    if (!bnReglaAplica(regla) || !n) return "";
+    const nom = esc(regla.nombre || "ese comercio"), dis = mfaActivo() ? "" : " disabled";
+    return `<div class="ct-bn-esp" data-bn-esp="${esc(regla.clave)}"${enGrupo ? " data-bn-esp-g" : ""}>
+      <p>${enGrupo ? `Ya me dijiste que lo siguiente de ${nom} entre solo, pero ${n === 1 ? "este ya esperaba aquí" : "estos ya esperaban aquí"} (o algo ${n === 1 ? "lo" : "los"} frenó). Puedo registrar${n === 1 ? "lo" : "los"} como me dijiste.`
+        : `${n === 1 ? "Espera 1 cargo" : `Esperan ${n} cargos`} de ${nom} que no ${n === 1 ? "entró solo" : "entraron solos"}: ya ${n === 1 ? "estaba" : "estaban"} aquí cuando me lo dijiste (o algo ${n === 1 ? "lo" : "los"} frenó).`}</p>
+      <div class="ct-acciones"><button type="button" class="accion secundaria chica" data-bn-esp-btn${dis}>Aplicar a los que esperan</button></div>
+      <div class="ct-form" hidden></div></div>`;
+  }
+  // lo que dejó el último «Aplicar a los que esperan» de esa regla (el aviso de abajo se va en unos segundos)
+  const bnEsperanResHTML = clave => { const x = S.bn.esperanRes;
+    return x && x.clave === clave ? `<p class="ct-aviso ${x.ok ? "ok" : "warn"} ct-bn-esp-res" data-bn-esp-res role="status">${esc(x.texto)}</p>` : ""; };
+  // el botón, con su confirmación (registra en el libro: se dice antes qué va a pasar)
+  function wireBnEsperan(cont) {
+    cont.querySelectorAll("[data-bn-esp]").forEach(bl => {
+      const regla = ((S.bn.datos && S.bn.datos.memoria) || []).find(r => r.clave === bl.dataset.bnEsp), btn = bl.querySelector("[data-bn-esp-btn]");
+      if (!regla || !btn) return;
+      btn.addEventListener("click", () => {
+        if (!mfaActivo()) { mostrarErrorForma(bl, "Registrar toca el libro: primero activa el código del teléfono (Conexiones y seguridad) y entra con él."); return; }
+        const n = bnEsperanN(regla.clave), dice = String(regla.texto || "").replace(/^.*?→\s*/, "");
+        montarForma(bl, formaHTML(`Voy a registrar ${n === 1 ? "el cargo" : `los ${n} cargos`} de ${esc(regla.nombre || "ese comercio")} que esperan como me dijiste${dice ? ` (${esc(dice)})` : ""}, con los mismos controles que lo que entra solo: el que pase de ${esc(fmt(bnCfg().solo_tope))}, el que el banco explique de otra forma o crea repetido, el que ya deshiciste o el que ahora el banco describa distinto se queda, y te digo por qué. Si te equivocas, se deshacen juntos en «Lo que contestaste estos días».`,
+          "", n === 1 ? "Sí, regístralo" : `Sí, regístralos`), () => bnAplicarEsperan(bl, regla, n));
+      });
+    });
+  }
+  // en llano: cuántos entraron y por cuánto, y cuántos se quedan y por qué (cada porqué una vez, con cuántos)
+  function bnEsperanTexto(regla, hechos, monto, quedan) {
+    const nom = regla.nombre || "Ese comercio", por = new Map();
+    quedan.forEach(q => { const t = String((q && q.por_que) || "No se registró.").trim(); por.set(t, (por.get(t) || 0) + 1); });
+    const razones = [...por.entries()].map(([t, k]) => (k > 1 ? `${t.replace(/\.$/, "")} (${k}).` : t)).join(" ");
+    const qd = quedan.length ? ` ${plural(quedan.length, "se queda", "se quedan")} en la Bandeja. ${razones}` : "";
+    return hechos ? `${nom}: ${plural(hechos, "registrado", "registrados")} por ${fmtAbs(monto)} con lo que me dijiste.${qd}${hechos > 1 ? " Se deshacen juntos en «Lo que contestaste estos días»." : ""}`
+      : quedan.length ? `${nom}: ninguno se registró.${qd}` : `${nom}: ya no esperaba ninguno.`;
+  }
+  async function bnAplicarEsperan(bl, regla, n) {
+    if (S.ocupado) { mostrarErrorForma(bl, "Espera un momento: estoy terminando lo anterior."); return; }
+    if (!navigator.onLine) { mostrarErrorForma(bl, "Sin señal: no se hizo nada."); return; }
+    S.ocupado = true;
+    const apagados = [...bl.querySelectorAll("button, textarea, input")].filter(b => !b.disabled);
+    apagados.forEach(b => { b.disabled = true; });
+    const p = { clave: regla.clave, ya_esperaban: true, corrio: "pantalla" };
+    let hechos = 0, monto = 0;
+    const quedan = [], ia = [], iaIguales = [], nuevos = [];
+    let fallo = null;
+    try {
+      for (let i = 0; i < BN_TANDAS; i++) {
+        bnAvance(bl, hechos ? `Registrándolos en el libro… van ${hechos}${n > 1 ? ` de ${n}` : ""}.` : "Registrándolos en el libro…");
+        const r = await DB._rpc("fn_bandeja_solo", { p: { ...p } }), x = r && typeof r === "object" ? r : {};
+        hechos += nOk(x.hechos); monto += num(x.monto) || 0;
+        (Array.isArray(x.registrados) ? x.registrados : []).forEach(y => { if (y && y.hecho_id) nuevos.push(y.hecho_id); });
+        quedan.push(...(Array.isArray(x.quedan) ? x.quedan : []));
+        ia.push(...(Array.isArray(x.propuestas_ia) ? x.propuestas_ia : []));
+        iaIguales.push(...(Array.isArray(x.propuestas_ia_iguales) ? x.propuestas_ia_iguales : []));
+        // (la misma decisión aunque la base corte por reloj: una sola tanda, desde el último que miró)
+        if (x.tanda) p.tanda = x.tanda;
+        if (!x.sigue || typeof x.sigue !== "object") break;
+        p.tras = x.sigue;
+      }
+    } catch (err) { fallo = err; }
+    S.ocupado = false;
+    apagados.forEach(b => { b.disabled = false; });
+    if (fallo && !hechos) {
+      // (nada entró: la regla no se puede aplicar —la base dice por qué— o la base no contestó; se dice aquí mismo)
+      mostrarErrorForma(bl, bnError(fallo));
+      if (esFalloDeRed(fallo)) bnDudar([]);
+      return;
+    }
+    S.saldos = null;
+    const texto = (fallo ? `Se registraron ${hechos} y ahí se paró: ${bnError(fallo)} ` : "") + bnEsperanTexto(regla, hechos, monto, quedan);
+    S.bn.esperanRes = { clave: regla.clave, texto, ok: hechos > 0 && !fallo };
+    nuevos.forEach(id => S.bn.nuevos.add(id));
+    S.bn.abiertas.mem = true;
+    if (hechos) S.bn.abiertas.recientes = true;
+    if (bl.hasAttribute("data-bn-esp-g")) S.bn.grupoAbierto = regla.clave;
+    bnCerrarIADe(ia, iaIguales);
+    S.hooks.avisar(texto, !hechos || !!fallo);
+    if (fallo && esFalloDeRed(fallo)) { bnDudar([]); return; }
+    if (S.pagina === "bandeja") await pintarBandeja();
+  }
   // una tarifa de un procesador, en llano: «Intuit: el 2.99 % de cada factura · la confirmaste en 3 cobros»
   const bnTarifaTexto = x => `${cap(String(x.proc || "").toLowerCase())}: el ${num(x.pct)} %${num(x.fijo) ? ` más ${fmt(x.fijo)}` : ""} de cada factura${num(x.tope) ? ` (${fmt(x.tope)} como mucho)` : ""} · ${x.origen === "aprendida" ? "la apunté de un cobro tuyo" : `la confirmaste en ${plural(nOk(x.veces), "cobro", "cobros")}`}`;
   function bnFranjaHTML() {
@@ -5252,6 +5349,8 @@
     const tandas = (Array.isArray(d.tandas) ? d.tandas : []).map(t => ({ t, suyos: rec.filter(r => r.tanda === t.tanda) })), enTanda = new Set(tandas.map(z => z.t.tanda));
     const sueltos = rec.filter(r => !r.tanda || !enTanda.has(r.tanda));
     const ult = bnCfg().solo_ultimo, nSolo = mem.filter(r => r.solo).length;
+    // (14-dic, C-F31) los cargos que esperan con una regla «que entre solo» que se les puede aplicar: se dice ya en el titular
+    const nEsp = mem.filter(bnReglaAplica).reduce((s, r) => s + bnEsperanN(r.clave), 0);
     // (lo último, arriba; las 30 más recientes. Segunda revisión del 9-dic: si hay más renglones que los que se enseñan, se dice
     // cuántos; y el título cuenta FACTURAS distintas, no renglones: una misma factura puede tener dos —la marca y, otro día, su hito—)
     const cobsTodas = ult && Array.isArray(ult.cobradas) ? ult.cobradas.filter(r => r && typeof r === "object") : [];
@@ -5293,7 +5392,7 @@
         <p class="ct-nota">Si te equivocaste, «Deshacer»: lo registrado se anula (queda escrito que se anuló) y el movimiento vuelve a la Bandeja. Lo que contestaste por grupo se deshace entero, con un solo porqué.</p>
       </details>` : "",
       mem.length || tar.length ? `<details class="ct-bn-lista ct-bn-mem" id="ct-bn-mem"${S.bn.abiertas.mem ? " open" : ""}>
-        <summary><b>Lo que recuerdo</b>${mem.length ? ` · ${plural(mem.length, "comercio o persona", "comercios o personas")}` : " · lo que cobran los procesadores de tarjetas"}${nSolo ? (apagado ? ` · ninguno entra solo ahora (está apagado aquí dentro)` : ` · ${plural(nSolo, "entra solo", "entran solos")}`) : ""}</summary>
+        <summary><b>Lo que recuerdo</b>${mem.length ? ` · ${plural(mem.length, "comercio o persona", "comercios o personas")}` : " · lo que cobran los procesadores de tarjetas"}${nSolo ? (apagado ? ` · ninguno entra solo ahora (está apagado aquí dentro)` : ` · ${plural(nSolo, "entra solo", "entran solos")}`) : ""}${nEsp ? ` · ${nEsp === 1 ? "1 cargo espera" : `${nEsp} cargos esperan`} desde antes` : ""}</summary>
         <div class="ct-bn-cfg"><label class="ct-casilla"><input type="checkbox" id="ct-bn-cfg-solo"${bnCfg().solo !== false ? " checked" : ""}> Dejar que entre solo lo que yo marque aquí</label>
           <label class="ct-campo ct-bn-cfg-tope">Hasta cuánto cada cargo<select id="ct-bn-cfg-tope">${[...new Set(BN_TOPES.concat(num(bnCfg().solo_tope) || []))].sort((a, b) => a - b).map(v => `<option value="${v}"${v === num(bnCfg().solo_tope) ? " selected" : ""}>${esc(fmt(v))}</option>`).join("")}</select></label></div>
         <ul class="ct-bn-mem-l">${mem.map(r => `<li data-bn-mem="${esc(r.clave)}"><span class="ct-bn-mem-t">${esc(r.texto || r.nombre || "")}</span>
@@ -5301,7 +5400,8 @@
             // (lo que va a una obra NUNCA entra solo —qué obra fue no lo sabe una regla—: no se ofrece una casilla que la base rechazaría;
             // y con el interruptor de arriba apagado, la casilla dice que ahora no entra nada)
             ? (r.obra ? `<small class="ct-bn-mem-n" data-bn-mem-obra>lo de una obra no entra solo</small>`
-              : `<label class="ct-casilla${apagado ? " ct-bn-apagada" : ""}"><input type="checkbox" data-bn-mem-solo${r.solo ? " checked" : ""}> entra solo${apagado ? " (apagado arriba)" : ""}</label>`) : ""}<button type="button" class="ct-jr-link" data-bn-mem-olvidar>Olvidar</button></span></li>`).join("")}</ul>
+              : `<label class="ct-casilla${apagado ? " ct-bn-apagada" : ""}"><input type="checkbox" data-bn-mem-solo${r.solo ? " checked" : ""}> entra solo${apagado ? " (apagado arriba)" : ""}</label>`) : ""}<button type="button" class="ct-jr-link" data-bn-mem-olvidar>Olvidar</button></span>
+          ${bnEsperanHTML(r, bnEsperanN(r.clave), false)}${bnEsperanResHTML(r.clave)}</li>`).join("")}</ul>
         ${mem.length ? `<p class="ct-nota">Lo que recuerdo solo te lo PROPONGO: tú tocas «Así es». Entra solo únicamente lo que marques, y solo los cargos de comercios que no van a una obra: un depósito, un Zelle a una persona o la nómina, nunca.</p>` : ""}
         ${tar.length ? `<div class="ct-bn-tarifas" id="ct-bn-tarifas"><h4>Lo que cobran los procesadores de tarjetas, según tus cobros</h4>
           <ul class="ct-bn-mem-l">${tar.map((x, i) => `<li data-bn-tarifa="${i}"><span class="ct-bn-mem-t">${esc(bnTarifaTexto(x))}</span><span class="ct-bn-mem-a"><button type="button" class="ct-jr-link" data-bn-tarifa-olvidar>Olvidar</button></span></li>`).join("")}</ul>
@@ -5357,6 +5457,8 @@
       card.querySelectorAll("[data-bn-recibo-op]").forEach(btn => btn.addEventListener("click", () => bnReciboAsi(card, r, btn)));
     });
     const mem = $("ct-bn-mem"); if (!mem) return;
+    // (14-dic, C-F31) «Aplicar a los que esperan», en cada regla que lo ofrece
+    wireBnEsperan(mem);
     // `despues`: true si lo guardado puede REGISTRAR algo (encender «entra solo», subir el tope): entonces la Bandeja se lee otra vez,
     // con la rutina delante; si no (olvidar, apagar), solo se ponen al día las tarjetas a las que toca (una función que las elige) y la franja
     const guardar = async (fn, args, aviso, despues) => {
@@ -5402,7 +5504,7 @@
       return;
     }
     const x = r && typeof r === "object" ? r : {};
-    S.ocupado = false; S.saldos = null;
+    S.ocupado = false; S.saldos = null; S.bn.esperanRes = null;
     if (x.solo_apagado) S.bn.solo.el = 0;
     bnCerrarIA(x.ia_caducar, "caducar");
     if (x.olvidado) S.bn.solo.el = 0;
@@ -5454,7 +5556,7 @@
       else if (n && S.pagina === "bandeja") { S.saldos = null; await pintarBandeja(); }
       return;
     }
-    S.ocupado = false; S.saldos = null;
+    S.ocupado = false; S.saldos = null; S.bn.esperanRes = null;
     if (apagada) S.bn.solo.el = 0;
     bnCerrarIA(ia, "caducar");
     const porQue = quedan.length ? String(quedan[0].por_que || "no se pudo").replace(/\.$/, "") : "";

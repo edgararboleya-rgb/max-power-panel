@@ -3495,6 +3495,16 @@ function b19Rpc(fn, a) {
   }
   if (fn === 'fn_bandeja_validar') return a.p_movimiento === F19.ids.hd3 && a.p_accion === 'gasto' && d.proyecto_id === 'oficina-nch-7xq2' ? F19.validar : { ok: false, falta: 'f19: sin capturar' };
   if (fn === 'fn_bandeja_solo') {
+    // (14-dic, C-F31) «APLICAR A LOS QUE ESPERAN» en la regla de Netflix (su guion): la primera llamada, sin tanda ni «tras»; la base
+    // (capturada con «max» 1) dice «sigue», y la siguiente va con SU tanda y desde donde se quedó. Otra cosa no se capturó
+    if ((a.p || {}).ya_esperaban === true) {
+      const p = a.p, G = F19.guiones.esperan, pg = B19.guion === 'esperan' ? G[B19.pasoG] : null;
+      if (!pg || p.clave !== 'C:NETFLIX' || p.corrio !== 'pantalla') return b19Falta('aplicar a los que esperan fuera de su guion, o de otra regla');
+      if (pg.paso === 'esperan') return !p.tanda && !p.tras ? b19PasoG('esperan') : b19Falta('aplicar a los que esperan: la primera llamada va sin tanda y sin «tras»');
+      if (pg.paso === 'esperan2') return p.tanda === G[1].resp.tanda && JSON.stringify(p.tras) === JSON.stringify(G[1].resp.sigue) ? b19PasoG('esperan2')
+        : b19Falta('aplicar a los que esperan: la segunda llamada va con la tanda de la primera y desde donde dijo «sigue»');
+      return b19Falta('aplicar a los que esperan: el guion ya había terminado');
+    }
     // (segunda vuelta) el recibo que llegó después: la rutina lo mira (tercera vuelta: no cambia ninguno; los deja todos a la vista)
     // (tercera vuelta) y el cargo que llega después de deshacer la decisión que puso «que entre solo»: espera
     if (B19.guion === 'recibos' || B19.guion === 'recibos2' || (B19.guion === 'tanda_solo' && B19.llega)) { const r = b19PasoG('solo'); if (r) { B19.llega = false; return r; } }
@@ -3580,8 +3590,10 @@ function b19Rpc(fn, a) {
   }
   if (fn === 'fn_bandeja_deshacer_tanda') {
     // (tercera vuelta) la tanda que dejó «que entre solo»: deshacerla apaga la regla, salvo deja_solo: false (su guion es otro)
-    const g = ['tanda', 'tanda_solo', 'tanda_deja'].includes(B19.guion) ? F19.guiones[B19.guion] : null, deja = op.deja_solo === false;
-    if (!g || a.p_tanda !== g[0].resp.tanda || deja !== (B19.guion === 'tanda_deja')) return b19Falta('deshacer_tanda fuera de su guion' + (deja ? ' (con deja_solo: false)' : ''));
+    // (14-dic, C-F31) y la tanda de «Aplicar a los que esperan» (la de su primera llamada: la segunda sigue en ella)
+    const g = ['tanda', 'tanda_solo', 'tanda_deja', 'esperan'].includes(B19.guion) ? F19.guiones[B19.guion] : null, deja = op.deja_solo === false;
+    const tanda0 = g ? (B19.guion === 'esperan' ? g[1] : g[0]).resp.tanda : null;
+    if (!g || a.p_tanda !== tanda0 || deja !== (B19.guion === 'tanda_deja')) return b19Falta('deshacer_tanda fuera de su guion' + (deja ? ' (con deja_solo: false)' : ''));
     return b19PasoG('deshacer_tanda') || b19Falta('el guion ya había deshecho su tanda');
   }
   if (fn === 'fn_bandeja_deshacer') {
@@ -4404,7 +4416,7 @@ async function escenaF19(b, errs) {
   // la Bandeja otra vez como al principio (la base de mentira y lo que la pantalla recuerda de la sesión)
   // (la base simulada vuelve al principio: lo que la página recuerda de esta sesión —las propuestas de la IA de antes que ya cerró— también)
   const reinicio = async (q, antes) => { b19Reset(); if (antes) antes(); await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bn.grupoAbierto = null; s.bj.abierta = null; s.bj.grupo = null;
-    s.bn.ia.hechas.clear(); s.bn.ia.mal.clear(); s.bn.quedo = null; }); await ve(q, 'bandeja'); };
+    s.bn.ia.hechas.clear(); s.bn.ia.mal.clear(); s.bn.quedo = null; s.bn.esperanRes = null; }); await ve(q, 'bandeja'); };
   const esta = (q, k) => q.locator(`.ct-mov[data-id="${ID[k]}"]`).count();
   // ni nombres de funciones ni códigos de cuenta (los montos y las fechas no cuentan)
   const sinJerga = t => !/fn_[a-z]|\b\d{4}(-\d{4})?\b/.test(String(t).replace(/\$[\d,]+(\.\d\d)?/g, '').replace(/#[A-Z0-9-]+/g, ''));
@@ -4412,7 +4424,7 @@ async function escenaF19(b, errs) {
   // (segunda vuelta) la Bandeja al principio de un guion del banco (el recibo que llega después, la tanda, lo ya contestado).
   // `solo`: si al abrirla corre la rutina de «entra solo» (si no, como si hubiera corrido hace un momento)
   const conGuion = async (q, nombre, solo) => { b19Reset(); b19Guion(nombre);
-    await q.evaluate(s0 => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bn.grupoAbierto = null; s.bn.verGrupos = false; s.bj.abierta = null; s.bj.grupo = null; s.bn.duda = null; s.bn.solo.el = s0 ? 0 : Date.now(); }, !!solo);
+    await q.evaluate(s0 => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bn.grupoAbierto = null; s.bn.verGrupos = false; s.bj.abierta = null; s.bj.grupo = null; s.bn.duda = null; s.bn.esperanRes = null; s.bn.solo.el = s0 ? 0 : Date.now(); }, !!solo);
     await ve(q, 'bandeja'); };
   // DOS TOQUES seguidos en el mismo botón (el dedo que rebota): los dos clics llegan antes de que la pantalla pueda apagarlo
   const dosToques = async (q, loc) => { await loc.scrollIntoViewIfNeeded(); await loc.evaluate(b => { b.click(); b.click(); }); await q.waitForTimeout(250); await pintado(q); };
@@ -5283,6 +5295,66 @@ async function escenaF19(b, errs) {
           cuantas(n0, 'fn_bandeja_solo') === 1 && TS[2].resp.registrados.length === 0 && (await q.locator(`.ct-mov[data-id="${nf5}"]`).count()) === 1 && (await q.locator('#ct-bn-solos').count()) === 0, await tostada(q));
       } else ok('(tercera vuelta) …y si Edgar DESMARCA la casilla (la regla estaba bien; se equivocó en otra cosa), la llamada lo dice (deja_solo: false), la regla sigue encendida y el aviso también lo dice («…Lo de ese comercio sigue entrando solo, como dijiste.»)',
         !!l && l.args.p_opciones && l.args.p_opciones.deja_solo === false && /^Deshechos 2: volvieron a la Bandeja\. Lo de ese comercio sigue entrando solo, como dijiste\.$/.test(await tostada(q)) && /1 comercio o persona · 1 entra solo/.test(await plano(q, '#ct-bn-mem > summary')), await tostada(q));
+    }
+    // -- (14-dic, C-F31) «APLICAR A LOS QUE ESPERAN» --
+    // La regla de Netflix «que lo siguiente entre solo» se puso contestando UNA tarjeta, con tres cargos suyos ya esperando (uno por
+    // encima del tope): no entraron solos. «Lo que recuerdo» (y el grupo de Netflix) lo dice y ofrece aplicarla a lo que espera; con
+    // la confirmación de Edgar, la pantalla llama a la rutina con la clave de la regla y la sigue llamando con su tanda mientras diga
+    // «sigue» (la base se capturó con «max» 1: corta como si cada cargo tardara más que el reloj); lo que entró y lo que se quedó, con
+    // su porqué, queda escrito junto a la regla; y la tanda se deshace entera
+    {
+      const GE = F19.guiones.esperan, tjE = GE[0].despues.leer.tarjetas || {};
+      const nfs = Object.keys(tjE).filter(id => tjE[id].clave === 'C:NETFLIX');
+      const regs = [GE[1].resp.registrados[0].movimiento_id, GE[2].resp.registrados[0].movimiento_id], queda = GE[2].resp.quedan[0].movimiento_id;
+      await conGuion(q, 'esperan');
+      const memD = q.locator('#ct-bn-mem');
+      if (!(await memD.evaluate(d => d.open))) { await memD.locator('> summary').click(); await q.waitForTimeout(150); }
+      const bl = q.locator('[data-bn-mem="C:NETFLIX"] [data-bn-esp]'), gN = q.locator('[data-bn-grupo="C:NETFLIX"]');
+      ok('(14-dic, C-F31) «APLICAR A LOS QUE ESPERAN»: la regla de Netflix «que lo siguiente entre solo», puesta con tres cargos suyos ya esperando, lo dice en «Lo que recuerdo» (y su titular cuenta los que esperan) y ofrece «Aplicar a los que esperan»; el grupo de Netflix también lo ofrece',
+        nfs.length === 3 && (await bl.count()) === 1 && (await plano(q, '[data-bn-mem="C:NETFLIX"] [data-bn-esp] > p')) === 'Esperan 3 cargos de NETFLIX que no entraron solos: ya estaban aquí cuando me lo dijiste (o algo los frenó).'
+        && /· 3 cargos esperan desde antes$/.test(await plano(q, '#ct-bn-mem > summary')) && !(await bl.locator('[data-bn-esp-btn]').isDisabled())
+        && (await gN.locator('[data-bn-esp-g]').count()) === 1 && (await plano(q, '[data-bn-grupo="C:NETFLIX"] [data-bn-esp] > p')) === 'Ya me dijiste que lo siguiente de NETFLIX entre solo, pero estos ya esperaban aquí (o algo los frenó). Puedo registrarlos como me dijiste.',
+        `${await plano(q, '#ct-bn-mem > summary')} · ${await plano(q, '[data-bn-mem="C:NETFLIX"]')}`);
+      // (sin el botón —un conta.js de antes— no hay nada que tocar: lo que sigue sale en rojo sin parar la escena)
+      if (!(await bl.locator('[data-bn-esp-btn]').count())) {
+        for (const que of ['el botón primero dice lo que va a pasar', 'con el «Sí», la rutina con la clave de la regla y otra vez con su tanda', 'lo que entró y lo que se quedó, escrito junto a la regla', 'y se deshace entera'])
+          ok(`…${que}`, false, 'no hay botón «Aplicar a los que esperan»');
+      } else {
+      let n0 = llamadas.length;
+      await bl.locator('[data-bn-esp-btn]').click(); await q.waitForTimeout(150);
+      const fE = bl.locator('.ct-form'), tE = (await fE.locator('.ct-form-t').textContent()).replace(/\s+/g, ' ').trim();
+      ok('…el botón primero dice lo que va a pasar (los 3, como dijo, con los mismos controles que lo que entra solo y su tope, y dónde se deshacen), sin llamar a nada; «Cancelar» lo cierra',
+        cuantas(n0, 'fn_bandeja_solo') === 0 && /^Voy a registrar los 3 cargos de NETFLIX que esperan como me dijiste \(es tuyo, no de la empresa\), con los mismos controles que lo que entra solo: el que pase de \$500\.00, /.test(tE)
+        && /se deshacen juntos en «Lo que contestaste estos días»\.$/.test(tE) && sinJerga(tE)
+        && await (async () => { await fE.locator('[data-cerrar]').click(); await q.waitForTimeout(100); return (await fE.isHidden()) && cuantas(n0, 'fn_bandeja_solo') === 0; })(), tE);
+      await bl.locator('[data-bn-esp-btn]').click(); await q.waitForTimeout(150);
+      n0 = llamadas.length;
+      await fE.locator('button[type="submit"]').click(); await esperarLlamada(q, n0, 'fn_bandeja_leer'); await pintado(q); await q.waitForTimeout(250);
+      const ls = desde(n0).filter(x => x.fn === 'fn_bandeja_solo');
+      ok('…con el «Sí»: la pantalla llama a la rutina con la clave de la regla y «ya esperaban»; la base dice «sigue» (cortó por reloj) y la pantalla la llama OTRA vez con su tanda y desde donde se quedó; después lee la Bandeja',
+        ls.length === 2 && ls[0].args.p.clave === 'C:NETFLIX' && ls[0].args.p.ya_esperaban === true && ls[0].args.p.corrio === 'pantalla' && !('tanda' in ls[0].args.p) && !('tras' in ls[0].args.p)
+        && ls[1].args.p.tanda === GE[1].resp.tanda && JSON.stringify(ls[1].args.p.tras) === JSON.stringify(GE[1].resp.sigue) && cuantas(n0, 'fn_bandeja_leer') >= 1 && cuantas(n0, 'fn_bandeja_grupo') === 0,
+        JSON.stringify(ls.map(x => x.args)));
+      const res = 'NETFLIX: 2 registrados por $31.48 con lo que me dijiste. 1 se queda en la Bandeja. Pasa de $500.00, lo más que entra solo: contéstalo en su tarjeta. Se deshacen juntos en «Lo que contestaste estos días».';
+      const tdE = q.locator(`#ct-bn-recientes [data-bn-tanda="${GE[1].resp.tanda}"]`);
+      ok('…lo que entró y lo que se quedó, en llano y con su porqué: en el aviso y escrito junto a la regla (que sigue ofreciéndolo para el que queda); los dos ya no están en la Bandeja, el del tope sí, y su tanda está en «Lo que contestaste estos días» con «Deshacer los 2»',
+        (await tostada(q)) === res && (await plano(q, '[data-bn-mem="C:NETFLIX"] [data-bn-esp-res]')) === res && sinJerga(res)
+        && /^Espera 1 cargo de NETFLIX que no entró solo/.test(await plano(q, '[data-bn-mem="C:NETFLIX"] [data-bn-esp] > p'))
+        && (await q.locator(`.ct-mov[data-id="${regs[0]}"]`).count()) + (await q.locator(`.ct-mov[data-id="${regs[1]}"]`).count()) === 0 && (await q.locator(`.ct-mov[data-id="${queda}"]`).count()) === 1
+        && (await tdE.count()) === 1 && /Deshacer los 2/.test(await tdE.locator('[data-bn-tanda-deshacer]').textContent()),
+        `${await tostada(q)} · ${await plano(q, '[data-bn-mem="C:NETFLIX"]')}`);
+      await tdE.locator('[data-bn-tanda-deshacer]').click(); await q.waitForTimeout(150);
+      const fT = tdE.locator('> .ct-form');
+      await fT.locator('textarea[name="motivo"]').fill('no eran míos: son de la oficina');
+      n0 = llamadas.length;
+      await fT.locator('button[type="submit"]').click(); await esperarLlamada(q, n0, 'fn_bandeja_leer'); await pintado(q); await q.waitForTimeout(250);
+      const lT = ultima(n0, 'fn_bandeja_deshacer_tanda');
+      ok('…y se deshace entera, como una decisión por grupo: UNA llamada con su tanda; vuelven los dos, la regla deja de entrar sola (lo dice el aviso) y ya no se ofrece, ni queda escrito lo de antes',
+        !!lT && cuantas(n0, 'fn_bandeja_deshacer_tanda') === 1 && lT.args.p_tanda === GE[1].resp.tanda && /^Deshechos 2: volvieron a la Bandeja\. Y lo de NETFLIX ya no entra solo: te lo propongo\.$/.test(await tostada(q))
+        && (await q.locator(`.ct-mov[data-id="${regs[0]}"]`).count()) + (await q.locator(`.ct-mov[data-id="${regs[1]}"]`).count()) === 2
+        && (await q.locator('[data-bn-esp]').count()) === 0 && (await q.locator('[data-bn-esp-res]').count()) === 0,
+        `${await tostada(q)} · ${await q.locator('[data-bn-esp], [data-bn-esp-res]').count()}`);
+      }
     }
     await reinicio(q);
     // -- (tercera vuelta) LO QUE CAMBIA POR OTRO LADO mientras Edgar contesta --
