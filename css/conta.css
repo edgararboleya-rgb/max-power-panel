@@ -1997,3 +1997,32 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-bn-rep .ct-acciones { margin: 0; }
 #conta-raiz .ct-bn-alt:empty { display: none; }
 #conta-raiz .ct-bn-alt { min-width: 0; }
+/* (C-F33) quién paga por un cliente, en la tarjeta del depósito: «¿… paga por …?» (con «Sí») y «Me dijiste que … paga por …» (con «Ya no») */
+#conta-raiz .ct-pagador { display: grid; gap: .4rem; margin: .5rem 0 0; padding: .6rem .8rem .7rem; border-radius: 12px; border: 1px solid var(--mp-line); border-left: 4px solid var(--cu); background: var(--mp-card); min-width: 0; }
+#conta-raiz .ct-pagador > * { min-width: 0; margin: 0; }
+#conta-raiz .ct-pagador-t { font-size: .95rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+#conta-raiz .ct-pagador .ct-nota { font-size: .88rem; line-height: 1.45; overflow-wrap: anywhere; }
+#conta-raiz .ct-pagador .ct-acciones .accion { flex: 1 1 12rem; justify-content: center; text-align: center; min-height: var(--tap); white-space: normal; overflow-wrap: anywhere; }
+#conta-raiz .ct-pagador-res:empty { display: none; }
+@media (min-width: 900px) {
+  #conta-raiz .ct-bn > .ct-pagador { grid-column: 1; margin: 0; }
+  #conta-raiz .ct-pagador .ct-acciones .accion { flex: 0 1 16rem; }
+}
+/* (C-D11) la tarjeta que corta a mitad de mes, en Conciliar: «saldo del corte + lo que pasó después» (el cálculo, la lista y «Usar …»)
+   y, en la conciliación que salió de él, su estado (provisional, confirmado, no cuadra, cambió) con su porqué */
+#conta-raiz #ct-corte-abrir { white-space: normal; text-align: left; min-height: var(--tap); overflow-wrap: anywhere; }
+#conta-raiz .ct-corte { display: grid; gap: .5rem; margin: .6rem 0 0; padding: .7rem .8rem .8rem; border-radius: 12px; border: 1px solid var(--mp-line); border-left: 4px solid var(--mp-blue); background: var(--mp-card); min-width: 0; }
+#conta-raiz .ct-corte[hidden] { display: none; }
+#conta-raiz .ct-corte > *, #conta-raiz .ct-corte-res > * { min-width: 0; margin: 0; }
+#conta-raiz .ct-corte .ct-campo[hidden] { display: none; }
+#conta-raiz .ct-corte-res { display: grid; gap: .45rem; }
+#conta-raiz .ct-corte-cifra { font-size: 1.02rem; font-weight: 700; }
+#conta-raiz .ct-corte-cifra b { font-size: 1.15rem; }
+#conta-raiz .ct-corte .ct-nota, #conta-raiz .ct-corte-est .ct-nota { overflow-wrap: anywhere; }
+#conta-raiz .ct-corte .ct-acciones .accion { white-space: normal; text-align: center; min-height: var(--tap); overflow-wrap: anywhere; }
+#conta-raiz .ct-corte-est { display: grid; gap: .35rem; margin: .5rem 0; padding: .6rem .8rem; border-radius: 12px; border: 1px solid var(--mp-line); background: var(--mp-card); min-width: 0; }
+#conta-raiz .ct-corte-est > * { margin: 0; min-width: 0; }
+#conta-raiz .ct-corte-est[data-corte-estado="no_cuadra"], #conta-raiz .ct-corte-est[data-corte-estado="cambio"] { border-left: 4px solid var(--bad); }
+#conta-raiz .ct-corte-est[data-corte-estado="provisional"] { border-left: 4px solid var(--mp-warn-bd); }
+#conta-raiz .ct-corte-est[data-corte-estado="confirmado"] { border-left: 4px solid var(--ok-ink); }
+#conta-raiz .ct-corte-det summary { font-size: .9rem; }

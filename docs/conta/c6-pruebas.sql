@@ -292,6 +292,160 @@
 -- aquí); una función de pg_temp con ese nombre, o nombrarla en la consulta,
 -- no vale. Con el c6 anterior (2026120301) falla: la cuota entra.
 --
+-- C-F33 (14-dic-2026; piden la marca 2026121404): QUIÉN PAGA POR UN
+-- CLIENTE, de la 181 a la 185. El cobro que llega con el nombre de OTRA
+-- empresa (la del cliente, o quien paga por él): Edgar dice una vez «este
+-- pagador es este cliente» (banco_pagadores, por fn_banco_pagador_alta) y
+-- desde entonces lo suyo POR EL MONTO EXACTO va primero en la propuesta de
+-- lo que mande; nada se registra solo. La 181: la tabla y quién la toca (el
+-- dueño por su función, con su sesión; el equipo y anon, nada; a mano,
+-- nadie; no se borra; el control la vigila). La 182: antes de decirlo, la
+-- factura del otro cliente va primero y la propuesta no dice nada; dicho,
+-- la suya (también la de su otra obra) va primero, marcada, y el depósito
+-- sigue esperando. La 183: la pregunta («pagador_ofrece»), solo con UNA
+-- factura exacta, un nombre en el banco que no es el de su obra ni su
+-- cliente; contestarla con lo que dice; y el nombre que trae el banco
+-- (fn_banco_pagador_de). La 184: un pagador conocido no hace cuadrar lo que
+-- no cuadra (una parte de su factura no se mueve ni entra) y su cobro
+-- anotado va primero sin casar solo. La 185: quitarlo pide su motivo y la
+-- fila se queda; decirlo otra vez es otra fila; el siguiente «Casar» rehace
+-- los demás depósitos de ese pagador. Las obras, el cliente y el pagador
+-- son inventados y se deshacen con cada prueba. Con el c6 de antes
+-- (2026121403) fallan las cinco.
+--
+-- C-D11 (14-dic-2026; piden la marca 2026121405): LA TARJETA QUE CORTA A
+-- MITAD DE MES, de la 186 a la 188. El cierre pide la conciliación al
+-- último día del mes; la tarjeta de prueba corta el 21 y lo de después
+-- llega en un archivo de la actividad reciente sin saldo. «Cuadrar» desde
+-- el corte ({"desde_corte": …} en vez del saldo): la 186, solo calcular
+-- (no escribe; ofrece el estado de cuenta del corte), con lo escrito, y
+-- usarlo (el saldo con su motivo y su documento, provisional, cuadra y se
+-- confirma); y el statement siguiente: lo confirma, no cuadra (con el
+-- saldo que él da al fin de mes) o trae algo del tramo («cambio»). La 187,
+-- un banco (suma igual) y lo que no deja calcular: lo importado corto, un
+-- posible duplicado sin contestar, otro saldo que el del estado de cuenta
+-- del corte; lo dicho «es el mismo» y lo que Plaid quitó no cuentan, lo
+-- ignorado sí; y lo mal pedido (22023). La 188, la provisional abierta: un
+-- cargo del tramo que llega después pide calcular otra vez (no se
+-- confirma), calcularla otra vez la arregla, el mismo saldo a mano no
+-- quita nada y otro sí, un lote con otro saldo del fin de mes no pide
+-- motivo (lo tiene) y la ya confirmada no se calcula. Los comercios son
+-- inventados («ZZ … PRUEBA»). Con el c6 de antes (2026121404) fallan las
+-- tres.
+--
+-- C-F36 (14-dic-2026; piden la marca 2026121406): EL PAGO EN LÍNEA DE
+-- QUICKBOOKS, de la 196 a la 201. El depósito de QuickBooks Payments
+-- («REAL TIME TRANSFER RECD FROM … FROM: Intuit Payments Inc. …») es lo
+-- que UN cliente pagó en línea UNA factura, entero (la comisión llega
+-- aparte, «TRAN FEE»): por eso no trae el nombre del cliente. La 196: la
+-- factura que QuickBooks marcó pagada por ese monto va primero (antes iba
+-- la más nueva, sin pagar) y la propuesta lo dice con su número y el día;
+-- por XFER, sin el ruido de «el banco nombra a alguien» ni la pregunta de
+-- quién paga; nada se registra hasta pulsarla. La 197: varias marcadas
+-- pagadas del mismo monto (todas, la más cercana antes), y la ventana (de
+-- 10 días antes a 1 después, con sus bordes). La 198: ninguna sola, la
+-- suma justa de dos o de tres marcadas; ninguna (y lo neto de comisión,
+-- al final: QuickBooks manda el pago entero). La 199: lo que ya está
+-- registrado (el cobro anotado casa solo como siempre; uno fuera de la
+-- ventana va primero y lo de QuickBooks pide su porqué): nunca dos veces.
+-- La 200: la comisión («TRAN FEE» de Intuit) a 6130 y la suscripción de
+-- QuickBooks a 6500, propuestas y nunca solas; lo que no es de Intuit, el
+-- préstamo de QuickBooks y la nómina no. La 201: QuickBooks la marca
+-- pagada DESPUÉS de llegar el depósito: el siguiente «Casar» lo rehace.
+-- Las obras, los clientes y las facturas son inventados («ZZ … PRUEBA»,
+-- ids negativos, montos de más de un millón) y se deshacen con cada
+-- prueba. Con el c6 de antes (2026121405) fallan las seis.
+-- Ronda de arreglo (14-dic-2026, la misma marca), de la 202 a la 206. La
+-- 202: el pago de QuickBooks nunca casa solo como la otra mitad de un pase
+-- entre cuentas propias (R3 ni R1; por XFER ni por CREDIT), y el pase de
+-- verdad casa con su depósito de verdad. La 203: un cobro anotado de otra
+-- factura y otro monto no le quita el primer lugar a la factura que
+-- QuickBooks marcó pagada, la tarjeta no dice que ya lo explica, y
+-- registrarla pide su nota (sin ella, MX008); el otro cobro sigue libre.
+-- La 204: el cobro anotado que solo cuadraría neto de comisión va al
+-- final. La 205: lo que se lee del banco (ni el préstamo ni la nómina de
+-- QuickBooks; solo «Intuit Payments Inc.» es el pago en línea), la que se
+-- cobró por QuickBooks primero, el día de Miami en los dos bordes, y sin
+-- los lotes del procesador netos de comisión. La 206: marcar pagada una
+-- factura fuera de la ventana de todo pago de QuickBooks que espera no
+-- rehace ninguna propuesta. Con el borrador de C-F36 fallan las cinco.
+--
+-- C-F35 (14-dic-2026; piden la marca 2026121403): EL MISMO CARGO POR PLAID
+-- Y POR EL ESTADO DE CUENTA, CON OTRO TEXTO, de la 174 a la 180 y de la
+-- 189 a la 195. El cargo
+-- que llega por un camino queda marcado «posible duplicado» de SU gemelo
+-- del otro camino (mismo monto a 3 días o menos, diga lo que diga), y si
+-- hay uno, siempre de alguno: entre varios, el que comparte palabras con
+-- su texto, después el libre antes que el que ya tiene un gemelo de este
+-- camino (propuesto, tomado por otra fila de la misma carga, o, para el
+-- estado de cuenta, dicho «es el mismo»), y nunca el que ya tiene su
+-- gemelo seguro. La 174: un peaje y un seguro del mismo monto y día en un
+-- CSV, y los dos por Plaid: cada uno marcado del suyo (antes, los dos del
+-- mismo), lo marcado no se registra («Casar» lo deja esperando, clasificar
+-- es MX008), y dicho «es el mismo», el cargo entra una vez. La 175: los dos
+-- órdenes (Plaid y después el CSV; el QFX y después Plaid, a 3 días sí y a
+-- 4 no), el de Plaid cuyo único parecido ya tiene un gemelo propuesto
+-- (marcado de él igual; su CSV, cuando llega, marcado de él), dos del
+-- mismo CSV en dos lotes (sin marca, y el lote lo avisa; antes, marcado) y
+-- dos del mismo Plaid el mismo día y la cuota dos semanas después (sin
+-- marca, como antes). La 176: cada pieza de la elección, una por una (las
+-- palabras antes que el orden en que entraron, que la distancia y que lo
+-- libre; lo libre antes que lo propuesto, por los dos lados; lo dicho por
+-- Plaid y lo que ya casó por su id, nunca). La 177: el gemelo de verdad que
+-- llega DESPUÉS de uno que no lo era, en los dos órdenes (los dos
+-- marcados; contestado lo de uno, el otro sigue esperando; nada se
+-- registra dos veces). La 178 (segunda ronda): otra descarga del estado de
+-- cuenta de un cargo ya dicho «es el mismo» (el CSV con otra fecha o con
+-- otro texto, el QFX con otro FITID: marcados de su gemelo de Plaid); lo
+-- libre antes que lo dicho, y lo dicho a la par de lo propuesto. La 179: el
+-- gemelo de verdad en la MISMA carga (la tienda y el video juntos por Plaid
+-- o en un CSV, y el peaje de cada día: los dos marcados); lo libre sigue
+-- antes; lo seguro de la carga, nunca. La 180: lo que Plaid quitó no es
+-- gemelo de nadie ni cuenta como propuesto (por los dos lados); las
+-- palabras de 3 letras o sin letras no cuentan; y lo de antes del corte que
+-- el otro camino ya trae después se avisa (a 3 días sí, a 4 no, y no si el
+-- de después ya tiene su gemelo). Con el c6 de producción (2026120901)
+-- fallan la 174, la 175, la 176, la 178, la 179 y la 180 (la 177 pasa:
+-- aquel marcaba de alguno, aunque fuera del equivocado, cuando llegaban en
+-- cargas distintas); con el borrador 2026121402 del mismo día, la 178, la
+-- 179 y la 180 (con el 2026121401, además la 175, la 176 y la 177).
+-- Y, de la tercera ronda, la 189 y la 190 (van al final, detrás de las de
+-- C-D11). La 189: lo que Plaid QUITA y vuelve a mandar con otro id. El
+-- reemplazo de uno de Plaid ya dicho «es el mismo» queda marcado del mismo
+-- cargo del estado de cuenta (en otra carga y en la misma; en el otro orden
+-- entra sin marca y el cargo cuenta una vez); lo que se quitó (o se quita
+-- en esta carga) no ocupa al suyo ni es gemelo de nadie; no se traga al
+-- del estado de cuenta con su misma fecha, monto y texto; y «es el mismo»
+-- que uno quitado con la pregunta pendiente no se deja decir (MX008),
+-- salvo que el quitado se dijera a su vez «es el mismo» que otro que
+-- sigue. La 190: las palabras de cuatro letras cuentan, y el gemelo de
+-- antes del corte se ofrece al que llega después del corte. Con el c6 de
+-- producción (2026120901) fallan las dos (la 190, porque aquel no miraba
+-- las palabras); con los borradores, la 189 (la 190 pasa: sujeta lo que
+-- ninguna prueba sujetaba).
+-- Y, de la cuarta ronda, la 191 y la 192. La 191: la corrección de Plaid
+-- («modified»: el mismo id con otra fecha u otro monto, que entra como una
+-- copia marcada del original) es la MISMA transacción: si Plaid quita ese
+-- id se van las dos, y el reemplazo queda marcado del cargo del estado de
+-- cuenta (antes la copia se quedaba viva, el freno de «es el mismo»
+-- mandaba decir que no y el reemplazo se juntaba con ella en silencio: el
+-- cargo, dos veces); «es el mismo» se deja decir de la misma transacción
+-- ya quitada; y dos ids de Plaid no se juntan. La 192: el aviso cuando
+-- Plaid quita un cargo ya dicho «es el mismo» con su reemplazo ya dentro
+-- sin marca, y la copia de Plaid dicha «es el mismo», que no le quita su
+-- gemelo al estado de cuenta. Con el borrador de la tercera ronda fallan
+-- las dos.
+-- Y, de la quinta ronda, de la 193 a la 195. La 193: la corrección de Plaid
+-- que Edgar ya REGISTRÓ no se va cuando Plaid quita su id: sigue contando,
+-- y el reemplazo (otro id, en la misma carga o en otra) entra marcado de
+-- ella (con el borrador de la cuarta ronda entraba sin marca: el cargo, dos
+-- veces, sin nada que preguntar); la que aún espera sí se va. La 194: lo
+-- que la cuarta ronda dejó sin sujetar (cuándo NO sale el aviso del gemelo
+-- dicho que se va; «es el mismo» que un FITID que el banco borró no se deja
+-- decir). La 195: el aviso cuando Plaid quita el cargo que contaba y su
+-- gemelo del estado de cuenta ya está ignorado, y cuándo no. Con el
+-- borrador de la cuarta ronda fallan la 193 y la 195.
+--
 -- C-F20 (9-dic-2026): la 131 ya no depende del día en que se corre. Su
 -- reloj fingido solo iba hacia delante (el mayor entre hoy y el día
 -- pedido): desde el mes siguiente al primer mes abierto, «hoy» era el día
@@ -351,13 +505,15 @@ begin
   -- (Estas pruebas son las de ESTA versión del banco: con una c6-banco.sql
   -- anterior pegada, sus pruebas nuevas saldrían en rojo por lo que falta,
   -- no por un fallo del libro.)
-  if public.fn_banco_version() < 2026120901 then
+  if public.fn_banco_version() < 2026121404 then
     raise exception using
       errcode = 'MX000',
-      message = format('c6-pruebas NO se corrió: la c6-banco.sql pegada es anterior (marca %s; estas pruebas piden 2026120901 o '
-                       'más). Vuelve a pegar la c6-banco.sql de esta entrega (entera, o sus dos partes), o el arreglo '
-                       'docs/conta/arreglos/2026-12-09-freno-banco.sql (es para la 2026120301; sobre una anterior van antes '
-                       'los de 2026-11-28-saldo-texto.sql y 2026-12-03-tasa.sql).', public.fn_banco_version());
+      message = format('c6-pruebas NO se corrió: la c6-banco.sql pegada es anterior (marca %s; estas pruebas piden 2026121404 o '
+                       'más). Vuelve a pegar la c6-banco.sql de esta entrega (entera, o sus partes, en orden), o el arreglo '
+                       'docs/conta/arreglos/2026-12-14-pagador-cliente.sql (es para la 2026121403; sobre la 2026120901 va antes '
+                       'el de 2026-12-14-duplicados-csv-plaid.sql, sobre la 2026120301 antes aún el de 2026-12-09-freno-banco.sql, '
+                       'y sobre una anterior, antes, los de 2026-11-28-saldo-texto.sql y 2026-12-03-tasa.sql).',
+                       public.fn_banco_version());
   end if;
 end $$;
 
@@ -390,7 +546,14 @@ declare
   v_huellas text;
   v_banco   text := '-';
   v_ev      text := '-';
+  v_pag     text := '-';
 begin
+  -- (C-F33: quién paga por un cliente; sin la tabla —un c6 de antes—, «-»)
+  if to_regclass('public.banco_pagadores') is not null then
+    execute 'select count(*) || '':'' || coalesce(md5(string_agg(p.id::text || p.pagador || p.proyecto_id || p.activa::text, '',''
+                                                                order by p.id)), ''-'')
+               from public.banco_pagadores p' into v_pag;
+  end if;
   select left(md5(string_agg(h.tipo || ' ' || h.objeto || ' ' || h.md5, ',' order by h.tipo, h.objeto)), 12)
     into v_huellas
     from public.fn_libro_huellas_calcular() h;
@@ -408,7 +571,7 @@ begin
     from unnest(array['recibos', 'facturas', 'horas', 'trabajos_externos', 'materiales', 'externos_equipo']) t;
   return format('asientos=%s lineas=%s contadores=%s cerrados=%s puente=%s cobros=%s aplic=%s devol=%s recibos=%s facturas=%s '
                 'prov=%s alias=%s tarjetas=%s reglas=%s/%s/%s cuentas=%s eventos=%s '
-                'banco=%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s descriptores=%s personales=%s sec=[%s] huellas=%s/%s',
+                'banco=%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s descriptores=%s personales=%s pagadores=%s sec=[%s] huellas=%s/%s',
                 (select count(*) from asientos), (select count(*) from asiento_lineas),
                 (select coalesce(sum(ultimo), 0) from contadores),
                 (select count(*) from periodos where estado = 'cerrado'),
@@ -427,6 +590,7 @@ begin
                 (select md5(string_agg(d.clave || d.patron || coalesce(d.cuenta, ''), ',' order by d.clave)) from banco_descriptores d),
                 (select count(*) || ':' || coalesce(md5(string_agg(p.ultimos4 || p.nombre || p.activa::text, ',' order by p.ultimos4)), '-')
                    from banco_cuentas_personales p),
+                v_pag,
                 coalesce(v_seq, '-'), v_huellas, v_banco);
 end $$;
 revoke execute on function pg_temp.c6_foto() from public, anon, authenticated, service_role;
@@ -12328,6 +12492,3668 @@ begin
   end;
   insert into _pruebas values (173, '(C-F28) el candado del prestamista en fn_banco_clasificar: pregunta a la Bandeja nueva (fn_bandeja_freno_c8, aquí de mentira) antes de mirar nada más; sin ella todo entra como siempre; lo que frena no entra, con motivo o sin él, ni por la API (MX008 con su texto, pendiente y sin asiento); lo que no frena entra; y no pregunta si quien llama es fn_bandeja_hacer, la de public (el pase no se finge)',
                                v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 174. (C-F35, 14-dic) EL MISMO CARGO POR PLAID Y POR EL ESTADO DE CUENTA,
+--      CON OTRO TEXTO, Y SU GEMELO DE VERDAD. En la tarjeta ····9996, un
+--      lote en CSV (sin ids) con dos cargos del mismo monto el mismo día y
+--      textos distintos: un peaje y un seguro de mascota. Después Plaid trae
+--      el seguro un día más tarde y con su propio texto, y en otra
+--      sincronización el peaje. Cada uno de Plaid entra marcado «posible
+--      duplicado» DE SU GEMELO: el seguro del seguro y el peaje del peaje
+--      (entre los dos del mismo monto y día, el que comparte palabras con
+--      su texto; y el que ya tiene su gemelo de Plaid no se vuelve a
+--      ofrecer). Antes los dos de Plaid quedaban marcados del peaje (el
+--      primero del archivo): «¿es el mismo que el peaje?», no, y el seguro
+--      quedaba dos veces. Y lo marcado no se registra: «Casar» lo deja
+--      esperando, clasificarlo es MX008; dicho «es el mismo», queda
+--      ignorado, y el del CSV se registra UNA vez.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'seguro=del seguro peaje=del peaje casar=pendiente:posible_duplicado,pendiente:posible_duplicado clasificar=MX008 '
+                'dicho=ignorado,ignorado vivos=2 asientos=+1';
+  v_x   text;
+  v_a0  bigint;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (174, '(C-F35) Plaid y el estado de cuenta con otro texto: espera, marcado de su gemelo', v_esp,
+                                 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 3, 'monto', '-25.17', 'descripcion', 'ZZ PEAJE NORTE 0417 PRUEBA'),
+                jsonb_build_object('fecha', d + 3, 'monto', '-25.17', 'descripcion', 'ZZ MASCOTIN SEGURO 800 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-seguro', 'fecha', d + 4, 'plaid_monto', '25.17', 'descripcion', 'Mascotin'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-peaje', 'fecha', d + 3, 'plaid_monto', '25.17', 'descripcion', 'Peaje Norte'))));
+    v_obt := format('seguro=%s peaje=%s',
+                    (select case when o.descripcion like '%MASCOTIN%' then 'del seguro' when o.descripcion like '%PEAJE%' then 'del peaje'
+                                 else coalesce(o.descripcion, 'sin marca') end
+                       from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                      where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-seguro')),
+                    (select case when o.descripcion like '%MASCOTIN%' then 'del seguro' when o.descripcion like '%PEAJE%' then 'del peaje'
+                                 else coalesce(o.descripcion, 'sin marca') end
+                       from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                      where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-peaje')));
+    perform fn_banco_casar_todo('2100-9996');
+    v_obt := v_obt || format(' casar=%s,%s', pg_temp.c6_est('2100-9996', 'zz-f35-seguro'), pg_temp.c6_est('2100-9996', 'zz-f35-peaje'));
+    begin
+      perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'zz-f35-seguro'), '[{"cuenta": "6130"}]'::jsonb, 'c6-pruebas C-F35');
+      v_x := 'entró';
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' clasificar=' || v_x;
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-seguro'), true, 'c6-pruebas C-F35: el mismo seguro');
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-peaje'), true, 'c6-pruebas C-F35: el mismo peaje');
+    select count(*) into v_a0 from asientos;
+    -- (el seguro del CSV, si «Casar» no lo registró: a mano, una vez)
+    if (select m.estado from movimientos_banco m where m.cuenta = '2100-9996' and m.descripcion like 'ZZ MASCOTIN%') = 'pendiente' then
+      perform fn_banco_clasificar((select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.descripcion like 'ZZ MASCOTIN%'),
+                                  '[{"cuenta": "6130"}]'::jsonb, 'c6-pruebas C-F35: el seguro, una vez');
+    end if;
+    v_obt := v_obt || format(' dicho=%s,%s vivos=%s asientos=+%s',
+                             (select m.estado from movimientos_banco m where m.id = pg_temp.c6_mov('2100-9996', 'zz-f35-seguro')),
+                             (select m.estado from movimientos_banco m where m.id = pg_temp.c6_mov('2100-9996', 'zz-f35-peaje')),
+                             (select count(*) from movimientos_banco m where m.cuenta = '2100-9996' and m.monto = -25.17
+                                and m.estado <> 'ignorado'),
+                             (select count(*) from asientos) - v_a0);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (174, '(C-F35) Plaid y el estado de cuenta con otro texto: espera, marcado de su gemelo (el que comparte palabras, y no el que ya tiene el suyo); lo marcado no se registra; dicho «es el mismo», el cargo entra una vez',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 175. (C-F35, 14-dic) LOS DOS ÓRDENES, Y LO QUE NO ES EL MISMO.
+--        a. Plaid primero y el CSV después, con otro texto y a dos días:
+--           el del CSV espera, marcado (como antes);
+--        b. un cargo de Plaid cuyo único parecido del CSV (mismo monto, a
+--           dos días) ya tiene un gemelo PROPUESTO de Plaid (sin contestar):
+--           se marca de él igual, porque lo propuesto puede ser lo
+--           equivocado (el borrador 2026121401 lo dejaba sin marca); y
+--           cuando llega su CSV, se marca de él (el que comparte palabras);
+--        c. el QFX del banco y Plaid con otro texto: a 3 días, marcado; a
+--           4, no (la ventana es de 3 días, como siempre);
+--        d. DEL MISMO CSV (sin ids), otro cargo del mismo monto al día
+--           siguiente, con otro texto, en otro lote: no se marca (antes sí),
+--           y el lote lo AVISA (por si fuera el mismo);
+--        e. DEL MISMO Plaid: dos pagos del mismo monto el mismo día a dos
+--           personas, en dos sincronizaciones, y la cuota del mismo monto
+--           dos semanas después: ninguno se marca (como antes);
+--        f. el QFX del banco que trae OTRA VEZ, con otro FITID, un cargo
+--           que ya entró igual por Plaid (misma fecha, monto y texto) y con
+--           el que su primer QFX ya casó: marcado (como antes).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'csv_despues=pendiente:posible_duplicado ya_pareado=pendiente:posible_duplicado su_csv=del seguro qfx_3dias=pendiente:posible_duplicado '
+                'qfx_4dias=pendiente:- csv_mismo=pendiente:- aviso=t plaid_mismo_dia=pendiente:- plaid_cuota=pendiente:- '
+                'fitid_cambiado=repetida,pendiente:posible_duplicado';
+  v_r   jsonb;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (175, '(C-F35) los dos órdenes, y lo que no es el mismo', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- a. Plaid primero, el CSV después
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 plaid a',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-alarma', 'fecha', d + 2, 'plaid_monto', '43.07', 'descripcion', 'Casavigil Monitoreo'),
+                jsonb_build_object('id', 'zz-f35-peaje-b', 'fecha', d + 10, 'plaid_monto', '25.19', 'descripcion', 'Peaje Norte'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 csv a',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 4, 'monto', '-43.07', 'descripcion', 'ZZ ALARMIX SVCS 0099 PRUEBA'),
+                jsonb_build_object('fecha', d + 9, 'monto', '-25.19', 'descripcion', 'ZZ PEAJE NORTE 0418 PRUEBA'))));
+    v_obt := format('csv_despues=%s',
+                    (select m.estado || ':' || coalesce(m.estado_motivo, '-') from movimientos_banco m
+                      where m.cuenta = '2100-9996' and m.descripcion = 'ZZ ALARMIX SVCS 0099 PRUEBA'));
+    -- b. el de Plaid cuyo único parecido ya tiene un gemelo propuesto; después llega su CSV
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 plaid b',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-seguro-b', 'fecha', d + 11, 'plaid_monto', '25.19', 'descripcion', 'Mascotin'))));
+    v_obt := v_obt || ' ya_pareado=' || pg_temp.c6_est('2100-9996', 'zz-f35-seguro-b');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 csv b',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 12, 'monto', '-25.19', 'descripcion', 'ZZ MASCOTIN SEGURO 800 PRUEBA'))));
+    v_obt := v_obt || ' su_csv=' ||
+             (select case when o.id = pg_temp.c6_mov('2100-9996', 'zz-f35-seguro-b') then 'del seguro'
+                          when o.id is null then 'sin marca' else coalesce(o.descripcion, '?') end
+                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+               where p.cuenta = '2100-9996' and p.descripcion = 'ZZ MASCOTIN SEGURO 800 PRUEBA');
+    -- c. el QFX del banco y Plaid, a 3 y a 4 días
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, 1000.00, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 1, 'monto', '-61.43', 'id', 'C6F35Q1', 'nombre', 'ZZ PANTALLIN 866 PRUEBA'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 1, 'monto', '-72.41', 'id', 'C6F35Q2', 'nombre', 'ZZ PATITAS CUIDO PRUEBA'))),
+              '1098', 'c6-pruebas-f35.qfx');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '1098', 'nombre', 'c6-pruebas C-F35 plaid c',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-stream', 'fecha', d + 4, 'plaid_monto', '61.43', 'descripcion', 'Pantallin'),
+                jsonb_build_object('id', 'zz-f35-paws', 'fecha', d + 5, 'plaid_monto', '72.41', 'descripcion', 'Patitas Cuido'))));
+    v_obt := v_obt || format(' qfx_3dias=%s qfx_4dias=%s', pg_temp.c6_est('1098', 'zz-f35-stream'), pg_temp.c6_est('1098', 'zz-f35-paws'));
+    -- d. del mismo CSV, otro cargo del mismo monto al día siguiente
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 csv d1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 15, 'monto', '-40.03', 'descripcion', 'ZZ GAS STATION NORTE PRUEBA'))));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 csv d2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 16, 'monto', '-40.03', 'descripcion', 'ZZ GAS STATION SUR PRUEBA'))));
+    v_obt := v_obt || format(' csv_mismo=%s aviso=%s',
+                             (select m.estado || ':' || coalesce(m.estado_motivo, '-') from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.descripcion = 'ZZ GAS STATION SUR PRUEBA'),
+                             coalesce((select bool_or(a #>> '{}' like '%ZZ GAS STATION SUR PRUEBA%')
+                                         from jsonb_array_elements(v_r->'avisos') a), false));
+    -- e. del mismo Plaid: dos pagos iguales el mismo día, y la cuota dos semanas después
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '1098', 'nombre', 'c6-pruebas C-F35 plaid e1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-pago-ana', 'fecha', d + 6, 'plaid_monto', '150.11', 'descripcion', 'ZZ ZELLE TO ANA PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '1098', 'nombre', 'c6-pruebas C-F35 plaid e2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-pago-luis', 'fecha', d + 6, 'plaid_monto', '150.11', 'descripcion', 'ZZ ZELLE TO LUIS PRUEBA'),
+                jsonb_build_object('id', 'zz-f35-cuota', 'fecha', d + 20, 'plaid_monto', '150.11', 'descripcion', 'ZZ ZELLE TO ANA PRUEBA'))));
+    v_obt := v_obt || format(' plaid_mismo_dia=%s plaid_cuota=%s', pg_temp.c6_est('1098', 'zz-f35-pago-luis'),
+                             pg_temp.c6_est('1098', 'zz-f35-cuota'));
+    -- f. el mismo cargo por Plaid y por el QFX (igual: casan), y otro QFX con otro FITID
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '1098', 'nombre', 'c6-pruebas C-F35 plaid f',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-cafe', 'fecha', d + 8, 'plaid_monto', '9.83', 'descripcion', 'ZZ CAFE UNO PRUEBA'))));
+    v_r := fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d + 7, d + 9, 1000.00, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 8, 'monto', '-9.83', 'id', 'C6F35F1', 'nombre', 'ZZ CAFE UNO PRUEBA'))),
+              '1098', 'c6-pruebas-f35-f1.qfx');
+    v_obt := v_obt || ' fitid_cambiado=' || case when (v_r->>'filas_repetidas')::int = 1 then 'repetida' else coalesce(v_r->>'filas_repetidas', '?') end;
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d + 7, d + 10, 1000.00, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 8, 'monto', '-9.83', 'id', 'C6F35F1-B', 'nombre', 'ZZ CAFE UNO PRUEBA'))),
+              '1098', 'c6-pruebas-f35-f2.qfx');
+    v_obt := v_obt || ',' || pg_temp.c6_est('1098', 'C6F35F1-B');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (175, '(C-F35) los dos órdenes (Plaid y el CSV, el QFX y Plaid, con otro texto, a 3 días sí y a 4 no), el de Plaid cuyo parecido ya tiene un gemelo propuesto (marcado igual), y lo que no es el mismo: del mismo CSV (sin marca, con su aviso) y del mismo Plaid',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 176. (C-F35, 14-dic) CÓMO SE ELIGE EL GEMELO, PIEZA POR PIEZA. Entre
+--      varios del otro camino con el mismo monto a 3 días o menos:
+--        a. LAS PALABRAS ANTES QUE EL ORDEN EN QUE ENTRARON: dos del CSV
+--           el mismo día (primero una antena, después un seguro); Plaid
+--           trae el seguro ese día: marcado del seguro, no de la antena;
+--        b. LAS PALABRAS ANTES QUE LA DISTANCIA: la antena el mismo día
+--           que Plaid y el seguro tres días antes: marcado del seguro;
+--        c. LAS PALABRAS ANTES QUE LO LIBRE: un cargo de otra tienda llegó
+--           antes por Plaid y quedó propuesto como gemelo del de un
+--           servicio de video del CSV; cuando llega el de video por Plaid,
+--           se marca del de video (el que comparte palabras, aunque ya
+--           tenga uno propuesto), y no de otro del CSV que está libre;
+--        d. LO LIBRE ANTES QUE LO PROPUESTO (uno de Plaid ya marcado de
+--           él): dos del CSV del mismo monto y día, y dos de Plaid, sin
+--           palabras en común, en dos sincronizaciones: cada uno de Plaid,
+--           marcado de uno distinto;
+--        e. lo mismo POR EL OTRO LADO (él marcado de uno de Plaid): Plaid
+--           primero, el día 0; el CSV trae dos, el del día 2 (se marca de
+--           él) y el del día 4 (a 4 días: libre); el segundo de Plaid, del
+--           día 3, a un día de los dos, se marca del segundo del CSV, el
+--           libre. (A igual distancia gana el que se escribió antes: aquí el
+--           primero va antes también en el archivo, así que solo lo libre
+--           lo salva. En d, lo mismo: el primero de Plaid toma el que gana
+--           el empate. Desde la segunda ronda del 14-dic los dos del CSV ya
+--           no son del mismo día: en una misma carga, el primero no aparta
+--           al segundo de su único parecido, la 179);
+--        f. LO SEGURO, NUNCA: dicho «es el mismo» del de Plaid y el del
+--           CSV, otro de Plaid del mismo monto dos días después entra sin
+--           marca (ese del CSV ya tiene su gemelo);
+--        g. ni el que ya casó por su id: el QFX y Plaid con la misma fecha,
+--           monto y texto son uno (repetida); el café del día siguiente
+--           por Plaid entra sin marca.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'palabras_orden=del seguro palabras_distancia=del seguro palabras_libre=del video libre_x=distintos libre_y=del segundo '
+                'dicho_mismo=pendiente:- casado_por_id=repetida,pendiente:-';
+  v_r   jsonb;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (176, '(C-F35) cómo se elige el gemelo, pieza por pieza', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- a. las palabras antes que el orden en que entraron
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176a csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 3, 'monto', '-31.07', 'descripcion', 'ZZ ANTENA CABLE 0091 PRUEBA'),
+                jsonb_build_object('fecha', d + 3, 'monto', '-31.07', 'descripcion', 'ZZ MASCOTIN SEGURO 801 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176a plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176a', 'fecha', d + 3, 'plaid_monto', '31.07', 'descripcion', 'Mascotin'))));
+    -- b. las palabras antes que la distancia
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176b csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 5, 'monto', '-32.07', 'descripcion', 'ZZ ANTENA CABLE 0092 PRUEBA'),
+                jsonb_build_object('fecha', d + 2, 'monto', '-32.07', 'descripcion', 'ZZ MASCOTIN SEGURO 802 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176b plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176b', 'fecha', d + 5, 'plaid_monto', '32.07', 'descripcion', 'Mascotin'))));
+    v_obt := format('palabras_orden=%s palabras_distancia=%s',
+                    (select case when o.descripcion like '%MASCOTIN%' then 'del seguro' when o.descripcion like '%ANTENA%' then 'de la antena'
+                                 else coalesce(o.descripcion, 'sin marca') end
+                       from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                      where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-176a')),
+                    (select case when o.descripcion like '%MASCOTIN%' then 'del seguro' when o.descripcion like '%ANTENA%' then 'de la antena'
+                                 else coalesce(o.descripcion, 'sin marca') end
+                       from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                      where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-176b')));
+    -- c. las palabras antes que lo libre
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176c csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 3, 'monto', '-33.07', 'descripcion', 'ZZ PANTALLIN 867 PRUEBA'),
+                jsonb_build_object('fecha', d + 6, 'monto', '-33.07', 'descripcion', 'ZZ TIENDA QUINTA PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176c plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176c-otra', 'fecha', d + 4, 'plaid_monto', '33.07', 'descripcion', 'Ferreteria Sur'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176c plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176c-video', 'fecha', d + 3, 'plaid_monto', '33.07', 'descripcion', 'Pantallin'))));
+    v_obt := v_obt || ' palabras_libre=' ||
+             (select case when o.descripcion like '%PANTALLIN%' then 'del video' when o.descripcion like '%QUINTA%' then 'de la tienda libre'
+                          else coalesce(o.descripcion, 'sin marca') end
+                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+               where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-176c-video'));
+    -- d. lo libre antes que lo propuesto (uno de Plaid ya marcado de él)
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176d csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 3, 'monto', '-34.07', 'descripcion', 'ZZ TIENDA UNO 0093 PRUEBA'),
+                jsonb_build_object('fecha', d + 3, 'monto', '-34.07', 'descripcion', 'ZZ TIENDA DOS 0093 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176d plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176d-1', 'fecha', d + 3, 'plaid_monto', '34.07', 'descripcion', 'Compra Kq'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176d plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176d-2', 'fecha', d + 3, 'plaid_monto', '34.07', 'descripcion', 'Compra Wv'))));
+    v_obt := v_obt || ' libre_x=' ||
+             (select case when p1.posible_duplicado_de is null or p2.posible_duplicado_de is null then 'sin marca'
+                          when p1.posible_duplicado_de = p2.posible_duplicado_de then 'del mismo' else 'distintos' end
+                from movimientos_banco p1, movimientos_banco p2
+               where p1.id = pg_temp.c6_mov('2100-9996', 'zz-f35-176d-1') and p2.id = pg_temp.c6_mov('2100-9996', 'zz-f35-176d-2'));
+    -- e. lo mismo por el otro lado (él marcado de uno de Plaid)
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176e plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176e-1', 'fecha', d, 'plaid_monto', '35.07', 'descripcion', 'Compra Zx'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176e csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 2, 'monto', '-35.07', 'descripcion', 'ZZ TIENDA ALFA 0094 PRUEBA'),
+                jsonb_build_object('fecha', d + 4, 'monto', '-35.07', 'descripcion', 'ZZ TIENDA BETA 0094 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176e plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176e-2', 'fecha', d + 3, 'plaid_monto', '35.07', 'descripcion', 'Compra Yx'))));
+    v_obt := v_obt || ' libre_y=' ||
+             (select case when o.descripcion like '%BETA%' then 'del segundo' when o.descripcion like '%ALFA%' then 'del primero'
+                          else coalesce(o.descripcion, 'sin marca') end
+                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+               where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-176e-2'));
+    -- f. lo seguro, nunca: dicho «es el mismo»
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176f csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 3, 'monto', '-36.07', 'descripcion', 'ZZ RADIO UNO 0095 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176f plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176f-1', 'fecha', d + 3, 'plaid_monto', '36.07', 'descripcion', 'Radio Uno'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-176f-1'), true, 'c6-pruebas C-F35: la misma radio');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 176f plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176f-2', 'fecha', d + 5, 'plaid_monto', '36.07', 'descripcion', 'Radio Uno'))));
+    v_obt := v_obt || ' dicho_mismo=' || pg_temp.c6_est('2100-9996', 'zz-f35-176f-2');
+    -- g. ni el que ya casó por su id
+    v_r := fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d + 7, d + 9, 1000.00, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 8, 'monto', '-9.87', 'id', 'C6F35G1', 'nombre', 'ZZ CAFE DOS PRUEBA'))),
+              '1098', 'c6-pruebas-f35-176g.qfx');
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '1098', 'nombre', 'c6-pruebas C-F35 176g plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176g-1', 'fecha', d + 8, 'plaid_monto', '9.87', 'descripcion', 'ZZ CAFE DOS PRUEBA'))));
+    v_obt := v_obt || ' casado_por_id=' || case when (v_r->>'filas_repetidas')::int = 1 then 'repetida' else coalesce(v_r->>'filas_repetidas', '?') end;
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '1098', 'nombre', 'c6-pruebas C-F35 176g plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-176g-2', 'fecha', d + 9, 'plaid_monto', '9.87', 'descripcion', 'ZZ CAFE DOS PRUEBA'))));
+    v_obt := v_obt || ',' || pg_temp.c6_est('1098', 'zz-f35-176g-2');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (176, '(C-F35) cómo se elige el gemelo: las palabras antes que el orden en que entraron, que la distancia y que lo libre; lo libre antes que lo propuesto, por los dos lados; lo dicho «es el mismo» y lo que ya casó por su id, nunca',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 177. (C-F35, 14-dic) EL GEMELO DE VERDAD QUE LLEGA DESPUÉS DE UNO QUE NO
+--      LO ERA. Lo propuesto puede ser lo equivocado: no se descarta.
+--        A. el CSV trae un servicio de video; Plaid trae primero un cargo
+--           de otra tienda del mismo monto dos días después (su CSV aún no
+--           llega): marcado del de video (es el único); después Plaid trae
+--           el de video: marcado también del de video. Dicho «no es el
+--           mismo» del de la tienda, el de video SIGUE esperando; dicho
+--           «es el mismo» de él, quedan dos vivos (la tienda y el video,
+--           una vez cada uno). El borrador 2026121401 lo dejaba sin marca:
+--           al contestar lo de la tienda, el video quedaba dos veces y nada
+--           esperaba.
+--        B. el otro orden: Plaid trae la tienda; el CSV trae el video
+--           (marcado de la tienda: es el único); Plaid trae el video:
+--           marcado del video del CSV. «Casar» deja los dos esperando.
+--           Dicho «es el mismo» del de Plaid y «no es el mismo» del CSV,
+--           y registrado lo que queda: dos asientos, uno por cargo; el
+--           ignorado no se registra (clasificarlo no entra).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'A: tienda=del video video=del video dicho_no=esperando:1 dicho_si=vivos:2 | B: csv=de la tienda video=del video '
+                'casar=pendiente:posible_duplicado,pendiente:posible_duplicado sigue=pendiente:posible_duplicado vivos=2 asientos=+2 '
+                'el_ignorado=no entró';
+  v_x   text;
+  v_a0  bigint;
+  v_m   uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (177, '(C-F35) el gemelo de verdad que llega después de uno que no lo era', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- A. el CSV primero; Plaid, la tienda y después el video
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 177a csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-15.49', 'descripcion', 'ZZ PANTALLIN 868 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 177a plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-177a-tienda', 'fecha', d + 12, 'plaid_monto', '15.49', 'descripcion', 'Ferreteria Sur'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 177a plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-177a-video', 'fecha', d + 10, 'plaid_monto', '15.49', 'descripcion', 'Pantallin'))));
+    v_obt := format('A: tienda=%s video=%s',
+                    (select case when o.descripcion like '%PANTALLIN%' then 'del video' else coalesce(o.descripcion, 'sin marca') end
+                       from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                      where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-177a-tienda')),
+                    (select case when o.descripcion like '%PANTALLIN%' then 'del video' else coalesce(o.descripcion, 'sin marca') end
+                       from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                      where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-177a-video')));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-177a-tienda'), false, 'c6-pruebas C-F35: es otra tienda');
+    v_obt := v_obt || format(' dicho_no=esperando:%s',
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -15.49 and m.posible_duplicado_de is not null
+                                 and m.duplicado is null and m.estado <> 'ignorado'));
+    begin
+      perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-177a-video'), true, 'c6-pruebas C-F35: el mismo video');
+      v_x := null;
+    exception when others then v_x := sqlstate;   -- (sin marca no hay nada que contestar: MX008)
+    end;
+    v_obt := v_obt || format(' dicho_si=%s', coalesce(v_x, 'vivos:' ||
+                             (select count(*) from movimientos_banco m where m.cuenta = '2100-9996' and m.monto = -15.49
+                                 and m.estado <> 'ignorado')));
+    -- B. Plaid primero (la tienda); el CSV (el video); Plaid, el video
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 177b plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-177b-tienda', 'fecha', d + 12, 'plaid_monto', '16.49', 'descripcion', 'Ferreteria Sur'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 177b csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-16.49', 'descripcion', 'ZZ PANTALLIN 869 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 177b plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-177b-video', 'fecha', d + 10, 'plaid_monto', '16.49', 'descripcion', 'Pantallin'))));
+    v_m := (select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.descripcion = 'ZZ PANTALLIN 869 PRUEBA');
+    v_obt := v_obt || format(' | B: csv=%s video=%s',
+                             (select case when o.descripcion = 'Ferreteria Sur' then 'de la tienda' else coalesce(o.descripcion, 'sin marca') end
+                                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de where p.id = v_m),
+                             (select case when o.id = v_m then 'del video' else coalesce(o.descripcion, 'sin marca') end
+                                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                               where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-177b-video')));
+    perform fn_banco_casar_todo('2100-9996');
+    v_obt := v_obt || format(' casar=%s,%s',
+                             (select m.estado || ':' || coalesce(m.casado_clase, m.estado_motivo, '-') from movimientos_banco m where m.id = v_m),
+                             pg_temp.c6_est('2100-9996', 'zz-f35-177b-video'));
+    -- «es el mismo» del de Plaid: el del CSV sigue esperando su propia respuesta (no se registra)
+    begin
+      perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-177b-video'), true, 'c6-pruebas C-F35: el mismo video');
+    exception when others then v_obt := v_obt || ' (' || sqlstate || ')';
+    end;
+    v_obt := v_obt || format(' sigue=%s',
+                             (select m.estado || ':' || coalesce(m.casado_clase, m.estado_motivo, '-') from movimientos_banco m where m.id = v_m));
+    perform fn_banco_duplicado(v_m, false, 'c6-pruebas C-F35: el video no es la tienda');
+    select count(*) into v_a0 from asientos;
+    -- (lo que queda vivo y sin registrar, a mano: una vez cada uno)
+    for v_x in select m.id::text from movimientos_banco m
+                where m.cuenta = '2100-9996' and m.monto = -16.49 and m.estado = 'pendiente' order by m.fecha loop
+      perform fn_banco_clasificar(v_x::uuid, '[{"cuenta": "6130"}]'::jsonb, 'c6-pruebas C-F35: una vez');
+    end loop;
+    begin
+      perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'zz-f35-177b-video'), '[{"cuenta": "6130"}]'::jsonb, 'c6-pruebas C-F35');
+      v_x := 'ENTRÓ';
+    exception when others then v_x := 'no entró';
+    end;
+    v_obt := v_obt || format(' vivos=%s asientos=+%s el_ignorado=%s',
+                             (select count(*) from movimientos_banco m where m.cuenta = '2100-9996' and m.monto = -16.49
+                                 and m.estado <> 'ignorado'),
+                             (select count(*) from asientos) - v_a0, v_x);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (177, '(C-F35) el gemelo de verdad que llega después de uno que no lo era, en los dos órdenes: marcado él también; contestado lo del otro, sigue esperando; nada se registra dos veces',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 178. (C-F35, 14-dic, segunda ronda) LO DICHO «ES EL MISMO» NO TAPA OTRA
+--      DESCARGA DEL MISMO CARGO. Un CSV no trae ids y el banco puede
+--      cambiar el FITID de un QFX: el mismo cargo puede volver a llegar
+--      del estado de cuenta con otra fecha u otro texto. Plaid primero, el
+--      primer estado de cuenta marcado de él y dicho «es el mismo»:
+--        a. otra descarga del CSV con otra fecha (dos días después):
+--           marcada de su gemelo de Plaid (el borrador 2026121402 la dejaba
+--           entrar sin marca, y el cargo quedaba dos veces sin nada que
+--           esperar; el c6 de producción, 2026120901, sí la marcaba);
+--        b. con la misma fecha y otro texto: marcada igual;
+--        c. el QFX con otro FITID (misma fecha, monto y texto): marcado; y
+--           dicho «es el mismo» otra vez, el cargo cuenta una vez;
+--        d. pero LO LIBRE VA ANTES: dos peajes iguales por Plaid, el del
+--           día 10 con su CSV ya dicho «es el mismo» y el del 11 todavía
+--           sin el suyo; un CSV de otro peaje del día 10 se marca del 11
+--           (el libre), aunque el del 10 esté más cerca;
+--        e. y entre lo DICHO y lo PROPUESTO (sin contestar), ninguno va
+--           antes que el otro: el más cercano (cualquiera de los dos puede
+--           ser el mismo cargo que llega otra vez).
+--      Plaid, en cambio, trae un id por cargo: lo dicho «es el mismo» se
+--      sigue sin ofrecer a otro de Plaid (la 176 f).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'otra_fecha=de su Plaid otro_texto=de su Plaid fitid_otro=de su Plaid dicho_otra_vez=vivos:1 libre=del 11 '
+                'dicho_o_propuesto=del dicho';
+  v_m   uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (178, '(C-F35) lo dicho «es el mismo» no tapa otra descarga del mismo cargo', v_esp,
+                                 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- a. otra descarga del CSV, con otra fecha
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178a plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-178a', 'fecha', d + 10, 'plaid_monto', '43.17', 'descripcion', 'Casavigil'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178a csv 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 11, 'monto', '-43.17', 'descripcion', 'ZZ ALARMIX SVCS 0101 PRUEBA'))));
+    perform fn_banco_duplicado((select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.origen = 'csv'
+                                   and m.descripcion = 'ZZ ALARMIX SVCS 0101 PRUEBA'), true, 'c6-pruebas C-F35: la misma alarma');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178a csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 13, 'monto', '-43.17', 'descripcion', 'ZZ ALARMIX SVCS 0101 PRUEBA'))));
+    v_obt := 'otra_fecha=' ||
+             (select case when o.id = pg_temp.c6_mov('2100-9996', 'zz-f35-178a') then 'de su Plaid'
+                          else coalesce(o.descripcion, 'sin marca') end
+                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+               where p.cuenta = '2100-9996' and p.origen = 'csv' and p.monto = -43.17 and p.fecha = d + 13);
+    -- b. con la misma fecha y otro texto
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178b plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-178b', 'fecha', d + 10, 'plaid_monto', '44.17', 'descripcion', 'Casavigil'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178b csv 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 11, 'monto', '-44.17', 'descripcion', 'ZZ ALARMIX SVCS 0102 PRUEBA'))));
+    perform fn_banco_duplicado((select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.origen = 'csv'
+                                   and m.descripcion = 'ZZ ALARMIX SVCS 0102 PRUEBA'), true, 'c6-pruebas C-F35: la misma alarma');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178b csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 11, 'monto', '-44.17', 'descripcion', 'ZZ ALARMIX SVCS 0102 PRUEBA MIAMI FL'))));
+    v_obt := v_obt || ' otro_texto=' ||
+             (select case when o.id = pg_temp.c6_mov('2100-9996', 'zz-f35-178b') then 'de su Plaid'
+                          else coalesce(o.descripcion, 'sin marca') end
+                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+               where p.cuenta = '2100-9996' and p.descripcion = 'ZZ ALARMIX SVCS 0102 PRUEBA MIAMI FL');
+    -- c. el QFX con otro FITID; dicho «es el mismo» otra vez, cuenta una vez
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '1098', 'nombre', 'c6-pruebas C-F35 178c plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-178c', 'fecha', d + 8, 'plaid_monto', '9.81', 'descripcion', 'Cafe Tres'))));
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d + 7, d + 9, 1000.00, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 9, 'monto', '-9.81', 'id', 'C6F35W1', 'nombre', 'ZZ CAFE TRES 0001 PRUEBA'))),
+              '1098', 'c6-pruebas-f35-178c-1.qfx');
+    perform fn_banco_duplicado(pg_temp.c6_mov('1098', 'C6F35W1'), true, 'c6-pruebas C-F35: el mismo café');
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d + 7, d + 12, 1000.00, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 9, 'monto', '-9.81', 'id', 'C6F35W9', 'nombre', 'ZZ CAFE TRES 0001 PRUEBA'))),
+              '1098', 'c6-pruebas-f35-178c-2.qfx');
+    v_obt := v_obt || ' fitid_otro=' ||
+             (select case when o.id = pg_temp.c6_mov('1098', 'zz-f35-178c') then 'de su Plaid' else coalesce(o.descripcion, 'sin marca') end
+                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+               where p.id = pg_temp.c6_mov('1098', 'C6F35W9'));
+    begin
+      perform fn_banco_duplicado(pg_temp.c6_mov('1098', 'C6F35W9'), true, 'c6-pruebas C-F35: el mismo café, otra vez');
+    exception when others then v_obt := v_obt || ' (' || sqlstate || ')';
+    end;
+    v_obt := v_obt || ' dicho_otra_vez=vivos:' ||
+             (select count(*) from movimientos_banco m where m.cuenta = '1098' and m.monto = -9.81 and m.estado <> 'ignorado');
+    -- d. lo libre va antes que lo dicho
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178d plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-178d-10', 'fecha', d + 10, 'plaid_monto', '2.77', 'descripcion', 'Peaje Norte'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178d csv 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-2.77', 'descripcion', 'ZZ PEAJE NORTE 0417 PRUEBA'))));
+    perform fn_banco_duplicado((select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.origen = 'csv'
+                                   and m.descripcion = 'ZZ PEAJE NORTE 0417 PRUEBA' and m.monto = -2.77), true, 'c6-pruebas C-F35: el mismo peaje');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178d plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-178d-11', 'fecha', d + 11, 'plaid_monto', '2.77', 'descripcion', 'Peaje Norte'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178d csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-2.77', 'descripcion', 'ZZ PEAJE NORTE 0418 PRUEBA'))));
+    v_obt := v_obt || ' libre=' ||
+             (select case when o.id = pg_temp.c6_mov('2100-9996', 'zz-f35-178d-11') then 'del 11'
+                          when o.id = pg_temp.c6_mov('2100-9996', 'zz-f35-178d-10') then 'del 10'
+                          else coalesce(o.descripcion, 'sin marca') end
+                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+               where p.cuenta = '2100-9996' and p.descripcion = 'ZZ PEAJE NORTE 0418 PRUEBA' and p.monto = -2.77);
+    -- e. lo dicho y lo propuesto, a la par: el más cercano
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178e plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-178e-dicho', 'fecha', d + 10, 'plaid_monto', '3.77', 'descripcion', 'Peaje Sur'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178e csv 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-3.77', 'descripcion', 'ZZ PEAJE SUR 0501 PRUEBA'))));
+    perform fn_banco_duplicado((select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.origen = 'csv'
+                                   and m.descripcion = 'ZZ PEAJE SUR 0501 PRUEBA'), true, 'c6-pruebas C-F35: el mismo peaje');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178e plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-178e-propuesto', 'fecha', d + 12, 'plaid_monto', '3.77', 'descripcion', 'Peaje Sur'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178e csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 12, 'monto', '-3.77', 'descripcion', 'ZZ PEAJE SUR 0502 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 178e csv 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-3.77', 'descripcion', 'ZZ PEAJE SUR 0503 PRUEBA'))));
+    v_obt := v_obt || ' dicho_o_propuesto=' ||
+             (select case when o.id = pg_temp.c6_mov('2100-9996', 'zz-f35-178e-dicho') then 'del dicho'
+                          when o.id = pg_temp.c6_mov('2100-9996', 'zz-f35-178e-propuesto') then 'del propuesto'
+                          else coalesce(o.descripcion, 'sin marca') end
+                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+               where p.cuenta = '2100-9996' and p.descripcion = 'ZZ PEAJE SUR 0503 PRUEBA');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (178, '(C-F35) lo dicho «es el mismo» no tapa otra descarga del mismo cargo (el CSV con otra fecha o con otro texto, el QFX con otro FITID: marcados de su gemelo de Plaid); lo libre va antes que lo dicho, y lo dicho y lo propuesto, a la par',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 179. (C-F35, 14-dic, segunda ronda) EL GEMELO DE VERDAD EN LA MISMA CARGA.
+--      Plaid manda en una sola carga todo lo nuevo de una cuenta, y un CSV
+--      trae el mes entero: el cargo equivocado y el de verdad pueden llegar
+--      juntos. Lo que una fila de la carga ya tomó como gemelo no se
+--      descarta para las siguientes: va detrás de lo libre, como lo
+--      propuesto.
+--        A. el CSV trae un servicio de video; UNA carga de Plaid trae
+--           primero una compra de otra tienda del mismo monto y después el
+--           video: los dos marcados del video (antes el video entraba sin
+--           marca, también con el c6 de producción). «Casar» deja los dos
+--           esperando; dicho «no es el mismo» de la tienda, el video sigue
+--           esperando; dicho «es el mismo» de él, quedan dos vivos;
+--        B. el otro orden: Plaid trae el video; UN CSV trae la tienda y el
+--           video: los dos marcados del de Plaid;
+--        C. el peaje de cada día: el CSV trae el del 10; UNA carga de Plaid
+--           trae el del 12 y el del 10 (lo nuevo primero): los dos marcados;
+--        D. pero lo libre sigue antes: dos del CSV del mismo monto y día, y
+--           UNA carga de Plaid con dos sin palabras en común: cada uno de
+--           Plaid marcado de uno distinto;
+--        E. y lo SEGURO de la carga, nunca: el de Plaid con la misma fecha,
+--           monto y texto que el del CSV es el mismo (repetida), y otro de
+--           Plaid del mismo monto al día siguiente, en esa misma carga, no
+--           se marca de él (ya tiene su gemelo, y dos filas de una carga son
+--           dos cargos).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'A: tienda=del video video=del video casar=pendiente:posible_duplicado,pendiente:posible_duplicado dicho_no=esperando:1 '
+                'dicho_si=vivos:2 | B: tienda=del video video=del video | C: p12=del peaje p10=del peaje | D: distintos | '
+                'E: repetida,pendiente:-';
+  v_r   jsonb;
+  v_m   uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (179, '(C-F35) el gemelo de verdad en la misma carga', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- A. el CSV primero; una carga de Plaid con la tienda y el video
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 179a csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-15.59', 'descripcion', 'ZZ PANTALLIN 870 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 179a plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-179a-tienda', 'fecha', d + 12, 'plaid_monto', '15.59', 'descripcion', 'Ferreteria Sur'),
+                jsonb_build_object('id', 'zz-f35-179a-video', 'fecha', d + 10, 'plaid_monto', '15.59', 'descripcion', 'Pantallin'))));
+    v_obt := format('A: tienda=%s video=%s',
+                    (select case when o.descripcion like '%PANTALLIN%' then 'del video' else coalesce(o.descripcion, 'sin marca') end
+                       from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                      where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-179a-tienda')),
+                    (select case when o.descripcion like '%PANTALLIN%' then 'del video' else coalesce(o.descripcion, 'sin marca') end
+                       from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                      where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-179a-video')));
+    perform fn_banco_casar_todo('2100-9996');
+    v_obt := v_obt || format(' casar=%s,%s', pg_temp.c6_est('2100-9996', 'zz-f35-179a-tienda'),
+                             pg_temp.c6_est('2100-9996', 'zz-f35-179a-video'));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-179a-tienda'), false, 'c6-pruebas C-F35: es otra tienda');
+    v_obt := v_obt || format(' dicho_no=esperando:%s',
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -15.59 and m.posible_duplicado_de is not null
+                                 and m.duplicado is null and m.estado <> 'ignorado'));
+    begin
+      perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-179a-video'), true, 'c6-pruebas C-F35: el mismo video');
+      v_obt := v_obt || ' dicho_si=vivos:' ||
+               (select count(*) from movimientos_banco m where m.cuenta = '2100-9996' and m.monto = -15.59 and m.estado <> 'ignorado');
+    exception when others then v_obt := v_obt || ' dicho_si=' || sqlstate;   -- (sin marca no hay nada que contestar: MX008)
+    end;
+    -- B. Plaid primero (el video); un CSV con la tienda y el video
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 179b plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-179b-video', 'fecha', d + 10, 'plaid_monto', '16.59', 'descripcion', 'Pantallin'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 179b csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 12, 'monto', '-16.59', 'descripcion', 'ZZ FERRETERIA SUR 13 PRUEBA'),
+                jsonb_build_object('fecha', d + 10, 'monto', '-16.59', 'descripcion', 'ZZ PANTALLIN 871 PRUEBA'))));
+    v_obt := v_obt || format(' | B: tienda=%s video=%s',
+                             (select case when o.id = pg_temp.c6_mov('2100-9996', 'zz-f35-179b-video') then 'del video'
+                                          else coalesce(o.descripcion, 'sin marca') end
+                                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                               where p.cuenta = '2100-9996' and p.descripcion = 'ZZ FERRETERIA SUR 13 PRUEBA'),
+                             (select case when o.id = pg_temp.c6_mov('2100-9996', 'zz-f35-179b-video') then 'del video'
+                                          else coalesce(o.descripcion, 'sin marca') end
+                                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                               where p.cuenta = '2100-9996' and p.descripcion = 'ZZ PANTALLIN 871 PRUEBA'));
+    -- C. el peaje de cada día: una carga de Plaid con el del 12 y el del 10
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 179c csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-2.79', 'descripcion', 'ZZ PEAJE NORTE 0419 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 179c plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-179c-12', 'fecha', d + 12, 'plaid_monto', '2.79', 'descripcion', 'Peaje Norte'),
+                jsonb_build_object('id', 'zz-f35-179c-10', 'fecha', d + 10, 'plaid_monto', '2.79', 'descripcion', 'Peaje Norte'))));
+    v_obt := v_obt || format(' | C: p12=%s p10=%s',
+                             (select case when o.descripcion like '%PEAJE%' then 'del peaje' else coalesce(o.descripcion, 'sin marca') end
+                                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                               where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-179c-12')),
+                             (select case when o.descripcion like '%PEAJE%' then 'del peaje' else coalesce(o.descripcion, 'sin marca') end
+                                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                               where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-179c-10')));
+    -- D. lo libre sigue antes, en la misma carga
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 179d csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 3, 'monto', '-34.17', 'descripcion', 'ZZ TIENDA UNO 0097 PRUEBA'),
+                jsonb_build_object('fecha', d + 3, 'monto', '-34.17', 'descripcion', 'ZZ TIENDA DOS 0097 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 179d plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-179d-1', 'fecha', d + 3, 'plaid_monto', '34.17', 'descripcion', 'Compra Kq'),
+                jsonb_build_object('id', 'zz-f35-179d-2', 'fecha', d + 3, 'plaid_monto', '34.17', 'descripcion', 'Compra Wv'))));
+    v_obt := v_obt || ' | D: ' ||
+             (select case when p1.posible_duplicado_de is null or p2.posible_duplicado_de is null then 'sin marca'
+                          when p1.posible_duplicado_de = p2.posible_duplicado_de then 'del mismo' else 'distintos' end
+                from movimientos_banco p1, movimientos_banco p2
+               where p1.id = pg_temp.c6_mov('2100-9996', 'zz-f35-179d-1') and p2.id = pg_temp.c6_mov('2100-9996', 'zz-f35-179d-2'));
+    -- E. lo seguro de la carga, nunca
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 179e csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 8, 'monto', '-9.89', 'descripcion', 'ZZ CAFE CUATRO PRUEBA'))));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 179e plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-179e-1', 'fecha', d + 8, 'plaid_monto', '9.89', 'descripcion', 'ZZ CAFE CUATRO PRUEBA'),
+                jsonb_build_object('id', 'zz-f35-179e-2', 'fecha', d + 9, 'plaid_monto', '9.89', 'descripcion', 'Cafe Cuatro'))));
+    v_obt := v_obt || ' | E: ' || case when (v_r->>'filas_repetidas')::int = 1 then 'repetida' else coalesce(v_r->>'filas_repetidas', '?') end
+             || ',' || pg_temp.c6_est('2100-9996', 'zz-f35-179e-2');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (179, '(C-F35) el gemelo de verdad en la misma carga (Plaid o el CSV con el cargo equivocado y el de verdad juntos, en los dos órdenes, y el peaje de cada día): los dos marcados; lo libre sigue antes; lo seguro de la carga, nunca',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 180. (C-F35, 14-dic, segunda ronda) LO QUE YA NO CUENTA NO SE OFRECE, LAS
+--      PALABRAS CORTAS NO CUENTAN, Y LO DE ANTES DEL CORTE SE AVISA.
+--        a. lo que Plaid quitó (queda ignorado: no fue) no es gemelo de
+--           nadie: el CSV del mismo monto y día entra sin marca (si se
+--           marcara de él, decir «es el mismo» dejaría fuera el cargo de
+--           verdad);
+--        b. el gemelo propuesto que Plaid quitó ya no cuenta: dos del CSV
+--           del mismo monto y día; Plaid trae uno (marcado del primero) y
+--           lo quita; el siguiente de Plaid se marca del primero (libre
+--           otra vez), no del segundo;
+--        c. lo mismo por el otro lado: el del CSV marcado de uno de Plaid
+--           que Plaid quitó está libre otra vez;
+--        d. las palabras de 3 letras o menos, o sin ninguna letra («INC»,
+--           «0417»), no cuentan: gana el más cercano, no el que comparte
+--           «INC» y «0417»;
+--        e. ANTES DEL CORTE: un cargo del estado de cuenta de antes del corte
+--           entra ignorado (está en la apertura), como siempre; si Plaid ya
+--           trae uno del mismo monto a 3 días o menos, ya después del corte,
+--           la carga lo AVISA (si es el mismo, el de Plaid contaría dos
+--           veces); en el otro orden (Plaid de antes del corte, el estado de
+--           cuenta después), también; a 4 días, no; ni si el de después ya
+--           tiene su gemelo de este camino (marcado de él al entrar).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'quitado=pendiente:- propuesto_quitado=del primero marcado_de_quitado=del primero palabras_cortas=del seguro '
+                'antes_csv=ignorado aviso=t antes_plaid=ignorado aviso=t lejos=ignorado aviso=f con_gemelo=ignorado aviso=f';
+  v_r   jsonb;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_k   date := fn_puente_corte();
+begin
+  if d is null then
+    insert into _pruebas values (180, '(C-F35) lo que ya no cuenta no se ofrece; las palabras cortas no cuentan; lo de antes del corte se avisa',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- a. lo que Plaid quitó no es gemelo de nadie
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180a plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-180a', 'fecha', d + 5, 'plaid_monto', '21.17', 'descripcion', 'Patitas'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180a quita',
+              'quitadas', jsonb_build_array('zz-f35-180a'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180a csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 5, 'monto', '-21.17', 'descripcion', 'ZZ PATITAS CUIDO 0103 PRUEBA'))));
+    v_obt := 'quitado=' ||
+             (select m.estado || ':' || coalesce(m.estado_motivo, '-') from movimientos_banco m
+               where m.cuenta = '2100-9996' and m.descripcion = 'ZZ PATITAS CUIDO 0103 PRUEBA');
+    -- b. el gemelo propuesto que Plaid quitó ya no cuenta
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180b csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 3, 'monto', '-22.17', 'descripcion', 'ZZ TIENDA ALFA 0098 PRUEBA'),
+                jsonb_build_object('fecha', d + 3, 'monto', '-22.17', 'descripcion', 'ZZ TIENDA BETA 0098 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180b plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-180b-1', 'fecha', d + 3, 'plaid_monto', '22.17', 'descripcion', 'Compra Qz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180b quita',
+              'quitadas', jsonb_build_array('zz-f35-180b-1'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180b plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-180b-2', 'fecha', d + 3, 'plaid_monto', '22.17', 'descripcion', 'Compra Vz'))));
+    v_obt := v_obt || ' propuesto_quitado=' ||
+             (select case when o.descripcion like '%ALFA%' then 'del primero' when o.descripcion like '%BETA%' then 'del segundo'
+                          else coalesce(o.descripcion, 'sin marca') end
+                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+               where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-180b-2'));
+    -- c. lo mismo por el otro lado: el del CSV marcado de uno que Plaid quitó
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180c plaid 0',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-180c-0', 'fecha', d, 'plaid_monto', '23.17', 'descripcion', 'Compra Zz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180c csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 2, 'monto', '-23.17', 'descripcion', 'ZZ TIENDA GAMA 0099 PRUEBA'),
+                jsonb_build_object('fecha', d + 4, 'monto', '-23.17', 'descripcion', 'ZZ TIENDA DELTA 0099 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180c quita',
+              'quitadas', jsonb_build_array('zz-f35-180c-0'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180c plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-180c-1', 'fecha', d + 3, 'plaid_monto', '23.17', 'descripcion', 'Compra Yz'))));
+    v_obt := v_obt || ' marcado_de_quitado=' ||
+             (select case when o.descripcion like '%GAMA%' then 'del primero' when o.descripcion like '%DELTA%' then 'del segundo'
+                          else coalesce(o.descripcion, 'sin marca') end
+                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+               where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-180c-1'));
+    -- d. las palabras cortas, o sin letras, no cuentan
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180d csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 5, 'monto', '-24.17', 'descripcion', 'ZZ FERRETERIA INC 0417 PRUEBA'),
+                jsonb_build_object('fecha', d + 3, 'monto', '-24.17', 'descripcion', 'ZZ MASCOTIN SEGURO 803 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180d plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-180d', 'fecha', d + 3, 'plaid_monto', '24.17', 'descripcion', 'Zq Inc 0417'))));
+    v_obt := v_obt || ' palabras_cortas=' ||
+             (select case when o.descripcion like '%MASCOTIN%' then 'del seguro' when o.descripcion like '%FERRETERIA%' then 'de la ferretería'
+                          else coalesce(o.descripcion, 'sin marca') end
+                from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+               where p.id = pg_temp.c6_mov('2100-9996', 'zz-f35-180d'));
+    -- e. antes del corte: entra ignorado y, si el otro camino ya lo trae después del corte, se avisa
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180e plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-180e-1', 'fecha', v_k, 'plaid_monto', '27.17', 'descripcion', 'Casavigil'))));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180e csv 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', v_k - 2, 'monto', '-27.17', 'descripcion', 'ZZ ALARMIX SVCS 0104 PRUEBA'))));
+    v_obt := v_obt || format(' antes_csv=%s aviso=%s',
+                             (select m.estado from movimientos_banco m where m.cuenta = '2100-9996' and m.descripcion = 'ZZ ALARMIX SVCS 0104 PRUEBA'),
+                             coalesce((select bool_or(a #>> '{}' like '%ZZ ALARMIX SVCS 0104 PRUEBA%') from jsonb_array_elements(v_r->'avisos') a), false));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180e csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', v_k + 1, 'monto', '-28.17', 'descripcion', 'ZZ ALARMIX SVCS 0105 PRUEBA'))));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180e plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-180e-2', 'fecha', v_k - 1, 'plaid_monto', '28.17', 'descripcion', 'Casavigil Dos'))));
+    v_obt := v_obt || format(' antes_plaid=%s aviso=%s', split_part(pg_temp.c6_est('2100-9996', 'zz-f35-180e-2'), ':', 1),
+                             coalesce((select bool_or(a #>> '{}' like '%Casavigil Dos%') from jsonb_array_elements(v_r->'avisos') a), false));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180e plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-180e-3', 'fecha', v_k + 2, 'plaid_monto', '29.17', 'descripcion', 'Casavigil Tres'))));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180e csv 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', v_k - 2, 'monto', '-29.17', 'descripcion', 'ZZ ALARMIX SVCS 0106 PRUEBA'))));
+    v_obt := v_obt || format(' lejos=%s aviso=%s',
+                             (select m.estado from movimientos_banco m where m.cuenta = '2100-9996' and m.descripcion = 'ZZ ALARMIX SVCS 0106 PRUEBA'),
+                             coalesce((select bool_or(a #>> '{}' like '%ZZ ALARMIX SVCS 0106 PRUEBA%') from jsonb_array_elements(v_r->'avisos') a), false));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180e plaid 4',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-180e-4', 'fecha', v_k, 'plaid_monto', '30.17', 'descripcion', 'Casavigil Cuatro'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180e csv 4',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', v_k + 1, 'monto', '-30.17', 'descripcion', 'ZZ ALARMIX SVCS 0107 PRUEBA'))));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 180e csv 5',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', v_k - 2, 'monto', '-30.17', 'descripcion', 'ZZ ALARMIX SVCS 0108 PRUEBA'))));
+    v_obt := v_obt || format(' con_gemelo=%s aviso=%s',
+                             (select m.estado from movimientos_banco m where m.cuenta = '2100-9996' and m.descripcion = 'ZZ ALARMIX SVCS 0108 PRUEBA'),
+                             coalesce((select bool_or(a #>> '{}' like '%ZZ ALARMIX SVCS 0108 PRUEBA%') from jsonb_array_elements(v_r->'avisos') a), false));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (180, '(C-F35) lo que Plaid quitó no es gemelo de nadie, ni cuenta como gemelo propuesto (por los dos lados); las palabras de 3 letras o sin letras no cuentan; lo de antes del corte entra ignorado y, si el otro camino ya lo trae después del corte, la carga lo avisa',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- ---------------------------------------------------------------------
+-- C-F33 (14-dic-2026; piden la marca 2026121404): QUIÉN PAGA POR UN
+-- CLIENTE. Las obras de prueba son inventadas («C6 PRUEBA Obra Alfa» y
+-- «… Alfa Dos», del cliente «ZZ Bdiecisiete Alfa PRUEBA»; «C6 PRUEBA Obra
+-- Beta», de «ZZ Cliente Beta PRUEBA»), y el pagador también («ZZ GAMMA
+-- HOLDINGS»): se crean y se deshacen con cada prueba, con sus facturas
+-- (ids negativos) y montos raros, de más de un millón: con el banco en
+-- uso, una factura de verdad abierta, más grande que el depósito, se le
+-- ofrecería como «parte de la factura» y llenaría su lista (sobre una
+-- copia con 150 facturas abiertas, con montos de miles fallaban la 182 a
+-- la 185 por eso; con estos, nada de verdad se les cruza).
+--   · c6_f33_obras(): las tres obras (del tipo de la obra de las pruebas:
+--     su mapeo ya está).
+--   · c6_f33_prop(movimiento): su propuesta en corto: el motivo, las
+--     facturas de sus opciones de cobro en su orden (con * la que va
+--     marcada «pagador»), si dice «pagador» (y si hubo algo exacto suyo) y
+--     si pregunta (de qué obra).
+-- ---------------------------------------------------------------------
+create or replace function pg_temp.c6_f33_obras() returns void
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_tipo text := (select p.tipo from proyectos p where p.id = current_setting('mx6.obra'));
+begin
+  insert into proyectos (id, tipo, nombre, estado, cliente) values
+    ('c6-f33-a',  v_tipo, 'C6 PRUEBA Obra Alfa',     'ejecucion', 'ZZ Bdiecisiete Alfa PRUEBA'),
+    ('c6-f33-a2', v_tipo, 'C6 PRUEBA Obra Alfa Dos', 'ejecucion', 'ZZ Bdiecisiete Alfa PRUEBA'),
+    ('c6-f33-b',  v_tipo, 'C6 PRUEBA Obra Beta',     'ejecucion', 'ZZ Cliente Beta PRUEBA');
+end $$;
+revoke execute on function pg_temp.c6_f33_obras() from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_f33_prop(p_mov uuid) returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select format('%s[%s]%s%s', m.propuesta->>'motivo',
+                (select string_agg(case when coalesce((x.o->>'pagador')::boolean, false) then '*' else '' end
+                                   || (x.o->'args'->'p_aplicaciones'->0->>'factura_id'), ',' order by x.n)
+                   from jsonb_array_elements(case when jsonb_typeof(m.propuesta->'opciones') = 'array' then m.propuesta->'opciones'
+                                                  else '[]'::jsonb end) with ordinality as x(o, n)
+                  where x.o->>'llamar' = 'fn_banco_cobrar'),
+                case when m.propuesta ? 'pagador' then ' pagador=' || (m.propuesta->'pagador'->>'exacta') else '' end,
+                case when m.propuesta ? 'pagador_ofrece' then ' ofrece=' || (m.propuesta->'pagador_ofrece'->>'proyecto_id') else '' end)
+    from movimientos_banco m where m.id = p_mov
+$$;
+revoke execute on function pg_temp.c6_f33_prop(uuid) from public, anon, authenticated, service_role;
+
+-- 181. (C-F33) QUIÉN PAGA POR UN CLIENTE: LA TABLA Y QUIÉN LA TOCA. El
+--      dueño lo dice con su función (no es SECURITY DEFINER: con su sesión
+--      y su policy) y queda dicho por él; dicho otra vez no se repite. A
+--      mano no se escribe, no se cambia y no se borra (MX003: ni el dueño
+--      por la API, ni el editor). El equipo no lo ve (0 filas) ni lo
+--      escribe, ni con la marca puesta (su policy: 42501), ni ejecuta las
+--      funciones (42501); anon, ni leer la tabla ni las funciones (42501);
+--      service_role no las ejecuta; ninguna de las cuatro es SECURITY
+--      DEFINER. Y el control: verde con la tabla como queda, y una policy
+--      o un permiso de más en ella ponen «protecciones del banco» en rojo
+--      nombrándola.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'alta=false:ZZ GAMMA HOLDINGS:c6-f33-a:dueno otra=true filas=1 dueno_a_mano=MX003 a_mano=MX003 cambiar=MX003 '
+                || 'borrar=MX003 equipo_ve=0 equipo_escribe=42501 equipo_alta=42501 equipo_baja=42501 anon_ve=42501 '
+                || 'anon_alta=42501 service=f definer=f prot=t prot_policy=f prot_grant=f';
+  v_m   uuid;
+  v_id  uuid;
+  v_r   jsonb;
+  v_x   bigint;
+  v_e   text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null or coalesce(current_setting('mx6.equipo', true), '') = '' then
+    insert into _pruebas values (181, '(C-F33) quién paga por un cliente: la tabla y quién la toca (el dueño por su función; el equipo y anon, nada; a mano, nadie)',
+                                 v_esp, 'omitida: falta mes abierto o alguien del equipo', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660811, 'c6-f33-a', 'C6-181', d + 1, 3311170.17, 0);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 5, 'monto', '3311170.17', 'id', 'C6F33A1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'))),
+            '1098', 'c6-pruebas-f33-181.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m := pg_temp.c6_mov('1098', 'C6F33A1');
+    -- el dueño, por la API (con su sesión: la función no es SECURITY DEFINER)
+    perform pg_temp.c6_como('dueno');
+    v_r := fn_banco_pagador_alta(v_m, 'c6-f33-a', 'Zz Gamma Holdings');
+    v_id := (v_r->>'id')::uuid;
+    v_obt := format('alta=%s:%s:%s:%s', v_r->>'ya', v_r->>'pagador', v_r->>'proyecto_id',
+                    (select case when a.creado_por::text = current_setting('mx6.dueno') then 'dueno'
+                                 else coalesce(a.creado_por::text, 'nadie') end
+                       from banco_pagadores a where a.id = v_id));
+    v_r := fn_banco_pagador_alta(v_m, 'c6-f33-a', 'zz gamma, holdings');
+    v_obt := v_obt || format(' otra=%s filas=%s', v_r->>'ya', (select count(*) from banco_pagadores a where a.pagador = 'ZZ GAMMA HOLDINGS'));
+    begin
+      insert into banco_pagadores (pagador, proyecto_id) values ('ZZ OTRO PRUEBA', 'c6-f33-b');
+      v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' dueno_a_mano=' || v_e;
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    -- a mano, desde el SQL Editor (sin la marca de su función)
+    begin insert into banco_pagadores (pagador, proyecto_id) values ('ZZ OTRO PRUEBA', 'c6-f33-b'); v_e := 'entró';
+    exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' a_mano=' || v_e;
+    begin update banco_pagadores set proyecto_id = 'c6-f33-b' where id = v_id; v_e := 'entró';
+    exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' cambiar=' || v_e;
+    begin delete from banco_pagadores where id = v_id; v_e := 'entró';
+    exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' borrar=' || v_e;
+    -- el equipo
+    perform pg_temp.c6_como('equipo');
+    select count(*) into v_x from banco_pagadores;
+    v_obt := v_obt || ' equipo_ve=' || v_x;
+    begin
+      perform set_config('mx_banco.escribe', 'pagador:ZZ OTRO PRUEBA|c6-f33-b', true);
+      insert into banco_pagadores (pagador, proyecto_id) values ('ZZ OTRO PRUEBA', 'c6-f33-b');
+      v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    perform set_config('mx_banco.escribe', '', true);
+    v_obt := v_obt || ' equipo_escribe=' || v_e;
+    begin perform fn_banco_pagador_alta(v_m, 'c6-f33-b', 'ZZ GAMMA HOLDINGS'); v_e := 'entró'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' equipo_alta=' || v_e;
+    begin perform fn_banco_pagador_baja(v_id, 'c6-pruebas: el equipo'); v_e := 'entró'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' equipo_baja=' || v_e;
+    execute 'reset role';
+    -- anon
+    perform pg_temp.c6_como('anon');
+    begin execute 'select count(*) from public.banco_pagadores' into v_x; v_e := 'entró'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' anon_ve=' || v_e;
+    begin perform fn_banco_pagador_alta(v_m, 'c6-f33-a', 'ZZ GAMMA HOLDINGS'); v_e := 'entró'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' anon_alta=' || v_e;
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || format(' service=%s definer=%s',
+               case when has_function_privilege('service_role', 'public.fn_banco_pagador_alta(uuid,text,text)', 'execute')
+                         or has_function_privilege('service_role', 'public.fn_banco_pagador_baja(uuid,text)', 'execute')
+                    then 't' else 'f' end,
+               (select case when bool_or(p.prosecdef) then 't' else 'f' end from pg_proc p
+                 where p.pronamespace = 'public'::regnamespace
+                   and p.proname in ('fn_banco_pagador_alta', 'fn_banco_pagador_baja', 'fn_banco_pagador_de', 'fn_banco_pagador_proponer')));
+    -- el control: la tabla como queda, y con una policy o un permiso de más
+    v_obt := v_obt || ' prot=' || pg_temp.c6_cuadre('cuadre: protecciones del banco', 'hoy', 'banco_pagadores');
+    create policy c6_pruebas_f33 on public.banco_pagadores for delete to authenticated using (true);
+    v_obt := v_obt || ' prot_policy=' || pg_temp.c6_cuadre('cuadre: protecciones del banco', 'hoy', 'banco_pagadores');
+    drop policy c6_pruebas_f33 on public.banco_pagadores;
+    grant delete on public.banco_pagadores to authenticated;
+    v_obt := v_obt || ' prot_grant=' || pg_temp.c6_cuadre('cuadre: protecciones del banco', 'hoy', 'banco_pagadores');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (181, '(C-F33) quién paga por un cliente: la tabla y quién la toca (el dueño por su función; el equipo y anon, nada; a mano, nadie)',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 182. (C-F33) ANTES DE DECIRLO, NADA LO JUNTA; DICHO, LO SUYO VA PRIMERO.
+--      Dos facturas abiertas del MISMO monto: una de la otra obra de ZZ
+--      Bdiecisiete Alfa (Alfa Dos) y otra, más nueva, de ZZ Cliente Beta; y
+--      un depósito de «ZZ GAMMA HOLDINGS» por ese monto. Antes, la de Beta
+--      va primero (la más nueva) y la propuesta ni dice quién paga ni lo
+--      pregunta (cuadran dos: no se sabe de cuál). Dicho «ZZ GAMMA HOLDINGS
+--      paga por ZZ Bdiecisiete Alfa» desde la obra Alfa (vale para su otra
+--      obra: es el mismo cliente), el siguiente «Casar» pone la de Alfa Dos
+--      primero, marcada, y la propuesta lo dice; NADA se registra (el
+--      depósito sigue esperando, sin cobro), y el depósito del mismo monto
+--      de otro pagador sigue como antes.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'antes=deposito_sin_cobro[-660822,-660821] despues=deposito_sin_cobro[*-660821,-660822] pagador=true texto=t '
+                || 'pendiente=t cobros=0 otro=deposito_sin_cobro[-660822,-660821]';
+  v_m1  uuid;
+  v_m2  uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (182, '(C-F33) antes de decirlo nada junta al pagador con su cliente; dicho, lo suyo exacto va primero y nada se registra',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660821, 'c6-f33-a2', 'C6-182A', d + 1, 2345680.68, 0), (-660822, 'c6-f33-b', 'C6-182B', d + 2, 2345680.68, 0);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '2345680.68', 'id', 'C6F33B1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 7, 'monto', '2345680.68', 'id', 'C6F33B2',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ DELTA PRUEBA'))),
+            '1098', 'c6-pruebas-f33-182.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F33B1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F33B2');
+    v_obt := 'antes=' || pg_temp.c6_f33_prop(v_m1);
+    perform pg_temp.c6_como('dueno');
+    perform fn_banco_pagador_alta(v_m1, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    perform fn_banco_casar_todo('1098');
+    v_obt := v_obt || ' despues=' || pg_temp.c6_f33_prop(v_m1)
+             || format(' texto=%s pendiente=%s cobros=%s otro=%s',
+                       (select case when m.propuesta->>'texto' like '%Me dijiste que «ZZ GAMMA HOLDINGS» paga por ZZ Bdiecisiete Alfa PRUEBA: lo suyo por este monto exacto va primero%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m1),
+                       (select case when m.estado = 'pendiente' and m.casado_id is null then 't' else 'f' end
+                          from movimientos_banco m where m.id = v_m1),
+                       (select count(*) from aplicaciones_cobro ap where ap.factura_id in (-660821, -660822)),
+                       pg_temp.c6_f33_prop(v_m2));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (182, '(C-F33) antes de decirlo nada junta al pagador con su cliente; dicho, lo suyo exacto va primero y nada se registra',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 183. (C-F33) LA PREGUNTA: «¿ESTE PAGADOR ES ESTE CLIENTE?». Un depósito
+--      de «ZZ GAMMA HOLDINGS» que cuadra justo con la ÚNICA factura abierta
+--      de ese monto (de la obra Alfa) la lleva: el pagador, la obra, la
+--      factura y lo que hay que llamar. Contestarla como el dueño (lo que
+--      dice, tal cual) lo recuerda, y su propuesta, rehecha, ya no
+--      pregunta: lo sabe. No pregunta el que nombra al cliente (su factura
+--      ya va), el que no nombra a nadie (un depósito remoto), el que no
+--      cuadra justo (una parte de la factura) ni el que cuadra con dos
+--      facturas. Y el nombre que trae el banco, sin sus palabras (Zelle,
+--      ACH con el nombre del que recibe detrás, remoto, cajero, sin nombre,
+--      una transferencia).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'ofrece=c6-f33-a:ZZ GAMMA HOLDINGS:C6-183A:ZZ Bdiecisiete Alfa PRUEBA contesta=false '
+                || 'despues=deposito_sin_cobro[*-660831] pagador=true nombra=deposito_sin_cobro[-660831] remoto=deposito_sin_cobro[-660831] '
+                || 'parte=deposito_parcial[-660833,-660832,-660831] dos=deposito_sin_cobro[-660833,-660832,-660831] '
+                || 'de=ZZ GAMMA HOLDINGS LLC|ZZ GAMMA HOLDINGS|-|-|-|ZZ JUAN PRUEBA';
+  v_m   uuid;
+  v_o   jsonb;
+  v_r   jsonb;
+  v_no  text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (183, '(C-F33) la pregunta «¿este pagador es este cliente?»: solo con una sola factura exacta y un nombre que no es el suyo; contestarla',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660831, 'c6-f33-a', 'C6-183A', d + 1, 3181830.83, 0),
+           (-660832, 'c6-f33-b', 'C6-183B', d + 2, 1822470.47, 0), (-660833, 'c6-f33-a2', 'C6-183C', d + 3, 1822470.47, 0);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 5, 'monto', '3181830.83', 'id', 'C6F33C1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 5, 'monto', '3181830.83', 'id', 'C6F33C2',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ BDIECISIETE ALFA'),
+              jsonb_build_object('tipo', 'DEP', 'fecha', d + 6, 'monto', '3181830.83', 'id', 'C6F33C3', 'nombre', 'REMOTE ONLINE DEPOSIT # 7'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1000000.00', 'id', 'C6F33C4',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 7, 'monto', '1822470.47', 'id', 'C6F33C5',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ EPSILON PRUEBA'))),
+            '1098', 'c6-pruebas-f33-183.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m := pg_temp.c6_mov('1098', 'C6F33C1');
+    v_o := (select m.propuesta->'pagador_ofrece' from movimientos_banco m where m.id = v_m);
+    -- lo que no pregunta (antes de contestar: después, lo de «ZZ GAMMA HOLDINGS» ya lo sabría)
+    v_no := format(' nombra=%s remoto=%s parte=%s dos=%s',
+                   pg_temp.c6_f33_prop(pg_temp.c6_mov('1098', 'C6F33C2')), pg_temp.c6_f33_prop(pg_temp.c6_mov('1098', 'C6F33C3')),
+                   pg_temp.c6_f33_prop(pg_temp.c6_mov('1098', 'C6F33C4')), pg_temp.c6_f33_prop(pg_temp.c6_mov('1098', 'C6F33C5')));
+    -- contestarla, como el dueño, con lo que dice tal cual
+    perform pg_temp.c6_como('dueno');
+    v_r := case v_o->>'llamar'
+             when 'fn_banco_pagador_alta' then fn_banco_pagador_alta((v_o->'args'->>'p_movimiento')::uuid, v_o->'args'->>'p_proyecto',
+                                                                     v_o->'args'->>'p_pagador') end;
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    perform fn_banco_casar(v_m);
+    v_obt := format('ofrece=%s:%s:%s:%s contesta=%s despues=%s', v_o->>'proyecto_id', v_o->>'pagador', v_o->>'factura', v_o->>'cliente',
+                    coalesce(v_r->>'ya', 'no_llamó'), pg_temp.c6_f33_prop(v_m)) || v_no;
+    v_obt := v_obt || ' de=' || (select string_agg(coalesce(fn_banco_pagador_de(x.t), '-'), '|' order by x.n)
+                                   from unnest(array['ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS LLC BACDX1234',
+                                                     'ORIG CO NAME:ZZ GAMMA HOLDINGS CO ENTRY DESCR:PAYMENT SEC:CCD TRACE#:0210 EED:261201 IND ID:0001 IND NAME:ZZ ELECTRIC PRUEBA',
+                                                     'REMOTE ONLINE DEPOSIT # 7', 'ATM CHECK DEPOSIT 12/01 100 ZZ MAIN ST',
+                                                     'DEPOSIT ID NUMBER 12345', 'ONLINE TRANSFER FROM ZZ JUAN PRUEBA REF #IB0X12'])
+                                        with ordinality as x(t, n));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (183, '(C-F33) la pregunta «¿este pagador es este cliente?»: solo con una sola factura exacta y un nombre que no es el suyo; contestarla',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 184. (C-F33) UN PAGADOR CONOCIDO NO HACE CUADRAR LO QUE NO CUADRA, NI
+--      REGISTRA NADA SOLO. Dicho «ZZ GAMMA HOLDINGS paga por ZZ Bdiecisiete
+--      Alfa»: (a) un depósito suyo de 1,000,000.00, que es una PARTE de la
+--      factura de Alfa y cuadra justo con la de Beta: la de Beta sigue
+--      primero (lo de Alfa no es exacto y no se mueve) y la propuesta dice
+--      que no cuadra con nada suyo; nada se registra. (b) Dos cobros
+--      anotados del mismo monto y sin su depósito, uno de Beta (más cerca
+--      del depósito) y otro de Alfa Dos: antes de decirlo va primero el de
+--      Beta; dicho, el de Alfa Dos, marcado; y no casa solo con ninguno
+--      (son dos: el cruce exacto pide uno solo, como siempre).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'parte=deposito_sin_cobro[-660842,-660841] pagador=false texto=t pendiente=t cobros=0 '
+                || 'cand_antes=varios_candidatos:c6-f33-b cand_despues=varios_candidatos:*c6-f33-a2 pendiente2=t';
+  v_m1  uuid;
+  v_m2  uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (184, '(C-F33) un pagador conocido no hace cuadrar lo que no cuadra ni registra nada solo; su cobro anotado va primero',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660841, 'c6-f33-a', 'C6-184A', d + 1, 1500000.00, 0), (-660842, 'c6-f33-b', 'C6-184B', d + 1, 1000000.00, 0),
+           (-660843, 'c6-f33-a2', 'C6-184C', d + 1, 2468240.24, 0), (-660844, 'c6-f33-b', 'C6-184D', d + 1, 2468240.24, 0);
+    perform fn_cobro_registrar(jsonb_build_object('fecha', (d + 9)::text, 'monto', '2468240.24', 'cuenta', '1098', 'medio', 'cheque',
+              'referencia', 'C6-F33-A2', 'duplicado_confirmado', 'c6-pruebas: dato de prueba',
+              'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -660843, 'monto', '2468240.24'))));
+    perform fn_cobro_registrar(jsonb_build_object('fecha', (d + 3)::text, 'monto', '2468240.24', 'cuenta', '1098', 'medio', 'cheque',
+              'referencia', 'C6-F33-B', 'duplicado_confirmado', 'c6-pruebas: dato de prueba',
+              'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -660844, 'monto', '2468240.24'))));
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 12, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1000000.00', 'id', 'C6F33D1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 10, 'monto', '2468240.24', 'id', 'C6F33D2',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'))),
+            '1098', 'c6-pruebas-f33-184.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F33D1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F33D2');
+    -- (el primer candidato: la obra del cobro con que casa su primera opción)
+    v_obt := format('cand_antes=%s',
+               (select m.propuesta->>'motivo' || ':' || case when coalesce((o->>'pagador')::boolean, false) then '*' else '' end
+                       || (select string_agg(distinct ap.proyecto_id, ',') from cobros cb join aplicaciones_cobro ap on ap.cobro_id = cb.id
+                            where cb.contabilizado_en = (o->'args'->'p_con'->'lineas'->0->>'asiento_id')::uuid)
+                  from movimientos_banco m cross join lateral (select m.propuesta->'opciones'->0 as o) x
+                 where m.id = v_m2));
+    perform pg_temp.c6_como('dueno');
+    perform fn_banco_pagador_alta(v_m1, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    perform fn_banco_casar_todo('1098');
+    v_obt := format('parte=%s texto=%s pendiente=%s cobros=%s ',
+                    pg_temp.c6_f33_prop(v_m1),
+                    (select case when m.propuesta->>'texto' like '%Me dijiste que «ZZ GAMMA HOLDINGS» paga por ZZ Bdiecisiete Alfa PRUEBA, pero este depósito no cuadra justo con nada suyo%'
+                                 then 't' else 'f' end from movimientos_banco m where m.id = v_m1),
+                    (select case when m.estado = 'pendiente' and m.casado_id is null then 't' else 'f' end
+                       from movimientos_banco m where m.id = v_m1),
+                    (select count(*) from aplicaciones_cobro ap where ap.factura_id in (-660841, -660842)))
+             || v_obt
+             || format(' cand_despues=%s pendiente2=%s',
+                       (select m.propuesta->>'motivo' || ':' || case when coalesce((o->>'pagador')::boolean, false) then '*' else '' end
+                               || (select string_agg(distinct ap.proyecto_id, ',') from cobros cb join aplicaciones_cobro ap on ap.cobro_id = cb.id
+                                    where cb.contabilizado_en = (o->'args'->'p_con'->'lineas'->0->>'asiento_id')::uuid)
+                          from movimientos_banco m cross join lateral (select m.propuesta->'opciones'->0 as o) x
+                         where m.id = v_m2),
+                       (select case when m.estado = 'pendiente' and m.casado_id is null then 't' else 'f' end
+                          from movimientos_banco m where m.id = v_m2));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (184, '(C-F33) un pagador conocido no hace cuadrar lo que no cuadra ni registra nada solo; su cobro anotado va primero',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 185. (C-F33) QUITARLO, DECIRLO OTRA VEZ, Y LOS DEMÁS DEPÓSITOS. Dos
+--      depósitos de «ZZ GAMMA HOLDINGS» esperan (con dos facturas del mismo
+--      monto, de Alfa y de Beta, como la 182). Dicho desde el primero, el
+--      siguiente «Casar» (de todo, sin abrir el otro) rehace también el
+--      segundo: su propuesta ya lo sabe (lo dicho va en la firma de los
+--      depósitos). Quitarlo pide su motivo (MX008); quitado, el siguiente
+--      «Casar» los deja como antes, y la fila se queda (de baja, con su
+--      motivo y quién); decirlo otra vez es otra fila.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'segundo=deposito_sin_cobro[*-660851,-660852] pagador=true sin_motivo=MX008 quitado=f:dueno:c6-pruebas: no era '
+                || 'despues=deposito_sin_cobro[-660852,-660851] filas=2:1';
+  v_m1  uuid;
+  v_m2  uuid;
+  v_r   jsonb;
+  v_e   text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (185, '(C-F33) quitarlo con su motivo, decirlo otra vez, y el siguiente «Casar» rehace los demás depósitos de ese pagador',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660851, 'c6-f33-a', 'C6-185A', d + 1, 4321090.09, 0), (-660852, 'c6-f33-b', 'C6-185B', d + 2, 4321090.09, 0);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '4321090.09', 'id', 'C6F33E1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 8, 'monto', '4321090.09', 'id', 'C6F33E2',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS INC'))),
+            '1098', 'c6-pruebas-f33-185.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F33E1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F33E2');
+    perform pg_temp.c6_como('dueno');
+    v_r := fn_banco_pagador_alta(v_m1, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    perform fn_banco_casar_todo('1098');
+    v_obt := 'segundo=' || pg_temp.c6_f33_prop(v_m2);
+    perform pg_temp.c6_como('dueno');
+    begin perform fn_banco_pagador_baja((v_r->>'id')::uuid, '  '); v_e := 'entró'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' sin_motivo=' || v_e;
+    perform fn_banco_pagador_baja((v_r->>'id')::uuid, 'c6-pruebas: no era');
+    v_obt := v_obt || (select format(' quitado=%s:%s:%s', case when a.activa then 't' else 'f' end,
+                                     case when a.baja_por::text = current_setting('mx6.dueno') then 'dueno' else coalesce(a.baja_por::text, 'nadie') end,
+                                     a.baja_motivo)
+                         from banco_pagadores a where a.id = (v_r->>'id')::uuid);
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    perform fn_banco_casar_todo('1098');
+    v_obt := v_obt || ' despues=' || pg_temp.c6_f33_prop(v_m2);
+    perform pg_temp.c6_como('dueno');
+    perform fn_banco_pagador_alta(v_m1, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || (select format(' filas=%s:%s', count(*), count(*) filter (where a.activa))
+                         from banco_pagadores a where a.pagador = 'ZZ GAMMA HOLDINGS' and a.proyecto_id = 'c6-f33-a');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (185, '(C-F33) quitarlo con su motivo, decirlo otra vez, y el siguiente «Casar» rehace los demás depósitos de ese pagador',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- ---------------------------------------------------------------------
+-- C-D11 (14-dic-2026; piden la marca 2026121405): LA TARJETA QUE CORTA A
+-- MITAD DE MES. La tarjeta de prueba (····9996) corta su statement el día
+-- 21 del mes abierto más antiguo (se debían 1,000.17: dos compras) y lo
+-- de después llega en un archivo de la actividad reciente, SIN saldo, que
+-- llega al fin de mes: dos compras y una devolución, 270.76 más que se
+-- deben. Al fin de mes se deben 1,270.93. Los comercios son inventados
+-- («ZZ … PRUEBA») y todo se deshace con cada prueba.
+--   · c6_d11_montar(clasificar): los dos archivos (devuelve el id del
+--     estado de cuenta del corte), casados; con clasificar, cada
+--     movimiento a material de la obra de las pruebas (así el libro dice
+--     lo mismo que el banco y la conciliación cuadra).
+--   · c6_d11_pide(json): {"desde_corte": json} como texto: lo que la
+--     pantalla manda a «Cuadrar» en vez del saldo del statement.
+--   · c6_d11_vista(conciliación): lo que v_conciliacion dice del saldo
+--     desde el corte (su estado y su cifra).
+-- ---------------------------------------------------------------------
+create or replace function pg_temp.c6_d11_montar(p_clasificar boolean) returns uuid
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  d     date := current_setting('mx6.desde')::date;
+  v_fin date := (date_trunc('month', current_setting('mx6.desde')::date) + interval '1 month' - interval '1 day')::date;
+  v_r   jsonb;
+  v_f   text;
+begin
+  perform pg_temp.c6_montar();
+  v_r := fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d, d + 20, -1000.17, jsonb_build_array(
+           jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 3, 'monto', '-600.10', 'id', 'ZZD11A', 'nombre', 'ZZ FERRETERIA PRUEBA'),
+           jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 15, 'monto', '-400.07', 'id', 'ZZD11B', 'nombre', 'ZZ GASOLINERA PRUEBA'))),
+         null, 'c6-pruebas-d11-corte.qfx');
+  perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d + 21, v_fin, null, jsonb_build_array(
+            jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 22, 'monto', '-250.00', 'id', 'ZZD11C', 'nombre', 'ZZ MADERERA PRUEBA'),
+            jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 25, 'monto', '-33.10', 'id', 'ZZD11D', 'nombre', 'ZZ PEAJE PRUEBA'),
+            jsonb_build_object('tipo', 'CREDIT', 'fecha', v_fin - 2, 'monto', '12.34', 'id', 'ZZD11E', 'nombre', 'ZZ DEVOLUCION PRUEBA'))),
+          null, 'c6-pruebas-d11-despues.qfx');
+  perform fn_banco_casar_todo('2100-9996');
+  if p_clasificar then
+    foreach v_f in array array['ZZD11A', 'ZZD11B', 'ZZD11C', 'ZZD11D', 'ZZD11E'] loop
+      perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', v_f),
+                                  jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                  'c6-pruebas: material de la obra');
+    end loop;
+  end if;
+  return (v_r->>'archivo')::uuid;
+end $$;
+revoke execute on function pg_temp.c6_d11_montar(boolean) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_d11_pide(p jsonb) returns text
+language sql
+immutable
+as $$ select jsonb_build_object('desde_corte', p)::text $$;
+revoke execute on function pg_temp.c6_d11_pide(jsonb) from public, anon, authenticated, service_role;
+
+-- (En plpgsql: con un c6 de antes, sin la columna, la prueba sale en rojo
+-- en vez de parar el archivo al crearla.)
+create or replace function pg_temp.c6_d11_vista(p_conc uuid) returns text
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+begin
+  return coalesce((select coalesce(v.desde_corte->>'estado', '-')
+                          || case when v.desde_corte->>'estado' = 'no_cuadra' then ':' || (v.desde_corte->>'fin_segun_siguiente')
+                                  when v.desde_corte->>'estado' = 'cambio' then ':' || (v.desde_corte->>'saldo_ahora')
+                                  else '' end
+                          || case when v.desde_corte is not null and coalesce(v.desde_corte->>'texto', '') = '' then ':sin_texto' else '' end
+                     from v_conciliacion v where v.conciliacion_id = p_conc), 'no_está');
+end $$;
+revoke execute on function pg_temp.c6_d11_vista(uuid) from public, anon, authenticated, service_role;
+
+-- 186. (C-D11) EL SALDO DEL CORTE MÁS LO QUE PASÓ DESPUÉS. El cierre pide la
+--      conciliación al último día del mes y la tarjeta corta el 21. Desde
+--      el corte: SOLO CALCULAR no escribe nada, ofrece el estado de cuenta
+--      del corte y lo usa sin que se diga (1,000.17 + 3 movimientos,
+--      270.76 = 1,270.93); con la fecha y el saldo escritos («1,000.17»)
+--      da lo mismo y el documento dice que se escribió a mano; USARLO crea
+--      la conciliación del fin de mes con ese saldo, su motivo y su
+--      documento ya escritos (no pide nada más) y marcada provisional
+--      (v_conciliacion), cuadra (0.00) y se confirma como cualquier otra:
+--      lo que pide el cierre (confirmada al último día o después). Y EL
+--      STATEMENT SIGUIENTE (el del 21 del mes que viene, con lo del 22 al
+--      fin de mes otra vez y una compra más): si dice lo mismo, la
+--      confirma; si dice otro saldo, «no cuadra» y da el saldo que él
+--      implica al fin de mes (1,300.01); y si trae un cargo del tramo que
+--      no estaba, «cambio» con el saldo de ahora (1,283.27).
+do $$
+declare
+  v_obt  text;
+  v_esp  text := 'solo=20:1000.17+3:270.76=1270.93:true ofrece=1:t nada=0 escrito=1270.93:true:t usar=1270.93:t:t:20 '
+                 'dif=0.00:0:true prov=provisional confirmada=confirmada cierre=t mal=no_cuadra:1300.01 tarde=cambio:1283.27 '
+                 'siguiente=confirmado';
+  v_c    jsonb;
+  v_arch uuid;
+  v_id   uuid;
+  v_x    text;
+  d      date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_fin  date;
+begin
+  if d is null then
+    insert into _pruebas values (186, '(C-D11) la tarjeta que corta a mitad de mes: el saldo del corte más lo que pasó después, provisional hasta el statement siguiente',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  v_fin := (date_trunc('month', d) + interval '1 month' - interval '1 day')::date;
+  begin
+    v_arch := pg_temp.c6_d11_montar(true);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    v_obt := format('solo=%s:%s+%s:%s=%s:%s ofrece=%s:%s nada=%s', (v_c->>'corte')::date - d, v_c->>'saldo_corte', v_c->>'n',
+                    v_c->>'efecto', v_c->>'saldo_fin', v_c->>'puede', jsonb_array_length(coalesce(v_c->'archivos', '[]')),
+                    (v_c->'archivos'->0->>'id') = v_arch::text,
+                    (select count(*) from conciliaciones x where x.cuenta = '2100-9996'));
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'corte', d + 20,
+                                                                                  'saldo_corte', '1,000.17')));
+    v_obt := v_obt || format(' escrito=%s:%s:%s', v_c->>'saldo_fin', v_c->>'puede',
+                             case when v_c->>'documento' like '%escrito a mano%' then 't' else 'f' end);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch)));
+    v_id := (v_c->>'conciliacion')::uuid;
+    v_obt := v_obt || (select format(' usar=%s:%s:%s:%s', x.saldo_statement,
+                                     case when x.saldo_motivo like 'Saldo provisional desde el corte:%' then 't' else 'f' end,
+                                     case when x.saldo_documento like '%c6-pruebas-d11-corte.qfx%' then 't' else 'f' end,
+                                     (x.desde_corte->>'corte')::date - d)
+                         from conciliaciones x where x.id = v_id);
+    v_obt := v_obt || format(' dif=%s:%s:%s', v_c->>'diferencia', coalesce(v_c->>'n_pide_motivo', '-'), v_c->>'lista_para_confirmar');
+    v_obt := v_obt || ' prov=' || pg_temp.c6_d11_vista(v_id);
+    v_obt := v_obt || ' confirmada=' || (fn_conciliacion_confirmar(v_id)->>'estado');
+    v_obt := v_obt || ' cierre=' || case when exists (select 1 from conciliaciones x
+                                                       where x.cuenta = '2100-9996' and x.estado = 'confirmada' and x.tipo = 'normal'
+                                                         and x.fecha_corte >= v_fin) then 't' else 'f' end;
+    -- (el statement siguiente que dice otro saldo; se deshace)
+    begin
+      perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d + 21, v_fin + 21, -1400.00, jsonb_build_array(
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 22, 'monto', '-250.00', 'id', 'ZZD11C', 'nombre', 'ZZ MADERERA PRUEBA'),
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 25, 'monto', '-33.10', 'id', 'ZZD11D', 'nombre', 'ZZ PEAJE PRUEBA'),
+                jsonb_build_object('tipo', 'CREDIT', 'fecha', v_fin - 2, 'monto', '12.34', 'id', 'ZZD11E', 'nombre', 'ZZ DEVOLUCION PRUEBA'),
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', v_fin + 5, 'monto', '-99.99', 'id', 'ZZD11G', 'nombre', 'ZZ PAPELERIA PRUEBA'))),
+              null, 'c6-pruebas-d11-siguiente-mal.qfx');
+      v_x := pg_temp.c6_d11_vista(v_id);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    v_obt := v_obt || ' mal=' || v_x;
+    -- (el statement siguiente que trae un cargo del tramo que no estaba; se deshace)
+    begin
+      perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d + 21, v_fin + 21, -1383.26, jsonb_build_array(
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 22, 'monto', '-250.00', 'id', 'ZZD11C', 'nombre', 'ZZ MADERERA PRUEBA'),
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 25, 'monto', '-33.10', 'id', 'ZZD11D', 'nombre', 'ZZ PEAJE PRUEBA'),
+                jsonb_build_object('tipo', 'CREDIT', 'fecha', v_fin - 2, 'monto', '12.34', 'id', 'ZZD11E', 'nombre', 'ZZ DEVOLUCION PRUEBA'),
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', v_fin - 1, 'monto', '-12.34', 'id', 'ZZD11F', 'nombre', 'ZZ FERRETERIA TARDE PRUEBA'),
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', v_fin + 5, 'monto', '-99.99', 'id', 'ZZD11G', 'nombre', 'ZZ PAPELERIA PRUEBA'))),
+              null, 'c6-pruebas-d11-siguiente-tarde.qfx');
+      v_x := pg_temp.c6_d11_vista(v_id);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    v_obt := v_obt || ' tarde=' || v_x;
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d + 21, v_fin + 21, -1370.92, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 22, 'monto', '-250.00', 'id', 'ZZD11C', 'nombre', 'ZZ MADERERA PRUEBA'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 25, 'monto', '-33.10', 'id', 'ZZD11D', 'nombre', 'ZZ PEAJE PRUEBA'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', v_fin - 2, 'monto', '12.34', 'id', 'ZZD11E', 'nombre', 'ZZ DEVOLUCION PRUEBA'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', v_fin + 5, 'monto', '-99.99', 'id', 'ZZD11G', 'nombre', 'ZZ PAPELERIA PRUEBA'))),
+            null, 'c6-pruebas-d11-siguiente.qfx');
+    v_obt := v_obt || ' siguiente=' || pg_temp.c6_d11_vista(v_id);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (186, '(C-D11) la tarjeta que corta a mitad de mes: el saldo del corte más lo que pasó después, provisional hasta el statement siguiente',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 187. (C-D11) LO QUE NO DEJA CALCULAR DESDE EL CORTE, Y LO QUE CUENTA. En un
+--      banco (la cuenta de prueba 1098, que corta el 15 con 500.00) el saldo
+--      suma lo de después (570.00). En la tarjeta: con lo importado sin
+--      llegar al fin de mes no se calcula (dice hasta dónde llega) y usarlo
+--      es MX008; con un cargo de Plaid que puede ser el mismo que uno del
+--      estado de cuenta y nadie lo ha dicho, tampoco (MX008). Dicho «es el
+--      mismo», no cuenta; lo que Plaid quitó, tampoco; lo ignorado (algo
+--      personal) sí: el banco lo cobró y está en su saldo. Un saldo del
+--      corte que no es el del estado de cuenta del banco de ese día no se
+--      calcula. Usado, la vista cuenta lo mismo (provisional, sin
+--      «cambio»). Y lo mal pedido es 22023: el corte en o después del fin de
+--      mes, a más de 45 días, el archivo de otra cuenta, un archivo y otro
+--      saldo escrito, y lo que no es {"desde_corte": {…}}.
+do $$
+declare
+  v_obt  text;
+  v_esp  text := 'banco=570.00:2:70.00:true corto=false:t:MX008 dudoso=false:t:MX008 tramo=3:303.10:1303.27:true usada=provisional '
+                 'contra=false:t '
+                 'fecha=22023 lejos=22023 otra=22023 choca=22023 json=22023 roto=22023';
+  v_c    jsonb;
+  v_r    jsonb;
+  v_arch uuid;
+  v_ab   uuid;
+  v_e    text;
+  d      date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_fin  date;
+begin
+  if d is null then
+    insert into _pruebas values (187, '(C-D11) desde el corte: lo que no deja calcular (lo importado corto, un posible duplicado sin contestar, otro saldo que el del banco) y lo que cuenta',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  v_fin := (date_trunc('month', d) + interval '1 month' - interval '1 day')::date;
+  begin
+    perform pg_temp.c6_montar();
+    -- El banco: corta el 15 con 500.00; después, +100.00 y −30.00.
+    v_r := fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 14, 500.00, jsonb_build_array(
+             jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 2, 'monto', '500.00', 'id', 'ZZD11K', 'nombre', 'ZZ DEPOSITO PRUEBA'))),
+           '1098', 'c6-pruebas-d11-banco-corte.qfx');
+    v_ab := (v_r->>'archivo')::uuid;
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d + 15, v_fin, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 16, 'monto', '100.00', 'id', 'ZZD11L', 'nombre', 'ZZ OTRO DEPOSITO PRUEBA'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 20, 'monto', '-30.00', 'id', 'ZZD11M', 'nombre', 'ZZ CARGO PRUEBA'))),
+            '1098', 'c6-pruebas-d11-banco-despues.qfx');
+    v_c := fn_conciliar('1098', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    v_obt := format('banco=%s:%s:%s:%s', v_c->>'saldo_fin', v_c->>'n', v_c->>'efecto', v_c->>'puede');
+    -- La tarjeta: lo de después del corte llega solo hasta tres días antes del fin de mes.
+    v_r := fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d, d + 20, -1000.17, jsonb_build_array(
+             jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 3, 'monto', '-600.10', 'id', 'ZZD11A', 'nombre', 'ZZ FERRETERIA PRUEBA'),
+             jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 15, 'monto', '-400.07', 'id', 'ZZD11B', 'nombre', 'ZZ GASOLINERA PRUEBA'))),
+           null, 'c6-pruebas-d11-corte.qfx');
+    v_arch := (v_r->>'archivo')::uuid;
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d + 21, v_fin - 3, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 22, 'monto', '-250.00', 'id', 'ZZD11C', 'nombre', 'ZZ MADERERA PRUEBA'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 25, 'monto', '-33.10', 'id', 'ZZD11D', 'nombre', 'ZZ PEAJE PRUEBA'))),
+            null, 'c6-pruebas-d11-despues.qfx');
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || format(' corto=%s:%s:%s', v_c->>'puede', case when v_c->>'falta' like '%llega al%' then 't' else 'f' end, v_e);
+    -- Plaid llega al fin de mes: el mismo peaje con otro texto, un café que después quita y algo personal.
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas-d11-plaid',
+              'desde', (d + 21)::text, 'hasta', v_fin::text, 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-d11-dup', 'fecha', d + 25, 'plaid_monto', '33.10', 'descripcion', 'ZZ TOLL PRUEBA'),
+                jsonb_build_object('id', 'zz-d11-q', 'fecha', d + 26, 'plaid_monto', '7.77', 'descripcion', 'ZZ CAFE PRUEBA'),
+                jsonb_build_object('id', 'zz-d11-p', 'fecha', d + 27, 'plaid_monto', '20.00', 'descripcion', 'ZZ PERSONAL PRUEBA'))));
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || format(' dudoso=%s:%s:%s', v_c->>'puede', case when v_c->>'falta' like '%mismo cargo%' then 't' else 'f' end, v_e);
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-d11-dup'), true, 'c6-pruebas: es el mismo peaje');
+    perform fn_banco_ignorar(pg_temp.c6_mov('2100-9996', 'zz-d11-p'), 'c6-pruebas: algo personal');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas-d11-plaid-quita',
+              'quitadas', jsonb_build_array('zz-d11-q'), 'filas', '[]'::jsonb));
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    v_obt := v_obt || format(' tramo=%s:%s:%s:%s', v_c->>'n', v_c->>'efecto', v_c->>'saldo_fin', v_c->>'puede');
+    -- (usado, la vista cuenta lo mismo: también sin lo dicho, sin lo quitado y con lo ignorado)
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch)));
+    v_obt := v_obt || ' usada=' || pg_temp.c6_d11_vista((v_c->>'conciliacion')::uuid);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'corte', d + 20,
+                                                                                  'saldo_corte', '1,000.71')));
+    v_obt := v_obt || format(' contra=%s:%s', v_c->>'puede', case when v_c->>'falta' like '%1000.17%' then 't' else 'f' end);
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'corte', v_fin,
+                                                                                     'saldo_corte', '10.00'))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' fecha=' || v_e;
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'corte', v_fin - 50,
+                                                                                     'saldo_corte', '10.00'))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' lejos=' || v_e;
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'archivo', v_ab))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' otra=' || v_e;
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'archivo', v_arch,
+                                                                                     'saldo_corte', '999.99'))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' choca=' || v_e;
+    begin
+      perform fn_conciliar('2100-9996', v_fin, '{"desde_corte": 5}'); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' json=' || v_e;
+    begin
+      perform fn_conciliar('2100-9996', v_fin, '{"desde_corte": {"corte"'); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' roto=' || v_e;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (187, '(C-D11) desde el corte: lo que no deja calcular (lo importado corto, un posible duplicado sin contestar, otro saldo que el del banco) y lo que cuenta',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 188. (C-D11) LA CONCILIACIÓN PROVISIONAL, ABIERTA, CUANDO ALGO CAMBIA.
+--      Usado el saldo desde el corte, llega un cargo del tramo que no
+--      estaba (y se clasifica): la conciliación ya no cuadra, «Lo que
+--      falta» pide calcular otra vez desde el corte, no se confirma
+--      (MX008) y la vista dice «cambio». Calculado otra vez: 1,283.27,
+--      cuadra y se puede confirmar. Escribir el MISMO saldo a mano no
+--      quita nada; escribir OTRO quita el motivo, el documento y lo
+--      provisional (ya no es el del corte). Un lote de Plaid con su saldo
+--      del fin de mes, que no dice lo mismo, no pide motivo (lo tiene: el
+--      del cálculo) y el aviso lo dice; el cálculo lo avisa antes. Y con la
+--      del fin de mes ya confirmada, calcular dice que no se puede y
+--      usarlo es MX008.
+do $$
+declare
+  v_obt  text;
+  v_esp  text := 'tarde=-12.34:1:t confirmar=MX008 vista=cambio otra_vez=1283.27:0.00:0:true igual=provisional otro=-:-:-:- '
+                 'plaid=0:t:t cerrada=false:t:MX008';
+  v_c    jsonb;
+  v_arch uuid;
+  v_id   uuid;
+  v_e    text;
+  d      date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_fin  date;
+begin
+  if d is null then
+    insert into _pruebas values (188, '(C-D11) la conciliación provisional abierta cuando algo cambia: pide calcular otra vez; otro saldo a mano la deja de ser',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  v_fin := (date_trunc('month', d) + interval '1 month' - interval '1 day')::date;
+  begin
+    v_arch := pg_temp.c6_d11_montar(true);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch)));
+    v_id := (v_c->>'conciliacion')::uuid;
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', v_fin - 1, v_fin, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', v_fin - 1, 'monto', '-12.34', 'id', 'ZZD11F', 'nombre', 'ZZ FERRETERIA TARDE PRUEBA'))),
+            null, 'c6-pruebas-d11-tarde.qfx');
+    perform fn_banco_casar_todo('2100-9996');
+    perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'ZZD11F'),
+                                jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                'c6-pruebas: material de la obra');
+    v_c := fn_conciliar('2100-9996', v_fin, null);
+    v_obt := format('tarde=%s:%s:%s', v_c->>'diferencia', coalesce(v_c->>'n_pide_motivo', '-'),
+                    case when v_c->>'falta' like '%calcula otra vez el saldo desde el corte%' then 't' else 'f' end);
+    begin perform fn_conciliacion_confirmar(v_id); v_e := 'confirmada'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' confirmar=' || v_e || ' vista=' || split_part(pg_temp.c6_d11_vista(v_id), ':', 1);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch)));
+    v_obt := v_obt || format(' otra_vez=%s:%s:%s:%s', v_c->>'saldo_statement', v_c->>'diferencia', coalesce(v_c->>'n_pide_motivo', '-'),
+                             v_c->>'lista_para_confirmar');
+    perform fn_conciliar('2100-9996', v_fin, '1,283.27');
+    v_obt := v_obt || ' igual=' || pg_temp.c6_d11_vista(v_id);
+    perform fn_conciliar('2100-9996', v_fin, '1,300.00');
+    v_obt := v_obt || (select format(' otro=%s:%s:%s:%s', coalesce(x.saldo_motivo, '-'), coalesce(x.saldo_documento, '-'),
+                                     coalesce(x.desde_corte::text, '-'), coalesce(v.desde_corte::text, '-'))
+                         from conciliaciones x join v_conciliacion v on v.conciliacion_id = x.id where x.id = v_id);
+    perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch)));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas-d11-plaid-saldo',
+              'plaid_saldo', '1350.00', 'saldo_al', v_fin::text, 'filas', '[]'::jsonb));
+    v_c := fn_conciliar('2100-9996', v_fin, null);
+    v_obt := v_obt || format(' plaid=%s:%s', coalesce(v_c->>'n_pide_motivo', '-'),
+                             case when v_c->>'avisos' like '%Vale el que escribiste%' then 't' else 'f' end);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    v_obt := v_obt || ':' || case when v_c->>'avisos' like '%1350.00%' then 't' else 'f' end;
+    perform fn_conciliacion_confirmar(v_id);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || format(' cerrada=%s:%s:%s', v_c->>'puede', case when v_c->>'falta' like '%confirmada%' then 't' else 'f' end, v_e);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (188, '(C-D11) la conciliación provisional abierta cuando algo cambia: pide calcular otra vez; otro saldo a mano la deja de ser',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 189. (C-F35, 14-dic, tercera ronda) LO QUE PLAID QUITA Y VUELVE A MANDAR.
+--      Plaid quita un cargo («removed») y lo manda otra vez con OTRO id
+--      (cuando el banco lo corrige o le cambia el número; lo que Plaid
+--      trae como pendiente no entra nunca), casi siempre en la misma carga. Lo que se quitó (o se quita en esta carga) ya no
+--      es gemelo de nadie, ni cuenta como el gemelo de otro:
+--        a. el estado de cuenta primero; el de Plaid, marcado de él y dicho
+--           «es el mismo»; Plaid lo quita en una carga y en OTRA manda su
+--           reemplazo: marcado del mismo cargo del estado de cuenta (el
+--           borrador 2026121403 de antes lo dejaba entrar sin marca: su
+--           gemelo «ya tenía uno de Plaid dicho», aunque Plaid lo hubiera
+--           quitado, y el cargo contaba dos veces; el c6 de producción lo
+--           marcaba). Dicho «es el mismo» otra vez, cuenta una vez; y OTRO
+--           cargo de Plaid del mismo monto, después, entra sin marca (el
+--           del estado de cuenta ya tiene su gemelo de Plaid, vivo);
+--        b. lo mismo con lo quitado y su reemplazo en la MISMA carga;
+--        c. el otro orden (Plaid primero; el del estado de cuenta, marcado
+--           de él y dicho «es el mismo», queda ignorado): Plaid lo quita y
+--           manda su reemplazo, que entra sin marca; cuenta una vez;
+--        d. el gemelo PROPUESTO (sin contestar) que se quita en esta misma
+--           carga ya no ocupa al suyo: el reemplazo se marca del mismo, no
+--           del otro del mismo monto;
+--        e. el gemelo DICHO que Plaid quitó deja LIBRE al suyo: va antes
+--           que el que tiene uno propuesto, aunque este esté más cerca;
+--        f. el del estado de cuenta marcado de uno de Plaid que se quita
+--           en esta misma carga está libre otra vez; y también el marcado
+--           de uno ya registrado que Plaid quitó en una carga de antes (ese
+--           sigue registrado, pero ya no es el gemelo de nadie);
+--        g. lo que Plaid quitó no se traga al del estado de cuenta que trae
+--           su misma fecha, monto y texto: entra (antes se daba por
+--           repetido del quitado y no entraba nunca); pero el mismo CSV
+--           otra vez sigue siendo repetido, aunque su fila se haya quitado;
+--        h. el reemplazo con la misma fecha y texto que el quitado en esta
+--           misma carga entra sin marca (antes, marcado del que se quita:
+--           decir «es el mismo» dejaba el cargo fuera); y también el que
+--           llega después de quitarse uno ya registrado (ese sigue
+--           registrado hasta que se des-casa, y lo dice la bandeja);
+--        i. el del estado de cuenta no se marca de uno de Plaid ya
+--           registrado que Plaid quitó;
+--        j. «ES EL MISMO» QUE UNO QUE YA NO CUENTA no se deja decir: el del
+--           estado de cuenta quedó marcado de uno de Plaid, y con la
+--           pregunta pendiente Plaid lo quitó y mandó su reemplazo (que
+--           queda marcado del del estado de cuenta). Decir «es el mismo»
+--           del primero dejaría el cargo fuera (el reemplazo también diría
+--           «es el mismo»): MX008, con lo que hay que decir. Dicho que no,
+--           y el reemplazo «es el mismo», el cargo cuenta una vez;
+--        k. pero si el quitado se dijo a su vez «es el mismo» que otro que
+--           sigue vivo, sí se deja (el dinero lo lleva ese otro): otra
+--           descarga del estado de cuenta queda marcada del de Plaid
+--           mientras este espera; el de Plaid se dice «es el mismo» que el
+--           primero del estado de cuenta, y después Plaid lo quita.
+create or replace function pg_temp.c6_gemelo(p_cuenta text, p_ref text) returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select coalesce((select coalesce(o.id_externo, o.descripcion, 'marcado')
+                     from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                    where p.cuenta = p_cuenta and (p.id_externo = p_ref or (p.id_externo is null and p.descripcion = p_ref))
+                      and p.posible_duplicado_de is not null
+                    order by p.importado_el desc limit 1), 'sin marca')
+$$;
+revoke execute on function pg_temp.c6_gemelo(text, text) from public, anon, authenticated, service_role;
+do $$
+declare
+  v_obt text;
+  v_esp text := 'a: otra_carga=ZZ RIEGOMAX 0201 PRUEBA vivos=1 otro_de_plaid=sin marca | b: misma_carga=ZZ RIEGOMAX 0202 PRUEBA | '
+                'c: otro_orden=sin marca vivos=1 | d: propuesto_se_quita=ZZ TIENDA ALFA 0298 PRUEBA | '
+                'e: dicho_quitado=ZZ TIENDA GAMA 0299 PRUEBA | f: marcado_del_que_se_quita=ZZ TIENDA KAPA 0297 PRUEBA '
+                'marcado_del_registrado_quitado=ZZ TIENDA KAPA 0296 PRUEBA | '
+                'g: mismo_texto=nuevas:1,pendiente:- csv_otra_vez=repetidas:1 | h: reemplazo=pendiente:-,ignorado registrado=pendiente:- | '
+                'i: de_lo_quitado=sin marca | j: mismo_que_el_quitado=MX008:true reemplazo=ZZ VIDRIMAX 0401 PRUEBA vivos=1 | '
+                'k: mismo_que_el_dicho_quitado=ignorado:es_el_mismo vivos=1';
+  v_r   jsonb;
+  v_m   uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (189, '(C-F35) lo que Plaid quita y vuelve a mandar con otro id', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- a. quitado en una carga, su reemplazo en otra
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189a csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-51.09', 'descripcion', 'ZZ RIEGOMAX 0201 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189a plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189a-1', 'fecha', d + 11, 'plaid_monto', '51.09', 'descripcion', 'Riegomax'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-189a-1'), true, 'c6-pruebas C-F35: el mismo riego');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189a quita',
+              'quitadas', jsonb_build_array('zz-f35-189a-1'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189a plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189a-2', 'fecha', d + 11, 'plaid_monto', '51.09', 'descripcion', 'Riegomax'))));
+    v_obt := 'a: otra_carga=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189a-2');
+    begin
+      perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-189a-2'), true, 'c6-pruebas C-F35: el mismo riego, otra vez');
+    exception when others then v_obt := v_obt || ' (' || sqlstate || ')';
+    end;
+    v_obt := v_obt || ' vivos=' || (select count(*) from movimientos_banco m
+                                     where m.cuenta = '2100-9996' and m.monto = -51.09 and m.estado <> 'ignorado');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189a plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189a-3', 'fecha', d + 12, 'plaid_monto', '51.09', 'descripcion', 'Riegomax'))));
+    v_obt := v_obt || ' otro_de_plaid=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189a-3');
+    -- b. lo quitado y su reemplazo, en la misma carga
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189b csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-52.09', 'descripcion', 'ZZ RIEGOMAX 0202 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189b plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189b-1', 'fecha', d + 11, 'plaid_monto', '52.09', 'descripcion', 'Riegomax'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-189b-1'), true, 'c6-pruebas C-F35: el mismo riego');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189b plaid 2',
+              'quitadas', jsonb_build_array('zz-f35-189b-1'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189b-2', 'fecha', d + 11, 'plaid_monto', '52.09', 'descripcion', 'Riegomax'))));
+    v_obt := v_obt || ' | b: misma_carga=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189b-2');
+    -- c. el otro orden
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189c plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189c-1', 'fecha', d + 10, 'plaid_monto', '53.09', 'descripcion', 'Riegomax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189c csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 11, 'monto', '-53.09', 'descripcion', 'ZZ RIEGOMAX 0203 PRUEBA'))));
+    perform fn_banco_duplicado((select m.id from movimientos_banco m where m.cuenta = '2100-9996'
+                                   and m.descripcion = 'ZZ RIEGOMAX 0203 PRUEBA'), true, 'c6-pruebas C-F35: el mismo riego');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189c plaid 2',
+              'quitadas', jsonb_build_array('zz-f35-189c-1'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189c-2', 'fecha', d + 11, 'plaid_monto', '53.09', 'descripcion', 'Riegomax Dos'))));
+    v_obt := v_obt || ' | c: otro_orden=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189c-2')
+             || ' vivos=' || (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -53.09 and m.estado <> 'ignorado');
+    -- d. el gemelo propuesto que se quita en esta misma carga
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189d csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 3, 'monto', '-54.09', 'descripcion', 'ZZ TIENDA ALFA 0298 PRUEBA'),
+                jsonb_build_object('fecha', d + 3, 'monto', '-54.09', 'descripcion', 'ZZ TIENDA BETA 0298 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189d plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189d-1', 'fecha', d + 3, 'plaid_monto', '54.09', 'descripcion', 'Compra Qz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189d plaid 2',
+              'quitadas', jsonb_build_array('zz-f35-189d-1'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189d-2', 'fecha', d + 3, 'plaid_monto', '54.09', 'descripcion', 'Compra Vz'))));
+    v_obt := v_obt || ' | d: propuesto_se_quita=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189d-2');
+    -- e. el gemelo dicho que Plaid quitó deja libre al suyo
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189e csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 3, 'monto', '-55.09', 'descripcion', 'ZZ TIENDA GAMA 0299 PRUEBA'),
+                jsonb_build_object('fecha', d + 5, 'monto', '-55.09', 'descripcion', 'ZZ TIENDA DELTA 0299 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189e plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189e-1', 'fecha', d + 3, 'plaid_monto', '55.09', 'descripcion', 'Compra Qz'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-189e-1'), true, 'c6-pruebas C-F35: la misma compra');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189e plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189e-2', 'fecha', d + 5, 'plaid_monto', '55.09', 'descripcion', 'Compra Vz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189e quita',
+              'quitadas', jsonb_build_array('zz-f35-189e-1'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189e plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189e-3', 'fecha', d + 5, 'plaid_monto', '55.09', 'descripcion', 'Compra Wz'))));
+    v_obt := v_obt || ' | e: dicho_quitado=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189e-3');
+    -- f. el del estado de cuenta marcado de uno de Plaid que se quita en esta carga
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f plaid 0',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189f-0', 'fecha', d, 'plaid_monto', '59.09', 'descripcion', 'Compra Zz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 2, 'monto', '-59.09', 'descripcion', 'ZZ TIENDA KAPA 0297 PRUEBA'),
+                jsonb_build_object('fecha', d + 4, 'monto', '-59.09', 'descripcion', 'ZZ TIENDA IOTA 0297 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f plaid 1',
+              'quitadas', jsonb_build_array('zz-f35-189f-0'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189f-1', 'fecha', d + 3, 'plaid_monto', '59.09', 'descripcion', 'Compra Yz'))));
+    v_obt := v_obt || ' | f: marcado_del_que_se_quita=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189f-1');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189f-2', 'fecha', d, 'plaid_monto', '59.19', 'descripcion', 'Compra Zz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 2, 'monto', '-59.19', 'descripcion', 'ZZ TIENDA KAPA 0296 PRUEBA'),
+                jsonb_build_object('fecha', d + 4, 'monto', '-59.19', 'descripcion', 'ZZ TIENDA IOTA 0296 PRUEBA'))));
+    perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'zz-f35-189f-2'),
+                                jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                'c6-pruebas C-F35: una compra de la obra');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f quita',
+              'quitadas', jsonb_build_array('zz-f35-189f-2'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189f-3', 'fecha', d + 3, 'plaid_monto', '59.19', 'descripcion', 'Compra Yz'))));
+    v_obt := v_obt || ' marcado_del_registrado_quitado=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189f-3');
+    -- g. lo que Plaid quitó no se traga al del estado de cuenta con su misma fecha, monto y texto
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189g-1', 'fecha', d + 6, 'plaid_monto', '56.09', 'descripcion', 'ZZ CAFE CINCO PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g quita',
+              'quitadas', jsonb_build_array('zz-f35-189g-1'), 'filas', '[]'::jsonb));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 6, 'monto', '-56.09', 'descripcion', 'ZZ CAFE CINCO PRUEBA'))));
+    v_obt := v_obt || format(' | g: mismo_texto=nuevas:%s,%s', v_r->>'filas_nuevas',
+                             coalesce((select m.estado || ':' || coalesce(m.estado_motivo, '-') from movimientos_banco m
+                                        where m.cuenta = '2100-9996' and m.origen = 'csv' and m.monto = -56.09), 'no entró'));
+    --    (y el mismo CSV otra vez es repetido, aunque su fila se haya quitado:
+    --    casó con uno de Plaid por su fecha, monto y texto, y Plaid lo quitó)
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 6, 'monto', '-56.19', 'descripcion', 'ZZ CAFE SEIS PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189g-2', 'fecha', d + 6, 'plaid_monto', '56.19', 'descripcion', 'ZZ CAFE SEIS PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g quita 2',
+              'quitadas', jsonb_build_array('zz-f35-189g-2'), 'filas', '[]'::jsonb));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g csv 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 6, 'monto', '-56.19', 'descripcion', 'ZZ CAFE SEIS PRUEBA'))));
+    v_obt := v_obt || ' csv_otra_vez=repetidas:' || (v_r->>'filas_repetidas');
+    -- h. el reemplazo con la misma fecha y texto que el quitado
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189h plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189h-1', 'fecha', d + 7, 'plaid_monto', '57.09', 'descripcion', 'Tienda Kz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189h plaid 2',
+              'quitadas', jsonb_build_array('zz-f35-189h-1'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189h-2', 'fecha', d + 7, 'plaid_monto', '57.09', 'descripcion', 'Tienda Kz'))));
+    v_obt := v_obt || format(' | h: reemplazo=%s,%s', pg_temp.c6_est('2100-9996', 'zz-f35-189h-2'),
+                             split_part(pg_temp.c6_est('2100-9996', 'zz-f35-189h-1'), ':', 1));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189h plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189h-3', 'fecha', d + 7, 'plaid_monto', '57.19', 'descripcion', 'Tienda Kz'))));
+    perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'zz-f35-189h-3'),
+                                jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                'c6-pruebas C-F35: una compra de la obra');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189h quita',
+              'quitadas', jsonb_build_array('zz-f35-189h-3'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189h plaid 4',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189h-4', 'fecha', d + 7, 'plaid_monto', '57.19', 'descripcion', 'Tienda Kz'))));
+    v_obt := v_obt || ' registrado=' || pg_temp.c6_est('2100-9996', 'zz-f35-189h-4');
+    -- i. el del estado de cuenta no se marca de uno de Plaid ya registrado que Plaid quitó
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189i plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189i-1', 'fecha', d + 8, 'plaid_monto', '58.09', 'descripcion', 'Lavamax'))));
+    perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'zz-f35-189i-1'),
+                                jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                'c6-pruebas C-F35: el lavado de la camioneta de la obra');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189i quita',
+              'quitadas', jsonb_build_array('zz-f35-189i-1'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189i csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 8, 'monto', '-58.09', 'descripcion', 'ZZ LAVAMAX 0301 PRUEBA'))));
+    v_obt := v_obt || ' | i: de_lo_quitado=' || pg_temp.c6_gemelo('2100-9996', 'ZZ LAVAMAX 0301 PRUEBA');
+    -- j. «es el mismo» que uno que Plaid quitó con la pregunta pendiente
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189j plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189j-1', 'fecha', d + 9, 'plaid_monto', '60.09', 'descripcion', 'Vidrimax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189j csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-60.09', 'descripcion', 'ZZ VIDRIMAX 0401 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189j plaid 2',
+              'quitadas', jsonb_build_array('zz-f35-189j-1'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189j-2', 'fecha', d + 10, 'plaid_monto', '60.09', 'descripcion', 'Vidrimax'))));
+    v_m := (select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.descripcion = 'ZZ VIDRIMAX 0401 PRUEBA');
+    begin
+      perform fn_banco_duplicado(v_m, true, 'c6-pruebas C-F35: el mismo vidrio');
+      v_obt := v_obt || ' | j: mismo_que_el_quitado=se dejó';
+    exception when others then
+      v_obt := v_obt || ' | j: mismo_que_el_quitado=' || sqlstate || ':' || (sqlerrm like '%ya no cuenta: Plaid lo quitó%di que NO es el mismo%');
+    end;
+    begin
+      perform fn_banco_duplicado(v_m, false, 'c6-pruebas C-F35: aquel ya no cuenta');
+      perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-189j-2'), true, 'c6-pruebas C-F35: el mismo vidrio');
+    exception when others then v_obt := v_obt || ' (' || sqlstate || ')';
+    end;
+    v_obt := v_obt || ' reemplazo=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189j-2')
+             || ' vivos=' || (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -60.09 and m.estado <> 'ignorado');
+    -- k. el quitado que se dijo «es el mismo» que otro que sigue vivo. (Cuarta
+    -- ronda: antes este caso era la corrección «modified» del quitado; esa
+    -- ya se va con él, la 191. Ahora es otra descarga del estado de cuenta,
+    -- marcada del de Plaid mientras este esperaba su respuesta.)
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189k csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-60.19', 'descripcion', 'ZZ VIDRIMAX 0402 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189k plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189k-1', 'fecha', d + 10, 'plaid_monto', '60.19', 'descripcion', 'Vidrimax'))));
+    v_m := pg_temp.c6_mov('2100-9996', 'zz-f35-189k-1');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189k csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 12, 'monto', '-60.19', 'descripcion', 'ZZ VIDRIMAX 0402 PRUEBA'))));
+    perform fn_banco_duplicado(v_m, true, 'c6-pruebas C-F35: el mismo vidrio');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189k quita',
+              'quitadas', jsonb_build_array('zz-f35-189k-1'), 'filas', '[]'::jsonb));
+    begin
+      perform fn_banco_duplicado((select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.posible_duplicado_de = v_m),
+                                 true, 'c6-pruebas C-F35: el mismo vidrio, otra descarga');
+    exception when others then v_obt := v_obt || ' (' || sqlstate || ')';
+    end;
+    v_obt := v_obt || ' | k: mismo_que_el_dicho_quitado='
+             || coalesce((select m.estado || ':' || coalesce(m.duplicado, '-') from movimientos_banco m
+                           where m.cuenta = '2100-9996' and m.posible_duplicado_de = v_m), 'no entró')
+             || ' vivos=' || (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -60.19 and m.estado <> 'ignorado');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (189, '(C-F35) lo que Plaid quita y vuelve a mandar con otro id: el reemplazo queda marcado del cargo del estado de cuenta aunque su gemelo quitado se hubiera dicho «es el mismo» (en otra carga o en la misma); lo que se quitó no es gemelo de nadie ni ocupa al suyo, ni se traga al del estado de cuenta; y «es el mismo» que uno quitado con la pregunta pendiente no se deja decir (MX008)',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 190. (C-F35, 14-dic, tercera ronda) DOS PIEZAS QUE NINGUNA PRUEBA SUJETABA.
+--        a. las palabras de CUATRO letras sí cuentan (la 180 d solo mira
+--           que las de 3 no): entre dos del mismo monto, el de Plaid se
+--           marca del que comparte «TACO», no del más cercano;
+--        b. el gemelo de ANTES DEL CORTE (ignorado: está en la apertura)
+--           sí se ofrece al que llega por el otro camino ya después del
+--           corte, a 3 días o menos: queda marcado y espera respuesta (si
+--           es el mismo, contaría dos veces: en la apertura y aquí); por
+--           los dos lados.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'cuatro_letras=ZZ TACO LOCO 0417 PRUEBA antes_csv=ZZ ALARMIX SVCS 0107 PRUEBA antes_plaid=zz-f35-190b-2';
+  v_k   date := fn_puente_corte();
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (190, '(C-F35) las palabras de cuatro letras cuentan; el gemelo de antes del corte se ofrece', v_esp,
+                                 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190a csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 5, 'monto', '-61.09', 'descripcion', 'ZZ TACO LOCO 0417 PRUEBA'),
+                jsonb_build_object('fecha', d + 3, 'monto', '-61.09', 'descripcion', 'ZZ MASCOTIN SEGURO 803 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190a plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-190a', 'fecha', d + 3, 'plaid_monto', '61.09', 'descripcion', 'Taco Qz'))));
+    v_obt := 'cuatro_letras=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-190a');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190b csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', v_k - 1, 'monto', '-62.09', 'descripcion', 'ZZ ALARMIX SVCS 0107 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190b plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-190b-1', 'fecha', v_k + 1, 'plaid_monto', '62.09', 'descripcion', 'Casavigil'))));
+    v_obt := v_obt || ' antes_csv=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-190b-1');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190b plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-190b-2', 'fecha', v_k - 1, 'plaid_monto', '63.09', 'descripcion', 'Casavigil'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190b csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', v_k + 1, 'monto', '-63.09', 'descripcion', 'ZZ ALARMIX SVCS 0108 PRUEBA'))));
+    v_obt := v_obt || ' antes_plaid=' || pg_temp.c6_gemelo('2100-9996', 'ZZ ALARMIX SVCS 0108 PRUEBA');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (190, '(C-F35) las palabras de cuatro letras cuentan al elegir el gemelo; y el de antes del corte se ofrece al que llega por el otro camino después del corte (marcado, por los dos lados)',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 191. (C-F35, 14-dic, cuarta ronda) LA CORRECCIÓN DE PLAID («MODIFIED») ES
+--      LA MISMA TRANSACCIÓN QUE SU ORIGINAL. Cuando Plaid manda otra vez un
+--      id que ya entró, con otra fecha u otro monto, la corrección entra
+--      como otra fila, marcada «posible duplicado» de la que ya estaba (la
+--      copia: lleva escrito ese id, sin id propio en sus ids). Si Plaid
+--      QUITA ese id, se van las dos:
+--        a. el del estado de cuenta; el de Plaid, marcado de él; Plaid lo
+--           corrige (la copia, un día después) y, sin contestar nada, lo
+--           quita y manda su reemplazo con otro id, con la fecha y el texto
+--           de la copia: la copia queda IGNORADA (antes seguía esperando, y
+--           el reemplazo se juntaba con ella en silencio; el freno de «es
+--           el mismo» mandaba decir que no, y el cargo quedaba dos veces
+--           sin nada que preguntar), y el reemplazo entra MARCADO del cargo
+--           del estado de cuenta. Dicho «es el mismo», cuenta una vez y no
+--           espera nada. La revisión de los archivos sigue en verde;
+--        b. sin estado de cuenta, con el MONTO corregido: quitado el id y
+--           llegado su reemplazo por otro monto, solo cuenta el reemplazo
+--           (antes quedaba también la copia, de un cargo que ya no existe);
+--        c. lo que se quitó con el banco de antes (el original con su marca
+--           «quitada:», la copia esperando): «es el mismo» SE DEJA decir
+--           (es la misma transacción: se va entera), y la copia queda
+--           ignorada. Pero la copia que tiene un id PROPIO (otra
+--           transacción de Plaid se juntó con ella) es esa otra: «es el
+--           mismo» que el quitado no se deja (MX008), como en la 189 j; ni
+--           el de OTRO id de Plaid marcado del quitado (misma fecha, monto
+--           y texto: es otra transacción, y es la que vale), tenga o no un
+--           id propio (el que no lo tiene: su id vino dos veces en una
+--           carga), y ese tampoco se va cuando Plaid quita al otro;
+--        d. DOS IDS DE PLAID SON DOS TRANSACCIONES: lo que llega con otro
+--           id y la fecha, el monto y el texto de una copia viva ya no se
+--           junta con ella (antes, «repetida»): entra, marcado de ella; el
+--           MISMO id otra vez sí es repetida;
+--        e. y si la copia ya se dijo «es el mismo» (ignorada), el de otro
+--           id entra limpio y cuenta (antes se juntaba con la ignorada y no
+--           entraba nunca: el cargo, fuera);
+--        f. sin estado de cuenta: Plaid quita el id y manda el reemplazo, en
+--           la misma carga, con la fecha y el texto de la copia: entra SIN
+--           marca (la copia se va en esta carga: no es gemelo de nadie) y
+--           es lo único que cuenta;
+--        g. la copia que tiene un id propio (otra transacción) NO se va
+--           cuando Plaid quita el id de su original: sigue esperando.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'a: copia=ignorado reemplazo=ZZ LAVAMAX 0701 PRUEBA vivos=1 esperan=0 revision=t | b: copia=ignorado vivos=1 aviso=t | '
+                'c: misma_transaccion=ignorado con_id_propio=MX008 otro_id=MX008 otro_id_sin_propio=pendiente:MX008 | d: otro_id=nuevas:1,zz-f35-191d-p mismo_id=repetidas:1 | '
+                'e: tras_dicho=nuevas:1,sin marca vivos=2 | f: reemplazo=sin marca vivos=1 | g: con_id_propio=pendiente';
+  v_r   jsonb;
+  v_m   uuid;
+  v_e   text;
+  r     record;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (191, '(C-F35) la corrección de Plaid es la misma transacción que su original', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- a. el original marcado del estado de cuenta, su copia, y Plaid lo quita y manda el reemplazo
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191a csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 5, 'monto', '-44.07', 'descripcion', 'ZZ LAVAMAX 0701 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191a plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191a-p', 'fecha', d + 5, 'plaid_monto', '44.07', 'descripcion', 'Lavamax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191a plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191a-p', 'fecha', d + 6, 'plaid_monto', '44.07', 'descripcion', 'Lavamax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191a plaid 3',
+              'quitadas', jsonb_build_array('zz-f35-191a-p'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191a-f', 'fecha', d + 6, 'plaid_monto', '44.07', 'descripcion', 'Lavamax'))));
+    v_obt := format('a: copia=%s reemplazo=%s',
+                    (select string_agg(m.estado, ',') from movimientos_banco m
+                      where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-191a-p' and m.fecha = d + 6),
+                    pg_temp.c6_gemelo('2100-9996', 'zz-f35-191a-f'));
+    begin
+      perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-191a-f'), true, 'c6-pruebas C-F35: el mismo lavado');
+    exception when others then v_obt := v_obt || ' (' || sqlstate || ')';
+    end;
+    v_obt := v_obt || format(' vivos=%s esperan=%s revision=%s',
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -44.07 and m.estado <> 'ignorado'),
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -44.07 and m.estado <> 'ignorado'
+                                 and m.posible_duplicado_de is not null and m.duplicado is null),
+                             case when (select bool_and(v.ok) from fn_banco_verificar() v) then 't' else 'f' end);
+    -- b. el monto corregido, y después quitado
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191b plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191b-p', 'fecha', d + 8, 'plaid_monto', '50.07', 'descripcion', 'Hotelux'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191b plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191b-p', 'fecha', d + 8, 'plaid_monto', '55.07', 'descripcion', 'Hotelux'))));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191b plaid 3',
+              'quitadas', jsonb_build_array('zz-f35-191b-p'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191b-f', 'fecha', d + 9, 'plaid_monto', '61.07', 'descripcion', 'Hotelux'))));
+    v_obt := v_obt || format(' | b: copia=%s vivos=%s aviso=%s',
+                             (select string_agg(m.estado, ',') from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-191b-p' and m.monto = -55.07),
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto in (-50.07, -55.07, -61.07) and m.estado <> 'ignorado'),
+                             case when (v_r->'avisos')::text like '%su corrección, la misma transacción%queda ignorada también%' then 't' else 'f' end);
+    -- c. lo que se quitó con el banco de antes: la marca en el original, la copia esperando
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191c plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191c-p', 'fecha', d + 11, 'plaid_monto', '45.07', 'descripcion', 'Pintumax'),
+                jsonb_build_object('id', 'zz-f35-191c-q', 'fecha', d + 11, 'plaid_monto', '48.07', 'descripcion', 'Pintumax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191c plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191c-p', 'fecha', d + 12, 'plaid_monto', '45.07', 'descripcion', 'Pintumax'),
+                jsonb_build_object('id', 'zz-f35-191c-q', 'fecha', d + 12, 'plaid_monto', '48.07', 'descripcion', 'Pintumax'))));
+    -- (a mano, como lo dejó el banco de antes: la marca en el original, y en
+    -- una de las copias el id de otra transacción que se juntó con ella)
+    for r in select m.cuenta, 'quitada:' || m.id_externo as ext, m.id, m.archivo_id
+               from movimientos_banco m
+              where m.cuenta = '2100-9996' and m.id_externo in ('zz-f35-191c-p', 'zz-f35-191c-q') and m.fecha = d + 11
+             union all
+             select m.cuenta, 'zz-f35-191c-otra', m.id, m.archivo_id
+               from movimientos_banco m
+              where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-191c-q' and m.fecha = d + 12
+    loop
+      perform fn_banco_marca('archivo:' || r.archivo_id);
+      insert into movimientos_banco_ids (cuenta, origen, id_externo, movimiento_id, archivo_id)
+      values (r.cuenta, 'plaid', r.ext, r.id, r.archivo_id);
+      perform fn_banco_marca(null);
+    end loop;
+    select m.id into v_m from movimientos_banco m where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-191c-p' and m.fecha = d + 12;
+    begin
+      perform fn_banco_duplicado(v_m, true, 'c6-pruebas C-F35: la misma transacción');
+      v_e := (select m.estado from movimientos_banco m where m.id = v_m);
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' | c: misma_transaccion=' || v_e;
+    select m.id into v_m from movimientos_banco m where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-191c-q' and m.fecha = d + 12;
+    begin
+      perform fn_banco_duplicado(v_m, true, 'c6-pruebas C-F35: la misma transacción');
+      v_e := (select m.estado from movimientos_banco m where m.id = v_m);
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' con_id_propio=' || v_e;
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191c plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191c-r', 'fecha', d + 11, 'plaid_monto', '49.07', 'descripcion', 'Pintumax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191c plaid 4',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191c-s', 'fecha', d + 11, 'plaid_monto', '49.07', 'descripcion', 'Pintumax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191c quita',
+              'quitadas', jsonb_build_array('zz-f35-191c-r'), 'filas', '[]'::jsonb));
+    begin
+      perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-191c-s'), true, 'c6-pruebas C-F35: la misma');
+      v_e := (select m.estado from movimientos_banco m where m.id = pg_temp.c6_mov('2100-9996', 'zz-f35-191c-s'));
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' otro_id=' || v_e;
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191c plaid 5',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191c-t', 'fecha', d + 12, 'plaid_monto', '49.27', 'descripcion', 'Pintumax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191c plaid 6',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191c-u', 'fecha', d + 9, 'plaid_monto', '49.37', 'descripcion', 'Pintumax Uno'),
+                jsonb_build_object('id', 'zz-f35-191c-u', 'fecha', d + 12, 'plaid_monto', '49.27', 'descripcion', 'Pintumax'))));
+    select m.id into v_m from movimientos_banco m where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-191c-u' and m.monto = -49.27;
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191c quita 2',
+              'quitadas', jsonb_build_array('zz-f35-191c-t'), 'filas', '[]'::jsonb));
+    v_e := coalesce((select m.estado from movimientos_banco m
+                      where m.id = v_m and m.posible_duplicado_de = pg_temp.c6_mov('2100-9996', 'zz-f35-191c-t')), 'no quedó marcado de él');
+    begin
+      perform fn_banco_duplicado(v_m, true, 'c6-pruebas C-F35: la misma');
+      v_e := v_e || ':' || (select m.estado from movimientos_banco m where m.id = v_m);
+    exception when others then v_e := v_e || ':' || sqlstate;
+    end;
+    v_obt := v_obt || ' otro_id_sin_propio=' || v_e;
+    -- d. otro id con la fecha, el monto y el texto de una copia viva
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191d plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191d-p', 'fecha', d + 14, 'plaid_monto', '46.07', 'descripcion', 'Cerramax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191d plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191d-p', 'fecha', d + 15, 'plaid_monto', '46.07', 'descripcion', 'Cerramax'))));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191d plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191d-f', 'fecha', d + 15, 'plaid_monto', '46.07', 'descripcion', 'Cerramax'))));
+    v_obt := v_obt || format(' | d: otro_id=nuevas:%s,%s', v_r->>'filas_nuevas', pg_temp.c6_gemelo('2100-9996', 'zz-f35-191d-f'));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191d plaid 4',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191d-p', 'fecha', d + 15, 'plaid_monto', '46.07', 'descripcion', 'Cerramax'))));
+    v_obt := v_obt || format(' mismo_id=repetidas:%s', v_r->>'filas_repetidas');
+    -- e. la copia ya dicha «es el mismo», y otro id con su fecha y texto
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191e plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191e-p', 'fecha', d + 17, 'plaid_monto', '47.07', 'descripcion', 'Techomax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191e plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191e-p', 'fecha', d + 18, 'plaid_monto', '47.07', 'descripcion', 'Techomax'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-191e-p'), true, 'c6-pruebas C-F35: la misma, corregida');
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191e plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191e-f', 'fecha', d + 18, 'plaid_monto', '47.07', 'descripcion', 'Techomax'))));
+    v_obt := v_obt || format(' | e: tras_dicho=nuevas:%s,%s vivos=%s', v_r->>'filas_nuevas', pg_temp.c6_gemelo('2100-9996', 'zz-f35-191e-f'),
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -47.07 and m.estado <> 'ignorado'));
+    -- f. sin estado de cuenta: quitado y vuelto a mandar con la fecha y el texto de la copia
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191f plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191f-p', 'fecha', d + 20, 'plaid_monto', '52.07', 'descripcion', 'Pisomax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191f plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191f-p', 'fecha', d + 21, 'plaid_monto', '52.07', 'descripcion', 'Pisomax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191f plaid 3',
+              'quitadas', jsonb_build_array('zz-f35-191f-p'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191f-f', 'fecha', d + 21, 'plaid_monto', '52.07', 'descripcion', 'Pisomax'))));
+    v_obt := v_obt || format(' | f: reemplazo=%s vivos=%s', pg_temp.c6_gemelo('2100-9996', 'zz-f35-191f-f'),
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -52.07 and m.estado <> 'ignorado'));
+    -- g. la copia con un id propio no se va con el original
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191g plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191g-p', 'fecha', d + 20, 'plaid_monto', '53.07', 'descripcion', 'Muromax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191g plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-191g-p', 'fecha', d + 21, 'plaid_monto', '53.07', 'descripcion', 'Muromax'))));
+    select m.id into v_m from movimientos_banco m where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-191g-p' and m.fecha = d + 21;
+    for r in select m.cuenta, m.id, m.archivo_id from movimientos_banco m where m.id = v_m loop
+      perform fn_banco_marca('archivo:' || r.archivo_id);
+      insert into movimientos_banco_ids (cuenta, origen, id_externo, movimiento_id, archivo_id)
+      values (r.cuenta, 'plaid', 'zz-f35-191g-otra', r.id, r.archivo_id);
+      perform fn_banco_marca(null);
+    end loop;
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191g quita',
+              'quitadas', jsonb_build_array('zz-f35-191g-p'), 'filas', '[]'::jsonb));
+    v_obt := v_obt || ' | g: con_id_propio=' || (select m.estado from movimientos_banco m where m.id = v_m);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (191, '(C-F35) la corrección de Plaid («modified») es la misma transacción que su original: quitado su id, se van las dos y el reemplazo queda marcado del cargo del estado de cuenta; «es el mismo» se deja decir de la misma transacción; dos ids de Plaid no se juntan',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 192. (C-F35, 14-dic, cuarta ronda) EL GEMELO DICHO QUE SE VA, Y UNA PIEZA
+--      QUE NINGUNA PRUEBA SUJETABA.
+--        a. el del estado de cuenta; el de Plaid, marcado de él y dicho «es
+--           el mismo». Plaid manda su reemplazo, con otro id, ANTES de
+--           quitarlo: entra sin marca (el del estado de cuenta tiene su
+--           gemelo de Plaid, vivo). Cuando después Plaid quita el dicho, el
+--           cargo queda dos veces sin nada que preguntar: la carga que lo
+--           quita lo AVISA, con el reemplazo (antes, callada);
+--        b. no avisa si no hay ninguno de Plaid sin marca cerca, ni si el
+--           único que hay está a más de 3 días del cargo del estado de
+--           cuenta, ni si ya tiene su propio gemelo del estado de cuenta,
+--           ni si entró marcado de otro (ya espera su respuesta), ni si ya
+--           se ignoró;
+--        c. la copia de uno de Plaid dicha «es el mismo» que su original no
+--           le quita su gemelo al estado de cuenta: el cargo del CSV que
+--           llega después queda marcado del original (lo dicho por Plaid
+--           solo descarta al gemelo cuando lo que llega es de Plaid).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'a: reemplazo=sin marca aviso=t:t | b: sin_nadie=f lejos=f con_gemelo=f marcado=ZZ PODAMAX 0808 PRUEBA:f ignorado=f | c: tras_copia_dicha=zz-f35-192c-p';
+  v_r   jsonb;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (192, '(C-F35) el gemelo dicho que Plaid quita con su reemplazo ya dentro', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- a. el reemplazo antes de quitar al dicho
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192a csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 5, 'monto', '-46.17', 'descripcion', 'ZZ PODAMAX 0801 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192a plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-192a-p', 'fecha', d + 5, 'plaid_monto', '46.17', 'descripcion', 'Podamax'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-192a-p'), true, 'c6-pruebas C-F35: la misma poda');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192a plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-192a-f', 'fecha', d + 6, 'plaid_monto', '46.17', 'descripcion', 'Podamax Qz'))));
+    v_obt := 'a: reemplazo=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-192a-f');
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192a quita',
+              'quitadas', jsonb_build_array('zz-f35-192a-p'), 'filas', '[]'::jsonb));
+    v_obt := v_obt || format(' aviso=%s:%s',
+                             case when (v_r->'avisos')::text like '%habías dicho que eran el mismo%' then 't' else 'f' end,
+                             case when (v_r->'avisos')::text like '%Podamax Qz%' then 't' else 'f' end);
+    -- b. sin nadie; lejos; con su propio gemelo
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 5, 'monto', '-47.17', 'descripcion', 'ZZ PODAMAX 0802 PRUEBA'),
+                jsonb_build_object('fecha', d + 5, 'monto', '-48.17', 'descripcion', 'ZZ PODAMAX 0803 PRUEBA'),
+                jsonb_build_object('fecha', d + 5, 'monto', '-49.17', 'descripcion', 'ZZ PODAMAX 0804 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-192b-p1', 'fecha', d + 5, 'plaid_monto', '47.17', 'descripcion', 'Podamax'),
+                jsonb_build_object('id', 'zz-f35-192b-p2', 'fecha', d + 5, 'plaid_monto', '48.17', 'descripcion', 'Podamax'),
+                jsonb_build_object('id', 'zz-f35-192b-p3', 'fecha', d + 5, 'plaid_monto', '49.17', 'descripcion', 'Podamax'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-192b-p1'), true, 'c6-pruebas C-F35: la misma poda');
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-192b-p2'), true, 'c6-pruebas C-F35: la misma poda');
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-192b-p3'), true, 'c6-pruebas C-F35: la misma poda');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-192b-f2', 'fecha', d + 9, 'plaid_monto', '48.17', 'descripcion', 'Podamax Qz'),
+                jsonb_build_object('id', 'zz-f35-192b-f3', 'fecha', d + 7, 'plaid_monto', '49.17', 'descripcion', 'Podamax Qz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 9, 'monto', '-49.17', 'descripcion', 'ZZ PODAMAX 0805 PRUEBA'))));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b quita 1',
+              'quitadas', jsonb_build_array('zz-f35-192b-p1'), 'filas', '[]'::jsonb));
+    v_obt := v_obt || ' | b: sin_nadie=' || case when (v_r->'avisos')::text like '%habías dicho que eran el mismo%' then 't' else 'f' end;
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b quita 2',
+              'quitadas', jsonb_build_array('zz-f35-192b-p2'), 'filas', '[]'::jsonb));
+    v_obt := v_obt || ' lejos=' || case when (v_r->'avisos')::text like '%habías dicho que eran el mismo%' then 't' else 'f' end;
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b quita 3',
+              'quitadas', jsonb_build_array('zz-f35-192b-p3'), 'filas', '[]'::jsonb));
+    v_obt := v_obt || ' con_gemelo=' || case when (v_r->'avisos')::text like '%habías dicho que eran el mismo%' then 't' else 'f' end;
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b csv 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 15, 'monto', '-41.17', 'descripcion', 'ZZ PODAMAX 0807 PRUEBA'),
+                jsonb_build_object('fecha', d + 15, 'monto', '-42.17', 'descripcion', 'ZZ PODAMAX 0809 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-192b-p4', 'fecha', d + 15, 'plaid_monto', '41.17', 'descripcion', 'Podamax'),
+                jsonb_build_object('id', 'zz-f35-192b-p5', 'fecha', d + 15, 'plaid_monto', '42.17', 'descripcion', 'Podamax'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-192b-p4'), true, 'c6-pruebas C-F35: la misma poda');
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-192b-p5'), true, 'c6-pruebas C-F35: la misma poda');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b csv 4',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 16, 'monto', '-41.17', 'descripcion', 'ZZ PODAMAX 0808 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b plaid 4',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-192b-f4', 'fecha', d + 16, 'plaid_monto', '41.17', 'descripcion', 'Podamax Qz'),
+                jsonb_build_object('id', 'zz-f35-192b-f5', 'fecha', d + 16, 'plaid_monto', '42.17', 'descripcion', 'Podamax Qz'))));
+    perform fn_banco_ignorar(pg_temp.c6_mov('2100-9996', 'zz-f35-192b-f5'), 'c6-pruebas C-F35: es el mismo que el del estado de cuenta');
+    v_obt := v_obt || ' marcado=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-192b-f4');
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b quita 4',
+              'quitadas', jsonb_build_array('zz-f35-192b-p4'), 'filas', '[]'::jsonb));
+    v_obt := v_obt || ':' || case when (v_r->'avisos')::text like '%habías dicho que eran el mismo%' then 't' else 'f' end;
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192b quita 5',
+              'quitadas', jsonb_build_array('zz-f35-192b-p5'), 'filas', '[]'::jsonb));
+    v_obt := v_obt || ' ignorado=' || case when (v_r->'avisos')::text like '%habías dicho que eran el mismo%' then 't' else 'f' end;
+    -- c. la copia de Plaid dicha «es el mismo» que su original, y después el CSV
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192c plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-192c-p', 'fecha', d + 12, 'plaid_monto', '50.17', 'descripcion', 'Regamax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192c plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-192c-p', 'fecha', d + 13, 'plaid_monto', '50.17', 'descripcion', 'Regamax'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-192c-p'), true, 'c6-pruebas C-F35: la misma, corregida');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 192c csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 12, 'monto', '-50.17', 'descripcion', 'ZZ REGAMAX 0806 PRUEBA'))));
+    v_obt := v_obt || ' | c: tras_copia_dicha=' || pg_temp.c6_gemelo('2100-9996', 'ZZ REGAMAX 0806 PRUEBA');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (192, '(C-F35) el gemelo dicho por Plaid que Plaid quita cuando su reemplazo ya entró sin marca: la carga lo avisa (y no avisa sin él, lejos o con su gemelo); y la copia de Plaid dicha «es el mismo» no le quita su gemelo al estado de cuenta',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 193 a la 195. (C-F35, 14-dic, quinta ronda) Unas ayudas para decirlo corto:
+-- una carga de la tarjeta de prueba, una fila de Plaid, una del CSV, y si
+-- los avisos de una carga dicen algo.
+create or replace function pg_temp.c6_f35_carga(p_origen text, p_tag text, p_filas jsonb, p_quitadas jsonb default null) returns jsonb
+language sql
+set search_path = public, pg_temp
+as $$
+  select fn_banco_importar_filas(jsonb_strip_nulls(jsonb_build_object('origen', p_origen, 'cuenta', '9996',
+           'nombre', 'c6-pruebas C-F35 ' || p_tag, 'quitadas', p_quitadas, 'filas', p_filas)))
+$$;
+revoke execute on function pg_temp.c6_f35_carga(text, text, jsonb, jsonb) from public, anon, authenticated, service_role;
+create or replace function pg_temp.c6_f35_p(p_id text, p_fecha date, p_monto text, p_desc text) returns jsonb
+language sql
+immutable
+as $$ select jsonb_build_array(jsonb_build_object('id', p_id, 'fecha', p_fecha, 'plaid_monto', p_monto, 'descripcion', p_desc)) $$;
+revoke execute on function pg_temp.c6_f35_p(text, date, text, text) from public, anon, authenticated, service_role;
+create or replace function pg_temp.c6_f35_c(p_fecha date, p_monto text, p_desc text) returns jsonb
+language sql
+immutable
+as $$ select jsonb_build_array(jsonb_build_object('fecha', p_fecha, 'monto', '-' || p_monto, 'descripcion', p_desc)) $$;
+revoke execute on function pg_temp.c6_f35_c(date, text, text) from public, anon, authenticated, service_role;
+create or replace function pg_temp.c6_f35_dice(p_r jsonb, p_patron text) returns text
+language sql
+immutable
+as $$ select case when (p_r->'avisos')::text like p_patron then 't' else 'f' end $$;
+revoke execute on function pg_temp.c6_f35_dice(jsonb, text) from public, anon, authenticated, service_role;
+
+-- 193. (C-F35, 14-dic, quinta ronda) LA CORRECCIÓN DE PLAID QUE YA SE
+--      REGISTRÓ, Y PLAID QUITA SU ID. Plaid manda un cargo; después lo
+--      corrige (el mismo id, otro monto: la copia, marcada del original).
+--      Edgar hace lo que dice el aviso de esa carga: «no es el mismo»,
+--      ignora el viejo y clasifica la corrección (queda registrada). Y
+--      entonces Plaid quita ese id y manda su reemplazo, con otro id:
+--        a. en la MISMA carga, con la fecha y el texto de la copia: el
+--           reemplazo entra MARCADO de la copia registrada (con el borrador
+--           de la cuarta ronda entraba sin marca, y la copia seguía
+--           registrada: el cargo, dos veces, sin nada que preguntar). La
+--           carga dice qué contestar, sin nombres de funciones. Dicho «es
+--           el mismo», cuenta una vez y nada espera; la revisión de los
+--           archivos, en verde;
+--        b. lo mismo con el reemplazo un día después y con otro texto;
+--        c. y con lo quitado en una carga y el reemplazo en otra;
+--        d. la copia que todavía ESPERA (dicho «no es el mismo», sin
+--           clasificar) sí se va con su id, como en la 191: queda ignorada
+--           y el reemplazo entra limpio; cuenta una vez;
+--        e. lo que no se puede marcar: el reemplazo por OTRO monto entra
+--           sin marca y la copia sigue registrada; lo dice la carga.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'a: copia=casado reemplazo=de la copia aviso=t:t dicho=ignorado vivos=1 esperan=0 revision=t | '
+                'b: reemplazo=de la copia vivos=2 esperan=1 | c: reemplazo=de la copia esperan=1 | '
+                'd: copia=ignorado reemplazo=sin marca vivos=1 | e: reemplazo=sin marca vivos=2 aviso=t';
+  v_r   jsonb;
+  v_o   uuid;
+  v_c   uuid;
+  v_f   uuid;
+  r     record;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (193, '(C-F35) la corrección de Plaid ya registrada, y Plaid quita su id', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- (el cargo, su corrección, y lo que hace Edgar; en d la copia no se clasifica)
+    for r in select * from (values ('a', '71.07', '76.07'), ('b', '72.07', '77.07'), ('c', '73.07', '78.07'), ('d', '74.07', '79.07'),
+                                   ('e', '75.17', '80.17')) as t(k, m1, m2) loop
+      perform pg_temp.c6_f35_carga('plaid', '193' || r.k || ' 1', pg_temp.c6_f35_p('zz-f35-193' || r.k || '-p', d + 5, r.m1, 'Hotelux'));
+      perform pg_temp.c6_f35_carga('plaid', '193' || r.k || ' 2', pg_temp.c6_f35_p('zz-f35-193' || r.k || '-p', d + 5, r.m2, 'Hotelux'));
+      select m.id into v_o from movimientos_banco m
+       where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-193' || r.k || '-p' and m.monto = -(r.m1::numeric);
+      select m.id into v_c from movimientos_banco m
+       where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-193' || r.k || '-p' and m.monto = -(r.m2::numeric);
+      perform fn_banco_duplicado(v_c, false, 'c6-pruebas C-F35: vale el monto corregido');
+      if r.k <> 'd' then
+        perform fn_banco_ignorar(v_o, 'c6-pruebas C-F35: Plaid lo corrigió, vale el otro');
+        perform fn_banco_clasificar(v_c, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                    'c6-pruebas C-F35: el hotel de la obra');
+      end if;
+    end loop;
+    -- a. quitado y vuelto a mandar en la misma carga, con la fecha y el texto de la copia
+    select m.id into v_c from movimientos_banco m where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-193a-p' and m.monto = -76.07;
+    v_r := pg_temp.c6_f35_carga('plaid', '193a 3', pg_temp.c6_f35_p('zz-f35-193a-f', d + 5, '76.07', 'Hotelux'),
+                                jsonb_build_array('zz-f35-193a-p'));
+    v_f := pg_temp.c6_mov('2100-9996', 'zz-f35-193a-f');
+    v_obt := format('a: copia=%s reemplazo=%s aviso=%s:%s', (select m.estado from movimientos_banco m where m.id = v_c),
+                    (select case when m.posible_duplicado_de = v_c then 'de la copia' when m.posible_duplicado_de is null then 'sin marca'
+                                 else 'de otro' end from movimientos_banco m where m.id = v_f),
+                    pg_temp.c6_f35_dice(v_r, '%ya está registrada y así sigue%entra marcado «posible duplicado» de ella%'),
+                    case when (v_r->'avisos')::text ~ 'fn_banco_' then 'f' else 't' end);
+    begin
+      perform fn_banco_duplicado(v_f, true, 'c6-pruebas C-F35: el mismo hotel');
+      v_obt := v_obt || ' dicho=' || (select m.estado from movimientos_banco m where m.id = v_f);
+    exception when others then v_obt := v_obt || ' dicho=' || sqlstate;
+    end;
+    v_obt := v_obt || format(' vivos=%s esperan=%s revision=%s',
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto in (-71.07, -76.07) and m.estado <> 'ignorado'),
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto in (-71.07, -76.07) and m.estado <> 'ignorado'
+                                 and m.posible_duplicado_de is not null and m.duplicado is null),
+                             case when (select bool_and(v.ok) from fn_banco_verificar() v) then 't' else 'f' end);
+    -- b. el reemplazo un día después, con otro texto
+    select m.id into v_c from movimientos_banco m where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-193b-p' and m.monto = -77.07;
+    perform pg_temp.c6_f35_carga('plaid', '193b 3', pg_temp.c6_f35_p('zz-f35-193b-f', d + 6, '77.07', 'Hotelux Qz'),
+                                 jsonb_build_array('zz-f35-193b-p'));
+    v_obt := v_obt || format(' | b: reemplazo=%s vivos=%s esperan=%s',
+                             (select case when m.posible_duplicado_de = v_c then 'de la copia' when m.posible_duplicado_de is null then 'sin marca'
+                                          else 'de otro' end from movimientos_banco m where m.id = pg_temp.c6_mov('2100-9996', 'zz-f35-193b-f')),
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto in (-72.07, -77.07) and m.estado <> 'ignorado'),
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto in (-72.07, -77.07) and m.estado <> 'ignorado'
+                                 and m.posible_duplicado_de is not null and m.duplicado is null));
+    -- c. lo quitado en una carga y el reemplazo en otra
+    select m.id into v_c from movimientos_banco m where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-193c-p' and m.monto = -78.07;
+    perform pg_temp.c6_f35_carga('plaid', '193c quita', '[]'::jsonb, jsonb_build_array('zz-f35-193c-p'));
+    perform pg_temp.c6_f35_carga('plaid', '193c 3', pg_temp.c6_f35_p('zz-f35-193c-f', d + 5, '78.07', 'Hotelux'));
+    v_obt := v_obt || format(' | c: reemplazo=%s esperan=%s',
+                             (select case when m.posible_duplicado_de = v_c then 'de la copia' when m.posible_duplicado_de is null then 'sin marca'
+                                          else 'de otro' end from movimientos_banco m where m.id = pg_temp.c6_mov('2100-9996', 'zz-f35-193c-f')),
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto in (-73.07, -78.07) and m.estado <> 'ignorado'
+                                 and m.posible_duplicado_de is not null and m.duplicado is null));
+    -- d. la copia que todavía espera se va con su id
+    select m.id into v_c from movimientos_banco m where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-193d-p' and m.monto = -79.07;
+    perform pg_temp.c6_f35_carga('plaid', '193d 3', pg_temp.c6_f35_p('zz-f35-193d-f', d + 5, '79.07', 'Hotelux'),
+                                 jsonb_build_array('zz-f35-193d-p'));
+    v_obt := v_obt || format(' | d: copia=%s reemplazo=%s vivos=%s', (select m.estado from movimientos_banco m where m.id = v_c),
+                             pg_temp.c6_gemelo('2100-9996', 'zz-f35-193d-f'),
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto in (-74.07, -79.07) and m.estado <> 'ignorado'));
+    -- e. el reemplazo por otro monto
+    v_r := pg_temp.c6_f35_carga('plaid', '193e 3', pg_temp.c6_f35_p('zz-f35-193e-f', d + 5, '81.17', 'Hotelux'),
+                                jsonb_build_array('zz-f35-193e-p'));
+    v_obt := v_obt || format(' | e: reemplazo=%s vivos=%s aviso=%s', pg_temp.c6_gemelo('2100-9996', 'zz-f35-193e-f'),
+                             (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto in (-75.17, -80.17, -81.17) and m.estado <> 'ignorado'),
+                             pg_temp.c6_f35_dice(v_r, '%o llega por otro monto%quítale su registro%'));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (193, '(C-F35) la corrección de Plaid ya registrada, cuando Plaid quita su id y manda el reemplazo: entra marcado de ella (en la misma carga o en otra, con su texto o con otro), y dicho «es el mismo» cuenta una vez; la que aún espera se va con su id',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 194. (C-F35, 14-dic, quinta ronda) PIEZAS DE LA CUARTA RONDA QUE NINGUNA
+--      PRUEBA SUJETABA. El aviso del gemelo dicho que se va con su
+--      reemplazo ya dentro (la 192) sale con el caso de siempre (base), y
+--      NO sale:
+--        a. si el reemplazo se quita en esta misma carga;
+--        b. si el del estado de cuenta ya está ignorado (no cuenta: no hay
+--           dos);
+--        c. si el reemplazo es uno ya registrado que Plaid quitó en una
+--           carga de antes (lleva su marca: lo dice la bandeja);
+--        d. si el reemplazo ya tiene su propio gemelo del estado de cuenta
+--           DICHO «es el mismo» (la 192 solo miraba el propuesto).
+--      Y el freno de «es el mismo» que uno que ya no cuenta solo se
+--      levanta para la misma transacción de PLAID:
+--        e. el archivo del banco trae otra vez un FITID con otra fecha (la
+--           copia, marcada del que ya estaba) y después lo borra
+--           (CORRECTACTION DELETE): «es el mismo» que el borrado no se deja
+--           decir (MX008). El FITID de un banco puede repetirse en otro
+--           movimiento: no es «la misma transacción» como en Plaid.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'base=t | a: se_quita=f | b: estado_de_cuenta_ignorado=f | c: registrado_y_quitado=f | d: con_gemelo_dicho=zz-f35-194d-f:f | '
+                'e: copia=pendiente:t mismo=MX008';
+  v_cab text := concat_ws(E'\r\n', 'OFXHEADER:100', 'DATA:OFXSGML', 'VERSION:102', 'SECURITY:NONE', 'ENCODING:USASCII', 'CHARSET:1252',
+                          'COMPRESSION:NONE', 'OLDFILEUID:NONE', 'NEWFILEUID:NONE', '');
+  v_ini text := '<OFX><BANKMSGSRSV1><STMTTRNRS><TRNUID>1<STATUS><CODE>0<SEVERITY>INFO</STATUS><STMTRS><CURDEF>USD'
+                || '<BANKACCTFROM><BANKID>ZZ0000001<ACCTID>000000001097<ACCTTYPE>SAVINGS</BANKACCTFROM><BANKTRANLIST>';
+  v_fin text := '</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>';
+  v_r   jsonb;
+  v_m   uuid;
+  v_e   text;
+  r     record;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (194, '(C-F35) el aviso del gemelo dicho que se va: cuándo no; y el freno de «es el mismo» en un archivo del banco', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- (cinco veces lo de la 192 a: el del estado de cuenta, el de Plaid dicho
+    -- «es el mismo» que él, y otro de Plaid que entra sin marca)
+    for r in select * from (values ('0', '60.27'), ('a', '61.27'), ('b', '62.27'), ('c', '63.27'), ('d', '64.27')) as t(k, m) loop
+      perform pg_temp.c6_f35_carga('csv', '194' || r.k || ' csv', pg_temp.c6_f35_c(d + 5, r.m, 'ZZ PODAMAX 094' || r.k || ' PRUEBA'));
+      perform pg_temp.c6_f35_carga('plaid', '194' || r.k || ' 1', pg_temp.c6_f35_p('zz-f35-194' || r.k || '-p', d + 5, r.m, 'Podamax'));
+      perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-194' || r.k || '-p'), true, 'c6-pruebas C-F35: la misma poda');
+      perform pg_temp.c6_f35_carga('plaid', '194' || r.k || ' 2', pg_temp.c6_f35_p('zz-f35-194' || r.k || '-f', d + 6, r.m, 'Podamax Qz'));
+    end loop;
+    v_r := pg_temp.c6_f35_carga('plaid', '1940 quita', '[]'::jsonb, jsonb_build_array('zz-f35-1940-p'));
+    v_obt := 'base=' || pg_temp.c6_f35_dice(v_r, '%habías dicho que eran el mismo%');
+    -- a. el reemplazo se quita en esta misma carga
+    v_r := pg_temp.c6_f35_carga('plaid', '194a quita', '[]'::jsonb, jsonb_build_array('zz-f35-194a-p', 'zz-f35-194a-f'));
+    v_obt := v_obt || ' | a: se_quita=' || pg_temp.c6_f35_dice(v_r, '%habías dicho que eran el mismo%');
+    -- b. el del estado de cuenta ya está ignorado
+    perform fn_banco_ignorar((select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.descripcion = 'ZZ PODAMAX 094b PRUEBA'),
+                             'c6-pruebas C-F35: vale el de Plaid');
+    v_r := pg_temp.c6_f35_carga('plaid', '194b quita', '[]'::jsonb, jsonb_build_array('zz-f35-194b-p'));
+    v_obt := v_obt || ' | b: estado_de_cuenta_ignorado=' || pg_temp.c6_f35_dice(v_r, '%habías dicho que eran el mismo%');
+    -- c. el reemplazo, ya registrado, que Plaid quitó en una carga de antes
+    perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'zz-f35-194c-f'),
+                                jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                'c6-pruebas C-F35: la poda de la obra');
+    perform pg_temp.c6_f35_carga('plaid', '194c quita 1', '[]'::jsonb, jsonb_build_array('zz-f35-194c-f'));
+    v_r := pg_temp.c6_f35_carga('plaid', '194c quita 2', '[]'::jsonb, jsonb_build_array('zz-f35-194c-p'));
+    v_obt := v_obt || ' | c: registrado_y_quitado=' || pg_temp.c6_f35_dice(v_r, '%habías dicho que eran el mismo%');
+    -- d. el reemplazo ya tiene su propio gemelo del estado de cuenta, dicho
+    perform pg_temp.c6_f35_carga('csv', '194d csv 2', pg_temp.c6_f35_c(d + 7, '64.27', 'ZZ PODAMAX 094dd PRUEBA'));
+    v_m := (select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.descripcion = 'ZZ PODAMAX 094dd PRUEBA');
+    v_obt := v_obt || ' | d: con_gemelo_dicho=' || pg_temp.c6_gemelo('2100-9996', 'ZZ PODAMAX 094dd PRUEBA');
+    perform fn_banco_duplicado(v_m, true, 'c6-pruebas C-F35: la misma poda, otra descarga');
+    v_r := pg_temp.c6_f35_carga('plaid', '194d quita', '[]'::jsonb, jsonb_build_array('zz-f35-194d-p'));
+    v_obt := v_obt || ':' || pg_temp.c6_f35_dice(v_r, '%habías dicho que eran el mismo%');
+    -- e. el archivo del banco: el mismo FITID con otra fecha, y después borrado
+    perform fn_banco_importar_ofx(v_cab || v_ini
+              || format('<DTSTART>%s<DTEND>%s', to_char(d, 'YYYYMMDD'), to_char(d + 12, 'YYYYMMDD'))
+              || format('<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>%s<TRNAMT>-25.37<FITID>C6F35E1<NAME>C6 CARGO DE PRUEBA</STMTTRN>', to_char(d + 10, 'YYYYMMDD'))
+              || v_fin, '1097', 'c6-pruebas-f35-194e-1.qfx');
+    perform fn_banco_importar_ofx(v_cab || v_ini
+              || format('<DTSTART>%s<DTEND>%s', to_char(d, 'YYYYMMDD'), to_char(d + 13, 'YYYYMMDD'))
+              || format('<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>%s<TRNAMT>-25.37<FITID>C6F35E1<NAME>C6 CARGO DE PRUEBA</STMTTRN>', to_char(d + 11, 'YYYYMMDD'))
+              || v_fin, '1097', 'c6-pruebas-f35-194e-2.qfx');
+    select m.id into v_m from movimientos_banco m where m.cuenta = '1097' and m.id_externo = 'C6F35E1' and m.fecha = d + 11;
+    perform fn_banco_importar_ofx(v_cab || v_ini
+              || format('<DTSTART>%s<DTEND>%s', to_char(d, 'YYYYMMDD'), to_char(d + 14, 'YYYYMMDD'))
+              || format('<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>%s<TRNAMT>-25.37<FITID>C6F35E1D<CORRECTFITID>C6F35E1<CORRECTACTION>DELETE'
+                        || '<NAME>C6 CARGO DE PRUEBA</STMTTRN>', to_char(d + 10, 'YYYYMMDD'))
+              || v_fin, '1097', 'c6-pruebas-f35-194e-3.qfx');
+    v_obt := v_obt || format(' | e: copia=%s:%s', coalesce((select m.estado from movimientos_banco m where m.id = v_m), 'no entró'),
+                             case when exists (select 1 from movimientos_banco m join movimientos_banco o on o.id = m.posible_duplicado_de
+                                                where m.id = v_m and o.estado = 'ignorado' and fn_banco_quitada(o.id) is not null)
+                                  then 't' else 'f' end);
+    begin
+      perform fn_banco_duplicado(v_m, true, 'c6-pruebas C-F35: el mismo cargo');
+      v_e := 'se dejó';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' mismo=' || v_e;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (194, '(C-F35) el aviso del gemelo dicho que se va no sale si el reemplazo se quita con él, ya se quitó, tiene su gemelo dicho, o el del estado de cuenta está ignorado; y «es el mismo» que un FITID que el banco borró no se deja decir',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 195. (C-F35, 14-dic, quinta ronda) EL QUE CONTABA SE VA, Y SU GEMELO YA
+--      ESTÁ IGNORADO. Plaid trajo el cargo primero; el del estado de cuenta
+--      llegó después, marcado de él, y se dijo «es el mismo» (quedó
+--      ignorado: cuenta el de Plaid). Si Plaid quita el suyo y no hay otro
+--      de Plaid en su lugar, el cargo se queda sin ninguna fila viva: la
+--      carga que lo quita lo AVISA, con los dos (antes, callada). Avisa:
+--        a. sin reemplazo (y no otra vez si Plaid repite la misma quitada);
+--        f. si el otro de Plaid que hay está a más de 3 días, es de otro
+--           monto, está ignorado, se quita en esta misma carga o es uno ya
+--           registrado que Plaid quitó antes; o si lo que hay cerca es otro
+--           del estado de cuenta (no uno de Plaid);
+--        g. si el que llega en esta carga está lejos, es de otro monto o es
+--           de antes del corte (entra ignorado).
+--      Y NO avisa:
+--        b. con el reemplazo en la misma carga;
+--        c. con otro de Plaid, vivo, que ya estaba a 3 días o menos;
+--        d. si el del estado de cuenta solo estaba marcado (sin contestar);
+--        e. si lo dicho «es el mismo» era la corrección de Plaid (se va la
+--           transacción entera: no queda nada que contar).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'a: sin_reemplazo=t:t otra_vez=f | b: misma_carga=f | c: ya_estaba=f | d: sin_contestar=f | e: copia=f | '
+                'f: lejos=t otro_monto=t ignorado=t se_quita=t registrado_quitado=t del_estado_de_cuenta=t | '
+                'g: lejos=t otro_monto=t antes_del_corte=t';
+  v_k   date := fn_puente_corte();
+  v_r   jsonb;
+  v_p   text;
+  r     record;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (195, '(C-F35) Plaid quita el cargo que contaba y su gemelo del estado de cuenta ya está ignorado', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- (el de Plaid; el del estado de cuenta, marcado de él y dicho «es el
+    -- mismo», menos en d, que no se contesta, y en e, que no lo tiene)
+    for r in select * from (values ('a', '80.37', 0), ('b', '81.37', 0), ('c', '82.37', 0), ('d', '83.37', 0), ('e', '84.37', 0),
+                                   ('f1', '85.37', 0), ('f2', '86.37', 0), ('f3', '87.37', 0), ('f4', '88.37', 0), ('f5', '89.37', 0),
+                                   ('f6', '90.37', 0), ('g1', '91.37', 0), ('g2', '92.37', 0), ('g3', '93.37', 1)) as t(k, m, corte) loop
+      perform pg_temp.c6_f35_carga('plaid', '195' || r.k || ' 1',
+                pg_temp.c6_f35_p('zz-f35-195' || r.k || '-p', case when r.corte = 1 then v_k + 1 else d + 5 end, r.m, 'Regamax'));
+      if r.k <> 'e' then
+        perform pg_temp.c6_f35_carga('csv', '195' || r.k || ' csv',
+                  pg_temp.c6_f35_c(case when r.corte = 1 then v_k + 1 else d + 5 end, r.m, 'ZZ REGAMAX 095' || r.k || ' PRUEBA'));
+        if r.k <> 'd' then
+          perform fn_banco_duplicado((select m.id from movimientos_banco m
+                                       where m.cuenta = '2100-9996' and m.descripcion = 'ZZ REGAMAX 095' || r.k || ' PRUEBA'),
+                                     true, 'c6-pruebas C-F35: el mismo riego');
+        end if;
+      end if;
+    end loop;
+    v_p := '%eran los que contaban%';
+    -- a. sin reemplazo; y la misma quitada otra vez
+    v_r := pg_temp.c6_f35_carga('plaid', '195a quita', '[]'::jsonb, jsonb_build_array('zz-f35-195a-p'));
+    v_obt := format('a: sin_reemplazo=%s:%s', pg_temp.c6_f35_dice(v_r, v_p), pg_temp.c6_f35_dice(v_r, '%ZZ REGAMAX 095a PRUEBA%'));
+    v_r := pg_temp.c6_f35_carga('plaid', '195a quita otra vez', '[]'::jsonb, jsonb_build_array('zz-f35-195a-p', 'zz-f35-195a-nunca'));
+    v_obt := v_obt || ' otra_vez=' || pg_temp.c6_f35_dice(v_r, v_p);
+    -- b. con su reemplazo en la misma carga
+    v_r := pg_temp.c6_f35_carga('plaid', '195b quita', pg_temp.c6_f35_p('zz-f35-195b-f', d + 6, '81.37', 'Regamax Qz'),
+                                jsonb_build_array('zz-f35-195b-p'));
+    v_obt := v_obt || ' | b: misma_carga=' || pg_temp.c6_f35_dice(v_r, v_p);
+    -- c. con otro de Plaid que ya estaba
+    perform pg_temp.c6_f35_carga('plaid', '195c 2', pg_temp.c6_f35_p('zz-f35-195c-f', d + 6, '82.37', 'Regamax Qz'));
+    v_r := pg_temp.c6_f35_carga('plaid', '195c quita', '[]'::jsonb, jsonb_build_array('zz-f35-195c-p'));
+    v_obt := v_obt || ' | c: ya_estaba=' || pg_temp.c6_f35_dice(v_r, v_p);
+    -- d. el del estado de cuenta, sin contestar
+    v_r := pg_temp.c6_f35_carga('plaid', '195d quita', '[]'::jsonb, jsonb_build_array('zz-f35-195d-p'));
+    v_obt := v_obt || ' | d: sin_contestar=' || pg_temp.c6_f35_dice(v_r, v_p);
+    -- e. lo dicho «es el mismo» era la corrección de Plaid
+    perform pg_temp.c6_f35_carga('plaid', '195e 2', pg_temp.c6_f35_p('zz-f35-195e-p', d + 6, '84.37', 'Regamax'));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-195e-p'), true, 'c6-pruebas C-F35: la misma, corregida');
+    v_r := pg_temp.c6_f35_carga('plaid', '195e quita', '[]'::jsonb, jsonb_build_array('zz-f35-195e-p'));
+    v_obt := v_obt || ' | e: copia=' || pg_temp.c6_f35_dice(v_r, v_p);
+    -- f. el otro de Plaid que hay no vale de reemplazo
+    perform pg_temp.c6_f35_carga('plaid', '195f1 2', pg_temp.c6_f35_p('zz-f35-195f1-f', d + 9, '85.37', 'Regamax Qz'));
+    v_r := pg_temp.c6_f35_carga('plaid', '195f1 quita', '[]'::jsonb, jsonb_build_array('zz-f35-195f1-p'));
+    v_obt := v_obt || ' | f: lejos=' || pg_temp.c6_f35_dice(v_r, v_p);
+    perform pg_temp.c6_f35_carga('plaid', '195f2 2', pg_temp.c6_f35_p('zz-f35-195f2-f', d + 6, '86.47', 'Regamax Qz'));
+    v_r := pg_temp.c6_f35_carga('plaid', '195f2 quita', '[]'::jsonb, jsonb_build_array('zz-f35-195f2-p'));
+    v_obt := v_obt || ' otro_monto=' || pg_temp.c6_f35_dice(v_r, v_p);
+    perform pg_temp.c6_f35_carga('plaid', '195f3 2', pg_temp.c6_f35_p('zz-f35-195f3-f', d + 6, '87.37', 'Regamax Qz'));
+    perform fn_banco_ignorar(pg_temp.c6_mov('2100-9996', 'zz-f35-195f3-f'), 'c6-pruebas C-F35: no es de la empresa');
+    v_r := pg_temp.c6_f35_carga('plaid', '195f3 quita', '[]'::jsonb, jsonb_build_array('zz-f35-195f3-p'));
+    v_obt := v_obt || ' ignorado=' || pg_temp.c6_f35_dice(v_r, v_p);
+    perform pg_temp.c6_f35_carga('plaid', '195f4 2', pg_temp.c6_f35_p('zz-f35-195f4-f', d + 6, '88.37', 'Regamax Qz'));
+    v_r := pg_temp.c6_f35_carga('plaid', '195f4 quita', '[]'::jsonb, jsonb_build_array('zz-f35-195f4-p', 'zz-f35-195f4-f'));
+    v_obt := v_obt || ' se_quita=' || pg_temp.c6_f35_dice(v_r, v_p);
+    perform pg_temp.c6_f35_carga('plaid', '195f5 2', pg_temp.c6_f35_p('zz-f35-195f5-f', d + 6, '89.37', 'Regamax Qz'));
+    perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'zz-f35-195f5-f'),
+                                jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                'c6-pruebas C-F35: el riego de la obra');
+    perform pg_temp.c6_f35_carga('plaid', '195f5 quita 1', '[]'::jsonb, jsonb_build_array('zz-f35-195f5-f'));
+    v_r := pg_temp.c6_f35_carga('plaid', '195f5 quita 2', '[]'::jsonb, jsonb_build_array('zz-f35-195f5-p'));
+    v_obt := v_obt || ' registrado_quitado=' || pg_temp.c6_f35_dice(v_r, v_p);
+    perform pg_temp.c6_f35_carga('csv', '195f6 csv 2', pg_temp.c6_f35_c(d + 6, '90.37', 'ZZ REGAMAX 095f6b PRUEBA'));
+    v_r := pg_temp.c6_f35_carga('plaid', '195f6 quita', '[]'::jsonb, jsonb_build_array('zz-f35-195f6-p'));
+    v_obt := v_obt || ' del_estado_de_cuenta=' || pg_temp.c6_f35_dice(v_r, v_p);
+    -- g. lo que llega en esta carga no vale de reemplazo
+    v_r := pg_temp.c6_f35_carga('plaid', '195g1 quita', pg_temp.c6_f35_p('zz-f35-195g1-f', d + 9, '91.37', 'Regamax Qz'),
+                                jsonb_build_array('zz-f35-195g1-p'));
+    v_obt := v_obt || ' | g: lejos=' || pg_temp.c6_f35_dice(v_r, v_p);
+    v_r := pg_temp.c6_f35_carga('plaid', '195g2 quita', pg_temp.c6_f35_p('zz-f35-195g2-f', d + 6, '92.47', 'Regamax Qz'),
+                                jsonb_build_array('zz-f35-195g2-p'));
+    v_obt := v_obt || ' otro_monto=' || pg_temp.c6_f35_dice(v_r, v_p);
+    v_r := pg_temp.c6_f35_carga('plaid', '195g3 quita', pg_temp.c6_f35_p('zz-f35-195g3-f', v_k - 1, '93.37', 'Regamax Qz'),
+                                jsonb_build_array('zz-f35-195g3-p'));
+    v_obt := v_obt || ' antes_del_corte=' || pg_temp.c6_f35_dice(v_r, v_p);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (195, '(C-F35) Plaid quita el cargo que contaba, su gemelo del estado de cuenta ya se dijo «es el mismo» (ignorado) y no hay otro de Plaid en su lugar: la carga lo avisa; y no avisa con su reemplazo a la vista, sin contestar, ni por la corrección de Plaid',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- ---------------------------------------------------------------------
+-- C-F36 (14-dic-2026; piden la marca 2026121406): EL PAGO EN LÍNEA DE
+-- QUICKBOOKS. El depósito que manda QuickBooks Payments («REAL TIME
+-- TRANSFER RECD FROM ABA/CONTR BNK-… FROM: Intuit Payments Inc. REF: …»)
+-- es lo que UN cliente pagó en línea UNA factura de QuickBooks, ENTERO; la
+-- comisión llega aparte («ORIG CO NAME:INTUIT … CO ENTRY DESCR:TRAN FEE
+-- …»), y la suscripción del programa es otro cargo («INTUIT *QUICKBOOKS
+-- 800-446-8848 CA»). Las obras son las de C-F33 (c6_f33_obras), las
+-- facturas son de prueba (ids negativos, montos de más de un millón: nada
+-- de verdad se les cruza) y todo se deshace con cada prueba. El número de
+-- ruta del banco que sale en el texto (099999999) es inventado.
+--   · c6_f36_prop(movimiento, n): su propuesta en corto: el motivo, sus
+--     primeras n opciones (las facturas de un cobro, juntas con «+»; «com»
+--     si lleva comisión; «cobro» si casa con un cobro anotado; si no, la
+--     función sin «fn_banco_»), con * la que viene de QuickBooks y ? la que
+--     pide su porqué; y qué encontró de QuickBooks (qb=…).
+--   · c6_f36_dia(fecha): el día como lo escribe la propuesta («5 de
+--     octubre»), escrito aquí aparte para no comprobar la función con ella
+--     misma.
+--   · c6_f36_rtp(ref): el texto del depósito de QuickBooks Payments.
+--   · c6_f36_qb(fecha): el momento en que QuickBooks la marcó pagada (las
+--     15:00 de ese día en Miami).
+-- ---------------------------------------------------------------------
+create or replace function pg_temp.c6_f36_prop(p_mov uuid, p_n int default 6) returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select format('%s[%s]%s', m.propuesta->>'motivo',
+                (select string_agg(case when coalesce((o.o->>'pago_qb')::boolean, false) then '*' else '' end
+                                   || case o.o->>'llamar'
+                                        when 'fn_banco_cobrar'
+                                        then (select string_agg(coalesce(e.e->>'factura_id',
+                                                                         case when e.e ? 'comision' then 'com' else 'ant' end),
+                                                                '+' order by e.k)
+                                                from jsonb_array_elements(case when jsonb_typeof(o.o->'args'->'p_aplicaciones') = 'array'
+                                                                               then o.o->'args'->'p_aplicaciones' else '[]'::jsonb end)
+                                                     with ordinality as e(e, k))
+                                        when 'fn_banco_casar_con' then 'cobro'
+                                        else replace(o.o->>'llamar', 'fn_banco_', '') end
+                                   || case when coalesce((o.o->>'pide_motivo')::boolean, false) then '?' else '' end,
+                                   ',' order by o.n)
+                   from jsonb_array_elements(case when jsonb_typeof(m.propuesta->'opciones') = 'array' then m.propuesta->'opciones'
+                                                  else '[]'::jsonb end) with ordinality as o(o, n)
+                  where o.n <= p_n),
+                case when m.propuesta ? 'pago_qb'
+                     then ' qb=' || coalesce(m.propuesta->'pago_qb'->>'resultado', m.propuesta->'pago_qb'->>'clase') else '' end)
+    from movimientos_banco m where m.id = p_mov
+$$;
+revoke execute on function pg_temp.c6_f36_prop(uuid, int) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_f36_dia(p date) returns text
+language sql
+immutable
+as $$
+  select extract(day from p)::int || ' de '
+         || (array['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre',
+                   'diciembre'])[extract(month from p)::int]
+$$;
+revoke execute on function pg_temp.c6_f36_dia(date) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_f36_rtp(p_ref text) returns text
+language sql
+immutable
+as $$
+  select 'REAL TIME TRANSFER RECD FROM ABA/CONTR BNK-099999999 FROM: Intuit Payments Inc. REF: ' || p_ref
+         || ' INFO: TEXT- IID: 2026120400' || right(p_ref, 2) || ' RECD: 09:14:22 TRN: 33600' || right(p_ref, 2)
+         || 'ZZ BREF: 0a1b2c3d-0000-4000-8000-0000000000' || right(p_ref, 2)
+$$;
+revoke execute on function pg_temp.c6_f36_rtp(text) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_f36_qb(p date) returns timestamptz
+language sql
+immutable
+as $$ select (p + time '15:00') at time zone 'America/New_York' $$;
+revoke execute on function pg_temp.c6_f36_qb(date) from public, anon, authenticated, service_role;
+
+-- 196. (C-F36) LA FACTURA QUE QUICKBOOKS MARCÓ PAGADA, PRIMERO. Dos
+--      facturas abiertas del mismo monto: la de la obra Alfa, que
+--      QuickBooks marcó pagada (en línea) dos días antes del depósito, y
+--      otra, más nueva, de Beta, sin pagar. Antes iba primero la de Beta
+--      (la más nueva) y nada decía que el depósito era de QuickBooks. Ahora
+--      la de Alfa va primero, marcada, y la propuesta lo dice: «Pago en
+--      línea de QuickBooks», con su número y el día en que QuickBooks la
+--      marcó pagada; sin la pregunta de quién paga (lo manda QuickBooks, no
+--      el cliente). El mismo depósito por XFER (otra factura, marcada
+--      pagada la víspera) sale igual, sin «el banco nombra a alguien sin
+--      número» ni sus botones del accionista y de las cuentas propias.
+--      Nada se registra hasta pulsarla; pulsada, el cobro es de esa
+--      factura, por el depósito entero. Y el nombre que trae el banco en
+--      un pago inmediato, detrás de «FROM:» (no «RECD»).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'uno=deposito_sin_cobro[*-661001,-661002] qb=unica texto=t ofrece=-/- pendiente=t cobros=0 '
+                || 'xfer=deposito_sin_cobro[*-661003,-661002,-661001] qb=unica ruido=0 '
+                || 'de=ZZ GAMMA HOLDINGS LLC|INTUIT pulsar=casado:cobro:-661001:2416020.16';
+  v_m1  uuid;
+  v_m2  uuid;
+  v_o   jsonb;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (196, '(C-F36) el pago en línea de QuickBooks: la factura que QuickBooks marcó pagada va primero',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661001, 'c6-f33-a', 'C6-196A', d + 1, 2416020.16, 0, true, pg_temp.c6_f36_qb(d + 4), 'quickbooks'),
+           (-661002, 'c6-f33-b', 'C6-196B', d + 2, 2416020.16, 0, false, null, null),
+           (-661003, 'c6-f33-a2', 'C6-196C', d + 2, 1311300.13, 0, true, pg_temp.c6_f36_qb(d + 5), null);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '2416020.16', 'id', 'C6F36A1',
+                                 'nombre', pg_temp.c6_f36_rtp('9F8E7D6C5B41')),
+              jsonb_build_object('tipo', 'XFER', 'fecha', d + 6, 'monto', '1311300.13', 'id', 'C6F36A2',
+                                 'nombre', pg_temp.c6_f36_rtp('1A2B3C4D5E62')))),
+            '1098', 'c6-pruebas-f36-196.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F36A1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F36A2');
+    v_obt := 'uno=' || pg_temp.c6_f36_prop(v_m1)
+             || format(' texto=%s ofrece=%s/%s pendiente=%s cobros=%s',
+                       (select case when m.propuesta->>'texto' like 'Pago en línea de QuickBooks:%'
+                                         and m.propuesta->>'texto' like '%#C6-196A%'
+                                         and m.propuesta->>'texto' like '%' || pg_temp.c6_f36_dia(d + 4) || '%'
+                                         and m.propuesta->>'texto' not like '%#C6-196B%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m1),
+                       (select coalesce(m.propuesta->'pagador_ofrece'->>'pagador', '-') from movimientos_banco m where m.id = v_m1),
+                       (select coalesce(m.propuesta->'pagador_ofrece'->>'pagador', '-') from movimientos_banco m where m.id = v_m2),
+                       (select case when m.estado = 'pendiente' and m.casado_id is null then 't' else 'f' end
+                          from movimientos_banco m where m.id = v_m1),
+                       (select count(*) from aplicaciones_cobro ap where ap.factura_id in (-661001, -661002, -661003)))
+             || ' xfer=' || pg_temp.c6_f36_prop(v_m2, 3)
+             || format(' ruido=%s',
+                       (select count(*) from movimientos_banco m
+                          cross join jsonb_array_elements(case when jsonb_typeof(m.propuesta->'opciones') = 'array'
+                                                               then m.propuesta->'opciones' else '[]'::jsonb end) o
+                         where m.id = v_m2
+                           and (o->>'llamar' in ('fn_banco_clasificar', 'fn_banco_transferencia') or m.propuesta ? 'otro_lado')));
+    v_obt := v_obt || ' de=' || (select string_agg(coalesce(fn_banco_pagador_de(x.t), '-'), '|' order by x.n)
+                                   from unnest(array['REAL TIME TRANSFER RECD FROM ABA/CONTR BNK-099999999 FROM: ZZ GAMMA HOLDINGS LLC REF: 77AA INFO: TEXT- IID: 1 RECD: 10:00:00 TRN: 1ZZ',
+                                                     pg_temp.c6_f36_rtp('9F8E7D6C5B41')]) with ordinality as x(t, n));
+    -- pulsarla, como el dueño, con lo que dice tal cual
+    v_o := (select m.propuesta->'opciones'->0 from movimientos_banco m where m.id = v_m1);
+    perform pg_temp.c6_como('dueno');
+    perform fn_banco_cobrar((v_o->'args'->>'p_movimiento')::uuid, v_o->'args'->'p_aplicaciones', v_o->'args'->>'p_notas');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || format(' pulsar=%s:%s:%s',
+                             (select m.estado from movimientos_banco m where m.id = v_m1),
+                             (select c.clase from banco_casados c where c.movimiento_id = v_m1 and c.deshecho_el is null),
+                             (select string_agg(ap.factura_id || ':' || ap.monto, ',' order by ap.factura_id)
+                                from aplicaciones_cobro ap join cobros c on c.id = ap.cobro_id
+                               where c.movimiento_id = v_m1::text and c.estado = 'vigente'));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (196, '(C-F36) el pago en línea de QuickBooks: la factura que QuickBooks marcó pagada por ese monto va primero, la propuesta lo dice (número y día), sin la pregunta de quién paga ni el ruido de un XFER; nada se registra hasta pulsarla',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 197. (C-F36) VARIAS DEL MISMO MONTO, Y LA VENTANA. Un depósito de
+--      QuickBooks y seis facturas abiertas del mismo monto: tres que
+--      QuickBooks marcó pagadas dentro de la ventana (2 días antes, 10 días
+--      antes —el borde— y un día después —el otro borde—), dos fuera (11
+--      días antes y 2 después) y una sin pagar. Van primero las tres, la
+--      más cercana de antes primero, y después las demás como siempre; la
+--      propuesta dice que son varias y las nombra, para que Edgar elija.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'varias=deposito_sin_cobro[*-661011,*-661012,*-661013,-661016,-661015,-661014] qb=varias texto=t pendiente=t';
+  v_m   uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (197, '(C-F36) varias marcadas pagadas del mismo monto, y la ventana', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661011, 'c6-f33-a',  'C6-197A', d + 1, 3523350.35, 0, true,  pg_temp.c6_f36_qb(d + 14), 'quickbooks'),
+           (-661012, 'c6-f33-a2', 'C6-197B', d + 2, 3523350.35, 0, true,  pg_temp.c6_f36_qb(d + 6), null),
+           (-661013, 'c6-f33-b',  'C6-197C', d + 3, 3523350.35, 0, true,  pg_temp.c6_f36_qb(d + 17), 'quickbooks'),
+           (-661014, 'c6-f33-a',  'C6-197D', d + 4, 3523350.35, 0, true,  pg_temp.c6_f36_qb(d + 5), 'quickbooks'),
+           (-661015, 'c6-f33-b',  'C6-197E', d + 5, 3523350.35, 0, true,  pg_temp.c6_f36_qb(d + 18), 'quickbooks'),
+           (-661016, 'c6-f33-a2', 'C6-197F', d + 6, 3523350.35, 0, false, null, null);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 20, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 16, 'monto', '3523350.35', 'id', 'C6F36B1',
+                                 'nombre', pg_temp.c6_f36_rtp('5C5C5C5C5C71')))),
+            '1098', 'c6-pruebas-f36-197.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m := pg_temp.c6_mov('1098', 'C6F36B1');
+    v_obt := 'varias=' || pg_temp.c6_f36_prop(v_m)
+             || format(' texto=%s pendiente=%s',
+                       (select case when m.propuesta->>'texto' like 'Pago en línea de QuickBooks:%'
+                                         and m.propuesta->>'texto' like '%#C6-197A%' and m.propuesta->>'texto' like '%#C6-197B%'
+                                         and m.propuesta->>'texto' like '%#C6-197C%' and m.propuesta->>'texto' not like '%#C6-197D%'
+                                         and m.propuesta->>'texto' not like '%#C6-197E%'
+                                         and m.propuesta->>'texto' like '%' || pg_temp.c6_f36_dia(d + 6) || '%'
+                                         and m.propuesta->>'texto' like '%' || pg_temp.c6_f36_dia(d + 17) || '%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m),
+                       (select case when m.estado = 'pendiente' then 't' else 'f' end from movimientos_banco m where m.id = v_m));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (197, '(C-F36) varias facturas del mismo monto marcadas pagadas por QuickBooks: todas primero (la más cercana de antes, primero) y nombradas; la ventana, de 10 días antes a 1 después, con sus bordes',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 198. (C-F36) NINGUNA SOLA: LA SUMA JUSTA DE DOS O DE TRES; Y NINGUNA.
+--      Cuatro facturas que QuickBooks marcó pagadas esos días (ninguna del
+--      monto del depósito) y una sin pagar. Un depósito que suman justo
+--      dos de ellas, otro que suman justo tres, y otro que no suma
+--      ninguna combinación: en ese, la factura sin pagar por su monto va
+--      primero, y la que sería «neta de comisión» va al final (QuickBooks
+--      manda el pago entero: su comisión llega en otro cargo); la propuesta
+--      dice que no encontró ninguna marcada pagada.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'dos=deposito_sin_cobro[*-661021+-661022] qb=suma tres=deposito_sin_cobro[*-661021+-661022+-661023] qb=suma '
+                || 'ninguna=deposito_sin_cobro[-661024,-661025,-661025+com] qb=ninguna textos=t/t/t';
+  v_m1  uuid;
+  v_m2  uuid;
+  v_m3  uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (198, '(C-F36) la suma justa de dos o tres marcadas pagadas; ninguna', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661021, 'c6-f33-a',  'C6-198A', d + 1, 1203300.12, 0, true,  pg_temp.c6_f36_qb(d + 18), 'quickbooks'),
+           (-661022, 'c6-f33-b',  'C6-198B', d + 2, 1405500.14, 0, true,  pg_temp.c6_f36_qb(d + 19), 'quickbooks'),
+           (-661023, 'c6-f33-a2', 'C6-198C', d + 3, 1607700.16, 0, true,  pg_temp.c6_f36_qb(d + 19), null),
+           (-661024, 'c6-f33-b',  'C6-198D', d + 4, 1999900.19, 0, false, null, null),
+           (-661025, 'c6-f33-a',  'C6-198E', d + 5, 2040000.00, 0, true,  pg_temp.c6_f36_qb(d + 19), 'quickbooks');
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 22, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 20, 'monto', '2608800.26', 'id', 'C6F36C1',
+                                 'nombre', pg_temp.c6_f36_rtp('7D7D7D7D7D81')),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 21, 'monto', '4216500.42', 'id', 'C6F36C2',
+                                 'nombre', pg_temp.c6_f36_rtp('7D7D7D7D7D82')),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 20, 'monto', '1999900.19', 'id', 'C6F36C3',
+                                 'nombre', pg_temp.c6_f36_rtp('7D7D7D7D7D83')))),
+            '1098', 'c6-pruebas-f36-198.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F36C1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F36C2');
+    v_m3 := pg_temp.c6_mov('1098', 'C6F36C3');
+    v_obt := 'dos=' || pg_temp.c6_f36_prop(v_m1, 1) || ' tres=' || pg_temp.c6_f36_prop(v_m2, 1)
+             || ' ninguna=' || pg_temp.c6_f36_prop(v_m3, 3)
+             || format(' textos=%s/%s/%s',
+                       (select case when m.propuesta->>'texto' like 'Pago en línea de QuickBooks:%'
+                                         and m.propuesta->>'texto' like '%#C6-198A%' and m.propuesta->>'texto' like '%#C6-198B%'
+                                         and m.propuesta->>'texto' like '%juntas%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m1),
+                       (select case when m.propuesta->>'texto' like '%#C6-198A%' and m.propuesta->>'texto' like '%#C6-198B%'
+                                         and m.propuesta->>'texto' like '%#C6-198C%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m2),
+                       (select case when m.propuesta->>'texto' like 'Pago en línea de QuickBooks:%'
+                                         and m.propuesta->>'texto' like '%No encuentro ninguna factura que QuickBooks marcara pagada%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m3));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (198, '(C-F36) ninguna factura sola: la suma justa de dos o de tres marcadas pagadas por QuickBooks; y ninguna (lo neto de comisión, al final)',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 199. (C-F36) LO QUE YA ESTÁ REGISTRADO, NUNCA DOS VECES. (a) Edgar anotó
+--      el cobro de la factura que QuickBooks marcó pagada (con la fecha de
+--      QuickBooks): el depósito, dos días después, casa solo con ESE cobro
+--      (el cruce exacto de siempre) y no hay otro cobro. (b) Un cobro
+--      anotado del mismo monto, 18 días antes (fuera de la ventana del
+--      cruce): va primero («es el cobro del …»), y la factura de otro
+--      cliente que QuickBooks marcó pagada por ese monto va detrás y pide
+--      su porqué; la propuesta dice que ya hay un cobro y que registrar
+--      otro lo metería dos veces. Nada se registra solo.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'auto=casado:cobro:1 anotado=deposito_cobro[cobro,*-661033?] qb=cobro texto=t pendiente=t';
+  v_m1  uuid;
+  v_m2  uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (199, '(C-F36) lo que ya está registrado, nunca dos veces', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661031, 'c6-f33-a',  'C6-199A', d + 1, 1777700.17, 0, true, pg_temp.c6_f36_qb(d + 4), 'quickbooks'),
+           (-661032, 'c6-f33-a2', 'C6-199B', d + 1, 1888800.18, 0, true, pg_temp.c6_f36_qb(d + 2), 'quickbooks'),
+           (-661033, 'c6-f33-b',  'C6-199C', d + 2, 1888800.18, 0, true, pg_temp.c6_f36_qb(d + 18), 'quickbooks');
+    perform fn_cobro_registrar(jsonb_build_object('fecha', (d + 4)::text, 'monto', '1777700.17', 'cuenta', '1098', 'medio', 'quickbooks',
+              'referencia', 'C6-199A', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -661031, 'monto', '1777700.17'))));
+    perform fn_cobro_registrar(jsonb_build_object('fecha', (d + 2)::text, 'monto', '1888800.18', 'cuenta', '1098', 'medio', 'quickbooks',
+              'referencia', 'C6-199B', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -661032, 'monto', '1888800.18'))));
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 21, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1777700.17', 'id', 'C6F36D1',
+                                 'nombre', pg_temp.c6_f36_rtp('8E8E8E8E8E91')),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 20, 'monto', '1888800.18', 'id', 'C6F36D2',
+                                 'nombre', pg_temp.c6_f36_rtp('8E8E8E8E8E92')))),
+            '1098', 'c6-pruebas-f36-199.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F36D1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F36D2');
+    v_obt := format('auto=%s:%s:%s', (select m.estado from movimientos_banco m where m.id = v_m1),
+                    (select c.clase from banco_casados c where c.movimiento_id = v_m1 and c.deshecho_el is null),
+                    (select count(distinct c.id) from cobros c join aplicaciones_cobro ap on ap.cobro_id = c.id
+                      where ap.factura_id = -661031 and c.estado = 'vigente'))
+             || ' anotado=' || pg_temp.c6_f36_prop(v_m2, 2)
+             || format(' texto=%s pendiente=%s',
+                       (select case when m.propuesta->>'texto' like 'Pago en línea de QuickBooks:%'
+                                         and m.propuesta->>'texto' like '%ya hay un cobro anotado%'
+                                         and m.propuesta->>'texto' like '%dos veces%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m2),
+                       (select case when m.estado = 'pendiente' then 't' else 'f' end from movimientos_banco m where m.id = v_m2));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (199, '(C-F36) lo que ya está registrado, nunca dos veces: el cobro anotado casa solo como siempre; uno fuera de la ventana va primero y la factura que QuickBooks marcó pagada, detrás y con su porqué',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 200. (C-F36) LA COMISIÓN Y LA SUSCRIPCIÓN. El cargo «TRAN FEE» de Intuit
+--      es la comisión de QuickBooks Payments: se propone a 6130 (cargos
+--      bancarios y comisiones de tarjeta), una sola opción, y no entra
+--      solo (sigue «sin ticket»: la Bandeja nueva lo junta por su
+--      comercio, como antes); pulsada, a 6130 por el cargo. La suscripción de QuickBooks
+--      (en el banco o en la tarjeta) se propone a 6500 (oficina y
+--      software), sin obra, y tampoco entra sola. El «TRAN FEE» de otra
+--      empresa no es de QuickBooks; el préstamo de QuickBooks (un
+--      depósito) no es un pago en línea. Y lo que reconoce el texto: solo
+--      lo que nombra a «Intuit Payments» es el pago en línea (lo de Intuit
+--      escrito de otra forma sigue como el depósito de un procesador).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'fee=sin_ticket[clasificar] qb=comision:6130:pendiente otro=sin_ticket[] '
+                || 'subs=sin_ticket[clasificar] qb=suscripcion:6500:pendiente tarjeta=sin_ticket[clasificar] qb=suscripcion:6500 '
+                || 'capital=- pulsar=casado:6130:724.86 '
+                || 'lee=pago|-|-|-|comision|suscripcion|suscripcion|-|-|-|-';
+  v_m   uuid;
+  v_o   jsonb;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (200, '(C-F36) la comisión y la suscripción de QuickBooks', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 6, 'monto', '-724.86', 'id', 'C6F36E1',
+                                 'nombre', 'ORIG CO NAME:INTUIT 47205311 ORIG ID:9999999999 DESC DATE:261206 CO ENTRY DESCR:TRAN FEE SEC:CCD TRACE#:099999990000001 EED:261206 IND ID:000000000001 IND NAME:ZZ ELECTRICO PRUEBA TRN: 3409999999TC'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 6, 'monto', '-12.34', 'id', 'C6F36E2',
+                                 'nombre', 'ORIG CO NAME:ZZ OTRA PRUEBA ORIG ID:8888888888 DESC DATE:261206 CO ENTRY DESCR:TRAN FEE SEC:CCD TRACE#:099999990000002 EED:261206 IND ID:000000000002 IND NAME:ZZ ELECTRICO PRUEBA TRN: 3409999998TC'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 7, 'monto', '-115.00', 'id', 'C6F36E3',
+                                 'nombre', 'INTUIT *QUICKBOOKS 800-446-8848 CA'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 7, 'monto', '25000.00', 'id', 'C6F36E4',
+                                 'nombre', 'ORIG CO NAME:QUICKBOOKS CAPITAL ORIG ID:7777777777 CO ENTRY DESCR:LOAN SEC:CCD'))),
+            '1098', 'c6-pruebas-f36-200.qfx');
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '000000009996', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 7, 'monto', '-85.00', 'id', 'C6F36E5',
+                                 'nombre', 'INTUIT *QBOOKS ONLINE 800-446-8848 CA'))),
+            '2100-9996', 'c6-pruebas-f36-200t.qfx');
+    perform fn_banco_casar_todo('1098');
+    perform fn_banco_casar_todo('2100-9996');
+    v_obt := format('fee=%s:%s:%s otro=%s subs=%s:%s:%s tarjeta=%s:%s capital=%s',
+                    pg_temp.c6_f36_prop(pg_temp.c6_mov('1098', 'C6F36E1')),
+                    (select m.propuesta->'opciones'->0->'args'->'p_lineas'->0->>'cuenta' from movimientos_banco m
+                      where m.id = pg_temp.c6_mov('1098', 'C6F36E1')),
+                    (select m.estado from movimientos_banco m where m.id = pg_temp.c6_mov('1098', 'C6F36E1')),
+                    pg_temp.c6_f36_prop(pg_temp.c6_mov('1098', 'C6F36E2')),
+                    pg_temp.c6_f36_prop(pg_temp.c6_mov('1098', 'C6F36E3')),
+                    (select m.propuesta->'opciones'->0->'args'->'p_lineas'->0->>'cuenta' from movimientos_banco m
+                      where m.id = pg_temp.c6_mov('1098', 'C6F36E3')),
+                    (select m.estado from movimientos_banco m where m.id = pg_temp.c6_mov('1098', 'C6F36E3')),
+                    pg_temp.c6_f36_prop(pg_temp.c6_mov('2100-9996', 'C6F36E5')),
+                    (select m.propuesta->'opciones'->0->'args'->'p_lineas'->0->>'cuenta' from movimientos_banco m
+                      where m.id = pg_temp.c6_mov('2100-9996', 'C6F36E5')),
+                    (select coalesce(m.propuesta->'pago_qb'->>'clase', '-') from movimientos_banco m
+                      where m.id = pg_temp.c6_mov('1098', 'C6F36E4')));
+    -- pulsar la comisión, como el dueño, con lo que dice tal cual
+    v_m := pg_temp.c6_mov('1098', 'C6F36E1');
+    v_o := (select m.propuesta->'opciones'->0 from movimientos_banco m where m.id = v_m);
+    perform pg_temp.c6_como('dueno');
+    perform fn_banco_clasificar((v_o->'args'->>'p_movimiento')::uuid, v_o->'args'->'p_lineas', v_o->'args'->>'p_motivo');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || format(' pulsar=%s:%s',
+                             (select m.estado from movimientos_banco m where m.id = v_m),
+                             (select string_agg(l.cuenta || ':' || l.monto, ',' order by l.orden)
+                                from movimientos_banco m join asiento_lineas l on l.asiento_id = m.asiento_id
+                               where m.id = v_m and l.cuenta <> m.cuenta));
+    v_obt := v_obt || ' lee=' || (select string_agg(coalesce(fn_banco_intuit(fn_banco_norm(x.t)), '-'), '|' order by x.n)
+                                    from unnest(array[pg_temp.c6_f36_rtp('ABABABABAB01'), 'INTUIT PYMT SOLN DEPOSIT 261204',
+                                                      'QBPAYMENTS DEPOSIT 261204', 'INTUIT 55566671 DEPOSIT ZZ PRUEBA',
+                                                      'ORIG CO NAME:INTUIT 47205311 CO ENTRY DESCR:TRAN FEE SEC:CCD',
+                                                      'INTUIT *QUICKBOOKS 800-446-8848 CA', 'INTUIT *QBOOKS ONLINE 800-446-8848 CA',
+                                                      'ORIG CO NAME:QUICKBOOKS CAPITAL CO ENTRY DESCR:LOAN',
+                                                      'INTUIT PAYROLL S 261204 ZZ ELECTRICO PRUEBA',
+                                                      'ORIG CO NAME:ZZ OTRA PRUEBA CO ENTRY DESCR:TRAN FEE',
+                                                      'THE HOME DEPOT #6345 ZZ PRUEBA FL']) with ordinality as x(t, n));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (200, '(C-F36) la comisión de QuickBooks Payments («TRAN FEE») a 6130 y la suscripción de QuickBooks a 6500, propuestas y nunca solas; lo que no es de Intuit, su préstamo y su nómina, no',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 201. (C-F36) QUICKBOOKS LA MARCA PAGADA DESPUÉS. El depósito llega antes
+--      de que la app sepa que QuickBooks marcó pagada su factura: la
+--      propuesta no encuentra ninguna marcada (la factura va como una más).
+--      La rutina de QuickBooks la marca pagada (pagada y cobrada_el): el
+--      siguiente «Casar» rehace la propuesta del depósito (lo marcado está
+--      en su firma) y ya va primero, de QuickBooks.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'antes=deposito_sin_cobro[-661041] qb=ninguna despues=deposito_sin_cobro[*-661041] qb=unica';
+  v_m   uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (201, '(C-F36) QuickBooks la marca pagada después', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661041, 'c6-f33-b', 'C6-201A', d + 1, 2121200.21, 0, false, null, null);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '2121200.21', 'id', 'C6F36F1',
+                                 'nombre', pg_temp.c6_f36_rtp('9A9A9A9A9AA1')))),
+            '1098', 'c6-pruebas-f36-201.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m := pg_temp.c6_mov('1098', 'C6F36F1');
+    v_obt := 'antes=' || pg_temp.c6_f36_prop(v_m);
+    update facturas set pagada = true, cobrada_el = pg_temp.c6_f36_qb(d + 5), metodo_cobro = 'quickbooks' where id = -661041;
+    perform fn_banco_casar_todo('1098');
+    v_obt := v_obt || ' despues=' || pg_temp.c6_f36_prop(v_m);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (201, '(C-F36) QuickBooks la marca pagada después de llegar el depósito: el siguiente «Casar» rehace su propuesta',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 202. (C-F36, ronda de arreglo) EL PAGO DE QUICKBOOKS NUNCA ES LA OTRA
+--      MITAD DE UN PASE ENTRE CUENTAS PROPIAS. La reserva de prueba
+--      (1097) manda pases «TO CHK ...1098» y al día siguiente llega a 1098
+--      un pago de QuickBooks por lo mismo: (a) escrito como XFER; (b) como
+--      CREDIT. Ninguno casa solo: el banco dice que el pago lo manda
+--      QuickBooks Payments, no una cuenta propia (antes de C-F36 decía
+--      que nombraba a alguien, y R3 tampoco los juntaba; el primer
+--      borrador de C-F36 lo dejaba sin nombrar a nadie, y R3 casaba SOLOS
+--      el pago del cliente y el pase, como dinero entre cuentas propias).
+--      (c) Con el depósito de verdad del pase («FROM SAV ...1097») el
+--      mismo día que el pase, casan esos dos y el pago de QuickBooks sigue
+--      esperando (el borrador no casaba ninguno: el pase tenía dos). (d)
+--      Un pase que Edgar ya confirmó a mano («A 1098») tampoco casa solo
+--      con el pago de QuickBooks (R1, la mitad que espera su línea).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'xfer=pendiente/pendiente credit=pendiente/pendiente pase=casado:transferencia/casado:transferencia/pendiente '
+                || 'r1=pendiente:en_transito ol=QuickBooks Payments/true';
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (202, '(C-F36) el pago de QuickBooks nunca es la otra mitad de un pase', v_esp,
+                                 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform fn_banco_importar_ofx(pg_temp.c6_ofx_xml('banco', '1097', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'XFER', 'fecha', d + 5, 'monto', '-3210000.32', 'id', 'C6F36R1',
+                                 'nombre', 'ONLINE TRANSFER TO CHK ...1098 TRANSACTION#: 901'),
+              jsonb_build_object('tipo', 'XFER', 'fecha', d + 5, 'monto', '-3220000.32', 'id', 'C6F36R2',
+                                 'nombre', 'ONLINE TRANSFER TO CHK ...1098 TRANSACTION#: 902'),
+              jsonb_build_object('tipo', 'XFER', 'fecha', d + 5, 'monto', '-3230000.32', 'id', 'C6F36R3',
+                                 'nombre', 'ONLINE TRANSFER TO CHK ...1098 TRANSACTION#: 903'),
+              jsonb_build_object('tipo', 'XFER', 'fecha', d + 5, 'monto', '-3240000.32', 'id', 'C6F36R4',
+                                 'nombre', 'ONLINE TRANSFER TO CHK ...1098 TRANSACTION#: 904'))),
+            '1097', 'c6-pruebas-f36-202-reserva.ofx');
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'XFER', 'fecha', d + 6, 'monto', '3210000.32', 'id', 'C6F36P1',
+                                 'nombre', pg_temp.c6_f36_rtp('5A5A5A5A5A01')),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '3220000.32', 'id', 'C6F36P2',
+                                 'nombre', pg_temp.c6_f36_rtp('5A5A5A5A5A02')),
+              jsonb_build_object('tipo', 'XFER', 'fecha', d + 5, 'monto', '3230000.32', 'id', 'C6F36G3',
+                                 'nombre', 'ONLINE TRANSFER FROM SAV ...1097 TRANSACTION#: 903'),
+              jsonb_build_object('tipo', 'XFER', 'fecha', d + 6, 'monto', '3230000.32', 'id', 'C6F36P3',
+                                 'nombre', pg_temp.c6_f36_rtp('5A5A5A5A5A03')))),
+            '1098', 'c6-pruebas-f36-202-banco.qfx');
+    -- (d) Edgar confirma a mano el cuarto pase («A 1098») antes de que llegue
+    -- nada a 1098 por ese monto: su línea en 1098 espera su otro lado; y
+    -- después llega el pago de QuickBooks por lo mismo
+    perform fn_banco_transferencia(pg_temp.c6_mov('1097', 'C6F36R4'), '1098');
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d + 6, d + 7, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '3240000.32', 'id', 'C6F36P4',
+                                 'nombre', pg_temp.c6_f36_rtp('5A5A5A5A5A04')))),
+            '1098', 'c6-pruebas-f36-202-banco2.qfx');
+    perform fn_banco_casar_todo('1098');
+    perform fn_banco_casar_todo('1097');
+    v_obt := format('xfer=%s/%s credit=%s/%s pase=%s/%s/%s r1=%s:%s ol=%s/%s',
+                    split_part(pg_temp.c6_est('1098', 'C6F36P1'), ':', 1), split_part(pg_temp.c6_est('1097', 'C6F36R1'), ':', 1),
+                    split_part(pg_temp.c6_est('1098', 'C6F36P2'), ':', 1), split_part(pg_temp.c6_est('1097', 'C6F36R2'), ':', 1),
+                    pg_temp.c6_est('1097', 'C6F36R3'), pg_temp.c6_est('1098', 'C6F36G3'),
+                    split_part(pg_temp.c6_est('1098', 'C6F36P3'), ':', 1),
+                    split_part(pg_temp.c6_est('1098', 'C6F36P4'), ':', 1), split_part(pg_temp.c6_est('1097', 'C6F36R4'), ':', 1),
+                    (select fn_banco_otro_lado(m)->>'nombra' from movimientos_banco m where m.id = pg_temp.c6_mov('1098', 'C6F36P2')),
+                    (select coalesce(fn_banco_otro_lado(m)->>'transferencia', 'f') from movimientos_banco m
+                      where m.id = pg_temp.c6_mov('1098', 'C6F36P1')));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (202, '(C-F36) el pago de QuickBooks nunca casa solo como la otra mitad de un pase entre cuentas propias (R3 ni R1), por XFER ni por CREDIT; el pase de verdad casa con su depósito de verdad',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 203. (C-F36, ronda de arreglo) UN COBRO ANOTADO DE OTRO MONTO NO LE
+--      QUITA EL PRIMER LUGAR A LA FACTURA DE QUICKBOOKS. QuickBooks marcó
+--      pagada la factura A por el monto exacto del depósito; la factura B,
+--      de otro cliente y otro monto, tiene un cobro anotado (un cheque que
+--      no se ha depositado) en la ventana del depósito. La factura A va
+--      primero (con su nota obligatoria: fn_banco_cobrar la pide mientras
+--      ese cobro esté libre), «pago_qb» dice «unica», y el texto no dice
+--      que ya hay un cobro que lo explica: dice que el de abajo es de otro
+--      monto. El cobro de B («corrígelo») va detrás. Antes iba primero el
+--      cobro de B y la tarjeta decía, en falso, que registrar la factura
+--      metería el mismo dinero dos veces. Pulsada sin nota, no entra
+--      (MX008); con su nota, el cobro es de A, y el de B sigue libre.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'otro=deposito_otro_cobro[*-661051?,cobro?] qb=unica pide=p_notas texto=t sin_nota=MX008 '
+                || 'pulsar=casado:cobro:-661051:1500000.15 libre=vigente:sin_deposito';
+  v_m   uuid;
+  v_c   uuid;
+  v_o   jsonb;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (203, '(C-F36) un cobro anotado de otro monto no le quita el primer lugar a la factura de QuickBooks', v_esp,
+                                 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661051, 'c6-f33-a', 'C6-203A', d + 1, 1500000.15, 0, true, pg_temp.c6_f36_qb(d + 4), 'quickbooks'),
+           (-661052, 'c6-f33-b', 'C6-203B', d + 1, 1700000.17, 0, false, null, null);
+    v_c := (fn_cobro_registrar(jsonb_build_object('fecha', (d + 3)::text, 'monto', '1700000.17', 'cuenta', '1098', 'medio', 'cheque',
+              'referencia', 'C6-203B', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -661052, 'monto', '1700000.17'))))
+            ->>'cobro')::uuid;
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1500000.15', 'id', 'C6F36S1',
+                                 'nombre', pg_temp.c6_f36_rtp('6B6B6B6B6B01')))),
+            '1098', 'c6-pruebas-f36-203.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m := pg_temp.c6_mov('1098', 'C6F36S1');
+    v_o := (select m.propuesta->'opciones'->0 from movimientos_banco m where m.id = v_m);
+    v_obt := 'otro=' || pg_temp.c6_f36_prop(v_m, 3)
+             || format(' pide=%s texto=%s', (select string_agg(x, ',') from jsonb_array_elements_text(v_o->'pide') x),
+                       (select case when m.propuesta->>'texto' like 'Pago en línea de QuickBooks:%'
+                                         and m.propuesta->>'texto' like '%#C6-203A%'
+                                         and m.propuesta->>'texto' like '%' || pg_temp.c6_f36_dia(d + 4) || '%'
+                                         and m.propuesta->>'texto' like '%de otro monto%'
+                                         and m.propuesta->>'texto' not like '%ya hay un cobro anotado%'
+                                         and m.propuesta->>'texto' not like '%dos veces%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m));
+    -- pulsarla, como el dueño: sin nota no entra; con su nota, sí
+    perform pg_temp.c6_como('dueno');
+    begin
+      perform fn_banco_cobrar((v_o->'args'->>'p_movimiento')::uuid, v_o->'args'->'p_aplicaciones', null);
+      v_obt := v_obt || ' sin_nota=entró';
+    exception when others then v_obt := v_obt || ' sin_nota=' || sqlstate;
+    end;
+    perform fn_banco_cobrar((v_o->'args'->>'p_movimiento')::uuid, v_o->'args'->'p_aplicaciones',
+                            'c6-pruebas: es la factura que QuickBooks marcó pagada; el cheque de la otra sigue sin depositar');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || format(' pulsar=%s:%s:%s libre=%s:%s',
+                             (select m.estado from movimientos_banco m where m.id = v_m),
+                             (select c.clase from banco_casados c where c.movimiento_id = v_m and c.deshecho_el is null),
+                             (select string_agg(ap.factura_id || ':' || ap.monto, ',' order by ap.factura_id)
+                                from aplicaciones_cobro ap join cobros c on c.id = ap.cobro_id
+                               where c.movimiento_id = v_m::text and c.estado = 'vigente'),
+                             (select c.estado from cobros c where c.id = v_c),
+                             (select case when c.movimiento_id is null then 'sin_deposito' else 'con_deposito' end from cobros c where c.id = v_c));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (203, '(C-F36) un cobro anotado de otro monto (otra factura) no le quita el primer lugar a la factura que QuickBooks marcó pagada por ese monto, ni la tarjeta dice que ya lo explica; registrarla pide su nota',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 204. (C-F36, ronda de arreglo) LO NETO DE UNA COMISIÓN, AL FINAL, TAMBIÉN
+--      SI ES UN COBRO ANOTADO. Como la 203, pero el cobro anotado de la
+--      factura B es por un poco más que el depósito (cabría como «depositado
+--      neto de la comisión de la tarjeta»): un pago de QuickBooks llega
+--      entero, así que ese casado («neto de … de comisión») va al final;
+--      «corrígelo», en medio; la factura A, primero. (La B ya no debe
+--      nada: su cobro anotado la pagó.)
+do $$
+declare
+  v_obt text;
+  v_esp text := 'neto=deposito_otro_cobro[*-661061?,cobro?,cobro] qb=unica ultimo=comision';
+  v_m   uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (204, '(C-F36) lo neto de una comisión al final, también un cobro anotado', v_esp,
+                                 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661061, 'c6-f33-a', 'C6-204A', d + 1, 1600000.16, 0, true, pg_temp.c6_f36_qb(d + 4), 'quickbooks'),
+           (-661062, 'c6-f33-b', 'C6-204B', d + 1, 1640000.16, 0, false, null, null);
+    perform fn_cobro_registrar(jsonb_build_object('fecha', (d + 3)::text, 'monto', '1640000.16', 'cuenta', '1098', 'medio', 'tarjeta',
+              'referencia', 'C6-204B', 'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -661062, 'monto', '1640000.16'))));
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1600000.16', 'id', 'C6F36T1',
+                                 'nombre', pg_temp.c6_f36_rtp('6C6C6C6C6C01')))),
+            '1098', 'c6-pruebas-f36-204.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m := pg_temp.c6_mov('1098', 'C6F36T1');
+    v_obt := 'neto=' || pg_temp.c6_f36_prop(v_m, 6)
+             || format(' ultimo=%s',
+                       (select case when o.o->'args'->'p_con' ? 'comision' then 'comision'
+                                    when o.o->'args'->'p_con' ? 'corrige' then 'corrige' else coalesce(o.o->>'llamar', '-') end
+                          from movimientos_banco m
+                          cross join lateral (select x.o from jsonb_array_elements(m.propuesta->'opciones') with ordinality as x(o, n)
+                                               where x.o->>'llamar' = 'fn_banco_casar_con' order by x.n desc limit 1) o
+                         where m.id = v_m));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (204, '(C-F36) en un pago de QuickBooks, un cobro anotado que solo cuadraría neto de comisión va al final, como lo neto de una factura; la factura que QuickBooks marcó pagada, primero',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 205. (C-F36, ronda de arreglo) LO QUE SE LEE Y EL ORDEN, PIEZA A PIEZA.
+--      (a) El texto del banco: el préstamo de QuickBooks (CAPITAL,
+--      FINANCING, LOAN) y su nómina (PAYROLL) no son la suscripción aunque
+--      digan QUICKBOOKS; un «INTUIT PAYMENTS DEPOSIT» (otro formato, que
+--      puede llegar neto) no es el pago en línea: solo lo que manda
+--      «Intuit Payments Inc.». (b) Dos facturas marcadas pagadas el mismo
+--      día y por lo mismo: primero la que dice que se cobró por
+--      QuickBooks. (c) El día en que QuickBooks la marcó pagada es el de
+--      Miami: a las 23:30 de Miami del día siguiente al depósito (en UTC,
+--      ya el otro) está dentro; a las 22:30 de Miami de 11 días antes (en
+--      UTC, 10) está fuera. (d) En un pago de QuickBooks no se prueban los
+--      lotes del procesador netos de comisión (dos o tres facturas): llega
+--      entero; la factura sola neta de comisión sigue, al final.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'lee=-|-|-|-|-|-|pago|suscripcion metodo=deposito_sin_cobro[*-661072,*-661071] qb=varias '
+                || 'hora=deposito_sin_cobro[*-661073,-661074] qb=unica lote=deposito_sin_cobro[-661077,-661077+com] qb=ninguna';
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (205, '(C-F36) lo que se lee y el orden, pieza a pieza', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    v_obt := 'lee=' || (select string_agg(coalesce(fn_banco_intuit(fn_banco_norm(x.t)), '-'), '|' order by x.n)
+                          from unnest(array['INTUIT *QUICKBOOKS PAYROLL 800-446-8848 CA', 'INTUIT *QBOOKS CAPITAL 261204',
+                                            'INTUIT QUICKBOOKS FINANCING 261204', 'INTUIT *QBO LOAN PMT 261204',
+                                            'INTUIT PAYMENTS DEPOSIT 261204 ZZ PRUEBA',
+                                            'ORIG CO NAME:INTUIT PAYMENTS CO ENTRY DESCR:DEPOSIT SEC:CCD',
+                                            pg_temp.c6_f36_rtp('7E7E7E7E7E01'),
+                                            'INTUIT *QBOOKS ONLINE 800-446-8848 CA']) with ordinality as x(t, n));
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661071, 'c6-f33-a',  'C6-205A', d + 1, 1700000.17, 0, true, pg_temp.c6_f36_qb(d + 4), 'cheque'),
+           (-661072, 'c6-f33-b',  'C6-205B', d + 1, 1700000.17, 0, true, pg_temp.c6_f36_qb(d + 4), 'quickbooks'),
+           (-661073, 'c6-f33-a2', 'C6-205C', d + 1, 1800000.18, 0, true, ((d + 7) + time '23:30') at time zone 'America/New_York', null),
+           (-661074, 'c6-f33-b',  'C6-205D', d + 1, 1800000.18, 0, true, ((d - 5) + time '22:30') at time zone 'America/New_York', null),
+           (-661075, 'c6-f33-a',  'C6-205E', d + 1, 1000000.10, 0, false, null, null),
+           (-661076, 'c6-f33-b',  'C6-205F', d + 1, 1000000.10, 0, false, null, null),
+           (-661077, 'c6-f33-a2', 'C6-205G', d + 1, 2000000.20, 0, false, null, null);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1700000.17', 'id', 'C6F36U1',
+                                 'nombre', pg_temp.c6_f36_rtp('7E7E7E7E7E02')),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1800000.18', 'id', 'C6F36U2',
+                                 'nombre', pg_temp.c6_f36_rtp('7E7E7E7E7E03')),
+              -- (lo que E y F suman, menos un 3.5 %: el lote de un procesador;
+              -- y G sola, menos su 3.5 %: G neta de comisión, o una parte de G)
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1930000.20', 'id', 'C6F36U3',
+                                 'nombre', pg_temp.c6_f36_rtp('7E7E7E7E7E04')))),
+            '1098', 'c6-pruebas-f36-205.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_obt := v_obt || ' metodo=' || pg_temp.c6_f36_prop(pg_temp.c6_mov('1098', 'C6F36U1'), 2)
+             || ' hora=' || pg_temp.c6_f36_prop(pg_temp.c6_mov('1098', 'C6F36U2'), 2)
+             || ' lote=' || pg_temp.c6_f36_prop(pg_temp.c6_mov('1098', 'C6F36U3'), 6);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (205, '(C-F36) lo que se lee del banco (ni el préstamo ni la nómina de QuickBooks; solo «Intuit Payments Inc.» es el pago en línea), la que se cobró por QuickBooks primero, el día de Miami en los bordes, y sin lotes netos de comisión',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 206. (C-F36, ronda de arreglo) MARCAR PAGADA UNA FACTURA LEJOS DE TODO
+--      PAGO DE QUICKBOOKS QUE ESPERA NO REHACE NADA. Un Zelle y un pago de
+--      QuickBooks esperan. La rutina de QuickBooks marca pagada una factura
+--      con un día que no cae en la ventana del pago que espera (de 10 días
+--      antes a 1 después): las propuestas de los dos siguen como estaban
+--      (la misma firma); antes las rehacía todas, en cada «Casar» después
+--      de cada vuelta de la rutina. Marca otra dentro de esa ventana: se
+--      rehacen, y el pago ya la propone.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'lejos=igual/igual cerca=cambia/cambia:unica';
+  v_z   uuid;
+  v_p   uuid;
+  v_fz  text;
+  v_fp  text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (206, '(C-F36) marcar pagada una factura lejos de todo pago de QuickBooks no rehace nada', v_esp,
+                                 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sin_aviso();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, metodo_cobro) overriding system value
+    values (-661081, 'c6-f33-a', 'C6-206A', d + 1, 1900000.19, 0, false, null, null),
+           (-661082, 'c6-f33-b', 'C6-206B', d + 1, 1950000.19, 0, false, null, null);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1234567.89', 'id', 'C6F36V1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ CLIENTE PRUEBA'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1900000.19', 'id', 'C6F36V2',
+                                 'nombre', pg_temp.c6_f36_rtp('8F8F8F8F8F01')))),
+            '1098', 'c6-pruebas-f36-206.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_z := pg_temp.c6_mov('1098', 'C6F36V1');
+    v_p := pg_temp.c6_mov('1098', 'C6F36V2');
+    select (select m.propuesta->>'firma' from movimientos_banco m where m.id = v_z),
+           (select m.propuesta->>'firma' from movimientos_banco m where m.id = v_p) into v_fz, v_fp;
+    -- (la rutina marca pagada B, con un día 24 días después del pago)
+    update facturas set pagada = true, cobrada_el = pg_temp.c6_f36_qb(d + 30), metodo_cobro = 'quickbooks' where id = -661082;
+    perform fn_banco_casar_todo('1098');
+    v_obt := format('lejos=%s/%s',
+                    (select case when m.propuesta->>'firma' = v_fz then 'igual' else 'cambia' end from movimientos_banco m where m.id = v_z),
+                    (select case when m.propuesta->>'firma' = v_fp then 'igual' else 'cambia' end from movimientos_banco m where m.id = v_p));
+    select (select m.propuesta->>'firma' from movimientos_banco m where m.id = v_z),
+           (select m.propuesta->>'firma' from movimientos_banco m where m.id = v_p) into v_fz, v_fp;
+    -- (y A, la víspera del pago)
+    update facturas set pagada = true, cobrada_el = pg_temp.c6_f36_qb(d + 5), metodo_cobro = 'quickbooks' where id = -661081;
+    perform fn_banco_casar_todo('1098');
+    v_obt := v_obt || format(' cerca=%s/%s:%s',
+                             (select case when m.propuesta->>'firma' = v_fz then 'igual' else 'cambia' end from movimientos_banco m where m.id = v_z),
+                             (select case when m.propuesta->>'firma' = v_fp then 'igual' else 'cambia' end from movimientos_banco m where m.id = v_p),
+                             (select m.propuesta->'pago_qb'->>'resultado' from movimientos_banco m where m.id = v_p));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT01' then v_obt := 'omitida: la apertura ya está cerrada sin su asiento';
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (206, '(C-F36) marcar pagada una factura fuera de la ventana de todo pago de QuickBooks que espera no rehace ninguna propuesta; dentro, sí',
+                               v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 
 -- 61. NO DEJA RASTRO: todo lo de arriba se deshizo. El libro, los papeles,

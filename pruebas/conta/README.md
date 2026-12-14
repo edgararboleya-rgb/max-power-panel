@@ -61,13 +61,13 @@ rehace, y el pegado termina con sus 9 filas.
 | 2 | `docs/conta/c2-libro.sql` | Los **10 controles** del libro (`fn_verificar_cadena`), **todos con `ok = true`**: `hash`, `enlace`, `numeracion`, `contadores`, `cuadre`, `reversos`, `periodos`, `triggers`, `cuentas` (dice `"cuentas": 90`) y `permisos`. Uno en `false` = parar y avisar. |
 | 3 | `docs/conta/c3-puentes.sql` | **23 filas**: los 10 `libro · …` y 13 `puentes · …`. Todas en `true` **salvo `puentes · sin_evaluar`**, que la primera vez sale en `false` con la lista de papeles que el puente todavía no miró y `"arreglo": "select fn_puentes_correr();"`. Es lo esperado. `puentes · reglas` sale en `true` y dice cuántas reglas siguen en borrador (`en_borrador`): esas no postean hasta que Edgar las confirme. `puentes · papel` en producción sí mira Storage (en el banco dice «no aplica»). **(13-nov, Fase 11b: el devengo de un mes con nómina.)** Devenga solo las horas aprobadas que ninguna nómina pagó, y al postear o anular una nómina el devengo del mes se pone al día solo; el control «devengo» lo vigila (marca 2026111301). **(14-nov, Fase 11c: el corte de los jornales; marca 2026111401.)** El devengo tampoco lleva las horas que un jornal (el Zelle repartido por sus horas, c10) pagó dentro del mes, y al repartir, deshacer o des-casar un jornal el devengo de los meses abiertos de sus horas se pone al día solo, también el que se había deshecho por quedarse sin horas (un trigger diferido sobre `asientos`, `trg_puente_asientos_jornal`: la primera vez que se pega lo crea, y para eso pide un momento la tabla del libro; las demás veces no la toca). Con c10 se pega junto: los dos o ninguno. **(14-nov, segunda vuelta; marca 2026111402.)** El mes cuyo devengo deshizo el puente (su papel queda «no_aplica») y que vuelve a tener horas aprobadas y sin pagar —se aprobaron después, se anuló la nómina que las pagó, se reversó el journal que no decía qué pagó— sale en rojo en el control «devengo» con la orden `select fn_horas_devengar('AAAA-MM');`, y no se cierra (MX008, la guarda del cierre). El mes que Edgar nunca devengó, el devengo retirado a mano y un mes ya cerrado no saltan. **(3-dic, C-F26: la factura que no dice su retención; marca 2026120301.)** Con la retención nula, una factura espera en la bandeja (código `retencion`) solo si su obra la tiene pactada en un estimado (`retencion_pct` > 0, guardada como fracción: 0.10 = el 10 %); su mensaje dice el % y el monto, y cita el estimado con el mismo orden que c11 (`fn_emision_retencion_de`: primero uno con el estado nulo, después el convertido más nuevo y, si no hay ninguno convertido, el más nuevo). Sin pacto entra con 0, también la de un contratista, todo por cobrar en 1110, y su asiento lo dice (`reglas.retencion` = «sin retención pactada: 0»). c3 no mira `emision_obras` (la retención fijada por obra en Facturar). Lo que ya está en el libro no cambia; lo que esperaba entra con `select fn_puentes_correr();`. Las mismas 23 filas. Encima del c3 del 14-nov basta el arreglo `docs/conta/arreglos/2026-12-03-retencion-cero.sql`, que deja la base igual que este archivo entero + `select fn_puentes_correr();`: **7 filas «ok: …»** con una factura esperando (una más por cada otra que esperaba). Cada factura va en su propia subtransacción: si el libro no la acepta por su fecha (MX002), se queda en la bandeja en error, como con «reintentar», y su fila lo dice; la última fila dice «No hay que hacer nada más» solo si no queda ninguna factura en la bandeja, y si no, las nombra. Si algo no está como espera, para con **MX000** sin tocar nada. **(9-dic, C-F7: el pago de un ayudante clasificado a mano; marca 2026120901.)** Devengar un mes abierto frena y lo explica si hay un pago a quien cobra por horas clasificado a mano en la Bandeja («Otra cosa… → un costo», sin repartirlo por sus horas) con horas suyas aprobadas de esa semana o de la anterior sin pago repartido: dice de quién es el pago, de qué día y cuántas horas, y las dos salidas (des-casarlo y aceptarlo con «Así es», o decir «No es de la cuadrilla» y clasificarlo otra vez); ni da esas horas por pagadas ni las devenga. Lo mismo dicen el control «devengo» y el cierre del mes, que no deja cerrar así. El mes que nunca se devengó sigue como estaba. Encima del c3 del 3-dic (marca 2026120301), con el c10 de la marca 2026111501 y c15 pegados, basta el arreglo `docs/conta/arreglos/2026-12-09-ayudantes.sql` (C-F7 y C-F8: deja c3, c10 y c15 como los archivos de hoy, sin volver a pegarlos): **8 filas «ok: …»**; si algo no está como espera, para con **MX000** sin tocar nada; pegado dos veces no cambia nada; mejor con la app cerrada (si un candado no llega en medio segundo, para y se vuelve a pegar). No toca tablas, vistas, triggers ni permisos, ni nada de lo guardado. Lo que la suite no puede probar: `./c3-jornal.sh <bd>`. Es el único archivo de la lista sin `lock_timeout`: se pega con la app cerrada; si espera, es que alguien la tenía abierta. |
 | 4 | `docs/conta/c4-estados.sql` | **9 filas**, cortas a propósito. Cinco `c4 · …`: `vistas` («29 vistas, todas security_invoker…»; 28 hasta el 9-dic), `mapeo` («90 cuentas con su fila; sin fila: ninguna; guardadas distintas de lo que c4 propone (manda lo guardado): ninguna»: el pegado siembra la fila de toda cuenta que no la tenga, así que aquí siempre dice «sin fila: ninguna»; una cuenta sin fila —el c1 del 9-oct encima de un c4 ya pegado— se ve entre pegar c1 y pegar c4, en `fn_estados_control` → «cuadre: mapeo completo» en rojo, con `select fn_estados_mapeo_derivar();`; y si una fila guardada difiere de lo que c4 propone —la 2540 a largo plazo, guardada con el c4 anterior— lo dice ahí, sin ponerse en rojo), `apertura`, `jit` («el JIT está apagado para authenticated…») y `c2 y c3 al día` («c2-libro.sql y c3-puentes.sql son de la versión que c4 necesita…»). Y cuatro `estados <período> · …` (el último mes con asientos, o la apertura si no hay): `v_estados_mapeo` («90 filas») y los tres cuadres que mira siempre: `mapeo completo`, `protecciones de c4` y `apertura en el libro`. Todas en `true` **salvo `c4 · apertura` y «apertura en el libro»**, que salen en `false` («todavía no: carga la balanza…», «no hay apertura en el libro…») hasta que se postee la apertura (abajo, «Después de c4: la apertura y lo que se ve»). Es lo esperado. (`c4 · jit` en `false`: el pegado no pudo apagar el JIT para la app; su detalle trae la sentencia, que se pega como dueño. `c4 · c2 y c3 al día` en `false`: dice qué volver a pegar, c2 y después c3.) Una en `false` fuera de esas = parar y avisar. Si al pegarlo sale **MX000** con una lista de «vistas o funciones ajenas»: hay algo construido encima de las vistas de c4 que el pegado borraría; no se pegó nada, avisa. Si sale **55P03** («canceling statement due to lock timeout»): el tablero estaba leyendo; no se pegó nada: **cierra el tablero y vuelve a pegarlo**. Después, en otra pestaña, el control entero: `select * from fn_verificar_cadena();` (los 10 en `true`: c4 no toca el libro) y `select * from fn_estados_control('<el último mes>');` (todo en `true`, salvo «apertura en el libro» hasta la apertura). **(9-dic, C-F27: un monto con un espacio dentro; marca 2026120901.)** `fn_estados_monto` (el debe, el haber, el saldo y la retención de cada fila de la balanza de QuickBooks, la de la apertura y la de cada mes, y el monto de `fn_diferencia_anotar`) ya no lee «6 50», «25 000.00» ni «(1 234.56)»: **MX005** y dice cómo escribirlo («… escríbelo sin espacios, como 25000.00 o 25,000.00.»; con «6,50», «… escríbelo con punto: 6.50.»). Antes quitaba todos los espacios y «6 50» entraba como 650.00 sin avisar. «25,000.00», «-1,029.33», «(1,234.56)», «$54,172.37» y «-1234.5», como siempre. No corrige nada hacia atrás. Encima del c4 del 9-oct (marca 2026100901) basta el arreglo `docs/conta/arreglos/2026-12-09-monto-c4.sql`: **14 filas «ok: …»**; después no hay que hacer nada (ni «Casar otra vez»). **(9-dic, C-P23: el trimestre y el porcentaje sobre los ingresos; marca 2026120902.)** Una vista nueva, `v_trimestres` (con ella son 29); `v_resultados` y `v_balance_general` dan también el trimestre (Q1 a Q4 de cada año, y `trimestre`, el que va en curso hasta hoy); `v_resultados` lleva una columna más al final, `pct_ingresos` (nula si el período no tiene ingresos: la pantalla pone «—»); y `fn_estados_control` acepta un trimestre. Lo de los meses, los años, la apertura y «hoy» queda igual, y el libro sigue teniendo meses y años: nada se postea ni se cierra «en un trimestre». Las mismas 9 filas, y el mismo `NOTICE: drop cascades to 22 other objects`. Encima del c4 de la marca 2026120901 (o sea, después del arreglo anterior) basta `docs/conta/arreglos/2026-12-09-trimestre-c4.sql`: **9 filas «ok: …»**; los botones de trimestre y la columna «% de ingresos» se ven al cerrar y volver a abrir la app. Pesa más de 128 KB: el SQL Editor lo acepta entero; en el banco ya no cabe en `psql -c "$(cat archivo)"` y se manda en un solo mensaje por libpq (su cabecera lo dice). Los dos arreglos paran con **MX000** sin tocar nada si la base no está como esperan, y pegados dos veces no cambian nada; el del monto, pegado otra vez después del del trimestre, para en rojo con ese mismo MX000 («… es para los estados de la marca 2026100901, y esta base tiene los de la 2026120902. Esos estados ya traen este arreglo: no hace falta pegarlo»): es lo esperado, no toca nada. |
-| 5 | `docs/conta/c6-banco.sql` (≈ 1,3 MB). **Si el editor no lo deja pegar entero, sus dos partes**, cada una en su pestaña y con su Run: primero `docs/conta/c6-banco-parte1.sql` y después `docs/conta/c6-banco-parte2.sql` (ronda 4d; abajo, «Si el editor no acepta un archivo tan grande») | **Con las dos partes**: la parte 1 enseña **una fila**, `c6 · parte 1 de 2`, en `true` («Pegada la parte 1 de c6-banco.sql (marca 2026120901). Ahora pega c6-banco-parte2.sql…»), y la parte 2, las 7 filas de abajo: lo mismo que el archivo entero. La parte 2 sin la parte 1 de esta misma versión para con **MX000** («c6-banco (parte 2 de 2) NO se aplicó, no se tocó nada: antes va la parte 1 de esta misma versión…»): pega la 1 y después la 2. Entre las dos el banco queda a medias (su control lo dice en rojo): no uses la app del banco hasta pegar la 2. Cada parte se puede pegar otra vez, como el archivo entero. **Entero, o con la parte 2: 7 filas, todas en `true`**: cuatro `c6 · …` —`tablas` («14 tablas, con la RLS encendida y solo su policy de lectura del dueño»: desde la ronda 4b, también `banco_cuentas_personales`, las cuentas personales de Edgar dadas de alta), `vistas` («8 vistas, todas security_invoker, solo SELECT para authenticated»), `funciones de la app` («21 funciones que llama conta.js y fn_banco_papel_nomina, la que lee la vista de los papeles, y fn_banco_dice_nomina, la que comparten el banco y la nómina (anon ninguna); el resto, sin grant a la API») y `en el reparto de c2`— y tres del control del banco a hoy: `banco · v_banco_saldos` («N filas»: una por banco y tarjeta), `banco · cuadre: protecciones del banco` y `banco · cuadre: c2, c3 y c4 al día` (las dos, «bien»). Una en `false` = parar y avisar. Si sale **MX000** («c6-banco NO se aplicó, no se tocó nada…»; con las dos partes lo dice la parte 1): falta c2, c3 o c4, o alguno es de antes de esta entrega (c2 o c4 con su marca por debajo de 2026100201, c3 por debajo de 2026092601), y dice cuál volver a pegar; o las huellas del libro no son las del último pegado (el control `triggers` de c2 en rojo); o `es_dueno()` cambió desde que se pegó c2 (el candado que dice quién ve los libros y el banco: el control `permisos` en rojo): se mira eso antes, y si el cambio es bueno se vuelve a pegar c2 y después c6. Si sale **55P03** («lock timeout»): la pantalla del banco estaba leyendo; no se pegó nada: ciérrala y vuelve a pegarlo (con las dos partes, la que paró: si fue la 2, la 1 ya está y basta la 2). **(13-nov, Fase 11b: la costura con la nómina de c15.)** El papel de los asientos de la nómina (sin el código del teléfono, un texto sin cifras), los textos del débito de Gusto («se casa desde Contabilidad → Nómina → Cargos de Gusto») y la devolución de Gusto con el motivo «nomina». Después de pegarlo, toca **«Casar»** en la Bandeja: hasta entonces cada pendiente dice «Esta propuesta es de antes del último pegado del banco…» y no enseña sus botones (pasa en cada pegado con marca nueva). Se pega igual antes o después de c15. Lo que la suite no puede probar: `./c6-nomina.sh <bd>`. **(14-nov, Fase 11c: «GUSTO» como palabra entera; marca 2026111401.)** Un solo sitio dice si un movimiento nombra la nómina, `fn_banco_dice_nomina(descripción, memo)`, para el débito y el depósito de la Bandeja y para la nómina (c15): «GUSTO», no «AUGUSTO»; y un Zelle nunca es de nómina, diga lo que diga su nota. El patrón de fábrica gana ZENPAYROLL, con su rastro en `banco_historial`; **si el patrón de la nómina se ajustó alguna vez, no se toca y sale una fila más (8 en vez de 7)**, `c6 · el descriptor de la nómina`, en `true`, que lo dice. El c15 del 14-nov pide este c6: va DESPUÉS de sus dos partes. Lo que hace el pegado sobre lo que ya había: `./c6-gusto.sh <bd>`. **(28-nov, C-F23: el saldo escrito con un espacio o con coma decimal; marca 2026112801.)** El «Saldo final del statement» de Conciliar (y lo que se escribe en la apertura, los préstamos, los prepagados, el journal de la nómina y los lotes a mano o en CSV) con un espacio dentro del número («6 50», «25 000.00») o con coma decimal («6,50») ya no se lee: sale **MX005** con lo que se escribió y qué escribir («… escríbelo sin espacios, como 25000.00 o 25,000.00.», «… escríbelo con punto: 6.50.»); antes «25 000.00» se leía 25000.00 sin avisar. «25,000.00», «$54,172.37», «-1234.5», los espacios de los extremos y el «$» delante o detrás, como siempre. Las mismas 7 filas. Encima del c6 del 14-nov basta el arreglo `docs/conta/arreglos/2026-11-28-saldo-texto.sql` (la función, la marca y el sello de las huellas del banco; deja la base igual que este archivo entero): **9 filas, todas «ok: …»**; si algo no está como espera, para con MX000 sin tocar nada. Después de cualquiera de los dos, toca **«Casar otra vez»** en la Bandeja (la marca nueva rehace lo pendiente). **(3-dic, C-F25: la tasa de un préstamo; marca 2026120301.)** La tasa con un espacio dentro («6 9», «1 5») ya no se lee: sale **MX005** y dice que se escriba sin espacios, como 6.99 (antes «6 9» se guardaba 69 % sin avisar). Ese aviso sale solo si, sin el espacio, queda un número; «6.99% APR» o «seis por ciento» dicen lo de siempre (una tasa va de 0 a 99, como 6.99). Un «%» entre las cifras («6%9»), tampoco. «6.99», «6,99», «6.99 %» y «% 6.99», como siempre. De paso, en un saldo, lo que ni siquiera es un número («(1,234.56)», «USD 25.00») dice «… no es un monto.»: se rechaza lo mismo que antes. Las mismas 7 filas. Encima del c6 del 28-nov basta el arreglo `docs/conta/arreglos/2026-12-03-tasa.sql` (las dos funciones, la marca y el sello de las huellas del banco; deja la base igual que este archivo entero): **12 filas, todas «ok: …»**; si algo no está como espera, para con MX000 sin tocar nada (sobre el c6 del 14-nov dice que antes va el del 28-nov). Después, **«Casar otra vez»** en la Bandeja, una vez: si aún no lo tocaste tras el del 28-nov, ese único toque vale para los dos. **(9-dic, C-F28 partes 1 y 3: el freno del prestamista también al registrar a mano; marca 2026120901.)** `fn_banco_clasificar`, la puerta por la que entra todo lo que se registra a mano («Otra cosa… → Un gasto o un costo» y los botones del banco de la tarjeta de antes) y por la que pasan los pagos a la cuadrilla (el «Así es», «¿de quién es este cheque?» y los que entran solos), pregunta antes a `fn_bandeja_freno_c8` de c17, por su nombre y solo si existe: si contesta, **MX008** con su texto y no se registra nada, con un motivo escrito o sin él. No pregunta cuando quien llama es `fn_bandeja_hacer`, la tarjeta de la Bandeja nueva, que es donde lo de un prestamista se contesta. Lo que no es de un prestamista se registra como antes. Encima del c6 del 3-dic (marca 2026120301), con la c17 del 5-dic ya pegada, basta el arreglo `docs/conta/arreglos/2026-12-09-freno-banco.sql`: **7 filas «ok: …»**; si algo no está como espera, para con MX000 sin tocar nada y dice qué pegar antes; pegado otra vez dice «ya tenía». Después, **«Casar otra vez»** en la Bandeja, una vez. |
+| 5 | `docs/conta/c6-banco.sql` (≈ 1,4 MB). **Si el editor no lo deja pegar entero, sus tres partes** (desde el 14-dic, C-F21; antes eran dos), cada una en su pestaña y con su Run, en orden: `docs/conta/c6-banco-parte1.sql`, después `docs/conta/c6-banco-parte2.sql` y después `docs/conta/c6-banco-parte3.sql` (abajo, «Si el editor no acepta un archivo tan grande») | **Con las tres partes**: la parte 1 enseña **una fila**, `c6 · parte 1 de 3`, en `true` («Pegada la parte 1 de 3 de c6-banco.sql (marca 2026121406). Ahora pega c6-banco-parte2.sql…»); la parte 2, otra, `c6 · parte 2 de 3`, en `true` («… Ahora pega c6-banco-parte3.sql…»); y la parte 3, las 7 filas de abajo: lo mismo que el archivo entero. Una parte sin las de antes de esta misma versión para con **MX000** y no toca nada («c6-banco (parte 3 de 3) NO se aplicó, no se tocó nada: antes va la parte 2 de esta misma versión…»): pega las que faltan, en orden. Hasta pegar la 3 el banco queda a medias (su control lo dice en rojo): no uses la app del banco hasta entonces. Cada parte se puede pegar otra vez, como el archivo entero. **Entero, o con la parte 3: 7 filas, todas en `true`**: cuatro `c6 · …` —`tablas` («14 tablas, con la RLS encendida y solo su policy de lectura del dueño»: desde la ronda 4b, también `banco_cuentas_personales`, las cuentas personales de Edgar dadas de alta), `vistas` («8 vistas, todas security_invoker, solo SELECT para authenticated»), `funciones de la app` («21 funciones que llama conta.js y fn_banco_papel_nomina, la que lee la vista de los papeles, y fn_banco_dice_nomina, la que comparten el banco y la nómina (anon ninguna); el resto, sin grant a la API») y `en el reparto de c2`— y tres del control del banco a hoy: `banco · v_banco_saldos` («N filas»: una por banco y tarjeta), `banco · cuadre: protecciones del banco` y `banco · cuadre: c2, c3 y c4 al día` (las dos, «bien»). Una en `false` = parar y avisar. Si sale **MX000** («c6-banco NO se aplicó, no se tocó nada…»; con las dos partes lo dice la parte 1): falta c2, c3 o c4, o alguno es de antes de esta entrega (c2 o c4 con su marca por debajo de 2026100201, c3 por debajo de 2026092601), y dice cuál volver a pegar; o las huellas del libro no son las del último pegado (el control `triggers` de c2 en rojo); o `es_dueno()` cambió desde que se pegó c2 (el candado que dice quién ve los libros y el banco: el control `permisos` en rojo): se mira eso antes, y si el cambio es bueno se vuelve a pegar c2 y después c6. Si sale **55P03** («lock timeout»): la pantalla del banco estaba leyendo; no se pegó nada: ciérrala y vuelve a pegarlo (con las dos partes, la que paró: si fue la 2, la 1 ya está y basta la 2). **(13-nov, Fase 11b: la costura con la nómina de c15.)** El papel de los asientos de la nómina (sin el código del teléfono, un texto sin cifras), los textos del débito de Gusto («se casa desde Contabilidad → Nómina → Cargos de Gusto») y la devolución de Gusto con el motivo «nomina». Después de pegarlo, toca **«Casar»** en la Bandeja: hasta entonces cada pendiente dice «Esta propuesta es de antes del último pegado del banco…» y no enseña sus botones (pasa en cada pegado con marca nueva). Se pega igual antes o después de c15. Lo que la suite no puede probar: `./c6-nomina.sh <bd>`. **(14-nov, Fase 11c: «GUSTO» como palabra entera; marca 2026111401.)** Un solo sitio dice si un movimiento nombra la nómina, `fn_banco_dice_nomina(descripción, memo)`, para el débito y el depósito de la Bandeja y para la nómina (c15): «GUSTO», no «AUGUSTO»; y un Zelle nunca es de nómina, diga lo que diga su nota. El patrón de fábrica gana ZENPAYROLL, con su rastro en `banco_historial`; **si el patrón de la nómina se ajustó alguna vez, no se toca y sale una fila más (8 en vez de 7)**, `c6 · el descriptor de la nómina`, en `true`, que lo dice. El c15 del 14-nov pide este c6: va DESPUÉS de sus dos partes. Lo que hace el pegado sobre lo que ya había: `./c6-gusto.sh <bd>`. **(28-nov, C-F23: el saldo escrito con un espacio o con coma decimal; marca 2026112801.)** El «Saldo final del statement» de Conciliar (y lo que se escribe en la apertura, los préstamos, los prepagados, el journal de la nómina y los lotes a mano o en CSV) con un espacio dentro del número («6 50», «25 000.00») o con coma decimal («6,50») ya no se lee: sale **MX005** con lo que se escribió y qué escribir («… escríbelo sin espacios, como 25000.00 o 25,000.00.», «… escríbelo con punto: 6.50.»); antes «25 000.00» se leía 25000.00 sin avisar. «25,000.00», «$54,172.37», «-1234.5», los espacios de los extremos y el «$» delante o detrás, como siempre. Las mismas 7 filas. Encima del c6 del 14-nov basta el arreglo `docs/conta/arreglos/2026-11-28-saldo-texto.sql` (la función, la marca y el sello de las huellas del banco; deja la base igual que este archivo entero): **9 filas, todas «ok: …»**; si algo no está como espera, para con MX000 sin tocar nada. Después de cualquiera de los dos, toca **«Casar otra vez»** en la Bandeja (la marca nueva rehace lo pendiente). **(3-dic, C-F25: la tasa de un préstamo; marca 2026120301.)** La tasa con un espacio dentro («6 9», «1 5») ya no se lee: sale **MX005** y dice que se escriba sin espacios, como 6.99 (antes «6 9» se guardaba 69 % sin avisar). Ese aviso sale solo si, sin el espacio, queda un número; «6.99% APR» o «seis por ciento» dicen lo de siempre (una tasa va de 0 a 99, como 6.99). Un «%» entre las cifras («6%9»), tampoco. «6.99», «6,99», «6.99 %» y «% 6.99», como siempre. De paso, en un saldo, lo que ni siquiera es un número («(1,234.56)», «USD 25.00») dice «… no es un monto.»: se rechaza lo mismo que antes. Las mismas 7 filas. Encima del c6 del 28-nov basta el arreglo `docs/conta/arreglos/2026-12-03-tasa.sql` (las dos funciones, la marca y el sello de las huellas del banco; deja la base igual que este archivo entero): **12 filas, todas «ok: …»**; si algo no está como espera, para con MX000 sin tocar nada (sobre el c6 del 14-nov dice que antes va el del 28-nov). Después, **«Casar otra vez»** en la Bandeja, una vez: si aún no lo tocaste tras el del 28-nov, ese único toque vale para los dos. **(9-dic, C-F28 partes 1 y 3: el freno del prestamista también al registrar a mano; marca 2026120901.)** `fn_banco_clasificar`, la puerta por la que entra todo lo que se registra a mano («Otra cosa… → Un gasto o un costo» y los botones del banco de la tarjeta de antes) y por la que pasan los pagos a la cuadrilla (el «Así es», «¿de quién es este cheque?» y los que entran solos), pregunta antes a `fn_bandeja_freno_c8` de c17, por su nombre y solo si existe: si contesta, **MX008** con su texto y no se registra nada, con un motivo escrito o sin él. No pregunta cuando quien llama es `fn_bandeja_hacer`, la tarjeta de la Bandeja nueva, que es donde lo de un prestamista se contesta. Lo que no es de un prestamista se registra como antes. Encima del c6 del 3-dic (marca 2026120301), con la c17 del 5-dic ya pegada, basta el arreglo `docs/conta/arreglos/2026-12-09-freno-banco.sql`: **7 filas «ok: …»**; si algo no está como espera, para con MX000 sin tocar nada y dice qué pegar antes; pegado otra vez dice «ya tenía». Después, **«Casar otra vez»** en la Bandeja, una vez. **(14-dic, C-F35: el mismo cargo por Plaid y por el estado de cuenta, con otro texto; marca 2026121403.)** Al entrar, el cargo que llega por un camino queda marcado «posible duplicado» de SU gemelo del otro (Plaid contra el archivo o un CSV, el mismo monto a 3 días o menos, diga lo que diga cada uno): entre varios, el que comparte palabras con su texto, después el que no tiene gemelo y después el más cercano (antes, con dos cargos del mismo monto y los mismos días, los dos de Plaid quedaban marcados del mismo, y al decir «no es el mismo» en el que no era, el otro cargo quedaba dos veces). Si el único parecido ya tiene un gemelo —propuesto y sin contestar, tomado por otro cargo de la MISMA carga (Plaid manda todo lo nuevo de una cuenta junto), o, si lo que llega es el estado de cuenta, uno que ya dijiste que es el mismo (otra descarga puede traerlo otra vez con otra fecha u otro texto)—, se marca de él igual: una pregunta más, nunca un cargo doble callado. Lo que Plaid quitó (en una carga de antes o en la misma) no es gemelo de nadie ni ocupa al suyo: si Plaid quita un cargo ya contestado «es el mismo» y lo manda otra vez con otro número, el nuevo queda marcado del mismo cargo del banco y se pregunta otra vez; y «es el mismo» que uno que Plaid quitó no se deja decir (el cargo se quedaría fuera: dice que el que vale es el que se tiene delante). Dos cargos del mismo monto de un mismo CSV, en dos cargas, ya no se marcan: la carga lo avisa. Lo de antes del corte entra ignorado, como siempre, y si el otro camino ya trae uno del mismo monto a 3 días o menos después del corte, la carga lo avisa. Nada se ignora ni se borra solo: lo marcado espera tu «¿es el mismo?» y no se registra por ningún camino. Lo que ya entró no se vuelve a marcar; el banco de antes no marcaba el segundo cargo del mismo monto de una misma carga ni lo de antes del corte, así que puede haber pares que cuentan dos veces: la consulta `docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql` (solo lee) los enseña, y hay que revisar uno por uno los «marcado de OTRO», «SIN LIGAR» y «antes del corte». Las mismas 7 filas. Encima del c6 del 9-dic (marca 2026120901) basta el arreglo `docs/conta/arreglos/2026-12-14-duplicados-csv-plaid.sql` (la función de la importación, la de «es el mismo», la marca y el sello): **8 filas «ok: …»**; si algo no está como espera, se para con un error sin tocar nada y dice qué pegar antes (sobre el c6 del 3-dic, antes va el del 9-dic; sobre un borrador —2026121401, 2026121402 o el primero de la 2026121403—, la c6-banco.sql entera); pegado otra vez dice «ya tenía». Después, **«Casar otra vez»** en la Bandeja, una vez. **(14-dic, C-F33: quién paga por un cliente; marca 2026121404.)** Un cobro que llega con el nombre de OTRA empresa (la del cliente, o quien paga por él) se puede ligar a su cliente: en la tarjeta de un depósito que cuadra justo con UNA sola factura abierta de un cliente al que el banco no nombra sale «¿«X» paga por <cliente>?» con «Sí, paga por <cliente>»; dicho, se guarda en la tabla nueva `banco_pagadores` (el nombre como lo escribe el banco y la obra; con ella, las demás de su mismo cliente) y, desde entonces, en lo que mande ese pagador lo de ese cliente POR EL MONTO EXACTO (su factura entera, o su cobro anotado) va primero y la tarjeta lo dice («Me dijiste que «X» paga por Y…»; «No, «X» ya no paga por Y» lo quita, con su porqué). Es una PROPUESTA: nada se registra solo por esto, y una parte de una factura no se mueve. La tabla, como las demás del banco: solo el dueño la lee y la escribe (por sus dos funciones, que no son SECURITY DEFINER; su policy de añadir y la de cambiar), nunca se borra, y el control la vigila. Las filas: `tablas` dice «15 tablas, … (banco_pagadores, además, las de añadir y cambiar del dueño)» y `funciones de la app`, «23 funciones que llama conta.js (con las dos de quién paga por un cliente) …»; las mismas 7. Encima del c6 del 14-dic de C-F35 (marca 2026121403) basta el arreglo `docs/conta/arreglos/2026-12-14-pagador-cliente.sql`: **6 filas «ok: …»** (unos 2 s en el banco); si algo no está como espera, se para con un error sin tocar nada y dice qué pegar antes (sobre el c6 del 9-dic, antes va el de C-F35; sobre el del 3-dic, el del freno y el de C-F35); pegado otra vez dice «ya tenía». Después, publicar la app nueva (js/conta.js y css/conta.css) y **«Casar otra vez»** en la Bandeja, una vez. **(14-dic, C-D11: la tarjeta que corta a mitad de mes; marca 2026121405.)** El cierre pide cada cuenta conciliada al último día del mes, y una tarjeta corta su statement el 21 o el 22. En Conciliar, «¿Corta a mitad de mes? Saldo del corte + lo que pasó después»: el saldo al último día es el del statement del corte (elegido de los estados de cuenta con saldo, o escrito) más lo que el banco ya trajo después; se ve la lista y la suma antes de usarlo, y solo verlo no guarda nada. «Usar …» deja la conciliación del fin de mes con ese saldo, su porqué y su documento escritos, PROVISIONAL (la columna nueva `conciliaciones.desde_corte`), y se confirma como cualquier otra; el statement siguiente dice después si la confirma. No se calcula con lo importado sin llegar al fin de mes, con un cargo de esas fechas que puede estar dos veces sin contestar, o con un saldo del corte que no es el del estado de cuenta del banco de ese día; si llega después un cargo de esas fechas, la conciliación pide calcularlo otra vez. Ninguna función nueva para la API: «Cuadrar» es la misma (`fn_conciliar`, que recibe `{"desde_corte": …}` en vez del saldo). **No decide si un mes se cierra con una conciliación provisional**: el cierre la cuenta como cualquier otra confirmada al último día. Las mismas 7 filas. Encima del c6 del 14-dic de C-F33 (marca 2026121404) basta el arreglo `docs/conta/arreglos/2026-12-14-tarjeta-corte.sql`: **6 filas «ok: …»** (unos 2 s en el banco; prueba con una tarjeta de prueba que se deshace); si algo no está como espera, se para con un error sin tocar nada y dice qué pegar antes (sobre el c6 de C-F35, antes va el de C-F33; sobre el del 9-dic, el de C-F35 y el de C-F33); pegado otra vez dice «ya tenía». Después, publicar la app nueva (js/conta.js y css/conta.css). **(14-dic, C-F36: el pago en línea de QuickBooks; marca 2026121406.)** Cada depósito «REAL TIME TRANSFER RECD FROM … FROM: Intuit Payments Inc. …» es lo que un cliente pagó en línea una factura de QuickBooks, entero (la comisión de QuickBooks llega aparte, «… CO ENTRY DESCR:TRAN FEE …»): en su tarjeta, la factura que QuickBooks marcó pagada por ese monto exacto (entre 10 días antes y 1 después) va primero y el texto lo dice («Pago en línea de QuickBooks: … QuickBooks marcó pagada la factura #… el … de …»); varias del mismo monto, todas primero; ninguna sola, dos o tres que juntas lo suman; si ya anotaste ese cobro, sigue primero (el mismo dinero nunca dos veces). La comisión de QuickBooks sale con un botón a 6130 y la suscripción de QuickBooks («INTUIT *QUICKBOOKS …») a 6500. Nada entra solo por esto. Ninguna función nueva para la API. Las mismas 7 filas. Encima del c6 del 14-dic de C-D11 (marca 2026121405) basta el arreglo `docs/conta/arreglos/2026-12-14-pago-en-linea.sql`: **6 filas «ok: …»** (unos 2 s en el banco; prueba con un depósito, una comisión y una suscripción que no se guardan); si algo no está como espera, se para con un error sin tocar nada y dice qué pegar antes (sobre el c6 de C-F33, antes va el de C-D11; sobre el de C-F35, el de C-F33 y el de C-D11; sobre el del 9-dic, los tres); pegado otra vez dice «ya tenía». Después, **«Casar otra vez»** en la Bandeja, una vez. No hay que publicar nada de la app. |
 | 6 | Una línea: `select fn_puentes_correr();` | Un solo valor (jsonb) con `"desde": "2026-10-01"`, cuántos papeles quedaron en cada estado (`contabilizado`, `pendiente`, `espera`, `no_aplica`…) y **`"errores": 0`**. |
 | 7 | Una línea: `select * from fn_puentes_verificar();` | Los **13 controles** de los puentes, **todos en `true`** (ahora también `sin_evaluar`). `bandeja` dice cuántos papeles esperan a Edgar; solo se pone en rojo si el libro rechazó alguno. |
 | 8 | `docs/conta/c2-pruebas.sql` | La tabla `_pruebas`: **83 filas**, todas con `ok = true` (también quedan en `pruebas.c2_resultado`). (La **83**, de la ronda 4 de c6, mide con una función de prueba de unos 4 MB que el control «permisos» ya no relee lo que c4 y c6 sellaron: unos segundos más; sin c6 sale «omitida».) (Con la apertura de verdad ya en el libro, la **61** sale «omitida»; y en cuanto se **cierre el período de la apertura** (`2026-09-APERTURA`, antes que octubre), también la **37** y la **48**, que prueban lo de la apertura abierta. No es un fallo.) |
 | 9 | `docs/conta/c3-pruebas.sql` | La tabla `_pruebas`: **147 filas** (la **146** y la **147**, las de C-F7 del 9-dic, el pago clasificado a mano a quien cobra por horas: la 146, devengar no devenga y dice el pago y las dos salidas, con «No es de la cuadrilla» devenga esas horas y con «Así es» las aparta; la 147, con el mes ya devengado el control lo dice en rojo y el mes no se cierra, con el devengo deshecho ya no manda a devengar, y la fila del cierre lo cuenta. Piden la marca 2026120901: con el c3 de antes las dos fallan; salen «omitida» sin c10 o sin c6, o si la base no deja montar el Zelle de prueba. La **134** se puso al día: del pago el corte mira el signo, no la cifra. C-F20, del mismo día: quien corre la suite sobre una base con fechas fijas —`c6-en-uso.sh`— dice antes, en la misma sesión, en qué día está esa base, `set mx3.fecha_ref = '2026-11-06';`, y el mes del devengo se elige con el tope de ese día; en el SQL Editor, sin eso, como siempre. De la **140** a la **145**, las de C-F26 del 3-dic, la factura que no dice su retención: la 140, a un contratista sin pacto, entra con 0, en su fecha, y su asiento lo dice; la 141, con la retención pactada en el estimado de la obra, espera y el mensaje dice el % y el monto; la 142, la retención dicha (500 y 0) manda, como antes; la 143, la que no es a un contratista (a_contratista en false y nulo); la 144, el reintento: la que esperaba entra y no se mueve ni la que ya estaba en el libro con la retención nula, ni la de antes del corte, ni la que tiene pacto; la 145, con tres estimados con pactos distintos —uno convertido, uno más viejo en borrador y uno más nuevo en borrador—, el mensaje cita el convertido, y si c11 está y la obra no tiene su retención fijada en Facturar, es el mismo que elige `fn_emision_retencion_de` (su `obtenido` termina en «c11=el_mismo»). Piden la marca 2026120301: con un c3 anterior fallan todas salvo la 142. La 140, la 141, la 143, la 144 y la 145 salen «omitida» si la obra de las pruebas ya tiene retención pactada de verdad. La **56** se puso al día: su obra lleva un estimado de prueba al 10 %; de la **137** a la **139**, las de la segunda vuelta del 14-nov: el devengo que el puente deshizo y vuelve a tener horas —aprobadas después, la nómina anulada, el journal que no decía qué pagó—, el control, la fila del cierre, el cierre y lo que no salta, también un mes ya cerrado; la 138 sale «omitida» sin c15 o con un c15 de antes del 13-nov, y las tres también si la app tiene algo tomado o pasan del tope de fecha; de la **127** a la **136**, las de la Fase 11c del 14-nov: el corte de los jornales —el devengo no lleva las horas que un jornal pagó dentro del mes, se pone al día solo y vuelve si se había quedado sin horas—; de la **121** a la **126**, las de la Fase 11b del 13-nov: el devengo de un mes con nómina; de la 121 a la 125, de la 127 a la 133, la 135 y la 136 pueden salir «omitida … pasa del tope de fecha», como las del devengo de antes; la 136, también si ese mes ya tiene horas de verdad por devengar) (también en `pruebas.c3_resultado`), todas con `ok = true` salvo la **45**, que en producción sale «omitida» (Supabase no deja borrar de Storage por SQL; se prueba en el banco). Con la apertura de verdad ya en el libro, la **115** y la **117** (las que postean una apertura de prueba) también salen «omitida»: no es un fallo. Si no hay ningún perfil activo que no sea el dueño, las pruebas «del equipo» salen con `ok` vacío (`null`) y `obtenido` = «omitida…»: no es un fallo. Las seis del devengo (**28, 57, 67, 74, 77 y 99**) devengan en el primer mes abierto **sin journal de nómina**: con la nómina de octubre a diciembre ya en el libro (paso 3 de «Después de c6») corren en el primero que no lo tenga; si todos los meses abiertos ya lo tienen, salen «omitida» y lo dicen (con journal, el devengo estándar se niega: MX008, la regla de c3); y también si ese mes pasa del tope de fecha de c2 (con la nómina semanal, el mes en curso con su primer journal y el anterior todavía abierto: el mes del devengo sería el de después, y no se puede postear todavía), con la **120** diciendo el tope. No es un fallo. |
 | 10 | `docs/conta/c4-pruebas.sql` | La tabla `_pruebas`: **116 filas** (9-dic: la **114**, de C-F27, un monto con un espacio dentro no se lee, por la balanza de QuickBooks, la de apertura y `fn_diferencia_anotar`, y pide la marca 2026120901; la **115** y la **116**, de C-P23, el trimestre en el estado de resultados y en el balance con su control, y `pct_ingresos`, el porcentaje de cada renglón sobre los ingresos: piden la marca 2026120902, y la 1 y la 2 cuentan 29 vistas. Con un c4 anterior salen en rojo. La 115 y la 116 fingen «hoy» dentro de su subtransacción y no dependen del día; la 116 va en el primer trimestre abierto sin nada en resultados: en producción, enero de 2027), todas con `ok = true` (la **112** y la **113** son las de la ronda 4 de c6: el tope por reloj del control y lo que c6 selló; corren sin el tope por reloj, `c4.control_tope = 0` al empezar, y se devuelve al final). **Córrelas recién pegado c4 y ANTES de postear la apertura de verdad**: con ella ya en el libro, las **29 a 36, 50, 51, 53, 56, 61, 62, 69, 73, 76, 81, 84, 86, 91, 93, 94, 98, 102, 105 y 107** (las que postean una apertura de prueba) salen «omitida», y no es un fallo. Sin nadie del equipo activo, la **2** y la **38** salen «omitida»; la 38, 55, 56, 57, 58, 64, 77, 79, 80, 82, 89, 101, 103, 109, 111 y 113 también si la app estaba usando justo lo que tocan (esperan 2 s y se saltan), y la **113** sin c6. La **109** (el privilegio MAINTAIN) es de Postgres 17: en producción corre; en el banco con 16 sale «omitida». La **88** en rojo = el JIT sigue encendido para la app (ver el paso 4). Mientras corre, el editor puede enseñar unos **WARNING** y **NOTICE** que emiten las propias pruebas (la 56, 62, 91, 102, 104…: «Esta carga desplaza a la vigente…», «… está en la apertura ya posteada…», «¿es el Profit and Loss by Customer?»): son los avisos de c4 por diseño, provocados a propósito por sus escenarios; no son fallos. La **45** finge «hoy» a mitad de mes (el reloj fingido solo va hacia adelante): corre en el primer mes abierto cuyo día 15 no ha pasado, y sale «omitida» solo si no hay ninguno (antes salía «omitida» del día 16 hasta cerrar el primer mes abierto). Con el banco de c6 ya en uso (asientos del banco en el mes, la caja chica fondeada con un retiro, la nómina de octubre, un ticket de la segunda obra con la apertura todavía sin postear) siguen en verde: la **17** cuenta la caja chica en el efectivo final, la **26** y la **53** miran solo lo de su escenario y la **39** le da fondos al banco antes de medir. Tardan entre 50 s y 80 s en el banco (27-sep; el 25-sep, 40 s; el 3-oct, con las 113, 35 s en 16 y 38 s en 17.6: la máquina del banco varía); **en producción (instancia chica) 5 min 47 s, y el SQL Editor se cansa antes y enseña un error de red: la corrida sigue en el servidor hasta el final** (el 5-oct; el 15-oct, en cambio, al cansarse el editor Postgres anotó «connection to client lost» y la corrida se deshizo entera: no cambies de pestaña ni cierres la ventana mientras corre, y si `corrida` sigue con la fecha vieja, fue eso: córrela otra vez). Espera unos 6 minutos y lee el resultado con `select * from pruebas.c4_resultado order by n;` (la misma tabla, con la hora de la corrida). |
-| 11 | `docs/conta/c6-pruebas.sql` | La tabla `_pruebas`: **173 filas** (la **173**, la de C-F28 del 9-dic: el candado del prestamista en `fn_banco_clasificar` —con una `fn_bandeja_freno_c8` de mentira, que frena lo que lleva «ZZFRENO» y se deshace con la prueba: vale con c17 pegada y sin ella; MX008 sin registrar nada, con motivo o sin él, desde el editor o por la API; y el pase de `fn_bandeja_hacer`, que no se finge con una función de `pg_temp`—; pide la marca 2026120901: con el c6 anterior falla, la cuota entra; la **171** y la **172**, las de C-F25 del 3-dic: la tasa de un préstamo —la tabla de lo que se lee y lo que no, con «6 9», «6%9», «6.99% APR» y compañía, y un préstamo que se da de alta y se cambia— y los mensajes de `fn_banco_saldo_texto` para lo que no es un número, solos y por Conciliar; todo el archivo pide la marca 2026120301, y con un c6 anterior para y lo dice; la **170**, la de C-F23 del 28-nov: un saldo o un monto escrito con un espacio dentro —«6 50», «25 000.00»— o con coma decimal —«6,50»— no se lee y dice cómo escribirlo; la tabla de lo que se lee y lo que no, y Conciliar, un lote a mano y uno en CSV —releído por `fn_banco_verificar`—, un préstamo, una póliza y el journal de la nómina; la **168** y la **169**, las de la Fase 11c del 14-nov: «GUSTO» como palabra entera en el débito y en el depósito —las descripciones que sí son de nómina y las que no, por la Bandeja y por `fn_banco_dice_nomina`; un Zelle nunca es de nómina; la guarda del patrón, el patrón ajustado que manda y el rastro del de fábrica—; piden la marca 2026111401: con un c6 anterior el archivo para y lo dice; de la **164** a la **167**, las de la Fase 11b del 13-nov: el papel de los asientos de la nómina por `v_papel_fases` y `fn_banco_papel_nomina`, sin el código del teléfono un texto sin cifras, los textos del débito de nómina y la devolución de Gusto; la **162** y la **163**, de la ronda 5 del 9-oct: los préstamos de cuota semanal —52 cuotas al año, el interés por semana, la porción corriente de un año de cuotas, la regla de los días por período— y lo que encontró su verificación —varias cuotas registradas antes que el banco a 7 días, el recargo del banco con una cuota posterior y `fn_prestamo_cuota_anular`, el extra chico como recargo, el pago que no cubre el interés, la frecuencia como se escribe—; las dos salen «omitida» sin las cuentas 2540 y 2550 del c1 del 9-oct; la 101 a la 134 son las de la ronda 4: de la 101 a la 117, el casado y la bandeja; de la 118 a la 128, la entrada —el importador y los lotes— y la seguridad; de la 129 a la 133, la apertura y el primer mes; la 134, el tiempo en producción; de la 135 a la 142, las de la ronda 4b: el dinero al patrimonio del accionista y tu cuenta personal, la reserva y la tarjeta nuevas antes de su primer estado de cuenta, la conciliación del mes sin la de apertura y el anticipo de una obra; de la 143 a la 153, las de la ronda 4c: quién es el otro lado de una transferencia —R3 y lo que se junta a mano, «Desde …» con tu cuenta personal dada de alta, el depósito que nombra una cuenta de la empresa, la transferencia que nombra a alguien sin número, la línea de crédito dada de alta por su número, el orden de los botones, el pase a tu cuenta personal con tu aportación ya clasificada, la baja de la personal—, «TO CHK ...7781», que no es un cheque, y la marca de la versión en la firma de cada propuesta; de la 154 a la 161, las de la ronda 4d: **EL CONTROL** —la 154: lo casado cuyo banco y cuyo libro se contradicen sin su motivo escrito sale en rojo en `fn_banco_control` y en `fn_banco_verificar`, su conciliación no se confirma, y lo coherente no sale—, R1 con un asiento escrito a mano, el cobro que c3 registra con su movimiento, lo que EL CRITERIO no leía —los 4 últimos de tu tarjeta personal, la tarjeta de otro emisor, el cheque, un nombre de QuickBooks que es solo cifras (como «1007», la Gold; la prueba usa «1066»: desde la apertura real, ····1007 sí es la Gold, por el paréntesis del nombre de QuickBooks)—, el duplicado que trae el número, la partida de la apertura con lo que llega de tu cuenta personal, la línea de crédito dada de alta después y los botones de antes), todas con `ok = true` (también quedan en `pruebas.c6_resultado`, con la hora de la corrida). Usa cuentas de prueba propias (el banco 1098, la reserva 1097 y dos tarjetas ····9996 y ····9995) que se deshacen con cada prueba: ni tus movimientos ni tu apertura se cruzan con ellas, y con el banco ya en uso (lo casado y lo clasificado de verdad, la caja chica fondeada desde el banco, la póliza de QuickBooks con su `saldo_corte`) sigue en verde: cada prueba mide lo que hace su escenario. Si de verdad diste de alta uno de los números que usan las pruebas (tu cuenta personal ····7781, el número de la reserva ····1097 con su lote vacío, o ····1098, ····8896, ····5555), cada prueba lo aparta dentro de ella y vuelve como estaba al deshacerse (ronda 4c; antes salían 38 en rojo, MX004); solo un estado de cuenta de verdad de una cuenta de la empresa que termine como una de prueba las pondría en rojo (MX004: avisa). Pueden salir «omitida» (y no es un fallo): la **10** sin dos días del mes sin visitas en el calendario (o sin `eventos` o sin una segunda obra), y la **96** sin tres días seguidos sin visitas; la **22**, la **46** y la **88** cuando octubre ya está cerrado (prueban la amortización del primer mes) **o cuando ya amortizaste un mes posterior con octubre abierto** (la marcha en paralelo: amortizar octubre entonces se niega, MX008, y es la regla), y la **64**, la **92** y la **99** también (prueban la primera semana y el primer mes después del corte); la **30**, la **63**, la **64**, la **92**, la **99**, la **107**, la **109**, la **110**, la **116**, la **120**, la **140**, la **144**, la **145**, la **146**, la **148** y de la **154** a la **161** si el período de la apertura está cerrado sin asiento de apertura; la **107**, la **109**, la **110**, la **116** y la **140** cuando el mes abierto más antiguo ya no es el primero después del corte (como la 99), y la **109** y la **140** también **en cuanto la apertura de verdad esté posteada** (prueban lo de antes de conciliarla, con una apertura de prueba que lleva el banco 1098); la **129** y la **130** (los Undeposited Funds y los préstamos contra la apertura: postean una apertura de prueba con `fn_apertura`) en cuanto la apertura de verdad esté posteada o con la apertura cerrada (la 130, también con préstamos de antes del corte ya registrados: el bloque 5 de la apertura, o uno con su saldo a mano); la **34** sin nadie del equipo activo; la **47**, la **88**, la **89**, la **95**, la **99**, la **101** y la **133** sin el mes siguiente abierto; la **72** y la **91** sin la tabla `horas`; la **36**, la **37**, la **47**, la **48**, la **67**, la **71**, la **72**, la **73**, la **91**, la **97**, la **118**, la **121**, la **126**, la **131** y la **133** si la app estaba usando lo que tocan (esperan 2 s y se saltan), y la **153** si alguien cambiaba a la vez la función de la marca del banco (cambia `fn_banco_version` un instante y se deshace). Y la **83**, la **84** y la **106** si un ticket DE VERDAD por exactamente 107.00 (el cargo de esas pruebas) espera en la bandeja de los puentes: se le propondría al cargo de prueba como «su ticket». Los comercios de las pruebas son inventados («C6 PRUEBAS FERRETERIA»; antes, THE HOME DEPOT): el 15-oct, en producción, un ticket de verdad de Home Depot por 114.47 esperando en esa bandeja (su tarjeta sin dar de alta) se le proponía a los cargos de prueba de 107.00 —a menos del 12 % y con el mismo nombre— y las tres salían en rojo; la regla del banco está bien, la prueba no medía lo suyo. La **61** (va la última) comprueba que nada quedó. **Del 1-dic al 9-dic la 131 salía en rojo por la fecha** (obtenía «sin_mes=f» y esperaba «sin_mes=t»: su tarjeta de prueba ····9996 no cubría el mes anterior al de hoy; no era un fallo del banco, y `c6-nomina.sh` y `c6-partes.sh` salían en rojo solo por ella). **Arreglada el 9-dic (C-F20)**: pone «hoy» justo en el día que dice (`pg_temp.c6_fingir_hoy_justo`: el siguiente al fin de su mes), se corra cuando se corra; lo que prueba no cambia (el 9-dic, las 173 en verde). Tardan unos 22 s en el banco (20,2 s en 16.13 y 22,2 s en 17.6 el 3-oct, con las 161 de la ronda 4d; con las 153 de la 4c, 19,4 s y 19,9 s; con las 142 de la 4b, 17 s y 18,5 s —con las 134, 19 s y 20 s; con las 128, 17 s y 18 s—; con el año de Edgar encima —`c6-volumen.sh` con 200 por mes y 2.500 movimientos—, 27 s en 17.6 con la 4b; con un año de banco encima —666 por mes y 9.990 movimientos—, 33,7 s en 16 y 36,8 s en 17.6 el 3-oct con la 4d —en otra corrida ese día, 36,0 s y 38,4 s— (la de la 4c, ese día en la misma máquina, 38,5 s en 17.6: lo que añaden las 8 nuevas, unos 2,5 s, lo devuelve la revisión con cuentas, que ya no pide los cuadres del control); con la 4c, 34,5 s y 37,5 s —con la 4b, 32 s y 35,5 s; ese día, sobre la misma base del año, la de la 4b tardaba de 36,4 a 38,1 s en 17.6 y la de la 4c de 38,7 a 41,2 s en copias hechas aparte: el banco de pruebas varía de una corrida a otra; lo que añade la 4c son sus 11 pruebas, unos 2 s—; el día de la 4b, la de la ronda 4 tardaba de 41 a 42 s en 17.6: el banco de pruebas iba más lento que cuando la midió la ronda 4 (38 s), y la 4b le quitó a c6 lo que más pesaba en cada «Casar» y en cada control; el 2-oct, con 117, 35 s; el 27-sep, con 100, 32 s y 38 s; en producción, calcula tres o cuatro minutos: c4-pruebas tarda allí diez veces lo del banco); si el SQL Editor se cansa, `select * from pruebas.c6_resultado order by n;`. |
+| 11 | `docs/conta/c6-pruebas.sql` | La tabla `_pruebas`: **206 filas** (de la **202** a la **206**, las de la ronda de arreglo de C-F36 del 14-dic, con la misma marca: la 202, el pago de QuickBooks nunca casa solo como la otra mitad de un pase entre cuentas propias —R3 ni R1, por XFER ni por CREDIT— y el pase de verdad casa con su depósito; la 203, un cobro anotado de otra factura y otro monto no le quita el primer lugar a la factura que QuickBooks marcó pagada, la tarjeta no dice que ya lo explica y registrarla pide su nota; la 204, el cobro anotado que solo cuadraría neto de comisión, al final; la 205, lo que se lee del banco —ni el préstamo ni la nómina de QuickBooks, solo «Intuit Payments Inc.»—, la que se cobró por QuickBooks primero, el día de Miami en los bordes y sin lotes netos de comisión; la 206, marcar pagada una factura lejos de todo pago de QuickBooks que espera no rehace nada—; con el borrador fallan las cinco; de la **196** a la **201**, las de C-F36 del 14-dic: el pago en línea de QuickBooks —la 196, la factura que QuickBooks marcó pagada por el monto del depósito va primero y el texto lo dice con su número y el día, sin la pregunta de quién paga, y por XFER sin los botones del accionista ni de las cuentas propias; nada se registra hasta pulsarla; la 197, varias del mismo monto y la ventana de 10 días antes a 1 después con sus bordes; la 198, la suma de dos o de tres, y ninguna (lo neto de comisión, al final); la 199, lo ya registrado nunca dos veces; la 200, la comisión «TRAN FEE» a 6130 y la suscripción a 6500, propuestas y nunca solas; la 201, QuickBooks la marca pagada después y el siguiente «Casar» lo rehace—; con el c6 de antes (2026121405) fallan las seis; de la **193** a la **195**, las de la quinta ronda de C-F35 del 14-dic: la corrección de Plaid ya registrada cuando Plaid quita su id —el reemplazo entra marcado de ella—, lo que la cuarta ronda dejó sin sujetar, y el aviso cuando Plaid quita el cargo que contaba y su gemelo del estado de cuenta ya está ignorado; la **191** y la **192**, las de la cuarta ronda de C-F35 del 14-dic: la corrección de Plaid («modified») es la misma transacción que su original —quitado su id se van las dos y el reemplazo queda marcado del cargo del estado de cuenta; dos ids de Plaid no se juntan—, y el aviso cuando Plaid quita un cargo ya dicho «es el mismo» con su reemplazo ya dentro; la **189** y la **190**, las de la tercera ronda de C-F35 del 14-dic: lo que Plaid quita y vuelve a mandar con otro id —el reemplazo de uno ya dicho «es el mismo» queda marcado del mismo cargo del estado de cuenta, en otra carga y en la misma; lo quitado no ocupa al suyo ni es gemelo de nadie; «es el mismo» que uno quitado no se deja decir—, las palabras de cuatro letras y el gemelo de antes del corte; ver «C-F35», abajo; de la **186** a la **188**, las de C-D11 del 14-dic: la tarjeta que corta a mitad de mes —la 186, «saldo del corte + lo que pasó después» con la tarjeta de prueba ····9996 (corta el 21 con 1,000.17; lo de después, dos compras y una devolución, llega en un archivo sin saldo): solo calcular no escribe nada, con lo escrito da lo mismo, usarlo deja la conciliación del fin de mes con ese saldo, su porqué y su documento, provisional, y se confirma; y el statement siguiente la confirma, no cuadra (con el saldo que él da) o trae un cargo de esas fechas («cambio»); la 187, un banco (suma igual), lo que no deja calcular —lo importado corto, un posible duplicado sin contestar, otro saldo que el del estado de cuenta del corte—, lo dicho «es el mismo» y lo que Plaid quitó no cuentan, lo ignorado sí, la vista cuenta lo mismo, y lo mal pedido es 22023; la 188, la provisional abierta: un cargo del tramo que llega después pide calcularla otra vez y no se confirma, calcularla otra vez la arregla, el mismo saldo a mano no quita nada y otro sí, un lote con otro saldo del fin de mes no pide motivo (lo tiene) y la ya confirmada no se calcula—; todo el archivo pide la marca 2026121405: con la 2026121404 fallan las tres; de la **181** a la **185**, las de C-F33 del 14-dic: quién paga por un cliente —la 181, la tabla y quién la toca: el dueño por su función, sin SECURITY DEFINER, y dicho dos veces no se repite; a mano nadie la escribe, la cambia ni la borra; el equipo no la ve ni la escribe, ni ejecuta sus funciones; anon, nada; y una policy o un permiso de más ponen en rojo el control; la 182, antes de decirlo nada junta al pagador con su cliente y, dicho, su factura por el monto exacto va primero (con otra del mismo monto de otro cliente), sin registrar nada, y otro pagador sigue como antes; la 183, la pregunta: sale con una sola factura exacta y un nombre que no es el del cliente, no sale si el banco ya lo nombra, en un depósito remoto, con una parte, ni con dos facturas del mismo monto; contestarla; y el nombre que se lee de cada descripción; la 184, lo que no es exacto no se mueve ni se registra, y el cobro anotado de su cliente va primero; la 185, quitarlo con su porqué (sin él, no), decirlo otra vez, y el siguiente «Casar» rehace los demás depósitos de ese pagador—; con montos de más de un millón, para que ninguna factura de verdad abierta se les cruce; todo el archivo pide la marca 2026121404: con la 2026121403 fallan las cinco; de la **174** a la **180**, las de C-F35 del 14-dic: el mismo cargo por Plaid y por el estado de cuenta con otro texto —la 174, un peaje y un seguro del mismo monto y día en un CSV, y los dos por Plaid: cada uno marcado de su gemelo; lo marcado no se registra, y dicho «es el mismo» el cargo entra una vez; la 175, los dos órdenes, el QFX y Plaid a 3 días sí y a 4 no, el de Plaid cuyo único parecido ya tiene un gemelo propuesto —marcado de él igual—, dos del mismo CSV —sin marca y con su aviso— y dos del mismo Plaid el mismo día y la cuota dos semanas después —sin marca—, y el QFX que trae otra vez con otro FITID lo que ya casó con Plaid —marcado—; la 176, cada pieza de la elección del gemelo por separado —las palabras antes que el orden en que entraron, que la distancia y que lo libre; lo libre antes que lo propuesto, por los dos lados; lo dicho «es el mismo» y lo que ya casó por su id, nunca—; la 177, el gemelo de verdad que llega por Plaid después de una compra de otra tienda del mismo monto, en los dos órdenes: marcado él también, y contestado lo de la otra tienda sigue esperando; nada se registra dos veces; la 178, otra descarga del estado de cuenta de un cargo ya dicho «es el mismo» —el CSV con otra fecha o con otro texto y el QFX con otro FITID: marcados de su gemelo de Plaid; lo libre antes que lo dicho, y lo dicho a la par de lo propuesto—; la 179, el gemelo de verdad en la MISMA carga —la tienda y el video juntos por Plaid o en un CSV, y el peaje de cada día: los dos marcados; lo libre sigue antes; lo seguro de la carga, nunca—; la 180, lo que Plaid quitó no es gemelo de nadie ni cuenta como propuesto, las palabras de 3 letras o sin letras no cuentan, y lo de antes del corte que el otro camino ya trae después se avisa—; todo el archivo pide la marca 2026121403: con el c6 de producción, 2026120901, fallan la 174, la 175, la 176, la 178, la 179 y la 180; con el borrador 2026121402 del mismo día, la 178, la 179 y la 180; la **173**, la de C-F28 del 9-dic: el candado del prestamista en `fn_banco_clasificar` —con una `fn_bandeja_freno_c8` de mentira, que frena lo que lleva «ZZFRENO» y se deshace con la prueba: vale con c17 pegada y sin ella; MX008 sin registrar nada, con motivo o sin él, desde el editor o por la API; y el pase de `fn_bandeja_hacer`, que no se finge con una función de `pg_temp`—; pide la marca 2026120901: con el c6 anterior falla, la cuota entra; la **171** y la **172**, las de C-F25 del 3-dic: la tasa de un préstamo —la tabla de lo que se lee y lo que no, con «6 9», «6%9», «6.99% APR» y compañía, y un préstamo que se da de alta y se cambia— y los mensajes de `fn_banco_saldo_texto` para lo que no es un número, solos y por Conciliar; todo el archivo pide la marca 2026120301, y con un c6 anterior para y lo dice; la **170**, la de C-F23 del 28-nov: un saldo o un monto escrito con un espacio dentro —«6 50», «25 000.00»— o con coma decimal —«6,50»— no se lee y dice cómo escribirlo; la tabla de lo que se lee y lo que no, y Conciliar, un lote a mano y uno en CSV —releído por `fn_banco_verificar`—, un préstamo, una póliza y el journal de la nómina; la **168** y la **169**, las de la Fase 11c del 14-nov: «GUSTO» como palabra entera en el débito y en el depósito —las descripciones que sí son de nómina y las que no, por la Bandeja y por `fn_banco_dice_nomina`; un Zelle nunca es de nómina; la guarda del patrón, el patrón ajustado que manda y el rastro del de fábrica—; piden la marca 2026111401: con un c6 anterior el archivo para y lo dice; de la **164** a la **167**, las de la Fase 11b del 13-nov: el papel de los asientos de la nómina por `v_papel_fases` y `fn_banco_papel_nomina`, sin el código del teléfono un texto sin cifras, los textos del débito de nómina y la devolución de Gusto; la **162** y la **163**, de la ronda 5 del 9-oct: los préstamos de cuota semanal —52 cuotas al año, el interés por semana, la porción corriente de un año de cuotas, la regla de los días por período— y lo que encontró su verificación —varias cuotas registradas antes que el banco a 7 días, el recargo del banco con una cuota posterior y `fn_prestamo_cuota_anular`, el extra chico como recargo, el pago que no cubre el interés, la frecuencia como se escribe—; las dos salen «omitida» sin las cuentas 2540 y 2550 del c1 del 9-oct; la 101 a la 134 son las de la ronda 4: de la 101 a la 117, el casado y la bandeja; de la 118 a la 128, la entrada —el importador y los lotes— y la seguridad; de la 129 a la 133, la apertura y el primer mes; la 134, el tiempo en producción; de la 135 a la 142, las de la ronda 4b: el dinero al patrimonio del accionista y tu cuenta personal, la reserva y la tarjeta nuevas antes de su primer estado de cuenta, la conciliación del mes sin la de apertura y el anticipo de una obra; de la 143 a la 153, las de la ronda 4c: quién es el otro lado de una transferencia —R3 y lo que se junta a mano, «Desde …» con tu cuenta personal dada de alta, el depósito que nombra una cuenta de la empresa, la transferencia que nombra a alguien sin número, la línea de crédito dada de alta por su número, el orden de los botones, el pase a tu cuenta personal con tu aportación ya clasificada, la baja de la personal—, «TO CHK ...7781», que no es un cheque, y la marca de la versión en la firma de cada propuesta; de la 154 a la 161, las de la ronda 4d: **EL CONTROL** —la 154: lo casado cuyo banco y cuyo libro se contradicen sin su motivo escrito sale en rojo en `fn_banco_control` y en `fn_banco_verificar`, su conciliación no se confirma, y lo coherente no sale—, R1 con un asiento escrito a mano, el cobro que c3 registra con su movimiento, lo que EL CRITERIO no leía —los 4 últimos de tu tarjeta personal, la tarjeta de otro emisor, el cheque, un nombre de QuickBooks que es solo cifras (como «1007», la Gold; la prueba usa «1066»: desde la apertura real, ····1007 sí es la Gold, por el paréntesis del nombre de QuickBooks)—, el duplicado que trae el número, la partida de la apertura con lo que llega de tu cuenta personal, la línea de crédito dada de alta después y los botones de antes), todas con `ok = true` (también quedan en `pruebas.c6_resultado`, con la hora de la corrida). Usa cuentas de prueba propias (el banco 1098, la reserva 1097 y dos tarjetas ····9996 y ····9995) que se deshacen con cada prueba: ni tus movimientos ni tu apertura se cruzan con ellas, y con el banco ya en uso (lo casado y lo clasificado de verdad, la caja chica fondeada desde el banco, la póliza de QuickBooks con su `saldo_corte`) sigue en verde: cada prueba mide lo que hace su escenario. Si de verdad diste de alta uno de los números que usan las pruebas (tu cuenta personal ····7781, el número de la reserva ····1097 con su lote vacío, o ····1098, ····8896, ····5555), cada prueba lo aparta dentro de ella y vuelve como estaba al deshacerse (ronda 4c; antes salían 38 en rojo, MX004); solo un estado de cuenta de verdad de una cuenta de la empresa que termine como una de prueba las pondría en rojo (MX004: avisa). Pueden salir «omitida» (y no es un fallo): la **10** sin dos días del mes sin visitas en el calendario (o sin `eventos` o sin una segunda obra), y la **96** sin tres días seguidos sin visitas; la **22**, la **46** y la **88** cuando octubre ya está cerrado (prueban la amortización del primer mes) **o cuando ya amortizaste un mes posterior con octubre abierto** (la marcha en paralelo: amortizar octubre entonces se niega, MX008, y es la regla), y la **64**, la **92** y la **99** también (prueban la primera semana y el primer mes después del corte); la **30**, la **63**, la **64**, la **92**, la **99**, la **107**, la **109**, la **110**, la **116**, la **120**, la **140**, la **144**, la **145**, la **146**, la **148** y de la **154** a la **161** si el período de la apertura está cerrado sin asiento de apertura; la **107**, la **109**, la **110**, la **116** y la **140** cuando el mes abierto más antiguo ya no es el primero después del corte (como la 99), y la **109** y la **140** también **en cuanto la apertura de verdad esté posteada** (prueban lo de antes de conciliarla, con una apertura de prueba que lleva el banco 1098); la **129** y la **130** (los Undeposited Funds y los préstamos contra la apertura: postean una apertura de prueba con `fn_apertura`) en cuanto la apertura de verdad esté posteada o con la apertura cerrada (la 130, también con préstamos de antes del corte ya registrados: el bloque 5 de la apertura, o uno con su saldo a mano); la **34** sin nadie del equipo activo; la **47**, la **88**, la **89**, la **95**, la **99**, la **101** y la **133** sin el mes siguiente abierto; la **72** y la **91** sin la tabla `horas`; la **36**, la **37**, la **47**, la **48**, la **67**, la **71**, la **72**, la **73**, la **91**, la **97**, la **118**, la **121**, la **126**, la **131** y la **133** si la app estaba usando lo que tocan (esperan 2 s y se saltan), y la **153** si alguien cambiaba a la vez la función de la marca del banco (cambia `fn_banco_version` un instante y se deshace). Y la **83**, la **84** y la **106** si un ticket DE VERDAD por exactamente 107.00 (el cargo de esas pruebas) espera en la bandeja de los puentes: se le propondría al cargo de prueba como «su ticket». Los comercios de las pruebas son inventados («C6 PRUEBAS FERRETERIA»; antes, THE HOME DEPOT): el 15-oct, en producción, un ticket de verdad de Home Depot por 114.47 esperando en esa bandeja (su tarjeta sin dar de alta) se le proponía a los cargos de prueba de 107.00 —a menos del 12 % y con el mismo nombre— y las tres salían en rojo; la regla del banco está bien, la prueba no medía lo suyo. La **61** (va la última) comprueba que nada quedó. **Del 1-dic al 9-dic la 131 salía en rojo por la fecha** (obtenía «sin_mes=f» y esperaba «sin_mes=t»: su tarjeta de prueba ····9996 no cubría el mes anterior al de hoy; no era un fallo del banco, y `c6-nomina.sh` y `c6-partes.sh` salían en rojo solo por ella). **Arreglada el 9-dic (C-F20)**: pone «hoy» justo en el día que dice (`pg_temp.c6_fingir_hoy_justo`: el siguiente al fin de su mes), se corra cuando se corra; lo que prueba no cambia (el 9-dic, las 173 en verde). Tardan unos 22 s en el banco (20,2 s en 16.13 y 22,2 s en 17.6 el 3-oct, con las 161 de la ronda 4d; con las 153 de la 4c, 19,4 s y 19,9 s; con las 142 de la 4b, 17 s y 18,5 s —con las 134, 19 s y 20 s; con las 128, 17 s y 18 s—; con el año de Edgar encima —`c6-volumen.sh` con 200 por mes y 2.500 movimientos—, 27 s en 17.6 con la 4b; con un año de banco encima —666 por mes y 9.990 movimientos—, 33,7 s en 16 y 36,8 s en 17.6 el 3-oct con la 4d —en otra corrida ese día, 36,0 s y 38,4 s— (la de la 4c, ese día en la misma máquina, 38,5 s en 17.6: lo que añaden las 8 nuevas, unos 2,5 s, lo devuelve la revisión con cuentas, que ya no pide los cuadres del control); con la 4c, 34,5 s y 37,5 s —con la 4b, 32 s y 35,5 s; ese día, sobre la misma base del año, la de la 4b tardaba de 36,4 a 38,1 s en 17.6 y la de la 4c de 38,7 a 41,2 s en copias hechas aparte: el banco de pruebas varía de una corrida a otra; lo que añade la 4c son sus 11 pruebas, unos 2 s—; el día de la 4b, la de la ronda 4 tardaba de 41 a 42 s en 17.6: el banco de pruebas iba más lento que cuando la midió la ronda 4 (38 s), y la 4b le quitó a c6 lo que más pesaba en cada «Casar» y en cada control; el 2-oct, con 117, 35 s; el 27-sep, con 100, 32 s y 38 s; en producción, calcula tres o cuatro minutos: c4-pruebas tarda allí diez veces lo del banco); si el SQL Editor se cansa, `select * from pruebas.c6_resultado order by n;`. |
 | 12 | `docs/conta/c7-plaid.sql` (17-oct; **solo cuando Edgar diga**: la conexión automática con Plaid) | **4 filas**: `plaid_config` con la URL de la función de borde; `plaid_rutina_secreto (cópialo a PLAID_RUTINA_SECRETO)` con un valor de 64 caracteres que va a Edge Functions → Secrets (nunca al chat); `conexiones` 0; `rutina pg_cron` `0 11 * * *`. Antes, en Edge Functions → Secrets tienen que estar `PLAID_CLIENT_ID`, `PLAID_SECRET` y `PLAID_ENV`. Los pasos completos, abajo («Después de c7»). |
 | 13 | `docs/conta/c7-pruebas.sql` | La tabla `_pruebas`: **21 filas**, todas con `ok = true`: quién llama qué (la función de borde, que entra como `postgres`, sí; `service_role`, el dueño, el equipo y anon por la API, no: ninguna `fn_plaid_*` está en la API), el token en Vault y nunca en la tabla, la tarjeta propuesta por sus 4 últimos, fijar la cuenta con sus reglas (una tarjeta no va a un banco ni al revés, dos cuentas no van a la misma, dos conexiones tampoco), recibir lotes **en nombre del dueño** (`importado_por` el dueño, `importado_rol` el de la conexión: `postgres`), todo o nada, lo repetido y lo quitado, el error y su limpieza, desconectar y volver a conectar conservando lo fijado, la rutina con su secreto, **el freno** de las cuentas sin fijar, y (la **21**) que los controles de c2 («permisos») y c6 («protecciones del banco») **siguen en verde** con c7 puesto. La **15** sale «omitida» en producción (pg_net de verdad no guarda las llamadas; en el banco sí se mira). Nada queda, ni en Vault. |
 | 14 | `docs/conta/s1-mfa.sql` (24-oct; **solo cuando Edgar diga**: el código del teléfono en la entrada) | **3 filas**: `pre_request del rol authenticator` = `pgrst.db_pre_request=public.fn_mfa_exigir`; `fn_mfa_exigir la ejecutan` = `anon, authenticated, service_role`; `factores TOTP verificados hoy` = 0 (hasta que Edgar active el código desde la app). Antes, en Supabase → Authentication → Multi-Factor Auth, TOTP encendido. Para apagarlo de urgencia: `alter role authenticator reset pgrst.db_pre_request; notify pgrst, 'reload config';`. |
@@ -577,17 +577,21 @@ rehace, y el pegado termina con sus 9 filas.
   vale para todo el pegado. **`c6-banco.sql` pesa ≈ 1,3 MB** con la 4d
   (la de producción, 2026092704, ≈ 770 KB, entró entera): si el editor no
   lo deja pegar (o protesta por su tamaño, o se queda colgado al
-  pegarlo), van sus **dos partes**, `c6-banco-parte1.sql` (≈ 630 KB) y
-  `c6-banco-parte2.sql` (≈ 580 KB), en ese orden y cada una con su Run
+  pegarlo), van sus **tres partes** (desde el 14-dic, C-F21; antes, dos),
+  `c6-banco-parte1.sql` (≈ 390 KB), `c6-banco-parte2.sql` (≈ 440 KB) y
+  `c6-banco-parte3.sql` (≈ 440 KB), en ese orden y cada una con su Run
   (paso 5). Probar primero el entero no cuesta nada: si el editor lo
   rechaza, no se pegó nada. Las partes no se cortan a mano: las genera
   `python3 pruebas/conta/partir-c6.py` desde el archivo entero (que sigue
   siendo la fuente, con su historia; `--comprobar` dice si las partes son
-  las de hoy), entre dos sentencias; cada una es su transacción con su
-  lock_timeout; la parte 2 comprueba que la parte 1 de su misma marca ya
-  está (si no, MX000 sin tocar nada) y termina con el resumen de siempre;
-  y las dos juntas dejan la base igual que el entero (`c6-partes.sh` lo
-  comprueba con la foto del catálogo).
+  las de hoy, y si sobra o falta alguna), entre dos sentencias, donde
+  empieza una función o una sección y nunca entre una función y su
+  `revoke`; cada una es su transacción con su lock_timeout; cada parte
+  deja dicho en la base cuál se pegó, y la siguiente comprueba que la
+  anterior de su misma marca ya está (si no, MX000 sin tocar nada); la
+  última termina con el resumen de siempre; y todas juntas dejan la base
+  igual que el entero (`c6-partes.sh` lo comprueba con la foto del
+  catálogo).
 - **Re-correr la suite en producción** (después de cualquier cambio, o
   cuando se quiera comprobar): pegar otra vez `c2-pruebas.sql`,
   `c3-pruebas.sql`, `c4-pruebas.sql` y `c6-pruebas.sql` (pasos 8 a 11),
@@ -1947,7 +1951,8 @@ DEPOSIT» es el cheque de un cliente); el prestamista contra su deuda.
   La parte 2 sin la 1 de su marca para con MX000 sin tocar nada; las dos
   juntas dejan la base igual que el entero (`c6-partes.sh`: la foto del
   catálogo, 1.230 objetos), y cada una se puede pegar otra vez. El
-  archivo entero sigue siendo la fuente.
+  archivo entero sigue siendo la fuente. (Desde el 14-dic, C-F21, son
+  tres partes y el corte puede ir dentro de una sección: abajo, «C-F21».)
 
 **El tiempo**: EL CONTROL solo mira lo que puede contradecirse (lo que el
 banco da por transferencia o por el pago de una tarjeta, lo casado con tu
@@ -2023,6 +2028,863 @@ CONTROL sí lo pone en rojo); y un depósito «Online Transfer from SAV»
 (Plaid, sin número) por lo que una factura tiene abierto ofrece primero la
 factura, sin motivo. Lo de mientras, en §0 («Esta entrega»).
 
+### C-F21 (14-dic): c6 en tres partes
+
+Hasta aquí `partir-c6.py` partía `c6-banco.sql` en dos, siempre al empezar
+una sección. La parte 1 (secciones 0 a 4) quedó a 907 bytes del tope de
+650.000 y no había otro corte posible: la sección 4 sola mide unos 360 KB
+(con dos funciones de 141 y 87 KB) y la 4 con la 5, más de 550 KB. Con 1 KB
+más en las secciones 0 a 4 el partidor ya no escribía nada. Ahora:
+
+- **Tres partes**, de unos 390, 440 y 440 KB: más de 200 KB de margen cada
+  una. Con 100 KB más en una sección (o 100 KB en la 2 y otros 100 en la
+  11) siguen cabiendo. El archivo entero sigue igual (la misma marca,
+  2026120901): lo que cambia es solo cómo se reparte.
+- **El corte puede ir dentro de una sección**, pero solo donde empieza una
+  unidad: al empezar una sección, o antes de un `create function` o de un
+  `drop function` (el drop va con el create que le sigue), y nunca entre
+  una función y un `revoke` suyo de más abajo: entre dos pegados una
+  función nueva quedaría abierta a la API (Supabase da EXECUTE a `anon` y a
+  `authenticated` en cada función nueva). La parte 1 lleva las
+  precondiciones y la marca; la última, el comentario de la marca y los
+  sellos. De las maneras de cortar así, la que deja la parte más grande lo
+  más chica posible. Y antes de partir mira que ninguna sentencia fuera de
+  una función deje algo de la sesión (una tabla temporal, un `set local`)
+  para la siguiente: con el archivo partido no lo vería.
+- **La guarda de cada parte**: cada parte, menos la última, termina
+  dejando dicho en la base cuál se pegó (en el comentario de
+  `fn_banco_version`: «c6-banco.sql A MEDIAS: pegada la parte K de 3 …»), y
+  la siguiente lo comprueba: la 2 sin la 1, o la 3 sin la 2, paran con
+  MX000 y no tocan nada. La última no lo toca: la sección 13 le devuelve el
+  comentario de siempre, como el archivo entero. Con el comentario de
+  siempre y las huellas selladas del banco iguales a las de ahora (el banco
+  ya entero, como producción hoy) se puede pegar cualquier parte. Con el
+  comentario de siempre y las huellas distintas (algo se pegó a medias sin
+  dejarlo dicho, como la parte 1 del partidor de antes), la 2 y la 3 paran:
+  se vuelve a empezar por la 1 (si la 1 para porque las huellas del libro
+  ya no son las selladas, lo de siempre: c2, c3 y c4 otra vez, y después la
+  1).
+- **Lo de `c6-banco.sql` va tal cual** entre una línea `-- >>>>> …` y una
+  `-- <<<<< …` de cada parte (en la última, hasta el final): esos trozos,
+  uno detrás de otro, son el archivo entero menos su cabecera de
+  comentarios. Lo comprueban `partir-c6.py --comprobar` y `c6-partes.sh`.
+
+Pruebas: `c6-partes.sh` (68 comprobaciones). Rojo con el árbol de antes (el
+c6-partes.sh nuevo sobre las dos partes de 9eba54b: los trozos, el margen,
+el c6 de mentira y el aviso de la parte que falta, 7 en rojo; y el
+partidor de antes, con 1 KB más en la sección 4, «ninguna sección deja las
+dos partes por debajo de 650000 bytes»); verde con el de ahora, de cero y
+con `PLANTILLA=g16a` (el banco de la marca anterior debajo): la foto del
+catálogo de las tres partes es la del entero (1.247 objetos; las 309
+funciones de `public`, cada una con el mismo md5 de su definición, sus
+permisos y su comentario), c6-pruebas 173 de 173 encima. `c6-gusto.sh`
+(47 de 47, de cero y sobre g16a), `f16-capturar.js` y `f19-capturar.js`
+pegan todas las partes que haya, en orden; `pantalla-f16.json` se volvió a
+capturar con las tres (solo cambian sus huellas y lo que depende del
+reloj) y `pantalla.js` lo comprueba contando las partes de hoy. En el
+banco cada parte tarda menos de medio segundo en pegarse (el entero, medio
+segundo): en producción, varias veces eso, lejos de los 3 minutos del SQL
+Editor. En producción no hay que pegar nada por esto: el banco de
+producción ya está entero en la marca 2026120901, y `c6-banco.sql` no
+cambia.
+
+### C-F35 (14-dic): el mismo cargo por Plaid y por el estado de cuenta
+
+Lo que se vio en producción (una tarjeta con muchos cargos del CSV que se
+solapan con Plaid, el mismo monto a 1-3 días y otro texto) hacía pensar que
+la importación pedía el mismo texto para marcar «posible duplicado». No es
+así: en el banco, con el c6 de producción (marca 2026120901), el cargo que
+llega segundo YA queda marcado del otro, diga lo que diga, en los dos
+órdenes (Plaid y después un CSV con o sin ids, el CSV y después Plaid, el
+QFX y Plaid). Lo que fallaba era DE CUÁL, y un caso de más:
+
+- **El gemelo equivocado.** Entre varios del mismo monto y días cercanos,
+  la importación tomaba el más cercano y, a igual distancia, el primero que
+  se escribió (los del mismo día y monto se escriben en el orden de su
+  texto). Con un peaje y un seguro de 25.17 el mismo día en el CSV, los dos
+  de Plaid quedaban marcados del mismo; al decir «no es el mismo» en el que
+  no era, el otro cargo quedaba dos veces. Ahora Plaid contra el estado de
+  cuenta se mira primero y, si hay uno, siempre se marca de alguno: entre
+  varios, el que comparte más palabras con su texto (de 4 letras o más, con
+  alguna letra), después el libre antes que el que ya tiene un gemelo de
+  este camino, y después el más cercano.
+- **El gemelo de verdad en la misma carga.** Lo que una fila de una carga
+  tomaba ya no se le ofrecía a las siguientes de esa carga. Plaid manda
+  todo lo nuevo de una cuenta en una carga, y un CSV trae el mes entero: si
+  venían juntos un cargo de otra tienda del mismo monto y el de verdad, el
+  primero se llevaba al único parecido y el de verdad entraba SIN marca.
+  Pasaba también con el c6 de producción. Ahora lo que tomó otra fila de
+  la carga va detrás de lo libre, como lo propuesto, y no se descarta.
+- **Dos del mismo CSV.** Un CSV no trae ids: dos cargos del mismo monto a 3
+  días o menos en dos cargas del mismo CSV (con otro texto, o con el mismo y
+  otro día) se marcaban como si fueran uno. Ahora entran los dos y la carga
+  lo avisa (hasta cinco ejemplos).
+- **Antes del corte.** Lo de antes del corte entra ignorado (está en la
+  apertura), como siempre. Si el otro camino ya trae uno del mismo monto a
+  3 días o menos, después del corte y sin su gemelo, ahora la carga lo
+  avisa (si es el mismo, el de después cuenta dos veces); antes no se veía
+  más que en la consulta.
+
+Qué es «ya tiene un gemelo de este camino» (va detrás de lo libre, sin
+descartarse): uno de este camino marcado de él, o él marcado de uno de este
+camino, vivos y sin contestar (PROPUESTO); el que ya tomó otra fila de esta
+misma carga; y, cuando llega el estado de cuenta, uno de este camino que se
+dijo «es el mismo» que él (DICHO: un CSV no trae ids y el banco puede
+cambiar el FITID, así que otra descarga puede traer otra vez, con otra fecha
+u otro texto, el cargo ya contestado). Lo dicho va a la par de lo propuesto,
+y entre ellos el más cercano. Solo se descarta lo SEGURO: un id de este
+camino, la repetida de otra fila de la misma carga (dos filas de una carga
+son dos cargos) y, para Plaid (un id por cargo), uno de Plaid dicho «es el
+mismo». Y nunca lo ignorado (lo que Plaid quitó no fue), salvo lo de antes
+del corte.
+
+**Tercera ronda: lo que Plaid quita y vuelve a mandar.** Plaid quita un
+cargo («removed») y lo manda otra vez con OTRO id cuando el banco lo corrige
+o le cambia el número (lo que Plaid trae como pendiente no entra nunca),
+casi siempre en la misma carga. El primer borrador de la
+2026121403 daba por seguro al gemelo de Plaid dicho «es el mismo» aunque
+Plaid ya lo hubiera quitado: el reemplazo entraba SIN marca y el cargo
+contaba dos veces (el c6 de producción lo marcaba). Ahora «se quitó» (lleva
+la marca `quitada:` en sus ids, o lo quita esta misma carga, que se apunta
+antes de decidir sus filas) cuenta en todo el paso 3:
+
+- el gemelo dicho por Plaid que Plaid quitó ya no es seguro: su reemplazo
+  queda marcado del mismo cargo del estado de cuenta, y se pregunta otra
+  vez;
+- el gemelo propuesto o dicho que se quitó ya no ocupa al suyo (libre otra
+  vez);
+- lo que se quitó no es gemelo de nadie, tampoco en lo demás (3 b): el
+  reemplazo con la misma fecha y texto que el que se quita en esa carga
+  entra limpio (antes entraba marcado del que se iba, y decir «es el mismo»
+  dejaba el cargo fuera); y un cargo ya REGISTRADO que Plaid quitó (sigue
+  registrado hasta que se des-casa, y lo dice la bandeja) tampoco lo es;
+- en el paso 2, el del estado de cuenta con la misma fecha, monto y texto
+  que uno de Plaid quitado ya no se da por repetido de él (no entraba
+  nunca); el mismo CSV subido otra vez sigue siendo repetido;
+- y en `fn_banco_duplicado`, «es el mismo» que uno que se quitó con la
+  pregunta pendiente no se deja decir (MX008: «El otro movimiento … ya no
+  cuenta: Plaid lo quitó … Este es el que vale: di que NO es el mismo»): si
+  no, el cargo quedaba fuera de la contabilidad. Si el quitado se dijo a su
+  vez «es el mismo» que otro que sigue vivo, sí se deja.
+
+**La regla de 3 a), entera** (lo que la búsqueda garantiza): para una fila
+de después del corte, con monto, que no es una repetida: si del otro camino
+hay alguno VIVO (ni ignorado —salvo antes del corte—, ni quitado) de su
+cuenta, con su monto, a 3 días o menos, la fila entra MARCADA, salvo que
+cada uno de ellos tenga ya su gemelo seguro y vivo de este camino: (1) un
+id de este camino; (2) ser la repetida de otra fila de esta carga; o (3),
+solo si la fila es de Plaid, uno de Plaid dicho «es el mismo» que Plaid no
+ha quitado. Se cumple porque el `where` deja pasar a todos los vivos menos
+esos tres, el `order by` solo ordena, y nada después le quita la marca a
+la fila. Comprobado además con una simulación (40 escenas de 7 cargos con 3
+montos en 9 días, 351 cargas al azar de Plaid —con cargos quitados, con y
+sin reemplazo— y de CSV —con otra fecha y otro texto—, y un dueño que
+contesta siempre bien): con el primer borrador, 46 filas incumplían la
+regla y 24 cargos acababan en «CSV sin marca + Plaid dicho + Plaid nuevo
+sin marca»; con el de hoy, 0 y 0. Lo que sigue pudiendo contar dos veces
+ahí no es de esta regla (ver «Lo que queda», abajo).
+
+**Cuarta ronda: la corrección de Plaid es la misma transacción.** Cuando
+Plaid corrige la fecha o el monto de un cargo que ya entró («modified»: el
+mismo id), la corrección entra como otra fila, marcada «posible duplicado»
+de la que ya estaba, con ese id escrito y sin id propio en sus ids (la
+copia). El borrador de la tercera ronda, al quitar Plaid ese id, solo
+quitaba el original: la copia se quedaba viva, el freno de «es el mismo»
+mandaba contestar que no, y el reemplazo se juntaba en silencio con ella
+(paso 2: misma fecha, monto y texto, «sin id de este camino»). El cargo
+quedaba dos veces sin nada que preguntar (el c6 de producción y el borrador
+anterior lo contaban una). Ahora:
+
+- **quitado el id, se van las dos**: la copia que espera queda ignorada con
+  el mismo motivo, y en esa carga ya no es gemelo de nadie; la copia ya
+  registrada sigue registrada y la carga dice que hay que des-casarla e
+  ignorarla (la marca `quitada:` es una por id: la lleva el original); la
+  copia con un id propio (otra transacción que se juntó con ella, con el
+  banco de antes) no se va;
+- **dos ids de Plaid son dos transacciones** (paso 2): lo que llega de
+  Plaid con un id ya no se junta con una fila de Plaid que lleva escrito
+  otro id. Entra, y si la copia sigue viva con su fecha y texto, marcado de
+  ella. Antes el cargo nuevo podía juntarse con una copia ignorada y no
+  entrar nunca;
+- **el freno de «es el mismo» no vale para la misma transacción de Plaid**
+  (el mismo id en los dos, y este sin id propio): para lo que se quitó con
+  el banco de antes, «es el mismo» es la respuesta buena. Para lo demás (y
+  para los FITID de un banco, que pueden repetirse) el freno sigue;
+- **el gemelo dicho que se va con su reemplazo ya dentro**: si Plaid manda
+  el reemplazo ANTES de quitar el que se dijo «es el mismo» que el del
+  estado de cuenta, el reemplazo entra sin marca (la regla (3): su gemelo
+  de Plaid estaba vivo) y, al quitarse el dicho, el cargo queda dos veces.
+  Lo que ya entró no se vuelve a marcar: la carga que lo quita lo AVISA,
+  con hasta cinco ejemplos (no avisa sin un cargo de Plaid sin marca a 3
+  días o menos, ni si ese ya tiene su gemelo, está marcado o ignorado). Es
+  un aviso de la carga, no una marca;
+- la consulta: el marcado que se ignoró sin contestar (a mano, o porque
+  Plaid lo quitó) ya no sale como «espera tu respuesta».
+
+La regla de 3 a) no cambia; «quitado» incluye ahora, en la carga que lo
+quita, a las copias del id que se quita. Pruebas: la 191 (a: el estado de
+cuenta, el de Plaid, su copia, y Plaid lo quita y manda el reemplazo —la
+copia ignorada, el reemplazo marcado del cargo del estado de cuenta, una
+vez y nada esperando, la revisión de los archivos en verde—; b: el monto
+corregido; c: lo que se quitó con el banco de antes —«es el mismo» se deja
+para la misma transacción, y no para la copia con id propio ni para otro id
+de Plaid, con o sin id propio—; d y e: dos ids de Plaid no se juntan, con
+la copia viva o ya dicha; f: sin estado de cuenta, el reemplazo entra
+limpio; g: la copia con id propio no se va) y la 192 (a y b: el aviso del
+gemelo dicho que se va, y los cinco casos en que no; c: la copia de Plaid
+dicha «es el mismo» no le quita su gemelo al estado de cuenta, la pieza que
+ninguna prueba sujetaba). Con el borrador de la tercera ronda fallan las
+dos; la 189 k cambió de caso (su copia ya se va sola: ahora es otra
+descarga del estado de cuenta marcada del de Plaid mientras este espera).
+Mutaciones: las veinticuatro de la tercera ronda siguen poniendo en rojo
+alguna prueba, y catorce de esta (sin las copias en lo que la carga quita o
+al quitar, también la copia con id propio, cualquier marcado de él, el paso
+2 sin la regla de los dos ids, sin el aviso o con cada una de sus
+condiciones quitada, el freno también para la misma transacción, sin mirar
+el id propio o el id, y lo dicho por Plaid descartado también para el
+estado de cuenta): cada una pone en rojo la 191 o la 192. Una sola no
+cambia nada y es equivalente: las copias de «lo que esta carga quita» sin
+mirar que sean de Plaid y de ese id (esa lista solo se mira contra filas
+del mismo camino, y no hay otra fila de Plaid marcada del original sin id
+propio). En la simulación de la tercera ronda con correcciones de Plaid y
+reemplazos antes de quitar (40 escenas, 3 semillas, un dueño que contesta
+bien): la regla, 0 incumplimientos; los cargos que quedaban FUERA (ninguno
+vivo) bajan de 15, 7 y 13 a 3, 3 y 5, y los dobles quedan igual (de 141,
+138 y 119 a 144, 141 y 120: los que cambian son reemplazos que antes se
+perdían y ahora entran con la marca en otro del mismo monto). En esa
+simulación casi todos los dobles son dos descargas del mismo CSV con otra
+fecha (entran las dos con su aviso: lo que se pidió).
+
+**Quinta ronda: la corrección ya registrada no se va.** El aviso de la
+corrección de Plaid dice qué hacer cuando vale el monto corregido: «no es
+el mismo», ignorar el cargo viejo y clasificar el corregido. Hecho eso, la
+copia queda REGISTRADA. Si después Plaid quita ese id y manda su reemplazo
+con otro id en la misma carga (lo normal), el borrador de la cuarta ronda
+daba la copia por quitada, estuviera como estuviera: 3 b no mira lo que la
+carga quita y el paso 2 ya no junta dos ids de Plaid, así que el reemplazo
+entraba SIN marca y la copia seguía registrada, sin la marca `quitada:`. El
+cargo contaba dos veces y la Bandeja enseñaba el reemplazo como un cargo
+nuevo cualquiera (el c6 de producción lo juntaba con la copia o lo marcaba
+de ella). Ahora:
+
+- **de «lo que esta carga quita» solo es la copia que ESPERA** (queda
+  ignorada, como en la cuarta ronda). La ya registrada sigue contando y
+  sigue siendo el gemelo de lo que llegue: el reemplazo, en esa carga o en
+  otra, con su texto o con otro, a 3 días o menos y por su mismo monto,
+  entra MARCADO de ella. Dicho «es el mismo», cuenta una vez (el freno de
+  «es el mismo» no lo para: la copia no lleva la marca `quitada:`);
+- **la carga lo dice sin nombres de funciones**: que la corrección sigue
+  registrada, que el cargo que llegue en su lugar entra marcado de ella y
+  hay que decir que es el mismo, y qué hacer si no llega ninguno o llega
+  por otro monto (quitarle su registro e ignorarla);
+- **el que contaba se va, y su gemelo ya está ignorado** (el caso (3) de
+  «Lo que queda», que perdía cargos en la simulación): Plaid trajo el cargo
+  primero, el del estado de cuenta se dijo «es el mismo» (quedó ignorado) y
+  Plaid quita el suyo sin que haya otro de Plaid en su lugar (vivo, con su
+  monto, a 3 días o menos del del estado de cuenta, de antes o en esa misma
+  carga). La carga que lo quita lo AVISA, con hasta cinco ejemplos, y dice
+  cómo volver a poner el del estado de cuenta. Es un aviso: nada se
+  des-ignora solo.
+
+La regla de 3 a) no cambia; «quitado», en la carga que lo quita, es el id
+que se quita y sus copias que ESPERAN. Pruebas: la 193 (a: quitado y vuelto
+a mandar en la misma carga con la fecha y el texto de la copia registrada
+—el reemplazo marcado de ella, el aviso sin nombres de funciones, dicho «es
+el mismo» cuenta una vez, nada esperando y la revisión de los archivos en
+verde—; b: un día después y con otro texto; c: en cargas separadas; d: la
+copia que espera se va con su id; e: el reemplazo por otro monto, sin
+marca, y lo dice la carga), la 194 (lo que la revisión encontró sin sujetar
+de la cuarta ronda: el aviso del gemelo dicho que se va NO sale si el
+reemplazo se quita en esa carga, si ya se quitó estando registrado, si
+tiene su gemelo del estado de cuenta dicho, o si el del estado de cuenta
+está ignorado; y «es el mismo» que un FITID que el banco borró no se deja
+decir: el permiso es solo para la misma transacción de Plaid) y la 195 (el
+aviso nuevo: sale sin reemplazo —y no otra vez si Plaid repite la quitada—,
+y con uno de Plaid lejos, de otro monto, ignorado, que se quita en esa
+carga o registrado y quitado antes, con otro del estado de cuenta cerca, y
+con lo que llega en esa carga lejos, por otro monto o de antes del corte;
+no sale con el reemplazo en la misma carga o ya dentro, sin contestar, ni
+por la corrección de Plaid). Con el borrador de la cuarta ronda fallan la
+193 y la 195 (la 194 pasa: sujeta lo que ninguna sujetaba). Mutaciones de
+esta ronda, veintidós: sin «que espera» en lo que la carga quita (193); el
+texto con un nombre de función (193); las cinco que la revisión encontró
+vivas —el permiso de «es el mismo» para cualquier camino y cuatro
+condiciones del aviso de la cuarta ronda— (194); y quince del aviso nuevo,
+una por condición (195). Cada una pone en rojo su prueba; no quedó ninguna
+viva (dos condiciones que salieron equivalentes se quitaron del código).
+
+**Lo que queda (no es de este arreglo).** (1) Una fila lleva UNA marca: si
+cae en el gemelo equivocado y Edgar dice (bien) que no es el mismo, el par
+de verdad ya no se pregunta; la consulta lo enseña como «marcado de OTRO» o
+«SIN LIGAR». (2) Dos descargas del mismo CSV con otra fecha u otro texto
+entran las dos con su aviso (lo que se pidió). (3) Si Plaid quita un cargo
+cuyo gemelo del estado de cuenta ya se dijo «es el mismo» (y quedó
+ignorado) y NO manda su reemplazo, ese cargo queda fuera hasta que alguien
+lo vea (desde la quinta ronda, la carga que lo quita lo avisa y dice cómo
+volver a ponerlo; sigue siendo un aviso, no una marca). (4) Plaid que manda otra vez todo con ids nuevos SIN quitar los de
+antes (una cuenta vuelta a conectar): los nuevos no se marcan del cargo del
+estado de cuenta que ya tiene su gemelo de Plaid dicho y vivo; y lo mismo
+si el reemplazo de un cargo ya dicho llega ANTES de que Plaid quite el
+viejo (desde la cuarta ronda, la carga que lo quita lo avisa). (5) Cuando
+Plaid quita su id de un cargo que entró por el estado de cuenta (casaron
+por fecha, monto y texto), ese cargo se trata como quitado, igual que
+antes. (6) La copia ya REGISTRADA de un id que Plaid quita sigue registrada
+sin la marca `quitada:`. Desde la quinta ronda el reemplazo entra marcado
+de ella (se contesta «es el mismo» y cuenta una vez). Lo que NO se puede
+marcar: si el reemplazo llega por OTRO monto, a más de 3 días, o no llega,
+la copia sigue registrada y solo lo dice la carga, una vez (quitarle su
+registro e ignorarla a mano); con otro monto, mientras tanto, cuentan los
+dos. (7) En datos de antes: la copia marcada de un cargo del estado de
+cuenta que lleva el id de Plaid (se juntaron por fecha, monto y texto) y
+cuyo id se quitó con el banco de antes sigue recibiendo «di que NO»; muy
+raro (pide que Plaid escriba el cargo exactamente como el banco).
+
+Con la tercera ronda: `c6-partes.sh`, en verde; el arreglo, sobre una copia como
+producción (el c6 2026120901 y 1,500 movimientos inventados, todos
+esperando), 8 filas «ok:» (9 desde la cuarta ronda) en unos 2 s, y nada de lo guardado cambia; pegado
+con los de C-F33 y C-D11 detrás, las funciones y sus huellas quedan como
+con el c6 entero; c17-pruebas (93 de 93 con la c17 de hoy), y c7, c8, c9,
+c10, c15 y c16-pruebas, iguales antes y después; un CSV de 3,000 filas con
+2,400 marcadas, 1.2-1.7 s en el banco (antes 1.1-1.5); `pantalla-f12.json`,
+`-f15` y `-f16`, capturadas otra vez con este c6 (`pantalla.js` entera:
+ninguna en rojo, «Todo en orden»).
+
+Con la cuarta ronda: c6-pruebas, 192 de 192 de cero y sobre la cadena como
+producción (lote_base con los arreglos del freno, de C-F35, de C-F33 y de
+C-D11); `c6-partes.sh`, en verde (unos 428, 471 y 466 KB); el arreglo, 9
+filas «ok:» en unos 2 s (su prueba añade el cargo que Plaid corrige y
+después quita), pegado dos veces dice «ya tenía», y sobre el borrador de la
+tercera ronda (la misma marca) se para y lo dice; con los de C-F33 y C-D11
+detrás, todas las funciones quedan como con el c6 entero; c7, c8, c9, c10,
+c15, c16 y c17-pruebas, iguales antes y después sobre esa copia; un CSV de
+3,000 filas, igual que antes (1.0-1.3 s en el banco), y una carga de Plaid
+que quita 400 cargos (250 de ellos corregidos antes) y manda sus 400
+reemplazos, 0.9 s (antes 0.4 s, pero 250 de esos reemplazos se juntaban en
+silencio con las copias y no entraban); `pantalla-f12.json`, `-f15` y
+`-f16`, capturadas otra vez (`pantalla.js` con `SOLO=f16` y entera: ninguna
+en rojo, «Todo en orden»).
+
+Con la quinta ronda: c6-pruebas, 195 de 195 de cero (sobre g16a) y sobre la
+cadena como producción (lote_base con los arreglos del freno, de C-F35, de
+C-F33 y de C-D11); `c6-partes.sh` con `PLANTILLA=g16a`, en verde (unos 432,
+471 y 466 KB); el arreglo, 10 filas «ok:» en unos 2 s (su prueba añade el
+cargo que contaba y que Plaid quita con su gemelo ya ignorado: la carga
+tiene que avisarlo), pegado dos veces dice «ya tenía», y sobre el borrador
+de la cuarta ronda (la misma marca) se para y lo dice; con los de C-F33 y
+C-D11 detrás, las 1,037 funciones quedan como con el c6 entero (las huellas
+de cuatro vistas no coinciden entre los dos caminos, igual que antes de
+esta ronda: no es de aquí); una carga de Plaid que quita 200 cargos cuyo
+gemelo del estado de cuenta ya estaba dicho y manda sus 200 reemplazos,
+0.37 s en el banco (0.26 s antes: el aviso nuevo mira cada quitado contra
+lo que llega); `pantalla-f12.json`, `-f15` y `-f16`, capturadas otra vez.
+La simulación al azar de las rondas anteriores no se repitió en esta.
+
+**Los borradores (no llegaron a producción).** La 2026121403 tuvo tres: el
+primero (d218638) daba por seguro el gemelo de Plaid dicho «es el mismo»
+aunque Plaid lo hubiera quitado; el segundo (260d548) dejaba viva la
+corrección de un cargo que Plaid quita y mandaba contestar que no era el
+mismo; el tercero (f7f988e) se llevaba también la corrección ya registrada,
+y su reemplazo entraba sin marca. La 2026121401 (d0fea04)
+DESCARTABA el que ya tenía un gemelo propuesto: si por Plaid llegaba antes
+una compra de otra tienda del mismo monto, el gemelo de verdad entraba
+después SIN marca. La 2026121402 (78c1ff1) lo arregló para cargas
+distintas, pero seguía descartando lo que ya tomó otra fila de la misma
+carga (Plaid con la tienda y el video juntos: el video sin marca) y, para el
+estado de cuenta, lo dicho «es el mismo» (otra descarga del CSV con otra
+fecha u otro texto, o el QFX con otro FITID, entraba sin marca; el de
+producción sí la marcaba). Sobre una copia con 1,500 movimientos inventados
+(520 pendientes, 200 CSV ya contestados «es el mismo»), volver a cargar los
+500 cargos de la tarjeta como CSV con otro texto: el de producción marca
+498 y deja 1 sin marca; la 2026121402, 299 y deja 200 sin marca; el de hoy,
+499 (el que falta entra ignorado: es de antes del corte). En las escenas de
+la revisión (la tienda y el video en una carga de Plaid, o en un CSV; el
+peaje de cada día; el CSV con otra fecha o con otro texto y el QFX con otro
+FITID después de «es el mismo»), el de hoy marca todos; el de producción y
+la 2026121402 dejaban sin marca las tres primeras, y la 2026121402 también
+las tres últimas. Una pregunta más, nunca un cargo doble callado.
+
+La marca de lo que ya entró no se toca: es parte de lo que dijo la
+importación (la guarda no deja cambiarla, y `fn_banco_verificar` compara
+cuántas marcó cada archivo). El c6 de producción marcaba de alguno casi
+siempre, pero NO el segundo cargo del mismo monto de una misma carga cuando
+el primero se llevaba al único parecido, ni lo de antes del corte: esos
+pares pueden estar ya en producción, contando dos veces. Para verlos:
+`docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql` (solo lee; una
+sola tabla: el resumen por cuenta; el detalle de cada par —ligados por la
+marca (con qué hacer: contestarlo en la Bandeja), resueltos, uno ignorado,
+«antes del corte» (uno del 30-sep o antes, que está en la apertura, y el
+otro de después, vivo y suelto: puede contar dos veces), «marcado de OTRO»
+(uno ligado a un tercero y el otro sin marca: si son el mismo cargo, el sin
+marca cuenta de más), SIN LIGAR—; los pares de signo al revés, por si un CSV
+de tarjeta se cargó con los cargos en positivo; y los de OTRA cuenta —el
+estado de cuenta de una contra Plaid de otra, por si el CSV de una tarjeta
+se cargó a la cuenta equivocada—, con su resumen por las dos cuentas y el
+detalle cuando son 3 o más). Hay que revisar UNO POR UNO los «marcado de
+OTRO», «SIN LIGAR» y «antes del corte». Unos 15-30 ms en el banco sobre
+1,500 movimientos.
+
+Pruebas (c6-pruebas, de la 174 a la 180): la 174, el peaje y el seguro; la
+175, los dos órdenes y lo que no es el mismo (del mismo CSV, sin marca y con
+aviso; del mismo Plaid, sin marca); la 176, cada pieza de la elección por
+separado (las palabras antes que el orden en que entraron, que la
+distancia y que lo libre; lo libre antes que lo propuesto, por los dos
+lados —el otro lado, desde la segunda ronda, con los dos del CSV a días
+distintos—; lo dicho por Plaid y lo que ya casó por su id, nunca); la 177,
+el gemelo de verdad que llega después de uno que no lo era, en los dos
+órdenes; la 178, otra descarga del estado de cuenta de un cargo ya dicho
+«es el mismo» (el CSV con otra fecha y con otro texto, el QFX con otro
+FITID; lo libre antes que lo dicho; lo dicho a la par de lo propuesto); la
+179, el gemelo de verdad en la misma carga (la tienda y el video juntos por
+Plaid y en un CSV, el peaje de cada día; lo libre sigue antes; lo seguro de
+la carga, nunca); la 180, lo que Plaid quitó (no es gemelo de nadie ni
+cuenta como propuesto, por los dos lados), las palabras de 3 letras o sin
+letras, y el aviso de antes del corte (a 3 días sí, a 4 no, y no si el de
+después ya tiene su gemelo). Con el c6 de producción fallan la 174, la 175,
+la 176, la 178 (lo libre antes que lo dicho), la 179 y la 180; con la
+2026121402, la 178, la 179 y la 180; con el de hoy, 180 de 180. Y de la
+tercera ronda, la 189 (lo que Plaid quita y vuelve a mandar: en otra carga,
+en la misma y en el otro orden; el propuesto y el dicho quitados, libres
+otra vez; el marcado de uno que se quita, o de uno registrado y quitado,
+libre; lo quitado no se traga al del estado de cuenta, y el mismo CSV
+sigue repetido; el reemplazo con la misma fecha y texto, limpio; el del
+estado de cuenta no se marca de uno registrado y quitado; «es el mismo» que
+uno quitado, MX008, y sí cuando el quitado se dijo «es el mismo» que otro
+vivo) y la 190 (las palabras de cuatro letras; el gemelo de antes del corte
+se ofrece al que llega después, por los dos lados). Con el c6 de
+producción fallan también la 189 y la 190; con la 2026121402 y con el
+primer borrador de la 2026121403, la 189; con el segundo, la 191 y la 192;
+con el tercero, la 193 y la 195; con el de hoy, 195 de 195.
+Veinticuatro mutaciones de esta ronda (sin lo quitado en cada sitio donde
+se mira —el descarte de lo dicho por Plaid, el orden por los dos lados, el
+paso 2, 3 a y 3 b—; solo la marca o solo lo de esta carga, donde hacen
+falta las dos; lo quitado tampoco del mismo camino en el paso 2; palabras
+de 5 letras; sin lo de antes del corte; sin lo ignorado; el freno de «es el
+mismo» quitado, sin seguir al dicho, o también al decir que no; lo dicho
+descartado también para el estado de cuenta): cada una pone en rojo la
+176, la 178, la 189 o la 190. Dieciocho
+mutaciones de la importación (sin las palabras, palabras de 3 letras,
+palabras sin letra, lo libre después de la distancia, sin lo tomado en la
+carga como propuesto, lo tomado en la carga descartado, sin el descarte de
+la repetida de la carga, lo dicho descartado siempre, lo dicho como libre,
+lo dicho detrás de lo propuesto, lo ignorado como gemelo, el propuesto que
+Plaid quitó por cada lado, sin el descarte por id, lo dicho por Plaid
+ofrecido, el aviso de antes del corte a 4 días o sin mirar el gemelo, y el
+mismo CSV marcado otra vez): cada una pone en rojo una prueba (la 175, la
+176, la 178, la 179 o la 180, por su caso). c7, c8, c9, c10, c15, c16 y
+c17-pruebas, iguales sobre la copia con volumen antes y después del arreglo
+(la 25 de c8, la 35 de c9 y la 24 de c16 salen en rojo en las dos: son de
+la copia, no de esto). El arreglo
+`docs/conta/arreglos/2026-12-14-duplicados-csv-plaid.sql` (9 filas «ok:»,
+unos 2 s en el banco; desde la tercera ronda lleva las DOS funciones, la
+de la importación y `fn_banco_duplicado`, y su prueba quita y vuelve a
+mandar un cargo de Plaid) deja la base igual que el c6 entero (las definiciones
+y permisos de todas las funciones de `public`, las huellas del banco y del
+libro, y los movimientos, iguales; solo la hora del sello cambia); pegado
+dos veces dice «ya tenía»; sobre el primer borrador de la 2026121403 (la
+misma marca, sin lo de lo quitado) se para y lo dice; sobre los borradores 2026121401 y 2026121402,
+sobre el c6 del 3-dic, sobre uno con huellas tocadas o con la marca y la
+función que no casan, se para con un error sin tocar nada (sus mensajes ya
+no nombran funciones). Las partes, otra vez con el partidor (unos 403, 439
+y 438 KB); `c6-partes.sh`, 68 de 68. `pantalla-f12.json`, `-f15` y `-f16`
+se volvieron a capturar con este c6 (solo cambian las huellas de sus capas,
+los ids y lo que depende del reloj); `pantalla.js` con `SOLO=f16`, 192 en
+verde; entera, 1.591 en verde y ninguna en rojo («Todo en orden»).
+
+### C-F33 (14-dic): quién paga por un cliente
+
+El cobro de un cliente a veces llega con el nombre de OTRA empresa (la del
+cliente, o alguien que paga por él) y el banco no nombra a nadie que la app
+conozca. Si su factura era la única por ese monto, la propuesta ya la
+ofrecía; con dos facturas abiertas del mismo monto (de dos clientes), no
+había con qué saber cuál era, ni dónde decir «este pagador es este
+cliente». Ahora (c6, marca 2026121404):
+
+- **La tabla `banco_pagadores`** (1.2c): el nombre como lo escribe el banco
+  (normalizado como la descripción: mayúsculas, sin puntuación) y la obra
+  de la factura que Edgar tenía delante; con ella van las demás obras de su
+  mismo cliente (`proyectos.cliente`, como esté al proponer). Un depósito
+  nombra a un pagador si trae TODAS sus palabras, enteras. No se borra: se
+  quita con su motivo (y queda), y decirlo otra vez es otra fila (una viva
+  por pagador y obra). La escribe el dueño por la API con
+  `fn_banco_pagador_alta` y `fn_banco_pagador_baja` (INVOKER, no SECURITY
+  DEFINER: con su sesión y sus dos policies del dueño, la de añadir y la de
+  cambiar); la guarda (1.11) solo deja la fila con la marca de su función,
+  y nunca borrar. El equipo no la ve (0 filas) ni la escribe; anon, nada;
+  `fn_banco_control` la vigila como a las demás (sus tres policies del
+  dueño, y ningún permiso de más).
+- **La propuesta** (`fn_banco_pagador_proponer`, encima de la de siempre,
+  solo en depósitos del banco que esperan): si lo manda un pagador dicho,
+  lo de su cliente POR EL MONTO EXACTO —una factura (o varias) cobradas por
+  lo que deben enteras, su cuenta por cobrar o su retención, sin comisión;
+  o su cobro anotado, sin comisión ni «corrige»— pasa al lugar de la
+  primera opción de su clase, marcado `"pagador": true`, y la propuesta
+  lleva `pagador: {alias, exacta}` y una frase («Me dijiste que «X» paga
+  por Y: lo suyo por este monto exacto va primero (si es eso, elígelo; nada
+  se registra solo).»; si nada suyo cuadra justo: «… míralo bien antes de
+  elegir.»). «Parte de la factura» cobra el depósito, no la factura: no es
+  exacto y no se mueve. NADA SE REGISTRA SOLO por esto: lo que casaba solo
+  (el cruce exacto con el libro) sigue igual, con pagador o sin él.
+- **La pregunta** (`pagador_ofrece`): sin pagador dicho, en un depósito
+  «sin cobro» que cuadra justo con UNA sola factura abierta (entera, una
+  sola), cuya obra y cliente el banco no nombra (ninguna palabra suya de 4
+  letras o más, fuera de las de empresa como HOLDINGS o SERVICES), y cuya
+  descripción trae un nombre (`fn_banco_pagador_de`: la primera tira de
+  palabras que no son del banco —ZELLE, PAYMENT, FROM, ORIG CO NAME, ACH…—;
+  nada en un depósito remoto, de cajero o de cheque). Con dos facturas del
+  mismo monto, con una parte, o si el banco ya nombra al cliente, no sale.
+- **La firma** de los depósitos lleva lo de `banco_pagadores` (cuántos,
+  vivos y la última hora): decirlo o quitarlo hace que el siguiente
+  «Casar» rehaga los depósitos que esperan.
+- **La pantalla** (`js/conta.js`, en la tarjeta del depósito de la Bandeja
+  nueva y en la de antes): «¿«X» paga por Y?» con su nota («Este depósito
+  cuadra justo con la factura #N de Y (obra), pero el banco no nombra a Y:
+  lo manda «X». Si me dices que sí, lo recuerdo… El cobro lo sigues
+  confirmando tú.») y «Sí, paga por Y»; y, dicho, «Me dijiste que «X» paga
+  por Y.» con «Ver lo suyo por este monto» (abre «Más opciones» y la
+  opción marcada) y «No, «X» ya no paga por Y» (pide el porqué). En la
+  Bandeja nueva, sin el código del teléfono, los botones salen apagados,
+  como los demás de su tarjeta. `pantalla.js` con
+  `SOLO=cf33`: las dos Bandejas a 1280 y a 390, el error, el sí, el «Ver»,
+  el quitar con su porqué, sin desbordar a 390 y botones de 44 px.
+
+Pruebas (c6-pruebas, de la 181 a la 185; ver la tabla de arriba): con el
+c6 de C-F35 (2026121403) fallan las cinco (no existe `fn_banco_pagador_alta`);
+con el de hoy, 185 de 185 (sobre c1-c4 y c6; sobre la cadena entera como
+producción —el c6 de producción, el arreglo de C-F35 y este—; y sobre las
+tres partes). Sus montos son de más de un millón: sobre una copia con 150
+facturas abiertas, con montos de miles, una factura de verdad más grande
+que el depósito se ofrecía como «parte de la factura» y llenaba la lista
+(la 182 a la 185 en rojo); con estos, en verde (en esa copia la 108 sale
+en rojo con el c6 de antes y con este: es de la copia).
+
+El arreglo `docs/conta/arreglos/2026-12-14-pagador-cliente.sql` (encima de
+la 2026121403; **6 filas «ok:»**, unos 2 s en el banco): la tabla, su
+guarda y sus triggers, su RLS y sus policies, las funciones nuevas y las
+que cambian (la guarda, la firma, la propuesta, las huellas y el control),
+la marca, los comentarios y el sello. Deja la base igual que el c6 entero
+(funciones, comentarios, tablas, columnas, restricciones, índices,
+policies, triggers, permisos, vistas, huellas del banco y del libro; solo
+la hora del sello cambia), sobre la cadena como producción (c1-c4, el c6
+de producción 2026120901, c7 a c18, el arreglo de C-F35 y este). Pegado
+dos veces dice «ya tenía». Sobre el c6 del 9-dic, sobre el del 3-dic, con
+una función del banco tocada, con una tabla ajena del mismo nombre, o con
+la marca de antes y la propuesta de este, se para con un error sin tocar
+nada. Su prueba en la base (dos obras y dos facturas de prueba del mismo
+monto, que se deshacen) pone en rojo un arreglo sin el orden de lo exacto,
+sin mirar la factura entera, o sin las palabras de la obra; si la base no
+deja crear esas obras, lo dice en su fila y no se para. c7, c8, c9, c10,
+c15, c16 y c17-pruebas, iguales antes y después del arreglo (la 25 de c8,
+la 35 de c9, la 24 de c16 y nueve de c7 salen en rojo en las dos: son de
+la copia).
+
+El tiempo, sobre esa copia con 1.502 movimientos inventados (552 por
+casar: 500 depósitos y 52 cargos; 150 facturas abiertas, la mitad con el
+monto repetido de a dos) y 15 pagadores dichos: «Casar» de lo pendiente,
+1,5 s con el c6 de antes y con este; cada depósito por su cuenta
+(`fn_banco_casar`, como al abrirlo), de 47 a 55 ms de media con este y 47
+ms con el de antes (el que más, 78-101 ms frente a 72). Salieron 75
+depósitos con su pagador (7 con algo suyo exacto, primero) y 27 preguntas;
+ninguno se registró solo.
+
+Las partes, otra vez con el partidor (414, 454 y 449 KB); `c6-partes.sh`
+sobre la copia como producción, 68 de 68 (con c6-pruebas en las partes,
+185 de 185). `pantalla-f12.json`, `-f15` y `-f16` se volvieron a capturar
+con este c6 (solo cambian las huellas de sus capas, los ids y lo que
+depende del reloj); `pantalla.js` con `SOLO=cf33`, en verde; entera, 1.630
+en verde y ninguna en rojo («Todo en orden»).
+
+Lo que queda para la Bandeja nueva (c17, la otra mitad): su recomendación
+todavía no mira `pagador`. Con dos facturas del mismo monto pregunta cuál
+(«varias»), aunque la de su cliente ya va primero y marcada en las opciones
+del banco; la tarjeta enseña «Me dijiste…» y «Ver lo suyo por este monto».
+Y la lista del banco lleva hasta 6 opciones: con 6 facturas o más del mismo
+monto exacto, la del pagador podría quedar fuera.
+
+### C-D11 (14-dic): la tarjeta que corta a mitad de mes
+
+El cierre (c9, la fila 50) pide cada cuenta conciliada y confirmada al
+último día del mes, y una tarjeta corta su statement a mitad de mes (el 21,
+el 22): Edgar tiene el saldo del corte, no el del 31. Ahora (c6, marca
+2026121405), en Conciliar, «¿Corta a mitad de mes? Saldo del corte + lo que
+pasó después»:
+
+- **El cálculo** (`fn_conciliacion_corte`, interna: sin grant a la API):
+  el saldo al fin de mes es el del statement del corte (el estado de cuenta
+  con saldo que se elige, o el último del banco —OFX— de los 45 días antes,
+  o la fecha y el saldo escritos) más cada movimiento de la cuenta después
+  del corte y hasta esa fecha (`fn_conciliacion_corte_tramo`): también lo
+  ignorado (el banco lo cobró: está en su saldo); no lo dicho «es el
+  mismo», lo que el banco borró o Plaid quitó, ni lo de un archivo
+  retirado. En una tarjeta, como lo dice el statement (lo que se debe): las
+  compras lo suben y las devoluciones y los pagos lo bajan. Devuelve la
+  lista, cuántos, la suma, el saldo, el porqué y el documento que quedarán
+  escritos, y los estados de cuenta para elegir. No se puede usar («puede»
+  false y «falta» en llano) si lo importado de la cuenta no llega a esa
+  fecha, si un movimiento de esas fechas es un posible duplicado sin
+  contestar, si el estado de cuenta del banco del día del corte dice otro
+  saldo que el escrito, o si el del banco del mismo fin de mes dice otro
+  que el calculado (entonces vale ese). Un lote (Plaid, CSV) con otro saldo
+  ese día es solo un aviso. El corte va antes de la fecha y a 45 días o
+  menos (22023 si no).
+- **Ninguna función nueva para la API ni SECURITY DEFINER nueva**:
+  `fn_conciliar` (la misma, con su firma y sus permisos) recibe
+  `{"desde_corte": {…}}` en vez del saldo. Con `"solo_calcular": true` no
+  escribe nada ni pide candados (la pantalla lo enseña antes) y dice en
+  «falta» si la de esa fecha ya está confirmada o va detrás de una
+  confirmada. Sin él, lo usa: el saldo del statement es el calculado, con
+  `saldo_motivo` y `saldo_documento` ya escritos (no hace falta el SQL
+  Editor) y el cálculo en la columna nueva `conciliaciones.desde_corte`
+  (cada movimiento con su id, fecha, monto y descripción en corto, y la
+  huella de ese tramo): PROVISIONAL. Escribir después otro saldo, a secas,
+  lo quita (con el motivo y el documento); el mismo, no.
+- **Lo que pasa después.** `fn_conciliacion_recalcular`: si el banco trae
+  otros movimientos de esas fechas que los del cálculo (llegó un cargo que
+  no estaba, se dijo «es el mismo», Plaid quitó uno), lo dice (aviso y
+  «falta») y no se confirma hasta calcularlo otra vez (cuenta en
+  `n_pide_motivo`). `v_conciliacion` trae al final `saldo_motivo`,
+  `saldo_documento` y `desde_corte` con su estado: `provisional`;
+  `confirmado` (el statement siguiente —el primer saldo del banco después
+  del fin de mes: un estado de cuenta OFX, o el corte de una conciliación
+  posterior hecha desde su corte— menos lo que el banco trajo de aquí a él
+  da este mismo saldo); `no_cuadra` (da otro, `fin_segun_siguiente`); o
+  `cambio` (el tramo ya no es el del cálculo: `n_ahora`, `saldo_ahora`).
+  La vista cuenta el tramo en SQL llano, como la función.
+- **No decide si un mes se cierra con una conciliación provisional**: se
+  confirma como cualquier otra y la fila 50 de c9 la cuenta (confirmada,
+  normal, al último día o después). c9 no cambió. Tampoco pone nada en rojo
+  en el control del banco si el statement siguiente no cuadra con una ya
+  confirmada: lo dice la conciliación. Las dos cosas las decide Edgar.
+- **La pantalla** (`js/conta.js`, `css/conta.css`): en Conciliar, debajo
+  del formulario, el botón abre el cálculo para la cuenta elegida al último
+  día del mes de su último statement (si ya pasó): el saldo de ese día, de
+  dónde sale (el statement del corte y lo de después, con su signo), la
+  lista, el porqué que quedará escrito y «Usar $… al …»; «El statement del
+  corte» elige entre los estados de cuenta con saldo o «Lo escribo yo» (la
+  fecha y el saldo, tal cual: los lee la base). En la conciliación, «Saldo
+  desde el corte» con su estado y su porqué, la lista plegada y «Calcular
+  otra vez desde el corte» (el principal cuando cambió); en la lista, la
+  marca «desde el corte». `pantalla.js` con `SOLO=cd11` (lo que contesta la
+  base, sacado del banco con el guion de la 186: `CD11_BANCO`), a 1280 y a
+  390 px.
+
+Pruebas (c6-pruebas, de la 186 a la 188; ver la tabla de arriba): con el
+c6 de C-F33 (2026121404) fallan las tres (MX005: el saldo no es un monto);
+con el de hoy, 188 de 188 (sobre c1-c4 y c6, y c6 pegado dos veces con las
+cuatro suites; sobre la cadena como producción —lote_base con los arreglos
+del freno, de C-F35, de C-F33 y este—). Las mutaciones del c6 (contar lo dicho
+«es el mismo», no contar lo ignorado, contar lo quitado, sin mirar hasta
+dónde llega lo importado, sin el posible duplicado, sin el «cambio» al
+recalcular, la vista sin lo quitado o con lo dicho, sin el motivo, otro
+saldo que no quita lo del corte, el signo de la tarjeta, sin el estado de
+cuenta del corte, el «confirmado» sin mirar el statement siguiente): cada
+una pone en rojo la 186, la 187 o la 188.
+
+El arreglo `docs/conta/arreglos/2026-12-14-tarjeta-corte.sql` (encima de la
+2026121404; **6 filas «ok:»**, unos 2 s en el banco): la columna, las dos
+funciones nuevas, la que recalcula y `fn_conciliar`, la vista con sus
+permisos, la marca, los comentarios y el sello, tal cual c6. Deja la base
+igual que el c6 entero (funciones con sus permisos y comentarios, columnas,
+restricciones, índices, policies, triggers, vistas y sus permisos, huellas
+del libro; de las del banco, solo cambian las de las otras cuatro vistas
+que el c6 entero rehace, por sus oid). Pegado dos veces dice «ya tenía».
+Sobre la 2026120301 y la 2026121403, con una función del banco tocada, con
+una columna `desde_corte` ajena o con una vista ajena que lee
+`v_conciliacion`, se para con un error sin tocar nada. Su prueba en la base
+(una tarjeta de prueba, ····9994, con su statement y lo de después, que se
+deshace) pone en rojo un arreglo con el signo cambiado, sin el «cambio» al
+recalcular, sin el motivo o con la vista sin su estado; si la base no deja
+crear la tarjeta de prueba, lo dice en su fila y no se para. c7, c8, c9,
+c10, c15, c16 y c17-pruebas, iguales antes y después del arreglo (las que
+salen en rojo en las dos son de la copia).
+
+El tiempo, sobre esa copia con 1,520 movimientos inventados (1,442 por
+casar: la Bandeja muy atrasada) y una tarjeta de prueba con dos statements
+y lo reciente, como el dueño por la API (tope de 8 s): solo calcular al
+30-nov (74 movimientos después del corte), 12-17 ms; usarlo (con
+`fn_banco_sanar` y 516 partidas sin casar), 110-170 ms; recalcular, 35 ms;
+`v_conciliacion`, 3-4 ms. Cuadrar a secas el banco ese día, 115-127 ms. En
+producción, varias veces eso: lejos de los 8 s de la API.
+
+### C-F36 (14-dic): el pago en línea de QuickBooks
+
+Cuando un cliente paga en línea una factura de QuickBooks, QuickBooks la
+marca pagada (la app lo sabe: `facturas.pagada`, `cobrada_el`; la casilla no
+mueve dinero, c3 punto 10) y uno a tres días después el banco recibe ese
+pago ENTERO: «REAL TIME TRANSFER RECD FROM ABA/CONTR BNK-… FROM: Intuit
+Payments Inc. REF: …». Por eso el banco no dice el nombre del cliente. La
+comisión llega aparte («ORIG CO NAME:INTUIT … CO ENTRY DESCR:TRAN FEE …») y
+la suscripción del programa es otro cargo («INTUIT *QUICKBOOKS 800-446-8848
+CA»). Antes, la tarjeta del depósito ponía primero la factura más nueva del
+mismo monto (no la que QuickBooks marcó pagada), preguntaba «¿quién paga?»
+con «RECD» como pagador, y por XFER ofrecía diez botones de cuentas propias
+y del accionista; la comisión y la suscripción salían sin ningún botón.
+Ahora (c6, marca 2026121406):
+
+- **Qué es qué** (`fn_banco_intuit`, interna): sobre el texto del banco ya
+  normalizado, «pago» solo con «INTUIT PAYMENTS INC» (el formato de arriba;
+  los otros de Intuit —«QBPAYMENTS DEPOSIT», «INTUIT … DEPOSIT», «INTUIT
+  PAYMENTS DEPOSIT», «INTUIT PYMT»— pueden llegar netos de comisión y
+  siguen como antes, con la lógica del procesador); «comision» con «TRAN FEE»; «suscripcion» con INTUIT y
+  QUICKBOOKS (o QBOOKS, QBO); nada con CAPITAL, FINANCING, LOAN o PAYROLL
+  (el préstamo y la nómina de Intuit no son esto).
+- **El depósito** (`fn_banco_pago_qb_proponer`, interna, después de la
+  propuesta de siempre y antes de la de quién paga): las facturas que
+  QuickBooks marcó pagadas entre 10 días antes del depósito y 1 después,
+  con saldo abierto. Las del monto exacto (o el monto con su retención) van
+  primero, la pagada antes del depósito y más cerca primero; varias, todas
+  primero, y la tarjeta lo dice. Ninguna sola: dos o tres que juntas lo
+  suman justo (de las 40 más cercanas; hasta 6 combinaciones). Nada: lo
+  dice, con las fechas. El texto empieza «Pago en línea de QuickBooks: este
+  depósito lo manda QuickBooks Payments, …» y nombra la factura (#número,
+  obra) y el día en que QuickBooks la marcó pagada. Si ya hay un cobro
+  anotado por ESE monto o algo en el libro que lo explica, ese sigue
+  primero y lo dice: el mismo dinero nunca entra dos veces (un cobro
+  anotado de otro monto, no: ver la ronda de arreglo, abajo). Sin la pregunta de quién paga
+  (`fn_banco_pagador_proponer` no actúa) ni los botones de cuentas propias
+  o del accionista (`fn_banco_otro_lado` lo da por tercero). En la propuesta,
+  `pago_qb`: `{clase: "pago", resultado: unica | varias | suma | sumas |
+  ninguna | cobro, desde, hasta, facturas: [{id, num, proyecto_id, monto,
+  pagada_el}]}`.
+- **La comisión** (regla R10, antes de la regla del cargo del banco): un
+  botón «Comisión de QuickBooks Payments · 6130» (la cuenta de cargos
+  bancarios: la de la regla del cargo del banco si el dueño la cambió),
+  sin obra; `pago_qb.clase` «comision». **La suscripción**, si la cuenta
+  6500 existe y se puede usar: un botón «Suscripción de QuickBooks · 6500»;
+  `pago_qb.clase` «suscripcion». Las dos siguen con el motivo «sin_ticket»
+  (así c17 las sigue agrupando como hasta hoy: su prueba 51) y nunca entran
+  solas: el dueño pulsa.
+- **Cuándo se rehace**: la huella de las facturas (`fn_banco_firma`) cuenta
+  ahora las marcadas pagadas por QuickBooks y su último día: si QuickBooks
+  marca una pagada después del depósito, el siguiente «Casar» rehace la
+  propuesta (la 201). `fn_banco_contexto_facturas` da a cada factura pagada
+  `qb_el` (el día, en Nueva York) y `metodo`. `fn_banco_pagador_de` ya no
+  toma por nombre las palabras del banco «RECD», «ABA», «CONTR», «BNK»,
+  «IID» ni «BREF».
+- **Nada entra solo**: ni el depósito ni la comisión ni la suscripción se
+  casan solos (solo el cruce exacto con el libro y las reglas fijas de
+  antes). Ninguna función nueva para la API ni SECURITY DEFINER nueva; las
+  cuatro nuevas, sin grant a nadie. La pantalla no cambia (el texto y los
+  botones vienen de la base); c17 tampoco (lo que le toca, en el informe).
+
+Pruebas (c6-pruebas, de la 196 a la 201; ver la tabla de arriba): con el
+c6 de C-D11 (2026121405) fallan las seis; con el de hoy, 201 de 201 (sobre
+c1-c4 y c6; sobre sus tres partes, con `c6-partes.sh`, 68 de 68; y sobre la
+cadena como producción —lote_base con los arreglos del freno, de C-F35, de
+C-F33, de C-D11 y este—). c7, c8, c9, c10, c15, c16 y c17-pruebas, iguales
+antes y después (las que salen en rojo en las dos son de la copia).
+
+El arreglo `docs/conta/arreglos/2026-12-14-pago-en-linea.sql` (con las
+funciones de la c6 tal cual; encima de la 2026121405; **6 filas «ok:»**, unos 1.5-2 s en el banco): las
+cuatro funciones nuevas y las ocho que cambian, con sus permisos, la marca,
+los comentarios y el sello. Deja la base igual que el c6 entero (funciones,
+permisos, comentarios, tablas, policies y triggers; solo cambian las huellas
+de las cuatro vistas que el c6 entero rehace, por sus oid). Pegado dos
+veces dice «ya tenía». Sobre otra marca (la 2026120301, la 2026121404) dice qué pegar; con una
+función del banco tocada o una que falta, se para con un error sin tocar
+nada. Su prueba en la base comprueba lo que se lee del texto del banco (ni
+el préstamo ni la nómina de Intuit) y la propuesta de un depósito de
+QuickBooks, del mismo monto por Zelle, de una comisión y de una suscripción
+de prueba, en la primera cuenta de banco y en memoria: no guarda nada; sin
+cuenta de banco, lo dice en su fila.
+Ojo, de antes y no de este arreglo: el de C-D11 no rehízo `v_banco_saldos`
+después de su columna nueva, y la vista de una base con ese arreglo no es
+la del c6 entero (le falta `c.desde_corte`); la c6 entera la rehace.
+
+El tiempo, sobre la copia como producción con 1,499 movimientos inventados
+(549 por casar, 463 depósitos; 150 facturas, 38 marcadas pagadas por
+QuickBooks; 39 depósitos de QuickBooks, 31 comisiones, 5 suscripciones),
+como el dueño por la API (tope de 8 s): el arreglo, 1.6 s. «Casar» de cero
+hasta terminar, 5 llamadas antes y después (3.2-5.7 s cada una, con el
+banco cargado por otros). Justo después del arreglo, «Casar otra vez»: una
+llamada de 2.1 s que rehace las propuestas que le caben en su tope (26 a
+37, las más nuevas primero); las demás se quedan con la de antes hasta el
+siguiente «Casar» o hasta abrirlas (como con cada marca nueva). Por
+depósito, los de QuickBooks 609 ms de media antes y 599 ms después (el que
+más, 949 ms); los otros, 37 y 40 ms. Esos 600 ms ya estaban: son las
+combinaciones de tres facturas de la propuesta de siempre del procesador
+(neto de comisión), no lo nuevo. Después: 34 con una sola factura, 2 con
+la suma, 3 sin nada; las 31 comisiones con su botón a 6130 y las 5
+suscripciones a 6500; 0 casados solos.
+
+**Ronda de arreglo (14-dic, la misma marca 2026121406; nada de esto había
+llegado a producción).** Lo que encontró la revisión, y cómo queda:
+
+- **El pago de QuickBooks casaba solo como un pase entre cuentas propias.**
+  En el borrador, `fn_banco_otro_lado` devolvía el pago sin nombrar a nadie,
+  y lo que junta dos mitades (`fn_banco_lados`: R3 y R1 en «Casar») lo
+  tomaba por un «DEPOSIT» a secas: con un pase de la reserva «TO CHK
+  …» por lo mismo a 10 días o menos, R3 casaba SOLOS el pago del cliente y
+  el pase (y R1, con un pase ya confirmado «A …»); con el depósito de
+  verdad del pase también pendiente, no casaba ninguno. Ahora el pago
+  **nombra a «QuickBooks Payments»** (y por XFER es «transferencia»), como
+  antes de C-F36 nombraba lo que dijera el banco: no casa solo con nada
+  de eso, y el pase de verdad casa con su depósito (la 202).
+- **Un cobro anotado de otra factura y otro monto le quitaba el primer
+  lugar** a la factura que QuickBooks marcó pagada, y la tarjeta decía, en
+  falso, «ya hay un cobro anotado que lo explica … el mismo dinero dos
+  veces». Ahora «lo ya registrado» es solo lo de ESTE monto (el cobro
+  anotado del mismo monto, varios que lo suman justo, el que la app
+  registró con este depósito, lo del libro que casaría). El cobro de otro
+  monto («corrígelo») va detrás de la de QuickBooks, y el «neto de …
+  de comisión», al final; la de QuickBooks pide su nota mientras ese cobro
+  siga libre (`fn_banco_cobrar` la exige) y el texto lo dice; `pago_qb`
+  dice «unica» (la 203 y la 204).
+- **Lo que se lee del banco**: el pago en línea es lo que manda «Intuit
+  Payments Inc.» (con su INC); «INTUIT PAYMENTS DEPOSIT» sigue como el
+  depósito de un procesador. Probado aparte: ni el préstamo ni la nómina
+  de QuickBooks son la suscripción, la que dice que se cobró por QuickBooks
+  va primero entre iguales, y el día es el de Miami en los dos bordes de
+  la ventana (la 205).
+- **El día que se nombra** es `cobrada_el`: cuando la app SUPO que estaba
+  pagada (la vuelta de la rutina de QuickBooks que la vio pagada, dos al
+  día; o una marca a mano), no el día que dice QuickBooks. Suele ser el
+  mismo o el siguiente; el borde de «1 día después» cuenta con eso (si la
+  rutina dejara de pasar unos días, la factura caería fuera de la ventana y
+  la propuesta diría que no encuentra ninguna).
+- **El tiempo.** En el pago en línea ya no se prueban los lotes del
+  procesador netos de comisión (dos o tres facturas): llega entero. Era
+  casi todo su tiempo: por depósito de QuickBooks, 554 ms de media antes y
+  **4-5 ms** ahora (el que más, 913 → 10 ms), con las mismas propuestas (34
+  con una factura, 2 con la suma, 3 sin nada). «Casar» de cero, como el
+  dueño por la API (tope de 8 s), con el banco cargado por otros: antes 6
+  llamadas de 5.1-5.8 s; ahora **una** de 4.8 s. Y la firma de las
+  facturas solo cuenta las marcadas pagadas que caen en la ventana de un
+  pago de QuickBooks que espera (la 206): marcar una lejos de todos no
+  rehace nada (después de marcar una así, el «Casar» siguiente: antes
+  rehacía las propuestas y tardaba 2.0 s; ahora 0 propuestas, 0.9 s). La
+  firma cuesta unos 2 ms más por «Casar» (de 0.6 a 2.5 ms).
+- **Sin cambiar** (anotado para después): dos pagos de QuickBooks del mismo
+  monto con una sola factura marcada proponen los dos esa factura (los dos
+  «unica») hasta que se acepta uno; entonces el otro dice «ninguna». La
+  tarjeta no avisa de que otro depósito propone lo mismo: saberlo pediría
+  mirar los demás movimientos en la firma de cada uno.
+
+Pruebas (c6-pruebas, de la 202 a la 206): con el c6 del borrador fallan
+las cinco (y la 202 enseña el casado solo: `xfer=casado/casado
+credit=casado/casado … r1=casado`); con el de hoy, **206 de 206** sobre
+g16a (de cero), sobre sus tres partes (`c6-partes.sh` con
+`PLANTILLA=g16a`: 68 de 68) y sobre la cadena como producción con el
+arreglo. Mutaciones que antes no se veían: sin el desempate por cómo se
+cobró, sin la regla de CAPITAL/FINANCING/LOAN/PAYROLL o con el día en UTC,
+la 205 sale en rojo. c7, c8, c9, c10, c15, c16 y c17-pruebas, iguales
+sobre la cadena con el arreglo del borrador y con el de hoy (las que salen
+en rojo en las dos son de la copia). La 53 (el tiempo de un archivo de
+3,000 movimientos) salió una vez en rojo con el banco cargado por otros y
+en verde al repetirla: no es de esto.
+
+El arreglo, rehecho con las funciones de la c6 de hoy: **6 filas «ok:»**
+(su prueba en la base mira además que el banco dice «QuickBooks Payments»
+y no casa como la otra mitad de un pase, y que un cobro de otro monto no
+le quita el primer lugar a la factura), unos 1.5 s; pegado dos veces,
+«ya tenía»; las funciones, como con el c6 entero (solo cambian
+`fn_banco_huellas`, por las cuatro vistas que el entero rehace, y el
+comentario del sello del libro). **Encima del borrador** (la misma marca
+con las funciones de antes) se para y lo dice («lo que había en la base no
+era ni el banco de antes ni el de este arreglo … Pega la c6-banco.sql de
+hoy, entera»), sin tocar nada: en producción no está, así que no pasa.
+`pantalla-f12.json`, `-f15` y `-f16`, capturadas otra vez (cambian las
+huellas de c6); `pantalla.js` entera, 1659 ✓ y 0 ✗, «Todo en orden».
+
 ## 0b. La prueba final en el banco, de cero
 
 Lo mismo que los pasos 1 a 11 de arriba, sin tocar producción. Tarda segundos:
@@ -2042,8 +2904,8 @@ D=../../docs/conta
 #   → PRUEBAS total=113 ok=113 fallan=0 omitidas=0   (en 17.6; en 16, ok=112
 #     omitidas=1: la 109, MAINTAIN, es de Postgres 17)
 #   → PRUEBAS total=161 ok=161 fallan=0 omitidas=0
-# (Con las dos partes de c6 en vez del entero —$D/c6-banco-parte1.sql
-# $D/c6-banco-parte2.sql, en ese orden—, lo mismo.)
+# (Con las partes de c6 en vez del entero —$D/c6-banco-parte1.sql
+# $D/c6-banco-parte2.sql $D/c6-banco-parte3.sql, en ese orden—, lo mismo.)
 
 # Idempotencia: sobre la MISMA base, volver a pegar c1, c2, c3, c4 y c6
 # (dos veces) y las pruebas otra vez; tiene que seguir todo en verde.
@@ -2081,10 +2943,14 @@ done   # (los resultados, en pruebas.c2_resultado … c6_resultado)
 # de las suites, c6-pruebas sigue en verde (ronda 4c). Los dos caminos,
 # también con las dos partes de c6 en vez del entero (ronda 4d).
 
-# El archivo entero y sus dos partes (ronda 4d): las dos partes dejan la
-# base igual que el entero (la foto del catálogo: funciones, tablas,
-# índices, policies, triggers y huellas), la parte 2 sola para con MX000
-# sin tocar nada, cada parte dos veces no cambia nada, y c6-pruebas en
+# El archivo entero y sus partes (ronda 4d; tres desde el 14-dic, C-F21):
+# el partidor (las partes de hoy, de su tamaño, lo de c6-banco.sql que
+# llevan, el margen —100 KB más en una sección siguen cabiendo— y que no
+# corta entre una función y su revoke), las partes dejan la base igual que
+# el entero (la foto del catálogo: funciones, tablas, índices, policies,
+# triggers y huellas), una parte sin la de antes para con MX000 sin tocar
+# nada (la 2 o la 3 solas; la 3 después de la 1), cada parte dos veces no
+# cambia nada, encima del entero se puede pegar cualquiera, y c6-pruebas en
 # verde encima (crea y borra sus bases; con PLANTILLA=<bd>, de una base
 # que ya tiene el banco: la de producción simulada, con la versión
 # anterior y sus datos):

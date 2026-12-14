@@ -74,7 +74,7 @@
    (14-nov, Fase 11c: EL TABLERO APRENDE LA NÓMINA) La plantilla de fábrica
    es ahora g16a (producción cuando Edgar pegue la lista v305: c15 dentro) y,
    encima, las capas del árbol que cambian en la 11c, en el orden en que las
-   pega Edgar (CAPAS: c3, c6 en dos partes, c10, c15; c16 al final), cada una
+   pega Edgar (CAPAS: c3, c6 en sus partes, c10, c15; c16 al final), cada una
    con su huella en el JSON (pantalla.js las compara). La semilla trae una
    nómina de Gusto DE VERDAD (c15: dos nóminas posteadas, una con día de pago
    después de hoy, cargos de Gusto casados y otros esperando), y se capturan
@@ -125,8 +125,11 @@ const SALIDA = path.join(__dirname, 'pantalla-f16.json');
 const ENV = { ...process.env, PGHOST: '127.0.0.1', PGPORT: '5433', PGPASSWORD: 'editor_sql' };
 const DUENO = '00000000-0000-4000-a000-000000000001', EQUIPO = '00000000-0000-4000-a000-000000000002';
 const huella = f => crypto.createHash('sha1').update(fs.readFileSync(path.isAbsolute(f) ? f : path.join(ROOT, f))).digest('hex').slice(0, 12);
+// (14-dic, C-F21) las partes de c6, en orden: las que genera pruebas/conta/partir-c6.py (desde ese día, tres)
+const PARTES_C6 = fs.readdirSync(path.join(ROOT, 'docs/conta')).map(f => /^c6-banco-parte(\d+)\.sql$/.exec(f)).filter(Boolean)
+  .sort((a, b) => Number(a[1]) - Number(b[1])).map(m => 'docs/conta/' + m[0]);
 // (11c) las capas del árbol que cambian en la Fase 11c, en el orden de Edgar (encima de la plantilla), y c16 al final
-const CAPAS = ['docs/conta/c3-puentes.sql', 'docs/conta/c6-banco-parte1.sql', 'docs/conta/c6-banco-parte2.sql', 'docs/conta/c10-costo-obra.sql',
+const CAPAS = ['docs/conta/c3-puentes.sql', ...PARTES_C6, 'docs/conta/c10-costo-obra.sql',
   'docs/conta/c15-nomina.sql'];
 // (11c) el c16 y la semilla de la nómina: los del árbol, o los que se digan (el prototipo, mientras no estén en el árbol)
 const C16 = process.env.C16 ? path.resolve(process.env.C16) : path.join(ROOT, 'docs/conta/c16-tablero.sql');

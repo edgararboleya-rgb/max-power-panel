@@ -3243,6 +3243,8 @@
     // (c17, tercera vuelta) la tarjeta nueva cerrada todavía no tiene cuerpo: se pinta y se cablea al abrirla (desplegar)
     if (card.querySelector(".ct-mov-det[data-bn-vacia]")) return;
     card.querySelectorAll("[data-op]").forEach(b => b.addEventListener("click", () => abrirOpcion(card, m, (m.opciones || [])[Number(b.dataset.op)])));
+    // (C-F33) «¿este pagador es este cliente?» y «ya no»
+    wirePagador(card, m);
     const ot = card.querySelector("[data-otra]"); if (ot) ot.addEventListener("click", () => abrirOtra(card, m));
     card.querySelectorAll("[data-stripe-po]").forEach(b => b.addEventListener("click", () => accionStripe(card, { accion: "casar_payout", po: b.dataset.stripePo, movimiento_id: m.movimiento_id },
       r => r && r.casado === false ? "No casó: sigue en la bandeja" : `Casado con el depósito de Stripe ${b.dataset.stripePo}`)));
@@ -3339,7 +3341,7 @@
     // lo de siempre: el texto del banco, sus avisos, la IA y sus botones (con la Bandeja nueva, detrás de «Más opciones»)
     // (cuarta vuelta) en la tarjeta nueva los botones del banco ya no llaman directo a su puerta ni sale ninguno como botón principal
     // (bnBotonBancoHTML), y arriba no van el tipo del banco («DEBIT») ni por dónde entró («entró por plaid»): a Edgar no le dicen nada
-    const viejo = () => `${jr ? jornalHTML(m, jr) : `${chq ? chequeHTML(chq, false) : ""}<p class="ct-texto">${esc(bn ? bnTextoBanco(m, bn) : m.texto)}</p>${nomBandejaHTML(m)}${dichoNo ? `<p class="ct-jr-enlace ct-jr-dicho">Dijiste que no es de la cuadrilla: se clasifica como siempre. <button type="button" class="ct-jr-link" data-jr-quitar>Sí lo es</button></p><div class="ct-jr-res"></div>` : repartirLinkHTML(m)}`}
+    const viejo = () => `${jr ? jornalHTML(m, jr) : `${chq ? chequeHTML(chq, false) : ""}<p class="ct-texto">${esc(bn ? bnTextoBanco(m, bn) : m.texto)}</p>${bn ? "" : pagadorHTML(m, null)}${nomBandejaHTML(m)}${dichoNo ? `<p class="ct-jr-enlace ct-jr-dicho">Dijiste que no es de la cuadrilla: se clasifica como siempre. <button type="button" class="ct-jr-link" data-jr-quitar>Sí lo es</button></p><div class="ct-jr-res"></div>` : repartirLinkHTML(m)}`}
         ${jr ? "" : `${m._esStripe ? `<p class="ct-aviso warn ct-aviso-dep">Depósito de Stripe: casa solo con su depósito en «Cobros en línea» (cuando Stripe mande su detalle${(m._stripe || []).length ? ", o con «Es el depósito…» aquí abajo" : ""}). No lo clasifiques ni lo registres aquí: el dinero entraría dos veces. Si es de antes de instalar los cobros en línea, sácalo allí con «Ya está en el libro» y vuelve aquí.</p>` : ""}
         ${m._stripeFuera ? `<p class="ct-aviso ct-aviso-dep">Depósito de Stripe de fuera de la app (${esc(m._stripeFuera.fuera_motivo || "ya está en el libro")}): regístralo aquí como siempre.</p>` : ""}
         ${m.posible_duplicado_de ? `<p class="ct-aviso warn">Se parece al del ${fecha(m.duplicado_fecha)} «${esc(m.duplicado_descripcion)}»${m.duplicado_origen && !bn ? ` (entró por ${esc(m.duplicado_origen)})` : ""}.</p>` : ""}
@@ -3366,6 +3368,95 @@
         ${bn ? `${bnHTML(m, bn)}${bnMasHTML(m, bn, viejo())}` : viejo()}
       `}</div>
     </article>`;
+  }
+
+  // ---------- (C-F33) QUIÉN PAGA POR UN CLIENTE ----------
+  // El cobro de un cliente que llega con el nombre de OTRA empresa (la del cliente, o quien paga por él). Lo dice la propuesta de c6:
+  // · «pagador»: Edgar ya dijo que ese pagador paga por un cliente, y lo de ese cliente por el monto exacto va primero. Aquí se dice,
+  //   con «No, ya no paga por …» (con su porqué) y, en la tarjeta nueva, «Ver lo suyo por este monto» (abre esa opción del banco con
+  //   su «Así es», como en «Más opciones»).
+  // · «pagador_ofrece»: el depósito cuadra justo con UNA sola factura de un cliente que el banco no nombra. Se pregunta «¿… paga por
+  //   …?», con «Sí, paga por …».
+  // Decirlo o quitarlo NO registra nada (el cobro lo sigue confirmando Edgar): la base lo recuerda y la propuesta del depósito se
+  // rehace. De un dinero que la app sabe que no es de un cliente (un prestamista, el propio Edgar: `sabe`) no se pregunta. Con una base
+  // sin esto (sin esas claves en la propuesta), nada
+  function pagadorHTML(m, t) {
+    if (!(num(m.monto) > 0) || (t && t.sabe)) return "";
+    const p = m.propuesta || {}, dis = t && !mfaActivo() ? " disabled" : "";
+    const al = p.pagador && Array.isArray(p.pagador.alias) ? p.pagador.alias.filter(a => a && a.id && a.pagador) : [];
+    if (al.length) {
+      const quien = a => `«${a.pagador}»`, cli = a => a.cliente || "ese cliente";
+      const nom = [...new Set(al.map(quien))].join(" o "), clis = [...new Set(al.map(cli))].join(" o ");
+      const ops = Array.isArray(m.opciones) ? m.opciones : [], i = ops.findIndex(o => o && o.pagador === true), n = i >= 0 ? bnNumOpcion(ops[i], i) : -1;
+      const ver = t && n >= 0 && Array.isArray(t.ops) && t.ops[n] ? `<button type="button" class="accion secundaria" data-pagador-ver="${n}"${dis}>Ver lo suyo por este monto</button>` : "";
+      return `<div class="ct-pagador" data-pagador-es>
+        <p class="ct-pagador-t">Me dijiste que ${esc(nom)} paga por ${esc(clis)}.</p>
+        <p class="ct-nota">${p.pagador.exacta ? `Lo suyo por este monto exacto va primero${t ? " en «Más opciones»" : " aquí abajo"}. No se registra nada hasta que tú lo confirmes.` : "Pero este depósito no cuadra justo con nada suyo por cobrar: míralo bien antes de elegir."}</p>
+        <div class="ct-acciones">${ver}${al.map(a => `<button type="button" class="accion secundaria" data-pagador-quitar="${esc(a.id)}"${dis}>No, ${esc(quien(a))} ya no paga por ${esc(cli(a))}</button>`).join("")}</div>
+        <div class="ct-pagador-res" data-pagador-res></div></div>`;
+    }
+    const o = p.pagador_ofrece;
+    if (!o || !o.pagador || !o.proyecto_id) return "";
+    const cli = o.cliente || o.obra || "este cliente";
+    return `<div class="ct-pagador" data-pagador-ofrece>
+      <p class="ct-pagador-t">¿«${esc(o.pagador)}» paga por ${esc(cli)}?</p>
+      <p class="ct-nota">Este depósito cuadra justo con ${o.factura ? `la factura #${esc(o.factura)}` : "una factura"} de ${esc(cli)}${o.obra && o.obra !== cli ? ` (${esc(o.obra)})` : ""}, pero el banco no nombra a ${esc(cli)}: lo manda «${esc(o.pagador)}». Si me dices que sí, lo recuerdo, y lo que mande «${esc(o.pagador)}» se mirará primero contra lo de ${esc(cli)}. El cobro lo sigues confirmando tú.</p>
+      <div class="ct-acciones"><button type="button" class="accion secundaria" data-pagador-si${dis}>Sí, paga por ${esc(cli)}</button></div>
+      <div class="ct-pagador-res" data-pagador-res></div></div>`;
+  }
+  function wirePagador(card, m) {
+    const caja = card.querySelector("[data-pagador-ofrece], [data-pagador-es]"); if (!caja) return;
+    const res = caja.querySelector("[data-pagador-res]"), p = m.propuesta || {};
+    const si = caja.querySelector("[data-pagador-si]");
+    if (si) si.addEventListener("click", () => {
+      const o = p.pagador_ofrece || {};
+      pagadorDecir(caja, res, "fn_banco_pagador_alta", { p_movimiento: m.movimiento_id, p_proyecto: o.proyecto_id, p_pagador: o.pagador }, m);
+    });
+    caja.querySelectorAll("[data-pagador-quitar]").forEach(b => b.addEventListener("click", () => {
+      res.innerHTML = `<form class="ct-pide" data-pagador-baja novalidate><label class="ct-campo">¿Por qué ya no? (queda escrito)<textarea name="motivo" rows="2" required></textarea></label>
+        <div class="ct-acciones"><button type="submit" class="accion">Quitarlo</button><button type="button" class="accion secundaria" data-cerrar>Cancelar</button></div></form>`;
+      const f = res.querySelector("form");
+      f.querySelector("[data-cerrar]").addEventListener("click", () => { res.innerHTML = ""; });
+      f.addEventListener("submit", ev => {
+        ev.preventDefault();
+        const motivo = String(f.elements.motivo.value || "").trim();
+        if (!motivo) { const e = f.querySelector(".ct-error"); if (e) e.remove(); f.insertAdjacentHTML("beforeend", `<p class="ct-aviso bad ct-error">Di por qué ya no (queda escrito).</p>`); return; }
+        pagadorDecir(caja, res, "fn_banco_pagador_baja", { p_alias: b.dataset.pagadorQuitar, p_motivo: motivo }, m);
+      });
+    }));
+    const ver = caja.querySelector("[data-pagador-ver]");
+    // (la caja de la opción va donde la de cualquier botón del banco, en «Más opciones»: se abre antes, para que se vea)
+    if (ver) ver.addEventListener("click", () => {
+      const t = bnDe(m), mas = card.querySelector("[data-bn-mas]");
+      if (!t) return;
+      if (mas && !mas.open) mas.open = true;
+      bnAbrirOpcion(card, m, t, Number(ver.dataset.pagadorVer));
+    });
+  }
+  // decirlo o quitarlo: la base lo recuerda (no registra nada), la propuesta de ESTE depósito se rehace (fn_banco_casar: lo demás
+  // pendiente se rehace en el siguiente «Casar») y la Bandeja se lee otra vez
+  async function pagadorDecir(caja, res, fn, args, m) {
+    if (S.ocupado) return;
+    S.ocupado = true;
+    const bots = [...caja.querySelectorAll("button")].filter(b => !b.disabled);
+    bots.forEach(b => { b.disabled = true; });
+    const f = res.querySelector("form");
+    res.insertAdjacentHTML("beforeend", `<p class="ct-aviso ct-espera" role="status" data-pagador-espera>Un momento…</p>`);
+    let r;
+    try { r = await DB._rpc(fn, args); }
+    catch (err) {
+      S.ocupado = false;
+      bots.forEach(b => { b.disabled = false; });
+      const e = res.querySelector("[data-pagador-espera]"); if (e) e.remove();
+      if (f) { const v = f.querySelector(".ct-error"); if (v) v.remove(); }
+      res.insertAdjacentHTML("beforeend", `<p class="ct-aviso bad ct-error">${esc(bnError(err, false))}</p>`);
+      return;
+    }
+    try { await DB._rpc("fn_banco_casar", { p_movimiento: m.movimiento_id }); } catch (e) { /* la rehace el siguiente «Casar» */ }
+    S.ocupado = false;
+    S.hooks.avisar((r && r.aviso) || "Hecho.");
+    S.saldos = null;
+    await pintarBandeja();
   }
 
   // Los campos que una opción puede pedir (c6: pide / pide_motivo)
@@ -4486,7 +4577,7 @@
     // obra: subirlo es mejor que contestarla aquí. Si se registra aquí y el recibo llega después, la Bandeja lo cambia o lo pregunta
     // (solo en la compra a un COMERCIO: de un Zelle a una persona o de un traspaso no hay recibo que subir)
     const sube = num(m.monto) < 0 && m.motivo === "sin_ticket" && t.clase === "comercio" && (!rec || (!rec.accion && !rec.aviso) || ((rec.accion === "gasto" || rec.accion === "ia") && reglaObra((rec.datos || {}).cuenta) === "obligatoria"));
-    return `<section class="ct-bn" data-bn>${t.deshecho && !(rec && rec.deshecha) ? `<p class="ct-nota ct-bn-deshecho" data-bn-deshecho>Deshiciste lo que se había registrado de este movimiento: ya no entra solo, te lo pregunto.</p>` : ""}${arriba}
+    return `<section class="ct-bn" data-bn>${t.deshecho && !(rec && rec.deshecha) ? `<p class="ct-nota ct-bn-deshecho" data-bn-deshecho>Deshiciste lo que se había registrado de este movimiento: ya no entra solo, te lo pregunto.</p>` : ""}${arriba}${pagadorHTML(m, t)}
       ${sube ? `<p class="ct-nota ct-bn-sube" data-bn-sube>¿Tienes la foto del recibo de esta compra? Súbela a su obra y este cargo se casa solo con ella. Si lo registras aquí y el recibo llega después, te aviso arriba para cambiarlo.</p>` : ""}
       ${bnCfg().dimelo === false ? "" : `<form class="ct-bn-dim" data-bn-dim novalidate>
         <label class="ct-campo">¿Qué es? Dímelo con tus palabras<textarea name="frase" data-bn-frase rows="2" maxlength="600" placeholder="${esc(num(m.monto) > 0 ? "Ej.: es el pago de la factura de la cocina de la obra de la calle Roble" : "Ej.: material para la obra de la calle Roble")}"${dis}>${esc(frase)}</textarea></label>
@@ -7349,6 +7440,72 @@
   // CONCILIAR
   // ============================================================
   const ultimoDiaMesAnterior = () => { const h = hoyMiami(); const [a, m] = partes(h); const d = new Date(Date.UTC(a, m - 1, 0)); return d.toISOString().slice(0, 10); };
+  // (14-dic-2026, C-D11) LA TARJETA QUE CORTA A MITAD DE MES. El cierre pide la conciliación al último día del mes y el statement de la
+  // tarjeta corta el 21 o el 22: «saldo del corte + lo que pasó después». La base lo calcula con lo que el banco ya trajo después del
+  // corte (fn_conciliar con {"desde_corte": {…, "solo_calcular": true}} en vez del saldo: no escribe nada) y la pantalla lo enseña (la
+  // lista y la suma); con «Usar …», la conciliación del fin de mes queda con ese saldo, su motivo y su documento ya escritos, y
+  // provisional hasta que el statement siguiente lo confirme (v_conciliacion, «desde_corte»). Si un mes se puede cerrar con ella lo
+  // dice el cierre, no esta pantalla.
+  const finDeMes = iso => { const [a, m] = partes(iso); return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10); };
+  const corteFinDef = f => { const fin = f ? finDeMes(f) : ultimoDiaMesAnterior(); return fin < hoyMiami() ? fin : ultimoDiaMesAnterior(); };
+  const conSigno = v => { const n = num(v); return n == null || Number.isNaN(n) ? "—" : (n > 0 ? "+" : n < 0 ? "−" : "") + fmtAbs(n); };
+  const pideCorte = p => JSON.stringify({ desde_corte: p });
+  const ESTADO_CORTE = { provisional: ["provisional", "warn"], confirmado: ["confirmado por el statement siguiente", "ok"], no_cuadra: ["no cuadra con el statement siguiente", "bad"], cambio: ["cambió lo de esas fechas", "bad"] };
+  // la lista de lo que pasó después del corte, como lo mueve el saldo del statement (en una tarjeta, una compra sube lo que debes)
+  const corteMovsHTML = (movs, tarjeta) => `<ul class="ct-partidas ct-corte-movs">${movs.map(m => `<li class="ct-partida"><span class="ct-partida-f">${fechaLarga(m.fecha)}</span><span class="ct-partida-d"><b>${esc(m.descripcion || "")}</b>${m.estado === "ignorado" ? "<small>Lo ignoraste, pero el banco lo cobró: cuenta en el saldo.</small>" : ""}</span><span class="ct-partida-m ct-num">${conSigno((tarjeta ? -1 : 1) * num(m.monto))}</span></li>`).join("")}</ul>`;
+  function corteResultadoHTML(r) {
+    if (!r || !r.corte) return `<p class="ct-aviso warn" data-corte-falta>${esc(cap(r && r.falta ? r.falta : "falta el corte"))}.</p>`;
+    const tarjeta = r.tipo === "tarjeta", movs = Array.isArray(r.movimientos) ? r.movimientos : [];
+    return `<div class="ct-corte-res" data-corte-res>
+        <p class="ct-corte-cifra">Al ${esc(fechaLarga(r.fecha))}${tarjeta ? ", lo que debes" : ""}: <b class="ct-num">${esc(fmt(r.saldo_fin))}</b></p>
+        <p class="ct-nota">El statement del ${esc(fechaLarga(r.corte))}: ${esc(fmt(r.saldo_corte))} · lo que pasó después (${esc(plural(r.n, "movimiento", "movimientos"))}): ${esc(conSigno(r.efecto))}</p>
+        ${movs.length ? corteMovsHTML(movs, tarjeta) : `<p class="ct-nota">El banco no trae nada después del corte.</p>`}
+        ${(Array.isArray(r.avisos) ? r.avisos : []).map(a => `<p class="ct-aviso">${esc(a)}</p>`).join("")}
+        ${r.puede
+          ? `<p class="ct-nota" data-corte-motivo>Quedará escrito por qué vale: ${esc(r.motivo)} Documento: ${esc(r.documento)}.</p>
+             <div class="ct-acciones"><button type="button" class="accion" id="ct-corte-usar">Usar ${esc(fmt(r.saldo_fin))} al ${esc(fechaLarga(r.fecha))}</button></div>`
+          : `<p class="ct-aviso warn" data-corte-falta>Todavía no se puede usar: ${esc(r.falta || "")}.</p>`}
+      </div>`;
+  }
+  function corteFormHTML(r, fin, pide) {
+    const archs = Array.isArray(r.archivos) ? r.archivos : [], pd = pide || {};
+    const elegido = r.archivo && r.archivo.id && archs.some(a => String(a.id) === String(r.archivo.id)) ? String(r.archivo.id) : "";
+    const tarjeta = r.tipo === "tarjeta";
+    return `<p class="ct-nota">El cierre pide cada cuenta conciliada al último día del mes. Si el statement corta antes (el 21, el 22), aquí sale el saldo de ese día: el del corte más lo que el banco ya trajo después.</p>
+      <form id="ct-corte-form" class="ct-pide" novalidate>
+        <div class="ct-fila">
+          <label class="ct-campo">Al día<input name="fin" type="date" required value="${esc(fin)}"></label>
+          <label class="ct-campo">El statement del corte<select name="archivo">${archs.map(a => `<option value="${esc(a.id)}"${String(a.id) === elegido ? " selected" : ""}>${esc(fechaLarga(a.saldo_al))} · ${esc(fmt(a.saldo))}${a.del_banco ? "" : " (un lote, no el statement)"}</option>`).join("")}<option value=""${elegido ? "" : " selected"}>Lo escribo yo</option></select></label>
+          <label class="ct-campo" data-corte-mano${elegido ? " hidden" : ""}>Fecha del corte<input name="corte" type="date" value="${esc(!elegido ? pd.corte || r.corte || "" : "")}"></label>
+          <label class="ct-campo" data-corte-mano${elegido ? " hidden" : ""}>Saldo del corte${tarjeta ? " (lo que debías)" : ""}<input name="saldo_corte" inputmode="decimal" placeholder="1,234.56" autocomplete="off" value="${esc(!elegido ? pd.saldo_corte || "" : "")}"></label>
+          <label class="ct-campo">Dónde está el statement (si quieres)<input name="documento" placeholder="el PDF del statement" autocomplete="off" value="${esc(pd.documento || "")}"></label>
+          <button type="submit" class="accion secundaria">Calcular</button>
+        </div>
+      </form>
+      <div id="ct-corte-res">${corteResultadoHTML(r)}</div>`;
+  }
+  // lo que pide una conciliación que salió del corte para calcularla otra vez (el mismo statement, el mismo documento)
+  const pideDeConc = c => { const d = c.desde_corte || {}; const p = d.archivo && d.archivo.id ? { archivo: d.archivo.id } : { corte: d.corte, saldo_corte: String(d.saldo_corte) }; if (c.saldo_documento) p.documento = c.saldo_documento; return p; };
+  // lo que dice hoy la conciliación que salió del corte, en llano (con las cifras de la vista; su «texto» es el del SQL Editor)
+  function corteEstadoTexto(c) {
+    const d = c.desde_corte, abierta = c.estado === "abierta", fin = fechaLarga(c.fecha_corte);
+    const sig = `el statement del ${fechaLarga(d.siguiente_al)} dice ${fmt(d.siguiente_saldo)}; quitando lo que el banco trajo después del ${fin}`;
+    if (d.estado === "provisional") return `Provisional: es el saldo del statement del ${fechaLarga(d.corte)} (${fmt(d.saldo_corte)}) más ${plural(d.n, "movimiento", "movimientos")} del banco hasta el ${fin}. Lo confirma el statement siguiente, cuando llegue.`;
+    if (d.estado === "confirmado") return `Confirmado: ${sig}, da ${fmt(d.fin_segun_siguiente)}, lo mismo que este saldo.`;
+    if (d.estado === "no_cuadra") return `No cuadra: ${sig}, este saldo sería ${fmt(d.fin_segun_siguiente)}, no ${fmt(d.saldo_fin)}. Falta o sobra algo del banco en esas fechas, o el saldo del corte no era ese. ${abierta ? "Míralo antes de confirmarla." : "Si este saldo no era, reábrela con su motivo y hazla otra vez."}`;
+    if (d.estado === "cambio") return `Cambió lo de esas fechas: el cálculo usó ${plural(d.n, "movimiento", "movimientos")} del banco después del corte y ahora hay ${num(d.n_ahora)}; con ellos el saldo sería ${fmt(d.saldo_ahora)}, no ${fmt(d.saldo_fin)}. ${abierta ? "Calcúlalo otra vez desde el corte." : "Reábrela con su motivo y calcúlalo otra vez desde el corte."}`;
+    return d.texto || "";
+  }
+  function corteEstadoHTML(c) {
+    const d = c.desde_corte, [t, k] = ESTADO_CORTE[d.estado] || [d.estado || "", ""];
+    const movs = Array.isArray(d.movimientos) ? d.movimientos : [];
+    return `<div class="ct-corte-est" data-corte-estado="${esc(d.estado || "")}">
+        <p class="ct-corte-pills">${pill("Saldo desde el corte")} ${pill(t, k)}</p>
+        <p class="ct-nota" data-corte-texto>${esc(corteEstadoTexto(c))}</p>
+        ${c.saldo_motivo ? `<p class="ct-nota" data-corte-motivo><b>Por qué vale este saldo:</b> ${esc(c.saldo_motivo)}${c.saldo_documento ? ` Documento: ${esc(c.saldo_documento)}.` : ""}</p>` : ""}
+        ${movs.length ? `<details class="ct-detalles ct-corte-det"><summary>Lo que pasó después del corte · ${esc(plural(movs.length, "movimiento", "movimientos"))}</summary>${corteMovsHTML(movs, d.tipo === "tarjeta" || String(c.cuenta).startsWith("2"))}</details>` : ""}
+      </div>`;
+  }
 
   async function pintarConciliar() {
     if (S.conc) return pintarConciliacion(S.conc);
@@ -7379,15 +7536,81 @@
           </div>
         </form>
         <div id="ct-conc-aviso"></div>
+        <div class="ct-acciones"><button type="button" class="accion secundaria" id="ct-corte-abrir" aria-expanded="false" aria-controls="ct-corte">¿Corta a mitad de mes? Saldo del corte + lo que pasó después</button></div>
+        <div id="ct-corte" class="ct-corte" hidden></div>
       </section>
       <section class="ct-card"><h2>Conciliaciones</h2>
         ${lista.length ? `<div class="ct-tabla-env"><table class="ct-tabla"><thead><tr><th>Cuenta</th><th>Corte</th><th>Tipo</th><th>Estado</th><th class="r">Statement</th><th class="r">Libros</th><th class="r">Diferencia</th><th></th></tr></thead><tbody>
-          ${lista.map(c => `<tr><td>${esc(c.cuenta_nombre)}<br><small>${esc(c.cuenta)}</small></td><td>${fechaLarga(c.fecha_corte)}</td><td>${esc(c.tipo)}</td><td>${estadoPill(c.estado)}</td><td class="r ct-num">${fmt(c.saldo_statement)}</td><td class="r ct-num">${fmt(c.saldo_libros)}</td><td class="r ct-num ${num(c.diferencia) === 0 ? "ok-txt" : num(c.diferencia) == null ? "" : "bad-txt"}">${fmt(c.diferencia)}</td><td><button type="button" class="accion secundaria chica" data-conc="${esc(c.conciliacion_id)}">Abrir</button></td></tr>`).join("")}
+          ${lista.map(c => `<tr><td>${esc(c.cuenta_nombre)}<br><small>${esc(c.cuenta)}</small></td><td>${fechaLarga(c.fecha_corte)}</td><td>${esc(c.tipo)}</td><td>${estadoPill(c.estado)}${c.desde_corte ? ` ${pill("desde el corte", (ESTADO_CORTE[c.desde_corte.estado] || [])[1] || "")}` : ""}</td><td class="r ct-num">${fmt(c.saldo_statement)}</td><td class="r ct-num">${fmt(c.saldo_libros)}</td><td class="r ct-num ${num(c.diferencia) === 0 ? "ok-txt" : num(c.diferencia) == null ? "" : "bad-txt"}">${fmt(c.diferencia)}</td><td><button type="button" class="accion secundaria chica" data-conc="${esc(c.conciliacion_id)}">Abrir</button></td></tr>`).join("")}
         </tbody></table></div>` : `<p class="ct-nota">Todavía no hay ninguna.</p>`}
       </section>`;
     marcarVolver();
     const form = $("ct-conc-form");
-    form.cuenta.addEventListener("change", () => { const c = sal.find(x => x.cuenta === form.cuenta.value); S.concCuenta = form.cuenta.value; form.fecha.value = fechaDef(c); form.saldo.value = saldoDef(c); });
+    const corteAbrir = $("ct-corte-abrir"), cortePanel = $("ct-corte");
+    const corteCerrar = () => { cortePanel.hidden = true; cortePanel.innerHTML = ""; corteAbrir.setAttribute("aria-expanded", "false"); };
+    form.cuenta.addEventListener("change", () => { const c = sal.find(x => x.cuenta === form.cuenta.value); S.concCuenta = form.cuenta.value; form.fecha.value = fechaDef(c); form.saldo.value = saldoDef(c); corteCerrar(); });
+    // (C-D11) «¿Corta a mitad de mes?»: pide el cálculo (sin escribir nada), lo enseña, y «Usar …» lo usa
+    const corteLlamar = async (cuenta, fin, pide, usar) => DB._rpc("fn_conciliar", { p_cuenta: cuenta, p_fecha_corte: fin, p_saldo_statement: pideCorte(usar ? pide : Object.assign({ solo_calcular: true }, pide)) });
+    const corteMontar = (r, cuenta, fin, pide) => {
+      cortePanel.innerHTML = corteFormHTML(r, fin, pide);
+      const cf = $("ct-corte-form");
+      const verMano = () => cortePanel.querySelectorAll("[data-corte-mano]").forEach(l => { l.hidden = !!cf.archivo.value; });
+      cf.archivo.addEventListener("change", verMano);
+      cf.addEventListener("submit", async ev => {
+        ev.preventDefault();
+        if (S.ocupado) return;
+        const res = $("ct-corte-res"), fin2 = cf.fin.value;
+        const p = {};
+        if (cf.archivo.value) p.archivo = cf.archivo.value;
+        else { p.corte = cf.corte.value; p.saldo_corte = cf.saldo_corte.value.trim(); }
+        if (cf.documento.value.trim()) p.documento = cf.documento.value.trim();
+        const falta = !fin2 ? "Falta el día al que va el saldo (el último del mes)." : !cf.archivo.value && !p.corte ? "Falta la fecha del corte." : !cf.archivo.value && !p.saldo_corte ? "Falta el saldo del corte, como lo dice el statement." : null;
+        if (falta) { res.innerHTML = `<p class="ct-aviso bad ct-error">${esc(falta)}</p>`; return; }
+        S.ocupado = true;
+        res.innerHTML = `<p class="ct-aviso">Calculando…</p>`;
+        try {
+          const r2 = await corteLlamar(cuenta, fin2, p, false);
+          S.ocupado = false;
+          corteMontar(r2 || {}, cuenta, fin2, p);
+        } catch (err) {
+          res.innerHTML = `<p class="ct-aviso bad ct-error">${esc(esFalloDeRed(err) ? "Sin señal: no se calculó." : err.message)}</p>`;
+        } finally { S.ocupado = false; }
+      });
+      const usar = $("ct-corte-usar");
+      if (usar) usar.addEventListener("click", async () => {
+        if (S.ocupado) return;
+        S.ocupado = true; usar.disabled = true;
+        // lo que se calculó es lo que se usa: el mismo statement (el elegido, o el que la base tomó sola) o lo escrito
+        const p = Object.assign({}, pide); if (!p.archivo && !p.corte && r.archivo && r.archivo.id) p.archivo = r.archivo.id;
+        try {
+          const r3 = await corteLlamar(cuenta, fin, p, true);
+          S.ocupado = false;
+          if (!r3 || !r3.conciliacion) throw new Error("La base no devolvió la conciliación.");
+          S.saldos = null;
+          S.hooks.avisar(`Listo: el saldo al ${fechaLarga(fin)} salió del corte, con su porqué escrito. Es provisional hasta el statement siguiente.`);
+          S.conc = r3.conciliacion;
+          return pintarConciliacion(S.conc);
+        } catch (err) {
+          usar.disabled = false;
+          const res = $("ct-corte-res"); if (res) res.insertAdjacentHTML("beforeend", `<p class="ct-aviso bad ct-error">${esc(esFalloDeRed(err) ? "Sin señal: no se usó." : err.message)}</p>`);
+        } finally { S.ocupado = false; }
+      });
+    };
+    corteAbrir.addEventListener("click", async () => {
+      if (!cortePanel.hidden) return corteCerrar();
+      if (S.ocupado) return;
+      const cuenta = form.cuenta.value, fin = corteFinDef(form.fecha.value);
+      cortePanel.hidden = false; corteAbrir.setAttribute("aria-expanded", "true");
+      cortePanel.innerHTML = `<p class="ct-aviso">Calculando…</p>`;
+      S.ocupado = true;
+      try {
+        const r = await corteLlamar(cuenta, fin, {}, false);
+        S.ocupado = false;
+        corteMontar(r || {}, cuenta, fin, {});
+      } catch (err) {
+        cortePanel.innerHTML = `<p class="ct-aviso bad ct-error">${esc(esFalloDeRed(err) ? "Sin señal: no se calculó." : err.message)}</p>`;
+      } finally { S.ocupado = false; }
+    });
     form.addEventListener("submit", async ev => {
       ev.preventDefault();
       if (S.ocupado) return;
@@ -7440,9 +7663,11 @@
         </div>
         <p class="ct-nota ct-num">${esc(c.identidad || "")}</p>
         ${c.estado === "abierta" && c.falta ? `<p class="ct-aviso warn">${esc(c.falta)}</p>` : ""}
+        ${c.desde_corte ? corteEstadoHTML(c) : c.saldo_motivo ? `<p class="ct-nota" data-corte-motivo><b>Por qué vale este saldo:</b> ${esc(c.saldo_motivo)}${c.saldo_documento ? ` Documento: ${esc(c.saldo_documento)}.` : ""}</p>` : ""}
         ${c.estado === "confirmada" ? `<p class="ct-nota">Confirmada el ${c.confirmada_el ? fechaLarga(String(c.confirmada_el).slice(0, 10)) : "—"}${c.reabierta_el ? ` · se reabrió el ${fechaLarga(String(c.reabierta_el).slice(0, 10))}: ${esc(c.reabierta_motivo || "")}` : ""}</p>` : ""}
         <div class="ct-acciones">
           ${c.lista_para_confirmar ? `<button type="button" class="accion" id="ct-conf">Confirmar la conciliación</button>` : ""}
+          ${c.estado === "abierta" && c.desde_corte ? `<button type="button" class="accion${c.desde_corte.estado === "cambio" ? "" : " secundaria"}" id="ct-corte-otra">Calcular otra vez desde el corte</button>` : ""}
           ${c.estado === "abierta" ? `<button type="button" class="accion secundaria" id="ct-recalc">Recalcular</button><button type="button" class="accion secundaria" id="ct-saldo">Cambiar el saldo del statement</button>` : ""}
           ${c.estado === "confirmada" && c.tipo === "normal" ? `<button type="button" class="accion secundaria" id="ct-reabrir">Reabrir (con su motivo)</button>` : ""}
         </div>
@@ -7477,6 +7702,7 @@
     };
     const conf = $("ct-conf"); if (conf) conf.addEventListener("click", () => accion("fn_conciliacion_confirmar", { p_conciliacion: id }, r => `Conciliación confirmada${r && Array.isArray(r.alarmas) && r.alarmas.length ? ` · ${r.alarmas.length} partida(s) con alarma` : ""}`));
     const rec = $("ct-recalc"); if (rec) rec.addEventListener("click", () => accion("fn_conciliar", { p_cuenta: c.cuenta, p_fecha_corte: c.fecha_corte, p_saldo_statement: null }, () => "Recalculada"));
+    const co = $("ct-corte-otra"); if (co) co.addEventListener("click", () => accion("fn_conciliar", { p_cuenta: c.cuenta, p_fecha_corte: c.fecha_corte, p_saldo_statement: pideCorte(pideDeConc(c)) }, r => `Calculado otra vez desde el corte: ${fmt(r && r.saldo_statement)} al ${fechaLarga(c.fecha_corte)}`));
     const sal = $("ct-saldo"); if (sal) sal.addEventListener("click", () => montarForma(card, formaHTML("El saldo final del statement, tal como lo dice", campoHTML("saldo", tarjeta ? "Saldo (lo que debes, en positivo)" : "Saldo final", "monto", "required"), "Guardar y recalcular"), v => accion("fn_conciliar", { p_cuenta: c.cuenta, p_fecha_corte: c.fecha_corte, p_saldo_statement: v.saldo }, () => "Saldo guardado y recalculada")));
     const re = $("ct-reabrir"); if (re) re.addEventListener("click", () => montarForma(card, formaHTML("Reabrir la conciliación (queda escrito por qué)", campoHTML("p_motivo", null, null, "required"), "Reabrir"), v => accion("fn_conciliacion_reabrir", { p_conciliacion: id, p_motivo: v.p_motivo }, () => "Reabierta")));
   }

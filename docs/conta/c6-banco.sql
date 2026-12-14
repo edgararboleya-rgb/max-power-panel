@@ -2,19 +2,46 @@
 -- C6 · El banco — Max Power Electrical Solutions, Inc. (Fase 6, bloque B
 -- de f06: los archivos del banco, el casado, la conciliación, los
 -- préstamos y los prepagados)
--- Supabase → SQL Editor. Se pega ENTERO (o en sus dos partes,
--- c6-banco-parte1.sql y después c6-banco-parte2.sql, que genera
--- pruebas/conta/partir-c6.py desde este: ver «EL ARCHIVO PARTIDO» en la
--- ronda 4d), después de c1-plan-de-cuentas.sql,
+-- Supabase → SQL Editor. Se pega ENTERO (o en sus tres partes,
+-- c6-banco-parte1.sql, c6-banco-parte2.sql y c6-banco-parte3.sql, en ese
+-- orden, que genera pruebas/conta/partir-c6.py desde este: ver «EL ARCHIVO
+-- PARTIDO» en la ronda 4d, y C-F21 en pruebas/conta/README.md), después de
+-- c1-plan-de-cuentas.sql,
 -- c2-libro.sql, c3-puentes.sql y c4-estados.sql, DE LA VERSIÓN QUE TRAE
 -- ESTA MISMA ENTREGA (sus marcas: c2 2026100201, c3 2026092601 y c4
 -- 2026100901; ver «CAMBIOS A c2, c3 Y c4», abajo: en la ronda 4 cambiaron
 -- c2 y c4, y en la ronda 5 c4 —la 2540 corriente—; se pegan ANTES que este,
--- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026120901
--- (fn_banco_version; la del 9-dic-2026, C-F28: el candado del prestamista
+-- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026121406
+-- (fn_banco_version; la del 14-dic-2026, C-F36: el pago en línea de
+-- QuickBooks —el depósito de QuickBooks Payments se propone con la factura
+-- que QuickBooks marcó pagada por ese monto, y su comisión y la suscripción
+-- del programa con su cuenta, nunca solos—, ver «C-F36», abajo. La
+-- anterior, 2026121405, la del mismo día, C-D11: la tarjeta que corta a
+-- mitad de mes —«Cuadrar» al último día con el saldo del corte más lo que
+-- el banco trajo después, provisional hasta el statement siguiente—, ver
+-- «C-D11», abajo. La de antes, 2026121404, la del mismo día, C-F33: quién
+-- paga por un cliente —el cobro que llega con el nombre de otra empresa, la
+-- del cliente o la de quien paga por él—, ver «C-F33», abajo. La de antes,
+-- 2026121403, la del mismo día, C-F35: el mismo cargo que llega
+-- por Plaid y por el estado de cuenta del banco con OTRO texto queda
+-- marcado «posible duplicado» de SU gemelo, siempre de alguno, también
+-- cuando el equivocado y el de verdad llegan en la misma carga, cuando el
+-- estado de cuenta trae otra vez un cargo ya dicho «es el mismo» y cuando
+-- Plaid quita un cargo ya contestado y lo manda otra vez con otro id; dos
+-- cargos del mismo monto de un mismo CSV ya no se marcan: se avisa, y lo
+-- de antes del corte que el otro camino ya trae después, también; ver
+-- «C-F35», abajo. La 2026121401 y la 2026121402, dos borradores del mismo
+-- día que no llegaron a producción, descartaban el gemelo que ya tenía uno
+-- propuesto (la primera) o dicho «es el mismo», o el que ya tomó otra fila
+-- de la misma carga (las dos); un primer borrador de la 2026121403 daba
+-- por seguro el gemelo de Plaid dicho «es el mismo» aunque Plaid lo hubiera
+-- quitado; y un segundo, al quitar Plaid un cargo, dejaba viva su
+-- corrección («modified», la misma transacción) y mandaba contestar que no
+-- era el mismo; y un tercero se llevaba también la corrección que ya se
+-- había REGISTRADO, y su reemplazo entraba sin marca. La anterior, 2026120901, la del 9-dic, C-F28: el candado del prestamista
 -- en fn_banco_clasificar —lo que el banco dice que es de un prestamista ya
 -- no entra por aquí como un gasto sin pasar por su tarjeta de la Bandeja—,
--- ver «C-F28», abajo. La anterior, 2026120301, la del 3-dic, C-F25: la tasa
+-- ver «C-F28», abajo. La de antes, 2026120301, la del 3-dic, C-F25: la tasa
 -- de un préstamo escrita con un espacio dentro, «6 9», ya no se lee 69 %,
 -- ver «C-F25», abajo. La de antes, 2026112801, la del 28-nov, C-F23: un saldo escrito
 -- con un espacio dentro o con coma decimal ya no se lee, ver «C-F23»; antes,
@@ -196,8 +223,27 @@
 --       Deshace un casado (el asiento que puso, lo reversa) y el movimiento
 --       vuelve a la bandeja con su propuesta. Dentro de una conciliación
 --       confirmada, no (se reabre antes).
+--   QUIÉN PAGA POR UN CLIENTE (14-dic-2026, C-F33; con los permisos de
+--   quien llama: NO son SECURITY DEFINER, y no tocan el libro)
+--   fn_banco_pagador_alta(p_movimiento uuid, p_proyecto text, p_pagador text default null)
+--       «Este pagador paga por el cliente de esta obra», desde un depósito
+--       (su propuesta lo pregunta en «pagador_ofrece», con estos mismos
+--       argumentos): lo que mande después va primero contra lo de ese
+--       cliente por el monto exacto. No registra nada. Devuelve {id,
+--       pagador, proyecto_id, cliente, ya, movimiento, aviso}; después la
+--       pantalla llama a fn_banco_casar(p_movimiento) (su propuesta, de nuevo).
+--   fn_banco_pagador_baja(p_alias uuid, p_motivo text)
+--       Lo quita, con su motivo (queda en banco_pagadores). {id, pagador, ya, aviso}.
 --   CONCILIAR
 --   fn_conciliar(p_cuenta text, p_fecha_corte date, p_saldo_statement text default null)
+--       (14-dic-2026, C-D11) DESDE EL CORTE: p_saldo_statement puede ser
+--       {"desde_corte": {"archivo": "<id>"}} (el estado de cuenta del
+--       corte) o {"desde_corte": {"corte": "AAAA-MM-DD", "saldo_corte":
+--       "…"}} (escritos), y "documento" si se quiere; con "solo_calcular":
+--       true no escribe nada y devuelve el cálculo (corte, saldo_corte,
+--       movimientos, n, efecto, saldo_fin, motivo, documento, puede,
+--       falta, avisos, archivos para elegir); sin él lo usa como el saldo
+--       del statement, con su motivo y su documento, provisional (ver 6).
 --   fn_conciliacion_partida(p_partida uuid, p_clase text, p_motivo text)
 --   fn_conciliacion_confirmar(p_conciliacion uuid)
 --   fn_conciliacion_reabrir(p_conciliacion uuid, p_motivo text)
@@ -1907,6 +1953,433 @@
 --   cifras de la marca) y sigue a 907 bytes del tope; lo nuevo va en la
 --   parte 2 (C-F21 sigue abierto).
 --
+-- C-F35 (14-dic-2026; marca 2026121403): EL MISMO CARGO POR PLAID Y POR EL
+-- ESTADO DE CUENTA, CON OTRO TEXTO. Plaid y el banco no escriben igual el
+-- mismo cargo («Mascotin» y «MASCOTIN SEGURO 800 …»), y el banco lo
+-- fecha uno a tres días antes o después. El importador (3, el paso 3) ya
+-- marcaba «posible duplicado» al que llegaba por un camino si había uno
+-- del otro con el mismo monto a 3 días o menos, dijera lo que dijera (en
+-- los dos órdenes: Plaid primero o el archivo primero). Lo que fallaba era
+-- DE CUÁL: entre varios del mismo monto y días cercanos tomaba el más
+-- cercano y, a igual distancia, el que entró antes, aunque ya tuviera su
+-- gemelo. Con dos cargos del mismo monto el mismo día en el estado de
+-- cuenta (un peaje y un seguro), los dos de Plaid quedaban marcados DEL
+-- MISMO; al decir «no es el mismo» del otro, ese cargo quedaba dos veces.
+-- Y lo que una fila de una carga tomaba ya no se le ofrecía a las
+-- siguientes de esa carga: si Plaid traía juntos, como lo hace (todo lo
+-- nuevo de una cuenta en una carga), un cargo de otra tienda del mismo
+-- monto y el de verdad, el de verdad entraba SIN marca. Y dos cargos del
+-- mismo monto en dos lotes del MISMO CSV (sin ids: dos tiendas, dos
+-- personas) se marcaban «posible duplicado» como si fueran uno. Lo que
+-- cambia (en fn_banco_importar_interno y, desde la tercera ronda, un freno
+-- en fn_banco_duplicado; nada más: ninguna tabla, vista, permiso ni nada de
+-- lo guardado):
+--   · 3 a) EL OTRO CAMINO, PRIMERO: Plaid contra el archivo o un CSV (y al
+--     revés), mismo monto a 3 días o menos, diga lo que diga: si hay uno,
+--     SIEMPRE se marca de alguno. Entre varios: primero el que comparte
+--     más palabras con su texto (de 4 letras o más, con alguna letra);
+--     después el LIBRE antes que el que ya tiene un gemelo de este camino;
+--     después el más cercano. «Ya tiene un gemelo de este camino»: uno de
+--     este camino marcado «posible duplicado» de él, o él marcado de uno
+--     de este camino, vivos y sin contestar (PROPUESTO); el que ya tomó
+--     otra fila de esta MISMA carga; y, cuando llega el estado de cuenta,
+--     uno de este camino que se dijo «es el mismo» que él (DICHO: un CSV
+--     no trae ids y el banco puede cambiar el FITID, así que otra
+--     descarga puede traer OTRA VEZ, con otra fecha u otro texto, el cargo
+--     ya contestado). Nada de eso se descarta: va detrás de lo libre. Solo
+--     se descarta el que ya tiene su gemelo SEGURO: un id de este camino,
+--     el que ya es la repetida de otra fila de esta carga (dos filas de una
+--     carga son dos cargos) y, para Plaid (un id por cargo), uno de Plaid
+--     que se dijo «es el mismo» que él. Y nunca lo ignorado (lo que Plaid
+--     quitó no fue), salvo lo de antes del corte, como siempre.
+--   · LO QUE SE QUITÓ NO CUENTA (tercera ronda). Plaid quita un cargo
+--     («removed») y lo manda otra vez con OTRO id, casi siempre en la
+--     misma carga. Lo que lleva la marca «quitada:» en sus ids, o lo que
+--     quita esta misma carga (se apunta antes de decidir sus filas), ya no
+--     es el gemelo seguro de nadie (el reemplazo de uno de Plaid dicho «es
+--     el mismo» queda MARCADO del cargo del estado de cuenta: el primer
+--     borrador de esta marca lo dejaba entrar sin marca, y el cargo
+--     contaba dos veces; el c6 de producción lo marcaba), ya no ocupa al
+--     suyo (está libre otra vez), y no es gemelo de nadie (ni en a ni en
+--     b: el reemplazo con la misma fecha y texto que el quitado entra sin
+--     marca; antes entraba marcado del que se quita, y decir «es el mismo»
+--     dejaba el cargo fuera). Y en el paso 2, el del estado de cuenta con
+--     la misma fecha, monto y texto que uno de Plaid quitado ya no se da
+--     por repetido de él (no entraba nunca): entra. Y «ES EL MISMO» QUE
+--     UNO QUE YA NO CUENTA no se deja decir (fn_banco_duplicado, MX008):
+--     si aquel del que un movimiento quedó marcado se quitó después, con
+--     la pregunta pendiente, decir «es el mismo» dejaría el cargo fuera de
+--     la contabilidad; se dice que este es el que vale (si aquel se dijo a
+--     su vez «es el mismo» que otro que sigue, sí se deja: el dinero lo
+--     lleva ese otro).
+--   · LA REGLA ENTERA de 3 a): para una fila de después del corte, con
+--     monto, que no es una repetida: si del otro camino hay alguno vivo
+--     (ni ignorado —salvo antes del corte—, ni quitado) de su cuenta, con
+--     su monto, a 3 días o menos, la fila entra marcada, salvo que cada
+--     uno de ellos tenga ya su gemelo seguro y vivo de este camino (un id
+--     de este camino; ser la repetida de otra fila de esta carga; o, solo
+--     para Plaid, uno de Plaid dicho «es el mismo» que Plaid no ha
+--     quitado).
+--     (Dos borradores del mismo día no llegaron a producción: la
+--     2026121401 descartaba también el que tenía un gemelo propuesto; la
+--     2026121402, lo dicho «es el mismo» también para el estado de cuenta y
+--     lo que ya tomó otra fila de la misma carga. Los dos dejaban entrar
+--     sin marca el gemelo de verdad en algún caso, y al decir «no es el
+--     mismo» del otro el cargo quedaba dos veces sin nada que preguntar.
+--     Ahora queda marcado él también: una pregunta más, nunca un cargo
+--     doble callado.)
+--   · 3 b) lo demás, como antes (lo escrito a mano, el que entró por este
+--     camino con otro id y la misma fecha, monto y descripción, el archivo
+--     contra un CSV, el mismo cheque), sin volver a mirar Plaid contra el
+--     estado de cuenta (ya lo vio a), salvo el de la misma fecha, monto y
+--     descripción (el banco que cambió el FITID).
+--   · DEL MISMO CSV: un cargo del mismo monto a 3 días o menos, con otro
+--     texto o con el mismo y otro día, de otro lote del mismo CSV, YA NO
+--     SE MARCA (se marcaba porque un CSV sin ids no tiene con qué
+--     distinguirlos): entra como nuevo y el lote lo AVISA, con hasta cinco
+--     ejemplos, por si fuera el mismo. Lo del mismo Plaid o del mismo
+--     archivo (cada uno con su id) sigue como estaba: dos pagos iguales el
+--     mismo día a dos personas, o la cuota del mismo monto cada dos
+--     semanas, no se marcan.
+--   · ANTES DEL CORTE: lo de antes del corte sigue entrando ignorado (está
+--     en la apertura), pero si el otro camino ya trae uno del mismo monto a
+--     3 días o menos, después del corte y sin su gemelo, la carga lo AVISA
+--     (si es el mismo, el de después contaría dos veces). No se marca: lo
+--     ignorado no espera respuesta, y el otro ya entró.
+--   · NADA SE IGNORA NI SE BORRA SOLO: la marca solo hace esperar al cargo
+--     (no se casa, no se clasifica, no entra solo por ninguna regla: las
+--     puertas del casado lo frenan, MX008) hasta que Edgar dice si es el
+--     mismo, como siempre.
+--   · LA MARCA SUBE a 2026121403 (lo de siempre: en el primer «Casar» lo
+--     pendiente se propone otra vez; lo que se propone no cambia).
+--   LO QUE YA ENTRÓ no se vuelve a marcar: la marca es parte de lo que dijo
+--   la importación (la guarda no la deja cambiar, y fn_banco_verificar
+--   compara cuántas marcó cada archivo). El c6 de producción marcaba de
+--   alguno casi siempre, pero no el segundo cargo del mismo monto de una
+--   misma carga cuando el primero se llevaba al único parecido, ni lo de
+--   antes del corte: esos pares pueden estar ya en una base. Para verlos:
+--   docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql (solo lee),
+--   que los enseña como «marcado de OTRO», «SIN LIGAR» o «antes del corte».
+--   Encima de producción (c6 2026120901): este archivo (entero o sus tres
+--   partes), o solo docs/conta/arreglos/2026-12-14-duplicados-csv-plaid.sql
+--   (las dos funciones, la marca y el sello de las huellas). Pruebas, de
+--   c6-pruebas.sql: la 174 (el peaje y el seguro: cada uno de Plaid,
+--   marcado de su gemelo; lo marcado no se registra; dicho «es el mismo»,
+--   el cargo entra una vez), la 175 (los dos órdenes, el QFX y Plaid a 3
+--   días sí y a 4 no, el de Plaid cuyo parecido ya tiene un gemelo
+--   propuesto, el mismo CSV con su aviso y el mismo Plaid), la 176 (cómo
+--   se elige: las palabras antes que el orden en que entraron, que la
+--   distancia y que lo libre; lo libre antes que lo propuesto, por los dos
+--   lados; lo dicho por Plaid y lo que ya casó por su id, nunca), la 177
+--   (el gemelo de verdad que llega después de uno equivocado, en los dos
+--   órdenes, sin registrar nada dos veces), la 178 (otra descarga del
+--   estado de cuenta de un cargo ya dicho «es el mismo»: el CSV con otra
+--   fecha o con otro texto y el QFX con otro FITID, marcados; lo libre
+--   antes que lo dicho, y lo dicho a la par de lo propuesto), la 179 (el
+--   gemelo de verdad en la MISMA carga, en los dos órdenes y con el peaje
+--   de cada día; lo libre sigue antes; lo seguro de la carga, nunca) y la
+--   180 (lo que Plaid quitó no es gemelo de nadie ni cuenta como
+--   propuesto, por los dos lados; las palabras cortas no cuentan; lo de
+--   antes del corte se avisa), la 189 (lo que Plaid quita y vuelve a
+--   mandar con otro id, en otra carga y en la misma, en los dos órdenes;
+--   lo quitado no ocupa al suyo ni es gemelo de nadie, ni se traga al del
+--   estado de cuenta; «es el mismo» que uno quitado no se deja decir) y
+--   la 190 (las palabras de cuatro letras cuentan; el
+--   gemelo de antes del corte se ofrece al que llega después del corte).
+--   Con el c6 de producción fallan la 174, la 175, la 176, la 178 (lo
+--   libre antes que lo dicho), la 179, la 180, la 189 (lo quitado en la
+--   misma carga, y «es el mismo» que uno quitado) y la 190 (las
+--   palabras); con el borrador 2026121402, la 178, la 179, la 180 y la
+--   189; con el primer borrador de la 2026121403, la 189.
+--   · CUARTA RONDA (la misma marca: nada de esto llegó a producción). LA
+--     CORRECCIÓN DE PLAID ES LA MISMA TRANSACCIÓN. Cuando Plaid corrige la
+--     fecha o el monto de un cargo que ya entró («modified»: el mismo id),
+--     la corrección entra como otra fila, marcada «posible duplicado» de
+--     la que ya estaba, con ese id escrito y sin id propio en sus ids (la
+--     copia). Lo que cambia:
+--       - si Plaid QUITA ese id, se van las dos: la copia que espera queda
+--         ignorada con el mismo motivo (antes se quedaba viva; el freno de
+--         «es el mismo» de la tercera ronda mandaba contestar que no, y el
+--         cargo contaba dos veces sin nada que preguntar), y en esa carga
+--         ya no es gemelo de nadie. La copia ya registrada sigue
+--         registrada, y la carga dice que hay que des-casarla e ignorarla
+--         (la marca «quitada:» es una por id: la lleva el original). La
+--         copia con un id propio (otra transacción que se juntó con ella,
+--         con el banco de antes) no se va;
+--       - DOS IDS DE PLAID SON DOS TRANSACCIONES (paso 2): lo que llega de
+--         Plaid con un id ya no se junta con una fila de Plaid que lleva
+--         escrito otro id (antes el reemplazo se juntaba en silencio con la
+--         copia, aunque estuviera ignorada o su original quitado, y no
+--         entraba nunca). Entra, y si la copia sigue viva con su fecha y
+--         texto, marcado de ella;
+--       - el freno de «es el mismo» (fn_banco_duplicado) NO vale para la
+--         misma transacción de Plaid (el mismo id en los dos, y este sin id
+--         propio): para lo que se quitó con el banco de antes, «es el
+--         mismo» es la respuesta buena. Para todo lo demás sigue;
+--       - EL GEMELO DICHO QUE SE VA CON SU REEMPLAZO YA DENTRO: si Plaid
+--         manda el reemplazo (otro id) ANTES de quitar el que se dijo «es el
+--         mismo» que el del estado de cuenta, el reemplazo entra sin marca
+--         (la regla: su gemelo de Plaid estaba vivo) y, al quitarse el
+--         dicho, el cargo queda dos veces. Lo que ya entró no se vuelve a
+--         marcar: la carga que lo quita lo AVISA, con hasta cinco ejemplos
+--         (si el reemplazo llega en la misma carga o después, entra
+--         marcado).
+--     LA REGLA DE 3 a) NO CAMBIA; «quitado» ahora incluye, en la carga que
+--     lo quita, a las copias del id que se quita. LO QUE QUEDA: una fila
+--     lleva una sola marca (si cae en el gemelo equivocado y se contesta
+--     bien que no, el par de verdad ya no se pregunta); la copia ya
+--     registrada de un id que Plaid quita no lleva la marca «quitada:»
+--     (lo dice la carga, una vez); y el aviso del gemelo dicho que se va es
+--     un aviso, no una marca.
+--     Pruebas: la 191 (la copia y su original se van juntos y el reemplazo
+--     queda marcado del cargo del estado de cuenta; el monto corregido; lo
+--     que se quitó con el banco de antes; dos ids de Plaid no se juntan;
+--     la copia con id propio no se va) y la 192 (el aviso del gemelo dicho
+--     que se va, y cuándo no; la copia de Plaid dicha «es el mismo» no le
+--     quita su gemelo al estado de cuenta). Con el segundo borrador de la
+--     2026121403 fallan las dos.
+--   · QUINTA RONDA (la misma marca: nada de esto llegó a producción). LA
+--     CORRECCIÓN YA REGISTRADA NO SE VA. Edgar hace lo que dice el aviso de
+--     la corrección («no es el mismo», ignora el cargo viejo, clasifica el
+--     corregido): la copia queda registrada. Si después Plaid quita ese id
+--     y manda su reemplazo con otro id en la misma carga (lo normal), el
+--     borrador de la cuarta ronda daba la copia por quitada: el reemplazo
+--     entraba SIN marca y la copia seguía registrada, sin la marca
+--     «quitada:». El cargo, dos veces, y la Bandeja no enseñaba nada (el
+--     banco de producción juntaba el reemplazo con la copia o lo marcaba
+--     de ella). Lo que cambia:
+--       - de «lo que esta carga quita» solo es la copia que ESPERA (queda
+--         ignorada, como en la cuarta ronda). La ya registrada sigue
+--         contando y sigue siendo el gemelo de lo que llegue: el reemplazo,
+--         en esa carga o en otra, con su texto o con otro, entra MARCADO de
+--         ella; dicho «es el mismo», cuenta una vez. La carga lo dice, sin
+--         nombres de funciones, y qué hacer si el reemplazo no llega o
+--         llega por otro monto (ahí no hay marca posible: quitarle su
+--         registro e ignorarla);
+--       - EL QUE CONTABA SE VA, Y SU GEMELO YA ESTÁ IGNORADO: Plaid trajo
+--         el cargo primero, el del estado de cuenta se dijo «es el mismo»
+--         (quedó ignorado), y Plaid quita el suyo sin que haya otro de
+--         Plaid en su lugar (vivo, con su monto, a 3 días o menos del del
+--         estado de cuenta, de antes o en esa misma carga): el cargo se
+--         quedaba sin ninguna fila viva, callado. Ahora la carga que lo
+--         quita lo AVISA, con hasta cinco ejemplos, y dice cómo volver a
+--         poner el del estado de cuenta. Es un aviso: nada se des-ignora
+--         solo.
+--     LA REGLA DE 3 a) NO CAMBIA. «Quitado», en la carga que lo quita, es
+--     el id que se quita y sus copias que ESPERAN.
+--     Pruebas: la 193 (la copia registrada: el reemplazo en la misma
+--     carga, un día después con otro texto y en otra carga, marcado de
+--     ella; la que espera se va; el reemplazo por otro monto), la 194 (lo
+--     que la cuarta ronda dejó sin sujetar: cuándo NO sale el aviso del
+--     gemelo dicho que se va, y que «es el mismo» que un FITID que el banco
+--     borró no se deja decir) y la 195 (el aviso nuevo, y cuándo no). Con
+--     el tercer borrador de la 2026121403 fallan la 193 y la 195.
+--
+-- C-F33 (14-dic-2026; marca 2026121404): QUIÉN PAGA POR UN CLIENTE. El
+-- cobro de un cliente a veces llega con el nombre de OTRA empresa (la del
+-- cliente, o quien paga por él), que no tiene nada en común con el nombre
+-- del cliente. Si su factura era la única por ese monto, la propuesta ya la
+-- ofrecía; pero con dos facturas abiertas del mismo monto (dos hitos
+-- iguales, dos clientes con el mismo depósito) no había con qué saber cuál
+-- era, y la de ese cliente podía salir detrás, o el recuerdo de quién paga
+-- no estaba en ningún sitio. Lo que cambia:
+--   · banco_pagadores (1.2c): «este pagador paga por este cliente», dicho
+--     UNA vez por Edgar desde la tarjeta del depósito: el nombre como lo
+--     escribe el banco y la obra (con ella, las demás de su mismo
+--     cliente). Solo el dueño lo lee y lo escribe (RLS: leer, añadir y dar
+--     de baja), y solo por sus dos funciones (la guarda, con la marca de la
+--     fila); no se borra: se da de baja con su motivo y queda.
+--   · fn_banco_pagador_alta y fn_banco_pagador_baja (5): las llama conta.js
+--     con SUS permisos (no son SECURITY DEFINER; ninguna toca el libro).
+--   · LA PROPUESTA DE UN DEPÓSITO (fn_banco_pagador_proponer, lo último de
+--     fn_banco_proponer): lo que manda un pagador dicho pone lo de su
+--     cliente POR EL MONTO EXACTO (sus facturas por cobrar, sus cobros
+--     anotados) primero en su bloque, y lo dice; lo que no es exacto no se
+--     mueve. Y si un depósito sin cobro cuadra justo con UNA sola factura
+--     abierta y el banco nombra a alguien que no es su obra ni su cliente,
+--     la propuesta lleva la pregunta («pagador_ofrece»: ¿este pagador es
+--     ese cliente?) para la pantalla. NADA SE REGISTRA SOLO por esto: lo
+--     automático sigue siendo el cruce exacto con el libro y las reglas
+--     fijas, con un pagador dicho o sin él; el cobro lo confirma Edgar.
+--   · fn_banco_pagador_de (2): el nombre que trae la descripción de un
+--     depósito (sin las palabras del banco). La ejecuta también
+--     authenticated: solo mira un texto.
+--   · Lo dicho va en la firma de los depósitos (fn_banco_firma, «fact»):
+--     decirlo o quitarlo rehace su propuesta en el siguiente «Casar».
+--   · EL CONTROL lo vigila como a las demás tablas (cuadre 90: su RLS con
+--     sus tres policies del dueño, sus permisos —authenticated: leer,
+--     añadir y cambiar—, su guarda; sin historial: la tabla es su rastro),
+--     y las huellas, sus triggers y policies.
+--   · LA MARCA SUBE a 2026121404 (en el primer «Casar» lo pendiente se
+--     propone otra vez).
+--   Encima de producción (c6 2026121403, con el arreglo de C-F35): este
+--   archivo (entero o sus tres partes), o solo
+--   docs/conta/arreglos/2026-12-14-pagador-cliente.sql. Pruebas, de
+--   c6-pruebas.sql: la 181 (la tabla y quién la toca: el dueño por sus
+--   funciones; el equipo y anon, nada; a mano, ni el dueño; no se borra),
+--   la 182 (antes de decirlo, la factura del otro cliente va primero y no
+--   hay «pagador»; dicho, la suya va primero y nada se registra), la 183
+--   (la pregunta: solo con una sola factura exacta, un nombre y sin
+--   nombrar a su cliente; contestarla), la 184 (nunca hace cuadrar lo que
+--   no cuadra: una parte de su factura no se mueve ni entra sola, y el
+--   cobro anotado suyo va primero) y la 185 (quitarlo, decirlo otra vez, y
+--   el siguiente «Casar» rehace los demás depósitos de ese pagador). Con
+--   el c6 de antes fallan las cinco.
+--
+-- C-D11 (14-dic-2026; marca 2026121405): LA TARJETA QUE CORTA A MITAD DE
+-- MES. El cierre (c9, la 50) pide cada cuenta conciliada y confirmada al
+-- último día del mes; una tarjeta corta su statement el 21 o el 22, y
+-- Edgar solo tiene el saldo de ese corte. Ahora «Cuadrar» lo lleva al fin
+-- de mes con lo que el banco ya trajo después (Plaid, o el archivo de la
+-- actividad reciente):
+--   · fn_conciliacion_corte (6, interna) calcula el saldo al fin de mes:
+--     el del corte (de su estado de cuenta con saldo, elegido o el último
+--     del banco, o escrito) más cada movimiento de la cuenta después del
+--     corte y hasta esa fecha (fn_conciliacion_corte_tramo: también lo
+--     ignorado; no lo dicho «es el mismo», lo quitado por el banco o por
+--     Plaid ni lo de un archivo retirado), con la lista, cuántos y su
+--     suma. No se puede usar si lo importado no llega a esa fecha, si un
+--     movimiento del tramo espera que se diga si es el mismo que otro, o
+--     si el estado de cuenta del banco del corte (o el del mismo fin de
+--     mes) dice otro saldo; lo dice en llano. No escribe nada.
+--   · fn_conciliar lo pide con {"desde_corte": …} en vez del saldo (la
+--     misma función y los mismos permisos: ninguna función nueva para la
+--     API ni SECURITY DEFINER nueva): solo calcular, para verlo; o usarlo,
+--     y entonces el saldo del statement es el calculado, con su motivo y
+--     su documento ya escritos (saldo_motivo, saldo_documento) y el
+--     cálculo guardado en conciliaciones.desde_corte (1.8): provisional.
+--   · fn_conciliacion_recalcular: si el banco trae después otros
+--     movimientos de esas fechas que los del cálculo, lo dice y no se
+--     confirma hasta calcularlo otra vez (pide motivo: n_pide_motivo).
+--   · v_conciliacion (9.5) enseña el motivo, el documento y «desde_corte»
+--     con su estado: provisional, confirmado por el statement siguiente,
+--     no cuadra con él, o cambió el tramo.
+--   · NO DECIDE si un mes se cierra con una conciliación provisional: se
+--     confirma como cualquier otra y el cierre la cuenta como hasta ahora
+--     (confirmada al último día del mes o después). Eso lo decide Edgar.
+--   · LA MARCA SUBE a 2026121405.
+--   Encima de producción (c6 2026121404, con los arreglos de C-F35 y
+--   C-F33): este archivo (entero o sus tres partes), o solo
+--   docs/conta/arreglos/2026-12-14-tarjeta-corte.sql. Pruebas, de
+--   c6-pruebas.sql: la 186 (calcular, usarlo, confirmarlo, y el statement
+--   siguiente que lo confirma, que no cuadra o que trae algo del tramo),
+--   la 187 (lo que no deja calcular y lo que cuenta; un banco; lo mal
+--   pedido) y la 188 (la provisional abierta cuando algo cambia; otro
+--   saldo a mano la deja de ser). Con el c6 de antes fallan las tres.
+--
+-- C-F36 (14-dic-2026; marca 2026121406): EL PAGO EN LÍNEA DE QUICKBOOKS.
+-- Cada depósito «REAL TIME TRANSFER RECD FROM ABA/CONTR BNK-… FROM: Intuit
+-- Payments Inc. REF: …» es un pago de QuickBooks Payments: lo que UN
+-- cliente pagó en línea UNA factura de QuickBooks, ENTERO, de 1 a 3 días
+-- después de que QuickBooks la marcó pagada (por eso el banco no nombra al
+-- cliente). Lo que QuickBooks se queda va aparte, en un cargo «ORIG CO
+-- NAME:INTUIT … CO ENTRY DESCR:TRAN FEE …», y la suscripción del programa
+-- es otro («INTUIT *QUICKBOOKS 800-446-8848 CA»). La app sabe qué facturas
+-- marcó pagadas QuickBooks y qué día (su rutina pone facturas.pagada y
+-- cobrada_el), pero esa casilla NO MUEVE DINERO (c3, punto 10): la factura
+-- sigue abierta en el libro hasta que su depósito se registra como su
+-- cobro (fn_banco_cobrar), o hasta que Edgar anota el cobro
+-- (fn_cobro_registrar), y entonces el depósito casa con él. No hay ningún
+-- cobro «pendiente de su depósito» aparte de esos cobros anotados. Antes
+-- la propuesta de esos depósitos ponía primero la factura más NUEVA del
+-- mismo monto (no la pagada), los que llegaban como XFER salían «el banco
+-- nombra a alguien sin número» con botones del accionista y de cuentas
+-- propias, preguntaba si «RECD» pagaba por un cliente, y la comisión y la
+-- suscripción salían «sin ticket», sin botones. Lo que cambia:
+--   · fn_banco_intuit (2): de QuickBooks, ¿y qué es? 'pago', 'comision' o
+--     'suscripcion' por el texto del banco (nunca un préstamo de QuickBooks
+--     —CAPITAL, FINANCING, LOAN— ni su nómina —PAYROLL—).
+--   · LA PROPUESTA DE UN PAGO EN LÍNEA (fn_banco_pago_qb_proponer, lo
+--     primero que se le hace a la de siempre en fn_banco_proponer): las
+--     facturas que la app da por pagadas con su día entre 10 días antes
+--     del depósito y 1 después, que todavía deben algo en el libro; la que
+--     debe EXACTAMENTE el depósito va primero (varias, todas primero, la
+--     más cercana de antes primero; ninguna sola, dos o tres que lo suman
+--     justo), marcadas «pago_qb», y el texto lo dice en llano con su número
+--     y el día en que QuickBooks la marcó pagada. Lo ya registrado (un
+--     cobro anotado, lo que ya está en el libro) sigue primero, y entonces
+--     lo de QuickBooks pide su porqué: el mismo dinero nunca dos veces. Lo
+--     neto de una comisión va al final. NADA SE REGISTRA SOLO: lo único que
+--     casa solo sigue siendo el cruce exacto con un cobro anotado en su
+--     ventana, como siempre.
+--   · fn_banco_otro_lado (2) y la propuesta (fn_banco_proponer_base): el
+--     pago en línea es un tercero que nombra a QuickBooks Payments, nunca
+--     dinero entre cuentas propias (ni R3 ni R1 lo juntan con un pase), y
+--     su propuesta no ofrece los botones de «alguien que el banco nombra»,
+--     aunque llegue como XFER. Y nadie pregunta quién paga por un cliente
+--     (fn_banco_pagador_proponer) en él: lo manda QuickBooks.
+--   · LA COMISIÓN («TRAN FEE» de Intuit) y LA SUSCRIPCIÓN de QuickBooks
+--     (fn_banco_proponer_base, 3b y 12c): reglas fijas DE PROPUESTA, como
+--     la de los intereses de la tarjeta: una opción, la comisión a la cuenta
+--     de los cargos del banco (6130, «Cargos bancarios y comisiones de
+--     tarjeta») y la suscripción a 6500 («Oficina y software»), sin obra,
+--     con el motivo de siempre, «sin_ticket» (la Bandeja nueva los junta
+--     por su comercio como antes, y lo que Edgar ya le enseñó vale igual).
+--     Nunca entran solas.
+--   · fn_banco_pagador_de (2): las palabras del pago inmediato (RECD, ABA,
+--     CONTR, BNK, IID, BREF) son del banco: el nombre de quien paga es el
+--     que va detrás de su segundo FROM.
+--   · LA FIRMA de los depósitos (fn_banco_firma, «fact») lleva las facturas
+--     que la app da por pagadas y su día: cuando la rutina de QuickBooks
+--     marca una DESPUÉS de que llegó su depósito, el siguiente «Casar»
+--     rehace la propuesta. Y el contexto de las facturas
+--     (fn_banco_contexto_facturas) trae ese día (qb_el) y cómo se cobró.
+--   · fn_banco_dia y fn_banco_lista (2): el día y las listas en palabras.
+--   · Ninguna función nueva para la API ni SECURITY DEFINER nueva: las
+--     cuatro nuevas son internas (sin grant a nadie).
+--   · LA MARCA SUBE a 2026121406 (en el primer «Casar» lo pendiente se
+--     propone otra vez).
+--   Encima de producción (c6 2026121405, con los arreglos de C-F35, C-F33
+--   y C-D11): este archivo (entero o sus tres partes), o solo
+--   docs/conta/arreglos/2026-12-14-pago-en-linea.sql. Pruebas, de
+--   c6-pruebas.sql: la 196 (la factura que QuickBooks marcó pagada,
+--   primero, con su texto; por XFER sin ruido; nada se registra hasta
+--   pulsarla), la 197 (varias, y la ventana con sus bordes), la 198 (la
+--   suma de dos o de tres; ninguna, y lo neto de comisión al final), la
+--   199 (lo ya registrado, nunca dos veces), la 200 (la comisión y la
+--   suscripción, propuestas y nunca solas; lo que no es de QuickBooks) y
+--   la 201 (QuickBooks la marca pagada después: el siguiente «Casar» lo
+--   rehace). Con el c6 de antes fallan las seis.
+--   RONDA DE ARREGLO (14-dic-2026, la misma marca 2026121406; nada de esto
+--   llegó a producción):
+--   · fn_banco_otro_lado: el pago en línea NOMBRA a «QuickBooks Payments»
+--     (y, por XFER, es «transferencia»), como antes de C-F36 nombraba lo
+--     que dijera el banco. En el borrador no nombraba a nadie, y lo que
+--     junta dos mitades (fn_banco_lados) lo tomaba por un «DEPOSIT» a
+--     secas: R3 casaba SOLO el pago de un cliente con el pase de otra
+--     cuenta de la empresa por lo mismo (y R1 con el pase ya confirmado),
+--     sin que nadie lo pulsara; y con el depósito de verdad del pase
+--     también pendiente, ninguno casaba.
+--   · fn_banco_pago_qb_proponer: «lo ya registrado» es solo lo de ESTE
+--     monto (un cobro anotado del mismo monto, varios que lo suman, el que
+--     la app registró con este depósito, lo del libro que casaría). El
+--     cobro anotado de OTRO monto («corrígelo», o «neto de comisión») es
+--     de otra factura: lo de QuickBooks va antes (con su nota), y lo neto
+--     al final. Antes el cobro de otra factura iba primero y la tarjeta
+--     decía, en falso, que registrar la de QuickBooks metería el mismo
+--     dinero dos veces.
+--   · fn_banco_intuit: el pago en línea es lo que manda «Intuit Payments
+--     Inc.» (con su INC); «INTUIT PAYMENTS DEPOSIT», como el depósito de
+--     un procesador, como antes.
+--   · fn_banco_proponer_base: en el pago en línea no se prueban los lotes
+--     del procesador netos de comisión (dos o tres facturas): llega entero.
+--     Eran casi todo su tiempo (unos 550 ms por depósito en el banco).
+--   · fn_banco_firma: de las facturas marcadas pagadas, solo las que caen
+--     en la ventana de un pago en línea que espera. Antes cada vuelta de la
+--     rutina que marcaba una rehacía todos los depósitos que esperan.
+--   · Comentarios: el día que se nombra es cobrada_el, cuando la app supo
+--     que estaba pagada (la vuelta de la rutina), no el de QuickBooks.
+--   Pruebas, de c6-pruebas.sql: la 202 (ni R3 ni R1 casan solos el pago
+--   con un pase, por XFER ni por CREDIT; el pase de verdad casa), la 203
+--   (el cobro anotado de otra factura no le quita el primer lugar, la
+--   tarjeta no dice que ya lo explica, y registrarla pide su nota), la 204
+--   (el cobro anotado que solo cuadraría neto de comisión, al final), la
+--   205 (ni el préstamo ni la nómina de QuickBooks; «INTUIT PAYMENTS
+--   DEPOSIT» no; la cobrada por QuickBooks primero; el día de Miami en los
+--   bordes; sin lotes netos) y la 206 (marcar pagada una factura lejos de
+--   todo pago que espera no rehace nada). Con el borrador fallan las
+--   cinco.
+--
 -- EL TIEMPO (banco de pruebas, pruebas/conta/c6-volumen.sh, 27-sep, con
 -- la ronda 3: el libro de c4-volumen, 10.333 asientos, con 2026 ya
 -- cerrado —así lo deja: las pruebas corren en enero de 2027—, y 12 meses
@@ -2090,7 +2563,8 @@ begin
                                  ('conciliaciones', 'saldo_statement'), ('conciliacion_partidas', 'resuelta_en'),
                                  ('prestamos', 'prestamista'), ('prestamo_cuotas', 'saldo_antes'),
                                  ('prepagados', 'cuenta_gasto'), ('prepagados_amortizaciones', 'acumulado'),
-                                 ('banco_historial', 'despues'), ('banco_cuentas_personales', 'nombre')) as v(tabla, columna)
+                                 ('banco_historial', 'despues'), ('banco_cuentas_personales', 'nombre'),
+                                 ('banco_pagadores', 'pagador')) as v(tabla, columna)
             where to_regclass('public.' || v.tabla) is not null
               and not exists (select 1 from information_schema.columns c
                                where c.table_schema = 'public' and c.table_name = v.tabla and c.column_name = v.columna) loop
@@ -2162,7 +2636,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026120901::bigint $$;
+as $$ select 2026121406::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -2278,6 +2752,55 @@ create table if not exists public.banco_cuentas_personales (
   constraint banco_cuentas_personales_nombre   check (btrim(nombre) <> ''),
   constraint banco_cuentas_personales_baja     check (activa or coalesce(btrim(motivo), '') <> '')
 );
+
+-- ---------------------------------------------------------------------
+-- 1.2c · banco_pagadores — (14-dic-2026, C-F33) QUIÉN PAGA POR UN CLIENTE.
+-- El cobro de un cliente a veces llega con el nombre de OTRO: su empresa,
+-- o quien paga por él (un contratista, un familiar). El banco no nombra a
+-- nadie que la app conozca y, con dos facturas abiertas del mismo monto,
+-- no hay con qué saber cuál es. Edgar lo dice UNA vez, desde la tarjeta
+-- del depósito («¿este pagador es este cliente?»):
+--   pagador      el nombre como lo escribe el banco, normalizado como la
+--                descripción (fn_banco_norm: mayúsculas, sin puntuación);
+--                un depósito lo nombra si trae TODAS sus palabras, enteras;
+--   proyecto_id  la obra de la factura que Edgar tenía delante; con ella
+--                van las demás obras de su mismo cliente (proyectos.cliente,
+--                como esté en Proyectos al proponer);
+--   cliente      el cliente de esa obra cuando se dijo (para leerlo);
+--   movimiento_id el depósito desde el que se dijo.
+-- Desde entonces, en lo que mande ese pagador, lo de ese cliente POR EL
+-- MONTO EXACTO (sus facturas por cobrar y sus cobros anotados) va primero
+-- (fn_banco_pagador_proponer). Es una PROPUESTA: por esto no se registra
+-- nada solo; el cobro lo sigue confirmando Edgar.
+-- NO SE BORRA: se da de baja con su motivo (activa = false, baja_el,
+-- baja_por, baja_rol, baja_motivo), y decirlo otra vez es otra fila. La
+-- tabla misma es su rastro: la escribe el dueño por la API (con
+-- fn_banco_pagador_alta y fn_banco_pagador_baja, que NO son SECURITY
+-- DEFINER) y banco_historial no lo escribe la API. La policy dice QUIÉN (el
+-- dueño); la guarda (1.11), con la marca de la fila, dice POR DÓNDE.
+-- ---------------------------------------------------------------------
+create table if not exists public.banco_pagadores (
+  id            uuid        primary key default gen_random_uuid(),
+  pagador       text        not null,
+  proyecto_id   text        not null,
+  cliente       text,
+  movimiento_id uuid,
+  activa        boolean     not null default true,
+  creado_por    uuid,
+  creado_rol    text,
+  creado_el     timestamptz not null default now(),
+  baja_por      uuid,
+  baja_rol      text,
+  baja_el       timestamptz,
+  baja_motivo   text,
+  constraint banco_pagadores_pagador check (pagador = btrim(pagador) and pagador <> '' and pagador = upper(pagador)
+                                            and position('  ' in pagador) = 0 and length(pagador) <= 80),
+  constraint banco_pagadores_obra    check (btrim(proyecto_id) <> ''),
+  constraint banco_pagadores_baja    check ((activa and baja_el is null and baja_motivo is null)
+                                            or (not activa and baja_el is not null and coalesce(btrim(baja_motivo), '') <> ''))
+);
+-- (uno vivo por pagador y obra: decirlo dos veces no lo duplica)
+create unique index if not exists banco_pagadores_vivo on public.banco_pagadores (pagador, proyecto_id) where activa;
 
 -- ---------------------------------------------------------------------
 -- 1.3 · archivos_banco — cada archivo (o lote de filas) que entró, ENTERO:
@@ -2651,6 +3174,21 @@ create unique index if not exists banco_casado_lineas_viva_unica on public.banco
 --   falta      lo que falta para confirmarla, en palabras (lo mismo que
 --              devuelve fn_conciliar), guardado al recalcularla: la
 --              pantalla lo lee de v_conciliacion (ronda 4)
+--   desde_corte  (14-dic-2026, C-D11) el saldo del statement SALIÓ DEL
+--              CORTE: la tarjeta corta a mitad de mes y el cierre pide la
+--              conciliación al último día, así que el saldo escrito es el
+--              del statement del corte más lo que el banco trajo después,
+--              hasta la fecha de esta conciliación (fn_conciliacion_corte,
+--              por fn_conciliar). Aquí queda ese cálculo: el corte y su
+--              saldo (y el archivo, si se eligió), cada movimiento que se
+--              sumó (su id, su fecha, su monto y su descripción en corto),
+--              cuántos, su suma, el saldo que dio y la huella de esos
+--              movimientos. Con él van escritos el motivo y el documento
+--              (saldo_motivo, saldo_documento). Es PROVISIONAL: lo
+--              confirma el statement siguiente (v_conciliacion lo dice), y
+--              si el banco trae después otro movimiento de esas fechas, la
+--              conciliación pide calcularlo otra vez. Escribir otro saldo
+--              lo quita, con el motivo y el documento. Nulo en las demás
 -- ---------------------------------------------------------------------
 create table if not exists public.conciliaciones (
   id                  uuid          primary key default gen_random_uuid(),
@@ -2763,6 +3301,12 @@ begin
   if not exists (select 1 from information_schema.columns c
                   where c.table_schema = 'public' and c.table_name = 'conciliaciones' and c.column_name = 'falta') then
     alter table public.conciliaciones add column falta text;
+  end if;
+  -- (14-dic-2026, C-D11: el saldo que salió del corte, ver arriba. Nula en
+  -- las de antes; una confirmada no se toca.)
+  if not exists (select 1 from information_schema.columns c
+                  where c.table_schema = 'public' and c.table_name = 'conciliaciones' and c.column_name = 'desde_corte') then
+    alter table public.conciliaciones add column desde_corte jsonb;
   end if;
 end $$;
 create index if not exists conciliacion_partidas_conc_idx  on public.conciliacion_partidas (conciliacion_id);
@@ -3085,6 +3629,8 @@ begin
                          when 'prepagados' then 'un prepagado se marca cancelado; lo amortizado es rastro.'
                          when 'banco_cuentas_personales' then 'una cuenta personal de Edgar se da de baja con su motivo '
                                                               '(fn_banco_cuenta_personal) y queda.'
+                         when 'banco_pagadores' then 'quién paga por un cliente se quita con su motivo '
+                                                     '(fn_banco_pagador_baja) y queda.'
                          else 'es rastro del banco.' end);
   end if;
 
@@ -3379,6 +3925,36 @@ begin
     raise exception using errcode = 'MX003',
       message = 'Una cuenta personal de Edgar se da de alta y de baja con fn_banco_cuenta_personal, desde el SQL Editor (con rastro).';
 
+  -- (14-dic-2026, C-F33) Quién paga por un cliente: lo da de alta solo
+  -- fn_banco_pagador_alta (la marca de su pagador y su obra), vivo; y lo da
+  -- de baja solo fn_banco_pagador_baja (la marca de su id), una vez y con su
+  -- motivo. Lo demás de la fila no cambia nunca. Las dos las llama el dueño
+  -- por la API con SUS permisos (no son SECURITY DEFINER): aquí no se llama
+  -- a nada que la API no ejecute (el rol, escrito como fn_rol_llamante).
+  when 'banco_pagadores' then
+    if tg_op = 'INSERT' and v_marca = 'pagador:' || new.pagador || '|' || new.proyecto_id and new.activa then
+      new.creado_por  := auth.uid();
+      new.creado_rol  := coalesce(nullif(current_setting('role', true), 'none'), session_user::text);
+      new.creado_el   := clock_timestamp();
+      new.baja_por    := null;
+      new.baja_rol    := null;
+      new.baja_el     := null;
+      new.baja_motivo := null;
+      return new;
+    end if;
+    if tg_op = 'UPDATE' and v_marca = 'pagador_baja:' || old.id and old.activa and not new.activa
+       and coalesce(btrim(new.baja_motivo), '') <> ''
+       and (to_jsonb(new) - array['activa', 'baja_por', 'baja_rol', 'baja_el', 'baja_motivo'])
+           = (to_jsonb(old) - array['activa', 'baja_por', 'baja_rol', 'baja_el', 'baja_motivo']) then
+      new.baja_por := auth.uid();
+      new.baja_rol := coalesce(nullif(current_setting('role', true), 'none'), session_user::text);
+      new.baja_el  := clock_timestamp();
+      return new;
+    end if;
+    raise exception using errcode = 'MX003',
+      message = 'Quién paga por un cliente se dice desde la tarjeta del depósito y se quita con su motivo: no se escribe a mano ni '
+                'se cambia (fn_banco_pagador_alta, fn_banco_pagador_baja).';
+
   when 'banco_descriptores' then
     if v_marca = 'descriptor:' || new.clave then
       begin
@@ -3460,6 +4036,9 @@ begin
              ('banco_historial',           null),
              ('banco_descriptores',        'clave'),
              ('banco_cuentas_personales',  'ultimos4'),
+             -- (C-F33: sin historial —la escribe la API, que no escribe
+             -- banco_historial—; la tabla misma es su rastro: no se borra)
+             ('banco_pagadores',           null),
              ('archivos_banco',            'id'),
              ('movimientos_banco',         'id'),
              ('movimientos_banco_ids',     null),
@@ -3528,7 +4107,8 @@ declare
 begin
   foreach t in array array['banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco', 'movimientos_banco_ids',
                            'banco_casados', 'banco_casado_lineas', 'conciliaciones', 'conciliacion_partidas', 'prestamos',
-                           'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales'] loop
+                           'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales',
+                           'banco_pagadores'] loop
     if not (select c.relrowsecurity from pg_class c where c.oid = ('public.' || t)::regclass) then
       execute format('alter table public.%I enable row level security', t);
     end if;
@@ -3567,7 +4147,8 @@ begin
       execute format('grant select on public.%I to authenticated, service_role', t);
     end if;
     for p in select pl.policyname from pg_policies pl
-              where pl.schemaname = 'public' and pl.tablename = t and pl.policyname <> t || '_dueno' loop
+              where pl.schemaname = 'public' and pl.tablename = t and pl.policyname <> t || '_dueno'
+                and not (t = 'banco_pagadores' and pl.policyname in ('banco_pagadores_dueno_anade', 'banco_pagadores_dueno_edita')) loop
       raise notice 'c6: se quita la policy ajena % de %', p.policyname, t;
       execute format('drop policy %I on public.%I', p.policyname, t);
     end loop;
@@ -3583,6 +4164,33 @@ begin
     end if;
   end loop;
 end $$;
+-- (14-dic-2026, C-F33) banco_pagadores la escribe el DUEÑO por la API, con
+-- sus dos funciones (no son SECURITY DEFINER): además de leer, añadir y
+-- cambiar, cada una con su policy del dueño. La guarda dice por dónde (solo
+-- con la marca de su fila, y nunca borrar). Las policies, solo si no están
+-- ya así.
+do $$
+begin
+  if not exists (select 1 from pg_policies pl
+                  where pl.schemaname = 'public' and pl.tablename = 'banco_pagadores'
+                    and pl.policyname = 'banco_pagadores_dueno_anade' and pl.cmd = 'INSERT' and pl.roles = '{authenticated}'
+                    and pl.permissive = 'PERMISSIVE' and pl.qual is null
+                    and regexp_replace(pl.with_check, '[[:space:]]', '', 'g') = '(SELECTes_dueno()ASes_dueno)') then
+    drop policy if exists banco_pagadores_dueno_anade on public.banco_pagadores;
+    create policy banco_pagadores_dueno_anade on public.banco_pagadores for insert to authenticated with check ((select es_dueno()));
+  end if;
+  if not exists (select 1 from pg_policies pl
+                  where pl.schemaname = 'public' and pl.tablename = 'banco_pagadores'
+                    and pl.policyname = 'banco_pagadores_dueno_edita' and pl.cmd = 'UPDATE' and pl.roles = '{authenticated}'
+                    and pl.permissive = 'PERMISSIVE'
+                    and regexp_replace(pl.qual, '[[:space:]]', '', 'g') = '(SELECTes_dueno()ASes_dueno)'
+                    and regexp_replace(pl.with_check, '[[:space:]]', '', 'g') = '(SELECTes_dueno()ASes_dueno)') then
+    drop policy if exists banco_pagadores_dueno_edita on public.banco_pagadores;
+    create policy banco_pagadores_dueno_edita on public.banco_pagadores for update to authenticated
+      using ((select es_dueno())) with check ((select es_dueno()));
+  end if;
+end $$;
+grant insert, update on public.banco_pagadores to authenticated;
 
 -- ---------------------------------------------------------------------
 -- 1.13 · Los descriptores de arranque (ver 1.2). Se siembran solo si
@@ -4525,6 +5133,34 @@ declare
   d      record;
 begin
   v_tipo := fn_banco_tipo_cuenta(m.cuenta);
+  -- (14-dic-2026, C-F36) EL PAGO EN LÍNEA DE QUICKBOOKS (fn_banco_intuit)
+  -- no es dinero entre cuentas propias aunque el banco lo escriba como una
+  -- transferencia («REAL TIME TRANSFER RECD FROM … FROM: Intuit Payments
+  -- Inc.», a veces con el tipo XFER): es un tercero, QuickBooks Payments,
+  -- que manda lo que pagó un cliente. Antes, por XFER, salía «el banco
+  -- nombra a alguien sin número de cuenta», con los botones del accionista
+  -- y de las cuentas propias (la propuesta ya no los pone: no le pide el
+  -- otro lado a esta función para un pago así, fn_banco_proponer_base).
+  -- (Ronda de arreglo del 14-dic) Y NOMBRA A QUICKBOOKS PAYMENTS: lo que
+  -- junta dos mitades (fn_banco_lados: R3 y R1, «Casar») y lo que compara
+  -- con el libro (fn_banco_criterio) lo leen como «alguien que el banco
+  -- nombra, no una cuenta propia», igual que antes de C-F36. En el primer
+  -- borrador no nombraba a nadie: era un «DEPOSIT» a secas, y R3 lo casaba
+  -- SOLO con el pase de otra cuenta de la empresa que nombraba a esta, por
+  -- lo mismo y a 10 días (el pago del cliente quedaba como dinero entre
+  -- cuentas propias sin que nadie lo pulsara), o R1 con el pase que Edgar
+  -- ya había confirmado; y con el depósito de verdad del pase también
+  -- pendiente, ninguno casaba. Por XFER (o con las palabras de una
+  -- transferencia), «transferencia» también, como antes: contra una deuda
+  -- del libro se contradice.
+  if v_tipo = 'banco' and m.monto > 0
+     and fn_banco_intuit(case when m.memo is null then m.desc_norm else btrim(m.desc_norm || ' ' || fn_banco_norm(m.memo)) end)
+         = 'pago' then
+    return jsonb_strip_nulls(jsonb_build_object(
+             'clase', 'tercero', 'nombra', 'QuickBooks Payments', 'pago_qb', true,
+             'transferencia', case when coalesce(m.tipo_banco, '') = 'XFER' or fn_banco_dice('transferencia', m.desc_norm)
+                                   then true end));
+  end if;
   v_tr := coalesce(m.tipo_banco, '') = 'XFER' or fn_banco_dice('transferencia', m.desc_norm);
   if v_tipo = 'banco' and m.monto < 0 then
     -- (el pago de una tarjeta, del lado del banco que paga: el nombre del
@@ -5361,6 +5997,73 @@ as $$
 $$;
 revoke execute on function public.fn_banco_nombra_alguien(text) from public, anon, authenticated, service_role;
 
+-- (14-dic-2026, C-F33) ¿QUIÉN PAGA, según el banco? El nombre que trae la
+-- descripción de un depósito (NAME): la primera tira de palabras que no
+-- son del banco (ni ZELLE, FROM, ORIG CO NAME, PAYMENT…, ni un número o
+-- una referencia con cifras), de hasta seis palabras:
+--   «ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS LLC BACDX12» → «ZZ GAMMA HOLDINGS LLC»
+--   «ORIG CO NAME ZZ GAMMA HOLDINGS CO ENTRY DESCR PAYMENT …» → «ZZ GAMMA HOLDINGS»
+-- Nulo si no nombra a nadie, o si lo que queda no tiene una palabra de
+-- tres letras o más; y en un depósito que hace Edgar mismo (en el cajero,
+-- en la sucursal, el cheque que sube desde el teléfono): ahí el banco no
+-- dice quién pagó. La usan la propuesta de un depósito («¿este pagador es
+-- este cliente?», fn_banco_pagador_proponer) y fn_banco_pagador_alta (lo
+-- que se recuerda tiene que nombrar a alguien). Por eso la ejecuta también
+-- authenticated: no lee nada, solo mira el texto que se le da.
+create or replace function public.fn_banco_pagador_de(p_dn text)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  with banco(w) as (
+    select unnest(array['CHECK', 'CHK', 'CHEQUE', 'ACH', 'DEBIT', 'DEBITO', 'CREDIT', 'PAYMENT', 'PAYMENTS', 'PMT',
+                        'PYMT', 'PMNT', 'ONLINE', 'BILL', 'BILLPAY', 'PAY', 'WEB', 'PPD', 'CCD', 'TEL', 'IND',
+                        'INDN', 'DES', 'ENTRY', 'DESCR', 'DESC', 'SEC', 'FROM', 'FOR', 'THE', 'DIRECT', 'DEP',
+                        'DEPOSIT', 'EPAY', 'EPAYMENT', 'WIRE', 'TRANSFER', 'XFER', 'OUTGOING', 'INCOMING', 'OUT',
+                        'WITHDRAWAL', 'WITHDRAW', 'POS', 'PURCHASE', 'CARD', 'RECURRING', 'AUTOPAY', 'AUTO',
+                        'ELECTRONIC', 'ORIG', 'TRN', 'REF', 'CONF', 'CONFIRMATION', 'TRACE', 'EFT', 'ZELLE',
+                        'NAME', 'DATE', 'EED', 'NUM', 'NUMBER', 'TRANSACTION', 'ITEM', 'FEE', 'SERVICE', 'BANK',
+                        'ORDER', 'MOBILE', 'EXTERNAL', 'INTERNAL', 'SENT', 'ACCOUNT', 'ACCT', 'SAVINGS', 'CHECKING',
+                        'PAID', 'BUSINESS', 'COMPANY', 'AND',
+                        -- (las de los depósitos: lo que llega, por dónde y con qué referencia)
+                        'RECEIVED', 'RECV', 'RCVD', 'FUNDS', 'INST', 'INSTANT', 'RTP', 'XFR', 'TRF', 'VIA', 'MEMO',
+                        -- (14-dic-2026, C-F36: las del pago inmediato, «REAL TIME TRANSFER
+                        -- RECD FROM ABA/CONTR BNK-… FROM: …»: el nombre va detrás de su
+                        -- segundo FROM; antes salía «RECD»)
+                        'RECD', 'ABA', 'CONTR', 'BNK', 'IID', 'BREF',
+                        'NOTE', 'SENDER', 'ORIGINATOR', 'BNF', 'BENEFICIARY', 'ORG', 'OBI', 'FED', 'FEDWIRE', 'IMAD',
+                        'OMAD', 'SVC', 'BOOK', 'REAL', 'TIME', 'SAME', 'DAY', 'INFO', 'DETAIL', 'PAYER', 'PAYEE',
+                        'TO', 'ID', 'CO', 'NO', 'NR', 'OF', 'ON', 'IN', 'AT', 'BY', 'DR', 'CR', 'AM', 'PM', 'XX'])),
+  t as (
+    -- (cada palabra, sin «&» ni «#» para mirarla —AT&T es ATT—; solo si el
+    -- depósito no es uno que hace Edgar mismo. El texto, normalizado aquí
+    -- como fn_banco_norm, escrito: la llama también la API, que no ejecuta
+    -- las de ayuda del banco)
+    select w.w, w.i, regexp_replace(w.w, '[&#]', '', 'g') as p
+      from (select btrim(regexp_replace(upper(coalesce(p_dn, '')), '[^[:alnum:]#&]+', ' ', 'g')) as dn) x
+      cross join regexp_split_to_table(x.dn, ' ') with ordinality as w(w, i)
+     where x.dn !~ '(^| )(ATM|REMOTE|BRANCH|TELLER|COUNTER)( |$)'
+       and x.dn !~ '(^| )(MOBILE|CHECK|CHK|CASH) DEPOSIT( |$)'
+       and x.dn !~ '(^| )DEPOSITED (CHECK|ITEM)( |$)'),
+  n as (
+    -- es: una palabra de un nombre (solo letras, y no del banco); g: cuántas
+    -- que no lo son van hasta ella (las de una misma tira comparten g)
+    select t.w, t.i, t.p, x.es, sum(case when x.es then 0 else 1 end) over (order by t.i) as g
+      from t
+      cross join lateral (select t.p ~ '^[[:alpha:]]+$' and not exists (select 1 from banco b where b.w = t.p) as es) x),
+  ini as (
+    -- donde empieza la tira: la primera palabra de un nombre con dos letras o más
+    select n.i, n.g from n where n.es and length(n.p) >= 2 order by n.i limit 1),
+  tira as (
+    select n.w, n.i from n join ini on n.g = ini.g and n.i >= ini.i where n.es order by n.i limit 6)
+  select case when exists (select 1 from tira where tira.w ~ '[[:alpha:]]{3}')
+              then (select string_agg(tira.w, ' ' order by tira.i) from tira) end
+$$;
+revoke execute on function public.fn_banco_pagador_de(text) from public, anon, authenticated, service_role;
+grant  execute on function public.fn_banco_pagador_de(text) to authenticated;
+
+
 -- ¿UN PAGO SIN NOMBRE? Un cargo con señal de pago (un cheque, un ACH, un
 -- «payment», un giro) que no nombra a nadie y que no es una domiciliación
 -- (DIRECTDEBIT: la luz, el seguro, que se cobran solos). Solo ESO puede ser,
@@ -5399,6 +6102,74 @@ as $$
                   or p_txt ~ 'QB PAYMENTS', false)
 $$;
 revoke execute on function public.fn_banco_procesador(text) from public, anon, authenticated, service_role;
+
+-- (14-dic-2026, C-F36) ¿ES DE QUICKBOOKS (INTUIT), Y QUÉ ES? Por el texto
+-- del banco (la descripción, y la nota si la hay, normalizadas):
+--   'pago'        el PAGO EN LÍNEA de QuickBooks Payments: lo que UN
+--                 cliente pagó en línea UNA factura de QuickBooks, entero
+--                 («REAL TIME TRANSFER RECD FROM ABA/CONTR BNK-… FROM:
+--                 Intuit Payments Inc. REF: …»: lo que manda «Intuit
+--                 Payments Inc.», con su INC). Por eso no trae el nombre
+--                 del cliente. Los depósitos de Intuit escritos de otra
+--                 forma («QBPAYMENTS DEPOSIT», «INTUIT … DEPOSIT», «INTUIT
+--                 PAYMENTS DEPOSIT») no se dan por esto: no se sabe si
+--                 llegan enteros o netos de la comisión, y siguen como el
+--                 depósito de un procesador (fn_banco_procesador). (Ronda
+--                 de arreglo del 14-dic: antes bastaba «INTUIT PAYMENTS»
+--                 en cualquier parte, y «INTUIT PAYMENTS DEPOSIT» se leía
+--                 como el pago entero);
+--   'comision'    lo que QuickBooks Payments se queda por esos pagos,
+--                 cobrado APARTE en otro cargo («ORIG CO NAME:INTUIT …
+--                 CO ENTRY DESCR:TRAN FEE …»);
+--   'suscripcion' el programa de contabilidad («INTUIT *QUICKBOOKS
+--                 800-446-8848 CA», «INTUIT *QBOOKS ONLINE»);
+-- o nulo. No es de aquí lo que dice préstamo (CAPITAL, FINANCING, LOAN: un
+-- préstamo de QuickBooks, que es de los préstamos y de la Bandeja) ni la
+-- nómina de QuickBooks (PAYROLL: entra por su journal). El signo lo mira
+-- quien la llama: un pago es un depósito; la comisión y la suscripción,
+-- cargos.
+create or replace function public.fn_banco_intuit(p_dn text)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case
+           when coalesce(p_dn, '') !~ '(^| )(INTUIT|QBPAYMENTS|QB PAYMENTS|QUICKBOOKS|QBOOKS)( |$)' then null
+           when p_dn ~ '(^| )(CAPITAL|FINANCING|LOAN|LOANS|PAYROLL)( |$)' then null
+           when p_dn ~ '(^| )(TRAN|TRANS|TRANSACTION) FEES?( |$)' then 'comision'
+           when p_dn ~ '(^| )INTUIT PAYMENTS? INC( |$)' then 'pago'
+           when p_dn ~ '(^| )INTUIT( |$)' and p_dn ~ '(^| )(QUICKBOOKS|QBOOKS|QBO)( |$)' then 'suscripcion'
+         end
+$$;
+revoke execute on function public.fn_banco_intuit(text) from public, anon, authenticated, service_role;
+
+-- (14-dic-2026, C-F36) Un día en palabras, para lo que lee Edgar: «4 de
+-- diciembre» (sin el año: lo que se nombra así está a unos días del
+-- movimiento).
+create or replace function public.fn_banco_dia(p date)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select extract(day from p)::int || ' de '
+         || (array['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre',
+                   'diciembre'])[extract(month from p)::int]
+$$;
+revoke execute on function public.fn_banco_dia(date) from public, anon, authenticated, service_role;
+
+-- (14-dic-2026, C-F36) Una lista en palabras: «a», «a y b», «a, b y c».
+create or replace function public.fn_banco_lista(p text[])
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case when coalesce(cardinality(p), 0) <= 1 then p[1]
+              else array_to_string(p[1:cardinality(p) - 1], ', ') || ' y ' || p[cardinality(p)] end
+$$;
+revoke execute on function public.fn_banco_lista(text[]) from public, anon, authenticated, service_role;
 
 -- ¿NOMBRA el banco AL COMERCIO de un ticket? Una palabra de 4 letras o más
 -- de su proveedor (sin THE, INC, LLC…) en la descripción (NAME,
@@ -5811,7 +6582,18 @@ revoke execute on function public.fn_banco_cuenta_de(text, text, text, boolean) 
 --      cambió el FITID entre dos descargas que se solapan); o (c) tiene el
 --      mismo número de cheque con otro monto. (Ronda 4: también uno de
 --      antes del corte, ignorado: el cargo del 30-sep que la descarga
---      siguiente trae fechado el 1-oct;)
+--      siguiente trae fechado el 1-oct.) (C-F35) Plaid contra el estado de
+--      cuenta (el archivo o un CSV) se mira PRIMERO, diga lo que diga cada
+--      uno, y si hay uno siempre se marca de alguno: entre varios, el que
+--      comparte más palabras con su texto, después el libre antes que el
+--      que ya tiene un gemelo propuesto (sin contestar) de este camino, y
+--      después el más cercano; nunca el que ya tiene su gemelo seguro (un
+--      id de este camino, o, si la fila es de Plaid, uno de Plaid dicho «es
+--      el mismo» que Plaid no haya quitado). Lo que se quitó, o lo quita
+--      esta misma carga, no es gemelo de nadie ni ocupa al suyo. Dos de
+--      lotes distintos del MISMO CSV (con otro texto, o con el mismo y otro
+--      día) ya no se marcan: el lote lo avisa (dos tiendas, dos personas;
+--      si fuera el mismo, se ignora con su motivo);
 --   4. si no, es nuevo.
 -- Dos cafés iguales el mismo día en el mismo archivo son dos: nada casa
 -- con lo que entra en la misma importación, y el paso 2 y el 3 no usan dos
@@ -5881,6 +6663,8 @@ declare
   v_dec     jsonb[] := '{}';
   v_i       int := 0;
   v_usados  uuid[] := '{}';
+  v_seguros uuid[] := '{}';
+  v_quita   uuid[] := '{}';
   v_mm      movimientos_banco;
   v_m       uuid;
   v_dup     uuid;
@@ -5898,10 +6682,19 @@ declare
   v_reus_tx text[] := '{}';
   v_rdup    int := 0;
   v_rdup_tx text[] := '{}';
+  v_par     int := 0;
+  v_par_tx  text[] := '{}';
+  v_vcor    int := 0;
+  v_vcor_tx text[] := '{}';
   v_ncor    int := 0;
   v_cor_tx  text[] := '{}';
   v_nquit   int := 0;
   v_quit_tx text[] := '{}';
+  v_cp      movimientos_banco;
+  v_nrem    int := 0;
+  v_rem_tx  text[] := '{}';
+  v_nfue    int := 0;
+  v_fue_tx  text[] := '{}';
   v_leidas  int := 0;
   v_avisos  jsonb := coalesce(p_leido->'avisos', '[]'::jsonb);
   v_iguales jsonb;
@@ -5915,6 +6708,45 @@ declare
   v_otros   text;
   r         record;
 begin
+  -- (C-F35, tercera ronda) LO QUE ESTA CARGA QUITA (lo que Plaid manda en
+  -- «removed», o el CORRECTACTION DELETE del banco: p_leido->'borradas') se
+  -- sabe ANTES de decidir sus filas: lo que se quita ya no es gemelo de
+  -- nadie, y lo normal es que Plaid quite un cargo y mande su reemplazo, con
+  -- otro id, en la misma carga. (Se quita al final, como siempre; aquí solo
+  -- se apunta cuáles son.)
+  -- (C-F35, cuarta ronda) Y CON ÉL, SUS COPIAS. Cuando Plaid corrige la fecha
+  -- o el monto de un cargo que ya entró («modified»: el mismo id), la
+  -- corrección entra como otra fila, marcada «posible duplicado» de la que
+  -- ya estaba, con ese mismo id escrito pero sin id propio en sus ids (paso
+  -- 1). Es la MISMA transacción de Plaid: si Plaid quita ese id, se van las
+  -- dos. Antes solo se quitaba la primera, y la copia se quedaba viva,
+  -- esperando una respuesta que ya no tenía sentido (y el freno de «es el
+  -- mismo» mandaba decir que no: el cargo contaba dos veces). La copia que
+  -- ya tiene un id propio (otra transacción de Plaid se juntó con ella, con
+  -- el banco de antes) no se va: es esa otra.
+  -- (C-F35, quinta ronda) SOLO LA COPIA QUE ESPERA. La copia que Edgar ya
+  -- REGISTRÓ (dijo «no es el mismo», ignoró el cargo viejo y clasificó la
+  -- corrección, como manda el aviso de la carga) no se va: sigue contando,
+  -- así que SIGUE SIENDO el gemelo de lo que llegue. El borrador de la
+  -- cuarta ronda la apuntaba aquí también: el reemplazo que Plaid manda con
+  -- otro id en la misma carga entraba SIN marca (3 b no mira lo que se
+  -- quita, y el paso 2 ya no junta dos ids de Plaid) y la copia seguía
+  -- registrada: el cargo, dos veces, sin nada que preguntar (el banco de
+  -- producción juntaba el reemplazo con ella o lo marcaba de ella). Ahora
+  -- el reemplazo entra MARCADO de la copia registrada, y Edgar dice que es
+  -- el mismo: cuenta una vez.
+  select coalesce(array_agg(z.id), '{}') into v_quita
+    from (select i.movimiento_id as id
+            from jsonb_array_elements(coalesce(p_leido->'borradas', '[]'::jsonb)) x
+            join movimientos_banco_ids i on i.cuenta = p_cuenta and i.origen = p_origen and i.id_externo = x->>'corrige'
+          union
+          select c.id
+            from jsonb_array_elements(coalesce(p_leido->'borradas', '[]'::jsonb)) x
+            join movimientos_banco_ids i on i.cuenta = p_cuenta and i.origen = p_origen and i.id_externo = x->>'corrige'
+            join movimientos_banco c on c.posible_duplicado_de = i.movimiento_id
+           where p_origen = 'plaid' and c.cuenta = p_cuenta and c.origen = 'plaid' and c.id_externo = x->>'corrige'
+             and c.estado = 'pendiente'
+             and not exists (select 1 from movimientos_banco_ids j where j.movimiento_id = c.id)) z;
   -- Primero se decide todo (sin escribir): el archivo es inmutable y entra
   -- de una vez con sus cuentas; después sus movimientos, todos juntos.
   for r in
@@ -6006,12 +6838,28 @@ begin
       end if;
       v_qm := null;
     end if;
-    -- 2. el mismo movimiento por el otro camino (o sin id)
+    -- 2. el mismo movimiento por el otro camino (o sin id). (C-F35, tercera
+    -- ronda) Pero no el del OTRO camino que se quitó: lo que Plaid quitó no
+    -- fue, y si el estado de cuenta trae un cargo con su misma fecha, monto
+    -- y texto, ese cargo es de verdad y entra; antes se daba por repetido
+    -- del quitado, y no entraba nunca. (El del MISMO camino sí: el mismo CSV
+    -- subido otra vez es repetido, esté como esté su fila.)
+    -- (C-F35, cuarta ronda) Y DOS IDS DE PLAID SON DOS TRANSACCIONES: lo que
+    -- trae Plaid con un id no se junta con una fila de Plaid que lleva
+    -- escrito OTRO id (la copia «modified» de otra transacción, que no tiene
+    -- id propio en sus ids). Antes se juntaba con ella en silencio, aunque
+    -- la copia estuviera ignorada («es el mismo» que su original) o su
+    -- original ya quitado: el cargo nuevo no entraba nunca, o quedaba
+    -- colgado de una pregunta de otra transacción. Ahora entra, y si la
+    -- copia sigue viva con su misma fecha y texto, marcado de ella (3 b).
     if v_m is null and v_dup is null then
       select m.id into v_m
         from movimientos_banco m
        where m.cuenta = p_cuenta and m.fecha = r.fecha and m.monto = r.monto and m.desc_norm = r.dn
          and not (m.id = any (v_usados))
+         and not (p_origen = 'plaid' and m.origen = 'plaid' and r.ext is not null and m.id_externo is distinct from r.ext)
+         and (m.origen = p_origen
+              or not exists (select 1 from movimientos_banco_ids q where q.movimiento_id = m.id and q.id_externo like 'quitada:%'))
          and (r.ext is null
               or not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.origen = p_origen))
        order by m.importado_el, m.archivo_id, m.fila
@@ -6042,6 +6890,7 @@ begin
     if v_m is not null then
       v_rep := v_rep + 1;
       v_usados := v_usados || v_m;
+      v_seguros := v_seguros || v_m;
       v_i := v_i + 1;
       v_dec[v_i] := jsonb_strip_nulls(jsonb_build_object('accion', 'repetida', 'mov', v_m, 'id', r.ext,
                                                           'sin_id', case when v_reusa then true end));
@@ -6049,18 +6898,131 @@ begin
     end if;
     -- 3. ¿posible duplicado?
     if v_dup is null and r.monto <> 0 and r.fecha >= v_corte then
-      -- (El monto y la ventana, fuera del «o»: los dos casos los piden, y
-      -- así la búsqueda va siempre por el índice de monto y fecha. Lo de
-      -- antes del corte, ignorado, también cuenta: ronda 4.)
-      select m.id into v_dup
-        from movimientos_banco m
-       where m.cuenta = p_cuenta and m.monto = r.monto and m.fecha between r.fecha - 3 and r.fecha + 3
-         and (m.estado <> 'ignorado' or m.fecha < v_corte) and not (m.id = any (v_usados))
-         and ((r.ext is null
-               or not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.origen = p_origen))
-              or (m.fecha = r.fecha and m.desc_norm = r.dn))
-       order by abs(m.fecha - r.fecha), m.importado_el, m.fila
-       limit 1;
+      -- (C-F35) a) EL MISMO CARGO POR EL OTRO CAMINO: lo que trae Plaid y lo
+      -- que trae el estado de cuenta del banco (el archivo o un CSV), con el
+      -- mismo monto a 3 días o menos, DIGAN LO QUE DIGAN (Plaid y el banco
+      -- no lo escriben igual). Siempre se marca de uno, si lo hay. Entre
+      -- varios así, primero el que comparte más palabras con su texto (de 4
+      -- letras o más, con alguna letra); después el LIBRE antes que el que
+      -- ya tiene un gemelo de este camino; y después el más cercano. Que ya
+      -- tiene un gemelo de este camino es: uno de este camino marcado
+      -- «posible duplicado» de él, o él marcado de uno de este camino, vivos
+      -- y sin contestar (PROPUESTO); el que ya tomó otra fila de ESTA MISMA
+      -- carga (también propuesto: aún sin contestar); y, para el estado de
+      -- cuenta, uno de este camino que se dijo «es el mismo» que él (DICHO).
+      -- Nada de eso se descarta:
+      --   · lo propuesto puede ser lo equivocado (un cargo de Plaid que no
+      --     es el suyo llegó antes, o en la misma carga, que es lo normal:
+      --     Plaid manda todo lo nuevo de una cuenta junto, y un CSV, el mes
+      --     entero), y si se descartara, el gemelo de verdad entraría sin
+      --     marca y, al decir «no es el mismo» del otro, el cargo quedaría
+      --     dos veces sin nada que preguntar;
+      --   · y un CSV no trae ids, y el banco puede cambiar el FITID de un
+      --     archivo: otra descarga del estado de cuenta puede traer OTRA VEZ,
+      --     con otra fecha u otro texto, el cargo que ya se dijo «es el
+      --     mismo» que el de Plaid. Lo dicho va a la par de lo propuesto,
+      --     detrás de lo libre, y entre ellos el más cercano.
+      -- Lo que sí se descarta es el que ya tiene su gemelo SEGURO: un id de
+      -- este camino (ya casaron por su fecha, monto y texto), el que ya es
+      -- la repetida de otra fila de esta carga (dos filas de una carga son
+      -- dos cargos) y, para Plaid, que trae un id por cargo, uno de Plaid
+      -- que se dijo «es el mismo» que él. Y nunca lo ignorado (lo que Plaid
+      -- quitó no fue: si se marcara de él, decir «es el mismo» dejaría fuera
+      -- el cargo de verdad), salvo lo de antes del corte, como siempre.
+      -- (C-F35, tercera ronda) LO QUE SE QUITÓ NO CUENTA, de ningún lado.
+      -- Plaid quita un cargo («removed») y lo manda otra vez con OTRO id
+      -- (cuando el banco lo corrige o le cambia el número; lo que Plaid trae
+      -- como pendiente no entra nunca), casi siempre en la misma carga.
+      -- «Se quitó» es: lleva la marca «quitada:» en sus ids (lo quitó una
+      -- carga de antes: si esperaba, quedó ignorado; si ya estaba
+      -- registrado, sigue registrado hasta que Edgar lo des-casa, y lo dice
+      -- la bandeja) o lo quita esta misma carga (v_quita). Entonces:
+      --   · el gemelo DICHO por Plaid que Plaid quitó ya no es un gemelo
+      --     seguro: su reemplazo se marca del mismo cargo del estado de
+      --     cuenta (el borrador de antes lo descartaba, y el reemplazo
+      --     entraba sin marca: el cargo, dos veces);
+      --   · el gemelo propuesto o dicho que se quitó ya no ocupa al suyo
+      --     (está libre otra vez);
+      --   · y lo que se quitó no es gemelo de nadie, ni aquí ni en b): si
+      --     se marcara de él, decir «es el mismo» dejaría fuera el cargo de
+      --     verdad.
+      -- LA REGLA ENTERA (lo que esta búsqueda garantiza). Para una fila de
+      -- después del corte, con monto, que no es una repetida: si del OTRO
+      -- camino hay alguno VIVO (ni ignorado —salvo antes del corte—, ni
+      -- quitado) de su cuenta, con su monto, a 3 días o menos, la fila
+      -- entra MARCADA, salvo que CADA UNO de ellos tenga ya su gemelo seguro
+      -- y vivo de este camino: (1) un id de este camino; (2) ser la repetida
+      -- de otra fila de esta carga; o (3), solo si la fila es de Plaid, uno
+      -- de Plaid dicho «es el mismo» que él y que Plaid no ha quitado. Se
+      -- cumple porque el «where» de abajo deja pasar a todos los vivos
+      -- menos esos tres, el «order by» solo ordena, y nada después le quita
+      -- la marca a la fila.
+      -- Antes, con dos cargos del mismo monto y día en el CSV (un peaje y un
+      -- seguro), los dos de Plaid quedaban marcados del mismo: al decir
+      -- «no es el mismo» de uno, el otro cargo quedaba dos veces.
+      if p_origen in ('plaid', 'archivo', 'csv') then
+        select m.id into v_dup
+          from movimientos_banco m
+         where m.cuenta = p_cuenta and m.monto = r.monto and m.fecha between r.fecha - 3 and r.fecha + 3
+           and (m.estado <> 'ignorado' or m.fecha < v_corte) and not (m.id = any (v_seguros))
+           and not exists (select 1 from movimientos_banco_ids q where q.movimiento_id = m.id and q.id_externo like 'quitada:%')
+           and case when p_origen = 'plaid' then m.origen in ('archivo', 'csv') else m.origen = 'plaid' end
+           and not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.origen = p_origen)
+           and (p_origen <> 'plaid'
+                or not exists (select 1 from movimientos_banco x
+                                where x.posible_duplicado_de = m.id and x.origen = 'plaid' and x.duplicado = 'es_el_mismo'
+                                  and not (x.id = any (v_quita))
+                                  and not exists (select 1 from movimientos_banco_ids q
+                                                   where q.movimiento_id = x.id and q.id_externo like 'quitada:%')))
+         order by (select count(*)
+                     from (select w from unnest(string_to_array(m.desc_norm, ' ')) w where length(w) >= 4 and w ~ '[A-Z]'
+                           intersect
+                           select w from unnest(string_to_array(r.dn, ' ')) w where length(w) >= 4 and w ~ '[A-Z]') c) desc,
+                  (m.id = any (v_usados)
+                   or exists (select 1 from movimientos_banco x
+                               where x.posible_duplicado_de = m.id and x.origen = p_origen
+                                 and ((x.duplicado is null and x.estado <> 'ignorado') or x.duplicado = 'es_el_mismo')
+                                 and not (x.id = any (v_quita))
+                                 and not exists (select 1 from movimientos_banco_ids q
+                                                  where q.movimiento_id = x.id and q.id_externo like 'quitada:%'))
+                   or exists (select 1 from movimientos_banco y
+                               where y.id = m.posible_duplicado_de and m.duplicado is null and y.origen = p_origen
+                                 and y.estado <> 'ignorado' and not (y.id = any (v_quita))
+                                 and not exists (select 1 from movimientos_banco_ids q
+                                                  where q.movimiento_id = y.id and q.id_externo like 'quitada:%'))),
+                  abs(m.fecha - r.fecha), m.importado_el, m.fila
+         limit 1;
+      end if;
+      -- b) lo demás, como antes: un movimiento escrito a mano (de cualquier
+      -- lado), el que tiene la misma fecha, monto y descripción y ya un id
+      -- de este camino (el banco cambió el FITID entre dos descargas), y
+      -- entre el archivo y un CSV. (El monto y la ventana, fuera del «o»:
+      -- los casos los piden, y así la búsqueda va siempre por el índice de
+      -- monto y fecha. Lo de antes del corte, ignorado, también cuenta:
+      -- ronda 4.) Lo demás de Plaid contra el estado de cuenta ya lo vio
+      -- a): si llega aquí, los de ese lado ya tienen su gemelo seguro, y
+      -- solo vuelve el de la misma fecha, monto y descripción (el banco que
+      -- cambió el FITID). (C-F35) Y DEL MISMO CSV, sin la misma fecha y
+      -- descripción, tampoco: dos cargos del mismo monto a 3 días o menos
+      -- en dos lotes del mismo CSV (con otro texto, o con el mismo y otro
+      -- día) son dos casi siempre (dos personas, dos tiendas, el mismo
+      -- peaje dos días); se avisa, abajo.
+      if v_dup is null then
+        select m.id into v_dup
+          from movimientos_banco m
+         where m.cuenta = p_cuenta and m.monto = r.monto and m.fecha between r.fecha - 3 and r.fecha + 3
+           and (m.estado <> 'ignorado' or m.fecha < v_corte) and not (m.id = any (v_usados))
+           and not (m.id = any (v_quita))
+           and not exists (select 1 from movimientos_banco_ids q where q.movimiento_id = m.id and q.id_externo like 'quitada:%')
+           and ((m.fecha = r.fecha and m.desc_norm = r.dn)
+                or (not (case when p_origen = 'plaid' then m.origen in ('archivo', 'csv')
+                              when p_origen in ('archivo', 'csv') then m.origen = 'plaid' else false end)
+                    and not (p_origen = 'csv' and m.origen = 'csv')
+                    and (r.ext is null
+                         or not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.origen = p_origen))))
+         order by abs(m.fecha - r.fecha), m.importado_el, m.fila
+         limit 1;
+      end if;
       if v_dup is null and r.cheque is not null and ltrim(r.cheque, '0') <> '' then
         select m.id into v_dup
           from movimientos_banco m
@@ -6079,6 +7041,40 @@ begin
                          '30-sep, lo dice la conciliación de apertura.', r.fecha, v_corte);
       v_antes := v_antes + 1;
       v_dup := null;
+      -- (C-F35, segunda ronda) Y SI EL OTRO CAMINO YA LO TRAE DESPUÉS DEL
+      -- CORTE: el banco y Plaid pueden fechar el mismo cargo con uno a tres
+      -- días de diferencia, uno el 29-sep y el otro el 1-oct. Este entra
+      -- ignorado (está en la apertura), como siempre, y el de después del
+      -- corte cuenta en la app: si es el mismo, cuenta dos veces. No se
+      -- marca nada (lo ignorado no espera respuesta, y el otro ya entró):
+      -- la carga lo AVISA, con hasta cinco ejemplos. No avisa si aquel ya
+      -- tiene su gemelo de este camino (propuesto o dicho), ni a más de 3
+      -- días.
+      if p_origen in ('plaid', 'archivo', 'csv') and r.monto <> 0 and r.fecha >= v_corte - 3 then
+        select m.* into v_qm
+          from movimientos_banco m
+         where m.cuenta = p_cuenta and m.monto = r.monto and m.fecha between v_corte and r.fecha + 3
+           and m.estado <> 'ignorado'
+           and case when p_origen = 'plaid' then m.origen in ('archivo', 'csv') else m.origen = 'plaid' end
+           and not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.origen = p_origen)
+           and not exists (select 1 from movimientos_banco x
+                            where x.posible_duplicado_de = m.id and x.origen = p_origen
+                              and ((x.duplicado is null and x.estado <> 'ignorado') or x.duplicado = 'es_el_mismo'))
+           and not exists (select 1 from movimientos_banco y
+                            where y.id = m.posible_duplicado_de and m.duplicado is null and y.origen = p_origen
+                              and y.estado <> 'ignorado')
+         order by abs(m.fecha - r.fecha), m.importado_el, m.fila
+         limit 1;
+        if v_qm.id is not null then
+          v_vcor := v_vcor + 1;
+          if cardinality(v_vcor_tx) < 5 then
+            v_vcor_tx := v_vcor_tx || format('%s %s «%s» (%s lo trae el %s, «%s»)', r.fecha, r.monto, coalesce(r.descripcion, ''),
+                                             case when v_qm.origen = 'plaid' then 'Plaid' else 'el estado de cuenta' end,
+                                             v_qm.fecha, coalesce(v_qm.descripcion, ''));
+          end if;
+        end if;
+        v_qm := null;
+      end if;
     elsif r.monto = 0 then
       v_estado := 'ignorado';
       v_motivo := 'El banco lo trae en 0: no mueve dinero.';
@@ -6090,6 +7086,24 @@ begin
       if v_gasta then
         v_usados := v_usados || v_dup;
       end if;
+    elsif p_origen = 'csv' then
+      -- (C-F35) DEL MISMO CSV, un cargo del mismo monto a 3 días o menos,
+      -- con otro texto o con el mismo y otro día (ver 3 b): entra como
+      -- nuevo, sin marca, y se avisa.
+      select m.* into v_qm
+        from movimientos_banco m
+       where m.cuenta = p_cuenta and m.monto = r.monto and m.fecha between r.fecha - 3 and r.fecha + 3
+         and m.origen = 'csv' and m.estado <> 'ignorado' and not (m.id = any (v_usados))
+       order by abs(m.fecha - r.fecha), m.importado_el, m.fila
+       limit 1;
+      if v_qm.id is not null then
+        v_par := v_par + 1;
+        if cardinality(v_par_tx) < 5 then
+          v_par_tx := v_par_tx || format('%s %s «%s» (ya estaba el %s «%s»)', r.fecha, r.monto, coalesce(r.descripcion, ''), v_qm.fecha,
+                                         coalesce(v_qm.descripcion, ''));
+        end if;
+      end if;
+      v_qm := null;
     end if;
     if v_reusa then
       if v_dup is not null then
@@ -6130,6 +7144,22 @@ begin
                   'marcados «posible duplicado» (del que ya tenía ese id, o de uno igual): di si es el mismo (fn_banco_duplicado). '
                   'Si es el mismo con el monto corregido, vale el nuevo: di que no es el mismo e ignora el viejo.', v_rdup,
                   array_to_string(v_rdup_tx, '; '), case when v_rdup > 5 then '; …' else '' end) end);
+  end if;
+  if v_par > 0 then
+    v_avisos := v_avisos || to_jsonb(format('%s cargo(s) de este CSV tienen el mismo monto que otro de un CSV de antes, a 3 días o menos '
+                                            '(con otro texto, o con el mismo y otro día: %s%s). Entraron como cargos nuevos, sin marca: lo '
+                                            'normal es que sean dos (dos tiendas, dos personas, el mismo comercio dos días). Si alguno es el '
+                                            'mismo (el banco le cambió la fecha), ignóralo y escribe por qué.', v_par,
+                                            array_to_string(v_par_tx, '; '), case when v_par > 5 then '; …' else '' end));
+  end if;
+  if v_vcor > 0 then
+    v_avisos := v_avisos || to_jsonb(format('%s cargo(s) de esta carga son de antes del corte (%s) y entraron ignorados, como siempre (ya '
+                                            'están en QuickBooks y en el saldo de apertura), pero %s ya trae uno del mismo monto a 3 días '
+                                            'o menos, después del corte, que sí cuenta en la app (%s%s). Si es el mismo cargo, cuenta dos '
+                                            'veces: ignora el de después del corte y escribe por qué (si ya está registrado, des-cásalo '
+                                            'antes).', v_vcor, v_corte,
+                                            case when p_origen = 'plaid' then 'el estado de cuenta del banco' else 'Plaid' end,
+                                            array_to_string(v_vcor_tx, '; '), case when v_vcor > 5 then '; …' else '' end));
   end if;
   if v_ncor > 0 then
     v_avisos := v_avisos || to_jsonb(format('El banco corrige %s movimiento(s) con este archivo (CORRECTACTION REPLACE: %s%s). Cada '
@@ -6181,6 +7211,104 @@ begin
     if cardinality(v_quit_tx) < 5 then
       v_quit_tx := v_quit_tx || v_qtx;
     end if;
+    -- (C-F35, cuarta ronda) SUS COPIAS «modified» (la misma transacción de
+    -- Plaid, con la fecha o el monto corregidos: ver arriba, v_quita) se van
+    -- con él: la que espera queda ignorada con el mismo motivo (su pregunta
+    -- ya no tiene sentido). (Quinta ronda) La que ya se registró sigue
+    -- registrada y sigue contando (no lleva la marca «quitada:», que es una
+    -- por id): el reemplazo que Plaid mande, en esta carga o después, entra
+    -- marcado «posible duplicado» de ella, y la carga dice qué contestar (y
+    -- qué hacer si el reemplazo no llega). Sin nombres de funciones: lo lee
+    -- Edgar.
+    if p_origen = 'plaid' and v_qm.id is not null then
+      for v_cp in
+        select c.* from movimientos_banco c
+         where c.posible_duplicado_de = v_qm.id and c.cuenta = p_cuenta and c.origen = 'plaid' and c.id_externo = v_q->>'corrige'
+           and not exists (select 1 from movimientos_banco_ids j where j.movimiento_id = c.id)
+         order by c.importado_el, c.fila
+      loop
+        if v_cp.estado = 'pendiente' then
+          v_quitar := v_quitar || jsonb_build_object('mov', v_cp.id, 'id', v_q->>'corrige', 'ignorar', true, 'copia', true);
+        end if;
+        if v_cp.estado <> 'ignorado' and cardinality(v_quit_tx) < 5 then
+          v_quit_tx := v_quit_tx
+            || case when v_cp.estado = 'pendiente'
+                    then format('y su corrección, la misma transacción con otra fecha u otro monto (%s %s), queda ignorada también',
+                                v_cp.fecha, v_cp.monto)
+                    else format('y su corrección, la misma transacción con otra fecha u otro monto (%s %s), ya está registrada y así '
+                                'sigue: si Plaid manda el mismo cargo con otro número, entra marcado «posible duplicado» de ella; '
+                                'di que es el mismo y cuenta una sola vez. Si no llega ninguno (o llega por otro monto), el cargo '
+                                'registrado ya no existe para Plaid: quítale su registro (des-cásala, con su motivo) e ignórala',
+                                v_cp.fecha, v_cp.monto) end;
+        end if;
+      end loop;
+    end if;
+    -- (C-F35, cuarta ronda) EL GEMELO DICHO QUE SE VA, CON SU REEMPLAZO YA
+    -- DENTRO. Un cargo de Plaid se dijo «es el mismo» que el del estado de
+    -- cuenta (que es el que cuenta); Plaid manda su reemplazo, con otro id,
+    -- ANTES de quitarlo: el reemplazo entró sin marca (el del estado de
+    -- cuenta tenía su gemelo de Plaid, vivo). Al quitarse ahora el dicho, el
+    -- cargo queda dos veces (el del estado de cuenta y el reemplazo) sin
+    -- nada que preguntar: lo que ya entró no se vuelve a marcar, así que la
+    -- carga lo AVISA, con hasta cinco ejemplos. (Si el reemplazo llega en
+    -- esta misma carga o después, entra marcado: no hace falta avisar.)
+    if p_origen = 'plaid' and v_qm.id is not null and v_qm.duplicado = 'es_el_mismo' then
+      select f.* into v_cp
+        from movimientos_banco s
+        join movimientos_banco f on f.cuenta = s.cuenta and f.monto = s.monto and f.fecha between s.fecha - 3 and s.fecha + 3
+       where s.id = v_qm.posible_duplicado_de and s.origen in ('archivo', 'csv') and s.estado <> 'ignorado'
+         and not exists (select 1 from movimientos_banco_ids q where q.movimiento_id = s.id and q.id_externo like 'quitada:%')
+         and f.origen = 'plaid' and f.estado <> 'ignorado' and f.posible_duplicado_de is null and not (f.id = any (v_quita))
+         and not exists (select 1 from movimientos_banco_ids q where q.movimiento_id = f.id and q.id_externo like 'quitada:%')
+         and not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = f.id and i.origen in ('archivo', 'csv'))
+         and not exists (select 1 from movimientos_banco x
+                          where x.posible_duplicado_de = f.id and x.origen in ('archivo', 'csv')
+                            and ((x.duplicado is null and x.estado <> 'ignorado') or x.duplicado = 'es_el_mismo'))
+       order by abs(f.fecha - v_qm.fecha), f.importado_el, f.fila
+       limit 1;
+      if v_cp.id is not null then
+        v_nrem := v_nrem + 1;
+        if cardinality(v_rem_tx) < 5 then
+          v_rem_tx := v_rem_tx || format('%s %s «%s» (dijiste que el que se quita, del %s, era el mismo que el del estado de cuenta del %s)',
+                                         v_cp.fecha, v_cp.monto, coalesce(v_cp.descripcion, ''), v_qm.fecha,
+                                         (select s.fecha from movimientos_banco s where s.id = v_qm.posible_duplicado_de));
+        end if;
+      end if;
+      v_cp := null;
+    end if;
+    -- (C-F35, quinta ronda) EL QUE CONTABA SE VA, Y SU GEMELO YA ESTÁ
+    -- IGNORADO. El otro orden: Plaid trajo el cargo primero; el del estado
+    -- de cuenta llegó después, quedó marcado de él y Edgar dijo «es el
+    -- mismo» (el del estado de cuenta quedó ignorado: el que cuenta es el de
+    -- Plaid). Si ahora Plaid lo quita y NO hay otro de Plaid en su lugar (ni
+    -- en esta carga ni de antes: vivo, con su monto, a 3 días o menos del
+    -- del estado de cuenta), el cargo se queda sin ninguna fila viva: fuera
+    -- de la contabilidad, callado. Nada se des-ignora solo: la carga lo
+    -- AVISA, con hasta cinco ejemplos, y dice qué hacer. (Con su reemplazo
+    -- a la vista no avisa: ese es el que cuenta ahora.)
+    if p_origen = 'plaid' and v_qm.id is not null and v_qm.estado <> 'ignorado' then
+      select s.* into v_cp
+        from movimientos_banco s
+       where s.posible_duplicado_de = v_qm.id and s.duplicado = 'es_el_mismo' and s.origen in ('archivo', 'csv')
+         and not exists (select 1 from movimientos_banco f
+                          where f.cuenta = p_cuenta and f.monto = s.monto and f.fecha between s.fecha - 3 and s.fecha + 3
+                            and f.origen = 'plaid' and f.estado <> 'ignorado' and not (f.id = any (v_quita))
+                            and not exists (select 1 from movimientos_banco_ids q
+                                             where q.movimiento_id = f.id and q.id_externo like 'quitada:%'))
+         and not exists (select 1 from unnest(v_dec) as u(d)
+                          where d->>'estado' = 'pendiente' and (d->>'monto')::numeric = s.monto
+                            and (d->>'fecha')::date between s.fecha - 3 and s.fecha + 3)
+       order by s.importado_el, s.fila
+       limit 1;
+      if v_cp.id is not null then
+        v_nfue := v_nfue + 1;
+        if cardinality(v_fue_tx) < 5 then
+          v_fue_tx := v_fue_tx || format('%s %s «%s» (el del estado de cuenta, ignorado: %s «%s»)', v_qm.fecha, v_qm.monto,
+                                         coalesce(v_qm.descripcion, ''), v_cp.fecha, coalesce(v_cp.descripcion, ''));
+        end if;
+      end if;
+      v_cp := null;
+    end if;
     v_qm := null;
   end loop;
   if v_nquit > 0 then
@@ -6188,6 +7316,21 @@ begin
                                             case when p_origen = 'plaid' then 'Plaid («removed»)'
                                                  else 'El banco (CORRECTACTION DELETE)' end,
                                             v_nquit, array_to_string(v_quit_tx, '; '), case when v_nquit > 5 then '; …' else '' end));
+  end if;
+  if v_nrem > 0 then
+    v_avisos := v_avisos || to_jsonb(format('Plaid quita %s cargo(s) que habías dicho que eran el mismo que uno del estado de cuenta del banco, '
+                                            'y ya había mandado antes otro del mismo monto, a 3 días o menos, que entró sin marca (%s%s). Si '
+                                            'ese es su reemplazo (el mismo cargo con otro número), ahora cuenta dos veces: el del estado de '
+                                            'cuenta y él. Ignóralo y escribe por qué (si ya está registrado, des-cásalo antes). Si es otro '
+                                            'cargo de verdad, no hagas nada.', v_nrem, array_to_string(v_rem_tx, '; '),
+                                            case when v_nrem > 5 then '; …' else '' end));
+  end if;
+  if v_nfue > 0 then
+    v_avisos := v_avisos || to_jsonb(format('Plaid quita %s cargo(s) que eran los que contaban: de cada uno habías dicho que el del estado de '
+                                            'cuenta del banco era el mismo, y ese quedó ignorado (%s%s). Plaid no ha mandado otro en su '
+                                            'lugar. Si no llega, el cargo se queda fuera de la contabilidad: vuelve a poner en la Bandeja '
+                                            'el del estado de cuenta (quítale el ignorado, con su motivo) y di que NO es el mismo.',
+                                            v_nfue, array_to_string(v_fue_tx, '; '), case when v_nfue > 5 then '; …' else '' end));
   end if;
   -- (Ronda 4) EL SALDO QUE NO DICE LO MISMO que otro archivo vivo de esa
   -- cuenta al mismo día: para conciliar vale el del estado de cuenta del
@@ -6255,9 +7398,13 @@ begin
 
   -- (lo que se quita, como se decidió arriba)
   for v_q in select x from jsonb_array_elements(v_quitar) x loop
-    insert into movimientos_banco_ids (cuenta, origen, id_externo, movimiento_id, archivo_id)
-    values (p_cuenta, p_origen, 'quitada:' || (v_q->>'id'), (v_q->>'mov')::uuid, v_arch)
-    on conflict do nothing;
+    -- (la marca «quitada:<id>» es una por id: la lleva el que tiene ese id
+    -- en sus ids; su copia «modified» solo queda ignorada, con el motivo)
+    if not coalesce((v_q->>'copia')::boolean, false) then
+      insert into movimientos_banco_ids (cuenta, origen, id_externo, movimiento_id, archivo_id)
+      values (p_cuenta, p_origen, 'quitada:' || (v_q->>'id'), (v_q->>'mov')::uuid, v_arch)
+      on conflict do nothing;
+    end if;
     if (v_q->>'ignorar')::boolean then
       perform fn_banco_marca('movimiento:' || (v_q->>'mov'));
       update movimientos_banco
@@ -6914,7 +8061,9 @@ revoke execute on function public.fn_banco_archivo_retirar(uuid, text) from publ
 --   R7  intereses del banco → 4910 y cargos del banco o de la tarjeta →
 --       6130: reglas FIJAS (automáticas) solo si el tipo del banco (INT;
 --       FEE o SRVCHG), el signo y el descriptor dicen lo mismo; si solo
---       uno lo dice, se propone.
+--       uno lo dice, se propone. (14-dic-2026, C-F36: la comisión de
+--       QuickBooks Payments, «TRAN FEE» de Intuit, se PROPONE a esa misma
+--       cuenta; nunca sola.)
 --   R8  cuota de un préstamo (su descriptor): propone la partición y espera
 --       a fn_prestamo_cuota (el statement del prestamista manda).
 --   R9  cheque devuelto o reverso: propone la devolución del cobro
@@ -7842,6 +8991,17 @@ begin
                                                -- (las palabras de su obra y su cliente: un depósito que las
                                                -- nombra; una vez por obra, no por factura)
                                                'nom', nm.nom)
+                            -- (14-dic-2026, C-F36: la que la app da por pagada CON SU DÍA —la
+                            -- rutina de QuickBooks pone pagada y cobrada_el—: el día, en Miami,
+                            -- y cómo se cobró si lo dice. Lo mira el pago en línea de
+                            -- QuickBooks: fn_banco_pago_qb_proponer. Ese día es el de la
+                            -- vuelta de la rutina que la vio pagada —dos al día—, o el de
+                            -- una marca a mano: no el que dice QuickBooks)
+                            || case when coalesce(fa.pagada, false) and fa.cobrada_el is not null
+                                    then jsonb_strip_nulls(jsonb_build_object(
+                                           'qb_el', (fa.cobrada_el at time zone 'America/New_York')::date,
+                                           'metodo', nullif(btrim(fa.metodo_cobro), '')))
+                                    else '{}'::jsonb end
                             order by f.id), '[]'::jsonb)
     -- (lo de cada factura, sumado por su número y después con sus datos:
     -- antes se agrupaba por los datos de la factura)
@@ -8044,7 +9204,20 @@ begin
            count(*) filter (where c.clase = 'cuota_prestamo' and c.deshecho_el is null) as cuo_v,
            count(*) filter (where c.clase = 'apertura') as ap,
            count(*) filter (where c.clase = 'apertura' and c.deshecho_el is null) as ap_v
-      from banco_casados c where c.clase in ('cobro', 'devolucion', 'cuota_prestamo', 'apertura'))
+      from banco_casados c where c.clase in ('cobro', 'devolucion', 'cuota_prestamo', 'apertura')),
+  -- (14-dic-2026, C-F36, ronda de arreglo: los días de los pagos en línea de
+  -- QuickBooks que esperan —fn_banco_intuit 'pago'—: la ventana de cada
+  -- uno, abajo, en «fact». Unos pocos: casi nunca más de veinte. Primero,
+  -- sin regla ni normalizar, lo que dice INTUIT en algún sitio; y sin
+  -- mirar si la cuenta es un banco: ese texto solo lo trae un banco, y si
+  -- no, rehacer de más no cambia ninguna propuesta. Con 450 depósitos
+  -- esperando, unos 2 ms; con la regla en todos y la cuenta, 12.)
+  qb as materialized (
+    select distinct m.fecha
+      from movimientos_banco m
+     where m.estado = 'pendiente' and m.monto > 0
+       and (m.desc_norm like '%INTUIT%' or upper(coalesce(m.memo, '')) like '%INTUIT%')
+       and fn_banco_intuit(case when m.memo is null then m.desc_norm else btrim(m.desc_norm || ' ' || fn_banco_norm(m.memo)) end) = 'pago')
   select jsonb_build_object(
     'base', md5(concat_ws('|',
               -- (ronda 4c: la marca de esta versión del banco. Un pegado nuevo
@@ -8094,7 +9267,25 @@ begin
     -- el libro hacia atrás: con un año de banco, 10 ms en cada «Casar».)
     'fact', md5(concat_ws('|',
               (select count(*) from asiento_lineas l, k where l.cuenta in (k.cxc, k.ret)),
-              (select count(*) || ':' || coalesce(max(f.id), 0) from facturas f))),
+              (select count(*) || ':' || coalesce(max(f.id), 0) from facturas f),
+              -- (14-dic-2026, C-F36: las que la app da por pagadas y su día —la
+              -- rutina de QuickBooks las marca DESPUÉS de que llega el depósito
+              -- a veces—: marcar una rehace la propuesta de los depósitos.
+              -- Ronda de arreglo: solo las que caen en la ventana de un pago en
+              -- línea de QuickBooks que espera —de 10 días antes a 1 después,
+              -- el día en Miami, como fn_banco_pago_qb_proponer—, con su día;
+              -- antes cualquiera, en cualquier día: cada vuelta de la rutina
+              -- que marcaba una rehacía todos los depósitos que esperan en el
+              -- «Casar» siguiente, aunque ningún pago de QuickBooks la mirara)
+              (select count(*) || ':' || coalesce(md5(string_agg(f.id || '@' || f.cobrada_el::text, ',' order by f.id)), '')
+                 from facturas f
+                where coalesce(f.pagada, false) and f.cobrada_el is not null
+                  and exists (select 1 from qb
+                               where (f.cobrada_el at time zone 'America/New_York')::date between qb.fecha - 10 and qb.fecha + 1)),
+              -- (14-dic-2026, C-F33: quién paga por un cliente, dicho o quitado)
+              (select count(*) || ':' || count(*) filter (where a.activa) || ':'
+                      || coalesce(max(coalesce(a.baja_el, a.creado_el))::text, '')
+                 from banco_pagadores a))),
     'provs', md5(concat_ws('|',
               (select count(*) || ':' || count(*) filter (where p.activo) from proveedores p),
               (select count(*) from proveedores_alias))),
@@ -8604,8 +9795,12 @@ declare
   v_txt_fin text;
   v_dice_nom boolean := false;
   v_nom_dep  boolean := false;
+  v_qb     text;
 begin
   v_tipo := coalesce(k->'tipos'->>m.cuenta, fn_banco_tipo_cuenta(m.cuenta));
+  -- (14-dic-2026, C-F36) ¿De QuickBooks (Intuit)? El pago en línea (un
+  -- depósito), su comisión o la suscripción del programa (fn_banco_intuit).
+  v_qb := fn_banco_intuit(v_txt);
   -- (Ronda 4c) EL CRITERIO, una vez y antes de todo: ¿quién es el otro lado
   -- (fn_banco_otro_lado)? Solo en lo que puede ser dinero entre cuentas: una
   -- transferencia (XFER o su descriptor, en NAME), el pago de una tarjeta
@@ -8613,7 +9808,11 @@ begin
   -- empresa) o el pago recibido en la tarjeta. Lo demás es un tercero. Los
   -- descriptores, en la descripción del banco (NAME): el MEMO lo escribe
   -- quien manda el dinero.
-  v_es_tr := coalesce(m.tipo_banco, '') = 'XFER' or coalesce(v_dn ~* (k->'pat'->>'transferencia'), false);
+  -- (14-dic-2026, C-F36: el pago en línea de QuickBooks, aunque llegue como
+  -- XFER o diga «TRANSFER», es un tercero que paga por un cliente: nunca
+  -- dinero entre cuentas propias, ni «alguien que el banco nombra»)
+  v_es_tr := not (v_tipo = 'banco' and m.monto > 0 and v_qb is not distinct from 'pago')
+             and (coalesce(m.tipo_banco, '') = 'XFER' or coalesce(v_dn ~* (k->'pat'->>'transferencia'), false));
   v_es_pt := v_tipo = 'banco' and m.monto < 0
              and (coalesce(v_dn ~* (k->'pat'->>'pago_tarjeta'), false)
                   or exists (select 1 from jsonb_array_elements(k->'propias') x
@@ -8977,6 +10176,38 @@ begin
                          'cobrar). No es un gasto del banco.' end,
       'opciones', case when v_lista is not null or v_part is not null
                        then coalesce(v_lista, '[]'::jsonb) || coalesce(v_part, '[]'::jsonb) end));
+  end if;
+
+  -- 3b. (14-dic-2026, C-F36) LA COMISIÓN DE QUICKBOOKS PAYMENTS: el cargo
+  -- «TRAN FEE» de Intuit («ORIG CO NAME:INTUIT … CO ENTRY DESCR:TRAN FEE
+  -- …») es lo que QuickBooks se queda por los pagos en línea de los
+  -- clientes: el pago llega ENTERO en su depósito y la comisión, aparte, en
+  -- este cargo (a menudo el mismo día). Una regla FIJA DE PROPUESTA, como
+  -- la de los intereses de la tarjeta: una sola opción, a la cuenta de los
+  -- cargos del banco (la del descriptor «cargo_banco»: 6130, «Cargos
+  -- bancarios y comisiones de tarjeta»), sin obra; NUNCA entra sola (la
+  -- regla fija que postea, R7, pide el tipo FEE o SRVCHG del banco y su
+  -- descriptor, y esto es un ACH). Su motivo sigue siendo el de un cargo
+  -- «sin ticket»: la Bandeja nueva ya lo junta con los demás de su
+  -- comercio («Intuit · comisiones de tarjeta»), lo que Edgar le enseñó
+  -- vale igual, y se acepta con su toque; aquí solo se le añade su opción y
+  -- su texto. Antes salía «sin ticket», sin ningún botón. Va antes que el
+  -- cargo del banco por su descriptor (4): si Edgar ajustó ese patrón y
+  -- también lo nombra, esto dice qué es (va a la misma cuenta).
+  if m.monto < 0 and v_qb is not distinct from 'comision' then
+    v_cta := coalesce(k->'dest'->>'cargo_banco', '6130');
+    return jsonb_build_object(
+      'motivo', 'sin_ticket', 'regla', 'R10', 'pago_qb', jsonb_build_object('clase', 'comision'),
+      'texto', format('Comisión de QuickBooks Payments: lo que QuickBooks se queda por los pagos en línea de tus clientes (cada pago '
+                      'llega entero en su depósito, y la comisión, aparte, en este cargo). Va a %s (%s), sin obra. No entra solo: '
+                      'confírmalo.', v_cta, coalesce((select c.nombre from cuentas c where c.codigo = v_cta), 'sin nombre')),
+      'opciones', jsonb_build_array(jsonb_build_object('texto', 'Comisión de QuickBooks Payments · ' || v_cta,
+                                     'llamar', 'fn_banco_clasificar',
+                                     'args', jsonb_build_object('p_movimiento', m.id,
+                                                                'p_lineas', jsonb_build_array(jsonb_build_object(
+                                                                  'cuenta', v_cta,
+                                                                  'memo', left('Comisión de QuickBooks Payments · '
+                                                                               || coalesce(m.descripcion, ''), 200)))))));
   end if;
 
   -- 4. Un cargo del banco o de la tarjeta que la regla fija no tomó (el tipo
@@ -9896,6 +11127,13 @@ begin
       -- nombra al procesador, y primero las que la app ya da por cobradas.
       -- Antes solo se probaba UNA factura y el lote salía «sin factura que
       -- lo explique», sin botones y con el texto llevando al anticipo.
+      -- (14-dic-2026, C-F36, ronda de arreglo: en el PAGO EN LÍNEA de
+      -- QuickBooks —fn_banco_intuit 'pago'— no se prueban: llega entero,
+      -- una factura, y su comisión aparte; dos o tres que lo suman justo
+      -- las propone fn_banco_pago_qb_proponer. Eran casi todo su tiempo:
+      -- unos 550 ms por depósito en el banco de pruebas con 150 facturas
+      -- abiertas, varias veces eso en producción, para opciones que iban
+      -- al final.)
       select case when a.marcada and b.marcada then 1 else 3 end, greatest(a.fecha, b.fecha),
              format('Facturas #%s y #%s cobradas con tarjeta, depositadas juntas: el procesador se quedó %s de comisión (→ %s)',
                     a.num, b.num, a.s1 + b.s1 - m.monto, coalesce(k->'dest'->>'cargo_banco', '6130')),
@@ -9903,7 +11141,7 @@ begin
                                jsonb_build_object('factura_id', b.id, 'monto', b.s1::text),
                                jsonb_build_object('comision', (a.s1 + b.s1 - m.monto)::text))
         from f a join f b on b.id > a.id
-       where v_proc and a.s1 > 0 and b.s1 > 0 and a.s1 + b.s1 > m.monto
+       where v_proc and v_qb is distinct from 'pago' and a.s1 > 0 and b.s1 > 0 and a.s1 + b.s1 > m.monto
          and a.s1 + b.s1 - m.monto <= round(0.035 * a.s1 + 0.30, 2) + round(0.035 * b.s1 + 0.30, 2)
       union all
       select case when a.marcada and b.marcada and c.marcada then 1 else 4 end, greatest(a.fecha, b.fecha, c.fecha),
@@ -9914,7 +11152,7 @@ begin
                                jsonb_build_object('factura_id', c.id, 'monto', c.s1::text),
                                jsonb_build_object('comision', (a.s1 + b.s1 + c.s1 - m.monto)::text))
         from f a join f b on b.id > a.id join f c on c.id > b.id
-       where v_proc and a.s1 > 0 and b.s1 > 0 and c.s1 > 0 and a.s1 + b.s1 + c.s1 > m.monto
+       where v_proc and v_qb is distinct from 'pago' and a.s1 > 0 and b.s1 > 0 and c.s1 > 0 and a.s1 + b.s1 + c.s1 > m.monto
          and a.s1 + b.s1 + c.s1 - m.monto
              <= round(0.035 * a.s1 + 0.30, 2) + round(0.035 * b.s1 + 0.30, 2) + round(0.035 * c.s1 + 0.30, 2))
     select jsonb_agg(case when o.p
@@ -10301,6 +11539,29 @@ begin
       'tickets', p_otros, 'obra', v_obra, 'opciones', v_pagos));
   end if;
 
+  -- 12c. (14-dic-2026, C-F36) LA SUSCRIPCIÓN DE QUICKBOOKS (el programa de
+  -- contabilidad: «INTUIT *QUICKBOOKS 800-446-8848 CA»), en el banco o en
+  -- la tarjeta, sin su recibo en el libro: se propone a «Oficina y
+  -- software» (6500), sin obra, con un clic; NUNCA entra sola. Sigue siendo
+  -- un cargo «sin ticket» (lo que Edgar ya enseñó a la Bandeja de este
+  -- comercio vale igual, y si sube el recibo casa solo con él); solo se le
+  -- añade su opción. Si la cuenta 6500 no está activa, como antes.
+  if m.monto < 0 and v_qb is not distinct from 'suscripcion' and fn_puente_cuenta_mal('6500') is null then
+    return jsonb_strip_nulls(jsonb_build_object(
+      'motivo', 'sin_ticket', 'regla', 'R10', 'pago_qb', jsonb_build_object('clase', 'suscripcion'),
+      'texto', format('Suscripción de QuickBooks (el programa de contabilidad): va a 6500 (%s), sin obra. Si tienes su recibo, '
+                      'súbelo: entra por su puente y casa solo. Si no, confírmalo: no entra solo.',
+                      coalesce((select c.nombre from cuentas c where c.codigo = '6500'), 'sin nombre'))
+               || case when v_pagos is not null then ' Si fue el pago de la cuenta de un proveedor, está abajo.' else '' end,
+      'opciones', jsonb_build_array(jsonb_build_object('texto', 'Suscripción de QuickBooks · 6500', 'llamar', 'fn_banco_clasificar',
+                                     'args', jsonb_build_object('p_movimiento', m.id,
+                                                                'p_lineas', jsonb_build_array(jsonb_build_object(
+                                                                  'cuenta', '6500',
+                                                                  'memo', left('Suscripción de QuickBooks · '
+                                                                               || coalesce(m.descripcion, ''), 200))))))
+                  || coalesce(v_pagos, '[]'::jsonb)));
+  end if;
+
   -- 13. Un cargo sin ticket: de qué es (con la obra de la visita de ese día,
   -- si la hay: sin ella, el texto no la nombra). Un Zelle a una persona
   -- dice sus dos caminos (el retiro de Edgar, un subcontratista): antes
@@ -10427,6 +11688,531 @@ revoke execute on function public.fn_banco_opciones_principio(public.movimientos
   from public, anon, authenticated, service_role;
 
 
+-- (14-dic-2026, C-F36) EL PAGO EN LÍNEA DE QUICKBOOKS, en la propuesta de
+-- un depósito del banco (lo primero que se le hace a la de siempre, en
+-- fn_banco_proponer). Un depósito de QuickBooks Payments (fn_banco_intuit:
+-- «REAL TIME TRANSFER RECD FROM … FROM: Intuit Payments Inc. …») es lo que
+-- UN cliente pagó en línea UNA factura de QuickBooks, ENTERO (la comisión
+-- llega aparte, en su cargo «TRAN FEE»), de 1 a 3 días después de que
+-- QuickBooks la marcó pagada; por eso el banco no nombra al cliente. La
+-- app sabe qué facturas marcó pagadas QuickBooks y qué día (la rutina de
+-- QuickBooks pone facturas.pagada y cobrada_el): ESA CASILLA NO MUEVE
+-- DINERO (c3, punto 10): la factura sigue abierta en el libro hasta que su
+-- depósito llega y se registra su cobro. Aquí se junta lo uno con lo otro:
+--   · LAS DE QUICKBOOKS: las facturas que la app da por pagadas con su día
+--     entre 10 días antes del depósito y 1 después (en Miami), y que
+--     todavía deben algo en el libro (el contexto de las facturas: qb_el).
+--     Ese día es cobrada_el: el momento en que la app SUPO que estaba
+--     pagada (la rutina de QuickBooks lo pone cuando la ve pagada, con la
+--     hora de esa vuelta; también una marca a mano o la Bandeja), no el
+--     día que QuickBooks dice. La rutina pasa dos veces al día: suele ser
+--     el mismo día o el siguiente. El borde de «1 después» cuenta con eso;
+--     si la rutina dejara de pasar unos días, la factura caería fuera de
+--     la ventana (y la propuesta diría que no encuentra ninguna).
+--   · UNA SOLA cuyo saldo es EXACTAMENTE el depósito (lo que debe en su
+--     cuenta por cobrar; o eso con su retención; o solo su retención): va
+--     PRIMERO, marcada «pago_qb», y la propuesta lo dice con su número y
+--     el día en que QuickBooks la marcó pagada.
+--   · VARIAS del mismo monto: todas primero (la más cercana de antes del
+--     depósito, primero), nombradas: Edgar elige la que diga QuickBooks.
+--   · NINGUNA SOLA: dos o tres de ellas que SUMEN el depósito al centavo
+--     (lo que deben en su cuenta por cobrar), de las 40 más cercanas.
+--   · NI ESO: lo dice, y lo demás queda como estaba.
+--   · Lo NETO DE UNA COMISIÓN (una factura, o el lote del procesador,
+--     «cobrada con tarjeta: el procesador se quedó …») va al final:
+--     QuickBooks manda el pago entero.
+--   · LO QUE YA ESTÁ REGISTRADO POR ESTE MONTO va primero y no se toca: un
+--     cobro anotado del mismo monto fuera de la ventana del cruce, varios
+--     que lo suman justo, el cobro que la app registró con este depósito,
+--     o lo que ya está en el libro por lo mismo y casaría
+--     (fn_banco_casar_con); entonces lo de QuickBooks va detrás y pide su
+--     porqué (registrar otro cobro metería el mismo dinero dos veces). El
+--     que casa solo (el cruce exacto con un cobro anotado en su ventana)
+--     casa solo como siempre: nunca llega aquí.
+--   · UN COBRO ANOTADO DE OTRO MONTO (fn_banco_casar_con con «corrige»: el
+--     cheque anotado por otro monto; o con «comision»: el cobro con
+--     tarjeta depositado neto) NO es lo ya registrado de este dinero: es
+--     de otra factura y otro monto. Lo de QuickBooks va primero (con su
+--     nota, que fn_banco_cobrar pide mientras ese cobro siga libre); el
+--     «corrígelo», detrás; el «neto de comisión», al final, como lo neto
+--     de una factura (un pago de QuickBooks llega entero). (Ronda de
+--     arreglo del 14-dic: antes cualquier opción de fn_banco_casar_con
+--     contaba como lo ya registrado, el cobro de otra factura iba primero
+--     y la tarjeta decía, en falso, que registrar la de QuickBooks
+--     metería el mismo dinero dos veces.)
+-- NADA SE REGISTRA SOLO por esto: son opciones que Edgar confirma. La
+-- opción de QuickBooks es la de siempre (fn_banco_cobrar con sus
+-- facturas), sin comisión. Su motivo es el de siempre (si antes no
+-- cuadraba nada y ahora una o varias de QuickBooks lo explican justo,
+-- «deposito_sin_cobro»), su texto empieza por «Pago en línea de
+-- QuickBooks:» y la propuesta lleva «pago_qb»: {clase: 'pago', resultado
+-- (unica, varias, suma, sumas, ninguna o cobro), desde, hasta, facturas
+-- (las de sus opciones: id, num, proyecto_id, monto, pagada_el)}.
+-- Solo en un depósito de un banco con el motivo de un depósito.
+create or replace function public.fn_banco_pago_qb_proponer(m public.movimientos_banco, p_prop jsonb, p_ctx jsonb default null)
+returns jsonb
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+declare
+  v_txt    text := case when m.memo is null then m.desc_norm else btrim(m.desc_norm || ' ' || fn_banco_norm(m.memo)) end;
+  v_desde  date := m.fecha - 10;
+  v_hasta  date := m.fecha + 1;
+  v_fact   jsonb;
+  v_unas   jsonb;
+  v_sumas  jsonb;
+  v_mias   jsonb;
+  v_ops    jsonb;
+  v_ya     boolean;
+  v_otro   boolean;
+  v_pide   boolean;
+  v_res    text;
+  v_frase  text;
+  v_lista  text;
+  v_obra   text;
+  v_motivo text := p_prop->>'motivo';
+begin
+  if p_prop is null or m.monto <= 0
+     or coalesce(p_ctx->'tipos'->>m.cuenta, fn_banco_tipo_cuenta(m.cuenta)) is distinct from 'banco'
+     or fn_banco_intuit(v_txt) is distinct from 'pago'
+     or coalesce(v_motivo, '') not in ('deposito_sin_cobro', 'deposito_parcial', 'deposito_sin_factura', 'deposito_cobro',
+                                        'deposito_cobros', 'deposito_otro_cobro', 'varios_candidatos') then
+    return p_prop;
+  end if;
+  v_fact := case when jsonb_typeof(p_ctx->'facturas') = 'array' then p_ctx->'facturas' else fn_banco_contexto_facturas() end;
+  -- LAS DE QUICKBOOKS, en su orden: las marcadas antes del depósito (o ese
+  -- día) primero, la más cercana primero; después la del día siguiente; y
+  -- entre iguales, la que dice que se cobró por QuickBooks, y su número.
+  with q as (
+    select (x->>'id')::bigint as id, x->>'num' as num, x->>'proyecto_id' as pid,
+           coalesce((x->>'s1')::numeric, 0) as s1, coalesce((x->>'s2')::numeric, 0) as s2, (x->>'qb_el')::date as qb,
+           row_number() over (order by ((x->>'qb_el')::date > m.fecha), abs((x->>'qb_el')::date - m.fecha),
+                                       (coalesce(x->>'metodo', '') !~* '(quickbooks|intuit|qb)'), x->>'num', (x->>'id')::bigint) as o
+      from jsonb_array_elements(coalesce(v_fact, '[]'::jsonb)) x
+     -- (lo que deben ya viene abierto del contexto, y lo exacto, abajo, pide
+     -- un monto igual al depósito: no hace falta mirarlo aquí)
+     where x ? 'qb_el' and (x->>'qb_el')::date between v_desde and v_hasta),
+  -- (una sola, por lo que debe EXACTO: su cuenta por cobrar; o eso con su
+  -- retención; o solo su retención)
+  u as (
+    select q.o, q.id, q.num, q.pid, q.qb, m.monto as monto,
+           case when q.s1 = m.monto
+                then jsonb_build_array(jsonb_build_object('factura_id', q.id, 'monto', q.s1::text))
+                when q.s1 > 0 and q.s2 > 0 and q.s1 + q.s2 = m.monto
+                then jsonb_build_array(jsonb_build_object('factura_id', q.id, 'monto', q.s1::text),
+                                       jsonb_build_object('factura_id', q.id, 'monto', q.s2::text, 'es_retencion', true))
+                else jsonb_build_array(jsonb_build_object('factura_id', q.id, 'monto', q.s2::text, 'es_retencion', true)) end as apps,
+           case when q.s1 = m.monto then ''
+                when q.s1 > 0 and q.s2 > 0 and q.s1 + q.s2 = m.monto then ' con su retención'
+                else ', su retención' end as que
+      from q
+     where q.s1 = m.monto or (q.s1 > 0 and q.s2 > 0 and q.s1 + q.s2 = m.monto) or (q.s2 > 0 and q.s2 = m.monto))
+  select jsonb_agg(jsonb_build_object('o', u.o, 'id', u.id, 'num', u.num, 'proyecto_id', u.pid, 'qb', u.qb, 'monto', u.monto,
+                                      'apps', u.apps, 'que', u.que) order by u.o)
+    into v_unas
+    from u;
+  -- NINGUNA SOLA: dos o tres que suman el depósito al centavo (por lo que
+  -- deben en su cuenta por cobrar), entre las 40 más cercanas.
+  if v_unas is null then
+    with q as (
+      select (x->>'id')::bigint as id, x->>'num' as num, x->>'proyecto_id' as pid, (x->>'s1')::numeric as s1,
+             (x->>'qb_el')::date as qb
+        from jsonb_array_elements(coalesce(v_fact, '[]'::jsonb)) x
+       where x ? 'qb_el' and (x->>'qb_el')::date between v_desde and v_hasta
+         and coalesce((x->>'s1')::numeric, 0) > 0 and (x->>'s1')::numeric < m.monto
+       order by abs((x->>'qb_el')::date - m.fecha), (x->>'id')::bigint
+       limit 40),
+    c as (
+      select jsonb_build_array(to_jsonb(a), to_jsonb(b)) as fs, a.num || ',' || b.num as k
+        from q a join q b on (b.num, b.id) > (a.num, a.id) and a.s1 + b.s1 = m.monto
+      union all
+      select jsonb_build_array(to_jsonb(a), to_jsonb(b), to_jsonb(e)), a.num || ',' || b.num || ',' || e.num
+        from q a join q b on (b.num, b.id) > (a.num, a.id) join q e on (e.num, e.id) > (b.num, b.id)
+       where a.s1 + b.s1 + e.s1 = m.monto)
+    select jsonb_agg(z.j order by z.n, z.k)
+      into v_sumas
+      from (select jsonb_array_length(c.fs) as n, c.k,
+                   jsonb_build_object('facturas', (select jsonb_agg(jsonb_build_object('id', f->'id', 'num', f->'num',
+                                                                                        'proyecto_id', f->'pid', 'qb', f->'qb',
+                                                                                        'monto', f->'s1') order by i)
+                                                     from jsonb_array_elements(c.fs) with ordinality as t(f, i)),
+                                      'apps', (select jsonb_agg(jsonb_build_object('factura_id', f->'id', 'monto', f->>'s1') order by i)
+                                                 from jsonb_array_elements(c.fs) with ordinality as t(f, i))) as j
+              from c
+             order by 1, 2
+             limit 6) z;
+  end if;
+  -- LO QUE YA ESTÁ REGISTRADO POR ESTE MONTO (un cobro anotado, los que lo
+  -- suman, lo que ya está en el libro): va primero y lo de QuickBooks
+  -- detrás, con su porqué. Un cobro anotado de OTRO monto («corrige», o
+  -- «comision»: neto de la tarjeta) no lo es (ronda de arreglo). Y si las
+  -- opciones de cobrar ya piden su porqué (un cobro anotado de otro monto
+  -- libre: fn_banco_cobrar pide la nota), las de QuickBooks también.
+  v_ya := exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array' then p_prop->'opciones'
+                                                           else '[]'::jsonb end) o
+                   where o->>'llamar' = 'fn_banco_casar_con'
+                     and not coalesce(o->'args'->'p_con' ? 'corrige', false) and not coalesce(o->'args'->'p_con' ? 'comision', false));
+  v_otro := exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array' then p_prop->'opciones'
+                                                             else '[]'::jsonb end) o
+                     where o->>'llamar' = 'fn_banco_casar_con'
+                       and (coalesce(o->'args'->'p_con' ? 'corrige', false) or coalesce(o->'args'->'p_con' ? 'comision', false)));
+  v_pide := v_ya or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array'
+                                                                    then p_prop->'opciones' else '[]'::jsonb end) o
+                             where o->>'llamar' = 'fn_banco_cobrar' and coalesce((o->>'pide_motivo')::boolean, false));
+  -- (las opciones de QuickBooks)
+  select jsonb_agg(case when v_pide
+                        then fn_banco_opcion_motivo(x.o) || jsonb_build_object('texto', (x.o->>'texto') || ' (con su motivo)')
+                        else x.o end order by x.n)
+    into v_mias
+    from (select u.n,
+                 jsonb_build_object('texto', format('Factura #%s (%s)%s: QuickBooks la marcó pagada el %s', u.j->>'num',
+                                                    u.j->>'proyecto_id', u.j->>'que', fn_banco_dia((u.j->>'qb')::date)),
+                                    'llamar', 'fn_banco_cobrar', 'pago_qb', true,
+                                    'args', jsonb_build_object('p_movimiento', m.id, 'p_aplicaciones', u.j->'apps')) as o
+            from jsonb_array_elements(coalesce(v_unas, '[]'::jsonb)) with ordinality as u(j, n)
+          union all
+          select 100 + s.n,
+                 jsonb_build_object('texto', format('Facturas %s: QuickBooks las marcó pagadas %s, y juntas suman este depósito',
+                                                    fn_banco_lista(array(select '#' || (f->>'num')
+                                                                           from jsonb_array_elements(s.j->'facturas')
+                                                                                with ordinality as t(f, k) order by k)),
+                                                    fn_banco_lista(array(select 'el ' || fn_banco_dia((f->>'qb')::date)
+                                                                           from jsonb_array_elements(s.j->'facturas')
+                                                                                with ordinality as t(f, k) order by k))),
+                                    'llamar', 'fn_banco_cobrar', 'pago_qb', true,
+                                    'args', jsonb_build_object('p_movimiento', m.id, 'p_aplicaciones', s.j->'apps')) as o
+            from jsonb_array_elements(coalesce(v_sumas, '[]'::jsonb)) with ordinality as s(j, n)) x;
+  v_res := case when v_ya then 'cobro'
+                when jsonb_array_length(coalesce(v_unas, '[]'::jsonb)) = 1 then 'unica'
+                when jsonb_array_length(coalesce(v_unas, '[]'::jsonb)) > 1 then 'varias'
+                when jsonb_array_length(coalesce(v_sumas, '[]'::jsonb)) = 1 then 'suma'
+                when jsonb_array_length(coalesce(v_sumas, '[]'::jsonb)) > 1 then 'sumas'
+                else 'ninguna' end;
+  -- LAS OPCIONES, en su orden: lo ya registrado por este monto; lo de
+  -- QuickBooks; lo demás como estaba (el cobro anotado de otro monto que
+  -- se corrige, también), sin repetir lo de QuickBooks (la misma factura
+  -- por lo mismo); y al final lo neto de una comisión (una factura, un
+  -- lote o un cobro anotado).
+  with b as (
+    select o, n,
+           o->>'llamar' = 'fn_banco_casar_con'
+             and not coalesce(o->'args'->'p_con' ? 'corrige', false) and not coalesce(o->'args'->'p_con' ? 'comision', false) as ya,
+           (o->>'llamar' = 'fn_banco_cobrar' and jsonb_path_exists(coalesce(o->'args'->'p_aplicaciones', '[]'::jsonb), '$[*].comision'))
+             or (o->>'llamar' = 'fn_banco_casar_con' and coalesce(o->'args'->'p_con' ? 'comision', false)) as com,
+           o->>'llamar' = 'fn_banco_cobrar'
+             and exists (select 1 from jsonb_array_elements(coalesce(v_mias, '[]'::jsonb)) mi
+                          where (select jsonb_agg(e order by e->>'factura_id', coalesce(e->>'es_retencion', ''), e->>'monto')
+                                   from jsonb_array_elements(mi->'args'->'p_aplicaciones') e)
+                                = (select jsonb_agg(e - 'es_retencion'
+                                                    || case when coalesce((e->>'es_retencion')::boolean, false)
+                                                            then jsonb_build_object('es_retencion', true) else '{}'::jsonb end
+                                                    order by e->>'factura_id', coalesce(e->>'es_retencion', ''), e->>'monto')
+                                     from jsonb_array_elements(coalesce(o->'args'->'p_aplicaciones', '[]'::jsonb)) e)) as repetida
+      from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array' then p_prop->'opciones' else '[]'::jsonb end)
+           with ordinality as x(o, n))
+  select jsonb_agg(z.o order by z.g, z.n)
+    into v_ops
+    from (select o, n, 1 as g from b where ya
+          union all
+          select o, n, 2 from jsonb_array_elements(coalesce(v_mias, '[]'::jsonb)) with ordinality as y(o, n)
+          union all
+          select o, n, 3 from b where not ya and not com and not repetida
+          union all
+          select o, n, 4 from b where com and not repetida) z;
+  -- LO QUE DICE, en llano: qué es el depósito y qué encontró.
+  v_lista := fn_banco_lista(array(select format('#%s (%s, el %s)', u->>'num', coalesce(p.nombre, u->>'proyecto_id'),
+                                                fn_banco_dia((u->>'qb')::date))
+                                    from jsonb_array_elements(coalesce(v_unas, '[]'::jsonb)) with ordinality as t(u, k)
+                                    left join proyectos p on p.id = u->>'proyecto_id'
+                                   order by k));
+  if jsonb_array_length(coalesce(v_unas, '[]'::jsonb)) = 1 then
+    select coalesce(p.nombre, v_unas->0->>'proyecto_id') into v_obra from proyectos p where p.id = v_unas->0->>'proyecto_id';
+    v_obra := coalesce(v_obra, v_unas->0->>'proyecto_id');
+  end if;
+  v_frase := 'Pago en línea de QuickBooks: este depósito lo manda QuickBooks Payments, con lo que un cliente pagó en línea una factura '
+             || 'de QuickBooks; por eso el banco no dice quién. Llega entero: la comisión de QuickBooks llega aparte, en otro cargo. '
+             || case v_res
+                  when 'cobro'
+                  then 'Pero ya hay un cobro anotado (o algo en el libro) que lo explica, arriba: si es él, cásalo con él; registrar '
+                       || 'otro cobro metería el mismo dinero dos veces.'
+                       || case when v_mias is not null
+                               then ' Lo que QuickBooks marcó pagado esos días por este monto va detrás, y pide su porqué.'
+                               else '' end
+                  when 'unica'
+                  then format('QuickBooks marcó pagada la factura #%s (%s) el %s, justo por este monto%s: si es ella, elígela y su '
+                              'cobro se registra con este depósito. Nada se registra solo.', v_unas->0->>'num', v_obra,
+                              fn_banco_dia((v_unas->0->>'qb')::date), v_unas->0->>'que')
+                  when 'varias'
+                  then format('QuickBooks marcó pagadas %s facturas por este mismo monto entre el %s y el %s: %s. No sé cuál es: '
+                              'elige la que diga QuickBooks (su pago dice qué factura cobró). Nada se registra solo.',
+                              jsonb_array_length(v_unas), fn_banco_dia(v_desde), fn_banco_dia(v_hasta), v_lista)
+                  when 'suma'
+                  then format('Ninguna factura que QuickBooks marcó pagada esos días es de este monto, pero las facturas %s, que '
+                              'QuickBooks marcó pagadas %s, juntas lo suman justo (QuickBooks a veces junta varios pagos en un '
+                              'depósito): si son ellas, elígelas. Nada se registra solo.',
+                              fn_banco_lista(array(select '#' || (f->>'num')
+                                                     from jsonb_array_elements(v_sumas->0->'facturas') with ordinality as t(f, k)
+                                                    order by k)),
+                              fn_banco_lista(array(select 'el ' || fn_banco_dia((f->>'qb')::date)
+                                                     from jsonb_array_elements(v_sumas->0->'facturas') with ordinality as t(f, k)
+                                                    order by k)))
+                  when 'sumas'
+                  then format('Ninguna factura que QuickBooks marcó pagada esos días es de este monto, pero hay %s combinaciones de '
+                              'dos o tres de ellas que juntas lo suman justo: elige la que diga QuickBooks. Nada se registra solo.',
+                              jsonb_array_length(v_sumas))
+                  else format('No encuentro ninguna factura que QuickBooks marcara pagada del %s al %s por este monto, ni dos o tres '
+                              'que lo sumen. Mira en QuickBooks qué factura cobró este pago y elígela abajo; si QuickBooks todavía no '
+                              'la marcó pagada, en cuanto la app lo sepa esta propuesta se rehace.',
+                              fn_banco_dia(v_desde), fn_banco_dia(v_hasta)) end
+             -- (ronda de arreglo: un cobro anotado de OTRO monto, abajo; lo
+             -- de QuickBooks no se lo salta, pero pide su nota)
+             || case when v_otro and not v_ya
+                     then case when v_mias is not null
+                               then ' Abajo hay también un cobro anotado sin su depósito, de otro monto. Si de verdad fuera este '
+                                    || 'dinero, corrígelo desde ahí; si no, registrar lo de QuickBooks pide una nota que diga por qué '
+                                    || '(la app la pide mientras ese cobro siga sin su depósito).'
+                               else ' Abajo hay un cobro anotado sin su depósito, de otro monto: si de verdad fuera este dinero, '
+                                    || 'corrígelo desde ahí.' end
+                     else '' end;
+  return p_prop
+         || jsonb_build_object(
+              'motivo', case when v_mias is not null and not v_ya and v_motivo in ('deposito_parcial', 'deposito_sin_factura')
+                             then 'deposito_sin_cobro' else v_motivo end,
+              'texto', v_frase,
+              'pago_qb', jsonb_build_object(
+                           'clase', 'pago', 'resultado', v_res, 'desde', v_desde, 'hasta', v_hasta,
+                           'facturas', coalesce((select jsonb_agg(jsonb_build_object('id', f->'id', 'num', f->'num',
+                                                                                     'proyecto_id', f->'proyecto_id',
+                                                                                     'monto', f->'monto', 'pagada_el', f->'qb')
+                                                                  order by k)
+                                                   from (select u as f, k from jsonb_array_elements(coalesce(v_unas, '[]'::jsonb))
+                                                                                with ordinality as t(u, k)
+                                                         union all
+                                                         select ff, 100 * s + kk
+                                                           from jsonb_array_elements(coalesce(v_sumas, '[]'::jsonb))
+                                                                with ordinality as t(sj, s)
+                                                          cross join lateral jsonb_array_elements(sj->'facturas')
+                                                                with ordinality as t2(ff, kk)) w), '[]'::jsonb)))
+         || case when v_ops is not null then jsonb_build_object('opciones', v_ops) else '{}'::jsonb end;
+end $$;
+revoke execute on function public.fn_banco_pago_qb_proponer(public.movimientos_banco, jsonb, jsonb)
+  from public, anon, authenticated, service_role;
+
+
+-- (14-dic-2026, C-F33) QUIÉN PAGA POR UN CLIENTE, en la propuesta de un
+-- depósito del banco (lo último que se le hace, en fn_banco_proponer). Dos
+-- cosas, y ninguna registra nada:
+--   1. SI LO MANDA UN PAGADOR QUE EDGAR YA DIJO (banco_pagadores, vivo: el
+--      depósito trae todas sus palabras, enteras), lo de su cliente POR EL
+--      MONTO EXACTO va PRIMERO en su bloque: sus facturas por cobrar
+--      (fn_banco_cobrar, sin comisión, que suman justo el depósito) delante
+--      de las demás facturas, y sus cobros anotados (fn_banco_casar_con con
+--      el cobro, o con las líneas de su asiento: varios candidatos) delante
+--      de los demás cobros. «Su cliente»: la obra que se dijo y las demás
+--      del mismo cliente (proyectos.cliente, como esté hoy). Lo que no es
+--      exacto (una parte de una factura, neto de una comisión, un cobro que
+--      se corrige) NO se mueve: un pagador conocido no hace cuadrar lo que
+--      no cuadra. Lo demás de la lista queda en su orden. La propuesta lo
+--      dice («Me dijiste que … paga por …»), con «pagador» (los pagadores
+--      que se aplicaron, y si hubo algo exacto suyo) y la marca «pagador»
+--      en cada opción movida. El motivo no cambia. Nada casa ni se
+--      registra solo por esto: el casado automático sigue siendo solo el
+--      cruce exacto con el libro y las reglas fijas (y el que ya hacía,
+--      con un pagador o sin él, lo sigue haciendo igual).
+--   2. SI NO, y es un depósito sin cobro que cuadra justo con UNA SOLA
+--      factura abierta (una opción exacta, sin comisión: pida o no su
+--      motivo, que es de registrar el cobro y no de quién paga), el
+--      banco nombra a alguien (fn_banco_pagador_de) y no nombra la obra ni
+--      el cliente de esa factura (una palabra de 4 letras o más de su
+--      nombre, salvo las de cualquier empresa: HOLDINGS, GROUP…), la
+--      propuesta lleva «pagador_ofrece»: ¿este pagador es ese cliente?, con
+--      lo que hay que llamar para recordarlo (fn_banco_pagador_alta). Su
+--      texto no cambia: la pregunta la hace la pantalla.
+-- Solo en un depósito de un banco, con el motivo de un depósito.
+create or replace function public.fn_banco_pagador_proponer(m public.movimientos_banco, p_prop jsonb, p_ctx jsonb default null)
+returns jsonb
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+declare
+  v_txt   text := case when m.memo is null then m.desc_norm else btrim(m.desc_norm || ' ' || fn_banco_norm(m.memo)) end;
+  v_pags  jsonb;
+  v_obras text[];
+  v_ops   jsonb;
+  v_n     int;
+  v_cli   text;
+  v_nom   text;
+  v_pag   text;
+  v_ids   bigint[];
+  v_f     record;
+  v_fact  jsonb;
+  c_comunes constant text[] := array['HOLDINGS', 'GROUP', 'SERVICES', 'SERVICE', 'CONSTRUCTION', 'COMPANY', 'ENTERPRISES',
+                                     'PROPERTIES', 'PROPERTY', 'INVESTMENTS', 'MANAGEMENT', 'DEVELOPMENT', 'HOMES', 'HOME', 'ELECTRIC',
+                                     'ELECTRICAL', 'SOLUTIONS', 'PARTNERS', 'CAPITAL', 'REALTY', 'TRUST', 'FAMILY', 'CORP',
+                                     'CORPORATION', 'INCORPORATED', 'LIMITED', 'BUILDERS', 'CONTRACTORS', 'GENERAL'];
+begin
+  if p_prop is null or m.monto <= 0
+     or coalesce(p_ctx->'tipos'->>m.cuenta, fn_banco_tipo_cuenta(m.cuenta)) is distinct from 'banco'
+     or coalesce(p_prop->>'motivo', '') not in ('deposito_sin_cobro', 'deposito_parcial', 'deposito_sin_factura', 'deposito_cobro',
+                                                 'deposito_cobros', 'deposito_otro_cobro', 'varios_candidatos', 'otro_lado_nombrado')
+     -- (14-dic-2026, C-F36: el pago en línea de QuickBooks lo manda
+     -- QuickBooks Payments, no quien paga por un cliente: ni se pregunta ni
+     -- se ordena por un pagador; lo suyo lo hace fn_banco_pago_qb_proponer)
+     or fn_banco_intuit(v_txt) is not distinct from 'pago' then
+    return p_prop;
+  end if;
+  -- 1. Los pagadores que Edgar ya dijo y que este depósito nombra.
+  select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'pagador', a.pagador, 'proyecto_id', a.proyecto_id,
+                                               'cliente', coalesce(nullif(btrim(p.cliente), ''), nullif(btrim(a.cliente), ''),
+                                                                   p.nombre, a.proyecto_id))
+                            order by a.creado_el, a.id), '[]'::jsonb)
+    into v_pags
+    from banco_pagadores a
+    left join proyectos p on p.id = a.proyecto_id
+   where a.activa
+     and not exists (select 1 from regexp_split_to_table(a.pagador, ' ') w(w)
+                      where position(' ' || w.w || ' ' in ' ' || v_txt || ' ') = 0);
+  -- (lo que debe cada factura abierta —su cuenta por cobrar, s1, y su
+  -- retención, s2—: lo trae el contexto del «Casar»; sin él, se lee. Una
+  -- opción de facturas es EXACTA si cobra cada factura por lo que debe
+  -- entero, sin comisión: «Parte de la factura» cobra el depósito, no la
+  -- factura, y no lo es)
+  if jsonb_array_length(v_pags) > 0 or p_prop->>'motivo' = 'deposito_sin_cobro' then
+    v_fact := case when jsonb_typeof(p_ctx->'facturas') = 'array' then p_ctx->'facturas' else fn_banco_contexto_facturas() end;
+  end if;
+  if jsonb_array_length(v_pags) > 0 then
+    -- (sus obras: la que se dijo y las de su mismo cliente, como está hoy en Proyectos)
+    v_obras := array(select x->>'proyecto_id' from jsonb_array_elements(v_pags) x)
+               || coalesce((select array_agg(distinct p.id)
+                              from proyectos p
+                             where nullif(btrim(p.cliente), '') is not null
+                               and lower(btrim(p.cliente)) in (select lower(btrim(p2.cliente)) from proyectos p2
+                                                                where p2.id in (select x->>'proyecto_id'
+                                                                                  from jsonb_array_elements(v_pags) x))),
+                           '{}'::text[]);
+    with fa as (
+      select (x->>'id')::bigint as id, (x->>'s1')::numeric as s1, (x->>'s2')::numeric as s2
+        from jsonb_array_elements(coalesce(v_fact, '[]'::jsonb)) x),
+    o as (
+      select x.o, x.n,
+             case when x.o->>'llamar' = 'fn_banco_cobrar' and jsonb_typeof(x.o->'args'->'p_aplicaciones') = 'array' then 'f'
+                  when x.o->>'llamar' = 'fn_banco_casar_con'
+                       and (x.o->'args'->'p_con' ? 'cobro' or jsonb_typeof(x.o->'args'->'p_con'->'lineas') = 'array') then 'c' end as k
+        from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array' then p_prop->'opciones'
+                                       else '[]'::jsonb end) with ordinality as x(o, n)),
+    ob as (
+      select o.n, o.k,
+             -- (las obras que toca: las de sus facturas —o la de un anticipo—, o las del cobro anotado con que casa)
+             (select array_agg(distinct z.pid)
+                from (select coalesce((select f.proyecto_id from facturas f
+                                        where f.id = case when (e->>'factura_id') ~ '^-?[0-9]{1,18}$' then (e->>'factura_id')::bigint end),
+                                      e->>'proyecto_id') as pid
+                        from jsonb_array_elements(case when o.k = 'f' then o.o->'args'->'p_aplicaciones' else '[]'::jsonb end) e
+                       where e ? 'factura_id' or e ? 'proyecto_id'
+                      union all
+                      select ap.proyecto_id
+                        from aplicaciones_cobro ap
+                       where o.k = 'c' and (o.o->'args'->'p_con'->>'cobro') ~ '^[0-9a-fA-F-]{36}$'
+                         and ap.cobro_id = (o.o->'args'->'p_con'->>'cobro')::uuid
+                      union all
+                      select ap.proyecto_id
+                        from cobros cb
+                        join aplicaciones_cobro ap on ap.cobro_id = cb.id
+                       where o.k = 'c' and jsonb_typeof(o.o->'args'->'p_con'->'lineas') = 'array'
+                         and cb.contabilizado_en in (select (l->>'asiento_id')::uuid
+                                                       from jsonb_array_elements(o.o->'args'->'p_con'->'lineas') l
+                                                      where (l->>'asiento_id') ~ '^[0-9a-fA-F-]{36}$')) z
+               where z.pid is not null) as obras,
+             -- (¿por el monto EXACTO? Sin comisión ni «corrige»; las facturas, cada una por lo que debe entero —su
+             -- cuenta por cobrar, o su retención—, sumando justo el depósito)
+             case when o.k = 'f'
+                  then not jsonb_path_exists(o.o->'args'->'p_aplicaciones', '$[*].comision')
+                       and not exists (select 1 from jsonb_array_elements(o.o->'args'->'p_aplicaciones') e
+                                        where not exists (select 1 from fa
+                                                           where fa.id = case when (e->>'factura_id') ~ '^-?[0-9]{1,18}$'
+                                                                              then (e->>'factura_id')::bigint end
+                                                             and (e->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$'
+                                                             and (e->>'monto')::numeric
+                                                                 = case when coalesce((e->>'es_retencion')::boolean, false)
+                                                                        then fa.s2 else fa.s1 end))
+                       and (select sum((e->>'monto')::numeric) from jsonb_array_elements(o.o->'args'->'p_aplicaciones') e
+                             where (e->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$') = m.monto
+                  when o.k = 'c' then not (o.o->'args'->'p_con' ? 'comision' or o.o->'args'->'p_con' ? 'corrige')
+                  else false end as exacta
+        from o),
+    z as (
+      select o.o, o.n, (ob.obras is not null and ob.exacta and ob.obras <@ v_obras) as al,
+             min(o.n) over (partition by o.k) as primero
+        from o join ob on ob.n = o.n)
+    -- (lo suyo exacto, al lugar del primero de su bloque; lo demás, donde estaba)
+    select jsonb_agg(case when z.al then z.o || jsonb_build_object('pagador', true) else z.o end
+                     order by case when z.al then z.primero else z.n end, (not z.al), z.n),
+           count(*) filter (where z.al)
+      into v_ops, v_n
+      from z;
+    select string_agg(distinct '«' || (x->>'pagador') || '»', ' / '), string_agg(distinct x->>'cliente', ' o ')
+      into v_nom, v_cli
+      from jsonb_array_elements(v_pags) x;
+    return p_prop
+           || case when coalesce(v_n, 0) > 0 then jsonb_build_object('opciones', v_ops) else '{}'::jsonb end
+           || jsonb_build_object(
+                'pagador', jsonb_build_object('alias', v_pags, 'exacta', coalesce(v_n, 0) > 0),
+                'texto', coalesce(p_prop->>'texto' || ' ', '')
+                         || case when coalesce(v_n, 0) > 0
+                                 then format('Me dijiste que %s paga por %s: lo suyo por este monto exacto va primero (si es eso, '
+                                             'elígelo; nada se registra solo).', v_nom, v_cli)
+                                 else format('Me dijiste que %s paga por %s, pero este depósito no cuadra justo con nada suyo por '
+                                             'cobrar: míralo bien antes de elegir.', v_nom, v_cli) end);
+  end if;
+  -- 2. Si no: ¿este pagador es el cliente de la ÚNICA factura que cuadra justo?
+  if p_prop->>'motivo' is distinct from 'deposito_sin_cobro' or jsonb_typeof(p_prop->'opciones') is distinct from 'array' then
+    return p_prop;
+  end if;
+  v_pag := fn_banco_pagador_de(m.desc_norm);
+  if v_pag is null then
+    return p_prop;
+  end if;
+  select array_agg(distinct (e->>'factura_id')::bigint) into v_ids
+    from jsonb_array_elements(p_prop->'opciones') o
+    cross join lateral jsonb_array_elements(case when jsonb_typeof(o->'args'->'p_aplicaciones') = 'array'
+                                                 then o->'args'->'p_aplicaciones' else '[]'::jsonb end) e
+   where o->>'llamar' = 'fn_banco_cobrar' and (e->>'factura_id') ~ '^-?[0-9]{1,18}$'
+     and not jsonb_path_exists(o->'args'->'p_aplicaciones', '$[*].comision')
+     and (select count(distinct e2->>'factura_id') from jsonb_array_elements(o->'args'->'p_aplicaciones') e2) = 1
+     and (select sum((e2->>'monto')::numeric) from jsonb_array_elements(o->'args'->'p_aplicaciones') e2
+           where (e2->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$') = m.monto
+     -- (por lo que debe entera: no «una parte de»)
+     and not exists (select 1 from jsonb_array_elements(o->'args'->'p_aplicaciones') e2
+                      where not exists (select 1 from jsonb_array_elements(coalesce(v_fact, '[]'::jsonb)) x
+                                         where (x->>'id') = (e2->>'factura_id')
+                                           and (e2->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$'
+                                           and (e2->>'monto')::numeric
+                                               = case when coalesce((e2->>'es_retencion')::boolean, false)
+                                                      then (x->>'s2')::numeric else (x->>'s1')::numeric end));
+  if coalesce(cardinality(v_ids), 0) <> 1 then
+    return p_prop;
+  end if;
+  select f.id, f.num, f.proyecto_id, p.nombre, nullif(btrim(p.cliente), '') as cliente into v_f
+    from facturas f
+    join proyectos p on p.id = f.proyecto_id
+   where f.id = v_ids[1];
+  if not found
+     or exists (select 1 from regexp_split_to_table(fn_banco_norm(concat_ws(' ', v_f.nombre, v_f.cliente)), ' ') w(w)
+                 where length(w.w) >= 4 and w.w <> all (c_comunes)
+                   and position(' ' || w.w || ' ' in ' ' || v_txt || ' ') > 0) then
+    return p_prop;
+  end if;
+  return p_prop || jsonb_build_object('pagador_ofrece', jsonb_build_object(
+    'pagador', v_pag, 'proyecto_id', v_f.proyecto_id, 'obra', v_f.nombre, 'cliente', coalesce(v_f.cliente, v_f.nombre),
+    'factura_id', v_f.id, 'factura', v_f.num, 'monto', m.monto,
+    'llamar', 'fn_banco_pagador_alta',
+    'args', jsonb_build_object('p_movimiento', m.id, 'p_proyecto', v_f.proyecto_id, 'p_pagador', v_pag)));
+end $$;
+revoke execute on function public.fn_banco_pagador_proponer(public.movimientos_banco, jsonb, jsonb)
+  from public, anon, authenticated, service_role;
+
 -- LA PROPUESTA, con las partidas de la APERTURA delante: si el movimiento
 -- puede ser una partida en tránsito de la conciliación de apertura (lo que
 -- QuickBooks tenía al 30-sep y el banco trae ahora: fn_banco_apertura_opciones),
@@ -10444,10 +12230,16 @@ stable
 set search_path = public, pg_temp
 as $$
 declare
-  v_base jsonb := fn_banco_proponer_base(m, p_cands, p_obra, p_ctx, p_otros);
+  -- (14-dic-2026, C-F36: lo primero, EL PAGO EN LÍNEA DE QUICKBOOKS en un
+  -- depósito de QuickBooks Payments —la factura que QuickBooks marcó
+  -- pagada por ese monto, primero—: fn_banco_pago_qb_proponer; lo demás,
+  -- el aviso de la apertura y las capas de abajo, encima de eso)
+  v_base jsonb := fn_banco_pago_qb_proponer(m, fn_banco_proponer_base(m, p_cands, p_obra, p_ctx, p_otros), p_ctx);
   -- (ronda 4b: y, al salir, EL PRINCIPIO en sus opciones —el patrimonio del
   -- accionista y el depósito que explica una factura piden su motivo—:
-  -- fn_banco_opciones_principio)
+  -- fn_banco_opciones_principio; y, lo último, 14-dic-2026, C-F33: QUIÉN
+  -- PAGA POR UN CLIENTE en un depósito —lo suyo exacto primero, o la
+  -- pregunta—: fn_banco_pagador_proponer)
   v_ap   jsonb;
   v_av   text;
 begin
@@ -10471,14 +12263,14 @@ begin
   end if;
   if v_base->>'motivo' in ('posible_duplicado', 'transferencia_otro_lado', 'varios_candidatos')
      or (p_ctx is not null and not coalesce(p_ctx->'aper_cuentas' ? m.cuenta, false)) then
-    return fn_banco_opciones_principio(m, v_base, p_ctx);
+    return fn_banco_pagador_proponer(m, fn_banco_opciones_principio(m, v_base, p_ctx), p_ctx);
   end if;
   v_ap := fn_banco_apertura_opciones(m);
   if v_ap is null then
-    return fn_banco_opciones_principio(m, v_base, p_ctx);
+    return fn_banco_pagador_proponer(m, fn_banco_opciones_principio(m, v_base, p_ctx), p_ctx);
   end if;
   if coalesce((v_ap->>'fuertes')::int, 0) = 0 then
-    return fn_banco_opciones_principio(m, v_base || jsonb_build_object(
+    return fn_banco_pagador_proponer(m, fn_banco_opciones_principio(m, v_base || jsonb_build_object(
       'texto', coalesce(v_base->>'texto', '')
                || case when v_ap ? 'contradice'
                        -- (ronda 4d: lo que el banco dice que es de una cuenta de la
@@ -10487,7 +12279,7 @@ begin
                                    'es ella, cásalo con ella con su motivo.', v_ap->>'contradice')
                        else ' O una parte de una partida en tránsito de la conciliación de apertura (el banco la trajo en partes): si '
                             'lo es, cásalo con ella con su motivo.' end,
-      'opciones', coalesce(v_base->'opciones', '[]'::jsonb) || (v_ap->'opciones')), p_ctx);
+      'opciones', coalesce(v_base->'opciones', '[]'::jsonb) || (v_ap->'opciones')), p_ctx), p_ctx);
   end if;
   return fn_banco_opciones_principio(m, jsonb_strip_nulls(v_base || jsonb_build_object(
     'motivo', 'partida_apertura', 'regla', 'R0 apertura', 'motivo_si_no', v_base->>'motivo',
@@ -14091,6 +15883,8 @@ grant  execute on function public.fn_banco_ignorar(uuid, text) to authenticated;
 -- él, como fn_banco_casar_con; con más de un ticket posible, se elige
 -- ahí); false, es otra compra del mismo monto, con su motivo escrito (el
 -- gasto queda dos veces a sabiendas, y ese ticket ya no se le propone).
+-- (C-F35) «Es el mismo» que uno que se quitó (Plaid lo quitó, o el banco
+-- lo borró) no se deja decir: el cargo quedaría fuera (MX008).
 -- ---------------------------------------------------------------------
 create or replace function public.fn_banco_duplicado(p_movimiento uuid, p_es_el_mismo boolean, p_motivo text default null)
 returns jsonb
@@ -14101,6 +15895,7 @@ as $$
 declare
   m    movimientos_banco;
   o    movimientos_banco;
+  v_o  movimientos_banco;
   v_t  jsonb;
   v_ap text;
   v_cr jsonb;
@@ -14196,6 +15991,43 @@ begin
     raise exception using errcode = 'MX008', message = 'Ese movimiento no está marcado como posible duplicado (o ya se dijo).';
   end if;
   select * into o from movimientos_banco where id = m.posible_duplicado_de for update;
+  -- (C-F35, tercera ronda) «ES EL MISMO» QUE UNO QUE YA NO CUENTA. Si aquel
+  -- del que este quedó marcado se quitó DESPUÉS (Plaid lo quitó, o el banco
+  -- lo borró: su marca «quitada:»), decir «es el mismo» dejaría el cargo
+  -- fuera de la contabilidad: este quedaría ignorado, y aquel ya lo está
+  -- (o lo estará en cuanto se des-case). No se deja: este es el que vale, y
+  -- se dice. Si aquel se dijo a su vez «es el mismo» que otro, se mira ese
+  -- otro, que es el que lleva el dinero. (La importación ya no marca a
+  -- nadie de uno quitado; esto es para lo que se quitó con la pregunta
+  -- pendiente.)
+  if p_es_el_mismo then
+    v_o := o;
+    for v_i in 1 .. 10 loop
+      exit when v_o.duplicado is distinct from 'es_el_mismo' or v_o.posible_duplicado_de is null;
+      select * into v_o from movimientos_banco where id = v_o.posible_duplicado_de;
+    end loop;
+    -- (C-F35, cuarta ronda) SALVO QUE ESTE SEA LA MISMA TRANSACCIÓN DE
+    -- PLAID que aquel: su corrección («modified»: el mismo id de Plaid
+    -- escrito en los dos, y este sin id propio en sus ids). Lo que Plaid
+    -- quitó es esa transacción entera, así que «es el mismo» es la
+    -- respuesta buena (este queda ignorado, como aquel). El freno mandaba
+    -- decir que no, y la copia de un cargo que ya no existe se quedaba
+    -- viva: el cargo, dos veces. (La importación de hoy ya ignora la copia
+    -- al quitar su id; esto es para lo que se quitó con el banco de antes.
+    -- Solo Plaid: su id es uno por transacción; el FITID de un banco puede
+    -- repetirse en otro movimiento, y ahí el freno sigue.)
+    if exists (select 1 from movimientos_banco_ids q where q.movimiento_id = v_o.id and q.id_externo like 'quitada:%')
+       and not (m.origen = 'plaid' and v_o.origen = 'plaid' and m.id_externo is not null and m.id_externo = v_o.id_externo
+                and not exists (select 1 from movimientos_banco_ids j where j.movimiento_id = m.id)) then
+      raise exception using errcode = 'MX008',
+        message = format('El otro movimiento (el del %s por %s) ya no cuenta: %s. Si este fuera «el mismo», el cargo se quedaría fuera '
+                         'de la contabilidad. Este es el que vale: di que NO es el mismo.', v_o.fecha, v_o.monto,
+                         case when v_o.origen = 'plaid' or exists (select 1 from movimientos_banco_ids q
+                                                                    where q.movimiento_id = v_o.id and q.origen = 'plaid'
+                                                                      and q.id_externo like 'quitada:%')
+                              then 'Plaid lo quitó' else 'el banco lo borró' end);
+    end if;
+  end if;
   perform fn_banco_marca('movimiento:' || m.id);
   if p_es_el_mismo then
     update movimientos_banco
@@ -14902,6 +16734,136 @@ begin
                                              else 'Ningún movimiento pendiente la nombra: las propuestas de lo que llegue ya la verán.' end);
 end $$;
 revoke execute on function public.fn_banco_cuenta_personal(text, text, boolean, text) from public, anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------
+-- (14-dic-2026, C-F33) QUIÉN PAGA POR UN CLIENTE (1.2c), desde la tarjeta
+-- del depósito. Las llama conta.js con la sesión del dueño y SUS permisos:
+-- NO son SECURITY DEFINER. Por eso no llaman a ninguna función interna
+-- del banco (la API no las ejecuta), salvo fn_banco_pagador_de, que solo
+-- mira un texto; escriben banco_pagadores con su policy del dueño y la
+-- marca de su fila (la guarda). Ninguna toca el libro ni registra un
+-- cobro: después la pantalla rehace la propuesta del depósito
+-- (fn_banco_casar), y lo demás pendiente se rehace en el siguiente
+-- «Casar» (lo recordado va en la firma de los depósitos).
+--
+-- fn_banco_pagador_alta(movimiento, obra, pagador) — «este pagador paga
+-- por el cliente de esta obra». p_pagador: el nombre como lo escribe el
+-- banco en ESE depósito (sin él, el que la propuesta le ofreció); tiene
+-- que salir entero en el depósito, palabra por palabra, y nombrar a
+-- alguien (no solo palabras del banco). Dicho ya, no se repite.
+--   _rpc('fn_banco_pagador_alta', { p_movimiento, p_proyecto, p_pagador })
+-- fn_banco_pagador_baja(id, motivo) — «ya no»: se da de baja con su
+-- motivo (queda en la tabla).
+--   _rpc('fn_banco_pagador_baja', { p_alias, p_motivo })
+-- ---------------------------------------------------------------------
+create or replace function public.fn_banco_pagador_alta(p_movimiento uuid, p_proyecto text, p_pagador text default null)
+returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  m      movimientos_banco;
+  v_txt  text;
+  v_pag  text;
+  v_pj   proyectos;
+  v_cli  text;
+  v_mal  text;
+  v_a    banco_pagadores;
+begin
+  -- (por la API, solo el dueño; el SQL Editor pasa. Con la sesión del
+  -- equipo tampoco vería nada: la policy no lo deja leer ni escribir)
+  if current_user in ('authenticated', 'anon') and not coalesce(es_dueno(), false) then
+    raise exception using errcode = '42501', message = 'El banco lo ve y lo toca solo Edgar (el dueño).';
+  end if;
+  select * into m from movimientos_banco where id = p_movimiento;
+  if not found then
+    raise exception using errcode = '22023', message = 'No existe ese movimiento del banco.';
+  end if;
+  if not (m.monto > 0 and left(m.cuenta, 2) = '10') then
+    raise exception using errcode = 'MX004',
+      message = 'Quién paga por un cliente se dice desde un depósito en el banco (el dinero que llega), no desde un cargo ni desde una '
+                'tarjeta.';
+  end if;
+  -- (el texto del depósito como lo mira la propuesta —su descripción y su
+  -- nota—, y el nombre normalizado igual: mayúsculas, sin puntuación)
+  v_txt := btrim(regexp_replace(upper(concat_ws(' ', m.desc_norm, m.memo)), '[^[:alnum:]#&]+', ' ', 'g'));
+  v_pag := btrim(regexp_replace(upper(coalesce(nullif(btrim(p_pagador), ''), m.propuesta->'pagador_ofrece'->>'pagador', '')),
+                                '[^[:alnum:]#&]+', ' ', 'g'));
+  if v_pag = '' then
+    raise exception using errcode = '22023',
+      message = 'Di el nombre de quien paga, como lo escribe el banco en este depósito.';
+  end if;
+  select string_agg(w.w, ' ') into v_mal
+    from regexp_split_to_table(v_pag, ' ') w(w)
+   where position(' ' || w.w || ' ' in ' ' || v_txt || ' ') = 0;
+  if v_mal is not null then
+    raise exception using errcode = '22023',
+      message = format('«%s» no sale así en este depósito (no dice «%s»): escribe el nombre como lo pone el banco.', v_pag, v_mal);
+  end if;
+  if length(v_pag) > 80 or fn_banco_pagador_de(v_pag) is null then
+    raise exception using errcode = '22023',
+      message = format('«%s» no es el nombre de quien paga: son palabras que el banco pone en cualquier depósito. Escribe el nombre de '
+                       'la persona o la empresa, como sale en este.', v_pag);
+  end if;
+  select * into v_pj from proyectos where id = p_proyecto;
+  if not found then
+    raise exception using errcode = '22023', message = 'No existe esa obra.';
+  end if;
+  v_cli := coalesce(nullif(btrim(v_pj.cliente), ''), v_pj.nombre);
+  select * into v_a from banco_pagadores a where a.pagador = v_pag and a.proyecto_id = v_pj.id and a.activa;
+  if found then
+    return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'proyecto_id', v_a.proyecto_id, 'cliente', v_cli, 'ya', true,
+                              'movimiento', m.id,
+                              'aviso', format('Ya lo sabía: «%s» paga por %s.', v_pag, v_cli));
+  end if;
+  perform set_config('mx_banco.escribe', 'pagador:' || v_pag || '|' || v_pj.id, true);
+  insert into banco_pagadores (pagador, proyecto_id, cliente, movimiento_id)
+  values (v_pag, v_pj.id, nullif(btrim(v_pj.cliente), ''), m.id)
+  returning * into v_a;
+  perform set_config('mx_banco.escribe', '', true);
+  return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'proyecto_id', v_a.proyecto_id, 'cliente', v_cli, 'ya', false,
+                            'movimiento', m.id,
+                            'aviso', format('Lo recuerdo: lo que mande «%s» se mira primero contra lo de %s. No se registró ningún '
+                                            'cobro: el de este depósito lo confirmas tú.', v_pag, v_cli));
+end $$;
+revoke execute on function public.fn_banco_pagador_alta(uuid, text, text) from public, anon, authenticated, service_role;
+grant  execute on function public.fn_banco_pagador_alta(uuid, text, text) to authenticated;
+
+create or replace function public.fn_banco_pagador_baja(p_alias uuid, p_motivo text)
+returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_a   banco_pagadores;
+  v_cli text;
+begin
+  if current_user in ('authenticated', 'anon') and not coalesce(es_dueno(), false) then
+    raise exception using errcode = '42501', message = 'El banco lo ve y lo toca solo Edgar (el dueño).';
+  end if;
+  select * into v_a from banco_pagadores where id = p_alias for update;
+  if not found then
+    raise exception using errcode = '22023', message = 'No existe eso que me dijiste de quién paga.';
+  end if;
+  v_cli := coalesce((select coalesce(nullif(btrim(p.cliente), ''), p.nombre) from proyectos p where p.id = v_a.proyecto_id),
+                    v_a.cliente, v_a.proyecto_id);
+  if not v_a.activa then
+    return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'ya', true,
+                              'aviso', format('Ya estaba quitado: «%s» no se mira como de %s.', v_a.pagador, v_cli));
+  end if;
+  if coalesce(btrim(p_motivo), '') = '' then
+    raise exception using errcode = 'MX008',
+      message = format('Para quitar que «%s» paga por %s, di por qué (queda escrito).', v_a.pagador, v_cli);
+  end if;
+  perform set_config('mx_banco.escribe', 'pagador_baja:' || v_a.id, true);
+  update banco_pagadores set activa = false, baja_motivo = btrim(p_motivo) where id = v_a.id
+  returning * into v_a;
+  perform set_config('mx_banco.escribe', '', true);
+  return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'ya', false,
+                            'aviso', format('Quitado: lo que mande «%s» ya no se mira primero contra lo de %s.', v_a.pagador, v_cli));
+end $$;
+revoke execute on function public.fn_banco_pagador_baja(uuid, text) from public, anon, authenticated, service_role;
+grant  execute on function public.fn_banco_pagador_baja(uuid, text) to authenticated;
 -- =====================================================================
 -- 6 · LA CONCILIACIÓN (f06: de verdad, no igualdad)
 -- =====================================================================
@@ -15491,6 +17453,11 @@ declare
   v_apsin  text;
   v_ncri   int := 0;
   v_critxt text;
+  v_cvie   boolean := false;
+  v_ctxt2  text;
+  v_cn     int;
+  v_cs     numeric;
+  v_ch     text;
 begin
   select * into c from conciliaciones where id = p_conciliacion for update;
   v_tipo := fn_banco_tipo_cuenta(c.cuenta);
@@ -15721,7 +17688,28 @@ begin
                                                   and cc.fecha_corte < c.fecha_corte), fn_puente_corte()),
                                      c.fecha_corte) x;
   end if;
-  v_npm := (case when v_sdif then 1 else 0 end) + v_npa + v_npt + v_ncri;
+  -- (14-dic-2026, C-D11) EL SALDO QUE SALIÓ DEL CORTE, con otros
+  -- movimientos de esas fechas que los de su cálculo (llegó un cargo que no
+  -- estaba, se dijo «es el mismo», Plaid quitó uno): el saldo escrito ya no
+  -- es el que da el corte. Se dice, con el de ahora, y no se confirma hasta
+  -- calcularlo otra vez (fn_conciliar con {"desde_corte": …}).
+  if c.tipo = 'normal' and c.desde_corte is not null
+     and c.saldo_statement is not distinct from (c.desde_corte->>'saldo_fin')::numeric then
+    select count(*), coalesce(sum(t.monto), 0), md5(coalesce(string_agg(t.id::text || ':' || t.monto, ',' order by t.id), ''))
+      into v_cn, v_cs, v_ch
+      from fn_conciliacion_corte_tramo(c.cuenta, (c.desde_corte->>'corte')::date, c.fecha_corte) t;
+    if v_ch is distinct from c.desde_corte->>'huella' then
+      v_cvie := true;
+      v_ctxt2 := format('el saldo del statement de esta conciliación salió del corte del %s con %s movimiento(s) del banco, y ahora el banco '
+                        'trae %s de esas fechas (con ellos serían %s, no %s): calcula otra vez el saldo desde el corte',
+                        c.desde_corte->>'corte', c.desde_corte->>'n', v_cn,
+                        ((c.desde_corte->>'saldo_corte')::numeric
+                         + case when c.desde_corte->>'tipo' = 'tarjeta' then -v_cs else v_cs end)::numeric(14,2),
+                        c.saldo_statement);
+      v_avisos := v_avisos || to_jsonb(upper(left(v_ctxt2, 1)) || substr(v_ctxt2, 2) || '.');
+    end if;
+  end if;
+  v_npm := (case when v_sdif then 1 else 0 end) + v_npa + v_npt + v_ncri + (case when v_cvie then 1 else 0 end);
   -- (La partida de la apertura que sigue en tránsito y que el banco sí trajo
   -- ANTES del corte —el statement de la tarjeta cortó antes del 30-sep y lo
   -- de entre su corte y el 30 llega fechado en septiembre, ignorado—: se
@@ -15926,6 +17914,8 @@ begin
                          case when v_ndap > 0
                               then format('%s partida(s) de la apertura que el banco ya trajo y están casadas con otra cosa (el '
                                           'dinero estaría dos veces: en QuickBooks y otra vez ahora): %s', v_ndap, v_aptxt) end)
+                  -- (C-D11: el saldo que salió del corte, con otros movimientos)
+                  when v_dif <> 0 and v_cvie then format('la diferencia es %s: %s', v_dif, v_ctxt2)
                   when v_dif <> 0 and v_prev is not null
                   then format('la diferencia es %s: %s', v_dif, v_prev)
                   -- (ronda 4: la de apertura, en palabras de la apertura; ver arriba)
@@ -15957,6 +17947,8 @@ begin
                                           'monto, una transferencia puesta dos veces? '
                                           'Corrígelo, o di por qué sigue en tránsito (fn_conciliacion_partida, con su motivo)',
                                           v_npt) end,
+                         -- (C-D11)
+                         case when v_cvie then v_ctxt2 end,
                          -- (ronda 4d: EL CONTROL)
                          case when v_ncri > 0
                               then format('%s movimiento(s) casado(s) donde lo que dice el banco del otro lado y lo que dice el libro '
@@ -16020,6 +18012,271 @@ end $$;
 revoke execute on function public.fn_conciliacion_recalcular(uuid) from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------
+-- (14-dic-2026, C-D11) EL SALDO DE FIN DE MES DESDE EL CORTE. Una tarjeta
+-- corta su statement a mitad de mes (el 21, el 22) y el cierre (c9) pide
+-- la conciliación de cada cuenta al último día del mes: Edgar tiene el
+-- saldo del corte, no el del 31. Con lo que el banco ya trajo después del
+-- corte (Plaid, o el archivo de la actividad reciente), el del 31 sale
+-- solo:
+--     saldo al fin de mes = saldo del corte + lo que pasó después
+-- (en una tarjeta, como lo dice el statement: lo que se debe; las compras
+-- lo suben, los pagos y las devoluciones lo bajan). Lo pide la pantalla a
+-- fn_conciliar con {"desde_corte": {…}} en vez del saldo, primero para
+-- verlo (solo calcular) y después para usarlo; aquí solo se calcula, sin
+-- escribir nada. Interna: sin grant a nadie de la API.
+
+-- LO QUE CUENTA del tramo (después del corte y hasta la fecha): cada
+-- movimiento de la cuenta, en el estado que esté —también lo ignorado
+-- (algo personal): el banco lo cobró y está en su saldo—, salvo el que se
+-- dijo «es el mismo» que otro (entró dos veces), el que el banco borró o
+-- Plaid quitó (no fue) y los de un archivo retirado (eran de otra
+-- cuenta). «dudoso»: un posible duplicado que nadie ha contestado (si es
+-- el mismo, contaría dos veces). v_conciliacion lo repite en SQL llano
+-- (una vista no llama a funciones del banco): si esto cambia, allí
+-- también.
+create or replace function public.fn_conciliacion_corte_tramo(p_cuenta text, p_corte date, p_fecha date)
+returns table (id uuid, fecha date, monto numeric, descripcion text, estado text, dudoso boolean)
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select m.id, m.fecha, m.monto, coalesce(nullif(btrim(m.descripcion), ''), m.desc_norm), m.estado,
+         (m.posible_duplicado_de is not null and m.duplicado is null)
+    from movimientos_banco m
+   where m.cuenta = p_cuenta and m.fecha > p_corte and m.fecha <= p_fecha
+     and m.duplicado is distinct from 'es_el_mismo'
+     and not exists (select 1 from archivos_banco a where a.id = m.archivo_id and a.retirado_el is not null)
+     and not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.id_externo like 'quitada:%')
+$$;
+revoke execute on function public.fn_conciliacion_corte_tramo(text, date, date) from public, anon, authenticated, service_role;
+
+-- fn_conciliacion_corte(cuenta, fecha, pide) — el cálculo. p_pide:
+--   {"archivo": "<id>"}  el estado de cuenta del corte, con su saldo (de
+--                        él salen la fecha del corte y su saldo);
+--   {"corte": "AAAA-MM-DD", "saldo_corte": "1,234.56"}  escritos (el
+--                        saldo como lo dice el statement);
+--   {}                   el último estado de cuenta del banco (OFX) con
+--                        saldo de los 45 días antes de la fecha;
+-- y "documento" (opcional): dónde está el statement (si no, el nombre del
+-- archivo, o «escrito a mano»). El corte va antes de la fecha y a 45 días
+-- o menos (22023 si no; también un archivo que no es de la cuenta o sin
+-- saldo, y un archivo con otro saldo escrito al lado).
+-- NO SE PUEDE USAR («puede»: false, y «falta» dice qué, en llano):
+--   · si lo importado de la cuenta no llega a la fecha: faltaría lo último;
+--   · si un movimiento del tramo puede ser el mismo cargo que otro y nadie
+--     lo ha dicho (la Bandeja lo pregunta);
+--   · si el estado de cuenta del banco (OFX) del día del corte dice otro
+--     saldo que el escrito; o el del banco del mismo día de la fecha dice
+--     otro que el calculado (entonces vale ese: no hace falta el corte).
+--   Un lote (Plaid, CSV) con saldo ese día que no dice lo mismo es solo un
+--   aviso: el saldo de Plaid es el de hoy, con lo pendiente.
+-- Devuelve: cuenta, tipo, fecha, corte, saldo_corte (como el statement),
+-- archivo {id, nombre, formato}, movimientos [{id, fecha, monto (con el
+-- signo del libro), descripcion, estado}], n, suma (del libro), efecto (lo
+-- que mueve el saldo del statement), saldo_fin, huella, cubierto_hasta,
+-- motivo y documento (lo que quedará escrito), puede, falta, avisos, y
+-- archivos (los estados de cuenta con saldo de esos 45 días, para elegir:
+-- los del banco primero).
+create or replace function public.fn_conciliacion_corte(p_cuenta text, p_fecha date, p_pide jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+declare
+  v_pide   jsonb := case when jsonb_typeof(p_pide) = 'object' then p_pide else '{}'::jsonb end;
+  v_tipo   text := fn_banco_tipo_cuenta(p_cuenta);
+  v_sg     int;
+  v_arch   archivos_banco;
+  v_aid    uuid;
+  v_corte  date;
+  v_sc     numeric;
+  v_x      numeric;
+  v_xd     date;
+  v_archs  jsonb;
+  v_movs   jsonb;
+  v_n      int;
+  v_suma   numeric;
+  v_ndud   int;
+  v_dud    text;
+  v_hue    text;
+  v_cub    date;
+  v_efecto numeric;
+  v_fin    numeric;
+  v_falta  text[] := '{}';
+  v_avisos text[] := '{}';
+  v_otro   text;
+  v_doc    text;
+  v_mot    text;
+begin
+  if v_tipo is null then
+    raise exception using errcode = 'MX004',
+      message = format('%s no es un banco ni una tarjeta de la empresa: no tiene estado de cuenta.', coalesce(p_cuenta, 'nula'));
+  end if;
+  if p_fecha is null then
+    raise exception using errcode = '22023', message = 'Falta la fecha de la conciliación (el último día del mes).';
+  end if;
+  -- (como lo dice el statement: en una tarjeta, lo que se debe, al revés
+  -- que el libro)
+  v_sg := case when v_tipo = 'tarjeta' then -1 else 1 end;
+  -- Los estados de cuenta con su saldo de los 45 días antes, para elegir.
+  select coalesce(jsonb_agg(x.j order by x.o), '[]'::jsonb) into v_archs
+    from (select jsonb_build_object('id', a.id, 'nombre', coalesce(a.nombre, 'sin nombre'), 'formato', a.formato,
+                                    'del_banco', a.formato in ('ofx_sgml', 'ofx_xml'), 'saldo_al', a.saldo_al,
+                                    'saldo', (v_sg * a.saldo)::numeric(14,2)) as j,
+                 row_number() over (order by a.saldo_al desc, (a.formato in ('ofx_sgml', 'ofx_xml')) desc, a.importado_el desc) as o
+            from archivos_banco a
+           where a.cuenta = p_cuenta and a.saldo is not null and a.saldo_al is not null and a.retirado_el is null
+             and a.saldo_al < p_fecha and a.saldo_al >= p_fecha - 45
+           order by 2
+           limit 8) x;
+
+  -- EL CORTE: del archivo elegido, escrito, o el último del banco.
+  if fn_banco_limpio(v_pide->>'archivo') is not null then
+    begin
+      v_aid := (v_pide->>'archivo')::uuid;
+    exception when others then
+      v_aid := null;
+    end;
+    select * into v_arch from archivos_banco a where a.id = v_aid;
+    if v_arch.id is null or v_arch.cuenta <> p_cuenta or v_arch.retirado_el is not null or v_arch.saldo is null
+       or v_arch.saldo_al is null then
+      raise exception using errcode = '22023',
+        message = format('Ese archivo no es un estado de cuenta de %s con su saldo: elige uno de la lista, o escribe la fecha del corte y '
+                         'su saldo.', p_cuenta);
+    end if;
+    v_corte := v_arch.saldo_al;
+    v_sc := (v_sg * v_arch.saldo)::numeric(14,2);
+    -- (lo escrito al lado, si lo hay, dice lo mismo)
+    if fn_banco_limpio(v_pide->>'corte') is not null then
+      v_xd := fn_puente_fecha_texto(v_pide->>'corte', 'La fecha del corte');
+    end if;
+    if fn_banco_limpio(v_pide->>'saldo_corte') is not null then
+      v_x := fn_banco_saldo_texto(v_pide->>'saldo_corte', 'El saldo del corte');
+    end if;
+    if (v_xd is not null and v_xd <> v_corte) or (v_x is not null and v_x <> v_sc) then
+      raise exception using errcode = '22023',
+        message = format('El estado de cuenta «%s» corta el %s con %s; lo que escribiste dice otra cosa (%s, %s): usa uno de los dos.',
+                         coalesce(v_arch.nombre, v_arch.id::text), v_corte, v_sc, coalesce(v_xd::text, 'sin fecha'),
+                         coalesce(v_x::text, 'sin saldo'));
+    end if;
+  elsif fn_banco_limpio(v_pide->>'corte') is not null or fn_banco_limpio(v_pide->>'saldo_corte') is not null then
+    if fn_banco_limpio(v_pide->>'corte') is null then
+      raise exception using errcode = '22023', message = 'Falta la fecha del corte (la del statement).';
+    end if;
+    v_corte := fn_puente_fecha_texto(v_pide->>'corte', 'La fecha del corte');
+    v_sc := fn_banco_saldo_texto(v_pide->>'saldo_corte', 'El saldo del corte');
+    if v_sc is null then
+      raise exception using errcode = '22023', message = 'Falta el saldo del corte, como lo dice el statement.';
+    end if;
+    v_sc := v_sc::numeric(14,2);
+  else
+    select * into v_arch from archivos_banco a
+     where a.cuenta = p_cuenta and a.saldo is not null and a.saldo_al is not null and a.retirado_el is null
+       and a.formato in ('ofx_sgml', 'ofx_xml') and a.saldo_al < p_fecha and a.saldo_al >= p_fecha - 45
+     order by a.saldo_al desc, a.importado_el desc
+     limit 1;
+    if v_arch.id is not null then
+      v_corte := v_arch.saldo_al;
+      v_sc := (v_sg * v_arch.saldo)::numeric(14,2);
+    end if;
+  end if;
+  if v_corte is null then
+    return jsonb_build_object('cuenta', p_cuenta, 'tipo', v_tipo, 'fecha', p_fecha, 'puede', false, 'avisos', '[]'::jsonb,
+                              'falta', 'el corte: elige el estado de cuenta del corte, o escribe su fecha y su saldo',
+                              'archivos', v_archs);
+  end if;
+  if v_corte >= p_fecha then
+    raise exception using errcode = '22023',
+      message = format('El corte (%s) va antes de la fecha de la conciliación (%s): es el saldo de un statement que cortó antes.', v_corte,
+                       p_fecha);
+  end if;
+  if v_corte < p_fecha - 45 then
+    raise exception using errcode = '22023',
+      message = format('El corte del %s queda a más de 45 días del %s: usa un statement que corte más cerca.', v_corte, p_fecha);
+  end if;
+
+  -- LO QUE PASÓ DESPUÉS: el tramo, con su suma.
+  select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'fecha', t.fecha, 'monto', t.monto, 'descripcion', left(t.descripcion, 40),
+                                               'estado', t.estado)
+                            order by t.fecha, t.monto, t.id), '[]'::jsonb),
+         count(*), coalesce(sum(t.monto), 0), count(*) filter (where t.dudoso),
+         string_agg(format('el del %s por %s «%s»', t.fecha, t.monto, left(t.descripcion, 40)), '; ' order by t.fecha, t.id)
+           filter (where t.dudoso),
+         md5(coalesce(string_agg(t.id::text || ':' || t.monto, ',' order by t.id), ''))
+    into v_movs, v_n, v_suma, v_ndud, v_dud, v_hue
+    from fn_conciliacion_corte_tramo(p_cuenta, v_corte, p_fecha) t;
+  v_efecto := (v_sg * v_suma)::numeric(14,2);
+  v_fin := (v_sc + v_efecto)::numeric(14,2);
+
+  -- LO QUE NO DEJA USARLO.
+  -- (hasta dónde llega lo importado: el «hasta» de cada archivo vivo, o su
+  -- saldo_al si es después, como v_banco_saldos)
+  select max(greatest(a.hasta, a.saldo_al)) into v_cub from archivos_banco a where a.cuenta = p_cuenta and a.retirado_el is null;
+  if v_cub is null or v_cub < p_fecha then
+    v_falta := v_falta || format('lo importado de esta cuenta llega al %s: importa lo que pasó hasta el %s (Plaid, o el archivo de la '
+                                 'actividad reciente) y calcula otra vez', coalesce(v_cub::text, 'ninguna fecha'), p_fecha);
+  end if;
+  if v_ndud > 0 then
+    v_falta := v_falta || format('%s movimiento(s) de esas fechas pueden ser el mismo cargo que otro y nadie lo ha dicho (%s): contéstalo '
+                                 'en la Bandeja y calcula otra vez', v_ndud, v_dud);
+  end if;
+  -- (el estado de cuenta del banco de ese día, si lo hay, manda)
+  if v_arch.id is null or v_arch.formato not in ('ofx_sgml', 'ofx_xml') then
+    select string_agg(format('«%s» dice %s', coalesce(a.nombre, a.id::text), (v_sg * a.saldo)::numeric(14,2)), '; ' order by a.importado_el)
+      into v_otro
+      from archivos_banco a
+     where a.cuenta = p_cuenta and a.saldo_al = v_corte and a.saldo is not null and a.retirado_el is null
+       and a.formato in ('ofx_sgml', 'ofx_xml') and v_sg * a.saldo <> v_sc;
+    if v_otro is not null then
+      v_falta := v_falta || format('el estado de cuenta del banco del %s no dice %s: %s. Elígelo de la lista, o corrige el saldo del corte',
+                                   v_corte, v_sc, v_otro);
+    end if;
+  end if;
+  v_otro := null;
+  select string_agg(format('«%s» dice %s', coalesce(a.nombre, a.id::text), (v_sg * a.saldo)::numeric(14,2)), '; ' order by a.importado_el)
+    into v_otro
+    from archivos_banco a
+   where a.cuenta = p_cuenta and a.saldo_al = p_fecha and a.saldo is not null and a.retirado_el is null
+     and a.formato in ('ofx_sgml', 'ofx_xml') and v_sg * a.saldo <> v_fin;
+  if v_otro is not null then
+    v_falta := v_falta || format('el estado de cuenta del banco del mismo %s dice otro saldo (%s) que el calculado (%s): vale el del banco, y '
+                                 'con él no hace falta el corte. Revisa lo importado de esas fechas', p_fecha, v_otro, v_fin);
+  end if;
+  v_otro := null;
+  select string_agg(format('«%s» (%s) dice %s', coalesce(a.nombre, a.id::text), a.formato, (v_sg * a.saldo)::numeric(14,2)), '; '
+                    order by a.importado_el)
+    into v_otro
+    from archivos_banco a
+   where a.cuenta = p_cuenta and a.saldo_al = p_fecha and a.saldo is not null and a.retirado_el is null
+     and a.formato not in ('ofx_sgml', 'ofx_xml') and v_sg * a.saldo <> v_fin;
+  if v_otro is not null then
+    v_avisos := v_avisos || format('Al %s, %s, y el corte más lo de después da %s. El saldo de un lote es el del día en que se bajó (con lo '
+                                   'pendiente): si usas el calculado, la conciliación lo dice y vale el calculado, con su motivo.',
+                                   p_fecha, v_otro, v_fin);
+  end if;
+
+  -- LO QUE QUEDA ESCRITO con el saldo (el motivo y el documento).
+  v_mot := format('Saldo provisional desde el corte: el statement del %s dice %s%s; más lo que el banco trajo del %s al %s (%s '
+                  'movimiento(s): %s) da %s al %s. Lo confirma el statement siguiente.',
+                  v_corte, v_sc, case when v_tipo = 'tarjeta' then ' (lo que se debe)' else '' end, v_corte + 1, p_fecha, v_n,
+                  case when v_efecto >= 0 then '+' else '' end || v_efecto, v_fin, p_fecha);
+  v_doc := coalesce(left(fn_banco_limpio(v_pide->>'documento'), 300),
+                    case when v_arch.id is not null
+                         then format('«%s», el estado de cuenta del %s con su saldo', coalesce(v_arch.nombre, v_arch.id::text), v_corte)
+                         else format('el statement del %s (su saldo, escrito a mano)', v_corte) end);
+  return jsonb_build_object(
+    'cuenta', p_cuenta, 'tipo', v_tipo, 'fecha', p_fecha, 'corte', v_corte, 'saldo_corte', v_sc,
+    'archivo', case when v_arch.id is not null
+                    then jsonb_build_object('id', v_arch.id, 'nombre', v_arch.nombre, 'formato', v_arch.formato) end,
+    'movimientos', v_movs, 'n', v_n, 'suma', v_suma, 'efecto', v_efecto, 'saldo_fin', v_fin, 'huella', v_hue,
+    'cubierto_hasta', v_cub, 'motivo', v_mot, 'documento', v_doc,
+    'puede', cardinality(v_falta) = 0, 'falta', nullif(array_to_string(v_falta, '; '), ''),
+    'avisos', to_jsonb(v_avisos), 'archivos', v_archs);
+end $$;
+revoke execute on function public.fn_conciliacion_corte(text, date, jsonb) from public, anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------
 -- fn_conciliar(cuenta, fecha_corte, saldo_statement) — «Cuadrar el mes»:
 -- crea (o recalcula, si está abierta) la conciliación de esa cuenta a esa
 -- fecha, con sus partidas y su diferencia. p_saldo_statement: el saldo
@@ -16034,6 +18291,22 @@ revoke execute on function public.fn_conciliacion_recalcular(uuid) from public, 
 -- de la confirmada del mes; la que ya quedó así se anula con su motivo
 -- (fn_conciliacion_anular, desde el SQL Editor).
 --   _rpc('fn_conciliar', { p_cuenta: '1010', p_fecha_corte: '2026-10-31', p_saldo_statement: '25310.44' })
+-- (14-dic-2026, C-D11) DESDE EL CORTE: en vez del saldo, p_saldo_statement
+-- puede traer {"desde_corte": {…}} (como texto: la llamada es la misma) con
+-- lo que pide fn_conciliacion_corte: el estado de cuenta del corte
+-- ({"archivo": "<id>"}) o su fecha y su saldo escritos ({"corte",
+-- "saldo_corte"}), y "documento" si se quiere decir dónde está. Con
+-- "solo_calcular": true no escribe nada ni pide candados: devuelve el
+-- cálculo (con «puede» y «falta», también si la conciliación de esa fecha
+-- ya está confirmada o va detrás de una confirmada), para enseñarlo antes.
+-- Sin él, lo usa: el saldo del statement es el calculado, con su motivo y
+-- su documento escritos (saldo_motivo, saldo_documento: no se piden
+-- aparte) y el cálculo en desde_corte (provisional, hasta el statement
+-- siguiente); si no se puede usar, MX008 con lo que falta. Devuelve lo de
+-- siempre más «desde_corte» (el cálculo). Escribir después otro saldo, a
+-- secas, quita el motivo, el documento y desde_corte; el mismo, no.
+--   _rpc('fn_conciliar', { p_cuenta: '2100-2013', p_fecha_corte: '2026-11-30',
+--                          p_saldo_statement: JSON.stringify({ desde_corte: { archivo: '…' } }) })
 -- ---------------------------------------------------------------------
 create or replace function public.fn_conciliar(p_cuenta text, p_fecha_corte date, p_saldo_statement text default null)
 returns jsonb
@@ -16042,10 +18315,13 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  c     conciliaciones;
-  v_id  uuid;
-  v_s   numeric;
-  v_ult date;
+  c      conciliaciones;
+  v_id   uuid;
+  v_s    numeric;
+  v_ult  date;
+  v_pide jsonb;
+  v_calc jsonb;
+  v_nota jsonb;
 begin
   perform fn_banco_exigir_dueno();
   p_cuenta := fn_banco_cuenta_resolver(p_cuenta);
@@ -16058,7 +18334,38 @@ begin
       message = format('La fecha de corte va desde el %s; la del 30-sep es la conciliación de apertura (fn_conciliacion_apertura).',
                        fn_puente_corte());
   end if;
-  if p_saldo_statement is not null then
+  -- (C-D11) {"desde_corte": {…}} en vez del saldo: ver arriba.
+  if left(btrim(coalesce(p_saldo_statement, '')), 1) = '{' then
+    begin
+      v_pide := p_saldo_statement::jsonb -> 'desde_corte';
+    exception when others then
+      v_pide := null;
+    end;
+    if v_pide is null or jsonb_typeof(v_pide) <> 'object' then
+      raise exception using errcode = '22023',
+        message = 'Lo que llegó en vez del saldo del statement no se entiende: escribe el saldo, o pide el saldo desde el corte con el '
+                  'estado de cuenta del corte (o su fecha y su saldo).';
+    end if;
+    if coalesce(v_pide->>'solo_calcular', 'false') = 'true' then
+      -- SOLO CALCULAR: sin candados ni escribir nada. Lo que no dejaría
+      -- usarlo después (la de esa fecha ya confirmada, o una confirmada
+      -- más adelante) va en «falta».
+      v_calc := fn_conciliacion_corte(p_cuenta, p_fecha_corte, v_pide);
+      select * into c from conciliaciones x where x.cuenta = p_cuenta and x.fecha_corte = p_fecha_corte;
+      select max(cc.fecha_corte) into v_ult from conciliaciones cc
+       where cc.cuenta = p_cuenta and cc.estado = 'confirmada' and cc.tipo = 'normal' and cc.fecha_corte > p_fecha_corte;
+      if c.estado = 'confirmada' or c.tipo = 'apertura' or v_ult is not null then
+        v_calc := v_calc || jsonb_build_object('puede', false, 'falta', concat_ws('; ', v_calc->>'falta',
+                    case when c.tipo = 'apertura' then 'esa es la conciliación de apertura'
+                         when c.estado = 'confirmada'
+                         then format('la conciliación de %s al %s ya está confirmada: para cambiar su saldo, se reabre con su motivo',
+                                     p_cuenta, p_fecha_corte)
+                         else format('la de %s al %s ya está confirmada, después de esta fecha: una conciliación no va detrás de la última '
+                                     'confirmada', p_cuenta, v_ult) end));
+      end if;
+      return v_calc || jsonb_build_object('solo_calcular', true, 'conciliacion', c.id, 'estado', c.estado);
+    end if;
+  elsif p_saldo_statement is not null then
     v_s := fn_banco_saldo_texto(p_saldo_statement, 'El saldo del statement');
   end if;
   -- El candado del casado (lo que se mira no cambia mientras se concilia),
@@ -16089,21 +18396,46 @@ begin
   if c.id is not null and c.tipo = 'apertura' then
     raise exception using errcode = 'MX008', message = 'Esa es la conciliación de apertura: se rehace con fn_conciliacion_apertura.';
   end if;
+  -- (C-D11) Desde el corte: el saldo es el calculado, con su motivo, su
+  -- documento y el cálculo (provisional). Lo que no deja usarlo, MX008.
+  if v_pide is not null then
+    v_calc := fn_conciliacion_corte(p_cuenta, p_fecha_corte, v_pide);
+    if not coalesce((v_calc->>'puede')::boolean, false) then
+      raise exception using errcode = 'MX008',
+        message = format('El saldo desde el corte no se puede usar todavía. Lo que falta: %s.', coalesce(v_calc->>'falta', 'el corte'));
+    end if;
+    v_s := (v_calc->>'saldo_fin')::numeric;
+    v_nota := jsonb_build_object('tipo', v_calc->'tipo', 'corte', v_calc->'corte', 'saldo_corte', v_calc->'saldo_corte',
+                                 'archivo', v_calc->'archivo', 'movimientos',
+                                 (select coalesce(jsonb_agg(m - 'estado' order by n), '[]'::jsonb)
+                                    from jsonb_array_elements(v_calc->'movimientos') with ordinality as x(m, n)),
+                                 'n', v_calc->'n', 'suma', v_calc->'suma', 'efecto', v_calc->'efecto', 'saldo_fin', v_calc->'saldo_fin',
+                                 'huella', v_calc->'huella', 'calculado_el', clock_timestamp());
+  end if;
   if c.id is null then
     v_id := gen_random_uuid();
     perform fn_banco_marca('conciliacion:' || v_id);
-    insert into conciliaciones (id, cuenta, fecha_corte, tipo, saldo_statement) values (v_id, p_cuenta, p_fecha_corte, 'normal', v_s);
+    insert into conciliaciones (id, cuenta, fecha_corte, tipo, saldo_statement, saldo_motivo, saldo_documento, desde_corte)
+    values (v_id, p_cuenta, p_fecha_corte, 'normal', v_s, v_calc->>'motivo', v_calc->>'documento', v_nota);
     perform fn_banco_marca(null);
   else
     v_id := c.id;
-    if v_s is not null and v_s is distinct from c.saldo_statement then
-      -- (otro saldo: el motivo y el documento del anterior ya no valen)
+    if v_nota is not null then
       perform fn_banco_marca('conciliacion:' || v_id);
-      update conciliaciones set saldo_statement = v_s, saldo_motivo = null, saldo_documento = null where id = v_id;
+      update conciliaciones set saldo_statement = v_s, saldo_motivo = v_calc->>'motivo', saldo_documento = v_calc->>'documento',
+                                desde_corte = v_nota
+       where id = v_id;
+      perform fn_banco_marca(null);
+    elsif v_s is not null and v_s is distinct from c.saldo_statement then
+      -- (otro saldo: el motivo y el documento del anterior ya no valen;
+      -- C-D11: y si salía del corte, ya no sale)
+      perform fn_banco_marca('conciliacion:' || v_id);
+      update conciliaciones set saldo_statement = v_s, saldo_motivo = null, saldo_documento = null, desde_corte = null where id = v_id;
       perform fn_banco_marca(null);
     end if;
   end if;
-  return fn_conciliacion_recalcular(v_id);
+  return fn_conciliacion_recalcular(v_id)
+         || case when v_calc is not null then jsonb_build_object('desde_corte', v_calc - 'archivos') else '{}'::jsonb end;
 end $$;
 revoke execute on function public.fn_conciliar(text, date, text) from public, anon, authenticated, service_role;
 grant  execute on function public.fn_conciliar(text, date, text) to authenticated;
@@ -18246,6 +20578,26 @@ select cu.cuenta,
 -- 9.5 · v_conciliacion — una por conciliación: la identidad (libros =
 -- banco + en tránsito − solo en el banco) con sus cifras, su estado, quién
 -- la confirmó (o reabrió, y por qué) y si ya se puede confirmar.
+-- (14-dic-2026, C-D11) Y al final: por qué vale el saldo escrito
+-- (saldo_motivo, saldo_documento) y, si salió del corte (desde_corte), el
+-- cálculo con lo que dice HOY:
+--   estado  provisional  nada lo confirma todavía;
+--           confirmado   el statement siguiente (el primer saldo del banco
+--                        después de esta fecha: un estado de cuenta OFX, o
+--                        el corte de una conciliación posterior hecha
+--                        desde su corte) menos lo que el banco trajo de
+--                        aquí a él da este mismo saldo;
+--           no_cuadra    da otro (fin_segun_siguiente): falta o sobra algo
+--                        del banco en esas fechas, o el corte no era ese;
+--           cambio       el banco ya no trae lo mismo del corte a esta
+--                        fecha que cuando se calculó (n_ahora, saldo_ahora):
+--                        hay que calcularlo otra vez (abierta) o reabrirla
+--                        (confirmada).
+--   texto   lo mismo, en llano, para la pantalla.
+-- Lo del tramo se cuenta como fn_conciliacion_corte_tramo, en SQL llano
+-- (la vista no llama a funciones del banco): si una cambia, la otra
+-- también. Una conciliación provisional se confirma como cualquier otra;
+-- si un mes se puede cerrar con ella lo dice el cierre (c9), no esto.
 -- ---------------------------------------------------------------------
 create view public.v_conciliacion with (security_invoker = true) as
 select c.id                         as conciliacion_id,
@@ -18299,10 +20651,87 @@ select c.id                         as conciliacion_id,
        c.hash_partidas,
        c.reabierta_por,
        c.reabierta_el,
-       c.reabierta_motivo
+       c.reabierta_motivo,
+       c.saldo_motivo,
+       c.saldo_documento,
+       case when dc.es then
+         jsonb_build_object(
+           'tipo', c.desde_corte->'tipo', 'corte', dc.corte, 'saldo_corte', dc.sc, 'archivo', c.desde_corte->'archivo', 'n', c.desde_corte->'n',
+           'efecto', c.desde_corte->'efecto', 'saldo_fin', dc.fin, 'movimientos', c.desde_corte->'movimientos',
+           'calculado_el', c.desde_corte->'calculado_el',
+           'estado', ex.estado, 'n_ahora', ah.n, 'saldo_ahora', (dc.sc + dc.sg * ah.suma)::numeric(14,2),
+           'siguiente_al', sg.fecha, 'siguiente_saldo', sg.saldo, 'siguiente_de', sg.de,
+           'fin_segun_siguiente', (sg.saldo - dc.sg * ms.suma)::numeric(14,2),
+           'texto', case ex.estado
+             when 'cambio'
+             then format('El banco ya no trae lo mismo del %s al %s que cuando se calculó: eran %s movimiento(s) y ahora son %s; con ellos el '
+                         'saldo sería %s, no %s. %s', dc.corte + 1, c.fecha_corte, c.desde_corte->>'n', ah.n,
+                         (dc.sc + dc.sg * ah.suma)::numeric(14,2), dc.fin,
+                         case when c.estado = 'confirmada' then 'Reabre la conciliación con su motivo y calcula otra vez desde el corte.'
+                              else 'Calcula otra vez desde el corte.' end)
+             when 'provisional'
+             then format('Provisional: es el saldo del statement del %s (%s) más %s movimiento(s) del banco hasta el %s. Lo confirma el '
+                         'statement siguiente cuando llegue.', dc.corte, dc.sc, c.desde_corte->>'n', c.fecha_corte)
+             when 'confirmado'
+             then format('Confirmado: %s dice %s al %s, y quitando lo que el banco trajo del %s a ese día da %s al %s, lo mismo que este '
+                         'saldo.', sg.de, sg.saldo, sg.fecha, c.fecha_corte + 1, (sg.saldo - dc.sg * ms.suma)::numeric(14,2), c.fecha_corte)
+             else format('No cuadra: %s dice %s al %s; quitando lo que el banco trajo del %s a ese día, al %s serían %s, y este saldo dice %s '
+                         '(diferencia %s). Falta o sobra algo del banco en esas fechas, o el saldo del corte no era ese. %s', sg.de,
+                         sg.saldo, sg.fecha, c.fecha_corte + 1, c.fecha_corte, (sg.saldo - dc.sg * ms.suma)::numeric(14,2), dc.fin,
+                         ((sg.saldo - dc.sg * ms.suma) - dc.fin)::numeric(14,2),
+                         case when c.estado = 'confirmada' then 'Si este saldo no era, reabre la conciliación con su motivo y hazla otra vez.'
+                              else 'Míralo antes de confirmarla.' end) end)
+       end                          as desde_corte
   from public.conciliaciones c
   join public.cuentas cu on cu.codigo = c.cuenta
-  left join public.archivos_banco ar on ar.id = c.archivo_id;
+  left join public.archivos_banco ar on ar.id = c.archivo_id
+  -- (C-D11) el saldo que salió del corte, si es el escrito
+  cross join lateral (select c.desde_corte is not null and jsonb_typeof(c.desde_corte) = 'object'
+                             and c.saldo_statement is not distinct from (c.desde_corte->>'saldo_fin')::numeric as es,
+                             (c.desde_corte->>'corte')::date as corte, (c.desde_corte->>'saldo_corte')::numeric as sc,
+                             (c.desde_corte->>'saldo_fin')::numeric as fin,
+                             case when c.desde_corte->>'tipo' = 'tarjeta' then -1 else 1 end as sg) dc
+  -- (lo del tramo hoy: lo que cuenta fn_conciliacion_corte_tramo)
+  left join lateral (select count(*) as n, coalesce(sum(m.monto), 0) as suma,
+                            md5(coalesce(string_agg(m.id::text || ':' || m.monto, ',' order by m.id), '')) as huella
+                       from public.movimientos_banco m
+                      where dc.es and m.cuenta = c.cuenta and m.fecha > dc.corte and m.fecha <= c.fecha_corte
+                        and m.duplicado is distinct from 'es_el_mismo'
+                        and not exists (select 1 from public.archivos_banco a where a.id = m.archivo_id and a.retirado_el is not null)
+                        and not exists (select 1 from public.movimientos_banco_ids i
+                                         where i.movimiento_id = m.id and i.id_externo like 'quitada:%')) ah on dc.es
+  -- (el statement siguiente: el primer saldo del banco después de esta
+  -- fecha, del estado de cuenta del banco o del corte de una conciliación
+  -- posterior hecha desde su corte)
+  left join lateral (select x.fecha, x.saldo, x.de
+                       from (select a.saldo_al as fecha, (dc.sg * a.saldo)::numeric(14,2) as saldo,
+                                    format('el estado de cuenta «%s»', coalesce(a.nombre, a.id::text)) as de, 1 as o,
+                                    a.importado_el as t
+                               from public.archivos_banco a
+                              where dc.es and a.cuenta = c.cuenta and a.saldo is not null and a.saldo_al > c.fecha_corte
+                                and a.retirado_el is null and a.formato in ('ofx_sgml', 'ofx_xml')
+                             union all
+                             select (cc.desde_corte->>'corte')::date, (cc.desde_corte->>'saldo_corte')::numeric(14,2),
+                                    format('el statement del %s (el de la conciliación del %s)', cc.desde_corte->>'corte', cc.fecha_corte),
+                                    2, cc.creada_el
+                               from public.conciliaciones cc
+                              where dc.es and cc.cuenta = c.cuenta and cc.id <> c.id and jsonb_typeof(cc.desde_corte) = 'object'
+                                and (cc.desde_corte->>'corte')::date > c.fecha_corte) x
+                      order by x.fecha, x.o, x.t desc
+                      limit 1) sg on dc.es
+  -- (lo que el banco trajo de esta fecha al statement siguiente)
+  left join lateral (select coalesce(sum(m.monto), 0) as suma
+                       from public.movimientos_banco m
+                      where m.cuenta = c.cuenta and m.fecha > c.fecha_corte and m.fecha <= sg.fecha
+                        and m.duplicado is distinct from 'es_el_mismo'
+                        and not exists (select 1 from public.archivos_banco a where a.id = m.archivo_id and a.retirado_el is not null)
+                        and not exists (select 1 from public.movimientos_banco_ids i
+                                         where i.movimiento_id = m.id and i.id_externo like 'quitada:%')) ms on sg.fecha is not null
+  cross join lateral (select case when not dc.es then null
+                                  when ah.huella is distinct from c.desde_corte->>'huella' then 'cambio'
+                                  when sg.fecha is null then 'provisional'
+                                  when sg.saldo - dc.sg * ms.suma = dc.fin then 'confirmado'
+                                  else 'no_cuadra' end as estado) ex;
 
 -- ---------------------------------------------------------------------
 -- 9.6 · v_conciliacion_partidas — lo de cada conciliación en tres grupos,
@@ -18594,7 +21023,8 @@ as $$
    where c.relnamespace = 'public'::regnamespace and not t.tgisinternal
      and c.relname in ('banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco', 'movimientos_banco_ids',
                        'banco_casados', 'banco_casado_lineas', 'conciliaciones', 'conciliacion_partidas', 'prestamos',
-                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales')
+                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales',
+                       'banco_pagadores')
   union all
   select 'regla'::text, c.relname || '.' || r.rulename, md5(pg_get_ruledef(r.oid))
     from pg_rewrite r
@@ -18602,7 +21032,8 @@ as $$
    where c.relnamespace = 'public'::regnamespace and r.rulename <> '_RETURN'
      and c.relname in ('banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco', 'movimientos_banco_ids',
                        'banco_casados', 'banco_casado_lineas', 'conciliaciones', 'conciliacion_partidas', 'prestamos',
-                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales')
+                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales',
+                       'banco_pagadores')
   union all
   select 'policy'::text, c.relname || '.' || po.polname,
          md5(concat_ws('|', po.polcmd, po.polpermissive, array_to_string(array(select r.rolname from pg_roles r
@@ -18613,7 +21044,8 @@ as $$
    where c.relnamespace = 'public'::regnamespace
      and c.relname in ('banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco', 'movimientos_banco_ids',
                        'banco_casados', 'banco_casado_lineas', 'conciliaciones', 'conciliacion_partidas', 'prestamos',
-                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales')
+                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales',
+                       'banco_pagadores')
   union all
   -- (cada vista por su árbol guardado, la regla _RETURN de pg_rewrite, y
   -- sus opciones: cualquier cambio de su definición lo cambia, sin
@@ -18765,7 +21197,8 @@ declare
                             'v_conciliacion_partidas', 'v_prestamos', 'v_prepagados'];
   v_tablas  text[] := array['banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco', 'movimientos_banco_ids',
                             'banco_casados', 'banco_casado_lineas', 'conciliaciones', 'conciliacion_partidas', 'prestamos',
-                            'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales'];
+                            'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales',
+                            'banco_pagadores'];
   v_vistas  text[] := array['v_papel_fases', 'v_banco_movimientos', 'v_banco_bandeja', 'v_banco_saldos', 'v_conciliacion',
                             'v_conciliacion_partidas', 'v_prestamos', 'v_prepagados'];
   -- lo que conta.js llama (el resto, sin grant a la API). (13-nov-2026, Fase
@@ -18773,7 +21206,9 @@ declare
   -- v_papel_fases —security_invoker: la ejecuta quien lee la vista—: 9.1.
   -- 14-nov-2026, Fase 11c: y fn_banco_dice_nomina(text,text), que la llama
   -- la nómina —c15, con los permisos de quien llama—: ¿el movimiento nombra
-  -- la nómina como palabra entera? Un solo sitio para el banco y la nómina.)
+  -- la nómina como palabra entera? Un solo sitio para el banco y la nómina.
+  -- 14-dic-2026, C-F33: y las dos de quién paga por un cliente, que llama
+  -- conta.js con sus permisos, y fn_banco_pagador_de, que solo mira un texto.)
   v_app     text[] := array['fn_banco_importar_ofx(text,text,text)', 'fn_banco_importar_filas(jsonb)', 'fn_banco_casar(uuid)',
                             'fn_banco_casar_todo(text,date)', 'fn_banco_casar_con(uuid,jsonb,text)',
                             'fn_banco_cobrar(uuid,jsonb,text)', 'fn_banco_pagar_proveedor(uuid,uuid,jsonb)',
@@ -18783,7 +21218,9 @@ declare
                             'fn_conciliacion_partida(uuid,text,text)', 'fn_conciliacion_confirmar(uuid)',
                             'fn_conciliacion_reabrir(uuid,text)', 'fn_conciliacion_apertura(text,text,jsonb,text)',
                             'fn_prestamo_cuota(uuid,uuid,date,text,text,text,text)', 'fn_prepagados_amortizar(text)',
-                            'fn_banco_control(text,text[])', 'fn_banco_papel_nomina()', 'fn_banco_dice_nomina(text,text)'];
+                            'fn_banco_control(text,text[])', 'fn_banco_papel_nomina()', 'fn_banco_dice_nomina(text,text)',
+                            'fn_banco_pagador_alta(uuid,text,text)', 'fn_banco_pagador_baja(uuid,text)',
+                            'fn_banco_pagador_de(text)'];
   v_hoy     boolean := p_periodo = 'hoy';
   v_pp      periodos;
   v_pid     text;
@@ -19997,26 +22434,43 @@ begin
             from unnest(v_tablas) as x(t)
             cross join (values ('_guarda', 'fn_banco_guarda'), ('_sin_truncate', 'fn_banco_guarda'),
                                ('_historial', 'fn_banco_historial')) as y(suf, fn)
-           where not (y.suf = '_historial' and x.t in ('banco_historial', 'archivos_banco', 'movimientos_banco_ids'))) t
+           where not (y.suf = '_historial' and x.t in ('banco_historial', 'archivos_banco', 'movimientos_banco_ids',
+                                                       'banco_pagadores'))) t
     left join pg_trigger tg on tg.tgrelid = to_regclass('public.' || t.tabla) and tg.tgname = t.nombre
    where tg.oid is null or tg.tgenabled not in ('O', 'A') or tg.tgfoid <> to_regproc('public.' || t.funcion);
-  --   · la RLS y su única policy (SELECT del dueño);
+  --   · la RLS y su única policy (SELECT del dueño); (C-F33) en
+  --     banco_pagadores, además, la de añadir y la de cambiar del dueño, y
+  --     ninguna más;
   v_prot := v_prot || array(
     select format('%s %s', c.relname,
                   case when not c.relrowsecurity then 'no tiene la RLS encendida'
+                       when c.relname = 'banco_pagadores' then 'no tiene solo sus tres policies del dueño (leer, añadir y cambiar)'
                        else 'no tiene solo su policy de lectura del dueño' end)
       from pg_class c
      where c.relnamespace = 'public'::regnamespace and c.relname = any (v_tablas)
        and (not c.relrowsecurity
-            or (select count(*) from pg_policy po where po.polrelid = c.oid) <> 1
+            or (select count(*) from pg_policy po where po.polrelid = c.oid)
+               <> case when c.relname = 'banco_pagadores' then 3 else 1 end
             or not exists (select 1 from pg_policy po
                             where po.polrelid = c.oid and po.polname = c.relname || '_dueno' and po.polcmd = 'r'
-                              and pg_get_expr(po.polqual, po.polrelid) ~ 'es_dueno\(\)'))
+                              and pg_get_expr(po.polqual, po.polrelid) ~ 'es_dueno\(\)')
+            or (c.relname = 'banco_pagadores'
+                and (not exists (select 1 from pg_policy po
+                                  where po.polrelid = c.oid and po.polname = 'banco_pagadores_dueno_anade' and po.polcmd = 'a'
+                                    and po.polpermissive and po.polroles = array[to_regrole('authenticated')::oid]
+                                    and po.polqual is null and pg_get_expr(po.polwithcheck, po.polrelid) ~ 'es_dueno\(\)')
+                     or not exists (select 1 from pg_policy po
+                                     where po.polrelid = c.oid and po.polname = 'banco_pagadores_dueno_edita' and po.polcmd = 'w'
+                                       and po.polpermissive and po.polroles = array[to_regrole('authenticated')::oid]
+                                       and pg_get_expr(po.polqual, po.polrelid) ~ 'es_dueno\(\)'
+                                       and pg_get_expr(po.polwithcheck, po.polrelid) ~ 'es_dueno\(\)'))))
      order by 1);
   --   · los permisos: a anon nada; a authenticated y service_role solo
   --     SELECT en tablas (y archivos_banco, a service_role, solo por
   --     columnas y sin su texto: el número entero de la cuenta); en vistas
-  --     solo SELECT a authenticated;
+  --     solo SELECT a authenticated; (C-F33) y en banco_pagadores, a
+  --     authenticated, también INSERT y UPDATE (sus policies dicen que solo
+  --     el dueño; su guarda, que solo por sus funciones);
   v_prot := v_prot || array(
     select format('%s tiene %s en %s%s', case when a.grantee = 0 then 'PUBLIC' else r.rolname::text end, a.privilege_type, c.relname,
                   case when c.relname = 'archivos_banco' and r.rolname = 'service_role'
@@ -20029,6 +22483,7 @@ begin
        and (a.grantee = 0 or r.rolname = 'anon' or a.privilege_type <> 'SELECT'
             or (c.relname = any (v_vistas) and r.rolname = 'service_role')
             or (c.relname = 'archivos_banco' and r.rolname = 'service_role'))
+       and not (c.relname = 'banco_pagadores' and r.rolname = 'authenticated' and a.privilege_type in ('INSERT', 'UPDATE'))
     union all
     select format('%s tiene %s en la columna %s.%s', case when a.grantee = 0 then 'PUBLIC' else r.rolname::text end, a.privilege_type,
                   c.relname, at.attname)
@@ -20722,13 +23177,14 @@ comment on table public.prestamos                  is 'c6: cada préstamo (vehí
 comment on table public.prestamo_cuotas            is 'c6: cada cuota de un préstamo partida en capital e interés (fórmula o statement), con su asiento y su movimiento. Se anula des-casando, no se edita.';
 comment on table public.prepagados                 is 'c6: cada póliza (seguro, fianza) pagada por adelantado y su cobertura. Se da de alta con fn_prepagado_guardar.';
 comment on table public.prepagados_amortizaciones  is 'c6: lo amortizado de cada póliza en cada mes, con su asiento (uno por mes, estándar).';
+comment on table public.banco_pagadores            is 'c6: quién paga por un cliente (C-F33): el nombre como lo escribe el banco y la obra (con ella, las demás de su mismo cliente). Lo dice el dueño desde la tarjeta del depósito (fn_banco_pagador_alta) y lo quita con su motivo (fn_banco_pagador_baja); no se borra. Desde entonces, en lo que mande ese pagador, lo de su cliente por el monto exacto va primero en la propuesta: nada se registra solo.';
 comment on table public.banco_cuentas_personales   is 'c6: las cuentas PERSONALES de Edgar que él dio de alta a propósito (sus 4 últimos): el dinero que va y viene de ellas es patrimonio del accionista y sus botones entran sin motivo. Un número que no se conoce no es personal. Se da de alta y de baja (con su motivo) con fn_banco_cuenta_personal.';
 
 comment on view public.v_papel_fases               is 'c6: el papel de los asientos del banco (movimiento, nómina del proveedor anterior, cuota, mes de prepagados) y, desde el 13-nov-2026, el de los asientos de la nómina de Gusto (c15: su journal y el reparto de su burden; por fn_banco_papel_nomina), para v_asiento_papel de c4.';
 comment on view public.v_banco_movimientos         is 'c6: cada movimiento con su estado, su regla, su asiento y su papel.';
 comment on view public.v_banco_bandeja             is 'c6: lo pendiente, con su motivo, su propuesta en palabras y sus opciones (qué función llamar); y lo clasificado cuyo ticket llegó después (llego_su_ticket).';
 comment on view public.v_banco_saldos              is 'c6: cada banco y tarjeta: saldo en libros, el último del banco, lo pendiente, su última conciliación y hasta dónde llegan sus archivos (el mes terminado y sin cerrar al que no llegan).';
-comment on view public.v_conciliacion              is 'c6: cada conciliación con su identidad, sus cifras y su estado.';
+comment on view public.v_conciliacion              is 'c6: cada conciliación con su identidad, sus cifras y su estado; y (C-D11) por qué vale su saldo escrito y, si salió del corte de una tarjeta, si el statement siguiente lo confirma (desde_corte).';
 comment on view public.v_conciliacion_partidas     is 'c6: lo de cada conciliación en tres grupos (en libros y no en el banco, en el banco y no en libros, casado), con su explicación y su clic.';
 comment on view public.v_prestamos                 is 'c6: cada préstamo: pagado, saldo, porción corriente y a largo plazo, y sus cuotas con su asiento.';
 comment on view public.v_prepagados                is 'c6: cada póliza: lo de QuickBooks, lo amortizado, lo que falta, si va atrasada, y cada mes con su asiento.';
@@ -20746,7 +23202,9 @@ comment on function public.fn_banco_ignorar(uuid, text)             is 'c6: lo q
 comment on function public.fn_banco_duplicado(uuid, boolean, text)  is 'c6: dice si un «posible duplicado» es el mismo movimiento que ya entró (se ignora) o no; y si el ticket que llegó después de clasificar un cargo es el suyo.';
 comment on function public.fn_banco_devolver(uuid, uuid, text)      is 'c6: un cheque devuelto: la devolución del cobro (fn_cobro_devolver) con este movimiento; el de un depósito de varios (la aplicación que rebotó): el cobro se devuelve y lo demás se registra otra vez ese día.';
 comment on function public.fn_banco_descasar(uuid, text)            is 'c6: deshace un casado con su motivo (reversa su asiento si lo puso él) y el movimiento vuelve a la bandeja.';
-comment on function public.fn_conciliar(text, date, text)           is 'c6: la conciliación de una cuenta a su fecha de corte, con sus partidas y su diferencia.';
+comment on function public.fn_conciliar(text, date, text)           is 'c6: la conciliación de una cuenta a su fecha de corte, con sus partidas y su diferencia. (C-D11) Con {"desde_corte": …} en vez del saldo: el saldo del corte más lo que el banco trajo después (solo calcular, o usarlo con su motivo y su documento, provisional).';
+comment on function public.fn_conciliacion_corte(text, date, jsonb) is 'c6 (C-D11): el saldo a una fecha desde el corte de un statement: el saldo del corte más lo que el banco trajo después, con cada movimiento, lo que no deja usarlo y el motivo y el documento que quedan escritos. Solo calcula; lo usa fn_conciliar.';
+comment on function public.fn_conciliacion_corte_tramo(text, date, date) is 'c6 (C-D11): los movimientos de una cuenta que cuentan después de un corte y hasta una fecha (sin los dichos «es el mismo», los quitados ni los de un archivo retirado; con lo ignorado).';
 comment on function public.fn_conciliacion_partida(uuid, text, text) is 'c6: la clase y el motivo de una partida en tránsito.';
 comment on function public.fn_conciliacion_confirmar(uuid)          is 'c6: confirma una conciliación con diferencia 0.00 y nada del banco sin su línea.';
 comment on function public.fn_conciliacion_reabrir(uuid, text)      is 'c6: reabre una conciliación confirmada, con su motivo (queda el rastro).';
@@ -20762,7 +23220,14 @@ comment on function public.fn_prestamo_cuota_anular(uuid, text)     is 'c6: anul
 comment on function public.fn_banco_nomina(uuid, jsonb, text)       is 'c6: el journal de la nómina del proveedor anterior (antes de f11), casado con su débito del banco (SQL Editor).';
 comment on function public.fn_banco_descriptor(text, text, text, text) is 'c6: cambia lo que se reconoce en la descripción de un movimiento (SQL Editor).';
 comment on function public.fn_banco_cuenta_personal(text, text, boolean, text) is 'c6: da de alta una cuenta personal de Edgar por sus 4 últimos, o la da de baja con su motivo (SQL Editor). Solo con ella el dinero de o a esa cuenta va al patrimonio del accionista sin motivo.';
+comment on function public.fn_banco_pagador_alta(uuid, text, text) is 'c6 (C-F33): «este pagador paga por el cliente de esta obra», desde un depósito del banco; el nombre, como lo escribe el banco en ese depósito (todas sus palabras, enteras). No es SECURITY DEFINER (el dueño, con sus permisos y su policy) y no registra nada: lo que mande después ese pagador va primero contra lo de su cliente por el monto exacto.';
+comment on function public.fn_banco_pagador_baja(uuid, text)       is 'c6 (C-F33): quita que un pagador paga por un cliente, con su motivo (queda en banco_pagadores). No es SECURITY DEFINER.';
+comment on function public.fn_banco_pagador_de(text)               is 'c6 (C-F33): el nombre de quien paga que trae la descripción de un depósito (la primera tira de palabras que no son del banco), o nulo. Solo mira el texto: la ejecuta también authenticated.';
 comment on function public.fn_banco_version()                       is 'c6: la marca de esta versión del banco (AAAAMMDDNN).';
+comment on function public.fn_banco_intuit(text)                   is 'c6 (C-F36): ¿es de QuickBooks (Intuit), y qué? «pago» (el pago en línea de QuickBooks Payments, entero), «comision» (su TRAN FEE, aparte) o «suscripcion» (el programa), por el texto del banco; nulo si no (ni un préstamo ni la nómina de QuickBooks; ni otro depósito de Intuit que no mande «Intuit Payments Inc.»). Interna.';
+comment on function public.fn_banco_pago_qb_proponer(public.movimientos_banco, jsonb, jsonb) is 'c6 (C-F36): en la propuesta de un pago en línea de QuickBooks, primero la factura (o varias, o dos o tres que suman) que QuickBooks marcó pagada por ese monto exacto entre 10 días antes y 1 después; lo ya registrado por ese monto sigue primero (un cobro anotado de otro monto, no) y lo neto de comisión, al final. Nada se registra solo. Interna.';
+comment on function public.fn_banco_dia(date)                      is 'c6 (C-F36): un día en palabras («4 de diciembre»). Interna.';
+comment on function public.fn_banco_lista(text[])                  is 'c6 (C-F36): una lista en palabras («a, b y c»). Interna.';
 comment on function public.fn_banco_dice_nomina(text, text)         is 'c6: ¿el movimiento nombra la nómina (Gusto)? Recibe su descripción y su memo (desc_norm y memo de movimientos_banco), los junta y los normaliza como la Bandeja (R6), y busca el descriptor «nomina» como PALABRA ENTERA («GUSTO», no «AUGUSTO»). Un Zelle, nunca (lo que dice lo escribe una persona: «con gusto, gracias»). El único sitio que lo decide: el débito y el depósito de R6 (la Bandeja) y la nómina (c15: sus cargos de Gusto), con el mismo texto. Solo lee el patrón de ese descriptor, con los permisos de quien llama (no es SECURITY DEFINER): al dueño, sí o no; al equipo, siempre false; anon y service_role no la ejecutan.';
 comment on function public.fn_banco_papel_nomina()                  is 'c6: el papel de los asientos de la nómina de Gusto (c15: orígenes nomina_corridas y nomina_burden) para v_papel_fases, con sus cuatro columnas. Lee v_nomina_papel de c15 si está (sin c15, nada), con los permisos de quien mira: con el código del teléfono (o desde el SQL Editor), el papel de c15 tal cual; sin él, de cada asiento de la nómina dice que su papel es su nómina y que se ve con el código, sin cifras ni nombres. No es SECURITY DEFINER. La llama la vista, no conta.js.';
 
@@ -20790,28 +23255,31 @@ end $$;
 -- =====================================================================
 select 'c6 · ' || x.que as control, x.ok, to_jsonb(x.detalle) as detalle
   from (values
-    ('tablas', (select count(*) = 14 from pg_class c
+    ('tablas', (select count(*) = 15 from pg_class c
                  where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relrowsecurity
                    and c.relname in ('banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco',
                                      'movimientos_banco_ids', 'banco_casados', 'banco_casado_lineas', 'conciliaciones',
                                      'conciliacion_partidas', 'prestamos', 'prestamo_cuotas', 'prepagados',
-                                     'prepagados_amortizaciones', 'banco_cuentas_personales')
-                   and (select count(*) from pg_policy po where po.polrelid = c.oid) = 1),
-     '14 tablas, con la RLS encendida y solo su policy de lectura del dueño'),
+                                     'prepagados_amortizaciones', 'banco_cuentas_personales', 'banco_pagadores')
+                   and (select count(*) from pg_policy po where po.polrelid = c.oid)
+                       = case when c.relname = 'banco_pagadores' then 3 else 1 end),
+     '15 tablas, con la RLS encendida y solo su policy de lectura del dueño (banco_pagadores, además, las de añadir y '
+     || 'cambiar del dueño)'),
     ('vistas', (select count(*) = 8 from pg_class v
                  where v.relnamespace = 'public'::regnamespace and v.relkind = 'v'
                    and 'security_invoker=true' = any (coalesce(v.reloptions, '{}'))
                    and v.relname in ('v_papel_fases', 'v_banco_movimientos', 'v_banco_bandeja', 'v_banco_saldos', 'v_conciliacion',
                                      'v_conciliacion_partidas', 'v_prestamos', 'v_prepagados')),
      '8 vistas, todas security_invoker, solo SELECT para authenticated'),
-    ('funciones de la app', (select count(*) = 23 from pg_proc p
+    ('funciones de la app', (select count(*) = 26 from pg_proc p
                               where p.pronamespace = 'public'::regnamespace
                                 and has_function_privilege('authenticated', p.oid, 'execute')
                                 and not has_function_privilege('anon', p.oid, 'execute')
                                 and (p.proname like 'fn\_banco\_%' or p.proname like 'fn\_conciliacion\_%' or p.proname = 'fn_conciliar'
                                      or p.proname like 'fn\_prestamo\_%' or p.proname like 'fn\_prepagado%')),
-     '21 funciones que llama conta.js y fn_banco_papel_nomina, la que lee la vista de los papeles, y fn_banco_dice_nomina, la '
-     || 'que comparten el banco y la nómina (anon ninguna); el resto, sin grant a la API'),
+     '23 funciones que llama conta.js (con las dos de quién paga por un cliente) y fn_banco_papel_nomina, la que lee la vista '
+     || 'de los papeles, fn_banco_dice_nomina, la que comparten el banco y la nómina, y fn_banco_pagador_de, que solo mira un '
+     || 'texto (anon ninguna); el resto, sin grant a la API'),
     ('en el reparto de c2', not exists (select 1 from pg_proc p
                                           where p.pronamespace = 'public'::regnamespace and p.prosecdef
                                             and has_function_privilege('authenticated', p.oid, 'execute')

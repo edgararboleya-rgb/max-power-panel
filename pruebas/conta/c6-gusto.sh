@@ -38,7 +38,8 @@
 #   2. LA NÓMINA DE HOY SOBRE EL BANCO DE ANTES (solo con PLANTILLA y c15):
 #      c15-nomina.sql para con MX000, dice que se vuelva a pegar c6 y no
 #      toca nada.
-#   3. EL PEGADO DEL BANCO (parte 1 y parte 2): el patrón de fábrica de
+#   3. EL PEGADO DEL BANCO (sus partes, en orden: desde el 14-dic, C-F21,
+#      son tres): el patrón de fábrica de
 #      antes pasa al de hoy —gana ZENPAYROLL— con UNA fila en
 #      banco_historial (quién, cuándo, antes y después); su resumen, 7 filas
 #      en true. Nada de lo resuelto cambia. Lo pendiente conserva su
@@ -266,9 +267,15 @@ else
 fi
 
 echo
-echo "== 3. El pegado del banco: la parte 1 y la parte 2"
-pegar "$DOCS/c6-banco-parte1.sql" "$TMP/3a.out"; revisa "la parte 1 entra" "0" "$?"
-pegar "$DOCS/c6-banco-parte2.sql" "$TMP/3b.out"; revisa "la parte 2 entra" "0" "$?"
+echo "== 3. El pegado del banco: sus partes, en orden"
+# (las que haya en docs/conta, en orden; el resumen corto es el de la última,
+# que queda en $TMP/3b.out)
+mapfile -t PARTES_C6 < <(ls "$DOCS"/c6-banco-parte*.sql | sed -n 's/.*c6-banco-parte\([0-9]\+\)\.sql$/\1/p' | sort -n)
+: > "$TMP/3a.out"
+for k in "${PARTES_C6[@]}"; do
+  pegar "$DOCS/c6-banco-parte$k.sql" "$TMP/3b.out"; revisa "la parte $k de ${#PARTES_C6[@]} entra" "0" "$?"
+  [ "$k" = "${PARTES_C6[-1]}" ] || cat "$TMP/3b.out" >> "$TMP/3a.out"
+done
 grep -h 'ERROR' "$TMP/3a.out" "$TMP/3b.out" | head -n 4
 revisa "su resumen: 7 filas, todas en true (con el patrón de fábrica no sale la fila del descriptor)" "7|0|0" \
   "$(grep -cE '^ *(c6|banco) · .*\| t +\|' "$TMP/3b.out")|$(grep -cE '^ *(c6|banco) · .*\| f +\|' "$TMP/3b.out")|$(grep -c 'c6 · el descriptor de la nómina' "$TMP/3b.out")"
