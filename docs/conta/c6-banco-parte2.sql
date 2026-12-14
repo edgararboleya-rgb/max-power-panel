@@ -5866,6 +5866,8 @@ grant  execute on function public.fn_banco_ignorar(uuid, text) to authenticated;
 -- él, como fn_banco_casar_con; con más de un ticket posible, se elige
 -- ahí); false, es otra compra del mismo monto, con su motivo escrito (el
 -- gasto queda dos veces a sabiendas, y ese ticket ya no se le propone).
+-- (C-F35) «Es el mismo» que uno que se quitó (Plaid lo quitó, o el banco
+-- lo borró) no se deja decir: el cargo quedaría fuera (MX008).
 -- ---------------------------------------------------------------------
 create or replace function public.fn_banco_duplicado(p_movimiento uuid, p_es_el_mismo boolean, p_motivo text default null)
 returns jsonb
@@ -5876,6 +5878,7 @@ as $$
 declare
   m    movimientos_banco;
   o    movimientos_banco;
+  v_o  movimientos_banco;
   v_t  jsonb;
   v_ap text;
   v_cr jsonb;
@@ -5971,6 +5974,31 @@ begin
     raise exception using errcode = 'MX008', message = 'Ese movimiento no está marcado como posible duplicado (o ya se dijo).';
   end if;
   select * into o from movimientos_banco where id = m.posible_duplicado_de for update;
+  -- (C-F35, tercera ronda) «ES EL MISMO» QUE UNO QUE YA NO CUENTA. Si aquel
+  -- del que este quedó marcado se quitó DESPUÉS (Plaid lo quitó, o el banco
+  -- lo borró: su marca «quitada:»), decir «es el mismo» dejaría el cargo
+  -- fuera de la contabilidad: este quedaría ignorado, y aquel ya lo está
+  -- (o lo estará en cuanto se des-case). No se deja: este es el que vale, y
+  -- se dice. Si aquel se dijo a su vez «es el mismo» que otro, se mira ese
+  -- otro, que es el que lleva el dinero. (La importación ya no marca a
+  -- nadie de uno quitado; esto es para lo que se quitó con la pregunta
+  -- pendiente.)
+  if p_es_el_mismo then
+    v_o := o;
+    for v_i in 1 .. 10 loop
+      exit when v_o.duplicado is distinct from 'es_el_mismo' or v_o.posible_duplicado_de is null;
+      select * into v_o from movimientos_banco where id = v_o.posible_duplicado_de;
+    end loop;
+    if exists (select 1 from movimientos_banco_ids q where q.movimiento_id = v_o.id and q.id_externo like 'quitada:%') then
+      raise exception using errcode = 'MX008',
+        message = format('El otro movimiento (el del %s por %s) ya no cuenta: %s. Si este fuera «el mismo», el cargo se quedaría fuera '
+                         'de la contabilidad. Este es el que vale: di que NO es el mismo.', v_o.fecha, v_o.monto,
+                         case when v_o.origen = 'plaid' or exists (select 1 from movimientos_banco_ids q
+                                                                    where q.movimiento_id = v_o.id and q.origen = 'plaid'
+                                                                      and q.id_externo like 'quitada:%')
+                              then 'Plaid lo quitó' else 'el banco lo borró' end);
+    end if;
+  end if;
   perform fn_banco_marca('movimiento:' || m.id);
   if p_es_el_mismo then
     update movimientos_banco

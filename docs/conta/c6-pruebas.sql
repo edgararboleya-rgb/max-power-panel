@@ -334,7 +334,8 @@
 -- tres.
 --
 -- C-F35 (14-dic-2026; piden la marca 2026121403): EL MISMO CARGO POR PLAID
--- Y POR EL ESTADO DE CUENTA, CON OTRO TEXTO, de la 174 a la 180. El cargo
+-- Y POR EL ESTADO DE CUENTA, CON OTRO TEXTO, de la 174 a la 180, la 189 y
+-- la 190. El cargo
 -- que llega por un camino queda marcado «posible duplicado» de SU gemelo
 -- del otro camino (mismo monto a 3 días o menos, diga lo que diga), y si
 -- hay uno, siempre de alguno: entre varios, el que comparte palabras con
@@ -371,6 +372,20 @@
 -- aquel marcaba de alguno, aunque fuera del equivocado, cuando llegaban en
 -- cargas distintas); con el borrador 2026121402 del mismo día, la 178, la
 -- 179 y la 180 (con el 2026121401, además la 175, la 176 y la 177).
+-- Y, de la tercera ronda, la 189 y la 190 (van al final, detrás de las de
+-- C-D11). La 189: lo que Plaid QUITA y vuelve a mandar con otro id. El
+-- reemplazo de uno de Plaid ya dicho «es el mismo» queda marcado del mismo
+-- cargo del estado de cuenta (en otra carga y en la misma; en el otro orden
+-- entra sin marca y el cargo cuenta una vez); lo que se quitó (o se quita
+-- en esta carga) no ocupa al suyo ni es gemelo de nadie; no se traga al
+-- del estado de cuenta con su misma fecha, monto y texto; y «es el mismo»
+-- que uno quitado con la pregunta pendiente no se deja decir (MX008),
+-- salvo que el quitado se dijera a su vez «es el mismo» que otro que
+-- sigue. La 190: las palabras de cuatro letras cuentan, y el gemelo de
+-- antes del corte se ofrece al que llega después del corte. Con el c6 de
+-- producción (2026120901) fallan las dos (la 190, porque aquel no miraba
+-- las palabras); con los borradores, la 189 (la 190 pasa: sujeta lo que
+-- ninguna prueba sujetaba).
 --
 -- C-F20 (9-dic-2026): la 131 ya no depende del día en que se corre. Su
 -- reloj fingido solo iba hacia delante (el mayor entre hoy y el día
@@ -14142,6 +14157,367 @@ begin
     when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
   end;
   insert into _pruebas values (188, '(C-D11) la conciliación provisional abierta cuando algo cambia: pide calcular otra vez; otro saldo a mano la deja de ser',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 189. (C-F35, 14-dic, tercera ronda) LO QUE PLAID QUITA Y VUELVE A MANDAR.
+--      Plaid quita un cargo («removed») y lo manda otra vez con OTRO id
+--      (lo normal cuando un cargo pasa de pendiente a firme), casi siempre
+--      en la misma carga. Lo que se quitó (o se quita en esta carga) ya no
+--      es gemelo de nadie, ni cuenta como el gemelo de otro:
+--        a. el estado de cuenta primero; el de Plaid, marcado de él y dicho
+--           «es el mismo»; Plaid lo quita en una carga y en OTRA manda su
+--           reemplazo: marcado del mismo cargo del estado de cuenta (el
+--           borrador 2026121403 de antes lo dejaba entrar sin marca: su
+--           gemelo «ya tenía uno de Plaid dicho», aunque Plaid lo hubiera
+--           quitado, y el cargo contaba dos veces; el c6 de producción lo
+--           marcaba). Dicho «es el mismo» otra vez, cuenta una vez; y OTRO
+--           cargo de Plaid del mismo monto, después, entra sin marca (el
+--           del estado de cuenta ya tiene su gemelo de Plaid, vivo);
+--        b. lo mismo con lo quitado y su reemplazo en la MISMA carga;
+--        c. el otro orden (Plaid primero; el del estado de cuenta, marcado
+--           de él y dicho «es el mismo», queda ignorado): Plaid lo quita y
+--           manda su reemplazo, que entra sin marca; cuenta una vez;
+--        d. el gemelo PROPUESTO (sin contestar) que se quita en esta misma
+--           carga ya no ocupa al suyo: el reemplazo se marca del mismo, no
+--           del otro del mismo monto;
+--        e. el gemelo DICHO que Plaid quitó deja LIBRE al suyo: va antes
+--           que el que tiene uno propuesto, aunque este esté más cerca;
+--        f. el del estado de cuenta marcado de uno de Plaid que se quita
+--           en esta misma carga está libre otra vez; y también el marcado
+--           de uno ya registrado que Plaid quitó en una carga de antes (ese
+--           sigue registrado, pero ya no es el gemelo de nadie);
+--        g. lo que Plaid quitó no se traga al del estado de cuenta que trae
+--           su misma fecha, monto y texto: entra (antes se daba por
+--           repetido del quitado y no entraba nunca); pero el mismo CSV
+--           otra vez sigue siendo repetido, aunque su fila se haya quitado;
+--        h. el reemplazo con la misma fecha y texto que el quitado en esta
+--           misma carga entra sin marca (antes, marcado del que se quita:
+--           decir «es el mismo» dejaba el cargo fuera); y también el que
+--           llega después de quitarse uno ya registrado (ese sigue
+--           registrado hasta que se des-casa, y lo dice la bandeja);
+--        i. el del estado de cuenta no se marca de uno de Plaid ya
+--           registrado que Plaid quitó;
+--        j. «ES EL MISMO» QUE UNO QUE YA NO CUENTA no se deja decir: el del
+--           estado de cuenta quedó marcado de uno de Plaid, y con la
+--           pregunta pendiente Plaid lo quitó y mandó su reemplazo (que
+--           queda marcado del del estado de cuenta). Decir «es el mismo»
+--           del primero dejaría el cargo fuera (el reemplazo también diría
+--           «es el mismo»): MX008, con lo que hay que decir. Dicho que no,
+--           y el reemplazo «es el mismo», el cargo cuenta una vez;
+--        k. pero si el quitado se dijo a su vez «es el mismo» que otro que
+--           sigue vivo, sí se deja (el dinero lo lleva ese otro): Plaid
+--           manda otra vez, con otra fecha, un cargo ya dicho «es el mismo»
+--           que el del estado de cuenta, y después lo quita.
+create or replace function pg_temp.c6_gemelo(p_cuenta text, p_ref text) returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select coalesce((select coalesce(o.id_externo, o.descripcion, 'marcado')
+                     from movimientos_banco p left join movimientos_banco o on o.id = p.posible_duplicado_de
+                    where p.cuenta = p_cuenta and (p.id_externo = p_ref or (p.id_externo is null and p.descripcion = p_ref))
+                      and p.posible_duplicado_de is not null
+                    order by p.importado_el desc limit 1), 'sin marca')
+$$;
+revoke execute on function pg_temp.c6_gemelo(text, text) from public, anon, authenticated, service_role;
+do $$
+declare
+  v_obt text;
+  v_esp text := 'a: otra_carga=ZZ RIEGOMAX 0201 PRUEBA vivos=1 otro_de_plaid=sin marca | b: misma_carga=ZZ RIEGOMAX 0202 PRUEBA | '
+                'c: otro_orden=sin marca vivos=1 | d: propuesto_se_quita=ZZ TIENDA ALFA 0298 PRUEBA | '
+                'e: dicho_quitado=ZZ TIENDA GAMA 0299 PRUEBA | f: marcado_del_que_se_quita=ZZ TIENDA KAPA 0297 PRUEBA '
+                'marcado_del_registrado_quitado=ZZ TIENDA KAPA 0296 PRUEBA | '
+                'g: mismo_texto=nuevas:1,pendiente:- csv_otra_vez=repetidas:1 | h: reemplazo=pendiente:-,ignorado registrado=pendiente:- | '
+                'i: de_lo_quitado=sin marca | j: mismo_que_el_quitado=MX008:true reemplazo=ZZ VIDRIMAX 0401 PRUEBA vivos=1 | '
+                'k: mismo_que_el_dicho_quitado=ignorado vivos=1';
+  v_r   jsonb;
+  v_m   uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (189, '(C-F35) lo que Plaid quita y vuelve a mandar con otro id', v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    -- a. quitado en una carga, su reemplazo en otra
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189a csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-51.09', 'descripcion', 'ZZ RIEGOMAX 0201 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189a plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189a-1', 'fecha', d + 11, 'plaid_monto', '51.09', 'descripcion', 'Riegomax'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-189a-1'), true, 'c6-pruebas C-F35: el mismo riego');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189a quita',
+              'quitadas', jsonb_build_array('zz-f35-189a-1'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189a plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189a-2', 'fecha', d + 11, 'plaid_monto', '51.09', 'descripcion', 'Riegomax'))));
+    v_obt := 'a: otra_carga=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189a-2');
+    begin
+      perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-189a-2'), true, 'c6-pruebas C-F35: el mismo riego, otra vez');
+    exception when others then v_obt := v_obt || ' (' || sqlstate || ')';
+    end;
+    v_obt := v_obt || ' vivos=' || (select count(*) from movimientos_banco m
+                                     where m.cuenta = '2100-9996' and m.monto = -51.09 and m.estado <> 'ignorado');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189a plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189a-3', 'fecha', d + 12, 'plaid_monto', '51.09', 'descripcion', 'Riegomax'))));
+    v_obt := v_obt || ' otro_de_plaid=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189a-3');
+    -- b. lo quitado y su reemplazo, en la misma carga
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189b csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-52.09', 'descripcion', 'ZZ RIEGOMAX 0202 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189b plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189b-1', 'fecha', d + 11, 'plaid_monto', '52.09', 'descripcion', 'Riegomax'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-189b-1'), true, 'c6-pruebas C-F35: el mismo riego');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189b plaid 2',
+              'quitadas', jsonb_build_array('zz-f35-189b-1'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189b-2', 'fecha', d + 11, 'plaid_monto', '52.09', 'descripcion', 'Riegomax'))));
+    v_obt := v_obt || ' | b: misma_carga=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189b-2');
+    -- c. el otro orden
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189c plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189c-1', 'fecha', d + 10, 'plaid_monto', '53.09', 'descripcion', 'Riegomax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189c csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 11, 'monto', '-53.09', 'descripcion', 'ZZ RIEGOMAX 0203 PRUEBA'))));
+    perform fn_banco_duplicado((select m.id from movimientos_banco m where m.cuenta = '2100-9996'
+                                   and m.descripcion = 'ZZ RIEGOMAX 0203 PRUEBA'), true, 'c6-pruebas C-F35: el mismo riego');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189c plaid 2',
+              'quitadas', jsonb_build_array('zz-f35-189c-1'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189c-2', 'fecha', d + 11, 'plaid_monto', '53.09', 'descripcion', 'Riegomax Dos'))));
+    v_obt := v_obt || ' | c: otro_orden=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189c-2')
+             || ' vivos=' || (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -53.09 and m.estado <> 'ignorado');
+    -- d. el gemelo propuesto que se quita en esta misma carga
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189d csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 3, 'monto', '-54.09', 'descripcion', 'ZZ TIENDA ALFA 0298 PRUEBA'),
+                jsonb_build_object('fecha', d + 3, 'monto', '-54.09', 'descripcion', 'ZZ TIENDA BETA 0298 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189d plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189d-1', 'fecha', d + 3, 'plaid_monto', '54.09', 'descripcion', 'Compra Qz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189d plaid 2',
+              'quitadas', jsonb_build_array('zz-f35-189d-1'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189d-2', 'fecha', d + 3, 'plaid_monto', '54.09', 'descripcion', 'Compra Vz'))));
+    v_obt := v_obt || ' | d: propuesto_se_quita=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189d-2');
+    -- e. el gemelo dicho que Plaid quitó deja libre al suyo
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189e csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 3, 'monto', '-55.09', 'descripcion', 'ZZ TIENDA GAMA 0299 PRUEBA'),
+                jsonb_build_object('fecha', d + 5, 'monto', '-55.09', 'descripcion', 'ZZ TIENDA DELTA 0299 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189e plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189e-1', 'fecha', d + 3, 'plaid_monto', '55.09', 'descripcion', 'Compra Qz'))));
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-189e-1'), true, 'c6-pruebas C-F35: la misma compra');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189e plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189e-2', 'fecha', d + 5, 'plaid_monto', '55.09', 'descripcion', 'Compra Vz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189e quita',
+              'quitadas', jsonb_build_array('zz-f35-189e-1'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189e plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189e-3', 'fecha', d + 5, 'plaid_monto', '55.09', 'descripcion', 'Compra Wz'))));
+    v_obt := v_obt || ' | e: dicho_quitado=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189e-3');
+    -- f. el del estado de cuenta marcado de uno de Plaid que se quita en esta carga
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f plaid 0',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189f-0', 'fecha', d, 'plaid_monto', '59.09', 'descripcion', 'Compra Zz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 2, 'monto', '-59.09', 'descripcion', 'ZZ TIENDA KAPA 0297 PRUEBA'),
+                jsonb_build_object('fecha', d + 4, 'monto', '-59.09', 'descripcion', 'ZZ TIENDA IOTA 0297 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f plaid 1',
+              'quitadas', jsonb_build_array('zz-f35-189f-0'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189f-1', 'fecha', d + 3, 'plaid_monto', '59.09', 'descripcion', 'Compra Yz'))));
+    v_obt := v_obt || ' | f: marcado_del_que_se_quita=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189f-1');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189f-2', 'fecha', d, 'plaid_monto', '59.19', 'descripcion', 'Compra Zz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 2, 'monto', '-59.19', 'descripcion', 'ZZ TIENDA KAPA 0296 PRUEBA'),
+                jsonb_build_object('fecha', d + 4, 'monto', '-59.19', 'descripcion', 'ZZ TIENDA IOTA 0296 PRUEBA'))));
+    perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'zz-f35-189f-2'),
+                                jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                'c6-pruebas C-F35: una compra de la obra');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f quita',
+              'quitadas', jsonb_build_array('zz-f35-189f-2'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189f plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189f-3', 'fecha', d + 3, 'plaid_monto', '59.19', 'descripcion', 'Compra Yz'))));
+    v_obt := v_obt || ' marcado_del_registrado_quitado=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189f-3');
+    -- g. lo que Plaid quitó no se traga al del estado de cuenta con su misma fecha, monto y texto
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189g-1', 'fecha', d + 6, 'plaid_monto', '56.09', 'descripcion', 'ZZ CAFE CINCO PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g quita',
+              'quitadas', jsonb_build_array('zz-f35-189g-1'), 'filas', '[]'::jsonb));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 6, 'monto', '-56.09', 'descripcion', 'ZZ CAFE CINCO PRUEBA'))));
+    v_obt := v_obt || format(' | g: mismo_texto=nuevas:%s,%s', v_r->>'filas_nuevas',
+                             coalesce((select m.estado || ':' || coalesce(m.estado_motivo, '-') from movimientos_banco m
+                                        where m.cuenta = '2100-9996' and m.origen = 'csv' and m.monto = -56.09), 'no entró'));
+    --    (y el mismo CSV otra vez es repetido, aunque su fila se haya quitado:
+    --    casó con uno de Plaid por su fecha, monto y texto, y Plaid lo quitó)
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 6, 'monto', '-56.19', 'descripcion', 'ZZ CAFE SEIS PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189g-2', 'fecha', d + 6, 'plaid_monto', '56.19', 'descripcion', 'ZZ CAFE SEIS PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g quita 2',
+              'quitadas', jsonb_build_array('zz-f35-189g-2'), 'filas', '[]'::jsonb));
+    v_r := fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189g csv 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 6, 'monto', '-56.19', 'descripcion', 'ZZ CAFE SEIS PRUEBA'))));
+    v_obt := v_obt || ' csv_otra_vez=repetidas:' || (v_r->>'filas_repetidas');
+    -- h. el reemplazo con la misma fecha y texto que el quitado
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189h plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189h-1', 'fecha', d + 7, 'plaid_monto', '57.09', 'descripcion', 'Tienda Kz'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189h plaid 2',
+              'quitadas', jsonb_build_array('zz-f35-189h-1'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189h-2', 'fecha', d + 7, 'plaid_monto', '57.09', 'descripcion', 'Tienda Kz'))));
+    v_obt := v_obt || format(' | h: reemplazo=%s,%s', pg_temp.c6_est('2100-9996', 'zz-f35-189h-2'),
+                             split_part(pg_temp.c6_est('2100-9996', 'zz-f35-189h-1'), ':', 1));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189h plaid 3',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189h-3', 'fecha', d + 7, 'plaid_monto', '57.19', 'descripcion', 'Tienda Kz'))));
+    perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'zz-f35-189h-3'),
+                                jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                'c6-pruebas C-F35: una compra de la obra');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189h quita',
+              'quitadas', jsonb_build_array('zz-f35-189h-3'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189h plaid 4',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189h-4', 'fecha', d + 7, 'plaid_monto', '57.19', 'descripcion', 'Tienda Kz'))));
+    v_obt := v_obt || ' registrado=' || pg_temp.c6_est('2100-9996', 'zz-f35-189h-4');
+    -- i. el del estado de cuenta no se marca de uno de Plaid ya registrado que Plaid quitó
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189i plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189i-1', 'fecha', d + 8, 'plaid_monto', '58.09', 'descripcion', 'Lavamax'))));
+    perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'zz-f35-189i-1'),
+                                jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                'c6-pruebas C-F35: el lavado de la camioneta de la obra');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189i quita',
+              'quitadas', jsonb_build_array('zz-f35-189i-1'), 'filas', '[]'::jsonb));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189i csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 8, 'monto', '-58.09', 'descripcion', 'ZZ LAVAMAX 0301 PRUEBA'))));
+    v_obt := v_obt || ' | i: de_lo_quitado=' || pg_temp.c6_gemelo('2100-9996', 'ZZ LAVAMAX 0301 PRUEBA');
+    -- j. «es el mismo» que uno que Plaid quitó con la pregunta pendiente
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189j plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189j-1', 'fecha', d + 9, 'plaid_monto', '60.09', 'descripcion', 'Vidrimax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189j csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-60.09', 'descripcion', 'ZZ VIDRIMAX 0401 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189j plaid 2',
+              'quitadas', jsonb_build_array('zz-f35-189j-1'), 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189j-2', 'fecha', d + 10, 'plaid_monto', '60.09', 'descripcion', 'Vidrimax'))));
+    v_m := (select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.descripcion = 'ZZ VIDRIMAX 0401 PRUEBA');
+    begin
+      perform fn_banco_duplicado(v_m, true, 'c6-pruebas C-F35: el mismo vidrio');
+      v_obt := v_obt || ' | j: mismo_que_el_quitado=se dejó';
+    exception when others then
+      v_obt := v_obt || ' | j: mismo_que_el_quitado=' || sqlstate || ':' || (sqlerrm like '%ya no cuenta: Plaid lo quitó%di que NO es el mismo%');
+    end;
+    begin
+      perform fn_banco_duplicado(v_m, false, 'c6-pruebas C-F35: aquel ya no cuenta');
+      perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-f35-189j-2'), true, 'c6-pruebas C-F35: el mismo vidrio');
+    exception when others then v_obt := v_obt || ' (' || sqlstate || ')';
+    end;
+    v_obt := v_obt || ' reemplazo=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-189j-2')
+             || ' vivos=' || (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -60.09 and m.estado <> 'ignorado');
+    -- k. el quitado que se dijo «es el mismo» que otro que sigue vivo
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189k csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 10, 'monto', '-60.19', 'descripcion', 'ZZ VIDRIMAX 0402 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189k plaid 1',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189k-1', 'fecha', d + 10, 'plaid_monto', '60.19', 'descripcion', 'Vidrimax'))));
+    v_m := pg_temp.c6_mov('2100-9996', 'zz-f35-189k-1');
+    perform fn_banco_duplicado(v_m, true, 'c6-pruebas C-F35: el mismo vidrio');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189k plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-189k-1', 'fecha', d + 11, 'plaid_monto', '60.19', 'descripcion', 'Vidrimax'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 189k quita',
+              'quitadas', jsonb_build_array('zz-f35-189k-1'), 'filas', '[]'::jsonb));
+    begin
+      perform fn_banco_duplicado((select m.id from movimientos_banco m where m.cuenta = '2100-9996' and m.posible_duplicado_de = v_m),
+                                 true, 'c6-pruebas C-F35: el mismo vidrio, corregido');
+    exception when others then v_obt := v_obt || ' (' || sqlstate || ')';
+    end;
+    v_obt := v_obt || ' | k: mismo_que_el_dicho_quitado='
+             || coalesce((select m.estado from movimientos_banco m where m.cuenta = '2100-9996' and m.posible_duplicado_de = v_m), 'no entró')
+             || ' vivos=' || (select count(*) from movimientos_banco m
+                               where m.cuenta = '2100-9996' and m.monto = -60.19 and m.estado <> 'ignorado');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (189, '(C-F35) lo que Plaid quita y vuelve a mandar con otro id: el reemplazo queda marcado del cargo del estado de cuenta aunque su gemelo quitado se hubiera dicho «es el mismo» (en otra carga o en la misma); lo que se quitó no es gemelo de nadie ni ocupa al suyo, ni se traga al del estado de cuenta; y «es el mismo» que uno quitado con la pregunta pendiente no se deja decir (MX008)',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 190. (C-F35, 14-dic, tercera ronda) DOS PIEZAS QUE NINGUNA PRUEBA SUJETABA.
+--        a. las palabras de CUATRO letras sí cuentan (la 180 d solo mira
+--           que las de 3 no): entre dos del mismo monto, el de Plaid se
+--           marca del que comparte «TACO», no del más cercano;
+--        b. el gemelo de ANTES DEL CORTE (ignorado: está en la apertura)
+--           sí se ofrece al que llega por el otro camino ya después del
+--           corte, a 3 días o menos: queda marcado y espera respuesta (si
+--           es el mismo, contaría dos veces: en la apertura y aquí); por
+--           los dos lados.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'cuatro_letras=ZZ TACO LOCO 0417 PRUEBA antes_csv=ZZ ALARMIX SVCS 0107 PRUEBA antes_plaid=zz-f35-190b-2';
+  v_k   date := fn_puente_corte();
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (190, '(C-F35) las palabras de cuatro letras cuentan; el gemelo de antes del corte se ofrece', v_esp,
+                                 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190a csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', d + 5, 'monto', '-61.09', 'descripcion', 'ZZ TACO LOCO 0417 PRUEBA'),
+                jsonb_build_object('fecha', d + 3, 'monto', '-61.09', 'descripcion', 'ZZ MASCOTIN SEGURO 803 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190a plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-190a', 'fecha', d + 3, 'plaid_monto', '61.09', 'descripcion', 'Taco Qz'))));
+    v_obt := 'cuatro_letras=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-190a');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190b csv',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', v_k - 1, 'monto', '-62.09', 'descripcion', 'ZZ ALARMIX SVCS 0107 PRUEBA'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190b plaid',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-190b-1', 'fecha', v_k + 1, 'plaid_monto', '62.09', 'descripcion', 'Casavigil'))));
+    v_obt := v_obt || ' antes_csv=' || pg_temp.c6_gemelo('2100-9996', 'zz-f35-190b-1');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190b plaid 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-f35-190b-2', 'fecha', v_k - 1, 'plaid_monto', '63.09', 'descripcion', 'Casavigil'))));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 190b csv 2',
+              'filas', jsonb_build_array(
+                jsonb_build_object('fecha', v_k + 1, 'monto', '-63.09', 'descripcion', 'ZZ ALARMIX SVCS 0108 PRUEBA'))));
+    v_obt := v_obt || ' antes_plaid=' || pg_temp.c6_gemelo('2100-9996', 'ZZ ALARMIX SVCS 0108 PRUEBA');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (190, '(C-F35) las palabras de cuatro letras cuentan al elegir el gemelo; y el de antes del corte se ofrece al que llega por el otro camino después del corte (marcado, por los dos lados)',
                                v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 

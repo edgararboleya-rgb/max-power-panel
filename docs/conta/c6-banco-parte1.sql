@@ -4071,7 +4071,9 @@ revoke execute on function public.fn_banco_cuenta_de(text, text, text, boolean) 
 --      comparte más palabras con su texto, después el libre antes que el
 --      que ya tiene un gemelo propuesto (sin contestar) de este camino, y
 --      después el más cercano; nunca el que ya tiene su gemelo seguro (un
---      id de este camino, o uno de este camino dicho «es el mismo»). Dos de
+--      id de este camino, o, si la fila es de Plaid, uno de Plaid dicho «es
+--      el mismo» que Plaid no haya quitado). Lo que se quitó, o lo quita
+--      esta misma carga, no es gemelo de nadie ni ocupa al suyo. Dos de
 --      lotes distintos del MISMO CSV (con otro texto, o con el mismo y otro
 --      día) ya no se marcan: el lote lo avisa (dos tiendas, dos personas;
 --      si fuera el mismo, se ignora con su motivo);
@@ -4145,6 +4147,7 @@ declare
   v_i       int := 0;
   v_usados  uuid[] := '{}';
   v_seguros uuid[] := '{}';
+  v_quita   uuid[] := '{}';
   v_mm      movimientos_banco;
   v_m       uuid;
   v_dup     uuid;
@@ -4183,6 +4186,15 @@ declare
   v_otros   text;
   r         record;
 begin
+  -- (C-F35, tercera ronda) LO QUE ESTA CARGA QUITA (lo que Plaid manda en
+  -- «removed», o el CORRECTACTION DELETE del banco: p_leido->'borradas') se
+  -- sabe ANTES de decidir sus filas: lo que se quita ya no es gemelo de
+  -- nadie, y lo normal es que Plaid quite un cargo y mande su reemplazo, con
+  -- otro id, en la misma carga. (Se quita al final, como siempre; aquí solo
+  -- se apunta cuáles son.)
+  select coalesce(array_agg(i.movimiento_id), '{}') into v_quita
+    from jsonb_array_elements(coalesce(p_leido->'borradas', '[]'::jsonb)) x
+    join movimientos_banco_ids i on i.cuenta = p_cuenta and i.origen = p_origen and i.id_externo = x->>'corrige';
   -- Primero se decide todo (sin escribir): el archivo es inmutable y entra
   -- de una vez con sus cuentas; después sus movimientos, todos juntos.
   for r in
@@ -4274,12 +4286,19 @@ begin
       end if;
       v_qm := null;
     end if;
-    -- 2. el mismo movimiento por el otro camino (o sin id)
+    -- 2. el mismo movimiento por el otro camino (o sin id). (C-F35, tercera
+    -- ronda) Pero no el del OTRO camino que se quitó: lo que Plaid quitó no
+    -- fue, y si el estado de cuenta trae un cargo con su misma fecha, monto
+    -- y texto, ese cargo es de verdad y entra; antes se daba por repetido
+    -- del quitado, y no entraba nunca. (El del MISMO camino sí: el mismo CSV
+    -- subido otra vez es repetido, esté como esté su fila.)
     if v_m is null and v_dup is null then
       select m.id into v_m
         from movimientos_banco m
        where m.cuenta = p_cuenta and m.fecha = r.fecha and m.monto = r.monto and m.desc_norm = r.dn
          and not (m.id = any (v_usados))
+         and (m.origen = p_origen
+              or not exists (select 1 from movimientos_banco_ids q where q.movimiento_id = m.id and q.id_externo like 'quitada:%'))
          and (r.ext is null
               or not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.origen = p_origen))
        order by m.importado_el, m.archivo_id, m.fila
@@ -4349,6 +4368,33 @@ begin
       -- que se dijo «es el mismo» que él. Y nunca lo ignorado (lo que Plaid
       -- quitó no fue: si se marcara de él, decir «es el mismo» dejaría fuera
       -- el cargo de verdad), salvo lo de antes del corte, como siempre.
+      -- (C-F35, tercera ronda) LO QUE SE QUITÓ NO CUENTA, de ningún lado.
+      -- Plaid quita un cargo («removed») y lo manda otra vez con OTRO id
+      -- (cuando pasa de pendiente a firme), casi siempre en la misma carga.
+      -- «Se quitó» es: lleva la marca «quitada:» en sus ids (lo quitó una
+      -- carga de antes: si esperaba, quedó ignorado; si ya estaba
+      -- registrado, sigue registrado hasta que Edgar lo des-casa, y lo dice
+      -- la bandeja) o lo quita esta misma carga (v_quita). Entonces:
+      --   · el gemelo DICHO por Plaid que Plaid quitó ya no es un gemelo
+      --     seguro: su reemplazo se marca del mismo cargo del estado de
+      --     cuenta (el borrador de antes lo descartaba, y el reemplazo
+      --     entraba sin marca: el cargo, dos veces);
+      --   · el gemelo propuesto o dicho que se quitó ya no ocupa al suyo
+      --     (está libre otra vez);
+      --   · y lo que se quitó no es gemelo de nadie, ni aquí ni en b): si
+      --     se marcara de él, decir «es el mismo» dejaría fuera el cargo de
+      --     verdad.
+      -- LA REGLA ENTERA (lo que esta búsqueda garantiza). Para una fila de
+      -- después del corte, con monto, que no es una repetida: si del OTRO
+      -- camino hay alguno VIVO (ni ignorado —salvo antes del corte—, ni
+      -- quitado) de su cuenta, con su monto, a 3 días o menos, la fila
+      -- entra MARCADA, salvo que CADA UNO de ellos tenga ya su gemelo seguro
+      -- y vivo de este camino: (1) un id de este camino; (2) ser la repetida
+      -- de otra fila de esta carga; o (3), solo si la fila es de Plaid, uno
+      -- de Plaid dicho «es el mismo» que él y que Plaid no ha quitado. Se
+      -- cumple porque el «where» de abajo deja pasar a todos los vivos
+      -- menos esos tres, el «order by» solo ordena, y nada después le quita
+      -- la marca a la fila.
       -- Antes, con dos cargos del mismo monto y día en el CSV (un peaje y un
       -- seguro), los dos de Plaid quedaban marcados del mismo: al decir
       -- «no es el mismo» de uno, el otro cargo quedaba dos veces.
@@ -4357,11 +4403,15 @@ begin
           from movimientos_banco m
          where m.cuenta = p_cuenta and m.monto = r.monto and m.fecha between r.fecha - 3 and r.fecha + 3
            and (m.estado <> 'ignorado' or m.fecha < v_corte) and not (m.id = any (v_seguros))
+           and not exists (select 1 from movimientos_banco_ids q where q.movimiento_id = m.id and q.id_externo like 'quitada:%')
            and case when p_origen = 'plaid' then m.origen in ('archivo', 'csv') else m.origen = 'plaid' end
            and not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.origen = p_origen)
            and (p_origen <> 'plaid'
                 or not exists (select 1 from movimientos_banco x
-                                where x.posible_duplicado_de = m.id and x.origen = 'plaid' and x.duplicado = 'es_el_mismo'))
+                                where x.posible_duplicado_de = m.id and x.origen = 'plaid' and x.duplicado = 'es_el_mismo'
+                                  and not (x.id = any (v_quita))
+                                  and not exists (select 1 from movimientos_banco_ids q
+                                                   where q.movimiento_id = x.id and q.id_externo like 'quitada:%')))
          order by (select count(*)
                      from (select w from unnest(string_to_array(m.desc_norm, ' ')) w where length(w) >= 4 and w ~ '[A-Z]'
                            intersect
@@ -4369,10 +4419,15 @@ begin
                   (m.id = any (v_usados)
                    or exists (select 1 from movimientos_banco x
                                where x.posible_duplicado_de = m.id and x.origen = p_origen
-                                 and ((x.duplicado is null and x.estado <> 'ignorado') or x.duplicado = 'es_el_mismo'))
+                                 and ((x.duplicado is null and x.estado <> 'ignorado') or x.duplicado = 'es_el_mismo')
+                                 and not (x.id = any (v_quita))
+                                 and not exists (select 1 from movimientos_banco_ids q
+                                                  where q.movimiento_id = x.id and q.id_externo like 'quitada:%'))
                    or exists (select 1 from movimientos_banco y
                                where y.id = m.posible_duplicado_de and m.duplicado is null and y.origen = p_origen
-                                 and y.estado <> 'ignorado')),
+                                 and y.estado <> 'ignorado' and not (y.id = any (v_quita))
+                                 and not exists (select 1 from movimientos_banco_ids q
+                                                  where q.movimiento_id = y.id and q.id_externo like 'quitada:%'))),
                   abs(m.fecha - r.fecha), m.importado_el, m.fila
          limit 1;
       end if;
@@ -4395,6 +4450,8 @@ begin
           from movimientos_banco m
          where m.cuenta = p_cuenta and m.monto = r.monto and m.fecha between r.fecha - 3 and r.fecha + 3
            and (m.estado <> 'ignorado' or m.fecha < v_corte) and not (m.id = any (v_usados))
+           and not (m.id = any (v_quita))
+           and not exists (select 1 from movimientos_banco_ids q where q.movimiento_id = m.id and q.id_externo like 'quitada:%')
            and ((m.fecha = r.fecha and m.desc_norm = r.dn)
                 or (not (case when p_origen = 'plaid' then m.origen in ('archivo', 'csv')
                               when p_origen in ('archivo', 'csv') then m.origen = 'plaid' else false end)
