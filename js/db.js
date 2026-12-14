@@ -1072,7 +1072,8 @@
       .catch(() => null),
     // Chat del equipo
     miUid: () => uid(),
-    leerMensajes: () => leer("mensajes?select=*&order=creado"),
+    // (P7, 14-dic) `desde`: solo los creados desde esa hora (el sondeo del chat); sin él, todos
+    leerMensajes: desde => leer(`mensajes?select=*${desde ? `&creado=gte.${encodeURIComponent(desde)}` : ""}&order=creado`),
     enviarMensaje: (texto, destinatarioId) =>
       insertar("mensajes", { texto, destinatario_id: destinatarioId || null, autor_id: uid() }),
     leerLecturas: () => leer(`chat_lecturas?select=*&usuario_id=eq.${uid()}`),

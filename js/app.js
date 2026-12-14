@@ -4007,11 +4007,22 @@ function esFalloDeRed(err) {
   }
 
   let chatCargaEnVuelo = null; // dos timers no piden lo mismo dos veces a la vez
+  // (P7, 14-dic) de quién es la lista que hay: con otra cuenta (salió y entró otra persona) se baja entera otra vez
+  let chatDe = null;
+  const CHAT_MARGEN_MS = 5 * 60000;
   function cargarChat() {
     if (!chatCargaEnVuelo) {
       chatCargaEnVuelo = (async () => {
-        const [ms, lect] = await Promise.all([DB.leerMensajes(), DB.leerLecturas()]);
-        chatMensajes = (ms || []).slice().sort((a, b) =>
+        // (P7) la primera vez, todos; después, solo los creados desde el último que se tiene, con 5 minutos de margen (uno que se
+        // guardó con la hora un poco antes que el último también entra), y se juntan por id. Antes, cada minuto, la tabla entera.
+        // La app solo añade mensajes (ni los cambia ni los borra), así que la lista queda igual que bajándola entera
+        const uid = DB.miUid(), ult = chatDe === uid && chatMensajes.length ? Date.parse(chatMensajes[chatMensajes.length - 1].creado || "") : NaN;
+        const desde = Number.isFinite(ult) ? new Date(ult - CHAT_MARGEN_MS).toISOString() : null;
+        const [ms, lect] = await Promise.all([DB.leerMensajes(desde), DB.leerLecturas()]);
+        const juntos = new Map(desde ? chatMensajes.map(m => [m.id, m]) : []);
+        for (const m of ms || []) juntos.set(m.id, m);
+        chatDe = uid;
+        chatMensajes = [...juntos.values()].sort((a, b) =>
           String(a.creado || "").localeCompare(String(b.creado || "")) || (a.id - b.id));
         chatLecturas = Object.fromEntries((lect || []).map(l => [l.conv, l.visto]));
       })().finally(() => { chatCargaEnVuelo = null; });
