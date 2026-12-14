@@ -6283,6 +6283,45 @@ async function escenaLote1(b, errs) {
     ok('…y NADA SE PINTA HASTA QUE PASA (la falla ruidosa, igual): a los 1.5 s, con todo lo demás ya llegado y el control todavía en camino, cada página sigue en «Cargando…»; cuando llega, se pinta, sin rojo',
       filas.every(f => f.aMedias.cargando === 1 && f.aMedias.pintada === 0 && f.despues > 0 && f.rojo === 0), JSON.stringify(filas.map(f => [f.pag, f.aMedias, f.despues, f.rojo])));
   }
+
+  // ---- 5. (P4) COMO MUCHO CUATRO LECTURAS A LA VEZ, Y LO QUE ESCRIBE NO ESPERA ----
+  // cada lectura de la base tarda 0.6 s; se cuentan las que van a la vez (un GET a /rest/v1/ o una función que solo lee)
+  {
+    const LEE = new Set(['fn_tablero', 'fn_banco_control', 'fn_bandeja_leer', 'fn_jornal_ia', 'fn_bandeja_prestamista_quiza', 'fn_estados_control']);
+    const esLect = req => { const p = new URL(req.url()).pathname; return p.startsWith('/rest/v1/rpc/') ? LEE.has(p.slice(13)) : p.startsWith('/rest/v1/') && req.method() === 'GET'; };
+    let lect = 0, maxLect = 0, hacer = null;
+    await q.route(/supabase\.co\/rest\/v1\//, async r => {
+      const req = r.request();
+      if (req.method() === 'OPTIONS') return r.fallback();
+      if (/\/rpc\/fn_bandeja_hacer$/.test(new URL(req.url()).pathname) && !hacer) hacer = { t: Date.now(), lect };
+      if (!esLect(req)) return r.fallback();
+      lect += 1; maxLect = Math.max(maxLect, lect);
+      await new Promise(listo => setTimeout(listo, 600));
+      lect -= 1;
+      return r.fallback();
+    });
+    // el Resumen: antes, una docena de lecturas de golpe
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.jr.solo.el = Date.now(); s.saldos = null; });
+    await q.evaluate(() => window.MXP_CONTA.ir('resumen')); await pintado(q);
+    const enResumen = maxLect;
+    // la Bandeja, y una respuesta mientras la relectura de la calma tiene la cola llena: el «Así es» sale sin esperar
+    maxLect = 0; await reinicio(); const enBandeja = maxLect;
+    B19.acumula = true; maxLect = 0;
+    await contestar('ww1');
+    await q.waitForFunction(() => window.MXP_CONTA._estado.bn.detras.corriendo, null, { timeout: 8000 });
+    await q.waitForTimeout(150);
+    const c = await fila(q, ID.od1);
+    hacer = null; const lectAntes = lect, tToque = Date.now();
+    await c.locator('[data-bn-asi]').evaluate(x => x.click());
+    await q.waitForFunction(() => !window.MXP_CONTA._estado.ocupado, null, { timeout: 8000 });
+    await pintado(q); await q.waitForTimeout(200);
+    const enRespuesta = maxLect;
+    await q.unroute(/supabase\.co\/rest\/v1\//);
+    ok('(14-dic, P4) COMO MUCHO CUATRO LECTURAS DE CONTABILIDAD A LA VEZ (cada una tarda aquí 0.6 s): al abrir el Resumen y la Bandeja, y con la relectura de detrás; las demás esperan su turno (antes, el Resumen pedía una docena de golpe) y la página sale igual',
+      enResumen === 4 && enBandeja <= 4 && enBandeja >= 3 && enRespuesta <= 4 && (await rojo()) === 0 && (await q.locator('#ct-bj-lista .ct-mov').count()) === F19.bandeja.length - 2, JSON.stringify({ enResumen, enBandeja, enRespuesta }));
+    ok('…y LO QUE ESCRIBE NO HACE COLA: con cuatro lecturas en camino (la cola llena), el «Así es» siguiente sale a la base en el momento',
+      lectAntes === 4 && !!hacer && hacer.lect === 4 && hacer.t - tToque < 300, JSON.stringify({ lectAntes, hacer: hacer && { ms: hacer.t - tToque, lect: hacer.lect } }));
+  }
   await cx.close();
   b19Reset();
 }
@@ -13386,8 +13425,8 @@ async function escenaLote1(b, errs) {
         await q.evaluate(() => window.MXP_CONTA.ir('resumen')); await q.waitForSelector('#ct-tb .ct-tb', { timeout: 15000 });
         const ms = Date.now() - t0, viajes = desde(n0).length + lecturas.length - l0;
         await quieto(q);
-        ok(`(9-dic, C-F22) Portada · con la base tardando 300 ms en cada viaje, la portada sale en menos de 1.5 s (tardó ${ms} ms con ${viajes} viajes): las dos mitades del tablero vuelan juntas y las demás lecturas (conexiones, controles de Stripe y de la IA, la ronda, la mano de obra) ya no van en fila detrás del control del banco (en fila serían más de 2.4 s)`,
-          ms < 1500 && maxTb === 2 && maxTodo >= 6 && llam16(n0).length === 2 && (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length && (await salud(q)).estado === 'sano' && (await visTxt(q.locator('#ct-tb-cob'))).startsWith(COB.texto), `${ms} ms · ${viajes} viajes · a la vez: ${maxTodo} (tablero ${maxTb})`); }
+        ok(`(9-dic, C-F22) Portada · con la base tardando 300 ms en cada viaje, la portada sale en menos de 1.5 s (tardó ${ms} ms con ${viajes} viajes): las dos mitades del tablero vuelan juntas y las demás lecturas (conexiones, controles de Stripe y de la IA, la ronda, la mano de obra) ya no van en fila detrás del control del banco (en fila serían más de 2.4 s). (14-dic, P4) A la vez van como mucho cuatro lecturas de Contabilidad, más la sesión (antes, una docena de golpe): por eso aquí 4 o 5, ya no 6 o más`,
+          ms < 1500 && maxTb === 2 && maxTodo >= 4 && maxTodo <= 5 && llam16(n0).length === 2 && (await q.locator('#ct-tb .ct-tb').count()) === ORD16.length && (await salud(q)).estado === 'sano' && (await visTxt(q.locator('#ct-tb-cob'))).startsWith(COB.texto), `${ms} ms · ${viajes} viajes · a la vez: ${maxTodo} (tablero ${maxTb})`); }
       await cx.close();
 
       // ---- C-F22 · nada se pinta antes de que el control del banco pase (como siempre), aunque lo demás ya haya llegado ----

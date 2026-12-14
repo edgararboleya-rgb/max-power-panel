@@ -142,7 +142,46 @@
 (function () {
   "use strict";
 
-  const DB = window.MXP_DB;
+  // (P4, 14-dic) COMO MUCHO CUATRO LECTURAS DE CONTABILIDAD A LA VEZ. Una página grande pedía de golpe 10-13 (el Resumen, la
+  // Bandeja) y, con la relectura de detrás encima, 30-40: la base, chica, las hacía en fila, y lo que Edgar contestaba esperaba
+  // detrás de todas. Aquí solo hacen cola las LECTURAS: DB._leer (siempre un GET) y las funciones de la lista de abajo; cualquier
+  // otra función (las que registran: fn_bandeja_hacer, _grupo, _deshacer, _solo, fn_jornal_solo… y las nuevas que aparezcan) sale
+  // directa, sin esperar. El hueco se suelta al llegar la respuesta, antes de que quien la pidió siga: una lectura que lleva a
+  // otra no se queda bloqueada. Son los mismos pedidos, con lo mismo; solo salen en otro momento. js/db.js no cambia: el resto de
+  // la app pide como siempre
+  // (fn_bandeja_validar también solo lee, pero va directa: es el primer paso de un «Así es», y lo que Edgar toca no espera)
+  const LECTURAS_RPC = new Set([
+    // STABLE (o IMMUTABLE) en docs/conta
+    "fn_bandeja_leer", "fn_bandeja_prestamista_quiza", "fn_bandeja_facturas", "fn_tablero", "fn_jornal_ia",
+    "fn_jornal_propuesta", "fn_margen_obra", "fn_verificar_cadena", "fn_cedula", "fn_cedula_control", "fn_cedula_cuentas",
+    "fn_cedula_partidas", "fn_cedula_qb", "fn_cedula_qb_periodos", "fn_cedula_resumen", "fn_emision_documento", "fn_emision_pago",
+    "fn_emision_parece_espanol", "fn_fiscal_leer", "fn_fiscal_paquete", "fn_nomina_amarre", "fn_nomina_bolsa", "fn_nomina_cargo_propuesta",
+    "fn_nomina_cargos_fuera", "fn_nomina_horas_gusto", "fn_nomina_lote_csv", "fn_nomina_pendiente", "fn_subs_1099", "fn_subs_anios",
+    "fn_subs_control", "fn_subs_fichas", "fn_subs_pagos", "fn_subs_umbral", "fn_wip_antes_propuesta", "fn_wip_control", "fn_wip_resumen",
+    // VOLATILE pero sin escribir nada (solo leen; lo VOLATILE es por su SQL dinámico y por set_config): los controles del banco y de
+    // los estados, las lecturas más largas de todas
+    "fn_banco_control", "fn_estados_control"
+  ]);
+  const DB = (db => {
+    if (!db || typeof db._rpc !== "function" || typeof db._leer !== "function") return db;
+    const TOPE = 4, cola = [];
+    let enVuelo = 0;
+    const turno = pedir => new Promise((listo, mal) => {
+      const ir = () => {
+        enVuelo += 1;
+        const soltar = () => { enVuelo -= 1; const sig = cola.shift(); if (sig) sig(); };
+        let p;
+        try { p = Promise.resolve(pedir()); } catch (e) { p = Promise.reject(e); }
+        p.then(v => { soltar(); listo(v); }, e => { soltar(); mal(e); });
+      };
+      if (enVuelo < TOPE) ir(); else cola.push(ir);
+    });
+    // (lo demás de db.js —la sesión, el código del teléfono, las funciones de borde— pasa tal cual)
+    return Object.assign(Object.create(db), {
+      _leer: ruta => turno(() => db._leer(ruta)),
+      _rpc: (fn, args) => (LECTURAS_RPC.has(fn) ? turno(() => db._rpc(fn, args)) : db._rpc(fn, args))
+    });
+  })(window.MXP_DB);
   const $ = id => document.getElementById(id);
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   const MES = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
