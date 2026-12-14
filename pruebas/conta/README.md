@@ -153,6 +153,7 @@ rehace, y el pegado termina con sus 9 filas.
   | Qué se pega | Qué arregla | Qué debe verse al final |
   |---|---|---|
   | `docs/conta/arreglos/2026-12-14-rls-una-vez.sql` | B1: 112 policies de 67 tablas (las de la app y las dos del plan de cuentas) preguntan «¿es el dueño?», «¿está activo?» o «¿quién pide?» una vez por consulta, no una vez por fila. La Bandeja (`v_contador_bandeja`) pasa de unos 220 a unos 55 ms de CPU en el banco | **6 filas «ok: …»**: la primera, «… las 112 policies (67 tablas) … ahora lo preguntan una vez por consulta: 171 llamadas envueltas …» (pegado otra vez, «ok: ya estaba …»). Si una de las 112 no es como estaba el 14-dic, para con **MX000**, dice cuál y no toca nada |
+  | `docs/conta/arreglos/2026-12-14-jornal-control-rapido.sql` | B2: el control del jornal (`v_jornal_control`) junta los patrones de la cuadrilla una vez, no una vez por cargo y persona: de 80-105 a 45-65 ms de CPU en el banco | **4 filas «ok: …»**: la segunda dice la huella nueva de la vista (b0940255…). Si la vista no es la del 14-dic, para con **MX000** y no toca nada |
 
 - **Esta entrega (la ronda 5 de c6, el c4 con la 2540 corriente y el c1 de
   90 cuentas, 9-oct). Pegada en producción el 15-oct (c1 → c4 → c6 en sus
@@ -1884,6 +1885,37 @@ del banco no servía para producción: llevaba las expresiones del banco
   de producción es el mismo: «Seq Scan on proyectos po … loops=543 Filter:
   es_dueno()»). Las tablas del arranque del banco son chicas y ahí no se
   ve (cada fila ahorra una llamada a `es_dueno()`).
+
+**B2 · `docs/conta/arreglos/2026-12-14-jornal-control-rapido.sql`.** Rehace
+`v_jornal_control` con la de la `c10-costo-obra.sql` de hoy, tal cual:
+en su cuadre 60 los patrones válidos se juntan una vez por consulta (una
+subconsulta sin correlación) en vez de llamar a `fn_jornal_patron_mal`
+por cada cargo pendiente y cada persona. La marca de c10 no sube (lo que
+hace el jornal no cambia, y nada pide esa versión): el arreglo se
+reconoce por la huella de la vista.
+- La vista que hace el árbol de antes (c10 del 9-dic) da la misma huella
+  que producción el 14-dic (`md5(pg_get_viewdef(…, true))` =
+  a35c4f58e2f8dbfa212cbd0b5a750976, 36.333 letras, security_invoker): el
+  arreglo parte de ahí. La nueva, b0940255388405e7c9119ad3e4e3bbfb: la
+  misma con el arreglo y con la c10 de hoy pegada entera. (La de
+  `perf/sql-probado/04` se escribió desde `pg_get_viewdef` y da otra
+  huella, 4b8aa73d…, con la misma consulta: por eso el arreglo lleva el
+  texto de c10 y no ese.)
+- Antes: si la huella es la nueva, «ya estaba» y no toca nada; si no es
+  la de producción, MX000 y nada tocado; sin security_invoker, MX000.
+  Después, en la misma transacción: la huella nueva, sus opciones, sus
+  permisos, su dueño y su comentario de antes, y el dueño ve exactamente
+  las mismas filas, letra por letra.
+- En el banco: pegado dos veces (la segunda «ya estaba»); la c10 de hoy
+  encima, la misma huella; la de `04` o sin security_invoker, MX000 y nada
+  tocado; con la app leyendo la vista, MX000 por 55P03 y nada tocado. El
+  patrón ambiguo (`perf/trabajo/jornal_ambiguo.sql`, «PERSONA (UNO|DOS)»):
+  las mismas filas antes y después, «casa con 2 personas». Las 20 rutas,
+  idénticas (con B1 y sin él); c10-pruebas 83/84 antes y después (la 52
+  falla igual en el banco con el c10 de antes); `c10-volumen.sh`, 49 ok y
+  ninguna falla, antes y después. CPU de la vista como el dueño: de 79 a
+  43 ms, y con la cuadrilla en uso (32 repartos) de 105 a 64 ms;
+  `fn_jornal_patron_mal` pasa de 1.548 llamadas a 8.
 
 ## 0b. La prueba final en el banco, de cero
 
