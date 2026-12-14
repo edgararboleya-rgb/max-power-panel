@@ -239,8 +239,8 @@
    y el 170 del WIP el texto de la v3 (los del banco).
    Y (14-nov, Fase 11c) EL TABLERO APRENDE LA NÓMINA: la base simulada del
    tablero (pantalla-f16.json) se saca ahora de g16a (producción con la lista
-   v305) con las capas de la 11c del árbol encima (c3, c6 en dos partes, c10,
-   c15; su huella, comparada) y una nómina de Gusto de verdad en la semilla; y
+   v305) con las capas de la 11c del árbol encima (c3, c6 en sus partes —tres
+   desde el 14-dic, C-F21—, c10, c15; su huella, comparada) y una nómina de Gusto de verdad en la semilla; y
    las de la cédula y la nómina (f12, f15) se vuelven a capturar con esas capas.
    Se comprueba la tarjeta «Nómina» (la última y la próxima con los números del
    banco, lo que se debe, los cargos por casar, las nóminas por postear, un solo
@@ -11960,9 +11960,11 @@ async function escenaF19(b, errs) {
       // semilla del árbol —la de la nómina, dentro de f16-semilla.sql—: si se capturó con el prototipo de c16 o con la semilla de la
       // nómina aparte, esta comprobación lo dice hasta que estén en el árbol y se vuelva a capturar)
       const capas16 = Object.entries(F16.capturado.capas || {});
-      ok('Tablero · la base simulada (pantalla-f16.json) se sacó del banco sobre g16a con el c16-tablero.sql, la f16-semilla.sql (con la nómina de Gusto dentro) y las capas de la 11c (c3, c6 en dos partes, c10, c15) de este árbol',
+      // (14-dic, C-F21) c6 en TODAS sus partes de hoy (las que genera partir-c6.py: desde ese día, tres), cada una con su huella
+      const partesC6 = fs.readdirSync(path.join(ROOT, 'docs/conta')).filter(f => /^c6-banco-parte\d+\.sql$/.test(f)).map(f => 'docs/conta/' + f);
+      ok('Tablero · la base simulada (pantalla-f16.json) se sacó del banco sobre g16a con el c16-tablero.sql, la f16-semilla.sql (con la nómina de Gusto dentro) y las capas de la 11c (c3, c6 en sus partes, c10, c15) de este árbol',
         F16.capturado.plantilla === 'g16a' && F16.capturado.c16 === h16('docs/conta/c16-tablero.sql') && F16.capturado.semilla === h16('pruebas/conta/f16-semilla.sql') && F16.capturado.semilla_nomina == null &&
-        capas16.length === 5 && capas16.every(([f, v]) => h16(f) === v),
+        capas16.length === 3 + partesC6.length && partesC6.every(f => (F16.capturado.capas || {})[f] !== undefined) && capas16.every(([f, v]) => fs.existsSync(path.join(ROOT, f)) && h16(f) === v),
         `capturado c16 ${F16.capturado.c16}${F16.capturado.c16_del_arbol === false ? ' (el prototipo, no el del árbol)' : ''}, semilla ${F16.capturado.semilla}${F16.capturado.semilla_nomina ? ` + la de la nómina aparte (${F16.capturado.semilla_nomina})` : ''}; hoy c16 ${h16('docs/conta/c16-tablero.sql')}, semilla ${h16('pruebas/conta/f16-semilla.sql')}${capas16.filter(([f, v]) => h16(f) !== v).map(([f]) => `; ${f} cambió`).join('')}: integra el c16 y la semilla de la nómina en el árbol y vuelve a correr node pruebas/conta/f16-capturar.js <bd nueva>`);
       // ((11c) la marca del c16 de verdad: el prototipo con el que se hizo la pantalla era la 2026111401; la primera vuelta de la fase, la
       // 2026111402; con los arreglos de su verificación, la 2026111403)

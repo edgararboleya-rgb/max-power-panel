@@ -355,7 +355,7 @@ begin
     raise exception using
       errcode = 'MX000',
       message = format('c6-pruebas NO se corrió: la c6-banco.sql pegada es anterior (marca %s; estas pruebas piden 2026120901 o '
-                       'más). Vuelve a pegar la c6-banco.sql de esta entrega (entera, o sus dos partes), o el arreglo '
+                       'más). Vuelve a pegar la c6-banco.sql de esta entrega (entera, o sus partes, en orden), o el arreglo '
                        'docs/conta/arreglos/2026-12-09-freno-banco.sql (es para la 2026120301; sobre una anterior van antes '
                        'los de 2026-11-28-saldo-texto.sql y 2026-12-03-tasa.sql).', public.fn_banco_version());
   end if;
