@@ -29,9 +29,11 @@
 -- «C-F35», abajo. La 2026121401 y la 2026121402, dos borradores del mismo
 -- día que no llegaron a producción, descartaban el gemelo que ya tenía uno
 -- propuesto (la primera) o dicho «es el mismo», o el que ya tomó otra fila
--- de la misma carga (las dos); y un primer borrador de la 2026121403 daba
+-- de la misma carga (las dos); un primer borrador de la 2026121403 daba
 -- por seguro el gemelo de Plaid dicho «es el mismo» aunque Plaid lo hubiera
--- quitado. La anterior, 2026120901, la del 9-dic, C-F28: el candado del prestamista
+-- quitado; y un segundo, al quitar Plaid un cargo, dejaba viva su
+-- corrección («modified», la misma transacción) y mandaba contestar que no
+-- era el mismo. La anterior, 2026120901, la del 9-dic, C-F28: el candado del prestamista
 -- en fn_banco_clasificar —lo que el banco dice que es de un prestamista ya
 -- no entra por aquí como un gasto sin pasar por su tarjeta de la Bandeja—,
 -- ver «C-F28», abajo. La de antes, 2026120301, la del 3-dic, C-F25: la tasa
@@ -2084,6 +2086,53 @@
 --   misma carga, y «es el mismo» que uno quitado) y la 190 (las
 --   palabras); con el borrador 2026121402, la 178, la 179, la 180 y la
 --   189; con el primer borrador de la 2026121403, la 189.
+--   · CUARTA RONDA (la misma marca: nada de esto llegó a producción). LA
+--     CORRECCIÓN DE PLAID ES LA MISMA TRANSACCIÓN. Cuando Plaid corrige la
+--     fecha o el monto de un cargo que ya entró («modified»: el mismo id),
+--     la corrección entra como otra fila, marcada «posible duplicado» de
+--     la que ya estaba, con ese id escrito y sin id propio en sus ids (la
+--     copia). Lo que cambia:
+--       - si Plaid QUITA ese id, se van las dos: la copia que espera queda
+--         ignorada con el mismo motivo (antes se quedaba viva; el freno de
+--         «es el mismo» de la tercera ronda mandaba contestar que no, y el
+--         cargo contaba dos veces sin nada que preguntar), y en esa carga
+--         ya no es gemelo de nadie. La copia ya registrada sigue
+--         registrada, y la carga dice que hay que des-casarla e ignorarla
+--         (la marca «quitada:» es una por id: la lleva el original). La
+--         copia con un id propio (otra transacción que se juntó con ella,
+--         con el banco de antes) no se va;
+--       - DOS IDS DE PLAID SON DOS TRANSACCIONES (paso 2): lo que llega de
+--         Plaid con un id ya no se junta con una fila de Plaid que lleva
+--         escrito otro id (antes el reemplazo se juntaba en silencio con la
+--         copia, aunque estuviera ignorada o su original quitado, y no
+--         entraba nunca). Entra, y si la copia sigue viva con su fecha y
+--         texto, marcado de ella;
+--       - el freno de «es el mismo» (fn_banco_duplicado) NO vale para la
+--         misma transacción de Plaid (el mismo id en los dos, y este sin id
+--         propio): para lo que se quitó con el banco de antes, «es el
+--         mismo» es la respuesta buena. Para todo lo demás sigue;
+--       - EL GEMELO DICHO QUE SE VA CON SU REEMPLAZO YA DENTRO: si Plaid
+--         manda el reemplazo (otro id) ANTES de quitar el que se dijo «es el
+--         mismo» que el del estado de cuenta, el reemplazo entra sin marca
+--         (la regla: su gemelo de Plaid estaba vivo) y, al quitarse el
+--         dicho, el cargo queda dos veces. Lo que ya entró no se vuelve a
+--         marcar: la carga que lo quita lo AVISA, con hasta cinco ejemplos
+--         (si el reemplazo llega en la misma carga o después, entra
+--         marcado).
+--     LA REGLA DE 3 a) NO CAMBIA; «quitado» ahora incluye, en la carga que
+--     lo quita, a las copias del id que se quita. LO QUE QUEDA: una fila
+--     lleva una sola marca (si cae en el gemelo equivocado y se contesta
+--     bien que no, el par de verdad ya no se pregunta); la copia ya
+--     registrada de un id que Plaid quita no lleva la marca «quitada:»
+--     (lo dice la carga, una vez); y el aviso del gemelo dicho que se va es
+--     un aviso, no una marca.
+--     Pruebas: la 191 (la copia y su original se van juntos y el reemplazo
+--     queda marcado del cargo del estado de cuenta; el monto corregido; lo
+--     que se quitó con el banco de antes; dos ids de Plaid no se juntan;
+--     la copia con id propio no se va) y la 192 (el aviso del gemelo dicho
+--     que se va, y cuándo no; la copia de Plaid dicha «es el mismo» no le
+--     quita su gemelo al estado de cuenta). Con el segundo borrador de la
+--     2026121403 fallan las dos.
 --
 -- C-F33 (14-dic-2026; marca 2026121404): QUIÉN PAGA POR UN CLIENTE. El
 -- cobro de un cliente a veces llega con el nombre de OTRA empresa (la del
@@ -6387,6 +6436,9 @@ declare
   v_cor_tx  text[] := '{}';
   v_nquit   int := 0;
   v_quit_tx text[] := '{}';
+  v_cp      movimientos_banco;
+  v_nrem    int := 0;
+  v_rem_tx  text[] := '{}';
   v_leidas  int := 0;
   v_avisos  jsonb := coalesce(p_leido->'avisos', '[]'::jsonb);
   v_iguales jsonb;
@@ -6406,9 +6458,27 @@ begin
   -- nadie, y lo normal es que Plaid quite un cargo y mande su reemplazo, con
   -- otro id, en la misma carga. (Se quita al final, como siempre; aquí solo
   -- se apunta cuáles son.)
-  select coalesce(array_agg(i.movimiento_id), '{}') into v_quita
-    from jsonb_array_elements(coalesce(p_leido->'borradas', '[]'::jsonb)) x
-    join movimientos_banco_ids i on i.cuenta = p_cuenta and i.origen = p_origen and i.id_externo = x->>'corrige';
+  -- (C-F35, cuarta ronda) Y CON ÉL, SUS COPIAS. Cuando Plaid corrige la fecha
+  -- o el monto de un cargo que ya entró («modified»: el mismo id), la
+  -- corrección entra como otra fila, marcada «posible duplicado» de la que
+  -- ya estaba, con ese mismo id escrito pero sin id propio en sus ids (paso
+  -- 1). Es la MISMA transacción de Plaid: si Plaid quita ese id, se van las
+  -- dos. Antes solo se quitaba la primera, y la copia se quedaba viva,
+  -- esperando una respuesta que ya no tenía sentido (y el freno de «es el
+  -- mismo» mandaba decir que no: el cargo contaba dos veces). La copia que
+  -- ya tiene un id propio (otra transacción de Plaid se juntó con ella, con
+  -- el banco de antes) no se va: es esa otra.
+  select coalesce(array_agg(z.id), '{}') into v_quita
+    from (select i.movimiento_id as id
+            from jsonb_array_elements(coalesce(p_leido->'borradas', '[]'::jsonb)) x
+            join movimientos_banco_ids i on i.cuenta = p_cuenta and i.origen = p_origen and i.id_externo = x->>'corrige'
+          union
+          select c.id
+            from jsonb_array_elements(coalesce(p_leido->'borradas', '[]'::jsonb)) x
+            join movimientos_banco_ids i on i.cuenta = p_cuenta and i.origen = p_origen and i.id_externo = x->>'corrige'
+            join movimientos_banco c on c.posible_duplicado_de = i.movimiento_id
+           where p_origen = 'plaid' and c.cuenta = p_cuenta and c.origen = 'plaid' and c.id_externo = x->>'corrige'
+             and not exists (select 1 from movimientos_banco_ids j where j.movimiento_id = c.id)) z;
   -- Primero se decide todo (sin escribir): el archivo es inmutable y entra
   -- de una vez con sus cuentas; después sus movimientos, todos juntos.
   for r in
@@ -6506,11 +6576,20 @@ begin
     -- y texto, ese cargo es de verdad y entra; antes se daba por repetido
     -- del quitado, y no entraba nunca. (El del MISMO camino sí: el mismo CSV
     -- subido otra vez es repetido, esté como esté su fila.)
+    -- (C-F35, cuarta ronda) Y DOS IDS DE PLAID SON DOS TRANSACCIONES: lo que
+    -- trae Plaid con un id no se junta con una fila de Plaid que lleva
+    -- escrito OTRO id (la copia «modified» de otra transacción, que no tiene
+    -- id propio en sus ids). Antes se juntaba con ella en silencio, aunque
+    -- la copia estuviera ignorada («es el mismo» que su original) o su
+    -- original ya quitado: el cargo nuevo no entraba nunca, o quedaba
+    -- colgado de una pregunta de otra transacción. Ahora entra, y si la
+    -- copia sigue viva con su misma fecha y texto, marcado de ella (3 b).
     if v_m is null and v_dup is null then
       select m.id into v_m
         from movimientos_banco m
        where m.cuenta = p_cuenta and m.fecha = r.fecha and m.monto = r.monto and m.desc_norm = r.dn
          and not (m.id = any (v_usados))
+         and not (p_origen = 'plaid' and m.origen = 'plaid' and r.ext is not null and m.id_externo is distinct from r.ext)
          and (m.origen = p_origen
               or not exists (select 1 from movimientos_banco_ids q where q.movimiento_id = m.id and q.id_externo like 'quitada:%'))
          and (r.ext is null
@@ -6584,7 +6663,8 @@ begin
       -- el cargo de verdad), salvo lo de antes del corte, como siempre.
       -- (C-F35, tercera ronda) LO QUE SE QUITÓ NO CUENTA, de ningún lado.
       -- Plaid quita un cargo («removed») y lo manda otra vez con OTRO id
-      -- (cuando pasa de pendiente a firme), casi siempre en la misma carga.
+      -- (cuando el banco lo corrige o le cambia el número; lo que Plaid trae
+      -- como pendiente no entra nunca), casi siempre en la misma carga.
       -- «Se quitó» es: lleva la marca «quitada:» en sus ids (lo quitó una
       -- carga de antes: si esperaba, quedó ignorado; si ya estaba
       -- registrado, sigue registrado hasta que Edgar lo des-casa, y lo dice
@@ -6863,6 +6943,66 @@ begin
     if cardinality(v_quit_tx) < 5 then
       v_quit_tx := v_quit_tx || v_qtx;
     end if;
+    -- (C-F35, cuarta ronda) SUS COPIAS «modified» (la misma transacción de
+    -- Plaid, con la fecha o el monto corregidos: ver arriba, v_quita) se van
+    -- con él: la que espera queda ignorada con el mismo motivo (su pregunta
+    -- ya no tiene sentido); la que ya se registró sigue registrada, y se
+    -- dice que hay que des-casarla e ignorarla (no lleva la marca
+    -- «quitada:», que es una por id).
+    if p_origen = 'plaid' and v_qm.id is not null then
+      for v_cp in
+        select c.* from movimientos_banco c
+         where c.posible_duplicado_de = v_qm.id and c.cuenta = p_cuenta and c.origen = 'plaid' and c.id_externo = v_q->>'corrige'
+           and not exists (select 1 from movimientos_banco_ids j where j.movimiento_id = c.id)
+         order by c.importado_el, c.fila
+      loop
+        if v_cp.estado = 'pendiente' then
+          v_quitar := v_quitar || jsonb_build_object('mov', v_cp.id, 'id', v_q->>'corrige', 'ignorar', true, 'copia', true);
+        end if;
+        if v_cp.estado <> 'ignorado' and cardinality(v_quit_tx) < 5 then
+          v_quit_tx := v_quit_tx
+            || case when v_cp.estado = 'pendiente'
+                    then format('y su corrección, la misma transacción con otra fecha u otro monto (%s %s), queda ignorada también',
+                                v_cp.fecha, v_cp.monto)
+                    else format('y su corrección, la misma transacción con otra fecha u otro monto (%s %s), está %s: des-cásala '
+                                '(fn_banco_descasar, con su motivo) e ignórala (fn_banco_ignorar): Plaid la quitó también',
+                                v_cp.fecha, v_cp.monto, v_cp.estado) end;
+        end if;
+      end loop;
+    end if;
+    -- (C-F35, cuarta ronda) EL GEMELO DICHO QUE SE VA, CON SU REEMPLAZO YA
+    -- DENTRO. Un cargo de Plaid se dijo «es el mismo» que el del estado de
+    -- cuenta (que es el que cuenta); Plaid manda su reemplazo, con otro id,
+    -- ANTES de quitarlo: el reemplazo entró sin marca (el del estado de
+    -- cuenta tenía su gemelo de Plaid, vivo). Al quitarse ahora el dicho, el
+    -- cargo queda dos veces (el del estado de cuenta y el reemplazo) sin
+    -- nada que preguntar: lo que ya entró no se vuelve a marcar, así que la
+    -- carga lo AVISA, con hasta cinco ejemplos. (Si el reemplazo llega en
+    -- esta misma carga o después, entra marcado: no hace falta avisar.)
+    if p_origen = 'plaid' and v_qm.id is not null and v_qm.duplicado = 'es_el_mismo' then
+      select f.* into v_cp
+        from movimientos_banco s
+        join movimientos_banco f on f.cuenta = s.cuenta and f.monto = s.monto and f.fecha between s.fecha - 3 and s.fecha + 3
+       where s.id = v_qm.posible_duplicado_de and s.origen in ('archivo', 'csv') and s.estado <> 'ignorado'
+         and not exists (select 1 from movimientos_banco_ids q where q.movimiento_id = s.id and q.id_externo like 'quitada:%')
+         and f.origen = 'plaid' and f.estado <> 'ignorado' and f.posible_duplicado_de is null and not (f.id = any (v_quita))
+         and not exists (select 1 from movimientos_banco_ids q where q.movimiento_id = f.id and q.id_externo like 'quitada:%')
+         and not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = f.id and i.origen in ('archivo', 'csv'))
+         and not exists (select 1 from movimientos_banco x
+                          where x.posible_duplicado_de = f.id and x.origen in ('archivo', 'csv')
+                            and ((x.duplicado is null and x.estado <> 'ignorado') or x.duplicado = 'es_el_mismo'))
+       order by abs(f.fecha - v_qm.fecha), f.importado_el, f.fila
+       limit 1;
+      if v_cp.id is not null then
+        v_nrem := v_nrem + 1;
+        if cardinality(v_rem_tx) < 5 then
+          v_rem_tx := v_rem_tx || format('%s %s «%s» (dijiste que el que se quita, del %s, era el mismo que el del estado de cuenta del %s)',
+                                         v_cp.fecha, v_cp.monto, coalesce(v_cp.descripcion, ''), v_qm.fecha,
+                                         (select s.fecha from movimientos_banco s where s.id = v_qm.posible_duplicado_de));
+        end if;
+      end if;
+      v_cp := null;
+    end if;
     v_qm := null;
   end loop;
   if v_nquit > 0 then
@@ -6870,6 +7010,14 @@ begin
                                             case when p_origen = 'plaid' then 'Plaid («removed»)'
                                                  else 'El banco (CORRECTACTION DELETE)' end,
                                             v_nquit, array_to_string(v_quit_tx, '; '), case when v_nquit > 5 then '; …' else '' end));
+  end if;
+  if v_nrem > 0 then
+    v_avisos := v_avisos || to_jsonb(format('Plaid quita %s cargo(s) que habías dicho que eran el mismo que uno del estado de cuenta del banco, '
+                                            'y ya había mandado antes otro del mismo monto, a 3 días o menos, que entró sin marca (%s%s). Si '
+                                            'ese es su reemplazo (el mismo cargo con otro número), ahora cuenta dos veces: el del estado de '
+                                            'cuenta y él. Ignóralo y escribe por qué (si ya está registrado, des-cásalo antes). Si es otro '
+                                            'cargo de verdad, no hagas nada.', v_nrem, array_to_string(v_rem_tx, '; '),
+                                            case when v_nrem > 5 then '; …' else '' end));
   end if;
   -- (Ronda 4) EL SALDO QUE NO DICE LO MISMO que otro archivo vivo de esa
   -- cuenta al mismo día: para conciliar vale el del estado de cuenta del
@@ -6937,9 +7085,13 @@ begin
 
   -- (lo que se quita, como se decidió arriba)
   for v_q in select x from jsonb_array_elements(v_quitar) x loop
-    insert into movimientos_banco_ids (cuenta, origen, id_externo, movimiento_id, archivo_id)
-    values (p_cuenta, p_origen, 'quitada:' || (v_q->>'id'), (v_q->>'mov')::uuid, v_arch)
-    on conflict do nothing;
+    -- (la marca «quitada:<id>» es una por id: la lleva el que tiene ese id
+    -- en sus ids; su copia «modified» solo queda ignorada, con el motivo)
+    if not coalesce((v_q->>'copia')::boolean, false) then
+      insert into movimientos_banco_ids (cuenta, origen, id_externo, movimiento_id, archivo_id)
+      values (p_cuenta, p_origen, 'quitada:' || (v_q->>'id'), (v_q->>'mov')::uuid, v_arch)
+      on conflict do nothing;
+    end if;
     if (v_q->>'ignorar')::boolean then
       perform fn_banco_marca('movimiento:' || (v_q->>'mov'));
       update movimientos_banco
@@ -15111,7 +15263,19 @@ begin
       exit when v_o.duplicado is distinct from 'es_el_mismo' or v_o.posible_duplicado_de is null;
       select * into v_o from movimientos_banco where id = v_o.posible_duplicado_de;
     end loop;
-    if exists (select 1 from movimientos_banco_ids q where q.movimiento_id = v_o.id and q.id_externo like 'quitada:%') then
+    -- (C-F35, cuarta ronda) SALVO QUE ESTE SEA LA MISMA TRANSACCIÓN DE
+    -- PLAID que aquel: su corrección («modified»: el mismo id de Plaid
+    -- escrito en los dos, y este sin id propio en sus ids). Lo que Plaid
+    -- quitó es esa transacción entera, así que «es el mismo» es la
+    -- respuesta buena (este queda ignorado, como aquel). El freno mandaba
+    -- decir que no, y la copia de un cargo que ya no existe se quedaba
+    -- viva: el cargo, dos veces. (La importación de hoy ya ignora la copia
+    -- al quitar su id; esto es para lo que se quitó con el banco de antes.
+    -- Solo Plaid: su id es uno por transacción; el FITID de un banco puede
+    -- repetirse en otro movimiento, y ahí el freno sigue.)
+    if exists (select 1 from movimientos_banco_ids q where q.movimiento_id = v_o.id and q.id_externo like 'quitada:%')
+       and not (m.origen = 'plaid' and v_o.origen = 'plaid' and m.id_externo is not null and m.id_externo = v_o.id_externo
+                and not exists (select 1 from movimientos_banco_ids j where j.movimiento_id = m.id)) then
       raise exception using errcode = 'MX008',
         message = format('El otro movimiento (el del %s por %s) ya no cuenta: %s. Si este fuera «el mismo», el cargo se quedaría fuera '
                          'de la contabilidad. Este es el que vale: di que NO es el mismo.', v_o.fecha, v_o.monto,

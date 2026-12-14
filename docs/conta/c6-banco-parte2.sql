@@ -5989,7 +5989,19 @@ begin
       exit when v_o.duplicado is distinct from 'es_el_mismo' or v_o.posible_duplicado_de is null;
       select * into v_o from movimientos_banco where id = v_o.posible_duplicado_de;
     end loop;
-    if exists (select 1 from movimientos_banco_ids q where q.movimiento_id = v_o.id and q.id_externo like 'quitada:%') then
+    -- (C-F35, cuarta ronda) SALVO QUE ESTE SEA LA MISMA TRANSACCIÓN DE
+    -- PLAID que aquel: su corrección («modified»: el mismo id de Plaid
+    -- escrito en los dos, y este sin id propio en sus ids). Lo que Plaid
+    -- quitó es esa transacción entera, así que «es el mismo» es la
+    -- respuesta buena (este queda ignorado, como aquel). El freno mandaba
+    -- decir que no, y la copia de un cargo que ya no existe se quedaba
+    -- viva: el cargo, dos veces. (La importación de hoy ya ignora la copia
+    -- al quitar su id; esto es para lo que se quitó con el banco de antes.
+    -- Solo Plaid: su id es uno por transacción; el FITID de un banco puede
+    -- repetirse en otro movimiento, y ahí el freno sigue.)
+    if exists (select 1 from movimientos_banco_ids q where q.movimiento_id = v_o.id and q.id_externo like 'quitada:%')
+       and not (m.origen = 'plaid' and v_o.origen = 'plaid' and m.id_externo is not null and m.id_externo = v_o.id_externo
+                and not exists (select 1 from movimientos_banco_ids j where j.movimiento_id = m.id)) then
       raise exception using errcode = 'MX008',
         message = format('El otro movimiento (el del %s por %s) ya no cuenta: %s. Si este fuera «el mismo», el cargo se quedaría fuera '
                          'de la contabilidad. Este es el que vale: di que NO es el mismo.', v_o.fecha, v_o.monto,

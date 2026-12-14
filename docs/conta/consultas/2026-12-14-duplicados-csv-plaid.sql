@@ -51,6 +51,8 @@
 --     la Bandeja («¿es el mismo?»).
 --   · resuelto: dijiste que es el mismo: uno quedó ignorado. Bien.
 --   · uno está ignorado: cuenta una vez. Bien (mira el motivo si extraña).
+--     También el que quedó marcado y se ignoró sin contestar (a mano, o
+--     porque Plaid lo quitó): ya no espera respuesta.
 --   · dijiste que NO es el mismo: los dos cuentan, a sabiendas. Revisa solo
 --     si el texto dice que sí lo es.
 --   · antes del corte: uno es del 30-sep o antes (entró ignorado: está en
@@ -107,7 +109,11 @@ pares as (
                            case when b.posible_duplicado_de = a.id then b.duplicado end)
                when 'es_el_mismo' then 'resuelto: dijiste que es el mismo'
                when 'no_es_el_mismo' then 'dijiste que NO es el mismo'
-               else 'marcado, espera tu respuesta' end
+               -- (el marcado que ya no espera: se ignoró sin contestar —a mano, o porque Plaid lo quitó—)
+               else case when (a.posible_duplicado_de = b.id and a.estado = 'ignorado')
+                           or (b.posible_duplicado_de = a.id and b.estado = 'ignorado')
+                         then 'uno está ignorado: cuenta una vez'
+                         else 'marcado, espera tu respuesta' end end
            -- (el ignorado que ya tiene su gemelo, o los dos con el suyo: es otro par, no este)
            when (a.estado = 'ignorado' and a.ligado) or (b.estado = 'ignorado' and b.ligado) or (a.ligado and b.ligado) then 'otro par'
            -- (uno de antes del corte, ignorado por eso, y el otro de después, vivo y suelto: puede contar dos veces)
