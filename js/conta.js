@@ -5081,17 +5081,29 @@
     const lleva = !!s && !!ob && ((s.accion === "gasto" && !!s.obra) || s.accion === "contratista");
     const elegida = lleva && ob.value ? ((S.proyectos || []).find(p => p.id === ob.value) || {}).nombre || "" : "", delDia = lleva && !ob.value && !ob.required;
     const tj = (S.bn.datos && S.bn.datos.tarjetas) || {}, por = new Map();
-    let quedan = 0;
+    // (14-dic, C-F29) además de los que se quedan porque ese día la cuadrilla no estuvo en una sola obra, los que se quedan porque la
+    // base no les propone la obra de ese día (obra_no: se repite cada mes por el mismo monto, es algo tuyo…), cada uno con su porqué;
+    // y los que la base todavía está mirando (pensando: hasta la lectura siguiente no se sabe si la llevan)
+    let quedan = 0, sinDia = 0, mirando = 0;
     card.querySelectorAll("[data-bn-gm-obra]").forEach(el => {
-      const od = (tj[el.dataset.bnGmObra] || {}).obra_dia || "";
-      if (delDia) { if (od) por.set(od, (por.get(od) || 0) + 1); else quedan += 1; }
-      const txt = elegida ? `a ${elegida}` : delDia ? (od ? `a ${od} (donde estuvo la cuadrilla ese día)` : "se queda: ese día la cuadrilla no estuvo en una sola obra") : "";
+      const t = tj[el.dataset.bnGmObra] || {}, od = t.obra_dia || "", no = t.obra_no || "";
+      let txt = "";
+      if (elegida) txt = `a ${elegida}`;
+      else if (delDia) {
+        if (t.pensando) { mirando += 1; txt = "todavía lo estoy mirando"; }
+        else if (od) { por.set(od, (por.get(od) || 0) + 1); txt = `a ${od} (donde estuvo la cuadrilla ese día)`; }
+        else if (no) { sinDia += 1; txt = `se queda: no te propongo la obra de ese día (${no})`; }
+        else { quedan += 1; txt = "se queda: ese día la cuadrilla no estuvo en una sola obra"; }
+      }
       el.textContent = txt; el.hidden = !txt;
     });
     const res = card.querySelector("[data-bn-g-obras]");
     if (res) {
-      const partes = [...por.entries()].map(([o, k]) => `${k} a ${o}`);
-      res.textContent = delDia ? `Con «la del día»: ${partes.join(", ")}${quedan ? `${partes.length ? "; " : ""}${quedan === 1 ? "1 se queda" : `${quedan} se quedan`} (ese día la cuadrilla no estuvo en una sola obra) y te ${quedan === 1 ? "lo" : "los"} pregunto después` : ""}. Cada uno está en la lista de arriba.` : "";
+      const partes = [...por.entries()].map(([o, k]) => `${k} a ${o}`), resto = [];
+      if (quedan) resto.push(`${quedan === 1 ? "1 se queda" : `${quedan} se quedan`} (ese día la cuadrilla no estuvo en una sola obra) y te ${quedan === 1 ? "lo" : "los"} pregunto después`);
+      if (sinDia) resto.push(`${sinDia === 1 ? "1 se queda" : `${sinDia} se quedan`} porque no te propongo la obra de ese día (en la lista dice por qué)`);
+      if (mirando) resto.push(mirando === 1 ? "1 todavía lo estoy mirando" : `${mirando} todavía los estoy mirando`);
+      res.textContent = delDia ? `Con «la del día»: ${partes.join(", ")}${resto.length ? `${partes.length ? "; " : ""}${resto.join("; ")}` : ""}. Cada uno está en la lista de arriba.` : "";
       res.hidden = !delDia;
     }
     // (con la obra de cada uno a la vista, la lista se abre: es lo que hay que mirar antes de confirmar)
@@ -5106,8 +5118,9 @@
     env.innerHTML = bnGruposHTML(S.bandeja); wireBnGrupos(S.bandeja);
   }
   // lo que ya viene dicho para los campos de un grupo (el subcontratista que recomiendan sus tarjetas; si a todos les falta la obra)
-  // (14-dic, C-F29: y si a alguno la base no le propone la obra de ese día —falta_obra del grupo, con recomendación o sin ella—, no
-  // se ofrece «la del día de cada uno»: se elige la obra para todos, o se contestan uno por uno)
+  // (14-dic, C-F29: y si «la del día de cada uno» no le pondría la obra a ninguno porque a alguno la base no se la propone —falta_obra
+  // del grupo, con recomendación o sin ella—, no se ofrece: se elige la obra para todos, o se contestan uno por uno. Si a otros sí se
+  // la pondría, se sigue ofreciendo, y la lista dice cuál se queda y por qué)
   const bnPreGrupo = g => (g.rec ? { ...(g.rec.datos || {}), falta_obra: g.rec.falta_obra === true || g.falta_obra === true }
     : g.falta_obra === true ? { falta_obra: true } : null);
   // «ASÍ ES PARA LOS N»: una respuesta para todos los que se ven (la base pasa cada uno por sus guardas; el que algo frena se queda

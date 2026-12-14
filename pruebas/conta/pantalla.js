@@ -3416,13 +3416,30 @@ const NO_FN = fn => ({ status: 404, error: { code: 'PGRST202', message: `Could n
 const b19Falta = que => ({ status: 400, error: { code: 'F19', message: `pantalla-f19.json no trae esa llamada (${que}): vuelve a capturar con f19-capturar.js o corrige la comprobación`, details: null, hint: null } });
 // (revisión del 9-dic) `B19.rastro`: lo que la rutina dejó escrito de lo que marcó (bandeja_config.solo_ultimo → cobradas), si la prueba lo pide
 // (14-dic, C-F29) `estado.c17SinDia`: el grupo de Home Depot como lo da la base cuando a alguna de sus compras NO se le propone la obra
-// de ese día (fn_bandeja_obra_dia_no: se repite cada mes por el mismo monto, es algo tuyo…): falta_obra en el GRUPO y su texto sin la
-// cuadrilla (lo que la base dice así lo comprueba c17-pruebas, la 94). 'rec': con su recomendación (que no trae su propio falta_obra);
-// 'sin_rec': sin recomendación (Edgar elige la categoría)
-const B19_SIN_DIA = 'Son «Material». A estos no te propongo la obra de ese día: se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción. Elige la obra para todos, o contéstalos uno por uno.';
-const b19SinDia = l => ({ ...l, grupos: (l.grupos || []).map(g => g.clave !== 'C:HOME DEPOT' ? g
-  : estado.c17SinDia === 'sin_rec' ? (({ rec, ...x }) => ({ ...x, falta_obra: true }))(g)
-  : { ...g, falta_obra: true, rec: (({ falta_obra, ...r }) => ({ ...r, texto: B19_SIN_DIA }))(g.rec || {}) }) });
+// de ese día (fn_bandeja_obra_dia_no: se repite cada mes por el mismo monto, es algo tuyo…). Lo que la base contesta así lo comprueba
+// c17-pruebas (la 94 y la 96); aquí, lo que da en cada caso (revisión del 14-dic, igual que la base):
+//   'todos': a las dos compras del grupo con obra del día no se les propone, y las otras dos no la tienen: nadie la llevaría. Su
+//            tarjeta sin obra_dia y con obra_no; el grupo y su recomendación con falta_obra, y el texto de la base para ese caso;
+//   'sin_rec': lo mismo, sin recomendación (Edgar elige la categoría): falta_obra del grupo;
+//   'uno': solo a una de las dos no se le propone: el grupo SIGUE con «la del día de cada uno» (sin falta_obra) y su texto lo dice;
+//   'mirando': la base todavía está pensando una de las dos (pensando; el grupo, pendiente y sin recomendación)
+const B19_RAZON = 'se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción';
+const B19_SIN_DIA = {
+  todos: 'Son «Material». A estos les falta la obra: a 2 no te propongo la de ese día (en la lista dice por qué), y en los demás ese día la cuadrilla no estuvo en una sola obra. Elige la obra para todos, o contéstalos uno por uno.',
+  uno: 'Son «Material». Cada uno va a la obra donde estuvo la cuadrilla ese día (el que no tenga una sola, se queda para que digas la obra), o a la que tú digas para todos. A uno no te propongo la obra de ese día: con «la del día» se queda para que digas la suya, y en la lista dice por qué.' };
+const b19SinDia = l => {
+  const m = estado.c17SinDia, g0 = (l.grupos || []).find(g => g.clave === 'C:HOME DEPOT');
+  if (!g0) return l;
+  const tj = { ...(l.tarjetas || {}) }, conDia = (g0.movimientos || []).filter(id => tj[id] && tj[id].obra_dia);
+  for (const id of (m === 'uno' || m === 'mirando' ? conDia.slice(0, 1) : conDia)) {
+    tj[id] = m === 'mirando' ? { ...tj[id], pensando: true } : (({ obra_dia, ...t }) => ({ ...t, obra_no: B19_RAZON }))(tj[id]);
+  }
+  return { ...l, tarjetas: tj, grupos: l.grupos.map(g => g.clave !== 'C:HOME DEPOT' ? g
+    : m === 'sin_rec' ? (({ rec, ...x }) => ({ ...x, falta_obra: true }))(g)
+    : m === 'mirando' ? (({ rec, ...x }) => ({ ...x, pendiente: true }))(g)
+    : m === 'uno' ? { ...g, rec: { ...(g.rec || {}), texto: B19_SIN_DIA.uno } }
+    : { ...g, falta_obra: true, rec: { ...(g.rec || {}), falta_obra: true, texto: B19_SIN_DIA.todos } }) };
+};
 const b19Leer = () => { const l0 = { ...F19.leer, ...(B19.despues ? B19.despues.leer : {}) };
   const l = B19.rastro ? { ...l0, config: { ...l0.config, solo_ultimo: { ...(l0.config.solo_ultimo || {}), cobradas: B19.rastro } } } : l0;
   return estado.c17SinDia ? b19SinDia(l) : l; };
@@ -4986,19 +5003,51 @@ async function escenaF19(b, errs) {
     ok('(segunda vuelta) Un error de las REGLAS de la base (MX008: la propuesta ya no está pendiente) se dice con sus palabras («Esa propuesta ya no está pendiente: vuelve a abrir la Bandeja.»), sin «no se guardó» ni un error técnico; y nada se registró',
       (await c.locator('[data-bn-caja="dim"] .ct-bn-res').textContent()).trim() === D.contratista.aprobar_tarde.message && (await esta(q, 'zp1')) === 1, await c.locator('[data-bn-caja="dim"] .ct-bn-res').textContent());
 
-    // (14-dic, C-F29) EL GRUPO SIN «LA DEL DÍA DE CADA UNO»: cuando la base dice que a alguna de sus compras no se le propone la obra de
-    // ese día (falta_obra del grupo), la obra se pide para todos, con su recomendación y sin ella (la categoría la elige Edgar)
-    for (const modo of ['rec', 'sin_rec']) {
+    // (14-dic, C-F29) EL GRUPO SIN «LA DEL DÍA DE CADA UNO»: cuando la base dice que «la del día» no le pondría la obra a ninguna de sus
+    // compras porque a alguna no se le propone (falta_obra), la obra se pide para todos, con su recomendación y sin ella (la categoría la
+    // elige Edgar)
+    for (const modo of ['todos', 'sin_rec']) {
       await reinicio(q, () => { estado.c17SinDia = modo; });
       const gs = q.locator('[data-bn-grupo="C:HOME DEPOT"]');
       await gs.locator('summary').first().click(); await q.waitForTimeout(150);
       if (modo === 'sin_rec') { await gs.locator('[data-bn-g-cat]').selectOption('costo/material'); await q.waitForTimeout(150); }
       const txt = await plano(q, '[data-bn-grupo="C:HOME DEPOT"]');
-      ok(`(14-dic, C-F29) EL GRUPO SIN «LA DEL DÍA DE CADA UNO» (${modo === 'rec' ? 'con su recomendación' : 'sin recomendación, eligiendo «Material»'}): la base dice que a alguna de sus compras no se le propone la obra de ese día (falta_obra del grupo); la obra se pide para todos («Elige la obra…», obligatoria), sin la nota de «la del día» y sin hablar de la cuadrilla`,
+      ok(`(14-dic, C-F29) EL GRUPO SIN «LA DEL DÍA DE CADA UNO» (${modo === 'todos' ? 'con su recomendación' : 'sin recomendación, eligiendo «Material»'}): la base dice que «la del día» no le pondría la obra a ninguna de sus compras porque a alguna no se le propone la de ese día (falta_obra); la obra se pide para todos («Elige la obra…», obligatoria), sin la nota de «la del día»`,
         (await gs.locator('[data-bn-g-cat]').inputValue()) === 'costo/material' && (await gs.locator('[name="bn_obra"][required]').count()) === 1
         && /Elige la obra…/.test(await gs.locator('[name="bn_obra"] option').first().textContent()) && !/La del día de cada uno/.test(await gs.locator('[name="bn_obra"]').innerHTML())
-        && (await gs.locator('.ct-bn-obra-dia').count()) === 0 && !/estuvo la cuadrilla|la cuadrilla no estuvo/.test(txt) && (modo === 'sin_rec' || txt.includes('A estos no te propongo la obra de ese día')),
+        && (await gs.locator('.ct-bn-obra-dia').count()) === 0 && (await gs.locator('[data-bn-gm-obra]:not([hidden])').count()) === 0
+        && (modo === 'sin_rec' || txt.includes('A estos les falta la obra: a 2 no te propongo la de ese día')),
         txt.slice(0, 400));
+    }
+    // (14-dic, C-F29, revisión) …pero SI A OTRAS SÍ SE LES PONE, EL GRUPO SIGUE CON «LA DEL DÍA DE CADA UNO» (con la primera versión, una
+    // sola compra a la que no se le proponía la obra de ese día se la quitaba a todo el grupo): la lista dice cuál se queda y por qué
+    await reinicio(q, () => { estado.c17SinDia = 'uno'; });
+    {
+      const gs = q.locator('[data-bn-grupo="C:HOME DEPOT"]');
+      await gs.locator('summary').first().click(); await q.waitForTimeout(150);
+      const obras = (await gs.locator('[data-bn-gm-obra]').allTextContents()).map(x => x.trim()), res = await plano(q, '[data-bn-grupo="C:HOME DEPOT"] [data-bn-g-obras]');
+      ok('(14-dic, C-F29, revisión) SI A UNA SOLA COMPRA NO SE LE PROPONE LA OBRA DE ESE DÍA, EL GRUPO SIGUE CON «LA DEL DÍA DE CADA UNO»: la obra no es obligatoria, el texto dice que una se queda, y la lista dice de cada una a qué obra va, cuál se queda porque ese día la cuadrilla no estuvo en una sola obra y cuál porque no se le propone la de ese día (con su porqué)',
+        (await gs.locator('[name="bn_obra"][required]').count()) === 0 && /La del día de cada uno/.test(await gs.locator('[name="bn_obra"]').innerHTML())
+        && (await gs.locator('.ct-bn-obra-dia').count()) === 1 && (await gs.locator('[data-bn-g-t]').textContent()).trim() === B19_SIN_DIA.uno
+        && obras.filter(x => x === 'a ZZ Casa Roble (donde estuvo la cuadrilla ese día)').length === 1
+        && obras.filter(x => x === `se queda: no te propongo la obra de ese día (${B19_RAZON})`).length === 1
+        && obras.filter(x => x === 'se queda: ese día la cuadrilla no estuvo en una sola obra').length === 2
+        && res === 'Con «la del día»: 1 a ZZ Casa Roble; 2 se quedan (ese día la cuadrilla no estuvo en una sola obra) y te los pregunto después; 1 se queda porque no te propongo la obra de ese día (en la lista dice por qué). Cada uno está en la lista de arriba.',
+        `${obras.join(' | ')} · ${res}`);
+    }
+    // (14-dic, C-F29, revisión) …Y LA COMPRA QUE LA BASE TODAVÍA ESTÁ MIRANDO no dice a qué obra va (antes enseñaba la del día hasta la
+    // lectura siguiente, aunque al decidir el grupo la base pudiera dejarla)
+    await reinicio(q, () => { estado.c17SinDia = 'mirando'; });
+    {
+      const gs = q.locator('[data-bn-grupo="C:HOME DEPOT"]');
+      await gs.locator('summary').first().click(); await q.waitForTimeout(150);
+      await gs.locator('[data-bn-g-cat]').selectOption('costo/material'); await q.waitForTimeout(150);
+      const obras = (await gs.locator('[data-bn-gm-obra]').allTextContents()).map(x => x.trim()), res = await plano(q, '[data-bn-grupo="C:HOME DEPOT"] [data-bn-g-obras]');
+      ok('(14-dic, C-F29, revisión) LA COMPRA QUE LA BASE TODAVÍA ESTÁ MIRANDO, en un grupo con «la del día de cada uno»: «todavía lo estoy mirando», sin decir a qué obra va, y la línea lo cuenta aparte',
+        (await gs.locator('[data-bn-g-pendiente]').count()) === 1 && obras.filter(x => x === 'todavía lo estoy mirando').length === 1
+        && obras.filter(x => x === 'a ZZ Casa Roble (donde estuvo la cuadrilla ese día)').length === 1
+        && res === 'Con «la del día»: 1 a ZZ Casa Roble; 2 se quedan (ese día la cuadrilla no estuvo en una sola obra) y te los pregunto después; 1 todavía lo estoy mirando. Cada uno está en la lista de arriba.',
+        `${obras.join(' | ')} · ${res}`);
     }
 
     // -- DECIDIR POR GRUPO: un lote del banco y un comercio --

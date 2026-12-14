@@ -49,6 +49,16 @@
 --   cada uno» y decidirlo sin obra no la pone (la 94). Y lo mismo con la obra
 --   de la VISITA que vio c6 en el calendario (la 95). Con el c17 de antes
 --   fallan la 1, la 94 y la 95.
+--   (Revisión del mismo día, 98 pruebas: de la 96 a la 98, con la misma
+--   marca.) UN GRUPO SIGUE CON «LA DEL DÍA DE CADA UNO» aunque a una de sus
+--   compras no se le proponga (la 96: con la primera versión, una sola
+--   bastaba para quitársela a todo el grupo de una tienda de material);
+--   «SE REPITE CADA MES» es el mismo monto al centavo, cada mes (la 97: los
+--   montos parecidos, el Zelle de cada semana y el mismo precio a mitad de
+--   mes ya no cuentan); y lo que Edgar recordó y lo contestado en la
+--   Bandeja cuentan por sí solos, sin nada en el libro (la 98). Con la c17
+--   de la primera versión fallan la 96, la 97 y la 98; quitando lo que dijo
+--   Edgar, o lo contestado en la Bandeja, falla la 98.
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -337,6 +347,21 @@
 --    obra ninguno entra;
 -- 95 la obra de la VISITA del calendario (la que propone c6), igual: la
 --    tienda la lleva; el seguro, no.
+-- (14-dic, C-F29, revisión)
+-- 96 UN GRUPO SIGUE CON «LA DEL DÍA DE CADA UNO» AUNQUE A UNA DE SUS
+--    COMPRAS NO SE LE PROPONGA: la tienda con una compra que se repite cada
+--    mes; el texto dice que una se queda, su tarjeta dice por qué y las
+--    demás traen su obra; decidido así, las del día entran con su obra y
+--    esa se queda, pide su obra y dice por qué; y lo que dice el grupo en
+--    cada caso;
+-- 97 «SE REPITE CADA MES» ES EL MISMO MONTO AL CENTAVO, CADA MES: los
+--    montos parecidos, el Zelle de cada semana a un subcontratista y el
+--    mismo precio también a mitad de mes llevan la obra de ese día;
+-- 98 LO QUE ME DIJISTE Y LO QUE YA CONTESTASTE EN LA BANDEJA CUENTAN POR SÍ
+--    SOLOS, sin nada en el libro: «Material» manda sobre un nombre que suena
+--    a peaje; «es mío» no lleva la obra (ni al «Dímelo», ni en la lista del
+--    grupo, ni decidiendo el grupo como «Material»); y lo contestado en la
+--    Bandeja cuenta aunque el libro no lo enseñe entre sus últimos cargos.
 -- =====================================================================
 -- (14-dic-2026, C-F39) NADA A LA PANTALLA HASTA EL FINAL. El SQL Editor de
 -- Supabase deja de esperar a los 3 minutos y cierra la conexión; si después
@@ -6466,7 +6491,264 @@ begin
   insert into _pruebas values (95, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 95).
+-- 96. UN GRUPO SIGUE CON «LA DEL DÍA DE CADA UNO» AUNQUE A UNA DE SUS COMPRAS NO SE LE PROPONGA (C-F29, revisión del 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text; e text;
+  c_g  constant text := 'C:BDIECISIETE ELECTRICAL SUPPLY';
+  c_h  constant date := date '2099-06-06';
+  v_d  date;
+  mR1 uuid; mR2 uuid; mH uuid; mP1 uuid; mP2 uuid; mP3 uuid;
+  rH jsonb; r1 jsonb; r2 jsonb; r3 jsonb; l jsonb; gr jsonb; r jsonb; t jsonb;
+  v_nom text := 'UN GRUPO SIGUE CON «LA DEL DÍA DE CADA UNO» AUNQUE A UNA DE SUS COMPRAS NO SE LE PROPONGA (C-F29, revisión). Con la primera versión, bastaba con que a UNA compra de una tienda de material no se le propusiera la obra de ese día (aquí, una que se repite cada mes por el mismo monto) para que el grupo entero dejara de ofrecer «la del día de cada uno» y su texto diera, para todas, una razón que era de una sola. Ahora: el grupo la sigue ofreciendo, su texto dice que una se queda, la tarjeta de esa dice por qué (obra_no) y las demás traen su obra; decidido con «la del día», las compras del día entran con su obra y esa se queda, pide su obra y dice por qué. Y lo que dice el grupo en cada caso (a todos les falta, a todos no se les propone, a unos sí y a otros no)';
+begin
+  -- (un día de este mes sin horas de verdad, para que las compras del día se puedan registrar con la obra de la prueba)
+  select max(g::date) into v_d
+    from generate_series(date_trunc('month', pg_temp.b17_d())::date, pg_temp.b17_d(), interval '1 day') g
+   where not exists (select 1 from horas h where h.fecha = g::date and coalesce(h.horas, 0) > 0);
+  v_esp := 'la compra que se repite cada mes: sin obra, y dice por qué | las otras tres: con la obra de ese día | '
+           'su grupo: sigue con «la del día de cada uno», dice que una se queda y su tarjeta dice por qué | '
+           || case when v_d is null then 'decidido con «la del día»: omitido (este mes no hay un día sin horas de la cuadrilla)'
+                   else 'decidido con «la del día»: entran las tres con su obra; la otra se queda, pide su obra y dice por qué' end
+           || ' | lo que dice el grupo: a todos les falta, a todos no se les propone, a unos sí y a otros no';
+  if pg_temp.b17_omitir(96, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    -- la cuadrilla, en UNA sola obra el día de la compra que se repite y el de las otras tres
+    perform pg_temp.b17_hora(-1700961, c_h, 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1700962, coalesce(v_d, date '2099-06-13'), 'b17-prueba-a', 6);
+    -- lo de cada mes en la tienda (el mismo monto, al centavo, el día 6 de tres meses seguidos) y tres compras de un día
+    mR1 := pg_temp.b17_mov('B17-96R1', -89.96, 'BDIECISIETE ELECTRICAL SUPPLY 9601', null, null, date '2099-04-06');
+    mR2 := pg_temp.b17_mov('B17-96R2', -89.96, 'BDIECISIETE ELECTRICAL SUPPLY 9602', null, null, date '2099-05-06');
+    mH := pg_temp.b17_mov('B17-96H', -89.96, 'BDIECISIETE ELECTRICAL SUPPLY 9603', null, null, c_h);
+    mP1 := pg_temp.b17_mov('B17-96P1', -133.96, 'BDIECISIETE ELECTRICAL SUPPLY 9611', null, null, coalesce(v_d, date '2099-06-13'));
+    mP2 := pg_temp.b17_mov('B17-96P2', -47.96, 'BDIECISIETE ELECTRICAL SUPPLY 9612', null, null, coalesce(v_d, date '2099-06-13'));
+    mP3 := pg_temp.b17_mov('B17-96P3', -212.96, 'BDIECISIETE ELECTRICAL SUPPLY 9613', null, null, coalesce(v_d, date '2099-06-13'));
+    rH := pg_temp.b17_rec(mH); r1 := pg_temp.b17_rec(mP1); r2 := pg_temp.b17_rec(mP2); r3 := pg_temp.b17_rec(mP3);
+    a := pg_temp.b17_94(rH, 'se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción');
+    b := case when r1->'datos'->>'proyecto_id' = 'b17-prueba-a' and r2->'datos'->>'proyecto_id' = 'b17-prueba-a'
+                   and r3->'datos'->>'proyecto_id' = 'b17-prueba-a' and not (r1 ? 'obra_no') and not (r2 ? 'obra_no') and not (r3 ? 'obra_no')
+              then 'con la obra de ese día'
+              else 'NO: ' || left(coalesce(r1::text, 'nulo') || ' / ' || coalesce(r2::text, 'nulo') || ' / ' || coalesce(r3::text, 'nulo'), 600) end;
+    -- EL GRUPO (los seis): la recomendación sigue con «la del día de cada uno» y dice que una se queda; sin falta_obra (ni en la
+    -- recomendación ni en el grupo); la tarjeta de la que se repite, sin su obra del día y con el porqué; las de las tres, con la suya;
+    -- las de los dos meses de antes (un día sin la cuadrilla), sin nada
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-96') || '{"ms": 4000}');
+    select x into gr from jsonb_array_elements(l->'grupos') x where x->>'clave' = c_g;
+    t := l->'tarjetas';
+    c := case when (gr->>'n')::int = 6 and gr->'rec'->>'accion' = 'gasto' and gr->'rec'->'datos'->>'cuenta' = '5100'
+                   and gr->'rec'->>'texto' = 'Son «Material». Cada uno va a la obra donde estuvo la cuadrilla ese día (el que no tenga una sola, '
+                                             'se queda para que digas la obra), o a la que tú digas para todos. A uno no te propongo la obra de '
+                                             'ese día: con «la del día» se queda para que digas la suya, y en la lista dice por qué.'
+                   and not (gr->'rec' ? 'falta_obra') and not (gr ? 'falta_obra')
+                   and not (t->(mH::text) ? 'obra_dia')
+                   and t->(mH::text)->>'obra_no' = 'se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción'
+                   and t->(mP1::text)->>'obra_dia' = 'B17 PRUEBA Obra A' and t->(mP2::text)->>'obra_dia' = 'B17 PRUEBA Obra A'
+                   and t->(mP3::text)->>'obra_dia' = 'B17 PRUEBA Obra A' and not (t->(mP1::text) ? 'obra_no')
+                   and not (t->(mR1::text) ? 'obra_dia') and not (t->(mR1::text) ? 'obra_no')
+                   and not (t->(mR2::text) ? 'obra_dia') and not (t->(mR2::text) ? 'obra_no')
+              then 'sigue con «la del día de cada uno», dice que una se queda y su tarjeta dice por qué'
+              else 'NO: ' || left(coalesce(gr::text, 'sin grupo') || ' / ' || coalesce((t->(mH::text))::text, 'nulo'), 900) end;
+    -- DECIDIDO con «la del día de cada uno» (Material, sin obra para todos): las tres del día entran con su obra; la que se repite
+    -- se queda, pide su obra y dice por qué; las de los meses de antes se quedan (ese día la cuadrilla no estuvo)
+    if v_d is null then
+      d := 'omitido (este mes no hay un día sin horas de la cuadrilla)';
+    else
+      r := pg_temp.b17_grupo_todo(c_g, 'gasto', '{"cuenta": "5100"}',
+             jsonb_build_object('recordar', false, 'movimientos', jsonb_build_array(mR1, mR2, mH, mP1, mP2, mP3)));
+      d := case when coalesce((r->>'hechos')::int, -1) = 3 and jsonb_array_length(coalesce(r->'quedan', '[]'::jsonb)) = 3
+                     and (select count(*) from movimientos_banco mb
+                           where mb.id in (mP1, mP2, mP3) and mb.estado = 'casado'
+                             and exists (select 1 from asiento_lineas al where al.asiento_id = mb.asiento_id and al.cuenta = '5100'
+                                                                           and al.proyecto_id = 'b17-prueba-a')) = 3
+                     and (select count(*) from movimientos_banco mb where mb.id in (mR1, mR2, mH) and mb.estado = 'pendiente') = 3
+                     and not exists (select 1 from jsonb_array_elements(r->'quedan') q where not coalesce((q->>'pide_obra')::boolean, false))
+                     and (select q->>'por_que' from jsonb_array_elements(r->'quedan') q where q->>'movimiento_id' = mH::text)
+                         = 'No te propongo la obra de ese día: se repite cada mes por el mismo monto, como una cuota, un seguro o una suscripción. '
+                           'Dime su obra en su tarjeta.'
+                     and (select q->>'por_que' from jsonb_array_elements(r->'quedan') q where q->>'movimiento_id' = mR1::text) !~* 'te propongo'
+                then 'entran las tres con su obra; la otra se queda, pide su obra y dice por qué'
+                else 'NO: ' || left(r::text, 900) || pg_temp.b17_vueltas('el grupo', r) end;
+    end if;
+    -- LO QUE DICE EL GRUPO, en cada caso
+    perform pg_temp.b17_ser('dueno');
+    e := case when fn_bandeja_grupo_rec('gasto|5100', 'nombre', true, null)->>'texto'
+                   = 'Son «Material». A estos les falta la obra: ese día la cuadrilla no estuvo en una sola. Elige la obra para todos, o contéstalos uno por uno.'
+                   and fn_bandeja_grupo_rec('gasto|5100', 'nombre', true, '{"n": 3, "de": 3, "por": "es algo tuyo"}')->>'texto'
+                       = 'Son «Material». A estos no te propongo la obra de ese día: es algo tuyo. Elige la obra para todos, o contéstalos uno por uno.'
+                   and fn_bandeja_grupo_rec('gasto|5100', 'nombre', true, '{"n": 3, "de": 3}')->>'texto'
+                       = 'Son «Material». A estos no te propongo la obra de ese día (en la lista dice por qué de cada uno). Elige la obra para '
+                         'todos, o contéstalos uno por uno.'
+                   and fn_bandeja_grupo_rec('gasto|5100', 'nombre', true, '{"n": 1, "de": 4, "por": "es algo tuyo"}')->>'texto'
+                       = 'Son «Material». A estos les falta la obra: a uno no te propongo la de ese día (en la lista dice por qué), y en los '
+                         'demás ese día la cuadrilla no estuvo en una sola obra. Elige la obra para todos, o contéstalos uno por uno.'
+                   and fn_bandeja_grupo_rec('gasto|5100', 'nombre', false, '{"n": 2, "de": 9}')->>'texto'
+                       = 'Son «Material». Cada uno va a la obra donde estuvo la cuadrilla ese día (el que no tenga una sola, se queda para que '
+                         'digas la obra), o a la que tú digas para todos. A 2 no te propongo la obra de ese día: con «la del día» se quedan para '
+                         'que digas la suya, y en la lista dice por qué.'
+                   and coalesce((fn_bandeja_grupo_rec('gasto|5100', 'nombre', true, '{"n": 1, "de": 4}')->>'falta_obra')::boolean, false)
+                   and not coalesce((fn_bandeja_grupo_rec('gasto|5100', 'nombre', false, '{"n": 2, "de": 9}')->>'falta_obra')::boolean, false)
+                   and fn_bandeja_grupo_rec('gasto|6100', 'nombre', false, '{"n": 2, "de": 9}')->>'texto' not like '%obra%'
+              then 'a todos les falta, a todos no se les propone, a unos sí y a otros no'
+              else 'NO: ' || left(coalesce(fn_bandeja_grupo_rec('gasto|5100', 'nombre', false, '{"n": 2, "de": 9}')::text, 'nulo'), 400) end;
+    perform pg_temp.b17_ser('editor');
+    v_obt := format('la compra que se repite cada mes: %s | las otras tres: %s | su grupo: %s | decidido con «la del día»: %s | lo que dice el grupo: %s',
+                    a, b, c, d, e);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (96, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 97. «SE REPITE CADA MES» ES EL MISMO MONTO AL CENTAVO, CADA MES (C-F29, revisión del 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text;
+  mA uuid; mB uuid; mC uuid; r jsonb; i int;
+  v_nom text := '«SE REPITE CADA MES» ES EL MISMO MONTO, AL CENTAVO, CADA MES (C-F29, revisión). Con la primera versión bastaba un monto parecido (a un 1 %) a unos treinta días, cinco arriba o abajo: compras de material de una tienda salían como «cada mes» (69.00 contra 68.99, 69.05 y 69.08), y un pago de cada semana por lo mismo —el Zelle de 800.00 a un subcontratista— caía dentro de esos treinta días. Ahora: un monto parecido no es el mismo; lo que se paga cada semana, o se compra a menudo por el mismo precio, no es «cada mes»; y esas compras llevan la obra de ese día';
+begin
+  v_esp := 'montos parecidos cada mes en una tienda: con la obra de ese día | el Zelle de cada semana a un subcontratista: con la obra de ese día | '
+           'el mismo precio cada mes y otra vez a mitad de mes: con la obra de ese día';
+  if pg_temp.b17_omitir(97, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_hora(-1700971, date '2099-07-07', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1700972, date '2099-09-07', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1700973, date '2099-06-08', 'b17-prueba-a', 6);
+    -- MONTOS PARECIDOS, a un mes, dos y tres, en una tienda de material
+    perform pg_temp.b17_mov('B17-97A1', -68.99, 'BDIECISIETE CED 9701', null, null, date '2099-04-07');
+    perform pg_temp.b17_mov('B17-97A2', -69.05, 'BDIECISIETE CED 9702', null, null, date '2099-05-07');
+    perform pg_temp.b17_mov('B17-97A3', -69.08, 'BDIECISIETE CED 9703', null, null, date '2099-06-07');
+    mA := pg_temp.b17_mov('B17-97A', -69.00, 'BDIECISIETE CED 9704', null, null, date '2099-07-07');
+    r := pg_temp.b17_rec(mA);
+    a := case when r->>'accion' = 'gasto' and r->'datos'->>'cuenta' = '5100' and r->'datos'->>'proyecto_id' = 'b17-prueba-a' and not (r ? 'obra_no')
+              then 'con la obra de ese día' else 'NO: ' || left(coalesce(r::text, 'nulo'), 500) end;
+    -- EL ZELLE DE CADA SEMANA, por lo mismo, a un subcontratista que Edgar ya dijo que lo es (cinco semanas antes, cada lunes)
+    for i in 1 .. 5 loop
+      perform pg_temp.b17_mov('B17-97B' || i, -800.00, 'ZELLE PAYMENT TO ZZ BDIECISIETE SUBCO 970' || i, null, null, date '2099-07-27' + 7 * i);
+    end loop;
+    mB := pg_temp.b17_mov('B17-97B', -800.00, 'ZELLE PAYMENT TO ZZ BDIECISIETE SUBCO 9709', null, null, date '2099-09-07');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_recordar((select mb.id from movimientos_banco mb where mb.id_externo = 'B17-97B1'), 'contratista', '{}', false, 'tarjeta');
+    perform pg_temp.b17_ser('editor');
+    r := pg_temp.b17_rec(mB);
+    b := case when r->>'accion' = 'contratista' and r->'datos'->>'proyecto_id' = 'b17-prueba-a' and not (r ? 'obra_no')
+              then 'con la obra de ese día' else 'NO: ' || left(coalesce(r::text, 'nulo'), 500) end;
+    -- EL MISMO PRECIO cada mes, y otra vez a mitad de mes: se compra a menudo, no es una cuota
+    perform pg_temp.b17_mov('B17-97C1', -59.97, 'BDIECISIETE PLATT 9701', null, null, date '2099-04-08');
+    perform pg_temp.b17_mov('B17-97C2', -59.97, 'BDIECISIETE PLATT 9702', null, null, date '2099-05-08');
+    perform pg_temp.b17_mov('B17-97C3', -59.97, 'BDIECISIETE PLATT 9703', null, null, date '2099-05-20');
+    mC := pg_temp.b17_mov('B17-97C', -59.97, 'BDIECISIETE PLATT 9704', null, null, date '2099-06-08');
+    r := pg_temp.b17_rec(mC);
+    c := case when r->>'accion' = 'gasto' and r->'datos'->>'cuenta' = '5100' and r->'datos'->>'proyecto_id' = 'b17-prueba-a' and not (r ? 'obra_no')
+              then 'con la obra de ese día' else 'NO: ' || left(coalesce(r::text, 'nulo'), 500) end;
+    v_obt := format('montos parecidos cada mes en una tienda: %s | el Zelle de cada semana a un subcontratista: %s | '
+                    'el mismo precio cada mes y otra vez a mitad de mes: %s', a, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (97, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 98. LO QUE ME DIJISTE, Y LO QUE YA CONTESTASTE EN LA BANDEJA, CUENTAN POR SÍ SOLOS (C-F29, revisión del 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text; e text;
+  c_cas constant text := 'C:BDIECISIETE CASITA';
+  v_t0  date := pg_temp.b17_d() - 1;
+  mA uuid; n0 uuid; nA uuid; nB uuid; t0 uuid; tA uuid; r jsonb; k jsonb; l jsonb; gr jsonb; i int;
+  v_nom text := 'LO QUE ME DIJISTE, Y LO QUE YA CONTESTASTE EN LA BANDEJA, CUENTAN POR SÍ SOLOS (C-F29, revisión). La 94 no podía distinguirlos: lo que ya estaba en el libro decía lo mismo. Aquí, sin nada en el libro: (1) lo que Edgar recordó de una contraparte manda sobre su nombre: «Material» en un comercio cuyo nombre suena a peaje lleva la obra de ese día; «es mío» no la lleva, ni al «Dímelo», ni en la lista del grupo (sin su obra del día y diciendo por qué; el grupo no ofrece «la del día de cada uno» porque no la pondría en ninguno), ni decidiendo el grupo como «Material»; (2) lo contestado en la Bandeja como algo tuyo cuenta aunque entre los últimos cargos del libro con esa palabra no esté';
+begin
+  v_esp := 'lo que me dijiste, «Material»: con la obra de ese día | lo que me dijiste, «es mío»: sin la obra de ese día, ni al «Dímelo» | '
+           'su grupo: sin la obra del día en la lista, dice por qué y no ofrece «la del día de cada uno» | '
+           'el grupo decidido como «Material»: ninguno entra, piden su obra y dicen por qué | '
+           || case when pg_temp.b17_abierto(v_t0) then 'lo contestado en la Bandeja, sin el libro a la vista: sin obra, y dice por qué'
+                   else 'lo contestado en la Bandeja: omitido (el día de antes está en un mes cerrado)' end;
+  if pg_temp.b17_omitir(98, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_hora(-1700981, date '2099-10-05', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1700982, date '2099-10-12', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1700983, date '2099-10-19', 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1700984, date '2099-10-26', 'b17-prueba-a', 6);
+    -- (1) LO QUE EDGAR RECORDÓ, sin nada registrado: «Material» en un comercio cuyo nombre suena a peaje (la gasolina y los peajes no
+    -- llevan obra)…
+    perform pg_temp.b17_mov('B17-98A0', -38.98, 'BDIECISIETE TOLLGATE LUMBER 9800', null, null, date '2099-10-04');
+    mA := pg_temp.b17_mov('B17-98A', -138.98, 'BDIECISIETE TOLLGATE LUMBER 9801', null, null, date '2099-10-05');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_recordar((select mb.id from movimientos_banco mb where mb.id_externo = 'B17-98A0'), 'gasto', '{"cuenta": "5100"}', false, 'tarjeta');
+    perform pg_temp.b17_ser('editor');
+    r := pg_temp.b17_rec(mA);
+    a := case when r->>'accion' = 'gasto' and r->'datos'->>'cuenta' = '5100' and r->'datos'->>'proyecto_id' = 'b17-prueba-a'
+                   and r->>'fuente' = 'memoria' and not (r ? 'obra_no')
+              then 'con la obra de ese día' else 'NO: ' || left(coalesce(r::text, 'nulo'), 500) end;
+    -- … y «es mío» de otra (dicho en una tarjeta que sigue esperando)
+    n0 := pg_temp.b17_mov('B17-98N0', -41.98, 'BDIECISIETE CASITA 9800', null, null, date '2099-10-11');
+    nA := pg_temp.b17_mov('B17-98NA', -61.98, 'BDIECISIETE CASITA 9801', null, null, date '2099-10-12');
+    nB := pg_temp.b17_mov('B17-98NB', -71.98, 'BDIECISIETE CASITA 9802', null, null, date '2099-10-19');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_recordar(n0, 'personal', '{}', false, 'tarjeta');
+    perform pg_temp.b17_ser('editor');
+    k := fn_bandeja_dimelo_contexto(nA, pg_temp.b17('dueno')::uuid, 'es material de la obra');
+    b := case when not (k->'movimiento' ? 'obra_del_dia') then 'sin la obra de ese día, ni al «Dímelo»'
+              else 'NO: ' || left((k->'movimiento')::text, 400) end;
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-98N') || '{"ms": 4000}');
+    select x into gr from jsonb_array_elements(l->'grupos') x where x->>'clave' = c_cas;
+    c := case when (gr->>'n')::int = 3 and gr->'rec'->>'accion' = 'personal' and coalesce((gr->>'falta_obra')::boolean, false)
+                   and not (l->'tarjetas'->(nA::text) ? 'obra_dia') and not (l->'tarjetas'->(nB::text) ? 'obra_dia')
+                   and l->'tarjetas'->(nA::text)->>'obra_no' = 'me dijiste que lo de «BDIECISIETE CASITA» es tuyo'
+                   and l->'tarjetas'->(nB::text)->>'obra_no' = 'me dijiste que lo de «BDIECISIETE CASITA» es tuyo'
+                   and not (l->'tarjetas'->(n0::text) ? 'obra_no')
+              then 'sin la obra del día en la lista, dice por qué y no ofrece «la del día de cada uno»'
+              else 'NO: ' || left(coalesce(gr::text, 'sin grupo') || ' / ' || coalesce((l->'tarjetas'->(nA::text))::text, 'nulo'), 700) end;
+    r := pg_temp.b17_grupo_todo(c_cas, 'gasto', '{"cuenta": "5100"}', jsonb_build_object('recordar', false, 'movimientos', jsonb_build_array(n0, nA, nB)));
+    d := case when coalesce((r->>'hechos')::int, -1) = 0 and jsonb_array_length(coalesce(r->'quedan', '[]'::jsonb)) = 3
+                   and not exists (select 1 from jsonb_array_elements(r->'quedan') q where not coalesce((q->>'pide_obra')::boolean, false))
+                   and (select count(*) from jsonb_array_elements(r->'quedan') q
+                         where q->>'movimiento_id' in (nA::text, nB::text)
+                           and q->>'por_que' = 'No te propongo la obra de ese día: me dijiste que lo de «BDIECISIETE CASITA» es tuyo. Dime su obra en su tarjeta.') = 2
+              then 'ninguno entra, piden su obra y dicen por qué'
+              else 'NO: ' || left(r::text, 700) || pg_temp.b17_vueltas('el grupo', r) end;
+    -- (2) LO CONTESTADO EN LA BANDEJA como algo tuyo, sin que el libro lo enseñe: después, doce cargos de otro comercio con la misma
+    -- palabra (los últimos del libro con ella, que es lo que mira esta parte del libro)
+    if not pg_temp.b17_abierto(v_t0) then
+      e := 'omitido (el día de antes está en un mes cerrado)';
+    else
+      t0 := pg_temp.b17_mov('B17-98T0', -55.98, 'BDIECISIETE TIENDITA 9800', null, null, v_t0);
+      perform pg_temp.b17_hacer(t0, 'personal', '{}');
+      for i in 1 .. 12 loop
+        perform pg_temp.b17_hacer(pg_temp.b17_mov('B17-98L' || i, -(20 + i * 1.03)::numeric(14,2), 'BDIECISIETE LIMPIEZA 98' || lpad(i::text, 2, '0'),
+                                                  null, null, pg_temp.b17_d()),
+                                  'gasto', '{"cuenta": "6100"}');
+      end loop;
+      tA := pg_temp.b17_mov('B17-98TA', -95.98, 'BDIECISIETE TIENDITA 9801', null, null, date '2099-10-26');
+      insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+      values (tA, 'edgar', '{"lineas": [{"cuenta": "5100"}], "motivo": "c17-pruebas", "confianza": 0.9}', 'pendiente');
+      e := case when exists (select 1 from bandeja_memoria bm where bm.clave = 'C:BDIECISIETE TIENDITA')
+                then 'NO: quedó recordado' || coalesce((select ' (' || bm.texto || ')' from bandeja_memoria bm where bm.clave = 'C:BDIECISIETE TIENDITA'), '')
+                when (select mb.estado from movimientos_banco mb where mb.id = t0) <> 'casado'
+                then 'NO: lo de antes no se registró'
+                else pg_temp.b17_94(pg_temp.b17_rec(tA), 'lo que ya se registró de «BDIECISIETE TIENDITA» no iba a una obra') end;
+      e := case when e = 'sin obra, y dice por qué' then 'sin el libro a la vista: sin obra, y dice por qué' else e end;
+    end if;
+    v_obt := format('lo que me dijiste, «Material»: %s | lo que me dijiste, «es mío»: %s | su grupo: %s | el grupo decidido como «Material»: %s | '
+                    'lo contestado en la Bandeja%s', a, b, c, d, case when e like 'omitido%' then ': ' || e else ', ' || e end);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (98, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 98).
 do $$
 declare
   v_obt text;
