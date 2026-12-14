@@ -6378,6 +6378,33 @@ async function escenaLote1(b, errs) {
       parteVa && despues === antes, JSON.stringify({ parteVa, antes, despues }));
   }
 
+  // ---- 8. (P4, revisión) UN PEDIDO COLGADO NO SE QUEDA CON SU HUECO ----
+  // las cuatro primeras lecturas del Resumen no contestan en 5 s (el teléfono cambió de red y el fetch ni llega ni falla); el hueco se
+  // suelta a los `sueltaMs` (aquí 0.8 s; en la app 20 s) y las demás lecturas salen sin esperar a que contesten. La página se pinta igual
+  {
+    const LEE = new Set(['fn_tablero', 'fn_banco_control', 'fn_bandeja_leer', 'fn_jornal_ia', 'fn_bandeja_prestamista_quiza', 'fn_estados_control']);
+    const esLect = req => { const p = new URL(req.url()).pathname; return p.startsWith('/rest/v1/rpc/') ? LEE.has(p.slice(13)) : p.startsWith('/rest/v1/') && req.method() === 'GET'; };
+    const salen = []; let colgar = 0, colgadas = 0;
+    await q.route(/supabase\.co\/rest\/v1\//, async r => {
+      const req = r.request();
+      if (req.method() === 'OPTIONS' || !esLect(req)) return r.fallback();
+      salen.push(Date.now());
+      if (colgar > 0) { colgar -= 1; colgadas += 1; await new Promise(listo => setTimeout(listo, 5000)); colgadas -= 1; }
+      return r.fallback();
+    });
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.jr.solo.el = Date.now(); s.saldos = null; if (s.colaLect) s.colaLect.sueltaMs = 800; });
+    salen.length = 0; colgar = 4;
+    const t0 = Date.now(), va = q.evaluate(() => window.MXP_CONTA.ir('resumen'));
+    await q.waitForTimeout(2000);
+    const aLos2 = salen.filter(t => t - t0 < 2000).length;
+    await va; await pintado(q);
+    const ms = Date.now() - t0;
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado; if (s.colaLect) s.colaLect.sueltaMs = 20000; });
+    await quitarRutas(() => colgadas);
+    ok('(14-dic, P4, revisión) CUATRO LECTURAS COLGADAS NO DEJAN LA COLA PARADA: a los 0.8 s sus huecos se sueltan y las demás lecturas del Resumen salen (antes de soltarlos, nada más salía hasta que una contestara); cuando las colgadas contestan, la portada se pinta igual, sin rojo',
+      aLos2 > 4 && (await q.locator('#conta-raiz .ct-cargando').count()) === 0 && (await q.locator('#conta-raiz :is(#ct-tb, .ct-fichas)').count()) > 0 && (await rojo()) === 0,
+      JSON.stringify({ aLos2, total: salen.length, ms }));
+  }
   await cx.close();
   b19Reset();
 }

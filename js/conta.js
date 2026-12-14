@@ -162,19 +162,27 @@
     // los estados, las lecturas más largas de todas
     "fn_banco_control", "fn_estados_control"
   ]);
+  // (revisión) el tope y cuánto espera un hueco a su pedido antes de soltarlo (S.colaLect: las pruebas lo acortan)
+  const COLA_LECT = { tope: 4, sueltaMs: 20000 };
   const DB = (db => {
     if (!db || typeof db._rpc !== "function" || typeof db._leer !== "function") return db;
-    const TOPE = 4, cola = [];
+    const cola = [];
     let enVuelo = 0;
     const turno = pedir => new Promise((listo, mal) => {
       const ir = () => {
         enVuelo += 1;
-        const soltar = () => { enVuelo -= 1; const sig = cola.shift(); if (sig) sig(); };
+        // (revisión) UN PEDIDO COLGADO NO SE QUEDA CON SU HUECO. El fetch de js/db.js no lleva tiempo límite: si el teléfono cambia de
+        // red puede no contestar ni fallar, y cuatro así dejaban todas las lecturas de Contabilidad en cola hasta recargar (antes solo
+        // se colgaba su página). A los sueltaMs (por encima de la p95 de las rutas más lentas) el hueco se suelta y la cola sigue; el
+        // pedido sigue en camino y, si contesta, le llega igual a quien lo pidió
+        let suelto = false, reloj = null;
+        const soltar = () => { if (suelto) return; suelto = true; clearTimeout(reloj); enVuelo -= 1; const sig = cola.shift(); if (sig) sig(); };
+        reloj = setTimeout(soltar, COLA_LECT.sueltaMs);
         let p;
         try { p = Promise.resolve(pedir()); } catch (e) { p = Promise.reject(e); }
         p.then(v => { soltar(); listo(v); }, e => { soltar(); mal(e); });
       };
-      if (enVuelo < TOPE) ir(); else cola.push(ir);
+      if (enVuelo < COLA_LECT.tope) ir(); else cola.push(ir);
     });
     // (lo demás de db.js —la sesión, el código del teléfono, las funciones de borde— pasa tal cual)
     return Object.assign(Object.create(db), {
@@ -200,6 +208,8 @@
   const S = {
     pagina: "resumen",
     hooks: { titulo() {}, avisar() {}, pagina() {}, volver() {} },
+    // (P4) cuántas lecturas a la vez y cuándo se suelta el hueco de una colgada
+    colaLect: COLA_LECT,
     saldos: null, cuentas: null, proyectos: null, bandeja: null,
     conc: null, concCuenta: null, movCuenta: null, movEstado: "", filtroCuenta: null,
     importe: null, impAbierto: false, ocupado: false,
