@@ -6252,6 +6252,37 @@ async function escenaLote1(b, errs) {
     abierta.lista === 1 && abierta.olaB === 1 && abierta.control === 1 && (await q.locator('#ct-bj-lista .ct-mov').count()) === F19.bandeja.length && (await q.locator('.ct-cargando').count()) === 0 && (await rojo()) === 0, JSON.stringify(abierta));
   lento = 0;
   await q.unroute(/\/rest\/v1\/v_banco_bandeja\?/);
+
+  // ---- 4. (P2) EL CONTROL DEL BANCO SALE A LA VEZ QUE LA PRIMERA LECTURA DE LA PÁGINA, Y NADA SE PINTA HASTA QUE PASA ----
+  // la primera lectura de cada página tarda 0.8 s y el control 2 s: el control tiene que salir antes de que esa lectura llegue, y a
+  // los 1.5 s (con todo lo demás ya llegado) la página sigue en «Cargando…»
+  {
+    const salidas = [];
+    const anotar = req => { const u = new URL(req.url()); if (/supabase\.co/.test(req.url()) && req.method() !== 'OPTIONS') salidas.push({ t: Date.now(), p: u.pathname }); };
+    q.on('request', anotar);
+    const lenta = { v: null };
+    await q.route(/\/rest\/v1\/(v_banco_bandeja|v_banco_saldos|v_banco_movimientos)\?/, async r => { if (lenta.v && new URL(r.request().url()).pathname.endsWith(lenta.v)) await new Promise(listo => setTimeout(listo, 800)); return r.fallback(); });
+    await q.route(/\/rest\/v1\/rpc\/fn_banco_control$/, async r => { await new Promise(listo => setTimeout(listo, 2000)); return r.fallback(); });
+    const filas = [];
+    for (const [pag, vista, pinta] of [['bandeja', 'v_banco_bandeja', '#ct-bj-lista'], ['resumen', 'v_banco_saldos', '#ct-tb, .ct-fichas'], ['bancos', 'v_banco_saldos', '.ct-cuenta'], ['movimientos', 'v_banco_movimientos', '#ct-mov-cuenta'], ['conexiones', 'v_banco_saldos', '#ct-mfa']]) {
+      lenta.v = vista; salidas.length = 0;
+      // (la rutina de la cuadrilla y la de la Bandeja, como recién corridas: lo que se mide es la página)
+      await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.jr.solo.el = Date.now(); s.bn.solo.el = Date.now(); s.saldos = null; });
+      const t0 = Date.now();
+      const va = q.evaluate(k => window.MXP_CONTA.ir(k), pag);
+      await q.waitForTimeout(1500);
+      const aMedias = { cargando: await q.locator('#conta-raiz .ct-cargando').count(), pintada: await q.locator(`#conta-raiz :is(${pinta})`).count() };
+      await va; await pintado(q); await q.waitForTimeout(150);
+      const tV = (salidas.find(x => x.p.endsWith('/' + vista)) || {}).t, tC = (salidas.find(x => x.p.endsWith('/fn_banco_control')) || {}).t;
+      filas.push({ pag, ctlAntes: tV != null && tC != null && tC < tV + 800, dif: tV != null && tC != null ? tC - tV : null, aMedias, despues: await q.locator(`#conta-raiz :is(${pinta})`).count(), rojo: await rojo(), ms: Date.now() - t0 });
+    }
+    q.off('request', anotar);
+    await q.unroute(/\/rest\/v1\/(v_banco_bandeja|v_banco_saldos|v_banco_movimientos)\?/); await q.unroute(/\/rest\/v1\/rpc\/fn_banco_control$/);
+    ok('(14-dic, P2) EL CONTROL DEL BANCO SALE A LA VEZ QUE LA PRIMERA LECTURA (antes iba detrás de todo, en su propia ola) en la Bandeja, el Resumen, Bancos, Movimientos y Conexiones: aquí sale antes de que llegue esa lectura',
+      filas.every(f => f.ctlAntes), JSON.stringify(filas.map(f => [f.pag, f.dif])));
+    ok('…y NADA SE PINTA HASTA QUE PASA (la falla ruidosa, igual): a los 1.5 s, con todo lo demás ya llegado y el control todavía en camino, cada página sigue en «Cargando…»; cuando llega, se pinta, sin rojo',
+      filas.every(f => f.aMedias.cargando === 1 && f.aMedias.pintada === 0 && f.despues > 0 && f.rojo === 0), JSON.stringify(filas.map(f => [f.pag, f.aMedias, f.despues, f.rojo])));
+  }
   await cx.close();
   b19Reset();
 }
