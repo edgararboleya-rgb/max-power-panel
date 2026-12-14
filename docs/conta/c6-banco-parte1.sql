@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 3 (marca 2026121402).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 3 (marca 2026121403).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -218,7 +218,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026121402::bigint $$;
+as $$ select 2026121403::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -3946,6 +3946,7 @@ declare
   v_dec     jsonb[] := '{}';
   v_i       int := 0;
   v_usados  uuid[] := '{}';
+  v_seguros uuid[] := '{}';
   v_mm      movimientos_banco;
   v_m       uuid;
   v_dup     uuid;
@@ -3965,6 +3966,8 @@ declare
   v_rdup_tx text[] := '{}';
   v_par     int := 0;
   v_par_tx  text[] := '{}';
+  v_vcor    int := 0;
+  v_vcor_tx text[] := '{}';
   v_ncor    int := 0;
   v_cor_tx  text[] := '{}';
   v_nquit   int := 0;
@@ -4109,6 +4112,7 @@ begin
     if v_m is not null then
       v_rep := v_rep + 1;
       v_usados := v_usados || v_m;
+      v_seguros := v_seguros || v_m;
       v_i := v_i + 1;
       v_dec[v_i] := jsonb_strip_nulls(jsonb_build_object('accion', 'repetida', 'mov', v_m, 'id', r.ext,
                                                           'sin_id', case when v_reusa then true end));
@@ -4122,16 +4126,31 @@ begin
       -- no lo escriben igual). Siempre se marca de uno, si lo hay. Entre
       -- varios así, primero el que comparte más palabras con su texto (de 4
       -- letras o más, con alguna letra); después el LIBRE antes que el que
-      -- ya tiene un gemelo PROPUESTO de este camino (uno de este camino
-      -- marcado «posible duplicado» de él, o él marcado de uno de este
-      -- camino, vivos y sin contestar); y después el más cercano.
-      -- Lo PROPUESTO no se descarta: puede ser el equivocado (un cargo de
-      -- Plaid que no es el suyo llegó antes), y si se descartara, el gemelo
-      -- de verdad entraría sin marca y, al decir «no es el mismo» del otro,
-      -- el cargo quedaría dos veces sin nada que preguntar. Lo que sí se
-      -- descarta es el que ya tiene su gemelo SEGURO: un id de este camino
-      -- (ya casaron por su fecha, monto y texto) o uno de este camino que
-      -- se dijo «es el mismo» que él.
+      -- ya tiene un gemelo de este camino; y después el más cercano. Que ya
+      -- tiene un gemelo de este camino es: uno de este camino marcado
+      -- «posible duplicado» de él, o él marcado de uno de este camino, vivos
+      -- y sin contestar (PROPUESTO); el que ya tomó otra fila de ESTA MISMA
+      -- carga (también propuesto: aún sin contestar); y, para el estado de
+      -- cuenta, uno de este camino que se dijo «es el mismo» que él (DICHO).
+      -- Nada de eso se descarta:
+      --   · lo propuesto puede ser lo equivocado (un cargo de Plaid que no
+      --     es el suyo llegó antes, o en la misma carga, que es lo normal:
+      --     Plaid manda todo lo nuevo de una cuenta junto, y un CSV, el mes
+      --     entero), y si se descartara, el gemelo de verdad entraría sin
+      --     marca y, al decir «no es el mismo» del otro, el cargo quedaría
+      --     dos veces sin nada que preguntar;
+      --   · y un CSV no trae ids, y el banco puede cambiar el FITID de un
+      --     archivo: otra descarga del estado de cuenta puede traer OTRA VEZ,
+      --     con otra fecha u otro texto, el cargo que ya se dijo «es el
+      --     mismo» que el de Plaid. Lo dicho va a la par de lo propuesto,
+      --     detrás de lo libre, y entre ellos el más cercano.
+      -- Lo que sí se descarta es el que ya tiene su gemelo SEGURO: un id de
+      -- este camino (ya casaron por su fecha, monto y texto), el que ya es
+      -- la repetida de otra fila de esta carga (dos filas de una carga son
+      -- dos cargos) y, para Plaid, que trae un id por cargo, uno de Plaid
+      -- que se dijo «es el mismo» que él. Y nunca lo ignorado (lo que Plaid
+      -- quitó no fue: si se marcara de él, decir «es el mismo» dejaría fuera
+      -- el cargo de verdad), salvo lo de antes del corte, como siempre.
       -- Antes, con dos cargos del mismo monto y día en el CSV (un peaje y un
       -- seguro), los dos de Plaid quedaban marcados del mismo: al decir
       -- «no es el mismo» de uno, el otro cargo quedaba dos veces.
@@ -4139,18 +4158,20 @@ begin
         select m.id into v_dup
           from movimientos_banco m
          where m.cuenta = p_cuenta and m.monto = r.monto and m.fecha between r.fecha - 3 and r.fecha + 3
-           and (m.estado <> 'ignorado' or m.fecha < v_corte) and not (m.id = any (v_usados))
+           and (m.estado <> 'ignorado' or m.fecha < v_corte) and not (m.id = any (v_seguros))
            and case when p_origen = 'plaid' then m.origen in ('archivo', 'csv') else m.origen = 'plaid' end
            and not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.origen = p_origen)
-           and not exists (select 1 from movimientos_banco x
-                            where x.posible_duplicado_de = m.id and x.origen = p_origen and x.duplicado = 'es_el_mismo')
+           and (p_origen <> 'plaid'
+                or not exists (select 1 from movimientos_banco x
+                                where x.posible_duplicado_de = m.id and x.origen = 'plaid' and x.duplicado = 'es_el_mismo'))
          order by (select count(*)
                      from (select w from unnest(string_to_array(m.desc_norm, ' ')) w where length(w) >= 4 and w ~ '[A-Z]'
                            intersect
                            select w from unnest(string_to_array(r.dn, ' ')) w where length(w) >= 4 and w ~ '[A-Z]') c) desc,
-                  (exists (select 1 from movimientos_banco x
-                            where x.posible_duplicado_de = m.id and x.origen = p_origen and x.duplicado is null
-                              and x.estado <> 'ignorado')
+                  (m.id = any (v_usados)
+                   or exists (select 1 from movimientos_banco x
+                               where x.posible_duplicado_de = m.id and x.origen = p_origen
+                                 and ((x.duplicado is null and x.estado <> 'ignorado') or x.duplicado = 'es_el_mismo'))
                    or exists (select 1 from movimientos_banco y
                                where y.id = m.posible_duplicado_de and m.duplicado is null and y.origen = p_origen
                                  and y.estado <> 'ignorado')),
@@ -4203,6 +4224,40 @@ begin
                          '30-sep, lo dice la conciliación de apertura.', r.fecha, v_corte);
       v_antes := v_antes + 1;
       v_dup := null;
+      -- (C-F35, segunda ronda) Y SI EL OTRO CAMINO YA LO TRAE DESPUÉS DEL
+      -- CORTE: el banco y Plaid pueden fechar el mismo cargo con uno a tres
+      -- días de diferencia, uno el 29-sep y el otro el 1-oct. Este entra
+      -- ignorado (está en la apertura), como siempre, y el de después del
+      -- corte cuenta en la app: si es el mismo, cuenta dos veces. No se
+      -- marca nada (lo ignorado no espera respuesta, y el otro ya entró):
+      -- la carga lo AVISA, con hasta cinco ejemplos. No avisa si aquel ya
+      -- tiene su gemelo de este camino (propuesto o dicho), ni a más de 3
+      -- días.
+      if p_origen in ('plaid', 'archivo', 'csv') and r.monto <> 0 and r.fecha >= v_corte - 3 then
+        select m.* into v_qm
+          from movimientos_banco m
+         where m.cuenta = p_cuenta and m.monto = r.monto and m.fecha between v_corte and r.fecha + 3
+           and m.estado <> 'ignorado'
+           and case when p_origen = 'plaid' then m.origen in ('archivo', 'csv') else m.origen = 'plaid' end
+           and not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.origen = p_origen)
+           and not exists (select 1 from movimientos_banco x
+                            where x.posible_duplicado_de = m.id and x.origen = p_origen
+                              and ((x.duplicado is null and x.estado <> 'ignorado') or x.duplicado = 'es_el_mismo'))
+           and not exists (select 1 from movimientos_banco y
+                            where y.id = m.posible_duplicado_de and m.duplicado is null and y.origen = p_origen
+                              and y.estado <> 'ignorado')
+         order by abs(m.fecha - r.fecha), m.importado_el, m.fila
+         limit 1;
+        if v_qm.id is not null then
+          v_vcor := v_vcor + 1;
+          if cardinality(v_vcor_tx) < 5 then
+            v_vcor_tx := v_vcor_tx || format('%s %s «%s» (%s lo trae el %s, «%s»)', r.fecha, r.monto, coalesce(r.descripcion, ''),
+                                             case when v_qm.origen = 'plaid' then 'Plaid' else 'el estado de cuenta' end,
+                                             v_qm.fecha, coalesce(v_qm.descripcion, ''));
+          end if;
+        end if;
+        v_qm := null;
+      end if;
     elsif r.monto = 0 then
       v_estado := 'ignorado';
       v_motivo := 'El banco lo trae en 0: no mueve dinero.';
@@ -4279,6 +4334,15 @@ begin
                                             'normal es que sean dos (dos tiendas, dos personas, el mismo comercio dos días). Si alguno es el '
                                             'mismo (el banco le cambió la fecha), ignóralo y escribe por qué.', v_par,
                                             array_to_string(v_par_tx, '; '), case when v_par > 5 then '; …' else '' end));
+  end if;
+  if v_vcor > 0 then
+    v_avisos := v_avisos || to_jsonb(format('%s cargo(s) de esta carga son de antes del corte (%s) y entraron ignorados, como siempre (ya '
+                                            'están en QuickBooks y en el saldo de apertura), pero %s ya trae uno del mismo monto a 3 días '
+                                            'o menos, después del corte, que sí cuenta en la app (%s%s). Si es el mismo cargo, cuenta dos '
+                                            'veces: ignora el de después del corte y escribe por qué (si ya está registrado, des-cásalo '
+                                            'antes).', v_vcor, v_corte,
+                                            case when p_origen = 'plaid' then 'el estado de cuenta del banco' else 'Plaid' end,
+                                            array_to_string(v_vcor_tx, '; '), case when v_vcor > 5 then '; …' else '' end));
   end if;
   if v_ncor > 0 then
     v_avisos := v_avisos || to_jsonb(format('El banco corrige %s movimiento(s) con este archivo (CORRECTACTION REPLACE: %s%s). Cada '
@@ -6659,9 +6723,9 @@ revoke execute on function public.fn_banco_apertura_casadas(text, uuid) from pub
 -- base que esta parte se pegó (en el comentario de fn_banco_version; la
 -- última parte le devuelve el de siempre, como el archivo entero), para que
 -- la guarda de la siguiente lo compruebe.
-comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121402). Faltan la parte 2 y la 3, en orden.';
+comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121403). Faltan la parte 2 y la 3, en orden.';
 select 'c6 · parte 1 de 3' as control,
-       public.fn_banco_version() = 2026121402
-         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121402). Faltan la parte 2 y la 3, en orden.' as ok,
-       to_jsonb('Pegada la parte 1 de 3 de c6-banco.sql (marca 2026121402). Ahora pega c6-banco-parte2.sql: hasta pegar '
+       public.fn_banco_version() = 2026121403
+         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121403). Faltan la parte 2 y la 3, en orden.' as ok,
+       to_jsonb('Pegada la parte 1 de 3 de c6-banco.sql (marca 2026121403). Ahora pega c6-banco-parte2.sql: hasta pegar '
                 'la 3 el banco está a medias y su control lo dice en rojo.'::text) as detalle;

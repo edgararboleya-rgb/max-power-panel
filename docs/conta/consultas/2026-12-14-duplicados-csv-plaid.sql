@@ -14,7 +14,11 @@
 -- duplicado» al entrar (el que llega segundo, del que ya estaba), así que
 -- lo normal es verlos «marcado, espera tu respuesta» o ya resueltos. Ojo:
 -- la marca está en el que entró DESPUÉS; si el CSV entró antes que Plaid,
--- la marca la lleva el de Plaid, no el del CSV.
+-- la marca la lleva el de Plaid, no el del CSV. Y con el banco de antes
+-- del arreglo C-F35 (marca 2026120901), cuando dos cargos del mismo monto
+-- llegaban en UNA MISMA carga y había un solo parecido del otro lado, el
+-- primero se lo llevaba y el segundo entraba SIN marca: esos salen
+-- «marcado de OTRO» (o «SIN LIGAR»). Revísalos uno por uno.
 --
 -- QUÉ ENSEÑA, en una sola tabla (el SQL Editor solo enseña la última):
 --   · «1 resumen»: por cuenta, cuántos pares hay de cada clase;
@@ -43,7 +47,8 @@
 --
 -- LAS CLASES (columna «ligados»):
 --   · marcado, espera tu respuesta: uno es «posible duplicado» del otro y
---     nadie ha dicho nada; no se registra hasta que se diga. Bien.
+--     nadie ha dicho nada; no se registra hasta que se diga. Contéstalo en
+--     la Bandeja («¿es el mismo?»).
 --   · resuelto: dijiste que es el mismo: uno quedó ignorado. Bien.
 --   · uno está ignorado: cuenta una vez. Bien (mira el motivo si extraña).
 --   · dijiste que NO es el mismo: los dos cuentan, a sabiendas. Revisa solo
@@ -54,8 +59,10 @@
 --     fechó un día antes que Plaid), cuenta DOS veces: en la apertura y en
 --     la app. La importación no lo marca. Revisa.
 --   · marcado de OTRO: uno de los dos ya está ligado a un tercero y el
---     otro no tiene gemelo: puede ser otro cargo (lo normal) o que la marca
---     esté en el gemelo equivocado. Revisa.
+--     otro no tiene gemelo: puede ser otro cargo (dos compras del mismo
+--     monto esos días) o que la marca esté en el gemelo equivocado, y
+--     entonces el que no tiene marca cuenta de más y nada lo frena. Revisa
+--     cada uno.
 -- (Los pares en que cada uno ya tiene su gemelo, en que el ignorado ya es
 -- el gemelo de otro, o los dos de antes del corte, no salen: son otro par,
 -- o los lleva QuickBooks.)
@@ -135,8 +142,13 @@ detalle as (
              'Uno es de antes del corte (ya está en QuickBooks y en el saldo de apertura) y el otro, de después, cuenta en la app: '
              || 'si es el mismo cargo, cuenta dos veces. Si lo es, que Edgar ignore el de después (con su motivo; si ya está en el '
              || 'libro, des-casarlo antes).'
-           when c.ligados like 'marcado de OTRO%' then 'Mira de quién está marcado: si su gemelo es este, contesta que no es el mismo que aquel.'
+           when c.ligados like 'marcado de OTRO%' then
+             'Uno de los dos ya está ligado a un tercer cargo y el otro no tiene marca. Si estos dos son el mismo cargo, el que no '
+             || 'tiene marca cuenta de más: que Edgar lo ignore en la Bandeja (con su motivo; si ya está en el libro, des-casarlo '
+             || 'antes), y si el otro espera su respuesta sobre el tercero, que conteste que no es el mismo. Si son dos cargos '
+             || 'distintos, nada que hacer.'
            when c.ligados like 'dijiste que NO%' then 'Los dos cuentan porque así se dijo: revísalo solo si el texto dice que es el mismo.'
+           when c.ligados like 'marcado,%' then 'Contéstalo en la Bandeja («¿es el mismo?»): hasta entonces el que está marcado no se registra.'
            else 'Nada que hacer.' end
          || case when c.parecidos_banco > 1 or c.parecidos_plaid > 1
                  then ' Hay más de uno del mismo monto esos días: mira cuál es su gemelo.' else '' end as que_hacer,
