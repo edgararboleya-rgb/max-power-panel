@@ -87,6 +87,28 @@
 --   recibos a su cuenta sin pagar se avisa, y lo que c6 ya frenaba (dos
 --   recibos con la tarjeta y un solo cargo por la suma) sigue frenado (la
 --   109). Con la c17 de la marca 2026121402 fallan la 1 y de la 104 a la 109.
+--   (Revisión del mismo día, 111 pruebas: la 110 y la 111, con la misma
+--   marca.) EL PAGO A UN SUBCONTRATISTA no se compara con el presupuesto de
+--   material ni tiene las salidas de una compra: un Zelle a un subcontratista
+--   en una obra sin contrato y con presupuesto de material lleva su obra; en
+--   una obra chica la pide y dice por qué, sin repartirlo ni la bodega; el
+--   grupo decidido como pagos a un subcontratista hace lo mismo; un gasto de
+--   obra que no es material se puede repartir, sin la bodega; el presupuesto
+--   de material solo cuenta con una cuenta de material (51xx), no con lo que
+--   no se sabe qué es; y a la IA del «Dímelo», lo más estricto: un Zelle de
+--   miles no le lleva la obra (la 110). Y al
+--   LEER, la tarjeta de un grupo sin recomendación también dice que no cabe
+--   (antes no se miraba: con la recomendación nula la condición era nula);
+--   la obra POR TIEMPO Y MATERIAL (de servicio, o marcada «tm» en el WIP si
+--   c12 está) lleva la compra chica aunque lo gastado pase de su contrato;
+--   en la tarjeta de la IA de antes, repartir se dice que está en «Más
+--   opciones»; y otra cuenta del inventario no es la bodega, ni para la IA
+--   (la 111). Con la c17 de la primera versión fallan la 110 y la 111;
+--   quitando el tope de la lectura, o el «tiempo y material», la 111; con
+--   las salidas en cualquier acción, con el presupuesto de material también
+--   para la cuenta del subcontratista (5200) o para la nula, o con la cuenta
+--   nula en lo que se le da al «Dímelo», la 110. La 110 dice «omitido» en el
+--   grupo si en el mes no hay un día sin horas.
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -7647,7 +7669,219 @@ begin
   insert into _pruebas values (109, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 109).
+-- 110. EL PAGO A UN SUBCONTRATISTA NO SE COMPARA CON EL MATERIAL NI SE VA A LA BODEGA (C-F30, revisión del 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text; e text; f text;
+  c_dA constant date := date '2099-08-04';   -- la cuadrilla en la obra A (una visita de servicio: contrato de 350.00)
+  v_d  date;                                  -- la cuadrilla en la obra E (sin contrato; material presupuestado: 1,000.00)
+  c_g  text;
+  mE uuid; mA uuid; mR uuid; mB uuid; mS uuid; rE jsonb; rA jsonb; rR jsonb; r jsonb; l jsonb; kE jsonb; kS jsonb;
+  v_nom text := 'EL PAGO A UN SUBCONTRATISTA Y EL TOPE DE SENSATEZ (C-F30, revisión): un Zelle a un subcontratista no es material. Con la primera versión se comparaba con el presupuesto de MATERIAL de la obra (sin contrato en su ficha): se quedaba sin su obra, la tarjeta le ofrecía «Material en bodega» y, con «Así es», el pago iba a la bodega, sin obra y sin el nombre del subcontratista para el 1099; y el grupo lo dejaba esperando. Ahora el pago a un subcontratista solo se compara con el CONTRATO, y si no cabe pide su obra sin ofrecer repartirlo ni la bodega (esas salidas son de una compra; la bodega, solo del material)';
+begin
+  select max(g::date) into v_d
+    from generate_series(date_trunc('month', pg_temp.b17_d())::date, pg_temp.b17_d(), interval '1 day') g
+   where not exists (select 1 from horas h where h.fecha = g::date and coalesce(h.horas, 0) > 0);
+  v_esp := 'el Zelle al subcontratista en la obra sin contrato y con presupuesto de material: con su obra | '
+           'en la obra chica: sin obra, dice por qué, sin repartirlo ni la bodega | '
+           || case when v_d is null then 'decidido el grupo como pagos a un subcontratista: omitido (este mes no hay un día sin horas de la cuadrilla)'
+                   else 'decidido el grupo como pagos a un subcontratista: entra el de la obra E, con su obra; el de la obra chica se queda, pide su obra y dice por qué' end
+           || ' | un gasto de obra que no es material: repartirlo, sin la bodega | '
+           'la función: el material (51xx), también con el presupuesto de material; el pago a un subcontratista, otra cuenta de obra y lo que no se sabe qué es, solo con el contrato | '
+           'a la IA del «Dímelo», lo más estricto: el Zelle de miles sin la obra E (como si fuera material); uno chico, con ella';
+  if pg_temp.b17_omitir(110, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_obra('b17-prueba-a', 'B17 PRUEBA Obra A', 350.00);
+    perform pg_temp.b17_obra('b17-prueba-e', 'B17 PRUEBA Obra E', null, 1000.00);
+    perform pg_temp.b17_hora(-1701101, c_dA, 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1701102, coalesce(v_d, date '2099-08-03'), 'b17-prueba-e', 6);
+    -- EL SUBCONTRATISTA, que Edgar ya dijo que lo es: un Zelle en cada obra, por el mismo monto
+    mE := pg_temp.b17_mov('B17-110E', -2000.17, 'ZELLE PAYMENT TO ZZ BDIECISIETE SUBCO 1101', null, null, coalesce(v_d, date '2099-08-03'));
+    mA := pg_temp.b17_mov('B17-110A', -2000.17, 'ZELLE PAYMENT TO ZZ BDIECISIETE SUBCO 1102', null, null, c_dA);
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_recordar(mE, 'contratista', '{}', false, 'tarjeta');
+    perform pg_temp.b17_ser('editor');
+    rE := pg_temp.b17_rec(mE);
+    rA := pg_temp.b17_rec(mA);
+    a := case when rE->>'accion' = 'contratista' and rE->'datos'->>'proyecto_id' = 'b17-prueba-e' and not (rE ? 'obra_no') and not (rE ? 'grande')
+              then 'con su obra' else 'NO: ' || left(coalesce(rE::text, 'nulo'), 600) end;
+    b := case when rA->>'accion' = 'contratista' and not coalesce(rA->'datos' ? 'proyecto_id', false) and coalesce((rA->>'pide_obra')::boolean, false)
+                   and rA->>'obra_no' = 'este cargo ($2,000.17) es más que todo el contrato de la obra B17 PRUEBA Obra A ($350.00)'
+                   and position('No te propongo la obra de ese día: este cargo ($2,000.17) es más que todo el contrato de la obra B17 PRUEBA Obra A '
+                                '($350.00).' in coalesce(rA->>'porque', '')) > 0
+                   and not (rA ? 'grande') and coalesce(rA->>'porque', '') not like '%Repartir%' and coalesce(rA->>'porque', '') not like '%bodega%'
+              then 'sin obra, dice por qué, sin repartirlo ni la bodega' else 'NO: ' || left(coalesce(rA::text, 'nulo'), 600) end;
+    -- EL GRUPO, decidido como pagos a un subcontratista con «la del día de cada uno»
+    if v_d is null then
+      c := 'omitido (este mes no hay un día sin horas de la cuadrilla)';
+    else
+      l := pg_temp.b17_leer(pg_temp.b17_entre('B17-110') || '{"ms": 4000}');
+      c_g := l->'tarjetas'->(mE::text)->>'clave';
+      r := pg_temp.b17_grupo_todo(c_g, 'contratista', '{}', jsonb_build_object('recordar', false, 'movimientos', jsonb_build_array(mE, mA)));
+      c := case when coalesce((r->>'hechos')::int, -1) = 1 and jsonb_array_length(coalesce(r->'quedan', '[]'::jsonb)) = 1
+                     and (select mb.estado from movimientos_banco mb where mb.id = mE) = 'casado'
+                     and exists (select 1 from movimientos_banco mb join asiento_lineas al on al.asiento_id = mb.asiento_id
+                                  where mb.id = mE and al.cuenta = '5200' and al.proyecto_id = 'b17-prueba-e' and al.monto = 2000.17)
+                     and (select mb.estado from movimientos_banco mb where mb.id = mA) = 'pendiente'
+                     and (select q->>'por_que' from jsonb_array_elements(r->'quedan') q where q->>'movimiento_id' = mA::text)
+                         = 'No te propongo la obra de ese día: este cargo ($2,000.17) es más que todo el contrato de la obra B17 PRUEBA Obra A '
+                           '($350.00). Dime su obra en su tarjeta.'
+                     and (select (q->>'pide_obra')::boolean from jsonb_array_elements(r->'quedan') q where q->>'movimiento_id' = mA::text)
+                then 'entra el de la obra E, con su obra; el de la obra chica se queda, pide su obra y dice por qué'
+                else 'NO: ' || left(coalesce(c_g, 'sin clave') || ' / ' || coalesce(r::text, 'nulo'), 900) || pg_temp.b17_vueltas('el grupo', r) end;
+    end if;
+    -- UN GASTO DE OBRA QUE NO ES MATERIAL («Equipo y renta», recordado): si no cabe, se puede repartir; la bodega no
+    mR := pg_temp.b17_mov('B17-110R', -2000.17, 'BDIECISIETE RENTAL 1103', null, null, c_dA);
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_recordar(mR, 'gasto', '{"cuenta": "5300"}', false, 'tarjeta');
+    perform pg_temp.b17_ser('editor');
+    rR := pg_temp.b17_rec(mR);
+    d := case when rR->>'accion' = 'gasto' and rR->'datos'->>'cuenta' = '5300' and not coalesce(rR->'datos' ? 'proyecto_id', false)
+                   and rR ? 'grande' and not (rR->'grande' ? 'bodega')
+                   and position('No te propongo la obra de ese día: este cargo ($2,000.17) es más que todo el contrato de la obra B17 PRUEBA Obra A '
+                                '($350.00). Si es de varias obras, repártelo entre ellas («Repartir entre obras»).' in coalesce(rR->>'porque', '')) > 0
+                   and coalesce(rR->>'porque', '') not like '%bodega%'
+              then 'repartirlo, sin la bodega' else 'NO: ' || left(coalesce(rR::text, 'nulo'), 600) end;
+    perform pg_temp.b17_ser('dueno');
+    e := case when fn_bandeja_obra_cabe('b17-prueba-e', -2000.17, '5200') is null
+                   and fn_bandeja_obra_cabe('b17-prueba-e', -2000.17, '5300') is null
+                   and fn_bandeja_obra_cabe('b17-prueba-e', -2000.17, null) is null
+                   and fn_bandeja_obra_cabe('b17-prueba-e', -2000.17, '5100')
+                       = 'este cargo ($2,000.17) es más que todo el material presupuestado para la obra B17 PRUEBA Obra E ($1,000.00)'
+                   and fn_bandeja_obra_cabe('b17-prueba-e', -2000.17, '5110') = fn_bandeja_obra_cabe('b17-prueba-e', -2000.17, '5100')
+                   and fn_bandeja_obra_cabe('b17-prueba-a', -2000.17, '5200') = rA->>'obra_no'
+                   and fn_bandeja_obra_cabe('b17-prueba-a', -2000.17, null) = rA->>'obra_no'
+              then 'el material (51xx), también con el presupuesto de material; el pago a un subcontratista, otra cuenta de obra y lo que no se sabe qué es, solo con el contrato'
+              else 'NO' end;
+    perform pg_temp.b17_ser('editor');
+    -- A LA IA DEL «DÍMELO» (no se sabe qué es): lo más estricto, como si fuera material. El Zelle de miles no lleva la obra E; uno de
+    -- cientos sí (si es el pago a un subcontratista, sin la obra la IA la pide y Edgar la elige)
+    -- (dos Zelle nuevos el día de la obra E, después del grupo: esperan)
+    mB := pg_temp.b17_mov('B17-110B', -2000.17, 'ZELLE PAYMENT TO ZZ BDIECISIETE SUBCO 1104', null, null, coalesce(v_d, date '2099-08-03'));
+    mS := pg_temp.b17_mov('B17-110S', -400.17, 'ZELLE PAYMENT TO ZZ BDIECISIETE SUBCO 1105', null, null, coalesce(v_d, date '2099-08-03'));
+    kE := fn_bandeja_dimelo_contexto(mB, pg_temp.b17('dueno')::uuid, 'es el pago al subcontratista');
+    kS := fn_bandeja_dimelo_contexto(mS, pg_temp.b17('dueno')::uuid, 'es el pago al subcontratista');
+    f := case when kE ? 'movimiento' and not (kE->'movimiento' ? 'obra_del_dia') and kS->'movimiento'->'obra_del_dia'->>'proyecto_id' = 'b17-prueba-e'
+              then 'el Zelle de miles sin la obra E (como si fuera material); uno chico, con ella'
+              else 'NO: ' || left(coalesce((kE->'movimiento')::text, 'nulo') || ' / ' || coalesce((kS->'movimiento')::text, 'nulo'), 700) end;
+    v_obt := format('el Zelle al subcontratista en la obra sin contrato y con presupuesto de material: %s | en la obra chica: %s | '
+                    'decidido el grupo como pagos a un subcontratista: %s | un gasto de obra que no es material: %s | la función: %s | '
+                    'a la IA del «Dímelo», lo más estricto: %s',
+                    a, b, c, d, e, f);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (110, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 111. EL TOPE AL LEER LA BANDEJA, EN LA OBRA POR TIEMPO Y MATERIAL, CON LA IA DE ANTES Y LA CUENTA DE LA BODEGA (C-F30, revisión del 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text;
+  c_d1 constant date := date '2099-08-10';   -- la cuadrilla en la obra A (contrato de 350.00)
+  c_d2 constant date := date '2099-08-11';   -- en la obra T (de servicio: contrato de 350.00, una estimación)
+  c_d3 constant date := date '2099-08-12';   -- en la obra A otra vez
+  c_n  constant date := date '2099-08-26';   -- sin horas ni visitas
+  v_c12 boolean := to_regprocedure('public.fn_wip_obra(text,jsonb)') is not null;
+  mBig uuid; mSmall uuid; mP1 uuid; mP2 uuid; mT1 uuid; mT2 uuid; mA1 uuid; mA2 uuid; mI uuid; m uuid;
+  rT1 jsonb; rT2 jsonb; rA1 jsonb; rA2 jsonb; rI jsonb; l jsonb; gr jsonb; t jsonb; r jsonb; v1 jsonb; v2 jsonb; k jsonb;
+  v_nom text := 'EL TOPE DE SENSATEZ, REVISIÓN (C-F30): al LEER la Bandeja, la tarjeta de un grupo cuya recomendación no miró la obra (un comercio que no se reconoce) también dice que no le propone la obra de ese día si no cabe (como lo mirará el grupo); en una obra POR TIEMPO Y MATERIAL (de servicio, o marcada «tm» en el WIP) su contrato es una estimación: lo ya gastado de más no le quita la obra a una compra chica (un cargo de más que todo el contrato, sí); en la tarjeta de una propuesta de la IA de antes, repartirlo se dice que está en «Más opciones» (su «Así es» va por la puerta de la IA, de una línea); y la bodega es su cuenta, no otra del inventario';
+begin
+  v_esp := 'al leer, el grupo de un comercio que no se reconoce: a la de miles no le propone la obra de ese día y dice por qué; a la chica, sí | '
+           'la obra por tiempo y material, con lo gastado de más: la compra chica, con su obra; la de más que todo el contrato, sin obra; '
+           'en una de precio fijo, la chica sin obra'
+           || case when v_c12 then '; marcada «tm» en el WIP, con su obra' else '' end || ' | '
+           'la obra firme de la IA de antes, con un cargo de miles: dice que repartirlo está en «Más opciones» | '
+           'otra cuenta del inventario: no es la bodega, ni para la IA';
+  if pg_temp.b17_omitir(111, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_obra('b17-prueba-a', 'B17 PRUEBA Obra A', 350.00);
+    perform pg_temp.b17_obra('b17-prueba-t', 'B17 PRUEBA Obra T', 350.00);
+    update proyectos set tipo = 'servicio' where id = 'b17-prueba-t';
+    perform pg_temp.b17_hora(-1701111, c_d1, 'b17-prueba-a', 6);
+    perform pg_temp.b17_hora(-1701112, c_d2, 'b17-prueba-t', 6);
+    perform pg_temp.b17_hora(-1701113, c_d3, 'b17-prueba-a', 6);
+    -- AL LEER: un comercio que la app no reconoce (sin recomendación), dos cargos el día de la obra A
+    mBig := pg_temp.b17_mov('B17-111L1', -7000.17, 'BDIECISIETE COSAS RARAS 1111', null, null, c_d1);
+    mSmall := pg_temp.b17_mov('B17-111L2', -60.17, 'BDIECISIETE COSAS RARAS 1112', null, null, c_d1);
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-111L') || '{"ms": 4000}');
+    t := l->'tarjetas';
+    select x into gr from jsonb_array_elements(l->'grupos') x where x->>'clave' = t->(mBig::text)->>'clave';
+    a := case when (gr->>'n')::int = 2 and not coalesce(t->(mBig::text)->'rec' ? 'accion', false) and not coalesce(t->(mBig::text)->'rec' ? 'obra_no', false)
+                   and t->(mBig::text)->>'obra_no' = 'este cargo ($7,000.17) es más que todo el contrato de la obra B17 PRUEBA Obra A ($350.00)'
+                   and not (t->(mBig::text) ? 'obra_dia') and t->(mSmall::text)->>'obra_dia' = 'B17 PRUEBA Obra A' and not (t->(mSmall::text) ? 'obra_no')
+              then 'a la de miles no le propone la obra de ese día y dice por qué; a la chica, sí'
+              else 'NO: ' || left(coalesce(gr::text, 'sin grupo') || ' / ' || coalesce((t->(mBig::text))::text, 'nulo') || ' / '
+                                   || coalesce((t->(mSmall::text))::text, 'nulo'), 900) end;
+    -- LA OBRA POR TIEMPO Y MATERIAL: 400.17 de material ya registrado en la obra T (más que su contrato de 350.00) y lo mismo en la A
+    mP1 := pg_temp.b17_mov('B17-111P1', -400.17, 'BDIECISIETE ELECTRIC SUPPLY 1113');
+    r := pg_temp.b17_hacer(mP1, 'gasto', '{"cuenta": "5100", "proyecto_id": "b17-prueba-t"}', '{"recordar": false}');
+    mP2 := pg_temp.b17_mov('B17-111P2', -400.17, 'BDIECISIETE ELECTRIC SUPPLY 1114');
+    r := r || jsonb_build_object('a', pg_temp.b17_hacer(mP2, 'gasto', '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', '{"recordar": false}'));
+    mT1 := pg_temp.b17_mov('B17-111T1', -5.17, 'BDIECISIETE ELECTRIC SUPPLY 1115', null, null, c_d2);
+    mT2 := pg_temp.b17_mov('B17-111T2', -400.17, 'BDIECISIETE ELECTRIC SUPPLY 1116', null, null, c_d2);
+    mA1 := pg_temp.b17_mov('B17-111A1', -5.17, 'BDIECISIETE ELECTRIC SUPPLY 1117', null, null, c_d3);
+    rT1 := pg_temp.b17_rec(mT1); rT2 := pg_temp.b17_rec(mT2); rA1 := pg_temp.b17_rec(mA1);
+    b := case when not (coalesce((r->>'hecho')::boolean, false) and coalesce((r->'a'->>'hecho')::boolean, false))
+              then 'NO SE REGISTRÓ LO DE ANTES: ' || left(r::text, 400)
+              when rT1->'datos'->>'proyecto_id' = 'b17-prueba-t' and not (rT1 ? 'obra_no')
+                   and not coalesce(rT2->'datos' ? 'proyecto_id', false)
+                   and rT2->>'obra_no' = 'este cargo ($400.17) es más que todo el contrato de la obra B17 PRUEBA Obra T ($350.00)'
+                   and not coalesce(rA1->'datos' ? 'proyecto_id', false)
+                   and rA1->>'obra_no' = 'con este cargo ($5.17), lo gastado en la obra B17 PRUEBA Obra A llegaría a $405.34, más que todo su contrato ($350.00)'
+              then 'la compra chica, con su obra; la de más que todo el contrato, sin obra; en una de precio fijo, la chica sin obra'
+              else 'NO: ' || left(coalesce(rT1::text, 'nulo') || ' / ' || coalesce(rT2::text, 'nulo') || ' / ' || coalesce(rA1::text, 'nulo'), 900) end;
+    if v_c12 then
+      -- (con c12: la obra A, de precio fijo por la regla, marcada «tm» en el WIP)
+      perform pg_temp.b17_ser('dueno');
+      perform fn_wip_obra('b17-prueba-a', '{"modo": "tm", "nota": "c17-pruebas: se cobra por tiempo y material"}');
+      perform pg_temp.b17_ser('editor');
+      rA2 := pg_temp.b17_rec(mA1);
+      b := b || case when rA2->'datos'->>'proyecto_id' = 'b17-prueba-a' and not (rA2 ? 'obra_no') then '; marcada «tm» en el WIP, con su obra'
+                     else '; MARCADA «tm»: ' || left(coalesce(rA2::text, 'nulo'), 400) end;
+    end if;
+    -- LA IA DE ANTES con la obra A firme, en un cargo de miles: su «Así es» va por su puerta (una línea): repartir, en «Más opciones»
+    mI := pg_temp.b17_mov('B17-111I', -2000.17, 'BDIECISIETE COSAS VARIAS 1118', null, null, c_n);
+    insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+    values (mI, 'edgar', '{"lineas": [{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}], "motivo": "c17-pruebas", "confianza": 0.9, "flags": {"obra_propuesta": true, "obra_fuerte": true}, "obra": {"proyecto_id": "b17-prueba-a", "confianza": 0.9}}'::jsonb, 'pendiente');
+    rI := pg_temp.b17_rec(mI);
+    c := case when rI ? 'propuesta_ia' and rI ? 'grande'
+                   and position('Si es material para varias obras, repártelo entre ellas (en «Más opciones», elige «Material» y toca «Repartir entre obras»)'
+                                || case when pg_temp.b17_hay_bodega() then '; si es para tenerlo en la bodega, ponlo como «Material en bodega».' else '.' end
+                                in coalesce(rI->>'porque', '')) > 0
+              then 'dice que repartirlo está en «Más opciones»' else 'NO: ' || left(coalesce(rI::text, 'nulo'), 700) end;
+    -- OTRA CUENTA DEL INVENTARIO (una de prueba): no es la bodega
+    insert into cuentas (codigo, nombre, nombre_en, tipo, saldo_normal, imputable, regla_obra, regla_cost_code)
+    values ('1397', 'c17-pruebas: otro inventario', 'c17 test inventory', 'activo', 'debe', true, 'prohibida', 'prohibida')
+    on conflict (codigo) do nothing;
+    m := pg_temp.b17_mov('B17-111K', -45.17, 'BDIECISIETE ELECTRIC SUPPLY 1119');
+    perform pg_temp.b17_ser('dueno');
+    v1 := fn_bandeja_validar(m, 'gasto', '{"cuenta": "1397"}');
+    v2 := fn_bandeja_validar(m, 'gasto', '{"cuenta": "1300"}');
+    perform pg_temp.b17_ser('editor');
+    k := fn_bandeja_dimelo_contexto(m, pg_temp.b17('dueno')::uuid, 'es material para la bodega');
+    d := case when not coalesce((v1->>'ok')::boolean, false) and v1->>'falta' = '«c17-pruebas: otro inventario» no se puede usar desde la Bandeja como un gasto.'
+                   and (coalesce((v2->>'ok')::boolean, false) or not pg_temp.b17_hay_bodega())
+                   and not exists (select 1 from jsonb_array_elements(k->'fijo'->'cuentas') x where x->>'cuenta' = '1397')
+              then 'no es la bodega, ni para la IA'
+              else 'NO: ' || left(coalesce(v1::text, 'nulo') || ' / ' || coalesce(v2::text, 'nulo'), 600) end;
+    v_obt := format('al leer, el grupo de un comercio que no se reconoce: %s | la obra por tiempo y material, con lo gastado de más: %s | '
+                    'la obra firme de la IA de antes, con un cargo de miles: %s | otra cuenta del inventario: %s', a, b, c, d);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (111, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 111).
 do $$
 declare
   v_obt text;

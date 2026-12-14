@@ -3452,9 +3452,17 @@ const b19Visita = l => { const v = estado.c17Visita, t = v && l.tarjetas && l.ta
 // la bodega, y lo que registra, está capturado (F19.f30 y sus acciones sueltas)
 const F30 = F19.f30;
 const B19_GRANDE = 'este cargo ($1,320.55) es más que todo el contrato de la obra ZZ Casa Roble ($350.00)';
+// (C-F30, revisión) `estado.c17Grande` también puede ser 'prov' (la misma compra, con su obra, con el «Ojo» de un proveedor con recibos
+// a su cuenta sin pagar: `proveedor`) o 'sub' (la tarjeta de un PAGO A UN SUBCONTRATISTA que trae `grande` con la bodega, como lo
+// mandaba la base de la primera versión: la pantalla no ofrece la bodega ni repartir fuera de un gasto)
+const B19_OJO = 'Ojo: ZZ Proveedor Prueba tiene recibos a su cuenta sin pagar (le debes $2,000.30). Si este cargo paga alguno, es el pago de su cuenta, en «Lo que dice el banco»: como gasto, ese material quedaría dos veces.';
 const b19Grande = l => { const id = F19.ids.hd3, t = l.tarjetas && l.tarjetas[id];
   if (!estado.c17Grande || !t || !t.rec) return l;
+  if (estado.c17Grande === 'prov') return { ...l, tarjetas: { ...l.tarjetas, [id]: { ...t, rec: { ...t.rec, proveedor: { nombre: 'ZZ Proveedor Prueba', debe: 2000.3 },
+    porque: `${t.rec.porque || ''} ${B19_OJO}`.trim() } } } };
   const { proyecto_id, ...datos } = t.rec.datos || {};
+  if (estado.c17Grande === 'sub') return { ...l, tarjetas: { ...l.tarjetas, [id]: { ...t, obra_no: B19_GRANDE, rec: { ...t.rec, accion: 'contratista', datos: {}, pide_obra: true, obra_no: B19_GRANDE,
+    grande: { bodega: '1300' }, texto: 'Es el pago a un subcontratista por la obra (falta la obra): $1,320.55.', porque: `No te propongo la obra de ese día: ${B19_GRANDE}.` } } } };
   return { ...l, tarjetas: { ...l.tarjetas, [id]: { ...t, obra_no: B19_GRANDE, rec: { ...t.rec, datos, pide_obra: true, obra_no: B19_GRANDE, grande: { bodega: '1300' },
     porque: `${t.rec.porque || ''} No te propongo la obra de ese día: ${B19_GRANDE}. Si es material para varias obras, repártelo entre ellas («Repartir entre obras»); si es para tenerlo en la bodega, ponlo como «Material en bodega».`.trim() } } } }; };
 const b19Leer = () => { const l0 = { ...F19.leer, ...(B19.despues ? B19.despues.leer : {}) };
@@ -5150,6 +5158,22 @@ async function escenaF19(b, errs) {
       c2 = await fila(q, ID.ww1);
       ok('…sin eso, un gasto de obra ofrece «Repartir entre obras» (no la bodega) y uno que no va a una obra (la gasolina), ninguno',
         enObra && (await c2.locator('[data-bn-rep-abrir]').count()) === 0 && (await c2.locator('[data-bn-bodega]').count()) === 0);
+      // (C-F30, revisión) EL «OJO» DEL PROVEEDOR CON RECIBOS A SU CUENTA SIN PAGAR se marca como lo grande (es lo que evita que el
+      // material cuente dos veces); y la tarjeta de un PAGO A UN SUBCONTRATISTA no ofrece la bodega ni repartir, aunque traiga `grande`
+      await reinicio(q, () => { estado.c17Grande = 'prov'; });
+      c2 = await fila(q, ID.hd3);
+      const por = c2.locator('[data-bn-ojo]');
+      ok('(14-dic, C-F30, revisión) EL «OJO» DE UN PROVEEDOR CON RECIBOS A SU CUENTA SIN PAGAR: su porqué sale marcado (como el de un cargo que no cabe), sin la bodega (el cargo cabe en su obra)',
+        (await por.count()) === 1 && /ct-bn-grande/.test(await por.getAttribute('class')) && (await por.textContent()).includes(B19_OJO)
+        && (await c2.locator('[data-bn-grande]').count()) === 0 && (await c2.locator('[data-bn-bodega]').count()) === 0 && (await c2.locator('[data-bn-rep-abrir]').count()) === 1,
+        await plano(q, `.ct-mov[data-id="${ID.hd3}"] [data-bn-caja="rec"]`));
+      await reinicio(q, () => { estado.c17Grande = 'sub'; });
+      c2 = await fila(q, ID.hd3);
+      ok('…EL PAGO A UN SUBCONTRATISTA que no cabe en la obra: pide su obra y dice por qué, sin «Material en bodega» ni «Repartir entre obras» (aunque la base mandara la bodega: con «Así es», el pago iba a la bodega, sin obra y sin su nombre para el 1099)',
+        (await c2.locator('[data-bn-grande]').count()) === 1 && (await c2.locator('[data-bn-grande]').textContent()).includes(`No te propongo la obra de ese día: ${B19_GRANDE}.`)
+        && (await c2.locator('[data-bn-bodega]').count()) === 0 && (await c2.locator('[data-bn-rep-abrir]').count()) === 0 && (await c2.locator('[data-bn-alt]').count()) === 0
+        && (await c2.locator('[data-bn-obra]').inputValue()) === '' && /Subcontrato/.test(await plano(q, `.ct-mov[data-id="${ID.hd3}"]`)),
+        await plano(q, `.ct-mov[data-id="${ID.hd3}"] [data-bn-caja="rec"]`));
     }
 
     // -- DECIDIR POR GRUPO: un lote del banco y un comercio --

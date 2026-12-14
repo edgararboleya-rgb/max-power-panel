@@ -4369,9 +4369,12 @@
     // registra su puerta, de una línea)
     const rep = tipo === "rec" && p.accion === "gasto" && !p.propuesta_ia && bnRepPuede((p.datos || {}).cuenta, m);
     // (el porqué de lo que entendió el «Dímelo» es texto libre de la IA: se dice que es suyo y con otra letra que el de la app)
-    // (C-F30: `grande`, el cargo no cabe en la obra que se iba a proponer: su porqué se marca, y dice las salidas)
+    // (C-F30: `grande`, el cargo no cabe en la obra que se iba a proponer: su porqué se marca, y dice las salidas. Revisión: también
+    // `proveedor`, el «Ojo» de un proveedor con recibos a su cuenta sin pagar —si este cargo paga alguno, como gasto contaría dos veces—;
+    // su marca es data-bn-ojo: data-bn-proveedor ya es la lista de subcontratistas de «Más opciones»)
+    const marca = tipo !== "dim" && (p.grande || p.proveedor);
     return `<p class="ct-bn-t" data-bn-t>${esc(p.texto || "")}</p>
-      ${p.porque ? (tipo === "dim" ? `<p class="ct-bn-por ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(p.porque)}</p>` : `<p class="ct-bn-por${p.grande ? " ct-bn-grande" : ""}"${p.grande ? " data-bn-grande" : ""}>${esc(p.porque)}</p>`) : ""}
+      ${p.porque ? (tipo === "dim" ? `<p class="ct-bn-por ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(p.porque)}</p>` : `<p class="ct-bn-por${marca ? " ct-bn-grande" : ""}"${p.grande ? " data-bn-grande" : ""}${p.proveedor ? " data-bn-ojo" : ""}>${esc(p.porque)}</p>`) : ""}
       ${ob ? `<label class="ct-campo ct-bn-obra">${ob.pide ? "¿De qué obra?" : "Obra"}<select data-bn-obra${dis}>${opcionesObraBn(vacio, ob.sel)}</select></label>` : ""}
       ${rep ? bnRepHTML(m, dis) : ""}
       ${campos.map(c => campoHTML(c, null, null, `data-bn-campo="${esc(c)}"${dis}`)).join("")}
@@ -4434,7 +4437,9 @@
     return nombreCuenta(cod) || "Gasto";
   }
   function bnRecHTML(t, rec, m) {
-    const dis = mfaActivo() ? "" : " disabled", g = rec.grande || null;
+    // (C-F30, revisión) las salidas son de una COMPRA: el pago a un subcontratista (u otra cosa) nunca ofrece la bodega, aunque una base
+    // de antes mandara `grande` (con «Así es», un Zelle a un subcontratista iba a la bodega, sin obra y sin su nombre para el 1099)
+    const dis = mfaActivo() ? "" : " disabled", g = rec.accion === "gasto" ? rec.grande || null : null;
     // (C-F30) repartir entre obras, en un gasto de obra; y si el cargo no cabe en la obra que se iba a proponer (grande), también
     // «Material en bodega» (si está en el plan): se enseña lo que registraría, con su «Así es»
     const rep = rec.accion === "gasto" && !rec.propuesta_ia && bnRepPuede((rec.datos || {}).cuenta, m);
