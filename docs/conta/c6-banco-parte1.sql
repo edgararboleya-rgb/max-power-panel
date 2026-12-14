@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 3 (marca 2026121404).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 3 (marca 2026121405).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -219,7 +219,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026121404::bigint $$;
+as $$ select 2026121405::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -757,6 +757,21 @@ create unique index if not exists banco_casado_lineas_viva_unica on public.banco
 --   falta      lo que falta para confirmarla, en palabras (lo mismo que
 --              devuelve fn_conciliar), guardado al recalcularla: la
 --              pantalla lo lee de v_conciliacion (ronda 4)
+--   desde_corte  (14-dic-2026, C-D11) el saldo del statement SALIÓ DEL
+--              CORTE: la tarjeta corta a mitad de mes y el cierre pide la
+--              conciliación al último día, así que el saldo escrito es el
+--              del statement del corte más lo que el banco trajo después,
+--              hasta la fecha de esta conciliación (fn_conciliacion_corte,
+--              por fn_conciliar). Aquí queda ese cálculo: el corte y su
+--              saldo (y el archivo, si se eligió), cada movimiento que se
+--              sumó (su id, su fecha, su monto y su descripción en corto),
+--              cuántos, su suma, el saldo que dio y la huella de esos
+--              movimientos. Con él van escritos el motivo y el documento
+--              (saldo_motivo, saldo_documento). Es PROVISIONAL: lo
+--              confirma el statement siguiente (v_conciliacion lo dice), y
+--              si el banco trae después otro movimiento de esas fechas, la
+--              conciliación pide calcularlo otra vez. Escribir otro saldo
+--              lo quita, con el motivo y el documento. Nulo en las demás
 -- ---------------------------------------------------------------------
 create table if not exists public.conciliaciones (
   id                  uuid          primary key default gen_random_uuid(),
@@ -869,6 +884,12 @@ begin
   if not exists (select 1 from information_schema.columns c
                   where c.table_schema = 'public' and c.table_name = 'conciliaciones' and c.column_name = 'falta') then
     alter table public.conciliaciones add column falta text;
+  end if;
+  -- (14-dic-2026, C-D11: el saldo que salió del corte, ver arriba. Nula en
+  -- las de antes; una confirmada no se toca.)
+  if not exists (select 1 from information_schema.columns c
+                  where c.table_schema = 'public' and c.table_name = 'conciliaciones' and c.column_name = 'desde_corte') then
+    alter table public.conciliaciones add column desde_corte jsonb;
   end if;
 end $$;
 create index if not exists conciliacion_partidas_conc_idx  on public.conciliacion_partidas (conciliacion_id);
@@ -6904,9 +6925,9 @@ revoke execute on function public.fn_banco_apertura_casadas(text, uuid) from pub
 -- base que esta parte se pegó (en el comentario de fn_banco_version; la
 -- última parte le devuelve el de siempre, como el archivo entero), para que
 -- la guarda de la siguiente lo compruebe.
-comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121404). Faltan la parte 2 y la 3, en orden.';
+comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121405). Faltan la parte 2 y la 3, en orden.';
 select 'c6 · parte 1 de 3' as control,
-       public.fn_banco_version() = 2026121404
-         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121404). Faltan la parte 2 y la 3, en orden.' as ok,
-       to_jsonb('Pegada la parte 1 de 3 de c6-banco.sql (marca 2026121404). Ahora pega c6-banco-parte2.sql: hasta pegar '
+       public.fn_banco_version() = 2026121405
+         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026121405). Faltan la parte 2 y la 3, en orden.' as ok,
+       to_jsonb('Pegada la parte 1 de 3 de c6-banco.sql (marca 2026121405). Ahora pega c6-banco-parte2.sql: hasta pegar '
                 'la 3 el banco está a medias y su control lo dice en rojo.'::text) as detalle;

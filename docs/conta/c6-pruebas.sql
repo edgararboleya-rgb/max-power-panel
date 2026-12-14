@@ -313,6 +313,26 @@
 -- son inventados y se deshacen con cada prueba. Con el c6 de antes
 -- (2026121403) fallan las cinco.
 --
+-- C-D11 (14-dic-2026; piden la marca 2026121405): LA TARJETA QUE CORTA A
+-- MITAD DE MES, de la 186 a la 188. El cierre pide la conciliación al
+-- último día del mes; la tarjeta de prueba corta el 21 y lo de después
+-- llega en un archivo de la actividad reciente sin saldo. «Cuadrar» desde
+-- el corte ({"desde_corte": …} en vez del saldo): la 186, solo calcular
+-- (no escribe; ofrece el estado de cuenta del corte), con lo escrito, y
+-- usarlo (el saldo con su motivo y su documento, provisional, cuadra y se
+-- confirma); y el statement siguiente: lo confirma, no cuadra (con el
+-- saldo que él da al fin de mes) o trae algo del tramo («cambio»). La 187,
+-- un banco (suma igual) y lo que no deja calcular: lo importado corto, un
+-- posible duplicado sin contestar, otro saldo que el del estado de cuenta
+-- del corte; lo dicho «es el mismo» y lo que Plaid quitó no cuentan, lo
+-- ignorado sí; y lo mal pedido (22023). La 188, la provisional abierta: un
+-- cargo del tramo que llega después pide calcular otra vez (no se
+-- confirma), calcularla otra vez la arregla, el mismo saldo a mano no
+-- quita nada y otro sí, un lote con otro saldo del fin de mes no pide
+-- motivo (lo tiene) y la ya confirmada no se calcula. Los comercios son
+-- inventados («ZZ … PRUEBA»). Con el c6 de antes (2026121404) fallan las
+-- tres.
+--
 -- C-F35 (14-dic-2026; piden la marca 2026121403): EL MISMO CARGO POR PLAID
 -- Y POR EL ESTADO DE CUENTA, CON OTRO TEXTO, de la 174 a la 180. El cargo
 -- que llega por un camino queda marcado «posible duplicado» de SU gemelo
@@ -13742,6 +13762,386 @@ begin
     when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
   end;
   insert into _pruebas values (185, '(C-F33) quitarlo con su motivo, decirlo otra vez, y el siguiente «Casar» rehace los demás depósitos de ese pagador',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- ---------------------------------------------------------------------
+-- C-D11 (14-dic-2026; piden la marca 2026121405): LA TARJETA QUE CORTA A
+-- MITAD DE MES. La tarjeta de prueba (····9996) corta su statement el día
+-- 21 del mes abierto más antiguo (se debían 1,000.17: dos compras) y lo
+-- de después llega en un archivo de la actividad reciente, SIN saldo, que
+-- llega al fin de mes: dos compras y una devolución, 270.76 más que se
+-- deben. Al fin de mes se deben 1,270.93. Los comercios son inventados
+-- («ZZ … PRUEBA») y todo se deshace con cada prueba.
+--   · c6_d11_montar(clasificar): los dos archivos (devuelve el id del
+--     estado de cuenta del corte), casados; con clasificar, cada
+--     movimiento a material de la obra de las pruebas (así el libro dice
+--     lo mismo que el banco y la conciliación cuadra).
+--   · c6_d11_pide(json): {"desde_corte": json} como texto: lo que la
+--     pantalla manda a «Cuadrar» en vez del saldo del statement.
+--   · c6_d11_vista(conciliación): lo que v_conciliacion dice del saldo
+--     desde el corte (su estado y su cifra).
+-- ---------------------------------------------------------------------
+create or replace function pg_temp.c6_d11_montar(p_clasificar boolean) returns uuid
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  d     date := current_setting('mx6.desde')::date;
+  v_fin date := (date_trunc('month', current_setting('mx6.desde')::date) + interval '1 month' - interval '1 day')::date;
+  v_r   jsonb;
+  v_f   text;
+begin
+  perform pg_temp.c6_montar();
+  v_r := fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d, d + 20, -1000.17, jsonb_build_array(
+           jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 3, 'monto', '-600.10', 'id', 'ZZD11A', 'nombre', 'ZZ FERRETERIA PRUEBA'),
+           jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 15, 'monto', '-400.07', 'id', 'ZZD11B', 'nombre', 'ZZ GASOLINERA PRUEBA'))),
+         null, 'c6-pruebas-d11-corte.qfx');
+  perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d + 21, v_fin, null, jsonb_build_array(
+            jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 22, 'monto', '-250.00', 'id', 'ZZD11C', 'nombre', 'ZZ MADERERA PRUEBA'),
+            jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 25, 'monto', '-33.10', 'id', 'ZZD11D', 'nombre', 'ZZ PEAJE PRUEBA'),
+            jsonb_build_object('tipo', 'CREDIT', 'fecha', v_fin - 2, 'monto', '12.34', 'id', 'ZZD11E', 'nombre', 'ZZ DEVOLUCION PRUEBA'))),
+          null, 'c6-pruebas-d11-despues.qfx');
+  perform fn_banco_casar_todo('2100-9996');
+  if p_clasificar then
+    foreach v_f in array array['ZZD11A', 'ZZD11B', 'ZZD11C', 'ZZD11D', 'ZZD11E'] loop
+      perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', v_f),
+                                  jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                  'c6-pruebas: material de la obra');
+    end loop;
+  end if;
+  return (v_r->>'archivo')::uuid;
+end $$;
+revoke execute on function pg_temp.c6_d11_montar(boolean) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_d11_pide(p jsonb) returns text
+language sql
+immutable
+as $$ select jsonb_build_object('desde_corte', p)::text $$;
+revoke execute on function pg_temp.c6_d11_pide(jsonb) from public, anon, authenticated, service_role;
+
+-- (En plpgsql: con un c6 de antes, sin la columna, la prueba sale en rojo
+-- en vez de parar el archivo al crearla.)
+create or replace function pg_temp.c6_d11_vista(p_conc uuid) returns text
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+begin
+  return coalesce((select coalesce(v.desde_corte->>'estado', '-')
+                          || case when v.desde_corte->>'estado' = 'no_cuadra' then ':' || (v.desde_corte->>'fin_segun_siguiente')
+                                  when v.desde_corte->>'estado' = 'cambio' then ':' || (v.desde_corte->>'saldo_ahora')
+                                  else '' end
+                          || case when v.desde_corte is not null and coalesce(v.desde_corte->>'texto', '') = '' then ':sin_texto' else '' end
+                     from v_conciliacion v where v.conciliacion_id = p_conc), 'no_está');
+end $$;
+revoke execute on function pg_temp.c6_d11_vista(uuid) from public, anon, authenticated, service_role;
+
+-- 186. (C-D11) EL SALDO DEL CORTE MÁS LO QUE PASÓ DESPUÉS. El cierre pide la
+--      conciliación al último día del mes y la tarjeta corta el 21. Desde
+--      el corte: SOLO CALCULAR no escribe nada, ofrece el estado de cuenta
+--      del corte y lo usa sin que se diga (1,000.17 + 3 movimientos,
+--      270.76 = 1,270.93); con la fecha y el saldo escritos («1,000.17»)
+--      da lo mismo y el documento dice que se escribió a mano; USARLO crea
+--      la conciliación del fin de mes con ese saldo, su motivo y su
+--      documento ya escritos (no pide nada más) y marcada provisional
+--      (v_conciliacion), cuadra (0.00) y se confirma como cualquier otra:
+--      lo que pide el cierre (confirmada al último día o después). Y EL
+--      STATEMENT SIGUIENTE (el del 21 del mes que viene, con lo del 22 al
+--      fin de mes otra vez y una compra más): si dice lo mismo, la
+--      confirma; si dice otro saldo, «no cuadra» y da el saldo que él
+--      implica al fin de mes (1,300.01); y si trae un cargo del tramo que
+--      no estaba, «cambio» con el saldo de ahora (1,283.27).
+do $$
+declare
+  v_obt  text;
+  v_esp  text := 'solo=20:1000.17+3:270.76=1270.93:true ofrece=1:t nada=0 escrito=1270.93:true:t usar=1270.93:t:t:20 '
+                 'dif=0.00:0:true prov=provisional confirmada=confirmada cierre=t mal=no_cuadra:1300.01 tarde=cambio:1283.27 '
+                 'siguiente=confirmado';
+  v_c    jsonb;
+  v_arch uuid;
+  v_id   uuid;
+  v_x    text;
+  d      date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_fin  date;
+begin
+  if d is null then
+    insert into _pruebas values (186, '(C-D11) la tarjeta que corta a mitad de mes: el saldo del corte más lo que pasó después, provisional hasta el statement siguiente',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  v_fin := (date_trunc('month', d) + interval '1 month' - interval '1 day')::date;
+  begin
+    v_arch := pg_temp.c6_d11_montar(true);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    v_obt := format('solo=%s:%s+%s:%s=%s:%s ofrece=%s:%s nada=%s', (v_c->>'corte')::date - d, v_c->>'saldo_corte', v_c->>'n',
+                    v_c->>'efecto', v_c->>'saldo_fin', v_c->>'puede', jsonb_array_length(coalesce(v_c->'archivos', '[]')),
+                    (v_c->'archivos'->0->>'id') = v_arch::text,
+                    (select count(*) from conciliaciones x where x.cuenta = '2100-9996'));
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'corte', d + 20,
+                                                                                  'saldo_corte', '1,000.17')));
+    v_obt := v_obt || format(' escrito=%s:%s:%s', v_c->>'saldo_fin', v_c->>'puede',
+                             case when v_c->>'documento' like '%escrito a mano%' then 't' else 'f' end);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch)));
+    v_id := (v_c->>'conciliacion')::uuid;
+    v_obt := v_obt || (select format(' usar=%s:%s:%s:%s', x.saldo_statement,
+                                     case when x.saldo_motivo like 'Saldo provisional desde el corte:%' then 't' else 'f' end,
+                                     case when x.saldo_documento like '%c6-pruebas-d11-corte.qfx%' then 't' else 'f' end,
+                                     (x.desde_corte->>'corte')::date - d)
+                         from conciliaciones x where x.id = v_id);
+    v_obt := v_obt || format(' dif=%s:%s:%s', v_c->>'diferencia', coalesce(v_c->>'n_pide_motivo', '-'), v_c->>'lista_para_confirmar');
+    v_obt := v_obt || ' prov=' || pg_temp.c6_d11_vista(v_id);
+    v_obt := v_obt || ' confirmada=' || (fn_conciliacion_confirmar(v_id)->>'estado');
+    v_obt := v_obt || ' cierre=' || case when exists (select 1 from conciliaciones x
+                                                       where x.cuenta = '2100-9996' and x.estado = 'confirmada' and x.tipo = 'normal'
+                                                         and x.fecha_corte >= v_fin) then 't' else 'f' end;
+    -- (el statement siguiente que dice otro saldo; se deshace)
+    begin
+      perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d + 21, v_fin + 21, -1400.00, jsonb_build_array(
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 22, 'monto', '-250.00', 'id', 'ZZD11C', 'nombre', 'ZZ MADERERA PRUEBA'),
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 25, 'monto', '-33.10', 'id', 'ZZD11D', 'nombre', 'ZZ PEAJE PRUEBA'),
+                jsonb_build_object('tipo', 'CREDIT', 'fecha', v_fin - 2, 'monto', '12.34', 'id', 'ZZD11E', 'nombre', 'ZZ DEVOLUCION PRUEBA'),
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', v_fin + 5, 'monto', '-99.99', 'id', 'ZZD11G', 'nombre', 'ZZ PAPELERIA PRUEBA'))),
+              null, 'c6-pruebas-d11-siguiente-mal.qfx');
+      v_x := pg_temp.c6_d11_vista(v_id);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    v_obt := v_obt || ' mal=' || v_x;
+    -- (el statement siguiente que trae un cargo del tramo que no estaba; se deshace)
+    begin
+      perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d + 21, v_fin + 21, -1383.26, jsonb_build_array(
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 22, 'monto', '-250.00', 'id', 'ZZD11C', 'nombre', 'ZZ MADERERA PRUEBA'),
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 25, 'monto', '-33.10', 'id', 'ZZD11D', 'nombre', 'ZZ PEAJE PRUEBA'),
+                jsonb_build_object('tipo', 'CREDIT', 'fecha', v_fin - 2, 'monto', '12.34', 'id', 'ZZD11E', 'nombre', 'ZZ DEVOLUCION PRUEBA'),
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', v_fin - 1, 'monto', '-12.34', 'id', 'ZZD11F', 'nombre', 'ZZ FERRETERIA TARDE PRUEBA'),
+                jsonb_build_object('tipo', 'DEBIT', 'fecha', v_fin + 5, 'monto', '-99.99', 'id', 'ZZD11G', 'nombre', 'ZZ PAPELERIA PRUEBA'))),
+              null, 'c6-pruebas-d11-siguiente-tarde.qfx');
+      v_x := pg_temp.c6_d11_vista(v_id);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    v_obt := v_obt || ' tarde=' || v_x;
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d + 21, v_fin + 21, -1370.92, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 22, 'monto', '-250.00', 'id', 'ZZD11C', 'nombre', 'ZZ MADERERA PRUEBA'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 25, 'monto', '-33.10', 'id', 'ZZD11D', 'nombre', 'ZZ PEAJE PRUEBA'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', v_fin - 2, 'monto', '12.34', 'id', 'ZZD11E', 'nombre', 'ZZ DEVOLUCION PRUEBA'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', v_fin + 5, 'monto', '-99.99', 'id', 'ZZD11G', 'nombre', 'ZZ PAPELERIA PRUEBA'))),
+            null, 'c6-pruebas-d11-siguiente.qfx');
+    v_obt := v_obt || ' siguiente=' || pg_temp.c6_d11_vista(v_id);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (186, '(C-D11) la tarjeta que corta a mitad de mes: el saldo del corte más lo que pasó después, provisional hasta el statement siguiente',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 187. (C-D11) LO QUE NO DEJA CALCULAR DESDE EL CORTE, Y LO QUE CUENTA. En un
+--      banco (la cuenta de prueba 1098, que corta el 15 con 500.00) el saldo
+--      suma lo de después (570.00). En la tarjeta: con lo importado sin
+--      llegar al fin de mes no se calcula (dice hasta dónde llega) y usarlo
+--      es MX008; con un cargo de Plaid que puede ser el mismo que uno del
+--      estado de cuenta y nadie lo ha dicho, tampoco (MX008). Dicho «es el
+--      mismo», no cuenta; lo que Plaid quitó, tampoco; lo ignorado (algo
+--      personal) sí: el banco lo cobró y está en su saldo. Un saldo del
+--      corte que no es el del estado de cuenta del banco de ese día no se
+--      calcula. Usado, la vista cuenta lo mismo (provisional, sin
+--      «cambio»). Y lo mal pedido es 22023: el corte en o después del fin de
+--      mes, a más de 45 días, el archivo de otra cuenta, un archivo y otro
+--      saldo escrito, y lo que no es {"desde_corte": {…}}.
+do $$
+declare
+  v_obt  text;
+  v_esp  text := 'banco=570.00:2:70.00:true corto=false:t:MX008 dudoso=false:t:MX008 tramo=3:303.10:1303.27:true usada=provisional '
+                 'contra=false:t '
+                 'fecha=22023 lejos=22023 otra=22023 choca=22023 json=22023 roto=22023';
+  v_c    jsonb;
+  v_r    jsonb;
+  v_arch uuid;
+  v_ab   uuid;
+  v_e    text;
+  d      date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_fin  date;
+begin
+  if d is null then
+    insert into _pruebas values (187, '(C-D11) desde el corte: lo que no deja calcular (lo importado corto, un posible duplicado sin contestar, otro saldo que el del banco) y lo que cuenta',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  v_fin := (date_trunc('month', d) + interval '1 month' - interval '1 day')::date;
+  begin
+    perform pg_temp.c6_montar();
+    -- El banco: corta el 15 con 500.00; después, +100.00 y −30.00.
+    v_r := fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 14, 500.00, jsonb_build_array(
+             jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 2, 'monto', '500.00', 'id', 'ZZD11K', 'nombre', 'ZZ DEPOSITO PRUEBA'))),
+           '1098', 'c6-pruebas-d11-banco-corte.qfx');
+    v_ab := (v_r->>'archivo')::uuid;
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d + 15, v_fin, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 16, 'monto', '100.00', 'id', 'ZZD11L', 'nombre', 'ZZ OTRO DEPOSITO PRUEBA'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 20, 'monto', '-30.00', 'id', 'ZZD11M', 'nombre', 'ZZ CARGO PRUEBA'))),
+            '1098', 'c6-pruebas-d11-banco-despues.qfx');
+    v_c := fn_conciliar('1098', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    v_obt := format('banco=%s:%s:%s:%s', v_c->>'saldo_fin', v_c->>'n', v_c->>'efecto', v_c->>'puede');
+    -- La tarjeta: lo de después del corte llega solo hasta tres días antes del fin de mes.
+    v_r := fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d, d + 20, -1000.17, jsonb_build_array(
+             jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 3, 'monto', '-600.10', 'id', 'ZZD11A', 'nombre', 'ZZ FERRETERIA PRUEBA'),
+             jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 15, 'monto', '-400.07', 'id', 'ZZD11B', 'nombre', 'ZZ GASOLINERA PRUEBA'))),
+           null, 'c6-pruebas-d11-corte.qfx');
+    v_arch := (v_r->>'archivo')::uuid;
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d + 21, v_fin - 3, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 22, 'monto', '-250.00', 'id', 'ZZD11C', 'nombre', 'ZZ MADERERA PRUEBA'),
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', d + 25, 'monto', '-33.10', 'id', 'ZZD11D', 'nombre', 'ZZ PEAJE PRUEBA'))),
+            null, 'c6-pruebas-d11-despues.qfx');
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || format(' corto=%s:%s:%s', v_c->>'puede', case when v_c->>'falta' like '%llega al%' then 't' else 'f' end, v_e);
+    -- Plaid llega al fin de mes: el mismo peaje con otro texto, un café que después quita y algo personal.
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas-d11-plaid',
+              'desde', (d + 21)::text, 'hasta', v_fin::text, 'filas', jsonb_build_array(
+                jsonb_build_object('id', 'zz-d11-dup', 'fecha', d + 25, 'plaid_monto', '33.10', 'descripcion', 'ZZ TOLL PRUEBA'),
+                jsonb_build_object('id', 'zz-d11-q', 'fecha', d + 26, 'plaid_monto', '7.77', 'descripcion', 'ZZ CAFE PRUEBA'),
+                jsonb_build_object('id', 'zz-d11-p', 'fecha', d + 27, 'plaid_monto', '20.00', 'descripcion', 'ZZ PERSONAL PRUEBA'))));
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || format(' dudoso=%s:%s:%s', v_c->>'puede', case when v_c->>'falta' like '%mismo cargo%' then 't' else 'f' end, v_e);
+    perform fn_banco_duplicado(pg_temp.c6_mov('2100-9996', 'zz-d11-dup'), true, 'c6-pruebas: es el mismo peaje');
+    perform fn_banco_ignorar(pg_temp.c6_mov('2100-9996', 'zz-d11-p'), 'c6-pruebas: algo personal');
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas-d11-plaid-quita',
+              'quitadas', jsonb_build_array('zz-d11-q'), 'filas', '[]'::jsonb));
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    v_obt := v_obt || format(' tramo=%s:%s:%s:%s', v_c->>'n', v_c->>'efecto', v_c->>'saldo_fin', v_c->>'puede');
+    -- (usado, la vista cuenta lo mismo: también sin lo dicho, sin lo quitado y con lo ignorado)
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch)));
+    v_obt := v_obt || ' usada=' || pg_temp.c6_d11_vista((v_c->>'conciliacion')::uuid);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'corte', d + 20,
+                                                                                  'saldo_corte', '1,000.71')));
+    v_obt := v_obt || format(' contra=%s:%s', v_c->>'puede', case when v_c->>'falta' like '%1000.17%' then 't' else 'f' end);
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'corte', v_fin,
+                                                                                     'saldo_corte', '10.00'))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' fecha=' || v_e;
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'corte', v_fin - 50,
+                                                                                     'saldo_corte', '10.00'))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' lejos=' || v_e;
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'archivo', v_ab))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' otra=' || v_e;
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('solo_calcular', true, 'archivo', v_arch,
+                                                                                     'saldo_corte', '999.99'))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' choca=' || v_e;
+    begin
+      perform fn_conciliar('2100-9996', v_fin, '{"desde_corte": 5}'); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' json=' || v_e;
+    begin
+      perform fn_conciliar('2100-9996', v_fin, '{"desde_corte": {"corte"'); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' roto=' || v_e;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (187, '(C-D11) desde el corte: lo que no deja calcular (lo importado corto, un posible duplicado sin contestar, otro saldo que el del banco) y lo que cuenta',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 188. (C-D11) LA CONCILIACIÓN PROVISIONAL, ABIERTA, CUANDO ALGO CAMBIA.
+--      Usado el saldo desde el corte, llega un cargo del tramo que no
+--      estaba (y se clasifica): la conciliación ya no cuadra, «Lo que
+--      falta» pide calcular otra vez desde el corte, no se confirma
+--      (MX008) y la vista dice «cambio». Calculado otra vez: 1,283.27,
+--      cuadra y se puede confirmar. Escribir el MISMO saldo a mano no
+--      quita nada; escribir OTRO quita el motivo, el documento y lo
+--      provisional (ya no es el del corte). Un lote de Plaid con su saldo
+--      del fin de mes, que no dice lo mismo, no pide motivo (lo tiene: el
+--      del cálculo) y el aviso lo dice; el cálculo lo avisa antes. Y con la
+--      del fin de mes ya confirmada, calcular dice que no se puede y
+--      usarlo es MX008.
+do $$
+declare
+  v_obt  text;
+  v_esp  text := 'tarde=-12.34:1:t confirmar=MX008 vista=cambio otra_vez=1283.27:0.00:0:true igual=provisional otro=-:-:-:- '
+                 'plaid=0:t:t cerrada=false:t:MX008';
+  v_c    jsonb;
+  v_arch uuid;
+  v_id   uuid;
+  v_e    text;
+  d      date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_fin  date;
+begin
+  if d is null then
+    insert into _pruebas values (188, '(C-D11) la conciliación provisional abierta cuando algo cambia: pide calcular otra vez; otro saldo a mano la deja de ser',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  v_fin := (date_trunc('month', d) + interval '1 month' - interval '1 day')::date;
+  begin
+    v_arch := pg_temp.c6_d11_montar(true);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch)));
+    v_id := (v_c->>'conciliacion')::uuid;
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', v_fin - 1, v_fin, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'DEBIT', 'fecha', v_fin - 1, 'monto', '-12.34', 'id', 'ZZD11F', 'nombre', 'ZZ FERRETERIA TARDE PRUEBA'))),
+            null, 'c6-pruebas-d11-tarde.qfx');
+    perform fn_banco_casar_todo('2100-9996');
+    perform fn_banco_clasificar(pg_temp.c6_mov('2100-9996', 'ZZD11F'),
+                                jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                'c6-pruebas: material de la obra');
+    v_c := fn_conciliar('2100-9996', v_fin, null);
+    v_obt := format('tarde=%s:%s:%s', v_c->>'diferencia', coalesce(v_c->>'n_pide_motivo', '-'),
+                    case when v_c->>'falta' like '%calcula otra vez el saldo desde el corte%' then 't' else 'f' end);
+    begin perform fn_conciliacion_confirmar(v_id); v_e := 'confirmada'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' confirmar=' || v_e || ' vista=' || split_part(pg_temp.c6_d11_vista(v_id), ':', 1);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch)));
+    v_obt := v_obt || format(' otra_vez=%s:%s:%s:%s', v_c->>'saldo_statement', v_c->>'diferencia', coalesce(v_c->>'n_pide_motivo', '-'),
+                             v_c->>'lista_para_confirmar');
+    perform fn_conciliar('2100-9996', v_fin, '1,283.27');
+    v_obt := v_obt || ' igual=' || pg_temp.c6_d11_vista(v_id);
+    perform fn_conciliar('2100-9996', v_fin, '1,300.00');
+    v_obt := v_obt || (select format(' otro=%s:%s:%s:%s', coalesce(x.saldo_motivo, '-'), coalesce(x.saldo_documento, '-'),
+                                     coalesce(x.desde_corte::text, '-'), coalesce(v.desde_corte::text, '-'))
+                         from conciliaciones x join v_conciliacion v on v.conciliacion_id = x.id where x.id = v_id);
+    perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch)));
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas-d11-plaid-saldo',
+              'plaid_saldo', '1350.00', 'saldo_al', v_fin::text, 'filas', '[]'::jsonb));
+    v_c := fn_conciliar('2100-9996', v_fin, null);
+    v_obt := v_obt || format(' plaid=%s:%s', coalesce(v_c->>'n_pide_motivo', '-'),
+                             case when v_c->>'avisos' like '%Vale el que escribiste%' then 't' else 'f' end);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    v_obt := v_obt || ':' || case when v_c->>'avisos' like '%1350.00%' then 't' else 'f' end;
+    perform fn_conciliacion_confirmar(v_id);
+    v_c := fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide('{"solo_calcular": true}'));
+    begin
+      perform fn_conciliar('2100-9996', v_fin, pg_temp.c6_d11_pide(jsonb_build_object('archivo', v_arch))); v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || format(' cerrada=%s:%s:%s', v_c->>'puede', case when v_c->>'falta' like '%confirmada%' then 't' else 'f' end, v_e);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (188, '(C-D11) la conciliación provisional abierta cuando algo cambia: pide calcular otra vez; otro saldo a mano la deja de ser',
                                v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 

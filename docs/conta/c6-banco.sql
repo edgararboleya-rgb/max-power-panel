@@ -11,11 +11,14 @@
 -- ESTA MISMA ENTREGA (sus marcas: c2 2026100201, c3 2026092601 y c4
 -- 2026100901; ver «CAMBIOS A c2, c3 Y c4», abajo: en la ronda 4 cambiaron
 -- c2 y c4, y en la ronda 5 c4 —la 2540 corriente—; se pegan ANTES que este,
--- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026121404
--- (fn_banco_version; la del 14-dic-2026, C-F33: quién paga por un cliente
--- —el cobro que llega con el nombre de otra empresa, la del cliente o la de
--- quien paga por él—, ver «C-F33», abajo. La anterior, 2026121403, la del
--- mismo día, C-F35: el mismo cargo que llega
+-- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026121405
+-- (fn_banco_version; la del 14-dic-2026, C-D11: la tarjeta que corta a
+-- mitad de mes —«Cuadrar» al último día con el saldo del corte más lo que
+-- el banco trajo después, provisional hasta el statement siguiente—, ver
+-- «C-D11», abajo. La anterior, 2026121404, la del mismo día, C-F33: quién
+-- paga por un cliente —el cobro que llega con el nombre de otra empresa, la
+-- del cliente o la de quien paga por él—, ver «C-F33», abajo. La de antes,
+-- 2026121403, la del mismo día, C-F35: el mismo cargo que llega
 -- por Plaid y por el estado de cuenta del banco con OTRO texto queda
 -- marcado «posible duplicado» de SU gemelo, siempre de alguno, también
 -- cuando el equivocado y el de verdad llegan en la misma carga y cuando el
@@ -223,6 +226,14 @@
 --       Lo quita, con su motivo (queda en banco_pagadores). {id, pagador, ya, aviso}.
 --   CONCILIAR
 --   fn_conciliar(p_cuenta text, p_fecha_corte date, p_saldo_statement text default null)
+--       (14-dic-2026, C-D11) DESDE EL CORTE: p_saldo_statement puede ser
+--       {"desde_corte": {"archivo": "<id>"}} (el estado de cuenta del
+--       corte) o {"desde_corte": {"corte": "AAAA-MM-DD", "saldo_corte":
+--       "…"}} (escritos), y "documento" si se quiere; con "solo_calcular":
+--       true no escribe nada y devuelve el cálculo (corte, saldo_corte,
+--       movimientos, n, efecto, saldo_fin, motivo, documento, puede,
+--       falta, avisos, archivos para elegir); sin él lo usa como el saldo
+--       del statement, con su motivo y su documento, provisional (ver 6).
 --   fn_conciliacion_partida(p_partida uuid, p_clase text, p_motivo text)
 --   fn_conciliacion_confirmar(p_conciliacion uuid)
 --   fn_conciliacion_reabrir(p_conciliacion uuid, p_motivo text)
@@ -2085,6 +2096,47 @@
 --   el siguiente «Casar» rehace los demás depósitos de ese pagador). Con
 --   el c6 de antes fallan las cinco.
 --
+-- C-D11 (14-dic-2026; marca 2026121405): LA TARJETA QUE CORTA A MITAD DE
+-- MES. El cierre (c9, la 50) pide cada cuenta conciliada y confirmada al
+-- último día del mes; una tarjeta corta su statement el 21 o el 22, y
+-- Edgar solo tiene el saldo de ese corte. Ahora «Cuadrar» lo lleva al fin
+-- de mes con lo que el banco ya trajo después (Plaid, o el archivo de la
+-- actividad reciente):
+--   · fn_conciliacion_corte (6, interna) calcula el saldo al fin de mes:
+--     el del corte (de su estado de cuenta con saldo, elegido o el último
+--     del banco, o escrito) más cada movimiento de la cuenta después del
+--     corte y hasta esa fecha (fn_conciliacion_corte_tramo: también lo
+--     ignorado; no lo dicho «es el mismo», lo quitado por el banco o por
+--     Plaid ni lo de un archivo retirado), con la lista, cuántos y su
+--     suma. No se puede usar si lo importado no llega a esa fecha, si un
+--     movimiento del tramo espera que se diga si es el mismo que otro, o
+--     si el estado de cuenta del banco del corte (o el del mismo fin de
+--     mes) dice otro saldo; lo dice en llano. No escribe nada.
+--   · fn_conciliar lo pide con {"desde_corte": …} en vez del saldo (la
+--     misma función y los mismos permisos: ninguna función nueva para la
+--     API ni SECURITY DEFINER nueva): solo calcular, para verlo; o usarlo,
+--     y entonces el saldo del statement es el calculado, con su motivo y
+--     su documento ya escritos (saldo_motivo, saldo_documento) y el
+--     cálculo guardado en conciliaciones.desde_corte (1.8): provisional.
+--   · fn_conciliacion_recalcular: si el banco trae después otros
+--     movimientos de esas fechas que los del cálculo, lo dice y no se
+--     confirma hasta calcularlo otra vez (pide motivo: n_pide_motivo).
+--   · v_conciliacion (9.5) enseña el motivo, el documento y «desde_corte»
+--     con su estado: provisional, confirmado por el statement siguiente,
+--     no cuadra con él, o cambió el tramo.
+--   · NO DECIDE si un mes se cierra con una conciliación provisional: se
+--     confirma como cualquier otra y el cierre la cuenta como hasta ahora
+--     (confirmada al último día del mes o después). Eso lo decide Edgar.
+--   · LA MARCA SUBE a 2026121405.
+--   Encima de producción (c6 2026121404, con los arreglos de C-F35 y
+--   C-F33): este archivo (entero o sus tres partes), o solo
+--   docs/conta/arreglos/2026-12-14-tarjeta-corte.sql. Pruebas, de
+--   c6-pruebas.sql: la 186 (calcular, usarlo, confirmarlo, y el statement
+--   siguiente que lo confirma, que no cuadra o que trae algo del tramo),
+--   la 187 (lo que no deja calcular y lo que cuenta; un banco; lo mal
+--   pedido) y la 188 (la provisional abierta cuando algo cambia; otro
+--   saldo a mano la deja de ser). Con el c6 de antes fallan las tres.
+--
 -- EL TIEMPO (banco de pruebas, pruebas/conta/c6-volumen.sh, 27-sep, con
 -- la ronda 3: el libro de c4-volumen, 10.333 asientos, con 2026 ya
 -- cerrado —así lo deja: las pruebas corren en enero de 2027—, y 12 meses
@@ -2341,7 +2393,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026121404::bigint $$;
+as $$ select 2026121405::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -2879,6 +2931,21 @@ create unique index if not exists banco_casado_lineas_viva_unica on public.banco
 --   falta      lo que falta para confirmarla, en palabras (lo mismo que
 --              devuelve fn_conciliar), guardado al recalcularla: la
 --              pantalla lo lee de v_conciliacion (ronda 4)
+--   desde_corte  (14-dic-2026, C-D11) el saldo del statement SALIÓ DEL
+--              CORTE: la tarjeta corta a mitad de mes y el cierre pide la
+--              conciliación al último día, así que el saldo escrito es el
+--              del statement del corte más lo que el banco trajo después,
+--              hasta la fecha de esta conciliación (fn_conciliacion_corte,
+--              por fn_conciliar). Aquí queda ese cálculo: el corte y su
+--              saldo (y el archivo, si se eligió), cada movimiento que se
+--              sumó (su id, su fecha, su monto y su descripción en corto),
+--              cuántos, su suma, el saldo que dio y la huella de esos
+--              movimientos. Con él van escritos el motivo y el documento
+--              (saldo_motivo, saldo_documento). Es PROVISIONAL: lo
+--              confirma el statement siguiente (v_conciliacion lo dice), y
+--              si el banco trae después otro movimiento de esas fechas, la
+--              conciliación pide calcularlo otra vez. Escribir otro saldo
+--              lo quita, con el motivo y el documento. Nulo en las demás
 -- ---------------------------------------------------------------------
 create table if not exists public.conciliaciones (
   id                  uuid          primary key default gen_random_uuid(),
@@ -2991,6 +3058,12 @@ begin
   if not exists (select 1 from information_schema.columns c
                   where c.table_schema = 'public' and c.table_name = 'conciliaciones' and c.column_name = 'falta') then
     alter table public.conciliaciones add column falta text;
+  end if;
+  -- (14-dic-2026, C-D11: el saldo que salió del corte, ver arriba. Nula en
+  -- las de antes; una confirmada no se toca.)
+  if not exists (select 1 from information_schema.columns c
+                  where c.table_schema = 'public' and c.table_name = 'conciliaciones' and c.column_name = 'desde_corte') then
+    alter table public.conciliaciones add column desde_corte jsonb;
   end if;
 end $$;
 create index if not exists conciliacion_partidas_conc_idx  on public.conciliacion_partidas (conciliacion_id);
@@ -16348,6 +16421,11 @@ declare
   v_apsin  text;
   v_ncri   int := 0;
   v_critxt text;
+  v_cvie   boolean := false;
+  v_ctxt2  text;
+  v_cn     int;
+  v_cs     numeric;
+  v_ch     text;
 begin
   select * into c from conciliaciones where id = p_conciliacion for update;
   v_tipo := fn_banco_tipo_cuenta(c.cuenta);
@@ -16578,7 +16656,28 @@ begin
                                                   and cc.fecha_corte < c.fecha_corte), fn_puente_corte()),
                                      c.fecha_corte) x;
   end if;
-  v_npm := (case when v_sdif then 1 else 0 end) + v_npa + v_npt + v_ncri;
+  -- (14-dic-2026, C-D11) EL SALDO QUE SALIÓ DEL CORTE, con otros
+  -- movimientos de esas fechas que los de su cálculo (llegó un cargo que no
+  -- estaba, se dijo «es el mismo», Plaid quitó uno): el saldo escrito ya no
+  -- es el que da el corte. Se dice, con el de ahora, y no se confirma hasta
+  -- calcularlo otra vez (fn_conciliar con {"desde_corte": …}).
+  if c.tipo = 'normal' and c.desde_corte is not null
+     and c.saldo_statement is not distinct from (c.desde_corte->>'saldo_fin')::numeric then
+    select count(*), coalesce(sum(t.monto), 0), md5(coalesce(string_agg(t.id::text || ':' || t.monto, ',' order by t.id), ''))
+      into v_cn, v_cs, v_ch
+      from fn_conciliacion_corte_tramo(c.cuenta, (c.desde_corte->>'corte')::date, c.fecha_corte) t;
+    if v_ch is distinct from c.desde_corte->>'huella' then
+      v_cvie := true;
+      v_ctxt2 := format('el saldo del statement de esta conciliación salió del corte del %s con %s movimiento(s) del banco, y ahora el banco '
+                        'trae %s de esas fechas (con ellos serían %s, no %s): calcula otra vez el saldo desde el corte',
+                        c.desde_corte->>'corte', c.desde_corte->>'n', v_cn,
+                        ((c.desde_corte->>'saldo_corte')::numeric
+                         + case when c.desde_corte->>'tipo' = 'tarjeta' then -v_cs else v_cs end)::numeric(14,2),
+                        c.saldo_statement);
+      v_avisos := v_avisos || to_jsonb(upper(left(v_ctxt2, 1)) || substr(v_ctxt2, 2) || '.');
+    end if;
+  end if;
+  v_npm := (case when v_sdif then 1 else 0 end) + v_npa + v_npt + v_ncri + (case when v_cvie then 1 else 0 end);
   -- (La partida de la apertura que sigue en tránsito y que el banco sí trajo
   -- ANTES del corte —el statement de la tarjeta cortó antes del 30-sep y lo
   -- de entre su corte y el 30 llega fechado en septiembre, ignorado—: se
@@ -16783,6 +16882,8 @@ begin
                          case when v_ndap > 0
                               then format('%s partida(s) de la apertura que el banco ya trajo y están casadas con otra cosa (el '
                                           'dinero estaría dos veces: en QuickBooks y otra vez ahora): %s', v_ndap, v_aptxt) end)
+                  -- (C-D11: el saldo que salió del corte, con otros movimientos)
+                  when v_dif <> 0 and v_cvie then format('la diferencia es %s: %s', v_dif, v_ctxt2)
                   when v_dif <> 0 and v_prev is not null
                   then format('la diferencia es %s: %s', v_dif, v_prev)
                   -- (ronda 4: la de apertura, en palabras de la apertura; ver arriba)
@@ -16814,6 +16915,8 @@ begin
                                           'monto, una transferencia puesta dos veces? '
                                           'Corrígelo, o di por qué sigue en tránsito (fn_conciliacion_partida, con su motivo)',
                                           v_npt) end,
+                         -- (C-D11)
+                         case when v_cvie then v_ctxt2 end,
                          -- (ronda 4d: EL CONTROL)
                          case when v_ncri > 0
                               then format('%s movimiento(s) casado(s) donde lo que dice el banco del otro lado y lo que dice el libro '
@@ -16877,6 +16980,271 @@ end $$;
 revoke execute on function public.fn_conciliacion_recalcular(uuid) from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------
+-- (14-dic-2026, C-D11) EL SALDO DE FIN DE MES DESDE EL CORTE. Una tarjeta
+-- corta su statement a mitad de mes (el 21, el 22) y el cierre (c9) pide
+-- la conciliación de cada cuenta al último día del mes: Edgar tiene el
+-- saldo del corte, no el del 31. Con lo que el banco ya trajo después del
+-- corte (Plaid, o el archivo de la actividad reciente), el del 31 sale
+-- solo:
+--     saldo al fin de mes = saldo del corte + lo que pasó después
+-- (en una tarjeta, como lo dice el statement: lo que se debe; las compras
+-- lo suben, los pagos y las devoluciones lo bajan). Lo pide la pantalla a
+-- fn_conciliar con {"desde_corte": {…}} en vez del saldo, primero para
+-- verlo (solo calcular) y después para usarlo; aquí solo se calcula, sin
+-- escribir nada. Interna: sin grant a nadie de la API.
+
+-- LO QUE CUENTA del tramo (después del corte y hasta la fecha): cada
+-- movimiento de la cuenta, en el estado que esté —también lo ignorado
+-- (algo personal): el banco lo cobró y está en su saldo—, salvo el que se
+-- dijo «es el mismo» que otro (entró dos veces), el que el banco borró o
+-- Plaid quitó (no fue) y los de un archivo retirado (eran de otra
+-- cuenta). «dudoso»: un posible duplicado que nadie ha contestado (si es
+-- el mismo, contaría dos veces). v_conciliacion lo repite en SQL llano
+-- (una vista no llama a funciones del banco): si esto cambia, allí
+-- también.
+create or replace function public.fn_conciliacion_corte_tramo(p_cuenta text, p_corte date, p_fecha date)
+returns table (id uuid, fecha date, monto numeric, descripcion text, estado text, dudoso boolean)
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select m.id, m.fecha, m.monto, coalesce(nullif(btrim(m.descripcion), ''), m.desc_norm), m.estado,
+         (m.posible_duplicado_de is not null and m.duplicado is null)
+    from movimientos_banco m
+   where m.cuenta = p_cuenta and m.fecha > p_corte and m.fecha <= p_fecha
+     and m.duplicado is distinct from 'es_el_mismo'
+     and not exists (select 1 from archivos_banco a where a.id = m.archivo_id and a.retirado_el is not null)
+     and not exists (select 1 from movimientos_banco_ids i where i.movimiento_id = m.id and i.id_externo like 'quitada:%')
+$$;
+revoke execute on function public.fn_conciliacion_corte_tramo(text, date, date) from public, anon, authenticated, service_role;
+
+-- fn_conciliacion_corte(cuenta, fecha, pide) — el cálculo. p_pide:
+--   {"archivo": "<id>"}  el estado de cuenta del corte, con su saldo (de
+--                        él salen la fecha del corte y su saldo);
+--   {"corte": "AAAA-MM-DD", "saldo_corte": "1,234.56"}  escritos (el
+--                        saldo como lo dice el statement);
+--   {}                   el último estado de cuenta del banco (OFX) con
+--                        saldo de los 45 días antes de la fecha;
+-- y "documento" (opcional): dónde está el statement (si no, el nombre del
+-- archivo, o «escrito a mano»). El corte va antes de la fecha y a 45 días
+-- o menos (22023 si no; también un archivo que no es de la cuenta o sin
+-- saldo, y un archivo con otro saldo escrito al lado).
+-- NO SE PUEDE USAR («puede»: false, y «falta» dice qué, en llano):
+--   · si lo importado de la cuenta no llega a la fecha: faltaría lo último;
+--   · si un movimiento del tramo puede ser el mismo cargo que otro y nadie
+--     lo ha dicho (la Bandeja lo pregunta);
+--   · si el estado de cuenta del banco (OFX) del día del corte dice otro
+--     saldo que el escrito; o el del banco del mismo día de la fecha dice
+--     otro que el calculado (entonces vale ese: no hace falta el corte).
+--   Un lote (Plaid, CSV) con saldo ese día que no dice lo mismo es solo un
+--   aviso: el saldo de Plaid es el de hoy, con lo pendiente.
+-- Devuelve: cuenta, tipo, fecha, corte, saldo_corte (como el statement),
+-- archivo {id, nombre, formato}, movimientos [{id, fecha, monto (con el
+-- signo del libro), descripcion, estado}], n, suma (del libro), efecto (lo
+-- que mueve el saldo del statement), saldo_fin, huella, cubierto_hasta,
+-- motivo y documento (lo que quedará escrito), puede, falta, avisos, y
+-- archivos (los estados de cuenta con saldo de esos 45 días, para elegir:
+-- los del banco primero).
+create or replace function public.fn_conciliacion_corte(p_cuenta text, p_fecha date, p_pide jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+declare
+  v_pide   jsonb := case when jsonb_typeof(p_pide) = 'object' then p_pide else '{}'::jsonb end;
+  v_tipo   text := fn_banco_tipo_cuenta(p_cuenta);
+  v_sg     int;
+  v_arch   archivos_banco;
+  v_aid    uuid;
+  v_corte  date;
+  v_sc     numeric;
+  v_x      numeric;
+  v_xd     date;
+  v_archs  jsonb;
+  v_movs   jsonb;
+  v_n      int;
+  v_suma   numeric;
+  v_ndud   int;
+  v_dud    text;
+  v_hue    text;
+  v_cub    date;
+  v_efecto numeric;
+  v_fin    numeric;
+  v_falta  text[] := '{}';
+  v_avisos text[] := '{}';
+  v_otro   text;
+  v_doc    text;
+  v_mot    text;
+begin
+  if v_tipo is null then
+    raise exception using errcode = 'MX004',
+      message = format('%s no es un banco ni una tarjeta de la empresa: no tiene estado de cuenta.', coalesce(p_cuenta, 'nula'));
+  end if;
+  if p_fecha is null then
+    raise exception using errcode = '22023', message = 'Falta la fecha de la conciliación (el último día del mes).';
+  end if;
+  -- (como lo dice el statement: en una tarjeta, lo que se debe, al revés
+  -- que el libro)
+  v_sg := case when v_tipo = 'tarjeta' then -1 else 1 end;
+  -- Los estados de cuenta con su saldo de los 45 días antes, para elegir.
+  select coalesce(jsonb_agg(x.j order by x.o), '[]'::jsonb) into v_archs
+    from (select jsonb_build_object('id', a.id, 'nombre', coalesce(a.nombre, 'sin nombre'), 'formato', a.formato,
+                                    'del_banco', a.formato in ('ofx_sgml', 'ofx_xml'), 'saldo_al', a.saldo_al,
+                                    'saldo', (v_sg * a.saldo)::numeric(14,2)) as j,
+                 row_number() over (order by a.saldo_al desc, (a.formato in ('ofx_sgml', 'ofx_xml')) desc, a.importado_el desc) as o
+            from archivos_banco a
+           where a.cuenta = p_cuenta and a.saldo is not null and a.saldo_al is not null and a.retirado_el is null
+             and a.saldo_al < p_fecha and a.saldo_al >= p_fecha - 45
+           order by 2
+           limit 8) x;
+
+  -- EL CORTE: del archivo elegido, escrito, o el último del banco.
+  if fn_banco_limpio(v_pide->>'archivo') is not null then
+    begin
+      v_aid := (v_pide->>'archivo')::uuid;
+    exception when others then
+      v_aid := null;
+    end;
+    select * into v_arch from archivos_banco a where a.id = v_aid;
+    if v_arch.id is null or v_arch.cuenta <> p_cuenta or v_arch.retirado_el is not null or v_arch.saldo is null
+       or v_arch.saldo_al is null then
+      raise exception using errcode = '22023',
+        message = format('Ese archivo no es un estado de cuenta de %s con su saldo: elige uno de la lista, o escribe la fecha del corte y '
+                         'su saldo.', p_cuenta);
+    end if;
+    v_corte := v_arch.saldo_al;
+    v_sc := (v_sg * v_arch.saldo)::numeric(14,2);
+    -- (lo escrito al lado, si lo hay, dice lo mismo)
+    if fn_banco_limpio(v_pide->>'corte') is not null then
+      v_xd := fn_puente_fecha_texto(v_pide->>'corte', 'La fecha del corte');
+    end if;
+    if fn_banco_limpio(v_pide->>'saldo_corte') is not null then
+      v_x := fn_banco_saldo_texto(v_pide->>'saldo_corte', 'El saldo del corte');
+    end if;
+    if (v_xd is not null and v_xd <> v_corte) or (v_x is not null and v_x <> v_sc) then
+      raise exception using errcode = '22023',
+        message = format('El estado de cuenta «%s» corta el %s con %s; lo que escribiste dice otra cosa (%s, %s): usa uno de los dos.',
+                         coalesce(v_arch.nombre, v_arch.id::text), v_corte, v_sc, coalesce(v_xd::text, 'sin fecha'),
+                         coalesce(v_x::text, 'sin saldo'));
+    end if;
+  elsif fn_banco_limpio(v_pide->>'corte') is not null or fn_banco_limpio(v_pide->>'saldo_corte') is not null then
+    if fn_banco_limpio(v_pide->>'corte') is null then
+      raise exception using errcode = '22023', message = 'Falta la fecha del corte (la del statement).';
+    end if;
+    v_corte := fn_puente_fecha_texto(v_pide->>'corte', 'La fecha del corte');
+    v_sc := fn_banco_saldo_texto(v_pide->>'saldo_corte', 'El saldo del corte');
+    if v_sc is null then
+      raise exception using errcode = '22023', message = 'Falta el saldo del corte, como lo dice el statement.';
+    end if;
+    v_sc := v_sc::numeric(14,2);
+  else
+    select * into v_arch from archivos_banco a
+     where a.cuenta = p_cuenta and a.saldo is not null and a.saldo_al is not null and a.retirado_el is null
+       and a.formato in ('ofx_sgml', 'ofx_xml') and a.saldo_al < p_fecha and a.saldo_al >= p_fecha - 45
+     order by a.saldo_al desc, a.importado_el desc
+     limit 1;
+    if v_arch.id is not null then
+      v_corte := v_arch.saldo_al;
+      v_sc := (v_sg * v_arch.saldo)::numeric(14,2);
+    end if;
+  end if;
+  if v_corte is null then
+    return jsonb_build_object('cuenta', p_cuenta, 'tipo', v_tipo, 'fecha', p_fecha, 'puede', false, 'avisos', '[]'::jsonb,
+                              'falta', 'el corte: elige el estado de cuenta del corte, o escribe su fecha y su saldo',
+                              'archivos', v_archs);
+  end if;
+  if v_corte >= p_fecha then
+    raise exception using errcode = '22023',
+      message = format('El corte (%s) va antes de la fecha de la conciliación (%s): es el saldo de un statement que cortó antes.', v_corte,
+                       p_fecha);
+  end if;
+  if v_corte < p_fecha - 45 then
+    raise exception using errcode = '22023',
+      message = format('El corte del %s queda a más de 45 días del %s: usa un statement que corte más cerca.', v_corte, p_fecha);
+  end if;
+
+  -- LO QUE PASÓ DESPUÉS: el tramo, con su suma.
+  select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'fecha', t.fecha, 'monto', t.monto, 'descripcion', left(t.descripcion, 40),
+                                               'estado', t.estado)
+                            order by t.fecha, t.monto, t.id), '[]'::jsonb),
+         count(*), coalesce(sum(t.monto), 0), count(*) filter (where t.dudoso),
+         string_agg(format('el del %s por %s «%s»', t.fecha, t.monto, left(t.descripcion, 40)), '; ' order by t.fecha, t.id)
+           filter (where t.dudoso),
+         md5(coalesce(string_agg(t.id::text || ':' || t.monto, ',' order by t.id), ''))
+    into v_movs, v_n, v_suma, v_ndud, v_dud, v_hue
+    from fn_conciliacion_corte_tramo(p_cuenta, v_corte, p_fecha) t;
+  v_efecto := (v_sg * v_suma)::numeric(14,2);
+  v_fin := (v_sc + v_efecto)::numeric(14,2);
+
+  -- LO QUE NO DEJA USARLO.
+  -- (hasta dónde llega lo importado: el «hasta» de cada archivo vivo, o su
+  -- saldo_al si es después, como v_banco_saldos)
+  select max(greatest(a.hasta, a.saldo_al)) into v_cub from archivos_banco a where a.cuenta = p_cuenta and a.retirado_el is null;
+  if v_cub is null or v_cub < p_fecha then
+    v_falta := v_falta || format('lo importado de esta cuenta llega al %s: importa lo que pasó hasta el %s (Plaid, o el archivo de la '
+                                 'actividad reciente) y calcula otra vez', coalesce(v_cub::text, 'ninguna fecha'), p_fecha);
+  end if;
+  if v_ndud > 0 then
+    v_falta := v_falta || format('%s movimiento(s) de esas fechas pueden ser el mismo cargo que otro y nadie lo ha dicho (%s): contéstalo '
+                                 'en la Bandeja y calcula otra vez', v_ndud, v_dud);
+  end if;
+  -- (el estado de cuenta del banco de ese día, si lo hay, manda)
+  if v_arch.id is null or v_arch.formato not in ('ofx_sgml', 'ofx_xml') then
+    select string_agg(format('«%s» dice %s', coalesce(a.nombre, a.id::text), (v_sg * a.saldo)::numeric(14,2)), '; ' order by a.importado_el)
+      into v_otro
+      from archivos_banco a
+     where a.cuenta = p_cuenta and a.saldo_al = v_corte and a.saldo is not null and a.retirado_el is null
+       and a.formato in ('ofx_sgml', 'ofx_xml') and v_sg * a.saldo <> v_sc;
+    if v_otro is not null then
+      v_falta := v_falta || format('el estado de cuenta del banco del %s no dice %s: %s. Elígelo de la lista, o corrige el saldo del corte',
+                                   v_corte, v_sc, v_otro);
+    end if;
+  end if;
+  v_otro := null;
+  select string_agg(format('«%s» dice %s', coalesce(a.nombre, a.id::text), (v_sg * a.saldo)::numeric(14,2)), '; ' order by a.importado_el)
+    into v_otro
+    from archivos_banco a
+   where a.cuenta = p_cuenta and a.saldo_al = p_fecha and a.saldo is not null and a.retirado_el is null
+     and a.formato in ('ofx_sgml', 'ofx_xml') and v_sg * a.saldo <> v_fin;
+  if v_otro is not null then
+    v_falta := v_falta || format('el estado de cuenta del banco del mismo %s dice otro saldo (%s) que el calculado (%s): vale el del banco, y '
+                                 'con él no hace falta el corte. Revisa lo importado de esas fechas', p_fecha, v_otro, v_fin);
+  end if;
+  v_otro := null;
+  select string_agg(format('«%s» (%s) dice %s', coalesce(a.nombre, a.id::text), a.formato, (v_sg * a.saldo)::numeric(14,2)), '; '
+                    order by a.importado_el)
+    into v_otro
+    from archivos_banco a
+   where a.cuenta = p_cuenta and a.saldo_al = p_fecha and a.saldo is not null and a.retirado_el is null
+     and a.formato not in ('ofx_sgml', 'ofx_xml') and v_sg * a.saldo <> v_fin;
+  if v_otro is not null then
+    v_avisos := v_avisos || format('Al %s, %s, y el corte más lo de después da %s. El saldo de un lote es el del día en que se bajó (con lo '
+                                   'pendiente): si usas el calculado, la conciliación lo dice y vale el calculado, con su motivo.',
+                                   p_fecha, v_otro, v_fin);
+  end if;
+
+  -- LO QUE QUEDA ESCRITO con el saldo (el motivo y el documento).
+  v_mot := format('Saldo provisional desde el corte: el statement del %s dice %s%s; más lo que el banco trajo del %s al %s (%s '
+                  'movimiento(s): %s) da %s al %s. Lo confirma el statement siguiente.',
+                  v_corte, v_sc, case when v_tipo = 'tarjeta' then ' (lo que se debe)' else '' end, v_corte + 1, p_fecha, v_n,
+                  case when v_efecto >= 0 then '+' else '' end || v_efecto, v_fin, p_fecha);
+  v_doc := coalesce(left(fn_banco_limpio(v_pide->>'documento'), 300),
+                    case when v_arch.id is not null
+                         then format('«%s», el estado de cuenta del %s con su saldo', coalesce(v_arch.nombre, v_arch.id::text), v_corte)
+                         else format('el statement del %s (su saldo, escrito a mano)', v_corte) end);
+  return jsonb_build_object(
+    'cuenta', p_cuenta, 'tipo', v_tipo, 'fecha', p_fecha, 'corte', v_corte, 'saldo_corte', v_sc,
+    'archivo', case when v_arch.id is not null
+                    then jsonb_build_object('id', v_arch.id, 'nombre', v_arch.nombre, 'formato', v_arch.formato) end,
+    'movimientos', v_movs, 'n', v_n, 'suma', v_suma, 'efecto', v_efecto, 'saldo_fin', v_fin, 'huella', v_hue,
+    'cubierto_hasta', v_cub, 'motivo', v_mot, 'documento', v_doc,
+    'puede', cardinality(v_falta) = 0, 'falta', nullif(array_to_string(v_falta, '; '), ''),
+    'avisos', to_jsonb(v_avisos), 'archivos', v_archs);
+end $$;
+revoke execute on function public.fn_conciliacion_corte(text, date, jsonb) from public, anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------
 -- fn_conciliar(cuenta, fecha_corte, saldo_statement) — «Cuadrar el mes»:
 -- crea (o recalcula, si está abierta) la conciliación de esa cuenta a esa
 -- fecha, con sus partidas y su diferencia. p_saldo_statement: el saldo
@@ -16891,6 +17259,22 @@ revoke execute on function public.fn_conciliacion_recalcular(uuid) from public, 
 -- de la confirmada del mes; la que ya quedó así se anula con su motivo
 -- (fn_conciliacion_anular, desde el SQL Editor).
 --   _rpc('fn_conciliar', { p_cuenta: '1010', p_fecha_corte: '2026-10-31', p_saldo_statement: '25310.44' })
+-- (14-dic-2026, C-D11) DESDE EL CORTE: en vez del saldo, p_saldo_statement
+-- puede traer {"desde_corte": {…}} (como texto: la llamada es la misma) con
+-- lo que pide fn_conciliacion_corte: el estado de cuenta del corte
+-- ({"archivo": "<id>"}) o su fecha y su saldo escritos ({"corte",
+-- "saldo_corte"}), y "documento" si se quiere decir dónde está. Con
+-- "solo_calcular": true no escribe nada ni pide candados: devuelve el
+-- cálculo (con «puede» y «falta», también si la conciliación de esa fecha
+-- ya está confirmada o va detrás de una confirmada), para enseñarlo antes.
+-- Sin él, lo usa: el saldo del statement es el calculado, con su motivo y
+-- su documento escritos (saldo_motivo, saldo_documento: no se piden
+-- aparte) y el cálculo en desde_corte (provisional, hasta el statement
+-- siguiente); si no se puede usar, MX008 con lo que falta. Devuelve lo de
+-- siempre más «desde_corte» (el cálculo). Escribir después otro saldo, a
+-- secas, quita el motivo, el documento y desde_corte; el mismo, no.
+--   _rpc('fn_conciliar', { p_cuenta: '2100-2013', p_fecha_corte: '2026-11-30',
+--                          p_saldo_statement: JSON.stringify({ desde_corte: { archivo: '…' } }) })
 -- ---------------------------------------------------------------------
 create or replace function public.fn_conciliar(p_cuenta text, p_fecha_corte date, p_saldo_statement text default null)
 returns jsonb
@@ -16899,10 +17283,13 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  c     conciliaciones;
-  v_id  uuid;
-  v_s   numeric;
-  v_ult date;
+  c      conciliaciones;
+  v_id   uuid;
+  v_s    numeric;
+  v_ult  date;
+  v_pide jsonb;
+  v_calc jsonb;
+  v_nota jsonb;
 begin
   perform fn_banco_exigir_dueno();
   p_cuenta := fn_banco_cuenta_resolver(p_cuenta);
@@ -16915,7 +17302,38 @@ begin
       message = format('La fecha de corte va desde el %s; la del 30-sep es la conciliación de apertura (fn_conciliacion_apertura).',
                        fn_puente_corte());
   end if;
-  if p_saldo_statement is not null then
+  -- (C-D11) {"desde_corte": {…}} en vez del saldo: ver arriba.
+  if left(btrim(coalesce(p_saldo_statement, '')), 1) = '{' then
+    begin
+      v_pide := p_saldo_statement::jsonb -> 'desde_corte';
+    exception when others then
+      v_pide := null;
+    end;
+    if v_pide is null or jsonb_typeof(v_pide) <> 'object' then
+      raise exception using errcode = '22023',
+        message = 'Lo que llegó en vez del saldo del statement no se entiende: escribe el saldo, o pide el saldo desde el corte con el '
+                  'estado de cuenta del corte (o su fecha y su saldo).';
+    end if;
+    if coalesce(v_pide->>'solo_calcular', 'false') = 'true' then
+      -- SOLO CALCULAR: sin candados ni escribir nada. Lo que no dejaría
+      -- usarlo después (la de esa fecha ya confirmada, o una confirmada
+      -- más adelante) va en «falta».
+      v_calc := fn_conciliacion_corte(p_cuenta, p_fecha_corte, v_pide);
+      select * into c from conciliaciones x where x.cuenta = p_cuenta and x.fecha_corte = p_fecha_corte;
+      select max(cc.fecha_corte) into v_ult from conciliaciones cc
+       where cc.cuenta = p_cuenta and cc.estado = 'confirmada' and cc.tipo = 'normal' and cc.fecha_corte > p_fecha_corte;
+      if c.estado = 'confirmada' or c.tipo = 'apertura' or v_ult is not null then
+        v_calc := v_calc || jsonb_build_object('puede', false, 'falta', concat_ws('; ', v_calc->>'falta',
+                    case when c.tipo = 'apertura' then 'esa es la conciliación de apertura'
+                         when c.estado = 'confirmada'
+                         then format('la conciliación de %s al %s ya está confirmada: para cambiar su saldo, se reabre con su motivo',
+                                     p_cuenta, p_fecha_corte)
+                         else format('la de %s al %s ya está confirmada, después de esta fecha: una conciliación no va detrás de la última '
+                                     'confirmada', p_cuenta, v_ult) end));
+      end if;
+      return v_calc || jsonb_build_object('solo_calcular', true, 'conciliacion', c.id, 'estado', c.estado);
+    end if;
+  elsif p_saldo_statement is not null then
     v_s := fn_banco_saldo_texto(p_saldo_statement, 'El saldo del statement');
   end if;
   -- El candado del casado (lo que se mira no cambia mientras se concilia),
@@ -16946,21 +17364,46 @@ begin
   if c.id is not null and c.tipo = 'apertura' then
     raise exception using errcode = 'MX008', message = 'Esa es la conciliación de apertura: se rehace con fn_conciliacion_apertura.';
   end if;
+  -- (C-D11) Desde el corte: el saldo es el calculado, con su motivo, su
+  -- documento y el cálculo (provisional). Lo que no deja usarlo, MX008.
+  if v_pide is not null then
+    v_calc := fn_conciliacion_corte(p_cuenta, p_fecha_corte, v_pide);
+    if not coalesce((v_calc->>'puede')::boolean, false) then
+      raise exception using errcode = 'MX008',
+        message = format('El saldo desde el corte no se puede usar todavía. Lo que falta: %s.', coalesce(v_calc->>'falta', 'el corte'));
+    end if;
+    v_s := (v_calc->>'saldo_fin')::numeric;
+    v_nota := jsonb_build_object('tipo', v_calc->'tipo', 'corte', v_calc->'corte', 'saldo_corte', v_calc->'saldo_corte',
+                                 'archivo', v_calc->'archivo', 'movimientos',
+                                 (select coalesce(jsonb_agg(m - 'estado' order by n), '[]'::jsonb)
+                                    from jsonb_array_elements(v_calc->'movimientos') with ordinality as x(m, n)),
+                                 'n', v_calc->'n', 'suma', v_calc->'suma', 'efecto', v_calc->'efecto', 'saldo_fin', v_calc->'saldo_fin',
+                                 'huella', v_calc->'huella', 'calculado_el', clock_timestamp());
+  end if;
   if c.id is null then
     v_id := gen_random_uuid();
     perform fn_banco_marca('conciliacion:' || v_id);
-    insert into conciliaciones (id, cuenta, fecha_corte, tipo, saldo_statement) values (v_id, p_cuenta, p_fecha_corte, 'normal', v_s);
+    insert into conciliaciones (id, cuenta, fecha_corte, tipo, saldo_statement, saldo_motivo, saldo_documento, desde_corte)
+    values (v_id, p_cuenta, p_fecha_corte, 'normal', v_s, v_calc->>'motivo', v_calc->>'documento', v_nota);
     perform fn_banco_marca(null);
   else
     v_id := c.id;
-    if v_s is not null and v_s is distinct from c.saldo_statement then
-      -- (otro saldo: el motivo y el documento del anterior ya no valen)
+    if v_nota is not null then
       perform fn_banco_marca('conciliacion:' || v_id);
-      update conciliaciones set saldo_statement = v_s, saldo_motivo = null, saldo_documento = null where id = v_id;
+      update conciliaciones set saldo_statement = v_s, saldo_motivo = v_calc->>'motivo', saldo_documento = v_calc->>'documento',
+                                desde_corte = v_nota
+       where id = v_id;
+      perform fn_banco_marca(null);
+    elsif v_s is not null and v_s is distinct from c.saldo_statement then
+      -- (otro saldo: el motivo y el documento del anterior ya no valen;
+      -- C-D11: y si salía del corte, ya no sale)
+      perform fn_banco_marca('conciliacion:' || v_id);
+      update conciliaciones set saldo_statement = v_s, saldo_motivo = null, saldo_documento = null, desde_corte = null where id = v_id;
       perform fn_banco_marca(null);
     end if;
   end if;
-  return fn_conciliacion_recalcular(v_id);
+  return fn_conciliacion_recalcular(v_id)
+         || case when v_calc is not null then jsonb_build_object('desde_corte', v_calc - 'archivos') else '{}'::jsonb end;
 end $$;
 revoke execute on function public.fn_conciliar(text, date, text) from public, anon, authenticated, service_role;
 grant  execute on function public.fn_conciliar(text, date, text) to authenticated;
@@ -19103,6 +19546,26 @@ select cu.cuenta,
 -- 9.5 · v_conciliacion — una por conciliación: la identidad (libros =
 -- banco + en tránsito − solo en el banco) con sus cifras, su estado, quién
 -- la confirmó (o reabrió, y por qué) y si ya se puede confirmar.
+-- (14-dic-2026, C-D11) Y al final: por qué vale el saldo escrito
+-- (saldo_motivo, saldo_documento) y, si salió del corte (desde_corte), el
+-- cálculo con lo que dice HOY:
+--   estado  provisional  nada lo confirma todavía;
+--           confirmado   el statement siguiente (el primer saldo del banco
+--                        después de esta fecha: un estado de cuenta OFX, o
+--                        el corte de una conciliación posterior hecha
+--                        desde su corte) menos lo que el banco trajo de
+--                        aquí a él da este mismo saldo;
+--           no_cuadra    da otro (fin_segun_siguiente): falta o sobra algo
+--                        del banco en esas fechas, o el corte no era ese;
+--           cambio       el banco ya no trae lo mismo del corte a esta
+--                        fecha que cuando se calculó (n_ahora, saldo_ahora):
+--                        hay que calcularlo otra vez (abierta) o reabrirla
+--                        (confirmada).
+--   texto   lo mismo, en llano, para la pantalla.
+-- Lo del tramo se cuenta como fn_conciliacion_corte_tramo, en SQL llano
+-- (la vista no llama a funciones del banco): si una cambia, la otra
+-- también. Una conciliación provisional se confirma como cualquier otra;
+-- si un mes se puede cerrar con ella lo dice el cierre (c9), no esto.
 -- ---------------------------------------------------------------------
 create view public.v_conciliacion with (security_invoker = true) as
 select c.id                         as conciliacion_id,
@@ -19156,10 +19619,87 @@ select c.id                         as conciliacion_id,
        c.hash_partidas,
        c.reabierta_por,
        c.reabierta_el,
-       c.reabierta_motivo
+       c.reabierta_motivo,
+       c.saldo_motivo,
+       c.saldo_documento,
+       case when dc.es then
+         jsonb_build_object(
+           'tipo', c.desde_corte->'tipo', 'corte', dc.corte, 'saldo_corte', dc.sc, 'archivo', c.desde_corte->'archivo', 'n', c.desde_corte->'n',
+           'efecto', c.desde_corte->'efecto', 'saldo_fin', dc.fin, 'movimientos', c.desde_corte->'movimientos',
+           'calculado_el', c.desde_corte->'calculado_el',
+           'estado', ex.estado, 'n_ahora', ah.n, 'saldo_ahora', (dc.sc + dc.sg * ah.suma)::numeric(14,2),
+           'siguiente_al', sg.fecha, 'siguiente_saldo', sg.saldo, 'siguiente_de', sg.de,
+           'fin_segun_siguiente', (sg.saldo - dc.sg * ms.suma)::numeric(14,2),
+           'texto', case ex.estado
+             when 'cambio'
+             then format('El banco ya no trae lo mismo del %s al %s que cuando se calculó: eran %s movimiento(s) y ahora son %s; con ellos el '
+                         'saldo sería %s, no %s. %s', dc.corte + 1, c.fecha_corte, c.desde_corte->>'n', ah.n,
+                         (dc.sc + dc.sg * ah.suma)::numeric(14,2), dc.fin,
+                         case when c.estado = 'confirmada' then 'Reabre la conciliación con su motivo y calcula otra vez desde el corte.'
+                              else 'Calcula otra vez desde el corte.' end)
+             when 'provisional'
+             then format('Provisional: es el saldo del statement del %s (%s) más %s movimiento(s) del banco hasta el %s. Lo confirma el '
+                         'statement siguiente cuando llegue.', dc.corte, dc.sc, c.desde_corte->>'n', c.fecha_corte)
+             when 'confirmado'
+             then format('Confirmado: %s dice %s al %s, y quitando lo que el banco trajo del %s a ese día da %s al %s, lo mismo que este '
+                         'saldo.', sg.de, sg.saldo, sg.fecha, c.fecha_corte + 1, (sg.saldo - dc.sg * ms.suma)::numeric(14,2), c.fecha_corte)
+             else format('No cuadra: %s dice %s al %s; quitando lo que el banco trajo del %s a ese día, al %s serían %s, y este saldo dice %s '
+                         '(diferencia %s). Falta o sobra algo del banco en esas fechas, o el saldo del corte no era ese. %s', sg.de,
+                         sg.saldo, sg.fecha, c.fecha_corte + 1, c.fecha_corte, (sg.saldo - dc.sg * ms.suma)::numeric(14,2), dc.fin,
+                         ((sg.saldo - dc.sg * ms.suma) - dc.fin)::numeric(14,2),
+                         case when c.estado = 'confirmada' then 'Si este saldo no era, reabre la conciliación con su motivo y hazla otra vez.'
+                              else 'Míralo antes de confirmarla.' end) end)
+       end                          as desde_corte
   from public.conciliaciones c
   join public.cuentas cu on cu.codigo = c.cuenta
-  left join public.archivos_banco ar on ar.id = c.archivo_id;
+  left join public.archivos_banco ar on ar.id = c.archivo_id
+  -- (C-D11) el saldo que salió del corte, si es el escrito
+  cross join lateral (select c.desde_corte is not null and jsonb_typeof(c.desde_corte) = 'object'
+                             and c.saldo_statement is not distinct from (c.desde_corte->>'saldo_fin')::numeric as es,
+                             (c.desde_corte->>'corte')::date as corte, (c.desde_corte->>'saldo_corte')::numeric as sc,
+                             (c.desde_corte->>'saldo_fin')::numeric as fin,
+                             case when c.desde_corte->>'tipo' = 'tarjeta' then -1 else 1 end as sg) dc
+  -- (lo del tramo hoy: lo que cuenta fn_conciliacion_corte_tramo)
+  left join lateral (select count(*) as n, coalesce(sum(m.monto), 0) as suma,
+                            md5(coalesce(string_agg(m.id::text || ':' || m.monto, ',' order by m.id), '')) as huella
+                       from public.movimientos_banco m
+                      where dc.es and m.cuenta = c.cuenta and m.fecha > dc.corte and m.fecha <= c.fecha_corte
+                        and m.duplicado is distinct from 'es_el_mismo'
+                        and not exists (select 1 from public.archivos_banco a where a.id = m.archivo_id and a.retirado_el is not null)
+                        and not exists (select 1 from public.movimientos_banco_ids i
+                                         where i.movimiento_id = m.id and i.id_externo like 'quitada:%')) ah on dc.es
+  -- (el statement siguiente: el primer saldo del banco después de esta
+  -- fecha, del estado de cuenta del banco o del corte de una conciliación
+  -- posterior hecha desde su corte)
+  left join lateral (select x.fecha, x.saldo, x.de
+                       from (select a.saldo_al as fecha, (dc.sg * a.saldo)::numeric(14,2) as saldo,
+                                    format('el estado de cuenta «%s»', coalesce(a.nombre, a.id::text)) as de, 1 as o,
+                                    a.importado_el as t
+                               from public.archivos_banco a
+                              where dc.es and a.cuenta = c.cuenta and a.saldo is not null and a.saldo_al > c.fecha_corte
+                                and a.retirado_el is null and a.formato in ('ofx_sgml', 'ofx_xml')
+                             union all
+                             select (cc.desde_corte->>'corte')::date, (cc.desde_corte->>'saldo_corte')::numeric(14,2),
+                                    format('el statement del %s (el de la conciliación del %s)', cc.desde_corte->>'corte', cc.fecha_corte),
+                                    2, cc.creada_el
+                               from public.conciliaciones cc
+                              where dc.es and cc.cuenta = c.cuenta and cc.id <> c.id and jsonb_typeof(cc.desde_corte) = 'object'
+                                and (cc.desde_corte->>'corte')::date > c.fecha_corte) x
+                      order by x.fecha, x.o, x.t desc
+                      limit 1) sg on dc.es
+  -- (lo que el banco trajo de esta fecha al statement siguiente)
+  left join lateral (select coalesce(sum(m.monto), 0) as suma
+                       from public.movimientos_banco m
+                      where m.cuenta = c.cuenta and m.fecha > c.fecha_corte and m.fecha <= sg.fecha
+                        and m.duplicado is distinct from 'es_el_mismo'
+                        and not exists (select 1 from public.archivos_banco a where a.id = m.archivo_id and a.retirado_el is not null)
+                        and not exists (select 1 from public.movimientos_banco_ids i
+                                         where i.movimiento_id = m.id and i.id_externo like 'quitada:%')) ms on sg.fecha is not null
+  cross join lateral (select case when not dc.es then null
+                                  when ah.huella is distinct from c.desde_corte->>'huella' then 'cambio'
+                                  when sg.fecha is null then 'provisional'
+                                  when sg.saldo - dc.sg * ms.suma = dc.fin then 'confirmado'
+                                  else 'no_cuadra' end as estado) ex;
 
 -- ---------------------------------------------------------------------
 -- 9.6 · v_conciliacion_partidas — lo de cada conciliación en tres grupos,
@@ -21612,7 +22152,7 @@ comment on view public.v_papel_fases               is 'c6: el papel de los asien
 comment on view public.v_banco_movimientos         is 'c6: cada movimiento con su estado, su regla, su asiento y su papel.';
 comment on view public.v_banco_bandeja             is 'c6: lo pendiente, con su motivo, su propuesta en palabras y sus opciones (qué función llamar); y lo clasificado cuyo ticket llegó después (llego_su_ticket).';
 comment on view public.v_banco_saldos              is 'c6: cada banco y tarjeta: saldo en libros, el último del banco, lo pendiente, su última conciliación y hasta dónde llegan sus archivos (el mes terminado y sin cerrar al que no llegan).';
-comment on view public.v_conciliacion              is 'c6: cada conciliación con su identidad, sus cifras y su estado.';
+comment on view public.v_conciliacion              is 'c6: cada conciliación con su identidad, sus cifras y su estado; y (C-D11) por qué vale su saldo escrito y, si salió del corte de una tarjeta, si el statement siguiente lo confirma (desde_corte).';
 comment on view public.v_conciliacion_partidas     is 'c6: lo de cada conciliación en tres grupos (en libros y no en el banco, en el banco y no en libros, casado), con su explicación y su clic.';
 comment on view public.v_prestamos                 is 'c6: cada préstamo: pagado, saldo, porción corriente y a largo plazo, y sus cuotas con su asiento.';
 comment on view public.v_prepagados                is 'c6: cada póliza: lo de QuickBooks, lo amortizado, lo que falta, si va atrasada, y cada mes con su asiento.';
@@ -21630,7 +22170,9 @@ comment on function public.fn_banco_ignorar(uuid, text)             is 'c6: lo q
 comment on function public.fn_banco_duplicado(uuid, boolean, text)  is 'c6: dice si un «posible duplicado» es el mismo movimiento que ya entró (se ignora) o no; y si el ticket que llegó después de clasificar un cargo es el suyo.';
 comment on function public.fn_banco_devolver(uuid, uuid, text)      is 'c6: un cheque devuelto: la devolución del cobro (fn_cobro_devolver) con este movimiento; el de un depósito de varios (la aplicación que rebotó): el cobro se devuelve y lo demás se registra otra vez ese día.';
 comment on function public.fn_banco_descasar(uuid, text)            is 'c6: deshace un casado con su motivo (reversa su asiento si lo puso él) y el movimiento vuelve a la bandeja.';
-comment on function public.fn_conciliar(text, date, text)           is 'c6: la conciliación de una cuenta a su fecha de corte, con sus partidas y su diferencia.';
+comment on function public.fn_conciliar(text, date, text)           is 'c6: la conciliación de una cuenta a su fecha de corte, con sus partidas y su diferencia. (C-D11) Con {"desde_corte": …} en vez del saldo: el saldo del corte más lo que el banco trajo después (solo calcular, o usarlo con su motivo y su documento, provisional).';
+comment on function public.fn_conciliacion_corte(text, date, jsonb) is 'c6 (C-D11): el saldo a una fecha desde el corte de un statement: el saldo del corte más lo que el banco trajo después, con cada movimiento, lo que no deja usarlo y el motivo y el documento que quedan escritos. Solo calcula; lo usa fn_conciliar.';
+comment on function public.fn_conciliacion_corte_tramo(text, date, date) is 'c6 (C-D11): los movimientos de una cuenta que cuentan después de un corte y hasta una fecha (sin los dichos «es el mismo», los quitados ni los de un archivo retirado; con lo ignorado).';
 comment on function public.fn_conciliacion_partida(uuid, text, text) is 'c6: la clase y el motivo de una partida en tránsito.';
 comment on function public.fn_conciliacion_confirmar(uuid)          is 'c6: confirma una conciliación con diferencia 0.00 y nada del banco sin su línea.';
 comment on function public.fn_conciliacion_reabrir(uuid, text)      is 'c6: reabre una conciliación confirmada, con su motivo (queda el rastro).';

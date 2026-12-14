@@ -3694,6 +3694,7 @@ function tabla(nombre, q) {
   if (nombre === 'proyectos' && estado.c8) filas = obrasBase();
   // con c8 la bandeja trae además los cinco cargos sin ticket de la IA; lo que ya se clasificó por la función sale
   if (nombre === 'v_banco_bandeja' && estado.c8) filas = filas.concat(IA.movs).filter(f => !IA.fuera.has(f.movimiento_id));
+  if (nombre === 'v_conciliacion' && estado.cd11 && CD11.vista) filas = filas.concat([CD11.vista]);
   if (nombre === 'v_conciliacion' && estado.concNueva) filas = filas.concat([{
     conciliacion_id: CONC_NEW, cuenta: '2100-2013', cuenta_nombre: 'Amex Business Gold', fecha_corte: '2026-10-08', periodo: '2026-10', tipo: 'normal', estado: 'abierta', saldo_libros: -14624.26, saldo_statement: 14675.12, saldo_banco: -14675.12,
     depositos_transito: 0, cargos_circulacion: 50.86, sin_casar_banco: 0, n_transito: 1, n_sin_casar: 0, n_alarmas: 0, n_dudosas: 0, n_pide_motivo: 0, diferencia: 0, lista_para_confirmar: true, identidad: 'Libros -14624.26 = banco -14675.12 + (0.00 − 50.86) − 0.00 (cuadra)', falta: null }]);
@@ -3785,8 +3786,37 @@ function cf33Rpc(fn, a) {
 const cf33Tarjetas = () => ({ [CF33.ofrece]: { clase: 'deposito', nombre: CF33_PAG, ops: ['cf33-h-o0'] }, [CF33.dicho]: { clase: 'deposito', nombre: CF33_PAG, ops: ['cf33-h-d0', 'cf33-h-d1'] },
   [CF33.sabe]: { clase: 'deposito', nombre: 'ZZLEND CAPITAL', sabe: 'prestamista', ops: ['cf33-h-s0'] } });
 function cf33Reset() { CF33.alta = null; CF33.baja = null; CF33.falla = false; estado.cf33 = false; }
+// (14-dic, C-D11) LA TARJETA QUE CORTA A MITAD DE MES, en Conciliar: «saldo del corte + lo que pasó después». Lo que contesta la base,
+// SACADO DEL BANCO (c6-banco.sql de la marca 2026121405, el guion de la 186 de c6-pruebas: la tarjeta corta el 21 de octubre con
+// 1,000.17 y lo de después, dos compras y una devolución, llega en un archivo sin saldo): solo calcular (CALC), lo escrito que no es lo
+// del estado de cuenta del banco (CONTRA), usarlo (USAR), la conciliación en v_conciliacion (VISTA), y después de un cargo del tramo que
+// llega tarde, «Recalcular» (RECALC) y la vista (VISTA2, «cambio»). Con la cuenta (la Gold de la base simulada), los ids y los nombres de
+// los archivos cambiados; los comercios son los inventados de la prueba («ZZ … PRUEBA»).
+const CD11_BANCO = {"CALC":{"n":3,"suma":-270.76,"tipo":"tarjeta","corte":"2026-10-21","falta":null,"fecha":"2026-10-31","puede":true,"avisos":[],"cuenta":"2100-2013","efecto":270.76,"estado":null,"huella":"4b0f28a86fb15708b84fc62ffd6da249","motivo":"Saldo provisional desde el corte: el statement del 2026-10-21 dice 1000.17 (lo que se debe); más lo que el banco trajo del 2026-10-22 al 2026-10-31 (3 movimiento(s): +270.76) da 1270.93 al 2026-10-31. Lo confirma el statement siguiente.","archivo":{"id":"cd110000-0000-4000-8000-0000000000a1","nombre":"ZZ-GOLD-OCT-PRUEBA.qfx","formato":"ofx_sgml"},"archivos":[{"id":"cd110000-0000-4000-8000-0000000000a1","saldo":1000.17,"nombre":"ZZ-GOLD-OCT-PRUEBA.qfx","formato":"ofx_sgml","saldo_al":"2026-10-21","del_banco":true}],"documento":"«ZZ-GOLD-OCT-PRUEBA.qfx», el estado de cuenta del 2026-10-21 con su saldo","saldo_fin":1270.93,"movimientos":[{"id":"cd110000-0000-4000-8000-000000000001","fecha":"2026-10-23","monto":-250,"estado":"casado","descripcion":"ZZ MADERERA PRUEBA"},{"id":"cd110000-0000-4000-8000-000000000002","fecha":"2026-10-26","monto":-33.1,"estado":"casado","descripcion":"ZZ PEAJE PRUEBA"},{"id":"cd110000-0000-4000-8000-000000000003","fecha":"2026-10-29","monto":12.34,"estado":"casado","descripcion":"ZZ DEVOLUCION PRUEBA"}],"saldo_corte":1000.17,"conciliacion":null,"solo_calcular":true,"cubierto_hasta":"2026-10-31"},"CONTRA":{"n":3,"suma":-270.76,"tipo":"tarjeta","corte":"2026-10-21","falta":"el estado de cuenta del banco del 2026-10-21 no dice 1000.71: «ZZ-GOLD-OCT-PRUEBA.qfx» dice 1000.17. Elígelo de la lista, o corrige el saldo del corte","fecha":"2026-10-31","puede":false,"avisos":[],"cuenta":"2100-2013","efecto":270.76,"estado":null,"huella":"4b0f28a86fb15708b84fc62ffd6da249","motivo":"Saldo provisional desde el corte: el statement del 2026-10-21 dice 1000.71 (lo que se debe); más lo que el banco trajo del 2026-10-22 al 2026-10-31 (3 movimiento(s): +270.76) da 1271.47 al 2026-10-31. Lo confirma el statement siguiente.","archivo":null,"archivos":[{"id":"cd110000-0000-4000-8000-0000000000a1","saldo":1000.17,"nombre":"ZZ-GOLD-OCT-PRUEBA.qfx","formato":"ofx_sgml","saldo_al":"2026-10-21","del_banco":true}],"documento":"el statement del 2026-10-21 (su saldo, escrito a mano)","saldo_fin":1271.47,"movimientos":[{"id":"cd110000-0000-4000-8000-000000000001","fecha":"2026-10-23","monto":-250,"estado":"casado","descripcion":"ZZ MADERERA PRUEBA"},{"id":"cd110000-0000-4000-8000-000000000002","fecha":"2026-10-26","monto":-33.1,"estado":"casado","descripcion":"ZZ PEAJE PRUEBA"},{"id":"cd110000-0000-4000-8000-000000000003","fecha":"2026-10-29","monto":12.34,"estado":"casado","descripcion":"ZZ DEVOLUCION PRUEBA"}],"saldo_corte":1000.71,"conciliacion":null,"solo_calcular":true,"cubierto_hasta":"2026-10-31"},"USAR":{"tipo":"normal","cuenta":"2100-2013","estado":"abierta","n_alarmas":0,"n_dudosas":0,"diferencia":0,"n_transito":0,"desde_corte":{"n":3,"suma":-270.76,"tipo":"tarjeta","corte":"2026-10-21","falta":null,"fecha":"2026-10-31","puede":true,"avisos":[],"cuenta":"2100-2013","efecto":270.76,"huella":"4b0f28a86fb15708b84fc62ffd6da249","motivo":"Saldo provisional desde el corte: el statement del 2026-10-21 dice 1000.17 (lo que se debe); más lo que el banco trajo del 2026-10-22 al 2026-10-31 (3 movimiento(s): +270.76) da 1270.93 al 2026-10-31. Lo confirma el statement siguiente.","archivo":{"id":"cd110000-0000-4000-8000-0000000000a1","nombre":"ZZ-GOLD-OCT-PRUEBA.qfx","formato":"ofx_sgml"},"documento":"«ZZ-GOLD-OCT-PRUEBA.qfx», el estado de cuenta del 2026-10-21 con su saldo","saldo_fin":1270.93,"movimientos":[{"id":"cd110000-0000-4000-8000-000000000001","fecha":"2026-10-23","monto":-250,"estado":"casado","descripcion":"ZZ MADERERA PRUEBA"},{"id":"cd110000-0000-4000-8000-000000000002","fecha":"2026-10-26","monto":-33.1,"estado":"casado","descripcion":"ZZ PEAJE PRUEBA"},{"id":"cd110000-0000-4000-8000-000000000003","fecha":"2026-10-29","monto":12.34,"estado":"casado","descripcion":"ZZ DEVOLUCION PRUEBA"}],"saldo_corte":1000.17,"cubierto_hasta":"2026-10-31"},"fecha_corte":"2026-10-31","n_sin_casar":0,"saldo_banco":-1270.93,"conciliacion":"cd110000-0000-4000-8000-0000000000c1","saldo_libros":-1270.93,"n_pide_motivo":0,"saldo_statement":1270.93,"sin_casar_banco":0,"cargos_circulacion":0,"depositos_transito":0,"lista_para_confirmar":true},"VISTA":{"tipo":"normal","falta":null,"cuenta":"2100-2013","estado":"abierta","motivo":null,"archivo":null,"periodo":"2026-10","creada_el":"2026-12-14T12:03:31.178792+00:00","identidad":"Libros -1270.93 = banco -1270.93 + en libros y no en el banco (0.00 − 0.00) − en el banco y no en libros (0.00) (cuadra)","n_alarmas":0,"n_dudosas":0,"archivo_id":null,"creada_por":null,"diferencia":0,"n_transito":0,"desde_corte":{"n":3,"tipo":"tarjeta","corte":"2026-10-21","texto":"Provisional: es el saldo del statement del 2026-10-21 (1000.17) más 3 movimiento(s) del banco hasta el 2026-10-31. Lo confirma el statement siguiente cuando llegue.","efecto":270.76,"estado":"provisional","archivo":{"id":"cd110000-0000-4000-8000-0000000000a1","nombre":"ZZ-GOLD-OCT-PRUEBA.qfx","formato":"ofx_sgml"},"n_ahora":3,"saldo_fin":1270.93,"movimientos":[{"id":"cd110000-0000-4000-8000-000000000001","fecha":"2026-10-23","monto":-250,"descripcion":"ZZ MADERERA PRUEBA"},{"id":"cd110000-0000-4000-8000-000000000002","fecha":"2026-10-26","monto":-33.1,"descripcion":"ZZ PEAJE PRUEBA"},{"id":"cd110000-0000-4000-8000-000000000003","fecha":"2026-10-29","monto":12.34,"descripcion":"ZZ DEVOLUCION PRUEBA"}],"saldo_ahora":1270.93,"saldo_corte":1000.17,"calculado_el":"2026-12-14T12:03:31.177539+00:00","siguiente_al":null,"siguiente_de":null,"siguiente_saldo":null,"fin_segun_siguiente":null},"fecha_corte":"2026-10-31","n_sin_casar":0,"saldo_banco":-1270.93,"calculada_el":"2026-12-14T12:03:31.20777+00:00","reabierta_el":null,"saldo_libros":-1270.93,"saldo_motivo":"Saldo provisional desde el corte: el statement del 2026-10-21 dice 1000.17 (lo que se debe); más lo que el banco trajo del 2026-10-22 al 2026-10-31 (3 movimiento(s): +270.76) da 1270.93 al 2026-10-31. Lo confirma el statement siguiente.","confirmada_el":null,"cuenta_nombre":"Amex Business Gold","hash_partidas":null,"n_pide_motivo":0,"reabierta_por":null,"saldo_archivo":null,"confirmada_por":null,"conciliacion_id":"cd110000-0000-4000-8000-0000000000c1","saldo_documento":"«ZZ-GOLD-OCT-PRUEBA.qfx», el estado de cuenta del 2026-10-21 con su saldo","saldo_statement":1270.93,"sin_casar_banco":0,"reabierta_motivo":null,"cargos_circulacion":0,"depositos_transito":0,"lista_para_confirmar":true},"RECALC":{"tipo":"normal","falta":"la diferencia es -12.34: el saldo del statement de esta conciliación salió del corte del 2026-10-21 con 3 movimiento(s) del banco, y ahora el banco trae 4 de esas fechas (con ellos serían 1283.27, no 1270.93): calcula otra vez el saldo desde el corte","avisos":["El saldo del statement de esta conciliación salió del corte del 2026-10-21 con 3 movimiento(s) del banco, y ahora el banco trae 4 de esas fechas (con ellos serían 1283.27, no 1270.93): calcula otra vez el saldo desde el corte."],"cuenta":"2100-2013","estado":"abierta","n_alarmas":0,"n_dudosas":0,"diferencia":-12.34,"n_transito":0,"fecha_corte":"2026-10-31","n_sin_casar":0,"saldo_banco":-1270.93,"conciliacion":"cd110000-0000-4000-8000-0000000000c1","saldo_libros":-1283.27,"n_pide_motivo":1,"saldo_statement":1270.93,"sin_casar_banco":0,"cargos_circulacion":0,"depositos_transito":0,"lista_para_confirmar":false},"VISTA2":{"tipo":"normal","falta":"la diferencia es -12.34: el saldo del statement de esta conciliación salió del corte del 2026-10-21 con 3 movimiento(s) del banco, y ahora el banco trae 4 de esas fechas (con ellos serían 1283.27, no 1270.93): calcula otra vez el saldo desde el corte","cuenta":"2100-2013","estado":"abierta","motivo":null,"archivo":null,"periodo":"2026-10","creada_el":"2026-12-14T12:03:31.178792+00:00","identidad":"Libros -1283.27 = banco -1270.93 + en libros y no en el banco (0.00 − 0.00) − en el banco y no en libros (0.00) (diferencia -12.34)","n_alarmas":0,"n_dudosas":0,"archivo_id":null,"creada_por":null,"diferencia":-12.34,"n_transito":0,"desde_corte":{"n":3,"tipo":"tarjeta","corte":"2026-10-21","texto":"El banco ya no trae lo mismo del 2026-10-22 al 2026-10-31 que cuando se calculó: eran 3 movimiento(s) y ahora son 4; con ellos el saldo sería 1283.27, no 1270.93. Calcula otra vez desde el corte.","efecto":270.76,"estado":"cambio","archivo":{"id":"cd110000-0000-4000-8000-0000000000a1","nombre":"ZZ-GOLD-OCT-PRUEBA.qfx","formato":"ofx_sgml"},"n_ahora":4,"saldo_fin":1270.93,"movimientos":[{"id":"cd110000-0000-4000-8000-000000000001","fecha":"2026-10-23","monto":-250,"descripcion":"ZZ MADERERA PRUEBA"},{"id":"cd110000-0000-4000-8000-000000000002","fecha":"2026-10-26","monto":-33.1,"descripcion":"ZZ PEAJE PRUEBA"},{"id":"cd110000-0000-4000-8000-000000000003","fecha":"2026-10-29","monto":12.34,"descripcion":"ZZ DEVOLUCION PRUEBA"}],"saldo_ahora":1283.27,"saldo_corte":1000.17,"calculado_el":"2026-12-14T12:03:31.177539+00:00","siguiente_al":null,"siguiente_de":null,"siguiente_saldo":null,"fin_segun_siguiente":null},"fecha_corte":"2026-10-31","n_sin_casar":0,"saldo_banco":-1270.93,"calculada_el":"2026-12-14T12:03:31.288348+00:00","reabierta_el":null,"saldo_libros":-1283.27,"saldo_motivo":"Saldo provisional desde el corte: el statement del 2026-10-21 dice 1000.17 (lo que se debe); más lo que el banco trajo del 2026-10-22 al 2026-10-31 (3 movimiento(s): +270.76) da 1270.93 al 2026-10-31. Lo confirma el statement siguiente.","confirmada_el":null,"cuenta_nombre":"Amex Business Gold","hash_partidas":null,"n_pide_motivo":1,"reabierta_por":null,"saldo_archivo":null,"confirmada_por":null,"conciliacion_id":"cd110000-0000-4000-8000-0000000000c1","saldo_documento":"«ZZ-GOLD-OCT-PRUEBA.qfx», el estado de cuenta del 2026-10-21 con su saldo","saldo_statement":1270.93,"sin_casar_banco":0,"reabierta_motivo":null,"cargos_circulacion":0,"depositos_transito":0,"lista_para_confirmar":false}};
+const CD11 = { vista: null, falla: false, conc: CD11_BANCO.USAR.conciliacion, arch: CD11_BANCO.CALC.archivo.id };
+function cd11Reset() { CD11.vista = null; CD11.falla = false; estado.cd11 = false; }
+function cd11Rpc(fn, a) {
+  if (fn !== 'fn_conciliar') return null;
+  const t = String(a.p_saldo_statement == null ? '' : a.p_saldo_statement);
+  if (!t.startsWith('{')) {
+    // «Recalcular» (sin saldo): lo que dice la base cuando llegó un cargo del tramo después de usarlo
+    if (a.p_saldo_statement == null && CD11.vista) { CD11.vista = CD11_BANCO.VISTA2; return CD11_BANCO.RECALC; }
+    return null;
+  }
+  const p = (JSON.parse(t) || {}).desde_corte || {};
+  if (p.solo_calcular) {
+    if (p.corte && p.saldo_corte === '1,000.71') return CD11_BANCO.CONTRA;
+    if (p.corte) return { ...CD11_BANCO.CALC, archivo: null, documento: 'el statement del 2026-10-21 (su saldo, escrito a mano)', motivo: CD11_BANCO.CALC.motivo };
+    return CD11_BANCO.CALC;
+  }
+  if (CD11.falla) return { status: 400, error: { code: 'MX008', message: 'El saldo desde el corte no se puede usar todavía. Lo que falta: lo importado de esta cuenta llega al 2026-10-28: importa lo que pasó hasta el 2026-10-31 (Plaid, o el archivo de la actividad reciente) y calcula otra vez.', details: null, hint: null } };
+  CD11.vista = CD11_BANCO.VISTA;
+  return CD11_BANCO.USAR;
+}
 function rpc(fn, a, auth) {
   // (14-dic, C-F33) quién paga por un cliente: sus dos funciones, el «Casar» de un depósito y, en la Bandeja nueva, su opción del banco
+  // (14-dic, C-D11) «Cuadrar» desde el corte: lo que contestó el banco (CD11_BANCO)
+  if (estado.cd11) { const r = cd11Rpc(fn, a); if (r) return r; }
   if (estado.cf33) {
     const r = cf33Rpc(fn, a); if (r) return r;
     if (estado.c17 && fn === 'fn_bandeja_validar' && [CF33.ofrece, CF33.dicho, CF33.sabe].includes(a.p_movimiento)) {
@@ -6357,6 +6387,133 @@ async function escenaCF33(b, errs) {
   cf33Reset(); estado.c17 = false; b19Reset(); conCodigo(false);
 }
 
+// (14-dic, C-D11) LA ESCENA DE LA TARJETA QUE CORTA A MITAD DE MES, en su función: SOLO=cd11 node pruebas/conta/pantalla.js corre solo
+// ella, y la corrida entera la llama al final. En Conciliar, en la computadora y en el teléfono: «¿Corta a mitad de mes?» pide el cálculo
+// (sin escribir nada) y lo enseña —el saldo al fin de mes, la cuenta, la lista con su signo, el porqué que quedará escrito y «Usar …»—;
+// escribirlo a mano (lo que falta no se manda; lo que no cuadra con el estado de cuenta del banco lo dice y no deja usarlo); el error de
+// la base al usarlo; usarlo abre la conciliación con su estado y su porqué; un cargo del tramo que llega tarde («cambió») y «Calcular
+// otra vez desde el corte»; los textos de «confirmado» y «no cuadra»; la marca en la lista; y sin desplazar a los lados.
+async function escenaCD11(b, errs) {
+  const abrirCtx = async w => {
+    const cx = await b.newContext({ viewport: { width: w, height: w < 700 ? 844 : 1000 }, deviceScaleFactor: w < 1024 ? 2 : 1, isMobile: w < 1024, hasTouch: w < 1024, serviceWorkers: 'block' });
+    await simular(cx, 'dueno');
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push(`cd11 ${w}: ` + String(e).slice(0, 200)));
+    await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+    await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q);
+    return { cx, q };
+  };
+  const ve = async (q, k, op) => { await q.evaluate(([k, o]) => window.MXP_CONTA.ir(k, o || {}), [k, op || null]); await pintado(q); };
+  const plano = async (q, sel) => (await texto(q, sel)).replace(/\s+/g, ' ').trim();
+  const ultima = (n0, fn) => desde(n0).filter(l => l.fn === fn).pop();
+  const cuantas = (n0, fn) => desde(n0).filter(l => l.fn === fn).length;
+  const tostada = q => plano(q, '#toast');
+  const sinJerga = t => !/fn_[a-z]|\bp_[a-z]|\bnull\b|undefined|NaN|\[object/.test(String(t));
+  const pide = l => { try { return JSON.parse(l.args.p_saldo_statement); } catch { return null; } };
+  const V = CD11_BANCO.VISTA;
+  for (const w of [1280, 390]) {
+    cd11Reset(); estado.cd11 = true;
+    const { cx, q } = await abrirCtx(w);
+    await ve(q, 'conciliar'); await q.waitForSelector('#ct-conc-form', { timeout: 8000 });
+    await q.locator('#ct-conc-form select[name="cuenta"]').selectOption('2100-2013');
+    // ---- calcular, sin escribir nada ----
+    let n0 = llamadas.length;
+    await q.locator('#ct-corte-abrir').click(); await q.waitForSelector('#ct-corte [data-corte-res]', { timeout: 8000 });
+    let l = ultima(n0, 'fn_conciliar');
+    const tRes = await plano(q, '#ct-corte [data-corte-res]');
+    const montos = await q.locator('#ct-corte .ct-corte-movs .ct-partida-m').allTextContents();
+    ok(`(${w} px) C-D11 · «¿Corta a mitad de mes?» pide a la base el saldo al último día del mes desde el corte, SOLO CALCULAR (fn_conciliar con {"desde_corte": {"solo_calcular": true}} en vez del saldo, al 31 de octubre), y no escribe nada`,
+      cuantas(n0, 'fn_conciliar') === 1 && !!l && l.args.p_cuenta === '2100-2013' && l.args.p_fecha_corte === '2026-10-31'
+        && l.args.p_saldo_statement === JSON.stringify({ desde_corte: { solo_calcular: true } }), JSON.stringify(l && l.args));
+    ok(`(${w} px) C-D11 · …enseña el saldo al 31 de octubre (lo que debes, $1,270.93), de dónde sale (el statement del 21 de octubre, $1,000.17, más 3 movimientos, +$270.76), la lista con su signo (las compras suben lo que debes, la devolución lo baja), el porqué que quedará escrito, y «Usar $1,270.93 al 31 oct 2026»; el statement del corte, elegido, sin pedir nada a mano`,
+      tRes.includes('Al 31 oct 2026, lo que debes: $1,270.93') && tRes.includes('El statement del 21 oct 2026: $1,000.17 · lo que pasó después (3 movimientos): +$270.76')
+        && JSON.stringify(montos.map(x => x.trim())) === '["+$250.00","+$33.10","−$12.34"]' && /ZZ MADERERA PRUEBA.*ZZ PEAJE PRUEBA.*ZZ DEVOLUCION PRUEBA/.test(tRes)
+        && tRes.includes('Quedará escrito por qué vale: Saldo provisional desde el corte:') && (await q.locator('#ct-corte-usar').textContent()).trim() === 'Usar $1,270.93 al 31 oct 2026'
+        && (await q.inputValue('#ct-corte-form select[name="archivo"]')) === CD11.arch && (await q.locator('#ct-corte [data-corte-mano]:not([hidden])').count()) === 0
+        && (await q.inputValue('#ct-corte-form input[name="fin"]')) === '2026-10-31' && sinJerga(tRes), tRes.slice(0, 300) + ' · ' + JSON.stringify(montos));
+    // ---- escribirlo a mano ----
+    await q.locator('#ct-corte-form select[name="archivo"]').selectOption('');
+    ok(`(${w} px) C-D11 · «Lo escribo yo» enseña la fecha y el saldo del corte`, (await q.locator('#ct-corte [data-corte-mano]:not([hidden])').count()) === 2);
+    await q.fill('#ct-corte-form input[name="corte"]', '2026-10-21');
+    n0 = llamadas.length;
+    await q.locator('#ct-corte-form button[type="submit"]').click(); await q.waitForTimeout(200);
+    ok(`(${w} px) C-D11 · …sin el saldo del corte no llama a nada y lo dice`, cuantas(n0, 'fn_conciliar') === 0 && /Falta el saldo del corte/.test(await plano(q, '#ct-corte-res')));
+    await q.fill('#ct-corte-form input[name="saldo_corte"]', '1,000.71');
+    n0 = llamadas.length;
+    await q.locator('#ct-corte-form button[type="submit"]').click(); await q.waitForSelector('#ct-corte [data-corte-res] [data-corte-falta]', { timeout: 8000 });
+    l = ultima(n0, 'fn_conciliar');
+    const tContra = await plano(q, '#ct-corte [data-corte-res]');
+    ok(`(${w} px) C-D11 · …con la fecha y el saldo escritos («1,000.71», TAL CUAL: lo lee la base), y lo que dice la base: el estado de cuenta del banco de ese día dice otro saldo; no deja usarlo (sin «Usar …») y lo escrito se queda en su casilla`,
+      !!l && l.args.p_saldo_statement === JSON.stringify({ desde_corte: { solo_calcular: true, corte: '2026-10-21', saldo_corte: '1,000.71' } })
+        && tContra.includes('Todavía no se puede usar: el estado de cuenta del banco del 2026-10-21 no dice 1000.71') && (await q.locator('#ct-corte-usar').count()) === 0
+        && (await q.inputValue('#ct-corte-form input[name="saldo_corte"]')) === '1,000.71', JSON.stringify(l && l.args) + ' · ' + tContra.slice(-200));
+    // ---- otra vez con el statement del corte, y usarlo ----
+    await q.locator('#ct-corte-form select[name="archivo"]').selectOption(CD11.arch);
+    n0 = llamadas.length;
+    await q.locator('#ct-corte-form button[type="submit"]').click(); await q.waitForSelector('#ct-corte-usar', { timeout: 8000 });
+    l = ultima(n0, 'fn_conciliar');
+    ok(`(${w} px) C-D11 · …y con el statement del corte elegido, por su archivo`, !!l && l.args.p_saldo_statement === JSON.stringify({ desde_corte: { solo_calcular: true, archivo: CD11.arch } }), JSON.stringify(l && l.args));
+    CD11.falla = true;
+    n0 = llamadas.length;
+    await q.locator('#ct-corte-usar').click(); await q.waitForSelector('#ct-corte-res .ct-error', { timeout: 8000 });
+    ok(`(${w} px) C-D11 · si la base no deja usarlo, lo dice ahí mismo (lo que falta, en llano), no abre nada y «Usar …» se puede tocar otra vez`,
+      cuantas(n0, 'fn_conciliar') === 1 && /no se puede usar todavía/.test(await plano(q, '#ct-corte-res .ct-error')) && await q.locator('#ct-corte-usar').isEnabled() && (await q.locator('#ct-conc-form').count()) === 1);
+    CD11.falla = false;
+    n0 = llamadas.length;
+    await q.locator('#ct-corte-usar').click(); await q.waitForSelector('[data-corte-estado]', { timeout: 8000 }); await pintado(q);
+    l = ultima(n0, 'fn_conciliar');
+    const tEst = await plano(q, '[data-corte-estado]');
+    ok(`(${w} px) C-D11 · «Usar …» manda lo mismo que se calculó, ya sin «solo calcular» ({"desde_corte": {"archivo": …}}): la base escribe el saldo, su porqué y su documento; no llama a nada más que escriba`,
+      cuantas(n0, 'fn_conciliar') === 1 && !!l && l.args.p_saldo_statement === JSON.stringify({ desde_corte: { archivo: CD11.arch } }) && l.args.p_fecha_corte === '2026-10-31'
+        && cuantas(n0, 'fn_conciliacion_confirmar') === 0, JSON.stringify(l && l.args));
+    ok(`(${w} px) C-D11 · …abre la conciliación del 31 de octubre: «Saldo desde el corte» y «provisional», lo que es (el statement del 21 oct 2026, $1,000.17, más 3 movimientos), por qué vale este saldo (el motivo y el documento que escribió la base), la lista plegada, y «Confirmar» (cuadra); el aviso lo dice`,
+      /Conciliación · Amex Business Gold/.test(await q.locator('#titulo-vista').textContent()) && tEst.startsWith('Saldo desde el corte provisional')
+        && tEst.includes('Provisional: es el saldo del statement del 21 oct 2026 ($1,000.17) más 3 movimientos del banco hasta el 31 oct 2026. Lo confirma el statement siguiente, cuando llegue.')
+        && tEst.includes('Por qué vale este saldo: ' + V.saldo_motivo) && tEst.includes('Documento: ' + V.saldo_documento) && !(await q.locator('.ct-corte-det').evaluate(d => d.open))
+        && (await q.locator('.ct-corte-det .ct-partida').count()) === 3 && (await q.locator('#ct-conf').count()) === 1 && (await q.locator('#ct-corte-otra.secundaria').count()) === 1
+        && /^Listo: el saldo al 31 oct 2026 salió del corte/.test(await tostada(q)) && sinJerga(tEst), tEst.slice(0, 300));
+    // ---- un cargo del tramo que llega tarde ----
+    n0 = llamadas.length;
+    await q.locator('#ct-recalc').click(); await q.waitForSelector('[data-corte-estado="cambio"]', { timeout: 8000 }); await pintado(q);
+    const tCam = await plano(q, '[data-corte-estado]'), tFal = await plano(q, '.ct-card .ct-aviso.warn');
+    ok(`(${w} px) C-D11 · CAMBIÓ: llegó un cargo de esas fechas después de usarlo; la conciliación dice lo que falta (calcular otra vez desde el corte), «cambió lo de esas fechas» con el saldo de ahora ($1,283.27), sin «Confirmar», y «Calcular otra vez desde el corte» es el botón principal`,
+      tCam.includes('Cambió lo de esas fechas: el cálculo usó 3 movimientos del banco después del corte y ahora hay 4; con ellos el saldo sería $1,283.27, no $1,270.93. Calcúlalo otra vez desde el corte.')
+        && /calcula otra vez el saldo desde el corte/.test(tFal) && (await q.locator('#ct-conf').count()) === 0 && (await q.locator('#ct-corte-otra:not(.secundaria)').count()) === 1, tCam.slice(0, 300));
+    n0 = llamadas.length;
+    await q.locator('#ct-corte-otra').click(); await q.waitForSelector('[data-corte-estado="provisional"]', { timeout: 8000 }); await pintado(q);
+    l = ultima(n0, 'fn_conciliar');
+    ok(`(${w} px) C-D11 · «Calcular otra vez desde el corte» manda el mismo statement y el mismo documento ({"desde_corte": {"archivo": …, "documento": …}}) a la misma fecha`,
+      !!l && l.args.p_fecha_corte === '2026-10-31' && JSON.stringify(pide(l)) === JSON.stringify({ desde_corte: { archivo: CD11.arch, documento: CD11_BANCO.VISTA2.saldo_documento } }), JSON.stringify(l && l.args));
+    // ---- lo que dice cuando llega el statement siguiente (las cifras de la 186) ----
+    CD11.vista = { ...V, estado: 'confirmada', lista_para_confirmar: false, desde_corte: { ...V.desde_corte, estado: 'confirmado', siguiente_al: '2026-11-21', siguiente_saldo: 1370.92, fin_segun_siguiente: 1270.93 } };
+    await ve(q, 'conciliar'); await q.locator('#btn-volver').isVisible() && await q.locator('#ct-volver-lista').count() && await q.locator('#ct-volver-lista').click(); await q.waitForSelector('#ct-conc-form', { timeout: 8000 });
+    ok(`(${w} px) C-D11 · en la lista, la conciliación que salió del corte lleva «desde el corte» (en verde, confirmada por el statement siguiente)`,
+      (await q.locator(`[data-conc="${CD11.conc}"]`).count()) === 1 && (await q.locator('.ct-tabla tr', { hasText: 'Amex Business Gold' }).locator('.ct-pill.ok', { hasText: 'desde el corte' }).count()) === 1);
+    await q.locator(`[data-conc="${CD11.conc}"]`).click(); await q.waitForSelector('[data-corte-estado="confirmado"]', { timeout: 8000 });
+    ok(`(${w} px) C-D11 · CONFIRMADO: «el statement del 21 nov 2026 dice $1,370.92; quitando lo que el banco trajo después del 31 oct 2026, da $1,270.93, lo mismo que este saldo»`,
+      (await plano(q, '[data-corte-texto]')) === 'Confirmado: el statement del 21 nov 2026 dice $1,370.92; quitando lo que el banco trajo después del 31 oct 2026, da $1,270.93, lo mismo que este saldo.' && (await q.locator('#ct-corte-otra').count()) === 0,
+      await plano(q, '[data-corte-texto]'));
+    CD11.vista = { ...CD11.vista, desde_corte: { ...CD11.vista.desde_corte, estado: 'no_cuadra', siguiente_saldo: 1400, fin_segun_siguiente: 1300.01 } };
+    await q.locator('#ct-volver-lista').click(); await q.waitForSelector(`[data-conc="${CD11.conc}"]`, { timeout: 8000 });
+    await q.locator(`[data-conc="${CD11.conc}"]`).click(); await q.waitForSelector('[data-corte-estado="no_cuadra"]', { timeout: 8000 });
+    ok(`(${w} px) C-D11 · NO CUADRA (confirmada): el saldo que da el statement siguiente ($1,300.01, no $1,270.93) y que se reabre con su motivo; con el botón de reabrir`,
+      (await plano(q, '[data-corte-texto]')) === 'No cuadra: el statement del 21 nov 2026 dice $1,400.00; quitando lo que el banco trajo después del 31 oct 2026, este saldo sería $1,300.01, no $1,270.93. Falta o sobra algo del banco en esas fechas, o el saldo del corte no era ese. Si este saldo no era, reábrela con su motivo y hazla otra vez.'
+        && (await q.locator('#ct-reabrir').count()) === 1, await plano(q, '[data-corte-texto]'));
+    if (w < 700) {
+      await q.locator('#ct-volver-lista').click(); await q.waitForSelector('#ct-conc-form', { timeout: 8000 });
+      await q.locator('#ct-conc-form select[name="cuenta"]').selectOption('2100-2013');
+      await q.locator('#ct-corte-abrir').click(); await q.waitForSelector('#ct-corte-usar', { timeout: 8000 });
+      const a = await q.evaluate(() => { const r = s => { const e = document.querySelector(s); const x = e && e.getBoundingClientRect(); return x ? { alto: Math.round(x.height), der: Math.round(x.right) } : null; };
+        return { doc: document.documentElement.scrollWidth, ven: window.innerWidth, abrir: r('#ct-corte-abrir'), usar: r('#ct-corte-usar'), calc: r('#ct-corte-form button[type="submit"]') }; });
+      ok(`(${w} px) C-D11 · en el teléfono el cálculo cabe sin desplazar a los lados y sus botones se tocan con el dedo (44 px o más, dentro de la pantalla)`,
+        a.doc <= a.ven + 1 && [a.abrir, a.usar, a.calc].every(x => x && x.alto >= 44 && x.der <= a.ven), JSON.stringify(a));
+    }
+    await foto(q, `cd11-${w}`);
+    await cx.close();
+  }
+  cd11Reset();
+}
+
 //@F19-ESCENA-FIN
 (async () => {
   await new Promise(r => srv.listen(8873, r));
@@ -6402,6 +6559,16 @@ async function escenaCF33(b, errs) {
     console.log('pantalla.js · SOLO la escena de quién paga por un cliente (C-F33)\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo C-F33)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (14-dic, C-D11) SOLO=cd11: solo la escena de la tarjeta que corta a mitad de mes (Conciliar: «saldo del corte + lo que pasó después»)
+  if (process.env.SOLO === 'cd11') {
+    await escenaCD11(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO la escena de la tarjeta que corta a mitad de mes (C-D11)\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo C-D11)');
     process.exit(malas ? 1 : 0);
   }
   // (fase 19) SOLO=f19: solo la escena de la Bandeja nueva y las cuentas en inglés (para trabajar en ella sin esperar a las demás)
@@ -13535,6 +13702,7 @@ async function escenaCF33(b, errs) {
   await escenaCP23(b, errs);
   // (14-dic, C-F33) quién paga por un cliente, en las dos Bandejas
   await escenaCF33(b, errs);
+  await escenaCD11(b, errs);
   ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
   console.log('pantalla.js · la pantalla del banco con la base simulada\n' + R.join('\n'));
