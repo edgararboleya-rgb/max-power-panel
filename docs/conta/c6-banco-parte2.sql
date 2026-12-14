@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 3 (marca 2026121403).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 3 (marca 2026121404).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -18,7 +18,7 @@
 set local lock_timeout = '500ms';
 
 -- LA GUARDA de la parte 2 de 3: antes tiene que estar pegada, de ESTA
--- versión (su fn_banco_version() dice 2026121403), la parte 1. Lo dice el
+-- versión (su fn_banco_version() dice 2026121404), la parte 1. Lo dice el
 -- comentario de esa función: la última parte pegada; o el de siempre, si el
 -- archivo entero (o todas sus partes) ya se pegó, y entonces las huellas
 -- selladas del banco son las de ahora (si no lo son, algo se pegó a medias
@@ -35,11 +35,11 @@ begin
     execute 'select public.fn_banco_version()' into v_ver;
     v_com := obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc');
   end if;
-  if v_ver is distinct from 2026121403 then
+  if v_ver is distinct from 2026121404 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 2 de 3) NO se aplicó, no se tocó nada: antes van las partes de esta misma versión '
-                       '(marca 2026121403), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
+                       '(marca 2026121404), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
                        'archivo entero, c6-banco.sql.',
                        case when v_ver is null then 'el banco sin pegar' else 'el banco de la marca ' || v_ver end);
   end if;
@@ -53,13 +53,13 @@ begin
     end if;
     v_paso := case when v_entero then 3 end;
   else
-    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026121403\)\. '))[1]::int;
+    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026121404\)\. '))[1]::int;
   end if;
   if v_paso is null or v_paso < 1 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 2 de 3) NO se aplicó, no se tocó nada: antes va la parte %s de esta misma versión '
-                       '(marca 2026121403); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
+                       '(marca 2026121404); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
                        coalesce(v_paso + 1, 1),
                        case when v_paso is not null then 'la última pegada es la ' || v_paso
                             when v_com = 'c6: la marca de esta versión del banco (AAAAMMDDNN).' then 'el banco no está entero (sus huellas no son las que se sellaron)'
@@ -1991,6 +1991,215 @@ revoke execute on function public.fn_banco_opciones_principio(public.movimientos
   from public, anon, authenticated, service_role;
 
 
+-- (14-dic-2026, C-F33) QUIÉN PAGA POR UN CLIENTE, en la propuesta de un
+-- depósito del banco (lo último que se le hace, en fn_banco_proponer). Dos
+-- cosas, y ninguna registra nada:
+--   1. SI LO MANDA UN PAGADOR QUE EDGAR YA DIJO (banco_pagadores, vivo: el
+--      depósito trae todas sus palabras, enteras), lo de su cliente POR EL
+--      MONTO EXACTO va PRIMERO en su bloque: sus facturas por cobrar
+--      (fn_banco_cobrar, sin comisión, que suman justo el depósito) delante
+--      de las demás facturas, y sus cobros anotados (fn_banco_casar_con con
+--      el cobro, o con las líneas de su asiento: varios candidatos) delante
+--      de los demás cobros. «Su cliente»: la obra que se dijo y las demás
+--      del mismo cliente (proyectos.cliente, como esté hoy). Lo que no es
+--      exacto (una parte de una factura, neto de una comisión, un cobro que
+--      se corrige) NO se mueve: un pagador conocido no hace cuadrar lo que
+--      no cuadra. Lo demás de la lista queda en su orden. La propuesta lo
+--      dice («Me dijiste que … paga por …»), con «pagador» (los pagadores
+--      que se aplicaron, y si hubo algo exacto suyo) y la marca «pagador»
+--      en cada opción movida. El motivo no cambia. Nada casa ni se
+--      registra solo por esto: el casado automático sigue siendo solo el
+--      cruce exacto con el libro y las reglas fijas (y el que ya hacía,
+--      con un pagador o sin él, lo sigue haciendo igual).
+--   2. SI NO, y es un depósito sin cobro que cuadra justo con UNA SOLA
+--      factura abierta (una opción exacta, sin comisión: pida o no su
+--      motivo, que es de registrar el cobro y no de quién paga), el
+--      banco nombra a alguien (fn_banco_pagador_de) y no nombra la obra ni
+--      el cliente de esa factura (una palabra de 4 letras o más de su
+--      nombre, salvo las de cualquier empresa: HOLDINGS, GROUP…), la
+--      propuesta lleva «pagador_ofrece»: ¿este pagador es ese cliente?, con
+--      lo que hay que llamar para recordarlo (fn_banco_pagador_alta). Su
+--      texto no cambia: la pregunta la hace la pantalla.
+-- Solo en un depósito de un banco, con el motivo de un depósito.
+create or replace function public.fn_banco_pagador_proponer(m public.movimientos_banco, p_prop jsonb, p_ctx jsonb default null)
+returns jsonb
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+declare
+  v_txt   text := case when m.memo is null then m.desc_norm else btrim(m.desc_norm || ' ' || fn_banco_norm(m.memo)) end;
+  v_pags  jsonb;
+  v_obras text[];
+  v_ops   jsonb;
+  v_n     int;
+  v_cli   text;
+  v_nom   text;
+  v_pag   text;
+  v_ids   bigint[];
+  v_f     record;
+  v_fact  jsonb;
+  c_comunes constant text[] := array['HOLDINGS', 'GROUP', 'SERVICES', 'SERVICE', 'CONSTRUCTION', 'COMPANY', 'ENTERPRISES',
+                                     'PROPERTIES', 'PROPERTY', 'INVESTMENTS', 'MANAGEMENT', 'DEVELOPMENT', 'HOMES', 'HOME', 'ELECTRIC',
+                                     'ELECTRICAL', 'SOLUTIONS', 'PARTNERS', 'CAPITAL', 'REALTY', 'TRUST', 'FAMILY', 'CORP',
+                                     'CORPORATION', 'INCORPORATED', 'LIMITED', 'BUILDERS', 'CONTRACTORS', 'GENERAL'];
+begin
+  if p_prop is null or m.monto <= 0
+     or coalesce(p_ctx->'tipos'->>m.cuenta, fn_banco_tipo_cuenta(m.cuenta)) is distinct from 'banco'
+     or coalesce(p_prop->>'motivo', '') not in ('deposito_sin_cobro', 'deposito_parcial', 'deposito_sin_factura', 'deposito_cobro',
+                                                 'deposito_cobros', 'deposito_otro_cobro', 'varios_candidatos', 'otro_lado_nombrado') then
+    return p_prop;
+  end if;
+  -- 1. Los pagadores que Edgar ya dijo y que este depósito nombra.
+  select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'pagador', a.pagador, 'proyecto_id', a.proyecto_id,
+                                               'cliente', coalesce(nullif(btrim(p.cliente), ''), nullif(btrim(a.cliente), ''),
+                                                                   p.nombre, a.proyecto_id))
+                            order by a.creado_el, a.id), '[]'::jsonb)
+    into v_pags
+    from banco_pagadores a
+    left join proyectos p on p.id = a.proyecto_id
+   where a.activa
+     and not exists (select 1 from regexp_split_to_table(a.pagador, ' ') w(w)
+                      where position(' ' || w.w || ' ' in ' ' || v_txt || ' ') = 0);
+  -- (lo que debe cada factura abierta —su cuenta por cobrar, s1, y su
+  -- retención, s2—: lo trae el contexto del «Casar»; sin él, se lee. Una
+  -- opción de facturas es EXACTA si cobra cada factura por lo que debe
+  -- entero, sin comisión: «Parte de la factura» cobra el depósito, no la
+  -- factura, y no lo es)
+  if jsonb_array_length(v_pags) > 0 or p_prop->>'motivo' = 'deposito_sin_cobro' then
+    v_fact := case when jsonb_typeof(p_ctx->'facturas') = 'array' then p_ctx->'facturas' else fn_banco_contexto_facturas() end;
+  end if;
+  if jsonb_array_length(v_pags) > 0 then
+    -- (sus obras: la que se dijo y las de su mismo cliente, como está hoy en Proyectos)
+    v_obras := array(select x->>'proyecto_id' from jsonb_array_elements(v_pags) x)
+               || coalesce((select array_agg(distinct p.id)
+                              from proyectos p
+                             where nullif(btrim(p.cliente), '') is not null
+                               and lower(btrim(p.cliente)) in (select lower(btrim(p2.cliente)) from proyectos p2
+                                                                where p2.id in (select x->>'proyecto_id'
+                                                                                  from jsonb_array_elements(v_pags) x))),
+                           '{}'::text[]);
+    with fa as (
+      select (x->>'id')::bigint as id, (x->>'s1')::numeric as s1, (x->>'s2')::numeric as s2
+        from jsonb_array_elements(coalesce(v_fact, '[]'::jsonb)) x),
+    o as (
+      select x.o, x.n,
+             case when x.o->>'llamar' = 'fn_banco_cobrar' and jsonb_typeof(x.o->'args'->'p_aplicaciones') = 'array' then 'f'
+                  when x.o->>'llamar' = 'fn_banco_casar_con'
+                       and (x.o->'args'->'p_con' ? 'cobro' or jsonb_typeof(x.o->'args'->'p_con'->'lineas') = 'array') then 'c' end as k
+        from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array' then p_prop->'opciones'
+                                       else '[]'::jsonb end) with ordinality as x(o, n)),
+    ob as (
+      select o.n, o.k,
+             -- (las obras que toca: las de sus facturas —o la de un anticipo—, o las del cobro anotado con que casa)
+             (select array_agg(distinct z.pid)
+                from (select coalesce((select f.proyecto_id from facturas f
+                                        where f.id = case when (e->>'factura_id') ~ '^-?[0-9]{1,18}$' then (e->>'factura_id')::bigint end),
+                                      e->>'proyecto_id') as pid
+                        from jsonb_array_elements(case when o.k = 'f' then o.o->'args'->'p_aplicaciones' else '[]'::jsonb end) e
+                       where e ? 'factura_id' or e ? 'proyecto_id'
+                      union all
+                      select ap.proyecto_id
+                        from aplicaciones_cobro ap
+                       where o.k = 'c' and (o.o->'args'->'p_con'->>'cobro') ~ '^[0-9a-fA-F-]{36}$'
+                         and ap.cobro_id = (o.o->'args'->'p_con'->>'cobro')::uuid
+                      union all
+                      select ap.proyecto_id
+                        from cobros cb
+                        join aplicaciones_cobro ap on ap.cobro_id = cb.id
+                       where o.k = 'c' and jsonb_typeof(o.o->'args'->'p_con'->'lineas') = 'array'
+                         and cb.contabilizado_en in (select (l->>'asiento_id')::uuid
+                                                       from jsonb_array_elements(o.o->'args'->'p_con'->'lineas') l
+                                                      where (l->>'asiento_id') ~ '^[0-9a-fA-F-]{36}$')) z
+               where z.pid is not null) as obras,
+             -- (¿por el monto EXACTO? Sin comisión ni «corrige»; las facturas, cada una por lo que debe entero —su
+             -- cuenta por cobrar, o su retención—, sumando justo el depósito)
+             case when o.k = 'f'
+                  then not jsonb_path_exists(o.o->'args'->'p_aplicaciones', '$[*].comision')
+                       and not exists (select 1 from jsonb_array_elements(o.o->'args'->'p_aplicaciones') e
+                                        where not exists (select 1 from fa
+                                                           where fa.id = case when (e->>'factura_id') ~ '^-?[0-9]{1,18}$'
+                                                                              then (e->>'factura_id')::bigint end
+                                                             and (e->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$'
+                                                             and (e->>'monto')::numeric
+                                                                 = case when coalesce((e->>'es_retencion')::boolean, false)
+                                                                        then fa.s2 else fa.s1 end))
+                       and (select sum((e->>'monto')::numeric) from jsonb_array_elements(o.o->'args'->'p_aplicaciones') e
+                             where (e->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$') = m.monto
+                  when o.k = 'c' then not (o.o->'args'->'p_con' ? 'comision' or o.o->'args'->'p_con' ? 'corrige')
+                  else false end as exacta
+        from o),
+    z as (
+      select o.o, o.n, (ob.obras is not null and ob.exacta and ob.obras <@ v_obras) as al,
+             min(o.n) over (partition by o.k) as primero
+        from o join ob on ob.n = o.n)
+    -- (lo suyo exacto, al lugar del primero de su bloque; lo demás, donde estaba)
+    select jsonb_agg(case when z.al then z.o || jsonb_build_object('pagador', true) else z.o end
+                     order by case when z.al then z.primero else z.n end, (not z.al), z.n),
+           count(*) filter (where z.al)
+      into v_ops, v_n
+      from z;
+    select string_agg(distinct '«' || (x->>'pagador') || '»', ' / '), string_agg(distinct x->>'cliente', ' o ')
+      into v_nom, v_cli
+      from jsonb_array_elements(v_pags) x;
+    return p_prop
+           || case when coalesce(v_n, 0) > 0 then jsonb_build_object('opciones', v_ops) else '{}'::jsonb end
+           || jsonb_build_object(
+                'pagador', jsonb_build_object('alias', v_pags, 'exacta', coalesce(v_n, 0) > 0),
+                'texto', coalesce(p_prop->>'texto' || ' ', '')
+                         || case when coalesce(v_n, 0) > 0
+                                 then format('Me dijiste que %s paga por %s: lo suyo por este monto exacto va primero (si es eso, '
+                                             'elígelo; nada se registra solo).', v_nom, v_cli)
+                                 else format('Me dijiste que %s paga por %s, pero este depósito no cuadra justo con nada suyo por '
+                                             'cobrar: míralo bien antes de elegir.', v_nom, v_cli) end);
+  end if;
+  -- 2. Si no: ¿este pagador es el cliente de la ÚNICA factura que cuadra justo?
+  if p_prop->>'motivo' is distinct from 'deposito_sin_cobro' or jsonb_typeof(p_prop->'opciones') is distinct from 'array' then
+    return p_prop;
+  end if;
+  v_pag := fn_banco_pagador_de(m.desc_norm);
+  if v_pag is null then
+    return p_prop;
+  end if;
+  select array_agg(distinct (e->>'factura_id')::bigint) into v_ids
+    from jsonb_array_elements(p_prop->'opciones') o
+    cross join lateral jsonb_array_elements(case when jsonb_typeof(o->'args'->'p_aplicaciones') = 'array'
+                                                 then o->'args'->'p_aplicaciones' else '[]'::jsonb end) e
+   where o->>'llamar' = 'fn_banco_cobrar' and (e->>'factura_id') ~ '^-?[0-9]{1,18}$'
+     and not jsonb_path_exists(o->'args'->'p_aplicaciones', '$[*].comision')
+     and (select count(distinct e2->>'factura_id') from jsonb_array_elements(o->'args'->'p_aplicaciones') e2) = 1
+     and (select sum((e2->>'monto')::numeric) from jsonb_array_elements(o->'args'->'p_aplicaciones') e2
+           where (e2->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$') = m.monto
+     -- (por lo que debe entera: no «una parte de»)
+     and not exists (select 1 from jsonb_array_elements(o->'args'->'p_aplicaciones') e2
+                      where not exists (select 1 from jsonb_array_elements(coalesce(v_fact, '[]'::jsonb)) x
+                                         where (x->>'id') = (e2->>'factura_id')
+                                           and (e2->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$'
+                                           and (e2->>'monto')::numeric
+                                               = case when coalesce((e2->>'es_retencion')::boolean, false)
+                                                      then (x->>'s2')::numeric else (x->>'s1')::numeric end));
+  if coalesce(cardinality(v_ids), 0) <> 1 then
+    return p_prop;
+  end if;
+  select f.id, f.num, f.proyecto_id, p.nombre, nullif(btrim(p.cliente), '') as cliente into v_f
+    from facturas f
+    join proyectos p on p.id = f.proyecto_id
+   where f.id = v_ids[1];
+  if not found
+     or exists (select 1 from regexp_split_to_table(fn_banco_norm(concat_ws(' ', v_f.nombre, v_f.cliente)), ' ') w(w)
+                 where length(w.w) >= 4 and w.w <> all (c_comunes)
+                   and position(' ' || w.w || ' ' in ' ' || v_txt || ' ') > 0) then
+    return p_prop;
+  end if;
+  return p_prop || jsonb_build_object('pagador_ofrece', jsonb_build_object(
+    'pagador', v_pag, 'proyecto_id', v_f.proyecto_id, 'obra', v_f.nombre, 'cliente', coalesce(v_f.cliente, v_f.nombre),
+    'factura_id', v_f.id, 'factura', v_f.num, 'monto', m.monto,
+    'llamar', 'fn_banco_pagador_alta',
+    'args', jsonb_build_object('p_movimiento', m.id, 'p_proyecto', v_f.proyecto_id, 'p_pagador', v_pag)));
+end $$;
+revoke execute on function public.fn_banco_pagador_proponer(public.movimientos_banco, jsonb, jsonb)
+  from public, anon, authenticated, service_role;
+
 -- LA PROPUESTA, con las partidas de la APERTURA delante: si el movimiento
 -- puede ser una partida en tránsito de la conciliación de apertura (lo que
 -- QuickBooks tenía al 30-sep y el banco trae ahora: fn_banco_apertura_opciones),
@@ -2011,7 +2220,9 @@ declare
   v_base jsonb := fn_banco_proponer_base(m, p_cands, p_obra, p_ctx, p_otros);
   -- (ronda 4b: y, al salir, EL PRINCIPIO en sus opciones —el patrimonio del
   -- accionista y el depósito que explica una factura piden su motivo—:
-  -- fn_banco_opciones_principio)
+  -- fn_banco_opciones_principio; y, lo último, 14-dic-2026, C-F33: QUIÉN
+  -- PAGA POR UN CLIENTE en un depósito —lo suyo exacto primero, o la
+  -- pregunta—: fn_banco_pagador_proponer)
   v_ap   jsonb;
   v_av   text;
 begin
@@ -2035,14 +2246,14 @@ begin
   end if;
   if v_base->>'motivo' in ('posible_duplicado', 'transferencia_otro_lado', 'varios_candidatos')
      or (p_ctx is not null and not coalesce(p_ctx->'aper_cuentas' ? m.cuenta, false)) then
-    return fn_banco_opciones_principio(m, v_base, p_ctx);
+    return fn_banco_pagador_proponer(m, fn_banco_opciones_principio(m, v_base, p_ctx), p_ctx);
   end if;
   v_ap := fn_banco_apertura_opciones(m);
   if v_ap is null then
-    return fn_banco_opciones_principio(m, v_base, p_ctx);
+    return fn_banco_pagador_proponer(m, fn_banco_opciones_principio(m, v_base, p_ctx), p_ctx);
   end if;
   if coalesce((v_ap->>'fuertes')::int, 0) = 0 then
-    return fn_banco_opciones_principio(m, v_base || jsonb_build_object(
+    return fn_banco_pagador_proponer(m, fn_banco_opciones_principio(m, v_base || jsonb_build_object(
       'texto', coalesce(v_base->>'texto', '')
                || case when v_ap ? 'contradice'
                        -- (ronda 4d: lo que el banco dice que es de una cuenta de la
@@ -2051,7 +2262,7 @@ begin
                                    'es ella, cásalo con ella con su motivo.', v_ap->>'contradice')
                        else ' O una parte de una partida en tránsito de la conciliación de apertura (el banco la trajo en partes): si '
                             'lo es, cásalo con ella con su motivo.' end,
-      'opciones', coalesce(v_base->'opciones', '[]'::jsonb) || (v_ap->'opciones')), p_ctx);
+      'opciones', coalesce(v_base->'opciones', '[]'::jsonb) || (v_ap->'opciones')), p_ctx), p_ctx);
   end if;
   return fn_banco_opciones_principio(m, jsonb_strip_nulls(v_base || jsonb_build_object(
     'motivo', 'partida_apertura', 'regla', 'R0 apertura', 'motivo_si_no', v_base->>'motivo',
@@ -6214,9 +6425,9 @@ revoke execute on function public.fn_banco_descasar_interno(uuid, text) from pub
 -- base que esta parte se pegó (en el comentario de fn_banco_version; la
 -- última parte le devuelve el de siempre, como el archivo entero), para que
 -- la guarda de la siguiente lo compruebe.
-comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2026121403). Falta la parte 3.';
+comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2026121404). Falta la parte 3.';
 select 'c6 · parte 2 de 3' as control,
-       public.fn_banco_version() = 2026121403
-         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2026121403). Falta la parte 3.' as ok,
-       to_jsonb('Pegada la parte 2 de 3 de c6-banco.sql (marca 2026121403). Ahora pega c6-banco-parte3.sql: hasta pegar '
+       public.fn_banco_version() = 2026121404
+         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2026121404). Falta la parte 3.' as ok,
+       to_jsonb('Pegada la parte 2 de 3 de c6-banco.sql (marca 2026121404). Ahora pega c6-banco-parte3.sql: hasta pegar '
                 'la 3 el banco está a medias y su control lo dice en rojo.'::text) as detalle;

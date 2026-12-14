@@ -3703,6 +3703,8 @@ function tabla(nombre, q) {
   ]);
   if (nombre === 'v_banco_saldos' && estado.stripeSinVista) filas = filas.filter(c => c.cuenta !== '1020'); // sin p1 no hay 1020
   if (nombre === 'v_banco_bandeja' && estado.stripeDeposito) filas = filas.concat([MOV_STRIPE, MOV_STRIPE_FUERA]);
+  // (C-F33) los depósitos de «ZZ GAMMA HOLDINGS»: la pregunta y lo ya dicho
+  if (nombre === 'v_banco_bandeja' && estado.cf33) filas = filas.concat(cf33Filas());
   if (nombre === 'v_stripe_estado') filas = filas.map(e => ({ ...e, modo: estado.stripeModo, cuadres_rojos: estado.stripeCuadreMal ? 1 : 0, alarmas: estado.stripeAlarma ? 1 : 0 }));
   // v_stripe_control: 10, 11 y 12 cuentan sus vistas; un cuadre (21) y una alarma (30) que la prueba pone en rojo
   if (nombre === 'v_stripe_control') {
@@ -3729,9 +3731,77 @@ function tabla(nombre, q) {
   }
   return filas;
 }
+// ---- (14-dic, C-F33) QUIÉN PAGA POR UN CLIENTE: dos depósitos de «ZZ GAMMA HOLDINGS» en la forma de c6 (v_banco_bandeja), con lo que
+// trae su propuesta. CF33.ofrece: cuadra justo con UNA sola factura de un cliente que el banco no nombra («pagador_ofrece»: la pregunta).
+// CF33.dicho: Edgar ya dijo que ese pagador paga por ese cliente («pagador»: lo suyo exacto, primero y marcado). Las respuestas de
+// fn_banco_pagador_alta y fn_banco_pagador_baja, con los textos de docs/conta/c6-banco.sql (los de la 181 a la 185 de c6-pruebas).
+// Todo inventado. Lo que la base deja dicho cambia la fila (la propuesta rehecha por fn_banco_casar).
+const CF33 = { ofrece: 'cf330000-0000-4000-8000-000000000001', dicho: 'cf330000-0000-4000-8000-000000000002', sabe: 'cf330000-0000-4000-8000-000000000003',
+  alias: 'cf33a1a5-0000-4000-8000-000000000001', alta: null, baja: null, falla: false };
+const CF33_CLI = 'ZZ Bdiecisiete Alfa PRUEBA', CF33_PAG = 'ZZ GAMMA HOLDINGS';
+const CF33_TXT = 'Un depósito sin cobro registrado: estas facturas abiertas lo explican. Elige y se registra su cobro con este movimiento. Nunca a ingreso.';
+const cf33Op = (id, f, num, obra, monto, pag) => ({ texto: `Factura #${num} (${obra})`, llamar: 'fn_banco_cobrar', ...(pag ? { pagador: true } : {}),
+  args: { p_movimiento: id, p_aplicaciones: [{ factura_id: f, monto }] } });
+const cf33Fila = (id, fecha, monto, propuesta, opciones, texto) => ({ movimiento_id: id, cuenta: '1010', cuenta_nombre: 'Banco operativo', fecha, periodo: fecha.slice(0, 7), monto: Number(monto),
+  descripcion: 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS', memo: null, cheque: null, tipo_banco: 'CREDIT', motivo: 'deposito_sin_cobro', texto, opciones, obra: null,
+  propuesta: { motivo: 'deposito_sin_cobro', texto, opciones, ...propuesta }, posible_duplicado_de: null, duplicado_fecha: null, duplicado_descripcion: null, duplicado_origen: null,
+  dias: 8, alarma: false, origen: 'plaid', archivo_id: 'f-cf33', importado_el: '2026-10-16T14:00:00+00:00' });
+const cf33Alias = () => ({ alias: [{ id: CF33.alias, pagador: CF33_PAG, proyecto_id: 'zz-obra-alfa', cliente: CF33_CLI }], exacta: true });
+const cf33Dicho = () => `${CF33_TXT} Me dijiste que «${CF33_PAG}» paga por ${CF33_CLI}: lo suyo por este monto exacto va primero (si es eso, elígelo; nada se registra solo).`;
+function cf33Filas() {
+  // (el que pregunta; dicho que sí, su propuesta ya lo sabe)
+  const o1 = CF33.alta
+    ? cf33Fila(CF33.ofrece, '2026-10-06', '3181.83', { pagador: cf33Alias() }, [cf33Op(CF33.ofrece, -183, 'ZZ-183A', 'zz-obra-alfa', '3181.83', true)], cf33Dicho())
+    : cf33Fila(CF33.ofrece, '2026-10-06', '3181.83', { pagador_ofrece: { pagador: CF33_PAG, proyecto_id: 'zz-obra-alfa', obra: 'ZZ Obra Alfa PRUEBA', cliente: CF33_CLI,
+        factura_id: -183, factura: 'ZZ-183A', monto: 3181.83, llamar: 'fn_banco_pagador_alta',
+        args: { p_movimiento: CF33.ofrece, p_proyecto: 'zz-obra-alfa', p_pagador: CF33_PAG } } }, [cf33Op(CF33.ofrece, -183, 'ZZ-183A', 'zz-obra-alfa', '3181.83', false)], CF33_TXT);
+  // (el que ya lo sabe: lo de Alfa Dos, del mismo cliente, primero; quitado, la de Beta —la más nueva— primero otra vez)
+  const o2 = CF33.baja
+    ? cf33Fila(CF33.dicho, '2026-10-07', '2345.68', {}, [cf33Op(CF33.dicho, -1822, 'ZZ-182B', 'zz-obra-beta', '2345.68', false), cf33Op(CF33.dicho, -1821, 'ZZ-182A', 'zz-obra-alfa-dos', '2345.68', false)], CF33_TXT)
+    : cf33Fila(CF33.dicho, '2026-10-07', '2345.68', { pagador: cf33Alias() }, [cf33Op(CF33.dicho, -1821, 'ZZ-182A', 'zz-obra-alfa-dos', '2345.68', true), cf33Op(CF33.dicho, -1822, 'ZZ-182B', 'zz-obra-beta', '2345.68', false)], cf33Dicho());
+  // (un depósito que la Bandeja nueva sabe que es de un prestamista: con la pregunta en su propuesta, la pantalla no la hace)
+  const o3 = cf33Fila(CF33.sabe, '2026-10-08', '5000.00', { pagador_ofrece: { pagador: 'ZZLEND CAPITAL', proyecto_id: 'zz-obra-alfa', obra: 'ZZ Obra Alfa PRUEBA', cliente: CF33_CLI,
+    factura_id: -184, factura: 'ZZ-184A', monto: 5000, llamar: 'fn_banco_pagador_alta', args: { p_movimiento: CF33.sabe, p_proyecto: 'zz-obra-alfa', p_pagador: 'ZZLEND CAPITAL' } } },
+    [cf33Op(CF33.sabe, -184, 'ZZ-184A', 'zz-obra-alfa', '5000.00', false)], CF33_TXT);
+  o3.descripcion = 'ONLINE TRANSFER FROM ZZLEND CAPITAL';
+  return [o1, o2, o3];
+}
+function cf33Rpc(fn, a) {
+  if (fn === 'fn_banco_pagador_alta') {
+    if (CF33.falla) return { status: 400, error: { code: '22023', message: '«ZZ GAMMA HOLDINGS» no sale así en este depósito (no dice «GAMMA»): escribe el nombre como lo pone el banco.', details: null, hint: null } };
+    CF33.alta = a;
+    return { id: CF33.alias, pagador: a.p_pagador, proyecto_id: a.p_proyecto, cliente: CF33_CLI, ya: false, movimiento: a.p_movimiento,
+      aviso: `Lo recuerdo: lo que mande «${a.p_pagador}» se mira primero contra lo de ${CF33_CLI}. No se registró ningún cobro: el de este depósito lo confirmas tú.` };
+  }
+  if (fn === 'fn_banco_pagador_baja') {
+    if (!String(a.p_motivo || '').trim()) return { status: 400, error: { code: 'MX008', message: `Para quitar que «${CF33_PAG}» paga por ${CF33_CLI}, di por qué (queda escrito).`, details: null, hint: null } };
+    CF33.baja = a;
+    return { id: a.p_alias, pagador: CF33_PAG, ya: false, aviso: `Quitado: lo que mande «${CF33_PAG}» ya no se mira primero contra lo de ${CF33_CLI}.` };
+  }
+  if (fn === 'fn_banco_casar') return { movimiento: a.p_movimiento, cuenta: '1010', estado: 'pendiente', casar: { casados: 0, pendientes: 1 } };
+  return null;
+}
+// (en la Bandeja nueva: la tarjeta de los dos con las huellas de sus opciones —las de la base, inventadas aquí—; el de un prestamista, con `sabe`)
+const cf33Tarjetas = () => ({ [CF33.ofrece]: { clase: 'deposito', nombre: CF33_PAG, ops: ['cf33-h-o0'] }, [CF33.dicho]: { clase: 'deposito', nombre: CF33_PAG, ops: ['cf33-h-d0', 'cf33-h-d1'] },
+  [CF33.sabe]: { clase: 'deposito', nombre: 'ZZLEND CAPITAL', sabe: 'prestamista', ops: ['cf33-h-s0'] } });
+function cf33Reset() { CF33.alta = null; CF33.baja = null; CF33.falla = false; estado.cf33 = false; }
 function rpc(fn, a, auth) {
+  // (14-dic, C-F33) quién paga por un cliente: sus dos funciones, el «Casar» de un depósito y, en la Bandeja nueva, su opción del banco
+  if (estado.cf33) {
+    const r = cf33Rpc(fn, a); if (r) return r;
+    if (estado.c17 && fn === 'fn_bandeja_validar' && [CF33.ofrece, CF33.dicho, CF33.sabe].includes(a.p_movimiento)) {
+      const f = cf33Filas().find(x => x.movimiento_id === a.p_movimiento), d = a.p_datos || {}, o = f.opciones[Number(d.opcion)], t = cf33Tarjetas()[a.p_movimiento];
+      if (!o || t.ops[Number(d.opcion)] !== d.huella) return { ok: false, falta: 'cf33: otra opción u otra huella' };
+      const fa = o.texto.replace(/^Factura #(\S+).*$/, '$1'), mo = Number(o.args.p_aplicaciones[0].monto).toLocaleString('en-US', { minimumFractionDigits: 2 });
+      return { ok: true, texto: `Es el pago de la factura #${fa} ($${mo}).`, datos: { pide: [] }, opcion_banco: { llamar: o.llamar, args: o.args } };
+    }
+  }
   // (fase 19) la Bandeja nueva (c17) y lo fiscal (c18): lo que contestó el banco; sin pegar, PostgREST no encuentra sus funciones
-  if (fn.startsWith('fn_bandeja_')) return estado.c17 ? b19Rpc(fn, a) : NO_FN(fn);
+  if (fn.startsWith('fn_bandeja_')) {
+    const r = estado.c17 ? b19Rpc(fn, a) : NO_FN(fn);
+    // (C-F33) las tarjetas de sus depósitos, en lo que lee la Bandeja nueva
+    return estado.cf33 && estado.c17 && fn === 'fn_bandeja_leer' && r && r.tarjetas ? { ...r, tarjetas: { ...r.tarjetas, ...cf33Tarjetas() } } : r;
+  }
   if (fn.startsWith('fn_fiscal_')) return estado.c18 ? f19Rpc(fn, a) : NO_FN(fn);
   // (tablero, c16) el tablero de la portada (c16): lo que contestó el banco
   if (fn === 'fn_tablero') return rpcTablero(a);
@@ -6163,6 +6233,130 @@ async function escenaF19(b, errs) {
   estado.c17 = false; estado.c18 = false; b19Reset(); conCodigo(false);
 }
 
+// (14-dic, C-F33) LA ESCENA DE QUIÉN PAGA POR UN CLIENTE, en su función: SOLO=cf33 node pruebas/conta/pantalla.js corre solo ella, y la
+// corrida entera la llama al final. En la Bandeja de siempre (sin c17) y en la nueva (con c17: la de pantalla-f19.json, con las tarjetas
+// de estos depósitos añadidas), en la computadora y en el teléfono: la pregunta «¿… paga por …?» y su «Sí» (lo que llama y en qué orden,
+// que no registra nada, la tarjeta rehecha), su error, «Me dijiste que …» con lo suyo primero («Ver lo suyo por este monto» en la nueva:
+// la opción del banco por su número y su huella, con su «Así es»), «No, … ya no paga por …» con su porqué, lo de un prestamista (no
+// pregunta), sin el código del teléfono, y sin desplazar a los lados
+async function escenaCF33(b, errs) {
+  const conCodigo = si => { estado.mfaFactores = si ? [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }] : []; estado.sesionAal = si ? 'aal2' : undefined; };
+  const abrirCtx = async w => {
+    const cx = await b.newContext({ viewport: { width: w, height: w < 700 ? 844 : 1000 }, deviceScaleFactor: w < 1024 ? 2 : 1, isMobile: w < 1024, hasTouch: w < 1024, serviceWorkers: 'block' });
+    await simular(cx, 'dueno');
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push(`cf33 ${w}: ` + String(e).slice(0, 200)));
+    await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+    await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q);
+    return { cx, q };
+  };
+  const ve = async (q, k, op) => { await q.evaluate(([k, o]) => window.MXP_CONTA.ir(k, o || {}), [k, op || null]); await pintado(q); };
+  const plano = async (q, sel) => (await texto(q, sel)).replace(/\s+/g, ' ').trim();
+  const ultima = (n0, fn) => desde(n0).filter(l => l.fn === fn).pop();
+  const cuantas = (n0, fn) => desde(n0).filter(l => l.fn === fn).length;
+  const tostada = q => plano(q, '#toast');
+  const sinJerga = t => !/fn_[a-z]|\bp_[a-z]|\bnull\b|undefined|\[object/.test(String(t));
+  const sel = (id, s) => `.ct-mov[data-id="${id}"] ${s}`;
+  for (const c17 of [false, true]) for (const w of [1280, 390]) {
+    cf33Reset(); b19Reset(); estado.c17 = c17; estado.cf33 = true; conCodigo(c17);
+    const modo = `${c17 ? 'Bandeja nueva' : 'Bandeja de siempre'}, ${w} px`;
+    const { cx, q } = await abrirCtx(w);
+    await ve(q, 'bandeja');
+    // ---- la pregunta ----
+    let c = await fila(q, CF33.ofrece);
+    const tOf = await plano(q, sel(CF33.ofrece, '[data-pagador-ofrece]'));
+    ok(`(${modo}) C-F33 · LA PREGUNTA: un depósito de «ZZ GAMMA HOLDINGS» que cuadra justo con la única factura de un cliente que el banco no nombra pregunta «¿«ZZ GAMMA HOLDINGS» paga por ZZ Bdiecisiete Alfa PRUEBA?», con la factura, por qué lo pregunta y que el cobro lo sigue confirmando Edgar; en llano (sin nombres de funciones ni de argumentos)`,
+      (await c.locator('[data-pagador-ofrece]').count()) === 1 && await c.locator('[data-pagador-ofrece]').isVisible()
+        && tOf.startsWith('¿«ZZ GAMMA HOLDINGS» paga por ZZ Bdiecisiete Alfa PRUEBA?') && tOf.includes('la factura #ZZ-183A de ZZ Bdiecisiete Alfa PRUEBA (ZZ Obra Alfa PRUEBA)')
+        && tOf.includes('pero el banco no nombra a ZZ Bdiecisiete Alfa PRUEBA') && tOf.includes('El cobro lo sigues confirmando tú') && sinJerga(tOf)
+        && (await c.locator('[data-pagador-si]').textContent()).trim() === 'Sí, paga por ZZ Bdiecisiete Alfa PRUEBA', tOf);
+    if (c17) ok(`(${modo}) C-F33 · …en la tarjeta nueva va arriba, en la tarjeta (no en «Más opciones»), una sola vez`,
+      (await c.locator('[data-bn] > [data-pagador-ofrece]').count()) === 1 && (await c.locator('[data-bn-mas] [data-pagador-ofrece]').count()) === 0);
+    // su error: lo que dice la base, en la tarjeta; nada más se llama y el botón vuelve
+    CF33.falla = true;
+    let n0 = llamadas.length;
+    const l0 = lecturas.length;
+    await c.locator('[data-pagador-si]').click(); await pintado(q);
+    ok(`(${modo}) C-F33 · …si la base dice que no (el nombre no sale así en el depósito), lo dice en la tarjeta, no rehace nada ni relee la Bandeja, y «Sí» se puede tocar otra vez`,
+      cuantas(n0, 'fn_banco_pagador_alta') === 1 && cuantas(n0, 'fn_banco_casar') === 0 && !lecturas.slice(l0).some(l => l.startsWith('v_banco_bandeja'))
+        && /no sale así en este depósito/.test(await plano(q, sel(CF33.ofrece, '[data-pagador-res] .ct-error'))) && await c.locator('[data-pagador-si]').isEnabled(),
+      await plano(q, sel(CF33.ofrece, '[data-pagador-res]')));
+    CF33.falla = false;
+    // contestarla
+    n0 = llamadas.length;
+    await c.locator('[data-pagador-si]').click(); await pintado(q);
+    const la = ultima(n0, 'fn_banco_pagador_alta'), lc = ultima(n0, 'fn_banco_casar'), orden = desde(n0).map(l => l.fn);
+    ok(`(${modo}) C-F33 · «Sí, paga por …» llama a fn_banco_pagador_alta con el depósito, la obra y el nombre que dijo la base (tal cual), después rehace la propuesta de ESE depósito (fn_banco_casar) y lee la Bandeja otra vez; no registra ningún cobro, y el aviso lo dice`,
+      cuantas(n0, 'fn_banco_pagador_alta') === 1 && !!la && JSON.stringify(la.args) === JSON.stringify({ p_movimiento: CF33.ofrece, p_proyecto: 'zz-obra-alfa', p_pagador: 'ZZ GAMMA HOLDINGS' })
+        && !!lc && lc.args.p_movimiento === CF33.ofrece && orden.indexOf('fn_banco_pagador_alta') < orden.indexOf('fn_banco_casar')
+        && cuantas(n0, 'fn_banco_cobrar') === 0 && cuantas(n0, 'fn_bandeja_hacer') === 0 && /^Lo recuerdo: .*No se registró ningún cobro/.test(await tostada(q)),
+      JSON.stringify(orden) + ' · ' + await tostada(q));
+    c = await fila(q, CF33.ofrece);
+    ok(`(${modo}) C-F33 · …y la tarjeta, rehecha, ya no pregunta: dice que lo sabe («Me dijiste que «ZZ GAMMA HOLDINGS» paga por ZZ Bdiecisiete Alfa PRUEBA.»)`,
+      (await c.locator('[data-pagador-ofrece]').count()) === 0 && (await plano(q, sel(CF33.ofrece, '[data-pagador-es] .ct-pagador-t'))) === 'Me dijiste que «ZZ GAMMA HOLDINGS» paga por ZZ Bdiecisiete Alfa PRUEBA.');
+    // ---- el que ya lo sabe ----
+    c = await fila(q, CF33.dicho);
+    const tEs = await plano(q, sel(CF33.dicho, '[data-pagador-es]'));
+    ok(`(${modo}) C-F33 · «ME DIJISTE QUE …»: el depósito de un pagador ya dicho lo dice, que lo suyo por este monto exacto va primero ${c17 ? 'en «Más opciones»' : 'aquí abajo'} y que no se registra nada hasta que Edgar lo confirme; con «No, «ZZ GAMMA HOLDINGS» ya no paga por ZZ Bdiecisiete Alfa PRUEBA»`,
+      tEs.startsWith('Me dijiste que «ZZ GAMMA HOLDINGS» paga por ZZ Bdiecisiete Alfa PRUEBA.') && tEs.includes(`Lo suyo por este monto exacto va primero${c17 ? ' en «Más opciones»' : ' aquí abajo'}. No se registra nada hasta que tú lo confirmes.`)
+        && (await c.locator('[data-pagador-quitar]').textContent()).trim() === 'No, «ZZ GAMMA HOLDINGS» ya no paga por ZZ Bdiecisiete Alfa PRUEBA' && sinJerga(tEs), tEs);
+    if (!c17) {
+      ok(`(${modo}) C-F33 · …y su factura es el primer botón de lo que propone el banco (la base la puso primero), sin tocar nada`,
+        (await c.locator('[data-op="0"]').textContent()).trim() === 'Factura #ZZ-182A (zz-obra-alfa-dos)');
+    } else {
+      // «Ver lo suyo por este monto»: la opción del banco por su número EN LA BASE y su huella, enseñada con su «Así es» (no registra)
+      n0 = llamadas.length;
+      await c.locator('[data-pagador-ver]').click(); await pintado(q);
+      const lv = ultima(n0, 'fn_bandeja_validar');
+      ok(`(${modo}) C-F33 · «Ver lo suyo por este monto» abre «Más opciones» y en ella la opción del banco que la base marcó (por su número y su huella, como su botón): lo que es, con su «Así es», a la vista; no registra nada`,
+        !!lv && lv.args.p_movimiento === CF33.dicho && lv.args.p_accion === 'banco' && lv.args.p_datos.opcion === 0 && lv.args.p_datos.huella === 'cf33-h-d0'
+          && (await c.locator('[data-bn-mas]').evaluate(d => d.open)) && await c.locator('[data-bn-caja="op"] [data-bn-op-asi]').isVisible()
+          && /factura #ZZ-182A/.test(await plano(q, sel(CF33.dicho, '[data-bn-caja="op"]')))
+          && cuantas(n0, 'fn_bandeja_hacer') === 0 && cuantas(n0, 'fn_banco_cobrar') === 0, JSON.stringify(lv && lv.args));
+      await c.locator('[data-bn-caja="op"] [data-bn-op-no]').click();
+      // lo de un prestamista: con la pregunta en su propuesta, la tarjeta no la hace
+      const cs = await fila(q, CF33.sabe);
+      ok(`(${modo}) C-F33 · el depósito que la Bandeja nueva sabe que es de un prestamista no pregunta si «paga por» un cliente (aunque la base lo ofrezca)`,
+        (await cs.locator('[data-pagador-ofrece], [data-pagador-es]').count()) === 0);
+      c = await fila(q, CF33.dicho);
+    }
+    // «Ya no»: el porqué se pide antes de llamar
+    n0 = llamadas.length;
+    await c.locator('[data-pagador-quitar]').click();
+    await c.locator('[data-pagador-baja] button[type="submit"]').click();
+    ok(`(${modo}) C-F33 · «No, … ya no paga por …» pide su porqué: sin él no llama a nada y lo dice`,
+      cuantas(n0, 'fn_banco_pagador_baja') === 0 && /Di por qué ya no/.test(await plano(q, sel(CF33.dicho, '[data-pagador-baja] .ct-error'))));
+    await c.locator('[data-pagador-baja] textarea[name="motivo"]').fill('ZZ: era otro cliente (prueba)');
+    await c.locator('[data-pagador-baja] button[type="submit"]').click(); await pintado(q);
+    const lb = ultima(n0, 'fn_banco_pagador_baja'), orden2 = desde(n0).map(l => l.fn);
+    c = await fila(q, CF33.dicho);
+    ok(`(${modo}) C-F33 · …con él, fn_banco_pagador_baja con lo dicho y su porqué, la propuesta de ese depósito rehecha (fn_banco_casar) y la tarjeta como antes de decirlo (sin «Me dijiste…», la factura del otro cliente primero otra vez); nada se registra`,
+      !!lb && JSON.stringify(lb.args) === JSON.stringify({ p_alias: CF33.alias, p_motivo: 'ZZ: era otro cliente (prueba)' }) && orden2.indexOf('fn_banco_pagador_baja') < orden2.lastIndexOf('fn_banco_casar')
+        && (await c.locator('[data-pagador-es], [data-pagador-ofrece]').count()) === 0 && /^Quitado: /.test(await tostada(q)) && cuantas(n0, 'fn_banco_cobrar') === 0
+        && (c17 || (await c.locator('[data-op="0"]').textContent()).trim() === 'Factura #ZZ-182B (zz-obra-beta)'), JSON.stringify(orden2));
+    if (w < 700) {
+      await fila(q, CF33.ofrece);
+      const a = await q.evaluate(id => { const b0 = document.querySelector(`.ct-mov[data-id="${id}"] [data-pagador-quitar]`), r = b0 && b0.getBoundingClientRect();
+        return { doc: document.documentElement.scrollWidth, ven: window.innerWidth, alto: r ? Math.round(r.height) : 0, der: r ? Math.round(r.right) : 0 }; }, CF33.ofrece);
+      ok(`(${modo}) C-F33 · en el teléfono la tarjeta cabe sin desplazar a los lados y su botón se toca con el dedo (44 px o más, dentro de la pantalla)`,
+        a.doc <= a.ven + 1 && a.alto >= 44 && a.der <= a.ven, JSON.stringify(a));
+    }
+    await foto(q, `cf33-${c17 ? 'nueva' : 'siempre'}-${w}`);
+    await cx.close();
+  }
+  // sin el código del teléfono, en la nueva: la pregunta está, y su «Sí» apagado (como los demás botones de la tarjeta)
+  {
+    cf33Reset(); b19Reset(); estado.c17 = true; estado.cf33 = true; conCodigo(false);
+    const { cx, q } = await abrirCtx(1280);
+    await ve(q, 'bandeja');
+    const c = await fila(q, CF33.ofrece);
+    ok('(Bandeja nueva, sin el código del teléfono) C-F33 · la pregunta se ve, y su «Sí» está apagado, como los demás botones de la tarjeta nueva',
+      (await c.locator('[data-pagador-ofrece]').count()) === 1 && await c.locator('[data-pagador-si]').isDisabled());
+    await cx.close();
+  }
+  cf33Reset(); estado.c17 = false; b19Reset(); conCodigo(false);
+}
+
 //@F19-ESCENA-FIN
 (async () => {
   await new Promise(r => srv.listen(8873, r));
@@ -6198,6 +6392,16 @@ async function escenaF19(b, errs) {
     console.log('pantalla.js · SOLO la escena del tablero de la portada (c16)\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo el tablero)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (14-dic, C-F33) SOLO=cf33: solo la escena de quién paga por un cliente (la pregunta, lo dicho, quitarlo), en las dos Bandejas
+  if (process.env.SOLO === 'cf33') {
+    await escenaCF33(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO la escena de quién paga por un cliente (C-F33)\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo C-F33)');
     process.exit(malas ? 1 : 0);
   }
   // (fase 19) SOLO=f19: solo la escena de la Bandeja nueva y las cuentas en inglés (para trabajar en ella sin esperar a las demás)
@@ -13329,6 +13533,8 @@ async function escenaF19(b, errs) {
   await escenaF19(b, errs);
   // (9-dic, C-P23) el trimestre y el porcentaje de cada gasto en los Estados
   await escenaCP23(b, errs);
+  // (14-dic, C-F33) quién paga por un cliente, en las dos Bandejas
+  await escenaCF33(b, errs);
   ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
   console.log('pantalla.js · la pantalla del banco con la base simulada\n' + R.join('\n'));

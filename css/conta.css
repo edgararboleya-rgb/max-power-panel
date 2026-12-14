@@ -1975,3 +1975,14 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-fis-t tr.ct-fis-comp td { font-style: italic; }
 /* los apartados de los Estados, en el teléfono, en dos renglones: con «Para el contador» el último quedaba fuera de la fila */
 @media (max-width: 767px) { #conta-raiz .ct-est-subs { flex-wrap: wrap; overflow-x: visible; } }
+/* (C-F33) quién paga por un cliente, en la tarjeta del depósito: «¿… paga por …?» (con «Sí») y «Me dijiste que … paga por …» (con «Ya no») */
+#conta-raiz .ct-pagador { display: grid; gap: .4rem; margin: .5rem 0 0; padding: .6rem .8rem .7rem; border-radius: 12px; border: 1px solid var(--mp-line); border-left: 4px solid var(--cu); background: var(--mp-card); min-width: 0; }
+#conta-raiz .ct-pagador > * { min-width: 0; margin: 0; }
+#conta-raiz .ct-pagador-t { font-size: .95rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+#conta-raiz .ct-pagador .ct-nota { font-size: .88rem; line-height: 1.45; overflow-wrap: anywhere; }
+#conta-raiz .ct-pagador .ct-acciones .accion { flex: 1 1 12rem; justify-content: center; text-align: center; min-height: var(--tap); white-space: normal; overflow-wrap: anywhere; }
+#conta-raiz .ct-pagador-res:empty { display: none; }
+@media (min-width: 900px) {
+  #conta-raiz .ct-bn > .ct-pagador { grid-column: 1; margin: 0; }
+  #conta-raiz .ct-pagador .ct-acciones .accion { flex: 0 1 16rem; }
+}

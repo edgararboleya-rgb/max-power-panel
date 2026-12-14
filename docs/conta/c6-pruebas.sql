@@ -292,6 +292,27 @@
 -- aquí); una función de pg_temp con ese nombre, o nombrarla en la consulta,
 -- no vale. Con el c6 anterior (2026120301) falla: la cuota entra.
 --
+-- C-F33 (14-dic-2026; piden la marca 2026121404): QUIÉN PAGA POR UN
+-- CLIENTE, de la 181 a la 185. El cobro que llega con el nombre de OTRA
+-- empresa (la del cliente, o quien paga por él): Edgar dice una vez «este
+-- pagador es este cliente» (banco_pagadores, por fn_banco_pagador_alta) y
+-- desde entonces lo suyo POR EL MONTO EXACTO va primero en la propuesta de
+-- lo que mande; nada se registra solo. La 181: la tabla y quién la toca (el
+-- dueño por su función, con su sesión; el equipo y anon, nada; a mano,
+-- nadie; no se borra; el control la vigila). La 182: antes de decirlo, la
+-- factura del otro cliente va primero y la propuesta no dice nada; dicho,
+-- la suya (también la de su otra obra) va primero, marcada, y el depósito
+-- sigue esperando. La 183: la pregunta («pagador_ofrece»), solo con UNA
+-- factura exacta, un nombre en el banco que no es el de su obra ni su
+-- cliente; contestarla con lo que dice; y el nombre que trae el banco
+-- (fn_banco_pagador_de). La 184: un pagador conocido no hace cuadrar lo que
+-- no cuadra (una parte de su factura no se mueve ni entra) y su cobro
+-- anotado va primero sin casar solo. La 185: quitarlo pide su motivo y la
+-- fila se queda; decirlo otra vez es otra fila; el siguiente «Casar» rehace
+-- los demás depósitos de ese pagador. Las obras, el cliente y el pagador
+-- son inventados y se deshacen con cada prueba. Con el c6 de antes
+-- (2026121403) fallan las cinco.
+--
 -- C-F35 (14-dic-2026; piden la marca 2026121403): EL MISMO CARGO POR PLAID
 -- Y POR EL ESTADO DE CUENTA, CON OTRO TEXTO, de la 174 a la 180. El cargo
 -- que llega por un camino queda marcado «posible duplicado» de SU gemelo
@@ -390,14 +411,15 @@ begin
   -- (Estas pruebas son las de ESTA versión del banco: con una c6-banco.sql
   -- anterior pegada, sus pruebas nuevas saldrían en rojo por lo que falta,
   -- no por un fallo del libro.)
-  if public.fn_banco_version() < 2026121403 then
+  if public.fn_banco_version() < 2026121404 then
     raise exception using
       errcode = 'MX000',
-      message = format('c6-pruebas NO se corrió: la c6-banco.sql pegada es anterior (marca %s; estas pruebas piden 2026121403 o '
+      message = format('c6-pruebas NO se corrió: la c6-banco.sql pegada es anterior (marca %s; estas pruebas piden 2026121404 o '
                        'más). Vuelve a pegar la c6-banco.sql de esta entrega (entera, o sus partes, en orden), o el arreglo '
-                       'docs/conta/arreglos/2026-12-14-duplicados-csv-plaid.sql (es para la 2026120901; sobre la 2026120301 va '
-                       'antes el de 2026-12-09-freno-banco.sql, y sobre una anterior, antes, los de 2026-11-28-saldo-texto.sql '
-                       'y 2026-12-03-tasa.sql).', public.fn_banco_version());
+                       'docs/conta/arreglos/2026-12-14-pagador-cliente.sql (es para la 2026121403; sobre la 2026120901 va antes '
+                       'el de 2026-12-14-duplicados-csv-plaid.sql, sobre la 2026120301 antes aún el de 2026-12-09-freno-banco.sql, '
+                       'y sobre una anterior, antes, los de 2026-11-28-saldo-texto.sql y 2026-12-03-tasa.sql).',
+                       public.fn_banco_version());
   end if;
 end $$;
 
@@ -430,7 +452,14 @@ declare
   v_huellas text;
   v_banco   text := '-';
   v_ev      text := '-';
+  v_pag     text := '-';
 begin
+  -- (C-F33: quién paga por un cliente; sin la tabla —un c6 de antes—, «-»)
+  if to_regclass('public.banco_pagadores') is not null then
+    execute 'select count(*) || '':'' || coalesce(md5(string_agg(p.id::text || p.pagador || p.proyecto_id || p.activa::text, '',''
+                                                                order by p.id)), ''-'')
+               from public.banco_pagadores p' into v_pag;
+  end if;
   select left(md5(string_agg(h.tipo || ' ' || h.objeto || ' ' || h.md5, ',' order by h.tipo, h.objeto)), 12)
     into v_huellas
     from public.fn_libro_huellas_calcular() h;
@@ -448,7 +477,7 @@ begin
     from unnest(array['recibos', 'facturas', 'horas', 'trabajos_externos', 'materiales', 'externos_equipo']) t;
   return format('asientos=%s lineas=%s contadores=%s cerrados=%s puente=%s cobros=%s aplic=%s devol=%s recibos=%s facturas=%s '
                 'prov=%s alias=%s tarjetas=%s reglas=%s/%s/%s cuentas=%s eventos=%s '
-                'banco=%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s descriptores=%s personales=%s sec=[%s] huellas=%s/%s',
+                'banco=%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s descriptores=%s personales=%s pagadores=%s sec=[%s] huellas=%s/%s',
                 (select count(*) from asientos), (select count(*) from asiento_lineas),
                 (select coalesce(sum(ultimo), 0) from contadores),
                 (select count(*) from periodos where estado = 'cerrado'),
@@ -467,6 +496,7 @@ begin
                 (select md5(string_agg(d.clave || d.patron || coalesce(d.cuenta, ''), ',' order by d.clave)) from banco_descriptores d),
                 (select count(*) || ':' || coalesce(md5(string_agg(p.ultimos4 || p.nombre || p.activa::text, ',' order by p.ultimos4)), '-')
                    from banco_cuentas_personales p),
+                v_pag,
                 coalesce(v_seq, '-'), v_huellas, v_banco);
 end $$;
 revoke execute on function pg_temp.c6_foto() from public, anon, authenticated, service_role;
@@ -13254,6 +13284,464 @@ begin
     when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
   end;
   insert into _pruebas values (180, '(C-F35) lo que Plaid quitó no es gemelo de nadie, ni cuenta como gemelo propuesto (por los dos lados); las palabras de 3 letras o sin letras no cuentan; lo de antes del corte entra ignorado y, si el otro camino ya lo trae después del corte, la carga lo avisa',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- ---------------------------------------------------------------------
+-- C-F33 (14-dic-2026; piden la marca 2026121404): QUIÉN PAGA POR UN
+-- CLIENTE. Las obras de prueba son inventadas («C6 PRUEBA Obra Alfa» y
+-- «… Alfa Dos», del cliente «ZZ Bdiecisiete Alfa PRUEBA»; «C6 PRUEBA Obra
+-- Beta», de «ZZ Cliente Beta PRUEBA»), y el pagador también («ZZ GAMMA
+-- HOLDINGS»): se crean y se deshacen con cada prueba, con sus facturas
+-- (ids negativos) y montos raros, de más de un millón: con el banco en
+-- uso, una factura de verdad abierta, más grande que el depósito, se le
+-- ofrecería como «parte de la factura» y llenaría su lista (sobre una
+-- copia con 150 facturas abiertas, con montos de miles fallaban la 182 a
+-- la 185 por eso; con estos, nada de verdad se les cruza).
+--   · c6_f33_obras(): las tres obras (del tipo de la obra de las pruebas:
+--     su mapeo ya está).
+--   · c6_f33_prop(movimiento): su propuesta en corto: el motivo, las
+--     facturas de sus opciones de cobro en su orden (con * la que va
+--     marcada «pagador»), si dice «pagador» (y si hubo algo exacto suyo) y
+--     si pregunta (de qué obra).
+-- ---------------------------------------------------------------------
+create or replace function pg_temp.c6_f33_obras() returns void
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_tipo text := (select p.tipo from proyectos p where p.id = current_setting('mx6.obra'));
+begin
+  insert into proyectos (id, tipo, nombre, estado, cliente) values
+    ('c6-f33-a',  v_tipo, 'C6 PRUEBA Obra Alfa',     'ejecucion', 'ZZ Bdiecisiete Alfa PRUEBA'),
+    ('c6-f33-a2', v_tipo, 'C6 PRUEBA Obra Alfa Dos', 'ejecucion', 'ZZ Bdiecisiete Alfa PRUEBA'),
+    ('c6-f33-b',  v_tipo, 'C6 PRUEBA Obra Beta',     'ejecucion', 'ZZ Cliente Beta PRUEBA');
+end $$;
+revoke execute on function pg_temp.c6_f33_obras() from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_f33_prop(p_mov uuid) returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select format('%s[%s]%s%s', m.propuesta->>'motivo',
+                (select string_agg(case when coalesce((x.o->>'pagador')::boolean, false) then '*' else '' end
+                                   || (x.o->'args'->'p_aplicaciones'->0->>'factura_id'), ',' order by x.n)
+                   from jsonb_array_elements(case when jsonb_typeof(m.propuesta->'opciones') = 'array' then m.propuesta->'opciones'
+                                                  else '[]'::jsonb end) with ordinality as x(o, n)
+                  where x.o->>'llamar' = 'fn_banco_cobrar'),
+                case when m.propuesta ? 'pagador' then ' pagador=' || (m.propuesta->'pagador'->>'exacta') else '' end,
+                case when m.propuesta ? 'pagador_ofrece' then ' ofrece=' || (m.propuesta->'pagador_ofrece'->>'proyecto_id') else '' end)
+    from movimientos_banco m where m.id = p_mov
+$$;
+revoke execute on function pg_temp.c6_f33_prop(uuid) from public, anon, authenticated, service_role;
+
+-- 181. (C-F33) QUIÉN PAGA POR UN CLIENTE: LA TABLA Y QUIÉN LA TOCA. El
+--      dueño lo dice con su función (no es SECURITY DEFINER: con su sesión
+--      y su policy) y queda dicho por él; dicho otra vez no se repite. A
+--      mano no se escribe, no se cambia y no se borra (MX003: ni el dueño
+--      por la API, ni el editor). El equipo no lo ve (0 filas) ni lo
+--      escribe, ni con la marca puesta (su policy: 42501), ni ejecuta las
+--      funciones (42501); anon, ni leer la tabla ni las funciones (42501);
+--      service_role no las ejecuta; ninguna de las cuatro es SECURITY
+--      DEFINER. Y el control: verde con la tabla como queda, y una policy
+--      o un permiso de más en ella ponen «protecciones del banco» en rojo
+--      nombrándola.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'alta=false:ZZ GAMMA HOLDINGS:c6-f33-a:dueno otra=true filas=1 dueno_a_mano=MX003 a_mano=MX003 cambiar=MX003 '
+                || 'borrar=MX003 equipo_ve=0 equipo_escribe=42501 equipo_alta=42501 equipo_baja=42501 anon_ve=42501 '
+                || 'anon_alta=42501 service=f definer=f prot=t prot_policy=f prot_grant=f';
+  v_m   uuid;
+  v_id  uuid;
+  v_r   jsonb;
+  v_x   bigint;
+  v_e   text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null or coalesce(current_setting('mx6.equipo', true), '') = '' then
+    insert into _pruebas values (181, '(C-F33) quién paga por un cliente: la tabla y quién la toca (el dueño por su función; el equipo y anon, nada; a mano, nadie)',
+                                 v_esp, 'omitida: falta mes abierto o alguien del equipo', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660811, 'c6-f33-a', 'C6-181', d + 1, 3311170.17, 0);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 5, 'monto', '3311170.17', 'id', 'C6F33A1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'))),
+            '1098', 'c6-pruebas-f33-181.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m := pg_temp.c6_mov('1098', 'C6F33A1');
+    -- el dueño, por la API (con su sesión: la función no es SECURITY DEFINER)
+    perform pg_temp.c6_como('dueno');
+    v_r := fn_banco_pagador_alta(v_m, 'c6-f33-a', 'Zz Gamma Holdings');
+    v_id := (v_r->>'id')::uuid;
+    v_obt := format('alta=%s:%s:%s:%s', v_r->>'ya', v_r->>'pagador', v_r->>'proyecto_id',
+                    (select case when a.creado_por::text = current_setting('mx6.dueno') then 'dueno'
+                                 else coalesce(a.creado_por::text, 'nadie') end
+                       from banco_pagadores a where a.id = v_id));
+    v_r := fn_banco_pagador_alta(v_m, 'c6-f33-a', 'zz gamma, holdings');
+    v_obt := v_obt || format(' otra=%s filas=%s', v_r->>'ya', (select count(*) from banco_pagadores a where a.pagador = 'ZZ GAMMA HOLDINGS'));
+    begin
+      insert into banco_pagadores (pagador, proyecto_id) values ('ZZ OTRO PRUEBA', 'c6-f33-b');
+      v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    v_obt := v_obt || ' dueno_a_mano=' || v_e;
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    -- a mano, desde el SQL Editor (sin la marca de su función)
+    begin insert into banco_pagadores (pagador, proyecto_id) values ('ZZ OTRO PRUEBA', 'c6-f33-b'); v_e := 'entró';
+    exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' a_mano=' || v_e;
+    begin update banco_pagadores set proyecto_id = 'c6-f33-b' where id = v_id; v_e := 'entró';
+    exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' cambiar=' || v_e;
+    begin delete from banco_pagadores where id = v_id; v_e := 'entró';
+    exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' borrar=' || v_e;
+    -- el equipo
+    perform pg_temp.c6_como('equipo');
+    select count(*) into v_x from banco_pagadores;
+    v_obt := v_obt || ' equipo_ve=' || v_x;
+    begin
+      perform set_config('mx_banco.escribe', 'pagador:ZZ OTRO PRUEBA|c6-f33-b', true);
+      insert into banco_pagadores (pagador, proyecto_id) values ('ZZ OTRO PRUEBA', 'c6-f33-b');
+      v_e := 'entró';
+    exception when others then v_e := sqlstate;
+    end;
+    perform set_config('mx_banco.escribe', '', true);
+    v_obt := v_obt || ' equipo_escribe=' || v_e;
+    begin perform fn_banco_pagador_alta(v_m, 'c6-f33-b', 'ZZ GAMMA HOLDINGS'); v_e := 'entró'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' equipo_alta=' || v_e;
+    begin perform fn_banco_pagador_baja(v_id, 'c6-pruebas: el equipo'); v_e := 'entró'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' equipo_baja=' || v_e;
+    execute 'reset role';
+    -- anon
+    perform pg_temp.c6_como('anon');
+    begin execute 'select count(*) from public.banco_pagadores' into v_x; v_e := 'entró'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' anon_ve=' || v_e;
+    begin perform fn_banco_pagador_alta(v_m, 'c6-f33-a', 'ZZ GAMMA HOLDINGS'); v_e := 'entró'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' anon_alta=' || v_e;
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || format(' service=%s definer=%s',
+               case when has_function_privilege('service_role', 'public.fn_banco_pagador_alta(uuid,text,text)', 'execute')
+                         or has_function_privilege('service_role', 'public.fn_banco_pagador_baja(uuid,text)', 'execute')
+                    then 't' else 'f' end,
+               (select case when bool_or(p.prosecdef) then 't' else 'f' end from pg_proc p
+                 where p.pronamespace = 'public'::regnamespace
+                   and p.proname in ('fn_banco_pagador_alta', 'fn_banco_pagador_baja', 'fn_banco_pagador_de', 'fn_banco_pagador_proponer')));
+    -- el control: la tabla como queda, y con una policy o un permiso de más
+    v_obt := v_obt || ' prot=' || pg_temp.c6_cuadre('cuadre: protecciones del banco', 'hoy', 'banco_pagadores');
+    create policy c6_pruebas_f33 on public.banco_pagadores for delete to authenticated using (true);
+    v_obt := v_obt || ' prot_policy=' || pg_temp.c6_cuadre('cuadre: protecciones del banco', 'hoy', 'banco_pagadores');
+    drop policy c6_pruebas_f33 on public.banco_pagadores;
+    grant delete on public.banco_pagadores to authenticated;
+    v_obt := v_obt || ' prot_grant=' || pg_temp.c6_cuadre('cuadre: protecciones del banco', 'hoy', 'banco_pagadores');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (181, '(C-F33) quién paga por un cliente: la tabla y quién la toca (el dueño por su función; el equipo y anon, nada; a mano, nadie)',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 182. (C-F33) ANTES DE DECIRLO, NADA LO JUNTA; DICHO, LO SUYO VA PRIMERO.
+--      Dos facturas abiertas del MISMO monto: una de la otra obra de ZZ
+--      Bdiecisiete Alfa (Alfa Dos) y otra, más nueva, de ZZ Cliente Beta; y
+--      un depósito de «ZZ GAMMA HOLDINGS» por ese monto. Antes, la de Beta
+--      va primero (la más nueva) y la propuesta ni dice quién paga ni lo
+--      pregunta (cuadran dos: no se sabe de cuál). Dicho «ZZ GAMMA HOLDINGS
+--      paga por ZZ Bdiecisiete Alfa» desde la obra Alfa (vale para su otra
+--      obra: es el mismo cliente), el siguiente «Casar» pone la de Alfa Dos
+--      primero, marcada, y la propuesta lo dice; NADA se registra (el
+--      depósito sigue esperando, sin cobro), y el depósito del mismo monto
+--      de otro pagador sigue como antes.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'antes=deposito_sin_cobro[-660822,-660821] despues=deposito_sin_cobro[*-660821,-660822] pagador=true texto=t '
+                || 'pendiente=t cobros=0 otro=deposito_sin_cobro[-660822,-660821]';
+  v_m1  uuid;
+  v_m2  uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (182, '(C-F33) antes de decirlo nada junta al pagador con su cliente; dicho, lo suyo exacto va primero y nada se registra',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660821, 'c6-f33-a2', 'C6-182A', d + 1, 2345680.68, 0), (-660822, 'c6-f33-b', 'C6-182B', d + 2, 2345680.68, 0);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '2345680.68', 'id', 'C6F33B1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 7, 'monto', '2345680.68', 'id', 'C6F33B2',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ DELTA PRUEBA'))),
+            '1098', 'c6-pruebas-f33-182.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F33B1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F33B2');
+    v_obt := 'antes=' || pg_temp.c6_f33_prop(v_m1);
+    perform pg_temp.c6_como('dueno');
+    perform fn_banco_pagador_alta(v_m1, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    perform fn_banco_casar_todo('1098');
+    v_obt := v_obt || ' despues=' || pg_temp.c6_f33_prop(v_m1)
+             || format(' texto=%s pendiente=%s cobros=%s otro=%s',
+                       (select case when m.propuesta->>'texto' like '%Me dijiste que «ZZ GAMMA HOLDINGS» paga por ZZ Bdiecisiete Alfa PRUEBA: lo suyo por este monto exacto va primero%'
+                                    then 't' else 'f' end from movimientos_banco m where m.id = v_m1),
+                       (select case when m.estado = 'pendiente' and m.casado_id is null then 't' else 'f' end
+                          from movimientos_banco m where m.id = v_m1),
+                       (select count(*) from aplicaciones_cobro ap where ap.factura_id in (-660821, -660822)),
+                       pg_temp.c6_f33_prop(v_m2));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (182, '(C-F33) antes de decirlo nada junta al pagador con su cliente; dicho, lo suyo exacto va primero y nada se registra',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 183. (C-F33) LA PREGUNTA: «¿ESTE PAGADOR ES ESTE CLIENTE?». Un depósito
+--      de «ZZ GAMMA HOLDINGS» que cuadra justo con la ÚNICA factura abierta
+--      de ese monto (de la obra Alfa) la lleva: el pagador, la obra, la
+--      factura y lo que hay que llamar. Contestarla como el dueño (lo que
+--      dice, tal cual) lo recuerda, y su propuesta, rehecha, ya no
+--      pregunta: lo sabe. No pregunta el que nombra al cliente (su factura
+--      ya va), el que no nombra a nadie (un depósito remoto), el que no
+--      cuadra justo (una parte de la factura) ni el que cuadra con dos
+--      facturas. Y el nombre que trae el banco, sin sus palabras (Zelle,
+--      ACH con el nombre del que recibe detrás, remoto, cajero, sin nombre,
+--      una transferencia).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'ofrece=c6-f33-a:ZZ GAMMA HOLDINGS:C6-183A:ZZ Bdiecisiete Alfa PRUEBA contesta=false '
+                || 'despues=deposito_sin_cobro[*-660831] pagador=true nombra=deposito_sin_cobro[-660831] remoto=deposito_sin_cobro[-660831] '
+                || 'parte=deposito_parcial[-660833,-660832,-660831] dos=deposito_sin_cobro[-660833,-660832,-660831] '
+                || 'de=ZZ GAMMA HOLDINGS LLC|ZZ GAMMA HOLDINGS|-|-|-|ZZ JUAN PRUEBA';
+  v_m   uuid;
+  v_o   jsonb;
+  v_r   jsonb;
+  v_no  text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (183, '(C-F33) la pregunta «¿este pagador es este cliente?»: solo con una sola factura exacta y un nombre que no es el suyo; contestarla',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660831, 'c6-f33-a', 'C6-183A', d + 1, 3181830.83, 0),
+           (-660832, 'c6-f33-b', 'C6-183B', d + 2, 1822470.47, 0), (-660833, 'c6-f33-a2', 'C6-183C', d + 3, 1822470.47, 0);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 5, 'monto', '3181830.83', 'id', 'C6F33C1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 5, 'monto', '3181830.83', 'id', 'C6F33C2',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ BDIECISIETE ALFA'),
+              jsonb_build_object('tipo', 'DEP', 'fecha', d + 6, 'monto', '3181830.83', 'id', 'C6F33C3', 'nombre', 'REMOTE ONLINE DEPOSIT # 7'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1000000.00', 'id', 'C6F33C4',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 7, 'monto', '1822470.47', 'id', 'C6F33C5',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ EPSILON PRUEBA'))),
+            '1098', 'c6-pruebas-f33-183.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m := pg_temp.c6_mov('1098', 'C6F33C1');
+    v_o := (select m.propuesta->'pagador_ofrece' from movimientos_banco m where m.id = v_m);
+    -- lo que no pregunta (antes de contestar: después, lo de «ZZ GAMMA HOLDINGS» ya lo sabría)
+    v_no := format(' nombra=%s remoto=%s parte=%s dos=%s',
+                   pg_temp.c6_f33_prop(pg_temp.c6_mov('1098', 'C6F33C2')), pg_temp.c6_f33_prop(pg_temp.c6_mov('1098', 'C6F33C3')),
+                   pg_temp.c6_f33_prop(pg_temp.c6_mov('1098', 'C6F33C4')), pg_temp.c6_f33_prop(pg_temp.c6_mov('1098', 'C6F33C5')));
+    -- contestarla, como el dueño, con lo que dice tal cual
+    perform pg_temp.c6_como('dueno');
+    v_r := case v_o->>'llamar'
+             when 'fn_banco_pagador_alta' then fn_banco_pagador_alta((v_o->'args'->>'p_movimiento')::uuid, v_o->'args'->>'p_proyecto',
+                                                                     v_o->'args'->>'p_pagador') end;
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    perform fn_banco_casar(v_m);
+    v_obt := format('ofrece=%s:%s:%s:%s contesta=%s despues=%s', v_o->>'proyecto_id', v_o->>'pagador', v_o->>'factura', v_o->>'cliente',
+                    coalesce(v_r->>'ya', 'no_llamó'), pg_temp.c6_f33_prop(v_m)) || v_no;
+    v_obt := v_obt || ' de=' || (select string_agg(coalesce(fn_banco_pagador_de(x.t), '-'), '|' order by x.n)
+                                   from unnest(array['ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS LLC BACDX1234',
+                                                     'ORIG CO NAME:ZZ GAMMA HOLDINGS CO ENTRY DESCR:PAYMENT SEC:CCD TRACE#:0210 EED:261201 IND ID:0001 IND NAME:ZZ ELECTRIC PRUEBA',
+                                                     'REMOTE ONLINE DEPOSIT # 7', 'ATM CHECK DEPOSIT 12/01 100 ZZ MAIN ST',
+                                                     'DEPOSIT ID NUMBER 12345', 'ONLINE TRANSFER FROM ZZ JUAN PRUEBA REF #IB0X12'])
+                                        with ordinality as x(t, n));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (183, '(C-F33) la pregunta «¿este pagador es este cliente?»: solo con una sola factura exacta y un nombre que no es el suyo; contestarla',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 184. (C-F33) UN PAGADOR CONOCIDO NO HACE CUADRAR LO QUE NO CUADRA, NI
+--      REGISTRA NADA SOLO. Dicho «ZZ GAMMA HOLDINGS paga por ZZ Bdiecisiete
+--      Alfa»: (a) un depósito suyo de 1,000,000.00, que es una PARTE de la
+--      factura de Alfa y cuadra justo con la de Beta: la de Beta sigue
+--      primero (lo de Alfa no es exacto y no se mueve) y la propuesta dice
+--      que no cuadra con nada suyo; nada se registra. (b) Dos cobros
+--      anotados del mismo monto y sin su depósito, uno de Beta (más cerca
+--      del depósito) y otro de Alfa Dos: antes de decirlo va primero el de
+--      Beta; dicho, el de Alfa Dos, marcado; y no casa solo con ninguno
+--      (son dos: el cruce exacto pide uno solo, como siempre).
+do $$
+declare
+  v_obt text;
+  v_esp text := 'parte=deposito_sin_cobro[-660842,-660841] pagador=false texto=t pendiente=t cobros=0 '
+                || 'cand_antes=varios_candidatos:c6-f33-b cand_despues=varios_candidatos:*c6-f33-a2 pendiente2=t';
+  v_m1  uuid;
+  v_m2  uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (184, '(C-F33) un pagador conocido no hace cuadrar lo que no cuadra ni registra nada solo; su cobro anotado va primero',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660841, 'c6-f33-a', 'C6-184A', d + 1, 1500000.00, 0), (-660842, 'c6-f33-b', 'C6-184B', d + 1, 1000000.00, 0),
+           (-660843, 'c6-f33-a2', 'C6-184C', d + 1, 2468240.24, 0), (-660844, 'c6-f33-b', 'C6-184D', d + 1, 2468240.24, 0);
+    perform fn_cobro_registrar(jsonb_build_object('fecha', (d + 9)::text, 'monto', '2468240.24', 'cuenta', '1098', 'medio', 'cheque',
+              'referencia', 'C6-F33-A2', 'duplicado_confirmado', 'c6-pruebas: dato de prueba',
+              'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -660843, 'monto', '2468240.24'))));
+    perform fn_cobro_registrar(jsonb_build_object('fecha', (d + 3)::text, 'monto', '2468240.24', 'cuenta', '1098', 'medio', 'cheque',
+              'referencia', 'C6-F33-B', 'duplicado_confirmado', 'c6-pruebas: dato de prueba',
+              'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -660844, 'monto', '2468240.24'))));
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 12, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '1000000.00', 'id', 'C6F33D1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 10, 'monto', '2468240.24', 'id', 'C6F33D2',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'))),
+            '1098', 'c6-pruebas-f33-184.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F33D1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F33D2');
+    -- (el primer candidato: la obra del cobro con que casa su primera opción)
+    v_obt := format('cand_antes=%s',
+               (select m.propuesta->>'motivo' || ':' || case when coalesce((o->>'pagador')::boolean, false) then '*' else '' end
+                       || (select string_agg(distinct ap.proyecto_id, ',') from cobros cb join aplicaciones_cobro ap on ap.cobro_id = cb.id
+                            where cb.contabilizado_en = (o->'args'->'p_con'->'lineas'->0->>'asiento_id')::uuid)
+                  from movimientos_banco m cross join lateral (select m.propuesta->'opciones'->0 as o) x
+                 where m.id = v_m2));
+    perform pg_temp.c6_como('dueno');
+    perform fn_banco_pagador_alta(v_m1, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    perform fn_banco_casar_todo('1098');
+    v_obt := format('parte=%s texto=%s pendiente=%s cobros=%s ',
+                    pg_temp.c6_f33_prop(v_m1),
+                    (select case when m.propuesta->>'texto' like '%Me dijiste que «ZZ GAMMA HOLDINGS» paga por ZZ Bdiecisiete Alfa PRUEBA, pero este depósito no cuadra justo con nada suyo%'
+                                 then 't' else 'f' end from movimientos_banco m where m.id = v_m1),
+                    (select case when m.estado = 'pendiente' and m.casado_id is null then 't' else 'f' end
+                       from movimientos_banco m where m.id = v_m1),
+                    (select count(*) from aplicaciones_cobro ap where ap.factura_id in (-660841, -660842)))
+             || v_obt
+             || format(' cand_despues=%s pendiente2=%s',
+                       (select m.propuesta->>'motivo' || ':' || case when coalesce((o->>'pagador')::boolean, false) then '*' else '' end
+                               || (select string_agg(distinct ap.proyecto_id, ',') from cobros cb join aplicaciones_cobro ap on ap.cobro_id = cb.id
+                                    where cb.contabilizado_en = (o->'args'->'p_con'->'lineas'->0->>'asiento_id')::uuid)
+                          from movimientos_banco m cross join lateral (select m.propuesta->'opciones'->0 as o) x
+                         where m.id = v_m2),
+                       (select case when m.estado = 'pendiente' and m.casado_id is null then 't' else 'f' end
+                          from movimientos_banco m where m.id = v_m2));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (184, '(C-F33) un pagador conocido no hace cuadrar lo que no cuadra ni registra nada solo; su cobro anotado va primero',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 185. (C-F33) QUITARLO, DECIRLO OTRA VEZ, Y LOS DEMÁS DEPÓSITOS. Dos
+--      depósitos de «ZZ GAMMA HOLDINGS» esperan (con dos facturas del mismo
+--      monto, de Alfa y de Beta, como la 182). Dicho desde el primero, el
+--      siguiente «Casar» (de todo, sin abrir el otro) rehace también el
+--      segundo: su propuesta ya lo sabe (lo dicho va en la firma de los
+--      depósitos). Quitarlo pide su motivo (MX008); quitado, el siguiente
+--      «Casar» los deja como antes, y la fila se queda (de baja, con su
+--      motivo y quién); decirlo otra vez es otra fila.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'segundo=deposito_sin_cobro[*-660851,-660852] pagador=true sin_motivo=MX008 quitado=f:dueno:c6-pruebas: no era '
+                || 'despues=deposito_sin_cobro[-660852,-660851] filas=2:1';
+  v_m1  uuid;
+  v_m2  uuid;
+  v_r   jsonb;
+  v_e   text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (185, '(C-F33) quitarlo con su motivo, decirlo otra vez, y el siguiente «Casar» rehace los demás depósitos de ese pagador',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660851, 'c6-f33-a', 'C6-185A', d + 1, 4321090.09, 0), (-660852, 'c6-f33-b', 'C6-185B', d + 2, 4321090.09, 0);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '4321090.09', 'id', 'C6F33E1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 8, 'monto', '4321090.09', 'id', 'C6F33E2',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS INC'))),
+            '1098', 'c6-pruebas-f33-185.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F33E1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F33E2');
+    perform pg_temp.c6_como('dueno');
+    v_r := fn_banco_pagador_alta(v_m1, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    perform fn_banco_casar_todo('1098');
+    v_obt := 'segundo=' || pg_temp.c6_f33_prop(v_m2);
+    perform pg_temp.c6_como('dueno');
+    begin perform fn_banco_pagador_baja((v_r->>'id')::uuid, '  '); v_e := 'entró'; exception when others then v_e := sqlstate; end;
+    v_obt := v_obt || ' sin_motivo=' || v_e;
+    perform fn_banco_pagador_baja((v_r->>'id')::uuid, 'c6-pruebas: no era');
+    v_obt := v_obt || (select format(' quitado=%s:%s:%s', case when a.activa then 't' else 'f' end,
+                                     case when a.baja_por::text = current_setting('mx6.dueno') then 'dueno' else coalesce(a.baja_por::text, 'nadie') end,
+                                     a.baja_motivo)
+                         from banco_pagadores a where a.id = (v_r->>'id')::uuid);
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    perform fn_banco_casar_todo('1098');
+    v_obt := v_obt || ' despues=' || pg_temp.c6_f33_prop(v_m2);
+    perform pg_temp.c6_como('dueno');
+    perform fn_banco_pagador_alta(v_m1, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || (select format(' filas=%s:%s', count(*), count(*) filter (where a.activa))
+                         from banco_pagadores a where a.pagador = 'ZZ GAMMA HOLDINGS' and a.proyecto_id = 'c6-f33-a');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (185, '(C-F33) quitarlo con su motivo, decirlo otra vez, y el siguiente «Casar» rehace los demás depósitos de ese pagador',
                                v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 

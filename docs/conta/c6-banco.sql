@@ -11,8 +11,11 @@
 -- ESTA MISMA ENTREGA (sus marcas: c2 2026100201, c3 2026092601 y c4
 -- 2026100901; ver «CAMBIOS A c2, c3 Y c4», abajo: en la ronda 4 cambiaron
 -- c2 y c4, y en la ronda 5 c4 —la 2540 corriente—; se pegan ANTES que este,
--- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026121403
--- (fn_banco_version; la del 14-dic-2026, C-F35: el mismo cargo que llega
+-- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026121404
+-- (fn_banco_version; la del 14-dic-2026, C-F33: quién paga por un cliente
+-- —el cobro que llega con el nombre de otra empresa, la del cliente o la de
+-- quien paga por él—, ver «C-F33», abajo. La anterior, 2026121403, la del
+-- mismo día, C-F35: el mismo cargo que llega
 -- por Plaid y por el estado de cuenta del banco con OTRO texto queda
 -- marcado «posible duplicado» de SU gemelo, siempre de alguno, también
 -- cuando el equivocado y el de verdad llegan en la misma carga y cuando el
@@ -207,6 +210,17 @@
 --       Deshace un casado (el asiento que puso, lo reversa) y el movimiento
 --       vuelve a la bandeja con su propuesta. Dentro de una conciliación
 --       confirmada, no (se reabre antes).
+--   QUIÉN PAGA POR UN CLIENTE (14-dic-2026, C-F33; con los permisos de
+--   quien llama: NO son SECURITY DEFINER, y no tocan el libro)
+--   fn_banco_pagador_alta(p_movimiento uuid, p_proyecto text, p_pagador text default null)
+--       «Este pagador paga por el cliente de esta obra», desde un depósito
+--       (su propuesta lo pregunta en «pagador_ofrece», con estos mismos
+--       argumentos): lo que mande después va primero contra lo de ese
+--       cliente por el monto exacto. No registra nada. Devuelve {id,
+--       pagador, proyecto_id, cliente, ya, movimiento, aviso}; después la
+--       pantalla llama a fn_banco_casar(p_movimiento) (su propuesta, de nuevo).
+--   fn_banco_pagador_baja(p_alias uuid, p_motivo text)
+--       Lo quita, con su motivo (queda en banco_pagadores). {id, pagador, ya, aviso}.
 --   CONCILIAR
 --   fn_conciliar(p_cuenta text, p_fecha_corte date, p_saldo_statement text default null)
 --   fn_conciliacion_partida(p_partida uuid, p_clase text, p_motivo text)
@@ -2020,6 +2034,57 @@
 --   175, la 176, la 178 (lo libre antes que lo dicho), la 179 y la 180;
 --   con el borrador 2026121402, la 178, la 179 y la 180.
 --
+-- C-F33 (14-dic-2026; marca 2026121404): QUIÉN PAGA POR UN CLIENTE. El
+-- cobro de un cliente a veces llega con el nombre de OTRA empresa (la del
+-- cliente, o quien paga por él), que no tiene nada en común con el nombre
+-- del cliente. Si su factura era la única por ese monto, la propuesta ya la
+-- ofrecía; pero con dos facturas abiertas del mismo monto (dos hitos
+-- iguales, dos clientes con el mismo depósito) no había con qué saber cuál
+-- era, y la de ese cliente podía salir detrás, o el recuerdo de quién paga
+-- no estaba en ningún sitio. Lo que cambia:
+--   · banco_pagadores (1.2c): «este pagador paga por este cliente», dicho
+--     UNA vez por Edgar desde la tarjeta del depósito: el nombre como lo
+--     escribe el banco y la obra (con ella, las demás de su mismo
+--     cliente). Solo el dueño lo lee y lo escribe (RLS: leer, añadir y dar
+--     de baja), y solo por sus dos funciones (la guarda, con la marca de la
+--     fila); no se borra: se da de baja con su motivo y queda.
+--   · fn_banco_pagador_alta y fn_banco_pagador_baja (5): las llama conta.js
+--     con SUS permisos (no son SECURITY DEFINER; ninguna toca el libro).
+--   · LA PROPUESTA DE UN DEPÓSITO (fn_banco_pagador_proponer, lo último de
+--     fn_banco_proponer): lo que manda un pagador dicho pone lo de su
+--     cliente POR EL MONTO EXACTO (sus facturas por cobrar, sus cobros
+--     anotados) primero en su bloque, y lo dice; lo que no es exacto no se
+--     mueve. Y si un depósito sin cobro cuadra justo con UNA sola factura
+--     abierta y el banco nombra a alguien que no es su obra ni su cliente,
+--     la propuesta lleva la pregunta («pagador_ofrece»: ¿este pagador es
+--     ese cliente?) para la pantalla. NADA SE REGISTRA SOLO por esto: lo
+--     automático sigue siendo el cruce exacto con el libro y las reglas
+--     fijas, con un pagador dicho o sin él; el cobro lo confirma Edgar.
+--   · fn_banco_pagador_de (2): el nombre que trae la descripción de un
+--     depósito (sin las palabras del banco). La ejecuta también
+--     authenticated: solo mira un texto.
+--   · Lo dicho va en la firma de los depósitos (fn_banco_firma, «fact»):
+--     decirlo o quitarlo rehace su propuesta en el siguiente «Casar».
+--   · EL CONTROL lo vigila como a las demás tablas (cuadre 90: su RLS con
+--     sus tres policies del dueño, sus permisos —authenticated: leer,
+--     añadir y cambiar—, su guarda; sin historial: la tabla es su rastro),
+--     y las huellas, sus triggers y policies.
+--   · LA MARCA SUBE a 2026121404 (en el primer «Casar» lo pendiente se
+--     propone otra vez).
+--   Encima de producción (c6 2026121403, con el arreglo de C-F35): este
+--   archivo (entero o sus tres partes), o solo
+--   docs/conta/arreglos/2026-12-14-pagador-cliente.sql. Pruebas, de
+--   c6-pruebas.sql: la 181 (la tabla y quién la toca: el dueño por sus
+--   funciones; el equipo y anon, nada; a mano, ni el dueño; no se borra),
+--   la 182 (antes de decirlo, la factura del otro cliente va primero y no
+--   hay «pagador»; dicho, la suya va primero y nada se registra), la 183
+--   (la pregunta: solo con una sola factura exacta, un nombre y sin
+--   nombrar a su cliente; contestarla), la 184 (nunca hace cuadrar lo que
+--   no cuadra: una parte de su factura no se mueve ni entra sola, y el
+--   cobro anotado suyo va primero) y la 185 (quitarlo, decirlo otra vez, y
+--   el siguiente «Casar» rehace los demás depósitos de ese pagador). Con
+--   el c6 de antes fallan las cinco.
+--
 -- EL TIEMPO (banco de pruebas, pruebas/conta/c6-volumen.sh, 27-sep, con
 -- la ronda 3: el libro de c4-volumen, 10.333 asientos, con 2026 ya
 -- cerrado —así lo deja: las pruebas corren en enero de 2027—, y 12 meses
@@ -2203,7 +2268,8 @@ begin
                                  ('conciliaciones', 'saldo_statement'), ('conciliacion_partidas', 'resuelta_en'),
                                  ('prestamos', 'prestamista'), ('prestamo_cuotas', 'saldo_antes'),
                                  ('prepagados', 'cuenta_gasto'), ('prepagados_amortizaciones', 'acumulado'),
-                                 ('banco_historial', 'despues'), ('banco_cuentas_personales', 'nombre')) as v(tabla, columna)
+                                 ('banco_historial', 'despues'), ('banco_cuentas_personales', 'nombre'),
+                                 ('banco_pagadores', 'pagador')) as v(tabla, columna)
             where to_regclass('public.' || v.tabla) is not null
               and not exists (select 1 from information_schema.columns c
                                where c.table_schema = 'public' and c.table_name = v.tabla and c.column_name = v.columna) loop
@@ -2275,7 +2341,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026121403::bigint $$;
+as $$ select 2026121404::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -2391,6 +2457,55 @@ create table if not exists public.banco_cuentas_personales (
   constraint banco_cuentas_personales_nombre   check (btrim(nombre) <> ''),
   constraint banco_cuentas_personales_baja     check (activa or coalesce(btrim(motivo), '') <> '')
 );
+
+-- ---------------------------------------------------------------------
+-- 1.2c · banco_pagadores — (14-dic-2026, C-F33) QUIÉN PAGA POR UN CLIENTE.
+-- El cobro de un cliente a veces llega con el nombre de OTRO: su empresa,
+-- o quien paga por él (un contratista, un familiar). El banco no nombra a
+-- nadie que la app conozca y, con dos facturas abiertas del mismo monto,
+-- no hay con qué saber cuál es. Edgar lo dice UNA vez, desde la tarjeta
+-- del depósito («¿este pagador es este cliente?»):
+--   pagador      el nombre como lo escribe el banco, normalizado como la
+--                descripción (fn_banco_norm: mayúsculas, sin puntuación);
+--                un depósito lo nombra si trae TODAS sus palabras, enteras;
+--   proyecto_id  la obra de la factura que Edgar tenía delante; con ella
+--                van las demás obras de su mismo cliente (proyectos.cliente,
+--                como esté en Proyectos al proponer);
+--   cliente      el cliente de esa obra cuando se dijo (para leerlo);
+--   movimiento_id el depósito desde el que se dijo.
+-- Desde entonces, en lo que mande ese pagador, lo de ese cliente POR EL
+-- MONTO EXACTO (sus facturas por cobrar y sus cobros anotados) va primero
+-- (fn_banco_pagador_proponer). Es una PROPUESTA: por esto no se registra
+-- nada solo; el cobro lo sigue confirmando Edgar.
+-- NO SE BORRA: se da de baja con su motivo (activa = false, baja_el,
+-- baja_por, baja_rol, baja_motivo), y decirlo otra vez es otra fila. La
+-- tabla misma es su rastro: la escribe el dueño por la API (con
+-- fn_banco_pagador_alta y fn_banco_pagador_baja, que NO son SECURITY
+-- DEFINER) y banco_historial no lo escribe la API. La policy dice QUIÉN (el
+-- dueño); la guarda (1.11), con la marca de la fila, dice POR DÓNDE.
+-- ---------------------------------------------------------------------
+create table if not exists public.banco_pagadores (
+  id            uuid        primary key default gen_random_uuid(),
+  pagador       text        not null,
+  proyecto_id   text        not null,
+  cliente       text,
+  movimiento_id uuid,
+  activa        boolean     not null default true,
+  creado_por    uuid,
+  creado_rol    text,
+  creado_el     timestamptz not null default now(),
+  baja_por      uuid,
+  baja_rol      text,
+  baja_el       timestamptz,
+  baja_motivo   text,
+  constraint banco_pagadores_pagador check (pagador = btrim(pagador) and pagador <> '' and pagador = upper(pagador)
+                                            and position('  ' in pagador) = 0 and length(pagador) <= 80),
+  constraint banco_pagadores_obra    check (btrim(proyecto_id) <> ''),
+  constraint banco_pagadores_baja    check ((activa and baja_el is null and baja_motivo is null)
+                                            or (not activa and baja_el is not null and coalesce(btrim(baja_motivo), '') <> ''))
+);
+-- (uno vivo por pagador y obra: decirlo dos veces no lo duplica)
+create unique index if not exists banco_pagadores_vivo on public.banco_pagadores (pagador, proyecto_id) where activa;
 
 -- ---------------------------------------------------------------------
 -- 1.3 · archivos_banco — cada archivo (o lote de filas) que entró, ENTERO:
@@ -3198,6 +3313,8 @@ begin
                          when 'prepagados' then 'un prepagado se marca cancelado; lo amortizado es rastro.'
                          when 'banco_cuentas_personales' then 'una cuenta personal de Edgar se da de baja con su motivo '
                                                               '(fn_banco_cuenta_personal) y queda.'
+                         when 'banco_pagadores' then 'quién paga por un cliente se quita con su motivo '
+                                                     '(fn_banco_pagador_baja) y queda.'
                          else 'es rastro del banco.' end);
   end if;
 
@@ -3492,6 +3609,36 @@ begin
     raise exception using errcode = 'MX003',
       message = 'Una cuenta personal de Edgar se da de alta y de baja con fn_banco_cuenta_personal, desde el SQL Editor (con rastro).';
 
+  -- (14-dic-2026, C-F33) Quién paga por un cliente: lo da de alta solo
+  -- fn_banco_pagador_alta (la marca de su pagador y su obra), vivo; y lo da
+  -- de baja solo fn_banco_pagador_baja (la marca de su id), una vez y con su
+  -- motivo. Lo demás de la fila no cambia nunca. Las dos las llama el dueño
+  -- por la API con SUS permisos (no son SECURITY DEFINER): aquí no se llama
+  -- a nada que la API no ejecute (el rol, escrito como fn_rol_llamante).
+  when 'banco_pagadores' then
+    if tg_op = 'INSERT' and v_marca = 'pagador:' || new.pagador || '|' || new.proyecto_id and new.activa then
+      new.creado_por  := auth.uid();
+      new.creado_rol  := coalesce(nullif(current_setting('role', true), 'none'), session_user::text);
+      new.creado_el   := clock_timestamp();
+      new.baja_por    := null;
+      new.baja_rol    := null;
+      new.baja_el     := null;
+      new.baja_motivo := null;
+      return new;
+    end if;
+    if tg_op = 'UPDATE' and v_marca = 'pagador_baja:' || old.id and old.activa and not new.activa
+       and coalesce(btrim(new.baja_motivo), '') <> ''
+       and (to_jsonb(new) - array['activa', 'baja_por', 'baja_rol', 'baja_el', 'baja_motivo'])
+           = (to_jsonb(old) - array['activa', 'baja_por', 'baja_rol', 'baja_el', 'baja_motivo']) then
+      new.baja_por := auth.uid();
+      new.baja_rol := coalesce(nullif(current_setting('role', true), 'none'), session_user::text);
+      new.baja_el  := clock_timestamp();
+      return new;
+    end if;
+    raise exception using errcode = 'MX003',
+      message = 'Quién paga por un cliente se dice desde la tarjeta del depósito y se quita con su motivo: no se escribe a mano ni '
+                'se cambia (fn_banco_pagador_alta, fn_banco_pagador_baja).';
+
   when 'banco_descriptores' then
     if v_marca = 'descriptor:' || new.clave then
       begin
@@ -3573,6 +3720,9 @@ begin
              ('banco_historial',           null),
              ('banco_descriptores',        'clave'),
              ('banco_cuentas_personales',  'ultimos4'),
+             -- (C-F33: sin historial —la escribe la API, que no escribe
+             -- banco_historial—; la tabla misma es su rastro: no se borra)
+             ('banco_pagadores',           null),
              ('archivos_banco',            'id'),
              ('movimientos_banco',         'id'),
              ('movimientos_banco_ids',     null),
@@ -3641,7 +3791,8 @@ declare
 begin
   foreach t in array array['banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco', 'movimientos_banco_ids',
                            'banco_casados', 'banco_casado_lineas', 'conciliaciones', 'conciliacion_partidas', 'prestamos',
-                           'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales'] loop
+                           'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales',
+                           'banco_pagadores'] loop
     if not (select c.relrowsecurity from pg_class c where c.oid = ('public.' || t)::regclass) then
       execute format('alter table public.%I enable row level security', t);
     end if;
@@ -3680,7 +3831,8 @@ begin
       execute format('grant select on public.%I to authenticated, service_role', t);
     end if;
     for p in select pl.policyname from pg_policies pl
-              where pl.schemaname = 'public' and pl.tablename = t and pl.policyname <> t || '_dueno' loop
+              where pl.schemaname = 'public' and pl.tablename = t and pl.policyname <> t || '_dueno'
+                and not (t = 'banco_pagadores' and pl.policyname in ('banco_pagadores_dueno_anade', 'banco_pagadores_dueno_edita')) loop
       raise notice 'c6: se quita la policy ajena % de %', p.policyname, t;
       execute format('drop policy %I on public.%I', p.policyname, t);
     end loop;
@@ -3696,6 +3848,33 @@ begin
     end if;
   end loop;
 end $$;
+-- (14-dic-2026, C-F33) banco_pagadores la escribe el DUEÑO por la API, con
+-- sus dos funciones (no son SECURITY DEFINER): además de leer, añadir y
+-- cambiar, cada una con su policy del dueño. La guarda dice por dónde (solo
+-- con la marca de su fila, y nunca borrar). Las policies, solo si no están
+-- ya así.
+do $$
+begin
+  if not exists (select 1 from pg_policies pl
+                  where pl.schemaname = 'public' and pl.tablename = 'banco_pagadores'
+                    and pl.policyname = 'banco_pagadores_dueno_anade' and pl.cmd = 'INSERT' and pl.roles = '{authenticated}'
+                    and pl.permissive = 'PERMISSIVE' and pl.qual is null
+                    and regexp_replace(pl.with_check, '[[:space:]]', '', 'g') = '(SELECTes_dueno()ASes_dueno)') then
+    drop policy if exists banco_pagadores_dueno_anade on public.banco_pagadores;
+    create policy banco_pagadores_dueno_anade on public.banco_pagadores for insert to authenticated with check ((select es_dueno()));
+  end if;
+  if not exists (select 1 from pg_policies pl
+                  where pl.schemaname = 'public' and pl.tablename = 'banco_pagadores'
+                    and pl.policyname = 'banco_pagadores_dueno_edita' and pl.cmd = 'UPDATE' and pl.roles = '{authenticated}'
+                    and pl.permissive = 'PERMISSIVE'
+                    and regexp_replace(pl.qual, '[[:space:]]', '', 'g') = '(SELECTes_dueno()ASes_dueno)'
+                    and regexp_replace(pl.with_check, '[[:space:]]', '', 'g') = '(SELECTes_dueno()ASes_dueno)') then
+    drop policy if exists banco_pagadores_dueno_edita on public.banco_pagadores;
+    create policy banco_pagadores_dueno_edita on public.banco_pagadores for update to authenticated
+      using ((select es_dueno())) with check ((select es_dueno()));
+  end if;
+end $$;
+grant insert, update on public.banco_pagadores to authenticated;
 
 -- ---------------------------------------------------------------------
 -- 1.13 · Los descriptores de arranque (ver 1.2). Se siembran solo si
@@ -5473,6 +5652,69 @@ as $$
                              and not exists (select 1 from banco b where b.w = pal.ant))))
 $$;
 revoke execute on function public.fn_banco_nombra_alguien(text) from public, anon, authenticated, service_role;
+
+-- (14-dic-2026, C-F33) ¿QUIÉN PAGA, según el banco? El nombre que trae la
+-- descripción de un depósito (NAME): la primera tira de palabras que no
+-- son del banco (ni ZELLE, FROM, ORIG CO NAME, PAYMENT…, ni un número o
+-- una referencia con cifras), de hasta seis palabras:
+--   «ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS LLC BACDX12» → «ZZ GAMMA HOLDINGS LLC»
+--   «ORIG CO NAME ZZ GAMMA HOLDINGS CO ENTRY DESCR PAYMENT …» → «ZZ GAMMA HOLDINGS»
+-- Nulo si no nombra a nadie, o si lo que queda no tiene una palabra de
+-- tres letras o más; y en un depósito que hace Edgar mismo (en el cajero,
+-- en la sucursal, el cheque que sube desde el teléfono): ahí el banco no
+-- dice quién pagó. La usan la propuesta de un depósito («¿este pagador es
+-- este cliente?», fn_banco_pagador_proponer) y fn_banco_pagador_alta (lo
+-- que se recuerda tiene que nombrar a alguien). Por eso la ejecuta también
+-- authenticated: no lee nada, solo mira el texto que se le da.
+create or replace function public.fn_banco_pagador_de(p_dn text)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  with banco(w) as (
+    select unnest(array['CHECK', 'CHK', 'CHEQUE', 'ACH', 'DEBIT', 'DEBITO', 'CREDIT', 'PAYMENT', 'PAYMENTS', 'PMT',
+                        'PYMT', 'PMNT', 'ONLINE', 'BILL', 'BILLPAY', 'PAY', 'WEB', 'PPD', 'CCD', 'TEL', 'IND',
+                        'INDN', 'DES', 'ENTRY', 'DESCR', 'DESC', 'SEC', 'FROM', 'FOR', 'THE', 'DIRECT', 'DEP',
+                        'DEPOSIT', 'EPAY', 'EPAYMENT', 'WIRE', 'TRANSFER', 'XFER', 'OUTGOING', 'INCOMING', 'OUT',
+                        'WITHDRAWAL', 'WITHDRAW', 'POS', 'PURCHASE', 'CARD', 'RECURRING', 'AUTOPAY', 'AUTO',
+                        'ELECTRONIC', 'ORIG', 'TRN', 'REF', 'CONF', 'CONFIRMATION', 'TRACE', 'EFT', 'ZELLE',
+                        'NAME', 'DATE', 'EED', 'NUM', 'NUMBER', 'TRANSACTION', 'ITEM', 'FEE', 'SERVICE', 'BANK',
+                        'ORDER', 'MOBILE', 'EXTERNAL', 'INTERNAL', 'SENT', 'ACCOUNT', 'ACCT', 'SAVINGS', 'CHECKING',
+                        'PAID', 'BUSINESS', 'COMPANY', 'AND',
+                        -- (las de los depósitos: lo que llega, por dónde y con qué referencia)
+                        'RECEIVED', 'RECV', 'RCVD', 'FUNDS', 'INST', 'INSTANT', 'RTP', 'XFR', 'TRF', 'VIA', 'MEMO',
+                        'NOTE', 'SENDER', 'ORIGINATOR', 'BNF', 'BENEFICIARY', 'ORG', 'OBI', 'FED', 'FEDWIRE', 'IMAD',
+                        'OMAD', 'SVC', 'BOOK', 'REAL', 'TIME', 'SAME', 'DAY', 'INFO', 'DETAIL', 'PAYER', 'PAYEE',
+                        'TO', 'ID', 'CO', 'NO', 'NR', 'OF', 'ON', 'IN', 'AT', 'BY', 'DR', 'CR', 'AM', 'PM', 'XX'])),
+  t as (
+    -- (cada palabra, sin «&» ni «#» para mirarla —AT&T es ATT—; solo si el
+    -- depósito no es uno que hace Edgar mismo. El texto, normalizado aquí
+    -- como fn_banco_norm, escrito: la llama también la API, que no ejecuta
+    -- las de ayuda del banco)
+    select w.w, w.i, regexp_replace(w.w, '[&#]', '', 'g') as p
+      from (select btrim(regexp_replace(upper(coalesce(p_dn, '')), '[^[:alnum:]#&]+', ' ', 'g')) as dn) x
+      cross join regexp_split_to_table(x.dn, ' ') with ordinality as w(w, i)
+     where x.dn !~ '(^| )(ATM|REMOTE|BRANCH|TELLER|COUNTER)( |$)'
+       and x.dn !~ '(^| )(MOBILE|CHECK|CHK|CASH) DEPOSIT( |$)'
+       and x.dn !~ '(^| )DEPOSITED (CHECK|ITEM)( |$)'),
+  n as (
+    -- es: una palabra de un nombre (solo letras, y no del banco); g: cuántas
+    -- que no lo son van hasta ella (las de una misma tira comparten g)
+    select t.w, t.i, t.p, x.es, sum(case when x.es then 0 else 1 end) over (order by t.i) as g
+      from t
+      cross join lateral (select t.p ~ '^[[:alpha:]]+$' and not exists (select 1 from banco b where b.w = t.p) as es) x),
+  ini as (
+    -- donde empieza la tira: la primera palabra de un nombre con dos letras o más
+    select n.i, n.g from n where n.es and length(n.p) >= 2 order by n.i limit 1),
+  tira as (
+    select n.w, n.i from n join ini on n.g = ini.g and n.i >= ini.i where n.es order by n.i limit 6)
+  select case when exists (select 1 from tira where tira.w ~ '[[:alpha:]]{3}')
+              then (select string_agg(tira.w, ' ' order by tira.i) from tira) end
+$$;
+revoke execute on function public.fn_banco_pagador_de(text) from public, anon, authenticated, service_role;
+grant  execute on function public.fn_banco_pagador_de(text) to authenticated;
+
 
 -- ¿UN PAGO SIN NOMBRE? Un cargo con señal de pago (un cheque, un ACH, un
 -- «payment», un giro) que no nombra a nadie y que no es una domiciliación
@@ -8364,7 +8606,11 @@ begin
     -- el libro hacia atrás: con un año de banco, 10 ms en cada «Casar».)
     'fact', md5(concat_ws('|',
               (select count(*) from asiento_lineas l, k where l.cuenta in (k.cxc, k.ret)),
-              (select count(*) || ':' || coalesce(max(f.id), 0) from facturas f))),
+              (select count(*) || ':' || coalesce(max(f.id), 0) from facturas f),
+              -- (14-dic-2026, C-F33: quién paga por un cliente, dicho o quitado)
+              (select count(*) || ':' || count(*) filter (where a.activa) || ':'
+                      || coalesce(max(coalesce(a.baja_el, a.creado_el))::text, '')
+                 from banco_pagadores a))),
     'provs', md5(concat_ws('|',
               (select count(*) || ':' || count(*) filter (where p.activo) from proveedores p),
               (select count(*) from proveedores_alias))),
@@ -10697,6 +10943,215 @@ revoke execute on function public.fn_banco_opciones_principio(public.movimientos
   from public, anon, authenticated, service_role;
 
 
+-- (14-dic-2026, C-F33) QUIÉN PAGA POR UN CLIENTE, en la propuesta de un
+-- depósito del banco (lo último que se le hace, en fn_banco_proponer). Dos
+-- cosas, y ninguna registra nada:
+--   1. SI LO MANDA UN PAGADOR QUE EDGAR YA DIJO (banco_pagadores, vivo: el
+--      depósito trae todas sus palabras, enteras), lo de su cliente POR EL
+--      MONTO EXACTO va PRIMERO en su bloque: sus facturas por cobrar
+--      (fn_banco_cobrar, sin comisión, que suman justo el depósito) delante
+--      de las demás facturas, y sus cobros anotados (fn_banco_casar_con con
+--      el cobro, o con las líneas de su asiento: varios candidatos) delante
+--      de los demás cobros. «Su cliente»: la obra que se dijo y las demás
+--      del mismo cliente (proyectos.cliente, como esté hoy). Lo que no es
+--      exacto (una parte de una factura, neto de una comisión, un cobro que
+--      se corrige) NO se mueve: un pagador conocido no hace cuadrar lo que
+--      no cuadra. Lo demás de la lista queda en su orden. La propuesta lo
+--      dice («Me dijiste que … paga por …»), con «pagador» (los pagadores
+--      que se aplicaron, y si hubo algo exacto suyo) y la marca «pagador»
+--      en cada opción movida. El motivo no cambia. Nada casa ni se
+--      registra solo por esto: el casado automático sigue siendo solo el
+--      cruce exacto con el libro y las reglas fijas (y el que ya hacía,
+--      con un pagador o sin él, lo sigue haciendo igual).
+--   2. SI NO, y es un depósito sin cobro que cuadra justo con UNA SOLA
+--      factura abierta (una opción exacta, sin comisión: pida o no su
+--      motivo, que es de registrar el cobro y no de quién paga), el
+--      banco nombra a alguien (fn_banco_pagador_de) y no nombra la obra ni
+--      el cliente de esa factura (una palabra de 4 letras o más de su
+--      nombre, salvo las de cualquier empresa: HOLDINGS, GROUP…), la
+--      propuesta lleva «pagador_ofrece»: ¿este pagador es ese cliente?, con
+--      lo que hay que llamar para recordarlo (fn_banco_pagador_alta). Su
+--      texto no cambia: la pregunta la hace la pantalla.
+-- Solo en un depósito de un banco, con el motivo de un depósito.
+create or replace function public.fn_banco_pagador_proponer(m public.movimientos_banco, p_prop jsonb, p_ctx jsonb default null)
+returns jsonb
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+declare
+  v_txt   text := case when m.memo is null then m.desc_norm else btrim(m.desc_norm || ' ' || fn_banco_norm(m.memo)) end;
+  v_pags  jsonb;
+  v_obras text[];
+  v_ops   jsonb;
+  v_n     int;
+  v_cli   text;
+  v_nom   text;
+  v_pag   text;
+  v_ids   bigint[];
+  v_f     record;
+  v_fact  jsonb;
+  c_comunes constant text[] := array['HOLDINGS', 'GROUP', 'SERVICES', 'SERVICE', 'CONSTRUCTION', 'COMPANY', 'ENTERPRISES',
+                                     'PROPERTIES', 'PROPERTY', 'INVESTMENTS', 'MANAGEMENT', 'DEVELOPMENT', 'HOMES', 'HOME', 'ELECTRIC',
+                                     'ELECTRICAL', 'SOLUTIONS', 'PARTNERS', 'CAPITAL', 'REALTY', 'TRUST', 'FAMILY', 'CORP',
+                                     'CORPORATION', 'INCORPORATED', 'LIMITED', 'BUILDERS', 'CONTRACTORS', 'GENERAL'];
+begin
+  if p_prop is null or m.monto <= 0
+     or coalesce(p_ctx->'tipos'->>m.cuenta, fn_banco_tipo_cuenta(m.cuenta)) is distinct from 'banco'
+     or coalesce(p_prop->>'motivo', '') not in ('deposito_sin_cobro', 'deposito_parcial', 'deposito_sin_factura', 'deposito_cobro',
+                                                 'deposito_cobros', 'deposito_otro_cobro', 'varios_candidatos', 'otro_lado_nombrado') then
+    return p_prop;
+  end if;
+  -- 1. Los pagadores que Edgar ya dijo y que este depósito nombra.
+  select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'pagador', a.pagador, 'proyecto_id', a.proyecto_id,
+                                               'cliente', coalesce(nullif(btrim(p.cliente), ''), nullif(btrim(a.cliente), ''),
+                                                                   p.nombre, a.proyecto_id))
+                            order by a.creado_el, a.id), '[]'::jsonb)
+    into v_pags
+    from banco_pagadores a
+    left join proyectos p on p.id = a.proyecto_id
+   where a.activa
+     and not exists (select 1 from regexp_split_to_table(a.pagador, ' ') w(w)
+                      where position(' ' || w.w || ' ' in ' ' || v_txt || ' ') = 0);
+  -- (lo que debe cada factura abierta —su cuenta por cobrar, s1, y su
+  -- retención, s2—: lo trae el contexto del «Casar»; sin él, se lee. Una
+  -- opción de facturas es EXACTA si cobra cada factura por lo que debe
+  -- entero, sin comisión: «Parte de la factura» cobra el depósito, no la
+  -- factura, y no lo es)
+  if jsonb_array_length(v_pags) > 0 or p_prop->>'motivo' = 'deposito_sin_cobro' then
+    v_fact := case when jsonb_typeof(p_ctx->'facturas') = 'array' then p_ctx->'facturas' else fn_banco_contexto_facturas() end;
+  end if;
+  if jsonb_array_length(v_pags) > 0 then
+    -- (sus obras: la que se dijo y las de su mismo cliente, como está hoy en Proyectos)
+    v_obras := array(select x->>'proyecto_id' from jsonb_array_elements(v_pags) x)
+               || coalesce((select array_agg(distinct p.id)
+                              from proyectos p
+                             where nullif(btrim(p.cliente), '') is not null
+                               and lower(btrim(p.cliente)) in (select lower(btrim(p2.cliente)) from proyectos p2
+                                                                where p2.id in (select x->>'proyecto_id'
+                                                                                  from jsonb_array_elements(v_pags) x))),
+                           '{}'::text[]);
+    with fa as (
+      select (x->>'id')::bigint as id, (x->>'s1')::numeric as s1, (x->>'s2')::numeric as s2
+        from jsonb_array_elements(coalesce(v_fact, '[]'::jsonb)) x),
+    o as (
+      select x.o, x.n,
+             case when x.o->>'llamar' = 'fn_banco_cobrar' and jsonb_typeof(x.o->'args'->'p_aplicaciones') = 'array' then 'f'
+                  when x.o->>'llamar' = 'fn_banco_casar_con'
+                       and (x.o->'args'->'p_con' ? 'cobro' or jsonb_typeof(x.o->'args'->'p_con'->'lineas') = 'array') then 'c' end as k
+        from jsonb_array_elements(case when jsonb_typeof(p_prop->'opciones') = 'array' then p_prop->'opciones'
+                                       else '[]'::jsonb end) with ordinality as x(o, n)),
+    ob as (
+      select o.n, o.k,
+             -- (las obras que toca: las de sus facturas —o la de un anticipo—, o las del cobro anotado con que casa)
+             (select array_agg(distinct z.pid)
+                from (select coalesce((select f.proyecto_id from facturas f
+                                        where f.id = case when (e->>'factura_id') ~ '^-?[0-9]{1,18}$' then (e->>'factura_id')::bigint end),
+                                      e->>'proyecto_id') as pid
+                        from jsonb_array_elements(case when o.k = 'f' then o.o->'args'->'p_aplicaciones' else '[]'::jsonb end) e
+                       where e ? 'factura_id' or e ? 'proyecto_id'
+                      union all
+                      select ap.proyecto_id
+                        from aplicaciones_cobro ap
+                       where o.k = 'c' and (o.o->'args'->'p_con'->>'cobro') ~ '^[0-9a-fA-F-]{36}$'
+                         and ap.cobro_id = (o.o->'args'->'p_con'->>'cobro')::uuid
+                      union all
+                      select ap.proyecto_id
+                        from cobros cb
+                        join aplicaciones_cobro ap on ap.cobro_id = cb.id
+                       where o.k = 'c' and jsonb_typeof(o.o->'args'->'p_con'->'lineas') = 'array'
+                         and cb.contabilizado_en in (select (l->>'asiento_id')::uuid
+                                                       from jsonb_array_elements(o.o->'args'->'p_con'->'lineas') l
+                                                      where (l->>'asiento_id') ~ '^[0-9a-fA-F-]{36}$')) z
+               where z.pid is not null) as obras,
+             -- (¿por el monto EXACTO? Sin comisión ni «corrige»; las facturas, cada una por lo que debe entero —su
+             -- cuenta por cobrar, o su retención—, sumando justo el depósito)
+             case when o.k = 'f'
+                  then not jsonb_path_exists(o.o->'args'->'p_aplicaciones', '$[*].comision')
+                       and not exists (select 1 from jsonb_array_elements(o.o->'args'->'p_aplicaciones') e
+                                        where not exists (select 1 from fa
+                                                           where fa.id = case when (e->>'factura_id') ~ '^-?[0-9]{1,18}$'
+                                                                              then (e->>'factura_id')::bigint end
+                                                             and (e->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$'
+                                                             and (e->>'monto')::numeric
+                                                                 = case when coalesce((e->>'es_retencion')::boolean, false)
+                                                                        then fa.s2 else fa.s1 end))
+                       and (select sum((e->>'monto')::numeric) from jsonb_array_elements(o.o->'args'->'p_aplicaciones') e
+                             where (e->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$') = m.monto
+                  when o.k = 'c' then not (o.o->'args'->'p_con' ? 'comision' or o.o->'args'->'p_con' ? 'corrige')
+                  else false end as exacta
+        from o),
+    z as (
+      select o.o, o.n, (ob.obras is not null and ob.exacta and ob.obras <@ v_obras) as al,
+             min(o.n) over (partition by o.k) as primero
+        from o join ob on ob.n = o.n)
+    -- (lo suyo exacto, al lugar del primero de su bloque; lo demás, donde estaba)
+    select jsonb_agg(case when z.al then z.o || jsonb_build_object('pagador', true) else z.o end
+                     order by case when z.al then z.primero else z.n end, (not z.al), z.n),
+           count(*) filter (where z.al)
+      into v_ops, v_n
+      from z;
+    select string_agg(distinct '«' || (x->>'pagador') || '»', ' / '), string_agg(distinct x->>'cliente', ' o ')
+      into v_nom, v_cli
+      from jsonb_array_elements(v_pags) x;
+    return p_prop
+           || case when coalesce(v_n, 0) > 0 then jsonb_build_object('opciones', v_ops) else '{}'::jsonb end
+           || jsonb_build_object(
+                'pagador', jsonb_build_object('alias', v_pags, 'exacta', coalesce(v_n, 0) > 0),
+                'texto', coalesce(p_prop->>'texto' || ' ', '')
+                         || case when coalesce(v_n, 0) > 0
+                                 then format('Me dijiste que %s paga por %s: lo suyo por este monto exacto va primero (si es eso, '
+                                             'elígelo; nada se registra solo).', v_nom, v_cli)
+                                 else format('Me dijiste que %s paga por %s, pero este depósito no cuadra justo con nada suyo por '
+                                             'cobrar: míralo bien antes de elegir.', v_nom, v_cli) end);
+  end if;
+  -- 2. Si no: ¿este pagador es el cliente de la ÚNICA factura que cuadra justo?
+  if p_prop->>'motivo' is distinct from 'deposito_sin_cobro' or jsonb_typeof(p_prop->'opciones') is distinct from 'array' then
+    return p_prop;
+  end if;
+  v_pag := fn_banco_pagador_de(m.desc_norm);
+  if v_pag is null then
+    return p_prop;
+  end if;
+  select array_agg(distinct (e->>'factura_id')::bigint) into v_ids
+    from jsonb_array_elements(p_prop->'opciones') o
+    cross join lateral jsonb_array_elements(case when jsonb_typeof(o->'args'->'p_aplicaciones') = 'array'
+                                                 then o->'args'->'p_aplicaciones' else '[]'::jsonb end) e
+   where o->>'llamar' = 'fn_banco_cobrar' and (e->>'factura_id') ~ '^-?[0-9]{1,18}$'
+     and not jsonb_path_exists(o->'args'->'p_aplicaciones', '$[*].comision')
+     and (select count(distinct e2->>'factura_id') from jsonb_array_elements(o->'args'->'p_aplicaciones') e2) = 1
+     and (select sum((e2->>'monto')::numeric) from jsonb_array_elements(o->'args'->'p_aplicaciones') e2
+           where (e2->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$') = m.monto
+     -- (por lo que debe entera: no «una parte de»)
+     and not exists (select 1 from jsonb_array_elements(o->'args'->'p_aplicaciones') e2
+                      where not exists (select 1 from jsonb_array_elements(coalesce(v_fact, '[]'::jsonb)) x
+                                         where (x->>'id') = (e2->>'factura_id')
+                                           and (e2->>'monto') ~ '^-?[0-9]+(\.[0-9]{1,2})?$'
+                                           and (e2->>'monto')::numeric
+                                               = case when coalesce((e2->>'es_retencion')::boolean, false)
+                                                      then (x->>'s2')::numeric else (x->>'s1')::numeric end));
+  if coalesce(cardinality(v_ids), 0) <> 1 then
+    return p_prop;
+  end if;
+  select f.id, f.num, f.proyecto_id, p.nombre, nullif(btrim(p.cliente), '') as cliente into v_f
+    from facturas f
+    join proyectos p on p.id = f.proyecto_id
+   where f.id = v_ids[1];
+  if not found
+     or exists (select 1 from regexp_split_to_table(fn_banco_norm(concat_ws(' ', v_f.nombre, v_f.cliente)), ' ') w(w)
+                 where length(w.w) >= 4 and w.w <> all (c_comunes)
+                   and position(' ' || w.w || ' ' in ' ' || v_txt || ' ') > 0) then
+    return p_prop;
+  end if;
+  return p_prop || jsonb_build_object('pagador_ofrece', jsonb_build_object(
+    'pagador', v_pag, 'proyecto_id', v_f.proyecto_id, 'obra', v_f.nombre, 'cliente', coalesce(v_f.cliente, v_f.nombre),
+    'factura_id', v_f.id, 'factura', v_f.num, 'monto', m.monto,
+    'llamar', 'fn_banco_pagador_alta',
+    'args', jsonb_build_object('p_movimiento', m.id, 'p_proyecto', v_f.proyecto_id, 'p_pagador', v_pag)));
+end $$;
+revoke execute on function public.fn_banco_pagador_proponer(public.movimientos_banco, jsonb, jsonb)
+  from public, anon, authenticated, service_role;
+
 -- LA PROPUESTA, con las partidas de la APERTURA delante: si el movimiento
 -- puede ser una partida en tránsito de la conciliación de apertura (lo que
 -- QuickBooks tenía al 30-sep y el banco trae ahora: fn_banco_apertura_opciones),
@@ -10717,7 +11172,9 @@ declare
   v_base jsonb := fn_banco_proponer_base(m, p_cands, p_obra, p_ctx, p_otros);
   -- (ronda 4b: y, al salir, EL PRINCIPIO en sus opciones —el patrimonio del
   -- accionista y el depósito que explica una factura piden su motivo—:
-  -- fn_banco_opciones_principio)
+  -- fn_banco_opciones_principio; y, lo último, 14-dic-2026, C-F33: QUIÉN
+  -- PAGA POR UN CLIENTE en un depósito —lo suyo exacto primero, o la
+  -- pregunta—: fn_banco_pagador_proponer)
   v_ap   jsonb;
   v_av   text;
 begin
@@ -10741,14 +11198,14 @@ begin
   end if;
   if v_base->>'motivo' in ('posible_duplicado', 'transferencia_otro_lado', 'varios_candidatos')
      or (p_ctx is not null and not coalesce(p_ctx->'aper_cuentas' ? m.cuenta, false)) then
-    return fn_banco_opciones_principio(m, v_base, p_ctx);
+    return fn_banco_pagador_proponer(m, fn_banco_opciones_principio(m, v_base, p_ctx), p_ctx);
   end if;
   v_ap := fn_banco_apertura_opciones(m);
   if v_ap is null then
-    return fn_banco_opciones_principio(m, v_base, p_ctx);
+    return fn_banco_pagador_proponer(m, fn_banco_opciones_principio(m, v_base, p_ctx), p_ctx);
   end if;
   if coalesce((v_ap->>'fuertes')::int, 0) = 0 then
-    return fn_banco_opciones_principio(m, v_base || jsonb_build_object(
+    return fn_banco_pagador_proponer(m, fn_banco_opciones_principio(m, v_base || jsonb_build_object(
       'texto', coalesce(v_base->>'texto', '')
                || case when v_ap ? 'contradice'
                        -- (ronda 4d: lo que el banco dice que es de una cuenta de la
@@ -10757,7 +11214,7 @@ begin
                                    'es ella, cásalo con ella con su motivo.', v_ap->>'contradice')
                        else ' O una parte de una partida en tránsito de la conciliación de apertura (el banco la trajo en partes): si '
                             'lo es, cásalo con ella con su motivo.' end,
-      'opciones', coalesce(v_base->'opciones', '[]'::jsonb) || (v_ap->'opciones')), p_ctx);
+      'opciones', coalesce(v_base->'opciones', '[]'::jsonb) || (v_ap->'opciones')), p_ctx), p_ctx);
   end if;
   return fn_banco_opciones_principio(m, jsonb_strip_nulls(v_base || jsonb_build_object(
     'motivo', 'partida_apertura', 'regla', 'R0 apertura', 'motivo_si_no', v_base->>'motivo',
@@ -15172,6 +15629,136 @@ begin
                                              else 'Ningún movimiento pendiente la nombra: las propuestas de lo que llegue ya la verán.' end);
 end $$;
 revoke execute on function public.fn_banco_cuenta_personal(text, text, boolean, text) from public, anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------
+-- (14-dic-2026, C-F33) QUIÉN PAGA POR UN CLIENTE (1.2c), desde la tarjeta
+-- del depósito. Las llama conta.js con la sesión del dueño y SUS permisos:
+-- NO son SECURITY DEFINER. Por eso no llaman a ninguna función interna
+-- del banco (la API no las ejecuta), salvo fn_banco_pagador_de, que solo
+-- mira un texto; escriben banco_pagadores con su policy del dueño y la
+-- marca de su fila (la guarda). Ninguna toca el libro ni registra un
+-- cobro: después la pantalla rehace la propuesta del depósito
+-- (fn_banco_casar), y lo demás pendiente se rehace en el siguiente
+-- «Casar» (lo recordado va en la firma de los depósitos).
+--
+-- fn_banco_pagador_alta(movimiento, obra, pagador) — «este pagador paga
+-- por el cliente de esta obra». p_pagador: el nombre como lo escribe el
+-- banco en ESE depósito (sin él, el que la propuesta le ofreció); tiene
+-- que salir entero en el depósito, palabra por palabra, y nombrar a
+-- alguien (no solo palabras del banco). Dicho ya, no se repite.
+--   _rpc('fn_banco_pagador_alta', { p_movimiento, p_proyecto, p_pagador })
+-- fn_banco_pagador_baja(id, motivo) — «ya no»: se da de baja con su
+-- motivo (queda en la tabla).
+--   _rpc('fn_banco_pagador_baja', { p_alias, p_motivo })
+-- ---------------------------------------------------------------------
+create or replace function public.fn_banco_pagador_alta(p_movimiento uuid, p_proyecto text, p_pagador text default null)
+returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  m      movimientos_banco;
+  v_txt  text;
+  v_pag  text;
+  v_pj   proyectos;
+  v_cli  text;
+  v_mal  text;
+  v_a    banco_pagadores;
+begin
+  -- (por la API, solo el dueño; el SQL Editor pasa. Con la sesión del
+  -- equipo tampoco vería nada: la policy no lo deja leer ni escribir)
+  if current_user in ('authenticated', 'anon') and not coalesce(es_dueno(), false) then
+    raise exception using errcode = '42501', message = 'El banco lo ve y lo toca solo Edgar (el dueño).';
+  end if;
+  select * into m from movimientos_banco where id = p_movimiento;
+  if not found then
+    raise exception using errcode = '22023', message = 'No existe ese movimiento del banco.';
+  end if;
+  if not (m.monto > 0 and left(m.cuenta, 2) = '10') then
+    raise exception using errcode = 'MX004',
+      message = 'Quién paga por un cliente se dice desde un depósito en el banco (el dinero que llega), no desde un cargo ni desde una '
+                'tarjeta.';
+  end if;
+  -- (el texto del depósito como lo mira la propuesta —su descripción y su
+  -- nota—, y el nombre normalizado igual: mayúsculas, sin puntuación)
+  v_txt := btrim(regexp_replace(upper(concat_ws(' ', m.desc_norm, m.memo)), '[^[:alnum:]#&]+', ' ', 'g'));
+  v_pag := btrim(regexp_replace(upper(coalesce(nullif(btrim(p_pagador), ''), m.propuesta->'pagador_ofrece'->>'pagador', '')),
+                                '[^[:alnum:]#&]+', ' ', 'g'));
+  if v_pag = '' then
+    raise exception using errcode = '22023',
+      message = 'Di el nombre de quien paga, como lo escribe el banco en este depósito.';
+  end if;
+  select string_agg(w.w, ' ') into v_mal
+    from regexp_split_to_table(v_pag, ' ') w(w)
+   where position(' ' || w.w || ' ' in ' ' || v_txt || ' ') = 0;
+  if v_mal is not null then
+    raise exception using errcode = '22023',
+      message = format('«%s» no sale así en este depósito (no dice «%s»): escribe el nombre como lo pone el banco.', v_pag, v_mal);
+  end if;
+  if length(v_pag) > 80 or fn_banco_pagador_de(v_pag) is null then
+    raise exception using errcode = '22023',
+      message = format('«%s» no es el nombre de quien paga: son palabras que el banco pone en cualquier depósito. Escribe el nombre de '
+                       'la persona o la empresa, como sale en este.', v_pag);
+  end if;
+  select * into v_pj from proyectos where id = p_proyecto;
+  if not found then
+    raise exception using errcode = '22023', message = 'No existe esa obra.';
+  end if;
+  v_cli := coalesce(nullif(btrim(v_pj.cliente), ''), v_pj.nombre);
+  select * into v_a from banco_pagadores a where a.pagador = v_pag and a.proyecto_id = v_pj.id and a.activa;
+  if found then
+    return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'proyecto_id', v_a.proyecto_id, 'cliente', v_cli, 'ya', true,
+                              'movimiento', m.id,
+                              'aviso', format('Ya lo sabía: «%s» paga por %s.', v_pag, v_cli));
+  end if;
+  perform set_config('mx_banco.escribe', 'pagador:' || v_pag || '|' || v_pj.id, true);
+  insert into banco_pagadores (pagador, proyecto_id, cliente, movimiento_id)
+  values (v_pag, v_pj.id, nullif(btrim(v_pj.cliente), ''), m.id)
+  returning * into v_a;
+  perform set_config('mx_banco.escribe', '', true);
+  return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'proyecto_id', v_a.proyecto_id, 'cliente', v_cli, 'ya', false,
+                            'movimiento', m.id,
+                            'aviso', format('Lo recuerdo: lo que mande «%s» se mira primero contra lo de %s. No se registró ningún '
+                                            'cobro: el de este depósito lo confirmas tú.', v_pag, v_cli));
+end $$;
+revoke execute on function public.fn_banco_pagador_alta(uuid, text, text) from public, anon, authenticated, service_role;
+grant  execute on function public.fn_banco_pagador_alta(uuid, text, text) to authenticated;
+
+create or replace function public.fn_banco_pagador_baja(p_alias uuid, p_motivo text)
+returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_a   banco_pagadores;
+  v_cli text;
+begin
+  if current_user in ('authenticated', 'anon') and not coalesce(es_dueno(), false) then
+    raise exception using errcode = '42501', message = 'El banco lo ve y lo toca solo Edgar (el dueño).';
+  end if;
+  select * into v_a from banco_pagadores where id = p_alias for update;
+  if not found then
+    raise exception using errcode = '22023', message = 'No existe eso que me dijiste de quién paga.';
+  end if;
+  v_cli := coalesce((select coalesce(nullif(btrim(p.cliente), ''), p.nombre) from proyectos p where p.id = v_a.proyecto_id),
+                    v_a.cliente, v_a.proyecto_id);
+  if not v_a.activa then
+    return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'ya', true,
+                              'aviso', format('Ya estaba quitado: «%s» no se mira como de %s.', v_a.pagador, v_cli));
+  end if;
+  if coalesce(btrim(p_motivo), '') = '' then
+    raise exception using errcode = 'MX008',
+      message = format('Para quitar que «%s» paga por %s, di por qué (queda escrito).', v_a.pagador, v_cli);
+  end if;
+  perform set_config('mx_banco.escribe', 'pagador_baja:' || v_a.id, true);
+  update banco_pagadores set activa = false, baja_motivo = btrim(p_motivo) where id = v_a.id
+  returning * into v_a;
+  perform set_config('mx_banco.escribe', '', true);
+  return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'ya', false,
+                            'aviso', format('Quitado: lo que mande «%s» ya no se mira primero contra lo de %s.', v_a.pagador, v_cli));
+end $$;
+revoke execute on function public.fn_banco_pagador_baja(uuid, text) from public, anon, authenticated, service_role;
+grant  execute on function public.fn_banco_pagador_baja(uuid, text) to authenticated;
 -- =====================================================================
 -- 6 · LA CONCILIACIÓN (f06: de verdad, no igualdad)
 -- =====================================================================
@@ -18864,7 +19451,8 @@ as $$
    where c.relnamespace = 'public'::regnamespace and not t.tgisinternal
      and c.relname in ('banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco', 'movimientos_banco_ids',
                        'banco_casados', 'banco_casado_lineas', 'conciliaciones', 'conciliacion_partidas', 'prestamos',
-                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales')
+                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales',
+                       'banco_pagadores')
   union all
   select 'regla'::text, c.relname || '.' || r.rulename, md5(pg_get_ruledef(r.oid))
     from pg_rewrite r
@@ -18872,7 +19460,8 @@ as $$
    where c.relnamespace = 'public'::regnamespace and r.rulename <> '_RETURN'
      and c.relname in ('banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco', 'movimientos_banco_ids',
                        'banco_casados', 'banco_casado_lineas', 'conciliaciones', 'conciliacion_partidas', 'prestamos',
-                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales')
+                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales',
+                       'banco_pagadores')
   union all
   select 'policy'::text, c.relname || '.' || po.polname,
          md5(concat_ws('|', po.polcmd, po.polpermissive, array_to_string(array(select r.rolname from pg_roles r
@@ -18883,7 +19472,8 @@ as $$
    where c.relnamespace = 'public'::regnamespace
      and c.relname in ('banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco', 'movimientos_banco_ids',
                        'banco_casados', 'banco_casado_lineas', 'conciliaciones', 'conciliacion_partidas', 'prestamos',
-                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales')
+                       'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales',
+                       'banco_pagadores')
   union all
   -- (cada vista por su árbol guardado, la regla _RETURN de pg_rewrite, y
   -- sus opciones: cualquier cambio de su definición lo cambia, sin
@@ -19035,7 +19625,8 @@ declare
                             'v_conciliacion_partidas', 'v_prestamos', 'v_prepagados'];
   v_tablas  text[] := array['banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco', 'movimientos_banco_ids',
                             'banco_casados', 'banco_casado_lineas', 'conciliaciones', 'conciliacion_partidas', 'prestamos',
-                            'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales'];
+                            'prestamo_cuotas', 'prepagados', 'prepagados_amortizaciones', 'banco_cuentas_personales',
+                            'banco_pagadores'];
   v_vistas  text[] := array['v_papel_fases', 'v_banco_movimientos', 'v_banco_bandeja', 'v_banco_saldos', 'v_conciliacion',
                             'v_conciliacion_partidas', 'v_prestamos', 'v_prepagados'];
   -- lo que conta.js llama (el resto, sin grant a la API). (13-nov-2026, Fase
@@ -19043,7 +19634,9 @@ declare
   -- v_papel_fases —security_invoker: la ejecuta quien lee la vista—: 9.1.
   -- 14-nov-2026, Fase 11c: y fn_banco_dice_nomina(text,text), que la llama
   -- la nómina —c15, con los permisos de quien llama—: ¿el movimiento nombra
-  -- la nómina como palabra entera? Un solo sitio para el banco y la nómina.)
+  -- la nómina como palabra entera? Un solo sitio para el banco y la nómina.
+  -- 14-dic-2026, C-F33: y las dos de quién paga por un cliente, que llama
+  -- conta.js con sus permisos, y fn_banco_pagador_de, que solo mira un texto.)
   v_app     text[] := array['fn_banco_importar_ofx(text,text,text)', 'fn_banco_importar_filas(jsonb)', 'fn_banco_casar(uuid)',
                             'fn_banco_casar_todo(text,date)', 'fn_banco_casar_con(uuid,jsonb,text)',
                             'fn_banco_cobrar(uuid,jsonb,text)', 'fn_banco_pagar_proveedor(uuid,uuid,jsonb)',
@@ -19053,7 +19646,9 @@ declare
                             'fn_conciliacion_partida(uuid,text,text)', 'fn_conciliacion_confirmar(uuid)',
                             'fn_conciliacion_reabrir(uuid,text)', 'fn_conciliacion_apertura(text,text,jsonb,text)',
                             'fn_prestamo_cuota(uuid,uuid,date,text,text,text,text)', 'fn_prepagados_amortizar(text)',
-                            'fn_banco_control(text,text[])', 'fn_banco_papel_nomina()', 'fn_banco_dice_nomina(text,text)'];
+                            'fn_banco_control(text,text[])', 'fn_banco_papel_nomina()', 'fn_banco_dice_nomina(text,text)',
+                            'fn_banco_pagador_alta(uuid,text,text)', 'fn_banco_pagador_baja(uuid,text)',
+                            'fn_banco_pagador_de(text)'];
   v_hoy     boolean := p_periodo = 'hoy';
   v_pp      periodos;
   v_pid     text;
@@ -20267,26 +20862,43 @@ begin
             from unnest(v_tablas) as x(t)
             cross join (values ('_guarda', 'fn_banco_guarda'), ('_sin_truncate', 'fn_banco_guarda'),
                                ('_historial', 'fn_banco_historial')) as y(suf, fn)
-           where not (y.suf = '_historial' and x.t in ('banco_historial', 'archivos_banco', 'movimientos_banco_ids'))) t
+           where not (y.suf = '_historial' and x.t in ('banco_historial', 'archivos_banco', 'movimientos_banco_ids',
+                                                       'banco_pagadores'))) t
     left join pg_trigger tg on tg.tgrelid = to_regclass('public.' || t.tabla) and tg.tgname = t.nombre
    where tg.oid is null or tg.tgenabled not in ('O', 'A') or tg.tgfoid <> to_regproc('public.' || t.funcion);
-  --   · la RLS y su única policy (SELECT del dueño);
+  --   · la RLS y su única policy (SELECT del dueño); (C-F33) en
+  --     banco_pagadores, además, la de añadir y la de cambiar del dueño, y
+  --     ninguna más;
   v_prot := v_prot || array(
     select format('%s %s', c.relname,
                   case when not c.relrowsecurity then 'no tiene la RLS encendida'
+                       when c.relname = 'banco_pagadores' then 'no tiene solo sus tres policies del dueño (leer, añadir y cambiar)'
                        else 'no tiene solo su policy de lectura del dueño' end)
       from pg_class c
      where c.relnamespace = 'public'::regnamespace and c.relname = any (v_tablas)
        and (not c.relrowsecurity
-            or (select count(*) from pg_policy po where po.polrelid = c.oid) <> 1
+            or (select count(*) from pg_policy po where po.polrelid = c.oid)
+               <> case when c.relname = 'banco_pagadores' then 3 else 1 end
             or not exists (select 1 from pg_policy po
                             where po.polrelid = c.oid and po.polname = c.relname || '_dueno' and po.polcmd = 'r'
-                              and pg_get_expr(po.polqual, po.polrelid) ~ 'es_dueno\(\)'))
+                              and pg_get_expr(po.polqual, po.polrelid) ~ 'es_dueno\(\)')
+            or (c.relname = 'banco_pagadores'
+                and (not exists (select 1 from pg_policy po
+                                  where po.polrelid = c.oid and po.polname = 'banco_pagadores_dueno_anade' and po.polcmd = 'a'
+                                    and po.polpermissive and po.polroles = array[to_regrole('authenticated')::oid]
+                                    and po.polqual is null and pg_get_expr(po.polwithcheck, po.polrelid) ~ 'es_dueno\(\)')
+                     or not exists (select 1 from pg_policy po
+                                     where po.polrelid = c.oid and po.polname = 'banco_pagadores_dueno_edita' and po.polcmd = 'w'
+                                       and po.polpermissive and po.polroles = array[to_regrole('authenticated')::oid]
+                                       and pg_get_expr(po.polqual, po.polrelid) ~ 'es_dueno\(\)'
+                                       and pg_get_expr(po.polwithcheck, po.polrelid) ~ 'es_dueno\(\)'))))
      order by 1);
   --   · los permisos: a anon nada; a authenticated y service_role solo
   --     SELECT en tablas (y archivos_banco, a service_role, solo por
   --     columnas y sin su texto: el número entero de la cuenta); en vistas
-  --     solo SELECT a authenticated;
+  --     solo SELECT a authenticated; (C-F33) y en banco_pagadores, a
+  --     authenticated, también INSERT y UPDATE (sus policies dicen que solo
+  --     el dueño; su guarda, que solo por sus funciones);
   v_prot := v_prot || array(
     select format('%s tiene %s en %s%s', case when a.grantee = 0 then 'PUBLIC' else r.rolname::text end, a.privilege_type, c.relname,
                   case when c.relname = 'archivos_banco' and r.rolname = 'service_role'
@@ -20299,6 +20911,7 @@ begin
        and (a.grantee = 0 or r.rolname = 'anon' or a.privilege_type <> 'SELECT'
             or (c.relname = any (v_vistas) and r.rolname = 'service_role')
             or (c.relname = 'archivos_banco' and r.rolname = 'service_role'))
+       and not (c.relname = 'banco_pagadores' and r.rolname = 'authenticated' and a.privilege_type in ('INSERT', 'UPDATE'))
     union all
     select format('%s tiene %s en la columna %s.%s', case when a.grantee = 0 then 'PUBLIC' else r.rolname::text end, a.privilege_type,
                   c.relname, at.attname)
@@ -20992,6 +21605,7 @@ comment on table public.prestamos                  is 'c6: cada préstamo (vehí
 comment on table public.prestamo_cuotas            is 'c6: cada cuota de un préstamo partida en capital e interés (fórmula o statement), con su asiento y su movimiento. Se anula des-casando, no se edita.';
 comment on table public.prepagados                 is 'c6: cada póliza (seguro, fianza) pagada por adelantado y su cobertura. Se da de alta con fn_prepagado_guardar.';
 comment on table public.prepagados_amortizaciones  is 'c6: lo amortizado de cada póliza en cada mes, con su asiento (uno por mes, estándar).';
+comment on table public.banco_pagadores            is 'c6: quién paga por un cliente (C-F33): el nombre como lo escribe el banco y la obra (con ella, las demás de su mismo cliente). Lo dice el dueño desde la tarjeta del depósito (fn_banco_pagador_alta) y lo quita con su motivo (fn_banco_pagador_baja); no se borra. Desde entonces, en lo que mande ese pagador, lo de su cliente por el monto exacto va primero en la propuesta: nada se registra solo.';
 comment on table public.banco_cuentas_personales   is 'c6: las cuentas PERSONALES de Edgar que él dio de alta a propósito (sus 4 últimos): el dinero que va y viene de ellas es patrimonio del accionista y sus botones entran sin motivo. Un número que no se conoce no es personal. Se da de alta y de baja (con su motivo) con fn_banco_cuenta_personal.';
 
 comment on view public.v_papel_fases               is 'c6: el papel de los asientos del banco (movimiento, nómina del proveedor anterior, cuota, mes de prepagados) y, desde el 13-nov-2026, el de los asientos de la nómina de Gusto (c15: su journal y el reparto de su burden; por fn_banco_papel_nomina), para v_asiento_papel de c4.';
@@ -21032,6 +21646,9 @@ comment on function public.fn_prestamo_cuota_anular(uuid, text)     is 'c6: anul
 comment on function public.fn_banco_nomina(uuid, jsonb, text)       is 'c6: el journal de la nómina del proveedor anterior (antes de f11), casado con su débito del banco (SQL Editor).';
 comment on function public.fn_banco_descriptor(text, text, text, text) is 'c6: cambia lo que se reconoce en la descripción de un movimiento (SQL Editor).';
 comment on function public.fn_banco_cuenta_personal(text, text, boolean, text) is 'c6: da de alta una cuenta personal de Edgar por sus 4 últimos, o la da de baja con su motivo (SQL Editor). Solo con ella el dinero de o a esa cuenta va al patrimonio del accionista sin motivo.';
+comment on function public.fn_banco_pagador_alta(uuid, text, text) is 'c6 (C-F33): «este pagador paga por el cliente de esta obra», desde un depósito del banco; el nombre, como lo escribe el banco en ese depósito (todas sus palabras, enteras). No es SECURITY DEFINER (el dueño, con sus permisos y su policy) y no registra nada: lo que mande después ese pagador va primero contra lo de su cliente por el monto exacto.';
+comment on function public.fn_banco_pagador_baja(uuid, text)       is 'c6 (C-F33): quita que un pagador paga por un cliente, con su motivo (queda en banco_pagadores). No es SECURITY DEFINER.';
+comment on function public.fn_banco_pagador_de(text)               is 'c6 (C-F33): el nombre de quien paga que trae la descripción de un depósito (la primera tira de palabras que no son del banco), o nulo. Solo mira el texto: la ejecuta también authenticated.';
 comment on function public.fn_banco_version()                       is 'c6: la marca de esta versión del banco (AAAAMMDDNN).';
 comment on function public.fn_banco_dice_nomina(text, text)         is 'c6: ¿el movimiento nombra la nómina (Gusto)? Recibe su descripción y su memo (desc_norm y memo de movimientos_banco), los junta y los normaliza como la Bandeja (R6), y busca el descriptor «nomina» como PALABRA ENTERA («GUSTO», no «AUGUSTO»). Un Zelle, nunca (lo que dice lo escribe una persona: «con gusto, gracias»). El único sitio que lo decide: el débito y el depósito de R6 (la Bandeja) y la nómina (c15: sus cargos de Gusto), con el mismo texto. Solo lee el patrón de ese descriptor, con los permisos de quien llama (no es SECURITY DEFINER): al dueño, sí o no; al equipo, siempre false; anon y service_role no la ejecutan.';
 comment on function public.fn_banco_papel_nomina()                  is 'c6: el papel de los asientos de la nómina de Gusto (c15: orígenes nomina_corridas y nomina_burden) para v_papel_fases, con sus cuatro columnas. Lee v_nomina_papel de c15 si está (sin c15, nada), con los permisos de quien mira: con el código del teléfono (o desde el SQL Editor), el papel de c15 tal cual; sin él, de cada asiento de la nómina dice que su papel es su nómina y que se ve con el código, sin cifras ni nombres. No es SECURITY DEFINER. La llama la vista, no conta.js.';
@@ -21060,28 +21677,31 @@ end $$;
 -- =====================================================================
 select 'c6 · ' || x.que as control, x.ok, to_jsonb(x.detalle) as detalle
   from (values
-    ('tablas', (select count(*) = 14 from pg_class c
+    ('tablas', (select count(*) = 15 from pg_class c
                  where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relrowsecurity
                    and c.relname in ('banco_historial', 'banco_descriptores', 'archivos_banco', 'movimientos_banco',
                                      'movimientos_banco_ids', 'banco_casados', 'banco_casado_lineas', 'conciliaciones',
                                      'conciliacion_partidas', 'prestamos', 'prestamo_cuotas', 'prepagados',
-                                     'prepagados_amortizaciones', 'banco_cuentas_personales')
-                   and (select count(*) from pg_policy po where po.polrelid = c.oid) = 1),
-     '14 tablas, con la RLS encendida y solo su policy de lectura del dueño'),
+                                     'prepagados_amortizaciones', 'banco_cuentas_personales', 'banco_pagadores')
+                   and (select count(*) from pg_policy po where po.polrelid = c.oid)
+                       = case when c.relname = 'banco_pagadores' then 3 else 1 end),
+     '15 tablas, con la RLS encendida y solo su policy de lectura del dueño (banco_pagadores, además, las de añadir y '
+     || 'cambiar del dueño)'),
     ('vistas', (select count(*) = 8 from pg_class v
                  where v.relnamespace = 'public'::regnamespace and v.relkind = 'v'
                    and 'security_invoker=true' = any (coalesce(v.reloptions, '{}'))
                    and v.relname in ('v_papel_fases', 'v_banco_movimientos', 'v_banco_bandeja', 'v_banco_saldos', 'v_conciliacion',
                                      'v_conciliacion_partidas', 'v_prestamos', 'v_prepagados')),
      '8 vistas, todas security_invoker, solo SELECT para authenticated'),
-    ('funciones de la app', (select count(*) = 23 from pg_proc p
+    ('funciones de la app', (select count(*) = 26 from pg_proc p
                               where p.pronamespace = 'public'::regnamespace
                                 and has_function_privilege('authenticated', p.oid, 'execute')
                                 and not has_function_privilege('anon', p.oid, 'execute')
                                 and (p.proname like 'fn\_banco\_%' or p.proname like 'fn\_conciliacion\_%' or p.proname = 'fn_conciliar'
                                      or p.proname like 'fn\_prestamo\_%' or p.proname like 'fn\_prepagado%')),
-     '21 funciones que llama conta.js y fn_banco_papel_nomina, la que lee la vista de los papeles, y fn_banco_dice_nomina, la '
-     || 'que comparten el banco y la nómina (anon ninguna); el resto, sin grant a la API'),
+     '23 funciones que llama conta.js (con las dos de quién paga por un cliente) y fn_banco_papel_nomina, la que lee la vista '
+     || 'de los papeles, fn_banco_dice_nomina, la que comparten el banco y la nómina, y fn_banco_pagador_de, que solo mira un '
+     || 'texto (anon ninguna); el resto, sin grant a la API'),
     ('en el reparto de c2', not exists (select 1 from pg_proc p
                                           where p.pronamespace = 'public'::regnamespace and p.prosecdef
                                             and has_function_privilege('authenticated', p.oid, 'execute')
