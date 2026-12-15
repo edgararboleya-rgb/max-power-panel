@@ -7166,10 +7166,11 @@ async function escenaLote1(b, errs) {
 //     también pasada la calma;
 //   · (C-F33) decir y quitar quién paga leen la Bandeja entera; quitado desde un depósito, el OTRO depósito de ese pagador ya no dice
 //     «Me dijiste que…» (la base rehizo su propuesta: c6, la 207 de c6-pruebas);
-//   · (P4) lo que solo lee de la semana 3 hace cola con las demás lecturas: el cálculo desde el corte (C-D11) y lo que la base dice de
-//     las partes mientras se escriben (C-F30); «Usar …» y «Así es», que escriben, no. (Revisión) «Material en bodega», que abre el
-//     toque de Edgar, tampoco;
-//   · (revisión) dos lecturas enteras de la Bandeja que se cruzan: pinta la última que se pidió.
+//   · (P4) lo que solo lee de la semana 3 y sale solo hace cola con las demás lecturas: lo que la base dice de las partes mientras se
+//     escriben (C-F30); «Usar …» y «Así es», que escriben, no. (Revisión) «Material en bodega», que abre el toque de Edgar, tampoco;
+//     (segunda revisión) ni el cálculo desde el corte (C-D11), que piden «¿Corta a mitad de mes?» y su «Calcular»;
+//   · (revisión) dos lecturas enteras de la Bandeja que se cruzan: pinta la última que se pidió; (segunda revisión) y lo que guarda
+//     de la Bandeja nueva también es de la última, aunque la primera la contestara la base antes de quitar quién paga y llegue tarde.
 async function escenaInt15(b, errs) {
   const ID = F19.ids;
   estado.c17 = true; estado.c18 = true; b19Reset(); cf33Reset(); cf36Reset(); cd11Reset();
@@ -7338,23 +7339,35 @@ async function escenaInt15(b, errs) {
     `${entera(n0)} enteras · ${await q.locator('[data-pagador-es]').count()} con «Me dijiste» · ${JSON.stringify(conRazon)}`);
   cf33Reset();
 
-  // ---- 7. (P4) LO QUE SOLO LEE DE LA SEMANA 3 HACE COLA ----
-  // (con el tope de la cola en 0 nada que haga cola sale; lo que escribe sale igual. Al volver a 4, la primera lectura que acaba
-  // suelta su hueco y sale lo que esperaba)
+  // ---- 7. (P4) LO QUE SOLO LEE DE LA SEMANA 3 Y SALE SOLO HACE COLA; LO QUE PIDE UN TOQUE DE EDGAR, NO ----
+  // (con el tope de la cola en 0 nada que haga cola sale; lo que escribe, o lo que abre un toque, sale igual. Al volver a 4, la
+  // primera lectura que acaba suelta su hueco y sale lo que esperaba)
+  // (15-dic, segunda revisión) el cálculo desde el corte (C-D11) lo piden «¿Corta a mitad de mes?» y su «Calcular»: sale directo
+  // (antes hacía cola y, detrás de las lecturas de fondo, podía esperar hasta los 20 s del hueco con «Calculando…»)
   cd11Reset(); estado.cd11 = true;
   await ve('conciliar'); await q.waitForSelector('#ct-conc-form', { timeout: 8000 });
   await q.locator('#ct-conc-form select[name="cuenta"]').selectOption('2100-2013');
   await q.evaluate(() => { window.MXP_CONTA._estado.colaLect.tope = 0; });
+  const soloCalc = n => desde(n).filter(l => l.fn === 'fn_conciliar' && /solo_calcular/.test(String(l.args.p_saldo_statement))).length;
   n0 = llamadas.length;
   await q.locator('#ct-corte-abrir').click(); await q.waitForTimeout(700);
-  const enCola = cuantas(n0, 'fn_conciliar');
+  const corteDirecto = soloCalc(n0), corteRes = await q.locator('#ct-corte [data-corte-res]').count(), corteUsar = await q.locator('#ct-corte-usar').count();
+  const n1 = llamadas.length;
+  if (corteRes) { await q.locator('#ct-corte-form button[type="submit"]').click(); await q.waitForTimeout(700); }
+  const calcDirecto = soloCalc(n1), calcRes = await q.locator('#ct-corte [data-corte-res]').count();
   await q.evaluate(() => { window.MXP_CONTA._estado.colaLect.tope = 4; });
-  await q.evaluate(() => window.MXP_CONTA.ir('resumen')); await esperarLlamada(q, n0, 'fn_conciliar'); await pintado(q);
-  ok('(15-dic, P4) EL CÁLCULO DESDE EL CORTE (C-D11, solo calcular) HACE COLA CON LAS DEMÁS LECTURAS: con la cola llena no sale; cuando una lectura suelta su hueco, sale',
-    enCola === 0 && cuantas(n0, 'fn_conciliar') === 1 && /solo_calcular/.test(String(ultima(n0, 'fn_conciliar').args.p_saldo_statement)), `en cola: ${enCola}`);
-  await ve('conciliar'); await q.waitForSelector('#ct-conc-form', { timeout: 8000 });
-  await q.locator('#ct-conc-form select[name="cuenta"]').selectOption('2100-2013');
-  await q.locator('#ct-corte-abrir').click(); await q.waitForSelector('#ct-corte-usar', { timeout: 8000 });
+  ok('(15-dic, segunda revisión) EL CÁLCULO DESDE EL CORTE (C-D11, solo calcular) LO PIDE EL TOQUE DE EDGAR Y SALE DIRECTO aunque la cola esté llena (P4): «¿Corta a mitad de mes?» enseña el saldo con su «Usar …» sin esperar a las lecturas de fondo, y su «Calcular» también sale',
+    corteDirecto === 1 && corteRes === 1 && corteUsar === 1 && calcDirecto === 1 && calcRes === 1,
+    `«¿Corta…?»: ${corteDirecto} pedidas, ${corteRes} resultados, ${corteUsar} «Usar» · «Calcular»: ${calcDirecto} pedidas, ${calcRes} resultados`);
+  if (!(await q.locator('#ct-corte-usar').count())) {
+    // (con un conta.js en que hiciera cola, el cálculo se queda esperando: otra página suelta el hueco y se abre otra vez, para
+    // seguir con «Usar …»)
+    await q.evaluate(() => window.MXP_CONTA.ir('resumen')); await esperarLlamada(q, n0, 'fn_conciliar'); await pintado(q);
+    await ve('conciliar'); await q.waitForSelector('#ct-conc-form', { timeout: 8000 });
+    await q.locator('#ct-conc-form select[name="cuenta"]').selectOption('2100-2013');
+    await q.locator('#ct-corte-abrir').click();
+  }
+  await q.waitForSelector('#ct-corte-usar', { timeout: 8000 });
   await q.evaluate(() => { window.MXP_CONTA._estado.colaLect.tope = 0; });
   n0 = llamadas.length;
   await q.locator('#ct-corte-usar').click(); await q.waitForTimeout(700);
@@ -7391,20 +7404,31 @@ async function escenaInt15(b, errs) {
   ok('(15-dic, revisión) …y «MATERIAL EN BODEGA», QUE ABRE EL TOQUE DE EDGAR, SALE DIRECTO aunque la cola esté llena (como un botón de «Más opciones»): su caja con «Así es» sale sin esperar a las lecturas de fondo',
     bodDirecta === 1 && bodCaja === 1, `${bodDirecta} pedidas · ${bodCaja} cajas`);
 
-  // ---- 8. (revisión) DOS LECTURAS ENTERAS QUE SE CRUZAN: PINTA LA ÚLTIMA ----
+  // ---- 8. (revisión) DOS LECTURAS ENTERAS QUE SE CRUZAN: PINTA LA ÚLTIMA, Y LO QUE SE GUARDA ES DE LA ÚLTIMA ----
   // (decir quién paga y quitarlo enseguida con la red lenta: la primera lectura entera trae la lista de cuando aún se decía y su
   // Bandeja nueva tarda; la segunda, pedida después de quitarlo, llega antes. Antes, la primera pintaba al llegar, con lo de antes)
+  // (15-dic, segunda revisión) la Bandeja nueva de la primera la contesta la base AL PEDIRLA, antes de quitarlo (con «Me dijiste
+  // que…»), y llega 1,5 s tarde, detrás de la segunda. Antes pintaba la última, pero guardaba la que llegaba tarde (S.bn.datos): el
+  // depósito que se abría volvía a decir «Me dijiste que … paga por…» con su «Así es»
   cf33Reset(); estado.cf33 = true; CF33.rec = true;
   CF33.alta = { p_movimiento: CF33.ofrece, p_proyecto: 'zz-obra-alfa', p_pagador: CF33_PAG };
   await reinicio();
   const dichas = () => q.evaluate(() => (window.MXP_CONTA._estado.bandeja || []).filter(f => /Me dijiste que/.test(JSON.stringify(f))).length);
-  const conDicho0 = await dichas();
+  const guardadas = () => q.evaluate(() => { const t = (window.MXP_CONTA._estado.bn.datos || {}).tarjetas || {}; return Object.keys(t).filter(id => /Me dijiste que/.test(JSON.stringify(t[id]))).length; });
+  const conDicho0 = await dichas(), guardadas0 = await guardadas();
   const rutaLeer = /\/rest\/v1\/rpc\/fn_bandeja_leer$/;
-  let retener = false, retenida = false;
+  let retener = false, retenida = false, contestoDicho = null;
   await q.route(rutaLeer, async r => {
-    let p = {}; try { p = (r.request().postDataJSON() || {}).p || {}; } catch { /* sin cuerpo */ }
-    if (retener && !Array.isArray(p.ids)) { retener = false; retenida = true; await new Promise(listo => setTimeout(listo, 1500)); }
-    return r.fallback();
+    const req = r.request(); let a = {}; try { a = req.postDataJSON() || {}; } catch { /* sin cuerpo */ }
+    if (!(retener && !Array.isArray((a.p || {}).ids))) return r.fallback();
+    retener = false; retenida = true;
+    // (la base la contesta ya, con lo de ese momento; la contestación llega 1,5 s después)
+    const auth = req.headers()['authorization'] || '';
+    llamadas.push({ fn: 'fn_bandeja_leer', args: a, auth });
+    const foto0 = rpc('fn_bandeja_leer', a, auth);
+    contestoDicho = /Me dijiste que/.test(JSON.stringify(foto0));
+    await new Promise(listo => setTimeout(listo, 1500));
+    return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(foto0) });
   });
   retener = true;
   await q.evaluate(() => { window.MXP_CONTA.ir('bandeja'); return null; });
@@ -7413,13 +7437,22 @@ async function escenaInt15(b, errs) {
   CF33.baja = { p_alias: CF33.alias, p_motivo: 'ZZ: era otro cliente (prueba)' };
   await q.evaluate(() => window.MXP_CONTA.ir('bandeja')); await pintado(q);
   await q.waitForTimeout(2000); await pintado(q);
-  const filasDespues = await dichas();
+  const filasDespues = await dichas(), guardadasDespues = await guardadas();
+  const listaDespues = /Me dijiste que/.test(await plano('#ct-bj-lista'));
   await q.unroute(rutaLeer);
   const cOfrece = await fila(q, CF33.ofrece), cDicho = await fila(q, CF33.dicho);
   const cruce = { filas: filasDespues, es: (await cOfrece.locator('[data-pagador-es]').count()) + (await cDicho.locator('[data-pagador-es]').count()),
     ofrece: await cOfrece.locator('[data-pagador-ofrece]').count() };
   ok('(15-dic, revisión) DOS LECTURAS ENTERAS DE LA BANDEJA QUE SE CRUZAN (lo de quién paga dicho y quitado enseguida, con la red lenta): pinta la última que se pidió; la primera, que llega después con la lista de cuando aún se decía, no vuelve a poner «Me dijiste que…» (el depósito vuelve a preguntar)',
     conDicho0 === 2 && retenida && cruce.filas === 0 && cruce.es === 0 && cruce.ofrece === 1, JSON.stringify({ conDicho0, retenida, ...cruce }));
+  // (el depósito que lo decía, abierto: su caja de lo que recomienda la Bandeja)
+  const recDicho = await plano(`.ct-mov[data-id="${CF33.dicho}"] [data-bn-caja="rec"]`);
+  const asiDicho = await cDicho.locator('[data-bn-caja="rec"] [data-bn-asi]').count();
+  const tarjDicho = await plano(`.ct-mov[data-id="${CF33.dicho}"]`);
+  ok('(15-dic, segunda revisión) …Y LO QUE SE GUARDA ES DE LA ÚLTIMA: la Bandeja nueva de la primera, contestada por la base ANTES de quitarlo (con «Me dijiste que…») y llegada 1,5 s tarde, no se guarda. Ni la lista, ni lo que la pantalla guarda de cada tarjeta (S.bn.datos), ni el depósito abierto (su caja de lo que recomienda, sin «Así es» de lo quitado) dicen «Me dijiste que…»',
+    guardadas0 >= 1 && retenida && contestoDicho === true && filasDespues === 0 && !listaDespues && guardadasDespues === 0
+      && !/Me dijiste que/.test(recDicho) && !/Me dijiste que/.test(tarjDicho) && asiDicho === 0,
+    JSON.stringify({ guardadas0, retenida, contestoDicho, filas: filasDespues, lista: listaDespues, guardadas: guardadasDespues, asi: asiDicho, rec: recDicho.slice(0, 200) }));
   cf33Reset();
   await cx.close();
   estado.c17 = false; estado.c18 = false; b19Reset(); cf33Reset(); cf36Reset(); cd11Reset();
