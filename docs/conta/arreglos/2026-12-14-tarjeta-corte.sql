@@ -27,7 +27,9 @@
 --      Cuando llegue el statement siguiente, la conciliación dice si lo
 --      confirma o no.
 --   5. La marca del banco sube a 2026121405 y sus huellas (y las del
---      libro, si hiciera falta) se sellan otra vez.
+--      libro, si hiciera falta) se sellan otra vez. La vista de los
+--      saldos de cada cuenta se rehace, como la rehace la c6-banco.sql
+--      entera (lee cada conciliación entera, y llevan un dato más).
 --   No toca ningún movimiento, asiento ni conciliación que ya esté: lo
 --   guardado queda como estaba. Ninguna función nueva se puede llamar
 --   desde fuera: «Cuadrar» sigue siendo la misma, con sus permisos.
@@ -1409,6 +1411,114 @@ begin
   end if;
   grant select on public.v_conciliacion to authenticated;
 end $$;
+
+-- ---------------------------------------------------------------------
+-- 4b · LA VISTA de los saldos (v_banco_saldos): la de la c6-banco.sql de
+--      hoy (su sección 9.4), tal cual. Lee cada conciliación entera
+--      (c.*): con la columna nueva de las conciliaciones (desde_corte), la
+--      c6 entera la rehace, y este arreglo también. Sin borrarla: sus
+--      columnas no cambian, y sus permisos y su comentario se quedan.
+--      (Integración del 14-dic: la primera versión de este arreglo no la
+--      rehacía y la base quedaba distinta de la que deja la c6 entera.)
+-- ---------------------------------------------------------------------
+create or replace view public.v_banco_saldos with (security_invoker = true) as
+with k as (
+  select coalesce((select m.cuenta from public.mapeo_metodo_pago m where m.forma = 'efectivo' and m.cuenta is not null
+                    order by m.confirmado_el desc nulls last limit 1), '1050') as caja,
+         coalesce((select max(p.hasta) + 1 from public.periodos p where p.tipo = 'apertura'), date '2026-10-01') as corte,
+         public.fn_fecha_miami(now()) as hoy),
+cu as (
+  select c.codigo as cuenta, c.nombre, cx.activa,
+         case when left(c.codigo, 2) = '10' and c.tipo = 'activo' then 'banco' else 'tarjeta' end as tipo
+    from public.cuentas c
+    cross join k
+    -- (activa y saldo_normal, leídas de la fila entera y no por su nombre,
+    -- como en c4: una vista que nombra una columna le fija el tipo, y las
+    -- pruebas 24 y 66 de c2 las reescriben por debajo de sus triggers
+    -- para ver que c2 lo delata)
+    cross join lateral (select (jsonb_path_query_first(to_jsonb(c), 'strict $.activa') #>> '{}')::boolean as activa,
+                               jsonb_path_query_first(to_jsonb(c), 'strict $.saldo_normal') #>> '{}' as saldo_normal) cx
+   where c.imputable and c.codigo <> k.caja
+     and (   (left(c.codigo, 2) = '10' and c.tipo = 'activo' and cx.saldo_normal = 'debe' and c.regla_obra = 'prohibida')
+          or (c.tipo = 'pasivo' and cx.saldo_normal = 'haber' and exists (select 1 from public.tarjetas t where t.cuenta = c.codigo)))
+     and (cx.activa or exists (select 1 from public.movimientos_banco m where m.cuenta = c.codigo)))
+select cu.cuenta,
+       cu.nombre                                                   as cuenta_nombre,
+       cu.tipo,
+       cu.activa,
+       sl.saldo                                                    as saldo_libros,
+       case when cu.tipo = 'tarjeta' then -sl.saldo else sl.saldo end as saldo_libros_como_banco,
+       ua.id                                                       as ultimo_archivo_id,
+       ua.nombre                                                   as ultimo_archivo,
+       ua.importado_el                                             as ultimo_importado_el,
+       ua.saldo                                                    as saldo_banco,
+       case when cu.tipo = 'tarjeta' then -ua.saldo else ua.saldo end as saldo_banco_como_banco,
+       ua.saldo_al                                                 as saldo_banco_al,
+       case when ua.saldo_al is not null
+            then (select coalesce(sum(l.monto), 0) from public.asiento_lineas l join public.asientos a on a.id = l.asiento_id
+                   where l.cuenta = cu.cuenta and a.fecha_contable <= ua.saldo_al) end as saldo_libros_al,
+       pe.n                                                        as pendientes,
+       pe.monto                                                    as pendientes_monto,
+       pe.mas_viejo                                                as pendiente_mas_viejo,
+       (select count(*) from public.movimientos_banco m where m.cuenta = cu.cuenta and m.estado = 'en_transito') as en_transito,
+       uc.id                                                       as ultima_conciliacion_id,
+       uc.fecha_corte                                              as ultima_conciliacion,
+       uc.estado                                                   as ultima_conciliacion_estado,
+       uc.diferencia                                               as ultima_conciliacion_diferencia,
+       ucc.fecha_corte                                             as ultima_confirmada,
+       k.hoy - coalesce(ucc.fecha_corte, k.corte - 1)              as dias_sin_conciliar,
+       (coalesce(k.hoy - pe.mas_viejo > 30, false) or k.hoy - coalesce(ucc.fecha_corte, k.corte - 1) > 45
+        or ms.periodo is not null)                                 as alarma,
+       concat_ws('; ',
+                 case when k.hoy - pe.mas_viejo > 30
+                      then format('hay movimientos pendientes desde el %s (más de 30 días)', pe.mas_viejo) end,
+                 case when k.hoy - coalesce(ucc.fecha_corte, k.corte - 1) > 45
+                      then format('sin conciliación confirmada desde el %s', coalesce(ucc.fecha_corte, k.corte - 1)) end,
+                 -- (ronda 4: el mes terminado y sin cerrar al que le faltan los
+                 -- movimientos del final)
+                 case when ms.periodo is not null
+                      then format('sus archivos llegan al %s y %s terminó el %s sin cerrarse: antes de cerrarlo importa lo de esta '
+                                  'cuenta hasta el %s%s', cb.hasta, ms.periodo, ms.hasta, ms.hasta,
+                                  case when cu.tipo = 'tarjeta'
+                                       then ' (la actividad reciente de la tarjeta en QFX: su statement siguiente trae lo mismo y no '
+                                            'se duplica)'
+                                       else '' end) end) as alarma_texto,
+       -- (Ronda 4) HASTA DÓNDE LLEGAN SUS ARCHIVOS (el «hasta» del último, sin
+       -- los retirados) y el primer mes terminado y sin cerrar que no
+       -- alcanzan (desde que la cuenta trae archivos). Una tarjeta corta su
+       -- statement a mitad de mes (la Blue el 7, la Gold el 22): lo de
+       -- después, hasta el 31, llega con el statement siguiente, y si el mes
+       -- se cierra antes entra el mes siguiente como tardío. Antes nada lo
+       -- decía y octubre se cerraba sin las compras del 23 al 31 de la Gold.
+       cb.hasta                                                    as cubierto_hasta,
+       ms.periodo                                                  as mes_sin_cubrir
+  from cu
+  cross join k
+  cross join lateral (select coalesce(sum(l.monto), 0)::numeric(14,2) as saldo from public.asiento_lineas l
+                       where l.cuenta = cu.cuenta) sl
+  -- (el último saldo que dijo el banco: el día más reciente, y ese día el
+  -- del estado de cuenta del banco —un OFX— antes que un lote; ronda 4)
+  left join lateral (select a.* from public.archivos_banco a
+                      where a.cuenta = cu.cuenta and a.saldo is not null and a.saldo_al is not null and a.retirado_el is null
+                      order by a.saldo_al desc, (a.formato in ('ofx_sgml', 'ofx_xml')) desc, a.importado_el desc limit 1) ua on true
+  cross join lateral (select count(*) as n, coalesce(sum(m.monto), 0) as monto, min(m.fecha) as mas_viejo
+                        from public.movimientos_banco m where m.cuenta = cu.cuenta and m.estado = 'pendiente') pe
+  left join lateral (select c.* from public.conciliaciones c where c.cuenta = cu.cuenta
+                      order by c.fecha_corte desc limit 1) uc on true
+  left join lateral (select c.* from public.conciliaciones c where c.cuenta = cu.cuenta and c.estado = 'confirmada'
+                      order by c.fecha_corte desc limit 1) ucc on true
+  -- (hasta dónde llegan: el «hasta» de cada archivo vivo, o su saldo_al si
+  -- es después —el saldo de ese día ya cuenta todo lo de antes—)
+  left join lateral (select max(greatest(a.hasta, a.saldo_al)) as hasta, min(coalesce(a.desde, a.hasta, a.saldo_al)) as desde
+                       from public.archivos_banco a
+                      where a.cuenta = cu.cuenta and a.retirado_el is null) cb on true
+  -- (el estado del mes, leído de la fila entera y no por su nombre, como
+  -- activa arriba: la prueba 38 de c6 lo pide, por las de c2)
+  left join lateral (select p.periodo, p.hasta from public.periodos p
+                      where p.tipo = 'mes' and (jsonb_path_query_first(to_jsonb(p), 'strict $.estado') #>> '{}') = 'abierto'
+                        and p.desde >= k.corte and p.hasta < k.hoy
+                        and cb.hasta is not null and p.hasta > cb.hasta and p.hasta >= coalesce(cb.desde, p.hasta)
+                      order by p.desde limit 1) ms on cu.activa;
 
 -- ---------------------------------------------------------------------
 -- 5 · LA MARCA y lo que un auditor lee: los de la c6-banco.sql de hoy (sus

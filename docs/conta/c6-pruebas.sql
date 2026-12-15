@@ -485,6 +485,20 @@
 -- de sus nueve llamadas.
 -- =====================================================================
 
+-- (14-dic-2026, integración de la semana; como C-F39 en las cinco suites
+-- largas, y las pruebas no cambian) NADA A LA PANTALLA HASTA EL FINAL, Y LO
+-- GUARDADO SE CONFIRMA ANTES DE ENSEÑARLO. Esta suite es de las que más
+-- tardan (unos 50 s en el banco; en producción, varias veces más): si el SQL
+-- Editor deja de esperar (a los 3 minutos) y después la corrida le manda
+-- algo (un aviso, la tabla), Postgres ve la conexión rota y deshace la
+-- corrida entera, también pruebas.c6_resultado. Así, mientras corre, a la
+-- pantalla solo le puede llegar un error, y el «commit» del final deja
+-- pruebas.c6_resultado guardada aunque la pantalla ya no esté (se lee con
+-- «select * from pruebas.c6_resultado order by n;»). En el banco, psql -1
+-- dice al final «WARNING: there is no transaction in progress»: es su
+-- propio COMMIT, que ya no tiene nada que confirmar.
+set local client_min_messages = error;
+
 create temp table if not exists _pruebas(n int, prueba text, esperado text, obtenido text, ok boolean);
 truncate _pruebas;
 set jit = off;
@@ -16192,5 +16206,9 @@ revoke all on pruebas.c6_resultado from public, anon, authenticated, service_rol
 truncate pruebas.c6_resultado;
 insert into pruebas.c6_resultado (n, prueba, esperado, obtenido, ok)
 select n, prueba, esperado, obtenido, ok from _pruebas;
+
+-- (14-dic-2026) GUARDADO Y CONFIRMADO ANTES DE ENSEÑARLO (ver arriba): con
+-- este «commit», pruebas.c6_resultado queda aunque la pantalla ya no esté.
+commit;
 
 select * from _pruebas order by n;

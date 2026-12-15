@@ -3388,10 +3388,12 @@
       const quien = a => `«${a.pagador}»`, cli = a => a.cliente || "ese cliente";
       const nom = [...new Set(al.map(quien))].join(" o "), clis = [...new Set(al.map(cli))].join(" o ");
       const ops = Array.isArray(m.opciones) ? m.opciones : [], i = ops.findIndex(o => o && o.pagador === true), n = i >= 0 ? bnNumOpcion(ops[i], i) : -1;
-      const ver = t && n >= 0 && Array.isArray(t.ops) && t.ops[n] ? `<button type="button" class="accion secundaria" data-pagador-ver="${n}"${dis}>Ver lo suyo por este monto</button>` : "";
+      // (14-dic, integración) la Bandeja (c17, marca 2026121404) ya recomienda lo suyo arriba, con su «Así es»: se dice, sin otro botón
+      const rec = t && t.rec, arriba = n >= 0 && !!rec && rec.accion === "banco" && !!rec.datos && Number(rec.datos.opcion) === n;
+      const ver = t && !arriba && n >= 0 && Array.isArray(t.ops) && t.ops[n] ? `<button type="button" class="accion secundaria" data-pagador-ver="${n}"${dis}>Ver lo suyo por este monto</button>` : "";
       return `<div class="ct-pagador" data-pagador-es>
         <p class="ct-pagador-t">Me dijiste que ${esc(nom)} paga por ${esc(clis)}.</p>
-        <p class="ct-nota">${p.pagador.exacta ? `Lo suyo por este monto exacto va primero${t ? " en «Más opciones»" : " aquí abajo"}. No se registra nada hasta que tú lo confirmes.` : "Pero este depósito no cuadra justo con nada suyo por cobrar: míralo bien antes de elegir."}</p>
+        <p class="ct-nota">${!p.pagador.exacta ? "Pero este depósito no cuadra justo con nada suyo por cobrar: míralo bien antes de elegir." : arriba ? "Por eso te propongo arriba lo suyo por este monto exacto. No se registra nada hasta que toques «Así es»." : `Lo suyo por este monto exacto va primero${t ? " en «Más opciones»" : " aquí abajo"}. No se registra nada hasta que tú lo confirmes.`}</p>
         <div class="ct-acciones">${ver}${al.map(a => `<button type="button" class="accion secundaria" data-pagador-quitar="${esc(a.id)}"${dis}>No, ${esc(quien(a))} ya no paga por ${esc(cli(a))}</button>`).join("")}</div>
         <div class="ct-pagador-res" data-pagador-res></div></div>`;
     }

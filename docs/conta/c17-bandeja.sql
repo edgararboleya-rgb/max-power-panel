@@ -177,6 +177,36 @@
 --   ahora lo de cada contraparte ya se mira una vez por grupo (lo ya
 --   registrado y «se repite cada mes») y lo que queda por tarjeta es poco
 --   (medido con la Bandeja de un cierre: ver pruebas/conta/README.md).
+-- 14-dic-2026 (integración de la semana, marca 2026121404): LO QUE EL BANCO
+--   (c6, desde su marca 2026121406) YA SABE DE UN DEPÓSITO, EN LA TARJETA.
+--   Solo cambia la recomendación de un depósito (fn_bandeja_recomendar) y lo
+--   que dice un freno del banco (fn_bandeja_hacer); con un c6 anterior (sin
+--   esas claves en su propuesta) todo sigue como antes. NADA SE REGISTRA
+--   SOLO: son recomendaciones con su «Así es».
+--   · QUIÉN PAGA POR UN CLIENTE (C-F33): si Edgar ya dijo que un pagador
+--     paga por un cliente y c6 puso primero lo de ese cliente por el monto
+--     EXACTO (propuesta.pagador.exacta, la opción marcada «pagador»), la
+--     tarjeta recomienda esa opción («Me dijiste que «…» paga por …: es lo
+--     suyo por este monto exacto»), también cuando dos facturas abiertas
+--     tienen ese mismo monto (antes no recomendaba nada: «varias»). No si
+--     hay dos opciones suyas, ni si es una factura y además hay un cobro ya
+--     anotado (de otro) por este mismo monto: ahí se pregunta como antes.
+--   · EL PAGO EN LÍNEA DE QUICKBOOKS (C-F36): un depósito de QuickBooks
+--     Payments (propuesta.pago_qb, clase «pago») llega ENTERO, una factura
+--     (o dos o tres juntas): no se le aplican las tarifas de un procesador
+--     ni su aviso («lo que tus clientes pagaron con tarjeta… con la
+--     comisión ya descontada»). Con lo que c6 encontró: una factura (o una
+--     suma) que QuickBooks marcó pagada por este monto, se recomienda esa
+--     (si un cobro anotado de otro monto sigue libre, pide su nota, como
+--     pide la puerta del banco); varias, se pregunta cuál, con el número de
+--     cada factura y el día en que QuickBooks la marcó pagada; ninguna, el
+--     texto de c6 (mirar en QuickBooks), sin proponer un anticipo; un cobro
+--     ya anotado por este monto, ese (casarlo). Y el freno del banco de un
+--     depósito así ya no habla de «un cobro ya anotado que explica este
+--     depósito» cuando lo que lo explica es la factura de QuickBooks.
+--   Lo que Edgar deshizo de un depósito así no se le recomienda otra vez.
+--   En producción, el arreglo docs/conta/arreglos/2026-12-14-bandeja-cobros.sql
+--   (después del de C-F30 y del del pago en línea de c6).
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -564,7 +594,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026121403::bigint $$;
+as $$ select 2026121404::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -4722,6 +4752,7 @@ declare
   v_tok    text;
   v_mot    text;
   v_c6     text;
+  v_c6f    text;
   v_propio text;
   v_txt    text;
   v_con    boolean := false;
@@ -4776,6 +4807,10 @@ begin
   v_prop0 := m.propuesta;
   -- ¿c6 no tenía otra explicación para este movimiento? (lo que guardó la última vez que lo miró)
   v_c6 := coalesce(m.propuesta->>'motivo', 'sin_propuesta');
+  -- (14-dic, integración, C-F36) lo que dice un freno del banco de un PAGO EN LÍNEA DE QUICKBOOKS que una factura (o una suma)
+  -- explica: es esa factura, no «un cobro ya anotado» (aunque un cobro anotado de otro monto siga libre y el motivo de c6 lo diga)
+  v_c6f := case when m.propuesta->'pago_qb'->>'clase' = 'pago' and m.propuesta->'pago_qb'->>'resultado' in ('unica', 'varias', 'suma', 'sumas')
+                then 'deposito_sin_cobro' else v_c6 end;
   v_libre := v_c6 in ('sin_ticket', 'clasificar', 'dudosa', 'sin_propuesta')
              and not (m.posible_duplicado_de is not null and m.duplicado is null);
   -- LO QUE ENTRA SOLO se comprueba aquí otra vez, entero (la rutina ya lo
@@ -4931,7 +4966,7 @@ begin
       exception when others then
         null;
       end;
-      return jsonb_build_object('hecho', false, 'cambio', true, 'movimiento_id', m.id, 'por_que', fn_bandeja_freno_llano(v_fr->>'mensaje', v_c6));
+      return jsonb_build_object('hecho', false, 'cambio', true, 'movimiento_id', m.id, 'por_que', fn_bandeja_freno_llano(v_fr->>'mensaje', v_c6f));
     end if;
     v_tok := md5(m.id::text || '|' || p_accion || '|' || coalesce(v_propio, '') || '|' || coalesce(v_fr->>'mensaje', ''));
     v_lev := v_fr is null or ((v_fr->>'codigo') in ('MX008', '22023') and (v_fr->>'mensaje') ~* '(dilo en |di por qué|dice por qué)');
@@ -4950,7 +4985,7 @@ begin
       v_txt := case
         when v_fr is null then v_propio || case when m.monto < 0 then ' Si de verdad es otra cosa, escribe por qué.'
                                                 else ' Si de verdad es eso, escribe por qué.' end
-        when v_propio is not null then v_propio || ' Además: ' || fn_bandeja_freno_llano(v_fr->>'mensaje', v_c6)
+        when v_propio is not null then v_propio || ' Además: ' || fn_bandeja_freno_llano(v_fr->>'mensaje', v_c6f)
         -- (la respuesta ES la que el banco mismo dice —un préstamo, dinero de Edgar— y c6 la frena por si fuera un cobro: el freno
         -- no manda a cobrar la factura)
         when p_accion = 'prestamo' and pr is not null and v_lev and (v_fr->>'mensaje') ~ c_expl
@@ -4961,7 +4996,7 @@ begin
                                          'abajo.', pr->>'prestamista') end
         when p_accion = 'aporte' and v_c6 = 'aporte_edgar' and v_lev and (v_fr->>'mensaje') ~ c_expl
           then v_hay || ' Pero él mismo dice que lo mandaste tú: si es dinero tuyo a la empresa, confírmalo aquí abajo.'
-        else fn_bandeja_freno_llano(v_fr->>'mensaje', v_c6) end;
+        else fn_bandeja_freno_llano(v_fr->>'mensaje', v_c6f) end;
       return jsonb_strip_nulls(jsonb_build_object(
         'hecho', false, 'movimiento_id', m.id, 'codigo', coalesce(v_fr->>'codigo', 'MX008'),
         'pide_motivo', case when v_lev and v_fuente <> 'solo' then true end,
@@ -5011,7 +5046,7 @@ begin
         raise;
       end if;
       return jsonb_build_object('hecho', false, 'movimiento_id', p_movimiento, 'codigo', sqlstate,
-                                'por_que', fn_bandeja_freno_llano(sqlerrm, v_c6));
+                                'por_que', fn_bandeja_freno_llano(sqlerrm, v_c6f));
     end;
   end if;
   select * into m from movimientos_banco where id = p_movimiento;
@@ -5738,7 +5773,15 @@ declare
   v_gtxt  text;
   v_pnom  text;
   v_pdebe numeric;
+  v_qb    jsonb;
+  v_qbi   int;
+  v_pagi  int;
+  v_pagk  int := 0;
+  v_suyo  boolean := false;
   c_tr    constant text[] := array['transferencia_otro_lado', 'cobro_que_lo_nombra', 'otro_lado_clasificado'];
+  -- (14-dic, integración) los motivos de c6 de un depósito que puede ser el cobro de un cliente
+  c_dep   constant text[] := array['deposito_sin_cobro', 'deposito_parcial', 'deposito_sin_factura', 'deposito_cobro', 'deposito_cobros',
+                                   'deposito_otro_cobro', 'varios_candidatos'];
 begin
   perform fn_bandeja_exigir_dueno();
   select * into m from movimientos_banco where id = p_movimiento;
@@ -5752,6 +5795,20 @@ begin
   v_n := jsonb_array_length(ops);
   v_dia := coalesce(m.fecha_transaccion, m.fecha);
   v_proc := case when c->>'clase' = 'procesador' then c->>'proc' end;
+  -- (14-dic, integración, C-F36) EL PAGO EN LÍNEA DE QUICKBOOKS (lo dice c6: propuesta.pago_qb, clase «pago»). QuickBooks Payments
+  -- manda el pago ENTERO de una factura (o de dos o tres juntas) y su comisión llega aparte, en otro cargo: no es el depósito de un
+  -- procesador que junta cobros con tarjeta ya descontada su comisión. Ni sus tarifas (fn_bandeja_tarifa), ni su aviso
+  v_qb := case when m.monto > 0 and m.propuesta->'pago_qb'->>'clase' = 'pago' then m.propuesta->'pago_qb' end;
+  if v_qb is not null then
+    v_proc := null;
+  end if;
+  -- (14-dic, integración, C-F33) QUIÉN PAGA POR UN CLIENTE: c6 puso primero lo del cliente de un pagador que Edgar ya dijo, por el
+  -- monto EXACTO, y lo marcó «pagador». Cuántas opciones así hay, y la primera
+  if m.monto > 0 and coalesce(m.propuesta->'pagador'->>'exacta', '') = 'true' then
+    select min(t.n)::int - 1, count(*) into v_pagi, v_pagk
+      from jsonb_array_elements(ops) with ordinality as t(o, n)
+     where coalesce(t.o->>'pagador', '') = 'true';
+  end if;
   -- (cuarta vuelta) la opción 0 de c6: ¿la única de su puerta sin porqué, una de varias, o «con su motivo»?
   v_cero := case when v_n > 0 then fn_bandeja_opcion_cero(ops) end;
   v_unica := coalesce(v_cero = 'unica', false);
@@ -5774,8 +5831,10 @@ begin
     return jsonb_build_object('fuente', 'banco',
       'aviso', 'Se parece a otro movimiento que ya está. Dime primero si es el mismo o es otro: está en «Más opciones».');
   end if;
+  -- (14-dic, integración, C-F33: varias cosas del libro por este monto, pero una sola es del cliente del pagador que Edgar dijo: esa
+  -- se recomienda, abajo)
   if v_mot in ('nomina', 'ticket_en_bandeja', 'otro_total', 'quitada', 'devolucion', 'partida_apertura', 'partidas')
-     or (v_mot = 'varios_candidatos' and v_n <> 1) then
+     or (v_mot = 'varios_candidatos' and v_n <> 1 and not (v_pagk = 1 and ops->v_pagi->>'llamar' = 'fn_banco_casar_con')) then
     return jsonb_build_object('fuente', 'banco', 'aviso', case v_mot
       when 'nomina' then 'Es de la nómina (Gusto): se casa desde Contabilidad → Nómina, no aquí.'
       when 'ticket_en_bandeja' then 'Ya subiste el recibo de esta compra, pero le falta un dato para entrar al libro. Cuando lo termines, este cargo se casa solo con él y con su obra.'
@@ -5805,6 +5864,85 @@ begin
                     then format('El banco lo escribe como lo de tu línea de crédito de %s, que ya está dada de alta.', pr->>'prestamista')
                     else format('El banco dice que lo deposita %s, un prestamista%s.', pr->>'prestamista',
                                 case when (pr->>'conocido')::boolean then ' que ya tienes dado de alta' else '' end) end;
+    elsif v_qb is not null and v_mot = any (c_dep) then
+      -- (14-dic, integración, C-F36) EL PAGO EN LÍNEA DE QUICKBOOKS, con lo que c6 encontró entre las facturas que QuickBooks marcó
+      -- pagadas esos días (sus opciones van marcadas «pago_qb»): UNA factura (o UNA suma de dos o tres) por este monto, esa; VARIAS,
+      -- se pregunta cuál, con el número de cada factura y el día en que QuickBooks la marcó pagada; NINGUNA, lo que dice c6 (mirarlo
+      -- en QuickBooks), sin proponer un anticipo ni hablar de comisiones; un cobro YA ANOTADO por este monto, ese (casarlo: otro
+      -- cobro metería el mismo dinero dos veces). Si un cobro anotado de OTRO monto sigue libre, la opción de QuickBooks pide su nota
+      -- (la puerta del banco la exige): la recomendación la pide también (pide_motivo)
+      select min(t.n)::int - 1 into v_qbi
+        from jsonb_array_elements(ops) with ordinality as t(o, n)
+       where coalesce(t.o->>'pago_qb', '') = 'true';
+      if v_qb->>'resultado' in ('unica', 'suma') and v_qbi is not null then
+        v_acc := 'banco'; v_dat := jsonb_build_object('opcion', v_qbi); v_fte := 'banco'; v_suyo := true;
+        select case when count(*) = 0 then null
+                    when count(*) = 1
+                    then format('QuickBooks marcó pagada la factura %s el %s, justo por este monto: este depósito es ese pago (QuickBooks '
+                                'Payments lo manda entero; su comisión llega aparte, en otro cargo).', min(x.f), min(x.d))
+                    else format('QuickBooks marcó pagadas las facturas %s (%s), y juntas suman justo este depósito: QuickBooks a veces junta '
+                                'varios pagos en uno.', string_agg(x.f, ' y ' order by x.k), string_agg('el ' || x.d, ', ' order by x.k)) end
+          into v_por
+          from (select '#' || (f->>'num') as f, fn_bandeja_dia((f->>'pagada_el')::date) as d, k
+                  from jsonb_array_elements(coalesce(v_qb->'facturas', '[]'::jsonb)) with ordinality as t(f, k)
+                 where (f->>'id') in (select e->>'factura_id'
+                                        from jsonb_array_elements(coalesce(ops->v_qbi->'args'->'p_aplicaciones', '[]'::jsonb)) e)) x;
+        if v_por is not null and fn_bandeja_opcion_pide(ops->v_qbi) && array['p_motivo', 'p_notas'] then
+          v_por := v_por || ' Hay además un cobro anotado de otro monto que sigue sin su depósito: por eso te pido una nota que diga por '
+                            'qué este dinero no es ese cobro.';
+        end if;
+      elsif v_qb->>'resultado' in ('varias', 'sumas') and v_qbi is not null then
+        return jsonb_build_object(
+          'fuente', 'banco', 'pill', 'Pago de QuickBooks',
+          'aviso', case when v_qb->>'resultado' = 'varias'
+                        then format('Es un pago en línea de QuickBooks (%s), y QuickBooks marcó pagadas varias facturas por este mismo monto '
+                                    'esos días. ¿Cuál cobró? En QuickBooks, ese pago dice qué factura es.', fn_bandeja_usd(m.monto))
+                        else format('Es un pago en línea de QuickBooks (%s). Ninguna factura sola es de este monto, pero hay varias '
+                                    'combinaciones de facturas que QuickBooks marcó pagadas esos días y que juntas lo suman. ¿Cuál es? En '
+                                    'QuickBooks, ese pago dice qué facturas cobró.', fn_bandeja_usd(m.monto)) end,
+          'elige', (select jsonb_agg(jsonb_build_object(
+                             'opcion', (t.n - 1)::int, 'huella', fn_bandeja_opcion_huella(t.o), 'texto', fn_bandeja_opcion_texto(t.o, m.monto, m.id),
+                             -- (el botón: el número de cada factura y el día en que QuickBooks la marcó pagada)
+                             'boton', coalesce((select string_agg(format('#%s (pagada el %s)', f->>'num', fn_bandeja_dia((f->>'pagada_el')::date)),
+                                                                  ' + ' order by k)
+                                                  from jsonb_array_elements(coalesce(v_qb->'facturas', '[]'::jsonb)) with ordinality as w(f, k)
+                                                 where (f->>'id') in (select e->>'factura_id'
+                                                                        from jsonb_array_elements(coalesce(t.o->'args'->'p_aplicaciones', '[]'::jsonb)) e)
+                                                   -- (en una suma, cada factura una vez)
+                                                   and k = (select min(k2) from jsonb_array_elements(v_qb->'facturas') with ordinality as w2(f2, k2)
+                                                             where f2->>'id' = f->>'id')),
+                                               t.o->>'texto'))
+                           order by t.n)
+                      from jsonb_array_elements(ops) with ordinality as t(o, n)
+                     where coalesce(t.o->>'pago_qb', '') = 'true'));
+      elsif v_qb->>'resultado' = 'cobro' and ops->0->>'llamar' = 'fn_banco_casar_con' and v_varias then
+        return fn_bandeja_elige(m.id);
+      elsif v_qb->>'resultado' = 'cobro' and ops->0->>'llamar' = 'fn_banco_casar_con' and v_unica then
+        v_acc := 'banco'; v_dat := jsonb_build_object('opcion', 0); v_fte := 'banco'; v_suyo := true;
+        v_por := 'Es un pago en línea de QuickBooks, y ya hay un cobro anotado por este mismo monto (o algo en el libro) que lo explica: es '
+                 'este dinero. Registrar otro cobro lo metería dos veces.';
+      else
+        return jsonb_build_object('fuente', 'banco', 'pill', 'Pago de QuickBooks',
+          'aviso', coalesce(nullif(m.propuesta->>'texto', ''),
+                            'Es un pago en línea de QuickBooks: mira en QuickBooks qué factura cobró y elígela en «Más opciones».'));
+      end if;
+    elsif v_pagk = 1 and v_mot = any (c_dep || array['otro_lado_nombrado'])
+          -- (si lo suyo es una factura y además hay un cobro ya anotado por este mismo monto —de otro—, hay dos lecturas: se pregunta,
+          -- como siempre, abajo)
+          and not (ops->v_pagi->>'llamar' = 'fn_banco_cobrar'
+                   and exists (select 1 from jsonb_array_elements(ops) with ordinality as t(o, n)
+                                where t.n - 1 <> v_pagi and t.o->>'llamar' = 'fn_banco_casar_con'
+                                  and not coalesce(t.o->'args'->'p_con' ? 'corrige', false)
+                                  and not coalesce(t.o->'args'->'p_con' ? 'comision', false))) then
+      -- (14-dic, integración, C-F33) LO DEL CLIENTE DE UN PAGADOR QUE EDGAR YA DIJO, POR EL MONTO EXACTO (c6 lo puso primero en su
+      -- bloque y lo marcó «pagador»): se recomienda, aunque otra factura abierta tenga el mismo monto (antes, «varias»: nada). Sigue
+      -- siendo una recomendación con su «Así es»: nada se registra solo. Con dos opciones suyas, no (se pregunta, como antes)
+      v_acc := 'banco'; v_dat := jsonb_build_object('opcion', v_pagi); v_fte := 'banco'; v_suyo := true;
+      select format('Me dijiste que %s paga por %s: es lo suyo por este monto exacto.',
+                    string_agg(distinct '«' || (x->>'pagador') || '»', ' / '), string_agg(distinct x->>'cliente', ' o '))
+        into v_por
+        from jsonb_array_elements(case when jsonb_typeof(m.propuesta->'pagador'->'alias') = 'array' then m.propuesta->'pagador'->'alias'
+                                       else '[]'::jsonb end) x;
     elsif v_mot in ('transferencia_un_lado', 'interes') and (v_unica or v_varias) then
       -- (cuarta vuelta) EL PAGO QUE LLEGA A UNA TARJETA: si hace poco se registró un pago por ese mismo monto como el de OTRA
       -- tarjeta y sigue sin llegar a ella, puede ser este mismo dinero (Edgar se equivocó de tarjeta): otra transferencia sacaría
@@ -5939,7 +6077,7 @@ begin
         -- (la única opción de c6, si no pide un porqué: el cobro que ya estaba anotado, la retención de una factura, el reembolso de
         -- un proveedor)
         v_acc := 'banco'; v_dat := jsonb_build_object('opcion', 0); v_fte := 'banco';
-      elsif c->>'clase' = 'procesador' and not v_neto then
+      elsif c->>'clase' = 'procesador' and not v_neto and v_qb is null then
         -- (cuarta vuelta) EL DEPÓSITO DE UN PROCESADOR DE TARJETAS sin facturas que cuadren: se dice lo que es y cómo contestarlo
         -- (antes, «Todavía no sé qué es este depósito», sin decir ni de quién era)
         return jsonb_build_object('fuente', 'app', 'pill', 'Cobros con tarjeta',
@@ -6166,10 +6304,11 @@ begin
         'aviso', format('Lo habías registrado así: «%s» Como lo deshiciste, no te lo propongo otra vez: dime qué es de verdad aquí abajo, '
                         'o elígelo en «Más opciones».', h.texto));
     end if;
-  elsif v_acc = 'banco' and v->'datos'->>'llamar' = 'fn_banco_casar_con' and coalesce(ops->0->'args'->'p_con' ? 'cobro', false) then
+  elsif v_acc = 'banco' and (v_suyo or (v->'datos'->>'llamar' = 'fn_banco_casar_con' and coalesce(ops->0->'args'->'p_con' ? 'cobro', false))) then
     -- (quinta vuelta) y EL DEPÓSITO CASADO CON UN COBRO ANOTADO que Edgar deshizo («no era ese depósito»): la tarjeta que volvía
     -- le proponía otra vez lo mismo (lo que viene del banco no entraba en «no te lo propongo otra vez»). La misma opción (su huella)
-    -- deshecha en este movimiento ya no se recomienda: sigue en «Más opciones», si de verdad era
+    -- deshecha en este movimiento ya no se recomienda: sigue en «Más opciones», si de verdad era. (14-dic, integración: también lo
+    -- del cliente de un pagador y el pago en línea de QuickBooks)
     select hh.texto into h
       from bandeja_hechos hh
      where hh.movimiento_id = m.id and hh.deshecho_el is not null and hh.accion = 'banco' and hh.datos->>'huella' = v->'datos'->>'huella'
@@ -6212,7 +6351,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_recomendar(uuid, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_recomendar(uuid, jsonb) to authenticated;
-comment on function public.fn_bandeja_recomendar(uuid, jsonb) is 'c17: LA recomendación de un movimiento pendiente (una o ninguna): {accion de la lista cerrada, datos, texto llano, porque, fuente (banco, app, memoria, ia, nombre), pide_obra, pide_motivo, pide, propuesta_ia (la propuesta pendiente de c8 de la que sale: se aprueba por su camino)}, o {aviso}, o {aviso, elige} (c6 ofrece varias opciones igual de válidas: se pregunta cuál), o nulo. La primera opción de c6 solo se recomienda si es la única de su puerta que no pide un porqué; un depósito de un prestamista se propone como préstamo antes de mirar facturas, y lo que sale hacia uno se avisa (es su cuota) antes que lo recordado; dinero del propio Edgar, nunca como el cobro de un cliente; un cobro ya anotado que espera su depósito, antes que cualquier factura; un pagador recordado sin factura que cuadre, se pregunta; lo recordado de un comercio no vale si la descripción de ahora sugiere otra cosa; lo que Edgar deshizo de ese movimiento no se le propone otra vez; y la obra de ese día (la de las horas de la cuadrilla o la de la visita) solo en un cargo que puede llevarla (si no, obra_no dice por qué y la obra se pide). No escribe nada.';
+comment on function public.fn_bandeja_recomendar(uuid, jsonb) is 'c17: LA recomendación de un movimiento pendiente (una o ninguna): {accion de la lista cerrada, datos, texto llano, porque, fuente (banco, app, memoria, ia, nombre), pide_obra, pide_motivo, pide, propuesta_ia (la propuesta pendiente de c8 de la que sale: se aprueba por su camino)}, o {aviso}, o {aviso, elige} (c6 ofrece varias opciones igual de válidas: se pregunta cuál), o nulo. La primera opción de c6 solo se recomienda si es la única de su puerta que no pide un porqué; un depósito de un prestamista se propone como préstamo antes de mirar facturas, y lo que sale hacia uno se avisa (es su cuota) antes que lo recordado; dinero del propio Edgar, nunca como el cobro de un cliente; un cobro ya anotado que espera su depósito, antes que cualquier factura; un pagador recordado sin factura que cuadre, se pregunta; lo recordado de un comercio no vale si la descripción de ahora sugiere otra cosa; lo que Edgar deshizo de ese movimiento no se le propone otra vez; y la obra de ese día (la de las horas de la cuadrilla o la de la visita) solo en un cargo que puede llevarla (si no, obra_no dice por qué y la obra se pide); lo del cliente de un pagador que Edgar ya dijo, por el monto exacto, se recomienda aunque otra factura tenga ese monto (C-F33); y un pago en línea de QuickBooks, con lo que c6 encontró entre lo que QuickBooks marcó pagado (una, se recomienda; varias, se pregunta; ninguna, se dice), sin las tarifas ni el aviso de un procesador (C-F36). No escribe nada.';
 
 
 -- ---------------------------------------------------------------------

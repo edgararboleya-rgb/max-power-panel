@@ -3861,9 +3861,14 @@ function cf33Rpc(fn, a) {
   return null;
 }
 // (en la Bandeja nueva: la tarjeta de los dos con las huellas de sus opciones —las de la base, inventadas aquí—; el de un prestamista, con `sabe`)
-const cf33Tarjetas = () => ({ [CF33.ofrece]: { clase: 'deposito', nombre: CF33_PAG, ops: ['cf33-h-o0'] }, [CF33.dicho]: { clase: 'deposito', nombre: CF33_PAG, ops: ['cf33-h-d0', 'cf33-h-d1'] },
+// (14-dic, integración) CF33.rec: la Bandeja de la marca 2026121404 ya RECOMIENDA lo suyo (su opción del banco, la 0, con su porqué), como
+// lo da fn_bandeja_recomendar (la 114 de c17-pruebas)
+const cf33Tarjetas = () => ({ [CF33.ofrece]: { clase: 'deposito', nombre: CF33_PAG, ops: ['cf33-h-o0'] },
+  [CF33.dicho]: { clase: 'deposito', nombre: CF33_PAG, ops: ['cf33-h-d0', 'cf33-h-d1'],
+    ...(CF33.rec ? { rec: { accion: 'banco', datos: { opcion: 0, llamar: 'fn_banco_cobrar', huella: 'cf33-h-d0' }, texto: 'Es el pago de la factura #ZZ-182A ($2,345.68).',
+      porque: `Me dijiste que «${CF33_PAG}» paga por ${CF33_CLI}: es lo suyo por este monto exacto.`, fuente: 'banco' } } : {}) },
   [CF33.sabe]: { clase: 'deposito', nombre: 'ZZLEND CAPITAL', sabe: 'prestamista', ops: ['cf33-h-s0'] } });
-function cf33Reset() { CF33.alta = null; CF33.baja = null; CF33.falla = false; estado.cf33 = false; }
+function cf33Reset() { CF33.alta = null; CF33.baja = null; CF33.falla = false; CF33.rec = false; estado.cf33 = false; }
 // (14-dic, C-D11) LA TARJETA QUE CORTA A MITAD DE MES, en Conciliar: «saldo del corte + lo que pasó después». Lo que contesta la base,
 // SACADO DEL BANCO (c6-banco.sql de la marca 2026121405, el guion de la 186 de c6-pruebas: la tarjeta corta el 21 de octubre con
 // 1,000.17 y lo de después, dos compras y una devolución, llega en un archivo sin saldo): solo calcular (CALC), lo escrito que no es lo
@@ -6678,6 +6683,26 @@ async function escenaCF33(b, errs) {
     const c = await fila(q, CF33.ofrece);
     ok('(Bandeja nueva, sin el código del teléfono) C-F33 · la pregunta se ve, y su «Sí» está apagado, como los demás botones de la tarjeta nueva',
       (await c.locator('[data-pagador-ofrece]').count()) === 1 && await c.locator('[data-pagador-si]').isDisabled());
+    await cx.close();
+  }
+  // (14-dic, integración) LA BANDEJA YA LO RECOMIENDA (c17, marca 2026121404): lo suyo por el monto exacto es la recomendación de la
+  // tarjeta, con su «Así es» y su porqué; la caja del pagador lo dice («te propongo arriba») y ya no ofrece «Ver lo suyo…»
+  for (const w of [1280, 390]) {
+    cf33Reset(); b19Reset(); estado.c17 = true; estado.cf33 = true; CF33.rec = true; conCodigo(true);
+    const { cx, q } = await abrirCtx(w);
+    await ve(q, 'bandeja');
+    const c = await fila(q, CF33.dicho);
+    const tEs = await plano(q, sel(CF33.dicho, '[data-pagador-es]')), tRec = await plano(q, sel(CF33.dicho, '[data-bn-caja="rec"]'));
+    ok(`(Bandeja nueva, ${w} px) C-F33 · CON LA RECOMENDACIÓN DE LA BANDEJA (lo suyo por el monto exacto): la tarjeta lo propone arriba con su «Así es» y su porqué («Me dijiste que … es lo suyo por este monto exacto»), la caja del pagador dice «Por eso te propongo arriba…» y no hay «Ver lo suyo por este monto»; en llano`,
+      await c.locator('[data-bn-caja="rec"] [data-bn-asi]').isVisible()
+        && tRec.includes('Me dijiste que «ZZ GAMMA HOLDINGS» paga por ZZ Bdiecisiete Alfa PRUEBA: es lo suyo por este monto exacto.')
+        && tEs.includes('Por eso te propongo arriba lo suyo por este monto exacto. No se registra nada hasta que toques «Así es».')
+        && !tEs.includes('va primero en «Más opciones»') && (await c.locator('[data-pagador-ver]').count()) === 0
+        && (await c.locator('[data-pagador-quitar]').count()) === 1 && sinJerga(tEs) && sinJerga(tRec), tEs + ' · ' + tRec);
+    if (w < 700) {
+      const a = await q.evaluate(() => ({ doc: document.documentElement.scrollWidth, ven: window.innerWidth }));
+      ok(`(Bandeja nueva, ${w} px) C-F33 · …y en el teléfono cabe sin desplazar a los lados`, a.doc <= a.ven + 1, JSON.stringify(a));
+    }
     await cx.close();
   }
   cf33Reset(); estado.c17 = false; b19Reset(); conCodigo(false);

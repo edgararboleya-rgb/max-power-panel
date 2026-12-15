@@ -123,6 +123,26 @@
 --   otro con una compra suelta que sí la lleva; la 113: la cuota de un
 --   prestamista y un peaje con una propuesta de la IA de antes repartida en
 --   dos cuentas). Con la c17 de antes fallan la 112 y la 113.
+-- 14-dic-2026 (integración de la semana; 115 pruebas: la 114 y la 115;
+--   piden la c17-bandeja.sql de ese día, marca 2026121404 —en producción, el
+--   arreglo docs/conta/arreglos/2026-12-14-bandeja-cobros.sql—, y la 1
+--   espera esa marca; las dos se omiten, diciéndolo, con un banco anterior a
+--   la marca 2026121406 de c6). LO QUE EL BANCO YA SABE DE UN DEPÓSITO, EN
+--   LA TARJETA. La 114, QUIÉN PAGA POR UN CLIENTE (C-F33): dos facturas
+--   abiertas del mismo monto (de dos clientes) y un depósito de un pagador;
+--   antes de decirlo, ninguna recomendación; dicho por el dueño que paga
+--   por el cliente de una de ellas, la tarjeta recomienda esa factura con
+--   su porqué y nada se registra; con «Así es», el cobro es de esa factura;
+--   deshecho, no se le propone otra vez; y con dos facturas suyas del mismo
+--   monto, ninguna (se pregunta). La 115, EL PAGO EN LÍNEA DE QUICKBOOKS
+--   (C-F36): la factura que QuickBooks marcó pagada por ese monto se
+--   recomienda como su pago (no como «la marcaste cobrada» ni neta de una
+--   comisión), con su número y su día; dos del mismo monto, se pregunta
+--   cuál con un botón por factura; ninguna, el texto de c6, sin el aviso de
+--   un procesador; con un cobro anotado de otro monto libre, la misma
+--   recomendación pide su nota, y con ella el cobro es de la factura de
+--   QuickBooks y el anotado sigue libre. Con la c17 de antes fallan la 1, la
+--   114 y la 115.
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -968,7 +988,7 @@ do $$
 declare
   v_obt text;
   v_esp text := 'nada falta | 4 tablas con RLS | 1 vista | funciones sin comentario c17: ninguna | ninguna SECURITY DEFINER | '
-                'configuración: 1 fila | marca 2026121403';
+                'configuración: 1 fila | marca 2026121404';
 begin
   begin
     perform pg_temp.b17_ser('editor');
@@ -8043,7 +8063,179 @@ begin
   insert into _pruebas values (113, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 113).
+-- 114. QUIÉN PAGA POR UN CLIENTE, EN LA TARJETA (C-F33, integración del 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; e text; f text;
+  mD uuid; mE uuid; r0 jsonb; r1 jsonb; r2 jsonb; rh jsonb; rE jsonb; i int; v_fac bigint;
+  v_nom text := 'QUIÉN PAGA POR UN CLIENTE, EN LA TARJETA (C-F33, integración del 14-dic). Dos facturas abiertas del mismo monto, de dos clientes, y un depósito de «ZZ GAMMA HOLDINGS» por ese monto. Antes de decirlo, ninguna recomendación (dos facturas: no se adivina). Dicho por el dueño que ese pagador paga por el cliente de la obra A, c6 pone primero su factura (marcada «pagador») y la tarjeta la recomienda con su porqué, sin registrar nada; con «Así es», el cobro es de esa factura y no de la otra; deshecho, no se le propone otra vez. Y con dos facturas SUYAS del mismo monto, ninguna recomendación: se pregunta';
+begin
+  v_esp := 'antes de decirlo: ninguna recomendación | dicho: la factura de su cliente, con su porqué, y nada registrado | '
+           '«Así es»: el cobro de esa factura, no el de la otra | deshecho: no se le propone otra vez | '
+           'con dos facturas suyas del mismo monto: ninguna recomendación';
+  if pg_temp.b17_omitir(114, v_nom, v_esp) then return; end if;
+  if coalesce(fn_banco_version(), 0) < 2026121406 or to_regprocedure('public.fn_banco_pagador_alta(uuid,text,text)') is null then
+    insert into _pruebas values (114, v_nom, v_esp,
+      format('omitida: el banco (c6) de esta base es de la marca %s; quién paga por un cliente y el pago en línea de QuickBooks llegan con la 2026121406', fn_banco_version()), null);
+    return;
+  end if;
+  begin
+    perform pg_temp.b17_montar();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada) overriding system value
+    values (-1701141, 'b17-prueba-a', 'B17-114A', pg_temp.b17_d(), 2345.14, 0, false),
+           (-1701142, 'b17-prueba-b', 'B17-114B', pg_temp.b17_d(), 2345.14, 0, false),
+           (-1701143, 'b17-prueba-a', 'B17-114C', pg_temp.b17_d(), 3456.14, 0, false),
+           (-1701144, 'b17-prueba-a', 'B17-114E', pg_temp.b17_d(), 3456.14, 0, false);
+    perform fn_puentes_correr();
+    mD := pg_temp.b17_mov('B17-114D', 2345.14, 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS');
+    r0 := pg_temp.b17_rec(mD);
+    a := case when r0 is null or not (r0 ? 'accion') then 'ninguna recomendación' else 'NO: ' || left(r0::text, 600) end;
+    -- el dueño lo dice desde la tarjeta del depósito (fn_banco_pagador_alta) y su propuesta se rehace
+    perform pg_temp.b17_ser('dueno');
+    perform fn_banco_pagador_alta(mD, 'b17-prueba-a', 'ZZ GAMMA HOLDINGS');
+    perform fn_banco_casar(mD);
+    perform pg_temp.b17_ser('editor');
+    select min(t.n)::int - 1 into i
+      from movimientos_banco mb cross join lateral jsonb_array_elements(mb.propuesta->'opciones') with ordinality as t(o, n)
+     where mb.id = mD and t.o->>'pagador' = 'true';
+    select (mb.propuesta->'opciones'->i->'args'->'p_aplicaciones'->0->>'factura_id')::bigint into v_fac from movimientos_banco mb where mb.id = mD;
+    r1 := pg_temp.b17_rec(mD);
+    b := case when r1->>'accion' = 'banco' and (r1->'datos'->>'opcion')::int = i and v_fac = -1701141 and r1->>'fuente' = 'banco'
+                   and r1->>'porque' = 'Me dijiste que «ZZ GAMMA HOLDINGS» paga por ZZ Bdiecisiete Alfa LLC: es lo suyo por este monto exacto.'
+                   and not coalesce((r1->>'pide_motivo')::boolean, false)
+                   and not exists (select 1 from bandeja_hechos h where h.movimiento_id = mD)
+                   and (select mb.estado from movimientos_banco mb where mb.id = mD) = 'pendiente'
+              then 'la factura de su cliente, con su porqué, y nada registrado'
+              else 'NO: ' || left(coalesce(r1::text, 'nulo'), 600) || format(' (opción suya %s, factura %s)', i, v_fac) end;
+    -- «Así es» (solo si la tarjeta lo recomienda: si no, no hay qué tocar)
+    rh := case when r1->>'accion' = 'banco' then pg_temp.b17_hacer(mD, 'banco', r1->'datos') end;
+    c := case when coalesce((rh->>'hecho')::boolean, false)
+                   and (select count(*) from aplicaciones_cobro ap join cobros k on k.id = ap.cobro_id
+                         where ap.factura_id = -1701141 and k.estado = 'vigente' and k.movimiento_id = mD::text) = 1
+                   and not exists (select 1 from aplicaciones_cobro ap join cobros k on k.id = ap.cobro_id
+                                    where ap.factura_id = -1701142 and k.estado = 'vigente')
+              then 'el cobro de esa factura, no el de la otra' else 'NO: ' || left(coalesce(rh::text, 'nulo'), 600) end;
+    -- deshecho: la tarjeta que vuelve no lo propone otra vez
+    if coalesce((rh->>'hecho')::boolean, false) then
+      perform pg_temp.b17_ser('dueno');
+      perform fn_bandeja_deshacer((rh->>'hecho_id')::uuid, 'c17-pruebas: no era de ese cliente');
+      perform pg_temp.b17_ser('editor');
+    end if;
+    r2 := pg_temp.b17_rec(mD);
+    e := case when (select mb.estado from movimientos_banco mb where mb.id = mD) = 'pendiente'
+                   and not (r2 ? 'accion') and coalesce((r2->>'deshecha')::boolean, false)
+              then 'no se le propone otra vez' else 'NO: ' || left(coalesce(r2::text, 'nulo'), 600) end;
+    -- dos facturas SUYAS del mismo monto: las dos van marcadas; no se adivina
+    mE := pg_temp.b17_mov('B17-114F', 3456.14, 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS');
+    rE := pg_temp.b17_rec(mE);
+    f := case when (select count(*) from movimientos_banco mb cross join lateral jsonb_array_elements(mb.propuesta->'opciones') o
+                     where mb.id = mE and o->>'pagador' = 'true') = 2
+                   and (rE is null or not (rE ? 'accion'))
+              then 'ninguna recomendación' else 'NO: ' || left(coalesce(rE::text, 'nulo'), 600) end;
+    v_obt := format('antes de decirlo: %s | dicho: %s | «Así es»: %s | deshecho: %s | con dos facturas suyas del mismo monto: %s', a, b, c, e, f);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (114, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 115. EL PAGO EN LÍNEA DE QUICKBOOKS EN LA TARJETA (C-F36, integración del 14-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; e text; f text;
+  mU uuid; mV uuid; mN uuid; mO uuid; rU jsonb; rV jsonb; rN jsonb; rO jsonb; rh jsonb; x jsonb; v_cob uuid; v_dia text;
+  c_rtp constant text := 'REAL TIME TRANSFER RECD FROM ABA/CONTR BNK-099999999 FROM: Intuit Payments Inc. REF: ';
+  v_nom text := 'EL PAGO EN LÍNEA DE QUICKBOOKS EN LA TARJETA (C-F36, integración del 14-dic). Un depósito de QuickBooks Payments («REAL TIME TRANSFER RECD … FROM: Intuit Payments Inc.») llega ENTERO: no es el de un procesador que junta cobros con tarjeta netos de su comisión. Con la factura que QuickBooks marcó pagada por ese monto (y otra abierta del mismo monto, sin marcar), la tarjeta recomienda la opción de c6 de esa factura como su pago, con su número y su día; con dos marcadas del mismo monto, pregunta cuál, con un botón por factura; sin ninguna, dice lo de c6 (mirarlo en QuickBooks), sin el aviso de un procesador; y con un cobro anotado de otro monto que sigue libre, la misma recomendación pide su nota: con ella, el cobro es de la factura de QuickBooks y el anotado sigue libre (y si se contesta otra cosa, el freno del banco dice que lo explica una factura, no «un cobro ya anotado»)';
+begin
+  v_esp := 'una marcada: su pago, con su número y su día | dos marcadas: se pregunta cuál, una por botón | '
+           'ninguna: lo de c6, sin el aviso de un procesador | con un cobro anotado de otro monto: pide su nota, y con ella el cobro es de esa factura; '
+           'el freno del banco: lo explica la factura';
+  if pg_temp.b17_omitir(115, v_nom, v_esp) then return; end if;
+  if coalesce(fn_banco_version(), 0) < 2026121406 or to_regprocedure('public.fn_banco_intuit(text)') is null then
+    insert into _pruebas values (115, v_nom, v_esp,
+      format('omitida: el banco (c6) de esta base es de la marca %s; el pago en línea de QuickBooks llega con la 2026121406', fn_banco_version()), null);
+    return;
+  end if;
+  begin
+    perform pg_temp.b17_montar();
+    -- (pagada por QuickBooks: la casilla y el día en que la app lo supo, el del depósito)
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el) overriding system value
+    values (-1701151, 'b17-prueba-a', 'B17-115A', pg_temp.b17_d(), 1150.15, 0, true, (pg_temp.b17_d() + time '12:00') at time zone 'America/New_York'),
+           (-1701152, 'b17-prueba-b', 'B17-115B', pg_temp.b17_d(), 1150.15, 0, false, null),
+           (-1701153, 'b17-prueba-a', 'B17-115C', pg_temp.b17_d(), 2250.15, 0, true, (pg_temp.b17_d() + time '12:00') at time zone 'America/New_York'),
+           (-1701154, 'b17-prueba-b', 'B17-115D', pg_temp.b17_d(), 2250.15, 0, true, (pg_temp.b17_d() + time '12:00') at time zone 'America/New_York'),
+           (-1701155, 'b17-prueba-a', 'B17-115E', pg_temp.b17_d(), 4450.15, 0, true, (pg_temp.b17_d() + time '12:00') at time zone 'America/New_York'),
+           (-1701156, 'b17-prueba-b', 'B17-115F', pg_temp.b17_d(), 5550.15, 0, false, null);
+    perform fn_puentes_correr();
+    v_dia := fn_bandeja_dia(pg_temp.b17_d());
+    -- (un cheque anotado de la factura F, sin depositar: un cobro de otro monto que sigue libre)
+    perform pg_temp.b17_ser('dueno');
+    x := fn_cobro_registrar(jsonb_build_object('fecha', pg_temp.b17_d()::text, 'monto', '5550.15', 'medio', 'cheque', 'cuenta', pg_temp.b17('banco'),
+           'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', -1701156, 'monto', '5550.15'))));
+    v_cob := (x->>'cobro')::uuid;
+    perform pg_temp.b17_ser('editor');
+    mU := pg_temp.b17_mov('B17-115U', 1150.15, c_rtp || 'B17115U');
+    mV := pg_temp.b17_mov('B17-115V', 2250.15, c_rtp || 'B17115V');
+    mN := pg_temp.b17_mov('B17-115N', 3350.15, c_rtp || 'B17115N');
+    mO := pg_temp.b17_mov('B17-115O', 4450.15, c_rtp || 'B17115O');
+    rU := pg_temp.b17_rec(mU); rV := pg_temp.b17_rec(mV); rN := pg_temp.b17_rec(mN); rO := pg_temp.b17_rec(mO);
+    a := case when rU->>'accion' = 'banco' and rU->>'fuente' = 'banco'
+                   and (select mb.propuesta->'opciones'->((rU->'datos'->>'opcion')::int)->'args'->'p_aplicaciones'->0->>'factura_id'
+                          from movimientos_banco mb where mb.id = mU) = '-1701151'
+                   and (select mb.propuesta->'opciones'->((rU->'datos'->>'opcion')::int)->>'pago_qb' from movimientos_banco mb where mb.id = mU) = 'true'
+                   and rU->>'porque' = format('QuickBooks marcó pagada la factura #B17-115A el %s, justo por este monto: este depósito es ese pago '
+                                              '(QuickBooks Payments lo manda entero; su comisión llega aparte, en otro cargo).', v_dia)
+                   and not coalesce((rU->>'pide_motivo')::boolean, false)
+              then 'su pago, con su número y su día' else 'NO: ' || left(coalesce(rU::text, 'nulo'), 700) end;
+    b := case when not (rV ? 'accion') and rV->>'pill' = 'Pago de QuickBooks' and jsonb_array_length(rV->'elige') = 2
+                   and (select string_agg(o->>'boton', ' / ' order by o->>'boton') from jsonb_array_elements(rV->'elige') o)
+                       = format('#B17-115C (pagada el %s) / #B17-115D (pagada el %s)', v_dia, v_dia)
+                   and not exists (select 1 from jsonb_array_elements(rV->'elige') o
+                                    where (select mb.propuesta->'opciones'->((o->>'opcion')::int)->>'pago_qb' from movimientos_banco mb where mb.id = mV)
+                                          is distinct from 'true'
+                                       or o->>'huella' is null)
+              then 'se pregunta cuál, una por botón' else 'NO: ' || left(coalesce(rV::text, 'nulo'), 700) end;
+    c := case when not (rN ? 'accion') and not (rN ? 'elige') and rN->>'aviso' like 'Pago en línea de QuickBooks:%'
+                   and rN->>'aviso' = (select mb.propuesta->>'texto' from movimientos_banco mb where mb.id = mN)
+                   and rN->>'aviso' not like '%comisión ya descontada%'
+              then 'lo de c6, sin el aviso de un procesador' else 'NO: ' || left(coalesce(rN::text, 'nulo'), 700) end;
+    -- (el freno del banco, si se contesta otra cosa: lo explica la factura de QuickBooks, no «un cobro ya anotado»)
+    x := pg_temp.b17_hacer(mO, 'otro_ingreso', '{}', '{"motivo": "c17-pruebas: otra cosa"}');
+    f := case when not coalesce((x->>'hecho')::boolean, false) and x->>'por_que' like 'Hay una factura por cobrar por ese mismo monto que explica este depósito.%'
+              then 'lo explica la factura' else 'NO: ' || left(coalesce(x::text, 'nulo'), 500) end;
+    -- con un cobro anotado de otro monto: la factura de QuickBooks, con su nota
+    if rO->>'accion' = 'banco' and coalesce((rO->>'pide_motivo')::boolean, false) and rO->>'porque' like '%te pido una nota%'
+       and (select mb.propuesta->'opciones'->((rO->'datos'->>'opcion')::int)->'args'->'p_aplicaciones'->0->>'factura_id'
+              from movimientos_banco mb where mb.id = mO) = '-1701155' then
+      -- (como la pantalla: la puerta del banco frena una vez con su porqué —el cobro anotado de otro monto— y, visto, entra con la nota)
+      x := pg_temp.b17_hacer(mO, 'banco', rO->'datos', '{"motivo": "c17-pruebas: es la que QuickBooks marcó pagada; el cheque de la otra sigue sin depositar"}');
+      rh := case when x->>'freno' is not null and not coalesce((x->>'hecho')::boolean, false)
+                 then pg_temp.b17_hacer(mO, 'banco', rO->'datos',
+                        jsonb_build_object('motivo', 'c17-pruebas: es la que QuickBooks marcó pagada; el cheque de la otra sigue sin depositar',
+                                           'visto', x->>'freno'))
+                 else x end;
+      e := case when coalesce((rh->>'hecho')::boolean, false)
+                     and (select count(*) from aplicaciones_cobro ap join cobros k on k.id = ap.cobro_id
+                           where ap.factura_id = -1701155 and k.estado = 'vigente' and k.movimiento_id = mO::text) = 1
+                     and (select k.movimiento_id is null and k.estado = 'vigente' from cobros k where k.id = v_cob)
+                then 'pide su nota, y con ella el cobro es de esa factura' else 'NO al registrar: ' || left(coalesce(rh::text, 'nulo'), 600) end;
+    else
+      e := 'NO: ' || left(coalesce(rO::text, 'nulo'), 700) || ' / motivo ' || coalesce((select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = mO), '-');
+    end if;
+    v_obt := format('una marcada: %s | dos marcadas: %s | ninguna: %s | con un cobro anotado de otro monto: %s; el freno del banco: %s', a, b, c, e, f);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (115, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 115).
 do $$
 declare
   v_obt text;
