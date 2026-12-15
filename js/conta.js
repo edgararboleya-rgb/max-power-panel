@@ -150,8 +150,9 @@
   // otra no se queda bloqueada. Son los mismos pedidos, con lo mismo; solo salen en otro momento. js/db.js no cambia: el resto de
   // la app pide como siempre
   // (fn_bandeja_validar también solo lee, pero va directa: es el primer paso de un «Así es», y lo que Edgar toca no espera; también
-  // la caja de «Material en bodega», que abre su toque. Las lecturas que trajo la semana 3 y salen solas —la de las partes de un
-  // reparto mientras se escriben y el cálculo desde el corte— sí hacen cola, por rpcLee, abajo)
+  // la caja de «Material en bodega», que abre su toque, y el cálculo desde el corte de Conciliar —fn_conciliar con «solo_calcular»,
+  // C-D11—, que piden «¿Corta a mitad de mes?» y su «Calcular». La lectura de la semana 3 que sale sola —lo que la base dice de las
+  // partes de un reparto mientras se escriben— sí hace cola, por rpcLee, abajo)
   const LECTURAS_RPC = new Set([
     // STABLE (o IMMUTABLE) en docs/conta
     "fn_bandeja_leer", "fn_bandeja_prestamista_quiza", "fn_bandeja_facturas", "fn_tablero", "fn_jornal_ia",
@@ -187,9 +188,9 @@
       if (enVuelo < COLA_LECT.tope) ir(); else cola.push(ir);
     });
     // (lo demás de db.js —la sesión, el código del teléfono, las funciones de borde— pasa tal cual)
-    // (15-dic, integración) `_rpcLee`: una llamada que esta vez SOLO LEE aunque su función también sepa escribir (fn_conciliar con
-    // «solo_calcular», C-D11) o no esté en la lista (fn_bandeja_validar mientras Edgar escribe las partes de un reparto, C-F30): hace
-    // cola como las demás lecturas
+    // (15-dic, integración) `_rpcLee`: una llamada que solo lee aunque su función no esté en la lista y sale sin que Edgar la pida
+    // (fn_bandeja_validar mientras escribe las partes de un reparto, C-F30): hace cola como las demás lecturas. (Segunda revisión: el
+    // cálculo desde el corte, C-D11, ya no pasa por aquí: lo pide su toque y sale directo)
     return Object.assign(Object.create(db), {
       _leer: ruta => turno(() => db._leer(ruta)),
       _rpc: (fn, args) => (LECTURAS_RPC.has(fn) ? turno(() => db._rpc(fn, args)) : db._rpc(fn, args)),
@@ -625,7 +626,9 @@
       if (tb.err && esFalloDeRed(tb.err)) throw tb.err;
       // (tablero, c16) sin el tablero, «Este mes» de siempre (con el tablero, la tarjeta de resultados dice eso y más)
       if (!tb.d) mes = await leerMes();
-    } catch (err) { if (mia !== S.tab.serie) return; return pintarError(err, pintarResumen); }
+    // (15-dic, tercera revisión) el error de una pintada vieja, o de cuando Edgar ya se fue a otra página, no se pinta encima de la
+    // página en la que está (pasaba con el Resumen al entrar y la Bandeja enseguida: su rojo salía sobre «Cargando…» de la Bandeja)
+    } catch (err) { if (mia !== S.tab.serie || S.pagina !== "resumen") return; return pintarError(err, pintarResumen); }
     if (S.pagina !== "resumen" || mia !== S.tab.serie) return;
     pintarBadge();
     const vis = visibles(lista);
@@ -3138,8 +3141,10 @@
     await bandejaSolo();
     if (otraDespues() || S.pagina !== "bandeja") return;
     let leido;
-    try { leido = await leerBandeja(true); }
-    catch (err) { if (otraDespues()) return; return pintarError(err, pintarBandeja); }
+    // (segunda revisión) y lo que guarda su Bandeja nueva, también solo si sigue siendo la última (leerBandejaNueva)
+    // (tercera revisión) y su error, solo si Edgar sigue en la Bandeja (si se fue a otra página, no se pinta encima de esa)
+    try { leido = await leerBandeja(true, null, () => !otraDespues()); }
+    catch (err) { if (otraDespues() || S.pagina !== "bandeja") return; return pintarError(err, pintarBandeja); }
     if (otraDespues() || S.pagina !== "bandeja") return;
     bandejaPoner(leido);
     S.bn.detras.mal = false;
@@ -3156,7 +3161,8 @@
   // (P1, 14-dic) `corte`: solo la relectura de detrás lo trae. Si dice que sí entre una ola y la siguiente (Edgar contestó otra cosa,
   // volvió a abrir la Bandeja o salió de ella), se deja de leer en silencio: lanza { corte: true }, que nadie pinta. Al abrir la
   // página no se pasa y nunca se corta
-  async function leerBandeja(entera, corte) {
+  // (15-dic, segunda revisión) `vale`: con la Bandeja nueva entera, si la página que la pide sigue queriéndola (leerBandejaNueva)
+  async function leerBandeja(entera, corte, vale) {
     const cortar = () => { if (corte && corte()) { const e = new Error("relectura cortada"); e.corte = true; throw e; } };
     // (P2) el control del banco sale con la primera ola (antes, después de la tercera); se evalúa abajo, igual que siempre
     const ctlP = controlYa(["v_banco_bandeja"]);
@@ -3177,7 +3183,7 @@
       // (fase 11) los cargos de Gusto que la nómina reconoce: «Casar con la nómina» (sin c15, nada)
       leerNomBandeja(b),
       // (la Bandeja nueva, c17) la recomendación de cada movimiento, los grupos, lo que entró solo y lo recordado (sin c17, nada)
-      entera ? leerBandejaNueva() : null
+      entera ? leerBandejaNueva(vale) : null
     ]);
     cortar();
     const hoy = hoyMiami();
@@ -3974,11 +3980,33 @@
 
   // LO QUE LEE (fn_bandeja_leer, una llamada). Sin c17 la función no existe: se sabe una vez y la Bandeja es la de antes. Sin señal,
   // lanza (la página lo dice); otro error se apunta y la franja lo dice: las tarjetas salen como antes
-  async function leerBandejaNueva() {
-    if (S.bn.instalado === false) return null;
+  // (15-dic, segunda revisión de la integración) SOLO LA ÚLTIMA LECTURA ENTERA PONE LO SUYO. Pintar ya era solo de la última
+  // (pintarBandeja), pero esta lectura guardaba al llegar lo que la base contestó (S.bn.datos, lo ya leído de la franja, lo que se
+  // estaba mirando, las partes pedidas): una lectura entera más vieja que llegaba tarde pisaba lo de la nueva, y el depósito que se
+  // abría volvía a decir «Me dijiste que … paga por…» con su «Así es», ya quitado. Ahora, si salió otra lectura entera después (o
+  // la página que la pidió ya pidió otra: `vale`), lo que llega no se guarda ni cambia nada; sin señal, lanza como siempre
+  // (15-dic, tercera revisión) …Y QUIEN LA ESPERA VE LA MÁS NUEVA. La que se tira porque salió otra después ya no vuelve con las
+  // manos vacías: el Resumen, Movimientos y el control del recibo (controlarSinRecibo) no le pasan `vale` y miran S.bn nada más
+  // terminar, y una lectura tirada que no ponía nada dejaba la Bandeja nueva como «sin cargar» (S.bn.instalado aún sin saber) la
+  // primera vez que se abría: el recibo que llegó después volvía a tapar la página con el rojo de «El control del banco no cuadra»
+  // (la Bandeja abierta y, antes de que pinte, el Resumen o Movimientos). Ahora, si quien la pidió la sigue queriendo, espera a la
+  // lectura entera más nueva y vuelve con lo de esa (lo que esa guardó); si esa se queda sin señal, lanza lo mismo
+  let bnEnteraN = 0, bnEnteraP = Promise.resolve(null);
+  function leerBandejaNueva(vale) {
+    if (S.bn.instalado === false) return Promise.resolve(null);
+    const mia = ++bnEnteraN, p = bnLeerEntera(mia, vale);
+    // (la más nueva, para quien se quede esperando detrás; su «sin señal» lo recoge quien la pidió, o quien la espera)
+    bnEnteraP = p; p.catch(() => {});
+    return p;
+  }
+  async function bnLeerEntera(mia, vale) {
+    const quiere = () => !vale || vale(), sigue = () => mia === bnEnteraN && quiere();
+    // (tirada porque salió otra entera después: si quien la pidió la sigue queriendo, lo de la más nueva; si no, nada)
+    const detras = () => (mia !== bnEnteraN && quiere() ? bnEnteraP : null);
     try {
       const lec = bnLec();
       const r = await DB._rpc("fn_bandeja_leer", { p: {} });
+      if (!sigue()) return detras();
       if (!r || typeof r !== "object" || !r.version || !r.tarjetas || typeof r.tarjetas !== "object") { S.bn.instalado = false; S.bn.datos = null; S.bn.err = null; return null; }
       S.bn.instalado = true; S.bn.datos = r; S.bn.err = null; S.bn.quiza = null;
       S.bn.lec.puesta = Math.max(S.bn.lec.puesta, lec); S.bn.mirando.de.clear();
@@ -3987,6 +4015,7 @@
       return r;
     } catch (err) {
       if (esFalloDeRed(err)) throw err;
+      if (!sigue()) return detras();
       S.bn.datos = null;
       if (faltaC10(err)) { S.bn.instalado = false; S.bn.err = null; return null; }
       S.bn.err = err;
@@ -3994,9 +4023,9 @@
       // clasificarlo»: la cuota de un préstamo podía entrar por ahí entera como un gasto. La base ya lo frena en la puerta de la IA
       // (c8 pregunta a c17: MX008), pero el botón no se ofrece: se pregunta, con una llamada ligera, qué pendientes pueden ser de un
       // prestamista (de más, nunca de menos). Si tampoco contesta, las tarjetas salen como antes y frena la base
-      try { const z = await DB._rpc("fn_bandeja_prestamista_quiza", { p_ids: null }); S.bn.quiza = z && typeof z === "object" ? z : null; }
-      catch (_) { S.bn.quiza = null; }
-      return null;
+      try { const z = await DB._rpc("fn_bandeja_prestamista_quiza", { p_ids: null }); if (sigue()) S.bn.quiza = z && typeof z === "object" ? z : null; }
+      catch (_) { if (sigue()) S.bn.quiza = null; }
+      return detras();
     }
   }
   // (C-F3) con la Bandeja nueva caída, ¿este pendiente puede ser de un prestamista?
@@ -7794,10 +7823,12 @@
     const corteCerrar = () => { cortePanel.hidden = true; cortePanel.innerHTML = ""; corteAbrir.setAttribute("aria-expanded", "false"); };
     form.cuenta.addEventListener("change", () => { const c = sal.find(x => x.cuenta === form.cuenta.value); S.concCuenta = form.cuenta.value; form.fecha.value = fechaDef(c); form.saldo.value = saldoDef(c); corteCerrar(); });
     // (C-D11) «¿Corta a mitad de mes?»: pide el cálculo (sin escribir nada), lo enseña, y «Usar …» lo usa
-    // (15-dic, integración) solo calcular no escribe: hace cola con las demás lecturas (P4); «Usar» escribe y sale directo
+    // (15-dic, segunda revisión de la integración) solo calcular no escribe, pero lo pide el toque de Edgar («¿Corta a mitad de mes?»
+    // y su «Calcular»): sale directo, como «Usar …» y como la caja de «Material en bodega». Antes hacía cola (P4) y, detrás de las
+    // lecturas de fondo, podía esperar hasta los 20 s del hueco con «Calculando…» en la pantalla
     const corteLlamar = async (cuenta, fin, pide, usar) => {
       const a = { p_cuenta: cuenta, p_fecha_corte: fin, p_saldo_statement: pideCorte(usar ? pide : Object.assign({ solo_calcular: true }, pide)) };
-      return usar ? DB._rpc("fn_conciliar", a) : rpcLee("fn_conciliar", a);
+      return DB._rpc("fn_conciliar", a);
     };
     const corteMontar = (r, cuenta, fin, pide) => {
       cortePanel.innerHTML = corteFormHTML(r, fin, pide);
@@ -7973,7 +8004,8 @@
       const est = S.movEstado ? `&estado=eq.${encodeURIComponent(S.movEstado)}` : "";
       filas = S.movCuenta ? await DB._leer(`v_banco_movimientos?select=movimiento_id,fecha,monto,descripcion,memo,cheque,tipo_banco,estado,estado_motivo,casado_clase,casado_regla,casado_auto,asiento_numero,papel_tabla,papel_id,archivo,propuesta_motivo&cuenta=eq.${encodeURIComponent(S.movCuenta)}${est}&order=fecha.desc,movimiento_id.asc&limit=300`) : [];
       reciboTarde = await controlarSinRecibo(["v_banco_movimientos"], undefined, ctlP);
-    } catch (err) { return pintarError(err, pintarMovimientos); }
+      // (15-dic, tercera revisión) si Edgar ya se fue a otra página, su error no se pinta encima de esa
+    } catch (err) { if (S.pagina !== "movimientos") return; return pintarError(err, pintarMovimientos); }
     if (S.pagina !== "movimientos") return;
     const estados = Object.keys(ESTADO_MOV);
     // la cabecera lleva los selectores; la tabla es densa en la computadora y en el teléfono se apila en dos líneas (data-col pone las etiquetas)

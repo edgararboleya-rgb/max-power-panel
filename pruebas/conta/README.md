@@ -144,15 +144,21 @@ rehace, y el pegado termina con sus 9 filas.
   app, Contabilidad → Bandeja → **«Casar otra vez»** una vez (lo piden el
   01, el 02 y el 04; un toque vale para todos); la consulta de solo lectura
   `docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql` (la corre quien
-  lleva la app, no Edgar). **Y para comprobar**, seis suites, una a la vez:
+  lleva la app, no Edgar). **Y para comprobar**, cinco suites, una a la vez:
   `c6-pruebas.sql` (207), `c17-pruebas.sql` (115), `c9-pruebas.sql` (41),
-  `c10-pruebas.sql` (84), `c11-pruebas.sql` (66) y `c16-pruebas.sql` (69,
-  con hasta 6 omitidas). Las seis guardan su resultado en `pruebas.cN_resultado`
-  aunque el SQL Editor deje de esperar (C-F39; la c6, desde la integración).
-  La c6 pesa 1 MB y la c17 unos 720 KB (lo más grande que Edgar ha pegado
-  eran 534 KB): si el SQL Editor no la deja pegar, no toca nada; la corre
-  quien lleva la app. Sobre una copia con los datos de verdad, la c6 puede
-  dar alguna «omitida» (la apertura ya está en el libro).
+  `c10-pruebas.sql` (84) y `c16-pruebas.sql` (69, con hasta 6 omitidas).
+  Las cinco guardan su resultado en `pruebas.cN_resultado` aunque el SQL
+  Editor deje de esperar (C-F39; la c6, desde la integración). Las pruebas
+  no cambian nada: si una fila sale en `false`, foto y a la siguiente (con
+  los diez arreglos, en cambio, un rojo para el lote). `c11-pruebas.sql`
+  no va en este lote: nada de él cambia c11, y su archivo solo cambió por
+  C-F39 (guardar el resultado aunque se corte; el 11-dic fue la que se
+  cortó: la c9 de entonces terminó en verde). La c6 pesa 1 MB y la c17
+  unos 720 KB (lo más grande que Edgar ha pegado eran 534 KB): si el SQL
+  Editor no la deja pegar, no toca nada; la corre quien lleva la app.
+  Sobre una copia con los datos de verdad, la c6 puede dar alguna
+  «omitida» (la apertura ya está en el libro); lo que salía en `false` en
+  esa copia, en «Integración final del 15-dic», abajo.
   Probado en el banco: ver «Integración del 14-dic» y «Integración final
   del 15-dic», abajo.
 
@@ -3074,10 +3080,12 @@ otro:
   otros comercios que proponen esa obra (C-F30: el tope mira lo gastado en
   ella; también cada parte de «Repartir entre obras») o que ofrecen cobrar
   esa factura (C-F36: el pago de QuickBooks y «¿cuál cobró?»; `bnTocadas`
-  en `js/conta.js`). Lo que solo lee de la semana 3 hace cola con las demás
-  lecturas (P4, `rpcLee`): el cálculo desde el corte (C-D11), lo que la
-  base dice de las partes mientras se escriben y la caja de la bodega
-  (C-F30); «Usar …» y «Así es», que escriben, salen directos. Escena nueva
+  en `js/conta.js`). Lo que solo lee de la semana 3 y sale sin que Edgar lo
+  pida hace cola con las demás lecturas (P4, `rpcLee`): lo que la base dice
+  de las partes mientras se escriben (C-F30). Lo que abre un toque de Edgar
+  sale directo, como «Usar …» y «Así es», que escriben: la caja de
+  «Material en bodega» (revisión) y el cálculo desde el corte de «¿Corta a
+  mitad de mes?» y su «Calcular» (C-D11, segunda revisión). Escena nueva
   de `pantalla.js`: `SOLO=int15` (la corrida entera también la llama): la
   obra y el reparto, lo que no toca nada, la tarjeta del pago de QuickBooks
   (la píldora, un botón por factura con el día en que QuickBooks la marcó
@@ -3140,6 +3148,73 @@ los pedidos, como el lote 1 de la pantalla (arrancar 81→42, la ráfaga de 5
 respuestas 101→29, como mucho 4 lecturas de Contabilidad a la vez; con
 1000 ms, al volver a la Bandeja se juntaron 6 lecturas, 3 de ellas del
 chat, que no hace cola).
+
+**Segunda revisión (15-dic).** (1) La Bandeja nueva que guarda una
+lectura entera (`S.bn.datos`, lo ya leído de la franja, lo que se estaba
+mirando, las partes pedidas) también es solo de la última: antes pintaba
+la última, pero la que llegaba tarde guardaba lo suyo, y el depósito que
+se abría volvía a decir «Me dijiste que … paga por…» con su «Así es» ya
+quitado (`leerBandejaNueva`, con su número de lectura y el `vale` de
+`pintarBandeja`). `SOLO=int15`: la primera lectura la contesta la base AL
+PEDIRLA (antes de quitar quién paga) y llega 1,5 s tarde; ni la lista, ni
+`S.bn.datos`, ni la caja de lo que recomienda el depósito abierto dicen
+«Me dijiste que…» (con el `conta.js` de 5ef0910, en rojo). (2) El cálculo
+desde el corte (C-D11) sale directo: lo piden «¿Corta a mitad de mes?» y
+su «Calcular»; `SOLO=int15` lo pide con el tope de la cola en 0 (con el
+de 5ef0910, en rojo). (3) **Las pruebas sobre la copia con los datos de
+verdad** (`conc14_rev_datos` con las 335 policies, la conciliación del
+14-dic y el lote): con o sin el lote salían en `false` la 54 de c17, la 26
+de c10, la 14 de c9 y 49 de las 66 de c11. La 54 y la 26 chocaban con
+datos de verdad que producción también tiene: un recibo que espera en la
+bandeja de los puentes, de monto parecido y con una palabra del comercio
+en común con la compra de prueba (c6 frena el cargo: no se recuerda y lo
+siguiente no entra solo; en producción salió así el 11-dic), y un pago de
+verdad del mismo monto a un día del pago de prueba (el banco lo marca
+«posible duplicado» y c10 no lo reparte). Cambian solo las pruebas: la 54
+aparta sus montos de los recibos de esos días (`pg_temp.b17_libre`) y su
+comercio ya no se llama como una tienda de verdad; `c10_cargo` dice «no es
+el mismo» cuando el gemelo es de verdad. Sobre la copia como producción,
+c17 115 y c10 84; sobre la de los datos de verdad, también 115 y 84. La 14
+de c9 y las 49 de c11 son de cómo se arma esa copia: la semilla mete los
+recibos y las facturas con sus ids de producción sin mover sus secuencias,
+y el id siguiente choca (`recibos_pkey`, `facturas_pkey`; en la emisión,
+MX011). Con las secuencias como las tiene producción, c9 41 y c11 66 en
+esa misma copia (en producción la c9 salió en verde el 11-dic). c11 no va
+en el lote (nada de él la cambia); en la carpeta de Edgar no hay P5.
+
+**Tercera revisión (15-dic).** (1) Una lectura entera de la Bandeja nueva
+que se tira porque salió otra después ya no vuelve con las manos vacías:
+si quien la pidió la sigue queriendo, espera a la lectura entera más nueva
+y vuelve con lo de esa (`leerBandejaNueva` y `bnLeerEntera`, con
+`bnEnteraP`); si la más nueva se queda sin señal, lanza lo mismo. Con la
+segunda revisión, quien no le pasa `vale` (el Resumen, Movimientos y
+`controlarSinRecibo`) miraba `S.bn` al terminar y, la primera vez en la
+sesión, la Bandeja nueva parecía sin cargar: el recibo que llegó después
+volvía a tapar la página con el rojo de «El control del banco no cuadra»
+y su tabla (la Bandeja abierta y, antes de que pinte, el Resumen o
+Movimientos). Lo que guarda la última lectura entera sigue como en la
+segunda revisión: la vieja que llega tarde no pisa nada, falle ella o
+falle la nueva. (2) El error de una página de la que Edgar ya se fue no
+se pinta encima de la que está: el Resumen, Movimientos y la Bandeja
+miran la página antes de `pintarError`. Antes, el Resumen al entrar y la
+Bandeja enseguida pintaba el rojo del Resumen sobre «Cargando…» de la
+Bandeja, y el «Sin señal» de una Bandeja vieja salía sobre el Resumen con
+un «Reintentar» que se quedaba en «Cargando…». `SOLO=int15` (y la corrida
+entera) acaba con `escenaInt15Paginas`, cada caso en su propia sesión: N1
+y N2 (de la Bandeja al Resumen o a Movimientos con la red lenta y el
+recibo que llegó después), N3 (el Resumen al entrar y la Bandeja
+enseguida: ningún rojo, ni de paso), S2a y S2b (la lectura vieja que
+llega tarde), N4a, N4b y N4c (el control del banco de la página de la que
+se fue, lento y con error) y N5 (la lectura entera más nueva se queda sin
+señal mientras el Resumen la espera: «Sin señal» y su «Reintentar» lo
+pinta; nunca el rojo del control). Con el `conta.js` de la segunda
+revisión fallan 7 (N1, N2, N3, las tres N4 y N5); con el de 5ef0910,
+S2a, S2b, las tres N4, N5 y las 2 de la segunda revisión; sin la espera a
+la más nueva, N1, N2 y N5; sin lo de la página, las tres N4 y N5; si la
+más nueva sin señal volviera sin nada (sin lanzar), N5. `pantalla.js`
+entera: 1,728 ✓ y 0 ✗, «Todo en orden». En la carpeta de Edgar, lo
+de que no hay P5 dice ahora que el 09 sí escribe de otra forma la regla
+de quién ve las facturas (lo mismo, preguntado una vez).
 
 ### La lentitud, lote 1 de la base (14-dic)
 
