@@ -102,6 +102,9 @@
       opcSub2: "Two ways to do the work. Choose one; you can change it until you sign.",
       opcAddT: "Optional add-ons", opcTotal: "Total", opcHoy2: "Due today (deposit)",
       opcNoElegida: "Not selected — you can change your mind until you sign",
+      // O-F8 (portal v40): un contrato sin precio guardado, y la elección que aún no se ha firmado
+      stEnPrep: "Being finalized", enPrep: "Your contract is being finalized. Max Power will let you know when it is ready to sign.",
+      eleccionCambia: "Your selection ({x}) updates these amounts when you sign.",
       opcElegidaSow: "This is the one you chose", opcFirmaAqui: "Sign this one below",
       opcElegida: "Your choice", opcElegir: "Choose this one",
       opcVencida: "This proposal has expired. Message us and we'll send you an updated price.",
@@ -146,6 +149,8 @@
       opcSub2: "Dos formas de hacer el trabajo. Elige una; puedes cambiarla hasta que firmes.",
       opcAddT: "Extras opcionales", opcTotal: "Total", opcHoy2: "A pagar hoy (depósito)",
       opcNoElegida: "No elegida — puedes cambiar de idea hasta que firmes",
+      stEnPrep: "En preparación", enPrep: "Estamos terminando tu contrato. Max Power te avisa cuando esté listo para firmar.",
+      eleccionCambia: "Tu elección ({x}) cambia estos montos cuando firmes.",
       opcElegidaSow: "Esta es la que elegiste", opcFirmaAqui: "Firma esta abajo",
       opcElegida: "Tu elección", opcElegir: "Elegir esta",
       opcVencida: "Esta propuesta venció. Escríbenos y te mandamos el precio al día.",
@@ -507,6 +512,10 @@
         var chip = "", detalle = [], extraFila = "";
         if (!puedeFirmarYo && (d.pide_firma || d.pide_aprobacion)) {
           detalle.push(esc(TXT.gcSoloMirar));
+        } else if (d.en_preparacion && !d.firmado_el) {
+          // O-F8 (portal v40): el contrato todavía no tiene precio guardado: ni «$0.00» ni botón de firma, se dice en claro
+          chip = '<span class="chip chip-pill cl-chip-gris">' + esc(TXT.stEnPrep) + '</span>';
+          detalle.push(esc(TXT.enPrep));
         } else if (d.pide_firma) {
           if (d.firmado_el) {
             chip = '<span class="chip chip-ok chip-pill">' + svg("check", 16, 2.4) + esc(TXT.stFirmado) + '</span>';
@@ -573,12 +582,15 @@
         var contratoN = Number(p.dinero.contrato) || 0;
         var cobradoN = Number(p.dinero.cobrado) || 0;
         var pctPag = contratoN > 0 ? Math.max(0, Math.min(100, Math.round(cobradoN / contratoN * 100))) : 0;
+        // O-F8 (portal v40): el cliente ya eligió (con sus extras) y aún no firma: el total es el del SERVIDOR, no la suma de casillas
+        var elec = p.dinero.eleccion_sin_firmar && Number(p.dinero.eleccion_sin_firmar.total) > 0 ? p.dinero.eleccion_sin_firmar : null;
+        var notaElec = elec ? '<div class="cl-nota cl-nota-eleccion" style="margin:6px 0 10px">' + esc(F(TXT.eleccionCambia, { x: usd(elec.total) })) + '</div>' : '';
         pagado = '<section class="card card-white cl-pagado">' +
           '<h2 class="label-cu cl-card-tit">' + esc(TXT.pagadoT) + '</h2>' +
           '<div class="cl-cifra">' + esc(usd(cobradoN)) + '</div>' +
           (contratoN > 0 ? '<div class="cl-nota">' + esc(F(TXT.deContrato, { x: usd(contratoN) })) + '</div>' +
             '<div class="bar ok" role="img" aria-label="' + pctPag + '%"><i style="width:' + pctPag + '%"></i></div>' : '') +
-          '</section>';
+          notaElec + '</section>';
 
         // La tabla de pagos de siempre, restilizada y plegada
         var hitos = p.dinero.hitos || [];
@@ -614,12 +626,14 @@
         }).join("");
         var cuentas = [[TXT.contratoT, p.dinero.contrato], [TXT.facturadoT, p.dinero.facturado],
           [TXT.porFacturarT, p.dinero.por_facturar], [TXT.saldoT, p.dinero.falta]]
+          // O-F8 (portal v40): sin valor de contrato en la ficha, el portal no manda ni contrato ni «por facturar» ni saldo
+          .filter(function (c) { return c[1] !== null && c[1] !== undefined; })
           .map(function (c) { return '<div class="cl-cuenta"><span>' + esc(c[0]) + '</span><b class="mono">' + esc(usd(c[1])) + '</b></div>'; }).join("");
         if (filasH || filasF) {
           pagos = '<section class="card card-white cl-pagos" style="order:10">' +
             '<details class="cl-pliegue"><summary><h2 class="label-cu cl-card-tit">' + esc(TXT.pagosT) + '</h2>' +
               '<span class="cl-pliegue-der">' + esc(hitos.length === 1 ? TXT.hito1 : F(TXT.hitosN, { n: hitos.length })) + svg("bajar", 22) + '</span></summary>' +
-              '<div class="cl-cuentas">' + cuentas + '</div>' + filasH +
+              '<div class="cl-cuentas">' + cuentas + '</div>' + notaElec + filasH +
               (filasF ? '<details class="cl-pliegue cl-facturas"><summary><span class="cl-sub-tit">' + esc(TXT.facturasT) + '</span>' +
                 '<span class="cl-pliegue-der">' + facs.length + svg("bajar", 22) + '</span></summary>' + filasF + '</details>' : '') +
             '</details></section>';

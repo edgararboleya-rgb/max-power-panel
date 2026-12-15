@@ -178,7 +178,8 @@
   // Solo enlaces reales: nada de esquemas raros (javascript:, data:) en los href
   const urlSegura = u => (/^https?:\/\//i.test(String(u || "").trim()) ? String(u).trim() : "");
   // Idioma de la interfaz: las fechas se pintan en el idioma elegido
-  const EN_APP = localStorage.getItem("mxp_idioma") === "en";
+  // (O-F21) con el guardar datos bloqueado en el navegador, leerlo lanza un error y la app entera no arrancaba: sale en español
+  const EN_APP = (() => { try { return localStorage.getItem("mxp_idioma") === "en"; } catch { return false; } })();
   const LOCALE = EN_APP ? "en-US" : "es-US";
   const proyectos = () => (state ? state.proyectos : []);
   // La usan el botón de cobrar del hito y el ✓ cobrada: desde el 13-sep se llamaba sin existir
@@ -11750,6 +11751,12 @@ function esFalloDeRed(err) {
     const c = calc || calcularEstimado(est);
     return { bid: c.bid, horas: c.horas, material: c.totalMaterial, recalculado: true };
   }
+  /* (O-F14, 9-dic) ¿Le falta la foto? Todo estimado que ya no es borrador (congelado, convertido o lo que
+     venga) tiene que tener su número guardado; si no, se recalcula con el catálogo de hoy y se mueve solo.
+     Un borrador no: ese todavía se está armando, y su botón es «Congelar». */
+  function faltaFoto(est) {
+    return !!est && est.estado !== "borrador" && !(Number(est.bid_final) > 0);
+  }
   /* Lo que se guarda al cerrar. Se llama al marcar el resultado y al
      convertir: son los dos momentos en que el número deja de moverse. */
   function fotoParaGuardar(est) {
@@ -13724,8 +13731,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
 
   // Escenarios A/B/C: tarifas, cuadrilla, beneficios y profit se editan
   // aquí y valen para TODOS los estimados nuevos (cuando entra un cuarto
-  // trabajador, por ejemplo). El overhead se toca desde el aviso de overhead
-  // real, no aquí.
+  // trabajador, por ejemplo). (O-F14, 9-dic) El overhead por hora tiene AQUÍ su
+  // casilla; el aviso del overhead del estimado ya no lo cambia con un botón.
+  // OJO: mientras O-F5 siga abierto, «Guardar» aquí baja los beneficios solos
+  // (el desglose está vacío); por eso el aviso NO manda a Edgar a esta tarjeta.
   function escenariosHTML() {
     const escs = estData.escenarios || [];
     const pct = v => Math.round((Number(v) || 0) * 1000) / 10;
@@ -13736,6 +13745,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         ${escs.map(e => {
           const mep = e.id === ESC_MEP;
           const cu = cuadrillaDe({}, e);
+          // (O-F5) lo que suman los renglones del desglose y lo que usa el escenario, con dos decimales
+          const bSuma = benefSuma(benefDetalle(e)), bEsc = Math.round((Number(e.benefits) || 0) * 10000) / 100;
           return `
           <div class="esc-card" data-esc="${esc(e.id)}">
             <div class="esc-titulo">${mep ? `<span class="recibo-chip devolucion">MXP MEP</span> ` : ""}${esc(e.id)} — <input class="esc-nombre" type="text" value="${esc(e.nombre || "")}" placeholder="Nombre"></div>
@@ -13764,6 +13775,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
             <details class="esc-benef">
               <summary class="chk-avance" style="cursor:pointer">¿De qué se compone ese ${pct(e.benefits)} % de beneficios?</summary>
               <p class="rent-nota" style="margin:.3rem 0">Lo que te cuesta un empleado por encima de su salario. El total de arriba sale de sumar esto, así que se puede auditar: o cubre, o te lo estás comiendo en cada hora.</p>
+              ${Math.abs(bSuma - bEsc) >= 0.005 ? `<p class="rent-nota esc-benef-aviso" style="margin:.3rem 0"><b>Este desglose todavía no cuadra con el escenario:</b> los renglones suman ${bSuma} % y el escenario usa ${bEsc} %. Mientras no cambies un renglón, Guardar deja el ${bEsc} %.</p>` : ""}
               ${benefDetalle(e).map(b => `
               <div class="rap-rol">
                 <span class="rap-desc" style="flex:1">${esc(b.n)}${b.fijo ? " <b>· ley</b>" : ""}</span>
@@ -13783,6 +13795,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   function engancharEscenarios() {
     document.querySelectorAll(".esc-card").forEach(card => {
       const id = card.dataset.esc;
+      // (O-F5) ¿Alguien cambió un renglón del desglose de beneficios? Se compara lo escrito con lo que se pintó
+      // (defaultValue): escribir un número y devolverlo al de antes no cuenta como tocar.
+      const benefRenglones = () => [...card.querySelectorAll(".esc-benef-pct")];
+      const benefTocado = () => benefRenglones().some(i => (Number(i.value) || 0) !== (Number(i.defaultValue) || 0));
       const leer = () => {
         const nombres = [...card.querySelectorAll(".esc-rol-nombre")];
         const mezcla = nombres.map((n, i) => ({
@@ -13799,14 +13815,14 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
           foreman: mezcla[0] ? mezcla[0].tarifa : 0, pct_foreman: mezcla[0] ? mezcla[0].pct : 0,
           journeyman: mezcla[1] ? mezcla[1].tarifa : 0, pct_journeyman: mezcla[1] ? mezcla[1].pct : 0,
           helper: mezcla[2] ? mezcla[2].tarifa : 0, pct_helper: mezcla[2] ? mezcla[2].pct : 0,
-          // El total de beneficios SALE del desglose: no es un número suelto
-          benefits: (() => {
-            const det = [...card.querySelectorAll(".esc-benef-pct")];
-            if (!det.length) return (Number(card.querySelector(".esc-benefits").value) || 0) / 100;
-            return det.reduce((t, i) => t + (Number(i.value) || 0), 0) / 100;
-          })(),
-          benefits_detalle: [...card.querySelectorAll(".esc-benef-pct")]
-            .map(i => ({ k: i.dataset.k, pct: Number(i.value) || 0 })),
+          // El total de beneficios SALE del desglose: no es un número suelto.
+          // (O-F5) Pero SOLO si alguien cambió un renglón del desglose: si nadie lo tocó, ni «benefits» ni
+          // «benefits_detalle» van en lo que se guarda y la base se queda con lo que tenía. Antes, guardar el B solo para
+          // cambiar el profit bajaba los beneficios del 25 % al 16.22 % (la suma de los renglones de fábrica).
+          ...(benefTocado() ? {
+            benefits: benefRenglones().reduce((t, i) => t + (Number(i.value) || 0), 0) / 100,
+            benefits_detalle: benefRenglones().map(i => ({ k: i.dataset.k, pct: Number(i.value) || 0 })),
+          } : {}),
           profit: (Number(card.querySelector(".esc-profit").value) || 0) / 100,
           // El overhead por hora y el sales tax también son del escenario: es lo
           // que permite que MXP MEP tenga los suyos (Orange 6.5 %, no 7.5 %).
@@ -13821,6 +13837,16 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         const datos = leer();
         const suma = sumaPctProd(datos.mezcla);
         if (Math.abs(suma - 100) >= 0.6) { avisar(`Los % de los roles productivos suman ${suma}% — tienen que dar 100% (la supervisión va aparte)`, true); return; }
+        // (O-F5) Si el desglose pintado no cuadraba con el escenario (estaba sin llenar) y ahora se cambió un renglón, el
+        // total salta más de lo que la persona escribió: se le dice de cuánto a cuánto y se pregunta antes de guardar.
+        if (datos.benefits !== undefined) {
+          const escAntes = (estData.escenarios || []).find(x => x.id === id) || {};
+          const r2b = v => Math.round(v * 100) / 100;
+          const antes = r2b((Number(escAntes.benefits) || 0) * 100), ahora = r2b(datos.benefits * 100);
+          const pintado = benefSuma(benefRenglones().map(i => ({ pct: i.defaultValue })));
+          if (Math.abs(pintado - antes) >= 0.005 && Math.abs(ahora - antes) >= 0.005 &&
+              !await confirmar(`Los beneficios del escenario ${id} cambian del ${antes} % al ${ahora} % (lo que suma el desglose). ¿Guardar así?`)) return;
+        }
         try {
           await DB.cambiarEscenario(id, datos);
           await recargarEstimador();
@@ -14820,8 +14846,14 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
              </label>
              <button type="button" class="accion secundaria" id="btn-oh-horas">Guardar y recalcular</button>
            </div>
-           ${oReal.fiable ? `<button type="button" class="accion secundaria" id="btn-overhead-real"
-              style="margin-top:.5rem">Poner ${fmt(oReal.valor)} en los tres escenarios</button>` : ""}
+           ${/* (O-F14, 9-dic) AQUÍ HABÍA UN BOTÓN «Poner $X en los tres escenarios». Se quitó: el número sale de
+                 dividir la lista de gastos generales entre las horas, y con la lista incompleta proponía 32.51 cuando
+                 el overhead decidido por Edgar es 48 (28-oct). Un toque le cambiaba el precio a todas las ofertas
+                 nuevas. La cuenta se sigue enseñando, como referencia. La nota NO manda a «Escenarios»: guardar un escenario
+                 ahí baja los beneficios solos mientras O-F5 siga abierto. Cuando O-F5 se arregle, se puede volver a decir. */ ""}
+           <br><span class="chk-avance">Esta cuenta es solo una referencia: si a la lista de gastos generales le falta algo, sale de menos.
+             El overhead que manda es el de los escenarios, y la app no lo cambia sola. Si un día decides otro número,
+             pídeselo a Claude.</span>
          </div>
        </div>`;
 
@@ -14869,6 +14901,22 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
             (${d > 0 ? "+" : "−"}${fmt(Math.abs(rr(d)))}).<br>
             <span class="chk-avance">El que ofertaste es el congelado: eso es lo que usa el historial y la propuesta guardada. Si vas a comparar número a número, compara contra el congelado.</span>
           </div>`;
+        })()}
+        ${(() => {
+          /* (O-F14, 9-dic) CERRADO, PERO SIN NÚMERO GUARDADO. «Congelar este número» solo salía en los convertidos
+             sin foto (abajo, en su tarjeta). Un estimado en «congelado» de antes del 21-sep —cuando congelar
+             solo cerraba los renglones y no guardaba el número— se quedaba sin botón: ni «Congelar» (ya no es
+             borrador) ni «Congelar este número». Y su precio se movía con el catálogo y con los escenarios
+             (Cocina Rachel y Christine Kitchen, vistos el 9-dic). Ahora sale en TODO estimado cerrado sin foto.
+             El botón es el mismo (btn-est-foto) y guarda el número de HOY: por eso se dice cuál es antes. */
+          if (!faltaFoto(est) || est.estado === "convertido") return "";
+          return `<div class="aviso-texto" style="padding:.2rem 0">
+            <strong>${ico("alerta")} Este número no está congelado.</strong> El estimado está cerrado a cambios, pero se cerró antes de que la app guardara el número, así que
+            hoy se vuelve a calcular con los precios vivos: si mañana cambia un precio o unas horas del catálogo, o un escenario,
+            este número cambia solo.<br>
+            <span class="chk-avance">Con los precios de hoy sale ${fmt(r2(c.bid))} · ${Math.round(c.horas)} h · ${fmt(r2(c.totalMaterial))} de material. Si no es el número que ofertaste, no lo congeles todavía.</span>
+          </div>
+          <div class="alc-botones"><button class="accion" id="btn-est-foto">Congelar este número</button></div>`;
         })()}
         <div class="est-ajustes">
           <label class="mat-filtro-label">Escenario
@@ -15039,7 +15087,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
            precios de hoy — y el dia que se corrige un precio del catalogo,
            el numero de un trabajo YA VENDIDO cambia solo. Aqui se puede
            congelar el numero de hoy, que es con el que se vendio. */
-        const sinFoto = !(Number(est.bid_final) > 0);
+        const sinFoto = faltaFoto(est);
         return `<div class="cal-panel-card est-listo">
           <div class="cal-form-titulo">✓ Este estimado ya está ${est.proyecto_id ? "incluido en su proyecto" : "convertido en proyecto"}</div>
           ${sinFoto ? `<div class="aviso-texto" style="padding:.2rem 0">
@@ -15062,7 +15110,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     if (btnFoto) btnFoto.addEventListener("click", async () => {
       const f = fotoParaGuardar(est);
       if (!await confirmar(`Se guarda ${fmt(f.bid_final)} como el número de este trabajo.\n\n` +
-                   `A partir de ahí no vuelve a moverse aunque cambien los precios del catálogo, y el historial lo usa tal cual.\n\n¿Lo congelo?`)) return;
+                   `A partir de ahí no vuelve a moverse aunque cambien los precios del catálogo, y el historial lo usa tal cual.\n\n` +
+                   `Es el número de HOY. Si no es el que ofertaste, cancela.\n\n¿Lo congelo?`)) return;
       try {
         await DB.cambiarEstimado(est.id, f);
         await recargarEstimador();
@@ -15210,24 +15259,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       } catch (err) { avisar("No se pudo guardar: " + err.message, true); }
     });
 
-    // --- overhead: llevar el número calculado a los tres escenarios ---
-    // Se avisa ANTES con lo que le pasaría a este mismo estimado, porque
-    // cambiar el overhead mueve el precio de todas las ofertas de golpe.
-    const btnOver = $("btn-overhead-real");
-    if (btnOver) btnOver.addEventListener("click", async () => {
-      const antes = c.bid;
-      const despues = calcularEstimado({ ...est, overhead_hh: oReal.valor }).bid;
-      const ok = await confirmar(
-        `Esto cambia el overhead de ${fmt(ohEsc)} a ${fmt(oReal.valor)} por hora en los tres escenarios.\n\n` +
-        `Este estimado pasaría de ${fmt(Math.round(antes * 100) / 100)} a ${fmt(Math.round(despues * 100) / 100)}.\n\n` +
-        `Afecta a todas las ofertas nuevas. ¿Seguro?`);
-      if (!ok) return;
-      try {
-        await DB.actualizarOverhead(oReal.valor);
-        await recargarEstimador();
-        avisar(`Overhead puesto en ${fmt(oReal.valor)} por hora en los tres escenarios ✓`);
-      } catch (err) { avisar("No se pudo: " + err.message, true); }
-    });
+    // (O-F14, 9-dic) Aquí vivía el botón que llevaba el overhead calculado a los tres escenarios. Se quitó
+    // (ver el aviso del overhead, arriba): ningún botón del estimado cambia el overhead de los escenarios.
 
     // --- takeoff ---
     const btnAna = $("btn-takeoff-analizar");
@@ -20268,6 +20301,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       bench(estimados, o) { return benchmarks(estimados, o); },
       foto(est) { return fotoDe(est); },
       guardar(est) { return fotoParaGuardar(est); },
+      faltaFoto(est) { return faltaFoto(est); },   // (O-F14) cerrado y sin número guardado
       tramo(sqft) { const t = tramoDe(sqft); return t ? t.id : null; },
       rango(est, estimados) { return fueraDeRango(est, estimados); },
       tarjeta() { return tarjetaHistorial(); },
@@ -20832,7 +20866,11 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       try { alcPlantilla = await DB.plantillaSOW(); }
       catch (e) { if (!alcPlantilla) throw e; }
       // 14-oct (corrección, hallazgo 11): la plantilla nueva no estaba en el almacén y salió con la de antes: se dice
-      if (DB.plantillaAnterior && DB.plantillaAnterior()) avisar("Uso la plantilla anterior del contrato: la nueva todavía no está subida.", true);
+      // 9-dic (O-F7): y además se mira la plantilla misma (Alcance.avisoPlantillaVieja): si es de las viejas (el aviso de la ley 713.015
+      // sin su propia hoja), el aviso dice por qué importa y se queda escrito con el contrato («Lo llené yo»), no solo en el cartel
+      const avisoVieja = (Alcance.avisoPlantillaVieja && Alcance.avisoPlantillaVieja(alcPlantilla)) || "";
+      if (avisoVieja) avisar("Ojo: uso la plantilla vieja del contrato (la nueva no está subida). No lo mandes a un cliente sin avisar a Claude.", true);
+      else if (DB.plantillaAnterior && DB.plantillaAnterior()) avisar("Uso la plantilla anterior del contrato: la nueva todavía no está subida.", true);
       // (revisión) mientras bajaba la plantilla, Edgar pudo cambiar de obra: el papel de esta obra no se toca con la otra
       if (alcActivo !== A) return;
       if (!Alcance.marcasEmparejadas(alcPlantilla)) throw new Error("La plantilla de la app tiene una marca coja");

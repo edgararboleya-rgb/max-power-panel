@@ -1639,9 +1639,30 @@
   // 13-oct (pliego «Hablar con la IA»): un solo pago. Paga por adelantado si el disparador habla de firmar, de aceptar o
   // de un depósito; habla de terminar si dice completion / terminar / final / due on receipt. Con un solo pago, solo el
   // que paga por adelantado es depósito (y lleva la 9.x del depósito); el que paga al terminar, no.
-  const RX_PAGO_ADELANTADO = /\b(?:upon|on|at)\s+(?:the\s+)?(?:signing|signature|acceptance|execution|contract\s+signing)\b|\bal\s+(?:firmar|aceptar)\b|\b(?:a\s+la|con\s+la)\s+firma\b|\bpor\s+adelantado\b|\bin\s+advance\b|\bup-?front\b|\bprepa(?:y|id|gado)\b|\bdeposit\b|\bdeposito\b|\bantes\s+de\s+empezar\b|\bbefore\s+(?:the\s+)?work\s+(?:starts|begins)\b/;
-  const RX_PAGO_AL_TERMINAR = /completion|complet|terminar|termine|terminado|final|due on receipt|al acabar|fin de (?:la )?obra/;
-  const pagoAdelantado = d => { const n = norma(d || ""); return !!n && RX_PAGO_ADELANTADO.test(n) && !RX_PAGO_AL_TERMINAR.test(n); };
+  // 9-dic (O-F25): la regla se equivocaba con «Pago completo al firmar», «Complete payment due at signing», «at time of signing» y
+  // «upon contract execution»: «complet» y «final» los tomaba por «al terminar», y «at time of signing» / «upon contract execution» no
+  // los conocía. Ahora (1) conoce «at (the) time of signing», «upon contract / agreement / proposal signing, execution, acceptance»,
+  // «when the contract is signed», «al momento de firmar», «cuando firme»; y (2) antes de mirar si habla de terminar se quitan las
+  // palabras que llevan «complet», «total» o «final» y NO hablan de acabar la obra (RX_PAGO_ENTERO): el pago ENTERO («pago completo»,
+  // «complete payment», «completo al firmar») y el PAPEL final («final proposal», «contrato final»). Lo demás sigue igual: si la frase
+  // habla de firmar Y de terminar («upon signing, balance at completion»), no es por adelantado. El portal lleva una COPIA de estas
+  // líneas (trozo PURO de etapa6/portal-cliente-v*.txt): se cambian las dos a la vez (pruebas/portal-firma.mjs las compara).
+  const RX_PAGO_ADELANTADO = /\b(?:upon|on|at)\s+(?:the\s+)?(?:time\s+of\s+)?(?:(?:contract|agreement|proposal)\s+)?(?:signing|signature|acceptance|execution)\b|\b(?:when|once)\s+(?:(?:the|this)\s+)?(?:contract|agreement|proposal)\s+is\s+signed\b|\bal\s+(?:momento\s+de\s+)?(?:firmar|aceptar)\b|\b(?:a\s+la|con\s+la|al\s+momento\s+de\s+la)\s+firma\b|\bcuando\s+(?:se\s+)?firme\b|\bpor\s+adelantado\b|\bin\s+advance\b|\bup-?front\b|\bprepa(?:y|id|gado)\b|\bdeposit\b|\bdeposito\b|\bantes\s+de\s+empezar\b|\bbefore\s+(?:the\s+)?work\s+(?:starts|begins)\b/;
+  // 12-dic (Edgar): «Complete payment upon acceptance of the work» es AL TERMINAR (aceptar el trabajo terminado, no el contrato).
+  // Con O-F25 caía «al firmar» (se quita «complete payment» y quedaba «upon acceptance»). Desde el 12-dic (tres vueltas, revisadas por
+  // cuatro miradas con 239 frases) es al terminar SOLO lo limpio: «acceptance of [the / all the / said / the owner's] [hasta 2 palabras de
+  // la lista: electrical, finished, panel, service, lighting…] work / job / project / installation / upgrade / repairs / service / system»
+  // («of the electrical work», «of all the work», «of the new service by FPL»), «acceptance by the inspector / building department»,
+  // «work (is / being) accepted» y, en español, «aceptación de los trabajos», «al aceptar el trabajo / la obra / las instalaciones»,
+  // «trabajos aceptados». NO cuenta (se queda como el 9-dic, al firmar) si DETRÁS se nombra un papel o un precio (proposal, quote,
+  // estimate, order, ticket, option, design, scope, SOW, schedule, date, cost, «as quoted», «per this proposal», «described / outlined»,
+  // propuesta, presupuesto, cotizado, alcance…), si dice before / prior to / antes de / to secure / schedul, o si nombra un depósito
+  // (deposit, anticipo, in advance, upfront, retainer) ANTES de la aceptación y sin «no / sin / without» delante («Deposit upon acceptance
+  // of the work» = al firmar; «…acceptance of the work, no deposit required» = al terminar). «Upon acceptance» solo y «acceptance by the
+  // owner / client» siguen al firmar, como el 9-dic. Las pruebas: pruebas/portal-firma.mjs y pruebas/contrato-plantilla.mjs.
+  const RX_PAGO_AL_TERMINAR = /completion|complet|terminar|termine|terminado|final|due on receipt|al acabar|fin de (?:la )?obra|^(?!.*(?<!\b(?:no|sin|without|zero|cero|ningun|any|nada)\s)\b(?:deposit|deposito|anticipo|adelanto|retainer|down payment|in advance|por adelantado|up-?front|prepa(?:y|id|gado))\b.*\b(?:acceptance|accepted|acept)|.*\b(?:before|prior to|antes de|to secure|schedul|mobiliz|after payment))(?:.*?)(?:\bacceptance of (?:the |all (?:of )?(?:the )?|said |such |that )?(?:(?:owner|contractor|client|customer)'s )?(?:(?:finished|completed|electrical|electric|installed|entire|whole|new|lighting|wiring|panel|service|generator|solar|remodel|renovation|kitchen|bathroom|pool|ev charger|landscape|exterior|interior|contracted|fans?)(?:[/&](?:finished|completed|electrical|electric|installed|entire|whole|new|lighting|wiring|panel|service|generator|solar|remodel|renovation|kitchen|bathroom|pool|ev charger|landscape|exterior|interior|contracted|fans?))? ){0,2}(?:work|works|job|project|installation|installations|upgrade|repairs?|workmanship|services?|systems?)\b(?!(?:'s)?[ /&-](?:work|works|job|project|installation|upgrade|repairs?|services?|systems?|change|changeout|replacement|relocation|swap)\b)(?!.*\b(?:orders?|tickets?|dates?|schedul\w*|start|calls?|proposals?|agreements?|contracts?|estimates?|estimated|quotes?|quoted|quotations?|bids?|offers?|scope|terms|authorizations?|options?|alternates?|designs?|layouts?|plans?|prices?|pricing|costs?|budgets?|proposed|described|outlined|listed|detailed|specified|herein|hereunder|selection|package|sow|propuest\w*|presupuest\w*|cotiza\w*|contratos?|ofert\w*|alcance|descrit\w*|indicad\w*|detallad\w*|especificad\w*|ofrecid\w*|segun)\b)(?! (?:as|per|in this|above|below|stated|set forth|included|shown|identified)\b)|\bacceptance by (?:the )?(?:inspector|building (?:department|official|inspector)|ahj|county inspector|city inspector)\b|\b(?:the )?(?:(?:finished|completed|electrical|electric|installed|entire|whole|new|lighting|wiring|panel|service|generator|solar|remodel|renovation|kitchen|bathroom|pool|ev charger|landscape|exterior|interior|contracted|fans?)(?:[/&](?:finished|completed|electrical|electric|installed|entire|whole|new|lighting|wiring|panel|service|generator|solar|remodel|renovation|kitchen|bathroom|pool|ev charger|landscape|exterior|interior|contracted|fans?))? ){0,2}(?:work|works|job|project|installation|installations|upgrade|repairs?|workmanship|services?|systems?) (?:is |are |has been |have been |being )?accepted\b|\baceptacion (?:del|de la|de los|de las) (?:trabajos?|obras?|instalacion(?:es)?)\b(?!.*\b(?:orders?|tickets?|dates?|schedul\w*|start|calls?|proposals?|agreements?|contracts?|estimates?|estimated|quotes?|quoted|quotations?|bids?|offers?|scope|terms|authorizations?|options?|alternates?|designs?|layouts?|plans?|prices?|pricing|costs?|budgets?|proposed|described|outlined|listed|detailed|specified|herein|hereunder|selection|package|sow|propuest\w*|presupuest\w*|cotiza\w*|contratos?|ofert\w*|alcance|descrit\w*|indicad\w*|detallad\w*|especificad\w*|ofrecid\w*|segun)\b)(?! (?:como se|de (?:la|esta|nuestra)|del (?:contrato|presupuesto|estimado))\b)|\bacept(?:ar|e|a|en|o|amos) (?:el|los|la|las) (?:trabajos?|obras?|instalacion(?:es)?)\b(?!.*\b(?:orders?|tickets?|dates?|schedul\w*|start|calls?|proposals?|agreements?|contracts?|estimates?|estimated|quotes?|quoted|quotations?|bids?|offers?|scope|terms|authorizations?|options?|alternates?|designs?|layouts?|plans?|prices?|pricing|costs?|budgets?|proposed|described|outlined|listed|detailed|specified|herein|hereunder|selection|package|sow|propuest\w*|presupuest\w*|cotiza\w*|contratos?|ofert\w*|alcance|descrit\w*|indicad\w*|detallad\w*|especificad\w*|ofrecid\w*|segun)\b)(?! (?:como se|de (?:la|esta|nuestra)|del (?:contrato|presupuesto|estimado))\b)|\b(?:trabajos?|obras?|instalacion(?:es)?) (?:sea |sean |este |esten |haya sido |hayan sido )?aceptad[oa]s?\b)/;
+  const RX_PAGO_ENTERO = /\bpagos?\s+(?:unico\s+)?(?:complet[oa]|total|integro|entero)\b|\b(?:complete|total|entire)\s+(?:payment|amount|price|balance|sum|contract\s+price)\b|\bcomplet[oa]\s+(?=al\s+(?:momento\s+de\s+)?(?:firmar|aceptar)\b|(?:a|con)\s+la\s+firma\b|por\s+adelantado\b)|\bfinal\s+(?:proposal|agreement|contract|document|version|scope\s+of\s+work|quote|estimate)\b|\b(?:propuesta|contrato|acuerdo|documento|version|cotizacion|estimado)\s+final\b/g;
+  const pagoAdelantado = d => { const n = norma(d || ""); return !!n && RX_PAGO_ADELANTADO.test(n) && !RX_PAGO_AL_TERMINAR.test(n.replace(RX_PAGO_ENTERO, " ")); };
   // El texto del pago único que paga al firmar (va al papel en inglés; el que paga al terminar usa DISPARADORES[1])
   const PAGO_UNICO_AL_FIRMAR = "Payment in full upon signing";
 
@@ -1749,7 +1770,7 @@
     }
     {
       const n = norma(String(valor || "").replace(/["'«»“”‘’]/g, "")).trim();
-      const unico = n.match(/^(?:(?:un|1)\s+)?(?:pago\s+unico|unico\s+pago|solo\s+pago|solo\s+un\s+pago|pago\s+completo|pago\s+total|single\s+payment|one\s+(?:single\s+)?payment|one-time\s+payment|payment\s+in\s+full|full\s+payment|pay\s+in\s+full)\b(.*)$/);
+      const unico = n.match(/^(?:(?:un|1)\s+)?(?:pago\s+unico|unico\s+pago|solo\s+pago|solo\s+un\s+pago|pago\s+completo|pago\s+total|pago\s+integro|pago\s+entero|single\s+payment|one\s+(?:single\s+)?payment|one-time\s+payment|payment\s+in\s+full|full\s+payment|complete\s+payment|pay\s+in\s+full|paid\s+in\s+full)\b(.*)$/);
       if (unico && !/\d/.test(unico[1])) {
         P.pcts.push(100); P.disparadores.push(pagoAdelantado(unico[1]) ? PAGO_UNICO_AL_FIRMAR : null); P.corto = true; P.unico = true;
         return P;
@@ -3790,6 +3811,55 @@
   // 2.99 % de la tarjeta (la de Blue Heron, 24-nov)
   const FRASE_RECARGO_TARJETA = "ACH / check preferred; credit card payments are subject to a 2.99% processing surcharge.";
   const FRASE_SIN_RECARGO_TARJETA = "ACH / check preferred.";
+  // 9-dic (O-F7, Edgar dijo sí el 2-dic): QUÉ plantilla es esta, mirando lo que trae y no el nombre del archivo (la v3.17 todavía se
+  // llama «v3.16» en su cabecera):
+  //   · aviso_aparte: el aviso de la ley 713.015 (página L) va en su propia hoja y la aceptación empieza hoja nueva (v3.18);
+  //   · firma_sin_licencia: la firma de Max Power no repite el número de licencia (v3.19).
+  // «vieja» = le falta alguna de las dos. La app pide la v3.19 (js/db.js); si por lo que sea arma con otra, armarTodo lo avisa.
+  function plantillaInfo(plantilla) {
+    const t = String(plantilla == null ? "" : plantilla);
+    const mV = t.slice(0, 4000).match(/Template Oficial de Documentos \(v(\d+(?:\.\d+)?)/);
+    const tiene_aviso_ley = /713\.015/.test(t) && /class="legal-page/.test(t);
+    const aviso_aparte = /\.legal-page\s*\+\s*\.legal-page\.acepta\s*\{[^}]*break-before\s*:\s*(?:always|page)/.test(t);
+    const firma_sin_licencia = !/class="sig-line">[^<]*Edgar Arboleya[^<]*EC13016045/.test(t);
+    return { version: mV ? mV[1] : null, tiene_aviso_ley, aviso_aparte, firma_sin_licencia,
+             vieja: !t.trim() ? false : (!aviso_aparte || !firma_sin_licencia) };
+  }
+  const AVISO_PLANTILLA_VIEJA = "Ojo: este contrato salió con la plantilla vieja";
+  function avisoPlantillaVieja(plantilla) {
+    const I = plantillaInfo(plantilla);
+    if (!I.vieja) return "";
+    const que = [];
+    if (!I.aviso_aparte) que.push("el aviso de la ley 713.015 comparte hoja con la aceptación (la ley lo pide en su propia página)");
+    if (!I.firma_sin_licencia) que.push("la firma de Max Power repite el número de licencia");
+    return `${AVISO_PLANTILLA_VIEJA}${I.version ? " (dice v" + I.version + ")" : ""}: ${que.join(" y ")}. No lo mandes a un cliente así: avísale a Claude para que suba la plantilla nueva (v3.19) y vuelve a armar.`;
+  }
+
+  // 9-dic (O-F7; P225, Villanti REV 2): el párrafo «Optional Add-Ons» de la §5, tal como lo traen las plantillas hasta la v3.19 (letra
+  // por letra), y cómo queda:
+  //   · la tabla va DEBAJO del párrafo: «the options above» → «the options below»;
+  //   · con contratista decide y firma el Client (no el Owner): «so the Client can evaluate…»; sin contratista se queda «the Owner»;
+  //   · con UN solo añadido va en singular («This item is not included… Option B below may be authorized…») y sin el párrafo «If more
+  //     than one option is authorized together…», que no aplica (las palabras son las del papel de Villanti REV 2, 29-oct).
+  // Si la plantilla ya no trae esas frases (una plantilla nueva que lo diga con sus marcas), no se toca nada.
+  const ADDONS_FRASE_VARIOS = "These items are <strong>not</strong> included in the lump sum above. They are priced separately so the Owner can evaluate the cost of each before deciding.";
+  const ADDONS_FRASE_ARRIBA = "Any of the options above may be authorized";
+  const RX_ADDONS_JUNTOS = /[ \t]*<p class="small">If more than one option is authorized together, they are installed in the same (?:rough-in|visit|) and no additional mobilization applies\.<\/p>[ \t]*\r?\n?/;
+  function parrafoAddons(h, addons, esGC) {
+    const n = (addons || []).length;
+    if (!n || !h.includes(ADDONS_FRASE_VARIOS)) return h;
+    const quien = esGC ? "Client" : "Owner";
+    const letra = String((addons[0] && addons[0].LETRA) || "").trim();
+    if (n === 1) {
+      h = h.split(ADDONS_FRASE_VARIOS).join(`This item is <strong>not</strong> included in the lump sum above. It is priced separately so the ${quien} can evaluate its cost before deciding.`);
+      h = h.split(ADDONS_FRASE_ARRIBA).join(letra ? `Option ${letra} below may be authorized` : "The option below may be authorized");
+      h = h.replace(RX_ADDONS_JUNTOS, "");
+    } else {
+      h = h.split(ADDONS_FRASE_VARIOS).join(ADDONS_FRASE_VARIOS.replace("so the Owner can", `so the ${quien} can`));
+      h = h.split(ADDONS_FRASE_ARRIBA).join("Any of the options below may be authorized");
+    }
+    return h;
+  }
   function rellenarPlantilla(plantilla, datos) {
     // datos: { bloques, clausulas, huecos, items, no_incluye, addons, hitos }
     let h = plantilla;
@@ -3809,6 +3879,8 @@
     const sinRecargoEnVieja = !!bloquesSi.SIN_RECARGO_TARJETA && !String(plantilla).includes("<!--@si RECARGO_TARJETA-->");
     h = aplicarSi(h, bloquesSi);
     if (sinRecargoEnVieja) h = h.split(FRASE_RECARGO_TARJETA).join(FRASE_SIN_RECARGO_TARJETA);
+    // 9-dic (O-F7): el párrafo de los añadidos («below», singular o plural, Client u Owner)
+    h = parrafoAddons(h, datos.addons, !!bloquesSi.GC);
     // 17-oct (revisión de la v3.14, v314-respaldo-1-phases): con la plantilla vieja la frase de las fases se cambia por la de UNA
     // movilización (antes salía «performed in 1 phases, and one (1) mobilization is included for each: one mobilization»);
     // el cobro de la de más («billed at $350.00 each by written change order») se queda como está
@@ -4139,6 +4211,9 @@
     const avisosArmado = [];
     // un número entero es un artículo (Article 210); con punto es una sección (Section 680.22)
     const articulosNEC = (admin.nec || L.codigo || []).map(a => (/\./.test(a) ? "Section " : "Article ") + a);
+    // 9-dic (O-F7): si el papel se arma con una plantilla vieja (la app no encontró la v3.19 en el almacén, o la receta recibió otra),
+    // se dice lo primero y se queda a la vista con el contrato
+    { const avP = admin.plantilla ? avisoPlantillaVieja(admin.plantilla) : ""; if (avP) avisosArmado.push(avP); }
     if (!articulosNEC.length) avisosArmado.push("La hoja no trae artículos del código: en la sección 4 va una frase general. Si quieres artículos concretos, ponlos en «Código:» de la hoja.");
     if (!((S.proyecto_en && S.proyecto_en.en) || d.proyecto)) avisosArmado.push("La hoja no dice «Proyecto:»: usé el nombre de la obra en la app" + (admin.nombre ? ` («${admin.nombre}»)` : "") + ".");
     const cta = cuentas(L);
@@ -9457,6 +9532,8 @@
                 PLANTILLA_TERMINOS, PLANTILLA_PROGRAMA, RX_LAYOUT_PROPIO, PALABRA_TIPO_TRABAJO, RX_OBRA_EXTERIOR, sinNumeroDeHoja,
                 // 13-oct (pliego «Hablar con la IA»): el pago único sin depósito
                 pagoAdelantado, PAGO_UNICO_AL_FIRMAR,
+                // 9-dic (O-F7 y O-F25): qué plantilla es, el aviso de la vieja, el párrafo de los añadidos y las reglas del pago único
+                plantillaInfo, avisoPlantillaVieja, AVISO_PLANTILLA_VIEJA, parrafoAddons, RX_PAGO_ADELANTADO, RX_PAGO_AL_TERMINAR, RX_PAGO_ENTERO,
                 // 14-oct (pliego §10): el juicio de la IA del armado (la misma limpieza que el cerebro) y sus líneas para la pantalla
                 limpiarJuicio, maloEnJuicio, lineasDelJuicio, JUICIO_VALORES, JUICIO_FUERA,
                 // 14-oct (pliego §10.9): las cláusulas que se adaptan a cada trabajo sin perder su núcleo

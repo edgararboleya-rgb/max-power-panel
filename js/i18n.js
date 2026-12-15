@@ -9,14 +9,16 @@
 (function () {
   "use strict";
 
-  const idioma = localStorage.getItem("mxp_idioma") || "es";
+  // (O-F21) con el guardar datos bloqueado en el navegador, leerlo lanza un error: la app sale en español
+  let idioma = "es";
+  try { idioma = localStorage.getItem("mxp_idioma") || "es"; } catch { /* sin almacén */ }
 
   // Botón del membrete: muestra el idioma AL QUE cambias
   const btn = document.getElementById("btn-idioma");
   if (btn) {
     btn.textContent = idioma === "en" ? "ES" : "EN";
     btn.addEventListener("click", () => {
-      localStorage.setItem("mxp_idioma", idioma === "en" ? "es" : "en");
+      try { localStorage.setItem("mxp_idioma", idioma === "en" ? "es" : "en"); } catch { /* sin almacén: no se puede cambiar */ }
       location.reload();
     });
   }
@@ -2509,6 +2511,7 @@
       "Lo que te cuesta un empleado POR ENCIMA de su salario. El total de arriba sale de sumar esto, así que se puede auditar: o cubre, o te lo estás comiendo en cada hora.":
         "What an employee costs you ON TOP of their wage. The total above is the sum of these, so it can be audited: either it covers it, or you're eating it on every hour.",
       "· ley": "· law",
+      "Este desglose todavía no cuadra con el escenario:": "This breakdown doesn't match the scenario yet:",
       "FICA es ley federal. El workers comp de electricista en Florida (código 5190) está en 2,97 % en 2026; si tu póliza dice otra cosa, pon la tuya. El seguro médico viene en 0: si lo das, es el que más pesa.":
         "FICA is federal law. Workers' comp for electricians in Florida (code 5190) is 2.97% in 2026; if your policy says otherwise, enter yours. Health insurance starts at 0: if you offer it, it's the heaviest one.",
       // Los renglones del desglose de beneficios (BENEF_BASE, línea ~8216: se pintan en esta tarjeta)
@@ -2545,6 +2548,11 @@
       [/^: ([\d.]+) % sobre mano de obra \+ material\. Es el método del Excel de Miami y el que sirve cuando la oficina y los camiones no los pones tú\. NECA sitúa el 14–16 % en operaciones bien llevadas; el Excel usaba 10 %\.$/,
         ": $1% on labor + material. It's the Miami Excel method, and the one that works when the office and the trucks aren't on you. NECA puts well-run operations at 14–16%; the Excel used 10%."],
       [/^¿De qué se compone ese ([\d.,]+) % de beneficios\?$/, "What makes up that $1% of benefits?"],
+      // (O-F5) el desglose sin llenar, y la pregunta antes de guardar un salto de los beneficios
+      [/^los renglones suman ([\d.,]+) % y el escenario usa ([\d.,]+) %\. Mientras no cambies un renglón, Guardar deja el ([\d.,]+) %\.$/,
+        "the lines add up to $1% and the scenario uses $2%. As long as you don't change a line, Save keeps the $3%."],
+      [/^Los beneficios del escenario (.+) cambian del ([\d.,]+) % al ([\d.,]+) % \(lo que suma el desglose\)\. ¿Guardar así\?$/,
+        "Benefits for scenario $1 change from $2% to $3% (the sum of the breakdown). Save it like this?"],
       [/^Guardar ([A-Z]|MEP)$/, "Save $1"],
       [/^Guardar ([A-Z]|MEP)$/, "Save $1"],
       [/^Los % de la cuadrilla suman (-?[\d.]+)% — tienen que dar 100%$/, "The crew % add up to $1% — they have to be 100%"],
@@ -2890,6 +2898,9 @@
       "El labor cuenta; el material no. Dilo en el selector de cada renglón.": "Labor counts; material doesn't. Say why in each line's selector.",
       // Aviso del overhead
       "El overhead por hora": "Overhead per hour",
+      // (O-F14) el botón «Poner $X en los tres escenarios» se quitó: la cuenta es solo una referencia
+      "Esta cuenta es solo una referencia: si a la lista de gastos generales le falta algo, sale de menos. El overhead que manda es el de los escenarios, y la app no lo cambia sola. Si un día decides otro número, pídeselo a Claude.":
+        "This figure is only a reference: if the overhead expense list is missing something, it comes out low. The overhead that counts is the one in the scenarios, and the app doesn't change it on its own. If you ever decide on another number, ask Claude to set it.",
       "Tus gastos generales son": "Your overhead expenses are",
       ". Repartidos entre las": ". Spread across the",
       "que pusiste, salen": "you entered, that comes to",
@@ -2998,7 +3009,6 @@
       [/^Solo hay (\d+) (mes cerrado|meses cerrados) con horas apuntadas\. Mientras el equipo no reporte todo, escribe tú abajo las horas facturables que de verdad hacen al mes entre todos\.$/, s => {
         const n = s.match(/\d+/)[0];
         return `There ${n === "1" ? "is only 1 closed month" : `are only ${n} closed months`} with logged hours. Until the team reports everything, enter below the billable hours everyone actually does in a month.`; }],
-      [/^Poner (\$[\d,.]+|\$•••) en los tres escenarios$/, "Put $1 in all three scenarios"],
       // Cabecera: «Cliente · vía Empresa (contrato con ellos) · 1200 sqft»
       [/^(.*)· vía (.+) \((contrato con ellos|referido)\)((?: · [\d.,]+ sqft)?)$/, s => {
         const m = s.match(/^(.*)· vía (.+) \((contrato con ellos|referido)\)((?: · [\d.,]+ sqft)?)$/);
@@ -3038,11 +3048,16 @@
       "Se convirtió antes de que se guardara la foto, así que hoy se vuelve a calcular con los precios vivos: si mañana cambia un precio o unas horas del catálogo, el número de este trabajo — que ya vendiste — cambia solo, y el historial compara peras con manzanas.":
         "It was converted before the snapshot was saved, so today it's recalculated with live prices: if a catalog price or hours change tomorrow, this job's number — which you already sold — changes by itself, and the history compares apples to oranges.",
       "Congelar este número": "Freeze this number",
+      // (O-F14) el cerrado sin número guardado
+      "El estimado está cerrado a cambios, pero se cerró antes de que la app guardara el número, así que hoy se vuelve a calcular con los precios vivos: si mañana cambia un precio o unas horas del catálogo, o un escenario, este número cambia solo.":
+        "The estimate is closed to changes, but it was closed before the app saved the number, so today it's recalculated with live prices: if a catalog price or hours, or a scenario, change tomorrow, this number changes on its own.",
       "Terminado — ir al inicio": "Done — go to the home screen",
       "Ver el proyecto": "View the project",
       "A partir de ahí no vuelve a moverse aunque cambien los precios del catálogo, y el historial lo usa tal cual.":
         "From then on it won't move even if catalog prices change, and the history uses it as is.",
       "¿Lo congelo?": "Freeze it?",
+      // (O-F14) la ventana de confirmar repite el aviso
+      "Es el número de HOY. Si no es el que ofertaste, cancela.": "This is TODAY's number. If it isn't the one you quoted, cancel.",
       "Escribe el % (0 = quitarlo · vacío = volver al valor del escenario)": "Type the % (0 = remove it · empty = back to the scenario value)",
       "Escribe el monto en $ (0 = quitarlo · vacío = volver al valor del escenario)": "Type the amount in $ (0 = remove it · empty = back to the scenario value)",
       "Valor no válido": "Invalid value",
@@ -3063,14 +3078,13 @@
     });
     REGLAS.push(
       [/^Congélalo con el número de hoy: (\$[\d,.]+|\$•••) · (\d+) h · (\$[\d,.]+|\$•••) de material\.$/, "Freeze it with today's number: $1 · $2 h · $3 of material."],
+      // (O-F14) el cerrado sin número guardado
+      [/^Con los precios de hoy sale (\$[\d,.]+|\$•••) · (\d+) h · (\$[\d,.]+|\$•••) de material\. Si no es el número que ofertaste, no lo congeles todavía\.$/, "With today's prices it comes to $1 · $2 h · $3 of material. If that isn't the number you quoted, don't freeze it yet."],
       [/^Número congelado el (\S*):$/, "Number frozen on $1:"],
       [/^Se guarda (\$[\d,.]+|\$•••) como el número de este trabajo\.$/, "$1 will be saved as this job's number."],
       [/^Número congelado: (\$[\d,.]+|\$•••) ✓$/, "Number frozen: $1 ✓"],
       [/^Escribe los días \(vacío = volver a (\d+)\):?$/, "Type the days (empty = back to $1):"],
-      [/^Guardado: (\d+) horas al mes → (\$[\d,.]+|\$•••) por hora de overhead ✓$/, "Saved: $1 hours a month → $2 per hour of overhead ✓"],
-      [/^Esto cambia el overhead de (\$[\d,.]+|\$•••) a (\$[\d,.]+|\$•••) por hora en los tres escenarios\.$/, "This changes the overhead from $1 to $2 per hour in all three scenarios."],
-      [/^Este estimado pasaría de (\$[\d,.]+|\$•••) a (\$[\d,.]+|\$•••)\.$/, "This estimate would go from $1 to $2."],
-      [/^Overhead puesto en (\$[\d,.]+|\$•••) por hora en los tres escenarios ✓$/, "Overhead set to $1 per hour in all three scenarios ✓"]
+      [/^Guardado: (\d+) horas al mes → (\$[\d,.]+|\$•••) por hora de overhead ✓$/, "Saved: $1 hours a month → $2 per hour of overhead ✓"]
     );
   
     // ---------- F6 · Ensambles, catálogo, renglones, $0, MEP, propuesta, congelar y convertir ----------
