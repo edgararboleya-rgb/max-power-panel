@@ -7167,7 +7167,9 @@ async function escenaLote1(b, errs) {
 //   · (C-F33) decir y quitar quién paga leen la Bandeja entera; quitado desde un depósito, el OTRO depósito de ese pagador ya no dice
 //     «Me dijiste que…» (la base rehizo su propuesta: c6, la 207 de c6-pruebas);
 //   · (P4) lo que solo lee de la semana 3 hace cola con las demás lecturas: el cálculo desde el corte (C-D11) y lo que la base dice de
-//     las partes mientras se escriben (C-F30); «Usar …» y «Así es», que escriben, no.
+//     las partes mientras se escriben (C-F30); «Usar …» y «Así es», que escriben, no. (Revisión) «Material en bodega», que abre el
+//     toque de Edgar, tampoco;
+//   · (revisión) dos lecturas enteras de la Bandeja que se cruzan: pinta la última que se pidió.
 async function escenaInt15(b, errs) {
   const ID = F19.ids;
   estado.c17 = true; estado.c18 = true; b19Reset(); cf33Reset(); cf36Reset(); cd11Reset();
@@ -7376,6 +7378,49 @@ async function escenaInt15(b, errs) {
   await reinicio(); await esperarLlamada(q, n0, 'fn_bandeja_validar'); await pintado(q);
   ok('…lo que la base dice de las partes mientras se escriben (C-F30) también hace cola (y sale en cuanto hay hueco)',
     valCola === 0 && cuantas(n0, 'fn_bandeja_validar') >= 1, `en cola: ${valCola} · después: ${cuantas(n0, 'fn_bandeja_validar')}`);
+  // (15-dic, revisión de la integración) «Material en bodega» la abre el toque de Edgar: sale directa, como el botón de una opción en
+  // «Más opciones» (antes hacía cola y, detrás de las lecturas de fondo, podía esperar hasta los 20 s del hueco)
+  await reinicio(() => { estado.c17Grande = true; });
+  c = await fila(q, ID.hd3);
+  await q.evaluate(() => { window.MXP_CONTA._estado.colaLect.tope = 0; });
+  n0 = llamadas.length;
+  await c.locator('[data-bn-bodega]').click(); await q.waitForTimeout(700);
+  const bodDirecta = desde(n0).filter(l => l.fn === 'fn_bandeja_validar' && (l.args.p_datos || {}).cuenta === '1300').length;
+  const bodCaja = await c.locator('[data-bn-alt] [data-bn-op-asi]').count();
+  await q.evaluate(() => { window.MXP_CONTA._estado.colaLect.tope = 4; });
+  ok('(15-dic, revisión) …y «MATERIAL EN BODEGA», QUE ABRE EL TOQUE DE EDGAR, SALE DIRECTO aunque la cola esté llena (como un botón de «Más opciones»): su caja con «Así es» sale sin esperar a las lecturas de fondo',
+    bodDirecta === 1 && bodCaja === 1, `${bodDirecta} pedidas · ${bodCaja} cajas`);
+
+  // ---- 8. (revisión) DOS LECTURAS ENTERAS QUE SE CRUZAN: PINTA LA ÚLTIMA ----
+  // (decir quién paga y quitarlo enseguida con la red lenta: la primera lectura entera trae la lista de cuando aún se decía y su
+  // Bandeja nueva tarda; la segunda, pedida después de quitarlo, llega antes. Antes, la primera pintaba al llegar, con lo de antes)
+  cf33Reset(); estado.cf33 = true; CF33.rec = true;
+  CF33.alta = { p_movimiento: CF33.ofrece, p_proyecto: 'zz-obra-alfa', p_pagador: CF33_PAG };
+  await reinicio();
+  const dichas = () => q.evaluate(() => (window.MXP_CONTA._estado.bandeja || []).filter(f => /Me dijiste que/.test(JSON.stringify(f))).length);
+  const conDicho0 = await dichas();
+  const rutaLeer = /\/rest\/v1\/rpc\/fn_bandeja_leer$/;
+  let retener = false, retenida = false;
+  await q.route(rutaLeer, async r => {
+    let p = {}; try { p = (r.request().postDataJSON() || {}).p || {}; } catch { /* sin cuerpo */ }
+    if (retener && !Array.isArray(p.ids)) { retener = false; retenida = true; await new Promise(listo => setTimeout(listo, 1500)); }
+    return r.fallback();
+  });
+  retener = true;
+  await q.evaluate(() => { window.MXP_CONTA.ir('bandeja'); return null; });
+  for (let i = 0; i < 200 && !retenida; i++) await q.waitForTimeout(25);
+  // (la lista de la primera ya salió con lo dicho; se quita en la base y se lee entera otra vez)
+  CF33.baja = { p_alias: CF33.alias, p_motivo: 'ZZ: era otro cliente (prueba)' };
+  await q.evaluate(() => window.MXP_CONTA.ir('bandeja')); await pintado(q);
+  await q.waitForTimeout(2000); await pintado(q);
+  const filasDespues = await dichas();
+  await q.unroute(rutaLeer);
+  const cOfrece = await fila(q, CF33.ofrece), cDicho = await fila(q, CF33.dicho);
+  const cruce = { filas: filasDespues, es: (await cOfrece.locator('[data-pagador-es]').count()) + (await cDicho.locator('[data-pagador-es]').count()),
+    ofrece: await cOfrece.locator('[data-pagador-ofrece]').count() };
+  ok('(15-dic, revisión) DOS LECTURAS ENTERAS DE LA BANDEJA QUE SE CRUZAN (lo de quién paga dicho y quitado enseguida, con la red lenta): pinta la última que se pidió; la primera, que llega después con la lista de cuando aún se decía, no vuelve a poner «Me dijiste que…» (el depósito vuelve a preguntar)',
+    conDicho0 === 2 && retenida && cruce.filas === 0 && cruce.es === 0 && cruce.ofrece === 1, JSON.stringify({ conDicho0, retenida, ...cruce }));
+  cf33Reset();
   await cx.close();
   estado.c17 = false; estado.c18 = false; b19Reset(); cf33Reset(); cf36Reset(); cd11Reset();
   estado.mfaFactores = []; estado.sesionAal = undefined;

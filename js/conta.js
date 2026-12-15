@@ -149,9 +149,9 @@
   // directa, sin esperar. El hueco se suelta al llegar la respuesta, antes de que quien la pidió siga: una lectura que lleva a
   // otra no se queda bloqueada. Son los mismos pedidos, con lo mismo; solo salen en otro momento. js/db.js no cambia: el resto de
   // la app pide como siempre
-  // (fn_bandeja_validar también solo lee, pero va directa: es el primer paso de un «Así es», y lo que Edgar toca no espera. Las
-  // lecturas que trajo la semana 3 —la de las partes de un reparto mientras se escriben, la de la bodega y el cálculo desde el corte—
-  // sí hacen cola, por rpcLee, abajo)
+  // (fn_bandeja_validar también solo lee, pero va directa: es el primer paso de un «Así es», y lo que Edgar toca no espera; también
+  // la caja de «Material en bodega», que abre su toque. Las lecturas que trajo la semana 3 y salen solas —la de las partes de un
+  // reparto mientras se escriben y el cálculo desde el corte— sí hacen cola, por rpcLee, abajo)
   const LECTURAS_RPC = new Set([
     // STABLE (o IMMUTABLE) en docs/conta
     "fn_bandeja_leer", "fn_bandeja_prestamista_quiza", "fn_bandeja_facturas", "fn_tablero", "fn_jornal_ia",
@@ -188,8 +188,8 @@
     });
     // (lo demás de db.js —la sesión, el código del teléfono, las funciones de borde— pasa tal cual)
     // (15-dic, integración) `_rpcLee`: una llamada que esta vez SOLO LEE aunque su función también sepa escribir (fn_conciliar con
-    // «solo_calcular», C-D11) o no esté en la lista (fn_bandeja_validar mientras Edgar escribe las partes de un reparto o mira lo de
-    // la bodega, C-F30): hace cola como las demás lecturas
+    // «solo_calcular», C-D11) o no esté en la lista (fn_bandeja_validar mientras Edgar escribe las partes de un reparto, C-F30): hace
+    // cola como las demás lecturas
     return Object.assign(Object.create(db), {
       _leer: ruta => turno(() => db._leer(ruta)),
       _rpc: (fn, args) => (LECTURAS_RPC.has(fn) ? turno(() => db._rpc(fn, args)) : db._rpc(fn, args)),
@@ -3120,7 +3120,13 @@
   const ORDENES = { fecha_asc: "Más viejos primero", fecha_desc: "Más nuevos primero", monto_desc: "Monto: de mayor a menor", monto_asc: "Monto: de menor a mayor" };
   const sumaMonto = ms => ms.reduce((s, m) => s + (num(m.monto) || 0), 0);
 
+  // (15-dic, revisión de la integración) DOS LECTURAS ENTERAS QUE SE CRUZAN: pinta solo la última que se pidió. Decir quién paga y
+  // quitarlo enseguida, con la red lenta, leía la Bandeja entera dos veces a la vez; si la primera llegaba después, pintaba lo de
+  // antes (una tarjeta «Me dijiste que…» volvía hasta la siguiente lectura). Solo la tira OTRA lectura entera más nueva, que es la
+  // que pinta (o dice su error, o lo de sin señal); una respuesta o la relectura de detrás no la tiran
+  let bjEntera = 0;
   async function pintarBandeja() {
+    const mia = ++bjEntera, otraDespues = () => mia !== bjEntera;
     S.bj.serie += 1;
     // (P1, revisión) esta lectura trae todo: la relectura de la calma que esperaba no sale después (ni a la vez)
     bnSinCalma();
@@ -3130,11 +3136,11 @@
     await jornalSolo("pantalla");
     // (la Bandeja nueva, c17) lo que Edgar ya dijo que entre solo, también antes de leer (no lanza; sin c17, nada)
     await bandejaSolo();
-    if (S.pagina !== "bandeja") return;
+    if (otraDespues() || S.pagina !== "bandeja") return;
     let leido;
     try { leido = await leerBandeja(true); }
-    catch (err) { return pintarError(err, pintarBandeja); }
-    if (S.pagina !== "bandeja") return;
+    catch (err) { if (otraDespues()) return; return pintarError(err, pintarBandeja); }
+    if (otraDespues() || S.pagina !== "bandeja") return;
     bandejaPoner(leido);
     S.bn.detras.mal = false;
     // (c17) una respuesta cuya contestación se perdió por el camino: ahora se sabe si llegó a guardarse
@@ -3545,8 +3551,9 @@
       bnAbrirOpcion(card, m, t, Number(ver.dataset.pagadorVer));
     });
   }
-  // decirlo o quitarlo: la base lo recuerda (no registra nada), la propuesta de ESTE depósito se rehace (fn_banco_casar: lo demás
-  // pendiente se rehace en el siguiente «Casar») y la Bandeja se lee otra vez
+  // decirlo o quitarlo: la base lo recuerda (no registra nada), la propuesta de ESTE depósito se rehace (fn_banco_casar) y la Bandeja
+  // se lee otra vez. Al DECIRLO, los otros depósitos pendientes de ese pagador lo traen con el siguiente «Casar otra vez» (la base solo
+  // rehace este); al QUITARLO, la base ya rehízo los que lo nombraban (fn_banco_pagador_baja)
   async function pagadorDecir(caja, res, fn, args, m) {
     if (S.ocupado) return;
     S.ocupado = true;
@@ -3568,9 +3575,10 @@
     S.ocupado = false;
     S.hooks.avisar((r && r.aviso) || "Hecho.");
     S.saldos = null;
-    // (15-dic, integración) decirlo o quitarlo cambia OTRAS tarjetas (lo de ese pagador; al quitarlo, la base rehace ya las propuestas
-    // de sus otros depósitos que lo nombraban): la Bandeja se lee ENTERA, no solo los hermanos (P1). Si Edgar ya salió de ella, al
-    // volver se lee entera igual
+    // (15-dic, integración) QUITARLO cambia OTRAS tarjetas (la base rehace ya las propuestas de los otros depósitos de ese pagador que
+    // lo nombraban): la Bandeja se lee ENTERA, no solo los hermanos (P1). (Revisión) Decirlo solo rehace este depósito —los otros lo
+    // traen con «Casar otra vez»—, pero se lee entera igual: es lo que pinta este depósito con su propuesta nueva. Si Edgar ya salió de
+    // ella, al volver se lee entera igual
     if (S.pagina === "bandeja") await pintarBandeja();
   }
 
@@ -5152,7 +5160,9 @@
     const cerrar = () => { alt.innerHTML = ""; };
     alt.innerHTML = `<p class="ct-aviso ct-espera" role="status">Un momento…</p>`;
     let v;
-    try { v = await rpcLee("fn_bandeja_validar", { p_movimiento: m.movimiento_id, p_accion: "gasto", p_datos: { cuenta } }); }
+    // (15-dic, revisión de la integración) directa, como el botón de una opción en «Más opciones»: la abre el toque de Edgar, que no
+    // espera en la cola detrás de las lecturas de fondo (antes hacía cola, hasta los 20 s del hueco)
+    try { v = await DB._rpc("fn_bandeja_validar", { p_movimiento: m.movimiento_id, p_accion: "gasto", p_datos: { cuenta } }); }
     catch (err) { if (alt.isConnected) alt.innerHTML = `<p class="ct-aviso bad" data-bn-no-hecho>${esc(bnError(err, true))}</p>`; return; }
     if (!alt.isConnected) return;
     if (!v || v.ok !== true) {
