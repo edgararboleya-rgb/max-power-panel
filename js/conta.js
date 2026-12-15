@@ -142,7 +142,54 @@
 (function () {
   "use strict";
 
-  const DB = window.MXP_DB;
+  // (P4, 14-dic) COMO MUCHO CUATRO LECTURAS DE CONTABILIDAD A LA VEZ. Una página grande pedía de golpe 10-13 (el Resumen, la
+  // Bandeja) y, con la relectura de detrás encima, 30-40: la base, chica, las hacía en fila, y lo que Edgar contestaba esperaba
+  // detrás de todas. Aquí solo hacen cola las LECTURAS: DB._leer (siempre un GET) y las funciones de la lista de abajo; cualquier
+  // otra función (las que registran: fn_bandeja_hacer, _grupo, _deshacer, _solo, fn_jornal_solo… y las nuevas que aparezcan) sale
+  // directa, sin esperar. El hueco se suelta al llegar la respuesta, antes de que quien la pidió siga: una lectura que lleva a
+  // otra no se queda bloqueada. Son los mismos pedidos, con lo mismo; solo salen en otro momento. js/db.js no cambia: el resto de
+  // la app pide como siempre
+  // (fn_bandeja_validar también solo lee, pero va directa: es el primer paso de un «Así es», y lo que Edgar toca no espera)
+  const LECTURAS_RPC = new Set([
+    // STABLE (o IMMUTABLE) en docs/conta
+    "fn_bandeja_leer", "fn_bandeja_prestamista_quiza", "fn_bandeja_facturas", "fn_tablero", "fn_jornal_ia",
+    "fn_jornal_propuesta", "fn_margen_obra", "fn_verificar_cadena", "fn_cedula", "fn_cedula_control", "fn_cedula_cuentas",
+    "fn_cedula_partidas", "fn_cedula_qb", "fn_cedula_qb_periodos", "fn_cedula_resumen", "fn_emision_documento", "fn_emision_pago",
+    "fn_emision_parece_espanol", "fn_fiscal_leer", "fn_fiscal_paquete", "fn_nomina_amarre", "fn_nomina_bolsa", "fn_nomina_cargo_propuesta",
+    "fn_nomina_cargos_fuera", "fn_nomina_horas_gusto", "fn_nomina_lote_csv", "fn_nomina_pendiente", "fn_subs_1099", "fn_subs_anios",
+    "fn_subs_control", "fn_subs_fichas", "fn_subs_pagos", "fn_subs_umbral", "fn_wip_antes_propuesta", "fn_wip_control", "fn_wip_resumen",
+    // VOLATILE pero sin escribir nada (solo leen; lo VOLATILE es por su SQL dinámico y por set_config): los controles del banco y de
+    // los estados, las lecturas más largas de todas
+    "fn_banco_control", "fn_estados_control"
+  ]);
+  // (revisión) el tope y cuánto espera un hueco a su pedido antes de soltarlo (S.colaLect: las pruebas lo acortan)
+  const COLA_LECT = { tope: 4, sueltaMs: 20000 };
+  const DB = (db => {
+    if (!db || typeof db._rpc !== "function" || typeof db._leer !== "function") return db;
+    const cola = [];
+    let enVuelo = 0;
+    const turno = pedir => new Promise((listo, mal) => {
+      const ir = () => {
+        enVuelo += 1;
+        // (revisión) UN PEDIDO COLGADO NO SE QUEDA CON SU HUECO. El fetch de js/db.js no lleva tiempo límite: si el teléfono cambia de
+        // red puede no contestar ni fallar, y cuatro así dejaban todas las lecturas de Contabilidad en cola hasta recargar (antes solo
+        // se colgaba su página). A los sueltaMs (por encima de la p95 de las rutas más lentas) el hueco se suelta y la cola sigue; el
+        // pedido sigue en camino y, si contesta, le llega igual a quien lo pidió
+        let suelto = false, reloj = null;
+        const soltar = () => { if (suelto) return; suelto = true; clearTimeout(reloj); enVuelo -= 1; const sig = cola.shift(); if (sig) sig(); };
+        reloj = setTimeout(soltar, COLA_LECT.sueltaMs);
+        let p;
+        try { p = Promise.resolve(pedir()); } catch (e) { p = Promise.reject(e); }
+        p.then(v => { soltar(); listo(v); }, e => { soltar(); mal(e); });
+      };
+      if (enVuelo < COLA_LECT.tope) ir(); else cola.push(ir);
+    });
+    // (lo demás de db.js —la sesión, el código del teléfono, las funciones de borde— pasa tal cual)
+    return Object.assign(Object.create(db), {
+      _leer: ruta => turno(() => db._leer(ruta)),
+      _rpc: (fn, args) => (LECTURAS_RPC.has(fn) ? turno(() => db._rpc(fn, args)) : db._rpc(fn, args))
+    });
+  })(window.MXP_DB);
   const $ = id => document.getElementById(id);
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   const MES = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -161,6 +208,8 @@
   const S = {
     pagina: "resumen",
     hooks: { titulo() {}, avisar() {}, pagina() {}, volver() {} },
+    // (P4) cuántas lecturas a la vez y cuándo se suelta el hueco de una colgada
+    colaLect: COLA_LECT,
     saldos: null, cuentas: null, proyectos: null, bandeja: null,
     conc: null, concCuenta: null, movCuenta: null, movEstado: "", filtroCuenta: null,
     importe: null, impAbierto: false, ocupado: false,
@@ -184,7 +233,11 @@
       // esperan a la IA (cada uno ocupa SU tarjeta, no la Bandeja); y lo que un grupo dejó sin registrar, con su porqué
       // (cuarta vuelta) las tarjetas de una contraparte de la que Edgar acaba de decir algo, que se miran otra vez en el momento (n: la
       // tanda; de: qué tanda pidió cada tarjeta, para no fundir lo de una tanda anterior); y si lo de detrás falló (se dice en la franja)
-      partes: { toque: 0, corriendo: false, err: null }, detras: { ids: new Set(), t: null, n: 0, vuelo: 0, mal: false }, pensando: new Set(), quedo: null,
+      // (P1, 14-dic) y la relectura entera, una sola y cuando Edgar para: t es su reloj (la calma o un reintento: uno solo), calma si
+      // ese reloj es el de la calma, corriendo si va una, otra si hay que lanzar otra al acabar ("nueva" o "reintento"), y franjaLec
+      // el número de la lectura de la franja que salió después de la última respuesta (si no llegó, la relectura la pide); abre: cuántas
+      // veces se leyó la Bandeja entera (lo que se pidió al momento antes de eso se tira)
+      partes: { toque: 0, corriendo: false, err: null }, detras: { ids: new Set(), t: null, n: 0, vuelo: 0, mal: false, calma: false, corriendo: false, otra: null, franjaLec: 0, abre: 0 }, pensando: new Set(), quedo: null,
       // (14-dic, C-F31) lo que dejó «Aplicar a los que esperan» en una regla: {clave, texto, ok}, escrito junto a esa regla
       esperanRes: null,
       // lec: cada lectura de fn_bandeja_leer lleva su número al SALIR; las listas de la franja solo se toman de la más nueva que haya llegado
@@ -438,8 +491,9 @@
   // FALLA RUIDOSA: el control del banco, con las vistas que esta página va a
   // pintar. `conteos` es lo que la pantalla trajo de cada vista; si no es lo
   // que el control contó, también es rojo.
-  async function controlar(vistas, conteos) {
-    const filas = await controlBanco(vistas);
+  // (P2, 14-dic) `filasP`: el control ya pedido (a la vez que la primera ola de la página); sin él, se pide aquí
+  async function controlar(vistas, conteos, filasP) {
+    const filas = await (filasP || controlBanco(vistas));
     const mal = evaluarControl(filas, vistas, conteos);
     if (mal.length) throw errorControl("El control del banco no cuadra", mal);
     return filas;
@@ -448,8 +502,8 @@
   // banco lo dice en rojo («ningún ticket después de clasificar»). Antes ese rojo tapaba la página entera sin nada que tocar; con la
   // Bandeja nueva se contesta en ella (arriba: «Es su recibo: cámbialo» / «Es otra compra»), así que ESE cuadre no tapa la página:
   // devuelve true si está en rojo y se tolera. Cualquier otro rojo, y ese mismo sin c17, tapan como siempre
-  async function controlarSinRecibo(vistas, conteos) {
-    const mal = evaluarControl(await controlBanco(vistas), vistas, conteos);
+  async function controlarSinRecibo(vistas, conteos, filasP) {
+    const mal = evaluarControl(await (filasP || controlBanco(vistas)), vistas, conteos);
     const recibo = mal.find(x => x.vista === CUADRE_RECIBO) || null;
     if (recibo && S.bn.instalado == null) await leerBandejaNueva();
     const tolera = !!recibo && bnViva();
@@ -461,6 +515,15 @@
     const filas = await DB._rpc("fn_banco_control", { p_periodo: "hoy", p_vistas: vistas });
     if (!Array.isArray(filas) || !filas.length) throw errorControl("El control del banco no devolvió ninguna fila", [{ vista: vistas.join(", "), detalle: "fn_banco_control('hoy', …) contestó vacío" }]);
     return filas;
+  }
+  // (P2, 14-dic) EL CONTROL, YA: se pide a la vez que la primera ola de lecturas de la página (antes iba detrás de todo, en su propia
+  // ola, y era la más lenta). Se evalúa igual al final, con lo que la pantalla trajo, y nada se pinta hasta que pasa: la falla ruidosa
+  // no cambia. Lo que se lee mientras tanto no escribe (vistas y funciones STABLE), así que el control ve lo mismo que veía detrás.
+  // Si algo de la página falla antes, el error que se pinta es el suyo: el del control no queda suelto
+  function controlYa(vistas) {
+    const p = controlBanco(vistas);
+    p.catch(() => {});
+    return p;
   }
   // lo que no cuadra de lo que contestó el control: las filas en falso, las vistas que no revisó y los conteos que no coinciden con lo que trajo la pantalla
   function evaluarControl(filas, vistas, conteos) {
@@ -500,13 +563,17 @@
   const PAGINA_VISTA = { v_banco_saldos: "bancos", v_banco_bandeja: "bandeja", v_conciliacion: "conciliar", v_banco_movimientos: "movimientos" };
   async function pintarResumen() {
     // (tablero, c16) la serie contra el doble pintado: lo que llega de una pintada vieja no se pinta
-    const mia = ++S.tab.serie;
+    const mia = ++S.tab.serie, t0 = Date.now();
     cargando("Controlando con la base…");
     if (!navigator.onLine) return sinSenal(pintarResumen);
     // (la cuadrilla, sola: c10 v5) al abrir Contabilidad: la base registra los pagos a la cuadrilla que nada frena ANTES de leer nada
     // (así los saldos, el tablero y «Qué atender» ya los cuentan). No lanza; no se repite antes de 45 s; sin la v5, nada
     await jornalSolo("pantalla");
     if (S.pagina !== "resumen" || mia !== S.tab.serie) return;
+    // (P2) el control del banco y los saldos, lo primero (antes, el control iba detrás de los saldos, en su propia ola): con el tope
+    // de lecturas (P4) son los primeros en salir, y nada de lo que se pide detrás los hace esperar
+    const vistas = Object.keys(PAGINA_VISTA), ctlP = controlYa(vistas), saldosP = leerSaldos();
+    saldosP.catch(() => {});
     // (tablero, c16) el tablero (c16) se pide a la vez que lo de siempre; sin c16 en la base (404), la portada de siempre con su aviso
     // ((9-dic, C-F22) en dos mitades a la vez: tbLeerPortada)
     const tableroP = tbLeerPortada(tbPedido()).then(d => ({ d }), err => ({ err }));
@@ -516,7 +583,12 @@
     // del control del banco ni unas de otras: se piden juntas mientras el banco se controla. Antes iban en fila, una detrás de otra
     // (siete viajes a la base después del banco). Nada se pinta hasta que el control del banco pasa, igual que antes; sin una capa (o si
     // no contesta) no hay nada que atender de ella; sin señal, el error es de la página entera, como siempre.
-    S.mfa = null; S.plaid = null;
+    // (P2, 14-dic) el código del teléfono, fresco: si la rutina de la cuadrilla lo pidió en esta misma pintada, ya lo está (antes se
+    // pedía otra vez, y al entrar a Contabilidad salía /auth/v1/user dos veces seguidas)
+    // (revisión) solo se suelta lo guardado: la lectura que ya va en camino no se tira, se espera. Tirarla (olvidarMfa) dejaba sin
+    // código a quien la esperaba: Resumen → Bandeja → Resumen deprisa y la rutina de la Bandeja no registraba lo que entra solo
+    if (!(S.mfa && S.mfaEl >= t0)) S.mfa = null;
+    S.plaid = null;
     const sinEso = e => { if (esFalloDeRed(e)) throw e; return []; };
     const demasP = Promise.all([
       leerMfa(), leerPlaid(),
@@ -528,9 +600,8 @@
     // (si el banco falla antes, su error es el que se pinta: el de estas lecturas no queda suelto)
     demasP.catch(() => {});
     try {
-      lista = await leerSaldos();
-      const vistas = Object.keys(PAGINA_VISTA);
-      const mal = evaluarControl(await controlBanco(vistas), vistas, { v_banco_saldos: lista.length });
+      lista = await saldosP;
+      const mal = evaluarControl(await ctlP, vistas, { v_banco_saldos: lista.length });
       // (la Bandeja nueva) el recibo que llegó después de registrar su cargo: con c17 no tapa la portada; va a «Qué atender», y la
       // Bandeja lo enseña arriba con sus dos respuestas. Sin c17 (se pregunta solo si ese cuadre está en rojo), rojo como siempre
       reciboTarde = mal.find(m => m.vista === CUADRE_RECIBO) || null;
@@ -1999,8 +2070,10 @@
     if (!navigator.onLine) return sinSenal(pintarBancos);
     let lista;
     try {
+      // (P2) el control, a la vez que los saldos
+      const ctlP = controlYa(["v_banco_saldos"]);
       lista = await leerSaldos();
-      await controlar(["v_banco_saldos"], { v_banco_saldos: lista.length });
+      await controlar(["v_banco_saldos"], { v_banco_saldos: lista.length }, ctlP);
       if (!lista.length) throw errorControl("La base no devolvió ninguna cuenta de banco ni tarjeta", [{ vista: "v_banco_saldos", filas: 0, esperadas: "1 o más", detalle: "La empresa tiene Chase y las dos Amex. Si la vista no las trae, algo está mal (¿la sesión no es la del dueño?)." }]);
       await leerStripe(); // para saber cuáles son la 1020 y la 1140 (no se pintan como bancos)
     } catch (err) { return pintarError(err, pintarBancos); }
@@ -2154,19 +2227,36 @@
   // sesión pasa a aal2 y, desde entonces, entrar a la app pide el código.
   // «Conectar un banco» (Plaid) solo con el código activo y pasado.
   // ============================================================
-  const mfaActivo = () => !!(S.mfa && !S.mfa.error && S.mfa.verificados.length && S.mfa.nivel === "aal2");
-  async function leerMfa() {
-    if (S.mfa) return S.mfa;
-    if (!DB.mfa || typeof DB.mfa.factores !== "function") { S.mfa = { verificados: [], sinVerificar: [], nivel: null, error: new Error("js/db.js viejo: recarga la app") }; return S.mfa; }
-    try {
-      const fs = await DB.mfa.factores();
-      S.mfa = { verificados: fs.filter(f => f.status === "verified"), sinVerificar: fs.filter(f => f.status !== "verified"), nivel: DB.mfa.nivel(), error: null };
-    } catch (err) {
-      if (esFalloDeRed(err)) throw err;
-      S.mfa = { verificados: [], sinVerificar: [], nivel: DB.mfa.nivel(), error: err };
-    }
-    return S.mfa;
+  // (`m`: una lectura concreta; sin ella, la guardada)
+  const mfaActivo = (m = S.mfa) => !!(m && !m.error && m.verificados.length && m.nivel === "aal2");
+  // (P2, 14-dic) dos lecturas a la vez comparten la que está en camino (antes, cada una pedía /auth/v1/user por su lado: al entrar
+  // a una página que no es el Resumen ni la Bandeja, la de la página y la de la rutina de la cuadrilla). `S.mfaEl`: cuándo salió la
+  // lectura que se guardó
+  function leerMfa() {
+    if (S.mfa) return Promise.resolve(S.mfa);
+    if (!DB.mfa || typeof DB.mfa.factores !== "function") { S.mfa = { verificados: [], sinVerificar: [], nivel: null, error: new Error("js/db.js viejo: recarga la app") }; return Promise.resolve(S.mfa); }
+    if (S.mfaVuelo) return S.mfaVuelo;
+    const desde = Date.now();
+    const p = (async () => {
+      let m;
+      try {
+        const fs = await DB.mfa.factores();
+        m = { verificados: fs.filter(f => f.status === "verified"), sinVerificar: fs.filter(f => f.status !== "verified"), nivel: DB.mfa.nivel(), error: null };
+      } catch (err) {
+        if (esFalloDeRed(err)) throw err;
+        m = { verificados: [], sinVerificar: [], nivel: DB.mfa.nivel(), error: err };
+      }
+      // (si mientras tanto se olvidó —se activó o se quitó el código—, lo de esta lectura ya es viejo: no se guarda)
+      if (S.mfaVuelo === p) { S.mfa = m; S.mfaEl = desde; }
+      return m;
+    })();
+    S.mfaVuelo = p;
+    p.then(() => { if (S.mfaVuelo === p) S.mfaVuelo = null; }, () => { if (S.mfaVuelo === p) S.mfaVuelo = null; });
+    return p;
   }
+  // lo que se sabía del código del teléfono deja de valer: la próxima vez se lee otra vez (y la lectura en camino no lo pisa). Solo al
+  // activar o quitar el código: quien quiera una lectura fresca suelta S.mfa y deja la que va en camino (otros la esperan)
+  const olvidarMfa = () => { S.mfa = null; S.mfaVuelo = null; };
   function mfaHTML(m) {
     if (!m) return "";
     const activo = m.verificados.length > 0;
@@ -2215,7 +2305,7 @@
         try {
           for (const f of S.mfa.verificados) await DB.mfa.quitar(f.id);
           S.hooks.avisar("Código quitado: la entrada vuelve a ser solo con la contraseña");
-          S.mfa = null; await repintar();
+          olvidarMfa(); await repintar();
         } catch (err) { mostrarErrorForma(card, esFalloDeRed(err) ? "Sin señal: no se quitó." : err.message); }
         finally { S.ocupado = false; }
       }));
@@ -2246,7 +2336,7 @@
       <label class="ct-campo">Código de 6 dígitos<input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
       <div class="ct-acciones"><button class="accion" type="submit">Verificar y activar</button><button class="accion secundaria" type="button" data-cerrar>Cancelar</button></div>
     </form>`;
-    f.querySelector("[data-cerrar]").addEventListener("click", async () => { f.hidden = true; f.innerHTML = ""; try { await DB.mfa.quitar(e.id); } catch { /* quedará como sin verificar y se limpia la próxima vez */ } S.mfa = null; });
+    f.querySelector("[data-cerrar]").addEventListener("click", async () => { f.hidden = true; f.innerHTML = ""; try { await DB.mfa.quitar(e.id); } catch { /* quedará como sin verificar y se limpia la próxima vez */ } olvidarMfa(); });
     f.querySelector("form").addEventListener("submit", async ev => {
       ev.preventDefault();
       const codigo = String(new FormData(ev.target).get("codigo") || "").replace(/\s+/g, "");
@@ -2256,7 +2346,7 @@
       try {
         await DB.mfa.verificar(e.id, codigo);
         S.hooks.avisar("Código activado: desde ahora, al entrar se piden los 6 dígitos");
-        S.mfa = null; await repintar();
+        olvidarMfa(); await repintar();
       } catch (err) {
         ev.target.querySelectorAll("button").forEach(b => { b.disabled = false; });
         mostrarErrorForma(card, esFalloDeRed(err) ? "Sin señal: no se verificó." : /invalid|incorrect|expired|wrong|code/i.test(err.message) ? "Ese código no es válido: mira el teléfono y escribe los 6 dígitos nuevos." : err.message);
@@ -2565,8 +2655,10 @@
     cargando();
     if (!navigator.onLine) return sinSenal(pintarConexiones);
     try {
+      // (P2) el control, a la vez que los saldos
+      const ctlP = controlYa(["v_banco_saldos"]);
       const lista = await leerSaldos(); // a qué cuenta del plan va cada cuenta del banco (Plaid) se elige entre estas
-      await controlar(["v_banco_saldos"], { v_banco_saldos: lista.length });
+      await controlar(["v_banco_saldos"], { v_banco_saldos: lista.length }, ctlP);
       await leerMfa();
       await leerPlaid();
       // la fila de Stripe (fresca) y la salud de la función; si p1 no está, la tarjeta lo dice
@@ -3022,6 +3114,8 @@
 
   async function pintarBandeja() {
     S.bj.serie += 1;
+    // (P1, revisión) esta lectura trae todo: la relectura de la calma que esperaba no sale después (ni a la vez)
+    bnSinCalma();
     cargando();
     if (!navigator.onLine) return sinSenal(pintarBandeja);
     // (v5) la cuadrilla, sola: la base registra los pagos que nada frena ANTES de leer la bandeja (no lanza; sin la v5, nada)
@@ -3045,12 +3139,19 @@
   // LO QUE LA BANDEJA LEE de la base, y lo comprueba (si algo no cuadra, lanza: la página lo dice). `entera`: con la Bandeja nueva leída
   // entera (al abrir la página); sin ella, todo lo demás (lo que se relee por detrás después de contestar: la Bandeja nueva se pone al
   // día por partes, con las tarjetas que hagan falta)
-  async function leerBandeja(entera) {
+  // (P1, 14-dic) `corte`: solo la relectura de detrás lo trae. Si dice que sí entre una ola y la siguiente (Edgar contestó otra cosa,
+  // volvió a abrir la Bandeja o salió de ella), se deja de leer en silencio: lanza { corte: true }, que nadie pinta. Al abrir la
+  // página no se pasa y nunca se corta
+  async function leerBandeja(entera, corte) {
+    const cortar = () => { if (corte && corte()) { const e = new Error("relectura cortada"); e.corte = true; throw e; } };
+    // (P2) el control del banco sale con la primera ola (antes, después de la tercera); se evalúa abajo, igual que siempre
+    const ctlP = controlYa(["v_banco_bandeja"]);
     const [b] = await Promise.all([
       DB._leer("v_banco_bandeja?select=*&order=alarma.desc,fecha.asc,movimiento_id.asc"),
       // (las obras, frescas: la IA propone una y la pantalla la preselecciona solo si sigue activa; una nueva sale en el selector)
       saldos(), cuentas(), leerProyectos(), leerStripe(), leerMfa()
     ]);
+    cortar();
     // los depósitos de Stripe ya en el libro y sin casar: el botón «Es el depósito de Stripe del …» (si no contesta, sin botón)
     // (y los que Edgar sacó de la app: esos se llevan aquí como antes)
     // y lo de la IA contable (c8): sin c8, null y la bandeja sigue como antes
@@ -3064,11 +3165,12 @@
       // (la Bandeja nueva, c17) la recomendación de cada movimiento, los grupos, lo que entró solo y lo recordado (sin c17, nada)
       entera ? leerBandejaNueva() : null
     ]);
+    cortar();
     const hoy = hoyMiami();
     // (la Bandeja nueva, segunda vuelta) EL RECIBO QUE LLEGA DESPUÉS de registrar su cargo deja el gasto dos veces, y el control del
     // banco lo dice en rojo. Antes ese rojo tapaba la Bandeja entera (y el Resumen) sin nada que tocar; con la Bandeja nueva esos
     // cargos salen arriba, cada uno con «Es su recibo: cámbialo» y «Es otra compra». Cualquier otro rojo sigue tapando la página
-    const reciboTarde = await controlarSinRecibo(["v_banco_bandeja"], { v_banco_bandeja: b.filter(f => String(f.fecha) <= hoy).length });
+    const reciboTarde = await controlarSinRecibo(["v_banco_bandeja"], { v_banco_bandeja: b.filter(f => String(f.fecha) <= hoy).length }, ctlP);
     if (!S.cuentas.length) throw errorControl("El plan de cuentas no se pudo leer", [{ vista: "cuentas", filas: 0, esperadas: "1 o más", detalle: "sin el plan no se puede clasificar nada" }]);
     return { filas: b, reciboTarde };
   }
@@ -4155,33 +4257,106 @@
   // solo se ponen al día las franjas, los grupos y esas tarjetas; si cambió por otro lado (llegó algo del banco, algo casó solo), la
   // página se pinta entera con lo leído, salvo que Edgar tenga algo a medias (entonces se vuelve a intentar un poco después). Y si algo
   // no cuadra, la página lo dice, como siempre
-  const BN_RELEE_MS = 6000, BN_RELEE_VECES = 4;
-  async function bnPorDetras(reintento) {
-    const x = S.bn.detras, serie = ++S.bj.serie;
-    clearTimeout(x.t); x.t = null;
+  // (P1, 14-dic) EN DOS TIEMPOS. Antes, cada respuesta releía todo eso en el momento: 19 pedidos en cuatro olas, con el control del
+  // banco al final, y contestando seguido se amontonaban (la relectura vieja no se cortaba; la base es chica y las hace en fila). Ahora:
+  //   · al momento, UNA lectura: los hermanos que esperan y las listas de la franja (bnAhora);
+  //   · cuando Edgar lleva BN_CALMA_MS sin contestar, la relectura entera de siempre, UNA (bnRelee). Si llega otra respuesta mientras
+  //     corre, se corta en silencio entre olas y, al acabar, sale otra.
+  // Se lee lo mismo y se pinta lo mismo; solo cambia cuándo. El control del banco va en la relectura de la calma: a mitad de una
+  // ráfaga no se fuerza (su rojo taparía la página mientras Edgar contesta; antes, el de una relectura vieja también se tiraba)
+  const BN_RELEE_MS = 6000, BN_RELEE_VECES = 4, BN_CALMA_MS = 2000;
+  function bnPorDetras() {
+    // (la franja que salga desde aquí ya trae esta respuesta: si no llega, la relectura de la calma la pide)
+    S.bn.detras.franjaLec = S.bn.lec.n + 1;
+    bnAhora();
+    bnProgramar(BN_CALMA_MS, false);
+  }
+  // EL RELOJ de la relectura: uno solo (la calma o un reintento; el nuevo quita al de antes, así los reintentos no se suman). La espera
+  // de la calma cuenta en `vuelo` (lo de después de contestar todavía no acabó); la de un reintento no, como antes
+  function bnProgramar(ms, reintento) {
+    const x = S.bn.detras;
+    clearTimeout(x.t);
+    if (x.calma) { x.calma = false; x.vuelo -= 1; }
+    if (!reintento) { x.calma = true; x.vuelo += 1; }
+    x.t = setTimeout(() => {
+      x.t = null;
+      if (x.calma) { x.calma = false; x.vuelo -= 1; }
+      bnRelee(reintento);
+    }, ms);
+  }
+  // (revisión) LA BANDEJA SE LEE ENTERA (al abrirla, tras «Deshacer», «Es su recibo», un «cambió» o al volver): eso ya trae lo que la
+  // relectura de la calma iba a traer, así que esa no sale (ni la que esperaba a que acabara la que corre, que se corta por la serie);
+  // y lo que se pidió al momento y llegue después se tira. Antes de P1 la serie tiraba las dos. Un reintento pendiente sigue, como antes
+  function bnSinCalma() {
+    const x = S.bn.detras;
+    x.abre += 1;
+    if (x.calma) { clearTimeout(x.t); x.t = null; x.calma = false; x.vuelo -= 1; }
+    if (x.otra === "nueva") x.otra = null;
+  }
+  // AL MOMENTO, después de contestar: los hermanos que esperan (los de una respuesta sin «Recordarlo»; los de una con él ya los pidió
+  // bnMirar) y las listas de la franja, en una sola lectura. Con las guardas de bnMirar: cada tarjeta lleva el número de esta tanda y
+  // solo se funde si nadie la pidió después y sigue en la Bandeja (lo contestado mientras tanto no vuelve); las listas de la franja,
+  // solo si no llegó antes otra más nueva (bnFundir, por `lec`); y si la Bandeja se leyó entera mientras tanto, nada. A diferencia de
+  // bnMirar, las tarjetas no pasan por «Mirándolo…»: lo que recomiendan no cambió por lo que Edgar dijo, solo se pone al día antes. Si
+  // no se puede leer, no pasa nada: siguen en lo que la relectura de la calma pide
+  function bnAhora() {
+    const d = S.bn.datos, x = S.bn.detras, m = S.bn.mirando;
+    if (!d || !bnViva() || S.pagina !== "bandeja" || !navigator.onLine) return;
+    const n = ++m.n, abre = x.abre, pedidos = bnConHermanos([...x.ids]).filter(id => d.tarjetas[id]);
+    pedidos.forEach(id => m.de.set(id, n));
+    const lec = bnLec();
+    x.vuelo += 1;
+    DB._rpc("fn_bandeja_leer", { p: { ids: pedidos } }).then(r => {
+      // (revisión) si Edgar salió de la Bandeja o se leyó entera mientras tanto, se tira, como antes la relectura de detrás: al volver
+      // se lee entera (y lo que esperaba sigue esperando)
+      if (S.pagina !== "bandeja" || x.abre !== abre) return;
+      if (!bnViva() || S.bn.datos !== d || !r || typeof r !== "object" || !r.tarjetas || typeof r.tarjetas !== "object") return;
+      const sigo = pedidos.filter(id => m.de.get(id) === n && d.tarjetas[id]), quiero = new Set(sigo);
+      const parte = { ...r, tarjetas: {}, faltan: (Array.isArray(r.faltan) ? r.faltan : []).filter(id => quiero.has(id)) };
+      for (const id of sigo) if (r.tarjetas[id]) parte.tarjetas[id] = r.tarjetas[id];
+      if (!bnFundir(parte, sigo, lec)) return;
+      sigo.forEach(id => { m.de.delete(id); x.ids.delete(id); });
+      if (d.faltan.length) bnSeguir();
+      bnQuieto(() => { bnRepintarFranja(); bnRepintarGrupos(); bnRefrescarTarjetas(sigo); });
+    }).catch(() => {}).finally(() => { x.vuelo -= 1; });
+  }
+  // LA RELECTURA ENTERA, una sola: si ya corre una, esta sale cuando aquella acabe (o se corte)
+  async function bnRelee(reintento) {
+    const x = S.bn.detras;
+    if (x.corriendo) { x.otra = x.otra === "nueva" || !reintento ? "nueva" : "reintento"; return; }
     if (!reintento) x.n = 0;
     if (!bnViva() || S.pagina !== "bandeja" || !navigator.onLine) return;
-    const pedidos = bnConHermanos([...x.ids]), lec = bnLec();
-    let leido, parte;
-    // (vuelo: cuántas de estas lecturas están en camino)
-    x.vuelo += 1;
-    try { [leido, parte] = await Promise.all([leerBandeja(false), DB._rpc("fn_bandeja_leer", { p: { ids: pedidos } })]); }
+    x.corriendo = true; x.vuelo += 1;
+    try { await bnReleeUna(x); }
+    finally {
+      x.corriendo = false; x.vuelo -= 1;
+      const otra = x.otra; x.otra = null;
+      if (otra) bnRelee(otra === "reintento");
+    }
+  }
+  async function bnReleeUna(x) {
+    const serie = ++S.bj.serie;
+    // (las tarjetas que esperan y, si la franja de después de la última respuesta no llegó, sus listas: una lectura; si no, ninguna)
+    const pedidos = bnConHermanos([...x.ids]), conParte = pedidos.length > 0 || S.bn.lec.puesta < x.franjaLec, lec = conParte ? bnLec() : null;
+    // (se corta entre olas si mientras tanto Edgar contestó otra cosa, volvió a abrir la Bandeja o salió de ella)
+    const corte = () => serie !== S.bj.serie || S.pagina !== "bandeja";
+    let leido, parte = null;
+    try { [leido, parte] = await Promise.all([leerBandeja(false, corte), conParte ? DB._rpc("fn_bandeja_leer", { p: { ids: pedidos } }) : null]); }
     catch (err) {
-      if (serie !== S.bj.serie || S.pagina !== "bandeja" || esFalloDeRed(err)) return;
+      if ((err && err.corte) || serie !== S.bj.serie || S.pagina !== "bandeja" || esFalloDeRed(err)) return;
       // (cuarta vuelta) SOLO UN CUADRE EN ROJO TAPA LA PÁGINA. Un fallo de esta relectura que no es un cuadre (un corte de la API, por
       // ejemplo) cambiaba la página entera por el rojo «La base no contestó bien · canceling statement due to statement timeout»
       // mientras Edgar ya escribía en la tarjeta siguiente, y lo contestado SÍ se había guardado. Ahora se dice en la franja y se
       // intenta otra vez (unas pocas veces, espaciadas); la página sigue como está
       if (err && err.control) return pintarError(err, pintarBandeja);
       x.mal = true;
-      if (x.n < BN_RELEE_VECES) { x.n += 1; x.t = setTimeout(() => { x.t = null; bnPorDetras(true); }, BN_RELEE_MS); }
+      if (x.n < BN_RELEE_VECES) { x.n += 1; bnProgramar(BN_RELEE_MS, true); }
       bnRepintarFranja();
       return;
     }
-    finally { x.vuelo -= 1; }
     if (serie !== S.bj.serie || S.pagina !== "bandeja" || !bnViva()) return;
     const estabaMal = x.mal; x.mal = false;
-    if (bnFundir(parte, pedidos, lec)) { pedidos.forEach(id => x.ids.delete(id)); if (S.bn.datos.faltan.length) bnSeguir(); }
+    if (parte && bnFundir(parte, pedidos, lec)) { pedidos.forEach(id => x.ids.delete(id)); if (S.bn.datos.faltan.length) bnSeguir(); }
     if (estabaMal) bnRepintarFranja(true);
     const filas = leido.filas, hay = S.bandeja || [];
     const igual = filas.length === hay.length && filas.every((f, i) => hay[i].movimiento_id === f.movimiento_id && S.bj.firmas.get(f.movimiento_id) === firmaMov(f));
@@ -4194,7 +4369,7 @@
     if (bnAMedias()) {
       if (x.n >= BN_RELEE_VECES) return;
       x.n += 1;
-      x.t = setTimeout(() => { x.t = null; bnPorDetras(true); }, BN_RELEE_MS);
+      bnProgramar(BN_RELEE_MS, true);
       return;
     }
     // (lo que llegó y la Bandeja nueva todavía no conoce: su tarjeta sale «pensando» y se pide con las que faltan)
@@ -4266,9 +4441,9 @@
     x.promesa = (async () => {
       const t = { registrados: [], ia: [], cobradas: { marcadas: [], hitos: [] } };
       try {
-        await leerMfa();
         // registrar toca el libro: pide el código del teléfono, como el «Así es» (sin él lo hace la tarea de la base)
-        if (!mfaActivo()) { x.sinCodigo = true; return null; }
+        // (revisión) se decide con lo que devolvió SU lectura, como antes de compartirla: no con S.mfa, que otra pantalla pudo soltar
+        if (!mfaActivo(await leerMfa())) { x.sinCodigo = true; return null; }
         x.sinCodigo = false;
         for (let i = 0; i < BN_SOLO_RONDAS; i++) {
           const r = await DB._rpc("fn_bandeja_solo", { p: { corrio: "pantalla" } });
@@ -6159,9 +6334,9 @@
     x.promesa = (async () => {
       const t = { registrados: [], altas: [], esperan: 0, preguntan: 0, dijoNo: 0, encendido: true, ia: [] };
       try {
-        await leerMfa();
         // registrar toca el libro: pide el código del teléfono, como el «Así es» (sin él lo hace la tarea de madrugada de la base)
-        if (!mfaActivo()) { x.sinCodigo = true; return null; }
+        // (revisión) con lo que devolvió SU lectura, como en la rutina de la Bandeja
+        if (!mfaActivo(await leerMfa())) { x.sinCodigo = true; return null; }
         x.sinCodigo = false;
         let sigue = null;
         for (let i = 0; i < SOLO_RONDAS; i++) {
@@ -7718,13 +7893,15 @@
     if (!navigator.onLine) return sinSenal(pintarMovimientos);
     let filas, reciboTarde = false;
     try {
+      // (P2) el control (no lleva conteo: no espera a nada), a la vez que la primera lectura
+      const ctlP = controlYa(["v_banco_movimientos"]);
       await saldos();
       await leerStripe();
       const vis = visibles(S.saldos);
       if (!S.movCuenta || !vis.some(c => c.cuenta === S.movCuenta)) S.movCuenta = vis.length ? vis[0].cuenta : null;
       const est = S.movEstado ? `&estado=eq.${encodeURIComponent(S.movEstado)}` : "";
       filas = S.movCuenta ? await DB._leer(`v_banco_movimientos?select=movimiento_id,fecha,monto,descripcion,memo,cheque,tipo_banco,estado,estado_motivo,casado_clase,casado_regla,casado_auto,asiento_numero,papel_tabla,papel_id,archivo,propuesta_motivo&cuenta=eq.${encodeURIComponent(S.movCuenta)}${est}&order=fecha.desc,movimiento_id.asc&limit=300`) : [];
-      reciboTarde = await controlarSinRecibo(["v_banco_movimientos"]);
+      reciboTarde = await controlarSinRecibo(["v_banco_movimientos"], undefined, ctlP);
     } catch (err) { return pintarError(err, pintarMovimientos); }
     if (S.pagina !== "movimientos") return;
     const estados = Object.keys(ESTADO_MOV);
