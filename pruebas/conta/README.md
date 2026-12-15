@@ -119,7 +119,7 @@ rehace, y el pegado termina con sus 9 filas.
   | Lote | Qué se pega | Qué trae | Qué debe verse al final |
   |---|---|---|---|
   | 01 | `docs/conta/arreglos/2026-12-14-duplicados-csv-plaid.sql` | C-F35: el mismo cargo por Plaid y por el estado de cuenta queda marcado de su gemelo | **10 filas «ok: …»**; el banco pasa a la 2026121403 |
-  | 02 | `docs/conta/arreglos/2026-12-14-pagador-cliente.sql` | C-F33: quién paga por un cliente (la tabla, la pregunta y lo suyo exacto primero; desde el 15-dic, quitarlo rehace ya los depósitos que lo nombraban) | **6 filas «ok: …»**; 2026121404 |
+  | 02 | `docs/conta/arreglos/2026-12-14-pagador-cliente.sql` | C-F33: quién paga por un cliente (la tabla, la pregunta y lo suyo exacto primero; desde el 15-dic, quitarlo rehace ya los depósitos que lo nombraban; decirlo rehace solo el depósito en que se dijo: los otros de ese pagador lo traen con «Casar otra vez») | **6 filas «ok: …»**; 2026121404 |
   | 03 | `docs/conta/arreglos/2026-12-14-tarjeta-corte.sql` | C-D11: la tarjeta que corta a mitad de mes (rehecho en la integración: también `v_banco_saldos`) | **6 filas «ok: …»**; 2026121405 |
   | 04 | `docs/conta/arreglos/2026-12-14-pago-en-linea.sql` | C-F36: el pago en línea de QuickBooks, la comisión y la suscripción | **6 filas «ok: …»**; 2026121406 |
   | 05 | `docs/conta/arreglos/2026-12-14-obra-del-dia.sql` | C-F29: la obra de ese día, solo en lo que puede llevarla | **6 filas «ok: …»**; la Bandeja pasa a la 2026121401 |
@@ -129,9 +129,18 @@ rehace, y el pegado termina con sus 9 filas.
   | 09 | `docs/conta/arreglos/2026-12-14-rls-una-vez.sql` | B1 (la lentitud de la base): 112 policies preguntan «¿es el dueño?» una vez por consulta | **6 filas «ok: …»**; la quinta, «ninguna otra policy de public pregunta una vez por fila» (las de `banco_pagadores` del 02 ya van envueltas) |
   | 10 | `docs/conta/arreglos/2026-12-14-jornal-control-rapido.sql` | B2: el control del jornal junta los patrones una vez | **4 filas «ok: …»**; la segunda dice la huella nueva de la vista |
 
-  **Después**: publicar la app (`js/conta.js`, `js/app.js`, `js/db.js`,
-  `css/conta.css`, `index.html` y `sw.js`: la semana 3 y el lote 1 de la
-  lentitud de la pantalla, app v312 y casco v219); en la
+  **Después**: publicar la app (la semana 3 y el lote 1 de la lentitud de
+  la pantalla) **sobre el `main` de ese momento**, no desde esta rama: esta
+  rama salió de `main` en la v311 y `main` siguió sin ella (el 15-dic iba
+  por la v317, casco v224, con lo de Operaciones y del estimador, que aquí
+  no está). Como en la v314: `js/conta.js` y `css/conta.css` enteros (los
+  de `main` son los de la v311 de esta rama); en `js/app.js` y `js/db.js`
+  **solo los parches** del lote 1 (P3 y P7: 41 y 5 líneas; copiarlos
+  enteros desharía en `main` lo del equipo sin dinero, O-F1/O-F2/O-F11, y
+  el estimador); y en `index.html` y `sw.js` de `main`, los números de
+  `conta.css`, `db.js`, `app.js` y `conta.js` y el casco **por encima de
+  los de `main`**: app **v318** y casco **v225** si `main` sigue en la v317
+  (si subió, uno más que lo que tenga; aquí van los mismos). En la
   app, Contabilidad → Bandeja → **«Casar otra vez»** una vez (lo piden el
   01, el 02 y el 04; un toque vale para todos); la consulta de solo lectura
   `docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql` (la corre quien
@@ -140,6 +149,10 @@ rehace, y el pegado termina con sus 9 filas.
   `c10-pruebas.sql` (84), `c11-pruebas.sql` (66) y `c16-pruebas.sql` (69,
   con hasta 6 omitidas). Las seis guardan su resultado en `pruebas.cN_resultado`
   aunque el SQL Editor deje de esperar (C-F39; la c6, desde la integración).
+  La c6 pesa 1 MB y la c17 unos 720 KB (lo más grande que Edgar ha pegado
+  eran 534 KB): si el SQL Editor no la deja pegar, no toca nada; la corre
+  quien lleva la app. Sobre una copia con los datos de verdad, la c6 puede
+  dar alguna «omitida» (la apertura ya está en el libro).
   Probado en el banco: ver «Integración del 14-dic» y «Integración final
   del 15-dic», abajo.
 
