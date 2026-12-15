@@ -7457,6 +7457,205 @@ async function escenaInt15(b, errs) {
   await cx.close();
   estado.c17 = false; estado.c18 = false; b19Reset(); cf33Reset(); cf36Reset(); cd11Reset();
   estado.mfaFactores = []; estado.sesionAal = undefined;
+  await escenaInt15Paginas(b, errs);
+}
+
+// (15-dic, tercera revisión de la integración) DE UNA PÁGINA A OTRA CON LA RED LENTA (va dentro de SOLO=int15 y de la corrida
+// entera). Una lectura entera de la Bandeja tirada porque salió otra después volvía sin nada, y quien no le pasa `vale` (el
+// Resumen, Movimientos, el control del recibo) miraba S.bn al terminar: la primera vez en la sesión, la Bandeja nueva parecía «sin
+// cargar» y el recibo que llegó después tapaba la página con el rojo de «El control del banco no cuadra». Y el error de una página
+// de la que Edgar ya se fue se pintaba encima de la que estaba. Cada caso en su propia sesión (la Bandeja nueva sin saber aún):
+//   · N1/N2: la Bandeja abierta y, mientras su Bandeja nueva tarda, el Resumen o Movimientos, con el recibo que llegó después;
+//   · N3: el Resumen al entrar y la Bandeja enseguida (ningún rojo, ni de paso);
+//   · S2a/S2b: la lectura entera vieja que llega tarde no pisa lo de la nueva, falle la vieja o falle la nueva;
+//   · N4: el error de una página vieja (su control del banco, lento y con error) no sale encima de la página a la que se fue Edgar;
+//   · N5: la lectura entera más nueva se queda sin señal mientras el Resumen la espera: dice «Sin señal», nunca el rojo del control.
+async function escenaInt15Paginas(b, errs) {
+  estado.c17 = true; estado.c18 = true; b19Reset(); cf33Reset(); cf36Reset(); cd11Reset();
+  estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
+  const rutaLeer = /\/rest\/v1\/rpc\/fn_bandeja_leer$/, rutaCtl = /\/rest\/v1\/rpc\/fn_banco_control$/;
+  const espera = ms => new Promise(listo => setTimeout(listo, ms));
+  const leerArgs = r => { try { return r.request().postDataJSON() || {}; } catch { return {}; } };
+  // una sesión nueva con la app abierta (Contabilidad todavía no); apunta cada rojo que se pinta, con la página en que estaba
+  const abrir = async nombre => {
+    const cx = await b.newContext({ viewport: { width: 1280, height: 1000 }, serviceWorkers: 'block' });
+    await simular(cx, 'dueno');
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push('int15 ' + nombre + ': ' + String(e).slice(0, 200)));
+    await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+    await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    await q.evaluate(() => { window.__rojos = []; new MutationObserver(() => { document.querySelectorAll('#conta-raiz .ct-rojo').forEach(r => { if (r.__visto) return; r.__visto = 1;
+      window.__rojos.push({ pagina: window.MXP_CONTA && window.MXP_CONTA._estado.pagina, t: r.textContent.replace(/\s+/g, ' ').trim().slice(0, 140) }); }); }).observe(document.body, { childList: true, subtree: true }); });
+    return { cx, q };
+  };
+  const entrar = async q => { await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q); };
+  const plano = async (q, sel) => (await texto(q, sel)).replace(/\s+/g, ' ').trim();
+  const ir = (q, pag) => q.evaluate(p => { window.MXP_CONTA.ir(p); return null; }, pag);
+  const estadoDe = q => q.evaluate(() => { const s = window.MXP_CONTA._estado; return { pagina: s.pagina, instalado: s.bn.instalado, datos: !!s.bn.datos, err: s.bn.err ? String(s.bn.err.message || s.bn.err).slice(0, 80) : null, rojos: window.__rojos }; });
+  // las lecturas enteras de fn_bandeja_leer: la base contesta AL PEDIRLA y la contestación llega `ms` después; `cuerpo(n)`: otra
+  // contestación para la n-ésima (un error)
+  const lentas = async (q, ms, cuerpo) => {
+    const pedidas = [];
+    await q.route(rutaLeer, async r => {
+      const a = leerArgs(r);
+      if (Array.isArray((a.p || {}).ids)) return r.fallback();
+      const n = pedidas.length; pedidas.push(Date.now());
+      const auth = r.request().headers()['authorization'] || '';
+      llamadas.push({ fn: 'fn_bandeja_leer', args: a, auth });
+      const c = cuerpo ? cuerpo(n) : null, foto0 = c ? null : rpc('fn_bandeja_leer', a, auth);
+      await espera(typeof ms === 'function' ? ms(n) : ms);
+      if (c) return r.fulfill({ status: c.status, headers: CORS, contentType: 'application/json', body: JSON.stringify(c.body) });
+      return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(foto0) });
+    });
+    return pedidas;
+  };
+  const esperarN = async (q, lista, n) => { for (let i = 0; i < 400 && lista.length < n; i++) await q.waitForTimeout(25); };
+  const RECIBO_ROJO = /El control del banco no cuadra/;
+
+  // ---- N1. LA BANDEJA (la primera vez en la sesión) → EL RESUMEN mientras su Bandeja nueva tarda, con el recibo que llegó después ----
+  // ---- N2. LO MISMO HACIA MOVIMIENTOS ----
+  for (const caso of ['N1', 'N2']) {
+    b19Reset();
+    const { cx, q } = await abrir(caso);
+    await entrar(q);
+    const inst0 = await q.evaluate(() => window.MXP_CONTA._estado.bn.instalado);
+    // (el recibo de un cargo ya registrado llega ahora: el control del banco lo dice en rojo, el cuadre del recibo)
+    b19Guion('recibos');
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = Date.now(); });
+    const pedidas = await lentas(q, 1500);
+    await ir(q, 'bandeja');
+    await esperarN(q, pedidas, 1); await q.waitForTimeout(150);
+    await ir(q, caso === 'N1' ? 'resumen' : 'movimientos');
+    await q.waitForTimeout(5000);
+    const st = await estadoDe(q);
+    const rojo = await q.locator('#conta-raiz .ct-rojo').count(), txt = await plano(q, '#conta-raiz'), aviso = await q.locator('#ct-mov-recibo').count();
+    await q.unroute(rutaLeer);
+    const det = JSON.stringify({ inst0, ...st, lecturas: pedidas.length, rojo, aviso, txt: txt.slice(0, 200) });
+    if (caso === 'N1') ok('(15-dic, tercera revisión) DE LA BANDEJA AL RESUMEN CON LA RED LENTA: la Bandeja abierta por primera vez en la sesión y, mientras su Bandeja nueva tarda, el Resumen (con el recibo que llegó después de registrar su cargo). El Resumen pinta sus fichas y «Llegó el recibo…» en «Qué atender»; nunca el rojo de «El control del banco no cuadra»',
+      inst0 == null && st.pagina === 'resumen' && st.instalado === true && rojo === 0 && st.rojos.length === 0 && /Llegó el recibo/.test(txt), det);
+    else ok('…y de la Bandeja a MOVIMIENTOS: pinta sus movimientos con el aviso del recibo («Se contesta en la Bandeja»); nunca el rojo del control',
+      inst0 == null && st.pagina === 'movimientos' && st.instalado === true && rojo === 0 && st.rojos.length === 0 && aviso === 1, det);
+    await cx.close();
+  }
+
+  // ---- N3. EL RESUMEN (al entrar) → LA BANDEJA enseguida, con el recibo que llegó después: ningún rojo, ni de paso ----
+  {
+    b19Reset(); b19Guion('recibos');
+    const { cx, q } = await abrir('N3');
+    const pedidas = await lentas(q, 1500);
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = Date.now(); });
+    await q.locator('#btn-conta').evaluate(x => x.click());
+    await esperarN(q, pedidas, 1); await q.waitForTimeout(100);
+    await ir(q, 'bandeja');
+    await q.waitForTimeout(5000); await pintado(q);
+    const st = await estadoDe(q);
+    const rojo = await q.locator('#conta-raiz .ct-rojo').count(), filas = await q.locator('#ct-bj-lista .ct-mov').count();
+    await q.unroute(rutaLeer);
+    ok('…el Resumen al entrar y la Bandeja enseguida (con el recibo que llegó después): la Bandeja pinta sus movimientos y en ningún momento sale el rojo del control, ni de paso encima de «Cargando…»',
+      st.pagina === 'bandeja' && rojo === 0 && filas > 0 && st.rojos.length === 0, JSON.stringify({ ...st, lecturas: pedidas.length, rojo, filas }));
+    await cx.close();
+  }
+
+  // ---- S2a. LA LECTURA ENTERA VIEJA FALLA Y LLEGA TARDE, DETRÁS DE LA NUEVA QUE CONTESTÓ BIEN: no pisa nada ----
+  // ---- S2b. LA NUEVA FALLA Y LA VIEJA, BIEN, LLEGA TARDE: el error de la última se queda (la franja lo dice) ----
+  for (const caso of ['S2a', 'S2b']) {
+    b19Reset();
+    const { cx, q } = await abrir(caso);
+    await entrar(q);
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = Date.now(); });
+    await q.evaluate(() => window.MXP_CONTA.ir('bandeja')); await pintado(q);
+    const malo = { status: 500, body: { code: 'XX000', message: 'falla de prueba (int15)', details: null, hint: null } };
+    const pedidas = await lentas(q, n => (n === 0 ? 1500 : 0), n => ((caso === 'S2a') === (n === 0) ? malo : null));
+    await ir(q, 'bandeja');
+    await esperarN(q, pedidas, 1); await q.waitForTimeout(100);
+    await ir(q, 'bandeja');
+    await esperarN(q, pedidas, 2);
+    await q.waitForTimeout(2500); await pintado(q);
+    const st = await estadoDe(q), rojo = await q.locator('#conta-raiz .ct-rojo').count();
+    await q.unroute(rutaLeer);
+    const det = JSON.stringify({ ...st, lecturas: pedidas.length, rojo });
+    if (caso === 'S2a') ok('…dos lecturas enteras de la Bandeja que se cruzan: la vieja falla y llega tarde, detrás de la nueva que contestó bien; la Bandeja nueva sigue, sin error guardado',
+      pedidas.length === 2 && st.datos && !st.err && rojo === 0, det);
+    else ok('…y al revés: la nueva falla y la vieja, bien, llega tarde; se queda el error de la última (la franja lo dice), sin la Bandeja nueva de la vieja',
+      pedidas.length === 2 && !st.datos && !!st.err && rojo === 0, det);
+    await cx.close();
+  }
+
+  // ---- N4. EL ERROR DE UNA PÁGINA DE LA QUE EDGAR YA SE FUE NO SE PINTA ENCIMA DE LA QUE ESTÁ ----
+  // (el control del banco de esa página, y solo el suyo, tarda 1,5 s y contesta con un error de la base)
+  // (el del Resumen es el único que lleva v_banco_saldos; los de Movimientos y la Bandeja, solo su vista)
+  const esDe = (v, vista) => (vista === 'v_banco_saldos' ? v.includes(vista) : v.length === 1 && v[0] === vista);
+  for (const [caso, de, a, vistaDe] of [['N4a', 'resumen', 'bandeja', 'v_banco_saldos'], ['N4b', 'movimientos', 'resumen', 'v_banco_movimientos'], ['N4c', 'bandeja', 'resumen', 'v_banco_bandeja']]) {
+    b19Reset();
+    const { cx, q } = await abrir(caso);
+    const pedidos = [];
+    await q.route(rutaCtl, async r => {
+      const v = (leerArgs(r).p_vistas || []);
+      if (pedidos.length || !esDe(v, vistaDe)) return r.fallback();
+      pedidos.push(Date.now());
+      await espera(1500);
+      return r.fulfill({ status: 500, headers: CORS, contentType: 'application/json', body: JSON.stringify({ code: 'XX000', message: 'falla de prueba del control (int15)', details: null, hint: null }) });
+    });
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = Date.now(); });
+    if (de === 'resumen') await q.locator('#btn-conta').evaluate(x => x.click());
+    else { await entrar(q); await ir(q, de); }
+    await esperarN(q, pedidos, 1); await q.waitForTimeout(100);
+    await ir(q, a);
+    await q.waitForTimeout(3000); await pintado(q);
+    const st = await estadoDe(q), rojo = await q.locator('#conta-raiz .ct-rojo').count();
+    const pinto = a === 'bandeja' ? await q.locator('#ct-bj-lista .ct-mov').count() : await q.locator('#conta-raiz .ct-ficha, #conta-raiz .ct-tb').count();
+    await q.unroute(rutaCtl);
+    ok(`(15-dic, tercera revisión) ${{ N4a: 'EL ERROR DE UNA PÁGINA DE LA QUE EDGAR YA SE FUE NO SE PINTA ENCIMA DE LA QUE ESTÁ: el Resumen al entrar, con su control del banco lento y con error, y la Bandeja enseguida: la Bandeja pinta, sin el rojo del Resumen',
+      N4b: '…Movimientos con su control lento y con error, y el Resumen enseguida: el Resumen pinta, sin el rojo de Movimientos',
+      N4c: '…la Bandeja con su control lento y con error, y el Resumen enseguida: el Resumen pinta, sin el rojo de la Bandeja' }[caso]}`,
+      pedidos.length === 1 && st.pagina === a && rojo === 0 && st.rojos.length === 0 && pinto > 0, JSON.stringify({ ...st, pedidos: pedidos.length, rojo, pinto }));
+    await cx.close();
+  }
+
+  // ---- N5. LA LECTURA ENTERA MÁS NUEVA SE QUEDA SIN SEÑAL MIENTRAS EL RESUMEN LA ESPERA ----
+  // (la Bandeja abierta y el Resumen enseguida, con el recibo que llegó después: la lista del banco de la Bandeja tarda 1,2 s, así
+  // que su Bandeja nueva sale DESPUÉS de la del Resumen; la del Resumen llega cuando ya salió la de la Bandeja y la espera, y esa se
+  // queda sin señal. El Resumen dice «Sin señal» con su «Reintentar», nunca el rojo del control; «Reintentar» lo pinta)
+  {
+    b19Reset();
+    const { cx, q } = await abrir('N5');
+    await entrar(q);
+    const inst0 = await q.evaluate(() => window.MXP_CONTA._estado.bn.instalado);
+    b19Guion('recibos');
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = Date.now(); });
+    const rutaLista = /\/rest\/v1\/v_banco_bandeja\?/, lista = [], pedidas = [];
+    await q.route(rutaLista, async r => { lista.push(Date.now()); await espera(1200); return r.fallback(); });
+    await q.route(rutaLeer, async r => {
+      const a = leerArgs(r);
+      if (Array.isArray((a.p || {}).ids)) return r.fallback();
+      const n = pedidas.length; pedidas.push(Date.now());
+      if (n > 1) return r.fallback();
+      const auth = r.request().headers()['authorization'] || '';
+      llamadas.push({ fn: 'fn_bandeja_leer', args: a, auth });
+      if (n === 1) { await espera(1500); return r.abort('failed'); }
+      const foto0 = rpc('fn_bandeja_leer', a, auth);
+      await espera(2000);
+      return r.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(foto0) });
+    });
+    await ir(q, 'bandeja');
+    await esperarN(q, lista, 1); await q.waitForTimeout(50);
+    await ir(q, 'resumen');
+    await q.waitForTimeout(4500);
+    const st = await estadoDe(q), txt = await plano(q, '#conta-raiz');
+    await q.unroute(rutaLista); await q.unroute(rutaLeer);
+    const sinSenal = /Sin señal/.test(txt), pinta = /Llegó el recibo/.test(txt);
+    // (si el «Sin señal» fuera el de la Bandeja, pintado encima del Resumen, su «Reintentar» se quedaría en «Cargando…»: no se espera más)
+    let colgado = false;
+    if ((await q.locator('#ct-reintentar').count()) === 1) { await q.locator('#ct-reintentar').click(); await q.waitForTimeout(300); await pintado(q).catch(() => { colgado = true; }); }
+    const txt2 = await plano(q, '#conta-raiz'), st2 = await estadoDe(q);
+    ok('(15-dic, tercera revisión) …la lectura entera más nueva (la de la Bandeja) se queda sin señal mientras el Resumen la espera: el Resumen dice «Sin señal» (o pinta, si llegó a tiempo), nunca el rojo de «El control del banco no cuadra»; su «Reintentar» pinta el Resumen con «Llegó el recibo…»',
+      inst0 == null && pedidas.length >= 2 && st.pagina === 'resumen' && (sinSenal || pinta) && !st2.rojos.some(x => RECIBO_ROJO.test(x.t))
+        && st2.pagina === 'resumen' && /Llegó el recibo/.test(txt2) && (await q.locator('#conta-raiz .ct-rojo').count()) === 0,
+      JSON.stringify({ inst0, lecturas: pedidas.length, sinSenal, pinta, colgado, rojos: st2.rojos, instalado: st2.instalado, txt: txt.slice(0, 160) }));
+    await cx.close();
+  }
+
+  estado.c17 = false; estado.c18 = false; b19Reset(); cf33Reset(); cf36Reset(); cd11Reset();
+  estado.mfaFactores = []; estado.sesionAal = undefined;
 }
 
 //@F19-ESCENA-FIN

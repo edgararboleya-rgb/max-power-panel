@@ -626,7 +626,9 @@
       if (tb.err && esFalloDeRed(tb.err)) throw tb.err;
       // (tablero, c16) sin el tablero, «Este mes» de siempre (con el tablero, la tarjeta de resultados dice eso y más)
       if (!tb.d) mes = await leerMes();
-    } catch (err) { if (mia !== S.tab.serie) return; return pintarError(err, pintarResumen); }
+    // (15-dic, tercera revisión) el error de una pintada vieja, o de cuando Edgar ya se fue a otra página, no se pinta encima de la
+    // página en la que está (pasaba con el Resumen al entrar y la Bandeja enseguida: su rojo salía sobre «Cargando…» de la Bandeja)
+    } catch (err) { if (mia !== S.tab.serie || S.pagina !== "resumen") return; return pintarError(err, pintarResumen); }
     if (S.pagina !== "resumen" || mia !== S.tab.serie) return;
     pintarBadge();
     const vis = visibles(lista);
@@ -3140,8 +3142,9 @@
     if (otraDespues() || S.pagina !== "bandeja") return;
     let leido;
     // (segunda revisión) y lo que guarda su Bandeja nueva, también solo si sigue siendo la última (leerBandejaNueva)
+    // (tercera revisión) y su error, solo si Edgar sigue en la Bandeja (si se fue a otra página, no se pinta encima de esa)
     try { leido = await leerBandeja(true, null, () => !otraDespues()); }
-    catch (err) { if (otraDespues()) return; return pintarError(err, pintarBandeja); }
+    catch (err) { if (otraDespues() || S.pagina !== "bandeja") return; return pintarError(err, pintarBandeja); }
     if (otraDespues() || S.pagina !== "bandeja") return;
     bandejaPoner(leido);
     S.bn.detras.mal = false;
@@ -3982,14 +3985,28 @@
   // estaba mirando, las partes pedidas): una lectura entera más vieja que llegaba tarde pisaba lo de la nueva, y el depósito que se
   // abría volvía a decir «Me dijiste que … paga por…» con su «Así es», ya quitado. Ahora, si salió otra lectura entera después (o
   // la página que la pidió ya pidió otra: `vale`), lo que llega no se guarda ni cambia nada; sin señal, lanza como siempre
-  let bnEnteraN = 0;
-  async function leerBandejaNueva(vale) {
-    if (S.bn.instalado === false) return null;
-    const mia = ++bnEnteraN, sigue = () => mia === bnEnteraN && (!vale || vale());
+  // (15-dic, tercera revisión) …Y QUIEN LA ESPERA VE LA MÁS NUEVA. La que se tira porque salió otra después ya no vuelve con las
+  // manos vacías: el Resumen, Movimientos y el control del recibo (controlarSinRecibo) no le pasan `vale` y miran S.bn nada más
+  // terminar, y una lectura tirada que no ponía nada dejaba la Bandeja nueva como «sin cargar» (S.bn.instalado aún sin saber) la
+  // primera vez que se abría: el recibo que llegó después volvía a tapar la página con el rojo de «El control del banco no cuadra»
+  // (la Bandeja abierta y, antes de que pinte, el Resumen o Movimientos). Ahora, si quien la pidió la sigue queriendo, espera a la
+  // lectura entera más nueva y vuelve con lo de esa (lo que esa guardó); si esa se queda sin señal, lanza lo mismo
+  let bnEnteraN = 0, bnEnteraP = Promise.resolve(null);
+  function leerBandejaNueva(vale) {
+    if (S.bn.instalado === false) return Promise.resolve(null);
+    const mia = ++bnEnteraN, p = bnLeerEntera(mia, vale);
+    // (la más nueva, para quien se quede esperando detrás; su «sin señal» lo recoge quien la pidió, o quien la espera)
+    bnEnteraP = p; p.catch(() => {});
+    return p;
+  }
+  async function bnLeerEntera(mia, vale) {
+    const quiere = () => !vale || vale(), sigue = () => mia === bnEnteraN && quiere();
+    // (tirada porque salió otra entera después: si quien la pidió la sigue queriendo, lo de la más nueva; si no, nada)
+    const detras = () => (mia !== bnEnteraN && quiere() ? bnEnteraP : null);
     try {
       const lec = bnLec();
       const r = await DB._rpc("fn_bandeja_leer", { p: {} });
-      if (!sigue()) return null;
+      if (!sigue()) return detras();
       if (!r || typeof r !== "object" || !r.version || !r.tarjetas || typeof r.tarjetas !== "object") { S.bn.instalado = false; S.bn.datos = null; S.bn.err = null; return null; }
       S.bn.instalado = true; S.bn.datos = r; S.bn.err = null; S.bn.quiza = null;
       S.bn.lec.puesta = Math.max(S.bn.lec.puesta, lec); S.bn.mirando.de.clear();
@@ -3998,7 +4015,7 @@
       return r;
     } catch (err) {
       if (esFalloDeRed(err)) throw err;
-      if (!sigue()) return null;
+      if (!sigue()) return detras();
       S.bn.datos = null;
       if (faltaC10(err)) { S.bn.instalado = false; S.bn.err = null; return null; }
       S.bn.err = err;
@@ -4008,7 +4025,7 @@
       // prestamista (de más, nunca de menos). Si tampoco contesta, las tarjetas salen como antes y frena la base
       try { const z = await DB._rpc("fn_bandeja_prestamista_quiza", { p_ids: null }); if (sigue()) S.bn.quiza = z && typeof z === "object" ? z : null; }
       catch (_) { if (sigue()) S.bn.quiza = null; }
-      return null;
+      return detras();
     }
   }
   // (C-F3) con la Bandeja nueva caída, ¿este pendiente puede ser de un prestamista?
@@ -7987,7 +8004,8 @@
       const est = S.movEstado ? `&estado=eq.${encodeURIComponent(S.movEstado)}` : "";
       filas = S.movCuenta ? await DB._leer(`v_banco_movimientos?select=movimiento_id,fecha,monto,descripcion,memo,cheque,tipo_banco,estado,estado_motivo,casado_clase,casado_regla,casado_auto,asiento_numero,papel_tabla,papel_id,archivo,propuesta_motivo&cuenta=eq.${encodeURIComponent(S.movCuenta)}${est}&order=fecha.desc,movimiento_id.asc&limit=300`) : [];
       reciboTarde = await controlarSinRecibo(["v_banco_movimientos"], undefined, ctlP);
-    } catch (err) { return pintarError(err, pintarMovimientos); }
+      // (15-dic, tercera revisión) si Edgar ya se fue a otra página, su error no se pinta encima de esa
+    } catch (err) { if (S.pagina !== "movimientos") return; return pintarError(err, pintarMovimientos); }
     if (S.pagina !== "movimientos") return;
     const estados = Object.keys(ESTADO_MOV);
     // la cabecera lleva los selectores; la tabla es densa en la computadora y en el teléfono se apila en dos líneas (data-col pone las etiquetas)

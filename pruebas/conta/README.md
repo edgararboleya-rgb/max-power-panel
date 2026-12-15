@@ -3182,6 +3182,40 @@ MX011). Con las secuencias como las tiene producción, c9 41 y c11 66 en
 esa misma copia (en producción la c9 salió en verde el 11-dic). c11 no va
 en el lote (nada de él la cambia); en la carpeta de Edgar no hay P5.
 
+**Tercera revisión (15-dic).** (1) Una lectura entera de la Bandeja nueva
+que se tira porque salió otra después ya no vuelve con las manos vacías:
+si quien la pidió la sigue queriendo, espera a la lectura entera más nueva
+y vuelve con lo de esa (`leerBandejaNueva` y `bnLeerEntera`, con
+`bnEnteraP`); si la más nueva se queda sin señal, lanza lo mismo. Con la
+segunda revisión, quien no le pasa `vale` (el Resumen, Movimientos y
+`controlarSinRecibo`) miraba `S.bn` al terminar y, la primera vez en la
+sesión, la Bandeja nueva parecía sin cargar: el recibo que llegó después
+volvía a tapar la página con el rojo de «El control del banco no cuadra»
+y su tabla (la Bandeja abierta y, antes de que pinte, el Resumen o
+Movimientos). Lo que guarda la última lectura entera sigue como en la
+segunda revisión: la vieja que llega tarde no pisa nada, falle ella o
+falle la nueva. (2) El error de una página de la que Edgar ya se fue no
+se pinta encima de la que está: el Resumen, Movimientos y la Bandeja
+miran la página antes de `pintarError`. Antes, el Resumen al entrar y la
+Bandeja enseguida pintaba el rojo del Resumen sobre «Cargando…» de la
+Bandeja, y el «Sin señal» de una Bandeja vieja salía sobre el Resumen con
+un «Reintentar» que se quedaba en «Cargando…». `SOLO=int15` (y la corrida
+entera) acaba con `escenaInt15Paginas`, cada caso en su propia sesión: N1
+y N2 (de la Bandeja al Resumen o a Movimientos con la red lenta y el
+recibo que llegó después), N3 (el Resumen al entrar y la Bandeja
+enseguida: ningún rojo, ni de paso), S2a y S2b (la lectura vieja que
+llega tarde), N4a, N4b y N4c (el control del banco de la página de la que
+se fue, lento y con error) y N5 (la lectura entera más nueva se queda sin
+señal mientras el Resumen la espera: «Sin señal» y su «Reintentar» lo
+pinta; nunca el rojo del control). Con el `conta.js` de la segunda
+revisión fallan 7 (N1, N2, N3, las tres N4 y N5); con el de 5ef0910,
+S2a, S2b, las tres N4, N5 y las 2 de la segunda revisión; sin la espera a
+la más nueva, N1, N2 y N5; sin lo de la página, las tres N4 y N5; si la
+más nueva sin señal volviera sin nada (sin lanzar), N5. `pantalla.js`
+entera: 1,728 ✓ y 0 ✗, «Todo en orden». En la carpeta de Edgar, lo
+de que no hay P5 dice ahora que el 09 sí escribe de otra forma la regla
+de quién ve las facturas (lo mismo, preguntado una vez).
+
 ### La lentitud, lote 1 de la base (14-dic)
 
 Del plan de la lentitud. Solo cambian CUÁNTO trabaja la base; lo que
