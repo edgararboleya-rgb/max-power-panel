@@ -491,6 +491,16 @@
 -- 113 UNA TARJETA CON SOLO UN AVISO (la cuota de un prestamista; un peaje
 --    con la propuesta de la IA de antes repartida en dos cuentas) tampoco
 --    trae la obra de ese día si no puede llevarla, y dice por qué.
+-- (15-dic-2026, solo pruebas; nada de la app cambia) LA 54 YA NO CHOCA CON
+-- LOS RECIBOS DE VERDAD. En la copia con los datos de verdad salía «NO:
+-- B17-54C casado, B17-54F pendiente…» con la rutina completa en una vuelta
+-- (en producción, igual el 11-dic): un recibo de una tienda de material que
+-- esperaba en la bandeja de los puentes se parecía al seguro de la prueba
+-- (en el monto y en una palabra del comercio), c6 lo frenaba («Ya subiste el recibo de esta
+-- compra…»), no se recordaba y el siguiente no entraba solo. El comercio de
+-- la prueba ya no lleva una palabra de una tienda de verdad («TIENDAZZ») y
+-- cada monto se aparta de los recibos de esos días (pg_temp.b17_libre: en el
+-- banco, el mismo de siempre). Lo que prueba no cambia.
 -- =====================================================================
 -- (14-dic-2026, C-F39) NADA A LA PANTALLA HASTA EL FINAL. El SQL Editor de
 -- Supabase deja de esperar a los 3 minutos y cierra la conexión; si después
@@ -3350,6 +3360,28 @@ begin
   insert into _pruebas values (53, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
+-- (15-dic) UN MONTO DE PRUEBA QUE NO SE PARECE A NINGÚN RECIBO DE VERDAD. c6 frena un cargo cuyo recibo puede estar ya en la app
+-- (el del mismo monto, o uno a 12 % o menos en los días de la compra: «Ya subiste el recibo de esta compra…», «Hay un recibo que se
+-- le parece…»): con los datos de verdad, un recibo de una tienda de material que esperaba en la bandeja de los puentes, de monto
+-- parecido al seguro de la 54 y con una palabra del comercio en común, frenaba ese seguro, no entraba lo recordado y la 54 salía «NO» (en producción salió así
+-- el 11-dic: el reloj no era todo; en la copia con los datos de verdad, el 15-dic, con la rutina completa en una vuelta). Sin ningún recibo a 15 % o menos de 14 días antes a 7 después, el monto se queda
+-- (en el banco, siempre); si lo hay, sube un 37 % cada vez hasta que no haya ninguno. (Y el comercio de la prueba ya no lleva el
+-- nombre de una tienda de verdad: c6 también junta un cargo con un recibo de su cuenta por una palabra del comercio, sin mirar el monto)
+create or replace function pg_temp.b17_libre(p_monto numeric, p_dia date default null) returns numeric language plpgsql as $$
+declare
+  v numeric := p_monto;
+  d date := coalesce(p_dia, pg_temp.b17_d());
+begin
+  for i in 1 .. 30 loop
+    exit when not exists (select 1 from recibos r
+                           where r.total is not null and r.total > 0 and r.estado is distinct from 'anulado'
+                             and abs(r.total - abs(v)) <= 0.15 * greatest(r.total, abs(v))
+                             and coalesce(r.fecha, fn_fecha_miami(r.creado)) between d - 14 and d + 7);
+    v := round(v * 1.37, 2);
+  end loop;
+  return v;
+end $$;
+
 -- 54. EL AYUNTAMIENTO QUE COBRA LA LUZ Y LOS PERMISOS: dos contrapartes, y lo recordado no vale si el banco ahora dice otra cosa.
 do $$
 declare
@@ -3381,8 +3413,8 @@ begin
   end if;
   begin
     perform pg_temp.b17_montar();
-    m1 := pg_temp.b17_mov('B17-54A', -120.13, 'CITY OF BDIECISIETE UTILITIES 0001');
-    m2 := pg_temp.b17_mov('B17-54B', -350.17, 'CITY OF BDIECISIETE BLDG PERMIT 22', null, null, v_dia);
+    m1 := pg_temp.b17_mov('B17-54A', pg_temp.b17_libre(-120.13), 'CITY OF BDIECISIETE UTILITIES 0001');
+    m2 := pg_temp.b17_mov('B17-54B', pg_temp.b17_libre(-350.17, v_dia), 'CITY OF BDIECISIETE BLDG PERMIT 22', null, null, v_dia);
     perform pg_temp.b17_ser('dueno');
     select fn_bandeja_contraparte(mb.desc_norm, mb.memo, mb.monto, mb.tipo_banco, mb.cheque)->>'clave' into k1 from movimientos_banco mb where mb.id = m1;
     select fn_bandeja_contraparte(mb.desc_norm, mb.memo, mb.monto, mb.tipo_banco, mb.cheque)->>'clave' into k2 from movimientos_banco mb where mb.id = m2;
@@ -3390,12 +3422,12 @@ begin
     r1 := pg_temp.b17_hacer(m1, 'gasto', '{"cuenta":"6110"}', '{"recordar": true, "solo": true, "fuente": "mas"}');
     rec2 := pg_temp.b17_rec(m2);
     -- un comercio corriente con dos descripciones: el seguro (se recuerda, que entre solo) y, después, una pizza
-    m5 := pg_temp.b17_mov('B17-54E', -61.13, 'ZZ BDIECISIETE DEPOT INSURANCE 01');
+    m5 := pg_temp.b17_mov('B17-54E', pg_temp.b17_libre(-61.13), 'ZZ BDIECISIETE TIENDAZZ INSURANCE 01');
     r5 := pg_temp.b17_hacer(m5, 'gasto', '{"cuenta":"6200"}', '{"recordar": true, "solo": true, "fuente": "mas"}');
-    m3 := pg_temp.b17_mov('B17-54C', -88.19, 'CITY OF BDIECISIETE UTILITIES 0002');
-    m4 := pg_temp.b17_mov('B17-54D', -410.23, 'CITY OF BDIECISIETE BLDG PERMIT 23');
-    m6 := pg_temp.b17_mov('B17-54F', -23.17, 'ZZ BDIECISIETE DEPOT INSURANCE 02');
-    m7 := pg_temp.b17_mov('B17-54G', -19.19, 'ZZ BDIECISIETE DEPOT PIZZA 03');
+    m3 := pg_temp.b17_mov('B17-54C', pg_temp.b17_libre(-88.19), 'CITY OF BDIECISIETE UTILITIES 0002');
+    m4 := pg_temp.b17_mov('B17-54D', pg_temp.b17_libre(-410.23), 'CITY OF BDIECISIETE BLDG PERMIT 23');
+    m6 := pg_temp.b17_mov('B17-54F', pg_temp.b17_libre(-23.17), 'ZZ BDIECISIETE TIENDAZZ INSURANCE 02');
+    m7 := pg_temp.b17_mov('B17-54G', pg_temp.b17_libre(-19.19), 'ZZ BDIECISIETE TIENDAZZ PIZZA 03');
     -- (14-dic, C-F39) la rutina corta por reloj (completo = false) y la pantalla la llama otra vez mientras siga entrando algo:
     -- aquí también (con la base lenta, 3 s no daban para los dos cargos: el 11-dic, «NO: B17-54C casado, B17-54F pendiente…»)
     s := pg_temp.b17_solo_todo();

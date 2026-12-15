@@ -370,6 +370,13 @@
 -- del mes anterior y el 31 de diciembre del año anterior son el mismo día,
 -- y sus dos avisos (otro mes, otro año) se juntaban en uno; las horas «de
 -- otro año» van entonces el 30 de diciembre. Lo que prueba no cambia.
+-- (15-dic-2026, solo pruebas; nada de la app cambia) UN PAGO DE PRUEBA CON
+-- UN GEMELO DE VERDAD. En la copia con los datos de verdad la 26 salía en
+-- rojo (MX008, «el banco trajo este movimiento dos veces»): su segundo
+-- pago caía a un día de un pago de verdad del mismo monto y el banco lo
+-- marcaba «posible duplicado». Ahora c10_cargo dice que no es el mismo,
+-- como Edgar en la Bandeja, cuando el gemelo no es otro movimiento de
+-- prueba; en el banco no pasa nunca. Lo que prueba no cambia.
 -- Última sentencia: select * from _pruebas order by n;
 -- =====================================================================
 -- (14-dic-2026, C-F39) NADA A LA PANTALLA HASTA EL FINAL. El SQL Editor de
@@ -581,6 +588,15 @@ begin
                'id', p_id, 'fecha', p_fecha::text, 'plaid_monto', p_monto::text, 'descripcion', p_desc, 'memo', p_memo,
                'tipo', case when p_monto < 0 then 'CREDIT' else 'DEBIT' end, 'pendiente', false)))));
   select m.id into v_mov from movimientos_banco m where m.id_externo = p_id order by m.importado_el desc limit 1;
+  -- (15-dic) UN GEMELO DE VERDAD. Con los datos de verdad, un pago de prueba de monto redondo puede caer a 3 días o menos de un pago
+  -- de verdad del mismo monto en esa cuenta, y el banco lo marca «posible duplicado»: c10 no lo reparte
+  -- hasta que se diga si es el mismo (MX008), y la prueba salía en rojo por eso (la 26, en la copia con los datos de verdad del
+  -- 15-dic). No es el mismo: se dice, como lo diría Edgar en la Bandeja (fn_banco_duplicado, false), y el pago de prueba sigue como
+  -- en el banco. Se deshace con la prueba. Un gemelo que es otro movimiento de prueba no se toca
+  if exists (select 1 from movimientos_banco m join movimientos_banco o on o.id = m.posible_duplicado_de
+              where m.id = v_mov and m.duplicado is null and coalesce(o.desc_norm, '') !~ 'C10 PRUEBA') then
+    perform fn_banco_duplicado(v_mov, false, 'c10-pruebas: un pago de prueba, no el de verdad del mismo monto');
+  end if;
   perform fn_banco_casar(v_mov);
   perform pg_temp.c10_ser('editor');
   select fn_jornal_texto(m.desc_norm, m.memo) into v_txt from movimientos_banco m where m.id = v_mov;
