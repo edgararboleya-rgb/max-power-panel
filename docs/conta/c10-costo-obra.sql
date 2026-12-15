@@ -857,6 +857,24 @@
 --     el c10 de antes falla: el pago a la otra persona entra solo). Para
 --     producción, sin volver a pegar este archivo:
 --     docs/conta/arreglos/2026-12-09-ayudantes.sql.
+--
+-- CAMBIO DEL 14-dic-2026 (B2, la lentitud): EL CONTROL DEL JORNAL JUNTA LOS
+-- PATRONES UNA VEZ. Solo cambia v_jornal_control, en su cuadre 60 («un pago
+-- casa con varias personas»); ningún resultado cambia.
+--   · QUÉ PASABA. Para cada cargo que espera en la Bandeja, y para cada
+--     persona activa, miraba si su patrón es válido (fn_jornal_patron_mal,
+--     unas 20 expresiones regulares): 1.548 llamadas con 387 cargos y 4
+--     personas, cada vez que se abre la Bandeja.
+--   · QUÉ CAMBIA. Los patrones válidos se juntan una vez por consulta (una
+--     subconsulta sin correlación: Postgres la calcula una sola vez) y cada
+--     cargo se compara con esa lista. Los mismos patrones, repetidos
+--     incluidos; sin ninguno válido, 0, como antes. En el banco con el
+--     volumen de producción, de 79 a 43 ms de CPU (de 105 a 64 con la
+--     cuadrilla en uso), y 8 llamadas en vez de 1.548.
+--   · La marca NO sube (fn_jornal_version sigue en 2026120901): lo que hace
+--     el jornal no cambia, y nada pide esta versión. Para producción, sin
+--     volver a pegar este archivo: docs/conta/arreglos/2026-12-14-jornal-
+--     control-rapido.sql (se reconoce por la huella de la vista).
 -- =====================================================================
 -- (Lo primero, como en c4 y c6: el pegado espera un candado como mucho
 -- medio segundo. Con la app leyendo o repartiendo, para con 55P03 («lock
@@ -5652,11 +5670,15 @@ select z.orden, z.cuadre, z.nivel, z.ok, z.detalle
                       from public.jornal_config c
                      where c.id = 1 and c.cuenta_sin_obra is not null and public.fn_jornal_cuenta_mal(c.cuenta_sin_obra, 'sin_obra') is not null
                     union all
+                    -- (los patrones válidos, juntados UNA vez por consulta: la subconsulta no depende del cargo y
+                    -- Postgres la calcula una sola vez. Antes fn_jornal_patron_mal corría por cada cargo y cada
+                    -- persona. Los mismos patrones, repetidos incluidos: el mismo número. B2, 14-dic-2026)
                     select format('el pago del %s por %s («%s») casa con %s personas', mm.fecha, -mm.monto, left(coalesce(mm.descripcion, ''), 60), k.n)
                       from public.movimientos_banco mm
-                      cross join lateral (select count(*) as n from public.jornal_personas jp
-                                           where jp.activa and public.fn_jornal_patron_mal(jp.patron) is null
-                                             and public.fn_jornal_texto(mm.desc_norm, mm.memo) ~* jp.patron) k
+                      cross join lateral (select count(*) as n
+                                            from unnest((select array_agg(jp.patron) from public.jornal_personas jp
+                                                          where jp.activa and public.fn_jornal_patron_mal(jp.patron) is null)) pv(patron)
+                                           where public.fn_jornal_texto(mm.desc_norm, mm.memo) ~* pv.patron) k
                      where mm.estado = 'pendiente' and mm.monto < 0 and k.n > 1) y) t
     union all
     -- 70 (un aviso): ningún pago de una persona dada de alta resuelto en la Bandeja por OTRO camino (clasificado a mano, o
