@@ -101,7 +101,9 @@ rehace, y el pegado termina con sus 9 filas.
   (encima del lote del 9-dic; producción tiene el banco y la Bandeja de la
   marca 2026120901). Cada archivo entero, en una pestaña vacía, Run. Los
   números son los de la carpeta que se le da a Edgar (`01-PEGAR-…` a
-  `08-PEGAR-…`, con su `PASOS-14dic.md`). Primero los cuatro del banco (c6
+  `10-PEGAR-…`, con su `PASOS-14dic.md`; desde la integración final del
+  15-dic van detrás los dos de la lentitud de la base, el 09 y el 10, y
+  el 02 quita bien lo de un pagador). Primero los cuatro del banco (c6
   de la 2026120901 a la 2026121406), después los tres de la Bandeja (c17 de
   la 2026120901 a la 2026121403) y al final el de la integración (c17 a la
   2026121404: pide la Bandeja del tope de la obra, y usa lo que el banco de
@@ -111,29 +113,35 @@ rehace, y el pegado termina con sus 9 filas.
   el que se pega para con **MX000** sin tocar nada y dice cuál pegar antes.
   Pegados otra vez con el lote ya completo, el 01, 02, 03, 05, 06 y 07
   paran con **MX000** y «… ya trae este arreglo: no hace falta pegarlo» (no
-  tocan nada); el 04 y el 08 dicen «ya tenía».
+  tocan nada); el 04 y el 08 dicen «ya tenía», y el 09 y el 10 «ya
+  estaba».
 
   | Lote | Qué se pega | Qué trae | Qué debe verse al final |
   |---|---|---|---|
   | 01 | `docs/conta/arreglos/2026-12-14-duplicados-csv-plaid.sql` | C-F35: el mismo cargo por Plaid y por el estado de cuenta queda marcado de su gemelo | **10 filas «ok: …»**; el banco pasa a la 2026121403 |
-  | 02 | `docs/conta/arreglos/2026-12-14-pagador-cliente.sql` | C-F33: quién paga por un cliente (la tabla, la pregunta y lo suyo exacto primero) | **6 filas «ok: …»**; 2026121404 |
+  | 02 | `docs/conta/arreglos/2026-12-14-pagador-cliente.sql` | C-F33: quién paga por un cliente (la tabla, la pregunta y lo suyo exacto primero; desde el 15-dic, quitarlo rehace ya los depósitos que lo nombraban) | **6 filas «ok: …»**; 2026121404 |
   | 03 | `docs/conta/arreglos/2026-12-14-tarjeta-corte.sql` | C-D11: la tarjeta que corta a mitad de mes (rehecho en la integración: también `v_banco_saldos`) | **6 filas «ok: …»**; 2026121405 |
   | 04 | `docs/conta/arreglos/2026-12-14-pago-en-linea.sql` | C-F36: el pago en línea de QuickBooks, la comisión y la suscripción | **6 filas «ok: …»**; 2026121406 |
   | 05 | `docs/conta/arreglos/2026-12-14-obra-del-dia.sql` | C-F29: la obra de ese día, solo en lo que puede llevarla | **6 filas «ok: …»**; la Bandeja pasa a la 2026121401 |
   | 06 | `docs/conta/arreglos/2026-12-14-aplicar-esperan.sql` | C-F31: «aplicar a los que esperan» | **6 filas «ok: …»**; 2026121402 |
   | 07 | `docs/conta/arreglos/2026-12-14-tope-obra.sql` | C-F30: el tope de la obra, «Repartir entre obras» y «Material en bodega» | **8 filas «ok: …»**; 2026121403 |
   | 08 | `docs/conta/arreglos/2026-12-14-bandeja-cobros.sql` | Integración: C-F33 y C-F36 en la tarjeta del depósito (la recomendación) | **6 filas «ok: …»**; 2026121404 |
+  | 09 | `docs/conta/arreglos/2026-12-14-rls-una-vez.sql` | B1 (la lentitud de la base): 112 policies preguntan «¿es el dueño?» una vez por consulta | **6 filas «ok: …»**; la quinta, «ninguna otra policy de public pregunta una vez por fila» (las de `banco_pagadores` del 02 ya van envueltas) |
+  | 10 | `docs/conta/arreglos/2026-12-14-jornal-control-rapido.sql` | B2: el control del jornal junta los patrones una vez | **4 filas «ok: …»**; la segunda dice la huella nueva de la vista |
 
-  **Después**: publicar la app (`js/conta.js` y `css/conta.css`); en la
+  **Después**: publicar la app (`js/conta.js`, `js/app.js`, `js/db.js`,
+  `css/conta.css`, `index.html` y `sw.js`: la semana 3 y el lote 1 de la
+  lentitud de la pantalla, app v312 y casco v219); en la
   app, Contabilidad → Bandeja → **«Casar otra vez»** una vez (lo piden el
   01, el 02 y el 04; un toque vale para todos); la consulta de solo lectura
   `docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql` (la corre quien
   lleva la app, no Edgar). **Y para comprobar**, seis suites, una a la vez:
-  `c6-pruebas.sql` (206), `c17-pruebas.sql` (115), `c9-pruebas.sql` (41),
+  `c6-pruebas.sql` (207), `c17-pruebas.sql` (115), `c9-pruebas.sql` (41),
   `c10-pruebas.sql` (84), `c11-pruebas.sql` (66) y `c16-pruebas.sql` (69,
   con hasta 6 omitidas). Las seis guardan su resultado en `pruebas.cN_resultado`
   aunque el SQL Editor deje de esperar (C-F39; la c6, desde la integración).
-  Probado en el banco: ver «Integración del 14-dic», abajo.
+  Probado en el banco: ver «Integración del 14-dic» y «Integración final
+  del 15-dic», abajo.
 
 - **C-F29 (14-dic): la obra de ese día, solo en lo que puede llevarla.**
   `docs/conta/arreglos/2026-12-14-obra-del-dia.sql`, después del lote del
@@ -3035,6 +3043,90 @@ el reloj de producción, 390 pendientes en 3 llamadas (la peor de 320 ms),
 (903) en 15 (la peor de 594 ms, 5,1 s entre todas); con el reloj de
 fábrica, 608 ms y 1,5 s; las tiendas, 128 de 128 con su obra; y
 c17-pruebas 115 de 115 sobre la Bandeja llena (80 s).
+
+### Integración final del 15-dic: la semana 3 con la lentitud (lote 1)
+
+La rama de la semana 3 con los dos lotes de la lentitud (la base: B1 y B2;
+la pantalla: P1, P2, P3, P4 y P7) juntos, y lo que cada uno pedía del
+otro:
+
+- **Lo que una respuesta cambia en OTRAS tarjetas (P1 con la semana 3).**
+  Con P1, después de contestar se piden al momento solo los hermanos (la
+  misma contraparte), y la relectura de la calma no vuelve a pedir las
+  demás si la lista del banco no cambió. Lo que registra varias cosas o
+  cambia lo de otros lee la Bandeja ENTERA: «Aplicar a los que esperan»
+  (C-F31) y decir o quitar quién paga por un cliente (C-F33; si Edgar ya
+  salió de la Bandeja, se lee entera al volver). Y lo que toca una obra o
+  cobra una factura pide al momento, con los hermanos, las tarjetas de
+  otros comercios que proponen esa obra (C-F30: el tope mira lo gastado en
+  ella; también cada parte de «Repartir entre obras») o que ofrecen cobrar
+  esa factura (C-F36: el pago de QuickBooks y «¿cuál cobró?»; `bnTocadas`
+  en `js/conta.js`). Lo que solo lee de la semana 3 hace cola con las demás
+  lecturas (P4, `rpcLee`): el cálculo desde el corte (C-D11), lo que la
+  base dice de las partes mientras se escriben y la caja de la bodega
+  (C-F30); «Usar …» y «Así es», que escriben, salen directos. Escena nueva
+  de `pantalla.js`: `SOLO=int15` (la corrida entera también la llama): la
+  obra y el reparto, lo que no toca nada, la tarjeta del pago de QuickBooks
+  (la píldora, un botón por factura con el día en que QuickBooks la marcó
+  pagada, la recomendada con su porqué, la que no tiene ninguna, y en el
+  teléfono), «Aplicar a los que esperan» (cada tarjeta a la vista igual que
+  la base, también pasada la calma), decir y quitar quién paga (ninguna
+  tarjeta se queda con «Me dijiste que…») y la cola. Con el `conta.js` de
+  la rama antes de esto fallan 5 de esas comprobaciones; con P1 «solo los
+  hermanos» en «aplicar» y en quién paga, fallan las 4 de esos dos casos.
+  En la escena de f19, la decisión por grupo de Home Depot (a la obra de
+  cada día) pide ahora, en la lectura de la franja, la tarjeta de los
+  permisos del condado, que propone esa misma obra (antes iba sin
+  tarjetas). `pantalla-f12.json`, `-f15.json` y `-f16.json` capturadas otra
+  vez (cambiaron c6 y c10: solo su línea de huellas).
+- **Quitar quién paga rehace ya lo que lo nombraba (C-F33).**
+  `fn_banco_pagador_baja` llama a `fn_banco_casar` con cada depósito
+  pendiente cuya propuesta aplicaba ese pagador (`propuesta.pagador.alias`
+  con su id), y dice cuántos («rehechas»); también si ya estaba quitado.
+  Antes seguían diciendo «Me dijiste que … paga por …» (y la Bandeja lo
+  recomendaba con esa razón ya quitada) hasta «Casar otra vez». Sin otra
+  marca (nada de esto estaba en producción): va en el mismo arreglo, el
+  `2026-12-14-pagador-cliente.sql`, y en las partes de c6. c6-pruebas: la
+  207 (con el c6 del 14-dic, y sus huellas selladas, falla solo ella:
+  «baja=nada … me_dijiste=2»).
+- **B1 y la semana 3.** Ningún archivo de la semana toca las 112 policies
+  de B1; las tres de `banco_pagadores` (02) ya van como `(select
+  es_dueno())`, en c6 y en el arreglo: pegado el lote, B1 dice «ninguna
+  otra policy de public pregunta una vez por fila». **B2**: nada de la
+  semana rehace `v_jornal_control`.
+- c17-pruebas ya no lleva un nombre de modelo de verdad como dato de prueba
+  (`modelo-de-prueba`), y c17 no cita cuántos cargos esperaban en
+  producción.
+
+**El lote, en orden (01 a 10)**, sobre una copia como producción hoy:
+lote_base con el lote del 9-dic (08 a 18, cada uno en un mensaje como
+editor_sql), las 333 policies de public de producción del 14-dic letra por
+letra y las 2 que se pusieron después («equipo lee codigos» y «equipo lee
+jurisdicciones», SELECT con `true`): banco y Bandeja de la 2026120901, 335
+policies, `v_jornal_control` a35c4f58…. Los diez entran con todas sus filas
+«ok» (B1: las 112 envueltas, «las otras 226 policies de public no se
+tocaron»). Pegados otra vez: el 01, 02, 03, 05, 06 y 07 paran con MX000 «ya
+trae este arreglo»; el 04 y el 08 «ya tenía»; el 09 y el 10 «ya estaba»; y
+la estructura (3,031 objetos) y los datos (190 tablas, fila por fila)
+quedan idénticos. La base que deja es la de pegar enteras c1, c6 (en sus
+tres partes), c10 y c17 y después B1, salvo `fn_banco_huellas` y el
+comentario del sello del libro (lo sellado de tres vistas, como el 14-dic).
+Sobre esa copia: c4 116, c6 207, c9 41, c10 84, c16 63 y 6 omitidas, c17
+115; ninguna en rojo. **De cero** (las capas de hoy): c2 83, c3 147, c4
+116, c6 207, c10 84, c11 66, c12, c13 y c14 48, c15 71, c17 115, s1 8; en
+rojo, las mismas que el 14-dic y por lo mismo (c7 9, c8 la 25, c9 la 35,
+c16 la 24, c18 la 11 y la 14, p1 la 42).
+
+**La pantalla**: `pantalla.js` entera, 1,717 ✓ y 0 ✗, «Todo en orden»;
+`pruebas/e*.js`, las 20 igual que con 9eba54b (los mismos ✓, ningún ✗).
+**El arnés de la lentitud** (`perf/arnes-l1`, fuera del repositorio: la
+misma base simulada de 9eba54b —sus capturas, también la f19— para las dos
+corridas, servida con el árbol de 9eba54b y con el de hoy), con demora 0 y
+1000 ms: las escrituras, el estado final, los avisos y el chat, iguales;
+los pedidos, como el lote 1 de la pantalla (arrancar 81→42, la ráfaga de 5
+respuestas 101→29, como mucho 4 lecturas de Contabilidad a la vez; con
+1000 ms, al volver a la Bandeja se juntaron 6 lecturas, 3 de ellas del
+chat, que no hace cola).
 
 ### La lentitud, lote 1 de la base (14-dic)
 

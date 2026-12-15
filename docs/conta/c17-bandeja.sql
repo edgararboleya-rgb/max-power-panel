@@ -98,8 +98,8 @@
 -- 14-dic-2026 (C-F31, marca 2026121402): «APLICAR A LOS QUE ESPERAN». Una
 --   regla «que lo siguiente entre solo» vale para lo que el banco trae
 --   DESPUÉS de ponerla (solo_desde): los cargos de ese comercio que ya
---   esperaban se quedaban esperando (en producción, 118 compras a plazos, 11
---   peajes y una suscripción, con su regla ya puesta). Ahora, con el toque de
+--   esperaban se quedaban esperando (en producción, decenas de compras a
+--   plazos, peajes y una suscripción, con su regla ya puesta). Ahora, con el toque de
 --   Edgar en esa regla («Lo que recuerdo», o el grupo de ese comercio), la
 --   rutina que registra sola pasa por TODOS los cargos pendientes de esa
 --   clave, también los que ya esperaban, con los mismos controles de lo que
@@ -6673,8 +6673,8 @@ comment on function public.fn_bandeja_recibos(jsonb) is 'c17: el recibo que lleg
 --
 -- (14-dic, C-F31) «APLICAR A LOS QUE ESPERAN». «Que lo SIGUIENTE entre
 -- solo» deja esperando lo que ya esperaba cuando Edgar puso la regla (es lo
--- de arriba: solo_desde); en producción esperaban así 118 compras a plazos,
--- 11 peajes y una suscripción, con su regla ya puesta. Con p {clave,
+-- de arriba: solo_desde); en producción esperaban así decenas de compras a
+-- plazos, peajes y una suscripción, con su regla ya puesta. Con p {clave,
 -- ya_esperaban: true} —el toque de Edgar en esa regla, en «Lo que recuerdo»
 -- o en el grupo de ese comercio— ESTA MISMA RUTINA pasa por TODOS los
 -- cargos pendientes de esa clave (no solo los de un grupo de la pantalla:

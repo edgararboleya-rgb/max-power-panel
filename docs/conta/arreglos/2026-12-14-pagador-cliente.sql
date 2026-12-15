@@ -19,6 +19,9 @@
 --      el nombre como lo escribe el banco y la obra (con ella, las demás
 --      del mismo cliente). Solo tú la lees y la escribes, y solo desde la
 --      tarjeta del depósito; no se borra: se quita con su porqué y queda.
+--      (15-dic) Al quitarlo, los depósitos que esperan y lo nombraban se
+--      vuelven a proponer en ese momento: ninguno sigue diciendo «Me
+--      dijiste que…».
 --   2. En la tarjeta de un depósito que cuadra justo con UNA sola factura
 --      de un cliente que el banco no nombra, la pregunta: «¿este pagador
 --      paga por este cliente?». Si dices que sí, se recuerda.
@@ -1189,6 +1192,9 @@ as $$
 declare
   v_a   banco_pagadores;
   v_cli text;
+  v_ya  boolean;
+  v_id  uuid;
+  v_n   int := 0;
 begin
   if current_user in ('authenticated', 'anon') and not coalesce(es_dueno(), false) then
     raise exception using errcode = '42501', message = 'El banco lo ve y lo toca solo Edgar (el dueño).';
@@ -1199,20 +1205,37 @@ begin
   end if;
   v_cli := coalesce((select coalesce(nullif(btrim(p.cliente), ''), p.nombre) from proyectos p where p.id = v_a.proyecto_id),
                     v_a.cliente, v_a.proyecto_id);
-  if not v_a.activa then
-    return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'ya', true,
-                              'aviso', format('Ya estaba quitado: «%s» no se mira como de %s.', v_a.pagador, v_cli));
+  v_ya := not v_a.activa;
+  if not v_ya then
+    if coalesce(btrim(p_motivo), '') = '' then
+      raise exception using errcode = 'MX008',
+        message = format('Para quitar que «%s» paga por %s, di por qué (queda escrito).', v_a.pagador, v_cli);
+    end if;
+    perform set_config('mx_banco.escribe', 'pagador_baja:' || v_a.id, true);
+    update banco_pagadores set activa = false, baja_motivo = btrim(p_motivo) where id = v_a.id
+    returning * into v_a;
+    perform set_config('mx_banco.escribe', '', true);
   end if;
-  if coalesce(btrim(p_motivo), '') = '' then
-    raise exception using errcode = 'MX008',
-      message = format('Para quitar que «%s» paga por %s, di por qué (queda escrito).', v_a.pagador, v_cli);
-  end if;
-  perform set_config('mx_banco.escribe', 'pagador_baja:' || v_a.id, true);
-  update banco_pagadores set activa = false, baja_motivo = btrim(p_motivo) where id = v_a.id
-  returning * into v_a;
-  perform set_config('mx_banco.escribe', '', true);
-  return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'ya', false,
-                            'aviso', format('Quitado: lo que mande «%s» ya no se mira primero contra lo de %s.', v_a.pagador, v_cli));
+  -- (15-dic-2026, integración) Y LOS DEPÓSITOS QUE LO NOMBRABAN SE REHACEN
+  -- YA, sin esperar al siguiente «Casar»: los pendientes cuya propuesta lo
+  -- aplicaba (propuesta.pagador.alias con su id). Antes seguían diciendo
+  -- «Me dijiste que … paga por …» —y la Bandeja lo recomendaba con esa
+  -- razón ya quitada— hasta «Casar otra vez». Por fn_banco_casar, la de la
+  -- app (la del dueño), uno a uno: lo que case solo es lo mismo que haría
+  -- «Casar otra vez» (el cruce exacto y las reglas fijas); nada por esto.
+  -- También si ya estaba quitado (una propuesta de antes de este arreglo).
+  for v_id in select x.id from movimientos_banco x
+               where x.estado = 'pendiente' and x.monto > 0
+                 and jsonb_typeof(x.propuesta->'pagador'->'alias') = 'array'
+                 and x.propuesta->'pagador'->'alias' @> jsonb_build_array(jsonb_build_object('id', v_a.id))
+               order by x.fecha, x.id loop
+    perform fn_banco_casar(v_id);
+    v_n := v_n + 1;
+  end loop;
+  return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'ya', v_ya, 'rehechas', v_n,
+                            'aviso', case when v_ya then format('Ya estaba quitado: «%s» no se mira como de %s.', v_a.pagador, v_cli)
+                                          else format('Quitado: lo que mande «%s» ya no se mira primero contra lo de %s.', v_a.pagador, v_cli) end
+                                     || case when v_n > 0 then format(' Rehecha la propuesta de %s depósito(s) que lo decían.', v_n) else '' end);
 end $$;
 revoke execute on function public.fn_banco_pagador_baja(uuid, text) from public, anon, authenticated, service_role;
 grant  execute on function public.fn_banco_pagador_baja(uuid, text) to authenticated;
@@ -2897,7 +2920,7 @@ revoke execute on function public.fn_banco_version() from public, anon, authenti
 
 comment on table public.banco_pagadores            is 'c6: quién paga por un cliente (C-F33): el nombre como lo escribe el banco y la obra (con ella, las demás de su mismo cliente). Lo dice el dueño desde la tarjeta del depósito (fn_banco_pagador_alta) y lo quita con su motivo (fn_banco_pagador_baja); no se borra. Desde entonces, en lo que mande ese pagador, lo de su cliente por el monto exacto va primero en la propuesta: nada se registra solo.';
 comment on function public.fn_banco_pagador_alta(uuid, text, text) is 'c6 (C-F33): «este pagador paga por el cliente de esta obra», desde un depósito del banco; el nombre, como lo escribe el banco en ese depósito (todas sus palabras, enteras). No es SECURITY DEFINER (el dueño, con sus permisos y su policy) y no registra nada: lo que mande después ese pagador va primero contra lo de su cliente por el monto exacto.';
-comment on function public.fn_banco_pagador_baja(uuid, text)       is 'c6 (C-F33): quita que un pagador paga por un cliente, con su motivo (queda en banco_pagadores). No es SECURITY DEFINER.';
+comment on function public.fn_banco_pagador_baja(uuid, text)       is 'c6 (C-F33): quita que un pagador paga por un cliente, con su motivo (queda en banco_pagadores), y rehace ya, por fn_banco_casar, la propuesta de los depósitos pendientes que lo nombraban (ninguno sigue diciendo «Me dijiste que…»). No es SECURITY DEFINER.';
 comment on function public.fn_banco_pagador_de(text)               is 'c6 (C-F33): el nombre de quien paga que trae la descripción de un depósito (la primera tira de palabras que no son del banco), o nulo. Solo mira el texto: la ejecuta también authenticated.';
 comment on function public.fn_banco_version()                       is 'c6: la marca de esta versión del banco (AAAAMMDDNN).';
 

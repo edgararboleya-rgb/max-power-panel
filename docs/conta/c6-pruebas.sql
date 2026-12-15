@@ -16170,6 +16170,82 @@ begin
                                v_esp, coalesce(v_obt, '-'), case when v_obt like 'omitida%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 
+-- 207. (C-F33, 15-dic, integración) QUITARLO REHACE YA LOS DEMÁS DEPÓSITOS
+--      DE ESE PAGADOR, sin esperar al siguiente «Casar». Dos depósitos de
+--      «ZZ GAMMA HOLDINGS» esperan (con dos facturas del mismo monto, de
+--      Alfa y de Beta, como la 185), y uno de «ZZ DELTA PRUEBA» por lo
+--      mismo. Dicho desde el primero y casado otra vez, los dos de ZZ GAMMA
+--      lo saben (lo de Alfa primero, «pagador»). Quitarlo desde el SEGUNDO
+--      (como el dueño, por la API) rehace en ese momento las propuestas de
+--      los DOS que lo nombraban —ya no dicen «Me dijiste que…»: la de Beta
+--      primero otra vez, sin «pagador»— y lo dice (rehechas: 2); el de ZZ
+--      DELTA no se toca (su propuesta, letra por letra, la misma) y nada se
+--      registra (los tres siguen esperando, sin cobro). Antes, los dos
+--      seguían diciendo «Me dijiste que …» hasta «Casar otra vez», y la
+--      Bandeja lo recomendaba con esa razón ya quitada.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'antes=deposito_sin_cobro[*-660891,-660892] pagador=true|deposito_sin_cobro[*-660891,-660892] pagador=true baja=2 '
+                || 'despues=deposito_sin_cobro[-660892,-660891]|deposito_sin_cobro[-660892,-660891] me_dijiste=0 pendientes=3 cobros=0 otro=igual';
+  v_m1  uuid;
+  v_m2  uuid;
+  v_m3  uuid;
+  v_r   jsonb;
+  v_b   jsonb;
+  v_o3  text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (207, '(C-F33) quitarlo rehace ya las propuestas de los demás depósitos de ese pagador (sin esperar al siguiente «Casar»); los de otro pagador no se tocan y nada se registra',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660891, 'c6-f33-a', 'C6-207A', d + 1, 5432109.87, 0), (-660892, 'c6-f33-b', 'C6-207B', d + 2, 5432109.87, 0);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '5432109.87', 'id', 'C6F33G1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 7, 'monto', '5432109.87', 'id', 'C6F33G2',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS INC'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 8, 'monto', '5432109.87', 'id', 'C6F33G3',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ DELTA PRUEBA'))),
+            '1098', 'c6-pruebas-f33-207.qfx');
+    perform fn_banco_casar_todo('1098');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F33G1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F33G2');
+    v_m3 := pg_temp.c6_mov('1098', 'C6F33G3');
+    perform pg_temp.c6_como('dueno');
+    v_r := fn_banco_pagador_alta(v_m1, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    perform fn_banco_casar_todo('1098');
+    v_obt := 'antes=' || pg_temp.c6_f33_prop(v_m1) || '|' || pg_temp.c6_f33_prop(v_m2);
+    v_o3 := (select md5(coalesce(m.propuesta::text, '')) from movimientos_banco m where m.id = v_m3);
+    -- quitarlo desde el segundo, como el dueño; y NINGÚN «Casar» después
+    perform pg_temp.c6_como('dueno');
+    v_b := fn_banco_pagador_baja((v_r->>'id')::uuid, 'c6-pruebas: no era (207)');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || ' baja=' || coalesce(v_b->>'rehechas', 'nada')
+             || ' despues=' || pg_temp.c6_f33_prop(v_m1) || '|' || pg_temp.c6_f33_prop(v_m2)
+             || format(' me_dijiste=%s pendientes=%s cobros=%s otro=%s',
+                       (select count(*) from movimientos_banco m where m.id in (v_m1, v_m2, v_m3) and m.propuesta->>'texto' like '%Me dijiste que%'),
+                       (select count(*) from movimientos_banco m where m.id in (v_m1, v_m2, v_m3) and m.estado = 'pendiente' and m.casado_id is null),
+                       (select count(*) from aplicaciones_cobro ap where ap.factura_id in (-660891, -660892)),
+                       (select case when md5(coalesce(m.propuesta::text, '')) = v_o3 then 'igual' else 'cambia' end from movimientos_banco m where m.id = v_m3));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (207, '(C-F33) quitarlo rehace ya las propuestas de los demás depósitos de ese pagador (sin esperar al siguiente «Casar»); los de otro pagador no se tocan y nada se registra',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
 -- 61. NO DEJA RASTRO: todo lo de arriba se deshizo. El libro, los papeles,
 --     el banco y su historial, las reglas, los descriptores, los eventos,
 --     los contadores, las secuencias de la app y las huellas están como al
