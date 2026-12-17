@@ -236,6 +236,8 @@
     bn: { instalado: null, datos: null, err: null, quiza: null, nuevos: new Set(), mas: new Set(), dim: new Map(), frases: new Map(),
       // (18-dic, C-F41 lote 2) cuánto espera una lectura entera tirada a la más nueva antes de valerse de lo suyo (bnLeerEntera)
       relevoMs: 8000,
+      // (18-dic, C-F38) las facturas cuyo cobro se desmarcó en esta visita, con lo que contestó la base
+      desmarcadas: new Map(),
       solo: { el: 0, promesa: null, sinCodigo: false, err: null, errCob: null }, ia: { cerrando: new Set(), mal: new Set(), hechas: new Set() }, abiertas: {}, verGrupos: false, grupoAbierto: null,
       // (segunda vuelta) la respuesta que se perdió por el camino (no se sabe si se guardó: se comprueba al releer) y lo último visto de «Registrado solo»
       duda: null, vistoSolos: undefined,
@@ -289,7 +291,9 @@
     obras: { sub: "obras", sel: null, bajar: null, q: "", filtro: "activas", serie: 0, piezas: [] },
     // (fase 10) «Facturas»: qué apartado, qué factura abierta, el 🧾 de un hito que manda app.js (pedido), los buscadores y filtros,
     // la serie contra el doble pintado, el estado del corte (v_emision_estado), la nota de la última acción y el último PDF hecho
-    fac: { sub: "facturas", doc: null, pedido: null, filtro: "todas", q: "", obraQ: "", obrasFiltro: "activas", serie: 0, estado: null, nota: null, ultimo: null, sinEnlace: null },
+    fac: { sub: "facturas", doc: null, pedido: null, filtro: "todas", q: "", obraQ: "", obrasFiltro: "activas", serie: 0, estado: null, nota: null, ultimo: null, sinEnlace: null,
+      // (18-dic, C-F38) «Facturas cobradas»: si está abierta y lo que contestó la base al desmarcar la última
+      cobAbierta: false, cobNota: null },
     // (fase 10) «WIP»: qué apartado, qué mes (nulo = el que toca), la serie contra el doble pintado, la nota de la última acción
     // (la que devolvió la base, con su mes), los meses de v_cortes, y el filtro y el buscador de «Obras»
     wip: { sub: "mes", periodo: null, serie: 0, nota: null, meses: null, filtro: "llevan", q: "" },
@@ -4532,16 +4536,55 @@
       return "La casilla «pagada» y QuickBooks los sigues llevando tú durante el paralelo: esta pantalla no los toca.";
     // (revisión del 9-dic) dicho como es: al abrir la Bandeja hace falta el código del teléfono (sin él la rutina no corre); la tarea
     // de la base lo hace dos veces al día aunque «entra solo» esté apagado; y lo que marca queda apuntado en la Bandeja
-    return "Cuando un pago en línea deja una factura sin saldo, la app la marca cobrada en su obra ella sola —con «Cobrado» y su hito—: al abrir la Bandeja con tu código del teléfono, y dos veces al día aunque no la abras. Queda apuntado en la Bandeja, en «Lo que la app marcó sola en tus obras». Si el pago se devuelve, desmárcala tú en la obra. Lo de QuickBooks, mientras lo uses, lo sigues llevando tú.";
+    return "Cuando un pago en línea deja una factura sin saldo, la app la marca cobrada en su obra ella sola —con «Cobrado» y su hito—: al abrir la Bandeja con tu código del teléfono, y dos veces al día aunque no la abras. Queda apuntado en la Bandeja, en «Lo que la app marcó sola en tus obras». Si el pago se devuelve, desmárcala ahí mismo, con «Desmarcar el cobro». Lo de QuickBooks, mientras lo uses, lo sigues llevando tú.";
+  }
+  // (18-dic, C-F38) DESMARCAR EL COBRO DE UNA FACTURA. Varios avisos mandaban a «desmarcar la factura en la obra», y la ficha de la
+  // obra no tiene con qué: solo se podía por la consola técnica. El botón «Desmarcar el cobro» sale donde Edgar ve una factura
+  // cobrada en Contabilidad (en la Bandeja, en «Lo que la app marcó sola en tus obras»; y en Facturas, en «Facturas cobradas»):
+  // pide el porqué, dice en llano qué va a pasar, llama a la base (FN_DESMARCAR: ella decide si se puede y lo hace entero o nada)
+  // y enseña lo que contestó. Nada se borra y la pantalla no calcula nada.
+  // `card`: quien lleva el .ct-form; `f`: { id, num, obra, monto }; `alHecho(texto, r)`: con lo que dijo la base
+  const FN_DESMARCAR = "fn_factura_desmarcar";
+  const desmarcarError = err => esFalloDeRed(err) || !navigator.onLine ? "Sin señal: no se desmarcó nada. Inténtalo otra vez cuando vuelva."
+    : err.codigo === "MFA" || err.mfa ? "Falta el código del teléfono: sal y vuelve a entrar con él."
+    : faltaC10(err) ? "A la base le falta lo de desmarcar un cobro (su arreglo todavía no se pegó en Supabase): no se desmarcó nada."
+    : /^(MX\d+|22023|42501)$/.test(String(err.codigo || "")) ? err.message
+    : String(err.codigo || "") === "57014" || /statement timeout/i.test(String(err.message || "")) ? "No se desmarcó nada: la base tardó demasiado. Tócalo otra vez."
+    : `No se desmarcó nada: la base contestó con un error que no es de sus reglas (${err.message || "sin texto"}). Recarga la app; si sigue, avisa.`;
+  function abrirDesmarcar(card, f, alHecho) {
+    if (S.ocupado || !card || !f || f.id == null) return;
+    const cual = `la factura #${esc(f.num || f.id)}${f.obra ? ` de ${esc(f.obra)}` : ""}${f.monto != null && !Number.isNaN(num(f.monto)) ? ` (<span class="ct-num">${fmt(f.monto)}</span>)` : ""}`;
+    montarForma(card, formaHTML(`Desmarcar el cobro de ${cual}. <span data-desmarcar-que>Qué va a pasar: en su obra deja de estar cobrada y vuelve a «por cobrar», su hito vuelve a «facturado» y «Cobrado» baja lo que ella había sumado. No se borra nada: queda escrito quién la desmarcó, cuándo y por qué. Esto cambia lo que dice la obra, no el dinero del banco: si el libro la tiene cobrada por un depósito o un pago en línea, la base lo dice y no desmarca nada hasta que eso se deshaga.</span>`,
+      campoHTML("motivo", "Por qué (queda escrito)", "textarea", `required data-falta="Falta el porqué: escribe por qué se desmarca (queda escrito)."`), "Desmarcar el cobro"), async v => {
+      if (S.ocupado) return;
+      if (!navigator.onLine) { mostrarErrorForma(card, "Sin señal: no se desmarcó nada."); return; }
+      S.ocupado = true;
+      const apagados = [...card.querySelectorAll("button, textarea")].filter(b => !b.disabled);
+      apagados.forEach(b => { b.disabled = true; });
+      let r;
+      try { r = await DB._rpc(FN_DESMARCAR, { p_factura: f.id, p_motivo: v.motivo }); }
+      catch (err) { apagados.forEach(b => { b.disabled = false; }); mostrarErrorForma(card, desmarcarError(err)); return; }
+      finally { S.ocupado = false; }
+      const x = r && typeof r === "object" ? r : {};
+      // (la base puede contestar que no lo hizo, con su porqué, sin lanzar)
+      if (x.hecho === false || x.ok === false) { apagados.forEach(b => { b.disabled = false; }); mostrarErrorForma(card, String(x.por_que || x.texto || x.falta || "La base no lo desmarcó y no dijo por qué. No cambió nada.")); return; }
+      return alHecho(String(x.texto || `Desmarcado el cobro de la factura #${f.num || f.id}: en su obra vuelve a «por cobrar».`), x);
+    });
+    const ta = card.querySelector('.ct-form textarea[name="motivo"]'); if (ta) ta.focus();
   }
   // (revisión del 9-dic) EL RASTRO de lo que la rutina marcó (bandeja_config.solo_ultimo → cobradas: lo escribe fn_bandeja_cobradas,
   // corra desde la pantalla o desde la tarea de la base). Un renglón: qué factura, de qué obra, qué hizo, cuándo y quién
-  function bnCobradaItHTML(r) {
+  // (18-dic, C-F38) con «Desmarcar el cobro» en el renglón más nuevo de cada factura que sigue cobrada (no en la que ya se deshizo);
+  // y, desmarcada en esta visita, lo que contestó la base, en su renglón
+  function bnCobradaItHTML(r, i, todos) {
     const obra = ((S.proyectos || []).find(p => p.id === r.proyecto_id) || {}).nombre || "", sum = num(r.sumado) || 0;
+    const primero = !Array.isArray(todos) || todos.findIndex(x => String(x.id) === String(r.id)) === i, dm = primero ? S.bn.desmarcadas.get(String(r.id)) : null;
+    const boton = primero && !dm && !r.deshecho_el && r.id != null
+      ? `<button type="button" class="accion secundaria chica" data-bn-desmarcar="${esc(r.id)}" data-num="${esc(r.num || r.id)}" data-obra="${esc(obra)}">Desmarcar el cobro</button>` : "";
     const que = r.que === "hito" ? "su hito pasó a cobrado (la factura ya estaba marcada)"
       : `la marqué cobrada${sum > 0 ? ` y sumé ${fmt(sum)} a «Cobrado»` : " (a «Cobrado» no hizo falta sumar nada)"}${r.hito ? "; su hito pasó a cobrado" : ""}`;
-    return `<li data-bn-cobrada="${esc(r.id)}"><span class="ct-bn-mem-t">Factura #${esc(r.num || r.id)}${obra ? ` de ${esc(obra)}` : ""}: ${esc(que)}.${r.deshecho_el ? ` <b>Después se deshizo un pago suyo: volvió a «por cobrar»${r.hito ? " y su hito a «facturado»" : ""}.</b>` : ""}</span>
-      <small class="ct-bn-mem-n">${esc(fechaHora(r.el))} · ${r.corrio === "rutina" ? "la tarea de la base" : "al abrir la Bandeja"}</small></li>`;
+    return `<li data-bn-cobrada="${esc(r.id)}"><span class="ct-bn-mem-t">Factura #${esc(r.num || r.id)}${obra ? ` de ${esc(obra)}` : ""}: ${esc(que)}.${r.deshecho_el ? ` <b>Después se deshizo un pago suyo: volvió a «por cobrar»${r.hito ? " y su hito a «facturado»" : ""}.</b>` : ""}${dm ? ` <b data-bn-desmarcada>Desmarcada ahora. ${esc(dm)}</b>` : ""}</span>
+      <small class="ct-bn-mem-n">${esc(fechaHora(r.el))} · ${r.corrio === "rutina" ? "la tarea de la base" : "al abrir la Bandeja"}</small>${boton}</li>`;
   }
   // (C-P3 paquete B) lo que la rutina dejó dicho en Proyectos de lo que el libro ya había cobrado (fn_bandeja_solo → cobradas)
   function bnCobradasTexto(c) {
@@ -5908,7 +5951,8 @@
       cobs.length ? `<details class="ct-bn-lista ct-bn-cobradas" id="ct-bn-cobradas"${S.bn.abiertas.cobradas ? " open" : ""}>
         <summary><b>Lo que la app marcó sola en tus obras</b> · ${plural(nCobF, "factura", "facturas")} que el libro ya tenía ${nCobF === 1 ? "cobrada" : "cobradas"}${cobsTodas.length > cobs.length ? ` · las últimas ${cobs.length} anotaciones de ${cobsTodas.length}` : ""}</summary>
         <ul class="ct-bn-mem-l">${cobs.map(bnCobradaItHTML).join("")}</ul>
-        <p class="ct-nota">Son facturas que el libro ya tenía cobradas enteras (un pago en línea, un anticipo aplicado) y que en la ficha de su obra seguían sin marcar. Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra, devuelve su hito a «facturado» y corrige «Cobrado».${cobsTodas.length > cobs.length ? ` Aquí salen las últimas ${cobs.length}; la app guarda las últimas 100.` : ""}</p>
+        <p class="ct-nota">Son facturas que el libro ya tenía cobradas enteras (un pago en línea, un anticipo aplicado) y que en la ficha de su obra seguían sin marcar. Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra con «Desmarcar el cobro», en su renglón (su hito vuelve a «facturado» y «Cobrado» baja; queda escrito por qué). Las demás facturas cobradas están en Facturas, en «Facturas cobradas».${cobsTodas.length > cobs.length ? ` Aquí salen las últimas ${cobs.length}; la app guarda las últimas 100.` : ""}</p>
+        <div class="ct-form" hidden></div>
       </details>` : "",
       solos.length ? `<details class="ct-bn-lista ct-bn-solos" id="ct-bn-solos"${S.bn.abiertas.solos || nuevos ? " open" : ""}>
         <summary><b>Registrado solo</b> · ${plural(solos.length, "cargo", "cargos")} en los últimos ${BN_DIAS_SOLOS} días · <span class="ct-num">${fmt(total)}</span>${nuevos ? ` ${pill(nuevos === 1 ? "1 nuevo" : `${nuevos} nuevos`, "ok")}` : ""}</summary>
@@ -5945,6 +5989,16 @@
     const fr = $("ct-bn-franja"); if (!fr || !bnViva()) return;
     const d = S.bn.datos;
     [["ct-bn-solos", "solos"], ["ct-bn-recientes", "recientes"], ["ct-bn-mem", "mem"], ["ct-bn-cobradas", "cobradas"]].forEach(([id, k]) => { const det = $(id); if (det) det.addEventListener("toggle", () => { S.bn.abiertas[k] = det.open; }); });
+    // (18-dic, C-F38) «Desmarcar el cobro» de una factura que la app marcó sola: lo que conteste la base queda en su renglón
+    const cob = $("ct-bn-cobradas");
+    if (cob) cob.querySelectorAll("[data-bn-desmarcar]").forEach(b => b.addEventListener("click", () => {
+      const id = b.dataset.bnDesmarcar, r = ((bnCfg().solo_ultimo || {}).cobradas || []).find(x => x && String(x.id) === id);
+      abrirDesmarcar(cob, { id: r ? r.id : id, num: b.dataset.num, obra: b.dataset.obra }, texto => {
+        S.bn.desmarcadas.set(id, texto); S.bn.abiertas.cobradas = true; S.saldos = null;
+        S.hooks.avisar(texto);
+        return pintarBandeja();
+      });
+    }));
     fr.querySelectorAll("[data-bn-hecho]").forEach(card => {
       const h = (d.solos || []).concat(d.recientes || []).find(x => x.hecho_id === card.dataset.bnHecho); if (!h) return;
       // (lo de un comercio cuya regla «que entre solo» sigue encendida —haya entrado solo o lo haya contestado Edgar, que es quien la
@@ -11356,7 +11410,16 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
         <div class="ct-chips" aria-label="Qué facturas">${FILTROS_FAC.map(([k, t]) => `<button type="button" class="ct-chip" data-fac-filtro="${k}" aria-pressed="${S.fac.filtro === k ? "true" : "false"}">${t} (${k === "todas" ? filas.length : filas.filter(f => f.estado === k).length})</button>`).join("")}</div>
         <div class="ct-fac-cab" aria-hidden="true"><span>Factura</span><span class="r">Monto</span><span class="r">A pagar</span><span>Cobro</span><span>PDF y envío</span></div>
         <div id="ct-fac-filas" class="ct-fac-filas"></div>
-      </section>`;
+      </section>
+      <details class="ct-card ct-detalles ct-fac-cobradas" id="ct-fac-cobradas"${S.fac.cobAbierta ? " open" : ""}>
+        <summary><b>Facturas cobradas</b> · para desmarcar un cobro (un pago que se devolvió, o una marca puesta por error)</summary>
+        <div id="ct-fac-cob-cuerpo"></div>
+        <div class="ct-form" hidden></div>
+      </details>`;
+    // (18-dic, C-F38) las facturas marcadas cobradas en sus obras (todas: también las que no se hicieron en la app): se leen al abrir
+    const cobDet = $("ct-fac-cobradas");
+    cobDet.addEventListener("toggle", () => { S.fac.cobAbierta = cobDet.open; if (cobDet.open) pintarFacCobradas(mia); });
+    if (cobDet.open) pintarFacCobradas(mia);
     $("ct-fac-nueva").addEventListener("click", () => ir("facturas", { sub: "obras" }));
     const pinta = () => {
       const q = sinAcentos(S.fac.q).trim();
@@ -11373,6 +11436,43 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       pinta();
     }));
     pinta();
+  }
+  // (18-dic, C-F38) LAS FACTURAS MARCADAS COBRADAS EN SUS OBRAS (la casilla «pagada» de la ficha), lo último cobrado arriba, cada una
+  // con «Desmarcar el cobro». Solo lee la tabla de las obras; lo que se puede desmarcar y lo que pasa lo decide la base
+  const FAC_COBRADAS_VER = 200;
+  async function pintarFacCobradas(mia) {
+    const c = $("ct-fac-cob-cuerpo"), det = $("ct-fac-cobradas"); if (!c || !det) return;
+    c.innerHTML = `<p class="ct-nota" role="status">Leyendo las facturas cobradas…</p>`;
+    let filas;
+    try {
+      [filas] = await Promise.all([
+        DB._leer(`facturas?select=id,num,proyecto_id,fecha,monto,cobrado,cobrada_el,estado&pagada=is.true&order=cobrada_el.desc.nullslast,id.desc&limit=${FAC_COBRADAS_VER}`),
+        proyectos()]);
+    } catch (err) {
+      if (!vivaFac(mia) || $("ct-fac-cob-cuerpo") !== c) return;
+      c.innerHTML = `<p class="ct-aviso warn" role="alert">${esFalloDeRed(err) || !navigator.onLine ? "Sin señal: no se pudieron leer las facturas cobradas. Cierra y abre esta lista cuando vuelva." : "No se pudieron leer las facturas cobradas. Cierra y abre esta lista para intentarlo otra vez; si sigue, avisa."}</p>`;
+      return;
+    }
+    if (!vivaFac(mia) || $("ct-fac-cob-cuerpo") !== c) return;
+    const l = (Array.isArray(filas) ? filas : []).filter(f => f && f.estado !== "anulada");
+    const obraDe = f => ((S.proyectos || []).find(p => p.id === f.proyecto_id) || {}).nombre || "";
+    const nota = S.fac.cobNota; S.fac.cobNota = null;
+    c.innerHTML = (nota ? `<p class="ct-aviso ok" role="status" data-fac-desmarcada>${esc(nota)}</p>` : "") +
+      (l.length ? `<ul class="ct-fac-items">${l.map(f => `<li data-fac-cobrada="${esc(f.id)}"><span><b class="ct-num">#${esc(f.num || f.id)}</b>
+          <small>${esc([obraDe(f), f.fecha ? `del ${fechaLarga(f.fecha)}` : ""].filter(Boolean).join(" · "))}</small>
+          <small><span class="ct-num">${fmt(f.monto)}</span>${f.cobrada_el ? ` · marcada cobrada el ${esc(fechaHora(f.cobrada_el))}` : " · marcada cobrada"}</small></span>
+          <button type="button" class="accion secundaria chica" data-fac-desmarcar="${esc(f.id)}">Desmarcar el cobro</button></li>`).join("")}</ul>`
+        : `<p class="ct-vacio">Ninguna factura está marcada cobrada en su obra.</p>`) +
+      `<p class="ct-nota">Son las facturas con la casilla «pagada» puesta en su obra${l.length >= FAC_COBRADAS_VER ? ` (las ${FAC_COBRADAS_VER} cobradas más recientes)` : ""}. «Desmarcar el cobro» pide el porqué y te dice antes qué va a pasar; no borra nada.</p>`;
+    c.querySelectorAll("[data-fac-desmarcar]").forEach(b => b.addEventListener("click", () => {
+      const f = l.find(x => String(x.id) === b.dataset.facDesmarcar); if (!f) return;
+      abrirDesmarcar(det, { id: f.id, num: f.num, obra: obraDe(f), monto: f.monto }, texto => {
+        S.fac.cobNota = texto; S.fac.cobAbierta = true;
+        S.hooks.avisar(texto);
+        const fo = det.querySelector(".ct-form"); if (fo) { fo.hidden = true; fo.innerHTML = ""; }
+        return pintarFacCobradas(mia);
+      });
+    }));
   }
   const queFactura = f => f.forma === "hito" ? `${f.es_deposito ? "Depósito" : "Hito"} «${f.hito || "—"}»` : f.forma === "porcentaje" ? "Porcentaje del contrato" : FORMA_FAC[f.forma] || f.forma;
   // el cobro, en palabras: lo dice la base (lo que la factura debe HOY en el libro); aquí solo se compara con cero

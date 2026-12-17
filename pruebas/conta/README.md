@@ -3394,6 +3394,33 @@ mira ese cargo frenado con el reloj de la tarea.
    en «Cargando…» sin nada que lo volviera a pintar. Ahora lo primero que
    mira es si sigue en la Bandeja.
 
+**C-F38 (la parte de la pantalla): «Desmarcar el cobro».** Varios avisos
+mandaban a «desmarcar la factura en la obra» y la ficha no tiene con qué. La
+ficha es de `js/app.js` (compartido), así que el botón va en Contabilidad,
+donde se ve una factura cobrada: en **Facturas**, en «Facturas cobradas»
+(plegada debajo de la lista; al abrirla lee las facturas con la casilla
+«pagada» de las obras, las 200 más recientes, también las que no se hicieron
+en la app), y en la **Bandeja**, en «Lo que la app marcó sola en tus obras»
+(en el renglón más nuevo de cada factura que sigue cobrada). El botón no
+hace nada todavía: dice de qué factura es y qué va a pasar, pide el porqué
+(sin él no llama) y entonces llama a la base y enseña lo que contestó,
+también cuando dice que no. Los dos avisos que mandaban a la ficha ahora
+nombran el botón.
+
+La función es de la base y se hace en otra rama. La pantalla llama a
+`fn_factura_desmarcar(p_factura, p_motivo) → jsonb` (el nombre, en la
+constante `FN_DESMARCAR` de `conta.js`): manda el número interno de la
+factura tal como lo leyó (en la base es un entero, no un uuid) y el porqué;
+enseña `texto` de la contestación; si viene `hecho: false` (u `ok: false`),
+enseña `por_que` y no da nada por hecho; un error de regla (MX…, 22023,
+42501) se enseña tal cual. Lo que dice «qué va a pasar» (deja de estar
+cobrada en su obra, su hito vuelve a «facturado», «Cobrado» baja, queda
+escrito, no toca el dinero del banco) hay que cuadrarlo con lo que la función
+haga de verdad al juntar las ramas. En `pantalla.js` la función es de
+mentira, con ese contrato. Tres comprobaciones de antes cambian de texto con
+esto (el botón al final de dos renglones del rastro y la frase del pie de
+Cobros en línea).
+
 ## 0b. La prueba final en el banco, de cero
 
 Lo mismo que los pasos 1 a 11 de arriba, sin tocar producción. Tarda segundos:
