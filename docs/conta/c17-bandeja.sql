@@ -275,6 +275,32 @@
 --   la Bandeja de un cierre, leerla tarda lo mismo (ver
 --   pruebas/conta/README.md). En producción, el arreglo
 --   docs/conta/arreglos/2026-12-18-un-comercio-un-grupo.sql.
+-- 18-dic-2026 (C-F38, marca 2026121803): DESMARCAR UNA FACTURA COBRADA POR
+--   ERROR. Varios avisos dicen «desmarca la factura en la obra, devuelve su
+--   hito a «facturado» y corrige «Cobrado»», pero la ficha no tiene con qué:
+--   solo se podía desde la consola. fn_bandeja_factura_desmarcar(factura,
+--   motivo) lo hace de una vez, para el dueño con su sesión (por la API;
+--   nunca anon ni service_role; no es SECURITY DEFINER: escribe la ficha con
+--   los permisos del dueño, como cuando esta capa la marca): la factura deja
+--   de estar marcada (su abono queda en lo que el libro tiene cobrado de
+--   ella), su hito vuelve de «cobrado» a «facturado» (si es el suyo, cuadra
+--   a ±$1 y ninguna otra factura cobrada lo sostiene) y «Cobrado» de la obra
+--   baja lo que le sobre respecto de lo que dicen sus facturas, nunca más
+--   que el dinero de esta. Con su motivo, que queda escrito (bandeja_config
+--   .solo_ultimo → desmarcadas, las últimas 100, con cómo estaba). NO TOCA
+--   EL LIBRO, y por eso NO DESMARCA LA QUE EL LIBRO TIENE COBRADA ENTERA por
+--   sus cobros (la rutina la marcaría otra vez): contesta `bloqueada`, con
+--   cada cobro y qué hacer con él (deshacer su registro en la Bandeja, el
+--   casado de su depósito en el banco, o anular el cobro anotado). Ver
+--   «DESMARCAR», después de fn_bandeja_cobradas. (Revisión, misma marca: aún
+--   no se había pegado. LO ESCRITO NO SE PIERDE: fn_bandeja_solo_programado,
+--   que con «entra solo» encendido reescribe solo_ultimo con su corrida,
+--   se quedaba solo con «cobradas» y borraba «desmarcadas» en la primera
+--   pasada de la rutina; ahora conserva las dos. Las demás escrituras de
+--   solo_ultimo —fn_bandeja_cobradas, fn_bandeja_deshacer y la rama de
+--   «apagado» de la rutina— añaden o quitan una clave, no lo reescriben.)
+--   En producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-desmarcar-factura.sql.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -662,7 +688,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026121802::bigint $$;
+as $$ select 2026121803::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -4956,6 +4982,186 @@ revoke execute on function public.fn_bandeja_cobradas(jsonb) from public, anon, 
 grant  execute on function public.fn_bandeja_cobradas(jsonb) to authenticated;
 comment on function public.fn_bandeja_cobradas(jsonb) is 'c17: (C-P3 paquete B) LO QUE EL LIBRO YA COBRÓ ENTERO Y LA FICHA NO DICE (un pago en línea, un anticipo aplicado: no pasan por una tarjeta): cada factura emitida y en el libro, cobrada entera por sus cobros y sin marcar, queda cobrada, «Cobrado» de su obra sube lo que falte (nunca dos veces; en una obra atrasada, nunca más que el dinero nuevo de esa factura) y su hito pasa a cobrado si cuadra; y el hito que se quedó en facturado con su factura ya cobrada, a cobrado. La llama fn_bandeja_solo. Devuelve {marcadas, hitos, completo}. Solo el dueño, con su sesión.';
 
+-- (18-dic, C-F38) DESMARCAR UNA FACTURA COBRADA POR ERROR, desde la ficha de
+-- su obra. Lo contrario de lo que esta capa deja dicho en Proyectos al
+-- cobrar (fn_bandeja_proyectos, fn_bandeja_cobradas), para lo que se marcó
+-- sin que hubiera dinero: Edgar tocó «cobrada» en la que no era, o su pago
+-- se devolvió y el libro ya lo sabe. De una vez:
+--   · la factura deja de estar marcada (pagada, cobrada_el) y su abono queda
+--     en lo que el libro tiene cobrado de ella (0, o su pago a cuenta);
+--   · su hito vuelve de «cobrado» a «facturado»: solo si es el suyo, su
+--     monto cuadra con el de la factura a ±$1 (la regla con que se movió) y
+--     ninguna otra factura cobrada de ese hito lo sostiene;
+--   · «Cobrado» de la obra (con contrato) baja lo que le SOBRE respecto de lo
+--     que dicen sus facturas ya sin esta, y nunca más que el dinero de esta
+--     (su monto menos lo que el libro sí cobró). Si «Cobrado» ya iba por
+--     detrás, no baja nada: ese dinero nunca se contó.
+-- CON SU MOTIVO (MX008 sin él), que queda escrito con cómo estaba todo:
+-- bandeja_config.solo_ultimo → «desmarcadas» (las últimas 100).
+-- NO TOCA EL LIBRO, ni un cobro, ni un movimiento del banco. Por eso NO
+-- DESMARCA la factura que el libro tiene cobrada ENTERA por sus cobros (la
+-- condición de fn_bandeja_cobradas: la rutina la marcaría otra vez en la
+-- pasada siguiente): contesta {hecho: false, bloqueada: true, texto, cobros:
+-- [{cobro_id, fecha, monto, medio, movimiento_id, hecho_id, que_hacer}]}:
+-- primero se deshace ese cobro («deshacer»: su registro en la Bandeja, con
+-- su hecho_id; «banco»: el casado de su depósito, en Banco → Movimientos;
+-- «cobro»: el cobro anotado o el pago en línea, que se anula o se devuelve
+-- por su camino), y entonces la ficha queda como el libro sola (Deshacer) o
+-- con esta función.
+-- Solo el dueño CON SU SESIÓN (fn_bandeja_quien: por la API; el SQL Editor a
+-- secas, no; anon y service_role no la ejecutan). No es SECURITY DEFINER:
+-- escribe la ficha con los permisos del dueño. Repetible: la que ya está sin
+-- marcar contesta {hecho: false, ya: true}.
+--   _rpc('fn_bandeja_factura_desmarcar', { p_factura, p_motivo })
+-- Devuelve {hecho: true, factura: {id, num, proyecto_id}, antes: {pagada,
+-- cobrada_el, cobrado, metodo_cobro}, ahora: {pagada: false, cobrado},
+-- hito: {id, antes: 'cobrado', ahora: 'facturado'} | nada, cobrado_bajo,
+-- cobrado_obra, texto, aviso}.
+create or replace function public.fn_bandeja_factura_desmarcar(p_factura bigint, p_motivo text) returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_quien uuid;
+  f       facturas;
+  c       record;
+  h       record;
+  v_cob   jsonb;
+  v_lib   numeric := 0;
+  v_ent   boolean := false;
+  v_hito  jsonb;
+  v_obj   numeric;
+  v_fp    numeric;
+  v_baja  numeric := 0;
+  v_obra  numeric;
+  v_ras   jsonb;
+  v_el    timestamptz := clock_timestamp();
+  v_txt   text;
+  v_av    text;
+begin
+  v_quien := fn_bandeja_quien();
+  select * into f from facturas x where x.id = p_factura for update;
+  if not found then
+    raise exception using errcode = '22023', message = 'No existe esa factura.';
+  end if;
+  if not coalesce(f.pagada, false) then
+    return jsonb_build_object('hecho', false, 'ya', true, 'factura', jsonb_build_object('id', f.id, 'num', f.num, 'proyecto_id', f.proyecto_id),
+                              'texto', format('La factura #%s ya estaba sin marcar: no cambié nada.', f.num));
+  end if;
+  if coalesce(btrim(p_motivo), '') = '' then
+    raise exception using errcode = 'MX008',
+      message = format('Para desmarcar la factura #%s, di por qué (queda escrito).', f.num);
+  end if;
+  -- LO QUE DICE EL LIBRO de esta factura (la misma vista y la misma condición que la rutina que marca)
+  select coalesce(x.cobrado_libro, 0) as cob, coalesce(x.descuento_libro, 0) as des, coalesce(x.saldo_cxc, 0) as cxc,
+         coalesce(x.saldo_retencion, 0) as ret
+    into c from facturas_cobro x where x.id = f.id;
+  if found then
+    v_lib := greatest(c.cob, 0);
+    v_ent := coalesce(f.estado, 'emitida') = 'emitida' and f.contabilizado_en is not null and coalesce(f.monto, 0) > 0
+             and c.cxc = 0 and c.ret = 0 and c.cob > 0 and c.cob + c.des = round(f.monto, 2);
+  end if;
+  if v_ent then
+    -- EL LIBRO LA TIENE COBRADA ENTERA: no se desmarca aquí (la rutina la marcaría otra vez). Se dice qué cobro es y qué hacer
+    select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                      'cobro_id', z.id, 'fecha', z.fecha, 'monto', z.monto, 'medio', z.medio, 'movimiento_id', z.movimiento_id,
+                      'hecho_id', z.hecho_id,
+                      'que_hacer', case when z.hecho_id is not null then 'deshacer' when z.movimiento_id is not null then 'banco' else 'cobro' end))
+                    order by z.fecha, z.id), '[]'::jsonb) into v_cob
+      from (select k.id, coalesce(max(a.fecha), k.fecha) as fecha, sum(a.monto) as monto, k.medio, nullif(k.movimiento_id, '') as movimiento_id,
+                   (select bh.id from bandeja_hechos bh
+                     where bh.movimiento_id::text = k.movimiento_id and bh.deshecho_el is null order by bh.el desc limit 1) as hecho_id
+              from aplicaciones_cobro a join cobros k on k.id = a.cobro_id
+             where a.factura_id = f.id and k.estado = 'vigente'
+             group by k.id, k.fecha, k.medio, k.movimiento_id) z;
+    return jsonb_build_object(
+      'hecho', false, 'bloqueada', true, 'factura', jsonb_build_object('id', f.id, 'num', f.num, 'proyecto_id', f.proyecto_id),
+      'cobros', v_cob,
+      'texto', format('La factura #%s no se desmarca aquí: Contabilidad la tiene cobrada entera (%s), y la app la marcaría otra vez. Si ese '
+                      'dinero se devolvió o no era de esta factura, primero se deshace su cobro: %s Después la obra queda como el libro.',
+                      f.num, fn_bandeja_usd(v_lib),
+                      case when exists (select 1 from jsonb_array_elements(v_cob) x where x->>'que_hacer' = 'deshacer')
+                           then 'en Contabilidad → Bandeja, «Lo que contestaste estos días», toca «Deshacer» en ese depósito.'
+                           when exists (select 1 from jsonb_array_elements(v_cob) x where x->>'que_hacer' = 'banco')
+                           then 'su depósito está casado en Contabilidad → Banco → Movimientos: deshaz ahí ese casado (o, si el banco devolvió '
+                                'el depósito, contesta el depósito devuelto en la Bandeja con «Devolver el cobro»).'
+                           else 'es un cobro anotado o un pago en línea: se anula o se devuelve por su camino (un pago en línea devuelto '
+                                'entra solo; para un cobro anotado, avisa a quien te lleva la app).' end));
+  end if;
+  -- LA FACTURA: sin marcar, con el abono que el libro sí tiene
+  update facturas set pagada = false, cobrada_el = null, cobrado = least(v_lib, coalesce(monto, v_lib)) where id = f.id;
+  -- SU HITO: de «cobrado» a «facturado», si es el suyo, cuadra y ninguna otra factura cobrada lo sostiene
+  if f.hito_id is not null and coalesce(f.estado, 'emitida') <> 'anulada' and f.monto is not null then
+    select y.id, y.estado, y.monto into h from hitos y where y.id = f.hito_id for update;
+    if found and h.estado = 'cobrado' and h.monto is not null and abs(round(f.monto, 2) - round(h.monto, 2)) <= 1
+       and not exists (select 1 from facturas f2
+                        where f2.hito_id = f.hito_id and f2.id <> f.id and coalesce(f2.pagada, false)
+                          and coalesce(f2.estado, 'emitida') <> 'anulada') then
+      update hitos set estado = 'facturado' where id = h.id and estado = 'cobrado';
+      if found then
+        v_hito := jsonb_build_object('id', h.id, 'antes', 'cobrado', 'ahora', 'facturado');
+      end if;
+    end if;
+  end if;
+  -- «COBRADO» DE LA OBRA: baja lo que le sobre respecto de lo que dicen sus facturas (ya sin esta), y nunca más que el dinero
+  -- de esta. Lo contrario de fn_bandeja_cobrado_sube; la #1110 y las anuladas no cuentan, como allí
+  if f.num is distinct from '1110' and coalesce(f.estado, 'emitida') <> 'anulada' then
+    select fp.cobrado into v_fp from finanzas_proyecto fp where fp.proyecto_id = f.proyecto_id and fp.contrato is not null for update;
+    if found then
+      select coalesce(sum(case when coalesce(f2.pagada, false) then coalesce(f2.monto, 0) else coalesce(f2.cobrado, 0) end), 0) into v_obj
+        from facturas f2
+       where f2.proyecto_id = f.proyecto_id and f2.num is distinct from '1110' and coalesce(f2.estado, 'emitida') <> 'anulada';
+      v_baja := least(greatest(coalesce(v_fp, 0) - v_obj, 0), greatest(coalesce(f.monto, 0) - v_lib, 0));
+      if v_baja > 0 then
+        update finanzas_proyecto set cobrado = round(coalesce(cobrado, 0) - v_baja, 2) where proyecto_id = f.proyecto_id;
+        select fp.cobrado into v_obra from finanzas_proyecto fp where fp.proyecto_id = f.proyecto_id;
+      end if;
+    end if;
+  end if;
+  -- EL RASTRO: quién, cuándo, por qué y cómo estaba (las últimas 100)
+  perform 1 from bandeja_config g where g.id = 1 for update;
+  select coalesce(jsonb_agg(z.e order by z.n), '[]'::jsonb) into v_ras
+    from (select y.e, y.n, row_number() over (order by y.n desc) as rn
+            from (select e, n from jsonb_array_elements(
+                           (select case when jsonb_typeof(g.solo_ultimo->'desmarcadas') = 'array' then g.solo_ultimo->'desmarcadas'
+                                        else '[]'::jsonb end from bandeja_config g where g.id = 1)) with ordinality as o(e, n)
+                  union all
+                  select jsonb_strip_nulls(jsonb_build_object(
+                           'el', v_el, 'por', v_quien, 'id', f.id, 'num', f.num, 'proyecto_id', f.proyecto_id, 'motivo', left(btrim(p_motivo), 500),
+                           'antes', jsonb_build_object('pagada', f.pagada, 'cobrada_el', f.cobrada_el, 'cobrado', f.cobrado,
+                                                       'metodo_cobro', f.metodo_cobro),
+                           'cobrado_libro', v_lib, 'hito', v_hito, 'bajado', nullif(v_baja, 0), 'cobrado_obra', v_obra)), 100000) y) z
+   where z.rn <= 100;
+  perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
+  update bandeja_config g
+     set solo_ultimo = coalesce(case when jsonb_typeof(g.solo_ultimo) = 'object' then g.solo_ultimo end, '{}'::jsonb)
+                       || jsonb_build_object('desmarcadas', v_ras)
+   where g.id = 1;
+  perform set_config('mx_bandeja.escribe', '', true);
+  v_txt := format('Desmarcada la factura #%s: vuelve a estar por cobrar%s.%s%s', f.num,
+                  case when v_lib > 0 then format(' (con su pago a cuenta de %s, que Contabilidad sí tiene)', fn_bandeja_usd(v_lib)) else '' end,
+                  case when v_hito is not null then ' Su hito volvió a «facturado».' else '' end,
+                  case when v_baja > 0 then format(' «Cobrado» de la obra bajó %s (queda en %s).', fn_bandeja_usd(v_baja), fn_bandeja_usd(v_obra))
+                       else '' end);
+  v_av := nullif(concat_ws(' ',
+            case when v_hito is null and f.hito_id is not null
+                      and exists (select 1 from hitos y where y.id = f.hito_id and y.estado = 'cobrado')
+                 then 'Su hito sigue como «cobrado» (su monto no cuadra con el de la factura, o lo sostiene otra factura cobrada): si no toca, cámbialo tú en la obra.' end,
+            case when v_baja = 0 and f.num is distinct from '1110' and coalesce(f.monto, 0) - v_lib > 0
+                      and exists (select 1 from finanzas_proyecto fp where fp.proyecto_id = f.proyecto_id and fp.contrato is not null)
+                 then '«Cobrado» de la obra no bajó: no llevaba contado ese dinero. Míralo en la obra.' end,
+            case when f.metodo_cobro = 'quickbooks'
+                 then 'La había marcado QuickBooks: si allí sigue pagada, la volverá a marcar.' end), '');
+  return jsonb_strip_nulls(jsonb_build_object(
+    'hecho', true, 'factura', jsonb_build_object('id', f.id, 'num', f.num, 'proyecto_id', f.proyecto_id),
+    'antes', jsonb_build_object('pagada', f.pagada, 'cobrada_el', f.cobrada_el, 'cobrado', f.cobrado, 'metodo_cobro', f.metodo_cobro),
+    'ahora', jsonb_build_object('pagada', false, 'cobrado', least(v_lib, coalesce(f.monto, v_lib))),
+    'hito', v_hito, 'cobrado_bajo', nullif(v_baja, 0), 'cobrado_obra', v_obra, 'texto', v_txt, 'aviso', v_av));
+end $$;
+revoke execute on function public.fn_bandeja_factura_desmarcar(bigint, text) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_factura_desmarcar(bigint, text) to authenticated;
+comment on function public.fn_bandeja_factura_desmarcar(bigint, text) is 'c17: (C-F38) desmarca una factura marcada cobrada por error, desde la ficha de su obra: sin marcar y con el abono que el libro tiene, su hito de «cobrado» a «facturado» si cuadra y nada más lo sostiene, y «Cobrado» de la obra baja lo que le sobre (nunca más que el dinero de esta). Con motivo (MX008), que queda en bandeja_config.solo_ultimo → desmarcadas. No toca el libro: la que el libro tiene cobrada entera no se desmarca (bloqueada, con cada cobro y qué hacer). Solo el dueño con su sesión; no es SECURITY DEFINER.';
+
 create or replace function public.fn_bandeja_hacer(p_movimiento uuid, p_accion text, p_datos jsonb default '{}'::jsonb,
                                                    p_opciones jsonb default '{}'::jsonb)
 returns jsonb
@@ -7255,11 +7461,15 @@ begin
     'esperan', coalesce((v_res->>'esperan')::int, 0), 'no', coalesce((v_res->>'no')::int, 0),
     'recibos', nullif(coalesce((v_res->'recibos'->>'esperan')::int, 0), 0),
     'completo', coalesce((v_res->>'completo')::boolean, v_err is null), 'ia_cerradas', v_cerr, 'error', left(v_err, 600),
-    'cobradas', case when jsonb_typeof(cfg.solo_ultimo->'cobradas') = 'array' then cfg.solo_ultimo->'cobradas' end));
+    'cobradas', case when jsonb_typeof(cfg.solo_ultimo->'cobradas') = 'array' then cfg.solo_ultimo->'cobradas' end,
+    -- (18-dic, C-F38, revisión) y el rastro de las facturas desmarcadas (fn_bandeja_factura_desmarcar): TAMBIÉN se conserva. Esta
+    -- reescritura se quedaba solo con «cobradas», y con «entra solo» encendido la primera corrida de la rutina borraba quién
+    -- desmarcó qué, cuándo, por qué y cómo estaba
+    'desmarcadas', case when jsonb_typeof(cfg.solo_ultimo->'desmarcadas') = 'array' then cfg.solo_ultimo->'desmarcadas' end));
   perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
   update bandeja_config set solo_ultimo = v_ult where id = 1;
   perform set_config('mx_bandeja.escribe', '', true);
-  return (v_ult - 'cobradas') || jsonb_strip_nulls(jsonb_build_object(
+  return (v_ult - 'cobradas' - 'desmarcadas') || jsonb_strip_nulls(jsonb_build_object(
            'encendido', true,
            'cobradas', nullif(coalesce(jsonb_array_length(v_res->'cobradas'->'marcadas'), 0)
                               + coalesce(jsonb_array_length(v_res->'cobradas'->'hitos'), 0), 0)));

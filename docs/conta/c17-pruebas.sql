@@ -171,6 +171,23 @@
 --   sin la cartera del teléfono, los de un número corto pegado al nombre y
 --   los que la ciudad de dos palabras dejaba en una sola: con la función de
 --   la primera versión se juntaban, y la 117 falla.)
+-- 18-dic-2026 (C-F38, 118 pruebas: la 118; pide la c17-bandeja.sql de ese
+--   día, marca 2026121803 —en producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-desmarcar-factura.sql—, y la 1 espera esa
+--   marca). DESMARCAR UNA FACTURA COBRADA POR ERROR: marcada sin dinero, se
+--   desmarca con su hito y «Cobrado» y queda escrito con su motivo; otra
+--   vez, nada; con «Cobrado» por detrás o el hito sostenido por otra
+--   factura, no se tocan y lo dice; con un pago a cuenta en el libro, queda
+--   con su abono; la que el libro tiene cobrada entera no se desmarca
+--   (bloqueada, con su cobro y «deshacer») y, deshecho ese registro, la obra
+--   queda como el libro; sin motivo MX008; sin sesión de dueño y el equipo,
+--   42501; anon y service_role no la ejecutan; y el libro no se toca. Con
+--   la c17 de antes fallan la 1 y la 118 (la función no existe).
+--   (Revisión, misma marca: la 118 corre además la rutina de la madrugada,
+--   apagada y con «entra solo» encendido, y mira que lo escrito de las
+--   desmarcadas siga entero; con la rutina de antes, encendida lo borraba
+--   —reescribía solo_ultimo quedándose solo con «cobradas»—, y la 118
+--   falla.)
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -528,6 +545,10 @@
 -- 117 UN COMERCIO, UN GRUPO: las formas en que el banco escribe un mismo
 --    comercio dan una sola clave; la financiadora no es el comercio de
 --    detrás; dos comercios distintos nunca se juntan;
+-- (18-dic, C-F38)
+-- 118 DESMARCAR UNA FACTURA COBRADA POR ERROR desde la ficha: con su hito,
+--    «Cobrado» y su motivo; la que el libro tiene cobrada entera, no (dice
+--    qué deshacer); solo el dueño con su sesión;
 -- (15-dic-2026, solo pruebas; nada de la app cambia) LA 54 YA NO CHOCA CON
 -- LOS RECIBOS DE VERDAD. En la copia con los datos de verdad salía «NO:
 -- B17-54C casado, B17-54F pendiente…» con la rutina completa en una vuelta
@@ -1035,7 +1056,7 @@ do $$
 declare
   v_obt text;
   v_esp text := 'nada falta | 4 tablas con RLS | 1 vista | funciones sin comentario c17: ninguna | ninguna SECURITY DEFINER | '
-                'configuración: 1 fila | marca 2026121802';
+                'configuración: 1 fila | marca 2026121803';
 begin
   begin
     perform pg_temp.b17_ser('editor');
@@ -8520,7 +8541,185 @@ begin
   insert into _pruebas values (117, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 117).
+-- 118. DESMARCAR UNA FACTURA COBRADA POR ERROR (C-F38, 18-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text; e text; f text; g text; h text;
+  m uuid; r jsonb; r2 jsonb; rh jsonb; rb jsonb; rd jsonb; v_x text; v_c0 numeric; v_d0 jsonb;
+  v_nom text := 'DESMARCAR UNA FACTURA COBRADA POR ERROR (C-F38, 18-dic). Desde la ficha de su obra, el dueño con su sesión desmarca una factura marcada cobrada sin dinero: deja de estar marcada, su hito vuelve de «cobrado» a «facturado» y «Cobrado» de la obra baja lo que le sobra (nunca más que el dinero de esa factura), con su motivo, que queda escrito. No toca el libro: la que el libro tiene cobrada entera no se desmarca, y dice qué cobro es y qué hacer (deshacer su registro en la Bandeja); deshecho ese registro, la obra queda como el libro. Sin motivo, sin sesión de dueño, el equipo, anon y service_role: no. Y la rutina de la madrugada, con «entra solo» encendido, no borra lo escrito.';
+begin
+  v_esp := 'marcada por error: desmarcada, su hito a «facturado», «Cobrado» baja su monto, y queda escrito con su motivo | '
+           'otra vez: ya estaba, nada cambia | con «Cobrado» por detrás, o el hito sostenido por otra: no se tocan, y lo dice | '
+           'con un pago a cuenta en el libro: sin marcar, con su abono | cobrada entera en el libro: bloqueada, con su cobro y «deshacer», y nada cambia | '
+           'deshecho ese registro: la obra queda como el libro | la rutina, apagada y encendida: lo escrito sigue | sin motivo MX008, sin sesión 42501, el equipo 42501, anon y service_role no la ejecutan, y no es SECURITY DEFINER | '
+           'el libro, igual';
+  if pg_temp.b17_omitir(118, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    insert into finanzas_proyecto (proyecto_id, contrato, cobrado) values ('b17-prueba-a', 50000.00, 0)
+    on conflict (proyecto_id) do update set contrato = 50000.00, cobrado = 0;
+    insert into hitos (id, proyecto_id, titulo, monto, estado, orden) overriding system value values
+      (-1701181, 'b17-prueba-a', 'B17 hito 118 A', 1200.18, 'cobrado', 981),
+      (-1701182, 'b17-prueba-a', 'B17 hito 118 B', 800.18, 'cobrado', 982),
+      (-1701183, 'b17-prueba-a', 'B17 hito 118 C', 3200.50, 'facturado', 983);
+    perform pg_temp.b17_factura_hito(-1701181, 'B17-118A', 'b17-prueba-a', 1200.18, -1701181);
+    perform pg_temp.b17_factura_hito(-1701182, 'B17-118B', 'b17-prueba-a', 800.18, -1701182);
+    perform pg_temp.b17_factura_hito(-1701183, 'B17-118B2', 'b17-prueba-a', 800.18, -1701182);
+    perform pg_temp.b17_factura_hito(-1701184, 'B17-118C', 'b17-prueba-a', 3200.50, -1701183);
+    perform pg_temp.b17_factura(-1701185, 'B17-118P', 'b17-prueba-a', 900.18);
+    -- (como las deja la ficha al tocar «cobrada»: marcada, con su día y su abono en su monto; y «Cobrado» de la obra con ese dinero)
+    update facturas set pagada = true, cobrada_el = now(), cobrado = monto where id = -1701181;
+    update finanzas_proyecto set cobrado = 1200.18 where proyecto_id = 'b17-prueba-a';
+    -- 1. MARCADA POR ERROR (el libro no tiene ningún cobro suyo)
+    v_x := (select count(*) || '/' || coalesce(max(a.cadena_pos), 0) from asientos a) || '/' || (select count(*) from asiento_lineas)
+           || '/' || (select count(*) from cobros) || '/' || (select count(*) from movimientos_banco where estado <> 'pendiente');
+    perform pg_temp.b17_ser('dueno');
+    r := fn_bandeja_factura_desmarcar(-1701181, 'c17-pruebas: la marqué por error');
+    r2 := fn_bandeja_factura_desmarcar(-1701181, 'c17-pruebas: otra vez');
+    perform pg_temp.b17_ser('editor');
+    a := case when coalesce((r->>'hecho')::boolean, false)
+                   and (select not coalesce(x.pagada, false) and x.cobrada_el is null and coalesce(x.cobrado, 0) = 0 from facturas x where x.id = -1701181)
+                   and (select y.estado from hitos y where y.id = -1701181) = 'facturado' and r->'hito'->>'ahora' = 'facturado'
+                   and (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = 0
+                   and (r->>'cobrado_bajo')::numeric = 1200.18
+                   and r->>'texto' = 'Desmarcada la factura #B17-118A: vuelve a estar por cobrar. Su hito volvió a «facturado». «Cobrado» de la obra bajó $1,200.18 (queda en $0.00).'
+                   and (select g.solo_ultimo->'desmarcadas'->-1->>'motivo' = 'c17-pruebas: la marqué por error'
+                               and (g.solo_ultimo->'desmarcadas'->-1->>'id')::bigint = -1701181
+                               and g.solo_ultimo->'desmarcadas'->-1->>'por' = pg_temp.b17('dueno')
+                               and g.solo_ultimo->'desmarcadas'->-1->'antes'->>'pagada' = 'true'
+                               and (g.solo_ultimo->'desmarcadas'->-1->>'bajado')::numeric = 1200.18
+                          from bandeja_config g where g.id = 1)
+              then 'desmarcada, su hito a «facturado», «Cobrado» baja su monto, y queda escrito con su motivo'
+              else 'NO: ' || left(coalesce(r::text, 'nulo'), 500) || ' / ' || coalesce((select g.solo_ultimo::text from bandeja_config g where g.id = 1), 'nulo') end;
+    b := case when not coalesce((r2->>'hecho')::boolean, true) and coalesce((r2->>'ya')::boolean, false)
+                   and (select jsonb_array_length(g.solo_ultimo->'desmarcadas') from bandeja_config g where g.id = 1) = 1
+              then 'ya estaba, nada cambia' else 'NO: ' || left(coalesce(r2::text, 'nulo'), 400) end;
+    -- 2. «COBRADO» POR DETRÁS (nunca se contó ese dinero) y EL HITO SOSTENIDO POR OTRA FACTURA COBRADA: no se tocan, y lo dice
+    update facturas set pagada = true, cobrada_el = now(), cobrado = monto where id in (-1701182, -1701183);
+    perform pg_temp.b17_ser('dueno');
+    r := fn_bandeja_factura_desmarcar(-1701182, 'c17-pruebas: no era esta');
+    perform pg_temp.b17_ser('editor');
+    c := case when coalesce((r->>'hecho')::boolean, false) and not (r ? 'hito') and not (r ? 'cobrado_bajo')
+                   and (select y.estado from hitos y where y.id = -1701182) = 'cobrado'
+                   and (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = 0
+                   and (select not coalesce(x.pagada, false) from facturas x where x.id = -1701182)
+                   and (select coalesce(x.pagada, false) from facturas x where x.id = -1701183)
+                   and r->>'aviso' like 'Su hito sigue como «cobrado»%«Cobrado» de la obra no bajó%'
+              then 'no se tocan, y lo dice' else 'NO: ' || left(coalesce(r::text, 'nulo'), 600) end;
+    -- (hasta aquí, dos desmarcadas: ni un asiento, ni una línea, ni un cobro, ni un movimiento del banco tocado)
+    v_x := case when v_x = (select count(*) || '/' || coalesce(max(a.cadena_pos), 0) from asientos a) || '/' || (select count(*) from asiento_lineas)
+                           || '/' || (select count(*) from cobros) || '/' || (select count(*) from movimientos_banco where estado <> 'pendiente')
+                then 'igual' else 'CAMBIÓ' end;
+    -- 3. CON UN PAGO A CUENTA EN EL LIBRO (un depósito por una parte) y marcada entera por error: sin marcar, con su abono
+    -- (la obra, al día otra vez: la otra del hito de antes, sin marcar)
+    update facturas set pagada = false, cobrada_el = null, cobrado = 0 where id = -1701183;
+    m := pg_temp.b17_mov('B17-118D1', 300.18, 'ZELLE PAYMENT FROM ZZ BDIECISIETE ALFA LLC 118');
+    rh := pg_temp.b17_hacer(m, 'cobro', jsonb_build_object('facturas', jsonb_build_array(jsonb_build_object('id', -1701185, 'monto', 300.18))),
+                            jsonb_build_object('recordar', false));
+    if not coalesce((rh->>'hecho')::boolean, false) and rh ? 'huella' then
+      rh := pg_temp.b17_hacer(m, 'cobro', jsonb_build_object('facturas', jsonb_build_array(jsonb_build_object('id', -1701185, 'monto', 300.18))),
+                              jsonb_build_object('recordar', false, 'visto', rh->>'huella', 'motivo', 'c17-pruebas: es un pago a cuenta'));
+    end if;
+    v_c0 := (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    update facturas set pagada = true, cobrada_el = now(), cobrado = monto where id = -1701185;
+    update finanzas_proyecto set cobrado = v_c0 + 600.00 where proyecto_id = 'b17-prueba-a';
+    perform pg_temp.b17_ser('dueno');
+    r := fn_bandeja_factura_desmarcar(-1701185, 'c17-pruebas: solo pagó una parte');
+    perform pg_temp.b17_ser('editor');
+    d := case when coalesce((rh->>'hecho')::boolean, false) and coalesce((r->>'hecho')::boolean, false)
+                   and (select not coalesce(x.pagada, false) and x.cobrado = 300.18 from facturas x where x.id = -1701185)
+                   and (r->'ahora'->>'cobrado')::numeric = 300.18 and (r->>'cobrado_bajo')::numeric = 600.00
+                   and (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = v_c0
+              then 'sin marcar, con su abono' else 'NO: ' || left(coalesce(r::text, 'nulo') || ' hacer: ' || coalesce(rh::text, 'nulo'), 700) end;
+    -- 4. COBRADA ENTERA EN EL LIBRO (un depósito registrado en la Bandeja como su cobro): bloqueada, con su cobro y qué hacer
+    m := pg_temp.b17_mov('B17-118D2', 3200.50, 'ZELLE PAYMENT FROM ZZ BDIECISIETE ALFA LLC 118');
+    rh := pg_temp.b17_hacer(m, 'cobro', jsonb_build_object('facturas', jsonb_build_array(jsonb_build_object('id', -1701184, 'monto', 3200.50))),
+                            jsonb_build_object('recordar', false));
+    v_c0 := (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    perform pg_temp.b17_ser('dueno');
+    rb := fn_bandeja_factura_desmarcar(-1701184, 'c17-pruebas: quiero desmarcarla');
+    perform pg_temp.b17_ser('editor');
+    e := case when coalesce((rh->>'hecho')::boolean, false) and not coalesce((rb->>'hecho')::boolean, true) and coalesce((rb->>'bloqueada')::boolean, false)
+                   and jsonb_array_length(rb->'cobros') = 1 and rb->'cobros'->0->>'que_hacer' = 'deshacer'
+                   and rb->'cobros'->0->>'hecho_id' = rh->>'hecho_id' and rb->'cobros'->0->>'movimiento_id' = m::text
+                   and rb->>'texto' like 'La factura #B17-118C no se desmarca aquí: Contabilidad la tiene cobrada entera ($3,200.50)%toca «Deshacer» en ese depósito.%'
+                   and (select coalesce(x.pagada, false) from facturas x where x.id = -1701184)
+                   and (select y.estado from hitos y where y.id = -1701183) = 'cobrado'
+                   and (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = v_c0
+                   and (select jsonb_array_length(g.solo_ultimo->'desmarcadas') from bandeja_config g where g.id = 1) = 3
+              then 'bloqueada, con su cobro y «deshacer», y nada cambia'
+              else 'NO: ' || left(coalesce(rb::text, 'nulo') || ' hacer: ' || coalesce(rh::text, 'nulo'), 800) end;
+    -- 5. DESHECHO ESE REGISTRO (lo que la respuesta manda hacer): la obra queda como el libro, sin más
+    perform pg_temp.b17_ser('dueno');
+    rd := case when rb->'cobros'->0->>'hecho_id' is not null
+               then fn_bandeja_deshacer((rb->'cobros'->0->>'hecho_id')::uuid, 'c17-pruebas: ese depósito no era de esta factura') end;
+    r2 := fn_bandeja_factura_desmarcar(-1701184, 'c17-pruebas: por si quedó marcada');
+    perform pg_temp.b17_ser('editor');
+    f := case when (select not coalesce(x.pagada, false) from facturas x where x.id = -1701184)
+                   and (select y.estado from hitos y where y.id = -1701183) = 'facturado'
+                   and coalesce((r2->>'ya')::boolean, false)
+              then 'la obra queda como el libro' else 'NO: ' || left(coalesce(rd::text, 'nulo') || ' / ' || coalesce(r2::text, 'nulo'), 600) end;
+    -- 5b. (revisión) LA RUTINA NO BORRA LO ESCRITO. Con «entra solo» encendido la tarea de la madrugada y de la tarde reescribe
+    -- bandeja_config.solo_ultimo con su corrida: las desmarcadas (quién, cuándo, por qué y cómo estaba) tienen que seguir, enteras
+    v_d0 := (select g.solo_ultimo->'desmarcadas' from bandeja_config g where g.id = 1);
+    perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
+    update bandeja_config set solo = false where id = 1;
+    perform set_config('mx_bandeja.escribe', '', true);
+    r := fn_bandeja_solo_programado();
+    h := case when (select g.solo_ultimo->'desmarcadas' from bandeja_config g where g.id = 1) is not distinct from v_d0 then '' else 'APAGADA LO BORRA ' end;
+    perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
+    update bandeja_config set solo = true where id = 1;
+    perform set_config('mx_bandeja.escribe', '', true);
+    r := fn_bandeja_solo_programado();
+    r2 := fn_bandeja_solo_programado();
+    h := case when h = '' and jsonb_array_length(v_d0) = 3 and r->>'encendido' = 'true' and r2->>'encendido' = 'true' and not (r2 ? 'desmarcadas')
+                   and (select g.solo_ultimo ? 'el' and g.solo_ultimo ? 'registrados' and g.solo_ultimo->'desmarcadas' is not distinct from v_d0
+                          from bandeja_config g where g.id = 1)
+              then 'lo escrito sigue'
+              else 'NO: ' || h || left(coalesce(r2::text, 'nulo'), 200) || ' / '
+                   || left(coalesce((select (g.solo_ultimo - 'cobradas')::text from bandeja_config g where g.id = 1), 'nulo'), 500) end;
+    perform pg_temp.b17_ser('editor');
+    -- 6. QUIÉN, Y CON QUÉ
+    update facturas set pagada = true, cobrada_el = now(), cobrado = monto where id = -1701181;
+    g := '';
+    begin
+      perform pg_temp.b17_ser('dueno');
+      perform fn_bandeja_factura_desmarcar(-1701181, '   ');
+      g := g || 'sin motivo PASA';
+    exception when others then g := g || 'sin motivo ' || sqlstate; end;
+    begin
+      perform pg_temp.b17_ser('editor');
+      perform fn_bandeja_factura_desmarcar(-1701181, 'c17-pruebas: desde el editor');
+      g := g || ', sin sesión PASA';
+    exception when others then g := g || ', sin sesión ' || sqlstate; end;
+    begin
+      perform pg_temp.b17_ser('otro');
+      perform fn_bandeja_factura_desmarcar(-1701181, 'c17-pruebas: el equipo');
+      g := g || ', el equipo PASA';
+    exception when others then g := g || ', el equipo ' || sqlstate; end;
+    perform pg_temp.b17_ser('editor');
+    g := g || case when not has_function_privilege('anon', 'public.fn_bandeja_factura_desmarcar(bigint,text)', 'execute')
+                        and not has_function_privilege('service_role', 'public.fn_bandeja_factura_desmarcar(bigint,text)', 'execute')
+                        and has_function_privilege('authenticated', 'public.fn_bandeja_factura_desmarcar(bigint,text)', 'execute')
+                   then ', anon y service_role no la ejecutan' else ', PERMISOS MAL' end
+           || case when (select not p.prosecdef from pg_proc p where p.oid = 'public.fn_bandeja_factura_desmarcar(bigint,text)'::regprocedure)
+                        and (select coalesce(x.pagada, false) from facturas x where x.id = -1701181)
+                   then ', y no es SECURITY DEFINER' else ', ES DEFINER O LA DESMARCÓ' end;
+    v_obt := format('marcada por error: %s | otra vez: %s | con «Cobrado» por detrás, o el hito sostenido por otra: %s | '
+                    'con un pago a cuenta en el libro: %s | cobrada entera en el libro: %s | deshecho ese registro: %s | '
+                    'la rutina, apagada y encendida: %s | %s | el libro, %s',
+                    a, b, c, d, e, f, h, g,
+                    v_x);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (118, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 118).
 do $$
 declare
   v_obt text;
