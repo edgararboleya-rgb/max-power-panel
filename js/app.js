@@ -10035,6 +10035,84 @@ function esFalloDeRed(err) {
     if (!/CONDUIT/.test(s)) return null;
     return /LIQUID|LFMC|SEALTITE/.test(s) ? "LFMC" : /FLEX/.test(s) ? "FMC" : null;
   };
+  /* (F26, 17/12) LA MISMA PIEZA CON OTRO NOMBRE. Las reglas descontaban solo el renglón que se llama
+     EXACTAMENTE como el ítem que ellas ponen. En el #47 Mariners, Planos contó 40 acoples de compresión
+     («3 1/2" EMT STEEL COMPR. COUPLING»), 24 conectores de compresión y 70 straps de strut («3-1/2" RIGID
+     STRUT STRAP 304 SS»), y las reglas añadían ENCIMA 34 acoples set-screw, 2 conectores y 34 «3-1/2" EMT
+     UNISTRUT STRAP» ($450 y 8.3 h de más, sin verse). Ahora lo que ya hay se cuenta por CLASE de pieza: el
+     mismo tipo, del mismo tubo y de la misma talla, aunque el nombre o el estilo sea otro (compresión o
+     set-screw, acero o fundición, una errata como «STARP»). Lo que NO entra:
+       · otra talla, u otro tubo: un acople GRS no es de EMT; un conector de flex no es de EMT;
+       · otra pieza: un strap de pared (one-hole) no es de strut ni un power strap (2 huecos); un 45 no es
+         un 90; un conector recto de flex no es uno de ángulo; un bushing aislante no es de tierra;
+       · las de transición o especiales (EMT a flex, reductores, de expansión, combinadas, de 3 piezas);
+       · un strap de strut que dice RIGID/GRS/IMC solo vale para el EMT de 2-1/2" en adelante, donde los dos
+         tubos tienen el mismo diámetro exterior (docs/sql/pl-f2-unistrut-straps.sql: «EMT = rígido»); más
+         chico, el de rígido es otro strap. Y de esos, el motor aparta primero los que pide el propio rígido
+         de esa talla (ronda 4: «LOS STRAPS DEL PROPIO RÍGIDO»); solo lo que sobra es del EMT.
+     Lo que no se reconoce sigue por su nombre exacto, como siempre. Devuelve la clave de la clase (que
+     nunca choca con un nombre) o null. Solo para lo que ya hay: el renglón automático sigue siendo el
+     ítem del catálogo que busca la regla. */
+  function clasePieza(nombre) {
+    const s = normTxt(nombre), t = tallaDe(s);
+    if (!t) return null;
+    const r = canonTalla(s).slice(canonTalla(t).length);   // el nombre sin la talla
+    if (/\bTO\b|COMBINA|TRANSITION|EXPANSION|DEFLECTION|REDUC|ADJUST|\bSPLIT\b|ERICKSON|(3|THREE)[- ]PIECE|\bUNION\b/.test(r)) return null;
+    const mats = [];
+    if (/EMT/.test(r)) mats.push("EMT");
+    if (/\bGRS\b|RIGID|\bRMC\b/.test(r)) mats.push("GRS");
+    if (/\bIMC\b/.test(r)) mats.push("IMC");
+    if (/PVC/.test(r)) mats.push("PVC");
+    if (/\bENT\b/.test(r)) mats.push("ENT");
+    if (/LIQUID|\bLT\.|LFMC|SEALTITE/.test(r)) mats.push("LFMC"); else if (/FLEX|\bFMC\b/.test(r)) mats.push("FMC");
+    const solo = mats.length === 1 ? mats[0] : null;
+    const clave = (...ps) => "\u0002" + ps.join(" ") + " " + t;
+    // straps: de strut (sobre unistrut), power (2 huecos) y one-hole, cada uno su clase
+    if (/STRAP|STARP|CLAMP/.test(r)) {
+      if (/BEAM|GROUND|\bROD\b|CABLE|HANGER|WIRE|MINERALLAC|SPRING|\bCLIP/.test(r)) return null;
+      if (/STRUT/.test(r)) {
+        if (mats.some(m => m !== "EMT" && m !== "GRS" && m !== "IMC")) return null;
+        if (!mats.length || mats.indexOf("EMT") >= 0) return clave("STRUT-STRAP");
+        return TALLAS.indexOf(t) >= TALLAS.indexOf('2-1/2"') ? clave("STRUT-STRAP") : null;
+      }
+      if (solo !== "EMT" || /CLAMP/.test(r)) return null;
+      if (/POWER|\b2[- ]?HOLE|\bTWO[- ]HOLE/.test(r)) return clave("POWER-STRAP", "EMT");
+      if (/\b1[- ]?HOLE|\bONE[- ]HOLE/.test(r)) return clave("1HOLE-STRAP", "EMT");
+      return null;
+    }
+    if (/\d"/.test(r)) return null;   // una segunda talla: reductor o pieza de dos tubos
+    // las genéricas (sirven a cualquier tubo metálico de su talla)
+    if (/LOCK ?NUT/.test(r)) return /PVC|\bENT\b|NYLON|PLASTIC/.test(r) ? null : clave("LOCKNUT");
+    if (/BUSHING/.test(r)) return /GROUND|\bGRD\b/.test(r) && !/PVC|NYLON/.test(r) ? clave("GRD-BUSHING") : null;
+    if (!solo) return null;
+    const esCon = /CONNECT|CONECT|\bCONN\b/.test(r) || (solo === "PVC" && /\b(MALE|TERMINAL) ADAPTER/.test(r));
+    const esCpl = /COUPL|\bCPLG?\b/.test(r), esCodo = /ELBOW|\bELL\b/.test(r);
+    if ((esCon ? 1 : 0) + (esCpl ? 1 : 0) + (esCodo ? 1 : 0) !== 1) return null;
+    if (/\bBOX\b|NIPPLE|\bCAP\b|PLUG|CONDULET|\bL[BLR]\b|FEMALE/.test(r)) return null;
+    if (esCpl) return ["EMT", "GRS", "PVC", "ENT"].indexOf(solo) >= 0 ? clave("COUPLING", solo) : null;
+    if (esCodo) {
+      if (/\b(45|30|22|15|11)\b|OFFSET|PULL|KICK/.test(r)) return null;
+      return ["EMT", "GRS", "PVC"].indexOf(solo) >= 0 ? clave("ELBOW90", solo) : null;
+    }
+    // conectores: el de EMT, PVC o ENT recto; el de flex y liquid-tight, recto o de ángulo (cada uno su regla)
+    if (solo === "FMC" || solo === "LFMC") {
+      if (/\b45\b/.test(r)) return null;
+      return clave("CONNECTOR", solo, /\bANG|\b90\b/.test(r) ? "ANG" : "ST");
+    }
+    if (/\bANG|\b90\b|\b45\b|OFFSET/.test(r)) return null;
+    return ["EMT", "PVC", "ENT"].indexOf(solo) >= 0 ? clave("CONNECTOR", solo) : null;
+  }
+  // la clave con la que se cuenta lo que ya hay: la clase de la pieza o, si no la tiene, su nombre
+  const claveYaHay = nom => clasePieza(nom) || normTxt(nom);
+  /* (F26, ronda 4, 17/12) ¿Es un strap de strut DEL RÍGIDO (dice RIGID, GRS, RMC o IMC y no EMT)? Devuelve su
+     clase (la del strap de strut de su talla, la misma que la del EMT de 2-1/2" en adelante) o null. Lo usa el
+     motor para apartar primero los straps que pide el propio rígido (ver «LOS STRAPS DEL PROPIO RÍGIDO»). */
+  const strutDeRigido = nom => {
+    const s = normTxt(nom), kc = clasePieza(s), t = tallaDe(s);
+    if (!kc || !t || kc.indexOf("\u0002STRUT-STRAP ") !== 0) return null;
+    const r = canonTalla(s).slice(canonTalla(t).length);
+    return !/EMT/.test(r) && /\bGRS\b|RIGID|\bRMC\b|\bIMC\b/.test(r) ? kc : null;
+  };
   /* (P1, 17/12) EL CINTURÓN de la revisión del conteo (docs/DUENOS-CONTEO.md §6). Los renglones que
      Edgar acepta en la tarjeta «Revisión del conteo (Claude)» llevan su propio origen y NO alimentan
      las reglas: ni los consumibles automáticos ni las horas del proyecto los ven. Así una propuesta
@@ -10246,10 +10324,16 @@ function esFalloDeRed(err) {
 
     // ── lo que hay medido y contado ──────────────────────────────────────
     const ftTalla = {}, yaHay = {}, ftMat = { PVC: {}, GRS: {}, ENT: {} };
+    const strutRig = {}, ftRig = {};   // (F26, ronda 4) los straps de strut del rígido (por clase) y los pies de GRS o IMC (por talla)
     let cableFt = 0, cajas = 0;
     for (const it of base) {
       const nom = normTxt(it.item), q = n(it.cantidad);
-      yaHay[nom] = (yaHay[nom] || 0) + q;
+      // (F26, 17/12) lo que ya hay se cuenta por clase de pieza (clasePieza): un acople de compresión de 3-1/2"
+      // cuenta como los acoples set-screw de 3-1/2" que pone la regla; lo que no tiene clase, por su nombre
+      const kc = claveYaHay(nom);
+      yaHay[kc] = (yaHay[kc] || 0) + q;
+      const kRig = strutDeRigido(nom);
+      if (kRig) strutRig[kRig] = (strutRig[kRig] || 0) + q;
       if (ES_TUBERIA(nom) && /EMT/.test(nom)) {
         const t = tallaDe(nom);
         if (t) ftTalla[t] = (ftTalla[t] || 0) + q;
@@ -10257,6 +10341,7 @@ function esFalloDeRed(err) {
       // (28/11) los pies de PVC y GRS por talla (los couplings del GRS van por tramo de 10 ft)
       const mtF = matTubo(nom);
       if (mtF === "PVC" || mtF === "GRS" || mtF === "ENT") { const t = tallaDe(nom); if (t) ftMat[mtF][t] = (ftMat[mtF][t] || 0) + q; }
+      if (mtF === "GRS" || (mtF === "OTRO" && /\bIMC\b/.test(nom))) { const t = tallaDe(nom); if (t) ftRig[t] = (ftRig[t] || 0) + q; }
       if (ES_LINEAL_CABLE(nom)) cableFt += normTxt(it.unidad) === "MLF" ? q * 1000 : q;
       if (/\bBOX\b/.test(nom) && !/BLANK|COVER|HANGER/.test(nom)) cajas += q;
     }
@@ -10275,16 +10360,18 @@ function esFalloDeRed(err) {
        sin la columna no la trae ninguno. Las recetas del estimador no cuentan. */
     const conPartidas = base.some(it => it && !it.deEnsamble && Object.prototype.hasOwnProperty.call(it, "codigo"));
     for (const it of base) {
-      const k = normTxt(it.item), q = n(it.cantidad);
-      if (deRecetaCompleta(it)) { hayReceta[k] = (hayReceta[k] || 0) + q; continue; }
-      hayCorr[k] = (hayCorr[k] || 0) + q;
+      // (F26) lo que ya hay, por clase de pieza (kc); el tubo y sus renglones, por su nombre (k)
+      const k = normTxt(it.item), kc = claveYaHay(k), q = n(it.cantidad);
+      if (deRecetaCompleta(it)) { hayReceta[kc] = (hayReceta[kc] || 0) + q; continue; }
+      hayCorr[kc] = (hayCorr[kc] || 0) + q;
       // (28/11) lo que NO viene de recetas del estimador (takeoff y a mano): para las piezas
       // genéricas (locknut, grounding bushing) que una receta de EMT trae para SU tubo
-      if (!it.deEnsamble) hayMano[k] = (hayMano[k] || 0) + q;
+      if (!it.deEnsamble) hayMano[kc] = (hayMano[kc] || 0) + q;
       // lo de las recetas «sin lineales» (su tubo lo mide Edgar en Planos: es de las tiradas)
-      else if (it.sinLineales) haySL[k] = (haySL[k] || 0) + q;
+      else if (it.sinLineales) haySL[kc] = (haySL[kc] || 0) + q;
       // lo que llegó de Planos en sus renglones (no de recetas del estimador ni puesto aquí a mano;
-      // con partidas, Planos siempre manda la suya: un takeoff de Bluebeam pegado aquí no la trae)
+      // con partidas, Planos siempre manda la suya: un takeoff de Bluebeam pegado aquí no la trae).
+      // (F26) Este va por el nombre: es el tope de la cabecera __deReceta, que habla de ESE renglón
       if (it.origen === "takeoff" && !it.deEnsamble && (!conPartidas || it.codigo)) hayTk[k] = (hayTk[k] || 0) + q;
       // el tubo donde caben las corridas: el que NO trae una receta completa
       if (ES_TUBERIA(k) && /EMT/.test(k)) {
@@ -10315,8 +10402,8 @@ function esFalloDeRed(err) {
     if (typeof rawC === "string") { try { rawC = JSON.parse(rawC); } catch { rawC = null; } }
     const deRecHdr = rawC && typeof rawC === "object" && rawC.__deReceta && typeof rawC.__deReceta === "object" && !Array.isArray(rawC.__deReceta) ? rawC.__deReceta : {};
     for (const nombre of Object.keys(deRecHdr)) {
-      const k = normTxt(nombre), q = Math.min(Math.max(0, n(deRecHdr[nombre])), hayTk[k] || 0, hayCorr[k] || 0);
-      if (q > 0) { hayCorr[k] -= q; hayTk[k] -= q; hayReceta[k] = (hayReceta[k] || 0) + q; }
+      const k = normTxt(nombre), kc = claveYaHay(k), q = Math.min(Math.max(0, n(deRecHdr[nombre])), hayTk[k] || 0, hayCorr[kc] || 0);
+      if (q > 0) { hayCorr[kc] -= q; hayTk[k] -= q; hayReceta[kc] = (hayReceta[kc] || 0) + q; }
     }
     const avisosCorr = [];   // lo de las corridas va aparte de «reglas que no corrieron»
     const filasT = { ren: filasRen, item: filasItem, conPartidas, validas: {} };
@@ -10347,13 +10434,38 @@ function esFalloDeRed(err) {
     };
     // Lo ya presente se reparte entre las reglas que lo descuentan: se apunta
     // lo consumido para que dos reglas no descuenten el mismo renglón dos veces.
+    // (F26) La pieza que pone la regla se busca en lo que ya hay por su CLASE (claveYaHay), y lo
+    // gastado se apunta igual: dos reglas que miran la misma clase no descuentan lo mismo dos veces.
+    const kDe = cat => claveYaHay(cat.item);
     const gastado = {}, cubiertos = {};
+    /* (F26, ronda 4, 17/12) LOS STRAPS DEL PROPIO RÍGIDO. Un strap de strut que dice RIGID/GRS/IMC de 2-1/2" en
+       adelante es de la clase del EMT de su talla (mismo diámetro por fuera), pero primero sostiene SU tubo: de
+       esos se apartan los que pide el rígido de esa talla, y solo lo que sobre descuenta los straps del EMT
+       (el unistrut strap del EMT grande y el del trapecio). El motor no tiene regla de straps del GRS ni del
+       IMC: se usa la del EMT grande, «Unistrut strap (EMT 1-1/4" y más)» (`ustrapG`: 10 por 100 ft, 1 cada
+       10 ft, o lo que Edgar le ponga; apagada en 0, 1 cada 10 ft igual), por pie y sin quitar la parte en
+       trapecio (por lo alto: apartar de más deja al EMT con sus straps). Lo apartado no se descuenta, pero
+       sigue siendo un apoyo (F4): el canal y los tapcons van con TODOS los straps de strut que hay. */
+    const reserva = {};
+    {
+      const rU = reglas.find(r => r.id === "ustrapG");
+      const porRig = rU && n(rU.por) > 0 ? n(rU.por) : 10;
+      for (const k of Object.keys(strutRig)) {
+        const t = tallaDe(k.slice("\u0002STRUT-STRAP ".length));
+        const pideRig = t ? Math.ceil((ftRig[t] || 0) / 100 * porRig - 1e-9) : 0;
+        if (pideRig > 0) reserva[k] = Math.min(strutRig[k], pideRig);
+      }
+    }
+    // lo que queda de una clase para descontar: lo que hay, menos lo ya gastado y lo apartado para el rígido
+    const quedan = k => Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0) - (reserva[k] || 0));
+    // y el motivo lo dice, para que no parezca que la regla no vio esos straps
+    const notaRig = k => reserva[k] > 0 ? ` · ${Math.round(reserva[k] * 100) / 100} strap(s) de strut del rígido de esta talla son de su tubo: no se descuentan` : "";
     const pon = (r, cat, pide, motivo) => {
       if (!cat) return 0;
       let q = pide;
       if (r.descontar) {
-        const k = normTxt(cat.item);
-        const libre = Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0));
+        const k = kDe(cat);
+        const libre = quedan(k);
         const usa = Math.min(libre, q);
         gastado[k] = (gastado[k] || 0) + usa;
         q = q - usa;
@@ -10369,7 +10481,7 @@ function esFalloDeRed(err) {
            regla los volvía a poner. Ahora descuentan lo puesto a mano o contado en Planos,
            pero NO lo que traen las recetas: los tapcons de una receta son para fijar SUS
            cajas, no los straps del tubo (y lo mismo el tape de una receta). */
-        const k = normTxt(cat.item);
+        const k = kDe(cat);
         const usa = tomaMano(k, q);
         q = q - usa;
         if (usa > 0) { motivo += ` · ya venían ${Math.round(usa * 100) / 100} puestos a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
@@ -10383,7 +10495,7 @@ function esFalloDeRed(err) {
     const libreDe = (cual, k) => Math.max(0, ((cual === "corr" ? hayCorr : hayReceta)[k] || 0) - (usado[cual][k] || 0));
     const toma = (cual, k, quiere) => {
       // sin pasarse de lo que queda en total (otra regla pudo gastar ya del mismo renglón)
-      const libre = Math.min(libreDe(cual, k), Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0)));
+      const libre = Math.min(libreDe(cual, k), quedan(k));
       const usa = Math.min(libre, Math.max(0, quiere));
       usado[cual][k] = (usado[cual][k] || 0) + usa;
       gastado[k] = (gastado[k] || 0) + usa;
@@ -10394,7 +10506,7 @@ function esFalloDeRed(err) {
        una receta del estimador (un homerun en EMT) es para el tubo de ESA receta. */
     const usadoMano = {};
     const tomaMano = (k, quiere) => {
-      const libre = Math.min(Math.max(0, (hayMano[k] || 0) - (usadoMano[k] || 0)), libreDe("corr", k), Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0)));
+      const libre = Math.min(Math.max(0, (hayMano[k] || 0) - (usadoMano[k] || 0)), libreDe("corr", k), quedan(k));
       const usa = Math.min(libre, Math.max(0, quiere));
       usadoMano[k] = (usadoMano[k] || 0) + usa;
       usado.corr[k] = (usado.corr[k] || 0) + usa;
@@ -10405,7 +10517,7 @@ function esFalloDeRed(err) {
     // tiradas, lo puesto a mano puede ser de ese tubo, pero lo de esas recetas es de las tiradas
     const usadoSL = {};
     const tomaSL = (k, quiere) => {
-      const libre = Math.min(Math.max(0, (haySL[k] || 0) - (usadoSL[k] || 0)), libreDe("corr", k), Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0)));
+      const libre = Math.min(Math.max(0, (haySL[k] || 0) - (usadoSL[k] || 0)), libreDe("corr", k), quedan(k));
       const usa = Math.min(libre, Math.max(0, quiere));
       usadoSL[k] = (usadoSL[k] || 0) + usa;
       usado.corr[k] = (usado.corr[k] || 0) + usa;
@@ -10511,6 +10623,10 @@ function esFalloDeRed(err) {
     const ftChico = sumaSi(ftTalla, chica), ftCorrChico = sumaSi(ftCorrTalla, chica), filasChico = sumaSi(filasCorr, chica);
     const corrChicas = [].concat(...Object.keys(corrTalla).filter(chica).map(t => corrTalla[t]));
     const apoyosG = {};   // puntos de apoyo del unistrut, por talla
+    /* (F26, ronda 5, R4-V2) los apoyos de una talla: los straps que pide la regla o los que HAY sin gastar (F4), lo
+       que sea más, MÁS los straps de strut apartados para el propio rígido: esos sostienen su tubo, pero cada uno
+       es un apoyo con su canal y sus tapcons. Antes solo contaban si al EMT le sobraban. */
+    const apoyosCon = (cat, pide) => cat ? Math.max(pide, quedan(kDe(cat))) + (reserva[kDe(cat)] || 0) : pide;
     const codosMat = {};  // (28/11) los 90s que puso la tabla, por material y talla (para los couplings del PVC)
     for (const r of reglas) {
       if (r.soporte && r.soporte !== soporte) continue;
@@ -10542,13 +10658,13 @@ function esFalloDeRed(err) {
             /* (F4, revisión 09/12) y si hay MÁS unistrut straps de esa talla que los que pide la
                regla (puestos a mano o en recetas, y que no gastó ya el trapecio), cada uno es un
                apoyo con su canal y sus tapcons */
-            if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + (cat ? Math.max(pide, Math.max(0, (yaHay[normTxt(cat.item)] || 0) - (gastado[normTxt(cat.item)] || 0))) : pide);
+            if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + apoyosCon(cat, pide);
             if (!cat) { faltaItem = true; if (r.talla && faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
-            pon(r, cat, pide, `regla: ${r.nom} — ${r.por} por 100 ft${r.talla ? " de " + t : ""}`);
+            pon(r, cat, pide, `regla: ${r.nom} — ${r.por} por 100 ft${r.talla ? " de " + t : ""}` + notaRig(kDe(cat)));
             /* (F4, 09/12) los tapcons van con los straps que HAY en el trabajo, no solo con los
                que pide la regla: si a mano (o en recetas) hay más straps que los que pide, cada
                uno lleva sus 2 tapcons igual */
-            if (/strap|tornillo/i.test(r.id) && !r.grande) strapsPuestos += Math.max(pide, yaHay[normTxt(cat.item)] || 0);
+            if (/strap|tornillo/i.test(r.id) && !r.grande) strapsPuestos += Math.max(pide, yaHay[kDe(cat)] || 0);
             continue;
           }
           // (PL-F2) por corrida en lo medido; por pie en el resto. Cada 10 ft como
@@ -10564,9 +10680,9 @@ function esFalloDeRed(err) {
           const pideRuns = runs.reduce((s, L) => s + strapsCorrida(L, cada), 0) * parteG;
           const pideResto = resto / 100 * r.por * parteG;
           // (F4, revisión 09/12) los apoyos: con los straps que HAY si son más que los que pide (los que no gastó ya el trapecio)
-          if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + (cat ? Math.max(pideRuns + pideResto, Math.max(0, (yaHay[normTxt(cat.item)] || 0) - (gastado[normTxt(cat.item)] || 0))) : pideRuns + pideResto);
+          if (r.grande) apoyosG[t] = (apoyosG[t] || 0) + apoyosCon(cat, pideRuns + pideResto);
           if (!cat) { faltaItem = true; if (r.talla && faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
-          const k = normTxt(cat.item);
+          const k = kDe(cat);
           let usa = 0;
           if (r.descontar) {
             usa += toma("corr", k, pideRuns);
@@ -10577,7 +10693,7 @@ function esFalloDeRed(err) {
             usa = tomaMano(k, pideRuns + pideResto);   // (F4, revisión 09/12) el tornillo por corrida: lo puesto a mano
           }
           let motivo = `regla: ${r.nom} — por corrida, NEC 358.30 (a ≤ 3 ft de cada punta y cada ${r2c(cada)} ft, mínimo 2): ${runs.length} corrida(s) medida(s)${r.talla ? " de " + t : ""}`
-            + (resto > 0.5 ? ` · y ${r.por} por 100 ft en los ${Math.round(resto)} ft que no son corridas` : "");
+            + (resto > 0.5 ? ` · y ${r.por} por 100 ft en los ${Math.round(resto)} ft que no son corridas` : "") + notaRig(k);
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
           add(cat, Math.ceil(pideRuns + pideResto - usa - 1e-9), motivo, r.id);
           if (/strap|tornillo/i.test(r.id) && !r.grande) strapsPuestos += Math.max(pideRuns + pideResto, yaHay[k] || 0);   // (F4) con los straps que hay
@@ -10603,7 +10719,7 @@ function esFalloDeRed(err) {
           const cat = buscaCatTalla(r.evita, t, ...r.busca);
           if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
           const pide = nT * r.por;
-          const usa = r.descontar ? toma("corr", normTxt(cat.item), pide) : 0;
+          const usa = r.descontar ? toma("corr", kDe(cat), pide) : 0;
           let motivo = `regla: ${r.nom} — ${r2c(r.por)} por tirada en ${t} EMT (entrada y salida)`;
           if (tg.runs.length) motivo += ` · ${tg.runs.length} corrida(s) medida(s) en Planos`;
           if (tg.sinT.length) motivo += ` · ${tg.sinT.length} renglón(es) sin corridas: una tirada cada uno`;
@@ -10623,7 +10739,7 @@ function esFalloDeRed(err) {
           const cuantos = r.cuenta === "codo" ? (cm[t] || 0) : nRuns;
           const pide = cuantos * (r.por > 0 ? r.por : 0);
           const cat = buscaCatTalla(r.evita, t, ...r.busca);
-          const k = cat ? normTxt(cat.item) : null;
+          const k = cat ? kDe(cat) : null;
           /* (revisión 28/11) ¿Hay tubo de esta talla FUERA de las tiradas (puesto a mano, o
              con corridas que ya no caben)? Entonces lo puesto a mano puede ser de ESE tubo:
              no se descuenta de las tiradas (se dice en el motivo). Por lo alto. */
@@ -10668,7 +10784,7 @@ function esFalloDeRed(err) {
           const cat = buscaCatTalla(r.evita, t, ...r.busca);
           if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
           const pide = whips * r.por;
-          const usa = r.descontar ? toma("corr", normTxt(cat.item), pide) : 0;
+          const usa = r.descontar ? toma("corr", kDe(cat), pide) : 0;
           let motivo = `regla: ${r.nom} — ${r.por} por whip, uno cada ${r2c(cada)} ft: ${whips} whip(s) de ${t} ${r.mat}`;
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} a mano o en recetas`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
           add(cat, Math.ceil(pide - usa - 1e-9), motivo, r.id);
@@ -10694,7 +10810,7 @@ function esFalloDeRed(err) {
             const catG = buscaCatTalla(r.evita, t, ...r.busca);
             if (!catG) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
             const pideG = nT * 2;
-            const usaG = r.descontar ? toma("corr", normTxt(catG.item), pideG) : 0;
+            const usaG = r.descontar ? toma("corr", kDe(catG), pideG) : 0;
             let motivoG = `regla: ${r.nom} — 2 por tirada (punta A y punta B) en ${t}: de 1-1/4" en adelante no van por caja`;
             if (tg.runs.length) motivoG += ` · ${tg.runs.length} corrida(s) medida(s) en Planos`;
             if (tg.sinT.length) motivoG += ` · ${tg.sinT.length} renglón(es) sin corridas: una tirada cada uno`;
@@ -10713,10 +10829,10 @@ function esFalloDeRed(err) {
           // (PL-F2) dos por corrida (punta A y punta B: siempre 2, el número de la tabla es por caja),
           // menos lo de las recetas sin tubo y lo puesto a mano.
           // Si las cajas sueltas piden más que las corridas, gana lo de las cajas (por lo alto).
-          const k = normTxt(cat.item);
+          const k = kDe(cat);
           const pideRuns = runs.length * 2;
-          const netCajas = Math.max(0, porCajas - Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0)));
-          const netRuns = Math.max(0, pideRuns - (r.descontar ? Math.min(libreDe("corr", k), Math.max(0, (yaHay[k] || 0) - (gastado[k] || 0))) : 0));
+          const netCajas = Math.max(0, porCajas - quedan(k));
+          const netRuns = Math.max(0, pideRuns - (r.descontar ? Math.min(libreDe("corr", k), quedan(k)) : 0));
           if (netCajas > netRuns) {
             pon(r, cat, porCajas, `regla: ${r.nom} — ${r.por} por caja (${t}); las ${runs.length} corrida(s) medida(s) piden menos`);
             continue;
@@ -14207,11 +14323,20 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     return o;
   };
   // El ctx de la puerta (DUENOS-CONTEO.md §4.1), siempre con lo vivo: todas las reglas (también las que están en 0)
+  // (P1, 17/12, rp4) y lo ya pagado FUERA de los renglones, SIN UN MONTO: las líneas a mano (tipo y descripción, sin
+  // «$…»), el NOMBRE de los Otros gastos que tienen valor, y lo que el estimado dice que no incluye
   function ctxRevision(est, items) {
     const cfg = (estData && estData.config) || {};
+    const R = RV(), sinDinero = R ? R.sinDinero : (t => String(t || "").replace(/\$\s*[0-9][0-9.,]*/g, "").replace(/\$/g, ""));
+    let gastos = [];
+    try { gastos = est ? generalesDe(est, cfg).renglones.filter(r => r.total > 0).map(r => r.nom) : []; } catch { gastos = []; }
     return { reglas: consReglas(cfg), horasReglas: horasReglas(cfg), GEN_DE_HORAS, ES_TUBERIA, ES_LINEAL_CABLE, matFlex,
              catalogo: (estData && estData.catalogo) || [], alias: (estData && estData.alias) || [],
-             items: items || itemsDelEstimado(est) };
+             items: items || itemsDelEstimado(est),
+             lineas: (est && Array.isArray(est.lineas_material) ? est.lineas_material : [])
+               .filter(l => l && l.desc).map(l => ({ tipo: String(l.tipo || ""), desc: sinDinero(l.desc) })),
+             gastos,
+             noIncluye: sinDinero((est && est.no_incluye_extra) || "") };
   }
   // La base de AHORA (§8.3): los renglones y TODAS las recetas de este estimado (también las que están en 0)
   const baseRevision = est => RV().baseDe((estData.items || []).filter(i => i.estimado_id === est.id),
@@ -14295,7 +14420,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     if (Object.keys(eleg).length) R.prepara(rv, ctx).forEach(f => { sugOrig[f.id] = f.sugerencias; });
     const puede = !solo && !s.vieja;
     const famEtq = f => (R.FAMILIAS_IA[f.prop.familia] || {}).etiqueta || f.prop.familia;
-    const avisosHTML = f => f.avisos.length ? `<span class="alcance-estado">${f.avisos.map(a => ico("alerta") + " " + esc(R.textoAviso(a))).join("<br>")}</span>` : "";
+    // (P1, 17/12, rp4) los avisos de «ya pagado» y «no incluye» van arriba, junto a la casilla (frenan el «si» del chat)
+    const esFreno = a => R.AVISOS_FRENAN.indexOf(a.tipo) >= 0;
+    const avisosHTML = f => { const xs = f.avisos.filter(a => !esFreno(a)); return xs.length ? `<span class="alcance-estado">${xs.map(a => ico("alerta") + " " + esc(R.textoAviso(a))).join("<br>")}</span>` : ""; };
+    const frenosHTML = f => { const xs = f.avisos.filter(esFreno); return xs.length ? `<span class="alcance-estado rev-frena" style="color:var(--mp-warn-tx);font-weight:600">${xs.map(a => ico("alerta") + " " + esc(R.textoAviso(a))).join("<br>")}</span>` : ""; };
     const uni = f => f.pareja ? (f.pareja.unidad || f.prop.unidad) : f.prop.unidad;
     const dinero = f => f.pareja
       ? `${fmt(f.precio)} y ${r2(f.horas)} h por ${esc(uni(f))}, del catálogo («${esc(f.pareja.item)}»)`
@@ -14306,9 +14434,11 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const filasPend = pend.map(f => {
       const sug = f.via === "elegida" ? (sugOrig[f.id] || []) : f.sugerencias;
       const elegida = f.via === "elegida" ? f.pareja.item : "";
+      // (P1, 17/12) el selector con la misma letra que el resto de la tarjeta (antes salía con el campo grande de los formularios)
       const selPareja = !sug.length && !elegida ? "" : `
-          <label class="mat-filtro-label" style="margin-top:.2rem">Pareja del catálogo
-            <select class="chip-select rev-pareja" data-id="${esc(f.id)}"${puede ? "" : " disabled"}>
+          <label class="alcance-estado rev-pareja-etq" style="margin-top:.2rem">Pareja del catálogo:
+            <select class="chip-select rev-pareja" data-id="${esc(f.id)}"${puede ? "" : " disabled"}
+              style="font:inherit;font-weight:600;max-width:100%;padding-top:.15rem;padding-bottom:.15rem">
               <option value="">sin catálogo → $0</option>
               ${sug.map(n => `<option value="${esc(n)}"${n === elegida ? " selected" : ""}>${esc(n)}</option>`).join("")}
             </select></label>`;
@@ -14316,8 +14446,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       <div class="mat-item rev-fila" data-id="${esc(f.id)}">
         ${puede ? `<input type="checkbox" class="rev-chk" data-id="${esc(f.id)}" data-h="${esc(f.horas)}"${marcada(f) ? " checked" : ""} aria-label="Añadir «${esc(f.prop.nombre)}»">` : ""}
         ${f.marcada ? `<span class="recibo-chip conciliado">dijiste sí en el chat</span>` : ""}
+        ${f.frenada ? `<span class="recibo-chip por_leer">dijiste sí en el chat · sin marcar: mira el aviso</span>` : ""}
         <span class="recibo-chip leido">${esc(famEtq(f))}</span>
         <span class="alcance-info">
+          ${frenosHTML(f)}
           <span class="alcance-titulo">${esc(f.prop.nombre)}</span>
           <span class="alcance-estado">${esc(f.prop.razon)} · ${esc(f.prop.donde)}${f.prop.nota_anterior ? " · " + esc(f.prop.nota_anterior) : ""}</span>
           <span class="alcance-estado">${dinero(f)}</span>
@@ -14357,7 +14489,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       <div class="cal-panel-card" id="rev-card" data-el="${esc(rv.el)}" data-guardado="${esc(rv.guardado || "")}">
         <div class="cal-form-titulo">Revisión del conteo (Claude)${s.vieja ? ` <span class="recibo-chip sin_foto">Vieja</span>`
           : s.porDecidir ? ` <span class="recibo-chip por_leer">${s.porDecidir} por decidir</span>` : ""}</div>
-        <p class="modal-nota">Leída el ${esc(String(rv.el).replace("T", " ").replace("Z", " UTC"))} · ${hojas.length} ${hojas.length === 1 ? "hoja" : "hojas"}${hojas.length ? ` (${esc(hojas.slice(0, 8).join(", "))}${hojas.length > 8 ? "…" : ""})` : ""}${rv.nota ? `<br>${esc(rv.nota)}` : ""}</p>
+        <p class="modal-nota">Leída el <span id="rev-leida" title="${esc(rv.el)} (UTC)">${esc(R.horaLocal(rv.el))}</span> · ${hojas.length} ${hojas.length === 1 ? "hoja" : "hojas"}${hojas.length ? ` (${esc(hojas.slice(0, 8).join(", "))}${hojas.length > 8 ? "…" : ""})` : ""}${rv.nota ? `<br>${esc(rv.nota)}` : ""}</p>
         ${s.vieja ? `<div class="lev-nota" id="rev-vieja" style="margin:.2rem 0 .5rem">${ico("alerta")} <strong>Vieja: ${esc(s.porque_vieja)}.</strong> Ya no deja añadir; lo ya añadido se queda como renglón normal. Pídele a Claude que la vuelva a hacer y pega el bloque nuevo.</div>` : ""}
         ${solo ? `<p class="modal-nota" id="rev-solo">${ico("alerta")} Estimado congelado: la revisión solo se lee.</p>` : ""}
         ${filasPend ? `<div id="rev-lista">${filasPend}</div>` : ""}
@@ -14380,14 +14512,36 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       return `<div class="cal-panel-card"><button type="button" class="accion secundaria" id="btn-rev-quitar">Quitar la revisión guardada</button></div>`;
     } catch { return ""; }
   }
-  // Escribe cero_notas SIEMPRE sobre el estimado vivo y con Object.assign: las claves «S:…» no se tocan
-  async function revEscribe(est, cambia) {
-    const vivo = revVivo(est);
-    const notas = Object.assign({}, (vivo.cero_notas && typeof vivo.cero_notas === "object") ? vivo.cero_notas : {});
-    cambia(notas);
-    await DB.cambiarEstimado(est.id, { cero_notas: notas });
-    vivo.cero_notas = notas;   // la copia viva, para el toque siguiente (antes de recargar)
+  /* Escribe cero_notas SIEMPRE con Object.assign: las claves «S:…» no se tocan.
+     (P1, 17/12, rp2) Y sobre lo que dice la BASE justo antes de escribir, no sobre la copia de este aparato: el
+     iPad pudo marcar una sección cotizada (o guardar la revisión) después de que este cargó, y escribir la copia
+     vieja la borraba. Se relee cero_notas con MXP_DB y se cambia SOLO la clave «R:conteo». Si no se puede leer,
+     no se escribe nada. nuevoRC(«R:conteo» de la base) → la nueva, undefined para quitarla, o REV_NADA. */
+  const REV_NO_LEE = "No se pudo leer el estimado; inténtalo otra vez";
+  const REV_CAMBIO = "La revisión cambió mientras tanto: vuelve a abrir el estimado";
+  const REV_NADA = Object.freeze({ nada: true });
+  const revError = (msg, extra) => Object.assign(new Error(msg), { revDirecto: true }, extra || {});
+  // cero_notas recién leído de la base ({} si está vacío), o null si no se pudo leer
+  async function revNotasDeLaBase(est) {
+    let fila = null;
+    try { fila = await DB.leerNotasEstimado(est.id); } catch { fila = null; }
+    if (!fila || typeof fila !== "object") return null;
+    const n = fila.cero_notas;
+    return (n && typeof n === "object" && !Array.isArray(n)) ? n : {};
   }
+  async function revEscribe(est, nuevoRC) {
+    const base = await revNotasDeLaBase(est);
+    if (!base) throw revError(REV_NO_LEE);
+    const rc = nuevoRC(base["R:conteo"]);
+    if (rc === REV_NADA) return false;
+    const notas = Object.assign({}, base);
+    if (rc === undefined) delete notas["R:conteo"]; else notas["R:conteo"] = rc;
+    await DB.cambiarEstimado(est.id, { cero_notas: notas });
+    revVivo(est).cero_notas = notas;   // la copia viva, para el toque siguiente (antes de recargar)
+    return true;
+  }
+  // el aviso de un fallo: los de esta tarjeta (no se pudo leer, la revisión cambió) tal cual; los demás con su prefijo
+  const revFallo = (prefijo, err) => avisar(err && err.revDirecto ? err.message : prefijo + ((err && err.message) || err), true);
   // ¿La revisión de la tarjeta sigue siendo la guardada? (otra pestaña, otro pegado…)
   function revLaMisma(est) {
     const R = RV(), card = $("rev-card"), rv = revGuardada(revVivo(est));
@@ -14399,23 +14553,35 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     revOcupado = true;
     const btn = $("btn-rev-guardar"); if (btn) btn.disabled = true;
     try {
-      const texto = revPrevia && revPrevia.estId === est.id ? revPrevia.texto : (($("rev-texto") || {}).value || "");
+      // (P1, 17/12, rp3) se guarda SOLO lo que se revisó, y solo si la caja sigue diciendo eso: si Edgar pegó otro
+      // bloque encima (escribiendo, pegando a mano o con «Pegar»), hay que volver a tocar «Revisar lo pegado»
+      const caja = $("rev-texto");
+      const igual = (a, b) => String(a).replace(/\r\n?/g, "\n").trim() === String(b).replace(/\r\n?/g, "\n").trim();
+      if (!revPrevia || revPrevia.estId !== est.id || (caja && !igual(caja.value, revPrevia.texto))) {
+        revPrevia = null; const p = $("rev-previa"); if (p) p.innerHTML = "";
+        avisar("Lo pegado cambió desde que lo revisaste: toca «Revisar lo pegado» otra vez. No se guardó nada.", true);
+        return;
+      }
+      const texto = revPrevia.texto;
       // otra vez, con todo vivo: lee, mismo estimado, misma base y la puerta
       const res = R.alPegar(texto, est.id, baseRevision(est), ctxRevision(est));
       revPrevia = { estId: est.id, texto, res };
       if (!res.ok) { const p = $("rev-previa"); if (p) p.innerHTML = revPreviaHTML(est, res); avisar(res.mensaje, true); return; }
-      const ya = revGuardada(revVivo(est));
+      // ¿ya hay una revisión? Se mira en la BASE (otro aparato pudo guardar una): si la hay, se pide permiso
+      const enBase = await revNotasDeLaBase(est);
+      if (!enBase) throw revError(REV_NO_LEE);
+      const ya = enBase["R:conteo"];
       if (ya !== undefined && ya !== null) {
         const dec = (ya && ya.decisiones) || {};
         const si = Object.values(dec).filter(d => d && d.d === "si").length, nova = Object.values(dec).filter(d => d && d.d === "no").length;
         if (!await confirmar(`Ya hay una revisión guardada (${si} ${si === 1 ? "añadida" : "añadidas"}, ${nova} que no ${nova === 1 ? "va" : "van"}). ¿La cambias por esta? Lo añadido se queda como renglón normal.`)) return;
       }
       const rev = R.guardable(res.bloque, res.filas, new Date());
-      await revEscribe(est, notas => { notas["R:conteo"] = rev; });
+      await revEscribe(est, () => rev);
       revPrevia = null; revPegado = { estId: null, texto: "" }; revOlvida(est.id);
       await recargarEstimador();
       avisar(`✓ Revisión guardada en este estimado: ${res.filas.filter(f => f.ok).length} por decidir`);
-    } catch (err) { avisar("No se pudo guardar: " + (err.message || err), true); }
+    } catch (err) { revFallo("No se pudo guardar: ", err); }
     finally { revOcupado = false; const b = $("btn-rev-guardar"); if (b) b.disabled = false; }
   }
   async function revAnadir(est, btn) {
@@ -14436,12 +14602,16 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         await recargarEstimador(); return;
       }
       const hoy = R.fechaDe(new Date());
-      let puestas = 0; const saltadas = [];
+      const decidida = d => !!d && (d.d === "si" || d.d === "no");
+      let puestas = 0, yaDecididas = 0; const saltadas = [];
       for (const id of marcadas) {
-        const rv = revGuardada(revVivo(est));
-        if (!R.revValida(rv) || rv.el !== rv0.el) { saltadas.push("la revisión cambió mientras tanto"); break; }
-        const d = (rv.decisiones || {})[id];
-        if (d && (d.d === "si" || d.d === "no")) continue;   // doble toque: ya tiene su decisión (y su renglón), no se crea otro
+        // (P1, 17/12, rp2) la revisión y sus decisiones, de la BASE (otro aparato pudo decidir esta ya, con su renglón)
+        const enBase = await revNotasDeLaBase(est);
+        if (!enBase) throw revError(REV_NO_LEE);
+        const rv = enBase["R:conteo"];
+        if (!R.revValida(rv) || rv.el !== rv0.el || (rv.guardado || "") !== (rv0.guardado || "")) { saltadas.push("la revisión cambió mientras tanto"); break; }
+        // doble toque u otro aparato: ya tiene su decisión (y su renglón), en la base o aquí: no se crea otro
+        if (decidida((rv.decisiones || {})[id]) || decidida(((revGuardada(revVivo(est)) || {}).decisiones || {})[id])) { yaDecididas++; continue; }
         // la puerta, otra vez, con lo vivo (también lo que se acaba de añadir)
         const fila = R.prepara(rv, ctxRevision(est), elegidasDe(est.id)).find(f => f.id === id);
         if (!fila) continue;
@@ -14449,22 +14619,32 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         const q = cants[id];
         if (!Number.isFinite(q) || !(q > 0)) { saltadas.push(`${fila.prop.nombre}: la cantidad tiene que ser mayor que 0`); continue; }
         const cuerpo = R.renglon(fila, q, est.id);
+        // (P1, 17/12, rp2) ¿ya hay en la base un renglón de la revisión con ese nombre? (otro aparato lo creó y no alcanzó
+        // a guardar la decisión): no se crea otro; la tarjeta se repinta con lo de la base
+        let deLaRev = null;
+        try { deLaRev = await DB.itemsRevisionDe(est.id); } catch { deLaRev = null; }
+        if (!Array.isArray(deLaRev)) throw revError(REV_NO_LEE);
+        const igual = deLaRev.find(i => i && String(i.estimado_id == null ? est.id : i.estimado_id) === String(est.id)
+          && i.origen === ORIGEN_REVISION && normTxt(i.item) === normTxt(cuerpo.item));
+        if (igual) { saltadas.push(`${fila.prop.nombre}: ya está en el estimado (renglón ${igual.id})`); continue; }
         const r = await DB.crearItemEstimado(cuerpo);
         const nuevo = Array.isArray(r) ? r[0] : r;
         const filaId = nuevo && nuevo.id != null ? nuevo.id : null;
         if (nuevo && nuevo.id != null && Array.isArray(estData.items)) estData.items.push(Object.assign({}, cuerpo, nuevo));
-        await revEscribe(est, notas => {
-          const x = notas["R:conteo"];
-          notas["R:conteo"] = Object.assign({}, x, { decisiones: Object.assign({}, x.decisiones || {},
+        puestas++;
+        // la decisión, sobre lo que diga la base en ese momento (si la revisión cambió, el renglón queda y sale «Ya está»)
+        await revEscribe(est, x => {
+          if (!R.revValida(x) || x.el !== rv0.el) throw revError(REV_CAMBIO);
+          return Object.assign({}, x, { decisiones: Object.assign({}, x.decisiones || {},
             { [id]: { d: "si", fila: filaId, item: cuerpo.item, cant: q, f: hoy, de: "tarjeta" } }) });
         });
-        puestas++;
       }
       revOlvida(est.id);
       await recargarEstimador();
-      if (saltadas.length) avisar(`✓ ${puestas} añadida(s). No se añadió: ${saltadas.join(" · ")}`, true);
-      else avisar(`✓ ${puestas} ${puestas === 1 ? "renglón añadido" : "renglones añadidos"} desde la revisión`);
-    } catch (err) { avisar("No se pudo añadir: " + (err.message || err), true); await recargarEstimador().catch(() => {}); }
+      const yaTxt = yaDecididas ? ` · ${yaDecididas} ya ${yaDecididas === 1 ? "estaba decidida" : "estaban decididas"} (otro aparato o un toque doble): no se repitió` : "";
+      if (saltadas.length) avisar(`✓ ${puestas} añadida(s)${yaTxt}. No se añadió: ${saltadas.join(" · ")}`, true);
+      else avisar(`✓ ${puestas} ${puestas === 1 ? "renglón añadido" : "renglones añadidos"} desde la revisión${yaTxt}`);
+    } catch (err) { revFallo("No se pudo añadir: ", err); await recargarEstimador().catch(() => {}); }
     finally { revOcupado = false; }
   }
   async function revNoVa(est, id) {
@@ -14476,13 +14656,16 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       if (!rv) { avisar("La revisión cambió mientras tanto: vuelve a abrir el estimado", true); await recargarEstimador(); return; }
       const d = (rv.decisiones || {})[id];
       if (d && (d.d === "si" || d.d === "no")) { await recargarEstimador(); return; }
-      await revEscribe(est, notas => {
-        const x = notas["R:conteo"];
-        notas["R:conteo"] = Object.assign({}, x, { decisiones: Object.assign({}, x.decisiones || {}, { [id]: { d: "no", f: R.fechaDe(new Date()), de: "tarjeta" } }) });
+      // (P1, 17/12, rp2) sobre la revisión de la BASE: si otro aparato la cambió, se para; si ya la decidió, no se pisa
+      const escrito = await revEscribe(est, x => {
+        if (!R.revValida(x) || x.el !== rv.el || (x.guardado || "") !== (rv.guardado || "")) throw revError(REV_CAMBIO, { revRecarga: true });
+        const d2 = (x.decisiones || {})[id];
+        if (d2 && (d2.d === "si" || d2.d === "no")) return REV_NADA;
+        return Object.assign({}, x, { decisiones: Object.assign({}, x.decisiones || {}, { [id]: { d: "no", f: R.fechaDe(new Date()), de: "tarjeta" } }) });
       });
       await recargarEstimador();
-      avisar("Anotado: no va ✓");
-    } catch (err) { avisar("No se pudo guardar: " + (err.message || err), true); }
+      if (escrito) avisar("Anotado: no va ✓");
+    } catch (err) { revFallo("No se pudo guardar: ", err); if (err && err.revRecarga) await recargarEstimador().catch(() => {}); }
     finally { revOcupado = false; }
   }
   async function revQuitar(est) {
@@ -14490,12 +14673,12 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     if (!await confirmar("¿Quitar la revisión del conteo de este estimado? Lo ya añadido se queda como renglón normal.")) return;
     revOcupado = true;
     try {
-      // una copia de cero_notas sin la clave «R:conteo»: las demás («S:…») se quedan
-      await revEscribe(est, notas => { delete notas["R:conteo"]; });
+      // una copia de cero_notas (de la base) sin la clave «R:conteo»: las demás («S:…») se quedan
+      await revEscribe(est, () => undefined);
       revPrevia = null; revOlvida(est.id);
       await recargarEstimador();
       avisar("Revisión quitada ✓");
-    } catch (err) { avisar("No se pudo quitar: " + (err.message || err), true); }
+    } catch (err) { revFallo("No se pudo quitar: ", err); }
     finally { revOcupado = false; }
   }
   function engancharRevision(est) {
@@ -14506,7 +14689,13 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const card = $("rev-card");
     if (!card) return;
     const ta = $("rev-texto");
-    if (ta) ta.addEventListener("input", () => { revPegado = { estId: est.id, texto: ta.value }; });
+    // (P1, 17/12, rp3) lo revisado vale solo para ESE texto: si la caja cambia (escribir, pegar a mano o «Pegar»), se
+    // olvida y se va «Guardar en este estimado» hasta volver a tocar «Revisar lo pegado» (si no, se guardaba el de antes)
+    const olvidaPrevia = () => {
+      if (revPrevia && revPrevia.estId === est.id) revPrevia = null;
+      const p = $("rev-previa"); if (p) p.innerHTML = "";
+    };
+    if (ta) ta.addEventListener("input", () => { revPegado = { estId: est.id, texto: ta.value }; olvidaPrevia(); });
     const enganchaGuardar = () => { const b = $("btn-rev-guardar"); if (b) b.addEventListener("click", () => revGuardar(est)); };
     enganchaGuardar();
     // la caja de pegar, abierta (si la tarjeta estaba chica, se repinta con la caja)
@@ -14523,6 +14712,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         const t = await navigator.clipboard.readText();
         if (!t || !t.trim()) throw new Error("vacío");
         revPegado = { estId: est.id, texto: t };
+        olvidaPrevia();   // (rp3) un bloque nuevo en la caja: lo revisado antes ya no vale
         const taAhora = $("rev-texto");
         if (taAhora) taAhora.value = t; else { revAbierta[est.id] = true; pintarEstimador(); }
         avisar("Pegado ✓ — ahora toca «Revisar lo pegado»");
@@ -15925,7 +16115,15 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
             if (!sec) { avisar("Ese renglón no tiene sección: dímelo renglón por renglón", true); return; }
             // Se relee del estado vivo, no de una copia: dos toques seguidos no se pisan.
             const vivo = (estData.estimados || []).find(x => x.id === est.id) || est;
-            const notas = Object.assign({}, vivo.cero_notas || {});
+            // (P1, 17/12, rp2) y, mejor, de la BASE justo antes de escribir: otro aparato pudo guardar la revisión del
+            // conteo («R:conteo») u otra sección después de que este cargó. Se cambia solo esta «S:…». Si la base no
+            // contesta, como antes (lo vivo de este aparato), para no romper lo que ya funciona.
+            let deLaBase = null;
+            try {
+              const f = typeof DB.leerNotasEstimado === "function" ? await DB.leerNotasEstimado(est.id) : null;
+              if (f && typeof f === "object") deLaBase = (f.cero_notas && typeof f.cero_notas === "object" && !Array.isArray(f.cero_notas)) ? f.cero_notas : {};
+            } catch { deLaBase = null; }
+            const notas = Object.assign({}, deLaBase || vivo.cero_notas || {});
             notas["S:" + sec] = { d: "cotizado", f: hoy };
             await DB.cambiarEstimado(est.id, { cero_notas: notas });
             await recargarEstimador();

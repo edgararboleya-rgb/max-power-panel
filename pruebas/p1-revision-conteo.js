@@ -14,8 +14,13 @@
      6. SOLO LECTURA (congelado por estado o por bid_final) y modo rápido;
      7. un R:conteo roto solo tumba su tarjeta;
      8. EL BLOQUE MALO se rechaza entero, con su código y su campo;
-     9. NINGÚN ESTIMADO SE MUEVE NI UN CENTAVO (los números de la v319, sacados antes del cambio);
-    10. lo pegado sale escapado; 11. el doble toque no duplica; 12. el premarcado del chat.
+     9. LA TARJETA DE LA REVISIÓN NO MUEVE NINGÚN ESTIMADO (los números de la v319, sacados antes del cambio, sin
+        revisión y con una guardada; y un renglón con otro nombre que un automático, que F26 descuenta a propósito);
+    10. lo pegado sale escapado; 11. el doble toque no duplica; 12. el premarcado del chat;
+    13. los arreglos de la revisión adversaria (17/12): rp3 (guardar lo que dice la caja), rp4 (lo ya pagado fuera
+        de los renglones, lo que no incluye, grúa y x-ray en Otros gastos), rp5 (la pareja de una prueba especial),
+        la medida, rp1 («¿Ya va en …?» de las pruebas), rp2 (dos aparatos), la hora local y la letra del selector;
+        y (ronda 4) el aviso «allowance» con palabra entera: sin frenos falsos por STAND, FRAME, RACK ni THROUGH.
    El contrato es docs/DUENOS-CONTEO.md (max-power-app).
    Uso: NODE_PATH=/opt/node22/lib/node_modules node pruebas/p1-revision-conteo.js            */
 const { chromium } = require('playwright');
@@ -166,8 +171,12 @@ const texto = b => 'MXP-REVISION v1 — copia el bloque entero y pégalo en «Re
       },
       eliminarItemEstimado: async id => { window.__bd.items = window.__bd.items.filter(i => String(i.id) !== String(id)); return null; },
       cambiarItemEstimado: async (id, c) => { const i = window.__bd.items.find(x => String(x.id) === String(id)); Object.assign(i, copia(c)); return [copia(i)]; },
-      cambiarItemCatalogo: async () => null
+      cambiarItemCatalogo: async () => null,
+      // (P1, 17/12, rp2) lo que se relee de la base justo antes de escribir; window.__falla.leer = true hace que falle
+      leerNotasEstimado: async id => { if ((window.__falla || {}).leer) throw new Error('sin red'); const e = window.__bd.estimados.find(x => x.id === id); return e ? copia({ id: e.id, cero_notas: e.cero_notas }) : null; },
+      itemsRevisionDe: async id => { if ((window.__falla || {}).leer) throw new Error('sin red'); return copia(window.__bd.items.filter(i => i.estimado_id === id && i.origen === 'revision-conteo')); }
     });
+    window.__falla = {};
     window.MXP_PRUEBA.revision.olvida();
     window.MXP_PRUEBA.e0.datos(copia(d));
   }, d);
@@ -240,9 +249,12 @@ const texto = b => 'MXP-REVISION v1 — copia el bloque entero y pégalo en «Re
     rf.avisos.some(a => a.tipo === 'alias' && a.alias === 'FIRE -STOPPING  SEAL CAULKING'), JSON.stringify(rf.avisos));
   ok('H-FRAME FOR DISCONNECT: sin pareja en el catálogo → $0 con las horas de Claude, y ninguna sugerencia que no pase la puerta',
     rh.pareja === null && rh.precio === 0 && rh.horas === 1 && rh.sug.length === 0, JSON.stringify(rh));
+  // (P1, 17/12, arreglo de la medida) antes «4" CORE DRILLING» sugería «2" CORE DRILLING»: es OTRA medida y ya no se ofrece
   const sug4 = await p.evaluate(() => window.MXP_PRUEBA.revision.prepara({ propuestas: [{ id: 'r1', familia: 'perforacion', nombre: '4" CORE DRILLING', catalogo: null, unidad: 'E', cantidad: 4, horas: 1.5 }] }, 50)[0]);
-  ok('4" CORE DRILLING: sin pareja, y de sugerencia queda una sola: «2" CORE DRILLING» (las de 4" que no son core drill no pasarían)',
-    sug4.ok && !sug4.pareja && JSON.stringify(sug4.sugerencias) === JSON.stringify(['2" CORE DRILLING']), JSON.stringify(sug4.sugerencias));
+  ok('4" CORE DRILLING: sin pareja y SIN sugerencias (el único core drill del catálogo es de 2": otra medida; las de 4" que no son core drill no pasarían)',
+    sug4.ok && !sug4.pareja && sug4.sugerencias.length === 0, JSON.stringify(sug4.sugerencias));
+  const sug2 = await p.evaluate(() => window.MXP_PRUEBA.revision.prepara({ propuestas: [{ id: 'r1', familia: 'perforacion', nombre: '2" CORE DRILL', catalogo: null, unidad: 'E', cantidad: 4, horas: 1.5 }] }, 50)[0]);
+  ok('…y «2" CORE DRILL» (la misma medida) sí sugiere «2" CORE DRILLING»', sug2.ok && !sug2.pareja && JSON.stringify(sug2.sugerencias) === JSON.stringify(['2" CORE DRILLING']), JSON.stringify(sug2.sugerencias));
   const parecido = await p.evaluate(() => {
     const d = window.MXP_PRUEBA.revision;
     return d.prepara({ propuestas: [{ id: 'r1', familia: 'firestop', nombre: 'FIRESTOP SEALANT 3M CP25', catalogo: null, unidad: 'E', cantidad: 1, horas: 0.1 }] }, 50)[0];
@@ -465,8 +477,8 @@ const texto = b => 'MXP-REVISION v1 — copia el bloque entero y pégalo en «Re
   ok('las 3 dudas de Claude se ven solo para leer (sin botones)', await p.evaluate(() => document.querySelectorAll('#rev-card .rev-pregunta').length === 3 && !document.querySelector('#rev-card .rev-pregunta button')));
   ok('la cifra de arriba: «Revisión 4 por decidir»', /Revisión\s*4\s*por decidir/.test((await textoDe('#est-stat-rev')) || ''), await textoDe('#est-stat-rev'));
   ok('y la línea en «Por decidir antes de ofertar»', /Revisión del conteo \(Claude\)[^]*4 propuestas por decidir/.test((await textoDe('#rev-decidir')) || ''), await textoDe('#rev-decidir'));
-  ok('r2 (4" CORE DRILLING) sin pareja ofrece la sugerencia «2" CORE DRILLING» en su selector',
-    await p.evaluate(() => [...document.querySelectorAll('#rev-card .rev-pareja[data-id="r2"] option')].map(o => o.value).join('|') === '|2" CORE DRILLING'));
+  ok('r2 (4" CORE DRILLING) sin pareja: no ofrece «2" CORE DRILLING» (otra medida), así que no sale el selector',
+    await p.evaluate(() => !!document.querySelector('#rev-card .rev-fila[data-id="r2"]') && !document.querySelector('#rev-card .rev-pareja[data-id="r2"]')));
   // 11 · el doble toque: dos clics seguidos y un tercero cuando ya terminó
   const antesCrear = (await bd()).items.length;
   await p.evaluate(() => { const bt = document.getElementById('btn-rev-anadir'); bt.click(); bt.click(); });
@@ -552,7 +564,8 @@ const texto = b => 'MXP-REVISION v1 — copia el bloque entero y pégalo en «Re
   // elegir la pareja de las sugerencias
   sec('La pareja elegida de las sugerencias');
   await ponBase(DATOS()); await abre(47);
-  const soloCore = bloque1(); soloCore.propuestas = [soloCore.propuestas[1]]; soloCore.dudas = [];
+  // (medida) la pareja se elige para un core drill de la MISMA medida que el del catálogo (2")
+  const soloCore = bloque1(); soloCore.propuestas = [Object.assign({}, soloCore.propuestas[1], { nombre: '2" CORE DRILL' })]; soloCore.dudas = [];
   await abrePegar(); await p.fill('#rev-texto', texto(soloCore)); await abrePegar(); await p.click('#btn-rev-revisar'); await p.waitForTimeout(100); await p.click('#btn-rev-guardar');
   await espera(() => window.__bd.estimados.find(e => e.id === 47).cero_notas['R:conteo']);
   await p.selectOption('#rev-card .rev-pareja[data-id="r2"]', '2" CORE DRILLING'); await p.waitForTimeout(200);
@@ -675,27 +688,298 @@ const texto = b => 'MXP-REVISION v1 — copia el bloque entero y pégalo en «Re
     /El estimado cambió desde que Claude lo leyó/.test((await textoDe('#rev-previa-error')) || '') && !(await hay('#btn-rev-guardar')));
   ok('…y no se escribió nada en el estimado', (await p.evaluate(() => window.__llamadas.cambiar.length)) === 0);
 
-  /* ===================== 9. NINGÚN ESTIMADO SE MUEVE ===================== */
-  sec('9 · Ningún estimado existente se mueve ni un centavo (como en e13)');
-  for (const conR of [false, true]) {
-    await ponBase((() => { const d = DATOS(); if (conR) d.estimados.forEach(e => { e.cero_notas = Object.assign({}, e.cero_notas || {}, { 'R:conteo': guardado }); }); return d; })());
-    const ahora = await p.evaluate(d => {
+  /* ===================== 13. LOS ARREGLOS DE LA REVISIÓN (17/12) ===================== */
+  // (P1, 17/12) Un caso por cada arreglo de la revisión adversaria: cada uno falla con la 0e0a619 y pasa ahora
+  // (salvo los que dicen «como antes», que vigilan que no se rompa lo que ya funcionaba). DUENOS-CONTEO.md §4.3, §7.2 y §12.
+  const toast = () => p.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.textContent : ''; });
+  const limpiaToast = () => p.evaluate(() => { const t = document.getElementById('toast'); if (t) { t.hidden = true; t.textContent = ''; } });
+
+  sec('13a · rp3: «Guardar en este estimado» guarda lo que dice la caja, no lo revisado antes');
+  const v1 = texto(bloque1());
+  const v2 = texto((() => { const x = bloque1(); x.el = '2026-12-18T16:20Z'; x.propuestas[1].cantidad = 6; return x; })());
+  await ponBase(DATOS()); await abre(47);
+  await abrePegar(); await p.fill('#rev-texto', v1); await abrePegar(); await p.click('#btn-rev-revisar'); await p.waitForTimeout(100);
+  const conGuardar = await hay('#btn-rev-guardar');
+  await p.fill('#rev-texto', v2); await p.waitForTimeout(100);
+  ok('rp3 · revisado el v1 y pegado el v2 encima (escribiendo en la caja): se va «Guardar en este estimado» y lo revisado se borra',
+    conGuardar && !(await hay('#btn-rev-guardar')) && ((await textoDe('#rev-previa')) || '').trim() === '');
+  await p.click('#btn-rev-revisar'); await p.waitForTimeout(100);
+  if (await hay('#btn-rev-guardar')) {
+    await p.click('#btn-rev-guardar');
+    await espera(() => window.__bd.estimados.find(e => e.id === 47).cero_notas['R:conteo']);
+  }
+  const gv2 = (await bd()).estimados.find(e => e.id === 47).cero_notas['R:conteo'] || {};
+  ok('rp3 · …y con «Revisar lo pegado» otra vez se guarda el v2 (16:20Z, core drill ×6), no el v1', gv2.el === '2026-12-18T16:20Z' && gv2.propuestas[1].cantidad === 6, gv2.el);
+  // con «Pegar» (el portapapeles)
+  await ponBase(DATOS()); await abre(47);
+  await abrePegar(); await p.fill('#rev-texto', v1); await abrePegar(); await p.click('#btn-rev-revisar'); await p.waitForTimeout(100);
+  const viaPegar = await p.evaluate(async t => {
+    try { await navigator.clipboard.writeText(t); } catch { return 'sin-portapapeles'; }
+    document.getElementById('btn-rev-pegar').click(); await new Promise(r => setTimeout(r, 250));
+    return document.getElementById('rev-texto').value === t ? 'ok' : 'distinto';
+  }, v2);
+  ok('rp3 · …lo mismo con el botón «Pegar»: el v2 en la caja y sin «Guardar» hasta revisarlo', viaPegar === 'ok' && !(await hay('#btn-rev-guardar')), viaPegar);
+  // la caja cambiada sin el evento «input»: revGuardar mira la caja
+  await ponBase(DATOS()); await abre(47); await limpiaToast();
+  await abrePegar(); await p.fill('#rev-texto', v1); await abrePegar(); await p.click('#btn-rev-revisar'); await p.waitForTimeout(100);
+  await p.evaluate(t => { document.getElementById('rev-texto').value = t; }, v2);
+  await p.click('#btn-rev-guardar'); await p.waitForTimeout(300);
+  ok('rp3 · si la caja ya no dice lo revisado (aunque no llegue el «input»), «Guardar» no guarda nada y pide revisar otra vez',
+    (await p.evaluate(() => window.__llamadas.cambiar.length)) === 0 && !(await bd()).estimados.find(e => e.id === 47).cero_notas['R:conteo']
+    && /Revisar lo pegado/.test(await toast()), await toast());
+
+  sec('13b · rp4: lo ya pagado fuera de los renglones (líneas a mano, Otros gastos) y lo que el estimado no incluye');
+  const conPagado = () => {
+    const d = DATOS(), e = d.estimados.find(x => x.id === 47);
+    e.lineas_material = [
+      { desc: 'Hilti firestop system (FS-ONE MAX / FS-601 + mineral wool) — 8 penetrations (allowance $600)', tipo: 'allow', monto: 600 },
+      { desc: 'SS hardware & anchors (racks de los switches y soportes)', tipo: 'allow', monto: 450.25 },
+      { desc: 'CED quote — 2 switches 600A fused NEMA 4X ($11,297.00)', tipo: 'cot', monto: 38143.01 }];
+    e.gastos_generales = { hotel: 1500, otros: 3800, lift_dias: 10, comida: 0 };
+    e.no_incluye_extra = 'Electrical permit (by GC).\nNETA acceptance testing and infrared scan by the owner\'s testing agency.';
+    return d;
+  };
+  await ponBase(conPagado());
+  const ctxP = await p.evaluate(() => { const c = window.MXP_PRUEBA.revision.ctx(47); return { lineas: c.lineas, gastos: c.gastos, noIncluye: c.noIncluye }; });
+  const ctxTxt = JSON.stringify(ctxP);
+  ok('rp4 · el ctx de la puerta lleva las líneas a mano (tipo y descripción), el nombre de los Otros gastos con valor y lo que no incluye',
+    Array.isArray(ctxP.lineas) && ctxP.lineas.length === 3 && ctxP.lineas[0].tipo === 'allow' && /^Hilti firestop system/.test(ctxP.lineas[0].desc)
+    && JSON.stringify(ctxP.gastos) === JSON.stringify(['Renta de lift', 'Hotel', 'Otros gastos']) && /NETA acceptance testing/.test(ctxP.noIncluye || ''), ctxTxt.slice(0, 300));
+  ok('rp4 · …y NUNCA un monto: ni el campo «monto», ni un «$», ni las cifras (600, 450.25, 11,297, 38143.01, 1500, 3800)',
+    ctxP.lineas && !/monto|\$|\$600|450\.25|11,297|38143|1500|3800/.test(ctxTxt) && !/allowance \$?600/.test(ctxTxt), ctxTxt);
+  const pag = await p.evaluate(() => window.MXP_PRUEBA.revision.prepara({ propuestas: [
+    { id: 'r1', familia: 'firestop', nombre: 'RED FIRE CAULK 10.3 OZ TUBE', catalogo: 'RED FIRE CAULK 10.3 OZ TUBE', unidad: 'E', cantidad: 8, horas: 0.1, chat: 'si' },
+    { id: 'r2', familia: 'soporte_especial', nombre: 'H-FRAME FOR 600A DISCONNECT (SS)', catalogo: null, unidad: 'E', cantidad: 2, horas: 4, chat: 'si' },
+    { id: 'r3', familia: 'prueba_especial', nombre: 'INFRARED SCAN (NETA)', catalogo: null, unidad: 'E', cantidad: 1, horas: 4, chat: 'si' },
+    { id: 'r4', familia: 'perforacion', nombre: '4" CORE DRILLING', catalogo: null, unidad: 'E', cantidad: 4, horas: 1.5, chat: 'si' }] }, 47)
+    .map(f => ({ id: f.id, ok: f.ok, marcada: f.marcada, frenada: f.frenada, avisos: f.avisos.map(a => a.tipo), txt: f.avisos.map(a => window.RevisionConteo.textoAviso(a)) })));
+  const PG = id => pag.find(x => x.id === id);
+  ok('rp4 · el firestop pasa con «allowance»: «¿Ya va en «Hilti firestop system…»?», sin «$»',
+    PG('r1').ok && PG('r1').avisos.includes('allowance') && PG('r1').txt.some(t => /^¿Ya va en «Hilti firestop system \(FS-ONE MAX/.test(t) && !/\$/.test(t)), JSON.stringify(PG('r1').txt));
+  ok('rp4 · el H-frame pasa con «allowance» de «SS hardware & anchors (racks de los switches y soportes)» (y no con la cotización de los switches)',
+    PG('r2').ok && PG('r2').txt.includes('¿Ya va en «SS hardware & anchors (racks de los switches y soportes)»?') && !PG('r2').txt.some(t => /CED quote/.test(t)), JSON.stringify(PG('r2').txt));
+  ok('rp4 · la termografía NETA pasa con «excluido»: «El estimado dice que no incluye «NETA acceptance testing…»»',
+    PG('r3').ok && PG('r3').avisos.includes('excluido') && PG('r3').txt.some(t => /^El estimado dice que no incluye «NETA acceptance testing/.test(t)), JSON.stringify(PG('r3').txt));
+  ok('rp4 · con «allowance» o «excluido» llegan SIN marcar aunque el chat diga «si»; el core drill, sin choque, sigue marcado',
+    !PG('r1').marcada && PG('r1').frenada && !PG('r2').marcada && !PG('r3').marcada && PG('r4').marcada && !PG('r4').frenada && !PG('r4').avisos.includes('allowance'),
+    pag.map(x => x.id + ':' + x.marcada).join(' '));
+  // en la tarjeta: sin marcar, con el aviso junto a su casilla
+  const bPag = bloque1(); bPag.propuestas[3].chat = 'si'; bPag.propuestas[4].chat = 'si';
+  await ponBase(conPagado()); await abre(47);
+  await abrePegar(); await p.fill('#rev-texto', texto(bPag)); await abrePegar(); await p.click('#btn-rev-revisar'); await p.waitForTimeout(100);
+  if (await hay('#btn-rev-guardar')) { await p.click('#btn-rev-guardar'); await espera(() => window.__bd.estimados.find(e => e.id === 47).cero_notas['R:conteo']); }
+  const marcasP = await p.evaluate(() => [...document.querySelectorAll('#rev-card .rev-chk')].map(x => x.dataset.id + ':' + (x.checked ? 'si' : 'no')).join(' '));
+  const frenos = await p.evaluate(() => ['r1', 'r4', 'r5'].map(id => { const f = document.querySelector(`#rev-card .rev-fila[data-id="${id}"]`);
+    const e = f && f.querySelector('.rev-frena'); return !!e && !!f.querySelector('.rev-chk') && /sin marcar: mira el aviso/.test(f.innerText); }));
+  ok('rp4 · en la tarjeta: firestop, H-frame y NETA («si» en el chat) llegan sin marcar; el core drill sí: «r1:no r2:si r4:no r5:no»', marcasP === 'r1:no r2:si r4:no r5:no', marcasP);
+  ok('rp4 · …y cada una enseña su aviso junto a la casilla, con «dijiste sí en el chat · sin marcar: mira el aviso»', frenos.every(Boolean), JSON.stringify(frenos));
+  // grúa y x-ray/GPR: Otros gastos
+  await ponBase(DATOS());
+  const og = await p.evaluate(() => [['soporte_especial', 'CRANE PICK FOR ROOFTOP H-FRAME'], ['perforacion', 'X-RAY / GPR SCAN BEFORE CORE DRILLING'],
+    ['soporte_especial', 'GRÚA PARA EL H-FRAME'], ['perforacion', 'GPR SCAN (CORE DRILL LAYOUT)'], ['perforacion', 'XRAY OF SLAB AT CORE DRILL']].map(([familia, nombre]) => {
+    const f = window.MXP_PRUEBA.revision.prepara({ propuestas: [{ id: 'r1', familia, nombre, catalogo: null, unidad: 'E', cantidad: 1, horas: 1 }] }, 50)[0];
+    return f.ok ? 'pasa' : f.paso + ' ' + f.dueno + ' ' + f.porque; }));
+  ok('rp4 · grúa y x-ray/GPR son de Otros gastos: CRANE, X-RAY, GRÚA, GPR y XRAY salen en el paso 4 (otros-gastos)', og.every(x => /^4 otros-gastos/.test(x)), og.join(' | '));
+
+  sec('13i · rp4 sin frenos falsos (ronda 4): las palabras fuertes y las del núcleo, con palabra entera');
+  // en Node (revision.js es UMD): cada línea a mano sola, contra seis propuestas que Edgar aprobó en el chat
+  const PROPS_FR = [['hf', 'soporte_especial', 'H-FRAME FOR 600A DISCONNECT (SS)'], ['rs', 'soporte_especial', 'ROOFTOP SUPPORT FOR CONDUIT (DURA BLOK)'],
+    ['cd', 'perforacion', '4" CORE DRILLING THROUGH SLAB'], ['sl', 'sleeve', '4" SLEEVE THROUGH RATED WALL'], ['ir', 'prueba_especial', 'INFRARED SCAN (NETA)'],
+    ['fs', 'firestop', 'RED FIRE CAULK 10.3 OZ TUBE']].map(([id, familia, nombre]) => ({ id, familia, nombre, catalogo: null, unidad: 'E', cantidad: 1, horas: 1, chat: 'si' }));
+  const frenaLinea = desc => RevisionConteo.prepara({ propuestas: PROPS_FR.map(x => Object.assign({}, x)) },
+    { reglas: [], catalogo: [], alias: [], items: [], lineas: [{ desc, tipo: 'allow' }], gastos: [], noIncluye: '' })
+    .filter(f => f.frenada).map(f => f.id + '(' + f.avisos.filter(a => a.tipo === 'allowance').map(a => a.palabra).join(',') + ')').join(' ');
+  const falsos = ['Generac standby generator 150 kW + ATS (quote)', 'Standard lighting package per fixture schedule (Acuity quote)',
+    'Pass-through: utility company fees', 'Thru-wall utility fees (allowance)', 'Switchgear frame 2000A (CED quote)',
+    'Data racks by owner IT vendor (allowance)', 'UL rated assemblies submittal (allowance)'];
+  const fr = falsos.map(d => [d, frenaLinea(d)]);
+  ok('ronda 4 · «standby», «Standard», «Pass-through», «Thru-wall», «Switchgear frame», «Data racks» y «rated» ya no frenan nada (antes: STAND, THROUGH, FRAME, RACK)',
+    fr.every(([, f]) => f === ''), fr.filter(([, f]) => f).map(([d, f]) => d + ' → ' + f).join(' | ') || 'ninguna');
+  // (ronda 5, R4-V1) palabra entera O su plural (W+S, W+ES), menos RACK; la palabra del aviso es la de FUERTES (sin la S)
+  const buenos = [['SS hardware & anchors (racks de los switches y soportes)', 'hf(SOPORTE) rs(SOPORTE)'],
+    ['H-frames for the disconnects (allowance)', 'hf(H FRAME)'], ['Unistrut supports for rooftop conduit (allowance)', 'hf(SUPPORT) rs(SUPPORT)'],
+    ['Equipment stands for the chillers', 'hf(STAND) rs(STAND)'], ['Hilti firestop + caulking (allowance)', 'fs(FIRESTOP)'],
+    ['Core drilling by GC', 'cd(CORE DRILL)'], ['NETA acceptance testing by third party', 'ir(NETA)'],
+    ['Marcos H para los 2 desconectivos (allowance)', 'hf(MARCO) rs(MARCO)'], ['Soportería de acero inoxidable para los switches', 'hf(SOPORTERIA) rs(SOPORTERIA)'],
+    ['Unistrut racking for the disconnects (allowance)', 'hf(RACKING) rs(RACKING)'], ['Unistrut frames for the 2 disconnects (allowance)', 'hf(UNISTRUT FRAME) rs(UNISTRUT FRAME)'],
+    ['Supporting steel for the switches', 'hf(SUPPORTING) rs(SUPPORTING)'], ['Linkseals at the foundation wall', 'sl(LINKSEAL)'],
+    ['Caulked penetrations by others', 'fs(CAULKED)']];
+  const bu = buenos.map(([d, esperado]) => [d, esperado, frenaLinea(d)]);
+  ok('ronda 4/5 · …y lo que sí es lo mismo sigue frenando: «soportes», «H-frames», «supports», «stands», Hilti, core drilling, NETA, «Marcos H», «Soportería», «racking», «Unistrut frames», «Supporting», «Linkseals» y «Caulked»',
+    bu.every(([, e, f]) => e === f), bu.map(([d, e, f]) => (e === f ? '' : '✗ ') + d + ' → ' + (f || 'nada')).join(' | '));
+  ok('ronda 4 · THROUGH, THRU, RATED, STANDARD y FRAME están en PALABRAS_VACIAS; FRAME y RACKS no son fuertes del soporte especial',
+    ['THROUGH', 'THRU', 'RATED', 'STANDARD', 'FRAME'].every(w => RevisionConteo.PALABRAS_VACIAS.includes(w))
+    && !RevisionConteo.FUERTES.soporte_especial.includes('FRAME') && !RevisionConteo.FUERTES.soporte_especial.includes('RACKS'));
+
+  sec('13c · rp5: la pareja de una prueba especial necesita una palabra fuerte (TEST o PRUEBA solas no bastan)');
+  await ponBase((() => { const d = DATOS(); d.catalogo.push(C(60, 'SOUND SETUP & TESTING', 'CLOCK + INTERCOM + SOUND', 'E', 0, 8, '14-LV')); return d; })());
+  const rp5 = await p.evaluate(() => window.MXP_PRUEBA.revision.prepara({ propuestas: [
+    { id: 'r1', familia: 'prueba_especial', nombre: 'NETA ACCEPTANCE TESTING', catalogo: null, unidad: 'E', cantidad: 1, horas: 4 },
+    { id: 'r2', familia: 'prueba_especial', nombre: 'SOUND SYSTEM TESTING', catalogo: 'SOUND SETUP & TESTING', unidad: 'E', cantidad: 1, horas: 4 },
+    { id: 'r3', familia: 'prueba_especial', nombre: 'NETA ACCEPTANCE TESTING', catalogo: null, unidad: 'E', cantidad: 1, horas: 4 }] }, 50, { r3: 'SOUND SETUP & TESTING' }));
+  ok('rp5 · «NETA ACCEPTANCE TESTING» ya no sugiere «SOUND SETUP & TESTING» (solo comparten TEST)', rp5[0].ok && rp5[0].sugerencias.length === 0, JSON.stringify(rp5[0].sugerencias));
+  ok('rp5 · …y esa pareja, dada por Claude o elegida, sale en el paso 6 (dueño «nombre»): «TEST o PRUEBA solas no bastan»',
+    !rp5[1].ok && rp5[1].paso === 6 && rp5[1].dueno === 'nombre' && /TEST o PRUEBA solas no bastan/.test(rp5[1].porque) && !rp5[2].ok && rp5[2].paso === 6,
+    (rp5[1].porque || 'pasó') + ' / ' + (rp5[2].porque || 'pasó'));
+
+  sec('13d · La medida: no se sugiere otra medida, y emparejada a mano avisa');
+  await ponBase(DATOS());
+  const med = await p.evaluate(() => window.MXP_PRUEBA.revision.prepara({ propuestas: [
+    { id: 'r1', familia: 'perforacion', nombre: '5" CORE DRILLING', catalogo: null, unidad: 'E', cantidad: 4, horas: 1.5 },
+    { id: 'r2', familia: 'perforacion', nombre: '5" CORE DRILLING', catalogo: '2" CORE DRILLING', unidad: 'E', cantidad: 4, horas: 1.5 },
+    { id: 'r3', familia: 'perforacion', nombre: '2" CORE DRILL', catalogo: '2" CORE DRILLING', unidad: 'E', cantidad: 4, horas: 1.5 }] }, 50)
+    .map(f => ({ ok: f.ok, sug: f.sugerencias, pareja: f.pareja && f.pareja.item, avisos: f.avisos.map(a => a.tipo), txt: f.avisos.map(a => window.RevisionConteo.textoAviso(a)) })));
+  ok('medida · «5" CORE DRILLING» ya no sugiere «2" CORE DRILLING»', med[0].ok && med[0].sug.length === 0, JSON.stringify(med[0].sug));
+  ok('medida · emparejado a mano (campo «catalogo») con «2" CORE DRILLING»: pasa, pero con el aviso «medida»',
+    med[1].ok && med[1].pareja === '2" CORE DRILLING' && med[1].avisos.includes('medida') && /otra medida/.test(med[1].txt.join(' ')), JSON.stringify(med[1].txt));
+  ok('medida · …y con la misma medida (2" contra 2"), sin aviso', med[2].ok && !med[2].avisos.includes('medida'), JSON.stringify(med[2].avisos));
+  const MD = RevisionConteo.medidaDistinta;
+  ok('medida · se leen pulgadas, amperes y mm: 600A ≠ 400A, 1-1/4" = 1 1/4", 25MM ≠ 32MM; si uno no lleva medida, no cuenta',
+    typeof MD === 'function' && MD('H-FRAME FOR 600A DISCONNECT', 'H-FRAME 400A') && !MD('1-1/4" SLEEVE', '1 1/4"  SLEEVE') && MD('25MM SLEEVE', '32MM SLEEVE')
+    && !MD('INFRARED SCAN (NETA)', '2" CORE DRILLING') && !MD('RED FIRE CAULK 10.3 OZ TUBE', 'RED FIRE CAULK 10.3 OZ TUBE'));
+
+  sec('13e · rp1: una prueba especial con pruebas o cierre ya en el estimado avisa «¿Ya va en …?» (solo aviso)');
+  await ponBase(DATOS());
+  const rp1 = await p.evaluate(() => window.MXP_PRUEBA.revision.prepara({ propuestas: [
+    { id: 'r1', familia: 'prueba_especial', nombre: 'INSULATION RESISTANCE TEST - NEW FEEDERS', catalogo: null, unidad: 'E', cantidad: 1, horas: 2, chat: 'si' },
+    { id: 'r2', familia: 'prueba_especial', nombre: 'GROUND RESISTANCE TEST', catalogo: null, unidad: 'E', cantidad: 1, horas: 2 }] }, 47)
+    .map(f => ({ ok: f.ok, marcada: f.marcada, txt: f.avisos.filter(a => a.tipo === 'parecido').map(a => window.RevisionConteo.textoAviso(a)) })));
+  ok('rp1 · «INSULATION RESISTANCE TEST - NEW FEEDERS» en el #47 pasa (no se rechaza) con «¿Ya va en «MEGGER TEST FEEDER (per feeder)» (renglón 304)?»',
+    rp1[0].ok && rp1[0].txt.includes('¿Ya va en «MEGGER TEST FEEDER (per feeder)» (renglón 304)?'), JSON.stringify(rp1[0].txt));
+  ok('rp1 · «GROUND RESISTANCE TEST» también avisa, también con el «AS-BUILT, PRUEBAS Y CIERRE» (renglón 307)',
+    rp1[1].ok && rp1[1].txt.length >= 2 && rp1[1].txt.includes('¿Ya va en «AS-BUILT, PRUEBAS Y CIERRE (por proyecto)» (renglón 307)?'), JSON.stringify(rp1[1].txt));
+  ok('rp1 · …y es solo un aviso: con «si» en el chat sigue llegando marcada', rp1[0].marcada === true);
+
+  sec('13f · rp2: dos aparatos — cero_notas se relee de la base antes de escribir, y «Añadir» no duplica');
+  // A · el iPad marcó una sección cotizada después de que este cargó: aquí «No va» no la borra
+  await ponBase(conRev()); await abre(47);
+  await p.evaluate(() => { const e = window.__bd.estimados.find(x => x.id === 47); e.cero_notas = Object.assign({}, e.cero_notas, { 'S:WIRING': { d: 'cotizado', f: '2026-12-18' } }); });
+  await p.click('#rev-card .rev-nova[data-id="r5"]');
+  await espera(() => ((window.__bd.estimados.find(e => e.id === 47).cero_notas['R:conteo'].decisiones || {}).r5 || {}).d === 'no');
+  let nb = (await bd()).estimados.find(e => e.id === 47).cero_notas;
+  ok('rp2 · «No va» aquí no borra la sección que el otro aparato marcó cotizada después («S:WIRING» sigue, y las 5 de antes)',
+    !!nb['S:WIRING'] && Object.keys(NOTAS_S).every(k => !!nb[k]) && nb['R:conteo'].decisiones.r5.d === 'no', Object.keys(nb).join(', '));
+  // B · el otro aparato guardó la revisión: aquí (sin recargar) «ya lo cotizé» no la borra
+  await ponBase(DATOS()); await abre(47);
+  await p.evaluate(rev => { const e = window.__bd.estimados.find(x => x.id === 47); e.cero_notas = Object.assign({}, e.cero_notas, { 'R:conteo': rev }); }, guardado);
+  await p.evaluate(() => { const s = document.querySelector('.sel-cero[data-item="CHILLER CONNECTION"]'); s.value = '__cot'; s.dispatchEvent(new Event('change')); });
+  await espera(() => { const n = window.__bd.estimados.find(e => e.id === 47).cero_notas; return n['S:SWITCHGEAR'] && n['S:SWITCHGEAR'].f !== '2026-10-06'; });
+  nb = (await bd()).estimados.find(e => e.id === 47).cero_notas;
+  ok('rp2 · «ya lo cotizé» aquí no borra la revisión que el otro aparato guardó después («R:conteo» sigue)', !!nb['R:conteo'] && nb['R:conteo'].el === guardado.el, Object.keys(nb).join(', '));
+  // C · si la base no contesta: la tarjeta no escribe nada y lo dice; «ya lo cotizé» sigue como antes
+  await ponBase(conRev()); await abre(47); await limpiaToast();
+  await p.evaluate(() => { window.__falla.leer = true; });
+  await p.click('#rev-card .rev-nova[data-id="r5"]'); await p.waitForTimeout(400);
+  const tC = await toast();
+  ok('rp2 · sin poder leer la base, «No va» no escribe nada y avisa «No se pudo leer el estimado; inténtalo otra vez»',
+    (await p.evaluate(() => window.__llamadas.cambiar.length)) === 0 && tC === 'No se pudo leer el estimado; inténtalo otra vez', tC);
+  await limpiaToast();
+  await p.click('#btn-rev-anadir'); await p.waitForTimeout(600);   // r1 y r2 llegan marcadas (chat «si»)
+  ok('rp2 · …ni «Añadir» crea un renglón ni escribe la decisión', (await p.evaluate(() => window.__llamadas.crear.length + window.__llamadas.cambiar.length)) === 0
+    && (await toast()) === 'No se pudo leer el estimado; inténtalo otra vez', await toast());
+  await p.evaluate(() => { const s = document.querySelector('.sel-cero[data-item="CHILLER CONNECTION"]'); s.value = '__cot'; s.dispatchEvent(new Event('change')); });
+  await p.waitForTimeout(400);
+  nb = (await bd()).estimados.find(e => e.id === 47).cero_notas;
+  ok('rp2 · …y «ya lo cotizé», sin poder leer la base, sigue como antes: escribe su «S:…» sobre lo de este aparato (como antes)',
+    (await p.evaluate(() => window.__llamadas.cambiar.length)) === 1 && nb['S:SWITCHGEAR'].f !== '2026-10-06' && !!nb['R:conteo']);
+  await p.evaluate(() => { window.__falla.leer = false; });
+  // D · «Añadir» desde dos aparatos: el segundo (con la pantalla de antes) no crea otro renglón
+  const marcaYAnade = async id => {
+    await p.evaluate(id => { document.querySelectorAll('#rev-card .rev-chk').forEach(c => { c.checked = c.dataset.id === id; c.dispatchEvent(new Event('change')); }); }, id);
+    await p.click('#btn-rev-anadir');
+    await p.waitForFunction(() => !document.querySelector('#btn-rev-anadir[disabled]'), null, { timeout: 6000 });
+    await p.waitForTimeout(400);
+  };
+  await ponBase(conRev()); await abre(47);
+  const memoriaVieja = await bd();
+  await marcaYAnade('r4');
+  const n1D = (await bd()).items.filter(i => i.origen === 'revision-conteo').length;
+  await p.evaluate(v => { window.MXP_PRUEBA.revision.olvida(); window.MXP_PRUEBA.e0.datos(JSON.parse(JSON.stringify(v))); }, memoriaVieja);   // el otro aparato
+  await abre(47); await limpiaToast();
+  const veR4 = await hay('#rev-card .rev-chk[data-id="r4"]');
+  await marcaYAnade('r4');
+  const filasD = (await bd()).items.filter(i => i.origen === 'revision-conteo');
+  ok('rp2 · «Añadir» r4 en un aparato y luego en otro que no recargó (y todavía la ofrece): un solo renglón, y el aviso lo dice',
+    n1D === 1 && veR4 && filasD.length === 1 && /ya estaba decidida/.test(await toast()), filasD.length + ' renglón(es) · ' + (await toast()));
+  // E · el otro aparato creó el renglón y no alcanzó a guardar la decisión: aquí no se crea otro
+  await ponBase(conRev()); await abre(47); await limpiaToast();
+  await p.evaluate(() => { window.__bd.items.push({ id: 9800, estimado_id: 47, item: 'H-FRAME FOR DISCONNECT (ROOF)', cantidad: 2, precio: 0, horas: 4, unidad: 'E', origen: 'revision-conteo', codigo: null, orden: 903 }); });
+  await marcaYAnade('r4');
+  ok('rp2 · si la base ya tiene un renglón de la revisión con ese nombre (sin su decisión), «Añadir» no crea otro y dice cuál es',
+    (await p.evaluate(() => window.__llamadas.crear.length)) === 0 && /ya está en el estimado \(renglón 9800\)/.test(await toast()), await toast());
+
+  sec('13g · La hora de la tarjeta, en la hora del aparato (Edgar está en UTC−5); lo guardado sigue en UTC');
+  const ctxNY = await b.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', timezoneId: 'America/New_York' });
+  const pNY = await ctxNY.newPage(); pNY.on('pageerror', e => errs.push(String(e).slice(0, 200)));
+  await pNY.goto('http://localhost:8896/index.html'); await pNY.waitForTimeout(400);
+  const leida = await pNY.evaluate(d => { window.MXP_PRUEBA.e0.datos(d); const div = document.createElement('div'); div.innerHTML = window.MXP_PRUEBA.revision.tarjeta(47); return div.textContent.replace(/\s+/g, ' '); }, conRev());
+  ok('«Leída el 18/12/2026 10:04» (las 15:04 UTC del bloque, en Nueva York), sin «UTC»', /Leída el 18\/12\/2026 10:04 ·/.test(leida) && !/UTC/.test(leida), leida.slice(0, 120));
+  ok('…y lo guardado sigue en UTC («el» y «guardado» con su Z)', guardado.el === '2026-12-18T15:04Z' && /Z$/.test(guardado.guardado));
+  await ctxNY.close();
+
+  sec('13h · El selector «Pareja del catálogo», con la letra del resto de la tarjeta');
+  await ponBase(DATOS()); await abre(47);
+  const soloCore2 = bloque1(); soloCore2.propuestas = [Object.assign({}, soloCore2.propuestas[1], { nombre: '2" CORE DRILL' })]; soloCore2.dudas = [];
+  await abrePegar(); await p.fill('#rev-texto', texto(soloCore2)); await abrePegar(); await p.click('#btn-rev-revisar'); await p.waitForTimeout(100); await p.click('#btn-rev-guardar');
+  await espera(() => window.__bd.estimados.find(e => e.id === 47).cero_notas['R:conteo']);
+  const letra = await p.evaluate(() => {
+    const fila = document.querySelector('#rev-card .rev-fila[data-id="r2"]'), sel = fila && fila.querySelector('.rev-pareja');
+    const ref = fila && fila.querySelector('.alcance-estado'), lab = sel && sel.closest('label');
+    if (!sel || !ref || !lab) return null;
+    const cs = e => getComputedStyle(e);
+    return { sel: cs(sel).fontSize + ' ' + cs(sel).fontFamily, lab: cs(lab).fontSize + ' ' + cs(lab).fontFamily, ref: cs(ref).fontSize + ' ' + cs(ref).fontFamily,
+             alto: Math.round(sel.getBoundingClientRect().height) };
+  });
+  // (el alto: el mínimo para tocar, 44 px, y no el campo de escribir de 54 px)
+  ok('el selector y su etiqueta llevan la letra del texto de la fila (tamaño y familia), no la del campo grande de los formularios',
+    !!letra && letra.sel === letra.ref && letra.lab === letra.ref && letra.alto <= 44, JSON.stringify(letra));
+
+  /* ===================== 9. LA TARJETA NO MUEVE NINGÚN ESTIMADO ===================== */
+  /* (ronda 4, 17/12) Antes decía «ningún estimado existente se mueve ni un centavo»: con F26 (lo que ya hay cuenta
+     por clase de pieza) el #47 y el #38 reales SÍ cambian. Lo que se comprueba aquí es que LA TARJETA no mueve
+     nada: sin revisión y con una revisión guardada (sin añadir nada), los números son los mismos. Y, a propósito,
+     un #47 con un renglón de OTRO nombre que un automático (5 acoples de compresión de 3" contra el automático
+     «3" EMT S.S. D/C COUPLING»): F26 lo descuenta (15 → 10), con la tarjeta y sin ella. */
+  sec('9 · La tarjeta de la revisión no mueve ningún estimado (como en e13)');
+  const CPL3_COMPR = T(399, 47, '3"           EMT STEEL COMPR. COUPLING', 5, 10.5, 0.12, 'E');
+  const mideCon = async (conR, conCompr) => {
+    await ponBase((() => { const d = DATOS();
+      if (conCompr) d.items.push(JSON.parse(JSON.stringify(CPL3_COMPR)));
+      if (conR) d.estimados.forEach(e => { e.cero_notas = Object.assign({}, e.cero_notas || {}, { 'R:conteo': guardado }); });
+      return d; })());
+    return p.evaluate(d => {
       const r2 = v => Math.round(v * 100) / 100, o = {};
       for (const est of d.estimados.filter(e => e.id !== 50)) {
         const c = window.MXP_PRUEBA.e0.calcula(est);
         o[est.id] = { bid: r2(c.bid), horas: r2(c.horas), mat: r2(c.totalMaterial),
           autos: c.autos.map(a => [a.item.replace(/\s+/g, ' ').trim(), r2(a.cantidad), a.precio, (a.reglaIds || []).join('+')].join('|')),
+          motCpl3: (c.autos.find(a => a.item.replace(/\s+/g, ' ').trim() === '3" EMT S.S. D/C COUPLING') || {}).auto || '',
           horasProp: window.MXP_PRUEBA.e0.horas(c.items, est, d.config).filas.map(f => f.id + ':' + f.cantidad + ':' + f.ya) };
       }
       return o;
     }, await bd());
+  };
+  const igual9 = (a, v) => a.bid === v.bid && a.horas === v.horas && a.mat === v.mat && JSON.stringify(a.autos) === JSON.stringify(v.autos)
+    && JSON.stringify(a.horasProp) === JSON.stringify(v.horasProp);
+  // a) los datos de siempre: sin revisión (la tarjeta vacía) y con una guardada, idénticos a la v319
+  for (const conR of [false, true]) {
+    const ahora = await mideCon(conR, false);
     for (const id of ['47', '48', '49']) {
       const a = ahora[id], v = V319[id];
-      ok(`#${id}${conR ? ' (con un R:conteo guardado)' : ''}: bid, horas, material, automáticos y horas del proyecto idénticos a la v319`,
-        a.bid === v.bid && a.horas === v.horas && a.mat === v.mat && JSON.stringify(a.autos) === JSON.stringify(v.autos) && JSON.stringify(a.horasProp) === JSON.stringify(v.horasProp),
-        `$${a.bid} vs $${v.bid}`);
+      ok(`#${id}${conR ? ' (con un R:conteo guardado)' : ' (sin revisión: la tarjeta vacía)'}: bid, horas, material, automáticos y horas del proyecto idénticos a la v319`,
+        igual9(a, v), `$${a.bid} vs $${v.bid}`);
     }
   }
+  // b) el #47 con 5 acoples de compresión de 3" (otro nombre que el automático): F26 los descuenta, con la tarjeta y sin ella
+  const sinT9 = await mideCon(false, true), conT9 = await mideCon(true, true);
+  const autosF26 = V319['47'].autos.map(x => x.indexOf('3" EMT S.S. D/C COUPLING|') === 0 ? x.replace('|15|', '|10|') : x);
+  ok('F26 a propósito: el #47 con 5 «3" EMT STEEL COMPR. COUPLING» lleva 10 acoples automáticos de 3" (no 15) y lo dice («ya venían 5»); lo demás, como en la v319',
+    JSON.stringify(sinT9['47'].autos) === JSON.stringify(autosF26) && /ya venían 5/.test(sinT9['47'].motCpl3)
+    && JSON.stringify(sinT9['47'].horasProp) === JSON.stringify(V319['47'].horasProp) && sinT9['47'].bid !== V319['47'].bid,
+    sinT9['47'].autos.filter(x => /^3" EMT S.S. D\/C COUPLING/.test(x)).join(' ') + ' · ' + sinT9['47'].motCpl3 + ` · $${sinT9['47'].bid}`);
+  ok('…y la tarjeta no lo mueve: sin revisión y con una revisión guardada, el #47 (con ese renglón), el #48 y el #49 dan los mismos números',
+    ['47', '48', '49'].every(id => igual9(conT9[id], sinT9[id])) && igual9(sinT9['48'], V319['48']) && igual9(sinT9['49'], V319['49']),
+    ['47', '48', '49'].map(id => `#${id} $${sinT9[id].bid} / $${conT9[id].bid}`).join(' · '));
   // el editor entero de cada estimado se pinta sin errores
   await ponBase(DATOS());
   const errAntes = errs.length;

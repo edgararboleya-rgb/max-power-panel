@@ -18,11 +18,15 @@
      prepara(bloque, ctx)          → cada propuesta con su pareja del catálogo (§6)
      estCongelado(est)             → la tarjeta solo se lee (§7.3)
    y lo que la tarjeta necesita para no repetir lógica: alPegar, guardable,
-   estado, renglon, textoAviso, horaUTC.
+   estado, renglon, textoAviso, horaUTC, horaLocal, frena, sinDinero.
+   (17/12, .2) Los arreglos de la revisión adversaria: lo ya pagado fuera de los renglones y lo que no
+   incluye el estimado (avisos «allowance» y «excluido», que frenan el «si» del chat), grúa y x-ray/GPR
+   en Otros gastos, la pareja de una prueba especial con palabra fuerte, la medida, y «¿Ya va en …?»
+   de las pruebas. Ver DUENOS-CONTEO.md §4.3, §6 y §12.
    ============================================================================ */
 (function (raiz) {
   "use strict";
-  const VERSION = "2026-12-17.1";   // (P1, 17/12)
+  const VERSION = "2026-12-17.2";   // (P1, 17/12; .2 = los arreglos de la revisión: rp1–rp5, medida, ya pagado)
 
   /* ---------- §2 · Cómo se comparan los nombres (P1, 17/12) ---------- */
   // La misma del panel (js/app.js, normTxt): espacios juntos, sin bordes, en mayúsculas.
@@ -81,11 +85,49 @@
   const HORAS_PALABRAS = ["AS BUILT", "ASBUILT", "CLOSEOUT", "CLOSE OUT", "CIERRE", "TERMINACION DE CIRCUITO", "ROTULADO",
     "PANEL DIRECTORY", "PUESTA EN MARCHA", "ICRA"];
   // Otros gastos (no INSPECTION: una inspección termográfica es una prueba especial).
+  // (P1, 17/12, rp4) grúa y x-ray/GPR también: van en Otros gastos (decisión por defecto, DUENOS-CONTEO.md §12)
   const OTROS_PALABRAS = ["LIFT", "ANDAMIO", "SCAFFOLD", "PERMIT", "PERMISO", "MOBILIZATION", "MOVILIZACION", "ACARREO", "TRAVEL",
-    "VIAJE", "MILEAGE", "HOTEL", "LODGING", "PER DIEM", "SUPERVIS", "SUPERINTEND", "PROJECT MANAGEMENT", "DUMPSTER", "OVERTIME", "RENTA"];
+    "VIAJE", "MILEAGE", "HOTEL", "LODGING", "PER DIEM", "SUPERVIS", "SUPERINTEND", "PROJECT MANAGEMENT", "DUMPSTER", "OVERTIME", "RENTA",
+    "CRANE", "GRUA", "GRÚA", "X-RAY", "XRAY", "GPR"];
   // Las luces son de Planos. (No va «LIGHT» sola: pescaría LIGHTNING PROTECTION; ni «LED»: pescaría LEDGER.)
   const LUCES_PALABRAS = ["LUMINAIRE", "LUMINARIA", "LUCES", "LUZ", "LIGHT FIXTURE", "LIGHTING FIXTURE", "FIXTURE", "TROFFER",
     "DOWNLIGHT", "DOWN LIGHT", "HIGH BAY", "HIGHBAY", "SCONCE", "PENDANT", "LAMP", "EXIT SIGN", "EMERGENCY LIGHT", "WALL PACK"];
+
+  /* (P1, 17/12, rp4) Lo ya pagado FUERA de los renglones: las líneas a mano del estimado (allowance, cotización…),
+     los Otros gastos con valor y lo que el estimado dice que no incluye. La puerta no rechaza por eso: avisa, y la
+     propuesta llega SIN marcar aunque Edgar dijera «si» en el chat. Una línea «casa» con la propuesta si tiene:
+       1. una palabra de la familia: en las de pieza, cualquiera; en las otras, una que no sea de «amplias» y que
+          el nombre también tenga (dos H-FRAME, dos NETA);
+       2. una palabra FUERTE de la familia (abajo): lo que diría una allowance de eso sin la palabra exacta
+          («racks … y soportes» para un H-frame, «Hilti» para un firestop);
+       3. una palabra fuerte del núcleo del nombre: la cabeza del nombre (lo que va antes de FOR, PARA, BEFORE o
+          « - »), palabras de 4 letras o más, sin números, sin las de «amplias» y sin las de PALABRAS_VACIAS.
+     (17/12, ronda 4) Las de 2 y 3 van con PALABRA ENTERA (tieneExacta), no por pedazo: STAND casaba con «standby»
+     y «Standard», RACK con «Data racks», y THROUGH del nombre con «Pass-through». (Ronda 5) Entera o su plural
+     (W+S, W+ES: MARCOS, LINKSEALS), menos RACK: «racks» solo es lo de datos o de un tablero. Las derivadas que no
+     son plural van escritas (SOPORTERIA, SUPPORTING, RACKING, CAULKED, UNISTRUT FRAME, STRUT FRAME). FRAME ya no es
+     fuerte (y es vacía en el núcleo): sola es el tamaño de un breaker o de un tablero («Switchgear frame 2000A»);
+     un H-frame casa por H-FRAME (paso 1) o por lo demás de su lista.
+     Lo que no incluye el estimado avisa con cualquier palabra de la familia (también TEST o PRUEBA). */
+  const FUERTES = {
+    sleeve: ["LINKSEAL"],
+    firestop: ["HILTI", "SPECSEAL", "MINERAL WOOL", "CAULK", "CAULKING", "CAULKED"],
+    perforacion: ["CORE", "CORES", "BROCA", "BROCAS"],
+    soporte_especial: ["RACK", "RACKING", "SOPORTE", "SOPORTES", "SOPORTERIA", "SUPPORT", "SUPPORTING", "STAND", "STANDS", "BASTIDOR",
+      "BASTIDORES", "MARCO", "UNISTRUT FRAME", "STRUT FRAME"],
+    prueba_especial: ["NETA", "TESTING AGENCY", "THIRD PARTY TEST", "THIRD PARTY TESTING", "ACCEPTANCE TEST", "ACCEPTANCE TESTING", "COMMISSIONING"]
+  };
+  // Palabras del nombre que no dicen QUÉ se paga (el sitio, el equipo al que sirve, palabras de relleno)
+  // (17/12, ronda 4) y THROUGH, THRU, RATED, STANDARD (de relleno: «SLEEVE THROUGH RATED WALL») y FRAME (ver arriba)
+  const PALABRAS_VACIAS = ["WITH", "FROM", "INTO", "ONTO", "OVER", "UNDER", "EACH", "PARA", "CADA", "TYPE", "TIPO", "SIZE",
+    "SYSTEM", "SISTEMA", "UNIT", "UNIDAD", "ITEM", "PIECE", "PIEZA", "TUBE", "TUBO", "ROLL", "MISC", "MATERIAL", "LABOR",
+    "ALLOWANCE", "INSTALL", "INSTALAR", "FURNISH", "PROVIDE", "SUPPLY", "ELECTRICAL", "ELECTRIC", "ELECTRICO", "EXISTING", "EXISTENTE",
+    "NUEVO", "NUEVA", "ROOM", "CUARTO", "WALL", "MURO", "PARED", "FLOOR", "PISO", "SLAB", "LOSA", "ROOF", "TECHO", "AREA", "ZONE",
+    "LEVEL", "NIVEL", "FIRE", "ALARM", "FEEDER", "CIRCUIT", "CIRCUITO", "PANEL", "SWITCH", "BREAKER", "DISCONNECT", "TRANSFORMER",
+    "CHILLER", "PUMP", "MOTOR", "GENERATOR", "EQUIPMENT", "EQUIPO", "CONCRETE", "CONCRETO", "BLOCK", "STEEL", "ACERO",
+    "THROUGH", "THRU", "RATED", "STANDARD", "FRAME"];
+  // (P1, 17/12) nunca un monto en lo que ve la puerta: fuera «$…» (y cualquier «$» suelto)
+  const sinDinero = t => String(t == null ? "" : t).replace(/\$\s*[0-9][0-9.,]*/g, "").replace(/\$/g, "").replace(/[ \t]+/g, " ").trim();
 
   const RE_ORIGEN_PLANOS = /^(takeoff|cotizacion|scope)/;
   const ORIGEN_REVISION = "revision-conteo";
@@ -367,7 +409,13 @@
       .filter(x => x.busca.length);
     const catIdx = new Map();
     (ctx.catalogo || []).forEach(c => { if (c && c.item) { const k = normTxt(c.item); if (!catIdx.has(k)) catIdx.set(k, c); } });
-    const ix = { items, alias, horas, pg, reglas, catIdx };
+    // (P1, 17/12, rp4) lo ya pagado fuera de los renglones: líneas a mano y Otros gastos con valor (sin montos), y lo que no incluye
+    const pagado = (Array.isArray(ctx.lineas) ? ctx.lineas : []).filter(l => l && l.desc)
+      .map(l => ({ desc: sinDinero(l.desc), tipo: String(l.tipo || ""), de: "linea" }))
+      .concat((Array.isArray(ctx.gastos) ? ctx.gastos : []).filter(Boolean).map(g => ({ desc: sinDinero(g), tipo: "gasto", de: "gasto" })))
+      .filter(l => l.desc);
+    const noIncluye = sinDinero(ctx.noIncluye).split(/\r?\n|;/).map(x => x.trim()).filter(Boolean);
+    const ix = { items, alias, horas, pg, reglas, catIdx, pagado, noIncluye };
     if (indices) indices.set(ctx, ix);
     return ix;
   }
@@ -436,7 +484,80 @@
     if (lz) return no(5, "planos", `luces («${lz}»): son de Planos; con precio o solo labor lo decide Edgar`);
     return null;
   }
-  const tieneDeFamilia = (n, fam) => fam.palabras.some(p => tienePalabra(n, p));
+  // fuerte = sin las de «amplias» (TEST o PRUEBA solas no bastan): así tiene que ser la PAREJA del catálogo (rp5)
+  const palabrasFuertesDe = fam => fam.palabras.filter(w => fam.amplias.indexOf(w) < 0);
+  const tieneDeFamilia = (n, fam, fuerte) => (fuerte ? palabrasFuertesDe(fam) : fam.palabras).some(p => tienePalabra(n, p));
+
+  /* ---------- La medida (P1, 17/12) ---------- */
+  // Las medidas de un nombre: pulgadas (5", 1-1/4", 2 IN), amperes (600A, 60 AMP) y milímetros (25MM).
+  // {in: [...], a: [...], mm: [...]}, cada lista como números en texto, sin repetir y en orden.
+  const RE_PULGADAS = /(^|[^0-9.\/])(\d+(?:[- ]\d+\/\d+|\/\d+|\.\d+)?)\s*(?:"|''|IN\b|INCH)/g;
+  const RE_AMPERES = /(^|[^0-9.])(\d+(?:\.\d+)?)\s*(?:A|AMP|AMPS)\b/g;
+  const RE_MM = /(^|[^0-9.])(\d+(?:\.\d+)?)\s*MM\b/g;
+  function pulgadas(t) {                    // «1-1/4» → 1.25 · «3/4» → 0.75 · «5» → 5
+    const m = /^(\d+)[- ](\d+)\/(\d+)$/.exec(t) || null;
+    if (m) return Number(m[1]) + Number(m[2]) / Number(m[3]);
+    const f = /^(\d+)\/(\d+)$/.exec(t);
+    if (f) return Number(f[1]) / Number(f[2]);
+    return Number(t);
+  }
+  function medidasDe(s) {
+    const t = normTxt(s), out = { in: [], a: [], mm: [] };
+    const junta = (re, k, num) => { re.lastIndex = 0; let m; while ((m = re.exec(t))) { const v = num(m[2]); if (Number.isFinite(v) && v > 0) out[k].push(String(Math.round(v * 1000) / 1000)); } };
+    junta(RE_PULGADAS, "in", pulgadas); junta(RE_AMPERES, "a", Number); junta(RE_MM, "mm", Number);
+    Object.keys(out).forEach(k => { out[k] = Array.from(new Set(out[k])).sort(); });
+    return out;
+  }
+  // ¿Otra medida? Solo si los dos nombres llevan una medida del mismo tipo y no es la misma (5" contra 2", 600A contra 400A).
+  function medidaDistinta(a, b) {
+    const ma = medidasDe(a), mb = medidasDe(b);
+    return Object.keys(ma).some(k => ma[k].length && mb[k].length && ma[k].join(",") !== mb[k].join(","));
+  }
+
+  /* ---------- Lo ya pagado fuera de los renglones (P1, 17/12, rp4) ---------- */
+  // La cabeza del nombre: lo que va antes de FOR, PARA, BEFORE, ANTES DE o « - » (lo que ES, no para qué es)
+  const cabeza = n => normTxt(n).split(/\s+(?:FOR|PARA|BEFORE|ANTES DE)\s+|\s+[-–—]\s+/)[0];
+  function fuertesDelNombre(n, fam) {
+    return clave(nucleo(cabeza(n))).split(" ")
+      .filter(w => w.length >= 4 && !/\d/.test(w) && PALABRAS_VACIAS.indexOf(w) < 0 && !fam.amplias.some(a => w.indexOf(clave(a)) === 0));
+  }
+  /* (17/12, ronda 5, R4-V1) Palabra entera o su plural (W+S, W+ES): «Marcos H» casa con MARCO, «Linkseals» con
+     LINKSEAL, «caulks» con CAULK. Menos SIN_PLURAL: «racks» sola es lo de datos o de un tablero, no un soporte. */
+  const SIN_PLURAL = ["RACK"];
+  const tieneEnteraOPlural = (texto, w) => tieneExacta(texto, w) ||
+    (SIN_PLURAL.indexOf(clave(w)) < 0 && (tieneExacta(texto, w + "S") || tieneExacta(texto, w + "ES")));
+  // ¿Esta línea (o este Otros gastos) habla de lo mismo que la propuesta? → la palabra que casa, o null
+  function casaPagado(texto, nombres, fam, familia) {
+    const suyas = fam.pieza ? fam.palabras : palabrasFuertesDe(fam).filter(w => nombres.some(n => tienePalabra(n, w)));
+    const w1 = suyas.find(w => tienePalabra(texto, w));                                     // 1 · de la familia
+    if (w1) return w1;
+    // (17/12, ronda 4) 2 y 3 con palabra entera (tieneExacta): STAND no casa con «standby», ni RACK con «racks»
+    const w2 = (FUERTES[familia] || []).find(w => tieneEnteraOPlural(texto, w));            // 2 · fuerte de la familia
+    if (w2) return w2;
+    for (const n of nombres) {                                                              // 3 · fuerte del núcleo del nombre
+      const w3 = fuertesDelNombre(n, fam).find(w => tieneEnteraOPlural(texto, w));
+      if (w3) return w3;
+    }
+    return null;
+  }
+  const corto = (t, n) => { const a = Array.from(String(t || "")); return a.length > n ? a.slice(0, n - 1).join("").trim() + "…" : a.join(""); };
+  function avisosPagado(nombres, fam, familia, ix) {
+    const avisos = [];
+    for (const l of ix.pagado) {
+      const w = casaPagado(l.desc, nombres, fam, familia);
+      if (w) avisos.push({ tipo: "allowance", desc: corto(l.desc, 160), de: l.de, clase: l.tipo, palabra: w });
+    }
+    for (const t of ix.noIncluye) {                                                         // lo que el estimado NO incluye
+      const w = fam.palabras.find(p => tienePalabra(t, p));
+      if (w) avisos.push({ tipo: "excluido", texto: corto(t, 160), palabra: w });
+    }
+    return avisos;
+  }
+  // Los avisos que frenan el «si» del chat: la propuesta llega SIN marcar
+  const AVISOS_FRENAN = ["allowance", "excluido"];
+  const frena = avisos => (avisos || []).some(a => a && AVISOS_FRENAN.indexOf(a.tipo) >= 0);
+  // Prueba especial: los renglones de pruebas o de cierre que ya tiene el estimado (rp1: «¿Ya va en …?»)
+  const PRUEBAS_YA = ["TEST", "PRUEBA", "MEGGER", "AS BUILT", "ASBUILT", "CIERRE"];
 
   /* guardia(prop, ctx): prop = {familia, nombre, catalogo: nombre de la pareja o null}.
      Revisa DOS nombres: el de la propuesta y el de su pareja. En cada paso, el paso entero
@@ -456,22 +577,39 @@
       for (const n of nombres) { const r = paso(n, ix, ctx); if (r) return r; }
     }
     for (const n of nombres) { const r = paso5(n, ix, fam, avisos); if (r) return r; }
-    for (const n of nombres) {                                                           // 6
+    for (let j = 0; j < nombres.length; j++) {                                           // 6
+      const n = nombres[j];
       if (!tieneDeFamilia(n, fam)) return no(6, "nombre", `el nombre «${n}» no tiene ninguna palabra de «${fam.etiqueta}»`);
+      // (P1, 17/12, rp5) la pareja del catálogo necesita una palabra fuerte: TEST o PRUEBA solas no bastan
+      if (j > 0 && fam.amplias.length && !tieneDeFamilia(n, fam, true))
+        return no(6, "nombre", `la pareja «${n}» no tiene ninguna palabra fuerte de «${fam.etiqueta}» (${fam.amplias.join(" o ")} solas no bastan)`);
     }
     // 7 · pasa: los avisos de nombre parecido (como mucho 3, en el orden de los renglones)
     const kN = nucleo(nombres[0]);
     const suyas = fam.pieza ? fam.palabras : fam.palabras.filter(w => fam.amplias.indexOf(w) < 0 && tienePalabra(nombres[0], w));
     const vistos = {};
+    const nParecidos = () => avisos.filter(a => a.tipo === "parecido").length;
     for (const x of ix.items) {
-      if (avisos.filter(a => a.tipo === "parecido").length >= 3) break;
+      if (nParecidos() >= 3) break;
       if (x.n === kN || vistos[x.n]) continue;
       if (suyas.some(w => tienePalabra(x.i.item, w))) {
         vistos[x.n] = true;
         avisos.push({ tipo: "parecido", item: x.i.item, fila: x.i.id != null ? x.i.id : null });
       }
     }
-    return { ok: true, avisos };
+    // (P1, 17/12, rp1) una prueba especial con pruebas o cierre ya en el estimado: «¿Ya va en …?» (solo aviso)
+    if (p.familia === "prueba_especial") {
+      for (const x of ix.items) {
+        if (nParecidos() >= 3) break;
+        if (x.n === kN || vistos[x.n]) continue;
+        if (PRUEBAS_YA.some(w => tienePalabra(x.i.item, w))) {
+          vistos[x.n] = true;
+          avisos.push({ tipo: "parecido", ya: true, item: x.i.item, fila: x.i.id != null ? x.i.id : null });
+        }
+      }
+    }
+    // (P1, 17/12, rp4) lo ya pagado fuera de los renglones y lo que el estimado no incluye (frenan el «si» del chat)
+    return { ok: true, avisos: avisos.concat(avisosPagado(nombres, fam, p.familia, ix)) };
   }
 
   /* ---------- §6 · La pareja en el catálogo (P1, 17/12) ---------- */
@@ -479,13 +617,15 @@
   function parejaDe(prop, ctx, ix, elegida) {
     const avisos = [];
     const porNorm = nombre => ix.catIdx.get(normTxt(nombre)) || null;
+    // (P1, 17/12) una pareja puesta a mano (por Claude o por Edgar) de otra medida: aviso «medida»
+    const conMedida = c => { if (medidaDistinta(prop.nombre, c.item)) avisos.push({ tipo: "medida", nombre: prop.nombre, pareja: c.item }); return c; };
     if (elegida) {
       const c = porNorm(elegida);
-      if (c) return { pareja: c, via: "elegida", avisos, ambiguas: [] };
+      if (c) return { pareja: conMedida(c), via: "elegida", avisos, ambiguas: [] };
     }
     if (prop.catalogo) {                                                                 // 1 · la que dio Claude
       const c = porNorm(prop.catalogo);
-      if (c) return { pareja: c, via: "catalogo", avisos, ambiguas: [] };
+      if (c) return { pareja: conMedida(c), via: "catalogo", avisos, ambiguas: [] };
       avisos.push({ tipo: "catalogo_no_esta", nombre: prop.catalogo });
     }
     const c2 = porNorm(prop.nombre);                                                     // 2 · el nombre, igual
@@ -524,15 +664,19 @@
     const out = [];
     for (const x of cand) {
       if (out.length >= 3) break;
-      // la pareja tiene que tener una palabra de la familia (paso 6): sin ella no pasaría, y así no se corre la puerta entera
-      if (!tieneDeFamilia(x.c.item, fam)) continue;
+      // la pareja tiene que tener una palabra FUERTE de la familia (paso 6; TEST o PRUEBA solas no bastan):
+      // sin ella no pasaría, y así no se corre la puerta entera
+      if (!tieneDeFamilia(x.c.item, fam, true)) continue;
+      // (P1, 17/12) ni una de otra medida: 5" CORE DRILLING no se ofrece como 2" CORE DRILLING
+      if (medidaDistinta(prop.nombre, x.c.item)) continue;
       if (guardia(Object.assign({}, prop, { catalogo: x.c.item }), ctx).ok) out.push(x.c.item);
     }
     return out;
   }
   /* prepara(bloque, ctx, elegidas) → una fila por propuesta, en su orden:
-     {id, prop, ok, paso, dueno, porque, pareja, via, sugerencias, avisos, horas, precio, marcada, orden}.
-     El precio sale SOLO del catálogo (o 0 sin pareja). Las horas del catálogo mandan, aunque sean 0. */
+     {id, prop, ok, paso, dueno, porque, pareja, via, sugerencias, avisos, horas, precio, marcada, frenada, orden}.
+     El precio sale SOLO del catálogo (o 0 sin pareja). Las horas del catálogo mandan, aunque sean 0.
+     marcada = chat «si» y sin aviso de «allowance» ni «excluido»; frenada = el chat dijo «si» pero un aviso la frenó. */
   function prepara(bloque, ctx, elegidas) {
     ctx = ctx || {};
     const ix = indiceDe(ctx);
@@ -540,7 +684,7 @@
     return props.map((prop, i) => {
       const fila = { id: prop.id, prop, ok: false, paso: null, dueno: null, porque: "", pareja: null, via: null,
                      sugerencias: [], avisos: [], horas: Number(prop.horas) || 0, precio: 0, marcada: prop.chat === "si",
-                     orden: 900 + i };
+                     frenada: false, orden: 900 + i };
       if (!esFamilia(prop.familia)) {
         const g = guardia(prop, ctx);
         return Object.assign(fila, { paso: g.paso, dueno: g.dueno, porque: g.porque });
@@ -552,6 +696,8 @@
       if (!g.ok) return Object.assign(fila, { paso: g.paso, dueno: g.dueno, porque: g.porque });
       fila.ok = true;
       fila.avisos = fila.avisos.concat(g.avisos);
+      // (P1, 17/12, rp4) con un aviso de «ya pagado» o «no incluye», llega SIN marcar aunque el chat diga «si»
+      if (fila.marcada && frena(fila.avisos)) { fila.marcada = false; fila.frenada = true; }
       if (pj.pareja) {
         const hc = Number(pj.pareja.horas_unidad) || 0;
         fila.horas = hc;
@@ -584,6 +730,16 @@
   }
   // Hora UTC con la forma de «el»: 2026-12-18T15:04Z
   const horaUTC = d => (d || new Date()).toISOString().slice(0, 16) + "Z";
+  // (P1, 17/12) Para ENSEÑAR una hora guardada («el», «guardado», siempre en UTC): la hora local del aparato,
+  // «17/12/2026 10:43» (Edgar está en UTC−5). Lo guardado sigue en UTC. Una hora que no se entiende sale tal cual.
+  function horaLocal(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?Z$/.exec(String(iso || "").trim());
+    if (!m) return String(iso || "");
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)));
+    if (isNaN(d.getTime())) return String(iso);
+    const dos = n => (n < 10 ? "0" : "") + n;
+    return `${dos(d.getDate())}/${dos(d.getMonth() + 1)}/${d.getFullYear()} ${dos(d.getHours())}:${dos(d.getMinutes())}`;
+  }
   const fechaDe = d => (d || new Date()).toISOString().slice(0, 10);
   // Lo que se guarda en cero_notas["R:conteo"] (§7.1): el bloque leído + guardado, rechazadas y decisiones.
   // Lo que Edgar dijo «no» en el chat entra ya como decisión (de: "chat").
@@ -628,7 +784,11 @@
   function textoAviso(a) {
     if (!a) return "";
     if (a.tipo === "alias") return `El catálogo tiene un alias viejo de Bluebeam («${a.alias}»). Edgar dijo que esto lo propone Claude (preguntas §9.4).`;
-    if (a.tipo === "parecido") return `¿Es lo mismo que «${a.item}»${a.fila != null ? ` (renglón ${a.fila})` : ""}?`;
+    if (a.tipo === "parecido") return a.ya ? `¿Ya va en «${a.item}»${a.fila != null ? ` (renglón ${a.fila})` : ""}?`
+                                         : `¿Es lo mismo que «${a.item}»${a.fila != null ? ` (renglón ${a.fila})` : ""}?`;
+    if (a.tipo === "allowance") return `¿Ya va en «${a.de === "gasto" ? "Otros gastos: " : ""}${a.desc}»?`;
+    if (a.tipo === "excluido") return `El estimado dice que no incluye «${a.texto}»`;
+    if (a.tipo === "medida") return `La pareja del catálogo «${a.pareja}» es de otra medida que «${a.nombre}»: mira que sea la misma pieza.`;
     if (a.tipo === "catalogo_no_esta") return `Claude dio «${a.nombre}» como pareja del catálogo y no está: se busca por el nombre.`;
     if (a.tipo === "horas_catalogo") return `El catálogo manda: ${a.catalogo} h (Claude decía ${a.claude} h).`;
     if (a.tipo === "precio") return `El bloque traía precio («${a.campo}»): no se usa. Claude nunca pone precio.`;
@@ -638,10 +798,11 @@
   }
 
   const API = { VERSION, ORIGEN_REVISION, FAMILIAS_IA, RED_PALABRAS, RED_EXACTAS, HORAS_PALABRAS, OTROS_PALABRAS, LUCES_PALABRAS,
-                DUENOS, TIPOS_DUDA, normTxt, clave, nucleo, tienePalabra, tieneExacta,
+                FUERTES, PALABRAS_VACIAS, PRUEBAS_YA, AVISOS_FRENAN,
+                DUENOS, TIPOS_DUDA, normTxt, clave, nucleo, tienePalabra, tieneExacta, medidasDe, medidaDistinta, sinDinero,
                 lee, baseDe, comparaBase, guardia, prepara, estCongelado,
                 // lo que la tarjeta usa para no repetir lógica
-                alPegar, guardable, estado, renglon, revValida, textoAviso, horaUTC, fechaDe, MENSAJES };
+                alPegar, guardable, estado, renglon, revValida, textoAviso, horaUTC, horaLocal, fechaDe, frena, MENSAJES };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   raiz.RevisionConteo = API;
 })(typeof globalThis !== "undefined" ? globalThis : this);
