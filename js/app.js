@@ -10035,6 +10035,14 @@ function esFalloDeRed(err) {
     if (!/CONDUIT/.test(s)) return null;
     return /LIQUID|LFMC|SEALTITE/.test(s) ? "LFMC" : /FLEX/.test(s) ? "FMC" : null;
   };
+  /* (P1, 17/12) EL CINTURÓN de la revisión del conteo (docs/DUENOS-CONTEO.md §6). Los renglones que
+     Edgar acepta en la tarjeta «Revisión del conteo (Claude)» llevan su propio origen y NO alimentan
+     las reglas: ni los consumibles automáticos ni las horas del proyecto los ven. Así una propuesta
+     que se coló con nombre de regla («1" EMT COUPLING») sale, como mucho, como un doble cobro que se
+     ve, nunca como un automático que cambia sin avisar. Es UN solo filtro, y lo aplican las dos
+     funciones al entrar (autosConsumibles y horasPropuestas), las llame quien las llame. */
+  const ORIGEN_REVISION = "revision-conteo";
+  const paraReglas = base => (base || []).filter(it => !(it && it.origen === ORIGEN_REVISION));
 
   /* El soporte del trabajo: se elige UNA vez por estimado y decide qué
      fijación entra. Lo que Edgar enumeró: one-hole a pared o losa, power
@@ -10229,6 +10237,7 @@ function esFalloDeRed(err) {
   /* El motor. Devuelve {autos, avisos}: los renglones automáticos y las reglas
      que no pudieron correr porque su ítem no está en el catálogo. */
   function autosConsumibles(base, est, cfg) {
+    base = paraReglas(base);   // (P1, 17/12) el cinturón: lo de la revisión no entra a las reglas
     const n = v => Number(v) || 0;
     const soporte = est.soporte || "pared";
     const pctRack = Math.max(0, Math.min(1, n(est.pct_rack)));
@@ -10875,6 +10884,7 @@ function esFalloDeRed(err) {
   /* La propuesta. PURA: no escribe nada. Devuelve una fila por regla con su
      cantidad, de dónde sale, y si ya está en el estimado (y con cuánto). */
   function horasPropuestas(base, est, cfg) {
+    base = paraReglas(base);   // (P1, 17/12) el cinturón: lo de la revisión no cuenta para las horas del proyecto
     const cuentas = cuentasDelEstimado(base);
     const modo = (est || {}).modo || "remodelacion";
     const yaHay = {};
@@ -11452,7 +11462,9 @@ function esFalloDeRed(err) {
       if (!g) { g = { i: Object.assign({}, i, { cantidad: 0 }), pos, partes: {}, orden: [], conId: [], filas: 0 }; idxMat.set(kG, g); gruposMat.push(g); }
       g.i.cantidad = (Number(g.i.cantidad) || 0) + (Number(i.cantidad) || 0);
       g.filas++;
-      const de = i.deEnsamble ? "de " + i.deEnsamble : (i.origen === "cotizacion" ? "de cotización" : "contadas aparte" + (i.codigo ? " (" + i.codigo + ")" : ""));
+      // (P1, 17/12) lo que Edgar aceptó en la tarjeta de la revisión del conteo dice de dónde sale
+      const de = i.deEnsamble ? "de " + i.deEnsamble : (i.origen === "cotizacion" ? "de cotización"
+        : i.origen === ORIGEN_REVISION ? "de la revisión" : "contadas aparte" + (i.codigo ? " (" + i.codigo + ")" : ""));
       if (!(de in g.partes)) { g.partes[de] = 0; g.orden.push(de); }
       g.partes[de] += Number(i.cantidad) || 0;
       if (i.id) g.conId.push(i);
@@ -14167,6 +14179,387 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     avisar(`✓ ${puestas} renglón(es) de horas añadido(s)${cambiadas ? ` y ${cambiadas} actualizado(s)` : ""}`);
   }
 
+  /* ══════════ P1 · REVISIÓN DEL CONTEO (Claude) — la tarjeta (P1, 17/12) ══════════
+     Claude revisa el conteo que mandó Planos (en Claude Code, solo con SELECT) y le da a Edgar
+     un bloque MXP-REVISION v1. Edgar lo pega aquí. Esta tarjeta es la ÚNICA puerta que escribe
+     renglones de la revisión: lee el bloque (js/revision.js, puro), comprueba que es el mismo
+     estimado y el mismo conteo (la base), pasa cada propuesta por la puerta de dueños y Edgar
+     decide cada una con un toque. Las dudas solo se leen: se contestan en el chat.
+     El contrato es docs/DUENOS-CONTEO.md (max-power-app). Lo que se guarda vive en
+     estimados.cero_notas["R:conteo"]: OJO, cero_notas se escribe SIEMPRE con Object.assign sobre
+     el estimado vivo (ahí viven las claves «S:…» de las secciones cotizadas). Si alguien cambia esa
+     escritura por un reemplazo entero, se borra la revisión: lo vigila pruebas/p1-revision-conteo.js. */
+  const RV = () => (typeof window !== "undefined" && window.RevisionConteo) || null;
+  // Lo que se pegó, lo revisado y lo que Edgar va marcando: sobrevive a los repintados (recargarEstimador)
+  let revPegado = { estId: null, texto: "" };
+  let revPrevia = null;            // {estId, texto, res} después de «Revisar lo pegado»
+  let revOcupado = false;          // un toque a la vez: «Añadir» dos veces no duplica
+  const revMarcas = {}, revCants = {}, revElegidas = {};   // "estId:rN" → marcada / cantidad / pareja elegida
+  const revAbierta = {};           // estId → la caja de pegar está abierta
+  const revClave = (estId, id) => estId + ":" + id;
+  const revOlvida = estId => {
+    [revMarcas, revCants, revElegidas].forEach(m => Object.keys(m).forEach(k => { if (k.split(":")[0] === String(estId)) delete m[k]; }));
+    delete revAbierta[estId];
+  };
+  const elegidasDe = estId => {
+    const o = {};
+    Object.keys(revElegidas).forEach(k => { const [e, id] = k.split(":"); if (e === String(estId) && revElegidas[k]) o[id] = revElegidas[k]; });
+    return o;
+  };
+  // El ctx de la puerta (DUENOS-CONTEO.md §4.1), siempre con lo vivo: todas las reglas (también las que están en 0)
+  function ctxRevision(est, items) {
+    const cfg = (estData && estData.config) || {};
+    return { reglas: consReglas(cfg), horasReglas: horasReglas(cfg), GEN_DE_HORAS, ES_TUBERIA, ES_LINEAL_CABLE, matFlex,
+             catalogo: (estData && estData.catalogo) || [], alias: (estData && estData.alias) || [],
+             items: items || itemsDelEstimado(est) };
+  }
+  // La base de AHORA (§8.3): los renglones y TODAS las recetas de este estimado (también las que están en 0)
+  const baseRevision = est => RV().baseDe((estData.items || []).filter(i => i.estimado_id === est.id),
+                                          (estData.estEnsambles || []).filter(e => e.estimado_id === est.id));
+  const revGuardada = est => { const n = est && est.cero_notas; return n && typeof n === "object" ? n["R:conteo"] : undefined; };
+  const revVivo = est => (estData.estimados || []).find(x => x.id === est.id) || est;
+  // Solo para esta tarjeta: congelado = estado ≠ borrador O bid_final con valor (el lado seguro)
+  const revSoloLectura = (est, soloLectura) => !!soloLectura || RV().estCongelado(est);
+  // La cifra de arriba y la línea de «Por decidir antes de ofertar». Nunca lanza: si algo falla, no sale.
+  function revResumen(est, c) {
+    try {
+      const R = RV(), rv = revGuardada(est);
+      if (!R || rv === undefined || rv === null || est.modo === "rapido" || !R.revValida(rv)) return null;
+      return R.estado(rv, est.id, ctxRevision(est, c && c.items), baseRevision(est), elegidasDe(est.id));
+    } catch { return null; }
+  }
+  const revDueno = d => { const R = RV(); return (R && R.DUENOS[d]) || d || ""; };
+  const REV_TIPO_DUDA = { conteo: "Conteo (Planos)", regla: "Regla", entrada: "Entrada", horas: "Horas del proyecto", gastos: "Otros gastos", alcance: "Alcance" };
+  // Lo pegado, revisado: el error en claro, o el resumen con el botón de guardar
+  function revPreviaHTML(est, res) {
+    const R = RV();
+    if (!res) return "";
+    if (!res.ok) return `<div class="lev-nota" id="rev-previa-error" style="margin:.4rem 0">${ico("alerta")} ${esc(res.mensaje)}</div>`;
+    const n = res.filas.length, pasan = res.filas.filter(f => f.ok).length;
+    return `
+      <div class="aviso-texto" id="rev-previa-ok" style="margin:.4rem 0">
+        <strong>Bloque del #${esc(res.bloque.estimado)}</strong>: mismo estimado y mismo conteo ✓ ·
+        ${n} ${n === 1 ? "propuesta" : "propuestas"}: ${pasan} ${pasan === 1 ? "pasa" : "pasan"} la puerta${n - pasan ? `, ${n - pasan} ${n - pasan === 1 ? "sale" : "salen"} como duda` : ""} ·
+        ${res.bloque.dudas.length} ${res.bloque.dudas.length === 1 ? "duda" : "dudas"} de Claude
+        ${res.avisos.map(a => "<br>" + ico("alerta") + " " + esc(R.textoAviso(a))).join("")}
+        <br>${res.filas.map(f => `· ${esc(f.prop.nombre)} — ${f.ok
+          ? "pasa" + f.avisos.map(a => " · " + ico("alerta") + " " + esc(R.textoAviso(a))).join("")
+          : `duda (${esc(revDueno(f.dueno))}): ${esc(f.porque)}`}`).join("<br>")}
+      </div>
+      <button type="button" class="accion" id="btn-rev-guardar">Guardar en este estimado</button>`;
+  }
+  function revPegarHTML(est, hay) {
+    const texto = revPegado.estId === est.id ? revPegado.texto : "";
+    const previa = revPrevia && revPrevia.estId === est.id ? revPreviaHTML(est, revPrevia.res) : "";
+    // Sin revisión y sin nada pegado, la tarjeta es chica (sale en todos los borradores y no debe estorbar):
+    // «Pegar» trae el bloque del portapapeles y abre la caja; «Escribirlo a mano» abre la caja vacía.
+    if (!hay && !texto && !previa && !revAbierta[est.id]) return `
+        <div class="alc-botones" style="margin:.3rem 0">
+          <button type="button" class="accion secundaria" id="btn-rev-pegar">Pegar</button>
+          <button type="button" class="accion secundaria" id="btn-rev-caja">Escribirlo a mano</button>
+        </div>`;
+    const cuerpo = `${hay ? "" : `
+        <p class="modal-nota">Claude lee el conteo que mandó Planos, lo compara con las hojas y te propone solo lo que ninguna regla sabe:
+          sleeves, firestop, core drill, soportes especiales y pruebas especiales, con su razón, la hoja y las horas por unidad. Nunca precio.
+          Lo que es de Planos, de una regla, de las horas del proyecto o de Otros gastos sale como duda, con su dueño.
+          Pide en Claude Code «revisa el conteo de esta obra» y pega aquí el bloque que te dé.</p>`}
+        <div class="alc-botones" style="margin:.3rem 0">
+          <button type="button" class="accion secundaria" id="btn-rev-pegar">Pegar</button>
+          <button type="button" class="accion secundaria" id="btn-rev-revisar">Revisar lo pegado</button>
+        </div>
+        <textarea id="rev-texto" rows="4" placeholder="Pega aquí el bloque MXP-REVISION v1 que te dio Claude…"
+          style="width:100%;font:inherit;font-size:.8rem;padding:.55rem .7rem;border:1px solid var(--mp-line);border-radius:10px">${esc(texto)}</textarea>
+        <div id="rev-previa">${previa}</div>`;
+    return hay ? `<details id="rev-otra"${texto || previa ? " open" : ""}><summary class="mat-filtro-label" style="cursor:pointer">Pegar otra revisión</summary>${cuerpo}</details>` : cuerpo;
+  }
+  function cardRevisionHTML(est, c, soloLectura) {
+    const R = RV();
+    if (!R || est.modo === "rapido") return "";   // en modo rápido no hay conteo que revisar
+    const r2 = v => Math.round(v * 100) / 100;
+    const solo = revSoloLectura(est, soloLectura);
+    const rv = revGuardada(est);
+    const hay = rv !== undefined && rv !== null;
+    if (!hay && solo) return "";
+    // un R:conteo que no se entiende hace caer SOLO esta tarjeta (tarjetaSegura): el resto del estimado sigue bien
+    if (hay && !R.revValida(rv)) throw new Error("La revisión guardada no se entiende: quítala");
+    if (!hay) return `
+      <div class="cal-panel-card" id="rev-card">
+        <div class="cal-form-titulo">Revisión del conteo (Claude)</div>
+        ${revPegarHTML(est, false)}
+      </div>`;
+    const ctx = ctxRevision(est, c.items);
+    const eleg = elegidasDe(est.id);
+    const s = R.estado(rv, est.id, ctx, baseRevision(est), eleg);
+    // con una pareja elegida, las sugerencias se siguen enseñando (las de sin elegir)
+    const sugOrig = {};
+    if (Object.keys(eleg).length) R.prepara(rv, ctx).forEach(f => { sugOrig[f.id] = f.sugerencias; });
+    const puede = !solo && !s.vieja;
+    const famEtq = f => (R.FAMILIAS_IA[f.prop.familia] || {}).etiqueta || f.prop.familia;
+    const avisosHTML = f => f.avisos.length ? `<span class="alcance-estado">${f.avisos.map(a => ico("alerta") + " " + esc(R.textoAviso(a))).join("<br>")}</span>` : "";
+    const uni = f => f.pareja ? (f.pareja.unidad || f.prop.unidad) : f.prop.unidad;
+    const dinero = f => f.pareja
+      ? `${fmt(f.precio)} y ${r2(f.horas)} h por ${esc(uni(f))}, del catálogo («${esc(f.pareja.item)}»)`
+      : `sin catálogo → $0, por cotizar · ${r2(f.horas)} h por ${esc(uni(f))}, supuesto de Claude`;
+    const marcada = f => { const k = revClave(est.id, f.id); return k in revMarcas ? !!revMarcas[k] : f.marcada; };
+    const cant = f => { const k = revClave(est.id, f.id); return k in revCants ? revCants[k] : f.prop.cantidad; };
+    const pend = s.filas.filter(f => f.estado === "pendiente");
+    const filasPend = pend.map(f => {
+      const sug = f.via === "elegida" ? (sugOrig[f.id] || []) : f.sugerencias;
+      const elegida = f.via === "elegida" ? f.pareja.item : "";
+      const selPareja = !sug.length && !elegida ? "" : `
+          <label class="mat-filtro-label" style="margin-top:.2rem">Pareja del catálogo
+            <select class="chip-select rev-pareja" data-id="${esc(f.id)}"${puede ? "" : " disabled"}>
+              <option value="">sin catálogo → $0</option>
+              ${sug.map(n => `<option value="${esc(n)}"${n === elegida ? " selected" : ""}>${esc(n)}</option>`).join("")}
+            </select></label>`;
+      return `
+      <div class="mat-item rev-fila" data-id="${esc(f.id)}">
+        ${puede ? `<input type="checkbox" class="rev-chk" data-id="${esc(f.id)}" data-h="${esc(f.horas)}"${marcada(f) ? " checked" : ""} aria-label="Añadir «${esc(f.prop.nombre)}»">` : ""}
+        ${f.marcada ? `<span class="recibo-chip conciliado">dijiste sí en el chat</span>` : ""}
+        <span class="recibo-chip leido">${esc(famEtq(f))}</span>
+        <span class="alcance-info">
+          <span class="alcance-titulo">${esc(f.prop.nombre)}</span>
+          <span class="alcance-estado">${esc(f.prop.razon)} · ${esc(f.prop.donde)}${f.prop.nota_anterior ? " · " + esc(f.prop.nota_anterior) : ""}</span>
+          <span class="alcance-estado">${dinero(f)}</span>
+          ${selPareja}
+          ${avisosHTML(f)}
+        </span>
+        ${puede ? `<input type="number" class="rev-cant" data-id="${esc(f.id)}" min="0.01" step="any" inputmode="decimal" value="${esc(cant(f))}"
+          style="width:4.5rem;font:inherit;padding:.25rem .4rem;border:1px solid var(--mp-line);border-radius:8px;text-align:right" aria-label="Cantidad">
+        <span style="min-width:2rem;color:var(--mp-ink-2)">${esc(uni(f))}</span>
+        <button type="button" class="accion secundaria rev-nova" data-id="${esc(f.id)}">No va</button>`
+        : `<span class="mat-precio">${esc(r2(f.prop.cantidad))} ${esc(uni(f))}</span>`}
+      </div>`;
+    }).join("");
+    const totalH = pend.reduce((t, f) => t + (marcada(f) ? (Number(cant(f)) || 0) * f.horas : 0), 0);
+    const linea = (f, chip, clase, txt) => `
+      <div class="mat-item rev-${f.estado}" data-id="${esc(f.id)}">
+        <span class="recibo-chip ${clase}">${chip}</span>
+        <span class="alcance-info"><span class="alcance-titulo">${esc(f.prop.nombre)}</span>
+          <span class="alcance-estado">${txt}</span></span>
+      </div>`;
+    const filasDuda = s.filas.filter(f => f.estado === "duda").map(f => linea(f, "Duda · " + esc(revDueno(f.dueno)), "por_leer",
+      esc(f.porque) + (f.dueno === "planos" ? " — si hay que cambiarlo, es en Planos: arréglalo allá y vuelve a mandar." : " — contéstalo en el chat con Claude."))).join("");
+    const filasHechas = s.filas.filter(f => f.estado === "anadida" || f.estado === "quitada" || f.estado === "no").map(f => {
+      const d = f.decision || {};
+      if (f.estado === "anadida") return linea(f, "Añadida", "conciliado", `${esc(r2(Number(d.cant) || 0))} × ${esc(d.item || f.prop.nombre)}${d.fila != null ? ` · renglón ${esc(d.fila)}` : ""}${d.f ? ` · ${esc(d.f)}` : ""}`);
+      if (f.estado === "quitada") return linea(f, "Quitada después", "sin_foto", `se añadió (renglón ${esc(d.fila)}) y luego se quitó del estimado: no se vuelve a ofrecer`);
+      return linea(f, "No va", "leido", d.de === "chat" ? "lo dijiste en el chat" : `lo decidiste aquí${d.f ? " el " + esc(d.f) : ""}`);
+    }).join("");
+    const dudasClaude = (rv.dudas || []).map(d => `
+      <div class="mat-item rev-pregunta" data-id="${esc(d.id)}">
+        <span class="recibo-chip por_leer">${esc(REV_TIPO_DUDA[d.tipo] || d.tipo)}</span>
+        <span class="alcance-info"><span class="alcance-titulo">${esc(d.texto)}</span>
+          ${d.donde ? `<span class="alcance-estado">${esc(d.donde)}</span>` : ""}</span>
+      </div>`).join("");
+    const hojas = Array.isArray(rv.hojas) ? rv.hojas : [];
+    return `
+      <div class="cal-panel-card" id="rev-card" data-el="${esc(rv.el)}" data-guardado="${esc(rv.guardado || "")}">
+        <div class="cal-form-titulo">Revisión del conteo (Claude)${s.vieja ? ` <span class="recibo-chip sin_foto">Vieja</span>`
+          : s.porDecidir ? ` <span class="recibo-chip por_leer">${s.porDecidir} por decidir</span>` : ""}</div>
+        <p class="modal-nota">Leída el ${esc(String(rv.el).replace("T", " ").replace("Z", " UTC"))} · ${hojas.length} ${hojas.length === 1 ? "hoja" : "hojas"}${hojas.length ? ` (${esc(hojas.slice(0, 8).join(", "))}${hojas.length > 8 ? "…" : ""})` : ""}${rv.nota ? `<br>${esc(rv.nota)}` : ""}</p>
+        ${s.vieja ? `<div class="lev-nota" id="rev-vieja" style="margin:.2rem 0 .5rem">${ico("alerta")} <strong>Vieja: ${esc(s.porque_vieja)}.</strong> Ya no deja añadir; lo ya añadido se queda como renglón normal. Pídele a Claude que la vuelva a hacer y pega el bloque nuevo.</div>` : ""}
+        ${solo ? `<p class="modal-nota" id="rev-solo">${ico("alerta")} Estimado congelado: la revisión solo se lee.</p>` : ""}
+        ${filasPend ? `<div id="rev-lista">${filasPend}</div>` : ""}
+        ${puede && pend.length ? `
+        <button type="button" class="accion" id="btn-rev-anadir" style="margin-top:.45rem">Añadir lo marcado (<span id="rev-horas">${esc(r2(totalH))}</span> h)</button>
+        <p class="modal-nota">Se añaden como renglones normales («de la revisión»): el precio y las horas salen del catálogo; sin pareja, en $0 por cotizar con las horas de Claude.
+          No mueven los consumibles automáticos ni las horas del proyecto.</p>` : ""}
+        ${filasDuda ? `<div class="mat-filtro-label" style="margin-top:.6rem">Tienen otro dueño</div>${filasDuda}` : ""}
+        ${filasHechas ? `<div class="mat-filtro-label" style="margin-top:.6rem">Ya decidido</div>${filasHechas}` : ""}
+        ${dudasClaude ? `<div class="mat-filtro-label" style="margin-top:.6rem">Claude pregunta (contéstalo en el chat)</div>${dudasClaude}` : ""}
+        ${solo ? "" : revPegarHTML(est, true)}
+        ${solo ? "" : `<button type="button" class="accion secundaria" id="btn-rev-quitar" style="margin-top:.45rem">Quitar la revisión</button>`}
+      </div>`;
+  }
+  // Un R:conteo que no se entiende: la tarjeta cae (tarjetaSegura) y aquí queda el botón para quitarlo
+  function revRotaHTML(est, soloLectura) {
+    try {
+      const R = RV(), rv = revGuardada(est);
+      if (!R || est.modo === "rapido" || rv === undefined || rv === null || R.revValida(rv) || revSoloLectura(est, soloLectura)) return "";
+      return `<div class="cal-panel-card"><button type="button" class="accion secundaria" id="btn-rev-quitar">Quitar la revisión guardada</button></div>`;
+    } catch { return ""; }
+  }
+  // Escribe cero_notas SIEMPRE sobre el estimado vivo y con Object.assign: las claves «S:…» no se tocan
+  async function revEscribe(est, cambia) {
+    const vivo = revVivo(est);
+    const notas = Object.assign({}, (vivo.cero_notas && typeof vivo.cero_notas === "object") ? vivo.cero_notas : {});
+    cambia(notas);
+    await DB.cambiarEstimado(est.id, { cero_notas: notas });
+    vivo.cero_notas = notas;   // la copia viva, para el toque siguiente (antes de recargar)
+  }
+  // ¿La revisión de la tarjeta sigue siendo la guardada? (otra pestaña, otro pegado…)
+  function revLaMisma(est) {
+    const R = RV(), card = $("rev-card"), rv = revGuardada(revVivo(est));
+    return !!(R && card && R.revValida(rv) && rv.el === card.dataset.el && (rv.guardado || "") === (card.dataset.guardado || "")) ? rv : null;
+  }
+  async function revGuardar(est) {
+    const R = RV();
+    if (!R || revOcupado) return;
+    revOcupado = true;
+    const btn = $("btn-rev-guardar"); if (btn) btn.disabled = true;
+    try {
+      const texto = revPrevia && revPrevia.estId === est.id ? revPrevia.texto : (($("rev-texto") || {}).value || "");
+      // otra vez, con todo vivo: lee, mismo estimado, misma base y la puerta
+      const res = R.alPegar(texto, est.id, baseRevision(est), ctxRevision(est));
+      revPrevia = { estId: est.id, texto, res };
+      if (!res.ok) { const p = $("rev-previa"); if (p) p.innerHTML = revPreviaHTML(est, res); avisar(res.mensaje, true); return; }
+      const ya = revGuardada(revVivo(est));
+      if (ya !== undefined && ya !== null) {
+        const dec = (ya && ya.decisiones) || {};
+        const si = Object.values(dec).filter(d => d && d.d === "si").length, nova = Object.values(dec).filter(d => d && d.d === "no").length;
+        if (!await confirmar(`Ya hay una revisión guardada (${si} ${si === 1 ? "añadida" : "añadidas"}, ${nova} que no ${nova === 1 ? "va" : "van"}). ¿La cambias por esta? Lo añadido se queda como renglón normal.`)) return;
+      }
+      const rev = R.guardable(res.bloque, res.filas, new Date());
+      await revEscribe(est, notas => { notas["R:conteo"] = rev; });
+      revPrevia = null; revPegado = { estId: null, texto: "" }; revOlvida(est.id);
+      await recargarEstimador();
+      avisar(`✓ Revisión guardada en este estimado: ${res.filas.filter(f => f.ok).length} por decidir`);
+    } catch (err) { avisar("No se pudo guardar: " + (err.message || err), true); }
+    finally { revOcupado = false; const b = $("btn-rev-guardar"); if (b) b.disabled = false; }
+  }
+  async function revAnadir(est, btn) {
+    const R = RV();
+    if (!R || revOcupado) return;
+    revOcupado = true;
+    if (btn) { btn.disabled = true; btn.textContent = "Añadiendo…"; }
+    try {
+      const marcadas = [...document.querySelectorAll("#rev-card .rev-chk")].filter(x => x.checked).map(x => x.dataset.id);
+      if (!marcadas.length) { avisar("No marcaste ninguna", true); if (btn) { btn.disabled = false; btn.textContent = "Añadir lo marcado"; } return; }
+      const cants = {};
+      document.querySelectorAll("#rev-card .rev-cant").forEach(x => { cants[x.dataset.id] = Number(String(x.value).replace(/[,\s]/g, "")); });
+      const rv0 = revLaMisma(est);
+      if (!rv0) { avisar("La revisión cambió mientras tanto: vuelve a abrir el estimado", true); await recargarEstimador(); return; }
+      // justo antes de escribir: la base y el estimado, otra vez, con todo vivo
+      if (rv0.estimado !== est.id || !R.comparaBase(rv0.base, baseRevision(est))) {
+        avisar("La revisión está vieja: el conteo cambió desde que Claude lo leyó. No se añadió nada.", true);
+        await recargarEstimador(); return;
+      }
+      const hoy = R.fechaDe(new Date());
+      let puestas = 0; const saltadas = [];
+      for (const id of marcadas) {
+        const rv = revGuardada(revVivo(est));
+        if (!R.revValida(rv) || rv.el !== rv0.el) { saltadas.push("la revisión cambió mientras tanto"); break; }
+        const d = (rv.decisiones || {})[id];
+        if (d && (d.d === "si" || d.d === "no")) continue;   // doble toque: ya tiene su decisión (y su renglón), no se crea otro
+        // la puerta, otra vez, con lo vivo (también lo que se acaba de añadir)
+        const fila = R.prepara(rv, ctxRevision(est), elegidasDe(est.id)).find(f => f.id === id);
+        if (!fila) continue;
+        if (!fila.ok) { saltadas.push(`${fila.prop.nombre}: ${fila.porque}`); continue; }
+        const q = cants[id];
+        if (!Number.isFinite(q) || !(q > 0)) { saltadas.push(`${fila.prop.nombre}: la cantidad tiene que ser mayor que 0`); continue; }
+        const cuerpo = R.renglon(fila, q, est.id);
+        const r = await DB.crearItemEstimado(cuerpo);
+        const nuevo = Array.isArray(r) ? r[0] : r;
+        const filaId = nuevo && nuevo.id != null ? nuevo.id : null;
+        if (nuevo && nuevo.id != null && Array.isArray(estData.items)) estData.items.push(Object.assign({}, cuerpo, nuevo));
+        await revEscribe(est, notas => {
+          const x = notas["R:conteo"];
+          notas["R:conteo"] = Object.assign({}, x, { decisiones: Object.assign({}, x.decisiones || {},
+            { [id]: { d: "si", fila: filaId, item: cuerpo.item, cant: q, f: hoy, de: "tarjeta" } }) });
+        });
+        puestas++;
+      }
+      revOlvida(est.id);
+      await recargarEstimador();
+      if (saltadas.length) avisar(`✓ ${puestas} añadida(s). No se añadió: ${saltadas.join(" · ")}`, true);
+      else avisar(`✓ ${puestas} ${puestas === 1 ? "renglón añadido" : "renglones añadidos"} desde la revisión`);
+    } catch (err) { avisar("No se pudo añadir: " + (err.message || err), true); await recargarEstimador().catch(() => {}); }
+    finally { revOcupado = false; }
+  }
+  async function revNoVa(est, id) {
+    const R = RV();
+    if (!R || revOcupado) return;
+    revOcupado = true;
+    try {
+      const rv = revLaMisma(est);
+      if (!rv) { avisar("La revisión cambió mientras tanto: vuelve a abrir el estimado", true); await recargarEstimador(); return; }
+      const d = (rv.decisiones || {})[id];
+      if (d && (d.d === "si" || d.d === "no")) { await recargarEstimador(); return; }
+      await revEscribe(est, notas => {
+        const x = notas["R:conteo"];
+        notas["R:conteo"] = Object.assign({}, x, { decisiones: Object.assign({}, x.decisiones || {}, { [id]: { d: "no", f: R.fechaDe(new Date()), de: "tarjeta" } }) });
+      });
+      await recargarEstimador();
+      avisar("Anotado: no va ✓");
+    } catch (err) { avisar("No se pudo guardar: " + (err.message || err), true); }
+    finally { revOcupado = false; }
+  }
+  async function revQuitar(est) {
+    if (revOcupado) return;
+    if (!await confirmar("¿Quitar la revisión del conteo de este estimado? Lo ya añadido se queda como renglón normal.")) return;
+    revOcupado = true;
+    try {
+      // una copia de cero_notas sin la clave «R:conteo»: las demás («S:…») se quedan
+      await revEscribe(est, notas => { delete notas["R:conteo"]; });
+      revPrevia = null; revOlvida(est.id);
+      await recargarEstimador();
+      avisar("Revisión quitada ✓");
+    } catch (err) { avisar("No se pudo quitar: " + (err.message || err), true); }
+    finally { revOcupado = false; }
+  }
+  function engancharRevision(est) {
+    const R = RV();
+    if (!R) return;
+    const bQuitar = $("btn-rev-quitar");
+    if (bQuitar) bQuitar.addEventListener("click", () => revQuitar(est));
+    const card = $("rev-card");
+    if (!card) return;
+    const ta = $("rev-texto");
+    if (ta) ta.addEventListener("input", () => { revPegado = { estId: est.id, texto: ta.value }; });
+    const enganchaGuardar = () => { const b = $("btn-rev-guardar"); if (b) b.addEventListener("click", () => revGuardar(est)); };
+    enganchaGuardar();
+    // la caja de pegar, abierta (si la tarjeta estaba chica, se repinta con la caja)
+    const abreCaja = () => {
+      if ($("rev-texto")) { const t = $("rev-texto"), d = t.closest("details"); if (d) d.open = true; t.focus(); return; }
+      revAbierta[est.id] = true; pintarEstimador();
+      const t2 = $("rev-texto"); if (t2) t2.focus();
+    };
+    const bCaja = $("btn-rev-caja");
+    if (bCaja) bCaja.addEventListener("click", abreCaja);
+    const bPegar = $("btn-rev-pegar");
+    if (bPegar) bPegar.addEventListener("click", async () => {
+      try {
+        const t = await navigator.clipboard.readText();
+        if (!t || !t.trim()) throw new Error("vacío");
+        revPegado = { estId: est.id, texto: t };
+        const taAhora = $("rev-texto");
+        if (taAhora) taAhora.value = t; else { revAbierta[est.id] = true; pintarEstimador(); }
+        avisar("Pegado ✓ — ahora toca «Revisar lo pegado»");
+      } catch {
+        abreCaja();
+        avisar("Este aparato no deja leer el portapapeles: mantén pulsado en la caja y elige «Pegar»", true);
+      }
+    });
+    const bRevisar = $("btn-rev-revisar");
+    if (bRevisar) bRevisar.addEventListener("click", () => {
+      const texto = ta ? ta.value : "";
+      revPegado = { estId: est.id, texto };
+      const res = R.alPegar(texto, est.id, baseRevision(est), ctxRevision(est));
+      revPrevia = { estId: est.id, texto, res };
+      const p = $("rev-previa");
+      if (p) { p.innerHTML = revPreviaHTML(est, res); enganchaGuardar(); }
+    });
+    // la cuenta de horas del botón se relee sola al marcar o cambiar una cantidad
+    const cuentaHoras = () => {
+      const out = $("rev-horas"); if (!out) return;
+      let t = 0;
+      card.querySelectorAll(".rev-chk").forEach(x => {
+        if (!x.checked) return;
+        const q = card.querySelector(`.rev-cant[data-id="${CSS.escape(x.dataset.id)}"]`);
+        t += (Number(q && q.value) || 0) * (Number(x.dataset.h) || 0);
+      });
+      out.textContent = String(Math.round(t * 100) / 100);
+    };
+    card.querySelectorAll(".rev-chk").forEach(x => x.addEventListener("change", () => { revMarcas[revClave(est.id, x.dataset.id)] = x.checked; cuentaHoras(); }));
+    card.querySelectorAll(".rev-cant").forEach(x => x.addEventListener("input", () => { revCants[revClave(est.id, x.dataset.id)] = x.value; cuentaHoras(); }));
+    // la pareja que elige Edgar de las sugerencias: se repinta con su precio y sus horas (y pasa la puerta antes de añadir)
+    card.querySelectorAll(".rev-pareja").forEach(x => x.addEventListener("change", () => { revElegidas[revClave(est.id, x.dataset.id)] = x.value; pintarEstimador(); }));
+    card.querySelectorAll(".rev-nova").forEach(x => x.addEventListener("click", () => revNoVa(est, x.dataset.id)));
+    const bAnadir = $("btn-rev-anadir");
+    if (bAnadir) bAnadir.addEventListener("click", () => revAnadir(est, bAnadir));
+  }
+
   /* ---------- (29/09) OTROS GASTOS DEL PROYECTO — la tarjeta ---------- */
   // Los renglones del TAKEOFF que en realidad son otros gastos: los del catálogo
   // «PROJECT GENERAL» y los tres que antes proponía la tarjeta de horas. Se
@@ -14645,6 +15038,15 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       } catch { zs = []; zsAuto = []; zAlerta = []; }
     }
     const zAt = n => zs[n] || CERO_NEUTRO;
+    // (P1, 17/12) La revisión del conteo (Claude): la cifra de arriba y su línea en «Por decidir antes de
+    // ofertar». Solo si hay propuestas sin decidir; sin R:conteo (o si algo falla) no sale nada.
+    // (congelado: ahí ya no se decide nada, así que tampoco avisa)
+    const revRes = esRapido || (RV() && revSoloLectura(est, soloLectura)) ? null : revResumen(est, c);
+    const revPend = revRes && revRes.porDecidir > 0 ? revRes : null;
+    const revStat = !revPend ? "" : `<div class="est-stat pendiente" id="est-stat-rev"><span class="est-stat-etq">Revisión</span><span class="est-stat-num">${revPend.vieja ? "Vieja" : revPend.porDecidir}</span><span class="est-stat-sub">${revPend.vieja ? "el conteo cambió" : "por decidir"}</span></div>`;
+    const revLinea = !revPend ? "" : `<div class="aviso-texto" id="rev-decidir">· <strong>Revisión del conteo (Claude)</strong> — ${revPend.vieja
+      ? `vieja (${esc(revPend.porque_vieja)}): ${revPend.porDecidir} ${revPend.porDecidir === 1 ? "propuesta sin decidir ya no se puede" : "propuestas sin decidir ya no se pueden"} añadir`
+      : `${revPend.porDecidir} ${revPend.porDecidir === 1 ? "propuesta" : "propuestas"} por decidir`}, en su tarjeta (debajo de los ítems)</div>`;
     // Anotar un estimado CONGELADO no mueve un centavo, y es justo cuando
     // llega la cotización del supply house. Solo se cierra al convertirlo.
     const editableCero = est.estado !== "convertido" && ceroAviso > 0 && !esRapido;
@@ -14670,7 +15072,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       if (!junta) i.id = g.conId.length ? g.conId[0].id : undefined;
       const deTxt = junta
         ? ` <span class="mat-cant">— junta ${g.filas}: ${esc(g.orden.map(d => r2(g.partes[d]) + " " + d).join(" · "))}</span>`
-        : (i.deEnsamble ? ` <span class="mat-cant">— de: ${esc(i.deEnsamble)}</span>` : "");
+        : (i.deEnsamble ? ` <span class="mat-cant">— de: ${esc(i.deEnsamble)}</span>`
+          : i.origen === ORIGEN_REVISION ? ` <span class="mat-cant">— de la revisión</span>` : "");   // (P1, 17/12)
       return { sec: seccionTakeoff(i), m: Number(i.cantidad) * Number(i.precio) || 0, h: Number(i.cantidad) * Number(i.horas) || 0, html: `
       <div class="mat-item${z.fila ? " " + z.fila : ""}">
         ${z.chip ? `<span class="recibo-chip ${z.clase}">${esc(z.chip)}</span>` : ""}
@@ -14819,7 +15222,11 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     // que "78 renglones a $0.00" no dice nada. Nunca lista 78 líneas.
     const ceroBanner = (() => {
       try {
-        if (ceroAviso < 2 || !zAlerta.length) return "";
+        if (ceroAviso < 2 || (!zAlerta.length && !revLinea)) return "";
+        // (P1, 17/12) sin renglones en $0 pero con la revisión por decidir: solo su línea
+        if (!zAlerta.length) return `<div class="cal-panel-card est-decidir">
+         <div class="cal-form-titulo">Por decidir antes de ofertar</div>${revLinea}
+       </div>`;
         const porSec = {};
         const anota = (linea, z, auto) => {
           if (!z.alerta) return;
@@ -14841,7 +15248,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
            ${secs.map(([sec, g]) => `· ${esc(sec)} — ${g.n} ${g.n === 1 ? "renglón" : "renglones"}, ${r2(g.h)} h${
              g.rojo ? ` · <strong>${g.rojo} sin precio de verdad</strong>` : ""}`).join("<br>")}<br>
            <span class="chk-avance">El labor cuenta; el material no. Dilo en el selector de cada renglón.</span>
-         </div>
+         </div>${revLinea}
        </div>`;
       } catch { return ""; }
     })();
@@ -14905,7 +15312,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
           })()}
           <div class="est-stat"><span class="est-stat-etq">Horas</span><span class="est-stat-num">${r2(c.horas)} h</span></div>
           <div class="est-stat"><span class="est-stat-etq">Materiales</span><span class="est-stat-num">${fmt(r2(c.totalMaterial))}</span></div>
-          ${zAlerta.length ? `<div class="est-stat pendiente"><span class="est-stat-etq">Por decidir</span><span class="est-stat-num">${zAlerta.length}</span></div>` : ""}
+          ${zAlerta.length ? `<div class="est-stat pendiente"><span class="est-stat-etq">Por decidir</span><span class="est-stat-num">${zAlerta.length}</span></div>` : ""}${revStat}
         </div>
         ${(() => {
           /* (21/09, verificación) SI EL NÚMERO CONGELADO SE HA MOVIDO, SE DICE.
@@ -15009,6 +15416,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         ${(c.consAvisosCorr || []).length ? `<div class="lev-nota" style="margin:.2rem 0 .5rem">${ico("alerta")} Corridas de tubo que mandó Planos:<br>${c.consAvisosCorr.map(a => "• " + esc(a)).join("<br>")}</div>` : ""}
         ${filasPorSeccion || `<p class="cal-sin-eventos">Agrega ensambles, pega el takeoff o busca en el catálogo.</p>`}
       </div>`}
+      ${/* (P1, 17/12) la revisión del conteo (Claude): justo debajo de «Ítems»; si su R:conteo no se entiende, cae solo ella */ ""}
+      ${tarjetaSegura(cardRevisionHTML, est, c, soloLectura)}${revRotaHTML(est, soloLectura)}
       ${tarjetaSegura(cardConsumiblesHTML, est, c, soloLectura)}
       ${tarjetaSegura(cardHorasHTML, est, c, soloLectura)}
       ${tarjetaSegura(cardGeneralesHTML, est, c, soloLectura)}
@@ -15200,6 +15609,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     // E27 · horas del proyecto y luminarias por cotizar
     const bHoras = $("btn-horas-aplicar");
     if (bHoras) bHoras.addEventListener("click", () => aplicaHoras(est));
+    try { engancharRevision(est); } catch { /* (P1, 17/12) la tarjeta de la revisión nunca arrastra al resto */ }
     engancharGenerales(est);
     const chkLuz = $("luz-ref-on");
     if (chkLuz) chkLuz.addEventListener("change", async () => {
@@ -20351,6 +20761,23 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       analiza(texto) { return analizarTakeoff(texto); },
       empareja(fila) { return emparejarTakeoff(fila); },
       factor(fila, item) { return factorTakeoff(fila, item); }
+    },
+    // (P1, 17/12) La revisión del conteo (Claude): la puerta con el ctx vivo del panel, la base, el cinturón
+    // y la tarjeta pintada. Puro, sin nube: los datos se ponen con e0.datos. Ver pruebas/p1-revision-conteo.js.
+    revision: {
+      origen: ORIGEN_REVISION,
+      modulo() { return !!RV(); },
+      ctx(estId) { const est = (estData.estimados || []).find(e => e.id === estId); return ctxRevision(est); },
+      base(estId) { const est = (estData.estimados || []).find(e => e.id === estId); return baseRevision(est); },
+      guardia(prop, estId) { const est = (estData.estimados || []).find(e => e.id === estId); return RV().guardia(prop, ctxRevision(est)); },
+      prepara(bloque, estId, elegidas) { const est = (estData.estimados || []).find(e => e.id === estId); return RV().prepara(bloque, ctxRevision(est), elegidas); },
+      alPegar(texto, estId) { const est = (estData.estimados || []).find(e => e.id === estId); return RV().alPegar(texto, estId, baseRevision(est), ctxRevision(est)); },
+      resumen(estId) { const est = (estData.estimados || []).find(e => e.id === estId); return revResumen(est, calcularEstimado(est)); },
+      tarjeta(estId, soloLectura) { const est = (estData.estimados || []).find(e => e.id === estId); return tarjetaSegura(cardRevisionHTML, est, calcularEstimado(est), !!soloLectura); },
+      paraReglas(base) { return paraReglas(base); },
+      // lo que se escribiría al guardar (sin escribir nada)
+      guardable(texto, estId, ahoraIso) { const r = this.alPegar(texto, estId); return r.ok ? RV().guardable(r.bloque, r.filas, ahoraIso ? new Date(ahoraIso) : new Date()) : r; },
+      olvida() { revPegado = { estId: null, texto: "" }; revPrevia = null; revOcupado = false; [revMarcas, revCants, revElegidas, revAbierta].forEach(m => Object.keys(m).forEach(k => delete m[k])); }
     },
     e12: {
       datos(d) { estData = Object.assign({ catalogo: [], config: {}, ensambleItems: [], estimados: [], alias: [] }, d || {}); },

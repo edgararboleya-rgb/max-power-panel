@@ -9,7 +9,7 @@
 const CACHE = "mxp-casco-v226";
 const CASCO = [
   "./", "./index.html", "./css/styles.css",
-  "./js/app.js", "./js/db.js", "./js/i18n.js", "./js/iconos.js", "./js/conta.js", "./css/conta.css",
+  "./js/app.js", "./js/db.js", "./js/i18n.js", "./js/iconos.js", "./js/conta.js", "./css/conta.css", "./js/revision.js",
   "./assets/config.js", "./assets/logo.js",
   "./manifest.webmanifest",
   "./assets/icon-192.png", "./assets/icon-512.png", "./assets/icon-180.png",
