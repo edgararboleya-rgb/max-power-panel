@@ -3583,6 +3583,83 @@ la Bandeja de la marca 2026121802; 8 filas «ok: …»; al pegarlo no desmarca
 nada; pegado dos veces, «ya tenía»). Trae la función nueva y la rutina de la
 madrugada con lo de arriba. El botón de la ficha es de la pantalla.
 
+### La semana del 18-dic en la pantalla (C-F40, C-F41 lote 2, C-F38)
+
+Lo de `js/conta.js` de esa semana tiene su escena en `pantalla.js`
+(`escenaS18`; `SOLO=s18 node pruebas/conta/pantalla.js` corre solo ella y la
+corrida entera la llama al final). Cada comprobación sale en rojo con el
+`conta.js` de antes y en verde con el nuevo.
+
+**C-F40: un cargo frenado no frena a los demás.** Con reglas «que lo
+siguiente entre solo» y la base lenta, la rutina prueba primero el cargo más
+viejo con regla; si la puerta del banco lo frena, se come el reloj de la
+llamada (3 s, de los que antes salen los recibos y lo cobrado) y la base
+contesta «no terminé» sin registrar nada. La pantalla dejaba la pasada ahí y
+los demás cargos con regla esperaban a la tarea de la madrugada o de la
+tarde. Ahora, cuando una llamada no terminó, no registró nada y dice que algo
+se quedó sin entrar (`no`), la siguiente va con el doble de reloj
+(`{"corrio": "pantalla", "ms": 6000}`: la rutina ya aceptaba `ms`) y cuenta
+por dos, así que el tope es el de siempre: 6 llamadas de 3 s. Si ni así
+entra nada, se deja (lo hará la tarea de la base). No cambia qué entra solo:
+solo cuándo. Lo que ve Edgar: al abrir la Bandeja, el aviso «Registrado
+solo: 2 cargos por $79.48…» en esa misma visita, y el cargo frenado sigue en
+la lista con su tarjeta. La escena finge lo que contesta la base (el frenado
+que se come la primera llamada; nada entra ni con la larga; cada larga
+registra uno y no termina: 3 llamadas, 15 s; y lo de siempre: 6 llamadas sin
+`ms` mientras cada una registre algo, y una sola si la base no dice que algo
+se quedó). En la base no cambia nada: la prueba 33 de `c17-pruebas.sql` ya
+mira ese cargo frenado con el reloj de la tarea.
+
+**C-F41 lote 2: tres detalles de la revisión del 15-dic.**
+
+1. *Movimientos lleva un número por visita* (`movSerie`, como `S.tab.serie`
+   en el Resumen y `bjEntera` en la Bandeja). Cambiar de cuenta dos veces
+   deprisa dejaba dos lecturas en camino; si la vieja llegaba la última, su
+   error tapaba la lista buena o sus movimientos salían debajo del nombre de
+   la otra cuenta. Ahora solo pinta la última visita que se pidió (lo leído o
+   su error), y solo si Edgar sigue en Movimientos. La escena cruza dos
+   visitas con la primera lectura lenta: una vez falla y otra contesta bien.
+2. *El relevo de la Bandeja nueva tiene tiempo límite* (`S.bn.relevoMs`, 8 s
+   de fábrica). Una lectura entera tirada porque salió otra después espera a
+   la más nueva; si esa se colgaba (ni contesta ni falla), quien la esperaba
+   (el Resumen, Movimientos) se quedaba en «Cargando…» sin fin. Pasado el
+   límite, si la más nueva sigue sin poner lo suyo, pone lo que contestó la
+   suya (la nueva, cuando llegue, lo pisa); si la suya había fallado, «Sin
+   señal» con «Reintentar». La escena es la N5 de `int15` con la lectura más
+   nueva colgada (el límite, bajado a 0,7 s para no esperar).
+3. *Después de una acción de la Bandeja, nada de «Cargando…» en otra
+   página.* `pintarBandeja()` ponía «Cargando…» antes de mirar `S.pagina`:
+   con «Casar otra vez» lento y Edgar ya en el Resumen, el Resumen se quedaba
+   en «Cargando…» sin nada que lo volviera a pintar. Ahora lo primero que
+   mira es si sigue en la Bandeja.
+
+**C-F38 (la parte de la pantalla): «Desmarcar el cobro».** Varios avisos
+mandaban a «desmarcar la factura en la obra» y la ficha no tiene con qué. La
+ficha es de `js/app.js` (compartido), así que el botón va en Contabilidad,
+donde se ve una factura cobrada: en **Facturas**, en «Facturas cobradas»
+(plegada debajo de la lista; al abrirla lee las facturas con la casilla
+«pagada» de las obras, las 200 más recientes, también las que no se hicieron
+en la app), y en la **Bandeja**, en «Lo que la app marcó sola en tus obras»
+(en el renglón más nuevo de cada factura que sigue cobrada). El botón no
+hace nada todavía: dice de qué factura es y qué va a pasar, pide el porqué
+(sin él no llama) y entonces llama a la base y enseña lo que contestó,
+también cuando dice que no. Los dos avisos que mandaban a la ficha ahora
+nombran el botón.
+
+La función es de la base y se hace en otra rama. La pantalla llama a
+`fn_factura_desmarcar(p_factura, p_motivo) → jsonb` (el nombre, en la
+constante `FN_DESMARCAR` de `conta.js`): manda el número interno de la
+factura tal como lo leyó (en la base es un entero, no un uuid) y el porqué;
+enseña `texto` de la contestación; si viene `hecho: false` (u `ok: false`),
+enseña `por_que` y no da nada por hecho; un error de regla (MX…, 22023,
+42501) se enseña tal cual. Lo que dice «qué va a pasar» (deja de estar
+cobrada en su obra, su hito vuelve a «facturado», «Cobrado» baja, queda
+escrito, no toca el dinero del banco) hay que cuadrarlo con lo que la función
+haga de verdad al juntar las ramas. En `pantalla.js` la función es de
+mentira, con ese contrato. Tres comprobaciones de antes cambian de texto con
+esto (el botón al final de dos renglones del rastro y la frase del pie de
+Cobros en línea).
+
 ## 0b. La prueba final en el banco, de cero
 
 Lo mismo que los pasos 1 a 11 de arriba, sin tocar producción. Tarda segundos:

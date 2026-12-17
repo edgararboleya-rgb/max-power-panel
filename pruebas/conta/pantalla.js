@@ -4721,8 +4721,8 @@ async function escenaF19(b, errs) {
     ok('(C-P3 paquete B, revisión) Lo que la rutina marcó sola QUEDA A LA VISTA en la Bandeja («Lo que la app marcó sola en tus obras»): lo último arriba, con su obra, lo que sumó a «Cobrado», su hito, cuándo y quién corrió (la tarea de la base o la pantalla); y lo que después se deshizo, dicho',
       ras.t === 'Lo que la app marcó sola en tus obras · 3 facturas que el libro ya tenía cobradas' && ras.l.length === 3
       && /^Factura #MXP-2027-0004 de ZZ .+: la marqué cobrada y sumé \$750\.00 a «Cobrado»; su hito pasó a cobrado\. Después se deshizo un pago suyo: volvió a «por cobrar» y su hito a «facturado»\. .+ · al abrir la Bandeja$/.test(ras.l[0])
-      && /^Factura #ZZ-1201 de ZZ .+: su hito pasó a cobrado \(la factura ya estaba marcada\)\. .+ · la tarea de la base$/.test(ras.l[1])
-      && /^Factura #MXP-2027-0003 de ZZ .+: la marqué cobrada y sumé \$5,000\.00 a «Cobrado»; su hito pasó a cobrado\. .+ · la tarea de la base$/.test(ras.l[2])
+      && /^Factura #ZZ-1201 de ZZ .+: su hito pasó a cobrado \(la factura ya estaba marcada\)\. .+ · la tarea de la base ?Desmarcar el cobro$/.test(ras.l[1])
+      && /^Factura #MXP-2027-0003 de ZZ .+: la marqué cobrada y sumé \$5,000\.00 a «Cobrado»; su hito pasó a cobrado\. .+ · la tarea de la base ?Desmarcar el cobro$/.test(ras.l[2])
       && /Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra/.test(ras.nota), JSON.stringify(ras));
     // (segunda revisión del 9-dic) EL RASTRO LARGO: la base guarda 100 renglones y la pantalla enseña 30. Antes no decía que había
     // más, y el título contaba renglones como «facturas» (también el segundo renglón de una misma factura: la marca y, otro día, su hito)
@@ -4750,7 +4750,7 @@ async function escenaF19(b, errs) {
     await ve(q, 'cobros'); await q.waitForSelector('.ct-cobros-pie', { timeout: 8000 }).catch(() => {});
     const pie1 = await q.locator('.ct-cobros-pie').count() ? await plano(q, '.ct-cobros-pie') : '(no hay pie)';
     ok('(C-P3 paquete B) El pie de «Cobros en línea», con la Bandeja del 9-dic: la app marca sola la factura cobrada (con «Cobrado» y su hito); ya no dice que la casilla la llevas tú',
-      /^Cuando un pago en línea deja una factura sin saldo, la app la marca cobrada en su obra ella sola —con «Cobrado» y su hito—: al abrir la Bandeja con tu código del teléfono, y dos veces al día aunque no la abras\. Queda apuntado en la Bandeja, en «Lo que la app marcó sola en tus obras»\. Si el pago se devuelve, desmárcala tú en la obra\. Lo de QuickBooks, mientras lo uses, lo sigues llevando tú\.$/.test(pie1), pie1);
+      /^Cuando un pago en línea deja una factura sin saldo, la app la marca cobrada en su obra ella sola —con «Cobrado» y su hito—: al abrir la Bandeja con tu código del teléfono, y dos veces al día aunque no la abras\. Queda apuntado en la Bandeja, en «Lo que la app marcó sola en tus obras»\. Si el pago se devuelve, desmárcala ahí mismo, con «Desmarcar el cobro»\. Lo de QuickBooks, mientras lo uses, lo sigues llevando tú\.$/.test(pie1), pie1);
     await q.evaluate(() => { window.MXP_CONTA._estado.bn.datos.version = 2026120501; });
     await ve(q, 'conexiones'); await ve(q, 'cobros'); await q.waitForSelector('.ct-cobros-pie', { timeout: 8000 }).catch(() => {});
     const pie0 = await q.locator('.ct-cobros-pie').count() ? await plano(q, '.ct-cobros-pie') : '(no hay pie)';
@@ -7659,6 +7659,335 @@ async function escenaInt15Paginas(b, errs) {
 }
 
 //@F19-ESCENA-FIN
+// (18-dic) LA SEMANA DEL 18-DIC EN LA PANTALLA, en su función: SOLO=s18 node pruebas/conta/pantalla.js corre solo ella, y la corrida
+// entera la llama al final. Con la Bandeja nueva (c17) y el código del teléfono:
+//   · (C-F40) «que lo siguiente entre solo» con la base lenta: el cargo más viejo con regla, frenado por la puerta del banco, se come
+//     el reloj de una llamada (la base contesta «no terminé» sin registrar nada). La pantalla ya no deja de probar los demás en esa
+//     pasada: la llamada siguiente va con el doble de reloj y cuenta por dos (el tope de siempre, 6 llamadas de 3 s). LO QUE VE
+//     EDGAR: al abrir la Bandeja, el aviso «Registrado solo: 2 cargos por $79.48…» en esa misma visita (antes, nada hasta la tarea
+//     de la madrugada o de la tarde), y el cargo frenado sigue esperando en la lista, con su tarjeta.
+//   · (C-F41 lote 2) tres detalles de la revisión del 15-dic: (1) Movimientos lleva un número por visita, y una visita vieja (su
+//     error o sus movimientos) no se pinta encima de la nueva; (2) la lectura entera de la Bandeja nueva que espera a la más nueva
+//     tiene tiempo límite: si esa se cuelga, pinta con lo suyo o dice «Sin señal» con «Reintentar», nunca «Cargando…» sin fin;
+//     (3) después de una acción de la Bandeja que tardó, si Edgar ya está en otra página no se le pone «Cargando…» encima.
+//   · (C-F38) «Desmarcar el cobro» de una factura cobrada, donde Edgar la ve en Contabilidad: en Facturas, en «Facturas cobradas»
+//     (las de la casilla «pagada» de las obras; se leen al abrirla), y en la Bandeja, en «Lo que la app marcó sola en tus obras».
+//     Dice qué va a pasar, pide el porqué, llama a fn_factura_desmarcar(p_factura, p_motivo) y enseña lo que contesta la base
+//     (también cuando dice que no). La función es de la base (aquí, de mentira, con ese contrato).
+async function escenaS18(b, errs) {
+  estado.c17 = true; estado.c18 = true; b19Reset();
+  estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
+  const espera = ms => new Promise(listo => setTimeout(listo, ms));
+  const leerArgs = r => { try { return r.request().postDataJSON() || {}; } catch { return {}; } };
+  const abrir = async nombre => {
+    const cx = await b.newContext({ viewport: { width: 1280, height: 1000 }, serviceWorkers: 'block' });
+    await simular(cx, 'dueno');
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push('s18 ' + nombre + ': ' + String(e).slice(0, 200)));
+    await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+    await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    return { cx, q };
+  };
+  const entrar = async q => { await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q); };
+  const plano = async (q, sel) => (await texto(q, sel)).replace(/\s+/g, ' ').trim();
+  const ir = (q, pag) => q.evaluate(p => { window.MXP_CONTA.ir(p); return null; }, pag);
+  const esperarN = async (q, lista, n) => { for (let i = 0; i < 400 && lista.length < n; i++) await q.waitForTimeout(25); };
+  const sinJerga = t => !/fn_[a-z]|\bp_[a-z]|\bnull\b|undefined|\[object/.test(String(t));
+  const J = { status: 200, headers: CORS, contentType: 'application/json' };
+
+  // ---- C-F40. UN CARGO FRENADO NO FRENA A LOS DEMÁS EN LA PASADA DE LO QUE ENTRA SOLO ----
+  {
+    const { cx, q } = await abrir('cf40');
+    await entrar(q);
+    const rutaSolo = /\/rest\/v1\/rpc\/fn_bandeja_solo$/;
+    const reg = (i, monto) => ({ hecho_id: 'zz-s18-h' + i, movimiento_id: 'zz-s18-m' + i, fecha: '2026-12-16', monto, descripcion: 'ZZ SDIECIOCHO VARIOS ' + i, texto: 'Es tuyo, no de la empresa.' });
+    const nada = { encendido: true, registrados: [], esperan: 0, no: 1, completo: false };
+    // lo que contestaría la base: `guion(n, p)` da la contestación de la llamada n (desde 0) con lo que la pantalla mandó
+    const pasada = async guion => {
+      const pedidas = [];
+      await q.route(rutaSolo, async r => {
+        const a = leerArgs(r), p = a.p || {};
+        if (p.ya_esperaban) return r.fallback();
+        llamadas.push({ fn: 'fn_bandeja_solo', args: a, auth: r.request().headers()['authorization'] || '' });
+        const n = pedidas.length; pedidas.push(p);
+        return r.fulfill({ ...J, body: JSON.stringify(guion(n, p)) });
+      });
+      await q.evaluate(() => { const t = document.querySelector('#toast'); if (t) t.textContent = ''; window.MXP_CONTA._estado.bn.solo.el = 0; });
+      await ir(q, 'resumen'); await pintado(q);
+      await ir(q, 'bandeja'); await pintado(q);
+      const r = { pedidas, aviso: await plano(q, '#toast'), filas: await q.locator('#ct-bj-lista .ct-mov').count(), rojo: await q.locator('#conta-raiz .ct-rojo').count(),
+        franjaMal: await q.locator('.ct-bn-solo-mal').count() };
+      await q.unroute(rutaSolo);
+      return r;
+    };
+    const reloj = ps => ps.reduce((s, p) => s + (p.ms || 3000), 0);
+    // A. el frenado se come la primera llamada; la segunda, con el doble de reloj, pasa de él y registra los otros dos
+    const A = await pasada((n, p) => (p.ms >= 6000 ? { encendido: true, registrados: [reg(1, -21.17), reg(2, -58.31)], esperan: 0, no: 1, completo: true } : nada));
+    ok('(18-dic, C-F40) «QUE LO SIGUIENTE ENTRE SOLO» CON LA BASE LENTA Y EL CARGO MÁS VIEJO FRENADO POR LA PUERTA DEL BANCO: la primera llamada vuelve sin registrar nada y sin terminar (el frenado se comió su reloj), y la pantalla YA NO DEJA la pasada ahí: llama otra vez con el doble de reloj ({corrio: "pantalla", ms: 6000}) y los otros dos cargos entran en esa misma visita (antes: una sola llamada, y esperaban a la tarea de la madrugada o de la tarde)',
+      A.pedidas.length === 2 && JSON.stringify(A.pedidas[0]) === '{"corrio":"pantalla"}' && JSON.stringify(A.pedidas[1]) === '{"corrio":"pantalla","ms":6000}', JSON.stringify(A.pedidas));
+    ok('(C-F40) …LO QUE VE EDGAR: el aviso «Registrado solo: 2 cargos por $79.48, de comercios que ya me dijiste. Está en la Bandeja, en «Registrado solo»: ahí se deshace.», en llano; la Bandeja pinta su lista (el frenado sigue esperando en su tarjeta), sin rojo y sin «Lo que entra solo no contestó»',
+      /^Registrado solo: 2 cargos por \$79\.48, de comercios que ya me dijiste\. Está en la Bandeja, en «Registrado solo»: ahí se deshace\.$/.test(A.aviso) && sinJerga(A.aviso) && A.filas > 0 && A.rojo === 0 && A.franjaMal === 0,
+      JSON.stringify({ aviso: A.aviso, filas: A.filas, rojo: A.rojo, franjaMal: A.franjaMal }));
+    // B. ni con el doble de reloj entra nada: se deja (lo hará la tarea de la base), sin aviso de nada registrado
+    const B = await pasada(() => nada);
+    ok('(C-F40) …si ni con el doble de reloj entra nada, se deja ahí (dos llamadas: la de siempre y la larga; lo hará la tarea de la base): ningún aviso de «Registrado solo», la Bandeja pinta igual',
+      B.pedidas.length === 2 && B.pedidas[1].ms === 6000 && !/Registrado solo/.test(B.aviso) && B.filas > 0 && B.rojo === 0, JSON.stringify({ pedidas: B.pedidas, aviso: B.aviso }));
+    // C. EL TOPE DE SIEMPRE: la larga cuenta por dos. Cada larga registra uno y no termina: 1 normal + 2 largas (15 s de reloj; otra larga pasaría de las 6 llamadas de 3 s)
+    const C = await pasada((n, p) => (p.ms >= 6000 ? { encendido: true, registrados: [reg(10 + n, -10)], esperan: 0, no: 1, completo: false } : nada));
+    ok('(C-F40) …CON EL TOPE DE SIEMPRE (6 llamadas de 3 s = 18 s de reloj): la llamada larga cuenta por dos. Si cada larga registra un cargo y no termina, salen 3 llamadas (la de siempre y 2 largas: 15 s), no más; lo que entró se avisa («Registrado solo: 2 cargos por $20.00…»)',
+      C.pedidas.length === 3 && reloj(C.pedidas) === 15000 && reloj(C.pedidas) <= 18000 && /^Registrado solo: 2 cargos por \$20\.00,/.test(C.aviso), JSON.stringify({ pedidas: C.pedidas, reloj: reloj(C.pedidas), aviso: C.aviso }));
+    // D. COMO SIEMPRE cuando cada llamada registra algo: 6 llamadas, ninguna larga
+    const D = await pasada(n => ({ encendido: true, registrados: [reg(20 + n, -5)], esperan: 0, no: 0, completo: false }));
+    ok('(C-F40) …y lo de siempre no cambia: mientras cada llamada registre algo y no termine, 6 llamadas con el reloj de siempre (ninguna larga)',
+      D.pedidas.length === 6 && D.pedidas.every(p => JSON.stringify(p) === '{"corrio":"pantalla"}') && /^Registrado solo: 6 cargos por \$30\.00,/.test(D.aviso), JSON.stringify({ n: D.pedidas.length, aviso: D.aviso }));
+    // E. sin terminar, sin registrar y SIN nada frenado (no: 0): una llamada, como siempre
+    const E = await pasada(() => ({ ...nada, no: 0 }));
+    ok('(C-F40) …ni se alarga si la base no dice que algo se quedó sin entrar (no: 0): una llamada', E.pedidas.length === 1 && !/Registrado solo/.test(E.aviso), JSON.stringify(E.pedidas));
+    await cx.close();
+  }
+
+  // ---- C-F41 lote 2 (1). MOVIMIENTOS: UNA VISITA VIEJA NO PINTA ENCIMA DE LA NUEVA (ni su error ni sus movimientos) ----
+  {
+    const { cx, q } = await abrir('cf41-mov');
+    await entrar(q);
+    await ir(q, 'movimientos'); await pintado(q);
+    const cuentas = await q.locator('#ct-mov-cuenta option').evaluateAll(os => os.map(o => ({ v: o.value, t: o.textContent.trim() })));
+    const rutaMov = /\/rest\/v1\/v_banco_movimientos\?/;
+    const filaMov = (id, desc) => ({ movimiento_id: id, fecha: '2026-12-16', monto: -12.34, descripcion: desc, memo: null, cheque: null, tipo_banco: 'DEBIT', estado: 'pendiente', estado_motivo: 'sin_ticket',
+      casado_clase: null, casado_regla: null, casado_auto: null, asiento_numero: null, papel_tabla: null, papel_id: null, archivo: null, propuesta_motivo: 'sin_ticket' });
+    for (const caso of ['error', 'bien']) {
+      const pedidas = [];
+      await q.route(rutaMov, async r => {
+        const n = pedidas.length; pedidas.push(new URL(r.request().url()).searchParams.get('cuenta'));
+        lecturas.push('v_banco_movimientos' + new URL(r.request().url()).search);
+        if (n === 0) {
+          await espera(1500);
+          if (caso === 'error') return r.fulfill({ ...J, status: 500, body: JSON.stringify({ code: 'XX000', message: 'falla de prueba de una visita vieja (s18)', details: null, hint: null }) });
+          return r.fulfill({ ...J, body: JSON.stringify([filaMov('zz-s18-vieja', 'ZZ SDIECIOCHO VISITA VIEJA')]) });
+        }
+        return r.fulfill({ ...J, body: JSON.stringify([filaMov('zz-s18-nueva', 'ZZ SDIECIOCHO VISITA NUEVA')]) });
+      });
+      // dos cambios de cuenta seguidos: la lectura del primero tarda 1,5 s; la del segundo contesta al momento
+      await q.selectOption('#ct-mov-cuenta', cuentas[1].v);
+      await esperarN(q, pedidas, 1); await q.waitForTimeout(80);
+      await q.evaluate(v => { window.MXP_CONTA._estado.movCuenta = v; window.MXP_CONTA.ir('movimientos'); return null; }, cuentas[0].v);
+      await esperarN(q, pedidas, 2);
+      await q.waitForTimeout(2600);
+      const st = { pagina: await q.evaluate(() => window.MXP_CONTA._estado.pagina), rojo: await q.locator('#conta-raiz .ct-rojo').count(), cargando: await q.locator('#conta-raiz .ct-cargando').count(),
+        sub: await plano(q, '#conta-raiz .ct-pag-cab'), filas: await q.locator('.ct-mov-tabla tbody tr .ct-c-desc b').allTextContents(), sel: await q.locator('#ct-mov-cuenta').inputValue().catch(() => '(sin selector)') };
+      await q.unroute(rutaMov);
+      const pidio = pedidas.length === 2 && pedidas[0] === 'eq.' + cuentas[1].v && pedidas[1] === 'eq.' + cuentas[0].v;
+      if (caso === 'error') ok('(18-dic, C-F41 lote 2) MOVIMIENTOS, DOS VISITAS QUE SE CRUZAN: Edgar cambia de cuenta y, antes de que conteste, vuelve a la primera. La lectura de la visita vieja falla y llega la última: SU ERROR YA NO SE PINTA ENCIMA de la lista de la visita nueva (antes: el rojo «La base no contestó bien» tapaba los movimientos buenos)',
+        pidio && st.pagina === 'movimientos' && st.rojo === 0 && st.cargando === 0 && st.filas.length === 1 && st.filas[0] === 'ZZ SDIECIOCHO VISITA NUEVA' && st.sel === cuentas[0].v, JSON.stringify({ pedidas, ...st, sub: st.sub.slice(0, 60) }));
+      else ok('(C-F41 lote 2) …y si la visita vieja contesta BIEN pero tarde, sus movimientos tampoco se pintan: se ven los de la cuenta elegida (antes: los movimientos de la otra cuenta debajo del nombre de esta)',
+        pidio && st.pagina === 'movimientos' && st.rojo === 0 && st.filas.length === 1 && st.filas[0] === 'ZZ SDIECIOCHO VISITA NUEVA' && st.sel === cuentas[0].v && st.sub.includes(cuentas[0].t.split(' · ').pop()), JSON.stringify({ pedidas, ...st, sub: st.sub.slice(0, 90) }));
+      await ir(q, 'movimientos'); await pintado(q);
+    }
+    await cx.close();
+  }
+
+  // ---- C-F41 lote 2 (2). LA LECTURA ENTERA DE LA BANDEJA NUEVA QUE ESPERA A LA MÁS NUEVA, CON TIEMPO LÍMITE ----
+  // (como la N5 de int15: la Bandeja abierta y el Resumen enseguida, con el recibo que llegó después. La lista del banco de la Bandeja
+  // tarda 1,2 s, así que su Bandeja nueva sale DESPUÉS de la del Resumen; la del Resumen contesta a los 2 s, ya tirada, y espera a la
+  // de la Bandeja, que aquí SE CUELGA: ni contesta ni falla. Antes el Resumen se quedaba en «Cargando…» sin fin)
+  for (const caso of ['propia-bien', 'propia-mal']) {
+    b19Reset();
+    const { cx, q } = await abrir('cf41-relevo-' + caso);
+    await entrar(q);
+    b19Guion('recibos');
+    const relevo0 = await q.evaluate(() => { const s = window.MXP_CONTA._estado; const v = s.bn.relevoMs; s.bn.relevoMs = 700; s.bn.solo.el = Date.now(); return v === undefined ? null : v; });
+    const rutaLeer = /\/rest\/v1\/rpc\/fn_bandeja_leer$/, rutaLista = /\/rest\/v1\/v_banco_bandeja\?/, lista = [], pedidas = [], colgadas = [];
+    await q.route(rutaLista, async r => { lista.push(Date.now()); await espera(1200); return r.fallback(); });
+    await q.route(rutaLeer, async r => {
+      const a = leerArgs(r);
+      if (Array.isArray((a.p || {}).ids)) return r.fallback();
+      const n = pedidas.length; pedidas.push(Date.now());
+      if (n > 1) return r.fallback();
+      const auth = r.request().headers()['authorization'] || '';
+      llamadas.push({ fn: 'fn_bandeja_leer', args: a, auth });
+      // la de la Bandeja (la más nueva): colgada
+      if (n === 1) { colgadas.push(r); return; }
+      const foto0 = rpc('fn_bandeja_leer', a, auth);
+      await espera(2000);
+      if (caso === 'propia-mal') return r.fulfill({ ...J, status: 500, body: JSON.stringify({ code: 'XX000', message: 'falla de prueba de la lectura tirada (s18)', details: null, hint: null }) });
+      return r.fulfill({ ...J, body: JSON.stringify(foto0) });
+    });
+    await ir(q, 'bandeja');
+    await esperarN(q, lista, 1); await q.waitForTimeout(50);
+    await ir(q, 'resumen');
+    await q.waitForTimeout(4800);
+    const leer = async () => ({ pagina: await q.evaluate(() => window.MXP_CONTA._estado.pagina), instalado: await q.evaluate(() => window.MXP_CONTA._estado.bn.instalado),
+      cargando: await q.locator('#conta-raiz .ct-cargando').count(), recibo: /Llegó el recibo/.test(await plano(q, '#conta-raiz')), reintentar: await q.locator('#ct-reintentar').count(),
+      rojos: await q.locator('#conta-raiz .ct-rojo h2').allTextContents() });
+    const st = await leer();
+    await q.unroute(rutaLista); await q.unroute(rutaLeer);
+    if (caso === 'propia-bien') {
+      ok('(18-dic, C-F41 lote 2) LA LECTURA DE LA BANDEJA NUEVA QUE ESPERA A LA MÁS NUEVA TIENE TIEMPO LÍMITE (8 s de fábrica; aquí 0,7 s): la más nueva (la de la Bandeja, de la que Edgar ya se fue) se cuelga, y el Resumen, cuya lectura sí contestó, YA NO SE QUEDA EN «Cargando…»: pasado el límite pinta con lo suyo (el aviso «Llegó el recibo…», sin el rojo del control)',
+        relevo0 === 8000 && pedidas.length >= 2 && colgadas.length === 1 && st.pagina === 'resumen' && st.cargando === 0 && st.instalado === true && st.recibo && st.rojos.length === 0,
+        JSON.stringify({ ...st, relevo0, lecturas: pedidas.length, colgadas: colgadas.length }));
+    } else {
+      let st2 = null;
+      if (st.reintentar === 1) { await q.locator('#ct-reintentar').click(); await q.waitForTimeout(300); await pintado(q).catch(() => {}); st2 = await leer(); }
+      ok('(C-F41 lote 2) …y si la suya había fallado, tampoco se queda en «Cargando…»: dice «Sin señal» con su «Reintentar» (nunca el rojo de «El control del banco no cuadra»), y «Reintentar» pinta el Resumen',
+        relevo0 === 8000 && colgadas.length === 1 && st.pagina === 'resumen' && st.cargando === 0 && st.reintentar === 1 && st.rojos.length === 1 && st.rojos[0] === 'Sin señal'
+          && !!st2 && st2.cargando === 0 && st2.rojos.length === 0 && st2.recibo,
+        JSON.stringify({ ...st, despues: st2, relevo0, colgadas: colgadas.length }));
+    }
+    for (const r of colgadas) await r.abort('failed').catch(() => {});
+    await cx.close();
+  }
+
+  // ---- C-F41 lote 2 (3). DESPUÉS DE UNA ACCIÓN DE LA BANDEJA, SI EDGAR YA ESTÁ EN OTRA PÁGINA, NO SE LE PONE «Cargando…» ENCIMA ----
+  {
+    b19Reset();
+    const { cx, q } = await abrir('cf41-accion');
+    await entrar(q);
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = Date.now(); });
+    await ir(q, 'bandeja'); await pintado(q);
+    const rutaCasar = /\/rest\/v1\/rpc\/fn_banco_casar_todo$/, casar = [];
+    await q.route(rutaCasar, async r => { casar.push(Date.now()); await espera(1500); return r.fallback(); });
+    const n0 = llamadas.length;
+    await q.locator('#ct-casar').click();
+    await esperarN(q, casar, 1); await q.waitForTimeout(80);
+    await ir(q, 'resumen');
+    await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }).catch(() => {});
+    const antes = await q.locator('#conta-raiz .ct-ficha, #conta-raiz .ct-tb').count();
+    await q.waitForTimeout(3500);
+    const st = { pagina: await q.evaluate(() => window.MXP_CONTA._estado.pagina), ocupado: await q.evaluate(() => window.MXP_CONTA._estado.ocupado), cargando: await q.locator('#conta-raiz .ct-cargando').count(),
+      fichas: await q.locator('#conta-raiz .ct-ficha, #conta-raiz .ct-tb').count(), rojo: await q.locator('#conta-raiz .ct-rojo').count(), casadas: desde(n0).filter(l => l.fn === 'fn_banco_casar_todo').length };
+    await q.unroute(rutaCasar);
+    ok('(18-dic, C-F41 lote 2) DESPUÉS DE UNA ACCIÓN DE LA BANDEJA QUE TARDA («Casar otra vez», 1,5 s) CON EDGAR YA EN EL RESUMEN: al terminar, la Bandeja ya no pone su «Cargando…» encima del Resumen (antes lo ponía antes de mirar en qué página estaba, y el Resumen se quedaba así, sin nada que lo volviera a pintar)',
+      casar.length >= 1 && antes > 0 && st.pagina === 'resumen' && st.ocupado === false && st.cargando === 0 && st.fichas > 0 && st.rojo === 0, JSON.stringify({ antes, ...st }));
+    await ir(q, 'bandeja'); await pintado(q).catch(() => {});
+    ok('(C-F41 lote 2) …y al volver a la Bandeja se lee entera y pinta su lista, como siempre', (await q.locator('#ct-bj-lista .ct-mov').count()) > 0 && (await q.locator('#conta-raiz .ct-cargando').count()) === 0);
+    await cx.close();
+  }
+
+  // ---- C-F38. «DESMARCAR EL COBRO» DE UNA FACTURA COBRADA: en Facturas («Facturas cobradas») y en la Bandeja («Lo que la app marcó sola») ----
+  // (la base de mentira: las facturas con la casilla «pagada» de dos obras de prueba y la función fn_factura_desmarcar(p_factura,
+  // p_motivo) → jsonb, que contesta en llano lo que hizo o, por su regla, por qué no)
+  {
+    b19Reset(); estado.c11 = true; estado.c11Fn = true; fReset();
+    const obra = id => (F19.proyectos.find(p => p.id === id) || {}).nombre || '';
+    const OB1 = F19.proyectos[0].id, OB2 = (F19.proyectos[1] || F19.proyectos[0]).id;
+    const S18 = { facturas: [
+      { id: 9101, num: 'ZZ-1801', proyecto_id: OB1, fecha: '2026-12-01', monto: 1200, cobrado: 1200, cobrada_el: '2026-12-10T17:00:00+00:00', estado: 'emitida' },
+      { id: 9102, num: 'ZZ-1802', proyecto_id: OB2, fecha: '2026-12-03', monto: 640.5, cobrado: 640.5, cobrada_el: '2026-12-08T17:00:00+00:00', estado: 'emitida' },
+      { id: 9103, num: 'ZZ-1803', proyecto_id: OB1, fecha: '2026-11-20', monto: 300, cobrado: 300, cobrada_el: '2026-12-02T17:00:00+00:00', estado: 'anulada' }] };
+    const dijo = f => `Desmarcado el cobro de la factura #${f.num} de ${obra(f.proyecto_id)}: vuelve a «por cobrar», su hito vuelve a «facturado» y «Cobrado» de la obra baja $${Number(f.monto).toLocaleString('en-US', { minimumFractionDigits: 2 })}. Quedó escrito por qué.`;
+    const NO_1802 = 'La factura #ZZ-1802 la tiene cobrada el libro por un depósito del banco: deshaz primero ese cobro en la Bandeja («Lo que contestaste estos días» → «Deshacer») y después desmárcala.';
+    const rutaFacturas = /\/rest\/v1\/facturas\?/, rutaDesmarcar = /\/rest\/v1\/rpc\/fn_factura_desmarcar$/;
+    const montar = async q => {
+      await q.route(rutaFacturas, r => {
+        const u = new URL(r.request().url());
+        if (r.request().method() !== 'GET' || u.searchParams.get('pagada') !== 'is.true') return r.fallback();
+        lecturas.push('facturas' + u.search);
+        return r.fulfill({ ...J, body: JSON.stringify(S18.facturas.slice().sort((x, y) => String(y.cobrada_el).localeCompare(String(x.cobrada_el)))) });
+      });
+      await q.route(rutaDesmarcar, r => {
+        const a = leerArgs(r);
+        llamadas.push({ fn: 'fn_factura_desmarcar', args: a, auth: r.request().headers()['authorization'] || '' });
+        if (a.p_factura === 9102) return r.fulfill({ ...J, status: 400, body: JSON.stringify({ code: 'MX008', message: NO_1802, details: null, hint: null }) });
+        const f = S18.facturas.find(x => x.id === a.p_factura) || (a.p_factura === 9201 ? { num: 'ZZ-1811', proyecto_id: OB1, monto: 5000 } : null);
+        if (!f || !String(a.p_motivo || '').trim()) return r.fulfill({ ...J, status: 400, body: JSON.stringify({ code: '22023', message: 'Falta la factura o el porqué.', details: null, hint: null }) });
+        S18.facturas = S18.facturas.filter(x => x.id !== a.p_factura);
+        return r.fulfill({ ...J, body: JSON.stringify({ hecho: true, factura: a.p_factura, texto: dijo(f) }) });
+      });
+    };
+    const cuantas = (n0, fn) => desde(n0).filter(l => l.fn === fn).length, ultima = (n0, fn) => desde(n0).filter(l => l.fn === fn).pop();
+    const enviar = async (q, card) => { await q.locator(`${card} .ct-form button[type="submit"]`).click(); await q.waitForTimeout(150); await pintado(q); };
+
+    // -- en Facturas, en la computadora y en el teléfono --
+    for (const w of [1280, 390]) {
+      if (w === 390) S18.facturas.unshift({ id: 9101, num: 'ZZ-1801', proyecto_id: OB1, fecha: '2026-12-01', monto: 1200, cobrado: 1200, cobrada_el: '2026-12-10T17:00:00+00:00', estado: 'emitida' });
+      const cx = await b.newContext({ viewport: { width: w, height: w < 700 ? 844 : 1000 }, deviceScaleFactor: w < 1024 ? 2 : 1, isMobile: w < 1024, hasTouch: w < 1024, serviceWorkers: 'block' });
+      await simular(cx, 'dueno');
+      const q = await cx.newPage(); q.on('pageerror', e => errs.push(`s18 cf38 ${w}: ` + String(e).slice(0, 200)));
+      await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+      await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+      await entrar(q);
+      await montar(q);
+      let n0 = llamadas.length, l0 = lecturas.length;
+      await ir(q, 'facturas'); await pintado(q);
+      const hay = await q.locator('#ct-fac-cobradas').count();
+      ok(`(${w} px) (18-dic, C-F38) EN FACTURAS HAY «Facturas cobradas» (plegada: no lee nada hasta que se abre), debajo de la lista: «Facturas cobradas · para desmarcar un cobro (un pago que se devolvió, o una marca puesta por error)»`,
+        hay === 1 && !(await q.locator('#ct-fac-cobradas').evaluate(d => d.open)) && !lecturas.slice(l0).some(l => /^facturas\?.*pagada/.test(l))
+          && (await plano(q, '#ct-fac-cobradas summary')) === 'Facturas cobradas · para desmarcar un cobro (un pago que se devolvió, o una marca puesta por error)', hay ? await plano(q, '#ct-fac-cobradas summary') : '(no está)');
+      if (!hay) { await cx.close(); continue; }
+      await q.locator('#ct-fac-cobradas summary').click(); await q.waitForSelector('#ct-fac-cobradas [data-fac-cobrada]', { timeout: 8000 }).catch(() => {});
+      const filas = await q.locator('#ct-fac-cobradas [data-fac-cobrada]').evaluateAll(ls => ls.map(li => li.textContent.replace(/\s+/g, ' ').trim()));
+      ok(`(${w} px) C-F38 · …al abrirla lee las facturas con la casilla «pagada» de las obras (lo último cobrado arriba; la anulada no sale), cada una con su número, su obra, su monto, cuándo se marcó y «Desmarcar el cobro»`,
+        lecturas.slice(l0).filter(l => /^facturas\?.*pagada=is\.true/.test(l)).length === 1 && filas.length === 2
+          && filas[0].startsWith(`#ZZ-1801 ${obra(OB1)} · del `) && filas[0].includes('$1,200.00 · marcada cobrada el ') && filas[0].endsWith('Desmarcar el cobro')
+          && filas[1].startsWith(`#ZZ-1802 ${obra(OB2)} · del `) && filas[1].includes('$640.50') && cuantas(n0, 'fn_factura_desmarcar') === 0, JSON.stringify(filas));
+      // el botón: dice qué va a pasar y pide el porqué; sin porqué no llama
+      await q.locator('[data-fac-desmarcar="9101"]').click(); await q.waitForTimeout(120);
+      const que = await plano(q, '#ct-fac-cobradas .ct-form .ct-form-t');
+      await foto(q, `s18-cf38-facturas-${w}`);
+      ok(`(${w} px) C-F38 · «Desmarcar el cobro» NO HACE NADA TODAVÍA: dice de qué factura es y, en llano, qué va a pasar (deja de estar cobrada en su obra, su hito vuelve a «facturado», «Cobrado» baja; no se borra nada y queda escrito quién, cuándo y por qué; no toca el dinero del banco) y pide el porqué`,
+        cuantas(n0, 'fn_factura_desmarcar') === 0 && que.startsWith(`Desmarcar el cobro de la factura #ZZ-1801 de ${obra(OB1)} ($1,200.00). Qué va a pasar: en su obra deja de estar cobrada y vuelve a «por cobrar», su hito vuelve a «facturado» y «Cobrado» baja lo que ella había sumado. No se borra nada: queda escrito quién la desmarcó, cuándo y por qué.`)
+          && /no el dinero del banco/.test(que) && sinJerga(que) && (await q.locator('#ct-fac-cobradas .ct-form textarea[name="motivo"]').count()) === 1
+          && (await plano(q, '#ct-fac-cobradas .ct-form button[type="submit"]')) === 'Desmarcar el cobro', que);
+      await q.locator('#ct-fac-cobradas .ct-form button[type="submit"]').click(); await q.waitForTimeout(120);
+      ok(`(${w} px) C-F38 · …sin el porqué no llama a la base: «Falta el porqué…»`, cuantas(n0, 'fn_factura_desmarcar') === 0 && /^Falta el porqué/.test(await plano(q, '#ct-fac-cobradas .ct-form .ct-error')), await plano(q, '#ct-fac-cobradas .ct-form .ct-error'));
+      await q.locator('#ct-fac-cobradas .ct-form textarea[name="motivo"]').fill('El cheque del cliente vino devuelto');
+      await enviar(q, '#ct-fac-cobradas'); await q.waitForSelector('[data-fac-desmarcada]', { timeout: 8000 }).catch(() => {});
+      const c1 = ultima(n0, 'fn_factura_desmarcar'), resp = (await q.locator('[data-fac-desmarcada]').count()) ? await plano(q, '[data-fac-desmarcada]') : '(sin respuesta a la vista)';
+      const esperado = dijo({ num: 'ZZ-1801', proyecto_id: OB1, monto: 1200 });
+      ok(`(${w} px) C-F38 · con el porqué, llama a fn_factura_desmarcar(p_factura, p_motivo) con la factura y lo escrito, UNA vez, y ENSEÑA LO QUE CONTESTÓ LA BASE (en la lista y en el aviso); la factura sale de «Facturas cobradas», que sigue abierta y se volvió a leer`,
+        cuantas(n0, 'fn_factura_desmarcar') === 1 && !!c1 && JSON.stringify(c1.args) === '{"p_factura":9101,"p_motivo":"El cheque del cliente vino devuelto"}' && resp === esperado && (await plano(q, '#toast')) === esperado
+          && (await q.locator('[data-fac-cobrada="9101"]').count()) === 0 && (await q.locator('[data-fac-cobrada="9102"]').count()) === 1 && await q.locator('#ct-fac-cobradas').evaluate(d => d.open)
+          && await q.locator('#ct-fac-cobradas .ct-form').isHidden() && lecturas.slice(l0).filter(l => /^facturas\?.*pagada=is\.true/.test(l)).length === 2, JSON.stringify({ args: c1 && c1.args, resp }));
+      // la base dice que no (su regla): se enseña tal cual, nada cambia y se puede tocar otra vez
+      n0 = llamadas.length;
+      await q.locator('[data-fac-desmarcar="9102"]').click(); await q.waitForTimeout(120);
+      await q.locator('#ct-fac-cobradas .ct-form textarea[name="motivo"]').fill('Se marcó por error');
+      await enviar(q, '#ct-fac-cobradas');
+      ok(`(${w} px) C-F38 · si la base dice que no (el libro la tiene cobrada por un depósito), SE ENSEÑA LO QUE DIJO, tal cual; la factura sigue en la lista y el botón se puede tocar otra vez`,
+        cuantas(n0, 'fn_factura_desmarcar') === 1 && (await plano(q, '#ct-fac-cobradas .ct-form .ct-error')) === NO_1802 && (await q.locator('[data-fac-cobrada="9102"]').count()) === 1
+          && await q.locator('#ct-fac-cobradas .ct-form button[type="submit"]').isEnabled() && (await q.evaluate(() => window.MXP_CONTA._estado.ocupado)) === false, await plano(q, '#ct-fac-cobradas .ct-form .ct-error'));
+      const ancho = await q.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+      ok(`(${w} px) C-F38 · …y la página no se desplaza a los lados`, ancho.sw <= ancho.cw + 1, JSON.stringify(ancho));
+      await cx.close();
+    }
+    estado.c11 = false; estado.c11Fn = false;
+
+    // -- en la Bandeja: «Lo que la app marcó sola en tus obras» --
+    B19.rastro = [
+      { el: '2026-12-15T11:18:03+00:00', que: 'cobrada', corrio: 'rutina', id: 9201, num: 'ZZ-1811', proyecto_id: OB1, sumado: 5000, hito: { id: 81, antes: 'facturado' } },
+      { el: '2026-12-16T14:02:00+00:00', que: 'cobrada', corrio: 'pantalla', id: 9202, num: 'ZZ-1812', proyecto_id: OB2, sumado: 750, deshecho_el: '2026-12-16T15:00:00+00:00' }];
+    const { cx, q } = await abrir('cf38-bandeja');
+    await entrar(q); await montar(q);
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.bn.solo.el = Date.now(); s.bn.abiertas.cobradas = true; });
+    await ir(q, 'bandeja'); await pintado(q); await q.waitForSelector('#ct-bn-cobradas', { timeout: 8000 }).catch(() => {});
+    let n0 = llamadas.length;
+    const botones = await q.locator('#ct-bn-cobradas [data-bn-desmarcar]').evaluateAll(bs => bs.map(x => x.dataset.bnDesmarcar + ':' + x.textContent.trim()));
+    const notaBn = (await q.locator('#ct-bn-cobradas .ct-nota').count()) ? await plano(q, '#ct-bn-cobradas .ct-nota') : '';
+    ok('(18-dic, C-F38) EN LA BANDEJA, «Lo que la app marcó sola en tus obras»: la factura que sigue cobrada trae «Desmarcar el cobro» en su renglón; la que ya se deshizo, no. Y la nota ya no manda a la ficha de la obra (que no tiene con qué): dice «desmarca la factura en la obra con «Desmarcar el cobro», en su renglón…»',
+      JSON.stringify(botones) === '["9201:Desmarcar el cobro"]' && /si un pago se devuelve, desmarca la factura en la obra con «Desmarcar el cobro», en su renglón/.test(notaBn) && /Las demás facturas cobradas están en Facturas, en «Facturas cobradas»\./.test(notaBn),
+      JSON.stringify({ botones, nota: notaBn.slice(0, 60) }));
+    if (botones.length) {
+      await q.locator('[data-bn-desmarcar="9201"]').click(); await q.waitForTimeout(120);
+      const que = await plano(q, '#ct-bn-cobradas .ct-form .ct-form-t');
+      await foto(q, 's18-cf38-bandeja');
+      await q.locator('#ct-bn-cobradas .ct-form textarea[name="motivo"]').fill('El pago en línea se devolvió');
+      const leer0 = desde(n0).filter(l => l.fn === 'fn_bandeja_leer').length;
+      await enviar(q, '#ct-bn-cobradas'); await q.waitForSelector('[data-bn-desmarcada]', { timeout: 8000 }).catch(() => {});
+      const c1 = ultima(n0, 'fn_factura_desmarcar'), esperado = dijo({ num: 'ZZ-1811', proyecto_id: OB1, monto: 5000 });
+      const ren = (await q.locator('[data-bn-cobrada="9201"]').count()) ? await plano(q, '[data-bn-cobrada="9201"]') : '(sin renglón)';
+      ok('(C-F38) …dice qué va a pasar y pide el porqué; con él llama a fn_factura_desmarcar con esa factura y lo escrito, UNA vez, enseña lo que contestó la base (el aviso y, en su renglón, «Desmarcada ahora. …»), el botón de esa factura ya no sale y la Bandeja se vuelve a leer',
+        que.startsWith(`Desmarcar el cobro de la factura #ZZ-1811 de ${obra(OB1)}. Qué va a pasar: `) && sinJerga(que) && cuantas(n0, 'fn_factura_desmarcar') === 1 && !!c1
+          && JSON.stringify(c1.args) === '{"p_factura":9201,"p_motivo":"El pago en línea se devolvió"}' && (await plano(q, '#toast')) === esperado && ren.includes('Desmarcada ahora. ' + esperado)
+          && (await q.locator('#ct-bn-cobradas [data-bn-desmarcar]').count()) === 0 && desde(n0).filter(l => l.fn === 'fn_bandeja_leer').length > leer0 && (await q.locator('#conta-raiz .ct-rojo').count()) === 0,
+        JSON.stringify({ args: c1 && c1.args, ren: ren.slice(0, 200) }));
+    }
+    B19.rastro = null;
+    await cx.close();
+  }
+
+  estado.c17 = false; estado.c18 = false; b19Reset();
+  estado.mfaFactores = []; estado.sesionAal = undefined;
+}
+
 (async () => {
   await new Promise(r => srv.listen(8873, r));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
@@ -7734,6 +8063,16 @@ async function escenaInt15Paginas(b, errs) {
     console.log('pantalla.js · SOLO la integración del 15-dic (lo que cambia en otras tarjetas, el pago de QuickBooks, la cola)\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo la integración del 15-dic)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (18-dic) SOLO=s18: solo la semana del 18-dic en la pantalla (C-F40, C-F41 lote 2 y C-F38)
+  if (process.env.SOLO === 's18') {
+    await escenaS18(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO la semana del 18-dic (lo que entra solo con un cargo frenado, las visitas que se cruzan, desmarcar un cobro)\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo la semana del 18-dic)');
     process.exit(malas ? 1 : 0);
   }
   // (14-dic) SOLO=lote1: solo lo que la Bandeja pide después de contestar (el lote 1 de la lentitud; también va dentro de f19)
@@ -14869,6 +15208,8 @@ async function escenaInt15Paginas(b, errs) {
   await escenaCF33(b, errs);
   await escenaCD11(b, errs);
   await escenaInt15(b, errs);
+  // (18-dic) la semana del 18-dic: C-F40, C-F41 lote 2 y C-F38
+  await escenaS18(b, errs);
   ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
   console.log('pantalla.js · la pantalla del banco con la base simulada\n' + R.join('\n'));
