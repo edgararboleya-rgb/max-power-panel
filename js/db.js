@@ -1084,10 +1084,13 @@
       .catch(() => null),
     // Chat del equipo
     miUid: () => uid(),
-    leerMensajes: () => leer("mensajes?select=*&order=creado"),
+    // (P7, 14-dic) `desde`: solo los creados desde esa hora (el sondeo del chat); sin él, todos
+    leerMensajes: desde => leer(`mensajes?select=*${desde ? `&creado=gte.${encodeURIComponent(desde)}` : ""}&order=creado`),
     enviarMensaje: (texto, destinatarioId) =>
       insertar("mensajes", { texto, destinatario_id: destinatarioId || null, autor_id: uid() }),
     leerLecturas: () => leer(`chat_lecturas?select=*&usuario_id=eq.${uid()}`),
+    // (P7, revisión) lo que la base mira para dejar ver los mensajes: si esta cuenta está activa y en el grupo (una fila, por su id)
+    leerAccesoChat: () => leer(`perfiles?select=id,activo,en_grupo&id=eq.${uid()}`),
     marcarLeido: conv => api("chat_lecturas?on_conflict=usuario_id,conv", {
       metodo: "POST",
       cuerpo: { usuario_id: uid(), conv, visto: new Date().toISOString() },
