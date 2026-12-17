@@ -4543,47 +4543,59 @@
   // cobrada en Contabilidad (en la Bandeja, en «Lo que la app marcó sola en tus obras»; y en Facturas, en «Facturas cobradas»):
   // pide el porqué, dice en llano qué va a pasar, llama a la base (FN_DESMARCAR: ella decide si se puede y lo hace entero o nada)
   // y enseña lo que contestó. Nada se borra y la pantalla no calcula nada.
+  // Lo que contesta la base (c17, fn_bandeja_factura_desmarcar): {hecho: true, texto, aviso?} si la desmarcó (`aviso`: lo que NO se
+  // movió y por qué); {hecho: false, ya: true, texto} si ya estaba sin marcar (no es un error: se dice y se relee); y {hecho: false,
+  // bloqueada: true, texto, cobros} si el libro la tiene cobrada entera (su texto dice qué cobro es y qué deshacer primero)
   // `card`: quien lleva el .ct-form; `f`: { id, num, obra, monto }; `alHecho(texto, r)`: con lo que dijo la base
-  const FN_DESMARCAR = "fn_factura_desmarcar";
+  const FN_DESMARCAR = "fn_bandeja_factura_desmarcar";
   const desmarcarError = err => esFalloDeRed(err) || !navigator.onLine ? "Sin señal: no se desmarcó nada. Inténtalo otra vez cuando vuelva."
     : err.codigo === "MFA" || err.mfa ? "Falta el código del teléfono: sal y vuelve a entrar con él."
     : faltaC10(err) ? "A la base le falta lo de desmarcar un cobro (su arreglo todavía no se pegó en Supabase): no se desmarcó nada."
     : /^(MX\d+|22023|42501)$/.test(String(err.codigo || "")) ? err.message
     : String(err.codigo || "") === "57014" || /statement timeout/i.test(String(err.message || "")) ? "No se desmarcó nada: la base tardó demasiado. Tócalo otra vez."
-    : `No se desmarcó nada: la base contestó con un error que no es de sus reglas (${err.message || "sin texto"}). Recarga la app; si sigue, avisa.`;
+    : "No se desmarcó nada: la base contestó con un error que no es de sus reglas. Recarga la app; si sigue, avisa.";
   function abrirDesmarcar(card, f, alHecho) {
     if (S.ocupado || !card || !f || f.id == null) return;
     const cual = `la factura #${esc(f.num || f.id)}${f.obra ? ` de ${esc(f.obra)}` : ""}${f.monto != null && !Number.isNaN(num(f.monto)) ? ` (<span class="ct-num">${fmt(f.monto)}</span>)` : ""}`;
-    montarForma(card, formaHTML(`Desmarcar el cobro de ${cual}. <span data-desmarcar-que>Qué va a pasar: en su obra deja de estar cobrada y vuelve a «por cobrar», su hito vuelve a «facturado» y «Cobrado» baja lo que ella había sumado. No se borra nada: queda escrito quién la desmarcó, cuándo y por qué. Esto cambia lo que dice la obra, no el dinero del banco: si el libro la tiene cobrada por un depósito o un pago en línea, la base lo dice y no desmarca nada hasta que eso se deshaga.</span>`,
+    montarForma(card, formaHTML(`Desmarcar el cobro de ${cual}. <span data-desmarcar-que>Qué va a pasar: en su obra deja de estar cobrada y vuelve a «por cobrar» (con lo que el libro sí tenga cobrado de ella); su hito vuelve a «facturado» si es el suyo y ninguna otra factura cobrada lo sostiene; y «Cobrado» de la obra baja lo que le sobre, nunca más que el dinero de esta factura. No se borra nada: queda escrito quién la desmarcó, cuándo y por qué. Esto cambia lo que dice la obra, no el dinero del banco: si el libro la tiene cobrada entera (por un depósito o un pago en línea), la base no la desmarca y te dice qué cobro es y qué deshacer primero.</span>`,
       campoHTML("motivo", "Por qué (queda escrito)", "textarea", `required data-falta="Falta el porqué: escribe por qué se desmarca (queda escrito)."`), "Desmarcar el cobro"), async v => {
       if (S.ocupado) return;
       if (!navigator.onLine) { mostrarErrorForma(card, "Sin señal: no se desmarcó nada."); return; }
       S.ocupado = true;
       const apagados = [...card.querySelectorAll("button, textarea")].filter(b => !b.disabled);
       apagados.forEach(b => { b.disabled = true; });
+      // (si Edgar ya se fue de esa página, la forma no está a la vista: el porqué del «no» va en el aviso de abajo)
+      const noSeHizo = t => { apagados.forEach(b => { b.disabled = false; }); mostrarErrorForma(card, t); if (!card.isConnected) S.hooks.avisar(t); };
       let r;
       try { r = await DB._rpc(FN_DESMARCAR, { p_factura: f.id, p_motivo: v.motivo }); }
-      catch (err) { apagados.forEach(b => { b.disabled = false; }); mostrarErrorForma(card, desmarcarError(err)); return; }
+      catch (err) { noSeHizo(desmarcarError(err)); return; }
       finally { S.ocupado = false; }
       const x = r && typeof r === "object" ? r : {};
-      // (la base puede contestar que no lo hizo, con su porqué, sin lanzar)
-      if (x.hecho === false || x.ok === false) { apagados.forEach(b => { b.disabled = false; }); mostrarErrorForma(card, String(x.por_que || x.texto || x.falta || "La base no lo desmarcó y no dijo por qué. No cambió nada.")); return; }
-      return alHecho(String(x.texto || `Desmarcado el cobro de la factura #${f.num || f.id}: en su obra vuelve a «por cobrar».`), x);
+      const dijo = [x.texto, x.aviso].filter(t => t != null && String(t).trim() !== "").map(String).join(" ");
+      // (ya estaba sin marcar: no es un error; se dice y se vuelve a leer, para que ese renglón viejo no se quede)
+      if (x.ya === true) return alHecho(dijo || `La factura #${f.num || f.id} ya estaba sin marcar: no cambió nada.`, x);
+      // (la base contesta que no lo hizo, con su porqué, sin lanzar: el libro la tiene cobrada entera. Solo `hecho: true` es hecho)
+      if (x.hecho !== true) { noSeHizo(dijo || "La base no lo desmarcó y no dijo por qué. No cambió nada."); return; }
+      return alHecho(dijo || `Desmarcado el cobro de la factura #${f.num || f.id}: en su obra vuelve a «por cobrar».`, x);
     });
     const ta = card.querySelector('.ct-form textarea[name="motivo"]'); if (ta) ta.focus();
   }
   // (revisión del 9-dic) EL RASTRO de lo que la rutina marcó (bandeja_config.solo_ultimo → cobradas: lo escribe fn_bandeja_cobradas,
   // corra desde la pantalla o desde la tarea de la base). Un renglón: qué factura, de qué obra, qué hizo, cuándo y quién
   // (18-dic, C-F38) con «Desmarcar el cobro» en el renglón más nuevo de cada factura que sigue cobrada (no en la que ya se deshizo);
-  // y, desmarcada en esta visita, lo que contestó la base, en su renglón
+  // y, desmarcada en esta visita, lo que contestó la base, en su renglón. La base no toca este renglón al desmarcar: lo deja escrito
+  // aparte (solo_ultimo → desmarcadas); la que tiene ahí una nota POSTERIOR a este renglón ya no trae el botón y lo dice con su porqué
+  // (si la rutina la marca otra vez, su renglón nuevo es posterior y vuelve a traerlo)
   function bnCobradaItHTML(r, i, todos) {
     const obra = ((S.proyectos || []).find(p => p.id === r.proyecto_id) || {}).nombre || "", sum = num(r.sumado) || 0;
     const primero = !Array.isArray(todos) || todos.findIndex(x => String(x.id) === String(r.id)) === i, dm = primero ? S.bn.desmarcadas.get(String(r.id)) : null;
-    const boton = primero && !dm && !r.deshecho_el && r.id != null
+    const dms = (bnCfg().solo_ultimo || {}).desmarcadas, tR = Date.parse(r.el);
+    const ya = primero && Array.isArray(dms) ? dms.filter(d => d && String(d.id) === String(r.id) && !(Date.parse(d.el) <= tR)).pop() : null;
+    const boton = primero && !dm && !ya && !r.deshecho_el && r.id != null
       ? `<button type="button" class="accion secundaria chica" data-bn-desmarcar="${esc(r.id)}" data-num="${esc(r.num || r.id)}" data-obra="${esc(obra)}">Desmarcar el cobro</button>` : "";
     const que = r.que === "hito" ? "su hito pasó a cobrado (la factura ya estaba marcada)"
       : `la marqué cobrada${sum > 0 ? ` y sumé ${fmt(sum)} a «Cobrado»` : " (a «Cobrado» no hizo falta sumar nada)"}${r.hito ? "; su hito pasó a cobrado" : ""}`;
-    return `<li data-bn-cobrada="${esc(r.id)}"><span class="ct-bn-mem-t">Factura #${esc(r.num || r.id)}${obra ? ` de ${esc(obra)}` : ""}: ${esc(que)}.${r.deshecho_el ? ` <b>Después se deshizo un pago suyo: volvió a «por cobrar»${r.hito ? " y su hito a «facturado»" : ""}.</b>` : ""}${dm ? ` <b data-bn-desmarcada>Desmarcada ahora. ${esc(dm)}</b>` : ""}</span>
+    return `<li data-bn-cobrada="${esc(r.id)}"><span class="ct-bn-mem-t">Factura #${esc(r.num || r.id)}${obra ? ` de ${esc(obra)}` : ""}: ${esc(que)}.${r.deshecho_el ? ` <b>Después se deshizo un pago suyo: volvió a «por cobrar»${r.hito ? " y su hito a «facturado»" : ""}.</b>` : ""}${dm ? ` <b data-bn-desmarcada>${esc(dm)}</b>` : ya ? ` <b data-bn-desmarcada-antes>Después la desmarcaste${ya.el ? ` (${esc(fechaHora(ya.el))})` : ""}${ya.motivo ? `: «${esc(ya.motivo)}»` : ""}.</b>` : ""}</span>
       <small class="ct-bn-mem-n">${esc(fechaHora(r.el))} · ${r.corrio === "rutina" ? "la tarea de la base" : "al abrir la Bandeja"}</small>${boton}</li>`;
   }
   // (C-P3 paquete B) lo que la rutina dejó dicho en Proyectos de lo que el libro ya había cobrado (fn_bandeja_solo → cobradas)
@@ -5951,7 +5963,7 @@
       cobs.length ? `<details class="ct-bn-lista ct-bn-cobradas" id="ct-bn-cobradas"${S.bn.abiertas.cobradas ? " open" : ""}>
         <summary><b>Lo que la app marcó sola en tus obras</b> · ${plural(nCobF, "factura", "facturas")} que el libro ya tenía ${nCobF === 1 ? "cobrada" : "cobradas"}${cobsTodas.length > cobs.length ? ` · las últimas ${cobs.length} anotaciones de ${cobsTodas.length}` : ""}</summary>
         <ul class="ct-bn-mem-l">${cobs.map(bnCobradaItHTML).join("")}</ul>
-        <p class="ct-nota">Son facturas que el libro ya tenía cobradas enteras (un pago en línea, un anticipo aplicado) y que en la ficha de su obra seguían sin marcar. Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra con «Desmarcar el cobro», en su renglón (su hito vuelve a «facturado» y «Cobrado» baja; queda escrito por qué). Las demás facturas cobradas están en Facturas, en «Facturas cobradas».${cobsTodas.length > cobs.length ? ` Aquí salen las últimas ${cobs.length}; la app guarda las últimas 100.` : ""}</p>
+        <p class="ct-nota">Son facturas que el libro ya tenía cobradas enteras (un pago en línea, un anticipo aplicado) y que en la ficha de su obra seguían sin marcar. Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra con «Desmarcar el cobro», en su renglón. Mientras el libro la tenga cobrada entera, la base no la desmarca: te dice qué cobro es y qué deshacer primero. Cuando ya no, la desmarca (su hito vuelve a «facturado» si es el suyo y «Cobrado» baja lo que le sobre; queda escrito por qué). Las demás facturas cobradas están en Facturas, en «Facturas cobradas».${cobsTodas.length > cobs.length ? ` Aquí salen las últimas ${cobs.length}; la app guarda las últimas 100.` : ""}</p>
         <div class="ct-form" hidden></div>
       </details>` : "",
       solos.length ? `<details class="ct-bn-lista ct-bn-solos" id="ct-bn-solos"${S.bn.abiertas.solos || nuevos ? " open" : ""}>
@@ -5993,8 +6005,8 @@
     const cob = $("ct-bn-cobradas");
     if (cob) cob.querySelectorAll("[data-bn-desmarcar]").forEach(b => b.addEventListener("click", () => {
       const id = b.dataset.bnDesmarcar, r = ((bnCfg().solo_ultimo || {}).cobradas || []).find(x => x && String(x.id) === id);
-      abrirDesmarcar(cob, { id: r ? r.id : id, num: b.dataset.num, obra: b.dataset.obra }, texto => {
-        S.bn.desmarcadas.set(id, texto); S.bn.abiertas.cobradas = true; S.saldos = null;
+      abrirDesmarcar(cob, { id: r ? r.id : id, num: b.dataset.num, obra: b.dataset.obra }, (texto, x) => {
+        S.bn.desmarcadas.set(id, x && x.ya === true ? texto : "Desmarcada ahora. " + texto); S.bn.abiertas.cobradas = true; S.saldos = null;
         S.hooks.avisar(texto);
         return pintarBandeja();
       });

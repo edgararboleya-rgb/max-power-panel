@@ -3471,7 +3471,8 @@ const b19Grande = l => { const id = F19.ids.hd3, t = l.tarjetas && l.tarjetas[id
   return { ...l, tarjetas: { ...l.tarjetas, [id]: { ...t, obra_no: B19_GRANDE, rec: { ...t.rec, datos, pide_obra: true, obra_no: B19_GRANDE, grande: { bodega: '1300' },
     porque: `${t.rec.porque || ''} No te propongo la obra de ese día: ${B19_GRANDE}. Si es material para varias obras, repártelo entre ellas («Repartir entre obras»); si es para tenerlo en la bodega, ponlo como «Material en bodega».`.trim() } } } }; };
 const b19Leer = () => { const l0 = { ...F19.leer, ...(B19.despues ? B19.despues.leer : {}) };
-  const l = B19.rastro ? { ...l0, config: { ...l0.config, solo_ultimo: { ...(l0.config.solo_ultimo || {}), cobradas: B19.rastro } } } : l0;
+  // (18-dic, C-F38) `B19.desmarcadas`: lo que fn_bandeja_factura_desmarcar deja escrito al lado (solo_ultimo → desmarcadas)
+  const l = B19.rastro ? { ...l0, config: { ...l0.config, solo_ultimo: { ...(l0.config.solo_ultimo || {}), cobradas: B19.rastro, ...(B19.desmarcadas ? { desmarcadas: B19.desmarcadas } : {}) } } } : l0;
   return b19Grande(b19Visita(estado.c17SinDia ? b19SinDia(l) : l)); };
 // (C-F30) lo que distingue lo registrado repartido entre obras, o a la bodega (f19-capturar.js arma la misma firma)
 const f30Firma = d => d.partes ? `|partes:${d.partes.map(x => `${x.proyecto_id}=${x.monto}`).join(',')}` : /^13/.test(String(d.cuenta || '')) ? `|cuenta:${d.cuenta}` : '';
@@ -7672,8 +7673,9 @@ async function escenaInt15Paginas(b, errs) {
 //     (3) después de una acción de la Bandeja que tardó, si Edgar ya está en otra página no se le pone «Cargando…» encima.
 //   · (C-F38) «Desmarcar el cobro» de una factura cobrada, donde Edgar la ve en Contabilidad: en Facturas, en «Facturas cobradas»
 //     (las de la casilla «pagada» de las obras; se leen al abrirla), y en la Bandeja, en «Lo que la app marcó sola en tus obras».
-//     Dice qué va a pasar, pide el porqué, llama a fn_factura_desmarcar(p_factura, p_motivo) y enseña lo que contesta la base
-//     (también cuando dice que no). La función es de la base (aquí, de mentira, con ese contrato).
+//     Dice qué va a pasar, pide el porqué, llama a fn_bandeja_factura_desmarcar(p_factura, p_motivo) (c17, marca 2026121803) y
+//     enseña lo que contesta la base: `texto` y `aviso` si la desmarcó; que ya estaba sin marcar (`ya`: se dice y se relee); o por
+//     qué no (`bloqueada`: el libro la tiene cobrada entera). La función es de la base (aquí, de mentira, con su contrato de verdad).
 async function escenaS18(b, errs) {
   estado.c17 = true; estado.c18 = true; b19Reset();
   estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
@@ -7863,8 +7865,11 @@ async function escenaS18(b, errs) {
   }
 
   // ---- C-F38. «DESMARCAR EL COBRO» DE UNA FACTURA COBRADA: en Facturas («Facturas cobradas») y en la Bandeja («Lo que la app marcó sola») ----
-  // (la base de mentira: las facturas con la casilla «pagada» de dos obras de prueba y la función fn_factura_desmarcar(p_factura,
-  // p_motivo) → jsonb, que contesta en llano lo que hizo o, por su regla, por qué no)
+  // (la base de mentira: las facturas con la casilla «pagada» de dos obras de prueba y la función de c17
+  // fn_bandeja_factura_desmarcar(p_factura bigint, p_motivo text) → jsonb con lo que contesta la de verdad: {hecho: true, factura,
+  // antes, ahora, hito?, cobrado_bajo?, cobrado_obra?, texto, aviso?}; {hecho: false, ya: true, factura, texto} si ya estaba sin
+  // marcar (lo mira antes que el motivo); {hecho: false, bloqueada: true, factura, texto, cobros} si el libro la tiene cobrada
+  // entera (HTTP 200, sin lanzar); MX008 sin motivo; 22023 si no existe. Y deja su nota en solo_ultimo → desmarcadas)
   {
     b19Reset(); estado.c11 = true; estado.c11Fn = true; fReset();
     const obra = id => (F19.proyectos.find(p => p.id === id) || {}).nombre || '';
@@ -7873,9 +7878,15 @@ async function escenaS18(b, errs) {
       { id: 9101, num: 'ZZ-1801', proyecto_id: OB1, fecha: '2026-12-01', monto: 1200, cobrado: 1200, cobrada_el: '2026-12-10T17:00:00+00:00', estado: 'emitida' },
       { id: 9102, num: 'ZZ-1802', proyecto_id: OB2, fecha: '2026-12-03', monto: 640.5, cobrado: 640.5, cobrada_el: '2026-12-08T17:00:00+00:00', estado: 'emitida' },
       { id: 9103, num: 'ZZ-1803', proyecto_id: OB1, fecha: '2026-11-20', monto: 300, cobrado: 300, cobrada_el: '2026-12-02T17:00:00+00:00', estado: 'anulada' }] };
-    const dijo = f => `Desmarcado el cobro de la factura #${f.num} de ${obra(f.proyecto_id)}: vuelve a «por cobrar», su hito vuelve a «facturado» y «Cobrado» de la obra baja $${Number(f.monto).toLocaleString('en-US', { minimumFractionDigits: 2 })}. Quedó escrito por qué.`;
-    const NO_1802 = 'La factura #ZZ-1802 la tiene cobrada el libro por un depósito del banco: deshaz primero ese cobro en la Bandeja («Lo que contestaste estos días» → «Deshacer») y después desmárcala.';
-    const rutaFacturas = /\/rest\/v1\/facturas\?/, rutaDesmarcar = /\/rest\/v1\/rpc\/fn_factura_desmarcar$/;
+    const usd = n => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const AVISO_QB = 'La había marcado QuickBooks: si allí sigue pagada, la volverá a marcar.';
+    const dijo = f => `Desmarcada la factura #${f.num}: vuelve a estar por cobrar. Su hito volvió a «facturado». «Cobrado» de la obra bajó ${usd(f.monto)} (queda en ${usd(2000)}).`;
+    const NO_1802 = 'La factura #ZZ-1802 no se desmarca aquí: Contabilidad la tiene cobrada entera ($640.50), y la app la marcaría otra vez. Si ese dinero se devolvió o no era de esta factura, primero se deshace su cobro: en Contabilidad → Bandeja, «Lo que contestaste estos días», toca «Deshacer» en ese depósito. Después la obra queda como el libro.';
+    const YA_1804 = 'La factura #ZZ-1804 ya estaba sin marcar: no cambié nada.';
+    const FN = 'fn_bandeja_factura_desmarcar';
+    const rutaFacturas = /\/rest\/v1\/facturas\?/, rutaDesmarcar = /\/rest\/v1\/rpc\/fn_bandeja_factura_desmarcar$/;
+    // (lo que la base sabe y la lista de la pantalla todavía no: la 9104 ya se desmarcó en otro aparato)
+    const yaSinMarcar = new Set([9104]);
     const montar = async q => {
       await q.route(rutaFacturas, r => {
         const u = new URL(r.request().url());
@@ -7885,12 +7896,19 @@ async function escenaS18(b, errs) {
       });
       await q.route(rutaDesmarcar, r => {
         const a = leerArgs(r);
-        llamadas.push({ fn: 'fn_factura_desmarcar', args: a, auth: r.request().headers()['authorization'] || '' });
-        if (a.p_factura === 9102) return r.fulfill({ ...J, status: 400, body: JSON.stringify({ code: 'MX008', message: NO_1802, details: null, hint: null }) });
-        const f = S18.facturas.find(x => x.id === a.p_factura) || (a.p_factura === 9201 ? { num: 'ZZ-1811', proyecto_id: OB1, monto: 5000 } : null);
-        if (!f || !String(a.p_motivo || '').trim()) return r.fulfill({ ...J, status: 400, body: JSON.stringify({ code: '22023', message: 'Falta la factura o el porqué.', details: null, hint: null }) });
-        S18.facturas = S18.facturas.filter(x => x.id !== a.p_factura);
-        return r.fulfill({ ...J, body: JSON.stringify({ hecho: true, factura: a.p_factura, texto: dijo(f) }) });
+        llamadas.push({ fn: FN, args: a, auth: r.request().headers()['authorization'] || '' });
+        const f = S18.facturas.find(x => x.id === a.p_factura) || (a.p_factura === 9201 && !yaSinMarcar.has(9201) ? { id: 9201, num: 'ZZ-1811', proyecto_id: OB1, monto: 5000, cobrado: 5000, cobrada_el: '2026-12-15T11:18:03+00:00', qb: true } : null);
+        if (!f) return r.fulfill({ ...J, status: 400, body: JSON.stringify({ code: '22023', message: 'No existe esa factura.', details: null, hint: null }) });
+        const fac = { id: f.id, num: f.num, proyecto_id: f.proyecto_id };
+        if (yaSinMarcar.has(f.id)) { S18.facturas = S18.facturas.filter(x => x.id !== f.id); return r.fulfill({ ...J, body: JSON.stringify({ hecho: false, ya: true, factura: fac, texto: YA_1804 }) }); }
+        if (!String(a.p_motivo || '').trim()) return r.fulfill({ ...J, status: 400, body: JSON.stringify({ code: 'MX008', message: `Para desmarcar la factura #${f.num}, di por qué (queda escrito).`, details: null, hint: null }) });
+        if (f.id === 9102) return r.fulfill({ ...J, body: JSON.stringify({ hecho: false, bloqueada: true, factura: fac, texto: NO_1802,
+          cobros: [{ cobro_id: 'c0b10000-0000-4000-8000-000000001802', fecha: '2026-12-08', monto: 640.5, medio: 'banco', movimiento_id: 'ZZ-mov-1802', hecho_id: 'ec400000-0000-4000-8000-000000001802', que_hacer: 'deshacer' }] }) });
+        S18.facturas = S18.facturas.filter(x => x.id !== f.id); yaSinMarcar.add(f.id);
+        if (B19.rastro) B19.desmarcadas = (B19.desmarcadas || []).concat([{ el: '2026-12-18T15:00:00+00:00', por: 'ZZ-dueno', id: f.id, num: f.num, proyecto_id: f.proyecto_id, motivo: String(a.p_motivo).trim(),
+          antes: { pagada: true, cobrada_el: f.cobrada_el, cobrado: f.cobrado }, cobrado_libro: 0, hito: { id: 81, antes: 'cobrado', ahora: 'facturado' }, bajado: f.monto, cobrado_obra: 2000 }]);
+        return r.fulfill({ ...J, body: JSON.stringify({ hecho: true, factura: fac, antes: { pagada: true, cobrada_el: f.cobrada_el, cobrado: f.cobrado, ...(f.qb ? { metodo_cobro: 'quickbooks' } : {}) }, ahora: { pagada: false, cobrado: 0 },
+          hito: { id: 81, antes: 'cobrado', ahora: 'facturado' }, cobrado_bajo: f.monto, cobrado_obra: 2000, texto: dijo(f), ...(f.qb ? { aviso: AVISO_QB } : {}) }) });
       });
     };
     const cuantas = (n0, fn) => desde(n0).filter(l => l.fn === fn).length, ultima = (n0, fn) => desde(n0).filter(l => l.fn === fn).pop();
@@ -7898,6 +7916,8 @@ async function escenaS18(b, errs) {
 
     // -- en Facturas, en la computadora y en el teléfono --
     for (const w of [1280, 390]) {
+      if (w === 390) { yaSinMarcar.delete(9101); yaSinMarcar.add(9104); }
+      S18.facturas = S18.facturas.filter(x => x.id !== 9104).concat([{ id: 9104, num: 'ZZ-1804', proyecto_id: OB2, fecha: '2026-11-28', monto: 410, cobrado: 410, cobrada_el: '2026-12-05T17:00:00+00:00', estado: 'emitida' }]);
       if (w === 390) S18.facturas.unshift({ id: 9101, num: 'ZZ-1801', proyecto_id: OB1, fecha: '2026-12-01', monto: 1200, cobrado: 1200, cobrada_el: '2026-12-10T17:00:00+00:00', estado: 'emitida' });
       const cx = await b.newContext({ viewport: { width: w, height: w < 700 ? 844 : 1000 }, deviceScaleFactor: w < 1024 ? 2 : 1, isMobile: w < 1024, hasTouch: w < 1024, serviceWorkers: 'block' });
       await simular(cx, 'dueno');
@@ -7916,25 +7936,25 @@ async function escenaS18(b, errs) {
       await q.locator('#ct-fac-cobradas summary').click(); await q.waitForSelector('#ct-fac-cobradas [data-fac-cobrada]', { timeout: 8000 }).catch(() => {});
       const filas = await q.locator('#ct-fac-cobradas [data-fac-cobrada]').evaluateAll(ls => ls.map(li => li.textContent.replace(/\s+/g, ' ').trim()));
       ok(`(${w} px) C-F38 · …al abrirla lee las facturas con la casilla «pagada» de las obras (lo último cobrado arriba; la anulada no sale), cada una con su número, su obra, su monto, cuándo se marcó y «Desmarcar el cobro»`,
-        lecturas.slice(l0).filter(l => /^facturas\?.*pagada=is\.true/.test(l)).length === 1 && filas.length === 2
+        lecturas.slice(l0).filter(l => /^facturas\?.*pagada=is\.true/.test(l)).length === 1 && filas.length === 3
           && filas[0].startsWith(`#ZZ-1801 ${obra(OB1)} · del `) && filas[0].includes('$1,200.00 · marcada cobrada el ') && filas[0].endsWith('Desmarcar el cobro')
-          && filas[1].startsWith(`#ZZ-1802 ${obra(OB2)} · del `) && filas[1].includes('$640.50') && cuantas(n0, 'fn_factura_desmarcar') === 0, JSON.stringify(filas));
+          && filas[1].startsWith(`#ZZ-1802 ${obra(OB2)} · del `) && filas[1].includes('$640.50') && cuantas(n0, FN) === 0, JSON.stringify(filas));
       // el botón: dice qué va a pasar y pide el porqué; sin porqué no llama
       await q.locator('[data-fac-desmarcar="9101"]').click(); await q.waitForTimeout(120);
       const que = await plano(q, '#ct-fac-cobradas .ct-form .ct-form-t');
       await foto(q, `s18-cf38-facturas-${w}`);
-      ok(`(${w} px) C-F38 · «Desmarcar el cobro» NO HACE NADA TODAVÍA: dice de qué factura es y, en llano, qué va a pasar (deja de estar cobrada en su obra, su hito vuelve a «facturado», «Cobrado» baja; no se borra nada y queda escrito quién, cuándo y por qué; no toca el dinero del banco) y pide el porqué`,
-        cuantas(n0, 'fn_factura_desmarcar') === 0 && que.startsWith(`Desmarcar el cobro de la factura #ZZ-1801 de ${obra(OB1)} ($1,200.00). Qué va a pasar: en su obra deja de estar cobrada y vuelve a «por cobrar», su hito vuelve a «facturado» y «Cobrado» baja lo que ella había sumado. No se borra nada: queda escrito quién la desmarcó, cuándo y por qué.`)
-          && /no el dinero del banco/.test(que) && sinJerga(que) && (await q.locator('#ct-fac-cobradas .ct-form textarea[name="motivo"]').count()) === 1
+      ok(`(${w} px) C-F38 · «Desmarcar el cobro» NO HACE NADA TODAVÍA: dice de qué factura es y, en llano, qué va a pasar COMO LO HACE LA BASE (deja de estar cobrada en su obra, con lo que el libro sí tenga cobrado; su hito vuelve a «facturado» si es el suyo y nada más lo sostiene; «Cobrado» baja lo que le sobre, nunca más que el dinero de esa factura; no se borra nada y queda escrito quién, cuándo y por qué; no toca el dinero del banco, y la que el libro tiene cobrada entera no se desmarca) y pide el porqué`,
+        cuantas(n0, FN) === 0 && que.startsWith(`Desmarcar el cobro de la factura #ZZ-1801 de ${obra(OB1)} ($1,200.00). Qué va a pasar: en su obra deja de estar cobrada y vuelve a «por cobrar» (con lo que el libro sí tenga cobrado de ella); su hito vuelve a «facturado» si es el suyo y ninguna otra factura cobrada lo sostiene; y «Cobrado» de la obra baja lo que le sobre, nunca más que el dinero de esta factura. No se borra nada: queda escrito quién la desmarcó, cuándo y por qué.`)
+          && /no el dinero del banco: si el libro la tiene cobrada entera \(por un depósito o un pago en línea\), la base no la desmarca y te dice qué cobro es y qué deshacer primero\.$/.test(que) && sinJerga(que) && (await q.locator('#ct-fac-cobradas .ct-form textarea[name="motivo"]').count()) === 1
           && (await plano(q, '#ct-fac-cobradas .ct-form button[type="submit"]')) === 'Desmarcar el cobro', que);
       await q.locator('#ct-fac-cobradas .ct-form button[type="submit"]').click(); await q.waitForTimeout(120);
-      ok(`(${w} px) C-F38 · …sin el porqué no llama a la base: «Falta el porqué…»`, cuantas(n0, 'fn_factura_desmarcar') === 0 && /^Falta el porqué/.test(await plano(q, '#ct-fac-cobradas .ct-form .ct-error')), await plano(q, '#ct-fac-cobradas .ct-form .ct-error'));
+      ok(`(${w} px) C-F38 · …sin el porqué no llama a la base: «Falta el porqué…»`, cuantas(n0, FN) === 0 && /^Falta el porqué/.test(await plano(q, '#ct-fac-cobradas .ct-form .ct-error')), await plano(q, '#ct-fac-cobradas .ct-form .ct-error'));
       await q.locator('#ct-fac-cobradas .ct-form textarea[name="motivo"]').fill('El cheque del cliente vino devuelto');
       await enviar(q, '#ct-fac-cobradas'); await q.waitForSelector('[data-fac-desmarcada]', { timeout: 8000 }).catch(() => {});
-      const c1 = ultima(n0, 'fn_factura_desmarcar'), resp = (await q.locator('[data-fac-desmarcada]').count()) ? await plano(q, '[data-fac-desmarcada]') : '(sin respuesta a la vista)';
+      const c1 = ultima(n0, FN), resp = (await q.locator('[data-fac-desmarcada]').count()) ? await plano(q, '[data-fac-desmarcada]') : '(sin respuesta a la vista)';
       const esperado = dijo({ num: 'ZZ-1801', proyecto_id: OB1, monto: 1200 });
-      ok(`(${w} px) C-F38 · con el porqué, llama a fn_factura_desmarcar(p_factura, p_motivo) con la factura y lo escrito, UNA vez, y ENSEÑA LO QUE CONTESTÓ LA BASE (en la lista y en el aviso); la factura sale de «Facturas cobradas», que sigue abierta y se volvió a leer`,
-        cuantas(n0, 'fn_factura_desmarcar') === 1 && !!c1 && JSON.stringify(c1.args) === '{"p_factura":9101,"p_motivo":"El cheque del cliente vino devuelto"}' && resp === esperado && (await plano(q, '#toast')) === esperado
+      ok(`(${w} px) C-F38 · con el porqué, llama a fn_bandeja_factura_desmarcar(p_factura, p_motivo) con la factura y lo escrito, UNA vez, y ENSEÑA LO QUE CONTESTÓ LA BASE (en la lista y en el aviso); la factura sale de «Facturas cobradas», que sigue abierta y se volvió a leer`,
+        cuantas(n0, FN) === 1 && !!c1 && JSON.stringify(c1.args) === '{"p_factura":9101,"p_motivo":"El cheque del cliente vino devuelto"}' && resp === esperado && (await plano(q, '#toast')) === esperado
           && (await q.locator('[data-fac-cobrada="9101"]').count()) === 0 && (await q.locator('[data-fac-cobrada="9102"]').count()) === 1 && await q.locator('#ct-fac-cobradas').evaluate(d => d.open)
           && await q.locator('#ct-fac-cobradas .ct-form').isHidden() && lecturas.slice(l0).filter(l => /^facturas\?.*pagada=is\.true/.test(l)).length === 2, JSON.stringify({ args: c1 && c1.args, resp }));
       // la base dice que no (su regla): se enseña tal cual, nada cambia y se puede tocar otra vez
@@ -7942,9 +7962,19 @@ async function escenaS18(b, errs) {
       await q.locator('[data-fac-desmarcar="9102"]').click(); await q.waitForTimeout(120);
       await q.locator('#ct-fac-cobradas .ct-form textarea[name="motivo"]').fill('Se marcó por error');
       await enviar(q, '#ct-fac-cobradas');
-      ok(`(${w} px) C-F38 · si la base dice que no (el libro la tiene cobrada por un depósito), SE ENSEÑA LO QUE DIJO, tal cual; la factura sigue en la lista y el botón se puede tocar otra vez`,
-        cuantas(n0, 'fn_factura_desmarcar') === 1 && (await plano(q, '#ct-fac-cobradas .ct-form .ct-error')) === NO_1802 && (await q.locator('[data-fac-cobrada="9102"]').count()) === 1
+      ok(`(${w} px) C-F38 · si la base dice que no SIN LANZAR ({hecho: false, bloqueada: true, texto, cobros}: el libro la tiene cobrada entera por un depósito), SE ENSEÑA SU TEXTO, tal cual (qué cobro es y qué deshacer primero); nada se da por hecho, la factura sigue en la lista, no se relee y el botón se puede tocar otra vez`,
+        cuantas(n0, FN) === 1 && (await plano(q, '#ct-fac-cobradas .ct-form .ct-error')) === NO_1802 && (await q.locator('[data-fac-cobrada="9102"]').count()) === 1
+          && lecturas.slice(l0).filter(l => /^facturas\?.*pagada=is\.true/.test(l)).length === 2
           && await q.locator('#ct-fac-cobradas .ct-form button[type="submit"]').isEnabled() && (await q.evaluate(() => window.MXP_CONTA._estado.ocupado)) === false, await plano(q, '#ct-fac-cobradas .ct-form .ct-error'));
+      // la que ya estaba sin marcar (se desmarcó en otro aparato y la lista de aquí era vieja): no es un error; se dice y se relee
+      n0 = llamadas.length;
+      await q.locator('[data-fac-desmarcar="9104"]').click(); await q.waitForTimeout(120);
+      await q.locator('#ct-fac-cobradas .ct-form textarea[name="motivo"]').fill('Se marcó por error');
+      await enviar(q, '#ct-fac-cobradas'); await q.waitForSelector('[data-fac-desmarcada]', { timeout: 8000 }).catch(() => {});
+      const respYa = (await q.locator('[data-fac-desmarcada]').count()) ? await plano(q, '[data-fac-desmarcada]') : '(sin respuesta a la vista)';
+      ok(`(${w} px) C-F38 · si la base contesta que YA ESTABA SIN MARCAR ({hecho: false, ya: true, texto}), no sale como error: se dice lo que contestó, la lista SE VUELVE A LEER y ese renglón viejo ya no está`,
+        cuantas(n0, FN) === 1 && respYa === YA_1804 && (await plano(q, '#toast')) === YA_1804 && (await q.locator('[data-fac-cobrada="9104"]').count()) === 0 && (await q.locator('[data-fac-cobrada="9102"]').count()) === 1
+          && (await q.locator('#ct-fac-cobradas .ct-form .ct-error').count()) === 0 && lecturas.slice(l0).filter(l => /^facturas\?.*pagada=is\.true/.test(l)).length === 3, respYa);
       const ancho = await q.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
       ok(`(${w} px) C-F38 · …y la página no se desplaza a los lados`, ancho.sw <= ancho.cw + 1, JSON.stringify(ancho));
       await cx.close();
@@ -7962,8 +7992,8 @@ async function escenaS18(b, errs) {
     let n0 = llamadas.length;
     const botones = await q.locator('#ct-bn-cobradas [data-bn-desmarcar]').evaluateAll(bs => bs.map(x => x.dataset.bnDesmarcar + ':' + x.textContent.trim()));
     const notaBn = (await q.locator('#ct-bn-cobradas .ct-nota').count()) ? await plano(q, '#ct-bn-cobradas .ct-nota') : '';
-    ok('(18-dic, C-F38) EN LA BANDEJA, «Lo que la app marcó sola en tus obras»: la factura que sigue cobrada trae «Desmarcar el cobro» en su renglón; la que ya se deshizo, no. Y la nota ya no manda a la ficha de la obra (que no tiene con qué): dice «desmarca la factura en la obra con «Desmarcar el cobro», en su renglón…»',
-      JSON.stringify(botones) === '["9201:Desmarcar el cobro"]' && /si un pago se devuelve, desmarca la factura en la obra con «Desmarcar el cobro», en su renglón/.test(notaBn) && /Las demás facturas cobradas están en Facturas, en «Facturas cobradas»\./.test(notaBn),
+    ok('(18-dic, C-F38) EN LA BANDEJA, «Lo que la app marcó sola en tus obras»: la factura que sigue cobrada trae «Desmarcar el cobro» en su renglón; la que ya se deshizo, no. Y la nota ya no manda a la ficha de la obra (que no tiene con qué): dice «desmarca la factura en la obra con «Desmarcar el cobro», en su renglón…», y que mientras el libro la tenga cobrada entera la base no la desmarca y dice qué deshacer primero',
+      JSON.stringify(botones) === '["9201:Desmarcar el cobro"]' && /si un pago se devuelve, desmarca la factura en la obra con «Desmarcar el cobro», en su renglón\. Mientras el libro la tenga cobrada entera, la base no la desmarca: te dice qué cobro es y qué deshacer primero\. Cuando ya no, la desmarca \(su hito vuelve a «facturado» si es el suyo y «Cobrado» baja lo que le sobre; queda escrito por qué\)\./.test(notaBn) && /Las demás facturas cobradas están en Facturas, en «Facturas cobradas»\./.test(notaBn),
       JSON.stringify({ botones, nota: notaBn.slice(0, 60) }));
     if (botones.length) {
       await q.locator('[data-bn-desmarcar="9201"]').click(); await q.waitForTimeout(120);
@@ -7972,15 +8002,26 @@ async function escenaS18(b, errs) {
       await q.locator('#ct-bn-cobradas .ct-form textarea[name="motivo"]').fill('El pago en línea se devolvió');
       const leer0 = desde(n0).filter(l => l.fn === 'fn_bandeja_leer').length;
       await enviar(q, '#ct-bn-cobradas'); await q.waitForSelector('[data-bn-desmarcada]', { timeout: 8000 }).catch(() => {});
-      const c1 = ultima(n0, 'fn_factura_desmarcar'), esperado = dijo({ num: 'ZZ-1811', proyecto_id: OB1, monto: 5000 });
+      const c1 = ultima(n0, FN), esperado = dijo({ num: 'ZZ-1811', proyecto_id: OB1, monto: 5000 }) + ' ' + AVISO_QB;
       const ren = (await q.locator('[data-bn-cobrada="9201"]').count()) ? await plano(q, '[data-bn-cobrada="9201"]') : '(sin renglón)';
-      ok('(C-F38) …dice qué va a pasar y pide el porqué; con él llama a fn_factura_desmarcar con esa factura y lo escrito, UNA vez, enseña lo que contestó la base (el aviso y, en su renglón, «Desmarcada ahora. …»), el botón de esa factura ya no sale y la Bandeja se vuelve a leer',
-        que.startsWith(`Desmarcar el cobro de la factura #ZZ-1811 de ${obra(OB1)}. Qué va a pasar: `) && sinJerga(que) && cuantas(n0, 'fn_factura_desmarcar') === 1 && !!c1
+      ok('(C-F38) …dice qué va a pasar y pide el porqué; con él llama a fn_bandeja_factura_desmarcar con esa factura y lo escrito, UNA vez, enseña lo que contestó la base, SU TEXTO Y SU AVISO (lo que no se movió: «La había marcado QuickBooks…»), en el aviso de abajo y en su renglón («Desmarcada ahora. …»), el botón de esa factura ya no sale y la Bandeja se vuelve a leer',
+        que.startsWith(`Desmarcar el cobro de la factura #ZZ-1811 de ${obra(OB1)}. Qué va a pasar: `) && sinJerga(que) && cuantas(n0, FN) === 1 && !!c1
           && JSON.stringify(c1.args) === '{"p_factura":9201,"p_motivo":"El pago en línea se devolvió"}' && (await plano(q, '#toast')) === esperado && ren.includes('Desmarcada ahora. ' + esperado)
           && (await q.locator('#ct-bn-cobradas [data-bn-desmarcar]').count()) === 0 && desde(n0).filter(l => l.fn === 'fn_bandeja_leer').length > leer0 && (await q.locator('#conta-raiz .ct-rojo').count()) === 0,
         JSON.stringify({ args: c1 && c1.args, ren: ren.slice(0, 200) }));
+      // otra visita (lo de esta ya no está en la pantalla): el botón sigue sin salir, por lo que la BASE dejó escrito al lado
+      await q.evaluate(() => window.MXP_CONTA._estado.bn.desmarcadas.clear());
+      await ir(q, 'resumen'); await pintado(q).catch(() => {}); await q.evaluate(() => { window.MXP_CONTA._estado.bn.abiertas.cobradas = true; });
+      await ir(q, 'bandeja'); await pintado(q); await q.waitForSelector('#ct-bn-cobradas', { timeout: 8000 }).catch(() => {});
+      const ren2 = (await q.locator('[data-bn-cobrada="9201"]').count()) ? await plano(q, '[data-bn-cobrada="9201"]') : '(sin renglón)';
+      ok('(C-F38) …y EN OTRA VISITA el botón de esa factura SIGUE SIN SALIR: la base no toca el renglón de lo que marcó, deja su nota al lado (solo_ultimo → desmarcadas), y la pantalla la lee: «Después la desmarcaste (cuándo): «el porqué».» Si la rutina la marcara otra vez, su renglón nuevo (posterior a la nota) lo traería de nuevo',
+        (await q.locator('#ct-bn-cobradas [data-bn-desmarcar]').count()) === 0 && (await q.locator('[data-bn-desmarcada]').count()) === 0 && /Después la desmarcaste \(.+\): «El pago en línea se devolvió»\./.test(ren2), ren2.slice(0, 260));
+      B19.rastro = B19.rastro.concat([{ el: '2026-12-19T11:18:03+00:00', que: 'cobrada', corrio: 'rutina', id: 9201, num: 'ZZ-1811', proyecto_id: OB1, sumado: 5000 }]);
+      await ir(q, 'resumen'); await pintado(q).catch(() => {}); await ir(q, 'bandeja'); await pintado(q); await q.waitForSelector('#ct-bn-cobradas', { timeout: 8000 }).catch(() => {});
+      const bot3 = await q.locator('#ct-bn-cobradas [data-bn-desmarcar]').evaluateAll(bs => bs.map(x => x.dataset.bnDesmarcar));
+      ok('(C-F38) …y si la rutina LA MARCA OTRA VEZ (un renglón posterior a la nota), su renglón nuevo trae el botón; el viejo, no', JSON.stringify(bot3) === '["9201"]' && (await q.locator('[data-bn-cobrada="9201"]').count()) === 2, JSON.stringify(bot3));
     }
-    B19.rastro = null;
+    B19.rastro = null; B19.desmarcadas = null;
     await cx.close();
   }
 

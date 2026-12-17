@@ -13,7 +13,9 @@
 --
 -- QUÉ HACE: lo mismo que deja la c17-bandeja.sql de hoy (marca 2026121803),
 -- sin volver a pegarla entera. Añade UNA función, la que usará el botón
--- «Desmarcar» de la ficha cuando se publique la app:
+-- «Desmarcar el cobro» cuando se publique la app (está en Contabilidad: en
+-- Facturas, en «Facturas cobradas», y en la Bandeja, en «Lo que la app
+-- marcó sola en tus obras»):
 --   · La factura deja de estar marcada cobrada. Si Contabilidad tiene un
 --     pago a cuenta suyo, se queda con ese abono.
 --   · Su hito vuelve de «cobrado» a «facturado» (si es el suyo, su monto
@@ -41,8 +43,9 @@
 -- MX000, no toca nada y dice qué pegar antes. AL FINAL enseña filas «ok:»;
 -- si algo no sale como se espera, para con MX000 y no queda nada hecho.
 --
--- DESPUÉS: publicar la app con el botón «Desmarcar» en la ficha de la obra.
--- Hasta entonces no cambia nada de lo que ves.
+-- DESPUÉS: publicar la app con el botón «Desmarcar el cobro» (Contabilidad
+-- → Facturas → «Facturas cobradas», y en la Bandeja). Hasta entonces no
+-- cambia nada de lo que ves.
 -- =====================================================================
 set local lock_timeout = '500ms';
 
@@ -533,7 +536,7 @@ begin
   end if;
   v_filas := v_filas || case when v_x = '' then 'ok: los cuadres de la Bandeja, en verde'
     else 'ok: los cuadres de la Bandeja están igual que antes de pegar. OJO, no es de este arreglo y ya estaba así: en rojo, ' || v_x end::text;
-  v_filas := v_filas || 'ok: listo. Falta publicar la app con el botón «Desmarcar» en la ficha de la obra; hasta entonces no cambia nada de lo que ves'::text;
+  v_filas := v_filas || 'ok: listo. Falta publicar la app con el botón «Desmarcar el cobro» (en Contabilidad → Facturas → «Facturas cobradas», y en la Bandeja); hasta entonces no cambia nada de lo que ves'::text;
   perform set_config('mx_f38.filas', array_to_string(v_filas, chr(10)), true);
 end $$;
 

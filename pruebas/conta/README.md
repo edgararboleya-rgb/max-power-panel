@@ -197,6 +197,13 @@ rehace, y el pegado termina con sus 9 filas.
   de tiempos: en una base donde ya corrieron la parte 2 y la parte 1 y
   pasó el autovacuum (la tabla del banco vacía), sale `lineal=f` también
   con la suite entera; en una base recién copiada, siempre `true`.
+  **18-dic:** con las pruebas nuevas, la c6 en 2 (449.936 y 452.450 bytes:
+  de la 1 a la 142 y de la 143 a la 208) y la c17 en 2 (349.383 y 353.656:
+  1 a 78 y 79 a 118); la c10 no cambió. Probado otra vez en el banco, sobre
+  las dos copias con los cuatro arreglos del 18-dic: las mismas filas con
+  la suite entera que con sus partes (en orden, al revés y encima de la
+  tabla llena); en la copia como producción 208 de 208 y 118 de 118, y en
+  la de los datos de verdad 204 y las 4 omitidas de siempre, y 118 de 118.
 
 - **C-F29 (14-dic): la obra de ese día, solo en lo que puede llevarla.**
   `docs/conta/arreglos/2026-12-14-obra-del-dia.sql`, después del lote del
@@ -3581,7 +3588,8 @@ su cobro y «deshacer»; las que el libro no tiene, desmarcadas con «Cobrado».
 En producción: `docs/conta/arreglos/2026-12-18-desmarcar-factura.sql` (pide
 la Bandeja de la marca 2026121802; 8 filas «ok: …»; al pegarlo no desmarca
 nada; pegado dos veces, «ya tenía»). Trae la función nueva y la rutina de la
-madrugada con lo de arriba. El botón de la ficha es de la pantalla.
+madrugada con lo de arriba. El botón es de la pantalla y va en Contabilidad
+(abajo, «La semana del 18-dic en la pantalla»), no en la ficha de la obra.
 
 ### La semana del 18-dic en la pantalla (C-F40, C-F41 lote 2, C-F38)
 
@@ -3646,19 +3654,70 @@ hace nada todavía: dice de qué factura es y qué va a pasar, pide el porqué
 también cuando dice que no. Los dos avisos que mandaban a la ficha ahora
 nombran el botón.
 
-La función es de la base y se hace en otra rama. La pantalla llama a
-`fn_factura_desmarcar(p_factura, p_motivo) → jsonb` (el nombre, en la
-constante `FN_DESMARCAR` de `conta.js`): manda el número interno de la
-factura tal como lo leyó (en la base es un entero, no un uuid) y el porqué;
-enseña `texto` de la contestación; si viene `hecho: false` (u `ok: false`),
-enseña `por_que` y no da nada por hecho; un error de regla (MX…, 22023,
-42501) se enseña tal cual. Lo que dice «qué va a pasar» (deja de estar
-cobrada en su obra, su hito vuelve a «facturado», «Cobrado» baja, queda
-escrito, no toca el dinero del banco) hay que cuadrarlo con lo que la función
-haga de verdad al juntar las ramas. En `pantalla.js` la función es de
-mentira, con ese contrato. Tres comprobaciones de antes cambian de texto con
-esto (el botón al final de dos renglones del rastro y la frase del pie de
-Cobros en línea).
+**Juntadas las dos ramas (18-dic).** La pantalla llama a la función de
+verdad, `fn_bandeja_factura_desmarcar(p_factura bigint, p_motivo text) →
+jsonb` (c17, marca 2026121803; el nombre, en la constante `FN_DESMARCAR` de
+`conta.js`), con el número interno de la factura tal como lo leyó y el
+porqué. Con lo que contesta:
+
+- `{hecho: true, texto, aviso?}`: enseña `texto` y, detrás, `aviso` (lo que
+  NO se movió y por qué: el hito que sostiene otra factura, «Cobrado» que no
+  llevaba contado ese dinero, la que marcó QuickBooks y volverá a marcar), en
+  la lista y en el aviso de abajo, y vuelve a leer.
+- `{hecho: false, ya: true, texto}` (ya estaba sin marcar: la lista de la
+  pantalla era vieja): no es un error; lo dice igual y vuelve a leer.
+- `{hecho: false, bloqueada: true, texto, cobros}` (el libro la tiene cobrada
+  entera): enseña `texto` en la forma, que dice qué cobro es y qué deshacer
+  primero; nada se da por hecho y el botón se puede tocar otra vez. Solo
+  `hecho: true` es hecho. Si Edgar ya se fue de la página, ese «no» sale en
+  el aviso de abajo.
+- un error de regla (MX008, 22023, 42501) se enseña tal cual; uno que no es
+  de las reglas, sin su texto técnico; sin la función en la base (el arreglo
+  sin pegar), «A la base le falta lo de desmarcar un cobro…».
+
+«Qué va a pasar» dice lo que la función hace: la factura vuelve a «por
+cobrar» con lo que el libro sí tenga cobrado, el hito vuelve a «facturado»
+si es el suyo y ninguna otra factura cobrada lo sostiene, «Cobrado» baja lo
+que le sobre y nunca más que el dinero de esa factura, queda escrito, no
+toca el dinero del banco, y la que el libro tiene cobrada entera no se
+desmarca.
+
+En la Bandeja, los renglones de «Lo que la app marcó sola» son facturas que
+el libro tenía cobradas enteras: mientras siga así, el botón contesta el
+«no» con qué deshacer (la nota de esa lista lo dice); sirve de verdad cuando
+el libro ya no la tiene cobrada (el pago se devolvió) y la obra sigue
+marcada. La base no toca ese renglón al desmarcar: deja su nota al lado
+(`solo_ultimo → desmarcadas`). La pantalla la lee: el renglón de una factura
+con una nota posterior ya no trae el botón y dice «Después la desmarcaste
+(cuándo): «el porqué»»; si la rutina la marca otra vez, su renglón nuevo es
+posterior a la nota y vuelve a traerlo.
+
+En `pantalla.js` la función es de mentira, con el contrato de verdad (las
+tres contestaciones, MX008 y 22023, y la nota en `desmarcadas`): 33
+comprobaciones en `SOLO=s18`. Con el `conta.js` de antes de juntar (el
+nombre viejo, sin `aviso`, `ya` como error, el botón que volvía en la visita
+siguiente) salen en rojo las del botón. Tres comprobaciones de antes cambian
+de texto con esto (el botón al final de dos renglones del rastro y la frase
+del pie de Cobros en línea).
+
+**Lo que se pega y se publica (18-dic).** En producción, en este orden:
+`2026-12-18-cargos-emisor.sql`, `2026-12-18-un-comercio-un-grupo.sql`,
+`2026-12-18-desmarcar-factura.sql` (cada uno pide la marca que deja el
+anterior) y `2026-12-18-pagador-alta.sql` (aparte: pide el banco de la
+2026121406 y sube su marca, así que después va «Casar otra vez» una vez).
+Para Edgar son los archivos 12 a 15. Pegados otra vez con los demás ya
+puestos, los dos primeros paran con MX000 «ya trae este arreglo» y los
+otros dos dicen «ya tenía». Después se publica la pantalla de Contabilidad
+(`conta.js`: lo único de la app que cambia; en la página de entrada solo
+sube su número, y el casco). El número de versión que enseña la app sale
+del archivo principal de la app, que no cambia, así que sigue diciendo 319;
+lo nuevo se reconoce por «Facturas cobradas», al pie de Facturas.
+
+Queda apuntado, sin hacer: la llamada larga de C-F40 va con 6 s de reloj,
+contra los 8 s que espera la API; un cargo que empiece justo antes y tarde
+más de 2 s haría volver atrás esa llamada entera (nada a medias; la franja
+dice «Lo que entra solo no contestó»). Es el mismo tope que ya usa «Aplicar
+a los que esperan».
 
 ## 0b. La prueba final en el banco, de cero
 
