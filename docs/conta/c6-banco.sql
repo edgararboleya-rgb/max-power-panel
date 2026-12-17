@@ -11,8 +11,11 @@
 -- ESTA MISMA ENTREGA (sus marcas: c2 2026100201, c3 2026092601 y c4
 -- 2026100901; ver «CAMBIOS A c2, c3 Y c4», abajo: en la ronda 4 cambiaron
 -- c2 y c4, y en la ronda 5 c4 —la 2540 corriente—; se pegan ANTES que este,
--- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026121406
--- (fn_banco_version; la del 14-dic-2026, C-F36: el pago en línea de
+-- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026121801
+-- (fn_banco_version; la del 18-dic-2026, C-F33 alta: decir quién paga por
+-- un cliente rehace ya la propuesta de los demás depósitos de ese pagador,
+-- sin casar ni registrar nada, ver «C-F33 ALTA», abajo. La anterior,
+-- 2026121406, la del 14-dic-2026, C-F36: el pago en línea de
 -- QuickBooks —el depósito de QuickBooks Payments se propone con la factura
 -- que QuickBooks marcó pagada por ese monto, y su comisión y la suscripción
 -- del programa con su cuenta, nunca solos—, ver «C-F36», abajo. La
@@ -2233,6 +2236,40 @@
 --   recomendaba con esa razón ya quitada. Prueba: la 207 (con el c6 del
 --   14-dic falla). Va en el mismo arreglo, el de pagador-cliente.
 --
+-- C-F33 ALTA (18-dic-2026; marca 2026121801): DECIRLO REHACE YA LOS DEMÁS
+-- DEPÓSITOS DE ESE PAGADOR. Cuando Edgar dice en la tarjeta de un depósito
+-- «este pagador es este cliente», ese depósito trae al momento lo de su
+-- cliente (la pantalla rehace su propuesta), pero los OTROS depósitos de
+-- ese pagador que ya esperaban seguían como estaban hasta «Casar otra
+-- vez». Ahora:
+--   · fn_banco_pagador_alta, después de guardarlo (y también si ya lo
+--     sabía), rehace la propuesta de los demás depósitos pendientes del
+--     banco que nombran a ese pagador (el nombre entero, palabra por
+--     palabra, como lo mira la propuesta), en la misma transacción, del
+--     más nuevo al más viejo. Por fn_banco_casar (la de la app, del
+--     dueño), uno a uno, EN MODO «SOLO PROPONER».
+--   · EL MODO «SOLO PROPONER» del motor (fn_banco_casar_interno con un
+--     movimiento y el ajuste de la transacción mx_banco.solo_proponer en
+--     '1'): no casa nada (ni lo rehecho de fn_banco_sanar, ni el cruce
+--     exacto, ni las reglas fijas: se salta las rondas enteras) y rehace la
+--     propuesta de ese movimiento solo si cambió lo que mira (su firma: lo
+--     dicho de quién paga va en ella); lo demás lo deja como estaba. El
+--     ajuste solo quita: con él el motor hace menos, nunca más. NADA SE
+--     CASA NI SE REGISTRA por decirlo: lo que casa solo sigue casando en
+--     el siguiente «Casar», como siempre.
+--   · CON TOPE: hasta 12 depósitos y 2.5 s por llamada (en producción cada
+--     uno cuesta unas décimas de segundo, y la API corta a los 8 s). Dice
+--     cuántos rehízo («rehechas») y cuántos quedan («quedan»); llamarla
+--     otra vez con lo mismo («ya lo sabía») sigue con los que quedan: los
+--     ya rehechos tienen su firma al día y no se tocan.
+--   · Quitarlo (fn_banco_pagador_baja) sigue como estaba.
+--   · LA MARCA SUBE a 2026121801 (en el primer «Casar» lo pendiente se
+--     propone otra vez).
+--   Encima de producción (c6 2026121406, con el lote del 14-dic): este
+--   archivo (entero o sus tres partes), o solo
+--   docs/conta/arreglos/2026-12-18-pagador-alta.sql. Prueba, de
+--   c6-pruebas.sql: la 208 (con el c6 de antes falla).
+--
 -- C-D11 (14-dic-2026; marca 2026121405): LA TARJETA QUE CORTA A MITAD DE
 -- MES. El cierre (c9, la 50) pide cada cuenta conciliada y confirmada al
 -- último día del mes; una tarjeta corta su statement el 21 o el 22, y
@@ -2643,7 +2680,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026121406::bigint $$;
+as $$ select 2026121801::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -12580,13 +12617,20 @@ declare
   v_fuerza  boolean;
   v_trf     jsonb;
   v_conc    text;
+  -- (18-dic-2026, C-F33 alta) SOLO PROPONER: con un movimiento y el ajuste
+  -- de la transacción mx_banco.solo_proponer en '1', el motor no casa nada
+  -- (se salta lo rehecho y las rondas) y rehace la propuesta de ese
+  -- movimiento solo si cambió su firma. Solo quita: nunca hace más
+  v_solo_p  boolean := p_mov is not null and coalesce(current_setting('mx_banco.solo_proponer', true), '') = '1';
 begin
   -- Un casado a la vez en todo el banco (ver arriba, los candados).
   perform pg_advisory_xact_lock(820261001, hashtext('casar'));
   -- Primero, los casados cuyo papel se rehízo (fn_banco_sanar), y las
   -- partidas de la apertura que la tarjeta trajo antes del corte
   -- (fn_banco_apertura_previas: no esperan a que haya algo pendiente).
-  perform fn_banco_sanar();
+  if not v_solo_p then
+    perform fn_banco_sanar();
+  end if;
   if p_mov is null then
     v_n_aper := fn_banco_apertura_previas(p_cuenta);
   end if;
@@ -12645,6 +12689,8 @@ begin
 
     <<rondas>>
     loop
+      -- (18-dic-2026, C-F33 alta: solo proponer no casa nada)
+      exit rondas when v_solo_p;
       v_ronda := v_ronda + 1;
       v_hechos := 0;
 
@@ -13514,7 +13560,9 @@ begin
               where x.estado = 'pendiente' and x.fecha >= v_corte
                 and (p_mov is null or x.id = p_mov) and (p_cuenta is null or x.cuenta = p_cuenta)
                 and (p_desde is null or x.fecha >= p_desde)
-                and (p_mov is not null or x.propuesta is null
+                -- (18-dic-2026, C-F33 alta: en solo proponer, el pedido tampoco
+                -- se rehace si su firma sigue al día)
+                and ((p_mov is not null and not v_solo_p) or x.propuesta is null
                      or x.propuesta->>'firma' is distinct from
                         fn_banco_firma_mov(v_firma, v_tipos->>x.cuenta, x.monto, coalesce(x.desc_norm ~* v_pat_cd, false),
                                            v_cands->(x.id::text), fn_banco_obra_de(x, v_obras)::text,
@@ -16761,6 +16809,10 @@ revoke execute on function public.fn_banco_cuenta_personal(text, text, boolean, 
 -- banco en ESE depósito (sin él, el que la propuesta le ofreció); tiene
 -- que salir entero en el depósito, palabra por palabra, y nombrar a
 -- alguien (no solo palabras del banco). Dicho ya, no se repite.
+-- (18-dic-2026, C-F33 alta) Y LOS DEMÁS DEPÓSITOS DE ESE PAGADOR QUE YA
+-- ESPERABAN se rehacen ya (su propuesta; nada se casa ni se registra: el
+-- motor en «solo proponer»), hasta 12 y 2.5 s por llamada: devuelve
+-- «rehechas» y «quedan», y llamarla otra vez sigue con los que quedan.
 --   _rpc('fn_banco_pagador_alta', { p_movimiento, p_proyecto, p_pagador })
 -- fn_banco_pagador_baja(id, motivo) — «ya no»: se da de baja con su
 -- motivo (queda en la tabla).
@@ -16779,6 +16831,13 @@ declare
   v_cli  text;
   v_mal  text;
   v_a    banco_pagadores;
+  v_ya   boolean := false;
+  v_id   uuid;
+  v_r    jsonb;
+  v_n    int := 0;
+  v_k    int := 0;
+  v_q    int := 0;
+  v_ini  timestamptz := clock_timestamp();
 begin
   -- (por la API, solo el dueño; el SQL Editor pasa. Con la sesión del
   -- equipo tampoco vería nada: la policy no lo deja leer ni escribir)
@@ -16821,20 +16880,59 @@ begin
   end if;
   v_cli := coalesce(nullif(btrim(v_pj.cliente), ''), v_pj.nombre);
   select * into v_a from banco_pagadores a where a.pagador = v_pag and a.proyecto_id = v_pj.id and a.activa;
-  if found then
-    return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'proyecto_id', v_a.proyecto_id, 'cliente', v_cli, 'ya', true,
-                              'movimiento', m.id,
-                              'aviso', format('Ya lo sabía: «%s» paga por %s.', v_pag, v_cli));
+  v_ya := found;
+  if not v_ya then
+    perform set_config('mx_banco.escribe', 'pagador:' || v_pag || '|' || v_pj.id, true);
+    insert into banco_pagadores (pagador, proyecto_id, cliente, movimiento_id)
+    values (v_pag, v_pj.id, nullif(btrim(v_pj.cliente), ''), m.id)
+    returning * into v_a;
+    perform set_config('mx_banco.escribe', '', true);
   end if;
-  perform set_config('mx_banco.escribe', 'pagador:' || v_pag || '|' || v_pj.id, true);
-  insert into banco_pagadores (pagador, proyecto_id, cliente, movimiento_id)
-  values (v_pag, v_pj.id, nullif(btrim(v_pj.cliente), ''), m.id)
-  returning * into v_a;
-  perform set_config('mx_banco.escribe', '', true);
-  return jsonb_build_object('id', v_a.id, 'pagador', v_a.pagador, 'proyecto_id', v_a.proyecto_id, 'cliente', v_cli, 'ya', false,
-                            'movimiento', m.id,
-                            'aviso', format('Lo recuerdo: lo que mande «%s» se mira primero contra lo de %s. No se registró ningún '
-                                            'cobro: el de este depósito lo confirmas tú.', v_pag, v_cli));
+  -- (18-dic-2026, C-F33 alta) LOS DEMÁS DEPÓSITOS DE ESE PAGADOR QUE YA
+  -- ESPERABAN: su propuesta se rehace ya, sin esperar a «Casar otra vez».
+  -- Los pendientes del banco que lo nombran entero, palabra por palabra
+  -- (como lo mira la propuesta), y cuya propuesta todavía no lo dice; del
+  -- más nuevo al más viejo. Por fn_banco_casar (la de la app, del dueño)
+  -- con el motor en «solo proponer»: no casa ni registra nada, y solo
+  -- rehace la propuesta si cambió su firma. Con tope (12 depósitos, 2.5 s:
+  -- la API corta a los 8 s); lo que no dio tiempo queda en «quedan», y
+  -- llamarla otra vez («ya lo sabía») sigue con ellos. También si ya lo
+  -- sabía: es lo que la hace repetible.
+  perform set_config('mx_banco.solo_proponer', '1', true);
+  for v_id in select x.id from movimientos_banco x
+               where x.estado = 'pendiente' and x.monto > 0 and left(x.cuenta, 2) = '10' and x.id <> m.id
+                 and not exists (select 1 from regexp_split_to_table(v_pag, ' ') w(w)
+                                  where position(' ' || w.w || ' '
+                                                 in ' ' || btrim(regexp_replace(upper(concat_ws(' ', x.desc_norm, x.memo)),
+                                                                                '[^[:alnum:]#&]+', ' ', 'g')) || ' ') = 0)
+                 and not coalesce(jsonb_typeof(x.propuesta->'pagador'->'alias') = 'array'
+                                  and x.propuesta->'pagador'->'alias' @> jsonb_build_array(jsonb_build_object('id', v_a.id)), false)
+               order by x.fecha desc, x.id loop
+    if v_k >= 12 or (v_k > 0 and clock_timestamp() - v_ini > interval '2500 milliseconds') then
+      v_q := v_q + 1;
+      continue;
+    end if;
+    v_k := v_k + 1;
+    v_r := fn_banco_casar(v_id);
+    if coalesce((v_r->'casar'->>'propuestas')::int, 0) > 0 then
+      v_n := v_n + 1;
+    end if;
+  end loop;
+  perform set_config('mx_banco.solo_proponer', '', true);
+  return jsonb_strip_nulls(jsonb_build_object(
+    'id', v_a.id, 'pagador', v_a.pagador, 'proyecto_id', v_a.proyecto_id, 'cliente', v_cli, 'ya', v_ya, 'movimiento', m.id,
+    'rehechas', v_n, 'quedan', case when v_q > 0 then v_q end,
+    'aviso', case when v_ya then format('Ya lo sabía: «%s» paga por %s.', v_pag, v_cli)
+                  else format('Lo recuerdo: lo que mande «%s» se mira primero contra lo de %s. No se registró ningún '
+                              'cobro: el de este depósito lo confirmas tú.', v_pag, v_cli) end
+             || case when v_n > 0
+                     then format(' %s de «%s» que ya %s: no se registró nada.',
+                                 case when v_n = 1 then 'Otro depósito' else v_n || ' depósitos más' end, v_pag,
+                                 case when v_n = 1 then 'esperaba ya lo trae también' else 'esperaban ya lo traen también' end)
+                     else '' end
+             || case when v_q > 0
+                     then format(' Quedan %s más de ese pagador por mirar: toca «Casar otra vez» y lo traerán.', v_q)
+                     else '' end));
 end $$;
 revoke execute on function public.fn_banco_pagador_alta(uuid, text, text) from public, anon, authenticated, service_role;
 grant  execute on function public.fn_banco_pagador_alta(uuid, text, text) to authenticated;
@@ -23250,7 +23348,7 @@ comment on function public.fn_prestamo_cuota_anular(uuid, text)     is 'c6: anul
 comment on function public.fn_banco_nomina(uuid, jsonb, text)       is 'c6: el journal de la nómina del proveedor anterior (antes de f11), casado con su débito del banco (SQL Editor).';
 comment on function public.fn_banco_descriptor(text, text, text, text) is 'c6: cambia lo que se reconoce en la descripción de un movimiento (SQL Editor).';
 comment on function public.fn_banco_cuenta_personal(text, text, boolean, text) is 'c6: da de alta una cuenta personal de Edgar por sus 4 últimos, o la da de baja con su motivo (SQL Editor). Solo con ella el dinero de o a esa cuenta va al patrimonio del accionista sin motivo.';
-comment on function public.fn_banco_pagador_alta(uuid, text, text) is 'c6 (C-F33): «este pagador paga por el cliente de esta obra», desde un depósito del banco; el nombre, como lo escribe el banco en ese depósito (todas sus palabras, enteras). No es SECURITY DEFINER (el dueño, con sus permisos y su policy) y no registra nada: lo que mande después ese pagador va primero contra lo de su cliente por el monto exacto.';
+comment on function public.fn_banco_pagador_alta(uuid, text, text) is 'c6 (C-F33): «este pagador paga por el cliente de esta obra», desde un depósito del banco; el nombre, como lo escribe el banco en ese depósito (todas sus palabras, enteras). No es SECURITY DEFINER (el dueño, con sus permisos y su policy) y no registra nada: lo que mande después ese pagador va primero contra lo de su cliente por el monto exacto; y los demás depósitos suyos que ya esperaban rehacen ya su propuesta (el motor en «solo proponer»: nada se casa; hasta 12 y 2.5 s; devuelve rehechas y quedan).';
 comment on function public.fn_banco_pagador_baja(uuid, text)       is 'c6 (C-F33): quita que un pagador paga por un cliente, con su motivo (queda en banco_pagadores), y rehace ya, por fn_banco_casar, la propuesta de los depósitos pendientes que lo nombraban (ninguno sigue diciendo «Me dijiste que…»). No es SECURITY DEFINER.';
 comment on function public.fn_banco_pagador_de(text)               is 'c6 (C-F33): el nombre de quien paga que trae la descripción de un depósito (la primera tira de palabras que no son del banco), o nulo. Solo mira el texto: la ejecuta también authenticated.';
 comment on function public.fn_banco_version()                       is 'c6: la marca de esta versión del banco (AAAAMMDDNN).';

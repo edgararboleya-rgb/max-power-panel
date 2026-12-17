@@ -207,6 +207,100 @@
 --   Lo que Edgar deshizo de un depósito así no se le recomienda otra vez.
 --   En producción, el arreglo docs/conta/arreglos/2026-12-14-bandeja-cobros.sql
 --   (después del de C-F30 y del del pago en línea de c6).
+-- 18-dic-2026 (C-F32, marca 2026121801): LO QUE COBRA LA PROPIA TARJETA NO
+--   ESPERA UN RECIBO. Los intereses, la anualidad o su renovación, el
+--   recargo por pagar tarde, la comisión por comprar fuera… los cobra el
+--   emisor de la tarjeta (o el banco): no tienen ni tendrán recibo, ni obra.
+--   El banco (c6) reconoce los que nombra su descriptor; los demás (en
+--   producción, «RENEWAL MEMBERSHIP FEE») se quedaban «sin ticket», como la
+--   compra de un comercio, cada uno con su grupo. Ahora la Bandeja los
+--   reconoce por la descripción ENTERA (fn_bandeja_emisor: todas sus
+--   palabras son de las que usa un emisor —«INTEREST CHARGE ON PURCHASES»,
+--   «LATE PAYMENT FEE»—; con una sola palabra de otro, el nombre de un
+--   comercio, no: «ZZ GYM ANNUAL MEMBERSHIP FEE» es de ese comercio), los
+--   junta en dos contrapartes («C:EMISOR INTERESES» y «C:EMISOR CARGOS») y
+--   propone su gasto sin obra: los intereses a la cuenta de los intereses
+--   de la tarjeta (la del descriptor de c6: 7100) y lo demás a la de los
+--   cargos del banco y de la tarjeta (6130). Solo en un CARGO (nunca en un
+--   depósito), solo si c6 no dice otra cosa de él, y después de lo que
+--   Edgar haya dicho de ellos (lo recordado manda). NADA ENTRA SOLO por
+--   esto: es una recomendación con su «Así es» (o la decisión del grupo).
+--   La recomendación lleva `emisor` («interes» o «cargo»): la pantalla
+--   puede no pedir el recibo. En producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-cargos-emisor.sql.
+-- 18-dic-2026 (C-F34, marca 2026121802): UN COMERCIO, UN GRUPO. El banco
+--   escribe el mismo comercio de varias formas (con la cartera del teléfono
+--   delante —«AplPay»—, con el nombre cortado a veinte letras y la ciudad
+--   pegada —«THE HOME DEPOTAMPA FL»—, con un número pegado, con otra
+--   ortografía —«WAL-MART», «WM SUPERCENTER», «WALMART»—) y cada forma era
+--   una contraparte: en la Bandeja, una cadena salía partida en cuatro
+--   grupos, cada uno con su decisión y su regla. fn_bandeja_comercio ahora:
+--   quita también la cartera («APLPAY», «GGLPAY»…) y lo que pone el
+--   procesador («BT», o dos letras y un número: «PC 9999 …»); reconoce
+--   una cadena cortada con la ciudad pegada SOLO donde el banco corta de
+--   verdad (con la cartera del teléfono delante, el estado al final y el
+--   corte en la letra veinte, en mitad de una palabra: ahí el nombre que
+--   queda tiene que ser, entero, el comienzo de una cadena de la lista);
+--   junta las formas de una misma cadena (c_alias; con ellas entran en la
+--   lista «WM SUPERCENTER», «SAMSCLUB», «O REILLY», «WALGREENS» y «CVS»,
+--   que como las demás solo se reconocen escritas enteras: «CVS ZZ MOTORS»
+--   es «CVS»); quita la ciudad de dos o tres palabras («SAN FRANCISCO»,
+--   «WEST PALM BEACH», «MIAMI BEACH») y no solo la de una, sin dejar por
+--   eso el nombre en una sola palabra; del primer nombre con un número
+--   LARGO pegado (seis cifras o más, una referencia) se queda con el
+--   nombre; y «GOOGLE GOOGLE ONE» es «GOOGLE ONE». (Revisión, misma marca:
+--   aún no se había pegado. La primera versión reconocía la cadena por
+--   cómo EMPIEZA el nombre, en cualquier sitio, y quitaba cualquier número
+--   pegado: «CITY ELECTRONICS REPAIR» salía «CITY ELECTRIC», «HOME DEPOSIT»
+--   «HOME DEPOT», y «SUPER8 MOTEL» y «SUPER1 FOODS», «SUPER». Como la
+--   clave decide el grupo, lo recordado y lo que entra solo, una regla
+--   «que entre solo» de la cadena habría registrado el cargo del otro. Ya
+--   no: empezar como una cadena no es serlo.) LO QUE NO CAMBIA: una financiadora (Klarna,
+--   Affirm, Afterpay, y ahora Sezzle) es ELLA, una sola contraparte, nunca
+--   el comercio de detrás; PayPal sigue con su tienda de detrás («PAYPAL
+--   CANVA», que no es «CANVA»); una marca corta o que es también una palabra
+--   (TARGET, SHELL, SUBWAY) solo se reconoce entera; y el nombre sigue
+--   siendo de tres palabras. LO QUE NO SE PUEDE: cuando el banco corta a
+--   veinte letras el nombre de un comercio que NO es de la lista y le pega
+--   la ciudad («ZZ TACOS GRILZZTOWN FL»), no se sabe dónde acaba el nombre:
+--   esa forma sigue siendo otra contraparte; y un comercio de una sola
+--   palabra con la ciudad de dos («ZZBODEGA SAN DIEGO CA») se queda con la
+--   primera de la ciudad. Y un comercio que no es de la cadena pero que, con
+--   la cartera delante, el banco cortó justo donde su nombre coincide con
+--   el de ella («APLPAY THE HOME DEPO…» de una «Home Deposit») no se puede
+--   distinguir: el banco los escribe igual. OJO: lo recordado va por la
+--   clave; una regla guardada con una clave de las de antes («C:APLPAY …»)
+--   deja de aplicarse (no se borra): la primera respuesta a ese comercio la
+--   guarda con la clave nueva. Sin expresiones regulares nuevas: medido con
+--   la Bandeja de un cierre, leerla tarda lo mismo (ver
+--   pruebas/conta/README.md). En producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-un-comercio-un-grupo.sql.
+-- 18-dic-2026 (C-F38, marca 2026121803): DESMARCAR UNA FACTURA COBRADA POR
+--   ERROR. Varios avisos dicen «desmarca la factura en la obra, devuelve su
+--   hito a «facturado» y corrige «Cobrado»», pero la ficha no tiene con qué:
+--   solo se podía desde la consola. fn_bandeja_factura_desmarcar(factura,
+--   motivo) lo hace de una vez, para el dueño con su sesión (por la API;
+--   nunca anon ni service_role; no es SECURITY DEFINER: escribe la ficha con
+--   los permisos del dueño, como cuando esta capa la marca): la factura deja
+--   de estar marcada (su abono queda en lo que el libro tiene cobrado de
+--   ella), su hito vuelve de «cobrado» a «facturado» (si es el suyo, cuadra
+--   a ±$1 y ninguna otra factura cobrada lo sostiene) y «Cobrado» de la obra
+--   baja lo que le sobre respecto de lo que dicen sus facturas, nunca más
+--   que el dinero de esta. Con su motivo, que queda escrito (bandeja_config
+--   .solo_ultimo → desmarcadas, las últimas 100, con cómo estaba). NO TOCA
+--   EL LIBRO, y por eso NO DESMARCA LA QUE EL LIBRO TIENE COBRADA ENTERA por
+--   sus cobros (la rutina la marcaría otra vez): contesta `bloqueada`, con
+--   cada cobro y qué hacer con él (deshacer su registro en la Bandeja, el
+--   casado de su depósito en el banco, o anular el cobro anotado). Ver
+--   «DESMARCAR», después de fn_bandeja_cobradas. (Revisión, misma marca: aún
+--   no se había pegado. LO ESCRITO NO SE PIERDE: fn_bandeja_solo_programado,
+--   que con «entra solo» encendido reescribe solo_ultimo con su corrida,
+--   se quedaba solo con «cobradas» y borraba «desmarcadas» en la primera
+--   pasada de la rutina; ahora conserva las dos. Las demás escrituras de
+--   solo_ultimo —fn_bandeja_cobradas, fn_bandeja_deshacer y la rama de
+--   «apagado» de la rutina— añaden o quitan una clave, no lo reescriben.)
+--   En producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-desmarcar-factura.sql.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -594,7 +688,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026121404::bigint $$;
+as $$ select 2026121803::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -1161,6 +1255,16 @@ comment on function public.fn_bandeja_freno_llano(text, text) is 'c17: lo que di
 -- llevan qué es («GOOGLE ADS» no es «GOOGLE YOUTUBE» ni «MICROSOFT XBOX» es
 -- «MICROSOFT»), y PayPal, la tienda de detrás. Nulo si no queda nada con
 -- sentido (una palabra del banco sola: «DEPOSIT»).
+-- (18-dic, C-F34) UN COMERCIO, UNA CLAVE, lo escriba el banco como lo
+-- escriba: tampoco cuenta la cartera del teléfono («APLPAY»), lo que pone el
+-- procesador («BT», «PC 9999»), la ciudad de dos o tres palabras ni el
+-- número largo pegado al nombre; la cadena se reconoce también cortada con
+-- la ciudad pegada, pero solo donde el banco corta (con la cartera delante,
+-- en la letra veinte: «APLPAY THE HOME DEPOZZTOWN FL») y escrita de otra
+-- forma («WAL MART», «WM SUPERCENTER» → «WALMART»: c_alias). Empezar como
+-- una cadena no es serlo: «CITY ELECTRONICS» no es «CITY ELECTRIC». Una
+-- financiadora (KLARNA, AFFIRM, AFTERPAY, SEZZLE) es ella sola, nunca el
+-- comercio de detrás.
 -- (Tercera vuelta) SIN EXPRESIONES REGULARES en el camino corriente: Postgres
 -- guarda compiladas solo las 32 últimas, y entre esta función, la
 -- contraparte, el prestamista y lo que sugiere la descripción se usaban más
@@ -1174,7 +1278,9 @@ declare
   c_delante   constant text[] := array['POS', 'DEBIT', 'CREDIT', 'PURCHASE', 'CHECKCARD', 'CARD', 'DBT', 'CRD', 'VISA', 'MASTERCARD',
                                        'RECURRING', 'ONLINE', 'ACH', 'WEB', 'PPD', 'CCD', 'ELECTRONIC', 'WITHDRAWAL', 'EXTERNAL',
                                        'PAYMENT', 'PMT', 'BILL', 'BILLPAY', 'SQ', 'TST', 'PP', 'SP', 'PY', 'DD', 'THE', 'PREAUTHORIZED',
-                                       'DIRECT', 'DEP', 'MISC', 'INTERNET', 'AUTHORIZED', 'ON'];
+                                       'DIRECT', 'DEP', 'MISC', 'INTERNET', 'AUTHORIZED', 'ON',
+                                       -- (18-dic, C-F34) la cartera del teléfono y lo que pone delante el procesador del cobro
+                                       'APLPAY', 'APPLEPAY', 'GGLPAY', 'GOOGLEPAY', 'GPAY', 'BT'];
   -- (sin los que también son una palabra o una sigla de empresa: CO, PA, IN, LA, ME, OR, OK, DE, AL, HI, OH, ID. «ZZ LUMBER CO» no
   -- es una ferretería de Colorado)
   c_estados   constant text[] := array['AK', 'AZ', 'AR', 'CA', 'CT', 'FL', 'GA', 'IL', 'IA', 'KS', 'KY', 'MD', 'MA', 'MI', 'MN', 'MS',
@@ -1189,23 +1295,41 @@ declare
                                        'NUMBER', 'NO', 'PAYMENT', 'PURCHASE', 'DEBIT', 'CREDIT', 'CARD', 'ONLINE', 'WITHDRAWAL',
                                        'FEDWIRE', 'RTP', 'CHIPS', 'THANK', 'AUTOPAY'];
   c_una       constant text[] := array['DOORDASH', 'GRUBHUB', 'INSTACART', 'LYFT', 'AMAZON', 'NETFLIX', 'SPOTIFY', 'KLARNA', 'AFFIRM',
-                                       'AFTERPAY', 'APPLE', 'SUNPASS', 'HULU'];
+                                       'AFTERPAY', 'SEZZLE', 'APPLE', 'SUNPASS', 'HULU'];
   c_marcas    constant text[] := array['HOME DEPOT', 'LOWES', 'ACE HARDWARE', 'HARBOR FREIGHT', 'NORTHERN TOOL', 'CITY ELECTRIC',
                                        'GRAYBAR', 'FERGUSON', 'GRAINGER', 'WESCO', 'REXEL', 'WALMART', 'WAL MART', 'SAMS CLUB', 'COSTCO',
                                        'TARGET', 'PUBLIX', 'WINN DIXIE', 'WAWA', 'RACETRAC', 'CIRCLE K', '7 ELEVEN', 'SHELL', 'CHEVRON',
                                        'EXXON', 'EXXONMOBIL', 'MOBIL', 'SUNOCO', 'MARATHON', 'SPEEDWAY', 'MURPHY', 'CITGO', 'VALERO',
                                        'MCDONALDS', 'BURGER KING', 'WENDYS', 'CHICK FIL A', 'SUBWAY', 'STARBUCKS', 'DUNKIN', 'TACO BELL',
-                                       'CHIPOTLE', 'POLLO TROPICAL', 'AUTOZONE', 'OREILLY', 'ADVANCE AUTO', 'SUNBELT', 'UNITED RENTALS'];
+                                       'CHIPOTLE', 'POLLO TROPICAL', 'AUTOZONE', 'OREILLY', 'ADVANCE AUTO', 'SUNBELT', 'UNITED RENTALS',
+                                       -- (18-dic, C-F34) y las otras formas en que el banco escribe algunas (abajo, c_alias)
+                                       'WALMART', 'WM SUPERCENTER', 'SAMSCLUB', 'O REILLY', 'WALGREENS', 'WALGREEN', 'CVS'];
+  -- (18-dic, C-F34) LA MISMA CADENA ESCRITA DE OTRA FORMA: «forma=marca»
+  c_alias     constant text[] := array['WAL MART=WALMART', 'WM SUPERCENTER=WALMART', 'SAMSCLUB=SAMS CLUB', 'O REILLY=OREILLY',
+                                       'WALGREEN=WALGREENS'];
+  -- (18-dic, C-F34) LA CARTERA DEL TELÉFONO. Con ella delante, el banco escribe el nombre en veinte letras justas y le pega la
+  -- ciudad: «APLPAY THE HOME DEPO» + «ZZTOWN FL». Solo ahí (abajo) se reconoce una cadena cortada
+  c_cartera   constant text[] := array['APLPAY', 'APPLEPAY', 'GGLPAY', 'GOOGLEPAY', 'GPAY'];
+  c_letras    constant text := 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  -- (18-dic, C-F34) LA CIUDAD DE DOS O TRES PALABRAS delante del estado: por cómo empieza («SAN FRANCISCO», «NEW PORT RICHEY»,
+  -- «WEST PALM BEACH») o por cómo acaba («MIAMI BEACH», «LAKE CITY»)
+  c_ciudad    constant text[] := array['SAN', 'SAINT', 'ST', 'SANTA', 'FORT', 'FT', 'NEW', 'PORT', 'LAS', 'LOS', 'BOCA', 'CAPE', 'PUNTA',
+                                       'WINTER', 'CORAL', 'PALM', 'LAKE', 'WEST', 'NORTH', 'SOUTH', 'EAST'];
+  c_ciudad_f  constant text[] := array['BEACH', 'CITY', 'SPRINGS', 'PARK', 'GARDENS', 'LAKES', 'HEIGHTS', 'HILLS', 'HARBOR', 'SHORES'];
   c_union     constant text[] := array['DE', 'DEL', 'LA', 'LAS', 'LOS', 'EL', 'Y', 'OF', 'AND', 'THE'];
   c_dig       constant text := '0123456789';
   v  text := upper(btrim(coalesce(p, '')));
+  v0 text;
+  s  text;
   e  text;
   m  text[];
   w  text[];
   r  text[] := '{}';
   x  text;
+  y  text;
   i  int := 1;
   n  int;
+  k  int;
 begin
   if v = '' then
     return null;
@@ -1217,6 +1341,7 @@ begin
     end if;
   end if;
   v := translate(v, '#*&', '   ');
+  v0 := btrim(v);
   -- (el apóstrofo que c6 volvió un espacio: «LOWE S» → «LOWES», «MCDONALD S» → «MCDONALDS»)
   if position(' S ' in v || ' ') > 0 then
     v := regexp_replace(v, '\m([A-Z]{3,}) S\M', '\1S', 'g');
@@ -1232,17 +1357,59 @@ begin
       i := i + 1;
     elsif length(x) <= 2 and translate(x, c_dig, '') = '' and length(w[i + 1]) <= 2 and translate(w[i + 1], c_dig, '') = '' and i + 1 < n then
       i := i + 2;   -- una fecha: «11 02»
+    elsif length(x) <= 2 and translate(x, c_dig, '') = x and length(w[i + 1]) >= 3 and translate(w[i + 1], c_dig, '') = '' and i + 1 < n then
+      i := i + 2;   -- (18-dic, C-F34) dos letras del procesador y su número delante del nombre: «PC 9999 ZZ SUPPLY»
     else
       exit;
     end if;
   end loop;
-  for j in i .. n loop
-    x := w[j];
-    exit when translate(x, c_dig, '') <> x and cardinality(r) > 0;
-    continue when x = any (c_sueltas) or (cardinality(r) > 0 and x = any (c_ruido));
-    r := r || x;
-    exit when cardinality(r) >= 4;
-  end loop;
+  -- (18-dic, C-F34) UNA CADENA CORTADA CON LA CIUDAD PEGADA («APLPAY THE HOME DEPOZZTOWN FL», «APLPAY BT DD DOORDAZZTOWN FL»).
+  -- Solo donde el banco corta de verdad: con la cartera del teléfono delante, el estado al final y el corte en la letra veinte,
+  -- en mitad de una palabra (o hasta tres letras antes: una por cada cosa del procesador que había delante con su signo, que c6
+  -- dejó en un espacio menos). Ahí, lo que queda del nombre tiene que ser, ENTERO, el comienzo de una cadena conocida (seis
+  -- letras o más), o una plataforma (de siete letras o más) con la tienda de detrás pegada. En cualquier otro sitio un nombre
+  -- que empieza como una cadena es OTRO comercio («CITY ELECTRONICS REPAIR» no es «CITY ELECTRIC», ni «HOME DEPOSIT» es «HOME
+  -- DEPOT»): la clave decide el grupo, lo recordado y lo que entra solo, y ahí no se adivina
+  y := null;
+  if n >= 3 and i >= 2 and w[1] = any (c_cartera) and w[n] = any (c_estados) then
+    k := 0;
+    for j in 2 .. i - 1 loop
+      k := k + case when w[j] = 'THE' then 0 else 1 end;
+    end loop;
+    for j in reverse 20 .. 20 - least(k, 3) loop
+      continue when position(substr(v0, j, 1) in c_letras) = 0 or position(substr(v0, j + 1, 1) in c_letras) = 0;
+      m := array_remove(string_to_array(left(v0, j), ' '), '');
+      s := array_to_string(m[i:], ' ');
+      continue when length(s) < 6;
+      select b.b into y from unnest(c_marcas || c_una) as b(b)
+       where left(b.b, length(s)) = s or (length(b.b) >= 7 and b.b = any (c_una) and left(s, length(b.b)) = b.b)
+       order by length(b.b) desc limit 1;
+      exit when y is not null;
+    end loop;
+  end if;
+  if y is not null then
+    r := string_to_array(y, ' ');
+  else
+    for j in i .. n loop
+      x := w[j];
+      exit when translate(x, c_dig, '') <> x and cardinality(r) > 0;
+      continue when x = any (c_sueltas) or (cardinality(r) > 0 and x = any (c_ruido));
+      -- (18-dic, C-F34) la primera palabra con un número LARGO pegado detrás (seis cifras o más: una referencia, «ZZMART200099999999»):
+      -- la palabra, y ahí acaba el nombre. Con un número corto es parte del nombre («SUPER8 MOTEL» no es «SUPER1 FOODS»)
+      if cardinality(r) = 0 and translate(x, c_dig, '') <> x then
+        y := rtrim(x, c_dig);
+        if length(y) >= 4 and translate(y, c_dig, '') = y and length(x) - length(y) >= 6 then
+          r := r || y;
+          exit;
+        end if;
+      end if;
+      -- (la plataforma escrita dos veces seguidas: «GOOGLE GOOGLE ONE»)
+      continue when cardinality(r) = 1 and x = r[1];
+      r := r || x;
+      -- (18-dic, C-F34: hasta siete, para ver la ciudad y el estado detrás de un nombre de tres palabras; el nombre sigue siendo de tres)
+      exit when cardinality(r) >= 7;
+    end loop;
+  end if;
   if cardinality(r) = 0 then
     return null;
   end if;
@@ -1271,14 +1438,26 @@ begin
   else
     select b.b into x from unnest(c_marcas) as b(b) where array_to_string(r, ' ') || ' ' like b.b || ' %' order by length(b.b) desc limit 1;
     if x is not null then
-      r := string_to_array(x, ' ');
+      -- (18-dic, C-F34) la misma cadena escrita de otra forma: una sola marca
+      select split_part(a.a, '=', 2) into y from unnest(c_alias) as a(a) where split_part(a.a, '=', 1) = x;
+      r := string_to_array(coalesce(y, x), ' ');
     elsif cardinality(r) >= 3 and r[cardinality(r)] = any (c_estados) then
-      r := r[1:cardinality(r) - 2];
+      -- (18-dic, C-F34) el estado y su ciudad: de una palabra, o de dos o tres si empieza o acaba como las que lo son («SAN
+      -- FRANCISCO», «MIAMI BEACH», «NEW PORT RICHEY»). Por la ciudad de más de una palabra el nombre nunca baja de DOS: «ZZ WEST
+      -- ELECTRIC FL» y «ZZ NORTH PLUMBING FL» no son la misma «ZZ» (esas palabras también son de nombres de empresa)
+      k := cardinality(r) - 2;
+      if k >= 3 and (r[k] = any (c_ciudad) or r[k + 1] = any (c_ciudad_f)) then
+        k := k - 1;
+        if k >= 3 and r[k] = any (c_ciudad) then
+          k := k - 1;
+        end if;
+      end if;
+      r := r[1:k];
     elsif cardinality(r) = 2 and r[2] = any (c_estados) then
       r := r[1:1];
     end if;
-    if cardinality(r) > 3 and not (r[3] = any (c_union)) then
-      r := r[1:3];
+    if cardinality(r) > 3 then
+      r := case when r[3] = any (c_union) then r[1:4] else r[1:3] end;
     end if;
   end if;
   x := array_to_string(r, ' ');
@@ -1289,7 +1468,67 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_comercio(text) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_comercio(text) to authenticated;
-comment on function public.fn_bandeja_comercio(text) is 'c17: el nombre del comercio de una descripción normalizada del banco (sin la forma de pago, la fecha, el número de tienda, la ciudad ni el estado; una cadena conocida, su marca; una plataforma de uso mixto, con qué es; tres palabras como mucho); nulo si no hay comercio.';
+comment on function public.fn_bandeja_comercio(text) is 'c17: el nombre del comercio de una descripción normalizada del banco (sin la forma de pago ni la cartera del teléfono, la fecha, el número de tienda, la ciudad ni el estado; una cadena conocida, su marca, también escrita de otra forma o cortada por el banco con la ciudad pegada; una financiadora, ella sola; una plataforma de uso mixto, con qué es; tres palabras como mucho); nulo si no hay comercio.';
+
+-- (18-dic, C-F32) LO QUE COBRA EL PROPIO EMISOR de la tarjeta (o el banco):
+-- intereses, la anualidad o su renovación, el recargo por pagar tarde, la
+-- comisión por comprar fuera, por un adelanto de efectivo… No tiene recibo
+-- ni obra. Devuelve «interes», «cargo» o nulo. ES DEL EMISOR SOLO SI TODA LA
+-- DESCRIPCIÓN LO ES: cada palabra tiene que ser de las que usa un emisor
+-- para esto (la lista de abajo) o un número (una fecha, un tanto por
+-- ciento). Con una sola palabra de otro —el nombre de un comercio— es nulo:
+-- «ZZ GYM ANNUAL MEMBERSHIP FEE» lo cobra ese comercio, y «INTEREST» en el
+-- nombre de una tienda no es un interés. Los intereses piden «INTEREST» con
+-- «CHARGE» (o «FINANCE CHARGE»); un cargo, «FEE» (o «LATE CHARGE») y la
+-- palabra que dice cuál (ANNUAL, RENEWAL, MEMBERSHIP, LATE, FOREIGN…): un
+-- «FEE» solo no dice nada. Sin expresiones regulares (se llama por cada
+-- cargo pendiente en cada lectura), y lo primero que mira descarta casi
+-- todo: sin «FEE», «INTEREST» ni «CHARGE» no hay nada que mirar.
+create or replace function public.fn_bandeja_emisor(p_desc_norm text) returns text
+language plpgsql immutable
+set search_path = public, pg_temp
+as $$
+declare
+  c_voc constant text[] := array[
+    'INTEREST', 'CHARGE', 'CHARGES', 'CHARGED', 'FINANCE', 'FEE', 'FEES',
+    'ON', 'FOR', 'OF', 'TO', 'THE', 'AND',
+    'PURCHASE', 'PURCHASES', 'PURCH', 'PAY', 'OVER', 'TIME', 'STANDARD', 'MINIMUM', 'PLAN', 'PROMOTIONAL', 'DEFERRED', 'BILLED',
+    'CASH', 'ADVANCE', 'ADVANCES', 'BALANCE', 'BALANCES', 'TRANSFER', 'TRANSFERS',
+    'ANNUAL', 'YEARLY', 'RENEWAL', 'MEMBERSHIP', 'CARD', 'CARDMEMBER', 'ACCOUNT',
+    'LATE', 'PAYMENT', 'PAST', 'DUE', 'PENALTY', 'RETURNED', 'OVERLIMIT', 'LIMIT',
+    'FOREIGN', 'TRANSACTION', 'TRANSACTIONS', 'INTERNATIONAL', 'INTL', 'CURRENCY', 'CONVERSION'];
+  c_cual constant text[] := array['ANNUAL', 'YEARLY', 'RENEWAL', 'MEMBERSHIP', 'LATE', 'PAST', 'PENALTY', 'RETURNED', 'OVERLIMIT', 'LIMIT',
+                                  'FOREIGN', 'INTERNATIONAL', 'INTL', 'CURRENCY', 'ADVANCE', 'ADVANCES', 'TRANSFER', 'TRANSFERS'];
+  v     text := upper(btrim(coalesce(p_desc_norm, '')));
+  w     text[];
+  x     text;
+  v_q   boolean := false;
+  v_int boolean;
+  v_fee boolean;
+begin
+  if v = '' or length(v) > 90
+     or not (position('FEE' in v) > 0 or position('INTEREST' in v) > 0 or position('CHARGE' in v) > 0) then
+    return null;
+  end if;
+  w := array_remove(string_to_array(translate(v, '#&*.,;:/\-_()[]''"+=!?@$%', '                          '), ' '), '');
+  if w is null or cardinality(w) = 0 or cardinality(w) > 12 then
+    return null;
+  end if;
+  foreach x in array w loop
+    continue when translate(x, '0123456789', '') = '';
+    if not (x = any (c_voc)) then
+      return null;
+    end if;
+    v_q := v_q or x = any (c_cual);
+  end loop;
+  v_int := ('INTEREST' = any (w) or 'FINANCE' = any (w)) and w && array['CHARGE', 'CHARGES', 'CHARGED'];
+  v_fee := w && array['FEE', 'FEES'] or ('LATE' = any (w) and w && array['CHARGE', 'CHARGES']);
+  return case when v_int and not (w && array['FEE', 'FEES']) then 'interes'
+              when v_fee and v_q and not ('INTEREST' = any (w)) and not ('FINANCE' = any (w)) then 'cargo' end;
+end $$;
+revoke execute on function public.fn_bandeja_emisor(text) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_emisor(text) to authenticated;
+comment on function public.fn_bandeja_emisor(text) is 'c17: si un cargo lo cobra el propio emisor de la tarjeta o el banco, por su descripción normalizada ENTERA (todas sus palabras son de las de un emisor; con el nombre de un comercio, no): «interes» (intereses), «cargo» (la anualidad o su renovación, un recargo, una comisión) o nulo. No lleva recibo ni obra.';
 
 -- LA CONTRAPARTE de un movimiento: {clase, clave, nombre}.
 --   cheque         un cheque (no dice a quién): sin clave.
@@ -1321,6 +1560,11 @@ comment on function public.fn_bandeja_comercio(text) is 'c17: el nombre del come
 --                  OCALA SERVICIOS»). Con una sola clave, recordar la
 --                  factura de la luz mandaba los permisos a «Luz, agua y
 --                  servicios» (y, con «que entre solo», sin un toque).
+--                  (18-dic, C-F32) Y LO QUE COBRA EL PROPIO EMISOR de la
+--                  tarjeta o el banco (fn_bandeja_emisor) son dos
+--                  contrapartes, la escriba como la escriba: «C:EMISOR
+--                  INTERESES» y «C:EMISOR CARGOS» (con `emisor`). Solo un
+--                  cargo: un abono con esas palabras es otra cosa.
 --   otro           un cargo que no dice de quién.
 -- Solo un «comercio» puede entrar solo (y solo si Edgar lo dijo).
 create or replace function public.fn_bandeja_contraparte(p_desc_norm text, p_memo text, p_monto numeric, p_tipo text, p_cheque text)
@@ -1344,6 +1588,16 @@ begin
   if coalesce(p_tipo, '') = 'CHECK' or nullif(btrim(coalesce(p_cheque, '')), '') is not null
      or split_part(v, ' ', 1) in ('CHECK', 'CHEQUE', 'CHK') then
     return jsonb_build_object('clase', 'cheque', 'nombre', 'Cheque' || coalesce(' ' || nullif(btrim(p_cheque), ''), ''));
+  end if;
+  -- (18-dic, C-F32) lo que cobra el propio emisor de la tarjeta (o el banco): antes que nada más, porque sus palabras («CASH
+  -- ADVANCE FEE», «BALANCE TRANSFER FEE», «LATE PAYMENT FEE») son también las de un cajero, un traspaso o un pago
+  if p_monto < 0 then
+    x := fn_bandeja_emisor(v);
+    if x is not null then
+      return jsonb_build_object('clase', 'comercio', 'emisor', x,
+                                'clave', 'C:EMISOR ' || case x when 'interes' then 'INTERESES' else 'CARGOS' end,
+                                'nombre', case x when 'interes' then 'Intereses de la tarjeta' else 'Cargos de la tarjeta o del banco' end);
+    end if;
   end if;
   if coalesce(p_tipo, '') = 'ATM' or position(' ATM ' in e) > 0 or position('CASH WITHDRAWAL' in v) > 0 or position('CASH DEPOSIT' in v) > 0 then
     return jsonb_build_object('clase', 'cajero', 'nombre', case when p_monto > 0 then 'Depósito de efectivo' else 'Retiro de cajero' end);
@@ -1442,7 +1696,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_contraparte(text, text, numeric, text, text) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_contraparte(text, text, numeric, text, text) to authenticated;
-comment on function public.fn_bandeja_contraparte(text, text, numeric, text, text) is 'c17: la contraparte de un movimiento del banco: {clase (cheque, cajero, zelle_a, zelle_de, nomina, transferencia, procesador, deposito, comercio, otro), clave (el grupo; nula si no dice quién: el canal de un pago no es de nadie; la de un ayuntamiento o un condado lleva qué cobra: PERMISOS o SERVICIOS), nombre}.';
+comment on function public.fn_bandeja_contraparte(text, text, numeric, text, text) is 'c17: la contraparte de un movimiento del banco: {clase (cheque, cajero, zelle_a, zelle_de, nomina, transferencia, procesador, deposito, comercio, otro), clave (el grupo; nula si no dice quién: el canal de un pago no es de nadie; la de un ayuntamiento o un condado lleva qué cobra: PERMISOS o SERVICIOS; lo que cobra el propio emisor de la tarjeta, EMISOR INTERESES o EMISOR CARGOS, con `emisor`), nombre}.';
 
 
 -- ---------------------------------------------------------------------
@@ -4728,6 +4982,186 @@ revoke execute on function public.fn_bandeja_cobradas(jsonb) from public, anon, 
 grant  execute on function public.fn_bandeja_cobradas(jsonb) to authenticated;
 comment on function public.fn_bandeja_cobradas(jsonb) is 'c17: (C-P3 paquete B) LO QUE EL LIBRO YA COBRÓ ENTERO Y LA FICHA NO DICE (un pago en línea, un anticipo aplicado: no pasan por una tarjeta): cada factura emitida y en el libro, cobrada entera por sus cobros y sin marcar, queda cobrada, «Cobrado» de su obra sube lo que falte (nunca dos veces; en una obra atrasada, nunca más que el dinero nuevo de esa factura) y su hito pasa a cobrado si cuadra; y el hito que se quedó en facturado con su factura ya cobrada, a cobrado. La llama fn_bandeja_solo. Devuelve {marcadas, hitos, completo}. Solo el dueño, con su sesión.';
 
+-- (18-dic, C-F38) DESMARCAR UNA FACTURA COBRADA POR ERROR, desde la ficha de
+-- su obra. Lo contrario de lo que esta capa deja dicho en Proyectos al
+-- cobrar (fn_bandeja_proyectos, fn_bandeja_cobradas), para lo que se marcó
+-- sin que hubiera dinero: Edgar tocó «cobrada» en la que no era, o su pago
+-- se devolvió y el libro ya lo sabe. De una vez:
+--   · la factura deja de estar marcada (pagada, cobrada_el) y su abono queda
+--     en lo que el libro tiene cobrado de ella (0, o su pago a cuenta);
+--   · su hito vuelve de «cobrado» a «facturado»: solo si es el suyo, su
+--     monto cuadra con el de la factura a ±$1 (la regla con que se movió) y
+--     ninguna otra factura cobrada de ese hito lo sostiene;
+--   · «Cobrado» de la obra (con contrato) baja lo que le SOBRE respecto de lo
+--     que dicen sus facturas ya sin esta, y nunca más que el dinero de esta
+--     (su monto menos lo que el libro sí cobró). Si «Cobrado» ya iba por
+--     detrás, no baja nada: ese dinero nunca se contó.
+-- CON SU MOTIVO (MX008 sin él), que queda escrito con cómo estaba todo:
+-- bandeja_config.solo_ultimo → «desmarcadas» (las últimas 100).
+-- NO TOCA EL LIBRO, ni un cobro, ni un movimiento del banco. Por eso NO
+-- DESMARCA la factura que el libro tiene cobrada ENTERA por sus cobros (la
+-- condición de fn_bandeja_cobradas: la rutina la marcaría otra vez en la
+-- pasada siguiente): contesta {hecho: false, bloqueada: true, texto, cobros:
+-- [{cobro_id, fecha, monto, medio, movimiento_id, hecho_id, que_hacer}]}:
+-- primero se deshace ese cobro («deshacer»: su registro en la Bandeja, con
+-- su hecho_id; «banco»: el casado de su depósito, en Banco → Movimientos;
+-- «cobro»: el cobro anotado o el pago en línea, que se anula o se devuelve
+-- por su camino), y entonces la ficha queda como el libro sola (Deshacer) o
+-- con esta función.
+-- Solo el dueño CON SU SESIÓN (fn_bandeja_quien: por la API; el SQL Editor a
+-- secas, no; anon y service_role no la ejecutan). No es SECURITY DEFINER:
+-- escribe la ficha con los permisos del dueño. Repetible: la que ya está sin
+-- marcar contesta {hecho: false, ya: true}.
+--   _rpc('fn_bandeja_factura_desmarcar', { p_factura, p_motivo })
+-- Devuelve {hecho: true, factura: {id, num, proyecto_id}, antes: {pagada,
+-- cobrada_el, cobrado, metodo_cobro}, ahora: {pagada: false, cobrado},
+-- hito: {id, antes: 'cobrado', ahora: 'facturado'} | nada, cobrado_bajo,
+-- cobrado_obra, texto, aviso}.
+create or replace function public.fn_bandeja_factura_desmarcar(p_factura bigint, p_motivo text) returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_quien uuid;
+  f       facturas;
+  c       record;
+  h       record;
+  v_cob   jsonb;
+  v_lib   numeric := 0;
+  v_ent   boolean := false;
+  v_hito  jsonb;
+  v_obj   numeric;
+  v_fp    numeric;
+  v_baja  numeric := 0;
+  v_obra  numeric;
+  v_ras   jsonb;
+  v_el    timestamptz := clock_timestamp();
+  v_txt   text;
+  v_av    text;
+begin
+  v_quien := fn_bandeja_quien();
+  select * into f from facturas x where x.id = p_factura for update;
+  if not found then
+    raise exception using errcode = '22023', message = 'No existe esa factura.';
+  end if;
+  if not coalesce(f.pagada, false) then
+    return jsonb_build_object('hecho', false, 'ya', true, 'factura', jsonb_build_object('id', f.id, 'num', f.num, 'proyecto_id', f.proyecto_id),
+                              'texto', format('La factura #%s ya estaba sin marcar: no cambié nada.', f.num));
+  end if;
+  if coalesce(btrim(p_motivo), '') = '' then
+    raise exception using errcode = 'MX008',
+      message = format('Para desmarcar la factura #%s, di por qué (queda escrito).', f.num);
+  end if;
+  -- LO QUE DICE EL LIBRO de esta factura (la misma vista y la misma condición que la rutina que marca)
+  select coalesce(x.cobrado_libro, 0) as cob, coalesce(x.descuento_libro, 0) as des, coalesce(x.saldo_cxc, 0) as cxc,
+         coalesce(x.saldo_retencion, 0) as ret
+    into c from facturas_cobro x where x.id = f.id;
+  if found then
+    v_lib := greatest(c.cob, 0);
+    v_ent := coalesce(f.estado, 'emitida') = 'emitida' and f.contabilizado_en is not null and coalesce(f.monto, 0) > 0
+             and c.cxc = 0 and c.ret = 0 and c.cob > 0 and c.cob + c.des = round(f.monto, 2);
+  end if;
+  if v_ent then
+    -- EL LIBRO LA TIENE COBRADA ENTERA: no se desmarca aquí (la rutina la marcaría otra vez). Se dice qué cobro es y qué hacer
+    select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                      'cobro_id', z.id, 'fecha', z.fecha, 'monto', z.monto, 'medio', z.medio, 'movimiento_id', z.movimiento_id,
+                      'hecho_id', z.hecho_id,
+                      'que_hacer', case when z.hecho_id is not null then 'deshacer' when z.movimiento_id is not null then 'banco' else 'cobro' end))
+                    order by z.fecha, z.id), '[]'::jsonb) into v_cob
+      from (select k.id, coalesce(max(a.fecha), k.fecha) as fecha, sum(a.monto) as monto, k.medio, nullif(k.movimiento_id, '') as movimiento_id,
+                   (select bh.id from bandeja_hechos bh
+                     where bh.movimiento_id::text = k.movimiento_id and bh.deshecho_el is null order by bh.el desc limit 1) as hecho_id
+              from aplicaciones_cobro a join cobros k on k.id = a.cobro_id
+             where a.factura_id = f.id and k.estado = 'vigente'
+             group by k.id, k.fecha, k.medio, k.movimiento_id) z;
+    return jsonb_build_object(
+      'hecho', false, 'bloqueada', true, 'factura', jsonb_build_object('id', f.id, 'num', f.num, 'proyecto_id', f.proyecto_id),
+      'cobros', v_cob,
+      'texto', format('La factura #%s no se desmarca aquí: Contabilidad la tiene cobrada entera (%s), y la app la marcaría otra vez. Si ese '
+                      'dinero se devolvió o no era de esta factura, primero se deshace su cobro: %s Después la obra queda como el libro.',
+                      f.num, fn_bandeja_usd(v_lib),
+                      case when exists (select 1 from jsonb_array_elements(v_cob) x where x->>'que_hacer' = 'deshacer')
+                           then 'en Contabilidad → Bandeja, «Lo que contestaste estos días», toca «Deshacer» en ese depósito.'
+                           when exists (select 1 from jsonb_array_elements(v_cob) x where x->>'que_hacer' = 'banco')
+                           then 'su depósito está casado en Contabilidad → Banco → Movimientos: deshaz ahí ese casado (o, si el banco devolvió '
+                                'el depósito, contesta el depósito devuelto en la Bandeja con «Devolver el cobro»).'
+                           else 'es un cobro anotado o un pago en línea: se anula o se devuelve por su camino (un pago en línea devuelto '
+                                'entra solo; para un cobro anotado, avisa a quien te lleva la app).' end));
+  end if;
+  -- LA FACTURA: sin marcar, con el abono que el libro sí tiene
+  update facturas set pagada = false, cobrada_el = null, cobrado = least(v_lib, coalesce(monto, v_lib)) where id = f.id;
+  -- SU HITO: de «cobrado» a «facturado», si es el suyo, cuadra y ninguna otra factura cobrada lo sostiene
+  if f.hito_id is not null and coalesce(f.estado, 'emitida') <> 'anulada' and f.monto is not null then
+    select y.id, y.estado, y.monto into h from hitos y where y.id = f.hito_id for update;
+    if found and h.estado = 'cobrado' and h.monto is not null and abs(round(f.monto, 2) - round(h.monto, 2)) <= 1
+       and not exists (select 1 from facturas f2
+                        where f2.hito_id = f.hito_id and f2.id <> f.id and coalesce(f2.pagada, false)
+                          and coalesce(f2.estado, 'emitida') <> 'anulada') then
+      update hitos set estado = 'facturado' where id = h.id and estado = 'cobrado';
+      if found then
+        v_hito := jsonb_build_object('id', h.id, 'antes', 'cobrado', 'ahora', 'facturado');
+      end if;
+    end if;
+  end if;
+  -- «COBRADO» DE LA OBRA: baja lo que le sobre respecto de lo que dicen sus facturas (ya sin esta), y nunca más que el dinero
+  -- de esta. Lo contrario de fn_bandeja_cobrado_sube; la #1110 y las anuladas no cuentan, como allí
+  if f.num is distinct from '1110' and coalesce(f.estado, 'emitida') <> 'anulada' then
+    select fp.cobrado into v_fp from finanzas_proyecto fp where fp.proyecto_id = f.proyecto_id and fp.contrato is not null for update;
+    if found then
+      select coalesce(sum(case when coalesce(f2.pagada, false) then coalesce(f2.monto, 0) else coalesce(f2.cobrado, 0) end), 0) into v_obj
+        from facturas f2
+       where f2.proyecto_id = f.proyecto_id and f2.num is distinct from '1110' and coalesce(f2.estado, 'emitida') <> 'anulada';
+      v_baja := least(greatest(coalesce(v_fp, 0) - v_obj, 0), greatest(coalesce(f.monto, 0) - v_lib, 0));
+      if v_baja > 0 then
+        update finanzas_proyecto set cobrado = round(coalesce(cobrado, 0) - v_baja, 2) where proyecto_id = f.proyecto_id;
+        select fp.cobrado into v_obra from finanzas_proyecto fp where fp.proyecto_id = f.proyecto_id;
+      end if;
+    end if;
+  end if;
+  -- EL RASTRO: quién, cuándo, por qué y cómo estaba (las últimas 100)
+  perform 1 from bandeja_config g where g.id = 1 for update;
+  select coalesce(jsonb_agg(z.e order by z.n), '[]'::jsonb) into v_ras
+    from (select y.e, y.n, row_number() over (order by y.n desc) as rn
+            from (select e, n from jsonb_array_elements(
+                           (select case when jsonb_typeof(g.solo_ultimo->'desmarcadas') = 'array' then g.solo_ultimo->'desmarcadas'
+                                        else '[]'::jsonb end from bandeja_config g where g.id = 1)) with ordinality as o(e, n)
+                  union all
+                  select jsonb_strip_nulls(jsonb_build_object(
+                           'el', v_el, 'por', v_quien, 'id', f.id, 'num', f.num, 'proyecto_id', f.proyecto_id, 'motivo', left(btrim(p_motivo), 500),
+                           'antes', jsonb_build_object('pagada', f.pagada, 'cobrada_el', f.cobrada_el, 'cobrado', f.cobrado,
+                                                       'metodo_cobro', f.metodo_cobro),
+                           'cobrado_libro', v_lib, 'hito', v_hito, 'bajado', nullif(v_baja, 0), 'cobrado_obra', v_obra)), 100000) y) z
+   where z.rn <= 100;
+  perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
+  update bandeja_config g
+     set solo_ultimo = coalesce(case when jsonb_typeof(g.solo_ultimo) = 'object' then g.solo_ultimo end, '{}'::jsonb)
+                       || jsonb_build_object('desmarcadas', v_ras)
+   where g.id = 1;
+  perform set_config('mx_bandeja.escribe', '', true);
+  v_txt := format('Desmarcada la factura #%s: vuelve a estar por cobrar%s.%s%s', f.num,
+                  case when v_lib > 0 then format(' (con su pago a cuenta de %s, que Contabilidad sí tiene)', fn_bandeja_usd(v_lib)) else '' end,
+                  case when v_hito is not null then ' Su hito volvió a «facturado».' else '' end,
+                  case when v_baja > 0 then format(' «Cobrado» de la obra bajó %s (queda en %s).', fn_bandeja_usd(v_baja), fn_bandeja_usd(v_obra))
+                       else '' end);
+  v_av := nullif(concat_ws(' ',
+            case when v_hito is null and f.hito_id is not null
+                      and exists (select 1 from hitos y where y.id = f.hito_id and y.estado = 'cobrado')
+                 then 'Su hito sigue como «cobrado» (su monto no cuadra con el de la factura, o lo sostiene otra factura cobrada): si no toca, cámbialo tú en la obra.' end,
+            case when v_baja = 0 and f.num is distinct from '1110' and coalesce(f.monto, 0) - v_lib > 0
+                      and exists (select 1 from finanzas_proyecto fp where fp.proyecto_id = f.proyecto_id and fp.contrato is not null)
+                 then '«Cobrado» de la obra no bajó: no llevaba contado ese dinero. Míralo en la obra.' end,
+            case when f.metodo_cobro = 'quickbooks'
+                 then 'La había marcado QuickBooks: si allí sigue pagada, la volverá a marcar.' end), '');
+  return jsonb_strip_nulls(jsonb_build_object(
+    'hecho', true, 'factura', jsonb_build_object('id', f.id, 'num', f.num, 'proyecto_id', f.proyecto_id),
+    'antes', jsonb_build_object('pagada', f.pagada, 'cobrada_el', f.cobrada_el, 'cobrado', f.cobrado, 'metodo_cobro', f.metodo_cobro),
+    'ahora', jsonb_build_object('pagada', false, 'cobrado', least(v_lib, coalesce(f.monto, v_lib))),
+    'hito', v_hito, 'cobrado_bajo', nullif(v_baja, 0), 'cobrado_obra', v_obra, 'texto', v_txt, 'aviso', v_av));
+end $$;
+revoke execute on function public.fn_bandeja_factura_desmarcar(bigint, text) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_factura_desmarcar(bigint, text) to authenticated;
+comment on function public.fn_bandeja_factura_desmarcar(bigint, text) is 'c17: (C-F38) desmarca una factura marcada cobrada por error, desde la ficha de su obra: sin marcar y con el abono que el libro tiene, su hito de «cobrado» a «facturado» si cuadra y nada más lo sostiene, y «Cobrado» de la obra baja lo que le sobre (nunca más que el dinero de esta). Con motivo (MX008), que queda en bandeja_config.solo_ultimo → desmarcadas. No toca el libro: la que el libro tiene cobrada entera no se desmarca (bloqueada, con cada cobro y qué hacer). Solo el dueño con su sesión; no es SECURITY DEFINER.';
+
 create or replace function public.fn_bandeja_hacer(p_movimiento uuid, p_accion text, p_datos jsonb default '{}'::jsonb,
                                                    p_opciones jsonb default '{}'::jsonb)
 returns jsonb
@@ -5778,6 +6212,7 @@ declare
   v_pagi  int;
   v_pagk  int := 0;
   v_suyo  boolean := false;
+  v_emi   text;
   c_tr    constant text[] := array['transferencia_otro_lado', 'cobro_que_lo_nombra', 'otro_lado_clasificado'];
   -- (14-dic, integración) los motivos de c6 de un depósito que puede ser el cobro de un cliente
   c_dep   constant text[] := array['deposito_sin_cobro', 'deposito_parcial', 'deposito_sin_factura', 'deposito_cobro', 'deposito_cobros',
@@ -6142,6 +6577,19 @@ begin
                                  then ' No entró solo porque ya esperaba aquí cuando me dijiste que lo siguiente entrara solo.'
                                else '' end;
       end if;
+    elsif c->>'emisor' in ('interes', 'cargo') and c->>'clase' = 'comercio'
+          and v_mot in ('sin_ticket', 'clasificar', 'dudosa', 'sin_propuesta') then
+      -- (18-dic, C-F32) LO QUE COBRA EL PROPIO EMISOR de la tarjeta (o el banco) y c6 no reconoció por su descriptor (la renovación
+      -- de la anualidad, un recargo): no tiene ni tendrá recibo, ni obra. Se propone su gasto, a la cuenta que el banco ya usa para
+      -- eso (la de su descriptor: los intereses de la tarjeta, o los cargos del banco y de la tarjeta). Después de lo recordado (lo
+      -- que Edgar haya dicho de ellos manda) y antes de la IA de antes. Es una recomendación: con su «Así es»
+      v_cta := coalesce((select d.cuenta from banco_descriptores d
+                          where d.clave = case c->>'emisor' when 'interes' then 'interes_tarjeta' else 'cargo_banco' end),
+                        case c->>'emisor' when 'interes' then '7100' else '6130' end);
+      v_acc := 'gasto'; v_dat := jsonb_build_object('cuenta', v_cta); v_fte := 'app'; v_emi := c->>'emisor';
+      v_por := case v_emi when 'interes' then 'Son intereses que cobra la propia tarjeta: no tienen recibo ni van a una obra.'
+                          else 'Lo cobra la propia tarjeta (o el banco): la anualidad, un recargo o una comisión suya. No tiene recibo ni va a '
+                               'una obra.' end;
     else
       select p.id, p.propuesta, p.fuente into q
         from contador_propuestas p
@@ -6342,6 +6790,8 @@ begin
     'grande', v_gran,
     'proveedor', case when v_pnom is not null then jsonb_build_object('nombre', v_pnom, 'debe', v_pdebe) end,
     'propuesta_ia', v_ia,
+    -- (18-dic, C-F32) lo cobra el propio emisor de la tarjeta («interes» o «cargo»): no hay recibo que pedir
+    'emisor', v_emi,
     'pide_motivo', case when v_acc in ('aporte', 'otro_ingreso') or (v_acc = 'personal' and m.monto > 0)
                              or (v_acc = 'banco' and v->'datos'->'pide' ?| array['p_motivo', 'p_notas', 'p_partidas.motivo']) then true end,
     'pide', case when v_acc = 'banco' then (select nullif(jsonb_agg(e), '[]'::jsonb) from jsonb_array_elements_text(coalesce(v->'datos'->'pide', '[]'::jsonb)) e
@@ -7011,11 +7461,15 @@ begin
     'esperan', coalesce((v_res->>'esperan')::int, 0), 'no', coalesce((v_res->>'no')::int, 0),
     'recibos', nullif(coalesce((v_res->'recibos'->>'esperan')::int, 0), 0),
     'completo', coalesce((v_res->>'completo')::boolean, v_err is null), 'ia_cerradas', v_cerr, 'error', left(v_err, 600),
-    'cobradas', case when jsonb_typeof(cfg.solo_ultimo->'cobradas') = 'array' then cfg.solo_ultimo->'cobradas' end));
+    'cobradas', case when jsonb_typeof(cfg.solo_ultimo->'cobradas') = 'array' then cfg.solo_ultimo->'cobradas' end,
+    -- (18-dic, C-F38, revisión) y el rastro de las facturas desmarcadas (fn_bandeja_factura_desmarcar): TAMBIÉN se conserva. Esta
+    -- reescritura se quedaba solo con «cobradas», y con «entra solo» encendido la primera corrida de la rutina borraba quién
+    -- desmarcó qué, cuándo, por qué y cómo estaba
+    'desmarcadas', case when jsonb_typeof(cfg.solo_ultimo->'desmarcadas') = 'array' then cfg.solo_ultimo->'desmarcadas' end));
   perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
   update bandeja_config set solo_ultimo = v_ult where id = 1;
   perform set_config('mx_bandeja.escribe', '', true);
-  return (v_ult - 'cobradas') || jsonb_strip_nulls(jsonb_build_object(
+  return (v_ult - 'cobradas' - 'desmarcadas') || jsonb_strip_nulls(jsonb_build_object(
            'encendido', true,
            'cobradas', nullif(coalesce(jsonb_array_length(v_res->'cobradas'->'marcadas'), 0)
                               + coalesce(jsonb_array_length(v_res->'cobradas'->'hitos'), 0), 0)));

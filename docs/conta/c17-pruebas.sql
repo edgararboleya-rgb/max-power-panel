@@ -143,6 +143,51 @@
 --   recomendación pide su nota, y con ella el cobro es de la factura de
 --   QuickBooks y el anotado sigue libre. Con la c17 de antes fallan la 1, la
 --   114 y la 115.
+-- 18-dic-2026 (C-F32, 116 pruebas: la 116; pide la c17-bandeja.sql de ese
+--   día, marca 2026121801 —en producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-cargos-emisor.sql—, y la 1 espera esa
+--   marca). LO QUE COBRA LA PROPIA TARJETA NO ESPERA UN RECIBO: el emisor
+--   se reconoce por la descripción entera (con el nombre de un comercio,
+--   no); la renovación de la anualidad se propone como gasto a los cargos
+--   de la tarjeta y los intereses que el banco no reconoció a los
+--   intereses, sin obra y sin registrar nada; lo que el banco ya reconoce
+--   sigue por su opción; un depósito con esas palabras, no; con «Así es»,
+--   un asiento a esa cuenta sin obra; y dos escritos distinto van en un
+--   solo grupo. Con la c17 de antes fallan la 1 y la 116.
+-- 18-dic-2026 (C-F34, 117 pruebas: la 117; pide la c17-bandeja.sql de ese
+--   día, marca 2026121802 —en producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-un-comercio-un-grupo.sql—, y la 1 espera
+--   esa marca). UN COMERCIO, UN GRUPO: las formas en que el banco escribe
+--   una misma cadena (el número de la tienda, un teléfono, la ciudad, la
+--   cartera del teléfono o el procesador delante, el nombre cortado con la
+--   ciudad pegada, un número pegado) dan una sola clave; un comercio
+--   cualquiera, igual; una financiadora es ella y no el comercio de detrás;
+--   dos comercios distintos, dos claves; y en la Bandeja, tres cargos
+--   escritos de tres formas van en un solo grupo. Todo con comercios
+--   inventados («ZZ…») y las cadenas de la lista de la función. Con la c17
+--   de antes fallan la 1 y la 117. (Revisión, misma marca: en «dos
+--   comercios distintos» entran los que EMPIEZAN como una cadena y no lo
+--   son —«CITY ELECTRONICS REPAIR», «HOME DEPOSIT», «WALMARTINEZ»…—, con y
+--   sin la cartera del teléfono, los de un número corto pegado al nombre y
+--   los que la ciudad de dos palabras dejaba en una sola: con la función de
+--   la primera versión se juntaban, y la 117 falla.)
+-- 18-dic-2026 (C-F38, 118 pruebas: la 118; pide la c17-bandeja.sql de ese
+--   día, marca 2026121803 —en producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-desmarcar-factura.sql—, y la 1 espera esa
+--   marca). DESMARCAR UNA FACTURA COBRADA POR ERROR: marcada sin dinero, se
+--   desmarca con su hito y «Cobrado» y queda escrito con su motivo; otra
+--   vez, nada; con «Cobrado» por detrás o el hito sostenido por otra
+--   factura, no se tocan y lo dice; con un pago a cuenta en el libro, queda
+--   con su abono; la que el libro tiene cobrada entera no se desmarca
+--   (bloqueada, con su cobro y «deshacer») y, deshecho ese registro, la obra
+--   queda como el libro; sin motivo MX008; sin sesión de dueño y el equipo,
+--   42501; anon y service_role no la ejecutan; y el libro no se toca. Con
+--   la c17 de antes fallan la 1 y la 118 (la función no existe).
+--   (Revisión, misma marca: la 118 corre además la rutina de la madrugada,
+--   apagada y con «entra solo» encendido, y mira que lo escrito de las
+--   desmarcadas siga entero; con la rutina de antes, encendida lo borraba
+--   —reescribía solo_ultimo quedándose solo con «cobradas»—, y la 118
+--   falla.)
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -491,6 +536,19 @@
 -- 113 UNA TARJETA CON SOLO UN AVISO (la cuota de un prestamista; un peaje
 --    con la propuesta de la IA de antes repartida en dos cuentas) tampoco
 --    trae la obra de ese día si no puede llevarla, y dice por qué.
+-- (18-dic, C-F32)
+-- 116 LO QUE COBRA LA PROPIA TARJETA (intereses, anualidad, recargos) no
+--    espera un recibo: se reconoce por la descripción entera, se propone su
+--    gasto sin obra y nada se registra solo; con un comercio o en un
+--    depósito, no;
+-- (18-dic, C-F34)
+-- 117 UN COMERCIO, UN GRUPO: las formas en que el banco escribe un mismo
+--    comercio dan una sola clave; la financiadora no es el comercio de
+--    detrás; dos comercios distintos nunca se juntan;
+-- (18-dic, C-F38)
+-- 118 DESMARCAR UNA FACTURA COBRADA POR ERROR desde la ficha: con su hito,
+--    «Cobrado» y su motivo; la que el libro tiene cobrada entera, no (dice
+--    qué deshacer); solo el dueño con su sesión;
 -- (15-dic-2026, solo pruebas; nada de la app cambia) LA 54 YA NO CHOCA CON
 -- LOS RECIBOS DE VERDAD. En la copia con los datos de verdad salía «NO:
 -- B17-54C casado, B17-54F pendiente…» con la rutina completa en una vuelta
@@ -998,7 +1056,7 @@ do $$
 declare
   v_obt text;
   v_esp text := 'nada falta | 4 tablas con RLS | 1 vista | funciones sin comentario c17: ninguna | ninguna SECURITY DEFINER | '
-                'configuración: 1 fila | marca 2026121404';
+                'configuración: 1 fila | marca 2026121803';
 begin
   begin
     perform pg_temp.b17_ser('editor');
@@ -8267,7 +8325,401 @@ begin
   insert into _pruebas values (115, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 115).
+-- 116. LO QUE COBRA LA PROPIA TARJETA NO ESPERA UN RECIBO (C-F32, 18-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text; e text; f text; g text;
+  v_tj text; mR uuid; mI uuid; mC uuid; mM uuid; mD uuid; mG1 uuid; mG2 uuid; r jsonb; rh jsonb; l jsonb; gr jsonb; v_as uuid;
+  v_nom text := 'LO QUE COBRA LA PROPIA TARJETA NO ESPERA UN RECIBO (C-F32, 18-dic). Los intereses, la anualidad o su renovación, un recargo o una comisión del emisor de la tarjeta no tienen recibo ni obra: la Bandeja los reconoce por la descripción ENTERA (con el nombre de un comercio, no) y propone su gasto sin obra, a la cuenta de los intereses de la tarjeta o a la de los cargos del banco y de la tarjeta. Solo en un cargo, nunca en un depósito; lo que el banco (c6) ya reconoce sigue por su opción; nada se registra hasta el «Así es»; y varios, escritos de formas distintas, van en un solo grupo.';
+begin
+  v_esp := 'el emisor por su descripción entera: intereses y cargos sí, con un comercio no | la contraparte: un cargo sí, un depósito no | '
+           'la renovación de la anualidad en la tarjeta: gasto a los cargos de la tarjeta, sin obra, y nada registrado | '
+           'intereses que el banco no reconoció: a los intereses, sin obra | los que el banco ya reconoce: por su opción, como antes | '
+           'el mismo texto con el nombre de un comercio, y un depósito: no | «Así es»: un asiento a esa cuenta, sin obra | '
+           'dos escritos distinto: un solo grupo, con esa recomendación';
+  if pg_temp.b17_omitir(116, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    v_tj := pg_temp.b17_tarjeta();
+    -- la función, sola: todas las palabras son del emisor, o nada
+    select case when count(*) filter (where fn_bandeja_emisor(fn_banco_norm(t.d)) is distinct from t.e) = 0 then 'intereses y cargos sí, con un comercio no'
+                else 'NO: ' || string_agg(t.d || ' → ' || coalesce(fn_bandeja_emisor(fn_banco_norm(t.d)), 'nulo'), ' · ')
+                                 filter (where fn_bandeja_emisor(fn_banco_norm(t.d)) is distinct from t.e) end into a
+      from (values ('INTEREST CHARGE ON PURCHASES', 'interes'), ('PURCHASE INTEREST CHARGE', 'interes'),
+                   ('Interest Charge on Pay Over Time Purchases', 'interes'), ('INTEREST CHARGE:CASH ADVANCES', 'interes'),
+                   ('FINANCE CHARGE', 'interes'), ('INTEREST CHARGED ON BALANCE TRANSFERS 12/01', 'interes'),
+                   ('ANNUAL FEE', 'cargo'), ('ANNUAL MEMBERSHIP FEE', 'cargo'), ('RENEWAL MEMBERSHIP FEE', 'cargo'), ('LATE FEE', 'cargo'),
+                   ('LATE PAYMENT FEE', 'cargo'), ('FOREIGN TRANSACTION FEE', 'cargo'), ('FOREIGN TRANSACTION FEE 3%', 'cargo'),
+                   ('CASH ADVANCE FEE', 'cargo'), ('BALANCE TRANSFER FEE', 'cargo'), ('RETURNED PAYMENT FEE', 'cargo'),
+                   ('OVERLIMIT FEE', 'cargo'), ('LATE CHARGE', 'cargo'), ('INTL TRANSACTION FEE', 'cargo'),
+                   -- con el nombre de un comercio, o sin decir qué: nada
+                   ('ZZ GYM ANNUAL MEMBERSHIP FEE', null), ('ZZ CLUB RENEWAL MEMBERSHIP FEE', null), ('SQ *ZZ INTEREST CAFE', null),
+                   ('ZZ BDIECISIETE SUPPLY LATE FEE', null), ('FEE', null), ('MEMBERSHIP RENEWAL', null), ('INTEREST', null),
+                   ('PAYMENT FEE', null), ('ZZ STORE #123 OCALA FL', null), ('ZELLE PAYMENT TO ZZ JUAN', null),
+                   ('ZZ FINANCE CHARGE CO', null), ('LATE PAYMENT', null), ('ANNUAL FEE REFUND ZZ', null)) as t(d, e);
+    b := case when fn_bandeja_contraparte(fn_banco_norm('RENEWAL MEMBERSHIP FEE'), null, -95.17, 'DEBIT', null)
+                     = '{"clase": "comercio", "clave": "C:EMISOR CARGOS", "nombre": "Cargos de la tarjeta o del banco", "emisor": "cargo"}'::jsonb
+                   and fn_bandeja_contraparte(fn_banco_norm('LATE PAYMENT FEE'), null, -29.00, 'DEBIT', null)->>'clave' = 'C:EMISOR CARGOS'
+                   and fn_bandeja_contraparte(fn_banco_norm('CASH ADVANCE FEE'), null, -10.00, 'DEBIT', null)->>'clave' = 'C:EMISOR CARGOS'
+                   and fn_bandeja_contraparte(fn_banco_norm('Interest Charge on Purchases'), null, -41.03, 'DEBIT', null)
+                     = '{"clase": "comercio", "clave": "C:EMISOR INTERESES", "nombre": "Intereses de la tarjeta", "emisor": "interes"}'::jsonb
+                   and not (fn_bandeja_contraparte(fn_banco_norm('RENEWAL MEMBERSHIP FEE'), null, 95.17, 'CREDIT', null) ? 'emisor')
+                   and not (fn_bandeja_contraparte(fn_banco_norm('INTEREST CHARGE ON PURCHASES'), null, 41.03, 'CREDIT', null) ? 'emisor')
+                   and fn_bandeja_contraparte(fn_banco_norm('ZZ GYM ANNUAL MEMBERSHIP FEE'), null, -95.17, 'DEBIT', null)->>'clave' = 'C:ZZ GYM ANNUAL'
+              then 'un cargo sí, un depósito no'
+              else 'NO: ' || fn_bandeja_contraparte(fn_banco_norm('RENEWAL MEMBERSHIP FEE'), null, -95.17, 'DEBIT', null)::text || ' / '
+                          || fn_bandeja_contraparte(fn_banco_norm('RENEWAL MEMBERSHIP FEE'), null, 95.17, 'CREDIT', null)::text || ' / '
+                          || fn_bandeja_contraparte(fn_banco_norm('ZZ GYM ANNUAL MEMBERSHIP FEE'), null, -95.17, 'DEBIT', null)::text end;
+    -- LA RENOVACIÓN DE LA ANUALIDAD, en la tarjeta: c6 la deja «sin ticket»
+    mR := pg_temp.b17_mov('B17-116R', -95.17, 'RENEWAL MEMBERSHIP FEE', null, v_tj);
+    r := pg_temp.b17_rec(mR);
+    c := case when (select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = mR) = 'sin_ticket'
+                   and r->>'accion' = 'gasto' and r->'datos'->>'cuenta' = '6130' and not (r->'datos' ? 'proyecto_id')
+                   and r->>'fuente' = 'app' and r->>'emisor' = 'cargo' and not coalesce((r->>'pide_obra')::boolean, false)
+                   and r->>'porque' = 'Lo cobra la propia tarjeta (o el banco): la anualidad, un recargo o una comisión suya. No tiene recibo ni va a una obra.'
+                   and (select mb.estado from movimientos_banco mb where mb.id = mR) = 'pendiente'
+                   and not exists (select 1 from bandeja_hechos h where h.movimiento_id = mR)
+              then 'gasto a los cargos de la tarjeta, sin obra, y nada registrado'
+              else 'NO: ' || left(coalesce(r::text, 'nulo'), 600) || ' c6: ' || coalesce((select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = mR), 'nulo') end;
+    -- INTERESES QUE c6 NO RECONOCIÓ (su regla de los intereses de la tarjeta es de una cuenta de tarjeta: aquí, en la del banco)
+    mI := pg_temp.b17_mov('B17-116I', -41.03, 'INTEREST CHARGE ON PURCHASES');
+    r := pg_temp.b17_rec(mI);
+    d := case when (select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = mI) = 'sin_ticket'
+                   and r->>'accion' = 'gasto' and r->'datos'->>'cuenta' = '7100' and not (r->'datos' ? 'proyecto_id')
+                   and r->>'fuente' = 'app' and r->>'emisor' = 'interes'
+                   and r->>'porque' = 'Son intereses que cobra la propia tarjeta: no tienen recibo ni van a una obra.'
+              then 'a los intereses, sin obra'
+              else 'NO: ' || left(coalesce(r::text, 'nulo'), 600) || ' c6: ' || coalesce((select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = mI), 'nulo') end;
+    -- LOS QUE c6 YA RECONOCE por su descriptor (los intereses, en la tarjeta): su opción, como antes
+    mC := pg_temp.b17_mov('B17-116C', -41.19, 'INTEREST CHARGE ON PURCHASES', null, v_tj);
+    r := pg_temp.b17_rec(mC);
+    e := case when (select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = mC) = 'interes_tarjeta'
+                   and r->>'accion' = 'banco' and r->>'fuente' = 'banco' and not (r ? 'emisor')
+              then 'por su opción, como antes' else 'NO: ' || left(coalesce(r::text, 'nulo'), 600) end;
+    -- CON EL NOMBRE DE UN COMERCIO (su cuota la cobra él), Y UN DEPÓSITO con las mismas palabras: no
+    mM := pg_temp.b17_mov('B17-116M', -95.23, 'ZZ BDIECISIETE CLUB RENEWAL MEMBERSHIP FEE', null, v_tj);
+    mD := pg_temp.b17_mov('B17-116D', 95.29, 'RENEWAL MEMBERSHIP FEE', null, v_tj);
+    f := case when not (coalesce(pg_temp.b17_rec(mM), '{}'::jsonb) ? 'emisor')
+                   and coalesce(pg_temp.b17_rec(mM)->'datos'->>'cuenta', '') not in ('6130', '7100')
+                   and not (coalesce(pg_temp.b17_rec(mD), '{}'::jsonb) ? 'emisor')
+                   and coalesce(pg_temp.b17_rec(mD)->'datos'->>'cuenta', '') not in ('6130', '7100')
+              then 'no' else 'NO: ' || left(coalesce(pg_temp.b17_rec(mM)::text, 'nulo') || ' / ' || coalesce(pg_temp.b17_rec(mD)::text, 'nulo'), 700) end;
+    -- «ASÍ ES»: un asiento a esa cuenta, sin obra
+    r := pg_temp.b17_rec(mR);
+    rh := case when r->>'accion' = 'gasto' then pg_temp.b17_hacer(mR, 'gasto', r->'datos', '{"recordar": false}') end;
+    select mb.asiento_id into v_as from movimientos_banco mb where mb.id = mR;
+    g := case when coalesce((rh->>'hecho')::boolean, false) and v_as is not null
+                   and pg_temp.b17_asiento(v_as) in ('6130 95.17, ' || v_tj || ' -95.17', v_tj || ' -95.17, 6130 95.17')
+              then 'un asiento a esa cuenta, sin obra' else 'NO: ' || left(coalesce(rh::text, 'nulo'), 500) || ' ' || coalesce(pg_temp.b17_asiento(v_as), '') end;
+    -- DOS ESCRITOS DISTINTO (y que c6 no reconoce): un solo grupo, con esa recomendación
+    mG1 := pg_temp.b17_mov('B17-116G1', -55.17, 'ANNUAL RENEWAL FEE', null, v_tj);
+    mG2 := pg_temp.b17_mov('B17-116G2', -12.17, 'MEMBERSHIP RENEWAL FEE 12/01', null, v_tj);
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-116G') || '{"ms": 4000}');
+    select x into gr from jsonb_array_elements(l->'grupos') x where x->>'clave' = 'C:EMISOR CARGOS';
+    v_obt := format('el emisor por su descripción entera: %s | la contraparte: %s | la renovación de la anualidad en la tarjeta: %s | '
+                    'intereses que el banco no reconoció: %s | los que el banco ya reconoce: %s | '
+                    'el mismo texto con el nombre de un comercio, y un depósito: %s | «Así es»: %s | dos escritos distinto: %s',
+                    a, b, c, d, e, f, g,
+                    case when (gr->>'n')::int = 2 and gr->'rec'->>'accion' = 'gasto' and gr->'rec'->'datos'->>'cuenta' = '6130'
+                              and gr->>'nombre' = 'Cargos de la tarjeta o del banco' and jsonb_array_length(l->'grupos') = 1
+                         then 'un solo grupo, con esa recomendación' else 'NO: ' || left(coalesce((l->'grupos')::text, 'nulo'), 700) end);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (116, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 117. UN COMERCIO, UN GRUPO (C-F34, 18-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text; e text;
+  m1 uuid; m2 uuid; m3 uuid; m4 uuid; l jsonb;
+  v_nom text := 'UN COMERCIO, UN GRUPO (C-F34, 18-dic). El banco escribe el mismo comercio de formas distintas (el número de la tienda, un teléfono, la ciudad y el estado, la cartera del teléfono delante —«AplPay»—, el procesador —«SQ *», «TST*», «DD *», «BT*»—, un código, la fecha, el nombre de una cadena cortado a veinte letras con la ciudad pegada): todas dan la misma contraparte. Una financiadora (Klarna, Affirm, Afterpay, Sezzle, PayPal) es ella, nunca el comercio de detrás; y dos comercios distintos nunca se juntan: empezar como una cadena no es serlo («CITY ELECTRONICS» no es «CITY ELECTRIC»), ni un número corto pegado al nombre se quita, ni la ciudad de dos palabras deja el nombre en una sola.';
+begin
+  v_esp := 'las formas de una misma cadena: una sola clave | un comercio cualquiera, con y sin lo que el banco le añade: una sola clave | '
+           'la financiadora no es el comercio de detrás | dos comercios distintos: dos claves | en la Bandeja: un solo grupo con los tres';
+  if pg_temp.b17_omitir(117, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    -- (las cadenas son las de la lista de la función; los números, las ciudades «ZZTOWN» y los códigos, inventados)
+    select case when count(*) filter (where k.k is distinct from t.e) = 0 then 'una sola clave'
+                else 'NO: ' || string_agg(t.d || ' → ' || coalesce(k.k, 'nulo'), ' · ') filter (where k.k is distinct from t.e) end into a
+      from (values ('THE HOME DEPOT #0999 ZZTOWN FL 012345 01/02', 'C:HOME DEPOT'), ('THE HOME DEPOT #0998 800-555-0100 FL 01/02', 'C:HOME DEPOT'),
+                   ('AplPay THE HOME DEPOZZTOWN FL', 'C:HOME DEPOT'), ('AplPay THE HOME DEPOT ZZTOWN FL', 'C:HOME DEPOT'),
+                   ('THE HOME DEPOT ZZTOWN FL', 'C:HOME DEPOT'),
+                   ('AplPay LOWE''S OF CENZZTOWN FL', 'C:LOWES'), ('LOWE''S #9999 ZZTOWN FL 012345 01/02', 'C:LOWES'),
+                   ('LOWE''S OF S W ZZCOZZTOWN FL', 'C:LOWES'),
+                   ('AplPay WAL-MART SUPEZZTOWN FL', 'C:WALMART'), ('WM SUPERCENTER #999 ZZTOWN FL 01/02', 'C:WALMART'),
+                   ('Walmart20009999999999999999999 AR', 'C:WALMART'), ('WAL-MART #9999 ZZTOWN FL 01/02', 'C:WALMART'),
+                   ('WAL-MART SUPERCENTERZZTOWN FL', 'C:WALMART'), ('WALMART.COM 800-555-0100 AR', 'C:WALMART'),
+                   ('AplPay DD *DOORDASH SAN FRANCISCO CA', 'C:DOORDASH'), ('AplPay BT*DD *DOORDASAN FRANCISCO CA', 'C:DOORDASH'),
+                   ('AplPay DD *DOORDASHDSAN FRANCISCO CA', 'C:DOORDASH'), ('DOORDASH*ZZ BURGER 855-555-0100 CA', 'C:DOORDASH'),
+                   ('AplPay BT*DD *DOORDAZZTOWN FL', 'C:DOORDASH'), ('AplPay DD *DOORDASHDZZTOWN FL', 'C:DOORDASH'),
+                   ('AplPay CITY ELECTRIC SUZZTOWN FL', 'C:CITY ELECTRIC'), ('CITY ELECTRIC SUPPLYZZTOWN FL', 'C:CITY ELECTRIC'),
+                   ('AMAZON MKTPL*ZZ0ZZ00 Amzn.com/bill WA 01/02', 'C:AMAZON'), ('AMAZON MARKETPLACE NAMZN.COM/BILL WA', 'C:AMAZON'),
+                   ('AMZN Mktp US*ZZ1AB2CD3', 'C:AMAZON'),
+                   ('SAM''S CLUB 9999 9999ZZTOWN FL', 'C:SAMS CLUB'), ('SAMSCLUB #9999 ZZTOWN FL 01/02', 'C:SAMS CLUB'),
+                   ('O''REILLY 9999 9999 ZZTOWN FL', 'C:OREILLY'), ('WALGREENS STORE 999 ZZ ZZTOWN FL 012345 01/02', 'C:WALGREENS'),
+                   ('WALGREEN ZZTOWN FL', 'C:WALGREENS'), ('AplPay RACETRAC 9999ZZTOWN FL', 'C:RACETRAC'),
+                   ('GOOGLE *GOOGLE ONE g.co/helppay# CA', 'C:GOOGLE ONE'), ('GOOGLE *Google One 1 g.co/helppay# CA', 'C:GOOGLE ONE')) as t(d, e)
+     cross join lateral (select fn_bandeja_contraparte(fn_banco_norm(t.d), null, -10.17, 'DEBIT', null)->>'clave' as k) k;
+    select case when count(*) filter (where k.k is distinct from t.e) = 0 then 'una sola clave'
+                else 'NO: ' || string_agg(t.d || ' → ' || coalesce(k.k, 'nulo'), ' · ') filter (where k.k is distinct from t.e) end into b
+      from (values ('ZZ BDIECISIETE TACOS', 'C:ZZ BDIECISIETE TACOS'), ('SQ *ZZ BDIECISIETE TACOS', 'C:ZZ BDIECISIETE TACOS'),
+                   ('TST* ZZ BDIECISIETE TACOS ZZTOWN FL', 'C:ZZ BDIECISIETE TACOS'), ('AplPay ZZ BDIECISIETE TACOS', 'C:ZZ BDIECISIETE TACOS'),
+                   ('GglPay ZZ BDIECISIETE TACOS ZZTOWN FL', 'C:ZZ BDIECISIETE TACOS'),
+                   ('ZZ BDIECISIETE TACOS #12 813-555-0100 FL 01/02', 'C:ZZ BDIECISIETE TACOS'),
+                   ('ZZ BDIECISIETE TACOS ZZTOWN FL 012345 01/02', 'C:ZZ BDIECISIETE TACOS'),
+                   ('11/02 ZZ BDIECISIETE TACOS XXXXX1234', 'C:ZZ BDIECISIETE TACOS'),
+                   -- la ciudad de dos o tres palabras
+                   ('ZZ BDIECISIETE TACOS SAN DIEGO CA', 'C:ZZ BDIECISIETE TACOS'), ('ZZ BDIECISIETE TACOS WEST PALM BEACH FL', 'C:ZZ BDIECISIETE TACOS'),
+                   ('ZZ BDIECISIETE TACOS MIAMI BEACH FL', 'C:ZZ BDIECISIETE TACOS'), ('ZZ BDIECISIETE TACOS NEW PORT RICHEY FL', 'C:ZZ BDIECISIETE TACOS'),
+                   ('ZZBODEGA ZZTOWN FL', 'C:ZZBODEGA'), ('ZZBODEGA 800-555-0100 FL', 'C:ZZBODEGA'),
+                   -- las dos letras del procesador y su número delante, y el número pegado detrás
+                   ('PC *9999 ZZBDIECI 555123ZZTOWN FL', 'C:ZZBDIECI'), ('PC *9999 ZZBDIECI 813-5550100 FL 01/02', 'C:ZZBDIECI'),
+                   ('ZZBDIECISIETE20001234567890 AR', 'C:ZZBDIECISIETE'), ('ZZBDIECISIETE ZZTOWN FL', 'C:ZZBDIECISIETE')) as t(d, e)
+     cross join lateral (select fn_bandeja_contraparte(fn_banco_norm(t.d), null, -10.17, 'DEBIT', null)->>'clave' as k) k;
+    select case when count(*) filter (where k.k is distinct from t.e) = 0 then 'la financiadora no es el comercio de detrás'
+                else 'NO: ' || string_agg(t.d || ' → ' || coalesce(k.k, 'nulo'), ' · ') filter (where k.k is distinct from t.e) end into c
+      from (values ('Klarna* DoorDash 151-5550100 DE 01/02', 'C:KLARNA'), ('KLARNA*DOORDASH WWW.KLARNA.CO DE 01/02', 'C:KLARNA'),
+                   ('KLARNA*THE HOME DEPO WWW.KLARNA.CO DE 01/02', 'C:KLARNA'), ('AplPay KLARNA*ZZ SHOP', 'C:KLARNA'),
+                   ('AFFIRM * PAY ZZ00ZZ-Z 855-555-0100 CA 01/02', 'C:AFFIRM'), ('AFFIRM.COM PAYMENTS AFFIRM.COM CA 01/02', 'C:AFFIRM'),
+                   ('AFFIRM *HOME DEPOT', 'C:AFFIRM'), ('AFTERPAY*WALMART 855-555-0100 CA 01/02', 'C:AFTERPAY'),
+                   ('SEZZLE*LOWES', 'C:SEZZLE'), ('PAYPAL *HOME DEPOT 402-555-0100', 'C:PAYPAL HOME DEPOT'),
+                   ('PAYPAL *ZZ SHOP 402-555-0100 CA', 'C:PAYPAL ZZ SHOP')) as t(d, e)
+     cross join lateral (select fn_bandeja_contraparte(fn_banco_norm(t.d), null, -10.17, 'DEBIT', null)->>'clave' as k) k;
+    select case when count(*) filter (where k.x is null or k.y is null or k.x = k.y) = 0 then 'dos claves'
+                else 'NO: ' || string_agg(t.x || ' = ' || t.y || ' → ' || coalesce(k.x, 'nulo') || ' / ' || coalesce(k.y, 'nulo'), ' · ')
+                                 filter (where k.x is null or k.y is null or k.x = k.y) end into d
+      from (values ('ZZ ALFA SUPPLY 123', 'ZZ ALFA MARINE 123'), ('THE HOME DEPOT #0999', 'HOMEGOODS #0999 ZZTOWN FL'),
+                   ('WALGREENS #999', 'WAL-MART #999'), ('DD *DOORDASH ZZ', 'DOOR DEPOT ZZ 12'), ('TARGET 0001', 'TARGETZZ SOLUTIONS'),
+                   ('SHELL OIL 123', 'SHELLFISH ZZ MARKET'), ('STARBUCKS 123', 'STAR ZZ CAFE'), ('KLARNA*DOORDASH', 'DD *DOORDASH'),
+                   ('WAL MARINE ZZ SUPPLY', 'WAL-MART #999'), ('ZZ TACOS ZZTOWN FL', 'ZZ TACOS GRILL ZZTOWN FL'),
+                   ('AplPay ZZ UNO CAFE', 'AplPay ZZ DOS CAFE'), ('CVS/PHARMACY #999', 'CVSZZ MOTORS'),
+                   ('ZZALFA PODS SAN DIEGO CA', 'ZZALFA SAN DIEGO CA'), ('SQ *ZZ UNO', 'TST* ZZ DOS'),
+                   -- (revisión) EMPEZAR COMO UNA CADENA NO ES SERLO: la clave decide el grupo, lo recordado y lo que entra solo
+                   ('CITY ELECTRIC SUPPLY #99', 'CITY ELECTRONICS REPAIR ZZTOWN FL'), ('ADVANCE AUTO PARTS #99', 'ADVANCE AUTOMATION ZZ LLC'),
+                   ('UNITED RENTALS 999', 'UNITED RENTAL CARS ZZ'), ('NORTHERN TOOL 99', 'NORTHERN TOOLING ZZ INC'),
+                   ('THE HOME DEPOT #0999', 'HOME DEPOSIT ZZ SERVICES'), ('THE HOME DEPOT ZZTOWN FL', 'HOME DEPORTES ZZ'),
+                   ('WAL-MART #999', 'WAL MARTIN ZZ ROOFING'), ('WALMART.COM 800-555-0100 AR', 'WALMARTINEZ ZZ ELECTRIC'),
+                   ('RACETRAC 999 ZZTOWN FL', 'RACETRACK ZZ KARTS'), ('INSTACART 888-555-0100 CA', 'INSTACARE ZZ CLINIC'),
+                   ('SAM''S CLUB 9999', 'SAMS CLUTCH REPAIR ZZ'), ('BURGER KING #99', 'BURGER KINGDOM ZZ'),
+                   ('STARBUCKS 123', 'STARBUCKLE ZZ'), ('WALGREENS #999', 'WALGREENHOUSE ZZ'), ('AUTOZONE #99', 'AUTOZONA ZZ'),
+                   ('POLLO TROPICAL 99', 'POLLO TROPICANA ZZ'), ('CHICK-FIL-A #99', 'CHICK FILLET ZZ'),
+                   ('DD *DOORDASH ZZ', 'DOORDASHBOARD ZZ'), ('KLARNA*ZZ SHOP', 'KLARNATION ZZ'), ('AFTERPAY*ZZ SHOP', 'AFTERPAYMENT ZZ'),
+                   -- con la cartera del teléfono, pero sin el corte del banco en la letra veinte
+                   ('AplPay THE HOME DEPOZZTOWN FL', 'AplPay HOME DEPOSIT ZZ FL'), ('AplPay DD *DOORDASHDZZTOWN FL', 'AplPay DOORDASHBOARD ZZTOWN FL'),
+                   ('AplPay CITY ELECTRIC SUZZTOWN FL', 'AplPay CITY ELECTRONICS REPAIR ZZTOWN FL'),
+                   -- un número corto pegado es parte del nombre
+                   ('ZZSUPER8 MOTEL', 'ZZSUPER1 FOODS'), ('ZZROUTE66 DINER', 'ZZROUTE1 MOTORS'), ('ZZSTUDIO54', 'ZZSTUDIO7 GYM'),
+                   ('ZZBDIECISIETE20001234567890 AR', 'ZZBDIECISIETE54 ZZTOWN FL'),
+                   -- la ciudad de dos palabras no deja el nombre en una sola
+                   ('ZZALFA WEST ELECTRIC FL', 'ZZALFA NORTH PLUMBING FL'), ('ZZ WEST ELECTRIC FL', 'ZZ PARTY CITY FL')) as t(x, y)
+     cross join lateral (select fn_bandeja_contraparte(fn_banco_norm(t.x), null, -10.17, 'DEBIT', null)->>'clave' as x,
+                                fn_bandeja_contraparte(fn_banco_norm(t.y), null, -10.17, 'DEBIT', null)->>'clave' as y) k;
+    -- EN LA BANDEJA: tres cargos del mismo comercio escritos de tres formas, y uno de otro
+    m1 := pg_temp.b17_mov('B17-117A', -31.17, 'SQ *ZZ BDIECISIETE FERRE');
+    m2 := pg_temp.b17_mov('B17-117B', -32.17, 'AplPay ZZ BDIECISIETE FERRE');
+    m3 := pg_temp.b17_mov('B17-117C', -33.17, 'ZZ BDIECISIETE FERRE #12 ZZTOWN FL 01/02');
+    m4 := pg_temp.b17_mov('B17-117D', -34.17, 'ZZ BDIECISIETE FERROCARRIL #12');
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-117') || '{"ms": 4000}');
+    e := case when jsonb_array_length(l->'grupos') = 1 and l->'grupos'->0->>'clave' = 'C:ZZ BDIECISIETE FERRE' and (l->'grupos'->0->>'n')::int = 3
+                   and l->'grupos'->0->'movimientos' @> jsonb_build_array(m1, m2, m3) and not (l->'grupos'->0->'movimientos' @> jsonb_build_array(m4))
+                   and l->'tarjetas'->(m4::text)->>'clave' = 'C:ZZ BDIECISIETE FERROCARRIL'
+              then 'un solo grupo con los tres' else 'NO: ' || left(coalesce((l->'grupos')::text, 'nulo'), 700) end;
+    v_obt := format('las formas de una misma cadena: %s | un comercio cualquiera, con y sin lo que el banco le añade: %s | %s | '
+                    'dos comercios distintos: %s | en la Bandeja: %s', a, b, c, d, e);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (117, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 118. DESMARCAR UNA FACTURA COBRADA POR ERROR (C-F38, 18-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text; e text; f text; g text; h text;
+  m uuid; r jsonb; r2 jsonb; rh jsonb; rb jsonb; rd jsonb; v_x text; v_c0 numeric; v_d0 jsonb;
+  v_nom text := 'DESMARCAR UNA FACTURA COBRADA POR ERROR (C-F38, 18-dic). Desde la ficha de su obra, el dueño con su sesión desmarca una factura marcada cobrada sin dinero: deja de estar marcada, su hito vuelve de «cobrado» a «facturado» y «Cobrado» de la obra baja lo que le sobra (nunca más que el dinero de esa factura), con su motivo, que queda escrito. No toca el libro: la que el libro tiene cobrada entera no se desmarca, y dice qué cobro es y qué hacer (deshacer su registro en la Bandeja); deshecho ese registro, la obra queda como el libro. Sin motivo, sin sesión de dueño, el equipo, anon y service_role: no. Y la rutina de la madrugada, con «entra solo» encendido, no borra lo escrito.';
+begin
+  v_esp := 'marcada por error: desmarcada, su hito a «facturado», «Cobrado» baja su monto, y queda escrito con su motivo | '
+           'otra vez: ya estaba, nada cambia | con «Cobrado» por detrás, o el hito sostenido por otra: no se tocan, y lo dice | '
+           'con un pago a cuenta en el libro: sin marcar, con su abono | cobrada entera en el libro: bloqueada, con su cobro y «deshacer», y nada cambia | '
+           'deshecho ese registro: la obra queda como el libro | la rutina, apagada y encendida: lo escrito sigue | sin motivo MX008, sin sesión 42501, el equipo 42501, anon y service_role no la ejecutan, y no es SECURITY DEFINER | '
+           'el libro, igual';
+  if pg_temp.b17_omitir(118, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    insert into finanzas_proyecto (proyecto_id, contrato, cobrado) values ('b17-prueba-a', 50000.00, 0)
+    on conflict (proyecto_id) do update set contrato = 50000.00, cobrado = 0;
+    insert into hitos (id, proyecto_id, titulo, monto, estado, orden) overriding system value values
+      (-1701181, 'b17-prueba-a', 'B17 hito 118 A', 1200.18, 'cobrado', 981),
+      (-1701182, 'b17-prueba-a', 'B17 hito 118 B', 800.18, 'cobrado', 982),
+      (-1701183, 'b17-prueba-a', 'B17 hito 118 C', 3200.50, 'facturado', 983);
+    perform pg_temp.b17_factura_hito(-1701181, 'B17-118A', 'b17-prueba-a', 1200.18, -1701181);
+    perform pg_temp.b17_factura_hito(-1701182, 'B17-118B', 'b17-prueba-a', 800.18, -1701182);
+    perform pg_temp.b17_factura_hito(-1701183, 'B17-118B2', 'b17-prueba-a', 800.18, -1701182);
+    perform pg_temp.b17_factura_hito(-1701184, 'B17-118C', 'b17-prueba-a', 3200.50, -1701183);
+    perform pg_temp.b17_factura(-1701185, 'B17-118P', 'b17-prueba-a', 900.18);
+    -- (como las deja la ficha al tocar «cobrada»: marcada, con su día y su abono en su monto; y «Cobrado» de la obra con ese dinero)
+    update facturas set pagada = true, cobrada_el = now(), cobrado = monto where id = -1701181;
+    update finanzas_proyecto set cobrado = 1200.18 where proyecto_id = 'b17-prueba-a';
+    -- 1. MARCADA POR ERROR (el libro no tiene ningún cobro suyo)
+    v_x := (select count(*) || '/' || coalesce(max(a.cadena_pos), 0) from asientos a) || '/' || (select count(*) from asiento_lineas)
+           || '/' || (select count(*) from cobros) || '/' || (select count(*) from movimientos_banco where estado <> 'pendiente');
+    perform pg_temp.b17_ser('dueno');
+    r := fn_bandeja_factura_desmarcar(-1701181, 'c17-pruebas: la marqué por error');
+    r2 := fn_bandeja_factura_desmarcar(-1701181, 'c17-pruebas: otra vez');
+    perform pg_temp.b17_ser('editor');
+    a := case when coalesce((r->>'hecho')::boolean, false)
+                   and (select not coalesce(x.pagada, false) and x.cobrada_el is null and coalesce(x.cobrado, 0) = 0 from facturas x where x.id = -1701181)
+                   and (select y.estado from hitos y where y.id = -1701181) = 'facturado' and r->'hito'->>'ahora' = 'facturado'
+                   and (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = 0
+                   and (r->>'cobrado_bajo')::numeric = 1200.18
+                   and r->>'texto' = 'Desmarcada la factura #B17-118A: vuelve a estar por cobrar. Su hito volvió a «facturado». «Cobrado» de la obra bajó $1,200.18 (queda en $0.00).'
+                   and (select g.solo_ultimo->'desmarcadas'->-1->>'motivo' = 'c17-pruebas: la marqué por error'
+                               and (g.solo_ultimo->'desmarcadas'->-1->>'id')::bigint = -1701181
+                               and g.solo_ultimo->'desmarcadas'->-1->>'por' = pg_temp.b17('dueno')
+                               and g.solo_ultimo->'desmarcadas'->-1->'antes'->>'pagada' = 'true'
+                               and (g.solo_ultimo->'desmarcadas'->-1->>'bajado')::numeric = 1200.18
+                          from bandeja_config g where g.id = 1)
+              then 'desmarcada, su hito a «facturado», «Cobrado» baja su monto, y queda escrito con su motivo'
+              else 'NO: ' || left(coalesce(r::text, 'nulo'), 500) || ' / ' || coalesce((select g.solo_ultimo::text from bandeja_config g where g.id = 1), 'nulo') end;
+    b := case when not coalesce((r2->>'hecho')::boolean, true) and coalesce((r2->>'ya')::boolean, false)
+                   and (select jsonb_array_length(g.solo_ultimo->'desmarcadas') from bandeja_config g where g.id = 1) = 1
+              then 'ya estaba, nada cambia' else 'NO: ' || left(coalesce(r2::text, 'nulo'), 400) end;
+    -- 2. «COBRADO» POR DETRÁS (nunca se contó ese dinero) y EL HITO SOSTENIDO POR OTRA FACTURA COBRADA: no se tocan, y lo dice
+    update facturas set pagada = true, cobrada_el = now(), cobrado = monto where id in (-1701182, -1701183);
+    perform pg_temp.b17_ser('dueno');
+    r := fn_bandeja_factura_desmarcar(-1701182, 'c17-pruebas: no era esta');
+    perform pg_temp.b17_ser('editor');
+    c := case when coalesce((r->>'hecho')::boolean, false) and not (r ? 'hito') and not (r ? 'cobrado_bajo')
+                   and (select y.estado from hitos y where y.id = -1701182) = 'cobrado'
+                   and (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = 0
+                   and (select not coalesce(x.pagada, false) from facturas x where x.id = -1701182)
+                   and (select coalesce(x.pagada, false) from facturas x where x.id = -1701183)
+                   and r->>'aviso' like 'Su hito sigue como «cobrado»%«Cobrado» de la obra no bajó%'
+              then 'no se tocan, y lo dice' else 'NO: ' || left(coalesce(r::text, 'nulo'), 600) end;
+    -- (hasta aquí, dos desmarcadas: ni un asiento, ni una línea, ni un cobro, ni un movimiento del banco tocado)
+    v_x := case when v_x = (select count(*) || '/' || coalesce(max(a.cadena_pos), 0) from asientos a) || '/' || (select count(*) from asiento_lineas)
+                           || '/' || (select count(*) from cobros) || '/' || (select count(*) from movimientos_banco where estado <> 'pendiente')
+                then 'igual' else 'CAMBIÓ' end;
+    -- 3. CON UN PAGO A CUENTA EN EL LIBRO (un depósito por una parte) y marcada entera por error: sin marcar, con su abono
+    -- (la obra, al día otra vez: la otra del hito de antes, sin marcar)
+    update facturas set pagada = false, cobrada_el = null, cobrado = 0 where id = -1701183;
+    m := pg_temp.b17_mov('B17-118D1', 300.18, 'ZELLE PAYMENT FROM ZZ BDIECISIETE ALFA LLC 118');
+    rh := pg_temp.b17_hacer(m, 'cobro', jsonb_build_object('facturas', jsonb_build_array(jsonb_build_object('id', -1701185, 'monto', 300.18))),
+                            jsonb_build_object('recordar', false));
+    if not coalesce((rh->>'hecho')::boolean, false) and rh ? 'huella' then
+      rh := pg_temp.b17_hacer(m, 'cobro', jsonb_build_object('facturas', jsonb_build_array(jsonb_build_object('id', -1701185, 'monto', 300.18))),
+                              jsonb_build_object('recordar', false, 'visto', rh->>'huella', 'motivo', 'c17-pruebas: es un pago a cuenta'));
+    end if;
+    v_c0 := (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    update facturas set pagada = true, cobrada_el = now(), cobrado = monto where id = -1701185;
+    update finanzas_proyecto set cobrado = v_c0 + 600.00 where proyecto_id = 'b17-prueba-a';
+    perform pg_temp.b17_ser('dueno');
+    r := fn_bandeja_factura_desmarcar(-1701185, 'c17-pruebas: solo pagó una parte');
+    perform pg_temp.b17_ser('editor');
+    d := case when coalesce((rh->>'hecho')::boolean, false) and coalesce((r->>'hecho')::boolean, false)
+                   and (select not coalesce(x.pagada, false) and x.cobrado = 300.18 from facturas x where x.id = -1701185)
+                   and (r->'ahora'->>'cobrado')::numeric = 300.18 and (r->>'cobrado_bajo')::numeric = 600.00
+                   and (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = v_c0
+              then 'sin marcar, con su abono' else 'NO: ' || left(coalesce(r::text, 'nulo') || ' hacer: ' || coalesce(rh::text, 'nulo'), 700) end;
+    -- 4. COBRADA ENTERA EN EL LIBRO (un depósito registrado en la Bandeja como su cobro): bloqueada, con su cobro y qué hacer
+    m := pg_temp.b17_mov('B17-118D2', 3200.50, 'ZELLE PAYMENT FROM ZZ BDIECISIETE ALFA LLC 118');
+    rh := pg_temp.b17_hacer(m, 'cobro', jsonb_build_object('facturas', jsonb_build_array(jsonb_build_object('id', -1701184, 'monto', 3200.50))),
+                            jsonb_build_object('recordar', false));
+    v_c0 := (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a');
+    perform pg_temp.b17_ser('dueno');
+    rb := fn_bandeja_factura_desmarcar(-1701184, 'c17-pruebas: quiero desmarcarla');
+    perform pg_temp.b17_ser('editor');
+    e := case when coalesce((rh->>'hecho')::boolean, false) and not coalesce((rb->>'hecho')::boolean, true) and coalesce((rb->>'bloqueada')::boolean, false)
+                   and jsonb_array_length(rb->'cobros') = 1 and rb->'cobros'->0->>'que_hacer' = 'deshacer'
+                   and rb->'cobros'->0->>'hecho_id' = rh->>'hecho_id' and rb->'cobros'->0->>'movimiento_id' = m::text
+                   and rb->>'texto' like 'La factura #B17-118C no se desmarca aquí: Contabilidad la tiene cobrada entera ($3,200.50)%toca «Deshacer» en ese depósito.%'
+                   and (select coalesce(x.pagada, false) from facturas x where x.id = -1701184)
+                   and (select y.estado from hitos y where y.id = -1701183) = 'cobrado'
+                   and (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = v_c0
+                   and (select jsonb_array_length(g.solo_ultimo->'desmarcadas') from bandeja_config g where g.id = 1) = 3
+              then 'bloqueada, con su cobro y «deshacer», y nada cambia'
+              else 'NO: ' || left(coalesce(rb::text, 'nulo') || ' hacer: ' || coalesce(rh::text, 'nulo'), 800) end;
+    -- 5. DESHECHO ESE REGISTRO (lo que la respuesta manda hacer): la obra queda como el libro, sin más
+    perform pg_temp.b17_ser('dueno');
+    rd := case when rb->'cobros'->0->>'hecho_id' is not null
+               then fn_bandeja_deshacer((rb->'cobros'->0->>'hecho_id')::uuid, 'c17-pruebas: ese depósito no era de esta factura') end;
+    r2 := fn_bandeja_factura_desmarcar(-1701184, 'c17-pruebas: por si quedó marcada');
+    perform pg_temp.b17_ser('editor');
+    f := case when (select not coalesce(x.pagada, false) from facturas x where x.id = -1701184)
+                   and (select y.estado from hitos y where y.id = -1701183) = 'facturado'
+                   and coalesce((r2->>'ya')::boolean, false)
+              then 'la obra queda como el libro' else 'NO: ' || left(coalesce(rd::text, 'nulo') || ' / ' || coalesce(r2::text, 'nulo'), 600) end;
+    -- 5b. (revisión) LA RUTINA NO BORRA LO ESCRITO. Con «entra solo» encendido la tarea de la madrugada y de la tarde reescribe
+    -- bandeja_config.solo_ultimo con su corrida: las desmarcadas (quién, cuándo, por qué y cómo estaba) tienen que seguir, enteras
+    v_d0 := (select g.solo_ultimo->'desmarcadas' from bandeja_config g where g.id = 1);
+    perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
+    update bandeja_config set solo = false where id = 1;
+    perform set_config('mx_bandeja.escribe', '', true);
+    r := fn_bandeja_solo_programado();
+    h := case when (select g.solo_ultimo->'desmarcadas' from bandeja_config g where g.id = 1) is not distinct from v_d0 then '' else 'APAGADA LO BORRA ' end;
+    perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
+    update bandeja_config set solo = true where id = 1;
+    perform set_config('mx_bandeja.escribe', '', true);
+    r := fn_bandeja_solo_programado();
+    r2 := fn_bandeja_solo_programado();
+    h := case when h = '' and jsonb_array_length(v_d0) = 3 and r->>'encendido' = 'true' and r2->>'encendido' = 'true' and not (r2 ? 'desmarcadas')
+                   and (select g.solo_ultimo ? 'el' and g.solo_ultimo ? 'registrados' and g.solo_ultimo->'desmarcadas' is not distinct from v_d0
+                          from bandeja_config g where g.id = 1)
+              then 'lo escrito sigue'
+              else 'NO: ' || h || left(coalesce(r2::text, 'nulo'), 200) || ' / '
+                   || left(coalesce((select (g.solo_ultimo - 'cobradas')::text from bandeja_config g where g.id = 1), 'nulo'), 500) end;
+    perform pg_temp.b17_ser('editor');
+    -- 6. QUIÉN, Y CON QUÉ
+    update facturas set pagada = true, cobrada_el = now(), cobrado = monto where id = -1701181;
+    g := '';
+    begin
+      perform pg_temp.b17_ser('dueno');
+      perform fn_bandeja_factura_desmarcar(-1701181, '   ');
+      g := g || 'sin motivo PASA';
+    exception when others then g := g || 'sin motivo ' || sqlstate; end;
+    begin
+      perform pg_temp.b17_ser('editor');
+      perform fn_bandeja_factura_desmarcar(-1701181, 'c17-pruebas: desde el editor');
+      g := g || ', sin sesión PASA';
+    exception when others then g := g || ', sin sesión ' || sqlstate; end;
+    begin
+      perform pg_temp.b17_ser('otro');
+      perform fn_bandeja_factura_desmarcar(-1701181, 'c17-pruebas: el equipo');
+      g := g || ', el equipo PASA';
+    exception when others then g := g || ', el equipo ' || sqlstate; end;
+    perform pg_temp.b17_ser('editor');
+    g := g || case when not has_function_privilege('anon', 'public.fn_bandeja_factura_desmarcar(bigint,text)', 'execute')
+                        and not has_function_privilege('service_role', 'public.fn_bandeja_factura_desmarcar(bigint,text)', 'execute')
+                        and has_function_privilege('authenticated', 'public.fn_bandeja_factura_desmarcar(bigint,text)', 'execute')
+                   then ', anon y service_role no la ejecutan' else ', PERMISOS MAL' end
+           || case when (select not p.prosecdef from pg_proc p where p.oid = 'public.fn_bandeja_factura_desmarcar(bigint,text)'::regprocedure)
+                        and (select coalesce(x.pagada, false) from facturas x where x.id = -1701181)
+                   then ', y no es SECURITY DEFINER' else ', ES DEFINER O LA DESMARCÓ' end;
+    v_obt := format('marcada por error: %s | otra vez: %s | con «Cobrado» por detrás, o el hito sostenido por otra: %s | '
+                    'con un pago a cuenta en el libro: %s | cobrada entera en el libro: %s | deshecho ese registro: %s | '
+                    'la rutina, apagada y encendida: %s | %s | el libro, %s',
+                    a, b, c, d, e, f, h, g,
+                    v_x);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (118, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 118).
 do $$
 declare
   v_obt text;

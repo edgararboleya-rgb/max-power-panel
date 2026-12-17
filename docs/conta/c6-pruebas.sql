@@ -333,6 +333,16 @@
 -- inventados («ZZ … PRUEBA»). Con el c6 de antes (2026121404) fallan las
 -- tres.
 --
+-- C-F33 ALTA (18-dic-2026; pide la marca 2026121801): la 208. DECIR QUIÉN
+-- PAGA POR UN CLIENTE REHACE YA LOS DEMÁS DEPÓSITOS DE ESE PAGADOR: sin
+-- ningún «Casar» después, los otros dos de ese pagador traen lo de su
+-- cliente primero y lo dice (rehechas); el de otro pagador no se toca; uno
+-- que el motor registraría solo (intereses del banco, su regla fija) y que
+-- nombra a ese pagador sigue esperando, sin asiento (el motor va en «solo
+-- proponer»: no casa ni registra nada); dicho otra vez no rehace ninguno;
+-- un «Casar» de verdad después lo registra como siempre; y quien no es el
+-- dueño no lo dice. Con el c6 de antes (2026121406) falla.
+--
 -- C-F36 (14-dic-2026; piden la marca 2026121406): EL PAGO EN LÍNEA DE
 -- QUICKBOOKS, de la 196 a la 201. El depósito de QuickBooks Payments
 -- («REAL TIME TRANSFER RECD FROM … FROM: Intuit Payments Inc. …») es lo
@@ -16243,6 +16253,117 @@ begin
     when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
   end;
   insert into _pruebas values (207, '(C-F33) quitarlo rehace ya las propuestas de los demás depósitos de ese pagador (sin esperar al siguiente «Casar»); los de otro pagador no se tocan y nada se registra',
+                               v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 208. (C-F33 alta, 18-dic) DECIRLO REHACE YA LOS DEMÁS DEPÓSITOS DE ESE
+--      PAGADOR, sin casar ni registrar nada. Tres depósitos de «ZZ GAMMA
+--      HOLDINGS» esperan (con dos facturas del mismo monto, de Alfa y de
+--      Beta, como la 207), uno de «ZZ DELTA PRUEBA» por lo mismo, y un
+--      cuarto que nombra a ZZ GAMMA y que el motor registraría solo en un
+--      «Casar» (intereses del banco, tipo INT: su regla fija), todavía sin
+--      mirar. Dicho desde el primero (como el dueño, por la API) y SIN
+--      ningún «Casar» después: los otros dos de ZZ GAMMA ya traen lo de
+--      Alfa primero («pagador») y lo dice (rehechas: 3, con el de los
+--      intereses, que recibe su primera propuesta); el de ZZ DELTA no se
+--      toca (su propuesta, letra por letra, la misma); el de los intereses
+--      sigue esperando, sin asiento (decirlo no casa ni registra nada); el
+--      primero sigue como estaba (lo rehace la pantalla, como siempre); y
+--      ningún cobro. Dicho otra vez («ya lo sabía»), no rehace ninguno. Con
+--      un «Casar» de verdad después, el de los intereses entra por su regla
+--      (el modo «solo proponer» no deja nada puesto). Y el modo solo vale
+--      con un movimiento: no lo puede pedir quien no es el dueño.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'antes=deposito_sin_cobro[-660894,-660893]|deposito_sin_cobro[-660894,-660893] alta: ya=false rehechas=3 '
+                || 'despues=deposito_sin_cobro[*-660893,-660894] pagador=true|deposito_sin_cobro[*-660893,-660894] pagador=true '
+                || 'primero=igual otro=igual interes=pendiente sin_asiento pendientes=5 cobros=0 otra_vez: ya=true rehechas=0 '
+                || 'casar_de_verdad: interes=casado ajuste=vacio equipo=42501';
+  v_m1  uuid;
+  v_m2  uuid;
+  v_m3  uuid;
+  v_m4  uuid;
+  v_m5  uuid;
+  v_r   jsonb;
+  v_r2  jsonb;
+  v_o1  text;
+  v_o3  text;
+  v_x   text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+begin
+  if d is null then
+    insert into _pruebas values (208, '(C-F33 alta) decir quién paga por un cliente rehace ya las propuestas de los demás depósitos de ese pagador, sin casar ni registrar nada; los de otro pagador no se tocan; es repetible',
+                                 v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_f33_obras();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion) overriding system value
+    values (-660893, 'c6-f33-a', 'C6-208A', d + 1, 6543210.98, 0), (-660894, 'c6-f33-b', 'C6-208B', d + 2, 6543210.98, 0);
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 5, 'monto', '6543210.98', 'id', 'C6F33H1',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 6, 'monto', '6543210.98', 'id', 'C6F33H2',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ GAMMA HOLDINGS INC'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 7, 'monto', '6543210.98', 'id', 'C6F33H3',
+                                 'nombre', 'ZELLE PAYMENT FROM ZZ DELTA PRUEBA'),
+              jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 8, 'monto', '6543210.98', 'id', 'C6F33H4',
+                                 'nombre', 'REAL TIME PAYMENT ZZ GAMMA HOLDINGS LLC'))),
+            '1098', 'c6-pruebas-f33-208.qfx');
+    perform fn_banco_casar_todo('1098');
+    -- (el que el motor registraría solo: llega después, y nadie ha tocado «Casar»)
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 9, null, jsonb_build_array(
+              jsonb_build_object('tipo', 'INT', 'fecha', d + 9, 'monto', '1.98', 'id', 'C6F33H5',
+                                 'nombre', 'INTEREST PAYMENT ZZ GAMMA HOLDINGS'))),
+            '1098', 'c6-pruebas-f33-208b.qfx');
+    v_m1 := pg_temp.c6_mov('1098', 'C6F33H1');
+    v_m2 := pg_temp.c6_mov('1098', 'C6F33H2');
+    v_m3 := pg_temp.c6_mov('1098', 'C6F33H3');
+    v_m4 := pg_temp.c6_mov('1098', 'C6F33H4');
+    v_m5 := pg_temp.c6_mov('1098', 'C6F33H5');
+    v_obt := 'antes=' || pg_temp.c6_f33_prop(v_m2) || '|' || pg_temp.c6_f33_prop(v_m4);
+    v_o1 := (select md5(coalesce(m.propuesta::text, '')) from movimientos_banco m where m.id = v_m1);
+    v_o3 := (select md5(coalesce(m.propuesta::text, '')) from movimientos_banco m where m.id = v_m3);
+    -- decirlo desde el primero, como el dueño; y NINGÚN «Casar» después
+    perform pg_temp.c6_como('dueno');
+    v_r := fn_banco_pagador_alta(v_m1, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+    v_r2 := fn_banco_pagador_alta(v_m1, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || format(' alta: ya=%s rehechas=%s', v_r->>'ya', coalesce(v_r->>'rehechas', 'nada'))
+             || ' despues=' || pg_temp.c6_f33_prop(v_m2) || '|' || pg_temp.c6_f33_prop(v_m4)
+             || format(' primero=%s otro=%s interes=%s %s pendientes=%s cobros=%s otra_vez: ya=%s rehechas=%s',
+                       (select case when md5(coalesce(m.propuesta::text, '')) = v_o1 then 'igual' else 'cambia' end from movimientos_banco m where m.id = v_m1),
+                       (select case when md5(coalesce(m.propuesta::text, '')) = v_o3 then 'igual' else 'cambia' end from movimientos_banco m where m.id = v_m3),
+                       (select m.estado from movimientos_banco m where m.id = v_m5),
+                       (select case when m.asiento_id is null and m.casado_id is null then 'sin_asiento' else 'CON ASIENTO' end from movimientos_banco m where m.id = v_m5),
+                       (select count(*) from movimientos_banco m where m.id in (v_m1, v_m2, v_m3, v_m4, v_m5) and m.estado = 'pendiente' and m.casado_id is null),
+                       (select count(*) from aplicaciones_cobro ap where ap.factura_id in (-660893, -660894)),
+                       v_r2->>'ya', coalesce(v_r2->>'rehechas', 'nada'));
+    -- un «Casar» de verdad después: el modo no dejó nada puesto, y lo que casa solo, casa
+    perform fn_banco_casar_todo('1098');
+    v_obt := v_obt || format(' casar_de_verdad: interes=%s ajuste=%s', (select m.estado from movimientos_banco m where m.id = v_m5),
+                             case when coalesce(current_setting('mx_banco.solo_proponer', true), '') = '' then 'vacio' else 'PUESTO' end);
+    -- quien no es el dueño no lo dice (ni rehace nada)
+    begin
+      perform pg_temp.c6_como('equipo');
+      perform fn_banco_pagador_alta(v_m2, 'c6-f33-a', 'ZZ GAMMA HOLDINGS');
+      v_x := 'PASA';
+    exception when others then
+      v_x := sqlstate;
+    end;
+    execute 'reset role';
+    perform pg_temp.c6_como(null);
+    v_obt := v_obt || ' equipo=' || v_x;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  execute 'reset role';
+  insert into _pruebas values (208, '(C-F33 alta) decir quién paga por un cliente rehace ya las propuestas de los demás depósitos de ese pagador, sin casar ni registrar nada; los de otro pagador no se tocan; es repetible',
                                v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 
