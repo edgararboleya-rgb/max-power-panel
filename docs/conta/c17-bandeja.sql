@@ -228,6 +228,53 @@
 --   La recomendación lleva `emisor` («interes» o «cargo»): la pantalla
 --   puede no pedir el recibo. En producción, el arreglo
 --   docs/conta/arreglos/2026-12-18-cargos-emisor.sql.
+-- 18-dic-2026 (C-F34, marca 2026121802): UN COMERCIO, UN GRUPO. El banco
+--   escribe el mismo comercio de varias formas (con la cartera del teléfono
+--   delante —«AplPay»—, con el nombre cortado a veinte letras y la ciudad
+--   pegada —«THE HOME DEPOTAMPA FL»—, con un número pegado, con otra
+--   ortografía —«WAL-MART», «WM SUPERCENTER», «WALMART»—) y cada forma era
+--   una contraparte: en la Bandeja, una cadena salía partida en cuatro
+--   grupos, cada uno con su decisión y su regla. fn_bandeja_comercio ahora:
+--   quita también la cartera («APLPAY», «GGLPAY»…) y lo que pone el
+--   procesador («BT», o dos letras y un número: «PC 9999 …»); reconoce
+--   una cadena cortada con la ciudad pegada SOLO donde el banco corta de
+--   verdad (con la cartera del teléfono delante, el estado al final y el
+--   corte en la letra veinte, en mitad de una palabra: ahí el nombre que
+--   queda tiene que ser, entero, el comienzo de una cadena de la lista);
+--   junta las formas de una misma cadena (c_alias; con ellas entran en la
+--   lista «WM SUPERCENTER», «SAMSCLUB», «O REILLY», «WALGREENS» y «CVS»,
+--   que como las demás solo se reconocen escritas enteras: «CVS ZZ MOTORS»
+--   es «CVS»); quita la ciudad de dos o tres palabras («SAN FRANCISCO»,
+--   «WEST PALM BEACH», «MIAMI BEACH») y no solo la de una, sin dejar por
+--   eso el nombre en una sola palabra; del primer nombre con un número
+--   LARGO pegado (seis cifras o más, una referencia) se queda con el
+--   nombre; y «GOOGLE GOOGLE ONE» es «GOOGLE ONE». (Revisión, misma marca:
+--   aún no se había pegado. La primera versión reconocía la cadena por
+--   cómo EMPIEZA el nombre, en cualquier sitio, y quitaba cualquier número
+--   pegado: «CITY ELECTRONICS REPAIR» salía «CITY ELECTRIC», «HOME DEPOSIT»
+--   «HOME DEPOT», y «SUPER8 MOTEL» y «SUPER1 FOODS», «SUPER». Como la
+--   clave decide el grupo, lo recordado y lo que entra solo, una regla
+--   «que entre solo» de la cadena habría registrado el cargo del otro. Ya
+--   no: empezar como una cadena no es serlo.) LO QUE NO CAMBIA: una financiadora (Klarna,
+--   Affirm, Afterpay, y ahora Sezzle) es ELLA, una sola contraparte, nunca
+--   el comercio de detrás; PayPal sigue con su tienda de detrás («PAYPAL
+--   CANVA», que no es «CANVA»); una marca corta o que es también una palabra
+--   (TARGET, SHELL, SUBWAY) solo se reconoce entera; y el nombre sigue
+--   siendo de tres palabras. LO QUE NO SE PUEDE: cuando el banco corta a
+--   veinte letras el nombre de un comercio que NO es de la lista y le pega
+--   la ciudad («ZZ TACOS GRILZZTOWN FL»), no se sabe dónde acaba el nombre:
+--   esa forma sigue siendo otra contraparte; y un comercio de una sola
+--   palabra con la ciudad de dos («ZZBODEGA SAN DIEGO CA») se queda con la
+--   primera de la ciudad. Y un comercio que no es de la cadena pero que, con
+--   la cartera delante, el banco cortó justo donde su nombre coincide con
+--   el de ella («APLPAY THE HOME DEPO…» de una «Home Deposit») no se puede
+--   distinguir: el banco los escribe igual. OJO: lo recordado va por la
+--   clave; una regla guardada con una clave de las de antes («C:APLPAY …»)
+--   deja de aplicarse (no se borra): la primera respuesta a ese comercio la
+--   guarda con la clave nueva. Sin expresiones regulares nuevas: medido con
+--   la Bandeja de un cierre, leerla tarda lo mismo (ver
+--   pruebas/conta/README.md). En producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-un-comercio-un-grupo.sql.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -615,7 +662,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026121801::bigint $$;
+as $$ select 2026121802::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -1182,6 +1229,16 @@ comment on function public.fn_bandeja_freno_llano(text, text) is 'c17: lo que di
 -- llevan qué es («GOOGLE ADS» no es «GOOGLE YOUTUBE» ni «MICROSOFT XBOX» es
 -- «MICROSOFT»), y PayPal, la tienda de detrás. Nulo si no queda nada con
 -- sentido (una palabra del banco sola: «DEPOSIT»).
+-- (18-dic, C-F34) UN COMERCIO, UNA CLAVE, lo escriba el banco como lo
+-- escriba: tampoco cuenta la cartera del teléfono («APLPAY»), lo que pone el
+-- procesador («BT», «PC 9999»), la ciudad de dos o tres palabras ni el
+-- número largo pegado al nombre; la cadena se reconoce también cortada con
+-- la ciudad pegada, pero solo donde el banco corta (con la cartera delante,
+-- en la letra veinte: «APLPAY THE HOME DEPOZZTOWN FL») y escrita de otra
+-- forma («WAL MART», «WM SUPERCENTER» → «WALMART»: c_alias). Empezar como
+-- una cadena no es serlo: «CITY ELECTRONICS» no es «CITY ELECTRIC». Una
+-- financiadora (KLARNA, AFFIRM, AFTERPAY, SEZZLE) es ella sola, nunca el
+-- comercio de detrás.
 -- (Tercera vuelta) SIN EXPRESIONES REGULARES en el camino corriente: Postgres
 -- guarda compiladas solo las 32 últimas, y entre esta función, la
 -- contraparte, el prestamista y lo que sugiere la descripción se usaban más
@@ -1195,7 +1252,9 @@ declare
   c_delante   constant text[] := array['POS', 'DEBIT', 'CREDIT', 'PURCHASE', 'CHECKCARD', 'CARD', 'DBT', 'CRD', 'VISA', 'MASTERCARD',
                                        'RECURRING', 'ONLINE', 'ACH', 'WEB', 'PPD', 'CCD', 'ELECTRONIC', 'WITHDRAWAL', 'EXTERNAL',
                                        'PAYMENT', 'PMT', 'BILL', 'BILLPAY', 'SQ', 'TST', 'PP', 'SP', 'PY', 'DD', 'THE', 'PREAUTHORIZED',
-                                       'DIRECT', 'DEP', 'MISC', 'INTERNET', 'AUTHORIZED', 'ON'];
+                                       'DIRECT', 'DEP', 'MISC', 'INTERNET', 'AUTHORIZED', 'ON',
+                                       -- (18-dic, C-F34) la cartera del teléfono y lo que pone delante el procesador del cobro
+                                       'APLPAY', 'APPLEPAY', 'GGLPAY', 'GOOGLEPAY', 'GPAY', 'BT'];
   -- (sin los que también son una palabra o una sigla de empresa: CO, PA, IN, LA, ME, OR, OK, DE, AL, HI, OH, ID. «ZZ LUMBER CO» no
   -- es una ferretería de Colorado)
   c_estados   constant text[] := array['AK', 'AZ', 'AR', 'CA', 'CT', 'FL', 'GA', 'IL', 'IA', 'KS', 'KY', 'MD', 'MA', 'MI', 'MN', 'MS',
@@ -1210,23 +1269,41 @@ declare
                                        'NUMBER', 'NO', 'PAYMENT', 'PURCHASE', 'DEBIT', 'CREDIT', 'CARD', 'ONLINE', 'WITHDRAWAL',
                                        'FEDWIRE', 'RTP', 'CHIPS', 'THANK', 'AUTOPAY'];
   c_una       constant text[] := array['DOORDASH', 'GRUBHUB', 'INSTACART', 'LYFT', 'AMAZON', 'NETFLIX', 'SPOTIFY', 'KLARNA', 'AFFIRM',
-                                       'AFTERPAY', 'APPLE', 'SUNPASS', 'HULU'];
+                                       'AFTERPAY', 'SEZZLE', 'APPLE', 'SUNPASS', 'HULU'];
   c_marcas    constant text[] := array['HOME DEPOT', 'LOWES', 'ACE HARDWARE', 'HARBOR FREIGHT', 'NORTHERN TOOL', 'CITY ELECTRIC',
                                        'GRAYBAR', 'FERGUSON', 'GRAINGER', 'WESCO', 'REXEL', 'WALMART', 'WAL MART', 'SAMS CLUB', 'COSTCO',
                                        'TARGET', 'PUBLIX', 'WINN DIXIE', 'WAWA', 'RACETRAC', 'CIRCLE K', '7 ELEVEN', 'SHELL', 'CHEVRON',
                                        'EXXON', 'EXXONMOBIL', 'MOBIL', 'SUNOCO', 'MARATHON', 'SPEEDWAY', 'MURPHY', 'CITGO', 'VALERO',
                                        'MCDONALDS', 'BURGER KING', 'WENDYS', 'CHICK FIL A', 'SUBWAY', 'STARBUCKS', 'DUNKIN', 'TACO BELL',
-                                       'CHIPOTLE', 'POLLO TROPICAL', 'AUTOZONE', 'OREILLY', 'ADVANCE AUTO', 'SUNBELT', 'UNITED RENTALS'];
+                                       'CHIPOTLE', 'POLLO TROPICAL', 'AUTOZONE', 'OREILLY', 'ADVANCE AUTO', 'SUNBELT', 'UNITED RENTALS',
+                                       -- (18-dic, C-F34) y las otras formas en que el banco escribe algunas (abajo, c_alias)
+                                       'WALMART', 'WM SUPERCENTER', 'SAMSCLUB', 'O REILLY', 'WALGREENS', 'WALGREEN', 'CVS'];
+  -- (18-dic, C-F34) LA MISMA CADENA ESCRITA DE OTRA FORMA: «forma=marca»
+  c_alias     constant text[] := array['WAL MART=WALMART', 'WM SUPERCENTER=WALMART', 'SAMSCLUB=SAMS CLUB', 'O REILLY=OREILLY',
+                                       'WALGREEN=WALGREENS'];
+  -- (18-dic, C-F34) LA CARTERA DEL TELÉFONO. Con ella delante, el banco escribe el nombre en veinte letras justas y le pega la
+  -- ciudad: «APLPAY THE HOME DEPO» + «ZZTOWN FL». Solo ahí (abajo) se reconoce una cadena cortada
+  c_cartera   constant text[] := array['APLPAY', 'APPLEPAY', 'GGLPAY', 'GOOGLEPAY', 'GPAY'];
+  c_letras    constant text := 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  -- (18-dic, C-F34) LA CIUDAD DE DOS O TRES PALABRAS delante del estado: por cómo empieza («SAN FRANCISCO», «NEW PORT RICHEY»,
+  -- «WEST PALM BEACH») o por cómo acaba («MIAMI BEACH», «LAKE CITY»)
+  c_ciudad    constant text[] := array['SAN', 'SAINT', 'ST', 'SANTA', 'FORT', 'FT', 'NEW', 'PORT', 'LAS', 'LOS', 'BOCA', 'CAPE', 'PUNTA',
+                                       'WINTER', 'CORAL', 'PALM', 'LAKE', 'WEST', 'NORTH', 'SOUTH', 'EAST'];
+  c_ciudad_f  constant text[] := array['BEACH', 'CITY', 'SPRINGS', 'PARK', 'GARDENS', 'LAKES', 'HEIGHTS', 'HILLS', 'HARBOR', 'SHORES'];
   c_union     constant text[] := array['DE', 'DEL', 'LA', 'LAS', 'LOS', 'EL', 'Y', 'OF', 'AND', 'THE'];
   c_dig       constant text := '0123456789';
   v  text := upper(btrim(coalesce(p, '')));
+  v0 text;
+  s  text;
   e  text;
   m  text[];
   w  text[];
   r  text[] := '{}';
   x  text;
+  y  text;
   i  int := 1;
   n  int;
+  k  int;
 begin
   if v = '' then
     return null;
@@ -1238,6 +1315,7 @@ begin
     end if;
   end if;
   v := translate(v, '#*&', '   ');
+  v0 := btrim(v);
   -- (el apóstrofo que c6 volvió un espacio: «LOWE S» → «LOWES», «MCDONALD S» → «MCDONALDS»)
   if position(' S ' in v || ' ') > 0 then
     v := regexp_replace(v, '\m([A-Z]{3,}) S\M', '\1S', 'g');
@@ -1253,17 +1331,59 @@ begin
       i := i + 1;
     elsif length(x) <= 2 and translate(x, c_dig, '') = '' and length(w[i + 1]) <= 2 and translate(w[i + 1], c_dig, '') = '' and i + 1 < n then
       i := i + 2;   -- una fecha: «11 02»
+    elsif length(x) <= 2 and translate(x, c_dig, '') = x and length(w[i + 1]) >= 3 and translate(w[i + 1], c_dig, '') = '' and i + 1 < n then
+      i := i + 2;   -- (18-dic, C-F34) dos letras del procesador y su número delante del nombre: «PC 9999 ZZ SUPPLY»
     else
       exit;
     end if;
   end loop;
-  for j in i .. n loop
-    x := w[j];
-    exit when translate(x, c_dig, '') <> x and cardinality(r) > 0;
-    continue when x = any (c_sueltas) or (cardinality(r) > 0 and x = any (c_ruido));
-    r := r || x;
-    exit when cardinality(r) >= 4;
-  end loop;
+  -- (18-dic, C-F34) UNA CADENA CORTADA CON LA CIUDAD PEGADA («APLPAY THE HOME DEPOZZTOWN FL», «APLPAY BT DD DOORDAZZTOWN FL»).
+  -- Solo donde el banco corta de verdad: con la cartera del teléfono delante, el estado al final y el corte en la letra veinte,
+  -- en mitad de una palabra (o hasta tres letras antes: una por cada cosa del procesador que había delante con su signo, que c6
+  -- dejó en un espacio menos). Ahí, lo que queda del nombre tiene que ser, ENTERO, el comienzo de una cadena conocida (seis
+  -- letras o más), o una plataforma (de siete letras o más) con la tienda de detrás pegada. En cualquier otro sitio un nombre
+  -- que empieza como una cadena es OTRO comercio («CITY ELECTRONICS REPAIR» no es «CITY ELECTRIC», ni «HOME DEPOSIT» es «HOME
+  -- DEPOT»): la clave decide el grupo, lo recordado y lo que entra solo, y ahí no se adivina
+  y := null;
+  if n >= 3 and i >= 2 and w[1] = any (c_cartera) and w[n] = any (c_estados) then
+    k := 0;
+    for j in 2 .. i - 1 loop
+      k := k + case when w[j] = 'THE' then 0 else 1 end;
+    end loop;
+    for j in reverse 20 .. 20 - least(k, 3) loop
+      continue when position(substr(v0, j, 1) in c_letras) = 0 or position(substr(v0, j + 1, 1) in c_letras) = 0;
+      m := array_remove(string_to_array(left(v0, j), ' '), '');
+      s := array_to_string(m[i:], ' ');
+      continue when length(s) < 6;
+      select b.b into y from unnest(c_marcas || c_una) as b(b)
+       where left(b.b, length(s)) = s or (length(b.b) >= 7 and b.b = any (c_una) and left(s, length(b.b)) = b.b)
+       order by length(b.b) desc limit 1;
+      exit when y is not null;
+    end loop;
+  end if;
+  if y is not null then
+    r := string_to_array(y, ' ');
+  else
+    for j in i .. n loop
+      x := w[j];
+      exit when translate(x, c_dig, '') <> x and cardinality(r) > 0;
+      continue when x = any (c_sueltas) or (cardinality(r) > 0 and x = any (c_ruido));
+      -- (18-dic, C-F34) la primera palabra con un número LARGO pegado detrás (seis cifras o más: una referencia, «ZZMART200099999999»):
+      -- la palabra, y ahí acaba el nombre. Con un número corto es parte del nombre («SUPER8 MOTEL» no es «SUPER1 FOODS»)
+      if cardinality(r) = 0 and translate(x, c_dig, '') <> x then
+        y := rtrim(x, c_dig);
+        if length(y) >= 4 and translate(y, c_dig, '') = y and length(x) - length(y) >= 6 then
+          r := r || y;
+          exit;
+        end if;
+      end if;
+      -- (la plataforma escrita dos veces seguidas: «GOOGLE GOOGLE ONE»)
+      continue when cardinality(r) = 1 and x = r[1];
+      r := r || x;
+      -- (18-dic, C-F34: hasta siete, para ver la ciudad y el estado detrás de un nombre de tres palabras; el nombre sigue siendo de tres)
+      exit when cardinality(r) >= 7;
+    end loop;
+  end if;
   if cardinality(r) = 0 then
     return null;
   end if;
@@ -1292,14 +1412,26 @@ begin
   else
     select b.b into x from unnest(c_marcas) as b(b) where array_to_string(r, ' ') || ' ' like b.b || ' %' order by length(b.b) desc limit 1;
     if x is not null then
-      r := string_to_array(x, ' ');
+      -- (18-dic, C-F34) la misma cadena escrita de otra forma: una sola marca
+      select split_part(a.a, '=', 2) into y from unnest(c_alias) as a(a) where split_part(a.a, '=', 1) = x;
+      r := string_to_array(coalesce(y, x), ' ');
     elsif cardinality(r) >= 3 and r[cardinality(r)] = any (c_estados) then
-      r := r[1:cardinality(r) - 2];
+      -- (18-dic, C-F34) el estado y su ciudad: de una palabra, o de dos o tres si empieza o acaba como las que lo son («SAN
+      -- FRANCISCO», «MIAMI BEACH», «NEW PORT RICHEY»). Por la ciudad de más de una palabra el nombre nunca baja de DOS: «ZZ WEST
+      -- ELECTRIC FL» y «ZZ NORTH PLUMBING FL» no son la misma «ZZ» (esas palabras también son de nombres de empresa)
+      k := cardinality(r) - 2;
+      if k >= 3 and (r[k] = any (c_ciudad) or r[k + 1] = any (c_ciudad_f)) then
+        k := k - 1;
+        if k >= 3 and r[k] = any (c_ciudad) then
+          k := k - 1;
+        end if;
+      end if;
+      r := r[1:k];
     elsif cardinality(r) = 2 and r[2] = any (c_estados) then
       r := r[1:1];
     end if;
-    if cardinality(r) > 3 and not (r[3] = any (c_union)) then
-      r := r[1:3];
+    if cardinality(r) > 3 then
+      r := case when r[3] = any (c_union) then r[1:4] else r[1:3] end;
     end if;
   end if;
   x := array_to_string(r, ' ');
@@ -1310,7 +1442,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_comercio(text) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_comercio(text) to authenticated;
-comment on function public.fn_bandeja_comercio(text) is 'c17: el nombre del comercio de una descripción normalizada del banco (sin la forma de pago, la fecha, el número de tienda, la ciudad ni el estado; una cadena conocida, su marca; una plataforma de uso mixto, con qué es; tres palabras como mucho); nulo si no hay comercio.';
+comment on function public.fn_bandeja_comercio(text) is 'c17: el nombre del comercio de una descripción normalizada del banco (sin la forma de pago ni la cartera del teléfono, la fecha, el número de tienda, la ciudad ni el estado; una cadena conocida, su marca, también escrita de otra forma o cortada por el banco con la ciudad pegada; una financiadora, ella sola; una plataforma de uso mixto, con qué es; tres palabras como mucho); nulo si no hay comercio.';
 
 -- (18-dic, C-F32) LO QUE COBRA EL PROPIO EMISOR de la tarjeta (o el banco):
 -- intereses, la anualidad o su renovación, el recargo por pagar tarde, la

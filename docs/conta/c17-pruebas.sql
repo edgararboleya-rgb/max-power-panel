@@ -154,6 +154,23 @@
 --   sigue por su opción; un depósito con esas palabras, no; con «Así es»,
 --   un asiento a esa cuenta sin obra; y dos escritos distinto van en un
 --   solo grupo. Con la c17 de antes fallan la 1 y la 116.
+-- 18-dic-2026 (C-F34, 117 pruebas: la 117; pide la c17-bandeja.sql de ese
+--   día, marca 2026121802 —en producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-un-comercio-un-grupo.sql—, y la 1 espera
+--   esa marca). UN COMERCIO, UN GRUPO: las formas en que el banco escribe
+--   una misma cadena (el número de la tienda, un teléfono, la ciudad, la
+--   cartera del teléfono o el procesador delante, el nombre cortado con la
+--   ciudad pegada, un número pegado) dan una sola clave; un comercio
+--   cualquiera, igual; una financiadora es ella y no el comercio de detrás;
+--   dos comercios distintos, dos claves; y en la Bandeja, tres cargos
+--   escritos de tres formas van en un solo grupo. Todo con comercios
+--   inventados («ZZ…») y las cadenas de la lista de la función. Con la c17
+--   de antes fallan la 1 y la 117. (Revisión, misma marca: en «dos
+--   comercios distintos» entran los que EMPIEZAN como una cadena y no lo
+--   son —«CITY ELECTRONICS REPAIR», «HOME DEPOSIT», «WALMARTINEZ»…—, con y
+--   sin la cartera del teléfono, los de un número corto pegado al nombre y
+--   los que la ciudad de dos palabras dejaba en una sola: con la función de
+--   la primera versión se juntaban, y la 117 falla.)
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -507,6 +524,10 @@
 --    espera un recibo: se reconoce por la descripción entera, se propone su
 --    gasto sin obra y nada se registra solo; con un comercio o en un
 --    depósito, no;
+-- (18-dic, C-F34)
+-- 117 UN COMERCIO, UN GRUPO: las formas en que el banco escribe un mismo
+--    comercio dan una sola clave; la financiadora no es el comercio de
+--    detrás; dos comercios distintos nunca se juntan;
 -- (15-dic-2026, solo pruebas; nada de la app cambia) LA 54 YA NO CHOCA CON
 -- LOS RECIBOS DE VERDAD. En la copia con los datos de verdad salía «NO:
 -- B17-54C casado, B17-54F pendiente…» con la rutina completa en una vuelta
@@ -1014,7 +1035,7 @@ do $$
 declare
   v_obt text;
   v_esp text := 'nada falta | 4 tablas con RLS | 1 vista | funciones sin comentario c17: ninguna | ninguna SECURITY DEFINER | '
-                'configuración: 1 fila | marca 2026121801';
+                'configuración: 1 fila | marca 2026121802';
 begin
   begin
     perform pg_temp.b17_ser('editor');
@@ -8390,7 +8411,116 @@ begin
   insert into _pruebas values (116, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 116).
+-- 117. UN COMERCIO, UN GRUPO (C-F34, 18-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text; e text;
+  m1 uuid; m2 uuid; m3 uuid; m4 uuid; l jsonb;
+  v_nom text := 'UN COMERCIO, UN GRUPO (C-F34, 18-dic). El banco escribe el mismo comercio de formas distintas (el número de la tienda, un teléfono, la ciudad y el estado, la cartera del teléfono delante —«AplPay»—, el procesador —«SQ *», «TST*», «DD *», «BT*»—, un código, la fecha, el nombre de una cadena cortado a veinte letras con la ciudad pegada): todas dan la misma contraparte. Una financiadora (Klarna, Affirm, Afterpay, Sezzle, PayPal) es ella, nunca el comercio de detrás; y dos comercios distintos nunca se juntan: empezar como una cadena no es serlo («CITY ELECTRONICS» no es «CITY ELECTRIC»), ni un número corto pegado al nombre se quita, ni la ciudad de dos palabras deja el nombre en una sola.';
+begin
+  v_esp := 'las formas de una misma cadena: una sola clave | un comercio cualquiera, con y sin lo que el banco le añade: una sola clave | '
+           'la financiadora no es el comercio de detrás | dos comercios distintos: dos claves | en la Bandeja: un solo grupo con los tres';
+  if pg_temp.b17_omitir(117, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    -- (las cadenas son las de la lista de la función; los números, las ciudades «ZZTOWN» y los códigos, inventados)
+    select case when count(*) filter (where k.k is distinct from t.e) = 0 then 'una sola clave'
+                else 'NO: ' || string_agg(t.d || ' → ' || coalesce(k.k, 'nulo'), ' · ') filter (where k.k is distinct from t.e) end into a
+      from (values ('THE HOME DEPOT #0999 ZZTOWN FL 012345 01/02', 'C:HOME DEPOT'), ('THE HOME DEPOT #0998 800-555-0100 FL 01/02', 'C:HOME DEPOT'),
+                   ('AplPay THE HOME DEPOZZTOWN FL', 'C:HOME DEPOT'), ('AplPay THE HOME DEPOT ZZTOWN FL', 'C:HOME DEPOT'),
+                   ('THE HOME DEPOT ZZTOWN FL', 'C:HOME DEPOT'),
+                   ('AplPay LOWE''S OF CENZZTOWN FL', 'C:LOWES'), ('LOWE''S #9999 ZZTOWN FL 012345 01/02', 'C:LOWES'),
+                   ('LOWE''S OF S W ZZCOZZTOWN FL', 'C:LOWES'),
+                   ('AplPay WAL-MART SUPEZZTOWN FL', 'C:WALMART'), ('WM SUPERCENTER #999 ZZTOWN FL 01/02', 'C:WALMART'),
+                   ('Walmart20009999999999999999999 AR', 'C:WALMART'), ('WAL-MART #9999 ZZTOWN FL 01/02', 'C:WALMART'),
+                   ('WAL-MART SUPERCENTERZZTOWN FL', 'C:WALMART'), ('WALMART.COM 800-555-0100 AR', 'C:WALMART'),
+                   ('AplPay DD *DOORDASH SAN FRANCISCO CA', 'C:DOORDASH'), ('AplPay BT*DD *DOORDASAN FRANCISCO CA', 'C:DOORDASH'),
+                   ('AplPay DD *DOORDASHDSAN FRANCISCO CA', 'C:DOORDASH'), ('DOORDASH*ZZ BURGER 855-555-0100 CA', 'C:DOORDASH'),
+                   ('AplPay BT*DD *DOORDAZZTOWN FL', 'C:DOORDASH'), ('AplPay DD *DOORDASHDZZTOWN FL', 'C:DOORDASH'),
+                   ('AplPay CITY ELECTRIC SUZZTOWN FL', 'C:CITY ELECTRIC'), ('CITY ELECTRIC SUPPLYZZTOWN FL', 'C:CITY ELECTRIC'),
+                   ('AMAZON MKTPL*ZZ0ZZ00 Amzn.com/bill WA 01/02', 'C:AMAZON'), ('AMAZON MARKETPLACE NAMZN.COM/BILL WA', 'C:AMAZON'),
+                   ('AMZN Mktp US*ZZ1AB2CD3', 'C:AMAZON'),
+                   ('SAM''S CLUB 9999 9999ZZTOWN FL', 'C:SAMS CLUB'), ('SAMSCLUB #9999 ZZTOWN FL 01/02', 'C:SAMS CLUB'),
+                   ('O''REILLY 9999 9999 ZZTOWN FL', 'C:OREILLY'), ('WALGREENS STORE 999 ZZ ZZTOWN FL 012345 01/02', 'C:WALGREENS'),
+                   ('WALGREEN ZZTOWN FL', 'C:WALGREENS'), ('AplPay RACETRAC 9999ZZTOWN FL', 'C:RACETRAC'),
+                   ('GOOGLE *GOOGLE ONE g.co/helppay# CA', 'C:GOOGLE ONE'), ('GOOGLE *Google One 1 g.co/helppay# CA', 'C:GOOGLE ONE')) as t(d, e)
+     cross join lateral (select fn_bandeja_contraparte(fn_banco_norm(t.d), null, -10.17, 'DEBIT', null)->>'clave' as k) k;
+    select case when count(*) filter (where k.k is distinct from t.e) = 0 then 'una sola clave'
+                else 'NO: ' || string_agg(t.d || ' → ' || coalesce(k.k, 'nulo'), ' · ') filter (where k.k is distinct from t.e) end into b
+      from (values ('ZZ BDIECISIETE TACOS', 'C:ZZ BDIECISIETE TACOS'), ('SQ *ZZ BDIECISIETE TACOS', 'C:ZZ BDIECISIETE TACOS'),
+                   ('TST* ZZ BDIECISIETE TACOS ZZTOWN FL', 'C:ZZ BDIECISIETE TACOS'), ('AplPay ZZ BDIECISIETE TACOS', 'C:ZZ BDIECISIETE TACOS'),
+                   ('GglPay ZZ BDIECISIETE TACOS ZZTOWN FL', 'C:ZZ BDIECISIETE TACOS'),
+                   ('ZZ BDIECISIETE TACOS #12 813-555-0100 FL 01/02', 'C:ZZ BDIECISIETE TACOS'),
+                   ('ZZ BDIECISIETE TACOS ZZTOWN FL 012345 01/02', 'C:ZZ BDIECISIETE TACOS'),
+                   ('11/02 ZZ BDIECISIETE TACOS XXXXX1234', 'C:ZZ BDIECISIETE TACOS'),
+                   -- la ciudad de dos o tres palabras
+                   ('ZZ BDIECISIETE TACOS SAN DIEGO CA', 'C:ZZ BDIECISIETE TACOS'), ('ZZ BDIECISIETE TACOS WEST PALM BEACH FL', 'C:ZZ BDIECISIETE TACOS'),
+                   ('ZZ BDIECISIETE TACOS MIAMI BEACH FL', 'C:ZZ BDIECISIETE TACOS'), ('ZZ BDIECISIETE TACOS NEW PORT RICHEY FL', 'C:ZZ BDIECISIETE TACOS'),
+                   ('ZZBODEGA ZZTOWN FL', 'C:ZZBODEGA'), ('ZZBODEGA 800-555-0100 FL', 'C:ZZBODEGA'),
+                   -- las dos letras del procesador y su número delante, y el número pegado detrás
+                   ('PC *9999 ZZBDIECI 555123ZZTOWN FL', 'C:ZZBDIECI'), ('PC *9999 ZZBDIECI 813-5550100 FL 01/02', 'C:ZZBDIECI'),
+                   ('ZZBDIECISIETE20001234567890 AR', 'C:ZZBDIECISIETE'), ('ZZBDIECISIETE ZZTOWN FL', 'C:ZZBDIECISIETE')) as t(d, e)
+     cross join lateral (select fn_bandeja_contraparte(fn_banco_norm(t.d), null, -10.17, 'DEBIT', null)->>'clave' as k) k;
+    select case when count(*) filter (where k.k is distinct from t.e) = 0 then 'la financiadora no es el comercio de detrás'
+                else 'NO: ' || string_agg(t.d || ' → ' || coalesce(k.k, 'nulo'), ' · ') filter (where k.k is distinct from t.e) end into c
+      from (values ('Klarna* DoorDash 151-5550100 DE 01/02', 'C:KLARNA'), ('KLARNA*DOORDASH WWW.KLARNA.CO DE 01/02', 'C:KLARNA'),
+                   ('KLARNA*THE HOME DEPO WWW.KLARNA.CO DE 01/02', 'C:KLARNA'), ('AplPay KLARNA*ZZ SHOP', 'C:KLARNA'),
+                   ('AFFIRM * PAY ZZ00ZZ-Z 855-555-0100 CA 01/02', 'C:AFFIRM'), ('AFFIRM.COM PAYMENTS AFFIRM.COM CA 01/02', 'C:AFFIRM'),
+                   ('AFFIRM *HOME DEPOT', 'C:AFFIRM'), ('AFTERPAY*WALMART 855-555-0100 CA 01/02', 'C:AFTERPAY'),
+                   ('SEZZLE*LOWES', 'C:SEZZLE'), ('PAYPAL *HOME DEPOT 402-555-0100', 'C:PAYPAL HOME DEPOT'),
+                   ('PAYPAL *ZZ SHOP 402-555-0100 CA', 'C:PAYPAL ZZ SHOP')) as t(d, e)
+     cross join lateral (select fn_bandeja_contraparte(fn_banco_norm(t.d), null, -10.17, 'DEBIT', null)->>'clave' as k) k;
+    select case when count(*) filter (where k.x is null or k.y is null or k.x = k.y) = 0 then 'dos claves'
+                else 'NO: ' || string_agg(t.x || ' = ' || t.y || ' → ' || coalesce(k.x, 'nulo') || ' / ' || coalesce(k.y, 'nulo'), ' · ')
+                                 filter (where k.x is null or k.y is null or k.x = k.y) end into d
+      from (values ('ZZ ALFA SUPPLY 123', 'ZZ ALFA MARINE 123'), ('THE HOME DEPOT #0999', 'HOMEGOODS #0999 ZZTOWN FL'),
+                   ('WALGREENS #999', 'WAL-MART #999'), ('DD *DOORDASH ZZ', 'DOOR DEPOT ZZ 12'), ('TARGET 0001', 'TARGETZZ SOLUTIONS'),
+                   ('SHELL OIL 123', 'SHELLFISH ZZ MARKET'), ('STARBUCKS 123', 'STAR ZZ CAFE'), ('KLARNA*DOORDASH', 'DD *DOORDASH'),
+                   ('WAL MARINE ZZ SUPPLY', 'WAL-MART #999'), ('ZZ TACOS ZZTOWN FL', 'ZZ TACOS GRILL ZZTOWN FL'),
+                   ('AplPay ZZ UNO CAFE', 'AplPay ZZ DOS CAFE'), ('CVS/PHARMACY #999', 'CVSZZ MOTORS'),
+                   ('ZZALFA PODS SAN DIEGO CA', 'ZZALFA SAN DIEGO CA'), ('SQ *ZZ UNO', 'TST* ZZ DOS'),
+                   -- (revisión) EMPEZAR COMO UNA CADENA NO ES SERLO: la clave decide el grupo, lo recordado y lo que entra solo
+                   ('CITY ELECTRIC SUPPLY #99', 'CITY ELECTRONICS REPAIR ZZTOWN FL'), ('ADVANCE AUTO PARTS #99', 'ADVANCE AUTOMATION ZZ LLC'),
+                   ('UNITED RENTALS 999', 'UNITED RENTAL CARS ZZ'), ('NORTHERN TOOL 99', 'NORTHERN TOOLING ZZ INC'),
+                   ('THE HOME DEPOT #0999', 'HOME DEPOSIT ZZ SERVICES'), ('THE HOME DEPOT ZZTOWN FL', 'HOME DEPORTES ZZ'),
+                   ('WAL-MART #999', 'WAL MARTIN ZZ ROOFING'), ('WALMART.COM 800-555-0100 AR', 'WALMARTINEZ ZZ ELECTRIC'),
+                   ('RACETRAC 999 ZZTOWN FL', 'RACETRACK ZZ KARTS'), ('INSTACART 888-555-0100 CA', 'INSTACARE ZZ CLINIC'),
+                   ('SAM''S CLUB 9999', 'SAMS CLUTCH REPAIR ZZ'), ('BURGER KING #99', 'BURGER KINGDOM ZZ'),
+                   ('STARBUCKS 123', 'STARBUCKLE ZZ'), ('WALGREENS #999', 'WALGREENHOUSE ZZ'), ('AUTOZONE #99', 'AUTOZONA ZZ'),
+                   ('POLLO TROPICAL 99', 'POLLO TROPICANA ZZ'), ('CHICK-FIL-A #99', 'CHICK FILLET ZZ'),
+                   ('DD *DOORDASH ZZ', 'DOORDASHBOARD ZZ'), ('KLARNA*ZZ SHOP', 'KLARNATION ZZ'), ('AFTERPAY*ZZ SHOP', 'AFTERPAYMENT ZZ'),
+                   -- con la cartera del teléfono, pero sin el corte del banco en la letra veinte
+                   ('AplPay THE HOME DEPOZZTOWN FL', 'AplPay HOME DEPOSIT ZZ FL'), ('AplPay DD *DOORDASHDZZTOWN FL', 'AplPay DOORDASHBOARD ZZTOWN FL'),
+                   ('AplPay CITY ELECTRIC SUZZTOWN FL', 'AplPay CITY ELECTRONICS REPAIR ZZTOWN FL'),
+                   -- un número corto pegado es parte del nombre
+                   ('ZZSUPER8 MOTEL', 'ZZSUPER1 FOODS'), ('ZZROUTE66 DINER', 'ZZROUTE1 MOTORS'), ('ZZSTUDIO54', 'ZZSTUDIO7 GYM'),
+                   ('ZZBDIECISIETE20001234567890 AR', 'ZZBDIECISIETE54 ZZTOWN FL'),
+                   -- la ciudad de dos palabras no deja el nombre en una sola
+                   ('ZZALFA WEST ELECTRIC FL', 'ZZALFA NORTH PLUMBING FL'), ('ZZ WEST ELECTRIC FL', 'ZZ PARTY CITY FL')) as t(x, y)
+     cross join lateral (select fn_bandeja_contraparte(fn_banco_norm(t.x), null, -10.17, 'DEBIT', null)->>'clave' as x,
+                                fn_bandeja_contraparte(fn_banco_norm(t.y), null, -10.17, 'DEBIT', null)->>'clave' as y) k;
+    -- EN LA BANDEJA: tres cargos del mismo comercio escritos de tres formas, y uno de otro
+    m1 := pg_temp.b17_mov('B17-117A', -31.17, 'SQ *ZZ BDIECISIETE FERRE');
+    m2 := pg_temp.b17_mov('B17-117B', -32.17, 'AplPay ZZ BDIECISIETE FERRE');
+    m3 := pg_temp.b17_mov('B17-117C', -33.17, 'ZZ BDIECISIETE FERRE #12 ZZTOWN FL 01/02');
+    m4 := pg_temp.b17_mov('B17-117D', -34.17, 'ZZ BDIECISIETE FERROCARRIL #12');
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-117') || '{"ms": 4000}');
+    e := case when jsonb_array_length(l->'grupos') = 1 and l->'grupos'->0->>'clave' = 'C:ZZ BDIECISIETE FERRE' and (l->'grupos'->0->>'n')::int = 3
+                   and l->'grupos'->0->'movimientos' @> jsonb_build_array(m1, m2, m3) and not (l->'grupos'->0->'movimientos' @> jsonb_build_array(m4))
+                   and l->'tarjetas'->(m4::text)->>'clave' = 'C:ZZ BDIECISIETE FERROCARRIL'
+              then 'un solo grupo con los tres' else 'NO: ' || left(coalesce((l->'grupos')::text, 'nulo'), 700) end;
+    v_obt := format('las formas de una misma cadena: %s | un comercio cualquiera, con y sin lo que el banco le añade: %s | %s | '
+                    'dos comercios distintos: %s | en la Bandeja: %s', a, b, c, d, e);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (117, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 117).
 do $$
 declare
   v_obt text;
