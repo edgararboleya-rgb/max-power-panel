@@ -7666,6 +7666,10 @@ async function escenaInt15Paginas(b, errs) {
 //     pasada: la llamada siguiente va con el doble de reloj y cuenta por dos (el tope de siempre, 6 llamadas de 3 s). LO QUE VE
 //     EDGAR: al abrir la Bandeja, el aviso «Registrado solo: 2 cargos por $79.48…» en esa misma visita (antes, nada hasta la tarea
 //     de la madrugada o de la tarde), y el cargo frenado sigue esperando en la lista, con su tarjeta.
+//   · (C-F41 lote 2) tres detalles de la revisión del 15-dic: (1) Movimientos lleva un número por visita, y una visita vieja (su
+//     error o sus movimientos) no se pinta encima de la nueva; (2) la lectura entera de la Bandeja nueva que espera a la más nueva
+//     tiene tiempo límite: si esa se cuelga, pinta con lo suyo o dice «Sin señal» con «Reintentar», nunca «Cargando…» sin fin;
+//     (3) después de una acción de la Bandeja que tardó, si Edgar ya está en otra página no se le pone «Cargando…» encima.
 async function escenaS18(b, errs) {
   estado.c17 = true; estado.c18 = true; b19Reset();
   estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
@@ -7734,6 +7738,123 @@ async function escenaS18(b, errs) {
     // E. sin terminar, sin registrar y SIN nada frenado (no: 0): una llamada, como siempre
     const E = await pasada(() => ({ ...nada, no: 0 }));
     ok('(C-F40) …ni se alarga si la base no dice que algo se quedó sin entrar (no: 0): una llamada', E.pedidas.length === 1 && !/Registrado solo/.test(E.aviso), JSON.stringify(E.pedidas));
+    await cx.close();
+  }
+
+  // ---- C-F41 lote 2 (1). MOVIMIENTOS: UNA VISITA VIEJA NO PINTA ENCIMA DE LA NUEVA (ni su error ni sus movimientos) ----
+  {
+    const { cx, q } = await abrir('cf41-mov');
+    await entrar(q);
+    await ir(q, 'movimientos'); await pintado(q);
+    const cuentas = await q.locator('#ct-mov-cuenta option').evaluateAll(os => os.map(o => ({ v: o.value, t: o.textContent.trim() })));
+    const rutaMov = /\/rest\/v1\/v_banco_movimientos\?/;
+    const filaMov = (id, desc) => ({ movimiento_id: id, fecha: '2026-12-16', monto: -12.34, descripcion: desc, memo: null, cheque: null, tipo_banco: 'DEBIT', estado: 'pendiente', estado_motivo: 'sin_ticket',
+      casado_clase: null, casado_regla: null, casado_auto: null, asiento_numero: null, papel_tabla: null, papel_id: null, archivo: null, propuesta_motivo: 'sin_ticket' });
+    for (const caso of ['error', 'bien']) {
+      const pedidas = [];
+      await q.route(rutaMov, async r => {
+        const n = pedidas.length; pedidas.push(new URL(r.request().url()).searchParams.get('cuenta'));
+        lecturas.push('v_banco_movimientos' + new URL(r.request().url()).search);
+        if (n === 0) {
+          await espera(1500);
+          if (caso === 'error') return r.fulfill({ ...J, status: 500, body: JSON.stringify({ code: 'XX000', message: 'falla de prueba de una visita vieja (s18)', details: null, hint: null }) });
+          return r.fulfill({ ...J, body: JSON.stringify([filaMov('zz-s18-vieja', 'ZZ SDIECIOCHO VISITA VIEJA')]) });
+        }
+        return r.fulfill({ ...J, body: JSON.stringify([filaMov('zz-s18-nueva', 'ZZ SDIECIOCHO VISITA NUEVA')]) });
+      });
+      // dos cambios de cuenta seguidos: la lectura del primero tarda 1,5 s; la del segundo contesta al momento
+      await q.selectOption('#ct-mov-cuenta', cuentas[1].v);
+      await esperarN(q, pedidas, 1); await q.waitForTimeout(80);
+      await q.evaluate(v => { window.MXP_CONTA._estado.movCuenta = v; window.MXP_CONTA.ir('movimientos'); return null; }, cuentas[0].v);
+      await esperarN(q, pedidas, 2);
+      await q.waitForTimeout(2600);
+      const st = { pagina: await q.evaluate(() => window.MXP_CONTA._estado.pagina), rojo: await q.locator('#conta-raiz .ct-rojo').count(), cargando: await q.locator('#conta-raiz .ct-cargando').count(),
+        sub: await plano(q, '#conta-raiz .ct-pag-cab'), filas: await q.locator('.ct-mov-tabla tbody tr .ct-c-desc b').allTextContents(), sel: await q.locator('#ct-mov-cuenta').inputValue().catch(() => '(sin selector)') };
+      await q.unroute(rutaMov);
+      const pidio = pedidas.length === 2 && pedidas[0] === 'eq.' + cuentas[1].v && pedidas[1] === 'eq.' + cuentas[0].v;
+      if (caso === 'error') ok('(18-dic, C-F41 lote 2) MOVIMIENTOS, DOS VISITAS QUE SE CRUZAN: Edgar cambia de cuenta y, antes de que conteste, vuelve a la primera. La lectura de la visita vieja falla y llega la última: SU ERROR YA NO SE PINTA ENCIMA de la lista de la visita nueva (antes: el rojo «La base no contestó bien» tapaba los movimientos buenos)',
+        pidio && st.pagina === 'movimientos' && st.rojo === 0 && st.cargando === 0 && st.filas.length === 1 && st.filas[0] === 'ZZ SDIECIOCHO VISITA NUEVA' && st.sel === cuentas[0].v, JSON.stringify({ pedidas, ...st, sub: st.sub.slice(0, 60) }));
+      else ok('(C-F41 lote 2) …y si la visita vieja contesta BIEN pero tarde, sus movimientos tampoco se pintan: se ven los de la cuenta elegida (antes: los movimientos de la otra cuenta debajo del nombre de esta)',
+        pidio && st.pagina === 'movimientos' && st.rojo === 0 && st.filas.length === 1 && st.filas[0] === 'ZZ SDIECIOCHO VISITA NUEVA' && st.sel === cuentas[0].v && st.sub.includes(cuentas[0].t.split(' · ').pop()), JSON.stringify({ pedidas, ...st, sub: st.sub.slice(0, 90) }));
+      await ir(q, 'movimientos'); await pintado(q);
+    }
+    await cx.close();
+  }
+
+  // ---- C-F41 lote 2 (2). LA LECTURA ENTERA DE LA BANDEJA NUEVA QUE ESPERA A LA MÁS NUEVA, CON TIEMPO LÍMITE ----
+  // (como la N5 de int15: la Bandeja abierta y el Resumen enseguida, con el recibo que llegó después. La lista del banco de la Bandeja
+  // tarda 1,2 s, así que su Bandeja nueva sale DESPUÉS de la del Resumen; la del Resumen contesta a los 2 s, ya tirada, y espera a la
+  // de la Bandeja, que aquí SE CUELGA: ni contesta ni falla. Antes el Resumen se quedaba en «Cargando…» sin fin)
+  for (const caso of ['propia-bien', 'propia-mal']) {
+    b19Reset();
+    const { cx, q } = await abrir('cf41-relevo-' + caso);
+    await entrar(q);
+    b19Guion('recibos');
+    const relevo0 = await q.evaluate(() => { const s = window.MXP_CONTA._estado; const v = s.bn.relevoMs; s.bn.relevoMs = 700; s.bn.solo.el = Date.now(); return v === undefined ? null : v; });
+    const rutaLeer = /\/rest\/v1\/rpc\/fn_bandeja_leer$/, rutaLista = /\/rest\/v1\/v_banco_bandeja\?/, lista = [], pedidas = [], colgadas = [];
+    await q.route(rutaLista, async r => { lista.push(Date.now()); await espera(1200); return r.fallback(); });
+    await q.route(rutaLeer, async r => {
+      const a = leerArgs(r);
+      if (Array.isArray((a.p || {}).ids)) return r.fallback();
+      const n = pedidas.length; pedidas.push(Date.now());
+      if (n > 1) return r.fallback();
+      const auth = r.request().headers()['authorization'] || '';
+      llamadas.push({ fn: 'fn_bandeja_leer', args: a, auth });
+      // la de la Bandeja (la más nueva): colgada
+      if (n === 1) { colgadas.push(r); return; }
+      const foto0 = rpc('fn_bandeja_leer', a, auth);
+      await espera(2000);
+      if (caso === 'propia-mal') return r.fulfill({ ...J, status: 500, body: JSON.stringify({ code: 'XX000', message: 'falla de prueba de la lectura tirada (s18)', details: null, hint: null }) });
+      return r.fulfill({ ...J, body: JSON.stringify(foto0) });
+    });
+    await ir(q, 'bandeja');
+    await esperarN(q, lista, 1); await q.waitForTimeout(50);
+    await ir(q, 'resumen');
+    await q.waitForTimeout(4800);
+    const leer = async () => ({ pagina: await q.evaluate(() => window.MXP_CONTA._estado.pagina), instalado: await q.evaluate(() => window.MXP_CONTA._estado.bn.instalado),
+      cargando: await q.locator('#conta-raiz .ct-cargando').count(), recibo: /Llegó el recibo/.test(await plano(q, '#conta-raiz')), reintentar: await q.locator('#ct-reintentar').count(),
+      rojos: await q.locator('#conta-raiz .ct-rojo h2').allTextContents() });
+    const st = await leer();
+    await q.unroute(rutaLista); await q.unroute(rutaLeer);
+    if (caso === 'propia-bien') {
+      ok('(18-dic, C-F41 lote 2) LA LECTURA DE LA BANDEJA NUEVA QUE ESPERA A LA MÁS NUEVA TIENE TIEMPO LÍMITE (8 s de fábrica; aquí 0,7 s): la más nueva (la de la Bandeja, de la que Edgar ya se fue) se cuelga, y el Resumen, cuya lectura sí contestó, YA NO SE QUEDA EN «Cargando…»: pasado el límite pinta con lo suyo (el aviso «Llegó el recibo…», sin el rojo del control)',
+        relevo0 === 8000 && pedidas.length >= 2 && colgadas.length === 1 && st.pagina === 'resumen' && st.cargando === 0 && st.instalado === true && st.recibo && st.rojos.length === 0,
+        JSON.stringify({ ...st, relevo0, lecturas: pedidas.length, colgadas: colgadas.length }));
+    } else {
+      let st2 = null;
+      if (st.reintentar === 1) { await q.locator('#ct-reintentar').click(); await q.waitForTimeout(300); await pintado(q).catch(() => {}); st2 = await leer(); }
+      ok('(C-F41 lote 2) …y si la suya había fallado, tampoco se queda en «Cargando…»: dice «Sin señal» con su «Reintentar» (nunca el rojo de «El control del banco no cuadra»), y «Reintentar» pinta el Resumen',
+        relevo0 === 8000 && colgadas.length === 1 && st.pagina === 'resumen' && st.cargando === 0 && st.reintentar === 1 && st.rojos.length === 1 && st.rojos[0] === 'Sin señal'
+          && !!st2 && st2.cargando === 0 && st2.rojos.length === 0 && st2.recibo,
+        JSON.stringify({ ...st, despues: st2, relevo0, colgadas: colgadas.length }));
+    }
+    for (const r of colgadas) await r.abort('failed').catch(() => {});
+    await cx.close();
+  }
+
+  // ---- C-F41 lote 2 (3). DESPUÉS DE UNA ACCIÓN DE LA BANDEJA, SI EDGAR YA ESTÁ EN OTRA PÁGINA, NO SE LE PONE «Cargando…» ENCIMA ----
+  {
+    b19Reset();
+    const { cx, q } = await abrir('cf41-accion');
+    await entrar(q);
+    await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = Date.now(); });
+    await ir(q, 'bandeja'); await pintado(q);
+    const rutaCasar = /\/rest\/v1\/rpc\/fn_banco_casar_todo$/, casar = [];
+    await q.route(rutaCasar, async r => { casar.push(Date.now()); await espera(1500); return r.fallback(); });
+    const n0 = llamadas.length;
+    await q.locator('#ct-casar').click();
+    await esperarN(q, casar, 1); await q.waitForTimeout(80);
+    await ir(q, 'resumen');
+    await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }).catch(() => {});
+    const antes = await q.locator('#conta-raiz .ct-ficha, #conta-raiz .ct-tb').count();
+    await q.waitForTimeout(3500);
+    const st = { pagina: await q.evaluate(() => window.MXP_CONTA._estado.pagina), ocupado: await q.evaluate(() => window.MXP_CONTA._estado.ocupado), cargando: await q.locator('#conta-raiz .ct-cargando').count(),
+      fichas: await q.locator('#conta-raiz .ct-ficha, #conta-raiz .ct-tb').count(), rojo: await q.locator('#conta-raiz .ct-rojo').count(), casadas: desde(n0).filter(l => l.fn === 'fn_banco_casar_todo').length };
+    await q.unroute(rutaCasar);
+    ok('(18-dic, C-F41 lote 2) DESPUÉS DE UNA ACCIÓN DE LA BANDEJA QUE TARDA («Casar otra vez», 1,5 s) CON EDGAR YA EN EL RESUMEN: al terminar, la Bandeja ya no pone su «Cargando…» encima del Resumen (antes lo ponía antes de mirar en qué página estaba, y el Resumen se quedaba así, sin nada que lo volviera a pintar)',
+      casar.length >= 1 && antes > 0 && st.pagina === 'resumen' && st.ocupado === false && st.cargando === 0 && st.fichas > 0 && st.rojo === 0, JSON.stringify({ antes, ...st }));
+    await ir(q, 'bandeja'); await pintado(q).catch(() => {});
+    ok('(C-F41 lote 2) …y al volver a la Bandeja se lee entera y pinta su lista, como siempre', (await q.locator('#ct-bj-lista .ct-mov').count()) > 0 && (await q.locator('#conta-raiz .ct-cargando').count()) === 0);
     await cx.close();
   }
 

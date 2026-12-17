@@ -3371,6 +3371,29 @@ registra uno y no termina: 3 llamadas, 15 s; y lo de siempre: 6 llamadas sin
 se quedó). En la base no cambia nada: la prueba 33 de `c17-pruebas.sql` ya
 mira ese cargo frenado con el reloj de la tarea.
 
+**C-F41 lote 2: tres detalles de la revisión del 15-dic.**
+
+1. *Movimientos lleva un número por visita* (`movSerie`, como `S.tab.serie`
+   en el Resumen y `bjEntera` en la Bandeja). Cambiar de cuenta dos veces
+   deprisa dejaba dos lecturas en camino; si la vieja llegaba la última, su
+   error tapaba la lista buena o sus movimientos salían debajo del nombre de
+   la otra cuenta. Ahora solo pinta la última visita que se pidió (lo leído o
+   su error), y solo si Edgar sigue en Movimientos. La escena cruza dos
+   visitas con la primera lectura lenta: una vez falla y otra contesta bien.
+2. *El relevo de la Bandeja nueva tiene tiempo límite* (`S.bn.relevoMs`, 8 s
+   de fábrica). Una lectura entera tirada porque salió otra después espera a
+   la más nueva; si esa se colgaba (ni contesta ni falla), quien la esperaba
+   (el Resumen, Movimientos) se quedaba en «Cargando…» sin fin. Pasado el
+   límite, si la más nueva sigue sin poner lo suyo, pone lo que contestó la
+   suya (la nueva, cuando llegue, lo pisa); si la suya había fallado, «Sin
+   señal» con «Reintentar». La escena es la N5 de `int15` con la lectura más
+   nueva colgada (el límite, bajado a 0,7 s para no esperar).
+3. *Después de una acción de la Bandeja, nada de «Cargando…» en otra
+   página.* `pintarBandeja()` ponía «Cargando…» antes de mirar `S.pagina`:
+   con «Casar otra vez» lento y Edgar ya en el Resumen, el Resumen se quedaba
+   en «Cargando…» sin nada que lo volviera a pintar. Ahora lo primero que
+   mira es si sigue en la Bandeja.
+
 ## 0b. La prueba final en el banco, de cero
 
 Lo mismo que los pasos 1 a 11 de arriba, sin tocar producción. Tarda segundos:
