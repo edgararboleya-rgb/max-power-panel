@@ -15,8 +15,12 @@
     catch { return null; }
   }
   function guardarSesion(s) {
-    if (s) localStorage.setItem("mxp_sesion", JSON.stringify(s));
-    else localStorage.removeItem("mxp_sesion");
+    // (O-F21) Si el navegador tiene bloqueado guardar datos (o está lleno), la sesión vive en memoria mientras la app
+    // esté abierta: antes el error salía después de que la base ya había dicho que sí, y no se podía entrar.
+    try {
+      if (s) localStorage.setItem("mxp_sesion", JSON.stringify(s));
+      else localStorage.removeItem("mxp_sesion");
+    } catch { /* sin almacén: al recargar habrá que entrar otra vez */ }
   }
 
   let sesion = sesionGuardada();
@@ -1080,10 +1084,13 @@
       .catch(() => null),
     // Chat del equipo
     miUid: () => uid(),
-    leerMensajes: () => leer("mensajes?select=*&order=creado"),
+    // (P7, 14-dic) `desde`: solo los creados desde esa hora (el sondeo del chat); sin él, todos
+    leerMensajes: desde => leer(`mensajes?select=*${desde ? `&creado=gte.${encodeURIComponent(desde)}` : ""}&order=creado`),
     enviarMensaje: (texto, destinatarioId) =>
       insertar("mensajes", { texto, destinatario_id: destinatarioId || null, autor_id: uid() }),
     leerLecturas: () => leer(`chat_lecturas?select=*&usuario_id=eq.${uid()}`),
+    // (P7, revisión) lo que la base mira para dejar ver los mensajes: si esta cuenta está activa y en el grupo (una fila, por su id)
+    leerAccesoChat: () => leer(`perfiles?select=id,activo,en_grupo&id=eq.${uid()}`),
     marcarLeido: conv => api("chat_lecturas?on_conflict=usuario_id,conv", {
       metodo: "POST",
       cuerpo: { usuario_id: uid(), conv, visto: new Date().toISOString() },
@@ -1161,8 +1168,12 @@
     // casa que no se repiten, la frase de la 7.1 del permiso solo cuando Max Power puede pedirlo y los planos nombrados en la §5. Se sube
     // la v3.15 (SOW_Template_v3.15.html, en plantillas/) ANTES de publicar la app; el respaldo sigue siendo la v3.12.
     // 20-oct (pliego §12.4 C.3): v3.16 = v3.15 + la §6 que no se parte, la firma de una empresa con «Title / Date», el título de la 7.6
-    // según quién tramita la compañía de luz y la exclusión general la última. Se sube plantillas/SOW_Template_v3.16.html ANTES de
-    // publicar la app; el respaldo sigue siendo la v3.12.
+    // según quién tramita la compañía de luz y la exclusión general la última. Se sube la v3.16 (SOW_Template_v3.16.html, en plantillas/)
+    // ANTES de publicar la app; el respaldo sigue siendo la v3.12.
+    // 9-dic (O-F7, Edgar dijo sí el 2-dic): v3.19 = v3.16 + la fila «Permit» (v3.17) + el aviso de la ley 713.015 en su propia página,
+    // la frase del Notice to Owner que no promete de más y «Accepted» junto a la firma (v3.18) + la firma de Max Power sin el número de
+    // licencia (v3.19). Se sube plantillas/SOW_Template_v3.19.html ANTES de publicar la app. Si no está, se usa la v3.16 (la que estaba)
+    // y, si tampoco, la v3.12; con cualquiera de las dos la app lo avisa (plantillaAnterior, y Alcance.avisoPlantillaVieja al armar).
     plantillaSOW: async () => {
       const bajar = async ruta => {
         const firma = await firmarFotos([ruta]);
@@ -1172,10 +1183,14 @@
         if (!r.ok) throw new Error("No se pudo bajar la plantilla (" + r.status + ")");
         return r.text();
       };
-      try { const t = await bajar("plantillas/SOW_Template_v3.16.html"); plantillaDeRespaldo = false; return t; }
+      try { const t = await bajar("plantillas/SOW_Template_v3.19.html"); plantillaDeRespaldo = false; return t; }
       catch (e) {
         let t = null;
-        try { t = await bajar("plantillas/SOW_Template_v3.12.html"); } catch { /* sin la de respaldo, el error de la nueva */ }
+        // (9-dic) primero la que estaba hasta ahora (v3.16); si tampoco, la v3.12 de siempre
+        try { t = await bajar("plantillas/SOW_Template_v3.16.html"); }
+        catch {
+          try { t = await bajar("plantillas/SOW_Template_v3.12.html"); } catch { /* sin las de respaldo, el error de la nueva */ }
+        }
         if (t === null) throw e;
         plantillaDeRespaldo = true;
         return t;

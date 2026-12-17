@@ -207,11 +207,16 @@
     var logo = document.getElementById("logo");
     if (logo && window.MAXPOWER_LOGO) logo.src = window.MAXPOWER_LOGO;
 
-    var lang = localStorage.getItem("mxp_cl_idioma") || "en";
+    // (O-F21) Igual que el portal del cliente: si el navegador tiene bloqueado guardar datos, leer el idioma lanza un
+    // error y la página se quedaba para siempre en «Loading your account…». Sin memoria, sale en inglés y sigue.
+    var lang = "en";
+    try { lang = localStorage.getItem("mxp_cl_idioma") || "en"; } catch (e) {}
+    if (lang !== "es") lang = "en";
     var btnIdioma = document.getElementById("gc-idioma");
     btnIdioma.textContent = lang === "en" ? "ES" : "EN";
     btnIdioma.addEventListener("click", function () {
-      localStorage.setItem("mxp_cl_idioma", lang === "en" ? "es" : "en");
+      var otro = lang === "en" ? "es" : "en";
+      try { localStorage.setItem("mxp_cl_idioma", otro); } catch (e) {}
       location.reload();
     });
 

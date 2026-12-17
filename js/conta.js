@@ -142,7 +142,63 @@
 (function () {
   "use strict";
 
-  const DB = window.MXP_DB;
+  // (P4, 14-dic) COMO MUCHO CUATRO LECTURAS DE CONTABILIDAD A LA VEZ. Una página grande pedía de golpe 10-13 (el Resumen, la
+  // Bandeja) y, con la relectura de detrás encima, 30-40: la base, chica, las hacía en fila, y lo que Edgar contestaba esperaba
+  // detrás de todas. Aquí solo hacen cola las LECTURAS: DB._leer (siempre un GET) y las funciones de la lista de abajo; cualquier
+  // otra función (las que registran: fn_bandeja_hacer, _grupo, _deshacer, _solo, fn_jornal_solo… y las nuevas que aparezcan) sale
+  // directa, sin esperar. El hueco se suelta al llegar la respuesta, antes de que quien la pidió siga: una lectura que lleva a
+  // otra no se queda bloqueada. Son los mismos pedidos, con lo mismo; solo salen en otro momento. js/db.js no cambia: el resto de
+  // la app pide como siempre
+  // (fn_bandeja_validar también solo lee, pero va directa: es el primer paso de un «Así es», y lo que Edgar toca no espera; también
+  // la caja de «Material en bodega», que abre su toque, y el cálculo desde el corte de Conciliar —fn_conciliar con «solo_calcular»,
+  // C-D11—, que piden «¿Corta a mitad de mes?» y su «Calcular». La lectura de la semana 3 que sale sola —lo que la base dice de las
+  // partes de un reparto mientras se escriben— sí hace cola, por rpcLee, abajo)
+  const LECTURAS_RPC = new Set([
+    // STABLE (o IMMUTABLE) en docs/conta
+    "fn_bandeja_leer", "fn_bandeja_prestamista_quiza", "fn_bandeja_facturas", "fn_tablero", "fn_jornal_ia",
+    "fn_jornal_propuesta", "fn_margen_obra", "fn_verificar_cadena", "fn_cedula", "fn_cedula_control", "fn_cedula_cuentas",
+    "fn_cedula_partidas", "fn_cedula_qb", "fn_cedula_qb_periodos", "fn_cedula_resumen", "fn_emision_documento", "fn_emision_pago",
+    "fn_emision_parece_espanol", "fn_fiscal_leer", "fn_fiscal_paquete", "fn_nomina_amarre", "fn_nomina_bolsa", "fn_nomina_cargo_propuesta",
+    "fn_nomina_cargos_fuera", "fn_nomina_horas_gusto", "fn_nomina_lote_csv", "fn_nomina_pendiente", "fn_subs_1099", "fn_subs_anios",
+    "fn_subs_control", "fn_subs_fichas", "fn_subs_pagos", "fn_subs_umbral", "fn_wip_antes_propuesta", "fn_wip_control", "fn_wip_resumen",
+    // VOLATILE pero sin escribir nada (solo leen; lo VOLATILE es por su SQL dinámico y por set_config): los controles del banco y de
+    // los estados, las lecturas más largas de todas
+    "fn_banco_control", "fn_estados_control"
+  ]);
+  // (revisión) el tope y cuánto espera un hueco a su pedido antes de soltarlo (S.colaLect: las pruebas lo acortan)
+  const COLA_LECT = { tope: 4, sueltaMs: 20000 };
+  const DB = (db => {
+    if (!db || typeof db._rpc !== "function" || typeof db._leer !== "function") return db;
+    const cola = [];
+    let enVuelo = 0;
+    const turno = pedir => new Promise((listo, mal) => {
+      const ir = () => {
+        enVuelo += 1;
+        // (revisión) UN PEDIDO COLGADO NO SE QUEDA CON SU HUECO. El fetch de js/db.js no lleva tiempo límite: si el teléfono cambia de
+        // red puede no contestar ni fallar, y cuatro así dejaban todas las lecturas de Contabilidad en cola hasta recargar (antes solo
+        // se colgaba su página). A los sueltaMs (por encima de la p95 de las rutas más lentas) el hueco se suelta y la cola sigue; el
+        // pedido sigue en camino y, si contesta, le llega igual a quien lo pidió
+        let suelto = false, reloj = null;
+        const soltar = () => { if (suelto) return; suelto = true; clearTimeout(reloj); enVuelo -= 1; const sig = cola.shift(); if (sig) sig(); };
+        reloj = setTimeout(soltar, COLA_LECT.sueltaMs);
+        let p;
+        try { p = Promise.resolve(pedir()); } catch (e) { p = Promise.reject(e); }
+        p.then(v => { soltar(); listo(v); }, e => { soltar(); mal(e); });
+      };
+      if (enVuelo < COLA_LECT.tope) ir(); else cola.push(ir);
+    });
+    // (lo demás de db.js —la sesión, el código del teléfono, las funciones de borde— pasa tal cual)
+    // (15-dic, integración) `_rpcLee`: una llamada que solo lee aunque su función no esté en la lista y sale sin que Edgar la pida
+    // (fn_bandeja_validar mientras escribe las partes de un reparto, C-F30): hace cola como las demás lecturas. (Segunda revisión: el
+    // cálculo desde el corte, C-D11, ya no pasa por aquí: lo pide su toque y sale directo)
+    return Object.assign(Object.create(db), {
+      _leer: ruta => turno(() => db._leer(ruta)),
+      _rpc: (fn, args) => (LECTURAS_RPC.has(fn) ? turno(() => db._rpc(fn, args)) : db._rpc(fn, args)),
+      _rpcLee: (fn, args) => turno(() => db._rpc(fn, args))
+    });
+  })(window.MXP_DB);
+  // (sin la cola —un db.js sin _rpc o sin _leer—, como siempre)
+  const rpcLee = (fn, args) => (typeof DB._rpcLee === "function" ? DB._rpcLee(fn, args) : DB._rpc(fn, args));
   const $ = id => document.getElementById(id);
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   const MES = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -161,6 +217,8 @@
   const S = {
     pagina: "resumen",
     hooks: { titulo() {}, avisar() {}, pagina() {}, volver() {} },
+    // (P4) cuántas lecturas a la vez y cuándo se suelta el hueco de una colgada
+    colaLect: COLA_LECT,
     saldos: null, cuentas: null, proyectos: null, bandeja: null,
     conc: null, concCuenta: null, movCuenta: null, movEstado: "", filtroCuenta: null,
     importe: null, impAbierto: false, ocupado: false,
@@ -184,7 +242,13 @@
       // esperan a la IA (cada uno ocupa SU tarjeta, no la Bandeja); y lo que un grupo dejó sin registrar, con su porqué
       // (cuarta vuelta) las tarjetas de una contraparte de la que Edgar acaba de decir algo, que se miran otra vez en el momento (n: la
       // tanda; de: qué tanda pidió cada tarjeta, para no fundir lo de una tanda anterior); y si lo de detrás falló (se dice en la franja)
-      partes: { toque: 0, corriendo: false, err: null }, detras: { ids: new Set(), t: null, n: 0, vuelo: 0, mal: false }, pensando: new Set(), quedo: null,
+      // (P1, 14-dic) y la relectura entera, una sola y cuando Edgar para: t es su reloj (la calma o un reintento: uno solo), calma si
+      // ese reloj es el de la calma, corriendo si va una, otra si hay que lanzar otra al acabar ("nueva" o "reintento"), y franjaLec
+      // el número de la lectura de la franja que salió después de la última respuesta (si no llegó, la relectura la pide); abre: cuántas
+      // veces se leyó la Bandeja entera (lo que se pidió al momento antes de eso se tira)
+      partes: { toque: 0, corriendo: false, err: null }, detras: { ids: new Set(), t: null, n: 0, vuelo: 0, mal: false, calma: false, corriendo: false, otra: null, franjaLec: 0, abre: 0 }, pensando: new Set(), quedo: null,
+      // (14-dic, C-F31) lo que dejó «Aplicar a los que esperan» en una regla: {clave, texto, ok}, escrito junto a esa regla
+      esperanRes: null,
       // lec: cada lectura de fn_bandeja_leer lleva su número al SALIR; las listas de la franja solo se toman de la más nueva que haya llegado
       mirando: { n: 0, de: new Map() }, lec: { n: 0, puesta: 0 } },
     plaid: null, plaidErr: null, mfa: null,
@@ -436,8 +500,9 @@
   // FALLA RUIDOSA: el control del banco, con las vistas que esta página va a
   // pintar. `conteos` es lo que la pantalla trajo de cada vista; si no es lo
   // que el control contó, también es rojo.
-  async function controlar(vistas, conteos) {
-    const filas = await controlBanco(vistas);
+  // (P2, 14-dic) `filasP`: el control ya pedido (a la vez que la primera ola de la página); sin él, se pide aquí
+  async function controlar(vistas, conteos, filasP) {
+    const filas = await (filasP || controlBanco(vistas));
     const mal = evaluarControl(filas, vistas, conteos);
     if (mal.length) throw errorControl("El control del banco no cuadra", mal);
     return filas;
@@ -446,8 +511,8 @@
   // banco lo dice en rojo («ningún ticket después de clasificar»). Antes ese rojo tapaba la página entera sin nada que tocar; con la
   // Bandeja nueva se contesta en ella (arriba: «Es su recibo: cámbialo» / «Es otra compra»), así que ESE cuadre no tapa la página:
   // devuelve true si está en rojo y se tolera. Cualquier otro rojo, y ese mismo sin c17, tapan como siempre
-  async function controlarSinRecibo(vistas, conteos) {
-    const mal = evaluarControl(await controlBanco(vistas), vistas, conteos);
+  async function controlarSinRecibo(vistas, conteos, filasP) {
+    const mal = evaluarControl(await (filasP || controlBanco(vistas)), vistas, conteos);
     const recibo = mal.find(x => x.vista === CUADRE_RECIBO) || null;
     if (recibo && S.bn.instalado == null) await leerBandejaNueva();
     const tolera = !!recibo && bnViva();
@@ -459,6 +524,15 @@
     const filas = await DB._rpc("fn_banco_control", { p_periodo: "hoy", p_vistas: vistas });
     if (!Array.isArray(filas) || !filas.length) throw errorControl("El control del banco no devolvió ninguna fila", [{ vista: vistas.join(", "), detalle: "fn_banco_control('hoy', …) contestó vacío" }]);
     return filas;
+  }
+  // (P2, 14-dic) EL CONTROL, YA: se pide a la vez que la primera ola de lecturas de la página (antes iba detrás de todo, en su propia
+  // ola, y era la más lenta). Se evalúa igual al final, con lo que la pantalla trajo, y nada se pinta hasta que pasa: la falla ruidosa
+  // no cambia. Lo que se lee mientras tanto no escribe (vistas y funciones STABLE), así que el control ve lo mismo que veía detrás.
+  // Si algo de la página falla antes, el error que se pinta es el suyo: el del control no queda suelto
+  function controlYa(vistas) {
+    const p = controlBanco(vistas);
+    p.catch(() => {});
+    return p;
   }
   // lo que no cuadra de lo que contestó el control: las filas en falso, las vistas que no revisó y los conteos que no coinciden con lo que trajo la pantalla
   function evaluarControl(filas, vistas, conteos) {
@@ -498,13 +572,17 @@
   const PAGINA_VISTA = { v_banco_saldos: "bancos", v_banco_bandeja: "bandeja", v_conciliacion: "conciliar", v_banco_movimientos: "movimientos" };
   async function pintarResumen() {
     // (tablero, c16) la serie contra el doble pintado: lo que llega de una pintada vieja no se pinta
-    const mia = ++S.tab.serie;
+    const mia = ++S.tab.serie, t0 = Date.now();
     cargando("Controlando con la base…");
     if (!navigator.onLine) return sinSenal(pintarResumen);
     // (la cuadrilla, sola: c10 v5) al abrir Contabilidad: la base registra los pagos a la cuadrilla que nada frena ANTES de leer nada
     // (así los saldos, el tablero y «Qué atender» ya los cuentan). No lanza; no se repite antes de 45 s; sin la v5, nada
     await jornalSolo("pantalla");
     if (S.pagina !== "resumen" || mia !== S.tab.serie) return;
+    // (P2) el control del banco y los saldos, lo primero (antes, el control iba detrás de los saldos, en su propia ola): con el tope
+    // de lecturas (P4) son los primeros en salir, y nada de lo que se pide detrás los hace esperar
+    const vistas = Object.keys(PAGINA_VISTA), ctlP = controlYa(vistas), saldosP = leerSaldos();
+    saldosP.catch(() => {});
     // (tablero, c16) el tablero (c16) se pide a la vez que lo de siempre; sin c16 en la base (404), la portada de siempre con su aviso
     // ((9-dic, C-F22) en dos mitades a la vez: tbLeerPortada)
     const tableroP = tbLeerPortada(tbPedido()).then(d => ({ d }), err => ({ err }));
@@ -514,7 +592,12 @@
     // del control del banco ni unas de otras: se piden juntas mientras el banco se controla. Antes iban en fila, una detrás de otra
     // (siete viajes a la base después del banco). Nada se pinta hasta que el control del banco pasa, igual que antes; sin una capa (o si
     // no contesta) no hay nada que atender de ella; sin señal, el error es de la página entera, como siempre.
-    S.mfa = null; S.plaid = null;
+    // (P2, 14-dic) el código del teléfono, fresco: si la rutina de la cuadrilla lo pidió en esta misma pintada, ya lo está (antes se
+    // pedía otra vez, y al entrar a Contabilidad salía /auth/v1/user dos veces seguidas)
+    // (revisión) solo se suelta lo guardado: la lectura que ya va en camino no se tira, se espera. Tirarla (olvidarMfa) dejaba sin
+    // código a quien la esperaba: Resumen → Bandeja → Resumen deprisa y la rutina de la Bandeja no registraba lo que entra solo
+    if (!(S.mfa && S.mfaEl >= t0)) S.mfa = null;
+    S.plaid = null;
     const sinEso = e => { if (esFalloDeRed(e)) throw e; return []; };
     const demasP = Promise.all([
       leerMfa(), leerPlaid(),
@@ -526,9 +609,8 @@
     // (si el banco falla antes, su error es el que se pinta: el de estas lecturas no queda suelto)
     demasP.catch(() => {});
     try {
-      lista = await leerSaldos();
-      const vistas = Object.keys(PAGINA_VISTA);
-      const mal = evaluarControl(await controlBanco(vistas), vistas, { v_banco_saldos: lista.length });
+      lista = await saldosP;
+      const mal = evaluarControl(await ctlP, vistas, { v_banco_saldos: lista.length });
       // (la Bandeja nueva) el recibo que llegó después de registrar su cargo: con c17 no tapa la portada; va a «Qué atender», y la
       // Bandeja lo enseña arriba con sus dos respuestas. Sin c17 (se pregunta solo si ese cuadre está en rojo), rojo como siempre
       reciboTarde = mal.find(m => m.vista === CUADRE_RECIBO) || null;
@@ -544,7 +626,9 @@
       if (tb.err && esFalloDeRed(tb.err)) throw tb.err;
       // (tablero, c16) sin el tablero, «Este mes» de siempre (con el tablero, la tarjeta de resultados dice eso y más)
       if (!tb.d) mes = await leerMes();
-    } catch (err) { if (mia !== S.tab.serie) return; return pintarError(err, pintarResumen); }
+    // (15-dic, tercera revisión) el error de una pintada vieja, o de cuando Edgar ya se fue a otra página, no se pinta encima de la
+    // página en la que está (pasaba con el Resumen al entrar y la Bandeja enseguida: su rojo salía sobre «Cargando…» de la Bandeja)
+    } catch (err) { if (mia !== S.tab.serie || S.pagina !== "resumen") return; return pintarError(err, pintarResumen); }
     if (S.pagina !== "resumen" || mia !== S.tab.serie) return;
     pintarBadge();
     const vis = visibles(lista);
@@ -1997,8 +2081,10 @@
     if (!navigator.onLine) return sinSenal(pintarBancos);
     let lista;
     try {
+      // (P2) el control, a la vez que los saldos
+      const ctlP = controlYa(["v_banco_saldos"]);
       lista = await leerSaldos();
-      await controlar(["v_banco_saldos"], { v_banco_saldos: lista.length });
+      await controlar(["v_banco_saldos"], { v_banco_saldos: lista.length }, ctlP);
       if (!lista.length) throw errorControl("La base no devolvió ninguna cuenta de banco ni tarjeta", [{ vista: "v_banco_saldos", filas: 0, esperadas: "1 o más", detalle: "La empresa tiene Chase y las dos Amex. Si la vista no las trae, algo está mal (¿la sesión no es la del dueño?)." }]);
       await leerStripe(); // para saber cuáles son la 1020 y la 1140 (no se pintan como bancos)
     } catch (err) { return pintarError(err, pintarBancos); }
@@ -2152,19 +2238,36 @@
   // sesión pasa a aal2 y, desde entonces, entrar a la app pide el código.
   // «Conectar un banco» (Plaid) solo con el código activo y pasado.
   // ============================================================
-  const mfaActivo = () => !!(S.mfa && !S.mfa.error && S.mfa.verificados.length && S.mfa.nivel === "aal2");
-  async function leerMfa() {
-    if (S.mfa) return S.mfa;
-    if (!DB.mfa || typeof DB.mfa.factores !== "function") { S.mfa = { verificados: [], sinVerificar: [], nivel: null, error: new Error("js/db.js viejo: recarga la app") }; return S.mfa; }
-    try {
-      const fs = await DB.mfa.factores();
-      S.mfa = { verificados: fs.filter(f => f.status === "verified"), sinVerificar: fs.filter(f => f.status !== "verified"), nivel: DB.mfa.nivel(), error: null };
-    } catch (err) {
-      if (esFalloDeRed(err)) throw err;
-      S.mfa = { verificados: [], sinVerificar: [], nivel: DB.mfa.nivel(), error: err };
-    }
-    return S.mfa;
+  // (`m`: una lectura concreta; sin ella, la guardada)
+  const mfaActivo = (m = S.mfa) => !!(m && !m.error && m.verificados.length && m.nivel === "aal2");
+  // (P2, 14-dic) dos lecturas a la vez comparten la que está en camino (antes, cada una pedía /auth/v1/user por su lado: al entrar
+  // a una página que no es el Resumen ni la Bandeja, la de la página y la de la rutina de la cuadrilla). `S.mfaEl`: cuándo salió la
+  // lectura que se guardó
+  function leerMfa() {
+    if (S.mfa) return Promise.resolve(S.mfa);
+    if (!DB.mfa || typeof DB.mfa.factores !== "function") { S.mfa = { verificados: [], sinVerificar: [], nivel: null, error: new Error("js/db.js viejo: recarga la app") }; return Promise.resolve(S.mfa); }
+    if (S.mfaVuelo) return S.mfaVuelo;
+    const desde = Date.now();
+    const p = (async () => {
+      let m;
+      try {
+        const fs = await DB.mfa.factores();
+        m = { verificados: fs.filter(f => f.status === "verified"), sinVerificar: fs.filter(f => f.status !== "verified"), nivel: DB.mfa.nivel(), error: null };
+      } catch (err) {
+        if (esFalloDeRed(err)) throw err;
+        m = { verificados: [], sinVerificar: [], nivel: DB.mfa.nivel(), error: err };
+      }
+      // (si mientras tanto se olvidó —se activó o se quitó el código—, lo de esta lectura ya es viejo: no se guarda)
+      if (S.mfaVuelo === p) { S.mfa = m; S.mfaEl = desde; }
+      return m;
+    })();
+    S.mfaVuelo = p;
+    p.then(() => { if (S.mfaVuelo === p) S.mfaVuelo = null; }, () => { if (S.mfaVuelo === p) S.mfaVuelo = null; });
+    return p;
   }
+  // lo que se sabía del código del teléfono deja de valer: la próxima vez se lee otra vez (y la lectura en camino no lo pisa). Solo al
+  // activar o quitar el código: quien quiera una lectura fresca suelta S.mfa y deja la que va en camino (otros la esperan)
+  const olvidarMfa = () => { S.mfa = null; S.mfaVuelo = null; };
   function mfaHTML(m) {
     if (!m) return "";
     const activo = m.verificados.length > 0;
@@ -2213,7 +2316,7 @@
         try {
           for (const f of S.mfa.verificados) await DB.mfa.quitar(f.id);
           S.hooks.avisar("Código quitado: la entrada vuelve a ser solo con la contraseña");
-          S.mfa = null; await repintar();
+          olvidarMfa(); await repintar();
         } catch (err) { mostrarErrorForma(card, esFalloDeRed(err) ? "Sin señal: no se quitó." : err.message); }
         finally { S.ocupado = false; }
       }));
@@ -2244,7 +2347,7 @@
       <label class="ct-campo">Código de 6 dígitos<input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
       <div class="ct-acciones"><button class="accion" type="submit">Verificar y activar</button><button class="accion secundaria" type="button" data-cerrar>Cancelar</button></div>
     </form>`;
-    f.querySelector("[data-cerrar]").addEventListener("click", async () => { f.hidden = true; f.innerHTML = ""; try { await DB.mfa.quitar(e.id); } catch { /* quedará como sin verificar y se limpia la próxima vez */ } S.mfa = null; });
+    f.querySelector("[data-cerrar]").addEventListener("click", async () => { f.hidden = true; f.innerHTML = ""; try { await DB.mfa.quitar(e.id); } catch { /* quedará como sin verificar y se limpia la próxima vez */ } olvidarMfa(); });
     f.querySelector("form").addEventListener("submit", async ev => {
       ev.preventDefault();
       const codigo = String(new FormData(ev.target).get("codigo") || "").replace(/\s+/g, "");
@@ -2254,7 +2357,7 @@
       try {
         await DB.mfa.verificar(e.id, codigo);
         S.hooks.avisar("Código activado: desde ahora, al entrar se piden los 6 dígitos");
-        S.mfa = null; await repintar();
+        olvidarMfa(); await repintar();
       } catch (err) {
         ev.target.querySelectorAll("button").forEach(b => { b.disabled = false; });
         mostrarErrorForma(card, esFalloDeRed(err) ? "Sin señal: no se verificó." : /invalid|incorrect|expired|wrong|code/i.test(err.message) ? "Ese código no es válido: mira el teléfono y escribe los 6 dígitos nuevos." : err.message);
@@ -2563,8 +2666,10 @@
     cargando();
     if (!navigator.onLine) return sinSenal(pintarConexiones);
     try {
+      // (P2) el control, a la vez que los saldos
+      const ctlP = controlYa(["v_banco_saldos"]);
       const lista = await leerSaldos(); // a qué cuenta del plan va cada cuenta del banco (Plaid) se elige entre estas
-      await controlar(["v_banco_saldos"], { v_banco_saldos: lista.length });
+      await controlar(["v_banco_saldos"], { v_banco_saldos: lista.length }, ctlP);
       await leerMfa();
       await leerPlaid();
       // la fila de Stripe (fresca) y la salud de la función; si p1 no está, la tarjeta lo dice
@@ -3018,19 +3123,29 @@
   const ORDENES = { fecha_asc: "Más viejos primero", fecha_desc: "Más nuevos primero", monto_desc: "Monto: de mayor a menor", monto_asc: "Monto: de menor a mayor" };
   const sumaMonto = ms => ms.reduce((s, m) => s + (num(m.monto) || 0), 0);
 
+  // (15-dic, revisión de la integración) DOS LECTURAS ENTERAS QUE SE CRUZAN: pinta solo la última que se pidió. Decir quién paga y
+  // quitarlo enseguida, con la red lenta, leía la Bandeja entera dos veces a la vez; si la primera llegaba después, pintaba lo de
+  // antes (una tarjeta «Me dijiste que…» volvía hasta la siguiente lectura). Solo la tira OTRA lectura entera más nueva, que es la
+  // que pinta (o dice su error, o lo de sin señal); una respuesta o la relectura de detrás no la tiran
+  let bjEntera = 0;
   async function pintarBandeja() {
+    const mia = ++bjEntera, otraDespues = () => mia !== bjEntera;
     S.bj.serie += 1;
+    // (P1, revisión) esta lectura trae todo: la relectura de la calma que esperaba no sale después (ni a la vez)
+    bnSinCalma();
     cargando();
     if (!navigator.onLine) return sinSenal(pintarBandeja);
     // (v5) la cuadrilla, sola: la base registra los pagos que nada frena ANTES de leer la bandeja (no lanza; sin la v5, nada)
     await jornalSolo("pantalla");
     // (la Bandeja nueva, c17) lo que Edgar ya dijo que entre solo, también antes de leer (no lanza; sin c17, nada)
     await bandejaSolo();
-    if (S.pagina !== "bandeja") return;
+    if (otraDespues() || S.pagina !== "bandeja") return;
     let leido;
-    try { leido = await leerBandeja(true); }
-    catch (err) { return pintarError(err, pintarBandeja); }
-    if (S.pagina !== "bandeja") return;
+    // (segunda revisión) y lo que guarda su Bandeja nueva, también solo si sigue siendo la última (leerBandejaNueva)
+    // (tercera revisión) y su error, solo si Edgar sigue en la Bandeja (si se fue a otra página, no se pinta encima de esa)
+    try { leido = await leerBandeja(true, null, () => !otraDespues()); }
+    catch (err) { if (otraDespues() || S.pagina !== "bandeja") return; return pintarError(err, pintarBandeja); }
+    if (otraDespues() || S.pagina !== "bandeja") return;
     bandejaPoner(leido);
     S.bn.detras.mal = false;
     // (c17) una respuesta cuya contestación se perdió por el camino: ahora se sabe si llegó a guardarse
@@ -3043,12 +3158,20 @@
   // LO QUE LA BANDEJA LEE de la base, y lo comprueba (si algo no cuadra, lanza: la página lo dice). `entera`: con la Bandeja nueva leída
   // entera (al abrir la página); sin ella, todo lo demás (lo que se relee por detrás después de contestar: la Bandeja nueva se pone al
   // día por partes, con las tarjetas que hagan falta)
-  async function leerBandeja(entera) {
+  // (P1, 14-dic) `corte`: solo la relectura de detrás lo trae. Si dice que sí entre una ola y la siguiente (Edgar contestó otra cosa,
+  // volvió a abrir la Bandeja o salió de ella), se deja de leer en silencio: lanza { corte: true }, que nadie pinta. Al abrir la
+  // página no se pasa y nunca se corta
+  // (15-dic, segunda revisión) `vale`: con la Bandeja nueva entera, si la página que la pide sigue queriéndola (leerBandejaNueva)
+  async function leerBandeja(entera, corte, vale) {
+    const cortar = () => { if (corte && corte()) { const e = new Error("relectura cortada"); e.corte = true; throw e; } };
+    // (P2) el control del banco sale con la primera ola (antes, después de la tercera); se evalúa abajo, igual que siempre
+    const ctlP = controlYa(["v_banco_bandeja"]);
     const [b] = await Promise.all([
       DB._leer("v_banco_bandeja?select=*&order=alarma.desc,fecha.asc,movimiento_id.asc"),
       // (las obras, frescas: la IA propone una y la pantalla la preselecciona solo si sigue activa; una nueva sale en el selector)
       saldos(), cuentas(), leerProyectos(), leerStripe(), leerMfa()
     ]);
+    cortar();
     // los depósitos de Stripe ya en el libro y sin casar: el botón «Es el depósito de Stripe del …» (si no contesta, sin botón)
     // (y los que Edgar sacó de la app: esos se llevan aquí como antes)
     // y lo de la IA contable (c8): sin c8, null y la bandeja sigue como antes
@@ -3060,13 +3183,14 @@
       // (fase 11) los cargos de Gusto que la nómina reconoce: «Casar con la nómina» (sin c15, nada)
       leerNomBandeja(b),
       // (la Bandeja nueva, c17) la recomendación de cada movimiento, los grupos, lo que entró solo y lo recordado (sin c17, nada)
-      entera ? leerBandejaNueva() : null
+      entera ? leerBandejaNueva(vale) : null
     ]);
+    cortar();
     const hoy = hoyMiami();
     // (la Bandeja nueva, segunda vuelta) EL RECIBO QUE LLEGA DESPUÉS de registrar su cargo deja el gasto dos veces, y el control del
     // banco lo dice en rojo. Antes ese rojo tapaba la Bandeja entera (y el Resumen) sin nada que tocar; con la Bandeja nueva esos
     // cargos salen arriba, cada uno con «Es su recibo: cámbialo» y «Es otra compra». Cualquier otro rojo sigue tapando la página
-    const reciboTarde = await controlarSinRecibo(["v_banco_bandeja"], { v_banco_bandeja: b.filter(f => String(f.fecha) <= hoy).length });
+    const reciboTarde = await controlarSinRecibo(["v_banco_bandeja"], { v_banco_bandeja: b.filter(f => String(f.fecha) <= hoy).length }, ctlP);
     if (!S.cuentas.length) throw errorControl("El plan de cuentas no se pudo leer", [{ vista: "cuentas", filas: 0, esperadas: "1 o más", detalle: "sin el plan no se puede clasificar nada" }]);
     return { filas: b, reciboTarde };
   }
@@ -3241,6 +3365,8 @@
     // (c17, tercera vuelta) la tarjeta nueva cerrada todavía no tiene cuerpo: se pinta y se cablea al abrirla (desplegar)
     if (card.querySelector(".ct-mov-det[data-bn-vacia]")) return;
     card.querySelectorAll("[data-op]").forEach(b => b.addEventListener("click", () => abrirOpcion(card, m, (m.opciones || [])[Number(b.dataset.op)])));
+    // (C-F33) «¿este pagador es este cliente?» y «ya no»
+    wirePagador(card, m);
     const ot = card.querySelector("[data-otra]"); if (ot) ot.addEventListener("click", () => abrirOtra(card, m));
     card.querySelectorAll("[data-stripe-po]").forEach(b => b.addEventListener("click", () => accionStripe(card, { accion: "casar_payout", po: b.dataset.stripePo, movimiento_id: m.movimiento_id },
       r => r && r.casado === false ? "No casó: sigue en la bandeja" : `Casado con el depósito de Stripe ${b.dataset.stripePo}`)));
@@ -3337,7 +3463,7 @@
     // lo de siempre: el texto del banco, sus avisos, la IA y sus botones (con la Bandeja nueva, detrás de «Más opciones»)
     // (cuarta vuelta) en la tarjeta nueva los botones del banco ya no llaman directo a su puerta ni sale ninguno como botón principal
     // (bnBotonBancoHTML), y arriba no van el tipo del banco («DEBIT») ni por dónde entró («entró por plaid»): a Edgar no le dicen nada
-    const viejo = () => `${jr ? jornalHTML(m, jr) : `${chq ? chequeHTML(chq, false) : ""}<p class="ct-texto">${esc(bn ? bnTextoBanco(m, bn) : m.texto)}</p>${nomBandejaHTML(m)}${dichoNo ? `<p class="ct-jr-enlace ct-jr-dicho">Dijiste que no es de la cuadrilla: se clasifica como siempre. <button type="button" class="ct-jr-link" data-jr-quitar>Sí lo es</button></p><div class="ct-jr-res"></div>` : repartirLinkHTML(m)}`}
+    const viejo = () => `${jr ? jornalHTML(m, jr) : `${chq ? chequeHTML(chq, false) : ""}<p class="ct-texto">${esc(bn ? bnTextoBanco(m, bn) : m.texto)}</p>${bn ? "" : pagadorHTML(m, null)}${nomBandejaHTML(m)}${dichoNo ? `<p class="ct-jr-enlace ct-jr-dicho">Dijiste que no es de la cuadrilla: se clasifica como siempre. <button type="button" class="ct-jr-link" data-jr-quitar>Sí lo es</button></p><div class="ct-jr-res"></div>` : repartirLinkHTML(m)}`}
         ${jr ? "" : `${m._esStripe ? `<p class="ct-aviso warn ct-aviso-dep">Depósito de Stripe: casa solo con su depósito en «Cobros en línea» (cuando Stripe mande su detalle${(m._stripe || []).length ? ", o con «Es el depósito…» aquí abajo" : ""}). No lo clasifiques ni lo registres aquí: el dinero entraría dos veces. Si es de antes de instalar los cobros en línea, sácalo allí con «Ya está en el libro» y vuelve aquí.</p>` : ""}
         ${m._stripeFuera ? `<p class="ct-aviso ct-aviso-dep">Depósito de Stripe de fuera de la app (${esc(m._stripeFuera.fuera_motivo || "ya está en el libro")}): regístralo aquí como siempre.</p>` : ""}
         ${m.posible_duplicado_de ? `<p class="ct-aviso warn">Se parece al del ${fecha(m.duplicado_fecha)} «${esc(m.duplicado_descripcion)}»${m.duplicado_origen && !bn ? ` (entró por ${esc(m.duplicado_origen)})` : ""}.</p>` : ""}
@@ -3364,6 +3490,102 @@
         ${bn ? `${bnHTML(m, bn)}${bnMasHTML(m, bn, viejo())}` : viejo()}
       `}</div>
     </article>`;
+  }
+
+  // ---------- (C-F33) QUIÉN PAGA POR UN CLIENTE ----------
+  // El cobro de un cliente que llega con el nombre de OTRA empresa (la del cliente, o quien paga por él). Lo dice la propuesta de c6:
+  // · «pagador»: Edgar ya dijo que ese pagador paga por un cliente, y lo de ese cliente por el monto exacto va primero. Aquí se dice,
+  //   con «No, ya no paga por …» (con su porqué) y, en la tarjeta nueva, «Ver lo suyo por este monto» (abre esa opción del banco con
+  //   su «Así es», como en «Más opciones»).
+  // · «pagador_ofrece»: el depósito cuadra justo con UNA sola factura de un cliente que el banco no nombra. Se pregunta «¿… paga por
+  //   …?», con «Sí, paga por …».
+  // Decirlo o quitarlo NO registra nada (el cobro lo sigue confirmando Edgar): la base lo recuerda y la propuesta del depósito se
+  // rehace. De un dinero que la app sabe que no es de un cliente (un prestamista, el propio Edgar: `sabe`) no se pregunta. Con una base
+  // sin esto (sin esas claves en la propuesta), nada
+  function pagadorHTML(m, t) {
+    if (!(num(m.monto) > 0) || (t && t.sabe)) return "";
+    const p = m.propuesta || {}, dis = t && !mfaActivo() ? " disabled" : "";
+    const al = p.pagador && Array.isArray(p.pagador.alias) ? p.pagador.alias.filter(a => a && a.id && a.pagador) : [];
+    if (al.length) {
+      const quien = a => `«${a.pagador}»`, cli = a => a.cliente || "ese cliente";
+      const nom = [...new Set(al.map(quien))].join(" o "), clis = [...new Set(al.map(cli))].join(" o ");
+      const ops = Array.isArray(m.opciones) ? m.opciones : [], i = ops.findIndex(o => o && o.pagador === true), n = i >= 0 ? bnNumOpcion(ops[i], i) : -1;
+      // (14-dic, integración) la Bandeja (c17, marca 2026121404) ya recomienda lo suyo arriba, con su «Así es»: se dice, sin otro botón
+      const rec = t && t.rec, arriba = n >= 0 && !!rec && rec.accion === "banco" && !!rec.datos && Number(rec.datos.opcion) === n;
+      const ver = t && !arriba && n >= 0 && Array.isArray(t.ops) && t.ops[n] ? `<button type="button" class="accion secundaria" data-pagador-ver="${n}"${dis}>Ver lo suyo por este monto</button>` : "";
+      return `<div class="ct-pagador" data-pagador-es>
+        <p class="ct-pagador-t">Me dijiste que ${esc(nom)} paga por ${esc(clis)}.</p>
+        <p class="ct-nota">${!p.pagador.exacta ? "Pero este depósito no cuadra justo con nada suyo por cobrar: míralo bien antes de elegir." : arriba ? "Por eso te propongo arriba lo suyo por este monto exacto. No se registra nada hasta que toques «Así es»." : `Lo suyo por este monto exacto va primero${t ? " en «Más opciones»" : " aquí abajo"}. No se registra nada hasta que tú lo confirmes.`}</p>
+        <div class="ct-acciones">${ver}${al.map(a => `<button type="button" class="accion secundaria" data-pagador-quitar="${esc(a.id)}"${dis}>No, ${esc(quien(a))} ya no paga por ${esc(cli(a))}</button>`).join("")}</div>
+        <div class="ct-pagador-res" data-pagador-res></div></div>`;
+    }
+    const o = p.pagador_ofrece;
+    if (!o || !o.pagador || !o.proyecto_id) return "";
+    const cli = o.cliente || o.obra || "este cliente";
+    return `<div class="ct-pagador" data-pagador-ofrece>
+      <p class="ct-pagador-t">¿«${esc(o.pagador)}» paga por ${esc(cli)}?</p>
+      <p class="ct-nota">Este depósito cuadra justo con ${o.factura ? `la factura #${esc(o.factura)}` : "una factura"} de ${esc(cli)}${o.obra && o.obra !== cli ? ` (${esc(o.obra)})` : ""}, pero el banco no nombra a ${esc(cli)}: lo manda «${esc(o.pagador)}». Si me dices que sí, lo recuerdo, y lo que mande «${esc(o.pagador)}» se mirará primero contra lo de ${esc(cli)}. El cobro lo sigues confirmando tú.</p>
+      <div class="ct-acciones"><button type="button" class="accion secundaria" data-pagador-si${dis}>Sí, paga por ${esc(cli)}</button></div>
+      <div class="ct-pagador-res" data-pagador-res></div></div>`;
+  }
+  function wirePagador(card, m) {
+    const caja = card.querySelector("[data-pagador-ofrece], [data-pagador-es]"); if (!caja) return;
+    const res = caja.querySelector("[data-pagador-res]"), p = m.propuesta || {};
+    const si = caja.querySelector("[data-pagador-si]");
+    if (si) si.addEventListener("click", () => {
+      const o = p.pagador_ofrece || {};
+      pagadorDecir(caja, res, "fn_banco_pagador_alta", { p_movimiento: m.movimiento_id, p_proyecto: o.proyecto_id, p_pagador: o.pagador }, m);
+    });
+    caja.querySelectorAll("[data-pagador-quitar]").forEach(b => b.addEventListener("click", () => {
+      res.innerHTML = `<form class="ct-pide" data-pagador-baja novalidate><label class="ct-campo">¿Por qué ya no? (queda escrito)<textarea name="motivo" rows="2" required></textarea></label>
+        <div class="ct-acciones"><button type="submit" class="accion">Quitarlo</button><button type="button" class="accion secundaria" data-cerrar>Cancelar</button></div></form>`;
+      const f = res.querySelector("form");
+      f.querySelector("[data-cerrar]").addEventListener("click", () => { res.innerHTML = ""; });
+      f.addEventListener("submit", ev => {
+        ev.preventDefault();
+        const motivo = String(f.elements.motivo.value || "").trim();
+        if (!motivo) { const e = f.querySelector(".ct-error"); if (e) e.remove(); f.insertAdjacentHTML("beforeend", `<p class="ct-aviso bad ct-error">Di por qué ya no (queda escrito).</p>`); return; }
+        pagadorDecir(caja, res, "fn_banco_pagador_baja", { p_alias: b.dataset.pagadorQuitar, p_motivo: motivo }, m);
+      });
+    }));
+    const ver = caja.querySelector("[data-pagador-ver]");
+    // (la caja de la opción va donde la de cualquier botón del banco, en «Más opciones»: se abre antes, para que se vea)
+    if (ver) ver.addEventListener("click", () => {
+      const t = bnDe(m), mas = card.querySelector("[data-bn-mas]");
+      if (!t) return;
+      if (mas && !mas.open) mas.open = true;
+      bnAbrirOpcion(card, m, t, Number(ver.dataset.pagadorVer));
+    });
+  }
+  // decirlo o quitarlo: la base lo recuerda (no registra nada), la propuesta de ESTE depósito se rehace (fn_banco_casar) y la Bandeja
+  // se lee otra vez. Al DECIRLO, los otros depósitos pendientes de ese pagador lo traen con el siguiente «Casar otra vez» (la base solo
+  // rehace este); al QUITARLO, la base ya rehízo los que lo nombraban (fn_banco_pagador_baja)
+  async function pagadorDecir(caja, res, fn, args, m) {
+    if (S.ocupado) return;
+    S.ocupado = true;
+    const bots = [...caja.querySelectorAll("button")].filter(b => !b.disabled);
+    bots.forEach(b => { b.disabled = true; });
+    const f = res.querySelector("form");
+    res.insertAdjacentHTML("beforeend", `<p class="ct-aviso ct-espera" role="status" data-pagador-espera>Un momento…</p>`);
+    let r;
+    try { r = await DB._rpc(fn, args); }
+    catch (err) {
+      S.ocupado = false;
+      bots.forEach(b => { b.disabled = false; });
+      const e = res.querySelector("[data-pagador-espera]"); if (e) e.remove();
+      if (f) { const v = f.querySelector(".ct-error"); if (v) v.remove(); }
+      res.insertAdjacentHTML("beforeend", `<p class="ct-aviso bad ct-error">${esc(bnError(err, false))}</p>`);
+      return;
+    }
+    try { await DB._rpc("fn_banco_casar", { p_movimiento: m.movimiento_id }); } catch (e) { /* la rehace el siguiente «Casar» */ }
+    S.ocupado = false;
+    S.hooks.avisar((r && r.aviso) || "Hecho.");
+    S.saldos = null;
+    // (15-dic, integración) QUITARLO cambia OTRAS tarjetas (la base rehace ya las propuestas de los otros depósitos de ese pagador que
+    // lo nombraban): la Bandeja se lee ENTERA, no solo los hermanos (P1). (Revisión) Decirlo solo rehace este depósito —los otros lo
+    // traen con «Casar otra vez»—, pero se lee entera igual: es lo que pinta este depósito con su propuesta nueva. Si Edgar ya salió de
+    // ella, al volver se lee entera igual
+    if (S.pagina === "bandeja") await pintarBandeja();
   }
 
   // Los campos que una opción puede pedir (c6: pide / pide_motivo)
@@ -3683,12 +3905,21 @@
   // prestamista, o dice que lo mandó Edgar: lo dice la base, `sabe`), eso en vez de la suposición del banco («¿es una parte de una
   // factura…?»), que es justo lo que no es
   // (6b) y si es de una línea de crédito dada de alta (`linea`), lo dice así: un pago de la línea, o dinero de la línea
+  // (14-dic, C-F29, segunda revisión) y si a esa tarjeta no se le propone la obra de ese día (obra_no: es la hipoteca, un seguro, algo
+  // tuyo…), sin lo que el banco escribe de la obra de la visita («Obra propuesta: … (…).»): la tarjeta dice por qué no, y aquí abajo
+  // seguía diciendo esa obra. Lo mismo que la base le quita a lo que se le enseña a la IA del «Dímelo»
+  const bnSinVisita = (s, t) => {
+    const x = String(s || ""), i = x.indexOf(" Obra propuesta: ");
+    if (i < 0 || !(t.obra_no || (t.rec && t.rec.obra_no))) return x;
+    const j = x.indexOf(").", i);
+    return x.slice(0, i) + (j >= 0 ? x.slice(j + 2) : "");
+  };
   const bnTextoBanco = (m, t) => t.sabe === "prestamista" && t.linea
       ? (num(m.monto) > 0 ? "El banco lo escribe como lo de tu línea de crédito: es dinero de tu línea de crédito (una deuda), no el pago de un cliente. Si no es eso, elígelo arriba, en la lista." : "El banco lo escribe como lo de tu línea de crédito: es un pago de tu línea de crédito. Si no es eso, elígelo arriba, en la lista.")
     : t.sabe === "prestamista"
       ? (num(m.monto) > 0 ? "El banco dice que este dinero lo deposita un prestamista: es una deuda, no el pago de un cliente. Si no es eso, elígelo arriba, en la lista." : "El banco dice que este dinero va a un prestamista: es la cuota de un préstamo. Si no es eso, elígelo arriba, en la lista.")
     : t.sabe === "edgar" ? "El banco dice que este dinero lo mandaste tú: es dinero tuyo a la empresa, no el pago de un cliente. Si no es eso, elígelo arriba, en la lista."
-    : bnLlano(m.texto);
+    : bnLlano(bnSinVisita(m.texto, t));
   // (quinta vuelta) LA IA DE ANTES Y «SEGÚN YO» NO SE PINTAN EN UN MOVIMIENTO DEL QUE LA APP SABE DE QUIÉN ES (`sabe`: el banco mismo nombra
   // a un prestamista, o dice que el dinero lo mandó Edgar). La IA de antes propone una cuenta de gasto para todo cargo sin recibo: la
   // cuota de un préstamo sin dar de alta salía, debajo de «No es un gasto entero… espera aquí», con «Según la IA · Intereses · ✓ Así es»,
@@ -3749,11 +3980,33 @@
 
   // LO QUE LEE (fn_bandeja_leer, una llamada). Sin c17 la función no existe: se sabe una vez y la Bandeja es la de antes. Sin señal,
   // lanza (la página lo dice); otro error se apunta y la franja lo dice: las tarjetas salen como antes
-  async function leerBandejaNueva() {
-    if (S.bn.instalado === false) return null;
+  // (15-dic, segunda revisión de la integración) SOLO LA ÚLTIMA LECTURA ENTERA PONE LO SUYO. Pintar ya era solo de la última
+  // (pintarBandeja), pero esta lectura guardaba al llegar lo que la base contestó (S.bn.datos, lo ya leído de la franja, lo que se
+  // estaba mirando, las partes pedidas): una lectura entera más vieja que llegaba tarde pisaba lo de la nueva, y el depósito que se
+  // abría volvía a decir «Me dijiste que … paga por…» con su «Así es», ya quitado. Ahora, si salió otra lectura entera después (o
+  // la página que la pidió ya pidió otra: `vale`), lo que llega no se guarda ni cambia nada; sin señal, lanza como siempre
+  // (15-dic, tercera revisión) …Y QUIEN LA ESPERA VE LA MÁS NUEVA. La que se tira porque salió otra después ya no vuelve con las
+  // manos vacías: el Resumen, Movimientos y el control del recibo (controlarSinRecibo) no le pasan `vale` y miran S.bn nada más
+  // terminar, y una lectura tirada que no ponía nada dejaba la Bandeja nueva como «sin cargar» (S.bn.instalado aún sin saber) la
+  // primera vez que se abría: el recibo que llegó después volvía a tapar la página con el rojo de «El control del banco no cuadra»
+  // (la Bandeja abierta y, antes de que pinte, el Resumen o Movimientos). Ahora, si quien la pidió la sigue queriendo, espera a la
+  // lectura entera más nueva y vuelve con lo de esa (lo que esa guardó); si esa se queda sin señal, lanza lo mismo
+  let bnEnteraN = 0, bnEnteraP = Promise.resolve(null);
+  function leerBandejaNueva(vale) {
+    if (S.bn.instalado === false) return Promise.resolve(null);
+    const mia = ++bnEnteraN, p = bnLeerEntera(mia, vale);
+    // (la más nueva, para quien se quede esperando detrás; su «sin señal» lo recoge quien la pidió, o quien la espera)
+    bnEnteraP = p; p.catch(() => {});
+    return p;
+  }
+  async function bnLeerEntera(mia, vale) {
+    const quiere = () => !vale || vale(), sigue = () => mia === bnEnteraN && quiere();
+    // (tirada porque salió otra entera después: si quien la pidió la sigue queriendo, lo de la más nueva; si no, nada)
+    const detras = () => (mia !== bnEnteraN && quiere() ? bnEnteraP : null);
     try {
       const lec = bnLec();
       const r = await DB._rpc("fn_bandeja_leer", { p: {} });
+      if (!sigue()) return detras();
       if (!r || typeof r !== "object" || !r.version || !r.tarjetas || typeof r.tarjetas !== "object") { S.bn.instalado = false; S.bn.datos = null; S.bn.err = null; return null; }
       S.bn.instalado = true; S.bn.datos = r; S.bn.err = null; S.bn.quiza = null;
       S.bn.lec.puesta = Math.max(S.bn.lec.puesta, lec); S.bn.mirando.de.clear();
@@ -3762,6 +4015,7 @@
       return r;
     } catch (err) {
       if (esFalloDeRed(err)) throw err;
+      if (!sigue()) return detras();
       S.bn.datos = null;
       if (faltaC10(err)) { S.bn.instalado = false; S.bn.err = null; return null; }
       S.bn.err = err;
@@ -3769,9 +4023,9 @@
       // clasificarlo»: la cuota de un préstamo podía entrar por ahí entera como un gasto. La base ya lo frena en la puerta de la IA
       // (c8 pregunta a c17: MX008), pero el botón no se ofrece: se pregunta, con una llamada ligera, qué pendientes pueden ser de un
       // prestamista (de más, nunca de menos). Si tampoco contesta, las tarjetas salen como antes y frena la base
-      try { const z = await DB._rpc("fn_bandeja_prestamista_quiza", { p_ids: null }); S.bn.quiza = z && typeof z === "object" ? z : null; }
-      catch (_) { S.bn.quiza = null; }
-      return null;
+      try { const z = await DB._rpc("fn_bandeja_prestamista_quiza", { p_ids: null }); if (sigue()) S.bn.quiza = z && typeof z === "object" ? z : null; }
+      catch (_) { if (sigue()) S.bn.quiza = null; }
+      return detras();
     }
   }
   // (C-F3) con la Bandeja nueva caída, ¿este pendiente puede ser de un prestamista?
@@ -3996,11 +4250,54 @@
   // MOMENTO: bnMirar); grupo: la respuesta salió de «Decide por grupo» (la pantalla se queda en los grupos; antes saltaba a la tarjeta
   // que estuviera abierta en la lista, miles de píxeles más abajo, y había que volver a subir después de cada grupo); irA: aun así, ir a
   // la tarjeta que se abre (del grupo quedó uno solo, y se dice) }
+  // (15-dic, integración: P1 con la semana 3) LO QUE UNA RESPUESTA CAMBIA EN TARJETAS QUE NO SON SUS HERMANAS. Después de contestar, al
+  // momento se piden los hermanos (bnAhora) y, en la calma, la relectura de siempre vuelve a pedir esos mismos (las demás tarjetas, solo
+  // si la lista del banco cambió). Pero lo registrado en una obra cambia lo que la base propone a esa obra en tarjetas de OTROS comercios
+  // (C-F30: «más que todo su contrato» mira lo gastado en ella; con «Repartir entre obras», en varias a la vez), y una factura cobrada
+  // deja de ser lo que otras tarjetas proponen cobrar (C-F36: el pago de QuickBooks y «¿cuál cobró?»; C-F33: lo del cliente de un
+  // pagador). Esas tarjetas se quedaban con lo de antes hasta abrir otra vez la Bandeja. Ahora van en la misma lectura del momento
+  // que los hermanos: las que proponen una obra que la respuesta tocó (su obra, la de cada parte o la de lo registrado) o cobrar una
+  // factura que cobró (lo que propone la Bandeja nueva o una opción del banco). Una de más no hace daño: se lee otra vez, nada más
+  function bnTocadas(ids, datos, r) {
+    const d = S.bn.datos, tj = (d && d.tarjetas) || {}, obras = new Set(), facts = new Set(), fuera = new Set(ids || []);
+    const filaDe = new Map((S.bandeja || []).map(f => [f.movimiento_id, f]));
+    const deDatos = (x, fila) => {
+      if (!x || typeof x !== "object") return;
+      if (x.proyecto_id) obras.add(String(x.proyecto_id));
+      (Array.isArray(x.partes) ? x.partes : []).forEach(p => { if (p && p.proyecto_id) obras.add(String(p.proyecto_id)); });
+      (Array.isArray(x.facturas) ? x.facturas : []).forEach(f => { if (f && f.id != null) facts.add(String(f.id)); });
+      // (una opción del banco por su número: las facturas que cobra)
+      const o = fila && x.opcion != null && Array.isArray(fila.opciones) ? bnOpcionN(fila, x.opcion) : null;
+      (o && o.args && Array.isArray(o.args.p_aplicaciones) ? o.args.p_aplicaciones : []).forEach(a => { if (a && a.factura_id != null) facts.add(String(a.factura_id)); });
+    };
+    for (const id of fuera) {
+      const t = tj[id], fila = filaDe.get(id), dm = S.bn.dim.get(id);
+      deDatos(datos, fila);
+      if (t && t.rec) deDatos(t.rec.datos, fila);
+      if (dm && dm.datos) deDatos(dm.datos, fila);
+    }
+    if (!fuera.size) deDatos(datos, null);
+    (r && Array.isArray(r.facturas_cobradas) ? r.facturas_cobradas : []).forEach(f => { if (f && f.id != null) facts.add(String(f.id)); });
+    if (!obras.size && !facts.size) return [];
+    const toca = (t, fila) => {
+      const x = (t && t.rec && t.rec.datos) || {};
+      if (x.proyecto_id && obras.has(String(x.proyecto_id))) return true;
+      if (Array.isArray(x.partes) && x.partes.some(p => p && obras.has(String(p.proyecto_id)))) return true;
+      if (Array.isArray(x.facturas) && x.facturas.some(f => f && facts.has(String(f.id)))) return true;
+      return facts.size > 0 && !!fila && Array.isArray(fila.opciones)
+        && fila.opciones.some(o => o && o.args && Array.isArray(o.args.p_aplicaciones) && o.args.p_aplicaciones.some(a => a && facts.has(String(a.factura_id))));
+    };
+    return [...filaDe.keys()].filter(id => !fuera.has(id) && toca(tj[id], filaDe.get(id)));
+  }
   function bnContestado(ids, abrir, antes, o = {}) {
     const fuera = new Set(ids), d = S.bn.datos, x = S.bn.detras, tj = (d && d.tarjetas) || {};
     // los hermanos: los demás pendientes de esas contrapartes
     const hermanos = bnConHermanos(ids).filter(id => !fuera.has(id));
     if (!o.recordado) hermanos.forEach(id => x.ids.add(id));
+    // (15-dic, integración) y las de otras contrapartes a las que esta respuesta les cambia lo que la base propone (bnTocadas): al
+    // momento, en la misma lectura que los hermanos
+    const yaH = new Set(hermanos);
+    bnTocadas(ids, o.datos, o.r).filter(id => !yaH.has(id)).forEach(id => x.ids.add(id));
     S.bandeja = (S.bandeja || []).filter(f => !fuera.has(f.movimiento_id));
     for (const id of ids) { S.bj.firmas.delete(id); x.ids.delete(id); delete tj[id]; S.bn.dim.delete(id); S.bn.frases.delete(id); S.bn.mas.delete(id); S.bn.mirando.de.delete(id); }
     S.bn.partes.toque += 1; S.bj.serie += 1; S.saldos = null;
@@ -4051,33 +4348,106 @@
   // solo se ponen al día las franjas, los grupos y esas tarjetas; si cambió por otro lado (llegó algo del banco, algo casó solo), la
   // página se pinta entera con lo leído, salvo que Edgar tenga algo a medias (entonces se vuelve a intentar un poco después). Y si algo
   // no cuadra, la página lo dice, como siempre
-  const BN_RELEE_MS = 6000, BN_RELEE_VECES = 4;
-  async function bnPorDetras(reintento) {
-    const x = S.bn.detras, serie = ++S.bj.serie;
-    clearTimeout(x.t); x.t = null;
+  // (P1, 14-dic) EN DOS TIEMPOS. Antes, cada respuesta releía todo eso en el momento: 19 pedidos en cuatro olas, con el control del
+  // banco al final, y contestando seguido se amontonaban (la relectura vieja no se cortaba; la base es chica y las hace en fila). Ahora:
+  //   · al momento, UNA lectura: los hermanos que esperan y las listas de la franja (bnAhora);
+  //   · cuando Edgar lleva BN_CALMA_MS sin contestar, la relectura entera de siempre, UNA (bnRelee). Si llega otra respuesta mientras
+  //     corre, se corta en silencio entre olas y, al acabar, sale otra.
+  // Se lee lo mismo y se pinta lo mismo; solo cambia cuándo. El control del banco va en la relectura de la calma: a mitad de una
+  // ráfaga no se fuerza (su rojo taparía la página mientras Edgar contesta; antes, el de una relectura vieja también se tiraba)
+  const BN_RELEE_MS = 6000, BN_RELEE_VECES = 4, BN_CALMA_MS = 2000;
+  function bnPorDetras() {
+    // (la franja que salga desde aquí ya trae esta respuesta: si no llega, la relectura de la calma la pide)
+    S.bn.detras.franjaLec = S.bn.lec.n + 1;
+    bnAhora();
+    bnProgramar(BN_CALMA_MS, false);
+  }
+  // EL RELOJ de la relectura: uno solo (la calma o un reintento; el nuevo quita al de antes, así los reintentos no se suman). La espera
+  // de la calma cuenta en `vuelo` (lo de después de contestar todavía no acabó); la de un reintento no, como antes
+  function bnProgramar(ms, reintento) {
+    const x = S.bn.detras;
+    clearTimeout(x.t);
+    if (x.calma) { x.calma = false; x.vuelo -= 1; }
+    if (!reintento) { x.calma = true; x.vuelo += 1; }
+    x.t = setTimeout(() => {
+      x.t = null;
+      if (x.calma) { x.calma = false; x.vuelo -= 1; }
+      bnRelee(reintento);
+    }, ms);
+  }
+  // (revisión) LA BANDEJA SE LEE ENTERA (al abrirla, tras «Deshacer», «Es su recibo», un «cambió» o al volver): eso ya trae lo que la
+  // relectura de la calma iba a traer, así que esa no sale (ni la que esperaba a que acabara la que corre, que se corta por la serie);
+  // y lo que se pidió al momento y llegue después se tira. Antes de P1 la serie tiraba las dos. Un reintento pendiente sigue, como antes
+  function bnSinCalma() {
+    const x = S.bn.detras;
+    x.abre += 1;
+    if (x.calma) { clearTimeout(x.t); x.t = null; x.calma = false; x.vuelo -= 1; }
+    if (x.otra === "nueva") x.otra = null;
+  }
+  // AL MOMENTO, después de contestar: los hermanos que esperan (los de una respuesta sin «Recordarlo»; los de una con él ya los pidió
+  // bnMirar) y las listas de la franja, en una sola lectura. Con las guardas de bnMirar: cada tarjeta lleva el número de esta tanda y
+  // solo se funde si nadie la pidió después y sigue en la Bandeja (lo contestado mientras tanto no vuelve); las listas de la franja,
+  // solo si no llegó antes otra más nueva (bnFundir, por `lec`); y si la Bandeja se leyó entera mientras tanto, nada. A diferencia de
+  // bnMirar, las tarjetas no pasan por «Mirándolo…»: lo que recomiendan no cambió por lo que Edgar dijo, solo se pone al día antes. Si
+  // no se puede leer, no pasa nada: siguen en lo que la relectura de la calma pide
+  function bnAhora() {
+    const d = S.bn.datos, x = S.bn.detras, m = S.bn.mirando;
+    if (!d || !bnViva() || S.pagina !== "bandeja" || !navigator.onLine) return;
+    const n = ++m.n, abre = x.abre, pedidos = bnConHermanos([...x.ids]).filter(id => d.tarjetas[id]);
+    pedidos.forEach(id => m.de.set(id, n));
+    const lec = bnLec();
+    x.vuelo += 1;
+    DB._rpc("fn_bandeja_leer", { p: { ids: pedidos } }).then(r => {
+      // (revisión) si Edgar salió de la Bandeja o se leyó entera mientras tanto, se tira, como antes la relectura de detrás: al volver
+      // se lee entera (y lo que esperaba sigue esperando)
+      if (S.pagina !== "bandeja" || x.abre !== abre) return;
+      if (!bnViva() || S.bn.datos !== d || !r || typeof r !== "object" || !r.tarjetas || typeof r.tarjetas !== "object") return;
+      const sigo = pedidos.filter(id => m.de.get(id) === n && d.tarjetas[id]), quiero = new Set(sigo);
+      const parte = { ...r, tarjetas: {}, faltan: (Array.isArray(r.faltan) ? r.faltan : []).filter(id => quiero.has(id)) };
+      for (const id of sigo) if (r.tarjetas[id]) parte.tarjetas[id] = r.tarjetas[id];
+      if (!bnFundir(parte, sigo, lec)) return;
+      sigo.forEach(id => { m.de.delete(id); x.ids.delete(id); });
+      if (d.faltan.length) bnSeguir();
+      bnQuieto(() => { bnRepintarFranja(); bnRepintarGrupos(); bnRefrescarTarjetas(sigo); });
+    }).catch(() => {}).finally(() => { x.vuelo -= 1; });
+  }
+  // LA RELECTURA ENTERA, una sola: si ya corre una, esta sale cuando aquella acabe (o se corte)
+  async function bnRelee(reintento) {
+    const x = S.bn.detras;
+    if (x.corriendo) { x.otra = x.otra === "nueva" || !reintento ? "nueva" : "reintento"; return; }
     if (!reintento) x.n = 0;
     if (!bnViva() || S.pagina !== "bandeja" || !navigator.onLine) return;
-    const pedidos = bnConHermanos([...x.ids]), lec = bnLec();
-    let leido, parte;
-    // (vuelo: cuántas de estas lecturas están en camino)
-    x.vuelo += 1;
-    try { [leido, parte] = await Promise.all([leerBandeja(false), DB._rpc("fn_bandeja_leer", { p: { ids: pedidos } })]); }
+    x.corriendo = true; x.vuelo += 1;
+    try { await bnReleeUna(x); }
+    finally {
+      x.corriendo = false; x.vuelo -= 1;
+      const otra = x.otra; x.otra = null;
+      if (otra) bnRelee(otra === "reintento");
+    }
+  }
+  async function bnReleeUna(x) {
+    const serie = ++S.bj.serie;
+    // (las tarjetas que esperan y, si la franja de después de la última respuesta no llegó, sus listas: una lectura; si no, ninguna)
+    const pedidos = bnConHermanos([...x.ids]), conParte = pedidos.length > 0 || S.bn.lec.puesta < x.franjaLec, lec = conParte ? bnLec() : null;
+    // (se corta entre olas si mientras tanto Edgar contestó otra cosa, volvió a abrir la Bandeja o salió de ella)
+    const corte = () => serie !== S.bj.serie || S.pagina !== "bandeja";
+    let leido, parte = null;
+    try { [leido, parte] = await Promise.all([leerBandeja(false, corte), conParte ? DB._rpc("fn_bandeja_leer", { p: { ids: pedidos } }) : null]); }
     catch (err) {
-      if (serie !== S.bj.serie || S.pagina !== "bandeja" || esFalloDeRed(err)) return;
+      if ((err && err.corte) || serie !== S.bj.serie || S.pagina !== "bandeja" || esFalloDeRed(err)) return;
       // (cuarta vuelta) SOLO UN CUADRE EN ROJO TAPA LA PÁGINA. Un fallo de esta relectura que no es un cuadre (un corte de la API, por
       // ejemplo) cambiaba la página entera por el rojo «La base no contestó bien · canceling statement due to statement timeout»
       // mientras Edgar ya escribía en la tarjeta siguiente, y lo contestado SÍ se había guardado. Ahora se dice en la franja y se
       // intenta otra vez (unas pocas veces, espaciadas); la página sigue como está
       if (err && err.control) return pintarError(err, pintarBandeja);
       x.mal = true;
-      if (x.n < BN_RELEE_VECES) { x.n += 1; x.t = setTimeout(() => { x.t = null; bnPorDetras(true); }, BN_RELEE_MS); }
+      if (x.n < BN_RELEE_VECES) { x.n += 1; bnProgramar(BN_RELEE_MS, true); }
       bnRepintarFranja();
       return;
     }
-    finally { x.vuelo -= 1; }
     if (serie !== S.bj.serie || S.pagina !== "bandeja" || !bnViva()) return;
     const estabaMal = x.mal; x.mal = false;
-    if (bnFundir(parte, pedidos, lec)) { pedidos.forEach(id => x.ids.delete(id)); if (S.bn.datos.faltan.length) bnSeguir(); }
+    if (parte && bnFundir(parte, pedidos, lec)) { pedidos.forEach(id => x.ids.delete(id)); if (S.bn.datos.faltan.length) bnSeguir(); }
     if (estabaMal) bnRepintarFranja(true);
     const filas = leido.filas, hay = S.bandeja || [];
     const igual = filas.length === hay.length && filas.every((f, i) => hay[i].movimiento_id === f.movimiento_id && S.bj.firmas.get(f.movimiento_id) === firmaMov(f));
@@ -4090,7 +4460,7 @@
     if (bnAMedias()) {
       if (x.n >= BN_RELEE_VECES) return;
       x.n += 1;
-      x.t = setTimeout(() => { x.t = null; bnPorDetras(true); }, BN_RELEE_MS);
+      bnProgramar(BN_RELEE_MS, true);
       return;
     }
     // (lo que llegó y la Bandeja nueva todavía no conoce: su tarjeta sale «pensando» y se pide con las que faltan)
@@ -4162,9 +4532,9 @@
     x.promesa = (async () => {
       const t = { registrados: [], ia: [], cobradas: { marcadas: [], hitos: [] } };
       try {
-        await leerMfa();
         // registrar toca el libro: pide el código del teléfono, como el «Así es» (sin él lo hace la tarea de la base)
-        if (!mfaActivo()) { x.sinCodigo = true; return null; }
+        // (revisión) se decide con lo que devolvió SU lectura, como antes de compartirla: no con S.mfa, que otra pantalla pudo soltar
+        if (!mfaActivo(await leerMfa())) { x.sinCodigo = true; return null; }
         x.sinCodigo = false;
         for (let i = 0; i < BN_SOLO_RONDAS; i++) {
           const r = await DB._rpc("fn_bandeja_solo", { p: { corrio: "pantalla" } });
@@ -4257,6 +4627,8 @@
   function bnSoloVale(t, accion, cuenta, monto) {
     if (!t || t.clase !== "comercio" || bnCfg().solo === false || t.sabe === "prestamista") return false;
     if (accion !== "personal" && !(accion === "gasto" && cuenta && reglaObra(cuenta) !== "obligatoria")) return false;
+    // (C-F30) ni el material a la bodega: es material de obras, que se decide cada vez (la base tampoco lo deja)
+    if (accion === "gasto" && /^13/.test(String(cuenta))) return false;
     return monto == null || Math.abs(num(monto) || 0) <= (num(bnCfg().solo_tope) || 0);
   }
   const bnSoloHTML = (nombre, marcado, apagado, enGrupo) => `<label class="ct-casilla ct-bn-solo"><input type="checkbox" ${enGrupo ? "data-bn-g-solo" : "data-bn-solo"}${marcado ? " checked" : ""}${apagado ? " disabled" : ""}> Y que lo siguiente de ${esc(nombre || "ese comercio")} entre solo (hasta ${esc(fmt(bnCfg().solo_tope))} cada cargo)</label>`;
@@ -4280,6 +4652,71 @@
   // comprueba con la huella de ese freno (`visto`), que la caja guarda en data-bn-visto
   const bnMotivoHTML = (accion, visible, dis) => `<p class="ct-aviso warn ct-bn-freno" data-bn-freno hidden></p>
       <label class="ct-campo ct-bn-motivo"${visible ? "" : " hidden"}><span data-bn-motivo-et>${esc(bnEtiquetaMotivo(accion))}</span><textarea data-bn-motivo rows="2" maxlength="300"${dis || ""}></textarea></label>`;
+  // (14-dic, C-F30) REPARTIR ENTRE OBRAS un cargo (el pago con la tarjeta de varias facturas de un proveedor, de varias obras): cada
+  // obra con su parte. Mientras se escribe, la BASE dice cuánto llevan y cuánto falta (fn_bandeja_validar: solo lee; el teléfono no
+  // suma nada), y «Así es» manda las partes: la base vuelve a comprobar que suman el cargo al centavo y lo registra en un asiento, con
+  // una línea por obra. Se ofrece en un cargo cuya cuenta va a obras (en la recomendación y en «Más opciones»)
+  const BN_REP_MAX = 12;
+  const bnRepPuede = (cuenta, m) => !!m && num(m.monto) < 0 && ["obligatoria", "opcional"].includes(reglaObra(cuenta));
+  const bnRepFilaHTML = dis => `<div class="ct-bn-rep-fila" data-bn-rep-fila><select data-bn-rep-obra aria-label="Obra"${dis}>${opcionesObraBn("Elige la obra…", "")}</select><input type="text" inputmode="decimal" autocomplete="off" data-bn-rep-monto aria-label="Cuánto va a esa obra" placeholder="0.00"${dis}></div>`;
+  const bnRepHTML = (m, dis) => `<div class="ct-bn-rep" data-bn-rep hidden>
+      <p class="ct-nota">Pon cuánto va a cada obra: entre todas, ${esc(fmt(Math.abs(num(m.monto) || 0)))}, el cargo entero.</p>
+      <div class="ct-bn-rep-filas" data-bn-rep-filas>${bnRepFilaHTML(dis)}${bnRepFilaHTML(dis)}</div>
+      <div class="ct-acciones"><button type="button" class="accion secundaria" data-bn-rep-mas${dis}>Otra obra</button></div>
+      <p class="ct-bn-fact-suma ct-bn-rep-suma" data-bn-rep-suma role="status">Elige cada obra y pon su parte.</p></div>`;
+  const bnRepBotonHTML = dis => `<button type="button" class="accion secundaria" data-bn-rep-abrir aria-expanded="false"${dis}>Repartir entre obras</button>`;
+  // lo escrito: null (no se está repartiendo), { partes } o { error, foco }. Solo mira que cada parte tenga su obra y un monto
+  // escrito como tal; si suman el cargo lo dice la base
+  function bnRepLeer(bl) {
+    const rep = bl.querySelector("[data-bn-rep]");
+    if (!rep || rep.hidden) return null;
+    const partes = [], vistas = new Set();
+    for (const f of rep.querySelectorAll("[data-bn-rep-fila]")) {
+      const so = f.querySelector("[data-bn-rep-obra]"), el = f.querySelector("[data-bn-rep-monto]"), le = montoEscrito(el.value);
+      if (!so.value && !String(el.value || "").trim()) continue;
+      if (!so.value) return { error: "Elige la obra de cada parte.", foco: so };
+      if (le.error) return { error: le.error, foco: el };
+      if (!/^\d+(\.\d{1,2})?$/.test(le.v || "") || !(Number(le.v) > 0)) return { error: "Pon cuánto va a esa obra, como 123.45.", foco: el };
+      if (vistas.has(so.value)) return { error: "Esa obra está dos veces: junta sus montos en una sola parte.", foco: so };
+      vistas.add(so.value); partes.push({ proyecto_id: so.value, monto: le.v });
+    }
+    if (partes.length < 2) return { error: "Para repartirlo, pon al menos dos obras, cada una con su parte.", foco: rep.querySelector("[data-bn-rep-obra]") };
+    return { partes };
+  }
+  // abrir y cerrar el reparto (la obra sola se esconde mientras tanto), añadir una obra, y lo que la base dice de lo escrito
+  function wireBnRep(bl, m, cuenta) {
+    const rep = bl.querySelector("[data-bn-rep]"), abrir = bl.querySelector("[data-bn-rep-abrir]");
+    if (!rep || !abrir) return;
+    const sel = bl.querySelector("[data-bn-obra], [name=bn_obra]"), lab = sel ? sel.closest("label") : null, suma = rep.querySelector("[data-bn-rep-suma]");
+    let serie = 0, reloj = null;
+    const decir = (txt, clase) => { suma.textContent = txt; suma.className = `ct-bn-fact-suma ct-bn-rep-suma${clase ? ` ${clase}` : ""}`; };
+    const mirar = async () => {
+      const n = ++serie, x = bnRepLeer(bl);
+      if (!x || x.error) return decir(x && x.error ? x.error : "Elige cada obra y pon su parte.", "");
+      try {
+        const v = await rpcLee("fn_bandeja_validar", { p_movimiento: m.movimiento_id, p_accion: "gasto", p_datos: { cuenta, partes: x.partes } });
+        if (n === serie && suma.isConnected) decir(v && v.ok ? v.texto || "" : (v && v.falta) || "", v && v.ok ? "bien" : "mal");
+      } catch { /* sin respuesta: «Así es» lo comprueba igual en la base */ }
+    };
+    abrir.addEventListener("click", () => {
+      const ya = !rep.hidden;
+      rep.hidden = ya;
+      abrir.setAttribute("aria-expanded", String(!ya));
+      abrir.textContent = ya ? "Repartir entre obras" : "Una sola obra";
+      if (lab) lab.hidden = !ya;
+      if (sel) sel.disabled = !ya;
+      const c = bl.querySelector(".ct-bn-res"); if (c) c.innerHTML = "";
+      if (!ya) { const s0 = rep.querySelector("[data-bn-rep-obra]"); if (s0) s0.focus(); mirar(); }
+    });
+    rep.querySelector("[data-bn-rep-mas]").addEventListener("click", () => {
+      const filas = rep.querySelector("[data-bn-rep-filas]");
+      if (filas.querySelectorAll("[data-bn-rep-fila]").length >= BN_REP_MAX) return decir(`Como mucho ${BN_REP_MAX} obras en un mismo cargo.`, "mal");
+      filas.insertAdjacentHTML("beforeend", bnRepFilaHTML(""));
+      const u = filas.lastElementChild.querySelector("[data-bn-rep-obra]"); if (u) u.focus();
+    });
+    const pronto = () => { clearTimeout(reloj); reloj = setTimeout(mirar, 350); };
+    rep.addEventListener("input", pronto); rep.addEventListener("change", pronto);
+  }
   // UNA RESPUESTA en llano, con lo que le falte por decir (la obra, los datos que el banco pide, el porqué escrito) y si se recuerda.
   // La misma pieza para la recomendación (`tipo` "rec") y para lo que entendió el «Dímelo» ("dim")
   function bnRespuestaHTML(t, p, tipo, m) {
@@ -4287,19 +4724,30 @@
     // (lo que entendió el «Dímelo» con su obra se aprueba con ella o con otra, no sin obra)
     // (tampoco la que trae una propuesta de la IA de antes: sin la obra de Edgar, su puerta pondría la suya)
     const vacio = !ob ? null : ob.pide ? (ob.sel ? null : "Elige la obra…") : (tipo === "dim" || p.propuesta_ia) && ob.sel ? null : "Sin obra";
+    // (C-F30) en una recomendación de un gasto de obra, el cargo se puede repartir entre obras (no la que viene de la IA de antes: la
+    // registra su puerta, de una línea)
+    const rep = tipo === "rec" && p.accion === "gasto" && !p.propuesta_ia && bnRepPuede((p.datos || {}).cuenta, m);
     // (el porqué de lo que entendió el «Dímelo» es texto libre de la IA: se dice que es suyo y con otra letra que el de la app)
+    // (C-F30: `grande`, el cargo no cabe en la obra que se iba a proponer: su porqué se marca, y dice las salidas. Revisión: también
+    // `proveedor`, el «Ojo» de un proveedor con recibos a su cuenta sin pagar —si este cargo paga alguno, como gasto contaría dos veces—;
+    // su marca es data-bn-ojo: data-bn-proveedor ya es la lista de subcontratistas de «Más opciones»)
+    const marca = tipo !== "dim" && (p.grande || p.proveedor);
     return `<p class="ct-bn-t" data-bn-t>${esc(p.texto || "")}</p>
-      ${p.porque ? (tipo === "dim" ? `<p class="ct-bn-por ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(p.porque)}</p>` : `<p class="ct-bn-por">${esc(p.porque)}</p>`) : ""}
+      ${p.porque ? (tipo === "dim" ? `<p class="ct-bn-por ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(p.porque)}</p>` : `<p class="ct-bn-por${marca ? " ct-bn-grande" : ""}"${p.grande ? " data-bn-grande" : ""}${p.proveedor ? " data-bn-ojo" : ""}>${esc(p.porque)}</p>`) : ""}
       ${ob ? `<label class="ct-campo ct-bn-obra">${ob.pide ? "¿De qué obra?" : "Obra"}<select data-bn-obra${dis}>${opcionesObraBn(vacio, ob.sel)}</select></label>` : ""}
+      ${rep ? bnRepHTML(m, dis) : ""}
       ${campos.map(c => campoHTML(c, null, null, `data-bn-campo="${esc(c)}"${dis}`)).join("")}
       ${bnMotivoHTML(p.accion, !!p.pide_motivo, dis)}
-      ${bnRecordarHTML(t, p, m ? m.monto : null, tipo === "dim" ? p.recordar === true : true)}`;
+      ${bnRecordarHTML(t, p, m ? m.monto : null, tipo === "dim" ? p.recordar === true : !p.sin_marcar)}`;
   }
   // lo que Edgar puso en la caja de una respuesta: { obra, hayObra, motivo, visto (la huella del freno que leyó), campos, recordar, solo }
   // o { error, foco }
   function bnLeerCaja(bl, p) {
-    const sel = bl.querySelector("[data-bn-obra]"), ob = bnObraDe(p), obra = sel ? sel.value : "";
-    if (sel && ob && ob.pide && !obra) return { error: "Elige antes la obra.", foco: sel };
+    // (C-F30) repartido entre obras: las partes en lugar de la obra
+    const rp = bnRepLeer(bl);
+    if (rp && rp.error) return rp;
+    const sel = bl.querySelector("[data-bn-obra]"), ob = bnObraDe(p), obra = sel && !rp ? sel.value : "";
+    if (sel && ob && ob.pide && !obra && !rp) return { error: "Elige antes la obra.", foco: sel };
     const cm = bl.querySelector(".ct-bn-motivo"), ta = bl.querySelector("[data-bn-motivo]"), pideMotivo = !!(cm && !cm.hidden && ta);
     const motivo = pideMotivo ? String(ta.value || "").replace(/\s+/g, " ").trim() : "";
     if (pideMotivo && motivo.length < 3) return { error: "Escríbelo en unas palabras: queda escrito en el libro.", foco: ta };
@@ -4312,7 +4760,7 @@
       campos[c] = v;
     }
     const rc = bl.querySelector("[data-bn-recordar]"), so = bl.querySelector("[data-bn-solo]");
-    return { obra, hayObra: !!sel, motivo, visto: (motivo && bl.dataset.bnVisto) || "", campos, recordar: rc ? rc.checked : null, solo: !!(rc && rc.checked && so && so.checked) };
+    return { obra, hayObra: !!sel, partes: rp ? rp.partes : null, motivo, visto: (motivo && bl.dataset.bnVisto) || "", campos, recordar: rc ? rc.checked : null, solo: !!(rc && rc.checked && so && so.checked) };
   }
   const bnErrorCaja = (bl, v) => { resCaja(bl, "ct-bn-res").innerHTML = `<p class="ct-aviso bad ct-error">${esc(v.error)}</p>`; if (v.foco) v.foco.focus(); };
   // lo que el «Dímelo» dijo de un movimiento: lo de esta sesión o, si no, lo que quedó guardado en la base
@@ -4348,8 +4796,15 @@
     return nombreCuenta(cod) || "Gasto";
   }
   function bnRecHTML(t, rec, m) {
+    // (C-F30, revisión) las salidas son de una COMPRA: el pago a un subcontratista (u otra cosa) nunca ofrece la bodega, aunque una base
+    // de antes mandara `grande` (con «Así es», un Zelle a un subcontratista iba a la bodega, sin obra y sin su nombre para el 1099)
+    const dis = mfaActivo() ? "" : " disabled", g = rec.accion === "gasto" ? rec.grande || null : null;
+    // (C-F30) repartir entre obras, en un gasto de obra; y si el cargo no cabe en la obra que se iba a proponer (grande), también
+    // «Material en bodega» (si está en el plan): se enseña lo que registraría, con su «Así es»
+    const rep = rec.accion === "gasto" && !rec.propuesta_ia && bnRepPuede((rec.datos || {}).cuenta, m);
     return `<div class="ct-bn-rec" data-bn-caja="rec">${bnRespuestaHTML(t, rec, "rec", m)}
-      <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-asi${mfaActivo() ? "" : " disabled"}>Así es</button></div></div>`;
+      <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-asi${dis}>Así es</button>${rep ? bnRepBotonHTML(dis) : ""}${g && g.bodega ? `<button type="button" class="accion secundaria" data-bn-bodega="${esc(g.bodega)}"${dis}>Material en bodega</button>` : ""}</div>
+      ${g && g.bodega ? `<div class="ct-bn-alt" data-bn-alt></div>` : ""}</div>`;
   }
   // lo que entendió el «Dímelo»: UNA propuesta con «Así es» y «No, es otra cosa», o lo que le falta
   function bnPropHTML(t, d, m) {
@@ -4390,7 +4845,7 @@
     // obra: subirlo es mejor que contestarla aquí. Si se registra aquí y el recibo llega después, la Bandeja lo cambia o lo pregunta
     // (solo en la compra a un COMERCIO: de un Zelle a una persona o de un traspaso no hay recibo que subir)
     const sube = num(m.monto) < 0 && m.motivo === "sin_ticket" && t.clase === "comercio" && (!rec || (!rec.accion && !rec.aviso) || ((rec.accion === "gasto" || rec.accion === "ia") && reglaObra((rec.datos || {}).cuenta) === "obligatoria"));
-    return `<section class="ct-bn" data-bn>${t.deshecho && !(rec && rec.deshecha) ? `<p class="ct-nota ct-bn-deshecho" data-bn-deshecho>Deshiciste lo que se había registrado de este movimiento: ya no entra solo, te lo pregunto.</p>` : ""}${arriba}
+    return `<section class="ct-bn" data-bn>${t.deshecho && !(rec && rec.deshecha) ? `<p class="ct-nota ct-bn-deshecho" data-bn-deshecho>Deshiciste lo que se había registrado de este movimiento: ya no entra solo, te lo pregunto.</p>` : ""}${arriba}${pagadorHTML(m, t)}
       ${sube ? `<p class="ct-nota ct-bn-sube" data-bn-sube>¿Tienes la foto del recibo de esta compra? Súbela a su obra y este cargo se casa solo con ella. Si lo registras aquí y el recibo llega después, te aviso arriba para cambiarlo.</p>` : ""}
       ${bnCfg().dimelo === false ? "" : `<form class="ct-bn-dim" data-bn-dim novalidate>
         <label class="ct-campo">¿Qué es? Dímelo con tus palabras<textarea name="frase" data-bn-frase rows="2" maxlength="600" placeholder="${esc(num(m.monto) > 0 ? "Ej.: es el pago de la factura de la cocina de la obra de la calle Roble" : "Ej.: material para la obra de la calle Roble")}"${dis}>${esc(frase)}</textarea></label>
@@ -4460,8 +4915,11 @@
       // (en un grupo, «la del día de cada uno»... salvo que a TODOS les falte: ese día la cuadrilla no estuvo en una sola obra, y ofrecerla
       // otra vez no avanza —lo dice la base, falta_obra—: entonces hay que elegir una para todos)
       const delDia = grupo && !(pre && pre.falta_obra);
+      // (C-F30) en la tarjeta de un cargo, un gasto de obra se puede repartir entre obras (en un grupo no: las partes suman UN cargo)
+      const rep = a === "gasto" && !grupo && bnRepPuede(s.cuenta, m);
       return `<label class="ct-campo">¿De qué obra?<select name="bn_obra"${delDia ? "" : ` required data-falta="${grupo ? "Elige la obra para todos, o contéstalos uno por uno." : "Falta la obra."}"`}>${opcionesObraBn(delDia ? "La del día de cada uno" : "Elige la obra…", "")}</select></label>
       ${delDia ? `<p class="ct-nota ct-bn-obra-dia">«La del día»: la obra en la que estuvo la cuadrilla el día de cada compra. Si ese día no hubo una sola, ese se queda y te la pregunto.</p>` : ""}
+      ${rep ? `${bnRepHTML(m, "")}<div class="ct-acciones">${bnRepBotonHTML("")}</div>` : ""}
       ${pv.length ? `<label class="ct-campo">¿A qué subcontratista le pagaste?<select name="bn_proveedor" data-bn-proveedor><option value="">No está en la lista</option>${pv.map(p => `<option value="${esc(p.proveedor_id)}"${String(p.proveedor_id) === selPv ? " selected" : ""}>${esc(p.nombre || "")}</option>`).join("")}</select></label>
         <p class="ct-nota ct-bn-prov-n">Con su nombre, lo que le pagas en el año queda sumado para su 1099. Si no está en la lista, se registra sin nombre.</p>` : ""}`;
     }
@@ -4489,7 +4947,13 @@
   function bnDatosCat(f, s, m) {
     const v = n => { const el = f.querySelector(`[name="${n}"]`); return el ? String(el.value || "").trim() : ""; };
     const a = s.accion, d = {};
-    if (a === "gasto") { d.cuenta = s.cuenta || v("bn_cuenta"); if (v("bn_obra")) d.proyecto_id = v("bn_obra"); }
+    if (a === "gasto") {
+      d.cuenta = s.cuenta || v("bn_cuenta");
+      // (C-F30) repartido entre obras: las partes, sin una obra sola
+      const rp = bnRepLeer(f);
+      if (rp && rp.error) return rp;
+      if (rp) d.partes = rp.partes; else if (v("bn_obra")) d.proyecto_id = v("bn_obra");
+    }
     else if (a === "contratista" || a === "anticipo") { if (v("bn_obra")) d.proyecto_id = v("bn_obra"); if (a === "contratista" && v("bn_proveedor")) d.proveedor_id = v("bn_proveedor"); }
     else if (a === "cuadrilla") d.usuario_id = v("bn_persona");
     else if (a === "traspaso") d.cuenta = v("bn_cuenta_propia");
@@ -4566,6 +5030,8 @@
     if (boton) { boton.classList.add("ct-girando"); boton.setAttribute("aria-busy", "true"); }
     caja.innerHTML = `<p class="ct-aviso ct-espera" role="status">${esc(espera || "Un momento…")}</p>`;
     const soltar = () => { apagados.forEach(b => { b.disabled = false; }); if (boton) { boton.classList.remove("ct-girando"); boton.removeAttribute("aria-busy"); } bnFinEspera(); };
+    // (15-dic, integración) lo que se mandó a registrar: bnHecho mira con ello qué OTRAS tarjetas cambian (bnTocadas)
+    S.bn.llamada = { fn, args };
     try {
       const r = await DB._rpc(fn, args);
       S.ocupado = false; soltar(); caja.innerHTML = "";
@@ -4613,7 +5079,8 @@
     // (cuarta vuelta) si mientras esta respuesta estaba en camino Edgar abrió OTRA tarjeta, esa sigue abierta (antes se le cerraba
     // para abrir «la siguiente») y la pantalla no se mueve
     const otra = m && S.bj.abierta && S.bj.abierta !== m.movimiento_id && (S.bandeja || []).some(f => f.movimiento_id === S.bj.abierta) ? S.bj.abierta : null;
-    bnContestado(m ? [m.movimiento_id] : [], otra || (sig ? sig.movimiento_id : null), bnCerrarIADe(r.propuestas_ia, r.propuestas_ia_iguales), { recordado: !!r.recordado, sinMover: !!otra });
+    const ll = S.bn.llamada && S.bn.llamada.args && S.bn.llamada.args.p_movimiento === (m && m.movimiento_id) ? S.bn.llamada.args : {};
+    bnContestado(m ? [m.movimiento_id] : [], otra || (sig ? sig.movimiento_id : null), bnCerrarIADe(r.propuestas_ia, r.propuestas_ia_iguales), { recordado: !!r.recordado, sinMover: !!otra, datos: ll.p_datos, r });
   }
   // NO REGISTRADO: la base dice por qué.
   //   · LA TARJETA YA NO ES LA QUE SE VE (casó sola con lo que ya estaba en el libro —resuelto—, lo que el banco proponía cambió
@@ -4670,6 +5137,7 @@
       <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-op-asi${mfaActivo() ? "" : " disabled"}>Así es</button><button type="button" class="accion secundaria" data-bn-op-no>${fuente === "mas" ? "Cancelar" : "No es esa"}</button></div></div>`;
     const bl = cont.querySelector('[data-bn-caja="op"]'), btn = bl.querySelector("[data-bn-op-asi]");
     bl.querySelector("[data-bn-op-no]").addEventListener("click", cerrar);
+    wireBnRecordar(bl);
     btn.addEventListener("click", async () => {
       const v = bnLeerCaja(bl, p);
       if (v.error) return bnErrorCaja(bl, v);
@@ -4677,7 +5145,9 @@
       if (Object.keys(v.campos).length) datos.campos = v.campos;
       if (v.motivo) op.motivo = v.motivo;
       if (v.visto) op.visto = v.visto;
-      const r = await bnRpc(bl, "fn_bandeja_hacer", { p_movimiento: m.movimiento_id, p_accion: "banco", p_datos: datos, p_opciones: op }, "Registrándolo en el libro…", btn, [m.movimiento_id]);
+      // (C-F30: la caja de «Material en bodega» es un gasto, y se puede recordar)
+      if (v.recordar != null) { op.recordar = v.recordar; if (v.solo) op.solo = true; }
+      const r = await bnRpc(bl, "fn_bandeja_hacer", { p_movimiento: m.movimiento_id, p_accion: p.accion || "banco", p_datos: datos, p_opciones: op }, "Registrándolo en el libro…", btn, [m.movimiento_id]);
       if (!r) return;
       if (r.hecho !== true) return bnNoHecho(bl, r, m);
       await bnHecho(r, m);
@@ -4709,6 +5179,28 @@
     const pide = v.datos && Array.isArray(v.datos.pide) ? v.datos.pide : [];
     bnOpcionCaja(f, m, t, { accion: "banco", datos: { opcion: i, huella }, texto: v.texto || bnOpcionLlana(o.texto), pide }, "mas", cerrar);
   }
+  // (14-dic, C-F30) «MATERIAL EN BODEGA»: el cargo que no cabe en la obra que se iba a proponer puede ser material para tenerlo. La
+  // base dice en llano qué registraría (fn_bandeja_validar: solo lee) y la caja lo enseña con su «Así es» (un gasto a esa cuenta, sin
+  // obra), como una opción más. Su «Recordarlo» sale SIN marcar: lo de ese comercio suele ir a una obra, y una compra para la bodega
+  // no debe enseñarle a la Bandeja que todo lo de ahí va a la bodega (si Edgar lo quiere, lo marca)
+  async function bnBodega(bl, m, t, cuenta) {
+    const alt = bl.querySelector("[data-bn-alt]");
+    if (!alt) return;
+    const cerrar = () => { alt.innerHTML = ""; };
+    alt.innerHTML = `<p class="ct-aviso ct-espera" role="status">Un momento…</p>`;
+    let v;
+    // (15-dic, revisión de la integración) directa, como el botón de una opción en «Más opciones»: la abre el toque de Edgar, que no
+    // espera en la cola detrás de las lecturas de fondo (antes hacía cola, hasta los 20 s del hueco)
+    try { v = await DB._rpc("fn_bandeja_validar", { p_movimiento: m.movimiento_id, p_accion: "gasto", p_datos: { cuenta } }); }
+    catch (err) { if (alt.isConnected) alt.innerHTML = `<p class="ct-aviso bad" data-bn-no-hecho>${esc(bnError(err, true))}</p>`; return; }
+    if (!alt.isConnected) return;
+    if (!v || v.ok !== true) {
+      if (v && v.fuera) return bnOtraVez({ fuera: true }, m);
+      alt.innerHTML = `<p class="ct-aviso warn" data-bn-no-hecho>${esc((v && v.falta) || "Eso no se puede registrar así: dime qué es abajo.")}</p>`;
+      return;
+    }
+    bnOpcionCaja(alt, m, t, { accion: "gasto", datos: v.datos || { cuenta }, texto: v.texto || "", sin_marcar: true }, "recomendacion", cerrar);
+  }
   // «ASÍ ES» de la recomendación
   async function bnAsiRec(card, m, rec) {
     const bl = card.querySelector('[data-bn-caja="rec"]'), btn = bl.querySelector("[data-bn-asi]"), v = bnLeerCaja(bl, rec);
@@ -4722,7 +5214,9 @@
       return accionIA(bl, cuerpo, r => resumenClasificado(r, true), { boton: btn, espera: "Registrándolo en el libro…", res: "ct-bn-res" });
     }
     const datos = { ...(rec.datos || {}) };
-    if (v.hayObra) { if (v.obra) datos.proyecto_id = v.obra; else delete datos.proyecto_id; }
+    // (C-F30) repartido entre obras: las partes, sin una obra sola
+    if (v.partes) { datos.partes = v.partes; delete datos.proyecto_id; }
+    else if (v.hayObra) { if (v.obra) datos.proyecto_id = v.obra; else delete datos.proyecto_id; }
     if (Object.keys(v.campos).length) datos.campos = v.campos;
     const op = { fuente: "recomendacion" };
     if (v.motivo) op.motivo = v.motivo;
@@ -4882,6 +5376,9 @@
       wireBnRecordar(cajaRec);
       bnAlCambiarObra(cajaRec, m, rec);
       cajaRec.querySelector("[data-bn-asi]").addEventListener("click", () => bnAsiRec(card, m, rec));
+      wireBnRep(cajaRec, m, (rec.datos || {}).cuenta);
+      const bod = cajaRec.querySelector("[data-bn-bodega]");
+      if (bod) bod.addEventListener("click", () => bnBodega(cajaRec, m, t, bod.dataset.bnBodega));
     }
     // (cuarta vuelta) «¿CUÁL ES?»: cada opción entre las que el banco no sabe elegir; la tocada se enseña entera, con su «Así es»
     const el = bl.querySelector("[data-bn-elige]");
@@ -4934,6 +5431,7 @@
         <div class="ct-acciones"><button type="submit" class="accion" data-bn-cat-asi>Así es</button></div>`;
       if (!s) return;
       wireBnRecordar(campos);
+      wireBnRep(campos, m, s.cuenta);
       const fact = campos.querySelector("[data-bn-fact]"); if (fact) bnCargarFacturas(fact, m, t);
     });
     f.addEventListener("submit", async ev => {
@@ -4941,10 +5439,11 @@
       const s = bnSub(sel.value), caja = resCaja(f, "ct-bn-res");
       const mal = (msg, foco) => { caja.innerHTML = `<p class="ct-aviso bad ct-error">${esc(msg)}</p>`; if (foco) foco.focus(); };
       if (!s) return mal("Elige antes qué es.", sel);
-      const falta = [...f.querySelectorAll("[required]")].find(el => !String(el.value || "").trim());
+      // (C-F30: la obra sola no se pide mientras se reparte entre obras: queda apagada)
+      const falta = [...f.querySelectorAll("[required]")].find(el => !el.disabled && !String(el.value || "").trim());
       if (falta) return mal(falta.dataset.falta || "Falta un dato.", falta);
       const x = bnDatosCat(f, s, m);
-      if (x.error) return mal(x.error);
+      if (x.error) return mal(x.error, x.foco);
       const cm = f.querySelector(".ct-bn-motivo"), ta = f.querySelector("[data-bn-motivo]"), escrito = cm && !cm.hidden && ta ? String(ta.value || "").replace(/\s+/g, " ").trim() : "";
       if (cm && !cm.hidden && escrito.length < 3) return mal("Escríbelo en unas palabras: queda escrito en el libro.", ta);
       // (la línea que la respuesta lleva siempre —de dónde salió el dinero— y, si la puerta frenó, lo que Edgar le contesta)
@@ -5017,6 +5516,7 @@
           // (cuarta vuelta: el grupo no tiene caja de «Dímelo»: lo que hay es la lista de abajo, y así se dice)
           : g.mixto ? `<p class="ct-bn-sin" data-bn-g-t data-bn-g-mixto>Aquí dentro hay cosas distintas: sus tarjetas no dicen todas lo mismo. Míralos abajo; si de verdad son lo mismo, elígelo una vez en la lista y vale para los ${n}, y si no, «Verlos uno por uno».</p>`
           : `<p class="ct-bn-sin" data-bn-g-t>Todavía no sé qué son. Elígelo una vez aquí abajo y vale para los ${n}.</p>`}
+        ${lote ? "" : bnEsperanHTML(((S.bn.datos && S.bn.datos.memoria) || []).find(r => r.clave === g.clave), g.ms.length, true) + bnEsperanResHTML(g.clave)}
         ${bnGrupoListaHTML(g, false)}
         ${lote ? "" : `<label class="ct-campo">Son…<select data-bn-g-cat data-bn-g-cat0="${esc(cat)}"${dis}>${bnCatOpciones(lado, cat, true, extra)}</select></label>
           <div class="ct-bn-g-campos" data-bn-g-campos>${s ? bnCamposHTML(s, null, bnPreGrupo(g)) : ""}</div>
@@ -5064,6 +5564,8 @@
     const tocar = () => { card.dataset.tocada = "1"; };
     card.addEventListener("input", tocar); card.addEventListener("change", tocar);
     const asi = card.querySelector("[data-bn-g-asi]"); if (asi) asi.addEventListener("click", () => bnAsiGrupo(card, g));
+    // (14-dic, C-F31) «Aplicar a los que esperan», si ese comercio tiene una regla «que entre solo»
+    wireBnEsperan(card);
     card.querySelector("[data-bn-g-ver]").addEventListener("click", () => {
       S.bj.grupo = { clave: g.clave, nombre: g.nombre || "", ids: new Set(g.ms.map(m => m.movimiento_id)) };
       // (se va a contestarlos en la lista: el grupo se pliega, y así sus cuentas se ponen al día con cada respuesta)
@@ -5081,17 +5583,29 @@
     const lleva = !!s && !!ob && ((s.accion === "gasto" && !!s.obra) || s.accion === "contratista");
     const elegida = lleva && ob.value ? ((S.proyectos || []).find(p => p.id === ob.value) || {}).nombre || "" : "", delDia = lleva && !ob.value && !ob.required;
     const tj = (S.bn.datos && S.bn.datos.tarjetas) || {}, por = new Map();
-    let quedan = 0;
+    // (14-dic, C-F29) además de los que se quedan porque ese día la cuadrilla no estuvo en una sola obra, los que se quedan porque la
+    // base no les propone la obra de ese día (obra_no: se repite cada mes por el mismo monto, es algo tuyo…), cada uno con su porqué;
+    // y los que la base todavía está mirando (pensando: hasta la lectura siguiente no se sabe si la llevan)
+    let quedan = 0, sinDia = 0, mirando = 0;
     card.querySelectorAll("[data-bn-gm-obra]").forEach(el => {
-      const od = (tj[el.dataset.bnGmObra] || {}).obra_dia || "";
-      if (delDia) { if (od) por.set(od, (por.get(od) || 0) + 1); else quedan += 1; }
-      const txt = elegida ? `a ${elegida}` : delDia ? (od ? `a ${od} (donde estuvo la cuadrilla ese día)` : "se queda: ese día la cuadrilla no estuvo en una sola obra") : "";
+      const t = tj[el.dataset.bnGmObra] || {}, od = t.obra_dia || "", no = t.obra_no || "";
+      let txt = "";
+      if (elegida) txt = `a ${elegida}`;
+      else if (delDia) {
+        if (t.pensando) { mirando += 1; txt = "todavía lo estoy mirando"; }
+        else if (od) { por.set(od, (por.get(od) || 0) + 1); txt = `a ${od} (donde estuvo la cuadrilla ese día)`; }
+        else if (no) { sinDia += 1; txt = `se queda: no te propongo la obra de ese día (${no})`; }
+        else { quedan += 1; txt = "se queda: ese día la cuadrilla no estuvo en una sola obra"; }
+      }
       el.textContent = txt; el.hidden = !txt;
     });
     const res = card.querySelector("[data-bn-g-obras]");
     if (res) {
-      const partes = [...por.entries()].map(([o, k]) => `${k} a ${o}`);
-      res.textContent = delDia ? `Con «la del día»: ${partes.join(", ")}${quedan ? `${partes.length ? "; " : ""}${quedan === 1 ? "1 se queda" : `${quedan} se quedan`} (ese día la cuadrilla no estuvo en una sola obra) y te ${quedan === 1 ? "lo" : "los"} pregunto después` : ""}. Cada uno está en la lista de arriba.` : "";
+      const partes = [...por.entries()].map(([o, k]) => `${k} a ${o}`), resto = [];
+      if (quedan) resto.push(`${quedan === 1 ? "1 se queda" : `${quedan} se quedan`} (ese día la cuadrilla no estuvo en una sola obra) y te ${quedan === 1 ? "lo" : "los"} pregunto después`);
+      if (sinDia) resto.push(`${sinDia === 1 ? "1 se queda" : `${sinDia} se quedan`} porque no te propongo la obra de ese día (en la lista dice por qué)`);
+      if (mirando) resto.push(mirando === 1 ? "1 todavía lo estoy mirando" : `${mirando} todavía los estoy mirando`);
+      res.textContent = delDia ? `Con «la del día»: ${partes.join(", ")}${resto.length ? `${partes.length ? "; " : ""}${resto.join("; ")}` : ""}. Cada uno está en la lista de arriba.` : "";
       res.hidden = !delDia;
     }
     // (con la obra de cada uno a la vista, la lista se abre: es lo que hay que mirar antes de confirmar)
@@ -5106,7 +5620,11 @@
     env.innerHTML = bnGruposHTML(S.bandeja); wireBnGrupos(S.bandeja);
   }
   // lo que ya viene dicho para los campos de un grupo (el subcontratista que recomiendan sus tarjetas; si a todos les falta la obra)
-  const bnPreGrupo = g => (g.rec ? { ...(g.rec.datos || {}), falta_obra: g.rec.falta_obra === true } : null);
+  // (14-dic, C-F29: y si «la del día de cada uno» no le pondría la obra a ninguno porque a alguno la base no se la propone —falta_obra
+  // del grupo, con recomendación o sin ella—, no se ofrece: se elige la obra para todos, o se contestan uno por uno. Si a otros sí se
+  // la pondría, se sigue ofreciendo, y la lista dice cuál se queda y por qué)
+  const bnPreGrupo = g => (g.rec ? { ...(g.rec.datos || {}), falta_obra: g.rec.falta_obra === true || g.falta_obra === true }
+    : g.falta_obra === true ? { falta_obra: true } : null);
   // «ASÍ ES PARA LOS N»: una respuesta para todos los que se ven (la base pasa cada uno por sus guardas; el que algo frena se queda
   // y se dice por qué). Con muchos, la base corta por reloj y dice «sigue»: se la llama otra vez
   async function bnAsiGrupo(card, g) {
@@ -5168,7 +5686,7 @@
     if (!rec) g.ms.forEach(m => S.bn.detras.ids.add(m.movimiento_id));
     // (cuarta vuelta) la pantalla se queda en los grupos; solo va a una tarjeta si del grupo quedó una sola (se abre, y el aviso lo dice)
     const unoSolo = !sigue && quedan.length === 1;
-    bnContestado(registrados, unoSolo ? quedan[0].movimiento_id : S.bj.abierta, bnCerrarIADe(ia, iaIguales), { grupo: true, irA: unoSolo, recordado: !!rec });
+    bnContestado(registrados, unoSolo ? quedan[0].movimiento_id : S.bj.abierta, bnCerrarIADe(ia, iaIguales), { grupo: true, irA: unoSolo, recordado: !!rec, datos });
   }
 
   // ---------- la franja: lo del control, «Llegó su recibo», «Registrado solo», lo contestado hace poco y «Lo que recuerdo» ----------
@@ -5213,6 +5731,98 @@
       ${suyos.length ? `<details class="ct-bn-tanda-l"><summary>Verlos uno por uno</summary><div class="ct-bn-hechos">${suyos.map(bnHechoItHTML).join("")}</div></details>` : ""}
     </article>`;
   }
+  // ---------- (14-dic, C-F31) «APLICAR A LOS QUE ESPERAN» ----------
+  // Una regla «que lo siguiente entre solo» vale para lo que el banco trae DESPUÉS de ponerla: los cargos de ese comercio que ya
+  // esperaban se quedaban esperando (compras a plazos, peajes, una suscripción, con su regla ya puesta). En esa regla («Lo que
+  // recuerdo») y en el grupo de ese comercio, un botón: con el toque de Edgar (y su confirmación), la base pasa por TODOS los cargos de
+  // ese comercio que esperan con los mismos controles que lo que entra solo, registra los que los cumplen como una decisión suya (una
+  // tanda, que se deshace entera en «Lo que contestaste estos días») y dice por qué se queda cada uno de los demás. Con muchos, la base
+  // corta por reloj y dice «sigue»: se la llama otra vez con su tanda y desde donde se quedó
+  // ¿se puede aplicar? Una regla «que entre solo» de un comercio, de algo personal o de un gasto que no va a una obra, con lo de «entra
+  // solo» encendido (la base lo comprueba otra vez)
+  const bnReglaAplica = r => !!r && r.solo === true && !r.obra && r.clase === "comercio" && ["gasto", "personal"].includes(r.accion) && bnCfg().solo !== false;
+  // los cargos de la Bandeja de esa clave (la base mira todos los suyos, también los que no forman un grupo)
+  const bnEsperanN = clave => { const tj = (S.bn.datos && S.bn.datos.tarjetas) || {};
+    return (S.bandeja || []).filter(f => num(f.monto) < 0 && (tj[f.movimiento_id] || {}).clave === clave).length; };
+  function bnEsperanHTML(regla, n, enGrupo) {
+    if (!bnReglaAplica(regla) || !n) return "";
+    const nom = esc(regla.nombre || "ese comercio"), dis = mfaActivo() ? "" : " disabled";
+    return `<div class="ct-bn-esp" data-bn-esp="${esc(regla.clave)}"${enGrupo ? " data-bn-esp-g" : ""}>
+      <p>${enGrupo ? `Ya me dijiste que lo siguiente de ${nom} entre solo, pero ${n === 1 ? "este ya esperaba aquí" : "estos ya esperaban aquí"} (o algo ${n === 1 ? "lo" : "los"} frenó). Puedo registrar${n === 1 ? "lo" : "los"} como me dijiste.`
+        : `${n === 1 ? "Espera 1 cargo" : `Esperan ${n} cargos`} de ${nom} que no ${n === 1 ? "entró solo" : "entraron solos"}: ya ${n === 1 ? "estaba" : "estaban"} aquí cuando me lo dijiste (o algo ${n === 1 ? "lo" : "los"} frenó).`}</p>
+      <div class="ct-acciones"><button type="button" class="accion secundaria chica" data-bn-esp-btn${dis}>Aplicar a los que esperan</button></div>
+      <div class="ct-form" hidden></div></div>`;
+  }
+  // lo que dejó el último «Aplicar a los que esperan» de esa regla (el aviso de abajo se va en unos segundos)
+  const bnEsperanResHTML = clave => { const x = S.bn.esperanRes;
+    return x && x.clave === clave ? `<p class="ct-aviso ${x.ok ? "ok" : "warn"} ct-bn-esp-res" data-bn-esp-res role="status">${esc(x.texto)}</p>` : ""; };
+  // el botón, con su confirmación (registra en el libro: se dice antes qué va a pasar)
+  function wireBnEsperan(cont) {
+    cont.querySelectorAll("[data-bn-esp]").forEach(bl => {
+      const regla = ((S.bn.datos && S.bn.datos.memoria) || []).find(r => r.clave === bl.dataset.bnEsp), btn = bl.querySelector("[data-bn-esp-btn]");
+      if (!regla || !btn) return;
+      btn.addEventListener("click", () => {
+        if (!mfaActivo()) { mostrarErrorForma(bl, "Registrar toca el libro: primero activa el código del teléfono (Conexiones y seguridad) y entra con él."); return; }
+        const n = bnEsperanN(regla.clave), dice = String(regla.texto || "").replace(/^.*?→\s*/, "");
+        montarForma(bl, formaHTML(`Voy a registrar ${n === 1 ? "el cargo" : `los ${n} cargos`} de ${esc(regla.nombre || "ese comercio")} que esperan como me dijiste${dice ? ` (${esc(dice)})` : ""}, con los mismos controles que lo que entra solo: el que pase de ${esc(fmt(bnCfg().solo_tope))}, el que el banco explique de otra forma o crea repetido, el que ya deshiciste o el que ahora el banco describa distinto se queda, y te digo por qué. Si te equivocas, se deshacen juntos en «Lo que contestaste estos días».`,
+          "", n === 1 ? "Sí, regístralo" : `Sí, regístralos`), () => bnAplicarEsperan(bl, regla, n));
+      });
+    });
+  }
+  // en llano: cuántos entraron y por cuánto, y cuántos se quedan y por qué (cada porqué una vez, con cuántos)
+  function bnEsperanTexto(regla, hechos, monto, quedan) {
+    const nom = regla.nombre || "Ese comercio", por = new Map();
+    quedan.forEach(q => { const t = String((q && q.por_que) || "No se registró.").trim(); por.set(t, (por.get(t) || 0) + 1); });
+    const razones = [...por.entries()].map(([t, k]) => (k > 1 ? `${t.replace(/\.$/, "")} (${k}).` : t)).join(" ");
+    const qd = quedan.length ? ` ${plural(quedan.length, "se queda", "se quedan")} en la Bandeja. ${razones}` : "";
+    return hechos ? `${nom}: ${plural(hechos, "registrado", "registrados")} por ${fmtAbs(monto)} con lo que me dijiste.${qd}${hechos > 1 ? " Se deshacen juntos en «Lo que contestaste estos días»." : ""}`
+      : quedan.length ? `${nom}: ninguno se registró.${qd}` : `${nom}: ya no esperaba ninguno.`;
+  }
+  async function bnAplicarEsperan(bl, regla, n) {
+    if (S.ocupado) { mostrarErrorForma(bl, "Espera un momento: estoy terminando lo anterior."); return; }
+    if (!navigator.onLine) { mostrarErrorForma(bl, "Sin señal: no se hizo nada."); return; }
+    S.ocupado = true;
+    const apagados = [...bl.querySelectorAll("button, textarea, input")].filter(b => !b.disabled);
+    apagados.forEach(b => { b.disabled = true; });
+    const p = { clave: regla.clave, ya_esperaban: true, corrio: "pantalla" };
+    let hechos = 0, monto = 0;
+    const quedan = [], ia = [], iaIguales = [], nuevos = [];
+    let fallo = null;
+    try {
+      for (let i = 0; i < BN_TANDAS; i++) {
+        bnAvance(bl, hechos ? `Registrándolos en el libro… van ${hechos}${n > 1 ? ` de ${n}` : ""}.` : "Registrándolos en el libro…");
+        const r = await DB._rpc("fn_bandeja_solo", { p: { ...p } }), x = r && typeof r === "object" ? r : {};
+        hechos += nOk(x.hechos); monto += num(x.monto) || 0;
+        (Array.isArray(x.registrados) ? x.registrados : []).forEach(y => { if (y && y.hecho_id) nuevos.push(y.hecho_id); });
+        quedan.push(...(Array.isArray(x.quedan) ? x.quedan : []));
+        ia.push(...(Array.isArray(x.propuestas_ia) ? x.propuestas_ia : []));
+        iaIguales.push(...(Array.isArray(x.propuestas_ia_iguales) ? x.propuestas_ia_iguales : []));
+        // (la misma decisión aunque la base corte por reloj: una sola tanda, desde el último que miró)
+        if (x.tanda) p.tanda = x.tanda;
+        if (!x.sigue || typeof x.sigue !== "object") break;
+        p.tras = x.sigue;
+      }
+    } catch (err) { fallo = err; }
+    S.ocupado = false;
+    apagados.forEach(b => { b.disabled = false; });
+    if (fallo && !hechos) {
+      // (nada entró: la regla no se puede aplicar —la base dice por qué— o la base no contestó; se dice aquí mismo)
+      mostrarErrorForma(bl, bnError(fallo));
+      if (esFalloDeRed(fallo)) bnDudar([]);
+      return;
+    }
+    S.saldos = null;
+    const texto = (fallo ? `Se registraron ${hechos} y ahí se paró: ${bnError(fallo)} ` : "") + bnEsperanTexto(regla, hechos, monto, quedan);
+    S.bn.esperanRes = { clave: regla.clave, texto, ok: hechos > 0 && !fallo };
+    nuevos.forEach(id => S.bn.nuevos.add(id));
+    S.bn.abiertas.mem = true;
+    if (hechos) S.bn.abiertas.recientes = true;
+    if (bl.hasAttribute("data-bn-esp-g")) S.bn.grupoAbierto = regla.clave;
+    bnCerrarIADe(ia, iaIguales);
+    S.hooks.avisar(texto, !hechos || !!fallo);
+    if (fallo && esFalloDeRed(fallo)) { bnDudar([]); return; }
+    if (S.pagina === "bandeja") await pintarBandeja();
+  }
   // una tarifa de un procesador, en llano: «Intuit: el 2.99 % de cada factura · la confirmaste en 3 cobros»
   const bnTarifaTexto = x => `${cap(String(x.proc || "").toLowerCase())}: el ${num(x.pct)} %${num(x.fijo) ? ` más ${fmt(x.fijo)}` : ""} de cada factura${num(x.tope) ? ` (${fmt(x.tope)} como mucho)` : ""} · ${x.origen === "aprendida" ? "la apunté de un cobro tuyo" : `la confirmaste en ${plural(nOk(x.veces), "cobro", "cobros")}`}`;
   function bnFranjaHTML() {
@@ -5227,6 +5837,8 @@
     const tandas = (Array.isArray(d.tandas) ? d.tandas : []).map(t => ({ t, suyos: rec.filter(r => r.tanda === t.tanda) })), enTanda = new Set(tandas.map(z => z.t.tanda));
     const sueltos = rec.filter(r => !r.tanda || !enTanda.has(r.tanda));
     const ult = bnCfg().solo_ultimo, nSolo = mem.filter(r => r.solo).length;
+    // (14-dic, C-F31) los cargos que esperan con una regla «que entre solo» que se les puede aplicar: se dice ya en el titular
+    const nEsp = mem.filter(bnReglaAplica).reduce((s, r) => s + bnEsperanN(r.clave), 0);
     // (lo último, arriba; las 30 más recientes. Segunda revisión del 9-dic: si hay más renglones que los que se enseñan, se dice
     // cuántos; y el título cuenta FACTURAS distintas, no renglones: una misma factura puede tener dos —la marca y, otro día, su hito—)
     const cobsTodas = ult && Array.isArray(ult.cobradas) ? ult.cobradas.filter(r => r && typeof r === "object") : [];
@@ -5268,7 +5880,7 @@
         <p class="ct-nota">Si te equivocaste, «Deshacer»: lo registrado se anula (queda escrito que se anuló) y el movimiento vuelve a la Bandeja. Lo que contestaste por grupo se deshace entero, con un solo porqué.</p>
       </details>` : "",
       mem.length || tar.length ? `<details class="ct-bn-lista ct-bn-mem" id="ct-bn-mem"${S.bn.abiertas.mem ? " open" : ""}>
-        <summary><b>Lo que recuerdo</b>${mem.length ? ` · ${plural(mem.length, "comercio o persona", "comercios o personas")}` : " · lo que cobran los procesadores de tarjetas"}${nSolo ? (apagado ? ` · ninguno entra solo ahora (está apagado aquí dentro)` : ` · ${plural(nSolo, "entra solo", "entran solos")}`) : ""}</summary>
+        <summary><b>Lo que recuerdo</b>${mem.length ? ` · ${plural(mem.length, "comercio o persona", "comercios o personas")}` : " · lo que cobran los procesadores de tarjetas"}${nSolo ? (apagado ? ` · ninguno entra solo ahora (está apagado aquí dentro)` : ` · ${plural(nSolo, "entra solo", "entran solos")}`) : ""}${nEsp ? ` · ${nEsp === 1 ? "1 cargo espera" : `${nEsp} cargos esperan`} desde antes` : ""}</summary>
         <div class="ct-bn-cfg"><label class="ct-casilla"><input type="checkbox" id="ct-bn-cfg-solo"${bnCfg().solo !== false ? " checked" : ""}> Dejar que entre solo lo que yo marque aquí</label>
           <label class="ct-campo ct-bn-cfg-tope">Hasta cuánto cada cargo<select id="ct-bn-cfg-tope">${[...new Set(BN_TOPES.concat(num(bnCfg().solo_tope) || []))].sort((a, b) => a - b).map(v => `<option value="${v}"${v === num(bnCfg().solo_tope) ? " selected" : ""}>${esc(fmt(v))}</option>`).join("")}</select></label></div>
         <ul class="ct-bn-mem-l">${mem.map(r => `<li data-bn-mem="${esc(r.clave)}"><span class="ct-bn-mem-t">${esc(r.texto || r.nombre || "")}</span>
@@ -5276,7 +5888,8 @@
             // (lo que va a una obra NUNCA entra solo —qué obra fue no lo sabe una regla—: no se ofrece una casilla que la base rechazaría;
             // y con el interruptor de arriba apagado, la casilla dice que ahora no entra nada)
             ? (r.obra ? `<small class="ct-bn-mem-n" data-bn-mem-obra>lo de una obra no entra solo</small>`
-              : `<label class="ct-casilla${apagado ? " ct-bn-apagada" : ""}"><input type="checkbox" data-bn-mem-solo${r.solo ? " checked" : ""}> entra solo${apagado ? " (apagado arriba)" : ""}</label>`) : ""}<button type="button" class="ct-jr-link" data-bn-mem-olvidar>Olvidar</button></span></li>`).join("")}</ul>
+              : `<label class="ct-casilla${apagado ? " ct-bn-apagada" : ""}"><input type="checkbox" data-bn-mem-solo${r.solo ? " checked" : ""}> entra solo${apagado ? " (apagado arriba)" : ""}</label>`) : ""}<button type="button" class="ct-jr-link" data-bn-mem-olvidar>Olvidar</button></span>
+          ${bnEsperanHTML(r, bnEsperanN(r.clave), false)}${bnEsperanResHTML(r.clave)}</li>`).join("")}</ul>
         ${mem.length ? `<p class="ct-nota">Lo que recuerdo solo te lo PROPONGO: tú tocas «Así es». Entra solo únicamente lo que marques, y solo los cargos de comercios que no van a una obra: un depósito, un Zelle a una persona o la nómina, nunca.</p>` : ""}
         ${tar.length ? `<div class="ct-bn-tarifas" id="ct-bn-tarifas"><h4>Lo que cobran los procesadores de tarjetas, según tus cobros</h4>
           <ul class="ct-bn-mem-l">${tar.map((x, i) => `<li data-bn-tarifa="${i}"><span class="ct-bn-mem-t">${esc(bnTarifaTexto(x))}</span><span class="ct-bn-mem-a"><button type="button" class="ct-jr-link" data-bn-tarifa-olvidar>Olvidar</button></span></li>`).join("")}</ul>
@@ -5332,6 +5945,8 @@
       card.querySelectorAll("[data-bn-recibo-op]").forEach(btn => btn.addEventListener("click", () => bnReciboAsi(card, r, btn)));
     });
     const mem = $("ct-bn-mem"); if (!mem) return;
+    // (14-dic, C-F31) «Aplicar a los que esperan», en cada regla que lo ofrece
+    wireBnEsperan(mem);
     // `despues`: true si lo guardado puede REGISTRAR algo (encender «entra solo», subir el tope): entonces la Bandeja se lee otra vez,
     // con la rutina delante; si no (olvidar, apagar), solo se ponen al día las tarjetas a las que toca (una función que las elige) y la franja
     const guardar = async (fn, args, aviso, despues) => {
@@ -5377,7 +5992,7 @@
       return;
     }
     const x = r && typeof r === "object" ? r : {};
-    S.ocupado = false; S.saldos = null;
+    S.ocupado = false; S.saldos = null; S.bn.esperanRes = null;
     if (x.solo_apagado) S.bn.solo.el = 0;
     bnCerrarIA(x.ia_caducar, "caducar");
     if (x.olvidado) S.bn.solo.el = 0;
@@ -5429,7 +6044,7 @@
       else if (n && S.pagina === "bandeja") { S.saldos = null; await pintarBandeja(); }
       return;
     }
-    S.ocupado = false; S.saldos = null;
+    S.ocupado = false; S.saldos = null; S.bn.esperanRes = null;
     if (apagada) S.bn.solo.el = 0;
     bnCerrarIA(ia, "caducar");
     const porQue = quedan.length ? String(quedan[0].por_que || "no se pudo").replace(/\.$/, "") : "";
@@ -5815,9 +6430,9 @@
     x.promesa = (async () => {
       const t = { registrados: [], altas: [], esperan: 0, preguntan: 0, dijoNo: 0, encendido: true, ia: [] };
       try {
-        await leerMfa();
         // registrar toca el libro: pide el código del teléfono, como el «Así es» (sin él lo hace la tarea de madrugada de la base)
-        if (!mfaActivo()) { x.sinCodigo = true; return null; }
+        // (revisión) con lo que devolvió SU lectura, como en la rutina de la Bandeja
+        if (!mfaActivo(await leerMfa())) { x.sinCodigo = true; return null; }
         x.sinCodigo = false;
         let sigue = null;
         for (let i = 0; i < SOLO_RONDAS; i++) {
@@ -7098,6 +7713,72 @@
   // CONCILIAR
   // ============================================================
   const ultimoDiaMesAnterior = () => { const h = hoyMiami(); const [a, m] = partes(h); const d = new Date(Date.UTC(a, m - 1, 0)); return d.toISOString().slice(0, 10); };
+  // (14-dic-2026, C-D11) LA TARJETA QUE CORTA A MITAD DE MES. El cierre pide la conciliación al último día del mes y el statement de la
+  // tarjeta corta el 21 o el 22: «saldo del corte + lo que pasó después». La base lo calcula con lo que el banco ya trajo después del
+  // corte (fn_conciliar con {"desde_corte": {…, "solo_calcular": true}} en vez del saldo: no escribe nada) y la pantalla lo enseña (la
+  // lista y la suma); con «Usar …», la conciliación del fin de mes queda con ese saldo, su motivo y su documento ya escritos, y
+  // provisional hasta que el statement siguiente lo confirme (v_conciliacion, «desde_corte»). Si un mes se puede cerrar con ella lo
+  // dice el cierre, no esta pantalla.
+  const finDeMes = iso => { const [a, m] = partes(iso); return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10); };
+  const corteFinDef = f => { const fin = f ? finDeMes(f) : ultimoDiaMesAnterior(); return fin < hoyMiami() ? fin : ultimoDiaMesAnterior(); };
+  const conSigno = v => { const n = num(v); return n == null || Number.isNaN(n) ? "—" : (n > 0 ? "+" : n < 0 ? "−" : "") + fmtAbs(n); };
+  const pideCorte = p => JSON.stringify({ desde_corte: p });
+  const ESTADO_CORTE = { provisional: ["provisional", "warn"], confirmado: ["confirmado por el statement siguiente", "ok"], no_cuadra: ["no cuadra con el statement siguiente", "bad"], cambio: ["cambió lo de esas fechas", "bad"] };
+  // la lista de lo que pasó después del corte, como lo mueve el saldo del statement (en una tarjeta, una compra sube lo que debes)
+  const corteMovsHTML = (movs, tarjeta) => `<ul class="ct-partidas ct-corte-movs">${movs.map(m => `<li class="ct-partida"><span class="ct-partida-f">${fechaLarga(m.fecha)}</span><span class="ct-partida-d"><b>${esc(m.descripcion || "")}</b>${m.estado === "ignorado" ? "<small>Lo ignoraste, pero el banco lo cobró: cuenta en el saldo.</small>" : ""}</span><span class="ct-partida-m ct-num">${conSigno((tarjeta ? -1 : 1) * num(m.monto))}</span></li>`).join("")}</ul>`;
+  function corteResultadoHTML(r) {
+    if (!r || !r.corte) return `<p class="ct-aviso warn" data-corte-falta>${esc(cap(r && r.falta ? r.falta : "falta el corte"))}.</p>`;
+    const tarjeta = r.tipo === "tarjeta", movs = Array.isArray(r.movimientos) ? r.movimientos : [];
+    return `<div class="ct-corte-res" data-corte-res>
+        <p class="ct-corte-cifra">Al ${esc(fechaLarga(r.fecha))}${tarjeta ? ", lo que debes" : ""}: <b class="ct-num">${esc(fmt(r.saldo_fin))}</b></p>
+        <p class="ct-nota">El statement del ${esc(fechaLarga(r.corte))}: ${esc(fmt(r.saldo_corte))} · lo que pasó después (${esc(plural(r.n, "movimiento", "movimientos"))}): ${esc(conSigno(r.efecto))}</p>
+        ${movs.length ? corteMovsHTML(movs, tarjeta) : `<p class="ct-nota">El banco no trae nada después del corte.</p>`}
+        ${(Array.isArray(r.avisos) ? r.avisos : []).map(a => `<p class="ct-aviso">${esc(a)}</p>`).join("")}
+        ${r.puede
+          ? `<p class="ct-nota" data-corte-motivo>Quedará escrito por qué vale: ${esc(r.motivo)} Documento: ${esc(r.documento)}.</p>
+             <div class="ct-acciones"><button type="button" class="accion" id="ct-corte-usar">Usar ${esc(fmt(r.saldo_fin))} al ${esc(fechaLarga(r.fecha))}</button></div>`
+          : `<p class="ct-aviso warn" data-corte-falta>Todavía no se puede usar: ${esc(r.falta || "")}.</p>`}
+      </div>`;
+  }
+  function corteFormHTML(r, fin, pide) {
+    const archs = Array.isArray(r.archivos) ? r.archivos : [], pd = pide || {};
+    const elegido = r.archivo && r.archivo.id && archs.some(a => String(a.id) === String(r.archivo.id)) ? String(r.archivo.id) : "";
+    const tarjeta = r.tipo === "tarjeta";
+    return `<p class="ct-nota">El cierre pide cada cuenta conciliada al último día del mes. Si el statement corta antes (el 21, el 22), aquí sale el saldo de ese día: el del corte más lo que el banco ya trajo después.</p>
+      <form id="ct-corte-form" class="ct-pide" novalidate>
+        <div class="ct-fila">
+          <label class="ct-campo">Al día<input name="fin" type="date" required value="${esc(fin)}"></label>
+          <label class="ct-campo">El statement del corte<select name="archivo">${archs.map(a => `<option value="${esc(a.id)}"${String(a.id) === elegido ? " selected" : ""}>${esc(fechaLarga(a.saldo_al))} · ${esc(fmt(a.saldo))}${a.del_banco ? "" : " (un lote, no el statement)"}</option>`).join("")}<option value=""${elegido ? "" : " selected"}>Lo escribo yo</option></select></label>
+          <label class="ct-campo" data-corte-mano${elegido ? " hidden" : ""}>Fecha del corte<input name="corte" type="date" value="${esc(!elegido ? pd.corte || r.corte || "" : "")}"></label>
+          <label class="ct-campo" data-corte-mano${elegido ? " hidden" : ""}>Saldo del corte${tarjeta ? " (lo que debías)" : ""}<input name="saldo_corte" inputmode="decimal" placeholder="1,234.56" autocomplete="off" value="${esc(!elegido ? pd.saldo_corte || "" : "")}"></label>
+          <label class="ct-campo">Dónde está el statement (si quieres)<input name="documento" placeholder="el PDF del statement" autocomplete="off" value="${esc(pd.documento || "")}"></label>
+          <button type="submit" class="accion secundaria">Calcular</button>
+        </div>
+      </form>
+      <div id="ct-corte-res">${corteResultadoHTML(r)}</div>`;
+  }
+  // lo que pide una conciliación que salió del corte para calcularla otra vez (el mismo statement, el mismo documento)
+  const pideDeConc = c => { const d = c.desde_corte || {}; const p = d.archivo && d.archivo.id ? { archivo: d.archivo.id } : { corte: d.corte, saldo_corte: String(d.saldo_corte) }; if (c.saldo_documento) p.documento = c.saldo_documento; return p; };
+  // lo que dice hoy la conciliación que salió del corte, en llano (con las cifras de la vista; su «texto» es el del SQL Editor)
+  function corteEstadoTexto(c) {
+    const d = c.desde_corte, abierta = c.estado === "abierta", fin = fechaLarga(c.fecha_corte);
+    const sig = `el statement del ${fechaLarga(d.siguiente_al)} dice ${fmt(d.siguiente_saldo)}; quitando lo que el banco trajo después del ${fin}`;
+    if (d.estado === "provisional") return `Provisional: es el saldo del statement del ${fechaLarga(d.corte)} (${fmt(d.saldo_corte)}) más ${plural(d.n, "movimiento", "movimientos")} del banco hasta el ${fin}. Lo confirma el statement siguiente, cuando llegue.`;
+    if (d.estado === "confirmado") return `Confirmado: ${sig}, da ${fmt(d.fin_segun_siguiente)}, lo mismo que este saldo.`;
+    if (d.estado === "no_cuadra") return `No cuadra: ${sig}, este saldo sería ${fmt(d.fin_segun_siguiente)}, no ${fmt(d.saldo_fin)}. Falta o sobra algo del banco en esas fechas, o el saldo del corte no era ese. ${abierta ? "Míralo antes de confirmarla." : "Si este saldo no era, reábrela con su motivo y hazla otra vez."}`;
+    if (d.estado === "cambio") return `Cambió lo de esas fechas: el cálculo usó ${plural(d.n, "movimiento", "movimientos")} del banco después del corte y ahora hay ${num(d.n_ahora)}; con ellos el saldo sería ${fmt(d.saldo_ahora)}, no ${fmt(d.saldo_fin)}. ${abierta ? "Calcúlalo otra vez desde el corte." : "Reábrela con su motivo y calcúlalo otra vez desde el corte."}`;
+    return d.texto || "";
+  }
+  function corteEstadoHTML(c) {
+    const d = c.desde_corte, [t, k] = ESTADO_CORTE[d.estado] || [d.estado || "", ""];
+    const movs = Array.isArray(d.movimientos) ? d.movimientos : [];
+    return `<div class="ct-corte-est" data-corte-estado="${esc(d.estado || "")}">
+        <p class="ct-corte-pills">${pill("Saldo desde el corte")} ${pill(t, k)}</p>
+        <p class="ct-nota" data-corte-texto>${esc(corteEstadoTexto(c))}</p>
+        ${c.saldo_motivo ? `<p class="ct-nota" data-corte-motivo><b>Por qué vale este saldo:</b> ${esc(c.saldo_motivo)}${c.saldo_documento ? ` Documento: ${esc(c.saldo_documento)}.` : ""}</p>` : ""}
+        ${movs.length ? `<details class="ct-detalles ct-corte-det"><summary>Lo que pasó después del corte · ${esc(plural(movs.length, "movimiento", "movimientos"))}</summary>${corteMovsHTML(movs, d.tipo === "tarjeta" || String(c.cuenta).startsWith("2"))}</details>` : ""}
+      </div>`;
+  }
 
   async function pintarConciliar() {
     if (S.conc) return pintarConciliacion(S.conc);
@@ -7128,15 +7809,87 @@
           </div>
         </form>
         <div id="ct-conc-aviso"></div>
+        <div class="ct-acciones"><button type="button" class="accion secundaria" id="ct-corte-abrir" aria-expanded="false" aria-controls="ct-corte">¿Corta a mitad de mes? Saldo del corte + lo que pasó después</button></div>
+        <div id="ct-corte" class="ct-corte" hidden></div>
       </section>
       <section class="ct-card"><h2>Conciliaciones</h2>
         ${lista.length ? `<div class="ct-tabla-env"><table class="ct-tabla"><thead><tr><th>Cuenta</th><th>Corte</th><th>Tipo</th><th>Estado</th><th class="r">Statement</th><th class="r">Libros</th><th class="r">Diferencia</th><th></th></tr></thead><tbody>
-          ${lista.map(c => `<tr><td>${esc(c.cuenta_nombre)}<br><small>${esc(c.cuenta)}</small></td><td>${fechaLarga(c.fecha_corte)}</td><td>${esc(c.tipo)}</td><td>${estadoPill(c.estado)}</td><td class="r ct-num">${fmt(c.saldo_statement)}</td><td class="r ct-num">${fmt(c.saldo_libros)}</td><td class="r ct-num ${num(c.diferencia) === 0 ? "ok-txt" : num(c.diferencia) == null ? "" : "bad-txt"}">${fmt(c.diferencia)}</td><td><button type="button" class="accion secundaria chica" data-conc="${esc(c.conciliacion_id)}">Abrir</button></td></tr>`).join("")}
+          ${lista.map(c => `<tr><td>${esc(c.cuenta_nombre)}<br><small>${esc(c.cuenta)}</small></td><td>${fechaLarga(c.fecha_corte)}</td><td>${esc(c.tipo)}</td><td>${estadoPill(c.estado)}${c.desde_corte ? ` ${pill("desde el corte", (ESTADO_CORTE[c.desde_corte.estado] || [])[1] || "")}` : ""}</td><td class="r ct-num">${fmt(c.saldo_statement)}</td><td class="r ct-num">${fmt(c.saldo_libros)}</td><td class="r ct-num ${num(c.diferencia) === 0 ? "ok-txt" : num(c.diferencia) == null ? "" : "bad-txt"}">${fmt(c.diferencia)}</td><td><button type="button" class="accion secundaria chica" data-conc="${esc(c.conciliacion_id)}">Abrir</button></td></tr>`).join("")}
         </tbody></table></div>` : `<p class="ct-nota">Todavía no hay ninguna.</p>`}
       </section>`;
     marcarVolver();
     const form = $("ct-conc-form");
-    form.cuenta.addEventListener("change", () => { const c = sal.find(x => x.cuenta === form.cuenta.value); S.concCuenta = form.cuenta.value; form.fecha.value = fechaDef(c); form.saldo.value = saldoDef(c); });
+    const corteAbrir = $("ct-corte-abrir"), cortePanel = $("ct-corte");
+    const corteCerrar = () => { cortePanel.hidden = true; cortePanel.innerHTML = ""; corteAbrir.setAttribute("aria-expanded", "false"); };
+    form.cuenta.addEventListener("change", () => { const c = sal.find(x => x.cuenta === form.cuenta.value); S.concCuenta = form.cuenta.value; form.fecha.value = fechaDef(c); form.saldo.value = saldoDef(c); corteCerrar(); });
+    // (C-D11) «¿Corta a mitad de mes?»: pide el cálculo (sin escribir nada), lo enseña, y «Usar …» lo usa
+    // (15-dic, segunda revisión de la integración) solo calcular no escribe, pero lo pide el toque de Edgar («¿Corta a mitad de mes?»
+    // y su «Calcular»): sale directo, como «Usar …» y como la caja de «Material en bodega». Antes hacía cola (P4) y, detrás de las
+    // lecturas de fondo, podía esperar hasta los 20 s del hueco con «Calculando…» en la pantalla
+    const corteLlamar = async (cuenta, fin, pide, usar) => {
+      const a = { p_cuenta: cuenta, p_fecha_corte: fin, p_saldo_statement: pideCorte(usar ? pide : Object.assign({ solo_calcular: true }, pide)) };
+      return DB._rpc("fn_conciliar", a);
+    };
+    const corteMontar = (r, cuenta, fin, pide) => {
+      cortePanel.innerHTML = corteFormHTML(r, fin, pide);
+      const cf = $("ct-corte-form");
+      const verMano = () => cortePanel.querySelectorAll("[data-corte-mano]").forEach(l => { l.hidden = !!cf.archivo.value; });
+      cf.archivo.addEventListener("change", verMano);
+      cf.addEventListener("submit", async ev => {
+        ev.preventDefault();
+        if (S.ocupado) return;
+        const res = $("ct-corte-res"), fin2 = cf.fin.value;
+        const p = {};
+        if (cf.archivo.value) p.archivo = cf.archivo.value;
+        else { p.corte = cf.corte.value; p.saldo_corte = cf.saldo_corte.value.trim(); }
+        if (cf.documento.value.trim()) p.documento = cf.documento.value.trim();
+        const falta = !fin2 ? "Falta el día al que va el saldo (el último del mes)." : !cf.archivo.value && !p.corte ? "Falta la fecha del corte." : !cf.archivo.value && !p.saldo_corte ? "Falta el saldo del corte, como lo dice el statement." : null;
+        if (falta) { res.innerHTML = `<p class="ct-aviso bad ct-error">${esc(falta)}</p>`; return; }
+        S.ocupado = true;
+        res.innerHTML = `<p class="ct-aviso">Calculando…</p>`;
+        try {
+          const r2 = await corteLlamar(cuenta, fin2, p, false);
+          S.ocupado = false;
+          corteMontar(r2 || {}, cuenta, fin2, p);
+        } catch (err) {
+          res.innerHTML = `<p class="ct-aviso bad ct-error">${esc(esFalloDeRed(err) ? "Sin señal: no se calculó." : err.message)}</p>`;
+        } finally { S.ocupado = false; }
+      });
+      const usar = $("ct-corte-usar");
+      if (usar) usar.addEventListener("click", async () => {
+        if (S.ocupado) return;
+        S.ocupado = true; usar.disabled = true;
+        // lo que se calculó es lo que se usa: el mismo statement (el elegido, o el que la base tomó sola) o lo escrito
+        const p = Object.assign({}, pide); if (!p.archivo && !p.corte && r.archivo && r.archivo.id) p.archivo = r.archivo.id;
+        try {
+          const r3 = await corteLlamar(cuenta, fin, p, true);
+          S.ocupado = false;
+          if (!r3 || !r3.conciliacion) throw new Error("La base no devolvió la conciliación.");
+          S.saldos = null;
+          S.hooks.avisar(`Listo: el saldo al ${fechaLarga(fin)} salió del corte, con su porqué escrito. Es provisional hasta el statement siguiente.`);
+          S.conc = r3.conciliacion;
+          return pintarConciliacion(S.conc);
+        } catch (err) {
+          usar.disabled = false;
+          const res = $("ct-corte-res"); if (res) res.insertAdjacentHTML("beforeend", `<p class="ct-aviso bad ct-error">${esc(esFalloDeRed(err) ? "Sin señal: no se usó." : err.message)}</p>`);
+        } finally { S.ocupado = false; }
+      });
+    };
+    corteAbrir.addEventListener("click", async () => {
+      if (!cortePanel.hidden) return corteCerrar();
+      if (S.ocupado) return;
+      const cuenta = form.cuenta.value, fin = corteFinDef(form.fecha.value);
+      cortePanel.hidden = false; corteAbrir.setAttribute("aria-expanded", "true");
+      cortePanel.innerHTML = `<p class="ct-aviso">Calculando…</p>`;
+      S.ocupado = true;
+      try {
+        const r = await corteLlamar(cuenta, fin, {}, false);
+        S.ocupado = false;
+        corteMontar(r || {}, cuenta, fin, {});
+      } catch (err) {
+        cortePanel.innerHTML = `<p class="ct-aviso bad ct-error">${esc(esFalloDeRed(err) ? "Sin señal: no se calculó." : err.message)}</p>`;
+      } finally { S.ocupado = false; }
+    });
     form.addEventListener("submit", async ev => {
       ev.preventDefault();
       if (S.ocupado) return;
@@ -7189,9 +7942,11 @@
         </div>
         <p class="ct-nota ct-num">${esc(c.identidad || "")}</p>
         ${c.estado === "abierta" && c.falta ? `<p class="ct-aviso warn">${esc(c.falta)}</p>` : ""}
+        ${c.desde_corte ? corteEstadoHTML(c) : c.saldo_motivo ? `<p class="ct-nota" data-corte-motivo><b>Por qué vale este saldo:</b> ${esc(c.saldo_motivo)}${c.saldo_documento ? ` Documento: ${esc(c.saldo_documento)}.` : ""}</p>` : ""}
         ${c.estado === "confirmada" ? `<p class="ct-nota">Confirmada el ${c.confirmada_el ? fechaLarga(String(c.confirmada_el).slice(0, 10)) : "—"}${c.reabierta_el ? ` · se reabrió el ${fechaLarga(String(c.reabierta_el).slice(0, 10))}: ${esc(c.reabierta_motivo || "")}` : ""}</p>` : ""}
         <div class="ct-acciones">
           ${c.lista_para_confirmar ? `<button type="button" class="accion" id="ct-conf">Confirmar la conciliación</button>` : ""}
+          ${c.estado === "abierta" && c.desde_corte ? `<button type="button" class="accion${c.desde_corte.estado === "cambio" ? "" : " secundaria"}" id="ct-corte-otra">Calcular otra vez desde el corte</button>` : ""}
           ${c.estado === "abierta" ? `<button type="button" class="accion secundaria" id="ct-recalc">Recalcular</button><button type="button" class="accion secundaria" id="ct-saldo">Cambiar el saldo del statement</button>` : ""}
           ${c.estado === "confirmada" && c.tipo === "normal" ? `<button type="button" class="accion secundaria" id="ct-reabrir">Reabrir (con su motivo)</button>` : ""}
         </div>
@@ -7226,6 +7981,7 @@
     };
     const conf = $("ct-conf"); if (conf) conf.addEventListener("click", () => accion("fn_conciliacion_confirmar", { p_conciliacion: id }, r => `Conciliación confirmada${r && Array.isArray(r.alarmas) && r.alarmas.length ? ` · ${r.alarmas.length} partida(s) con alarma` : ""}`));
     const rec = $("ct-recalc"); if (rec) rec.addEventListener("click", () => accion("fn_conciliar", { p_cuenta: c.cuenta, p_fecha_corte: c.fecha_corte, p_saldo_statement: null }, () => "Recalculada"));
+    const co = $("ct-corte-otra"); if (co) co.addEventListener("click", () => accion("fn_conciliar", { p_cuenta: c.cuenta, p_fecha_corte: c.fecha_corte, p_saldo_statement: pideCorte(pideDeConc(c)) }, r => `Calculado otra vez desde el corte: ${fmt(r && r.saldo_statement)} al ${fechaLarga(c.fecha_corte)}`));
     const sal = $("ct-saldo"); if (sal) sal.addEventListener("click", () => montarForma(card, formaHTML("El saldo final del statement, tal como lo dice", campoHTML("saldo", tarjeta ? "Saldo (lo que debes, en positivo)" : "Saldo final", "monto", "required"), "Guardar y recalcular"), v => accion("fn_conciliar", { p_cuenta: c.cuenta, p_fecha_corte: c.fecha_corte, p_saldo_statement: v.saldo }, () => "Saldo guardado y recalculada")));
     const re = $("ct-reabrir"); if (re) re.addEventListener("click", () => montarForma(card, formaHTML("Reabrir la conciliación (queda escrito por qué)", campoHTML("p_motivo", null, null, "required"), "Reabrir"), v => accion("fn_conciliacion_reabrir", { p_conciliacion: id, p_motivo: v.p_motivo }, () => "Reabierta")));
   }
@@ -7239,14 +7995,17 @@
     if (!navigator.onLine) return sinSenal(pintarMovimientos);
     let filas, reciboTarde = false;
     try {
+      // (P2) el control (no lleva conteo: no espera a nada), a la vez que la primera lectura
+      const ctlP = controlYa(["v_banco_movimientos"]);
       await saldos();
       await leerStripe();
       const vis = visibles(S.saldos);
       if (!S.movCuenta || !vis.some(c => c.cuenta === S.movCuenta)) S.movCuenta = vis.length ? vis[0].cuenta : null;
       const est = S.movEstado ? `&estado=eq.${encodeURIComponent(S.movEstado)}` : "";
       filas = S.movCuenta ? await DB._leer(`v_banco_movimientos?select=movimiento_id,fecha,monto,descripcion,memo,cheque,tipo_banco,estado,estado_motivo,casado_clase,casado_regla,casado_auto,asiento_numero,papel_tabla,papel_id,archivo,propuesta_motivo&cuenta=eq.${encodeURIComponent(S.movCuenta)}${est}&order=fecha.desc,movimiento_id.asc&limit=300`) : [];
-      reciboTarde = await controlarSinRecibo(["v_banco_movimientos"]);
-    } catch (err) { return pintarError(err, pintarMovimientos); }
+      reciboTarde = await controlarSinRecibo(["v_banco_movimientos"], undefined, ctlP);
+      // (15-dic, tercera revisión) si Edgar ya se fue a otra página, su error no se pinta encima de esa
+    } catch (err) { if (S.pagina !== "movimientos") return; return pintarError(err, pintarMovimientos); }
     if (S.pagina !== "movimientos") return;
     const estados = Object.keys(ESTADO_MOV);
     // la cabecera lleva los selectores; la tabla es densa en la computadora y en el teléfono se apila en dos líneas (data-col pone las etiquetas)
