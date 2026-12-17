@@ -10113,6 +10113,18 @@ function esFalloDeRed(err) {
     const r = canonTalla(s).slice(canonTalla(t).length);
     return !/EMT/.test(r) && /\bGRS\b|RIGID|\bRMC\b|\bIMC\b/.test(r) ? kc : null;
   };
+  /* (F27, 17/12) ¿Es una pull box? Devuelve su lado en pulgadas (el menor de los dos primeros, como lee la
+     regla «pullbox» las del catálogo: «24"x24"x24" PULL BOX NEMA-3R» → 24), 0 si es una pull box que no lo
+     dice en pulgadas («2' X 3' X 2' CONCRETE PULL BOX.»), o null si no es una pull box. Vale cualquier NEMA. */
+  const ladoPullBox = nombre => {
+    const s = normTxt(nombre);
+    if (!/\bPULL[- ]?BOX\b/.test(s)) return null;
+    /* (F27-R3) La medida va al principio o después de «PULL BOX», con comillas o sin ellas: «6X6X4 PULL BOX»,
+       «36X36X12 PULL BOX», «PULL BOX 36"x36"x12"». En pies («2' X 3'») no entra: el número va seguido de «'». */
+    const m = s.match(/(?:^|\s)(\d+(?:\.\d+)?)"? ?X ?(\d+(?:\.\d+)?)"?(?: ?X ?\d+(?:\.\d+)?"?)?(?=\s|$)/);
+    return m ? Math.min(Number(m[1]), Number(m[2])) : 0;
+  };
+  const LADO_PULL_FEEDER = 10;   // 8 × 1-1/4": la pull box más chica que pide un EMT «grande» (NEC 314.28)
   /* (P1, 17/12) EL CINTURÓN de la revisión del conteo (docs/DUENOS-CONTEO.md §6). Los renglones que
      Edgar acepta en la tarjeta «Revisión del conteo (Claude)» llevan su propio origen y NO alimentan
      las reglas: ni los consumibles automáticos ni las horas del proyecto los ven. Así una propuesta
@@ -10325,7 +10337,8 @@ function esFalloDeRed(err) {
     // ── lo que hay medido y contado ──────────────────────────────────────
     const ftTalla = {}, yaHay = {}, ftMat = { PVC: {}, GRS: {}, ENT: {} };
     const strutRig = {}, ftRig = {};   // (F26, ronda 4) los straps de strut del rígido (por clase) y los pies de GRS o IMC (por talla)
-    let cableFt = 0, cajas = 0;
+    let cableFt = 0, cajas = 0, pullFeeder = 0;   // pullFeeder: (F27-R2) las pull boxes grandes, apartadas de «cajas» solo si hay tubo de feeder
+    const pullHay = [];   // (F27) las pull boxes que ya trae el estimado, con su lado (0 = no lo dice en pulgadas)
     for (const it of base) {
       const nom = normTxt(it.item), q = n(it.cantidad);
       // (F26, 17/12) lo que ya hay se cuenta por clase de pieza (clasePieza): un acople de compresión de 3-1/2"
@@ -10343,8 +10356,24 @@ function esFalloDeRed(err) {
       if (mtF === "PVC" || mtF === "GRS" || mtF === "ENT") { const t = tallaDe(nom); if (t) ftMat[mtF][t] = (ftMat[mtF][t] || 0) + q; }
       if (mtF === "GRS" || (mtF === "OTRO" && /\bIMC\b/.test(nom))) { const t = tallaDe(nom); if (t) ftRig[t] = (ftRig[t] || 0) + q; }
       if (ES_LINEAL_CABLE(nom)) cableFt += normTxt(it.unidad) === "MLF" ? q * 1000 : q;
-      if (/\bBOX\b/.test(nom) && !/BLANK|COVER|HANGER/.test(nom)) cajas += q;
+      /* (F27, 17/12) Las pull boxes de feeder NO son «cajas» para los conectores del EMT chico. En el #47,
+         8 de los 12 conectores de 3/4" salían de 3 pull boxes NEMA-3R de 24" y una de 36": a esas entra
+         el tubo del feeder, que ya lleva sus 2 conectores por tirada (F14). Se apartan las PULL BOX
+         (NEMA-1, 3R, 4R…) de 10" de lado o más —la más chica que pone la regla «pullbox»: 8 × 1-1/4"— y las
+         que no dicen su lado en pulgadas (las de concreto, de bajo tierra). Una pull box de 6" u 8" sigue
+         contando: a esa sí le entra tubo de 1" para abajo. Todas se apuntan con su lado para el aviso
+         de la regla «pullbox». */
+      if (/\bBOX\b/.test(nom) && !/BLANK|COVER|HANGER/.test(nom)) {
+        const lp = ladoPullBox(nom);
+        if (lp !== null && q > 0) pullHay.push({ lado: lp, q });
+        if (lp === null || (lp > 0 && lp < LADO_PULL_FEEDER)) cajas += q; else pullFeeder += q;
+      }
     }
+    /* (F27-R2, 17/12) Las pull boxes grandes solo se apartan cuando el estimado trae tubo de feeder (EMT, GRS,
+       IMC o PVC de 1-1/4" o más): ese es el tubo que les entra. Sin tubo grande (una obra solo con EMT chico y
+       una pull box de 12") siguen contando como cajas, igual que antes de F27. */
+    const hayTuboFeeder = [ftTalla, ftRig, ftMat.PVC].some(o => Object.keys(o).some(t => esGrande(t) && o[t] > 0));
+    if (!hayTuboFeeder) cajas += pullFeeder;
     const ftTotal = Object.values(ftTalla).reduce((s, v) => s + v, 0);
     // (PL-F2) lo que ya hay, según de dónde viene: las recetas COMPLETAS traen su
     // propio tubo y sus fittings para ese tubo (también las que Planos abre en
@@ -10850,15 +10879,59 @@ function esFalloDeRed(err) {
         const enTirada = L => Math.max(0, Math.ceil(L * r.por / 100 - 1e-9) - 1);
         // dos tallas pueden llevar la misma caja (3" y 2-1/2" → la de 24"): se juntan en un renglón con un solo motivo
         const porCaja = {};
-        for (const t of Object.keys(ftTalla).filter(esGrande)) {
+        /* (F27-R1, 17/12) Las pull boxes que YA trae el estimado, repartidas: cada caja contada sirve a UNA
+           talla. Se va del tubo más grueso al más fino; cada talla sin tiradas de Planos toma, de las cajas
+           que le sirven (lado ≥ 8 veces la talla, NEC 314.28; se llame como se llame: NEMA-1, 3R, 4R) y que
+           quedan libres, las más chicas primero, hasta las que pediría la regla contando una tirada por
+           renglón. Antes bastaba UNA caja grande para callar el aviso de todas las tallas y de cualquier
+           largo. Solo sirve para el aviso: no cambia ningún renglón. */
+        const grandesT = Object.keys(ftTalla).filter(esGrande);
+        const libres = pullHay.filter(h => h.lado > 0).map(h => ({ lado: h.lado, q: h.q })).sort((a, b) => a.lado - b.lado);
+        /* (F27-R3, 17/12) Antes de repartir se quitan de las libres las que la regla YA gasta en las tallas CON
+           tiradas de Planos: lo que piden sus tiradas, contra las cajas contadas del lado que les pone la regla
+           (pullBoxPara). Con 250 ft de 2" en una tirada de Planos, 250 ft de 1-1/2" sin tiradas y 2 de 16"
+           contadas, la regla gasta las 2 en el 2": no pueden callar además el aviso del 1-1/2". */
+        for (const t of grandesT) {
+          let falta = tiradasEMT(t).runs.reduce((s, L) => s + enTirada(L), 0);
+          const pbT = falta > 0 ? pullBoxPara(t) : null;
+          if (!pbT) continue;
+          for (const h of libres) {
+            if (!(falta > 0)) break;
+            if (h.lado !== pbT.lado || !(h.q > 0)) continue;
+            const toma = Math.min(h.q, falta);
+            h.q -= toma; falta -= toma;
+          }
+        }
+        const tocan = {};
+        for (const t of grandesT.slice().sort((a, b) => pulgadas(b) - pulgadas(a))) {
+          const pideS = tiradasEMT(t).sinT.reduce((s, L) => s + enTirada(L), 0);
+          const g = tocan[t] = { pide: pideS, hay: 0, lados: {} };
+          for (const h of libres) {
+            if (!(g.hay < pideS)) break;
+            if (h.lado < 8 * pulgadas(t) || !(h.q > 0)) continue;
+            const toma = Math.min(h.q, pideS - g.hay);
+            h.q -= toma; g.hay += toma; g.lados[h.lado] = (g.lados[h.lado] || 0) + toma;
+          }
+        }
+        for (const t of grandesT) {
           const tg = tiradasEMT(t);
           /* SOLO con las tiradas de Planos. Un renglón sin tiradas (estimado viejo, o puesto a
              mano) puede juntar varios feeders: 600 ft de 2" pueden ser 6 de 100 ft (ninguna caja)
              o uno de 600 (cinco). Con cajas de $40 a $185 no se adivina: se avisa. */
           const sinT = tg.sinT.filter(L => enTirada(L) > 0);
+          /* (F27, 17/12; R1) El aviso mira las pull boxes que ya trae el estimado y que le tocan a esta talla
+             (el reparto de arriba). Si alcanzan para una tirada por renglón, no sale. Si hay alguna pero no
+             alcanzan, sale uno más suave (en el #47: 340 ft de 3-1/2" piden 3 y hay una de 36"). Si no hay
+             ninguna, el de siempre. Solo el aviso: no cambia ningún renglón. */
           if (sinT.length) {
-            const pbS = pullBoxPara(t), ftS = sinT.reduce((s, L) => s + L, 0);
-            avisos.push(`${r.nom}: ${Math.round(ftS)} ft de ${t} EMT sin tiradas de Planos — no sé cuántas tiradas son, así que su pull box no sale sola: si hace falta, ponla a mano${pbS ? ` (la de ${pbS.lado}")` : ""}`);
+            const pbS = pullBoxPara(t), ftS = sinT.reduce((s, L) => s + L, 0), g = tocan[t];
+            const r1 = v => Math.round(v * 100) / 100;
+            if (!(g.hay > 0)) {
+              avisos.push(`${r.nom}: ${Math.round(ftS)} ft de ${t} EMT sin tiradas de Planos — no sé cuántas tiradas son, así que su pull box no sale sola: si hace falta, ponla a mano${pbS ? ` (la de ${pbS.lado}")` : ""}`);
+            } else if (g.hay < g.pide - 1e-9) {
+              const hayTxt = Object.keys(g.lados).sort((a, b) => a - b).map(l => `${r1(g.lados[l])} de ${l}"`).join(" y ");
+              avisos.push(`${r.nom}: ${Math.round(ftS)} ft de ${t} EMT sin tiradas de Planos — ya hay ${hayTxt}; como una sola tirada por renglón pediría ${r1(g.pide)}: revisa si alcanza`);
+            }
           }
           const pide = tg.runs.reduce((s, L) => s + enTirada(L), 0);
           if (!(pide > 0)) continue;

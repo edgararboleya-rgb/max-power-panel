@@ -182,9 +182,9 @@ const UNI = { soporte: 'unistrut', pct_rack: 0 };
     q(m47, US35) + ' · cubiertos ' + m47.cubiertos.ustrapG);
   ok('#47: los tapcons van con los 70 straps que hay (140; antes 68) y el canal deep sale de los 150 ft contados', q(m47, TAP) === 140 && q(m47, '1-5/8" UNISTRUT') === 0,
     q(m47, TAP) + ' / ' + q(m47, '1-5/8" UNISTRUT'));
-  ok('#47: lo demás igual — 12 acoples GRS, 7 conectores LT de ángulo, 0 codos de EMT, y lo del 3/4" (6 acoples, 12 conectores, 1 JB y 1 tapa)',
+  ok('#47: lo demás igual — 12 acoples GRS, 7 conectores LT de ángulo, 0 codos de EMT, y lo del 3/4" (6 acoples, 4 conectores —F27: los de sus 2 bell boxes; las 4 pull boxes del feeder ya no cuentan, antes 12—, 1 JB y 1 tapa)',
     q(m47, '3 1/2" GRS COUPLING') === 12 && q(m47, '3 1/2" LT. ANGLE CONNECTOR') === 7 && q(m47, '3 1/2" EMT ELBOW') === 0 && q(m47, '3 1/2" LT. STRAIGHT CONNECT.') === 0
-      && q(m47, '3/4" EMT S.S. D/C COUPLING') === 6 && q(m47, '3/4" EMT S.S. D/C CONNECTOR') === 12 && q(m47, 'JB 1900 BOX') === 1 && q(m47, '4"X4" BLANK COVER') === 1,
+      && q(m47, '3/4" EMT S.S. D/C COUPLING') === 6 && q(m47, '3/4" EMT S.S. D/C CONNECTOR') === 4 && q(m47, 'JB 1900 BOX') === 1 && q(m47, '4"X4" BLANK COVER') === 1,
     m47.autos.map(a => a.item + ' ' + a.q).join(' | '));
   const dinero = r => Math.round(r.autos.reduce((s, a) => s + a.q * a.precio, 0) * 100) / 100;
   const horas = r => Math.round(r.autos.reduce((s, a) => s + a.q * a.horas, 0) * 1000) / 1000;
