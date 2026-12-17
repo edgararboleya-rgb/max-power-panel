@@ -207,6 +207,27 @@
 --   Lo que Edgar deshizo de un depósito así no se le recomienda otra vez.
 --   En producción, el arreglo docs/conta/arreglos/2026-12-14-bandeja-cobros.sql
 --   (después del de C-F30 y del del pago en línea de c6).
+-- 18-dic-2026 (C-F32, marca 2026121801): LO QUE COBRA LA PROPIA TARJETA NO
+--   ESPERA UN RECIBO. Los intereses, la anualidad o su renovación, el
+--   recargo por pagar tarde, la comisión por comprar fuera… los cobra el
+--   emisor de la tarjeta (o el banco): no tienen ni tendrán recibo, ni obra.
+--   El banco (c6) reconoce los que nombra su descriptor; los demás (en
+--   producción, «RENEWAL MEMBERSHIP FEE») se quedaban «sin ticket», como la
+--   compra de un comercio, cada uno con su grupo. Ahora la Bandeja los
+--   reconoce por la descripción ENTERA (fn_bandeja_emisor: todas sus
+--   palabras son de las que usa un emisor —«INTEREST CHARGE ON PURCHASES»,
+--   «LATE PAYMENT FEE»—; con una sola palabra de otro, el nombre de un
+--   comercio, no: «ZZ GYM ANNUAL MEMBERSHIP FEE» es de ese comercio), los
+--   junta en dos contrapartes («C:EMISOR INTERESES» y «C:EMISOR CARGOS») y
+--   propone su gasto sin obra: los intereses a la cuenta de los intereses
+--   de la tarjeta (la del descriptor de c6: 7100) y lo demás a la de los
+--   cargos del banco y de la tarjeta (6130). Solo en un CARGO (nunca en un
+--   depósito), solo si c6 no dice otra cosa de él, y después de lo que
+--   Edgar haya dicho de ellos (lo recordado manda). NADA ENTRA SOLO por
+--   esto: es una recomendación con su «Así es» (o la decisión del grupo).
+--   La recomendación lleva `emisor` («interes» o «cargo»): la pantalla
+--   puede no pedir el recibo. En producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-cargos-emisor.sql.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -594,7 +615,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026121404::bigint $$;
+as $$ select 2026121801::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -1291,6 +1312,66 @@ revoke execute on function public.fn_bandeja_comercio(text) from public, anon, s
 grant  execute on function public.fn_bandeja_comercio(text) to authenticated;
 comment on function public.fn_bandeja_comercio(text) is 'c17: el nombre del comercio de una descripción normalizada del banco (sin la forma de pago, la fecha, el número de tienda, la ciudad ni el estado; una cadena conocida, su marca; una plataforma de uso mixto, con qué es; tres palabras como mucho); nulo si no hay comercio.';
 
+-- (18-dic, C-F32) LO QUE COBRA EL PROPIO EMISOR de la tarjeta (o el banco):
+-- intereses, la anualidad o su renovación, el recargo por pagar tarde, la
+-- comisión por comprar fuera, por un adelanto de efectivo… No tiene recibo
+-- ni obra. Devuelve «interes», «cargo» o nulo. ES DEL EMISOR SOLO SI TODA LA
+-- DESCRIPCIÓN LO ES: cada palabra tiene que ser de las que usa un emisor
+-- para esto (la lista de abajo) o un número (una fecha, un tanto por
+-- ciento). Con una sola palabra de otro —el nombre de un comercio— es nulo:
+-- «ZZ GYM ANNUAL MEMBERSHIP FEE» lo cobra ese comercio, y «INTEREST» en el
+-- nombre de una tienda no es un interés. Los intereses piden «INTEREST» con
+-- «CHARGE» (o «FINANCE CHARGE»); un cargo, «FEE» (o «LATE CHARGE») y la
+-- palabra que dice cuál (ANNUAL, RENEWAL, MEMBERSHIP, LATE, FOREIGN…): un
+-- «FEE» solo no dice nada. Sin expresiones regulares (se llama por cada
+-- cargo pendiente en cada lectura), y lo primero que mira descarta casi
+-- todo: sin «FEE», «INTEREST» ni «CHARGE» no hay nada que mirar.
+create or replace function public.fn_bandeja_emisor(p_desc_norm text) returns text
+language plpgsql immutable
+set search_path = public, pg_temp
+as $$
+declare
+  c_voc constant text[] := array[
+    'INTEREST', 'CHARGE', 'CHARGES', 'CHARGED', 'FINANCE', 'FEE', 'FEES',
+    'ON', 'FOR', 'OF', 'TO', 'THE', 'AND',
+    'PURCHASE', 'PURCHASES', 'PURCH', 'PAY', 'OVER', 'TIME', 'STANDARD', 'MINIMUM', 'PLAN', 'PROMOTIONAL', 'DEFERRED', 'BILLED',
+    'CASH', 'ADVANCE', 'ADVANCES', 'BALANCE', 'BALANCES', 'TRANSFER', 'TRANSFERS',
+    'ANNUAL', 'YEARLY', 'RENEWAL', 'MEMBERSHIP', 'CARD', 'CARDMEMBER', 'ACCOUNT',
+    'LATE', 'PAYMENT', 'PAST', 'DUE', 'PENALTY', 'RETURNED', 'OVERLIMIT', 'LIMIT',
+    'FOREIGN', 'TRANSACTION', 'TRANSACTIONS', 'INTERNATIONAL', 'INTL', 'CURRENCY', 'CONVERSION'];
+  c_cual constant text[] := array['ANNUAL', 'YEARLY', 'RENEWAL', 'MEMBERSHIP', 'LATE', 'PAST', 'PENALTY', 'RETURNED', 'OVERLIMIT', 'LIMIT',
+                                  'FOREIGN', 'INTERNATIONAL', 'INTL', 'CURRENCY', 'ADVANCE', 'ADVANCES', 'TRANSFER', 'TRANSFERS'];
+  v     text := upper(btrim(coalesce(p_desc_norm, '')));
+  w     text[];
+  x     text;
+  v_q   boolean := false;
+  v_int boolean;
+  v_fee boolean;
+begin
+  if v = '' or length(v) > 90
+     or not (position('FEE' in v) > 0 or position('INTEREST' in v) > 0 or position('CHARGE' in v) > 0) then
+    return null;
+  end if;
+  w := array_remove(string_to_array(translate(v, '#&*.,;:/\-_()[]''"+=!?@$%', '                          '), ' '), '');
+  if w is null or cardinality(w) = 0 or cardinality(w) > 12 then
+    return null;
+  end if;
+  foreach x in array w loop
+    continue when translate(x, '0123456789', '') = '';
+    if not (x = any (c_voc)) then
+      return null;
+    end if;
+    v_q := v_q or x = any (c_cual);
+  end loop;
+  v_int := ('INTEREST' = any (w) or 'FINANCE' = any (w)) and w && array['CHARGE', 'CHARGES', 'CHARGED'];
+  v_fee := w && array['FEE', 'FEES'] or ('LATE' = any (w) and w && array['CHARGE', 'CHARGES']);
+  return case when v_int and not (w && array['FEE', 'FEES']) then 'interes'
+              when v_fee and v_q and not ('INTEREST' = any (w)) and not ('FINANCE' = any (w)) then 'cargo' end;
+end $$;
+revoke execute on function public.fn_bandeja_emisor(text) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_emisor(text) to authenticated;
+comment on function public.fn_bandeja_emisor(text) is 'c17: si un cargo lo cobra el propio emisor de la tarjeta o el banco, por su descripción normalizada ENTERA (todas sus palabras son de las de un emisor; con el nombre de un comercio, no): «interes» (intereses), «cargo» (la anualidad o su renovación, un recargo, una comisión) o nulo. No lleva recibo ni obra.';
+
 -- LA CONTRAPARTE de un movimiento: {clase, clave, nombre}.
 --   cheque         un cheque (no dice a quién): sin clave.
 --   cajero         un retiro o un depósito de efectivo en el cajero: sin clave.
@@ -1321,6 +1402,11 @@ comment on function public.fn_bandeja_comercio(text) is 'c17: el nombre del come
 --                  OCALA SERVICIOS»). Con una sola clave, recordar la
 --                  factura de la luz mandaba los permisos a «Luz, agua y
 --                  servicios» (y, con «que entre solo», sin un toque).
+--                  (18-dic, C-F32) Y LO QUE COBRA EL PROPIO EMISOR de la
+--                  tarjeta o el banco (fn_bandeja_emisor) son dos
+--                  contrapartes, la escriba como la escriba: «C:EMISOR
+--                  INTERESES» y «C:EMISOR CARGOS» (con `emisor`). Solo un
+--                  cargo: un abono con esas palabras es otra cosa.
 --   otro           un cargo que no dice de quién.
 -- Solo un «comercio» puede entrar solo (y solo si Edgar lo dijo).
 create or replace function public.fn_bandeja_contraparte(p_desc_norm text, p_memo text, p_monto numeric, p_tipo text, p_cheque text)
@@ -1344,6 +1430,16 @@ begin
   if coalesce(p_tipo, '') = 'CHECK' or nullif(btrim(coalesce(p_cheque, '')), '') is not null
      or split_part(v, ' ', 1) in ('CHECK', 'CHEQUE', 'CHK') then
     return jsonb_build_object('clase', 'cheque', 'nombre', 'Cheque' || coalesce(' ' || nullif(btrim(p_cheque), ''), ''));
+  end if;
+  -- (18-dic, C-F32) lo que cobra el propio emisor de la tarjeta (o el banco): antes que nada más, porque sus palabras («CASH
+  -- ADVANCE FEE», «BALANCE TRANSFER FEE», «LATE PAYMENT FEE») son también las de un cajero, un traspaso o un pago
+  if p_monto < 0 then
+    x := fn_bandeja_emisor(v);
+    if x is not null then
+      return jsonb_build_object('clase', 'comercio', 'emisor', x,
+                                'clave', 'C:EMISOR ' || case x when 'interes' then 'INTERESES' else 'CARGOS' end,
+                                'nombre', case x when 'interes' then 'Intereses de la tarjeta' else 'Cargos de la tarjeta o del banco' end);
+    end if;
   end if;
   if coalesce(p_tipo, '') = 'ATM' or position(' ATM ' in e) > 0 or position('CASH WITHDRAWAL' in v) > 0 or position('CASH DEPOSIT' in v) > 0 then
     return jsonb_build_object('clase', 'cajero', 'nombre', case when p_monto > 0 then 'Depósito de efectivo' else 'Retiro de cajero' end);
@@ -1442,7 +1538,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_contraparte(text, text, numeric, text, text) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_contraparte(text, text, numeric, text, text) to authenticated;
-comment on function public.fn_bandeja_contraparte(text, text, numeric, text, text) is 'c17: la contraparte de un movimiento del banco: {clase (cheque, cajero, zelle_a, zelle_de, nomina, transferencia, procesador, deposito, comercio, otro), clave (el grupo; nula si no dice quién: el canal de un pago no es de nadie; la de un ayuntamiento o un condado lleva qué cobra: PERMISOS o SERVICIOS), nombre}.';
+comment on function public.fn_bandeja_contraparte(text, text, numeric, text, text) is 'c17: la contraparte de un movimiento del banco: {clase (cheque, cajero, zelle_a, zelle_de, nomina, transferencia, procesador, deposito, comercio, otro), clave (el grupo; nula si no dice quién: el canal de un pago no es de nadie; la de un ayuntamiento o un condado lleva qué cobra: PERMISOS o SERVICIOS; lo que cobra el propio emisor de la tarjeta, EMISOR INTERESES o EMISOR CARGOS, con `emisor`), nombre}.';
 
 
 -- ---------------------------------------------------------------------
@@ -5778,6 +5874,7 @@ declare
   v_pagi  int;
   v_pagk  int := 0;
   v_suyo  boolean := false;
+  v_emi   text;
   c_tr    constant text[] := array['transferencia_otro_lado', 'cobro_que_lo_nombra', 'otro_lado_clasificado'];
   -- (14-dic, integración) los motivos de c6 de un depósito que puede ser el cobro de un cliente
   c_dep   constant text[] := array['deposito_sin_cobro', 'deposito_parcial', 'deposito_sin_factura', 'deposito_cobro', 'deposito_cobros',
@@ -6142,6 +6239,19 @@ begin
                                  then ' No entró solo porque ya esperaba aquí cuando me dijiste que lo siguiente entrara solo.'
                                else '' end;
       end if;
+    elsif c->>'emisor' in ('interes', 'cargo') and c->>'clase' = 'comercio'
+          and v_mot in ('sin_ticket', 'clasificar', 'dudosa', 'sin_propuesta') then
+      -- (18-dic, C-F32) LO QUE COBRA EL PROPIO EMISOR de la tarjeta (o el banco) y c6 no reconoció por su descriptor (la renovación
+      -- de la anualidad, un recargo): no tiene ni tendrá recibo, ni obra. Se propone su gasto, a la cuenta que el banco ya usa para
+      -- eso (la de su descriptor: los intereses de la tarjeta, o los cargos del banco y de la tarjeta). Después de lo recordado (lo
+      -- que Edgar haya dicho de ellos manda) y antes de la IA de antes. Es una recomendación: con su «Así es»
+      v_cta := coalesce((select d.cuenta from banco_descriptores d
+                          where d.clave = case c->>'emisor' when 'interes' then 'interes_tarjeta' else 'cargo_banco' end),
+                        case c->>'emisor' when 'interes' then '7100' else '6130' end);
+      v_acc := 'gasto'; v_dat := jsonb_build_object('cuenta', v_cta); v_fte := 'app'; v_emi := c->>'emisor';
+      v_por := case v_emi when 'interes' then 'Son intereses que cobra la propia tarjeta: no tienen recibo ni van a una obra.'
+                          else 'Lo cobra la propia tarjeta (o el banco): la anualidad, un recargo o una comisión suya. No tiene recibo ni va a '
+                               'una obra.' end;
     else
       select p.id, p.propuesta, p.fuente into q
         from contador_propuestas p
@@ -6342,6 +6452,8 @@ begin
     'grande', v_gran,
     'proveedor', case when v_pnom is not null then jsonb_build_object('nombre', v_pnom, 'debe', v_pdebe) end,
     'propuesta_ia', v_ia,
+    -- (18-dic, C-F32) lo cobra el propio emisor de la tarjeta («interes» o «cargo»): no hay recibo que pedir
+    'emisor', v_emi,
     'pide_motivo', case when v_acc in ('aporte', 'otro_ingreso') or (v_acc = 'personal' and m.monto > 0)
                              or (v_acc = 'banco' and v->'datos'->'pide' ?| array['p_motivo', 'p_notas', 'p_partidas.motivo']) then true end,
     'pide', case when v_acc = 'banco' then (select nullif(jsonb_agg(e), '[]'::jsonb) from jsonb_array_elements_text(coalesce(v->'datos'->'pide', '[]'::jsonb)) e

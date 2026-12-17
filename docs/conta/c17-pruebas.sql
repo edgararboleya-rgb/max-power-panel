@@ -143,6 +143,17 @@
 --   recomendación pide su nota, y con ella el cobro es de la factura de
 --   QuickBooks y el anotado sigue libre. Con la c17 de antes fallan la 1, la
 --   114 y la 115.
+-- 18-dic-2026 (C-F32, 116 pruebas: la 116; pide la c17-bandeja.sql de ese
+--   día, marca 2026121801 —en producción, el arreglo
+--   docs/conta/arreglos/2026-12-18-cargos-emisor.sql—, y la 1 espera esa
+--   marca). LO QUE COBRA LA PROPIA TARJETA NO ESPERA UN RECIBO: el emisor
+--   se reconoce por la descripción entera (con el nombre de un comercio,
+--   no); la renovación de la anualidad se propone como gasto a los cargos
+--   de la tarjeta y los intereses que el banco no reconoció a los
+--   intereses, sin obra y sin registrar nada; lo que el banco ya reconoce
+--   sigue por su opción; un depósito con esas palabras, no; con «Así es»,
+--   un asiento a esa cuenta sin obra; y dos escritos distinto van en un
+--   solo grupo. Con la c17 de antes fallan la 1 y la 116.
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -491,6 +502,11 @@
 -- 113 UNA TARJETA CON SOLO UN AVISO (la cuota de un prestamista; un peaje
 --    con la propuesta de la IA de antes repartida en dos cuentas) tampoco
 --    trae la obra de ese día si no puede llevarla, y dice por qué.
+-- (18-dic, C-F32)
+-- 116 LO QUE COBRA LA PROPIA TARJETA (intereses, anualidad, recargos) no
+--    espera un recibo: se reconoce por la descripción entera, se propone su
+--    gasto sin obra y nada se registra solo; con un comercio o en un
+--    depósito, no;
 -- (15-dic-2026, solo pruebas; nada de la app cambia) LA 54 YA NO CHOCA CON
 -- LOS RECIBOS DE VERDAD. En la copia con los datos de verdad salía «NO:
 -- B17-54C casado, B17-54F pendiente…» con la rutina completa en una vuelta
@@ -998,7 +1014,7 @@ do $$
 declare
   v_obt text;
   v_esp text := 'nada falta | 4 tablas con RLS | 1 vista | funciones sin comentario c17: ninguna | ninguna SECURITY DEFINER | '
-                'configuración: 1 fila | marca 2026121404';
+                'configuración: 1 fila | marca 2026121801';
 begin
   begin
     perform pg_temp.b17_ser('editor');
@@ -8267,7 +8283,114 @@ begin
   insert into _pruebas values (115, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 115).
+-- 116. LO QUE COBRA LA PROPIA TARJETA NO ESPERA UN RECIBO (C-F32, 18-dic).
+do $$
+declare
+  v_obt text; v_esp text; a text; b text; c text; d text; e text; f text; g text;
+  v_tj text; mR uuid; mI uuid; mC uuid; mM uuid; mD uuid; mG1 uuid; mG2 uuid; r jsonb; rh jsonb; l jsonb; gr jsonb; v_as uuid;
+  v_nom text := 'LO QUE COBRA LA PROPIA TARJETA NO ESPERA UN RECIBO (C-F32, 18-dic). Los intereses, la anualidad o su renovación, un recargo o una comisión del emisor de la tarjeta no tienen recibo ni obra: la Bandeja los reconoce por la descripción ENTERA (con el nombre de un comercio, no) y propone su gasto sin obra, a la cuenta de los intereses de la tarjeta o a la de los cargos del banco y de la tarjeta. Solo en un cargo, nunca en un depósito; lo que el banco (c6) ya reconoce sigue por su opción; nada se registra hasta el «Así es»; y varios, escritos de formas distintas, van en un solo grupo.';
+begin
+  v_esp := 'el emisor por su descripción entera: intereses y cargos sí, con un comercio no | la contraparte: un cargo sí, un depósito no | '
+           'la renovación de la anualidad en la tarjeta: gasto a los cargos de la tarjeta, sin obra, y nada registrado | '
+           'intereses que el banco no reconoció: a los intereses, sin obra | los que el banco ya reconoce: por su opción, como antes | '
+           'el mismo texto con el nombre de un comercio, y un depósito: no | «Así es»: un asiento a esa cuenta, sin obra | '
+           'dos escritos distinto: un solo grupo, con esa recomendación';
+  if pg_temp.b17_omitir(116, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    v_tj := pg_temp.b17_tarjeta();
+    -- la función, sola: todas las palabras son del emisor, o nada
+    select case when count(*) filter (where fn_bandeja_emisor(fn_banco_norm(t.d)) is distinct from t.e) = 0 then 'intereses y cargos sí, con un comercio no'
+                else 'NO: ' || string_agg(t.d || ' → ' || coalesce(fn_bandeja_emisor(fn_banco_norm(t.d)), 'nulo'), ' · ')
+                                 filter (where fn_bandeja_emisor(fn_banco_norm(t.d)) is distinct from t.e) end into a
+      from (values ('INTEREST CHARGE ON PURCHASES', 'interes'), ('PURCHASE INTEREST CHARGE', 'interes'),
+                   ('Interest Charge on Pay Over Time Purchases', 'interes'), ('INTEREST CHARGE:CASH ADVANCES', 'interes'),
+                   ('FINANCE CHARGE', 'interes'), ('INTEREST CHARGED ON BALANCE TRANSFERS 12/01', 'interes'),
+                   ('ANNUAL FEE', 'cargo'), ('ANNUAL MEMBERSHIP FEE', 'cargo'), ('RENEWAL MEMBERSHIP FEE', 'cargo'), ('LATE FEE', 'cargo'),
+                   ('LATE PAYMENT FEE', 'cargo'), ('FOREIGN TRANSACTION FEE', 'cargo'), ('FOREIGN TRANSACTION FEE 3%', 'cargo'),
+                   ('CASH ADVANCE FEE', 'cargo'), ('BALANCE TRANSFER FEE', 'cargo'), ('RETURNED PAYMENT FEE', 'cargo'),
+                   ('OVERLIMIT FEE', 'cargo'), ('LATE CHARGE', 'cargo'), ('INTL TRANSACTION FEE', 'cargo'),
+                   -- con el nombre de un comercio, o sin decir qué: nada
+                   ('ZZ GYM ANNUAL MEMBERSHIP FEE', null), ('ZZ CLUB RENEWAL MEMBERSHIP FEE', null), ('SQ *ZZ INTEREST CAFE', null),
+                   ('ZZ BDIECISIETE SUPPLY LATE FEE', null), ('FEE', null), ('MEMBERSHIP RENEWAL', null), ('INTEREST', null),
+                   ('PAYMENT FEE', null), ('ZZ STORE #123 OCALA FL', null), ('ZELLE PAYMENT TO ZZ JUAN', null),
+                   ('ZZ FINANCE CHARGE CO', null), ('LATE PAYMENT', null), ('ANNUAL FEE REFUND ZZ', null)) as t(d, e);
+    b := case when fn_bandeja_contraparte(fn_banco_norm('RENEWAL MEMBERSHIP FEE'), null, -95.17, 'DEBIT', null)
+                     = '{"clase": "comercio", "clave": "C:EMISOR CARGOS", "nombre": "Cargos de la tarjeta o del banco", "emisor": "cargo"}'::jsonb
+                   and fn_bandeja_contraparte(fn_banco_norm('LATE PAYMENT FEE'), null, -29.00, 'DEBIT', null)->>'clave' = 'C:EMISOR CARGOS'
+                   and fn_bandeja_contraparte(fn_banco_norm('CASH ADVANCE FEE'), null, -10.00, 'DEBIT', null)->>'clave' = 'C:EMISOR CARGOS'
+                   and fn_bandeja_contraparte(fn_banco_norm('Interest Charge on Purchases'), null, -41.03, 'DEBIT', null)
+                     = '{"clase": "comercio", "clave": "C:EMISOR INTERESES", "nombre": "Intereses de la tarjeta", "emisor": "interes"}'::jsonb
+                   and not (fn_bandeja_contraparte(fn_banco_norm('RENEWAL MEMBERSHIP FEE'), null, 95.17, 'CREDIT', null) ? 'emisor')
+                   and not (fn_bandeja_contraparte(fn_banco_norm('INTEREST CHARGE ON PURCHASES'), null, 41.03, 'CREDIT', null) ? 'emisor')
+                   and fn_bandeja_contraparte(fn_banco_norm('ZZ GYM ANNUAL MEMBERSHIP FEE'), null, -95.17, 'DEBIT', null)->>'clave' = 'C:ZZ GYM ANNUAL'
+              then 'un cargo sí, un depósito no'
+              else 'NO: ' || fn_bandeja_contraparte(fn_banco_norm('RENEWAL MEMBERSHIP FEE'), null, -95.17, 'DEBIT', null)::text || ' / '
+                          || fn_bandeja_contraparte(fn_banco_norm('RENEWAL MEMBERSHIP FEE'), null, 95.17, 'CREDIT', null)::text || ' / '
+                          || fn_bandeja_contraparte(fn_banco_norm('ZZ GYM ANNUAL MEMBERSHIP FEE'), null, -95.17, 'DEBIT', null)::text end;
+    -- LA RENOVACIÓN DE LA ANUALIDAD, en la tarjeta: c6 la deja «sin ticket»
+    mR := pg_temp.b17_mov('B17-116R', -95.17, 'RENEWAL MEMBERSHIP FEE', null, v_tj);
+    r := pg_temp.b17_rec(mR);
+    c := case when (select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = mR) = 'sin_ticket'
+                   and r->>'accion' = 'gasto' and r->'datos'->>'cuenta' = '6130' and not (r->'datos' ? 'proyecto_id')
+                   and r->>'fuente' = 'app' and r->>'emisor' = 'cargo' and not coalesce((r->>'pide_obra')::boolean, false)
+                   and r->>'porque' = 'Lo cobra la propia tarjeta (o el banco): la anualidad, un recargo o una comisión suya. No tiene recibo ni va a una obra.'
+                   and (select mb.estado from movimientos_banco mb where mb.id = mR) = 'pendiente'
+                   and not exists (select 1 from bandeja_hechos h where h.movimiento_id = mR)
+              then 'gasto a los cargos de la tarjeta, sin obra, y nada registrado'
+              else 'NO: ' || left(coalesce(r::text, 'nulo'), 600) || ' c6: ' || coalesce((select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = mR), 'nulo') end;
+    -- INTERESES QUE c6 NO RECONOCIÓ (su regla de los intereses de la tarjeta es de una cuenta de tarjeta: aquí, en la del banco)
+    mI := pg_temp.b17_mov('B17-116I', -41.03, 'INTEREST CHARGE ON PURCHASES');
+    r := pg_temp.b17_rec(mI);
+    d := case when (select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = mI) = 'sin_ticket'
+                   and r->>'accion' = 'gasto' and r->'datos'->>'cuenta' = '7100' and not (r->'datos' ? 'proyecto_id')
+                   and r->>'fuente' = 'app' and r->>'emisor' = 'interes'
+                   and r->>'porque' = 'Son intereses que cobra la propia tarjeta: no tienen recibo ni van a una obra.'
+              then 'a los intereses, sin obra'
+              else 'NO: ' || left(coalesce(r::text, 'nulo'), 600) || ' c6: ' || coalesce((select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = mI), 'nulo') end;
+    -- LOS QUE c6 YA RECONOCE por su descriptor (los intereses, en la tarjeta): su opción, como antes
+    mC := pg_temp.b17_mov('B17-116C', -41.19, 'INTEREST CHARGE ON PURCHASES', null, v_tj);
+    r := pg_temp.b17_rec(mC);
+    e := case when (select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = mC) = 'interes_tarjeta'
+                   and r->>'accion' = 'banco' and r->>'fuente' = 'banco' and not (r ? 'emisor')
+              then 'por su opción, como antes' else 'NO: ' || left(coalesce(r::text, 'nulo'), 600) end;
+    -- CON EL NOMBRE DE UN COMERCIO (su cuota la cobra él), Y UN DEPÓSITO con las mismas palabras: no
+    mM := pg_temp.b17_mov('B17-116M', -95.23, 'ZZ BDIECISIETE CLUB RENEWAL MEMBERSHIP FEE', null, v_tj);
+    mD := pg_temp.b17_mov('B17-116D', 95.29, 'RENEWAL MEMBERSHIP FEE', null, v_tj);
+    f := case when not (coalesce(pg_temp.b17_rec(mM), '{}'::jsonb) ? 'emisor')
+                   and coalesce(pg_temp.b17_rec(mM)->'datos'->>'cuenta', '') not in ('6130', '7100')
+                   and not (coalesce(pg_temp.b17_rec(mD), '{}'::jsonb) ? 'emisor')
+                   and coalesce(pg_temp.b17_rec(mD)->'datos'->>'cuenta', '') not in ('6130', '7100')
+              then 'no' else 'NO: ' || left(coalesce(pg_temp.b17_rec(mM)::text, 'nulo') || ' / ' || coalesce(pg_temp.b17_rec(mD)::text, 'nulo'), 700) end;
+    -- «ASÍ ES»: un asiento a esa cuenta, sin obra
+    r := pg_temp.b17_rec(mR);
+    rh := case when r->>'accion' = 'gasto' then pg_temp.b17_hacer(mR, 'gasto', r->'datos', '{"recordar": false}') end;
+    select mb.asiento_id into v_as from movimientos_banco mb where mb.id = mR;
+    g := case when coalesce((rh->>'hecho')::boolean, false) and v_as is not null
+                   and pg_temp.b17_asiento(v_as) in ('6130 95.17, ' || v_tj || ' -95.17', v_tj || ' -95.17, 6130 95.17')
+              then 'un asiento a esa cuenta, sin obra' else 'NO: ' || left(coalesce(rh::text, 'nulo'), 500) || ' ' || coalesce(pg_temp.b17_asiento(v_as), '') end;
+    -- DOS ESCRITOS DISTINTO (y que c6 no reconoce): un solo grupo, con esa recomendación
+    mG1 := pg_temp.b17_mov('B17-116G1', -55.17, 'ANNUAL RENEWAL FEE', null, v_tj);
+    mG2 := pg_temp.b17_mov('B17-116G2', -12.17, 'MEMBERSHIP RENEWAL FEE 12/01', null, v_tj);
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-116G') || '{"ms": 4000}');
+    select x into gr from jsonb_array_elements(l->'grupos') x where x->>'clave' = 'C:EMISOR CARGOS';
+    v_obt := format('el emisor por su descripción entera: %s | la contraparte: %s | la renovación de la anualidad en la tarjeta: %s | '
+                    'intereses que el banco no reconoció: %s | los que el banco ya reconoce: %s | '
+                    'el mismo texto con el nombre de un comercio, y un depósito: %s | «Así es»: %s | dos escritos distinto: %s',
+                    a, b, c, d, e, f, g,
+                    case when (gr->>'n')::int = 2 and gr->'rec'->>'accion' = 'gasto' and gr->'rec'->'datos'->>'cuenta' = '6130'
+                              and gr->>'nombre' = 'Cargos de la tarjeta o del banco' and jsonb_array_length(l->'grupos') = 1
+                         then 'un solo grupo, con esa recomendación' else 'NO: ' || left(coalesce((l->'grupos')::text, 'nulo'), 700) end);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (116, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 116).
 do $$
 declare
   v_obt text;
