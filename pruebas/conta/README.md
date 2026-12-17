@@ -165,6 +165,39 @@ rehace, y el pegado termina con sus 9 filas.
   Probado en el banco: ver «Integración del 14-dic» y «Integración final
   del 15-dic», abajo.
 
+  **Las suites en partes (17-dic).** El SQL Editor no dejó pegar la c6
+  entera («Query is too large to be run via the SQL Editor»). No se sabe su
+  tope; lo más grande que ha entrado son 534 KB, así que se le dan partes de
+  480.000 bytes como mucho, hechas con `tools/partir-pruebas.py` (`python3
+  tools/partir-pruebas.py docs/conta/c6-pruebas.sql --nombre
+  P1-pruebas-banco --destino <carpeta>`; la suite no se toca y las partes no
+  se editan a mano). Cada parte lleva la preparación de la suite tal cual,
+  los ayudantes que la suite define más arriba, un tramo seguido de pruebas
+  con sus números de siempre, la de «no deja rastro» y el final, con el
+  `truncate` de `pruebas.cN_resultado` cambiado por un `delete` de las filas
+  de SUS pruebas; sin las líneas de solo comentario (solo donde Postgres las
+  lee como comentario: nunca dentro de una cadena ni de un texto con
+  dólares). Cada parte va sola y en cualquier orden; la tabla junta las
+  filas de todas, volver a pegar una cambia solo las suyas, y la fila de «no
+  deja rastro» que queda es la de la última pegada (cada parte enseña la
+  suya). Hoy: la c6 en 2 (449.936 y 446.599 bytes: de la 1 a la 142 y de la
+  143 a la 207), la c17 en 2 (333.129 y 334.257: 1 a 75 y 76 a 115) y la c10
+  en 1 (469.446: la suite sin sus comentarios). Probado en el banco el
+  17-dic sobre la copia como producción y sobre la de los datos de verdad,
+  las dos con el lote del 14-dic, como `editor_sql` y cada parte en UN
+  mensaje y en su sesión: las mismas filas (`n`, `prueba`, `esperado`,
+  `obtenido`, `ok`) con la suite entera que con sus partes —en orden, al
+  revés, la primera pegada otra vez, y encima de la tabla que dejó la
+  entera—, una fila por prueba, «no deja rastro» en `true` en cada parte, y
+  la base igual antes y después (el contenido de cada tabla y el
+  catálogo). Solo cambia `corrida` (la hora de cada parte) y, en la c17 y
+  la c10, `segundos`. En el banco, la c6 entera 34 s y sus partes 26 s y
+  9 s; la c17, 22 s y 15 s y 9 s; la c10, 32 s y 32 s (con los datos de
+  verdad: 41/30/11, 36/28/14 y 38/36). La 53 de la c6 mide una proporción
+  de tiempos: en una base donde ya corrieron la parte 2 y la parte 1 y
+  pasó el autovacuum (la tabla del banco vacía), sale `lineal=f` también
+  con la suite entera; en una base recién copiada, siempre `true`.
+
 - **C-F29 (14-dic): la obra de ese día, solo en lo que puede llevarla.**
   `docs/conta/arreglos/2026-12-14-obra-del-dia.sql`, después del lote del
   9-dic (pide la Bandeja de la marca 2026120901; la deja en la 2026121401).
