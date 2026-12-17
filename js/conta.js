@@ -3821,6 +3821,7 @@
   const BN_TANDAS = 60;             // las llamadas, como mucho, de una decisión por grupo o de deshacerla (cada una avanza; la base corta por reloj)
   const BN_SOLO_CADA_MS = 45000;    // la rutina que registra sola no se vuelve a llamar antes (salvo tras «Casar otra vez»)
   const BN_SOLO_RONDAS = 6;         // con muchos cargos la base corta por reloj: se sigue mientras siga entrando algo
+  const BN_SOLO_LARGA_MS = 6000;    // (C-F40) la llamada con el doble de reloj, cuando un cargo frenado se comió el de una llamada: cuenta por dos
   const BN_DIAS_SOLOS = 14;
   const BN_TOPES = [100, 250, 500, 1000, 2500];
   const MOTIVO_IA_BN = "Edgar lo contestó de otra forma en la Bandeja";
@@ -4536,8 +4537,17 @@
         // (revisión) se decide con lo que devolvió SU lectura, como antes de compartirla: no con S.mfa, que otra pantalla pudo soltar
         if (!mfaActivo(await leerMfa())) { x.sinCodigo = true; return null; }
         x.sinCodigo = false;
-        for (let i = 0; i < BN_SOLO_RONDAS; i++) {
-          const r = await DB._rpc("fn_bandeja_solo", { p: { corrio: "pantalla" } });
+        // (18-dic, C-F40) UN CARGO FRENADO NO FRENA A LOS DEMÁS EN ESTA PASADA. La base prueba primero el cargo más viejo con regla; si
+        // la puerta del banco lo frena y la base va lenta, se come el reloj de la llamada (3 s, de los que antes salen los recibos y
+        // lo cobrado) y la base contesta «no terminé» sin haber registrado nada. La pantalla dejaba de llamar ahí, y los demás cargos
+        // con regla esperaban a la tarea de la madrugada o de la tarde. Ahora, cuando una llamada no terminó, no registró nada y dice
+        // que algo se quedó sin entrar (`no`), la siguiente va con el doble de reloj (6 s) para pasar del frenado y llegar a los
+        // demás, y CUENTA POR DOS: el tope es el de siempre (6 llamadas de 3 s). Si ni así entra nada, se deja (lo hará la tarea de
+        // la base). El frenado sigue esperando en su tarjeta: nada entra que antes no entrara
+        let gastadas = 0, larga = false;
+        while (gastadas + (larga ? 2 : 1) <= BN_SOLO_RONDAS) {
+          gastadas += larga ? 2 : 1;
+          const r = await DB._rpc("fn_bandeja_solo", { p: larga ? { corrio: "pantalla", ms: BN_SOLO_LARGA_MS } : { corrio: "pantalla" } });
           x.errCob = null;
           if (!r || typeof r !== "object" || typeof r.encendido !== "boolean") break;
           const regs = Array.isArray(r.registrados) ? r.registrados : [];
@@ -4552,7 +4562,10 @@
           }
           // (tercera vuelta: lo ya registrado cuyo recibo llegó después NO se cambia solo —el banco no deja volver atrás un cambio así—:
           // sale arriba, en «Llegó su recibo», con sus dos respuestas)
-          if (r.completo !== false || !regs.length) break;
+          if (r.completo !== false) break;
+          if (regs.length) continue;
+          if (larga || !(num(r.no) > 0)) break;
+          larga = true;
         }
         x.err = null;
       } catch (err) {

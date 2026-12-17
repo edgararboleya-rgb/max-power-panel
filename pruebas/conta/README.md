@@ -3344,6 +3344,33 @@ reconoce por la huella de la vista.
   43 ms, y con la cuadrilla en uso (32 repartos) de 105 a 64 ms;
   `fn_jornal_patron_mal` pasa de 1.548 llamadas a 8.
 
+### La semana del 18-dic en la pantalla (C-F40, C-F41 lote 2, C-F38)
+
+Lo de `js/conta.js` de esa semana tiene su escena en `pantalla.js`
+(`escenaS18`; `SOLO=s18 node pruebas/conta/pantalla.js` corre solo ella y la
+corrida entera la llama al final). Cada comprobación sale en rojo con el
+`conta.js` de antes y en verde con el nuevo.
+
+**C-F40: un cargo frenado no frena a los demás.** Con reglas «que lo
+siguiente entre solo» y la base lenta, la rutina prueba primero el cargo más
+viejo con regla; si la puerta del banco lo frena, se come el reloj de la
+llamada (3 s, de los que antes salen los recibos y lo cobrado) y la base
+contesta «no terminé» sin registrar nada. La pantalla dejaba la pasada ahí y
+los demás cargos con regla esperaban a la tarea de la madrugada o de la
+tarde. Ahora, cuando una llamada no terminó, no registró nada y dice que algo
+se quedó sin entrar (`no`), la siguiente va con el doble de reloj
+(`{"corrio": "pantalla", "ms": 6000}`: la rutina ya aceptaba `ms`) y cuenta
+por dos, así que el tope es el de siempre: 6 llamadas de 3 s. Si ni así
+entra nada, se deja (lo hará la tarea de la base). No cambia qué entra solo:
+solo cuándo. Lo que ve Edgar: al abrir la Bandeja, el aviso «Registrado
+solo: 2 cargos por $79.48…» en esa misma visita, y el cargo frenado sigue en
+la lista con su tarjeta. La escena finge lo que contesta la base (el frenado
+que se come la primera llamada; nada entra ni con la larga; cada larga
+registra uno y no termina: 3 llamadas, 15 s; y lo de siempre: 6 llamadas sin
+`ms` mientras cada una registre algo, y una sola si la base no dice que algo
+se quedó). En la base no cambia nada: la prueba 33 de `c17-pruebas.sql` ya
+mira ese cargo frenado con el reloj de la tarea.
+
 ## 0b. La prueba final en el banco, de cero
 
 Lo mismo que los pasos 1 a 11 de arriba, sin tocar producción. Tarda segundos:

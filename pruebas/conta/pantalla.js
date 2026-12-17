@@ -7659,6 +7659,89 @@ async function escenaInt15Paginas(b, errs) {
 }
 
 //@F19-ESCENA-FIN
+// (18-dic) LA SEMANA DEL 18-DIC EN LA PANTALLA, en su función: SOLO=s18 node pruebas/conta/pantalla.js corre solo ella, y la corrida
+// entera la llama al final. Con la Bandeja nueva (c17) y el código del teléfono:
+//   · (C-F40) «que lo siguiente entre solo» con la base lenta: el cargo más viejo con regla, frenado por la puerta del banco, se come
+//     el reloj de una llamada (la base contesta «no terminé» sin registrar nada). La pantalla ya no deja de probar los demás en esa
+//     pasada: la llamada siguiente va con el doble de reloj y cuenta por dos (el tope de siempre, 6 llamadas de 3 s). LO QUE VE
+//     EDGAR: al abrir la Bandeja, el aviso «Registrado solo: 2 cargos por $79.48…» en esa misma visita (antes, nada hasta la tarea
+//     de la madrugada o de la tarde), y el cargo frenado sigue esperando en la lista, con su tarjeta.
+async function escenaS18(b, errs) {
+  estado.c17 = true; estado.c18 = true; b19Reset();
+  estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
+  const espera = ms => new Promise(listo => setTimeout(listo, ms));
+  const leerArgs = r => { try { return r.request().postDataJSON() || {}; } catch { return {}; } };
+  const abrir = async nombre => {
+    const cx = await b.newContext({ viewport: { width: 1280, height: 1000 }, serviceWorkers: 'block' });
+    await simular(cx, 'dueno');
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push('s18 ' + nombre + ': ' + String(e).slice(0, 200)));
+    await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+    await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    return { cx, q };
+  };
+  const entrar = async q => { await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q); };
+  const plano = async (q, sel) => (await texto(q, sel)).replace(/\s+/g, ' ').trim();
+  const ir = (q, pag) => q.evaluate(p => { window.MXP_CONTA.ir(p); return null; }, pag);
+  const esperarN = async (q, lista, n) => { for (let i = 0; i < 400 && lista.length < n; i++) await q.waitForTimeout(25); };
+  const sinJerga = t => !/fn_[a-z]|\bp_[a-z]|\bnull\b|undefined|\[object/.test(String(t));
+  const J = { status: 200, headers: CORS, contentType: 'application/json' };
+
+  // ---- C-F40. UN CARGO FRENADO NO FRENA A LOS DEMÁS EN LA PASADA DE LO QUE ENTRA SOLO ----
+  {
+    const { cx, q } = await abrir('cf40');
+    await entrar(q);
+    const rutaSolo = /\/rest\/v1\/rpc\/fn_bandeja_solo$/;
+    const reg = (i, monto) => ({ hecho_id: 'zz-s18-h' + i, movimiento_id: 'zz-s18-m' + i, fecha: '2026-12-16', monto, descripcion: 'ZZ SDIECIOCHO VARIOS ' + i, texto: 'Es tuyo, no de la empresa.' });
+    const nada = { encendido: true, registrados: [], esperan: 0, no: 1, completo: false };
+    // lo que contestaría la base: `guion(n, p)` da la contestación de la llamada n (desde 0) con lo que la pantalla mandó
+    const pasada = async guion => {
+      const pedidas = [];
+      await q.route(rutaSolo, async r => {
+        const a = leerArgs(r), p = a.p || {};
+        if (p.ya_esperaban) return r.fallback();
+        llamadas.push({ fn: 'fn_bandeja_solo', args: a, auth: r.request().headers()['authorization'] || '' });
+        const n = pedidas.length; pedidas.push(p);
+        return r.fulfill({ ...J, body: JSON.stringify(guion(n, p)) });
+      });
+      await q.evaluate(() => { const t = document.querySelector('#toast'); if (t) t.textContent = ''; window.MXP_CONTA._estado.bn.solo.el = 0; });
+      await ir(q, 'resumen'); await pintado(q);
+      await ir(q, 'bandeja'); await pintado(q);
+      const r = { pedidas, aviso: await plano(q, '#toast'), filas: await q.locator('#ct-bj-lista .ct-mov').count(), rojo: await q.locator('#conta-raiz .ct-rojo').count(),
+        franjaMal: await q.locator('.ct-bn-solo-mal').count() };
+      await q.unroute(rutaSolo);
+      return r;
+    };
+    const reloj = ps => ps.reduce((s, p) => s + (p.ms || 3000), 0);
+    // A. el frenado se come la primera llamada; la segunda, con el doble de reloj, pasa de él y registra los otros dos
+    const A = await pasada((n, p) => (p.ms >= 6000 ? { encendido: true, registrados: [reg(1, -21.17), reg(2, -58.31)], esperan: 0, no: 1, completo: true } : nada));
+    ok('(18-dic, C-F40) «QUE LO SIGUIENTE ENTRE SOLO» CON LA BASE LENTA Y EL CARGO MÁS VIEJO FRENADO POR LA PUERTA DEL BANCO: la primera llamada vuelve sin registrar nada y sin terminar (el frenado se comió su reloj), y la pantalla YA NO DEJA la pasada ahí: llama otra vez con el doble de reloj ({corrio: "pantalla", ms: 6000}) y los otros dos cargos entran en esa misma visita (antes: una sola llamada, y esperaban a la tarea de la madrugada o de la tarde)',
+      A.pedidas.length === 2 && JSON.stringify(A.pedidas[0]) === '{"corrio":"pantalla"}' && JSON.stringify(A.pedidas[1]) === '{"corrio":"pantalla","ms":6000}', JSON.stringify(A.pedidas));
+    ok('(C-F40) …LO QUE VE EDGAR: el aviso «Registrado solo: 2 cargos por $79.48, de comercios que ya me dijiste. Está en la Bandeja, en «Registrado solo»: ahí se deshace.», en llano; la Bandeja pinta su lista (el frenado sigue esperando en su tarjeta), sin rojo y sin «Lo que entra solo no contestó»',
+      /^Registrado solo: 2 cargos por \$79\.48, de comercios que ya me dijiste\. Está en la Bandeja, en «Registrado solo»: ahí se deshace\.$/.test(A.aviso) && sinJerga(A.aviso) && A.filas > 0 && A.rojo === 0 && A.franjaMal === 0,
+      JSON.stringify({ aviso: A.aviso, filas: A.filas, rojo: A.rojo, franjaMal: A.franjaMal }));
+    // B. ni con el doble de reloj entra nada: se deja (lo hará la tarea de la base), sin aviso de nada registrado
+    const B = await pasada(() => nada);
+    ok('(C-F40) …si ni con el doble de reloj entra nada, se deja ahí (dos llamadas: la de siempre y la larga; lo hará la tarea de la base): ningún aviso de «Registrado solo», la Bandeja pinta igual',
+      B.pedidas.length === 2 && B.pedidas[1].ms === 6000 && !/Registrado solo/.test(B.aviso) && B.filas > 0 && B.rojo === 0, JSON.stringify({ pedidas: B.pedidas, aviso: B.aviso }));
+    // C. EL TOPE DE SIEMPRE: la larga cuenta por dos. Cada larga registra uno y no termina: 1 normal + 2 largas (15 s de reloj; otra larga pasaría de las 6 llamadas de 3 s)
+    const C = await pasada((n, p) => (p.ms >= 6000 ? { encendido: true, registrados: [reg(10 + n, -10)], esperan: 0, no: 1, completo: false } : nada));
+    ok('(C-F40) …CON EL TOPE DE SIEMPRE (6 llamadas de 3 s = 18 s de reloj): la llamada larga cuenta por dos. Si cada larga registra un cargo y no termina, salen 3 llamadas (la de siempre y 2 largas: 15 s), no más; lo que entró se avisa («Registrado solo: 2 cargos por $20.00…»)',
+      C.pedidas.length === 3 && reloj(C.pedidas) === 15000 && reloj(C.pedidas) <= 18000 && /^Registrado solo: 2 cargos por \$20\.00,/.test(C.aviso), JSON.stringify({ pedidas: C.pedidas, reloj: reloj(C.pedidas), aviso: C.aviso }));
+    // D. COMO SIEMPRE cuando cada llamada registra algo: 6 llamadas, ninguna larga
+    const D = await pasada(n => ({ encendido: true, registrados: [reg(20 + n, -5)], esperan: 0, no: 0, completo: false }));
+    ok('(C-F40) …y lo de siempre no cambia: mientras cada llamada registre algo y no termine, 6 llamadas con el reloj de siempre (ninguna larga)',
+      D.pedidas.length === 6 && D.pedidas.every(p => JSON.stringify(p) === '{"corrio":"pantalla"}') && /^Registrado solo: 6 cargos por \$30\.00,/.test(D.aviso), JSON.stringify({ n: D.pedidas.length, aviso: D.aviso }));
+    // E. sin terminar, sin registrar y SIN nada frenado (no: 0): una llamada, como siempre
+    const E = await pasada(() => ({ ...nada, no: 0 }));
+    ok('(C-F40) …ni se alarga si la base no dice que algo se quedó sin entrar (no: 0): una llamada', E.pedidas.length === 1 && !/Registrado solo/.test(E.aviso), JSON.stringify(E.pedidas));
+    await cx.close();
+  }
+
+  //@S18-MAS
+  estado.c17 = false; estado.c18 = false; b19Reset();
+  estado.mfaFactores = []; estado.sesionAal = undefined;
+}
+
 (async () => {
   await new Promise(r => srv.listen(8873, r));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
@@ -7734,6 +7817,16 @@ async function escenaInt15Paginas(b, errs) {
     console.log('pantalla.js · SOLO la integración del 15-dic (lo que cambia en otras tarjetas, el pago de QuickBooks, la cola)\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo la integración del 15-dic)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (18-dic) SOLO=s18: solo la semana del 18-dic en la pantalla (C-F40, C-F41 lote 2 y C-F38)
+  if (process.env.SOLO === 's18') {
+    await escenaS18(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO la semana del 18-dic (lo que entra solo con un cargo frenado, las visitas que se cruzan, desmarcar un cobro)\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo la semana del 18-dic)');
     process.exit(malas ? 1 : 0);
   }
   // (14-dic) SOLO=lote1: solo lo que la Bandeja pide después de contestar (el lote 1 de la lentitud; también va dentro de f19)
@@ -14869,6 +14962,8 @@ async function escenaInt15Paginas(b, errs) {
   await escenaCF33(b, errs);
   await escenaCD11(b, errs);
   await escenaInt15(b, errs);
+  // (18-dic) la semana del 18-dic: C-F40, C-F41 lote 2 y C-F38
+  await escenaS18(b, errs);
   ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
   console.log('pantalla.js · la pantalla del banco con la base simulada\n' + R.join('\n'));
