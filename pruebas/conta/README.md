@@ -139,8 +139,11 @@ rehace, y el pegado termina con sus 9 filas.
   enteros desharía en `main` lo del equipo sin dinero, O-F1/O-F2/O-F11, y
   el estimador); y en `index.html` y `sw.js` de `main`, los números de
   `conta.css`, `db.js`, `app.js` y `conta.js` y el casco **por encima de
-  los de `main`**: app **v318** y casco **v225** si `main` sigue en la v317
-  (si subió, uno más que lo que tenga; aquí van los mismos). En la
+  los de `main`**: el 17-dic `main` subió a la v318 (casco v225, cb3691f:
+  la orden de cambio con opciones de Operaciones, solo `cliente.html` y
+  `sw.js`), así que va como app **v319** y casco **v226**, encima de
+  cb3691f, sin tocar `cliente.html` y en `sw.js` solo el casco (si `main`
+  vuelve a subir, uno más que lo que tenga). En la
   app, Contabilidad → Bandeja → **«Casar otra vez»** una vez (lo piden el
   01, el 02 y el 04; un toque vale para todos); la consulta de solo lectura
   `docs/conta/consultas/2026-12-14-duplicados-csv-plaid.sql` (la corre quien
