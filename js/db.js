@@ -1046,6 +1046,10 @@
       cuerpo: { proyecto_id: proyectoId, token }
     }),
     cambiarDocumento: (id, cambios) => actualizar(`documentos?id=eq.${id}`, cambios),
+    // O-F8 (14-dic, revisión del 12-dic): «Firmar yo» solo pone la firma de Edgar si el papel NO la tiene ya. Desde una
+    // pantalla vieja (o si el portal la puso sola al firmar el cliente) la base no la pisa: contesta una lista vacía.
+    contrafirmarDocumento: id => actualizar(`documentos?id=eq.${Number(id)}&contrafirma_el=is.null`,
+      { contrafirma_nombre: "Edgar Arboleya", contrafirma_el: new Date().toISOString() }),
     cambiarFoto: (id, cambios) => actualizar(`fotos?id=eq.${id}`, cambios),
     crearDecision: fila => insertar("decisiones_cliente", fila),
     cambiarDecision: (id, cambios) => actualizar(`decisiones_cliente?id=eq.${id}`, cambios),
@@ -1147,6 +1151,9 @@
     eliminarPropuesta: id => api(`propuestas?id=eq.${id}`, { metodo: "DELETE" }),
     // Las opciones van en una sola petición, no una por una
     crearOpciones: filas => (filas.length ? insertar("propuesta_opciones", filas) : Promise.resolve([])),
+    // O-F8 (14-dic): las opciones de UNA propuesta, leídas de la base en el momento (para saber si tiene precio guardado
+    // sin fiarse de lo que la app cargó antes). Si la lectura falla, lanza: quien llama no afirma nada.
+    opcionesDePropuesta: propuestaId => leer(`propuesta_opciones?select=id,propuesta_id,letra,es_addon,precio,orden&propuesta_id=eq.${Number(propuestaId)}&order=orden`),
     borrarOpciones: propuestaId => api(`propuesta_opciones?propuesta_id=eq.${propuestaId}`, { metodo: "DELETE" }),
     // ---------- La hoja de alcance ----------
     // Todo lo del alcance vive dentro de la propuesta, así que hereda su candado.

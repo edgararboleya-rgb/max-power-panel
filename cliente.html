@@ -768,7 +768,8 @@
           pagos = '<section class="card card-white cl-pagos" style="order:10">' +
             '<details class="cl-pliegue"><summary><h2 class="label-cu cl-card-tit">' + esc(TXT.pagosT) + '</h2>' +
               '<span class="cl-pliegue-der">' + esc(hitos.length === 1 ? TXT.hito1 : F(TXT.hitosN, { n: hitos.length })) + svg("bajar", 22) + '</span></summary>' +
-              '<div class="cl-cuentas">' + cuentas + '</div>' + notaElec + filasH +
+              // O-F8 (14-dic, Edgar): la línea «Your selection… updates these amounts» va UNA vez, bajo «Paid to date» (salía dos veces)
+              '<div class="cl-cuentas">' + cuentas + '</div>' + filasH +
               (filasF ? '<details class="cl-pliegue cl-facturas"><summary><span class="cl-sub-tit">' + esc(TXT.facturasT) + '</span>' +
                 '<span class="cl-pliegue-der">' + facs.length + svg("bajar", 22) + '</span></summary>' + filasF + '</details>' : '') +
             '</details></section>';

@@ -987,7 +987,8 @@ function esFalloDeRed(err) {
 
   // ---------- Licencia y seguros + guía rápida del código ----------
   // Guía de CAMPO: los números que se usan en la obra, con su artículo.
-  // Base: NEC 2023 (FBC 8ª ed). Para casos raros, confirmar en NFPA LiNK.
+  // Base: NEC 2020 / 2023 (O-F31: la 8ª edición del FBC usa el NEC 2020; la 9ª, desde el 31-dic-2026, el NEC 2023;
+  // manda la edición con la que se pidió el permiso). Para casos raros, confirmar en NFPA LiNK.
   const NEC_SECCIONES = [
     { t: "Cable Romex (NM) — amperaje máximo", art: "310.16 (col. 60°C)", filas: [
       ["#14", "15 A"], ["#12", "20 A"], ["#10", "30 A"], ["#8", "40 A"], ["#6", "55 A"]] },
@@ -1022,7 +1023,7 @@ function esFalloDeRed(err) {
       ["Breaker más alto", "máx 6 ft 7 in del piso"]] },
     { t: "Box fill — pulgadas cúbicas por cable", art: "314.16", filas: [
       ["#14", "2.0 in³"], ["#12", "2.25 in³"], ["#10", "2.5 in³"],
-      ["Dispositivo (toma/switch)", "cuenta doble"], ["Tierras", "todas juntas = 1 (la mayor)"],
+      ["Dispositivo (toma/switch)", "cuenta doble"], ["Tierras", "las primeras 4 = 1 (la mayor) · +¼ por cada una de más"],
       ['Caja 4" sq × 2-1/8"', "30.3 in³"]] },
   ];
   function pintarInicioEmpresa() {
@@ -1075,10 +1076,10 @@ function esFalloDeRed(err) {
       </div>
       <div class="inicio-card">
         <details class="chk-det">
-          <summary class="inicio-card-titulo" style="cursor:pointer">Código eléctrico — guía de campo (NEC 2023)</summary>
+          <summary class="inicio-card-titulo" style="cursor:pointer">Código eléctrico — guía de campo (NEC 2020 / 2023)</summary>
           <p class="modal-nota">Los números que se usan en la obra, con su artículo al lado.
           El texto oficial se confirma en <a class="doc-link" href="https://link.nfpa.org" target="_blank" rel="noopener">NFPA LiNK</a>
-          (Florida: FBC 8ª edición, base NEC 2023). Detectores de humo: FBC-R R314 / NFPA 72, no NEC.
+          (Florida: la 8ª edición del FBC usa el NEC 2020; la 9ª, desde el 31 de diciembre de 2026, el NEC 2023; manda la del permiso). Detectores de humo: FBC-R R314 / NFPA 72, no NEC.
           Para un caso raro o una discusión con un inspector: pregúntale a Claude y te da el artículo exacto con la frase textual.</p>
           ${NEC_SECCIONES.map(sec => `
           <details class="chk-det" style="margin:.3rem 0">
@@ -5866,7 +5867,10 @@ function esFalloDeRed(err) {
       : { texto: "Enseñar al cliente", icono: "ojo", dinero: true }],
     [".doc-firma", el => ({ texto: el.dataset.pide === "1" ? "Quitar la firma pedida" : "Pedir firma", icono: "pluma", dinero: true })],
     [".doc-aprobacion", el => ({ texto: el.dataset.pide === "1" ? "Quitar la aprobación pedida" : "Pedir aprobación", icono: "okCirc", dinero: true })],
-    [".doc-contrafirma", () => ({ texto: "Firmar yo (Edgar Arboleya)", icono: "pluma", clase: "principal", dinero: true })],
+    // O-F8 (14-dic): con el portal v40 la firma de Edgar se pone sola cuando firma el cliente; el botón ya no es el principal
+    [".doc-contrafirma", el => el.dataset.firmado === "1"
+      ? { texto: "Apuntar mi firma", sub: "El cliente ya firmó: el PDF sellado no cambia", icono: "pluma", dinero: true }
+      : { texto: "Firmar yo ya, antes de mandarlo", sub: "No hace falta: tu firma se pone sola cuando firme el cliente", icono: "pluma", dinero: true }],
     [".doc-validez", el => ({ texto: el.dataset.vencido === "1" ? "Renovar la fecha de validez" : el.dataset.hasta ? `Cambiar hasta cuándo vale (${el.dataset.hasta})` : "Ponerle fecha de validez", sub: el.dataset.vencido === "1" ? `Venció el ${el.dataset.hasta}` : "", icono: "calendario", dinero: true })],
     [".foto-cliente", el => el.dataset.portal === "1"
       ? { texto: "El cliente la ve · ocultársela", icono: "ojoNo", dinero: true }
@@ -6402,8 +6406,14 @@ function esFalloDeRed(err) {
         // de Edgar se pone sola en el momento en que firma el cliente; el botón queda
         // para los documentos subidos a mano y para los firmados antes de ese cambio
         else if (d.propuestaId && !d.firmadoEl && d.pideFirma) { if (usuario.finanzas && esEdgar) historia.push("Tu firma se pone sola cuando firme el cliente"); }
-        else if (usuario.finanzas && esEdgar && (d.pideFirma || d.firmadoEl)) escondidos.push(`<button type="button" class="doc-contrafirma" data-id="${d.id}" data-titulo="${esc(d.titulo)}"
-          title="Firmarlo tú también: tu firma sale en el certificado junto a la del cliente">Firmar yo (Edgar Arboleya)</button>`);
+        // O-F8 (14-dic): desde el portal v40 la firma de Edgar se pone sola en TODO papel que firma el cliente. El botón sigue
+        // en los subidos a mano, pero ya no hace falta: solo sirve para que salga firmado por él ANTES de mandarlo. Con el
+        // cliente ya firmado, el PDF está sellado: la firma queda apuntada en la ficha y el PDF no cambia (lo dice la hoja).
+        else if (usuario.finanzas && esEdgar && (d.pideFirma || d.firmadoEl)) {
+          if (!d.firmadoEl) historia.push("Tu firma se pone sola cuando firme el cliente");
+          escondidos.push(`<button type="button" class="doc-contrafirma" data-id="${d.id}" data-titulo="${esc(d.titulo)}" data-firmado="${d.firmadoEl ? 1 : 0}"
+          title="${d.firmadoEl ? "El cliente ya firmó: tu firma queda apuntada en la ficha, pero el PDF ya sellado no cambia" : "No hace falta: tu firma se pone sola cuando firme el cliente. Tócalo solo si quieres que el papel salga ya firmado por ti antes de mandarlo"}">${d.firmadoEl ? "Apuntar mi firma" : "Firmar yo ya, antes de mandarlo"}</button>`);
+        }
         if (d.aprobadoEl) historia.push(`Aprobó ${d.aprobadoEl}`);
         else if (!(d.firmadoEl || d.pideFirma)) escondidos.push(`<button type="button" class="doc-aprobacion" data-id="${d.id}" data-pide="${d.pideAprobacion ? 1 : 0}"
           title="${d.pideAprobacion ? "Le está pidiendo aprobación al cliente — toca para quitarla" : "Pedirle al cliente que lo apruebe con un toque"}">${d.pideAprobacion ? "Quitar la aprobación pedida" : "Pedir aprobación"}</button>`);
@@ -7113,14 +7123,22 @@ function esFalloDeRed(err) {
     $detalle.querySelectorAll(".doc-contrafirma").forEach(btn => {
       btn.addEventListener("click", async () => {
         if (usuario.id !== EDGAR_ID) { avisar("Solo Edgar puede firmar en su nombre.", true); return; }
-        if (!await confirmar(`Vas a firmar "${btn.dataset.titulo}" como:\n\nEdgar Arboleya\nMax Power Electrical Solutions Inc. (EC13016045)\n\nTu firma saldrá en el certificado junto a la del cliente. ¿Firmar?`)) return;
+        const yaFirmoCliente = btn.dataset.firmado === "1";
+        if (!await confirmar(`Vas a firmar "${btn.dataset.titulo}" como:\n\nEdgar Arboleya\nMax Power Electrical Solutions Inc. (EC13016045)\n\n` +
+          (yaFirmoCliente
+            ? "El cliente ya firmó y su PDF está sellado: tu firma queda apuntada en la ficha, pero ese PDF no cambia. ¿Firmar?"
+            : "No hace falta: tu firma se pone sola cuando firme el cliente. Si firmas ahora, el papel sale ya firmado por ti y tu firma saldrá en el certificado junto a la del cliente. ¿Firmar?"))) return;
         try {
-          await DB.cambiarDocumento(btn.dataset.id, {
-            contrafirma_nombre: "Edgar Arboleya",
-            contrafirma_el: new Date().toISOString()
-          });
+          // O-F8 (14-dic, revisión del 12-dic): solo si el papel NO tiene ya la firma de Edgar. Desde una pantalla vieja
+          // (o si el portal la puso sola al firmar el cliente) no se pisa la fecha que ya tenía.
+          const puesta = await DB.contrafirmarDocumento(btn.dataset.id);
           await recargar();
-          avisar("Contrafirmado — tu firma saldrá en el certificado");
+          if (Array.isArray(puesta) && !puesta.length) {
+            const pD = proyectos().find(x => (x.docs || []).some(y => String(y.id) === String(btn.dataset.id)));
+            const dD = pD && pD.docs.find(y => String(y.id) === String(btn.dataset.id));
+            if (dD && dD.contrafirmaEl) avisar(`Ese papel ya tenía tu firma (del ${dD.contrafirmaEl}): no cambié nada.`);
+            else avisar("La base no guardó tu firma. Recarga la app y vuelve a intentarlo.", true);
+          } else avisar(yaFirmoCliente ? "Tu firma quedó apuntada ✓" : "Contrafirmado — tu firma saldrá en el certificado");
         } catch (err) { avisar("No se pudo: " + err.message, true); }
       });
     });
@@ -13760,8 +13778,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // aquí y valen para TODOS los estimados nuevos (cuando entra un cuarto
   // trabajador, por ejemplo). (O-F14, 9-dic) El overhead por hora tiene AQUÍ su
   // casilla; el aviso del overhead del estimado ya no lo cambia con un botón.
-  // OJO: mientras O-F5 siga abierto, «Guardar» aquí baja los beneficios solos
-  // (el desglose está vacío); por eso el aviso NO manda a Edgar a esta tarjeta.
+  // (O-F32) Con O-F5 arreglado, «Guardar» aquí ya no toca los beneficios si nadie
+  // cambió el desglose: el aviso del overhead vuelve a mandar a Edgar a esta tarjeta.
   function escenariosHTML() {
     const escs = estData.escenarios || [];
     const pct = v => Math.round((Number(v) || 0) * 1000) / 10;
@@ -14876,11 +14894,11 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
            ${/* (O-F14, 9-dic) AQUÍ HABÍA UN BOTÓN «Poner $X en los tres escenarios». Se quitó: el número sale de
                  dividir la lista de gastos generales entre las horas, y con la lista incompleta proponía 32.51 cuando
                  el overhead decidido por Edgar es 48 (28-oct). Un toque le cambiaba el precio a todas las ofertas
-                 nuevas. La cuenta se sigue enseñando, como referencia. La nota NO manda a «Escenarios»: guardar un escenario
-                 ahí baja los beneficios solos mientras O-F5 siga abierto. Cuando O-F5 se arregle, se puede volver a decir. */ ""}
+                 nuevas. La cuenta se sigue enseñando, como referencia. (O-F32) Con O-F5 arreglado (guardar un escenario
+                 ya no baja los beneficios solos), la nota vuelve a mandar a «Escenarios», que es donde se cambia. */ ""}
            <br><span class="chk-avance">Esta cuenta es solo una referencia: si a la lista de gastos generales le falta algo, sale de menos.
              El overhead que manda es el de los escenarios, y la app no lo cambia sola. Si un día decides otro número,
-             pídeselo a Claude.</span>
+             cámbialo en «Escenarios — tarifas y cuadrilla», abajo de la lista de estimados: la casilla «Overhead ($/hora)» de cada escenario.</span>
          </div>
        </div>`;
 
@@ -16081,6 +16099,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
           </div>
           <label>Descripción
             <input name="descripcion" type="text" required placeholder="Ej: inspección de rough / faltó cable 14/2" autocomplete="off">
+            <i>Para que salga como inspección, empieza la descripción por «Inspección:»</i>
           </label>
           <button type="submit" class="accion">Guardar</button>
         </form>
@@ -16825,8 +16844,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     if (!estData) { try { estData = await DB.cargarEstimador(); } catch { /* sin estimados no pasa nada */ } }
     // Un mismo cliente puede tener DOS trabajos en la misma casa (el panel y el
     // rewire completo). Son dos alcances del MISMO proyecto, no dos proyectos.
+    // (17-dic) Una orden de cambio con opciones NO es un alcance: no está entre las variantes, así que nunca se abre sola.
+    // Si se pide por su número, se abre solo para mirarla (alcAbrir la marca es_co).
     const variantes = alcVariantesDe(proyectoId);
-    const prop = propuestaId ? variantes.find(p => p.id === propuestaId) : (variantes[0] || null);
+    const prop = propuestaId ? (variantes.find(p => p.id === propuestaId) || alcCODe(proyectoId, propuestaId)) : (variantes[0] || null);
     alcAbrir(proy, prop, variantes);
     mostrar("alcance", { kicker: proy.nombre, titulo: "Escribir el alcance", volver: true });
     pintarAlcance();
@@ -16860,18 +16881,40 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     } catch { return null; }
   }
 
-  // Las variantes de un proyecto, la más nueva primero
+  // ── CO con opciones (17-dic, Edgar) [puro]: una propuesta es una orden de cambio con opciones si su alcance_decisiones trae
+  // «co» = un objeto ({ numero, ref, titulo, nota }). Es la MISMA regla que el portal v41 (esCO). Se prepara aparte (no sale de
+  // una hoja): «Escribir el alcance» ni la abre sola, ni la ofrece, ni la guarda.
+  function alcEsCO(prop) {
+    const dec = prop && prop.alcance_decisiones;
+    const co = dec && typeof dec === "object" && !Array.isArray(dec) ? dec.co : null;
+    return !!co && typeof co === "object" && !Array.isArray(co);
+  }
+  // Lo que un guardado tiene que conservar de lo que la propuesta ya traía: la marca «co», tal cual (aunque no sea un objeto)
+  function alcConservarCO(decAntes) {
+    return decAntes && typeof decAntes === "object" && !Array.isArray(decAntes) && decAntes.co !== undefined ? { co: decAntes.co } : {};
+  }
+  const ALC_CO_AVISO = "Esta es una orden de cambio con opciones: se prepara aparte; aquí no se cambia.";
+  // ── /CO con opciones [puro]
+
+  // Las variantes de un proyecto, la más nueva primero (sin las órdenes de cambio con opciones: no son alcances)
   function alcVariantesDe(proyectoId) {
     return ((propData && propData.propuestas) || [])
-      .filter(p => p.proyecto_id === proyectoId)
+      .filter(p => p.proyecto_id === proyectoId && !alcEsCO(p))
       .sort((a, b) => String(b.creado || "").localeCompare(String(a.creado || "")));
+  }
+  // La orden de cambio con opciones de esta obra con ese número de propuesta (o null): solo para abrirla a mirar
+  function alcCODe(proyectoId, propuestaId) {
+    return ((propData && propData.propuestas) || [])
+      .find(p => p.proyecto_id === proyectoId && String(p.id) === String(propuestaId) && alcEsCO(p)) || null;
   }
 
   // Deja lista una variante en memoria (sin repintar)
   function alcAbrir(proy, prop, variantes) {
     alcAvisarArregloPendiente(alcActivo);
-    const local = alcGuardadaLocal(proy.id, prop ? prop.id : null);
-    const texto = (prop && prop.alcance_md) || local.texto || "";
+    // (17-dic) una orden de cambio con opciones se abre solo para mirarla: sin hoja (ni la del teléfono) y sin nada que calcular
+    const esCO = alcEsCO(prop);
+    const local = esCO ? { texto: "", lectura: null, armado: null } : alcGuardadaLocal(proy.id, prop ? prop.id : null);
+    const texto = esCO ? "" : ((prop && prop.alcance_md) || local.texto || "");
     // La lectura del asistente vuelve del teléfono o de la propuesta guardada,
     // y se vuelve a casar con el texto que hay ahora (las pistas van pegadas al
     // texto de cada línea, no a su número).
@@ -16902,6 +16945,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     alcActivo = {
       proyecto: proy, propuesta: prop || null,
       variantes: variantes || alcVariantesDe(proy.id),
+      es_co: esCO,
       texto,
       lectura, lectura_en_marcha: null, lectura_pendiente: null, lectura_aviso: "",
       // Armar el contrato con IA (pliego 7-oct §8.2): el paquete juzgado, el pedido en marcha y sus preguntas
@@ -16975,7 +17019,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // Cambiar de variante sin perder lo escrito en la que estaba abierta
   function alcCambiarVariante(id) {
     alcRecoger();
-    const prop = alcActivo.variantes.find(p => String(p.id) === String(id));
+    const prop = alcActivo.variantes.find(p => String(p.id) === String(id)) || alcCODe(alcActivo.proyecto.id, id);
     if (!prop) return;
     alcAbrir(alcActivo.proyecto, prop, alcActivo.variantes);
     pintarAlcance();
@@ -17070,6 +17114,16 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   function pintarAlcance() {
     const A = alcActivo;
     if (!A) return;
+    // (17-dic) una orden de cambio con opciones: solo se mira. Ni hoja, ni pasos, ni botones de guardar o subir
+    if (A.es_co || alcEsCO(A.propuesta)) {
+      $("alcance-panel").innerHTML = alcBarraVariantes() + alcSoloMirarCO(A);
+      document.querySelectorAll("#alcance-panel [data-variante]").forEach(b =>
+        b.addEventListener("click", () => {
+          if (b.dataset.variante === "nueva") alcNuevaVariante();
+          else alcCambiarVariante(b.dataset.variante);
+        }));
+      return;
+    }
     const fichas = ALC_FICHAS.map((f, i) => `
       <div class="paso${i < alcFicha ? " hecho" : ""}${i === alcFicha ? " actual" : ""}" data-alcficha="${i}">
         <div class="paso-punto">${i < alcFicha ? "✓" : i + 1}</div>
@@ -17096,6 +17150,18 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         caja.scrollTop = escribiendo.scroll;
       }
     }
+  }
+
+  // (17-dic) Lo que se ve al llegar a una orden de cambio con opciones: el aviso y su nombre. Sin precios y sin nada que tocar.
+  function alcSoloMirarCO(A) {
+    const dec = (A.propuesta && A.propuesta.alcance_decisiones) || {};
+    const co = (dec.co && typeof dec.co === "object") ? dec.co : {};
+    const nombre = [co.titulo, co.ref].map(x => String(x || "").trim()).filter(Boolean).join(" · ");
+    return `<div class="lev-cuerpo" id="alc-co-solo-mirar">
+        <div class="alc-gris" id="alc-co-aviso"><b>${esc(ALC_CO_AVISO)}</b></div>
+        ${nombre ? `<p class="lev-nota" id="alc-co-nombre" data-no-i18n>${esc(nombre)}</p>` : ""}
+        <p class="lev-nota">Para escribir otro trabajo de esta obra, toca «Otro alcance».</p>
+      </div>`;
   }
 
   // Las variantes del proyecto: SOW A, SOW B… Cada una con su hoja y su estado.
@@ -18306,7 +18372,14 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const bSinIA = $("alc-sin-ia");
     if (bSinIA) bSinIA.addEventListener("click", alcSeguirSinIA);
     const bPortal = $("alc-al-portal");
-    if (bPortal) bPortal.addEventListener("click", () => $("alc-pdf").click());
+    // O-F8 (14-dic): sin precio guardado, ni se abre el selector del PDF (lo que la app ya cargó; al subir se vuelve a mirar en la base)
+    if (bPortal) bPortal.addEventListener("click", () => {
+      const A0 = alcActivo;
+      const opsLocal = A0 && A0.propuesta && propData && Array.isArray(propData.opciones)
+        ? propData.opciones.filter(o => String(o.propuesta_id) === String(A0.propuesta.id)) : null;
+      if (opsLocal && of8SinPrecio(opsLocal)) { avisar(OF8_SIN_PRECIO, true); return; }
+      $("alc-pdf").click();
+    });
     const inPdf = $("alc-pdf");
     if (inPdf) inPdf.addEventListener("change", () => { if (inPdf.files[0]) alcSubirAlPortal(inPdf.files[0]); });
     // La revisión con IA del contrato armado y sus tres botones por hallazgo
@@ -25436,13 +25509,140 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     avisar("Bajado ✓ — pásalo a PDF y súbelo al portal");
   }
 
+  // ── O-F8 (14-dic, Edgar) [puro]: lo puro del precio de una propuesta (sin base ni pantalla: la prueba lo corre solo).
+  // ¿Sin precio guardado? La MISMA regla que el portal v40 (sinPrecio): la base es la primera opción que no es añadido (o
+  // la primera); sin base, o con un precio que no es un número o es negativo, el cliente vería «$0.00». Un 0 exacto vale.
+  function of8SinPrecio(ops) {
+    const lista = Array.isArray(ops) ? ops : [];
+    const base = lista.find(x => x && !x.es_addon) || lista[0];
+    if (!base) return true;
+    const p = base.precio;
+    return p === null || p === undefined || p === "" || typeof p === "boolean" || !Number.isFinite(Number(p)) || Number(p) < 0;
+  }
+  // ¿Puede «Guardar» poner el precio que le falta a una propuesta YA creada? Solo sin ninguna duda. Devuelve
+  // { crear: true } (se crean las opciones con la cuenta de la hoja), { crear: false, motivo: null } (no falta nada) o
+  // { crear: false, motivo: "…" } (falta y NO se inventa: el motivo se le dice a Edgar). Nunca toca un contrato firmado.
+  // i: { opciones (de la base; null si no se pudo leer), estadoPropuesta, estadoObra, firmada, base (centavos de la hoja),
+  //      pcts, hitos [{centavos}], addons [{centavos}], precioGuardado (centavos que la propuesta ya tenía apuntados),
+  //      contratoFicha (dólares de la ficha antes de guardar), basePapel (centavos del papel armado),
+  //      duda (la marca precio_en_duda que quedó guardada en la propuesta, o null), pdfVivo (un PDF de esta propuesta
+  //      espera firma en el portal) }
+  // (revisión del 14-dic) La duda NO se borra con el siguiente toque: si algo dice otro número, si nada lo confirma o si
+  // hay un PDF suyo esperando firma, el veredicto trae «duda» (la marca que se guarda, con las cifras de antes) y la app
+  // no pisa lo apuntado. Con la marca puesta, ningún toque lo pone solo: o Edgar contesta la pregunta con las dos cifras
+  // (preguntar: true; nunca con un PDF esperando firma), o no se pone. El papel armado sale de la misma hoja: nunca
+  // confirma (solo puede contradecir). Tampoco hay excepción para un PDF que «cuadre»: la app no apuntó qué precio
+  // llevaba cuando se subió, así que no lo puede saber.
+  function of8PrecioQueFalta(i) {
+    const no = motivo => ({ crear: false, motivo });
+    if (i.opciones === null || i.opciones === undefined) return no("no pude leer de la base si ya tiene precio");
+    if (Array.isArray(i.opciones) && i.opciones.length) {
+      return of8SinPrecio(i.opciones) ? no("ya tiene renglones de precio, pero sin un precio válido: no los toco") : { crear: false, motivo: null, limpiar: true };
+    }
+    if (i.firmada) return no("ya está firmada");
+    if (i.estadoPropuesta !== "borrador" && i.estadoPropuesta !== "enviada") return no(`está «${i.estadoPropuesta || "sin estado"}»`);
+    if (i.estadoObra === "completado" || i.estadoObra === "no_aprobado") return no("la obra está cerrada");
+    const entero = n => Number.isInteger(n) && n > 0;
+    if (!entero(i.base)) return no("la hoja no trae un precio");
+    const pcts = Array.isArray(i.pcts) ? i.pcts : [];
+    const hitos = Array.isArray(i.hitos) ? i.hitos : [];
+    if (!pcts.length || hitos.length !== pcts.length || Math.abs(pcts.reduce((s, v) => s + Number(v), 0) - 100) > 0.001 ||
+        !hitos.every(h => Number.isInteger(h.centavos) && h.centavos >= 0) || hitos.reduce((s, h) => s + h.centavos, 0) !== i.base)
+      return no("los pagos de la hoja no cuadran con su precio");
+    if (!(Array.isArray(i.addons) ? i.addons : []).every(a => entero(a.centavos))) return no("un añadido de la hoja no trae precio");
+    // Lo que confirma (o contradice) el precio de la hoja: lo que la propuesta ya tenía apuntado y el contrato de la ficha.
+    // El papel armado solo puede contradecir. Si uno dice otra cosa, hay duda; si ninguno lo confirma, también.
+    const confirman = [], contradicen = [];
+    const pg = Number(i.precioGuardado);
+    if (i.precioGuardado !== null && i.precioGuardado !== undefined && i.precioGuardado !== "" && Number.isFinite(pg)) confirman.push(["lo que la propuesta tenía apuntado", Math.round(pg)]);
+    const cf = Number(i.contratoFicha);
+    if (Number.isFinite(cf) && cf > 0) confirman.push(["el contrato de la ficha", Math.round(cf * 100)]);
+    const bp = Number(i.basePapel);
+    if (i.basePapel !== null && i.basePapel !== undefined && Number.isFinite(bp)) contradicen.push(["el papel armado", Math.round(bp)]);
+    // la marca de antes: sus cifras se quedan (la primera que se vio de cada fuente es la que cuenta)
+    const marca = i.duda && typeof i.duda === "object" ? i.duda : null;
+    const otras = (marca && Array.isArray(marca.otras) ? marca.otras : [])
+      .filter(o => o && typeof o.fuente === "string" && Number.isInteger(o.centavos)).map(o => ({ fuente: o.fuente, centavos: o.centavos }));
+    for (const [fuente, c] of confirman.concat(contradicen))
+      if (c !== i.base && !otras.some(o => o.fuente === fuente)) otras.push({ fuente, centavos: c });
+    const choca = confirman.concat(contradicen).find(([, c]) => c !== i.base);
+    let motivo = null;
+    if (choca) motivo = `${choca[0]} no dice el mismo precio que la hoja`;
+    else if (marca) motivo = "quedó en duda en un guardado anterior";
+    else if (!confirman.length) motivo = "nada más confirma el precio de la hoja";
+    if (!motivo && !i.pdfVivo) return { crear: true, motivo: null, limpiar: true };
+    // lo que hoy dice lo mismo que la hoja (solo para enseñárselo a Edgar: con duda, no confirma nada)
+    const iguales = confirman.filter(([f, c]) => c === i.base && !otras.some(o => o.fuente === f)).map(([f]) => f);
+    const duda = { hoja: i.base, otras, iguales, por_pdf: !!(i.pdfVivo || (marca && marca.por_pdf)), desde: (marca && marca.desde) || null };
+    if (i.pdfVivo) return { crear: false, duda,
+      motivo: "ya hay un PDF suyo en el portal esperando firma y la app no sabe qué precio dice",
+      pasos: "Para ponerlo: quítale la firma pedida a ese PDF (o bórralo), vuelve a tocar «Guardar en la propuesta» " +
+        "(te enseño las cifras y decides tú) y, con el precio puesto, sube el PDF nuevo" };
+    return { crear: false, motivo, duda, preguntar: true };
+  }
+  // El dinero de una cifra en centavos, como lo escribe la app («935.00», «1,953.40»)
+  function of8Cifra(c) {
+    return "$" + (Number(c) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  // Las dos cifras (la de la hoja y lo que decían las otras fuentes), para la pregunta y para el aviso
+  function of8Cifras(duda) {
+    const otras = Array.isArray(duda.otras) ? duda.otras : [], iguales = Array.isArray(duda.iguales) ? duda.iguales : [];
+    const partes = [`la hoja dice ${of8Cifra(duda.hoja)}`]
+      .concat(otras.map(o => `${o.fuente} decía ${of8Cifra(o.centavos)}`))
+      .concat(iguales.map(f => `${f} también dice ${of8Cifra(duda.hoja)}`));
+    if (!otras.length && !iguales.length) partes.push("nada más lo confirma (ni lo apuntado en la propuesta ni el contrato de la ficha)");
+    if (duda.por_pdf) partes.push("y hay (o hubo) un PDF suyo esperando firma en el portal, con un precio que la app no sabe");
+    return partes.join("; ");
+  }
+  // La pregunta a Edgar: las dos cifras, y que decida él sabiendo lo que hace
+  function of8Pregunta(duda) {
+    return `Esta propuesta no tiene precio guardado (el cliente la vería a $0.00).\n\n` +
+      `No lo pongo solo porque hay duda: ${of8Cifras(duda)}.\n\n` +
+      `¿Le pongo ${of8Cifra(duda.hoja)}, el de la hoja? Si no estás seguro, di que no: lo demás se guarda igual y no se pone ningún precio.`;
+  }
+  // ── /O-F8 [puro]
+
+  // Las filas de propuesta_opciones que salen de la hoja (la base A y sus añadidos), como siempre se han creado al
+  // guardar una propuesta nueva. O-F8: la misma receta sirve para poner el precio que le falta a una ya creada.
+  function alcFilasOpciones(A, cta, L, d) {
+    return [{
+      propuesta_id: A.propuesta.id, letra: "A", es_addon: false,
+      titulo: (A.salida && A.salida.proyecto_en && A.salida.proyecto_en.en) || d.proyecto || "Base",
+      alcance: L.items.map(i => ({ titulo: i.titulo, detalles: i.detalles })),
+      no_incluye: L.no_incluye.map(x => x.texto),
+      precio: cta.base / 100, orden: 0,
+      hitos_plan: cta.hitos.map(h => ({ titulo: `Milestone ${h.n} — ${h.pct}%`, monto: h.centavos / 100,
+                                        pct: h.pct, es_deposito: h.es_deposito, disparador: h.disparador || "" }))
+    }].concat(cta.addons.map((a, k) => ({
+      propuesta_id: A.propuesta.id, letra: a.letra, es_addon: true,
+      titulo: ((A.salida && A.salida.opciones && A.salida.opciones[k] && A.salida.opciones[k].titulo &&
+                A.salida.opciones[k].titulo.en) || a.titulo),
+      alcance: (L.opciones[k] || {}).detalles || [], no_incluye: [],
+      precio: a.centavos / 100, hitos_plan: [], orden: k + 1
+    })));
+  }
+
+  // O-F8: lo que se le dice a Edgar cuando la propuesta no tiene precio guardado (el cliente vería «$0.00»)
+  const OF8_SIN_PRECIO = "Esta propuesta no tiene precio guardado: el cliente la vería a $0.00 y no la podría firmar. " +
+    "Toca «Guardar en la propuesta»: si el precio sale claro de la hoja, lo pongo yo; si no, te digo qué falta. Después vuelve a subir el PDF.";
+
   // El contrato en PDF al portal del cliente: se guarda en el almacén, se
   // anota como documento que pide firma y se enlaza a ESTE alcance, para que
   // el portal sepa qué SOW es y no deje firmar el que no eligió.
   async function alcSubirAlPortal(archivo) {
     const A = alcActivo;
     if (!A.propuesta) { avisar("Guarda primero el alcance", true); return; }
+    // (17-dic) el papel de una orden de cambio con opciones no se sube desde aquí (se prepara aparte)
+    if (A.es_co || alcEsCO(A.propuesta)) { avisar(ALC_CO_AVISO, true); return; }
     { const K = alcCandadoRevision(); if (!K.ok) { avisar("Candado: " + K.motivo, true); return; } }
+    // O-F8 (14-dic): sin precio guardado no se sube (el cliente vería «$0.00»). Se mira en la base en el momento; si no se
+    // puede mirar, tampoco se sube.
+    {
+      let opsAhora = null;
+      try { opsAhora = await DB.opcionesDePropuesta(A.propuesta.id); } catch { opsAhora = null; }
+      if (!Array.isArray(opsAhora)) { avisar("No pude comprobar que la propuesta tiene su precio guardado: no subí nada. Vuelve a intentarlo con señal.", true); return; }
+      if (of8SinPrecio(opsAhora)) { avisar(OF8_SIN_PRECIO, true); return; }
+    }
     const btn = $("alc-al-portal");
     btn.disabled = true; btn.textContent = "Subiendo…";
     try {
@@ -25507,6 +25707,14 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const silencioso = !!(opciones && opciones.silencioso);
     const A = alcActivo;
     if (!A) return false;
+    // ── CO con opciones (17-dic, Edgar) [guardar-freno]: una orden de cambio con opciones NO se guarda desde aquí, ni con el
+    // botón ni sola: este guardado rehace la propuesta entera desde la hoja, y un CO no sale de una hoja. No se escribe nada.
+    if (A.es_co || alcEsCO(A.propuesta)) {
+      A.guardado_pendiente = false;
+      avisar(ALC_CO_AVISO, true);
+      return false;
+    }
+    // ── /CO con opciones [guardar-freno]
     const btn = $("alc-guardar");
     if (!silencioso) { const K = alcCandadoRevision(); if (A.contrato && !K.ok) { avisar("Candado: " + K.motivo, true); return false; } }
     if (A.armado && A.armado.vieja) {
@@ -25541,6 +25749,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     }
     A.guardando_propuesta = true;
     if (btn) { btn.disabled = true; btn.textContent = "Guardando…"; }
+    let notaPrecio = "";   // O-F8: lo que se le dice a Edgar del precio que faltaba (si faltaba)
     try {
       alcRecoger();
       alcCalcularSeguro();
@@ -25570,7 +25779,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
                               // 20-oct (pliego §12.5 y §12.8): la orden de Edgar con su lista y su resultado, y lo que se mide
                               ...(alcOrdenParaGuardar(A) ? { orden: alcOrdenParaGuardar(A) } : {}),
                               medida: alcMedidaDeGuardado(A.medida),
-                              ...(alcAsiParaGuardar(A) ? { asi_lo_hice: alcAsiParaGuardar(A) } : {}) },
+                              ...(alcAsiParaGuardar(A) ? { asi_lo_hice: alcAsiParaGuardar(A) } : {}),
+                              // (17-dic) por si acaso: si la propuesta traía la marca «co», este guardado (que rehace
+                              // alcance_decisiones entero) NUNCA la quita. El freno de arriba ya no deja llegar aquí con un CO.
+                              ...alcConservarCO(A.propuesta && A.propuesta.alcance_decisiones) },
         // v252: la base del precio de esta propuesta (si la columna aún no existe en la base, db.js guarda sin ella)
         pricing_basis: dec.pricing_basis || "quantities",
         alcance_estado: A.contrato ? "armado" : (A.salida ? "redactado" : "leido"),
@@ -25613,7 +25825,73 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         if (Object.keys(cambiosProy).length) { await DB.cambiarProyecto(A.proyecto.id, cambiosProy); Object.assign(A.proyecto, cambiosProy); }
       } catch { /* no frena el guardado del alcance */ }
       if (A.propuesta) {
+        // O-F8 (14-dic): lo que la propuesta y la ficha decían ANTES de guardar (para comparar con la hoja)
+        const al0 = A.propuesta.alcance_leido;
+        const precioAntes = al0 && typeof al0 === "object" ? al0.precio : null;
+        const pFicha0 = proyectos().find(x => x.id === A.proyecto.id);
+        const contratoAntes = pFicha0 && pFicha0.contrato != null ? pFicha0.contrato : A.proyecto.contrato;
+        const dec0 = A.propuesta.alcance_decisiones;
+        const dudaAntes = dec0 && typeof dec0 === "object" && dec0.precio_en_duda && typeof dec0.precio_en_duda === "object" ? dec0.precio_en_duda : null;
+        // O-F8 (14-dic): una propuesta creada sin sus renglones de precio (como la de CCB) le sale al cliente sin precio.
+        // Guardar los pone SOLO si salen sin ninguna duda de la hoja (ver of8PrecioQueFalta); si hay duda, no inventa: se
+        // lo dice a Edgar. Con la revisión todavía con puntos (guardar solo), no se pone.
+        // (revisión del 14-dic) Se mira ANTES de guardar: mientras la propuesta no tenga su precio, este guardado NO pisa lo
+        // apuntado (alcance_leido.precio) con la hoja, y la duda queda guardada (alcance_decisiones.precio_en_duda). Así el
+        // toque siguiente no encuentra «todo confirmado» por lo que el anterior acaba de escribir.
+        let opsAhora = null;
+        try { opsAhora = await DB.opcionesDePropuesta(A.propuesta.id); } catch { opsAhora = null; }
+        // (17-dic, R2-3) Si esa lectura falló (sin señal), NO se sabe si tiene precio: no se afirma que le falta. No se
+        // pregunta ni se crea nada, lo apuntado y la duda de antes se quedan como estaban, y se le dice que no se comprobó.
+        const leyoOps = Array.isArray(opsAhora);
+        const conPrecio = leyoOps && opsAhora.length > 0 && !of8SinPrecio(opsAhora);
+        let veredicto = { crear: false, motivo: null };
+        // (17-dic) por si acaso: a una propuesta con la marca «co» no se le pone ni se le pregunta ningún precio (sus opciones
+        // no son de esta pantalla)
+        const marcaCO = !!(dec0 && typeof dec0 === "object" && dec0.co !== undefined);
+        if (leyoOps && !marcaCO && (!silencioso || abierto)) {
+          const docsP = ((pFicha0 && pFicha0.docs) || []).filter(x => String(x.propuestaId || "") === String(A.propuesta.id));
+          const firmadaYa = A.propuesta.estado === "firmada" || docsP.some(x => x.firmadoEl);
+          // un PDF de esta propuesta esperando firma (lo mismo que mira el candado ux_un_contrato_vivo_por_propuesta)
+          const pdfVivo = docsP.some(x => x.pideFirma && !x.firmadoEl);
+          veredicto = of8PrecioQueFalta({
+            opciones: opsAhora, estadoPropuesta: A.propuesta.estado, estadoObra: pFicha0 ? pFicha0.estado : A.proyecto.estado,
+            firmada: firmadaYa, base: cta.base, pcts: cta.pcts, hitos: cta.hitos, addons: cta.addons,
+            precioGuardado: precioAntes, contratoFicha: contratoAntes,
+            basePapel: A.contrato && A.contrato.cuenta ? A.contrato.cuenta.base : null,
+            duda: dudaAntes, pdfVivo
+          });
+          // con duda (y sin PDF esperando firma), desde el botón se le pregunta enseñándole las cifras; decide él
+          if (veredicto.preguntar && !silencioso) {
+            const si = await confirmar(of8Pregunta(veredicto.duda), { si: `Sí, ponle ${of8Cifra(veredicto.duda.hoja)}`, no: "No, déjala sin precio" });
+            veredicto = si ? { crear: true, motivo: null, limpiar: true } : { ...veredicto, dijoNo: true };
+          }
+        }
+        if (!conPrecio && !veredicto.crear) campos.alcance_leido.precio = precioAntes === undefined ? null : precioAntes;
+        if (!conPrecio && !veredicto.limpiar) {
+          if (veredicto.duda) campos.alcance_decisiones.precio_en_duda = { ...veredicto.duda, desde: veredicto.duda.desde || new Date().toISOString() };
+          else if (dudaAntes) campos.alcance_decisiones.precio_en_duda = dudaAntes;
+        }
         await DB.guardarAlcance(A.propuesta.id, campos);
+        // lo guardado, también aquí (si la recarga de abajo falla, el toque siguiente sigue viendo la duda)
+        A.propuesta.alcance_leido = campos.alcance_leido;
+        A.propuesta.alcance_decisiones = campos.alcance_decisiones;
+        if (!leyoOps) {
+          notaPrecio = " No pude comprobar el precio guardado de la propuesta; vuelve a tocar «Guardar en la propuesta» con señal.";
+        } else if (veredicto.crear) {
+          try {
+            await DB.crearOpciones(alcFilasOpciones(A, cta, L, d));
+            notaPrecio = " El precio que le faltaba a la propuesta quedó puesto con el de la hoja.";
+          } catch (eP) {
+            notaPrecio = ` Ojo: esta propuesta no tiene precio guardado y no pude ponerlo (${eP.message}). Vuelve a tocar «Guardar en la propuesta».`;
+          }
+        } else if (veredicto.dijoNo) {
+          notaPrecio = ` Ojo: esta propuesta sigue sin precio guardado porque dijiste que no (${of8Cifras(veredicto.duda)}). Hasta que lo tenga, el cliente no la puede firmar.`;
+        } else if (veredicto.motivo) {
+          notaPrecio = ` Ojo: esta propuesta no tiene precio guardado y no lo puse porque ${veredicto.motivo}` +
+            (veredicto.duda ? ` (${of8Cifras(veredicto.duda)})` : "") + ". Hasta que lo tenga, el cliente no la puede firmar." +
+            (veredicto.pasos ? ` ${veredicto.pasos}.` : "") +
+            (veredicto.preguntar ? " Toca «Guardar en la propuesta» y te enseño las cifras para que decidas tú." : "");
+        }
       } else {
         const hasta = new Date(hoyFlorida().getTime());
         hasta.setDate(hasta.getDate() + Alcance.leerVence(d.vence, hoyFlorida()));
@@ -25623,21 +25901,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         A.propuesta = creada[0];
         // lo guardado en el teléfono como «nueva» pasa a ser de esta variante
         alcMudarLlaveLocal(A.proyecto.id, A.propuesta.id);
-        const filas = [{
-          propuesta_id: A.propuesta.id, letra: "A", es_addon: false,
-          titulo: (A.salida && A.salida.proyecto_en && A.salida.proyecto_en.en) || d.proyecto || "Base",
-          alcance: L.items.map(i => ({ titulo: i.titulo, detalles: i.detalles })),
-          no_incluye: L.no_incluye.map(x => x.texto),
-          precio: cta.base / 100, orden: 0,
-          hitos_plan: cta.hitos.map(h => ({ titulo: `Milestone ${h.n} — ${h.pct}%`, monto: h.centavos / 100,
-                                            pct: h.pct, es_deposito: h.es_deposito, disparador: h.disparador || "" }))
-        }].concat(cta.addons.map((a, k) => ({
-          propuesta_id: A.propuesta.id, letra: a.letra, es_addon: true,
-          titulo: ((A.salida && A.salida.opciones && A.salida.opciones[k] && A.salida.opciones[k].titulo &&
-                    A.salida.opciones[k].titulo.en) || a.titulo),
-          alcance: (L.opciones[k] || {}).detalles || [], no_incluye: [],
-          precio: a.centavos / 100, hitos_plan: [], orden: k + 1
-        })));
+        const filas = alcFilasOpciones(A, cta, L, d);
         await DB.crearOpciones(filas);
         const cambios = {};
         if (d.cliente && !A.proyecto.cliente) cambios.cliente = d.cliente;
@@ -25672,13 +25936,13 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       if (silencioso) {
         A.guardado_solo = { R: A.revision || null, donde: "propuesta" };
         if (alcActivo === A) pintarAlcance();
-        avisar("Lo arreglado quedó guardado en la propuesta.");
+        avisar("Lo arreglado quedó guardado en la propuesta." + notaPrecio, !!notaPrecio && /^ Ojo/.test(notaPrecio));
         return true;
       }
       pintarAlcance();
-      avisar(A.variantes.length > 1
+      avisar((A.variantes.length > 1
         ? `Guardado ✓ — este proyecto tiene ${A.variantes.length} alcances`
-        : "Guardado en la propuesta ✓");
+        : "Guardado en la propuesta ✓") + notaPrecio, /^ Ojo/.test(notaPrecio));
       return true;
     } catch (err) {
       // (revisión) el botón «Guardar en la propuesta» puede estar con candado: el guardado solo tiene el suyo
