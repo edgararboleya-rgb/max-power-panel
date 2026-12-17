@@ -142,7 +142,25 @@
       dosFirmas: "Someone else also signs (both owners)",
       firma2Nombre: "Second signer's full legal name",
       firma2Dibuja: "Second signer: draw your signature",
-      firma2Falta: "The second signer needs their name and their signature."
+      firma2Falta: "The second signer needs their name and their signature.",
+      // ── v41 (16-dic, Edgar) [co-textos]: la orden de cambio con opciones (el cliente elige UNA y firma por su precio)
+      coT: "Change Order #{n}",
+      coSub: "Choose one option, then sign the change order below. You can change your choice until you sign.",
+      coVence: "This change order is valid through ",
+      coVencida: "This change order has expired. Message us and we'll send you an updated price.",
+      coOpcion: "Option {n}", coElegir: "Choose this option", coElegida: "Your choice", coNoElegida: "Not selected",
+      coFirmaAqui: "Sign the change order below",
+      coFirmaPor: "You are signing for {x} — Option {n}.",
+      coFaltaElegir: "Please choose one option in the change order first, then sign.",
+      coVerOpciones: "See the options",
+      coFirmado: "Signed — Option {n}, {x}",
+      coNoGuardado: "Not saved — tap Choose this option",
+      coPrecioCambio: "Max Power updated this change order. Please review the options and sign again.",
+      coTotalCambio: "The price of your option changed. Please review the options and sign again.",
+      coNoIncTodas: "Not included (all options)",
+      // (tercera revisión, 16-dic) sin la nota del CO: que lea el papel antes de elegir
+      coLeerPapel: "Before you choose, open the change order document: it explains how the options work."
+      // ── /v41 [co-textos]
     } : {
       opcNoInc: "No incluye:", opcVence: "Esta propuesta vale hasta el ",
       opcT: "Tu propuesta", opcT2: "Tus propuestas", opcSub: "Toca la que quieras. Puedes cambiarla hasta que firmes.",
@@ -188,7 +206,25 @@
       dosFirmas: "Firma otra persona también (los dos dueños)",
       firma2Nombre: "Nombre legal completo del segundo firmante",
       firma2Dibuja: "Segundo firmante: dibuja tu firma",
-      firma2Falta: "Al segundo firmante le falta su nombre o su firma."
+      firma2Falta: "Al segundo firmante le falta su nombre o su firma.",
+      // ── v41 (16-dic, Edgar) [co-textos]: la orden de cambio con opciones, en español
+      coT: "Orden de cambio #{n}",
+      coSub: "Elige una opción y después firma la orden de cambio abajo. Puedes cambiar tu elección hasta que firmes.",
+      coVence: "Esta orden de cambio vale hasta el ",
+      coVencida: "Esta orden de cambio venció. Escríbenos y te mandamos el precio al día.",
+      coOpcion: "Opción {n}", coElegir: "Elegir esta opción", coElegida: "Tu elección", coNoElegida: "No elegida",
+      coFirmaAqui: "Firma la orden de cambio abajo",
+      coFirmaPor: "Vas a firmar por {x} — Opción {n}.",
+      coFaltaElegir: "Primero elige una opción en la orden de cambio y después firma.",
+      coVerOpciones: "Ver las opciones",
+      coFirmado: "Firmada — Opción {n}, {x}",
+      coNoGuardado: "Sin guardar — toca Elegir esta opción",
+      coPrecioCambio: "Max Power actualizó esta orden de cambio. Revisa las opciones y vuelve a firmar.",
+      coTotalCambio: "El precio de tu opción cambió. Revisa las opciones y vuelve a firmar.",
+      coNoIncTodas: "No incluido (todas las opciones)",
+      // (tercera revisión, 16-dic) sin la nota del CO: que lea el papel antes de elegir
+      coLeerPapel: "Antes de elegir, abre el documento de la orden de cambio: explica cómo funcionan las opciones."
+      // ── /v41 [co-textos]
     };
     // Los textos nuevos de la tanda 3 viven en js/portal-frases.js, en los dos idiomas
     var NUEVOS = (window.MXP_PORTAL_TXT || {})[lang] || {};
@@ -467,6 +503,89 @@
           '<div class="cl-sows' + (sows.length > 1 ? ' dos' : '') + '">' + opciones + '</div></section>';
       }
 
+      // ── v41 (16-dic, Edgar) [co-opciones]: las órdenes de cambio con opciones (Change Order). Viajan aparte, en
+      // «cambios» (portal v41), y no tocan la propuesta ya firmada ni sus pagos. Cada una trae de 2 a 4 opciones que se
+      // EXCLUYEN: el cliente elige UNA (sin extras y sin depósito) y firma la orden de cambio por el precio de esa opción.
+      // El precio de verdad lo vuelve a contar el servidor al firmar: aquí solo se enseña. A quien solo coordina la obra
+      // (el contratista sin firma) no se le enseña nunca, igual que la propuesta.
+      var cambios = (!p.gc || p.gc.puede_firmar) ? ((paq && paq.cambios) || p.cambios || []).filter(function (c) {
+        return c && (c.opciones || []).length && ["enviada", "cambio_pedido", "firmada"].indexOf(c.estado) >= 0;
+      }) : [];
+      function coDe(d) {
+        if (!d || !d.propuesta_id) return null;
+        for (var ci = 0; ci < cambios.length; ci++) if (Number(cambios[ci].id) === Number(d.propuesta_id)) return cambios[ci];
+        return null;
+      }
+      function coOpcion(co, idOp) {
+        if (!co || idOp == null) return null;
+        for (var oi = 0; oi < co.opciones.length; oi++) if (Number(co.opciones[oi].id) === Number(idOp)) return co.opciones[oi];
+        return null;
+      }
+      // El número de la opción («1», «2», «3»): la letra que guardó Max Power, o su lugar en la lista
+      function coNum(co, op) { return op.letra ? String(op.letra) : String(co.opciones.indexOf(op) + 1); }
+      function coTitulo(co) { return co.numero ? F(TXT.coT, { n: co.numero }) : (co.titulo || F(TXT.coT, { n: "" })); }
+      // ── v41 (16-dic, Edgar) [co-noinc-comun]: si TODAS las opciones traen la misma lista de «Not included» (mismas
+      // líneas, mismo orden, sin contar espacios de los lados), se enseña UNA vez debajo de las tarjetas y no en cada una
+      // (en la CO de Blue Heron las tres traen las mismas 7 líneas: el teléfono las repetía tres veces). Si difieren en
+      // algo, cada tarjeta lleva la suya, como hasta hoy.
+      function coLineaNo(x) { return String(typeof x === "string" ? x : (x && x.texto) || "").trim(); }
+      function coNoIncComun(co) {
+        var ops = co.opciones || [];
+        if (ops.length < 2) return null;
+        var primera = null;
+        for (var oi = 0; oi < ops.length; oi++) {
+          var l = (ops[oi].no_incluye || []).map(coLineaNo);
+          if (!l.length) return null;
+          if (primera === null) { primera = l; continue; }
+          if (l.length !== primera.length) return null;
+          for (var li = 0; li < l.length; li++) if (l[li] !== primera[li]) return null;
+        }
+        return primera;
+      }
+      // ── /v41 [co-noinc-comun]
+      var cambiosHTML = cambios.filter(function (c) { return c.estado !== "firmada"; }).map(function (co) {
+        var opElegida = coOpcion(co, co.elegida_id);
+        var noIncComun = coNoIncComun(co); // [co-noinc-comun]
+        var tarjetas = co.opciones.map(function (op) {
+          var esta = !!(opElegida && opElegida === op);
+          var incluye = (op.incluye || []).slice(0, 14).map(function (x) {
+            return '<li>' + esc(typeof x === "string" ? x : (x && (x.item || x.titulo || x.texto)) || "") + '</li>'; }).join("");
+          var noinc = noIncComun ? "" : (op.no_incluye || []).slice(0, 12).map(function (x) { // [co-noinc-comun]: la común va abajo, una vez
+            return '<li>' + esc(typeof x === "string" ? x : (x && x.texto) || "") + '</li>'; }).join("");
+          return '<div class="cl-sow' + (esta ? ' elegida' : (opElegida ? ' apagada' : '')) + '" data-cocard="' + op.id + '" data-co="' + co.id + '">' +
+            '<div class="cl-sow-letra">' + esc(F(TXT.coOpcion, { n: coNum(co, op) })) + '</div>' +
+            '<div class="cl-op-tit">' + esc(op.titulo || "") + '</div>' +
+            '<div class="cl-op-precio">' + usd(op.precio) + '</div>' +
+            (incluye ? '<ul class="cl-op-lista">' + incluye + '</ul>' : '') +
+            (noinc ? '<div class="cl-op-no">' + esc(TXT.opcNoInc) + '<ul>' + noinc + '</ul></div>' : '') +
+            '<button type="button" class="btn sm ' + (esta ? 'btn-white' : 'btn-navy') + '" data-co-elegir="' + op.id + '" data-co="' + co.id + '"' +
+              (esta ? ' data-ya="1"' : '') + (co.vencida ? ' disabled style="opacity:.5"' : '') + '>' +
+              (esta ? svg("check", 20, 2.4) : '') + esc(esta ? TXT.coElegida : TXT.coElegir) + '</button>' +
+            (esta ? '<div class="cl-sow-nota ok">' + esc(TXT.coFirmaAqui) + '</div>'
+                  : (opElegida ? '<div class="cl-sow-nota">' + esc(TXT.coNoElegida) + '</div>' : '')) +
+          '</div>';
+        }).join("");
+        return '<section class="card card-white cl-propuesta cl-co" style="order:4" data-co-sec="' + co.id + '">' +
+          '<h2 class="label-cu cl-card-tit">' + esc(coTitulo(co)) + '</h2>' +
+          (co.ref ? '<div class="cl-nota mono" style="margin:-6px 0 8px">' + esc(co.ref) + '</div>' : '') +
+          '<p class="cl-nota">' + esc(co.vencida ? TXT.coVencida : TXT.coSub) +
+            (!co.vencida && co.vence ? ' ' + esc(TXT.coVence) + esc(fechaLlano(co.vence, { month: "long", day: "numeric", year: "numeric" })) + '.' : '') + '</p>' +
+          // ── v41 (16-dic, Edgar) [co-regla]: cómo funcionan las opciones, ANTES de las tarjetas y bien a la vista (la nota que puso
+          // Max Power en el CO, tal cual: en Blue Heron «Work starts with Option 1…»; sin nota, que abra el papel antes de elegir).
+          // Así no elige en la tarjeta sin saber la regla que está en el papel que firma.
+          (co.vencida ? '' : '<div class="cl-co-regla" data-co-regla="' + co.id + '" style="margin:0 0 .9rem;padding:.7rem .9rem;border-left:4px solid #2A5BD7;' +
+            'background:rgba(42,91,215,.08);border-radius:8px;font-size:.95rem;line-height:1.45">' + esc(co.nota ? String(co.nota) : TXT.coLeerPapel) + '</div>') +
+          // ── /v41 [co-regla]
+          '<div class="cl-sows">' + tarjetas + '</div>' +
+          // ── v41 (16-dic, Edgar) [co-noinc-comun]: la lista común, una vez, con el mismo estilo (hasta 12 líneas)
+          (noIncComun ? '<div class="cl-op-no cl-co-noinc" data-co-noinc="' + co.id + '" style="margin-top:.8rem">' +
+            esc(TXT.coNoIncTodas) + '<ul>' + noIncComun.slice(0, 12).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join("") +
+            '</ul></div>' : '') +
+          // ── /v41 [co-noinc-comun]
+          '</section>';
+      }).join("");
+      // ── /v41 [co-opciones]
+
       // ---- Los papeles: qué pide firma o aprobación, y la lista entera ----
       // Quien solo coordina la obra mira, pero no firma ni aprueba: quien contrata
       // es el dueño de la propiedad. En vez de un botón que el guardián va a negar,
@@ -482,6 +601,11 @@
       // Un contrato vencido ya no se puede firmar (el guardián lo niega): no se le pone el botón
       function vencido(d) { return !!(d.pide_firma && !d.firmado_el && d.vence && String(d.vence).slice(0, 10) < hoyFL); }
       var porFirmar = !puedeFirmarYo ? [] : docsOk.filter(function (d) {
+        // ── v41 (16-dic, Edgar) [co-firmar]: el papel de una orden de cambio que viene en «cambios» sí se firma (aunque su
+        // propuesta no esté entre las propuestas), mientras la orden siga sin firmar y no haya vencido
+        var coD = d.pide_firma ? coDe(d) : null;
+        if (coD) return !d.firmado_el && coD.estado !== "firmada" && !coD.vencida && !vencido(d);
+        // ── /v41 [co-firmar]
         // O-F12 (revisión del 28-nov): un contrato cuya propuesta ya no viene en el paquete (otra de la obra se firmó, o
         // Max Power la retiró) no se firma: sin botón (el servidor también lo niega)
         if (d.pide_firma && d.propuesta_id && sows.length && !sowDe(d)) return false;
@@ -522,6 +646,17 @@
             var quien = (d.firma_nombre || "") + (d.firma2_nombre ? TXT.yOtro + d.firma2_nombre : "");
             detalle.push(esc(F(TXT.firmadoPor, { x: quien, d: fechaLlano(String(d.firmado_el).slice(0, 10), { month: "short", day: "numeric", year: "numeric" }) })));
             if (d.contrafirma_el) detalle.push(esc(TXT.ambos));
+            // ── v41 (16-dic, Edgar) [co-firmada]: la orden de cambio firmada dice qué opción se firmó y por cuánto
+            var coF = coDe(d), opF = coF && coF.estado === "firmada" ? coOpcion(coF, coF.elegida_id) : null;
+            if (opF) detalle.push(esc(F(TXT.coFirmado, { n: coNum(coF, opF), x: usd(coF.total_aceptado != null ? coF.total_aceptado : opF.precio) })));
+            // ── /v41 [co-firmada]
+          // ── v41 (16-dic, Edgar) [co-vencida]: la orden de cambio vencida (por la fecha de la orden, aunque su papel no
+          // tenga fecha) se dice en la lista como un contrato vencido, con «Pedir un cambio» para pedir el precio al día
+          } else if (coDe(d) && coDe(d).vencida) {
+            chip = '<span class="chip chip-pill cl-chip-gris">' + esc(TXT.stVencido) + '</span>';
+            detalle.push(esc(TXT.coVencida));
+            if (puedeFirmarYo) extraFila = '<button type="button" class="btn sm btn-white cl-doc-cambio" data-cambio="' + d.id + '">' + esc(TXT.cambioBtn) + '</button>';
+          // ── /v41 [co-vencida]
           } else if (vencido(d)) {
             chip = '<span class="chip chip-pill cl-chip-gris">' + esc(TXT.stVencido) + '</span>';
             detalle.push(esc(TXT.opcVencida));
@@ -843,10 +978,13 @@
         // en la computadora, dos columnas: el trabajo a la izquierda, lo demás a la derecha;
         // en la pantalla ancha (>=1280) la columna A se parte en dos (cl-sub-1 y cl-sub-2):
         // la propuesta a la izquierda y lo demás en el centro (sin propuesta: etapas y trabajos a la izquierda)
+        // ── v41 (16-dic, Edgar) [co-lugar]: la orden de cambio va donde va la propuesta (debajo de ella si hay las dos);
+        // sin orden de cambio, cambiosHTML está vacío y todo queda como antes
         '<div class="cl-cuerpo">' +
           '<div class="cl-col cl-col-a">' +
-            '<div class="cl-sub cl-sub-1">' + (opciones ? opciones : etapas + trabajos) + '</div>' +
-            '<div class="cl-sub cl-sub-2">' + firmas + (opciones ? etapas + trabajos : '') + visita + decisiones + diario + '</div>' +
+            '<div class="cl-sub cl-sub-1">' + ((opciones || cambiosHTML) ? opciones + cambiosHTML : etapas + trabajos) + '</div>' +
+            '<div class="cl-sub cl-sub-2">' + firmas + ((opciones || cambiosHTML) ? etapas + trabajos : '') + visita + decisiones + diario + '</div>' +
+        // ── /v41 [co-lugar]
           '</div>' +
           '<div class="cl-col cl-col-b">' + deuda + par + inspecciones + documentos + pagos + garantia + contratista + '</div>' +
         '</div>';
@@ -957,6 +1095,27 @@
       function eleccionDe(docId) {
         var d = null;
         for (var di = 0; di < docsOk.length; di++) if (docsOk[di].id === docId) { d = docsOk[di]; break; }
+        // ── v41 (16-dic, Edgar) [co-eleccion]: el papel de una orden de cambio se firma por la opción ELEGIDA, sin extras y
+        // sin reparto de pagos. Sin opción elegida, no se abre la firma: se le pide que elija primero.
+        var co = coDe(d);
+        if (co) {
+          if (co.estado === "firmada") return null;
+          var op = coOpcion(co, co.elegida_id);
+          if (!op) return { co: co.id, faltaElegir: true };
+          // (revisión del 16-dic) segunda guarda: la tarjeta que la pantalla marca «Your choice» tiene que ser ESA opción.
+          // Si no cuadra (un guardado a medias), no se firma: se le pide que elija otra vez.
+          var marcada = caja.querySelector('[data-cocard][data-co="' + co.id + '"].elegida');
+          if (!marcada || Number(marcada.dataset.cocard) !== Number(op.id)) return { co: co.id, faltaElegir: true };
+          var precioCo = Number(op.precio);
+          return {
+            co: co.id,
+            eleccion: { propuesta_id: co.id, base_id: op.id, addons: [], total_visto: precioCo, reparto_visto: [] },
+            totalTxt: usd(precioCo),
+            frase: F(TXT.coFirmaPor, { x: usd(precioCo), n: coNum(co, op) }),
+            detalle: ""
+          };
+        }
+        // ── /v41 [co-eleccion]
         var s = d ? sowDe(d) : null;
         if (!s || s.estado === "firmada" || !caja.querySelector('[data-sowcard="' + s.id + '"]')) return null;
         var c = cuentasSow(s.id);
@@ -979,6 +1138,61 @@
           mandar({ accion: "elegir_propuesta", propuesta_id: idSow, addons: c.marcados }, b);
         });
       });
+      // ── v41 (16-dic, Edgar) [co-elegir]: el cliente elige UNA opción de la orden de cambio (sin extras). Se guarda en el
+      // servidor y la página se vuelve a pintar con lo guardado (la elegida en verde, las otras apagadas).
+      // (revisión del 16-dic) Mientras se guarda, «Review and sign» espera apagado: si no, se podía abrir la firma con la
+      // opción de antes y firmar otra opción (y otro precio) que la que la pantalla marca después.
+      function coPorId(idCo) {
+        for (var ci = 0; ci < cambios.length; ci++) if (Number(cambios[ci].id) === idCo) return cambios[ci];
+        return null;
+      }
+      caja.querySelectorAll("[data-co-elegir]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          if (b.dataset.ya === "1") return; // ya es la elegida: no hay nada que guardar
+          var idCo = Number(b.dataset.co), idOp = Number(b.dataset.coElegir);
+          var botonesCo = caja.querySelectorAll('[data-co-elegir][data-co="' + idCo + '"]');
+          botonesFirma(true);
+          botonesCo.forEach(function (x) { x.disabled = true; });
+          b.textContent = TXT.guardando;
+          fetch(PORTAL, { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(conAccion({ accion: "elegir_propuesta", propuesta_id: idCo, opcion_id: idOp })) })
+            .then(function (r) {
+              if (!r.ok) { var e = new Error("bad"); e.estado = r.status; throw e; }
+              // Guardado: se vuelve a pintar con lo de verdad (los botones de firma vuelven encendidos con la página nueva)
+              return cargar().catch(function () {
+                // Se guardó pero no se pudo volver a pintar: se apunta aquí lo guardado, para que la pantalla y la firma
+                // digan la MISMA opción
+                var co = coPorId(idCo);
+                if (co) co.elegida_id = idOp;
+                caja.querySelectorAll('[data-cocard][data-co="' + idCo + '"]').forEach(function (card) {
+                  var es = Number(card.dataset.cocard) === idOp;
+                  card.classList.toggle("elegida", es); card.classList.toggle("apagada", !es);
+                  var nota = card.querySelector(".cl-sow-nota");
+                  if (nota) nota.remove();
+                  card.insertAdjacentHTML("beforeend", es ? '<div class="cl-sow-nota ok">' + esc(TXT.coFirmaAqui) + '</div>'
+                    : '<div class="cl-sow-nota">' + esc(TXT.coNoElegida) + '</div>');
+                });
+                botonesCo.forEach(function (x) {
+                  var es = Number(x.dataset.coElegir) === idOp;
+                  x.disabled = false;
+                  x.className = "btn sm " + (es ? "btn-white" : "btn-navy");
+                  if (es) { x.dataset.ya = "1"; x.innerHTML = svg("check", 20, 2.4) + esc(TXT.coElegida); }
+                  else { delete x.dataset.ya; x.textContent = TXT.coElegir; }
+                });
+                botonesFirma(false);
+              });
+            })
+            .catch(function (e) {
+              // No se guardó: lo guardado sigue siendo lo de antes, que es lo que la pantalla sigue marcando (y lo que se firma)
+              botonesCo.forEach(function (x) { x.disabled = false; });
+              b.textContent = TXT.coNoGuardado;
+              botonesFirma(false);
+              // el servidor dijo que no (ya firmada en otra pestaña, o vencida): se pinta como está de verdad
+              if (e && e.estado >= 400 && e.estado < 500) cargar().catch(function () {});
+            });
+        });
+      });
+      // ── /v41 [co-elegir]
       // Pedir un cambio en vez de firmar: siempre visible junto a la firma
       caja.querySelectorAll("[data-cambio]").forEach(function (b) {
         b.addEventListener("click", function () { abrirCambio(Number(b.dataset.cambio) || null); });
@@ -994,6 +1208,15 @@
             // O-F12: la elección se toma al abrir la ventana (lo que dice la ventana es lo que viaja con la firma)
             abrirFirma(id, b.dataset.titulo || "", b.dataset.url || "", b.dataset.visto === "1", eleccionDe(id));
           };
+          // ── v41 (16-dic, Edgar) [co-falta]: una orden de cambio sin opción elegida: ni consentimiento ni firma, se le dice
+          // que elija primero (y un botón lo lleva a las opciones)
+          var dCo = null;
+          for (var dj = 0; dj < docsOk.length; dj++) if (docsOk[dj].id === id) { dCo = docsOk[dj]; break; }
+          if (coDe(dCo)) {
+            var infoCo = eleccionDe(id);
+            if (infoCo && infoCo.faltaElegir) { pedirElegirCo(b.dataset.titulo || "", infoCo.co); return; }
+          }
+          // ── /v41 [co-falta]
           // Los avisos y el permiso van ANTES de abrir el contrato
           if (b.dataset.consentido === "1") abrir();
           else pedirConsentimiento(id, abrir);
@@ -1078,6 +1301,34 @@
       dlg.querySelector(".cl-visor-cerrar").addEventListener("click", function () { dlg.close(); });
       if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
     }
+
+    // ── v41 (16-dic, Edgar) [co-falta]: la ventanita de «elige primero una opción» de la orden de cambio. No firma ni pide
+    // nada: «See the options» cierra y lleva a las opciones de ESA orden de cambio.
+    function pedirElegirCo(titulo, coId) {
+      if (document.querySelector(".cl-firma-fondo")) return;
+      var fondo = document.createElement("div");
+      fondo.className = "cl-firma-fondo";
+      fondo.innerHTML =
+        '<div class="cl-firma-caja" role="dialog" aria-modal="true">' +
+          '<h3>' + esc(TXT.firmaTitulo) + '</h3>' +
+          '<div class="cl-firma-doc">' + svg("doc", 20) + '<span>' + esc(titulo) + '</span></div>' +
+          '<p class="cl-firma-nota cl-firma-total" id="cl-co-falta"><strong>' + esc(TXT.coFaltaElegir) + '</strong></p>' +
+          '<div class="cl-firma-botones">' +
+            '<button type="button" class="cl-boton" id="cl-co-ver">' + esc(TXT.coVerOpciones) + '</button>' +
+            '<button type="button" class="cl-boton secundario" id="cl-co-no">' + esc(TXT.firmaCancelar) + '</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(fondo);
+      fondo.querySelector("#cl-co-no").addEventListener("click", function () { fondo.remove(); });
+      fondo.querySelector("#cl-co-ver").addEventListener("click", function () {
+        fondo.remove();
+        var sec = caja.querySelector('[data-co-sec="' + coId + '"]');
+        if (!sec) return;
+        var suaveCo = !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        try { sec.scrollIntoView({ block: "start", behavior: suaveCo ? "smooth" : "auto" }); } catch (e) { /* sin desplazar no pasa nada */ }
+      });
+    }
+    // ── /v41 [co-falta]
 
     // ---- Aprobar un documento: primero se abre y se lee, luego «Aprobar» ----
     // La acción es la de siempre (aprobar_doc); la ventanita solo evita aprobar
@@ -1227,7 +1478,9 @@
         '<div class="cl-firma-caja" role="dialog" aria-modal="true">' +
           '<h3>' + esc(TXT.firmaTitulo) + '</h3>' +
           '<div class="cl-firma-doc">' + svg("doc", 20) + '<span>' + esc(titulo) + '</span></div>' +
-          (info ? '<p class="cl-firma-nota cl-firma-total"><strong>' + esc(F(TXT.firmaPorX, { x: info.totalTxt })) + '</strong>' +
+          // ── v41 (16-dic, Edgar) [co-ventana]: la orden de cambio trae su frase («You are signing for $X — Option N.»)
+          (info ? '<p class="cl-firma-nota cl-firma-total"><strong>' + esc(info.frase || F(TXT.firmaPorX, { x: info.totalTxt })) + '</strong>' +
+          // ── /v41 [co-ventana]
             (info.detalle ? ' ' + esc(info.detalle) : '') + '</p>' : '') +
           puerta +
           '<input type="text" id="cl-firma-nombre" placeholder="' + esc(TXT.firmaNombre) + '" autocomplete="name">' +
@@ -1406,6 +1659,15 @@
             : j.error === "elige primero una propuesta" ? "falta_elegir" : j.error === "no disponible" ? "no_disponible" : ""));
           var enLaVentana = { falta_elegir: TXT.firmaFaltaElegir, vencida: TXT.opcVencida, falta_consentimiento: TXT.firmaConsentFalta };
           var arriba = { total_distinto: TXT.firmaTotalCambio, precio_cambio: TXT.firmaPrecioCambio, otra_propuesta: TXT.firmaFaltaElegir };
+          // ── v41 (16-dic, Edgar) [co-negativa]: en una orden de cambio, las frases hablan de la orden de cambio y el aviso
+          // sale arriba de SUS opciones
+          var selArriba = null;
+          if (info && info.co) {
+            enLaVentana.falta_elegir = TXT.coFaltaElegir; enLaVentana.vencida = TXT.coVencida; arriba.otra_propuesta = TXT.coFaltaElegir;
+            arriba.precio_cambio = TXT.coPrecioCambio; arriba.total_distinto = TXT.coTotalCambio;
+            selArriba = '[data-co-sec="' + info.co + '"]';
+          }
+          // ── /v41 [co-negativa]
           b.disabled = false;
           if (enLaVentana[cod]) {
             b.textContent = TXT.firmaEnviar;
@@ -1413,7 +1675,7 @@
           } else if (arriba[cod]) {
             // El precio no es el de su pantalla: se cierra la ventana, se pinta lo de verdad y se le dice arriba
             fondo.remove();
-            cargar().then(function () { avisoArriba(arriba[cod]); }).catch(function () {});
+            cargar().then(function () { avisoArriba(arriba[cod], selArriba); }).catch(function () {}); // v41 [co-negativa]: selArriba
           } else if (cod === "recargar") {
             location.reload();
           } else if (cod === "no_disponible") {
@@ -1427,12 +1689,14 @@
       });
     }
     // O-F12: un aviso en rojo arriba de la propuesta (o de la página), después de volver a pintarla
-    function avisoArriba(texto) {
+    // ── v41 (16-dic, Edgar) [co-negativa]: «sel» (opcional) dice en qué tarjeta va el aviso (la de una orden de cambio)
+    function avisoArriba(texto, sel) {
       var aviso = document.createElement("div");
       aviso.className = "cl-aviso-rojo cl-aviso-arriba";
       aviso.setAttribute("role", "alert");
       aviso.textContent = texto;
-      var tarjeta = caja.querySelector(".cl-propuesta");
+      var tarjeta = (sel && caja.querySelector(sel)) || caja.querySelector(".cl-propuesta");
+      // ── /v41 [co-negativa]
       if (tarjeta && tarjeta.children.length > 1) tarjeta.insertBefore(aviso, tarjeta.children[1]);
       else caja.insertBefore(aviso, caja.firstChild);
       try { aviso.scrollIntoView({ block: "center" }); } catch (e) { /* sin desplazar no pasa nada */ }
