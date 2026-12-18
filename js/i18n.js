@@ -1076,12 +1076,12 @@
       "Subiendo…": "Uploading…", "Guardando…": "Saving…",
       "Papel actualizado ✓ — el equipo y los portales ya ven el nuevo": "Document updated ✓ — the team and the portals now see the new one",
       "Fecha guardada ✓": "Date saved ✓",
-      // Guía del código eléctrico (NEC 2023)
-      "Código eléctrico — guía de campo (NEC 2023)": "Electrical code — field guide (NEC 2023)",
+      // Guía del código eléctrico (O-F31: NEC 2020 / 2023)
+      "Código eléctrico — guía de campo (NEC 2020 / 2023)": "Electrical code — field guide (NEC 2020 / 2023)",
       "Los números que se usan en la obra, con su artículo al lado. El texto oficial se confirma en":
         "The numbers used on the job, with their article next to them. The official text is confirmed in",
-      "(Florida: FBC 8ª edición, base NEC 2023). Detectores de humo: FBC-R R314 / NFPA 72, no NEC. Para un caso raro o una discusión con un inspector: pregúntale a Claude y te da el artículo exacto con la frase textual.":
-        "(Florida: FBC 8th edition, based on NEC 2023). Smoke detectors: FBC-R R314 / NFPA 72, not NEC. For an unusual case or a discussion with an inspector: ask Claude and it gives you the exact article with the verbatim text.",
+      "(Florida: la 8ª edición del FBC usa el NEC 2020; la 9ª, desde el 31 de diciembre de 2026, el NEC 2023; manda la del permiso). Detectores de humo: FBC-R R314 / NFPA 72, no NEC. Para un caso raro o una discusión con un inspector: pregúntale a Claude y te da el artículo exacto con la frase textual.":
+        "(Florida: the FBC 8th edition uses NEC 2020; the 9th, from December 31, 2026, uses NEC 2023; the one in force when the permit was applied for governs). Smoke detectors: FBC-R R314 / NFPA 72, not NEC. For an unusual case or a discussion with an inspector: ask Claude and it gives you the exact article with the verbatim text.",
       "Cable Romex (NM) — amperaje máximo": "Romex cable (NM) — max ampacity",
       "THHN en tubería — amperaje (75°C)": "THHN in conduit — ampacity (75°C)",
       "Servicio o feeder de vivienda — calibre": "Dwelling service or feeder — wire size",
@@ -1117,7 +1117,7 @@
       "Fondo": "Depth", "Ancho": "Width", "Alto libre": "Headroom", "Breaker más alto": "Highest breaker",
       "máx 6 ft 7 in del piso": "max 6 ft 7 in above the floor",
       "Dispositivo (toma/switch)": "Device (receptacle/switch)", "cuenta DOBLE": "counts DOUBLE",
-      "Tierras": "Grounds", "todas juntas = 1 (la mayor)": "all together = 1 (the largest)",
+      "Tierras": "Grounds", "las primeras 4 = 1 (la mayor) · +¼ por cada una de más": "the first 4 = 1 (the largest) · +¼ for each extra one",
       "Caja 4\" sq × 2-1/8\"": "4\" sq box × 2-1/8\"",
       // Contratistas (GC) y su portal
       "Contratistas (GC) y su portal": "Contractors (GC) and their portal",
@@ -2899,8 +2899,9 @@
       // Aviso del overhead
       "El overhead por hora": "Overhead per hour",
       // (O-F14) el botón «Poner $X en los tres escenarios» se quitó: la cuenta es solo una referencia
-      "Esta cuenta es solo una referencia: si a la lista de gastos generales le falta algo, sale de menos. El overhead que manda es el de los escenarios, y la app no lo cambia sola. Si un día decides otro número, pídeselo a Claude.":
-        "This figure is only a reference: if the overhead expense list is missing something, it comes out low. The overhead that counts is the one in the scenarios, and the app doesn't change it on its own. If you ever decide on another number, ask Claude to set it.",
+      // (O-F32) y, con O-F5 arreglado, la nota vuelve a mandar a «Escenarios»
+      "Esta cuenta es solo una referencia: si a la lista de gastos generales le falta algo, sale de menos. El overhead que manda es el de los escenarios, y la app no lo cambia sola. Si un día decides otro número, cámbialo en «Escenarios — tarifas y cuadrilla», abajo de la lista de estimados: la casilla «Overhead ($/hora)» de cada escenario.":
+        "This figure is only a reference: if the overhead expense list is missing something, it comes out low. The overhead that counts is the one in the scenarios, and the app doesn't change it on its own. If you ever decide on another number, change it in “Scenarios — rates and crew”, below the list of estimates: the “Overhead ($/hour)” box in each scenario.",
       "Tus gastos generales son": "Your overhead expenses are",
       ". Repartidos entre las": ". Spread across the",
       "que pusiste, salen": "you entered, that comes to",
@@ -3223,6 +3224,118 @@
       // La nota que el código pone al crear un evento («Agregado por Edgar Arboleya»)
       [/^Agregado por ([A-ZÁÉÍÓÚÑ][\wáéíóúñ]*(?: [A-ZÁÉÍÓÚÑ][\wáéíóúñ]*)?)$/, "Added by $1"]
     );
+
+    // ---------- (17-dic) Lo nuevo de la 320: la ayuda de la inspección (calendario) y O-F8 («Firmar yo», el precio
+    // que le falta a una propuesta y la negativa de «Subir el PDF al portal»; esto último solo lo ve el dueño) ----------
+    Object.assign(D, {
+      "Para que salga como inspección, empieza la descripción por «Inspección:»":
+        "To show it as an inspection, start the description with “Inspection:”",
+      "Apuntar mi firma": "Record my signature",
+      "Firmar yo ya, antes de mandarlo": "Sign it myself now, before sending it",
+      "El cliente ya firmó: el PDF sellado no cambia": "The client already signed: the sealed PDF doesn't change",
+      "No hace falta: tu firma se pone sola cuando firme el cliente": "Not needed: your signature is added automatically when the client signs",
+      "Tu firma se pone sola cuando firme el cliente": "Your signature is added automatically when the client signs",
+      "El cliente ya firmó: tu firma queda apuntada en la ficha, pero el PDF ya sellado no cambia":
+        "The client already signed: your signature is recorded on the project card, but the already sealed PDF doesn't change",
+      "No hace falta: tu firma se pone sola cuando firme el cliente. Tócalo solo si quieres que el papel salga ya firmado por ti antes de mandarlo":
+        "Not needed: your signature is added automatically when the client signs. Tap it only if you want the document to go out already signed by you before sending it",
+      "El cliente ya firmó y su PDF está sellado: tu firma queda apuntada en la ficha, pero ese PDF no cambia. ¿Firmar?":
+        "The client already signed and their PDF is sealed: your signature is recorded on the project card, but that PDF doesn't change. Sign?",
+      "No hace falta: tu firma se pone sola cuando firme el cliente. Si firmas ahora, el papel sale ya firmado por ti y tu firma saldrá en el certificado junto a la del cliente. ¿Firmar?":
+        "Not needed: your signature is added automatically when the client signs. If you sign now, the document goes out already signed by you and your signature will appear on the certificate next to the client's. Sign?",
+      "La base no guardó tu firma. Recarga la app y vuelve a intentarlo.": "The database didn't save your signature. Reload the app and try again.",
+      "Tu firma quedó apuntada ✓": "Your signature was recorded ✓",
+      "Esta propuesta no tiene precio guardado: el cliente la vería a $0.00 y no la podría firmar. Toca «Guardar en la propuesta»: si el precio sale claro de la hoja, lo pongo yo; si no, te digo qué falta. Después vuelve a subir el PDF.":
+        "This proposal has no saved price: the client would see it at $0.00 and couldn't sign it. Tap “Save to the proposal”: if the price is clear from the sheet, I'll set it; if not, I'll tell you what's missing. Then upload the PDF again.",
+      "No pude comprobar que la propuesta tiene su precio guardado: no subí nada. Vuelve a intentarlo con señal.":
+        "I couldn't check that the proposal has its price saved: I didn't upload anything. Try again when you have signal.",
+      "Esta propuesta no tiene precio guardado (el cliente la vería a $0.00).": "This proposal has no saved price (the client would see it at $0.00).",
+      "No, déjala sin precio": "No, leave it without a price",
+      // (17-dic) «Escribir el alcance» y la orden de cambio con opciones: solo se mira (solo lo ve el dueño)
+      "Esta es una orden de cambio con opciones: se prepara aparte; aquí no se cambia.":
+        "This is a change order with options: it is prepared separately; it can't be changed here.",
+      "Para escribir otro trabajo de esta obra, toca «Otro alcance».": "To write another job for this project, tap “Another scope”."
+    });
+    {
+      // O-F8: las piezas de los avisos compuestos del precio que falta. Si una pieza no se conoce, el aviso entero se
+      // queda en español (null): nunca medio traducido.
+      const FUENTE = { "lo que la propuesta tenía apuntado": "what the proposal had on record",
+        "el contrato de la ficha": "the contract on the project card", "el papel armado": "the assembled document" };
+      const MOTIVO = {
+        "no pude leer de la base si ya tiene precio": "I couldn't read from the database whether it already has a price",
+        "ya tiene renglones de precio, pero sin un precio válido: no los toco": "it already has price lines, but no valid price: I'm not touching them",
+        "ya está firmada": "it's already signed",
+        "la obra está cerrada": "the project is closed",
+        "la hoja no trae un precio": "the sheet has no price",
+        "los pagos de la hoja no cuadran con su precio": "the sheet's payments don't add up to its price",
+        "un añadido de la hoja no trae precio": "an add-on on the sheet has no price",
+        "quedó en duda en un guardado anterior": "it was left in doubt at an earlier save",
+        "nada más confirma el precio de la hoja": "nothing else confirms the sheet's price",
+        "ya hay un PDF suyo en el portal esperando firma y la app no sabe qué precio dice":
+          "there's already a PDF of it in the portal waiting for a signature and the app doesn't know what price it shows"
+      };
+      const ESTADO = { "borrador": "draft", "enviada": "sent", "firmada": "signed", "archivada": "archived", "rechazada": "rejected", "sin estado": "no status" };
+      const motivoEn = m => {
+        if (Object.prototype.hasOwnProperty.call(MOTIVO, m)) return MOTIVO[m];
+        let x = m.match(/^está «(.+)»$/);
+        if (x) return "it is “" + (ESTADO[x[1]] || x[1]) + "”";
+        x = m.match(/^(.+) no dice el mismo precio que la hoja$/);
+        if (x && FUENTE[x[1]]) return FUENTE[x[1]] + " doesn't show the same price as the sheet";
+        return null;
+      };
+      const cifrasEn = c => {
+        const out = [];
+        for (const p of c.split("; ")) {
+          let x;
+          if ((x = p.match(/^la hoja dice (\$[\d,.]+)$/))) out.push("the sheet says " + x[1]);
+          else if ((x = p.match(/^(.+) decía (\$[\d,.]+)$/)) && FUENTE[x[1]]) out.push(FUENTE[x[1]] + " said " + x[2]);
+          else if ((x = p.match(/^(.+) también dice (\$[\d,.]+)$/)) && FUENTE[x[1]]) out.push(FUENTE[x[1]] + " also says " + x[2]);
+          else if (p === "nada más lo confirma (ni lo apuntado en la propuesta ni el contrato de la ficha)")
+            out.push("nothing else confirms it (neither what the proposal had on record nor the contract on the project card)");
+          else if (p === "y hay (o hubo) un PDF suyo esperando firma en el portal, con un precio que la app no sabe")
+            out.push("and there is (or was) a PDF of it waiting for a signature in the portal, with a price the app doesn't know");
+          else return null;
+        }
+        return out.join("; ");
+      };
+      const notaEn = n => {
+        if (n === " El precio que le faltaba a la propuesta quedó puesto con el de la hoja.") return " The price the proposal was missing was set from the sheet.";
+        if (n === " No pude comprobar el precio guardado de la propuesta; vuelve a tocar «Guardar en la propuesta» con señal.")
+          return " I couldn't check the proposal's saved price; tap “Save to the proposal” again when you have signal.";
+        let x = n.match(/^ Ojo: esta propuesta no tiene precio guardado y no pude ponerlo \((.+)\)\. Vuelve a tocar «Guardar en la propuesta»\.$/);
+        if (x) return " Careful: this proposal has no saved price and I couldn't set it (" + (traducirTexto(x[1]) || x[1]) + "). Tap “Save to the proposal” again.";
+        x = n.match(/^ Ojo: esta propuesta sigue sin precio guardado porque dijiste que no \((.+)\)\. Hasta que lo tenga, el cliente no la puede firmar\.$/);
+        if (x) { const c = cifrasEn(x[1]); return c === null ? null : " Careful: this proposal still has no saved price because you said no (" + c + "). Until it has one, the client can't sign it."; }
+        x = n.match(/^ Ojo: esta propuesta no tiene precio guardado y no lo puse porque (.+?)(?: \((.+)\))?\. Hasta que lo tenga, el cliente no la puede firmar\.( Para ponerlo: .+?\.)?( Toca «Guardar en la propuesta» y te enseño las cifras para que decidas tú\.)?$/);
+        if (!x) return null;
+        const m = motivoEn(x[1]), c = x[2] === undefined ? "" : cifrasEn(x[2]);
+        if (m === null || c === null) return null;
+        let pasos = "";
+        if (x[3]) {
+          if (x[3] !== " Para ponerlo: quítale la firma pedida a ese PDF (o bórralo), vuelve a tocar «Guardar en la propuesta» (te enseño las cifras y decides tú) y, con el precio puesto, sube el PDF nuevo.") return null;
+          pasos = " To set it: remove the signature request from that PDF (or delete it), tap “Save to the proposal” again (I'll show you the figures and you decide) and, once the price is set, upload the new PDF.";
+        }
+        return " Careful: this proposal has no saved price and I didn't set it because " + m + (c ? " (" + c + ")" : "") + "." +
+          " Until it has one, the client can't sign it." + pasos +
+          (x[4] ? " Tap “Save to the proposal” and I'll show you the figures so you can decide." : "");
+      };
+      REGLAS.push(
+        [/^Ese papel ya tenía tu firma \(del (.+)\): no cambié nada\.$/, "That document already had your signature (from $1): I didn't change anything."],
+        [/^Sí, ponle (\$[\d,.]+)$/, "Yes, set it to $1"],
+        [/^No lo pongo solo porque hay duda: (.+)\.$/, s => {
+          const c = cifrasEn(s.match(/^No lo pongo solo porque hay duda: (.+)\.$/)[1]);
+          return c === null ? null : "I'm not setting it on my own because there's doubt: " + c + ".";
+        }],
+        [/^¿Le pongo (\$[\d,.]+), el de la hoja\? Si no estás seguro, di que no: lo demás se guarda igual y no se pone ningún precio\.$/,
+          "Shall I set it to $1, the sheet's price? If you're not sure, say no: everything else is saved anyway and no price is set."],
+        // El aviso de «Guardar en la propuesta» con su nota del precio (la nota empieza con un espacio)
+        [/^(Lo arreglado quedó guardado en la propuesta\.|Guardado en la propuesta ✓|Guardado ✓ — este proyecto tiene \d+ alcances)( .+)$/, s => {
+          const x = s.match(/^(Lo arreglado quedó guardado en la propuesta\.|Guardado en la propuesta ✓|Guardado ✓ — este proyecto tiene \d+ alcances)( .+)$/);
+          const b = traducirTexto(x[1]), n = notaEn(x[2]);
+          return n === null || b === x[1] ? null : b + n;
+        }]
+      );
+    }
   // · parte-G
   // ---------- Parte G: app.js 13261–15482 · calendario (formulario del día), armar propuesta,
   // preparar cierre (plantilla SOW) y «Escribir el alcance» (la hoja · la revisión · el contrato) ----------
