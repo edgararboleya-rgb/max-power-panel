@@ -204,6 +204,17 @@ rehace, y el pegado termina con sus 9 filas.
   la suite entera que con sus partes (en orden, al revés y encima de la
   tabla llena); en la copia como producción 208 de 208 y 118 de 118, y en
   la de los datos de verdad 204 y las 4 omitidas de siempre, y 118 de 118.
+  (Esas copias no tenían el índice único de facturas por hito que tiene
+  producción —`ux_facturas_hito_viva`, solo de las vivas—, y en producción
+  la 118 salió en rojo: 23505. Arreglada la prueba el mismo día —mira el
+  índice por su forma, como la c11— y con la 119 del archivo 16, la c17 va
+  en 2 partes de 360.917 y 368.324 bytes: 1 a 80 y 82 a 119, más la 81 en
+  las dos. Probado en una copia como producción CON ese índice: las dos
+  partes nuevas, 119 de 119; y encima de las dos partes viejas ya pegadas,
+  solo la parte 2 nueva deja la tabla en 119 de 119. Las copias como
+  producción para estas pruebas llevan desde ahora ese índice: las recetas
+  de `06-produccion-facturas.sql` traen el del 12-nov, que contaba también
+  las anuladas y producción ya no tiene.)
 
 - **C-F29 (14-dic): la obra de ese día, solo en lo que puede llevarla.**
   `docs/conta/arreglos/2026-12-14-obra-del-dia.sql`, después del lote del
@@ -3649,7 +3660,11 @@ QuickBooks y la volverá a marcar si allí sigue pagada).
 
 Prueba: `c17-pruebas.sql`, la 118 (con la c17 de antes fallan la 1 y la
 118). 118 de 118 en la base de cero, en la copia como producción con los
-arreglos y en la de los datos de verdad con los arreglos. En esa última,
+arreglos y en la de los datos de verdad con los arreglos (ninguna de esas
+copias tenía el índice único de facturas por hito de producción; con él,
+la prueba de antes daba 23505 en el caso del hito sostenido por otra
+factura, que en producción no cabe; arreglada la prueba el 18-dic, 118 de
+118 también con el índice). En esa última,
 probado a mano y deshecho: las cobradas enteras en el libro, bloqueadas con
 su cobro y «deshacer»; las que el libro no tiene, desmarcadas con «Cobrado».
 
