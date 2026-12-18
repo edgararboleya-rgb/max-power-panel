@@ -274,7 +274,10 @@
 --   guarda con la clave nueva. Sin expresiones regulares nuevas: medido con
 --   la Bandeja de un cierre, leerla tarda lo mismo (ver
 --   pruebas/conta/README.md). En producción, el arreglo
---   docs/conta/arreglos/2026-12-18-un-comercio-un-grupo.sql.
+--   docs/conta/arreglos/2026-12-18-un-comercio-un-grupo.sql. (Y las reglas
+--   que ya había en producción con una clave de las de antes las pasa a la
+--   de ahora, una vez, docs/conta/arreglos/2026-12-18-reglas-nombre-nuevo.sql:
+--   no cambia nada de este archivo.)
 -- 18-dic-2026 (C-F38, marca 2026121803): DESMARCAR UNA FACTURA COBRADA POR
 --   ERROR. Varios avisos dicen «desmarca la factura en la obra, devuelve su
 --   hito a «facturado» y corrige «Cobrado»», pero la ficha no tiene con qué:
