@@ -188,6 +188,21 @@
 --   desmarcadas siga entero; con la rutina de antes, encendida lo borraba
 --   —reescribía solo_ultimo quedándose solo con «cobradas»—, y la 118
 --   falla.)
+-- 18-dic-2026 (C-F34, las reglas; 119 pruebas: la 119; nada de
+--   c17-bandeja.sql cambia, la marca sigue en 2026121803). LO QUE RECUERDAS
+--   DE UN COMERCIO, CON SU NOMBRE DE AHORA: prueba la rutina del arreglo de
+--   producción docs/conta/arreglos/2026-12-18-reglas-nombre-nuevo.sql (la
+--   misma, letra por letra; vive en pg_temp), que pasa a su clave de ahora
+--   lo recordado con una clave de las de antes de «un comercio, un grupo».
+--   Con comercios inventados («ZZBDIECISIETE …»): la que entraba sola pasa
+--   con todo lo suyo; dos formas del mismo comercio que decían lo mismo
+--   quedan en una (sola solo si las dos lo eran; las veces se suman); dos
+--   que dicen cosas distintas, la que ya tiene otra con el nombre de ahora,
+--   la que se usó con dos comercios de ahora y la que no tiene ningún cargo
+--   se quedan como están; nada se registra; y otra vez, nada cambia. Con la
+--   rutina vacía, o que junte sin mirar qué dicen, pise la que ya hay, deje
+--   sola la junta de una que no lo era o saque el nombre del nombre
+--   guardado, la 119 falla.
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -549,6 +564,11 @@
 -- 118 DESMARCAR UNA FACTURA COBRADA POR ERROR desde la ficha: con su hito,
 --    «Cobrado» y su motivo; la que el libro tiene cobrada entera, no (dice
 --    qué deshacer); solo el dueño con su sesión;
+-- (18-dic, C-F34, las reglas)
+-- 119 LO QUE RECUERDAS DE UN COMERCIO, CON SU NOMBRE DE AHORA (la rutina del
+--    arreglo de producción): pasa lo recordado con una clave de las de
+--    antes a la de ahora, que sale de los cargos con que se usó; junta solo
+--    lo que dice lo mismo; no pisa, no inventa y no registra nada;
 -- (15-dic-2026, solo pruebas; nada de la app cambia) LA 54 YA NO CHOCA CON
 -- LOS RECIBOS DE VERDAD. En la copia con los datos de verdad salía «NO:
 -- B17-54C casado, B17-54F pendiente…» con la rutina completa en una vuelta
@@ -8719,7 +8739,277 @@ begin
   insert into _pruebas values (118, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 118).
+-- 119. LO QUE RECUERDAS DE UN COMERCIO, CON SU NOMBRE DE AHORA (C-F34, las reglas; 18-dic).
+-- La rutina del arreglo docs/conta/arreglos/2026-12-18-reglas-nombre-nuevo.sql, tal cual (no es de c17-bandeja.sql: vive en
+-- pg_temp mientras dura el pegado). Aquí se le pasa un filtro para que mire SOLO las reglas de la prueba.
+-- >>> mx_r16_pasar: este bloque, hasta «<<< mx_r16_pasar», es EL MISMO, letra por letra, en
+-- docs/conta/arreglos/2026-12-18-reglas-nombre-nuevo.sql y en docs/conta/c17-pruebas.sql (la 119 lo prueba).
+create or replace function pg_temp.mx_r16_pasar(p_filtro text)
+returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $r16$
+declare
+  v_plan jsonb;
+  v_out  jsonb := '[]'::jsonb;
+  x      jsonb;
+  g      record;
+  a      record;
+  h      bandeja_memoria;
+  p      bandeja_memoria;
+  v_n    int;
+begin
+  -- QUÉ REGLAS: las de un comercio, activas, cuya clave hoy no da NINGÚN cargo del banco. Y CON QUÉ CARGOS SE USÓ cada una: lo
+  -- registrado en la Bandeja (bandeja_hechos) guarda la clave que el cargo tenía ese día (memoria_clave); la clave de ahora de
+  -- esos mismos cargos la dice la función de hoy sobre lo que escribió el banco. El nombre guardado no se mira para decidir.
+  with hoy as materialized (
+    select distinct fn_bandeja_contraparte(mb.desc_norm, mb.memo, mb.monto, mb.tipo_banco, mb.cheque)->>'clave' as clave
+      from movimientos_banco mb
+     where mb.monto < 0),
+  cand as materialized (
+    select bm.clave, bm.nombre, bm.clase, bm.accion, bm.datos, bm.texto, bm.solo
+      from bandeja_memoria bm
+     where bm.activa and bm.clave like 'C:%' and (p_filtro is null or bm.clave like p_filtro)
+       and not exists (select 1 from hoy y where y.clave = bm.clave)),
+  pista as materialized (
+    select c.clave as vieja, k.c->>'clave' as nueva, k.c->>'clase' as clase, k.c->>'nombre' as nombre
+      from cand c
+      join bandeja_hechos bh on bh.memoria_clave = c.clave
+      join movimientos_banco mb on mb.id = bh.movimiento_id and mb.monto < 0
+     cross join lateral (select fn_bandeja_contraparte(mb.desc_norm, mb.memo, mb.monto, mb.tipo_banco, mb.cheque) as c) k),
+  res as (
+    select c.clave, c.nombre, c.clase, c.accion, c.datos, c.texto, c.solo,
+           (select count(distinct coalesce(q.clase, '') || chr(10) || coalesce(q.nueva, '')) from pista q where q.vieja = c.clave) as n,
+           (select min(q.nueva) from pista q where q.vieja = c.clave) as nueva,
+           (select min(q.clase) from pista q where q.vieja = c.clave) as clase_n,
+           (select min(q.nombre) from pista q where q.vieja = c.clave) as nombre_n,
+           (select string_agg(distinct coalesce(q.nombre, '?'), ', ') from pista q where q.vieja = c.clave) as destinos,
+           -- (sin ningún cargo registrado: solo se dice si el nombre guardado, pasado por la función de hoy, ya no sale igual
+           --  —es de los de antes—; una regla de un comercio que todavía no cobró no es de este arreglo)
+           fn_bandeja_contraparte(substr(c.clave, 3), null, -1, 'DEBIT', null)->>'clave' is distinct from c.clave
+           and c.clave !~ ' (COMISIONES|PERMISOS|SERVICIOS)$' and c.clave not like 'C:EMISOR %' as de_antes
+      from cand c)
+  select coalesce(jsonb_agg(to_jsonb(r) order by r.clave), '[]'::jsonb) into v_plan
+    from (select res.*,
+                 case when res.n = 0 then 'sin_pista' when res.n > 1 then 'varias'
+                      when res.nueva is null or res.clase_n is distinct from res.clase or res.nueva = res.clave then 'otra'
+                      else 'una' end as que
+            from res
+           where res.n > 0 or res.de_antes) r;
+  -- las que no tienen UN nombre de ahora: se quedan como están, y se dicen
+  for x in select y from jsonb_array_elements(v_plan) y where y->>'que' <> 'una' loop
+    v_out := v_out || jsonb_build_object('que', x->>'que', 'vieja', x->>'clave', 'nombre_vieja', x->>'nombre', 'texto', x->>'texto',
+                                         'solo_antes', (x->>'solo')::boolean, 'destinos', x->>'destinos');
+  end loop;
+  -- las que sí: por cada nombre de ahora
+  for g in select t.nueva, min(t.nombre_n) as nombre, array_agg(t.clave order by t.clave) as viejas
+             from jsonb_to_recordset(v_plan) as t(clave text, nueva text, nombre_n text, que text)
+            where t.que = 'una'
+            group by t.nueva
+            order by t.nueva loop
+    -- YA HAY una regla con el nombre de ahora (activa o dada de baja): no se pisa
+    select * into h from bandeja_memoria bm where bm.clave = g.nueva;
+    if found then
+      for p in select * from bandeja_memoria bm where bm.clave = any (g.viejas) order by bm.clave loop
+        v_out := v_out || jsonb_build_object('que', 'ya_hay', 'vieja', p.clave, 'nombre_vieja', p.nombre, 'texto', p.texto, 'solo_antes', p.solo,
+                                             'nueva', h.clave, 'nombre_nueva', h.nombre, 'hay_texto', h.texto, 'hay_solo', h.solo,
+                                             'hay_activa', h.activa, 'igual', h.accion = p.accion and h.datos = p.datos);
+      end loop;
+      continue;
+    end if;
+    -- VARIAS de antes van al mismo nombre: solo se juntan si dicen lo mismo (la misma acción y los mismos datos)
+    select count(distinct bm.accion || chr(10) || bm.datos::text) into v_n from bandeja_memoria bm where bm.clave = any (g.viejas);
+    if v_n > 1 then
+      for p in select * from bandeja_memoria bm where bm.clave = any (g.viejas) order by bm.clave loop
+        v_out := v_out || jsonb_build_object('que', 'distintas', 'vieja', p.clave, 'nombre_vieja', p.nombre, 'texto', p.texto, 'solo_antes', p.solo,
+                                             'nueva', g.nueva, 'nombre_nueva', g.nombre);
+      end loop;
+      continue;
+    end if;
+    -- SE PASA. La tabla no deja cambiar la clave de una fila ni borrarla (es rastro): la regla se escribe con su nombre de ahora
+    -- y todo lo suyo, y la de antes queda dada de baja con una nota. De varias: entra sola solo si TODAS entraban solas, las
+    -- veces se suman, y lo demás es de la más usada.
+    select * into p from bandeja_memoria bm where bm.clave = any (g.viejas) order by bm.veces desc, bm.creada_el, bm.clave limit 1;
+    select bool_and(bm.solo) as solo, sum(bm.veces)::int as veces, max(bm.ultima_vez) as ultima_vez, min(bm.creada_el) as creada_el,
+           bool_or(bm.privado) as privado, max(bm.solo_desde) as solo_desde, count(*)::int as n
+      into a
+      from bandeja_memoria bm where bm.clave = any (g.viejas);
+    perform set_config('mx_bandeja.escribe', 'bandeja_memoria', true);
+    insert into bandeja_memoria (clave, nombre, clase, accion, datos, texto, solo, activa, origen, veces, ultima_vez, creada_por, creada_el,
+                                 cambiada_por, cambiada_el, sugerida, privado, solo_desde)
+    values (g.nueva, g.nombre, p.clase, p.accion, p.datos,
+            case when left(p.texto, length(p.nombre) + 3) = p.nombre || ' → ' then g.nombre || substr(p.texto, length(p.nombre) + 1) else p.texto end,
+            a.solo, true, p.origen, a.veces, a.ultima_vez, p.creada_por, a.creada_el,
+            null, now(), p.sugerida, a.privado, case when a.solo then coalesce(a.solo_desde, now()) end);
+    update bandeja_memoria bm
+       set activa = false, solo = false, solo_desde = null, cambiada_por = null, cambiada_el = now(),
+           texto = bm.texto || format(' [pasada al nombre de ahora «%s»]', g.nombre)
+     where bm.clave = any (g.viejas);
+    perform set_config('mx_bandeja.escribe', '', true);
+    for x in select y from jsonb_array_elements(v_plan) y where y->>'que' = 'una' and y->>'nueva' = g.nueva order by y->>'clave' loop
+      v_out := v_out || jsonb_build_object('que', case when a.n > 1 then 'juntada' else 'pasada' end, 'vieja', x->>'clave',
+                                           'nombre_vieja', x->>'nombre', 'solo_antes', (x->>'solo')::boolean,
+                                           'nueva', g.nueva, 'nombre_nueva', g.nombre, 'solo', a.solo, 'veces', a.veces,
+                                           'texto', (select bm.texto from bandeja_memoria bm where bm.clave = g.nueva));
+    end loop;
+  end loop;
+  return v_out;
+end $r16$;
+-- <<< mx_r16_pasar
+
+do $$
+declare
+  v_obt text; a text; b text; c text; d text; e text; f text; g text; h text; i text; j text; k text; l text;
+  r jsonb; r2 jsonb; s jsonb; n bandeja_memoria; v_f0 text; v_f1 text; v_m0 text;
+  m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; m6 uuid; m7 uuid; m8 uuid; m9 uuid; m10 uuid; m11 uuid; m12 uuid; m13 uuid; m14 uuid; m15 uuid;
+  c_fil constant text := 'C:%ZZBDIECISIETE%';
+  c_t0  constant timestamptz := '2026-12-01 10:00:00+00';
+  v_nom text := 'LO QUE RECUERDAS DE UN COMERCIO, CON SU NOMBRE DE AHORA (C-F34, las reglas; 18-dic). Con «un comercio, un grupo» cambió el nombre de algunos comercios, y lo recordado con el nombre de antes («C:APLPAY …») dejó de aplicarse; lo que tenía «que entre solo» dejó de entrar solo. El arreglo de producción pasa cada regla a su nombre de ahora, que sale de los cargos con que se usó (lo registrado en la Bandeja guarda la clave de ese día), nunca del nombre guardado. Con comercios inventados («ZZBDIECISIETE …») y reglas guardadas con nombres de los de antes: la que entraba sola pasa con todo lo suyo y sigue entrando sola; dos formas del mismo comercio que decían lo mismo quedan en una (entra sola solo si las dos entraban, y las veces se suman); dos que dicen cosas distintas no se tocan; no se pisa la que ya hay con el nombre de ahora; la que se usó con dos comercios de ahora y la que no tiene ningún cargo se quedan; las de un comercio que sigue saliendo con su nombre ni se miran; la de antes queda dada de baja con su nota (la tabla no deja cambiar la clave ni borrar); nada se registra al pasarlas; otra vez, nada cambia; y después la Bandeja aplica la regla con su nombre de ahora: el siguiente cargo de ese comercio entra solo.';
+  v_esp text := 'la que entraba sola: pasa con todo lo suyo y sigue entrando sola | dos formas que decían lo mismo: una sola, entra sola y suma las veces | '
+                'una de las dos no entraba sola: la junta no entra sola | dos que dicen cosas distintas: no se tocan | '
+                'ya hay una con el nombre de ahora: no se pisa | usada con dos comercios de ahora: no se toca | sin ningún cargo: no se toca | '
+                'las de un nombre de ahora: ni se miran | las de antes: de baja, con su nota | nada se registró | otra vez: nada cambia | '
+                'y la Bandeja la aplica: el siguiente cargo de ese comercio entra solo como decía la regla, y el de las que se quedaron espera';
+begin
+  if pg_temp.b17_omitir(119, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    -- los cargos (como los trae el banco hoy) con que se usó cada regla de antes
+    m1  := pg_temp.b17_mov('B17-119A', -21.19, 'AplPay ZZBDIECISIETE GASOL ZZTOWN FL');
+    m2  := pg_temp.b17_mov('B17-119B', -22.19, 'AplPay ZZBDIECISIETE GASOL 800-555-0100 FL');
+    m3  := pg_temp.b17_mov('B17-119C', -23.19, 'AplPay ZZBDIECISIETE CAFE ZZTOWN FL');
+    m4  := pg_temp.b17_mov('B17-119D', -24.19, 'GglPay ZZBDIECISIETE CAFE ZZTOWN FL');
+    m5  := pg_temp.b17_mov('B17-119E', -25.19, 'AplPay ZZBDIECISIETE PAN ZZTOWN FL');
+    m6  := pg_temp.b17_mov('B17-119F', -26.19, 'GglPay ZZBDIECISIETE PAN');
+    m7  := pg_temp.b17_mov('B17-119G', -27.19, 'AplPay ZZBDIECISIETE TALLER ZZTOWN FL');
+    m8  := pg_temp.b17_mov('B17-119H', -28.19, 'GglPay ZZBDIECISIETE TALLER ZZTOWN FL');
+    m9  := pg_temp.b17_mov('B17-119I', -29.19, 'AplPay ZZBDIECISIETE KIOSKO');
+    m10 := pg_temp.b17_mov('B17-119J', -30.19, 'AplPay ZZBDIECISIETE UNO ZZTOWN FL');
+    m11 := pg_temp.b17_mov('B17-119K', -31.19, 'AplPay ZZBDIECISIETE DOS');
+    m12 := pg_temp.b17_mov('B17-119L', -32.19, 'ZZBDIECISIETE FIJO ZZTOWN FL');
+    -- LAS REGLAS, guardadas con nombres de los de antes (la Bandeja de hoy ya no da esas claves: se escriben como las dejó la de
+    -- antes, con la marca de la tabla), y lo registrado con ellas (la clave de ese día, en memoria_clave)
+    perform set_config('mx_bandeja.escribe', 'bandeja_memoria', true);
+    insert into bandeja_memoria (clave, nombre, clase, accion, datos, texto, solo, origen, veces, ultima_vez, creada_por, creada_el, sugerida, solo_desde)
+    select 'C:' || t.n, t.n, 'comercio', t.acc, t.d::jsonb, t.n || ' → ' || t.tx, t.solo, t.ori, t.veces, c_t0 + interval '2 days', pg_temp.b17('dueno')::uuid,
+           c_t0 + t.veces * interval '1 hour', t.sg, case when t.solo then c_t0 + interval '1 day' end
+      from (values ('APLPAY ZZBDIECISIETE GASOL',  'gasto',    '{"cuenta": "6500"}', 'Oficina y software',           true,  'grupo',   3, 'gasto|6500'),
+                   ('APLPAY ZZBDIECISIETE CAFE',   'personal', '{}',                 'es tuyo, no de la empresa',    true,  'tarjeta', 2, null),
+                   ('GGLPAY ZZBDIECISIETE CAFE',   'personal', '{}',                 'es tuyo, no de la empresa',    true,  'tarjeta', 5, null),
+                   ('APLPAY ZZBDIECISIETE PAN',    'gasto',    '{"cuenta": "6500"}', 'Oficina y software',           true,  'tarjeta', 1, null),
+                   ('GGLPAY ZZBDIECISIETE PAN',    'gasto',    '{"cuenta": "6500"}', 'Oficina y software',           false, 'tarjeta', 4, null),
+                   ('APLPAY ZZBDIECISIETE TALLER', 'gasto',    '{"cuenta": "6500"}', 'Oficina y software',           true,  'tarjeta', 1, null),
+                   ('GGLPAY ZZBDIECISIETE TALLER', 'personal', '{}',                 'es tuyo, no de la empresa',    false, 'tarjeta', 1, null),
+                   ('APLPAY ZZBDIECISIETE KIOSKO', 'gasto',    '{"cuenta": "6500"}', 'Oficina y software',           true,  'tarjeta', 6, null),
+                   ('ZZBDIECISIETE KIOSKO',        'gasto',    '{"cuenta": "6500"}', 'Oficina y software',           false, 'tarjeta', 0, null),
+                   ('APLPAY ZZBDIECISIETE',        'personal', '{}',                 'es tuyo, no de la empresa',    true,  'tarjeta', 2, null),
+                   ('APLPAY ZZBDIECISIETE NADIE',  'personal', '{}',                 'es tuyo, no de la empresa',    true,  'tarjeta', 0, null),
+                   ('ZZBDIECISIETE FIJO',          'personal', '{}',                 'es tuyo, no de la empresa',    true,  'tarjeta', 1, null),
+                   ('ZZBDIECISIETE SINCARGOS',     'personal', '{}',                 'es tuyo, no de la empresa',    true,  'tarjeta', 0, null))
+           as t(n, acc, d, tx, solo, ori, veces, sg);
+    perform set_config('mx_bandeja.escribe', 'bandeja_hechos', true);
+    insert into bandeja_hechos (movimiento_id, accion, datos, texto, fuente, solo, memoria_clave, monto, por)
+    select t.m, 'personal', '{}'::jsonb, 'c17-pruebas: registrado con la regla de antes', 'mas', false, t.k, mb.monto, pg_temp.b17('dueno')::uuid
+      from (values (m1, 'C:APLPAY ZZBDIECISIETE GASOL'), (m2, 'C:APLPAY ZZBDIECISIETE GASOL'), (m3, 'C:APLPAY ZZBDIECISIETE CAFE'),
+                   (m4, 'C:GGLPAY ZZBDIECISIETE CAFE'), (m5, 'C:APLPAY ZZBDIECISIETE PAN'), (m6, 'C:GGLPAY ZZBDIECISIETE PAN'),
+                   (m7, 'C:APLPAY ZZBDIECISIETE TALLER'), (m8, 'C:GGLPAY ZZBDIECISIETE TALLER'), (m9, 'C:APLPAY ZZBDIECISIETE KIOSKO'),
+                   (m10, 'C:APLPAY ZZBDIECISIETE'), (m11, 'C:APLPAY ZZBDIECISIETE'), (m12, 'C:ZZBDIECISIETE FIJO')) as t(m, k)
+      join movimientos_banco mb on mb.id = t.m;
+    perform set_config('mx_bandeja.escribe', '', true);
+    -- la foto de lo que NO puede cambiar: lo registrado, los asientos y los movimientos; y la de las reglas que se quedan
+    v_f0 := (select count(*) || ':' || coalesce(md5(string_agg(x.id::text || coalesce(x.deshecho_el::text, ''), ',' order by x.id)), '') from bandeja_hechos x)
+            || '|' || (select count(*) from asientos)
+            || '|' || (select md5(string_agg(mb.id::text || mb.estado || coalesce(mb.asiento_id::text, ''), ',' order by mb.id)) from movimientos_banco mb);
+    v_m0 := (select md5(string_agg(to_jsonb(bm)::text, ',' order by bm.clave)) from bandeja_memoria bm
+              where bm.clave in ('C:APLPAY ZZBDIECISIETE TALLER', 'C:GGLPAY ZZBDIECISIETE TALLER', 'C:APLPAY ZZBDIECISIETE KIOSKO', 'C:ZZBDIECISIETE KIOSKO',
+                                 'C:APLPAY ZZBDIECISIETE', 'C:APLPAY ZZBDIECISIETE NADIE', 'C:ZZBDIECISIETE FIJO', 'C:ZZBDIECISIETE SINCARGOS'));
+
+    r := pg_temp.mx_r16_pasar(c_fil);
+
+    -- la que entraba sola: con su nombre de ahora, lo que decía, sola desde cuando lo era, sus veces, quién y cuándo la puso
+    select * into n from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE GASOL';
+    a := case when n.activa and n.solo and n.nombre = 'ZZBDIECISIETE GASOL' and n.clase = 'comercio' and n.accion = 'gasto' and n.datos = '{"cuenta": "6500"}'::jsonb
+                   and n.texto = 'ZZBDIECISIETE GASOL → Oficina y software' and n.veces = 3 and n.origen = 'grupo' and n.sugerida = 'gasto|6500'
+                   and n.solo_desde = c_t0 + interval '1 day' and n.creada_el = c_t0 + interval '3 hours' and n.ultima_vez = c_t0 + interval '2 days'
+                   and n.creada_por = pg_temp.b17('dueno')::uuid and n.cambiada_por is null and n.cambiada_el is not null and not n.privado
+                   and r @> '[{"que": "pasada", "vieja": "C:APLPAY ZZBDIECISIETE GASOL", "nueva": "C:ZZBDIECISIETE GASOL", "solo": true, "solo_antes": true}]'
+              then 'pasa con todo lo suyo y sigue entrando sola' else 'NO: ' || left(coalesce(to_jsonb(n)::text, 'no está') || ' // ' || r::text, 600) end;
+    select * into n from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE CAFE';
+    b := case when n.activa and n.solo and n.accion = 'personal' and n.datos = '{}'::jsonb and n.veces = 7 and n.texto = 'ZZBDIECISIETE CAFE → es tuyo, no de la empresa'
+                   and n.solo_desde = c_t0 + interval '1 day' and n.creada_el = c_t0 + interval '2 hours'
+                   and (select count(*) from jsonb_array_elements(r) y where y->>'que' = 'juntada' and y->>'nueva' = 'C:ZZBDIECISIETE CAFE' and (y->>'solo')::boolean) = 2
+              then 'una sola, entra sola y suma las veces' else 'NO: ' || left(coalesce(to_jsonb(n)::text, 'no está'), 500) end;
+    select * into n from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE PAN';
+    c := case when n.activa and not n.solo and n.solo_desde is null and n.accion = 'gasto' and n.datos = '{"cuenta": "6500"}'::jsonb and n.veces = 5
+                   and (select count(*) from jsonb_array_elements(r) y where y->>'que' = 'juntada' and y->>'nueva' = 'C:ZZBDIECISIETE PAN' and not (y->>'solo')::boolean) = 2
+              then 'la junta no entra sola' else 'NO: ' || left(coalesce(to_jsonb(n)::text, 'no está'), 500) end;
+    d := case when not exists (select 1 from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE TALLER')
+                   and (select count(*) from jsonb_array_elements(r) y where y->>'que' = 'distintas' and y->>'nueva' = 'C:ZZBDIECISIETE TALLER') = 2
+              then 'no se tocan' else 'NO: ' || left(r::text, 500) end;
+    e := case when r @> '[{"que": "ya_hay", "vieja": "C:APLPAY ZZBDIECISIETE KIOSKO", "nueva": "C:ZZBDIECISIETE KIOSKO", "igual": true, "hay_solo": false, "hay_activa": true, "solo_antes": true}]'
+              then 'no se pisa' else 'NO: ' || left(r::text, 500) end;
+    f := case when r @> '[{"que": "varias", "vieja": "C:APLPAY ZZBDIECISIETE"}]'
+                   and not exists (select 1 from bandeja_memoria bm where bm.clave in ('C:ZZBDIECISIETE UNO', 'C:ZZBDIECISIETE DOS', 'C:ZZBDIECISIETE'))
+              then 'no se toca' else 'NO: ' || left(r::text, 500) end;
+    g := case when r @> '[{"que": "sin_pista", "vieja": "C:APLPAY ZZBDIECISIETE NADIE"}]'
+                   and not exists (select 1 from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE NADIE')
+              then 'no se toca' else 'NO: ' || left(r::text, 500) end;
+    h := case when not exists (select 1 from jsonb_array_elements(r) y where y->>'vieja' in ('C:ZZBDIECISIETE FIJO', 'C:ZZBDIECISIETE SINCARGOS', 'C:ZZBDIECISIETE KIOSKO'))
+                   and jsonb_array_length(r) = 10
+                   -- (y las ocho que se quedan —las distintas, la que no se pisa y la que ya había, la de dos comercios, la sin
+                   --  cargos y las de un nombre de ahora—, enteras como estaban)
+                   and v_m0 = (select md5(string_agg(to_jsonb(bm)::text, ',' order by bm.clave)) from bandeja_memoria bm
+                                where bm.clave in ('C:APLPAY ZZBDIECISIETE TALLER', 'C:GGLPAY ZZBDIECISIETE TALLER', 'C:APLPAY ZZBDIECISIETE KIOSKO',
+                                                   'C:ZZBDIECISIETE KIOSKO', 'C:APLPAY ZZBDIECISIETE', 'C:APLPAY ZZBDIECISIETE NADIE', 'C:ZZBDIECISIETE FIJO',
+                                                   'C:ZZBDIECISIETE SINCARGOS'))
+              then 'ni se miran' else 'NO: ' || left(r::text, 600) end;
+    i := case when (select count(*) from bandeja_memoria bm
+                     where bm.clave in ('C:APLPAY ZZBDIECISIETE GASOL', 'C:APLPAY ZZBDIECISIETE CAFE', 'C:GGLPAY ZZBDIECISIETE CAFE', 'C:APLPAY ZZBDIECISIETE PAN',
+                                        'C:GGLPAY ZZBDIECISIETE PAN')
+                       and not bm.activa and not bm.solo and bm.solo_desde is null and bm.cambiada_por is null and bm.cambiada_el is not null
+                       and bm.texto like bm.nombre || ' → % [pasada al nombre de ahora «ZZBDIECISIETE %»]') = 5
+                   and (select bm.texto from bandeja_memoria bm where bm.clave = 'C:APLPAY ZZBDIECISIETE GASOL')
+                       = 'APLPAY ZZBDIECISIETE GASOL → Oficina y software [pasada al nombre de ahora «ZZBDIECISIETE GASOL»]'
+                   and (select count(*) from bandeja_memoria bm where bm.clave like c_fil) = 16
+              then 'de baja, con su nota' else 'NO: ' || left((select string_agg(bm.clave || '=' || bm.activa || ':' || bm.texto, ' · ') from bandeja_memoria bm
+                                                               where bm.clave like c_fil), 700) end;
+    v_f1 := (select count(*) || ':' || coalesce(md5(string_agg(x.id::text || coalesce(x.deshecho_el::text, ''), ',' order by x.id)), '') from bandeja_hechos x)
+            || '|' || (select count(*) from asientos)
+            || '|' || (select md5(string_agg(mb.id::text || mb.estado || coalesce(mb.asiento_id::text, ''), ',' order by mb.id)) from movimientos_banco mb);
+    j := case when v_f1 = v_f0 and (select count(*) from movimientos_banco mb where mb.id in (m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12) and mb.estado = 'pendiente') = 12
+              then 'nada se registró' else 'NO: ' || v_f0 || ' / ' || v_f1 end;
+    -- OTRA VEZ: lo pasado ya no se mira; lo que se quedó se vuelve a decir, y nada cambia
+    v_m0 := (select md5(string_agg(to_jsonb(bm)::text, ',' order by bm.clave)) from bandeja_memoria bm where bm.clave like c_fil);
+    r2 := pg_temp.mx_r16_pasar(c_fil);
+    k := case when not exists (select 1 from jsonb_array_elements(r2) y where y->>'que' in ('pasada', 'juntada')) and jsonb_array_length(r2) = 5
+                   and v_m0 = (select md5(string_agg(to_jsonb(bm)::text, ',' order by bm.clave)) from bandeja_memoria bm where bm.clave like c_fil)
+              then 'nada cambia' else 'NO: ' || left(r2::text, 500) end;
+    -- Y LA BANDEJA LA APLICA: llega otro cargo del comercio de la que se pasó (entraba sola), y otro de dos que se quedaron (las
+    -- que dicen cosas distintas, y la que ya tenía otra con el nombre de ahora, que no entra sola); pasa la rutina de siempre
+    m13 := pg_temp.b17_mov('B17-119M', -33.19, 'AplPay ZZBDIECISIETE GASOL 0999 ZZTOWN FL');
+    m14 := pg_temp.b17_mov('B17-119N', -34.19, 'AplPay ZZBDIECISIETE TALLER 0999 ZZTOWN FL');
+    m15 := pg_temp.b17_mov('B17-119O', -35.19, 'AplPay ZZBDIECISIETE KIOSKO 0999');
+    s := pg_temp.b17_solo_todo();
+    l := case when (select count(*) from movimientos_banco mb join bandeja_hechos bh on bh.movimiento_id = mb.id and bh.deshecho_el is null and bh.solo
+                      join asiento_lineas al on al.asiento_id = mb.asiento_id and al.cuenta = '6500'
+                     where mb.id = m13 and mb.estado = 'casado' and bh.accion = 'gasto' and bh.memoria_clave = 'C:ZZBDIECISIETE GASOL') = 1
+                   and (select count(*) from movimientos_banco mb where mb.id in (m14, m15) and mb.estado = 'pendiente') = 2
+                   and (select bm.veces from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE GASOL') > 3
+              then 'el siguiente cargo de ese comercio entra solo como decía la regla, y el de las que se quedaron espera'
+              else 'NO: ' || left(s::text, 500) end;
+    v_obt := format('la que entraba sola: %s | dos formas que decían lo mismo: %s | una de las dos no entraba sola: %s | dos que dicen cosas distintas: %s | '
+                    'ya hay una con el nombre de ahora: %s | usada con dos comercios de ahora: %s | sin ningún cargo: %s | las de un nombre de ahora: %s | '
+                    'las de antes: %s | %s | otra vez: %s | y la Bandeja la aplica: %s', a, b, c, d, e, f, g, h, i, j, k, l);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (119, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 119).
 do $$
 declare
   v_obt text;
