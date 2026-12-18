@@ -188,6 +188,15 @@
 --   desmarcadas siga entero; con la rutina de antes, encendida lo borraba
 --   —reescribía solo_ultimo quedándose solo con «cobradas»—, y la 118
 --   falla.)
+--   (Mismo día, solo la prueba: en producción la 118 salió en rojo, 23505
+--   de ux_facturas_hito_viva. Producción tiene un índice único de facturas
+--   por hito, solo de las vivas, que el banco no trae, y el «hito sostenido
+--   por otra» ponía dos facturas vivas en el mismo hito. Ahora la 118 mira
+--   ese índice por su forma, como c11-pruebas (pg_temp.b17_candado_hito):
+--   sin él, todo como antes; con él, ese caso no se puede dar y la prueba
+--   comprueba que no cabe, y «Cobrado» por detrás va con la otra factura
+--   sin hito: no baja, lo dice, y su hito vuelve a «facturado». Lo esperado
+--   y lo obtenido dicen por qué camino fue.)
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -548,7 +557,9 @@
 -- (18-dic, C-F38)
 -- 118 DESMARCAR UNA FACTURA COBRADA POR ERROR desde la ficha: con su hito,
 --    «Cobrado» y su motivo; la que el libro tiene cobrada entera, no (dice
---    qué deshacer); solo el dueño con su sesión;
+--    qué deshacer); solo el dueño con su sesión (con el índice único de
+--    facturas por hito de producción, el hito sostenido por otra factura no
+--    cabe: lo comprueba y lo dice);
 -- (15-dic-2026, solo pruebas; nada de la app cambia) LA 54 YA NO CHOCA CON
 -- LOS RECIBOS DE VERDAD. En la copia con los datos de verdad salía «NO:
 -- B17-54C casado, B17-54F pendiente…» con la rutina completa en una vuelta
@@ -8541,11 +8552,43 @@ begin
   insert into _pruebas values (117, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
+-- (18-dic, C-F38) EL ÍNDICE ÚNICO DE facturas POR HITO que tenga esta base,
+-- como pg_temp.c11_candado_hito de c11-pruebas.sql. No es de c17: es de la
+-- app. Producción (leído el 18-dic) tiene uno, ux_facturas_hito_viva, solo
+-- de las vivas; el banco no lo trae. Se lee del catálogo por su FORMA
+-- (único, válido, de una sola columna, hito_id), no por su nombre.
+-- Devuelve 'todas' (hay uno que cuenta también las anuladas), 'vivas'
+-- (solo de los que cuentan las vivas) o 'ninguno'. Y los nombres de esos
+-- índices, para reconocer el que nombre un 23505.
+create or replace function pg_temp.b17_candado_hito() returns text language sql as $$
+  select case when count(*) = 0 then 'ninguno'
+              when bool_or(coalesce(pg_get_expr(i.indpred, i.indrelid), '') !~* '\mestado\M') then 'todas'
+              else 'vivas' end
+    from pg_index i
+   where i.indrelid = 'public.facturas'::regclass and i.indisunique and i.indisvalid and i.indnkeyatts = 1 and i.indexprs is null
+     and i.indkey[0] = (select a.attnum from pg_attribute a where a.attrelid = i.indrelid and a.attname = 'hito_id' and not a.attisdropped)
+$$;
+create or replace function pg_temp.b17_indices_hito() returns text[] language sql as $$
+  select coalesce(array_agg(c.relname::text order by c.relname), '{}')
+    from pg_index i
+    join pg_class c on c.oid = i.indexrelid
+   where i.indrelid = 'public.facturas'::regclass and i.indisunique and i.indisvalid and i.indnkeyatts = 1 and i.indexprs is null
+     and i.indkey[0] = (select a.attnum from pg_attribute a where a.attrelid = i.indrelid and a.attname = 'hito_id' and not a.attisdropped)
+$$;
+
 -- 118. DESMARCAR UNA FACTURA COBRADA POR ERROR (C-F38, 18-dic).
+--     EN UNA BASE CON EL ÍNDICE ÚNICO DE facturas POR HITO (producción) dos
+--     facturas vivas del mismo hito no caben, y «el hito sostenido por otra
+--     factura cobrada» no se puede dar (la función no cuenta las
+--     anuladas). Entonces la otra factura del paso 2 entra sin hito, se
+--     comprueba que en el hito no cabe (23505, el índice de esta base), y
+--     «Cobrado» por detrás se prueba igual: no baja y lo dice; su hito, que
+--     ninguna otra sostiene, vuelve a «facturado». Sin el índice, como antes.
 do $$
 declare
   v_obt text; v_esp text; a text; b text; c text; d text; e text; f text; g text; h text;
   m uuid; r jsonb; r2 jsonb; rh jsonb; rb jsonb; rd jsonb; v_x text; v_c0 numeric; v_d0 jsonb;
+  v_hu text := pg_temp.b17_candado_hito(); v_y text; v_ix text;
   v_nom text := 'DESMARCAR UNA FACTURA COBRADA POR ERROR (C-F38, 18-dic). Desde la ficha de su obra, el dueño con su sesión desmarca una factura marcada cobrada sin dinero: deja de estar marcada, su hito vuelve de «cobrado» a «facturado» y «Cobrado» de la obra baja lo que le sobra (nunca más que el dinero de esa factura), con su motivo, que queda escrito. No toca el libro: la que el libro tiene cobrada entera no se desmarca, y dice qué cobro es y qué hacer (deshacer su registro en la Bandeja); deshecho ese registro, la obra queda como el libro. Sin motivo, sin sesión de dueño, el equipo, anon y service_role: no. Y la rutina de la madrugada, con «entra solo» encendido, no borra lo escrito.';
 begin
   v_esp := 'marcada por error: desmarcada, su hito a «facturado», «Cobrado» baja su monto, y queda escrito con su motivo | '
@@ -8553,6 +8596,14 @@ begin
            'con un pago a cuenta en el libro: sin marcar, con su abono | cobrada entera en el libro: bloqueada, con su cobro y «deshacer», y nada cambia | '
            'deshecho ese registro: la obra queda como el libro | la rutina, apagada y encendida: lo escrito sigue | sin motivo MX008, sin sesión 42501, el equipo 42501, anon y service_role no la ejecutan, y no es SECURITY DEFINER | '
            'el libro, igual';
+  if v_hu <> 'ninguno' then
+    v_nom := v_nom || ' (En esta base, con su índice único de facturas por hito, como producción: dos facturas vivas del mismo hito no '
+                      'caben y el hito sostenido por otra factura cobrada no se puede dar; se comprueba que no cabe, y «Cobrado» por detrás '
+                      'se prueba con la otra factura sin hito.)';
+    v_esp := replace(v_esp, 'con «Cobrado» por detrás, o el hito sostenido por otra: no se tocan, y lo dice',
+                     'con «Cobrado» por detrás: no baja, y lo dice; su hito, que ninguna otra sostiene, a «facturado» | '
+                     'el hito sostenido por otra: no se da (otra factura viva en ese hito no cabe: 23505, el índice único de facturas por hito)');
+  end if;
   if pg_temp.b17_omitir(118, v_nom, v_esp) then return; end if;
   begin
     perform pg_temp.b17_montar();
@@ -8564,7 +8615,8 @@ begin
       (-1701183, 'b17-prueba-a', 'B17 hito 118 C', 3200.50, 'facturado', 983);
     perform pg_temp.b17_factura_hito(-1701181, 'B17-118A', 'b17-prueba-a', 1200.18, -1701181);
     perform pg_temp.b17_factura_hito(-1701182, 'B17-118B', 'b17-prueba-a', 800.18, -1701182);
-    perform pg_temp.b17_factura_hito(-1701183, 'B17-118B2', 'b17-prueba-a', 800.18, -1701182);
+    -- (la otra factura del hito B; con el índice único de facturas por hito no cabe en él: entra sin hito)
+    perform pg_temp.b17_factura_hito(-1701183, 'B17-118B2', 'b17-prueba-a', 800.18, case when v_hu = 'ninguno' then -1701182 end);
     perform pg_temp.b17_factura_hito(-1701184, 'B17-118C', 'b17-prueba-a', 3200.50, -1701183);
     perform pg_temp.b17_factura(-1701185, 'B17-118P', 'b17-prueba-a', 900.18);
     -- (como las deja la ficha al tocar «cobrada»: marcada, con su día y su abono en su monto; y «Cobrado» de la obra con ese dinero)
@@ -8595,23 +8647,52 @@ begin
                    and (select jsonb_array_length(g.solo_ultimo->'desmarcadas') from bandeja_config g where g.id = 1) = 1
               then 'ya estaba, nada cambia' else 'NO: ' || left(coalesce(r2::text, 'nulo'), 400) end;
     -- 2. «COBRADO» POR DETRÁS (nunca se contó ese dinero) y EL HITO SOSTENIDO POR OTRA FACTURA COBRADA: no se tocan, y lo dice
+    -- (sin índice único de facturas por hito; con él, lo segundo no se da: abajo)
     update facturas set pagada = true, cobrada_el = now(), cobrado = monto where id in (-1701182, -1701183);
+    if v_hu <> 'ninguno' then
+      -- (con el índice: la otra, cobrada, en el mismo hito no cabe; lo dice el 23505 de un índice único de facturas por hito)
+      begin
+        update facturas set hito_id = -1701182 where id = -1701183;
+        v_y := 'CABE: dos facturas vivas en el hito';
+      exception when unique_violation then
+        get stacked diagnostics v_ix = constraint_name;
+        v_y := case when v_ix = any (pg_temp.b17_indices_hito())
+                    then 'no se da (otra factura viva en ese hito no cabe: 23505, el índice único de facturas por hito)'
+                    else 'otro 23505: ' || coalesce(v_ix, '?') end;
+      end;
+    end if;
     perform pg_temp.b17_ser('dueno');
     r := fn_bandeja_factura_desmarcar(-1701182, 'c17-pruebas: no era esta');
     perform pg_temp.b17_ser('editor');
-    c := case when coalesce((r->>'hecho')::boolean, false) and not (r ? 'hito') and not (r ? 'cobrado_bajo')
-                   and (select y.estado from hitos y where y.id = -1701182) = 'cobrado'
-                   and (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = 0
-                   and (select not coalesce(x.pagada, false) from facturas x where x.id = -1701182)
-                   and (select coalesce(x.pagada, false) from facturas x where x.id = -1701183)
-                   and r->>'aviso' like 'Su hito sigue como «cobrado»%«Cobrado» de la obra no bajó%'
-              then 'no se tocan, y lo dice' else 'NO: ' || left(coalesce(r::text, 'nulo'), 600) end;
+    if v_hu = 'ninguno' then
+      c := 'con «Cobrado» por detrás, o el hito sostenido por otra: '
+           || case when coalesce((r->>'hecho')::boolean, false) and not (r ? 'hito') and not (r ? 'cobrado_bajo')
+                        and (select y.estado from hitos y where y.id = -1701182) = 'cobrado'
+                        and (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = 0
+                        and (select not coalesce(x.pagada, false) from facturas x where x.id = -1701182)
+                        and (select coalesce(x.pagada, false) from facturas x where x.id = -1701183)
+                        and r->>'aviso' like 'Su hito sigue como «cobrado»%«Cobrado» de la obra no bajó%'
+                   then 'no se tocan, y lo dice' else 'NO: ' || left(coalesce(r::text, 'nulo'), 600) end;
+    else
+      -- (con el índice: lo que sí se puede dar. «Cobrado» no baja y lo dice; el hito es solo suyo y vuelve; la otra, sin tocar)
+      c := 'con «Cobrado» por detrás: '
+           || case when coalesce((r->>'hecho')::boolean, false) and r->'hito'->>'ahora' = 'facturado' and not (r ? 'cobrado_bajo')
+                        and (select y.estado from hitos y where y.id = -1701182) = 'facturado'
+                        and (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'b17-prueba-a') = 0
+                        and (select not coalesce(x.pagada, false) from facturas x where x.id = -1701182)
+                        and (select coalesce(x.pagada, false) and x.hito_id is null from facturas x where x.id = -1701183)
+                        and r->>'texto' = 'Desmarcada la factura #B17-118B: vuelve a estar por cobrar. Su hito volvió a «facturado».'
+                        and r->>'aviso' like '«Cobrado» de la obra no bajó%'
+                   then 'no baja, y lo dice; su hito, que ninguna otra sostiene, a «facturado»'
+                   else 'NO: ' || left(coalesce(r::text, 'nulo'), 600) end
+           || ' | el hito sostenido por otra: ' || v_y;
+    end if;
     -- (hasta aquí, dos desmarcadas: ni un asiento, ni una línea, ni un cobro, ni un movimiento del banco tocado)
     v_x := case when v_x = (select count(*) || '/' || coalesce(max(a.cadena_pos), 0) from asientos a) || '/' || (select count(*) from asiento_lineas)
                            || '/' || (select count(*) from cobros) || '/' || (select count(*) from movimientos_banco where estado <> 'pendiente')
                 then 'igual' else 'CAMBIÓ' end;
     -- 3. CON UN PAGO A CUENTA EN EL LIBRO (un depósito por una parte) y marcada entera por error: sin marcar, con su abono
-    -- (la obra, al día otra vez: la otra del hito de antes, sin marcar)
+    -- (la obra, al día otra vez: la otra factura del paso 2, sin marcar)
     update facturas set pagada = false, cobrada_el = null, cobrado = 0 where id = -1701183;
     m := pg_temp.b17_mov('B17-118D1', 300.18, 'ZELLE PAYMENT FROM ZZ BDIECISIETE ALFA LLC 118');
     rh := pg_temp.b17_hacer(m, 'cobro', jsonb_build_object('facturas', jsonb_build_array(jsonb_build_object('id', -1701185, 'monto', 300.18))),
@@ -8705,7 +8786,7 @@ begin
            || case when (select not p.prosecdef from pg_proc p where p.oid = 'public.fn_bandeja_factura_desmarcar(bigint,text)'::regprocedure)
                         and (select coalesce(x.pagada, false) from facturas x where x.id = -1701181)
                    then ', y no es SECURITY DEFINER' else ', ES DEFINER O LA DESMARCÓ' end;
-    v_obt := format('marcada por error: %s | otra vez: %s | con «Cobrado» por detrás, o el hito sostenido por otra: %s | '
+    v_obt := format('marcada por error: %s | otra vez: %s | %s | '
                     'con un pago a cuenta en el libro: %s | cobrada entera en el libro: %s | deshecho ese registro: %s | '
                     'la rutina, apagada y encendida: %s | %s | el libro, %s',
                     a, b, c, d, e, f, h, g,
