@@ -1284,6 +1284,14 @@
     cambiarEscenario: (id, cambios) => actualizar(`escenarios?id=eq.${encodeURIComponent(id)}`, cambios),
     crearEstimado: fila => insertar("estimados", fila),
     cambiarEstimado: (id, cambios) => actualizar(`estimados?id=eq.${id}`, cambios),
+    // (P1, 17/12, rp2) cero_notas recién leído de la base, justo antes de escribirlo: otro aparato pudo cambiar otra
+    // clave («S:…» o «R:conteo») después de que este cargó. Devuelve {id, cero_notas} o null si no está.
+    leerNotasEstimado: async id => {
+      const r = await api(`estimados?select=id,cero_notas&id=eq.${encodeURIComponent(id)}`);
+      return Array.isArray(r) && r.length ? r[0] : null;
+    },
+    // (P1, 17/12, rp2) los renglones de la revisión del conteo de un estimado, recién leídos (antes de crear otro)
+    itemsRevisionDe: id => leer(`estimado_items?select=id,estimado_id,item,origen&estimado_id=eq.${encodeURIComponent(id)}&origen=eq.revision-conteo`),
     eliminarEstimado: id => api(`estimados?id=eq.${id}`, { metodo: "DELETE" }),
     crearItemEstimado: fila => insertar("estimado_items", fila),
     cambiarItemEstimado: (id, cambios) => actualizar(`estimado_items?id=eq.${id}`, cambios),
