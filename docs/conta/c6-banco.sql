@@ -2281,9 +2281,10 @@
 --   llamada (de 907 a 147 la primera de una conexión); con los movimientos
 --   de Edgar, de 392 a 69 (de 459 a 131).
 --   Pruebas: las de siempre de c6-pruebas.sql (la 54, la 72 y la 91 de lo
---   ajeno; las del cuadre 52) y la 216 (lo ajeno por una cadena de ayudas,
---   por nombre en mayúsculas, por dependencia; lo que no cuenta, no; y un
---   depósito clasificado sin motivo que explica una factura). Encima de
+--   ajeno; la 119, que es la que cubre la rama del cuadre 52 que se
+--   reescribió) y la 216, nueva, solo de lo ajeno (por una cadena de
+--   ayudas, por nombre en mayúsculas, por dependencia; lo que no cuenta,
+--   no). Encima de
 --   producción (c6 2026121801): este archivo (entero o sus tres partes), o
 --   solo docs/conta/arreglos/2026-12-20-control-rapido.sql, que se reconoce
 --   por la huella de la función y compara en la base el control de antes
