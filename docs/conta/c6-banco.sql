@@ -12,6 +12,8 @@
 -- 2026100901; ver «CAMBIOS A c2, c3 Y c4», abajo: en la ronda 4 cambiaron
 -- c2 y c4, y en la ronda 5 c4 —la 2540 corriente—; se pegan ANTES que este,
 -- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026121801
+-- (el 20-dic-2026, C-F41 lote 3, el control del banco más barato, sin
+-- cambiar la marca ni ninguna respuesta: ver «C-F41 LOTE 3», abajo)
 -- (fn_banco_version; la del 18-dic-2026, C-F33 alta: decir quién paga por
 -- un cliente rehace ya la propuesta de los demás depósitos de ese pagador,
 -- sin casar ni registrar nada, ver «C-F33 ALTA», abajo. La anterior,
@@ -2235,6 +2237,57 @@
 --   seguían diciendo «Me dijiste que … paga por …» y la Bandeja lo
 --   recomendaba con esa razón ya quitada. Prueba: la 207 (con el c6 del
 --   14-dic falla). Va en el mismo arreglo, el de pagador-cliente.
+--
+-- C-F41 LOTE 3 (20-dic-2026, la lentitud; la marca NO sube, sigue en
+-- 2026121801: nada de lo que el banco hace ni de lo que contesta cambia):
+-- EL CONTROL DEL BANCO, MÁS BARATO. fn_banco_control corre antes de pintar
+-- el Resumen y la Bandeja. En producción (la base chica, dos núcleos)
+-- tardaba de 3 a 4 s con la base tranquila, y el 20-dic, al abrir la
+-- Bandeja, el Resumen y otra vez la Bandeja, pasó de los 8 s que da la API
+-- («La base no contestó bien · canceling statement due to statement
+-- timeout») con la base sin CPU unos 25 s. Casi todo se le iba en dos
+-- sitios; los dos hacen ahora lo mismo con mucho menos trabajo:
+--   · EL CUADRE «depósitos nunca a ingreso», su parte del depósito
+--     clasificado sin motivo que hoy explica un cobro o una factura:
+--     Postgres recorría los depósitos del banco por cada asiento
+--     clasificado, y de cada depósito buscaba el cobro y las facturas que
+--     lo explican ANTES de mirar si el asiento era suyo (crecía con
+--     asientos por depósitos: con el volumen de producción, 540 de los 850
+--     ms del control en el banco de pruebas). Ahora primero cada asiento
+--     con SU depósito (por su llave, con lo que el «where» pide de los
+--     dos) y solo para esos pares lo demás. Las mismas condiciones, que
+--     siguen escritas tal cual: las mismas filas. (Si el cuadre sale en
+--     rojo con varios asientos, sus frases pueden venir en otro orden:
+--     nunca llevó «order by».)
+--   · LA BÚSQUEDA DE LO AJENO (sección 11, «protecciones del banco»): leía
+--     el texto de las 900 funciones de la base, hasta seis vueltas, en cada
+--     llamada (unos 230 ms fijos). De todo lo que encontraba, las filas del
+--     cuadre solo usan qué funciones SECURITY DEFINER ajenas leen el banco.
+--     El camino corto parte de esas (unas decenas, de pocas líneas), mira
+--     con las mismas reglas si cada una lee el banco por sí misma o llama
+--     —su nombre y «(», o una dependencia— a otra que lo lee, y sigue solo
+--     por las que alcanza. Dice lo mismo de cada SECURITY DEFINER; las
+--     funciones que ninguna SECURITY DEFINER alcanza no salían en ninguna
+--     fila, las lean o no. Nada se guarda ni se recuerda entre llamadas: se
+--     mira el catálogo de ese momento, entero, cada vez. La búsqueda de
+--     antes sigue escrita, tal cual, para el caso en que comparar nombres
+--     en minúsculas no fuera lo mismo que buscarlos sin mirar mayúsculas
+--     (un nombre de función con letras que no son a-z, o una base que pase
+--     a minúsculas de otra forma). Lo demás de las protecciones (quién
+--     ejecuta, los triggers, las reglas, las vistas, los permisos, las
+--     huellas) no cambia.
+--   En el banco de pruebas, como el dueño desde la app (lo que pide el
+--   Resumen): con el volumen de producción, de 845 a 82 ms de CPU por
+--   llamada (de 907 a 147 la primera de una conexión); con los movimientos
+--   de Edgar, de 392 a 69 (de 459 a 131).
+--   Pruebas: las de siempre de c6-pruebas.sql (la 54, la 72 y la 91 de lo
+--   ajeno; las del cuadre 52) y la 216 (lo ajeno por una cadena de ayudas,
+--   por nombre en mayúsculas, por dependencia; lo que no cuenta, no; y un
+--   depósito clasificado sin motivo que explica una factura). Encima de
+--   producción (c6 2026121801): este archivo (entero o sus tres partes), o
+--   solo docs/conta/arreglos/2026-12-20-control-rapido.sql, que se reconoce
+--   por la huella de la función y compara en la base el control de antes
+--   con el de después.
 --
 -- C-F33 ALTA (18-dic-2026; marca 2026121801): DECIRLO REHACE YA LOS DEMÁS
 -- DEPÓSITOS DE ESE PAGADOR. Cuando Edgar dice en la tarjeta de un depósito
@@ -21386,6 +21439,17 @@ declare
   v_rx_f    text;
   v_rx_pre  text;
   v_vuelta  int;
+  v_corto   boolean;
+  v_c_oid   oid[];
+  v_c_nom   text[];
+  v_frente  oid[];
+  v_andado oid[];
+  v_directo oid[];
+  v_ar_de   oid[];
+  v_ar_a    oid[];
+  v_n_dir   oid[];
+  v_n_de    oid[];
+  v_n_a     oid[];
   v_ajeno   text[] := '{}';
   v_si      numeric;
   v_apl     numeric;
@@ -21610,8 +21674,35 @@ begin
                           'fn_banco_cobrar)', a.numero, m.id, m.monto, m.fecha,
                           (select string_agg(distinct l.cuenta, ', ') from asiento_lineas l where l.asiento_id = a.id and l.cuenta <> m.cuenta),
                           x.que)
-              from asientos a
-              join movimientos_banco m on a.origen_tabla = 'movimientos_banco' and m.id::text = a.origen_id
+              -- (20-dic-2026, C-F41 lote 3, lo mismo más barato: primero cada
+              -- asiento con SU depósito —con lo que este «where» pide de los
+              -- dos— y solo para esos pares se busca el cobro o la factura que
+              -- lo explica. Antes Postgres recorría los depósitos del banco por
+              -- cada asiento clasificado y buscaba el cobro y las facturas de
+              -- cada depósito antes de mirar si el asiento era suyo: crecía con
+              -- asientos por depósitos, y con el banco de un año se llevaba más
+              -- de la mitad del control. Las mismas condiciones, que abajo
+              -- siguen escritas tal cual: las mismas filas; los «offset 0» solo
+              -- dicen qué va primero. Al depósito de cada asiento se va por su
+              -- llave: su id, además de comparado como texto —como siempre—,
+              -- se compara como uuid cuando origen_id está escrito como
+              -- Postgres escribe un uuid (lo demás no es igual al texto de
+              -- ninguno, y no quita ningún par))
+              from (select a0.id as a_id, m1.id as m_id
+                      from asientos a0
+                      cross join lateral (
+                        select m0.id
+                          from movimientos_banco m0
+                         where m0.id = case when a0.origen_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                            then a0.origen_id::uuid end
+                           and m0.id::text = a0.origen_id and m0.monto > 0 and left(m0.cuenta, 2) = '10'
+                        offset 0) m1
+                     where a0.origen_tabla = 'movimientos_banco' and a0.camino not in ('reverso', 'reverso_automatico')
+                       and a0.procedencia->>'funcion' = 'fn_banco_clasificar'
+                       and coalesce(btrim(a0.procedencia->>'motivo_edgar'), '') = ''
+                    offset 0) par
+              join asientos a on a.id = par.a_id
+              join movimientos_banco m on m.id = par.m_id and a.origen_tabla = 'movimientos_banco' and m.id::text = a.origen_id
               cross join lateral (
                 select coalesce(
                          (select format('el cobro del %s por %s (anotado, sin su depósito)', cb.fecha, cb.monto)
@@ -22771,39 +22862,141 @@ begin
   -- «= any (…)», nulos incluidos— en vez de recorrer la lista entera por
   -- cada función y cada dependencia. Con un año de banco, de 54 a 32 ms
   -- por llamada.)
-  loop
-    v_vuelta := v_vuelta + 1;
-    select coalesce(array_agg(x.oid), '{}') into v_nuevas
-      from (select f.oid, regexp_replace(regexp_replace(f.prosrc, '/\*.*?\*/', ' ', 'g'), '--[^\n]*', ' ', 'g') as src
-              from pg_proc f
-              join pg_namespace n on n.oid = f.pronamespace
-             where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-               and f.prokind in ('f', 'p')
-               and f.pronamespace in (select n2.oid from pg_namespace n2
-                                       where n2.nspname !~ '^pg_' and n2.nspname <> 'information_schema')
-               and f.oid not in (select unnest(v_lee)) and f.oid not in (select unnest(v_c2ok))
-               and not exists (select 1 from pg_depend e
-                                where e.classid = 'pg_proc'::regclass and e.objid = f.oid and e.deptype = 'e')
-               and ((v_rx_pre is not null and lower(f.prosrc) ~ v_rx_pre)
-                    or exists (select 1 from pg_depend d
-                                where d.classid = 'pg_proc'::regclass and d.objid = f.oid
-                                  and ((d.refclassid = 'pg_class'::regclass and d.refobjid in (select unnest(v_rel)))
-                                       or (d.refclassid = 'pg_proc'::regclass and d.refobjid in (select unnest(v_lee))))))) x
-     where (v_vuelta = 1 and v_rx_c is not null and x.src ~* v_rx_c)
-        or (v_vuelta = 1 and v_rx_k is not null and x.src ~* v_rx_k)
-        or (v_vuelta = 1 and v_rx_s is not null and regexp_replace(x.src, '''([^'']|'''')*''', ' ', 'g') ~* v_rx_s)
-        or (v_rx_f is not null and x.src ~* v_rx_f)
-        or exists (select 1 from pg_depend d
-                    where d.classid = 'pg_proc'::regclass and d.objid = x.oid
-                      and ((d.refclassid = 'pg_class'::regclass and d.refobjid in (select unnest(v_rel)))
-                           or (d.refclassid = 'pg_proc'::regclass and d.refobjid in (select unnest(v_lee)))));
-    exit when cardinality(v_nuevas) = 0;
-    v_lee := v_lee || v_nuevas;
-    select string_agg(distinct f.proname::text, '|') into v_fnn
-      from pg_proc f where f.oid = any (v_nuevas) and f.proname ~ '^[[:alnum:]_]+$';
-    v_rx_f := case when v_fnn is not null then '[[:<:]](' || v_fnn || ')[[:space:]]*[(]' end;
-    v_rx_pre := case when v_fnn is not null then '(' || lower(v_fnn) || ')' end;
-  end loop;
+  -- (20-dic-2026, C-F41 lote 3, la lentitud: LO MISMO, SIN LEER TODAS LAS
+  -- FUNCIONES DE LA BASE EN CADA LLAMADA. De todo lo que encuentra la
+  -- búsqueda de abajo —la de antes, que sigue escrita tal cual—, las filas
+  -- de este cuadre solo usan una cosa: cuáles de las funciones SECURITY
+  -- DEFINER que no son de este archivo ni de lo sellado leen el banco. La
+  -- búsqueda de antes lo sacaba partiendo del banco hacia fuera: quién
+  -- nombra sus tablas, quién llama a esas, quién a esas otras… hasta seis
+  -- vueltas por el texto de las 900 funciones de la base (4 MB), unos 230
+  -- ms fijos de cada pantalla. El camino corto va al revés, con las mismas
+  -- reglas: parte de las SECURITY DEFINER candidatas (unas decenas, casi
+  -- todas de pocas líneas), mira si cada una lee el banco por sí misma —las
+  -- condiciones de la primera vuelta, letra por letra— y a qué otras
+  -- candidatas llama (su nombre como palabra entera y «(» en su texto sin
+  -- comentarios, o una dependencia: lo mismo que busca cada vuelta de
+  -- antes), y sigue por esas hasta que no aparezca ninguna nueva. Una
+  -- función lee el banco si lo lee por sí misma o llama a una que lo lee:
+  -- de las que el camino corto visita dice lo mismo que la búsqueda de
+  -- antes, y visita todas las SECURITY DEFINER candidatas; las demás (las
+  -- que ninguna SECURITY DEFINER alcanza) no salen en ninguna fila, las
+  -- lean o no. Las mismas filas, con el mismo texto.
+  -- Solo se toma si todos los nombres de función que la búsqueda de antes
+  -- usaría son de letras sin acento, números y «_» (y la base pasa las
+  -- mayúsculas a minúsculas como siempre): ahí «el nombre en el texto, sin
+  -- mirar mayúsculas» es lo mismo que comparar el nombre en minúsculas, que
+  -- es como el camino corto junta cada llamada con su función. Con un
+  -- nombre de función raro (una eñe, un acento), la búsqueda de antes.
+  -- En el banco con el volumen de producción: de unos 230 a unos 10 ms.)
+  v_corto := lower('ABCDEFGHIJKLMNOPQRSTUVWXYZ') = 'abcdefghijklmnopqrstuvwxyz'
+             and not exists (select 1 from pg_proc f
+                              where f.pronamespace in (select n2.oid from pg_namespace n2
+                                                        where n2.nspname !~ '^pg_' and n2.nspname <> 'information_schema')
+                                and f.proname ~ '^[[:alnum:]_]+$' and f.proname !~ '^[a-zA-Z0-9_]+$');
+  if v_corto then
+    -- las candidatas (las mismas condiciones que en la búsqueda de antes:
+    -- su esquema, que sean función o procedimiento, que no sean de este
+    -- archivo ni de lo sellado, ni de una extensión), con su nombre en
+    -- minúsculas (nulo si no es un nombre de los que se buscan); y de
+    -- ellas, las SECURITY DEFINER: por esas se empieza
+    select coalesce(array_agg(f.oid), '{}'),
+           coalesce(array_agg(case when f.proname ~ '^[[:alnum:]_]+$' then lower(f.proname::text) end), '{}'),
+           coalesce(array_agg(f.oid) filter (where f.prosecdef), '{}')
+      into v_c_oid, v_c_nom, v_frente
+      from pg_proc f
+     where f.prokind in ('f', 'p')
+       and f.pronamespace in (select n2.oid from pg_namespace n2
+                               where n2.nspname !~ '^pg_' and n2.nspname <> 'information_schema')
+       and f.oid not in (select unnest(v_lee)) and f.oid not in (select unnest(v_c2ok))
+       and not exists (select 1 from pg_depend e
+                        where e.classid = 'pg_proc'::regclass and e.objid = f.oid and e.deptype = 'e');
+    v_andado := '{}'; v_directo := '{}'; v_ar_de := '{}'; v_ar_a := '{}';
+    while cardinality(v_frente) > 0 loop
+      with x as materialized (
+             select f.oid, f.prosrc,
+                    regexp_replace(regexp_replace(f.prosrc, '/\*.*?\*/', ' ', 'g'), '--[^\n]*', ' ', 'g') as src,
+                    exists (select 1 from pg_depend d
+                             where d.classid = 'pg_proc'::regclass and d.objid = f.oid
+                               and ((d.refclassid = 'pg_class'::regclass and d.refobjid in (select unnest(v_rel)))
+                                    or (d.refclassid = 'pg_proc'::regclass and d.refobjid in (select unnest(v_fn_c6))))) as dep
+               from pg_proc f
+              where f.oid = any (v_frente)),
+           -- las que leen el banco por sí mismas: la primera vuelta de antes
+           dir as materialized (
+             select x.oid
+               from x
+              where ((v_rx_pre is not null and lower(x.prosrc) ~ v_rx_pre) or x.dep)
+                and ((v_rx_c is not null and x.src ~* v_rx_c)
+                     or (v_rx_k is not null and x.src ~* v_rx_k)
+                     or (v_rx_s is not null and regexp_replace(x.src, '''([^'']|'''')*''', ' ', 'g') ~* v_rx_s)
+                     or (v_rx_f is not null and x.src ~* v_rx_f)
+                     or x.dep)),
+           -- a qué candidatas llama cada una: por su nombre y «(», o por dependencia
+           ar as materialized (
+             select x.oid as de, g.oid as a
+               from x
+               cross join lateral (select distinct lower(t.m[1]) as nom
+                                     from regexp_matches(x.src, '[[:<:]]([a-zA-Z0-9_]+)[[:space:]]*[(]', 'g') as t(m)) k
+               join unnest(v_c_oid, v_c_nom) as g(oid, nom) on g.nom = k.nom
+             union
+             select x.oid, d.refobjid
+               from x
+               join pg_depend d on d.classid = 'pg_proc'::regclass and d.objid = x.oid and d.refclassid = 'pg_proc'::regclass
+              where d.refobjid in (select unnest(v_c_oid)))
+      select (select coalesce(array_agg(dir.oid), '{}') from dir),
+             (select coalesce(array_agg(ar.de order by ar.de, ar.a), '{}') from ar),
+             (select coalesce(array_agg(ar.a order by ar.de, ar.a), '{}') from ar)
+        into v_n_dir, v_n_de, v_n_a;
+      v_andado := v_andado || v_frente;
+      v_directo := v_directo || v_n_dir;
+      v_ar_de := v_ar_de || v_n_de;
+      v_ar_a := v_ar_a || v_n_a;
+      v_frente := array(select distinct q.a from unnest(v_n_a) as q(a) where q.a not in (select unnest(v_andado)));
+    end loop;
+    -- leen el banco: las que lo leen por sí mismas y, hacia atrás, las que
+    -- llaman a una que lo lee
+    v_nuevas := v_directo;
+    while cardinality(v_nuevas) > 0 loop
+      v_lee := v_lee || v_nuevas;
+      v_nuevas := array(select distinct q.de from unnest(v_ar_de, v_ar_a) as q(de, a)
+                         where q.a in (select unnest(v_nuevas)) and q.de not in (select unnest(v_lee)));
+    end loop;
+  else
+    loop
+      v_vuelta := v_vuelta + 1;
+      select coalesce(array_agg(x.oid), '{}') into v_nuevas
+        from (select f.oid, regexp_replace(regexp_replace(f.prosrc, '/\*.*?\*/', ' ', 'g'), '--[^\n]*', ' ', 'g') as src
+                from pg_proc f
+                join pg_namespace n on n.oid = f.pronamespace
+               where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+                 and f.prokind in ('f', 'p')
+                 and f.pronamespace in (select n2.oid from pg_namespace n2
+                                         where n2.nspname !~ '^pg_' and n2.nspname <> 'information_schema')
+                 and f.oid not in (select unnest(v_lee)) and f.oid not in (select unnest(v_c2ok))
+                 and not exists (select 1 from pg_depend e
+                                  where e.classid = 'pg_proc'::regclass and e.objid = f.oid and e.deptype = 'e')
+                 and ((v_rx_pre is not null and lower(f.prosrc) ~ v_rx_pre)
+                      or exists (select 1 from pg_depend d
+                                  where d.classid = 'pg_proc'::regclass and d.objid = f.oid
+                                    and ((d.refclassid = 'pg_class'::regclass and d.refobjid in (select unnest(v_rel)))
+                                         or (d.refclassid = 'pg_proc'::regclass and d.refobjid in (select unnest(v_lee))))))) x
+       where (v_vuelta = 1 and v_rx_c is not null and x.src ~* v_rx_c)
+          or (v_vuelta = 1 and v_rx_k is not null and x.src ~* v_rx_k)
+          or (v_vuelta = 1 and v_rx_s is not null and regexp_replace(x.src, '''([^'']|'''')*''', ' ', 'g') ~* v_rx_s)
+          or (v_rx_f is not null and x.src ~* v_rx_f)
+          or exists (select 1 from pg_depend d
+                      where d.classid = 'pg_proc'::regclass and d.objid = x.oid
+                        and ((d.refclassid = 'pg_class'::regclass and d.refobjid in (select unnest(v_rel)))
+                             or (d.refclassid = 'pg_proc'::regclass and d.refobjid in (select unnest(v_lee)))));
+      exit when cardinality(v_nuevas) = 0;
+      v_lee := v_lee || v_nuevas;
+      select string_agg(distinct f.proname::text, '|') into v_fnn
+        from pg_proc f where f.oid = any (v_nuevas) and f.proname ~ '^[[:alnum:]_]+$';
+      v_rx_f := case when v_fnn is not null then '[[:<:]](' || v_fnn || ')[[:space:]]*[(]' end;
+      v_rx_pre := case when v_fnn is not null then '(' || lower(v_fnn) || ')' end;
+    end loop;
+  end if;
   v_ajeno := array(
     select x.f from (
       select format('la vista %s.%s lee las tablas del banco sin security_invoker: la API la lee con los permisos de su dueño '

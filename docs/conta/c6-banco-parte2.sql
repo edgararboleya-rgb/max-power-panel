@@ -6860,6 +6860,114 @@ begin
   return jsonb_strip_nulls(jsonb_build_object('deshecho', c.clase, 'reverso', v_rev->>'numero', 'reverso_id', v_rev->>'id'));
 end $$;
 revoke execute on function public.fn_banco_descasar_interno(uuid, text) from public, anon, authenticated, service_role;
+
+create or replace function public.fn_banco_descasar(p_movimiento uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  m        movimientos_banco;
+  v_conc   conciliaciones;
+  v_res    jsonb;
+  v_quit   text;
+  v_motivo text := fn_banco_limpio(p_motivo);
+begin
+  perform fn_banco_exigir_dueno();
+  if coalesce(length(v_motivo), 0) < 3 then
+    raise exception using errcode = '22023', message = 'Des-casar dice por qué (motivo): queda escrito.';
+  end if;
+  perform pg_advisory_xact_lock(820261001, hashtext('casar'));
+  select * into m from movimientos_banco where id = p_movimiento for update;
+  if not found then
+    raise exception using errcode = '22023', message = 'No existe ese movimiento del banco.';
+  end if;
+  if m.estado = 'pendiente' then
+    raise exception using errcode = 'MX008', message = 'Ese movimiento está pendiente: no hay nada que des-casar.';
+  end if;
+  -- (Ronda 4: el de un archivo retirado —entró a la cuenta equivocada— no
+  -- vuelve: se sube su archivo a la cuenta buena.)
+  if exists (select 1 from archivos_banco a where a.id = m.archivo_id and a.retirado_el is not null) then
+    raise exception using errcode = 'MX008',
+      message = format('Ese movimiento es de un archivo retirado de %s (entró a la cuenta equivocada): no vuelve. Sube su archivo a la '
+                       'cuenta buena.', m.cuenta);
+  end if;
+  -- Uno de antes del corte casado con una partida de la apertura (el
+  -- statement cortó antes del 30-sep: fn_banco_apertura_previas) se suelta
+  -- de ella y vuelve a ignorado, con su motivo de siempre. Dentro de una
+  -- conciliación confirmada no (la partida ya no estaba en tránsito en
+  -- ella): se reabre antes, de la última hacia atrás.
+  if m.fecha < fn_puente_corte() and m.estado = 'casado' and m.casado_clase = 'apertura' then
+    select * into v_conc from conciliaciones cc
+     where cc.cuenta = m.cuenta and cc.estado = 'confirmada' and cc.tipo = 'normal'
+     order by cc.fecha_corte desc limit 1;
+    if found then
+      raise exception using errcode = 'MX008',
+        message = format('Esa partida de la apertura ya contó como llegada en las conciliaciones confirmadas de %s: reábrelas antes, de '
+                         'la última (la del %s) hacia atrás (fn_conciliacion_reabrir, con su motivo), des-cásalo y vuelve a '
+                         'conciliarlas.', v_conc.cuenta, v_conc.fecha_corte);
+    end if;
+    v_res := fn_banco_descasar_interno(m.id, v_motivo);
+    perform fn_banco_marca('movimiento:' || m.id);
+    update movimientos_banco
+       set estado = 'ignorado', propuesta = null,
+           estado_motivo = format('Del %s, antes del corte (%s): está en QuickBooks y en el saldo de apertura. Si seguía en tránsito al '
+                                  '30-sep, lo dice la conciliación de apertura.', m.fecha, fn_puente_corte())
+     where id = m.id;
+    perform fn_banco_marca(null);
+    return fn_banco_resumen(p_movimiento) || jsonb_build_object('deshecho', 'apertura', 'motivo_deshecho', v_motivo);
+  end if;
+  if m.fecha < fn_puente_corte() then
+    raise exception using errcode = 'MX002', message = 'Ese movimiento es de antes del corte: está en QuickBooks y se queda ignorado.';
+  end if;
+  select * into v_conc from conciliaciones cc
+   where cc.cuenta = m.cuenta and cc.estado = 'confirmada' and cc.fecha_corte >= m.fecha
+   order by cc.fecha_corte limit 1;
+  if found then
+    raise exception using errcode = 'MX008',
+      message = format('La conciliación de %s al %s está confirmada con este movimiento: reábrela antes (fn_conciliacion_reabrir, '
+                       'con su motivo), des-cásalo y vuelve a conciliar.', v_conc.cuenta, v_conc.fecha_corte);
+  end if;
+  -- (Ronda 4) Lo que el banco borró o Plaid quitó (fn_banco_quitada) no
+  -- fue: ignorado no vuelve a pendiente (nada lo casaría con razón), y
+  -- casado, al des-casarlo queda ignorado con ese motivo. Si de verdad fue,
+  -- el banco lo trae otra vez con su nuevo id y entra como nuevo.
+  v_quit := fn_banco_quitada(m.id);
+  if m.estado = 'ignorado' and v_quit is not null then
+    raise exception using errcode = 'MX008',
+      message = format('Ese movimiento no fue: %s. No vuelve a pendiente; si de verdad fue, el banco lo traerá otra vez (con su nuevo '
+                       'id) y entrará como nuevo.', v_quit);
+  end if;
+  if m.estado = 'ignorado' then
+    perform fn_banco_marca('movimiento:' || m.id);
+    update movimientos_banco
+       set estado = 'pendiente', estado_motivo = null, propuesta = null,
+           duplicado = case when duplicado = 'es_el_mismo' then null else duplicado end
+     where id = m.id;
+    perform fn_banco_marca(null);
+    perform fn_banco_casar_interno(null, null, m.id, true);
+    return fn_banco_resumen(p_movimiento) || jsonb_build_object('deshecho', 'ignorado', 'motivo_deshecho', v_motivo);
+  end if;
+  v_res := fn_banco_descasar_interno(m.id, v_motivo);
+  if v_quit is not null then
+    perform fn_banco_marca('movimiento:' || m.id);
+    update movimientos_banco
+       set estado = 'ignorado', propuesta = null,
+           estado_motivo = format('No fue: %s. Des-casado (%s): no entra.', v_quit, v_motivo)
+     where id = m.id and estado = 'pendiente';
+    perform fn_banco_marca(null);
+    return fn_banco_resumen(p_movimiento)
+           || jsonb_strip_nulls(jsonb_build_object('deshecho', v_res->>'deshecho', 'motivo_deshecho', v_motivo,
+                                                   'reverso', v_res->>'reverso', 'quitado', v_quit));
+  end if;
+  perform fn_banco_casar_interno(null, null, m.id, true);
+  return fn_banco_resumen(p_movimiento)
+         || jsonb_strip_nulls(jsonb_build_object('deshecho', v_res->>'deshecho', 'motivo_deshecho', v_motivo,
+                                                 'reverso', v_res->>'reverso'));
+end $$;
+revoke execute on function public.fn_banco_descasar(uuid, text) from public, anon, authenticated, service_role;
+grant  execute on function public.fn_banco_descasar(uuid, text) to authenticated;
 -- <<<<< hasta aquí, c6-banco.sql tal cual (parte 2 de 3) <<<<<
 
 -- (Fin de la parte 2 de 3.) Lo escribe partir-c6.py: deja dicho en la

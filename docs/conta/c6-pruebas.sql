@@ -333,6 +333,19 @@
 -- inventados («ZZ … PRUEBA»). Con el c6 de antes (2026121404) fallan las
 -- tres.
 --
+-- C-F41 LOTE 3 (20-dic-2026, la lentitud; la marca del banco no cambia): la
+-- 216 (de la 209 a la 215 son de otro cambio del mismo día). EL CONTROL DEL
+-- BANCO BUSCA LO AJENO POR EL CAMINO CORTO (desde las SECURITY DEFINER
+-- hacia lo que llaman, en vez de leer todas las funciones de la base) Y VE
+-- LO MISMO: una SECURITY DEFINER que la API ejecuta y que lee el banco al
+-- final de una cadena de tres ayudas, la que llama a su ayuda en mayúsculas
+-- y con espacios antes del paréntesis, y la que solo depende de ella (un
+-- cuerpo «begin atomic», sin su nombre en el texto) ponen «protecciones del
+-- banco» en rojo y las nombra; la que solo la nombra en un comentario, la
+-- que llama a otra de nombre más largo que no lee nada y la que lee el banco
+-- pero la API no ejecuta, no; y quitadas, verde otra vez. Pasa igual con el
+-- control de antes: fija lo que el cuadre ya decía.
+--
 -- C-F33 ALTA (18-dic-2026; pide la marca 2026121801): la 208. DECIR QUIÉN
 -- PAGA POR UN CLIENTE REHACE YA LOS DEMÁS DEPÓSITOS DE ESE PAGADOR: sin
 -- ningún «Casar» después, los otros dos de ese pagador traen lo de su
@@ -1154,6 +1167,20 @@ as $$
                             where c.vista = p_vista and position(p_quien in coalesce(c.detalle, '')) > 0) then 'f' else 't' end
 $$;
 revoke execute on function pg_temp.c6_cuadre(text, text, text) from public, anon, authenticated, service_role;
+
+-- (C-F41 lote 3, la 216) ¿«protecciones del banco» está en rojo y nombra a
+-- esa función entre lo ajeno? 't' o 'f'.
+create or replace function pg_temp.c6_ajeno(p_funcion text) returns text
+language sql
+set search_path = public, pg_temp
+as $$
+  select case when exists (select 1
+                             from fn_banco_control('hoy', array['v_banco_saldos']) c
+                            where c.vista = 'cuadre: protecciones del banco' and not c.ok
+                              and position('la función ' || p_funcion || ' es SECURITY DEFINER' in coalesce(c.detalle, '')) > 0)
+              then 't' else 'f' end
+$$;
+revoke execute on function pg_temp.c6_ajeno(text) from public, anon, authenticated, service_role;
 
 -- (Ronda 5) La DIFERENCIA libro − préstamos en las cuentas de los préstamos
 -- de negocio (2540/2550): lo que el libro trae en ellas sin préstamo
@@ -16365,6 +16392,91 @@ begin
   execute 'reset role';
   insert into _pruebas values (208, '(C-F33 alta) decir quién paga por un cliente rehace ya las propuestas de los demás depósitos de ese pagador, sin casar ni registrar nada; los de otro pagador no se tocan; es repetible',
                                v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 216. (C-F41 lote 3, 20-dic) LO AJENO, POR EL CAMINO CORTO, VE LO MISMO.
+--      fn_banco_control ya no lee el texto de todas las funciones de la
+--      base en cada llamada: parte de las SECURITY DEFINER que no son suyas
+--      ni de lo sellado y sigue solo por lo que llaman. Lo que tiene que
+--      seguir viendo, y lo que no cuenta:
+--        cadena     una DEFINER con API que llama a una ayuda, que llama a
+--                   otra, que llama a la que lee movimientos_banco: rojo, y
+--                   la nombra;
+--        mayus      la DEFINER llama a su ayuda en mayúsculas, con su
+--                   esquema y con espacios y un salto de línea antes del
+--                   paréntesis: rojo;
+--        depende    la DEFINER es de cuerpo «begin atomic»: no hay texto
+--                   que mirar, depende de la ayuda (pg_depend): rojo;
+--        comentario la DEFINER solo nombra a la ayuda en un comentario:
+--                   verde;
+--        largo      la DEFINER llama a otra función cuyo nombre empieza
+--                   igual que el de la ayuda y que no lee nada: verde;
+--        sin_api    una DEFINER que lee el banco y que la API no ejecuta:
+--                   verde (como siempre);
+--        limpio     quitadas todas: verde.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'cadena=t mayus=t depende=t comentario=f largo=f sin_api=f limpio=t';
+  v_lee text := 'language sql stable set search_path = public, pg_temp';
+  v_def text := 'language plpgsql stable security definer set search_path = public, pg_temp';
+  v_a   text;
+  v_b   text;
+  v_c   text;
+  v_d   text;
+  v_e   text;
+  v_f   text;
+begin
+  begin
+    execute 'create function public.c6_pruebas_lee() returns bigint ' || v_lee || ' as $f$ select count(*) from public.movimientos_banco $f$';
+    execute 'create function public.c6_pruebas_lee_no() returns bigint ' || v_lee || ' as $f$ select 7::bigint $f$';
+    execute 'create function public.c6_pruebas_ay2() returns bigint ' || v_lee || ' as $f$ select public.c6_pruebas_lee() $f$';
+    execute 'create function public.c6_pruebas_ay1() returns bigint ' || v_lee || ' as $f$ select c6_pruebas_ay2() $f$';
+    -- cadena
+    execute 'create function public.c6_pruebas_p1() returns bigint ' || v_def || ' as $f$ begin return c6_pruebas_ay1(); end $f$';
+    execute 'grant execute on function public.c6_pruebas_p1() to authenticated';
+    v_a := pg_temp.c6_ajeno('c6_pruebas_p1()');
+    execute 'drop function public.c6_pruebas_p1()';
+    -- mayúsculas, esquema, espacios y salto de línea antes del paréntesis
+    execute 'create function public.c6_pruebas_p2() returns bigint ' || v_def || E' as $f$ begin return PUBLIC.C6_PRUEBAS_AY1 \t\n  (); end $f$';
+    execute 'grant execute on function public.c6_pruebas_p2() to authenticated';
+    v_b := pg_temp.c6_ajeno('c6_pruebas_p2()');
+    execute 'drop function public.c6_pruebas_p2()';
+    -- sin texto: solo la dependencia
+    execute 'create function public.c6_pruebas_p3() returns bigint language sql stable security definer set search_path = public, pg_temp
+               begin atomic select public.c6_pruebas_ay1(); end';
+    execute 'grant execute on function public.c6_pruebas_p3() to authenticated';
+    v_c := pg_temp.c6_ajeno('c6_pruebas_p3()');
+    execute 'drop function public.c6_pruebas_p3()';
+    -- solo en un comentario
+    execute 'create function public.c6_pruebas_p4() returns bigint ' || v_def || E' as $f$ begin\n  -- c6_pruebas_ay1()\n  /* c6_pruebas_lee() */\n  return 1; end $f$';
+    execute 'grant execute on function public.c6_pruebas_p4() to authenticated';
+    v_d := pg_temp.c6_ajeno('c6_pruebas_p4()');
+    execute 'drop function public.c6_pruebas_p4()';
+    -- un nombre más largo, de una que no lee
+    execute 'create function public.c6_pruebas_p5() returns bigint ' || v_def || ' as $f$ begin return c6_pruebas_lee_no(); end $f$';
+    execute 'grant execute on function public.c6_pruebas_p5() to authenticated';
+    v_e := pg_temp.c6_ajeno('c6_pruebas_p5()');
+    execute 'drop function public.c6_pruebas_p5()';
+    -- lee el banco, pero la API no la ejecuta
+    execute 'create function public.c6_pruebas_p6() returns bigint ' || v_def || ' as $f$ begin return c6_pruebas_ay1(); end $f$';
+    execute 'revoke execute on function public.c6_pruebas_p6() from public, anon, authenticated, service_role';
+    v_f := pg_temp.c6_ajeno('c6_pruebas_p6()');
+    execute 'drop function public.c6_pruebas_p6()';
+    execute 'drop function public.c6_pruebas_ay1()';
+    execute 'drop function public.c6_pruebas_ay2()';
+    execute 'drop function public.c6_pruebas_lee_no()';
+    execute 'drop function public.c6_pruebas_lee()';
+    v_obt := format('cadena=%s mayus=%s depende=%s comentario=%s largo=%s sin_api=%s limpio=%s', v_a, v_b, v_c, v_d, v_e, v_f,
+                    (select case when bool_and(c.ok) then 't' else 'f' end
+                       from fn_banco_control('hoy', array['v_banco_saldos']) c where c.vista = 'cuadre: protecciones del banco'));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (216, '(C-F41 lote 3) lo ajeno por el camino corto: la DEFINER que lee el banco por una cadena de ayudas, en mayúsculas o por dependencia sale en rojo con su nombre; la que no, no', v_esp,
+                               coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 
 -- 61. NO DEJA RASTRO: todo lo de arriba se deshizo. El libro, los papeles,
