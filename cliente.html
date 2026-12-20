@@ -484,7 +484,12 @@
             (adds ? '<div class="cl-adds"><div class="cl-adds-tit">' + esc(TXT.opcAddT) + '</div>' + adds + '</div>' : '') +
             '<div class="cl-sow-cuentas">' +
               '<div class="cl-sow-fila"><span>' + esc(TXT.opcTotal) + '</span><strong data-total="' + s.id + '">' + usd(s.precio_base) + '</strong></div>' +
-              '<div class="cl-sow-fila chico"><span>' + esc(TXT.opcHoy2) + '</span><strong data-dep="' + s.id + '">—</strong></div>' +
+              // ── v43 (20-dic, Edgar) [deposito-primero]: con el portal v43, si el primer pago NO es un depósito
+              // (deposito_primero false: por ejemplo, un solo pago al terminar la obra) no se enseña «Due today (deposit)»:
+              // el papel dice que no se paga nada al firmar. Sin el dato (el portal v42) o con true, la fila sale como siempre.
+              (s.deposito_primero === false ? '' :
+                '<div class="cl-sow-fila chico"><span>' + esc(TXT.opcHoy2) + '</span><strong data-dep="' + s.id + '">—</strong></div>') +
+              // ── /v43 [deposito-primero]
             '</div>' +
             '<button type="button" class="btn sm ' + (s.elegida ? 'btn-white' : 'btn-navy') + '" data-elegir="' + s.id + '"' +
               (s.vencida ? ' disabled style="opacity:.5"' : '') + '>' +
