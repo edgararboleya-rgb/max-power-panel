@@ -11584,6 +11584,221 @@ begin
                                case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 
+-- (20-dic-2026, C-F43) El asiento del BANCO que enlaza un gasto de
+-- Operaciones sin foto, como lo deja la puerta de c6 (fn_banco_clasificar
+-- con {"recibo": N}): camino puente, origen movimientos_banco, la línea del
+-- banco y la del gasto con su obra y su CO, y en su procedencia
+-- recibos_sin_foto con el papel como es hoy. Aquí se postea por la puerta
+-- interna del libro (c6 puede no estar pegado). Devuelve el asiento.
+create or replace function pg_temp.c3_enlazar(p_recibo bigint) returns uuid
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  r   recibos;
+  v_r jsonb;
+begin
+  select * into r from recibos where id = p_recibo;
+  v_r := fn_postear_interno(jsonb_build_object(
+    'camino', 'puente', 'fecha', coalesce(r.fecha, current_setting('mx3.desde')::date + 4)::text,
+    'descripcion', 'c3-pruebas: el cargo del banco, con su gasto de Operaciones sin foto',
+    'origen_tabla', 'movimientos_banco', 'origen_id', gen_random_uuid()::text,
+    'lineas', jsonb_build_array(
+      jsonb_build_object('cuenta', '2100-9998', 'monto', (-round(r.total, 2))::text, 'memo', 'c3-pruebas'),
+      jsonb_strip_nulls(jsonb_build_object('cuenta', current_setting('mx3.material'), 'monto', round(r.total, 2)::text,
+                                           'proyecto_id', r.proyecto_id, 'co', nullif(btrim(r.co), ''), 'memo', 'c3-pruebas'))),
+    'procedencia', jsonb_build_object('funcion', 'fn_banco_clasificar', 'recibos_sin_foto', jsonb_build_array(jsonb_build_object(
+      'recibo', p_recibo, 'orden', 2, 'monto', round(r.total, 2)::text,
+      'documento', jsonb_strip_nulls(jsonb_build_object('total', round(r.total, 2)::text, 'fecha', r.fecha, 'proyecto_id', r.proyecto_id,
+                                                        'co', nullif(btrim(r.co), ''), 'categoria', lower(btrim(r.categoria)))))))));
+  return (v_r->>'id')::uuid;
+end $$;
+revoke execute on function pg_temp.c3_enlazar(bigint) from public, anon, authenticated, service_role;
+
+-- Cómo tiene el puente un recibo: «estado/código».
+create or replace function pg_temp.c3_pd(p_recibo bigint) returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
+                    where d.tabla = 'recibos' and d.documento_id = p_recibo::text), '(sin fila)')
+$$;
+revoke execute on function pg_temp.c3_pd(bigint) from public, anon, authenticated, service_role;
+
+-- 148. (20-dic-2026, C-F43) EL GASTO DE OPERACIONES SIN FOTO QUE ENTRÓ AL
+--      LIBRO POR EL CARGO DE SU BANCO. Un recibo 'sin_foto' espera
+--      (pendiente/sin_foto, como siempre). Llega el asiento del banco que lo
+--      enlaza (procedencia.recibos_sin_foto, como lo deja la puerta de c6):
+--      el puente lo ve (fn_puente_recibo_en_banco), su plan es no_aplica /
+--      en_banco, sale de la bandeja, NO tiene asiento propio y el control
+--      documentos no lo nombra. (Con el c3 de antes seguía pendiente/sin_foto
+--      y la función no existía.)
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'el gasto sin foto que entró por el cargo de su banco no entra otra vez por su puente (no_aplica/en_banco), sin asiento propio';
+  v_esp   text := 'antes=pendiente/sin_foto enlazado=no_aplica/en_banco plan=no_aplica:en_banco propio=0 motivo=t lo_ve=1 documentos=t marca=t';
+  v_obt   text;
+  v_a     uuid;
+  v_ant   text;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (148, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3414801, 'estado', 'sin_foto', 'total', '123.45', 'ruta', null, 'co', 'CO-9'));
+    v_ant := pg_temp.c3_pd(-3414801);
+    v_a := pg_temp.c3_enlazar(-3414801);
+    perform fn_puente_recibo(-3414801, 'banco');
+    select format('antes=%s enlazado=%s plan=%s:%s propio=%s motivo=%s lo_ve=%s documentos=%s marca=%s', v_ant, pg_temp.c3_pd(-3414801),
+                  p.plan->>'accion', p.plan->>'codigo',
+                  (select count(*) from asientos a where a.origen_tabla = 'recibos' and a.origen_id = '-3414801'),
+                  coalesce((select d.motivo like 'Ya está en el libro por el cargo de su banco: asiento ' || (select a.numero from asientos a where a.id = v_a)
+                                                || ' (2100-9998, del %, por 123.45), con la obra %. La foto, si llega, queda como su comprobante; no entra otra vez.'
+                              from puente_documentos d where d.tabla = 'recibos' and d.documento_id = '-3414801'), false),
+                  jsonb_array_length(fn_puente_recibo_en_banco(-3414801)),
+                  not exists (select 1 from fn_puentes_verificar() v where v.control = 'documentos' and v.detalle::text like '%-3414801%'),
+                  fn_puente_version() >= 2026122001)
+      into v_obt
+      from (select fn_puente_recibo_plan(-3414801) as plan) p;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := sqlstate || ' ' || left(sqlerrm, 120);
+  end;
+  insert into _pruebas values (148, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 149. (C-F43) LA FOTO QUE LLEGA DESPUÉS, Y TODO LO QUE PODRÍA CONTARLO DOS
+--      VECES. Enlazado como en la 148: llega su foto (📷: ruta y 'leido') y
+--      sigue en_banco, sin un asiento nuevo; ✎ (lo deja 'leido' con lo
+--      mismo), igual; si cambia su total, su CO o su categoría, espera
+--      (pendiente/en_banco_cambio) y no postea nada; anulado, no_aplica /
+--      anulado (como siempre) y des-anulado vuelve a en_banco; no se borra
+--      (MX003); «rehacer» no lo fuerza (sigue en_banco, sin asiento); y uno que ya tenía su
+--      asiento propio y además queda enlazado (dos veces en el libro) pierde
+--      el suyo en cuanto su puente lo mira: su reverso (2/1).
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'enlazado al cargo de su banco: la foto, el ✎, un cambio, anular, borrar, rehacer y el doble forzado nunca dejan el gasto dos veces';
+  v_esp   text := 'foto=no_aplica/en_banco:0 lapiz=no_aplica/en_banco:0 total=pendiente/en_banco_cambio:0 co=pendiente/en_banco_cambio:0 '
+                  'categoria=pendiente/en_banco_cambio:0 igual=no_aplica/en_banco:0 anulado=no_aplica/anulado vuelve=no_aplica/en_banco:0 '
+                  'borrar=MX003 rehacer=no_aplica/en_banco:0 doble=contabilizado/-→no_aplica/en_banco:2/1';
+  v_obt   text := '';
+  v_n     bigint;
+  v_x     text;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (149, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3414901, 'estado', 'sin_foto', 'total', '210.40', 'ruta', null, 'co', 'CO-9'));
+    perform pg_temp.c3_enlazar(-3414901);
+    perform fn_puente_recibo(-3414901, 'banco');
+    select count(*) into v_n from asientos;
+    update recibos set ruta = 'recibos/c3-pruebas/4901.jpg', estado = 'leido' where id = -3414901;
+    v_obt := format('foto=%s:%s', pg_temp.c3_pd(-3414901), (select count(*) from asientos) - v_n);
+    update recibos set notas = 'c3-pruebas: con el lápiz', estado = 'leido' where id = -3414901;
+    v_obt := v_obt || format(' lapiz=%s:%s', pg_temp.c3_pd(-3414901), (select count(*) from asientos) - v_n);
+    update recibos set total = 215.40 where id = -3414901;
+    v_obt := v_obt || format(' total=%s:%s', pg_temp.c3_pd(-3414901), (select count(*) from asientos) - v_n);
+    update recibos set total = 210.40, co = 'CO-1' where id = -3414901;
+    v_obt := v_obt || format(' co=%s:%s', pg_temp.c3_pd(-3414901), (select count(*) from asientos) - v_n);
+    update recibos set co = 'CO-9', categoria = 'combustible' where id = -3414901;
+    v_obt := v_obt || format(' categoria=%s:%s', pg_temp.c3_pd(-3414901), (select count(*) from asientos) - v_n);
+    update recibos set categoria = 'material' where id = -3414901;
+    v_obt := v_obt || format(' igual=%s:%s', pg_temp.c3_pd(-3414901), (select count(*) from asientos) - v_n);
+    perform fn_recibo_anular(-3414901, 'c3-pruebas: anulado después de enlazado');
+    v_obt := v_obt || ' anulado=' || pg_temp.c3_pd(-3414901);
+    perform fn_recibo_desanular(-3414901, 'c3-pruebas: no era');
+    v_obt := v_obt || format(' vuelve=%s:%s', pg_temp.c3_pd(-3414901), (select count(*) from asientos) - v_n);
+    begin
+      delete from recibos where id = -3414901;
+      v_x := 'SE BORRÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' borrar=' || v_x;
+    begin
+      perform fn_puentes_rehacer('recibos', '-3414901', 'c3-pruebas: a ver si lo fuerza');
+      v_x := format('%s:%s', pg_temp.c3_pd(-3414901), (select count(*) from asientos) - v_n);
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' rehacer=' || v_x;
+    -- el doble forzado: uno con su foto y su asiento, y además un asiento del banco que lo enlaza
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3414902, 'total', '77.10'));
+    v_x := pg_temp.c3_pd(-3414902);
+    perform pg_temp.c3_enlazar(-3414902);
+    perform fn_puente_recibo(-3414902, 'correr');
+    v_obt := v_obt || format(' doble=%s→%s:%s', v_x, pg_temp.c3_pd(-3414902), pg_temp.c3_cuantos('recibos', '-3414902'));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := v_obt || ' ' || sqlstate || ' ' || left(sqlerrm, 120);
+  end;
+  insert into _pruebas values (149, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 150. (C-F43) DESHECHO EL REGISTRO DEL CARGO, EL GASTO VUELVE A LO SUYO. El
+--      asiento del banco que lo enlazaba se reversa: sin foto, el recibo
+--      vuelve a esperar (pendiente/sin_foto); y cuando llega su foto entra
+--      por su puente, una vez (1/0), como cualquier recibo. Y un recibo SIN
+--      enlazar sigue con la firma de siempre (la de su papel).
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'reversado el asiento del banco que lo enlazaba, el gasto sin foto vuelve a esperar y con su foto entra por su puente, una vez';
+  v_esp   text := 'enlazado=no_aplica/en_banco reversado=pendiente/sin_foto lo_ve=f con_foto=contabilizado/-:1/0 firma_sin_enlazar=t';
+  v_obt   text;
+  v_a     uuid;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (150, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415001, 'estado', 'sin_foto', 'total', '64.20', 'ruta', null));
+    v_a := pg_temp.c3_enlazar(-3415001);
+    perform fn_puente_recibo(-3415001, 'banco');
+    v_obt := 'enlazado=' || pg_temp.c3_pd(-3415001);
+    perform fn_reversar_interno(v_a, 'c3-pruebas: se deshace el registro del cargo', 'reverso', '{}'::jsonb);
+    perform fn_puente_recibo(-3415001, 'banco');
+    v_obt := v_obt || format(' reversado=%s lo_ve=%s', pg_temp.c3_pd(-3415001),
+                             case when fn_puente_recibo_en_banco(-3415001) is null then 'f' else 't' end);
+    update recibos set ruta = 'recibos/c3-pruebas/5001.jpg', estado = 'leido' where id = -3415001;
+    v_obt := v_obt || format(' con_foto=%s:%s', pg_temp.c3_pd(-3415001), pg_temp.c3_cuantos('recibos', '-3415001'));
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415002, 'estado', 'sin_foto', 'total', '12.00', 'ruta', null));
+    v_obt := v_obt || ' firma_sin_enlazar=' || (fn_puente_recibo_plan(-3415002)->>'firma' = fn_puente_recibo_firma(-3415002))::text;
+    v_obt := replace(v_obt, 'firma_sin_enlazar=true', 'firma_sin_enlazar=t');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 120);
+  end;
+  insert into _pruebas values (150, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
 -- 118. NO DEJA RASTRO: todo lo de arriba se deshizo. El libro, los papeles,
 --      las reglas, los historiales, los contadores, las secuencias de la
 --      app, las huellas y la marca sin dinero de la nómina (si c15 está)

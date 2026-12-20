@@ -3799,6 +3799,8 @@ function tabla(nombre, q) {
   if (nombre === 'v_banco_bandeja' && estado.cf33) filas = filas.concat(cf33Filas());
   // (15-dic, integración, C-F36) los pagos en línea de QuickBooks y el Zelle del mismo monto
   if (nombre === 'v_banco_bandeja' && estado.cf36) filas = filas.concat(cf36Filas());
+  // (20-dic, C-F43) los cargos que cuadran (o casi) con un gasto de Operaciones sin foto
+  if (nombre === 'v_banco_bandeja' && estado.cf43) filas = filas.concat(cf43Filas());
   if (nombre === 'v_stripe_estado') filas = filas.map(e => ({ ...e, modo: estado.stripeModo, cuadres_rojos: estado.stripeCuadreMal ? 1 : 0, alarmas: estado.stripeAlarma ? 1 : 0 }));
   // v_stripe_control: 10, 11 y 12 cuentan sus vistas; un cuadre (21) y una alarma (30) que la prueba pone en rojo
   if (nombre === 'v_stripe_control') {
@@ -3941,6 +3943,54 @@ function cf36Rpc(fn, a) {
   return null;
 }
 function cf36Reset() { CF36.hecho.clear(); estado.cf36 = false; }
+// (20-dic, C-F43) EL CARGO QUE CUADRA CON UN GASTO QUE EDGAR ANOTÓ EN OPERACIONES SIN FOTO. Lo que da la base (fn_bandeja_leer), con los
+// textos de docs/conta/c17-bandeja.sql (fn_bandeja_sin_foto_rec y fn_bandeja_validar, marca 2026122001: las 120 a 125 de c17-pruebas):
+//   · CF43.unico: UN gasto sin foto cuadra con él: la recomendación «gasto» con SU recibo, su cuenta, su obra y su CO, y de dónde sale;
+//   · CF43.dos: ese gasto cuadra con DOS cargos del banco: no se afirma; se pregunta, con un botón («Sí, es este») que trae su acción
+//     («gasto» con el recibo) en lugar de una opción del banco;
+//   · CF43.casi: un gasto parecido por otro total: la píldora «Gasto de Operaciones» y solo el aviso (corregir el total en Operaciones).
+// CF43.entra: lo que la rutina devuelve cuando registra sola el de CF43.unico (fn_bandeja_solo: su `registrados` con `sin_foto`).
+// Registrar uno (CF43.hecho) lo saca de la lista. Todo inventado.
+const CF43 = { unico: 'cf430000-0000-4000-8000-000000000001', dos: 'cf430000-0000-4000-8000-000000000002', casi: 'cf430000-0000-4000-8000-000000000003', hecho: new Set(), entra: false, mixto: false };
+const CF43_TXT = (dia, usd, obra, co) => `Es el gasto que anotaste en Operaciones el ${dia}: ${usd} de «Material de obra» a la obra ${obra} (CO ${co}). El banco prueba el pago; si después subes su foto, se queda con este registro y no entra otra vez.`;
+const CF43_UNICO = CF43_TXT('14 dic', '$58.20', 'ZZ Obra Alfa PRUEBA', 'CO-2'), CF43_DOS = CF43_TXT('11 dic', '$77.00', 'ZZ Obra Beta PRUEBA', 'CO-1');
+const CF43_POR = 'De Operaciones · 14 dic · ZZ Obra Alfa PRUEBA · CO CO-2 · «tubo y cajas para el panel» · sin foto. No lo registro solo: la regla de esa categoría está sin confirmar.';
+const CF43_AVISO_DOS = 'El gasto de $77.00 que anotaste en Operaciones el 11 dic (ZZ Obra Beta PRUEBA) cuadra con dos cargos del banco: este y el del 12 dic. No lo registro solo: ¿es este?';
+const CF43_AVISO_CASI = 'Anotaste en Operaciones un gasto parecido (ZZ Obra Alfa PRUEBA, 15 dic) por $41.00, y el banco cobró $41.90. Si es el mismo, corrige el total del gasto en Operaciones y este cargo entra con su obra.';
+const CF43_ESPERA = 'Su ticket ya está subido y espera un dato: complétalo en Recibos y este cargo se casa solo con él.';
+const cf43Fila = (id, fecha, monto, desc) => ({ ...cf33Fila(id, fecha, monto, {}, [], CF43_ESPERA), descripcion: desc, tipo_banco: 'DEBIT', motivo: 'ticket_en_bandeja',
+  propuesta: { motivo: 'ticket_en_bandeja', texto: CF43_ESPERA, opciones: [] }, dias: 5, archivo_id: 'f-cf43' });
+const cf43Filas = () => [cf43Fila(CF43.unico, '2026-12-15', '-58.20', 'ZZ FERRETERIA PRUEBA 0043'), cf43Fila(CF43.dos, '2026-12-12', '-77.00', 'ZZ MADERERA PRUEBA 0043'),
+  cf43Fila(CF43.casi, '2026-12-16', '-41.90', 'ZZ TORNILLOS PRUEBA 0043')].filter(x => !CF43.hecho.has(x.movimiento_id));
+const cf43Tarjetas = () => {
+  const t = {
+    [CF43.unico]: { clase: 'comercio', clave: 'C:ZZ FERRETERIA PRUEBA', nombre: 'ZZ Ferretería Prueba', ops: [], rec: { accion: 'gasto', fuente: 'app', sin_foto: true,
+      datos: { cuenta: '5100', proyecto_id: 'zz-obra-alfa', co: 'CO-2', recibo: 9043 }, texto: CF43_UNICO, porque: CF43_POR } },
+    [CF43.dos]: { clase: 'comercio', clave: 'C:ZZ MADERERA PRUEBA', nombre: 'ZZ Maderera Prueba', ops: [], rec: { fuente: 'app', sin_foto: true, pill: '¿Es este?', aviso: CF43_AVISO_DOS,
+      elige: [{ accion: 'gasto', datos: { recibo: 9044 }, texto: CF43_DOS, boton: 'Sí, es este' }] } },
+    [CF43.casi]: { clase: 'comercio', clave: 'C:ZZ TORNILLOS PRUEBA', nombre: 'ZZ Tornillos Prueba', ops: [], rec: { fuente: 'app', sin_foto: true, pill: 'Gasto de Operaciones', aviso: CF43_AVISO_CASI } } };
+  for (const id of CF43.hecho) delete t[id];
+  return t;
+};
+function cf43Rpc(fn, a) {
+  if (fn === 'fn_bandeja_hacer' && [CF43.unico, CF43.dos, CF43.casi].includes(a.p_movimiento)) {
+    const d = a.p_datos || {}, t = cf43Tarjetas()[a.p_movimiento], rec = (t || {}).rec || {}, suyo = rec.accion ? rec : (rec.elige || [])[0];
+    // (como la base: el gasto con SU recibo; con otra obra, otra cuenta u otro recibo, frena)
+    if (!suyo || a.p_accion !== 'gasto' || Number(d.recibo) !== Number(suyo.datos.recibo) || ['cuenta', 'proyecto_id', 'co'].some(k => d[k] != null && suyo.datos[k] != null && d[k] !== suyo.datos[k]))
+      return { hecho: false, por_que: 'cf43: ese no es el gasto de Operaciones de este cargo' };
+    CF43.hecho.add(a.p_movimiento);
+    return { hecho: true, hecho_id: `cf43-hecho-${CF43.hecho.size}`, movimiento_id: a.p_movimiento, estado: 'casado', asiento: '2026-000643', texto: suyo.texto, monto: a.p_movimiento === CF43.unico ? -58.2 : -77 };
+  }
+  // la rutina: registra sola el de CF43.unico (y, con CF43.mixto, además uno de un comercio que Edgar ya dijo)
+  if (fn === 'fn_bandeja_solo' && CF43.entra && !(a.p || {}).ya_esperaban) {
+    CF43.entra = false; CF43.hecho.add(CF43.unico); CF43.soloHecho = true;
+    const regs = [{ movimiento_id: CF43.unico, hecho_id: 'cf43-hecho-solo', monto: -58.2, texto: CF43_UNICO, asiento: '2026-000644', sin_foto: true }];
+    if (CF43.mixto) regs.push({ movimiento_id: 'cf430000-0000-4000-8000-0000000000aa', hecho_id: 'cf43-hecho-regla', monto: -10, texto: 'Es un gasto de la empresa: $10.00 de «Software».', asiento: '2026-000645' });
+    return { encendido: true, completo: true, registrados: regs, no: 0, propuestas_ia: [], cobradas: { marcadas: [], hitos: [] }, recibos: { esperan: 0 } };
+  }
+  return null;
+}
+function cf43Reset() { CF43.hecho.clear(); CF43.entra = false; CF43.mixto = false; CF43.soloHecho = false; estado.cf43 = false; }
 // (14-dic, C-D11) LA TARJETA QUE CORTA A MITAD DE MES, en Conciliar: «saldo del corte + lo que pasó después». Lo que contesta la base,
 // SACADO DEL BANCO (c6-banco.sql de la marca 2026121405, el guion de la 186 de c6-pruebas: la tarjeta corta el 21 de octubre con
 // 1,000.17 y lo de después, dos compras y una devolución, llega en un archivo sin saldo): solo calcular (CALC), lo escrito que no es lo
@@ -3983,6 +4033,8 @@ function rpc(fn, a, auth) {
   }
   // (15-dic, integración, C-F36) registrar uno de los pagos de QuickBooks (o el Zelle): lo de la tarjeta, por su opción y su huella
   if (estado.cf36 && estado.c17) { const r = cf36Rpc(fn, a); if (r) return r; }
+  // (20-dic, C-F43) registrar el cargo con su gasto de Operaciones, y la rutina que lo registra sola
+  if (estado.cf43 && estado.c17) { const r = cf43Rpc(fn, a); if (r) return r; }
   // (fase 19) la Bandeja nueva (c17) y lo fiscal (c18): lo que contestó el banco; sin pegar, PostgREST no encuentra sus funciones
   if (fn.startsWith('fn_bandeja_')) {
     let r = estado.c17 ? b19Rpc(fn, a) : NO_FN(fn);
@@ -3993,6 +4045,14 @@ function rpc(fn, a, auth) {
       const ids = Array.isArray((a.p || {}).ids) ? new Set(a.p.ids) : null, t36 = cf36Tarjetas(), suyas = {};
       for (const id of Object.keys(t36)) if (!ids || ids.has(id)) suyas[id] = t36[id];
       r = { ...r, tarjetas: { ...r.tarjetas, ...suyas } };
+    }
+    // (20-dic, C-F43) y las de los cargos con un gasto de Operaciones sin foto; lo que la rutina registró sola sale en «Registrado solo»
+    if (estado.cf43 && estado.c17 && fn === 'fn_bandeja_leer' && r && r.tarjetas) {
+      const ids = Array.isArray((a.p || {}).ids) ? new Set(a.p.ids) : null, t43 = cf43Tarjetas(), suyas = {};
+      for (const id of Object.keys(t43)) if (!ids || ids.has(id)) suyas[id] = t43[id];
+      r = { ...r, tarjetas: { ...r.tarjetas, ...suyas } };
+      if (!ids && CF43.hecho.has(CF43.unico) && CF43.soloHecho) r = { ...r, solos: [{ hecho_id: 'cf43-hecho-solo', movimiento_id: CF43.unico, fecha: '2026-12-15', monto: -58.2, descripcion: 'ZZ FERRETERIA PRUEBA 0043',
+        texto: CF43_UNICO, el: '2026-12-20T14:00:00+00:00', asiento: '2026-000644', corrio: 'pantalla', clave: null, nombre: null }].concat(Array.isArray(r.solos) ? r.solos : []) };
     }
     return r;
   }
@@ -7174,7 +7234,7 @@ async function escenaLote1(b, errs) {
 //     de la Bandeja nueva también es de la última, aunque la primera la contestara la base antes de quitar quién paga y llegue tarde.
 async function escenaInt15(b, errs) {
   const ID = F19.ids;
-  estado.c17 = true; estado.c18 = true; b19Reset(); cf33Reset(); cf36Reset(); cd11Reset();
+  estado.c17 = true; estado.c18 = true; b19Reset(); cf33Reset(); cf36Reset(); cf43Reset(); cd11Reset();
   estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
   const cx = await b.newContext({ viewport: { width: 1280, height: 1000 }, serviceWorkers: 'block' });
   await simular(cx, 'dueno');
@@ -7290,6 +7350,86 @@ async function escenaInt15(b, errs) {
     await ctx2.close();
   }
   cf36Reset();
+
+  // ---- 4b. (20-dic, C-F43) EL CARGO QUE CUADRA CON UN GASTO DE OPERACIONES SIN FOTO ----
+  cf43Reset(); estado.cf43 = true;
+  await reinicio();
+  {
+    const sel = id => `.ct-mov[data-id="${id}"]`, llano = t => !/fn_[a-z]|\bp_[a-z]|\bnull\b|undefined|NaN|\[object/.test(String(t));
+    let k = await fila(q, CF43.unico);
+    const tU = await plano(`${sel(CF43.unico)} [data-bn-caja="rec"]`);
+    ok('(20-dic, C-F43) EL CARGO QUE CUADRA CON UN GASTO QUE ANOTASTE EN OPERACIONES SIN FOTO: la tarjeta lo recomienda como ESE gasto («Es el gasto que anotaste en Operaciones el 14 dic: $58.20 de «Material de obra» a la obra … (CO CO-2)…»), con su «Así es», y dice de dónde sale (el día, la obra, el CO y la nota del gasto) y por qué no entró solo',
+      (await k.locator('[data-bn-caja="rec"] [data-bn-asi]').count()) === 1 && tU.includes(CF43_UNICO) && tU.includes(CF43_POR) && llano(tU), tU.slice(0, 420));
+    ok('…y NO pide la obra (es la del gasto), ni ofrece «Repartir entre obras», ni «Recordarlo» (no es lo de ese comercio: es ese gasto); la píldora de la fila es su cuenta, en llano',
+      (await k.locator('[data-bn-caja="rec"] [data-bn-obra]').count()) === 0 && (await k.locator('[data-bn-caja="rec"] [data-bn-rep-abrir]').count()) === 0 && (await k.locator('[data-bn-caja="rec"] [data-bn-rep]').count()) === 0
+        && (await k.locator('[data-bn-caja="rec"] [data-bn-recordar]').count()) === 0 && /Material/.test(await plano(`${sel(CF43.unico)} .ct-mov-fila .ct-f-motivo`)),
+      `obra ${await k.locator('[data-bn-caja="rec"] [data-bn-obra]').count()} · repartir ${await k.locator('[data-bn-caja="rec"] [data-bn-rep-abrir]').count()} · recordar ${await k.locator('[data-bn-caja="rec"] [data-bn-recordar]').count()} · ${await plano(`${sel(CF43.unico)} .ct-mov-fila .ct-f-motivo`)}`);
+    const kD = await fila(q, CF43.dos), tD = await plano(`${sel(CF43.dos)} [data-bn-elige]`), bD = (await kD.locator('[data-bn-elige-op]').allTextContents()).map(x => x.trim());
+    ok('…si ese gasto cuadra con DOS cargos del banco, no lo afirma: la píldora «¿Es este?», lo dice en llano y pregunta con un botón («Sí, es este»); nada registrado, sin «Así es» todavía',
+      /¿Es este\?/.test(await plano(`${sel(CF43.dos)} .ct-mov-fila .ct-f-motivo`)) && tD.startsWith(CF43_AVISO_DOS) && JSON.stringify(bD) === JSON.stringify(['Sí, es este']) && (await kD.locator('[data-bn-asi]').count()) === 0 && (await kD.locator('[data-bn-op-asi]').count()) === 0,
+      `${await plano(`${sel(CF43.dos)} .ct-mov-fila .ct-f-motivo`)} · ${tD.slice(0, 200)} · ${JSON.stringify(bD)}`);
+    const kC = await fila(q, CF43.casi), tC = await plano(`${sel(CF43.casi)} [data-bn]`);
+    ok('…y si solo se le parece (otro total), no propone nada que registrar: la píldora «Gasto de Operaciones» y qué corregir en Operaciones para que entre con su obra',
+      /Gasto de Operaciones/.test(await plano(`${sel(CF43.casi)} .ct-mov-fila .ct-f-motivo`)) && tC.includes(CF43_AVISO_CASI) && (await kC.locator('[data-bn-asi]').count()) === 0 && (await kC.locator('[data-bn-elige-op]').count()) === 0, tC.slice(0, 260));
+    // «Sí, es este»: enseña lo que se registra y, con «Así es», lo manda como el gasto con SU recibo (no como una opción del banco)
+    await fila(q, CF43.dos);
+    n0 = llamadas.length;
+    await kD.locator('[data-bn-elige-op="0"]').click(); await q.waitForTimeout(200);
+    const cajaD = kD.locator('[data-bn-elige-caja]'), tCaja = await plano(`${sel(CF43.dos)} [data-bn-elige-caja]`);
+    ok('…tocar «Sí, es este» enseña lo que se registraría («Es el gasto que anotaste en Operaciones el 11 dic: $77.00… a la obra … (CO CO-1)…») con su «Así es», sin pedir la obra ni ofrecer «Recordarlo», y sin registrar ni preguntar nada a la base',
+      (await cajaD.locator('[data-bn-op-asi]').count()) === 1 && tCaja.includes(CF43_DOS) && (await cajaD.locator('[data-bn-obra]').count()) === 0 && (await cajaD.locator('[data-bn-recordar]').count()) === 0
+        && (await cajaD.locator('[data-bn-rep-abrir]').count()) === 0 && cuantas(n0, 'fn_bandeja_hacer') === 0 && cuantas(n0, 'fn_bandeja_validar') === 0, tCaja.slice(0, 260));
+    n0 = llamadas.length;
+    await cajaD.locator('[data-bn-op-asi]').click(); await quieto(); await q.waitForTimeout(400);
+    let lh = ultima(n0, 'fn_bandeja_hacer');
+    ok('…y «Así es» lo registra por la Bandeja como el gasto con SU recibo (acción «gasto», datos {recibo}; ni opción ni huella del banco, ni «recordar»): la tarjeta sale de la lista',
+      !!lh && lh.args.p_movimiento === CF43.dos && lh.args.p_accion === 'gasto' && JSON.stringify(lh.args.p_datos) === JSON.stringify({ recibo: 9044 }) && JSON.stringify(lh.args.p_opciones) === JSON.stringify({ fuente: 'recomendacion' })
+        && (await q.locator(sel(CF43.dos)).count()) === 0, JSON.stringify(lh && lh.args));
+    await q.waitForTimeout(2600); await pintado(q);
+    // «Así es» de la recomendación: los datos del gasto tal cual los dio la base (su cuenta, su obra, su CO y su recibo)
+    k = await fila(q, CF43.unico);
+    n0 = llamadas.length;
+    await k.locator('[data-bn-caja="rec"] [data-bn-asi]').click(); await quieto(); await q.waitForTimeout(400);
+    lh = ultima(n0, 'fn_bandeja_hacer');
+    ok('…el «Así es» de la recomendación manda el gasto TAL CUAL lo dio la base (su cuenta, la obra y el CO del gasto de Operaciones, y su recibo), sin «recordar»: la tarjeta sale de la lista',
+      !!lh && lh.args.p_movimiento === CF43.unico && lh.args.p_accion === 'gasto' && JSON.stringify(lh.args.p_datos) === JSON.stringify({ cuenta: '5100', proyecto_id: 'zz-obra-alfa', co: 'CO-2', recibo: 9043 })
+        && JSON.stringify(lh.args.p_opciones) === JSON.stringify({ fuente: 'recomendacion' }) && (await q.locator(sel(CF43.unico)).count()) === 0, JSON.stringify(lh && lh.args));
+    await q.waitForTimeout(2600); await pintado(q);
+    await foto(q, 'int15-cf43');
+    // LA RUTINA LO REGISTRA SOLA: el aviso dice de dónde salió su obra (no «de comercios que ya me dijiste»), y la lista lo explica
+    const abrirConRutina = async mixto => { cf43Reset(); estado.cf43 = true; CF43.entra = true; CF43.mixto = !!mixto; b19Reset(); await limpiar();
+      await q.evaluate(() => { const t = document.getElementById('toast'); if (t) { t.hidden = true; t.textContent = ''; } window.MXP_CONTA._estado.bn.solo.el = 0; });
+      await ve('resumen'); await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = 0; }); n0 = llamadas.length; await ve('bandeja'); await q.waitForTimeout(500); await pintado(q); return plano('#toast'); };
+    const av1 = await abrirConRutina(false);
+    const nota = await plano('#ct-bn-solos .ct-nota'), it = await plano('#ct-bn-solos [data-bn-hecho="cf43-hecho-solo"]');
+    ok('…y cuando ENTRA SOLO (la rutina de la base), el aviso lo dice en llano: «Registrado solo: 1 cargo por $58.20, con el gasto que anotaste en Operaciones (su obra y su CO). Está en la Bandeja, en «Registrado solo»: ahí se deshace.»',
+      av1 === 'Registrado solo: 1 cargo por $58.20, con el gasto que anotaste en Operaciones (su obra y su CO). Está en la Bandeja, en «Registrado solo»: ahí se deshace.' && llano(av1) && (await q.locator(sel(CF43.unico)).count()) === 0, av1);
+    ok('…en «Registrado solo» sale con su texto («Es el gasto que anotaste en Operaciones…») y su «Deshacer», y la nota de la lista explica por qué entró (cuadra al centavo con ese gasto; lleva su obra y su CO; deshecho, no entra solo otra vez)',
+      it.includes(CF43_UNICO) && (await q.locator('#ct-bn-solos [data-bn-hecho="cf43-hecho-solo"] [data-bn-deshacer]').count()) === 1 && (await q.locator('#ct-bn-solos [data-bn-solos-op]').count()) === 1
+        && /cuadran al centavo con ese gasto, y llevan su obra y su CO: si deshaces uno, vuelve a la Bandeja y no entra solo otra vez\.$/.test(nota), `${it.slice(0, 160)} · ${nota}`);
+    const av2 = await abrirConRutina(true);
+    ok('…y si en la misma pasada entra también uno de un comercio que ya dijiste, el aviso distingue los dos: «Registrado solo: 2 cargos por $68.20, 1 con el gasto que anotaste en Operaciones (su obra y su CO) y el otro de comercios que ya me dijiste. …»',
+      av2 === 'Registrado solo: 2 cargos por $68.20, 1 con el gasto que anotaste en Operaciones (su obra y su CO) y el otro de comercios que ya me dijiste. Está en la Bandeja, en «Registrado solo»: ahí se deshace.', av2);
+  }
+  {
+    const ctx3 = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    cf43Reset(); estado.cf43 = true; b19Reset();
+    await simular(ctx3, 'dueno');
+    const q3 = await ctx3.newPage(); q3.on('pageerror', e => errs.push('int15 cf43 390: ' + String(e).slice(0, 200)));
+    await q3.goto('http://localhost:8873/index.html'); await q3.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q3.waitForTimeout(800);
+    await q3.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    await q3.locator('#btn-conta').evaluate(x => x.click()); await q3.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q3);
+    await q3.evaluate(() => window.MXP_CONTA.ir('bandeja')); await pintado(q3);
+    const mide = (id, s) => q3.evaluate(([id, s]) => [...document.querySelectorAll(`.ct-mov[data-id="${id}"] ${s}`)].map(x => { const r = x.getBoundingClientRect(); return { alto: Math.round(r.height), der: Math.round(r.right) }; }), [id, s]);
+    await fila(q3, CF43.unico); const m1 = await mide(CF43.unico, '[data-bn-asi]');
+    await fila(q3, CF43.dos); const m2 = await mide(CF43.dos, '[data-bn-elige-op]');
+    const bs = m1.concat(m2), a = { ...(await q3.evaluate(() => ({ doc: document.documentElement.scrollWidth, ven: window.innerWidth }))), altos: bs.map(x => x.alto), der: Math.max(0, ...bs.map(x => x.der)) };
+    ok('(20-dic, C-F43) …en el teléfono (390 px) las dos tarjetas caben sin desplazar a los lados y su «Así es» y su «Sí, es este» se tocan con el dedo (44 px o más, dentro de la pantalla)',
+      a.doc <= a.ven + 1 && a.altos.length === 2 && a.altos.every(h => h >= 44) && a.der <= a.ven, JSON.stringify(a));
+    await foto(q3, 'int15-cf43-390');
+    await ctx3.close();
+  }
+  cf43Reset();
 
   // ---- 5. (C-F31) «APLICAR A LOS QUE ESPERAN» NO DEJA NINGUNA TARJETA CON LO DE ANTES ----
   b19Reset(); b19Guion('esperan'); await limpiar(); await ve('bandeja');
@@ -7456,7 +7596,7 @@ async function escenaInt15(b, errs) {
     JSON.stringify({ guardadas0, retenida, contestoDicho, filas: filasDespues, lista: listaDespues, guardadas: guardadasDespues, asi: asiDicho, rec: recDicho.slice(0, 200) }));
   cf33Reset();
   await cx.close();
-  estado.c17 = false; estado.c18 = false; b19Reset(); cf33Reset(); cf36Reset(); cd11Reset();
+  estado.c17 = false; estado.c18 = false; b19Reset(); cf33Reset(); cf36Reset(); cf43Reset(); cd11Reset();
   estado.mfaFactores = []; estado.sesionAal = undefined;
   await escenaInt15Paginas(b, errs);
 }
@@ -7472,7 +7612,7 @@ async function escenaInt15(b, errs) {
 //   · N4: el error de una página vieja (su control del banco, lento y con error) no sale encima de la página a la que se fue Edgar;
 //   · N5: la lectura entera más nueva se queda sin señal mientras el Resumen la espera: dice «Sin señal», nunca el rojo del control.
 async function escenaInt15Paginas(b, errs) {
-  estado.c17 = true; estado.c18 = true; b19Reset(); cf33Reset(); cf36Reset(); cd11Reset();
+  estado.c17 = true; estado.c18 = true; b19Reset(); cf33Reset(); cf36Reset(); cf43Reset(); cd11Reset();
   estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
   const rutaLeer = /\/rest\/v1\/rpc\/fn_bandeja_leer$/, rutaCtl = /\/rest\/v1\/rpc\/fn_banco_control$/;
   const espera = ms => new Promise(listo => setTimeout(listo, ms));
@@ -7655,7 +7795,7 @@ async function escenaInt15Paginas(b, errs) {
     await cx.close();
   }
 
-  estado.c17 = false; estado.c18 = false; b19Reset(); cf33Reset(); cf36Reset(); cd11Reset();
+  estado.c17 = false; estado.c18 = false; b19Reset(); cf33Reset(); cf36Reset(); cf43Reset(); cd11Reset();
   estado.mfaFactores = []; estado.sesionAal = undefined;
 }
 

@@ -445,6 +445,58 @@
 --     sin volver a pegar este archivo:
 --     docs/conta/arreglos/2026-12-09-ayudantes.sql.
 --
+-- CAMBIO DEL 20-dic-2026 (C-F43): EL GASTO DE OPERACIONES SIN FOTO QUE YA
+-- ENTRÓ AL LIBRO POR EL CARGO DE SU BANCO NO ENTRA OTRA VEZ. Sin tocar un
+-- asiento ni un dato: una función y un índice nuevos, y cambian el plan del
+-- recibo y la guarda de borrado. Ninguna tabla, trigger ni permiso nuevos
+-- (la función nueva no la llama nadie por la API). Volver a pegar este
+-- archivo no mueve nada de lo que ya está en el libro.
+--   · QUÉ PASABA. Edgar anota en Operaciones una compra sin su ticket (un
+--     recibo 'sin_foto': con su total, su obra y su CO). El punto 2 del
+--     contrato lo deja esperando la foto, y el cargo del banco por ese
+--     mismo monto se quedaba esperándolo a él en la Bandeja («su ticket ya
+--     está subido y espera un dato»): ni el gasto ni el cargo entraban al
+--     libro hasta que alguien subía una foto, y la obra que Edgar ya había
+--     dicho había que decirla otra vez (20-dic: «sí, cambia la regla»).
+--   · AHORA el cargo del banco puede entrar CON ese gasto (lo decide el
+--     banco, c6, por su puerta, y lo propone la Bandeja, c17: aquí no se
+--     decide nada): su asiento es el del movimiento del banco, con la
+--     cuenta de la categoría del gasto, su obra y su CO, y lleva sellado en
+--     la procedencia a qué recibo corresponde (recibos_sin_foto: [{recibo,
+--     orden, monto, documento: lo que el recibo decía ese día}]). Este
+--     archivo LEE ese sello:
+--     (1) fn_puente_recibo_en_banco(recibo): los asientos VIVOS del banco
+--         que lo llevan enlazado (con el índice asientos_recibos_sin_foto_idx,
+--         parcial: solo los asientos con ese sello);
+--     (2) EL PLAN DEL RECIBO (fn_puente_recibo_plan): un recibo enlazado NO
+--         SE CONTABILIZA, tenga o no foto, esté 'sin_foto', 'leido' o
+--         'conciliado': «no_aplica: en_banco» («Ya está en el libro por el
+--         cargo de su banco: asiento N…»). La foto que llega después queda
+--         como su comprobante y no entra otra vez. Si después cambia su
+--         total, su obra, su CO o su categoría respecto de lo sellado,
+--         «pendiente: en_banco_cambio»: tampoco entra; lo dice y manda a
+--         deshacer el registro del cargo en la Bandeja y registrarlo otra
+--         vez (el libro no se corrige solo por detrás de un cargo ya
+--         registrado). Si por un camino de antes hubiera un asiento propio
+--         del recibo además del del banco, fn_puente_aplicar lo reversa
+--         (la firma del plan lleva el enlace);
+--     (3) LA GUARDA DE BORRADO (fn_puente_no_se_borra): un recibo enlazado
+--         no se borra (MX003, y dice su asiento): se deshace antes el
+--         registro del cargo.
+--   · DESHACER el registro del cargo (en la Bandeja o en el banco) reversa
+--     el asiento del banco; el sello deja de estar vivo y el recibo vuelve
+--     a ser lo que era: espera su foto, o entra por su puente si ya la
+--     tiene (lo llama c6 al deshacer).
+--   · LO QUE NO CAMBIA. El recibo sin enlace: su plan es el de siempre,
+--     letra por letra (el 'sin_foto' sin cargo que cuadre sigue esperando
+--     su foto). Un recibo con su asiento propio. Las facturas, las horas,
+--     los cobros y lo demás.
+--   · La marca de versión sube a 2026122001. Sus pruebas: de la 148 a la
+--     150 de c3-pruebas.sql (con el c3 de antes fallan las tres). Para
+--     producción, sin volver a pegar este archivo:
+--     docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql (este archivo, c6 y
+--     c17 a la vez).
+--
 -- =====================================================================
 -- EL CONTRATO DE LOS PUENTES (lo siguen todos)
 -- =====================================================================
@@ -475,7 +527,10 @@
 --         resuelta y, si la cuenta la exige, obra. 'por_leer' sin total (o
 --         con total) espera: la lectura no ha terminado y lo que cambie
 --         mientras se lee no debe dejar reversos. 'sin_foto' (dictado sin
---         papel) espera la foto: todo número llega a su papel. La forma de
+--         papel) espera la foto: todo número llega a su papel. (20-dic-2026,
+--         C-F43: salvo el que entró por el cargo de su banco, que YA está en
+--         el libro con el movimiento del banco como papel y no entra otra
+--         vez ni cuando llega la foto: «no_aplica: en_banco».) La forma de
 --         pago la trae la LECTURA (la app no tiene dónde escribirla): un
 --         total tecleado con ✎ o una compra anotada a mano quedan sin
 --         ella. Entonces se deriva, y la procedencia dice de dónde: si el
@@ -1054,6 +1109,13 @@ end $$;
 
 create index if not exists recibos_contabilizado_idx  on public.recibos (contabilizado_en) where contabilizado_en is not null;
 create index if not exists facturas_contabilizado_idx on public.facturas (contabilizado_en) where contabilizado_en is not null;
+-- (20-dic-2026, C-F43) Los asientos del banco que llevan ENLAZADO un gasto de
+-- Operaciones sin foto (procedencia.recibos_sin_foto: [{recibo, …}]): el
+-- puente del recibo pregunta por ellos cada vez que planea un recibo
+-- (fn_puente_recibo_en_banco), y sin índice leería el libro entero por cada
+-- uno. Parcial: solo los pocos asientos que traen esa clave.
+create index if not exists asientos_recibos_sin_foto_idx on public.asientos
+  using gin ((procedencia -> 'recibos_sin_foto') jsonb_path_ops) where procedencia ? 'recibos_sin_foto';
 create index if not exists horas_aprobadas_idx        on public.horas (usuario_id, fecha) where aprobado_el is not null;
 -- (Las horas de un trabajador en un día: la medida de lo que reporta, B.6.)
 create index if not exists horas_usuario_dia_idx      on public.horas (usuario_id, fecha);
@@ -2592,6 +2654,45 @@ as $$
 $$;
 revoke execute on function public.fn_puente_en_apertura(text, text) from public, anon, authenticated, service_role;
 
+-- (20-dic-2026, C-F43) ¿ENTRÓ YA ESTE RECIBO AL LIBRO POR EL CARGO DE SU
+-- BANCO? Un gasto anotado en Operaciones sin foto ('sin_foto') no entra por
+-- su puente; pero cuando su cargo del banco o de la tarjeta llega y es ESE
+-- gasto (la Bandeja, c17, por la puerta de c6: fn_banco_clasificar con
+-- {"recibo": N}), el cargo se registra con la cuenta, la obra y el CO del
+-- gasto, y el asiento del banco lo deja ENLAZADO en su procedencia:
+--   "recibos_sin_foto": [{"recibo": N, "orden": 2, "monto": "283.15",
+--                         "documento": {total, fecha, proyecto_id, co,
+--                                       categoria, proveedor, …}}]
+-- El enlace ES ese asiento (el libro está sellado: no se edita): vale
+-- mientras el asiento esté vivo, y su reverso lo suelta. Devuelve los
+-- asientos VIVOS del banco (origen movimientos_banco, sin reverso) que
+-- nombran al recibo —lo normal, uno—, cada uno con su número, su fecha, el
+-- movimiento, la cuenta del banco (su línea 1), el monto y el papel como
+-- era al enlazarlo; nulo si ninguno. Con el índice parcial de A.2.
+create or replace function public.fn_puente_recibo_en_banco(p_id bigint)
+returns jsonb
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select jsonb_agg(jsonb_build_object(
+           'asiento_id', a.id, 'numero', a.numero, 'fecha', a.fecha_contable, 'movimiento', a.origen_id,
+           'cuenta', (select l.cuenta from asiento_lineas l where l.asiento_id = a.id and l.orden = 1),
+           'monto', e.v->>'monto', 'orden', e.v->'orden', 'documento', e.v->'documento') order by a.cadena_pos)
+    from asientos a
+    cross join lateral (select x.v
+                          from jsonb_array_elements(case when jsonb_typeof(a.procedencia->'recibos_sin_foto') = 'array'
+                                                         then a.procedencia->'recibos_sin_foto' else '[]'::jsonb end) as x(v)
+                         where x.v->'recibo' = to_jsonb(p_id)
+                         limit 1) e
+   where a.procedencia ? 'recibos_sin_foto'
+     and (a.procedencia->'recibos_sin_foto') @> jsonb_build_array(jsonb_build_object('recibo', p_id))
+     and a.origen_tabla = 'movimientos_banco'
+     and a.camino not in ('reverso', 'reverso_automatico')
+     and not exists (select 1 from asientos r where r.reversa_a = a.id and r.camino = 'reverso')
+$$;
+revoke execute on function public.fn_puente_recibo_en_banco(bigint) from public, anon, authenticated, service_role;
+
 -- ¿Es una cuenta de BANCO (o de efectivo)? El bloque 10xx del plan de c1
 -- (1010 la operativa, 1030 la reserva de impuestos, y las que se abran
 -- después con sus subcuentas): de activo, deudora y sin obra. Un cobro entra ahí, y una
@@ -3427,6 +3528,9 @@ declare
   v_notas    jsonb := '[]'::jsonb;
   v_reglas   jsonb := '{}'::jsonb;
   v_use_tax  text := fn_puente_cuenta_de('use_tax');
+  v_banco    jsonb;
+  v_bk       jsonb;
+  v_cambio   text;
 begin
   select * into r from recibos where id = p_id;
   if not found then
@@ -3472,6 +3576,60 @@ begin
                v_aper->>'apertura', r.id), v_firma, v_doc);
     end if;
     return fn_puente_plan_no('no_aplica', 'anulado', 'Recibo anulado: no se contabiliza.', v_firma, v_doc);
+  end if;
+  -- (20-dic-2026, C-F43) EL GASTO DE OPERACIONES QUE YA ENTRÓ AL LIBRO POR EL
+  -- CARGO DE SU BANCO (fn_puente_recibo_en_banco). Se mira ANTES que todo lo
+  -- demás, esté como esté el recibo: sin foto todavía, o ya con ella (📷 lo
+  -- deja 'leido'), o tocado con ✎. Mientras el asiento del banco que lo
+  -- enlaza esté vivo, el recibo NO entra por su puente: el gasto ya está una
+  -- vez, en ese asiento, con su obra y su CO, y la foto que llegue es su
+  -- comprobante. (Anulado: arriba, como siempre; el asiento del banco se
+  -- queda —el dinero salió— y la Bandeja lo avisa.)
+  --   · con el mismo total, la misma obra, el mismo CO y la misma categoría
+  --     con que se enlazó: no_aplica / en_banco. Sale de la bandeja;
+  --   · si alguno de los cuatro cambió después: pendiente / en_banco_cambio,
+  --     con qué cambió. No entra otra vez ni se corrige solo: se deshace el
+  --     registro de ese cargo y se contesta otra vez.
+  -- Su firma no es la del papel solo: así un recibo que por lo que fuera
+  -- tuviera además su asiento propio (dos veces en el libro) no pasa por
+  -- «sin cambios»: fn_puente_aplicar reversa el suyo (queda una vez).
+  v_banco := fn_puente_recibo_en_banco(r.id);
+  if v_banco is not null then
+    v_bk := v_banco->0;
+    v_firma := md5(v_firma || '|en_banco|' || (select string_agg(x->>'asiento_id', ',' order by x->>'asiento_id')
+                                                 from jsonb_array_elements(v_banco) x));
+    select string_agg(c.que, '; ' order by c.n) into v_cambio
+      from (values
+             (1, case when round(r.total, 2) is distinct from round((v_bk->'documento'->>'total')::numeric, 2)
+                      then format('el total era %s y ahora es %s', coalesce(v_bk->'documento'->>'total', '(nada)'),
+                                  coalesce(trim_scale(r.total)::text, '(nada)')) end),
+             (2, case when v_obra_id is distinct from nullif(v_bk->'documento'->>'proyecto_id', '')
+                      then format('la obra era %s y ahora es %s', coalesce(v_bk->'documento'->>'proyecto_id', '(ninguna)'),
+                                  coalesce(v_obra_id, '(ninguna)')) end),
+             (3, case when nullif(btrim(r.co), '') is distinct from nullif(v_bk->'documento'->>'co', '')
+                      then format('el CO era %s y ahora es %s', coalesce(v_bk->'documento'->>'co', '(ninguno)'),
+                                  coalesce(nullif(btrim(r.co), ''), '(ninguno)')) end),
+             (4, case when v_cat is distinct from nullif(v_bk->'documento'->>'categoria', '')
+                      then format('la categoría era %s y ahora es %s', coalesce(v_bk->'documento'->>'categoria', '(ninguna)'),
+                                  coalesce(v_cat, '(ninguna)')) end)) as c(n, que)
+     where c.que is not null;
+    v_dato := (select string_agg(format('%s (%s, del %s, por %s)', x->>'numero', coalesce(x->>'cuenta', '-'), x->>'fecha', x->>'monto'),
+                                 ' y ' order by x->>'numero')
+                 from jsonb_array_elements(v_banco) x);
+    if v_cambio is null then
+      return fn_puente_plan_no('no_aplica', 'en_banco',
+        format('Ya está en el libro por el cargo de su banco: asiento %s%s. La foto, si llega, queda como su comprobante; no entra '
+               'otra vez.%s', v_dato,
+               coalesce(', con la obra ' || (select p.nombre from proyectos p where p.id = v_obra_id), ''),
+               case when jsonb_array_length(v_banco) > 1
+                    then ' OJO: lo enlazan dos asientos del banco; uno sobra: deshaz el registro de uno de esos cargos.' else '' end),
+        v_firma, v_doc);
+    end if;
+    return fn_puente_plan_no('pendiente', 'en_banco_cambio',
+      format('Este gasto entró al libro por el cargo de su banco (asiento %s) y después cambió: %s. No entra otra vez ni se '
+             'corrige solo: deshaz el registro de ese cargo (en la Bandeja o en Banco) y contéstalo otra vez; o deja el gasto como '
+             'estaba.', v_dato, v_cambio),
+      v_firma, v_doc);
   end if;
   if v_aper is not null and round(r.total, 2) = 0 then
     return fn_puente_plan_no('pendiente', 'en_apertura',
@@ -5090,7 +5248,19 @@ declare
   v_vivo  asientos;
   v_aper  jsonb;
   v_papel text := case p_tabla when 'recibos' then 'Este recibo' else 'Este trabajo externo' end;
+  v_banco jsonb;
 begin
+  -- (20-dic-2026, C-F43) El gasto de Operaciones sin foto que entró al libro
+  -- por el cargo de su banco: el asiento del banco lo nombra (no como origen
+  -- ni como partida: en su procedencia), y es el rastro de ese gasto.
+  if p_tabla = 'recibos' and p_id ~ '^-?[0-9]{1,18}$' then
+    v_banco := fn_puente_recibo_en_banco(p_id::bigint);
+    if v_banco is not null then
+      return format('%s ya está en el libro contable por el cargo de su banco (asiento %s): no se borra. Si ese gasto no va, '
+                    'deshaz antes el registro de ese cargo (en la Bandeja o en Banco).', v_papel,
+                    (select string_agg(x->>'numero', ', ' order by x->>'numero') from jsonb_array_elements(v_banco) x));
+    end if;
+  end if;
   if v_libro is null then
     return null;
   end if;
@@ -9436,12 +9606,16 @@ comment on function public.fn_externo_anular(bigint, text)    is 'Anula un traba
 -- (2026120901, C-F7 del 9-dic: el devengo frena, y lo explica, si hay un pago
 -- clasificado a mano a quien cobra por horas con horas suyas de esas semanas
 -- sin pago repartido. Quien pide «al menos 2026120301» sigue servido.)
+-- (2026122001, C-F43 del 20-dic: el gasto de Operaciones sin foto que ya
+-- entró al libro por el cargo de su banco no entra otra vez por su puente
+-- —fn_puente_recibo_en_banco—. La puerta del banco, c6, pide esta marca para
+-- registrar así un cargo. Quien pide «al menos 2026120901» sigue servido.)
 create or replace function public.fn_puente_version()
 returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026120901::bigint $$;
+as $$ select 2026122001::bigint $$;
 revoke execute on function public.fn_puente_version() from public, anon, authenticated, service_role;
 
 

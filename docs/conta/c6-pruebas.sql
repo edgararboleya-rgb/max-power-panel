@@ -16394,6 +16394,474 @@ begin
                                v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 
+-- =====================================================================
+-- (20-dic-2026, C-F43) EL CARGO QUE ES UN GASTO DE OPERACIONES SIN FOTO: la
+-- 209 a la 215. Piden el c3 y el c6 de ese día (marca 2026122001) y la
+-- Bandeja nueva, c17, que es donde vive la regla (fn_bandeja_sin_foto: la
+-- puerta de aquí, fn_banco_clasificar, la llama por su nombre). Sin c17
+-- pegado salen «omitida»; con el c17 de antes, en rojo.
+-- =====================================================================
+-- Un gasto anotado en Operaciones SIN FOTO (id negativo): sin ruta, con su
+-- obra, su total, su fecha, su tarjeta (los 4 últimos de la de prueba, salvo
+-- que se diga otra cosa) o su forma de pago, su CO y su nota.
+create or replace function pg_temp.c6_sf(p jsonb) returns bigint
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_id bigint;
+  v_f  date := coalesce((p->>'fecha')::date, current_setting('mx6.desde')::date + 4);
+begin
+  insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, co)
+  overriding system value
+  values ((p->>'id')::bigint, coalesce(p->>'proyecto_id', current_setting('mx6.obra')), null, (p->>'total')::numeric,
+          coalesce(p->>'proveedor', 'ZZ SINFOTO SUPPLY'), coalesce(p->>'notas', 'c6-pruebas: anotado sin foto'),
+          coalesce(p->>'estado', 'sin_foto'), nullif(current_setting('mx6.dueno', true), '')::uuid,
+          (v_f + time '12:00') at time zone 'America/New_York', v_f, 'material',
+          case when p ? 'metodo_pago' then p->>'metodo_pago' else 'credito' end,
+          case when p ? 'ultimos4' then p->>'ultimos4' else '9996' end, p->>'co')
+  returning id into v_id;
+  return v_id;
+end $$;
+revoke execute on function pg_temp.c6_sf(jsonb) from public, anon, authenticated, service_role;
+
+-- Los cargos de la tarjeta de prueba (2100-9996) o del banco de prueba (1098), en un archivo, y «Casar».
+create or replace function pg_temp.c6_sf_cargos(p_que text, p_movs jsonb) returns void
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  d date := current_setting('mx6.desde')::date;
+begin
+  if p_que = 'tarjeta' then
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('tarjeta', '372700000009996', d, d + 25, null, p_movs), null,
+                                  'c6-pruebas-sin-foto-' || left(md5(p_movs::text), 8) || '.qfx');
+    perform fn_banco_casar_todo('2100-9996');
+  else
+    perform fn_banco_importar_ofx(pg_temp.c6_qfx('banco', '000000001098', d, d + 25,
+                                                 (select sum((x->>'monto')::numeric) from jsonb_array_elements(p_movs) x), p_movs), '1098',
+                                  'c6-pruebas-sin-foto-' || left(md5(p_movs::text), 8) || '.qfx');
+    perform fn_banco_casar_todo('1098');
+  end if;
+end $$;
+revoke execute on function pg_temp.c6_sf_cargos(text, jsonb) from public, anon, authenticated, service_role;
+
+-- Un cargo de esos: {tipo, fecha, fecha_usuario, monto, id, nombre}.
+create or replace function pg_temp.c6_sf_c(p_id text, p_monto numeric, p_fecha date, p_fusr date default null,
+                                           p_nombre text default 'ZZ FERRETERIA #12 MIAMI FL') returns jsonb
+language sql
+as $$
+  select jsonb_strip_nulls(jsonb_build_object('tipo', 'DEBIT', 'fecha', p_fecha, 'fecha_usuario', p_fusr, 'monto', (-p_monto)::text,
+                                              'id', p_id, 'nombre', p_nombre))
+$$;
+
+-- LA REGLA de un cargo, leída como la lee la Bandeja: el dueño, por la API
+-- (authenticated, con su RLS). «cuántos gastos cuadran : único, o por qué
+-- no [: lo primero que se le parece y no se une]».
+create or replace function pg_temp.c6_sf_regla(p_mov uuid) returns text
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  x jsonb;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('mx6.dueno'), 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+  x := fn_bandeja_sin_foto(p_mov);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+  return format('%s:%s%s', jsonb_array_length(x->'estrictos'),
+                case when (x->>'unico')::boolean then 'unico' else coalesce(x->>'por', 'no') end,
+                coalesce(':' || (x->'cerca'->0->>'por'), ''));
+end $$;
+revoke execute on function pg_temp.c6_sf_regla(uuid) from public, anon, authenticated, service_role;
+
+-- Cómo quedó un cargo y su gasto: el movimiento, las líneas de su asiento, el enlace y lo que dice c3 del recibo.
+create or replace function pg_temp.c6_sf_como(p_mov uuid, p_recibo bigint) returns text
+language sql
+set search_path = public, pg_temp
+as $$
+  select format('%s lineas=%s enlace=%s c3=%s', m.estado || ':' || coalesce(m.casado_clase, '-'),
+                coalesce((select string_agg(concat_ws(':', l.cuenta, l.monto::text, coalesce(l.proyecto_id, '-'), coalesce(l.co, '-')), ' | '
+                                            order by l.orden) from asiento_lineas l where l.asiento_id = m.asiento_id), '-'),
+                coalesce((select (a.procedencia->'recibos_sin_foto'->0->>'recibo') || '/' || (a.procedencia->'recibos_sin_foto'->0->>'monto')
+                            from asientos a where a.id = m.asiento_id), '-'),
+                coalesce((select d.estado || '/' || coalesce(d.codigo, '-') from puente_documentos d
+                           where d.tabla = 'recibos' and d.documento_id = p_recibo::text), '(sin fila)'))
+    from movimientos_banco m where m.id = p_mov
+$$;
+revoke execute on function pg_temp.c6_sf_como(uuid, bigint) from public, anon, authenticated, service_role;
+
+-- ¿Se puede probar? Nulo = sí. Sin mes abierto o sin la Bandeja nueva, «omitida: …».
+create or replace function pg_temp.c6_sf_omitir() returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select case when nullif(current_setting('mx6.desde', true), '') is null then 'omitida: falta mes abierto'
+              when to_regprocedure('public.fn_bandeja_version()') is null
+              then 'omitida: la regla es de la Bandeja nueva (c17-bandeja.sql), que no está pegada' end
+$$;
+
+-- La puerta, con lo que conteste: «ok» o su código.
+create or replace function pg_temp.c6_sf_puerta(p_mov uuid, p_lineas jsonb, p_motivo text default null) returns text
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  perform fn_banco_clasificar(p_mov, p_lineas, p_motivo);
+  return 'ok';
+exception when others then
+  return sqlstate;
+end $$;
+revoke execute on function pg_temp.c6_sf_puerta(uuid, jsonb, text) from public, anon, authenticated, service_role;
+
+-- 209. (C-F43) EL CASO ÚNICO, ENTERO. Un gasto anotado en Operaciones sin
+--      foto (su obra, su CO, los 4 últimos de la tarjeta) y el cargo de esa
+--      tarjeta por su monto, el día siguiente: la regla dice un candidato,
+--      único (leída por el dueño, por la API, sin tocar la propuesta
+--      guardada del movimiento); la puerta, con {"recibo": N, "exacto":
+--      true}, lo registra: Cr la tarjeta / Dr la cuenta de su categoría con
+--      SU obra y SU CO, el asiento enlaza el recibo (procedencia), el casado
+--      es «clasificado», c3 lo tiene no_aplica/en_banco y los cuadres del
+--      banco quedan como estaban.
+do $$
+declare
+  v_obt text;
+  v_esp text;
+  v_m   uuid;
+  v_p   text;
+  v_r0  text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_nom text := '(C-F43) el cargo que cuadra exacto con un gasto de Operaciones sin foto se registra con su obra y su CO y queda enlazado';
+begin
+  v_esp := format('regla=1:unico propuesta=igual puerta=ok casado:clasificado lineas=2100-9996:-91.17:-:- | 5100:91.17:%s:CO-7 '
+                  'enlace=-662091/91.17 c3=no_aplica/en_banco cuadres=igual', current_setting('mx6.obra', true));
+  if pg_temp.c6_sf_omitir() is not null then
+    insert into _pruebas values (209, v_nom, v_esp, pg_temp.c6_sf_omitir(), null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662091, 'total', 91.17, 'fecha', d + 4, 'co', 'CO-7'));
+    perform pg_temp.c6_sf_cargos('tarjeta', jsonb_build_array(pg_temp.c6_sf_c('C6SF091', 91.17, d + 5, d + 4)));
+    v_m := pg_temp.c6_mov('2100-9996', 'C6SF091');
+    select m.propuesta::text into v_p from movimientos_banco m where m.id = v_m;
+    select coalesce(string_agg(c.orden::text, ',' order by c.orden), '') into v_r0 from fn_banco_control(current_setting('mx6.mes')) c where not c.ok;
+    v_obt := 'regla=' || pg_temp.c6_sf_regla(v_m)
+             || ' propuesta=' || case when (select m.propuesta::text from movimientos_banco m where m.id = v_m) = v_p then 'igual' else 'CAMBIÓ' end;
+    v_obt := v_obt || ' puerta=' || pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662091, "exacto": true}]'::jsonb);
+    v_obt := v_obt || ' ' || pg_temp.c6_sf_como(v_m, -662091)
+             || ' cuadres=' || case when (select coalesce(string_agg(c.orden::text, ',' order by c.orden), '')
+                                            from fn_banco_control(current_setting('mx6.mes')) c where not c.ok) = v_r0 then 'igual' else 'CAMBIARON' end;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (209, v_nom, v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 210. (C-F43) CON QUÉ SE PAGÓ. Si el gasto dice sus 4 últimos, tienen que
+--      ser los de una tarjeta dada de alta de ESTA cuenta (los de otra
+--      cuenta, o de una sin dar de alta: no, y se dice «tarjeta»); si no los
+--      dice, «credito» es una tarjeta y «debito» un banco (cruzados: no,
+--      «forma»); efectivo y a cuenta del proveedor, nunca; y si no dice
+--      nada, vale cualquier cuenta, pero solo entra solo si el banco nombra
+--      a su comercio.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'otra_tarjeta=0:no:tarjeta sin_alta=0:no:tarjeta debito_en_tarjeta=0:no:forma efectivo=0:no:forma a_cuenta=0:no:forma '
+                'sin_decir=1:unico sin_respaldo=1:sin_respaldo credito_en_banco=0:no:forma debito_en_banco=1:unico';
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_nom text := '(C-F43) el gasto sin foto cuadra solo con el cargo de la cuenta con que dice que se pagó';
+begin
+  if pg_temp.c6_sf_omitir() is not null then
+    insert into _pruebas values (210, v_nom, v_esp, pg_temp.c6_sf_omitir(), null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662101, 'total', 101.01, 'ultimos4', '9995'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662102, 'total', 202.02, 'ultimos4', '1234'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662103, 'total', 303.03, 'ultimos4', null, 'proveedor', 'ZZ FERRETERIA'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662104, 'total', 404.04, 'ultimos4', null, 'metodo_pago', 'debito'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662105, 'total', 505.05, 'ultimos4', null, 'metodo_pago', 'efectivo'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662106, 'total', 606.06, 'ultimos4', null, 'metodo_pago', 'cuenta_proveedor'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662107, 'total', 707.07, 'ultimos4', null, 'metodo_pago', null, 'proveedor', 'ZZ FERRETERIA'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662108, 'total', 808.08, 'ultimos4', null, 'metodo_pago', null, 'proveedor', 'ZZ OTRACOSA'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662109, 'total', 909.09, 'ultimos4', null, 'metodo_pago', 'debito', 'proveedor', 'ZZ FERRETERIA'));
+    perform pg_temp.c6_sf_cargos('tarjeta', jsonb_build_array(
+      pg_temp.c6_sf_c('C6SF101', 101.01, d + 5, d + 4), pg_temp.c6_sf_c('C6SF102', 202.02, d + 5, d + 4),
+      pg_temp.c6_sf_c('C6SF104', 404.04, d + 5, d + 4), pg_temp.c6_sf_c('C6SF105', 505.05, d + 5, d + 4),
+      pg_temp.c6_sf_c('C6SF106', 606.06, d + 5, d + 4), pg_temp.c6_sf_c('C6SF107', 707.07, d + 5, d + 4),
+      pg_temp.c6_sf_c('C6SF108', 808.08, d + 5, d + 4)));
+    perform pg_temp.c6_sf_cargos('banco', jsonb_build_array(
+      pg_temp.c6_sf_c('C6SF103', 303.03, d + 5), pg_temp.c6_sf_c('C6SF109', 909.09, d + 5)));
+    v_obt := format('otra_tarjeta=%s sin_alta=%s debito_en_tarjeta=%s efectivo=%s a_cuenta=%s sin_decir=%s sin_respaldo=%s '
+                    'credito_en_banco=%s debito_en_banco=%s',
+                    pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF101')), pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF102')),
+                    pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF104')), pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF105')),
+                    pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF106')), pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF107')),
+                    pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF108')), pg_temp.c6_sf_regla(pg_temp.c6_mov('1098', 'C6SF103')),
+                    pg_temp.c6_sf_regla(pg_temp.c6_mov('1098', 'C6SF109')));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (210, v_nom, v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 211. (C-F43) LA VENTANA DE LA COMPRA. El gasto anotado 8 días antes del
+--      cargo (sin día de compra en el banco: 7 como mucho) no cuadra; a 7,
+--      sí; y el fechado DESPUÉS del cargo cuadra pero no entra solo (un
+--      cargo no se cobra antes de su compra): se propone, y dice por qué.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'ocho_dias=0:no siete_dias=1:unico despues=1:fecha_despues';
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_nom text := '(C-F43) el gasto sin foto cuadra solo dentro de la ventana de la compra, y fechado después del cargo no entra solo';
+begin
+  if pg_temp.c6_sf_omitir() is not null then
+    insert into _pruebas values (211, v_nom, v_esp, pg_temp.c6_sf_omitir(), null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662111, 'total', 111.11, 'fecha', d + 2));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662112, 'total', 222.12, 'fecha', d + 3));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662113, 'total', 333.13, 'fecha', d + 12));
+    perform pg_temp.c6_sf_cargos('tarjeta', jsonb_build_array(
+      pg_temp.c6_sf_c('C6SF111', 111.11, d + 10), pg_temp.c6_sf_c('C6SF112', 222.12, d + 10), pg_temp.c6_sf_c('C6SF113', 333.13, d + 11, d + 11)));
+    v_obt := format('ocho_dias=%s siete_dias=%s despues=%s', pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF111')),
+                    pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF112')), pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF113')));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (211, v_nom, v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 212. (C-F43) LO AMBIGUO NUNCA ENTRA SOLO. Dos gastos por el mismo monto,
+--      dos cargos para un gasto, otro recibo de ese monto esperando un dato,
+--      un Zelle, o la regla de la categoría en borrador: el gasto cuadra
+--      pero no es el caso único; con «exacto» la puerta se niega (MX008) y
+--      no escribe nada; sin «exacto» (lo eligió Edgar) registra con ese
+--      gasto, y el otro gasto sigue esperando su cargo. Con otro recibo de
+--      ese monto esperando un dato, además pide el motivo, como siempre.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'dos_gastos=2:dos_gastos exacto=MX008:pendiente elegido=ok:casado:clasificado:-662121 el_otro=pendiente/sin_foto '
+                'dos_cargos=1:dos_cargos,1:dos_cargos exacto=MX008 otro_recibo=1:otro_recibo sin_motivo=MX008 con_motivo=ok:-662124 '
+                'zelle=1:zelle borrador=1:regla_borrador exacto=MX008 elegido=ok';
+  v_m   uuid;
+  v_x   text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_nom text := '(C-F43) con dos gastos, dos cargos, otro recibo esperando, un Zelle o la regla en borrador, nada entra solo: se elige';
+begin
+  if pg_temp.c6_sf_omitir() is not null then
+    insert into _pruebas values (212, v_nom, v_esp, pg_temp.c6_sf_omitir(), null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662121, 'total', 121.21));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662122, 'total', 121.21, 'co', 'CO-2'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662123, 'total', 223.23));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662124, 'total', 324.24));
+    perform pg_temp.c6_recibo(jsonb_build_object('id', -662125, 'total', 324.24, 'fecha', d + 4, 'proveedor', 'C6 FERRETERIA', 'ultimos4', null));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662126, 'total', 426.26));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662127, 'total', 527.27, 'ultimos4', null, 'metodo_pago', 'zelle', 'proveedor', 'ZZ FERRETERIA'));
+    perform pg_temp.c6_sf_cargos('tarjeta', jsonb_build_array(
+      pg_temp.c6_sf_c('C6SF121', 121.21, d + 5, d + 4), pg_temp.c6_sf_c('C6SF123A', 223.23, d + 5, d + 4),
+      pg_temp.c6_sf_c('C6SF123B', 223.23, d + 6, d + 4), pg_temp.c6_sf_c('C6SF124', 324.24, d + 5, d + 4),
+      pg_temp.c6_sf_c('C6SF126', 426.26, d + 5, d + 4)));
+    perform pg_temp.c6_sf_cargos('banco', jsonb_build_array(pg_temp.c6_sf_c('C6SF127', 527.27, d + 5)));
+    v_m := pg_temp.c6_mov('2100-9996', 'C6SF121');
+    v_obt := 'dos_gastos=' || pg_temp.c6_sf_regla(v_m);
+    v_x := pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662121, "exacto": true}]'::jsonb);
+    v_obt := v_obt || ' exacto=' || v_x || ':' || (select m.estado from movimientos_banco m where m.id = v_m);
+    v_x := pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662121}]'::jsonb);
+    v_obt := v_obt || ' elegido=' || v_x || ':' || pg_temp.c6_est('2100-9996', 'C6SF121')
+             || ':' || coalesce((select a.procedencia->'recibos_sin_foto'->0->>'recibo' from asientos a
+                                  where a.id = (select m.asiento_id from movimientos_banco m where m.id = v_m)), '-')
+             || ' el_otro=' || (select d2.estado || '/' || d2.codigo from puente_documentos d2 where d2.tabla = 'recibos' and d2.documento_id = '-662122');
+    v_obt := v_obt || ' dos_cargos=' || pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF123A')) || ','
+             || pg_temp.c6_sf_regla(pg_temp.c6_mov('2100-9996', 'C6SF123B'));
+    v_x := pg_temp.c6_sf_puerta(pg_temp.c6_mov('2100-9996', 'C6SF123A'), '[{"recibo": -662123, "exacto": true}]'::jsonb);
+    v_obt := v_obt || ' exacto=' || v_x;
+    v_m := pg_temp.c6_mov('2100-9996', 'C6SF124');
+    v_obt := v_obt || ' otro_recibo=' || pg_temp.c6_sf_regla(v_m);
+    v_x := pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662124}]'::jsonb);
+    v_obt := v_obt || ' sin_motivo=' || v_x;
+    v_x := pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662124}]'::jsonb, 'c6-pruebas: es el gasto anotado, no el otro recibo');
+    v_obt := v_obt || ' con_motivo=' || v_x
+             || ':' || coalesce((select a.procedencia->'recibos_sin_foto'->0->>'recibo' from asientos a
+                                  where a.id = (select m.asiento_id from movimientos_banco m where m.id = v_m)), '-');
+    v_obt := v_obt || ' zelle=' || pg_temp.c6_sf_regla(pg_temp.c6_mov('1098', 'C6SF127'));
+    update mapeo_categoria_recibo set confirmado_el = null, confirmado_por = null, confirmado_rol = null where categoria = 'material';
+    v_m := pg_temp.c6_mov('2100-9996', 'C6SF126');
+    v_obt := v_obt || ' borrador=' || pg_temp.c6_sf_regla(v_m);
+    v_x := pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662126, "exacto": true}]'::jsonb);
+    v_obt := v_obt || ' exacto=' || v_x;
+    v_x := pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662126}]'::jsonb);
+    v_obt := v_obt || ' elegido=' || v_x;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (212, v_nom, v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 213. (C-F43) CLASIFICADO A MANO, SIN SU GASTO. Sin {"recibo": N} la puerta
+--      frena como siempre (su recibo espera: MX008 sin motivo); con su
+--      motivo escrito entra SIN enlazar, el gasto sigue esperando
+--      (pendiente/sin_foto) y vuelve a ser el candidato único de otro cargo
+--      por su monto (antes, con los dos cargos pendientes, cuadraba con dos).
+do $$
+declare
+  v_obt text;
+  v_esp text;
+  v_m   uuid;
+  v_m2  uuid;
+  v_x   text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_nom text := '(C-F43) clasificado a mano sin su gasto de Operaciones: frena sin motivo; con motivo entra sin enlazar y el gasto sigue libre';
+begin
+  v_esp := 'antes=1:dos_cargos sin_motivo=MX008 con_motivo=ok casado:clasificado enlace=- c3=pendiente/sin_foto el_otro_cargo=1:unico';
+  if pg_temp.c6_sf_omitir() is not null then
+    insert into _pruebas values (213, v_nom, v_esp, pg_temp.c6_sf_omitir(), null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662131, 'total', 131.31));
+    perform pg_temp.c6_sf_cargos('tarjeta', jsonb_build_array(
+      pg_temp.c6_sf_c('C6SF131A', 131.31, d + 5, d + 4), pg_temp.c6_sf_c('C6SF131B', 131.31, d + 6, d + 4)));
+    v_m := pg_temp.c6_mov('2100-9996', 'C6SF131A');
+    v_m2 := pg_temp.c6_mov('2100-9996', 'C6SF131B');
+    v_obt := 'antes=' || pg_temp.c6_sf_regla(v_m);
+    v_x := pg_temp.c6_sf_puerta(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))));
+    v_obt := v_obt || ' sin_motivo=' || v_x;
+    v_x := pg_temp.c6_sf_puerta(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                'c6-pruebas: otra compra del mismo monto, no la anotada');
+    v_obt := v_obt || ' con_motivo=' || v_x;
+    v_obt := v_obt || ' ' || regexp_replace(pg_temp.c6_sf_como(v_m, -662131), ' lineas=.* enlace=', ' enlace=')
+             || ' el_otro_cargo=' || pg_temp.c6_sf_regla(v_m2);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (213, v_nom, v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 214. (C-F43) DESHACERLO. Registrado con su gasto, se des-casa: el asiento
+--      se reversa, el enlace deja de valer, el cargo vuelve a pendiente con
+--      su propuesta y el gasto vuelve a esperar (pendiente/sin_foto), en la
+--      misma transacción; se registra otra vez y vuelve a enlazar. Y si para
+--      entonces ya llegó su foto (completo, con sus reglas confirmadas), al
+--      des-casar el recibo entra por su puente y el cargo casa con él: el
+--      gasto queda UNA vez.
+do $$
+declare
+  v_obt text;
+  v_esp text;
+  v_m   uuid;
+  v_x   text;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_nom text := '(C-F43) deshecho el registro, el gasto sin foto vuelve a esperar y el cargo a pendiente; con la foto ya subida, queda una vez';
+begin
+  v_esp := format('registrado=ok casado:clasificado c3=no_aplica/en_banco deshecho=pendiente:ticket_en_bandeja enlace=f c3=pendiente/sin_foto regla=1:unico '
+                  'otra_vez=ok no_aplica/en_banco con_foto=no_aplica/en_banco deshecho_con_foto=casado:recibo c3=contabilizado/- gasto_vivo=1:141.41:%s',
+                  current_setting('mx6.obra', true));
+  if pg_temp.c6_sf_omitir() is not null then
+    insert into _pruebas values (214, v_nom, v_esp, pg_temp.c6_sf_omitir(), null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662141, 'total', 141.41));
+    perform pg_temp.c6_sf_cargos('tarjeta', jsonb_build_array(pg_temp.c6_sf_c('C6SF141', 141.41, d + 5, d + 4)));
+    v_m := pg_temp.c6_mov('2100-9996', 'C6SF141');
+    v_x := pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662141, "exacto": true}]'::jsonb);
+    v_obt := 'registrado=' || v_x || ' ' || regexp_replace(pg_temp.c6_sf_como(v_m, -662141), ' lineas=.* c3=', ' c3=');
+    perform fn_banco_descasar(v_m, 'c6-pruebas: no era ese gasto');
+    v_obt := v_obt || format(' deshecho=%s enlace=%s c3=%s regla=%s', pg_temp.c6_est('2100-9996', 'C6SF141'),
+                             case when fn_puente_recibo_en_banco(-662141) is null then 'f' else 't' end,
+                             (select d2.estado || '/' || d2.codigo from puente_documentos d2 where d2.tabla = 'recibos' and d2.documento_id = '-662141'),
+                             pg_temp.c6_sf_regla(v_m));
+    v_x := pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662141, "exacto": true}]'::jsonb);
+    v_obt := v_obt || ' otra_vez=' || v_x || ' ' || (select d2.estado || '/' || d2.codigo from puente_documentos d2 where d2.tabla = 'recibos' and d2.documento_id = '-662141');
+    update recibos set ruta = 'recibos/c6-pruebas/662141.jpg', estado = 'leido' where id = -662141;
+    v_obt := v_obt || ' con_foto=' || (select d2.estado || '/' || d2.codigo from puente_documentos d2 where d2.tabla = 'recibos' and d2.documento_id = '-662141');
+    perform fn_banco_descasar(v_m, 'c6-pruebas: se deshace con la foto ya subida');
+    v_obt := v_obt || format(' deshecho_con_foto=%s c3=%s gasto_vivo=%s', pg_temp.c6_est('2100-9996', 'C6SF141'),
+                             (select d2.estado || '/' || coalesce(d2.codigo, '-') from puente_documentos d2 where d2.tabla = 'recibos' and d2.documento_id = '-662141'),
+                             (select count(*) || ':' || coalesce(sum(l.monto)::text, '0') || ':' || coalesce(min(l.proyecto_id), '-')
+                                from asiento_lineas l join asientos a on a.id = l.asiento_id
+                               where l.cuenta = '5100' and l.monto = 141.41 and a.camino not in ('reverso', 'reverso_automatico')
+                                 and not exists (select 1 from asientos z where z.reversa_a = a.id and z.camino = 'reverso')));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (214, v_nom, v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 215. (C-F43) LO QUE LA PUERTA NO DEJA. Con el c3 de antes (su marca) se
+--      niega: la foto que llegara metería el gasto otra vez. Y {"recibo": N}
+--      va en UNA línea de un CARGO, sin monto: en un depósito, con dos
+--      líneas o con un monto, 22023; un recibo que no existe, uno de otro
+--      total, o con otra obra que la suya, MX008. Nada queda registrado.
+do $$
+declare
+  v_obt text;
+  v_esp text := 'deposito=22023 dos_lineas=22023 con_monto=22023 no_existe=MX008 otro_total=MX008 otra_obra=MX008 c3_de_antes=MX008 '
+                'nada=pendiente,pendiente';
+  v_m   uuid;
+  v_dep uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_nom text := '(C-F43) la puerta no registra con un gasto sin foto un depósito, ni varias líneas, ni otro total u otra obra, ni con el c3 de antes';
+begin
+  if pg_temp.c6_sf_omitir() is not null then
+    insert into _pruebas values (215, v_nom, v_esp, pg_temp.c6_sf_omitir(), null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662151, 'total', 151.51));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662152, 'total', 252.52));
+    perform pg_temp.c6_sf_cargos('tarjeta', jsonb_build_array(
+      pg_temp.c6_sf_c('C6SF151', 151.51, d + 5, d + 4),
+      jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 5, 'monto', '151.51', 'id', 'C6SF151D', 'nombre', 'ZZ FERRETERIA #12 MIAMI FL')));
+    v_m := pg_temp.c6_mov('2100-9996', 'C6SF151');
+    v_dep := pg_temp.c6_mov('2100-9996', 'C6SF151D');
+    v_obt := 'deposito=' || pg_temp.c6_sf_puerta(v_dep, '[{"recibo": -662151}]'::jsonb);
+    v_obt := v_obt || ' dos_lineas=' || pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662151}, {"cuenta": "5100", "monto": "1.00"}]'::jsonb);
+    v_obt := v_obt || ' con_monto=' || pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662151, "monto": "151.51"}]'::jsonb);
+    v_obt := v_obt || ' no_existe=' || pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662159}]'::jsonb);
+    v_obt := v_obt || ' otro_total=' || pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662152}]'::jsonb);
+    v_obt := v_obt || ' otra_obra=' || pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662151, "proyecto_id": "c6-pruebas-otra-obra"}]'::jsonb);
+    create or replace function public.fn_puente_version() returns bigint language sql immutable set search_path = public, pg_temp
+      as $f$ select 2026120901::bigint $f$;
+    v_obt := v_obt || ' c3_de_antes=' || pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662151, "exacto": true}]'::jsonb);
+    v_obt := v_obt || ' nada=' || (select m.estado from movimientos_banco m where m.id = v_m) || ',' || (select m.estado from movimientos_banco m where m.id = v_dep);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (215, v_nom, v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
 -- 216. (C-F41 lote 3, 20-dic) LO AJENO, POR EL CAMINO CORTO, VE LO MISMO.
 --      fn_banco_control ya no lee el texto de todas las funciones de la
 --      base en cada llamada: parte de las SECURITY DEFINER que no son suyas

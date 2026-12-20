@@ -4662,7 +4662,13 @@
       if (t.registrados.length) {
         for (const r of t.registrados) if (r && r.hecho_id) S.bn.nuevos.add(r.hecho_id);
         S.saldos = null; S.bn.abiertas.solos = true;
-        S.hooks.avisar(`Registrado solo: ${plural(t.registrados.length, "cargo", "cargos")} por ${fmt(t.registrados.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0))}, de comercios que ya me dijiste. Está en la Bandeja, en «Registrado solo»: ahí se deshace.${cob ? " " + cob : ""}`);
+        // (20-dic, C-F43) lo que entró con un gasto que Edgar anotó en Operaciones sin foto (`sin_foto`) no es «de comercios que ya
+        // me dijiste»: se dice de dónde salió su obra
+        const nOp = t.registrados.filter(r => r && r.sin_foto).length;
+        const deQue = !nOp ? "de comercios que ya me dijiste"
+          : nOp === t.registrados.length ? (nOp === 1 ? "con el gasto que anotaste en Operaciones (su obra y su CO)" : "con los gastos que anotaste en Operaciones (su obra y su CO)")
+          : `${nOp === 1 ? "1 con el gasto" : `${nOp} con los gastos`} que anotaste en Operaciones (su obra y su CO) y ${nOp === t.registrados.length - 1 ? "el otro" : "los demás"} de comercios que ya me dijiste`;
+        S.hooks.avisar(`Registrado solo: ${plural(t.registrados.length, "cargo", "cargos")} por ${fmt(t.registrados.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0))}, ${deQue}. Está en la Bandeja, en «Registrado solo»: ahí se deshace.${cob ? " " + cob : ""}`);
         bnCerrarIA(t.ia, "solo");
       } else if (cob) S.hooks.avisar(cob);
       return t;
@@ -4694,8 +4700,14 @@
 
   // ---------- la tarjeta: UNA recomendación y «Dímelo con tus palabras» ----------
   // la obra que una respuesta puede llevar: null (no lleva) o { pide (hay que decirla), sel (la que trae) }
+  // (20-dic, C-F43) EL CARGO QUE CUADRA CON UN GASTO QUE EDGAR ANOTÓ EN OPERACIONES SIN FOTO: la base lo trae como un gasto con SU
+  // recibo (`datos.recibo`). La cuenta, la obra y el CO son los de ese gasto, y la base no acepta otros: aquí no se pide la obra,
+  // no se reparte entre obras y no se recuerda (no es «lo de ese comercio»: es ESE gasto). Si la obra está mal, se corrige en el
+  // gasto, en Operaciones, y la tarjeta cambia sola
+  const bnDeOperaciones = p => !!p && p.accion === "gasto" && (p.datos || {}).recibo != null;
   function bnObraDe(p) {
     const d = p.datos || {};
+    if (bnDeOperaciones(p)) return null;
     if (p.accion === "contratista" || p.accion === "anticipo") return { pide: true, sel: d.proyecto_id || "" };
     if (p.accion !== "gasto" && p.accion !== "ia") return null;
     const r = reglaObra(d.cuenta);
@@ -4736,6 +4748,8 @@
   function bnRecordarHTML(t, p, monto, marcada = true) {
     if (!t || !t.clave || !BN_CLASES_CLAVE.includes(t.clase) || !BN_RECORDABLES.includes(p.accion) || p.fuente === "memoria") return "";
     if (t.sabe === "prestamista" && BN_NO_A_PRESTAMISTA.includes(p.accion)) return "";
+    // (C-F43) ni en el cargo que entra con un gasto de Operaciones: su obra es la de ESE gasto, no la de todo lo de ese comercio
+    if (bnDeOperaciones(p)) return "";
     // (6b) ni en lo de una línea de crédito dada de alta: la base dice que de ese movimiento no se recuerda nada (`no_recordar`). Antes la
     // casilla salía marcada y no guardaba nada
     if (t.no_recordar) return "";
@@ -4822,7 +4836,7 @@
     const vacio = !ob ? null : ob.pide ? (ob.sel ? null : "Elige la obra…") : (tipo === "dim" || p.propuesta_ia) && ob.sel ? null : "Sin obra";
     // (C-F30) en una recomendación de un gasto de obra, el cargo se puede repartir entre obras (no la que viene de la IA de antes: la
     // registra su puerta, de una línea)
-    const rep = tipo === "rec" && p.accion === "gasto" && !p.propuesta_ia && bnRepPuede((p.datos || {}).cuenta, m);
+    const rep = tipo === "rec" && p.accion === "gasto" && !p.propuesta_ia && !bnDeOperaciones(p) && bnRepPuede((p.datos || {}).cuenta, m);
     // (el porqué de lo que entendió el «Dímelo» es texto libre de la IA: se dice que es suyo y con otra letra que el de la app)
     // (C-F30: `grande`, el cargo no cabe en la obra que se iba a proponer: su porqué se marca, y dice las salidas. Revisión: también
     // `proveedor`, el «Ojo» de un proveedor con recibos a su cuenta sin pagar —si este cargo paga alguno, como gasto contaría dos veces—;
@@ -4897,7 +4911,7 @@
     const dis = mfaActivo() ? "" : " disabled", g = rec.accion === "gasto" ? rec.grande || null : null;
     // (C-F30) repartir entre obras, en un gasto de obra; y si el cargo no cabe en la obra que se iba a proponer (grande), también
     // «Material en bodega» (si está en el plan): se enseña lo que registraría, con su «Así es»
-    const rep = rec.accion === "gasto" && !rec.propuesta_ia && bnRepPuede((rec.datos || {}).cuenta, m);
+    const rep = rec.accion === "gasto" && !rec.propuesta_ia && !bnDeOperaciones(rec) && bnRepPuede((rec.datos || {}).cuenta, m);
     return `<div class="ct-bn-rec" data-bn-caja="rec">${bnRespuestaHTML(t, rec, "rec", m)}
       <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-asi${dis}>Así es</button>${rep ? bnRepBotonHTML(dis) : ""}${g && g.bodega ? `<button type="button" class="accion secundaria" data-bn-bodega="${esc(g.bodega)}"${dis}>Material en bodega</button>` : ""}</div>
       ${g && g.bodega ? `<div class="ct-bn-alt" data-bn-alt></div>` : ""}</div>`;
@@ -5486,6 +5500,9 @@
         const o6 = bnOpcionN(m, o.opcion) || {};
         tocar();
         bots.forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+        // (20-dic, C-F43) la respuesta que trae SU acción no es una opción del banco: es lo que la base dice que se registraría (el
+        // gasto de Operaciones sin foto que cuadra con este cargo, con su recibo). Va tal cual, por la misma caja y su «Así es»
+        if (o.accion) return bnOpcionCaja(caja, m, t, { accion: o.accion, datos: o.datos && typeof o.datos === "object" ? o.datos : {}, texto: o.texto || "", pide: [] }, "recomendacion", soltar);
         bnOpcionCaja(caja, m, t, { accion: "banco", datos: { opcion: Number(o.opcion), huella: o.huella }, texto: o.texto || "", pide: Array.isArray(o6.pide) ? o6.pide : [] }, "recomendacion", soltar);
       }));
     }
@@ -5969,7 +5986,7 @@
       solos.length ? `<details class="ct-bn-lista ct-bn-solos" id="ct-bn-solos"${S.bn.abiertas.solos || nuevos ? " open" : ""}>
         <summary><b>Registrado solo</b> · ${plural(solos.length, "cargo", "cargos")} en los últimos ${BN_DIAS_SOLOS} días · <span class="ct-num">${fmt(total)}</span>${nuevos ? ` ${pill(nuevos === 1 ? "1 nuevo" : `${nuevos} nuevos`, "ok")}` : ""}</summary>
         <div class="ct-bn-hechos">${solos.map(bnHechoItHTML).join("")}</div>
-        <p class="ct-nota">Entraron solos porque me dijiste que lo de esos comercios entrara así. Si alguno está mal, «Deshacer»: vuelve a la Bandeja, y ahí mismo dices si lo de ese comercio deja de entrar solo.</p>
+        <p class="ct-nota">Entraron solos porque me dijiste que lo de esos comercios entrara así. Si alguno está mal, «Deshacer»: vuelve a la Bandeja, y ahí mismo dices si lo de ese comercio deja de entrar solo.${solos.some(r => /que anotaste en Operaciones/.test(r.texto || "")) ? ` <span data-bn-solos-op>Los que dicen «el gasto que anotaste en Operaciones» entraron porque cuadran al centavo con ese gasto, y llevan su obra y su CO: si deshaces uno, vuelve a la Bandeja y no entra solo otra vez.</span>` : ""}</p>
       </details>` : "",
       rec.length ? `<details class="ct-bn-lista ct-bn-recientes" id="ct-bn-recientes"${S.bn.abiertas.recientes ? " open" : ""}>
         <summary><b>Lo que contestaste estos días</b> · ${plural(rec.length, "movimiento", "movimientos")}</summary>
