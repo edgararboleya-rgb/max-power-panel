@@ -32,3 +32,7 @@ De `extensions.pg_stat_statements`, las lecturas que hace Contabilidad por la AP
 ## Cómo comparar después
 
 Con la misma consulta sobre `pg_stat_statements` y estos `queryid`: la media nueva de cada lectura es (acumulado de ahora − acumulado de la tabla) / (llamadas de ahora − llamadas de la tabla). Si el cambio de tamaño reinició la cuenta, la media nueva es la que salga directamente. Leer solo cuando Edgar no esté usando la app.
+
+## El cambio
+
+Edgar pasó el servidor a Large el 20-dic a las 9:06 pm (hora de Florida). Comprobado solo leyendo: la base arrancó a esa hora con `shared_buffers` 2 GB, `work_mem` 12 MB y `max_connections` 160; las marcas del banco y de la Bandeja, las mismas; ningún dato cambió por el reinicio. La cuenta de lecturas no se reinició. Entre la tabla de arriba y el cambio hubo unas pocas llamadas más con el Nano (el control pasó de 103 a 105), así que al comparar pesan muy poco.
