@@ -57,3 +57,7 @@ Con el Large la apertura no cargó todo dos veces (la sesión no había vencido)
 ## Para comparar el jueves
 
 Con los mismos registros: lecturas por apertura, tiempo sumado, la más lenta y cuántas pasan de 2 s, separando por la hora de cada cambio de tamaño. Ojo al bajar: Nano, Micro, Small y Medium tienen procesadores compartidos, y el Large, propios. El atasco del Nano tenía la forma de un procesador compartido sin fuerza (cada lectura, diez veces más lenta solo cuando llegaban juntas), así que un tamaño compartido puede ir bien un rato y frenarse en los picos. Hay que medirlo con aperturas de verdad, no con una sola.
+
+## Decisión
+
+El 20-dic por la noche Edgar decidió quedarse con el Large, porque las apps van a seguir creciendo. Las mediciones de arriba quedan como registro de antes y después; ya no se prueba bajar de tamaño.
