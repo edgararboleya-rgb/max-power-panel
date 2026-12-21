@@ -1,6 +1,6 @@
 # La lentitud: los números de antes de probar el servidor Large
 
-Tomados en producción el 20-dic-2026 a las 8:47 pm (hora de Florida), solo leyendo, con el servidor en tamaño Micro y el lote 3 ya pegado. Sirven para comparar después de la prueba del tamaño Large. No traen datos del negocio: son tiempos.
+Tomados en producción el 20-dic-2026 a las 8:47 pm (hora de Florida), solo leyendo, con el servidor en tamaño Nano (medio GB de memoria; la pantalla de Supabase lo confirmó esa noche, yo lo tenía por Micro) y el lote 3 ya pegado. Sirven para comparar después de la prueba del tamaño Large. No traen datos del negocio: son tiempos.
 
 De `extensions.pg_stat_statements`, las lecturas que hace Contabilidad por la API. «Acumulado» es desde que la base empezó a contar; «últimas dos aperturas» son las de Edgar entre las 8:37 y las 8:47 pm, ya con el control nuevo.
 
@@ -26,7 +26,7 @@ De `extensions.pg_stat_statements`, las lecturas que hace Contabilidad por la AP
 
 - El control del banco, solo y en la misma conexión, tarda 168 ms (lo midió su archivo al pegarse). Dentro de la app tardó 2,060 ms de media.
 - Las conexiones de la API (PostgREST 14.5) tenían entre 1 y 44 segundos de vida, con el servidor encendido desde agosto: se cierran al poco de quedar sin uso y cada apertura empieza en frío. La base contaba 342,810 sesiones desde el 24-jul.
-- Ajustes del tamaño Micro: `shared_buffers` 224 MB, `work_mem` 2 MB, `max_connections` 60. El rol de la app corta cada lectura a los 8 s.
+- Ajustes que tenía la base (tamaño Nano): `shared_buffers` 224 MB, `work_mem` 2 MB, `max_connections` 60. El rol de la app corta cada lectura a los 8 s.
 - A las 8:33 pm, al vencer la sesión, la app cargó todas sus tablas dos veces en 3 segundos (unas 190 lecturas en un minuto) y abrió la Bandeja dos veces.
 
 ## Cómo comparar después
