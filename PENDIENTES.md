@@ -78,6 +78,7 @@
 - **C-P26**, baja, chico: que los gastos fijos de cada mes se registren solos, y que la app lleve sola el impuesto de uso en vez de solo preguntarlo.
 - **C-P27**, baja, chico: completar la guía de qué hacer si algo falla, y las decisiones pendientes de la portada (hecho y revisado el 9-dic: `docs/conta/OPERACION.md` trae el calendario de cada mes, los problemas típicos y qué hacer, y las decisiones de la portada).
 - **O-P1**, media, mediano: guardar en el repositorio una copia del código del portal, el asistente y el correo, que hoy no tiene respaldo aquí.
+- **O-P8**, alta, mediano: un respaldo automático fuera de Supabase, de la base y de todos los archivos (fotos, planos, PDF, recibos), cifrado, que avise si falla y probado restaurándolo (lo pediste el 20-dic, para la semana que viene). Hoy hay dos respaldos, pero los dos viven dentro de Supabase: el diario del plan Pro, que guarda 7 días y no incluye los archivos, y uno semanal de Operaciones que cada domingo deja una copia de los datos en la propia bodega de archivos de Supabase. Si se pierde la cuenta de Supabase, se pierden con ella. El plan está en el detalle, abajo.
 - **O-P2**, media, grande: que la IA lea la cotización del proveedor renglón por renglón y te proponga antes de tocar el estimado.
 - **O-P3**, baja, mediano: que un estimado congelado no recalcule sus renglones con los precios de hoy.
 - **O-P4**, baja, mediano: ligar cada levantamiento a su obra.
@@ -275,6 +276,19 @@ Notas técnicas de cada punto y de dónde sale. Nada de datos reales aquí: el r
   Fuente: `tablero-c16.md`.
 - **O-P1**: la app llama a `portal`, `cerebro`, `correo`, `reparto` y `qb`, que no están en `supabase/functions/`, y tampoco están los SQL de etapa6. Hay que traer una copia sin secretos o dejar escrito dónde vive cada una.
 - **O-P2 a O-P7**: fuente: `docs/ESTIMADOR-ESTADO-2026-09.md` y `js/alcance.js` (las cláusulas, en las líneas 6229-6233).
+
+- **O-P8**, el plan (20-dic; se construye la semana que viene, con su sí):
+  - **Dónde corre:** un trabajo programado de GitHub Actions cada 6 horas, en un repositorio **privado** nuevo, solo para esto. No en este, que es público: sus registros se verían.
+  - **Dónde se guarda:** Backblaze B2, no Google Drive. B2 está hecho para respaldos automáticos, su llave no vence (la de Drive para un programa sí puede vencer y cortar los respaldos sin aviso), y puede bloquear las copias para que nadie las borre durante un tiempo, ni con la llave.
+  - **Cifrado:** restic cifra antes de subir; sin la contraseña, nadie lee las copias, tampoco Backblaze. Esa contraseña la guarda Edgar (en su gestor de contraseñas y en papel): si se pierde, los respaldos no sirven.
+  - **Qué guarda:** la base entera con `pg_dump` (estructura, datos y roles, como pide Supabase para restaurar en un proyecto nuevo) y todos los archivos de Storage, por el acceso S3 de Supabase. restic guarda una sola vez lo que no cambió: las fotos viejas no se suben cada 6 horas.
+  - **Cuánto guarda:** cada 6 horas por 7 días, uno diario por 30 días y uno mensual por 12 meses (`restic forget` con esas reglas, y limpieza semanal).
+  - **Avisos:** healthchecks.io avisa por correo si un respaldo falla o si deja de correr a su hora; GitHub también manda correo si falla.
+  - **Prueba:** cada semana el trabajo restaura la última copia en un Postgres 17 de prueba y compara las filas de cada tabla con las que había al respaldar; si no cuadran, avisa. La primera vez, y luego una vez al mes, una restauración entera en un proyecto de Supabase de prueba (se cobra por hora, centavos) con `fn_verificar_cadena()` y unas fotos abiertas. Esto también cumple la prueba de restaurar de C-P5.
+  - **Costo:** hoy la base son unos 83 MB y los archivos unos 655 MB, y crecen unos 85 MB al mes. B2 regala los primeros 10 GB: de $0 a $1 al mes por años. GitHub Actions en un repositorio privado regala 2,000 minutos al mes y esto usa unos 400 a 600. healthchecks.io es gratis. En total, de $0 a $2 al mes.
+  - **Lo de Edgar (unos 20 minutos):** abrir la cuenta de Backblaze y un bucket; crear el repositorio privado; en Supabase, una llave de acceso S3 para Storage; poner esas llaves, la conexión de la base y la contraseña de restic como secretos del repositorio. Nada de eso pasa por el chat.
+  - **Modelo:** se construye en Opus; la revisión de las llaves, los permisos y el cifrado, en Fable.
+  - El respaldo semanal de Operaciones (la función `respaldo`, los domingos al bucket `respaldos`) sigue como está.
 
 ### Diseño y herramientas nuevas
 
