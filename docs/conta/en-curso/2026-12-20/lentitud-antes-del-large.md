@@ -36,3 +36,24 @@ Con la misma consulta sobre `pg_stat_statements` y estos `queryid`: la media nue
 ## El cambio
 
 Edgar pasó el servidor a Large el 20-dic a las 9:06 pm (hora de Florida). Comprobado solo leyendo: la base arrancó a esa hora con `shared_buffers` 2 GB, `work_mem` 12 MB y `max_connections` 160; las marcas del banco y de la Bandeja, las mismas; ningún dato cambió por el reinicio. La cuenta de lecturas no se reinició. Entre la tabla de arriba y el cambio hubo unas pocas llamadas más con el Nano (el control pasó de 103 a 105), así que al comparar pesan muy poco.
+
+## La primera apertura con el Large (20-dic, 9:09 pm)
+
+Medido en los registros de la API (`edge_logs`, el tiempo que tarda el servidor en contestar cada lectura, `response.origin_time`), que separan bien un servidor del otro. Solo leyendo.
+
+| Apertura | Servidor | Lecturas | Tiempo del servidor sumado | La más lenta | Más de 2 s | Errores |
+|---|---|---|---|---|---|---|
+| 8:33 pm (la sesión había vencido) | Nano | 113 | 77.8 s | 5.2 s | 9 | 0 |
+| 8:46 a 8:48 pm | Nano | 133 | 202 s | 12.0 s | 25 | 2 |
+| 9:00 a 9:01 pm | Nano | 66 | 69.4 s | 2.3 s | 13 | 0 |
+| 9:09 pm | Large | 69 | 14.8 s | 1.5 s | 0 | 0 |
+
+Las lecturas de Contabilidad, media con el Nano → con el Large: el control del banco 3,356 → 190 ms; las propuestas de la IA de la Bandeja 2,903 → 195; los pendientes de la cuadrilla 3,183 → 344; el control de la cuadrilla 2,989 → 127; las tarjetas de la Bandeja 1,665 → 642; el estado de la IA 2,239 → 132; el estado de Stripe 2,502 → 132. Las tablas de Operaciones, de 0.7 a 1.2 s → de 0.1 a 0.3 s.
+
+Los dos errores del Nano (8:48 pm) fueron cortes por tiempo: una respuesta por grupo en la Bandeja (`fn_bandeja_grupo`, 12 s) y el control de la cuadrilla (10 s). Una respuesta cortada no deja nada a medias: entra entera o no entra.
+
+Con el Large la apertura no cargó todo dos veces (la sesión no había vencido); solo se repiten `proyectos` y `perfiles` (3 veces) y `facturas` (2).
+
+## Para comparar el jueves
+
+Con los mismos registros: lecturas por apertura, tiempo sumado, la más lenta y cuántas pasan de 2 s, separando por la hora de cada cambio de tamaño. Ojo al bajar: Nano, Micro, Small y Medium tienen procesadores compartidos, y el Large, propios. El atasco del Nano tenía la forma de un procesador compartido sin fuerza (cada lectura, diez veces más lenta solo cuando llegaban juntas), así que un tamaño compartido puede ir bien un rato y frenarse en los picos. Hay que medirlo con aperturas de verdad, no con una sola.
