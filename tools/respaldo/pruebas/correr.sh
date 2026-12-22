@@ -50,7 +50,7 @@ export MC_CONFIG_DIR="$W/mc"
 { mc alias set m "http://127.0.0.1:$PM" raiz raizraiz
   mc mb m/planos m/recibos m/vacio
   mc mb --with-lock m/copias && mc retention set --default COMPLIANCE 30d m/copias
-  for u in "$S3_LLAVE_ID $S3_LLAVE_SECRETA" "$B2_LLAVE_ID $B2_LLAVE_SECRETA" "destino$X destinoclave$X"; do mc admin user add m $u; done
+  for u in "$S3_LLAVE_ID $S3_LLAVE_SECRETA" "$B2_LLAVE_ID $B2_LLAVE_SECRETA" "destino$X destinoclave$X"; do mc admin user add m "${u% *}" "${u#* }"; done
   # La llave de B2 sin "deleteFiles": puede esconder (borrar por nombre), no borrar una versión.
   echo '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket","s3:ListBucketVersions","s3:GetBucketLocation","s3:GetObject","s3:GetObjectVersion","s3:PutObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::copias","arn:aws:s3:::copias/*"]}]}' > "$W/b2.json"
   echo '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::planos*","arn:aws:s3:::recibos*","arn:aws:s3:::vacio*"]}]}' > "$W/s3.json"
@@ -170,6 +170,12 @@ avi limpieza; corre limpieza-1 "$L"; si $RC "limpieza con la llave que no puede 
 corre limpieza-2 "$L"; si $RC "segunda limpieza: la lista de la anterior cuadra"
 corre ver "$S/ver-copias.sh"; si $RC "lista de copias"; grep -c ' UTC$' "$W/reg/ver.log" | sed 's/^/        copias: /'
 
+for t in base archivos; do
+  printf '%s\n' "$B2_PUNTO" "$B2_BUCKET" "$B2_LLAVE_ID" "$B2_LLAVE_SECRETA" " $RESTIC_CLAVE " > "$W/pegar.txt"
+  BAJAR_EN="$W/bajada" corre "bajar-$t" env -u B2_PUNTO -u B2_BUCKET -u B2_LLAVE_ID -u B2_LLAVE_SECRETA -u RESTIC_CLAVE "$S/bajar-copia.sh" "$t" < "$W/pegar.txt"; si $RC "bajar a mano la copia '$t', pegando las llaves"
+done
+[ "$(grep -c 'cron.schedule' "$W/bajada-base/cron.sql")" = 2 ] && [ "$(find "$W/bajada-archivos/buckets" -type f | wc -l)" = 101 ]; si $? "y dentro esta todo"
+
 echo "== llave robada"
 sleep 2; ANTES="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; sleep 2
 ladron() { MC_CONFIG_DIR="$W/mcl" mc "$@"; }
@@ -187,6 +193,10 @@ echo "== alguien borra copias viejas con la contraseña"
 id="$(RESTIC_PASSWORD="$RESTIC_CLAVE" restic snapshots --tag base --json | jq -r '.[0].id')"
 RESTIC_PASSWORD="$RESTIC_CLAVE" restic forget "$id" >/dev/null 2>&1
 avi borrada; corre limpieza-borrada "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: faltan 1 copias' "$W/reg/limpieza-borrada.log"; si $? "la limpieza semanal lo descubre y no limpia nada"
+
+PRIMERA_LIMPIEZA=si corre limpieza-aceptada "$L"; [ $RC -eq 0 ] && corre limpieza-despues "$L"; si $RC "si el dueño lo acepta a mano, limpia y rehace la lista"
+mc mb m/nuevo >/dev/null 2>&1; RCLONE_S3_PROVIDER=Other RCLONE_S3_ENDPOINT="http://127.0.0.1:$PM" RCLONE_S3_ACCESS_KEY_ID=raiz RCLONE_S3_SECRET_ACCESS_KEY=raizraiz RCLONE_S3_NO_CHECK_BUCKET=true corre resubir rclone copy "$W/rescatado" :s3:nuevo
+[ $RC -eq 0 ] && RESTIC_PASSWORD="$RESTIC_CLAVE" AWS_ACCESS_KEY_ID=raiz AWS_SECRET_ACCESS_KEY=raizraiz restic -r "s3:http://127.0.0.1:$PM/nuevo" check >"$W/resubido.log" 2>&1; si $? "lo rescatado se sube a un almacen nuevo y abre bien"
 
 echo "== restauracion entera en un proyecto nuevo"
 export DESTINO_SERVIDOR=127.0.0.1 DESTINO_USUARIO=resp_admin DESTINO_CLAVE="admin$X"

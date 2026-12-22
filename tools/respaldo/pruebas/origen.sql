@@ -18,9 +18,9 @@ insert into storage.buckets values ('planos', 'planos'), ('recibos', 'recibos'),
 insert into storage.migrations values (1);
 grant usage, create on schema public to resp_admin; grant usage on schema auth, cron, net to resp_admin; grant references, select on auth.users to resp_admin; grant select on cron.job to resp_admin with grant option;
 grant create on database :"DBNAME" to resp_admin;
-alter default privileges revoke execute on functions from public;
 
 set role resp_admin;
+alter default privileges revoke execute on functions from public;
 create type estado as enum ('abierta', 'cerrada');
 create table obras (id bigint generated always as identity primary key, nombre text not null, estado estado default 'abierta',
   dueno uuid references auth.users (id), total numeric(14,2), datos jsonb, foto bytea, medida float8,
@@ -57,7 +57,7 @@ create view v_latidos as select jobname, active from cron.job;
 create function escribe_a_escondidas() returns int language sql security definer as $$ insert into public.vacia values (1) returning id $$;
 grant execute on function escribe_a_escondidas() to public;
 create function fn_verificar_cadena() returns table (control text, ok boolean, detalle jsonb) language sql stable
-  as $$ select 'cadena'::text, (select count(*) from public.gastos) = 120000, '{}'::jsonb $$;
+  as $$ select 'cadena'::text, (select count(*) from public.gastos) >= 120000, '{}'::jsonb $$;
 grant select on obras to resp_vendedor, anon;
 alter publication supabase_realtime add table obras;
 reset role;

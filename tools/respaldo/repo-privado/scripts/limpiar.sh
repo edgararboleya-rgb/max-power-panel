@@ -23,6 +23,7 @@ if [ -n "$marca" ]; then
   restic dump "${marca%% *}" "$(restic ls --json "${marca%% *}" 2>/dev/null | jq -r 'select(.name=="lista.txt") | .path')" \
     > "$TRABAJO/lista-anterior.txt" 2>"$REGISTRO/lista.txt" || falla "no se pudo leer la lista de copias de la semana pasada"
   perdidas="$(LC_ALL=C comm -23 "$TRABAJO/lista-anterior.txt" "$TRABAJO/hoy.txt" | wc -l)"
+  [ "$perdidas" -eq 0 ] || [ "${PRIMERA_LIMPIEZA:-no}" != si ] || { paso "faltaban $perdidas copias y se acepto a mano"; perdidas=0; }
   [ "$perdidas" -eq 0 ] || falla "ALERTA: faltan $perdidas copias que la semana pasada estaban y nadie debia borrar. No se limpio nada. Ver RESTAURAR.md, 'Si alguien borro las copias'."
 else
   viejas="$(restic snapshots --host respaldo --json 2>/dev/null | jq '[.[] | select((.time[0:19] + "Z" | fromdate) < (now - 15*86400))] | length')"

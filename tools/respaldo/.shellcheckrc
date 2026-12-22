@@ -1,0 +1,5 @@
+# Para revisar los guiones con shellcheck.
+external-sources=true
+source-path=SCRIPTDIR
+# pruebas/correr.sh pregunta por $? a propósito.
+disable=SC2319,SC2016

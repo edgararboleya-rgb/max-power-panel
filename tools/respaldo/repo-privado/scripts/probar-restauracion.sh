@@ -47,8 +47,10 @@ tr '\0' '\n' < "$TRABAJO/muestra.z" | sed -E 's/^[0-9a-f]{64} [ *]\.\///' > "$TR
 sed -E -e 's/[][*?\\]/\\&/g' -e 's/\$/$$/g' -e "s#^#$base/buckets/#" "$TRABAJO/muestra.txt" > "$TRABAJO/incluir.txt"
 callado bajar-muestra restic restore "$ID" --target "$R" --include-file "$TRABAJO/incluir.txt" \
   || falla "no se pudo bajar la muestra de archivos"
-(cd "$R$base/buckets" && sha256sum -z -c --quiet "$TRABAJO/muestra.z") >"$REGISTRO/muestra.txt" 2>&1 \
-  || falla "hay archivos de la muestra que no son iguales a los que se guardaron"
+while IFS= read -r -d '' linea; do    # linea = huella, espacio, asterisco, ./nombre
+  [ "$(cd "$R$base/buckets" && sha256sum -z -b -- "${linea:66}" 2>>"$REGISTRO/muestra.txt" | tr -d '\0')" = "$linea" ] \
+    || falla "hay archivos de la muestra que no son iguales a los que se guardaron"
+done < "$TRABAJO/muestra.z"
 
 remoto ORIGEN S3
 callado bajar-vivos rclone copy ORIGEN: "$TRABAJO/vivos" --files-from-raw "$TRABAJO/muestra.txt" --log-level ERROR \

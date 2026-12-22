@@ -13,7 +13,9 @@ B2_REGION="${B2_REGION:-$(sed -E 's#^(https?://)?s3\.([^.]+)\..*#\2#' <<<"$B2_PU
 [[ "$B2_PUNTO" == http* ]] || B2_PUNTO="https://$B2_PUNTO"
 remoto B2 B2
 export RCLONE_CONFIG_B2_VERSION_AT="$1"
-callado bajar rclone copy "B2:$B2_BUCKET" "$2" --transfers 16 --log-level ERROR || falla "no se pudo bajar"
+# "locks" son los candados de trabajos de entonces: con ellos restic se quedaría esperando.
+callado bajar rclone copy "B2:$B2_BUCKET" "$2" --exclude 'locks/**' --transfers 16 --log-level ERROR || falla "no se pudo bajar"
+mkdir -p "$2/locks"
 callado abrir env RESTIC_PASSWORD="$RESTIC_CLAVE" RESTIC_CACHE_DIR="$TRABAJO/cache" restic -r "$2" check --no-lock \
   || falla "lo rescatado no esta entero en esa fecha; prueba con una fecha algo anterior"
 paso "almacen rescatado y entero en $2"
