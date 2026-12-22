@@ -3826,12 +3826,14 @@
              vieja: !t.trim() ? false : (!aviso_aparte || !firma_sin_licencia) };
   }
   const AVISO_PLANTILLA_VIEJA = "Ojo: este contrato salió con la plantilla vieja";
-  function avisoPlantillaVieja(plantilla) {
+  // opc.hoja_ley === false: este papel no lleva la hoja del 713.015 (con contratista, comercial o formato ligero), y esa razón no va
+  function avisoPlantillaVieja(plantilla, opc) {
     const I = plantillaInfo(plantilla);
     if (!I.vieja) return "";
     const que = [];
-    if (!I.aviso_aparte) que.push("el aviso de la ley 713.015 comparte hoja con la aceptación (la ley lo pide en su propia página)");
+    if (!I.aviso_aparte && !(opc && opc.hoja_ley === false)) que.push("el aviso de la ley 713.015 comparte hoja con la aceptación (la ley lo pide en su propia página)");
     if (!I.firma_sin_licencia) que.push("la firma de Max Power repite el número de licencia");
+    if (!que.length) return "";
     return `${AVISO_PLANTILLA_VIEJA}${I.version ? " (dice v" + I.version + ")" : ""}: ${que.join(" y ")}. No lo mandes a un cliente así: avísale a Claude para que suba la plantilla nueva (v3.19) y vuelve a armar.`;
   }
 
@@ -4212,8 +4214,9 @@
     // un número entero es un artículo (Article 210); con punto es una sección (Section 680.22)
     const articulosNEC = (admin.nec || L.codigo || []).map(a => (/\./.test(a) ? "Section " : "Article ") + a);
     // 9-dic (O-F7): si el papel se arma con una plantilla vieja (la app no encontró la v3.19 en el almacén, o la receta recibió otra),
-    // se dice lo primero y se queda a la vista con el contrato
-    { const avP = admin.plantilla ? avisoPlantillaVieja(admin.plantilla) : ""; if (avP) avisosArmado.push(avP); }
+    // se dice lo primero y se queda a la vista con el contrato. 22-dic (O-F30): se escribe más abajo, en este mismo sitio de la lista,
+    // cuando ya se sabe si este papel lleva la hoja de la ley
+    const posAvisoPlantilla = avisosArmado.length;
     if (!articulosNEC.length) avisosArmado.push("La hoja no trae artículos del código: en la sección 4 va una frase general. Si quieres artículos concretos, ponlos en «Código:» de la hoja.");
     if (!((S.proyecto_en && S.proyecto_en.en) || d.proyecto)) avisosArmado.push("La hoja no dice «Proyecto:»: usé el nombre de la obra en la app" + (admin.nombre ? ` («${admin.nombre}»)` : "") + ".");
     const cta = cuentas(L);
@@ -4221,6 +4224,10 @@
     // papel que todavía cobre el recargo de la tarjeta. Apagado, la cuenta no cambia (ni una clave de más).
     if (admin.tarjeta_en_precio) cta.tarjeta_en_precio = true;
     const dec = decidirInterruptores(L, cta, admin);
+    if (admin.plantilla) {
+      const avP = avisoPlantillaVieja(admin.plantilla, { hoja_ley: !!(dec.bloques.VARIANTE_B && dec.bloques.CONSUMIDOR) });
+      if (avP) avisosArmado.splice(posAvisoPlantilla, 0, avP);
+    }
     const hoy = admin.fecha || new Date();
     const dosDig = n => String(n).padStart(2, "0");
     const fechaLarga = f => f.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
@@ -4491,7 +4498,7 @@
       items.push({
         N_ITEM: items.length + 1,
         TITULO: `Optional Add-On ${a.letra} \u2014 ${(o.titulo && o.titulo.en) || a.titulo}`,
-        DESCRIPCION: desc + ` Not included in the lump sum; priced separately in Section 5 and performed only if the Owner authorizes Option ${a.letra}.`
+        DESCRIPCION: desc + ` Not included in the lump sum; priced separately in Section 5 and performed only if the ${dec.esGC ? "Client" : "Owner"} authorizes Option ${a.letra}.`
       });
     });
     const no_incluye = (S.no_incluye || []).map(x => ({

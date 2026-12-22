@@ -3336,6 +3336,131 @@
         }]
       );
     }
+
+    // ── 324 · O-F22: los avisos del inicio (solo los ve el dueño): la factura desde los 7 días y la obra en marcha sin contrato
+    // (frases enteras, así que van delante: que ninguna regla general de antes las coja primero)
+    REGLAS.unshift(
+      [/^(\d+) facturas? sin pagar$/, s => { const n = parseInt(s, 10); return n + (n === 1 ? " unpaid invoice" : " unpaid invoices"); }],
+      [/^(.+) está en obra sin monto de contrato — ponle el precio para que el margen sea de verdad$/, "$1 is under way without a contract amount — add the price so the margin is real"],
+      // O-F38 y O-F15 (B): lo de los change orders, debajo de la barra del presupuesto de material
+      [/^(\S+) son de change orders y no cuentan contra este presupuesto$/, "$1 is from change orders and doesn't count against this budget"],
+      // O-F15 (A): el change order que todavía no tiene papel, en el formulario de horas y en el lápiz del dueño (ahí con ✓ si es el puesto)
+      [/^(✓ )?CO #(\d+) — sin papel subido aún$/, s => s.replace("sin papel subido aún", "no document uploaded yet")]
+    );
+
+    // ── 324 · O-F20: la visita de antes, debajo de la tarjeta «Ahora» del equipo («Después: …» ya tenía su inglés)
+    REGLAS.push([/^Antes: (.+)$/, "Earlier: $1"]);
+
+    // ── 324 · O-F24: el 2.99 % de la tarjeta que el precio ya lleva (los hitos, la pregunta de Facturar y las facturas; solo el dueño)
+    Object.assign(D, {
+      "El precio ya lleva el 2.99 % de tarjeta: no le sumes el recargo en la factura.":
+        "The price already includes the 2.99% card fee: don't add the surcharge to the invoice.",
+      "Vale solo para:": "Applies only to:",
+      "Revisa esa factura.": "Check that invoice."
+    });
+    REGLAS.push(
+      [/^La factura #(.+) lleva el 2\.99 % de tarjeta sumado encima de un precio que ya lo llevaba \((\$[\d,.]+) de más\)\.$/,
+        "Invoice #$1 has the 2.99% card fee added on top of a price that already included it ($2 too much)."]
+    );
+
+    // ── 324 · O-D1 (el aviso del tope del mes de la IA, en «Escribir el alcance»; solo lo ve el dueño)
+    Object.assign(D, {
+      "La IA llegó al tope de este mes": "The AI reached this month's limit",
+      "Qué puedes hacer ahora:": "What you can do now:",
+      "El contrato sale igual: lo que falta es la segunda revisión.": "The contract still goes out: the only thing missing is the second review.",
+      "Léelo tú antes de mandarlo.": "Read it yourself before you send it.",
+      "Toca «Revisar con IA antes de enviar»: si la IA no puede, aquí mismo te sale «Seguir sin la IA».":
+        "Tap “Review with AI before sending”: if the AI can't, “Continue without the AI” shows up right here.",
+      "Para seguir con la IA este mes, pídele a Claude que suba el tope.": "To keep using the AI this month, ask Claude to raise the limit.",
+      "El día 1 del mes que viene empieza de cero.": "It starts over from zero on the 1st of next month.",
+      "La IA llegó al tope de este mes y no te contestó: mira arriba qué puedes hacer.":
+        "The AI reached this month's limit and didn't answer you: see above what you can do.",
+      // la pregunta de «Seguir sin la IA» (estaba solo en español y ahora su botón sale arriba)
+      "¿Lo mandas sin esa revisión? Quedará apuntado en la propuesta.": "Send it without that review? It will be noted on the proposal."
+    });
+    REGLAS.push(
+      [/^La IA no pudo revisar este contrato \((.+)\)\.$/, s => {
+        const x = s.match(/^La IA no pudo revisar este contrato \((.+)\)\.$/);
+        return `The AI couldn't review this contract (${traducirTexto(x[1]) || x[1]}).`;
+      }],
+      [/^Llevas (\$[\d,.]+) de (\$[\d,.]+): quedan \$0\.00\.$/, "You've used $1 of $2: $$0.00 left."],
+      [/^Ojo: a la IA le quedan (\$[\d,.]+) de (\$[\d,.]+) este mes\.$/, "Heads up: the AI has $1 of $2 left this month."]
+    );
+    // ── 324 · O-F30 (el aviso de la plantilla vieja del contrato: el cartel y la línea que se queda escrita)
+    {
+      Object.assign(D, {
+        "Ojo: uso la plantilla vieja del contrato (la nueva no está subida). No lo mandes a un cliente sin avisar a Claude.":
+          "Heads up: I'm using the old contract template (the new one isn't uploaded). Don't send it to a client without telling Claude."
+      });
+      const LEY = "el aviso de la ley 713.015 comparte hoja con la aceptación (la ley lo pide en su propia página)";
+      const FIRMA = "la firma de Max Power repite el número de licencia";
+      const EN = { [LEY]: "the 713.015 lien law notice shares a page with the acceptance (the law requires it on its own page)",
+                   [FIRMA]: "Max Power's signature repeats the license number" };
+      EN[LEY + " y " + FIRMA] = EN[LEY] + " and " + EN[FIRMA];
+      const RX = /^Ojo: este contrato salió con la plantilla vieja(?: \(dice v([\d.]+)\))?: (.+)\. No lo mandes a un cliente así: avísale a Claude para que suba la plantilla nueva \(v([\d.]+)\) y vuelve a armar\.$/;
+      REGLAS.push([RX, s => {
+        const x = s.match(RX);
+        return EN[x[2]] ? `Heads up: this contract came out with the old template${x[1] ? ` (it says v${x[1]})` : ""}: ${EN[x[2]]}. Don't send it to a client like this: tell Claude to upload the new template (v${x[3]}) and build it again.` : null;
+      }]);
+    }
+
+    // ── 324 · O-F15 C: el botón «Mandarle el aviso de firma» (solo lo ve el dueño), su pregunta y por qué no salió
+    Object.assign(D, {
+      "Mandarle el aviso de firma": "Send them the signature notice",
+      "Un correo con el enlace a su portal (te pregunto antes)": "An email with the link to their portal (I'll ask you first)",
+      "¿Mando el aviso de que hay un papel por firmar?": "Send the notice that there's a document to sign?",
+      "Va en inglés, con el enlace a su portal.": "It goes in English, with the link to their portal.",
+      "Va en inglés, con el enlace a su portal y las opciones con sus precios.": "It goes in English, with the link to their portal and the options with their prices.",
+      "Edgar recibe una copia.": "Edgar gets a copy.",
+      "Mandar el aviso": "Send the notice", "No, todavía no": "No, not yet",
+      "En las últimas 12 horas ya salió un aviso igual de esta obra. ¿Mando otro?": "The same notice for this job already went out in the last 12 hours. Send another one?",
+      "Mandar otro": "Send another", "No, con ese basta": "No, that one is enough",
+      "Mandando el aviso…": "Sending the notice…",
+      "Espera: ya estoy con un aviso de firma.": "Wait: I'm already working on a signature notice.",
+      "No sé si el aviso salió. Antes de mandarlo otra vez, mira si a Edgar le llegó la copia.":
+        "I don't know if the notice went out. Before sending it again, check whether Edgar got the copy.",
+      "No pude leer a quién va. Vuelve a intentarlo": "I couldn't read who it goes to. Try again",
+      "No encuentro esa obra en la base": "I can't find that job in the database",
+      "El contrato de esta obra ya es con el contratista y firma él en su portal. Recarga la app y usa «Avisar al contratista»":
+        "This job's contract is now with the contractor, who signs in their own portal. Reload the app and use “Notify the contractor”",
+      "Falta decir qué papel es": "It doesn't say which document it is",
+      "Ese papel ya no está en esta obra. Recarga la app": "That document is no longer on this job. Reload the app",
+      "Ese papel no está en el portal del cliente. Enséñaselo primero": "That document isn't in the client portal. Show it to them first",
+      "A ese papel no se le está pidiendo la firma. Pídesela primero": "That document isn't asking for a signature. Request it first",
+      "El cliente ya firmó ese papel. Recarga la app para verlo": "The client already signed that document. Reload the app to see it",
+      "Ese papel ya venció y el cliente no lo puede firmar. Renuévale antes la fecha de validez":
+        "That document expired and the client can't sign it. Renew its valid-until date first",
+      "No pude leer la propuesta de ese papel. Vuelve a intentarlo": "I couldn't read that document's proposal. Try again",
+      "La orden de cambio de ese papel está puesta en otra obra. Hay que arreglarlo antes de avisar":
+        "That document's change order is set on another job. That has to be fixed before sending a notice",
+      "La propuesta de ese papel está puesta en otra obra. Hay que arreglarlo antes de avisar":
+        "That document's proposal is set on another job. That has to be fixed before sending a notice",
+      "Esa orden de cambio no está esperando firma: sigue en borrador, ya se firmó o está archivada":
+        "That change order isn't waiting for a signature: it's still a draft, already signed or archived",
+      "Esa orden de cambio ya venció. Renuévale antes la fecha de validez": "That change order expired. Renew its valid-until date first",
+      "Esa orden de cambio no tiene opciones para elegir": "That change order has no options to choose from",
+      "A una de las opciones de esa orden de cambio le falta el precio": "One of that change order's options has no price",
+      "El cliente no ve esa propuesta en su portal: está archivada o ya firmó otra de esta obra":
+        "The client doesn't see that proposal in their portal: it's archived or they already signed another one for this job",
+      "Esa propuesta ya venció. Renuévale antes la fecha de validez": "That proposal expired. Renew its valid-until date first",
+      "Esa propuesta no tiene precio guardado": "That proposal has no saved price",
+      "En las últimas 12 horas ya salió un aviso igual de esta obra": "The same notice for this job already went out in the last 12 hours",
+      "La base no contestó bien. Vuelve a intentarlo": "The database didn't answer properly. Try again",
+      "El correo quedó mal armado. Hay que revisar el cartero": "The email came out wrong. The email sender needs to be checked",
+      "El cartero no está disponible ahora mismo. Prueba en un rato": "The email sender isn't available right now. Try again in a while",
+      "El servicio de correo no lo aceptó. Mira que el email del cliente esté bien escrito":
+        "The email service didn't accept it. Check that the client's email is spelled right",
+      "El cartero de la nube todavía no sabe mandar este aviso": "The email sender in the cloud doesn't know how to send this notice yet"
+    });
+    REGLAS.push(
+      [/^Papel: (.+)$/, "Document: $1"],
+      [/^Va a: (\S+) \(el email del cliente en esta obra\)$/, "Goes to: $1 (the client's email on this job)"],
+      [/^Asunto: (.+)$/, "Subject: $1"],
+      [/^Ese email es el de (.+): el correo le pide que se lo pase a quien firma por el cliente\.$/,
+        "That email is $1's: the message asks them to forward it to whoever signs for the client."],
+      [/^Ojo: ese email es el de (.+), y el correo no le pide que se lo pase al cliente\.$/,
+        "Heads up: that email is $1's, and the message doesn't ask them to forward it to the client."]
+    );
   // · parte-G
   // ---------- Parte G: app.js 13261–15482 · calendario (formulario del día), armar propuesta,
   // preparar cierre (plantilla SOW) y «Escribir el alcance» (la hoja · la revisión · el contrato) ----------

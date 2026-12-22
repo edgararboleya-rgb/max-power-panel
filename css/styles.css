@@ -2755,6 +2755,9 @@ video.foto-mini { background: var(--mp-black); }
 .alc-preguntas{background:var(--mp-sky-2);border-left:3px solid var(--mp-blue);color:var(--mp-ink)}
 .alc-rojo ul,.alc-ambar ul{margin:.35rem 0 0;padding-left:1.1rem}
 .alc-rojo li,.alc-ambar li{margin:.2rem 0}
+/* 22-dic (O-D1): el aviso del tope del mes de la IA, arriba de los tres pasos */
+#alc-tope b{display:block;font-size: var(--fs-7);line-height:1.25}
+#alc-tope .alc-rojo p{margin:.4rem 0 0}
 .alc-linea{display:inline-block;font-size: var(--fs-3);font-weight:650;background:var(--tinta-07);
   border-radius:5px;padding:.05rem .35rem;margin-right:.3rem}
 button.alc-linea{border:1px solid var(--tinta-18);color:var(--mp-navy);cursor:pointer;font-family:inherit;line-height:1.5}
@@ -3881,6 +3884,8 @@ body.rol-campo[data-vista="home"] .toolbar { display: none; }
 .hoy-pulso { min-height: var(--btn-h); }
 .hoy-despues { margin: -4px 4px 16px; }
 .hoy-despues p { margin: 0 0 4px; font-size: var(--fs-4); font-weight: 600; color: var(--mp-ink-2); }
+/* La visita con obra se toca y pasa a la tarjeta (O-F20): la misma letra, y 44 px para el dedo */
+.hoy-despues .hoy-otra { min-height: var(--tap); font-size: var(--fs-4); color: var(--mp-ink-2); }
 
 /* 4. Acceso al panel: una tarjeta que es una sola fila */
 .hoy-panel { padding-top: 0; padding-bottom: 0; }

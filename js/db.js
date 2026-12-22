@@ -464,11 +464,39 @@
     // 28-nov (O-F11): la copia limpia de las citas para el equipo (vista de etapa6/DINERO-EQUIPO.sql parte A2: solo las generales
     // y las suyas, sin las frases de dinero). Mientras la vista no exista da error y queda vacía: el equipo sigue con la tabla.
     // Se lee por el nombre (crudo.eventos_equipo), NO por la lista de variables de abajo (esa acaba en propuestas_vigencia).
-    ["eventos_equipo", "eventos_equipo?select=*&order=fecha", true]
+    ["eventos_equipo", "eventos_equipo?select=*&order=fecha", true],
+    // 324 (O-F22): las alertas que el dueño calló (clave y hasta qué día), para que el inicio las respete como el resumen de la
+    // mañana. Solo se LEE, y solo un dueño recibe filas. Va al final y se lee por el nombre (crudo.alertas_silencio).
+    ["alertas_silencio", "alertas_silencio?select=clave,hasta&order=clave", true],
+    // 22-dic (O-F24): qué contestó cada propuesta mandada o firmada a «¿El precio ya lleva el 2.99 % de tarjeta?», y si es una
+    // orden de cambio. Va APARTE de propuestas_vigencia a propósito: si esta consulta falla se queda vacía ella sola y los avisos
+    // de vencimiento siguen saliendo. Solo el dueño recibe filas. Se lee por el nombre (crudo.propuestas_tarjeta), como la de arriba.
+    ["propuestas_tarjeta", "propuestas?select=id,proyecto_id,estado,tarjeta:alcance_decisiones->tarjeta_en_precio,co:alcance_decisiones->co&estado=in.(firmada,enviada)", true]
   ];
-  // Las fuentes «suaves» que fallaron en la última vez que se bajaron (la pestaña Costos dice «No pude leer el libro
-  // contable» en vez de enseñar una lista vacía como si no hubiera nada)
-  const fuentesFallidas = {};
+  // ── O-F24 [puro]
+  // ¿El precio ya lleva el 2.99 % de tarjeta? Por obra: { base, co: { 1: …, 3: … } } = lo que dicen las propuestas del contrato y, por su
+  // número, las de cada orden de cambio (alcance_decisiones.co = un objeto, la misma regla que alcEsCO de app.js y que el portal). Cada
+  // una por su lado: un CO recién mandado no contesta por el contrato ya firmado ni por un CO viejo de papel suelto, que no sale aquí.
+  // En cada grupo mandan las firmadas; si no hay ninguna, las enviadas. Un CO sin número no contesta por nadie.
+  // true = todas dicen Sí · false = todas dicen No · null = falta alguna respuesta o no están de acuerdo (y entonces no se dice nada).
+  function tarjetaEnPrecioPorObra(props) {
+    const obras = {};
+    for (const x of props || []) {
+      if (!x || !x.proyecto_id || (x.estado !== "firmada" && x.estado !== "enviada")) continue;
+      const o = obras[x.proyecto_id] = obras[x.proyecto_id] || { base: [], co: {} };
+      if (!x.co || typeof x.co !== "object" || Array.isArray(x.co)) { o.base.push(x); continue; }
+      const n = /^\s*#?\s*0*([1-9]\d*)\s*$/.exec(String(x.co.numero ?? ""));
+      if (n) (o.co[n[1]] = o.co[n[1]] || []).push(x);
+    }
+    const respuesta = lista => {
+      const firmadas = lista.filter(x => x.estado === "firmada"), mandan = firmadas.length ? firmadas : lista;
+      if (!mandan.length) return null;
+      return mandan.every(x => x.tarjeta === true) ? true : mandan.every(x => x.tarjeta === false) ? false : null;
+    };
+    return Object.fromEntries(Object.entries(obras).map(([id, o]) => [id, { base: respuesta(o.base),
+      co: Object.fromEntries(Object.entries(o.co).map(([n, lista]) => [n, respuesta(lista)])) }]));
+  }
+  // ── /O-F24 [puro]
   // v280 (pliego §13 E4): las 10 fases del reporte de horas (index.html, #form-horas) y las 20 partidas
   // (codigos_partida): las mismas listas que el cerebro (FASES y CODIGOS_PARTIDA)
   const FASES_REPORTE = ["Movilización", "Demolición", "Rough-in", "Underground", "Panel / Servicio",
@@ -542,10 +570,15 @@
   async function cargarTodo(soloEstas) {
     const parcial = Array.isArray(soloEstas) && soloEstas.length > 0 && crudo !== null;
     const pedir = parcial ? FUENTES.filter(f => soloEstas.includes(f[0])) : FUENTES;
+    // Las fuentes «suaves» que fallaron en la última vez que se bajaron (la pestaña Costos dice «No pude leer el libro
+    // contable» en vez de enseñar una lista vacía como si no hubiera nada). 324: van guardadas CON lo bajado: si una carga
+    // entera se cae, siguen los datos de antes con SUS marcas, no con las de la que no llegó.
+    const fuentesFallidas = parcial ? { ...(crudo.__fallidas || {}) } : {};
     const bajado = await Promise.all(pedir.map(([nombre, consulta, suave]) => suave
       ? leer(consulta).then(x => { delete fuentesFallidas[nombre]; return x; }).catch(() => { fuentesFallidas[nombre] = true; return []; })
       : leer(consulta)));
     const nuevo = parcial ? { ...crudo } : {};
+    nuevo.__fallidas = fuentesFallidas;
     pedir.forEach(([nombre], k) => { nuevo[nombre] = bajado[k]; });
     // v281 (pliego §13 E5): la bandeja «La IA pregunta». Solo el dueño la baja (al equipo ni se le pide): las dudas que la
     // revisión diaria del cerebro dejó pendientes. Se piden AL CEREBRO (?accion=dudas, con el token), no a la tabla: ia_propuestas
@@ -593,6 +626,8 @@
       const y = propPorProyecto[x.proyecto_id];
       if (!y || (x.estado === "enviada" && y.estado !== "enviada")) propPorProyecto[x.proyecto_id] = x;
     }
+    // O-F24: lo que dice cada obra del 2.99 % de la tarjeta (al equipo no le llega nada: ni filas)
+    const tarjetaPorObra = tarjetaEnPrecioPorObra(Array.isArray(crudo.propuestas_tarjeta) ? crudo.propuestas_tarjeta : []);
     // Visitas por documento: cuántas y la última (vienen de la más nueva a la más vieja)
     const visitasPorDoc = {};
     (visitasDocs || []).forEach(v => {
@@ -689,6 +724,8 @@
         // P09: hasta cuándo vale la propuesta viva y cuándo se armó
         propuestaValidaHasta: propPorProyecto[p.id] ? (propPorProyecto[p.id].valida_hasta || "") : "",
         propuestaArmadaEl: propPorProyecto[p.id] && propPorProyecto[p.id].armado_el ? String(propPorProyecto[p.id].armado_el).slice(0, 10) : "",
+        // O-F24: ¿el precio ya lleva el 2.99 % de tarjeta? { base, co } o null (sin propuesta, o no es el dueño)
+        tarjetaEnPrecio: (esDueno && tarjetaPorObra[p.id]) || null,
         contrato: fin.contrato !== undefined && fin.contrato !== null ? Number(fin.contrato) : null,
         cobrado: fin.cobrado !== undefined && fin.cobrado !== null ? Number(fin.cobrado) : null,
         presupuestoMateriales: fin.presupuesto_materiales !== undefined && fin.presupuesto_materiales !== null
@@ -711,6 +748,7 @@
           // Lo ya abonado de esta factura (P07): una factura puede estar pagada a medias
           cobrado: f.cobrado === null || f.cobrado === undefined ? 0 : Number(f.cobrado),
           estado: f.estado || "emitida", enLibro: !!f.contabilizado_en,
+          hitoId: f.hito_id ?? null,   // O-F24: de qué hito es (las hechas a mano no lo traen)
           retencion: f.retencion === null || f.retencion === undefined ? null : Number(f.retencion)
         })),
         facturasAnuladas: (facPor[p.id] || []).filter(f => f.estado === "anulada").map(f => ({
@@ -883,6 +921,8 @@
         }) : [],
       // ¿Se pudo leer cada cosa? (false = la base no contestó: la pestaña lo dice en una línea)
       costosLeido: { revision: !fuentesFallidas.v_costos_revision, libro: !fuentesFallidas.costos_libro },
+      // 324 (O-F22): solo si la tabla de los contratos no contestó; el inicio no dice entonces que a las obras les falta el monto
+      ...(esDueno && fuentesFallidas.finanzas_proyecto ? { finanzasSinLeer: true } : {}),
       // v281 (pliego §13 E5): las dudas de la bandeja «La IA pregunta» (solo el dueño las recibe; al equipo, vacía)
       dudasIA: (esDueno && Array.isArray(crudo.ia_dudas) ? crudo.ia_dudas : [])
         .filter(x => x && TIPOS_DUDA.includes(x.tipo) && x.estado === "pendiente")
@@ -902,6 +942,9 @@
         .filter(x => x && QB_MOTIVOS.includes(x.motivo))
         .map(x => ({ id: x.id, proyecto: x.proyecto_id || null, motivo: String(x.motivo), detalle: String(x.detalle || ""),
           creado: String(x.creado || "").slice(0, 10) })),
+      // 324 (O-F22): { clave: último día callada (AAAA-MM-DD) }. Si no se pudo leer, vacía: los avisos salen todos.
+      silencios: esDueno ? Object.fromEntries((Array.isArray(crudo.alertas_silencio) ? crudo.alertas_silencio : [])
+        .filter(x => x && x.clave && x.hasta).map(x => [String(x.clave), String(x.hasta).slice(0, 10)])) : {},
       puntos: alcancePuntos.map(a => ({
         id: a.id, proyecto: a.proyecto_id, texto: a.texto,
         hecho: !!a.hecho, orden: a.orden || 0,
@@ -1413,6 +1456,17 @@
         };
       } catch { return null; }
     },
+    // O-F15 C (22-dic): lo que se le dice al dueño ANTES de mandar el aviso de firma, leído en el momento: la función «correo» manda
+    // al email que haya EN LA BASE, no al de esta pantalla, y no mira si el contrato pasó a ser con el contratista (eso lo frena la
+    // app). La propuesta, solo para saber si el papel es una orden de cambio.
+    async datosAvisoFirma(proyectoId, propuestaId) {
+      const [obras, propuestas] = await Promise.all([
+        leer(`proyectos?select=id,nombre,direccion,cliente_email,contratista_id,contratista_modo&id=eq.${encodeURIComponent(proyectoId)}`),
+        propuestaId ? leer(`propuestas?select=id,alcance_decisiones&id=eq.${Number(propuestaId)}`) : []
+      ]);
+      return { obra: (obras || []).find(x => x.id === proyectoId) || null,
+               propuesta: (propuestas || []).find(x => Number(x.id) === Number(propuestaId)) || null };
+    },
     // El cartero de email (función «correo»): solo el dueño
     async pedirCorreo(accion, cuerpo) {
       if (!sesion) throw new Error("Sin sesión");
@@ -1423,10 +1477,12 @@
       });
       let r = await tirar();
       if (r.status === 401) { await refrescar(); r = await tirar(); }
-      if (r.status === 404 || r.status === 405) throw new Error("El cartero de email todavía no está subido a la nube");
+      if (r.status === 404 || r.status === 405) throw Object.assign(new Error("El cartero de email todavía no está subido a la nube"), { codigo: "no_subido" });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.error) {
         const e = String(j.error || r.status);
+        // O-F15 C: del aviso de firma sale solo el código (el detalle puede traer jerga del servidor); el texto lo pone la app
+        if (accion === "avisar_firma") throw Object.assign(new Error("No se pudo mandar el aviso"), { codigo: e });
         if (e === "sin_llave") throw new Error("Al cartero le falta su llave (RESEND_API_KEY) en la nube");
         if (e === "sin_email") throw new Error("El proyecto no tiene email del cliente");
         if (e === "sin_portal") throw new Error("Este proyecto no tiene portal del cliente todavía");
