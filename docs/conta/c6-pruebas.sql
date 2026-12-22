@@ -333,6 +333,17 @@
 -- inventados («ZZ … PRUEBA»). Con el c6 de antes (2026121404) fallan las
 -- tres.
 --
+-- C-F43 (20-dic-2026; pide la marca 2026122001, con el c3 de la misma): de
+-- la 209 a la 215, y la 217. EL CARGO QUE CUADRA CON UN GASTO DE OPERACIONES
+-- SIN FOTO ENTRA CON ESE GASTO, ENLAZADO: la puerta (fn_banco_clasificar con
+-- {"recibo": N}), con qué se pagó, la ventana de la compra, lo ambiguo que
+-- nunca entra solo, clasificarlo a mano sin su gasto (frena sin motivo,
+-- también con la fila del puente atrasada), deshacerlo, y lo que la puerta
+-- no deja. La regla vive en c17 (fn_bandeja_sin_foto), no en c6: de la 209 a
+-- la 215 piden c17 pegada (sin ella, «omitida»); la 217 corre siempre y
+-- prueba que sin c17 la puerta se niega y lo demás sigue igual. Ver su
+-- bloque, abajo. Con el c6 de antes fallan las ocho.
+--
 -- C-F41 LOTE 3 (20-dic-2026, la lentitud; la marca del banco no cambia): la
 -- 216 (de la 209 a la 215 son de otro cambio del mismo día). EL CONTROL DEL
 -- BANCO BUSCA LO AJENO POR EL CAMINO CORTO (desde las SECURITY DEFINER
@@ -16396,10 +16407,22 @@ end $$;
 
 -- =====================================================================
 -- (20-dic-2026, C-F43) EL CARGO QUE ES UN GASTO DE OPERACIONES SIN FOTO: la
--- 209 a la 215. Piden el c3 y el c6 de ese día (marca 2026122001) y la
--- Bandeja nueva, c17, que es donde vive la regla (fn_bandeja_sin_foto: la
--- puerta de aquí, fn_banco_clasificar, la llama por su nombre). Sin c17
--- pegado salen «omitida»; con el c17 de antes, en rojo.
+-- 209 a la 215, y la 217 (la 216 es de otro cambio del mismo día). Piden el
+-- c3 y el c6 de ese día (marca 2026122001).
+-- DÓNDE VIVE LA REGLA: en la Bandeja nueva, c17 (fn_bandeja_sin_foto), y no
+-- en c6 como decía el diseño (fn_banco_sin_foto). La tiene que poder leer la
+-- Bandeja con la sesión del dueño, y el control del banco («protecciones del
+-- banco») pone en rojo toda fn_banco_* que la API pueda ejecutar y no esté
+-- en su lista fija; ponerla en c6 obligaba a tocar fn_banco_control, que
+-- este cambio no toca. La puerta de aquí (fn_banco_clasificar) la llama por
+-- su nombre, como al freno del prestamista (C-F28). Por eso:
+--   · de la 209 a la 215 piden c17 pegada: sin ella salen «omitida» (como
+--     al correr este archivo recién pegada c6, antes de c17); con la c17 de
+--     antes, en rojo;
+--   · la 217 corre SIEMPRE, con c17 o sin ella (si está, quita la regla
+--     dentro de la prueba, que se deshace): sin la Bandeja la puerta no
+--     acepta {"recibo": N} y lo dice, nada queda escrito, y clasificar a
+--     mano sigue como siempre. c6 no necesita c17 para nada más.
 -- =====================================================================
 -- Un gasto anotado en Operaciones SIN FOTO (id negativo): sin ruta, con su
 -- obra, su total, su fecha, su tarjeta (los 4 últimos de la de prueba, salvo
@@ -16515,6 +16538,22 @@ exception when others then
   return sqlstate;
 end $$;
 revoke execute on function pg_temp.c6_sf_puerta(uuid, jsonb, text) from public, anon, authenticated, service_role;
+
+-- La puerta, con su código Y DE QUÉ FRENO SE TRATA (MX008 los hay muchos):
+-- «ok», o «código:cuál».
+create or replace function pg_temp.c6_sf_puerta2(p_mov uuid, p_lineas jsonb, p_motivo text default null) returns text
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  perform fn_banco_clasificar(p_mov, p_lineas, p_motivo);
+  return 'ok';
+exception when others then
+  return sqlstate || ':' || case when sqlerrm like 'Su ticket ya está subido y espera en la bandeja de los puentes: el recibo %' then 'su_ticket'
+                                 when sqlerrm like '%pide el c3-puentes.sql y la Bandeja (c17-bandeja.sql)%' then 'falta_c3_o_c17'
+                                 else left(sqlerrm, 60) end;
+end $$;
+revoke execute on function pg_temp.c6_sf_puerta2(uuid, jsonb, text) from public, anon, authenticated, service_role;
 
 -- 209. (C-F43) EL CASO ÚNICO, ENTERO. Un gasto anotado en Operaciones sin
 --      foto (su obra, su CO, los 4 últimos de la tarjeta) y el cargo de esa
@@ -16720,10 +16759,14 @@ begin
 end $$;
 
 -- 213. (C-F43) CLASIFICADO A MANO, SIN SU GASTO. Sin {"recibo": N} la puerta
---      frena como siempre (su recibo espera: MX008 sin motivo); con su
---      motivo escrito entra SIN enlazar, el gasto sigue esperando
---      (pendiente/sin_foto) y vuelve a ser el candidato único de otro cargo
---      por su monto (antes, con los dos cargos pendientes, cuadraba con dos).
+--      frena como siempre (su recibo espera: MX008 sin motivo). TAMBIÉN CON
+--      LA FILA DEL PUENTE ATRASADA: con otra cosa escrita en la lista de c3
+--      (o sin fila) la regla ya no lo da por candidato, y aun así la puerta
+--      lo frena, porque le pregunta a c3 en el momento (con el c6 de antes
+--      entraba sin enlazar: «ok»). Con su motivo escrito entra SIN enlazar,
+--      el gasto sigue esperando (pendiente/sin_foto) y vuelve a ser el
+--      candidato único de otro cargo por su monto (antes, con los dos cargos
+--      pendientes, cuadraba con dos).
 do $$
 declare
   v_obt text;
@@ -16732,9 +16775,10 @@ declare
   v_m2  uuid;
   v_x   text;
   d     date := nullif(current_setting('mx6.desde', true), '')::date;
-  v_nom text := '(C-F43) clasificado a mano sin su gasto de Operaciones: frena sin motivo; con motivo entra sin enlazar y el gasto sigue libre';
+  v_nom text := '(C-F43) clasificado a mano sin su gasto de Operaciones: frena sin motivo, también con la fila del puente atrasada o sin fila; con motivo entra sin enlazar y el gasto sigue libre';
 begin
-  v_esp := 'antes=1:dos_cargos sin_motivo=MX008 con_motivo=ok casado:clasificado enlace=- c3=pendiente/sin_foto el_otro_cargo=1:unico';
+  v_esp := 'antes=1:dos_cargos sin_motivo=MX008:su_ticket fila_vieja=0:no,MX008:su_ticket sin_fila=0:no,MX008:su_ticket '
+           'con_motivo=ok casado:clasificado enlace=- c3=pendiente/sin_foto el_otro_cargo=1:unico';
   if pg_temp.c6_sf_omitir() is not null then
     insert into _pruebas values (213, v_nom, v_esp, pg_temp.c6_sf_omitir(), null);
     return;
@@ -16747,8 +16791,22 @@ begin
     v_m := pg_temp.c6_mov('2100-9996', 'C6SF131A');
     v_m2 := pg_temp.c6_mov('2100-9996', 'C6SF131B');
     v_obt := 'antes=' || pg_temp.c6_sf_regla(v_m);
-    v_x := pg_temp.c6_sf_puerta(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))));
+    v_x := pg_temp.c6_sf_puerta2(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))));
     v_obt := v_obt || ' sin_motivo=' || v_x;
+    -- la fila del puente, atrasada: con otra cosa escrita, y sin fila (cada una se deshace aquí mismo)
+    begin
+      update puente_documentos set estado = 'no_aplica', codigo = 'anulado', motivo = 'c6-pruebas: una fila atrasada'
+       where tabla = 'recibos' and documento_id = '-662131';
+      raise exception using errcode = 'MXT01', message = pg_temp.c6_sf_regla(v_m) || ','
+        || pg_temp.c6_sf_puerta2(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))));
+    exception when sqlstate 'MXT01' then v_obt := v_obt || ' fila_vieja=' || sqlerrm;
+    end;
+    begin
+      delete from puente_documentos where tabla = 'recibos' and documento_id = '-662131';
+      raise exception using errcode = 'MXT01', message = pg_temp.c6_sf_regla(v_m) || ','
+        || pg_temp.c6_sf_puerta2(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))));
+    exception when sqlstate 'MXT01' then v_obt := v_obt || ' sin_fila=' || sqlerrm;
+    end;
     v_x := pg_temp.c6_sf_puerta(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
                                 'c6-pruebas: otra compra del mismo monto, no la anotada');
     v_obt := v_obt || ' con_motivo=' || v_x;
@@ -16945,6 +17003,51 @@ begin
   end;
   insert into _pruebas values (216, '(C-F41 lote 3) lo ajeno por el camino corto: la DEFINER que lee el banco por una cadena de ayudas, en mayúsculas o por dependencia sale en rojo con su nombre; la que no, no', v_esp,
                                coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 217. (C-F43) SIN LA BANDEJA (c17), LA PUERTA NO ACEPTA {"recibo": N} Y TODO
+--      LO DEMÁS SIGUE IGUAL. La regla del gasto sin foto es de c17, que se
+--      pega después de esta capa. Corre siempre: si c17 está, quita la regla
+--      (fn_bandeja_sin_foto) dentro de la prueba, que se deshace. Sin ella,
+--      la línea con recibo se niega con su aviso (MX008: pide la Bandeja de
+--      hoy) y el cargo sigue pendiente; clasificado a mano, sin motivo frena
+--      por su recibo que espera y con su motivo entra, sin enlazar, y el
+--      gasto sigue esperando su foto. (Con el c6 de antes la línea con
+--      recibo no existía: 22023.)
+do $$
+declare
+  v_obt text;
+  v_esp text := 'con_recibo=MX008:falta_c3_o_c17 nada=pendiente a_mano=MX008:su_ticket con_motivo=ok casado:clasificado enlace=- c3=pendiente/sin_foto';
+  v_m   uuid;
+  d     date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_nom text := '(C-F43) sin la Bandeja (c17) la puerta no registra un cargo con su gasto sin foto y lo dice; a mano frena sin motivo y con su motivo entra, como siempre';
+begin
+  if d is null then
+    insert into _pruebas values (217, v_nom, v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662171, 'total', 171.71));
+    perform pg_temp.c6_sf_cargos('tarjeta', jsonb_build_array(pg_temp.c6_sf_c('C6SF171', 171.71, d + 5, d + 4)));
+    v_m := pg_temp.c6_mov('2100-9996', 'C6SF171');
+    if to_regprocedure('public.fn_bandeja_sin_foto(uuid)') is not null then
+      drop function public.fn_bandeja_sin_foto(uuid);
+    end if;
+    v_obt := 'con_recibo=' || pg_temp.c6_sf_puerta2(v_m, '[{"recibo": -662171, "exacto": true}]'::jsonb)
+             || ' nada=' || (select m.estado from movimientos_banco m where m.id = v_m);
+    v_obt := v_obt || ' a_mano='
+             || pg_temp.c6_sf_puerta2(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))));
+    v_obt := v_obt || ' con_motivo='
+             || pg_temp.c6_sf_puerta2(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))),
+                                      'c6-pruebas: otra compra del mismo monto, no la anotada');
+    v_obt := v_obt || ' ' || regexp_replace(pg_temp.c6_sf_como(v_m, -662171), ' lineas=.* enlace=', ' enlace=');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (217, v_nom, v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 
 -- 61. NO DEJA RASTRO: todo lo de arriba se deshizo. El libro, los papeles,

@@ -31,6 +31,24 @@
 #   6. VOLVER A PEGAR c6 CON LA BANDEJA LEYENDO: el pegado se rinde pronto
 #      (55P03, su lock_timeout de medio segundo) en vez de hacer esperar a
 #      la app; nadie muere por 40P01; sin nadie leyendo, entra.
+#   7. (20-dic-2026, C-F43) EL CARGO CON SU GASTO DE OPERACIONES SIN FOTO,
+#      Y LA FOTO DE ESE GASTO, A LA VEZ. La regla de ese gasto es de la
+#      Bandeja nueva: para esta escena se pegan encima Vault (el simulacro),
+#      c7, s1, p1, c8 y c17. Cuatro gastos anotados sin foto y sus cuatro
+#      cargos de la tarjeta, y en dos sesiones de verdad:
+#      a) la puerta registra el cargo con su gasto ({"recibo": N}) y, con
+#         esa transacción abierta, el teléfono le pone la foto (📷): la foto
+#         espera, entra, y el gasto queda UNA vez (el asiento del banco);
+#      b) al revés: la foto primero, y la puerta con esa transacción
+#         abierta: la puerta espera, ve que el recibo ya entró por su puente
+#         y se niega (MX008); el gasto, UNA vez (el del recibo);
+#      c) se deshace el registro y, a la vez, llega la foto: la foto espera
+#         y el recibo entra por su puente; UNA vez;
+#      d) la foto primero y deshacer con esa transacción abierta: deshacer
+#         espera, reversa y el recibo entra por su puente; UNA vez.
+#      En las cuatro: nadie muere por un bloqueo mortal (40P01), y los
+#      cuadres de la Bandeja «nada entró solo fuera de lo permitido» y
+#      «ningún gasto de Operaciones está dos veces en el libro», en verde.
 # Y comprueba: fn_banco_verificar y fn_verificar_cadena en verde.
 #
 # Salida: 0 todo bien · 1 algo falla · 2 no se pudo cargar. Borra su base
@@ -50,6 +68,11 @@ else
 fi
 
 ed() { PGPASSWORD=editor_sql psql -X -q -At -v VERBOSITY=verbose -h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5432}" -U editor_sql -d "$BD" "$@"; }
+# (escena 7) el superusuario del banco, como en correr.sh: solo para el simulacro de Vault que pide c7
+if [ -n "${BANCO_SU:-}" ]; then read -r -a PSQL_SU <<< "$BANCO_SU"
+elif [ "$(id -u)" = "0" ]; then PSQL_SU=(runuser -u postgres -- psql)
+else PSQL_SU=(psql -U postgres); fi
+su_psql() { env -u PGHOST "${PSQL_SU[@]}" -X -q -v ON_ERROR_STOP=1 -p "${PGPORT:-5432}" "$@"; }
 
 malos=0
 revisa() {  # revisa <descripción> <esperado> <obtenido>
@@ -205,6 +228,90 @@ revisa "las dos lecturas terminaron bien" "t:t" \
   "$(grep -q '^bandeja=' "$TMP/6a.out" && echo t || echo f):$(grep -q '^movimientos=' "$TMP/6c.out" && echo t || echo f)"
 ed -1 -v ON_ERROR_STOP=1 -f "$DOCS/c6-banco.sql" > "$TMP/6d.out" 2>&1
 revisa "sin nadie leyendo, el pegado entra (y su resumen, todo en true)" "0:0" "$?:$(grep -c '| f  |' "$TMP/6d.out")"
+
+echo "== 7. (C-F43) El cargo con su gasto de Operaciones sin foto, y la foto de ese gasto, a la vez"
+# La regla (fn_bandeja_sin_foto) es de la Bandeja nueva: c17, con lo que pide
+su_psql -d "$BD" -f "$DIR/../seguridad/00-vault-shim.sql" > "$TMP/7-vault.out" 2>&1 \
+  || { tail -n 5 "$TMP/7-vault.out"; echo "FALLÓ el simulacro de Vault" >&2; exit 2; }
+for f in c7-plaid s1-mfa p1-stripe c8-contador c17-bandeja; do
+  ed -1 -v ON_ERROR_STOP=1 -f "$DOCS/$f.sql" > "$TMP/7-$f.out" 2>&1 || { tail -n 8 "$TMP/7-$f.out"; echo "FALLÓ pegar $f.sql" >&2; exit 2; }
+done
+# Cuatro gastos anotados SIN FOTO (como la app: el dueño), y sus cuatro cargos de la tarjeta ····2013
+ed -v ON_ERROR_STOP=1 -c "begin; $APP
+  insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, num_recibo)
+  overriding system value
+  select -9700000 - g, '$OBRA', null, 9012 + g + (2 + g) / 100.0, 'Home Depot', 'c6-concurrencia: anotado sin foto', 'sin_foto', '$DUENO',
+         timestamptz '2026-10-15 12:00-04', date '2026-10-15', 'material', 'credito', '2013', 'SF-' || g
+    from generate_series(1, 4) g;
+  commit;" > "$TMP/7-recibos.out" 2>&1 || { tail -n 5 "$TMP/7-recibos.out"; echo "FALLÓ anotar los gastos" >&2; exit 2; }
+ed -c "begin; $APP select 'nuevas=' || (fn_banco_importar_ofx(conc.qfx('2100-2013', 9003, 9006), null, 'amex-sin-foto.qfx')->>'filas_nuevas'); commit;" > "$TMP/7-importar.out" 2>&1
+ed -c "begin; $APP select 'casados=' || (fn_banco_casar_todo('2100-2013', null)->>'casados'); commit;" > "$TMP/7-casar.out" 2>&1
+revisa "los cuatro cargos entraron y los cuatro gastos esperan su foto" "nuevas=4 4" \
+  "$(grep '^nuevas=' "$TMP/7-importar.out") $(ed -c "select count(*) from puente_documentos where tabla = 'recibos' and documento_id in ('-9700001', '-9700002', '-9700003', '-9700004') and estado = 'pendiente' and codigo = 'sin_foto'")"
+mov7() { ed -c "select id from movimientos_banco where id_externo = 'C$1' and cuenta = '2100-2013'"; }
+# «cuántas veces está vivo ese gasto en el libro / cuántos asientos vivos propios tiene el recibo / qué dice c3 / cómo está el cargo»
+como7() {  # como7 <recibo> <monto> <movimiento>
+  ed -c "select (select count(*) from asiento_lineas l join asientos a on a.id = l.asiento_id
+                  where l.cuenta = '5100' and l.monto = $2 and a.camino not in ('reverso', 'reverso_automatico')
+                    and not exists (select 1 from asientos z where z.reversa_a = a.id and z.camino = 'reverso'))
+                || '/' || (select count(*) from asientos a
+                            where a.origen_tabla = 'recibos' and a.origen_id = '$1' and a.camino not in ('reverso', 'reverso_automatico')
+                              and not exists (select 1 from asientos z where z.reversa_a = a.id and z.camino = 'reverso'))
+                || '/' || (select d.estado || coalesce(':' || d.codigo, '') from puente_documentos d where d.tabla = 'recibos' and d.documento_id = '$1')
+                || '/' || (select m.estado || coalesce(':' || m.casado_clase, '') from movimientos_banco m where m.id = '$3')"
+}
+foto7() { echo "update recibos set ruta = 'recibos/conc/$1.jpg', estado = 'leido' where id = -$1; select 'foto=puesta';"; }
+puerta7() { echo "select 'puerta=' || (fn_banco_clasificar('$1', '[{\"recibo\": -$2}]')->>'estado');"; }
+# (en dos sentencias: la segunda lee el movimiento como quedó)
+deshacer7() { echo "select count(*) from (select fn_banco_descasar('$1', 'c6-concurrencia: no era ese gasto')) x; select 'deshecho=' || m.estado from movimientos_banco m where m.id = '$1';"; }
+tarda7() { python3 -c "print('t' if $2 - $1 > 1.0 else 'f')"; }
+
+# a) la puerta, y la foto con esa transacción abierta
+M="$(mov7 9003)"
+ed -c "begin; $APP $(puerta7 "$M" 9700001) select pg_sleep(2); commit;" > "$TMP/7a1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(foto7 9700001) commit;" > "$TMP/7a2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "a) la puerta registró el cargo con su gasto" "puerta=casado" "$(grep '^puerta=' "$TMP/7a1.out")"
+revisa "a) la foto esperó a la puerta, y entró" "t foto=puesta" "$(tarda7 "$i" "$f") $(grep '^foto=' "$TMP/7a2.out")"
+revisa "a) el gasto, UNA vez: el asiento del banco; el recibo, sin asiento propio, enlazado" "1/0/no_aplica:en_banco/casado:clasificado" "$(como7 -9700001 9013.03 "$M")"
+
+# b) la foto, y la puerta con esa transacción abierta
+M="$(mov7 9004)"
+ed -c "begin; $APP $(foto7 9700002) select pg_sleep(2); commit;" > "$TMP/7b1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(puerta7 "$M" 9700002) commit;" > "$TMP/7b2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "b) la foto entró" "foto=puesta" "$(grep '^foto=' "$TMP/7b1.out")"
+revisa "b) la puerta esperó a la foto, y se negó (MX008)" "t MX008" "$(tarda7 "$i" "$f") $(grep -o 'MX008' "$TMP/7b2.out" | head -n 1)"
+revisa "b) el gasto, UNA vez: el del recibo, por su puente; el cargo sigue pendiente" "1/1/contabilizado/pendiente" "$(como7 -9700002 9014.04 "$M")"
+
+# c) deshacer, y la foto con esa transacción abierta
+M="$(mov7 9005)"
+ed -c "begin; $APP $(puerta7 "$M" 9700003) commit;" > "$TMP/7c0.out" 2>&1
+ed -c "begin; $APP $(deshacer7 "$M") select pg_sleep(2); commit;" > "$TMP/7c1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(foto7 9700003) commit;" > "$TMP/7c2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "c) registrado, y deshecho: el cargo vuelve a pendiente" "puerta=casado deshecho=pendiente" "$(grep '^puerta=' "$TMP/7c0.out") $(grep '^deshecho=' "$TMP/7c1.out")"
+revisa "c) la foto esperó a que se deshiciera, y entró" "t foto=puesta" "$(tarda7 "$i" "$f") $(grep '^foto=' "$TMP/7c2.out")"
+revisa "c) el gasto, UNA vez: el del recibo, por su puente" "1/1/contabilizado/pendiente" "$(como7 -9700003 9015.05 "$M")"
+
+# d) la foto, y deshacer con esa transacción abierta
+M="$(mov7 9006)"
+ed -c "begin; $APP $(puerta7 "$M" 9700004) commit;" > "$TMP/7d0.out" 2>&1
+ed -c "begin; $APP $(foto7 9700004) select pg_sleep(2); commit;" > "$TMP/7d1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(deshacer7 "$M") commit;" > "$TMP/7d2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "d) registrado, y la foto entró sin otro asiento" "puerta=casado foto=puesta" "$(grep '^puerta=' "$TMP/7d0.out") $(grep '^foto=' "$TMP/7d1.out")"
+revisa "d) deshacer esperó a la foto, y deshizo" "t 1" "$(tarda7 "$i" "$f") $(grep -c '^deshecho=' "$TMP/7d2.out")"
+revisa "d) el gasto, UNA vez: el del recibo, por su puente, y el cargo casado con él" "1/1/contabilizado/casado:recibo" "$(como7 -9700004 9016.06 "$M")"
+
+revisa "7) nadie murió por un bloqueo mortal ni por otro error (solo el MX008 de b)" "0:1" \
+  "$(cat "$TMP"/7[abcd][0-9].out | grep -c '40P01'):$(cat "$TMP"/7[abcd][0-9].out | grep -c 'ERROR')"
+revisa "7) los cuadres de la Bandeja (20 y 25), en verde" "2" \
+  "$(ed -c "begin; $APP select count(*) from fn_bandeja_control() k where k.orden in (20, 25) and k.ok; commit;" 2>&1 | tail -n 1)"
 
 revisa "fn_banco_verificar: nada en rojo" "ninguno" "$(ed -c "select coalesce(string_agg(control, ', '), 'ninguno') from fn_banco_verificar() where not ok")"
 revisa "el libro sigue sano (fn_verificar_cadena)" "ninguno" "$(ed -c "select coalesce(string_agg(control, ', '), 'ninguno') from fn_verificar_cadena() where not ok")"

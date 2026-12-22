@@ -332,6 +332,23 @@
 --     función suya que no esté en su lista (su control «protecciones»), y
 --     c17 es de quien tiene la sesión: no es SECURITY DEFINER, lee con los
 --     permisos del dueño.
+--     (EN QUÉ SE APARTA DEL DISEÑO, y por qué. El diseño la ponía en c6,
+--     con el nombre fn_banco_sin_foto y permiso para la app, y a la vez
+--     pedía no tocar fn_banco_control. Las dos cosas no caben: el cuadre
+--     «protecciones del banco» pone en rojo toda fn_banco_* que la app
+--     pueda ejecutar y no esté en su lista fija, y esa lista está dentro de
+--     fn_banco_control. Se eligió no tocar el control —el del 20-dic, con
+--     su prueba de que ve lo mismo que el de antes, c6-ajeno.sh— y poner
+--     la regla aquí. c6 se pega antes que esta capa y sigue valiendo sin
+--     ella: sin c17 su puerta no acepta la línea {"recibo": N} y lo dice
+--     (MX008), y todo lo demás es letra por letra lo de antes; lo prueba
+--     la 217 de c6-pruebas.sql. Y esta capa, sin el c3 y el c6 de hoy, no
+--     encuentra ningún candidato: todo sigue como antes. Además de las
+--     razones del diseño hay una más precisa, `otro_recibo`: otro recibo
+--     de ese monto espera un dato; el diseño lo contaba como «dos gastos».)
+--     «sin_asignar» —como el conector deja una compra cuya obra no se
+--     sabe; en la base es una obra más— NO es una obra: ese gasto no
+--     cuadra con ningún cargo (se dice «sin obra»), como hace c3.
 --   · LA TARJETA (fn_bandeja_sin_foto_rec, dentro de fn_bandeja_recomendar):
 --     con UN gasto que cuadra, la recomendación «gasto» con SU recibo: la
 --     cuenta de su categoría, su obra y su CO, y de dónde sale («De
@@ -373,8 +390,11 @@
 --     que esos registros llevan la obra del gasto.
 --   Encima de producción (c17 2026121803): este archivo DESPUÉS de c3 y de
 --   c6 de hoy, o solo docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql (c3,
---   c6 y c17 a la vez). Pruebas, de c17-pruebas.sql: de la 120 a la 125 (con
---   la c17 de antes fallan las seis).
+--   c6 y c17 a la vez). Pruebas, de c17-pruebas.sql: de la 120 a la 126 (con
+--   la c17 de antes fallan las siete; la 126 son las razones que no tocan
+--   las demás: sin obra, «sin_asignar», sin cuenta, un prestamista y una
+--   conciliación confirmada). Dos sesiones a la vez (la puerta y la foto,
+--   deshacer y la foto): la escena 7 de pruebas/conta/c6-concurrencia.sh.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -3516,7 +3536,8 @@ comment on function public.fn_bandeja_grande(uuid) is 'c17: las salidas de una c
 --     esperando justo por eso (pendiente / sin_foto: así no está anulado, es
 --     de después del corte y no se está leyendo); tiene total mayor que
 --     cero; no tiene asiento propio ni está ya enlazado a otro cargo; su
---     obra existe; su categoría tiene cuenta (activa, de costo, de gasto o
+--     obra existe (y no es «sin_asignar», que es como el conector deja una
+--     compra sin obra); su categoría tiene cuenta (activa, de costo, de gasto o
 --     un activo que se compra); su total es el del cargo AL CENTAVO; si dice
 --     con qué se pagó, es esta cuenta (los últimos 4 de una tarjeta dada de
 --     alta y activa de ESTA cuenta; si no los dice, «credito» es una tarjeta
@@ -3592,6 +3613,9 @@ begin
            join mapeo_categoria_recibo mc on mc.categoria = lower(btrim(regexp_replace(coalesce(r.categoria, ''), '[[:space:]]+', ' ', 'g')))
            join cuentas kc on kc.codigo = mc.cuenta
           where r.estado = 'sin_foto' and r.total is not null and round(r.total, 2) > 0 and r.contabilizado_en is null
+            -- («sin_asignar» es como el conector deja una compra sin obra: para c3 es sin obra, y aquí también, aunque hubiera una
+            -- obra con ese nombre)
+            and lower(btrim(r.proyecto_id)) not in ('sin_asignar', 'sin asignar')
             and kc.activa and kc.imputable
             and (kc.tipo in ('costo', 'gasto', 'otro_gasto') or (kc.tipo = 'activo' and kc.codigo ~ '^1[3-6]'))
             and lower(btrim(coalesce(r.metodo_pago, ''))) not in ('efectivo', 'cuenta_proveedor')
@@ -3711,7 +3735,7 @@ begin
                                       and kc.activa and kc.imputable
                                       and (kc.tipo in ('costo', 'gasto', 'otro_gasto') or (kc.tipo = 'activo' and kc.codigo ~ '^1[3-6]'))) as con_cuenta
                       from recibos r
-                      left join proyectos p on p.id = btrim(r.proyecto_id)
+                      left join proyectos p on p.id = btrim(r.proyecto_id) and lower(btrim(r.proyecto_id)) not in ('sin_asignar', 'sin asignar')
                      where r.estado in ('sin_foto', 'anulado') and nullif(btrim(r.ruta), '') is null
                        and r.total is not null and round(r.total, 2) > 0 and r.contabilizado_en is null
                        and coalesce(r.fecha, fn_fecha_miami(r.creado)) between v_desde and m.fecha + 3

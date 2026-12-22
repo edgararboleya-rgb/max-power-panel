@@ -9098,7 +9098,7 @@ end $$;
 
 -- =====================================================================
 -- (20-dic-2026, C-F43) EL CARGO QUE ES UN GASTO DE OPERACIONES SIN FOTO: la
--- 120 a la 125. Piden la c17-bandeja.sql de ese día (marca 2026122001), con
+-- 120 a la 126. Piden la c17-bandeja.sql de ese día (marca 2026122001), con
 -- el c3 y el c6 de la misma fecha. b17_montar deja APARCADA la casilla
 -- (solo_sin_foto apagada): estas pruebas corren también sobre datos de
 -- verdad, y sin eso la rutina registraría, dentro de la prueba, los cargos
@@ -9458,7 +9458,75 @@ begin
   insert into _pruebas values (125, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 125).
+-- La regla de un cargo, leída por el dueño: «cuántos gastos cuadran, único o por qué no[, lo primero que se le parece]».
+create or replace function pg_temp.b17_sf_regla(p_mov uuid) returns text language plpgsql as $$
+declare
+  x jsonb;
+begin
+  perform pg_temp.b17_ser('dueno');
+  x := fn_bandeja_sin_foto(p_mov);
+  perform pg_temp.b17_ser('editor');
+  return concat_ws(', ', jsonb_array_length(x->'estrictos')::text,
+                   case when (x->>'unico')::boolean then 'unico' else x->>'por' end, x->'cerca'->0->>'por');
+end $$;
+
+-- 126. (C-F43) LAS RAZONES QUE QUEDABAN POR PROBAR: sin obra, sin cuenta, un prestamista y una conciliación confirmada.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; s jsonb; v_corte date := pg_temp.b17_d() - 2;
+  v_nom text := '(C-F43) LO QUE NO SE UNE Y LO QUE NO ENTRA SOLO, LAS RAZONES QUE QUEDABAN: un gasto sin foto sin obra, uno «sin_asignar» (como deja el conector la compra sin obra: hay una obra con ese nombre y no cuenta) y uno de una categoría sin cuenta NO cuadran con su cargo, y la regla dice por qué (sin_obra, sin_obra, sin_cuenta). Un cargo que el banco dice que va a un prestamista y uno que cae dentro de una conciliación confirmada de su tarjeta SÍ cuadran con su gasto, pero no son el caso único (otras_opciones, conciliada). Con la casilla encendida, la rutina no registra ninguno.';
+  v_esp text := 'sin obra: 0, sin_obra | «sin_asignar»: 0, sin_obra | una categoría sin cuenta: 0, sin_cuenta | un prestamista: 1, otras_opciones | '
+                'dentro de una conciliación confirmada: 1, conciliada | la rutina: ninguno entra solo';
+begin
+  if pg_temp.b17_omitir(126, v_nom, v_esp) then return; end if;
+  if not pg_temp.b17_abierto(v_corte) then
+    insert into _pruebas values (126, v_nom, v_esp, 'omitida: la conciliación de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado (los cinco primeros días de un mes, con el anterior ya cerrado): corre otro día', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    -- la obra que se llama como la marca del conector (recibos.proyecto_id apunta a proyectos: en la base de verdad esa fila existe): no cuenta como obra
+    insert into proyectos
+    select (jsonb_populate_record(null::proyectos, to_jsonb(p) || '{"id": "sin_asignar", "nombre": "B17 PRUEBA sin asignar"}'::jsonb)).*
+      from proyectos p where p.id = 'b17-prueba-a'
+    on conflict (id) do nothing;
+    -- la tarjeta de prueba, conciliada y confirmada dos días antes del día de las pruebas (sin movimientos: saldo 0); solo el quinto cargo cae dentro
+    perform pg_temp.b17_ser('dueno');
+    perform fn_conciliar('2100-9917', v_corte, '0.00');
+    perform fn_conciliacion_confirmar((select c.id from conciliaciones c where c.cuenta = '2100-9917' and c.fecha_corte = v_corte));
+    perform pg_temp.b17_ser('editor');
+    perform pg_temp.b17_sf(-1701261, null, 61.61, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf(-1701262, 'sin_asignar', 162.62, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf(-1701263, 'b17-prueba-a', 263.63, 'ZZ BDIECISIETE SUPPLY');
+    update recibos set categoria = 'otro' where id = -1701263;
+    perform fn_puente_recibo(-1701263, 'correr');
+    perform pg_temp.b17_sf(-1701264, 'b17-prueba-a', 364.64, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf(-1701265, 'b17-prueba-a', 465.65, 'ZZ BDIECISIETE SUPPLY', '9917', null, null, 'sin_foto', v_corte);
+    -- (montos lejos unos de otros: a 12 % o menos, del mismo comercio, la regla diría antes «otro_total» del vecino)
+    m1 := pg_temp.b17_mov('B17-126A', -61.61, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    m2 := pg_temp.b17_mov('B17-126B', -162.62, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    m3 := pg_temp.b17_mov('B17-126C', -263.63, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    m4 := pg_temp.b17_mov('B17-126D', -364.64, 'ZZLEND CAPITAL PMT 0042', null, '2100-9917');
+    m5 := pg_temp.b17_mov('B17-126E', -465.65, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917', v_corte);
+    perform pg_temp.b17_sf_casilla(true);
+    s := pg_temp.b17_solo_todo(jsonb_build_object('movimientos', jsonb_build_array(m1, m2, m3, m4, m5)));
+    v_obt := format('sin obra: %s | «sin_asignar»: %s | una categoría sin cuenta: %s | un prestamista: %s | '
+                    'dentro de una conciliación confirmada: %s | la rutina: %s',
+                    pg_temp.b17_sf_regla(m1), pg_temp.b17_sf_regla(m2), pg_temp.b17_sf_regla(m3), pg_temp.b17_sf_regla(m4), pg_temp.b17_sf_regla(m5),
+                    case when jsonb_array_length(s->'registrados') = 0
+                              and (select count(*) from movimientos_banco mb where mb.id in (m1, m2, m3, m4, m5) and mb.estado = 'pendiente') = 5
+                         then 'ninguno entra solo' else 'ENTRÓ ALGUNO: ' || left(s::text, 300) end);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (126, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 126).
 do $$
 declare
   v_obt text;

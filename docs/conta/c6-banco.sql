@@ -2363,6 +2363,27 @@
 --     (4) el aviso «su ticket ya está subido» no frena a ESE recibo (es el
 --         que se está usando); otro recibo por el mismo monto que espere un
 --         dato sigue frenando, como siempre.
+--   · A MANO, SIN LA LÍNEA {"recibo": N}: el cargo que tiene un gasto sin
+--     foto de su monto esperando sigue frenado sin motivo, como siempre, Y
+--     AHORA TAMBIÉN SI LA FILA DE ESE GASTO EN LA LISTA DE c3 ESTÁ
+--     ATRASADA (no está, o quedó con otra cosa escrita): la puerta mira el
+--     recibo mismo ('sin_foto', de ese monto al centavo, en la ventana de
+--     la compra, de esta cuenta) y le pregunta a c3 en el momento
+--     (fn_puente_recibo_plan: pendiente / sin_foto). Antes solo leía la
+--     lista guardada, y con la fila atrasada el cargo entraba sin enlazar
+--     y el gasto habría quedado dos veces cuando llegase su foto.
+--   · DÓNDE VIVE LA REGLA, Y EN QUÉ SE APARTA DEL DISEÑO. El diseño la
+--     ponía en esta capa (fn_banco_sin_foto, con permiso para la app) y a
+--     la vez pedía no tocar fn_banco_control. No caben las dos: el cuadre
+--     «protecciones del banco» pone en rojo toda fn_banco_* que la API
+--     pueda ejecutar y no esté en su lista fija, que está dentro de
+--     fn_banco_control. Se dejó el control como estaba (el del 20-dic, con
+--     su prueba c6-ajeno.sh) y la regla vive en c17, que la tiene que leer
+--     con la sesión del dueño; la puerta la llama por su nombre y solo si
+--     está, como al freno del prestamista (C-F28). ESTA CAPA NO NECESITA
+--     c17: se pega antes, y sin ella lo único que no hace es aceptar la
+--     línea {"recibo": N} (MX008, y dice qué pegar); lo demás, igual que
+--     antes. Lo prueba la 217, que corre con c17 y sin ella.
 --   · DESHACER (fn_banco_descasar_interno): al reversar un asiento con ese
 --     sello toma antes los candados de sus recibos y, reversado, pone al
 --     día el puente de cada uno: el recibo vuelve a esperar su foto (o
@@ -2378,8 +2399,10 @@
 --   Encima de producción (c6 2026121801): este archivo (entero o sus tres
 --   partes) DESPUÉS de c3 y ANTES de c17, o solo
 --   docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql (c3, c6 y c17 a la
---   vez). Pruebas, de c6-pruebas.sql: de la 209 a la 215 (con el c6 de
---   antes fallan las siete; sin c17 pegada se omiten).
+--   vez). Pruebas, de c6-pruebas.sql: de la 209 a la 215 y la 217 (con el
+--   c6 de antes fallan las ocho; sin c17 pegada, de la 209 a la 215 se
+--   omiten y la 217 corre). Dos sesiones a la vez (la puerta y la foto,
+--   deshacer y la foto): la escena 7 de pruebas/conta/c6-concurrencia.sh.
 --
 -- C-D11 (14-dic-2026; marca 2026121405): LA TARJETA QUE CORTA A MITAD DE
 -- MES. El cierre (c9, la 50) pide cada cuenta conciliada y confirmada al
@@ -15723,6 +15746,32 @@ begin
        and (v_rid is null
             or (-round(r.total, 2) = m.monto
                 and not coalesce(v_sf->'estrictos' @> jsonb_build_array(jsonb_build_object('recibo', r.id)), false)));
+    -- (20-dic-2026, C-F43) Y EL GASTO DE OPERACIONES SIN FOTO DE ESE MONTO CUYA FILA DEL PUENTE ESTÁ ATRASADA. Lo de arriba lee
+    -- la lista guardada de c3 (puente_documentos); si la fila de un gasto 'sin_foto' no está, o quedó con otra cosa escrita, ese
+    -- gasto no saldría aquí, el cargo entraría a mano sin enlazar y, cuando c3 lo mirase otra vez y llegase su foto, el gasto
+    -- estaría dos veces. Sin la línea {"recibo": N} se mira además el recibo mismo: está 'sin_foto', es de este monto al centavo,
+    -- en la ventana de la compra y de esta cuenta, y c3 —preguntado AHORA, no lo que tiene guardado— dice que espera su foto
+    -- (pendiente / sin_foto: ni anulado, ni de antes del corte, ni enlazado ya a otro cargo). Frena con el mismo aviso
+    if v_rid is null then
+      select nullif(concat_ws('; ', v_bdj, string_agg(format('el recibo %s del %s por %s (sin_foto)', c.id, c.fdoc, c.total), '; '
+                                                        order by c.fdoc, c.id)), '')
+        into v_bdj
+        from (select r.id, coalesce(r.fecha, fn_fecha_miami(r.creado)) as fdoc, round(r.total, 2) as total
+                from recibos r
+               where r.estado = 'sin_foto' and r.contabilizado_en is null
+                 and r.total is not null and -round(r.total, 2) = m.monto
+                 and coalesce(r.metodo_pago, '') not in ('efectivo', 'cuenta_proveedor')
+                 and coalesce(r.fecha, fn_fecha_miami(r.creado))
+                     between (case when m.fecha_transaccion is not null then least(m.fecha_transaccion, m.fecha) - 3 else m.fecha - 7 end)
+                         and m.fecha + 3
+                 and not (nullif(btrim(r.ultimos4), '') is not null
+                          and exists (select 1 from tarjetas t where t.ultimos4 = btrim(r.ultimos4) and t.cuenta <> m.cuenta)
+                          and not exists (select 1 from tarjetas t where t.ultimos4 = btrim(r.ultimos4) and t.cuenta = m.cuenta))
+                 and not exists (select 1 from puente_documentos d
+                                  where d.tabla = 'recibos' and d.documento_id = r.id::text and d.estado in ('pendiente', 'espera', 'error'))
+               offset 0) c
+       where (select p.x->>'accion' = 'pendiente' and p.x->>'codigo' = 'sin_foto' from (select fn_puente_recibo_plan(c.id) as x) p);
+    end if;
     if v_bdj is not null then
       raise exception using errcode = 'MX008',
         message = format('Su ticket ya está subido y espera en la bandeja de los puentes: %s. Resuélvelo allí (lo que dice su motivo: '
