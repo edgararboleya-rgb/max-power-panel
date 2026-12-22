@@ -1,0 +1,61 @@
+# A mano: devuelve la base y los archivos a un proyecto de Supabase NUEVO y vacio.
+# Necesita los secretos DESTINO_*. Los pasos estan en RESTAURAR.md.
+name: 5 Restaurar todo en un proyecto nuevo
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmo:
+        description: "Escribe RESTAURAR"
+        type: string
+        required: true
+      copia_base:
+        description: "Numero de la copia de la base (vacio = la ultima)"
+        type: string
+        required: false
+      copia_archivos:
+        description: "Numero de la copia de los archivos (vacio = la ultima)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+# Nunca dos trabajos a la vez, sean cuales sean: el segundo espera.
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+
+jobs:
+  restaurar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar las herramientas (comprobadas)
+        run: scripts/instalar.sh cliente
+      - name: Restaurar en el proyecto nuevo
+        run: scripts/restaurar-supabase.sh
+        env:
+          DESTINO_SERVIDOR: ${{ secrets.DESTINO_SERVIDOR }}
+          DESTINO_USUARIO: ${{ secrets.DESTINO_USUARIO }}
+          DESTINO_CLAVE: ${{ secrets.DESTINO_CLAVE }}
+          DESTINO_S3_PUNTO: ${{ secrets.DESTINO_S3_PUNTO }}
+          DESTINO_S3_REGION: ${{ secrets.DESTINO_S3_REGION }}
+          DESTINO_S3_LLAVE_ID: ${{ secrets.DESTINO_S3_LLAVE_ID }}
+          DESTINO_S3_LLAVE_SECRETA: ${{ secrets.DESTINO_S3_LLAVE_SECRETA }}
+          B2_PUNTO: ${{ secrets.B2_PUNTO }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_LLAVE_ID: ${{ secrets.B2_LLAVE_ID }}
+          B2_LLAVE_SECRETA: ${{ secrets.B2_LLAVE_SECRETA }}
+          RESTIC_CLAVE: ${{ secrets.RESTIC_CLAVE }}
+          BD_USUARIO: ${{ secrets.BD_USUARIO }}
+          S3_PUNTO: ${{ secrets.S3_PUNTO }}
+          CONFIRMO: ${{ inputs.confirmo }}
+          COPIA_BASE: ${{ inputs.copia_base }}
+          COPIA_ARCHIVOS: ${{ inputs.copia_archivos }}

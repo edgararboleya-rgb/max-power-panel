@@ -1,0 +1,35 @@
+# A mano: la lista de copias, con su numero y su fecha.
+name: 6 Ver las copias guardadas
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Nunca dos trabajos a la vez, sean cuales sean: el segundo espera.
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+
+jobs:
+  ver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar las herramientas (comprobadas)
+        run: scripts/instalar.sh
+      - name: Lista de copias
+        run: scripts/ver-copias.sh
+        env:
+          B2_PUNTO: ${{ secrets.B2_PUNTO }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_LLAVE_ID: ${{ secrets.B2_LLAVE_ID }}
+          B2_LLAVE_SECRETA: ${{ secrets.B2_LLAVE_SECRETA }}
+          RESTIC_CLAVE: ${{ secrets.RESTIC_CLAVE }}

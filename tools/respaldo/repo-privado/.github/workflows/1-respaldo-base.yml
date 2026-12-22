@@ -1,0 +1,52 @@
+# La base entera, cada 6 horas.
+name: 1 Respaldo de la base
+
+on:
+  schedule:
+    - cron: "23 */6 * * *" # hora UTC
+  workflow_dispatch:
+    inputs:
+      primera_vez:
+        description: "Marcar SOLO la primera vez (crea el almacen de copias)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Nunca dos trabajos a la vez, sean cuales sean: el segundo espera.
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+
+jobs:
+  base:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar las herramientas (comprobadas)
+        run: scripts/instalar.sh cliente
+      - name: Respaldar la base
+        run: scripts/respaldar-base.sh
+        env:
+          AVISO_URL: ${{ secrets.AVISO_BASE }}
+          BD_SERVIDOR: ${{ secrets.BD_SERVIDOR }}
+          BD_USUARIO: ${{ secrets.BD_USUARIO }}
+          BD_CLAVE: ${{ secrets.BD_CLAVE }}
+          B2_PUNTO: ${{ secrets.B2_PUNTO }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_LLAVE_ID: ${{ secrets.B2_LLAVE_ID }}
+          B2_LLAVE_SECRETA: ${{ secrets.B2_LLAVE_SECRETA }}
+          RESTIC_CLAVE: ${{ secrets.RESTIC_CLAVE }}
+          CREAR_ALMACEN: ${{ inputs.primera_vez && 'si' || 'no' }}
+      - name: Avisar si algo fallo antes de empezar
+        if: failure() || cancelled()
+        run: scripts/avisar-fallo.sh
+        env:
+          AVISO_URL: ${{ secrets.AVISO_BASE }}

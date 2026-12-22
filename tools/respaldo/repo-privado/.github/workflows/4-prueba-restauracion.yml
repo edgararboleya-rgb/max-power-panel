@@ -1,0 +1,49 @@
+# Cada domingo: restaura la ultima copia en un Postgres de usar y tirar y la compara.
+name: 4 Prueba de restauracion
+
+on:
+  schedule:
+    - cron: "17 11 * * 0" # hora UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Nunca dos trabajos a la vez, sean cuales sean: el segundo espera.
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+
+jobs:
+  prueba:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar las herramientas (comprobadas)
+        run: scripts/instalar.sh cliente servidor
+      - name: Preparar un Postgres 17 vacio
+        run: scripts/postgres-de-prueba.sh
+      - name: Restaurar y comparar
+        run: scripts/probar-restauracion.sh
+        env:
+          AVISO_URL: ${{ secrets.AVISO_PRUEBA }}
+          S3_PUNTO: ${{ secrets.S3_PUNTO }}
+          S3_REGION: ${{ secrets.S3_REGION }}
+          S3_LLAVE_ID: ${{ secrets.S3_LLAVE_ID }}
+          S3_LLAVE_SECRETA: ${{ secrets.S3_LLAVE_SECRETA }}
+          B2_PUNTO: ${{ secrets.B2_PUNTO }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_LLAVE_ID: ${{ secrets.B2_LLAVE_ID }}
+          B2_LLAVE_SECRETA: ${{ secrets.B2_LLAVE_SECRETA }}
+          RESTIC_CLAVE: ${{ secrets.RESTIC_CLAVE }}
+      - name: Avisar si algo fallo antes de empezar
+        if: failure() || cancelled()
+        run: scripts/avisar-fallo.sh
+        env:
+          AVISO_URL: ${{ secrets.AVISO_PRUEBA }}
