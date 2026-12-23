@@ -9309,7 +9309,7 @@ begin
     perform pg_temp.b17_sf(-1701231, 'b17-prueba-a', 71.11, 'ZZ BDIECISIETE SUPPLY');
     perform pg_temp.b17_sf(-1701232, 'b17-prueba-b', 71.11, 'ZZ BDIECISIETE SUPPLY');
     perform pg_temp.b17_sf(-1701233, 'b17-prueba-a', 172.22, 'ZZ BDIECISIETE SUPPLY');
-    perform pg_temp.b17_sf(-1701234, 'b17-prueba-a', 847.53, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf(-1701234, 'b17-prueba-a', 613.27, 'ZZ BDIECISIETE SUPPLY');
     perform pg_temp.b17_sf(-1701235, 'b17-prueba-a', 274.44, 'ZZ BDIECISIETE SUPPLY', '1234');
     perform pg_temp.b17_sf(-1701236, 'b17-prueba-a', 375.55, 'ZZ BDIECISIETE SUPPLY', '9917', null, null, 'anulado');
     perform pg_temp.b17_sf(-1701237, 'b17-prueba-a', 4989.71, 'ZZ BDIECISIETE SUPPLY');
@@ -9317,7 +9317,7 @@ begin
     m2 := pg_temp.b17_mov('B17-123B', -172.22, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
     -- (el mismo día y con la misma descripción: c6 lo marca además «posible duplicado»; cuenta igual como otro cargo de ese gasto)
     m3 := pg_temp.b17_mov('B17-123C', -172.22, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
-    m4 := pg_temp.b17_mov('B17-123D', -850.00, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    m4 := pg_temp.b17_mov('B17-123D', -615.00, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
     m5 := pg_temp.b17_mov('B17-123E', -274.44, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
     m6 := pg_temp.b17_mov('B17-123F', -375.55, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
     m7 := pg_temp.b17_mov('B17-123G', -1500.00, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
@@ -9332,7 +9332,7 @@ begin
       case when r2->>'aviso' like 'El gasto de $172.22 que anotaste en Operaciones el % (B17 PRUEBA Obra A) cuadra con dos cargos del banco: este y el del %. No lo registro solo: ¿es este?'
                 and jsonb_array_length(r2->'elige') = 1 and r2->'elige'->0->>'boton' = 'Sí, es este' and r2->'elige'->0->'datos'->>'recibo' = '-1701233'
            then 'pregunta si es este, 1 botón' else 'NO: ' || left(coalesce(r2::text, 'nulo'), 400) end,
-      case when r4->>'aviso' like 'Anotaste en Operaciones un gasto parecido (B17 PRUEBA Obra A, %) por $847.53, y el banco cobró $850.00. Si es el mismo, corrige el total del gasto en Operaciones y este cargo entra con su obra.'
+      case when r4->>'aviso' like 'Anotaste en Operaciones un gasto parecido (B17 PRUEBA Obra A, %) por $613.27, y el banco cobró $615.00. Si es el mismo, corrige el total del gasto en Operaciones y este cargo entra con su obra.'
            then 'lo dice' else 'NO: ' || left(coalesce(r4::text, 'nulo'), 400) end,
       case when r5->>'aviso' like 'Anotaste en Operaciones un gasto por este monto (B17 PRUEBA Obra A, %), pero dice que se pagó con la tarjeta ····1234, que es de otra cuenta (o no está dada de alta): corrígelo en el gasto y este cargo entra con su obra.'
            then 'lo dice' else 'NO: ' || left(coalesce(r5::text, 'nulo'), 400) end,
