@@ -5496,6 +5496,13 @@ manda el SQL Editor, un solo mensaje, como `editor_sql`):
   que ya estaba en rojo antes de pegar (por cómo se fabrica esa base) sigue
   igual, y la fila lo dice («como antes (de los puentes ya no estaba en
   verde: …)»).
+- **Las consultas con mucho.** Esa misma base con 84 gastos sin foto
+  inventados más (60 con su cargo pendiente, 12 de dos en dos con un cargo,
+  12 con su cargo ya registrado): la del gasto sin foto, 0,21 s (67 filas);
+  la del gasto ya registrado, 0,09 s (13 filas); las dos partes, 7,9 s cada
+  una. La primera pasada de la rutina registra los 60 anunciados y une los
+  12; los 6 de «dos gastos» esperan. Coinciden las 66 líneas y los 12
+  pares; nada registrado fuera de lo anunciado.
 - **Las suites enteras sobre la copia pegada** (las dos partes; como
   `editor_sql`, cada una en una copia nueva): c3 154 de 155 y 1 omitida
   (la 45), c6 221 de 221, c17 164 de 164, c9 41 de 41, c10 84 de 84, c16 63
