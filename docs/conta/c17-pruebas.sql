@@ -10716,17 +10716,50 @@ begin
   insert into _pruebas values (143, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
+-- (23-dic, revisión) Cierra los meses hasta el del día que se le da (con una apertura mínima si la base no tiene ninguna, como c6-pruebas). Todo
+-- se deshace con la prueba. Solo sirve para un mes YA PASADO: el del día de las pruebas no se puede cerrar.
+create or replace function pg_temp.b17_cerrar_hasta(p_dia date) returns void language plpgsql as $$
+declare
+  v_ap periodos;
+  v_q  text;
+begin
+  select * into v_ap from periodos where tipo = 'apertura' and estado = 'abierto' order by desde limit 1;
+  if v_ap.periodo is not null
+     and not exists (select 1 from asientos a
+                      where a.periodo = v_ap.periodo and a.tipo = 'apertura' and a.reversa_a is null
+                        and not exists (select 1 from asientos r where r.reversa_a = a.id and r.camino = 'reverso')) then
+    perform fn_postear_interno(jsonb_build_object(
+      'camino', 'mano', 'tipo', 'apertura', 'fecha', to_char(v_ap.desde, 'YYYY-MM-DD'),
+      'descripcion', 'c17-pruebas: una apertura mínima para poder cerrar (se deshace)', 'documento_ruta', 'docs/c17-pruebas/apertura.pdf',
+      'lineas', jsonb_build_array(jsonb_build_object('cuenta', '1050', 'monto', '1.00'),
+                                  jsonb_build_object('cuenta', '3900', 'monto', '-1.00'))));
+  end if;
+  for v_q in select p.periodo from periodos p
+              where p.tipo in ('mes', 'apertura') and p.estado = 'abierto' and p.desde <= p_dia
+              order by p.desde loop
+    update periodos set estado = 'cerrado' where periodo = v_q;
+  end loop;
+end $$;
+
 -- 144. (C-F44) LO QUE SE UNE CON UN TOQUE (la cuenta ya conciliada) Y LA CUENTA QUE NO LLEVA OBRA. (El cargo de un mes ya
 --      cerrado va igual; el mes del día de las pruebas no se puede cerrar aquí: lo prueba la puerta, c6-pruebas 219.)
+--      (23-dic, revisión) Y EL AVISO DEL CARGO DE UN MES YA CERRADO, con un cargo del mes anterior (ese sí se cierra aquí): el
+--      que dice lo mismo se ofrece con un toque; el que dice otra obra ofrece corregir, y «Vale lo del gasto: corrige el
+--      registro» dice que lo deshecho y el registro nuevo quedan con fecha del primer día abierto (antes no lo decía), y así
+--      quedan.
 do $$
 declare
   v_obt text; x jsonb; s jsonb; r jsonb; m1 uuid; m2 uuid; v_d date := pg_temp.b17_d(); v_corte date := pg_temp.b17_d() - 2;
   v_n bigint; v_dia text; v_dc text;
+  m3 uuid; m4 uuid; v_pm date := date_trunc('month', pg_temp.b17_d())::date - 6; v_ab date; v_mc text; v_a0 uuid;
   v_nom text := '(C-F44) EL CARGO DE UNA CUENTA YA CONCILIADA NO SE UNE SOLO: SE OFRECE CON UN TOQUE; Y LA CUENTA QUE NO LLEVA OBRA SE UNE. Un gasto de combustible (su cuenta no lleva obra, aunque el gasto diga una) cuyo cargo se registró a esa cuenta, sin obra: dicen lo mismo y la rutina los une. Un gasto cuyo cargo cae dentro de una conciliación confirmada: la rutina no lo une; su aviso lo ofrece («Sí, es este», y dice que unirlo no mueve el libro) y con el toque queda unido, sin un asiento más y con la conciliación como estaba.';
   v_esp text := 'la regla: unir: -1701441 | avisos: -1701442:conciliada[Sí, es este · Son dos compras] | su aviso: El gasto de ZZ BDIECISIETE SUPPLY por '
                 '$144.20 que anotaste en Operaciones el {corte} (B17 PRUEBA Obra A) parece el cargo del {corte} que ya registraste (esa cuenta ya '
                 'está conciliada: unirlo no mueve el libro). ¿Es este? | la rutina: 1 unido, solo / sin enlace | con un toque: Unido: el gasto queda '
-                'con el cargo que ya estaba registrado. El libro no cambió., toque, +0 asientos, la conciliación confirmada';
+                'con el cargo que ya estaba registrado. El libro no cambió., toque, +0 asientos, la conciliación confirmada | en un mes ya '
+                'cerrado: unir: ninguno | avisos: -1701443:mes_cerrado[Sí, es este · Son dos compras]; -1701444:otra_obra[Vale lo del gasto: '
+                'corrige el registro · Vale lo registrado: cambia el gasto · Son dos compras], «corrige el registro» dice con qué fecha queda, '
+                'y así queda';
 begin
   if pg_temp.b17_omitir(144, v_nom, v_esp) then return; end if;
   if not pg_temp.b17_abierto(v_corte) then
@@ -10736,6 +10769,38 @@ begin
   begin
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
+    -- (23-dic, revisión) EL CARGO DE UN MES YA CERRADO: aparte, y se deshace antes de lo demás (la conciliación de abajo los tapaba)
+    begin
+      m3 := pg_temp.b17_eb_cargo('B17-144C', 244.30, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', v_pm);
+      m4 := pg_temp.b17_eb_cargo('B17-144D', 344.40, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', v_pm);
+      select mb.asiento_id into v_a0 from movimientos_banco mb where mb.id = m4;
+      perform pg_temp.b17_cerrar_hasta(v_pm);
+      v_ab := (select min(p.desde) from periodos p where p.tipo = 'mes' and p.estado = 'abierto' and p.desde > v_pm);
+      perform pg_temp.b17_sf(-1701443, 'b17-prueba-a', 244.30, 'ZZ BDIECISIETE SUPPLY', '9917', null, null, 'sin_foto', v_pm - 1);
+      perform pg_temp.b17_sf(-1701444, 'b17-prueba-b', 344.40, 'ZZ BDIECISIETE SUPPLY', '9917', null, null, 'sin_foto', v_pm - 1);
+      perform pg_temp.b17_sf_casilla(true);
+      x := pg_temp.b17_eb(array[-1701443, -1701444]);
+      v_mc := pg_temp.b17_eb_res(x) || ', '
+              || case when exists (select 1 from jsonb_array_elements(x->'avisos') t(av), jsonb_array_elements(t.av->'botones') b(bo)
+                                    where t.av->>'recibo' = '-1701444' and b.bo->'op' = '{"corrige": "registro"}'::jsonb
+                                      and b.bo->>'confirma' = format('Voy a deshacer el registro de ese cargo y a registrarlo otra vez con lo del gasto '
+                                            '(B17 PRUEBA Obra B, «Material»). Lo de antes queda anulado y escrito. El mes de ese cargo ya está cerrado: lo '
+                                            'deshecho y el registro nuevo quedan con fecha del %s, el primer día abierto.', fn_bandeja_dia(v_ab)))
+                      then '«corrige el registro» dice con qué fecha queda'
+                      else '«CORRIGE EL REGISTRO» NO DICE LA FECHA: ' || left(coalesce((x->'avisos')::text, 'nada'), 900) end;
+      r := pg_temp.b17_unir(m4, -1701444, '{"corrige": "registro"}');
+      v_mc := v_mc || ', ' || case when (select a.fecha_contable from asientos a join movimientos_banco mb on mb.asiento_id = a.id
+                                         where mb.id = m4 and a.id <> v_a0) = v_ab
+                                       and (select z.fecha_contable from asientos z where z.reversa_a = v_a0 and z.camino = 'reverso') = v_ab
+                                       and pg_temp.b17_sf_pd(-1701444) = 'no_aplica/en_banco'
+                                  then 'y así queda' else 'Y NO QUEDA ASÍ: ' || left(coalesce(r::text, 'nada'), 300) end;
+      raise exception using errcode = 'MXT01';
+    exception
+      when sqlstate 'MXT01' then null;
+      when others then
+        perform pg_temp.b17_ser('editor');
+        v_mc := coalesce(v_mc || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+    end;
     m1 := pg_temp.b17_eb_cargo('B17-144A', 44.10, '{"cuenta": "6300"}');
     perform pg_temp.b17_sf_cat(-1701441, 'b17-prueba-a', 44.10, 'combustible');
     m2 := pg_temp.b17_eb_cargo('B17-144B', 144.20, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', v_corte);
@@ -10757,7 +10822,7 @@ begin
     v_obt := v_obt || format(' | con un toque: %s, %s, +%s asientos, la conciliación %s', coalesce(r->>'texto', r::text), pg_temp.b17_eb_filas(-1701442),
                              (select count(*) from asientos) - v_n,
                              (select c.estado from conciliaciones c where c.cuenta = '2100-9917' and c.fecha_corte = v_corte));
-    v_obt := replace(replace(v_obt, v_dc, '{corte}'), v_dia, '{hoy}');
+    v_obt := replace(replace(v_obt, v_dc, '{corte}'), v_dia, '{hoy}') || ' | en un mes ya cerrado: ' || coalesce(v_mc, 'nada');
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -12014,7 +12079,441 @@ begin
   insert into _pruebas values (164, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 164).
+-- =====================================================================
+-- (23-dic, revisión de la entrega única) LO QUE CORRIGIÓ LA REVISIÓN DE
+-- LOS GASTOS SIN FOTO: 165 a 171.
+-- =====================================================================
+-- 165. (C-F43, revisión) DESHECHO EN BANCO, YA NO «ENTRÓ SOLO».
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m uuid; s jsonb; l jsonb; r jsonb; h jsonb; v_c9 text; i int; v_rec bigint;
+  v_nom text := '(C-F43, revisión) EL CARGO QUE ENTRÓ SOLO CON SU GASTO SIN FOTO Y SE DESHACE EN BANCO: la rutina registra sola dos cargos de la tarjeta con su gasto de Operaciones sin foto, y Edgar deshace los dos EN BANCO (no en la Bandeja); del segundo ya había subido la foto. Antes el cuadre «nada entró solo fuera de lo permitido» se ponía en ROJO (y con él el cierre del mes), la lista «Registrado solo» los seguía enseñando como registrados, y pasados 14 días no quedaba nada que tocar. Ahora: el cargo espera otra vez (el del gasto con foto queda casado con su recibo, una sola vez), el cuadre 20 sigue en verde, «Registrado solo» no los enseña, la Bandeja no dice que algo entró solo, el cierre no se frena por eso (la fila de la Bandeja en la revisión del mes, si la capa del cierre está pegada), la rutina no lo vuelve a registrar sola, y la tarjeta del cargo dice que se deshizo y ofrece su gasto: con ese toque entra.';
+  v_esp text := 'la rutina: 2 solos | deshecho en Banco: el cargo pendiente, el gasto pendiente/sin_foto, cuadre 20 verde, «Registrado solo» no lo enseña, '
+                'la Bandeja no dice que algo entró solo, el cierre verde, la rutina otra vez no lo registra | deshecho en Banco con la foto ya subida: el cargo '
+                'casado/recibo, el gasto contabilizado/-, cuadre 20 verde, «Registrado solo» no lo enseña, la Bandeja no dice que algo entró solo, el cierre '
+                'verde, la rutina otra vez no lo registra | la tarjeta del primero: dice «Lo deshiciste» y ofrece «Es ese gasto» | con ese toque: registrado con su gasto, cuadre 20 verde';
+begin
+  if pg_temp.b17_omitir(165, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_sf_casilla(true);
+    perform pg_temp.b17_sf(-1701651, 'b17-prueba-a', 165.51, 'ZZ BDIECISIETE SUPPLY');
+    m1 := pg_temp.b17_mov('B17-165A', -165.51, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    perform pg_temp.b17_sf(-1701652, 'b17-prueba-a', 265.52, 'ZZ BDIECISIETE SUPPLY');
+    m2 := pg_temp.b17_mov('B17-165B', -265.52, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    s := pg_temp.b17_solo(jsonb_build_object('movimientos', jsonb_build_array(m1, m2)));
+    v_obt := 'la rutina: ' || jsonb_array_length(coalesce(s->'registrados', '[]'::jsonb)) || ' solos';
+    -- (del segundo llega la foto antes de deshacerlo)
+    update recibos set ruta = 'recibos/c17-pruebas/1701652.jpg', estado = 'leido' where id = -1701652;
+    perform fn_puente_recibo(-1701652, 'correr');
+    for i in 1 .. 2 loop
+      m := case i when 1 then m1 else m2 end;
+      v_rec := -1701650 - i;
+      perform pg_temp.b17_ser('dueno');
+      perform fn_banco_descasar(m, 'c17-pruebas: lo deshago en Banco');
+      perform pg_temp.b17_ser('editor');
+      l := pg_temp.b17_leer('{}'::jsonb);
+      -- (la fila de la Bandeja en la revisión del mes, de la capa del cierre: solo si está pegada)
+      v_c9 := 'verde';
+      if to_regprocedure('public.fn_cierre_revisar(text)') is not null then
+        execute $q$ select coalesce((select case when x.ok then 'verde' else 'ROJO' end from fn_cierre_revisar($1) x where x.orden = 184), 'verde') $q$
+          into v_c9 using to_char(pg_temp.b17_d(), 'YYYY-MM');
+      end if;
+      s := pg_temp.b17_solo(jsonb_build_object('movimientos', jsonb_build_array(m)));
+      v_obt := v_obt || format(' | %s: el cargo %s, el gasto %s, cuadre 20 %s, «Registrado solo» %s, la Bandeja %s, el cierre %s, la rutina otra vez %s',
+        case i when 1 then 'deshecho en Banco' else 'deshecho en Banco con la foto ya subida' end,
+        (select mb.estado || coalesce('/' || mb.casado_clase, '') from movimientos_banco mb where mb.id = m),
+        (select d2.estado || '/' || coalesce(d2.codigo, '-') from puente_documentos d2 where d2.tabla = 'recibos' and d2.documento_id = v_rec::text),
+        pg_temp.b17_sf_ctl(20),
+        case when exists (select 1 from jsonb_array_elements(l->'solos') t(x) where t.x->>'movimiento_id' = m::text) then 'LO ENSEÑA' else 'no lo enseña' end,
+        case when exists (select 1 from jsonb_array_elements(l->'control') t(x) where t.x->>'orden' = '20') then 'DICE QUE ALGO ENTRÓ SOLO'
+             else 'no dice que algo entró solo' end,
+        v_c9,
+        case when jsonb_array_length(coalesce(s->'registrados', '[]'::jsonb)) = 0 then 'no lo registra' else 'LO REGISTRA' end);
+    end loop;
+    r := pg_temp.b17_rec(m1);
+    if r->'elige'->0->>'accion' = 'gasto' then
+      h := pg_temp.b17_hacer(m1, 'gasto', r->'elige'->0->'datos', '{"fuente":"recomendacion"}');
+    end if;
+    v_obt := v_obt || format(' | la tarjeta del primero: %s | con ese toque: %s',
+      case when r->>'pill' = 'Lo deshiciste' and r->'elige'->0->>'boton' = 'Es ese gasto' and r->'elige'->0->'datos'->>'recibo' = '-1701651'
+           then 'dice «Lo deshiciste» y ofrece «Es ese gasto»' else 'NO: ' || left(coalesce(r::text, 'nada'), 300) end,
+      case when (h->>'hecho')::boolean and pg_temp.b17_sf_pd(-1701651) = 'no_aplica/en_banco'
+           then 'registrado con su gasto, cuadre 20 ' || pg_temp.b17_sf_ctl(20) else 'NO: ' || left(coalesce(h::text, 'no se tocó'), 300) end);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (165, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 166. (revisión) LO QUE DEJA UN CUADRE EN ROJO SE ALCANZA DESDE LAS LISTAS, POR VIEJO QUE SEA.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; s jsonb; l jsonb; r jsonb; v_h uuid; f public.puente_en_banco; i int; v_det text;
+  v_nom text := '(revisión) LO QUE TIENE EN ROJO UN CUADRE DE LA BANDEJA SE VE EN SUS LISTAS AUNQUE TENGA MÁS DE 14 DÍAS: las listas «Registrado solo» y «Lo que contestaste estos días» enseñan 14 días. Antes, un registro que entró solo fuera de lo permitido (cuadre 20) o un gasto unido a su cargo que ya no dice lo mismo (cuadre 26), pasados esos días, dejaban el cuadre en rojo y el cierre parado sin nada que tocar en la pantalla. Aquí: un cargo registrado hace 20 días a una obra y apuntado como «entró solo» (a mano: la rutina no registra solo a una obra sin su gasto de Operaciones) sale en «Registrado solo» y se deshace desde ahí; dos uniones de hace 20 días (una con el toque de Edgar, otra de la rutina), en verde, ya no se enseñan; al cambiar el total de un gasto y la obra del otro, el 26 se pone rojo, las dos salen en su lista (la del toque en «Lo que contestaste estos días», la de la rutina en «Registrado solo»), el detalle del cuadre dice en cuál está cada una, y se separan desde ahí.';
+  v_esp text := 'entró solo hace 20 días, a una obra: cuadre 20 ROJO, está en «Registrado solo» | deshecho desde ahí: cuadre 20 verde, el cargo pendiente | '
+                'dos uniones de hace 20 días: 26 verde, ya no se enseñan | cambian los gastos: 26 ROJO, la del toque está en «Lo que contestaste '
+                'estos días», la de la rutina está en «Registrado solo», el detalle dice dónde está cada una | separadas desde ahí: 26 verde';
+begin
+  if pg_temp.b17_omitir(166, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_sf_casilla(true);
+    -- (el cargo se registra por la puerta del banco, sin pasar por la Bandeja, y su «entró solo» de hace 20 días se apunta a mano,
+    -- como en la 26 y la 125: lo registrado en la Bandeja no deja mover su fecha)
+    m1 := pg_temp.b17_mov('B17-166A', -166.61, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_banco_clasificar(m1, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', 'b17-prueba-a')), 'c17-pruebas: registrado por Banco');
+    perform pg_temp.b17_ser('editor');
+    v_h := gen_random_uuid();
+    perform set_config('mx_bandeja.escribe', 'bandeja_hechos', true);
+    insert into bandeja_hechos (id, movimiento_id, accion, datos, texto, fuente, solo, memoria_clave, monto, por, asiento_id, el)
+    values (v_h, m1, 'gasto', '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', 'c17-pruebas: marcado como solo, a una obra, hace 20 días', 'solo', true,
+            'C:ZZ BDIECISIETE SUPPLY', -166.61, pg_temp.b17('dueno')::uuid, (select mb.asiento_id from movimientos_banco mb where mb.id = m1),
+            now() - interval '20 days');
+    perform set_config('mx_bandeja.escribe', '', true);
+    l := pg_temp.b17_leer('{}'::jsonb);
+    v_obt := format('entró solo hace 20 días, a una obra: cuadre 20 %s, %s', pg_temp.b17_sf_ctl(20),
+                    case when exists (select 1 from jsonb_array_elements(l->'solos') t(x) where t.x->>'hecho_id' = v_h::text)
+                         then 'está en «Registrado solo»' else 'NO ESTÁ EN NINGUNA LISTA' end);
+    perform pg_temp.b17_ser('dueno');
+    r := fn_bandeja_deshacer(v_h, 'c17-pruebas: lo deshago desde la lista');
+    perform pg_temp.b17_ser('editor');
+    v_obt := v_obt || ' | deshecho desde ahí: cuadre 20 ' || pg_temp.b17_sf_ctl(20) || ', el cargo ' || (select mb.estado from movimientos_banco mb where mb.id = m1);
+    -- dos uniones de hace 20 días (apuntadas a mano con su sello: la tabla no deja mover la fecha de una fila)
+    m2 := pg_temp.b17_eb_cargo('B17-166B', 266.62);
+    m3 := pg_temp.b17_eb_cargo('B17-166C', 366.63);
+    perform pg_temp.b17_sf(-1701662, 'b17-prueba-a', 266.62, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf(-1701663, 'b17-prueba-a', 366.63, 'ZZ BDIECISIETE SUPPLY');
+    for i in 1 .. 2 loop
+      f := null;
+      f.id := gen_random_uuid();
+      f.recibo_id := -1701661 - i;
+      f.movimiento_id := case i when 1 then m2 else m3 end;
+      f.asiento_id := (select mb.asiento_id from movimientos_banco mb where mb.id = f.movimiento_id);
+      f.orden := 2;
+      f.monto := case i when 1 then 266.62 else 366.63 end;
+      f.origen := case i when 1 then 'toque' else 'solo' end;
+      f.documento := fn_puente_en_banco_documento(f.recibo_id);
+      f.creado_por := pg_temp.b17('dueno')::uuid;
+      f.creado_el := now() - interval '20 days';
+      f.sello := fn_puentes_en_banco_sello(f);
+      perform set_config('mx_puente.escribe', 'puente_en_banco', true);
+      insert into puente_en_banco (id, recibo_id, movimiento_id, asiento_id, orden, monto, origen, documento, motivo, creado_por, creado_el, sello)
+      values (f.id, f.recibo_id, f.movimiento_id, f.asiento_id, f.orden, f.monto, f.origen, f.documento, f.motivo, f.creado_por, f.creado_el, f.sello);
+      perform set_config('mx_puente.escribe', '', true);
+      perform fn_puente_recibo(f.recibo_id, 'correr');
+    end loop;
+    l := pg_temp.b17_leer('{}'::jsonb);
+    v_obt := v_obt || format(' | dos uniones de hace 20 días: 26 %s, %s', pg_temp.b17_sf_ctl(26),
+                             case when exists (select 1 from jsonb_array_elements((l->'solos') || (l->'recientes')) t(x)
+                                                where t.x->'union'->>'recibo' in ('-1701662', '-1701663'))
+                                  then 'SE ENSEÑAN' else 'ya no se enseñan' end);
+    update recibos set total = 270.00 where id = -1701662;
+    perform fn_puente_recibo(-1701662, 'correr');
+    update recibos set proyecto_id = 'b17-prueba-b' where id = -1701663;
+    perform fn_puente_recibo(-1701663, 'correr');
+    l := pg_temp.b17_leer('{}'::jsonb);
+    v_det := (select k.detalle from fn_bandeja_control() k where k.orden = 26);
+    v_obt := v_obt || format(' | cambian los gastos: 26 %s, %s, %s, %s', pg_temp.b17_sf_ctl(26),
+      case when exists (select 1 from jsonb_array_elements(l->'recientes') t(x) where t.x->'union'->>'recibo' = '-1701662')
+           then 'la del toque está en «Lo que contestaste estos días»' else 'LA DEL TOQUE NO ESTÁ EN SU LISTA' end,
+      case when exists (select 1 from jsonb_array_elements(l->'solos') t(x) where t.x->'union'->>'recibo' = '-1701663')
+           then 'la de la rutina está en «Registrado solo»' else 'LA DE LA RUTINA NO ESTÁ EN SU LISTA' end,
+      case when v_det ~ 'recibo -1701662, [^;]*\(está en «Lo que contestaste estos días»\)'
+                and v_det ~ 'recibo -1701663, [^;]*\(está en «Registrado solo»\)'
+           then 'el detalle dice dónde está cada una' else 'EL DETALLE NO DICE DÓNDE: ' || left(coalesce(v_det, 'nulo'), 400) end);
+    r := pg_temp.b17_unir(m2, -1701662, '{"separa": true, "motivo": "c17-pruebas: ya no dicen lo mismo"}');
+    r := pg_temp.b17_unir(m3, -1701663, '{"separa": true, "motivo": "c17-pruebas: ya no dicen lo mismo"}');
+    v_obt := v_obt || ' | separadas desde ahí: 26 ' || pg_temp.b17_sf_ctl(26);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (166, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 167. (revisión) UNA TARJETA QUE FALLA NO PARA LA RUTINA.
+do $$
+declare
+  v_obt text; m0 uuid; ma uuid; mb2 uuid; mc uuid; md uuid; me uuid; mf uuid; s jsonb; r jsonb; r2 jsonb; l jsonb; u jsonb; v_n bigint;
+  a text; b text; c text; d text; e text; v_dia text := fn_bandeja_dia(pg_temp.b17_d());
+  v_nom text := '(revisión) UNA TARJETA QUE FALLA NO PARA LA RUTINA QUE REGISTRA SOLA: seis cosas esperan a la rutina: tres cargos de un comercio con su regla «que entre solo», dos cargos de la tarjeta con su gasto de Operaciones sin foto, y un gasto sin foto cuyo cargo ya estaba registrado (se une). El libro rechaza dos de los cargos (un fallo forzado para sus montos, uno de cada clase). Antes la rutina entera se caía: no entraba nada, ni lo que no tenía nada que ver, y la Bandeja prometía «entra igual al abrir la Bandeja». Ahora cada tarjeta va aparte: al abrir la Bandeja (la llamada de la pantalla) entran las otras tres y se une el gasto, y las dos que fallan quedan como estaban y la llamada dice cuáles y por qué; la tarea programada hace lo mismo, deja apuntadas las dos (con su porqué técnico, aparte), el control 80 lo dice, y la Bandeja le cuenta a Edgar cuáles son (día, monto y lo que dice el banco) y que esperan su respuesta en su tarjeta. Una segunda pasada no registra nada más, no falla y no las apunta dos veces.';
+  v_esp text := 'al abrir la Bandeja: 3 solos, 1 unido, 2 que no pudo (dice cuáles y por qué), esas dos siguen pendientes | la tarea programada: 3 '
+                'registrados, 1 unido, 2 que no pudo, +3 asientos, apuntadas 2 con su porqué, sin «error» | el control 80: ROJO, con las dos | '
+                'la Bandeja lo cuenta: La tarea que registra sola no pudo registrar 2 cargos: el del {hoy} por $77.67 («ZZ BDIECISIETE PAPELERIA '
+                '0042 OCALA FL»); el del {hoy} por $78.67 («ZZ BDIECISIETE SUPPLY 0042 OCALA FL»). Esperan tu respuesta en su tarjeta. | otra '
+                'pasada: 0 registrados, +0 asientos, apuntadas 2, sin «error»';
+begin
+  if pg_temp.b17_omitir(167, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_sf_casilla(true);
+    m0 := pg_temp.b17_mov('B17-167Z', -41.67, 'ZZ BDIECISIETE PAPELERIA 0042 OCALA FL');
+    r := pg_temp.b17_hacer(m0, 'gasto', '{"cuenta":"6500"}', '{"recordar": true, "solo": true, "fuente": "mas"}');
+    ma := pg_temp.b17_mov('B17-167A', -63.67, 'ZZ BDIECISIETE PAPELERIA 0042 OCALA FL', null, null, pg_temp.b17_d() - 1);
+    mb2 := pg_temp.b17_mov('B17-167B', -77.67, 'ZZ BDIECISIETE PAPELERIA 0042 OCALA FL');
+    mc := pg_temp.b17_mov('B17-167C', -85.67, 'ZZ BDIECISIETE PAPELERIA 0042 OCALA FL');
+    perform pg_temp.b17_sf(-1701671, 'b17-prueba-a', 167.71, 'ZZ BDIECISIETE SUPPLY');
+    md := pg_temp.b17_mov('B17-167D', -167.71, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    perform pg_temp.b17_sf(-1701672, 'b17-prueba-a', 78.67, 'ZZ BDIECISIETE SUPPLY');
+    me := pg_temp.b17_mov('B17-167E', -78.67, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    mf := pg_temp.b17_eb_cargo('B17-167F', 267.73);
+    perform pg_temp.b17_sf(-1701673, 'b17-prueba-a', 267.73, 'ZZ BDIECISIETE SUPPLY');
+    -- EL FALLO FORZADO: el libro rechaza las líneas de esos dos montos (un disparador de prueba; se deshace con la prueba)
+    execute $f$ create function pg_temp.b17_falla() returns trigger language plpgsql as $t$
+      begin if abs(new.monto) in (77.67, 78.67) then raise exception 'c17-pruebas: fallo forzado'; end if; return new; end $t$ $f$;
+    execute 'create trigger zz_b17_falla before insert on public.asiento_lineas for each row execute function pg_temp.b17_falla()';
+    -- a) LA LLAMADA DE LA PANTALLA (su reloj corto, el de siempre), y se deshace para que la tarea programada empiece igual
+    begin
+      s := pg_temp.b17_solo(jsonb_build_object('movimientos', jsonb_build_array(ma, mb2, mc, md, me, mf), 'recibos', jsonb_build_array(-1701673)));
+      a := format('%s solos, %s unido, %s que no pudo (%s), %s', jsonb_array_length(coalesce(s->'registrados', '[]'::jsonb)),
+                  jsonb_array_length(coalesce(s->'unidos', '[]'::jsonb)), jsonb_array_length(coalesce(s->'fallidas', '[]'::jsonb)),
+                  case when (select count(*) from jsonb_array_elements(coalesce(s->'fallidas', '[]'::jsonb)) t(x)
+                              where (t.x->>'movimiento_id')::uuid in (mb2, me) and t.x->>'error' like 'P0001: c17-pruebas: fallo forzado%'
+                                and t.x ? 'fecha' and t.x ? 'monto' and t.x ? 'descripcion') = 2
+                       then 'dice cuáles y por qué' else 'NO DICE CUÁLES: ' || left(coalesce(s->'fallidas', 'null'::jsonb)::text, 300) end,
+                  case when (select count(*) from movimientos_banco mb where mb.id in (mb2, me) and mb.estado = 'pendiente') = 2
+                            and (select count(*) from movimientos_banco mb where mb.id in (ma, mc, md) and mb.estado = 'casado') = 3
+                       then 'esas dos siguen pendientes' else 'NO QUEDAN COMO DEBEN' end);
+      raise exception using errcode = 'MXT01';
+    exception
+      when sqlstate 'MXT01' then null;
+      when others then
+        perform pg_temp.b17_ser('editor');
+        a := 'LA RUTINA ENTERA FALLA (' || sqlstate || '), y entraron ' || (select count(*) from movimientos_banco mb where mb.id in (ma, mc, md) and mb.estado = 'casado');
+    end;
+    -- b) LA TAREA PROGRAMADA
+    select count(*) into v_n from asientos;
+    r := fn_bandeja_solo_programado();
+    u := (select g.solo_ultimo from bandeja_config g where g.id = 1);
+    b := format('%s registrados, %s unido, %s que no pudo, +%s asientos, apuntadas %s%s, %s', coalesce(r->>'registrados', '-'), coalesce(r->>'unidos', '0'),
+                coalesce(r->>'fallidas', '0'), (select count(*) from asientos) - v_n,
+                coalesce(jsonb_array_length(case when jsonb_typeof(u->'fallidas') = 'array' then u->'fallidas' end)::text, '0'),
+                case when (select count(*) from jsonb_array_elements(case when jsonb_typeof(u->'fallidas') = 'array' then u->'fallidas' else '[]'::jsonb end) t(x)
+                            where (t.x->>'movimiento_id')::uuid in (mb2, me) and t.x->>'error' like 'P0001: c17-pruebas: fallo forzado%') = 2
+                     then ' con su porqué' else ' SIN SU PORQUÉ' end,
+                case when u ? 'error' then 'CON «error»: ' || left(u->>'error', 80) else 'sin «error»' end);
+    c := (select case when k.ok then 'verde' else 'ROJO' end
+                 || case when k.filas = 2 and k.detalle like '%-77.67%' and k.detalle like '%-78.67%' then ', con las dos' else ', SIN LAS DOS: ' || left(coalesce(k.detalle, 'nulo'), 200) end
+            from fn_bandeja_control() k where k.orden = 80);
+    l := pg_temp.b17_leer('{}'::jsonb);
+    d := coalesce((select string_agg(t.x->>'texto', ' ; ') from jsonb_array_elements(l->'control') t(x) where t.x->>'orden' = '80'), 'NO LO CUENTA');
+    -- c) OTRA PASADA
+    select count(*) into v_n from asientos;
+    r2 := fn_bandeja_solo_programado();
+    u := (select g.solo_ultimo from bandeja_config g where g.id = 1);
+    e := format('%s registrados, +%s asientos, apuntadas %s, %s', coalesce(r2->>'registrados', '-'), (select count(*) from asientos) - v_n,
+                coalesce(jsonb_array_length(case when jsonb_typeof(u->'fallidas') = 'array' then u->'fallidas' end)::text, '0'),
+                case when u ? 'error' then 'CON «error»: ' || left(u->>'error', 80) else 'sin «error»' end);
+    v_obt := replace(format('al abrir la Bandeja: %s | la tarea programada: %s | el control 80: %s | la Bandeja lo cuenta: %s | otra pasada: %s', a, b, c, d, e),
+                     v_dia, '{hoy}');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (167, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 168. (C-F43, revisión) EL CARGO DE UN MES YA CERRADO SE PREGUNTA.
+do $$
+declare
+  v_obt text; m1 uuid; s jsonb; r jsonb; h jsonb; v_c date := date_trunc('month', pg_temp.b17_d())::date - 6; v_ab date; v_frase text;
+  v_nom text := '(C-F43, revisión) EL CARGO DE UN MES YA CERRADO NO ENTRA SOLO: SE PREGUNTA. Un cargo de la tarjeta del mes pasado, que cuadra exacto con su gasto de Operaciones sin foto, y ese mes ya está cerrado. Antes la rutina lo registraba sola con la fecha del primer día abierto, sin decir nada. Ahora la regla dice por qué no (su mes ya está cerrado), la rutina no lo registra, la tarjeta lo propone y dice en llano con qué fecha quedará en el libro, con «Así es» entra (un solo toque, como siempre) con esa fecha, y lo que queda escrito lo dice.';
+  v_esp text := 'la regla: 1:mes_cerrado | la rutina: no lo registra | la tarjeta: lo propone, dice que no entra solo porque su mes ya está cerrado, y '
+                'con qué fecha quedará | «Así es»: registrado con su gasto, con la fecha del primer día abierto, y lo dice';
+begin
+  if pg_temp.b17_omitir(168, v_nom, v_esp) then return; end if;
+  if not exists (select 1 from periodos p where p.tipo = 'mes' and v_c between p.desde and p.hasta) then
+    insert into _pruebas values (168, v_nom, v_esp, 'omitida: el mes anterior al del día de las pruebas no está en el libro: corre otro mes', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_sf_casilla(true);
+    perform pg_temp.b17_sf(-1701681, 'b17-prueba-a', 168.81, 'ZZ BDIECISIETE SUPPLY', '9917', null, null, 'sin_foto', v_c - 1);
+    m1 := pg_temp.b17_mov('B17-168A', -168.81, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917', v_c);
+    perform pg_temp.b17_cerrar_hasta(v_c);
+    v_ab := (select min(p.desde) from periodos p where p.tipo = 'mes' and p.estado = 'abierto' and p.desde > v_c);
+    v_frase := format(' El mes de este cargo ya está cerrado: en el libro queda con fecha del %s, el primer día abierto.', fn_bandeja_dia(v_ab));
+    v_obt := 'la regla: ' || pg_temp.b17_sf_dos(m1);
+    s := pg_temp.b17_solo(jsonb_build_object('movimientos', jsonb_build_array(m1)));
+    v_obt := v_obt || ' | la rutina: ' || case when jsonb_array_length(coalesce(s->'registrados', '[]'::jsonb)) = 0
+                                                 and (select mb.estado from movimientos_banco mb where mb.id = m1) = 'pendiente'
+                                            then 'no lo registra' else 'LO REGISTRA SOLA, con fecha ' || coalesce((select a.fecha_contable::text from asientos a
+                                                   join movimientos_banco mb on mb.asiento_id = a.id where mb.id = m1), '-') end;
+    r := pg_temp.b17_rec(m1);
+    v_obt := v_obt || ' | la tarjeta: ' || case when r->>'accion' = 'gasto' and r->'datos'->>'recibo' = '-1701681'
+                                                  and r->>'porque' like '%No lo registro solo: su mes ya está cerrado.'
+                                                  and position(v_frase in coalesce(r->>'texto', '')) > 0
+                                             then 'lo propone, dice que no entra solo porque su mes ya está cerrado, y con qué fecha quedará'
+                                             else 'NO: ' || left(coalesce(r::text, 'nada'), 500) end;
+    if r->>'accion' = 'gasto' and (select mb.estado from movimientos_banco mb where mb.id = m1) = 'pendiente' then
+      h := pg_temp.b17_hacer(m1, r->>'accion', r->'datos', '{"fuente":"recomendacion"}');
+    end if;
+    v_obt := v_obt || ' | «Así es»: ' || case when (h->>'hecho')::boolean and pg_temp.b17_sf_pd(-1701681) = 'no_aplica/en_banco'
+                                                and (select a.fecha_contable from asientos a join movimientos_banco mb on mb.asiento_id = a.id where mb.id = m1) = v_ab
+                                                and position(v_frase in coalesce(h->>'texto', '')) > 0
+                                                and position(v_frase in coalesce((select hh.texto from bandeja_hechos hh where hh.id = (h->>'hecho_id')::uuid), '')) > 0
+                                           then 'registrado con su gasto, con la fecha del primer día abierto, y lo dice'
+                                           else 'NO: ' || left(coalesce(h::text, 'no se tocó'), 400) end;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (168, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 169. (C-F43, revisión) LA CUENTA QUE NO LLEVA OBRA: NI LA TARJETA NI «REGISTRADO SOLO» NOMBRAN UNA.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; s jsonb; r jsonb; v_t text;
+  v_nom text := '(C-F43, revisión) SI LA CUENTA DEL GASTO NO LLEVA OBRA, NO SE NOMBRA NINGUNA: dos gastos sin foto de una categoría cuya cuenta no lleva obra, anotados en Operaciones con su obra (y uno con su CO), y sus cargos de la tarjeta. El asiento entra sin obra (la 137), pero la tarjeta y el texto de «Registrado solo» decían «a la obra … (CO …)»: no era verdad. Ahora ni lo que la rutina deja escrito, ni la tarjeta (su texto y su renglón «De Operaciones»), nombran la obra ni el CO.';
+  v_esp text := 'entró solo: su texto no nombra obra ni CO, y el asiento va sin obra | la tarjeta del otro: no nombra obra ni CO';
+begin
+  if pg_temp.b17_omitir(169, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    insert into cuentas (codigo, nombre, nombre_en, tipo, saldo_normal, imputable, regla_obra, regla_cost_code)
+    values ('6400-9917', 'c17-pruebas: gasto de prueba sin obra', 'c17 test expense', 'gasto', 'debe', true, 'prohibida', 'prohibida')
+    on conflict do nothing;
+    perform fn_mapeo_categoria('herramienta', '6400-9917');
+    perform pg_temp.b17_sf(-1701691, 'b17-prueba-a', 169.91, 'ZZ BDIECISIETE SUPPLY', '9917', 'CO-4');
+    perform pg_temp.b17_sf(-1701692, 'b17-prueba-a', 269.92, 'ZZ BDIECISIETE SUPPLY', '9917', 'CO-4');
+    update recibos set categoria = 'herramienta' where id in (-1701691, -1701692);
+    perform fn_puente_recibo(-1701691, 'correr');
+    perform fn_puente_recibo(-1701692, 'correr');
+    m1 := pg_temp.b17_mov('B17-169A', -169.91, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    m2 := pg_temp.b17_mov('B17-169B', -269.92, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    perform pg_temp.b17_sf_casilla(true);
+    s := pg_temp.b17_solo(jsonb_build_object('movimientos', jsonb_build_array(m1)));
+    v_t := (select hh.texto from bandeja_hechos hh where hh.movimiento_id = m1 and hh.solo and hh.deshecho_el is null);
+    v_obt := 'entró solo: ' || case when v_t is null then 'NO ENTRÓ: ' || left(s::text, 300)
+                                    when v_t ~ 'B17 PRUEBA|a la obra|CO-4| CO ' then 'SU TEXTO NOMBRA LA OBRA O EL CO: ' || v_t
+                                    when v_t not like 'Es el gasto que anotaste en Operaciones el %: $169.91 de «c17-pruebas: gasto de prueba sin obra». El banco prueba el pago;%'
+                                      then 'OTRO TEXTO: ' || v_t
+                                    else 'su texto no nombra obra ni CO' end
+             || case when exists (select 1 from asiento_lineas al join movimientos_banco mb on mb.asiento_id = al.asiento_id
+                                   where mb.id = m1 and al.cuenta = '6400-9917' and al.proyecto_id is null) then ', y el asiento va sin obra'
+                     else ', Y EL ASIENTO NO VA COMO DEBE' end;
+    perform pg_temp.b17_sf_casilla(false);
+    r := pg_temp.b17_rec(m2);
+    v_obt := v_obt || ' | la tarjeta del otro: ' || case when r->'datos'->>'recibo' is distinct from '-1701692' then 'NO LO PROPONE: ' || left(coalesce(r::text, 'nada'), 300)
+                                                        when concat_ws(' ', r->>'texto', r->>'porque', r->>'aviso', r->>'confirma') ~ 'B17 PRUEBA|a la obra|CO-4| CO '
+                                                          then 'NOMBRA LA OBRA O EL CO: ' || left(r::text, 500)
+                                                        else 'no nombra obra ni CO' end;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (169, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 170. (C-F43, revisión) DOS GASTOS SIN FOTO POR EL MISMO MONTO: LA FRASE NOMBRA EL OTRO.
+do $$
+declare
+  v_obt text; m1 uuid; r jsonb; r0 jsonb; r1 jsonb; v_dia text := fn_bandeja_dia(pg_temp.b17_d()); v_rec bigint; v_otro bigint; v_ob text;
+  v_nom text := '(C-F43, revisión) CON DOS GASTOS SIN FOTO DEL MISMO MONTO, LA TARJETA DICE CUÁL ES EL OTRO Y QUÉ HACER: Edgar anotó en Operaciones dos gastos sin foto por el mismo monto (uno con la tarjeta, en la obra A; otro con débito, en la obra B) y llega un cargo de la tarjeta por ese monto. La tarjeta propone el de la tarjeta y no lo registra sola. Con «Así es» frena y pide el porqué: antes la frase mandaba a contestar «Así es» «en lo que ella propone» (un círculo: era la misma tarjeta); ahora nombra el otro gasto (su día y su obra) y dice qué hacer. Con el porqué, entra con el gasto propuesto y el otro sigue esperando su foto.';
+  v_esp text := 'la tarjeta: propone un gasto y dice que hay otro | «Así es»: no registra, pide el porqué y dice: Anotaste en Operaciones otro gasto sin '
+                'foto por este mismo monto (el del {hoy}, de la obra {la otra}). Este cargo es la compra de uno solo de los dos. Si es la del gasto con '
+                'el que lo vas a registrar, escribe por qué (qué los distingue) y lo registro con él; el otro gasto se queda como está, esperando. | '
+                'con el porqué: registrado con ese gasto, y el otro sigue esperando';
+begin
+  if pg_temp.b17_omitir(170, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_sf(-1701701, 'b17-prueba-a', 170.47, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf(-1701702, 'b17-prueba-b', 170.47, 'ZZ BDIECISIETE SUPPLY', null);
+    update recibos set metodo_pago = 'debito' where id = -1701702;
+    perform fn_puente_recibo(-1701702, 'correr');
+    perform pg_temp.b17_sf_casilla(true);
+    m1 := pg_temp.b17_mov('B17-170A', -170.47, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    r := pg_temp.b17_rec(m1);
+    v_rec := (r->'datos'->>'recibo')::bigint;
+    v_otro := case v_rec when -1701701 then -1701702 else -1701701 end;
+    v_ob := (select p.nombre from recibos x join proyectos p on p.id = btrim(x.proyecto_id) where x.id = v_otro);
+    v_obt := 'la tarjeta: ' || case when v_rec in (-1701701, -1701702) and r->>'porque' like '%No lo registro solo: hay además otro recibo por ese monto%'
+                                    then 'propone un gasto y dice que hay otro' else 'NO: ' || left(coalesce(r::text, 'nada'), 400) end;
+    r0 := pg_temp.b17_hacer(m1, r->>'accion', r->'datos', '{"fuente":"recomendacion"}');
+    v_obt := v_obt || ' | «Así es»: ' || case when not coalesce((r0->>'hecho')::boolean, false) and coalesce((r0->>'pide_motivo')::boolean, false)
+                                                and (select mb.estado from movimientos_banco mb where mb.id = m1) = 'pendiente'
+                                           then 'no registra, pide el porqué y dice: ' || coalesce(r0->>'texto', r0->>'por_que', r0::text)
+                                           else 'NO: ' || left(r0::text, 400) end;
+    r1 := pg_temp.b17_hacer(m1, r->>'accion', r->'datos',
+                            jsonb_build_object('fuente', 'recomendacion', 'motivo', 'c17-pruebas: es la de la tarjeta', 'visto', r0->>'freno'));
+    v_obt := v_obt || ' | con el porqué: ' || case when coalesce((r1->>'hecho')::boolean, false) and pg_temp.b17_sf_pd(v_rec) = 'no_aplica/en_banco'
+                                                     and pg_temp.b17_sf_pd(v_otro) = 'pendiente/sin_foto'
+                                                then 'registrado con ese gasto, y el otro sigue esperando'
+                                                else 'NO: ' || left(r1::text, 400) || ' · ' || pg_temp.b17_sf_pd(v_rec) || ' · ' || pg_temp.b17_sf_pd(v_otro) end;
+    v_obt := replace(replace(v_obt, v_dia, '{hoy}'), coalesce(v_ob, '¿?'), '{la otra}');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (170, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 171. (revisión) EL CUADRE 25 TAMBIÉN SE LE CUENTA A EDGAR.
+do $$
+declare
+  v_obt text; m1 uuid; s jsonb; l jsonb; v_b uuid;
+  v_nom text := '(revisión) SI UN GASTO DE OPERACIONES QUEDA DOS VECES EN EL LIBRO, LA BANDEJA LO DICE: el cuadre 25 del control (ningún gasto de Operaciones está dos veces en el libro) frenaba el cierre sin que la Bandeja dijera nada: su lista de lo que cuenta en llano no lo tenía. Aquí un cargo entra solo con su gasto sin foto y, a mano (por la puerta interna del libro), se fuerza un segundo asiento del banco que enlaza ese mismo gasto: el 25 se pone rojo y la Bandeja lo cuenta con su frase; quitado el segundo, verde y ya no lo cuenta.';
+  v_esp text := 'en verde: no lo cuenta | un segundo enlace del mismo gasto: 25 ROJO, y la Bandeja dice: Un gasto de Operaciones está dos veces en el '
+                'libro. Hay que deshacer uno de sus dos registros: si no lo encuentras abajo, en lo que se registró, avisa a quien te lleva la app. | '
+                'sin él: 25 verde, no lo cuenta';
+begin
+  if pg_temp.b17_omitir(171, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_sf_casilla(true);
+    perform pg_temp.b17_sf(-1701711, 'b17-prueba-a', 171.25, 'ZZ BDIECISIETE SUPPLY');
+    m1 := pg_temp.b17_mov('B17-171A', -171.25, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    s := pg_temp.b17_solo(jsonb_build_object('movimientos', jsonb_build_array(m1)));
+    l := pg_temp.b17_leer('{}'::jsonb);
+    v_obt := 'en verde: ' || coalesce((select 'LO CUENTA: ' || (t.x->>'texto') from jsonb_array_elements(l->'control') t(x) where t.x->>'orden' = '25'), 'no lo cuenta');
+    v_b := (fn_postear_interno(jsonb_build_object('camino', 'puente', 'fecha', pg_temp.b17_d()::text, 'descripcion', 'c17-pruebas: otro enlace forzado',
+              'origen_tabla', 'movimientos_banco', 'origen_id', gen_random_uuid()::text,
+              'lineas', jsonb_build_array(jsonb_build_object('cuenta', '2100-9917', 'monto', '-171.25'),
+                                          jsonb_build_object('cuenta', '5100', 'monto', '171.25', 'proyecto_id', 'b17-prueba-a')),
+              'procedencia', jsonb_build_object('recibos_sin_foto', jsonb_build_array(jsonb_build_object('recibo', -1701711, 'orden', 2, 'monto', '171.25')))))->>'id')::uuid;
+    l := pg_temp.b17_leer('{}'::jsonb);
+    v_obt := v_obt || format(' | un segundo enlace del mismo gasto: 25 %s, %s', pg_temp.b17_sf_ctl(25),
+                             coalesce((select 'y la Bandeja dice: ' || (t.x->>'texto') from jsonb_array_elements(l->'control') t(x) where t.x->>'orden' = '25'),
+                                      'Y LA BANDEJA NO DICE NADA'));
+    perform fn_reversar_interno(v_b, 'c17-pruebas: fuera el enlace forzado', 'reverso', '{}'::jsonb);
+    l := pg_temp.b17_leer('{}'::jsonb);
+    v_obt := v_obt || format(' | sin él: 25 %s, %s', pg_temp.b17_sf_ctl(25),
+                             coalesce((select 'LO CUENTA' from jsonb_array_elements(l->'control') t(x) where t.x->>'orden' = '25'), 'no lo cuenta'));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (171, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 171).
 do $$
 declare
   v_obt text;
