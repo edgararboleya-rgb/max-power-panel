@@ -11,7 +11,7 @@
        botones y tarjetas de «Cobre y luz» (tandas 1 y 2). Con la v221 vieja, un teléfono
        que la tuviera guardada abría el portal sin ellos. -->
   <link rel="stylesheet" href="css/styles.css?v=238">
-  <link rel="stylesheet" href="css/portal.css?v=276">
+  <link rel="stylesheet" href="css/portal.css?v=325">
   <script>
     // «Aa» (letra grande) se pone ANTES de pintar, para que la página no salte al abrir
     (function () { try { if (localStorage.getItem("mp-text-large") === "1") document.documentElement.setAttribute("data-text", "large"); } catch (e) {} })();
@@ -44,7 +44,7 @@
     </footer>
   </div>
 
-  <script src="js/portal-frases.js?v=240"></script>
+  <script src="js/portal-frases.js?v=325"></script>
   <script src="assets/logo.js?v=236"></script>
   <script>
   (function () {
@@ -408,6 +408,78 @@
       return '<div class="panel" role="group" aria-label="' + esc(F(TXT.panelAria, { d: hechos, n: n })) + '">' + html + '</div>';
     }
 
+    // ---- O-D4 (9-dic): en la pantalla ancha (desde 1280 px) las columnas terminan parejas ----
+    // Antes cada tarjeta tenía su columna fija y una columna podía quedar 500 px (o más) más larga que la otra.
+    // Ahora, en el orden de importancia de siempre, cada tarjeta se pone en la columna que va más corta. No se mueve
+    // nada del documento: solo se le dice a cada tarjeta su columna y sus renglones (css/portal.css, «cl-parejo»).
+    // Por debajo de 1280 px, o si el navegador es viejo, la página queda exactamente como antes.
+    var PAREJO_PASO = 4, PAREJO_HUECO = 20, parejoVigia = null, parejoAncho = 0;
+    function parejoTarjetas(cuerpo) {
+      var lista = [].slice.call(cuerpo.querySelectorAll(".cl-sub > *, .cl-col-b > *"));
+      // el orden de importancia: el «order» de cada tarjeta y, a igual número, el orden en que están escritas
+      return lista.map(function (el, i) { return { el: el, o: Number(el.style.order) || 0, i: i }; })
+        .sort(function (a, b) { return a.o - b.o || a.i - b.i; }).map(function (x) { return x.el; });
+    }
+    function parejoQuitar(cuerpo) {
+      cuerpo.classList.remove("cl-parejo", "cl-parejo-3");
+      parejoTarjetas(cuerpo).forEach(function (el) { el.style.gridColumn = ""; el.style.gridRow = ""; });
+    }
+    function repartirColumnas() {
+      var cuerpo = caja.querySelector(".cl-cuerpo");
+      if (!cuerpo) return;
+      if (parejoVigia) { parejoVigia.disconnect(); parejoVigia = null; }
+      var ancha = window.innerWidth >= 1280 && window.CSS && CSS.supports && CSS.supports("display", "grid") && typeof ResizeObserver === "function";
+      if (!ancha) { parejoQuitar(cuerpo); return; }
+      parejoQuitar(cuerpo);
+      var tarjetas = parejoTarjetas(cuerpo);
+      // sin nada en la columna del trabajo, la rejilla de siempre ya reparte sola las tarjetas: no se toca
+      if (tarjetas.length < 2 || !cuerpo.querySelector(".cl-sub > *")) return;
+      // tres columnas desde 1600 px; con una propuesta por firmar, dos (la propuesta necesita el ancho para leerse)
+      var n = (window.innerWidth >= 1600 && !cuerpo.querySelector(".cl-propuesta")) ? 3 : 2;
+      cuerpo.classList.add("cl-parejo");
+      if (n === 3) cuerpo.classList.add("cl-parejo-3");
+      var col = [];   // la columna de cada tarjeta, decidida una sola vez (al abrir un pliegue la tarjeta no salta de columna)
+      function colocar(decidir) {
+        var fondo = [], k;
+        for (k = 0; k < n; k++) fondo.push(0);
+        tarjetas.forEach(function (el, i) {
+          var alto = el.getBoundingClientRect().height;
+          if (!alto) { el.style.gridColumn = ""; el.style.gridRow = ""; return; }
+          if (decidir) {
+            var c = 0;
+            // «firma esto» y las decisiones van juntas: una debajo de la otra
+            var pegada = i > 0 && /cl-(firmar|decisiones)/.test(el.className) && /cl-firmar/.test(tarjetas[i - 1].className) && col[i - 1] != null;
+            if (pegada) c = col[i - 1];
+            // 325: lo que se elige (la propuesta y la orden de cambio) va siempre a la izquierda, como antes de este reparto: si la
+            // orden de cambio ocupa la derecha, «firma esto» baja más de una pantalla
+            else if (/cl-propuesta/.test(el.className)) c = 0;
+            else for (k = 1; k < n; k++) if (fondo[k] < fondo[c] - 1) c = k;
+            col[i] = c;
+          }
+          // una tarjeta que nació escondida (sin alto) y aparece después: se le da entonces la columna que va más corta
+          if (col[i] == null) { var m = 0; for (k = 1; k < n; k++) if (fondo[k] < fondo[m] - 1) m = k; col[i] = m; }
+          var tramo = Math.ceil((alto + PAREJO_HUECO) / PAREJO_PASO);
+          el.style.gridColumn = String(col[i] + 1);
+          el.style.gridRow = (fondo[col[i]] + 1) + " / span " + tramo;
+          fondo[col[i]] += tramo;
+        });
+      }
+      colocar(true);
+      parejoAncho = window.innerWidth;
+      // si una tarjeta cambia de alto (se abre un pliegue, «ver todos», la letra grande), se vuelven a contar los renglones
+      var pendiente = 0;
+      parejoVigia = new ResizeObserver(function () {
+        if (pendiente) return;
+        pendiente = requestAnimationFrame(function () { pendiente = 0; if (cuerpo.classList.contains("cl-parejo")) colocar(false); });
+      });
+      tarjetas.forEach(function (el) { parejoVigia.observe(el); });
+    }
+    window.addEventListener("resize", function () {
+      if (window.innerWidth === parejoAncho) return;
+      parejoAncho = window.innerWidth;
+      repartirColumnas();
+    });
+
     var paqueteActual = null;   // el paquete de la obra, para saber si aplican los tres días
     var fotosLista = [];        // las fotos de la obra, para abrirlas en grande
     function pintar(p) {
@@ -452,15 +524,15 @@
         var varios = sows.length > 1;
         for (var k = 0; k < sows.length; k++) if (sows[k].elegida) { sowElegido = sows[k]; break; }
         opciones = sows.map(function (s) {
-          var incluye = (s.incluye || []).slice(0, 14).map(function (x) {
+          // O-D4 (9-dic): la lista ENTERA, sin tope (antes 14 renglones y 12 exclusiones: el cliente firmaba sin ver las demás)
+          var incluye = (s.incluye || []).map(function (x) {
             return '<li>' + esc(typeof x === "string" ? x : (x.item || x.titulo || "")) +
               (x && x.cantidad ? ' <span class="cl-op-cant">×' + esc(x.cantidad) + '</span>' : '') +
               (x && x.by_owner ? ' <span class="cl-op-cant">material by owner</span>' : '') + '</li>';
           }).join("");
-          // 12, no 6: quedarse callado a partir de la séptima exclusión en un
-          // documento que el cliente firma es la misma enfermedad que el $0 mudo.
-          // Coincide con el corte de lineasNoIncluye, así que no se pierde ninguna.
-          var noinc = (s.no_incluye || []).slice(0, 12).map(function (x) {
+          // Quedarse callado a partir de cierta exclusión en un documento que el
+          // cliente firma es la misma enfermedad que el $0 mudo: salen todas.
+          var noinc = (s.no_incluye || []).map(function (x) {
             return '<li>' + esc(typeof x === "string" ? x : (x.texto || "")) + '</li>'; }).join("");
           var adds = (s.addons || []).map(function (a) {
             var marcado = (s.addons_elegidos || []).indexOf(a.id) >= 0;
@@ -479,8 +551,10 @@
             (varios ? '<div class="cl-sow-letra">SOW ' + esc(s.letra_sow) + '</div>' : '') +
             '<div class="cl-op-tit">' + esc(s.titulo || ("SOW " + s.letra_sow)) + '</div>' +
             '<div class="cl-op-precio">' + usd(s.precio_base) + '</div>' +
-            (incluye ? '<ul class="cl-op-lista">' + incluye + '</ul>' : '') +
-            (noinc ? '<div class="cl-op-no">' + esc(TXT.opcNoInc) + '<ul>' + noinc + '</ul></div>' : '') +
+            // O-D4: las dos listas van en una caja (en la pantalla ancha, lado a lado: la tarjeta no queda el doble de alta que las demás)
+            ((incluye || noinc) ? '<div class="cl-op-listas' + (incluye && noinc ? ' dos' : '') + '">' +
+              (incluye ? '<ul class="cl-op-lista">' + incluye + '</ul>' : '') +
+              (noinc ? '<div class="cl-op-no">' + esc(TXT.opcNoInc) + '<ul>' + noinc + '</ul></div>' : '') + '</div>' : '') +
             (adds ? '<div class="cl-adds"><div class="cl-adds-tit">' + esc(TXT.opcAddT) + '</div>' + adds + '</div>' : '') +
             '<div class="cl-sow-cuentas">' +
               '<div class="cl-sow-fila"><span>' + esc(TXT.opcTotal) + '</span><strong data-total="' + s.id + '">' + usd(s.precio_base) + '</strong></div>' +
@@ -553,9 +627,10 @@
         var noIncComun = coNoIncComun(co); // [co-noinc-comun]
         var tarjetas = co.opciones.map(function (op) {
           var esta = !!(opElegida && opElegida === op);
-          var incluye = (op.incluye || []).slice(0, 14).map(function (x) {
+          // 325 (O-D4): enteras, como en la propuesta (antes 14 renglones y 12 exclusiones): también esto se firma
+          var incluye = (op.incluye || []).map(function (x) {
             return '<li>' + esc(typeof x === "string" ? x : (x && (x.item || x.titulo || x.texto)) || "") + '</li>'; }).join("");
-          var noinc = noIncComun ? "" : (op.no_incluye || []).slice(0, 12).map(function (x) { // [co-noinc-comun]: la común va abajo, una vez
+          var noinc = noIncComun ? "" : (op.no_incluye || []).map(function (x) { // [co-noinc-comun]: la común va abajo, una vez
             return '<li>' + esc(typeof x === "string" ? x : (x && x.texto) || "") + '</li>'; }).join("");
           return '<div class="cl-sow' + (esta ? ' elegida' : (opElegida ? ' apagada' : '')) + '" data-cocard="' + op.id + '" data-co="' + co.id + '">' +
             '<div class="cl-sow-letra">' + esc(F(TXT.coOpcion, { n: coNum(co, op) })) + '</div>' +
@@ -582,9 +657,9 @@
             'background:rgba(42,91,215,.08);border-radius:8px;font-size:.95rem;line-height:1.45">' + esc(co.nota ? String(co.nota) : TXT.coLeerPapel) + '</div>') +
           // ── /v41 [co-regla]
           '<div class="cl-sows">' + tarjetas + '</div>' +
-          // ── v41 (16-dic, Edgar) [co-noinc-comun]: la lista común, una vez, con el mismo estilo (hasta 12 líneas)
+          // ── v41 (16-dic, Edgar) [co-noinc-comun]: la lista común, una vez, con el mismo estilo y entera (325, O-D4)
           (noIncComun ? '<div class="cl-op-no cl-co-noinc" data-co-noinc="' + co.id + '" style="margin-top:.8rem">' +
-            esc(TXT.coNoIncTodas) + '<ul>' + noIncComun.slice(0, 12).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join("") +
+            esc(TXT.coNoIncTodas) + '<ul>' + noIncComun.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join("") +
             '</ul></div>' : '') +
           // ── /v41 [co-noinc-comun]
           '</section>';
@@ -903,9 +978,13 @@
 
       // ---- «Decisions we need from you» y «Job log» ----
       var pendientesDec = (p.decisiones || []).filter(function (d) { return !d.hecha; });
-      var decisiones = pendientesDec.length ? '<section class="card card-white cl-decisiones" style="order:11">' +
-        '<h2 class="label-cu cl-card-tit">' + esc(TXT.decT) + '</h2>' +
-        (p.decisiones || []).map(function (d) {
+      // O-D3 (9-dic): una decisión abierta frena la obra: va arriba, pegada a «firma esto» (order 4, antes 11),
+      // dice cuántas faltan, y las abiertas salen primero (las ya tomadas, al final)
+      var decisiones = pendientesDec.length ? '<section class="card card-white cl-decisiones" style="order:4">' +
+        '<div class="cl-fila-sep"><h2 class="label-cu cl-card-tit">' + esc(TXT.decT) + '</h2>' +
+          '<span class="chip chip-warn chip-pill cl-dec-cuenta"><i class="dot dot-warn"></i>' +
+            esc(pendientesDec.length === 1 ? (TXT.decFalta1 || "1") : F(TXT.decFaltanN || "{n}", { n: pendientesDec.length })) + '</span></div>' +
+        pendientesDec.concat((p.decisiones || []).filter(function (d) { return d.hecha; })).map(function (d) {
           return '<div class="cl-dec' + (d.hecha ? ' hecha' : '') + '"><div class="cl-dec-txt">' + esc(d.texto) +
             (d.fecha_limite && !d.hecha ? '<div class="cl-dec-fecha">' + svg("reloj", 18, 2) +
               esc(F(TXT.necesita, { x: fechaLlano(d.fecha_limite, { month: "long", day: "numeric" }) })) + '</div>' : '') + '</div>' +
@@ -989,11 +1068,13 @@
         '<div class="cl-cuerpo">' +
           '<div class="cl-col cl-col-a">' +
             '<div class="cl-sub cl-sub-1">' + ((opciones || cambiosHTML) ? opciones + cambiosHTML : etapas + trabajos) + '</div>' +
-            '<div class="cl-sub cl-sub-2">' + firmas + ((opciones || cambiosHTML) ? etapas + trabajos : '') + visita + decisiones + diario + '</div>' +
+            '<div class="cl-sub cl-sub-2">' + firmas + decisiones + ((opciones || cambiosHTML) ? etapas + trabajos : '') + visita + diario + '</div>' +
         // ── /v41 [co-lugar]
           '</div>' +
           '<div class="cl-col cl-col-b">' + deuda + par + inspecciones + documentos + pagos + garantia + contratista + '</div>' +
         '</div>';
+
+      repartirColumnas();
 
       // ---- Los manejadores de siempre ----
       caja.querySelectorAll("[data-revisar-aprobar]").forEach(function (b) {

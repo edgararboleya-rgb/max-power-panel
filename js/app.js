@@ -161,6 +161,8 @@
   // 28-nov (O-F1 + O-F2): para el equipo, fuera las FRASES que hablan de dinero («Cobrado al completo», «Facturado en
   // QuickBooks») y tapadas las cifras de las que quedan; « · » y los saltos de línea se conservan. El dueño, tal cual.
   const frasesEquipo = t => (usuario && usuario.finanzas) ? String(t ?? "") : D.sinFrasesDeDinero(t, "•••");
+  // «Inspección Rough»: el tipo es texto libre. A quien no ve dinero le llega sin esas frases; si no queda nada, «Inspección» sola
+  const inspDe = i => ("Inspección " + frasesEquipo(i && i.tipo).trim()).trim();
   // El título de una cita para el equipo: si entero hablaba de dinero («Recoger cheque de Ron») queda «Cita». El dueño, tal cual.
   const tituloCita = t => (usuario && usuario.finanzas) ? t : (frasesEquipo(t) || (String(t ?? "").trim() ? "Cita" : ""));
   // Un material como lo lee quien mira (la pantalla Materiales y «Enviar al supply» usan ESTA misma): al equipo, la descripción sin
@@ -200,7 +202,7 @@
       .filter(i => i.fecha && i.resultado === "programada" && !i.eventoId)
       .map(i => ({
         id: "insp-" + i.id, fecha: i.fecha, hora: "",
-        titulo: `Inspección ${i.tipo}`, proyecto: i.proyecto,
+        titulo: inspDe(i), proyecto: i.proyecto,
         nota: i.jurisdiccion ? "Jurisdicción: " + i.jurisdiccion : "",
         alerta: true
       })));
@@ -209,22 +211,93 @@
     pendientesTodos().filter(p => !p.resuelto && (!pid || p.proyecto === pid));
 
   // ---------- Avisos de error / carga ----------
-  function avisar(msg, esError) {
-    let $t = $("toast");
+  // (O-D13) EL AVISO ROJO NO SE VA SOLO. Un error se queda en pantalla hasta tocar «Entendido»: quien guarda con prisa (o con
+  // guantes) no se queda creyendo que algo se guardó cuando no se guardó. Los verdes siguen yéndose solos.
+  //  · NADA quita un rojo salvo su botón. Si mientras tanto llega un verde («Guardado ✓»), sale el primero, encima del rojo, sus
+  //    segundos y se va él solo; si llega otro error, se ven todos (la lista se desliza si son muchos). Así, quien falla una tarea y con prisa guarda bien la
+  //    siguiente no se queda solo con el «Guardado ✓».
+  //  · Con una ventana abierta encima (un <dialog> modal), el rojo se pinta DENTRO de ella (fuera no se podría tocar) y ARRIBA,
+  //    para no tapar el campo que hay que corregir ni los botones de guardar.
+  //  · El rótulo del botón va en su aria-label (lo pinta el CSS): el texto del aviso sigue siendo solo el mensaje.
+  let $aviso = null;
+  function avisoRojoPintar() {
+    const $t = $aviso;
+    if (!$t || !$t._rojos.length) return;
+    const ventana = [...document.querySelectorAll("dialog[open]")].filter(d => d.matches(":modal")).pop() || document.body;
+    if ($t.parentNode !== ventana) {
+      ventana.appendChild($t);
+      // al cerrarse la ventana, el aviso vuelve a la página (si no, se iría con ella)
+      if (ventana !== document.body) ventana.addEventListener("close", () => { const sigue = !$t.hidden; document.body.appendChild($t); if (sigue) avisoRojoPintar(); }, { once: true });
+    }
+    $t.className = "toast error toast-fijo" + (ventana !== document.body ? " toast-arriba" : "");
+    $t.setAttribute("role", "alert");
+    // el verde, primero: debajo de varios rojos salía cortado («tu reporte quedó guardado») y se iba sin que nadie lo leyera
+    $t.innerHTML = `<span class="toast-txt">${$t._verde ? `<span class="toast-verde">${esc($t._verde)}</span>` : ""}${
+      $t._rojos.map(m => `<span class="toast-rojo">${esc(m)}</span>`).join("")}</span><button type="button" class="toast-entendido" aria-label="Entendido"></button>`;
+    $t.hidden = false;
+    document.documentElement.style.setProperty("--aviso-alto", $t.offsetHeight + "px"); // el sitio que la página le deja abajo (styles.css)
+  }
+  // Fuera todo: al tocar «Entendido», y al salir de la cuenta (lo que decía era para quien estaba dentro)
+  function avisoVaciar() {
+    if (!$aviso) return;
+    clearTimeout($aviso._timer);
+    $aviso._rojos = []; $aviso._verde = ""; $aviso.textContent = ""; $aviso.hidden = true;
+  }
+  // Quitar el aviso desde otro trozo de la app (el reloj de un «Deshacer», por ejemplo): si hay un rojo, el rojo se queda
+  function avisoQuitar() {
+    const $t = $aviso;
+    if (!$t) return;
+    clearTimeout($t._timer);
+    if ($t._rojos.length && !$t.hidden) { $t._verde = ""; avisoRojoPintar(); } else $t.hidden = true;
+  }
+  // Un fallo de carga que nadie pidió (con mala señal, los papeles o las fotos): se va solo, como siempre. No sale encima de otro aviso
+  // (el «quedó guardado» de las horas importa más), ni si la franja «Sin señal» ya lo está diciendo.
+  function avisarDeFondo(msg) {
+    if (modoSinSenal || ($aviso && !$aviso.hidden)) return;
+    avisar(msg, true, true);
+  }
+  function avisar(msg, esError, seVaSolo) {
+    let $t = $aviso;
     if (!$t) {
-      $t = document.createElement("div");
+      $t = $aviso = document.createElement("div");
       $t.id = "toast";
+      $t._rojos = [];
+      $t._verde = "";
       // tocar el aviso lo quita y nada más: el toque no pasa a lo que tapa (su botón «Deshacer» sigue siendo un botón, y un aviso
-      // que lo lleva no se quita por tocar su texto: el «Deshacer» tiene que seguir ahí sus segundos)
-      $t.addEventListener("click", ev => { if (ev.target.closest(".toast-deshacer") || $t.querySelector(".toast-deshacer")) return; clearTimeout($t._timer); $t.hidden = true; });
+      // que lo lleva no se quita por tocar su texto: el «Deshacer» tiene que seguir ahí sus segundos). El rojo, solo con «Entendido»
+      $t.addEventListener("click", ev => {
+        if (ev.target.closest(".toast-entendido")) {
+          // el «Deshacer» de una tarea recién borrada, si sigue vivo, se queda sus segundos: solo se acusa el error
+          const deshacer = $t.querySelector(".toast-deshacer");
+          if (!deshacer) { avisoVaciar(); return; }
+          $t._rojos = []; $t.className = "toast"; $t.removeAttribute("role"); $t.textContent = $t._verde; $t.appendChild(deshacer); return;
+        }
+        if ($t._rojos.length) return;
+        if (ev.target.closest(".toast-deshacer") || $t.querySelector(".toast-deshacer")) return; clearTimeout($t._timer); $t.hidden = true; });
       document.body.appendChild($t);
     }
+    if (!$t.isConnected) document.body.appendChild($t);
+    // lo que ya no está en pantalla (se tocó «Entendido», o se vació), se fue. Un aviso nuevo NUNCA quita un rojo que sigue ahí
+    if ($t.hidden || !$t.firstChild) { $t._rojos = []; $t._verde = ""; }
+    const largo = Math.min(14000, Math.max(5000, String(msg || "").length * 70));
+    if ((esError && !seVaSolo) || $t._rojos.length) {
+      const m = String(msg || "");
+      // todos se quedan hasta «Entendido», aunque sean muchos (la lista tiene tope de alto y se desliza): ninguno echa a otro sin leer
+      if (esError) { $t._rojos = $t._rojos.filter(x => x !== m).concat(m); $t._verde = ""; }
+      else $t._verde = m;
+      clearTimeout($t._timer);
+      avisoRojoPintar();
+      if ($t._verde) $t._timer = setTimeout(avisoQuitar, largo);
+      return;
+    }
+    if ($t.parentNode !== document.body) document.body.appendChild($t);
+    $t.removeAttribute("role");
     $t.textContent = msg;
     $t.className = esError ? "toast error" : "toast";
     $t.hidden = false;
     clearTimeout($t._timer);
     // un aviso largo (los de la Bandeja: qué se registró, qué se quedó y por qué) se queda más: lo que tarda en leerse, hasta 14 s
-    $t._timer = setTimeout(() => { $t.hidden = true; }, Math.min(14000, Math.max(5000, String(msg || "").length * 70)));
+    $t._timer = setTimeout(() => { $t.hidden = true; }, largo);
   }
 
   // ============================================================
@@ -276,7 +349,7 @@
       for (let i = 0; i < 3; i++) {
         const codigo = await pedirDato(`Código del teléfono\n\nAbre Contraseñas (o tu app de códigos) y escribe los 6 dígitos de Max Power Panel${i ? ` (intento ${i + 1} de 3)` : ""}.`, "", { si: "Verificar", no: "Salir" });
         if (codigo === null) return false;
-        try { await DB.mfa.verificar(f.id, codigo); return true; }
+        try { await DB.mfa.verificar(f.id, codigo); avisoVaciar(); return true; }   // el rojo de un código malo ya no es verdad
         catch (err) { avisar(/invalid|incorrect|expired|wrong|code/i.test(err.message) ? "Ese código no es válido: mira el teléfono y vuelve a escribirlo." : "No se pudo verificar: " + err.message, true); }
       }
       return false;
@@ -328,7 +401,14 @@
   function leerCopia() {
     try {
       const c = JSON.parse(localStorage.getItem(COPIA_LLAVE) || "null");
-      return c && c.state && c.state.perfil && c.uid === DB.miUid() ? c : null;
+      if (!(c && c.state && c.state.perfil && c.uid === DB.miUid())) return null;
+      // (O-D11) la copia que guardó una versión anterior aún trae los teléfonos dentro del cliente: al equipo tampoco sin señal
+      // (si a medio actualizar falta la función en db.js, el cliente sale «Por confirmar»: sin ella no se abría nada sin señal)
+      const limpio = DB.sinContactos || (() => "");
+      if (c.state.perfil.rol !== "dueno") for (const p of c.state.proyectos || []) {
+        p.cliente = limpio(p.cliente) || "Por confirmar"; p.via = limpio(p.via) || "—";
+      }
+      return c;
     } catch { return null; }
   }
   const horaCopia = iso => new Intl.DateTimeFormat(LOCALE, { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
@@ -388,8 +468,8 @@
         pantallaSinSenal(arrancarApp);
         return;
       }
+      salirApp(); // primero salir (que vacía los avisos) y después decir por qué
       avisar("Error cargando los datos: " + err.message, true);
-      salirApp();
       return;
     }
     // (P3, 14-dic) lo que se acaba de bajar es lo de ahora: «Hoy» no lo vuelve a pedir entero (antes, al arrancar, las 38 tablas
@@ -401,8 +481,8 @@
   function entrarConEstado(recienBajado) {
     const perfil = state.perfil;
     if (!perfil) {
-      avisar("Tu cuenta no tiene perfil asignado. Avísale a Edgar.", true);
       salirApp();
+      avisar("Tu cuenta no tiene perfil asignado. Avísale a Edgar.", true);
       return;
     }
     usuario = {
@@ -433,8 +513,11 @@
   function salirApp() {
     DB.salir();
     try { localStorage.removeItem(COPIA_LLAVE); } catch { /* nada */ }
+    if (window.MXPPermisos) window.MXPPermisos.olvidar();   // O-H4: los permisos guardan su lista aparte (la del dueño, con sus notas)
     franjaSinSenal(null);
+    avisoVaciar(); // el rojo ya no se va solo: el del dueño puede llevar dinero, y no se queda para el que entre después
     modoSinSenal = false;
+    if (window.MXP_REPASO) window.MXP_REPASO.salir(); // (O-H2) su hoja no se queda abierta encima de la entrada
     state = null;
     usuario = null;
     $("btn-chat").hidden = true;
@@ -507,7 +590,8 @@
       guardarCopia(nuevo);
       if (modoSinSenal) { modoSinSenal = false; franjaSinSenal(null); }
     } catch (err) {
-      avisar(modoSinSenal || esFalloDeRed(err) ? "Sin señal: sigues viendo la copia del teléfono." : "Error actualizando: " + err.message, true);
+      if (modoSinSenal || esFalloDeRed(err)) avisarDeFondo("Sin señal: sigues viendo la copia del teléfono.");
+      else avisar("Error actualizando: " + err.message, true);
       return;
     }
     repintarVistaActiva(abrirId);
@@ -982,6 +1066,7 @@ function esFalloDeRed(err) {
       if ($("inicio-dudas")) { $("inicio-dudas").innerHTML = ""; $("inicio-dudas").hidden = true; }
       if ($("inicio-qb")) { $("inicio-qb").innerHTML = ""; $("inicio-qb").hidden = true; }
       pintarInicioCampo();
+      if (window.MXPPermisos) window.MXPPermisos.quitarInicio();   // O-H4: el aviso de permisos es solo del dueño
       return;
     }
     // El orden de la pantalla lo da index.html, por zonas (9-nov): «Para atender» (urgentes, dudas, avisos),
@@ -991,6 +1076,8 @@ function esFalloDeRed(err) {
     pintarInicioUrgentes();
     pintarInicioDudas();
     pintarInicioAvisos();
+    // O-H4: «Permisos por caducar» (js/permisos.js), en «Para atender», detrás de los avisos. 325: lo callado en el cerebro no sale
+    if (window.MXPPermisos) window.MXPPermisos.pintarInicio({ abrir: irDetalle, inspecciones: state.inspeccionesSinLeer ? null : state.inspecciones, silencios: state.silencios });
     pintarInicioVence();
     pintarInicioHoras();
     pintarInicioInspecciones();
@@ -1042,6 +1129,12 @@ function esFalloDeRed(err) {
       ['Caja 4" sq × 2-1/8"', "30.3 in³"]] },
   ];
   function pintarInicioEmpresa() {
+    // Alguien está escribiendo en una calculadora: no se le cambia a mitad de número (como la «Nota para Edgar»). Se pinta al salir de ella
+    const $calc = $("calc-obra");
+    if ($calc && $calc.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName)) {
+      if (!$calc._alSalir) { $calc._alSalir = true; $calc.addEventListener("focusout", () => setTimeout(() => { $calc._alSalir = false; if ($calc.isConnected) pintarInicioEmpresa(); }, 600), { once: true }); }   // 600: que el toque que lo sacó de ahí llegue a su botón
+      return;
+    }
     const docs = state.docsEmpresa || [];
     const hoy = hoyISO();
     const filaDoc = d => {
@@ -1106,6 +1199,7 @@ function esFalloDeRed(err) {
           </details>`).join("")}
         </details>
       </div>
+      <div class="inicio-card" id="calc-obra" hidden></div>
       ${usuario.finanzas && (state.contratistas || []).length ? `
       <div class="inicio-card">
         <div class="inicio-card-titulo">Contratistas (GC) y su portal</div>
@@ -1143,6 +1237,8 @@ function esFalloDeRed(err) {
           </div>`).join("")}
         </details>
       </div>` : ""}`;
+    // O-H19: las calculadoras de obra (js/calculadoras.js), junto a la guía del código. Sin dinero: las ve todo el equipo
+    if (window.MXPCalc) { $("calc-obra").hidden = false; window.MXPCalc.montar($("calc-obra")); }
     // enlaces firmados para los PDFs de la empresa
     const rutas = [...$("inicio-empresa").querySelectorAll(".emp-ver")].map(a => a.dataset.ruta);
     if (rutas.length) {
@@ -1150,7 +1246,7 @@ function esFalloDeRed(err) {
         $("inicio-empresa").querySelectorAll(".emp-ver").forEach(a => {
           if (firmas[a.dataset.ruta]) a.href = firmas[a.dataset.ruta];
         });
-      }).catch(() => avisar("No se pudieron cargar los documentos de la empresa — revisa la señal.", true));
+      }).catch(() => avisarDeFondo("No se pudieron cargar los documentos de la empresa — revisa la señal."));
     }
     // ── Contratistas: enlace, email, invitación y llave nueva ──────
     $("inicio-empresa").querySelectorAll(".gc-copiar").forEach(btn => {
@@ -1731,6 +1827,7 @@ function esFalloDeRed(err) {
         hecha: lista.some(e => claveDeHoy(e) === b.dataset.visita && e.estadoEv === "hecho"), cuando: Date.now() };
       pintarInicio();
     }));
+    repasoEnInicio();   // O-H2: «Repaso antes de la inspección», si hay una cerca
 
     const $et = $("hoy-etapas");
     if ($et && obra) {
@@ -1864,7 +1961,7 @@ function esFalloDeRed(err) {
       .filter(i => i.fecha && i.fecha >= dDesde && i.fecha <= dHasta)
       .filter(i => i.fecha >= hoy || i.resultado !== "programada")
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
-    if (!lista.length) { caja.innerHTML = ""; return; }
+    if (!lista.length) { caja.innerHTML = ""; repasoEnInicio(); return; }
     const chip = i => i.resultado === "paso" ? `<span class="recibo-chip leido">✓ pasó</span>`
       : i.resultado === "fallo" ? `<span class="recibo-chip devolucion">✗ falló</span>`
       : i.fecha === hoy ? `<span class="hoy-chip es-hoy">Hoy</span>`
@@ -1882,6 +1979,7 @@ function esFalloDeRed(err) {
           </div>`).join("")}
       </div>`;
     caja.querySelectorAll(".agenda-ev.abre").forEach(el => el.addEventListener("click", () => irDetalle(el.dataset.proy)));
+    repasoEnInicio();   // O-H2: «Repaso antes de la inspección», si hay una cerca
   }
 
   // RESUMEN DEL MES (solo dueño): este mes contra el pasado.
@@ -3016,6 +3114,7 @@ function esFalloDeRed(err) {
   // ============================================================
   const SVG_CAL_MAS = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>';
   const SVG_PERSONA = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.2-4 4.3-6 8-6s6.8 2 8 6"/></svg>';
+  const SVG_EMPRESA_MAS = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V6.5A1.5 1.5 0 0 1 5.5 5h7A1.5 1.5 0 0 1 14 6.5V21"/><path d="M14 10h4.5A1.5 1.5 0 0 1 20 11.5V21"/><path d="M2.5 21h19"/><path d="M7.5 9h3M7.5 13h3M7.5 17h3"/></svg>';
   function irMas() {
     mostrar("mas", { kicker: "Max Power", titulo: "Más", volver: false, nuevo: false });
     pintarMas();
@@ -3024,31 +3123,61 @@ function esFalloDeRed(err) {
     const rol = state && state.perfil ? state.perfil.rol : "";
     const badge = $("chat-badge");
     const sinLeer = badge && !badge.hidden ? badge.textContent : "";
+    // (O-D12) Idioma y Salir ya viven en Perfil (la fila de abajo y el círculo de arriba): aquí sobraban.
     const filas = [
       { k: "calendario", ico: SVG_CAL_MAS, t: "Calendario completo" },
       { k: "chat", ico: SVG_BURBUJA, t: "Chat del equipo", badge: true, oculta: $("btn-chat").hidden },
       { k: "asistente", ico: SVG_CHISPA, t: "Asistente", oculta: $("btn-asistente").hidden },
-      { k: "idioma", ico: SVG_GLOBO, t: "Idioma", valor: EN_APP ? "English" : "Español" },
+      // O-P14 (9-dic): lo que aprendió la IA vive en js/lecciones.js. Solo el dueño (la base tampoco se lo da a nadie más)
+      { k: "lecciones", ico: SVG_CHISPA, t: "Lo que aprendió la IA", oculta: rol !== "dueno" || !window.MXP_LECCIONES },
       { k: "perfil", ico: SVG_PERSONA, t: "Perfil",
-        detalle: `<span data-no-i18n>${esc(usuario.nombre)}</span> · <span>${esc(ROL_LLANO[rol] || usuario.rol || "")}</span> · <span>Versión ${esc(APP_VERSION || "?")}</span>` },
-      { k: "salir", ico: SVG_SALIR, t: "Salir", peligro: true }
+        detalle: `<span data-no-i18n>${esc(usuario.nombre)}</span> · <span>${esc(ROL_LLANO[rol] || usuario.rol || "")}</span> · <span>Versión ${esc(APP_VERSION || "?")}</span>` }
     ].filter(f => !f.oculta);
-    $("mas-filas").innerHTML = filas.map(f => `
+    // (O-D12) «Del dueño»: sus herramientas a un toque y SIN filtrar por obra (un estimado nuevo no obliga a pasar por una
+    // obra que no tiene nada que ver). Regla 3: solo con usuario.finanzas; al equipo ni se le pinta la caja.
+    const delDueno = usuario.finanzas ? [
+      { k: "estimador", ico: icoLoseta("btn-estimador"), t: "Estimador", detalle: "<span>Todas las obras · empezar uno nuevo</span>" },
+      { k: "gastos", ico: icoLoseta("btn-gastos"), t: "Gastos", detalle: "<span>Recibos de todas las obras</span>" },
+      { k: "levantamiento", ico: icoLoseta("btn-levantamiento"), t: "Levantamiento", detalle: "<span>Contar en la casa</span>" },
+      { k: "empresa", ico: SVG_EMPRESA_MAS, t: "Empresa", detalle: "<span>Licencia, seguros y contratistas</span>" }
+    ] : [];
+    const filaHTML = f => `
       <button type="button" class="row-link mas-fila${f.peligro ? " mas-salir" : ""}" data-mas="${f.k}">
         <span class="mas-ico">${f.ico}</span>
         <span class="row-txt"><span class="mas-t">${esc(f.t)}</span>${f.detalle ? `<span class="mas-d">${f.detalle}</span>` : ""}</span>
         ${f.badge ? `<span id="mas-chat-badge" class="nav-badge mas-badge"${sinLeer ? "" : " hidden"}>${esc(sinLeer)}</span>` : ""}
         ${f.valor ? `<span class="mas-valor" data-no-i18n>${esc(f.valor)}</span>` : ""}
         <span class="row-flecha" aria-hidden="true">›</span>
-      </button>`).join("");
-    $("mas-filas").querySelectorAll(".mas-fila").forEach(b => b.addEventListener("click", () => {
+      </button>`;
+    $("mas-filas").innerHTML = filas.map(filaHTML).join("");
+    let $dueno = $("mas-dueno");
+    if (!delDueno.length) { if ($dueno) $dueno.remove(); }
+    else {
+      if (!$dueno) {
+        $dueno = document.createElement("div");
+        $dueno.id = "mas-dueno";
+        $dueno.className = "mas-dueno";
+        $("mas-filas").before($dueno);
+      }
+      $dueno.innerHTML = `<h2 class="zona-titulo mas-dueno-titulo">Del dueño</h2><div class="card card-white mas-filas">${delDueno.map(filaHTML).join("")}</div>`;
+    }
+    $("vista-mas").querySelectorAll(".mas-fila").forEach(b => b.addEventListener("click", () => {
       const k = b.dataset.mas;
       if (k === "calendario") { volverA = "mas"; irCalendario(); }
       else if (k === "chat") { volverA = "mas"; $("btn-chat").click(); }
       else if (k === "asistente") { volverA = "mas"; $("btn-asistente").click(); }
-      else if (k === "idioma") $("btn-idioma").click();
+      else if (k === "lecciones") window.MXP_LECCIONES.abrir({ usuario, proyectos: proyectos().map(x => ({ id: x.id, nombre: x.nombre })), personas: state.nombrePorId || {}, avisar, avisarDeshacer, confirmar });
       else if (k === "perfil") abrirPerfil();
-      else if (k === "salir") $("btn-salir").click();
+      else if (!usuario.finanzas) return;
+      else if (k === "estimador") { volverA = "mas"; irEstimador(null, ""); }
+      else if (k === "gastos") { volverA = "mas"; irGastos(); }
+      else if (k === "levantamiento") { volverA = "mas"; irLevLista(); }
+      else if (k === "empresa") {
+        // «Empresa» es la última zona del inicio (licencia y seguros, contratistas, la guía, los avisos): se va a Hoy y se baja hasta ella
+        irHome();
+        const z = document.querySelector("#vista-home .zona-empresa");
+        if (z) requestAnimationFrame(() => z.scrollIntoView({ block: "start" }));
+      }
     }));
   }
   // «←» sin nada más que deshacer: a la pestaña de donde se vino (o a Hoy)
@@ -3492,15 +3621,21 @@ function esFalloDeRed(err) {
     const r = co === undefined ? p.tarjetaEnPrecio.base : co && (p.tarjetaEnPrecio.co || {})[co];
     return r === true || r === false ? r : null;
   }
+  // La ÚNICA cuenta del 2.99 % de la app: cuánto lleva una factura encima del monto de su pago cuando va JUSTO ese recargo
+  // (± 2 centavos; en centavos enteros). 0 = no lleva nada, o no se sabe. La usan este aviso y la franja de dinero (O-F10).
+  function recargoDeTarjeta(p, f) {
+    if (!p || !f || String(f.num) === "1110" || f.hitoId === null || f.hitoId === undefined) return 0;
+    const h = (p.hitos || []).find(x => String(x.id) === String(f.hitoId));
+    const pago = h ? Math.round((Number(h.monto) || 0) * 100) : 0, encima = Math.round((Number(f.monto) || 0) * 100) - pago;
+    return pago > 0 && encima > 0 && Math.abs(encima - Math.round(pago * 0.0299)) <= 2 ? encima / 100 : 0;
+  }
   // Cuánto lleva de más una factura con el 2.99 % sumado encima de un hito que ya lo llevaba (0 = nada que decir).
   // OJO, lo que este aviso NO ve: un recargo puesto a mano solo en QuickBooks (al facturar, qb apunta en la app el monto del hito, no
   // el de la factura: la app sigue viendo el monto justo); una factura sin hito (casi todas las hechas a mano); una factura que
   // junta varios hitos; ni una obra cuya propuesta no tiene la respuesta guardada. Que no salga aviso no prueba que no pasó.
   function dobleTarjeta(p, f) {
-    if (!p || !f || String(f.num) === "1110" || f.hitoId === null || f.hitoId === undefined) return 0;
-    const h = (p.hitos || []).find(x => String(x.id) === String(f.hitoId));
-    if (!h || !(h.monto > 0) || tarjetaDelHito(p, h) !== true) return 0;
-    return Math.abs(f.monto - Math.round(h.monto * 1.0299 * 100) / 100) <= 0.0201 ? Math.round((f.monto - h.monto) * 100) / 100 : 0;
+    const encima = recargoDeTarjeta(p, f);
+    return encima && tarjetaDelHito(p, (p.hitos || []).find(x => String(x.id) === String(f.hitoId))) === true ? encima : 0;
   }
   // ── /O-F24 [puro]
   // Candado que NO depende de la pantalla: el hito que se está facturando o
@@ -4231,7 +4366,7 @@ function esFalloDeRed(err) {
     });
     // El aviso con «Deshacer» dura lo mismo que la espera (6 s)
     const $t = $("toast");
-    if ($t) { clearTimeout($t._timer); $t._timer = setTimeout(() => { $t.hidden = true; }, 6000); }
+    if ($t) { clearTimeout($t._timer); $t._timer = setTimeout(avisoQuitar, 6000); }
   }
 
   // ============================================================
@@ -4799,6 +4934,37 @@ function esFalloDeRed(err) {
     if (!p || !p.contratistaId) return null;
     return (state.contratistas || []).find(c => c.id === p.contratistaId) || null;
   }
+  // ---- (O-D11) Llamar o escribir de un toque desde la ficha ----
+  // Solo el dueño: los contratistas (y su teléfono) solo le llegan a él, y al cliente lo llama él.
+  // El teléfono, tal como lo marca el teléfono: dígitos y el «+» (sin la extensión). Si hay dos números apuntados juntos
+  // («813-555-0142 / 727-555-0000», «… o …»), se marca el PRIMERO que sirva; con menos de 7 cifras o más de 15, no hay botón.
+  const telMarcable = t => {
+    for (const trozo of String(t || "").split(/\s*(?:[\/,;|]|\s[oy]\s|\sor\s|\sand\s)\s*/i)) {
+      const s = trozo.split(/\s*(?:x|ext\.?)\s*\d+\s*$/i)[0];
+      const n = s.replace(/\D/g, "");
+      if (n.length >= 7 && n.length <= 15) return (/^\s*\+/.test(s) ? "+" : "") + n;
+    }
+    return "";
+  };
+  const emailLimpio = e => { const m = String(e || "").match(/[^\s<>,;:()]+@[^\s<>,;:()]+\.[a-z]{2,}/i); return m ? m[0] : ""; };
+  function contactoHTML(quien, tel, email) {
+    if (!usuario || !usuario.finanzas) return "";
+    const t = telMarcable(tel), m = emailLimpio(email);
+    if (!t && !m) return "";
+    const a = (href, icono, texto) => `<a class="btn-contacto" href="${esc(href)}" onclick="event.stopPropagation()" aria-label="${esc(texto)}" title="${esc(texto)}">${ico(icono)}</a>`;
+    return `<span class="tb-contacto">${t ? a("tel:" + t, "telefono", "Llamar por teléfono a " + quien) : ""}${m ? a("mailto:" + m, "correo", "Escribir un correo a " + quien) : ""}</span>`;
+  }
+  // La «vía» escrita a mano («Wisdom (Roberto)», «GC Wisdom Renovation»…) solo sale si dice algo que la lista de
+  // contratistas no dice ya: con la obra enlazada a su contratista, el nombre que manda es el de la lista.
+  function viaAparte(p, gc) {
+    const v = String((p && p.via) || "").trim();
+    if (!v || v === "—") return "";
+    if (!gc) return v;
+    const palabras = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/)
+      .filter(w => w.length > 1 && !/^(gc|llc|inc|co|corp|the|via|de|del|el|la)$/.test(w));
+    const dichas = new Set(palabras([gc.nombre, gc.contacto, p.contratistaContacto].join(" ")));
+    return palabras(v).every(w => dichas.has(w)) ? "" : v;
+  }
   // ---- «¿Con quién es el trato?» — el mismo bloque en Nuevo estimado y en Proyecto nuevo ----
   // Directo (el cliente firma y paga) o un contratista: referido (el dueño firma) o
   // contrato (le facturamos a él). Lo que se elige aquí viaja al proyecto y a la propuesta.
@@ -4947,12 +5113,13 @@ function esFalloDeRed(err) {
   // Sube la casilla "cobrado" del proyecto cuando entra dinero. Pregunta
   // siempre y enseña el antes y el después: esa casilla la lleva Edgar a
   // mano y ahí está el descuadre que encontró la auditoría.
-  async function sumarACobrado(p, monto, deQue) {
+  // `nota`: una línea más, para que se conteste sabiendo (cuánto de eso es comisión de tarjeta).
+  async function sumarACobrado(p, monto, deQue, nota) {
     if (!p || !monto || typeof p.contrato !== "number") return;
     const antes = typeof p.cobrado === "number" ? p.cobrado : 0;
     const despues = Math.round((antes + monto) * 100) / 100;
     if (!await confirmar(
-      `¿Le sumo ${fmt(monto)} de ${deQue} a lo cobrado del proyecto?\n\n` +
+      `¿Le sumo ${fmt(monto)} de ${deQue} a lo cobrado del proyecto?\n\n` + (nota ? nota + "\n\n" : "") +
       `Cobrado ahora: ${fmt(antes)}\nQuedaría en: ${fmt(despues)}\n\n` +
       `(Si ese dinero ya estaba contado, dile que no.)`)) return;
     await DB.cambiarFinanzas(p.id, { cobrado: despues });
@@ -4973,26 +5140,56 @@ function esFalloDeRed(err) {
   // falta a «Cobrado» (0 si no falta, o si no se sabe). `dePantalla`: las facturas de la obra que
   // tiene la pantalla; `frescas`: las del hito recién leídas (mandan sobre las de la pantalla, por
   // su id). Sin la #1110 (dinero personal) ni las anuladas. Pura: pruebas/e45.js.
-  function cobradoQueFalta(cobrado, dePantalla, frescas) {
+  // `cuanto` (22-dic, O-F10): qué se suma de cada factura cobrada; sin él, su monto entero.
+  function cobradoQueFalta(cobrado, dePantalla, frescas, cuanto) {
     if (typeof cobrado !== "number" || !isFinite(cobrado)) return 0;
     const porId = new Map();
     for (const l of [dePantalla, frescas])
       for (const f of (Array.isArray(l) ? l : [])) if (f && f.id != null) porId.set(String(f.id), Object.assign({}, porId.get(String(f.id)), f));
     let pagadas = 0;
     for (const f of porId.values())
-      if (f.pagada === true && f.estado !== "anulada" && String(f.num) !== "1110") pagadas += Number(f.monto) || 0;
+      if (f.pagada === true && f.estado !== "anulada" && String(f.num) !== "1110") pagadas += cuanto ? cuanto(f) : Number(f.monto) || 0;
     const falta = Math.round((pagadas - cobrado) * 100) / 100;
     return falta > 0.02 ? falta : 0;
+  }
+  // (22-dic, O-F10) De eso que falta, cuánto es comisión de tarjeta: la misma cuenta de la franja (recargoDeTarjeta) sobre las
+  // mismas facturas. Solo SE DICE en la pregunta: lo que se ofrece sumar no cambia mientras Edgar no conteste si la comisión
+  // cuenta como cobrada. `hito`: el que se está cobrando (sus facturas recién leídas no traen de cuál son). "" si no hay.
+  function notaComisionEnLoQueFalta(p, frescas, hito) {
+    const falta = cobradoQueFalta(p.cobrado, p.facturas, frescas);
+    const comision = Math.min(falta, cobradoQueFalta(0, p.facturas, frescas, f => recargoDeTarjeta(p, Object.assign({ hitoId: hito }, f))));
+    return comision > 0 ? `Lo que falta son ${fmt(falta)}; de eso, ${fmt(comision)} es comisión de tarjeta (2.99 %).` : "";
   }
 
   // ¿"Cobrado" cuadra con las facturas que están marcadas pagadas?
   // Son dos casillas distintas que nadie mantenía juntas — de ahí salió
   // el descuadre que encontró la auditoría. Devuelve el aviso, o "" si cuadra.
   // Lo usan la franja de dinero y la señal roja «Cobrado no cuadra».
+  // 9-dic (O-F10): la comisión de tarjeta NO es descuadre (Edgar, 26-oct). Cuando el cliente paga con tarjeta, QuickBooks le
+  // cobra encima el 2.99 %, y la factura entra con esa línea de más (Dicke: 2,960.96 sobre un pago de 2,875.00). Ese dinero
+  // no es del contrato. Devuelve cuánto de las facturas cobradas es ese recargo; la cuenta es recargoDeTarjeta (arriba), la
+  // misma del aviso de la factura. Es la misma regla del asistente (comisionTarjeta).
+  function comisionTarjetaDe(p, cuanto = recargoDeTarjeta) {
+    return (p.facturas || []).reduce((c, f) => c + (f.pagada ? Math.round(cuanto(p, f) * 100) : 0), 0) / 100;
+  }
+
+  // Si lo único que separa «Cobrado» de las facturas cobradas es esa comisión, se dice en gris y sin alarma.
+  // (22-dic) La que se sumó encima de un precio que YA la llevaba no entra en esta nota: a esa la señala en rojo su factura
+  // («Revisa esa factura»), y la franja no puede dar por normal lo que más abajo se pide revisar.
+  function notaComisionTarjeta(p) {
+    const cob = typeof p.cobrado === "number" ? p.cobrado : null;
+    const comision = Math.round((comisionTarjetaDe(p) - comisionTarjetaDe(p, dobleTarjeta)) * 100) / 100;
+    if (cob === null || !(comision > 0) || descuadreCobrado(p)) return "";
+    const pagadas = (p.facturas || []).filter(f => f.pagada && String(f.num) !== "1110").reduce((s, f) => s + (Number(f.monto) || 0), 0);
+    if (!(cob < pagadas - 0.02)) return "";
+    return `<p class="modal-nota">Las facturas cobradas suman ${fmt(pagadas)}: ${fmt(comision)} son comisión de tarjeta (2.99 %), fuera del contrato.</p>`;
+  }
+
   function descuadreCobrado(p) {
     const pagadas = (p.facturas || [])
       .filter(f => f.pagada && String(f.num) !== "1110")
       .reduce((s, f) => s + (Number(f.monto) || 0), 0);
+    const comision = comisionTarjetaDe(p);
     // OJO con los ABONOS: una factura puede estar cobrada a medias (Mirabella
     // tiene $10,106 abonados sobre una de $17,513). La app no guarda abonos,
     // así que "cobrado" puede ser mayor que las facturas pagadas sin que eso
@@ -5005,6 +5202,12 @@ function esFalloDeRed(err) {
       .reduce((s, f) => s + (Number(f.monto) || 0), 0);
     const cob = typeof p.cobrado === "number" ? p.cobrado : null;
     if (cob === null || !p.facturas || !p.facturas.length) return "";
+    // 9-dic (O-F10): la comisión de tarjeta no cuenta como dinero que falte
+    if (comision > 0 && cob < pagadas - 0.02) {
+      if (cob >= pagadas - comision - 0.02) return "";
+      return `<div class="rent-humo">${ico("alerta")} "Cobrado" dice ${fmt(cob)} pero las facturas ya marcadas cobradas suman ${fmt(pagadas)} (${fmt(comision)} son comisión de tarjeta, fuera del contrato) —
+          faltan ${fmt(Math.round((pagadas - comision - cob) * 100) / 100)} por contar.</div>`;
+    }
     if (cob < pagadas - 0.02) {
       return `<div class="rent-humo">${ico("alerta")} "Cobrado" dice ${fmt(cob)} pero las facturas ya marcadas cobradas suman ${fmt(pagadas)} —
           faltan ${fmt(Math.round((pagadas - cob) * 100) / 100)} por contar.</div>`;
@@ -5034,6 +5237,7 @@ function esFalloDeRed(err) {
         </div>
         ${barra}
         ${descuadreCobrado(p)}
+        ${notaComisionTarjeta(p)}
       </div>`;
   }
 
@@ -5215,8 +5419,10 @@ function esFalloDeRed(err) {
       <section class="ficha-tablero">
         ${p.direccion ? `<div class="tb-dir">${ico("pin")}<span class="tb-dir-txt">${esc(nombreVis(p.direccion))}</span>${enlaceMapa(p.direccion)}</div>` : ""}
         <div class="tb-cliente">
-          <div><span>${esc(p.cliente || "")}</span>${p.via ? ` · <span class="tb-via">vía ${esc(p.via)}</span>` : ""}</div>
-          ${gc ? `<div>${ico("grua")}<span>${esc(gc.nombre)}</span> · <span>${p.contratistaModo === "contrato" ? "le facturamos a ellos" : "solo coordinan"}</span></div>` : ""}
+          <div class="tb-quien"><span class="tb-quien-txt"><span>${esc(p.cliente || "")}</span>${viaAparte(p, gc) ? ` · <span class="tb-via">vía ${esc(viaAparte(p, gc))}</span>` : ""}</span>${
+            contactoHTML(String(p.cliente || "").split(/\s*[·(]/)[0].trim() || "el cliente", p.clienteTel, p.clienteEmail)}</div>
+          ${gc ? `<div class="tb-quien"><span class="tb-quien-txt">${ico("grua")}<span>${esc(gc.nombre)}</span>${(p.contratistaContacto || gc.contacto) ? ` · <span data-no-i18n>${esc(p.contratistaContacto || gc.contacto)}</span>` : ""} · <span>${p.contratistaModo === "contrato" ? "le facturamos a ellos" : "solo coordinan"}</span></span>${
+            contactoHTML(gc.nombre, gc.telefono, gc.email)}</div>` : ""}
         </div>
         <div class="tb-estado-fila">
           <button type="button" class="tablero-estado${usuario.editar ? "" : " solo-ver"}" data-rapido="estado" aria-haspopup="dialog">
@@ -5266,7 +5472,7 @@ function esFalloDeRed(err) {
     // Una inspección fallida cuenta mientras no haya otra del mismo tipo después
     const fallida = insps.find(i => i.resultado === "fallo" &&
       !insps.some(o => o !== i && o.tipo === i.tipo && o.resultado !== "fallo" && String(o.fecha || "") >= String(i.fecha || "")));
-    if (fallida) s.push({ k: "insp-fallo", txt: "Inspección " + fallida.tipo, dato: "falló", color: "rojo", ir: "obra:ficha-insp", prio: 1 });
+    if (fallida) s.push({ k: "insp-fallo", txt: inspDe(fallida), dato: "falló", color: "rojo", ir: "obra:ficha-insp", prio: 1 });
     if (fin && !enLista) {
       const sinCobrar = facturasPendientes(p).filter(f => String(f.num) !== "1110");
       if (sinCobrar.length) s.push({ k: "facturas", txt: sinCobrar.length === 1 ? "Factura sin cobrar" : `${sinCobrar.length} facturas sin cobrar`,
@@ -5282,7 +5488,7 @@ function esFalloDeRed(err) {
     }
     const prox = insps.filter(i => i.resultado === "programada" && i.fecha && i.fecha >= hoy)
       .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)))[0];
-    if (prox) s.push({ k: "insp-prox", txt: "Inspección " + prox.tipo,
+    if (prox) s.push({ k: "insp-prox", txt: inspDe(prox),
       dato: new Date(prox.fecha + "T12:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "short" }), ir: "obra:ficha-insp", prio: 4 });
     if (fin && !enLista) {
       const dec = (state.decisiones || []).filter(d => d.proyecto === p.id && !d.hecha).length;
@@ -5353,11 +5559,21 @@ function esFalloDeRed(err) {
         <button type="button" class="accion secundaria btn-ir-checklist">Checklist de la obra ›</button>
       </div>`;
   }
+  // O-H2 (9-dic): el repaso antes de pedir la inspección vive en js/repaso.js; aquí solo se le da lo que necesita (sin dinero)
+  // Al equipo el tipo de la inspección y el nombre de la obra le llegan sin dinero, como en el resto de su app
+  const repasoCtx = () => {
+    const dueno = !!usuario.finanzas;
+    return { usuario, eventos: eventos(), avisar,
+      inspecciones: (state.inspecciones || []).map(i => dueno ? i : { ...i, tipo: frasesEquipo(i.tipo) }),
+      proyectos: proyectos().map(x => ({ id: x.id, nombre: dueno ? x.nombre : sinDinero(x.nombre), estado: x.estado })) };
+  };
+  const repasoFichaHTML = p => (window.MXP_REPASO ? window.MXP_REPASO.fichaHTML(p, repasoCtx()) : "");
+  const repasoEnInicio = () => { if (window.MXP_REPASO) window.MXP_REPASO.enInicio(repasoCtx()); };
   function panelObraHTML(p) {
     return {
       izq: alcanceFichaHTML(p),
       // El campo ve aquí el contrato sin montos; el dueño lo tiene en Dinero
-      der: pendientesFichaHTML(p) + inspeccionesHTML(p) + (usuario.finanzas ? "" : desgloseHTML(p))
+      der: pendientesFichaHTML(p) + inspeccionesHTML(p) + repasoFichaHTML(p) + (usuario.finanzas ? "" : desgloseHTML(p))
     };
   }
   function panelDineroHTML(p) {
@@ -5386,7 +5602,9 @@ function esFalloDeRed(err) {
     return { izq: clienteHTML(p), der: portalGCHTML(p) };
   }
   function panelArchivosHTML(p) {
-    return { izq: fotosHTML(p), der: documentosHTML(p) + rfisHTML(p) };
+    // O-H14: la historia de cada papel y de los correos de la obra (js/historia.js). Solo el dueño: al equipo le da vacío
+    const historia = window.MXP_HISTORIA ? window.MXP_HISTORIA.html(p, !!usuario.finanzas) : "";
+    return { izq: fotosHTML(p), der: documentosHTML(p) + historia + rfisHTML(p) };
   }
 
   // ==== COSTOS DE LA OBRA: LA CUENTA PURA (inicio) ====
@@ -5891,7 +6109,7 @@ function esFalloDeRed(err) {
     DB.firmarFotos([...faltan]).then(mapa => {
       for (const r of Object.keys(mapa || {})) costosFirmas.set(r, { url: mapa[r], hasta: Date.now() + 40 * 60000 });
       sec.querySelectorAll("a.cst-ver[data-ruta]").forEach(a => { if (mapa[a.dataset.ruta]) a.href = mapa[a.dataset.ruta]; });
-    }).catch(() => avisar("No se pudieron cargar las fotos de los tickets — revisa la señal.", true));
+    }).catch(() => avisarDeFondo("No se pudieron cargar las fotos de los tickets — revisa la señal."));
   }
   // La casilla «Conciliada» y la fase: cambio optimista; si la base dice que no, se deshace y se dice en llano
   async function marcarCostoEnVivo(p, l, cambios) {
@@ -6288,6 +6506,7 @@ function esFalloDeRed(err) {
     art.querySelectorAll(".ficha-panel").forEach(s => { s.hidden = s.dataset.pestana !== k; });
     guardarPestana(proyectoActivo, k);
     if (k === "costos") firmarVerCostos();
+    if (k === "archivos" && window.MXP_HISTORIA) window.MXP_HISTORIA.alVer(proyectoActivo);   // O-H14: su caja abierta, si ya es vieja, se refresca
     if (sinDesplazar) return;
     // Si la barra ya está pegada arriba, el panel nuevo empieza justo debajo de ella
     const barra = art.querySelector(".ficha-pestanas");
@@ -6377,7 +6596,7 @@ function esFalloDeRed(err) {
     b.type = "button";
     b.className = "toast-deshacer";
     b.textContent = "Deshacer";
-    b.addEventListener("click", () => { clearTimeout($t._timer); $t.hidden = true; deshacer(); }, { once: true });
+    b.addEventListener("click", () => { avisoQuitar(); deshacer(); }, { once: true });
     $t.appendChild(b);
   }
   // Los enlaces firmados duran 1 hora: se guardan 50 minutos y solo se piden
@@ -6580,6 +6799,8 @@ function esFalloDeRed(err) {
         : firmable && d.pideAprobacion ? ["Pide aprobación", "on-azul", "okCirc"]
         : p.portalCompleto ? ["Lo ve (luz verde)", "on-azul", "ojo"]
         : d.portal ? ["Lo ve", "on-azul", "ojo"]
+        // O-D4 (P214): un papel con versión nueva no es un papel «oculto»: se dice lo que es
+        : d.estado === "reemplazado" ? ["Reemplazado", "", "ojoNo"]
         : ["Oculto", "", "ojoNo"];
       const historia = [];
       const escondidos = [];
@@ -6624,7 +6845,16 @@ function esFalloDeRed(err) {
         ${historia.length ? `<ul class="doc-historia" hidden>${historia.map(h => `<li>${esc(h)}</li>`).join("")}</ul>` : ""}
       </div>`;
     };
-    const linksDocs = (p.docs || []).map(filaDoc).join("");
+    // O-D4 (P214): los papeles reemplazados (ya hay versión nueva, el cliente no los ve y nadie los firmó) no se mezclan con
+    // los que valen: van al final, plegados y en gris. Si alguno se le volvió a enseñar al cliente o está firmado, sale arriba.
+    // Con la luz verde («Acceso completo») el cliente ve TODOS los papeles, también los reemplazados: ahí no se pliega ninguno.
+    const docViejo = d => d.id && d.estado === "reemplazado" && !d.portal && !p.portalCompleto && !d.firmadoEl && !d.aprobadoEl;
+    const docsViejos = (p.docs || []).filter(docViejo);
+    // (325) Con «data-plegable», como los demás pliegues de la ficha: si lo abriste, sigue abierto cuando la ficha se repinta.
+    const linksDocs = (p.docs || []).filter(d => !docViejo(d)).map(filaDoc).join("") + (docsViejos.length
+      ? `<details class="docs-viejos" data-plegable="docs-viejos"${plegableAbierto(p.id, "docs-viejos", false) ? " open" : ""} style="margin-top:.2rem"><summary style="cursor:pointer;padding:.8rem 0;font-size:var(--fs-2);font-weight:650;color:var(--mp-ink-2)">${
+          docsViejos.length === 1 ? "1 versión reemplazada" : docsViejos.length + " versiones reemplazadas"}</summary><div style="opacity:.62">${docsViejos.map(filaDoc).join("")}</div></details>`
+      : "");
     return `
       <div class="detalle-seccion" id="ficha-docs">
         <h3>Documentos</h3>
@@ -6755,6 +6985,9 @@ function esFalloDeRed(err) {
           (x.proyecto === id || x.proyecto_id === id || x.proyectoId === id));
         if (suyas.length) copia[clave] = suyas;
       }
+      // O-H4: sus permisos no van en state y también se borran con la obra
+      const permisos = window.MXPPermisos ? window.MXPPermisos.deObra(id) : [];
+      if (permisos.length) copia.permisos_obra = permisos;
       const url = URL.createObjectURL(new Blob([JSON.stringify(copia, null, 2)], { type: "application/json" }));
       const a = document.createElement("a");
       a.href = url; a.download = `copia-${id}-${hoyISO()}.json`;
@@ -6768,6 +7001,7 @@ function esFalloDeRed(err) {
     try {
       await DB.eliminarProyecto(id);
       state.proyectos = state.proyectos.filter(x => x.id !== id);
+      if (window.MXPPermisos) window.MXPPermisos.quitarObra(id);   // O-H4: su permiso no se queda avisando en el inicio
       refrescarVistaProyecto();
       avisar(`"${p.nombre}" eliminado.`);
     } catch (err) {
@@ -6821,10 +7055,10 @@ function esFalloDeRed(err) {
                `<option value="${clave}"${clave === i.resultado ? " selected" : ""}>${x.etiqueta}</option>`).join("")}
            </select><button type="button" class="btn-insp-borrar" data-id="${i.id}" data-tipo="${esc(i.tipo)}" title="Eliminar inspección">Eliminar inspección</button></span>`
         : `<span class="insp-chip ${r.clase}">${r.etiqueta}</span>`;
-      return `<div class="insp-item ${r.clase}" data-fila="insp" data-titulo="Inspección ${esc(i.tipo)}" data-sub="${esc(partes.join(" · "))}">
+      return `<div class="insp-item ${r.clase}" data-fila="insp" data-titulo="${esc(inspDe(i))}" data-sub="${esc(partes.join(" · "))}">
           <span class="insp-icono">${r.icono}</span>
           <span class="alcance-info">
-            <span class="alcance-titulo">Inspección ${esc(i.tipo)}</span>
+            <span class="alcance-titulo">${esc(inspDe(i))}</span>
             <span class="alcance-estado">${detalles}</span>
           </span>
           ${control}
@@ -6866,10 +7100,14 @@ function esFalloDeRed(err) {
          </form>`
       : "";
 
-    if (!filas && !form) return "";
+    // O-H4: el permiso de la obra con su reloj de 180 días (js/permisos.js). No lleva dinero: lo ve todo el equipo. Si la tabla de
+    // las inspecciones no contestó (mala señal), no se le pasa la lista vacía: usa la última aprobada que ya contó la base
+    const permisos = window.MXPPermisos ? window.MXPPermisos.fichaHTML(p, { editar: usuario.editar, inspecciones: state.inspeccionesSinLeer ? null : state.inspecciones, avisar }) : "";
+    if (!filas && !form && !permisos) return "";
     return `
       <div class="detalle-seccion" id="ficha-insp">
         <h3>Permisos e inspecciones</h3>
+        ${permisos}
         ${filas || `<span class="sin-docs">Sin inspecciones anotadas todavía.</span>`}
         ${form}
       </div>`;
@@ -7087,6 +7325,7 @@ function esFalloDeRed(err) {
     if (!p) return;
     proyectoActivo = id;
     if (pestana) guardarPestana(id, pestana);
+    if (window.MXP_HISTORIA) window.MXP_HISTORIA.alEntrar(id);   // O-H14: si su caja quedó abierta, al entrar se vuelve a pedir
     pintarDetalle();
   }
 
@@ -7496,7 +7735,8 @@ function esFalloDeRed(err) {
             avisar("QB directo aún no conectado — texto copiado ✓, pégalo en la factura");
           } catch { await pedirDato("Cópialo y pégalo en QuickBooks:", texto); }
           // O-F24: aquí la factura la escribe él a mano. Va en un aviso, nunca en el texto copiado (ese lo lee el cliente)
-          if (notaTarjeta) setTimeout(() => avisar(notaTarjeta, true), 2500);
+          // (O-D13) No es un error: en rojo se quedaría puesto y saldría en la obra siguiente como si hablara de ella
+          if (notaTarjeta) setTimeout(() => { if (proyectoActivo === btn.dataset.proyecto) avisar(notaTarjeta); }, 2500);
           window.open("https://qbo.intuit.com/app/invoice", "_blank", "noopener");
         };
         // A quién se manda: al contratista si la obra es contrato con él; si no, al cliente.
@@ -7613,7 +7853,7 @@ function esFalloDeRed(err) {
           await DB.cambiarHito(btn.dataset.hito, { estado: "cobrado" });
           // (9-dic) Si su factura ya está marcada cobrada, ese dinero ya está contado: no se ofrece
           // sumarlo otra vez. Si no se puede leer, se pregunta como siempre
-          let contado = false, falta = 0, pF = p;
+          let contado = false, falta = 0, pF = p, nota = "";
           try {
             const frescas = await DB.facturasDeHito(btn.dataset.hito);
             contado = cobradoYaContado(frescas);
@@ -7627,10 +7867,13 @@ function esFalloDeRed(err) {
             }
             // (segunda revisión) …salvo que «Cobrado» vaya por debajo de lo que suman las facturas
             // cobradas de la obra (quien marcó la factura no sumó): entonces se pregunta, por lo que falta
-            if (contado && pF) falta = Math.min(monto, cobradoQueFalta(pF.cobrado, pF.facturas, frescas));
+            if (contado && pF) {
+              falta = Math.min(monto, cobradoQueFalta(pF.cobrado, pF.facturas, frescas));
+              nota = notaComisionEnLoQueFalta(pF, frescas, btn.dataset.hito);
+            }
           } catch { /* sin factura leída se pregunta; con la factura ya cobrada, no se suma */ }
           if (!contado) await sumarACobrado(pF, monto, `el hito "${btn.dataset.titulo}"`);
-          else if (falta > 0) await sumarACobrado(pF, falta, `el hito "${btn.dataset.titulo}" (su factura ya estaba cobrada, pero «Cobrado» va por debajo de lo que suman las facturas cobradas de esta obra)`);
+          else if (falta > 0) await sumarACobrado(pF, falta, `el hito "${btn.dataset.titulo}" (su factura ya estaba cobrada, pero «Cobrado» va por debajo de lo que suman las facturas cobradas de esta obra)`, nota);
           cobrandoHitos.delete(clave);
           await recargar(undefined, "dinero");
           avisar(contado && !(falta > 0) ? "Hito marcado cobrado ✓ (su factura ya estaba cobrada: no sumé nada a «Cobrado»)" : "Hito marcado cobrado ✓");
@@ -7963,7 +8206,7 @@ function esFalloDeRed(err) {
         $detalle.querySelectorAll("[data-docruta]").forEach(a => {
           if (mapa[a.dataset.docruta]) a.href = mapa[a.dataset.docruta];
         });
-      }).catch(() => avisar("No se pudieron cargar los documentos — revisa la señal.", true));
+      }).catch(() => avisarDeFondo("No se pudieron cargar los documentos — revisa la señal."));
     }
 
     // Pedir los enlaces temporales de las fotos pintadas y ponerlas (con memoria de 50 min).
@@ -7986,9 +8229,9 @@ function esFalloDeRed(err) {
         // (Una miniatura que no existe no cuenta: solo las fotos de verdad.)
         const faltan = rutas.filter(r => !mapa[r]).length;
         if (faltan) {
-          avisar(`${faltan} ${faltan === 1 ? "foto no cargó" : "fotos no cargaron"} — vuelve a entrar al proyecto en un momento.`, true);
+          avisarDeFondo(`${faltan} ${faltan === 1 ? "foto no cargó" : "fotos no cargaron"} — vuelve a entrar al proyecto en un momento.`);
         }
-      }).catch(() => avisar("No se pudieron cargar las fotos — revisa la señal y vuelve a entrar al proyecto.", true));
+      }).catch(() => avisarDeFondo("No se pudieron cargar las fotos — revisa la señal y vuelve a entrar al proyecto."));
     }
   }
 
@@ -9848,7 +10091,7 @@ function esFalloDeRed(err) {
         $("materiales-panel").querySelectorAll(".recibo-ver").forEach(a => {
           if (mapa[a.dataset.ruta]) a.href = mapa[a.dataset.ruta];
         });
-      }).catch(() => avisar("No se pudieron cargar las fotos de los recibos — revisa la señal.", true));
+      }).catch(() => avisarDeFondo("No se pudieron cargar las fotos de los recibos — revisa la señal."));
     }
   }
 
@@ -15952,6 +16195,18 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
           const rr = v => Math.round(v * 100) / 100;
           const d = c.bid - bf;
           if (Math.abs(d) < bf * 0.005) return "";
+          /* (O-D10) NO TODO ES «SE HA MOVIDO». Si las horas y los materiales de hoy son los mismos de la foto, nada se movió:
+             es que el precio ofertado se pactó distinto de la cuenta (CCB: 935 ofertado, 890.07 de cuenta) o que después
+             cambió un porcentaje del escenario. Se dice así, sin alarma y con la diferencia en llano. */
+          const igual = (a, b) => Math.abs(a - b) <= Math.max(0.01, Math.abs(b) * 0.005);
+          const hf = Number(est.horas_final), mf = Number(est.material_final);
+          if (isFinite(hf) && isFinite(mf) && est.horas_final != null && est.material_final != null && igual(c.horas, hf) && igual(c.totalMaterial, mf)) {
+            return `<div class="aviso-texto est-pactado" style="padding:.2rem 0">
+            <strong>${esc(`El precio ofertado está ${fmt(Math.abs(rr(d)))} ${d < 0 ? "por encima" : "por debajo"} de la cuenta.`)}</strong>
+            <span>Ofertado:</span> <strong>${fmt(bf)}</strong> · <span>La cuenta de hoy:</span> <strong>${fmt(rr(c.bid))}</strong>
+            <span class="est-pactado-nota">Las horas y los materiales son los mismos que cuando lo congelaste. La diferencia es del precio que se pactó, o de un porcentaje del escenario que cambió después. El que vale es el ofertado.</span>
+          </div>`;
+          }
           return `<div class="aviso-texto" style="padding:.2rem 0">
             <strong>${ico("alerta")} Este número se ha movido desde que lo congelaste.</strong>
             Congelado el ${esc(String(est.cerrado_en || "").slice(0, 10))}: <strong>${fmt(bf)}</strong>.
@@ -17035,8 +17290,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       .slice(0, 6);
     if (!evs.length) return "";
     // Los 3 primeros a la vista; el resto (hasta 6) en «Ver N más»
-    const fila = e => `<div class="agenda-item">
-          <span class="agenda-hora">${esc(e.fecha.slice(5))} ${esc(e.hora || "")}</span>
+    // (O-D10) La fecha en llano («mar 9 dic») y la hora debajo, en una columna de ancho fijo: todas las filas salen igual
+    // (antes «12-09 Por confirmar» iba en un trozo que no se partía y unas filas sacaban el título al lado y otras debajo)
+    const fila = e => `<div class="agenda-item prox-dia">
+          <span class="agenda-hora prox-cuando"><span class="prox-fecha" data-no-i18n>${esc(diaLlano(e.fecha) || e.fecha.slice(5))}</span>${e.hora ? `<span class="prox-hora">${esc(e.hora)}</span>` : ""}</span>
           <span class="agenda-info">
             <span class="agenda-titulo">${esc(sinMontos(tituloCita(e.titulo)))}</span>
             ${e.asignados && e.asignados.length ? `<span class="agenda-lugar">${ico("persona")} ${esc(e.asignados.join(", "))}</span>` : ""}
@@ -21221,9 +21478,11 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       ...(M.avisos_app || []).filter(x => x && x.gravedad !== "rojo").map(x => ({ texto: x.texto, lineas: x.lineas || [] })),
       ...(M.avisos || []).filter(x => x && !x.informativo && x.gravedad !== "rojo").map(x => ({ texto: x.texto, lineas: x.linea ? [x.linea] : [] }))
     ];
+    // (O-D10) los grises que escribe el PROGRAMA (M.avisos) se traducen con la app en inglés; los que escribe la IA
+    // (paquete.avisos) son contenido y se quedan como vinieron
     const grises = [
-      ...(M.avisos || []).filter(x => x && x.informativo).map(x => x.texto),
-      ...((M.paquete && M.paquete.avisos) || []).map(x => x.motivo)
+      ...(M.avisos || []).filter(x => x && x.informativo).map(x => ({ texto: x.texto, app: true })),
+      ...((M.paquete && M.paquete.avisos) || []).map(x => ({ texto: x.motivo, app: false }))
     ];
     const ir = ls => (ls || []).filter(n => Number.isInteger(n) && n >= 1).slice(0, 3)
       .map(n => `<button type="button" class="alc-op" data-armado-ir="${n}" title="Línea ${n} de la hoja">Ir a la línea</button>`).join("");
@@ -21240,7 +21499,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       <ul class="alc-armado-hechos">${hechos}</ul>
       ${ambar.length ? `<div class="alc-ambar"><b>Esto no me cuadra del todo (no te frena):</b><ul>${ambar.map(x =>
         `<li><span data-no-i18n>${esc(x.texto)}</span><div class="alc-fixes">${ir(x.lineas)}</div></li>`).join("")}</ul></div>` : ""}
-      ${grises.length ? `<div class="alc-gris"><b>Lo que la IA te dice:</b><ul>${grises.map(t => `<li data-no-i18n>${esc(t)}</li>`).join("")}</ul></div>` : ""}
+      ${grises.length ? `<div class="alc-gris"><b>Lo que la IA te dice:</b><ul>${grises.map(g => `<li${g.app ? "" : " data-no-i18n"}>${esc(g.texto)}</li>`).join("")}</ul></div>` : ""}
       ${A.cuenta ? alcTablaDinero(A.cuenta) : ""}
       <p class="alc-sub"><span>Armado</span> <span data-no-i18n>${esc(costoArmado)} ¢${M.de_cache ? " (ya lo tenía)" : ""}</span>${rev !== null ? ` · <span>Revisión</span> <span data-no-i18n>${rev} ¢</span>` : ""}</p>
       <div class="alc-fixes">
@@ -21428,6 +21687,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     agrupaMateriales,
     cobradoYaContado,
     cobradoQueFalta,
+    avisar: (m, rojo) => avisar(m, rojo),   // (O-D13) un aviso sin tocar la pantalla, para pruebas/diseno-chicos.mjs
     seccionTakeoff: it => seccionTakeoff(it),
     // E0 · La lógica del $0 es pura, así que se prueba sin nube y sin sesión:
     // se le pone un catálogo de mentira y se le pregunta. Ver pruebas/e0.js.

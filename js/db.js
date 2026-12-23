@@ -497,6 +497,36 @@
       co: Object.fromEntries(Object.entries(o.co).map(([n, lista]) => [n, respuesta(lista)])) }]));
   }
   // ── /O-F24 [puro]
+  // ── O-D11 [puro]: los teléfonos y los correos son cosa del dueño. A veces vienen escritos DENTRO del cliente o de la «vía»
+  // («Ana Pérez · tel 813-…», «homeowner: Luis Gil, (813) …», «Eddie (eddie@…), coordinador»): al equipo se le quita SOLO el
+  // contacto, con su rótulo y sus paréntesis; los nombres se quedan. Se hace aquí, al armar la obra, para que tampoco quede en
+  // la copia del teléfono ni lo encuentre la búsqueda. Lo que no lleva contacto sale letra por letra.
+  function sinContactos(t) {
+    const g = "\\-\\u2010-\\u2013", s = `[\\s./${g}]*`;   // los guiones (también los largos) y lo que separa las cifras
+    const rotulo = "\\b(?:tel[eé]fonos?|tels?|ph|phone|cel(?:ular)?|cell|m[oó]vil|mobile|whats ?app|e-?mails?|correos?|contacto|contact|bill to)\\b[.:#]*";
+    const correo = "[^\\s<>,;:()]+@[^\\s<>,;:()]+";
+    // con su prefijo de área; de 7 cifras con guion; de otro país. Y su extensión
+    const tel = `(?:(?:\\+?1${s})?(?:\\(\\d{3}\\)|\\d{3})${s}\\d{3}${s}\\d{4}|\\d{3}[.${g}]\\d{4}|\\+\\d[\\d\\s().${g}]{6,16}\\d)(?!\\d|[.${g}]\\d)(?:,?\\s*(?:ext\\b\\.?|x)\\s*\\d+)?`;
+    // delante no puede venir otro número: «Permiso 2026-123-4567» o el ZIP «33709-4120» no son teléfonos
+    const contacto = new RegExp(`(^|[^\\d.${g}]|[^\\d][.${g}])(?:${rotulo}\\s*)*(?:${correo}|${tel}|${rotulo}\\s*\\d{3}\\s?\\d{4}(?!\\d))(?:\\s*${rotulo}(?=\\s*$))?`, "gi");
+    const limpio = x => {
+      const y = x.replace(contacto, "$1 ");
+      if (y === x) return x;
+      const punta = /^(?:[ ,;:/|&·—–-]|(?:y|o|and|or) )+/, cola = /(?:[ ,;:/|&·—–-]| (?:y|o|and|or)(?= |$))+$/;   // lo que se queda suelto
+      const recorta = z => z.replace(punta, "").replace(cola, "");
+      return recorta(y.replace(/\bbill to\b:?/gi, " ").replace(/\s+/g, " ")                    // de cobros, nada al equipo
+        .replace(/([(<])([^()<>]*)([)>])/g, (_, a, z, b) => recorta(z) ? a + recorta(z) + b : "")   // el paréntesis vacío se va
+        .replace(/ +(?=[ ,;])/g, "").replace(/([,;/|])(?: ?[,;/|])+(?= |$)/g, "$1"));
+    };
+    const trozos = String(t || "").split(/(\s*[·—]\s+)/);   // trozo, separador, trozo… El que se queda en nada se va con su separador
+    let todo = limpio(trozos[0]);
+    for (let i = 2; i < trozos.length; i += 2) {
+      const x = limpio(trozos[i]);
+      if (x || !trozos[i]) todo += (todo ? trozos[i - 1] : "") + x;
+    }
+    return todo.trim();
+  }
+  // ── /O-D11 [puro]
   // v280 (pliego §13 E4): las 10 fases del reporte de horas (index.html, #form-horas) y las 20 partidas
   // (codigos_partida): las mismas listas que el cerebro (FASES y CODIGOS_PARTIDA)
   const FASES_REPORTE = ["Movilización", "Demolición", "Rough-in", "Underground", "Panel / Servicio",
@@ -704,8 +734,8 @@
         // v168: el párrafo «dónde vamos» que sale en el portal del cliente
         portalResumen: p.portal_resumen || "",
         completadoEl: p.completado_el || "",
-        cliente: p.cliente || "Por confirmar",
-        via: p.via || "—",
+        cliente: (esDueno ? p.cliente : sinContactos(p.cliente)) || "Por confirmar",
+        via: (esDueno ? p.via : sinContactos(p.via)) || "—",
         contratistaId: p.contratista_id || null,
         contratistaModo: p.contratista_modo || "",
         contratistaContacto: p.contratista_contacto || "",
@@ -748,13 +778,14 @@
           // Lo ya abonado de esta factura (P07): una factura puede estar pagada a medias
           cobrado: f.cobrado === null || f.cobrado === undefined ? 0 : Number(f.cobrado),
           estado: f.estado || "emitida", enLibro: !!f.contabilizado_en,
-          hitoId: f.hito_id ?? null,   // O-F24: de qué hito es (las hechas a mano no lo traen)
+          hitoId: f.hito_id ?? null,   // O-F24 y O-F10: de qué hito es (las hechas a mano no lo traen)
           retencion: f.retencion === null || f.retencion === undefined ? null : Number(f.retencion)
         })),
         facturasAnuladas: (facPor[p.id] || []).filter(f => f.estado === "anulada").map(f => ({
           id: f.id, num: f.num, fecha: fechaCorta(f.fecha), monto: Number(f.monto)
         })),
         docs: docs.filter(d => d.clase === "doc").map(d => ({ id: d.id, titulo: d.titulo, url: d.url, ruta: d.ruta || "", portal: !!d.portal, propuestaId: d.propuesta_id || null,
+          estado: d.estado || "",   // O-D4 (P214): «reemplazado» = ya hay una versión nueva de este papel
           pideAprobacion: !!d.pide_aprobacion, aprobadoEl: d.aprobado_el ? String(d.aprobado_el).slice(0, 10) : "",
           pideFirma: !!d.pide_firma, firmadoEl: d.firmado_el ? String(d.firmado_el).slice(0, 10) : "", firmaNombre: d.firma_nombre || "",
           vistoEl: d.visto_el ? String(d.visto_el).slice(0, 10) : "",
@@ -923,6 +954,8 @@
       costosLeido: { revision: !fuentesFallidas.v_costos_revision, libro: !fuentesFallidas.costos_libro },
       // 324 (O-F22): solo si la tabla de los contratos no contestó; el inicio no dice entonces que a las obras les falta el monto
       ...(esDueno && fuentesFallidas.finanzas_proyecto ? { finanzasSinLeer: true } : {}),
+      // 325 (O-H4): lo mismo con las inspecciones, para todos: el reloj del permiso no dice entonces «sin inspección aprobada»
+      ...(fuentesFallidas.inspecciones ? { inspeccionesSinLeer: true } : {}),
       // v281 (pliego §13 E5): las dudas de la bandeja «La IA pregunta» (solo el dueño las recibe; al equipo, vacía)
       dudasIA: (esDueno && Array.isArray(crudo.ia_dudas) ? crudo.ia_dudas : [])
         .filter(x => x && TIPOS_DUDA.includes(x.tipo) && x.estado === "pendiente")
@@ -1019,6 +1052,7 @@
     refrescar,
     salir,
     cargarTodo,
+    sinContactos,   // (O-D11) la usa también la app al abrir una copia vieja del teléfono
     // Contabilidad (js/conta.js): la base tal cual, con la sesión y los errores en cristiano.
     // _leer pagina de 1,000 en 1,000; _rpc llama a una función SQL (POST /rest/v1/rpc/…).
     _api: api, _leer: leer,
@@ -1496,6 +1530,7 @@
         if (e === "resend") throw new Error("El servicio de correo lo rechazó: " + (j.detalle || ""));
         throw new Error("No se pudo mandar el correo: " + (j.detalle || e));
       }
+      try { window.dispatchEvent(new CustomEvent("mxp:correo")); } catch { /* nada: la historia de la ficha (O-H14) se refresca al abrirla */ }
       return j;
     },
     crearDocEmpresa: fila => insertar("documentos_empresa", fila),

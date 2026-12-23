@@ -2296,6 +2296,23 @@ video.foto-mini { background: var(--mp-black); }
   cursor: pointer;
 }
 #toast.error { color: var(--night-bad); border-color: var(--rojo-noche-50); }
+/* (O-D13) El rojo no se va solo: se queda con su botón «Entendido». El texto a la izquierda (varios errores, uno por renglón;
+   un verde que llegue mientras tanto sale el primero, en cian) y el botón a la derecha, de 44 px para el dedo */
+#toast.toast-fijo:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .6rem .7rem; cursor: default; text-align: left;
+  width: max-content; max-width: min(calc(100vw - 32px), 44rem); padding: .6rem .6rem .6rem 1rem; }
+/* dentro de una ventana, ARRIBA: abajo tapaba el campo que hay que corregir y los botones de guardar */
+dialog[open] > #toast.toast-fijo.toast-arriba { top: calc(10px + env(safe-area-inset-top, 0px)); bottom: auto; }
+#toast .toast-txt { display: grid; gap: .35rem; flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+#toast .toast-verde { color: var(--mp-cyan); }
+.toast-entendido { flex-shrink: 0; min-height: var(--tap); padding: 0 .9rem; border-radius: 10px; font: inherit; font-weight: 650; cursor: pointer;
+  background: var(--blanco-06); color: var(--mp-white); border: 1px solid var(--rojo-noche-50); }
+.toast-entendido::after { content: attr(aria-label); }   /* el rótulo («Entendido» / «Got it») vive en el aria-label */
+.toast-entendido:focus-visible { outline: 2px solid var(--mp-cyan); outline-offset: 2px; }
+/* Mientras el rojo está puesto, la página deja su alto libre abajo: el último botón de la pantalla siempre se puede subir por encima */
+body:has(> #toast.toast-fijo:not([hidden])) { padding-bottom: calc(36px + var(--aviso-alto, 64px)); }
+@media (max-width: 767px) {
+  body.con-menu:has(> #toast.toast-fijo:not([hidden])) { padding-bottom: calc(84px + 24px + var(--aviso-alto, 64px) + env(safe-area-inset-bottom, 0px)); }
+}
 
 /* Sin animaciones para quien lo pide en el teléfono (accesibilidad): se apagan la chispa
    del cable, la del Pulso, el anillo y todo lo que se mueve */
@@ -3310,6 +3327,15 @@ button.btn-ir { border: 0; cursor: pointer; font: inherit; font-weight: 700; fon
 .tb-cliente { font-size: var(--fs-3); color: var(--night-ink-3); margin: .25rem 0 .7rem; overflow-wrap: anywhere; line-height: 1.45; }
 .tb-cliente .ico { color: var(--mp-cyan); }
 .tb-via { color: var(--night-ink-3); }
+/* (O-D11) Llamar o escribir de un toque: el nombre a la izquierda y, a la derecha, el teléfono y el sobre (44 × 44, fantasma sobre noche) */
+.tb-quien { display: flex; align-items: center; gap: .5rem; min-height: 28px; }
+.tb-quien + .tb-quien { margin-top: .3rem; }
+.tb-quien-txt { flex: 1; min-width: 0; }
+.tb-contacto { display: inline-flex; gap: .4rem; flex-shrink: 0; }
+.btn-contacto { display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); border-radius: var(--r-btn);
+  border: 1px solid var(--blanco-22); background: var(--blanco-06); color: var(--mp-white); text-decoration: none; }
+.btn-contacto .ico { margin: 0; color: var(--mp-cyan); }
+.btn-contacto:hover, .btn-contacto:focus-visible { border-color: var(--cian-60); }
 .tb-estado-fila { display: grid; grid-template-columns: minmax(0,1fr) 62px 62px; gap: .5rem; align-items: stretch; }
 .tablero-estado { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: .6rem; min-height: 64px; width: 100%;
   padding: .55rem .7rem; border-radius: 14px; font: inherit; color: var(--mp-white); text-align: left; cursor: pointer;
@@ -3762,6 +3788,11 @@ small { font-size: max(var(--fs-small), 0.8em); }
 .agenda-item { flex-wrap: wrap; }
 .agenda-item > .agenda-info { flex: 1 1 calc(100% - 6.5rem); }
 .agenda-item > .agenda-info + button { margin-left: auto; }
+/* (O-D10) «Próximos días de trabajo» de la ficha: el día y la hora en su columna (dos renglones) y el trabajo al lado, siempre */
+.agenda-item.prox-dia { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr); column-gap: .7rem; align-items: start; }
+.prox-cuando { display: grid; gap: 1px; white-space: normal; min-width: 0; }
+.prox-fecha { font-size: var(--fs-3); font-weight: 700; }
+.prox-hora { font-size: var(--fs-2); font-weight: 600; color: var(--mp-ink-2); line-height: 1.25; overflow-wrap: anywhere; }
 /* En el teléfono, con el título de 26-30 px, «+ Nuevo proyecto» baja debajo del título */
 @media (max-width: 480px) {
   .toolbar-titulos { flex: 1 1 calc(100% - 56px); }
@@ -4195,6 +4226,9 @@ body.rol-campo #inicio-notif { order: 11; }
 .chipb-todos { color: var(--cu-dark); border-style: dashed; }
 /* «Todos los proyectos» en su renglón, encima de la fila de obras (28-oct) */
 .proy-todos-barra { display: flex; justify-content: flex-end; margin: 0 0 6px; }
+/* (O-D10) En el teléfono, «Todos los proyectos» empieza donde empieza la fila de obras (a la derecha quedaba 4 px torcido
+   respecto de «+ Nuevo proyecto», que es de otra caja) */
+@media (max-width: 767px) { .proy-todos-barra { justify-content: flex-start; padding-left: 2px; } }
 /* La tarjeta de la obra elegida */
 .proy-cab { margin: 0 0 14px; padding-bottom: 6px; }
 .proy-nombre { margin: 0 0 8px; font-size: var(--fs-h2); font-weight: 800; line-height: 1.25; color: var(--mp-ink); overflow-wrap: anywhere; }
@@ -4250,6 +4284,11 @@ body.rol-campo #inicio-notif { order: 11; }
 .mas-t { font-size: var(--fs-body); font-weight: 600; }
 .mas-d { font-size: var(--fs-3); font-weight: 500; color: var(--mp-ink-2); overflow-wrap: anywhere; }
 .mas-valor { font-size: var(--fs-4); font-weight: 700; color: var(--mp-ink-2); }
+/* (O-D12) «Del dueño»: su título de zona y su caja de filas, encima de las filas de todos */
+.mas-dueno { margin: 0 0 14px; }
+.mas-dueno-titulo { margin: 4px 0 10px; }
+/* (O-D10) la explicación del precio pactado, en la cabecera del estimado: en su renglón y entera */
+.est-pactado .est-pactado-nota { display: block; margin-top: .3rem; font-size: var(--fs-3); color: var(--mp-ink-2); white-space: normal; }
 .mas-badge { position: static; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; box-sizing: border-box;
   background: var(--mp-danger-3); color: var(--mp-white); font-size: var(--fs-small); font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .mas-salir .mas-t, .mas-salir .mas-ico { color: var(--mp-danger-tx); }
@@ -4456,6 +4495,7 @@ body.rol-campo #inicio-notif { order: 11; }
    y al abrirla una fila de dos líneas por duda que se despliega entera para leerla. */
 /* ?abrir=bandeja baja hasta la barra: que no quede debajo del membrete fijo de arriba */
 .dudas-barra { min-width: 0; scroll-margin-top: calc(var(--membrete-alto) + 12px); }
+.zona-empresa { scroll-margin-top: calc(var(--membrete-alto) + 12px); }   /* Más → «Empresa» baja hasta aquí */
 .resumen-punto.cobre { background: var(--cu); box-shadow: 0 0 0 3px var(--cu-light); }
 .resumen-dudas .resumen-ver { color: var(--cu-dark); }
 .duda-fila { border-top: 1px solid var(--mp-sky-2); min-width: 0; }

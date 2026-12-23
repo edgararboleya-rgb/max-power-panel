@@ -286,6 +286,7 @@
     "Hay un contrato esperando su firma": "A contract is waiting for their signature",
     // Archivos y documentos
     "Documentos": "Documents", "RFIs": "RFIs", "Oculto": "Hidden", "Lo ve": "Visible",
+    "Reemplazado": "Replaced", "1 versión reemplazada": "1 replaced version",
     "Lo ve (luz verde)": "Visible (green light)", "Pide firma": "Signature requested",
     "Pide aprobación": "Approval requested", "Firmado · falta tu firma": "Signed · your signature missing",
     "Firmaste tú · falta el cliente": "You signed · client missing", "Firmado por los dos": "Signed by both",
@@ -389,6 +390,7 @@
     // La historia de un documento (hoja del botón de estado)
     [/^Firmó (.+) · (.+)$/, "Signed by $1 · $2"],
     [/^Contrafirmado (\d.*)$/, "Countersigned $1"],
+    [/^(\d+) versiones reemplazadas$/, "$1 replaced versions"],
     [/^Aprobó (\d.*)$/, "Approved $1"],
     [/^Visto (\d.*)$/, "Viewed $1"],
     [/^El (cliente|contratista) lo abrió (\d+) (vez|veces) · última (.+) \(hora de Florida\)$/, s => {
@@ -1506,6 +1508,11 @@
       // «Cobrado» no cuadra con las facturas
       [/^(⚠ )?"Cobrado" dice (\S+) pero las facturas ya marcadas cobradas suman (\S+) — faltan (\S+) por contar\.$/,
         "$1\"Collected\" says $2 but the invoices already marked paid add up to $3 — $4 still to be counted."],
+      // 9-dic (O-F10): la comisión de tarjeta, fuera del contrato
+      [/^(⚠ )?"Cobrado" dice (\S+) pero las facturas ya marcadas cobradas suman (\S+) \((\S+) son comisión de tarjeta, fuera del contrato\) — faltan (\S+) por contar\.$/,
+        "$1\"Collected\" says $2 but the invoices already marked paid add up to $3 ($4 is card processing fee, outside the contract) — $5 still to be counted."],
+      [/^Las facturas cobradas suman (\S+): (\S+) son comisión de tarjeta \(2\.99 %\), fuera del contrato\.$/,
+        "Paid invoices add up to $1: $2 is card processing fee (2.99%), outside the contract."],
       [/^(⚠ )?"Cobrado" dice (\S+) y todas las facturas de este proyecto juntas suman (\S+) — sobran (\S+) sin ninguna factura detrás\.$/,
         "$1\"Collected\" says $2 and all this project's invoices together add up to $3 — $4 extra with no invoice behind it."]
     );
@@ -5247,6 +5254,82 @@
   }
   // Red de seguridad 2: si el texto de la pantalla no trae emoji delante (o detrás) y la traducción sí, se le
   // quita: la pantalla no gana emojis por traducirla.
+  // ---------- (O-D10 · O-D11 · O-D12 · O-D13) Detalles de diseño ----------
+  Object.assign(D, {
+    "Todo el día": "All day",
+    "Del dueño": "For the owner",
+    "Todas las obras · empezar uno nuevo": "All jobs · start a new one",
+    "Recibos de todas las obras": "Receipts from all jobs",
+    "Licencia, seguros y contratistas": "License, insurance and contractors",
+    "Ofertado:": "Quoted:", "La cuenta de hoy:": "Today's calculation:",
+    "Las horas y los materiales son los mismos que cuando lo congelaste. La diferencia es del precio que se pactó, o de un porcentaje del escenario que cambió después. El que vale es el ofertado.":
+      "Hours and materials are the same as when you froze it. The difference comes from the agreed price, or from a scenario percentage that changed later. The quoted price is the one that counts.",
+    // los avisos grises del armado que escribe el programa (no la IA)
+    "La IA pidió copiar como párrafo de la sección 1 líneas sueltas de la hoja (datos o renglones): puse la frase de la casa.":
+      "The AI asked to copy loose lines from the sheet (fields or items) as the section 1 paragraph: I used the house sentence.",
+    "El precio lo leí de la línea «Precio: …» que puso la app al final de la hoja: la IA no había señalado ninguna.":
+      "I read the price from the “Precio: …” line the app added at the end of the sheet: the AI hadn't pointed to any."
+  });
+  REGLAS.push(...(() => {
+    const CLAUSULA = { "mora": "late fees", "recargo con tarjeta": "card surcharge", "facturas": "invoices",
+      "pagos del contratista (no dependen de lo que pague el dueño)": "contractor payments (not dependent on what the owner pays)",
+      "medio de pago (ACH / cheque)": "payment method (ACH / check)", "base del precio (la sección 5)": "price basis (section 5)",
+      "ley": "governing law", "garantía": "warranty", "cambios (change orders)": "changes (change orders)",
+      "límite de responsabilidad": "limitation of liability", "seguro": "insurance", "cancelación": "cancellation", "retención": "retainage",
+      "Notice to Owner y releases": "Notice to Owner and releases", "condiciones existentes y ocultas": "existing and concealed conditions",
+      "mejoras que pida el inspector (AHJ)": "upgrades required by the inspector (AHJ)", "edición del código": "code edition",
+      "materiales (la frase de la sección 2)": "materials (the section 2 sentence)", "manejo de materiales (la 7.5)": "material handling (7.5)" };
+    const R_TIPO = /^La IA dijo que es un trabajo «(.+?)»( por la línea (\d+), pero (esa línea habla de una obra de fuera|esa línea no lo dice)| sin una línea que lo diga): decidí por lo que dice el alcance\.$/;
+    const R_LEYO = /^La IA leyó «(Fotos del panel|Circuitos existentes): (.*)» en la línea (\d+), pero en esta obra no hay (?:un panel existente que se quede|circuitos existentes): no lo tomé\.$/;
+    const R_CLAU = /^La hoja trae su propia cláusula de (.+) \(línea ([\d, ?]+)\): la plantilla ya la trae, así que va la de la plantilla\.$/;
+    const R_EXCL = /^En «No incluye» venían (\d+) exclusiones que la plantilla ya trae \(permiso, fixtures, drywall…\); las quité para no repetirlas\.$/;
+    return [
+      [/^Llamar por teléfono a (.+)$/, "Call $1"],
+      [/^Escribir un correo a (.+)$/, "Email $1"],
+      [/^El precio ofertado está (\$[\d,.]+) por encima de la cuenta\.$/, "The quoted price is $1 above the calculation."],
+      [/^El precio ofertado está (\$[\d,.]+) por debajo de la cuenta\.$/, "The quoted price is $1 below the calculation."],
+      [/^La «Falta» la tomé de la línea (\d+) \(«(.*)»\), que la IA no había usado\.$/, "I took the “Missing” note from line $1 (“$2”), which the AI hadn't used."],
+      [R_EXCL, s => { const n = Number(s.match(R_EXCL)[1]);
+        return `“Not included” had ${n} ${n === 1 ? "exclusion" : "exclusions"} the template already has (permit, fixtures, drywall…); I removed ${n === 1 ? "it so it isn't" : "them so they aren't"} repeated.`; }],
+      [R_CLAU, s => { const m = s.match(R_CLAU);
+        return `The sheet has its own ${CLAUSULA[m[1]] || m[1]} clause (line ${m[2]}): the template already has it, so the template's goes in.`; }],
+      [/^La hoja trae su propia aprobación del layout \(línea ([\d, ?]+)\): la plantilla ya trae la sección 8 entera \(recorrido, formulario y firma\), así que va la de la plantilla\.$/,
+        "The sheet has its own layout approval (line $1): the template already has all of section 8 (walkthrough, form and signature), so the template's goes in."],
+      [/^La IA dijo que es un trabajo «(.+?)», pero tu hoja dice «Tipo de trabajo: (.*)» en su línea (\d+): puse lo de la hoja\.$/,
+        "The AI said this is a “$1” job, but your sheet says “Tipo de trabajo: $2” on line $3: I used what the sheet says."],
+      [R_TIPO, s => { const m = s.match(R_TIPO);
+        const por = m[3] ? ` because of line ${m[3]}, but ${/de fuera/.test(m[4]) ? "that line is about outdoor work" : "that line doesn't say so"}` : " with no line that says so";
+        return `The AI said this is a “${m[1]}” job${por}: I decided by what the scope says.`; }],
+      [R_LEYO, s => { const m = s.match(R_LEYO), panel = m[1] === "Fotos del panel";
+        return `The AI read “${m[1]}: ${m[2]}” on line ${m[3]}, but this job has no ${panel ? "existing panel that stays" : "existing circuits"}: I didn't take it.`; }],
+      [/^La IA escribió el acceso como una frase \(«(.*)»\): en la cláusula del sitio va el acceso de la casa\.$/,
+        "The AI wrote the access as a sentence (“$1”): the site clause uses the house access wording."],
+      [/^No entendí «Contrato con: (.*)»: decidí el trato por la línea «Dueño:» y la ficha\. Si es directo con el dueño, escribe «Contrato con: directo»; si es con un contratista, «Contrato con: GC»\.$/,
+        "I didn't understand “Contrato con: $1”: I decided who the deal is with from the “Dueño:” line and the job file. If it's direct with the owner, write “Contrato con: directo”; if it's with a contractor, “Contrato con: GC”."],
+      [/^Escribiste «Circuitos existentes: (.*)»: como algo se queda, el contrato sigue protegiendo los circuitos existentes\. Si de verdad todo es nuevo, déjalo en «Circuitos existentes: no»\.$/,
+        "You wrote “Circuitos existentes: $1”: since something stays, the contract keeps protecting the existing circuits. If everything really is new, leave it as “Circuitos existentes: no”."]
+    ];
+  })());
+  // ── 325 · O-D10: los cuatro avisos grises del armado que seguían sin inglés (js/alcance.js, avisosArmado)
+  D["Tu hoja dice que el cliente pone las luminarias, pero no hay «Fixtures del cliente:» en Condiciones: la cláusula de los fixtures del cliente (que deben estar en sitio, y que no respondemos de sus defectos) no sale. Si la quieres, escribe «Fixtures del cliente: …» con cuáles son."] =
+    "Your sheet says the client supplies the light fixtures, but there is no “Fixtures del cliente:” line under Condiciones: the client-fixtures clause (they must be on site, and we don't answer for their defects) is left out. If you want it, write “Fixtures del cliente: …” and say which ones.";
+  REGLAS.push(
+    [/^No entendí «Vence: (.*)» \(o ya pasó\): el papel vale 15 días\. Escríbela como «October 30, 2026» o «30»\.$/,
+      "I didn't understand “Vence: $1” (or that date has passed): the document is good for 15 days. Write it as “October 30, 2026” or “30”."],
+    [/^No entendí las fases de la línea (\d+|\?) \(«(.*)»\): no es una lista de 2 a 5 fases ni una sola salida\. No las puse; el contrato lleva las de la casa\. Escríbelas como «Fases: rough-in \/ trim-out» o «Fases: one mobilization»\.$/,
+      "I didn't understand the phases on line $1 (“$2”): it isn't a list of 2 to 5 phases or a single trip. I left them out; the contract uses the house phases. Write them as “Fases: rough-in / trim-out” or “Fases: one mobilization”."],
+    [/^De la sección 9 de tu hoja quité una frase que la plantilla ya dice con su texto revisado \((.*)\)\. Si dice algo más, ponle un título propio en la hoja y entra tal cual\.$/,
+      "I removed one sentence from section 9 of your sheet that the template already says in its reviewed wording ($1). If it says something more, give it its own title on the sheet and it goes in as written."],
+    [/^De la sección 9 de tu hoja quité (\d+) frases que la plantilla ya dice con su texto revisado \((.*)\)\. Si dice algo más, ponle un título propio en la hoja y entra tal cual\.$/,
+      "I removed $1 sentences from section 9 of your sheet that the template already says in its reviewed wording ($2). If any says something more, give it its own title on the sheet and it goes in as written."]
+  );
+  // ── 325 · O-F10: al marcar cobrado un pago cuya factura ya estaba cobrada, cuánto de lo que falta es comisión de tarjeta
+  REGLAS.push(
+    [/^¿Le sumo (\S+) de el hito (".*") \(su factura ya estaba cobrada, pero «Cobrado» va por debajo de lo que suman las facturas cobradas de esta obra\) a lo cobrado del proyecto\?$/,
+      "Add $1 from milestone $2 to the project's collected amount? (Its invoice was already paid, but “Collected” is below what this job's paid invoices add up to.)"],
+    [/^Lo que falta son (\S+); de eso, (\S+) es comisión de tarjeta \(2\.99 %\)\.$/, "The missing amount is $1; of that, $2 is card processing fee (2.99%)."]
+  );
+
   const sinPictoDeMas = (s, r) => {
     if (typeof r !== "string") return r;
     if (!PICTO_INI.test(s)) r = r.replace(PICTO_INI, "");
@@ -5533,6 +5616,231 @@
     [/^La fase «(.+)» no es una de las 10 del reporte de horas\.$/, "The phase «$1» isn't one of the 10 in the hours report."],
     [/^No se pudo enlazar: ([\s\S]+)$/, s => { const r = s.slice("No se pudo enlazar: ".length); return "Couldn't link it: " + (D[r] !== undefined ? D[r] : r); }]
   );
+
+  // ---------- O-H2 (9-dic): el repaso antes de pedir la inspección (js/repaso.js). Sin dinero: lo ve todo el equipo ----------
+  Object.assign(D, {
+    "Repaso antes de la inspección": "Pre-inspection check",
+    "Empezar un repaso": "Start a check",
+    "sin empezar": "not started",
+    "listo": "ready",
+    "Elige qué inspección vas a pedir.": "Pick which inspection you are going to request.",
+    "Tipo de inspección": "Inspection type",
+    "Servicio / power release": "Service / power release",
+    "Antes de tapar la zanja o de echar la losa": "Before covering the trench or pouring the slab",
+    "Antes de que pongan el aislamiento y el drywall": "Before insulation and drywall go up",
+    "Antes de pedir la inspección del servicio o la corriente a la compañía": "Before requesting the service inspection or power from the utility",
+    "Antes de pedir la inspección final": "Before requesting the final inspection",
+    "No aplica": "N/A",
+    "No aplica en esta obra": "Doesn't apply on this job",
+    "Guardado en este teléfono": "Saved on this phone",
+    "Listo para llamar al inspector": "Ready to call the inspector",
+    "Se enciende cuando cada punto esté palomeado o marcado «No aplica».": "It lights up once every item is checked off or marked “N/A”.",
+    "Por ahora lo marcado se guarda solo en este teléfono: a la base le falta un paso que pone Edgar.": "For now your checks are saved only on this phone: the database is missing a step that Edgar adds.",
+    "Sin señal: lo marcado se queda en este teléfono y se sube solo cuando vuelva.": "No signal: your checks stay on this phone and upload on their own when it comes back.",
+    "Repaso completo: ya se puede llamar al inspector.": "Check complete: you can call the inspector now.",
+    "No se pudo subir todavía: lo marcado se queda en este teléfono y se sube solo en un rato.": "Couldn't upload yet: your checks stay on this phone and upload on their own in a bit.",
+    "Esta inspección ya pasó. El repaso se puede mirar, pero ya no se cambia.": "This inspection already passed. You can look at the check, but it can't be changed anymore.",
+    "Esta inspección falló. El repaso se puede mirar, pero ya no se cambia. La reinspección empieza con su repaso en blanco.": "This inspection failed. You can look at the check, but it can't be changed anymore. The re-inspection starts with a blank check.",
+    "Repasos de inspecciones que ya se hicieron": "Checks from inspections already done",
+    "sin marcar": "not checked",
+    "Tu usuario no está activo: no puede ver ni marcar el repaso.": "Your user isn't active: it can't see or mark the check.",
+    "Esa inspección no es de esta obra.": "That inspection isn't from this job.",
+    "Ese repaso no existe: es underground, rough, servicio o final.": "That check doesn't exist: it's underground, rough, service or final.",
+    "Ese punto del repaso no se entiende.": "That check item isn't understood.",
+    "Un punto se marca hecho, no aplica o sin marcar.": "An item is marked done, N/A or unmarked.",
+    "Ese repaso ya tiene demasiados puntos apuntados.": "That check already has too many items logged.",
+    "El permiso y los planos aprobados están en la obra, a la mano.":
+      "The permit and the approved plans are on site, at hand.",
+    "La zanja tiene su profundidad, medida con la cinta: tubo de PVC a 18 pulgadas, tubo rígido de metal a 6, cable UF directo a 24.":
+      "The trench is at depth, measured with the tape: PVC conduit at 18 inches, rigid metal conduit at 6, direct-burial UF cable at 24.",
+    "El tubo es el correcto y está bien pegado: PVC Schedule 80 donde sale de la tierra o le pueden dar golpes, y todas las uniones con pegamento.":
+      "The conduit is the right one and well glued: Schedule 80 PVC where it comes out of the ground or can get hit, and every joint cemented.",
+    "Entre caja y caja no hay más de 360 grados de curvas (cuatro codos de 90).":
+      "No more than 360 degrees of bends between boxes (four 90s).",
+    "El cable es para lugar mojado (THWN o XHHW dentro del tubo, o UF). Nada de Romex (NM) dentro de un tubo enterrado.":
+      "The wire is rated for wet locations (THWN or XHHW in the conduit, or UF). No Romex (NM) inside buried conduit.",
+    "Cada tubo de PVC lleva su cable de tierra (verde) del calibre que toca (menos el tubo de los cables del servicio, que no lo lleva).":
+      "Every PVC conduit has its ground wire (green), sized right (except the conduit for the service conductors, which doesn't carry one).",
+    "La subida de PVC al medidor o al panel lleva junta de expansión donde el suelo se puede mover.":
+      "The PVC riser to the meter or panel has an expansion fitting where the ground can move.",
+    "La tierra de la casa está lista y a la vista: el acero del cimiento (Ufer) con su cable, o las dos varillas separadas 6 pies o más.":
+      "The house grounding is ready and visible: the footing steel (Ufer) with its wire, or the two rods 6 feet or more apart.",
+    "Los tubos que quedan bajo la losa salen donde dice el plano, están amarrados y tienen la boca tapada para que no les entre concreto.":
+      "The conduits under the slab stub up where the plan says, are tied down, and have their ends capped so no concrete gets in.",
+    "Si son los cables del servicio: la cinta de aviso está lista para ir 12 pulgadas por encima de ellos.":
+      "If these are the service conductors: the warning tape is ready to go 12 inches above them.",
+    "Si hay piscina o spa: el cable de cobre #8 que une todo el metal (bonding) está puesto y a la vista.":
+      "If there is a pool or spa: the #8 copper wire that bonds all the metal is in and visible.",
+    "La zanja sigue abierta para el inspector y el relleno no trae piedras ni escombro.":
+      "The trench is still open for the inspector and the backfill has no rocks or debris.",
+    "Fotos de toda la zanja con la cinta métrica dentro, subidas a la obra antes de tapar.":
+      "Photos of the whole trench with the tape measure in it, uploaded to the job before covering.",
+    "Las cajas están firmes y salen lo justo para el grosor del drywall (a ras; nunca más de un cuarto de pulgada hundidas).":
+      "The boxes are solid and stick out just right for the drywall thickness (flush; never set back more than a quarter inch).",
+    "Las alturas de las cajas son parejas y son las del plano; las tomas del mostrador de cocina quedan a no más de 20 pulgadas sobre el mostrador.":
+      "Box heights are even and match the plan; kitchen countertop receptacles are no more than 20 inches above the counter.",
+    "Hay tomas donde toca: en la pared, ningún punto a más de 6 pies de una toma (toda pared de 2 pies o más lleva la suya); en el mostrador de cocina, ningún punto a más de 24 pulgadas de una toma; baño a menos de 3 pies del lavamanos; garaje, lavandería, pasillo y exterior delante y detrás.":
+      "There are receptacles where required: along the walls, no point more than 6 feet from a receptacle (every wall 2 feet or wider gets one); on the kitchen counter, no point more than 24 inches from a receptacle; bathroom within 3 feet of the sink; garage, laundry, hallway, and outdoors front and back.",
+    "Están los circuitos de 20 amperios que se piden: dos para el mostrador de cocina, uno de lavandería, uno de baños y uno de garaje.":
+      "The required 20-amp circuits are there: two for the kitchen counter, one for laundry, one for bathrooms and one for the garage.",
+    "El cable está grapado: a 12 pulgadas de cada caja (8 si es caja plástica sencilla) y cada 4 pies y medio. El tubo y el MC, con sus soportes.":
+      "The cable is stapled: within 12 inches of each box (8 for a single-gang plastic box) and every 4 and a half feet. Conduit and MC have their supports.",
+    "Hay placa de acero donde el hueco queda a menos de 1¼ pulgadas del borde del poste.":
+      "There is a steel nail plate wherever the hole is less than 1¼ inches from the edge of the stud.",
+    "En cada caja quedan 6 pulgadas de cable libre o más, y el forro del cable entra un cuarto de pulgada en la caja.":
+      "Each box has 6 inches or more of free wire, and the cable jacket goes a quarter inch into the box.",
+    "Ninguna caja va sobrecargada de cables para su tamaño.":
+      "No box is overfilled with wires for its size.",
+    "Las tierras están unidas en cada caja, y las cajas de metal tienen su tornillo o clip verde.":
+      "The grounds are tied together in every box, and metal boxes have their green screw or clip.",
+    "Cada circuito está marcado en el panel, y ya está claro cuáles llevan AFCI y cuáles GFCI.":
+      "Every circuit is marked at the panel, and it is clear which ones get AFCI and which get GFCI.",
+    "Las cajas de los ventiladores de techo son de las marcadas para ventilador.":
+      "Ceiling fan boxes are the ones rated for fans.",
+    "El panel tiene su espacio libre (30 pulgadas de ancho, 36 de fondo y 6 pies y medio de alto) y no está en un baño ni en un clóset de ropa.":
+      "The panel has its clear space (30 inches wide, 36 deep and 6 and a half feet high) and is not in a bathroom or a clothes closet.",
+    "Los huecos que pasan de un piso a otro o por la placa de arriba están sellados con sellador contra fuego.":
+      "Holes going from one floor to another or through the top plate are sealed with fire caulk.",
+    "Está el cable de los detectores de humo (unidos entre sí): cada cuarto, el pasillo de los cuartos y cada piso.":
+      "The smoke detector cable is in (interconnected): every bedroom, the bedroom hallway and every floor.",
+    "El puente de tierra (bonding) de la tubería de agua de metal y del gas está puesto o tiene su cable listo.":
+      "The bonding jumper for the metal water piping and the gas is in, or its wire is ready.",
+    "Fotos de cada pared y cada techo, subidas a la obra antes de que tapen.":
+      "Photos of every wall and every ceiling, uploaded to the job before they cover.",
+    "El permiso está en la obra y el número de la casa se ve desde la calle.":
+      "The permit is on site and the house number can be seen from the street.",
+    "La caja del medidor está a la altura que pide la compañía eléctrica (el centro entre 5 y 6 pies) y bien sujeta.":
+      "The meter can is at the height the power company asks for (center between 5 and 6 feet) and solidly mounted.",
+    "Si el servicio es aéreo: el mástil está firme, con su gota (drip loop) y a la altura mínima (10 pies; 12 sobre la entrada de autos).":
+      "If the service is overhead: the mast is solid, has its drip loop, and meets the minimum height (10 feet; 12 over the driveway).",
+    "En casas: el desconectivo de emergencia está AFUERA, a la vista, con su rótulo «EMERGENCY DISCONNECT».":
+      "On houses: the emergency disconnect is OUTSIDE, in sight, with its “EMERGENCY DISCONNECT” label.",
+    "Frente al panel y al desconectivo hay espacio libre: 30 pulgadas de ancho, 36 de fondo y 6 pies y medio de alto, sin nada guardado.":
+      "There is clear space in front of the panel and the disconnect: 30 inches wide, 36 deep and 6 and a half feet high, with nothing stored there.",
+    "El calibre de los cables del servicio y el breaker principal van con los amperios (para 200 A: 2/0 de cobre o 4/0 de aluminio).":
+      "The service conductor size and the main breaker match the amps (for 200 A: 2/0 copper or 4/0 aluminum).",
+    "La tierra está completa: dos varillas de 8 pies separadas 6 pies o más (o el Ufer), cable #6 de cobre a las varillas (#4 al Ufer) y abrazaderas de las que se pueden enterrar.":
+      "The grounding is complete: two 8-foot rods 6 feet or more apart (or the Ufer), #6 copper to the rods (#4 to the Ufer) and clamps rated for direct burial.",
+    "El bonding de la tubería de agua de metal y del gas está hecho y se ve.":
+      "The bonding of the metal water piping and the gas is done and visible.",
+    "Está la barra para unir el cable, el teléfono y el internet junto al servicio.":
+      "The bonding bar for cable, phone and internet is in place next to the service.",
+    "El neutro y la tierra se unen SOLO en el desconectivo del servicio (tornillo o puente verde puesto). En los subpaneles van separados.":
+      "Neutral and ground are tied together ONLY at the service disconnect (green screw or jumper in). In subpanels they stay separate.",
+    "Los terminales están apretados con torquímetro al valor de la etiqueta.":
+      "The terminals are tightened with a torque tool to the value on the label.",
+    "En casas: el protector contra sobretensiones (SPD) está puesto en el servicio.":
+      "On houses: the surge protector (SPD) is installed at the service.",
+    "No queda ningún hueco abierto en el panel ni en la caja del medidor, y todos los conectores y bushings están puestos.":
+      "No open holes are left in the panel or the meter can, and all connectors and bushings are in.",
+    "Nada con corriente queda al aire: los circuitos sin terminar con el breaker apagado y los cables sueltos con su tuerca, dentro de una caja con tapa.":
+      "Nothing live is left exposed: unfinished circuits have the breaker off and loose wires are capped, inside a covered box.",
+    "El panel tiene su tapa con todos los tornillos y el directorio de lo que ya tiene corriente.":
+      "The panel has its cover with all the screws and the directory of what is already energized.",
+    "Fotos del panel abierto, de las varillas y de las abrazaderas antes de tapar la tierra.":
+      "Photos of the open panel, the rods and the clamps before covering the ground.",
+    "El permiso está en la obra y las inspecciones de antes (rough, servicio) ya pasaron.":
+      "The permit is on site and the earlier inspections (rough, service) already passed.",
+    "Hay AFCI en los circuitos de 15 y 20 amperios de cuartos, sala, comedor, cocina, pasillos, clósets y lavandería, y cada uno disparó con su botón.":
+      "There is AFCI on the 15- and 20-amp circuits for bedrooms, living room, dining room, kitchen, hallways, closets and laundry, and each one tripped with its button.",
+    "Las tomas son a prueba de niños (TR); las de afuera son para intemperie (WR) con tapa de las que cierran con el cable puesto.":
+      "Receptacles are tamper-resistant (TR); the outdoor ones are weather-resistant (WR) with in-use covers.",
+    "El directorio del panel está completo, se lee y dice qué es cada breaker («Cuarto 2, tomas», no solo «tomas»).":
+      "The panel directory is complete, readable, and says what each breaker is (“Bedroom 2, receptacles”, not just “receptacles”).",
+    "El panel tiene su tapa con todos los tornillos (los del fabricante, de punta roma), sin huecos abiertos y con breakers de los que acepta ese panel.":
+      "The panel has its cover with all the screws (the manufacturer's, blunt tip), no open holes, and breakers that the panel accepts.",
+    "Todas las tapas y placas están puestas con sus tornillos, y no queda ninguna caja abierta (tampoco en el ático).":
+      "All covers and plates are on with their screws, and no box is left open (not in the attic either).",
+    "Tierra y bonding: el probador da bien en las tomas (polaridad y tierra), y el bonding del agua y del gas se ve.":
+      "Grounding and bonding: the tester reads right at the receptacles (polarity and ground), and the water and gas bonding is visible.",
+    "Las lámparas y los ventiladores están firmes y con sus focos; las de clóset y las de la ducha son del tipo que toca.":
+      "Light fixtures and fans are solid and have their bulbs; the closet ones and the shower ones are the right type.",
+    "Cada equipo fijo (aire, calentador de agua) tiene su desconectivo a la vista y el breaker que dice su placa.":
+      "Every fixed appliance (A/C, water heater) has its disconnect in sight and the breaker its nameplate calls for.",
+    "Los detectores de humo y de monóxido están puestos, unidos entre sí y probados.":
+      "Smoke and carbon monoxide detectors are installed, interconnected and tested.",
+    "Afuera: las cajas están selladas contra el agua, hay toma delante y detrás, y luz en cada puerta de salida.":
+      "Outside: boxes are sealed against water, there is a receptacle front and back, and a light at every exit door.",
+    "Todo se probó con corriente: cada interruptor, cada toma, los de tres vías y los dimmers. Ningún breaker se dispara.":
+      "Everything was tested with power: every switch, every receptacle, the three-ways and the dimmers. No breaker trips.",
+    "El panel y las cajas están limpios por dentro (sin pintura ni yeso) y el inspector tiene paso libre, con escalera si hay ático.":
+      "The panel and the boxes are clean inside (no paint or plaster) and the inspector has clear access, with a ladder if there is an attic.",
+    "Fotos del panel abierto y cerrado con su directorio, subidas a la obra.":
+      "Photos of the panel open and closed with its directory, uploaded to the job."
+  });
+
+  // ── 325 · O-H2: lo que cambió en el repaso al ponerlo al día
+  Object.assign(D, {
+    "Antes de llamar al inspector, repasa la lista y palomea cada punto. Una inspección que falla atrasa la obra.":
+      "Before calling the inspector, go through the list and check off each item. A failed inspection sets the job back.",
+    "Hay GFCI donde toca y cada uno disparó con su botón: baños, mostrador de cocina, garaje, exteriores, lavandería, a 6 pies de un fregadero, tina o ducha, y el lavaplatos. También las tomas de 240 voltios de la secadora y de la estufa cuando están en esos sitios. Si el permiso va con el NEC 2023: todas las tomas de la cocina, y la secadora, la estufa, el horno y el microondas en cualquier sitio.":
+      "There is GFCI where required and each one tripped with its button: bathrooms, kitchen counter, garage, outdoors, laundry, within 6 feet of a sink, tub or shower, and the dishwasher. Also the 240-volt dryer and range receptacles when they are in those places. If the permit is under NEC 2023: every kitchen receptacle, and the dryer, range, oven and microwave wherever they are.",
+    "Cita cancelada": "Visit canceled",
+    "Otra persona cambió después un punto que marcaste sin señal: quedó lo último.":
+      "Someone else later changed an item you checked with no signal: the latest one was kept.",
+    "La inspección que repasaste ya no está en el calendario: lo marcado se queda en este teléfono y se sube solo si su cita vuelve.":
+      "The inspection you went through is no longer on the calendar: your checks stay on this phone and upload on their own if the visit comes back."
+  });
+
+  // ---------- O-P14 (9-dic): «Lo que aprendió la IA» (js/lecciones.js). Solo el dueño. El texto de cada lección NO se traduce ----------
+  Object.assign(D, {
+    "Lo que aprendió la IA": "What the AI has learned",
+    "Esto es lo que la IA tiene apuntado y usa al armar contratos, estimados y respuestas. Si algo ya no vale, corrígelo o quítalo: nada se pierde, se puede deshacer.":
+      "This is what the AI has on file and uses when it builds contracts, estimates and answers. If something no longer applies, fix it or remove it: nothing is lost, it can be undone.",
+    "Buscar: una palabra, una obra o un número": "Search: a word, a job or a number",
+    "Buscar en las lecciones": "Search the lessons",
+    "Reglas duras": "Hard rules", "Por defecto": "Default", "Lecciones": "Lessons", "Pueden chocar": "May conflict",
+    "Regla dura": "Hard rule", "Lección": "Lesson",
+    "Manda siempre, en todas las obras.": "Always applies, on every job.",
+    "Se sigue, salvo que tú digas otra cosa.": "Followed unless you say otherwise.",
+    "Algo que le enseñaste una vez.": "Something you taught it once.",
+    "Generales (valen para todas las obras)": "General (apply to every job)",
+    "General": "General",
+    "N.º": "No.",
+    "al armar un contrato": "while building a contract",
+    "desde el chat de Claude": "from the Claude chat",
+    "regla de la casa": "house rule",
+    "Lo que dice la lección": "What the lesson says",
+    "de 600 letras": "of 600 characters",
+    "Nivel": "Level",
+    "No chocan": "They don't conflict",
+    "Puede chocar con la n.º": "May conflict with no.",
+    ": una dice que sí y la otra que no sobre": ": one says yes and the other says no about",
+    "Toca para verla.": "Tap to see it.",
+    "Hay lecciones que parece que se contradicen: una dice que sí y otra que no sobre lo mismo. Míralas y corrige o quita la que sobre.":
+      "Some lessons seem to contradict each other: one says yes and another says no about the same thing. Look at them and fix or remove the one that doesn't belong.",
+    "Pares:": "Pairs:",
+    "Por ahora solo se pueden leer. Para corregirlas o quitarlas desde aquí, a la base le falta un paso: dile a Claude «pon el SQL de las lecciones».":
+      "For now they can only be read. To fix or remove them from here, the database is missing a step: tell Claude “apply the lessons SQL”.",
+    "La IA todavía no tiene lecciones guardadas.": "The AI has no saved lessons yet.",
+    "Ninguna lección con eso.": "No lessons match that.",
+    "Quitadas y corregidas": "Removed and edited",
+    "Quitada": "Removed", "Corregida": "Edited",
+    "Antes decía:": "It used to say:",
+    "Nivel de antes:": "Previous level:",
+    "Devolver": "Put it back",
+    "Tiene un cambio más nuevo: deshaz primero ese.": "It has a newer change: undo that one first.",
+    "Listo: quedó como estaba.": "Done: it's back the way it was.",
+    "Lección corregida.": "Lesson edited.",
+    "Lección quitada. La IA puede tardar unas horas en olvidarla del todo.": "Lesson removed. The AI may take a few hours to forget it completely.",
+    "Tienes una corrección sin guardar. Si la dejas, se pierde lo que cambiaste.": "You have an edit that isn't saved. If you discard it, your changes are lost.",
+    "¿La dejas?": "Discard it?",
+    "Dejarla": "Discard it",
+    "Seguir corrigiendo": "Keep editing",
+    "La lección no puede quedar vacía. Si ya no vale, quítala.": "The lesson can't be left empty. If it no longer applies, remove it.",
+    "La lección tiene que llevar entre 3 y 600 letras.": "The lesson has to be between 3 and 600 characters.",
+    "Es una regla dura de la casa: la IA la sigue siempre.": "It's a hard house rule: the AI always follows it.",
+    "¿La quitas?": "Remove it?",
+    "No pude leer las lecciones.": "I couldn't read the lessons.",
+    // lo que contesta la base (etapa6/LECCIONES-PANTALLA.sql)
+    "Solo el dueño puede corregir lo que aprendió la IA.": "Only the owner can edit what the AI has learned.",
+    "Solo el dueño puede quitar lo que aprendió la IA.": "Only the owner can remove what the AI has learned.",
+    "Solo el dueño puede deshacer un cambio de las lecciones.": "Only the owner can undo a change to the lessons.",
+    "Esa lección ya no está: puede que ya se haya quitado.": "That lesson is no longer there: it may have been removed already.",
+    "Ese nivel no existe: va «dura», «defecto» o «leccion».": "That level doesn't exist: it must be “dura”, “defecto” or “leccion”.",
+    "No encuentro ese cambio.": "I can't find that change.",
+    "Esa lección tiene un cambio más nuevo: deshaz primero ese.": "That lesson has a newer change: undo that one first."
+  });
 
   // Los avisos del navegador (confirmar, alertar, preguntar) también
   const c0 = window.confirm, a0 = window.alert, p0 = window.prompt;

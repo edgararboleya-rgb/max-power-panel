@@ -249,9 +249,6 @@ html[data-text="large"] .cl-portal .aa-btn { background: var(--mp-cyan); color: 
   /* La lectura cómoda: unas 80 letras por renglón como mucho (36em en esta letra);
      el ancho se limita dentro de las tarjetas, no el de la página */
   .cl-portal .card p, .cl-portal .card li, .cl-obra-resumen { max-width: 36em; }
-  /* Los nombres de los breakers usan hasta dos renglones antes de cortarse con «…» */
-  .cl-portal .panel .plabel { white-space: normal; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 }
 /* La pantalla ancha, solo donde el navegador entiende :has() (Chrome 105+, Safari 15.4+,
    Firefox 121+); si no, se queda con las dos columnas de 1024 px de antes, sin columnas vacías */
@@ -360,7 +357,20 @@ html[data-text="large"] .cl-portal .aa-btn { background: var(--mp-cyan); color: 
 .cl-portal .pslot.blank { cursor: default; }
 .cl-portal button.pslot:hover { background: rgba(255,255,255,.05); }
 .cl-portal button.pslot:focus-visible { outline: 3px solid var(--mp-cyan); outline-offset: -2px; }
-.cl-portal .plabel { min-width: 0; font-size: calc(14px * var(--k)); font-weight: 600; line-height: 1.2; color: #C7D4E3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* O-D4 (9-dic): el nombre del breaker sale ENTERO, en los renglones que haga falta (antes: un renglón y «…» en el
+   teléfono, dos en la computadora). La fila crece con el nombre más largo de los dos. */
+.cl-portal .plabel { min-width: 0; padding: 5px 0; font-size: calc(14px * var(--k)); font-weight: 600; line-height: 1.2; color: #C7D4E3;
+                     white-space: normal; overflow-wrap: break-word; }
+/* En el teléfono el nombre va DEBAJO de su breaker, a todo el ancho de su lado (al lado del breaker le quedaban
+   67 px: 9 letras por renglón) */
+@media (max-width: 599px) {
+  .cl-portal .pslot { align-content: start; row-gap: 2px; padding: 8px 2px; }
+  .cl-portal .pslot .plabel { grid-row: 2; grid-column: 1 / -1; padding: 0; }
+  .cl-portal .pslot.l .pnum { grid-row: 1; grid-column: 2; }
+  .cl-portal .pslot.l .bkr { grid-row: 1; grid-column: 3; }
+  .cl-portal .pslot.r .bkr { grid-row: 1; grid-column: 1; }
+  .cl-portal .pslot.r .pnum { grid-row: 1; grid-column: 2; }
+}
 .cl-portal .plabel.l { text-align: right; }
 .cl-portal .plabel.r { text-align: left; }
 .cl-portal .plabel.main { padding-left: 6px; font-family: var(--mono); font-size: calc(14px * var(--k)); color: var(--cu-light); }
@@ -462,6 +472,9 @@ html[data-text="large"] .cl-portal .aa-btn { background: var(--mp-cyan); color: 
 .cl-dec.hecha .cl-dec-txt { color: var(--mp-ink-2); }
 .cl-dec-fecha { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: calc(14px * var(--k)); font-weight: 800; color: var(--warn-ink); }
 .cl-portal .cl-dec-btn { width: auto; flex: 0 0 auto; }
+/* O-D3 (9-dic): la tarjeta de decisiones va arriba, junto a «firma esto», y dice cuántas faltan */
+.cl-decisiones { border-left: 4px solid var(--cu); }
+.cl-portal .cl-dec-cuenta { flex: none; }
 @media (max-width: 480px) { .cl-portal .cl-dec-btn { flex: 1 1 100%; } }
 .cl-log { padding: 10px 0; border-top: 1px solid var(--mp-line); }
 .cl-log:first-of-type { padding-top: 0; border-top: 0; }
@@ -534,3 +547,18 @@ html[data-text="large"] .cl-portal .aa-btn { background: var(--mp-cyan); color: 
 
 /* Contrato vencido: «pedir un cambio» debajo de su fila (fuera del enlace) */
 body.cl-portal .cl-doc-extra { padding: 0 0 12px 52px; }
+
+/* ---- O-D4 (9-dic): la propuesta entera y las columnas parejas en la pantalla ancha ---- */
+/* Lo incluido y las exclusiones salen completos; en la pantalla ancha, con una sola propuesta, van lado a lado */
+.cl-op-listas { min-width: 0; }
+.cl-op-tit, .cl-add-tit, .cl-op-lista li, .cl-op-no li { overflow-wrap: anywhere; }
+@media (min-width: 1280px) {
+  .cl-sows:not(.dos) .cl-op-listas.dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; align-items: start; }
+  /* Las columnas parejas: cliente.html le dice a cada tarjeta su columna y sus renglones (repartirColumnas).
+     Los contenedores dejan de pintar y la rejilla cuenta en pasos de 4 px. Sin la clase «cl-parejo» todo queda como antes. */
+  #cl-panel .cl-cuerpo.cl-parejo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: 4px;
+                                   gap: 0 24px; align-items: start; }
+  #cl-panel .cl-cuerpo.cl-parejo.cl-parejo-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #cl-panel .cl-cuerpo.cl-parejo > .cl-col, #cl-panel .cl-cuerpo.cl-parejo > .cl-col > .cl-sub { display: contents; }
+  #cl-panel .cl-cuerpo.cl-parejo > .cl-col > .cl-sub > *, #cl-panel .cl-cuerpo.cl-parejo > .cl-col-b > * { align-self: start; min-width: 0; margin-top: 0; margin-bottom: 0; }
+}

@@ -155,7 +155,9 @@ window.MXP_PORTAL_TXT = {
     firmaTotalCambio: "Your total changed. Please check the amount and sign again.",
     firmaPrecioCambio: "Max Power updated this proposal. Please review it and sign again.",
     firmaConsentFalta: "Please accept electronic signing first.",
-    guardando: "Saving…", noGuardado: "Not saved — tap Choose this one"
+    guardando: "Saving…", noGuardado: "Not saved — tap Choose this one",
+    /* O-D3 (9-dic): cuántas decisiones faltan, en la tarjeta que ahora va arriba */
+    decFalta1: "1 pending", decFaltanN: "{n} pending"
   },
   es: {
     aaEtiqueta: "Letra más grande",
@@ -197,6 +199,8 @@ window.MXP_PORTAL_TXT = {
     firmaTotalCambio: "Tu total cambió. Revisa la cifra y vuelve a firmar.",
     firmaPrecioCambio: "Max Power actualizó esta propuesta. Revísala y vuelve a firmar.",
     firmaConsentFalta: "Primero acepta firmar electrónicamente.",
-    guardando: "Guardando…", noGuardado: "Sin guardar — toca Elegir esta"
+    guardando: "Guardando…", noGuardado: "Sin guardar — toca Elegir esta",
+    /* O-D3 (9-dic) */
+    decFalta1: "Falta 1", decFaltanN: "Faltan {n}"
   }
 };
