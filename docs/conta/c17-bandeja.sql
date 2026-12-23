@@ -584,6 +584,14 @@
 --     (`tipo`, `respuestas`) la base ya lo entiende.
 --   Pruebas: de la 152 a la 164 de c17-pruebas.sql (y la 5 y la 25, por la
 --   lista de categorías).
+--   (Revisión del 23-dic, la misma marca) Cuatro arreglos de la revisión:
+--   el reconocedor pasa a LISTA CORTA («si» solo si lo dice de frente y
+--   todas sus palabras son de la lista: la duda, la pregunta, otra persona,
+--   el nombre Mía y la plantilla ya no pasan); en el abono de una tarjeta la
+--   frase «es mío» no tumba la devolución que la IA dejó; el porqué de la IA
+--   no acompaña a un «mío» que puso la base; y lo exacto frena también con
+--   una factura emitida, sin cobrar, que no está en el libro. Pruebas: la
+--   160 y la 161 (cambian) y de la 165 a la 174.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -2660,6 +2668,11 @@ comment on function public.fn_bandeja_cobro_de(jsonb, numeric, date, text) is 'c
 -- facturas por cobrar. Devuelve una frase llana (la primera que encuentre,
 -- en ese orden) o nulo. p_facturas: las de fn_bandeja_facturas(), si ya se
 -- tienen. Solo lee.
+-- (Revisión del 23-dic) Las facturas de fn_bandeja_facturas() son las que
+-- tienen saldo EN EL LIBRO. Una factura emitida que no está en el libro (de
+-- antes del corte, o que todavía no ha entrado), ni cobrada ni anulada, por
+-- justo el monto del depósito también frena: se mira aparte (paso 2b), una
+-- por una, y la frase dice que no está en el libro.
 create or replace function public.fn_bandeja_deposito_exacto(p_movimiento uuid, p_facturas jsonb default null)
 returns text
 language plpgsql
@@ -2696,6 +2709,25 @@ begin
      and m.monto in ((x->>'saldo')::numeric, coalesce((x->>'retencion')::numeric, 0),
                      (x->>'saldo')::numeric + coalesce((x->>'retencion')::numeric, 0))
    order by (x->>'fecha')::date desc, (x->>'id')::bigint limit 1;
+  if v is not null then
+    return v;
+  end if;
+  -- 2b. (revisión del 23-dic) UNA factura emitida que NO está en el libro (de antes del corte, o que todavía no ha entrado), ni
+  --     cobrada ni anulada, por justo este monto (entera, sin su retención, o su retención): las que «Dímelo» le da a la IA como
+  --     facturas_fuera_del_libro (hasta 200 días atrás) menos las marcadas cobradas y las que están en borrador, fechadas hasta
+  --     3 días después del depósito (los mismos días de gracia del paso 2)
+  select format(case when m.monto = round(z.monto, 2) then 'la factura #%s%s es justo por este monto y no está en el libro'
+                     when m.monto = round(z.monto - coalesce(z.retencion, 0), 2)
+                       then 'la factura #%s%s, sin su retención, es justo por este monto y no está en el libro'
+                     else 'la retención de la factura #%s%s es justo este monto, y esa factura no está en el libro' end,
+                z.num, coalesce(' de ' || p.nombre, '')) into v
+    from facturas_cobro z
+    left join proyectos p on p.id = z.proyecto_id
+   where coalesce(z.estado, 'emitida') = 'emitida' and not coalesce(z.pagada, false) and z.cobrada_el is null
+     and z.contabilizado_en is null and coalesce(z.saldo_libro, 0) = 0 and coalesce(z.cobrado_libro, 0) = 0
+     and z.fecha > m.fecha - 200 and z.fecha <= m.fecha + 3
+     and m.monto in (round(z.monto, 2), round(z.monto - coalesce(z.retencion, 0), 2), nullif(round(z.retencion, 2), 0))
+   order by z.fecha desc, z.id limit 1;
   if v is not null then
     return v;
   end if;
@@ -2740,7 +2772,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_deposito_exacto(uuid, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_deposito_exacto(uuid, jsonb) to authenticated;
-comment on function public.fn_bandeja_deposito_exacto(uuid, jsonb) is 'c17: (C-F45) lo que hay por cobrar que casa JUSTO con un depósito (un cobro anotado sin su depósito, una factura por ese monto fechada hasta 3 días después, varias que lo suman, un pagador de un cliente, lo recordado de ese remitente como cobro, o un remitente que se llama como un cliente con facturas por cobrar), en una frase llana; nulo si no hay nada. Solo lee.';
+comment on function public.fn_bandeja_deposito_exacto(uuid, jsonb) is 'c17: (C-F45) lo que hay por cobrar que casa JUSTO con un depósito (un cobro anotado sin su depósito, una factura por ese monto fechada hasta 3 días después —con saldo en el libro, o emitida, sin cobrar y todavía fuera del libro—, varias que lo suman, un pagador de un cliente, lo recordado de ese remitente como cobro, o un remitente que se llama como un cliente con facturas por cobrar), en una frase llana; nulo si no hay nada. Solo lee.';
 
 -- La tarifa de un procesador que explica una comisión: de las suyas en
 -- bandeja_config.tarifas, la primera que, factura a factura, da esa comisión
@@ -10261,36 +10293,64 @@ comment on function public.fn_bandeja_sin_datos_jsonb(jsonb) is 'c17: fn_bandeja
 -- (23-dic-2026, C-F45) ¿LA FRASE DE EDGAR DICE QUE EL DINERO ES SUYO? Para el
 -- «Dímelo» de un depósito (fn_bandeja_dimelo_guardar): «si» (lo dice claro:
 -- «es mío», «es personal», «no es de la empresa», con faltas), «duda» (habla
--- de lo suyo, pero con un «no», una pregunta, la empresa, un préstamo, un
--- cliente, una devolución…) o nulo (no habla de eso). Es ESTRICTA a
+-- de lo suyo sin decirlo claro) o nulo (no habla de eso). Es ESTRICTA a
 -- propósito: un «sí» de más dejaría lista como suya una propuesta que no lo
 -- es; con «duda» solo se pregunta. No lee nada de la base.
+-- (Revisión del 23-dic) Antes daba «si» a todo lo que hablara de lo suyo y no
+-- llevara una de las palabras contadas que dudan: «dudo que sea mío», «tal
+-- vez es mío», «lo mandó Mía», «personal de campo» o «no es de la empresa,
+-- es de mi hermano» pasaban. Ahora es al revés, por LISTA CORTA. Da «si»
+-- solo si (1) lo dice de frente —«mío» detrás de «es», al empezar o detrás
+-- de su dinero; «mía» detrás de su renta o de su casa; «personal» que no sea
+-- la plantilla («personal de…»); «es mi dinero»; o «no es de la empresa» al
+-- final— y (2) TODAS las palabras de la frase son de la lista (lo suyo,
+-- «es», la renta, la casa, el inquilino, el mes…). Una pregunta (con el
+-- signo donde sea), una negación, otra persona y cualquier palabra de fuera
+-- de la lista dan «duda»; el nombre Mía (con mayúscula en medio de la frase,
+-- o detrás de «de», «señora», «lo mandó»…) no cuenta como «mía». Una frase
+-- clara con una palabra de más cuesta un toque; nunca un «sí» de más.
 create or replace function public.fn_bandeja_frase_mia(p_frase text) returns text
 language sql
 immutable
 set search_path = public, pg_temp
 as $f$
-  with n as (select ' ' || btrim(regexp_replace(translate(lower(coalesce(p_frase, '')), 'áéíóúüñ', 'aeiouun'), '[^a-z0-9?¿]+', ' ', 'g')) || ' ' as t),
-       s as (select t, regexp_replace(t, ' no (es |son |era |eran |fue |fueron )?(de la|del) (e[mn]presa|negocio|compan[iy]a)(?= )', ' #', 'g') as u from n),
-       p as (select t, u,
-                    (regexp_replace(u, ' de m+i+a ', ' de X ', 'g') ~ ' (m+i+[oa]s?|per[sz]+o?n+a?l+(es|mente)?|pre[sz]onal(es)?|mi dinero) ' or u ~ ' # ') as habla
-               from s)
+  with o as (select regexp_replace(coalesce(p_frase, ''), '([a-záéíóúüñ,;:][[:space:]]+)M[ií]a(?![[:alpha:]áéíóúüñ])', '\1zznombre', 'g') as f),
+       n as (select ' ' || btrim(regexp_replace(regexp_replace(regexp_replace(translate(lower(f), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunaeiouun'),
+                                                                              '[?¿]+', ' ? ', 'g'), '[,;:.!¡]+', ' , ', 'g'), '[^a-z0-9?,]+', ' ', 'g')) || ' ' as t
+               from o),
+       s as (select regexp_replace(regexp_replace(t, ' o sea(?= )', '', 'g'),
+                                   ' no (es |son |era |eran |fue |fueron )?(de la|del) (e[mn]presa|negocio|compan[iy]a)(?= )', ' #', 'g') as u
+               from n),
+       k as (select regexp_replace(regexp_replace(u,
+                      ' (de|con|para|a|al|sra|senora|srita|srta|senorita|dona|llama|llamo|nombre|mando|envio|pago|deposito|transfirio|dio|paso|dijo|puso|trajo|manda|envia|paga|deposita|zelle|fue|soy) m+i+a(?= )',
+                      ' \1 zznombre', 'g'),
+                      '^ m+i+a (?!(,|\?|#|es|son|no|y|o|la|el|los|las|esa|esta|ese|este|eso|esto|toda|todo|tambien|pero|que) |$)', ' zznombre ') as w
+               from s),
+       -- lo dicho de frente se marca con «@»: «personal» (no la plantilla), «mío» tras «es», al empezar o tras su dinero, y «mía» tras su renta o su casa
+       a as (select w, regexp_replace(regexp_replace(w,
+                      ' (es|son|,|#|ingresos?|dinero|asunto|tema|uso|algo|cosa|titulo|caracter|indole|tipo|regalo|m+i+o+s?|muy|todo|totalmente|si|pues|claro) (per[sz]+o?n+a?l+|pre[sz]onal)(?= (?!(de|del|en|a|al) ))',
+                      ' \1 @', 'g'),
+                      '^ (per[sz]+o?n+a?l+|pre[sz]onal)(?= (?!(de|del|en|a|al) ))', ' @') as x from k),
+       b as (select w, regexp_replace(regexp_replace(regexp_replace(regexp_replace(x,
+                      ' (es|son|,|#|@|sino|todo|todos|dinero|dinerito|ingresos?|trailer|home|local|terreno|departamento|apartamento|cuarto|si|pues|claro) m+i+o+s?(?= )',
+                      ' \1 @', 'g'),
+                      '^ m+i+o+s?(?= )', ' @'),
+                      ' (rentas?|casas?|casita|propiedad|propiedades|lana|plata|feria|traila)( es| son)? m+i+a+s?(?= )', ' \1\2 @', 'g'),
+                      ' (inquilin[oa]s?) m+i+(o+|a+)s?(?= )', ' \1', 'g') as x from a)
   select case
-           when not habla then null
-           when t !~ '[?¿]'
-            and u !~ ' (no|ni|nunca|tampoco|nada|jamas|sin|creo|quiza|quizas|puede|parece|supongo|mitad|socio|socios) '
-            and u !~ ' (e[mn]presa|negocio|compan[iy]a) '
-            and u !~ ' o (m+i+[oa]s?|per[sz]+o?n+a?l+) '
-            and u !~ ' (el|al|del) per[sz]+o?n+a?l+ '
-            and u !~ ' per[sz]+o?n+a?les '
-            and u !~ (' (prest[a-z]*|aport[a-z]*|capital|inver[a-z]*|inyect[a-z]*|pus[eo]|pong[oa]|met[io]|deposit[a-z]*|transf[a-z]*|pase|traje|mi cuenta|mi otra cuenta|mi bolsa'
-                      || '|devol[a-z]*|devuel[a-z]*|reembols[a-z]*|regres[a-z]*|factur[a-z]*|invoice|client[a-z]*|anticipo|adelanto|obra|cobr[a-z]*|pago|pagos|pagaron'
-                      || '|trabaj[a-z]*|servici[a-z]*|vend[a-z]*|ventas?|ahorr[a-z]*|nomina) ')
+           when w !~ ' (m+i+(o+|a+)s?|per[sz]+o?n+a?l+(es|mente)?|pre[sz]onal(es)?|mi dinero|#) ' then null
+           when x ~ ('^( (,|#|@|es|son|si|pues|claro|ok|okay|hola|gracias|favor|bueno|mira|oye|eh|ah|asi|exacto|correcto|tambien|(ja)+|sino'
+                     || '|es[eao]s?|est[eao]s?|el|la|lo|los|las|un|una|unos|unas|de|del|a|al|en|por|mi|mis|me|todo|toda|todos|todas|muy|totalmente'
+                     || '|dinero|dinerito|ingresos?|rentas?|casas?|casita|propiedad|propiedades|trailer|traila|mobile|home|park|local|terreno|departamento|apartamento|cuarto'
+                     || '|inquilin[oa]s?|lana|plata|feria|ganancias?|asunto|tema|cosa|algo|uso|titulo|caracter|indole|tipo|regalo|mes|atras|zelle'
+                     || '|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre'
+                     || '|mando|mandaron|manda|mandan|envio|envia|dio|da|llego|entro|cayo))* $')
+            and (x ~ ' @ ' or x ~ '(^| es| son| ,| #) mi dinero ' or x ~ ' #( ,)* $')
            then 'si' else 'duda' end
-    from p
+    from b
 $f$;
 revoke execute on function public.fn_bandeja_frase_mia(text) from public, anon, authenticated, service_role;
-comment on function public.fn_bandeja_frase_mia(text) is 'c17: (C-F45) ¿la frase de Edgar dice que el dinero es suyo? «si» (lo dice claro), «duda» (habla de lo suyo sin decirlo claro) o nulo. No lee nada.';
+comment on function public.fn_bandeja_frase_mia(text) is 'c17: (C-F45) ¿la frase de Edgar dice que el dinero es suyo? «si» (lo dice de frente y solo con palabras de una lista corta), «duda» (habla de lo suyo sin decirlo claro: una duda, una pregunta, una negación, otra persona, cualquier palabra de fuera de la lista) o nulo. No lee nada.';
 
 -- EL CONTEXTO que se le da a la IA para UN movimiento y UNA frase de Edgar.
 -- {config: {modelo, effort}, tope, fijo: {…}, ya_enseno, movimiento: {…},
@@ -10543,6 +10603,7 @@ declare
   v_acc    text;
   v_dat    jsonb;
   v        jsonb;
+  v2       jsonb;              -- (revisión del 23-dic) «personal» comprobado otra vez sin el tipo «mio»
   v_falta  text;
   v_est    text := 'sin_propuesta';
   v_id     uuid := gen_random_uuid();
@@ -10605,10 +10666,13 @@ begin
     -- acción; o dijo otro ingreso y la frase habla de lo suyo, o aporte y la frase dice claro que es suyo (CHOQUE: no queda
     -- listo, se pregunta); o dijo «personal» sin decir cuál y la frase ni lo dice claro ni habla de una devolución (CUÁL). A la
     -- IA nunca se la pisa hacia un registro: solo hacia una pregunta
+    -- (Revisión del 23-dic) También se ensaya si la IA dijo «personal» sin decir cuál y la frase dice claro que es suyo: la
+    -- frase solo lo vuelve «mio» donde «mio» vale (dinero que entra a una cuenta de banco). En el abono de una tarjeta se queda
+    -- como la IA lo dejó, la devolución de antes (quedaba sin propuesta: «mio» no vale en una tarjeta)
     v_mia := fn_bandeja_frase_mia(v_frase);
     if v_acc is null or not (v_acc = any (c_lista)) or (v_acc = 'otro_ingreso' and v_mia is not null) or (v_acc = 'aporte' and v_mia = 'si')
-       or (v_acc = 'personal' and coalesce(r->>'tipo', '') not in ('mio', 'devolucion') and v_mia is distinct from 'si'
-           and translate(lower(v_frase), 'áéíóúüñ', 'aeiouun') !~ c_dev) then
+       or (v_acc = 'personal' and coalesce(r->>'tipo', '') not in ('mio', 'devolucion')
+           and (v_mia = 'si' or translate(lower(v_frase), 'áéíóúüñ', 'aeiouun') !~ c_dev)) then
       begin
         v_s := fn_contador_suplantar();
         vm := fn_bandeja_validar(p_movimiento, 'personal', '{"tipo": "mio"}'::jsonb);
@@ -10622,7 +10686,7 @@ begin
     end if;
     if vm is not null and v_acc in ('otro_ingreso', 'aporte') then
       v_choque := v_acc;
-    elsif vm is not null and v_acc = 'personal' then
+    elsif vm is not null and v_acc = 'personal' and v_mia is distinct from 'si' then
       v_cual := true;
     end if;
     if v_choque is not null then
@@ -10661,8 +10725,9 @@ begin
         when 'contratista' then jsonb_build_object('proyecto_id', r->>'proyecto_id', 'proveedor_id', r->>'proveedor_id')
         when 'otro_ingreso' then jsonb_build_object('cuenta', r->>'cuenta')
         -- (23-dic, C-F45) cuál de las dos: la que mande la IA (un asistente ya desplegado); si no, «mio» cuando la frase lo dice
-        -- claro; si no, sin tipo (la devolución, como antes)
-        when 'personal' then jsonb_build_object('tipo', case when r->>'tipo' in ('mio', 'devolucion') then r->>'tipo' when v_mia = 'si' then 'mio' end)
+        -- claro Y «mio» vale para este movimiento (el ensayo de arriba); si no, sin tipo (la devolución, como antes)
+        when 'personal' then jsonb_build_object('tipo', case when r->>'tipo' in ('mio', 'devolucion') then r->>'tipo'
+                                                             when v_mia = 'si' and vm is not null then 'mio' end)
         -- (la opción, con la huella de la que se le ENSEÑÓ a la IA: si c6 la cambió mientras pensaba, no vale)
         when 'banco' then jsonb_build_object('opcion', r->>'opcion',
                             'huella', coalesce((select o->>'huella'
@@ -10684,6 +10749,21 @@ begin
         exception when others then
           v := jsonb_build_object('ok', false, 'falta', 'No pude comprobar lo que entendió la IA. Prueba otra vez, o elige en «Más opciones».');
         end;
+        -- (revisión del 23-dic) LA RED: «personal» con tipo «mio» que no vale aquí (lo mandó la IA en el abono de una tarjeta) se
+        -- comprueba otra vez SIN el tipo —la devolución de antes—, y sin el porqué de la IA, que explicaba otra cosa
+        if v_acc = 'personal' and v_dat->>'tipo' = 'mio' and not coalesce((v->>'ok')::boolean, false)
+           and not coalesce((v->>'pide_obra')::boolean, false) then
+          begin
+            v_s := fn_contador_suplantar();
+            v2 := fn_bandeja_validar(p_movimiento, v_acc, v_dat - 'tipo');
+            perform fn_contador_soltar(v_s);
+          exception when others then
+            v2 := null;
+          end;
+          if coalesce((v2->>'ok')::boolean, false) then
+            v := v2; v_exp := null;
+          end if;
+        end if;
       end if;
       if coalesce((v->>'ok')::boolean, false) or coalesce((v->>'pide_obra')::boolean, false) then
         v_est := 'pendiente';
@@ -10691,6 +10771,11 @@ begin
         v_falta := case when not (v->>'ok')::boolean then v->>'falta' end;
         -- (lo que la IA cree que vale «para siempre» solo deja MARCADA la casilla: recordar lo decide Edgar al aprobar)
         v_rec := coalesce(r->>'recordar', '') = 'true';
+        -- (revisión del 23-dic) el tipo «mio» lo puso la base por la frase (la IA no lo mandó): el porqué de la IA explicaba
+        -- otra cosa y no se enseña debajo de «Es tuyo, no de la empresa…» (como en el choque y en lo que la base deja listo)
+        if v_acc = 'personal' and v_dat->>'tipo' = 'mio' and r->>'tipo' is distinct from 'mio' then
+          v_exp := null;
+        end if;
       else
         v_falta := coalesce(v->>'falta', 'No se puede registrar así.');
       end if;
@@ -10751,7 +10836,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_dimelo_guardar(uuid, uuid, text, boolean, jsonb, jsonb, jsonb, text, text, text, jsonb, text)
   from public, anon, authenticated, service_role;
-comment on function public.fn_bandeja_dimelo_guardar(uuid, uuid, text, boolean, jsonb, jsonb, jsonb, text, text, text, jsonb, text) is 'c17: guarda lo que la IA contestó a un «Dímelo»: anota su gasto (acción contador_dimelo), caduca la propuesta anterior de ese movimiento y valida la respuesta contra la lista cerrada y la base; lo que vale queda «pendiente» (lo aprueba el dueño con fn_bandeja_aprobar), lo demás «sin_propuesta» con su porqué. (C-F45) En un depósito de banco: si la IA no dejó nada listo y la frase dice claro que el dinero es de Edgar, queda lista como suya desde la base; si la IA iba a dejarlo como ingreso del negocio o aporte y la frase dice que es suyo, no queda lista y se pregunta; y toda fila sin propuesta lleva sus respuestas para tocar (datos.respuestas). No registra nada en el libro. Solo desde la función de borde.';
+comment on function public.fn_bandeja_dimelo_guardar(uuid, uuid, text, boolean, jsonb, jsonb, jsonb, text, text, text, jsonb, text) is 'c17: guarda lo que la IA contestó a un «Dímelo»: anota su gasto (acción contador_dimelo), caduca la propuesta anterior de ese movimiento y valida la respuesta contra la lista cerrada y la base; lo que vale queda «pendiente» (lo aprueba el dueño con fn_bandeja_aprobar), lo demás «sin_propuesta» con su porqué. (C-F45) En un depósito de banco: si la IA no dejó nada listo y la frase dice claro que el dinero es de Edgar, queda lista como suya desde la base; si la IA iba a dejarlo como ingreso del negocio o aporte y la frase dice que es suyo, no queda lista y se pregunta; y toda fila sin propuesta lleva sus respuestas para tocar (datos.respuestas). (Revisión del 23-dic) La frase solo vuelve «mío» una respuesta «personal» donde «mío» vale (un depósito de banco): el abono de una tarjeta sigue siendo la devolución, lo diga la frase o lo mande la IA; y el porqué de la IA no acompaña a un «mío» que puso la base. No registra nada en el libro. Solo desde la función de borde.';
 
 -- «ASÍ ES» de una propuesta del «Dímelo»: la registra fn_bandeja_hacer con
 -- la acción YA VALIDADA que se guardó (nunca con algo que venga de fuera; si

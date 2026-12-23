@@ -11424,6 +11424,20 @@ end $$;
 --    entiende (lista cerrada, en su orden; con choque no mandan);
 -- 164 LA CAJA VACÍA: con algo exacto, aprobar no precarga la frase como
 --    porqué: hay que escribirlo.
+-- (Revisión del 23-dic) La 160 y la 161 cambian a propósito, y de la 165 a
+-- la 174 son nuevas (con la c17 de antes de la revisión fallan las doce):
+-- 160 una pregunta es «duda» lleve el signo donde lo lleve («¿es personal?»
+--    no daba nada);
+-- 161 (g) el abono de una tarjeta sigue siendo la devolución aunque Edgar
+--    escriba «es personal», «es mío» o «esto es mío» (quedaba sin
+--    propuesta), y «Así es» la registra;
+-- 165 a 172 EL RECONOCEDOR, familia por familia (van detrás de la 160): lo
+--    claro, la duda, la pregunta, la negación, otra persona, el nombre Mía,
+--    «personal» que es la plantilla y «no es de la empresa» con otro dueño;
+-- 173 EL PORQUÉ DE LA IA no acompaña a un «mío» que puso la base (detrás de
+--    la 161);
+-- 174 LO EXACTO FRENA TAMBIÉN con una factura que no está en el libro
+--    (detrás de la 156).
 -- =====================================================================
 -- Una factura de prueba con SU FECHA (pg_temp.b17_factura la fecha el día de
 -- las pruebas). El banco mira las facturas fechadas hasta el día del depósito:
@@ -11780,6 +11794,100 @@ begin
   insert into _pruebas values (156, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
+-- 174. (revisión de C-F45) LO EXACTO FRENA TAMBIÉN CON UNA FACTURA QUE NO ESTÁ EN EL LIBRO.
+do $$
+declare
+  v_obt text; m0 uuid; m1 uuid; m2 uuid; m3 uuid; x jsonb; r jsonb; r1 jsonb; r2 jsonb; r3 jsonb;
+  v_dep date := pg_temp.b17_d() - 2; v_corte date;
+  a text; b text; c text; d text; e text;
+  c_fuera constant text := 'la factura #B17-174F de B17 PRUEBA Obra B es justo por este monto y no está en el libro';
+  c_neta constant text := 'la factura #B17-174R de B17 PRUEBA Obra B, sin su retención, es justo por este monto y no está en el libro';
+  c_corte constant text := 'la factura #B17-174K de B17 PRUEBA Obra B es justo por este monto y no está en el libro';
+  c_aviso constant text := 'Lo de ZZ Inquilino Once me dijiste que es tuyo, pero esta vez %s. No adivino: si es el pago de un cliente, elige «El pago de una factura»; si es tuyo, elige «Es mío, no de la empresa» y escribe por qué. Las dos están en «Más opciones».';
+  c_ojo_mio constant text := 'Ojo: %s. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»). Si de verdad es tuyo, escribe por qué.';
+  c_ojo_otro constant text := 'Ojo: %s. Si este depósito es el pago de un cliente, regístralo como su cobro. Si de verdad es otra cosa, escribe por qué.';
+  v_nom text := '(revisión de C-F45) LO EXACTO FRENA TAMBIÉN CON UNA FACTURA QUE NO ESTÁ EN EL LIBRO: el freno de «esta vez casa justo con una factura» solo conocía las facturas con saldo en el libro. Con lo recordado «mío» de esa persona, (a) llega un depósito suyo por el monto exacto de una factura emitida que todavía no ha entrado al libro (ni cobrada ni anulada): la tarjeta no lo propone, avisa y dice la factura; «Así es» sin escribir no entra; con una línea sin haber leído el freno, tampoco; leído y con su porqué entra, y la factura sigue como estaba. (b) El depósito es esa factura menos su retención: frena, y lo dice; y en ese depósito la devolución, el aporte y el otro ingreso frenan con su «Ojo» (pasaban como una suposición del banco). (c) La que ya está marcada cobrada, la que está en borrador, la anulada y un depósito por otro monto no frenan. (d) Una factura de antes del corte (su puente no la lleva al libro) y un depósito por ese monto: frena igual';
+  v_esp text := '(a) una factura por ese monto que no ha entrado al libro: la tarjeta avisa y no lo propone | sin escribir: no entra, y dice la factura | '
+                'con una línea, sin haberlo leído: no | leído y con su porqué: entra, y la factura sigue fuera del libro y sin cobrar | '
+                '(b) el depósito es la factura menos su retención: frena y lo dice; la devolución, el aporte y el otro ingreso: frenan con su «Ojo», ya no como una suposición | '
+                '(c) la cobrada, la que está en borrador, la anulada y otro monto: no frenan | (d) una factura de antes del corte: frena y lo dice';
+begin
+  if pg_temp.b17_omitir(174, v_nom, v_esp) then return; end if;
+  if not pg_temp.b17_abierto(v_dep) then
+    insert into _pruebas values (174, v_nom, v_esp, 'omitida: el depósito de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado (los cinco primeros días de un mes, con el anterior ya cerrado): corre otro día', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura_el(-1701741, 'B17-174A', 'b17-prueba-a', 9000.74, v_dep);
+    m0 := pg_temp.b17_mov('B17-174-0', 100.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000000', null, null, v_dep);
+    r := pg_temp.b17_hacer(m0, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía", "recordar": true}');
+    -- (a) el depósito, y una factura emitida por ese monto que NO pasa por su puente: está en la app y no en el libro
+    m1 := pg_temp.b17_mov('B17-174A', 614.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000001', null, null, v_dep);
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el) overriding system value
+    values (-1701742, 'b17-prueba-b', 'B17-174F', v_dep, 614.74, 0, false, null);
+    x := pg_temp.b17_rec(m1);
+    r1 := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}', '{"fuente": "recomendacion"}');
+    r2 := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía"}');
+    r3 := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}',
+                            jsonb_build_object('fuente', 'mas', 'motivo', 'es la renta de una propiedad mía; esa factura es de otra cosa', 'visto', r2->>'freno'));
+    a := format('la tarjeta %s | sin escribir: %s | con una línea, sin haberlo leído: %s | leído y con su porqué: %s',
+           case when (r->>'hecho')::boolean and x->>'fuente' = 'memoria' and not (x ? 'accion') and x->>'aviso' = format(c_aviso, c_fuera)
+                then 'avisa y no lo propone' else 'NO: ' || left(coalesce(x::text, 'nulo') || ' // ' || r::text, 500) end,
+           case when not (r1->>'hecho')::boolean and (r1->>'pide_motivo')::boolean and (r1->>'exacto')::boolean and (r1->>'propio')::boolean
+                     and not (r1 ? 'flojo') and r1->>'freno' is not null and r1->>'por_que' = format(c_ojo_mio, c_fuera)
+                then 'no entra, y dice la factura' else 'NO: ' || left(r1::text, 400) end,
+           case when not (r2->>'hecho')::boolean and (r2->>'pide_motivo')::boolean and r2->>'freno' = r1->>'freno' then 'no' else 'ENTRA: ' || left(r2::text, 300) end,
+           case when (r3->>'hecho')::boolean
+                     and (select fc.contabilizado_en is null and fc.saldo_libro = 0 and not coalesce(fc.pagada, false) from facturas_cobro fc where fc.id = -1701742)
+                then 'entra, y la factura sigue fuera del libro y sin cobrar' else 'NO: ' || left(r3::text, 300) end);
+    -- (b) el depósito es la factura menos su retención
+    m2 := pg_temp.b17_mov('B17-174B', 900.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000002', null, null, v_dep);
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el) overriding system value
+    values (-1701743, 'b17-prueba-b', 'B17-174R', v_dep, 1000.74, 100.00, false, null);
+    x := pg_temp.b17_rec(m2);
+    b := case when fn_bandeja_deposito_exacto(m2) = c_neta and not (x ? 'accion') and x->>'aviso' = format(c_aviso, c_neta)
+              then 'frena y lo dice' else 'NO: ' || coalesce(fn_bandeja_deposito_exacto(m2), 'nada') || ' // ' || left(coalesce(x::text, 'nulo'), 400) end;
+    -- (y en ese mismo depósito, las otras respuestas que el banco solo frenaba «por si acaso»: hay una factura mayor en el libro)
+    e := (select case when bool_and(not (y->>'hecho')::boolean and (y->>'pide_motivo')::boolean and (y->>'exacto')::boolean and not (y ? 'flojo')
+                                    and y->>'por_que' = format(c_ojo_otro, c_neta))
+                      then 'frenan con su «Ojo», ya no como una suposición' else 'NO: ' || left(string_agg(y::text, ' // '), 700) end
+            from unnest(array[pg_temp.b17_hacer(m2, 'personal', '{}', '{"fuente": "mas", "motivo": "me devolvieron unas botas"}'),
+                              pg_temp.b17_hacer(m2, 'aporte', '{"tipo": "prestamo_accionista"}', '{"fuente": "mas", "motivo": "de mis ahorros"}'),
+                              pg_temp.b17_hacer(m2, 'otro_ingreso', '{"cuenta": "4900"}', '{"fuente": "mas", "motivo": "un premio"}')]) y);
+    -- (c) lo que NO frena: la ya marcada cobrada, la que está en borrador, la anulada, y un depósito por otro monto
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, estado) overriding system value
+    values (-1701744, 'b17-prueba-b', 'B17-174P', v_dep, 616.74, 0, true, (v_dep + time '12:00') at time zone 'America/New_York', 'emitida'),
+           (-1701745, 'b17-prueba-b', 'B17-174D', v_dep, 617.74, 0, false, null, 'borrador'),
+           (-1701746, 'b17-prueba-b', 'B17-174N', v_dep, 615.74, 0, false, null, 'emitida');
+    perform fn_factura_anular(-1701746, 'c17-pruebas: anulada antes de entrar al libro');
+    c := (select case when (select fa.estado from facturas fa where fa.id = -1701746) = 'anulada' and bool_and(q.v is null) then 'no frenan'
+                      else 'NO: ' || string_agg(q.id || ' → ' || coalesce(q.v, 'nada'), ' // ') end
+            from (select y.id, fn_bandeja_deposito_exacto(pg_temp.b17_mov(y.id, y.monto, 'Zelle payment from ZZ INQUILINO ONCE 1740000001' || right(y.id, 1), null, null, v_dep)) as v
+                    from (values ('B17-174C3', 616.74), ('B17-174C4', 617.74), ('B17-174C5', 615.74), ('B17-174C6', 618.74)) y(id, monto)) q);
+    -- (d) una factura de antes del corte: su puente no la lleva al libro (vive en QuickBooks), y sigue sin cobrar
+    perform pg_temp.b17_ser('editor');
+    v_corte := fn_puente_corte();
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el) overriding system value
+    values (-1701747, 'b17-prueba-b', 'B17-174K', v_corte - 1, 727.74, 0, false, null);
+    perform fn_puentes_correr();
+    m3 := pg_temp.b17_mov('B17-174E', 727.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000007', null, null, v_corte + 2);
+    x := pg_temp.b17_rec(m3);
+    d := case when (select fc.contabilizado_en is null and fc.saldo_libro = 0 from facturas_cobro fc where fc.id = -1701747)
+                   and fn_bandeja_deposito_exacto(m3) = c_corte and not (x ? 'accion') and x->>'aviso' = format(c_aviso, c_corte)
+              then 'frena y lo dice' else 'NO: ' || coalesce(fn_bandeja_deposito_exacto(m3), 'nada') || ' // ' || left(coalesce(x::text, 'nulo'), 400) end;
+    v_obt := format('(a) una factura por ese monto que no ha entrado al libro: %s | (b) el depósito es la factura menos su retención: %s; '
+                    'la devolución, el aporte y el otro ingreso: %s | (c) la cobrada, la que está en borrador, la anulada y otro monto: %s | '
+                    '(d) una factura de antes del corte: %s', a, b, e, c, d);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (174, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
 -- 157. (C-F45) EL REMITENTE QUE ES DE UN CLIENTE.
 do $$
 declare
@@ -11931,11 +12039,11 @@ declare
   c_duda constant text[] := array['es personal, es el pago de la renta de una casa mía', 'es mio me lo depositaron aqui por error', 'creo que es mio', 'no es mio',
     'es mio o de la empresa?', 'es de un cliente mio', 'es dinero mio que le presto a la empresa', 'es mio lo aporto a la empresa', 'es mio, lo puse para la nomina',
     'me devolvieron algo mio', 'es un reembolso personal', 'la mitad es mia', 'es de mi socio y mio', 'es el pago del personal', 'pago al personal de la obra',
-    'es mio y de la empresa', 'es personal de la empresa'];
-  c_nada constant text[] := array['¿es personal?', 'es de la obra de mia', 'es la renta de una casa', 'es mi renta', 'es de un cliente', 'es el anticipo de la cocina',
+    'es mio y de la empresa', 'es personal de la empresa', '¿es personal?'];
+  c_nada constant text[] := array['es de la obra de mia', 'es la renta de una casa', 'es mi renta', 'es de un cliente', 'es el anticipo de la cocina',
     'no se', 'es de la empresa', 'eso fue lo de mi esposa', '', null];
   v_nom text := '(C-F45) EL RECONOCEDOR DE «ES MÍO» (fn_bandeja_frase_mia), CON SU TABLA: dice «si» solo cuando la frase lo dice claro (con sus faltas de siempre y con mayúsculas o acentos), «duda» cuando habla de lo suyo pero con un «no», una pregunta, la empresa, un préstamo o un aporte, un cliente, una devolución, la nómina o «el personal» de la obra, y nada cuando no habla de lo suyo. Lo que de verdad importa: NINGUNA frase dudosa ni ajena da «si» (con «si», y sin que la IA proponga nada, la base deja lista la respuesta «mío»)';
-  v_esp text := 'lo dicen claro: 20 de 20 | dudosas: 17 de 17 | no hablan de lo suyo: 11 de 11 | ninguna dudosa ni ajena da «si»';
+  v_esp text := 'lo dicen claro: 20 de 20 | dudosas: 18 de 18 | no hablan de lo suyo: 10 de 10 | ninguna dudosa ni ajena da «si»';
 begin
   begin
     v_obt := format('lo dicen claro: %s de %s | dudosas: %s de %s | no hablan de lo suyo: %s de %s | %s',
@@ -11951,13 +12059,207 @@ begin
   insert into _pruebas values (160, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
+-- (revisión de C-F45) EL RECONOCEDOR, FAMILIA POR FAMILIA (de la 165 a la 172).
+-- Cada prueba da tres listas de frases —las que tienen que dar «si», las que
+-- «duda» y las que nada— y esta ayuda dice cuántas lo dan y cuáles fallan.
+-- Las frases son inventadas (como las dictaría un dueño en el teléfono, con
+-- y sin acentos ni puntuación); «Mía Ejemplo», «Mía Zeta» y «zutano» no son
+-- nadie.
+create or replace function pg_temp.b17_mia(p_si text[], p_duda text[], p_nada text[]) returns text language sql as $$
+  select format('dicen «si» %s de %s | «duda» %s de %s | nada %s de %s',
+           (select count(*) filter (where fn_bandeja_frase_mia(f) = 'si') from unnest(p_si) f), cardinality(p_si),
+           (select count(*) filter (where fn_bandeja_frase_mia(f) = 'duda') from unnest(p_duda) f), cardinality(p_duda),
+           (select count(*) filter (where fn_bandeja_frase_mia(f) is null) from unnest(p_nada) f), cardinality(p_nada))
+         || coalesce((select ' | FALLAN: ' || string_agg(coalesce(f, 'nulo') || ' → ' || coalesce(fn_bandeja_frase_mia(f), 'nada'), ' // ')
+                        from (select f, 'si' as q from unnest(p_si) f union all select f, 'duda' from unnest(p_duda) f union all select f, null from unnest(p_nada) f) t
+                       where fn_bandeja_frase_mia(f) is distinct from q), '')
+$$;
+
+-- 165. (revisión de C-F45) EL RECONOCEDOR · LO QUE DICE CLARO QUE ES SUYO, Y SOLO CON PALABRAS DE LA LISTA CORTA.
+do $$
+declare
+  v_obt text;
+  v_nom text := '(revisión de C-F45) EL RECONOCEDOR DE «ES MÍO», FAMILIA POR FAMILIA · LO CLARO: dice «si» cuando la frase dice de frente que el dinero es suyo («es mío», «es personal», «es mi dinero», «no es de la empresa») y TODAS sus palabras son de una lista corta (lo suyo, «es», la renta, la casa, el inquilino, el mes…), con sus faltas, sus mayúsculas y sus letras de más. Una frase clara con cualquier otra palabra se queda en «duda»: cuesta un toque más, nunca un «sí» de más';
+  v_esp text := 'dicen «si» 43 de 43 | «duda» 12 de 12 | nada 0 de 0';
+begin
+  begin
+    v_obt := pg_temp.b17_mia(
+      array['es mío', 'es mio', 'Es mío.', 'ES MÍO!!!', 'es míooo', 'esto es mío', 'eso es mio', 'ese dinero es mío', 'todo eso es mío', 'es dinero mío', 'dinero mío',
+    'es mi dinero', 'es personal', 'Esto Es Personal', 'es algo personal', 'es un ingreso personal', 'es de uso personal', 'es muy personal', 'es personal mío', 'mío',
+    'personal', 'sí, es mío', 'hola es mío', 'es mío jaja', 'es mio gracias', 'es mío por favor', 'es mio no de la empresa', 'mío, no de la empresa',
+    'no es de la empresa es mio', 'no es de la compañía, es personal', 'no es de la empresa sino mío', 'esto no es de la empresa, es mío',
+    'es mío, es la renta del mobile home', 'es mio me lo mando el inquilino del mobile home', 'es mío, me lo mandó mi inquilino', 'es personal es la renta de mi casa',
+    'eso es mio es la renta de la casita de atras', 'la renta es mía', 'las rentas son mías', 'es una renta mía', 'es la renta de un trailer mío',
+    'es mío, me lo mandó un inquilino mío', 'mío, la renta de diciembre']::text[],
+      array['claro que es mío', 'eso que entró es mío', 'es mío porque es la renta de mi casa', 'es mío, es la renta que me paga el inquilino cada mes',
+    'es personal, viene de mi inquilino', 'es mío, lo de siempre', 'es personal, apúntalo así', 'es un ingreso personal de la renta de mi casa', 'es el mío', 'es lo mío',
+    'es algo mío', 'es personal, es de zutano']::text[],
+      '{}'::text[]);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (165, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 166. (revisión de C-F45) EL RECONOCEDOR · LO QUE DUDA.
+do $$
+declare
+  v_obt text;
+  v_nom text := '(revisión de C-F45) EL RECONOCEDOR, FAMILIA POR FAMILIA · LA DUDA: «dudo que sea mío», «tal vez es mío», «a lo mejor», «será», «sería», «ojalá fuera», «creo», «parece», «debe ser», «según yo», «me dijeron que», «era mío», «a medias»… hablan de lo suyo sin decirlo claro: todas «duda», ninguna «si» (antes daban «si» las que no llevaban una de quince palabras contadas)';
+  v_esp text := 'dicen «si» 0 de 0 | «duda» 50 de 50 | nada 0 de 0';
+begin
+  begin
+    v_obt := pg_temp.b17_mia(
+      '{}'::text[],
+      array['dudo que sea mío', 'dudo que sea mio', 'tal vez es mío', 'talvez es mio', 'a lo mejor es mío', 'será mío', 'sera mio', 'sería mío', 'ojalá fuera mío',
+    'creo que es mio', 'me parece que es mío', 'supongo que es mio', 'quizá es mío', 'puede ser mío', 'podría ser mío', 'igual y es mío', 'capaz que es mío',
+    'chance y es mío', 'quién sabe si es mío', 'a ver si es mío', 'no sé si es mío', 'debe ser mío', 'ha de ser mío', 'probablemente es mío', 'seguramente es personal',
+    'pienso que es mío', 'me imagino que es mío', 'se me hace que es mío', 'según yo es mío', 'es mío creo', 'es mío, pero no estoy seguro', 'es mío supuestamente',
+    'seguro es mío', 'que yo sepa es mío', 'es mío verdad', 'me late que es mío', 'diría que es mío', 'se supone que es mío', 'al parecer es personal',
+    'me dijeron que es mío', 'dice mi contador que es mío', 'revisa si es mío', 'es mío hasta donde sé', 'yo pensaba que era mío', 'era mío', 'es mío a medias',
+    'es mío en parte', 'es mío por ahora', 'suena a que es mío', 'es personalmente']::text[],
+      '{}'::text[]);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (166, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 167. (revisión de C-F45) EL RECONOCEDOR · LO QUE PREGUNTA.
+do $$
+declare
+  v_obt text;
+  v_nom text := '(revisión de C-F45) EL RECONOCEDOR, FAMILIA POR FAMILIA · LA PREGUNTA: con el signo delante, detrás, suelto o repetido, o sin signo («sabes si es mío», «cuál es el mío», «entonces es mío»), una pregunta es siempre «duda». Antes «¿es mio» daba «duda» y «es mio?» no daba nada (el signo pegado tapaba la palabra)';
+  v_esp text := 'dicen «si» 0 de 0 | «duda» 25 de 25 | nada 0 de 0';
+begin
+  begin
+    v_obt := pg_temp.b17_mia(
+      '{}'::text[],
+      array['es mio?', '¿es mio', '¿es mío?', '¿es personal?', 'es personal?', 'será mío?', 'esto es mío?', '¿mío?', 'mio?', 'es mio o no?', 'es mío o de la empresa?',
+    '¿no es de la empresa?', 'es mío ?', 'es mio??', 'personal?', 'es mi dinero?', 'es mío, ¿no?', 'sabes si es mío', 'cómo sé si es personal', 'cuál es el mío',
+    'de quién es, mío', 'esto qué es, es mío', 'entonces es mío', 'es mío o qué', 'mío o del inquilino']::text[],
+      '{}'::text[]);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (167, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 168. (revisión de C-F45) EL RECONOCEDOR · LO QUE NIEGA.
+do $$
+declare
+  v_obt text;
+  v_nom text := '(revisión de C-F45) EL RECONOCEDOR, FAMILIA POR FAMILIA · LA NEGACIÓN: «no es mío», «nunca fue mío», «ninguno es mío», «qué va a ser mío», «mentira que es mío»… habla de lo suyo para decir que no: «duda», nunca «si»';
+  v_esp text := 'dicen «si» 0 de 0 | «duda» 26 de 26 | nada 0 de 0';
+begin
+  begin
+    v_obt := pg_temp.b17_mia(
+      '{}'::text[],
+      array['no es mio', 'no es mío', 'no es personal', 'esto no es mío', 'no es mío, es de la empresa', 'nunca fue mío', 'no es dinero mío', 'tampoco es mío',
+    'no creo que sea mío', 'no es mi dinero', 'ni es mío ni de la empresa', 'jamás fue personal', 'esto es de la empresa no mio', 'no es nada personal', 'para nada es mío',
+    'ni de chiste es mío', 'qué va a ser mío', 'ya no es mío', 'ninguno es mío', 'dejó de ser mío', 'nadie dijo que es mío', 'mío no es', 'nunca dije que era mío',
+    'mentira que es mío', 'es de todo menos mío', 'de ninguna manera es personal']::text[],
+      '{}'::text[]);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (168, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 169. (revisión de C-F45) EL RECONOCEDOR · LO QUE ES DE OTRA PERSONA.
+do $$
+declare
+  v_obt text;
+  v_nom text := '(revisión de C-F45) EL RECONOCEDOR, FAMILIA POR FAMILIA · OTRA PERSONA: lo que nombra a otro como dueño o a medias («es de un amigo mío», «es mío y de mi hermano», «es personal de mi esposa», «es dinero de mi esposa, es personal», «una parte es mía», «me dio lo mío») no dice claro que sea suyo: «duda»; y lo que solo nombra al otro («es de mi hermano»), nada';
+  v_esp text := 'dicen «si» 0 de 0 | «duda» 38 de 38 | nada 8 de 8';
+begin
+  begin
+    v_obt := pg_temp.b17_mia(
+      '{}'::text[],
+      array['me lo mandó un amigo mío', 'es de un amigo mío', 'es de un cliente mio', 'es de mi hermano, no mío', 'es mío y de mi hermano', 'es de mi esposa y mío',
+    'es mio y de mi esposa', 'es de una amiga mía', 'es dinero de mi esposa, es personal', 'es personal de mi esposa', 'es de un primo mío', 'es de mi socio y mio',
+    'la mitad es mia', 'una parte es mía', 'es de alguien más, no mío', 'es mío y de mi socia', 'es de un vecino mío que me pidió el favor',
+    'es de mi mamá, es personal de ella', 'es mío pero se lo debo a mi hermano', 'es mío, es de mi hermano', 'es personal, es del vecino', 'es de un empleado mío',
+    'es para mi hijo, es personal', 'es de mi vieja, es personal', 'es de los muchachos, es personal', 'lo comparto con mi hermano, es mío', 'es de zutano y mío',
+    'es mío y de zutano', 'es de un inquilino mío', 'un inquilino mío', 'es algo personal de mi inquilino', 'es personal del inquilino', 'es mío y del inquilino',
+    'me mandó mi dinero', 'me dio lo mío', 'me dio algo mío', 'lo recibí por mi hermano, es personal', 'es mío y de ella']::text[],
+      array['es de mi hermano', 'es de mi esposa', 'es del vecino', 'es de mi compadre', 'es de otra persona', 'eso fue lo de mi esposa', 'es de mi inquilino',
+    'le pertenece a mi esposa']::text[]);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (169, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 170. (revisión de C-F45) EL RECONOCEDOR · EL NOMBRE MÍA.
+do $$
+declare
+  v_obt text;
+  v_nom text := '(revisión de C-F45) EL RECONOCEDOR, FAMILIA POR FAMILIA · UNA PERSONA QUE SE LLAMA MÍA: con mayúscula en mitad de la frase, detrás de «de», «señora», «doña», «lo mandó», «para», «con»…, o al empezar seguida de su apellido o de lo que hizo, es un nombre: no habla de lo suyo (nada). Donde no se puede saber («mía» a secas, «es mía», «la inquilina mia», «es mia zeta») se queda en «duda». Ninguna da «si» (antes, casi todas)';
+  v_esp text := 'dicen «si» 0 de 0 | «duda» 15 de 15 | nada 35 de 35';
+begin
+  begin
+    v_obt := pg_temp.b17_mia(
+      '{}'::text[],
+      array['es mia ejemplo', 'mia', 'Mía', 'es mía', 'sí, es mía', 'la inquilina mia', 'la inquilina es mia', 'la renta es mia zeta', 'esta es mia', 'lo hizo mia',
+    'ayer mia mandó la renta', 'mi amiga mia', 'es de la niña mia', 'mia la inquilina', 'son mías']::text[],
+      array['lo mandó Mía Ejemplo', 'lo mando mia ejemplo', 'mia ejemplo', 'Mía Ejemplo', 'es de la señora Mía', 'es de la señora mia', 'es de Mía', 'es de mia', 'lo mando mia',
+    'lo mando Mia', 'me lo mandó Mía', 'Mía me lo mandó', 'es de mi hija Mía', 'lo pagó Mía', 'es de doña Mía', 'de parte de Mía', 'es para Mía', 'Zelle de Mía Ejemplo',
+    'es Mía Ejemplo', 'es Mía', 'fue Mía', 'fue mia', 'lo envió Mía por la renta', 'es de la obra de mia', 'se llama Mía', 'le pagué a Mía', 'lo transfirió Mía',
+    'MIA ZETA', 'mia pagó la renta', 'zelle mia', 'renta de mia', 'La renta es de Mía', 'renta Mía', 'la renta la mando mia', 'con Mía']::text[]);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (170, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 171. (revisión de C-F45) EL RECONOCEDOR · «PERSONAL» ES LA GENTE QUE TRABAJA.
+do $$
+declare
+  v_obt text;
+  v_nom text := '(revisión de C-F45) EL RECONOCEDOR, FAMILIA POR FAMILIA · «PERSONAL» QUE ES LA PLANTILLA: «personal de campo», «es para personal de campo», «el personal», «mi personal», «gastos de personal», «falta personal», «personal nuevo», «es personal de la casa»… no es «es personal»: «duda», nunca «si»';
+  v_esp text := 'dicen «si» 0 de 0 | «duda» 36 de 36 | nada 0 de 0';
+begin
+  begin
+    v_obt := pg_temp.b17_mia(
+      '{}'::text[],
+      array['personal de campo', 'es para personal de campo', 'es el pago del personal', 'pago al personal de la obra', 'es personal de la empresa', 'es para el personal',
+    'es de personal', 'gastos de personal', 'pago de personal', 'es para mi personal', 'contraté más personal', 'personal nuevo', 'es del personal de oficina',
+    'comida para el personal', 'es personal temporal', 'el personal', 'gastos personales', 'es para personal', 'nómina del personal', 'personal administrativo',
+    'falta personal', 'hay personal nuevo', 'personal subcontratado', 'personal y materiales', 'es por personal', 'es lo del personal', 'es personal que contraté',
+    'todo el personal', 'es mi personal de confianza', 'es el personal de la casa', 'es personal de la casa', 'un personal', 'es mi personal', 'renta personal',
+    'personal del local', 'de personal']::text[],
+      '{}'::text[]);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (171, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 172. (revisión de C-F45) EL RECONOCEDOR · «NO ES DE LA EMPRESA», Y ES DE OTRO.
+do $$
+declare
+  v_obt text;
+  v_nom text := '(revisión de C-F45) EL RECONOCEDOR, FAMILIA POR FAMILIA · «NO ES DE LA EMPRESA» Y DESPUÉS OTRO DUEÑO U OTRA COSA: «no es de la empresa, es un error del banco», «no es del negocio es de mi hermano», «…es de un cliente», «…es la renta» dicen de quién NO es, no que sea suyo: «duda». Sola («no es de la empresa») o con lo suyo detrás («no es del negocio, es mio»), sigue siendo «si»';
+  v_esp text := 'dicen «si» 5 de 5 | «duda» 25 de 25 | nada 0 de 0';
+begin
+  begin
+    v_obt := pg_temp.b17_mia(
+      array['no es de la empresa', 'no es del negocio, es mio', 'esto es personal no del negocio', 'no es de la empresa, es personal', 'no es de la empresa sino mío']::text[],
+      array['no es de la empresa, es un error del banco', 'no es del negocio es de mi hermano', 'no es de la empresa, es de mi hermano', 'no es de la empresa es del vecino',
+    'no es de la empresa, es de otra compañía', 'no es de la empresa, es de un cliente', 'no es de la empresa, se lo mandaron a mi esposa',
+    'no es del negocio, es de mi compadre', 'no es de la empresa es de fulano', 'no es de la empresa, lo mandaron por error', 'no es de la empresa, se equivocaron',
+    'no es de la empresa, es del banco', 'no es de la compañía, es de un amigo', 'no es del negocio, es ajeno', 'no es de la empresa, no sé de quién es',
+    'esto no es de la empresa, es de mi socio', 'no es de la empresa es un reembolso', 'no es de la empresa, es la renta de mi casa',
+    'no es de la empresa pero tampoco mío', 'no es del negocio ni mío', 'no es de la empresa, creo', 'no es de la empresa es de zutano',
+    'no es de la empresa, es de mi inquilino', 'no es de la empresa, es la renta', 'no es de la empresa, me lo mandó mi inquilino']::text[],
+      '{}'::text[]);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (172, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
 -- 161. (C-F45) «DÍMELO», SIN TOCAR EL ASISTENTE.
 do $$
 declare
   v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; g jsonb; g2 jsonb; q jsonb; a text; b text; c text; d text; e text; f text; h text;
+  v_fr text; v_n int := 0; v_mal text; i text; j text;
   c_t8 constant text := 'Es tuyo, no de la empresa: $431.61 que entran y bajan lo que llevas retirado (no es una venta ni un ingreso del negocio).';
   c_tres constant text := '[mio/mio, prestamo/mio_prestado, ingresos/otro_ingreso]';
-  v_nom text := '(C-F45) «DÍMELO» CON EL ASISTENTE DE HOY (no se toca): (a) Edgar escribe «es mio no de la empresa» y la IA no propone nada (pregunta): la base deja lista la respuesta «mío», con su texto y sin un porqué de la IA; «Así es» la registra en una llamada con «Edgar dijo: …» en el libro, y recuerda si se pide. (b) Edgar dice que es suyo —claro o con dudas— y la IA lo iba a dejar como un ingreso del negocio: NO queda listo; se dice en llano y se ofrecen tres respuestas. (c) Dice «es mío» y la IA entendió un aporte: tampoco queda listo, con su texto y las tres respuestas. (d) Dice que es dinero suyo que le presta a la empresa y la IA propone el préstamo del dueño: queda listo, como antes. (e) La IA dice «personal» sin decir cuál: con «es personal», mío; con un reembolso, la devolución (como antes); con una frase que no lo aclara, se pregunta cuál con dos respuestas. (f) En un CARGO, «es mio» sin propuesta de la IA: como antes, sin respuestas. (g) Un abono en una tarjeta que la IA da por personal: la devolución, como antes';
+  v_nom text := '(C-F45) «DÍMELO» CON EL ASISTENTE DE HOY (no se toca): (a) Edgar escribe «es mio no de la empresa» y la IA no propone nada (pregunta): la base deja lista la respuesta «mío», con su texto y sin un porqué de la IA; «Así es» la registra en una llamada con «Edgar dijo: …» en el libro, y recuerda si se pide. (b) Edgar dice que es suyo —claro o con dudas— y la IA lo iba a dejar como un ingreso del negocio: NO queda listo; se dice en llano y se ofrecen tres respuestas. (c) Dice «es mío» y la IA entendió un aporte: tampoco queda listo, con su texto y las tres respuestas. (d) Dice que es dinero suyo que le presta a la empresa y la IA propone el préstamo del dueño: queda listo, como antes. (e) La IA dice «personal» sin decir cuál: con «es personal», mío; con un reembolso, la devolución (como antes); con una frase que no lo aclara, se pregunta cuál con dos respuestas. (f) En un CARGO, «es mio» sin propuesta de la IA: como antes, sin respuestas. (g) Un abono en una tarjeta que la IA da por personal: la devolución, como antes, también cuando Edgar escribe «es personal», «es mío» o «esto es mío» (en una tarjeta «mío» no vale: la frase no la convierte, ni un «mío» que mande la IA; quedaba sin propuesta), y «Así es» la registra contra lo que lleva retirado, con su frase en el libro';
   v_esp text := '(a) la frase clara, sin propuesta de la IA: pendiente personal {"tipo": "mio", "cuenta": "3200"}, con su texto, sin porqué de la IA | «Así es»: entra en una llamada, '
                 '1010 431.61, 3200 -431.61, con «Edgar dijo» en el libro, y queda recordado | (b) la IA lo iba a dejar como ingreso (frase clara y frase con dudas): sin_propuesta '
                 '[mio/mio, prestamo/mio_prestado, ingresos/otro_ingreso]: Escribiste que es tuyo, y la IA lo iba a dejar como un ingreso del negocio. No lo dejo listo así: elige tú cuál es. | '
@@ -11965,7 +12267,9 @@ declare
                 '(un préstamo tuyo o un aporte). No es lo mismo: elige tú cuál es. | (d) «se lo presto a la empresa»: pendiente aporte {"tipo": "prestamo_accionista", "cuenta": "2900"} | '
                 '(e) la IA dice «personal» sin decir cuál: con «es personal», pendiente personal {"tipo": "mio", "cuenta": "3200"}; con un reembolso, pendiente personal {"cuenta": "3200"}; '
                 'si la frase no lo aclara, sin_propuesta [mio/mio, mio/devolucion_mia]: Entendí que es tuyo. Falta saber si es dinero tuyo que cayó en esta cuenta o la devolución de un '
-                'cargo personal: elige cuál. | (f) en un cargo: sin_propuesta, sin respuestas | (g) un abono en una tarjeta: pendiente personal {"cuenta": "3200"}';
+                'cargo personal: elige cuál. | (f) en un cargo: sin_propuesta, sin respuestas | (g) un abono en una tarjeta: pendiente personal {"cuenta": "3200"}, la devolución, con las '
+                'cuatro frases (la que no lo aclara, «es personal», «es mío» y «esto es mío») y con el porqué de la IA; si la IA manda «mío», también, sin su porqué | '
+                '«Así es»: 2100-9917 21.61, 3200 -21.61, con «Edgar dijo» en el libro';
 begin
   if pg_temp.b17_omitir(161, v_nom, v_esp) then return; end if;
   begin
@@ -12010,11 +12314,33 @@ begin
     g := pg_temp.b17_dimelo(m4, 'es mio', '{"accion": null, "falta": "¿De qué fue?"}');
     h := case when g->>'estado' = 'sin_propuesta' and not (g ? 'respuestas') and g->>'falta' = '¿De qué fue?' then 'sin_propuesta, sin respuestas' else 'NO: ' || left(g::text, 300) end;
     m5 := pg_temp.b17_mov('B17-161E', 21.61, 'ZZ BDIECISIETE TIENDA 1610 REFUND', null, '2100-9917');
-    g := pg_temp.b17_dimelo(m5, 'eso fue lo de mi esposa', '{"accion": "personal", "explicacion": "Es personal."}');
+    -- (revisión) en una tarjeta «mío» no vale. Si la IA lo manda, la base lo comprueba otra vez sin el tipo (la devolución, sin el
+    -- porqué de la IA, que explicaba otra cosa); y la frase que dice claro que es suyo no convierte la respuesta en «mío»
+    g2 := pg_temp.b17_dimelo(m5, 'la renta de una casa', '{"accion": "personal", "tipo": "mio", "explicacion": "Es dinero tuyo."}');
+    i := case when g2->>'texto' like 'Es la devolución de algo tuyo%' and pg_temp.b17_dim(g2) = 'pendiente personal {"cuenta": "3200"}' and not (g2 ? 'porque')
+              then 'también, sin su porqué' else 'NO: ' || left(g2::text, 300) end;
+    foreach v_fr in array array['eso fue lo de mi esposa', 'es personal', 'es mío', 'esto es mío'] loop
+      g := pg_temp.b17_dimelo(m5, v_fr, '{"accion": "personal", "explicacion": "Es personal."}');
+      if g->>'texto' like 'Es la devolución de algo tuyo%' and pg_temp.b17_dim(g) = 'pendiente personal {"cuenta": "3200"}' and g->>'porque' = 'Es personal.' then
+        v_n := v_n + 1;
+      else
+        v_mal := concat_ws(' // ', v_mal, '«' || v_fr || '» → ' || left(g::text, 300));
+      end if;
+    end loop;
+    q := null;
+    if g->>'estado' = 'pendiente' then
+      q := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid);
+    end if;
+    j := case when (q->>'hecho')::boolean
+              then format('%s, %s', pg_temp.b17_asiento((q->>'asiento_id')::uuid),
+                          case when (select s.descripcion from asientos s where s.id = (q->>'asiento_id')::uuid) like 'Edgar dijo: «esto es mío»: %'
+                               then 'con «Edgar dijo» en el libro' else 'SIN «EDGAR DIJO»' end)
+              else 'NO: ' || coalesce(left(q::text, 400), 'no quedó lista') end;
     v_obt := format('(a) la frase clara, sin propuesta de la IA: %s | «Así es»: %s | (b) la IA lo iba a dejar como ingreso (frase clara y frase con dudas): %s | '
                     '(c) la IA entendió un aporte: %s | (d) «se lo presto a la empresa»: %s | (e) la IA dice «personal» sin decir cuál: %s | (f) en un cargo: %s | '
-                    '(g) un abono en una tarjeta: %s', a, b, c, d, e, f, h,
-                    case when g->>'texto' like 'Es la devolución de algo tuyo%' then pg_temp.b17_dim(g) else 'NO: ' || left(g::text, 300) end);
+                    '(g) un abono en una tarjeta: %s; si la IA manda «mío», %s | «Así es»: %s', a, b, c, d, e, f, h,
+                    case when v_n = 4 then 'pendiente personal {"cuenta": "3200"}, la devolución, con las cuatro frases (la que no lo aclara, «es personal», «es mío» y '
+                                           '«esto es mío») y con el porqué de la IA' else 'NO: ' || v_mal end, i, j);
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -12022,6 +12348,38 @@ begin
   end;
   perform pg_temp.b17_ser('editor');
   insert into _pruebas values (161, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 173. (revisión de C-F45) EL PORQUÉ DE LA IA NO ACOMPAÑA A UN «MÍO» QUE PUSO LA BASE.
+do $$
+declare
+  v_obt text; m uuid; g jsonb; a text; b text; c text;
+  v_nom text := '(revisión de C-F45) «DÍMELO»: EL PORQUÉ DE LA IA NO ACOMPAÑA A UN «MÍO» QUE PUSO LA BASE. (a) Edgar escribe «es mio», la IA contesta «personal» sin decir cuál y explica una devolución («Entendí que es la devolución de un cargo personal tuyo»): la base deja listo «Es tuyo, no de la empresa…» por la frase, y la tarjeta ya no enseña debajo el porqué de la IA, que decía otra cosa (dos frases que no dicen lo mismo); la casilla de recordar que pidió la IA se queda. (b) Si el tipo «mío» lo mandó la propia IA, su porqué se queda. (c) Y en la devolución que la IA explicó (la base no cambió nada), también';
+  v_esp text := '(a) la frase dice «es mio» y la IA explicó una devolución: pendiente personal {"tipo": "mio", "cuenta": "3200"}, con el texto de «es tuyo», sin el porqué de la IA y con '
+                'su casilla de recordar | (b) el tipo lo mandó la IA: su porqué se queda | (c) la devolución que la IA explicó: su porqué se queda';
+begin
+  if pg_temp.b17_omitir(173, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura(-1701731, 'B17-173A', 'b17-prueba-a', 9000.73);
+    m := pg_temp.b17_mov('B17-173A', 438.73, 'Zelle payment from ZZ VECINO SETENTA 17300000001');
+    g := pg_temp.b17_dimelo(m, 'es mio', '{"accion": "personal", "recordar": true, "explicacion": "Entendí que es la devolución de un cargo personal tuyo."}');
+    a := case when g->>'texto' like 'Es tuyo, no de la empresa: $438.73 que entran%' and not (g ? 'porque') and (g->>'recordar')::boolean
+                   and (select qd.porque is null from bandeja_dimelo qd where qd.id = (g->>'dimelo_id')::uuid)
+              then pg_temp.b17_dim(g) || ', con el texto de «es tuyo», sin el porqué de la IA y con su casilla de recordar' else 'NO: ' || left(g::text, 500) end;
+    g := pg_temp.b17_dimelo(m, 'la renta de una casa', '{"accion": "personal", "tipo": "mio", "explicacion": "Ingreso personal tuyo."}');
+    b := case when g->>'texto' like 'Es tuyo, no de la empresa: $438.73 que entran%' and g->>'porque' = 'Ingreso personal tuyo.' then 'su porqué se queda'
+              else 'NO: ' || left(g::text, 400) end;
+    g := pg_temp.b17_dimelo(m, 'es un reembolso de algo mio', '{"accion": "personal", "explicacion": "Reembolso."}');
+    c := case when g->>'texto' like 'Es la devolución de algo tuyo%' and g->>'porque' = 'Reembolso.' then 'su porqué se queda' else 'NO: ' || left(g::text, 400) end;
+    v_obt := format('(a) la frase dice «es mio» y la IA explicó una devolución: %s | (b) el tipo lo mandó la IA: %s | (c) la devolución que la IA explicó: %s', a, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (173, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- 162. (C-F45) LAS RESPUESTAS QUE LA TARJETA ENSEÑA COMO BOTONES.
