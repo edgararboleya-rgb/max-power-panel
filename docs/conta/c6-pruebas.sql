@@ -17259,7 +17259,9 @@ begin
                     pg_temp.c6_un_puerta(v_e, '{"recibo": -662195, "une": "toque"}'::jsonb));
     v_obt := v_obt || ' escrito=' || (select count(*) from puente_en_banco);
     v_obt := v_obt || format(' primero=%s otro_gasto=%s otro_cargo=%s',
-                             pg_temp.c6_un_puerta(v_f, '{"recibo": -662196, "une": "solo"}'::jsonb),
+                             -- (23-dic, revisión: con el toque del dueño. Con «solo» la puerta ya no une habiendo otro cargo y
+                             -- otro gasto por ese monto: es la 222)
+                             pg_temp.c6_un_puerta(v_f, '{"recibo": -662196, "une": "toque"}'::jsonb),
                              pg_temp.c6_un_puerta(v_f, '{"recibo": -662197, "une": "toque"}'::jsonb),
                              pg_temp.c6_un_puerta(v_g, '{"recibo": -662196, "une": "toque"}'::jsonb));
     v_obt := v_obt || ' no=' || pg_temp.c6_un_puerta(v_g, '{"recibo": -662197, "no": true}'::jsonb, 'c6-pruebas: son dos compras');
@@ -17420,6 +17422,129 @@ begin
     when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
   end;
   insert into _pruebas values (221, v_nom, v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 222. (C-F44, revisión) «SEPARA» NO CUENTA UNA UNIÓN MUERTA. Un gasto unido a
+--      su cargo; el registro del cargo se deshace en Banco (la unión muere
+--      con su asiento, la fila sigue sin soltar) y el cargo se registra otra
+--      vez CON ese gasto (C-F43: el asiento nuevo lo enlaza). «Separa» soltaba
+--      la fila muerta, la contaba como una unión separada y dejaba escrito un
+--      «son dos compras»… con el gasto todavía enlazado por el asiento nuevo.
+--      Ahora la fila muerta no cuenta: contesta lo que ya contestaba para el
+--      cargo que entró CON el gasto (MX008: no se separan), y no escribe nada.
+do $$
+declare
+  v_obt  text;
+  v_esp  text := 'unido=ok:ya=f deshecho=pendiente con_su_gasto=ok c3=no_aplica/en_banco separa=MX008:entro_con_el filas=toque no=0 '
+                 'c3=no_aplica/en_banco lo_ve=1';
+  v_m    uuid;
+  v_s    text;
+  d      date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_obra text := current_setting('mx6.obra', true);
+  v_lin  jsonb;
+  v_nom  text := '(C-F44, revisión) «separa» no cuenta la unión muerta: deshecho el cargo en Banco y registrado otra vez CON el gasto, no se separan (MX008) y no queda un «son dos compras»';
+begin
+  if d is null or pg_temp.c6_sf_omitir() is not null then
+    insert into _pruebas values (222, v_nom, v_esp, coalesce(pg_temp.c6_sf_omitir(), 'omitida: falta mes abierto'), null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    v_lin := jsonb_build_object('cuenta', '5100', 'proyecto_id', v_obra);
+    v_m := pg_temp.c6_un_cargo('C6UN222', 222.21, d + 5, v_lin);
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662221, 'total', 222.21, 'fecha', d + 4));
+    v_obt := 'unido=' || pg_temp.c6_un_puerta(v_m, '{"recibo": -662221, "une": "toque"}'::jsonb);
+    perform fn_banco_descasar(v_m, 'c6-pruebas: se deshace el registro del cargo unido');
+    v_obt := v_obt || ' deshecho=' || (select m.estado from movimientos_banco m where m.id = v_m);
+    v_obt := v_obt || ' con_su_gasto=' || pg_temp.c6_sf_puerta(v_m, '[{"recibo": -662221, "exacto": true}]'::jsonb);
+    v_obt := v_obt || ' c3=' || substring(pg_temp.c6_un_como(v_m, -662221) from ' c3=([^ ]+)');
+    begin
+      perform fn_banco_casar_con(v_m, '{"recibo": -662221, "separa": true}'::jsonb, 'c6-pruebas: al final no era');
+      v_s := 'ok';
+    exception when others then
+      v_s := sqlstate || case when sqlerrm like 'Ese cargo entró al libro CON ese gasto%' then ':entro_con_el' else ':' || left(sqlerrm, 80) end;
+    end;
+    v_obt := v_obt || format(' separa=%s filas=%s no=%s c3=%s lo_ve=%s', v_s,
+                             (select coalesce(string_agg(u.origen || case when u.suelto_el is null then '' else '(suelta:' || u.suelto_causa || ')' end,
+                                                         ',' order by u.creado_el), '-')
+                                from puente_en_banco u where u.recibo_id = -662221 and u.origen <> 'no'),
+                             (select count(*) from puente_en_banco u where u.recibo_id = -662221 and u.origen = 'no'),
+                             substring(pg_temp.c6_un_como(v_m, -662221) from ' c3=([^ ]+)'),
+                             coalesce(jsonb_array_length(fn_puente_recibo_en_banco(-662221)), 0));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (222, v_nom, v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
+end $$;
+
+-- 223. (C-F44, revisión) «SOLO» MIRA LA REGLA OTRA VEZ: UN SOLO PAR POR CADA
+--      LADO. La rutina mira la regla antes de llamar, pero la puerta aceptaba
+--      {"une": "solo"} sin mirarla. a) Dos cargos registrados por el mismo
+--      monto y un gasto: «solo» no une (MX008), nada escrito; dicho «son dos
+--      compras» del otro cargo, sí (queda un solo par). b) Un cargo y dos
+--      gastos sin foto por ese monto: «solo» no une; con el toque del dueño,
+--      sí. c) Un cargo y un gasto: «solo» une, como siempre. Nada mueve el
+--      libro.
+do $$
+declare
+  v_obt  text;
+  v_esp  text := 'dos_cargos_solo=MX008:otro_cargo escrito=0 el_no=ok con_el_no_solo=ok:ya=f dos_gastos_solo=MX008:otro_gasto '
+                 'dos_gastos_toque=ok:ya=f uno_y_uno_solo=ok:ya=f asientos=+0';
+  v_a1   uuid;
+  v_a2   uuid;
+  v_b1   uuid;
+  v_c1   uuid;
+  v_n    bigint;
+  v_s    text;
+  v_t    text;
+  d      date := nullif(current_setting('mx6.desde', true), '')::date;
+  v_obra text := current_setting('mx6.obra', true);
+  v_lin  jsonb;
+  v_nom  text := '(C-F44, revisión) la puerta, con «solo», mira otra vez que haya un solo par: con otro cargo o con otro gasto sin foto por ese monto no une sola (MX008); con el toque del dueño sí';
+begin
+  if d is null then
+    insert into _pruebas values (223, v_nom, v_esp, 'omitida: falta mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c6_montar();
+    v_lin := jsonb_build_object('cuenta', '5100', 'proyecto_id', v_obra);
+    v_a1 := pg_temp.c6_un_cargo('C6UN231', 231.31, d + 5, v_lin);
+    v_a2 := pg_temp.c6_un_cargo('C6UN232', 231.31, d + 6, v_lin);
+    v_b1 := pg_temp.c6_un_cargo('C6UN233', 233.33, d + 5, v_lin);
+    v_c1 := pg_temp.c6_un_cargo('C6UN235', 235.35, d + 5, v_lin);
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662231, 'total', 231.31, 'fecha', d + 4));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662233, 'total', 233.33, 'fecha', d + 4));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662234, 'total', 233.33, 'fecha', d + 4));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662235, 'total', 235.35, 'fecha', d + 4));
+    select count(*) into v_n from asientos;
+    begin
+      perform fn_banco_casar_con(v_a1, '{"recibo": -662231, "une": "solo"}'::jsonb, null);
+      v_s := 'ok';
+    exception when others then
+      v_s := sqlstate || case when sqlerrm like 'Ese gasto cuadra también con otro cargo del banco: no se une solo.%' then ':otro_cargo' else ':' || left(sqlerrm, 80) end;
+    end;
+    v_obt := 'dos_cargos_solo=' || v_s || ' escrito=' || (select count(*) from puente_en_banco);
+    v_obt := v_obt || ' el_no=' || pg_temp.c6_un_puerta(v_a2, '{"recibo": -662231, "no": true}'::jsonb, 'c6-pruebas: son dos compras');
+    v_obt := v_obt || ' con_el_no_solo=' || pg_temp.c6_un_puerta(v_a1, '{"recibo": -662231, "une": "solo"}'::jsonb);
+    begin
+      perform fn_banco_casar_con(v_b1, '{"recibo": -662233, "une": "solo"}'::jsonb, null);
+      v_t := 'ok';
+    exception when others then
+      v_t := sqlstate || case when sqlerrm like 'Ese cargo cuadra también con otro gasto de Operaciones sin foto: no se une solo.%' then ':otro_gasto' else ':' || left(sqlerrm, 80) end;
+    end;
+    v_obt := v_obt || ' dos_gastos_solo=' || v_t;
+    v_obt := v_obt || ' dos_gastos_toque=' || pg_temp.c6_un_puerta(v_b1, '{"recibo": -662233, "une": "toque"}'::jsonb);
+    v_obt := v_obt || ' uno_y_uno_solo=' || pg_temp.c6_un_puerta(v_c1, '{"recibo": -662235, "une": "solo"}'::jsonb);
+    v_obt := v_obt || ' asientos=+' || ((select count(*) from asientos) - v_n);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  insert into _pruebas values (223, v_nom, v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 
 -- 61. NO DEJA RASTRO: todo lo de arriba se deshizo. El libro, los papeles,

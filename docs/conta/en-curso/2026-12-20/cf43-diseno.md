@@ -168,7 +168,7 @@ CARD TEXTS (c17 builds them; names are placeholders). The Operaciones line goes 
   - «su mes ya está conciliado».
 - Two expenses: «Anotaste en Operaciones dos gastos de $66.40 esos días: uno a Obra A y otro a Obra B. ¿Cuál es este cargo? (Si es el mismo anotado dos veces, anula uno en Operaciones.)» [Material · Obra A] [Material · Obra B]
 - Two charges: «El gasto de $48.10 que anotaste el 25-nov (Obra A) cuadra con dos cargos del banco: este y el del 26-nov. No lo registro solo: ¿es este?» [Sí, es este]
-- Another total: «Anotaste en Operaciones un gasto parecido (Obra A, 2-oct) por $847.53, y el banco cobró $850.00. Si es el mismo, corrige el total del gasto en Operaciones y este cargo entra con su obra.»
+- Another total: «Anotaste en Operaciones un gasto parecido (Obra A, 9-nov) por $613.27, y el banco cobró $615.00. Si es el mismo, corrige el total del gasto en Operaciones y este cargo entra con su obra.»
 - Other card: «…dice que se pagó con la tarjeta ····1234, que es de otra cuenta (o no está dada de alta): corrígelo en el gasto.»
 - Annulled: «Había un gasto de $X en Operaciones por este monto, pero está anulado: no lo uso.»
 - A quote: «Ojo: anotaste en Operaciones un gasto de ese comercio por $4,989.71 (más que este cargo). Si este cargo es una parte de él, no lo uno solo: regístralo con su obra.»

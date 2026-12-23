@@ -65,7 +65,7 @@ Se quita la fila 604 y se añaden dos; 702 y 703 ganan su `pista`. Texto exacto 
 
 La clave del grupo es `mio` (nueva; no `personal`, que es el grupo de los cargos): el valor de la lista de la pantalla es `mio/mio` y `mio/devolucion_mia`. `fn_bandeja_categorias()` no cambia: ya funde `extra` en cada fila, así que `tipo` y `pista` llegan a la pantalla (corrido). El contexto del asistente (`fn_bandeja_dimelo_contexto`) enseña las dos filas con su `tipo` y sin la `pista` (corrido).
 
-### 4.2 Dos funciones nuevas (texto entero en el anexo A)
+### 4.2 Dos funciones nuevas (su texto, en la capa: ver el anexo A)
 
 - `public.fn_bandeja_deposito_exacto(p_movimiento uuid, p_facturas jsonb default null) returns text` — plpgsql, `stable`, INVOKER, `search_path = public, pg_temp`; ejecutable por `authenticated` (no por `anon` ni `service_role`). Solo lee. Devuelve `null` o una frase llana, mirando en este orden: (1) un cobro vigente sin su depósito, de esa cuenta y ese monto, de 30 días antes a 3 después; (2) UNA factura cuyo saldo, su retención o los dos son justo el monto, fechada hasta 3 días después; (3) varias que lo suman (`fn_bandeja_cobro_de` con esos 3 días); (4) `propuesta.pagador` del banco, o una memoria activa de cobro o anticipo en la clave del remitente; (5) el remitente (clase `zelle_de` o `deposito`) comparte con un cliente con facturas por cobrar dos palabras de 3 letras o más, o una de 5 o más cuando el nombre más corto tiene una sola. `p_facturas`: las de `fn_bandeja_facturas()` si ya se tienen (la recomendación las pasa).
 - `public.fn_bandeja_frase_mia(p_frase text) returns text` — SQL, `immutable`, sin permisos para ningún rol de la API (como `fn_bandeja_sin_datos`). Devuelve `'si'` (lo dice claro), `'duda'` (habla de lo suyo pero con un «no», una pregunta, la empresa, un préstamo, un cliente, una devolución…) o `null`.
@@ -90,7 +90,7 @@ Las dos llevan su `comment on function … is 'c17: …'` (anexo A): sin él, la
 **`fn_bandeja_recomendar` (6930), rama de la memoria.** `mem.accion = 'personal'`: si `fn_bandeja_deposito_exacto` devuelve algo → `{fuente: 'memoria', aviso}` (no propone). Si no → `personal` con `datos.tipo` = el de la memoria; una memoria de antes sin `tipo` se lee como «mío» si su clase es `zelle_de` y como devolución si no. Para «mío» añade al porqué «En el libro queda escrito que es una regla tuya.» y, con `deposito_parcial`, «Si esta vez fuera el pago de un cliente, está en «Más opciones».». `pide_motivo` no se pide para «mío» de memoria de un `zelle_de`.
 
 **`fn_bandeja_dimelo_guardar` (8681).** `v_mia := fn_bandeja_frase_mia(frase)`. Ensaya `fn_bandeja_validar(mov, 'personal', {"tipo":"mio"})` (bajo `fn_contador_suplantar`, como las demás validaciones) solo cuando hace falta; `vm` vale si «mío» es válido para ese movimiento (un depósito en una cuenta de banco). Reglas, en este orden:
-1. **Choque**: la IA dijo `otro_ingreso` y la frase habla de lo suyo (`si` o `duda`), o dijo `aporte` y la frase es `si` → `sin_propuesta`, con el texto de la base y tres respuestas.
+1. **Choque**: la IA dijo `otro_ingreso` y la frase habla de lo suyo (`si` o `duda`), o dijo `aporte` y la frase es `si` → `sin_propuesta`, con el texto de la base y tres respuestas. *(23-dic, como quedó en la capa: con `aporte` choca también la frase que DUDA y no dice que lo presta, lo aporta, lo pone o lo mete.)*
 2. **Cuál**: la IA dijo `personal` sin `tipo`, la frase no es `si` y no habla de una devolución (`devol|devuel|reembols|regres|refund|cancel`) → `sin_propuesta` con dos respuestas («Es mío…» y «Es la devolución…»).
 3. **Lista desde la base**: la IA no dio acción y la frase es `si` → `pendiente`, `personal`, `datos` y `texto` de `vm`, sin porqué de la IA; `uso.de_la_base = true`.
 4. La IA dijo `personal`: `tipo` = el que mande (`mio` o `devolucion`); si no manda, `mio` cuando la frase es `si`; si no, sin `tipo` (devolución, como hoy).
@@ -254,121 +254,18 @@ Orden: C-F43 antes (este arreglo se hace sobre sus funciones). Si C-F44 va en el
 1. ¿Despliego también el cambio del asistente? Sin él todo funciona; con él pregunta menos y deja de proponer «otro ingreso» para dinero tuyo. Recomiendo que sí, después de ver esto funcionando unos días.
 2. ¿Pegas primero este cambio y después el archivo que registra los dos depósitos de la renta? Recomiendo ese orden: así los dos quedan con el texto «Es tuyo, no de la empresa…». Si ya pegaste el otro, no hay que hacer nada: el libro está bien y lo siguiente se propone solo.
 
-## Anexo A. Las dos funciones nuevas (texto entero, tal como corrió)
+## Anexo A. Las dos funciones nuevas
 
-```sql
-create or replace function public.fn_bandeja_deposito_exacto(p_movimiento uuid, p_facturas jsonb default null)
-returns text
-language plpgsql
-stable
-set search_path = public, pg_temp
-as $$
-declare
-  m    movimientos_banco;
-  c    jsonb;
-  f    jsonb;
-  cb   jsonb;
-  v    text;
-  n    text[];
-  c_no constant text[] := array['LLC', 'INC', 'CORP', 'LLP', 'PLLC', 'THE', 'AND', 'DEL', 'LOS', 'LAS', 'ZELLE'];
-begin
-  select * into m from movimientos_banco where id = p_movimiento;
-  if not found or m.monto <= 0 then
-    return null;
-  end if;
-  -- 1. un cobro anotado, vigente y sin su depósito, de esta cuenta y este monto (la regla de c6: 30 días antes, 3 después)
-  select format('hay un cobro anotado el %s por %s que todavía no tiene su depósito', fn_bandeja_dia(k.fecha), fn_bandeja_usd(k.monto)) into v
-    from cobros k
-   where k.estado = 'vigente' and k.movimiento_id is null and k.cuenta = m.cuenta and k.monto = m.monto
-     and k.fecha between m.fecha - 30 and m.fecha + 3
-   order by k.fecha, k.id limit 1;
-  if v is not null then
-    return v;
-  end if;
-  f := case when jsonb_typeof(p_facturas) = 'array' then p_facturas else fn_bandeja_facturas() end;
-  -- 2. UNA factura que tiene por cobrar justo este monto (su saldo, su retención o los dos), fechada hasta 3 días después
-  select format('la factura #%s%s tiene por cobrar justo este monto', x->>'num', coalesce(' de ' || (x->>'obra'), '')) into v
-    from jsonb_array_elements(f) x
-   where (x->>'fecha')::date <= m.fecha + 3
-     and m.monto in ((x->>'saldo')::numeric, coalesce((x->>'retencion')::numeric, 0),
-                     (x->>'saldo')::numeric + coalesce((x->>'retencion')::numeric, 0))
-   order by (x->>'fecha')::date desc, (x->>'id')::bigint limit 1;
-  if v is not null then
-    return v;
-  end if;
-  -- 3. VARIAS facturas que suman justo el depósito (la misma búsqueda de la recomendación, con los 3 días de gracia)
-  c := fn_bandeja_contraparte(m.desc_norm, m.memo, m.monto, m.tipo_banco, m.cheque);
-  cb := fn_bandeja_cobro_de(f, m.monto, m.fecha + 3, case when c->>'clase' = 'procesador' then c->>'proc' end);
-  if coalesce(cb, '{}'::jsonb) ? 'facturas' then
-    return format('las facturas %s suman justo este depósito',
-                  (select string_agg('#' || (y->>'num'), ', ' order by y->>'num') from jsonb_array_elements(cb->'facturas') y));
-  elsif coalesce(cb, '{}'::jsonb) ? 'varias' then
-    return 'hay varias combinaciones de facturas por cobrar que suman justo este depósito';
-  end if;
-  -- 4. quien lo manda paga por un cliente (lo dijo Edgar: banco_pagadores, o lo recordado de ese remitente es un cobro)
-  if jsonb_typeof(m.propuesta->'pagador') = 'object' then
-    return 'me dijiste que quien lo manda paga por un cliente';
-  end if;
-  if c ? 'clave' then
-    select format('lo que recuerdo de %s es otra cosa (%s)', bm.nombre, bm.texto) into v
-      from bandeja_memoria bm where bm.clave = c->>'clave' and bm.activa and bm.accion in ('cobro', 'anticipo');
-    if v is not null then
-      return v;
-    end if;
-  end if;
-  -- 5. quien lo manda se llama como un cliente con facturas por cobrar
-  if c->>'clase' in ('zelle_de', 'deposito') then
-    n := array(select w from regexp_split_to_table(upper(translate(coalesce(c->>'nombre', ''), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunAEIOUUN')), '[^A-Z]+') w
-                where length(w) >= 3 and w <> all (c_no));
-    if cardinality(n) > 0 then
-      select x->>'cliente' into v
-        from jsonb_array_elements(f) x
-        cross join lateral (select array(select w from regexp_split_to_table(upper(translate(coalesce(x->>'cliente', ''), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunAEIOUUN')), '[^A-Z]+') w
-                                          where length(w) >= 3 and w <> all (c_no)) as k) z
-        cross join lateral (select count(*) as comunes, max(length(a)) as largo from unnest(n) a where a = any (z.k)) q
-       where q.comunes >= 2 or (q.comunes = 1 and q.largo >= 5 and least(cardinality(n), cardinality(z.k)) = 1)
-       order by (x->>'fecha')::date desc limit 1;
-      if v is not null then
-        return format('quien lo manda se llama como tu cliente %s, que tiene facturas por cobrar', v);
-      end if;
-    end if;
-  end if;
-  return null;
-end $$;
-revoke execute on function public.fn_bandeja_deposito_exacto(uuid, jsonb) from public, anon, service_role;
-grant  execute on function public.fn_bandeja_deposito_exacto(uuid, jsonb) to authenticated;
+**(23-dic, al cerrar la entrega) Aquí estaba el texto entero de las dos funciones tal como corrió en el prototipo. Se quitó: después del diseño cambiaron las dos, y esa copia ya no era la que corre.** El texto que vale es el de la capa, `docs/conta/c17-bandeja.sql`: búsquese `create or replace function public.fn_bandeja_deposito_exacto` y `create or replace function public.fn_bandeja_frase_mia` (cada una con su `comment on function` debajo). La copia del diseño sigue en la historia de git de este archivo.
 
-create or replace function public.fn_bandeja_frase_mia(p_frase text) returns text
-language sql
-immutable
-set search_path = public, pg_temp
-as $f$
-  with n as (select ' ' || btrim(regexp_replace(translate(lower(coalesce(p_frase, '')), 'áéíóúüñ', 'aeiouun'), '[^a-z0-9?¿]+', ' ', 'g')) || ' ' as t),
-       s as (select t, regexp_replace(t, ' no (es |son |era |eran |fue |fueron )?(de la|del) (e[mn]presa|negocio|compan[iy]a)(?= )', ' #', 'g') as u from n),
-       p as (select t, u,
-                    (regexp_replace(u, ' de m+i+a ', ' de X ', 'g') ~ ' (m+i+[oa]s?|per[sz]+o?n+a?l+(es|mente)?|pre[sz]onal(es)?|mi dinero) ' or u ~ ' # ') as habla
-               from s)
-  select case
-           when not habla then null
-           when t !~ '[?¿]'
-            and u !~ ' (no|ni|nunca|tampoco|nada|jamas|sin|creo|quiza|quizas|puede|parece|supongo|mitad|socio|socios) '
-            and u !~ ' (e[mn]presa|negocio|compan[iy]a) '
-            and u !~ ' o (m+i+[oa]s?|per[sz]+o?n+a?l+) '
-            and u !~ ' (el|al|del) per[sz]+o?n+a?l+ '
-            and u !~ ' per[sz]+o?n+a?les '
-            and u !~ (' (prest[a-z]*|aport[a-z]*|capital|inver[a-z]*|inyect[a-z]*|pus[eo]|pong[oa]|met[io]|deposit[a-z]*|transf[a-z]*|pase|traje|mi cuenta|mi otra cuenta|mi bolsa'
-                      || '|devol[a-z]*|devuel[a-z]*|reembols[a-z]*|regres[a-z]*|factur[a-z]*|invoice|client[a-z]*|anticipo|adelanto|obra|cobr[a-z]*|pago|pagos|pagaron'
-                      || '|trabaj[a-z]*|servici[a-z]*|vend[a-z]*|ventas?|ahorr[a-z]*|nomina) ')
-           then 'si' else 'duda' end
-    from p
-$f$;
-revoke execute on function public.fn_bandeja_frase_mia(text) from public, anon, authenticated, service_role;
+Lo que cambió después del diseño, en corto:
 
-comment on function public.fn_bandeja_deposito_exacto(uuid, jsonb) is 'c17: (C-F45) lo que hay por cobrar que casa JUSTO con un depósito (un cobro anotado sin su depósito, una factura por ese monto fechada hasta 3 días después, varias que lo suman, un pagador de un cliente, lo recordado de ese remitente como cobro, o un remitente que se llama como un cliente con facturas por cobrar), en una frase llana; nulo si no hay nada. Solo lee.';
-comment on function public.fn_bandeja_frase_mia(text) is 'c17: (C-F45) ¿la frase de Edgar dice que el dinero es suyo? «si» (lo dice claro), «duda» (habla de lo suyo sin decirlo claro) o nulo. No lee nada.';
-```
+- `fn_bandeja_deposito_exacto`: ganó un paso, el 2b: UNA factura emitida que no está en el libro, ni cobrada ni anulada, por justo ese monto (entera, sin su retención, o su retención), fechada hasta 3 días después del depósito.
+- `fn_bandeja_frase_mia`: el reconocedor se reescribió entero. Qué da `si`, `duda` o nulo lo dicen su comentario en la capa y las pruebas de c17 que lo vigilan.
 
 ## Anexo B. Las siete funciones que cambian: diff exacto contra `f9f287b` (tal como corrió)
+
+**(23-dic, al cerrar la entrega) Este diff es el del DISEÑO, contra `f9f287b`: queda como registro de lo que se propuso. Después del diseño la capa siguió cambiando (por ejemplo, la regla del «choque» del punto 1 de 4.3), así que NO es, línea a línea, el texto que corre.** El que vale es el de `docs/conta/c17-bandeja.sql`; lo que el lote entero cambia frente a lo que tenía producción se ve con `git diff 7452eb8 -- docs/conta/c17-bandeja.sql`.
 
 Cada `@@` dice la línea de `docs/conta/c17-bandeja.sql` en `f9f287b` donde empieza el trozo. Dos líneas de contexto. Los trozos se aplican por su texto, no por su número de línea.
 

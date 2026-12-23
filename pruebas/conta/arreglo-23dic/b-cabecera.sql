@@ -1,0 +1,126 @@
+-- =====================================================================
+-- Arreglo del 23-dic-2026, SEGUNDA PARTE DE DOS: LA BANDEJA, LOS GASTOS DE
+-- OPERACIONES SIN FOTO Y LOS DEPÓSITOS QUE SON TUYOS. Esta parte pone al
+-- día la Bandeja. Va DESPUÉS de la primera
+-- (2026-12-23-bandeja-gastos-y-depositos-1de2.sql, que pone los puentes y
+-- el banco): sin ella no entra, y lo dice. Se pega ENTERA en el SQL Editor
+-- y se ejecuta (Run) de una vez. Pegarla otra vez no cambia nada: dice «ya
+-- tenía».
+--
+-- ESTA PARTE ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes,
+-- poner lo nuevo, la marca y comprobarlo), y detrás solo la consulta que
+-- enseña las filas. Por eso, si al editor le llega el texto cortado, no
+-- queda nada puesto: lo normal es que salga un error de sintaxis, en inglés
+-- (también cuando el corte cae a mitad de la consulta del final). Solo si
+-- el corte cae justo donde acaba el bloque (se pierde entera la consulta de
+-- las filas, y nada del bloque) queda todo puesto y no sale ninguna fila.
+-- En los dos casos se avisa y se pega otra vez, entera: o entra, o dice «ya
+-- tenía», y enseña sus filas.
+--
+-- LO QUE HAY QUE VER PARA SEGUIR: las 10 filas de esta parte, todas
+-- empezando por «ok:». Si sale otra cosa, no sigas: un error en español
+-- dice él mismo qué hacer; un «Success» sin filas, una fila que empieza por
+-- «NO:» o un error en inglés es parar y avisar (salvo el error en inglés de
+-- «canceling statement», más abajo).
+--
+-- QUÉ TRAE EL ARREGLO ENTERO (las dos partes):
+--   1. EL CARGO DEL BANCO QUE CUADRA CON UN GASTO QUE ANOTASTE EN
+--      OPERACIONES SIN FOTO ENTRA CON ESE GASTO: con su cuenta, su obra y
+--      su CO, y queda unido a él. ENTRA SOLO únicamente el caso sin dudas:
+--      un solo gasto para ese cargo y un solo cargo para ese gasto,
+--      confirmado por la tarjeta o porque el banco nombra al comercio (su
+--      NOMBRE: no vale la ciudad, ni una palabra que llevan muchos
+--      comercios), con la regla de su categoría confirmada y lo de «entra
+--      solo» encendido. Todo lo demás se pregunta, y la tarjeta dice por
+--      qué: dos gastos por el mismo monto, un gasto que cuadra con dos
+--      cargos, el gasto fechado después del cargo, un Zelle, un registro
+--      que ya deshiciste…
+--      OJO, DESDE QUE ENTRA ESTA PARTE: ese caso sin dudas entra solo SEA
+--      CUAL SEA SU MONTO. El tope de «hasta cuánto cada cargo» de los
+--      ajustes de la Bandeja no cuenta para estos (el monto y la obra los
+--      escribiste tú en Operaciones, y el banco confirma el monto al
+--      centavo). Cuántos son y de cuánto lo dice, antes de pegar nada, la
+--      consulta previa del gasto sin foto. Lo que entró se deshace en la
+--      Bandeja, en «Registrado solo»; y se apaga con su casilla, en los
+--      ajustes de la Bandeja.
+--   2. EL GASTO SIN FOTO CUYO CARGO YA ESTABA REGISTRADO (a mano, o por una
+--      regla) SE UNE A ESE REGISTRO, sin tocar el libro. Solo, cuando el
+--      gasto y el registro dicen lo mismo: la misma cuenta, la misma obra y
+--      el mismo CO, un solo gasto y un solo cargo, el mes abierto y la
+--      cuenta sin conciliar hasta ese día. Si dicen cosas distintas, o hay
+--      dos que cuadran, la Bandeja lo avisa arriba y dice qué cambia: se
+--      une con un toque, o se deja dicho que son dos compras. La foto que
+--      llega después solo se adjunta: esa compra no entra dos veces.
+--   3. EL DEPÓSITO QUE ES TUYO, NO DE LA EMPRESA: en la tarjeta de un
+--      depósito sale a la vista «Es mío, no de la empresa», que lo registra
+--      ahí mismo con su explicación (no es una venta, y la empresa no te lo
+--      queda debiendo); el siguiente depósito de la misma persona sale
+--      propuesto así y se confirma con un toque. Nunca entra solo. Si ese
+--      monto cuadra justo con algo que te deben cobrar, la Bandeja lo frena
+--      y lo pregunta.
+--   4. El aviso de un gasto al que le falta un dato dice cuál.
+--
+-- ESTA SEGUNDA PARTE pone, tal cual están en c17-bandeja.sql de hoy: las
+-- funciones de la Bandeja que cambian o son nuevas, un interruptor nuevo
+-- (que el caso sin dudas del punto 1 entre solo, y que el gasto del punto 2
+-- se reconozca solo: nace ENCENDIDO; se apaga con su casilla, en los
+-- ajustes de la Bandeja de la app de hoy) y la marca de la capa.
+-- NO REGISTRA NADA Y NO UNE NADA: no toca ningún movimiento, asiento,
+-- recibo ni registro. Lo que entra solo y lo que se reconoce solo pasa
+-- DESPUÉS: al abrir la Bandeja, o con la tarea de la base (que corre sola
+-- dos veces al día), lo que ocurra antes; cada uno sale en «Registrado
+-- solo», con su «Deshacer». Ninguna función nueva con permisos de dueño de
+-- la base, y ninguna para quien no tiene sesión.
+--
+-- ANTES DE PEGAR NADA (antes de la primera parte) se puede mirar, sin tocar
+-- nada, qué hará la Bandeja después:
+--   docs/conta/consultas/2026-12-23-gasto-sin-foto-previa.sql
+--   docs/conta/consultas/2026-12-23-gasto-ya-registrado-previa.sql
+-- Las últimas filas «ok:» de esta parte dicen cuántos son HOY de cada
+-- clase, contados por la Bandeja nueva: tienen que ser los mismos que
+-- enseñaron esas dos consultas (si entre tanto no llegó ningún gasto ni
+-- ningún cargo).
+--
+-- ANTES DE TOCAR NADA esta parte mira que la base esté como se espera: la
+-- primera parte puesta y entera (sus funciones, y la tabla nueva con su
+-- forma, quién la lee y sus guardas), la Bandeja como quedó el 18-dic (o ya
+-- con esta parte puesta), cada función que cambia tal como la dejó su último
+-- pegado, las huellas del banco y del libro selladas y sus protecciones en
+-- verde. Si no, se para con un error («NO se aplicó, no se tocó nada») y
+-- dice qué hacer. AL FINAL lo comprueba en la base y enseña unas filas que
+-- empiezan por «ok:». Todo lo que el bloque encuentra mal, o lo que le
+-- falle, lo dice así, en español y empezando por «… NO se aplicó, no se
+-- tocó nada: …».
+--
+-- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
+-- espera»: el interruptor nuevo pide un momento la configuración de la
+-- Bandeja; si la app la estaba usando, el pegado espera como mucho medio
+-- segundo y se para, sin tocar nada. Se vuelve a pegar en un minuto, mejor
+-- con la app cerrada; si vuelve a salir, avisa.
+--
+-- SI SALE UN ERROR EN INGLÉS QUE EMPIEZA POR «canceling statement»: tampoco
+-- se aplicó nada (la base cortó el pegado fuera del bloque, donde no se
+-- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
+-- salir, avisa.
+--
+-- CUÁNDO NO PEGAR: cerca de las tareas que la base corre sola (la de la
+-- Bandeja corre dos veces al día; las horas están en
+-- docs/conta/en-curso/2026-12-23/LEEME.md). Si una arranca mientras se
+-- pega, la parte puede negarse con «algo de lo guardado cambió mientras se
+-- pegaba… Pégalo otra vez»: no se aplicó nada, y se arregla pegándola otra
+-- vez, entera.
+--
+-- EL ORDEN DE LA ENTREGA: la app de hoy se publica ANTES de pegar nada;
+-- después la primera parte, y esta enseguida. DESPUÉS DE ESTA, en la misma
+-- sentada: en la app, tocar «Casar otra vez», arriba en la Bandeja (el
+-- banco mira otra vez lo que espera y la Bandeja hace su pasada); y después
+-- el archivo privado de los dos depósitos (no está en este repositorio).
+-- =====================================================================
+do $mx_l23b$
+declare
+  c_no    constant text := 'La segunda parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
+  -- (para decir en llano qué estorbaba si la base estaba ocupada; y, si falla algo que nadie esperaba, en qué paso fue)
+  v_quien text := 'la app abierta en algún aparato';
+  v_paso  text := 'lo que se mira antes de tocar nada';
+begin
+  perform set_config('lock_timeout', '500ms', true);

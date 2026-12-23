@@ -4366,6 +4366,14 @@ declare
   v_desc   jsonb;
   v_hay    boolean;
   v_n      int := 0;
+  v_viva   boolean;
+  v_gt     numeric;
+  v_gf     date;
+  v_gm     text;
+  v_gd     boolean;
+  v_gu     text;
+  v_tipo   text;
+  v_corte  date;
   c_ya_no  constant text := 'Ese cargo ya no está registrado como estaba: míralo otra vez.';
 begin
   if p_con is null or jsonb_typeof(p_con) <> 'object' or not p_con ? 'recibo'
@@ -4428,6 +4436,74 @@ begin
           message = 'Ese cargo está en una conciliación confirmada: no se une solo. Unirlo no mueve el libro: se hace con un toque, '
                     'en la Bandeja.';
       end if;
+      -- (23-dic, revisión) Y LA REGLA OTRA VEZ, con el cargo y el gasto tomados: UN SOLO PAR POR CADA LADO. La rutina mira la
+      -- regla antes de llamar (c17, fn_bandeja_en_banco), pero la puerta aceptaba «solo» sin mirarlo: con dos cargos que
+      -- cuadraban con el mismo gasto, unía el gasto al que se le dijera. El par es el de esa regla: el mismo monto, el gasto
+      -- dentro de la ventana del cargo y de la cuenta que el gasto dice (su tarjeta, o su forma de pago), y sin un «son dos
+      -- compras» entre los dos. Con más de un par, no se une solo: se pregunta en la Bandeja
+      select round(r.total, 2), coalesce(r.fecha, fn_fecha_miami(r.creado)), lower(btrim(coalesce(r.metodo_pago, ''))),
+             nullif(btrim(r.ultimos4), '') is not null, nullif(right(regexp_replace(coalesce(r.ultimos4, ''), '[^0-9]', '', 'g'), 4), '')
+        into v_gt, v_gf, v_gm, v_gd, v_gu
+        from recibos r where r.id = v_rid;
+      v_tipo := (select k.tipo from cuentas k where k.codigo = m.cuenta);
+      v_corte := coalesce((select max(pe.hasta) + 1 from periodos pe where pe.tipo = 'apertura'), date '2026-10-01');
+      -- a) OTRO CARGO con el que ese gasto también cuadra: uno pendiente, o uno ya registrado a mano y sin unir
+      if exists (select 1
+                   from movimientos_banco m2
+                   join cuentas k2 on k2.codigo = m2.cuenta
+                  where m2.id <> m.id and m2.monto < 0 and m2.monto = -v_gt
+                    and (m2.estado = 'pendiente'
+                         or (m2.estado = 'casado' and m2.casado_clase = 'clasificado' and m2.fecha >= v_corte
+                             and exists (select 1 from asientos a2
+                                          where a2.id = m2.asiento_id and a2.camino not in ('reverso', 'reverso_automatico')
+                                            and not exists (select 1 from asientos z where z.reversa_a = a2.id and z.camino = 'reverso')
+                                            and not (a2.procedencia ? 'recibos_sin_foto')
+                                            and not exists (select 1 from puente_en_banco u
+                                                              join recibos ru on ru.id = u.recibo_id
+                                                             where u.asiento_id = a2.id and u.suelto_el is null and u.origen <> 'no'
+                                                               and ru.estado is distinct from 'anulado'))))
+                    and v_gf between (case when m2.fecha_transaccion is not null then least(m2.fecha_transaccion, m2.fecha) - 3
+                                           else m2.fecha - 7 end)
+                                 and m2.fecha + 3
+                    and case when v_gd then exists (select 1 from tarjetas t where t.ultimos4 = v_gu and t.activa and t.cuenta = m2.cuenta)
+                             when v_gm = 'credito' then k2.tipo = 'pasivo'
+                             when v_gm in ('debito', 'zelle') then k2.tipo = 'activo'
+                             else true end
+                    and not exists (select 1 from puente_en_banco n
+                                     where n.origen = 'no' and n.suelto_el is null and n.recibo_id = v_rid and n.movimiento_id = m2.id)) then
+        raise exception using errcode = 'MX008',
+          message = 'Ese gasto cuadra también con otro cargo del banco: no se une solo. Di cuál es su compra con un toque, en la Bandeja.';
+      end if;
+      -- b) OTRO GASTO sin foto que espera (con su obra y su cuenta) y que también cuadra con este cargo
+      if exists (select 1
+                   from recibos r2
+                   join puente_documentos d2 on d2.tabla = 'recibos' and d2.documento_id = r2.id::text
+                                            and d2.estado = 'pendiente' and d2.codigo = 'sin_foto'
+                   join proyectos p2 on p2.id = btrim(r2.proyecto_id)
+                   join mapeo_categoria_recibo mc
+                     on mc.categoria = lower(btrim(regexp_replace(coalesce(r2.categoria, ''), '[[:space:]]+', ' ', 'g')))
+                   join cuentas kc on kc.codigo = mc.cuenta
+                  where r2.id <> v_rid and r2.estado = 'sin_foto' and round(r2.total, 2) = -m.monto and r2.contabilizado_en is null
+                    and lower(btrim(r2.proyecto_id)) not in ('sin_asignar', 'sin asignar')
+                    and kc.activa and kc.imputable
+                    and (kc.tipo in ('costo', 'gasto', 'otro_gasto') or (kc.tipo = 'activo' and kc.codigo ~ '^1[3-6]'))
+                    and lower(btrim(coalesce(r2.metodo_pago, ''))) not in ('efectivo', 'cuenta_proveedor')
+                    and coalesce(r2.fecha, fn_fecha_miami(r2.creado))
+                          between (case when m.fecha_transaccion is not null then least(m.fecha_transaccion, m.fecha) - 3 else m.fecha - 7 end)
+                              and m.fecha + 3
+                    and case when nullif(btrim(r2.ultimos4), '') is not null
+                               then exists (select 1 from tarjetas t
+                                             where t.ultimos4 = nullif(right(regexp_replace(coalesce(r2.ultimos4, ''), '[^0-9]', '', 'g'), 4), '')
+                                               and t.activa and t.cuenta = m.cuenta)
+                             when lower(btrim(coalesce(r2.metodo_pago, ''))) = 'credito' then v_tipo = 'pasivo'
+                             when lower(btrim(coalesce(r2.metodo_pago, ''))) in ('debito', 'zelle') then v_tipo = 'activo'
+                             else true end
+                    and not exists (select 1 from puente_en_banco n
+                                     where n.origen = 'no' and n.suelto_el is null and n.recibo_id = r2.id and n.movimiento_id = m.id)) then
+        raise exception using errcode = 'MX008',
+          message = 'Ese cargo cuadra también con otro gasto de Operaciones sin foto: no se une solo. Di cuál es con un toque, en la '
+                    'Bandeja.';
+      end if;
     end if;
     v_res := fn_puente_en_banco_unir(v_rid, m.id, v_modo, v_motivo, v_quien);
     return fn_banco_resumen(m.id)
@@ -4439,12 +4515,21 @@ begin
     -- la unión de ese par (y, si la hubiera, la fila sin soltar de un registro anterior de ese cargo, ya deshecho: no vale
     -- nada, pero se suelta con ella)
     v_antes := (fn_puente_vivo('recibos', v_rid::text)).id;
-    for v_fila in select u.id from puente_en_banco u
-                   where u.recibo_id = v_rid and u.movimiento_id = m.id and u.origen <> 'no' and u.suelto_el is null
-                   order by u.creado_el
-                   for update loop
+    -- (23-dic, revisión) LA FILA MUERTA (su asiento ya reversado) se suelta, pero NO CUENTA como una unión que se separa. Antes
+    -- contaba: con el cargo deshecho en Banco y registrado otra vez CON ese gasto, «separa» contestaba «separado» y dejaba un
+    -- «son dos compras», con el gasto todavía enlazado por el asiento nuevo. Ahora, sin ninguna unión viva, contesta lo de abajo
+    for v_fila, v_viva in
+        select u.id, coalesce(x.camino not in ('reverso', 'reverso_automatico')
+                              and not exists (select 1 from asientos z where z.reversa_a = x.id and z.camino = 'reverso'), false)
+          from puente_en_banco u
+          left join asientos x on x.id = u.asiento_id
+         where u.recibo_id = v_rid and u.movimiento_id = m.id and u.origen <> 'no' and u.suelto_el is null
+         order by u.creado_el
+           for update of u loop
       perform fn_puente_en_banco_soltar(v_fila, 'dueno', v_quien);
-      v_n := v_n + 1;
+      if v_viva then
+        v_n := v_n + 1;
+      end if;
     end loop;
     if v_n = 0 then
       if exists (select 1 from asientos x

@@ -1,0 +1,5 @@
+# forma.txt — la huella de la tabla nueva puente_en_banco y del índice del libro tal como los deja la c3-puentes.sql de hoy
+# (la mide arreglo-23dic/forma.sql en una base), y la huella de las sentencias de las que sale. La segunda la calcula
+# arreglo-23dic.py; si no coincide, se para y dice cómo calcular otra vez la primera.
+forma = fd57d44b2ea30892686bb449c5f352b5
+de = 0239b6e21f25ef09bc5976432a882bd0
