@@ -16,14 +16,17 @@ En el SQL Editor de Supabase, cada archivo **entero**, en una pestaña vacía, y
 
 | Orden | Archivo | Tamaño | md5 |
 |---|---|---|---|
-| 1 | `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-1de2.sql` | 282.801 bytes | `ea68b5a5181aa63c4c1933489ec814dc` |
-| 2 | `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-2de2.sql` | 453.012 bytes | `8498bc4bf8e07a596d646a2adad2115a` |
+| 1 | `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-1de2.sql` | 286.433 bytes | `6c43c5c21c80e66409e0f2db7c4e4579` |
+| 2 | `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-2de2.sql` | 468.778 bytes | `23e109bd0b0c5bd73a72a51b05a1e21a` |
 | 3 | El archivo privado de los dos depósitos | (no está en este repositorio: lo prepara otra persona y se entrega aparte) | |
 | 4 | Publicar la app de hoy (`js/conta.js` y el número de versión) | | |
 
-- **Por qué el arreglo va en dos partes.** Se midió: lo que se copia tal cual de las capas (las 50 funciones con sus permisos y comentarios) ya suma 646.237 bytes, y con las comprobaciones una sola pieza mediría cerca de 690.000; un pegado tiene que quedar por debajo de 650.000. La primera parte pone los puentes y el banco (c3 y c6); la segunda, la Bandeja (c17).
-- **Cada parte entra entera o no entra.** Si algo no está como se espera, se para con un error que empieza por «… NO se aplicó, no se tocó nada: …» y dice qué hacer. Si entra, enseña una tabla de filas que empiezan por «ok:» (7 la primera, 10 la segunda). La segunda no entra si falta la primera. Pegar cualquiera otra vez no cambia nada: dice «ya tenía».
-- **Si el editor se queda sin contestar** o se cierra a media corrida, se pega esa parte otra vez: o dice «ya tenía» (había entrado entera) o entra. Nunca queda a medias.
+- **Por qué el arreglo va en dos partes.** Se midió: lo que se copia tal cual de las capas (las 50 funciones con sus permisos y comentarios) ya suma 646.237 bytes, y con las comprobaciones una sola pieza pasaría de 690.000; un pegado tiene que quedar por debajo de 650.000. La primera parte pone los puentes y el banco (c3 y c6); la segunda, la Bandeja (c17).
+- **Lo que hay que VER para seguir.** Después del primer archivo, 7 filas que empiezan por «ok:»; después del segundo, 10. Solo con eso se sigue. Cualquier otra cosa es parar y avisar: un «Success» sin filas, una fila que empieza por «NO:», un error en inglés. Un error en español empieza por «… NO se aplicó, no se tocó nada: …» y dice él mismo qué hacer.
+- **Si sale un error en inglés que empieza por «canceling statement»**, no se aplicó nada: la base cortó el pegado. Se espera un minuto y se pega ese archivo otra vez, entero; si vuelve a salir, se avisa.
+- **Cada parte es una sola orden: entra entera o no entra.** Todo va dentro de un solo bloque (lo que mira antes de tocar nada, lo nuevo, las marcas —que van después de todo lo nuevo—, los sellos y la comprobación del final), y detrás solo va la consulta que enseña las filas. Lo que el bloque encuentra mal, y lo que le falle mientras corre (la base ocupada, el tiempo del editor, algo que nadie esperaba), lo dice en español y no deja nada puesto. La segunda no entra si falta la primera, ni si la tabla nueva de la primera ya no está como ella la deja. Pegar cualquiera otra vez no cambia nada: dice «ya tenía».
+- **Si al editor le llega el texto cortado** (solo el principio, hasta donde sea), tampoco queda nada a medias. Casi siempre la base lo rechaza entero con un error de sintaxis, en inglés, y no pone nada. Si el corte cae justo entre el bloque y la consulta del final, la parte entra entera y no enseña filas. Y si solo llegó la cabecera (los comentarios), no entra nada y tampoco hay filas. En los tres casos se avisa, y lo que sigue es pegar el archivo otra vez, entero: o entra, o dice «ya tenía»; y enseña sus filas.
+- **Si el editor se queda sin contestar** o se cierra a media corrida, se pega esa parte otra vez: o dice «ya tenía» (había entrado entera) o entra. No queda a medias.
 - **Entre la primera y la segunda** la app funciona como antes de pegar nada: la Bandeja sigue siendo la de antes y nada de lo nuevo se usa. No queda nada a medias, pero no se deja así: la segunda va enseguida.
 - **El arreglo no registra ni une nada.** Lo que entra solo y lo que se reconoce solo pasa después, en las pasadas de la Bandeja: al abrirla, o con la tarea de la base, que corre sola dos veces al día. Unos cargos dejan paso a otros, así que no todo entra en la primera pasada.
 - **La app se publica en la misma sentada.** Con la base nueva y la pantalla de antes, en la tarjeta de un cargo con su gasto hay botones que la base no obedece o que contestan que la opción ya no está, y «Es mío» en un depósito se registra con el texto de antes; nada se registra mal, pero no es para dejarlo así. Con la pantalla nueva y la base de antes no cambia nada. (Probado en su día: `pruebas/conta/README.md`, «El orden de publicar» en C-F43 y «La pantalla publicada con la base de hoy» en C-F45.) El archivo privado de los dos depósitos va después de las dos partes.
@@ -46,6 +49,7 @@ Lo que anuncian es lo que después hace la Bandeja, mientras no cambien los dato
 ## Dónde está cada cosa
 
 - Las capas y sus pruebas: `docs/conta/c3-puentes.sql`, `docs/conta/c6-banco.sql` (y sus tres partes), `docs/conta/c17-bandeja.sql`; `c3-pruebas.sql`, `c6-pruebas.sql` y `c17-pruebas.sql`.
+- Las dos partes del arreglo no se editan a mano: las hace `pruebas/conta/arreglo-23dic.py` con las capas de hoy (`python3 pruebas/conta/arreglo-23dic.py`); con `--comprobar` no escribe nada y dice si las dos que hay son las que salen de las capas. Después de cambiar una capa se rehacen, se vuelven a probar en el banco de pruebas y se ponen aquí su tamaño y su md5 nuevos.
 - La pantalla: `js/conta.js`, con `pruebas/conta/pantalla.js` y sus capturas.
 - Cómo se probó todo, y cómo repetirlo: `pruebas/conta/README.md`, en «C-F43», «C-F44», «C-F45» y «La tanda del 23-dic: el arreglo en dos partes y sus dos consultas previas».
 - El orden de la entrega y lo que falta decidir: `PENDIENTES.md`.
