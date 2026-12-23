@@ -4620,7 +4620,8 @@
     if (x.promesa) return x.promesa;
     if (!forzar && x.el && Date.now() - x.el < BN_SOLO_CADA_MS) return Promise.resolve(null);
     x.promesa = (async () => {
-      const t = { registrados: [], ia: [], cobradas: { marcadas: [], hitos: [] } };
+      // (23-dic, C-F44) `unidos`: los gastos de Operaciones sin foto que la rutina unió a su cargo YA registrado (el libro no se movió)
+      const t = { registrados: [], unidos: [], ia: [], cobradas: { marcadas: [], hitos: [] } };
       try {
         // registrar toca el libro: pide el código del teléfono, como el «Así es» (sin él lo hace la tarea de la base)
         // (revisión) se decide con lo que devolvió SU lectura, como antes de compartirla: no con S.mfa, que otra pantalla pudo soltar
@@ -4639,8 +4640,9 @@
           const r = await DB._rpc("fn_bandeja_solo", { p: larga ? { corrio: "pantalla", ms: BN_SOLO_LARGA_MS } : { corrio: "pantalla" } });
           x.errCob = null;
           if (!r || typeof r !== "object" || typeof r.encendido !== "boolean") break;
-          const regs = Array.isArray(r.registrados) ? r.registrados : [];
+          const regs = Array.isArray(r.registrados) ? r.registrados : [], unis = Array.isArray(r.unidos) ? r.unidos : [];
           t.registrados.push(...regs);
+          t.unidos.push(...unis);
           t.ia.push(...(Array.isArray(r.propuestas_ia) ? r.propuestas_ia : []));
           if (r.cobradas && typeof r.cobradas === "object") {
             // (segunda revisión del 9-dic) la rutina de lo cobrado falló dentro de fn_bandeja_solo (que no falla hacia fuera): se
@@ -4652,7 +4654,8 @@
           // (tercera vuelta: lo ya registrado cuyo recibo llegó después NO se cambia solo —el banco no deja volver atrás un cambio así—:
           // sale arriba, en «Llegó su recibo», con sus dos respuestas)
           if (r.completo !== false) break;
-          if (regs.length) continue;
+          // (23-dic, C-F44) una pasada que solo unió gastos también avanzó: se sigue (antes, sin registrados, el bucle se cortaba aquí)
+          if (regs.length || unis.length) continue;
           if (larga || !(num(r.no) > 0)) break;
           larga = true;
         }
@@ -4661,10 +4664,13 @@
         // una base sin c17: la función no existe. Se sabe una vez, y todo sigue como antes
         if (faltaC10(err)) { S.bn.instalado = false; return null; }
         if (!esFalloDeRed(err)) x.err = err;
-        if (!t.registrados.length && !t.cobradas.marcadas.length && !t.cobradas.hitos.length) return null;
+        if (!t.registrados.length && !t.unidos.length && !t.cobradas.marcadas.length && !t.cobradas.hitos.length) return null;
       } finally { x.el = Date.now(); x.promesa = null; }
       // (C-P3 paquete B) lo que el libro ya había cobrado y la rutina dejó dicho en Proyectos: se avisa (junto a lo registrado solo, si lo hay)
-      const cob = bnCobradasTexto(t.cobradas);
+      // (23-dic, C-F44) los gastos que unió a su cargo ya registrado: se marcan nuevos en «Registrado solo» y se dicen (con lo demás, si lo hay)
+      for (const u of t.unidos) if (u && u.recibo != null && u.movimiento_id) S.bn.nuevos.add(bnUnionClave({ recibo: u.recibo, movimiento_id: u.movimiento_id }));
+      if (t.unidos.length) S.bn.abiertas.solos = true;
+      const cob = [t.unidos.length ? `Reconocí ${plural(t.unidos.length, "gasto", "gastos")} de Operaciones cuyo cargo ya estaba registrado (${fmt(t.unidos.reduce((s, u) => s + Math.abs(num(u && u.monto) || 0), 0))}). El libro no cambió.` : "", bnCobradasTexto(t.cobradas)].filter(Boolean).join(" ");
       if (t.registrados.length) {
         for (const r of t.registrados) if (r && r.hecho_id) S.bn.nuevos.add(r.hecho_id);
         S.saldos = null; S.bn.abiertas.solos = true;
@@ -5512,6 +5518,17 @@
         // (20-dic, C-F43) la respuesta que trae SU acción no es una opción del banco: es lo que la base dice que se registraría (el
         // gasto de Operaciones sin foto que cuadra con este cargo, con su recibo). Va tal cual, por la misma caja y su «Así es»
         if (o.accion) return bnOpcionCaja(caja, m, t, { accion: o.accion, datos: o.datos && typeof o.datos === "object" ? o.datos : {}, texto: o.texto || "", pide: [] }, "recomendacion", soltar);
+        // (23-dic, C-F44) «ES EL QUE YA REGISTRÉ» (`une`): el gasto no es de este cargo, es del otro, que ya está registrado. Se une a
+        // AQUEL (fn_bandeja_unir; si aquel registro no dice lo mismo que el gasto, lo corrige, y lo dice antes). Este cargo se queda
+        // en la Bandeja, ya sin ese gasto
+        if (o.une && typeof o.une === "object" && o.op) {
+          caja.innerHTML = `<div class="ct-bn-rec ct-bn-op" data-bn-caja="une"><p class="ct-bn-t" data-bn-une-t>${esc(o.confirma || o.texto || "")}</p>
+            <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-une-asi>Así es</button><button type="button" class="accion secundaria" data-bn-une-no>No es ese</button></div></div>`;
+          const cu = caja.querySelector('[data-bn-caja="une"]'), si = cu.querySelector("[data-bn-une-asi]");
+          cu.querySelector("[data-bn-une-no]").addEventListener("click", soltar);
+          si.addEventListener("click", () => bnUnir(cu, [o.une.movimiento], o.une.recibo, o.op, si));
+          return;
+        }
         bnOpcionCaja(caja, m, t, { accion: "banco", datos: { opcion: Number(o.opcion), huella: o.huella }, texto: o.texto || "", pide: Array.isArray(o6.pide) ? o6.pide : [] }, "recomendacion", soltar);
       }));
     }
@@ -5821,8 +5838,18 @@
     const max = solos.reduce((x, r) => Math.max(x, new Date(r.el || 0).getTime() || 0), 0);
     if (max) { try { localStorage.setItem(LLAVE_BN_VISTO, new Date(max).toISOString()); } catch { /* vale para esta visita */ } }
   }
-  const bnEsNuevo = r => S.bn.nuevos.has(r.hecho_id) || (!!S.bn.vistoSolos && (new Date(r.el || 0).getTime() || 0) > S.bn.vistoSolos);
-  const bnHechoItHTML = r => `<article class="ct-bn-hecho${bnEsNuevo(r) ? " nuevo" : ""}" data-bn-hecho="${esc(r.hecho_id)}">
+  // (23-dic, C-F44) EL RENGLÓN DE UNA UNIÓN (`union`): un gasto de Operaciones sin foto unido a su cargo ya registrado, o un par del
+  // que Edgar dijo «son dos compras». No es un registro de la Bandeja (no hay nada que deshacer en el libro): su botón es «Separar»
+  // (o «Quitar», del «son dos compras»), y lo hace fn_bandeja_unir
+  const bnUnionClave = u => `u:${u.recibo}:${u.movimiento_id}`;
+  const bnEsNuevo = r => S.bn.nuevos.has(r.union ? bnUnionClave(r.union) : r.hecho_id) || (!!S.bn.vistoSolos && (new Date(r.el || 0).getTime() || 0) > S.bn.vistoSolos);
+  const bnUnionItHTML = r => `<article class="ct-bn-hecho${bnEsNuevo(r) ? " nuevo" : ""}" data-bn-union="${esc(r.union.fila)}">
+      <div class="ct-bn-hecho-cab"><b>${esc(r.descripcion || "(sin descripción)")}</b>${bnMontoHTML(r.monto)}</div>
+      <p class="ct-sub">${fechaLarga(r.fecha)} · ${esc(r.texto || "")}</p>
+      <div class="ct-acciones"><button type="button" class="accion secundaria chica" data-bn-union-op>${r.union.origen === "no" ? "Quitar" : "Separar"}</button></div>
+      <div class="ct-form" hidden></div>
+    </article>`;
+  const bnHechoItHTML = r => r && r.union && typeof r.union === "object" ? bnUnionItHTML(r) : `<article class="ct-bn-hecho${bnEsNuevo(r) ? " nuevo" : ""}" data-bn-hecho="${esc(r.hecho_id)}">
       <div class="ct-bn-hecho-cab"><b>${esc(r.descripcion || "(sin descripción)")}</b>${bnMontoHTML(r.monto)}</div>
       <p class="ct-sub">${fechaLarga(r.fecha)} · ${esc(r.texto || "")}</p>
       <div class="ct-acciones"><button type="button" class="accion secundaria chica" data-bn-deshacer>Deshacer</button></div>
@@ -5947,6 +5974,47 @@
   }
   // una tarifa de un procesador, en llano: «Intuit: el 2.99 % de cada factura · la confirmaste en 3 cobros»
   const bnTarifaTexto = x => `${cap(String(x.proc || "").toLowerCase())}: el ${num(x.pct)} %${num(x.fijo) ? ` más ${fmt(x.fijo)}` : ""} de cada factura${num(x.tope) ? ` (${fmt(x.tope)} como mucho)` : ""} · ${x.origen === "aprendida" ? "la apunté de un cobro tuyo" : `la confirmaste en ${plural(nOk(x.veces), "cobro", "cobros")}`}`;
+  // (23-dic, C-F44) UN GASTO DE OPERACIONES SIN FOTO QUE CUADRA CON UN CARGO YA REGISTRADO y que la rutina no une sola (el registro
+  // dice otra obra, hay dos cargos, su mes está cerrado…): lo que dice la base y sus botones, tal cual (fn_bandeja_leer → en_banco.avisos)
+  function bnEbAvisoHTML(a, i) {
+    const bots = Array.isArray(a.botones) ? a.botones : [];
+    return `<article class="ct-bn-recibo ct-bn-eb" data-bn-eb="${i}" data-por="${esc(a.por || "")}">
+      <p class="ct-bn-recibo-t">${esc(a.texto || "")}</p>
+      <div class="ct-acciones">${bots.map((b, j) => `<button type="button" class="accion${j ? " secundaria" : ""}" data-bn-eb-op="${j}">${esc(b.boton || "Esta")}</button>`).join("")}</div>
+      <div class="ct-form" hidden></div>
+    </article>`;
+  }
+  // lo que un botón de esos pide antes de hacerse: su porqué («Son dos compras», «Separar»), o solo leer qué va a pasar (`confirma`)
+  function bnUnirPedir(card, movs, recibo, b, btn) {
+    if (!Array.isArray(movs) || !movs.length || recibo == null || !b || !b.op) return;
+    if (b.pide_motivo) {
+      montarForma(card, formaHTML(esc(b.confirma || "Escribe por qué (queda escrito)."), campoHTML("motivo", "Por qué (queda escrito)", "textarea", "required"), b.boton || "Confirmar"), v => {
+        if (String(v.motivo || "").length < 3) { mostrarErrorForma(card, "Di por qué en unas palabras (al menos tres letras)."); return; }
+        bnUnir(card, movs, recibo, { ...b.op, motivo: v.motivo });
+      });
+      return;
+    }
+    if (b.confirma) { montarForma(card, formaHTML(esc(b.confirma), "", "Sí, hazlo"), () => bnUnir(card, movs, recibo, b.op)); return; }
+    bnUnir(card, movs, recibo, b.op, btn);
+  }
+  // LO QUE EDGAR CONTESTA de un gasto de Operaciones y su cargo YA registrado (fn_bandeja_unir): unirlos, separarlos, «son dos
+  // compras», quitar ese «no», corregir el registro con lo del gasto o cambiar la obra del gasto. `movs`: los cargos (con «son dos
+  // compras» de un gasto que cuadra con dos cargos, los dos: uno detrás de otro). Lo que la base no deja lo dice ella, ahí mismo
+  async function bnUnir(card, movs, recibo, op, btn) {
+    let ult = null, no = null;
+    for (const mov of movs) {
+      const r = await bnRpc(card, "fn_bandeja_unir", { p_mov: mov, p_recibo: recibo, p_op: op }, op && op.corrige === "registro" ? "Registrándolo otra vez en el libro…" : "Un momento…", btn, []);
+      if (!r) { if (!ult) return; break; }
+      if (r.hecho !== true) { no = r.por_que || "No se pudo: míralo otra vez."; break; }
+      ult = r;
+    }
+    if (!ult) { resCaja(card, "ct-bn-res").innerHTML = `<p class="ct-aviso warn" data-bn-union-no>${esc(no || "No se pudo: míralo otra vez.")}</p>`; return; }
+    S.saldos = null; S.bn.solo.el = 0;
+    if (ult.que === "separa" || ult.que === "quita_no") S.bn.abiertas.solos = true; else S.bn.abiertas.recientes = true;
+    if (ult.hecho_id) S.bn.nuevos.add(ult.hecho_id); else if (ult.que === "une") S.bn.nuevos.add(bnUnionClave({ recibo, movimiento_id: ult.movimiento_id }));
+    S.hooks.avisar((ult.texto || "Hecho.") + (no ? " " + no : ""), !!no);
+    if (S.pagina === "bandeja") await pintarBandeja();
+  }
   function bnFranjaHTML() {
     if (S.bn.instalado === false) return "";
     if (S.bn.err) return `<section class="ct-card ct-bn-franja" id="ct-bn-franja" role="alert"><p class="ct-aviso warn">Las recomendaciones de la Bandeja («Así es», «Dímelo» y lo que entra solo) no contestaron: ${esc(bnError(S.bn.err, true))} Mientras tanto, cada movimiento sale con sus opciones de siempre.</p></section>`;
@@ -5968,7 +6036,11 @@
     bnVistoSolos(solos);
     const total = solos.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0), nuevos = solos.filter(bnEsNuevo).length;
     // (22-dic, C-F43) los que entraron con su gasto de Operaciones sin foto: lo dice su texto (la base no los marca de otra forma aquí)
-    const nSolosOp = solos.filter(r => /que anotaste en Operaciones/.test(r.texto || "")).length;
+    // (23-dic, C-F44) las uniones (`union`) no entraron: ya estaban en el libro por su cargo. Se cuentan aparte, por su marca
+    const nUni = solos.filter(r => r.union).length, regs = solos.filter(r => !r.union);
+    const nSolosOp = regs.filter(r => /que anotaste en Operaciones/.test(r.texto || "")).length;
+    // (23-dic, C-F44) los gastos de Operaciones que cuadran con un cargo YA registrado y que no se unen solos: uno por gasto, con sus botones
+    const ebs = d.en_banco && Array.isArray(d.en_banco.avisos) ? d.en_banco.avisos : [];
     const partes = [
       // LO DEL CONTROL de la Bandeja que Edgar tiene que saber, en llano (lo dice la base; antes solo lo veía quien pegaba el SQL)
       ctl.map(k => `<p class="ct-aviso ${k.nivel === "cuadre" ? "bad" : "warn"} ct-bn-control" data-bn-control="${esc(k.orden)}"${k.nivel === "cuadre" ? ` role="alert"` : ""}>${esc(k.texto || "")}</p>`).join(""),
@@ -5994,18 +6066,23 @@
         <p class="ct-nota">Son facturas que el libro ya tenía cobradas enteras (un pago en línea, un anticipo aplicado) y que en la ficha de su obra seguían sin marcar. Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra con «Desmarcar el cobro», en su renglón. Mientras el libro la tenga cobrada entera, la base no la desmarca: te dice qué cobro es y qué deshacer primero. Cuando ya no, la desmarca (su hito vuelve a «facturado» si es el suyo y «Cobrado» baja lo que le sobre; queda escrito por qué). Las demás facturas cobradas están en Facturas, en «Facturas cobradas».${cobsTodas.length > cobs.length ? ` Aquí salen las últimas ${cobs.length}; la app guarda las últimas 100.` : ""}</p>
         <div class="ct-form" hidden></div>
       </details>` : "",
+      ebs.length ? `<div class="ct-bn-recibos ct-bn-enbanco" id="ct-bn-enbanco">
+        <h3>${ebs.length === 1 ? "Un gasto que anotaste en Operaciones parece un cargo que ya registraste" : `${ebs.length} gastos que anotaste en Operaciones parecen cargos que ya registraste`}</h3>
+        <p class="ct-sub">Hoy cada compra está una sola vez en el libro, por su cargo. Di si son la misma, para que la foto del gasto no la registre otra vez.</p>
+        ${ebs.map(bnEbAvisoHTML).join("")}</div>` : "",
       solos.length ? `<details class="ct-bn-lista ct-bn-solos" id="ct-bn-solos"${S.bn.abiertas.solos || nuevos ? " open" : ""}>
         <summary><b>Registrado solo</b> · ${plural(solos.length, "cargo", "cargos")} en los últimos ${BN_DIAS_SOLOS} días · <span class="ct-num">${fmt(total)}</span>${nuevos ? ` ${pill(nuevos === 1 ? "1 nuevo" : `${nuevos} nuevos`, "ok")}` : ""}</summary>
         <div class="ct-bn-hechos">${solos.map(bnHechoItHTML).join("")}</div>
-        <p class="ct-nota">${nSolosOp === solos.length
+        ${nUni ? `<p class="ct-nota" data-bn-solos-union>${nUni === solos.length ? "Estos gastos" : "Los gastos que dicen «ya estaba registrado»"} ya estaban en el libro por su cargo del banco. Si alguno no es esa compra, «Separar»: el gasto vuelve a esperar y no lo uno solo otra vez.</p>` : ""}
+        ${!regs.length ? "" : `<p class="ct-nota">${nSolosOp === regs.length
           // (22-dic, C-F43) TODOS entraron con su gasto de Operaciones: de ninguno dijo Edgar «que lo de ese comercio entre solo»
           ? `<span data-bn-solos-op>Entraron solos porque cuadran al centavo con un gasto que anotaste en Operaciones, y llevan su obra y su CO. Si alguno está mal, «Deshacer»: vuelve a la Bandeja y no entra solo otra vez.</span>`
-          : `Entraron solos porque me dijiste que lo de esos comercios entrara así. Si alguno está mal, «Deshacer»: vuelve a la Bandeja, y ahí mismo dices si lo de ese comercio deja de entrar solo.${nSolosOp ? ` <span data-bn-solos-op>Los que dicen «el gasto que anotaste en Operaciones» entraron porque cuadran al centavo con ese gasto, y llevan su obra y su CO: si deshaces uno, vuelve a la Bandeja y no entra solo otra vez.</span>` : ""}`}</p>
+          : `Entraron solos porque me dijiste que lo de esos comercios entrara así. Si alguno está mal, «Deshacer»: vuelve a la Bandeja, y ahí mismo dices si lo de ese comercio deja de entrar solo.${nSolosOp ? ` <span data-bn-solos-op>Los que dicen «el gasto que anotaste en Operaciones» entraron porque cuadran al centavo con ese gasto, y llevan su obra y su CO: si deshaces uno, vuelve a la Bandeja y no entra solo otra vez.</span>` : ""}`}</p>`}
       </details>` : "",
       rec.length ? `<details class="ct-bn-lista ct-bn-recientes" id="ct-bn-recientes"${S.bn.abiertas.recientes ? " open" : ""}>
         <summary><b>Lo que contestaste estos días</b> · ${plural(rec.length, "movimiento", "movimientos")}</summary>
         <div class="ct-bn-hechos">${tandas.map(z => bnTandaHTML(z.t, z.suyos)).join("")}${sueltos.map(bnHechoItHTML).join("")}</div>
-        <p class="ct-nota">Si te equivocaste, «Deshacer»: lo registrado se anula (queda escrito que se anuló) y el movimiento vuelve a la Bandeja. Lo que contestaste por grupo se deshace entero, con un solo porqué.</p>
+        <p class="ct-nota">Si te equivocaste, «Deshacer»: lo registrado se anula (queda escrito que se anuló) y el movimiento vuelve a la Bandeja. Lo que contestaste por grupo se deshace entero, con un solo porqué.${rec.some(r => r.union) ? ` <span data-bn-recientes-union>Lo que dice «No moví el libro» o «son dos compras» no registró nada: es lo que contestaste de un gasto de Operaciones y su cargo. Se cambia con «Separar» o «Quitar».</span>` : ""}</p>
       </details>` : "",
       mem.length || tar.length ? `<details class="ct-bn-lista ct-bn-mem" id="ct-bn-mem"${S.bn.abiertas.mem ? " open" : ""}>
         <summary><b>Lo que recuerdo</b>${mem.length ? ` · ${plural(mem.length, "comercio o persona", "comercios o personas")}` : " · lo que cobran los procesadores de tarjetas"}${nSolo ? (apagado ? ` · ninguno entra solo ahora (está apagado aquí dentro)` : ` · ${plural(nSolo, "entra solo", "entran solos")}`) : ""}${nEsp ? ` · ${nEsp === 1 ? "1 cargo espera" : `${nEsp} cargos esperan`} desde antes` : ""}</summary>
@@ -6042,6 +6119,24 @@
         return pintarBandeja();
       });
     }));
+    // (23-dic, C-F44) «Separar» una unión (con su porqué; si el gasto ya tiene su foto, se dice que entra al libro AHORA) y «Quitar» un «son dos compras»
+    fr.querySelectorAll("[data-bn-union]").forEach(card => {
+      const h = (d.solos || []).concat(d.recientes || []).find(x => x.union && String(x.union.fila) === card.dataset.bnUnion); if (!h) return;
+      const u = h.union, btn = card.querySelector("[data-bn-union-op]");
+      btn.addEventListener("click", () => {
+        if (u.origen === "no") { bnUnir(card, [u.movimiento_id], u.recibo, { quita_no: true }, btn); return; }
+        bnUnirPedir(card, [u.movimiento_id], u.recibo, { boton: "Separar", op: { separa: true }, pide_motivo: true,
+          confirma: u.tiene_foto ? "Ojo: este gasto ya tiene su foto. Si lo separas entra al libro AHORA como otra compra (el cargo sigue registrado: serían dos). Hazlo solo si de verdad son dos compras. Escribe por qué."
+            : "El gasto vuelve a esperar su foto y no lo uno solo otra vez. El cargo sigue registrado. Escribe por qué." }, btn);
+      });
+    });
+    fr.querySelectorAll("[data-bn-eb]").forEach(card => {
+      const a = ((d.en_banco && d.en_banco.avisos) || [])[Number(card.dataset.bnEb)]; if (!a) return;
+      card.querySelectorAll("[data-bn-eb-op]").forEach(btn => btn.addEventListener("click", () => {
+        const b = (Array.isArray(a.botones) ? a.botones : [])[Number(btn.dataset.bnEbOp)];
+        if (b) bnUnirPedir(card, b.movimientos, a.recibo, b, btn);
+      }));
+    });
     fr.querySelectorAll("[data-bn-hecho]").forEach(card => {
       const h = (d.solos || []).concat(d.recientes || []).find(x => x.hecho_id === card.dataset.bnHecho); if (!h) return;
       // (lo de un comercio cuya regla «que entre solo» sigue encendida —haya entrado solo o lo haya contestado Edgar, que es quien la

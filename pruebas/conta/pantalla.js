@@ -3412,7 +3412,7 @@ const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1co
 // (segunda vuelta) LOS GUIONES (F19.guiones): varios pasos seguidos del banco en una sola transacción (el recibo que llega después,
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
 const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null, acumula: false };
-function b19Reset() { B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
+function b19Reset() { B19.soloCola = null; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
   estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; estado.c17Visita = null; estado.c17Grande = false; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
@@ -3514,6 +3514,15 @@ const SF_HACER = {
   sinfoto_cambio: { asi: [null, { fuente: 'recomendacion' }] },
   sinfoto_obra: { asi: [null, { fuente: 'recomendacion' }], asi2: [{ cuenta: '5100', recibo: -1900036, proyecto_id: 'oficina-nch-7xq2' }, { fuente: 'recomendacion' }] } };
 const SF_MOTIVO = 'no era esa compra: la pagué con otra tarjeta';
+// (23-dic, C-F44) lo que f19-capturar.js mandó a fn_bandeja_unir en cada paso de los guiones del gasto de Operaciones cuyo cargo ya
+// estaba registrado: [el recibo del gasto, lo que se contesta]. El cargo es el que el guion devuelve en «inicio»
+const EB_MOTIVO = 'no es esa compra: esa la pagué en efectivo', EB_NO = 'son dos compras: fui dos veces ese día';
+const EB_UNIR = {
+  enbanco: { separa: [-1900041, { separa: true, motivo: EB_MOTIVO }], quita: [-1900041, { quita_no: true }] },
+  enbanco_obra: { corrige: [-1900042, { corrige: 'registro' }] },
+  enbanco_no: { no: [-1900042, { no: true, motivo: EB_NO }] },
+  enbanco_foto: { separa: [-1900043, { separa: true, motivo: EB_NO }] },
+  enbanco_cual: { une: [-1900045, { une: true }] } };
 // las propuestas de la IA de antes (c8) que la escena aprueba por su puerta y la Bandeja anota
 const b19IA = () => [F19.ia_aprobar, ...Object.values(F19.ia_mas || {})];
 const b19Paso = nombre => { const p = F19.cadena[B19.paso]; if (!p || p.paso !== nombre) return null; B19.paso += 1; B19.despues = p.despues; return p.resp; };
@@ -3566,7 +3575,11 @@ function b19Rpc(fn, a) {
     }
     // (22-dic, C-F43) el cargo que cuadra con un gasto de Operaciones sin foto: la rutina lo registra sola (sinfoto: «solo»; después de
     // deshacerlo ya no: «solo2») o lo deja esperando (los otros guiones). Solo la llamada de siempre de la pantalla
-    if (/^sinfoto/.test(B19.guion || '') && JSON.stringify(a.p) === '{"corrio":"pantalla"}') { const r = b19PasoG('solo') || b19PasoG('solo2'); if (r) return r; }
+    // (23-dic, C-F44) y el gasto cuyo cargo ya estaba registrado (los guiones enbanco*): la rutina los une (`unidos`), o no
+    if (/^(sinfoto|enbanco)/.test(B19.guion || '') && JSON.stringify(a.p) === '{"corrio":"pantalla"}') { const r = b19PasoG('solo') || b19PasoG('solo2'); if (r) return r; }
+    // (23-dic, C-F44) `B19.soloCola`: unas contestaciones de la rutina, en orden, si la prueba las pone (la pasada que corta por reloj
+    // entre dos uniones no se puede capturar a voluntad: se arma con uniones capturadas)
+    if (Array.isArray(B19.soloCola) && B19.soloCola.length) return B19.soloCola.shift();
     // (segunda vuelta) el recibo que llegó después: la rutina lo mira (tercera vuelta: no cambia ninguno; los deja todos a la vista)
     // (tercera vuelta) y el cargo que llega después de deshacer la decisión que puso «que entre solo»: espera
     if (B19.guion === 'recibos' || B19.guion === 'recibos2' || (B19.guion === 'tanda_solo' && B19.llega)) { const r = b19PasoG('solo'); if (r) { B19.llega = false; return r; } }
@@ -3576,6 +3589,15 @@ function b19Rpc(fn, a) {
     // (C-P3 paquete B, 9-dic) lo que el libro ya había cobrado y la rutina dejó dicho en Proyectos: una vez, si la prueba lo pide
     const cobradas = B19.cobradas; B19.cobradas = null;
     return { encendido: b19Leer().config.solo !== false, registrados: [], esperan: 0, no: 0, completo: true, ...(cobradas ? { cobradas } : {}) };
+  }
+  // (23-dic, C-F44) lo que Edgar contesta de un gasto de Operaciones y su cargo ya registrado: cada paso contesta solo a LO QUE SE
+  // CAPTURÓ (ese cargo, ese recibo y esa respuesta, ni una llave más)
+  if (fn === 'fn_bandeja_unir') {
+    const g = B19.guion ? F19.guiones[B19.guion] : null, pg = g && g[B19.pasoG], quiere = pg && (EB_UNIR[B19.guion] || {})[pg.paso];
+    const mismo = (x, y) => !!x && !!y && JSON.stringify(Object.entries(x).sort()) === JSON.stringify(Object.entries(y).sort());
+    if (!quiere || Object.keys(a).sort().join() !== 'p_mov,p_op,p_recibo' || a.p_mov !== g[0].resp.movimiento || a.p_recibo !== quiere[0] || !mismo(a.p_op, quiere[1]))
+      return b19Falta(`${B19.guion}: en «${pg ? pg.paso : 'el final'}» se capturó fn_bandeja_unir con ${JSON.stringify(quiere || null)} y llegó ${JSON.stringify(a)}`);
+    return b19PasoG(pg.paso);
   }
   if (fn === 'fn_bandeja_hacer') {
     const g = B19.guion ? F19.guiones[B19.guion] : null, pg = g && g[B19.pasoG];
@@ -6294,6 +6316,169 @@ async function escenaF19(b, errs) {
           && (await c.locator('[data-bn-caja="rec"] [data-bn-t]').textContent()).trim() === r6.texto && (await c.locator('[data-bn-asi]').count()) === 1 && dice6 !== SF_BANCO && !/espera su recibo/.test(dice6) && /^Suscripción de QuickBooks/.test(dice6)
           && !SF_JERGA.test(dice6) && bots6.length === 1 && /^Suscripción de QuickBooks/.test(bots6[0]), `el banco: ${dice6} · sus botones: ${JSON.stringify(bots6)}`);
         await foto(q, 'f19-cf43-otra-opcion');
+      }
+
+      // -- (23-dic, C-F44) EL GASTO DE OPERACIONES SIN FOTO CUYO CARGO YA ESTABA REGISTRADO (los guiones enbanco*: el cargo se registra a
+      // mano y DESPUÉS se anota el gasto). Se unen sin mover el libro; lo que no se une solo se pregunta, arriba, con sus botones --
+      {
+        const PIE_UNION = 'Estos gastos ya estaban en el libro por su cargo del banco. Si alguno no es esa compra, «Separar»: el gasto vuelve a esperar y no lo uno solo otra vez.';
+        const SEP_SIN = 'El gasto vuelve a esperar su foto y no lo uno solo otra vez. El cargo sigue registrado. Escribe por qué.';
+        const SEP_CON = 'Ojo: este gasto ya tiene su foto. Si lo separas entra al libro AHORA como otra compra (el cargo sigue registrado: serían dos). Hazlo solo si de verdad son dos compras. Escribe por qué.';
+        const formaT = async h => (await h.locator('.ct-form .ct-form-t').count()) ? (await h.locator('.ct-form .ct-form-t').textContent()).replace(/\s+/g, ' ').trim() : '(sin forma)';
+        const enviar2 = async h => { await h.locator('.ct-form button[type="submit"]').evaluate(b => { b.click(); b.click(); }); await q.waitForTimeout(250); await pintado(q); await q.waitForTimeout(200); await pintado(q); };
+        const abrir = async sel => { if ((await q.locator(sel).count()) && !(await q.locator(sel).evaluate(d => d.open))) { await q.locator(`${sel} > summary`).click(); await q.waitForTimeout(150); } };
+
+        // LA RUTINA LOS UNE SOLA; «Separar» y «Quitar»
+        await conGuion(q, 'enbanco', false);
+        {
+          const EB = F19.guiones.enbanco, mov = EB[0].resp.movimiento, u = EB[1].resp.unidos[0], fl = EB[1].despues.leer.solos.find(x => x.union), no = EB[2].despues.leer.recientes.find(x => x.union);
+          ok('(C-F44, con el banco de pruebas) UN CARGO QUE EDGAR REGISTRÓ A MANO y, después, el gasto de esa compra anotado en Operaciones sin foto: antes de que corra la rutina la Bandeja no dice nada de ellos (ni aviso ni «Registrado solo»): el cargo ya no está entre los pendientes y dicen lo mismo',
+            !EB[0].despues.ids.includes(mov) && (await q.locator('#ct-bn-enbanco, #ct-bn-solos, [data-bn-union]').count()) === 0 && (await q.locator(`.ct-mov[data-id="${mov}"]`).count()) === 0, `avisos ${await q.locator('#ct-bn-enbanco').count()} · solos ${await q.locator('#ct-bn-solos').count()}`);
+          n0 = await rutina();
+          const avU = await tostada(q), hU = q.locator(`#ct-bn-solos [data-bn-union="${fl.union.fila}"]`);
+          ok('(C-F44) …al abrir la Bandeja, la rutina LOS UNE SOLA sin mover el libro (la base contesta `unidos`, sin ningún registro) y el aviso lo dice: «Reconocí 1 gasto de Operaciones cuyo cargo ya estaba registrado ($96.45). El libro no cambió.» (con el conta.js de antes no se decía nada: `unidos` no se leía)',
+            cuantas(n0, 'fn_bandeja_solo') === 1 && EB[1].resp.registrados.length === 0 && EB[1].resp.unidos.length === 1 && u.movimiento_id === mov
+            && avU === 'Reconocí 1 gasto de Operaciones cuyo cargo ya estaba registrado ($96.45). El libro no cambió.', avU);
+          ok('(C-F44) …«Registrado solo» sale desplegado con ese renglón («1 nuevo»): el cargo, y en llano que es el gasto que anotó en Operaciones y que el libro no se movió. Su botón es «Separar», NO «Deshacer» (no hay nada registrado que anular), y la nota de abajo dice eso («Estos gastos ya estaban en el libro por su cargo del banco…»), no «Entraron solos porque…»',
+            await q.locator('#ct-bn-solos').evaluate(d => d.open) && /Registrado solo · 1 cargo en los últimos 14 días · \$96\.45.*1 nuevo/.test(await plano(q, '#ct-bn-solos > summary')) && (await hU.count()) === 1
+            && (await hU.locator('.ct-sub').textContent()).includes(fl.texto) && fl.texto === u.texto && /No moví el libro; si subes su foto queda como comprobante\.$/.test(fl.texto)
+            && JSON.stringify((await hU.locator('.ct-acciones button').allTextContents()).map(x => x.trim())) === '["Separar"]' && (await q.locator('#ct-bn-solos [data-bn-deshacer], #ct-bn-solos [data-bn-hecho]').count()) === 0
+            && (await plano(q, '#ct-bn-solos [data-bn-solos-union]')) === PIE_UNION && (await q.locator('#ct-bn-solos > .ct-nota').count()) === 1 && (await hU.getAttribute('class')).includes('nuevo') && sinJerga(fl.texto) && sinJerga(PIE_UNION),
+            `${await plano(q, '#ct-bn-solos > summary')} · ${(await q.locator('#ct-bn-solos .ct-nota').allTextContents()).join(' | ')}`);
+          await foto(q, 'f19-cf44-unido-solo');
+          await hU.locator('[data-bn-union-op]').click(); await q.waitForTimeout(150);
+          n0 = llamadas.length;
+          await hU.locator('.ct-form button[type="submit"]').click(); await q.waitForTimeout(150);
+          ok('(C-F44) «Separar» (el gasto todavía sin foto) dice qué va a pasar («El gasto vuelve a esperar su foto y no lo uno solo otra vez. El cargo sigue registrado. Escribe por qué.») y pide el porqué: sin él no llama a nada',
+            (await formaT(hU)) === SEP_SIN && cuantas(n0, 'fn_bandeja_unir') === 0 && (await hU.locator('.ct-form textarea[name="motivo"]').count()) === 1 && (await hU.locator('.ct-form .ct-error').count()) === 1, `${await formaT(hU)} · llamadas ${cuantas(n0, 'fn_bandeja_unir')}`);
+          await hU.locator('.ct-form textarea[name="motivo"]').fill(EB_MOTIVO);
+          await enviar2(hU);
+          l = ultima(n0, 'fn_bandeja_unir');
+          const hN = q.locator(`#ct-bn-recientes [data-bn-union="${no.union.fila}"]`);
+          ok('(C-F44) …con el porqué (y dos toques seguidos): UNA llamada a fn_bandeja_unir con ese cargo, el recibo del gasto y «separa» con su porqué. El aviso dice «Separado: el gasto espera su foto.»; el renglón sale de «Registrado solo» y en «Lo que contestaste estos días» queda dicho «Dijiste que el gasto de… y el cargo del… son dos compras.», con «Quitar». La rutina corre detrás y ya NO los une otra vez',
+            !!l && cuantas(n0, 'fn_bandeja_unir') === 1 && l.args.p_mov === mov && l.args.p_recibo === -1900041 && JSON.stringify(l.args.p_op) === JSON.stringify({ separa: true, motivo: EB_MOTIVO }) && (await tostada(q)) === 'Separado: el gasto espera su foto.'
+            && (await q.locator('#ct-bn-solos').count()) === 0 && (await hN.count()) === 1 && (await hN.locator('.ct-sub').textContent()).includes(no.texto) && /^Dijiste que el gasto de ZZ MADERAS RIO del .* y el cargo del .* son dos compras\.$/.test(no.texto)
+            && JSON.stringify((await hN.locator('.ct-acciones button').allTextContents()).map(x => x.trim())) === '["Quitar"]' && cuantas(n0, 'fn_bandeja_solo') === 1 && EB[3].resp.unidos === undefined
+            && (await q.locator('#ct-bn-recientes [data-bn-recientes-union]').count()) === 1, `${await tostada(q)} · ${JSON.stringify(l && l.args).slice(0, 170)} · rutina ${cuantas(n0, 'fn_bandeja_solo')}`);
+          await foto(q, 'f19-cf44-separado');
+          n0 = llamadas.length;
+          await dosToques(q, hN.locator('[data-bn-union-op]')); await q.waitForTimeout(200); await pintado(q);
+          l = ultima(n0, 'fn_bandeja_unir');
+          ok('(C-F44) «Quitar» (dos toques seguidos) no pregunta nada: UNA llamada con «quita_no», el aviso «Quitado: ya no está dicho que son dos compras.» y su renglón desaparece',
+            !!l && cuantas(n0, 'fn_bandeja_unir') === 1 && l.args.p_mov === mov && l.args.p_recibo === -1900041 && JSON.stringify(l.args.p_op) === '{"quita_no":true}' && (await tostada(q)) === 'Quitado: ya no está dicho que son dos compras.'
+            && (await q.locator('[data-bn-union]').count()) === 0, `${await tostada(q)} · ${JSON.stringify(l && l.args).slice(0, 120)}`);
+        }
+
+        // EL REGISTRO DICE OTRA OBRA: el aviso, con sus tres botones; «corrige el registro»
+        n0 = llamadas.length;
+        await conGuion(q, 'enbanco_obra', true);
+        {
+          const EO = F19.guiones.enbanco_obra, mov = EO[0].resp.movimiento, av = EO[0].despues.leer.en_banco.avisos[0], co = EO[2].resp, aviso = q.locator('#ct-bn-enbanco [data-bn-eb="0"]');
+          await q.waitForTimeout(300); await pintado(q);
+          const bots = (await aviso.locator('[data-bn-eb-op]').allTextContents()).map(x => x.trim());
+          ok('(C-F44) EL REGISTRO DEL CARGO DICE OTRA OBRA QUE EL GASTO: la rutina NO los une (corre y no une nada) y arriba, encima de «Lo que contestaste estos días», sale UN aviso: «Un gasto que anotaste en Operaciones parece un cargo que ya registraste», con lo que dice la base («…pero el gasto dice ZZ Casa Roble y el registro dice ZZ Oficina Norte.») y sus tres botones: «Vale lo del gasto: corrige el registro» · «Vale lo registrado: cambia el gasto» · «Son dos compras». Sin aviso de «Reconocí…»',
+            cuantas(n0, 'fn_bandeja_solo') === 1 && EO[1].resp.unidos === undefined && (await q.locator('#ct-bn-enbanco').count()) === 1 && (await plano(q, '#ct-bn-enbanco > h3')) === 'Un gasto que anotaste en Operaciones parece un cargo que ya registraste'
+            && (await aviso.locator('.ct-bn-recibo-t').textContent()).trim() === av.texto && JSON.stringify(bots) === JSON.stringify(av.botones.map(b => b.boton)) && bots.length === 3 && (await aviso.getAttribute('data-por')) === 'otra_obra'
+            && await q.evaluate(() => { const a = document.getElementById('ct-bn-enbanco'), r = document.getElementById('ct-bn-recientes'); return !!a && !!r && !!(a.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING); })
+            && !/^Reconocí/.test(await tostada(q)) && sinJerga(await q.locator('#ct-bn-enbanco').innerText()), `${await plano(q, '#ct-bn-enbanco')}`.slice(0, 600));
+          await foto(q, 'f19-cf44-aviso-otra-obra');
+          n0 = llamadas.length;
+          await aviso.locator('[data-bn-eb-op="1"]').click(); await q.waitForTimeout(150);
+          const tGasto = await formaT(aviso);
+          await aviso.locator('.ct-form [data-cerrar]').click(); await q.waitForTimeout(100);
+          await aviso.locator('[data-bn-eb-op="2"]').click(); await q.waitForTimeout(150);
+          const tNo = await formaT(aviso);
+          await aviso.locator('.ct-form button[type="submit"]').click(); await q.waitForTimeout(150);
+          ok('(C-F44) …cada botón dice ANTES qué va a pasar, y nada se llama hasta confirmar: «cambia el gasto» → «Voy a cambiar la obra del gasto en Operaciones a ZZ Oficina Norte. El libro no se toca.» (con «Sí, hazlo» y «Cancelar»); «Son dos compras» → «No los uno, ni solo ni te lo pregunto otra vez. El gasto sigue esperando su foto. Escribe por qué.», y sin el porqué no llama',
+            tGasto === av.botones[1].confirma && tGasto === 'Voy a cambiar la obra del gasto en Operaciones a ZZ Oficina Norte. El libro no se toca.' && tNo === av.botones[2].confirma
+            && tNo === 'No los uno, ni solo ni te lo pregunto otra vez. El gasto sigue esperando su foto. Escribe por qué.' && (await aviso.locator('.ct-form textarea[name="motivo"]').count()) === 1 && cuantas(n0, 'fn_bandeja_unir') === 0, `${tGasto} · ${tNo} · llamadas ${cuantas(n0, 'fn_bandeja_unir')}`);
+          await aviso.locator('.ct-form [data-cerrar]').click(); await q.waitForTimeout(100);
+          await aviso.locator('[data-bn-eb-op="0"]').click(); await q.waitForTimeout(150);
+          const tCorr = await formaT(aviso);
+          n0 = llamadas.length;
+          await enviar2(aviso);
+          l = ultima(n0, 'fn_bandeja_unir');
+          ok('(C-F44) «Vale lo del gasto: corrige el registro» dice «Voy a deshacer el registro de ese cargo y a registrarlo otra vez con lo del gasto (ZZ Casa Roble, «Material»). Lo de antes queda anulado y escrito.» y, con «Sí, hazlo» (dos toques seguidos), hace UNA llamada con «corrige: registro». El aviso de arriba dice «Corregido: el cargo quedó registrado con lo del gasto…», la pregunta desaparece y el registro nuevo queda en «Lo que contestaste estos días», marcado como nuevo y con su «Deshacer»',
+            tCorr === av.botones[0].confirma && !!l && cuantas(n0, 'fn_bandeja_unir') === 1 && l.args.p_mov === mov && l.args.p_recibo === -1900042 && JSON.stringify(l.args.p_op) === '{"corrige":"registro"}'
+            && (await tostada(q)) === co.texto && /^Corregido: el cargo quedó registrado con lo del gasto \(ZZ Casa Roble, «Material»\)\. Lo de antes quedó anulado y escrito\.$/.test(co.texto) && (await q.locator('#ct-bn-enbanco').count()) === 0
+            && (await q.locator(`#ct-bn-recientes [data-bn-hecho="${co.hecho_id}"].nuevo [data-bn-deshacer]`).count()) === 1 && await q.locator('#ct-bn-recientes').evaluate(d => d.open), `${tCorr} · ${await tostada(q)} · ${JSON.stringify(l && l.args).slice(0, 120)}`);
+        }
+
+        // EL MISMO AVISO, CONTESTADO «SON DOS COMPRAS»
+        await conGuion(q, 'enbanco_no', true);
+        {
+          const EN = F19.guiones.enbanco_no, mov = EN[0].resp.movimiento, no = EN[2].despues.leer.recientes.find(x => x.union), aviso = q.locator('#ct-bn-enbanco [data-bn-eb="0"]');
+          await q.waitForTimeout(300); await pintado(q);
+          await aviso.locator('[data-bn-eb-op="2"]').click(); await q.waitForTimeout(150);
+          await aviso.locator('.ct-form textarea[name="motivo"]').fill(EB_NO);
+          n0 = llamadas.length;
+          await enviar2(aviso);
+          l = ultima(n0, 'fn_bandeja_unir');
+          const hN = q.locator(`#ct-bn-recientes [data-bn-union="${no.union.fila}"]`);
+          ok('(C-F44) «Son dos compras», con su porqué (dos toques seguidos): UNA llamada con «no» y el porqué; «Anotado: son dos compras. No los uno ni te lo pregunto otra vez.»; el aviso desaparece y queda en «Lo que contestaste estos días» con «Quitar» (por si se equivocó)',
+            !!l && cuantas(n0, 'fn_bandeja_unir') === 1 && l.args.p_mov === mov && l.args.p_recibo === -1900042 && JSON.stringify(l.args.p_op) === JSON.stringify({ no: true, motivo: EB_NO })
+            && (await tostada(q)) === 'Anotado: son dos compras. No los uno ni te lo pregunto otra vez.' && (await q.locator('#ct-bn-enbanco').count()) === 0 && (await hN.count()) === 1
+            && JSON.stringify((await hN.locator('.ct-acciones button').allTextContents()).map(x => x.trim())) === '["Quitar"]', `${await tostada(q)} · ${JSON.stringify(l && l.args).slice(0, 150)}`);
+        }
+
+        // EL GASTO UNIDO QUE YA TIENE SU FOTO: «Separar» avisa de que entra al libro ahora
+        await conGuion(q, 'enbanco_foto', false);
+        {
+          const EF = F19.guiones.enbanco_foto, mov = EF[0].resp.movimiento, fl = EF[0].despues.leer.solos.find(x => x.union), hU = q.locator(`#ct-bn-solos [data-bn-union="${fl.union.fila}"]`);
+          await abrir('#ct-bn-solos');
+          await hU.locator('[data-bn-union-op]').click(); await q.waitForTimeout(150);
+          const tSep = await formaT(hU);
+          await hU.locator('.ct-form textarea[name="motivo"]').fill(EB_NO);
+          n0 = llamadas.length;
+          await foto(q, 'f19-cf44-separar-con-foto');
+          await enviar2(hU);
+          l = ultima(n0, 'fn_bandeja_unir');
+          ok('(C-F44) EL GASTO UNIDO QUE YA TIENE SU FOTO: su renglón lo dice («…su foto queda como comprobante.») y «Separar» AVISA antes: «Ojo: este gasto ya tiene su foto. Si lo separas entra al libro AHORA como otra compra (el cargo sigue registrado: serían dos). Hazlo solo si de verdad son dos compras. Escribe por qué.» Con el porqué, UNA llamada, y el aviso dice lo que pasó: «Separado: el gasto entró al libro como otra compra.»',
+            fl.union.tiene_foto === true && /su foto queda como comprobante\.$/.test(fl.texto) && tSep === SEP_CON && !!l && cuantas(n0, 'fn_bandeja_unir') === 1 && l.args.p_mov === mov && l.args.p_recibo === -1900043
+            && JSON.stringify(l.args.p_op) === JSON.stringify({ separa: true, motivo: EB_NO }) && (await tostada(q)) === 'Separado: el gasto entró al libro como otra compra.' && EF[1].resp.gasto.entro === true
+            && (await q.locator(`[data-bn-union="${fl.union.fila}"]`).count()) === 0, `${tSep} · ${await tostada(q)}`);
+        }
+
+        // CUADRA CON UN CARGO REGISTRADO Y CON OTRO PENDIENTE: se pregunta en la tarjeta del pendiente, con dos botones
+        n0 = llamadas.length;
+        await conGuion(q, 'enbanco_cual', true);
+        {
+          const EC = F19.guiones.enbanco_cual, mov = EC[0].resp.movimiento, f = EC[0].despues.nuevas.find(x => x.descripcion === 'ZZ AZULEJOS MAR 0046 OCALA FL'), id = f.movimiento_id, rec = EC[0].despues.leer.tarjetas[id].rec;
+          const fl = EC[2].despues.leer.recientes.find(x => x.union), sel = `.ct-mov[data-id="${id}"]`;
+          await q.waitForTimeout(300); await pintado(q);
+          c = await fila(q, id);
+          const botsC = (await c.locator('[data-bn-elige-op]').allTextContents()).map(x => x.trim());
+          ok('(C-F44) EL GASTO QUE CUADRA CON UN CARGO YA REGISTRADO Y CON OTRO PENDIENTE: no hay aviso arriba (un solo sitio por gasto); se pregunta en la tarjeta del cargo pendiente («…cuadra con este cargo y con otro del… que ya registraste. ¿Cuál es su compra?») con DOS botones: «Es este cargo» · «Es el que ya registré» (antes, uno solo, y para unirlo al otro había que deshacer aquel registro)',
+            (await q.locator('#ct-bn-enbanco').count()) === 0 && (await c.locator('[data-bn-elige-t]').textContent()).trim() === rec.aviso && JSON.stringify(botsC) === '["Es este cargo","Es el que ya registré"]' && (await pillDe(id)) === '¿Es este?'
+            && (await c.locator('[data-bn-asi]').count()) === 0 && sinJerga(await c.locator('[data-bn]').innerText()), `${await pillDe(id)} · ${await plano(q, `${sel} [data-bn-elige]`)}`);
+          n0 = llamadas.length;
+          await tocar(q, c.locator('[data-bn-elige-op]').nth(1));
+          ok('(C-F44) …tocar «Es el que ya registré» no llama a nada: dice qué va a pasar («El gasto queda unido al cargo del… que ya registraste. El libro no cambia.») con «Así es» y «No es ese», sin lista de obras ni «Recordarlo»',
+            desde(n0).filter(x => x.fn !== 'fn_estuve').length === 0 && (await c.locator('[data-bn-une-t]').textContent()).trim() === rec.elige[1].texto && (await c.locator('[data-bn-une-asi]').count()) === 1
+            && (await c.locator('[data-bn-une-no]').textContent()).trim() === 'No es ese' && (await c.locator('[data-bn-elige-caja]').locator(deOtros).count()) === 0, `${desde(n0).map(x => x.fn).join(',') || '(ninguna llamada)'} · ${await plano(q, `${sel} [data-bn-elige-caja]`)}`);
+          await foto(q, 'f19-cf44-cual-es');
+          n0 = llamadas.length;
+          await dosToques(q, c.locator('[data-bn-une-asi]')); await q.waitForTimeout(250); await pintado(q);
+          l = ultima(n0, 'fn_bandeja_unir');
+          const hT = q.locator(`#ct-bn-recientes [data-bn-union="${fl.union.fila}"]`);
+          ok('(C-F44) …y «Así es» (dos toques seguidos) une el gasto al cargo YA REGISTRADO: UNA llamada a fn_bandeja_unir con AQUEL cargo (no con este) y «une», sin registrar nada («Unido: el gasto queda con el cargo que ya estaba registrado. El libro no cambió.»). Este cargo SIGUE en la Bandeja, ya sin la pregunta; y la unión queda en «Lo que contestaste estos días» con «Separar»',
+            !!l && cuantas(n0, 'fn_bandeja_unir') === 1 && cuantas(n0, 'fn_bandeja_hacer') === 0 && l.args.p_mov === mov && mov !== id && l.args.p_recibo === -1900045 && JSON.stringify(l.args.p_op) === '{"une":true}'
+            && (await tostada(q)) === 'Unido: el gasto queda con el cargo que ya estaba registrado. El libro no cambió.' && (await q.locator(sel).count()) === 1 && (await q.locator(`${sel} [data-bn-elige]`).count()) === 0
+            && (await hT.count()) === 1 && JSON.stringify((await hT.locator('.ct-acciones button').allTextContents()).map(x => x.trim())) === '["Separar"]' && /dijiste que es el cargo del .* que ya estaba registrado\. No moví el libro\.$/.test(fl.texto),
+            `${await tostada(q)} · ${JSON.stringify(l && l.args).slice(0, 130)} · sigue ${await q.locator(sel).count()}`);
+        }
+
+        // LA PASADA QUE SOLO UNE Y CORTA POR RELOJ: el bucle sigue
+        await conGuion(q, 'enbanco', false);
+        {
+          const u1 = F19.guiones.enbanco[1].resp.unidos[0], u2 = { ...u1, recibo: -1900043, monto: -58.2, movimiento_id: F19.guiones.enbanco_foto[0].resp.movimiento };
+          B19.soloCola = [{ encendido: true, registrados: [], unidos: [u1], esperan: 0, no: 0, completo: false }, { encendido: true, registrados: [], unidos: [u2], esperan: 0, no: 0, completo: true }];
+          B19.guion = null;
+          n0 = await rutina();
+          ok('(C-F44) LA PASADA DE LA RUTINA QUE SOLO UNE GASTOS y corta por reloj («no terminé»): la pantalla SIGUE llamando (unir también es avanzar) y junta lo de las dos pasadas en un solo aviso: «Reconocí 2 gastos de Operaciones cuyo cargo ya estaba registrado ($154.65). El libro no cambió.» Con el conta.js de antes el bucle se cortaba en la primera (sin registrados no seguía) y la segunda unión esperaba a la próxima visita. (Las dos contestaciones de esta escena se arman con uniones capturadas: la base no corta entre dos uniones a voluntad.)',
+            cuantas(n0, 'fn_bandeja_solo') === 2 && (await tostada(q)) === 'Reconocí 2 gastos de Operaciones cuyo cargo ya estaba registrado ($154.65). El libro no cambió.' && B19.soloCola.length === 0, `llamadas ${cuantas(n0, 'fn_bandeja_solo')} · ${await tostada(q)}`);
+          B19.soloCola = null;
+        }
       }
     }
 

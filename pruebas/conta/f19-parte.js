@@ -11,7 +11,9 @@
    lotes que forman ESAS tarjetas (dos o más; los depósitos de un mismo
    pagador solo van en la lectura entera), las listas de la franja enteras,
    y sin lo fijo (las categorías, las cuentas propias, los préstamos, la
-   cuadrilla y los proveedores, que la pantalla conserva).
+   cuadrilla y los proveedores, que la pantalla conserva) y sin los avisos de
+   los gastos de Operaciones cuyo cargo ya estaba registrado (`en_banco`, que
+   solo trae la lectura entera).
 
    No es una mentira escrita a mano: f19-capturar.js le pide a la base, en
    cada acción suelta que captura, esa misma lectura por partes, y COMPRUEBA
@@ -33,6 +35,9 @@ function parteDe(entera, ids) {
   }
   const r = { ...entera, tarjetas, grupos, parte: true, faltan: [], parcial: false };
   for (const k of FIJO) delete r[k];
+  // (23-dic, C-F44) los avisos de los gastos de Operaciones que cuadran con un cargo ya registrado (`en_banco`) solo van en la
+  // lectura entera: son de la franja, no de ninguna tarjeta
+  delete r.en_banco;
   return r;
 }
 // lo comparable de una lectura por partes (para comprobar la proyección contra lo que contestó la base)

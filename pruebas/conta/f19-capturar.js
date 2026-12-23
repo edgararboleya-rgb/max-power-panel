@@ -829,6 +829,115 @@ guiones.sinfoto_otra = guion('sinfoto_otra', `
         || !/sin foto\. No lo registro solo: /.test(rec.porque || '') || (s.resp.registrados || []).length || !s.despues.ids.includes(i.f.movimiento_id))
       throw new Error('guion sinfoto_otra: la tarjeta debía proponer el gasto de Operaciones sin registrarlo sola: ' + corto([i.t, s.resp])); }
 }
+// (23-dic, C-F44) EL GASTO DE OPERACIONES SIN FOTO CUYO CARGO YA ESTABA REGISTRADO. En cada guion el cargo llega, Edgar lo registra a
+// mano por la Bandeja («Más opciones») y DESPUÉS anota el gasto en Operaciones sin foto: nada los unía. «inicio» devuelve el cargo.
+//   · enbanco: el registro dice lo mismo que el gasto: la rutina LOS UNE SOLA (sin mover el libro: `unidos`) y el renglón sale en
+//     «Registrado solo» con «Separar»; separado (con su porqué), queda dicho «son dos compras» en «Lo que contestaste estos días» con
+//     «Quitar», y la rutina ya no los une; «Quitar» lo borra;
+//   · enbanco_obra: el registro dice OTRA obra: no se unen solos; sale el aviso con sus tres botones, y «Vale lo del gasto: corrige el
+//     registro» deshace el registro y lo registra otra vez con lo del gasto;
+//   · enbanco_no: el mismo aviso, contestado «Son dos compras» (con su porqué): ni se unen ni se pregunta otra vez;
+//   · enbanco_foto: unido por la rutina, y después el gasto recibe su foto: «Separar» avisa de que entra al libro AHORA, y entra;
+//   · enbanco_cual: el gasto cuadra con un cargo YA registrado y con otro PENDIENTE: se pregunta en la tarjeta del pendiente, con dos
+//     botones («Es este cargo» · «Es el que ya registré»); el segundo lo une al registrado, y el pendiente se queda sin ese gasto.
+const EB_A_MANO = (clave, obra) => `r := pg_temp.pedir(format($q$select fn_bandeja_hacer(%L, 'gasto', '{"cuenta":"5100","proyecto_id":"${obra}"}', '{"fuente":"mas"}')$q$, pg_temp.mov('${clave}')), 'dueno');
+  if r->>'hecho' is distinct from 'true' then raise exception 'f19-capturar: el cargo ${clave} no se registró a mano: %', r; end if;`;
+const EB_INICIO = clave => `perform pg_temp.paso('inicio', format('select jsonb_build_object(''movimiento'', %L)', pg_temp.mov('${clave}')));`;
+const EB_UNIR = (paso, clave, recibo, op) => `perform pg_temp.paso('${paso}', format($q$select fn_bandeja_unir(%L, ${recibo}, '${JSON.stringify(op)}')$q$, pg_temp.mov('${clave}')));`;
+const EB_MOTIVO = 'no es esa compra: esa la pagué en efectivo', EB_NO = 'son dos compras: fui dos veces ese día';
+guiones.enbanco = guion('enbanco', `
+  perform pg_temp.llega('eb1', 2, -96.45, 'ZZ MADERAS RIO 0041 OCALA FL');
+  ${EB_A_MANO('eb1', 'casa-perez-k3m9')}
+  ${SF_ANOTA(SF_RECIBO(-1900041, 'casa-perez-k3m9', '96.45', 'ZZ MADERAS RIO', 'Tablas para el marco de la puerta', 3, null))}
+  ${EB_INICIO('eb1')}
+  perform ${SF_RUTINA};
+  ${EB_UNIR('separa', 'eb1', -1900041, { separa: true, motivo: EB_MOTIVO })}
+  perform pg_temp.paso('solo2', $q$select fn_bandeja_solo('{"corrio":"pantalla"}')$q$);
+  ${EB_UNIR('quita', 'eb1', -1900041, { quita_no: true })}`, true);
+const EB_OTRA_OBRA = `
+  perform pg_temp.llega('eb2', 1, -212.80, 'ZZ ELECTRICOS BAHIA 0042 OCALA FL');
+  ${EB_A_MANO('eb2', 'oficina-nch-7xq2')}
+  ${SF_ANOTA(SF_RECIBO(-1900042, 'casa-perez-k3m9', '212.80', 'ZZ ELECTRICOS BAHIA', 'Cable y cajas para la cocina', 2, null))}
+  ${EB_INICIO('eb2')}
+  perform ${SF_RUTINA};`;
+guiones.enbanco_obra = guion('enbanco_obra', `${EB_OTRA_OBRA}
+  ${EB_UNIR('corrige', 'eb2', -1900042, { corrige: 'registro' })}`, true);
+guiones.enbanco_no = guion('enbanco_no', `${EB_OTRA_OBRA}
+  ${EB_UNIR('no', 'eb2', -1900042, { no: true, motivo: EB_NO })}`, true);
+// (el de la foto, pagado con la tarjeta de obra de la semilla —la 9919, dada de alta—: con su foto y su tarjeta, al gasto no le falta
+// nada para entrar al libro; el cargo llega a esa tarjeta)
+guiones.enbanco_foto = guion('enbanco_foto', `
+  ${DUENO_ES}
+  perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '2100-9919', 'nombre', 'Plaid · f19-capturar · eb3',
+    'filas', jsonb_build_array(jsonb_build_object('id', 'ZZ19-eb3', 'fecha', (fn_fecha_miami(now()) - 1)::text, 'plaid_monto', '58.20',
+             'descripcion', 'ZZ HERRAJES COSTA 0043 OCALA FL', 'tipo', 'DEBIT', 'pendiente', false))));
+  perform fn_banco_casar((select m.id from movimientos_banco m where m.id_externo = 'ZZ19-eb3' order by m.importado_el desc limit 1));
+  ${NADIE_ES}
+  insert into public.f19_semilla (clave, movimiento, nota)
+  select 'eb3', m.id, 'un cargo en la tarjeta de obra' from movimientos_banco m where m.id_externo = 'ZZ19-eb3' order by m.importado_el desc limit 1;
+  ${EB_A_MANO('eb3', 'casa-perez-k3m9')}
+  ${SF_ANOTA(SF_RECIBO(-1900043, 'casa-perez-k3m9', '58.20', 'ZZ HERRAJES COSTA', 'Bisagras y jaladeras', 2, null).replace("'debito', null", "'credito', '9919'"))}
+  r := pg_temp.pedir($q$select fn_bandeja_solo('{"corrio":"pantalla"}')$q$, 'dueno');
+  if jsonb_array_length(coalesce(r->'unidos', '[]'::jsonb)) <> 1 then raise exception 'f19-capturar: la rutina debía unir el gasto -1900043: %', r; end if;
+  update recibos set ruta = 'recibos/f19/1900043.jpg', estado = 'leido' where id = -1900043;
+  perform fn_puente_recibo(-1900043, 'correr');
+  ${EB_INICIO('eb3')}
+  ${EB_UNIR('separa', 'eb3', -1900043, { separa: true, motivo: EB_NO })}`, true);
+guiones.enbanco_cual = guion('enbanco_cual', `
+  perform pg_temp.llega('eb5', 2, -74.10, 'ZZ AZULEJOS MAR 0045 OCALA FL');
+  ${EB_A_MANO('eb5', 'casa-perez-k3m9')}
+  perform pg_temp.llega('eb6', 1, -74.10, 'ZZ AZULEJOS MAR 0046 OCALA FL');
+  ${SF_ANOTA(SF_RECIBO(-1900045, 'casa-perez-k3m9', '74.10', 'ZZ AZULEJOS MAR', 'Azulejo del baño', 3, null))}
+  ${EB_INICIO('eb5')}
+  perform ${SF_RUTINA};
+  ${EB_UNIR('une', 'eb5', -1900045, { une: true })}`, true);
+{
+  const corto = x => JSON.stringify(x).slice(0, 800), lee = (p, k) => p.despues.leer[k] || LEER0[k] || [];
+  const avisos = p => ((p.despues.leer.en_banco || LEER0.en_banco || {}).avisos) || [], uni = (p, k, rec) => lee(p, k).filter(x => x.union && x.union.recibo === rec);
+  // enbanco
+  { const [a, s, sep, s2, qt] = guiones.enbanco, mov = a.resp.movimiento, u = (s.resp.unidos || [])[0], fila = uni(s, 'solos', -1900041)[0], no = uni(sep, 'recientes', -1900041)[0];
+    if (a.despues.ids.includes(mov) || avisos(a).length || uni(a, 'solos', -1900041).length) throw new Error('guion enbanco: antes de la rutina el cargo ya debía estar registrado, y nada dicho del gasto: ' + corto(a.despues.leer));
+    if ((s.resp.registrados || []).length || (s.resp.unidos || []).length !== 1 || u.recibo !== -1900041 || u.movimiento_id !== mov || Number(u.monto) !== -96.45
+        || !/^Gasto de ZZ MADERAS RIO que anotaste en Operaciones el .* \(ZZ Casa Roble\): es el cargo del .* que ya estaba registrado\. No moví el libro; si subes su foto queda como comprobante\.$/.test(u.texto || '')
+        || !fila || fila.union.origen !== 'solo' || fila.union.tiene_foto !== false || fila.movimiento_id !== mov || fila.hecho_id || fila.texto !== u.texto)
+      throw new Error('guion enbanco: la rutina debía unir el gasto a su cargo ya registrado (unidos, sin registrados) y dejar su renglón en «Registrado solo», con `union` y sin hecho_id: ' + corto([s.resp, fila]));
+    if (sep.resp.hecho !== true || sep.resp.que !== 'separa' || sep.resp.texto !== 'Separado: el gasto espera su foto.' || uni(sep, 'solos', -1900041).length || !no || no.union.origen !== 'no'
+        || !/^Dijiste que el gasto de ZZ MADERAS RIO del .* y el cargo del .* son dos compras\.$/.test(no.texto || ''))
+      throw new Error('guion enbanco: separado, el renglón debía salir de «Registrado solo» y quedar dicho «son dos compras» en lo contestado: ' + corto([sep.resp, no]));
+    if ((s2.resp.unidos || []).length || (s2.resp.registrados || []).length) throw new Error('guion enbanco: lo separado no debía unirse solo otra vez: ' + corto(s2.resp));
+    if (qt.resp.hecho !== true || qt.resp.que !== 'quita_no' || uni(qt, 'recientes', -1900041).length) throw new Error('guion enbanco: «Quitar» debía borrar el «son dos compras»: ' + corto(qt.resp)); }
+  // enbanco_obra y enbanco_no (el mismo principio)
+  { const [a, s, co] = guiones.enbanco_obra, [a2, , no] = guiones.enbanco_no, mov = a.resp.movimiento, av = avisos(a)[0], bots = (av && av.botones) || [];
+    if (avisos(a).length !== 1 || av.recibo !== -1900042 || av.por !== 'otra_obra'
+        || !/^El gasto de ZZ ELECTRICOS BAHIA por \$212\.80 que anotaste en Operaciones el .* \(ZZ Casa Roble\) parece el cargo del .* que ya registraste, pero el gasto dice ZZ Casa Roble y el registro dice ZZ Oficina Norte\.$/.test(av.texto || '')
+        || JSON.stringify(bots.map(b => b.boton)) !== JSON.stringify(['Vale lo del gasto: corrige el registro', 'Vale lo registrado: cambia el gasto', 'Son dos compras'])
+        || JSON.stringify(bots.map(b => b.op)) !== '[{"corrige":"registro"},{"corrige":"gasto"},{"no":true}]' || bots.some(b => JSON.stringify(b.movimientos) !== JSON.stringify([mov])) || !bots.every(b => b.confirma) || bots[2].pide_motivo !== true)
+      throw new Error('guion enbanco_obra: con otra obra en el registro debía salir UN aviso con sus tres botones (cada uno con lo que va a pasar): ' + corto(av));
+    if ((s.resp.unidos || []).length || (s.resp.registrados || []).length || avisos(s).length !== 1) throw new Error('guion enbanco_obra: la rutina no debía unir lo que no dice lo mismo: ' + corto(s.resp));
+    if (co.resp.hecho !== true || co.resp.que !== 'corrige_registro' || !co.resp.hecho_id || !/^Corregido: el cargo quedó registrado con lo del gasto \(ZZ Casa Roble, «Material»\)\. Lo de antes quedó anulado y escrito\.$/.test(co.resp.texto || '')
+        || avisos(co).length || !lee(co, 'recientes').some(h => h.hecho_id === co.resp.hecho_id))
+      throw new Error('guion enbanco_obra: «corrige el registro» debía registrar el cargo otra vez con lo del gasto y quitar el aviso: ' + corto([co.resp, avisos(co)]));
+    if (a2.resp.movimiento === undefined || no.resp.hecho !== true || no.resp.que !== 'no' || no.resp.texto !== 'Anotado: son dos compras. No los uno ni te lo pregunto otra vez.' || avisos(no).length
+        || uni(no, 'recientes', -1900042).length !== 1 || uni(no, 'recientes', -1900042)[0].union.origen !== 'no')
+      throw new Error('guion enbanco_no: «Son dos compras» debía quitar el aviso y quedar en lo contestado, con su «Quitar»: ' + corto([no.resp, avisos(no)])); }
+  // enbanco_foto
+  { const [a, sep] = guiones.enbanco_foto, fila = uni(a, 'solos', -1900043)[0];
+    if (!fila || fila.union.tiene_foto !== true || fila.movimiento_id !== a.resp.movimiento || !/su foto queda como comprobante\.$/.test(fila.texto || ''))
+      throw new Error('guion enbanco_foto: el renglón del gasto unido que ya tiene su foto debía decirlo (tiene_foto): ' + corto(fila));
+    if (sep.resp.hecho !== true || sep.resp.texto !== 'Separado: el gasto entró al libro como otra compra.' || !(sep.resp.gasto || {}).entro || uni(sep, 'solos', -1900043).length)
+      throw new Error('guion enbanco_foto: separado con su foto, el gasto debía entrar al libro como otra compra: ' + corto(sep.resp)); }
+  // enbanco_cual
+  { const [a, s, un] = guiones.enbanco_cual, mov = a.resp.movimiento, f = (a.despues.nuevas || []).find(x => x.descripcion === 'ZZ AZULEJOS MAR 0046 OCALA FL'), t = f && a.despues.leer.tarjetas[f.movimiento_id], rec = (t || {}).rec || {}, el = rec.elige || [];
+    const t2 = f && (un.despues.leer.tarjetas || {})[f.movimiento_id], fila = uni(un, 'recientes', -1900045)[0];
+    if (!f || rec.accion || avisos(a).length || el.length !== 2 || el[0].boton !== 'Es este cargo' || el[0].accion !== 'gasto' || el[1].boton !== 'Es el que ya registré' || JSON.stringify(el[1].une) !== JSON.stringify({ recibo: -1900045, movimiento: mov })
+        || JSON.stringify(el[1].op) !== '{"une":true}' || el[1].confirma || !/^El gasto queda unido al cargo del .* que ya registraste\. El libro no cambia\.$/.test(el[1].texto || '')
+        || !/^El gasto de ZZ AZULEJOS MAR que anotaste en Operaciones el .* \(ZZ Casa Roble\) cuadra con este cargo y con otro del .* que ya registraste\. ¿Cuál es su compra\?$/.test(rec.aviso || ''))
+      throw new Error('guion enbanco_cual: el gasto que cuadra con un cargo registrado y con otro pendiente debía preguntarse en la tarjeta del pendiente, con dos botones: ' + corto([avisos(a), t]));
+    if ((s.resp.unidos || []).length || (s.resp.registrados || []).length || !s.despues.ids.includes(f.movimiento_id)) throw new Error('guion enbanco_cual: la rutina no debía unir ni registrar nada: ' + corto(s.resp));
+    if (un.resp.hecho !== true || un.resp.que !== 'une' || un.resp.texto !== 'Unido: el gasto queda con el cargo que ya estaba registrado. El libro no cambió.' || !fila || fila.union.origen !== 'toque' || fila.movimiento_id !== mov
+        || !un.despues.ids.includes(f.movimiento_id) || !t2 || (t2.rec && (t2.rec.sin_foto || t2.rec.elige)))
+      throw new Error('guion enbanco_cual: unido al cargo ya registrado, el renglón debía quedar en lo contestado y el cargo pendiente seguir, ya sin ese gasto: ' + corto([un.resp, fila, t2])); }
+}
 console.log(`  ${Object.keys(guiones).length} guiones: ${Object.entries(guiones).map(([k, v]) => `${k} (${v.length})`).join(', ')}`);
 
 // (cuarta vuelta) LO QUE SE REGISTRA POR EL CAMINO DE ANTES dentro de «Más opciones» («Otra cosa… → clasificarlo a una cuenta»: la
