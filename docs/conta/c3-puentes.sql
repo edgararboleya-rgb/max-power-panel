@@ -497,6 +497,52 @@
 --     docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql (este archivo, c6 y
 --     c17 a la vez).
 --
+-- CAMBIO DEL 23-dic-2026 (C-F44): EL GASTO DE OPERACIONES SIN FOTO CUYO
+-- CARGO YA ESTABA REGISTRADO SE UNE A ESE REGISTRO, SIN MOVER EL LIBRO. Una
+-- tabla nueva con su guarda, siete funciones nuevas, y cambian
+-- fn_puente_recibo_en_banco y fn_puentes_verificar. Ningún asiento se toca.
+--   · QUÉ PASABA. El caso de C-F43 pide que el cargo esté PENDIENTE: entra
+--     con el gasto y el enlace queda sellado en su asiento. Pero si el cargo
+--     se registró ANTES de anotarse el gasto (a mano, o por una regla de un
+--     comercio), nada los unía: el gasto esperaba su foto para siempre, y
+--     si la foto llegaba, entraba al libro: la compra dos veces.
+--   · AHORA el enlace puede vivir también FUERA del asiento, en la tabla
+--     puente_en_banco (el asiento está sellado: su procedencia no se
+--     completa después, y reversarlo y rehacerlo solo para escribir el
+--     enlace sería mover el libro sin que nadie lo pida). Una fila dice qué
+--     gasto es de qué cargo y de qué asiento, quién lo dijo (la rutina:
+--     'solo'; el dueño: 'toque'), cuándo, y lo que el gasto decía ese día
+--     (la misma foto que guarda el caso de C-F43). Vale MIENTRAS la fila no
+--     esté soltada Y su asiento siga vivo: deshacer el registro del cargo
+--     no escribe aquí; el enlace muere con el asiento. Y el «no» del dueño
+--     («son dos compras», «sepáralos») es otra fila de la misma tabla
+--     (origen 'no', sin asiento), por par gasto–cargo, que se puede quitar.
+--   · QUIÉN ESCRIBE. Solo la puerta del banco que ya existe
+--     (fn_banco_casar_con, de c6, con {"recibo": N, "une" | "separa" | "no" |
+--     "quita_no"}), que llama a las internas de aquí. La tabla tiene RLS
+--     (solo el dueño la lee), ningún permiso de escritura para nadie, y una
+--     guarda: solo se escribe con la marca de la transacción, de una fila
+--     solo cambia —una vez— que se soltó, y nunca se borra ni se trunca
+--     (MX003, tampoco desde el SQL Editor). Cada fila lleva su sello.
+--   · LO QUE LEE EL PLAN. fn_puente_recibo_en_banco(recibo) une a los
+--     asientos que llevan el enlace en su procedencia las filas vivas de la
+--     tabla (sin soltar, con su asiento vivo), salvo las de un asiento que
+--     ya nombra a ese recibo (no cuenta dos veces). fn_puente_recibo_plan y
+--     fn_puente_no_se_borra NO cambian: leen esa función, así que el gasto
+--     unido es «no_aplica: en_banco», su foto queda como comprobante, si
+--     cambia después es «pendiente: en_banco_cambio», y no se borra.
+--   · «DICE LO MISMO» (fn_puentes_en_banco_igual): la única definición. El
+--     asiento del cargo tiene exactamente dos líneas; la segunda va a la
+--     cuenta de la categoría del gasto, por su total, con la obra y el CO
+--     del gasto si esa cuenta los admite (en una cuenta que no lleva obra,
+--     la línea sin obra ni CO ES lo mismo). Solo se une lo que dice lo
+--     mismo; lo demás se pregunta (c17).
+--   · EL CONTROL. fn_puentes_verificar vigila los dos disparadores nuevos y
+--     trae una fila nueva, «enlaces»: los sellos, ningún gasto con dos
+--     enlaces vivos y ninguno con enlace vivo y asiento propio.
+--   · La marca de versión sube a 2026122301. Sus pruebas: de la 151 a la
+--     155 de c3-pruebas.sql (con el c3 de antes fallan las cinco).
+--
 -- =====================================================================
 -- EL CONTRATO DE LOS PUENTES (lo siguen todos)
 -- =====================================================================
@@ -1116,6 +1162,55 @@ create index if not exists facturas_contabilizado_idx on public.facturas (contab
 -- uno. Parcial: solo los pocos asientos que traen esa clave.
 create index if not exists asientos_recibos_sin_foto_idx on public.asientos
   using gin ((procedencia -> 'recibos_sin_foto') jsonb_path_ops) where procedencia ? 'recibos_sin_foto';
+
+-- (23-dic-2026, C-F44) EL ENLACE DE UN GASTO DE OPERACIONES SIN FOTO CON UN
+-- CARGO DEL BANCO QUE YA ESTABA REGISTRADO, y el «no» del dueño. Una fila por
+-- unión (origen 'solo': la rutina; 'toque': el dueño) o por «no son la misma
+-- compra» (origen 'no': sin asiento). Ver la cabecera.
+--   recibo_id      el gasto (sin llave foránea: si el recibo deja de
+--                  existir, el rastro se queda y los controles lo dicen)
+--   movimiento_id  el cargo del banco (movimientos_banco es de c6, que se
+--                  pega después: tampoco lleva llave foránea)
+--   asiento_id     el asiento VIVO de ese cargo al unir; nulo en un «no»
+--   orden, monto   la línea del asiento que es ese gasto (la 2) y su monto
+--   documento      lo que el gasto decía ese día: {total, fecha,
+--                  proyecto_id, co, categoria, proveedor, ultimos4,
+--                  metodo_pago} (lo mismo que sella el caso de C-F43)
+--   motivo         por qué (obligatorio en un «no»)
+--   suelto_*       cuándo, quién y por qué se soltó ('dueno': lo separó o
+--                  quitó su «no»; 'anulado': su gasto se anuló o ya no
+--                  existe y el cargo se unió a otro)
+--   sello          sha256 de la fila como nació y del hash de su asiento
+create table if not exists public.puente_en_banco (
+  id            uuid          primary key default gen_random_uuid(),
+  recibo_id     bigint        not null,
+  movimiento_id uuid          not null,
+  asiento_id    uuid          references public.asientos (id),
+  orden         int,
+  monto         numeric(14,2) not null,
+  origen        text          not null,
+  documento     jsonb         not null,
+  motivo        text,
+  creado_por    uuid,
+  creado_el     timestamptz   not null default now(),
+  suelto_el     timestamptz,
+  suelto_por    uuid,
+  suelto_causa  text,
+  sello         text          not null,
+  constraint puente_en_banco_origen check (origen in ('solo', 'toque', 'no')),
+  constraint puente_en_banco_causa  check (suelto_causa is null or suelto_causa in ('dueno', 'anulado')),
+  constraint puente_en_banco_no     check ((origen = 'no') = (asiento_id is null)),
+  constraint puente_en_banco_suelto check ((suelto_el is null) = (suelto_causa is null))
+);
+-- Un asiento, un gasto unido como mucho; un «no» vivo por par; y los
+-- enlaces vivos de un gasto, a mano. (Que un gasto no tenga dos enlaces
+-- vivos lo impide fn_puente_en_banco_unir, con el cargo y el gasto tomados
+-- —como el caso de C-F43, que tampoco tiene índice—, y lo vigila el control.)
+create unique index if not exists puente_en_banco_asiento_vivo on public.puente_en_banco (asiento_id)
+  where suelto_el is null and origen <> 'no';
+create unique index if not exists puente_en_banco_no_vivo on public.puente_en_banco (recibo_id, movimiento_id)
+  where suelto_el is null and origen = 'no';
+create index if not exists puente_en_banco_recibo_idx on public.puente_en_banco (recibo_id) where suelto_el is null;
 create index if not exists horas_aprobadas_idx        on public.horas (usuario_id, fecha) where aprobado_el is not null;
 -- (Las horas de un trabajador en un día: la medida de lo que reporta, B.6.)
 create index if not exists horas_usuario_dia_idx      on public.horas (usuario_id, fecha);
@@ -1689,7 +1784,7 @@ begin
   foreach t in array array['puente_cuentas', 'mapeo_categoria_recibo', 'mapeo_metodo_pago', 'mapeo_tipo_proyecto',
                            'tarjetas', 'proveedores', 'proveedores_alias', 'puente_reglas_historial', 'cobros',
                            'aplicaciones_cobro', 'notas_credito', 'puente_documentos', 'horas_aprobaciones',
-                           'puente_revisados', 'cobros_devoluciones'] loop
+                           'puente_revisados', 'cobros_devoluciones', 'puente_en_banco'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from public, anon, authenticated, service_role', t);
     execute format('grant select on public.%I to authenticated, service_role', t);
@@ -2669,29 +2764,385 @@ revoke execute on function public.fn_puente_en_apertura(text, text) from public,
 -- nombran al recibo —lo normal, uno—, cada uno con su número, su fecha, el
 -- movimiento, la cuenta del banco (su línea 1), el monto y el papel como
 -- era al enlazarlo; nulo si ninguno. Con el índice parcial de A.2.
+-- (23-dic-2026, C-F44) Y LOS QUE LO ENLAZAN POR LA TABLA puente_en_banco (el
+-- gasto que se unió a un cargo que YA estaba registrado: su asiento no se
+-- tocó): las filas sin soltar, que no son un «no», con su asiento vivo.
+-- Salvo las de un asiento que ya nombra a ese recibo en su procedencia: el
+-- mismo asiento no cuenta dos veces (sin eso el plan diría «lo enlazan dos
+-- asientos»). Cada elemento trae las llaves de siempre; los de la tabla,
+-- además, «union» (el id de su fila) y «origen» ('solo' | 'toque').
 create or replace function public.fn_puente_recibo_en_banco(p_id bigint)
 returns jsonb
 language sql
 stable
 set search_path = public, pg_temp
 as $$
-  select jsonb_agg(jsonb_build_object(
-           'asiento_id', a.id, 'numero', a.numero, 'fecha', a.fecha_contable, 'movimiento', a.origen_id,
-           'cuenta', (select l.cuenta from asiento_lineas l where l.asiento_id = a.id and l.orden = 1),
-           'monto', e.v->>'monto', 'orden', e.v->'orden', 'documento', e.v->'documento') order by a.cadena_pos)
-    from asientos a
-    cross join lateral (select x.v
-                          from jsonb_array_elements(case when jsonb_typeof(a.procedencia->'recibos_sin_foto') = 'array'
-                                                         then a.procedencia->'recibos_sin_foto' else '[]'::jsonb end) as x(v)
-                         where x.v->'recibo' = to_jsonb(p_id)
-                         limit 1) e
-   where a.procedencia ? 'recibos_sin_foto'
-     and (a.procedencia->'recibos_sin_foto') @> jsonb_build_array(jsonb_build_object('recibo', p_id))
-     and a.origen_tabla = 'movimientos_banco'
-     and a.camino not in ('reverso', 'reverso_automatico')
-     and not exists (select 1 from asientos r where r.reversa_a = a.id and r.camino = 'reverso')
+  select jsonb_agg(z.j order by z.pos, z.fuente)
+    from (select a.cadena_pos as pos, 0 as fuente,
+                 jsonb_build_object(
+                   'asiento_id', a.id, 'numero', a.numero, 'fecha', a.fecha_contable, 'movimiento', a.origen_id,
+                   'cuenta', (select l.cuenta from asiento_lineas l where l.asiento_id = a.id and l.orden = 1),
+                   'monto', e.v->>'monto', 'orden', e.v->'orden', 'documento', e.v->'documento') as j
+            from asientos a
+            cross join lateral (select x.v
+                                  from jsonb_array_elements(case when jsonb_typeof(a.procedencia->'recibos_sin_foto') = 'array'
+                                                                 then a.procedencia->'recibos_sin_foto' else '[]'::jsonb end) as x(v)
+                                 where x.v->'recibo' = to_jsonb(p_id)
+                                 limit 1) e
+           where a.procedencia ? 'recibos_sin_foto'
+             and (a.procedencia->'recibos_sin_foto') @> jsonb_build_array(jsonb_build_object('recibo', p_id))
+             and a.origen_tabla = 'movimientos_banco'
+             and a.camino not in ('reverso', 'reverso_automatico')
+             and not exists (select 1 from asientos r where r.reversa_a = a.id and r.camino = 'reverso')
+          union all
+          select a.cadena_pos, 1,
+                 jsonb_build_object(
+                   'asiento_id', a.id, 'numero', a.numero, 'fecha', a.fecha_contable, 'movimiento', u.movimiento_id::text,
+                   'cuenta', (select l.cuenta from asiento_lineas l where l.asiento_id = a.id and l.orden = 1),
+                   'monto', u.monto::text, 'orden', to_jsonb(u.orden), 'documento', u.documento,
+                   'union', u.id, 'origen', u.origen)
+            from puente_en_banco u
+            join asientos a on a.id = u.asiento_id
+           where u.recibo_id = p_id and u.suelto_el is null and u.origen <> 'no'
+             and a.origen_tabla = 'movimientos_banco'
+             and a.camino not in ('reverso', 'reverso_automatico')
+             and not exists (select 1 from asientos r where r.reversa_a = a.id and r.camino = 'reverso')
+             and not (a.procedencia ? 'recibos_sin_foto'
+                      and (a.procedencia->'recibos_sin_foto') @> jsonb_build_array(jsonb_build_object('recibo', p_id)))) z
 $$;
 revoke execute on function public.fn_puente_recibo_en_banco(bigint) from public, anon, authenticated, service_role;
+
+-- (23-dic-2026, C-F44) «DICE LO MISMO»: ¿el asiento de un cargo ya registrado
+-- es el que habría quedado si ese cargo hubiera entrado CON ese gasto (lo
+-- que escribe la puerta del banco con {"recibo": N})? La única definición:
+-- la usan la puerta del banco (c6), la regla y el control de la Bandeja (c17).
+--   · el asiento tiene exactamente dos líneas: la del banco (la 1, por
+--     menos el total del gasto) y la del gasto (la 2, por su total). Si no:
+--     «partido» (y no se mira más);
+--   · la línea 2 va a la cuenta de la categoría del gasto: si no, «cuenta»;
+--   · lleva la obra y el CO del gasto SOLO si esa cuenta los admite
+--     (regla_obra distinta de 'prohibida'); en una cuenta que no lleva obra
+--     (combustible, herramienta) la línea no lleva ni obra ni CO, y eso ES
+--     lo mismo. Si no: «obra», «co».
+-- Devuelve {igual, difs: [...], cuenta_gasto, linea: {cuenta, proyecto_id,
+-- co, monto}}. Solo lee, con los permisos de quien la llama (el dueño lee
+-- el libro por su RLS), y no llama a ninguna función que la API no pueda
+-- ejecutar: por eso la puede ejecutar la sesión del dueño (la Bandeja corre
+-- con ella). De ahí su nombre, fn_puentes_… como las que llama la app: toda
+-- fn_puente_… (singular) es interna y la API no ejecuta ninguna (c2, el
+-- control permisos).
+create or replace function public.fn_puentes_en_banco_igual(p_recibo bigint, p_asiento uuid)
+returns jsonb
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+declare
+  r      recibos;
+  k      cuentas;
+  l      asiento_lineas;
+  v_n    int;
+  v_l1   numeric;
+  v_tot  numeric;
+  v_obra text;
+  v_co   text;
+  v_difs text[] := '{}';
+begin
+  select * into r from recibos where id = p_recibo;
+  if found then
+    v_tot := round(r.total, 2);
+    select c.* into k
+      from mapeo_categoria_recibo mc
+      join cuentas c on c.codigo = mc.cuenta
+     where mc.categoria = nullif(lower(btrim(regexp_replace(coalesce(r.categoria, ''), '[[:space:]]+', ' ', 'g'))), '');
+  end if;
+  select count(*), min(x.monto) filter (where x.orden = 1) into v_n, v_l1 from asiento_lineas x where x.asiento_id = p_asiento;
+  select * into l from asiento_lineas x where x.asiento_id = p_asiento and x.orden = 2;
+  if r.id is null or v_tot is null or v_tot <= 0 or v_n <> 2 or l.asiento_id is null
+     or l.monto is distinct from v_tot or v_l1 is distinct from -v_tot then
+    v_difs := array['partido'];
+  else
+    v_obra := case when k.codigo is null or k.regla_obra <> 'prohibida' then nullif(btrim(r.proyecto_id), '') end;
+    v_co   := case when k.codigo is null or k.regla_obra <> 'prohibida' then nullif(btrim(r.co), '') end;
+    if k.codigo is null or l.cuenta is distinct from k.codigo then
+      v_difs := v_difs || 'cuenta'::text;
+    end if;
+    if nullif(btrim(l.proyecto_id), '') is distinct from v_obra then
+      v_difs := v_difs || 'obra'::text;
+    end if;
+    if nullif(btrim(l.co), '') is distinct from v_co then
+      v_difs := v_difs || 'co'::text;
+    end if;
+  end if;
+  return jsonb_build_object(
+    'igual', cardinality(v_difs) = 0, 'difs', to_jsonb(v_difs), 'cuenta_gasto', k.codigo,
+    'linea', case when l.asiento_id is not null
+                  then jsonb_build_object('cuenta', l.cuenta, 'proyecto_id', nullif(btrim(l.proyecto_id), ''),
+                                          'co', nullif(btrim(l.co), ''), 'monto', l.monto) end);
+end $$;
+revoke execute on function public.fn_puentes_en_banco_igual(bigint, uuid) from public, anon, authenticated, service_role;
+grant  execute on function public.fn_puentes_en_banco_igual(bigint, uuid) to authenticated;
+
+-- EL SELLO de una fila de puente_en_banco: sha256 de la fila como nació (el
+-- gasto, el cargo, su asiento y el hash de ese asiento, la línea, el origen,
+-- el monto, lo que el gasto decía, el porqué, quién y cuándo). Lo que
+-- cambia después (que se soltó) no entra. La misma función sella al
+-- escribir y comprueba después (fn_puentes_verificar aquí, y el control de
+-- la Bandeja, que corre con la sesión del dueño: por eso puede ejecutarla,
+-- y por eso se llama fn_puentes_…, como fn_puentes_en_banco_igual).
+create or replace function public.fn_puentes_en_banco_sello(p public.puente_en_banco)
+returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select encode(sha256(convert_to(concat_ws('|',
+           'puente_en_banco', p.id::text, p.recibo_id::text, p.movimiento_id::text, coalesce(p.asiento_id::text, '-'),
+           coalesce((select a.hash from asientos a where a.id = p.asiento_id), '-'), coalesce(p.orden::text, '-'), p.origen,
+           p.monto::text, p.documento::text, coalesce(p.motivo, '-'), coalesce(p.creado_por::text, '-'),
+           to_char(p.creado_el at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')), 'UTF8')), 'hex')
+$$;
+revoke execute on function public.fn_puentes_en_banco_sello(public.puente_en_banco) from public, anon, authenticated, service_role;
+grant  execute on function public.fn_puentes_en_banco_sello(public.puente_en_banco) to authenticated;
+
+-- LO QUE EL GASTO DICE HOY, como se guarda al unirlo (lo mismo que sella la
+-- puerta del banco en el caso de C-F43).
+create or replace function public.fn_puente_en_banco_documento(p_recibo bigint)
+returns jsonb
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select jsonb_strip_nulls(jsonb_build_object(
+           'total', round(r.total, 2)::text, 'fecha', coalesce(r.fecha, fn_fecha_miami(r.creado)),
+           'proyecto_id', nullif(btrim(r.proyecto_id), ''), 'co', nullif(btrim(r.co), ''),
+           'categoria', fn_puente_normalizar(r.categoria), 'proveedor', nullif(btrim(r.proveedor), ''),
+           'ultimos4', fn_puente_ultimos4(r.ultimos4), 'metodo_pago', fn_puente_normalizar(r.metodo_pago)))
+    from recibos r where r.id = p_recibo
+$$;
+revoke execute on function public.fn_puente_en_banco_documento(bigint) from public, anon, authenticated, service_role;
+
+-- LOS GASTOS UNIDOS A UN ASIENTO por la tabla (filas sin soltar que no son
+-- un «no»): la puerta del banco los toma y los replanea al deshacer el
+-- registro de ese cargo (deshacer no escribe en la tabla: el enlace deja de
+-- valer cuando su asiento muere).
+create or replace function public.fn_puente_en_banco_de_asiento(p_asiento uuid)
+returns bigint[]
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select coalesce(array_agg(distinct u.recibo_id order by u.recibo_id), '{}'::bigint[])
+    from puente_en_banco u
+   where u.asiento_id = p_asiento and u.suelto_el is null and u.origen <> 'no'
+$$;
+revoke execute on function public.fn_puente_en_banco_de_asiento(uuid) from public, anon, authenticated, service_role;
+
+-- SOLTAR una fila (una unión, o un «no»): queda escrito cuándo, quién y por
+-- qué. Una vez. Devuelve si la soltó (falso: no existe o ya estaba suelta).
+-- Interna: la llama la puerta del banco, con el cargo y el gasto tomados.
+create or replace function public.fn_puente_en_banco_soltar(p_id uuid, p_causa text, p_quien uuid)
+returns boolean
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_n int;
+begin
+  if p_causa is null or p_causa not in ('dueno', 'anulado') then
+    raise exception using errcode = '22023', message = 'Una unión se suelta por «dueno» o por «anulado».';
+  end if;
+  perform set_config('mx_puente.escribe', 'puente_en_banco', true);
+  update puente_en_banco
+     set suelto_el = clock_timestamp(), suelto_por = p_quien, suelto_causa = p_causa
+   where id = p_id and suelto_el is null;
+  get diagnostics v_n = row_count;
+  perform set_config('mx_puente.escribe', '', true);
+  return v_n > 0;
+end $$;
+revoke execute on function public.fn_puente_en_banco_soltar(uuid, text, uuid) from public, anon, authenticated, service_role;
+
+-- EL «NO» DEL DUEÑO para un par gasto–cargo («son dos compras», o al
+-- separarlos): una fila viva de origen 'no', con su porqué. No repite el que
+-- ya está vivo (devuelve el suyo). Mientras viva, ninguna regla une ese par
+-- sola; el toque del dueño sí puede unirlo (y entonces lo suelta). Interna.
+create or replace function public.fn_puente_en_banco_no(p_recibo bigint, p_mov uuid, p_motivo text, p_quien uuid)
+returns uuid
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  r   recibos;
+  f   puente_en_banco;
+  v_m text := nullif(btrim(coalesce(p_motivo, '')), '');
+begin
+  if p_recibo is null or p_mov is null then
+    raise exception using errcode = '22023', message = 'Falta el gasto o el cargo.';
+  end if;
+  select u.id into f.id from puente_en_banco u
+   where u.recibo_id = p_recibo and u.movimiento_id = p_mov and u.origen = 'no' and u.suelto_el is null;
+  if found then
+    return f.id;
+  end if;
+  if v_m is null then
+    raise exception using errcode = '22023', message = 'Escribe por qué no son la misma compra.';
+  end if;
+  select * into r from recibos where id = p_recibo;
+  if not found then
+    raise exception using errcode = 'MX008', message = format('El gasto %s de Operaciones ya no existe.', p_recibo);
+  end if;
+  f.id := gen_random_uuid();
+  f.recibo_id := p_recibo;
+  f.movimiento_id := p_mov;
+  f.asiento_id := null;
+  f.orden := null;
+  f.monto := coalesce(round(r.total, 2), 0);
+  f.origen := 'no';
+  f.documento := coalesce(fn_puente_en_banco_documento(p_recibo), '{}'::jsonb);
+  f.motivo := left(v_m, 500);
+  f.creado_por := p_quien;
+  f.creado_el := clock_timestamp();
+  f.sello := fn_puentes_en_banco_sello(f);
+  perform set_config('mx_puente.escribe', 'puente_en_banco', true);
+  insert into puente_en_banco (id, recibo_id, movimiento_id, asiento_id, orden, monto, origen, documento, motivo, creado_por, creado_el, sello)
+  values (f.id, f.recibo_id, f.movimiento_id, f.asiento_id, f.orden, f.monto, f.origen, f.documento, f.motivo, f.creado_por, f.creado_el,
+          f.sello);
+  perform set_config('mx_puente.escribe', '', true);
+  return f.id;
+end $$;
+revoke execute on function public.fn_puente_en_banco_no(bigint, uuid, text, uuid) from public, anon, authenticated, service_role;
+
+-- UNIR un gasto de Operaciones sin foto a un cargo del banco QUE YA ESTÁ
+-- REGISTRADO, sin tocar su asiento: una fila en puente_en_banco. Interna: la
+-- llama la puerta del banco (c6: fn_banco_unir_gasto, desde
+-- fn_banco_casar_con) con el candado «casar», el movimiento y el recibo
+-- tomados; aquí se comprueba todo otra vez. p_origen: 'solo' (la rutina) |
+-- 'toque' (el dueño). Exige:
+--   · el gasto existe y no está anulado, y no tiene su asiento propio vivo;
+--   · ningún asiento vivo lo enlaza ya (fn_puente_recibo_en_banco): si es
+--     ESTE asiento, devuelve {ya: true} y no escribe nada; si es otro, MX008;
+--   · el cargo sigue registrado («casado», clase «clasificado») y su asiento,
+--     que es el de ese movimiento, está vivo y no entró con otro gasto;
+--   · el gasto y ese asiento DICEN LO MISMO (fn_puentes_en_banco_igual);
+--   · el asiento no tiene otra fila viva (si la tiene y su gasto está
+--     anulado o ya no existe, la suelta —causa 'anulado'— y sigue; si no,
+--     MX008);
+--   · con 'solo', que el dueño no haya dicho «no» de ese par.
+-- Escribe la fila con lo que el gasto dice hoy y su sello; con 'toque',
+-- suelta el «no» vivo de ese par (el dueño cambió de idea); y pide el plan
+-- del gasto otra vez (pasa a no_aplica / en_banco). Devuelve {ya, union,
+-- recibo, asiento_id, numero}.
+create or replace function public.fn_puente_en_banco_unir(p_recibo bigint, p_mov uuid, p_origen text, p_motivo text, p_quien uuid)
+returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  r      recibos;
+  a      asientos;
+  f      puente_en_banco;
+  u      puente_en_banco;
+  v_ya   jsonb;
+  v_ig   jsonb;
+  v_est  text;
+  v_cla  text;
+  v_asi  uuid;
+  v_vivo asientos;
+  c_ya_no constant text := 'Ese cargo ya no está registrado como estaba: míralo otra vez.';
+begin
+  if p_origen is null or p_origen not in ('solo', 'toque') then
+    raise exception using errcode = '22023', message = 'Un gasto se une a su cargo «solo» (la rutina) o con un «toque» (el dueño).';
+  end if;
+  if p_recibo is null or p_mov is null then
+    raise exception using errcode = '22023', message = 'Falta el gasto o el cargo.';
+  end if;
+  select * into r from recibos where id = p_recibo for update;
+  if not found then
+    raise exception using errcode = 'MX008', message = format('El gasto %s de Operaciones ya no existe.', p_recibo);
+  end if;
+  if r.estado = 'anulado' then
+    raise exception using errcode = 'MX008', message = 'Ese gasto está anulado en Operaciones: no se une a ningún cargo.';
+  end if;
+  -- el cargo (la tabla es del banco, c6, que se pega después de este archivo: se lee por su nombre)
+  if to_regclass('public.movimientos_banco') is null then
+    raise exception using errcode = 'MX008', message = 'Unir un gasto a su cargo pide el banco (c6-banco.sql), que no está pegado.';
+  end if;
+  execute 'select m.estado, m.casado_clase, m.asiento_id from public.movimientos_banco m where m.id = $1'
+     into v_est, v_cla, v_asi using p_mov;
+  if v_est is distinct from 'casado' or v_cla is distinct from 'clasificado' or v_asi is null then
+    raise exception using errcode = 'MX008', message = c_ya_no;
+  end if;
+  select * into a from asientos x where x.id = v_asi;
+  if not found or a.origen_tabla is distinct from 'movimientos_banco' or a.origen_id is distinct from p_mov::text
+     or a.camino in ('reverso', 'reverso_automatico')
+     or exists (select 1 from asientos z where z.reversa_a = a.id and z.camino = 'reverso') then
+    raise exception using errcode = 'MX008', message = c_ya_no;
+  end if;
+  -- ¿ya está enlazado?
+  v_ya := fn_puente_recibo_en_banco(p_recibo);
+  if v_ya is not null then
+    if exists (select 1 from jsonb_array_elements(v_ya) x where x->>'asiento_id' = a.id::text) then
+      return jsonb_build_object('ya', true, 'recibo', p_recibo, 'asiento_id', a.id, 'numero', a.numero);
+    end if;
+    raise exception using errcode = 'MX008',
+      message = format('Ese gasto ya está unido a otro cargo (asiento %s): sepáralo de aquel antes de unirlo a este.',
+                       (select string_agg(x->>'numero', ', ' order by x->>'numero') from jsonb_array_elements(v_ya) x));
+  end if;
+  v_vivo := fn_puente_vivo('recibos', p_recibo::text);
+  if v_vivo.id is not null then
+    raise exception using errcode = 'MX008',
+      message = format('Ese gasto ya está en el libro por su propio recibo (asiento %s): no se une a un cargo.', v_vivo.numero);
+  end if;
+  if a.procedencia ? 'recibos_sin_foto' then
+    raise exception using errcode = 'MX008', message = 'Ese cargo ya entró al libro con otro gasto de Operaciones: no se le une este.';
+  end if;
+  if p_origen = 'solo'
+     and exists (select 1 from puente_en_banco n
+                  where n.recibo_id = p_recibo and n.movimiento_id = p_mov and n.origen = 'no' and n.suelto_el is null) then
+    raise exception using errcode = 'MX008', message = 'Ya dijiste que ese gasto y ese cargo son dos compras: no se unen solos.';
+  end if;
+  v_ig := fn_puentes_en_banco_igual(p_recibo, a.id);
+  if not coalesce((v_ig->>'igual')::boolean, false) then
+    raise exception using errcode = 'MX008',
+      message = format('Ese gasto y el registro de ese cargo no dicen lo mismo (%s): no se unen así.',
+                       (select string_agg(case d when 'obra' then 'la obra' when 'co' then 'el CO' when 'cuenta' then 'la cuenta'
+                                                 else 'el registro tiene varias partes o es de otro monto' end, ', ')
+                          from jsonb_array_elements_text(v_ig->'difs') d));
+  end if;
+  -- otra fila viva de ese asiento: la de un gasto anulado (o que ya no existe) se suelta; la de un gasto vivo, frena
+  for u in select * from puente_en_banco x where x.asiento_id = a.id and x.suelto_el is null and x.origen <> 'no' for update loop
+    if exists (select 1 from recibos x where x.id = u.recibo_id and x.estado is distinct from 'anulado') then
+      raise exception using errcode = 'MX008',
+        message = 'Ese cargo ya está unido a otro gasto de Operaciones: sepáralo de aquel antes de unirle este.';
+    end if;
+    perform fn_puente_en_banco_soltar(u.id, 'anulado', p_quien);
+  end loop;
+  f.id := gen_random_uuid();
+  f.recibo_id := p_recibo;
+  f.movimiento_id := p_mov;
+  f.asiento_id := a.id;
+  f.orden := 2;
+  f.monto := round(r.total, 2);
+  f.origen := p_origen;
+  f.documento := fn_puente_en_banco_documento(p_recibo);
+  f.motivo := nullif(left(btrim(coalesce(p_motivo, '')), 500), '');
+  f.creado_por := p_quien;
+  f.creado_el := clock_timestamp();
+  f.sello := fn_puentes_en_banco_sello(f);
+  perform set_config('mx_puente.escribe', 'puente_en_banco', true);
+  insert into puente_en_banco (id, recibo_id, movimiento_id, asiento_id, orden, monto, origen, documento, motivo, creado_por, creado_el, sello)
+  values (f.id, f.recibo_id, f.movimiento_id, f.asiento_id, f.orden, f.monto, f.origen, f.documento, f.motivo, f.creado_por, f.creado_el,
+          f.sello);
+  if p_origen = 'toque' then
+    update puente_en_banco
+       set suelto_el = clock_timestamp(), suelto_por = p_quien, suelto_causa = 'dueno'
+     where recibo_id = p_recibo and movimiento_id = p_mov and origen = 'no' and suelto_el is null;
+  end if;
+  perform set_config('mx_puente.escribe', '', true);
+  perform fn_puente_recibo(p_recibo, 'banco');
+  return jsonb_build_object('ya', false, 'union', f.id, 'recibo', p_recibo, 'asiento_id', a.id, 'numero', a.numero);
+end $$;
+revoke execute on function public.fn_puente_en_banco_unir(bigint, uuid, text, text, uuid) from public, anon, authenticated, service_role;
 
 -- ¿Es una cuenta de BANCO (o de efectivo)? El bloque 10xx del plan de c1
 -- (1010 la operativa, 1030 la reserva de impuestos, y las que se abran
@@ -3405,6 +3856,49 @@ begin
                    'trg_puente_' || r.nombre || '_sin_truncate', r.tabla);
   end loop;
 end $$;
+
+-- (23-dic-2026, C-F44) LA GUARDA DE puente_en_banco. Solo se escribe con la
+-- marca de la transacción (mx_puente.escribe = 'puente_en_banco': la ponen
+-- las internas de este archivo, que solo llama la puerta del banco); de una
+-- fila solo cambia, UNA vez, que se soltó (suelto_el, suelto_por,
+-- suelto_causa); y nunca se borra ni se trunca, tampoco desde el SQL Editor.
+create or replace function public.fn_puente_en_banco_guarda()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_marca text := coalesce(current_setting('mx_puente.escribe', true), '');
+begin
+  if tg_op = 'TRUNCATE' then
+    raise exception using errcode = 'MX003', message = 'puente_en_banco no se trunca: es el rastro de qué gasto se unió a qué cargo.';
+  end if;
+  if tg_op = 'DELETE' then
+    raise exception using errcode = 'MX003',
+      message = 'La unión de un gasto con su cargo no se borra: se suelta, y queda escrito quién, cuándo y por qué.';
+  end if;
+  if v_marca <> 'puente_en_banco' then
+    raise exception using errcode = 'MX003',
+      message = 'puente_en_banco solo la escribe la puerta del banco (fn_banco_casar_con, con {"recibo": N} y "une", "separa", '
+                '"no" o "quita_no").';
+  end if;
+  if tg_op = 'UPDATE' then
+    if (to_jsonb(new) - array['suelto_el', 'suelto_por', 'suelto_causa'])
+       is distinct from (to_jsonb(old) - array['suelto_el', 'suelto_por', 'suelto_causa']) then
+      raise exception using errcode = 'MX003', message = 'De la unión de un gasto con su cargo solo cambia que se soltó.';
+    end if;
+    if old.suelto_el is not null or new.suelto_el is null or new.suelto_causa is null then
+      raise exception using errcode = 'MX003', message = 'Una unión se suelta una sola vez, con su causa, y no vuelve.';
+    end if;
+  end if;
+  return new;
+end $$;
+revoke execute on function public.fn_puente_en_banco_guarda() from public, anon, authenticated, service_role;
+
+create or replace trigger trg_puente_en_banco_guarda before insert or update or delete on public.puente_en_banco
+  for each row execute function public.fn_puente_en_banco_guarda();
+create or replace trigger trg_puente_en_banco_sin_truncate before truncate on public.puente_en_banco
+  for each statement execute function public.fn_puente_en_banco_guarda();
 
 -- Un proveedor con movimientos en el libro (es el tercero de sus líneas de
 -- 2010) no se borra ni cambia de id: sin él, su saldo quedaría a nombre de
@@ -8711,6 +9205,10 @@ grant  execute on function public.fn_puentes_antes_del_corte(text, bigint, text)
 --   vistas       ninguna vista que lea los papeles con los permisos de su
 --                dueño (recibos_equipo…) se puede escribir por la API: por
 --                ahí se saltaba la RLS
+--   enlaces      (23-dic-2026, C-F44) los gastos de Operaciones unidos a un
+--                cargo ya registrado (puente_en_banco): cada fila con su
+--                sello, ningún gasto con dos enlaces vivos y ninguno con
+--                enlace vivo y asiento propio
 --   papel        en Storage, las policies restrictivas no dejan borrar ni
 --                mover (update) recibos/ ni docs/ (sin Storage, en el banco
 --                de pruebas, no aplica)
@@ -8759,6 +9257,8 @@ begin
                  ('horas_aprobaciones',      'trg_puente_horas_aprobaciones_sin_truncate', 'fn_puente_papeles_guarda'),
                  ('puente_revisados',        'trg_puente_revisados_guarda',              'fn_puente_papeles_guarda'),
                  ('puente_revisados',        'trg_puente_revisados_sin_truncate',        'fn_puente_papeles_guarda'),
+                 ('puente_en_banco',         'trg_puente_en_banco_guarda',               'fn_puente_en_banco_guarda'),
+                 ('puente_en_banco',         'trg_puente_en_banco_sin_truncate',         'fn_puente_en_banco_guarda'),
                  ('mapeo_categoria_recibo',  'trg_puente_mapeo_categoria_guarda',        'fn_puente_reglas_guarda'),
                  ('mapeo_categoria_recibo',  'trg_puente_mapeo_categoria_historial',     'fn_puente_reglas_historial'),
                  ('mapeo_metodo_pago',       'trg_puente_mapeo_metodo_pago_guarda',      'fn_puente_reglas_guarda'),
@@ -9467,6 +9967,31 @@ begin
   detalle := jsonb_build_object('fallan', v_malos);
   return next;
 
+  -- enlaces (23-dic-2026, C-F44): los gastos de Operaciones unidos a un
+  -- cargo que ya estaba registrado (puente_en_banco). Cada fila conserva su
+  -- sello; ningún gasto tiene dos enlaces vivos (de la tabla o del asiento);
+  -- y ninguno con enlace vivo tiene además su asiento propio.
+  select coalesce(jsonb_agg(x.j), '[]'::jsonb) into v_malos
+    from (select jsonb_build_object('union', u.id, 'recibo', u.recibo_id,
+                                    'que', 'el sello de la fila no coincide: se tocó por fuera de la puerta del banco') as j
+            from puente_en_banco u
+           where u.sello is distinct from fn_puentes_en_banco_sello(u)
+          union all
+          select jsonb_build_object('recibo', g.recibo_id,
+                                    'que', case when jsonb_array_length(e.b) > 1
+                                                then format('lo enlazan %s asientos vivos del banco (%s): uno sobra', jsonb_array_length(e.b),
+                                                            (select string_agg(y->>'numero', ', ' order by y->>'numero')
+                                                               from jsonb_array_elements(e.b) y))
+                                                else format('está unido al asiento %s del banco y además tiene su asiento propio (%s): está '
+                                                            'dos veces en el libro', e.b->0->>'numero', (e.v).numero) end)
+            from (select distinct u.recibo_id from puente_en_banco u where u.suelto_el is null and u.origen <> 'no') g
+            cross join lateral (select fn_puente_recibo_en_banco(g.recibo_id) as b, fn_puente_vivo('recibos', g.recibo_id::text) as v) e
+           where e.b is not null and (jsonb_array_length(e.b) > 1 or (e.v).id is not null)) x;
+  control := 'enlaces';
+  ok      := jsonb_array_length(v_malos) = 0;
+  detalle := jsonb_build_object('fallan', v_malos);
+  return next;
+
   -- papel (Storage)
   control := 'papel';
   if to_regclass('storage.objects') is null then
@@ -9571,7 +10096,17 @@ comment on view public.facturas_cobro is
   'aviso dice lo que f06 tiene que casar con el banco.';
 comment on function public.fn_puentes_correr(date)            is 'El backfill y el «reintentar puente»: pasa el puente por todos los papeles desde el corte. Idempotente.';
 comment on function public.fn_puentes_rehacer(text, text, text) is 'Reverso + asiento nuevo de un papel con las reglas de hoy, con su motivo (solo el dueño).';
-comment on function public.fn_puentes_verificar()             is 'Los controles de los puentes: triggers, papeles contra el libro, bandeja, reglas, use tax, mano de obra y burden, partidas, devengo, duplicados, cuentas inactivas con saldo, vistas del equipo y el papel en Storage.';
+comment on function public.fn_puentes_verificar()             is 'Los controles de los puentes: triggers, papeles contra el libro, bandeja, reglas, use tax, mano de obra y burden, partidas, devengo, duplicados, cuentas inactivas con saldo, vistas del equipo, los enlaces de gastos con su cargo ya registrado y el papel en Storage.';
+comment on table public.puente_en_banco is
+  'C-F44: el gasto de Operaciones sin foto unido a un cargo del banco que YA estaba registrado (origen solo | toque), sin tocar su asiento, y el «no son la misma compra» del dueño (origen no). El enlace vale mientras la fila no esté soltada y su asiento siga vivo. Solo la escribe la puerta del banco (fn_banco_casar_con); no se edita ni se borra: se suelta.';
+comment on function public.fn_puente_en_banco_guarda()        is 'C-F44: la guarda de puente_en_banco: solo con la marca de la transacción, de una fila solo cambia una vez que se soltó, y nunca se borra ni se trunca.';
+comment on function public.fn_puentes_en_banco_igual(bigint, uuid) is 'C-F44: ¿el asiento de un cargo ya registrado dice lo mismo que ese gasto de Operaciones (dos líneas, la del gasto a la cuenta de su categoría por su total, con su obra y su CO si la cuenta los admite)? {igual, difs (obra, co, cuenta, partido), cuenta_gasto, linea}. Solo lee, con los permisos de quien la llama.';
+comment on function public.fn_puentes_en_banco_sello(public.puente_en_banco) is 'C-F44: el sello de una fila de puente_en_banco (sha256 de la fila como nació y del hash de su asiento).';
+comment on function public.fn_puente_en_banco_documento(bigint) is 'C-F44: lo que un gasto de Operaciones dice hoy, como se guarda al unirlo a su cargo.';
+comment on function public.fn_puente_en_banco_de_asiento(uuid) is 'C-F44: los gastos unidos a ese asiento por puente_en_banco (filas sin soltar).';
+comment on function public.fn_puente_en_banco_soltar(uuid, text, uuid) is 'C-F44: suelta una fila de puente_en_banco (una unión o un «no»), una vez, con su causa. Interna: la llama la puerta del banco.';
+comment on function public.fn_puente_en_banco_no(bigint, uuid, text, uuid) is 'C-F44: escribe el «no son la misma compra» del dueño para un par gasto–cargo (no repite el vivo). Interna: la llama la puerta del banco.';
+comment on function public.fn_puente_en_banco_unir(bigint, uuid, text, text, uuid) is 'C-F44: une un gasto de Operaciones sin foto a un cargo del banco que ya está registrado y dice lo mismo, sin tocar su asiento (una fila en puente_en_banco), y pide el plan del gasto otra vez. Interna: la llama la puerta del banco (fn_banco_casar_con), con todo tomado.';
 comment on function public.fn_puentes_antes_del_corte(text, bigint, text) is 'Confirma que un recibo o trabajo externo fechado antes del corte (y subido después) es de verdad de antes y está en QuickBooks.';
 comment on function public.fn_puentes_confirmar(text, bigint, text, text) is 'Confirma, con su motivo, lo que el puente pregunta de un papel (fecha_antes_del_corte, fecha_posterior_a_subida, duplicado, impuesto, devolucion): vale para ese dato; también quita el aviso de un total tecleado que el subtotal y el tax no suman.';
 comment on function public.fn_recibo_desanular(bigint, text)  is 'Vuelve a contar un recibo anulado (a propósito, con su motivo): el ✎ de la app no lo des-anula.';
@@ -9610,12 +10145,16 @@ comment on function public.fn_externo_anular(bigint, text)    is 'Anula un traba
 -- entró al libro por el cargo de su banco no entra otra vez por su puente
 -- —fn_puente_recibo_en_banco—. La puerta del banco, c6, pide esta marca para
 -- registrar así un cargo. Quien pide «al menos 2026120901» sigue servido.)
+-- (2026122301, C-F44 del 23-dic: el gasto de Operaciones sin foto cuyo cargo
+-- YA estaba registrado se une a ese registro por la tabla puente_en_banco,
+-- sin mover el libro. La puerta del banco, c6, y la Bandeja, c17, piden esta
+-- marca para unir. Quien pide «al menos 2026122001» sigue servido.)
 create or replace function public.fn_puente_version()
 returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026122001::bigint $$;
+as $$ select 2026122301::bigint $$;
 revoke execute on function public.fn_puente_version() from public, anon, authenticated, service_role;
 
 

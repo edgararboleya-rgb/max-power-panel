@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 3 DE 3 (marca 2026122001).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 3 DE 3 (marca 2026122301).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -18,7 +18,7 @@
 set local lock_timeout = '500ms';
 
 -- LA GUARDA de la parte 3 de 3: antes tiene que estar pegada, de ESTA
--- versión (su fn_banco_version() dice 2026122001), la parte 2. Lo dice el
+-- versión (su fn_banco_version() dice 2026122301), la parte 2. Lo dice el
 -- comentario de esa función: la última parte pegada; o el de siempre, si el
 -- archivo entero (o todas sus partes) ya se pegó, y entonces las huellas
 -- selladas del banco son las de ahora (si no lo son, algo se pegó a medias
@@ -35,11 +35,11 @@ begin
     execute 'select public.fn_banco_version()' into v_ver;
     v_com := obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc');
   end if;
-  if v_ver is distinct from 2026122001 then
+  if v_ver is distinct from 2026122301 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 3 de 3) NO se aplicó, no se tocó nada: antes van las partes de esta misma versión '
-                       '(marca 2026122001), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
+                       '(marca 2026122301), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
                        'archivo entero, c6-banco.sql.',
                        case when v_ver is null then 'el banco sin pegar' else 'el banco de la marca ' || v_ver end);
   end if;
@@ -53,13 +53,13 @@ begin
     end if;
     v_paso := case when v_entero then 3 end;
   else
-    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026122001\)\. '))[1]::int;
+    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026122301\)\. '))[1]::int;
   end if;
   if v_paso is null or v_paso < 2 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 3 de 3) NO se aplicó, no se tocó nada: antes va la parte %s de esta misma versión '
-                       '(marca 2026122001); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
+                       '(marca 2026122301); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
                        coalesce(v_paso + 1, 1),
                        case when v_paso is not null then 'la última pegada es la ' || v_paso
                             when v_com = 'c6: la marca de esta versión del banco (AAAAMMDDNN).' then 'el banco no está entero (sus huellas no son las que se sellaron)'
@@ -68,6 +68,151 @@ begin
 end $$;
 
 -- >>>>> desde aquí, c6-banco.sql tal cual (parte 3 de 3) >>>>>
+
+-- ---------------------------------------------------------------------
+-- fn_banco_descasar(movimiento, motivo) — deshace un casado (o un
+-- «ignorado»), con su motivo y con rastro, sin editar el libro:
+--   · si el casado posteó su asiento (una transferencia, un pago a
+--     proveedor, una cuota, una regla fija, una clasificación), ese asiento
+--     se REVERSA por su camino (fn_reversar_interno, con el motivo) y queda
+--     enlazado (reverso_id); una transferencia suelta también su otro
+--     lado; una cuota queda anulada;
+--   · si casó con un papel que ya estaba (un ticket, un cobro, una
+--     devolución, un asiento), solo se suelta: su asiento es de su papel
+--     (un cobro pierde su movimiento_id: lo deja c3 con su marca);
+--   · el movimiento vuelve a pendiente, con su propuesta; lo que Edgar
+--     des-casó no vuelve a casar solo (lo elige él). (Ronda 4: salvo lo
+--     que el banco borró o Plaid quitó, que no fue: queda ignorado, y de
+--     ignorado no vuelve.)
+-- Dentro de una conciliación confirmada no se des-casa: se reabre antes
+-- (fn_conciliacion_reabrir, con su motivo).
+-- ---------------------------------------------------------------------
+-- (Lo que deshace, sin mirar la conciliación ni volver a proponer: lo
+-- llaman fn_banco_descasar y el cambio de una clasificación por su
+-- ticket, que ya miraron.)
+create or replace function public.fn_banco_descasar_interno(p_mov uuid, p_motivo text)
+returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  m     movimientos_banco;
+  c     banco_casados;
+  x     banco_casados;
+  v_rev jsonb;
+  v_msg text;
+  v_sf  bigint[] := '{}';
+  v_r   bigint;
+begin
+  select * into m from movimientos_banco where id = p_mov;
+  select * into c from banco_casados where id = m.casado_id;
+  if c.posteado then
+    -- El asiento lo puso este casado: se reversa, y se sueltan todos los
+    -- casados vivos con él (la otra mitad de una transferencia también).
+    -- Si la otra mitad está en una conciliación confirmada, no: se dice
+    -- CUÁL (su cuenta y su fecha de corte) y cómo se reabre; antes decía
+    -- «reábrela antes» sin decir cuál, y con varias cuentas y meses había
+    -- que buscarla a mano.
+    select format('La otra mitad de esta transferencia (%s del %s por %s) está en la conciliación de %s al %s, confirmada: '
+                  'reábrela antes (fn_conciliacion_reabrir, con su motivo), des-cásala y vuelve a conciliarla.',
+                  mm.cuenta, mm.fecha, mm.monto, cc.cuenta, cc.fecha_corte)
+      into v_msg
+      from banco_casados bx
+      join movimientos_banco mm on mm.id = bx.movimiento_id
+      join conciliaciones cc on cc.cuenta = mm.cuenta and cc.estado = 'confirmada' and cc.fecha_corte >= mm.fecha
+     where bx.asiento_id = c.asiento_id and bx.deshecho_el is null and bx.movimiento_id <> m.id
+     order by cc.fecha_corte, cc.cuenta
+     limit 1;
+    if v_msg is not null then
+      raise exception using errcode = 'MX008', message = v_msg;
+    end if;
+    -- (20-dic-2026, C-F43) LOS GASTOS DE OPERACIONES SIN FOTO que este asiento lleva enlazados (procedencia.recibos_sin_foto): sus
+    -- filas quietas y sus candados ANTES del reverso (el orden de su puente: el recibo, sus candados, el libro)
+    select coalesce(array_agg(distinct (e.v->>'recibo')::bigint order by (e.v->>'recibo')::bigint), '{}') into v_sf
+      from asientos a
+      cross join lateral jsonb_array_elements(case when jsonb_typeof(a.procedencia->'recibos_sin_foto') = 'array'
+                                                   then a.procedencia->'recibos_sin_foto' else '[]'::jsonb end) as e(v)
+     where a.id = c.asiento_id and coalesce(e.v->>'recibo', '') ~ '^-?[0-9]{1,18}$';
+    -- (23-dic-2026, C-F44) Y LOS UNIDOS A ESTE ASIENTO POR LA TABLA puente_en_banco (el gasto cuyo cargo ya estaba registrado):
+    -- lo mismo, sus candados antes y su puente al día después. Aquí NO se escribe la tabla: el enlace deja de valer cuando su
+    -- asiento muere, y así deshacer no depende de ella. (c3 por su nombre: con un c3 de antes no hay nada que sumar.)
+    if to_regprocedure('public.fn_puente_en_banco_de_asiento(uuid)') is not null then
+      execute 'select coalesce(array_agg(distinct x order by x), ''{}''::bigint[])
+                 from unnest($1 || public.fn_puente_en_banco_de_asiento($2)) x'
+         into v_sf using v_sf, c.asiento_id;
+    end if;
+    foreach v_r in array v_sf loop
+      perform 1 from recibos where id = v_r for update;
+      perform fn_puente_recibo_candados(v_r);
+    end loop;
+    v_rev := fn_reversar_interno(c.asiento_id, p_motivo, 'reverso',
+                                 jsonb_build_object('funcion', 'fn_banco_descasar', 'movimiento', m.id));
+    for x in select * from banco_casados where asiento_id = c.asiento_id and deshecho_el is null loop
+      perform fn_banco_marca('descasar:' || x.movimiento_id);
+      update banco_casados
+         set deshecho_motivo = case when x.id = c.id then p_motivo
+                                    else 'Se deshizo su otra mitad (' || m.id || '): ' || p_motivo end,
+             reverso_id = (v_rev->>'id')::uuid
+       where id = x.id;
+      update banco_casado_lineas set vigente = false where casado_id = x.id and vigente;
+      perform fn_banco_marca('movimiento:' || x.movimiento_id);
+      update movimientos_banco
+         set estado = 'pendiente', estado_motivo = null, propuesta = null, casado_id = null, casado_clase = null, casado_ref = null,
+             asiento_id = null, casado_regla = null, casado_auto = null, casado_por = null, casado_el = null
+       where id = x.movimiento_id;
+      perform fn_banco_marca(null);
+      if x.clase = 'cuota_prestamo' then
+        perform fn_banco_marca('cuota:' || x.referencia);
+        update prestamo_cuotas set anulada_motivo = p_motivo where id = x.referencia::uuid and anulada_el is null;
+        perform fn_banco_marca(null);
+      end if;
+    end loop;
+    -- (C-F43) reversado el asiento, su enlace ya no vale: c3 mira cada gasto otra vez AQUÍ MISMO. Sin foto, vuelve a esperar
+    -- (pendiente / sin_foto) y vuelve a ser candidato de su cargo; si ya tenía su foto y está completo, entra por su puente (una
+    -- vez). Si c3 no pudiera, queda dicho en su bandeja (error) y lo deshecho vale igual
+    foreach v_r in array v_sf loop
+      begin
+        perform fn_puente_recibo(v_r, 'banco');
+      exception when others then
+        perform fn_puente_marcar_error('recibos', v_r::text, sqlstate, sqlerrm);
+      end;
+    end loop;
+  else
+    perform fn_banco_marca('descasar:' || m.id);
+    update banco_casados set deshecho_motivo = p_motivo where id = c.id;
+    update banco_casado_lineas set vigente = false where casado_id = c.id and vigente;
+    -- (lo que el banco puso junto al papel, la comisión de un cobro con
+    -- tarjeta, se reversa con el casado)
+    perform fn_banco_anexos_reversar(c.id, p_motivo);
+    perform fn_banco_marca('movimiento:' || m.id);
+    update movimientos_banco
+       set estado = 'pendiente', estado_motivo = null, propuesta = null, casado_id = null, casado_clase = null, casado_ref = null,
+           asiento_id = null, casado_regla = null, casado_auto = null, casado_por = null, casado_el = null
+     where id = m.id;
+    perform fn_banco_marca(null);
+    if c.clase = 'cobro' then
+      -- (La marca de c3: suelta el movimiento del cobro; sin ella, c3 no lo deja.)
+      perform set_config('mx_puente.escribe', 'cobros_descasar:' || c.referencia, true);
+      update cobros set movimiento_id = null where id = c.referencia::uuid and movimiento_id = m.id::text;
+      perform set_config('mx_puente.escribe', '', true);
+    elsif c.clase = 'apertura' then
+      -- (la partida, al día: lo que queda casado con ella)
+      perform fn_banco_apertura_resolver(c.referencia::uuid);
+    elsif c.clase = 'transferencia' then
+      perform fn_banco_transferencia_estado(c.asiento_id);
+    elsif c.clase = 'cuota_prestamo' then
+      -- (Ronda 5) la cuota registrada antes que el banco suelta su cargo:
+      -- vuelve a esperar uno (sigue viva, con su asiento)
+      perform fn_banco_marca('cuota:' || c.referencia);
+      update prestamo_cuotas set movimiento_id = null
+       where id = (case when c.referencia ~ '^[0-9a-fA-F-]{36}$' then c.referencia::uuid end) and movimiento_id = m.id
+         and anulada_el is null;
+      perform fn_banco_marca(null);
+    end if;
+  end if;
+  return jsonb_strip_nulls(jsonb_build_object('deshecho', c.clase, 'reverso', v_rev->>'numero', 'reverso_id', v_rev->>'id'));
+end $$;
+revoke execute on function public.fn_banco_descasar_interno(uuid, text) from public, anon, authenticated, service_role;
 
 create or replace function public.fn_banco_descasar(p_movimiento uuid, p_motivo text)
 returns jsonb

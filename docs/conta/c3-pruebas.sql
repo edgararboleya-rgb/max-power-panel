@@ -317,6 +317,10 @@ begin
   if to_regclass('public.cobros_devoluciones') is not null then
     execute 'select ' || quote_literal(v_rev) || ' || ''/'' || count(*)::text from public.cobros_devoluciones' into v_rev;
   end if;
+  -- (Las uniones de gastos con su cargo ya registrado, C-F44: lo mismo.)
+  if to_regclass('public.puente_en_banco') is not null then
+    execute 'select ' || quote_literal(v_rev) || ' || ''/'' || count(*)::text from public.puente_en_banco' into v_rev;
+  end if;
   select left(md5(string_agg(h.tipo || ' ' || h.objeto || ' ' || h.md5, ',' order by h.tipo, h.objeto)), 12)
     into v_huellas
     from public.fn_libro_huellas_calcular() h;
@@ -11796,6 +11800,599 @@ begin
     when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 120);
   end;
   insert into _pruebas values (150, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- (23-dic-2026, C-F44) EL GASTO DE OPERACIONES SIN FOTO CUYO CARGO YA
+-- ESTABA REGISTRADO: se une a ese registro por la tabla puente_en_banco,
+-- sin mover el libro. De la 151 a la 155. Sus ayudantes:
+--   · c3_cargo_libro(total, fecha, lineas): el asiento de un cargo del banco
+--     que YA estaba registrado (origen movimientos_banco, la línea de la
+--     tarjeta de prueba y las que se le pasen), SIN nombrar ningún recibo en
+--     su procedencia. Por la puerta interna del libro (c6 puede no estar).
+--   · c3_fila(recibo, asiento, origen): la fila de puente_en_banco que une
+--     ese gasto a ese asiento, con su sello, como la deja
+--     fn_puente_en_banco_unir (aquí a mano, con la marca: c6 puede no estar).
+--   · c3_cargo(n, fecha, monto, linea): un cargo de verdad en el banco (c6),
+--     importado y registrado a mano por el dueño ANTES de anotarse el gasto.
+--     Lo que c6 no deje, MXT21 (la prueba sale «omitida»).
+-- ---------------------------------------------------------------------
+create or replace function pg_temp.c3_cargo_libro(p_total numeric, p_fecha date, p_lineas jsonb) returns uuid
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_r jsonb;
+begin
+  v_r := fn_postear_interno(jsonb_build_object(
+    'camino', 'puente', 'fecha', p_fecha::text,
+    'descripcion', 'c3-pruebas: un cargo del banco que ya estaba registrado',
+    'origen_tabla', 'movimientos_banco', 'origen_id', gen_random_uuid()::text,
+    'lineas', jsonb_build_array(jsonb_build_object('cuenta', '2100-9998', 'monto', (-round(p_total, 2))::text, 'memo', 'c3-pruebas'))
+              || p_lineas,
+    'procedencia', jsonb_build_object('funcion', 'fn_banco_clasificar')));
+  return (v_r->>'id')::uuid;
+end $$;
+revoke execute on function pg_temp.c3_cargo_libro(numeric, date, jsonb) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c3_fila(p_recibo bigint, p_asiento uuid, p_origen text default 'toque') returns uuid
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_j  jsonb;
+  v_id uuid := gen_random_uuid();
+begin
+  select jsonb_build_object(
+           'id', v_id, 'recibo_id', p_recibo, 'movimiento_id', a.origen_id, 'asiento_id', a.id, 'orden', 2,
+           'monto', round(r.total, 2), 'origen', p_origen, 'creado_el', clock_timestamp(),
+           'documento', jsonb_strip_nulls(jsonb_build_object('total', round(r.total, 2)::text, 'fecha', r.fecha, 'proyecto_id', r.proyecto_id,
+                                                             'co', nullif(btrim(r.co), ''), 'categoria', lower(btrim(r.categoria)))))
+    into v_j
+    from recibos r, asientos a
+   where r.id = p_recibo and a.id = p_asiento;
+  perform set_config('mx_puente.escribe', 'puente_en_banco', true);
+  execute 'insert into public.puente_en_banco
+           select (jsonb_populate_record(null::public.puente_en_banco, $1 || jsonb_build_object(''sello'',
+                     public.fn_puentes_en_banco_sello(jsonb_populate_record(null::public.puente_en_banco, $1))))).*'
+    using v_j;
+  perform set_config('mx_puente.escribe', '', true);
+  return v_id;
+end $$;
+revoke execute on function pg_temp.c3_fila(bigint, uuid, text) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c3_cargo(p_n int, p_fecha date, p_monto numeric, p_linea jsonb) returns uuid
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_dueno uuid := current_setting('mx3.dueno')::uuid;
+  v_ext   text := 'c3-pruebas-u' || p_n;
+  v_mov   uuid;
+begin
+  begin
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', v_dueno, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    perform fn_banco_importar_filas(jsonb_build_object(
+      'origen', 'plaid', 'cuenta', current_setting('mx3.banco'), 'nombre', 'Plaid · c3-pruebas · ' || v_ext,
+      'filas', jsonb_build_array(jsonb_build_object(
+                 'id', v_ext, 'fecha', p_fecha::text, 'plaid_monto', p_monto::text,
+                 'descripcion', 'POS PURCHASE ZZ FERRETERIA C3 ' || (9100 + p_n), 'tipo', 'DEBIT', 'pendiente', false))));
+    select m.id into v_mov from movimientos_banco m where m.id_externo = v_ext order by m.importado_el desc limit 1;
+    execute 'set local role authenticated';
+    perform fn_banco_clasificar(v_mov, jsonb_build_array(p_linea),
+                                'c3-pruebas: registrado a mano antes de anotarse el gasto (se deshace)');
+    execute 'reset role';
+  exception
+    when sqlstate '55P03' then raise;
+    when others then
+      raise exception using errcode = 'MXT21',
+        message = format('c6 no dejó montar el cargo de prueba en esta base (%s: %s)', sqlstate, left(sqlerrm, 220));
+  end;
+  return v_mov;
+end $$;
+revoke execute on function pg_temp.c3_cargo(int, date, numeric, jsonb) from public, anon, authenticated, service_role;
+
+-- 151. (C-F44) LA TABLA DE LAS UNIONES. Solo el dueño la lee (RLS), la API
+--      no la escribe (authenticated y service_role solo leen; anon, ni eso),
+--      y su guarda no deja escribirla sin la marca de la transacción, ni
+--      cambiarle otra cosa que soltarla —una vez—, ni borrarla, ni
+--      truncarla. El «no» del dueño no se repite. (Con el c3 de antes la
+--      tabla no existía.)
+do $$
+declare
+  v_dueno  uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_equipo uuid := nullif(current_setting('mx3.equipo', true), '')::uuid;
+  v_obra   text := nullif(current_setting('mx3.obra', true), '');
+  v_desde  date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom    text := 'puente_en_banco: solo el dueño la lee, la API no la escribe, y ni con la marca se le cambia otra cosa que soltarla; no se borra ni se trunca';
+  v_esp    text := 'permisos=anon:- authenticated:SELECT service_role:SELECT rls=t policy=puente_en_banco_dueno:r dueno=1 api_insert=42501 '
+                   'api_update=42501 equipo=0 sin_marca=MX003 otra_columna=MX003 soltar=t dos_veces=f/MX003 delete=MX003 truncate=MX003 '
+                   'disparadores=2 no_repite=t control=t';
+  v_obt    text := '';
+  v_id     uuid;
+  v_id2    uuid;
+  v_x      text;
+  v_n      int;
+  v_mov    uuid := '00000000-0000-4000-a000-0000c3151001';
+begin
+  if v_dueno is null or v_obra is null or v_desde is null or v_equipo is null then
+    insert into _pruebas values (151, v_nom, v_esp, 'omitida: falta dueño, alguien del equipo, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415101, 'estado', 'sin_foto', 'total', '45.10', 'ruta', null));
+    v_id  := fn_puente_en_banco_no(-3415101, v_mov, 'c3-pruebas: son dos compras', v_dueno);
+    v_id2 := fn_puente_en_banco_no(-3415101, v_mov, 'c3-pruebas: otra vez lo mismo', v_dueno);
+    select string_agg(r || ':' || coalesce((select string_agg(p, '+' order by p)
+                                              from unnest(array['DELETE', 'INSERT', 'REFERENCES', 'SELECT', 'TRIGGER', 'TRUNCATE', 'UPDATE']) p
+                                             where has_table_privilege(r, 'public.puente_en_banco', p)), '-'), ' ' order by r)
+      into v_x
+      from unnest(array['anon', 'authenticated', 'service_role']) r;
+    v_obt := 'permisos=' || v_x;
+    select format(' rls=%s policy=%s', (select case when c.relrowsecurity then 't' else 'f' end from pg_class c
+                                         where c.oid = 'public.puente_en_banco'::regclass),
+                  coalesce((select string_agg(p.polname || ':' || p.polcmd::text, ',' order by p.polname) from pg_policy p
+                             where p.polrelid = 'public.puente_en_banco'::regclass), '-'))
+      into v_x;
+    v_obt := v_obt || v_x;
+    -- el dueño, por la API, la lee y no la escribe; alguien del equipo no ve nada
+    perform set_config('request.jwt.claims', json_build_object('sub', v_dueno, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    execute 'set local role authenticated';
+    select count(*) into v_n from puente_en_banco where recibo_id = -3415101;
+    v_obt := v_obt || ' dueno=' || v_n;
+    begin
+      insert into puente_en_banco (recibo_id, movimiento_id, monto, origen, documento, sello)
+      values (-3415101, gen_random_uuid(), 1, 'no', '{}'::jsonb, 'x');
+      v_x := 'ENTRÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' api_insert=' || v_x;
+    begin
+      update puente_en_banco set suelto_el = now(), suelto_causa = 'dueno' where id = v_id;
+      v_x := 'ENTRÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' api_update=' || v_x;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', v_equipo, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    execute 'set local role authenticated';
+    select count(*) into v_n from puente_en_banco where recibo_id = -3415101;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', '', true);
+    v_obt := v_obt || ' equipo=' || v_n;
+    -- la guarda, desde el SQL Editor
+    begin
+      insert into puente_en_banco (recibo_id, movimiento_id, monto, origen, documento, sello)
+      values (-3415101, gen_random_uuid(), 1, 'no', '{}'::jsonb, 'x');
+      v_x := 'ENTRÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' sin_marca=' || v_x;
+    begin
+      perform set_config('mx_puente.escribe', 'puente_en_banco', true);
+      update puente_en_banco set motivo = 'c3-pruebas: otro porqué' where id = v_id;
+      v_x := 'ENTRÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    perform set_config('mx_puente.escribe', '', true);
+    v_obt := v_obt || ' otra_columna=' || v_x;
+    v_obt := v_obt || ' soltar=' || case when fn_puente_en_banco_soltar(v_id, 'dueno', v_dueno) then 't' else 'f' end;
+    v_x := case when fn_puente_en_banco_soltar(v_id, 'dueno', v_dueno) then 't' else 'f' end;
+    begin
+      perform set_config('mx_puente.escribe', 'puente_en_banco', true);
+      update puente_en_banco set suelto_el = now() where id = v_id;
+      v_x := v_x || '/ENTRÓ';
+    exception when others then v_x := v_x || '/' || sqlstate;
+    end;
+    v_obt := v_obt || ' dos_veces=' || v_x;
+    begin
+      perform set_config('mx_puente.escribe', 'puente_en_banco', true);
+      delete from puente_en_banco where id = v_id;
+      v_x := 'ENTRÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' delete=' || v_x;
+    begin
+      perform set_config('mx_puente.escribe', 'puente_en_banco', true);
+      truncate public.puente_en_banco;
+      v_x := 'ENTRÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    perform set_config('mx_puente.escribe', '', true);
+    v_obt := v_obt || ' truncate=' || v_x;
+    v_obt := v_obt || format(' disparadores=%s no_repite=%s control=%s',
+                             (select count(*) from pg_trigger t where t.tgrelid = 'public.puente_en_banco'::regclass
+                                 and t.tgname like 'trg\_puente\_en\_banco\_%' and t.tgenabled = 'O' and not t.tgisinternal),
+                             case when v_id2 = v_id then 't' else 'f' end,
+                             (select case when bool_and(v.ok) and count(*) = 2 then 't' else 'f' end from fn_puentes_verificar() v
+                               where v.control in ('enlaces', 'triggers')));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 120);
+  end;
+  execute 'reset role';
+  insert into _pruebas values (151, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 152. (C-F44) UNIR. Un cargo de verdad del banco, registrado a mano por el
+--      dueño; después se anota su gasto en Operaciones, sin foto
+--      (pendiente/sin_foto). fn_puente_en_banco_unir los une: el gasto pasa a
+--      no_aplica/en_banco SIN un asiento más (ni reverso), con su fila
+--      sellada; unirlo otra vez dice «ya» y no repite; llega su foto y no
+--      entra otra vez; no se borra (MX003). Y lo que no se une: el mismo
+--      gasto a otro cargo, otro gasto al mismo cargo, uno que no dice lo
+--      mismo y uno que ya tiene su asiento propio (MX008 los cuatro).
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'unido a su cargo ya registrado, el gasto sin foto es no_aplica/en_banco sin un asiento más; no se repite, su foto no lo mete otra vez y no se borra';
+  v_esp   text := 'antes=pendiente/sin_foto unido=no_aplica/en_banco ya=f fila=solo:2:87.31:t otra_vez=t filas=1 asientos=+0 '
+                  'foto=no_aplica/en_banco:0 borrar=MX003 motivo=t lo_ve=1:solo de_asiento=1 otro_cargo=MX008 otro_gasto=MX008 '
+                  'distinto=MX008 propio=MX008 control=t';
+  v_obt   text := '';
+  v_m     uuid;
+  v_m2    uuid;
+  v_r     jsonb;
+  v_n     bigint;
+  v_x     text;
+  v_lin   jsonb;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (152, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    v_lin := jsonb_build_object('cuenta', current_setting('mx3.material'), 'proyecto_id', v_obra);
+    v_m  := pg_temp.c3_cargo(152, v_desde + 6, 87.31, v_lin);
+    v_m2 := pg_temp.c3_cargo(1522, v_desde + 7, 87.31, v_lin);
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415201, 'estado', 'sin_foto', 'total', '87.31', 'ruta', null,
+                                                 'fecha', (v_desde + 5)::text, 'metodo_pago', 'zelle', 'ultimos4', null));
+    v_obt := 'antes=' || pg_temp.c3_pd(-3415201);
+    select count(*) into v_n from asientos;
+    v_r := fn_puente_en_banco_unir(-3415201, v_m, 'solo', null, null);
+    v_obt := v_obt || format(' unido=%s ya=%s fila=%s', pg_temp.c3_pd(-3415201), case when (v_r->>'ya')::boolean then 't' else 'f' end,
+                             (select format('%s:%s:%s:%s', u.origen, u.orden, u.monto,
+                                            case when u.sello = fn_puentes_en_banco_sello(u)
+                                                  and u.asiento_id = (select m.asiento_id from movimientos_banco m where m.id = v_m)
+                                                 then 't' else 'f' end)
+                                from puente_en_banco u where u.id = (v_r->>'union')::uuid));
+    v_r := fn_puente_en_banco_unir(-3415201, v_m, 'toque', null, v_dueno);
+    v_obt := v_obt || format(' otra_vez=%s filas=%s asientos=+%s', case when (v_r->>'ya')::boolean then 't' else 'f' end,
+                             (select count(*) from puente_en_banco u where u.recibo_id = -3415201),
+                             (select count(*) from asientos) - v_n);
+    update recibos set ruta = 'recibos/c3-pruebas/5201.jpg', estado = 'leido' where id = -3415201;
+    v_obt := v_obt || format(' foto=%s:%s', pg_temp.c3_pd(-3415201),
+                             (select count(*) from asientos a where a.origen_tabla = 'recibos' and a.origen_id = '-3415201'));
+    begin
+      delete from recibos where id = -3415201;
+      v_x := 'SE BORRÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' borrar=' || v_x;
+    v_obt := v_obt || format(' motivo=%s lo_ve=%s:%s de_asiento=%s',
+      coalesce((select case when d.motivo like 'Ya está en el libro por el cargo de su banco: asiento % (%, del %, por 87.31), con la obra %. '
+                                                'La foto, si llega, queda como su comprobante; no entra otra vez.'
+                                 and d.motivo not like '%OJO%' then 't' else 'f' end
+                  from puente_documentos d where d.tabla = 'recibos' and d.documento_id = '-3415201'), 'f'),
+      jsonb_array_length(fn_puente_recibo_en_banco(-3415201)), fn_puente_recibo_en_banco(-3415201)->0->>'origen',
+      (select cardinality(fn_puente_en_banco_de_asiento(m.asiento_id)) from movimientos_banco m where m.id = v_m));
+    -- lo que no se une
+    begin
+      perform fn_puente_en_banco_unir(-3415201, v_m2, 'toque', null, v_dueno);
+      v_x := 'SE UNIÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' otro_cargo=' || v_x;
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415202, 'estado', 'sin_foto', 'total', '87.31', 'ruta', null,
+                                                 'fecha', (v_desde + 5)::text, 'metodo_pago', 'zelle', 'ultimos4', null));
+    begin
+      perform fn_puente_en_banco_unir(-3415202, v_m, 'toque', null, v_dueno);
+      v_x := 'SE UNIÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' otro_gasto=' || v_x;
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415203, 'estado', 'sin_foto', 'total', '88.31', 'ruta', null,
+                                                 'fecha', (v_desde + 5)::text, 'metodo_pago', 'zelle', 'ultimos4', null));
+    begin
+      perform fn_puente_en_banco_unir(-3415203, v_m2, 'toque', null, v_dueno);
+      v_x := 'SE UNIÓ';
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' distinto=' || v_x;
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415204, 'total', '87.31', 'fecha', (v_desde + 5)::text));
+    begin
+      perform fn_puente_en_banco_unir(-3415204, v_m2, 'toque', null, v_dueno);
+      v_x := case when pg_temp.c3_pd(-3415204) = 'contabilizado/-' then 'SE UNIÓ' else 'el recibo con foto no entró: ' || pg_temp.c3_pd(-3415204) end;
+    exception when others then v_x := case when pg_temp.c3_pd(-3415204) = 'contabilizado/-' then sqlstate
+                                            else 'el recibo con foto no entró: ' || pg_temp.c3_pd(-3415204) end;
+    end;
+    v_obt := v_obt || ' propio=' || v_x;
+    v_obt := v_obt || ' control=' || (select case when v.ok then 't' else 'f' end from fn_puentes_verificar() v where v.control = 'enlaces');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT21' then v_obt := 'omitida: ' || sqlerrm;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 120);
+  end;
+  execute 'reset role';
+  insert into _pruebas values (152, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 153. (C-F44) UNIDO POR LA TABLA, Y DESPUÉS CAMBIA. El gasto unido a un
+--      cargo ya registrado (la fila de puente_en_banco, sin nada en la
+--      procedencia del asiento) se porta como el del caso de C-F43: si
+--      cambia su total, su CO, su categoría o su obra, espera
+--      (pendiente/en_banco_cambio) y no postea nada; como estaba, vuelve a
+--      en_banco; anulado, no_aplica/anulado, y des-anulado vuelve; «rehacer»
+--      no lo fuerza.
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'unido por la tabla: un cambio de total, CO, categoría u obra lo deja en espera (en_banco_cambio) sin postear; anular, des-anular y rehacer, como el de C-F43';
+  v_esp   text := 'unido=no_aplica/en_banco total=pendiente/en_banco_cambio:0 co=pendiente/en_banco_cambio:0 '
+                  'categoria=pendiente/en_banco_cambio:0 obra=pendiente/en_banco_cambio:0 igual=no_aplica/en_banco:0 '
+                  'anulado=no_aplica/anulado vuelve=no_aplica/en_banco:0 rehacer=no_aplica/en_banco:0 control=t';
+  v_obt   text := '';
+  v_a     uuid;
+  v_n     bigint;
+  v_x     text;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (153, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    v_a := pg_temp.c3_cargo_libro(132.40, v_desde + 4, jsonb_build_array(jsonb_build_object(
+             'cuenta', current_setting('mx3.material'), 'monto', '132.40', 'proyecto_id', v_obra, 'co', 'CO-9', 'memo', 'c3-pruebas')));
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415301, 'estado', 'sin_foto', 'total', '132.40', 'ruta', null, 'co', 'CO-9'));
+    perform pg_temp.c3_fila(-3415301, v_a, 'solo');
+    perform fn_puente_recibo(-3415301, 'banco');
+    v_obt := 'unido=' || pg_temp.c3_pd(-3415301);
+    select count(*) into v_n from asientos;
+    update recibos set total = 137.40 where id = -3415301;
+    v_obt := v_obt || format(' total=%s:%s', pg_temp.c3_pd(-3415301), (select count(*) from asientos) - v_n);
+    update recibos set total = 132.40, co = 'CO-1' where id = -3415301;
+    v_obt := v_obt || format(' co=%s:%s', pg_temp.c3_pd(-3415301), (select count(*) from asientos) - v_n);
+    update recibos set co = 'CO-9', categoria = 'combustible' where id = -3415301;
+    v_obt := v_obt || format(' categoria=%s:%s', pg_temp.c3_pd(-3415301), (select count(*) from asientos) - v_n);
+    update recibos set categoria = 'material', proyecto_id = null where id = -3415301;
+    v_obt := v_obt || format(' obra=%s:%s', pg_temp.c3_pd(-3415301), (select count(*) from asientos) - v_n);
+    update recibos set proyecto_id = v_obra where id = -3415301;
+    v_obt := v_obt || format(' igual=%s:%s', pg_temp.c3_pd(-3415301), (select count(*) from asientos) - v_n);
+    perform fn_recibo_anular(-3415301, 'c3-pruebas: anulado después de unido');
+    v_obt := v_obt || ' anulado=' || pg_temp.c3_pd(-3415301);
+    perform fn_recibo_desanular(-3415301, 'c3-pruebas: no era');
+    v_obt := v_obt || format(' vuelve=%s:%s', pg_temp.c3_pd(-3415301), (select count(*) from asientos) - v_n);
+    begin
+      perform fn_puentes_rehacer('recibos', '-3415301', 'c3-pruebas: a ver si lo fuerza');
+      v_x := format('%s:%s', pg_temp.c3_pd(-3415301), (select count(*) from asientos) - v_n);
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' rehacer=' || v_x;
+    v_obt := v_obt || ' control=' || (select case when v.ok then 't' else 'f' end from fn_puentes_verificar() v where v.control = 'enlaces');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 120);
+  end;
+  insert into _pruebas values (153, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 154. (C-F44) EL ENLACE MUERE CON SU ASIENTO, Y EL MISMO ASIENTO NO CUENTA
+--      DOS VECES. a) Reversado el asiento del cargo SIN soltar la fila, el
+--      gasto vuelve a esperar al replanear (pendiente/sin_foto), la función
+--      ya no lo ve, y con su foto entra por su puente una vez (1/0): la fila
+--      sin soltar de un asiento muerto no vale nada. b) Un asiento que ya
+--      nombra al recibo en su procedencia (C-F43) y además tiene fila en la
+--      tabla cuenta UNA vez (sin el «OJO: lo enlazan dos asientos»). c) Dos
+--      asientos distintos, uno por cada fuente: son dos, el plan lo avisa y
+--      el control «enlaces» se pone en rojo.
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := 'el enlace por la tabla vale solo con su asiento vivo; el mismo asiento por las dos fuentes cuenta una vez, y dos asientos distintos se avisan';
+  v_esp   text := 'unido=no_aplica/en_banco reversado=pendiente/sin_foto lo_ve=f fila_sin_soltar=t con_foto=contabilizado/-:1/0 '
+                  'doble_fuente=1:no_aplica/en_banco:ojo=f control=t dos_asientos=2:ojo=t control=f';
+  v_obt   text := '';
+  v_a     uuid;
+  v_a2    uuid;
+  v_lin   jsonb;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (154, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    v_lin := jsonb_build_array(jsonb_build_object('cuenta', current_setting('mx3.material'), 'monto', '64.20', 'proyecto_id', v_obra,
+                                                  'memo', 'c3-pruebas'));
+    -- a)
+    v_a := pg_temp.c3_cargo_libro(64.20, v_desde + 4, v_lin);
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415401, 'estado', 'sin_foto', 'total', '64.20', 'ruta', null));
+    perform pg_temp.c3_fila(-3415401, v_a, 'solo');
+    perform fn_puente_recibo(-3415401, 'banco');
+    v_obt := 'unido=' || pg_temp.c3_pd(-3415401);
+    perform fn_reversar_interno(v_a, 'c3-pruebas: se deshace el registro del cargo', 'reverso', '{}'::jsonb);
+    perform fn_puente_recibo(-3415401, 'banco');
+    v_obt := v_obt || format(' reversado=%s lo_ve=%s fila_sin_soltar=%s', pg_temp.c3_pd(-3415401),
+                             case when fn_puente_recibo_en_banco(-3415401) is null then 'f' else 't' end,
+                             (select case when count(*) = 1 and bool_and(u.suelto_el is null) then 't' else 'f' end
+                                from puente_en_banco u where u.recibo_id = -3415401));
+    update recibos set ruta = 'recibos/c3-pruebas/5401.jpg', estado = 'leido' where id = -3415401;
+    v_obt := v_obt || format(' con_foto=%s:%s', pg_temp.c3_pd(-3415401), pg_temp.c3_cuantos('recibos', '-3415401'));
+    -- b)
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415402, 'estado', 'sin_foto', 'total', '64.20', 'ruta', null));
+    v_a := pg_temp.c3_enlazar(-3415402);
+    perform pg_temp.c3_fila(-3415402, v_a, 'toque');
+    perform fn_puente_recibo(-3415402, 'banco');
+    v_obt := v_obt || format(' doble_fuente=%s:%s:ojo=%s control=%s', jsonb_array_length(fn_puente_recibo_en_banco(-3415402)),
+                             pg_temp.c3_pd(-3415402),
+                             (select case when d.motivo like '%OJO%' then 't' else 'f' end from puente_documentos d
+                               where d.tabla = 'recibos' and d.documento_id = '-3415402'),
+                             (select case when v.ok then 't' else 'f' end from fn_puentes_verificar() v where v.control = 'enlaces'));
+    -- c)
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415403, 'estado', 'sin_foto', 'total', '64.20', 'ruta', null));
+    v_a  := pg_temp.c3_enlazar(-3415403);
+    v_a2 := pg_temp.c3_cargo_libro(64.20, v_desde + 4, v_lin);
+    perform pg_temp.c3_fila(-3415403, v_a2, 'toque');
+    perform fn_puente_recibo(-3415403, 'banco');
+    v_obt := v_obt || format(' dos_asientos=%s:ojo=%s control=%s', jsonb_array_length(fn_puente_recibo_en_banco(-3415403)),
+                             (select case when d.motivo like '%OJO%' then 't' else 'f' end from puente_documentos d
+                               where d.tabla = 'recibos' and d.documento_id = '-3415403'),
+                             (select case when v.ok then 't' else 'f' end from fn_puentes_verificar() v where v.control = 'enlaces'));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 120);
+  end;
+  insert into _pruebas values (154, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 155. (C-F44) «DICE LO MISMO», Y LO QUE VE EL CONTROL. fn_puentes_en_banco_igual:
+--      igual con la misma cuenta, obra y CO; «obra» si el gasto dice otra;
+--      «co» si la línea no lleva su CO; «cuenta» si la línea fue a otra
+--      cuenta (o la categoría del gasto no tiene cuenta); «partido» si el
+--      asiento tiene más de dos líneas o es de otro monto; y en una cuenta
+--      que NO lleva obra, la línea sin obra ni CO es lo mismo aunque el
+--      gasto los traiga. El dueño la puede leer por la API; las que
+--      escriben, nadie. Y fn_puentes_verificar ve una fila tocada por fuera
+--      (su sello ya no coincide) y un disparador de la tabla apagado.
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := '«dice lo mismo» distingue obra, CO, cuenta y partido, y da por igual la cuenta que no lleva obra; el control ve un sello roto y un disparador apagado';
+  v_esp   text := 'igual=t:[] otra_obra=f:[obra] sin_co=f:[co] otra_cuenta=f:[cuenta] partido=f:[partido] otro_monto=f:[partido] '
+                  'no_lleva_obra=t:[] sin_cuenta=f:[cuenta] api=t internas=0 sello_roto=f sano=t disparador=f otra_vez=t';
+  v_obt   text := '';
+  v_a     uuid;
+  v_b     uuid;
+  v_otra  text;
+  v_id    uuid;
+  v_x     text;
+  v_mat   text := current_setting('mx3.material', true);
+  v_veh   text := current_setting('mx3.vehiculo', true);
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (155, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  select c.codigo into v_otra from cuentas c
+   where c.tipo = 'costo' and c.regla_obra = 'obligatoria' and c.regla_cost_code <> 'prohibida' and c.activa and c.imputable
+     and c.codigo <> v_mat
+   order by c.codigo limit 1;
+  if v_otra is null then
+    insert into _pruebas values (155, v_nom, v_esp, 'omitida: no hay otra cuenta de costo con obra', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415501, 'estado', 'sin_foto', 'total', '50.00', 'ruta', null, 'co', 'CO-9'));
+    v_a := pg_temp.c3_cargo_libro(50, v_desde + 4, jsonb_build_array(jsonb_build_object(
+             'cuenta', v_mat, 'monto', '50.00', 'proyecto_id', v_obra, 'co', 'CO-9', 'memo', 'c3-pruebas')));
+    select format('igual=%s:%s', case when (j->>'igual')::boolean then 't' else 'f' end, replace((j->'difs')::text, '"', ''))
+      into v_x from (select fn_puentes_en_banco_igual(-3415501, v_a) as j) q;
+    v_obt := v_x;
+    update recibos set proyecto_id = null where id = -3415501;
+    select format(' otra_obra=%s:%s', case when (j->>'igual')::boolean then 't' else 'f' end, replace((j->'difs')::text, '"', ''))
+      into v_x from (select fn_puentes_en_banco_igual(-3415501, v_a) as j) q;
+    v_obt := v_obt || v_x;
+    update recibos set proyecto_id = v_obra where id = -3415501;
+    v_b := pg_temp.c3_cargo_libro(50, v_desde + 4, jsonb_build_array(jsonb_build_object(
+             'cuenta', v_mat, 'monto', '50.00', 'proyecto_id', v_obra, 'memo', 'c3-pruebas')));
+    select format(' sin_co=%s:%s', case when (j->>'igual')::boolean then 't' else 'f' end, replace((j->'difs')::text, '"', ''))
+      into v_x from (select fn_puentes_en_banco_igual(-3415501, v_b) as j) q;
+    v_obt := v_obt || v_x;
+    v_b := pg_temp.c3_cargo_libro(50, v_desde + 4, jsonb_build_array(jsonb_build_object(
+             'cuenta', v_otra, 'monto', '50.00', 'proyecto_id', v_obra, 'co', 'CO-9', 'memo', 'c3-pruebas')));
+    select format(' otra_cuenta=%s:%s', case when (j->>'igual')::boolean then 't' else 'f' end, replace((j->'difs')::text, '"', ''))
+      into v_x from (select fn_puentes_en_banco_igual(-3415501, v_b) as j) q;
+    v_obt := v_obt || v_x;
+    v_b := pg_temp.c3_cargo_libro(50, v_desde + 4, jsonb_build_array(
+             jsonb_build_object('cuenta', v_mat, 'monto', '30.00', 'proyecto_id', v_obra, 'co', 'CO-9', 'memo', 'c3-pruebas'),
+             jsonb_build_object('cuenta', v_mat, 'monto', '20.00', 'proyecto_id', v_obra, 'co', 'CO-9', 'memo', 'c3-pruebas')));
+    select format(' partido=%s:%s', case when (j->>'igual')::boolean then 't' else 'f' end, replace((j->'difs')::text, '"', ''))
+      into v_x from (select fn_puentes_en_banco_igual(-3415501, v_b) as j) q;
+    v_obt := v_obt || v_x;
+    update recibos set total = 51.00 where id = -3415501;
+    select format(' otro_monto=%s:%s', case when (j->>'igual')::boolean then 't' else 'f' end, replace((j->'difs')::text, '"', ''))
+      into v_x from (select fn_puentes_en_banco_igual(-3415501, v_a) as j) q;
+    v_obt := v_obt || v_x;
+    update recibos set total = 50.00 where id = -3415501;
+    -- la cuenta que no lleva obra: el gasto trae obra y CO, la línea no, y es lo mismo
+    perform pg_temp.c3_recibo(jsonb_build_object('id', -3415502, 'estado', 'sin_foto', 'total', '40.00', 'ruta', null, 'co', 'CO-9',
+                                                 'categoria', 'combustible'));
+    v_b := pg_temp.c3_cargo_libro(40, v_desde + 4, jsonb_build_array(jsonb_build_object('cuenta', v_veh, 'monto', '40.00',
+                                                                                       'memo', 'c3-pruebas')));
+    select format(' no_lleva_obra=%s:%s', case when (j->>'igual')::boolean then 't' else 'f' end, replace((j->'difs')::text, '"', ''))
+      into v_x from (select fn_puentes_en_banco_igual(-3415502, v_b) as j) q;
+    v_obt := v_obt || v_x;
+    -- la categoría sin cuenta
+    update recibos set categoria = null where id = -3415501;
+    select format(' sin_cuenta=%s:%s', case when (j->>'igual')::boolean then 't' else 'f' end, replace((j->'difs')::text, '"', ''))
+      into v_x from (select fn_puentes_en_banco_igual(-3415501, v_a) as j) q;
+    v_obt := v_obt || v_x;
+    update recibos set categoria = 'material' where id = -3415501;
+    -- el dueño la lee por la API; las que escriben no las ejecuta ningún rol de la API
+    perform set_config('request.jwt.claims', json_build_object('sub', v_dueno, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    execute 'set local role authenticated';
+    v_x := case when (fn_puentes_en_banco_igual(-3415501, v_a)->>'igual')::boolean then 't' else 'f' end;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', '', true);
+    v_obt := v_obt || format(' api=%s internas=%s', v_x,
+      (select count(*) from unnest(array['anon', 'authenticated', 'service_role']) r,
+                            unnest(array['fn_puente_en_banco_unir(bigint,uuid,text,text,uuid)', 'fn_puente_en_banco_soltar(uuid,text,uuid)',
+                                         'fn_puente_en_banco_no(bigint,uuid,text,uuid)', 'fn_puente_en_banco_de_asiento(uuid)',
+                                         'fn_puente_en_banco_documento(bigint)', 'fn_puente_en_banco_guarda()',
+                                         'fn_puente_recibo_en_banco(bigint)']) f
+        where has_function_privilege(r, 'public.' || f, 'execute'))
+      + (select count(*) from unnest(array['anon', 'service_role']) r,
+                              unnest(array['fn_puentes_en_banco_igual(bigint,uuid)', 'fn_puentes_en_banco_sello(puente_en_banco)']) f
+          where has_function_privilege(r, 'public.' || f, 'execute')));
+    -- el control: un sello roto y un disparador apagado
+    v_id := pg_temp.c3_fila(-3415501, v_a, 'toque');
+    alter table public.puente_en_banco disable trigger trg_puente_en_banco_guarda;
+    update puente_en_banco set monto = 49.00 where id = v_id;
+    v_obt := v_obt || ' sello_roto=' || (select case when v.ok then 't' else 'f' end from fn_puentes_verificar() v where v.control = 'enlaces');
+    update puente_en_banco set monto = 50.00 where id = v_id;
+    v_obt := v_obt || ' sano=' || (select case when v.ok then 't' else 'f' end from fn_puentes_verificar() v where v.control = 'enlaces');
+    v_obt := v_obt || ' disparador=' || (select case when v.ok then 't' else 'f' end from fn_puentes_verificar() v where v.control = 'triggers');
+    alter table public.puente_en_banco enable trigger trg_puente_en_banco_guarda;
+    v_obt := v_obt || ' otra_vez=' || (select case when v.ok then 't' else 'f' end from fn_puentes_verificar() v where v.control = 'triggers');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 120);
+  end;
+  execute 'reset role';
+  insert into _pruebas values (155, v_nom, v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 
