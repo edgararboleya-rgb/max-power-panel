@@ -1,0 +1,80 @@
+-- =====================================================================
+-- Arreglo del 23-dic-2026, SEGUNDA PARTE DE DOS: LA BANDEJA, LOS GASTOS DE
+-- OPERACIONES SIN FOTO Y LOS DEPÓSITOS QUE SON TUYOS. Esta parte pone al
+-- día la Bandeja. Va DESPUÉS de la primera
+-- (2026-12-23-bandeja-gastos-y-depositos-1de2.sql, que pone los puentes y
+-- el banco): sin ella no entra, y lo dice. Se pega ENTERA en el SQL Editor
+-- y se ejecuta (Run) de una vez. Pegarla otra vez no cambia nada: dice «ya
+-- tenía».
+--
+-- QUÉ TRAE EL ARREGLO ENTERO (las dos partes):
+--   1. EL CARGO DEL BANCO QUE CUADRA CON UN GASTO QUE ANOTASTE EN
+--      OPERACIONES SIN FOTO ENTRA CON ESE GASTO: con su cuenta, su obra y
+--      su CO, y queda unido a él. ENTRA SOLO únicamente el caso sin dudas:
+--      un solo gasto para ese cargo y un solo cargo para ese gasto,
+--      confirmado por la tarjeta o porque el banco nombra al comercio (su
+--      NOMBRE: no vale la ciudad, ni una palabra que llevan muchos
+--      comercios), con la regla de su categoría confirmada y lo de «entra
+--      solo» encendido. Todo lo demás se pregunta, y la tarjeta dice por
+--      qué: dos gastos por el mismo monto, un gasto que cuadra con dos
+--      cargos, el gasto fechado después del cargo, un Zelle, un registro
+--      que ya deshiciste…
+--   2. EL GASTO SIN FOTO CUYO CARGO YA ESTABA REGISTRADO (a mano, o por una
+--      regla) SE UNE A ESE REGISTRO, sin tocar el libro. Solo, cuando el
+--      gasto y el registro dicen lo mismo: la misma cuenta, la misma obra y
+--      el mismo CO, un solo gasto y un solo cargo, el mes abierto y la
+--      cuenta sin conciliar hasta ese día. Si dicen cosas distintas, o hay
+--      dos que cuadran, la Bandeja lo avisa arriba y dice qué cambia: se
+--      une con un toque, o se deja dicho que son dos compras. La foto que
+--      llega después solo se adjunta: esa compra no entra dos veces.
+--   3. EL DEPÓSITO QUE ES TUYO, NO DE LA EMPRESA: en la tarjeta de un
+--      depósito sale a la vista «Es mío, no de la empresa», que lo registra
+--      ahí mismo con su explicación (no es una venta, y la empresa no te lo
+--      queda debiendo); el siguiente depósito de la misma persona sale
+--      propuesto así y se confirma con un toque. Nunca entra solo. Si ese
+--      monto cuadra justo con algo que te deben cobrar, la Bandeja lo frena
+--      y lo pregunta.
+--   4. El aviso de un gasto al que le falta un dato dice cuál.
+--
+-- ESTA SEGUNDA PARTE pone, tal cual están en c17-bandeja.sql de hoy: las
+-- funciones de la Bandeja que cambian o son nuevas, un interruptor nuevo
+-- (que el caso sin dudas del punto 1 entre solo: nace ENCENDIDO; todavía no
+-- tiene casilla en la pantalla, se apaga pidiéndolo) y la marca de la capa.
+-- NO REGISTRA NADA Y NO UNE NADA: no toca ningún movimiento, asiento,
+-- recibo ni registro. Lo que entra solo y lo que se reconoce solo pasa
+-- DESPUÉS: al abrir la Bandeja, o con la tarea de la base (que corre sola
+-- dos veces al día), lo que ocurra antes; cada uno sale en «Registrado
+-- solo», con su «Deshacer». Ninguna función nueva con permisos de dueño de
+-- la base, y ninguna para quien no tiene sesión.
+--
+-- ANTES DE PEGAR NADA (antes de la primera parte) se puede mirar, sin tocar
+-- nada, qué hará la Bandeja después:
+--   docs/conta/consultas/2026-12-23-gasto-sin-foto-previa.sql
+--   docs/conta/consultas/2026-12-23-gasto-ya-registrado-previa.sql
+-- Las últimas filas «ok:» de esta parte dicen cuántos son HOY de cada
+-- clase, contados por la Bandeja nueva: tienen que ser los mismos que
+-- enseñaron esas dos consultas (si entre tanto no llegó ningún gasto ni
+-- ningún cargo).
+--
+-- ANTES DE TOCAR NADA esta parte mira que la base esté como se espera: la
+-- primera parte puesta y entera, la Bandeja como quedó el 18-dic (o ya con
+-- esta parte puesta), cada función que cambia tal como la dejó su último
+-- pegado, las huellas del banco y del libro selladas y sus protecciones en
+-- verde. Si no, se para con un error («NO se aplicó, no se tocó nada») y
+-- dice qué hacer. AL FINAL lo comprueba en la base y enseña unas filas que
+-- empiezan por «ok:».
+--
+-- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
+-- espera»: el interruptor nuevo pide un momento la configuración de la
+-- Bandeja; si la app la estaba usando, el pegado espera como mucho medio
+-- segundo y se para, sin tocar nada. Se vuelve a pegar en un minuto, mejor
+-- con la app cerrada.
+--
+-- DESPUÉS, EN LA MISMA SENTADA: el archivo privado de los dos depósitos (no
+-- está en este repositorio) y publicar la app de hoy. Con esta base y la
+-- pantalla de ANTES lo que entra solo entra, sale en «Registrado solo» y se
+-- deshace; pero esa pantalla no enseña los avisos nuevos ni la opción «Es
+-- mío, no de la empresa» como quedan hoy: por eso se publica en la misma
+-- sentada.
+-- =====================================================================
+set local lock_timeout = '500ms';
