@@ -44,6 +44,9 @@ avi() { export AVISO_URL="http://127.0.0.1:$PA/$1$X"; }
 
 echo "== montaje"
 limpiar_previo() { GUARDAR=si limpiar; }; limpiar_previo; procesos=()
+# El servidor es compartido: los roles que ya estaban son de otras pruebas y no cuentan.
+otros="$(su_sql -Atc "select string_agg(regexp_replace(rolname, '([^A-Za-z0-9_])', '[\\1]', 'g'), '|') from pg_roles where rolname !~ '^pg_'")"
+export ROLES_OMITIR="$ROLES_OMITIR|$otros"
 MINIO_ROOT_USER=raiz MINIO_ROOT_PASSWORD=raizraiz minio server "$W/minio" --address "127.0.0.1:$PM" --quiet >"$W/minio.log" 2>&1 & procesos+=($!)
 python3 "$AQUI/b2-falso.py" "$PB" "$W/maestra.txt" 2>"$W/b2.log" & procesos+=($!)
 : > "$W/avisos.txt"; python3 "$AQUI/avisos-falso.py" "$PA" "$W/avisos.txt" & procesos+=($!)
@@ -76,14 +79,14 @@ create role ${PRE}ensayador login superuser password 'ensayo$X';
 create database ${PRE}origen; create database ${PRE}ensayo template template0; create database ${PRE}destino template template0;
 SQL
 si $? "roles: el dueño NO es superusuario, como el 'postgres' de Supabase"
-{ con_sql gestionado-supabase.sql; con_sql origen.sql; } | su_sql -d ${PRE}origen >"$W/origen.log" 2>&1; si $? "base inventada"
+{ con_sql gestionado-supabase.sql; con_sql origen.sql; } | su_sql -d "${PRE}origen" >"$W/origen.log" 2>&1; si $? "base inventada"
 
 echo "== usuario de solo lectura"
 sed "s/respaldo/${PRE}lector/g; s/${PRE}lector\.clave/respaldo.clave/g" "$REPO/sql/rol-respaldo.sql" > "$W/rol.sql"
-adm() { PGPASSWORD="admin$X" psql -X -q -At -h 127.0.0.1 -p 5433 -U ${PRE}admin "$@"; }
-BD_CLAVE="$(adm -d ${PRE}origen -f "$W/rol.sql" 2>"$W/rol.log")"; export BD_CLAVE
+adm() { PGPASSWORD="admin$X" psql -X -q -At -h 127.0.0.1 -p 5433 -U "${PRE}admin" "$@"; }
+BD_CLAVE="$(adm -d "${PRE}origen" -f "$W/rol.sql" 2>"$W/rol.log")"; export BD_CLAVE
 [ ${#BD_CLAVE} -eq 64 ]; si $? "lo crea un usuario que no es superusuario; la clave sale una vez (64 letras)"
-lee() { PGPASSWORD="$BD_CLAVE" psql -X -q -At -h 127.0.0.1 -p 5433 -U ${PRE}lector -d ${PRE}origen "$@" 2>&1; }
+lee() { PGPASSWORD="$BD_CLAVE" psql -X -q -At -h 127.0.0.1 -p 5433 -U "${PRE}lector" -d "${PRE}origen" "$@" 2>&1; }
 [ "$(lee -c 'select count(*) from gastos')" = 120000 ]; si $? "lee todas las filas de una tabla con RLS forzado"
 [ "$(lee -c 'select count(*) from auth.users')" = 25 ]; si $? "lee auth.users"
 lee -c "set default_transaction_read_only = off" -c "insert into vacia values (1)" | grep -q 'permission denied'; si $? "no puede escribir ni quitando el modo de solo lectura"
@@ -92,8 +95,8 @@ lee -c "set default_transaction_read_only = off" -c "create table public.t (i in
 lee -c "select escribe_a_escondidas()" | grep -q 'read-only'; si $? "una funcion que escribe, abierta a todos: el modo de solo lectura la frena"
 lee -c "set default_transaction_read_only = off" -c "begin; select escribe_a_escondidas(); rollback" | grep -qx 1; si $? "LIMITE conocido: quitando ese modo, una funcion SECURITY DEFINER abierta a PUBLIC si escribiria"
 
-( PGPASSWORD="$BD_CLAVE" psql -X -q -At -h 127.0.0.1 -p 5433 -U ${PRE}lector -d ${PRE}origen -c "select pg_sleep(20)" >"$W/vieja.txt" 2>&1; echo "salio $?" >> "$W/vieja.txt" ) & vieja=$!
-sleep 1; CLAVE_VIEJA="$BD_CLAVE"; BD_CLAVE="$(adm -d ${PRE}origen -f "$W/rol.sql" 2>>"$W/rol.log")"; sleep 1
+( PGPASSWORD="$BD_CLAVE" psql -X -q -At -h 127.0.0.1 -p 5433 -U "${PRE}lector" -d "${PRE}origen" -c "select pg_sleep(20)" >"$W/vieja.txt" 2>&1; echo "salio $?" >> "$W/vieja.txt" ) & vieja=$!
+sleep 1; CLAVE_VIEJA="$BD_CLAVE"; BD_CLAVE="$(adm -d "${PRE}origen" -f "$W/rol.sql" 2>>"$W/rol.log")"; sleep 1
 grep -q 'salio 2' "$W/vieja.txt" && [ "$BD_CLAVE" != "$CLAVE_VIEJA" ] && [ ${#BD_CLAVE} -eq 64 ] && [ "$(lee -c 'select count(*) from notas')" = 3 ]; si $? "clave robada: al correr el SQL otra vez se corta al que estaba dentro y sale clave nueva"
 wait "$vieja" 2>/dev/null
 [ "$(su_sql -At -c "select count(*) from pg_auth_members where roleid = '${PRE}lector'::regrole and (inherit_option or set_option)")" = 0 ]; si $? "y el que lo corre no se queda con permisos de mas"
@@ -109,10 +112,10 @@ peso() { mc du --json m/copias | tail -1 | grep -o '"size":[0-9]*' | cut -d: -f2
 p1=$(peso); corre base-2 "$S/respaldar-base.sh"; si $RC "segunda copia"; p2=$(peso)
 echo "        subido: la primera $((p1 / 1024)) KB, la segunda $(((p2 - p1) / 1024)) KB"
 [ "$p1" -gt 1000000 ] && [ "$p2" -gt "$p1" ] && [ $(((p2 - p1) * 20)) -lt "$p1" ]; si $? "la segunda sube menos del 5 %"
-( while :; do su_sql -d ${PRE}origen -c "alter table gastos disable trigger no_correr; insert into gastos (obra, nota, monto) select 1, 'v', 1 from generate_series(1, 50); insert into notas select max(id) + 1, 'viva' from notas; alter table gastos enable trigger no_correr" >/dev/null 2>&1; done ) & vivo=$!
+( while :; do su_sql -d "${PRE}origen" -c "alter table gastos disable trigger no_correr; insert into gastos (obra, nota, monto) select 1, 'v', 1 from generate_series(1, 50); insert into notas select max(id) + 1, 'viva' from notas; alter table gastos enable trigger no_correr" >/dev/null 2>&1; done ) & vivo=$!
 corre base-viva "$S/respaldar-base.sh"; si $RC "copia mientras la app escribe sin parar"
 kill $vivo; wait $vivo 2>/dev/null
-ensayo() { env PGHOST=127.0.0.1 PGPORT=5433 PGUSER=${PRE}ensayador PGPASSWORD="ensayo$X" PGDATABASE=${PRE}ensayo "$@"; }
+ensayo() { env PGHOST=127.0.0.1 PGPORT=5433 PGUSER="${PRE}ensayador" PGPASSWORD="ensayo$X" PGDATABASE="${PRE}ensayo" "$@"; }
 vaciar() { su_sql -c "drop database if exists ${PRE}ensayo" -c "create database ${PRE}ensayo template template0"; }
 
 echo "== respaldo de los archivos"
@@ -127,10 +130,10 @@ echo "== ensayo semanal de restauracion"
 avi prueba; corre prueba-1 ensayo "$S/probar-restauracion.sh"; si $RC "restaura la copia tomada con la app escribiendo y todo cuadra"
 [ "$(avisos "prueba$X")" = "/start," ]; si $? "aviso /start y bien"
 grep -q 'muestra: 40 iguales' "$W/reg/prueba-1.log"; si $? "40 archivos iguales byte a byte a Storage"
-[ "$(su_sql -At -d ${PRE}ensayo -c "select nextval('folio')")" = 102 ]; si $? "la secuencia sigue donde iba"
-[ "$(su_sql -At -d ${PRE}ensayo -c "select n from mv")" = 3000 ]; si $? "la vista materializada vuelve llena"
-[ "$(su_sql -At -d ${PRE}ensayo -c "select count(*) from pg_policy")" = 3 ]; si $? "las 3 reglas volvieron, tambien la de storage"
-[ "$(su_sql -At -d ${PRE}ensayo -c "select count(*) from vault.secrets")" = 0 ]; si $? "los valores del Vault no viajan"
+[ "$(su_sql -At -d "${PRE}ensayo" -c "select nextval('folio')")" = 102 ]; si $? "la secuencia sigue donde iba"
+[ "$(su_sql -At -d "${PRE}ensayo" -c "select n from mv")" = 3000 ]; si $? "la vista materializada vuelve llena"
+[ "$(su_sql -At -d "${PRE}ensayo" -c "select count(*) from pg_policy")" = 3 ]; si $? "las 3 reglas volvieron, tambien la de storage"
+[ "$(su_sql -At -d "${PRE}ensayo" -c "select count(*) from vault.secrets")" = 0 ]; si $? "los valores del Vault no viajan"
 # Copias estropeadas: se saca una copia, se cambia, y tiene que fallar.
 estropear() { # NOMBRE  orden-sed  archivo
   local d="$W/est-$1"; rm -rf "$d"; mkdir -p "$d"
@@ -171,8 +174,8 @@ mkdir "$W/falso"; REAL="$(command -v restic)"
 almacen() { RESTIC_PASSWORD="$RESTIC_CLAVE" AWS_ACCESS_KEY_ID="$B2_LLAVE_ID" AWS_SECRET_ACCESS_KEY="$B2_LLAVE_SECRETA" "$@"; }
 cuantos() { almacen restic list locks --no-lock 2>/dev/null | wc -l; }
 morir() { # un "restic check" en OTRO equipo, muy lento; deja su numero en LENTO
-  (export RESTIC_PASSWORD="$RESTIC_CLAVE" AWS_ACCESS_KEY_ID="$B2_LLAVE_ID" AWS_SECRET_ACCESS_KEY="$B2_LLAVE_SECRETA"
-   exec unshare --uts bash -c 'hostname otro-equipo; exec "$@"' x "$REAL" check --read-data --limit-download 20) >/dev/null 2>&1 & LENTO=$!
+  (exec env RESTIC_PASSWORD="$RESTIC_CLAVE" AWS_ACCESS_KEY_ID="$B2_LLAVE_ID" AWS_SECRET_ACCESS_KEY="$B2_LLAVE_SECRETA" \
+    unshare --uts bash -c 'hostname otro-equipo; exec "$@"' x "$REAL" check --read-data --limit-download 20) >/dev/null 2>&1 & LENTO=$!
   for _ in $(seq 40); do [ "$(cuantos)" -eq 0 ] || break; sleep 0.5; done; }
 morir; kill -9 "$LENTO"; wait "$LENTO" 2>/dev/null
 almacen restic unlock >/dev/null 2>&1; [ "$(cuantos)" = 1 ]; si $? "queda un candado que 'restic unlock' no quita (es de otro equipo y reciente)"
@@ -271,8 +274,8 @@ corre todo-mismo-s3 "$S/restaurar-supabase.sh"; [ $RC -ne 0 ] && grep -q 'archiv
 PD=$((P + 3)); MINIO_ROOT_USER="destino$X" MINIO_ROOT_PASSWORD="destinoclave$X" minio server "$W/minio2" --address "127.0.0.1:$PD" --quiet >"$W/minio2.log" 2>&1 & procesos+=($!)
 sleep 3; mc alias set d "http://127.0.0.1:$PD" "destino$X" "destinoclave$X" >/dev/null 2>&1; mc mb d/planos d/recibos d/vacio >/dev/null 2>&1
 export DESTINO_S3_PUNTO="http://localhost:$PD"
-con_sql gestionado-supabase.sql | su_sql -d ${PRE}destino >/dev/null
-su_sql -d ${PRE}destino >"$W/destino.log" 2>&1 <<SQL
+con_sql gestionado-supabase.sql | su_sql -d "${PRE}destino" >/dev/null
+su_sql -d "${PRE}destino" >"$W/destino.log" 2>&1 <<SQL
 -- Lo que Supabase deja puesto si se marca "Grant API access to new tables automatically".
 alter default privileges for role ${PRE}admin in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges for role ${PRE}admin in schema public grant all on functions to anon, authenticated, service_role;
@@ -303,23 +306,23 @@ FIN
 chmod +x "$W/falso/rclone"; mv "$W/falso/restic" "$W/falso/restic.no"
 en_destino() { BD_NOMBRE=${PRE}destino PATH="$W/falso:$PATH" corre "$1" "${@:2}" "$S/restaurar-supabase.sh"; }
 en_destino todo-rls env; [ $RC -ne 0 ] && grep -q 'Enable RLS on new tables automatically' "$W/reg/todo-rls.log"; si $? "proyecto creado con la casilla de RLS automatico: lo dice y no toca nada"
-su_sql -d ${PRE}destino -c "drop event trigger ensure_rls; drop function rls_auto_enable()"
+su_sql -d "${PRE}destino" -c "drop event trigger ensure_rls; drop function rls_auto_enable()"
 en_destino todo-antes env SOLO_ARCHIVOS=si; [ $RC -ne 0 ] && grep -q 'no tiene la base todavia' "$W/reg/todo-antes.log"; si $? "'solo los archivos' sin base: se niega"
 en_destino todo-corte env DESTINO_S3_LLAVE_SECRETA="mala$X"; [ $RC -ne 0 ] && grep -q "corre otra vez marcando 'Solo los archivos'" "$W/reg/todo-corte.log"; si $? "la base entra y los archivos no: dice como seguir"
 en_destino todo env SOLO_ARCHIVOS=si; si $RC "y siguiendo solo con los archivos termina, con un usuario que no es superusuario"
 grep -q 'base restaurada IGUAL' "$W/reg/todo-corte.log"; si $? "la base quedo igual"
-cerrado() { su_sql -At -d ${PRE}destino -c "select bool_or(has_table_privilege(r, 'solo_dueno', 'select, insert, update, delete') or has_function_privilege(r, 'secreta()', 'execute') or has_sequence_privilege(r, 'folio', 'usage')) from unnest(array['anon', 'authenticated', 'service_role']) r"; }
+cerrado() { su_sql -At -d "${PRE}destino" -c "select bool_or(has_table_privilege(r, 'solo_dueno', 'select, insert, update, delete') or has_function_privilege(r, 'secreta()', 'execute') or has_sequence_privilege(r, 'folio', 'usage')) from unnest(array['anon', 'authenticated', 'service_role']) r"; }
 [ "$(cerrado)" = f ]; si $? "lo que estaba cerrado sigue cerrado, aunque el proyecto nuevo abra todo solo"
-[ "$(su_sql -At -d ${PRE}destino -c "select has_table_privilege('anon', 'obras', 'select'), has_table_privilege('anon', 'obras', 'insert'), has_column_privilege('authenticated', 'obras', 'nombre', 'update')")" = 't|f|t' ]; si $? "y lo que estaba abierto, abierto igual"
+[ "$(su_sql -At -d "${PRE}destino" -c "select has_table_privilege('anon', 'obras', 'select'), has_table_privilege('anon', 'obras', 'insert'), has_column_privilege('authenticated', 'obras', 'nombre', 'update')")" = 't|f|t' ]; si $? "y lo que estaba abierto, abierto igual"
 fichas="select bucket_id, name, owner, owner_id, user_metadata, created_at, updated_at, metadata ->> 'mimetype' from storage.objects order by 1, 2"
-[ "$(su_sql -At -d ${PRE}destino -c "$fichas" | md5sum)" = "$(su_sql -At -d ${PRE}origen -c "$fichas" | md5sum)" ]; si $? "cada archivo vuelve con su dueño, sus fechas y su tipo"
-[ "$(su_sql -At -d ${PRE}destino -c "select count(*) from storage.objects where version = 'nueva' and metadata ->> 'size' = '77'")" = 100 ]; si $? "sin tocar lo que es del archivo nuevo (version y tamaño)"
+[ "$(su_sql -At -d "${PRE}destino" -c "$fichas" | md5sum)" = "$(su_sql -At -d "${PRE}origen" -c "$fichas" | md5sum)" ]; si $? "cada archivo vuelve con su dueño, sus fechas y su tipo"
+[ "$(su_sql -At -d "${PRE}destino" -c "select count(*) from storage.objects where version = 'nueva' and metadata ->> 'size' = '77'")" = 100 ]; si $? "sin tocar lo que es del archivo nuevo (version y tamaño)"
 mc stat --json "d/recibos/r'7\".jpg" | grep -q 'image/x-rara'; si $? "y el tipo raro tambien quedo en el archivo guardado"
 grep -q 'cadena: bien' "$W/reg/todo.log"; si $? "fn_verificar_cadena() dice bien"
 grep -q 'cron.sql): 2' "$W/reg/todo.log"; si $? "los trabajos programados NO se encienden solos: los deja anotados"
 [ "$(su_sql -At -c "select rolconfig from pg_roles where rolname = '${PRE}vendedor'")" = '{statement_timeout=9s}' ]; si $? "el rol propio volvio con su ajuste"
 BD_NOMBRE=${PRE}destino corre todo-2 "$S/restaurar-supabase.sh"; [ $RC -ne 0 ] && grep -q 'ya tiene tablas' "$W/reg/todo-2.log"; si $? "sobre un proyecto con tablas: se niega"
-su_sql -d ${PRE}destino -c "drop owned by ${PRE}vendedor"; su_sql -c "drop role ${PRE}vendedor"; su_sql -c "alter role ${PRE}vendedor_x rename to ${PRE}vendedor"
+su_sql -d "${PRE}destino" -c "drop owned by ${PRE}vendedor"; su_sql -c "drop role ${PRE}vendedor"; su_sql -c "alter role ${PRE}vendedor_x rename to ${PRE}vendedor"
 
 if [ "${SIN_RETENCION:-no}" = no ]; then
 echo "== cuanto se guarda (13 meses de copias inventadas)"

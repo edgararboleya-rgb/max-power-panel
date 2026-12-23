@@ -23,7 +23,7 @@ if ! diff <(LC_ALL=C sort "$1/conteos.tsv") <(LC_ALL=C sort "$TRABAJO/ahora.tsv"
         else if (v[2] != $4) print "    " $1 " " $2 ": cambio el contenido"
         delete a[k] } }
     END { for (k in a) { split(k, w, FS); print "    falta " w[1] " " w[2] } }' "$1/conteos.tsv" "$TRABAJO/ahora.tsv" \
-    | sed -n '1,40p' >&2
+    | sed -n '1,40p' | cut -c1-300 >&2
   falla "lo restaurado NO es igual a lo que habia al respaldar"
 fi
 paso "base restaurada IGUAL: $(grep -c '^tabla' "$1/conteos.tsv") tablas, $(awk -F'\t' '$1=="tabla"{s+=$3} END{print s+0}' "$1/conteos.tsv") filas"

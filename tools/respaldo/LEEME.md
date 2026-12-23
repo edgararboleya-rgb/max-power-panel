@@ -85,8 +85,8 @@ precios son de diciembre de 2026.
 | Tu cuenta de GitHub | todo lo anterior: ahí están las llaves juntas | borrar de verdad las copias |
 | Tu cuenta de Backblaze (o la llave maestra) | **dejar inservibles todas las copias, también las de hoy.** No puede borrar lo subido en los últimos 30 días, pero una copia nueva se apoya en bultos subidos hace meses (no se repite lo que ya estaba), y esos ya no tienen cerrojo | leer nada sin la contraseña de restic |
 
-Por eso, y contra lo de la última fila no hay otra defensa: **verificación en dos pasos en GitHub y en Backblaze, y nadie más
-invitado al repositorio privado.**
+Por eso, y contra lo de la última fila no hay otra defensa: **verificación en dos
+pasos en GitHub y en Backblaze, y nadie más invitado al repositorio privado.**
 
 ### Por qué una llave robada no puede acabar con las copias
 
@@ -96,8 +96,9 @@ invitado al repositorio privado.**
    nadie, ni la llave maestra, borra algo subido hace menos de 30 días. Es una
    segunda barrera; la que de verdad protege las copias enteras es la 1.
 3. Si alguien vacía el almacén, el siguiente respaldo no empieza de cero
-   callado: falla y avisa. Lo mismo si tapa los bultos con basura. Si borra unas pocas copias, lo descubre la limpieza
-   del domingo comparando con la lista de la semana anterior, y no limpia.
+   callado: falla y avisa. Lo mismo si tapa los bultos con basura. Si borra unas
+   pocas copias, lo descubre la limpieza del domingo comparando con la lista de
+   la semana anterior, y no limpia.
 4. Cada domingo se comprueba que la llave siga sin poder borrar.
 
 El plazo que importa es **45 días**: hay que atender el aviso antes.
