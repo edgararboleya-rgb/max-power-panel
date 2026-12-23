@@ -509,6 +509,33 @@ rehace, y el pegado termina con sus 9 filas.
   dejó retornos de carro). Si es otra, el arreglo no entra (MX000) y hay
   que mirar por qué antes de pegar nada.
 
+- **C-F43: el cargo que es un gasto de Operaciones sin foto (20-dic).** Un
+  solo arreglo para c3, c6 y c17 a la vez (las tres marcas pasan a
+  2026122001). Entero, en una pestaña vacía, Run, mejor con la app cerrada.
+  Va encima del lote del 18-dic **y de `2026-12-20-control-rapido.sql`**:
+  ese va ANTES (pide la marca del banco de antes; pegado después de este
+  contesta MX000 «ese banco es más nuevo» y no hace nada). Si falta, este
+  para con MX000 y lo dice. Pegado otra vez dice «ya tenía» y no toca nada.
+  **No registra nada**: lo que entra solo entra después, en la primera
+  pasada de la Bandeja (al abrirla, o con la tarea de la base, que corre
+  sola dos veces al día). La app de hoy (`js/conta.js`) se publica en la
+  misma sentada, mejor antes: con la base de antes la pantalla de hoy no
+  cambia nada, y con esta base y la pantalla de antes hay botones que no se
+  obedecen (abajo). Detalle y pruebas, abajo, en «C-F43 (20-dic): el
+  arreglo para producción y su consulta previa».
+
+  | Qué se pega | Qué arregla | Qué debe verse al final |
+  |---|---|---|
+  | `docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql` (362 KB) | El cargo pendiente del banco o de la tarjeta que cuadra exacto con un gasto anotado en Operaciones sin foto entra al libro CON ese gasto (su cuenta, su obra y su CO) y queda enlazado a él; el caso sin dudas entra solo; la foto que llega después solo se adjunta; deshacer lo devuelve a como estaba. 17 funciones (3 nuevas), un índice y un interruptor (`bandeja_config.solo_sin_foto`, que nace encendido y todavía no tiene casilla en la pantalla) | **De 8 filas en adelante, «ok: …» o «aviso: …»**: las marcas, las 17 funciones, el índice y el interruptor, las huellas, los controles, «este arreglo no registró nada», los gastos sin foto que esperan por categoría (con «aviso:» si alguna regla está sin confirmar) y **el ensayo**: «ok: HOY N cargos… ENTRAN SOLOS n… ESPERAN TU «ASÍ ES» m» y debajo una fila por cargo («entra solo · …» o «espera tu «Así es» · …: su porqué»; las primeras 60 de cada clase). Si las marcas no son las tres de antes (ni las tres nuevas), si una función no es la del 18-dic ni la de hoy, si falta el control rápido, o si la app tenía ocupado el libro, para con **MX000** y no toca nada |
+
+  **Antes de pegarlo** (de solo lectura, quien lleva la app):
+  `docs/conta/consultas/2026-12-20-gasto-sin-foto-previa.sql`, una sola
+  consulta para la base de ANTES del arreglo. Dice qué cargos entrarían
+  solos (uno por fila: fecha, monto, lo que dice el banco, el recibo del
+  gasto, su obra, su CO y su cuenta) y cuáles esperarían, con su porqué. Lo
+  que anuncia es lo que después registra la primera pasada de la Bandeja,
+  mientras no cambien los datos ni frene la puerta del banco.
+
 - **Esta entrega (la ronda 5 de c6, el c4 con la 2540 corriente y el c1 de
   90 cuentas, 9-oct). Pegada en producción el 15-oct (c1 → c4 → c6 en sus
   dos partes; `resultados/2026-10-15-produccion/`).** **Encima de lo de
@@ -4064,6 +4091,175 @@ con dos cosas al rehacerlo: el índice nuevo cambia la huella de la tabla
 `asientos` que guarda `fn_libro_huellas` (c3 y c6 la sellan otra vez al
 pegarse), y la casilla nace encendida, así que con «entra solo» encendido
 la primera rutina después de pegarlo registra los casos únicos que haya.
+
+### C-F43 (20-dic): el arreglo para producción y su consulta previa
+
+**El archivo.** `docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql`,
+361.958 bytes (4.945 líneas): cabe entero (el tope que se respeta desde las
+partes de c6 es 650.000; es el arreglo más grande, el siguiente tiene
+261 KB), así que va en una sola pieza, sin partes. Lleva, en el orden de
+las capas (c3 → c6 → c17), el texto de 17 funciones copiado tal cual de
+`c3-puentes.sql` (4: `fn_puente_recibo_en_banco`, nueva,
+`fn_puente_recibo_plan`, `fn_puente_no_se_borra` y la marca),
+`c6-banco.sql` (3: `fn_banco_clasificar`, `fn_banco_descasar_interno` y la
+marca) y `c17-bandeja.sql` (10: `fn_bandeja_sin_foto` y
+`fn_bandeja_sin_foto_rec`, nuevas, validar, config, puerta, hacer,
+recomendar, solo, control y la marca), con sus permisos y sus comentarios;
+el índice parcial de los asientos enlazados y la columna
+`bandeja_config.solo_sin_foto` (los dos solo si faltan); y el sellado de
+las huellas del banco y del libro. Una sola transacción (el SQL Editor
+manda todo en una petición): o queda todo o no queda nada.
+
+**Antes de tocar nada** (una sección que solo lee) para con MX000 «NO se
+aplicó, no se tocó nada: …» si: las tres marcas no son exactamente las de
+antes (2026120901 / 2026121801 / 2026121803) ni exactamente las tres
+nuevas; alguna de las 17 funciones no es la del 18-dic ni la de hoy (por la
+huella de su texto: alguien la cambió, u otro arreglo); las marcas dicen
+«ya pegado» y las funciones son las de antes; el control del banco no es
+el que deja `2026-12-20-control-rapido.sql`; hay alguna función nueva con
+permisos de dueño de la base o abierta a quien no tiene sesión; o las
+huellas y las protecciones no están como se sellaron. Con las tres marcas
+nuevas y todo en su sitio dice «ya tenía» y no cambia nada. Si la app
+tiene ocupado el libro o la Bandeja, espera medio segundo y para con el
+mismo MX000 en palabras llanas («la base estaba ocupada… pégalo otra vez»).
+
+**El orden con el otro arreglo del 20-dic.** `2026-12-20-control-rapido.sql`
+cambia `fn_banco_control` sin cambiar la marca del banco y pide la marca
+2026121801: después de este arreglo ya no entraría. Por eso este lo exige
+ya pegado. En el banco: este sin aquel → MX000 «… el control del banco no
+es el que deja 2026-12-20-control-rapido.sql … Ese va ANTES que este», y
+nada cambia; aquel y después este → 5 y 26 filas, y la base queda igual
+que con las capas enteras; aquel pegado DESPUÉS de este → su propio MX000
+«ese banco es más nuevo que este arreglo», sin tocar nada (no hace falta:
+ya estaba).
+
+**Lo que enseña.** En una copia sin gastos sin foto, 8 filas «ok:» (las
+dos últimas: «hoy no espera ningún gasto de Operaciones sin foto…» y «HOY
+ningún cargo pendiente del banco cuadra exacto…»). Con los datos
+inventados de la prueba, 26: las seis primeras «ok:» de siempre, «aviso:
+esperan 25 gastos… SIN CONFIRMAR: herramienta (1)…», «ok: HOY 17 cargos
+pendientes del banco cuadran exacto con un gasto de Operaciones sin foto.
+ENTRAN SOLOS 5… ESPERAN TU «ASÍ ES» 12…», cinco filas «entra solo · el
+cargo del 19 dic de $283.15 «…» (2100-…) → el gasto del 19 dic en «…», CO
+CO-3 (recibo N), a 5100 Material», doce «espera tu «Así es» · … : su
+porqué» (uno por cada razón de la regla: dos gastos, otro recibo, dos
+cargos, fecha después, sin respaldo, regla sin confirmar, Zelle, otras
+opciones del banco, conciliación confirmada, ya deshecho) y un «aviso: el
+cargo… YA está registrado sin su gasto…». Con «entra solo» apagado: los 17
+esperan, y un «aviso:» lo dice.
+
+**Cómo se probó** (20-dic; cada caso en una copia nueva «como producción»
+con las capas de 7452eb8 y datos inventados; el archivo mandado como lo
+manda el SQL Editor, un solo mensaje, como `editor_sql`):
+
+- **Lo mismo que las capas enteras.** La foto del catálogo de la copia
+  pegada (tablas, columnas, índices, vistas, policies, permisos,
+  comentarios y el md5 de `pg_get_functiondef` de cada función: 6.712
+  líneas) contra la de una base con las capas de hoy pegadas enteras (c3,
+  las tres partes de c6 y c17): iguales, salvo el COMENTARIO de
+  `fn_banco_huellas()` y `fn_libro_huellas()`, que lleva quién selló y a
+  qué hora (sus textos son iguales). En la copia vacía y en la de datos.
+  De los datos (142 tablas, cuenta y md5 de cada una) solo cambia
+  `bandeja_config` (la columna nueva).
+- **Dos veces.** El segundo pegado dice «ok: ya tenía las tres marcas…» y
+  «las huellas… ya estaban selladas con esto», las demás filas iguales;
+  catálogo y datos, idénticos antes y después.
+- **Lo que no debe entrar** (en cada caso, catálogo y datos idénticos
+  después): la marca de c3, la de c6 o la de c17 anterior; la de c17
+  posterior; una mezcla; las marcas nuevas con las funciones de antes; una
+  función tocada → MX000 con su porqué. Otra sesión con el libro, el banco,
+  los recibos o la configuración de la Bandeja ocupados → MX000 «la base
+  estaba ocupada…» en 0,6 a 1,3 s, y pegado otra vez entra entero. Otra
+  sesión cambiando una de las funciones en ese momento → el 55P03 de
+  Postgres tal cual, en 1,1 s, sin tocar nada. Un tope de tiempo por
+  sentencia que corta en la sección que lee o en las comprobaciones del
+  final → MX000 «la base tardó más de lo que el editor espera…»; si corta
+  en medio de un `create function`, el 57014 de Postgres tal cual. Nunca
+  queda nada a medias.
+- **Las suites, sobre la copia pegada**: c3-pruebas 150 (149 y 1 omitida),
+  c6-pruebas 217 de 217, c17-pruebas 126 de 126. Antes, con las capas y
+  las pruebas de 7452eb8: 147 (146 y 1 omitida), 209 de 209 y 119 de 119.
+- **La rutina, como la corre la tarea de la base** (`select
+  public.fn_bandeja_solo_programado()` como `editor_sql`, sin rol): registra
+  exactamente los 5 cargos que el ensayo anunció, cada uno con su asiento
+  (Dr la cuenta de la categoría con la obra y el CO del gasto / Cr la
+  tarjeta o el banco), enlazado a su recibo, y el recibo queda en los
+  puentes como «en el banco»; los otros 20 cargos de la prueba siguen
+  pendientes; el libro cuadra; la cadena, los puentes y los cuadres de la
+  Bandeja, en verde. Otra pasada no registra nada más.
+- **Deshacer uno**, por el camino de la pantalla (el dueño con su sesión,
+  `fn_bandeja_deshacer`): el cargo vuelve a pendiente, el asiento queda con
+  su reverso (la misma obra y el mismo CO, al revés), el enlace deja de
+  valer, el recibo vuelve a esperar su foto, la tarjeta dice «Lo
+  deshiciste» y ofrece «Es ese gasto», y la rutina NO lo registra otra vez.
+- **Un gasto que cuadra con un cargo ya registrado a mano y con otro
+  pendiente**: el pendiente entra solo con el gasto, y el arreglo (y la
+  consulta previa) lo avisan con «OJO: ese mismo gasto cuadra además con
+  un cargo pendiente…».
+- **Con mucho** (`c6-volumen.sh` con las capas de antes, más el resto de la
+  cadena y 320 gastos sin foto inventados con su cargo: 11.931 movimientos,
+  2.603 pendientes, 13.898 asientos, 4.334 recibos): el pegado tarda de 7,6
+  a 9,5 s (3,8 la sección que lee y 5,3 las comprobaciones y el ensayo; en
+  la copia «como producción», de 1,1 a 1,8 s). La tarea de la base registra
+  de 60 a 67 en cada pasada que agota su reloj (20 s) y termina los 280
+  anunciados en 5 pasadas: los mismos 280, todos enlazados y con la obra
+  de su gasto. **Con muchos casos, no entran todos en la primera pasada.**
+
+**El orden de publicar.** Probado en la puerta de la base, llamada por
+llamada como las hace la pantalla de 7452eb8 contra la base ya pegada:
+leer la Bandeja, «Así es», la rutina al abrir, «Registrado solo»,
+«Deshacer» y la configuración contestan lo que esa pantalla sabe pintar.
+Lo que NO va bien con la pantalla de antes: en la tarjeta de un cargo con
+su gasto enseña el selector de obra, «Repartir entre obras» y
+«Recordarlo», y la base no los obedece (registra con la obra y el CO del
+gasto, y el texto lo dice; no crea regla); y los botones de «¿Cuál es?» y
+«Es ese gasto» contestan «Esa opción ya no está entre las que el banco
+propone…» (el cargo sigue pendiente hasta publicar). Al revés, la pantalla
+de hoy con la base de antes no cambia nada: lo nuevo solo se enciende con
+lo que manda la base nueva, y no llama a nada que la de antes no tenga.
+Por eso: publicar la app y pegar el arreglo en la misma sentada, en
+cualquier orden; si hay que elegir, la app primero.
+
+**La consulta previa.**
+`docs/conta/consultas/2026-12-20-gasto-sin-foto-previa.sql`: UNA sentencia
+(un `select`), para la base de ANTES. No crea nada ni llama a nada que
+escriba: de las funciones de la app solo usa `fn_fecha_miami` y
+`fn_bandeja_prestamista` (STABLE las dos, sin permisos de dueño de la
+base) y las tres marcas (IMMUTABLE), mirado en `pg_proc` de una base con
+las capas de antes; corre igual en una transacción de solo lectura, y la
+foto del catálogo y de los datos es idéntica antes y después. Es la regla
+de `fn_bandeja_sin_foto` escrita sin funciones nuevas, más lo que la
+rutina mira antes de registrar (que no se haya deshecho antes y «entra
+solo» encendido). Enseña una fila de resumen, una por cargo que entraría
+solo, una por cargo que esperaría (con su porqué) y los avisos de cargos
+ya registrados sin su gasto. **Comprobado**: sus filas (movimiento,
+recibos y porqué) con las marcas de antes son las de
+`fn_bandeja_sin_foto(null)` después de pegar el arreglo, en la copia de
+datos inventados (17 de 17), con «entra solo» apagado (17 de 17), con el
+caso del cargo ya registrado (18 de 18) y en la de volumen (320 de 320,
+0,3 s); y también en copias ya pegadas, con enlaces vivos y uno deshecho.
+No se le quitó ninguna condición a la regla. Lo que no puede ver: lo que
+frene la puerta del banco al registrar, lo que llegue entre la consulta y
+la pasada (otro gasto u otro cargo por el mismo monto), la pasada de los
+recibos que la rutina hace antes, el reloj de la rutina y el interruptor
+nuevo (que no existe antes del arreglo y nace encendido).
+
+**Para repetirlo** (con una copia `mia_copia` «como producción»):
+
+```bash
+cd /home/user/max-power-panel
+# la consulta previa y el arreglo, como los manda el SQL Editor (un mensaje)
+python3 -I pruebas/conta/editor-cortado.py mia_copia docs/conta/consultas/2026-12-20-gasto-sin-foto-previa.sql
+python3 -I pruebas/conta/editor-cortado.py mia_copia docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql
+# la rutina, como la tarea de la base
+PGPASSWORD=editor_sql psql -X -h 127.0.0.1 -p 5433 -U editor_sql -d mia_copia \
+  -c "select public.fn_bandeja_solo_programado()"
+```
+
+Al rehacerlo: los textos salen de las capas y las huellas de antes y de
+hoy, de dos bases del banco (una con las capas de antes y otra con las de
+hoy enteras); si cambia una capa, cambia su huella y hay que rehacerlo
+entero y comparar otra vez la foto del catálogo.
 
 ## 0b. La prueba final en el banco, de cero
 
