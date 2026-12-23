@@ -4959,6 +4959,12 @@ el catálogo idéntico, y con ellas `fn_banco_control` (18), `fn_puentes_verific
 como la función de borde; con el usuario de estas corridas da las mismas
 nueve en rojo antes y después del cambio.)
 
+Además, con las capas de hoy: `c6-partes.sh` («PARTES c6 ok», 68 líneas «ok»:
+las tres partes dejan la base igual que el archivo entero), `c3-pegado.sh`
+(«PEGADO c3 ok», 14), `c3-concurrencia.sh` («CONCURRENCIA c3 ok», 41) y
+`bandeja-e2e.mjs` (el «Dímelo» de punta a punta contra la base con la c17 de
+hoy: 44 de 44).
+
 **Lo que una base como producción (`7452eb8`) no tiene, o tiene distinto.**
 Sacado de comparar el catálogo de esa base antes y después de pegarle las
 capas de hoy (incluye lo de C-F43, que tampoco está en producción). No se
