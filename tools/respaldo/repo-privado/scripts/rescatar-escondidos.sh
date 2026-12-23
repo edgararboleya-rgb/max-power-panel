@@ -23,14 +23,14 @@ mkdir -p "$2/locks"
 export RESTIC_REPOSITORY="$2" RESTIC_PASSWORD="$RESTIC_CLAVE" RESTIC_CACHE_DIR="$TRABAJO/cache"
 otra="Borra la carpeta (rm -rf $2) y prueba con la hora de una limpieza ANTERIOR. Ver RESTAURAR.md, parte E."
 callado abrir restic check --read-data --no-lock || falla "lo rescatado no esta entero. $otra"
-faltan_copias || falla "$PORQUE. $otra"
+revisar_copias "$ahora" || falla "$PORQUE. $otra"
 for t in base archivos; do
   jq -r --arg t "$t" '[.[] | select(.tags[0] == $t)] | sort_by(.time) | "trae \(length) copias de \($t)"
     + if length == 0 then "" else ": de \(.[0].time[0:10]) (numero \(.[0].short_id)) a \(.[-1].time[0:16]) UTC" end' "$TRABAJO/copias.json"
 done
 mal=''
 if [ -z "$LISTA" ]; then mal="no viene la lista que deja cada limpieza (si todavia no habia corrido ninguna, es normal: lo bajado sirve)"
-elif [ "$FALTAN" -gt 0 ]; then mal="faltan $FALTAN copias que deberian estar"
+elif [ -n "$AVISO" ]; then mal="$AVISO"
 else
   echo "trae la lista de la limpieza del ${LISTA:0:10} y no falta ninguna de ella"
   for t in base archivos; do

@@ -110,14 +110,18 @@ pasos en GitHub y en Backblaze, y nadie más invitado al repositorio privado.**
    segunda barrera; la que de verdad protege las copias enteras es la 1.
 3. Si alguien vacía el almacén, el siguiente respaldo no empieza de cero
    callado: falla y avisa. Lo mismo si tapa los bultos con basura.
-4. Si esconde solo algunas copias, hay tres comprobaciones:
+4. Si esconde solo algunas copias, hay cuatro comprobaciones:
    - cada respaldo mira que siga ahí todo lo que nombra la lista de la última limpieza, y la
-     copia anterior a cada una de las nuevas;
+     copia anterior a cada una de las nuevas. Si una copia se guardó sin poder ver las de antes
+     (un corte de internet, o basura puesta a propósito), mira que no haya un hueco justo antes;
+   - cada respaldo mira que esa lista no tenga más de 16 días. Así nadie puede esconder las
+     listas nuevas y dejar a la vista una vieja que no nombre lo que falta;
    - cada respaldo mira que la copia anterior de su tipo no sea demasiado vieja: más de 15 horas
      en la base o 53 en los archivos. (Es lo que pasa si se pierde **una** corrida, 12 y 48
      horas, más el retraso normal de GitHub, 3 y 5.)
-   - la limpieza del domingo cuenta las de los últimos 7 días: tocan 28 de la base y 7 de los
-     archivos, y avisa con menos de 22 o de 5. Si algo falta, no limpia ni hace lista nueva.
+   - la limpieza del domingo cuenta, semana por semana, las que hay desde la última lista: tocan
+     28 de la base y 7 de los archivos, y avisa con menos de 22 o de 5. Si algo falta, no limpia
+     ni hace lista nueva.
 5. Cada domingo se comprueba que la llave siga sin poder borrar y que Backblaze siga
    guardando 400 días lo escondido.
 
@@ -127,14 +131,18 @@ Todo lo escondido sigue debajo **400 días** y se rescata con la parte E de `RES
 
 **Quien tenga solo la llave de Backblaze** puede, sin que salga ningún aviso:
 
-- Esconder copias sueltas de los últimos días, **nunca dos seguidas**: hasta 6 de la base y 2 de
-  los archivos por semana. Entre las que quedan hay como mucho unas 12 horas en la base y 2 días en
-  los archivos.
-- Entre domingo y domingo, llegar a **una sí y una no** (la mitad de las de esa semana). Eso lo
-  avisa la limpieza del domingo, salvo que antes las vuelva a poner; si las pone, no falta nada.
-- Esconder lo que quiera **hasta que corra el siguiente trabajo**: unas 6 horas (un día si solo
-  tocó las últimas de los archivos; hasta el domingo si solo escondió las listas en las primeras
-  semanas de vida del almacén).
+- **Para siempre: copias sueltas.** Hasta 6 de la base y 2 de los archivos por
+  semana (y una más por cada corrida extra que hagas a mano esa semana). Entre las que quedan nunca
+  hay más de 15 horas en la base ni más de 53 en los archivos: o sea, nunca dos seguidas (salvo que
+  GitHub corriera ese día con más de 3 horas de retraso), y nunca una semana.
+- **Hasta 16 días: una sí y una no** (la mitad). Lo avisa la limpieza del domingo, salvo que las
+  ponga un rato mientras ella corre y luego esconda otra vez las copias y la lista nueva. Al
+  cumplir 16 días la lista que queda a la vista, avisan los respaldos.
+- **Lo que quiera, entre un trabajo y el siguiente**: unas 6 horas (un día si solo tocó las últimas
+  de los archivos; hasta el domingo si solo escondió las listas en las primeras semanas de vida del
+  almacén). Si lo vuelve a poner justo antes de cada trabajo, puede repetirlo **sin límite**: las
+  copias existen, pero no se ven justo cuando las buscas. Si un día la lista (trabajo 6) sale corta
+  y los demás en verde, es esto: parte E.
 - Estropear por dentro copias viejas (sus bultos, no la lista): si los esconde, se nota el
   domingo; si los tapa con basura del mismo tamaño, puede tardar **cuatro domingos**, porque cada
   uno se lee una cuarta parte. Y quien los ponga bien justo antes de cada revisión y los estropee

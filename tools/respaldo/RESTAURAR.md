@@ -185,24 +185,26 @@ Con la llave robada se pueden **esconder** las copias o **taparlas** con basura.
   `no se pudo leer la copia`, `no se pudo abrir el almacen`.
 - Dice que la contraseña de restic `no es la de este almacen` y tú no la cambiaste: pueden
   haber escondido el archivo de llaves de las copias.
-- Tu papel no cuadra (parte B, paso 6).
+- Tu papel no cuadra (parte B, paso 6), o la lista de la parte A sale mucho más corta que otras
+  veces aunque los trabajos estén en verde.
 
 Qué quiere decir cada `ALERTA`:
 
 | Dice | Qué pasó | ¿Puede no ser un ladrón? |
 |---|---|---|
 | `la copia anterior ... es de hace N horas` | falta un rato entero de copias | Sí, si el trabajo no corrió. Míralo como se explica abajo |
-| `en la ultima semana solo hay N copias` | faltan varias copias de estos días | Lo mismo |
+| `no hay copias de ... entre el ... y el ...` o `antes del ...` | falta un rato entero de copias, y la siguiente se guardó sin poder ver las de antes. Sale en cada corrida | Lo mismo |
+| `en la ultima semana solo hay N copias` o `en la semana que termina el ... solo hay N copias` | faltan varias copias de esos días | Lo mismo |
 | `faltan N copias que nadie debia borrar` | había copias que ya no están, y no las quitó la limpieza | Solo si las borraste tú |
-| `no esta la lista que deja cada limpieza` | desapareció la lista con que se comprueba lo anterior | Solo en la primera limpieza de todas |
-| `la lista de la ultima limpieza es vieja` | la limpieza lleva más de dos semanas sin terminar bien, o escondieron las listas nuevas | Sí, si la limpieza no corrió o sale en rojo: mírala en **Actions** |
+| `no esta la lista que deja cada limpieza` | desapareció la lista con que se comprueba lo anterior | Solo si la limpieza todavía no ha terminado bien nunca |
+| `la lista de la ultima limpieza es vieja` | la limpieza lleva más de dos semanas sin terminar bien, o escondieron las listas nuevas. Sale en cada corrida | Sí, si el trabajo **3** no corrió o sale en rojo: míralo igual, en **Actions** |
 | `no habia ninguna copia anterior` | no encontró otra copia de su tipo | Solo en la primera de todas |
 
 **Cómo saber si el trabajo no corrió.** En **Actions** toca el trabajo de esa copia (el 1 o el
-2) y mira los días que faltan. Si ahí no hay corridas, o están en rojo, es eso: averigua por qué
-fallaron y no hay nada que rescatar (si la limpieza sigue en `ALERTA`, córrela una vez con su
-casilla). Si ahí hay corridas **en verde**, esas copias existieron y alguien las escondió: sigue
-los pasos.
+2; el 3 si habla de la lista) y mira los días que faltan. Si ahí no hay corridas, o están en rojo,
+es eso: averigua por qué fallaron y no hay nada que rescatar (si la `ALERTA` se repite, corre el 3
+una vez con su casilla). Si ahí hay corridas **en verde**, o un rojo que dice `La de hoy si quedo
+guardada`, esas copias existieron y alguien las escondió: sigue los pasos.
 
 ¿Estás poniendo el respaldo en marcha hoy? Entonces te faltó marcar la casilla
 (`PASOS-EDGAR.md`, parte 8). **En cualquier otro momento no marques ninguna casilla para que se
@@ -216,10 +218,11 @@ momento.
    **No borres el bucket ni toques sus reglas.**
 2. **Elige la hora.** Tiene que ser de **antes** del sabotaje. Un respaldo en verde **no** sirve
    de guía: puede salir verde después de que escondieran las viejas. La regla es una sola: **la
-   última limpieza en verde de antes del primer aviso.**
-   - En **Actions**, mira los trabajos 1, 2, 3 y 4 y busca el **primer** rojo de esta historia
-     (aunque después haya verdes). Si lo descubriste con el papel, usa el último día en que el
-     papel sí cuadraba.
+   última limpieza en verde de antes de la primera `ALERTA`.**
+   - En **Actions**, mira los trabajos 1, 2 y 3 y busca la **primera** `ALERTA` de esta historia
+     (aunque después haya verdes). Si no hubo ninguna, sirve el primero de los rojos seguidos que
+     te trajeron aquí. Un rojo suelto de días antes **no** cuenta. Si lo descubriste con el papel,
+     usa el último día en que el papel sí cuadraba.
    - Toca **3 Limpieza semanal** (a la izquierda) y abre la última con palomita **verde** de
      antes de ese día. Toca el trabajo `limpieza` y luego **Limpiar y revisar**. La última línea
      dice `hora buena para un rescate: 2027-01-31T09:25:10Z`. Cópiala.
@@ -264,7 +267,9 @@ momento.
 
 6. Cambia los cuatro secretos `B2_` en GitHub. Corre el **1** y el **2**, sin marcar nada. Aquí
    es normal que cada uno salga en rojo **una** vez con `la copia anterior ... es de hace N
-   horas`: son los días que faltan desde el rescate. Córrelos otra vez: verdes. Luego el **4**.
+   horas`: son los días que faltan desde el rescate. Córrelos otra vez: verdes. (Si dicen `la
+   lista de la ultima limpieza es vieja`, seguirán en rojo hasta el paso 7; la copia sí se
+   guarda.) Luego el **4**.
 7. **Compara la lista entera** (parte A) con el papel y con tu última captura, no solo la última
    línea. Tiene que haber:
    - la misma **más vieja**, con la misma fecha y el mismo número;
@@ -273,8 +278,9 @@ momento.
      últimos, unas cuatro de la base cada día.
 
    Si falta algo de eso, vuelve al paso 2 con una limpieza anterior. Si está todo, corre el
-   **3 Limpieza semanal**. Si dice `ALERTA: en la ultima semana solo hay...`, son los mismos días
-   que faltan: córrela **una vez** marcando su casilla. Si dice `faltan N copias`, **no** la
+   **3 Limpieza semanal**. Si dice `ALERTA: en la ultima semana solo hay...`, `en la semana que
+   termina...` o `la lista ... es vieja`, son los mismos días que faltan: córrela **una vez**
+   marcando su casilla. Si dice `faltan N copias`, **no** la
    marques (salvo que las borraras tú): algo quedó mal, pide ayuda.
 8. Genera la llave maestra otra vez, borra la llave de leer y borra el codespace.
 

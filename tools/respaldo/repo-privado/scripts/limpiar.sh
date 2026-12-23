@@ -15,16 +15,15 @@ EXCLUSIVO=si usar_restic
 # Este trabajo es el único que borra copias. ANTES de borrar deja guardada la
 # lista de las que van a quedar; si después falta una, la borró otro. (Si la
 # dejara al final y se cortara a medias, a la semana se acusaría a sí mismo.)
-# Que no haya lista, o que sea vieja, también es una alerta: quien robe la llave
-# de Backblaze puede esconder las listas junto con las copias. Y que haya pocas de
-# la última semana: escribir una lista nueva sería dar por bueno lo que falta. Solo
-# el dueño, con la casilla "primera limpieza", puede decir que así está bien.
+# Que no haya lista también es una alerta: quien robe la llave de Backblaze puede
+# esconder las listas junto con las copias. Y que haya pocas desde la última:
+# escribir una lista nueva sería dar por bueno lo que falta. Solo el dueño, con la
+# casilla "primera limpieza", puede decir que así está bien.
 otra="Corre este trabajo otra vez; si se repite, RESTAURAR.md, parte E."
-faltan_copias || falla "$PORQUE. $otra"
-aviso=''
-if [ "$FALTAN" -gt 0 ]; then aviso="faltan $FALTAN copias que nadie debia borrar"
+revisar_copias "$(date +%s)" || falla "$PORQUE. $otra"
+aviso="$AVISO"
+if [ -n "$aviso" ]; then :
 elif [ -z "$LISTA" ]; then aviso="no esta la lista que deja cada limpieza"
-elif [ "$(date -d "$LISTA" +%s)" -lt "$(date -d '16 days ago' +%s)" ]; then aviso="la lista de la ultima limpieza es vieja, del ${LISTA:0:10}"
 else aviso="$(pocas_copias "$(date +%s)")"
 fi
 if [ -n "$aviso" ]; then

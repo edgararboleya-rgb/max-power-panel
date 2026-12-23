@@ -293,7 +293,7 @@ rm -rf "$W/llave/sano"; rs init >/dev/null 2>&1
 for d in $(seq 60 -1 2); do for t in base archivos; do rs backup -q --host respaldo --tag $t --group-by host,tags --time "$(date -u -d "$d days ago" '+%F %T')" "$W/poco2" >/dev/null 2>&1; done; done
 for d in 42 36 30 24 18 12 6; do rs backup -q --host respaldo --tag base --group-by host,tags --time "$(date -u -d "$d hours ago" '+%F %T')" "$W/poco2" >/dev/null 2>&1; done
 rs backup -q --host respaldo --tag archivos --group-by host,tags --time "$(date -u -d '24 hours ago' '+%F %T')" "$W/poco2" >/dev/null 2>&1
-corre ll-pausa "$S/respaldar-base.sh"; si $RC "sin falsa alarma: 60 dias de copias y ninguna limpieza"
+corre ll-pausa "$S/respaldar-base.sh"; [ $RC -ne 0 ] && grep -q 'ALERTA: no esta la lista' "$W/reg/ll-pausa.log" && grep -q 'La de hoy si quedo guardada' "$W/reg/ll-pausa.log"; si $? "60 dias de copias y ninguna limpieza: lo dice tambien el respaldo (a partir de 16 dias), y la copia se guarda"
 PRIMERA_LIMPIEZA=si corre ll-limpia-1 "$L"; corre ll-base-4 "$S/respaldar-base.sh"; corre ll-arch-4 "$S/respaldar-archivos.sh"; corre ll-limpia-2 "$L"; si $RC "almacen sano, con su limpieza"
 corre ll-ver "$S/ver-copias.sh"; d="$(date -u -d '60 days ago' +%F)"; grep -qE "^La mas vieja: base $d \([0-9a-f]{8}\), archivos $d \(" "$W/reg/ll-ver.log"; si $? "la fecha del papel: tras limpiar, la mas vieja sigue siendo la del primer dia"
 corre ll-base-5 "$S/respaldar-base.sh"; corre ll-base-6 "$S/respaldar-base.sh"; si $RC "y dos copias mas despues de la lista"
@@ -320,7 +320,7 @@ avi c8; corre c8 "$L"; alerta c8 'ALERTA: '; si $? "deja a la vista solo una lis
 esconde solo-lista-vieja '$2 == "limpieza"'; rs snapshots --json | jq -r '.[].id' | LC_ALL=C sort > "$W/vieja/lista.txt"
 rs backup -q --host respaldo --tag limpieza --time "$(date -u -d '20 days ago' '+%F %T')" "$W/vieja" >/dev/null 2>&1
 avi c9; corre c9 "$L"; alerta c9 'ALERTA: la lista de la ultima limpieza es vieja'; si $? "no falta nada, pero la lista tiene 20 dias: tambien avisa"
-avi c10; corre c10 "$S/respaldar-base.sh"; si $RC "sin falsa alarma: por eso solo, el respaldo no sale en rojo"
+avi c10; corre c10 "$S/respaldar-base.sh"; alerta c10 'ALERTA: la lista de la ultima limpieza es vieja'; si $? "y el respaldo tambien: si no, bastaria devolver las listas atras"
 grep -q 'no esta la lista' "$G" && grep -q 'la lista de la ultima limpieza es vieja' "$G" && grep -q 'no habia ninguna copia anterior' "$G"; si $? "la guia explica las alertas nuevas"
 
 echo "== restauracion entera en un proyecto nuevo"
@@ -397,7 +397,7 @@ PY
 TZ=UTC xargs -P 8 -d '\n' -I{} restic backup -q --host respaldo --tag base --time {} "$W/poco" < "$W/fechas.txt" >/dev/null 2>"$W/ret.log"
 hay() { restic snapshots --tag base --json | jq -r '.[].time[0:19]' | sort; }
 hay > "$W/todas.txt"; echo "        copias antes: $(wc -l < "$W/todas.txt")"
-corre ret-guarda "$L"; [ $RC -ne 0 ] && grep -q 'no esta la lista' "$W/reg/ret-guarda.log"; si $? "copias viejas y sin lista anterior: no limpia sin permiso"
+corre ret-guarda "$L"; [ $RC -ne 0 ] && grep -qE 'ALERTA: no (esta la lista|hay copias)' "$W/reg/ret-guarda.log" && hay | cmp -s - "$W/todas.txt"; si $? "copias viejas y sin lista anterior: no limpia sin permiso"
 cat > "$W/falso/restic" <<FIN
 #!/usr/bin/env bash
 [ "\$1" != check ] || { echo 'Fatal: connection reset'; exit 1; }
