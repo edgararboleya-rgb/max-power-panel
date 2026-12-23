@@ -5184,7 +5184,10 @@ la carga y pide repetirlo con la máquina libre). `c6-concurrencia.sh`:
   captura de ese commit no está al día con su c17: es de ese árbol, no de
   la pantalla). Comprobación por comprobación, las 290 dan lo mismo con una
   pantalla y con la otra (solo cambian cuatro medidas, de milisegundos o de
-  un píxel). Y en la escena nueva, con la
+  un píxel). Ese arnés entero, con la pantalla de hoy: 1.756 bien y 4 en
+  rojo, las cuatro de capturas de ese commit que no están al día con sus
+  propias capas (f12, f15, f16 y f19: comparan archivos de ese árbol, no
+  miran la pantalla). Y en la escena nueva, con la
   lista de una base de antes (que es, llave por llave, la que se capturó con
   la capa de antes): los grupos de siempre, la devolución en «Otros ingresos»
   sin pista ni caja, y un «Dímelo» que no se pudo dejar listo, sin botones.
