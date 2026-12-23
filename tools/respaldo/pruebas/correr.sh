@@ -182,7 +182,8 @@ morir; kill -9 "$LENTO"; wait "$LENTO" 2>/dev/null
 almacen restic unlock >/dev/null 2>&1; [ "$(cuantos)" = 1 ]; si $? "queda un candado que 'restic unlock' no quita (es de otro equipo y reciente)"
 export CANDADO_ESPERA=5 CANDADO_PAUSA=1
 avi cand; corre candado-base "$S/respaldar-base.sh"; [ $RC -eq 0 ] && grep -q 'murio: quitado' "$W/reg/candado-base.log" && [ "$(cuantos)" = 0 ]; si $? "el respaldo siguiente lo nota, lo quita solo y termina bien"
-morir; ( sleep 3; kill "$LENTO" ) & 
+# El otro termina cuando este ya lo vio y lo espera (se mira su registro: en un equipo cargado, un tiempo fijo no vale).
+morir; : > "$W/reg/candado-vivo.log"; ( for _ in $(seq 900); do ! grep -qs 'dejo puesto' "$W/reg/candado-vivo.log" || break; sleep 0.2; done; sleep 1; kill "$LENTO" ) &
 CANDADO_ESPERA=60 corre candado-vivo "$S/respaldar-base.sh"; [ $RC -eq 0 ] && grep -q 'dejo puesto' "$W/reg/candado-vivo.log" && ! grep -q 'quitado' "$W/reg/candado-vivo.log"; si $? "si el otro estaba vivo y termina, se le espera y no se le quita nada"
 wait "$LENTO" 2>/dev/null
 # Un restic vivo cambia su candado por otro cada 5 minutos. Se imita la lista.
@@ -225,8 +226,8 @@ LK=(env "B2_BUCKET=$(v B2_BUCKET)" "B2_LLAVE_ID=$(v B2_LLAVE_ID)" "B2_LLAVE_SECR
 cp -r "$REPO" "$W/repo"; mv "$W/repo/scripts/revisar-llave-b2.sh" "$W/repo/scripts/revisar-de-verdad.sh"
 printf '#!/usr/bin/env bash\nexec %q %q %q %q "$(dirname "$0")/revisar-de-verdad.sh"\n' "${LK[@]}" > "$W/repo/scripts/revisar-llave-b2.sh"; chmod +x "$W/repo/scripts/"*.sh
 L="$W/repo/scripts/limpiar.sh"
-avi limpieza; corre limpieza-0 "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: no esta la lista' "$W/reg/limpieza-0.log" && [ "$(avisos "limpieza$X")" = "/start,/fail" ]; si $? "sin lista anterior y sin marcar 'primera vez': ALERTA y aviso /fail, aunque el almacen sea nuevo"
-: > "$W/avisos.txt"; PRIMERA_LIMPIEZA=si corre limpieza-1 "$L"; si $RC "primera limpieza, con la casilla marcada: la llave que no puede borrar, sobre bucket con cerrojo"
+avi limpieza; corre limpieza-0 "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: no esta la lista que deja cada limpieza\. No se limpio nada\. .*PASOS-EDGAR.md, parte 8' "$W/reg/limpieza-0.log" && [ "$(avisos "limpieza$X")" = "/start,/fail" ]; si $? "sin lista anterior y sin marcar 'primera vez': ALERTA y aviso /fail, aunque el almacen sea nuevo (y dice donde sigue el estreno)"
+: > "$W/avisos.txt"; PRIMERA_LIMPIEZA=si corre limpieza-1 "$L"; [ $RC -eq 0 ] && grep -q 'se acepto SOLO esto: que esta es la primera limpieza (se miro que en el bucket no hay ninguna copia ni lista escondida' "$W/reg/limpieza-1.log" && grep -qE 'La copia mas vieja que se ve: base [0-9-]{10} \([0-9a-f]{8}\), archivos [0-9-]{10} ' "$W/reg/limpieza-1.log"; si $? "primera limpieza, con la casilla marcada: la llave que no puede borrar, sobre bucket con cerrojo; dice que acepto y cual es la mas vieja"
 [ "$(avisos "limpieza$X")" = "/start," ]; si $? "aviso /start y bien"
 corre limpieza-2 "$L"; si $RC "segunda limpieza: la lista de la anterior cuadra"
 corre base-tras-limpieza "$S/respaldar-base.sh"; si $RC "sin falsa alarma: respaldo de la base justo despues de la limpieza"
@@ -270,9 +271,9 @@ vaciar; avi prueba-r; corre prueba-rescatada ensayo "$S/probar-restauracion.sh";
 echo "== alguien borra copias viejas con la contraseña"
 id="$(RESTIC_PASSWORD="$RESTIC_CLAVE" restic snapshots --tag base --json | jq -r '.[0].id')"
 RESTIC_PASSWORD="$RESTIC_CLAVE" restic forget "$id" >/dev/null 2>&1
-avi borrada; corre limpieza-borrada "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: faltan 1 copias' "$W/reg/limpieza-borrada.log"; si $? "la limpieza semanal lo descubre y no limpia nada"
+avi borrada; corre limpieza-borrada "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: faltan al menos 1 copias' "$W/reg/limpieza-borrada.log"; si $? "la limpieza semanal lo descubre y no limpia nada"
 
-PRIMERA_LIMPIEZA=si corre limpieza-casilla "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: faltan 1 copias' "$W/reg/limpieza-casilla.log"; si $? "y la casilla no sirve para darla por perdida"
+PRIMERA_LIMPIEZA=si corre limpieza-casilla "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: faltan al menos 1 copias.*la casilla no sirve' "$W/reg/limpieza-casilla.log"; si $? "y la casilla no sirve para darla por perdida"
 ACEPTAR_FALTAN=si PRIMERA_LIMPIEZA=si corre limpieza-aceptada "$L"; [ $RC -eq 0 ] && corre limpieza-despues "$L"; si $RC "si de verdad la borro el dueño, quien le ayuda lo acepta a mano: limpia y rehace la lista"
 mc mb m/nuevo >/dev/null 2>&1; RCLONE_S3_PROVIDER=Other RCLONE_S3_ENDPOINT="http://127.0.0.1:$PM" RCLONE_S3_ACCESS_KEY_ID=raiz RCLONE_S3_SECRET_ACCESS_KEY=raizraiz RCLONE_S3_NO_CHECK_BUCKET=true corre resubir rclone copy "$W/rescatado" :s3:nuevo
 [ $RC -eq 0 ] && RESTIC_PASSWORD="$RESTIC_CLAVE" AWS_ACCESS_KEY_ID=raiz AWS_SECRET_ACCESS_KEY=raizraiz restic -r "s3:http://127.0.0.1:$PM/nuevo" check >"$W/resubido.log" 2>&1; si $? "lo rescatado se sube a un almacen nuevo y abre bien"
@@ -296,7 +297,8 @@ for d in $(seq 60 -1 2); do for t in base archivos; do rs backup -q --host respa
 for d in 42 36 30 24 18 12 6; do rs backup -q --host respaldo --tag base --group-by host,tags --time "$(date -u -d "$d hours ago" '+%F %T')" "$W/poco2" >/dev/null 2>&1; done
 rs backup -q --host respaldo --tag archivos --group-by host,tags --time "$(date -u -d '24 hours ago' '+%F %T')" "$W/poco2" >/dev/null 2>&1
 corre ll-pausa "$S/respaldar-base.sh"; [ $RC -ne 0 ] && grep -q 'ALERTA: no esta la lista' "$W/reg/ll-pausa.log" && grep -q 'La de hoy si quedo guardada' "$W/reg/ll-pausa.log"; si $? "60 dias de copias y ninguna limpieza: lo dice tambien el respaldo (a partir de 16 dias), y la copia se guarda"
-PRIMERA_LIMPIEZA=si corre ll-limpia-1 "$L"; corre ll-base-4 "$S/respaldar-base.sh"; corre ll-arch-4 "$S/respaldar-archivos.sh"; corre ll-limpia-2 "$L"; si $RC "almacen sano, con su limpieza"
+PRIMERA_LIMPIEZA=si corre ll-limpia-0 "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: no esta la lista.*no hay copias de base antes del.*la casilla no sirve' "$W/reg/ll-limpia-0.log" && [ "$(rs snapshots --tag limpieza --json | jq length)" = 0 ]; si $? "y la casilla sola no da por buena una historia que no demuestra donde empieza"
+ACEPTAR_FALTAN=si PRIMERA_LIMPIEZA=si corre ll-limpia-1 "$L"; corre ll-base-4 "$S/respaldar-base.sh"; corre ll-arch-4 "$S/respaldar-archivos.sh"; corre ll-limpia-2 "$L"; si $RC "almacen sano, con su limpieza (este se fabrico a mano, y a mano se acepta)"
 corre ll-ver "$S/ver-copias.sh"; d="$(date -u -d '60 days ago' +%F)"; grep -qE "^La mas vieja: base $d \([0-9a-f]{8}\), archivos $d \(" "$W/reg/ll-ver.log"; si $? "la fecha del papel: tras limpiar, la mas vieja sigue siendo la del primer dia"
 corre ll-base-5 "$S/respaldar-base.sh"; corre ll-base-6 "$S/respaldar-base.sh"; si $RC "y dos copias mas despues de la lista"
 rs snapshots --json | jq -r '.[] | "\(.id) \(.tags[0]) \(.time[0:19])"' | sort -k3 > "$W/llave.txt"
@@ -308,13 +310,13 @@ esconde() { # NOMBRE  condicion de awk sobre "id tipo fecha"
 alerta() { [ "$RC" -ne 0 ] && grep -q "$2" "$W/reg/$1.log" && [ "$(avisos "$1$X")" = "/start,/fail" ]; }
 esconde nada 0; avi c0; corre c0 "$L"; si $RC "control: sin esconder nada, la limpieza sale bien"
 esconde viejas-listas '$2 == "limpieza" || $3 < c15'; cp -r "$W/llave/viejas-listas" "$W/llave/vl2"
-avi c1; corre c1 "$L"; alerta c1 'ALERTA: faltan .* No se limpio nada'; si $? "esconde las copias viejas Y las listas: la limpieza avisa"
-export RESTIC_REPOSITORY="$W/llave/vl2"; avi c2; corre c2 "$S/respaldar-base.sh"; alerta c2 'ALERTA: faltan [0-9]* copias'; si $? "y antes del domingo ya aviso el respaldo de la base"
+avi c1; corre c1 "$L"; alerta c1 'ALERTA: .*faltan al menos [0-9]* copias.* No se limpio nada' && ! grep -q 'PASOS-EDGAR' "$W/reg/c1.log"; si $? "esconde las copias viejas Y las listas: la limpieza avisa (y no lo toma por el estreno)"
+export RESTIC_REPOSITORY="$W/llave/vl2"; avi c2; corre c2 "$S/respaldar-base.sh"; alerta c2 'ALERTA: faltan al menos [0-9]* copias'; si $? "y antes del domingo ya aviso el respaldo de la base"
 n="$(rs snapshots --tag base --json | jq length)"; avi c3; corre c3 "$S/respaldar-archivos.sh"; alerta c3 'ALERTA: faltan'; si $? "y el de los archivos"
 avi c4; corre c4 "$S/respaldar-base.sh"; alerta c4 'ALERTA: faltan' && [ "$(rs snapshots --tag base --json | jq length)" = $((n + 1)) ]; si $? "sigue avisando en cada corrida, y cada copia se guarda igual"
 avi c5; ACEPTAR_FALTAN=si PRIMERA_LIMPIEZA=si corre c5 "$L"; [ $RC -eq 0 ] && corre c5b "$S/respaldar-base.sh"; si $RC "si se acepta a mano, dejan de avisar"
 esconde todas-base '$2 == "limpieza" || $2 == "base"'; avi c6; corre c6 "$S/respaldar-base.sh"; alerta c6 "ALERTA: "; si $? "esconde todas las de la base y las listas: el respaldo avisa"
-esconde semana '$2 == "base" && $3 > l && $1 != u'; avi c7; corre c7 "$S/respaldar-base.sh"; alerta c7 'ALERTA: faltan 1 copias'; si $? "esconde una copia de esta semana, que no esta en ninguna lista: avisa"
+esconde semana '$2 == "base" && $3 > l && $1 != u'; avi c7; corre c7 "$S/respaldar-base.sh"; alerta c7 'ALERTA: faltan al menos 1 copias'; si $? "esconde una copia de esta semana, que no esta en ninguna lista: avisa"
 # Deja a la vista una lista vieja y solo lo que ella nombra.
 esconde lista-vieja '$2 == "limpieza" || $3 < c15'; mkdir "$W/vieja"; rs snapshots --json | jq -r '.[] | select(.tags[0] != "limpieza") | .id' | LC_ALL=C sort > "$W/vieja/lista.txt"
 rs backup -q --host respaldo --tag limpieza --time "$(date -u -d '20 days ago' '+%F %T')" "$W/vieja" >/dev/null 2>&1
@@ -409,7 +411,7 @@ chmod +x "$W/falso/restic"
 # Aqui "hoy" es el domingo 13-dic-2026, el de la ultima copia inventada.
 cp "$AQUI/fecha-falsa.sh" "$W/falso/date"; chmod +x "$W/falso/date"
 el13() { AHORA_FALSO="$(/usr/bin/date -u -d "2026-12-13 $1" +%s)" RESTIC_HORA="2026-12-13 $1" TZ=UTC PATH="$W/falso:$PATH" corre "${@:2}"; }
-PRIMERA_LIMPIEZA=si el13 09:17:00 ret-corte "$L"; [ $RC -ne 0 ] && [ "$(hay | wc -l)" -lt 200 ]; si $? "la limpieza se corta despues de borrar: sale en rojo"
+ACEPTAR_FALTAN=si PRIMERA_LIMPIEZA=si el13 09:17:00 ret-corte "$L"; [ $RC -ne 0 ] && [ "$(hay | wc -l)" -lt 200 ]; si $? "la limpieza se corta despues de borrar: sale en rojo"
 rm "$W/falso/restic"; el13 09:47:00 ret "$L"; si $RC "la siguiente NO se acusa a si misma: termina bien, sin marcar nada"
 hay > "$W/quedan.txt"; python3 "$AQUI/retencion.py" < "$W/todas.txt" > "$W/deben.txt"
 echo "        quedan $(wc -l < "$W/quedan.txt"), deben quedar $(wc -l < "$W/deben.txt")"

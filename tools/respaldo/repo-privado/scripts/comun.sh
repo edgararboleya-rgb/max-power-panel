@@ -174,6 +174,38 @@ soltar_candados() {
   paso "el candado era de un trabajo que murio: quitado"
 }
 
+# escondido: cuántos archivos de copias, de listas, de llaves o el "config" del almacén tienen
+# en el bucket algo debajo: una versión escondida o tapada por otra. En un almacén recién
+# estrenado, ninguno: restic solo esconde copias cuando la limpieza quita las que cumplieron
+# su tiempo. Quien robe la llave de Backblaze puede esconder y tapar, pero no borrar lo que
+# queda debajo: por eso esta cuenta dice si de verdad es "la primera vez", cosa que mirando
+# solo lo que está a la vista no se puede saber (todo escondido se ve igual que nada).
+# Con DESDE (en segundos) cuenta solo lo que se subió después de esa hora: lo que quita la
+# limpieza es siempre más viejo que su lista, así que algo escondido de después de la última
+# lista no lo escondió ella.
+# Si no se puede mirar devuelve 1. (Una carpeta no guarda lo escondido: es solo para las
+# pruebas, que lo apuntan en CARPETA.escondido con la hora de cada copia.)
+escondido() {
+  local r="${RESTIC_REPOSITORY:-}" punto desde="${1:-0}"
+  if [ "${r#s3:}" = "$r" ]; then
+    case "$r" in /*) ;; *) return 1 ;; esac
+    find "$r.escondido" -type f -newermt "@$desde" 2>/dev/null | wc -l
+    return 0
+  fi
+  r="${r#s3:}"; punto="$(sed -E 's#^(https?://[^/]+)/.*#\1#' <<<"$r")"; r="${r#"$punto"/}"
+  TZ=UTC RCLONE_CONFIG=/dev/null RCLONE_CONFIG_ALMACEN_TYPE=s3 RCLONE_CONFIG_ALMACEN_PROVIDER=Other \
+  RCLONE_CONFIG_ALMACEN_ENDPOINT="$punto" RCLONE_CONFIG_ALMACEN_REGION="${AWS_DEFAULT_REGION:-us-east-1}" \
+  RCLONE_CONFIG_ALMACEN_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-}" RCLONE_CONFIG_ALMACEN_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-}" \
+  RCLONE_CONFIG_ALMACEN_FORCE_PATH_STYLE=true RCLONE_CONFIG_ALMACEN_LIST_VERSION=2 \
+  RCLONE_CONFIG_ALMACEN_NO_CHECK_BUCKET=true RCLONE_CONFIG_ALMACEN_VERSIONS=true \
+    rclone lsf -R --files-only --include '/config*' --include '/keys/**' --include '/snapshots/**' "ALMACEN:$r" \
+      >"$TRABAJO/debajo.txt" 2>"$REGISTRO/debajo.txt" || return 1
+  # rclone escribe lo que hay debajo con la hora (UTC) en que se subió pegada al nombre:
+  # ...-v2027-01-31-120000-000
+  sed -nE 's/.*-v([0-9]{4}-[0-9]{2}-[0-9]{2})-([0-9]{2})([0-9]{2})([0-9]{2})-[0-9]{3}$/\1T\2:\3:\4Z/p' "$TRABAJO/debajo.txt" \
+    | jq -R --argjson d "$desde" 'select((try fromdate catch 4102444800) > $d)' | wc -l
+}
+
 usar_restic() {
   exige RESTIC_CLAVE
   if [ -z "${RESTIC_REPOSITORY:-}" ]; then
@@ -193,23 +225,29 @@ usar_restic() {
     return 0
   fi
   if [ "$rc" -eq 10 ] && [ "${CREAR_ALMACEN:-no}" = si ]; then
+    # La casilla crea el almacén solo en un bucket donde nunca hubo otro. Si el de siempre está
+    # escondido, crear uno nuevo encima daría por perdida toda la historia sin decir nada.
+    local n; n="$(escondido)" || falla "no se pudo mirar si en el bucket hay algo escondido, y sin eso no se crea un almacen nuevo. Corre este trabajo otra vez, igual que ahora; si se repite, RESTAURAR.md, parte G."
+    [ "$n" -eq 0 ] || falla "no hay almacen de copias a la vista en el bucket, pero debajo hay uno escondido ($n archivos suyos): no es la primera vez y no se crea otro. RESTAURAR.md, parte E."
     callado crear restic init
-    paso "almacen de copias creado (solo pasa la primera vez)"
+    paso "almacen de copias creado (solo pasa la primera vez; antes se miro que en el bucket no hubiera otro escondido)"
     return 0
   fi
   mostrar_error "$REGISTRO/abrir.txt"
   case "$rc" in
-    10) falla "no hay almacen de copias en el bucket. Si es la primera vez, corre 'Respaldo de la base' marcando 'primera vez'. Si no lo es, alguien lo borro: abre RESTAURAR.md, parte E." ;;
+    10) falla "no hay almacen de copias en el bucket. RESTAURAR.md, parte E. (Si estas poniendo el respaldo en marcha hoy: PASOS-EDGAR.md, parte 8.)" ;;
     12) falla "la contraseña de restic (RESTIC_CLAVE) no es la de este almacen. Si nadie la cambio, alguien pudo esconder el archivo de llaves del almacen: RESTAURAR.md, parte E." ;;
     *)  falla "no se pudo abrir el almacen de copias (codigo $rc). Corre este trabajo otra vez; si se repite, RESTAURAR.md, parte E." ;;
   esac
 }
-# ultima ETIQUETA: "id fecha" de la copia más nueva de ese tipo (vacío si no hay).
+# ultima ETIQUETA: "id fecha" de la copia más nueva de ese tipo (vacío si no hay). Deja
+# además todas las de ese tipo en $TRABAJO/de-ETIQUETA.json.
 # Si no se puede leer, lo dice y devuelve 1 (quien llama decide: "|| exit 1").
 ultima() {
   local todas
   todas="$(restic snapshots --no-lock --host respaldo --tag "$1" --json 2>"$REGISTRO/ultima.txt")" \
     || { echo "FALLA: no se pudo leer la lista de copias" >&2; return 1; }
+  printf '%s\n' "$todas" > "$TRABAJO/de-$1.json"
   jq -r 'sort_by(.time) | last | if . == null then "" else .id + " " + .time end' <<<"$todas"
 }
 # bajar_copia ID CARPETA: la baja entera y comprueba lo escrito.
@@ -245,7 +283,9 @@ guardar() { # guardar ETIQUETA CARPETA [opciones de restic] -> deja su número e
 #      bastaría esconder las más nuevas mientras corre la limpieza) se miran TODAS las que
 #      hay, una tras otra: la distancia, cuántas son, y que se vea la que cada una dice que
 #      era la anterior ("parent"). Si no hay lista, desde la primera de todas, y esa tiene
-#      que demostrar que lo es: o la hizo el dueño con la casilla (marca PRIMERA) o no vale;
+#      que demostrar que lo es: o lleva la marca PRIMERA, o una posterior dice con su número
+#      que ella es la primera (PRIMERA-es-NUMERO). Esas marcas solo las pone la casilla
+#      "primera vez", y solo si en el bucket no hay nada escondido ni tapado (escondido);
 #   3. una copia de antes de la lista, más nueva que las que nombra, estaba escondida
 #      cuando corrió la limpieza;
 #   4. la última lista no es vieja (DIAS_LISTA).
@@ -254,6 +294,20 @@ guardar() { # guardar ETIQUETA CARPETA [opciones de restic] -> deja su número e
 # número de la copia de antes). Esa copia solo lo lleva si su trabajo sacó la ALERTA.
 # Cuál es la anterior lo dice el guion, por su número: restic, si se le deja, la busca un
 # instante después, y quien las esconda todas justo ahí haría pasar la copia por la primera.
+#
+# Las casillas. Quien robe la llave puede preparar el almacén justo antes de que el dueño
+# marque una. Por eso una casilla solo acepta lo que deja un percance de verdad y el dueño
+# puede ver por sí mismo, y nunca algo que acorte la historia a la vista:
+#   - "primera vez" (trabajos 1 y 2) y "primera limpieza" sin lista: solo si no hay nada
+#     escondido ni tapado en el bucket;
+#   - la casilla de la limpieza, además: un hueco entre dos copias que siguen a la vista y
+#     que ya sacó su ALERTA (lleva la marca AVISADO), copias que volvieron a verse después
+#     de un rescate, y que la lista sea vieja. Y solo si nada de lo subido desde la última
+#     lista está escondido ni tapado: un hueco de verdad es que el trabajo no corrió y no
+#     hay copias debajo; uno fabricado escondiéndolas las deja ahí, con su hora.
+# Que falten copias, que no haya nada antes de una fecha, un hueco sin su marca o que no
+# esté la lista en un almacén que no es nuevo, no lo acepta ninguna casilla (limpiar.sh).
+# Y ningún aviso le sugiere al dueño marcar una: dice qué se vio y dónde sigue la guía.
 #
 # Los horarios de los trabajos 1 y 2: una copia cada 6 y cada 24 horas.
 #   MAXIMO: lo que pasa si se pierde UNA corrida (12 y 48 horas) más el retraso que ya se le
@@ -267,12 +321,15 @@ DIAS_LISTA=16
 AVISADO=/hueco-avisado-desde- PRIMERA=/primera-de-todas
 # revisar_copias AHORA(en segundos) [NUMERO... de las que tienen que estar]: deja en LISTA
 # la fecha de la última lista de la limpieza (vacío si no hay), en FALTAN cuántas copias
-# desaparecieron, y en AVISO lo que esté mal (vacío si nada). Mira los dos tipos, base y
-# archivos, y siempre una sola lectura de la lista de copias (copias.json).
-# Si no se puede leer, deja la explicación en PORQUE y devuelve 1.
+# desaparecieron (al menos), y en AVISO lo que esté mal (vacío si nada). Para la casilla de
+# la limpieza deja además: en NO_CASILLA, lo que de ese aviso ninguna casilla puede aceptar;
+# en ACEPTA, dicho en claro, lo que sí; en MAS_VIEJAS, la copia más vieja que se ve de
+# cada tipo; y en DESDE, la hora de la copia más vieja de las que se miran una tras otra (la
+# más nueva que nombra la lista): nada subido después puede estar escondido. Mira los dos tipos, base y archivos, y siempre una sola lectura de la lista de
+# copias (copias.json). Si no se puede leer, deja la explicación en PORQUE y devuelve 1.
 revisar_copias() {
   local id='' t="$TRABAJO" ahora="$1"; shift
-  AVISO=''; FALTAN=0; LISTA=''; PORQUE="no se pudo leer la lista de copias"
+  AVISO=''; FALTAN=0; LISTA=''; NO_CASILLA=''; ACEPTA=''; MAS_VIEJAS=''; DESDE=0; PORQUE="no se pudo leer la lista de copias"
   restic snapshots --no-lock --host respaldo --json >"$t/copias.json" 2>"$REGISTRO/copias.txt" || return 1
   read -r id LISTA < <(jq -r '[.[] | select(.tags == ["limpieza"])] | max_by(.time) | if . == null then "" else .id + " " + .time end' "$t/copias.json") || true
   : > "$t/nombra.txt"
@@ -286,8 +343,9 @@ revisar_copias() {
     --argjson plan "{\"base\":[${CADA[base]},${MAXIMO[base]},${PERDON[base]}],\"archivos\":[${CADA[archivos]},${MAXIMO[archivos]},${PERDON[archivos]}]}" '
     def seg: .[0:19] + "Z" | fromdate;
     def juego: map({(.): true}) | add // {};
-    " (si en ese rato el trabajo no corrio o salio en rojo, es solo eso)" as $eso
-    | (map(.id) | juego) as $hay
+    def marcas: .excludes // [];
+    def hueco: "entre el \(.a.time[0:16]) y el \(.c.time[0:16]) UTC (\((.c.s - .a.s) / 3600 | floor) horas)";
+    (map(.id) | juego) as $hay
     | ($nombra | split("\n") | map(select(. != ""))) as $lista | ($lista | juego) as $en
     | map(select($plan[.tags[0] // ""]) | . + {s: (.time | seg)}) as $todas
     # Por tipo: u, la más nueva de las que nombra la lista; nuevas, todas las de después.
@@ -297,14 +355,20 @@ revisar_copias() {
         | {t: $t, nuevas: $n, cadena: ([$u // empty] + $n)} | select(.cadena != [])] as $g
     | ([($lista[], ($g[].nuevas[].parent // empty)) | select($hay[.] | not)] | unique
         + [$deben | split(" ")[] | select(. as $x | any($hay | keys[]; startswith($x)) | not)] | unique | length) as $faltan
-    | [$g[].nuevas[] | select($l != "" and .time[0:19] < $l)] as $tarde
-    | [$g[] | .t as $t | .cadena as $c | range($c | length) as $i | $c[$i] | (.excludes // []) as $x
-        | if $i == 0 then select(.parent == null and ($en[.id] | not) and (any($c[].excludes // [] | .[]; . == $primera) | not)) | "antes del"
-          else $c[$i - 1] as $a | select(.s - $a.s > $plan[$t][1] * 3600 and ($x | index($avisado + $a.id) | not)) | "entre el \($a.time[0:16]) y el" end
-          + " \($c[$i].time[0:16]) UTC" | "no hay copias de \($t) \(.)\($eso)"] as $huecos
+    | ([$g[].nuevas[] | select($l != "" and .time[0:19] < $l)] | sort_by(.s)) as $tarde
+    # La más vieja de la cadena, si no la nombra la lista, tiene que demostrar que es la primera.
+    | [$g[] | .t as $t | .cadena as $c | $c[0]
+        | select(($en[.id] | not) and .parent == null and (marcas | index($primera) | not)
+            and (any($c[] | marcas[]; . == $primera + "-es-" + $c[0].id) | not))
+        | "no hay copias de \($t) antes del \(.time[0:16]) UTC"] as $antes
+    # Los huecos de más de MAXIMO horas; "ok" si la copia que lo cierra lleva la marca de que ya avisó.
+    | [$g[] | .t as $t | .cadena as $c | range(1; $c | length) as $i | $c[$i - 1] as $a | $c[$i]
+        | select(.s - $a.s > $plan[$t][1] * 3600)
+        | {t: $t, a: $a, c: ., ok: (marcas | index($avisado + $a.id) != null)}] as $largos
     # Semana por semana hacia atrás, hasta u, que ya se contó en la limpieza que la nombró. Y
     # también desde u hacia delante: esas semanas no se mueven con la hora, y así un aviso no
     # calla solo porque pasen los días. (En estas, la última copia pudo llegar con retraso.)
+    # "ok": las que faltan caben en huecos ya avisados (las corridas que no hubo dentro de cada uno).
     | [$g[] | .t as $t | $plan[$t] as [$cada, $max, $perdon] | .cadena[0].s as $ini | .nuevas as $n
         | (($ahora - $ini) / 604800) as $sem
         | ((range(0; $sem | ceil) | [., $ahora - . * 604800, 0]),
@@ -312,19 +376,38 @@ revisar_copias() {
         | ([$h - 604800, $ini] | max) as $d
         | ($n | map(select(.s > $d and .s <= $h + $tarda)) | length) as $son | (($h - $d) / 3600 / $cada | floor) as $tocan
         | select($son < $tocan - $perdon)
-        | {k: $k, m: "\(if $k == 0 then "en la ultima semana" else "en la semana que termina el \($h | todate[0:10])" end) solo hay \($son) copias de \u0027\($t)\u0027 y tocaban \($tocan) (si esos dias el trabajo no corrio o salio en rojo, es solo eso)"}]
+        | [$largos[] | select(.ok and .t == $t) | . as $x
+            | {x: $x, n: ([range(1; ($x.c.s - $x.a.s) / 3600 / $cada | round) | $x.a.s + . * $cada * 3600 | select(. > $d and . <= $h)] | length)}
+            | select(.n > 0)] as $exp
+        | {k: $k, exp: [$exp[].x], ok: ($son + ($exp | map(.n) | add // 0) >= $tocan - $perdon),
+           m: "\(if $k == 0 then "en la ultima semana" else "en la semana que termina el \($h | todate[0:10])" end) solo hay \($son) copias de \u0027\($t)\u0027 y tocaban \($tocan)"}]
       as $pocas
     | ($ahora - $dias * 86400) as $viejo
+    | [$pocas[] | select(.ok | not)] as $sueltas
+    | ([$pocas[] | select(.ok) | .exp[]] | unique_by(.c.id) | sort_by(.c.s)) as $aceptados
+    # Cada cosa que está mal: m, cómo se dice; no, si ninguna casilla la puede aceptar; si, cómo se dice al aceptarla.
+    | (if $faltan > 0 then [{m: "faltan al menos \($faltan) copias que nadie debia borrar", no: true}]
+       else [
+        (if $l == "" and any($todas[]; .s < $viejo) then {m: "no esta la lista que deja cada limpieza"} else empty end),
+        (if $tarde != [] then {m: "volvieron a verse \($tarde | length) copias que estaban escondidas cuando corrio la ultima limpieza",
+            si: "\($tarde | length) copias que volvieron a verse (del \($tarde[0].time[0:16]) al \($tarde[-1].time[0:16]) UTC)"} else empty end),
+        (if $antes != [] then {m: ($antes | join("; ademas, ")), no: true} else empty end),
+        ([$largos[] | select(.ok | not)] | if . != [] then {m: ("no hay copias de \(.[0].t) \(.[0] | hueco)" + if .[1] then ", y no es el unico hueco (hay \(length - 1) mas)" else "" end), no: true} else empty end),
+        (if $sueltas != [] then {m: (($sueltas | min_by(.k) | .m) + ", sin que lo explique un hueco ya avisado"), no: true}
+         elif $pocas != [] then {m: (($pocas | min_by(.k) | .m) + " (hueco ya avisado: \($aceptados | map("\(.t) \(hueco)") | join("; ")))"),
+            si: ($aceptados | map("un hueco sin copias de \(.t) \(hueco)") | join("; "))} else empty end),
+        (if $l != "" and ($l | seg) < $viejo then {m: "la lista de la ultima limpieza es vieja, del \($l[0:10])",
+            si: "que la ultima limpieza que salio bien fue la del \($l[0:10])"} else empty end)] end) as $mal
     | $faltan,
-      if $faltan > 0 then "faltan \($faltan) copias que nadie debia borrar"
-      elif $l == "" and any($todas[]; .s < $viejo) then "no esta la lista que deja cada limpieza"
-      elif $tarde != [] then "hay \($tarde | length) copias que estaban escondidas cuando corrio la ultima limpieza"
-      else [if $huecos != [] then $huecos[0] + if $huecos[1] then " y hay \($huecos | length - 1) huecos mas" else "" end else empty end,
-        if $pocas != [] then ($pocas | min_by(.k) | .m) else empty end,
-        if $l != "" and ($l | seg) < $viejo then "la lista de la ultima limpieza es vieja, del \($l[0:10]) (si desde entonces la limpieza no corrio o salio en rojo, es solo eso)" else empty end]
-        | join("; ademas, ") end' "$t/copias.json" > "$t/revision.txt" || return 1
-  # shellcheck disable=SC2034  # FALTAN lo usa limpiar.sh
-  { read -r FALTAN; read -r AVISO || true; } < "$t/revision.txt"
+      ($mal | map(.m) | join("; ademas, ")),
+      ($mal | map(select(.no) | .m) | join("; ")),
+      ($mal | map(.si // empty) | join("; ")),
+      ([("base", "archivos") as $t | [$todas[] | select(.tags[0] == $t)] | min_by(.s)
+          | if . == null then "\($t) ninguna" else "\($t) \(.time[0:10]) (\(.id[0:8]))" end] | join(", ")),
+      ([$g[].cadena[0].s] | min // 0)
+    ' "$t/copias.json" > "$t/revision.txt" || return 1
+  # shellcheck disable=SC2034  # FALTAN, NO_CASILLA, ACEPTA, MAS_VIEJAS y DESDE los usa limpiar.sh
+  { read -r FALTAN; read -r AVISO; read -r NO_CASILLA; read -r ACEPTA; read -r MAS_VIEJAS; read -r DESDE; } < "$t/revision.txt" || true
 }
 # horas_de_mas ETIQUETA FECHA AHORA(en segundos): escribe la edad en horas solo si
 # pasa del máximo.
@@ -340,7 +423,7 @@ ultima_vieja() {
     u="$(jq -r --arg t "$t" '[.[] | select(.tags[0] == $t) | .time] | max // ""' "$TRABAJO/copias.json")"
     [ -n "$u" ] || continue
     h="$(horas_de_mas "$t" "$u" "$1")"
-    [ -z "$h" ] || { echo "la copia mas nueva de '$t' es de hace $h horas (si en ese rato el trabajo no corrio o salio en rojo, es solo eso)"; return 0; }
+    [ -z "$h" ] || { echo "la copia mas nueva de '$t' es del ${u:0:16} UTC, de hace $h horas"; return 0; }
   done
 }
 # la_de_hoy: la frase que dice si la copia recién hecha sirve. Solo se usa
@@ -358,25 +441,44 @@ la_de_hoy() {
 # escondido otras. Pase lo que pase con las viejas, primero se intenta guardar la de hoy.
 # Si a la vez algo no se puede leer y algo falta, manda la ALERTA: quien robe la llave puede
 # meter basura para que el aviso parezca un rojo suelto.
+# La casilla "primera vez" (PRIMERA_VEZ=si) solo cuenta si en el bucket no hay nada escondido
+# ni tapado. Entonces, y solo entonces, la copia lleva firmado cuál es la primera de todas:
+# ella misma, o la más vieja que se ve (si la primera corrida salió en rojo y esta la repite).
+# Una copia que sube a ciegas, sin poder leer las anteriores, nunca lleva esa marca.
 guardar_y_mirar() {
-  local antes='' mal='' aviso='' h ahora marca=() anterior=() otra="Corre este trabajo otra vez; si se repite, RESTAURAR.md, parte E."
+  local antes='' mal='' aviso='' h n='' ahora primera=no marca=() anterior=() otra="Corre este trabajo otra vez; si se repite, RESTAURAR.md, parte E."
   # La misma hora para medir el hueco y para fechar la copia: así las dos cuentas no difieren.
   ahora="$(date +%s)"
   local RESTIC_HORA="${RESTIC_HORA:-$(date -d "@$ahora" '+%F %T')}"
-  if ! antes="$(ultima "$1" 2>/dev/null)"; then mal="no se pudo leer la lista de copias"
+  if ! antes="$(ultima "$1" 2>/dev/null)"; then mal="no se pudo leer la lista de copias"; fi
+  # Se mira DESPUÉS de leer la lista: lo que alguien esconda entre medias ya cuenta aquí.
+  if [ "${PRIMERA_VEZ:-no}" = si ]; then
+    if [ -n "$mal" ]; then paso "la casilla 'primera vez' no cuenta esta vez: no se pudo leer la lista de copias"
+    elif ! n="$(escondido)"; then paso "la casilla 'primera vez' no cuenta esta vez: no se pudo mirar si en el bucket hay copias escondidas"
+    elif [ "$n" -gt 0 ]; then paso "la casilla 'primera vez' no cuenta: debajo, en el bucket, hay $n copias o listas escondidas o tapadas, asi que esta no es la primera vez"
+    else primera=si; fi
+  fi
+  if [ -n "$mal" ]; then :
   elif [ -z "$antes" ]; then
-    [ "${PRIMERA_VEZ:-no}" = si ] || aviso="no habia ninguna copia anterior de '$1' (si esta es la primera de todas, solo te falto marcar la casilla)"
+    if [ "$primera" = si ]; then
+      marca=(--exclude "$PRIMERA")
+      paso "con la casilla 'primera vez' se acepto SOLO esto: que esta es la primera copia de '$1' (se miro que en el bucket no hay ninguna escondida ni tapada)"
+    else aviso="no habia ninguna copia anterior de '$1'"; fi
   else
     anterior=(--parent "${antes%% *}")
     h="$(horas_de_mas "$1" "${antes#* }" "$ahora")"
     if [ -n "$h" ]; then
-      aviso="la copia anterior de '$1' es de hace $h horas y toca una cada ${CADA[$1]} (si en ese rato el trabajo no corrio o salio en rojo, es solo eso)"
+      aviso="no hay copias de $1 entre el $(cut -c1-16 <<<"${antes#* }") y el $(date -u -d "@$ahora" +%FT%H:%M) UTC ($h horas; toca una cada ${CADA[$1]})"
       marca=(--exclude "$AVISADO${antes%% *}")
+    fi
+    if [ "$primera" = si ]; then
+      read -r n h < <(jq -r 'min_by(.time) | "\(.id) \(.time[0:10])"' "$TRABAJO/de-$1.json")
+      marca+=(--exclude "$PRIMERA-es-$n")
+      paso "con la casilla 'primera vez' se acepto SOLO esto: que la primera copia de '$1' es la del $h (${n:0:8}) (se miro que en el bucket no hay ninguna escondida ni tapada)"
     fi
   fi
   # Se dice ya, por si el trabajo se corta antes del final.
   [ -z "$aviso" ] || paso "ALERTA: $aviso"
-  [ "${PRIMERA_VEZ:-no}" != si ] || marca+=(--exclude "$PRIMERA")
   if [ -n "$mal" ] || ! guardar "$1" "$2" "${anterior[@]}" "${marca[@]}"; then
     ! grep -qs 'already locked' "$REGISTRO/guardar-$1.txt" || falla "${aviso:+ALERTA: $aviso. Ademas, }otro trabajo esta usando las copias. $otra"
     # --force: restic no mira las copias anteriores (sube igual solo lo nuevo).
@@ -387,6 +489,14 @@ guardar_y_mirar() {
   rm -rf "$2"
   # La que se vio al empezar y la de hoy tienen que verse al terminar.
   revisar_copias "$(date +%s)" ${antes:+"${antes%% *}"} "$COPIA" || mal="${mal:-$PORQUE}"
+  # El estreno con un corte de internet: la copia subió a ciegas, sin marca, y lo único que se
+  # ve mal es que antes no hay ninguna. Si en el bucket no hay nada escondido ni tapado, eso es
+  # verdad y no es una alerta: queda en rojo suelto, y al repetir el trabajo la casilla firma.
+  if [ "${PRIMERA_VEZ:-no}" = si ] && [ "$mal" = "no se pudo leer la lista de copias" ] && [ -z "$aviso" ] \
+    && [[ "$AVISO" =~ ^no\ hay\ copias\ de\ $1\ antes\ del\ [0-9T:-]+\ UTC$ ]] && n="$(escondido)" && [ "$n" -eq 0 ]; then
+    paso "antes de esa copia no hay ninguna de '$1', y se miro que en el bucket no hay nada escondido ni tapado: es el estreno"
+    AVISO=''
+  fi
   [ -z "$AVISO" ] || paso "ALERTA: $AVISO"
   aviso="$AVISO${AVISO:+${aviso:+; ademas, }}$aviso"
   [ -z "$aviso" ] || falla "ALERTA: $aviso. $(la_de_hoy) Ver RESTAURAR.md, parte E, aunque la siguiente corrida salga verde."

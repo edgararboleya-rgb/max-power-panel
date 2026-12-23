@@ -194,30 +194,40 @@ Qué quiere decir cada `ALERTA`:
 
 | Dice | Qué pasó | ¿Puede no ser un ladrón? |
 |---|---|---|
-| `la copia anterior ... es de hace N horas` o `la copia mas nueva ... es de hace N horas` | falta un rato entero de copias | Sí, si el trabajo no corrió. Míralo como se explica abajo |
-| `no hay copias de ... entre el ... y el ...` | falta un rato entero de copias de en medio. Sale en cada corrida | Lo mismo |
-| `en la ultima semana solo hay N copias` o `en la semana que termina el ... solo hay N copias` | faltan más de 6 copias de la base, o más de 2 de los archivos. Sale en cada corrida | Lo mismo |
-| `faltan N copias que nadie debia borrar` | había copias que ya no están, y no las quitó la limpieza | Solo si las borraste tú |
-| `hay N copias que estaban escondidas cuando corrio la ultima limpieza` | alguien las escondió ese rato y las volvió a poner | No |
+| `no hay copias de ... entre el ... y el ... (N horas)` o `la copia mas nueva de ... es del ..., de hace N horas` | entre esas dos fechas no hay ninguna copia. La primera vez sale una sola vez; si sale en cada corrida, es un hueco que nadie había avisado | Sí, si el trabajo no corrió **entre esas dos fechas**. Míralo como se explica abajo |
+| `en la ultima semana solo hay N copias` o `en la semana que termina el ... solo hay N copias` | faltan más de 6 copias de la base, o más de 2 de los archivos. Sale en cada corrida. Si termina en `(hueco ya avisado: ...)`, son las de ese hueco; si dice `sin que lo explique un hueco ya avisado`, faltan copias sueltas | Solo si dice `hueco ya avisado` y en esas fechas el trabajo no corrió |
+| `faltan al menos N copias que nadie debia borrar` | había copias que ya no están, y no las quitó la limpieza | Solo si las borraste tú |
+| `volvieron a verse N copias que estaban escondidas cuando corrio la ultima limpieza` | alguien las escondió ese rato y las volvió a poner (o las acabas de rescatar tú) | No |
 | `la lista de copias cambio mientras corria la limpieza` | alguien escondió o puso copias justo entonces | No |
 | `a alguna copia le falta un pedazo, o alguien la escondio mientras corria la limpieza` | una copia de la lista ya no se puede leer entera | No |
 | `no esta la lista que deja cada limpieza` | desapareció la lista con que se comprueba lo anterior | Solo si la limpieza todavía no ha terminado bien nunca |
 | `la lista de la ultima limpieza es vieja` | la limpieza lleva más de dos semanas sin terminar bien, o escondieron las listas nuevas. Sale en cada corrida | Sí, si el trabajo **3** no corrió o sale en rojo: míralo igual, en **Actions** |
-| `no habia ninguna copia anterior` o `no hay copias de ... antes del ...` | las anteriores no se ven. Sale en cada corrida | Solo al estrenar el respaldo, si faltó la casilla |
+| `no habia ninguna copia anterior` o `no hay copias de ... antes del ...` | las anteriores no se ven. Sale en cada corrida | Solo el día que estrenas el respaldo (`PASOS-EDGAR.md`, parte 8) |
 
-**Cómo saber si el trabajo no corrió.** En **Actions** toca el trabajo de esa copia (el 1 o el
-2; el 3 si habla de la lista) y mira los días que faltan. Si ahí no hay corridas, o están en rojo,
-es eso: averigua por qué fallaron y no hay nada que rescatar. Si la `ALERTA` se repite en cada
-corrida, es que espera a que digas que lo viste: cuando el 1 y el 2 ya hayan guardado una copia, corre
-el **3** (**Actions** → **3 Limpieza semanal** → **Run workflow**) una vez **con** su casilla, y los
-demás vuelven a verde. (La casilla no sirve si dice `faltan N copias` o `la copia mas nueva`.)
+**Cómo saber si el trabajo no corrió.** La `ALERTA` da dos fechas (hora UTC). En **Actions** toca
+el trabajo de esa copia (el 1 o el 2; el 3 si habla de la lista) y mira sus corridas **entre esas
+dos fechas**:
 
-Si ahí hay corridas **en verde**, o un rojo que dice `La de hoy si quedo guardada`, esas copias
-existieron y alguien las escondió: sigue los pasos.
+- **No hay corridas, o están en rojo:** es eso. Averigua por qué fallaron; no hay nada que rescatar.
+- **Hay corridas en verde dentro** de esas fechas, o un rojo que dice `La de hoy si quedo
+  guardada`: esas copias existieron y alguien las escondió. Sigue los pasos de abajo.
 
-¿Estás poniendo el respaldo en marcha hoy? Entonces te faltó marcar la casilla
-(`PASOS-EDGAR.md`, parte 8). **Fuera de esos dos casos no marques ninguna casilla para que se
-quite el rojo.**
+Si era eso y la `ALERTA` se repite en cada corrida, es que espera a que digas que lo viste: cuando
+el 1 y el 2 ya hayan guardado una copia, corre el **3** (**Actions** → **3 Limpieza semanal** →
+**Run workflow**) una vez **con** su casilla. El 3 escribe qué aceptó (`Con la casilla se acepto
+SOLO esto: ...`) y `La copia mas vieja que se ve: ...`. **Compara esa fecha y ese número con los
+de tu papel** (parte B, paso 6) antes de seguir: si no son los mismos, haz los pasos de abajo.
+
+La casilla solo acepta lo que tú mismo puedes ver: un hueco entre dos copias que siguen ahí y que
+ya dio su `ALERTA`, copias que volvieron, o que la limpieza lleva días sin correr. Y antes mira
+debajo, en el bucket: si desde la última lista alguien escondió o tapó algo, no acepta nada. Si el 3
+dice `para esto la casilla no sirve` (faltan copias, no hay copias antes de una fecha, no está la
+lista, la copia más nueva es vieja, o `debajo, en el bucket, hay N copias o listas escondidas`),
+ninguna casilla lo quita: sigue los pasos de abajo.
+
+¿Estás poniendo el respaldo en marcha hoy? Sigue `PASOS-EDGAR.md`, parte 8. **Fuera de esos dos
+casos no marques ninguna casilla para que se quite el rojo.** (Las de "primera vez" ya no cuentan
+cuando el bucket guarda copias escondidas debajo: el trabajo lo dice y sigue avisando.)
 
 Las copias buenas no están perdidas: siguen debajo **400 días**, contados desde ese
 momento.
@@ -280,8 +290,8 @@ momento.
    ```
 
 6. Cambia los cuatro secretos `B2_` en GitHub. Corre el **1** y el **2**, sin marcar nada. Aquí
-   es normal que salgan en rojo, y que sigan así hasta el paso 7, con `la copia anterior ... es de
-   hace N horas`, `en la ultima semana solo hay...` o `la lista de la ultima limpieza es vieja`:
+   es normal que salgan en rojo, y que sigan así hasta el paso 7, con `no hay copias de ... entre
+   el ... y el ...`, `en la ultima semana solo hay...` o `la lista de la ultima limpieza es vieja`:
    son los días que faltan desde el rescate. Mira que digan `La de hoy si quedo guardada`. Luego
    el **4**.
 7. **Compara la lista entera** (parte A) con el papel y con tu última captura, no solo la última
@@ -294,8 +304,9 @@ momento.
    Si falta algo de eso, vuelve al paso 2 con una limpieza anterior. Si está todo, corre el
    **3 Limpieza semanal**. Si dice `ALERTA: en la ultima semana solo hay...`, `en la semana que
    termina...` o `la lista ... es vieja`, son los mismos días que faltan: córrela **una vez**
-   marcando su casilla, y desde ahí todo sale en verde. Si dice `faltan N copias`, algo quedó mal:
-   pide ayuda.
+   marcando su casilla. Escribe qué aceptó y `La copia mas vieja que se ve`: tiene que ser la de
+   tu papel. Desde ahí todo sale en verde. Si dice `faltan al menos N copias` o `para esto la
+   casilla no sirve`, algo quedó mal: pide ayuda.
 8. Genera la llave maestra otra vez, borra la llave de leer y borra el codespace.
 
 ### Una copia que nadie echó de menos
@@ -311,7 +322,8 @@ Para sacar esa copia, antes de que pasen 400 días:
    1a2b3c4d`.
 2. Haz el paso 3 de arriba, pero en la última línea pon **ese número en vez de la hora**, y otra
    carpeta: `scripts/rescatar-escondidos.sh 1a2b3c4d ~/suelta`. El programa busca solo el momento en
-   que se subió. Bien es: `la copia 1a2b3c4d viene entera`.
+   que se subió, y trae la que subió el respaldo aunque después la taparan. Bien es: `la copia
+   1a2b3c4d viene entera`.
 
    ¿No tienes el número, porque ya no se ve el registro? Pon una hora de un rato antes de la copia
    **siguiente**. Las de la base se hacen a las 0:23, 6:23, 12:23 y 18:23 UTC: para la de las 12:23,
@@ -362,7 +374,11 @@ que esa línea se la puedes pasar a Claude.
 | `faltan estos secretos` | falta un secreto o el nombre está mal escrito | ponlo; el nombre es exacto |
 | `password authentication failed` | `BD_CLAVE` o `BD_USUARIO` mal | `BD_USUARIO` empieza con `respaldo.`; si no, saca clave nueva |
 | `la contraseña de restic ... no es la de este almacen` | `RESTIC_CLAVE` mal pegada, o alguien escondió el archivo de llaves de las copias | si la acabas de poner o cambiar, pégala de nuevo desde tu gestor. Si nadie la tocó, o sigue igual, parte E |
-| `no hay almacen de copias` | alguien lo vació, o es la primera vez | parte E |
+| `no hay almacen de copias` | alguien lo vació, o es la primera vez | parte E (si lo estás estrenando hoy: `PASOS-EDGAR.md`, parte 8) |
+| `no hay almacen de copias a la vista en el bucket, pero debajo hay uno escondido` | marcaste "primera vez" y no lo es: alguien escondió el almacén. No se creó otro encima | parte E |
+| `no se pudo mirar si en el bucket hay algo escondido` (o `... copias o listas escondidas`) | con una casilla marcada: el trabajo no pudo mirar debajo, en el bucket, y sin eso la casilla no cuenta | córrelo otra vez **con** su casilla. Si se repite, pásale esa línea a Claude |
+| `para esto la casilla no sirve (debajo, en el bucket, hay N copias o listas escondidas o tapadas ...)` | marcaste la casilla del 3 y, desde la última lista, alguien escondió o tapó algo: no es solo que un trabajo no corriera | parte E, los pasos del rescate |
+| `la casilla 'primera vez' no cuenta` | marcaste "primera vez" en un almacén que ya tenía historia (o no se pudo mirar). No es un fallo: el trabajo sigue como si no la hubieras marcado | nada, si salió verde. Si además dice `ALERTA`, parte E |
 | `ALERTA` | faltan copias, o la lista con que se comprueban | parte E, ese mismo día, **aunque la siguiente corrida salga verde**: ahí está qué quiere decir cada una |
 | `el bucket ya no guarda lo escondido 400 dias` | alguien cambió la regla en tu cuenta de Backblaze | **urgente**: cambia la contraseña de Backblaze. En **Buckets** → **Lifecycle Settings** pon otra vez 400 días desde esconder hasta borrar, y nada en "días hasta esconder". Luego mira la parte A |
 | `FALLA en "guardar-...`, `no se pudo bajar la copia`, `no se pudo leer la copia`, `no se pudo leer la lista de copias` o `no se pudo abrir el almacen` | puede ser internet, o que alguien **tapó** o escondió algo. La misma línea dice si la copia de hoy quedó guardada | córrelo otra vez. Si se repite, parte E |

@@ -18,24 +18,57 @@ EXCLUSIVO=si usar_restic
 # Esa lista da por bueno lo que nombra y lo que no: por eso antes de escribirla se
 # revisa todo (comun.sh), y también que la copia más nueva de cada tipo sea de ahora:
 # quien robe la llave de Backblaze puede esconder las últimas justo en este momento.
-# Si algo no cuadra no se escribe. Solo el dueño, con la casilla "primera limpieza",
-# puede decir que un hueco está bien. Si FALTAN copias, o la más nueva es vieja, ni la
-# casilla sirve: esconder más justo cuando el dueño la marca las daría por perdidas. (Si de
-# verdad las borró él, quien le ayude corre este guion a mano con ACEPTAR_FALTAN=si.)
+# Si algo no cuadra no se escribe.
+#
+# La casilla "primera limpieza" acepta SOLO lo que deja un percance de verdad y el dueño
+# puede ver por sí mismo: un hueco entre dos copias que siguen a la vista y que ya sacó su
+# ALERTA, copias que volvieron a verse, que la lista sea vieja (las tres, solo si en el bucket
+# no hay nada escondido ni tapado de después de la última lista: un hueco de verdad no deja
+# copias debajo), y que no haya lista si de verdad es la primera limpieza (en el bucket no
+# hay nada escondido ni tapado, de ninguna fecha). Lo que haría más corta la historia que
+# se ve (que falten copias, que no haya nada antes de una fecha, un hueco sin su aviso, que
+# no esté la lista en un almacén que no es nuevo, que la copia más nueva sea vieja) no lo
+# acepta: quien robe la llave puede prepararlo justo antes de que el dueño la marque. Eso
+# solo lo acepta quien le ayude, corriendo este guion a mano con ACEPTAR_FALTAN=si además
+# de PRIMERA_LIMPIEZA=si, después de mirar qué se pierde.
+# Siempre que algo se acepta, se dice qué fue y cuál es la copia más vieja que se ve.
 otra="Corre este trabajo otra vez; si se repite, RESTAURAR.md, parte E."
 revisar_copias "$(date +%s)" || falla "$PORQUE. $otra"
-aviso="$AVISO"
-if [ -n "$aviso" ]; then :
-elif [ -z "$LISTA" ]; then aviso="no esta la lista que deja cada limpieza"
+aviso="$AVISO"; no="$NO_CASILLA"; acepta="$ACEPTA"; desde="$DESDE"; sin_lista=''
+if [ -z "$LISTA" ]; then
+  sin_lista="no esta la lista que deja cada limpieza"
+  case "$aviso" in *"$sin_lista"*) ;; *) aviso="$sin_lista${aviso:+; ademas, $aviso}" ;; esac
 fi
 vieja="$(ultima_vieja "$(date +%s)")"
-[ -z "$vieja" ] || falla "ALERTA: ${aviso:+$aviso; ademas, }$vieja. No se limpio nada, y para esto la casilla no sirve: antes tiene que correr bien ese respaldo. Ver RESTAURAR.md, parte E."
-if [ -n "$aviso" ]; then
-  if [ "${PRIMERA_LIMPIEZA:-no}" != si ] || { [ "$FALTAN" -gt 0 ] && [ "${ACEPTAR_FALTAN:-no}" != si ]; }; then
-    [ "$FALTAN" -gt 0 ] || [ -n "$LISTA" ] || echo "(si esta es la primera limpieza de todas, corre este trabajo marcando su casilla)"
-    falla "ALERTA: $aviso. No se limpio nada. Ver RESTAURAR.md, parte E."
+casilla=''; [ "${PRIMERA_LIMPIEZA:-no}" != si ] || casilla=", y para esto la casilla no sirve: antes tiene que correr bien ese respaldo"
+[ -z "$vieja" ] || falla "ALERTA: ${aviso:+$aviso; ademas, }$vieja. No se limpio nada$casilla. Ver RESTAURAR.md, parte E."
+if [ -z "$aviso" ]; then
+  [ "${PRIMERA_LIMPIEZA:-no}" != si ] || paso "la casilla estaba marcada y no hizo falta: no habia nada que aceptar"
+elif [ "${PRIMERA_LIMPIEZA:-no}" != si ]; then
+  # La pista del estreno, solo si lo único que se ve mal es que todavía no hay lista.
+  [ "$aviso" = "$sin_lista" ] || sin_lista=''
+  falla "ALERTA: $aviso. No se limpio nada. Ver RESTAURAR.md, parte E.${sin_lista:+ (Si estas poniendo el respaldo en marcha hoy: PASOS-EDGAR.md, parte 8.)}"
+else
+  if [ "${ACEPTAR_FALTAN:-no}" = si ]; then
+    paso "ACEPTADO A MANO (ACEPTAR_FALTAN=si), por quien ayuda al dueño: $aviso"
+  else
+    mirar="No se limpio nada: no se pudo mirar si en el bucket hay copias o listas escondidas. $otra"
+    if [ -n "$sin_lista" ] && [ "$FALTAN" -eq 0 ]; then
+      n="$(escondido)" || falla "ALERTA: $aviso. $mirar"
+      if [ "$n" -eq 0 ]; then acepta="que esta es la primera limpieza (se miro que en el bucket no hay ninguna copia ni lista escondida ni tapada)${acepta:+; $acepta}"
+      else no="$sin_lista, y esta no es la primera limpieza: debajo, en el bucket, hay $n copias o listas escondidas o tapadas${no:+; $no}"; fi
+    elif [ -z "$no" ]; then
+      # Lo que se va a aceptar es de después de la última lista. Si de ese tiempo hay algo
+      # escondido o tapado, no es solo que un trabajo no corriera: alguien lo escondió.
+      n="$(escondido "$desde")" || falla "ALERTA: $aviso. $mirar"
+      d="$(date -u -d "@$desde" +%FT%H:%M)"
+      if [ "$n" -eq 0 ]; then acepta="$acepta (se miro que en el bucket no hay nada escondido ni tapado de despues del $d UTC)"
+      else no="debajo, en el bucket, hay $n copias o listas escondidas o tapadas, subidas despues del $d UTC: no es solo que un trabajo no corriera"; fi
+    fi
+    [ -z "$no" ] || falla "ALERTA: $aviso. No se limpio nada, y para esto la casilla no sirve ($no). Ver RESTAURAR.md, parte E."
+    paso "Con la casilla se acepto SOLO esto: $acepta."
   fi
-  paso "$aviso: se acepto a mano"
+  paso "La copia mas vieja que se ve: $MAS_VIEJAS. Comparala con la de tu papel antes de seguir (RESTAURAR.md, parte E)."
 fi
 suyas='.[] | select((.tags // []) - ["base", "archivos"] != (.tags // [])) | .id'
 jq -r "$suyas" "$TRABAJO/copias.json" | LC_ALL=C sort > "$TRABAJO/hoy.txt"

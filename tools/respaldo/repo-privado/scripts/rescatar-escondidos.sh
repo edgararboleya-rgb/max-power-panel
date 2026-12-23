@@ -8,7 +8,7 @@
 # dice qué trae y comprueba que no le falte nada: una hora de DESPUÉS del
 # sabotaje da un almacén que se abre bien y está casi vacío.
 # Con el NUMERO de una copia (1a2b3c4d), la hora la busca aquí: la del momento
-# en que esa copia se subió. Sirve aunque la escondieran enseguida.
+# en que esa copia se subió. Sirve aunque la escondieran o la taparan enseguida.
 # =====================================================================
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
 [ $# -eq 2 ] || falla "uso: rescatar-escondidos.sh 2027-01-31T12:00:00Z CARPETA"
@@ -23,22 +23,29 @@ B2_REGION="${B2_REGION:-$(sed -E 's#^(https?://)?s3\.([^.]+)\..*#\2#' <<<"$B2_PU
 [[ "$B2_PUNTO" == http* ]] || B2_PUNTO="https://$B2_PUNTO"
 remoto B2 B2
 if [ -n "$num" ]; then
-  # Todas las veces que se subió ese archivo, también las escondidas. Vale la primera.
+  # Todas las veces que se subió ese archivo, también las escondidas. La buena es la que
+  # restic subió: su nombre es la huella (sha256) de lo que lleva dentro. Así no engaña
+  # quien la tapó con basura enseguida, ni aunque fuera en el mismo segundo.
   RCLONE_CONFIG_B2_VERSIONS=true rclone lsjson --files-only --no-mimetype "B2:$B2_BUCKET/snapshots" >"$TRABAJO/veces.json" 2>"$REGISTRO/veces.txt" \
     || { mostrar_error "$REGISTRO/veces.txt"; falla "no se pudo mirar que hay debajo en el bucket. Corre esto otra vez"; }
-  read -r hora archivo < <(jq -r --arg n "$num" '[.[] | select(.Path | startswith($n))] | min_by(.ModTime) // empty | "\(.ModTime) \(.Path)"' "$TRABAJO/veces.json") \
-    || falla "en el bucket no esta la copia $num, ni debajo. Mira el numero; si esta bien, pide ayuda"
+  jq -r --arg n "$num" '[.[] | select(.Path | startswith($n))] | sort_by(.ModTime)[] | "\(.ModTime) \(.Path)"' "$TRABAJO/veces.json" > "$TRABAJO/veces.txt"
+  [ -s "$TRABAJO/veces.txt" ] || falla "en el bucket no esta la copia $num, ni debajo. Mira el numero; si esta bien, pide ayuda"
+  buena=''
+  while read -r hora archivo; do
+    RCLONE_CONFIG_B2_VERSIONS=true rclone copyto "B2:$B2_BUCKET/snapshots/$archivo" "$TRABAJO/esa" --log-level ERROR 2>"$REGISTRO/esa.txt" \
+      || { mostrar_error "$REGISTRO/esa.txt"; falla "no se pudo bajar la copia $num. Corre esto otra vez"; }
+    if [ "$(sha256sum < "$TRABAJO/esa" | cut -c1-64)" = "${archivo:0:64}" ]; then buena="$archivo"; break; fi
+  done < "$TRABAJO/veces.txt"
+  [ -n "$buena" ] || falla "la copia $num esta debajo en el bucket, pero ninguna de sus versiones es la que subio el respaldo. Pide ayuda"
   ahora=$(( $(date -d "$hora" +%s) + 1 )); hora="$(date -u -d "@$ahora" +%FT%TZ)"
   paso "la copia $num se subio a las $hora"
 fi
 export RCLONE_CONFIG_B2_VERSION_AT="$hora"
 # "locks" son los candados de trabajos de entonces: con ellos restic se quedaría esperando.
 callado bajar rclone copy "B2:$B2_BUCKET" "$2" --exclude 'locks/**' --transfers 16 --log-level ERROR || falla "no se pudo bajar"
-mkdir -p "$2/locks"
-if [ -n "$num" ] && [ ! -e "$2/snapshots/${archivo:0:64}" ]; then   # la escondieron en ese mismo segundo
-  callado bajar-esa env -u RCLONE_CONFIG_B2_VERSION_AT RCLONE_CONFIG_B2_VERSIONS=true \
-    rclone copyto "B2:$B2_BUCKET/snapshots/$archivo" "$2/snapshots/${archivo:0:64}" --log-level ERROR || falla "no se pudo bajar la copia $num"
-fi
+mkdir -p "$2/locks" "$2/snapshots"
+# La copia pedida va SIEMPRE por la versión buena: a esa hora podía estar ya escondida o tapada.
+[ -z "$num" ] || cp -f "$TRABAJO/esa" "$2/snapshots/${buena:0:64}"
 export RESTIC_REPOSITORY="$2" RESTIC_PASSWORD="$RESTIC_CLAVE" RESTIC_CACHE_DIR="$TRABAJO/cache"
 otra="Borra la carpeta (rm -rf $2) y prueba con la hora de una limpieza ANTERIOR. Ver RESTAURAR.md, parte E."
 [ -z "$num" ] || otra="Pide ayuda: la copia sigue debajo en el bucket."

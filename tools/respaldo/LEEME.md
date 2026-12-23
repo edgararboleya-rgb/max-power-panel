@@ -115,7 +115,8 @@ pasos en GitHub y en Backblaze, y nadie más invitado al repositorio privado.**
    - falta alguna de las que nombra la lista de la última limpieza, o la anterior a cualquiera de
      las nuevas (cada copia lleva escrito, firmado, el número de la anterior);
    - la más vieja que se ve no está en esa lista, no dice cuál era la anterior y no es la que tú
-     hiciste con la casilla de la primera vez;
+     hiciste con la casilla de la primera vez (esa casilla solo cuenta si en el bucket no hay
+     nada escondido ni tapado debajo: así no sirve para hacer pasar por nuevo un almacén vaciado);
    - entre una copia y la siguiente hay más de 15 horas en la base o 53 en los archivos. (Es lo que
      pasa si se pierde **una** corrida, 12 y 48 horas, más el retraso normal de GitHub, 3 y 5);
    - en una semana faltan más de 6 de las 28 de la base o más de 2 de las 7 de los archivos;
@@ -124,7 +125,12 @@ pasos en GitHub y en Backblaze, y nadie más invitado al repositorio privado.**
 
    La limpieza mira además que la última copia de cada tipo sea reciente, que nada cambie mientras
    ella trabaja y, al terminar, que cada copia de su lista se pueda recorrer entera. Si algo no
-   cuadra, no hace lista nueva. Si `faltan` copias o la última es vieja, ni marcando la casilla.
+   cuadra, no hace lista nueva. Su casilla solo acepta lo que tú mismo puedes ver: un hueco entre
+   dos copias que siguen a la vista y que ya dio su `ALERTA`, copias que volvieron, o que la lista
+   sea vieja; y solo si debajo, en el bucket, no hay nada escondido ni tapado de después de la
+   última lista (un hueco de verdad no deja copias debajo; uno fabricado, sí). Que falten copias,
+   que no haya nada antes de una fecha, que no esté la lista o que la última copia sea vieja no lo
+   acepta ninguna casilla. Y ningún aviso te pide marcar una.
 5. Cada domingo se comprueba que la llave siga sin poder borrar y que Backblaze siga
    guardando 400 días lo escondido.
 
@@ -155,17 +161,29 @@ Todo lo escondido sigue debajo **400 días** desde que se escondió, y se rescat
   uno se lee una cuarta parte. Y quien los ponga bien justo antes de cada revisión y los estropee
   después puede alargarlo **sin límite**.
 - **Provocar rojos que no dicen `ALERTA`**, poniendo basura un momento. Uno suelto parece un fallo de
-  internet. No le sirve para esconder más que lo de arriba.
+  internet, y la copia de ese rato sube sin decir cuál era la anterior. Con eso solo no esconde más
+  que lo de arriba: si esconde lo de antes de esa copia, cada trabajo dice `ALERTA`, y ninguna
+  casilla lo quita.
+- **Volver a poner copias viejas** que la limpieza ya había quitado: no se pierde nada, y la
+  limpieza siguiente las quita otra vez. (Mientras tanto la lista del trabajo 6 enseña de más.)
 
 Y estos avisos pueden salir **una sola vez** por trabajo, aunque las copias sigan escondidas:
 
-- `la copia anterior ... es de hace N horas` y, en la limpieza, `la copia mas nueva ... es de hace N
-  horas`, si faltan 6 o menos de la base (un día y medio) o 2 o menos de los archivos. Por ejemplo,
-  si devuelve el almacén a como estaba hace un día, avisa el siguiente respaldo de la base y nada más;
-- `hay N copias que estaban escondidas` y `la lista de copias cambio`, si después las vuelve a esconder.
+- `no hay copias de ... entre el ... y el ... (N horas)` y, en la limpieza, `la copia mas nueva de
+  ... es del ..., de hace N horas`, si faltan 6 o menos de la base (un día y medio) o 2 o menos de
+  los archivos. Por ejemplo, si devuelve el almacén a como estaba hace un día, avisa el siguiente
+  respaldo de la base y nada más;
+- `volvieron a verse N copias que estaban escondidas` y `la lista de copias cambio`, si después las
+  vuelve a esconder.
 
 Los demás se repiten mientras lo escondido siga escondido (los que da la limpieza, solo los
 domingos); si el ladrón lo vuelve a poner, callan. **Por eso una `ALERTA` nunca se deja pasar.**
+
+**Las casillas no le sirven para esconder más.** La del trabajo 3 no acepta un hueco fabricado o
+ensanchado escondiendo copias: siguen debajo con su hora, el trabajo lo dice (`para esto la casilla
+no sirve (debajo, en el bucket, hay N ...)`) y los avisos siguen. Lo que sí consigue es estorbar:
+si escondió o tapó algo desde la última lista (aunque fuera basura de un momento), la casilla
+tampoco quita un hueco **de verdad**, y hay que hacer la parte E de `RESTAURAR.md` con ayuda.
 
 **Quien tenga además la contraseña de restic, o la cuenta de GitHub entera,** puede hacer que todo
 parezca en orden, sin ningún aviso y sin límite. Para eso está el papel: **una vez al mes, comparar
