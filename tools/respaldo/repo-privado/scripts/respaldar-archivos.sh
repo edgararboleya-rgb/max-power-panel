@@ -12,6 +12,7 @@ listar ORIGEN: > "$TRABAJO/antes.txt" || { mostrar_error "$REGISTRO/listar.txt";
 read -r n b < <(totales "$TRABAJO/antes.txt")
 [ "$n" -gt 0 ] || falla "Storage dice que no hay ningun archivo: no se guarda como copia buena"
 paso "en Storage hay $n archivos, $((b / 1048576)) MB; bajando"
+cabe "$b" "$n"
 
 callado bajar rclone copy ORIGEN: "$DIR/buckets" --transfers 8 --checkers 16 --log-level ERROR \
   || falla "no se bajaron todos los archivos ($(grep -ac 'ERROR :' "$REGISTRO/bajar.txt" || true) avisos)"

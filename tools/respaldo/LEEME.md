@@ -62,7 +62,12 @@ Los usuarios de la app y sus contraseñas (cifradas) sí vuelven con la base.
 | healthchecks.io | $0 con 4 avisos (confirma el límite del plan gratis al abrir la cuenta) |
 | Supabase | $0 extra mientras quepa en la bajada incluida en tu plan |
 
-Ojo con la última: cada día se bajan **todos** los archivos. Si pesan 1 GB, son
+**Un límite que llegará con los años:** para copiar los archivos, el equipo de GitHub
+los baja todos a su disco, que tiene unos 14 GB en total y parte ya viene ocupada. Cuando
+no quepan, el trabajo sale en rojo diciendo `no cabe en el disco`, sin perder nada de lo
+guardado. Con la cuenta de hoy faltan años; si llega, Claude lo parte por carpetas.
+
+Ojo con la última línea de la tabla: cada día se bajan **todos** los archivos. Si pesan 1 GB, son
 unos 30 GB al mes; si pesan 5 GB, unos 150. Mira el consumo ("Egress") en
 Supabase el primer mes, y otra vez cuando los archivos se dupliquen. Los
 precios son de diciembre de 2026.
@@ -71,15 +76,16 @@ precios son de diciembre de 2026.
 
 | Llave | Puede | No puede |
 |---|---|---|
-| Base (`respaldo`) | **leer** toda la base | escribir en las tablas, crear ni borrar. Un hueco conocido: si alguna función con permisos de dueño está abierta a todo el mundo, podría llamarla |
+| Base (`respaldo`) | **leer toda la base**, y eso es mucho: también las contraseñas cifradas de los usuarios, sus sesiones abiertas, su segundo factor y cualquier clave escrita en una tabla o en un trabajo programado. Con eso puede **intentar entrar a la app como otra persona**. Además, si alguna función con permisos de dueño está abierta a todo el mundo, puede llamarla haciéndose pasar por cualquier usuario, el administrador incluido | escribir directamente en las tablas, crear ni borrar. (Aun así es mucho mejor que usar la contraseña principal, que lo puede todo) |
 | Storage de Supabase (S3) | **todo con los archivos vivos: leer, cambiar y borrar.** Supabase no ofrece una de solo lectura | tocar la base ni las copias |
 | Backblaze (`respaldo-sin-borrar`) | bajar bultos cifrados, subir basura, **esconder** copias | borrarlas de verdad, cambiar el almacén, leer nada sin la contraseña de restic |
 | Contraseña de restic, sola | nada | |
 | Contraseña de restic + Backblaze | **leer todas las copias**; esconderlas | borrarlas de verdad antes de 45 días |
+| Direcciones de healthchecks.io (`AVISO_`) | fingir que un respaldo corrió bien, para tapar que se paró, o mandar alarmas falsas | leer, cambiar ni borrar nada |
 | Tu cuenta de GitHub | todo lo anterior: ahí están las llaves juntas | borrar de verdad las copias |
-| Tu cuenta de Backblaze (o la llave maestra) | borrar las copias subidas hace más de 30 días | borrar las de los últimos 30 días, salvo cerrando la cuenta entera |
+| Tu cuenta de Backblaze (o la llave maestra) | **dejar inservibles todas las copias, también las de hoy.** No puede borrar lo subido en los últimos 30 días, pero una copia nueva se apoya en bultos subidos hace meses (no se repite lo que ya estaba), y esos ya no tienen cerrojo | leer nada sin la contraseña de restic |
 
-Por eso: **verificación en dos pasos en GitHub y en Backblaze, y nadie más
+Por eso, y contra lo de la última fila no hay otra defensa: **verificación en dos pasos en GitHub y en Backblaze, y nadie más
 invitado al repositorio privado.**
 
 ### Por qué una llave robada no puede acabar con las copias
@@ -87,9 +93,10 @@ invitado al repositorio privado.**
 1. La llave se crea **sin** el permiso `deleteFiles`. Lo más que logra es
    esconder o tapar un archivo, y lo escondido se guarda 45 días.
 2. El almacén nace con cerrojo (Object Lock, modo *compliance*) de 30 días:
-   nadie, ni la llave maestra, borra algo subido hace menos de 30 días.
+   nadie, ni la llave maestra, borra algo subido hace menos de 30 días. Es una
+   segunda barrera; la que de verdad protege las copias enteras es la 1.
 3. Si alguien vacía el almacén, el siguiente respaldo no empieza de cero
-   callado: falla y avisa. Si borra unas pocas copias, lo descubre la limpieza
+   callado: falla y avisa. Lo mismo si tapa los bultos con basura. Si borra unas pocas copias, lo descubre la limpieza
    del domingo comparando con la lista de la semana anterior, y no limpia.
 4. Cada domingo se comprueba que la llave siga sin poder borrar.
 

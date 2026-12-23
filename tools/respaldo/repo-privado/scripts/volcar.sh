@@ -12,12 +12,11 @@
 #   personalizado.sql  las reglas (policies) y triggers sobre auth/storage
 # =====================================================================
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
-: "${FOTO:?}" "${SALIDA:?}"
+: "${FOTO:?}" "${SALIDA:?}" "${MARCA:?}"
 cd "$SALIDA"
 # pg_dump pone al principio una marca de seguridad al azar (\restrict). Aquí
-# es siempre la misma, sacada de la contraseña: nadie de fuera la adivina y
-# el archivo no cambia de una copia a otra si los datos no cambiaron.
-MARCA="$(printf 'marca:%s' "$RESTIC_CLAVE" | sha256sum | cut -c1-40)"
+# es siempre la misma, para que el archivo no cambie de una copia a otra si
+# los datos no cambiaron. La pone respaldar-base.sh y NO sale de ninguna clave.
 COMUN=(--snapshot="$FOTO" --lock-wait-timeout=60000 --quote-all-identifiers)
 
 fuera=(); for t in $TABLAS_FUERA; do fuera+=(--exclude-table="$t"); done

@@ -3,6 +3,9 @@
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
 empezar "Respaldo de la base"
 usar_restic
+# Sale del número que restic le puso al azar a este almacén (ver volcar.sh).
+MARCA="$(restic cat config --no-lock 2>"$REGISTRO/marca.txt" | jq -re .id | sha256sum | cut -c1-40)" || falla "no se pudo leer el almacen"
+export MARCA
 usar_bd BD
 
 export SALIDA="$TRABAJO/base"

@@ -6,7 +6,7 @@ create extension pgcrypto with schema extensions;
 create schema cron; create schema vault; create schema net;
 create table cron.job (jobid bigserial, schedule text, command text, jobname text, active boolean default true);
 insert into cron.job (schedule, command, jobname, active) values
-  ('*/5 * * * *', 'select net.http_post(''https://ejemplo.invalid/x'')', 'latido', true), ('0 0 * * 0', 'select 1', 'viejo', false);
+  ('*/5 * * * *', 'select net.http_post(''https://ejemplo.invalid/x'')', 'latido', true), ('0 0 * * 0', E'delete from public.pagos;\nselect 2;\r\nselect 3;', 'viejo', false);
 create table vault.secrets (id uuid default gen_random_uuid(), name text, secret text);
 insert into vault.secrets (name, secret) values ('llave_de_cron', 'VALOR-DEL-VAULT-NO-SALE');
 create table net.http_request_queue (id bigserial, url text);
@@ -16,6 +16,12 @@ insert into auth.users select ('00000000-0000-4000-8000-' || lpad(i::text, 12, '
 insert into auth.schema_migrations values ('1');
 insert into storage.buckets values ('planos', 'planos'), ('recibos', 'recibos'), ('vacio', 'vacio');
 insert into storage.migrations values (1);
+-- Las fichas de los archivos: cada una con su dueño, su fecha y su tipo.
+insert into storage.objects (bucket_id, name, metadata, owner, owner_id, user_metadata, version, created_at, updated_at)
+  select b, n, jsonb_build_object('mimetype', m, 'size', 1), u::uuid, u, jsonb_build_object('nota', i), 'vieja-' || i, timestamptz '2026-02-01' + i * interval '1 day', timestamptz '2026-03-01' + i * interval '1 day'
+    from (select 'planos' as b, 'obra ñ [1]/a/plano $' || i || '*.pdf' as n, 'application/pdf' as m, i from generate_series(1, 60) i
+          union all select 'recibos', 'r' || chr(39) || i || '".jpg', case when i = 7 then 'image/x-rara' else 'image/jpeg' end, i from generate_series(1, 40) i) x,
+         lateral (select '00000000-0000-4000-8000-' || lpad((i % 25 + 1)::text, 12, '0') as u) y;
 grant usage, create on schema public to resp_admin; grant usage on schema auth, cron, net to resp_admin; grant references, select on auth.users to resp_admin; grant select on cron.job to resp_admin with grant option;
 grant create on database :"DBNAME" to resp_admin;
 
@@ -59,6 +65,10 @@ grant execute on function escribe_a_escondidas() to public;
 create function fn_verificar_cadena() returns table (control text, ok boolean, detalle jsonb) language sql stable
   as $$ select 'cadena'::text, (select count(*) from public.gastos) >= 120000, '{}'::jsonb $$;
 grant select on obras to resp_vendedor, anon;
+-- Cerradas a todos, sin decirlo con ninguna orden: es lo que un proyecto nuevo podría abrir.
+create table solo_dueno (secreto text); insert into solo_dueno values ('x');
+create function secreta() returns text language sql security definer as $$ select secreto from public.solo_dueno $$;
+grant update (nombre) on obras to authenticated;
 alter publication supabase_realtime add table obras;
 reset role;
 create policy "el dueño sube" on storage.objects for insert to authenticated with check (public.es_dueno());

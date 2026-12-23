@@ -70,6 +70,8 @@ limpiar_texto() {
 # mostrar_error ARCHIVO: pocas líneas, sin las que traen datos.
 mostrar_error() {
   [ -s "$1" ] || return 0
+  # Esto se dice aparte: la línea que lo cuenta trae nombres de archivos y no se enseña.
+  ! grep -aqi 'no space left' "$1" || echo "    | se lleno el disco del equipo" >&2
   # Las líneas "ERROR : carpeta/archivo: ..." de rclone traen nombres de archivos.
   { grep -aviE 'detail:|detalle:|context:|hint:|statement:|query was|^line |^copy |ERROR : |^[[:space:]]' "$1" || true; } \
     | tail -n 8 | limpiar_texto | sed 's/^/    | /' >&2
@@ -131,7 +133,47 @@ usar_bd() { # usar_bd BD|DESTINO
 # VERBOSITY=sqlstate: si algo falla dice el código, no el dato que lo causó.
 sql() { psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -v SHOW_CONTEXT=never "$@"; }
 
+# cabe BYTES [ARCHIVOS]: antes de bajar algo, ¿hay sitio en este equipo?
+cabe() {
+  local libre; libre="$(df --output=avail -B1 "$TRABAJO" | tail -n 1)"
+  [ $(( $1 + ${2:-0} * 4096 + 100000000 )) -lt "$libre" ] \
+    || falla "no cabe en el disco de este equipo: hay que bajar $(( $1 / 1048576 )) MB y quedan libres $(( libre / 1048576 )) MB"
+}
+# nota CARPETA NOMBRE: la ruta de una nota del respaldo. Es la menos honda: un
+# archivo de la app se puede llamar igual, pero siempre está más adentro.
+nota() { find "$1" -name "$2" -type f -printf '%d %p\n' | sort -n | sed -n '1s/^[0-9]* //p'; }
+
 # --- restic (las copias cifradas) ---------------------------------------
+# candados: los que estorban a este trabajo. Al que limpia (EXCLUSIVO=si) le
+# estorban todos; a los demás, solo los exclusivos.
+candados() {
+  local c
+  { restic list locks --no-lock 2>/dev/null || true; } | while IFS= read -r c; do
+    if [ "${EXCLUSIVO:-no}" = si ] || restic cat lock "$c" --no-lock 2>/dev/null | jq -e '.exclusive == true' >/dev/null
+    then printf '%s\n' "$c"; fi
+  done | LC_ALL=C sort
+}
+# Un trabajo que muere de golpe deja su candado puesto y restic lo respeta
+# para siempre. "unlock" quita solo los de más de 30 minutos. Para los más
+# nuevos: un restic vivo cambia su candado por otro cada 5 minutos, así que
+# el que sigue igual a los 11 es de un muerto y se quita.
+soltar_candados() {
+  local antes ahora fin
+  restic unlock >"$REGISTRO/soltar.txt" 2>&1 || true
+  antes="$(candados)"; [ -n "$antes" ] || return 0
+  paso "otro trabajo dejo puesto un candado; se espera para ver si sigue vivo"
+  fin=$((SECONDS + ${CANDADO_ESPERA:-660}))
+  while [ "$SECONDS" -lt "$fin" ]; do
+    sleep "${CANDADO_PAUSA:-20}"
+    ahora="$(candados)"
+    [ -n "$ahora" ] || return 0
+    # Uno nuevo es de alguien vivo: restic esperará su turno (--retry-lock).
+    [ -z "$(LC_ALL=C comm -13 <(printf '%s\n' "$antes") <(printf '%s\n' "$ahora"))" ] || return 0
+  done
+  restic unlock --remove-all >>"$REGISTRO/soltar.txt" 2>&1 || true
+  paso "el candado era de un trabajo que murio: quitado"
+}
+
 usar_restic() {
   exige RESTIC_CLAVE
   if [ -z "${RESTIC_REPOSITORY:-}" ]; then
@@ -144,8 +186,12 @@ usar_restic() {
   export AWS_ACCESS_KEY_ID="${B2_LLAVE_ID:-}" AWS_SECRET_ACCESS_KEY="${B2_LLAVE_SECRETA:-}"
   export RESTIC_PASSWORD="$RESTIC_CLAVE" RESTIC_CACHE_DIR="$TRABAJO/cache" RESTIC_PROGRESS_FPS=0
   local rc=0
-  restic cat config --retry-lock 15m >"$REGISTRO/abrir.txt" 2>&1 || rc=$?
-  [ "$rc" -ne 0 ] || return 0
+  # Solo mirar si existe y si la contraseña abre: para eso no hace falta candado.
+  restic cat config --no-lock >"$REGISTRO/abrir.txt" 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    [ "${SOLO_MIRAR:-no}" = si ] || soltar_candados
+    return 0
+  fi
   if [ "$rc" -eq 10 ] && [ "${CREAR_ALMACEN:-no}" = si ]; then
     callado crear restic init
     paso "almacen de copias creado (solo pasa la primera vez)"
@@ -160,8 +206,15 @@ usar_restic() {
 }
 # ultima ETIQUETA: "id fecha" de la copia más nueva de ese tipo (vacío si no hay).
 ultima() {
-  restic snapshots --host respaldo --tag "$1" --json 2>"$REGISTRO/ultima.txt" \
+  restic snapshots --no-lock --host respaldo --tag "$1" --json 2>"$REGISTRO/ultima.txt" \
     | jq -r 'sort_by(.time) | last | if . == null then "" else .id + " " + .time end'
+}
+# bajar_copia ID CARPETA: la baja entera y comprueba lo escrito.
+bajar_copia() {
+  local t; t="$(restic snapshots --no-lock --json "$1" 2>"$REGISTRO/tamano.txt" \
+    | jq -r '.[0].summary | "\(.total_bytes_processed // 0) \(.total_files_processed // 0)"')" || return 1
+  cabe "${t% *}" "${t#* }"
+  callado bajar-copia restic restore "$1" --target "$2" --verify --retry-lock 15m
 }
 guardar() { # guardar ETIQUETA CARPETA
   callado "guardar-$1" restic backup --host respaldo --tag "$1" --group-by host,tags \

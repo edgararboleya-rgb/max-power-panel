@@ -18,6 +18,11 @@ on:
         type: string
         required: false
 
+      solo_archivos:
+        description: "Solo los archivos (la base ya entro bien en un intento anterior)"
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -59,3 +64,4 @@ jobs:
           CONFIRMO: ${{ inputs.confirmo }}
           COPIA_BASE: ${{ inputs.copia_base }}
           COPIA_ARCHIVOS: ${{ inputs.copia_archivos }}
+          SOLO_ARCHIVOS: ${{ inputs.solo_archivos && 'si' || 'no' }}

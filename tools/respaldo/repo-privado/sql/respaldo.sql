@@ -10,6 +10,13 @@ begin transaction isolation level repeatable read, read only;
 set local row_security = off;
 select pg_export_snapshot() as foto \gset
 \setenv FOTO :foto
+
+-- Las numeraciones, ANTES del volcado: no pertenecen a la foto y siguen andando.
+\getenv raiz RAIZ
+\set archivo :raiz '/sql/secuencias.sql'
+\o secuencias.tsv
+\i :archivo
+\o
 \! bash "$RAIZ/scripts/volcar.sh"
 \if :SHELL_ERROR
   \warn 'psql: error: fallo el volcado'
@@ -19,7 +26,6 @@ select pg_export_snapshot() as foto \gset
 \pset format unaligned
 \pset tuples_only on
 \pset fieldsep '\t'
-
 -- Tablas de la base que NO entraron en el volcado: tiene que salir vacío.
 \o faltan.txt
 select format('"%s"."%s"', replace(n.nspname, '"', '""'), replace(c.relname, '"', '""'))
@@ -56,9 +62,11 @@ select format('create table if not exists %I.%I (%s);', n.nspname, c.relname,
 select '-- Trabajos programados. NO se cargan solos: en un proyecto de prueba llamarian a las funciones de verdad.';
 select to_regclass('cron.job') is not null as hay_cron, to_regclass('vault.secrets') is not null as hay_vault \gset
 \if :hay_cron
-  select format('%sselect cron.schedule(%s%L, %L);', case when active then '' else '-- (apagado) ' end,
-                case when jobname is null then '' else format('%L, ', jobname) end, schedule, command)
-    from cron.job order by jobid;
+  -- Los apagados, comentados en TODAS sus líneas: el comando puede tener varias.
+  select case when active then t else '-- (apagado) ' || regexp_replace(t, E'\r\n|\r|\n', E'\n-- ', 'g') end
+    from (select jobid, active, format('select cron.schedule(%s%L, %L);',
+                 case when jobname is null then '' else format('%L, ', jobname) end, schedule, command) as t
+            from cron.job) x order by jobid;
 \endif
 
 -- Del Vault solo los NOMBRES: los valores hay que volver a ponerlos.

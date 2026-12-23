@@ -49,15 +49,28 @@ hace llaves que pueden borrar, y esa es justo la que no queremos.
 1. En el repositorio nuevo: botón verde **Code** → pestaña **Codespaces** →
    **Create codespace on main**. Tarda un minuto. Verás una pantalla con un
    espacio negro abajo: la **terminal**.
-2. En la terminal pega esto y toca Enter. Cambia `DIRECCION` por la dirección
-   del repositorio público de la app y `RAMA` por la rama (Claude te da la línea
-   ya lista):
+2. **Pídele a Claude esta línea ya rellena**; no la llenes tú. Lleva la dirección del
+   repositorio de la app y el número exacto (40 letras y números) de la versión revisada:
+   así entra eso y nada más, aunque alguien cambie algo después. Pégala en la terminal y
+   toca Enter:
 
    ```
-   git clone --depth 1 -b RAMA DIRECCION /tmp/app && cp -r /tmp/app/tools/respaldo/repo-privado/. . && cp /tmp/app/tools/respaldo/*.md . && git add -A && git commit -m "Respaldo" && git push
+   git init -q /tmp/app && git -C /tmp/app fetch -q --depth 1 DIRECCION COMMIT && git -C /tmp/app checkout -q FETCH_HEAD && cp -r /tmp/app/tools/respaldo/repo-privado/. . && cp /tmp/app/tools/respaldo/*.md . && git add -A && git commit -m "Respaldo" && git push
    ```
 
    Bien: termina con una línea que dice `main -> main`.
+
+   Si dice `refusing to allow` y `workflow`: GitHub no dejó subir los seis trabajos desde
+   aquí. Pega esto para subir lo demás:
+
+   ```
+   git rm -rq --cached .github && git commit -q --amend -m "Respaldo" && git push
+   ```
+
+   y pon los seis a mano, uno por uno: en la app, carpeta
+   `tools/respaldo/repo-privado/.github/workflows`, abre el archivo y toca el botón de
+   copiar. En tu repositorio privado: **Add file** → **Create new file**, de nombre
+   `.github/workflows/` y el mismo nombre del archivo, pega y toca **Commit changes**.
 3. Pega esto y toca Enter:
 
    ```
@@ -114,7 +127,9 @@ En **Application Keys**, la llave `respaldo-sin-borrar` **no** debe tener
 
 **Los archivos**
 
-5. Abre **Storage** → ajustes / configuración de **S3**.
+5. Abre **Storage** → ajustes / configuración de **S3**. Arriba hay un interruptor de la
+   conexión por S3 (*S3 protocol connection*): tiene que estar **encendido**. Si lo
+   enciendes tú, toca **Save**.
    - `S3_PUNTO`: el *Endpoint* completo, termina en `/storage/v1/s3`.
    - `S3_REGION`: la *Region*.
 6. Toca **New access key**, nombre `respaldo`. Guarda *Access key ID* como
@@ -199,6 +214,26 @@ TERMINO BIEN
 
 (Los números serán los tuyos.) En healthchecks.io los cuatro quedan en verde.
 
+**Prueba la contraseña del papel (3 min). No te la saltes:** GitHub usa la que pegaste
+en el secreto. Si ahí se coló un error, o lo hay en el papel, todo saldría en verde y te
+enterarías el día malo.
+
+1. **Code** → **Codespaces** → **Create codespace on main**. En la terminal, una línea a la
+   vez:
+
+   ```
+   scripts/instalar.sh
+   scripts/bajar-copia.sh clave
+   ```
+
+2. Pide cinco valores. Los cuatro primeros, pégalos de tu gestor. La `RESTIC_CLAVE`,
+   **escríbela mirando el papel** (no se ve mientras escribes).
+3. Bien: `la contraseña que escribiste SI abre las copias`. No baja nada.
+4. Si dice `no es la de este almacen`, prueba otra vez pegando la del gestor. Si esa abre,
+   el papel está mal: corrígelo. Si tampoco abre, avísale a Claude **ese mismo día**: hay
+   que empezar el almacén de nuevo ahora que no se pierde nada.
+5. Borra el codespace (github.com/codespaces → tres puntos → **Delete**).
+
 **Si sale rojo:** ábrelo, busca la línea que empieza con `FALLA` y mira la tabla del
 final de `RESTAURAR.md`.
 
@@ -207,7 +242,8 @@ prueba desde **Integrations** → tu correo → **Test**. Si no llega, mira en s
 
 ## Después
 
-- **Cada mes** (10 minutos): el ensayo entero de `RESTAURAR.md`, parte B. Ponlo en el
+- **Cada mes** (30 minutos): el ensayo entero de `RESTAURAR.md`, parte B. Ponlo en el
   calendario.
-- **Cada tres meses:** mira que la contraseña de restic siga en el gestor **y** en papel.
+- **Cada tres meses** (3 minutos): prueba otra vez la contraseña del papel, como al final
+  de la parte 8. Verla escrita no basta: hay que comprobar que abre.
 - Si llega un correo de healthchecks.io, no lo dejes para después: hay 45 días.

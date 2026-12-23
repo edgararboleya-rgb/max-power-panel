@@ -4,7 +4,7 @@
 #   PG_BIN=<carpeta con pg_dump y psql 17>  HERR=<carpeta con restic,
 #   rclone, minio y mc>  ./correr.sh
 # Usa el Postgres 17 del banco (puerto 5433) y crea solo bases y roles que
-# empiezan con "resp_", que borra al terminar. MinIO hace de Storage de
+# empiezan con "resp_" (o lo que diga PREFIJO), que borra al terminar. MinIO hace de Storage de
 # Supabase y de Backblaze (con versiones y cerrojo de verdad).
 # =====================================================================
 set -u   # sin pipefail: aquí se busca texto en programas que deben fallar
@@ -15,28 +15,30 @@ export PATH="$PG_BIN:$HERR:$PATH" LC_ALL=C.UTF-8
 unset HTTP_PROXY http_proxy; export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
 W="$(mktemp -d "${PRUEBA_TMP:-/tmp}/resp-prueba.XXXXXX")"
 mkdir -p "$W/reg" "$W/tmp"; export RUNNER_TEMP="$W/tmp"
+PRE="${PREFIJO:-resp_}"   # para correr dos a la vez
 P=${PUERTO:-19310}; PM=$P; PB=$((P + 1)); PA=$((P + 2))
 bien=0; mal=0; procesos=()
 si()  { if [ "$1" -eq 0 ]; then bien=$((bien + 1)); echo "  bien  $2"; else mal=$((mal + 1)); echo "  MAL   $2"; fi; }
 su_sql() { runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -h /var/run/postgresql -p 5433 "$@"; }
 limpiar() {
   for p in "${procesos[@]}"; do kill "$p" 2>/dev/null; done
-  for b in resp_origen resp_ensayo resp_destino; do su_sql -c "drop database if exists $b" ; done
-  su_sql -c "do \$\$ begin if to_regrole('resp_admin') is not null then revoke set on parameter session_replication_role from resp_admin; end if; end \$\$"
-  for r in resp_lector resp_sinbypass resp_vendedor resp_vendedor_x resp_ensayador resp_admin; do su_sql -c "drop role if exists $r"; done
+  for b in ${PRE}origen ${PRE}ensayo ${PRE}destino; do su_sql -c "drop database if exists $b" ; done
+  su_sql -c "do \$\$ begin if to_regrole('${PRE}admin') is not null then revoke set on parameter session_replication_role from ${PRE}admin; end if; end \$\$"
+  for r in ${PRE}lector ${PRE}sinbypass ${PRE}vendedor ${PRE}vendedor_x ${PRE}ensayador ${PRE}admin; do su_sql -c "drop role if exists $r"; done
   [ "${GUARDAR:-no}" = si ] || rm -rf "$W"
 } 2>/dev/null
 trap limpiar EXIT
 corre() { # corre NOMBRE programa... -> deja RC y el registro
   local n="$1"; shift; "$@" >"$W/reg/$n.log" 2>&1; RC=$?; }
+con_sql() { sed "s/resp_/$PRE/g" "$AQUI/$1"; }
 avisos() { sed -n "s#^/$1##p" "$W/avisos.txt" | paste -sd, ; }
 
 # --- secretos inventados, todos con la misma marca para buscarlos después ---
 X=SECRETOFALSO
-export BD_SERVIDOR=127.0.0.1 BD_PUERTO=5433 BD_NOMBRE=resp_origen BD_SSLMODE=disable BD_USUARIO=resp_lector
+export BD_SERVIDOR=127.0.0.1 BD_PUERTO=5433 BD_NOMBRE=${PRE}origen BD_SSLMODE=disable BD_USUARIO=${PRE}lector
 export S3_PUNTO="http://127.0.0.1:$PM" S3_REGION=us-east-1 S3_LLAVE_ID="origen$X" S3_LLAVE_SECRETA="s3clave$X"
 export B2_PUNTO="http://127.0.0.1:$PM" B2_REGION=us-east-1 B2_BUCKET=copias B2_LLAVE_ID="b2id$X" B2_LLAVE_SECRETA="b2clave$X"
-export RESTIC_CLAVE="restic$X" ROLES_OMITIR='editor_sql|resp_(admin|ensayador|lector|sinbypass)' B2_API="http://127.0.0.1:$PB"
+export RESTIC_CLAVE="restic$X" ROLES_OMITIR="editor_sql|${PRE}(admin|ensayador|lector|sinbypass)" B2_API="http://127.0.0.1:$PB"
 export RESTIC_REPOSITORY="s3:$B2_PUNTO/$B2_BUCKET"
 avi() { export AVISO_URL="http://127.0.0.1:$PA/$1$X"; }
 
@@ -61,25 +63,27 @@ mkdir -p "$W/fuente/planos/obra ñ [1]/a" "$W/fuente/recibos"
 for i in $(seq 1 60); do head -c $((RANDOM * 9 + 1)) /dev/urandom > "$W/fuente/planos/obra ñ [1]/a/plano \$$i*.pdf"; done
 for i in $(seq 1 40); do head -c $((RANDOM + 1)) /dev/urandom > "$W/fuente/recibos/r'$i\".jpg"; done
 : > "$W/fuente/recibos/.emptyFolderPlaceholder"
-mc cp -r "$W/fuente/" m/ >"$W/mc2.log" 2>&1; si $? "101 archivos inventados, con nombres raros"
+mkdir "$W/fuente/recibos/raros"   # se llaman como las notas del respaldo, y uno lleva tabulador
+for n in SHA256SUMS resumen.json huellas.z $'con\ttab.txt'; do echo "no soy tu nota" > "$W/fuente/recibos/raros/$n"; done
+mc cp -r "$W/fuente/" m/ >"$W/mc2.log" 2>&1; si $? "105 archivos inventados, con nombres raros"
 
 su_sql >"$W/roles.log" 2>&1 <<SQL
-create role resp_admin login createrole createdb bypassrls password 'admin$X';
-grant pg_read_all_data to resp_admin with admin option;
-grant set on parameter session_replication_role to resp_admin;
-create role resp_vendedor; alter role resp_vendedor set statement_timeout = '9s';
-create role resp_ensayador login superuser password 'ensayo$X';
-create database resp_origen; create database resp_ensayo template template0; create database resp_destino template template0;
+create role ${PRE}admin login createrole createdb bypassrls password 'admin$X';
+grant pg_read_all_data to ${PRE}admin with admin option;
+grant set on parameter session_replication_role to ${PRE}admin;
+create role ${PRE}vendedor; alter role ${PRE}vendedor set statement_timeout = '9s';
+create role ${PRE}ensayador login superuser password 'ensayo$X';
+create database ${PRE}origen; create database ${PRE}ensayo template template0; create database ${PRE}destino template template0;
 SQL
 si $? "roles: el dueño NO es superusuario, como el 'postgres' de Supabase"
-cat "$AQUI/gestionado-supabase.sql" "$AQUI/origen.sql" | su_sql -d resp_origen >"$W/origen.log" 2>&1; si $? "base inventada"
+{ con_sql gestionado-supabase.sql; con_sql origen.sql; } | su_sql -d ${PRE}origen >"$W/origen.log" 2>&1; si $? "base inventada"
 
 echo "== usuario de solo lectura"
-sed 's/respaldo/resp_lector/g; s/resp_lector\.clave/respaldo.clave/g' "$REPO/sql/rol-respaldo.sql" > "$W/rol.sql"
-adm() { PGPASSWORD="admin$X" psql -X -q -At -h 127.0.0.1 -p 5433 -U resp_admin "$@"; }
-BD_CLAVE="$(adm -d resp_origen -f "$W/rol.sql" 2>"$W/rol.log")"; export BD_CLAVE
+sed "s/respaldo/${PRE}lector/g; s/${PRE}lector\.clave/respaldo.clave/g" "$REPO/sql/rol-respaldo.sql" > "$W/rol.sql"
+adm() { PGPASSWORD="admin$X" psql -X -q -At -h 127.0.0.1 -p 5433 -U ${PRE}admin "$@"; }
+BD_CLAVE="$(adm -d ${PRE}origen -f "$W/rol.sql" 2>"$W/rol.log")"; export BD_CLAVE
 [ ${#BD_CLAVE} -eq 64 ]; si $? "lo crea un usuario que no es superusuario; la clave sale una vez (64 letras)"
-lee() { PGPASSWORD="$BD_CLAVE" psql -X -q -At -h 127.0.0.1 -p 5433 -U resp_lector -d resp_origen "$@" 2>&1; }
+lee() { PGPASSWORD="$BD_CLAVE" psql -X -q -At -h 127.0.0.1 -p 5433 -U ${PRE}lector -d ${PRE}origen "$@" 2>&1; }
 [ "$(lee -c 'select count(*) from gastos')" = 120000 ]; si $? "lee todas las filas de una tabla con RLS forzado"
 [ "$(lee -c 'select count(*) from auth.users')" = 25 ]; si $? "lee auth.users"
 lee -c "set default_transaction_read_only = off" -c "insert into vacia values (1)" | grep -q 'permission denied'; si $? "no puede escribir ni quitando el modo de solo lectura"
@@ -87,6 +91,12 @@ lee -c "set default_transaction_read_only = off" -c "update storage.buckets set 
 lee -c "set default_transaction_read_only = off" -c "create table public.t (i int)" | grep -q 'permission denied'; si $? "no puede crear tablas"
 lee -c "select escribe_a_escondidas()" | grep -q 'read-only'; si $? "una funcion que escribe, abierta a todos: el modo de solo lectura la frena"
 lee -c "set default_transaction_read_only = off" -c "begin; select escribe_a_escondidas(); rollback" | grep -qx 1; si $? "LIMITE conocido: quitando ese modo, una funcion SECURITY DEFINER abierta a PUBLIC si escribiria"
+
+( PGPASSWORD="$BD_CLAVE" psql -X -q -At -h 127.0.0.1 -p 5433 -U ${PRE}lector -d ${PRE}origen -c "select pg_sleep(20)" >"$W/vieja.txt" 2>&1; echo "salio $?" >> "$W/vieja.txt" ) & vieja=$!
+sleep 1; CLAVE_VIEJA="$BD_CLAVE"; BD_CLAVE="$(adm -d ${PRE}origen -f "$W/rol.sql" 2>>"$W/rol.log")"; sleep 1
+grep -q 'salio 2' "$W/vieja.txt" && [ "$BD_CLAVE" != "$CLAVE_VIEJA" ] && [ ${#BD_CLAVE} -eq 64 ] && [ "$(lee -c 'select count(*) from notas')" = 3 ]; si $? "clave robada: al correr el SQL otra vez se corta al que estaba dentro y sale clave nueva"
+wait "$vieja" 2>/dev/null
+[ "$(su_sql -At -c "select count(*) from pg_auth_members where roleid = '${PRE}lector'::regrole and (inherit_option or set_option)")" = 0 ]; si $? "y el que lo corre no se queda con permisos de mas"
 
 echo "== respaldo de la base"
 avi base; corre base-sin-almacen "$S/respaldar-base.sh"
@@ -99,15 +109,15 @@ peso() { mc du --json m/copias | tail -1 | grep -o '"size":[0-9]*' | cut -d: -f2
 p1=$(peso); corre base-2 "$S/respaldar-base.sh"; si $RC "segunda copia"; p2=$(peso)
 echo "        subido: la primera $((p1 / 1024)) KB, la segunda $(((p2 - p1) / 1024)) KB"
 [ "$p1" -gt 1000000 ] && [ "$p2" -gt "$p1" ] && [ $(((p2 - p1) * 20)) -lt "$p1" ]; si $? "la segunda sube menos del 5 %"
-( while :; do su_sql -d resp_origen -c "alter table gastos disable trigger no_correr; insert into gastos (obra, nota, monto) select 1, 'v', 1 from generate_series(1, 50); insert into notas select max(id) + 1, 'viva' from notas; alter table gastos enable trigger no_correr" >/dev/null 2>&1; done ) & vivo=$!
+( while :; do su_sql -d ${PRE}origen -c "alter table gastos disable trigger no_correr; insert into gastos (obra, nota, monto) select 1, 'v', 1 from generate_series(1, 50); insert into notas select max(id) + 1, 'viva' from notas; alter table gastos enable trigger no_correr" >/dev/null 2>&1; done ) & vivo=$!
 corre base-viva "$S/respaldar-base.sh"; si $RC "copia mientras la app escribe sin parar"
 kill $vivo; wait $vivo 2>/dev/null
-ensayo() { env PGHOST=127.0.0.1 PGPORT=5433 PGUSER=resp_ensayador PGPASSWORD="ensayo$X" PGDATABASE=resp_ensayo "$@"; }
-vaciar() { su_sql -c "drop database if exists resp_ensayo" -c "create database resp_ensayo template template0"; }
+ensayo() { env PGHOST=127.0.0.1 PGPORT=5433 PGUSER=${PRE}ensayador PGPASSWORD="ensayo$X" PGDATABASE=${PRE}ensayo "$@"; }
+vaciar() { su_sql -c "drop database if exists ${PRE}ensayo" -c "create database ${PRE}ensayo template template0"; }
 
 echo "== respaldo de los archivos"
 avi archivos; corre archivos-1 "$S/respaldar-archivos.sh"; si $RC "primera copia de Storage"
-grep -q '101 archivos' "$W/reg/archivos-1.log"; si $? "cuenta los 101"
+grep -q '105 archivos' "$W/reg/archivos-1.log"; si $? "cuenta los 105"
 p1=$(peso); corre archivos-2 "$S/respaldar-archivos.sh"; si $RC "segunda copia"; p2=$(peso)
 echo "        la segunda subio $(((p2 - p1) / 1024)) KB"; [ $((p2 - p1)) -lt 60000 ]; si $? "la segunda no sube casi nada"
 avi arch-mal; S3_LLAVE_SECRETA="otra$X" corre archivos-mal "$S/respaldar-archivos.sh"
@@ -117,9 +127,10 @@ echo "== ensayo semanal de restauracion"
 avi prueba; corre prueba-1 ensayo "$S/probar-restauracion.sh"; si $RC "restaura la copia tomada con la app escribiendo y todo cuadra"
 [ "$(avisos "prueba$X")" = "/start," ]; si $? "aviso /start y bien"
 grep -q 'muestra: 40 iguales' "$W/reg/prueba-1.log"; si $? "40 archivos iguales byte a byte a Storage"
-[ "$(su_sql -At -d resp_ensayo -c "select nextval('folio')")" = 102 ]; si $? "la secuencia sigue donde iba"
-[ "$(su_sql -At -d resp_ensayo -c "select count(*) from pg_policy")" = 3 ]; si $? "las 3 reglas volvieron, tambien la de storage"
-[ "$(su_sql -At -d resp_ensayo -c "select count(*) from vault.secrets")" = 0 ]; si $? "los valores del Vault no viajan"
+[ "$(su_sql -At -d ${PRE}ensayo -c "select nextval('folio')")" = 102 ]; si $? "la secuencia sigue donde iba"
+[ "$(su_sql -At -d ${PRE}ensayo -c "select n from mv")" = 3000 ]; si $? "la vista materializada vuelve llena"
+[ "$(su_sql -At -d ${PRE}ensayo -c "select count(*) from pg_policy")" = 3 ]; si $? "las 3 reglas volvieron, tambien la de storage"
+[ "$(su_sql -At -d ${PRE}ensayo -c "select count(*) from vault.secrets")" = 0 ]; si $? "los valores del Vault no viajan"
 # Copias estropeadas: se saca una copia, se cambia, y tiene que fallar.
 estropear() { # NOMBRE  orden-sed  archivo
   local d="$W/est-$1"; rm -rf "$d"; mkdir -p "$d"
@@ -134,6 +145,10 @@ estropear fila '/^2999\t/d' datos.sql; [ $RC -ne 0 ] && grep -q 'obras' "$W/reg/
 estropear monto 's/\t1200.00$/\t1200.01/' datos.sql; [ $RC -ne 0 ] && grep -q 'cambio el contenido' "$W/reg/estropeada-monto.log"; si $? "un monto cambiado con las mismas filas: falla"
 estropear regla '/^CREATE POLICY .*obras/d' esquema.sql; [ $RC -ne 0 ] && grep -q 'policies' "$W/reg/estropeada-regla.log"; si $? "falta una regla de seguridad: falla"
 estropear firma '/^2999\t/d' datos.sql sinfirmar; [ $RC -ne 0 ] && grep -q 'no son los que se guardaron' "$W/reg/estropeada-firma.log"; si $? "archivo cambiado sin rehacer huellas: falla"
+estropear numeros '/setval/d' datos.sql; [ $RC -ne 0 ] && grep -q 'numeracion public.folio' "$W/reg/estropeada-numeros.log"; si $? "las numeraciones vuelven a empezar: falla"
+estropear permisos '/^\(GRANT\|REVOKE\)/d' esquema.sql; [ $RC -ne 0 ] && grep -q 'permisos public.obras' "$W/reg/estropeada-permisos.log"; si $? "faltan los permisos: falla"
+estropear abierta '$a GRANT SELECT ON "public"."solo_dueno" TO "anon";' esquema.sql; [ $RC -ne 0 ] && grep -q 'permisos public.solo_dueno: en la copia nadie, restaurado anon=SELECT' "$W/reg/estropeada-abierta.log"; si $? "una tabla cerrada que vuelve abierta: falla y dice a quien"
+estropear funcion 's/select secreto from public.solo_dueno/select 1::text/' esquema.sql; [ $RC -ne 0 ] && grep -q 'funcion public.secreta' "$W/reg/estropeada-funcion.log"; si $? "una funcion cambiada por dentro: falla"
 # El ensayo entero, con una tabla estropeada dentro del propio almacén.
 (cd "$W/est-fila" && RESTIC_PASSWORD="$RESTIC_CLAVE" AWS_ACCESS_KEY_ID="$B2_LLAVE_ID" AWS_SECRET_ACCESS_KEY="$B2_LLAVE_SECRETA" restic backup --host respaldo --tag base "$(dirname "$(find "$W/est-fila" -name SHA256SUMS)")" >/dev/null 2>&1)
 vaciar; avi prueba-mal; corre prueba-mal ensayo "$S/probar-restauracion.sh"
@@ -142,11 +157,45 @@ avi base; corre base-3 "$S/respaldar-base.sh"; si $RC "la siguiente copia vuelve
 # Un archivo que cambia en Storage sin que cambie su fecha no se puede fingir; sí uno posterior.
 head -c 5000 /dev/urandom > "$W/nuevo"; sleep 1; mc cp "$W/nuevo" "m/recibos/r'1\".jpg" >/dev/null 2>&1
 vaciar; avi prueba-3; MUESTRA=1000 corre prueba-3 ensayo "$S/probar-restauracion.sh"; si $RC "un archivo cambiado despues de la copia no da falsa alarma"
-grep -q '100 iguales byte a byte a Storage, 1 ' "$W/reg/prueba-3.log"; si $? "100 iguales y 1 aparte"
+grep -q '103 iguales byte a byte a Storage, 1 ' "$W/reg/prueba-3.log"; si $? "103 iguales y 1 aparte"
+grep -q ' 1 archivo(s) con caracteres invisibles' "$W/reg/prueba-3.log"; si $? "el del tabulador se cuenta como lo que es, no como cambiado"
+
+mkdir "$W/chico" && mount -t tmpfs -o size=90m tmpfs "$W/chico"
+avi disco; RUNNER_TEMP="$W/chico" corre archivos-disco "$S/respaldar-archivos.sh"; umount "$W/chico"
+[ $RC -ne 0 ] && grep -q 'no cabe en el disco.*quedan libres' "$W/reg/archivos-disco.log" && [ "$(avisos "disco$X")" = "/start,/fail" ]; si $? "si no caben en el disco, lo dice antes de bajar nada"
+printf 'ERROR : carpeta/secreta.pdf: write: no space left on device\n' > "$W/lleno.txt"
+corre lleno bash -c "source '$S/comun.sh'; mostrar_error '$W/lleno.txt'"; grep -q 'se lleno el disco' "$W/reg/lleno.log" && ! grep -q secreta "$W/reg/lleno.log"; si $? "y si se llena a media bajada, tambien, sin enseñar nombres"
+
+echo "== un trabajo que muere de golpe deja su candado"
+mkdir "$W/falso"; REAL="$(command -v restic)"
+almacen() { RESTIC_PASSWORD="$RESTIC_CLAVE" AWS_ACCESS_KEY_ID="$B2_LLAVE_ID" AWS_SECRET_ACCESS_KEY="$B2_LLAVE_SECRETA" "$@"; }
+cuantos() { almacen restic list locks --no-lock 2>/dev/null | wc -l; }
+morir() { # un "restic check" en OTRO equipo, muy lento; deja su numero en LENTO
+  (export RESTIC_PASSWORD="$RESTIC_CLAVE" AWS_ACCESS_KEY_ID="$B2_LLAVE_ID" AWS_SECRET_ACCESS_KEY="$B2_LLAVE_SECRETA"
+   exec unshare --uts bash -c 'hostname otro-equipo; exec "$@"' x "$REAL" check --read-data --limit-download 20) >/dev/null 2>&1 & LENTO=$!
+  for _ in $(seq 40); do [ "$(cuantos)" -eq 0 ] || break; sleep 0.5; done; }
+morir; kill -9 "$LENTO"; wait "$LENTO" 2>/dev/null
+almacen restic unlock >/dev/null 2>&1; [ "$(cuantos)" = 1 ]; si $? "queda un candado que 'restic unlock' no quita (es de otro equipo y reciente)"
+export CANDADO_ESPERA=5 CANDADO_PAUSA=1
+avi cand; corre candado-base "$S/respaldar-base.sh"; [ $RC -eq 0 ] && grep -q 'murio: quitado' "$W/reg/candado-base.log" && [ "$(cuantos)" = 0 ]; si $? "el respaldo siguiente lo nota, lo quita solo y termina bien"
+morir; ( sleep 3; kill "$LENTO" ) & 
+CANDADO_ESPERA=60 corre candado-vivo "$S/respaldar-base.sh"; [ $RC -eq 0 ] && grep -q 'dejo puesto' "$W/reg/candado-vivo.log" && ! grep -q 'quitado' "$W/reg/candado-vivo.log"; si $? "si el otro estaba vivo y termina, se le espera y no se le quita nada"
+wait "$LENTO" 2>/dev/null
+# Un restic vivo cambia su candado por otro cada 5 minutos. Se imita la lista.
+cat > "$W/falso/restic" <<FIN
+#!/usr/bin/env bash
+if [ "\$1 \$2" = "list locks" ]; then echo x >> "$W/veces"; [ "\$(wc -l < "$W/veces")" -gt 2 ] && echo bbbb || echo aaaa; exit; fi
+if [ "\$1 \$2" = "cat lock" ]; then echo '{"exclusive":true}'; exit; fi
+[ "\$1 \$2" != "unlock --remove-all" ] || echo QUITO-TODO >> "$W/veces"
+exec "$REAL" "\$@"
+FIN
+chmod +x "$W/falso/restic"
+PATH="$W/falso:$PATH" corre candado-renovado "$S/respaldar-base.sh"; [ $RC -eq 0 ] && ! grep -q QUITO "$W/veces"; si $? "un candado que se renueva es de alguien vivo: no se quita"
+unset CANDADO_ESPERA CANDADO_PAUSA
 
 echo "== si el usuario no pudiera ver todo"
-su_sql -c "create role resp_sinbypass login password 'sinby$X'; grant pg_read_all_data to resp_sinbypass"
-avi sinby; BD_USUARIO=resp_sinbypass BD_CLAVE="sinby$X" corre base-sinby "$S/respaldar-base.sh"; [ $RC -ne 0 ] && grep -qi 'row-level security' "$W/reg/base-sinby.log"; si $? "sin permiso para saltar RLS: falla, no guarda una copia a medias"
+su_sql -c "create role ${PRE}sinbypass login password 'sinby$X'; grant pg_read_all_data to ${PRE}sinbypass"
+avi sinby; BD_USUARIO=${PRE}sinbypass BD_CLAVE="sinby$X" corre base-sinby "$S/respaldar-base.sh"; [ $RC -ne 0 ] && grep -qi 'row-level security' "$W/reg/base-sinby.log"; si $? "sin permiso para saltar RLS: falla, no guarda una copia a medias"
 avi clave; BD_CLAVE="mala$X" corre base-clave "$S/respaldar-base.sh"; [ $RC -ne 0 ] && [ "$(avisos "clave$X")" = "/start,/fail" ]; si $? "clave de la base mala: falla y avisa"
 avi rest; RESTIC_CLAVE="mala$X" corre base-restic "$S/respaldar-base.sh"; [ $RC -ne 0 ] && grep -q 'RESTIC_CLAVE' "$W/reg/base-restic.log"; si $? "contraseña de restic mala: falla y lo dice"
 B2_BUCKET='' corre base-falta env -u RESTIC_REPOSITORY "$S/respaldar-base.sh"; [ $RC -ne 0 ] && grep -q 'faltan estos secretos.*B2_BUCKET' "$W/reg/base-falta.log"; si $? "falta un secreto: lo nombra"
@@ -174,12 +223,25 @@ for t in base archivos; do
   printf '%s\n' "$B2_PUNTO" "$B2_BUCKET" "$B2_LLAVE_ID" "$B2_LLAVE_SECRETA" " $RESTIC_CLAVE " > "$W/pegar.txt"
   BAJAR_EN="$W/bajada" corre "bajar-$t" env -u B2_PUNTO -u B2_BUCKET -u B2_LLAVE_ID -u B2_LLAVE_SECRETA -u RESTIC_CLAVE "$S/bajar-copia.sh" "$t" < "$W/pegar.txt"; si $RC "bajar a mano la copia '$t', pegando las llaves"
 done
-[ "$(grep -c 'cron.schedule' "$W/bajada-base/cron.sql")" = 2 ] && [ "$(find "$W/bajada-archivos/buckets" -type f | wc -l)" = 101 ]; si $? "y dentro esta todo"
+[ "$(grep -vc '^--' "$W/bajada-base/cron.sql")" = 1 ] && [ "$(grep -c 'select [23];' "$W/bajada-base/cron.sql")" = 2 ]; si $? "un trabajo apagado de varias lineas queda comentado entero"
+! grep -rq "$(printf 'marca:%s' "$RESTIC_CLAVE" | sha256sum | cut -c1-40)" "$W/bajada-base" && grep -q '^.restrict [0-9a-f]\{40\}$' "$W/bajada-base/datos.sql"; si $? "la marca de los volcados no sale de la contraseña de restic"
+printf '%s\n' "$B2_PUNTO" "$B2_BUCKET" "$B2_LLAVE_ID" "$B2_LLAVE_SECRETA" "$RESTIC_CLAVE" > "$W/pegar.txt"
+sinllaves() { env -u B2_PUNTO -u B2_BUCKET -u B2_LLAVE_ID -u B2_LLAVE_SECRETA -u RESTIC_CLAVE "$S/bajar-copia.sh" "$@"; }
+corre papel sinllaves clave < "$W/pegar.txt"; [ $RC -eq 0 ] && grep -q 'SI abre las copias' "$W/reg/papel.log"; si $? "probar la contraseña del papel: abre"
+sed -i '$s/..$//' "$W/pegar.txt"; corre papel-mal sinllaves clave < "$W/pegar.txt"; [ $RC -ne 0 ] && grep -q 'no es la de este almacen' "$W/reg/papel-mal.log"; si $? "si al papel le faltan dos letras, se descubre"
+[ "$(grep -c 'cron.schedule' "$W/bajada-base/cron.sql")" = 2 ] && [ "$(find "$W/bajada-archivos/buckets" -type f | wc -l)" = 105 ]; si $? "y dentro esta todo"
 
 echo "== llave robada"
 sleep 2; ANTES="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; sleep 2
 ladron() { MC_CONFIG_DIR="$W/mcl" mc "$@"; }
 ladron alias set l "http://127.0.0.1:$PM" "$B2_LLAVE_ID" "$B2_LLAVE_SECRETA" >/dev/null 2>&1
+# Primero tapa los bultos con basura del mismo nombre. Los avisos tienen que estar en la guia.
+ladron ls -r --json l/copias/data | jq -r .key > "$W/bultos.txt"
+while IFS= read -r k; do head -c 3000 /dev/urandom | ladron pipe "l/copias/data/$k" >/dev/null 2>&1; done < "$W/bultos.txt"
+G="$AQUI/../RESTAURAR.md"
+avi tapa; corre tapado-base "$S/respaldar-base.sh"; [ $RC -ne 0 ] && grep -q 'FALLA en "guardar-base" (codigo' "$W/reg/tapado-base.log" && grep -q 'FALLA en "guardar-' "$G"; si $? "copias tapadas con basura: el respaldo falla y la guia lo explica"
+vaciar; corre tapado-prueba ensayo "$S/probar-restauracion.sh"; [ $RC -ne 0 ] && grep -qE 'no se pudo bajar la copia|no se pudo leer la copia' "$W/reg/tapado-prueba.log" && grep -q 'no se pudo bajar la copia' "$G" && grep -q 'no se pudo leer la copia' "$G"; si $? "tambien la prueba semanal"
+corre tapado-limpieza "$L"; [ $RC -ne 0 ] && grep -q 'no se pudo leer la lista de copias' "$W/reg/tapado-limpieza.log" && grep -q 'no se pudo leer la lista de copias' "$G"; si $? "y la limpieza, que no borra nada"
 ladron rm -r --force --versions l/copias >"$W/ladron.log" 2>&1
 [ "$(mc ls -r --versions --json m/copias | grep -c '"type":"file"')" -gt 0 ]; si $? "borrar versiones: no puede"
 ladron rm -r --force l/copias >>"$W/ladron.log" 2>&1
@@ -199,7 +261,7 @@ mc mb m/nuevo >/dev/null 2>&1; RCLONE_S3_PROVIDER=Other RCLONE_S3_ENDPOINT="http
 [ $RC -eq 0 ] && RESTIC_PASSWORD="$RESTIC_CLAVE" AWS_ACCESS_KEY_ID=raiz AWS_SECRET_ACCESS_KEY=raizraiz restic -r "s3:http://127.0.0.1:$PM/nuevo" check >"$W/resubido.log" 2>&1; si $? "lo rescatado se sube a un almacen nuevo y abre bien"
 
 echo "== restauracion entera en un proyecto nuevo"
-export DESTINO_SERVIDOR=127.0.0.1 DESTINO_USUARIO=resp_admin DESTINO_CLAVE="admin$X"
+export DESTINO_SERVIDOR=127.0.0.1 DESTINO_USUARIO=${PRE}admin DESTINO_CLAVE="admin$X"
 export DESTINO_S3_PUNTO="http://127.0.0.1:$PM" DESTINO_S3_REGION=us-east-1 DESTINO_S3_LLAVE_ID="destino$X" DESTINO_S3_LLAVE_SECRETA="destinoclave$X"
 corre todo-sin "$S/restaurar-supabase.sh"; [ $RC -ne 0 ] && grep -q 'RESTAURAR' "$W/reg/todo-sin.log"; si $? "sin confirmar: no hace nada"
 export CONFIRMO=RESTAURAR
@@ -209,22 +271,55 @@ corre todo-mismo-s3 "$S/restaurar-supabase.sh"; [ $RC -ne 0 ] && grep -q 'archiv
 PD=$((P + 3)); MINIO_ROOT_USER="destino$X" MINIO_ROOT_PASSWORD="destinoclave$X" minio server "$W/minio2" --address "127.0.0.1:$PD" --quiet >"$W/minio2.log" 2>&1 & procesos+=($!)
 sleep 3; mc alias set d "http://127.0.0.1:$PD" "destino$X" "destinoclave$X" >/dev/null 2>&1; mc mb d/planos d/recibos d/vacio >/dev/null 2>&1
 export DESTINO_S3_PUNTO="http://localhost:$PD"
-su_sql -d resp_destino < "$AQUI/gestionado-supabase.sql" >/dev/null
-su_sql -d resp_destino >"$W/destino.log" 2>&1 <<SQL
+con_sql gestionado-supabase.sql | su_sql -d ${PRE}destino >/dev/null
+su_sql -d ${PRE}destino >"$W/destino.log" 2>&1 <<SQL
+-- Lo que Supabase deja puesto si se marca "Grant API access to new tables automatically".
+alter default privileges for role ${PRE}admin in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges for role ${PRE}admin in schema public grant all on functions to anon, authenticated, service_role;
+alter default privileges for role ${PRE}admin in schema public grant all on sequences to anon, authenticated, service_role;
+-- Y si se marca "Enable RLS on new tables automatically".
+create function public.rls_auto_enable() returns event_trigger language plpgsql as 'begin end';
+create event trigger ensure_rls on ddl_command_end when tag in ('CREATE TABLE') execute function rls_auto_enable();
 create schema extensions; create schema cron; create table cron.job (jobname text, active boolean); create publication supabase_realtime;
-alter publication supabase_realtime owner to resp_admin;
-grant usage, create on schema public to resp_admin; grant create on database resp_destino to resp_admin; alter schema public owner to resp_admin;
-grant usage on schema auth, storage, cron, extensions to resp_admin; grant all on all tables in schema auth, storage to resp_admin; grant select on cron.job to resp_admin with grant option;
+alter publication supabase_realtime owner to ${PRE}admin;
+grant usage, create on schema public to ${PRE}admin; grant create on database ${PRE}destino to ${PRE}admin; alter schema public owner to ${PRE}admin;
+grant usage on schema auth, storage, cron, extensions to ${PRE}admin; grant all on all tables in schema auth, storage to ${PRE}admin; grant select on cron.job to ${PRE}admin with grant option;
 create extension pgcrypto with schema extensions;
-alter table storage.objects owner to resp_admin;
-alter role resp_vendedor rename to resp_vendedor_x;
+alter table storage.objects owner to ${PRE}admin;
+alter role ${PRE}vendedor rename to ${PRE}vendedor_x;
 SQL
-BD_NOMBRE=resp_destino corre todo "$S/restaurar-supabase.sh"; si $RC "base y archivos, con un usuario que no es superusuario"
+# Al subir por S3, Supabase reescribe la ficha del archivo. MinIO no tiene fichas: se imita.
+cat > "$W/falso/rclone" <<FIN
+#!/usr/bin/env bash
+"$(command -v rclone)" "\$@" || exit
+[ "\$1 \$3" = "copy DESTINO:" ] || exit 0
+tipo=application/octet-stream; lista=''
+while [ \$# -gt 0 ]; do case "\$1" in --header-upload) tipo="\${2#*: }" ;; --files-from-raw) lista="\$(cat "\$2")" ;; esac; shift; done
+psql -X -q -v ON_ERROR_STOP=1 -v t="\$tipo" -v l="\$lista" <<'SQL'
+update storage.objects set owner = null, owner_id = null, user_metadata = null, version = 'nueva', created_at = now(), updated_at = now(),
+  metadata = jsonb_build_object('mimetype', :'t', 'size', 77) where :'l' = '' or bucket_id || '/' || name = any (string_to_array(:'l', E'\\n'));
+SQL
+FIN
+chmod +x "$W/falso/rclone"; mv "$W/falso/restic" "$W/falso/restic.no"
+en_destino() { BD_NOMBRE=${PRE}destino PATH="$W/falso:$PATH" corre "$1" "${@:2}" "$S/restaurar-supabase.sh"; }
+en_destino todo-rls env; [ $RC -ne 0 ] && grep -q 'Enable RLS on new tables automatically' "$W/reg/todo-rls.log"; si $? "proyecto creado con la casilla de RLS automatico: lo dice y no toca nada"
+su_sql -d ${PRE}destino -c "drop event trigger ensure_rls; drop function rls_auto_enable()"
+en_destino todo-antes env SOLO_ARCHIVOS=si; [ $RC -ne 0 ] && grep -q 'no tiene la base todavia' "$W/reg/todo-antes.log"; si $? "'solo los archivos' sin base: se niega"
+en_destino todo-corte env DESTINO_S3_LLAVE_SECRETA="mala$X"; [ $RC -ne 0 ] && grep -q "corre otra vez marcando 'Solo los archivos'" "$W/reg/todo-corte.log"; si $? "la base entra y los archivos no: dice como seguir"
+en_destino todo env SOLO_ARCHIVOS=si; si $RC "y siguiendo solo con los archivos termina, con un usuario que no es superusuario"
+grep -q 'base restaurada IGUAL' "$W/reg/todo-corte.log"; si $? "la base quedo igual"
+cerrado() { su_sql -At -d ${PRE}destino -c "select bool_or(has_table_privilege(r, 'solo_dueno', 'select, insert, update, delete') or has_function_privilege(r, 'secreta()', 'execute') or has_sequence_privilege(r, 'folio', 'usage')) from unnest(array['anon', 'authenticated', 'service_role']) r"; }
+[ "$(cerrado)" = f ]; si $? "lo que estaba cerrado sigue cerrado, aunque el proyecto nuevo abra todo solo"
+[ "$(su_sql -At -d ${PRE}destino -c "select has_table_privilege('anon', 'obras', 'select'), has_table_privilege('anon', 'obras', 'insert'), has_column_privilege('authenticated', 'obras', 'nombre', 'update')")" = 't|f|t' ]; si $? "y lo que estaba abierto, abierto igual"
+fichas="select bucket_id, name, owner, owner_id, user_metadata, created_at, updated_at, metadata ->> 'mimetype' from storage.objects order by 1, 2"
+[ "$(su_sql -At -d ${PRE}destino -c "$fichas" | md5sum)" = "$(su_sql -At -d ${PRE}origen -c "$fichas" | md5sum)" ]; si $? "cada archivo vuelve con su dueño, sus fechas y su tipo"
+[ "$(su_sql -At -d ${PRE}destino -c "select count(*) from storage.objects where version = 'nueva' and metadata ->> 'size' = '77'")" = 100 ]; si $? "sin tocar lo que es del archivo nuevo (version y tamaño)"
+mc stat --json "d/recibos/r'7\".jpg" | grep -q 'image/x-rara'; si $? "y el tipo raro tambien quedo en el archivo guardado"
 grep -q 'cadena: bien' "$W/reg/todo.log"; si $? "fn_verificar_cadena() dice bien"
 grep -q 'cron.sql): 2' "$W/reg/todo.log"; si $? "los trabajos programados NO se encienden solos: los deja anotados"
-[ "$(su_sql -At -c "select rolconfig from pg_roles where rolname = 'resp_vendedor'")" = '{statement_timeout=9s}' ]; si $? "el rol propio volvio con su ajuste"
-BD_NOMBRE=resp_destino corre todo-2 "$S/restaurar-supabase.sh"; [ $RC -ne 0 ] && grep -q 'ya tiene tablas' "$W/reg/todo-2.log"; si $? "sobre un proyecto con tablas: se niega"
-su_sql -d resp_destino -c "drop owned by resp_vendedor"; su_sql -c "drop role resp_vendedor"; su_sql -c "alter role resp_vendedor_x rename to resp_vendedor"
+[ "$(su_sql -At -c "select rolconfig from pg_roles where rolname = '${PRE}vendedor'")" = '{statement_timeout=9s}' ]; si $? "el rol propio volvio con su ajuste"
+BD_NOMBRE=${PRE}destino corre todo-2 "$S/restaurar-supabase.sh"; [ $RC -ne 0 ] && grep -q 'ya tiene tablas' "$W/reg/todo-2.log"; si $? "sobre un proyecto con tablas: se niega"
+su_sql -d ${PRE}destino -c "drop owned by ${PRE}vendedor"; su_sql -c "drop role ${PRE}vendedor"; su_sql -c "alter role ${PRE}vendedor_x rename to ${PRE}vendedor"
 
 if [ "${SIN_RETENCION:-no}" = no ]; then
 echo "== cuanto se guarda (13 meses de copias inventadas)"
@@ -240,7 +335,14 @@ TZ=UTC xargs -P 8 -d '\n' -I{} restic backup -q --host respaldo --tag base --tim
 hay() { restic snapshots --tag base --json | jq -r '.[].time[0:19]' | sort; }
 hay > "$W/todas.txt"; echo "        copias antes: $(wc -l < "$W/todas.txt")"
 corre ret-guarda "$L"; [ $RC -ne 0 ] && grep -q '15 dias' "$W/reg/ret-guarda.log"; si $? "copias viejas y sin lista anterior: no limpia sin permiso"
-PRIMERA_LIMPIEZA=si corre ret "$L"; si $RC "limpieza"
+cat > "$W/falso/restic" <<FIN
+#!/usr/bin/env bash
+[ "\$1" != check ] || { echo 'Fatal: connection reset'; exit 1; }
+exec "$REAL" "\$@"
+FIN
+chmod +x "$W/falso/restic"
+PRIMERA_LIMPIEZA=si PATH="$W/falso:$PATH" corre ret-corte "$L"; [ $RC -ne 0 ] && [ "$(hay | wc -l)" -lt 200 ]; si $? "la limpieza se corta despues de borrar: sale en rojo"
+corre ret "$L"; si $RC "la siguiente NO se acusa a si misma: termina bien, sin marcar nada"
 hay > "$W/quedan.txt"; python3 "$AQUI/retencion.py" < "$W/todas.txt" > "$W/deben.txt"
 echo "        quedan $(wc -l < "$W/quedan.txt"), deben quedar $(wc -l < "$W/deben.txt")"
 [ -s "$W/deben.txt" ] && diff "$W/deben.txt" "$W/quedan.txt"; si $? "quedan EXACTAMENTE las prometidas"

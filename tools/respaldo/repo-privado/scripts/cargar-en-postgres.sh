@@ -30,4 +30,5 @@ grep -v '^CREATE EXTENSION ' esquema.sql > "$TRABAJO/esquema.sql"
 callado cargar sql --single-transaction -f "$TRABAJO/roles.sql" -f gestionado.sql -f sustitutos.sql \
   -f "$TRABAJO/esquema.sql" -f personalizado.sql -f datos.sql \
   || falla "la copia NO se pudo restaurar"
+callado vistas sql -f "$RAIZ/sql/llenar-vistas.sql" || falla "no se pudieron rellenar las vistas materializadas"
 exec "$RAIZ/scripts/comparar.sh" "$1"

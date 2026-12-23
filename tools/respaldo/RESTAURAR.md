@@ -12,7 +12,7 @@
 - Toca el ensayo del mes → **B**
 - Se perdió la app o el proyecto de Supabase → **C**
 - Solo necesito un archivo, o unos datos → **D**
-- Alguien borró las copias, o llegó una `ALERTA` → **E**
+- Alguien borró o tapó las copias, o llegó una `ALERTA` → **E**
 - Creo que robaron una llave → **F**
 - Un trabajo salió en rojo → **G**
 
@@ -33,12 +33,23 @@ La prueba del domingo monta la copia en un Postgres cualquiera. Este ensayo la m
 un Supabase de verdad, que es lo que harías el día malo.
 
 **1. Un proyecto nuevo y vacío.** En Supabase: **New project**, nombre `ensayo`, misma
-región. Guarda la contraseña de la base que pongas. Espera a que esté listo. **Nunca**
-uses un proyecto que tenga algo dentro (el trabajo se niega si ve tablas).
+región. Guarda la contraseña de la base que pongas. **Nunca** uses un proyecto que tenga
+algo dentro (el trabajo se niega si ve tablas). Se cobra por hora, centavos: bórralo el
+mismo día.
+
+- En la misma pantalla de crear, en **Data access** (a veces dentro de *Security*):
+  - **Enable Data API**: marcada (la app la necesita).
+  - **Grant API access to new tables automatically**: **sin marcar**.
+  - **Enable RLS on new tables automatically**: **sin marcar**. Con ella, el trabajo se
+    niega a empezar. Las reglas de seguridad vuelven solas con la copia.
+- Espera a que esté listo. En **Database** → **Extensions** enciende las que use la app y
+  no vengan encendidas. Las de siempre se encienden solas; si falta alguna, el trabajo
+  dice cuál en la línea `extensiones que el proyecto nuevo todavia no tiene`.
 
 - En **Storage** → ajustes, sube el límite de tamaño por archivo si tienes archivos
   grandes. En el plan gratis el límite es bajo: si no caben, el trabajo falla en
-  "subiendo los archivos", aunque la base haya vuelto bien.
+  "subiendo los archivos", aunque la base haya vuelto bien. No hace falta empezar de
+  nuevo: arregla el límite y corre el **5** otra vez marcando **Solo los archivos**.
 
 **2. Siete secretos** en el repositorio privado (**Settings** → **Secrets and
 variables** → **Actions**), con los datos del proyecto **ensayo**, sacados igual que en
@@ -60,6 +71,7 @@ Bien se ve así:
 ```
 base restaurada IGUAL: 120 tablas, 45000 filas
 archivos restaurados e iguales byte a byte: 900
+fichas devueltas (dueño, fechas y tipo): 900
   fn_verificar_cadena():
     ...: bien
 TERMINO BIEN
@@ -72,7 +84,8 @@ select * from fn_verificar_cadena();
 ```
 
 La columna `ok` debe decir `true` en todas las filas. Después abre **Storage** y abre un
-plano, un recibo y una foto.
+plano, un recibo y una foto. En el **primer** ensayo, entra además a la app con la cuenta
+de un empleado (la app apuntando al ensayo; pídeselo a Claude) y mira que vea sus fotos.
 
 **5. Recoger.** Borra el proyecto **ensayo** (**Settings** → **General** → **Delete
 project**; lee dos veces el nombre). Borra los siete secretos `DESTINO_`. Anota la fecha.
@@ -85,12 +98,10 @@ empezaría a llamar a los servicios de verdad.
 1. Haz la parte B, pasos 1 a 4, con un proyecto en tu **plan de pago**, nombre definitivo.
    Si lo de hoy ya estaba dañado cuando se copió, elige una copia anterior: mira el número
    en la parte A y ponlo en "Numero de la copia de la base".
-2. **Vault.** En SQL Editor, una por cada clave (los nombres están en
-   `vault-nombres.txt`, parte D):
-
-   ```sql
-   select vault.create_secret('VALOR', 'NOMBRE');
-   ```
+2. **Vault.** En el panel de Supabase, **Integrations** → **Vault** → **Add new secret**,
+   una por cada clave (los nombres están en `vault-nombres.txt`, parte D). Hazlo ahí, con
+   los botones, y **no** con una orden en el SQL Editor: lo que se escribe en el editor
+   puede quedar guardado sin cifrar, en su historial y en los registros.
 
 3. **Trabajos programados.** Están en `cron.sql` (parte D). **Ojo:** muchos llevan dentro
    la dirección del proyecto viejo. Cambia esa dirección por la nueva y pégalos en el SQL
@@ -128,15 +139,24 @@ empezaría a llamar a los servicios de verdad.
 Para recuperar **unas filas** de la base, lo más seguro es el ensayo (parte B) y copiar
 las filas desde ahí. No pegues `datos.sql` en el proyecto vivo.
 
-## E. Si alguien borró las copias
+## E. Si alguien borró o tapó las copias
 
-Se nota porque el respaldo dice `no hay almacen de copias`, o la limpieza dice `ALERTA`.
-Las copias no están perdidas: están escondidas **45 días**. No corras "primera vez".
+Con la llave robada se pueden **esconder** las copias o **taparlas** con basura del mismo
+nombre. Se nota así:
+
+- Escondidas: el respaldo dice `no hay almacen de copias`, o la limpieza dice `ALERTA`.
+- Tapadas: `FALLA en "guardar-...`, `no se pudo bajar la copia`, `no se pudo leer la copia`
+  o `no se pudo leer la lista de copias`, **y se repite** en la corrida siguiente.
+
+Las copias buenas no están perdidas: siguen debajo **45 días**, contados desde ese
+momento. No corras "primera vez".
 
 1. **Cierra la puerta.** En Backblaze → **Application Keys**, borra la llave
    `respaldo-sin-borrar`. Cambia la contraseña de GitHub y de Backblaze.
    **No borres el bucket ni toques sus reglas.**
-2. Averigua **cuándo** fue: la hora del último trabajo que salió bien (**Actions**).
+2. Averigua **cuándo** fue: en **Actions**, busca el **primer** rojo y usa la hora del
+   último trabajo que salió bien **antes** de ese. Las copias hechas después del sabotaje
+   no sirven aunque salieran en verde: se apoyan en los bultos tapados.
 3. Abre un codespace (parte D, paso 1) y corre `scripts/instalar.sh`. Hace falta una llave
    que pueda leer: en Backblaze → **Add a New Application Key**, solo ese bucket, tipo
    **Read Only**. Luego, con la hora del paso 2 en este formato (hora UTC):
@@ -173,11 +193,25 @@ Las copias no están perdidas: están escondidas **45 días**. No corras "primer
 
 | Cuál | Qué hacer |
 |---|---|
-| `BD_CLAVE` | corre otra vez `sql/rol-respaldo.sql`; la vieja muere al momento. Pon la nueva en el secreto |
+| `BD_CLAVE` | **urgente**: los seis pasos de abajo |
 | Llave S3 de Supabase | **urgente**, puede borrar archivos: Storage → S3 → borra la llave, haz otra. Mira si falta algo; se recupera con la parte D |
 | Llave de Backblaze | parte E entera. Si las copias están bien (parte A), en el paso 3 usa la hora de ahora |
 | Contraseña de restic | no basta con cambiarla: quien la tuvo pudo bajar copias. Cambia también la llave de Backblaze y pide ayuda para empezar otro almacén |
+| Una dirección de healthchecks.io (`AVISO_`) | en healthchecks.io borra ese aviso (*check*), crea otro igual (tabla de la parte 6 de los pasos) y pon la dirección nueva en el secreto. Mira en **Actions** que los respaldos sí hayan corrido |
 | Cuenta de GitHub | todas las de arriba |
+
+**Si fue `BD_CLAVE`**, el ladrón pudo leer todo, también lo que sirve para entrar como
+otra persona. Cambiar la clave no basta:
+
+1. Corre otra vez `sql/rol-respaldo.sql` en el SQL Editor. Hace una clave nueva y corta a
+   quien estuviera conectado con la vieja. Pon la nueva en el secreto.
+2. Saca a todos de la app. En el SQL Editor: `delete from auth.sessions;` Todos tendrán que
+   entrar otra vez. Lo que ya estaba abierto puede aguantar hasta una hora.
+3. Pide a todos una contraseña **nueva**, empezando por los administradores.
+4. Los administradores quitan su segundo factor y lo ponen de nuevo.
+5. Cambia cualquier clave escrita dentro de una tabla o de un trabajo programado. Pídele a
+   Claude la lista de dónde hay.
+6. Pídele a Claude que revise los movimientos raros desde el día del robo.
 
 ## G. Un trabajo salió en rojo
 
@@ -191,6 +225,13 @@ que esa línea se la puedes pasar a Claude.
 | `la contraseña de restic ... no es la de este almacen` | `RESTIC_CLAVE` mal pegada | pégala de nuevo desde tu gestor |
 | `no hay almacen de copias` | alguien lo vació, o es la primera vez | parte E |
 | `ALERTA` | faltan copias | parte E |
+| `FALLA en "guardar-...`, `no se pudo bajar la copia`, `no se pudo leer la copia` o `no se pudo leer la lista de copias` | puede ser internet, o que alguien **tapó** las copias | córrelo otra vez. Si se repite, parte E, con una hora anterior al **primer** rojo |
+| `el candado era de un trabajo que murio: quitado` | nada: un trabajo anterior se cortó y este lo arregló solo | nada |
+| `already locked` o `codigo 11` | otro trabajo está usando las copias | espera una hora y córrelo otra vez; el candado se quita solo |
+| `no cabe en el disco` o `se lleno el disco` | los archivos ya pesan más que el disco del equipo de GitHub | lo guardado sigue bien. Avísale a Claude esta semana |
+| `Enable RLS on new tables automatically` | el proyecto nuevo se creó con esa casilla | bórralo y haz otro sin ella (parte B.1). O, si es nuevo y está vacío, en SU SQL Editor: `drop event trigger if exists ensure_rls; drop function if exists public.rls_auto_enable();` y corre el 5 otra vez |
+| `Solo los archivos` | la base volvió bien; fallaron los archivos | arregla lo que diga (casi siempre el límite de tamaño, parte B.1) y corre el 5 marcando esa casilla |
+| `ya tiene tablas` | ese proyecto ya tiene la base dentro | si antes falló en los archivos, marca **Solo los archivos**. Si no, haz otro proyecto vacío |
 | `la llave de B2 puede hacer de mas` | se cambió por una que puede borrar | parte 4 de los pasos |
 | `row-level security` | el usuario `respaldo` perdió su permiso | corre otra vez `sql/rol-respaldo.sql` |
 | `lo restaurado NO es igual` | **importante**: la copia no cuadra | corre el 1 y luego el 4. Si se repite, pide ayuda ese mismo día |
@@ -203,10 +244,19 @@ Un rojo suelto que a la siguiente sale verde no es grave. Dos seguidos, sí.
 
 Todo se puede abrir desde cualquier computadora con restic 0.20 o más nuevo:
 
+En una Mac, escribe antes `bash` y Enter. Pega primero estas líneas, una a una; cada una pide un valor y **no se ve** al pegarlo.
+(No escribas claves dentro de una orden: quedarían en el historial de la terminal.)
+
 ```
-export RESTIC_REPOSITORY="s3:https://B2_PUNTO/B2_BUCKET"
-export AWS_ACCESS_KEY_ID="B2_LLAVE_ID" AWS_SECRET_ACCESS_KEY="B2_LLAVE_SECRETA"
-restic snapshots                                   # pide la contraseña
+read -rsp "B2_PUNTO: " p; echo; read -rsp "B2_BUCKET: " b; echo
+read -rsp "B2_LLAVE_ID: " AWS_ACCESS_KEY_ID; echo; read -rsp "B2_LLAVE_SECRETA: " AWS_SECRET_ACCESS_KEY; echo
+export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY RESTIC_REPOSITORY="s3:https://$p/$b"
+```
+
+Y luego:
+
+```
+restic snapshots                                   # pide la contraseña de restic
 restic restore latest --tag base --target base
 restic restore latest --tag archivos --target archivos
 ```
@@ -215,9 +265,19 @@ La base se carga en un Supabase nuevo así (es la forma que documenta Supabase),
 carpeta donde están los archivos:
 
 ```
+read -rp "host del Session pooler: " PGHOST; read -rp "user (postgres.xxxx): " PGUSER
+read -rsp "Contraseña de la base nueva: " PGPASSWORD; echo
+export PGHOST PGUSER PGPASSWORD PGPORT=5432 PGDATABASE=postgres PGSSLMODE=require
 psql --single-transaction --variable ON_ERROR_STOP=1 \
-  --file roles.sql --file esquema.sql \
-  --command 'SET session_replication_role = replica' --file datos.sql \
-  --dbname "LA CADENA DE CONEXION DEL PROYECTO NUEVO"
-psql --file personalizado.sql --dbname "LA MISMA"   # "already exists" aquí es normal
+  --file roles.sql --file CARPETA/sql/sin-permisos-automaticos.sql --file esquema.sql \
+  --command 'SET session_replication_role = replica' --file datos.sql
+psql --file personalizado.sql                       # "already exists" aquí es normal
+psql --file CARPETA/sql/llenar-vistas.sql
 ```
+
+`CARPETA` es donde tengas los archivos de `repo-privado` (están también en el repositorio
+de la app). **No te saltes `sin-permisos-automaticos.sql`:** sin él, tablas y funciones
+que estaban cerradas pueden quedar abiertas a cualquiera.
+
+Así los archivos se suben a mano y quedan sin su dueño. Si tienes un Linux con Postgres 17,
+es mejor correr `scripts/restaurar-supabase.sh`, que lo hace todo.

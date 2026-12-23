@@ -19,14 +19,15 @@ copia() { # copia ETIQUETA HORAS_MAXIMAS -> deja ID y FECHA
   [ "$horas" -le "$2" ] || falla "la ultima copia '$1' es de hace $horas horas"
   paso "ultima copia '$1': ${ID:0:8}, de hace $horas horas"
 }
-# ruta NOMBRE: donde quedó ese archivo dentro de la copia $ID.
-ruta() { jq -r --arg n "$1" 'select(.name == $n) | .path' "$TRABAJO/lista.json" | head -n 1; }
-ver() { restic ls --json "$ID" > "$TRABAJO/lista.json" 2>"$REGISTRO/ver.txt" || falla "no se pudo leer la copia"; }
+# ruta NOMBRE: donde quedó esa nota dentro de la copia $ID. La menos honda: un
+# archivo de la app se puede llamar igual, pero siempre está más adentro.
+ruta() { jq -rs --arg n "$1" '[.[] | select(.name == $n) | .path] | min_by(split("/") | length) // ""' "$TRABAJO/lista.json"; }
+ver() { restic ls --no-lock --json "$ID" > "$TRABAJO/lista.json" 2>"$REGISTRO/ver.txt" || falla "no se pudo leer la copia"; }
 
 # --- 1. la base ---
 copia base "${MAX_HORAS_BASE:-24}"; ver
 R="$TRABAJO/restaurada"
-callado bajar-base restic restore "$ID" --target "$R" --verify || falla "no se pudo bajar la copia de la base"
+bajar_copia "$ID" "$R" || falla "no se pudo bajar la copia de la base"
 env -u BD_CLAVE "$RAIZ/scripts/cargar-en-postgres.sh" "$R$(dirname "$(ruta SHA256SUMS)")"
 rm -rf "$R"
 
@@ -41,8 +42,12 @@ hay="$(jq -r -s --arg p "$base/buckets/" '[.[] | select(.type == "file" and (.pa
 [ "$(tr -cd '\0' < "$R$base/huellas.z" | wc -c)" = "${quiere%% *}" ] || falla "archivos: la lista de huellas no cuadra"
 paso "archivos: ${quiere%% *} archivos y ${quiere##* } bytes, igual que al respaldar"
 
-# Muestra al azar (los nombres con salto de línea no entran en la muestra).
-grep -zvP '\n' "$R$base/huellas.z" | shuf -z -n "${MUESTRA:-40}" > "$TRABAJO/muestra.z"
+# Muestra al azar. Los nombres con tabulador, salto de línea o parecidos no
+# entran: rclone no los puede pedir de uno en uno. Se dice cuántos son.
+{ grep -zvP '[[:cntrl:]]' "$R$base/huellas.z" || true; } > "$TRABAJO/normales.z"
+raros=$(( ${quiere%% *} - $(tr -cd '\0' < "$TRABAJO/normales.z" | wc -c) ))
+[ "$raros" -eq 0 ] || paso "$raros archivo(s) con caracteres invisibles en el nombre: estan en la copia, pero no entran en la muestra"
+< "$TRABAJO/normales.z" shuf -z -n "${MUESTRA:-40}" > "$TRABAJO/muestra.z"
 tr '\0' '\n' < "$TRABAJO/muestra.z" | sed -E 's/^[0-9a-f]{64} [ *]\.\///' > "$TRABAJO/muestra.txt"
 sed -E -e 's/[][*?\\]/\\&/g' -e 's/\$/$$/g' -e "s#^#$base/buckets/#" "$TRABAJO/muestra.txt" > "$TRABAJO/incluir.txt"
 callado bajar-muestra restic restore "$ID" --target "$R" --include-file "$TRABAJO/incluir.txt" \
