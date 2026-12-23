@@ -3307,13 +3307,33 @@
       };
       const notaEn = n => {
         if (n === " El precio que le faltaba a la propuesta quedó puesto con el de la hoja.") return " The price the proposal was missing was set from the sheet.";
+        // 328 (O-F41): lo que ve el cliente, al cambiar el precio o el alcance de una propuesta ya guardada
+        for (const [es, en] of [
+          [" Ojo: el contrato y los pagos de la ficha no cambiaron: se ponen al armar el contrato y guardarlo.",
+            " Careful: the contract and the payments on the project card didn't change: they'll be set when you put the contract together and save it."],
+          [" Ojo: el contrato y los pagos de la ficha no cambiaron; revísalos.", " Careful: the contract and the payments on the project card didn't change; check them."],
+          [" Lo que ve el cliente ya tiene el precio y los pagos de la hoja.", " What the client sees now has the sheet's price and payments."],
+          [" Quité del portal el PDF de antes: sube el nuevo.", " I took the old PDF off the portal: upload the new one."],
+          [" El cliente ya ve el texto de la hoja.", " The client now sees the sheet's text."],
+          [" El cliente sigue viendo el alcance de antes, como el PDF que tiene en su portal esperando firma.",
+            " The client still sees the earlier scope, same as the PDF waiting for a signature in their portal."],
+          [" Ojo: el cliente firmó otro precio u otros pagos. Lo que firmó no cambia, y tampoco toqué el contrato ni los pagos de la ficha.",
+            " Careful: the client signed a different price or different payments. What they signed doesn't change, and I didn't touch the contract or the payments on the project card either."],
+          [" Ojo: el cliente firmó el PDF de antes justo mientras lo cambiabas. Revisa el precio y los pagos de la obra antes de seguir.",
+            " Careful: the client signed the old PDF right while you were changing it. Check the job's price and payments before you go on."],
+          [" Su papel firmado quedó fuera del portal: vuelve a ponérselo desde Documentos.",
+            " Their signed document was left off the portal: put it back from Documents."]
+        ]) if (n.startsWith(es)) {
+          const resto = n.slice(es.length), r = resto ? notaEn(resto) : "";
+          return r === null ? null : en + r;
+        }
         if (n === " No pude comprobar el precio guardado de la propuesta; vuelve a tocar «Guardar en la propuesta» con señal.")
           return " I couldn't check the proposal's saved price; tap “Save to the proposal” again when you have signal.";
         let x = n.match(/^ Ojo: esta propuesta no tiene precio guardado y no pude ponerlo \((.+)\)\. Vuelve a tocar «Guardar en la propuesta»\.$/);
         if (x) return " Careful: this proposal has no saved price and I couldn't set it (" + (traducirTexto(x[1]) || x[1]) + "). Tap “Save to the proposal” again.";
         x = n.match(/^ Ojo: esta propuesta sigue sin precio guardado porque dijiste que no \((.+)\)\. Hasta que lo tenga, el cliente no la puede firmar\.$/);
         if (x) { const c = cifrasEn(x[1]); return c === null ? null : " Careful: this proposal still has no saved price because you said no (" + c + "). Until it has one, the client can't sign it."; }
-        x = n.match(/^ Ojo: esta propuesta no tiene precio guardado y no lo puse porque (.+?)(?: \((.+)\))?\. Hasta que lo tenga, el cliente no la puede firmar\.( Para ponerlo: .+?\.)?( Toca «Guardar en la propuesta» y te enseño las cifras para que decidas tú\.)?$/);
+        x = n.match(/^ Ojo: esta propuesta no tiene precio guardado y no lo puse porque (.+?)(?: \((.+)\))?\.(?: Hasta que lo tenga, el cliente no la puede firmar\.)?( Para ponerlo: .+?\.)?( Toca «Guardar en la propuesta» y te enseño las cifras para que decidas tú\.)?$/);
         if (!x) return null;
         const m = motivoEn(x[1]), c = x[2] === undefined ? "" : cifrasEn(x[2]);
         if (m === null || c === null) return null;
@@ -3323,7 +3343,7 @@
           pasos = " To set it: remove the signature request from that PDF (or delete it), tap “Save to the proposal” again (I'll show you the figures and you decide) and, once the price is set, upload the new PDF.";
         }
         return " Careful: this proposal has no saved price and I didn't set it because " + m + (c ? " (" + c + ")" : "") + "." +
-          " Until it has one, the client can't sign it." + pasos +
+          (n.includes("Hasta que lo tenga") ? " Until it has one, the client can't sign it." : "") + pasos +
           (x[4] ? " Tap “Save to the proposal” and I'll show you the figures so you can decide." : "");
       };
       REGLAS.push(
@@ -5574,6 +5594,86 @@
     "Este teléfono está lleno: lo que escribes aquí no se queda guardado en él. Toca «Guardar en la propuesta» antes de salir": "This phone is full: what you type here isn't kept on it. Tap “Save to the proposal” before you leave"
   });
   REGLAS.push([/^En este teléfono quedaron (\d+) hojas sin guardar$/, "This phone has $1 unsaved sheets"]);
+  // 328 (O-F41): el precio que ve el cliente cambia con el de la hoja (solo lo ve el dueño)
+  Object.assign(D, {
+    "El texto del alcance que ve también pasa al de la hoja.": "The scope text they see also changes to the sheet's.",
+    "En el portal hay un PDF esperando firma con lo de antes: lo quito de ahí, y después subes el nuevo.":
+      "There's a PDF in the portal waiting for a signature with the old terms: I'll take it off, and then you upload the new one.",
+    "El cliente ya la había elegido: tendrá que elegirla otra vez.": "The client had already chosen it: they'll have to choose it again.",
+    "¿Cambio lo que ve el cliente? Si dices que no, no guardo nada.": "Change what the client sees? If you say no, I won't save anything.",
+    "Sí, cámbialo": "Yes, change it", "No, no guardes nada": "No, don't save anything",
+    "No guardé nada: la propuesta sigue como estaba": "I didn't save anything: the proposal is still as it was",
+    "La hoja trae otro precio u otros pagos y no pude leer lo que ve el cliente: no guardé nada. Lo tuyo sigue en este teléfono; vuelve a tocar «Guardar» con señal":
+      "The sheet has a different price or different payments and I couldn't read what the client sees: I didn't save anything. Your work is still on this phone; tap “Save” again when you have signal",
+    "Esta propuesta tiene varias opciones de precio: desde la hoja no las puedo cambiar. No guardé nada":
+      "This proposal has several price options: I can't change them from the sheet. I didn't save anything",
+    "La hoja no trae un precio y unos pagos claros, y esta propuesta ya tiene los suyos: no guardé nada. Pon el precio y los pagos en la hoja y vuelve a tocar «Guardar»":
+      "The sheet doesn't have a clear price and payments, and this proposal already has its own: I didn't save anything. Put the price and the payments on the sheet and tap “Save” again",
+    "No guardé lo arreglado: la hoja trae otro precio u otros pagos. Toca «Guardar lo arreglado» y te pregunto":
+      "I didn't save the fixes: the sheet has a different price or different payments. Tap “Save the fixes” and I'll ask you",
+    "No guardé lo arreglado: la hoja trae otro precio u otros pagos y la revisión todavía tiene puntos. Cuando salga limpia, toca «Guardar en la propuesta» y te pregunto":
+      "I didn't save the fixes: the sheet has a different price or different payments and the review still has open points. When it comes out clean, tap “Save to the proposal” and I'll ask you",
+    "El contrato cambió en el portal mientras guardabas (puede que el cliente lo firmara): no cambié el precio ni guardé nada. Sal y vuelve a entrar en la obra para verlo":
+      "The contract changed in the portal while you were saving (the client may have signed it): I didn't change the price or save anything. Leave the job and open it again to see it",
+    "Se cortó a mitad: puede que el cliente ya vea una parte de lo nuevo. Vuelve a tocar «Guardar» con señal":
+      "It was cut off halfway: the client may already see part of the changes. Tap “Save” again when you have signal",
+    "Se cortó a mitad: puede que el cliente ya vea una parte de lo nuevo y que su PDF de antes ya no esté en el portal. Vuelve a tocar «Guardar» con señal":
+      "It was cut off halfway: the client may already see part of the changes, and their old PDF may be off the portal. Tap “Save” again when you have signal",
+    "El cliente ya ve lo nuevo y su PDF de antes ya no está en el portal, pero se cortó al guardar la hoja. Vuelve a tocar «Guardar» con señal":
+      "The client already sees the changes and their old PDF is off the portal, but it was cut off while saving the sheet. Tap “Save” again when you have signal",
+    "No guardé nada más. Ojo: la vez anterior se cortó a mitad y puede que el cliente ya vea una parte de lo nuevo":
+      "I didn't save anything else. Careful: last time it was cut off halfway, and the client may already see part of the changes",
+    "No guardé la hoja. Ojo: el cliente firmó el PDF de antes justo mientras lo cambiabas. Revisa el precio y los pagos de la obra antes de seguir.":
+      "I didn't save the sheet. Careful: the client signed the old PDF right while you were changing it. Check the job's price and payments before you go on.",
+    "No guardé la hoja. Ojo: el cliente firmó el PDF de antes justo mientras lo cambiabas. Revisa el precio y los pagos de la obra antes de seguir. Su papel firmado quedó fuera del portal: vuelve a ponérselo desde Documentos.":
+      "I didn't save the sheet. Careful: the client signed the old PDF right while you were changing it. Check the job's price and payments before you go on. Their signed document was left off the portal: put it back from Documents.",
+    "El texto que ve el cliente en su portal (alcance, «no incluye» o cuándo se paga) no es el de tu hoja. El precio es el mismo.":
+      "The text the client sees in their portal (scope, “not included” or when it's paid) isn't the one on your sheet. The price is the same.",
+    "Lo que antes dejaste como estaba en su portal sigue así.":
+      "What you left as it was in their portal before stays that way.",
+    "El PDF quedó en el portal con el precio de antes y no lo pude quitar: quítalo desde Documentos y sube el nuevo.":
+      "The PDF stayed on the portal with the old price and I couldn't remove it: remove it from Documents and upload the new one.",
+    "Lo guardado en esta propuesta cambió mientras contestabas: no guardé nada. Vuelve a tocar «Guardar»":
+      "What's saved in this proposal changed while you were answering: I didn't save anything. Tap “Save” again",
+    "Se guardó otro precio justo mientras subía el PDF: lo quité del portal. Sal de la obra, vuelve a entrar y sube el nuevo.":
+      "Another price was saved right while the PDF was uploading: I took it off the portal. Leave the job, come back in and upload the new one.",
+    "En el portal hay un PDF esperando firma: ese no cambia.": "There's a PDF in the portal waiting for a signature: that one doesn't change.",
+    "¿Le paso el de la hoja?": "Give them the sheet's?", "Sí, pásalo": "Yes, send it over", "No, déjalo así": "No, leave it as is",
+    "El texto que ve el cliente no es el de la hoja: no subí nada. Toca «Guardar en la propuesta», que ahí te pregunto, y vuelve a subirlo.":
+      "The text the client sees isn't the sheet's: I didn't upload anything. Tap “Save to the proposal”, I'll ask you there, and upload it again.",
+    "La propuesta guardada cambió en otro sitio: no subí nada. Sal de la obra y vuelve a entrar para verla.":
+      "The saved proposal changed somewhere else: I didn't upload anything. Leave the job and open it again to see it.",
+    "Cambiaste la hoja mientras subía el PDF: no lo puse en el portal. Vuelve a subirlo.":
+      "You changed the sheet while the PDF was uploading: I didn't put it in the portal. Upload it again.",
+    "No se pudo subir: algo falló al comprobarlo. Vuelve a intentarlo.": "Couldn't upload it: something failed while checking. Try again.",
+    "También cambia cuándo se paga: queda como dice la hoja.": "When it's paid also changes: it will be as the sheet says.",
+    "Cambiaste la hoja y no la has guardado: no subí nada. Toca «Guardar en la propuesta» y vuelve a subirlo.":
+      "You changed the sheet and haven't saved it: I didn't upload anything. Tap “Save to the proposal” and upload it again.",
+    "Estoy subiendo el PDF al portal. Cuando termine, vuelve a tocar «Guardar»": "I'm uploading the PDF to the portal. When it's done, tap “Save” again",
+    "El cliente firmó mientras guardabas: no cambié el precio ni guardé nada. Ojo: su PDF firmado quedó fuera del portal y no pude devolverlo. Vuelve a ponérselo desde Documentos":
+      "The client signed while you were saving: I didn't change the price or save anything. Careful: their signed PDF was left off the portal and I couldn't put it back. Put it back from Documents",
+    "El cliente ya ve lo nuevo, pero se cortó al guardar la hoja. Vuelve a tocar «Guardar» con señal":
+      "The client already sees the changes, but it was cut off while saving the sheet. Tap “Save” again when you have signal",
+    "El cliente ya firmó esta propuesta con otro precio: no subí nada. Para cambiarlo, haz una orden de cambio.":
+      "The client already signed this proposal with a different price: I didn't upload anything. To change it, make a change order.",
+    "El contrato no dice el mismo precio o los mismos pagos que ve el cliente: no subí nada. Toca «Guardar en la propuesta» y vuelve a subirlo.":
+      "The contract doesn't show the same price or payments the client sees: I didn't upload anything. Tap “Save to the proposal” and upload it again."
+  });
+  REGLAS.push(
+    [/^Esta propuesta está guardada en (\$[\d,.]+) y la hoja dice (\$[\d,.]+)\.$/, "This proposal is saved at $1 and the sheet says $2."],
+    [/^Los pagos pasan de ([\d./]+) a ([\d./]+)\.$/, "The payments go from $1 to $2."],
+    [/^Los pagos quedan en ([\d./]+)\.$/, "The payments will be $1."],
+    [/^El contrato de la ficha también pasa de (\$[\d,.]+) a (\$[\d,.]+)\.$/, "The contract on the project card also goes from $1 to $2."],
+    [/^Ojo: hay otro PDF esperando firma \(«(.*)»\) y no sé de qué alcance es\. Ese no lo toco: míralo en Documentos\.$/,
+      "Careful: there's another PDF waiting for a signature (“$1”) and I don't know which scope it belongs to. I won't touch that one: check it in Documents."],
+    [/^Puntos del alcance: él ve (\d+) y tu hoja trae (\d+)\. «No incluye»: ve (\d+) y trae (\d+)\.$/, "Scope items: they see $1 and your sheet has $2. “Not included”: they see $3 and it has $4."],
+    [/^Pago (\d+): él ve «(.*)» y tu hoja dice «(.*)»\.$/, "Payment $1: they see “$2” and your sheet says “$3”."],
+    [/^El detalle «(.*)» parece un extra con su precio, y al cliente se le quitaría: no guardé nada\. Ponlo como opción, con su número, y vuelve a tocar «Guardar»$/,
+      "The detail “$1” looks like an extra with its price, and the client would lose it: I didn't save anything. Make it an option, with its number, and tap “Save” again"],
+    [/^Extra «(.*)»: nuevo, (-?\$[\d,.]+)\.$/, "Extra “$1”: new, $2."],
+    [/^Extra «(.*)»: se quita \(era (-?\$[\d,.]+)\)\.$/, "Extra “$1”: removed (it was $2)."],
+    [/^Extra «(.*)»: de (-?\$[\d,.]+) a (-?\$[\d,.]+)\.$/, "Extra “$1”: from $2 to $3."]
+  );
   // 327: el dueño de la hoja y las luminarias (O-F23)
   REGLAS.push(
     [/^Lo armé como subcontrato con «(.*)» porque tu hoja pone a «(.*)» como dueño y no dice «Contrato con:»\. Si el contrato es directo con el dueño, escribe «Contrato con: directo»\.$/,

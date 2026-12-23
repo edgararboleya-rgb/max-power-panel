@@ -1231,7 +1231,7 @@
       return { propuestas, opciones, textos, pendientes, sin_leer };
     },
     // (327, O-F23) lo guardado AHORA en las propuestas de una obra, justo antes de guardar encima. Si no se puede leer, lanza.
-    propuestasDeObra: proyectoId => leer(`propuestas?select=id,proyecto_id,estado,alcance_md&proyecto_id=eq.${encodeURIComponent(proyectoId)}&order=id`),
+    propuestasDeObra: proyectoId => leer(`propuestas?select=id,proyecto_id,estado,alcance_md,opcion_elegida_id,reparto_pct&proyecto_id=eq.${encodeURIComponent(proyectoId)}&order=id`),
     // v252: la base del precio (pricing_basis) es una columna nueva (etapa6/PRICING-BASIS.sql). Si todavía no está
     // puesta en la base, el guardado NO falla: se reintenta sin ese campo (la elección queda también en
     // alcance_decisiones, que ya existe).
@@ -1242,7 +1242,19 @@
     crearOpciones: filas => (filas.length ? insertar("propuesta_opciones", filas) : Promise.resolve([])),
     // O-F8 (14-dic): las opciones de UNA propuesta, leídas de la base en el momento (para saber si tiene precio guardado
     // sin fiarse de lo que la app cargó antes). Si la lectura falla, lanza: quien llama no afirma nada.
-    opcionesDePropuesta: propuestaId => leer(`propuesta_opciones?select=id,propuesta_id,letra,es_addon,precio,orden&propuesta_id=eq.${Number(propuestaId)}&order=orden`),
+    // (328, O-F41) con su texto y sus pagos: para compararlas con la hoja antes de guardar encima
+    opcionesDePropuesta: propuestaId => leer(`propuesta_opciones?select=id,propuesta_id,letra,es_addon,titulo,alcance,no_incluye,precio,hitos_plan,orden&propuesta_id=eq.${Number(propuestaId)}&order=orden`),
+    // O-F41 (328, 23-dic, Edgar): lo que hace falta para que el precio que ve el cliente cambie con el de la hoja. Quitar el PDF y soltar lo
+    // elegido dicen en la misma orden «solo si no está firmado» y devuelven lo que cambió: si vuelve vacío, el cliente firmó y no se sigue.
+    // los pagos de la ficha, recién leídos: con los que la app tenía cargados, un guardado que se cortó a la mitad los repetía
+    hitosDeObra: proyectoId => leer(`hitos?select=id,titulo,condicion,monto,estado,orden&proyecto_id=eq.${encodeURIComponent(proyectoId)}&order=orden`),
+    papelesDeObra: proyectoId => leer(`documentos?select=id,titulo,propuesta_id,pide_firma,firmado_el&proyecto_id=eq.${encodeURIComponent(proyectoId)}&order=id`),
+    quitarPapelDelPortal: (id, titulo) => actualizar(`documentos?id=eq.${Number(id)}&firmado_el=is.null`, { pide_firma: false, portal: false, titulo }),
+    devolverPapelAlPortal: (id, titulo) => actualizar(`documentos?id=eq.${Number(id)}`, { pide_firma: true, portal: true, titulo }),
+    soltarEleccion: (propuestaId, mas) => actualizar(`propuestas?id=eq.${Number(propuestaId)}&estado=neq.firmada`,
+      { opcion_elegida_id: null, addons_elegidos: null, total_aceptado: null, elegida_el: null, ...(mas || {}) }),
+    cambiarOpcion: (id, cambios) => actualizar(`propuesta_opciones?id=eq.${Number(id)}`, cambios),
+    borrarOpcion: id => api(`propuesta_opciones?id=eq.${Number(id)}`, { metodo: "DELETE" }),
     borrarOpciones: propuestaId => api(`propuesta_opciones?propuesta_id=eq.${propuestaId}`, { metodo: "DELETE" }),
     // ---------- La hoja de alcance ----------
     // Todo lo del alcance vive dentro de la propuesta, así que hereda su candado.
