@@ -207,11 +207,13 @@ with recursive marcas as (
          from eb_dif c0
         where c0.rn = 1),
      -- ========== LA REGLA DEL CARGO PENDIENTE QUE CUADRA CON UN GASTO SIN FOTO (como fn_bandeja_sin_foto, de c17-bandeja.sql de hoy) ==========
-     -- las palabras que no dicen qué comercio es: las de relleno (no cuentan), las que llevan muchos comercios (no son el nombre de
-     -- ninguno) y las cadenas cuyo nombre entero son palabras de esas. Las mismas listas de la regla, copiadas de su capa
+     -- las listas de la comparación de los nombres, copiadas de su capa: las palabras de relleno (no cuentan), las que llevan muchos
+     -- comercios (no son el nombre de ninguno), las cadenas cuyo nombre entero son palabras de esas, la cadena con su apellido de
+     -- siempre («|el nombre entero, pegado=la marca|»), la cadena que el banco escribe de otra forma, la cartera del teléfono, las
+     -- palabras del banco que también empiezan nombres, los estados y cómo empieza o acaba la ciudad de dos o tres palabras
      listas as (
-       select array['THE', 'INC', 'LLC', 'CORP', 'AND', 'COMPANY', 'SIN', 'DECIR', 'NOMBRE', 'PROVEEDOR', 'VARIOS', 'OTRO', 'OTROS',
-                    'PARA', 'CON', 'DEL', 'LOS', 'LAS', 'POR', 'UNA', 'FOTO', 'RECIBO', 'COM', 'WWW'] as paro,
+       select array['THE', 'OF', 'AND', 'Y', 'E', 'INC', 'LLC', 'CORP', 'LTD', 'CO', 'COMPANY', 'COM', 'WWW', 'NET', 'ORG', 'HTTP', 'HTTPS',
+                    'AUTOPAY', 'PAYMENT', 'PAYMENTS', 'PMT', 'PMTS', 'PYMT', 'EPAY', 'EPAYMENT', 'BILLPAY', 'PPD', 'CCD', 'ACH', 'ID'] as paro,
               array['SUPPLY', 'SUPPLIES', 'STORE', 'STORES', 'SHOP', 'SHOPS', 'MARKET', 'MART', 'DEPOT', 'HOME', 'CENTER', 'CENTRE',
                     'WAREHOUSE', 'OUTLET', 'WHOLESALE', 'DISCOUNT', 'DOLLAR', 'CLUB', 'PLAZA', 'MALL', 'EXPRESS', 'STATION', 'SUPER',
                     'SUPERMARKET', 'GROCERY', 'GROCERIES', 'PHARMACY', 'OFFICE', 'ONLINE', 'SERVICE', 'SERVICES', 'GROUP', 'SALES',
@@ -239,8 +241,26 @@ with recursive marcas as (
                     'COMIDAS', 'ALMUERZO', 'DESAYUNO', 'CENA', 'RESTAURANTE', 'CAFETERIA', 'PANADERIA', 'CARNICERIA', 'AGUA', 'HIELO',
                     'SEGURO', 'TELEFONO', 'PAYMENT', 'PURCHASE', 'CARD', 'DEBIT', 'CREDIT', 'COMPRA', 'COMPRAS', 'GASTO', 'GASTOS',
                     'PAGO', 'PAGOS', 'TARJETA', 'MAS', 'USA', 'AMERICA', 'AMERICAN', 'NATIONAL', 'INTERNATIONAL', 'GLOBAL', 'GENERAL',
-                    'FLORIDA', 'CITY', 'COUNTY'] as comun,
-              array['HOME DEPOT', 'CITY ELECTRIC'] as marca),
+                    'FLORIDA', 'CITY', 'COUNTY', 'SIN', 'DECIR', 'NOMBRE', 'PROVEEDOR', 'VARIOS', 'OTRO', 'OTROS', 'PARA', 'CON', 'DEL',
+                    'LOS', 'LAS', 'POR', 'UNA', 'FOTO', 'RECIBO'] as comun,
+              array['HOME DEPOT', 'CITY ELECTRIC'] as marca,
+              '|SHELLOIL=SHELL|MURPHYUSA=MURPHY|MURPHYEXPRESS=MURPHY|MARATHONPETRO=MARATHON|MARATHONPETROLEUM=MARATHON|'
+              'SUNBELTRENTALS=SUNBELT|HARBORFREIGHTTOOLS=HARBOR FREIGHT|NORTHERNTOOLEQUIP=NORTHERN TOOL|'
+              'NORTHERNTOOLEQUIPMENT=NORTHERN TOOL|ADVANCEAUTOPARTS=ADVANCE AUTO|OREILLYAUTOPARTS=OREILLY|'
+              'CITYELECTRICSUPPLY=CITY ELECTRIC|GRAYBARELECTRIC=GRAYBAR|FERGUSONENT=FERGUSON|FERGUSONENTERPRISES=FERGUSON|'
+              'WESCODIST=WESCO|WESCODISTRIBUTION=WESCO|WWGRAINGER=GRAINGER|ULINESHIPSUPPLIES=ULINE|COSTCOWHSE=COSTCO|'
+              'COSTCOWHOLESALE=COSTCO|COSTCOGAS=COSTCO|CVSPHARMACY=CVS|PUBLIXSUPERMAR=PUBLIX|PUBLIXSUPERMARKET=PUBLIX|'
+              'PUBLIXSUPERMARKETS=PUBLIX|STARBUCKSSTORE=STARBUCKS|DUNKINDONUTS=DUNKIN|WALMARTSUPERCENTER=WALMART|'
+              'EXXONMOBIL=EXXON|AMAZONMKTPL=AMAZON|AMAZONMKTPLACE=AMAZON|AMAZONMARKETPLACE=AMAZON|AMAZONPRIME=AMAZON|' as cola,
+              array['WAL MART=WALMART', 'WM SUPERCENTER=WALMART', 'SAMSCLUB=SAMS CLUB', 'O REILLY=OREILLY', 'WALGREEN=WALGREENS'] as alias,
+              array['APLPAY', 'APPLEPAY', 'GGLPAY', 'GOOGLEPAY', 'GPAY'] as cartera,
+              array['ON', 'BILL', 'DIRECT', 'WEB', 'ONLINE', 'INTERNET', 'ELECTRONIC', 'CARD', 'CREDIT'] as antes,
+              array['AK', 'AZ', 'AR', 'CA', 'CT', 'FL', 'GA', 'IL', 'IA', 'KS', 'KY', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV',
+                    'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'DC',
+                    'PR'] as estados,
+              array['SAN', 'SAINT', 'ST', 'SANTA', 'FORT', 'FT', 'NEW', 'PORT', 'LAS', 'LOS', 'BOCA', 'CAPE', 'PUNTA', 'WINTER', 'CORAL',
+                    'PALM', 'LAKE', 'WEST', 'NORTH', 'SOUTH', 'EAST'] as ciudad,
+              array['BEACH', 'CITY', 'SPRINGS', 'PARK', 'GARDENS', 'LAKES', 'HEIGHTS', 'HILLS', 'HARBOR', 'SHORES'] as ciudad_f),
      -- los gastos que la primera pasada une a su cargo ya registrado (la regla de arriba): dejan de esperar antes de mirar los pendientes
      u as (
        select coalesce(array_agg(e.id), '{}'::bigint[]) as ids from eb e where e.veredicto = 'se_reconoce_solo'),
@@ -259,35 +279,112 @@ with recursive marcas as (
                    when g.metodo in ('debito', 'zelle') then c.tipo = 'activo'
                    else true end
         cross join listas l
-        -- ¿EL BANCO NOMBRA A SU COMERCIO? (como fn_bandeja_nombra). Se comparan los NOMBRES, ya en palabras: el del proveedor
-        -- anotado y el del comercio que saca la Bandeja de lo que escribe el banco (sin la ciudad, el estado ni las palabras del
-        -- banco). i: la primera palabra PROPIA del proveedor (la primera que no llevan muchos comercios). Sin ninguna, no lo nombra
-        -- nadie (menos la cadena que se llama así, entera). El proveedor de una palabra: tiene que ser la primera propia del nombre
-        -- del banco. El banco con una palabra: tiene que ser la primera propia del proveedor. Y si los dos tienen dos o más: DOS
-        -- SEGUIDAS iguales, y una de ellas la primera propia del proveedor
+        -- ¿EL BANCO NOMBRA A SU COMERCIO? (como fn_bandeja_nombra). EL MISMO NOMBRE, ENTERO: el proveedor tal como se anotó (pp) y el
+        -- nombre que escribe el banco (pb), sin las palabras de relleno y pegados, tienen que ser iguales, y el nombre tiene que
+        -- llevar una palabra propia (o ser la cadena que se llama con palabras comunes, entera).
+        --   pb: el nombre que saca la Bandeja de lo que escribe el banco (com) MÁS lo que le sigue en el texto hasta el primer
+        --   número (x), sin el estado ni su ciudad (quedan k palabras), y la cadena con su apellido de siempre, por su marca. Acaba
+        --   en «+» (no casa con nada) si no se sabe cómo acaba el nombre: no está tal cual en el texto y tiene tres palabras, o
+        --   justo delante hay una palabra del banco que también empieza nombres, o el banco lo cortó en la letra veinte (la cartera
+        --   del teléfono o las letras del procesador delante) y el corte cae en lo que parecía la ciudad. Las palabras de la ciudad van
+        --   con «?» delante: si alguna es de las que llevan los comercios, no era la ciudad, y no cuenta
+        -- (cada paso lleva «offset 0»: así se calcula una sola vez por par, y no se copia entero dentro de los pasos que lo usan)
         cross join lateral (
-          select case when cardinality(n.p) = 0 or cardinality(n.b) = 0 then false
-                      else (select case when i.i is null then n.p = n.b and array_to_string(n.p, ' ') = any (l.marca)
-                                        when cardinality(n.p) = 1
-                                          then coalesce((select n.b[j] = n.p[1] from generate_subscripts(n.b, 1) j
-                                                          where n.b[j] <> all (l.comun) order by j limit 1), false)
-                                        when cardinality(n.b) = 1 then n.b[1] = n.p[i.i]
-                                        else exists (select 1 from generate_subscripts(n.b, 1) j
-                                                      where n.b[j] = n.p[i.i]
-                                                        and (coalesce(n.p[i.i + 1] = n.b[j + 1], false)
-                                                             or (i.i > 1 and j > 1 and n.p[i.i - 1] = n.b[j - 1]))) end
-                              from (select min(s) as i from generate_subscripts(n.p, 1) s where n.p[s] <> all (l.comun)) i) end as nombra
-            from (select (select coalesce(array_agg(w.w order by w.n), '{}')
-                            from regexp_split_to_table(case when v.prov = '' then '' else coalesce(public.fn_bandeja_comercio(v.prov), v.prov) end, ' ')
-                                   with ordinality as w(w, n)
-                           where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (l.paro)) as p,
-                         (select coalesce(array_agg(w.w order by w.n), '{}')
-                            from regexp_split_to_table(case when btrim(coalesce(c.desc_norm, '')) = '' then ''
-                                                            else coalesce(public.fn_bandeja_comercio(c.desc_norm), '') end, ' ')
-                                   with ordinality as w(w, n)
-                           where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (l.paro)) as b
+          select case when cardinality(q.pp) = 0 or cardinality(q.pb) = 0 then false
+                      else not exists (select 1 from unnest(q.pb) as t(w) where left(t.w, 1) = '?' and substr(t.w, 2) = any (l.comun))
+                           and array_to_string(q.pp, '') = coalesce((select string_agg(t.w, '' order by t.i)
+                                                                      from unnest(q.pb) with ordinality as t(w, i)
+                                                                     where left(t.w, 1) <> '?'), '')
+                           and (exists (select 1 from unnest(q.pp) as t(w)
+                                         where length(t.w) >= 3 and translate(t.w, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '') = ''
+                                           and t.w <> all (l.comun))
+                                or array_to_string(q.pp, ' ') = any (l.marca)) end as nombra
+            from (select case when a12.pc > 0 then string_to_array(split_part(substr(l.cola, a12.pc + length(a11.pj) + 2), '|', 1), ' ')
+                              else a3.pp0 end as pp,
+                         case when b1.com = '' then '{}'::text[]
+                              when a5.pos = 0 and b1.com like '% % %' then a3.p0 || '+'::text
+                              when a5.pos > 0 and (a6.ant[cardinality(a6.ant)] = any (l.antes) or a10.corte) then a3.p0 || '+'::text
+                              else case when a12.bc > 0
+                                        then string_to_array(split_part(substr(l.cola, a12.bc + length(a11.bj) + 2), '|', 1), ' ')
+                                        else a10.p1 end || a10.marcas end as pb
+                    -- el proveedor sin acentos ni signos, el nombre que saca la Bandeja y el texto del banco, como ella lo lee
                     from (select btrim(regexp_replace(upper(translate(coalesce(g.proveedor, ''), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunAEIOUUN')),
-                                                      '[^A-Z0-9]+', ' ', 'g')) as prov) v) n) nb),
+                                                      '[^A-Z0-9]+', ' ', 'g')) as prov0,
+                                 coalesce(public.fn_bandeja_comercio(translate(c.desc_norm, '?+|=', '    ')), '') as com,
+                                 upper(btrim(coalesce(translate(c.desc_norm, '?+|=', '    '), ''))) as t0 offset 0) b1
+                   cross join lateral (
+                          select case when position(' S ' in b1.prov0 || ' ') > 0
+                                      then regexp_replace(b1.prov0, '\m([A-Z]{3,}) S\M', '\1S', 'g') else b1.prov0 end as prov,
+                                 btrim(translate(case when position('ORIG CO NAME ' in b1.t0) > 0
+                                                      then coalesce((regexp_match(b1.t0, 'ORIG CO NAME (.+?)(?: ORIG ID| CO ENTRY| SEC | DESC | IND ID| IND NAME| TRN |$)'))[1], b1.t0)
+                                                      else b1.t0 end, '#*&', '   ')) as v0 offset 0) a1
+                   cross join lateral (
+                          select array_remove(string_to_array(case when position(' S ' in a1.v0 || ' ') > 0
+                                                                   then regexp_replace(a1.v0, '\m([A-Z]{3,}) S\M', '\1S', 'g')
+                                                                   else a1.v0 end, ' '), '') as w offset 0) a2
+                   -- tt: el texto del banco, palabra a palabra. pp0 y p0: las palabras del proveedor y las del nombre, sin las de relleno
+                   cross join lateral (
+                          select ' ' || array_to_string(a2.w, ' ') || ' ' as tt,
+                                 case when a1.prov = '' then '{}'::text[]
+                                      else coalesce((select array_agg(u.w order by u.i)
+                                                       from unnest(string_to_array(a1.prov, ' ')) with ordinality as u(w, i)
+                                                      where u.w <> all (l.paro)), '{}'::text[]) end as pp0,
+                                 case when b1.com = '' then '{}'::text[]
+                                      else coalesce((select array_agg(u.w order by u.i)
+                                                       from unnest(string_to_array(b1.com, ' ')) with ordinality as u(w, i)
+                                                      where u.w <> all (l.paro)), '{}'::text[]) end as p0 offset 0) a3
+                   -- dónde está el nombre en el texto (pos, y su largo): tal cual, o como la cadena que el banco escribe de otra forma
+                   cross join lateral (
+                          select position(' ' || b1.com || ' ' in a3.tt) as pos0,
+                                 (select split_part(f.x, '=', 1) from unnest(l.alias) with ordinality as f(x, i)
+                                   where split_part(f.x, '=', 2) = b1.com and position(' ' || split_part(f.x, '=', 1) || ' ' in a3.tt) > 0
+                                   order by f.i limit 1) as forma offset 0) a4
+                   cross join lateral (
+                          select case when a4.pos0 > 0 then a4.pos0 when a4.forma is not null then position(' ' || a4.forma || ' ' in a3.tt)
+                                      else 0 end as pos,
+                                 case when a4.pos0 = 0 and a4.forma is not null then length(a4.forma) else length(b1.com) end as len offset 0) a5
+                   -- ant: lo que hay delante del nombre, sin «THE». resto: lo que le sigue
+                   cross join lateral (
+                          select array_remove(string_to_array(btrim(left(a3.tt, a5.pos)), ' '), 'THE') as ant,
+                                 case when a5.pos > 0 then string_to_array(btrim(substr(a3.tt, a5.pos + a5.len + 2)), ' ')
+                                      else '{}'::text[] end as resto offset 0) a6
+                   -- x: lo que sigue al nombre hasta el primer número, sin las de relleno
+                   cross join lateral (
+                          select coalesce((select array_agg(r.w order by r.i) from unnest(a6.resto) with ordinality as r(w, i)
+                                            where r.i < coalesce((select min(r2.i) from unnest(a6.resto) with ordinality as r2(w, i)
+                                                                   where translate(r2.w, '0123456789', '') <> r2.w), 2147483647)
+                                              and r.w <> all (l.paro)), '{}'::text[]) as x offset 0) a7
+                   cross join lateral (
+                          select cardinality(a7.x) as n,
+                                 (cardinality(a7.x) >= 1 and a7.x[cardinality(a7.x)] = any (l.estados)) as est offset 0) a8
+                   -- k: cuántas de esas palabras son del nombre (todas, menos el estado y su ciudad: una palabra, o dos o tres si
+                   -- empieza o acaba como las que lo son, y una de esas sola no es una ciudad). d: cuánto puede correrse el corte del banco
+                   cross join lateral (
+                          select case when not a8.est then a8.n
+                                      when a8.n = 2 and (a7.x[1] = any (l.ciudad) or a7.x[1] = any (l.ciudad_f)) then 1
+                                      when a8.n >= 3 and (a7.x[a8.n - 2] = any (l.ciudad) or a7.x[a8.n - 1] = any (l.ciudad_f))
+                                        then case when a8.n >= 4 and a7.x[a8.n - 3] = any (l.ciudad) then a8.n - 4 else a8.n - 3 end
+                                      else greatest(a8.n - 2, 0) end as k,
+                                 case when a8.est
+                                      then case when a2.w[1] = any (l.cartera) then cardinality(a6.ant) - 1
+                                                when length(a2.w[1]) <= 2 and length(a2.w[2]) >= 3
+                                                     and translate(a2.w[2], '0123456789', '') = '' then 2 end end as d offset 0) a9
+                   cross join lateral (
+                          select (a8.est and a9.d is not null
+                                  and exists (select 1 from generate_series(20 - least(a9.d, 3), 20) j
+                                               where j < length(a1.v0)
+                                                 and position(substr(a1.v0, j, 1) in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') > 0
+                                                 and position(substr(a1.v0, j + 1, 1) in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') > 0
+                                                 and (reverse(split_part(reverse(left(a1.v0, j)), ' ', 1))
+                                                      || split_part(substr(a1.v0, j + 1), ' ', 1)) = any (a7.x[a9.k + 1:a8.n - 1]))) as corte,
+                                 coalesce((select array_agg('?' || a7.x[j] order by j) from generate_series(a9.k + 1, a8.n - 1) j
+                                            where a8.est and a7.x[j] <> all (l.ciudad) and a7.x[j] <> all (l.ciudad_f)), '{}'::text[]) as marcas,
+                                 a3.p0 || a7.x[1:a9.k] as p1 offset 0) a10
+                   -- la cadena con su apellido de siempre: el nombre entero, pegado, en la lista
+                   cross join lateral (select array_to_string(a3.pp0, '') as pj, array_to_string(a10.p1, '') as bj offset 0) a11
+                   cross join lateral (
+                          select position('|' || a11.pj || '=' in l.cola) as pc, position('|' || a11.bj || '=' in l.cola) as bc offset 0) a12
+                  offset 0) q) nb),
      marc as (
        select p.*, count(*) over (partition by p.mov) as n_gastos, count(*) over (partition by p.id) as n_cargos
          from pares p),
