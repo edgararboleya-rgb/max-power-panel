@@ -9098,8 +9098,9 @@ end $$;
 
 -- =====================================================================
 -- (20-dic-2026, C-F43) EL CARGO QUE ES UN GASTO DE OPERACIONES SIN FOTO: la
--- 120 a la 126 (y, de la revisión del 23-dic, de la 127 a la 137, que van
--- detrás con su propia cabecera). Piden la c17-bandeja.sql de ese día
+-- 120 a la 126 (y, de la revisión del 23-dic, de la 127 a la 137, y del
+-- cierre del mismo día, de la 138 a la 141, que van detrás con su propia
+-- cabecera). Piden la c17-bandeja.sql de ese día
 -- (marca 2026122001), con el c3 y el c6 de la misma fecha. b17_montar deja APARCADA la casilla
 -- (solo_sin_foto apagada): estas pruebas corren también sobre datos de
 -- verdad, y sin eso la rutina registraría, dentro de la prueba, los cargos
@@ -9709,7 +9710,7 @@ begin
     v_obt := v_obt || format(' | la rutina: %s registrados y %s intentos, en el libro %s | con la fuente «solo»: %s | su tarjeta: %s',
       jsonb_array_length(s1->'registrados'), s1->>'no', pg_temp.b17_sf_vivo(77.31),
       case when not (r1->>'hecho')::boolean and r1->>'por_que' = 'Esto no puede entrar solo: se te pregunta.' then 'no entra' else 'NO: ' || left(r1::text, 300) end,
-      case when r->>'aviso' like 'El gasto de $77.31 que anotaste en Operaciones el % (B17 PRUEBA Obra A) cuadra con este cargo y con otro del % que ya registraste sin unirlo a ese gasto. No lo registro solo: si la compra es esta, toca «Sí, es este»; si era aquella, deshaz aquel registro en «Lo contestado» y únelo allí.'
+      case when r->>'aviso' like 'El gasto de $77.31 que anotaste en Operaciones el % (B17 PRUEBA Obra A) cuadra con este cargo y con otro del % que ya registraste sin unirlo a ese gasto. No lo registro solo: si la compra es esta, toca «Sí, es este»; si era aquella, deshaz aquel registro en «Lo que contestaste estos días» y únelo allí.'
                 and jsonb_array_length(r->'elige') = 1 and r->'elige'->0->>'boton' = 'Sí, es este' and not (r ? 'accion')
                 and r->'elige'->0->'datos' = '{"cuenta": "5100", "proyecto_id": "b17-prueba-a", "recibo": -1701291}'::jsonb
            then 'pregunta si es este, dice cuál es el otro, 1 botón con su cuenta y su obra' else 'NO: ' || left(coalesce(r::text, 'nulo'), 500) end);
@@ -10233,7 +10234,285 @@ begin
   insert into _pruebas values (137, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 137).
+-- =====================================================================
+-- (23-dic-2026, CIERRE de C-F43) LO QUE LA SEGUNDA REVISIÓN ENCONTRÓ: de la
+-- 138 a la 141. Piden la c17-bandeja.sql del cierre (la misma marca
+-- 2026122001, con fn_bandeja_sin_foto_lote): con la de antes, las cuatro
+-- fallan (y la 129, que mira el texto corregido).
+-- =====================================================================
+-- 138. (C-F43, cierre) LO QUE COINCIDE TIENE QUE SER EL NOMBRE PROPIO DEL COMERCIO.
+do $$
+declare
+  v_obt text; ma uuid; mb2 uuid; mc uuid; md uuid; s jsonb; r jsonb; ra jsonb; v_u text; v_r text;
+  v_nom text := '(C-F43, cierre) EL RESPALDO POR EL NOMBRE ES EL NOMBRE PROPIO DEL COMERCIO: cuatro gastos sin foto que NO dicen los 4 últimos de la tarjeta y sus cargos por el mismo monto. El de OTRO comercio que comparte dos palabras seguidas con el proveedor («ZZUNO Tile Depot» y «ZZDOS TILE DEPOT»), el de un proveedor que es una palabra de las que llevan muchos («Gasolina» y «ZZDOS GASOLINA Y MAS») y el de un proveedor sin ninguna palabra propia («ZQ Electric Supply» y «ZX ELECTRIC SUPPLY») cuadran pero NO tienen respaldo (antes entraban solos, con la obra de ese gasto): se proponen de un toque, la tarjeta dice por qué no entraron solos, y la rutina no los registra. El mismo comercio escrito con la cartera del teléfono y la ciudad entra solo. Y la función del nombre (fn_bandeja_nombra), caso a caso: once que no deben contar (otro comercio con las mismas palabras, estén o no en la lista; nombres hechos solo de palabras comunes) y treinta y dos que sí (el mismo comercio con su número de tienda, su ciudad, la cartera del teléfono, el procesador delante, su forma abreviada y las cadenas por su marca).';
+  v_esp text := 'otro comercio con dos palabras iguales: 1, sin_respaldo | una palabra de las que llevan muchos: 1, sin_respaldo | sin ninguna palabra propia: 1, sin_respaldo | '
+                'el mismo comercio con la cartera del teléfono: 1, unico | la rutina: solo el de 74.38 | los tres siguen esperando | '
+                'su tarjeta: se propone con su obra y dice por qué no entró solo | «Así es»: 1:b17-prueba-a | la función, caso a caso: 43 de 43';
+begin
+  if pg_temp.b17_omitir(138, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_sf(-1701381, 'b17-prueba-a', 411.38, 'ZZUNO Tile Depot', '');
+    perform pg_temp.b17_sf(-1701382, 'b17-prueba-a', 52.38, 'Gasolina', '');
+    perform pg_temp.b17_sf(-1701383, 'b17-prueba-a', 63.38, 'ZQ Electric Supply', '');
+    perform pg_temp.b17_sf(-1701384, 'b17-prueba-b', 74.38, 'Zz Bdiecisiete Supply', '');
+    ma := pg_temp.b17_mov('B17-138A', -411.38, 'ZZDOS TILE DEPOT 0042 OCALA FL', null, '2100-9917');
+    mb2 := pg_temp.b17_mov('B17-138B', -52.38, 'ZZDOS GASOLINA Y MAS 0042 OCALA FL', null, '2100-9917');
+    mc := pg_temp.b17_mov('B17-138C', -63.38, 'ZX ELECTRIC SUPPLY 0042 OCALA FL', null, '2100-9917');
+    md := pg_temp.b17_mov('B17-138D', -74.38, 'APLPAY ZZ BDIECISIETE SUPPLY OCALA FL', null, '2100-9917');
+    v_r := format('otro comercio con dos palabras iguales: %s | una palabra de las que llevan muchos: %s | sin ninguna palabra propia: %s | '
+                  'el mismo comercio con la cartera del teléfono: %s',
+                  pg_temp.b17_sf_regla(ma), pg_temp.b17_sf_regla(mb2), pg_temp.b17_sf_regla(mc), pg_temp.b17_sf_regla(md));
+    perform pg_temp.b17_sf_casilla(true);
+    s := pg_temp.b17_solo_todo(jsonb_build_object('movimientos', jsonb_build_array(ma, mb2, mc, md)));
+    v_obt := v_r || format(' | la rutina: %s | %s',
+      case when jsonb_array_length(s->'registrados') = 1 and s->'registrados'->0->>'movimiento_id' = md::text then 'solo el de 74.38'
+           else 'REGISTRÓ ' || coalesce((select string_agg(abs((x->>'monto')::numeric)::text, ', ' order by abs((x->>'monto')::numeric))
+                                           from jsonb_array_elements(s->'registrados') x), 'nada') end,
+      case when (select count(*) from movimientos_banco mb where mb.id in (ma, mb2, mc) and mb.estado = 'pendiente') = 3
+                and pg_temp.b17_sf_vivo(411.38) = '0' and pg_temp.b17_sf_vivo(52.38) = '0' and pg_temp.b17_sf_vivo(63.38) = '0'
+           then 'los tres siguen esperando' else 'ALGUNO ENTRÓ AL LIBRO' end);
+    -- su tarjeta: el gasto, con su obra, de un toque; y por qué no entró solo
+    r := pg_temp.b17_rec(ma);
+    ra := pg_temp.b17_hacer(ma, r->>'accion', r->'datos', '{"fuente":"recomendacion"}');
+    v_obt := v_obt || format(' | su tarjeta: %s | «Así es»: %s',
+      case when r->>'accion' = 'gasto' and r->'datos' = '{"cuenta": "5100", "proyecto_id": "b17-prueba-a", "recibo": -1701381}'::jsonb
+                and r->>'porque' like '%No lo registro solo: ni la tarjeta ni el comercio lo confirman.'
+           then 'se propone con su obra y dice por qué no entró solo' else 'NO: ' || left(coalesce(r::text, 'nulo'), 400) end,
+      case when (ra->>'hecho')::boolean then pg_temp.b17_sf_vivo(411.38) else 'NO: ' || left(ra::text, 300) end);
+    if to_regprocedure('public.fn_bandeja_nombra(text,text)') is null then
+      v_u := 'NO ESTÁ fn_bandeja_nombra';
+    else
+      execute $q$
+        select case when count(*) filter (where fn_bandeja_nombra(t.p, t.d) is distinct from t.e) = 0 then count(*) || ' de ' || count(*)
+                    else 'MAL: ' || string_agg('«' || coalesce(t.p, 'nulo') || '» con «' || coalesce(t.d, 'nulo') || '»', '; ' order by t.n)
+                                      filter (where fn_bandeja_nombra(t.p, t.d) is distinct from t.e) end
+          from (values
+                 -- otro comercio con las mismas palabras (estén o no en la lista de las comunes), y nombres sin ninguna palabra propia
+                 (1, 'ZZUNO Tile Depot', 'ZZDOS TILE DEPOT 0042 OCALA FL', false),
+                 (2, 'Gasolina', 'ZZDOS GASOLINA Y MAS 0042 OCALA FL', false),
+                 (3, 'ZZUNO Andamios Zeta', 'ZZDOS ANDAMIOS ZETA 0042 OCALA FL', false),
+                 (4, 'Andamios', 'ZZDOS ANDAMIOS 0042 OCALA FL', false),
+                 (5, 'ZZUno Azulejos', 'AZULEJOS 0042 OCALA FL', false),
+                 (6, 'ZQ Electric Supply', 'ZX ELECTRIC SUPPLY 0042 OCALA FL', false),
+                 (7, 'Tile Depot', 'TILE DEPOT 0042 OCALA FL', false),
+                 (8, 'Gas Station', 'GAS STATION 0042 OCALA FL', false),
+                 (9, 'Home', 'THE HOME DEPOT 6309 OCALA FL', false),
+                 (10, 'City Electric', 'CITY ELECTRONICS 0042 OCALA FL', false),
+                 (11, 'Depot Supply', 'THE HOME DEPOT 6309 OCALA FL', false),
+                 -- el mismo comercio, lo escriba el banco como lo escriba
+                 (20, 'The Home Depot', 'THE HOME DEPOT 6341 OCALA FL', true),
+                 (21, 'Home Depot', 'APLPAY THE HOME DEPOZZTOWN FL', true),
+                 (22, 'home depot', 'HOME DEPOT WEST PALM 0042 WEST PALM BEACH FL', true),
+                 (23, 'City Electric Supply', 'CITY ELECTRIC SUPPLY OCALA', true),
+                 (24, 'Lowe''s', 'LOWES 00907 OCALA FL', true),
+                 (25, 'Lowes', 'LOWE S 1234 OCALA FL', true),
+                 (26, 'Walmart', 'WAL MART 0697 OCALA FL', true),
+                 (27, 'Walmart', 'WM SUPERCENTER 0697 OCALA FL', true),
+                 (28, 'ZZ Bdiecisiete Supply', 'APLPAY ZZ BDIECISIETE SUPPLY OCALA FL', true),
+                 (29, 'ZZ Bdiecisiete Supply', 'ZZ BDIECISIETE SUPPLY OCALA FL', true),
+                 (30, 'ZZ Bdiecisiete Supply', 'SQ ZZ BDIECISIETE SUPPLY', true),
+                 (31, 'ZZ Bdiecisiete Supply', 'POS DEBIT ZZ BDIECISIETE SUPPLY 0042 WEST PALM BEACH FL', true),
+                 (32, 'Ferretería ZZBdiecisiete', 'FERRETERIA ZZBDIECISIETE 0042 OCALA FL', true),
+                 (33, 'ZZBdiecisiete', 'TST ZZBDIECISIETE GRILL OCALA FL', true),
+                 (34, 'Maderas ZZQuiroga', 'ZZQUIROGA 0042 OCALA FL', true),
+                 (35, 'ZZQuiroga', 'MADERAS ZZQUIROGA 0033 OCALA FL', true),
+                 (36, 'Shell', 'SHELL OIL 57444 OCALA FL', true),
+                 (37, 'Ace Hardware', 'ACE HARDWARE 0042 OCALA FL', true),
+                 (38, 'Burger King', 'BURGER KING 1234 OCALA FL', true),
+                 (39, 'Advance Auto Parts', 'ADVANCE AUTO PARTS 0042 OCALA FL', true),
+                 (40, 'United Rentals', 'UNITED RENTALS 0042 OCALA FL', true),
+                 (41, 'Northern Tool', 'NORTHERN TOOL EQUIP 0042 OCALA FL', true),
+                 (42, 'Harbor Freight', 'HARBOR FREIGHT TOOLS 123 OCALA FL', true),
+                 (43, 'Taco Bell', 'TACO BELL 0042 OCALA FL', true),
+                 (44, 'Sams Club', 'SAMSCLUB 4321 OCALA FL', true),
+                 (45, 'Circle K', 'CIRCLE K 0123 OCALA FL', true),
+                 (46, 'Chick-fil-A', 'CHICK FIL A 03321 OCALA FL', true),
+                 (47, 'Pollo Tropical', 'POLLO TROPICAL 0042 OCALA FL', true),
+                 (48, 'Winn Dixie', 'WINN DIXIE 0042 OCALA FL', true),
+                 (49, 'O''Reilly', 'O REILLY AUTO PARTS 0042 OCALA FL', true),
+                 (50, 'Racetrac', 'RACETRAC 2399 OCALA FL', true),
+                 (51, '7 Eleven', '7 ELEVEN 0042 OCALA FL', true)) as t(n, p, d, e)
+      $q$ into v_u;
+    end if;
+    v_obt := v_obt || ' | la función, caso a caso: ' || v_u;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (138, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 139. (C-F43, cierre) CON EL RECIBO, CADA DATO QUE LLEGA SE COMPARA CON EL DEL GASTO (también sin la cuenta).
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; ra jsonb; rb jsonb; rc jsonb; rd jsonb; v jsonb; w jsonb;
+  v_nom text := '(C-F43, cierre) CON SU GASTO DE OPERACIONES, LO QUE LLEGA ES LO QUE ENTRA O NO ENTRA NADA: un cargo con su gasto sin foto (obra A, CO-5). Decir «es ese gasto» con OTRA obra, o con OTRO CO, pero sin la cuenta, no registra (antes lo que llegaba se cambiaba por lo del gasto sin decirlo, y entraba): dice lo que dice el gasto y pide leer la tarjeta otra vez (cambio); nada entra al libro. La validación sola dice lo mismo. Con la obra y el CO del gasto (sin la cuenta) entra a esa obra. Y solo con el recibo, como lo manda la rutina, se toman los del gasto.';
+  v_esp text := 'con otra obra y sin la cuenta: no registra, dice lo que dice el gasto y pide leer otra vez; nada en el libro | con otro CO y sin la cuenta: no registra y lo dice | '
+                'la validación: con otra obra no vale y pide leer otra vez; con las del gasto vale | con la obra y el CO del gasto: 1:b17-prueba-a/CO-5 | '
+                'solo con el recibo: 1:b17-prueba-b';
+begin
+  if pg_temp.b17_omitir(139, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_sf(-1701391, 'b17-prueba-a', 157.39, 'ZZ BDIECISIETE SUPPLY', '9917', 'CO-5');
+    m1 := pg_temp.b17_mov('B17-139A', -157.39, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    ra := pg_temp.b17_hacer(m1, 'gasto', '{"recibo": -1701391, "proyecto_id": "b17-prueba-b"}', '{"fuente":"mas"}');
+    v_obt := 'con otra obra y sin la cuenta: '
+      || case when not (ra->>'hecho')::boolean and (ra->>'cambio')::boolean
+                   and ra->>'por_que' = 'Ese gasto cambió en Operaciones después de que abriste esta tarjeta (ahora dice: «Material», obra B17 PRUEBA Obra A, CO CO-5). No registré nada: mira su tarjeta otra vez.'
+                   and (select mb.estado from movimientos_banco mb where mb.id = m1) = 'pendiente' and pg_temp.b17_sf_vivo(157.39) = '0'
+              then 'no registra, dice lo que dice el gasto y pide leer otra vez; nada en el libro'
+              else 'NO: ' || left(ra::text, 400) || ' · ' || pg_temp.b17_sf_vivo(157.39) end;
+    rb := pg_temp.b17_hacer(m1, 'gasto', '{"recibo": -1701391, "co": "CO-9"}', '{"fuente":"mas"}');
+    v_obt := v_obt || ' | con otro CO y sin la cuenta: '
+      || case when not (rb->>'hecho')::boolean and (rb->>'cambio')::boolean and rb->>'por_que' like 'Ese gasto cambió en Operaciones después de que abriste esta tarjeta (ahora dice: «Material», obra B17 PRUEBA Obra A, CO CO-5).%'
+                   and pg_temp.b17_sf_vivo(157.39) = '0'
+              then 'no registra y lo dice' else 'NO: ' || left(rb::text, 300) || ' · ' || pg_temp.b17_sf_vivo(157.39) end;
+    perform pg_temp.b17_ser('dueno');
+    v := fn_bandeja_validar(m1, 'gasto', '{"recibo": -1701391, "proyecto_id": "b17-prueba-b"}');
+    w := fn_bandeja_validar(m1, 'gasto', '{"recibo": -1701391, "proyecto_id": "b17-prueba-a", "co": "CO-5"}');
+    perform pg_temp.b17_ser('editor');
+    v_obt := v_obt || ' | la validación: '
+      || case when not (v->>'ok')::boolean and (v->>'cambio')::boolean and (w->>'ok')::boolean and not (w ? 'cambio')
+                   and w->'datos' @> '{"cuenta": "5100", "proyecto_id": "b17-prueba-a", "co": "CO-5", "recibo": -1701391}'
+              then 'con otra obra no vale y pide leer otra vez; con las del gasto vale' else 'NO: ' || left(v::text || ' · ' || w::text, 500) end;
+    rc := pg_temp.b17_hacer(m1, 'gasto', '{"recibo": -1701391, "proyecto_id": "b17-prueba-a", "co": "CO-5"}', '{"fuente":"mas"}');
+    v_obt := v_obt || ' | con la obra y el CO del gasto: ' || case when (rc->>'hecho')::boolean then pg_temp.b17_sf_vivo(157.39) else 'NO: ' || left(rc::text, 300) end;
+    perform pg_temp.b17_sf(-1701392, 'b17-prueba-b', 258.39, 'ZZ BDIECISIETE SUPPLY');
+    m2 := pg_temp.b17_mov('B17-139B', -258.39, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    rd := pg_temp.b17_hacer(m2, 'gasto', '{"recibo": -1701392}', '{"fuente":"mas"}');
+    v_obt := v_obt || ' | solo con el recibo: ' || case when (rd->>'hecho')::boolean then pg_temp.b17_sf_vivo(258.39) else 'NO: ' || left(rd::text, 300) end;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (139, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 140. (C-F43, cierre) LA REGLA, UNA VEZ PARA TODOS: dice lo mismo que mirada cargo a cargo, y la tarjeta también.
+do $$
+declare
+  v_obt text; ma uuid; mb2 uuid; mc uuid; md uuid; l jsonb; d jsonb; t jsonb; s jsonb; c jsonb; x record; v_a text; v_b text; v_c text; v_d text; v_e text;
+  v_dist int := 0; v_tar int := 0; v jsonb; h jsonb;
+  c_vacio constant jsonb := '{"estrictos": [], "unico": false, "cerca": []}';
+  v_nom text := '(C-F43, cierre) LA REGLA DEL GASTO SIN FOTO SE CALCULA UNA VEZ PARA TODOS LOS CARGOS (fn_bandeja_sin_foto_lote) Y CADA TARJETA RECIBE LO SUYO (fn_bandeja_sin_foto_de): antes cada tarjeta hacía todas las cuentas otra vez, y con la Bandeja llena la lectura no cabía en su tiempo. Cuatro cargos: uno que cuadra solo, uno con dos gastos, uno al que un gasto se le parece (otro total) y uno sin nada. Lo de cada uno sacado del lote es LO MISMO que la regla mirada para él solo (lo que la validación y la puerta del banco miran al registrar); el que no tiene nada no sale; la lista de la rutina trae los dos que cuadran. La tarjeta dice lo mismo con lo suyo dado que haciendo ella las cuentas (y con «ya se miró: nada», lo mismo que sin nada). La lectura de esos cuatro los trae como son. Y lo que la validación dice de «es ese gasto» es lo mismo con la regla dada que mirándola ella.';
+  v_esp text := 'del lote: 3 con algo, el que no tiene nada no sale | cargo a cargo: 4 iguales | la lista de la rutina: los dos que cuadran, uno solo | '
+                'la tarjeta con lo suyo dado: 4 iguales | la lectura: solo, dos botones, se parece, nada | la validación con la regla dada: lo mismo';
+begin
+  if pg_temp.b17_omitir(140, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_sf(-1701401, 'b17-prueba-a', 141.41, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf(-1701402, 'b17-prueba-a', 242.42, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf(-1701403, 'b17-prueba-b', 242.42, 'ZZ BDIECISIETE SUPPLY', '9917', 'CO-7');
+    perform pg_temp.b17_sf(-1701404, 'b17-prueba-a', 350.43, 'ZZ BDIECISIETE SUPPLY');
+    ma := pg_temp.b17_mov('B17-140A', -141.41, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    mb2 := pg_temp.b17_mov('B17-140B', -242.42, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    mc := pg_temp.b17_mov('B17-140C', -343.43, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    md := pg_temp.b17_mov('B17-140D', -444.44, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    perform pg_temp.b17_ser('dueno');
+    l := fn_bandeja_sin_foto_lote(null);
+    d := fn_bandeja_sin_foto_de(array[ma, mb2, mc, md], l);
+    v_a := case when d ? ma::text and d ? mb2::text and d ? mc::text and not (d ? md::text) then '3 con algo, el que no tiene nada no sale'
+                else 'NO: ' || left(d::text, 300) end;
+    c := jsonb_build_object('facturas', (select coalesce(jsonb_agg(y), '[]'::jsonb) from jsonb_array_elements(fn_bandeja_facturas()) y
+                                           where y->>'proyecto_id' like 'b17-prueba-%'));
+    for x in select u.id from unnest(array[ma, mb2, mc, md]) u(id) loop
+      if coalesce(d->(x.id::text), c_vacio) is distinct from fn_bandeja_sin_foto(x.id) then v_dist := v_dist + 1; end if;
+      if fn_bandeja_recomendar(x.id, c || jsonb_build_object('sf', d->(x.id::text))) is distinct from fn_bandeja_recomendar(x.id, c) then
+        v_tar := v_tar + 1;
+      end if;
+    end loop;
+    s := fn_bandeja_sin_foto(null);
+    v_b := case when (select count(*) from jsonb_array_elements(s) e where e->>'movimiento' in (ma::text, mb2::text, mc::text, md::text)) = 2
+                     and (select (e->>'unico')::boolean from jsonb_array_elements(s) e where e->>'movimiento' = ma::text)
+                     and (select e->>'por' from jsonb_array_elements(s) e where e->>'movimiento' = mb2::text) = 'dos_gastos'
+                then 'los dos que cuadran, uno solo' else 'NO: ' || left(s::text, 300) end;
+    t := fn_bandeja_leer(jsonb_build_object('ids', jsonb_build_array(ma, mb2, mc, md), 'ms', 20000))->'tarjetas';
+    v_c := concat_ws(', ',
+      case when t->(ma::text)->'rec'->>'sin_foto' = 'true' and t->(ma::text)->'rec'->'datos' @> '{"recibo": -1701401, "exacto": true}' then 'solo'
+           else 'A: ' || left(coalesce((t->(ma::text)->'rec')::text, 'nulo'), 200) end,
+      case when jsonb_array_length(t->(mb2::text)->'rec'->'elige') = 2 then 'dos botones' else 'B: ' || left(coalesce((t->(mb2::text)->'rec')::text, 'nulo'), 200) end,
+      case when t->(mc::text)->'rec'->>'aviso' like 'Anotaste en Operaciones un gasto parecido%' then 'se parece'
+           else 'C: ' || left(coalesce((t->(mc::text)->'rec')::text, 'nulo'), 200) end,
+      case when t ? md::text and not (coalesce(t->(md::text)->'rec', '{}'::jsonb) ? 'sin_foto') then 'nada'
+           else 'D: ' || left(coalesce((t->(md::text)->'rec')::text, 'nulo'), 200) end);
+    v := fn_bandeja_validar(ma, 'gasto', '{"recibo": -1701401}');
+    h := fn_bandeja_sin_foto_validar(-141.41, '{"recibo": -1701401}', fn_bandeja_sin_foto(ma));
+    v_d := case when (v->>'ok')::boolean and v->'datos' = h->'datos' and v->>'texto' = h->>'texto' and not (h ? 'falta')
+                     and fn_bandeja_sin_foto_validar(-141.41, '{"recibo": -1701402}', fn_bandeja_sin_foto(ma)) ? 'falta'
+                then 'lo mismo' else 'NO: ' || left(v::text || ' · ' || h::text, 400) end;
+    perform pg_temp.b17_ser('editor');
+    v_obt := format('del lote: %s | cargo a cargo: %s | la lista de la rutina: %s | la tarjeta con lo suyo dado: %s | la lectura: %s | la validación con la regla dada: %s',
+                    v_a, case when v_dist = 0 then '4 iguales' else v_dist || ' DISTINTOS' end, v_b,
+                    case when v_tar = 0 then '4 iguales' else v_tar || ' DISTINTAS' end, v_c, v_d);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (140, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 141. (C-F43, cierre) EL GASTO QUE YA QUEDÓ CON UN CARGO, EN LA TARJETA DEL OTRO: deja de decir que su recibo espera.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; r jsonb; ra jsonb; r2 jsonb; r3 jsonb; q2 jsonb; v_a text; v_d text;
+  v_nom text := '(C-F43, cierre) EL GASTO DE OPERACIONES QUE YA QUEDÓ CON UN CARGO DEJA DE ESPERARSE EN LA TARJETA DE LOS OTROS: un gasto sin foto que cuadra con dos cargos (se pregunta en los dos) y se parece a un tercero (otro total). Edgar dice «Sí, es este» en uno: entra con la obra del gasto. Antes, a los otros dos el banco les seguía diciendo que su ticket esperaba, y su tarjeta, «Ya subiste el recibo de esta compra, pero le falta un dato… este cargo se casa solo con él» (ya no era verdad: ese gasto ya está en el libro con el otro cargo), hasta la siguiente pasada del banco. Ahora el banco los mira en el momento: siguen pendientes, y ni el banco ni su tarjeta hablan ya de un recibo que espera. El cargo de OTRO gasto sin foto sigue como estaba.';
+  v_esp text := 'antes: el banco espera ese gasto en los otros dos, y el otro cargo pregunta si es él | «Sí, es este»: 1:b17-prueba-a | '
+                'después: ni el otro cargo ni el parecido dicen ya que su recibo espera, y siguen pendientes | el cargo de otro gasto, como estaba: 1, unico';
+begin
+  if pg_temp.b17_omitir(141, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_sf(-1701411, 'b17-prueba-a', 188.41, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf(-1701412, 'b17-prueba-b', 299.41, 'ZZ BDIECISIETE SUPPLY');
+    m1 := pg_temp.b17_mov('B17-141A', -188.41, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    m2 := pg_temp.b17_mov('B17-141B', -188.41, 'ZZ BDIECISIETE SUPPLY 0077 OCALA FL', null, '2100-9917', (pg_temp.b17_d() - 1));
+    m3 := pg_temp.b17_mov('B17-141C', -184.41, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    m4 := pg_temp.b17_mov('B17-141D', -299.41, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    r := pg_temp.b17_rec(m1); q2 := pg_temp.b17_rec(m2);
+    v_a := case when q2->>'aviso' like '%cuadra con dos cargos del banco: este y el del %. No lo registro solo: ¿es este?'
+                     and (select count(*) from movimientos_banco mb
+                           where mb.id in (m2, m3) and mb.propuesta->>'motivo' = 'ticket_en_bandeja'
+                             and exists (select 1 from jsonb_array_elements(mb.propuesta->'tickets_bandeja') t where t->>'recibo' = '-1701411')) = 2
+                then 'el banco espera ese gasto en los otros dos, y el otro cargo pregunta si es él'
+                else 'NO: ' || left(coalesce(q2::text, 'nulo'), 300) || ' · '
+                     || coalesce((select string_agg(left(mb.propuesta::text, 200), ' · ') from movimientos_banco mb where mb.id in (m2, m3)), 'nulo') end;
+    ra := pg_temp.b17_hacer(m1, 'gasto', r->'elige'->0->'datos', '{"fuente":"recomendacion"}');
+    r2 := pg_temp.b17_rec(m2); r3 := pg_temp.b17_rec(m3);
+    v_d := case when (select count(*) from movimientos_banco mb where mb.id in (m2, m3) and mb.estado = 'pendiente') = 2
+                     and not exists (select 1 from movimientos_banco mb where mb.id in (m2, m3) and mb.propuesta->>'motivo' = 'ticket_en_bandeja')
+                     and coalesce(r2->>'aviso', '') not like 'Ya subiste el recibo%' and coalesce(r3->>'aviso', '') not like 'Ya subiste el recibo%'
+                     and not coalesce(r2 ? 'sin_foto', false) and not coalesce(r3 ? 'sin_foto', false)
+                then 'ni el otro cargo ni el parecido dicen ya que su recibo espera, y siguen pendientes'
+                else format('NO: el otro (%s) %s · el parecido (%s) %s',
+                            (select mb.estado || '/' || coalesce(mb.propuesta->>'motivo', '-') from movimientos_banco mb where mb.id = m2), left(coalesce(r2::text, 'nulo'), 250),
+                            (select mb.estado || '/' || coalesce(mb.propuesta->>'motivo', '-') from movimientos_banco mb where mb.id = m3), left(coalesce(r3::text, 'nulo'), 250)) end;
+    v_obt := format('antes: %s | «Sí, es este»: %s | después: %s | el cargo de otro gasto, como estaba: %s', v_a,
+                    case when (ra->>'hecho')::boolean then pg_temp.b17_sf_vivo(188.41) else 'NO: ' || left(ra::text, 300) end, v_d,
+                    case when (select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = m4) = 'ticket_en_bandeja'
+                         then pg_temp.b17_sf_regla(m4) else 'SU PROPUESTA CAMBIÓ' end);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (141, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 141).
 do $$
 declare
   v_obt text;

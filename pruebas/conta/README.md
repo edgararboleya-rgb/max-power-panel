@@ -23,7 +23,7 @@ de que Edgar los pegue. **Nunca** se conecta a `*.supabase.co`.
 | `bandeja-e2e.mjs` | La acción «dimelo» de la función de borde `contador` (`supabase/functions/contador/index.ts`) de punta a punta, sin internet: la función de verdad corre en Node contra el banco de pruebas (c1…c16, c17 y c18) y contra `contador-simulado.mjs` (la IA de mentira, que comprueba el contrato de la petición: el modelo, el esfuerzo, el esquema con la lista cerrada, el caché del prefijo). **43 comprobaciones** (B17-01…B17-43; de la 32 a la 38, las de la tercera vuelta: el depósito que el banco dice de un prestamista —o del propio Edgar— va a la IA como dato y la base no lo deja entrar como el cobro de un cliente; la máscara no deja pasar un correo ni un número partidos por un salto de línea; una respuesta de la IA con un carácter nulo, o que la base no puede guardar, no pierde su gasto ni su rastro; los enlaces que la IA repita salen quitados y lo que le falta, marcado como suyo; y el freno que aparece al aprobar devuelve la frase de Edgar —cuarta vuelta: como EJEMPLO, no escrita en la caja del porqué—; y de la 39 a la 41, las de la cuarta: lo que SALE hacia un prestamista va a la IA como dato y con su regla en las instrucciones —es la cuota de un préstamo—, y si aun así la IA lo propone como un gasto de intereses, aprobarlo frena con el freno de la Bandeja y nada se recuerda; y la máscara tapa un correo partido por un espacio alrededor de la arroba): la frase y el texto del banco tapados antes de salir, las instrucciones fijas en el prefijo y los datos aparte (también lo que Edgar ya enseñó, que lleva nombres que escribió el banco), el tope de salida propio del «Dímelo» (16 000), la lista cerrada, la inyección en la frase de Edgar y EN LA DESCRIPCIÓN DEL BANCO con una acción VÁLIDA (la IA «obedece» y contesta algo que la base acepta: queda como propuesta, nunca en el libro ni en la memoria sin el toque de Edgar), una acción inventada, el lote del procesador, el préstamo (sin que la frase haga de motivo), lo que falta en llano, el freno por un recibo ya subido (la frase no lo levanta; su porqué con la huella, sí), la opción del banco que cambia entre guardar y aprobar (caduca), la comisión de un Zelle (no se propone), el gasto anotado contra el tope y el tope gastado (ni un token). `node pruebas/conta/bandeja-e2e.mjs [bd] [puerto]`. (5-dic, C-F3: **44 comprobaciones**, la B17-44 es el botón de antes por la función de borde de verdad. Desde el 5-dic, paquete A de C-P3, la semilla le da a la obra NCH un estimado con la retención pactada, y su factura 1102 vuelve a esperar en los puentes: da **44/44** con el c3 de antes y con el de hoy, marca 2026120301.) |
 | `facturas-e2e.mjs` | La función de borde `facturas` (`supabase/functions/facturas/index.ts` y `pdf.ts`) de punta a punta, sin internet. La función corre contra el banco de pruebas por una API como la de Supabase: una PostgREST, un Storage y un Auth de mentira que corren cada llamada en la base como `authenticated`, con las RLS, `es_dueno()` y las funciones de c11 de verdad. También corren la función `stripe` de p1 de verdad, el Stripe simulado y un Resend de mentira. **57 comprobaciones** (F01–F46b, con F41b y F44d): quién puede llamarla y «salud», también por GET; el PDF de una factura emitida (el enlace solo por cuenta de banco, el archivo en el bucket con su sha256, lo que dice por dentro); el correo (lo que recibe Resend, el reenvío, Resend caído, el correo que sale y no se apunta); Stripe que no deja restringir el enlace; la factura de la retención, una anulada y un borrador; ninguna llave en ninguna respuesta; de la F40 a la F46b, lo del paquete A del 5-dic: el remitente de los Ajustes, mandar sin enlace de pago, el «Milestone» y la unidad en inglés. La F36 y la F37 corren la misma función en Deno (el binario de `DENO`, o `/opt/node22/bin/deno`) y comprueban que da el mismo PDF, byte a byte. `node pruebas/conta/facturas-e2e.mjs <bd> <plantilla>`. |
 | `f19-semilla.sql` · `f19-capturar.js` · `pantalla-f19.json` | La base simulada de la Bandeja nueva (c17) y de las cuentas en inglés (c18) que usa `pantalla.js`, **sacada del banco**: la semilla (treinta y cinco movimientos inventados, «ZZ…»: comercios, un prestamista, dos depósitos de un procesador de tarjetas —uno con dos facturas y su tarifa—, el Zelle de una LLC, el cajero, cuotas e intereses, el pago de la tarjeta, un movimiento a la reserva que el banco no reconoce como traspaso, dos cargos de la ciudad que no son lo mismo —y que, tercera vuelta, ya no forman grupo—, dinero a una cuenta que la app no conoce, una tarjeta de obra con tres compras cuyos recibos llegan después y, tercera vuelta, un cuarto cargo de Home Depot en un día sin horas, tres cargos con una propuesta pendiente de la IA de antes —un gasto general, algo personal y un gasto de obra con su obra firme: los dos de la ferretería forman un grupo mezclado— y un comercio cuyo nombre es una sola palabra de 47 letras) y el capturador, que le pide a la base, como el dueño, lo que la pantalla pide —`fn_bandeja_leer`, cada «Así es» en una transacción que se deshace y cómo queda la Bandeja después, la cadena de lo que entra solo, los GUIONES de la segunda vuelta (el recibo que llega después, una decisión por grupo que se deshace entera, lo ya contestado que se toca otra vez, el freno del banco con su huella por «Más opciones» y por el «Dímelo»), lo que el «Dímelo» guarda, aprobar y rechazar, y el paquete fiscal con el 1120, con el 1120-S, confirmado y el de un año que la app no lleva; y, tercera vuelta, LA LECTURA POR PARTES (la Bandeja leída con el reloj corto y las partes que la pantalla pide con `{ids}`), el recibo que llega después SIN cambiar nada solo (los tres esperan), un grupo que no entra entero, deshacer una decisión por grupo que dejó «que entre solo» (se apaga, o no, y el cargo siguiente espera), la tarifa de un procesador que se olvida, las tres propuestas de la IA de antes aprobadas por su puerta, anotadas por la Bandeja y deshechas, un grupo decidido como lo que la IA de antes proponía para uno de sus cargos (la base dice cuál proponía lo mismo), y el paquete del año con una comida ya en el libro (su nota de «solo la mitad es deducible» en el renglón de la cuenta); y, cuarta vuelta, seis guiones más y dos capturas: el recibo que llega después EN EL OTRO ORDEN («es su recibo» en la primera de dos compras iguales: la otra deja de esperar), el pago de la tarjeta con UNA SEGUNDA TARJETA del mismo banco dada de alta (la tarjeta pregunta cuál: `elige`; un guion puede cambiar la fila de un movimiento que ya esperaba, y va en `nuevas`), un botón de «Lo que dice el banco» validado y registrado POR LA BANDEJA (el Zelle que paga entera una factura sin marcar: queda cobrada en Proyectos), deshacer para corregir (lo deshecho no se propone otra vez; con «olvida», lo recordado se da de baja), el depósito y el cargo de un PRESTAMISTA (el depósito no ofrece cobrarlo; el cargo, registrado como un gasto, frena), lo registrado por el camino de antes («Otra cosa…») y anotado después (`fn_bandeja_anotar` con «mas»), y el paquete del AÑO SIGUIENTE (la balanza con el renglón del resultado de años anteriores y sus totales en cero)— y lo escribe en el JSON con la huella de c17, c18 y la semilla (`pantalla.js` las compara: si alguno cambia, hay que volver a capturar). `node pruebas/conta/f19-capturar.js <bd> [plantilla=g16a]`. (Quinta vuelta) cinco guiones más: el botón del banco por SU NÚMERO EN LA BASE (el dinero a una cuenta que la app no conoce: la pantalla esconde la primera opción, la de la cuenta de Stripe) y la opción de al lado (el segundo candado), «Es otro movimiento» (dos peajes iguales), el cobro anotado con el Zelle al que le falta poco, y el abono en la tarjeta. OJO: lo que c10 contesta al Zelle de la cuadrilla depende del DÍA DE LA SEMANA en que se captura (las horas de la semilla van «hace 6 días» y el Zelle «hace 4»); la comprobación de la escena vale con las dos respuestas. En `pantalla.js`, solo esa escena: `SOLO=f19 node pruebas/conta/pantalla.js` (244 comprobaciones; dos son del 27-nov, C-F2: un monto escrito con un espacio dentro no se manda —en la casilla de los intereses de la línea y en la forma de antes, con el capital y el interés de una cuota— y lo que se manda va limpio). `f19-parte.js` (tercera vuelta) es lo que la base contesta cuando se le piden unas tarjetas (`{ids}`), sacado de su lectura entera de ese momento: el capturador comprueba contra el banco, en cada acción suelta, que es exactamente lo mismo, y `pantalla.js` contesta con ello las lecturas por partes. (5-dic, C-F3: el capturador pega también `c8-contador.sql`; `SOLO=f19 pantalla.js` pasa de 244 a 246.) (14-dic, C-F29: `pantalla-f19.json` recapturado con la c17 de la marca 2026121401 —la semilla no trae ningún cargo al que la base deje de proponerle la obra de ese día, así que lo capturado es lo mismo salvo ids, fechas y huellas—, y dos comprobaciones más en la escena: EL GRUPO SIN «LA DEL DÍA DE CADA UNO», cuando la base dice `falta_obra` en el grupo —a alguna de sus compras no se le propone la obra de ese día—, con su recomendación y sin ella (eligiendo «Material»): la obra se pide para todos y no se habla de la cuadrilla. Para eso la base de mentira da el grupo de Home Depot así con `estado.c17SinDia`; lo que la base contesta de verdad lo comprueba c17-pruebas, la 94. Con el `js/conta.js` de antes fallan esas dos. `SOLO=f19`: **256 ✓**; entera, **1593 ✓ y 0 ✗**, «Todo en orden». Revisión del mismo día: recapturado otra vez con la c17 revisada; la base de mentira da el grupo de Home Depot como lo da la base en cada caso (`todos`: a ninguna le pondría la obra; `sin_rec`; `uno`: solo a una no se le propone, y el grupo sigue con «la del día de cada uno»; `mirando`: una todavía pensando), y dos comprobaciones más: con una sola compra así el grupo sigue ofreciendo «la del día» y la lista dice cuál se queda y por qué; y la compra que la base todavía mira dice «todavía lo estoy mirando». Con el `js/conta.js` de la primera versión fallan esas dos. `SOLO=f19`: **258 ✓**; entera, **1595 ✓ y 0 ✗**, «Todo en orden».) (14-dic, C-F31: `pantalla-f19.json` recapturado con la c17 de la marca 2026121402 y un guion más, `esperan`: la regla de Netflix «que lo siguiente entre solo» puesta con cargos suyos ya esperando, «Aplicar a los que esperan» llamado con uno por llamada —la base corta y dice «sigue»— y otra vez con su tanda y desde donde se quedó, y deshacer esa tanda. Cinco comprobaciones más en la escena: la regla lo ofrece en «Lo que recuerdo» (y su titular cuenta los que esperan) y el grupo de ese comercio también; el botón primero dice lo que va a pasar (con «Cancelar»); con el «Sí», la rutina con la clave de la regla y otra vez con su tanda; lo que entró y lo que se quedó, con su porqué, escrito junto a la regla; y se deshace entera. Lo que la base contesta de verdad lo comprueba c17-pruebas, la 101 a la 103. Con el `js/conta.js` de antes fallan esas cinco: `SOLO=f19`, 260 ✓ y 5 ✗. Con el de hoy, `SOLO=f19`: **265 ✓**; entera, **1602 ✓ y 0 ✗**, «Todo en orden».) (14-dic, C-F30: `pantalla-f19.json` recapturado con la c17 de la marca 2026121403 y, en `f30`, lo que la base dice de la compra de Home Depot que pide su obra repartida entre dos obras —las partes que suman el cargo y unas que no: lo que falta— y a la bodega, y dos acciones sueltas, `repartir_hd3` y `bodega_hd3` (su firma lleva las partes o la cuenta). La base de mentira da esa compra como la da la base cuando el cargo NO CABE en la obra que se iba a proponer (`estado.c17Grande`: sin obra, el porqué con la razón y las salidas, `grande` con la bodega). Diez comprobaciones más en la escena: la tarjeta marca su porqué y ofrece «Repartir entre obras» y «Material en bodega»; repartir abre dos renglones y esconde la obra sola; sin las partes no llama a nada; mientras se escribe, la BASE dice lo que falta y lo que registraría; «Así es» manda las partes sin una obra sola; «Material en bodega» pregunta a la base y enseña su «Así es» sin «que entre solo» y con «Recordarlo» sin marcar, y lo registra sin obra; sin `grande`, un gasto de obra ofrece repartir y la gasolina nada; y en el teléfono (390 px) tres renglones caben en la tarjeta, de dedo y a 16 px. Lo que la base contesta de verdad lo comprueba c17-pruebas, de la 104 a la 109. Con el `js/conta.js` de antes falla la primera y el arnés se cae en la segunda (no hay botón que tocar). Con el de hoy, `SOLO=f19`: **275 ✓**; entera, **1612 ✓ y 0 ✗**, «Todo en orden». Revisión del mismo día: recapturado con la c17 revisada (la misma marca), y `estado.c17Grande` puede ser también `prov` (la misma compra, con su obra y el «Ojo» de un proveedor con recibos a su cuenta sin pagar) o `sub` (la tarjeta de un PAGO A UN SUBCONTRATISTA que trae `grande` con la bodega, como lo mandaba la base de la primera versión). Dos comprobaciones más: el «Ojo» sale marcado (`data-bn-ojo`), sin la bodega; y el pago a un subcontratista que no cabe pide su obra y dice por qué, sin «Material en bodega» ni «Repartir entre obras». Lo que la base contesta de verdad lo comprueba c17-pruebas, la 110 y la 111. Con el `js/conta.js` de la primera versión fallan esas dos: `SOLO=f19`, 275 ✓ y 2 ✗. Con el de hoy, `SOLO=f19`: **277 ✓**; entera, **1614 ✓ y 0 ✗**, «Todo en orden».) (14-dic, C-F29, tercera revisión: `pantalla-f19.json` recapturado con la c17 de hoy —la semilla no trae un grupo sin recomendación en un día con la cuadrilla, así que lo capturado es lo mismo salvo ids, fechas y huellas—, y la base de mentira da el grupo de Home Depot «sin recomendación» (`estado.c17SinDia = 'sin_rec'`) como lo da la base desde esta revisión: sus tarjetas tampoco traen recomendación, y el grupo, `falta_obra`. Antes conservaba la recomendación de cada tarjeta y ponía `falta_obra` a mano, algo que la base de entonces no daba nunca; lo que la base contesta de verdad lo comprueba c17-pruebas, la 112. `SOLO=f19`: **277 ✓**; entera, **1614 ✓ y 0 ✗**, «Todo en orden».) |
-| `c17-volumen.sh` | (Tercera vuelta) La Bandeja nueva con la Bandeja LLENA: sobre un clon con c17 y la semilla f19 carga 386 y después 1,007 pendientes inventados y mide, como el dueño por la API (cada llamada con su tope de 0.8 s, la décima parte del corte de Supabase, y los relojes a la décima parte: 250 ms la lectura, 300 ms lo demás): la lectura por partes (`faltan` → `{ids}` hasta que no falta ninguna), la lectura con el reloj de fábrica, decidir el grupo más grande y deshacer su tanda llamada a llamada (`sigue`), la rutina que registra sola con una regla del comercio de gasolina más grande (cuarta vuelta: los cargos que YA esperaban cuando se pone la regla no entran; entran los que se importan después), el control, y `c17-pruebas.sql` encima (78, con la Bandeja llena). (14-dic, C-F29, segunda revisión) Y LA BANDEJA DE UN CIERRE, antes de `c17-pruebas.sql`: sobre la de 1,000, la cuadrilla en una sola obra cada día del mes menos el domingo, uno de cada tres cargos de las tiendas y de la gasolina ya registrado (por la Bandeja y por el camino de antes) y la propuesta de la IA de antes con una cuenta de obra en lo que no la lleva; la lectura por partes con el mismo tope, las tiendas con su obra de ese día (nueve de cada diez o más, en los días con la cuadrilla) y lo de la IA de antes que no la lleva, ninguno (APPLE.COM/BILL, que no se reconoce por el nombre ni aquí se repite por el mismo monto, se informa aparte). (14-dic, C-F31) Y «APLICAR A LOS QUE ESPERAN» en la regla de la gasolina, después de la rutina: los que ya esperaban entran con el toque de Edgar, llamada a llamada como la pantalla (su tanda y desde donde se quedó), cada uno contestado y en una sola tanda, ninguna llamada de más de 0,8 s (el 14-dic: 16 en 2 llamadas con 390 pendientes y 44 en 4 con 1,011, la peor de 330 ms; «TODO BIEN», también c17-pruebas sobre la Bandeja llena). Acaba en «TODO BIEN» o dice qué se pasó. (14-dic, C-F30) Con el tope de la obra: lo mismo y c17-pruebas 109 de 109 encima (con la revisión del mismo día, 111 de 111); la lectura de la Bandeja de un cierre pasa a veces de 800 ms en su peor llamada, igual con la Bandeja de antes (medido alternando las dos: de 652 a 959 ms la de antes y de 624 a 964 esta), así que acaba en «ALGO FALLA» por esa sola línea; `CONSERVAR=1` deja la base y sus archivos para medir así. `PGPORT=5433 PGHOST=127.0.0.1 pruebas/conta/c17-volumen.sh <plantilla> [bd]`. (5-dic, C-F3: pega `c8-contador.sql` antes de c17; sin ella el cuadre 45 sale rojo.) |
+| `c17-volumen.sh` | (Tercera vuelta) La Bandeja nueva con la Bandeja LLENA: sobre un clon con c17 y la semilla f19 carga 386 y después 1,007 pendientes inventados y mide, como el dueño por la API (cada llamada con su tope de 0.8 s, la décima parte del corte de Supabase, y los relojes a la décima parte: 250 ms la lectura, 300 ms lo demás): la lectura por partes (`faltan` → `{ids}` hasta que no falta ninguna), la lectura con el reloj de fábrica, decidir el grupo más grande y deshacer su tanda llamada a llamada (`sigue`), la rutina que registra sola con una regla del comercio de gasolina más grande (cuarta vuelta: los cargos que YA esperaban cuando se pone la regla no entran; entran los que se importan después), el control, y `c17-pruebas.sql` encima (78, con la Bandeja llena). (14-dic, C-F29, segunda revisión) Y LA BANDEJA DE UN CIERRE, antes de `c17-pruebas.sql`: sobre la de 1,000, la cuadrilla en una sola obra cada día del mes menos el domingo, uno de cada tres cargos de las tiendas y de la gasolina ya registrado (por la Bandeja y por el camino de antes) y la propuesta de la IA de antes con una cuenta de obra en lo que no la lleva; la lectura por partes con el mismo tope, las tiendas con su obra de ese día (nueve de cada diez o más, en los días con la cuadrilla) y lo de la IA de antes que no la lleva, ninguno (APPLE.COM/BILL, que no se reconoce por el nombre ni aquí se repite por el mismo monto, se informa aparte). (14-dic, C-F31) Y «APLICAR A LOS QUE ESPERAN» en la regla de la gasolina, después de la rutina: los que ya esperaban entran con el toque de Edgar, llamada a llamada como la pantalla (su tanda y desde donde se quedó), cada uno contestado y en una sola tanda, ninguna llamada de más de 0,8 s (el 14-dic: 16 en 2 llamadas con 390 pendientes y 44 en 4 con 1,011, la peor de 330 ms; «TODO BIEN», también c17-pruebas sobre la Bandeja llena). Acaba en «TODO BIEN» o dice qué se pasó. (14-dic, C-F30) Con el tope de la obra: lo mismo y c17-pruebas 109 de 109 encima (con la revisión del mismo día, 111 de 111); la lectura de la Bandeja de un cierre pasa a veces de 800 ms en su peor llamada, igual con la Bandeja de antes (medido alternando las dos: de 652 a 959 ms la de antes y de 624 a 964 esta), así que acaba en «ALGO FALLA» por esa sola línea; `CONSERVAR=1` deja la base y sus archivos para medir así. `PGPORT=5433 PGHOST=127.0.0.1 pruebas/conta/c17-volumen.sh <plantilla> [bd]`. (5-dic, C-F3: pega `c8-contador.sql` antes de c17; sin ella el cuadre 45 sale rojo.) (23-dic, cierre de C-F43) Y CON GASTOS DE OPERACIONES SIN FOTO: la semilla no traía ninguno, y con ninguno la regla del gasto sin foto sale por lo barato (el «TODO BIEN» no veía que con unos pocos la lectura se iba del tope). Ahora, después de la primera carga, siembra 31 gastos inventados anotados sin foto y 25 cargos para ellos (seis que cuadran solos; nueve que cuadran y se preguntan: dos gastos, dos cargos, fechado después, sin respaldo, la regla sin confirmar, un Zelle, otro recibo esperando, otro cargo ya registrado a mano; nueve a los que un gasto se les parece y no se une; y seis gastos sueltos), y todo lo de arriba se mide CON ellos, con los mismos topes. Además: las tarjetas de esos cargos salen con lo suyo en la lectura (15 o más); la regla calculada una vez para todos (`fn_bandeja_sin_foto_lote` y `fn_bandeja_sin_foto_de`, lo que la lectura enseña) dice, cargo a cargo, lo mismo que mirada de uno en uno (`fn_bandeja_sin_foto`, lo que se registra: 0 distintos) y cabe en el reloj de leer; y la rutina registra solos los que cuadran solos (6 de 6, contados aparte de los de la regla de la gasolina). Con la c17 de antes del cierre acaba en «ALGO FALLA» (el 23-dic: 8 líneas, entre ellas la peor llamada de leer, de 2,5 s con 1,035 pendientes y de 1,9 s en la Bandeja de un cierre); con la de hoy, «TODO BIEN» (45 líneas «ok») y `c17-pruebas.sql` 141 de 141 encima. |
 | `c18-volumen.sh` | (Cuarta vuelta) El paquete del año (c18) con el volumen de Edgar: arma el libro de volumen de c4 (`c4-volumen.sh` con `CONSERVAR=1 SOLO_MEDIR=1`: la apertura y quince meses, 250 papeles por mes), pega c18 encima y mide, como el dueño por la API (tope 0.8 s, la décima parte del corte de Supabase), `fn_fiscal_paquete` del año entero y del año parcial y `fn_fiscal_leer`; comprueba que la balanza de los dos ejercicios suma 0 y es la de c4 (con el renglón del resultado de años anteriores en el segundo), que el Schedule L cuadra y su activo es el del balance general, que el 1125-A es el costo de ventas, el control de c18 en verde, y corre `c18-pruebas.sql` encima. Acaba en «TODO BIEN» o dice qué se pasó. `PGPORT=5433 bash pruebas/conta/c18-volumen.sh <bd> [por_mes=250]`. |
 | `c2-concurrencia.sh` | Lo que `c2-pruebas.sql` no puede probar en una sola sesión: varias sesiones a la vez contra el libro (cierres con posteos en vuelo, ráfagas, una línea tardía, un cierre en repeatable read). La mitad de los posteos confirma como la app (rol `authenticated`). |
 | `c2-pegado.sh` | Lo que pasa AL PEGAR: el bloque A solo, el B encima de datos sucios, las pruebas antes que el libro, volver a pegar c1 y c2, la 7200. |
@@ -4084,7 +4084,10 @@ hay ALGÚN gasto sin foto en los días de los cargos (da igual que sean 4 o
 en el banco) y la regla mira cada vez todos los pendientes. Ninguna llamada
 pasa de su reloj (leer va por partes), pero hacen falta más llamadas. Queda
 dicho para quien siga: calcular la regla una vez por lectura, o acotarla al
-monto del cargo cuando se pide uno solo.
+monto del cargo cuando se pide uno solo. (Hechas las dos el 23-dic, y la
+semilla de `c17-volumen.sh` ya trae gastos sin foto: «C-F43 (23-dic): el
+cierre», más abajo. La segunda revisión midió además que la primera llamada
+SÍ pasaba de su tope con 30 gastos así.)
 
 En producción no se pegan las capas enteras: va el arreglo
 `docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql` (c3, c6 y c17 a la
@@ -4096,11 +4099,11 @@ la primera rutina después de pegarlo registra los casos únicos que haya.
 
 ### C-F43 (20-dic): el arreglo para producción y su consulta previa
 
-**El archivo.** `docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql`,
-373.463 bytes (5.076 líneas; rehecho el 23-dic con la revisión: antes,
-361.958 y 4.945): cabe entero (el tope que se respeta desde las
-partes de c6 es 650.000; es el arreglo más grande, el siguiente tiene
-261 KB), así que va en una sola pieza, sin partes. Lleva, en el orden de
+**El archivo.** `docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql`
+(rehecho el 23-dic con la revisión; su tamaño ya no se apunta aquí: es el
+archivo que se sustituye al final de la tanda del 23-dic): cabe entero (el
+tope que se respeta desde las partes de c6 es 650.000 bytes; es el arreglo
+más grande), así que va en una sola pieza, sin partes. Lleva, en el orden de
 las capas (c3 → c6 → c17), el texto de 18 funciones copiado tal cual de
 `c3-puentes.sql` (4: `fn_puente_recibo_en_banco`, nueva,
 `fn_puente_recibo_plan`, `fn_puente_no_se_borra` y la marca),
@@ -4532,9 +4535,10 @@ distintas: el nombre de la plantilla y las huellas de las cuatro capas
 que C-F43 cambió. Las capturas de esta ronda (`-f16` y `-f19`) salieron de
 una plantilla `cf43e1_g16a`, armada con la receta de arriba.
 
-**El arreglo, rehecho.** 373.467 bytes, 5.076 líneas, 18 funciones (una
-más: `fn_bandeja_nombra`). Sale tal cual del generador con las capas de
-hoy. Probado otra vez (23-dic):
+**El arreglo, rehecho.** 18 funciones (una más: `fn_bandeja_nombra`). Sale
+tal cual del generador con las capas de ese momento. Probado otra vez
+(23-dic; el cierre del mismo día, más abajo, cambia otra vez c17 y NO rehace
+este archivo: lo sustituye el de la tanda del 23-dic):
 
 - pegado dos veces en una copia limpia «como producción» con las capas de
   `7452eb8`: 8 filas «ok:» la primera vez; la segunda, «ya tenía las tres
@@ -4578,6 +4582,189 @@ inventados): antes de pegar, la consulta previa dice cuántos entrarían
 solos con la regla nueva. Y `ya_registrado` cuenta cualquier cargo del
 mismo monto registrado a mano en la ventana de fechas, sea o no de esa
 compra: en la duda, pregunta.
+
+### C-F43 (23-dic): el cierre
+
+Una segunda revisión independiente dio C-F43 por listo con cuatro hallazgos
+menores y una cosa vista de paso. Los cinco se reprodujeron en el banco con
+el árbol de antes y se arreglaron en `c17-bandeja.sql` (la marca sigue en
+2026122001: nada de C-F43 está en producción). c3 y c6 no se tocaron (las
+partes de c6 son las mismas), ni `js/conta.js` ni sus capturas. El arreglo
+`2026-12-20-gasto-sin-foto.sql` y su consulta previa NO se rehicieron: los
+sustituye el archivo único de la tanda del 23-dic, que tiene que llevar lo
+de aquí (funciones nuevas y una firma que cambia: abajo).
+
+**1. Lo lento (lo principal).** La tarjeta de cada cargo llamaba a
+`fn_bandeja_sin_foto`, que hacía TODAS las cuentas cada vez (todos los
+cargos pendientes contra todos los gastos sin foto) y, desde la revisión,
+comparaba además el nombre de cada par. Ahora:
+
+- `fn_bandeja_sin_foto_lote(movimiento?)` (nueva) hace las cuentas una vez:
+  los gastos candidatos y, de los cargos pendientes, solo los que tienen el
+  monto de alguno. Con un movimiento, solo los gastos de sus días. Si no hay
+  ningún gasto sin foto por registrar en esas fechas, sale sin mirar nada.
+- `fn_bandeja_sin_foto_de(movimientos[], lote)` (nueva) saca de ese lote la
+  respuesta entera de unos cargos (lo que cuadra y lo que se les parece). El
+  nombre que escribe el banco se saca una vez por texto distinto, y solo si
+  hace falta.
+- `fn_bandeja_sin_foto(movimiento?)` sigue con su firma (la llaman la
+  validación, la rutina y la puerta de c6): el lote de ese cargo, mirado en
+  el momento, y lo suyo.
+- `fn_bandeja_leer` pide el lote UNA vez por llamada y, grupo a grupo (las
+  tarjetas sueltas, de 24 en 24), lo de sus tarjetas; a cada una le pasa lo
+  suyo en `p_ctx.sf` (`fn_bandeja_recomendar`: sin `sf`, la tarjeta lo mira
+  por su cuenta; con `sf` nulo, «ya se miró: nada»; con un objeto, eso).
+  `fn_bandeja_sin_foto_rec` cambia de firma, de `(uuid)` a `(uuid, jsonb)`
+  (la capa borra la vieja con `drop function if exists`), y ya no vuelve a
+  hacer las cuentas para escribir el texto de cada botón: lo dice
+  `fn_bandeja_sin_foto_validar(monto, datos, regla)` (nueva), la misma que
+  usa `fn_bandeja_validar`.
+- Lo que la tarjeta ENSEÑA sale del lote; lo que se REGISTRA lo vuelve a
+  mirar la validación en el momento, y la puerta de c6 otra vez. La rutina
+  ya pedía la regla una sola vez por pasada.
+
+**Lo mismo, letra por letra.** Sobre la base de volumen (la Bandeja de un
+cierre de `c17-volumen.sh`) con los 31 gastos sin foto sembrados, 927
+tarjetas, antes y después del cambio de lo lento: el md5 de la regla cargo a
+cargo (927), el de la regla entera, el de `fn_bandeja_sin_foto_rec` (927) y
+el de `fn_bandeja_recomendar` (927): 2.782 líneas idénticas; la lectura
+entera (`fn_bandeja_leer`, con los mismos cortes): 1.901 líneas idénticas;
+y sin gastos sin foto (903 tarjetas, 1.853 líneas), también. Con todo lo
+demás del cierre encima (los nombres, el texto), repetido con la capa final:
+la regla, cargo a cargo y entera, sigue idéntica (la semilla no trae ninguno
+de los nombres que cambian); de las 1.854 huellas de las tarjetas cambian 2
+y de las 1.901 líneas de la lectura entera, 3: las de la única tarjeta que
+lleva el texto corregido («Lo que contestaste estos días»); sin gastos sin
+foto, la lectura entera sigue idéntica.
+
+**Medido** (23-dic, banco local de cuatro núcleos compartido con otros
+trabajos; tres rondas con las cuatro bases una detrás de otra, carga media
+de 1 a 3; «antes» es el árbol de antes del cierre):
+
+| 927 tarjetas, 31 gastos sin foto | antes | hoy |
+|---|---|---|
+| la regla para un cargo (mediana) | 12,0 a 14,8 ms | 7,3 a 8,0 ms |
+| la regla, cargo a cargo, los 857 cargos | 11,0 a 12,7 s | 6,2 a 6,9 s |
+| recomendar las 927 tarjetas de una en una | 14,8 a 17,2 s | 8,3 a 8,6 s |
+| leer por partes (reloj de 250 ms): llamadas | 37 a 41 | 13 a 20 |
+| … entre todas | 17,0 a 22,7 s | 3,9 a 6,3 s |
+| … la PRIMERA llamada (tope: 800 ms) | 1.177 a 1.589 ms | 415 a 646 ms |
+| leer con el reloj de fábrica (una llamada) | 2,7 s y recomienda 140 de 927 | 1,35 a 1,64 s y las recomienda todas |
+
+| 903 tarjetas, ningún gasto sin foto | antes | hoy |
+|---|---|---|
+| la regla para un cargo (mediana) | 4,7 a 5,0 ms | 0,4 a 0,5 ms |
+| leer por partes: llamadas | 11 a 24 | 10 a 24 |
+| … entre todas | 3,1 a 8,2 s | 2,7 a 8,6 s |
+| … la primera llamada | 395 a 554 ms | 367 a 746 ms |
+| leer con el reloj de fábrica | 1,56 a 1,73 s | 1,42 a 1,80 s |
+
+Con gastos sin foto la lectura queda como sin ellos. Con la máquina cargada
+(las cuatro bases a la vez, y otros trabajos) todo sube: la primera llamada
+llegó a 1.019 ms con gastos (la capa de hoy) y a 1.008 sin ellos (la de
+antes); que esa llamada pasa a veces de 800 ms con la máquina ocupada ya
+estaba dicho del 14-dic (la fila de `c17-volumen.sh`, arriba).
+**Lo que sigue costando y no se tocó**: cada llamada de leer hace primero lo
+barato de todo lo que se le pide (de quién es cada pendiente y qué pensaba
+c6), y la pantalla pide cada vez todo lo que falta: con cientos de
+pendientes eso se lleva buena parte del reloj de cada llamada, haya o no
+gastos sin foto. Y la regla para UN cargo (la validación y la puerta de c6,
+dos veces por cargo que se registra con su gasto) cuesta unos 8 ms cuando
+hay gastos sin foto en sus días, casi todo en preparar la consulta.
+
+**`c17-volumen.sh` lo guarda.** Su semilla lleva ahora 31 gastos sin foto y
+25 cargos para ellos (la fila del guion, arriba). Con la c17 de antes del
+cierre: «ALGO FALLA», 33 «ok» y 8 en rojo (con 414 pendientes, 21 llamadas
+de leer donde se admiten 6; con 1.035, 38 llamadas y la peor de 2.547 ms;
+en la Bandeja de un cierre, la peor de 1.863 ms y la lectura sin terminar en
+40 llamadas; y la regla «una vez para todos», que no existía). Con la de
+hoy, dos corridas a solas: «TODO BIEN», 45 «ok» las dos (con 414: 4
+llamadas, la peor de 308 y de 316 ms; con 1.035: 9 y 14 llamadas —se
+admiten 14—, la peor de 669 y de 514 ms; el cierre: 19 y 14 llamadas, la
+peor de 599 y de 730 ms; 0 cargos distintos entre la regla de todos y la de
+uno en uno; la rutina registra solos 6 de 6) y `c17-pruebas.sql` 141 de 141
+encima. Una corrida anterior del mismo día, con más carga en la máquina,
+acabó en «ALGO FALLA» por una sola línea: la primera llamada del cierre, 837
+ms. Los topes son los de siempre (6 y 14 llamadas, 800 ms): el número de
+llamadas depende de la carga de la máquina (lo dice el guion), y con 1.035
+la segunda corrida quedó justo en el tope.
+
+**2. El nombre propio.** `fn_bandeja_nombra` todavía daba por «el banco lo
+nombra» a OTRO comercio que compartiera dos palabras seguidas con el
+proveedor, una fuera de la lista de las comunes («ZZUNO Tile Depot» y «ZZDOS
+TILE DEPOT 0042 OCALA FL»), y a un proveedor de una palabra cualquiera que
+no estuviera en la lista («Gasolina» y «ZZDOS GASOLINA Y MAS…»): sin los 4
+últimos de la tarjeta, la rutina registraba sola el cargo de otro comercio
+con la obra de ese gasto (reproducido las dos veces). Ahora
+(`fn_bandeja_nombra_cuadra`, sobre las palabras que deja
+`fn_bandeja_nombra_palabras`):
+
+- lo que coincide tiene que llevar LA PRIMERA PALABRA PROPIA del proveedor
+  (la primera que no es de las comunes): sola, si alguno de los dos nombres
+  es de una palabra; con la de al lado, si los dos tienen más;
+- un proveedor de una sola palabra tiene que ser, además, la primera propia
+  del nombre que escribe el banco (así no depende de la lista);
+- un proveedor sin ninguna palabra propia («Gasolina», «Tile Depot», «ZQ
+  Electric Supply») no cuenta nunca, salvo las cadenas cuyo nombre entero
+  son palabras de esas (HOME DEPOT, CITY ELECTRIC), que valen solo enteras;
+- la lista de las comunes crece (casi 300: lo que se vende en la obra, el
+  carro, la comida, lo que pone el banco, en inglés y en español).
+
+Lo que deja de contar no se pierde: se propone de un toque, con su obra, y
+la tarjeta dice que ni la tarjeta ni el comercio lo confirman. Las 54 formas
+de las cadenas que `fn_bandeja_comercio` conoce se siguen nombrando a sí
+mismas y ninguna nombra a otra; los 17 casos de la prueba 127 no cambian.
+Prueba 138 (43 casos: 11 que no y 32 que sí). Queda dicho: la lista es
+finita; un nombre cuya única parte propia tiene menos de tres letras o
+números, con una palabra genérica que no esté en la lista, todavía podría
+cuadrar con otro que la comparta.
+
+**3. Con el recibo, cada dato que llega se compara.** `fn_bandeja_validar`,
+con `recibo` y SIN `cuenta`, cambiaba la obra o el CO que llegaban por los
+del gasto, sin decirlo, y registraba. Ahora cada uno de los tres (cuenta,
+obra, CO) que llega se compara con el del gasto; si alguno no es el mismo,
+contesta `cambio` con lo que dice el gasto y no registra nada. Solo con el
+recibo (como lo manda la rutina) se toman los del gasto, como antes. Prueba
+139.
+
+**4. Dos textos.** La tarjeta del cargo «ya registrado sin unir» mandaba a
+«Lo contestado»; esa parte de la pantalla se llama «Lo que contestaste estos
+días» (prueba 129, corregida). Y este README ya no apunta el tamaño del
+arreglo del 20-dic (decía dos números distintos).
+
+**5. Visto de paso: la tarjeta del otro cargo.** Al unir el gasto a uno de
+dos cargos, al otro (y al que solo se le parecía) el banco le seguía
+proponiendo «su ticket ya está subido y espera», y su tarjeta decía «Ya
+subiste el recibo de esta compra, pero le falta un dato… este cargo se casa
+solo con él», hasta la siguiente pasada del banco. Ahora `fn_bandeja_hacer`,
+al registrar con un gasto, le pide al banco que mire en el momento los otros
+cargos pendientes cuya propuesta nombra ese gasto (`fn_banco_casar`, de c6,
+sin cambios: unos 13 ms cada uno, doce como mucho; si alguno no se puede
+mirar, lo hará la siguiente pasada). Prueba 141. Sin tocar: mientras el
+gasto sigue libre, el cargo de otro total que se le parece dice eso mismo
+(«Ya subiste el recibo… le falta un dato») cuando ese gasto ya tiene un
+cargo que cuadra exacto; no es verdad del todo (es un gasto sin foto), pero
+protege: no deja registrarlo dos veces.
+
+**Corridas** (23-dic; cada suite entera en su copia limpia de una plantilla
+armada con la receta de arriba —hasta c16— y la `c17-bandeja.sql` de hoy
+pegada encima):
+
+| | antes del cierre | hoy |
+|---|---|---|
+| `c17-pruebas.sql` | 137 de 137 (sobre la Bandeja llena de `c17-volumen.sh`) | 141 de 141 (y 141 de 141 sobre la Bandeja llena) |
+| `c6-pruebas.sql` | no se corrió otra vez (217 de 217 en la revisión) | 217 de 217 |
+| `c3-pruebas.sql` | no se corrió otra vez (150, 1 omitida, en la revisión) | 150 (149 y la 45 omitida: sin Storage) |
+| `c9-pruebas.sql` | no se corrió | 41: 40 y 1 omitida (la 41: esa plantilla no trae c18) |
+| `c10-pruebas.sql` | no se corrió | 84 de 84 |
+| `c16-pruebas.sql` | no se corrió | 69 (63 y 6 omitidas, las de siempre) |
+| `c6-concurrencia.sh` | no se corrió | 43 ok, 0 en rojo |
+| `c17-volumen.sh` (con la semilla nueva) | «ALGO FALLA»: 33 ok, 8 en rojo | «TODO BIEN»: 45 ok |
+
+Las pruebas de hoy contra la capa de antes del cierre: `c17-pruebas` 136 y 5
+en rojo (la 129, por el texto, y de la 138 a la 141). `pantalla.js` no se
+corrió: ni `js/conta.js` ni ninguna captura cambian (el texto corregido solo
+está en la capa y en su prueba).
 
 ## 0b. La prueba final en el banco, de cero
 

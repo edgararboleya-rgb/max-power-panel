@@ -80,6 +80,27 @@
 #   ninguna regla lo distingue de un proveedor nuevo).
 #   6. Al final, c17-pruebas.sql ENTERO sobre esa Bandeja de 1,000: nada en
 #      rojo (las pruebas valen en una base en uso).
+#   (23-dic, cierre de C-F43) CON GASTOS DE OPERACIONES SIN FOTO. La regla
+#   del gasto sin foto (c17, fn_bandeja_sin_foto) se calculaba entera —todos
+#   los cargos contra todos los gastos— en cada tarjeta. Esta semilla no
+#   traía ninguno, y con ninguno la regla sale por lo barato: el «TODO BIEN»
+#   no lo veía (la segunda revisión midió, con 30 gastos así, la primera
+#   lectura por encima del tope y la Bandeja entera cuatro veces más lenta).
+#   Ahora, después de la primera carga, entran 31 gastos anotados sin foto
+#   (inventados: «ZZ …», montos de 2,500 a 3,200 que el volumen no usa) y 25
+#   cargos para ellos: seis que cuadran solos, nueve que cuadran y se
+#   preguntan (dos gastos, dos cargos, fechado después, sin respaldo, la
+#   regla sin confirmar, un Zelle, otro recibo esperando, otro cargo ya
+#   registrado a mano), nueve a los que un gasto se les parece y no se une
+#   (otro total, otra tarjeta, en efectivo, sin obra, sin cuenta, anulado,
+#   una parte) y seis gastos sueltos repartidos por el mes. Todo lo de
+#   arriba se mide CON ellos (los mismos topes), y además:
+#     · las tarjetas de esos cargos salen con lo suyo en la lectura;
+#     · la regla calculada una vez para todos (lo que la lectura enseña)
+#       dice, cargo a cargo, lo mismo que mirada de uno en uno (lo que se
+#       registra);
+#     · la rutina registra sola los que cuadran solos (aparte de los 25 de
+#       la regla del comercio de gasolina).
 #
 # Salida: 0 todo bien · 1 algo falla · 2 no se pudo cargar. Borra su base
 # al terminar (con CONSERVAR=1 la deja). Marcas de comercios corrientes y
@@ -222,6 +243,150 @@ carga() {  # carga <ronda> <veces>
   echo "     ($PEND pendientes en la Bandeja)"
 }
 
+# (23-dic, cierre de C-F43) LOS GASTOS DE OPERACIONES SIN FOTO y sus cargos (ver arriba). Todo inventado. Cada cargo entra como lo
+# trae Plaid y pasa por «Casar»; cada gasto, como lo deja Operaciones (estado sin_foto, sin ruta) y pasa por el puente de c3. El
+# cargo que llega ANTES de anotar el gasto queda «sin ticket»; el que llega después, «su ticket espera».
+cat > "$TMP/sinfoto.sql" <<'SQL'
+\set ON_ERROR_STOP 1
+do $$
+declare
+  v_d    text := (select id::text from perfiles where rol = 'dueno' and coalesce(activo, true) order by creado limit 1);
+  v_tarj text := (select t.cuenta from tarjetas t where coalesce(t.activa, true) order by t.cuenta limit 1);
+  v_u4   text := (select t.ultimos4 from tarjetas t where coalesce(t.activa, true) order by t.cuenta limit 1);
+  v_u4o  text := (select t.ultimos4 from tarjetas t where coalesce(t.activa, true) order by t.cuenta offset 1 limit 1);
+  v_hoy  date := fn_fecha_miami(now());
+  v_ini  date := date_trunc('month', fn_fecha_miami(now()))::date;
+  v_oa   text := (select p.id from proyectos p where p.estado = 'ejecucion' order by p.id limit 1);
+  v_ob   text := (select p.id from proyectos p where p.estado = 'ejecucion' order by p.id offset 1 limit 1);
+  r record; v_mov uuid; v_f date; k int := 0; n int := 0;
+begin
+  if v_tarj is null or v_u4o is null or v_ob is null then
+    raise exception 'c17-volumen: la semilla de la fase 19 debía dejar dos tarjetas y dos obras en marcha';
+  end if;
+  -- LOS CARGOS (inventados; montos que el volumen no usa: de 2,500 a 2,800). caso, antes (el cargo llega ANTES de anotar el gasto: el
+  -- banco lo deja «sin ticket»; si no, «su ticket espera»), días atrás, monto, cuenta (T: la tarjeta; B: el banco), lo que escribe el banco
+  create temp table _sfc (caso text, antes boolean, dias int, monto numeric, cta text, texto text) on commit drop;
+  insert into _sfc values
+    ('U1', false,  3, 2511.37, 'T', 'ZZ PLOMERIA DELTA 0031 OCALA FL'),
+    ('U2', true,   4, 2523.10, 'T', 'ZZ COMPRA EN LINEA 7781'),
+    ('U3', false,  6, 2534.89, 'B', 'ZZ MADERAS ZZQUIROGA 0033 OCALA FL'),
+    ('U4', false,  8, 2546.02, 'T', 'AplPay ZZ CERRAJERIA PUERTO OCALA FL'),
+    ('U5', true,  11, 2557.75, 'T', 'SQ *ZZ TORNILLERIA ZZSOL'),
+    ('U6', false, 15, 2568.40, 'T', 'ZZ PINTURAS LAGO 0032 OCALA FL'),
+    ('D1', false,  5, 2601.15, 'T', 'ZZ FERRE NORTE 0040 OCALA FL'),
+    ('D2', false,  7, 2612.48, 'T', 'ZZ ELECTRICOS RIO 0041 OCALA FL'),
+    ('D2', false,  6, 2612.48, 'B', 'ZZ ELECTRICOS RIO 0041 OCALA FL'),
+    ('D3', false,  9, 2623.77, 'T', 'ZZ VIDRIERIA NORTE 0036 OCALA FL'),
+    ('D4', true,  10, 2634.05, 'T', 'POS DEBIT 0034 ZZ FERRE OCALA FL'),
+    ('D5', false, 12, 2645.60, 'T', 'ZZ HERRAMIENTAS VEGA 0044 OCALA FL'),
+    ('D6', false, 13, 2656.20, 'B', 'ZELLE PAYMENT TO ZZ PERSONA CINCO JPM99SF'),
+    ('D7', false, 14, 2667.31, 'T', 'ZZ ACABADOS PINO 0045 OCALA FL'),
+    ('D8', false, 16, 2678.44, 'T', 'ZZ TEJAS DEL ESTE 0046 OCALA FL'),
+    ('C1', false,  3, 2701.00, 'T', 'ZZ AZULEJOS MAR 0050 OCALA FL'),
+    ('C2', false,  5, 2712.33, 'T', 'ZZ COMERCIO UNO 0051 OCALA FL'),
+    ('C3', true,   8, 2723.90, 'T', 'ZZ COMERCIO DOS 0052 OCALA FL'),
+    ('C4', false, 10, 2734.12, 'T', 'ZZ COMERCIO TRES 0053 OCALA FL'),
+    ('C5', false, 13, 2745.67, 'T', 'ZZ COMERCIO CUATRO 0054 OCALA FL'),
+    ('C6', false, 17, 2756.08, 'T', 'ZZ COMERCIO CINCO 0055 OCALA FL'),
+    ('C7', true,  18, 2767.49, 'T', 'ZZ COMERCIO SEIS 0056 OCALA FL'),
+    ('C8', false, 19, 2778.83, 'T', 'ZZ CONCRETOS BAHIA 0057 OCALA FL'),
+    ('C9', false, 20, 2789.26, 'B', 'ZZ COMERCIO SIETE 0058 OCALA FL');
+  -- LOS GASTOS ANOTADOS EN OPERACIONES SIN FOTO (inventados). caso, más (días después del cargo), total (nulo: el del cargo), proveedor,
+  -- forma de pago, últimos 4 (T: los de la tarjeta; O: los de la otra tarjeta), obra (A, B o ninguna), CO, categoría, estado, ruta
+  create temp table _sfr (n serial, caso text, mas int, total numeric, prov text, metodo text, u4 text, obra text, co text, cat text,
+                          estado text, ruta text, dias int) on commit drop;
+  insert into _sfr (caso, mas, total, prov, metodo, u4, obra, co, cat, estado, ruta, dias) values
+    -- los que cuadran solos (el banco nombra al comercio, o sus últimos 4 son los de la tarjeta)
+    ('U1', 0, null, 'ZZ Plomeria Delta', 'credito', null, 'A', 'CO-2', 'material', 'sin_foto', null, null),
+    ('U2', 0, null, 'ZZ Vidrios y Espejos', 'credito', 'T', 'B', null, 'material', 'sin_foto', null, null),
+    ('U3', 0, null, 'Maderas ZZQuiroga', 'debito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('U4', 0, null, 'ZZ Cerrajeria Puerto', 'credito', 'T', 'B', 'CO-1', 'material', 'sin_foto', null, null),
+    ('U5', 0, null, 'Tornilleria ZZSol', null, null, 'A', null, 'material', 'sin_foto', null, null),
+    ('U6', 0, null, 'ZZ Pinturas Lago', 'credito', null, 'B', null, 'material', 'sin_foto', null, null),
+    -- los que cuadran y se preguntan: dos gastos, dos cargos, fechado después, nada lo confirma, la regla sin confirmar, un Zelle,
+    -- otro recibo (con su foto) por ese monto esperando un dato, y otro cargo de ese monto ya registrado a mano
+    ('D1', 0, null, 'ZZ Ferre Norte', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('D1', 0, null, 'ZZ Ferre Norte', 'credito', null, 'B', 'CO-1', 'material', 'sin_foto', null, null),
+    ('D2', 0, null, 'ZZ Electricos Rio', null, null, 'A', null, 'material', 'sin_foto', null, null),
+    ('D3', 1, null, 'ZZ Vidrieria Norte', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('D4', 0, null, 'ZZ Tornilleria Luna', 'credito', null, 'B', null, 'material', 'sin_foto', null, null),
+    ('D5', 0, null, 'ZZ Herramientas Vega', 'credito', null, 'A', null, 'herramienta', 'sin_foto', null, null),
+    ('D6', 0, null, 'ZZ Persona Cinco', 'zelle', null, 'B', null, 'material', 'sin_foto', null, null),
+    ('D7', 0, null, 'ZZ Acabados Pino', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('D7', 0, null, 'ZZ Acabados Pino', 'credito', null, 'A', null, 'combustible', 'leido', 'zzv17/sin-foto-d7.jpg', null),
+    ('D8', 0, null, 'ZZ Tejas del Este', null, null, 'B', null, 'material', 'sin_foto', null, null),
+    -- los que se le parecen y no se unen: otro total, otra tarjeta, una tarjeta sin dar de alta, en efectivo, sin obra, sin cuenta,
+    -- anulado, un gasto mayor del mismo comercio, y con tarjeta contra un cargo del banco
+    ('C1', 0, 2755.02, 'ZZ Azulejos Mar', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('C2', 0, null, 'ZZ Comercio Uno', 'credito', 'O', 'A', null, 'material', 'sin_foto', null, null),
+    ('C3', 0, null, 'ZZ Comercio Dos', 'credito', '4417', 'B', null, 'material', 'sin_foto', null, null),
+    ('C4', 0, null, 'ZZ Comercio Tres', 'efectivo', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('C5', 0, null, 'ZZ Comercio Cuatro', 'credito', null, null, null, 'material', 'sin_foto', null, null),
+    ('C6', 0, null, 'ZZ Comercio Cinco', 'credito', null, 'B', null, 'otro', 'sin_foto', null, null),
+    ('C7', 0, null, 'ZZ Comercio Seis', 'credito', null, 'A', null, 'material', 'anulado', null, null),
+    ('C8', 0, 8336.49, 'ZZ Concretos Bahia', 'credito', null, 'B', null, 'material', 'sin_foto', null, null),
+    ('C9', 0, null, 'ZZ Comercio Siete', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
+    -- y los que no tienen cargo todavía (repartidos por el mes: casi cada tarjeta tiene alguno en sus días)
+    (null, 0, 3101.11, 'ZZ Suelto Uno', 'credito', null, 'A', null, 'material', 'sin_foto', null, 2),
+    (null, 0, 3102.22, 'ZZ Suelto Dos', 'debito', null, 'B', null, 'material', 'sin_foto', null, 6),
+    (null, 0, 3103.33, 'ZZ Suelto Tres', null, null, 'A', 'CO-1', 'material', 'sin_foto', null, 10),
+    (null, 0, 3104.44, 'ZZ Suelto Cuatro', 'credito', 'T', 'B', null, 'material', 'sin_foto', null, 14),
+    (null, 0, 3105.55, 'ZZ Suelto Cinco', 'credito', null, 'A', null, 'herramienta', 'sin_foto', null, 18),
+    (null, 0, 3106.66, 'ZZ Suelto Seis', 'credito', null, 'B', null, 'material', 'sin_foto', null, 22);
+
+  -- 1) los cargos que llegan ANTES que su gasto, y el otro cargo de D8 (del banco), que se registra a mano antes de anotar el gasto
+  -- 2) los gastos   3) los demás cargos (que ya encuentran su gasto esperando)
+  for r in select 1 as paso, c.*, row_number() over (order by c.caso, c.cta) as k from _sfc c where c.antes
+           union all select 1, 'D8x', true, 15, 2678.44, 'B', 'ZZ TEJAS DEL ESTE 0046 OCALA FL', 90
+           union all select 2, null, null, null, null, null, null, 0
+           union all select 3, c.*, 100 + row_number() over (order by c.caso, c.cta) from _sfc c where not c.antes
+           order by 1, 8
+  loop
+    if r.paso = 2 then
+      perform set_config('request.jwt.claims', '', true);
+      perform set_config('request.jwt.claim.sub', '', true);
+      insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, co)
+      overriding system value
+      select -9172000 - g.n, case g.obra when 'A' then v_oa when 'B' then v_ob end, g.ruta,
+             coalesce(g.total, (select c.monto from _sfc c where c.caso = g.caso order by c.cta desc limit 1)), g.prov,
+             'c17-volumen: anotado sin foto (' || coalesce(g.caso, 'suelto') || ')', g.estado, v_d::uuid, (f.f + time '12:00') at time zone 'America/New_York',
+             f.f, g.cat, g.metodo, case g.u4 when 'T' then v_u4 when 'O' then v_u4o else g.u4 end, g.co
+        from _sfr g
+       cross join lateral (select greatest(v_hoy - 2 - coalesce(g.dias, (select c.dias from _sfc c where c.caso = g.caso order by c.cta desc limit 1)), v_ini)
+                                  + g.mas as f) f;
+      perform fn_puente_recibo(-9172000 - g.n, 'correr') from _sfr g;
+      get diagnostics n = row_count;
+      continue;
+    end if;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_d, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    perform set_config('request.jwt.claim.sub', v_d, true);
+    v_f := greatest(v_hoy - 2 - r.dias, v_ini);
+    perform fn_banco_importar_filas(jsonb_build_object(
+      'origen', 'plaid', 'cuenta', case r.cta when 'T' then v_tarj else '1010' end, 'nombre', 'Plaid · c17-volumen · sin-foto-' || r.k,
+      'filas', jsonb_build_array(jsonb_build_object(
+                 'id', 'ZZV17-SF-' || r.k, 'fecha', v_f::text, 'plaid_monto', r.monto::text, 'descripcion', r.texto,
+                 'tipo', 'DEBIT', 'pendiente', false))));
+    select m.id into v_mov from movimientos_banco m where m.id_externo = 'ZZV17-SF-' || r.k order by m.importado_el desc limit 1;
+    perform fn_banco_casar(v_mov);
+    if r.caso = 'D8x' then
+      perform fn_banco_clasificar(v_mov, '[{"cuenta": "6500"}]'::jsonb, 'c17-volumen: registrado a mano, sin unir');
+    end if;
+    k := k + 1;
+  end loop;
+  perform set_config('request.jwt.claims', '', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  raise notice 'SINFOTO % cargos y % gastos', k, n;
+end $$;
+select 'SINFOTO_PEND ' || count(*) from movimientos_banco where estado = 'pendiente' and id_externo like 'ZZV17-SF-%';
+SQL
+siembra_sin_foto() {
+  ed -v ON_ERROR_STOP=1 -f "$TMP/sinfoto.sql" > "$TMP/sinfoto.out" 2>&1 \
+    || { tail -n 12 "$TMP/sinfoto.out"; echo "FALLÓ la carga de los gastos sin foto" >&2; exit 2; }
+  ed -c "analyze" > /dev/null 2>&1
+  PEND="$(ed -c "select count(*) from movimientos_banco where estado = 'pendiente'")"
+  echo "     ($(sed -n 's/^.*SINFOTO \([0-9].*\)$/\1/p' "$TMP/sinfoto.out" | head -n 1) anotados en Operaciones sin foto; $PEND pendientes en la Bandeja)"
+}
+
 DUENO="$(ed -c "select id from perfiles where rol = 'dueno' and coalesce(activo, true) order by creado limit 1")"
 # Como el dueño por la API: su rol, los ajustes de ese rol (jit = off) y el corte de 8 s.
 APP="select set_config('request.jwt.claims', '{\"sub\":\"$DUENO\",\"role\":\"authenticated\",\"aal\":\"aal2\"}', true) is null; select set_config('request.jwt.claim.sub', '$DUENO', true) is null; select count(set_config(k.k, k.v, true)) is null from (select split_part(c, '=', 1) as k, lower(substr(c, strpos(c, '=') + 1)) as v from pg_roles r, unnest(r.rolconfig) c where r.rolname = 'authenticated') k join pg_settings ps on ps.name = k.k and ps.context = 'user'; set local role authenticated; set local statement_timeout = '8s';"
@@ -237,7 +402,7 @@ do $$
 declare
   c_ms constant int := current_setting('vol.ms')::int;
   l jsonb; v_ids jsonb; v_vistas jsonb := '{}'::jsonb; t0 timestamptz; v_ms int; v_peor int := 0; v_tot int := 0; v_k int := 0; v_dobles int := 0;
-  v_todas int; v_prim int; v_pens int; v_grupos int; v_bytes int;
+  v_todas int; v_prim int; v_pens int; v_grupos int; v_bytes int; v_sf int := 0;
 begin
   t0 := clock_timestamp();
   l := fn_bandeja_leer(jsonb_build_object('ms', c_ms));
@@ -247,6 +412,7 @@ begin
     from jsonb_each(l->'tarjetas') t;
   v_grupos := jsonb_array_length(l->'grupos');
   v_bytes := length(l::text);
+  select count(*) into v_sf from jsonb_each(l->'tarjetas') t where t.value->'rec'->>'sin_foto' = 'true';
   select coalesce(jsonb_object_agg(t.key, 1), '{}'::jsonb) into v_vistas from jsonb_each(l->'tarjetas') t where not (t.value ? 'pensando');
   v_ids := l->'faltan';
   while jsonb_array_length(v_ids) > 0 and v_k < 40 loop
@@ -255,11 +421,39 @@ begin
     v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int;
     v_k := v_k + 1; v_tot := v_tot + v_ms; v_peor := greatest(v_peor, v_ms);
     select v_dobles + count(*) into v_dobles from jsonb_each(l->'tarjetas') t where v_vistas ? t.key;
+    select v_sf + count(*) into v_sf from jsonb_each(l->'tarjetas') t where t.value->'rec'->>'sin_foto' = 'true' and not (v_vistas ? t.key);
     select v_vistas || coalesce(jsonb_object_agg(t.key, 1), '{}'::jsonb) into v_vistas from jsonb_each(l->'tarjetas') t;
     v_ids := l->'faltan';
   end loop;
-  raise notice 'R llamadas=% R peor=% R total=% R tarjetas=% R primera=% R pensando=% R recomendadas=% R dobles=% R faltan=% R grupos=% R bytes=%',
-    v_k, v_peor, v_tot, v_todas, v_prim, v_pens, (select count(*) from jsonb_object_keys(v_vistas)), v_dobles, jsonb_array_length(v_ids), v_grupos, v_bytes;
+  raise notice 'R llamadas=% R peor=% R total=% R tarjetas=% R primera=% R pensando=% R recomendadas=% R dobles=% R faltan=% R grupos=% R bytes=% R sin_foto=%',
+    v_k, v_peor, v_tot, v_todas, v_prim, v_pens, (select count(*) from jsonb_object_keys(v_vistas)), v_dobles, jsonb_array_length(v_ids), v_grupos, v_bytes, v_sf;
+end $$;
+SQL
+
+# (23-dic, cierre de C-F43) LA REGLA DEL GASTO SIN FOTO: calculada UNA vez para todos los cargos (lo que la lectura enseña) y mirada
+# de uno en uno (lo que la validación y la puerta del banco miran al registrar) dice lo mismo, cargo a cargo. Y lo que tarda cada forma.
+cat > "$TMP/regla.sql" <<'SQL'
+do $$
+declare
+  l jsonb; d jsonb; s jsonb; v_ids uuid[]; r record; n int := 0; v_con int := 0; v_mal int := 0; t0 timestamptz; v_lote int; v_uno numeric;
+begin
+  select array_agg(mb.id) into v_ids from movimientos_banco mb where mb.estado = 'pendiente';
+  t0 := clock_timestamp();
+  l := fn_bandeja_sin_foto_lote(null);
+  d := fn_bandeja_sin_foto_de(v_ids, l);
+  v_lote := (extract(epoch from clock_timestamp() - t0) * 1000)::int;
+  t0 := clock_timestamp();
+  for r in select mb.id from movimientos_banco mb where mb.estado = 'pendiente' loop
+    n := n + 1;
+    if d ? r.id::text then v_con := v_con + 1; end if;
+    if coalesce(d->(r.id::text), jsonb_build_object('estrictos', '[]'::jsonb, 'unico', false, 'cerca', '[]'::jsonb)) is distinct from fn_bandeja_sin_foto(r.id) then
+      v_mal := v_mal + 1;
+    end if;
+  end loop;
+  v_uno := round((extract(epoch from clock_timestamp() - t0) * 1000 / greatest(n, 1))::numeric, 1);
+  s := fn_bandeja_sin_foto(null);
+  raise notice 'R pendientes=% R con_algo=% R distintos=% R cuadran=% R unicos=% R lote_ms=% R uno_ms=%', n, v_con, v_mal, jsonb_array_length(s),
+    (select count(*) from jsonb_array_elements(s) t where (t->>'unico')::boolean), v_lote, v_uno;
 end $$;
 SQL
 
@@ -307,7 +501,7 @@ do $$
 declare
   c_ms constant int := current_setting('vol.ms')::int;
   l jsonb; g jsonb; r jsonb; s jsonb; t0 timestamptz; v_ms int; v_peor int := 0; v_k int := 0; v_reg int := 0; v_uno uuid;
-  v_antes int; v_desc text; v_cta text; v_mov uuid; i int;
+  v_antes int; v_desc text; v_cta text; v_mov uuid; i int; v_sfu int; v_sfr int;
   e jsonb; p jsonb; v_esp int; v_k3 int := 0; v_peor3 int := 0; v_reg3 int := 0; v_q3 int := 0; v_tanda text;
 begin
   l := fn_bandeja_leer('{"ms": 4000}');
@@ -315,9 +509,12 @@ begin
    where y->>'clase' = 'comercio' and y->'rec'->>'accion' = 'gasto' and y->'rec'->'datos'->>'cuenta' = '6300' order by (y->>'n')::int desc limit 1;
   v_uno := (g->'movimientos'->>0)::uuid;
   r := fn_bandeja_hacer(v_uno, 'gasto', '{"cuenta": "6300"}', '{"recordar": true, "solo": true, "fuente": "mas"}');
-  -- los que ya esperaban: ninguno entra solo
+  -- los que ya esperaban: ninguno entra solo. (23-dic, C-F43) Menos los que cuadran solos con su gasto de Operaciones sin foto, que no
+  -- piden ninguna regla de comercio: esos entran en esta pasada, y se cuentan aparte
+  select count(*) into v_sfu from jsonb_array_elements(fn_bandeja_sin_foto(null)) t where (t->>'unico')::boolean;
   s := fn_bandeja_solo(jsonb_build_object('ms', 4000));
-  v_antes := jsonb_array_length(s->'registrados');
+  select count(*) filter (where t.value->>'sin_foto' is distinct from 'true'), count(*) filter (where t.value->>'sin_foto' = 'true')
+    into v_antes, v_sfr from jsonb_array_elements(s->'registrados') t;
   -- y llegan 25 más de ese comercio
   select mb.descripcion, mb.cuenta into v_desc, v_cta from movimientos_banco mb where mb.id = v_uno;
   for i in 1 .. 25 loop
@@ -350,8 +547,8 @@ begin
     exit when not (e ? 'sigue') or v_k3 >= 60;
     p := p || jsonb_build_object('tanda', e->>'tanda', 'tras', e->'sigue');
   end loop;
-  raise notice 'R grupo=% R n=% R llamadas=% R peor=% R registrados=% R completo=% R antes=% R esp_esperaban=% R esp_llamadas=% R esp_peor=% R esp_registrados=% R esp_contestados=% R esp_tandas=%',
-               replace(g->>'clave', ' ', '_'), (g->>'n')::int, v_k, v_peor, v_reg, s->>'completo', v_antes,
+  raise notice 'R grupo=% R n=% R llamadas=% R peor=% R registrados=% R completo=% R antes=% R sf_unicos=% R sf_solos=% R esp_esperaban=% R esp_llamadas=% R esp_peor=% R esp_registrados=% R esp_contestados=% R esp_tandas=%',
+               replace(g->>'clave', ' ', '_'), (g->>'n')::int, v_k, v_peor, v_reg, s->>'completo', v_antes, v_sfu, v_sfr,
                v_esp, v_k3, v_peor3, v_reg3, v_reg3 + v_q3, (select count(distinct h.tanda) from bandeja_hechos h where h.tanda = v_tanda::uuid and not h.solo);
 end $$;
 SQL
@@ -369,6 +566,21 @@ mide_todo() {  # mide_todo <cuántos, para decirlo> <llamadas de leer que se adm
     revisa "cada tarjeta se recomienda una vez: todas, ninguna dos veces, nada queda por pedir" \
       "$(dato "$f-leer.out" tarjetas) recomendadas, 0 dos veces, faltan 0" \
       "$(dato "$f-leer.out" recomendadas) recomendadas, $(dato "$f-leer.out" dobles) dos veces, faltan $(dato "$f-leer.out" faltan)"
+    # (23-dic, C-F43) los cargos de los gastos sin foto: quince que cuadran y los que llevan su aviso de «se parece»
+    [ "$(dato "$f-leer.out" sin_foto)" -ge 15 ] && echo "ok   las tarjetas de los cargos con un gasto de Operaciones sin foto salen con lo suyo ($(dato "$f-leer.out" sin_foto))" \
+      || { echo "FALLA: solo $(dato "$f-leer.out" sin_foto) tarjetas salieron con su gasto de Operaciones sin foto (se esperan 15 o más: ¿entró la semilla de los gastos sin foto?)"; malos=1; }
+  fi
+  echo "== $1. La regla del gasto sin foto: una vez para todos (lo que la lectura enseña) y de uno en uno (lo que se registra)"
+  pide "$f-regla.out" "set local statement_timeout = 0; $(cat "$TMP/regla.sql")"
+  if [ -z "$(dato "$f-regla.out" pendientes)" ]; then echo "FALLA: la regla no terminó: $(grep -m1 -iE 'error|cancel' "$f-regla.out" | cut -c1-200)"; malos=1; else
+    echo "     ($(dato "$f-regla.out" cuadran) cargos cuadran con un gasto sin foto, $(dato "$f-regla.out" unicos) de ellos solos; $(dato "$f-regla.out" con_algo) tarjetas con algo que decir; para todos a la vez, $(dato "$f-regla.out" lote_ms) ms; de uno en uno, $(dato "$f-regla.out" uno_ms) ms cada cargo)"
+    revisa "la regla calculada una vez para todos dice lo mismo que mirada cargo a cargo" \
+      "$(dato "$f-regla.out" pendientes) cargos y depósitos, 0 distintos" "$(dato "$f-regla.out" pendientes) cargos y depósitos, $(dato "$f-regla.out" distintos) distintos"
+    [ "$(dato "$f-regla.out" cuadran)" -ge 12 ] && [ "$(dato "$f-regla.out" unicos)" -ge 4 ] && [ "$(dato "$f-regla.out" con_algo)" -ge 20 ] \
+      && echo "ok   la semilla de los gastos sin foto está: cuadran $(dato "$f-regla.out" cuadran), solos $(dato "$f-regla.out" unicos), con algo que decir $(dato "$f-regla.out" con_algo)" \
+      || { echo "FALLA: la semilla de los gastos sin foto no hace lo que dice: cuadran $(dato "$f-regla.out" cuadran) (12 o más), solos $(dato "$f-regla.out" unicos) (4 o más), con algo que decir $(dato "$f-regla.out" con_algo) (20 o más)"; malos=1; }
+    [ "$(dato "$f-regla.out" lote_ms)" -le "$PROD_RELOJ_LEER" ] && echo "ok   la regla para todos a la vez cabe en el reloj de leer ($(dato "$f-regla.out" lote_ms) ms de $PROD_RELOJ_LEER)" \
+      || { echo "FALLA: la regla para todos a la vez tardó $(dato "$f-regla.out" lote_ms) ms: no cabe en el reloj de leer ($PROD_RELOJ_LEER ms), y va en cada llamada"; malos=1; }
   fi
   echo "== $1. Leer con el reloj de fábrica, como lo llama la pantalla (se informa; nunca más de 4 s en el banco)"
   local t0 t1 ms
@@ -398,6 +610,10 @@ mide_todo() {  # mide_todo <cuántos, para decirlo> <llamadas de leer que se adm
   if [ -z "$(dato "$f-solo.out" llamadas)" ]; then echo "FALLA: la rutina no terminó: $(grep -m1 -iE 'error|cancel' "$f-solo.out" | cut -c1-200)"; malos=1; else
     echo "     ($(dato "$f-solo.out" grupo | tr '_' ' '), $(dato "$f-solo.out" n) cargos que ya esperaban y 25 que llegan después: $(dato "$f-solo.out" llamadas) llamadas, la peor de $(dato "$f-solo.out" peor) ms; entraron solos $(dato "$f-solo.out" registrados))"
     revisa "los cargos de ese comercio que ya esperaban cuando se puso la regla NO entran solos" "0" "$(dato "$f-solo.out" antes)"
+    # (23-dic, C-F43) y los que cuadran solos con su gasto de Operaciones sin foto, sí: todos, en esa primera pasada
+    [ "$(dato "$f-solo.out" sf_unicos)" -ge 4 ] && [ "$(dato "$f-solo.out" sf_solos)" = "$(dato "$f-solo.out" sf_unicos)" ] \
+      && echo "ok   los cargos que cuadran solos con su gasto de Operaciones sin foto entran solos ($(dato "$f-solo.out" sf_solos) de $(dato "$f-solo.out" sf_unicos))" \
+      || { echo "FALLA: de los $(dato "$f-solo.out" sf_unicos) cargos que cuadran solos con su gasto sin foto (se esperan 4 o más) entraron $(dato "$f-solo.out" sf_solos)"; malos=1; }
     revisa "la rutina termina («completo»)" "true" "$(dato "$f-solo.out" completo)"
     revisa "y registra los 25 que llegaron después" "25" "$(dato "$f-solo.out" registrados)"
     [ "$(dato "$f-solo.out" registrados)" -ge 1 ] && [ "$(dato "$f-solo.out" peor)" -le "$PROD_LLAMADA_MS" ] \
@@ -422,6 +638,8 @@ mide_todo() {  # mide_todo <cuántos, para decirlo> <llamadas de leer que se adm
 
 echo "== El volumen: la Bandeja de Edgar (unos 400 pendientes)"
 carga 1 1
+echo "== Y los gastos de Operaciones sin foto, con sus cargos (23-dic, cierre de C-F43)"
+siembra_sin_foto
 mide_todo "Con $PEND" 6
 
 echo "== El volumen: más del doble (unos 1,000 pendientes)"
@@ -510,7 +728,7 @@ echo "     ($(sed -n 's/^.*CIERRE //p' "$TMP/cierre.out"))"
 f="$TMP/mcierre"
 pide "$f-leer.out" "set local vol.ms = '$PROD_RELOJ_LEER'; set local statement_timeout = 0; $(cat "$TMP/leer.sql")"
 if [ -z "$(dato "$f-leer.out" llamadas)" ]; then echo "FALLA: leer no terminó: $(grep -m1 -iE 'error|cancel' "$f-leer.out" | cut -c1-200)"; malos=1; else
-  echo "     ($(dato "$f-leer.out" tarjetas) tarjetas y $(dato "$f-leer.out" grupos) grupos; la primera llamada recomienda $(dato "$f-leer.out" primera); $(dato "$f-leer.out" llamadas) llamadas, la peor de $(dato "$f-leer.out" peor) ms, $(dato "$f-leer.out" total) ms entre todas)"
+  echo "     ($(dato "$f-leer.out" tarjetas) tarjetas y $(dato "$f-leer.out" grupos) grupos, $(dato "$f-leer.out" sin_foto) con su gasto de Operaciones sin foto; la primera llamada recomienda $(dato "$f-leer.out" primera); $(dato "$f-leer.out" llamadas) llamadas, la peor de $(dato "$f-leer.out" peor) ms, $(dato "$f-leer.out" total) ms entre todas)"
   [ "$(dato "$f-leer.out" peor)" -le "$PROD_LLAMADA_MS" ] && echo "ok   con la Bandeja de un cierre, ninguna llamada de leer pasa de $PROD_LLAMADA_MS ms ($(dato "$f-leer.out" peor))" \
     || { echo "FALLA: con la Bandeja de un cierre, una llamada de leer tardó $(dato "$f-leer.out" peor) ms (tope $PROD_LLAMADA_MS)"; malos=1; }
   revisa "con la Bandeja de un cierre, cada tarjeta se recomienda una vez: todas, ninguna dos veces, nada queda por pedir" \
