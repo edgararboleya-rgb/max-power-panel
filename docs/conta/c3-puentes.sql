@@ -493,9 +493,12 @@
 --     los cobros y lo demás.
 --   · La marca de versión sube a 2026122001. Sus pruebas: de la 148 a la
 --     150 de c3-pruebas.sql (con el c3 de antes fallan las tres). Para
---     producción, sin volver a pegar este archivo:
---     docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql (este archivo, c6 y
---     c17 a la vez).
+--     producción, sin volver a pegar este archivo: el arreglo del 23-dic
+--     en sus dos partes, que lleva esto y lo demás de ese día:
+--     docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-1de2.sql
+--     (este archivo y c6) y después -2de2.sql (c17). (El arreglo del 20-dic
+--     que había solo para esto nunca se pegó y se quitó del repositorio el
+--     23-dic.)
 --
 -- CAMBIO DEL 23-dic-2026 (C-F44): EL GASTO DE OPERACIONES SIN FOTO CUYO
 -- CARGO YA ESTABA REGISTRADO SE UNE A ESE REGISTRO, SIN MOVER EL LIBRO. Una

@@ -1,0 +1,471 @@
+-- =====================================================================
+-- Consulta previa (23-dic-2026) · LOS CARGOS PENDIENTES DEL BANCO QUE
+-- CUADRAN CON UN GASTO QUE ANOTASTE EN OPERACIONES SIN FOTO: cuáles
+-- entrarían solos y cuáles esperarían tu «Así es», mirado ANTES de pegar
+-- el arreglo del 23-dic (docs/conta/arreglos/
+-- 2026-12-23-bandeja-gastos-y-depositos-1de2.sql y -2de2.sql).
+--
+-- SOLO LEE: no cambia nada y se puede correr las veces que haga falta, en
+-- producción o en una copia. Se pega entera en el SQL Editor y se le da
+-- Run. Es UNA sola sentencia (un select): no crea nada y no llama a nada
+-- que escriba (solo a las tres marcas y a fn_fecha_miami,
+-- fn_bandeja_comercio y fn_bandeja_prestamista, que solo leen), y corre
+-- igual dentro de una transacción de solo lectura.
+--
+-- PARA QUÉ. Con el arreglo, el cargo pendiente que cuadra EXACTO con un
+-- gasto de Operaciones sin foto entra al libro con la obra, el CO y la
+-- cuenta de ese gasto, y el caso sin dudas entra SOLO, en la pasada de la
+-- Bandeja (al abrirla, o con la tarea de la base, que pasa sola dos veces
+-- al día). Esta consulta dice, con la base de ANTES (los puentes de la marca
+-- 2026120901, el banco de la 2026121801 y la Bandeja de la 2026121803),
+-- qué cargos serían esos, para verlos antes de decidir.
+--
+-- QUÉ ENSEÑA, en una sola tabla:
+--   · «0 resumen»: una fila con la cuenta (cuántos entran solos en la
+--     primera pasada, cuántos en las siguientes y cuántos esperan), los
+--     gastos sin foto que esperan, las categorías cuya regla está sin
+--     confirmar y las marcas de la base.
+--   · «1 entra solo»: una fila por cargo que la Bandeja registraría sola,
+--     con la pasada en que entra: la fecha y el monto del cargo, lo que
+--     dice el banco, su cuenta, y el gasto con el que entra (su número de
+--     recibo, su fecha, su obra, su CO y la cuenta del libro a la que va).
+--   · «2 espera tu «Así es»»: una fila por cargo que cuadra con un gasto
+--     (o con varios) pero NO entra solo, con su porqué: hay más de un gasto
+--     por ese monto, hay otro recibo por ese monto esperando un dato, ese
+--     gasto cuadra con dos cargos, ese gasto cuadra también con otro cargo
+--     que ya registraste a mano, el gasto está fechado después del cargo,
+--     ni la tarjeta ni el nombre del comercio lo confirman, la regla de su
+--     categoría está sin confirmar, es un Zelle, el banco lo ve también
+--     como otra cosa, cae en una conciliación ya confirmada, el cargo se
+--     parecía a otro y dijiste que no era el mismo, ya deshiciste su
+--     registro una vez, o lo de «entra solo» está apagado.
+-- La última columna («para_revisar») lleva el movimiento y los recibos como
+-- los guarda la base, lo que dice la regla nada más pegar y la pasada en
+-- que entra (o lo que queda diciendo), para cotejarlo después.
+--
+-- LAS PASADAS. Unos cargos dejan a otros como el caso único: el que hoy
+-- «tiene otro recibo por ese monto esperando» entra solo cuando ese otro
+-- recibo deja de esperar. Eso pasa sin que nadie toque nada en dos casos, y
+-- la consulta los sigue uno a uno: en la PRIMERA pasada, antes de mirar los
+-- pendientes, la Bandeja une a su cargo los gastos sin foto cuyo cargo ya
+-- estaba registrado (los «se reconoce solo» de la otra consulta,
+-- 2026-12-23-gasto-ya-registrado-previa.sql), y en cada pasada dejan de
+-- esperar los gastos de los cargos que entraron en la anterior. Cada uno
+-- que entra sale en «Registrado solo», con su «Deshacer».
+--
+-- ES LA MISMA REGLA que trae el arreglo (la de c17-bandeja.sql de hoy, con
+-- la comparación de nombres ya apretada), escrita aquí sin nada nuevo, y
+-- con lo que la rutina mira antes de registrar (que no lo hayas deshecho
+-- antes, y lo de «entra solo» encendido). En el banco de pruebas, con datos
+-- inventados (los que entran solos en la primera, la segunda y la tercera
+-- pasada, y uno por cada porqué), lo que anunció fue exactamente lo que la
+-- tarea de la base registró después de pegar el arreglo, pasada a pasada.
+--
+-- LO QUE NO PUEDE VER (por eso es lo que pasaría con los datos de ESTE
+-- momento):
+--   · LA PUERTA DEL BANCO al registrar: cada cargo entra por la puerta de
+--     siempre, que mira otra vez la regla con sus candados y puede frenar
+--     por algo que solo se sabe al escribir en el libro. Si frena alguno,
+--     se queda en su tarjeta.
+--   · LO QUE LLEGUE DESPUÉS: otro gasto u otro cargo por el mismo monto que
+--     entre (por Plaid o por Operaciones) entre esta consulta y la pasada
+--     de la Bandeja cambia el caso (dos gastos, dos cargos: se pregunta).
+--   · lo demás que la rutina hace en cada pasada: unir los cargos con los
+--     recibos que ya entraron con su foto, y las reglas de comercio «que
+--     entre solo» que ya tenías.
+--   · EL RELOJ de la rutina: con muchos cargos, una pasada no los registra
+--     todos (la tarea de la base tiene 20 segundos y la pantalla 3, y esta
+--     llama otra vez): entran en las siguientes.
+--   · el interruptor propio de esta regla no existe antes del arreglo:
+--     nace ENCENDIDO, y así se cuenta aquí.
+--   Las propuestas del banco guardadas en cada movimiento se leen como
+--   están, igual que las lee la regla.
+-- =====================================================================
+with recursive marcas as (
+       select public.fn_puente_version() as c3, public.fn_banco_version() as c6, public.fn_bandeja_version() as c17),
+     cfg as (
+       select coalesce((select g.solo from public.bandeja_config g where g.id = 1), false) as solo),
+     -- desde qué día se miran los cargos ya registrados: el día siguiente a la apertura del libro
+     corte as (
+       select coalesce((select max(pe.hasta) + 1 from public.periodos pe where pe.tipo = 'apertura'), date '2026-10-01') as d),
+     -- (los recibos que ya tiene enlazados un asiento vivo del banco: con las marcas de antes no hay ninguno, el enlace nace con el
+     -- arreglo. Es la misma condición de la regla, leída del libro una sola vez)
+     enlazados as materialized (
+       select distinct e.value->'recibo' as recibo
+         from public.asientos a
+        cross join lateral jsonb_array_elements(case when jsonb_typeof(a.procedencia->'recibos_sin_foto') = 'array'
+                                                     then a.procedencia->'recibos_sin_foto' else '[]'::jsonb end) as e(value)
+        where a.procedencia ? 'recibos_sin_foto' and a.origen_tabla = 'movimientos_banco' and a.camino not in ('reverso', 'reverso_automatico')
+          and not exists (select 1 from public.asientos z where z.reversa_a = a.id and z.camino = 'reverso')),
+     -- LOS GASTOS de Operaciones sin foto que esperan (los mismos para las dos reglas): con su obra dada de alta y la cuenta de su
+     -- categoría, tarj: la cuenta de la tarjeta que dicen, si dicen una dada de alta y activa
+     gastos as materialized (
+       select r.id, round(r.total, 2) as total, coalesce(r.fecha, public.fn_fecha_miami(r.creado)) as fecha, btrim(r.proyecto_id) as proyecto_id,
+              p.nombre as obra, nullif(btrim(r.co), '') as co, mc.cuenta, kc.nombre as cuenta_nombre, kc.regla_obra, mc.categoria,
+              mc.confirmado_el is not null as confirmada, nullif(btrim(r.proveedor), '') as proveedor,
+              lower(btrim(coalesce(r.metodo_pago, ''))) as metodo, nullif(btrim(r.ultimos4), '') is not null as dice_u4,
+              (select t.cuenta from public.tarjetas t
+                where t.ultimos4 = nullif(right(regexp_replace(coalesce(r.ultimos4, ''), '[^0-9]', '', 'g'), 4), '') and t.activa) as tarj
+         from public.recibos r
+         join public.puente_documentos d on d.tabla = 'recibos' and d.documento_id = r.id::text and d.estado = 'pendiente' and d.codigo = 'sin_foto'
+         join public.proyectos p on p.id = btrim(r.proyecto_id)
+         join public.mapeo_categoria_recibo mc on mc.categoria = lower(btrim(regexp_replace(coalesce(r.categoria, ''), '[[:space:]]+', ' ', 'g')))
+         join public.cuentas kc on kc.codigo = mc.cuenta
+        where r.estado = 'sin_foto' and r.total is not null and round(r.total, 2) > 0 and r.contabilizado_en is null
+          and lower(btrim(r.proyecto_id)) not in ('sin_asignar', 'sin asignar')
+          and kc.activa and kc.imputable
+          and (kc.tipo in ('costo', 'gasto', 'otro_gasto') or (kc.tipo = 'activo' and kc.codigo ~ '^1[3-6]'))
+          and lower(btrim(coalesce(r.metodo_pago, ''))) not in ('efectivo', 'cuenta_proveedor')
+          and not exists (select 1 from public.asientos a
+                           where a.origen_tabla = 'recibos' and a.origen_id = r.id::text and a.camino not in ('reverso', 'reverso_automatico')
+                             and not exists (select 1 from public.asientos z where z.reversa_a = a.id and z.camino = 'reverso'))
+          and not exists (select 1 from enlazados e where e.recibo = to_jsonb(r.id))),
+     -- LOS CARGOS PENDIENTES de esos montos (desde: el primer día de su ventana, elegible: los que la regla puede registrar)
+     pend as materialized (
+       select mb.id, mb.cuenta, mb.fecha, mb.fecha_transaccion, mb.monto, mb.desc_norm, mb.descripcion, mb.propuesta, k.tipo,
+              case when mb.fecha_transaccion is not null then least(mb.fecha_transaccion, mb.fecha) - 3 else mb.fecha - 7 end as desde,
+              (not (mb.posible_duplicado_de is not null and mb.duplicado is null)
+               and coalesce(mb.propuesta->>'motivo' in ('ticket_en_bandeja', 'sin_ticket'), false)) as elegible,
+              (mb.posible_duplicado_de is not null) as fue_dup
+         from public.movimientos_banco mb
+         join public.cuentas k on k.codigo = mb.cuenta
+        where mb.estado = 'pendiente' and mb.monto < 0
+          and mb.monto in (select -g.total from gastos g)),
+     -- LOS CARGOS YA REGISTRADOS a mano de esos montos, sin enlace (con las marcas de antes, ninguno lo lleva), para_unir: los que
+     -- mira la regla del gasto ya registrado (desde el corte, y con su asiento vivo)
+     reg as materialized (
+       select m2.id, m2.cuenta, m2.fecha, m2.fecha_transaccion, m2.monto, m2.descripcion, m2.asiento_id, a2.numero, a2.fecha_contable, k2.tipo,
+              case when m2.fecha_transaccion is not null then least(m2.fecha_transaccion, m2.fecha) - 3 else m2.fecha - 7 end as desde,
+              (m2.monto < 0 and m2.fecha >= (select d from corte) and a2.camino not in ('reverso', 'reverso_automatico')
+               and not exists (select 1 from public.asientos z where z.reversa_a = a2.id and z.camino = 'reverso')) as para_unir
+         from public.movimientos_banco m2
+         join public.cuentas k2 on k2.codigo = m2.cuenta
+         join public.asientos a2 on a2.id = m2.asiento_id
+        where m2.estado = 'casado' and m2.casado_clase = 'clasificado'
+          and not (a2.procedencia ? 'recibos_sin_foto')
+          and m2.monto in (select -g.total from gastos g)),
+     -- ========== LA REGLA DEL GASTO CUYO CARGO YA ESTABA REGISTRADO (como fn_bandeja_en_banco, de c17-bandeja.sql de hoy) ==========
+     -- los pares: el mismo monto al centavo, la fecha del gasto en la ventana del cargo y la tarjeta o la cuenta que dice
+     eb_pares as materialized (
+       select g.id, g.total, g.fecha, g.proyecto_id, g.obra, g.co, g.cuenta, g.cuenta_nombre, g.regla_obra, g.proveedor, g.metodo, g.dice_u4, g.tarj,
+              c.id as mov, c.fecha as mov_fecha, c.fecha_transaccion as mov_ftx, c.monto, c.descripcion, c.asiento_id, c.numero, c.fecha_contable,
+              c.cuenta as mov_cuenta
+         from gastos g
+         join reg c
+           on c.para_unir and -g.total = c.monto
+          and g.fecha between c.desde and c.fecha + 3
+          and case when g.dice_u4 then coalesce(g.tarj = c.cuenta, false)
+                   when g.metodo = 'credito' then c.tipo = 'pasivo'
+                   when g.metodo in ('debito', 'zelle') then c.tipo = 'activo'
+                   else true end),
+     -- de cada par: cuántos cargos tiene ese gasto y cuántos gastos ese cargo, si el registro dice lo mismo que el gasto (como
+     -- fn_puentes_en_banco_igual, de c3: un asiento de dos renglones por el total, a la cuenta de su categoría, con su obra y su
+     -- CO —la obra y el CO solo cuentan si esa cuenta lleva obra—), si el mes del registro sigue abierto, y si la cuenta está
+     -- conciliada hasta después del cargo
+     eb_marc as materialized (
+       select q.*, count(*) over (partition by q.id) as n_cargos, count(*) over (partition by q.mov) as n_gastos,
+              row_number() over (partition by q.id order by q.mov_fecha, q.mov) as rn,
+              (l.n_lin <> 2 or l2.monto is distinct from q.total or l.l1 is distinct from -q.total) as partido,
+              l2.cuenta as l_cuenta, nullif(btrim(l2.proyecto_id), '') as l_obra, nullif(btrim(l2.co), '') as l_co,
+              case when q.regla_obra <> 'prohibida' then nullif(q.proyecto_id, '') end as g_obra,
+              case when q.regla_obra <> 'prohibida' then q.co end as g_co,
+              exists (select 1 from public.periodos pe
+                       where pe.tipo = 'mes' and pe.estado = 'abierto' and q.fecha_contable between pe.desde and pe.hasta) as mes_abierto,
+              exists (select 1 from public.conciliaciones cc
+                       where cc.cuenta = q.mov_cuenta and cc.estado = 'confirmada' and cc.fecha_corte >= q.mov_fecha) as conciliada
+         from eb_pares q
+        cross join lateral (select count(*) as n_lin, min(x.monto) filter (where x.orden = 1) as l1
+                              from public.asiento_lineas x where x.asiento_id = q.asiento_id) l
+         left join public.asiento_lineas l2 on l2.asiento_id = q.asiento_id and l2.orden = 2),
+     eb_dif as materialized (
+       select m.*,
+              (not m.partido and m.l_cuenta is distinct from m.cuenta) as d_cuenta,
+              (not m.partido and m.l_obra is distinct from m.g_obra) as d_obra,
+              (not m.partido and m.l_co is distinct from m.g_co) as d_co
+         from eb_marc m),
+     -- un gasto, un veredicto (el de su primer cargo, por fecha). El que cuadra además con un cargo PENDIENTE se pregunta en la
+     -- tarjeta de ese cargo: aquí no se une ni se avisa
+     eb as materialized (
+       select c0.id,
+              case when exists (select 1 from pend y
+                                 where y.monto = -c0.total and c0.fecha between y.desde and y.fecha + 3
+                                   and case when c0.dice_u4 then coalesce(c0.tarj = y.cuenta, false)
+                                            when c0.metodo = 'credito' then y.tipo = 'pasivo'
+                                            when c0.metodo in ('debito', 'zelle') then y.tipo = 'activo'
+                                            else true end) then 'cargo_pendiente'
+                   when c0.n_cargos > 1 then 'dos_cargos'
+                   when c0.n_gastos > 1 then 'dos_gastos'
+                   when c0.partido then 'partido'
+                   when c0.d_cuenta then 'otra_cuenta'
+                   when c0.d_obra then 'otra_obra'
+                   when c0.d_co then 'otro_co'
+                   when c0.fecha > c0.mov_fecha then 'fecha_despues'
+                   when not c0.mes_abierto then 'mes_cerrado'
+                   when c0.conciliada then 'conciliada'
+                   when not (select solo from cfg) then 'apagado'
+                   else 'se_reconoce_solo' end as veredicto
+         from eb_dif c0
+        where c0.rn = 1),
+     -- ========== LA REGLA DEL CARGO PENDIENTE QUE CUADRA CON UN GASTO SIN FOTO (como fn_bandeja_sin_foto, de c17-bandeja.sql de hoy) ==========
+     -- las palabras que no dicen qué comercio es: las de relleno (no cuentan), las que llevan muchos comercios (no son el nombre de
+     -- ninguno) y las cadenas cuyo nombre entero son palabras de esas. Las mismas listas de la regla, copiadas de su capa
+     listas as (
+       select array['THE', 'INC', 'LLC', 'CORP', 'AND', 'COMPANY', 'SIN', 'DECIR', 'NOMBRE', 'PROVEEDOR', 'VARIOS', 'OTRO', 'OTROS',
+                    'PARA', 'CON', 'DEL', 'LOS', 'LAS', 'POR', 'UNA', 'FOTO', 'RECIBO', 'COM', 'WWW'] as paro,
+              array['SUPPLY', 'SUPPLIES', 'STORE', 'STORES', 'SHOP', 'SHOPS', 'MARKET', 'MART', 'DEPOT', 'HOME', 'CENTER', 'CENTRE',
+                    'WAREHOUSE', 'OUTLET', 'WHOLESALE', 'DISCOUNT', 'DOLLAR', 'CLUB', 'PLAZA', 'MALL', 'EXPRESS', 'STATION', 'SUPER',
+                    'SUPERMARKET', 'GROCERY', 'GROCERIES', 'PHARMACY', 'OFFICE', 'ONLINE', 'SERVICE', 'SERVICES', 'GROUP', 'SALES',
+                    'TRADING', 'DISTRIBUTORS', 'DISTRIBUTION', 'ENTERPRISES', 'SOLUTIONS', 'PRODUCTS', 'INDUSTRIAL', 'INDUSTRIES',
+                    'CONSTRUCTION', 'CONTRACTOR', 'CONTRACTORS', 'BUILDER', 'BUILDERS', 'BUILDING', 'IMPROVEMENT', 'EQUIPMENT', 'RENTAL',
+                    'RENTALS', 'RENT', 'LEASING', 'REPAIR', 'INSTALLATION', 'DELIVERY', 'SHIPPING', 'STORAGE', 'TIENDA', 'TIENDAS',
+                    'MERCADO', 'SUPERMERCADO', 'FERRETERIA', 'ALMACEN', 'BODEGA', 'DEPOSITO', 'CASA', 'CENTRO', 'FARMACIA', 'OFICINA',
+                    'TALLER', 'DISTRIBUIDORA', 'COMERCIAL', 'SERVICIO', 'SERVICIOS', 'CONSTRUCCION', 'ALQUILER', 'RENTA', 'EQUIPO',
+                    'EQUIPOS', 'ENVIO', 'FLETE', 'MATERIAL', 'MATERIALS', 'MATERIALES', 'HARDWARE', 'LUMBER', 'WOOD', 'PLUMBING',
+                    'ELECTRIC', 'ELECTRICAL', 'ELECTRICA', 'ELECTRICO', 'ELECTRICOS', 'ELECTRICIDAD', 'ELECTRONICS', 'LIGHTING', 'LIGHTS',
+                    'LAMPS', 'PAINT', 'PAINTS', 'PAINTING', 'TOOL', 'TOOLS', 'PARTS', 'TILE', 'TILES', 'FLOOR', 'FLOORS', 'FLOORING',
+                    'CARPET', 'STONE', 'MARBLE', 'GRANITE', 'CABINET', 'CABINETS', 'KITCHEN', 'KITCHENS', 'BATH', 'DOOR', 'DOORS',
+                    'WINDOW', 'WINDOWS', 'GLASS', 'ROOF', 'ROOFING', 'CONCRETE', 'CEMENT', 'BLOCK', 'SAND', 'STEEL', 'METAL', 'METALS',
+                    'IRON', 'FENCE', 'POOL', 'POOLS', 'LAWN', 'GARDEN', 'NURSERY', 'LANDSCAPE', 'LANDSCAPING', 'APPLIANCE', 'APPLIANCES',
+                    'FURNITURE', 'DRYWALL', 'INSULATION', 'CABLE', 'CABLES', 'FASTENERS', 'SCREWS', 'AIR', 'COOLING', 'HEATING', 'WASTE',
+                    'DUMPSTER', 'CLEANING', 'PERMIT', 'PERMITS', 'PINTURA', 'PINTURAS', 'MADERA', 'MADERAS', 'PLOMERIA', 'HERRAMIENTA',
+                    'HERRAMIENTAS', 'AZULEJO', 'AZULEJOS', 'LOSA', 'LOSAS', 'PISO', 'PISOS', 'CEMENTO', 'CONCRETO', 'ARENA', 'BLOQUES',
+                    'PUERTAS', 'VENTANAS', 'COCINA', 'COCINAS', 'BANO', 'BANOS', 'LUCES', 'LAMPARAS', 'TORNILLOS', 'SUMINISTROS',
+                    'LIMPIEZA', 'BASURA', 'PERMISO', 'PERMISOS', 'PIEZAS', 'REPUESTOS', 'AUTO', 'CAR', 'TRUCK', 'TRUCKS', 'TIRE', 'TIRES',
+                    'WASH', 'PARKING', 'TOLL', 'TOLLS', 'TOWING', 'GAS', 'GASOLINE', 'FUEL', 'FUELS', 'DIESEL', 'OIL', 'PETROLEUM',
+                    'FOOD', 'FOODS', 'RESTAURANT', 'CAFE', 'COFFEE', 'BAKERY', 'DELI', 'BAR', 'PIZZA', 'GRILL', 'BURGER', 'BURGERS',
+                    'TACO', 'TACOS', 'CHICKEN', 'LUNCH', 'DINNER', 'BREAKFAST', 'LIQUOR', 'WATER', 'ICE', 'HOTEL', 'MOTEL', 'INN',
+                    'LAUNDRY', 'INSURANCE', 'PHONE', 'WIRELESS', 'INTERNET', 'PRINTING', 'GASOLINA', 'GASOLINERA', 'COMBUSTIBLE',
+                    'ACEITE', 'LLANTAS', 'GOMAS', 'LAVADO', 'PEAJE', 'PEAJES', 'PARQUEO', 'ESTACIONAMIENTO', 'CAMION', 'COMIDA',
+                    'COMIDAS', 'ALMUERZO', 'DESAYUNO', 'CENA', 'RESTAURANTE', 'CAFETERIA', 'PANADERIA', 'CARNICERIA', 'AGUA', 'HIELO',
+                    'SEGURO', 'TELEFONO', 'PAYMENT', 'PURCHASE', 'CARD', 'DEBIT', 'CREDIT', 'COMPRA', 'COMPRAS', 'GASTO', 'GASTOS',
+                    'PAGO', 'PAGOS', 'TARJETA', 'MAS', 'USA', 'AMERICA', 'AMERICAN', 'NATIONAL', 'INTERNATIONAL', 'GLOBAL', 'GENERAL',
+                    'FLORIDA', 'CITY', 'COUNTY'] as comun,
+              array['HOME DEPOT', 'CITY ELECTRIC'] as marca),
+     -- los gastos que la primera pasada une a su cargo ya registrado (la regla de arriba): dejan de esperar antes de mirar los pendientes
+     u as (
+       select coalesce(array_agg(e.id), '{}'::bigint[]) as ids from eb e where e.veredicto = 'se_reconoce_solo'),
+     -- los que cuadran: el mismo monto al centavo, la fecha del gasto en la ventana del cargo y la tarjeta o la cuenta que dice
+     pares as materialized (
+       select c.id as mov, c.fecha as mov_fecha, c.fecha_transaccion as mov_ftx, c.desde as mov_desde, c.monto, c.descripcion, c.desc_norm,
+              c.cuenta as mov_cuenta, c.propuesta, c.elegible, c.fue_dup, g.*,
+              (g.dice_u4 and coalesce(g.tarj = c.cuenta, false)) as por_tarjeta,
+              nb.nombra
+         from pend c
+         join gastos g
+           on -g.total = c.monto
+          and g.fecha between c.desde and c.fecha + 3
+          and case when g.dice_u4 then coalesce(g.tarj = c.cuenta, false)
+                   when g.metodo = 'credito' then c.tipo = 'pasivo'
+                   when g.metodo in ('debito', 'zelle') then c.tipo = 'activo'
+                   else true end
+        cross join listas l
+        -- ¿EL BANCO NOMBRA A SU COMERCIO? (como fn_bandeja_nombra). Se comparan los NOMBRES, ya en palabras: el del proveedor
+        -- anotado y el del comercio que saca la Bandeja de lo que escribe el banco (sin la ciudad, el estado ni las palabras del
+        -- banco). i: la primera palabra PROPIA del proveedor (la primera que no llevan muchos comercios). Sin ninguna, no lo nombra
+        -- nadie (menos la cadena que se llama así, entera). El proveedor de una palabra: tiene que ser la primera propia del nombre
+        -- del banco. El banco con una palabra: tiene que ser la primera propia del proveedor. Y si los dos tienen dos o más: DOS
+        -- SEGUIDAS iguales, y una de ellas la primera propia del proveedor
+        cross join lateral (
+          select case when cardinality(n.p) = 0 or cardinality(n.b) = 0 then false
+                      else (select case when i.i is null then n.p = n.b and array_to_string(n.p, ' ') = any (l.marca)
+                                        when cardinality(n.p) = 1
+                                          then coalesce((select n.b[j] = n.p[1] from generate_subscripts(n.b, 1) j
+                                                          where n.b[j] <> all (l.comun) order by j limit 1), false)
+                                        when cardinality(n.b) = 1 then n.b[1] = n.p[i.i]
+                                        else exists (select 1 from generate_subscripts(n.b, 1) j
+                                                      where n.b[j] = n.p[i.i]
+                                                        and (coalesce(n.p[i.i + 1] = n.b[j + 1], false)
+                                                             or (i.i > 1 and j > 1 and n.p[i.i - 1] = n.b[j - 1]))) end
+                              from (select min(s) as i from generate_subscripts(n.p, 1) s where n.p[s] <> all (l.comun)) i) end as nombra
+            from (select (select coalesce(array_agg(w.w order by w.n), '{}')
+                            from regexp_split_to_table(case when v.prov = '' then '' else coalesce(public.fn_bandeja_comercio(v.prov), v.prov) end, ' ')
+                                   with ordinality as w(w, n)
+                           where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (l.paro)) as p,
+                         (select coalesce(array_agg(w.w order by w.n), '{}')
+                            from regexp_split_to_table(case when btrim(coalesce(c.desc_norm, '')) = '' then ''
+                                                            else coalesce(public.fn_bandeja_comercio(c.desc_norm), '') end, ' ')
+                                   with ordinality as w(w, n)
+                           where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (l.paro)) as b
+                    from (select btrim(regexp_replace(upper(translate(coalesce(g.proveedor, ''), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunAEIOUUN')),
+                                                      '[^A-Z0-9]+', ' ', 'g')) as prov) v) n) nb),
+     marc as (
+       select p.*, count(*) over (partition by p.mov) as n_gastos, count(*) over (partition by p.id) as n_cargos
+         from pares p),
+     -- LOS OTROS RECIBOS de esos montos que esperan un dato en la lista de los puentes (con foto o sin ella), tcta: la cuenta de la
+     -- tarjeta que dice, si dice una dada de alta
+     esperan as materialized (
+       select r2.id, -round(r2.total, 2) as monto, coalesce(r2.fecha, public.fn_fecha_miami(r2.creado)) as fecha,
+              (select t.cuenta from public.tarjetas t where t.ultimos4 = btrim(r2.ultimos4)) as tcta
+         from (select distinct case when d2.documento_id ~ '^-?[0-9]{1,18}$' then d2.documento_id::bigint end as recibo
+                 from public.puente_documentos d2
+                where d2.tabla = 'recibos' and d2.estado in ('pendiente', 'espera', 'error')) d2
+         join public.recibos r2 on r2.id = d2.recibo
+        where r2.contabilizado_en is null and r2.estado is distinct from 'anulado'
+          and r2.total is not null and -round(r2.total, 2) in (select c.monto from pend c)
+          and coalesce(r2.metodo_pago, '') not in ('efectivo', 'cuenta_proveedor')),
+     mira as materialized (
+       select q.*,
+              -- los que lo ESTORBAN: otro recibo de ese monto que espera, de los días de este cargo, que no es de una tarjeta de OTRA
+              -- cuenta ni uno de sus propios gastos
+              array(select e.id from esperan e
+                     where e.monto = q.monto and e.fecha between q.mov_desde and q.mov_fecha + 3
+                       and not coalesce(e.tcta <> q.mov_cuenta, false)
+                       and not exists (select 1 from pares p3 where p3.mov = q.mov and p3.id = e.id)
+                     order by e.id) as estorban,
+              -- otro cargo de ese gasto YA REGISTRADO a mano y sin unir (el mismo monto, el gasto en su ventana, de la cuenta que dice)
+              exists (select 1 from reg y
+                       where y.monto = q.monto and q.fecha between y.desde and y.fecha + 3
+                         and case when q.dice_u4 then coalesce(q.tarj = y.cuenta, false)
+                                  when q.metodo = 'credito' then y.tipo = 'pasivo'
+                                  when q.metodo in ('debito', 'zelle') then y.tipo = 'activo'
+                                  else true end) as ya,
+              (jsonb_array_length(case when jsonb_typeof(q.propuesta->'opciones') = 'array' then q.propuesta->'opciones' else '[]'::jsonb end) > 0
+               or public.fn_bandeja_prestamista(q.desc_norm) is not null) as otras,
+              exists (select 1 from public.conciliaciones cc
+                       where cc.cuenta = q.mov_cuenta and cc.estado = 'confirmada' and cc.fecha_corte >= q.mov_fecha) as conciliada
+         from marc q
+        where q.elegible),
+     -- el porqué de cada par, en el orden de la regla: dos_gastos, otro_recibo (lo único que cambia de una pasada a otra: se mira
+     -- abajo, con los que ya se fueron) y los demás
+     fin as materialized (
+       select f.*,
+              case when f.n_gastos > 1 then 'dos_gastos' end as por_antes,
+              case when f.n_cargos > 1 then 'dos_cargos'
+                   when f.ya then 'ya_registrado'
+                   when f.fecha > f.mov_fecha then 'fecha_despues'
+                   when not (f.por_tarjeta or f.nombra) then 'sin_respaldo'
+                   when not f.confirmada then 'regla_borrador'
+                   when f.metodo = 'zelle' then 'zelle'
+                   when f.otras then 'otras_opciones'
+                   when f.conciliada then 'conciliada'
+                   when f.fue_dup then 'fue_duplicado' end as por_despues
+         from mira f),
+     -- un cargo, una fila. Y lo que la rutina mira antes de registrar: que no se haya deshecho antes
+     por_cargo as materialized (
+       select f.mov, f.mov_fecha, f.monto, f.descripcion, f.mov_cuenta, count(*) as gastos,
+              (array_agg(f.id order by f.fecha, f.id))[1] as recibo1,
+              (array_agg(f.por_antes order by f.fecha, f.id))[1] as por_antes,
+              min(f.estorban) as estorban,   -- (la de su único gasto: con más de uno ya es «dos gastos»)
+              (array_agg(f.por_despues order by f.fecha, f.id))[1] as por_despues,
+              string_agg(f.id::text, ', ' order by f.fecha, f.id) as recibos,
+              string_agg(to_char(f.fecha, 'YYYY-MM-DD'), ', ' order by f.fecha, f.id) as fechas,
+              string_agg(f.obra, ' / ' order by f.fecha, f.id) as obras,
+              string_agg(coalesce(f.co, '-'), ' / ' order by f.fecha, f.id) as cos,
+              bool_or(f.co is not null) as con_co,
+              string_agg(f.cuenta || ' ' || f.cuenta_nombre, ' / ' order by f.fecha, f.id) as cuentas,
+              (exists (select 1 from public.bandeja_hechos h where h.movimiento_id = f.mov and h.deshecho_el is not null)
+               or exists (select 1 from public.banco_casados bc where bc.movimiento_id = f.mov and bc.deshecho_el is not null)) as deshecho
+         from fin f
+        group by f.mov, f.mov_fecha, f.monto, f.descripcion, f.mov_cuenta),
+     -- LAS PASADAS de la rutina, una tras otra. Los que pueden entrar solos (un solo gasto, sin ningún otro porqué, sin deshacer y con
+     -- «entra solo» encendido) entran en la pasada en que ya no los estorba nadie: en la primera se van los gastos que se unen a su
+     -- cargo ya registrado, en cada una, los gastos de los cargos que entraron en la anterior
+     cand as (
+       select c.mov, c.recibo1 as recibo, c.estorban
+         from por_cargo c
+        where c.gastos = 1 and c.por_antes is null and c.por_despues is null and not c.deshecho and (select solo from cfg)),
+     pasadas as (
+       select 0 as n, (select u.ids from u) as idos, '{}'::bigint[] as nuevos
+       union all
+       select p.n + 1, p.idos || x.nuevos, x.nuevos
+         from pasadas p
+        cross join lateral (select array_agg(c.recibo order by c.recibo) as nuevos
+                              from cand c
+                             where not (c.recibo = any (p.idos)) and c.estorban <@ p.idos) x
+        where x.nuevos is not null and p.n < 500),
+     clas as (
+       select c.*,
+              (select min(p.n) from pasadas p where c.recibo1 = any (p.nuevos)
+                  and exists (select 1 from cand k where k.mov = c.mov)) as pasada,
+              -- lo que dice la regla nada más pegar (antes de ninguna pasada), y lo que queda diciendo cuando ya no entra nada más
+              case when c.gastos = 1 and c.por_antes is null and cardinality(c.estorban) = 0 and c.por_despues is null
+                   then case when c.deshecho then 'deshecho' when not (select solo from cfg) then 'apagado' else 'unico' end
+                   else coalesce(c.por_antes, case when cardinality(c.estorban) > 0 then 'otro_recibo' end, c.por_despues) end as al_pegar,
+              case when c.gastos = 1 and c.por_antes is null and c.estorban <@ (select p.idos from pasadas p order by p.n desc limit 1)
+                        and c.por_despues is null
+                   then case when c.deshecho then 'deshecho' when not (select solo from cfg) then 'apagado' else 'unico' end
+                   else coalesce(c.por_antes,
+                                 case when not (c.estorban <@ (select p.idos from pasadas p order by p.n desc limit 1)) then 'otro_recibo' end,
+                                 c.por_despues) end as al_final
+         from por_cargo c),
+     -- los gastos sin foto que esperan, por categoría: con la regla confirmada o no
+     cats as (
+       select g.cat, g.n, mc.categoria is not null as con_regla, mc.confirmado_el is not null as confirmada
+         from (select lower(btrim(regexp_replace(coalesce(r.categoria, ''), '[[:space:]]+', ' ', 'g'))) as cat, count(*) as n
+                 from public.recibos r
+                 join public.puente_documentos d
+                   on d.tabla = 'recibos' and d.documento_id = r.id::text and d.estado = 'pendiente' and d.codigo = 'sin_foto'
+                where r.estado = 'sin_foto' and r.total is not null and round(r.total, 2) > 0 and r.contabilizado_en is null
+                group by 1) g
+         left join public.mapeo_categoria_recibo mc on mc.categoria = g.cat),
+     filas as (
+       select 0 as orden, null::int as pas, null::date as f, null::uuid as mov, '0 resumen' as que, null::date as fecha_del_cargo, null::numeric as monto,
+              null::text as dice_el_banco, null::text as cuenta_del_cargo, null::text as recibo_del_gasto, null::text as fecha_del_gasto,
+              null::text as obra, null::text as co, null::text as cuenta_del_gasto,
+              format('Con el arreglo pegado, de %s del banco que %s exacto con un gasto de Operaciones sin foto: ENTRAN SOLOS %s (por %s) en la primera '
+                     'pasada de la Bandeja%s%s, y ESPERAN TU «ASÍ ES» %s. Gastos sin foto que esperan: %s.%s%s Lo de «entra solo» está %s. '
+                     'Marcas de la base: puentes %s, banco %s, Bandeja %s%s.',
+                     case (select count(*) from clas) when 1 then '1 cargo pendiente' else (select count(*) from clas) || ' cargos pendientes' end,
+                     case (select count(*) from clas) when 1 then 'cuadra' else 'cuadran' end,
+                     (select count(*) from clas where pasada = 1), '$' || to_char(coalesce((select sum(-monto) from clas where pasada = 1), 0), 'FM999,999,990.00'),
+                     case when exists (select 1 from clas where pasada > 1)
+                          then format(' y %s más en las pasadas siguientes (por %s)', (select count(*) from clas where pasada > 1),
+                                      '$' || to_char((select sum(-monto) from clas where pasada > 1), 'FM999,999,990.00')) else '' end,
+                     case when (select count(*) from clas where pasada = 1) <> (select count(*) from clas where al_pegar = 'unico')
+                          then format(' (nada más pegar, la Bandeja cuenta %s como el caso sin dudas, que es lo que dice el arreglo en su última tabla: '
+                                      'los demás de la primera pasada entran porque antes se une a su cargo ya registrado el gasto que los estorba)',
+                                      (select count(*) from clas where al_pegar = 'unico')) else '' end,
+                     (select count(*) from clas where pasada is null),
+                     coalesce((select sum(n) from cats), 0),
+                     coalesce((select ' Con la regla de su categoría SIN CONFIRMAR (sus cargos no entran solos): ' || string_agg(format('%s (%s)', cat, n), ', ' order by n desc, cat) || '.'
+                                 from cats where con_regla and not confirmada), ''),
+                     coalesce((select ' Sin regla para su categoría (no se proponen): ' || string_agg(format('%s (%s)', case when cat = '' then 'sin categoría' else cat end, n), ', ' order by n desc, cat) || '.'
+                                 from cats where not con_regla), ''),
+                     case when (select solo from cfg) then 'encendido' else 'APAGADO: ninguno entraría solo' end,
+                     m.c3, m.c6, m.c17,
+                     case when m.c3 = 2026120901 and m.c6 = 2026121801 and m.c17 = 2026121803 then ' (las de antes del arreglo: bien)'
+                          when m.c3 = 2026122301 and m.c6 = 2026122301 and m.c17 = 2026122301
+                          then ' (OJO: el arreglo YA está pegado, y lo que vale ahora es lo que dice la Bandeja)'
+                          when m.c3 = 2026122301 and m.c6 = 2026122301 and m.c17 = 2026121803
+                          then ' (OJO: está pegada la primera parte del arreglo y falta la segunda: pégala)'
+                          else ' (OJO: no son las de antes del arreglo —2026120901, 2026121801 y 2026121803—: el arreglo no entraría así)' end) as por_que,
+              null::text as para_revisar
+         from marcas m
+       union all
+       select 1, c.pasada, c.mov_fecha, c.mov, '1 entra solo', c.mov_fecha, -c.monto, c.descripcion,
+              c.mov_cuenta || coalesce(' ' || (select k.nombre from public.cuentas k where k.codigo = c.mov_cuenta), ''),
+              c.recibos, c.fechas, c.obras, case when c.con_co then c.cos end, c.cuentas,
+              case when c.pasada = 1 and c.al_pegar = 'unico'
+                   then 'en la primera pasada de la Bandeja: entra con la obra, el CO y la cuenta de ese gasto, y queda enlazado a él'
+                   when c.pasada = 1
+                   then 'en la primera pasada de la Bandeja: hoy lo estorba otro gasto por ese monto, que en esa misma pasada queda unido a su cargo ya registrado, y '
+                        'entonces este entra con la obra, el CO y la cuenta de su gasto, y queda enlazado a él'
+                   else format('en la pasada %s de la Bandeja (pasa sola dos veces al día, y cada vez que la abres): hoy lo estorba otro gasto por ese monto, que entra antes con su propio cargo, y '
+                               'entonces este entra con la obra, el CO y la cuenta de su gasto, y queda enlazado a él', c.pasada) end,
+              format('movimiento %s · recibos %s · al pegar: %s · pasada %s', c.mov, c.recibos, c.al_pegar, c.pasada)
+         from clas c where c.pasada is not null
+       union all
+       select 2, null, c.mov_fecha, c.mov, '2 espera tu «Así es»', c.mov_fecha, -c.monto, c.descripcion,
+              c.mov_cuenta || coalesce(' ' || (select k.nombre from public.cuentas k where k.codigo = c.mov_cuenta), ''),
+              c.recibos, c.fechas, c.obras, case when c.con_co then c.cos end, c.cuentas,
+              case c.al_final
+                when 'deshecho' then 'ya deshiciste su registro una vez, y lo deshecho no entra solo otra vez'
+                when 'apagado' then 'entraría solo, pero lo de «entra solo» está apagado'
+                when 'dos_gastos' then 'hay más de un gasto por ese monto, y la tarjeta pregunta cuál es'
+                when 'otro_recibo' then 'hay además otro recibo por ese monto esperando un dato'
+                when 'dos_cargos' then 'ese gasto cuadra con dos cargos del banco, y la tarjeta pregunta si es este'
+                when 'ya_registrado' then 'ese gasto cuadra también con otro cargo que ya registraste a mano: la tarjeta pregunta cuál de los dos es su compra'
+                when 'fecha_despues' then 'el gasto está fechado después del cargo'
+                when 'sin_respaldo' then 'ni la tarjeta ni el nombre del comercio lo confirman (solo el monto y la fecha)'
+                when 'regla_borrador' then 'la regla de su categoría está sin confirmar'
+                when 'zelle' then 'es un Zelle'
+                when 'otras_opciones' then 'el banco también lo ve como otra cosa (el pago a un proveedor o a un prestamista)'
+                when 'conciliada' then 'el cargo cae dentro de una conciliación ya confirmada'
+                when 'fue_duplicado' then 'este cargo se parecía a otro y dijiste que no era el mismo: se confirma de un toque'
+                else 'se pregunta' end,
+              format('movimiento %s · recibos %s · al pegar: %s · queda: %s', c.mov, c.recibos, c.al_pegar, c.al_final)
+         from clas c where c.pasada is null)
+select x.que, x.fecha_del_cargo, x.monto, x.dice_el_banco, x.cuenta_del_cargo, x.recibo_del_gasto, x.fecha_del_gasto, x.obra, x.co,
+       x.cuenta_del_gasto, x.por_que, x.para_revisar
+  from filas x
+ order by x.orden, x.pas, x.f, x.mov, x.recibo_del_gasto;

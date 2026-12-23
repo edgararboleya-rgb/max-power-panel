@@ -393,8 +393,12 @@
 --     después, lo dice: deshacer y registrar otra vez). El cuadre 20 sabe
 --     que esos registros llevan la obra del gasto.
 --   Encima de producción (c17 2026121803): este archivo DESPUÉS de c3 y de
---   c6 de hoy, o solo docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql (c3,
---   c6 y c17 a la vez). Pruebas, de c17-pruebas.sql: de la 120 a la 126 (con
+--   c6 de hoy, o solo el arreglo del 23-dic en sus dos partes, que lleva
+--   esto y lo demás de ese día:
+--   docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-1de2.sql (c3
+--   y c6) y después -2de2.sql (este archivo). (El arreglo del 20-dic que
+--   había solo para esto nunca se pegó y se quitó del repositorio el
+--   23-dic.) Pruebas, de c17-pruebas.sql: de la 120 a la 126 (con
 --   la c17 de antes fallan las siete; la 126 son las razones que no tocan
 --   las demás: sin obra, «sin_asignar», sin cuenta, un prestamista y una
 --   conciliación confirmada). Dos sesiones a la vez (la puerta y la foto,

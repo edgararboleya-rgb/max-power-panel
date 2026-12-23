@@ -2448,9 +2448,12 @@
 --   · LA MARCA SUBE a 2026122001 (en el primer «Casar» lo pendiente se
 --     propone otra vez).
 --   Encima de producción (c6 2026121801): este archivo (entero o sus tres
---   partes) DESPUÉS de c3 y ANTES de c17, o solo
---   docs/conta/arreglos/2026-12-20-gasto-sin-foto.sql (c3, c6 y c17 a la
---   vez). Pruebas, de c6-pruebas.sql: de la 209 a la 215 y la 217 (con el
+--   partes) DESPUÉS de c3 y ANTES de c17, o solo el arreglo del 23-dic en
+--   sus dos partes, que lleva esto y lo demás de ese día:
+--   docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-1de2.sql (c3
+--   y c6) y después -2de2.sql (c17). (El arreglo del 20-dic que había solo
+--   para esto nunca se pegó y se quitó del repositorio el 23-dic.)
+--   Pruebas, de c6-pruebas.sql: de la 209 a la 215 y la 217 (con el
 --   c6 de antes fallan las ocho; sin c17 pegada, de la 209 a la 215 se
 --   omiten y la 217 corre). Dos sesiones a la vez (la puerta y la foto,
 --   deshacer y la foto): la escena 7 de pruebas/conta/c6-concurrencia.sh.
