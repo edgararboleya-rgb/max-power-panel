@@ -4055,6 +4055,52 @@ comment on function public.fn_bandeja_grande(uuid) is 'c17: las salidas de una c
 --     se escribe por decir algo, en inglés y en español.
 -- Lo que deja de contar como «lo nombra» se pregunta de un toque (por:
 -- sin_respaldo): nunca se pierde, solo deja de entrar solo.
+-- (23-dic-2026, revisión de la entrega única) EL MISMO NOMBRE, ENTERO. Con lo
+-- de arriba, y el nombre como único respaldo, todavía entraba solo el cargo
+-- de OTRO comercio: el que empieza por las mismas dos palabras («Zzcosta
+-- Zzbahia Electric Supply» y «ZZCOSTA ZZBAHIA TAN»), el que lleva la única
+-- palabra del proveedor («Zzperal» y «ZZPERAL TIRE SHOP») y la cadena cuando
+-- el proveedor es otro comercio que empieza como ella («Shell Zzmaderas» y
+-- «SHELL OIL»). Medido con 1.157 pares hechos para esto (el mismo comercio y
+-- otro, en las formas en que escribe el banco): de 668 de otro comercio
+-- decía que sí a 522. LA COMPARACIÓN DE HOY SUSTITUYE A LAS DOS DE ARRIBA
+-- (las dos palabras seguidas y la primera palabra propia); con ella, a
+-- ninguno:
+--   · EL PROVEEDOR, TAL COMO SE ANOTÓ (sin acentos ni signos; ya no pasa por
+--     fn_bandeja_comercio), y EL NOMBRE QUE ESCRIBE EL BANCO tienen que ser el
+--     mismo nombre, ENTERO: las mismas palabras en el mismo orden, sin las de
+--     relleno (THE, INC, LLC, COM…), comparadas pegadas («Wal-Mart» es
+--     WALMART y «ZZPERALSUPPLY.COM» es «Zzperal Supply»).
+--   · EL NOMBRE QUE ESCRIBE EL BANCO es el de fn_bandeja_comercio MÁS LO QUE
+--     LE SIGUE hasta el primer número (ella lo corta a tres palabras y deja
+--     las cadenas en su marca: de «SHELL OIL» y de «SHELL ZZ HARDWARE» da
+--     SHELL), sin el estado ni su ciudad: una palabra, o dos o tres si
+--     empieza o acaba como las ciudades que las tienen.
+--   · LA CADENA CON SU APELLIDO DE SIEMPRE ES LA CADENA (c_cola: «SHELL OIL»,
+--     «MURPHY USA», «SUNBELT RENTALS», «COSTCO WHSE»… son SHELL, MURPHY,
+--     SUNBELT, COSTCO), en los dos lados: «Shell» nombra a «SHELL OIL 57444»
+--     y no a «SHELL ZZ HARDWARE».
+--   · NO SE SABE CÓMO ACABA EL NOMBRE, Y NO CUENTA: si el banco lo cortó en la
+--     letra veinte y le pegó la ciudad (la cartera del teléfono o las letras
+--     del procesador delante) y el corte cae en lo que parecía la ciudad; si
+--     lo que parecía la ciudad es una palabra de las que llevan los comercios
+--     («ZZPERAL SUPPLY FL»); si el nombre no está tal cual en el texto y
+--     tiene tres palabras; o si justo delante hay una palabra que
+--     fn_bandeja_comercio quita por ser del banco y que también empieza
+--     nombres («ON THE ZZBORDE», «BILL ZZPERAL ELECTRIC»).
+--   · Y UNA PALABRA PROPIA, como antes: tres letras o más, solo letras, que
+--     no sea de las que llevan muchos comercios; o la cadena que se llama
+--     con palabras de esas, entera (HOME DEPOT, CITY ELECTRIC).
+-- Siguen contando los de todos los días: la sigla de tres letras con su
+-- número de tienda, con la referencia pegada a la ciudad o con el teléfono;
+-- «Home Depot» y «Lowe's» con la cartera del teléfono y el nombre cortado.
+-- Dejan de contar, y se preguntan de un toque: el proveedor anotado más
+-- largo o más corto que el nombre del banco («Home Depot Tampa», «Zzperal» y
+-- «ZZPERAL GRILL»), el nombre que el banco cortó y el que trae delante
+-- «PAYPAL». LO QUE QUEDA (no se puede cerrar sin que pregunten los de todos
+-- los días): un texto del banco SIN ciudad y SIN número donde entre el
+-- nombre y el estado hay una sola palabra que no es de oficio («ZZPERAL
+-- ZZHERMANOS FL») se lee como «ZZPERAL» y su ciudad.
 -- (23-dic-2026, cierre de C-F43) LAS PALABRAS DE UN NOMBRE, y la comparación de
 -- dos nombres ya en palabras. fn_bandeja_nombra hacía las dos cosas en cada
 -- par (pasar los dos textos por fn_bandeja_comercio, que es lo que cuesta);
@@ -4062,11 +4108,11 @@ comment on function public.fn_bandeja_grande(uuid) is 'c17: las salidas de una c
 -- y con la Bandeja llena eso era lo lento. Partido en dos, el nombre de cada
 -- gasto se saca UNA vez por lectura (fn_bandeja_sin_foto_lote) y el de cada
 -- cargo una vez por tarjeta, solo si hace falta.
---   · fn_bandeja_nombra_palabras(texto, es_proveedor): las palabras que
---     cuentan de un nombre (tres letras o más, solo letras, sin las de
---     relleno), en su orden. Del proveedor anotado (sin acentos ni signos) o
---     de lo que escribe el banco (su desc_norm), los dos por
---     fn_bandeja_comercio.
+--   · fn_bandeja_nombra_palabras(texto, es_proveedor): las palabras de un
+--     nombre, en su orden y sin las de relleno. Del proveedor anotado (sin
+--     acentos ni signos) o de lo que escribe el banco (su desc_norm: el
+--     nombre de fn_bandeja_comercio y lo que le sigue; al final, «+» si no
+--     se sabe cómo acaba y «?» delante de cada palabra de la ciudad).
 --   · fn_bandeja_nombra_cuadra(proveedor, banco): la comparación (abajo).
 -- Solo comparan textos: no leen ninguna tabla.
 create or replace function public.fn_bandeja_nombra_palabras(p_texto text, p_proveedor boolean) returns text[]
@@ -4074,31 +4120,165 @@ language plpgsql immutable
 set search_path = public, pg_temp
 as $$
 declare
-  c_paro  constant text[] := array['THE', 'INC', 'LLC', 'CORP', 'AND', 'COMPANY', 'SIN', 'DECIR', 'NOMBRE', 'PROVEEDOR', 'VARIOS', 'OTRO',
-                                   'OTROS', 'PARA', 'CON', 'DEL', 'LOS', 'LAS', 'POR', 'UNA', 'FOTO', 'RECIBO', 'COM', 'WWW'];
+  -- LAS DE RELLENO: no son del nombre de nadie (la forma de la empresa, la unión, lo de una dirección de internet y cómo se paga)
+  c_paro     constant text[] := array['THE', 'OF', 'AND', 'Y', 'E', 'INC', 'LLC', 'CORP', 'LTD', 'CO', 'COMPANY', 'COM', 'WWW', 'NET', 'ORG',
+                                      'HTTP', 'HTTPS', 'AUTOPAY', 'PAYMENT', 'PAYMENTS', 'PMT', 'PMTS', 'PYMT', 'EPAY', 'EPAYMENT', 'BILLPAY',
+                                      'PPD', 'CCD', 'ACH', 'ID'];
+  -- LA CADENA CON SU APELLIDO DE SIEMPRE ES LA CADENA: «|el nombre entero, pegado=la marca|». Solo nombres enteros de cadenas
+  c_cola     constant text := '|SHELLOIL=SHELL|MURPHYUSA=MURPHY|MURPHYEXPRESS=MURPHY|MARATHONPETRO=MARATHON|MARATHONPETROLEUM=MARATHON|'
+                              'SUNBELTRENTALS=SUNBELT|HARBORFREIGHTTOOLS=HARBOR FREIGHT|NORTHERNTOOLEQUIP=NORTHERN TOOL|'
+                              'NORTHERNTOOLEQUIPMENT=NORTHERN TOOL|ADVANCEAUTOPARTS=ADVANCE AUTO|OREILLYAUTOPARTS=OREILLY|'
+                              'CITYELECTRICSUPPLY=CITY ELECTRIC|GRAYBARELECTRIC=GRAYBAR|FERGUSONENT=FERGUSON|FERGUSONENTERPRISES=FERGUSON|'
+                              'WESCODIST=WESCO|WESCODISTRIBUTION=WESCO|WWGRAINGER=GRAINGER|ULINESHIPSUPPLIES=ULINE|COSTCOWHSE=COSTCO|'
+                              'COSTCOWHOLESALE=COSTCO|COSTCOGAS=COSTCO|CVSPHARMACY=CVS|PUBLIXSUPERMAR=PUBLIX|PUBLIXSUPERMARKET=PUBLIX|'
+                              'PUBLIXSUPERMARKETS=PUBLIX|STARBUCKSSTORE=STARBUCKS|DUNKINDONUTS=DUNKIN|WALMARTSUPERCENTER=WALMART|'
+                              'EXXONMOBIL=EXXON|AMAZONMKTPL=AMAZON|AMAZONMKTPLACE=AMAZON|AMAZONMARKETPLACE=AMAZON|AMAZONPRIME=AMAZON|';
+  -- (las listas de fn_bandeja_comercio, iguales: la cadena escrita de otra forma, la cartera del teléfono, los estados y la ciudad
+  -- de dos o tres palabras)
+  c_alias    constant text[] := array['WAL MART=WALMART', 'WM SUPERCENTER=WALMART', 'SAMSCLUB=SAMS CLUB', 'O REILLY=OREILLY',
+                                      'WALGREEN=WALGREENS'];
+  c_cartera  constant text[] := array['APLPAY', 'APPLEPAY', 'GGLPAY', 'GOOGLEPAY', 'GPAY'];
+  -- (palabras que fn_bandeja_comercio quita de delante por ser del banco y que también empiezan nombres: «ON THE BORDER»)
+  c_antes    constant text[] := array['ON', 'BILL', 'DIRECT', 'WEB', 'ONLINE', 'INTERNET', 'ELECTRONIC', 'CARD', 'CREDIT'];
+  c_estados  constant text[] := array['AK', 'AZ', 'AR', 'CA', 'CT', 'FL', 'GA', 'IL', 'IA', 'KS', 'KY', 'MD', 'MA', 'MI', 'MN', 'MS',
+                                      'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT',
+                                      'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'DC', 'PR'];
+  c_ciudad   constant text[] := array['SAN', 'SAINT', 'ST', 'SANTA', 'FORT', 'FT', 'NEW', 'PORT', 'LAS', 'LOS', 'BOCA', 'CAPE', 'PUNTA',
+                                      'WINTER', 'CORAL', 'PALM', 'LAKE', 'WEST', 'NORTH', 'SOUTH', 'EAST'];
+  c_ciudad_f constant text[] := array['BEACH', 'CITY', 'SPRINGS', 'PARK', 'GARDENS', 'LAKES', 'HEIGHTS', 'HILLS', 'HARBOR', 'SHORES'];
+  c_letras   constant text := 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  c_dig      constant text := '0123456789';
   v_txt   text;
-  v_p     text[];
+  v0      text;
+  v_com   text;
+  x       text;
+  m       text[];
+  v_w     text[];
+  v_a     text[];           -- (lo que el banco escribe delante del nombre, sin «THE»)
+  v_p     text[] := '{}';   -- (las palabras del nombre)
+  v_x     text[] := '{}';   -- (lo que sigue al nombre en lo que escribe el banco, hasta el primer número)
+  v_c     text[] := '{}';   -- (las palabras de la ciudad, marcadas)
+  v_pos   int := 0;
+  v_len   int;
+  v_n     int;
+  v_k     int;
+  v_d     int;
 begin
   if coalesce(p_proveedor, false) then
+    -- EL PROVEEDOR, como se anotó: sin acentos ni signos, y «LOWE S» es LOWES
     v_txt := btrim(regexp_replace(upper(translate(coalesce(p_texto, ''), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunAEIOUUN')), '[^A-Z0-9]+', ' ', 'g'));
-    if v_txt = '' then
-      return '{}';
+    if position(' S ' in v_txt || ' ') > 0 then
+      v_txt := regexp_replace(v_txt, '\m([A-Z]{3,}) S\M', '\1S', 'g');
     end if;
-    v_txt := coalesce(fn_bandeja_comercio(v_txt), v_txt);
+    v_com := v_txt;
   else
-    if btrim(coalesce(p_texto, '')) = '' then
-      return '{}';
-    end if;
-    v_txt := coalesce(fn_bandeja_comercio(p_texto), '');
+    -- (los signos que se usan aquí por dentro —«?», «+», «|» y «=»— no pueden venir del texto: en un desc_norm no los hay)
+    v0 := translate(p_texto, '?+|=', '    ');
+    v_com := coalesce(fn_bandeja_comercio(v0), '');
   end if;
-  select coalesce(array_agg(w.w order by w.n), '{}') into v_p
-    from regexp_split_to_table(v_txt, ' ') with ordinality as w(w, n)
-   where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (c_paro);
-  return v_p;
+  if v_com = '' then
+    return '{}';
+  end if;
+  foreach x in array string_to_array(v_com, ' ') loop
+    if x <> all (c_paro) then
+      v_p := v_p || x;
+    end if;
+  end loop;
+  if not coalesce(p_proveedor, false) then
+    -- EL BANCO: el mismo texto que lee fn_bandeja_comercio, para ver QUÉ SIGUE al nombre que ella da
+    v_txt := upper(btrim(v0));
+    if position('ORIG CO NAME ' in v_txt) > 0 then
+      m := regexp_match(v_txt, 'ORIG CO NAME (.+?)(?: ORIG ID| CO ENTRY| SEC | DESC | IND ID| IND NAME| TRN |$)');
+      if m is not null then
+        v_txt := m[1];
+      end if;
+    end if;
+    v0 := btrim(translate(v_txt, '#*&', '   '));
+    v_txt := v0;
+    if position(' S ' in v_txt || ' ') > 0 then
+      v_txt := regexp_replace(v_txt, '\m([A-Z]{3,}) S\M', '\1S', 'g');
+    end if;
+    v_w := array_remove(string_to_array(v_txt, ' '), '');
+    v_txt := ' ' || array_to_string(v_w, ' ') || ' ';
+    v_len := length(v_com);
+    v_pos := position(' ' || v_com || ' ' in v_txt);
+    if v_pos = 0 then
+      -- (la cadena que el banco escribe de otra forma: «WAL MART», «O REILLY»)
+      foreach x in array c_alias loop
+        if split_part(x, '=', 2) = v_com and position(' ' || split_part(x, '=', 1) || ' ' in v_txt) > 0 then
+          v_len := length(split_part(x, '=', 1));
+          v_pos := position(' ' || split_part(x, '=', 1) || ' ' in v_txt);
+          exit;
+        end if;
+      end loop;
+    end if;
+    if v_pos = 0 then
+      -- (el nombre no está tal cual en lo que escribe el banco. De una o dos palabras es una cadena que el banco cortó o una
+      -- plataforma, y vale como la da fn_bandeja_comercio; de tres, no se sabe cómo sigue: «+», que no casa con nada)
+      if v_com like '% % %' then
+        return v_p || '+'::text;
+      end if;
+    else
+      -- (justo delante del nombre, una palabra de las que también empiezan nombres: no se sabe si era del nombre. «+»)
+      v_a := array_remove(string_to_array(btrim(left(v_txt, v_pos)), ' '), 'THE');
+      if v_a[cardinality(v_a)] = any (c_antes) then
+        return v_p || '+'::text;
+      end if;
+      foreach x in array string_to_array(btrim(substr(v_txt, v_pos + v_len + 2)), ' ') loop
+        exit when translate(x, c_dig, '') <> x;
+        if x <> all (c_paro) then
+          v_x := v_x || x;
+        end if;
+      end loop;
+      v_n := cardinality(v_x);
+      v_k := v_n;   -- (cuántas de esas palabras son del nombre: todas, menos la ciudad y el estado)
+      if v_n >= 1 and v_x[v_n] = any (c_estados) then
+        -- EL ESTADO Y SU CIUDAD: la ciudad es una palabra, o dos o tres si empieza o acaba como las que lo son. Una de esas
+        -- palabras sola («WEST», «BEACH») no es una ciudad: es del nombre
+        v_k := greatest(v_n - 2, 0);
+        if v_n = 2 and (v_x[1] = any (c_ciudad) or v_x[1] = any (c_ciudad_f)) then
+          v_k := 1;
+        elsif v_k >= 1 and (v_x[v_k] = any (c_ciudad) or v_x[v_k + 1] = any (c_ciudad_f)) then
+          v_k := v_k - 1;
+          if v_k >= 1 and v_x[v_k] = any (c_ciudad) then
+            v_k := v_k - 1;
+          end if;
+        end if;
+        -- EL CORTE DEL BANCO. Con la cartera del teléfono delante, o las dos letras del procesador y su número, el banco escribe
+        -- veinte letras justas y les pega la ciudad. Si el corte (la letra veinte, o hasta tres antes: una por cada cosa del
+        -- procesador que había delante, como en fn_bandeja_comercio) cae dentro de lo que parecía la ciudad, es el final del
+        -- nombre pegado a ella y no se sabe cómo acaba: «+»
+        v_d := case when v_w[1] = any (c_cartera) then cardinality(v_a) - 1
+                    when length(v_w[1]) <= 2 and length(v_w[2]) >= 3 and translate(v_w[2], c_dig, '') = '' then 2 end;
+        if v_d is not null then
+          for j in reverse 20 .. 20 - least(v_d, 3) loop
+            if j < length(v0) and position(substr(v0, j, 1) in c_letras) > 0 and position(substr(v0, j + 1, 1) in c_letras) > 0
+               and (reverse(split_part(reverse(left(v0, j)), ' ', 1)) || split_part(substr(v0, j + 1), ' ', 1)) = any (v_x[v_k + 1:v_n - 1]) then
+              return v_p || '+'::text;
+            end if;
+          end loop;
+        end if;
+        -- (las palabras de la ciudad que no son de esas listas van marcadas con «?»: si alguna es de las que llevan los comercios
+        -- —«ZZ SUPPLY FL»—, no era la ciudad, y la comparación dice que no)
+        for j in v_k + 1 .. v_n - 1 loop
+          if v_x[j] <> all (c_ciudad) and v_x[j] <> all (c_ciudad_f) then
+            v_c := v_c || ('?' || v_x[j]);
+          end if;
+        end loop;
+      end if;
+      v_p := v_p || v_x[1:v_k];
+    end if;
+  end if;
+  x := array_to_string(v_p, '');
+  v_pos := position('|' || x || '=' in c_cola);
+  if v_pos > 0 then
+    v_p := string_to_array(split_part(substr(c_cola, v_pos + length(x) + 2), '|', 1), ' ');
+  end if;
+  return v_p || v_c;
 end $$;
 revoke execute on function public.fn_bandeja_nombra_palabras(text, boolean) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_nombra_palabras(text, boolean) to authenticated;
-comment on function public.fn_bandeja_nombra_palabras(text, boolean) is 'c17: (C-F43, 23-dic) las palabras que cuentan del nombre de un comercio, en su orden: del proveedor anotado en un gasto (verdadero) o de lo que escribe el banco (su desc_norm), pasados por fn_bandeja_comercio; de tres letras o más, solo letras, sin las de relleno. Solo mira el texto.';
+comment on function public.fn_bandeja_nombra_palabras(text, boolean) is 'c17: (C-F43, 23-dic) las palabras del nombre de un comercio, en su orden y sin las de relleno: del proveedor anotado en un gasto (verdadero), tal como se anotó, o del que escribe el banco (su desc_norm): el que da fn_bandeja_comercio más lo que sigue a ese nombre hasta el primer número, sin la ciudad ni el estado; la cadena con su apellido de siempre, por su marca. En el del banco, al final, «+» si no se sabe cómo acaba el nombre, y «?» delante de cada palabra de la ciudad. Solo mira el texto.';
 
 create or replace function public.fn_bandeja_nombra_cuadra(p_proveedor text[], p_banco text[]) returns boolean
 language plpgsql immutable
@@ -4137,54 +4317,44 @@ declare
     'SEGURO', 'TELEFONO',
     -- (lo que pone el banco, lo que se escribe por decir algo, y dónde queda)
     'PAYMENT', 'PURCHASE', 'CARD', 'DEBIT', 'CREDIT', 'COMPRA', 'COMPRAS', 'GASTO', 'GASTOS', 'PAGO', 'PAGOS', 'TARJETA', 'MAS', 'USA',
-    'AMERICA', 'AMERICAN', 'NATIONAL', 'INTERNATIONAL', 'GLOBAL', 'GENERAL', 'FLORIDA', 'CITY', 'COUNTY'];
+    'AMERICA', 'AMERICAN', 'NATIONAL', 'INTERNATIONAL', 'GLOBAL', 'GENERAL', 'FLORIDA', 'CITY', 'COUNTY',
+    -- (lo que se anota por no decir el nombre: antes eran de relleno; ahora no son el nombre de nadie)
+    'SIN', 'DECIR', 'NOMBRE', 'PROVEEDOR', 'VARIOS', 'OTRO', 'OTROS', 'PARA', 'CON', 'DEL', 'LOS', 'LAS', 'POR', 'UNA', 'FOTO', 'RECIBO'];
   -- LAS CADENAS CUYO NOMBRE ENTERO SON PALABRAS DE ESAS (las que fn_bandeja_comercio conoce por su marca): valen solo enteras
   c_marca constant text[] := array['HOME DEPOT', 'CITY ELECTRIC'];
+  c_letras constant text := 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   v_p     text[] := coalesce(p_proveedor, '{}');
   v_n     text[] := coalesce(p_banco, '{}');
-  v_i     int;   -- (la primera palabra PROPIA del proveedor: la primera que no llevan muchos comercios)
-  v_j     int;
+  v_nom   text := '';   -- (el nombre que escribe el banco, entero y pegado)
+  x       text;
 begin
   if cardinality(v_p) = 0 or cardinality(v_n) = 0 then
     return false;
   end if;
-  for i in 1 .. cardinality(v_p) loop
-    if v_p[i] <> all (c_comun) then
-      v_i := i;
-      exit;
+  foreach x in array v_n loop
+    if left(x, 1) <> '?' then
+      v_nom := v_nom || x;
+    elsif substr(x, 2) = any (c_comun) then
+      -- (lo que parecía la ciudad lleva una palabra de comercio: es parte del nombre, y no se sabe dónde acaba)
+      return false;
     end if;
   end loop;
-  if v_i is null then
-    -- (un proveedor sin ninguna palabra propia —«Gasolina», «Tile Depot»— no es el nombre de nadie: nunca lo nombra el banco. Menos
-    -- la cadena que se llama así, entera)
-    return v_p = v_n and array_to_string(v_p, ' ') = any (c_marca);
-  end if;
-  if cardinality(v_p) = 1 then
-    -- (el proveedor es una sola palabra: tiene que ser también LA PRIMERA PROPIA del nombre que escribe el banco; «Gasolina» —aunque
-    -- no estuviera en la lista— no es «ZZDOS GASOLINA Y MAS»)
-    for j in 1 .. cardinality(v_n) loop
-      if v_n[j] <> all (c_comun) then
-        return v_n[j] = v_p[1];
-      end if;
-    end loop;
+  -- EL MISMO NOMBRE, ENTERO (pegado: «WAL MART» es WALMART). El «+» de un nombre que no se sabe cómo acaba no casa con nada
+  if array_to_string(v_p, '') <> v_nom then
     return false;
   end if;
-  if cardinality(v_n) = 1 then
-    -- (el banco escribe una sola palabra: tiene que ser la primera propia del proveedor)
-    return v_n[1] = v_p[v_i];
-  end if;
-  -- (los dos nombres tienen dos palabras o más: DOS SEGUIDAS, y una de ellas la primera propia del proveedor)
-  for j in 1 .. cardinality(v_n) loop
-    if v_n[j] = v_p[v_i]
-       and (coalesce(v_p[v_i + 1] = v_n[j + 1], false) or (v_i > 1 and j > 1 and v_p[v_i - 1] = v_n[j - 1])) then
+  -- y con una palabra PROPIA (tres letras o más, solo letras, que no lleven muchos comercios): «Gasolina», «Tile Depot» o «ZQ
+  -- Electric Supply» no son el nombre de nadie. Menos la cadena que se llama así, entera
+  foreach x in array v_p loop
+    if length(x) >= 3 and translate(x, c_letras, '') = '' and x <> all (c_comun) then
       return true;
     end if;
   end loop;
-  return false;
+  return array_to_string(v_p, ' ') = any (c_marca);
 end $$;
 revoke execute on function public.fn_bandeja_nombra_cuadra(text[], text[]) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_nombra_cuadra(text[], text[]) to authenticated;
-comment on function public.fn_bandeja_nombra_cuadra(text[], text[]) is 'c17: (C-F43, 23-dic) ¿dos nombres, ya en palabras (fn_bandeja_nombra_palabras), son el mismo comercio?: el del proveedor anotado y el que escribe el banco. Solo compara las palabras.';
+comment on function public.fn_bandeja_nombra_cuadra(text[], text[]) is 'c17: (C-F43, 23-dic) ¿dos nombres, ya en palabras (fn_bandeja_nombra_palabras), son el mismo comercio?: el del proveedor anotado y el que escribe el banco tienen que ser el mismo nombre, entero, con una palabra propia (o una cadena de las que se llaman con palabras comunes, entera). Solo compara las palabras.';
 
 create or replace function public.fn_bandeja_nombra(p_proveedor text, p_desc_norm text) returns boolean
 language plpgsql immutable
@@ -4195,7 +4365,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_nombra(text, text) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_nombra(text, text) to authenticated;
-comment on function public.fn_bandeja_nombra(text, text) is 'c17: (C-F43, revisión del 23-dic) ¿el banco nombra al comercio de ese gasto?: compara el nombre del comercio que el banco escribe (fn_bandeja_comercio de su descripción: sin las palabras del banco, el número de la tienda, la ciudad ni el estado) con el proveedor anotado, pasado por lo mismo (fn_bandeja_nombra_palabras y fn_bandeja_nombra_cuadra). La ciudad y las palabras del banco no cuentan. Solo compara textos.';
+comment on function public.fn_bandeja_nombra(text, text) is 'c17: (C-F43, revisión del 23-dic) ¿el banco nombra al comercio de ese gasto?: compara el proveedor anotado con el nombre del comercio que el banco escribe (el de fn_bandeja_comercio de su descripción y lo que le sigue hasta el primer número: sin las palabras del banco, el número de la tienda, la ciudad ni el estado), y cuenta solo si son el mismo nombre, entero (fn_bandeja_nombra_palabras y fn_bandeja_nombra_cuadra). Solo compara textos.';
 
 -- (23-dic-2026, cierre de C-F43) LA REGLA, CALCULADA UNA VEZ PARA TODOS LOS
 -- CARGOS (o para uno). Hasta hoy fn_bandeja_sin_foto hacía todas las cuentas

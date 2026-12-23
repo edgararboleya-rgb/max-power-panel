@@ -9571,7 +9571,7 @@ end $$;
 do $$
 declare
   v_obt text; ma uuid; mb2 uuid; mc uuid; md uuid; s jsonb; v_u text; v_r text;
-  v_nom text := '(C-F43, revisión) EL RESPALDO POR EL NOMBRE ES EL NOMBRE DEL COMERCIO, NO CUALQUIER PALABRA: cuatro gastos sin foto que NO dicen los 4 últimos de la tarjeta (solo el nombre puede respaldarlos) y sus cargos por el mismo monto. El de una aerolínea que solo comparte la ciudad con el proveedor, el que solo comparte una palabra del banco («CARD») y el que solo comparte una palabra de muchos comercios («CITY») cuadran pero NO tienen respaldo: se proponen de un toque y la rutina no los registra. El que el banco nombra de verdad entra solo. Y la función del nombre (fn_bandeja_nombra), caso a caso: la ciudad, la palabra del banco, la palabra común, dos palabras comunes seguidas, un trozo de palabra, una palabra de relleno, una con cifras, solo la primera palabra y los vacíos no respaldan; el mismo nombre (con acentos, con «THE», de una palabra) sí.';
+  v_nom text := '(C-F43, revisión) EL RESPALDO POR EL NOMBRE ES EL NOMBRE DEL COMERCIO, NO CUALQUIER PALABRA: cuatro gastos sin foto que NO dicen los 4 últimos de la tarjeta (solo el nombre puede respaldarlos) y sus cargos por el mismo monto. El de una aerolínea que solo comparte la ciudad con el proveedor, el que solo comparte una palabra del banco («CARD») y el que solo comparte una palabra de muchos comercios («CITY») cuadran pero NO tienen respaldo: se proponen de un toque y la rutina no los registra. El que el banco nombra de verdad entra solo. Y la función del nombre (fn_bandeja_nombra), caso a caso: la ciudad, la palabra del banco, la palabra común, dos palabras comunes seguidas, un trozo de palabra, una palabra de relleno, una con cifras, solo la primera palabra, los vacíos y (revisión del 23-dic) el proveedor de una palabra cuando el banco escribe esa palabra y algo más no respaldan; el mismo nombre (con acentos, con «THE», de una palabra) sí.';
   v_esp text := 'solo la ciudad: 1, sin_respaldo | solo una palabra del banco: 1, sin_respaldo | solo una palabra común: 1, sin_respaldo | su nombre: 1, unico | '
                 'la rutina: solo el de 66.41 | los tres siguen esperando | la función, caso a caso: 17 de 17';
 begin
@@ -9621,7 +9621,8 @@ begin
                        (14, 'ZZ Plomería Bdiecisiete', 'ZZ PLOMERIA BDIECISIETE 0042 OCALA FL', true),
                        (15, 'The Home Depot', 'THE HOME DEPOT 6309 OCALA FL', true),
                        (16, 'ZZBdiecisiete', 'ZZBDIECISIETE 0042 OCALA FL', true),
-                       (17, 'ZZBdiecisiete', 'ZZBDIECISIETE SUPPLY 0042 OCALA FL', true)) as t(n, p, d, e)
+                       -- (revisión del 23-dic) antes contaba: «ZZBDIECISIETE SUPPLY» puede ser otro comercio que lleva esa palabra
+                       (17, 'ZZBdiecisiete', 'ZZBDIECISIETE SUPPLY 0042 OCALA FL', false)) as t(n, p, d, e)
       $q$ into v_u;
     end if;
     v_obt := v_obt || ' | la función, caso a caso: ' || v_u;
@@ -10255,11 +10256,13 @@ end $$;
 -- 138. (C-F43, cierre) LO QUE COINCIDE TIENE QUE SER EL NOMBRE PROPIO DEL COMERCIO.
 do $$
 declare
-  v_obt text; ma uuid; mb2 uuid; mc uuid; md uuid; s jsonb; r jsonb; ra jsonb; v_u text; v_r text;
-  v_nom text := '(C-F43, cierre) EL RESPALDO POR EL NOMBRE ES EL NOMBRE PROPIO DEL COMERCIO: cuatro gastos sin foto que NO dicen los 4 últimos de la tarjeta y sus cargos por el mismo monto. El de OTRO comercio que comparte dos palabras seguidas con el proveedor («ZZUNO Tile Depot» y «ZZDOS TILE DEPOT»), el de un proveedor que es una palabra de las que llevan muchos («Gasolina» y «ZZDOS GASOLINA Y MAS») y el de un proveedor sin ninguna palabra propia («ZQ Electric Supply» y «ZX ELECTRIC SUPPLY») cuadran pero NO tienen respaldo (antes entraban solos, con la obra de ese gasto): se proponen de un toque, la tarjeta dice por qué no entraron solos, y la rutina no los registra. El mismo comercio escrito con la cartera del teléfono y la ciudad entra solo. Y la función del nombre (fn_bandeja_nombra), caso a caso: once que no deben contar (otro comercio con las mismas palabras, estén o no en la lista; nombres hechos solo de palabras comunes) y treinta y dos que sí (el mismo comercio con su número de tienda, su ciudad, la cartera del teléfono, el procesador delante, su forma abreviada y las cadenas por su marca).';
+  v_obt text; ma uuid; mb2 uuid; mc uuid; md uuid; me uuid; mf uuid; mg uuid; mh uuid; s jsonb; r jsonb; ra jsonb; v_u text; v_r text;
+  v_nom text := '(C-F43, cierre) EL RESPALDO POR EL NOMBRE ES EL NOMBRE PROPIO DEL COMERCIO: cuatro gastos sin foto que NO dicen los 4 últimos de la tarjeta y sus cargos por el mismo monto. El de OTRO comercio que comparte dos palabras seguidas con el proveedor («ZZUNO Tile Depot» y «ZZDOS TILE DEPOT»), el de un proveedor que es una palabra de las que llevan muchos («Gasolina» y «ZZDOS GASOLINA Y MAS») y el de un proveedor sin ninguna palabra propia («ZQ Electric Supply» y «ZX ELECTRIC SUPPLY») cuadran pero NO tienen respaldo (antes entraban solos, con la obra de ese gasto): se proponen de un toque, la tarjeta dice por qué no entraron solos, y la rutina no los registra. El mismo comercio escrito con la cartera del teléfono y la ciudad entra solo. (Revisión del 23-dic) EL NOMBRE TIENE QUE SER EL MISMO, ENTERO: otros cuatro gastos sin los 4 últimos. El de OTRO comercio que empieza por las mismas dos palabras («Zzcosta Zzbahia Electric Supply» y «ZZCOSTA ZZBAHIA TAN»), el de otro que lleva la única palabra del proveedor («Zzperal» y «ZZPERAL TIRE SHOP») y el de una cadena cuando el proveedor es otro comercio que empieza como ella («Shell Zzmaderas» y «SHELL OIL») tampoco tienen respaldo (antes entraban solos) y la rutina no los registra; la sigla de tres letras, con las letras del procesador delante y la referencia pegada a la ciudad, entra sola. Y la función del nombre (fn_bandeja_nombra), caso a caso: treinta y seis que no deben contar (otro comercio con las mismas palabras, estén o no en la lista; nombres hechos solo de palabras comunes; otro que empieza por las mismas dos palabras, que lleva la única palabra del proveedor o que empieza como una cadena; el nombre que el banco cortó; y el proveedor escrito más largo o más corto que lo que escribe el banco) y cuarenta y tres que sí (el mismo comercio con su número de tienda, su ciudad, la cartera del teléfono, el procesador delante, las cadenas por su marca y con su apellido de siempre, y las formas de todos los días tal como llegan del banco).';
   v_esp text := 'otro comercio con dos palabras iguales: 1, sin_respaldo | una palabra de las que llevan muchos: 1, sin_respaldo | sin ninguna palabra propia: 1, sin_respaldo | '
-                'el mismo comercio con la cartera del teléfono: 1, unico | la rutina: solo el de 74.38 | los tres siguen esperando | '
-                'su tarjeta: se propone con su obra y dice por qué no entró solo | «Así es»: 1:b17-prueba-a | la función, caso a caso: 43 de 43';
+                'el mismo comercio con la cartera del teléfono: 1, unico | otro que empieza por las mismas dos palabras: 1, sin_respaldo | '
+                'otro que lleva la única palabra del proveedor: 1, sin_respaldo | la cadena, y el proveedor es otro que empieza como ella: 1, sin_respaldo | '
+                'la sigla, con el procesador delante: 1, unico | la rutina: solo los de 74.38 y 118.38 | los seis siguen esperando | '
+                'su tarjeta: se propone con su obra y dice por qué no entró solo | «Así es»: 1:b17-prueba-a | la función, caso a caso: 81 de 81';
 begin
   if pg_temp.b17_omitir(138, v_nom, v_esp) then return; end if;
   begin
@@ -10273,18 +10276,33 @@ begin
     mb2 := pg_temp.b17_mov('B17-138B', -52.38, 'ZZDOS GASOLINA Y MAS 0042 OCALA FL', null, '2100-9917');
     mc := pg_temp.b17_mov('B17-138C', -63.38, 'ZX ELECTRIC SUPPLY 0042 OCALA FL', null, '2100-9917');
     md := pg_temp.b17_mov('B17-138D', -74.38, 'APLPAY ZZ BDIECISIETE SUPPLY OCALA FL', null, '2100-9917');
+    -- (revisión del 23-dic) el nombre entero: las tres familias que entraban solas, y la sigla de todos los días como llega del banco
+    perform pg_temp.b17_sf(-1701385, 'b17-prueba-a', 85.38, 'Zzcosta Zzbahia Electric Supply', '');
+    perform pg_temp.b17_sf(-1701386, 'b17-prueba-a', 96.38, 'Zzperal', '');
+    perform pg_temp.b17_sf(-1701387, 'b17-prueba-a', 107.38, 'Shell Zzmaderas', '');
+    perform pg_temp.b17_sf(-1701388, 'b17-prueba-b', 118.38, 'zqc', '');
+    me := pg_temp.b17_mov('B17-138E', -85.38, 'ZZCOSTA ZZBAHIA TAN 0042 OCALA FL', null, '2100-9917');
+    mf := pg_temp.b17_mov('B17-138F', -96.38, 'ZZPERAL TIRE SHOP 12 OCALA FL', null, '2100-9917');
+    mg := pg_temp.b17_mov('B17-138G', -107.38, 'SHELL OIL 57444 OCALA FL', null, '2100-9917');
+    mh := pg_temp.b17_mov('B17-138H', -118.38, '(PC) 1234 ZQC 000123OCALA FL', null, '2100-9917');
     v_r := format('otro comercio con dos palabras iguales: %s | una palabra de las que llevan muchos: %s | sin ninguna palabra propia: %s | '
-                  'el mismo comercio con la cartera del teléfono: %s',
-                  pg_temp.b17_sf_regla(ma), pg_temp.b17_sf_regla(mb2), pg_temp.b17_sf_regla(mc), pg_temp.b17_sf_regla(md));
+                  'el mismo comercio con la cartera del teléfono: %s | otro que empieza por las mismas dos palabras: %s | '
+                  'otro que lleva la única palabra del proveedor: %s | la cadena, y el proveedor es otro que empieza como ella: %s | '
+                  'la sigla, con el procesador delante: %s',
+                  pg_temp.b17_sf_regla(ma), pg_temp.b17_sf_regla(mb2), pg_temp.b17_sf_regla(mc), pg_temp.b17_sf_regla(md),
+                  pg_temp.b17_sf_regla(me), pg_temp.b17_sf_regla(mf), pg_temp.b17_sf_regla(mg), pg_temp.b17_sf_regla(mh));
     perform pg_temp.b17_sf_casilla(true);
-    s := pg_temp.b17_solo_todo(jsonb_build_object('movimientos', jsonb_build_array(ma, mb2, mc, md)));
+    s := pg_temp.b17_solo_todo(jsonb_build_object('movimientos', jsonb_build_array(ma, mb2, mc, md, me, mf, mg, mh)));
     v_obt := v_r || format(' | la rutina: %s | %s',
-      case when jsonb_array_length(s->'registrados') = 1 and s->'registrados'->0->>'movimiento_id' = md::text then 'solo el de 74.38'
+      case when jsonb_array_length(s->'registrados') = 2
+                and (select count(*) from jsonb_array_elements(s->'registrados') x where x->>'movimiento_id' in (md::text, mh::text)) = 2
+           then 'solo los de 74.38 y 118.38'
            else 'REGISTRÓ ' || coalesce((select string_agg(abs((x->>'monto')::numeric)::text, ', ' order by abs((x->>'monto')::numeric))
                                            from jsonb_array_elements(s->'registrados') x), 'nada') end,
-      case when (select count(*) from movimientos_banco mb where mb.id in (ma, mb2, mc) and mb.estado = 'pendiente') = 3
+      case when (select count(*) from movimientos_banco mb where mb.id in (ma, mb2, mc, me, mf, mg) and mb.estado = 'pendiente') = 6
                 and pg_temp.b17_sf_vivo(411.38) = '0' and pg_temp.b17_sf_vivo(52.38) = '0' and pg_temp.b17_sf_vivo(63.38) = '0'
-           then 'los tres siguen esperando' else 'ALGUNO ENTRÓ AL LIBRO' end);
+                and pg_temp.b17_sf_vivo(85.38) = '0' and pg_temp.b17_sf_vivo(96.38) = '0' and pg_temp.b17_sf_vivo(107.38) = '0'
+           then 'los seis siguen esperando' else 'ALGUNO ENTRÓ AL LIBRO' end);
     -- su tarjeta: el gasto, con su obra, de un toque; y por qué no entró solo
     r := pg_temp.b17_rec(ma);
     ra := pg_temp.b17_hacer(ma, r->>'accion', r->'datos', '{"fuente":"recomendacion"}');
@@ -10313,11 +10331,42 @@ begin
                  (9, 'Home', 'THE HOME DEPOT 6309 OCALA FL', false),
                  (10, 'City Electric', 'CITY ELECTRONICS 0042 OCALA FL', false),
                  (11, 'Depot Supply', 'THE HOME DEPOT 6309 OCALA FL', false),
+                 -- (revisión del 23-dic) contaban y ya no: el nombre que escribe el banco es más largo o más corto que el anotado, o no se
+                 -- sabe dónde acaba (palabras entre la cadena y el número de la tienda; sin el estado detrás de la ciudad). Se preguntan
+                 (22, 'home depot', 'HOME DEPOT WEST PALM 0042 WEST PALM BEACH FL', false),
+                 (23, 'City Electric Supply', 'CITY ELECTRIC SUPPLY OCALA', false),
+                 (33, 'ZZBdiecisiete', 'TST ZZBDIECISIETE GRILL OCALA FL', false),
+                 (34, 'Maderas ZZQuiroga', 'ZZQUIROGA 0042 OCALA FL', false),
+                 (35, 'ZZQuiroga', 'MADERAS ZZQUIROGA 0033 OCALA FL', false),
+                 -- (revisión del 23-dic) OTRO comercio, como lo trae el banco (por fn_banco_norm). Empieza por las mismas dos palabras
+                 (60, 'Zzcosta Zzbahia Electric Supply', fn_banco_norm('ZZCOSTA ZZBAHIA TAN 0042 OCALA FL'), false),
+                 (61, 'Zzcosta Zzbahia Lumber', fn_banco_norm('ZZCOSTA ZZBAHIA FAIR 0012 OCALA FL'), false),
+                 (62, 'Zzcosta Zzbahia Electric', fn_banco_norm('ZZCOSTA ZZBAHIA ELECTRIC BIKES 0042 OCALA FL'), false),
+                 (63, 'Zzcosta Zzbahia', fn_banco_norm('SQ *ZZCOSTA ZZBAHIA TOYOTA OCALA FL'), false),
+                 -- lleva la única palabra del proveedor (también la sigla, y el nombre que el banco cortó o dejó sin ciudad)
+                 (64, 'Zzperal', fn_banco_norm('ZZPERAL TIRE SHOP 12 OCALA FL'), false),
+                 (65, 'Zzperal', fn_banco_norm('SQ *ZZPERAL BARBER SHOP OCALA FL'), false),
+                 (66, 'Zzperal', fn_banco_norm('JR ZZPERAL 12 OCALA FL'), false),
+                 (67, 'ZQC', fn_banco_norm('ZQC TIRE SHOP 12 TAMPA FL'), false),
+                 (68, 'ZQC', fn_banco_norm('(PC) 1234 ZQC AUTO SALES 813-5550100 FL 12/09'), false),
+                 (69, 'Zzperal', fn_banco_norm('AplPay ZZPERAL PLUMBOCALA FL'), false),
+                 (70, 'Zzperal', fn_banco_norm('(PC) 1234 ZZPERAL TIOCALA FL'), false),
+                 (71, 'Zzperal', fn_banco_norm('ZZPERAL SUPPLY FL'), false),
+                 -- empieza como una cadena (el proveedor o el comercio del cargo)
+                 (72, 'Shell Zzmaderas', fn_banco_norm('SHELL OIL 57444 OCALA FL'), false),
+                 (73, 'Shell', fn_banco_norm('SHELL ZZMADERAS HARDWARE 22 OCALA FL'), false),
+                 (74, 'Sunbelt Zzsupply', fn_banco_norm('SUNBELT RENTALS #099 TAMPA FL'), false),
+                 (75, 'Target', fn_banco_norm('TARGET ZZRENTALS 12 OCALA FL'), false),
+                 (76, 'Murphy Zzplomeria', fn_banco_norm('MURPHY USA 0999 TAMPA FL'), false),
+                 (77, 'Marathon', fn_banco_norm('MARATHON ZZLIQUORS 12 OCALA FL'), false),
+                 (78, 'Home Depot', fn_banco_norm('AplPay HOME DEPOT LIOCALA FL'), false),
+                 (79, 'Walmart', fn_banco_norm('WAL-MART ZZROOFING CO OCALA FL'), false),
+                 -- (los signos que la comparación usa por dentro no pueden venir de un texto que no pasó por fn_banco_norm)
+                 (96, 'Murphy USA', 'SHELLOIL=SHELL|MURPHYUSA 0042 OCALA FL', false),
+                 (97, 'Zzperal', 'ZZPERAL ?ZZGARZA 12 OCALA FL', false),
                  -- el mismo comercio, lo escriba el banco como lo escriba
                  (20, 'The Home Depot', 'THE HOME DEPOT 6341 OCALA FL', true),
                  (21, 'Home Depot', 'APLPAY THE HOME DEPOZZTOWN FL', true),
-                 (22, 'home depot', 'HOME DEPOT WEST PALM 0042 WEST PALM BEACH FL', true),
-                 (23, 'City Electric Supply', 'CITY ELECTRIC SUPPLY OCALA', true),
                  (24, 'Lowe''s', 'LOWES 00907 OCALA FL', true),
                  (25, 'Lowes', 'LOWE S 1234 OCALA FL', true),
                  (26, 'Walmart', 'WAL MART 0697 OCALA FL', true),
@@ -10327,9 +10376,6 @@ begin
                  (30, 'ZZ Bdiecisiete Supply', 'SQ ZZ BDIECISIETE SUPPLY', true),
                  (31, 'ZZ Bdiecisiete Supply', 'POS DEBIT ZZ BDIECISIETE SUPPLY 0042 WEST PALM BEACH FL', true),
                  (32, 'Ferretería ZZBdiecisiete', 'FERRETERIA ZZBDIECISIETE 0042 OCALA FL', true),
-                 (33, 'ZZBdiecisiete', 'TST ZZBDIECISIETE GRILL OCALA FL', true),
-                 (34, 'Maderas ZZQuiroga', 'ZZQUIROGA 0042 OCALA FL', true),
-                 (35, 'ZZQuiroga', 'MADERAS ZZQUIROGA 0033 OCALA FL', true),
                  (36, 'Shell', 'SHELL OIL 57444 OCALA FL', true),
                  (37, 'Ace Hardware', 'ACE HARDWARE 0042 OCALA FL', true),
                  (38, 'Burger King', 'BURGER KING 1234 OCALA FL', true),
@@ -10345,7 +10391,27 @@ begin
                  (48, 'Winn Dixie', 'WINN DIXIE 0042 OCALA FL', true),
                  (49, 'O''Reilly', 'O REILLY AUTO PARTS 0042 OCALA FL', true),
                  (50, 'Racetrac', 'RACETRAC 2399 OCALA FL', true),
-                 (51, '7 Eleven', '7 ELEVEN 0042 OCALA FL', true)) as t(n, p, d, e)
+                 (51, '7 Eleven', '7 ELEVEN 0042 OCALA FL', true),
+                 -- (revisión del 23-dic) LO DE TODOS LOS DÍAS, como lo trae el banco (por fn_banco_norm): la sigla sola, con el número de
+                 -- la tienda, con las letras del procesador y la referencia pegada a la ciudad, o con el teléfono; y las cadenas con la
+                 -- cartera del teléfono (el nombre cortado y la ciudad pegada) y con su número
+                 (80, 'ZQC', fn_banco_norm('ZQC 1040 TAMPA FL'), true),
+                 (81, 'zqc', fn_banco_norm('(PC) 1234 ZQC 000123TAMPA FL'), true),
+                 (82, 'ZQC', fn_banco_norm('(PC) 1234 ZQC 813-5550100 FL 12/09'), true),
+                 (83, 'wxk', fn_banco_norm('WXK 1040 TAMPA FL'), true),
+                 (84, 'JVQ', fn_banco_norm('(PC) 1234 JVQ 000123TAMPA FL'), true),
+                 (85, 'jvq', fn_banco_norm('(PC) 1234 JVQ 813-5550100 FL 12/09'), true),
+                 (86, 'Home Depot', fn_banco_norm('AplPay THE HOME DEPOTAMPA FL'), true),
+                 (87, 'home depot', fn_banco_norm('AplPay THE HOME DEPOST PETERSBURG FL'), true),
+                 (88, 'Home Depot', fn_banco_norm('THE HOME DEPOT #0999 TAMPA FL 123456 12/07'), true),
+                 (89, 'Lowe''s', fn_banco_norm('LOWE''S #0999 TAMPA FL 654321 11/25'), true),
+                 (90, 'lowes', fn_banco_norm('AplPay LOWE''S OF ST.SAINT PETERSBURG FL'), true),
+                 -- la cadena con su apellido de siempre, el nombre de una palabra con su ciudad, y el mismo nombre entero
+                 (91, 'Sunbelt', fn_banco_norm('SUNBELT RENTALS #099 TAMPA FL'), true),
+                 (92, 'Murphy', fn_banco_norm('MURPHY USA 0999 TAMPA FL'), true),
+                 (93, 'Zzperal', fn_banco_norm('SQ *ZZPERAL OCALA FL'), true),
+                 (94, 'Zzperal', fn_banco_norm('AplPay ZZPERAL OCALA FL'), true),
+                 (95, 'Zzcosta Zzbahia Electric Supply', fn_banco_norm('ZZCOSTA ZZBAHIA ELECTRIC SUPPLY 0042 WEST PALM BEACH FL'), true)) as t(n, p, d, e)
       $q$ into v_u;
     end if;
     v_obt := v_obt || ' | la función, caso a caso: ' || v_u;
