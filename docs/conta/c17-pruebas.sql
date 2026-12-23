@@ -11424,19 +11424,21 @@ end $$;
 --    entiende (lista cerrada, en su orden; con choque no mandan);
 -- 164 LA CAJA VACÍA: con algo exacto, aprobar no precarga la frase como
 --    porqué: hay que escribirlo.
--- (Revisión del 23-dic) La 160 y la 161 cambian a propósito, y de la 165 a
--- la 174 son nuevas (con la c17 de antes de la revisión fallan las doce):
+-- (Revisión del 23-dic) La 160 y la 161 cambian a propósito, y de la 172 a
+-- la 181 son nuevas (con la c17 de antes de la revisión fallan las doce;
+-- al juntar las ramas de la revisión pasaron de 165–174 a 172–181, porque
+-- de la 165 a la 171 son las de los gastos sin foto, que van al final):
 -- 160 una pregunta es «duda» lleve el signo donde lo lleve («¿es personal?»
 --    no daba nada);
 -- 161 (g) el abono de una tarjeta sigue siendo la devolución aunque Edgar
 --    escriba «es personal», «es mío» o «esto es mío» (quedaba sin
 --    propuesta), y «Así es» la registra;
--- 165 a 172 EL RECONOCEDOR, familia por familia (van detrás de la 160): lo
+-- 172 a 179 EL RECONOCEDOR, familia por familia (van detrás de la 160): lo
 --    claro, la duda, la pregunta, la negación, otra persona, el nombre Mía,
 --    «personal» que es la plantilla y «no es de la empresa» con otro dueño;
--- 173 EL PORQUÉ DE LA IA no acompaña a un «mío» que puso la base (detrás de
+-- 180 EL PORQUÉ DE LA IA no acompaña a un «mío» que puso la base (detrás de
 --    la 161);
--- 174 LO EXACTO FRENA TAMBIÉN con una factura que no está en el libro
+-- 181 LO EXACTO FRENA TAMBIÉN con una factura que no está en el libro
 --    (detrás de la 156).
 -- =====================================================================
 -- Una factura de prueba con SU FECHA (pg_temp.b17_factura la fecha el día de
@@ -11794,15 +11796,15 @@ begin
   insert into _pruebas values (156, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 174. (revisión de C-F45) LO EXACTO FRENA TAMBIÉN CON UNA FACTURA QUE NO ESTÁ EN EL LIBRO.
+-- 181. (revisión de C-F45) LO EXACTO FRENA TAMBIÉN CON UNA FACTURA QUE NO ESTÁ EN EL LIBRO.
 do $$
 declare
   v_obt text; m0 uuid; m1 uuid; m2 uuid; m3 uuid; x jsonb; r jsonb; r1 jsonb; r2 jsonb; r3 jsonb;
   v_dep date := pg_temp.b17_d() - 2; v_corte date;
   a text; b text; c text; d text; e text;
-  c_fuera constant text := 'la factura #B17-174F de B17 PRUEBA Obra B es justo por este monto y no está en el libro';
-  c_neta constant text := 'la factura #B17-174R de B17 PRUEBA Obra B, sin su retención, es justo por este monto y no está en el libro';
-  c_corte constant text := 'la factura #B17-174K de B17 PRUEBA Obra B es justo por este monto y no está en el libro';
+  c_fuera constant text := 'la factura #B17-181F de B17 PRUEBA Obra B es justo por este monto y no está en el libro';
+  c_neta constant text := 'la factura #B17-181R de B17 PRUEBA Obra B, sin su retención, es justo por este monto y no está en el libro';
+  c_corte constant text := 'la factura #B17-181K de B17 PRUEBA Obra B es justo por este monto y no está en el libro';
   c_aviso constant text := 'Lo de ZZ Inquilino Once me dijiste que es tuyo, pero esta vez %s. No adivino: si es el pago de un cliente, elige «El pago de una factura»; si es tuyo, elige «Es mío, no de la empresa» y escribe por qué. Las dos están en «Más opciones».';
   c_ojo_mio constant text := 'Ojo: %s. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»). Si de verdad es tuyo, escribe por qué.';
   c_ojo_otro constant text := 'Ojo: %s. Si este depósito es el pago de un cliente, regístralo como su cobro. Si de verdad es otra cosa, escribe por qué.';
@@ -11812,20 +11814,20 @@ declare
                 '(b) el depósito es la factura menos su retención: frena y lo dice; la devolución, el aporte y el otro ingreso: frenan con su «Ojo», ya no como una suposición | '
                 '(c) la cobrada, la que está en borrador, la anulada y otro monto: no frenan | (d) una factura de antes del corte: frena y lo dice';
 begin
-  if pg_temp.b17_omitir(174, v_nom, v_esp) then return; end if;
+  if pg_temp.b17_omitir(181, v_nom, v_esp) then return; end if;
   if not pg_temp.b17_abierto(v_dep) then
-    insert into _pruebas values (174, v_nom, v_esp, 'omitida: el depósito de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado (los cinco primeros días de un mes, con el anterior ya cerrado): corre otro día', null);
+    insert into _pruebas values (181, v_nom, v_esp, 'omitida: el depósito de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado (los cinco primeros días de un mes, con el anterior ya cerrado): corre otro día', null);
     return;
   end if;
   begin
     perform pg_temp.b17_montar();
-    perform pg_temp.b17_factura_el(-1701741, 'B17-174A', 'b17-prueba-a', 9000.74, v_dep);
-    m0 := pg_temp.b17_mov('B17-174-0', 100.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000000', null, null, v_dep);
+    perform pg_temp.b17_factura_el(-1701811, 'B17-181A', 'b17-prueba-a', 9000.74, v_dep);
+    m0 := pg_temp.b17_mov('B17-181-0', 100.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000000', null, null, v_dep);
     r := pg_temp.b17_hacer(m0, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía", "recordar": true}');
     -- (a) el depósito, y una factura emitida por ese monto que NO pasa por su puente: está en la app y no en el libro
-    m1 := pg_temp.b17_mov('B17-174A', 614.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000001', null, null, v_dep);
+    m1 := pg_temp.b17_mov('B17-181A', 614.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000001', null, null, v_dep);
     insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el) overriding system value
-    values (-1701742, 'b17-prueba-b', 'B17-174F', v_dep, 614.74, 0, false, null);
+    values (-1701812, 'b17-prueba-b', 'B17-181F', v_dep, 614.74, 0, false, null);
     x := pg_temp.b17_rec(m1);
     r1 := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}', '{"fuente": "recomendacion"}');
     r2 := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía"}');
@@ -11839,12 +11841,12 @@ begin
                 then 'no entra, y dice la factura' else 'NO: ' || left(r1::text, 400) end,
            case when not (r2->>'hecho')::boolean and (r2->>'pide_motivo')::boolean and r2->>'freno' = r1->>'freno' then 'no' else 'ENTRA: ' || left(r2::text, 300) end,
            case when (r3->>'hecho')::boolean
-                     and (select fc.contabilizado_en is null and fc.saldo_libro = 0 and not coalesce(fc.pagada, false) from facturas_cobro fc where fc.id = -1701742)
+                     and (select fc.contabilizado_en is null and fc.saldo_libro = 0 and not coalesce(fc.pagada, false) from facturas_cobro fc where fc.id = -1701812)
                 then 'entra, y la factura sigue fuera del libro y sin cobrar' else 'NO: ' || left(r3::text, 300) end);
     -- (b) el depósito es la factura menos su retención
-    m2 := pg_temp.b17_mov('B17-174B', 900.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000002', null, null, v_dep);
+    m2 := pg_temp.b17_mov('B17-181B', 900.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000002', null, null, v_dep);
     insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el) overriding system value
-    values (-1701743, 'b17-prueba-b', 'B17-174R', v_dep, 1000.74, 100.00, false, null);
+    values (-1701813, 'b17-prueba-b', 'B17-181R', v_dep, 1000.74, 100.00, false, null);
     x := pg_temp.b17_rec(m2);
     b := case when fn_bandeja_deposito_exacto(m2) = c_neta and not (x ? 'accion') and x->>'aviso' = format(c_aviso, c_neta)
               then 'frena y lo dice' else 'NO: ' || coalesce(fn_bandeja_deposito_exacto(m2), 'nada') || ' // ' || left(coalesce(x::text, 'nulo'), 400) end;
@@ -11857,23 +11859,23 @@ begin
                               pg_temp.b17_hacer(m2, 'otro_ingreso', '{"cuenta": "4900"}', '{"fuente": "mas", "motivo": "un premio"}')]) y);
     -- (c) lo que NO frena: la ya marcada cobrada, la que está en borrador, la anulada, y un depósito por otro monto
     insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el, estado) overriding system value
-    values (-1701744, 'b17-prueba-b', 'B17-174P', v_dep, 616.74, 0, true, (v_dep + time '12:00') at time zone 'America/New_York', 'emitida'),
-           (-1701745, 'b17-prueba-b', 'B17-174D', v_dep, 617.74, 0, false, null, 'borrador'),
-           (-1701746, 'b17-prueba-b', 'B17-174N', v_dep, 615.74, 0, false, null, 'emitida');
-    perform fn_factura_anular(-1701746, 'c17-pruebas: anulada antes de entrar al libro');
-    c := (select case when (select fa.estado from facturas fa where fa.id = -1701746) = 'anulada' and bool_and(q.v is null) then 'no frenan'
+    values (-1701814, 'b17-prueba-b', 'B17-181P', v_dep, 616.74, 0, true, (v_dep + time '12:00') at time zone 'America/New_York', 'emitida'),
+           (-1701815, 'b17-prueba-b', 'B17-181D', v_dep, 617.74, 0, false, null, 'borrador'),
+           (-1701816, 'b17-prueba-b', 'B17-181N', v_dep, 615.74, 0, false, null, 'emitida');
+    perform fn_factura_anular(-1701816, 'c17-pruebas: anulada antes de entrar al libro');
+    c := (select case when (select fa.estado from facturas fa where fa.id = -1701816) = 'anulada' and bool_and(q.v is null) then 'no frenan'
                       else 'NO: ' || string_agg(q.id || ' → ' || coalesce(q.v, 'nada'), ' // ') end
             from (select y.id, fn_bandeja_deposito_exacto(pg_temp.b17_mov(y.id, y.monto, 'Zelle payment from ZZ INQUILINO ONCE 1740000001' || right(y.id, 1), null, null, v_dep)) as v
-                    from (values ('B17-174C3', 616.74), ('B17-174C4', 617.74), ('B17-174C5', 615.74), ('B17-174C6', 618.74)) y(id, monto)) q);
+                    from (values ('B17-181C3', 616.74), ('B17-181C4', 617.74), ('B17-181C5', 615.74), ('B17-181C6', 618.74)) y(id, monto)) q);
     -- (d) una factura de antes del corte: su puente no la lleva al libro (vive en QuickBooks), y sigue sin cobrar
     perform pg_temp.b17_ser('editor');
     v_corte := fn_puente_corte();
     insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el) overriding system value
-    values (-1701747, 'b17-prueba-b', 'B17-174K', v_corte - 1, 727.74, 0, false, null);
+    values (-1701817, 'b17-prueba-b', 'B17-181K', v_corte - 1, 727.74, 0, false, null);
     perform fn_puentes_correr();
-    m3 := pg_temp.b17_mov('B17-174E', 727.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000007', null, null, v_corte + 2);
+    m3 := pg_temp.b17_mov('B17-181E', 727.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000007', null, null, v_corte + 2);
     x := pg_temp.b17_rec(m3);
-    d := case when (select fc.contabilizado_en is null and fc.saldo_libro = 0 from facturas_cobro fc where fc.id = -1701747)
+    d := case when (select fc.contabilizado_en is null and fc.saldo_libro = 0 from facturas_cobro fc where fc.id = -1701817)
                    and fn_bandeja_deposito_exacto(m3) = c_corte and not (x ? 'accion') and x->>'aviso' = format(c_aviso, c_corte)
               then 'frena y lo dice' else 'NO: ' || coalesce(fn_bandeja_deposito_exacto(m3), 'nada') || ' // ' || left(coalesce(x::text, 'nulo'), 400) end;
     v_obt := format('(a) una factura por ese monto que no ha entrado al libro: %s | (b) el depósito es la factura menos su retención: %s; '
@@ -11885,7 +11887,7 @@ begin
     when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   perform pg_temp.b17_ser('editor');
-  insert into _pruebas values (174, v_nom, v_esp, v_obt, v_obt = v_esp);
+  insert into _pruebas values (181, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- 157. (C-F45) EL REMITENTE QUE ES DE UN CLIENTE.
@@ -12059,7 +12061,7 @@ begin
   insert into _pruebas values (160, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- (revisión de C-F45) EL RECONOCEDOR, FAMILIA POR FAMILIA (de la 165 a la 172).
+-- (revisión de C-F45) EL RECONOCEDOR, FAMILIA POR FAMILIA (de la 172 a la 179).
 -- Cada prueba da tres listas de frases —las que tienen que dar «si», las que
 -- «duda» y las que nada— y esta ayuda dice cuántas lo dan y cuáles fallan.
 -- Las frases son inventadas (como las dictaría un dueño en el teléfono, con
@@ -12075,7 +12077,7 @@ create or replace function pg_temp.b17_mia(p_si text[], p_duda text[], p_nada te
                        where fn_bandeja_frase_mia(f) is distinct from q), '')
 $$;
 
--- 165. (revisión de C-F45) EL RECONOCEDOR · LO QUE DICE CLARO QUE ES SUYO, Y SOLO CON PALABRAS DE LA LISTA CORTA.
+-- 172. (revisión de C-F45) EL RECONOCEDOR · LO QUE DICE CLARO QUE ES SUYO, Y SOLO CON PALABRAS DE LA LISTA CORTA.
 do $$
 declare
   v_obt text;
@@ -12097,10 +12099,10 @@ begin
       '{}'::text[]);
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (165, v_nom, v_esp, v_obt, v_obt = v_esp);
+  insert into _pruebas values (172, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 166. (revisión de C-F45) EL RECONOCEDOR · LO QUE DUDA.
+-- 173. (revisión de C-F45) EL RECONOCEDOR · LO QUE DUDA.
 do $$
 declare
   v_obt text;
@@ -12120,10 +12122,10 @@ begin
       '{}'::text[]);
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (166, v_nom, v_esp, v_obt, v_obt = v_esp);
+  insert into _pruebas values (173, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 167. (revisión de C-F45) EL RECONOCEDOR · LO QUE PREGUNTA.
+-- 174. (revisión de C-F45) EL RECONOCEDOR · LO QUE PREGUNTA.
 do $$
 declare
   v_obt text;
@@ -12139,10 +12141,10 @@ begin
       '{}'::text[]);
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (167, v_nom, v_esp, v_obt, v_obt = v_esp);
+  insert into _pruebas values (174, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 168. (revisión de C-F45) EL RECONOCEDOR · LO QUE NIEGA.
+-- 175. (revisión de C-F45) EL RECONOCEDOR · LO QUE NIEGA.
 do $$
 declare
   v_obt text;
@@ -12159,10 +12161,10 @@ begin
       '{}'::text[]);
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (168, v_nom, v_esp, v_obt, v_obt = v_esp);
+  insert into _pruebas values (175, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 169. (revisión de C-F45) EL RECONOCEDOR · LO QUE ES DE OTRA PERSONA.
+-- 176. (revisión de C-F45) EL RECONOCEDOR · LO QUE ES DE OTRA PERSONA.
 do $$
 declare
   v_obt text;
@@ -12183,10 +12185,10 @@ begin
     'le pertenece a mi esposa']::text[]);
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (169, v_nom, v_esp, v_obt, v_obt = v_esp);
+  insert into _pruebas values (176, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 170. (revisión de C-F45) EL RECONOCEDOR · EL NOMBRE MÍA.
+-- 177. (revisión de C-F45) EL RECONOCEDOR · EL NOMBRE MÍA.
 do $$
 declare
   v_obt text;
@@ -12204,10 +12206,10 @@ begin
     'MIA ZETA', 'mia pagó la renta', 'zelle mia', 'renta de mia', 'La renta es de Mía', 'renta Mía', 'la renta la mando mia', 'con Mía']::text[]);
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (170, v_nom, v_esp, v_obt, v_obt = v_esp);
+  insert into _pruebas values (177, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 171. (revisión de C-F45) EL RECONOCEDOR · «PERSONAL» ES LA GENTE QUE TRABAJA.
+-- 178. (revisión de C-F45) EL RECONOCEDOR · «PERSONAL» ES LA GENTE QUE TRABAJA.
 do $$
 declare
   v_obt text;
@@ -12226,10 +12228,10 @@ begin
       '{}'::text[]);
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (171, v_nom, v_esp, v_obt, v_obt = v_esp);
+  insert into _pruebas values (178, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 172. (revisión de C-F45) EL RECONOCEDOR · «NO ES DE LA EMPRESA», Y ES DE OTRO.
+-- 179. (revisión de C-F45) EL RECONOCEDOR · «NO ES DE LA EMPRESA», Y ES DE OTRO.
 do $$
 declare
   v_obt text;
@@ -12249,7 +12251,7 @@ begin
       '{}'::text[]);
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (172, v_nom, v_esp, v_obt, v_obt = v_esp);
+  insert into _pruebas values (179, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- 161. (C-F45) «DÍMELO», SIN TOCAR EL ASISTENTE.
@@ -12350,7 +12352,7 @@ begin
   insert into _pruebas values (161, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 173. (revisión de C-F45) EL PORQUÉ DE LA IA NO ACOMPAÑA A UN «MÍO» QUE PUSO LA BASE.
+-- 180. (revisión de C-F45) EL PORQUÉ DE LA IA NO ACOMPAÑA A UN «MÍO» QUE PUSO LA BASE.
 do $$
 declare
   v_obt text; m uuid; g jsonb; a text; b text; c text;
@@ -12358,11 +12360,11 @@ declare
   v_esp text := '(a) la frase dice «es mio» y la IA explicó una devolución: pendiente personal {"tipo": "mio", "cuenta": "3200"}, con el texto de «es tuyo», sin el porqué de la IA y con '
                 'su casilla de recordar | (b) el tipo lo mandó la IA: su porqué se queda | (c) la devolución que la IA explicó: su porqué se queda';
 begin
-  if pg_temp.b17_omitir(173, v_nom, v_esp) then return; end if;
+  if pg_temp.b17_omitir(180, v_nom, v_esp) then return; end if;
   begin
     perform pg_temp.b17_montar();
-    perform pg_temp.b17_factura(-1701731, 'B17-173A', 'b17-prueba-a', 9000.73);
-    m := pg_temp.b17_mov('B17-173A', 438.73, 'Zelle payment from ZZ VECINO SETENTA 17300000001');
+    perform pg_temp.b17_factura(-1701801, 'B17-180A', 'b17-prueba-a', 9000.73);
+    m := pg_temp.b17_mov('B17-180A', 438.73, 'Zelle payment from ZZ VECINO SETENTA 17300000001');
     g := pg_temp.b17_dimelo(m, 'es mio', '{"accion": "personal", "recordar": true, "explicacion": "Entendí que es la devolución de un cargo personal tuyo."}');
     a := case when g->>'texto' like 'Es tuyo, no de la empresa: $438.73 que entran%' and not (g ? 'porque') and (g->>'recordar')::boolean
                    and (select qd.porque is null from bandeja_dimelo qd where qd.id = (g->>'dimelo_id')::uuid)
@@ -12379,7 +12381,7 @@ begin
     when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   perform pg_temp.b17_ser('editor');
-  insert into _pruebas values (173, v_nom, v_esp, v_obt, v_obt = v_esp);
+  insert into _pruebas values (180, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- 162. (C-F45) LAS RESPUESTAS QUE LA TARJETA ENSEÑA COMO BOTONES.
@@ -12937,7 +12939,7 @@ begin
   insert into _pruebas values (171, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 171).
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 181).
 do $$
 declare
   v_obt text;

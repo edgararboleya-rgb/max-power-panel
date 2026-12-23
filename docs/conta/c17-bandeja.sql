@@ -591,7 +591,24 @@
 --   frase «es mío» no tumba la devolución que la IA dejó; el porqué de la IA
 --   no acompaña a un «mío» que puso la base; y lo exacto frena también con
 --   una factura emitida, sin cobrar, que no está en el libro. Pruebas: la
---   160 y la 161 (cambian) y de la 165 a la 174.
+--   160 y la 161 (cambian) y de la 172 a la 181.
+--   (Revisión del 23-dic de C-F43 y C-F44, la misma marca) Lo demás que
+--   corrigió la revisión de la entrega única va contado junto a sus
+--   funciones; aquí, dónde está y qué pruebas lo guardan:
+--   · EL MISMO NOMBRE, ENTERO (sección 7b: fn_bandeja_nombra_palabras y
+--     fn_bandeja_nombra_cuadra): con el nombre como único respaldo, el
+--     banco «nombra» al comercio solo si es el mismo nombre entero; si no,
+--     se pregunta. Pruebas: la 127 y la 138 (cambian).
+--   · LOS GASTOS SIN FOTO: lo que entró solo y se deshizo en Banco deja de
+--     contar en el cuadre 20 y de salir en «Registrado solo»
+--     (fn_bandeja_solo_de_mas, nueva, que usan el control y la lectura);
+--     lo que tiene en rojo el cuadre 20 o el 26 sale en su lista aunque
+--     pase de 14 días; la rutina trata cada tarjeta aparte y apunta la que
+--     falla (solo_ultimo → fallidas, control 80); el cargo de un mes ya
+--     cerrado se pregunta y dice con qué fecha queda; y el cuadre 25
+--     también se le cuenta al dueño. Pruebas: de la 165 a la 171 y la 144
+--     (cambia); y en c6-pruebas.sql, la 222 y la 223 (la puerta
+--     fn_banco_unir_gasto).
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
