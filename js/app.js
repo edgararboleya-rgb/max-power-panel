@@ -10465,7 +10465,7 @@ function esFalloDeRed(err) {
   async function recargarEstimador() {
     try {
       estData = await DB.cargarEstimador();
-      DB.cargarPropuestas().then(d => { propData = d; }).catch(() => { propData = propData || { propuestas: [], opciones: [] }; });
+      traerPropuestas().catch(() => { /* se vuelve a pedir al abrirlas */ });
     } catch (err) {
       $("estimador-panel").innerHTML = `<div class="inicio-card"><p class="cal-sin-eventos">` +
         `No se pudo cargar el estimador — revisa la señal. ` +
@@ -17576,6 +17576,12 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // C = B + extras 2. Así la diferencia se ve de un vistazo.
   // ============================================================
   let propData = null;      // { propuestas, opciones, textos, pendientes }
+  // (327, O-F23) Trae las propuestas. Si no se pudieron leer, falla y se quedan las de antes: una lista vacía por falta de señal no es «no hay»
+  async function traerPropuestas() {
+    const d = await DB.cargarPropuestas();
+    if (d.sin_leer) throw new Error("No se pudieron leer las propuestas");
+    return (propData = d);
+  }
   let propActiva = null;    // el borrador que se está armando, en memoria
 
   const PROP_REPARTOS = [
@@ -17983,7 +17989,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
 
   function irCierre(propuestaId) {
     if (!usuario.finanzas) return;
-    const p = (propData.propuestas || []).find(x => x.id === propuestaId);
+    const p = ((propData && propData.propuestas) || []).find(x => x.id === propuestaId);
     if (!p) { avisar("No encuentro esa propuesta", true); return; }
     const ops = (propData.opciones || []).filter(o => o.propuesta_id === p.id)
       .sort((a, b) => (a.orden || 0) - (b.orden || 0));
@@ -18191,6 +18197,9 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // ============================================================
   let alcActivo = null;   // { proyecto, propuesta, texto, leido, decision, cuenta, salida, admin }
   let alcFicha = 0;       // 0 = la hoja · 1 = la revisión · 2 = el contrato
+  // (327, O-F23) por obra, no por pantalla: al salir y volver a entrar la pantalla es otra, y se podían crear dos propuestas iguales
+  const alcGuardandoEn = new Map();   // obra → desde cuándo se está guardando
+  const alcCreadaDe = new Map();      // obra → la huella de la última hoja que esta app mandó a crear
   let alcPlantilla = null;
   let alcArreglos = {};   // id del botón → el arreglo que aplica
 
@@ -18216,8 +18225,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     if (!proy) { avisar("No encuentro ese proyecto", true); return; }
     // Las propuestas solo se cargan al abrir el estimador; si se entra directo
     // desde la ficha del proyecto, se traen aquí.
+    // (327, O-F23) si no se pudieron leer, NO es «no hay»: no se apunta como verdad (se vuelve a pedir) y la pantalla lo dice
+    let sinLeer = false;
     if (!propData || !propData.propuestas) {
-      try { propData = await DB.cargarPropuestas(); } catch { propData = { propuestas: [], opciones: [] }; }
+      try { await traerPropuestas(); } catch { sinLeer = true; }
     }
     // El estimado del proyecto (si lo hay) es el precio que se le ofrece a Edgar
     // cuando la hoja viene sin precio.
@@ -18229,6 +18240,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const variantes = alcVariantesDe(proyectoId);
     const prop = propuestaId ? (variantes.find(p => p.id === propuestaId) || alcCODe(proyectoId, propuestaId)) : (variantes[0] || null);
     alcAbrir(proy, prop, variantes);
+    alcActivo.sin_leer = sinLeer;
     mostrar("alcance", { kicker: proy.nombre, titulo: "Escribir el alcance", volver: true });
     pintarAlcance();
     alcSeguirConector();
@@ -18289,12 +18301,15 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   }
 
   // Deja lista una variante en memoria (sin repintar)
-  function alcAbrir(proy, prop, variantes) {
+  function alcAbrir(proy, prop, variantes, delTelefono, apartadas) {
     alcAvisarArregloPendiente(alcActivo);
     // (17-dic) una orden de cambio con opciones se abre solo para mirarla: sin hoja (ni la del teléfono) y sin nada que calcular
     const esCO = alcEsCO(prop);
-    const local = esCO ? { texto: "", lectura: null, armado: null } : alcGuardadaLocal(proy.id, prop ? prop.id : null);
-    const texto = esCO ? "" : ((prop && prop.alcance_md) || local.texto || "");
+    // (327, O-F23) con propuesta manda lo guardado en ella; si en este teléfono quedó algo escrito sin guardar, se aparta y se dice
+    // (alcCajaSinGuardar). «Seguir con esta» abre con esa hoja (delTelefono) y con las demás apartadas.
+    const local = esCO ? { texto: "", lectura: null, armado: null } : delTelefono || alcGuardadaLocal(proy.id, prop ? prop.id : null);
+    const sg = esCO || !prop ? { hojas: [] } : delTelefono ? { hojas: apartadas || [] } : alcApartarSinGuardar(proy.id, prop, variantes, local);
+    const texto = esCO ? "" : ((delTelefono && delTelefono.texto) || (prop && prop.alcance_md) || local.texto || "");
     // La lectura del asistente vuelve del teléfono o de la propuesta guardada,
     // y se vuelve a casar con el texto que hay ahora (las pistas van pegadas al
     // texto de cada línea, no a su número).
@@ -18326,7 +18341,15 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       proyecto: proy, propuesta: prop || null,
       variantes: variantes || alcVariantesDe(proy.id),
       es_co: esCO,
+      // las propuestas de la obra que esta pantalla ya conoce: si al guardar hay otra, salió mientras tanto
+      sabidas: [...(variantes || alcVariantesDe(proy.id)), ...((propData && propData.propuestas) || []).filter(p => p.proyecto_id === proy.id && alcEsCO(p))].map(p => String(p.id)),
+      aparte: false,   // «Otro alcance»: lo que se escribe es otro trabajo, no el que se esté guardando
       texto,
+      // las hojas sin guardar de este teléfono, la huella de lo guardado sobre lo que se escribe (alcSinGuardar) y si no hubo sitio
+      sin_guardar: sg.hojas, sg_sin_sitio: !!sg.sinSitio, del_telefono: !!delTelefono,
+      base: delTelefono ? delTelefono.base : prop && !esCO ? alcHuellaCorta(prop.alcance_md) : null,
+      // vista = la huella de lo guardado que Edgar tuvo delante al abrir: si al guardar ya es otra, alguien guardó mientras tanto
+      vista: prop && !esCO ? alcHuellaCorta(prop.alcance_md) : null, tel_lleno: false,
       lectura, lectura_en_marcha: null, lectura_pendiente: null, lectura_aviso: "",
       // Armar el contrato con IA (pliego 7-oct §8.2): el paquete juzgado, el pedido en marcha y sus preguntas
       armado, armado_en_marcha: null, armado_error: null, armado_preguntas: [],
@@ -18399,6 +18422,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // Cambiar de variante sin perder lo escrito en la que estaba abierta
   function alcCambiarVariante(id) {
     alcRecoger();
+    if (alcSePerderia()) return;
     const prop = alcActivo.variantes.find(p => String(p.id) === String(id)) || alcCODe(alcActivo.proyecto.id, id);
     if (!prop) return;
     alcAbrir(alcActivo.proyecto, prop, alcActivo.variantes);
@@ -18406,11 +18430,28 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     alcSeguirConector();   // (§10.11) la variante que se armó desde el chat de Claude sigue sola, una vez
   }
 
+  // (327, O-F23) ¿lo escrito no cupo en el teléfono y cambiar de alcance lo borraría? Lo dice y no deja cambiar
+  function alcSePerderia() {
+    const A = alcActivo, t = String((A && A.texto) || "");
+    if (!A || A.es_co || !t.trim() || !(A.tel_lleno || (A.propuesta && A.sg_sin_sitio))) return false;
+    if (A.propuesta && alcHuellaCorta(t) === alcHuellaCorta(A.propuesta.alcance_md)) return false;
+    avisar("Este teléfono está lleno y lo que escribiste se perdería. Guárdalo en la propuesta antes de cambiar de alcance", true);
+    return true;
+  }
+
   // Un alcance nuevo del MISMO proyecto (el segundo trabajo de la misma casa)
   function alcNuevaVariante() {
     alcRecoger();
+    if (alcSePerderia()) return;
+    const empezado = alcNuevaSinGuardar(alcActivo.proyecto.id, alcActivo.variantes), sinLeer = !!alcActivo.sin_leer;
     alcAbrir(alcActivo.proyecto, null, alcActivo.variantes);
-    alcActivo.texto = "";
+    alcActivo.sin_leer = sinLeer;
+    if (empezado) {   // (327, O-F23) antes se borraba sin decir nada
+      pintarAlcance();
+      avisar("Este es el alcance nuevo que tenías empezado. Para empezar otro, borra lo que hay en el cuadro.");
+      return;
+    }
+    alcActivo.texto = ""; alcActivo.aparte = true;
     alcActivo.lectura = null; alcActivo.lectura_pendiente = null;   // hoja nueva, lectura nueva
     alcActivo.armado = null; alcActivo.armado_error = null;            // …y armado nuevo
     // y el cuadro vacío se guarda YA: si no, al volver a entrar reaparecía el texto viejo
@@ -18427,10 +18468,164 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   function alcGuardarLocal(id, txt) {
     const A = alcActivo;
     const propId = A && A.propuesta ? A.propuesta.id : null;
+    if (propId && A.sg_sin_sitio) return;   // el teléfono está lleno: la hoja apartada solo vive en esta llave, no se pisa
     const guardar = A && A.lectura ? alcLecturaParaGuardar(A.lectura) : null;
     const armado = A && A.armado ? alcArmadoParaGuardar(A.armado) : null;
-    try { localStorage.setItem(alcLlaveHoja(id, propId), JSON.stringify({ texto: String(txt || ""), lectura: guardar, armado })); }
-    catch { /* el teléfono sin sitio no frena nada */ }
+    const lo = { texto: String(txt || ""), lectura: guardar, armado, cuando: Date.now(), ...(propId ? { base: A.base || alcHuellaCorta(A.propuesta.alcance_md) } : {}) };
+    for (const x of [lo, { ...lo, lectura: null, armado: null }])   // (327) si no cabe todo, al menos lo escrito
+      try { localStorage.setItem(alcLlaveHoja(id, propId), JSON.stringify(x)); if (A) A.tel_lleno = false; return; } catch { /* sin sitio */ }
+    if (!A || A.tel_lleno || !lo.texto.trim()) return;
+    A.tel_lleno = true;
+    avisar("Este teléfono está lleno: lo que escribes aquí no se queda guardado en él. Toca «Guardar en la propuesta» antes de salir", true);
+  }
+  // ── O-F23 [puro]: ¿quedó en este teléfono una hoja escrita que la propuesta guardada no tiene? Solo si lo escrito aquí cambió desde que se
+  // abrió (base = la huella de lo guardado en ese momento): una copia vieja sin tocar no es trabajo sin guardar, aunque otro teléfono o
+  // Claude hayan guardado después. chocan = la guardada también cambió mientras tanto. (Los saltos de línea de Windows no cuentan.)
+  function alcHuellaCorta(txt) {
+    const t = String(txt || "").replace(/\r/g, "").trim(); let h = 5381;
+    for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
+    return t.length + ":" + h;
+  }
+  function alcSinGuardar(local, guardada) {
+    if (!local || !local.base || !String(local.texto || "").trim() || !String(guardada || "").trim()) return null;
+    const suya = alcHuellaCorta(local.texto), g = alcHuellaCorta(guardada);
+    if (suya === g || suya === local.base) return null;
+    return { texto: String(local.texto), lectura: local.lectura || null, armado: local.armado || null, base: local.base,
+             cuando: local.cuando || null, chocan: g !== local.base };
+  }
+  // Varias hojas apartadas: la más nueva primero, sin repetir el mismo texto
+  function alcJuntarHojas(hojas) {
+    const vistas = new Set();
+    return hojas.filter(Boolean).filter(x => { const h = alcHuellaCorta(x.texto); return vistas.has(h) ? false : vistas.add(h); });
+  }
+  // El primer renglón que cambia, para reconocer la hoja: { pone } (está en ella y no en la guardada) o { quita } (al revés)
+  function alcPrimerCambio(texto, guardada) {
+    const ren = t => String(t || "").replace(/\r/g, "").split("\n").map(x => x.trim()).filter(Boolean);
+    const suyos = ren(texto), otros = ren(guardada), pone = suyos.find(x => !otros.includes(x));
+    return pone ? { pone } : { quita: otros.find(x => !suyos.includes(x)) || "" };
+  }
+  // ── /O-F23 [puro]
+  // Lo que quedó sin guardar se aparta en su propia llave (una lista): lo que se escriba ahora encima de la guardada no lo pisa. Cada hoja
+  // se va al contestar la caja, o sola cuando la propuesta guardada ya dice lo mismo.
+  const alcLlaveSinGuardar = (proyId, propId) => alcLlaveHoja(proyId, propId) + "_singuardar";
+  // Devuelve false si el teléfono no tiene sitio (antes prueba sin la lectura ni el armado de la IA, que es lo que pesa)
+  function alcPonerSinGuardar(proyId, propId, hojas) {
+    const k = alcLlaveSinGuardar(proyId, propId), suyas = (hojas || []).filter(x => !x.nueva);
+    try { if (!suyas.length) { localStorage.removeItem(k); return true; } } catch { return true; }
+    for (const lista of [suyas, suyas.map(x => ({ ...x, lectura: null, armado: null }))])
+      try { localStorage.setItem(k, JSON.stringify(lista)); return true; } catch { /* sin sitio: la siguiente es más chica */ }
+    return false;
+  }
+  function alcLeerSinGuardar(proyId, prop) {
+    try { return [].concat(JSON.parse(localStorage.getItem(alcLlaveSinGuardar(proyId, prop.id)) || "[]")).map(x => alcSinGuardar(x, prop.alcance_md)); }
+    catch { return []; }
+  }
+  // Un alcance NUEVO empezado en este teléfono que nunca se guardó (la llave «nueva»; las de antes de la 327 no traen fecha y no cuentan)
+  function alcNuevaSinGuardar(proyId, variantes) {
+    try {
+      const j = JSON.parse(localStorage.getItem(alcLlaveHoja(proyId, null)) || "null");
+      if (!j || typeof j !== "object" || !j.cuando || !String(j.texto || "").trim()) return null;
+      const h = alcHuellaCorta(j.texto);
+      return (variantes || []).some(p => alcHuellaCorta(p.alcance_md) === h) ? null : { texto: String(j.texto), cuando: j.cuando, nueva: true };
+    } catch { return null; }
+  }
+  // Al abrir una propuesta: { hojas, sinSitio }. Con la propuesta firmada solo se ofrece el alcance nuevo (su hoja ya no se cambia)
+  function alcApartarSinGuardar(proyId, prop, variantes, local) {
+    const nueva = alcNuevaSinGuardar(proyId, variantes || alcVariantesDe(proyId));
+    if (prop.estado === "firmada") return { hojas: nueva ? [nueva] : [] };
+    const suyas = alcJuntarHojas([alcSinGuardar(local, prop.alcance_md), ...alcLeerSinGuardar(proyId, prop)]);
+    const cupo = alcPonerSinGuardar(proyId, prop.id, suyas);
+    return { hojas: nueva ? [...suyas, nueva] : suyas, sinSitio: !cupo };
+  }
+  // Después de guardar en la propuesta: lo guardado es la base de lo que se escriba ahora, también en la copia del teléfono (si mientras se
+  // guardaba se siguió escribiendo, eso queda como lo que es: sin guardar)
+  function alcMarcarGuardada(A, texto) {
+    A.base = A.vista = alcHuellaCorta(texto); A.del_telefono = false;
+    A.propuesta.alcance_md = texto;
+    try {
+      const k = alcLlaveHoja(A.proyecto.id, A.propuesta.id), j = JSON.parse(localStorage.getItem(k) || "null");
+      // si esa copia es una de las hojas apartadas (se guardó sin escribir nada), conserva la suya: con ella se sabe que las dos cambiaron
+      const apartada = j && typeof j === "object" && (A.sin_guardar || []).some(x => !x.nueva && alcHuellaCorta(x.texto) === alcHuellaCorta(j.texto));
+      if (j && typeof j === "object" && !apartada) { j.base = A.base; localStorage.setItem(k, JSON.stringify(j)); }
+    } catch { /* el teléfono sin sitio no frena nada */ }
+    alcRefrescarSinGuardar(A);
+  }
+  // La caja, contra lo guardado de ahora (sin la hoja que está abierta)
+  function alcRefrescarSinGuardar(A) {
+    const abierta = alcHuellaCorta(A.texto), nueva = alcNuevaSinGuardar(A.proyecto.id, A.variantes);
+    A.sin_guardar = [...alcJuntarHojas((A.sin_guardar || []).filter(x => !x.nueva).map(x => alcSinGuardar(x, A.propuesta.alcance_md)))
+      .filter(x => alcHuellaCorta(x.texto) !== abierta), ...(nueva ? [nueva] : [])];
+    alcPonerSinGuardar(A.proyecto.id, A.propuesta.id, A.sin_guardar);
+  }
+  function alcCajaSinGuardar() {
+    const A = alcActivo, hojas = (A && A.propuesta && A.sin_guardar) || [];
+    if (!hojas.length) return "";
+    const cuando = x => { if (!x.cuando) return ""; const d = new Date(x.cuando);
+      return `${d.toLocaleDateString(LOCALE, { day: "numeric", month: "short" })}, ${d.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" })}`; };
+    const una = (x, k) => {
+      const c0 = alcPrimerCambio(x.texto, A.propuesta.alcance_md), c = x.nueva && !c0.pone ? { pone: x.texto.trim().split("\n")[0] } : c0, ren = c.pone || c.quita;
+      return `<div data-sg-hoja="${k}" style="margin-top:.7rem">
+        ${x.cuando ? `<b data-no-i18n>${esc(cuando(x))}</b>` : ""}
+        ${x.nueva ? `<div>Es de un alcance nuevo, aparte de esta propuesta.</div>` : ""}
+        ${ren ? `<div>${c.pone ? "Dice:" : "No lleva:"} <span data-no-i18n>«${esc(ren.length > 90 ? ren.slice(0, 90) + "…" : ren)}»</span></div>` : ""}
+        ${x.chocan ? `<div>Ojo: la propuesta guardada también cambió después. Mira las dos antes de elegir.</div>` : ""}
+        <div class="alc-botones">
+          <button type="button" class="accion" data-sg-seguir="${k}">Seguir con esta</button>
+          <button type="button" class="accion secundaria" data-sg-borrar="${k}">Borrar esta</button>
+        </div></div>`;
+    };
+    return `<div class="alc-gris" id="alc-sg" role="status">
+      <b>${hojas.length === 1 ? "En este teléfono quedó una hoja sin guardar" : `En este teléfono quedaron ${hojas.length} hojas sin guardar`}</b>
+      <p style="margin:.35rem 0 0">${A.del_telefono ? "Lo que ves abajo es la hoja que elegiste: todavía no está guardada en la propuesta." : "Lo que ves abajo es lo guardado en la propuesta."}</p>
+      ${A.sg_sin_sitio ? `<p style="margin:.35rem 0 0">Este teléfono está lleno: hasta que elijas aquí, lo que escribas abajo no queda en el teléfono.</p>` : ""}
+      ${hojas.map(una).join("")}</div>`;
+  }
+  // (327) No se pudieron leer las propuestas de la obra: se dice, para no tomar la hoja en blanco por «no hay nada»
+  function alcCajaSinLeer() {
+    const A = alcActivo;
+    if (!A || !A.sin_leer || A.propuesta) return "";
+    return `<div class="alc-ambar" id="alc-sin-leer" role="alert">
+      <b>No pude leer lo guardado de esta obra</b>
+      <p style="margin:.35rem 0 0">Si ya tenía una propuesta, aquí no sale. Lo que escribas queda en este teléfono.</p>
+      <div class="alc-botones"><button type="button" class="accion secundaria" id="alc-leer-otra-vez">Volver a intentar</button></div></div>`;
+  }
+  function alcEngancharSinGuardar() {
+    const A = alcActivo;
+    const otra = $("alc-leer-otra-vez");
+    if (otra) otra.addEventListener("click", () => { alcRecoger(); irAlcance(A.proyecto.id); });
+    document.querySelectorAll("#alc-sg [data-sg-seguir]").forEach(b => b.addEventListener("click", async () => {
+      const x = A.sin_guardar[Number(b.dataset.sgSeguir)];
+      if (!x) return;
+      alcRecoger();
+      if (alcFicha !== 0 && !await confirmar("Vas a cambiar de hoja. Lo que corregiste en inglés y no guardaste no pasa a la otra. ¿Sigo?")) return;
+      if (alcActivo !== A) return;
+      if (x.nueva) {   // el alcance nuevo se abre aparte: nunca encima de esta propuesta
+        alcAbrir(A.proyecto, null, A.variantes); pintarAlcance();
+        avisar("Este es el alcance nuevo que quedó sin guardar. Toca «Guardar en la propuesta» para que quede guardado"); return;
+      }
+      // lo que se haya escrito ahora tampoco se pierde: cambia de sitio con la del teléfono
+      const ahora = alcSinGuardar({ texto: A.texto, lectura: A.lectura ? alcLecturaParaGuardar(A.lectura) : null, armado: A.armado ? alcArmadoParaGuardar(A.armado) : null,
+        base: A.base, cuando: Date.now() }, A.propuesta.alcance_md);
+      const nuevas = A.sin_guardar.filter(y => y.nueva), resto = alcJuntarHojas([ahora, ...A.sin_guardar.filter(y => y !== x && !y.nueva)]);
+      const cupo = alcPonerSinGuardar(A.proyecto.id, A.propuesta.id, resto);
+      if (!cupo && ahora) { avisar("Este teléfono está lleno: guarda en la propuesta lo que tienes abierto antes de cambiar de hoja", true); return; }
+      alcAbrir(A.proyecto, A.propuesta, A.variantes, x, [...resto, ...nuevas]);
+      alcGuardarLocal(A.proyecto.id, alcActivo.texto);
+      pintarAlcance();
+      avisar("Esta es la hoja del teléfono. Toca «Guardar en la propuesta» para que quede guardada");
+    }));
+    document.querySelectorAll("#alc-sg [data-sg-borrar]").forEach(b => b.addEventListener("click", async () => {
+      const x = A.sin_guardar[Number(b.dataset.sgBorrar)];
+      if (!x || !await confirmar("¿Borro esta hoja del teléfono? La propuesta guardada no cambia.")) return;
+      A.sin_guardar = A.sin_guardar.filter(y => y !== x);
+      if (x.nueva) { try { localStorage.removeItem(alcLlaveHoja(A.proyecto.id, null)); } catch { /* nada */ } }
+      else {
+        A.sg_sin_sitio = !alcPonerSinGuardar(A.proyecto.id, A.propuesta.id, A.sin_guardar);
+        // si no, la hoja borrada seguiría en su llave de siempre y la caja volvería a salir
+        if (alcActivo === A) alcGuardarLocal(A.proyecto.id, A.texto);
+      }
+      if (alcActivo === A) pintarAlcance();
+    }));
   }
   // Devuelve { texto, lectura } de esta hoja. La primera vez migra lo viejo
   // (una sola cadena guardada por proyecto) a la llave nueva.
@@ -18439,7 +18634,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       const crudo = localStorage.getItem(alcLlaveHoja(proyId, propId));
       if (crudo) {
         const j = JSON.parse(crudo);
-        if (j && typeof j === "object") return { texto: String(j.texto || ""), lectura: j.lectura || null, armado: j.armado || null };
+        if (j && typeof j === "object") return { texto: String(j.texto || ""), lectura: j.lectura || null, armado: j.armado || null, base: j.base || null, cuando: j.cuando || null };
         return { texto: String(crudo), lectura: null };
       }
       const viejo = localStorage.getItem(alcLlaveLocal(proyId));
@@ -18520,9 +18715,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const antes = $("alc-texto");
     const escribiendo = antes && document.activeElement === antes
       ? { ini: antes.selectionStart, fin: antes.selectionEnd, scroll: antes.scrollTop } : null;
-    $("alcance-panel").innerHTML = alcBarraVariantes() + `<div id="alc-tope">${alcCajaTope()}</div>` +
+    $("alcance-panel").innerHTML = alcBarraVariantes() + alcCajaSinLeer() + alcCajaSinGuardar() + `<div id="alc-tope">${alcCajaTope()}</div>` +
       `<div class="pasos lev-pasos">${fichas}</div><div class="lev-cuerpo">${cuerpo}</div>`;
     alcEnganchar();
+    alcEngancharSinGuardar();
     alcEngancharTope();
     if (escribiendo) {
       const caja = $("alc-texto");
@@ -19881,7 +20077,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         .finally(() => { if (document.body.contains(b)) b.disabled = false; });
     }));
     // (revisión) el guardado solo no salió: «Guardar lo arreglado» lo intenta otra vez, sin candado
-    document.querySelectorAll("[data-rev-guardar-arreglo]").forEach(b => b.addEventListener("click", () => { b.disabled = true; alcGuardarArregloOtraVez(); }));
+    document.querySelectorAll("[data-rev-guardar-arreglo]").forEach(b => b.addEventListener("click", () => { b.disabled = true; alcGuardarArregloOtraVez(true); }));
     // 13-oct · «Hablar con la IA» por hallazgo: la conversación, los botones de pagos y permiso, el dato y el rearmado
     const nCharla = (b, k) => Number(b.dataset[k]);
     document.querySelectorAll("[data-rev-hablar]").forEach(b => b.addEventListener("click", () => alcCharlaAbrir(nCharla(b, "revHablar"))));
@@ -24752,10 +24948,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   }
   // «Guardar lo arreglado»: el guardado solo que no salió (sin señal). No pasa por el candado: guarda el trabajo con las
   // mismas reglas del guardado solo (ni el reparto ni una propuesta nueva mientras la revisión tenga puntos).
-  function alcGuardarArregloOtraVez() {
+  function alcGuardarArregloOtraVez(preguntar) {
     const A = alcActivo;
     if (!A || !A.guardado_pendiente) return;
-    alcGuardarPropuestaAhora({ silencioso: true }).catch(() => { /* sigue el botón */ });
+    alcGuardarPropuestaAhora({ silencioso: true, preguntar: !!preguntar }).catch(() => { /* sigue el botón */ });
   }
   // Al volver la señal, se intenta otra vez solo
   window.addEventListener("online", () => {
@@ -27220,7 +27416,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         if (pEnv && pEnv.estado === "estimando") { await DB.cambiarProyecto(A.proyecto.id, { estado: "enviado" }); pEnv.estado = "enviado"; if (A.proyecto) A.proyecto.estado = "enviado"; }
       } catch { /* la obra se marca a mano desde su ficha */ }
       const llave = await DB.llavePortal(A.proyecto.id);
-      try { propData = await DB.cargarPropuestas(); } catch { /* se queda la de antes */ }
+      try { await traerPropuestas(); } catch { /* se queda la de antes */ }
       A.variantes = alcVariantesDe(A.proyecto.id);
       const fresca = A.variantes.find(v => v.id === A.propuesta.id);
       if (fresca) A.propuesta = fresca;
@@ -27250,6 +27446,105 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       avisar("No se pudo subir: " + e.message, true);
       btn.disabled = false; btn.textContent = "Subir el PDF al portal";
     }
+  }
+
+  // (327, O-F23) Justo antes de guardar se lee lo que hay guardado AHORA en esta obra: la app lo cargó al abrir, y desde entonces pudo guardar
+  // Claude (desde el chat), otro teléfono, o pudo firmar el cliente. true = se guarda. Si no, dice por qué, no escribe nada en la base y lo de
+  // Edgar no se pierde: queda abierto o en la caja de arriba.
+  async function alcMirarAntesDeGuardar(A, op) {
+    const id = A.proyecto.id, silencioso = !!(op && op.silencioso);
+    const sinLeer = () => {
+      if (silencioso) A.guardado_pendiente = true;   // (con el botón, si ya había algo arreglado por guardar, sigue por guardar)
+      avisar(A.tel_lleno || A.sg_sin_sitio ? "No se pudo guardar: no puedo leer lo guardado de esta obra. No salgas de esta pantalla: este teléfono está lleno"
+        : "No se pudo guardar: no puedo leer lo guardado de esta obra. Lo tuyo sigue en este teléfono", true);
+      return false;
+    };
+    // mientras se leía, abrió otra hoja: guardar ahora mezclaría las dos
+    const seFue = () => { if (alcActivo === A) return false;
+      avisar("Cambiaste de hoja antes de que terminara de guardar: la otra no quedó guardada en la propuesta", true); return true; };
+    const releer = async () => { try { await traerPropuestas(); return true; } catch { return false; } };
+    const abrir = prop => { alcRecoger(); alcGuardarLocal(id, A.texto); A.guardado_pendiente = A.guardar_al_revisar = false;
+      alcAbrir(A.proyecto, prop, A.variantes); pintarAlcance(); };
+    // el cliente firmó mientras tanto: su hoja se queda abierta (una firmada no ofrece hojas del teléfono) y ningún toque escribe nada
+    const firmada = async () => { await releer(); if (seFue()) return false;
+      A.guardado_pendiente = false;
+      avisar("El cliente firmó esta propuesta mientras la tenías abierta: no guardé nada. Copia lo tuyo para la orden de cambio", true); return false; };
+    // lo que esta pantalla ya mandó a guardar, aunque la respuesta se perdiera por el camino: es suyo, no de otro
+    const mandado = A.mandado ? alcHuellaCorta(A.mandado) : null;
+    let ahora;
+    try { ahora = await DB.propuestasDeObra(id); } catch { return sinLeer(); }
+    if (seFue()) return false;
+    if (!A.propuesta) {
+      const nueva = p => !A.sabidas.includes(String(p.id));
+      if (!ahora.some(nueva)) { A.sin_leer = false; return true; }
+      if (!await releer()) return sinLeer();
+      if (seFue()) return false;
+      A.sin_leer = false; A.variantes = alcVariantesDe(id);
+      // la que esta app acaba de crear desde otra pantalla de esta obra: es la misma hoja (se sigue con ella), salvo en «Otro alcance»
+      const creada = alcCreadaDe.get(String(id)) || null, esCreada = p => !!creada && alcHuellaCorta(p.alcance_md) === creada;
+      const otra = A.variantes.find(p => nueva(p) && !(A.aparte && esCreada(p) && alcHuellaCorta(A.texto) !== creada));
+      if (!otra) return true;   // era una orden de cambio con opciones: no es un alcance
+      const h = alcHuellaCorta(otra.alcance_md);
+      if ((h === alcHuellaCorta(A.texto) || h === mandado || esCreada(otra)) && (otra.estado || "borrador") === "borrador") {
+        // la suya, que sí llegó a guardarse: se sigue guardando en ESA (así también se le pone el precio, que pudo no llegar)
+        alcGuardarLocal(id, A.texto); alcMudarLlaveLocal(id, otra.id);
+        A.propuesta = otra; A.base = A.vista = h;
+        return true;
+      }
+      if (A.tel_lleno) return await confirmar("Esta obra ya tiene otra propuesta guardada que aquí no salía. ¿Guardo la tuya como otro alcance aparte?",
+        { si: "Sí, guárdala aparte", no: "No la guardes" }) && !seFue();
+      abrir(otra);
+      avisar("Esta obra ya tenía una propuesta guardada que aquí no salía. No guardé la tuya: está en la caja de arriba", true);
+      return false;
+    }
+    const f = ahora.find(p => String(p.id) === String(A.propuesta.id));
+    if (!f) {
+      A.guardado_pendiente = false;
+      avisar("Esta propuesta ya no está: la eliminaron en otro sitio. No guardé nada. Copia tu hoja y pégala en «Otro alcance»", true);
+      return false;
+    }
+    const suya = alcHuellaCorta(A.texto), g = alcHuellaCorta(f.alcance_md), firmo = x => x.estado === "firmada" && A.propuesta.estado !== "firmada";
+    if (firmo(f)) return firmada();
+    // (327) ya estaba firmada al abrirla: con el botón decide Edgar, pero sabiéndolo. Con la misma hoja no se pregunta (solo se cuadra la ficha)
+    if (A.propuesta.estado === "firmada" && suya !== g) {
+      const sigue = await confirmar("El cliente ya firmó esta propuesta. Si guardas la tuya, aquí ya no quedará lo que firmó. Para un trabajo nuevo haz una orden de cambio.",
+        { si: "Guardar de todos modos", no: "No guardar", peligro: true });
+      if (seFue()) return false;
+      if (!sigue) { avisar("No guardé nada. Lo que firmó el cliente sigue igual"); return false; }
+    }
+    if (!A.vista || g === A.vista || g === suya || g === mandado) {
+      if (g === suya || g === mandado) A.vista = g;   // eso ya llegó: si el guardado de ahora falla, el siguiente no lo toma por cambio de otro
+      if (f.estado) A.propuesta.estado = f.estado;
+      if (!silencioso || !f.estado || f.estado === "borrador") return true;
+      A.guardado_pendiente = false;
+      avisar("Esta propuesta ya se mandó: no la cambié sola. Toca «Guardar en la propuesta» si quieres cambiarla", true);
+      return false;
+    }
+    if (silencioso && !(op && op.preguntar)) {
+      A.guardado_pendiente = true;
+      avisar("No guardé lo arreglado: la propuesta guardada cambió mientras tanto. Toca «Guardar lo arreglado» y elige cuál se queda", true);
+      return false;
+    }
+    const mia = await confirmar(f.estado && f.estado !== "borrador" && f.estado !== "firmada"
+      ? "Lo guardado en esta propuesta cambió después de que la abriste, y ya se le mandó al cliente. Si guardas la tuya encima, lo otro se pierde y el cliente verá la tuya."
+      : "Lo guardado en esta propuesta cambió después de que la abriste: desde el chat de Claude o desde otro teléfono. Si guardas la tuya encima, lo otro se pierde.",
+      { si: "Guardar la mía encima", no: "Ver lo guardado", peligro: true });
+    if (seFue()) return false;
+    if (!mia && suya !== A.base && (A.tel_lleno || A.sg_sin_sitio)) {
+      avisar("Este teléfono está lleno y lo tuyo se perdería: copia tu hoja antes de ver lo guardado", true);
+      return false;
+    }
+    if (!await releer()) return sinLeer();
+    if (seFue()) return false;
+    A.variantes = alcVariantesDe(id);
+    const fresca = A.variantes.find(p => String(p.id) === String(A.propuesta.id));
+    if (!fresca) return sinLeer();
+    if (firmo(fresca)) return firmada();
+    if (mia) { A.propuesta = fresca; return true; }
+    abrir(fresca);
+    avisar(suya !== A.base ? "Esto es lo guardado. Lo tuyo está en la caja de arriba"
+      : "Esto es lo guardado. Si habías cambiado algo fuera de la hoja, vuelve a ponerlo");
+    return false;
   }
 
   // El botón «Guardar en la propuesta»
@@ -27282,6 +27577,13 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       else { A.guardado_pendiente = true; if (alcActivo === A) pintarAlcance(); }
       return false;
     }
+    // (327) desde otra pantalla de esta misma obra se está guardando todavía (salió y volvió a entrar). A los 90 segundos ya no se espera.
+    const obraG = String(A.proyecto.id), desdeG = alcGuardandoEn.get(obraG);
+    if (desdeG && Date.now() - desdeG < 90000) {
+      if (!silencioso) avisar("Todavía se está guardando lo de antes en esta obra. Espera unos segundos y vuelve a tocar «Guardar en la propuesta»", true);
+      else { A.guardado_pendiente = true; if (alcActivo === A) pintarAlcance(); }
+      return false;
+    }
     // (revisión) Guardar solo NO cambia una propuesta que ya se mandó (o firmó): eso lo decide Edgar con el botón.
     // Lo decidido ya quedó apuntado en ella al empezar el arreglo.
     if (silencioso && A.propuesta && A.propuesta.estado && A.propuesta.estado !== "borrador") {
@@ -27303,10 +27605,29 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       return false;
     }
     A.guardando_propuesta = true;
+    const turnoG = Date.now(); alcGuardandoEn.set(obraG, turnoG);
+    let faltaPrecio = false;   // (327) la propuesta ya se creó y su precio todavía no
     if (btn) { btn.disabled = true; btn.textContent = "Guardando…"; }
     let notaPrecio = "";   // O-F8: lo que se le dice a Edgar del precio que faltaba (si faltaba)
+    let filasNuevas = [];
     try {
       alcRecoger();
+      const alTocar = A.texto;
+      let sigo = await alcMirarAntesDeGuardar(A, opciones);
+      if (alcActivo === A) alcRecoger();
+      // (327) si mientras se miraba siguió escribiendo, NO se guarda una hoja a medias (el precio podría ir por la primera cifra)
+      const vieja = !!(A.armado && A.armado.vieja);
+      if (sigo && (A.texto !== alTocar || vieja)) {
+        sigo = false;
+        if (silencioso) A.guardado_pendiente = !vieja;
+        avisar(vieja ? "Cambiaste la hoja mientras se guardaba: no guardé nada. Vuelve a armar con IA"
+          : "Seguiste escribiendo mientras se guardaba: no guardé nada. Cuando termines, vuelve a tocar «Guardar»", true);
+      }
+      if (!sigo) {
+        A.guardando_propuesta = false;
+        if (alcActivo === A) pintarAlcance();   // el botón vuelve a servir
+        return false;
+      }
       alcCalcularSeguro();
       const cta = A.cuenta, dec = A.decision, L = A.leido, d = L.datos;
       const campos = {
@@ -27379,6 +27700,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         if (d.telefono && /\d{7}/.test(d.telefono.replace(/\D/g, "")) && !A.proyecto.cliente_tel) cambiosProy.cliente_tel = d.telefono.trim();
         if (Object.keys(cambiosProy).length) { await DB.cambiarProyecto(A.proyecto.id, cambiosProy); Object.assign(A.proyecto, cambiosProy); }
       } catch { /* no frena el guardado del alcance */ }
+      A.mandado = campos.alcance_md;
       if (A.propuesta) {
         // O-F8 (14-dic): lo que la propuesta y la ficha decían ANTES de guardar (para comparar con la hoja)
         const al0 = A.propuesta.alcance_leido;
@@ -27430,6 +27752,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         // lo guardado, también aquí (si la recarga de abajo falla, el toque siguiente sigue viendo la duda)
         A.propuesta.alcance_leido = campos.alcance_leido;
         A.propuesta.alcance_decisiones = campos.alcance_decisiones;
+        alcMarcarGuardada(A, campos.alcance_md);
         if (!leyoOps) {
           notaPrecio = " No pude comprobar el precio guardado de la propuesta; vuelve a tocar «Guardar en la propuesta» con señal.";
         } else if (veredicto.crear) {
@@ -27450,14 +27773,22 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       } else {
         const hasta = new Date(hoyFlorida().getTime());
         hasta.setDate(hasta.getDate() + Alcance.leerVence(d.vence, hoyFlorida()));
+        alcCreadaDe.set(obraG, alcHuellaCorta(campos.alcance_md));
         const creada = await DB.crearPropuesta({
           proyecto_id: A.proyecto.id, estado: "borrador",
           valida_hasta: hasta.toISOString().slice(0, 10), ...campos });
-        A.propuesta = creada[0];
-        // lo guardado en el teléfono como «nueva» pasa a ser de esta variante
-        alcMudarLlaveLocal(A.proyecto.id, A.propuesta.id);
-        const filas = alcFilasOpciones(A, cta, L, d);
+        A.propuesta = { ...campos, ...creada[0] };
+        faltaPrecio = true;
+        // (327) se apunta ya en lo que la app tiene cargado: si lo de abajo falla, al volver a entrar sale esta y no una hoja en blanco
+        if (propData && Array.isArray(propData.propuestas) && !propData.propuestas.some(p => p.id === A.propuesta.id)) propData.propuestas.unshift(A.propuesta);
+        // lo guardado en el teléfono como «nueva» pasa a ser de esta variante (salvo que ya sea lo que se escribe en otra pantalla de esta obra)
+        const O = alcActivo;
+        if (!(O && O !== A && O.proyecto.id === A.proyecto.id && !O.propuesta && (O.aparte || alcHuellaCorta(O.texto) !== alcHuellaCorta(campos.alcance_md))))
+          alcMudarLlaveLocal(A.proyecto.id, A.propuesta.id);
+        alcMarcarGuardada(A, campos.alcance_md);
+        const filas = filasNuevas = alcFilasOpciones(A, cta, L, d);
         await DB.crearOpciones(filas);
+        faltaPrecio = false;
         const cambios = {};
         if (d.cliente && !A.proyecto.cliente) cambios.cliente = d.cliente;
         if (Object.keys(cambios).length) await DB.cambiarProyecto(A.proyecto.id, cambios);
@@ -27481,11 +27812,19 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       } catch (err) { avisar("El contrato quedó guardado, pero la ficha no se cuadró: " + err.message, true); }
       // Las propuestas se recargan para que la barra de arriba enseñe la
       // variante nueva (o el precio nuevo de la que se acaba de guardar)
-      try { propData = await DB.cargarPropuestas(); } catch { /* se queda la de antes */ }
+      try { await traerPropuestas(); } catch {
+        // (327) lo recién guardado se apunta a mano en lo que la app tiene cargado: si no, al volver a entrar saldría la hoja en blanco o la vieja
+        if (A.propuesta && propData && Array.isArray(propData.propuestas)) {
+          Object.assign(A.propuesta, campos);
+          if (!propData.propuestas.some(p => p.id === A.propuesta.id)) propData.propuestas.unshift(A.propuesta);
+          if (Array.isArray(propData.opciones)) propData.opciones.push(...filasNuevas);
+        }
+      }
       A.variantes = alcVariantesDe(A.proyecto.id);
       if (A.propuesta) {
         const fresca = A.variantes.find(p => p.id === A.propuesta.id);
         if (fresca) A.propuesta = fresca;
+        alcRefrescarSinGuardar(A);
       }
       A.guardado_pendiente = false;
       if (silencioso) {
@@ -27494,7 +27833,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         avisar("Lo arreglado quedó guardado en la propuesta." + notaPrecio, !!notaPrecio && /^ Ojo/.test(notaPrecio));
         return true;
       }
-      pintarAlcance();
+      if (alcActivo === A) pintarAlcance();   // (327) si ya entró otra vez, lo que esté escribiendo allí no se repinta
       avisar((A.variantes.length > 1
         ? `Guardado ✓ — este proyecto tiene ${A.variantes.length} alcances`
         : "Guardado en la propuesta ✓") + notaPrecio, /^ Ojo/.test(notaPrecio));
@@ -27502,6 +27841,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     } catch (err) {
       // (revisión) el botón «Guardar en la propuesta» puede estar con candado: el guardado solo tiene el suyo
       if (silencioso) { A.guardado_pendiente = true; avisar("No pude guardar lo arreglado en la propuesta: toca «Guardar lo arreglado» cuando tengas señal", true); }
+      else if (faltaPrecio) avisar("La hoja quedó guardada, pero su precio no llegó. Vuelve a tocar «Guardar en la propuesta» antes de mandarla", true);
       else avisar("No se pudo guardar: " + err.message, true);
       const b = $("alc-guardar");
       if (b) { b.disabled = false; b.textContent = "Guardar en la propuesta"; }
@@ -27510,6 +27850,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       return false;
     } finally {
       A.guardando_propuesta = false;
+      if (alcGuardandoEn.get(obraG) === turnoG) alcGuardandoEn.delete(obraG);
     }
   }
 

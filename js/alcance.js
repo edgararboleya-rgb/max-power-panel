@@ -2803,11 +2803,128 @@
     // las negaciones del GC no cuentan («directo (sin GC)», «homeowner (no contractor)», «Owner – no GC involved», «no hay contratista»)
     const sinNegar = t.replace(/\b(?:no hay|no|sin|not(?:\s+the)?|without|ni|non)\s+(?:an?\s+|el\s+|un\s+|ningun\s+)?(?:gc|general contractor|contractor|contratista|builder|subcontra(?:ct|t)\w*)\b/g, " ");
     const gc = /\b(?:gc|general contractor|contractor|contratista|subcontra(?:ct|t)\w*|builder)\b/.test(sinNegar);
-    const directo = /\b(?:directo?|directly|owner|dueno|homeowner|propietario)\b/.test(t);
+    // (22-dic, O-F23) tampoco las del dueño: «GC, not the owner» es GC. Y «directa», «dueña» y «propietaria» dicen lo mismo que en masculino.
+    const directo = /\b(?:direct[oa]?|directly|owner|duen[oa]|homeowner|propietari[oa])\b/.test(t.replace(/\b(?:no|not|sin|without)\s+(?:(?:es|con|with|direct(?:[oa]|ly)?)\s+)*(?:the\s+|el\s+|la\s+)?(?:owner|duen[oa]|homeowner|propietari[oa]|direct[oa]?)\b/g, " "));
     // las dos cosas a la vez: no se decide por la palabra (manda la línea «Dueño:» o la ficha; nunca se quita una protección por ella)
     if (gc && directo) return "";
     return gc ? "gc" : directo ? "directo" : "";
   }
+
+  // ── O-F23 (22-dic) [puro]: el dueño de la línea «Dueño:» y quién pone las luminarias. La regla de las dos: si no está claro, se queda como
+  // siempre (el subcontrato protege; la frase de la casa ya dice algo) y se le dice a Edgar. Nunca se adivina.
+  const RX_DUENO_MISMO = /^(?:es |is )?(?:(?:el|la|los|las|the) )?(?:(?:mism[oa]s?|same|idem|ditto|igual)(?: (?:que |as |de |del )?(?:(?:el|la|los|las|the) )?(?:client(?:e|a|es|as|s)?|customers?|persona|person|arriba|above))?|client(?:e|a|es|as|s)?|customers?)$/;
+  const RX_NOMBRE_DE_EMPRESA = /\b(?:llc|l\.l\.c|inc|corp|corporation|co|company|companies|ltd|llp|pllc|p\.a|construction|design|designs|builders?|group|services?|contracting|contractors?|constructors?|renovations?|remodeling|remodel|homes|development|developers?|enterprises?|associates|partners|electric(?:al)?|plumbing|roofing|hvac|dba|usa|holdings|investments?|properties|property|realty|management|trust|estate|church|hoa|association|school|city|county|kitchens?|cabinets?|rentals?|interiors?|exteriors?|painting|restaurants?|cafe|coffee|shop|store|stores|salon|spa|clinic|studios?|gallery|market|bar|grill|pizza|bakery|gym|fitness|dental|medical|pharmacy|hotel|motel|inn|apartments?|condos?|condominiums?|townhomes|plaza|center|centre|tower|offices?|solutions|systems|supply|supplies|industries|international|restoration|repairs?|maintenance|cleaning|landscaping|pools?|flooring|residence|family|living)\b/;
+  const RX_NO_ES_NOMBRE = /\b(?:landlord|landlady|caser[oa]|tenant|inquilin[oa]|owner|duen[oa]|wife|husband|spouse|espos[oa]|partner|mother|father|parents|mama|papa|madre|padre|son|daughter|hij[oa]|brother|sister|herman[oa]|broker|agent|agente|realtor|manager|client|cliente|customer|friend|amig[oa]|su|sus|his|her|their|mi|my|the|same|mism[oa])\b/;
+  // «Mark and Linda Dorsey» → [mark dorsey, linda dorsey]. null = no son nombres de personas a secas (una empresa, un paréntesis, «c/o», «landlord of»…)
+  function personasDe(v) {
+    const n = norma(String(v || "")).replace(/\./g, " ").replace(/\s+/g, " ").trim();
+    if (!n || RX_NOMBRE_DE_EMPRESA.test(n) || RX_NO_ES_NOMBRE.test(n)) return null;
+    const p = n.split(/\s*&\s*|\s+(?:and|y)\s+/).map(x => x.replace(/^(?:(?:mr|mrs|ms|dr|sr|sra|don|dona)\s+)+/, "").trim().split(" "));
+    if (p.some(w => !w[0] || w.length > 4 || w.some(x => !/^[a-z][a-z'-]*$/.test(x)))) return null;
+    for (let i = p.length - 2; i >= 0; i--) if (p[i].length === 1 && p[i + 1].length > 1) p[i].push(p[i + 1][p[i + 1].length - 1]);   // el apellido va una vez
+    const suf = p.map(w => /^(?:jr|sr|ii|iii|iv)$/.test(w[w.length - 1]) ? w.pop() : "");
+    return p.some(w => w.length < 2) ? null : p.map((w, i) => ({ a: w[0], z: w[w.length - 1], medio: w.slice(1, -1).join(" "), suf: suf[i] }));
+  }
+  // ¿El dueño y el cliente son las mismas personas? "" (no, o no se sabe), "iguales" o "pareja" (el cliente con alguien más)
+  function mismasPersonas(dueno, cliente) {
+    const D = personasDe(dueno), C = personasDe(cliente);
+    if (!D || !C) return "";
+    const una = (x, y) => x.a === y.a && x.z === y.z && x.suf === y.suf && (!x.medio || !y.medio || x.medio === y.medio || (x.medio.length === 1 || y.medio.length === 1) && x.medio[0] === y.medio[0]);
+    return D.every(x => C.some(y => una(x, y))) ? "iguales" : C.every(x => D.some(y => una(x, y))) ? "pareja" : "";
+  }
+  // Un nombre sin comas, puntos ni tratamientos: «Bayview Cafe, LLC» y «Bayview Cafe LLC» son el mismo
+  const nombrePelado = v => norma(v || "").replace(/[^a-z0-9]+/g, " ").replace(/\b(?:mr|mrs|ms|sr|sra|the)\b/g, " ").replace(/\s+/g, " ").trim();
+  // ¿«parte» es el mismo nombre, entero o corto? («Mark» o «Bayview Cafe» por «Mark Dorsey» o «Bayview Cafe LLC»)
+  const esElNombre = (parte, entero) => { const p = nombrePelado(parte), e = nombrePelado(entero).split(" "); return !!p && !/^(?:llc|inc|corp|co)$/.test(p) && p.split(" ").every(w => e.includes(w)); };
+  // El trato que sale de los datos. dueno = el nombre que va al papel. porDueno = nadie dijo «Contrato con:» y es un subcontrato solo porque el dueño es
+  // otro. aparte / pareja = «Dueño:» no se tomó como otra persona, y se avisa. (Lo pendiente, «TBD», cuenta como otro dueño: así el subcontrato no se pierde.)
+  function tratoDeDatos(d) {
+    const dicho = tratoDeHoja(d.contrato_con), gc = String(d.contratista || d.gc_nombre || "").trim();
+    // un paréntesis solo se deja de lado si repite al propio cliente: «mismo (Mark Dorsey)»
+    const n = norma(String(d.dueno || "")).replace(/\s*\(([^)]*)\)/g, (m, x) => RX_DUENO_MISMO.test(x.trim()) || mismasPersonas(x, d.cliente) ? "" : m).replace(/[.,;]+$/, "").replace(/\s+/g, " ").trim();
+    const mismo = RX_DUENO_MISMO.test(n), nadie = /^(?:no|n\/?a|na|none|ningun[oa]|no hay|no aplica|not applicable|[-—–]+)$/.test(n);
+    const r = { esGC: false, porDueno: false, pareja: false, aparte: false, dueno: !n || mismo || nadie ? "" : String(d.dueno).trim() };
+    if (dicho === "gc" || (gc && norma(gc) !== "no")) return { ...r, esGC: true };
+    // «Contrato con: Bayview Homes LLC» no dice «GC» ni «directo»: si no es el propio cliente, no se da por directo. Sin nadie en «Dueño:» sigue
+    // saliendo directo, como siempre, pero se avisa.
+    const con = norma(d.contrato_con || ""), conOtro = !!con && !dicho && !RX_DUENO_MISMO.test(con) && !esElNombre(con, d.cliente) && !mismasPersonas(con, d.cliente);
+    if (dicho === "directo" || !n || n === "no" || nombrePelado(d.dueno) === nombrePelado(d.cliente)) return { ...r, conOtro };
+    if (conOtro) return { ...r, esGC: true, porDueno: true };
+    const empresa = RX_NOMBRE_DE_EMPRESA.test(norma(d.cliente || ""));
+    if (mismo) return { ...r, aparte: empresa };
+    const son = nadie ? (empresa ? "" : "iguales") : mismasPersonas(n, d.cliente);
+    return son ? { ...r, pareja: son === "pareja", aparte: son === "iguales" } : { ...r, esGC: true, porDueno: true };
+  }
+  // A quién nombra un texto (en norma). «otro»: Max Power, «others», o «the contractor» a secas (no se sabe cuál de los dos)
+  function partesDichas(t) {
+    const s = new Set();
+    for (const m of String(t || "").matchAll(/\b(?:(electrical contractor|electrician|electricista|max power|others?|otros?)|(tenants?|inquilin[oa]s?)|((?:home)?owners?|duen[oa]s?)|(clients?|client[ea]s?|customers?)|(general contractor|gc|g\.c\.?|builders?|contratistas?)|(contractors?))(?![a-z])/g))
+      s.add(m[1] || m[6] ? "otro" : m[2] ? "inquilino" : m[3] ? "dueno" : m[4] ? "cliente" : "gc");
+    return s;
+  }
+  // ¿Es una lista pelada de luminarias («three (3) brass pendants over the island and two fans»)? Cada trozo tiene que acabar en una luminaria, y lo que
+  // le siga solo puede decir el sitio. «Removal of the fixtures», «bulbs», «pendants to be installed»: no.
+  const RX_LUMINARIA = /^(?:pendants?|fixtures?|lights?|lighting|lamps?|fans?|chandeliers?|sconces?|troffers?|luminaires?|vanities)$/;
+  const RX_SITIO = /^(?:over|for|in|at|on|under|above|near|along|around|inside|outside|the|a|each|every|both|all|main|new|front|rear|back|side|master|primary|guest|first|second|third|floor|kitchen|islands?|dining|living|family|great|powder|laundry|mud|rooms?|bath(?:room)?s?|bedrooms?|hall(?:way)?s?|foyer|entry(?:way)?|porch|patio|lanai|garage|closets?|offices?|lobby|conference|ceiling|grid|sinks?|tables?|counters?|bar|nook|breakfast|stairs|stairway|exterior|interior|house|home|building|unit|store|restaurant|pool|driveway)$/;
+  const RX_NO_ES_LISTA = /^(?:install|remov|relocat|replac|hang|hung|wir|disconnect|reconnect|mount|assembl|stor|clean|repair|demo|reus|purchas|deliver|approv|select|plumbing|not$|no$|without$|except)/;
+  const RX_LUMINARIAS_ES = /^(?:(?:todas?|todos|el|las?|los|una?|unas|unos|\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce) )*(?:lamparas?|luminarias?|focos?|ventilador(?:es)?|candelabros?|apliques?|luces|luz)(?: (?:de|del|la|el|los|las|en|sobre|techo|isla|cocina|sala|bano|comedor|cuartos?|pasillo|led|nuev[oa]s?|colgantes?|empotrad[oa]s?|decorativ[oa]s?|que))*$/;
+  function esListaDeLuminarias(t) {
+    const trozos = String(t || "").replace(/\s*\(\d+\)/g, " ").replace(/[\s,;–—-]+$/, "").split(/[(),;]|\s(?:and|y|plus)\s|\s*&\s*/).map(x => x.trim().replace(/\s+/g, " ")).filter(Boolean);
+    return trozos.length > 0 && trozos.every(x => {
+      if (RX_LUMINARIAS_ES.test(x)) return true;
+      const w = x.split(" "), k = w.findIndex(y => /^(?:over|for|in|at|on|under|above|near|along|around|inside|outside|of|to|with|from|by|per|that|which)$/.test(y)), cab = k < 0 ? w : w.slice(0, k), u = cab[cab.length - 1] || "";
+      return (RX_LUMINARIA.test(u) || /^panels?$/.test(u) && cab.some(y => /^(?:led|light|lighting|flat)$/.test(y))) && !cab.some(y => RX_NO_ES_LISTA.test(y)) && (k < 0 || w.slice(k).every(y => RX_SITIO.test(y)));
+    });
+  }
+  // La cola que dice quién las pone, al final de la frase: «…, supplied by the GC», «… (by the owner)», «… by the GC»
+  const RX_COLA_QUIEN = /[\s,–—-]*\(?\s*(?:(?:which|that)\s+(?:are|is)\s+)?(?:(?:to\s+be\s+)?(?:supplied|furnished|provided|purchased)\s+)?\bby\s+(?:the\s+)?((?:home)?owner|client|customer|gc|g\.c\.|general\s+contractor|builder)(\s*,?\s*(?:and\s+)?delivered\s+through\s+the\s+(?:client|gc|general\s+contractor|contractor))?\s*\)?[\s.]*$/i;
+  // Quién pone las luminarias, por la línea «Fixtures del cliente: …». Solo si es una lista de luminarias y la frase entera dice que ESE las pone:
+  // «three pendants, supplied by the GC», «GC-supplied pendants», «tres lámparas, las pone el dueño». Si no, no lo decide.
+  function quienEnLinea(linea, esGC) {
+    const t = String(linea || "").replace(/[\s.]+$/, "").trim(), X = "((?:home)?owner|client|customer|gc|g\\.c\\.|general contractor|builder)", Y = "(gc|contratista|builder|client[ea]|duen[oa])";
+    const cola = t.match(RX_COLA_QUIEN), pre = t.match(new RegExp(`^(?:the |all )?${X}[- ](?:supplied|furnished|provided) (.+)$`)) || t.match(new RegExp(`^(?:the )?${X} (?:supplies|furnishes|provides) (.+)$`)),
+      es = t.match(new RegExp(`^(.+?)[\\s,]*\\(?(?:que )?(?:(?:l[ao]s? )?(?:ponen?|compran?|suministran?|traen?)|(?:suministrad|puest|comprad)[oa]s por) (?:el |la |los |las )?${Y}\\)?$`));
+    const [quien, lista] = cola && cola.index ? [cola[1], t.slice(0, cola.index)] : pre ? [pre[1], pre[2]] : es ? [es[2], es[1]] : ["", ""];
+    // si dentro de la lista se nombra a otro («owner's chandelier and three pendants, supplied by the GC»), hay dos: no se decide
+    if (!quien || partesDichas(lista).size || !esListaDeLuminarias(lista)) return "";
+    const p = [...partesDichas(quien)][0];
+    return p === "gc" ? (esGC ? "cliente" : "") : p;
+  }
+  // La línea nombra a alguien que no es el dueño ni el inquilino, y puede ser quien las pone. Quién las INSTALA no cuenta («supplied by owner, installed by
+  // Max Power»). Al contratista basta con nombrarlo («GC to furnish…», «three pendants, GC», «por el contratista»), y en un subcontrato también al Client: la
+  // frase de la casa dice «Owner or tenant», y ahí el que firma es otro.
+  function fixturesSinAclarar(linea, esGC) {
+    const E = "(?:electrical contractor|electrician|electricista|max power|mpes)", t = String(linea || "").replace(new RegExp(`\\b(?:installed|installation|instalad[oa]s?) (?:by|por) (?:the |el |la )?${E}\\b|\\b${E} (?:to install|installs|will install|l[ao]s instala|instala)\\b|\\bl[ao]s instala (?:el |la )?${E}\\b|\\bbuilder[- ]grade\\b`, "g"), " ");
+    const quienes = [...partesDichas(t)];
+    return quienes.some(x => x === "gc" || esGC && x === "cliente")
+      || quienes.some(x => x !== "dueno" && x !== "inquilino") && /\b(?:by|ponen?|compra|suministra|trae|suppli(?:ed|es)|furnish(?:ed|es)|provide[ds])\b/.test(t);
+  }
+  // …y por el resto de la hoja (lo de siempre)
+  function quienEnHoja(t, esGC) {
+    return /client[- ]?supplied|(?:supplied|furnished|provided) by the client|\(by client\)|the client supplies/.test(t)
+        // 16-oct: con contratista, lo que pone el GC o el builder lo pone el Client (el que firma)
+        || (esGC && /(?:supplied|furnished|provided) by (?:the )?(?:gc|general contractor|builder)\b|\b(?:gc|builder)[- ](?:supplied|furnished|provided)\b/.test(t)) ? "cliente"
+      : /owner[- ]?furnished|furnished by the owner|owner[- ]?supplied|supplied by the owner|the owner furnishes|the owner supplies/.test(t) ? "dueno" : "";
+  }
+  // «Three pendants, supplied by the GC» + «are furnished by the Client»: la cola sobra (y antes se contradecía). Solo se quita si dice lo mismo
+  // que va a decir la frase y lo que queda es la lista; si no, se queda y se ve.
+  function cualesSinCola(cuales, quien, esGC, porCliente) {
+    const t = String(cuales || ""), m = t.match(RX_COLA_QUIEN);
+    if (!m || !m.index || quienEnLinea(norma(t), esGC) !== (quien || "dueno") || (m[2] && !(porCliente && /client/i.test(m[2])))) return t;
+    const antes = t.slice(0, m.index).trim();
+    return (antes.match(/\(/g) || []).length === (antes.match(/\)/g) || []).length ? antes : t;
+  }
+  // Una exclusión de la hoja que solo repite la viñeta de la casa («Three pendants (furnished by the owner)» con «Fixtures del cliente: three
+  // pendants»). Tiene que decir lo MISMO, palabra por palabra: «All light fixtures», «Pendants» o «Two pendants» dicen otra cosa y se quedan.
+  // Una exclusión de más no hace daño, una de menos sí.
+  function exclusionRepiteFixtures(texto, cuales, quien, esGC) {
+    const N = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+    const pelada = v => norma(cualesSinCola(v, quien, esGC, false)).replace(/^(?:the )?(?:supply|furnishing|purchase|provision)(?: (?:and|or) (?:supply|furnishing|purchase))? of /, "").replace(/^the /, "")
+      .replace(new RegExp(`\\b(${N.join("|")})\\b(?: ?\\((\\d+)\\))?`, "g"), (m, w, k) => k === undefined || Number(k) === N.indexOf(w) + 1 ? String(N.indexOf(w) + 1) : m)
+      .replace(/[\s.,;]+$/, "").replace(/\s+/g, " ").trim();
+    return !!pelada(cuales) && pelada(texto) === pelada(cuales);
+  }
+  // ── /O-F23 [puro]
 
   // Lo que decía la hoja del permiso ANTES de la regla («Permiso: nosotros» o una frase en exclusiones/cronograma)
   function permisoDeLaHoja(L) {
@@ -2955,11 +3072,11 @@
     // v3.5: también cuando la hoja (o la app, gc_nombre) dice con qué contratista se contrata
     const gcNombre = String(d.contratista || d.gc_nombre || "").trim();
     // 17-oct (tercera revisión): el dueño solo hace subcontrato si es OTRA persona y la hoja no dice «Contrato con: directo»
-    const trato = tratoDeHoja(d.contrato_con);
-    const esGC = trato === "gc" || hay(gcNombre) || (trato !== "directo" && hay(d.dueno) && norma(d.dueno) !== norma(d.cliente || ""));
+    // 22-dic (O-F23): «el mismo» no es un dueño, y la pareja del cliente no es otra persona (tratoDeDatos)
+    const { esGC, porDueno: gcPorDueno, pareja: duenoPareja, aparte: duenoAparte, conOtro: contratoConOtro, dueno: duenoHoja } = tratoDeDatos(d);
     // Con contratista: el cliente del contrato es el contratista; la persona que la hoja llama «Client»
     // (si no es el contratista) es el dueño de la propiedad.
-    const duenoEfectivo = hay(d.dueno) ? d.dueno
+    const duenoEfectivo = duenoHoja ? duenoHoja
       : (esGC && hay(gcNombre) && hay(d.cliente) && norma(d.cliente) !== norma(gcNombre) && !norma(d.cliente).includes(norma(gcNombre).split(" ")[0]) ? d.cliente : "");
     const clienteEfectivo = esGC && hay(gcNombre) ? gcNombre : (d.cliente || "");
     // Propiedad comercial: la 9.16 del depósito (F.S. 489.126) mira la propiedad,
@@ -3532,7 +3649,7 @@
              // (el acceso de la estructura abierta: solo obra nueva, no el rewire completo de una casa terminada)
              sin_circuitos_existentes: !!PO.obraNuevaSinCircuitos,
              permiso_excluido_hoja: vio(/^permit/),   // 13-oct (revisión): la hoja excluye el permiso (la viñeta dice lo de las tasas)
-             gcNombre, clienteEfectivo, duenoEfectivo, permiso, fases, fasesDeducidas, flood, zona: mZona ? mZona[1].toUpperCase() : "",
+             gcNombre, gcPorDueno, duenoPareja, duenoAparte, contratoConOtro, clienteEfectivo, duenoEfectivo, permiso, fases, fasesDeducidas, flood, zona: mZona ? mZona[1].toUpperCase() : "",
              pricing_basis: basePrecio.valor, base_precio: basePrecio, inquilino };
   }
 
@@ -4314,17 +4431,28 @@
     const textoFx = norma([L.hoy || "", ...(L.items || []).map(it => it.titulo + " " + (it.detalles || []).join(" ")), ...(L.no_incluye || []).map(x => x.texto || "")].join(" "));
     // 14-oct (pliego §10.4): si la IA decidió quién pone las luminarias (juicio), manda ella; si no, las palabras de la hoja
     const fxJ = dec.fixtures_juicio;
-    const quienFx = fxJ ? fxJ.quien
-                  : /client[- ]?supplied|(?:supplied|furnished|provided) by the client|\(by client\)|the client supplies/.test(textoFx)
-                    // 16-oct: con contratista, lo que pone el GC o el builder lo pone el Client (el que firma)
-                    || (dec.esGC && /(?:supplied|furnished|provided) by (?:the )?(?:gc|general contractor|builder)\b|\b(?:gc|builder)[- ](?:supplied|furnished|provided)\b/.test(textoFx)) ? "cliente"
-                  : /owner[- ]?furnished|furnished by the owner|owner[- ]?supplied|supplied by the owner|the owner furnishes|the owner supplies/.test(textoFx) ? "dueno" : "";
+    // 22-dic (O-F23): primero lo que diga la propia línea «Fixtures del cliente: …» (o su inglés); luego, el resto de la hoja, como siempre
+    const fxLinea = norma((C.fixtures_cliente || {}).valor || ""), fxEn = norma((S.cuales_fixtures && S.cuales_fixtures.en) || "");
+    const quienFx = fxJ ? fxJ.quien : quienEnLinea(fxLinea, dec.esGC) || quienEnLinea(fxEn, dec.esGC) || quienEnHoja(textoFx, dec.esGC);
     // «furnished by the Owner, delivered through the Client» (CCB): la viñeta lo dice así
-    const fxPorElCliente = fxJ ? !!fxJ.porCliente : quienFx === "dueno" && /through the client/.test(textoFx);
+    const fxPorElCliente = fxJ ? !!fxJ.porCliente : quienFx === "dueno" && /through the client/.test([textoFx, fxLinea, fxEn].join(" "));
     // 13-oct (revisión): la hoja dice que el cliente pone las luminarias pero no hay «Fixtures del cliente:»: la viñeta de la §3
     // y la 9.x de los fixtures del cliente no salen (la 7.2 de servicio sí lo dice). Se avisa, no se inventa cuáles son.
     if (quienFx === "cliente" && !dec.bloques.FIXTURES_CLIENTE)
       avisosArmado.push("Tu hoja dice que el cliente pone las luminarias, pero no hay «Fixtures del cliente:» en Condiciones: la cláusula de los fixtures del cliente (que deben estar en sitio, y que no respondemos de sus defectos) no sale. Si la quieres, escribe «Fixtures del cliente: …» con cuáles son.");
+    // 22-dic (O-F23): la línea nombra a alguien y no se sabe si es quien las pone: no se adivina, se dice
+    if (!fxJ && !quienFx && fixturesSinAclarar(fxLinea, dec.esGC))
+      avisosArmado.push(`No quedó claro quién pone las luminarias en «${String(C.fixtures_cliente.valor).slice(0, 80)}»: el contrato dice que las pone el dueño o el inquilino.` + (dec.esGC ? " Si las pone el contratista, deja la línea así de simple: «three pendants, supplied by the GC»." : " Míralo antes de mandarlo."));
+    // 22-dic (O-F23): subcontrato solo porque «Dueño:» es otra persona: se dice, para que no pase sin que Edgar lo sepa
+    if (dec.gcPorDueno)
+      avisosArmado.push(String(d.contrato_con || "").trim() ? `Tu hoja pone «Contrato con: ${String(d.contrato_con).slice(0, 50)}», que no es «GC» ni «directo»: lo armé como subcontrato con «${String(d.cliente || "").slice(0, 50)}». Si el contrato es directo con el dueño, escribe «Contrato con: directo».`
+        : `Lo armé como subcontrato con «${String(d.cliente || "").slice(0, 50)}» porque tu hoja pone a «${String(d.dueno).slice(0, 50)}» como dueño y no dice «Contrato con:». Si el contrato es directo con el dueño, escribe «Contrato con: directo».`);
+    else if (dec.duenoPareja && !String(d.segundo_firmante || "").trim())
+      avisosArmado.push(`«${String(d.dueno).slice(0, 50)}» incluye a tu cliente: el contrato va directo con «${String(d.cliente || "").slice(0, 50)}». Si firman los dos, escribe «Segundo firmante: …» con el otro nombre.`);
+    else if (dec.duenoAparte)
+      avisosArmado.push(`Tu hoja pone «Dueño: ${String(d.dueno).slice(0, 50)}»: no lo tomé como otro dueño, y el contrato va directo con «${String(d.cliente || "").slice(0, 50)}». Si tu cliente es un contratista, escribe «Contrato con: GC».`);
+    else if (dec.contratoConOtro)
+      avisosArmado.push(`Tu hoja pone «Contrato con: ${String(d.contrato_con).slice(0, 50)}», que no es «GC» ni «directo»: el contrato va directo con «${String(d.cliente || "").slice(0, 50)}». Si tu cliente es un contratista, escribe «Contrato con: GC».`);
     // v3.4: las fases tal como las diga la hoja ("(1) …; and (2) …") o Edgar ("rough / trim")
     // 17-oct (obras-18): la lista se mide como en decidirInterruptores (fasesDeLaHoja); si no es una lista, van las que decidió él
     // (con una sola salida se dejan como las escribió la hoja: la v3.14 no las usa y con una plantilla vieja, la v3.12 de
@@ -4410,7 +4538,7 @@
       N_CIERRE: String(L.items.length + 1 + cta.addons.filter((a, k) =>
         (S.opciones || [])[k] && S.opciones[k].descripcion && S.opciones[k].descripcion.en).length),
       // (14-oct, P199, la oficina de prueba: {{CUALES}} abre la frase de la viñeta: «the twelve (12)…» salía con minúscula)
-      CUALES: ((S.cuales_fixtures && S.cuales_fixtures.en) || "").replace(/^[a-z]/, c => c.toUpperCase()),
+      CUALES: cualesSinCola((S.cuales_fixtures && S.cuales_fixtures.en) || "", quienFx, dec.esGC, fxPorElCliente).replace(/^[a-z]/, c => c.toUpperCase()),
       // 13-oct (CCB): si la hoja dice que los fixtures los pone el CLIENTE («client-supplied», «by Client», «the Client supplies»),
       // el papel lo dice así («the Client», «Client-furnished»). Si no, sigue «the Owner or tenant» (Metro: el inquilino; Whitlock
       // y los demás no cambian ni una letra).
@@ -4511,6 +4639,15 @@
       (L.no_incluye || []).forEach((x, k) => { if (RX_EXCL_FUERA_TODAS.test(norma((x && x.texto) || ""))) kGen = k; });
       if (kGen >= 0) no_incluye[kGen].GENERAL = true;
     }
+    // 22-dic (O-F23): si la viñeta de la casa («Decorative light fixtures…») ya nombra esas luminarias, la línea de la hoja que solo repite
+    // eso no sale otra vez
+    if (dec.bloques.FIXTURES_CLIENTE && dec.bloques.EXCL_FIXTURES_CASA)
+      for (let k = no_incluye.length - 1; k >= 0; k--) {
+        const x = no_incluye[k], t = [x.TITULO_EXCL, x.TEXTO_EXCL].filter(Boolean).join(" ");
+        if (x.GENERAL || !exclusionRepiteFixtures(t, (S.cuales_fixtures && S.cuales_fixtures.en) || "", quienFx, dec.esGC)) continue;
+        no_incluye.splice(k, 1);
+        avisosArmado.push(`No repetí «${t.slice(0, 60)}» en la sección 3: ya lo dice el renglón de las luminarias.`);
+      }
     const addons = cta.addons.map((a, k) => ({
       LETRA: a.letra, MONTO: dinero(a.centavos),
       ADDON: ((S.opciones || [])[k] && S.opciones[k].titulo && S.opciones[k].titulo.en) || a.titulo }));
@@ -8686,8 +8823,7 @@
       if (trato === "regla") origenTrato = "regla";
     }
     {
-      const tr = tratoDeHoja(d.contrato_con), gcN = String(d.contratista || d.gc_nombre || "").trim();
-      const esGC = tr === "gc" || !!gcN || (tr !== "directo" && tiene(d.dueno) && norma(d.dueno) !== norma(d.cliente || ""));
+      const esGC = tratoDeDatos(d).esGC;
       const gc = d.gc_nombre || (fc && fc.nombre) || "";
       R_("trato", esGC ? `Trato: con contratista${gc ? ` (${gc})` : ""}` : "Trato: directo con el dueño", origenTrato, origenTrato === "hoja" ? Ev.contrato_con : undefined);
       R_("propiedad", `Propiedad: ${d.propiedad === "commercial" ? "comercial" : "vivienda"}`, origenProp, origenProp === "hoja" ? Ev.propiedad : undefined);

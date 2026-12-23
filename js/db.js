@@ -1219,15 +1219,19 @@
     // ---------- Propuestas y cierre en la mesa (solo dueño) ----------
     // Las tres tablas llevan precios dentro y el candado es_dueno() de la base
     // ya deja fuera al equipo de campo.
+    // (327, O-F23) sin_leer: las propuestas no se pudieron leer (sin señal). NO es «no hay»: quien llama no lo toma por una lista vacía
     cargarPropuestas: async () => {
+      let sin_leer = false;
       const [propuestas, opciones, textos, pendientes] = await Promise.all([
-        leer("propuestas?select=*&order=creado.desc").catch(() => []),
+        leer("propuestas?select=*&order=creado.desc").catch(() => { sin_leer = true; return []; }),
         leer("propuesta_opciones?select=*&order=orden").catch(() => []),
         leer("textos_legales?select=*&vigente=is.true&order=clave").catch(() => []),
         leer("cobros_pendientes?select=*&resuelto=is.false&order=creado.desc").catch(() => [])
       ]);
-      return { propuestas, opciones, textos, pendientes };
+      return { propuestas, opciones, textos, pendientes, sin_leer };
     },
+    // (327, O-F23) lo guardado AHORA en las propuestas de una obra, justo antes de guardar encima. Si no se puede leer, lanza.
+    propuestasDeObra: proyectoId => leer(`propuestas?select=id,proyecto_id,estado,alcance_md&proyecto_id=eq.${encodeURIComponent(proyectoId)}&order=id`),
     // v252: la base del precio (pricing_basis) es una columna nueva (etapa6/PRICING-BASIS.sql). Si todavía no está
     // puesta en la base, el guardado NO falla: se reintenta sin ese campo (la elección queda también en
     // alcance_decisiones, que ya existe).

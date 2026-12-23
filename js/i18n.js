@@ -5526,6 +5526,72 @@
     [/^Cobrado en ([A-Z][a-z]+)$/, "Collected in $1"],
     [/^en ([A-Z][a-z]+): (\$[\d,.]+)$/, "in $1: $2"]
   );
+  // 327: la hoja del alcance que quedó sin guardar en el teléfono (O-F23)
+  Object.assign(D, {
+    "En este teléfono quedó una hoja sin guardar": "This phone has an unsaved sheet",
+    "Lo que ves abajo es lo guardado en la propuesta.": "What you see below is what's saved in the proposal.",
+    "Lo que ves abajo es la hoja que elegiste: todavía no está guardada en la propuesta.": "What you see below is the sheet you chose: it isn't saved in the proposal yet.",
+    "Este teléfono está lleno: hasta que elijas aquí, lo que escribas abajo no queda en el teléfono.": "This phone is full: until you choose here, what you type below isn't kept on the phone.",
+    "Es de un alcance nuevo, aparte de esta propuesta.": "It's from a new scope, separate from this proposal.",
+    "Dice:": "It says:", "No lleva:": "It doesn't have:", "Volver a intentar": "Try again",
+    "Ojo: la propuesta guardada también cambió después. Mira las dos antes de elegir.": "Heads up: the saved proposal also changed since then. Look at both before you choose.",
+    "Seguir con esta": "Continue with this one", "Borrar esta": "Delete this one",
+    "¿Borro esta hoja del teléfono? La propuesta guardada no cambia.": "Delete this sheet from the phone? The saved proposal doesn't change.",
+    "Vas a cambiar de hoja. Lo que corregiste en inglés y no guardaste no pasa a la otra. ¿Sigo?": "You're about to switch sheets. English corrections you haven't saved won't carry over. Continue?",
+    "Esta es la hoja del teléfono. Toca «Guardar en la propuesta» para que quede guardada": "This is the phone's sheet. Tap “Save to the proposal” to keep it",
+    "Este es el alcance nuevo que quedó sin guardar. Toca «Guardar en la propuesta» para que quede guardado": "This is the new scope that wasn't saved. Tap “Save to the proposal” to keep it",
+    "Este es el alcance nuevo que tenías empezado. Para empezar otro, borra lo que hay en el cuadro.": "This is the new scope you had started. To start another one, clear the box.",
+    "Este teléfono está lleno: guarda en la propuesta lo que tienes abierto antes de cambiar de hoja": "This phone is full: save what you have open to the proposal before switching sheets",
+    "No pude leer lo guardado de esta obra": "I couldn't read what's saved for this job",
+    "Si ya tenía una propuesta, aquí no sale. Lo que escribas queda en este teléfono.": "If it already had a proposal, it isn't shown here. What you type stays on this phone.",
+    // …y lo que mira antes de guardar encima
+    "No se pudo guardar: no puedo leer lo guardado de esta obra. Lo tuyo sigue en este teléfono": "Couldn't save: I can't read what's saved for this job. Your work is still on this phone",
+    "No se pudo guardar: no puedo leer lo guardado de esta obra. No salgas de esta pantalla: este teléfono está lleno": "Couldn't save: I can't read what's saved for this job. Don't leave this screen: this phone is full",
+    "Cambiaste de hoja antes de que terminara de guardar: la otra no quedó guardada en la propuesta": "You switched sheets before saving finished: the other one wasn't saved to the proposal",
+    "Seguiste escribiendo mientras se guardaba: no guardé nada. Cuando termines, vuelve a tocar «Guardar»": "You kept typing while it was saving: I didn't save anything. When you're done, tap “Save” again",
+    "Cambiaste la hoja mientras se guardaba: no guardé nada. Vuelve a armar con IA": "You changed the sheet while it was saving: I didn't save anything. Build it again with AI",
+    "Esta obra ya tiene otra propuesta guardada que aquí no salía. ¿Guardo la tuya como otro alcance aparte?": "This job already has another saved proposal that wasn't shown here. Save yours as a separate scope?",
+    "Sí, guárdala aparte": "Yes, save it separately", "No la guardes": "Don't save it",
+    "Esta obra ya tenía una propuesta guardada que aquí no salía. No guardé la tuya: está en la caja de arriba": "This job already had a saved proposal that wasn't shown here. I didn't save yours: it's in the box above",
+    "Esta propuesta ya no está: la eliminaron en otro sitio. No guardé nada. Copia tu hoja y pégala en «Otro alcance»": "This proposal is gone: it was deleted somewhere else. I didn't save anything. Copy your sheet and paste it into “Another scope”",
+    "No guardé lo arreglado: la propuesta guardada cambió mientras tanto. Toca «Guardar lo arreglado» y elige cuál se queda": "I didn't save the fixes: the saved proposal changed in the meantime. Tap “Save the fixes” and choose which one stays",
+    "Lo guardado en esta propuesta cambió después de que la abriste: desde el chat de Claude o desde otro teléfono. Si guardas la tuya encima, lo otro se pierde.":
+      "What's saved in this proposal changed after you opened it: from the Claude chat or from another phone. If you save yours over it, the other one is lost.",
+    "Lo guardado en esta propuesta cambió después de que la abriste, y ya se le mandó al cliente. Si guardas la tuya encima, lo otro se pierde y el cliente verá la tuya.":
+      "What's saved in this proposal changed after you opened it, and it was already sent to the client. If you save yours over it, the other one is lost and the client will see yours.",
+    "El cliente ya firmó esta propuesta. Si guardas la tuya, aquí ya no quedará lo que firmó. Para un trabajo nuevo haz una orden de cambio.":
+      "The client already signed this proposal. If you save yours, what they signed will no longer be kept here. For new work, make a change order.",
+    "Guardar de todos modos": "Save anyway", "No guardar": "Don't save",
+    "No guardé nada. Lo que firmó el cliente sigue igual": "I didn't save anything. What the client signed stays the same",
+    "Todavía se está guardando lo de antes en esta obra. Espera unos segundos y vuelve a tocar «Guardar en la propuesta»": "This job is still saving what you had before. Wait a few seconds and tap “Save to the proposal” again",
+    "La hoja quedó guardada, pero su precio no llegó. Vuelve a tocar «Guardar en la propuesta» antes de mandarla": "The sheet was saved, but its price didn't go through. Tap “Save to the proposal” again before you send it",
+    "Guardar la mía encima": "Save mine over it", "Ver lo guardado": "See what's saved",
+    "Este teléfono está lleno y lo tuyo se perdería: copia tu hoja antes de ver lo guardado": "This phone is full and yours would be lost: copy your sheet before looking at what's saved",
+    "El cliente firmó esta propuesta mientras la tenías abierta: no guardé nada. Copia lo tuyo para la orden de cambio": "The client signed this proposal while you had it open: I didn't save anything. Copy yours for the change order",
+    "Esto es lo guardado. Lo tuyo está en la caja de arriba": "This is what's saved. Yours is in the box above",
+    "Esto es lo guardado. Si habías cambiado algo fuera de la hoja, vuelve a ponerlo": "This is what's saved. If you had changed anything outside the sheet, set it again",
+    "Este teléfono está lleno y lo que escribiste se perdería. Guárdalo en la propuesta antes de cambiar de alcance": "This phone is full and what you typed would be lost. Save it to the proposal before switching scopes",
+    "Este teléfono está lleno: lo que escribes aquí no se queda guardado en él. Toca «Guardar en la propuesta» antes de salir": "This phone is full: what you type here isn't kept on it. Tap “Save to the proposal” before you leave"
+  });
+  REGLAS.push([/^En este teléfono quedaron (\d+) hojas sin guardar$/, "This phone has $1 unsaved sheets"]);
+  // 327: el dueño de la hoja y las luminarias (O-F23)
+  REGLAS.push(
+    [/^Lo armé como subcontrato con «(.*)» porque tu hoja pone a «(.*)» como dueño y no dice «Contrato con:»\. Si el contrato es directo con el dueño, escribe «Contrato con: directo»\.$/,
+      "I built it as a subcontract with “$1” because your sheet names “$2” as the owner and doesn't say “Contrato con:”. If the contract is directly with the owner, write “Contrato con: directo”."],
+    [/^«(.*)» incluye a tu cliente: el contrato va directo con «(.*)»\. Si firman los dos, escribe «Segundo firmante: …» con el otro nombre\.$/,
+      "“$1” includes your client: the contract is directly with “$2”. If both sign, write “Segundo firmante: …” with the other name."],
+    [/^No repetí «(.*)» en la sección 3: ya lo dice el renglón de las luminarias\.$/, "I didn't repeat “$1” in Section 3: the light fixtures line already says it."],
+    [/^Tu hoja pone «Dueño: (.*)»: no lo tomé como otro dueño, y el contrato va directo con «(.*)»\. Si tu cliente es un contratista, escribe «Contrato con: GC»\.$/,
+      "Your sheet says “Dueño: $1”: I didn't treat it as a different owner, and the contract is directly with “$2”. If your client is a contractor, write “Contrato con: GC”."],
+    [/^No quedó claro quién pone las luminarias en «(.*)»: el contrato dice que las pone el dueño o el inquilino\. Si las pone el contratista, deja la línea así de simple: «three pendants, supplied by the GC»\.$/,
+      "It isn't clear who supplies the light fixtures in “$1”: the contract says the owner or tenant does. If the contractor supplies them, keep the line this simple: “three pendants, supplied by the GC”."],
+    [/^Tu hoja pone «Contrato con: (.*)», que no es «GC» ni «directo»: lo armé como subcontrato con «(.*)»\. Si el contrato es directo con el dueño, escribe «Contrato con: directo»\.$/,
+      "Your sheet says “Contrato con: $1”, which isn't “GC” or “directo”: I built it as a subcontract with “$2”. If the contract is directly with the owner, write “Contrato con: directo”."],
+    [/^Tu hoja pone «Contrato con: (.*)», que no es «GC» ni «directo»: el contrato va directo con «(.*)»\. Si tu cliente es un contratista, escribe «Contrato con: GC»\.$/,
+      "Your sheet says “Contrato con: $1”, which isn't “GC” or “directo”: the contract is directly with “$2”. If your client is a contractor, write “Contrato con: GC”."],
+    [/^No quedó claro quién pone las luminarias en «(.*)»: el contrato dice que las pone el dueño o el inquilino\. Míralo antes de mandarlo\.$/,
+      "It isn't clear who supplies the light fixtures in “$1”: the contract says the owner or tenant does. Check it before you send it."]
+  );
   // 9-nov: la bandeja ya no se contesta en la app: una barra cerrada («N dudas»), filas para leer y «Copiar para Claude».
   // (Las frases de los botones de contestar de arriba se quedan: la prueba de inglés todavía las lleva en sus muestras.)
   Object.assign(D, {
