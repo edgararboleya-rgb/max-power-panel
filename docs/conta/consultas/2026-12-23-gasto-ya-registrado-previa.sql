@@ -8,8 +8,20 @@
 -- SOLO LEE: no cambia nada y se puede correr las veces que haga falta, en
 -- producción o en una copia. Se pega entera en el SQL Editor y se le da
 -- Run. Es UNA sola sentencia (un select): no crea nada y no llama a nada
--- que escriba (solo a las tres marcas y a fn_fecha_miami, que solo leen),
--- y corre igual dentro de una transacción de solo lectura.
+-- que escriba (solo a las tres marcas y a fn_fecha_miami, que solo leen y
+-- ya están en la base de antes), y corre igual dentro de una transacción de
+-- solo lectura.
+--
+-- CON QUÉ ROL. Con el del SQL Editor corre. Con otro puede no correr:
+-- ninguna de las funciones que llama se puede ejecutar con cualquier rol,
+-- y entonces da «permission denied for function fn_puente_version» y no
+-- enseña nada (nunca ceros que engañen). Antes de correrla con una
+-- herramienta de solo lectura, prueba con ella:
+--   select public.fn_puente_version(), public.fn_banco_version(), public.fn_bandeja_version(),
+--          public.fn_fecha_miami(now())
+-- Si da «permission denied», la pega el dueño en el SQL Editor y pasa lo
+-- que salga. Y con un rol que no vea todas las filas saldría de menos: la
+-- fila «0 resumen» tiene que contar los gastos sin foto que se esperan.
 --
 -- PARA QUÉ. Hasta hoy, si registrabas a mano el cargo de una compra y
 -- después alguien anotaba ese gasto en Operaciones sin foto, nada los
@@ -28,7 +40,8 @@
 -- de su asiento), lo que difiere entre los dos, y el `veredicto`:
 --   · se_reconoce_solo: dicen lo mismo, un solo cargo y un solo gasto, el
 --     mes abierto y la cuenta sin conciliar: se unen solos en la primera
---     pasada de la Bandeja después de pegar el arreglo.
+--     pasada de la Bandeja después de pegar el arreglo (o en las
+--     siguientes, si son muchos).
 --   · dos_cargos / dos_gastos: hay más de un cargo o más de un gasto.
 --   · partido / otra_cuenta / otra_obra / otro_co: el registro está
 --     repartido, o fue a otra cuenta, a otra obra o con otro CO.
@@ -37,29 +50,48 @@
 --     está cerrado o su cuenta conciliada: se une con un toque.
 --   · apagado: se reconocería solo, pero «entra solo» está apagado.
 --   · cargo_pendiente: ese gasto cuadra además con un cargo que sigue
---     pendiente: se pregunta en la tarjeta de ese cargo, no aquí.
+--     pendiente: no se une ni sale en ningún aviso. Lo suyo es la tarjeta
+--     de ese cargo, y la fila dice cómo está: si ya pregunta cuál es su
+--     compra, si antes hay que contestar en ella si el cargo es el mismo
+--     movimiento que otro que ya está (se le parece), o si el banco
+--     explica ese cargo de otra forma y su tarjeta no pregunta por el
+--     gasto.
 -- Todos menos el primero y el último salen arriba de la Bandeja con su
 -- aviso, que dice qué cambia y qué se puede hacer. La última columna
 -- («para_revisar») lleva el recibo y el movimiento como los guarda la base.
 --
 -- ES LA MISMA REGLA que trae el arreglo (la de c17-bandeja.sql de hoy, con
--- la comparación que hace c3 entre el gasto y el registro), escrita aquí
--- sin nada nuevo. En el banco de pruebas, con datos inventados (uno por
--- cada veredicto), lo que anunció como «se reconoce solo» fue exactamente
--- lo que la tarea de la base unió en su primera pasada después de pegar el
--- arreglo, y los avisos, los mismos que dice la Bandeja ya pegada, en las
--- pasadas siguientes no se unió ninguno más.
+-- la comparación que hace c3 entre el gasto y el registro, y lo que la
+-- puerta del banco vuelve a mirar al unir: un solo cargo y un solo gasto),
+-- escrita aquí sin nada nuevo. En el banco de pruebas, con datos inventados
+-- (trece juegos de datos, 171 gastos, 25 uniones, y aparte quinientas a la
+-- vez), lo que anunció como «se reconoce solo» fue exactamente lo que la
+-- tarea de la base unió en su primera pasada después de pegar el arreglo,
+-- par por par y sin un asiento más. Los avisos fueron los mismos que dice
+-- la Bandeja ya pegada, y en las pasadas siguientes no se unió ninguno más.
 --
 -- LO QUE NO PUEDE VER: la puerta del banco al unir (lo comprueba todo otra
 -- vez con el cargo y el gasto tomados: si algo cambió, no une y sale su
 -- aviso), lo que llegue entre esta consulta y la pasada (otro gasto u otro
--- cargo por ese monto), y el interruptor propio de la regla, que no existe
--- antes del arreglo: nace ENCENDIDO, y así se cuenta aquí.
+-- cargo por ese monto), el reloj de la rutina (con muchos, una pasada puede
+-- no unirlos todos, y siguen en la siguiente) y la casilla propia de la
+-- regla, que no existe antes del arreglo: nace ENCENDIDA, y así se cuenta
+-- aquí (con el arreglo ya pegado, la consulta la lee como esté. Lo que no
+-- puede leer entonces son los «son dos compras» que hayas contestado, que
+-- el arreglo guarda en su tabla nueva: ahí lo que vale es la Bandeja).
 -- =====================================================================
 with marcas as (
        select public.fn_puente_version() as c3, public.fn_banco_version() as c6, public.fn_bandeja_version() as c17),
+     -- lo de «entra solo» (general) y su casilla de los gastos sin foto, que nace con el arreglo, ENCENDIDA: antes de pegarlo no existe y se
+     -- cuenta encendida, y con el arreglo ya pegado se lee como esté. solo: las dos encendidas, que es lo que mira la rutina
      cfg as (
-       select coalesce((select g.solo from public.bandeja_config g where g.id = 1), false) as solo),
+       select coalesce(b.general, false) and coalesce(b.casilla, true) as solo, coalesce(b.general, false) as general,
+              coalesce(b.casilla, true) as casilla
+         from (select 1) uno
+         left join (select coalesce(g.solo, false) as general,
+                           case when to_jsonb(g) ? 'solo_sin_foto' then coalesce((to_jsonb(g)->>'solo_sin_foto')::boolean, false)
+                                else true end as casilla
+                      from public.bandeja_config g where g.id = 1) b on true),
      -- desde qué día se miran los cargos ya registrados: el día siguiente a la apertura del libro
      corte as (
        select coalesce((select max(pe.hasta) + 1 from public.periodos pe where pe.tipo = 'apertura'), date '2026-10-01') as d),
@@ -95,13 +127,15 @@ with marcas as (
                            where a.origen_tabla = 'recibos' and a.origen_id = r.id::text and a.camino not in ('reverso', 'reverso_automatico')
                              and not exists (select 1 from public.asientos z where z.reversa_a = a.id and z.camino = 'reverso'))
           and not exists (select 1 from enlazados e where e.recibo = to_jsonb(r.id))),
-     -- LOS CARGOS PENDIENTES de esos montos (desde: el primer día de su ventana, elegible: los que la regla puede registrar)
+     -- LOS CARGOS PENDIENTES de esos montos (desde: el primer día de su ventana, elegible: los que la regla puede registrar, sin_decir:
+     -- se parece a otro movimiento y falta contestar si es el mismo)
      pend as materialized (
        select mb.id, mb.cuenta, mb.fecha, mb.fecha_transaccion, mb.monto, mb.desc_norm, mb.descripcion, mb.propuesta, k.tipo,
               case when mb.fecha_transaccion is not null then least(mb.fecha_transaccion, mb.fecha) - 3 else mb.fecha - 7 end as desde,
               (not (mb.posible_duplicado_de is not null and mb.duplicado is null)
                and coalesce(mb.propuesta->>'motivo' in ('ticket_en_bandeja', 'sin_ticket'), false)) as elegible,
-              (mb.posible_duplicado_de is not null) as fue_dup
+              (mb.posible_duplicado_de is not null) as fue_dup,
+              (mb.posible_duplicado_de is not null and mb.duplicado is null) as sin_decir
          from public.movimientos_banco mb
          join public.cuentas k on k.codigo = mb.cuenta
         where mb.estado = 'pendiente' and mb.monto < 0
@@ -158,16 +192,12 @@ with marcas as (
               (not m.partido and m.l_obra is distinct from m.g_obra) as d_obra,
               (not m.partido and m.l_co is distinct from m.g_co) as d_co
          from eb_marc m),
-     -- un gasto, un veredicto (el de su primer cargo, por fecha). El que cuadra además con un cargo PENDIENTE se pregunta en la
-     -- tarjeta de ese cargo: aquí no se une ni se avisa
+     -- un gasto, un veredicto (el de su primer cargo, por fecha). El que cuadra además con un cargo PENDIENTE no se une ni se avisa
+     -- aquí: lo suyo es la tarjeta de ese cargo (p_pregunta: alguno de esos cargos lo puede preguntar en su tarjeta, p_duda: alguno
+     -- se parece a otro movimiento y falta contestar si es el mismo)
      eb as materialized (
-       select c0.id,
-              case when exists (select 1 from pend y
-                                 where y.monto = -c0.total and c0.fecha between y.desde and y.fecha + 3
-                                   and case when c0.dice_u4 then coalesce(c0.tarj = y.cuenta, false)
-                                            when c0.metodo = 'credito' then y.tipo = 'pasivo'
-                                            when c0.metodo in ('debito', 'zelle') then y.tipo = 'activo'
-                                            else true end) then 'cargo_pendiente'
+       select c0.id, pp.pregunta as p_pregunta, pp.duda as p_duda,
+              case when pp.n > 0 then 'cargo_pendiente'
                    when c0.n_cargos > 1 then 'dos_cargos'
                    when c0.n_gastos > 1 then 'dos_gastos'
                    when c0.partido then 'partido'
@@ -180,23 +210,37 @@ with marcas as (
                    when not (select solo from cfg) then 'apagado'
                    else 'se_reconoce_solo' end as veredicto
          from eb_dif c0
+        cross join lateral (select count(*) as n, coalesce(bool_or(y.elegible), false) as pregunta,
+                                   coalesce(bool_or(y.sin_decir), false) as duda
+                              from pend y
+                             where y.monto = -c0.total and c0.fecha between y.desde and y.fecha + 3
+                               and case when c0.dice_u4 then coalesce(c0.tarj = y.cuenta, false)
+                                        when c0.metodo = 'credito' then y.tipo = 'pasivo'
+                                        when c0.metodo in ('debito', 'zelle') then y.tipo = 'activo'
+                                        else true end) pp
         where c0.rn = 1),
      filas as (
        select 0 as orden, null::date as f, null::bigint as rec, null::date as mf, null::uuid as mov, '0 resumen' as que, null::text as veredicto,
               null::bigint as recibo_del_gasto, null::date as fecha_del_gasto, null::numeric as total, null::text as proveedor, null::text as obra,
               null::text as co, null::text as cuenta_del_gasto, null::date as fecha_del_cargo, null::date as fecha_de_la_compra,
               null::text as dice_el_banco, null::text as cuenta_del_cargo, null::text as asiento_del_registro, null::text as lo_que_difiere,
-              format('Con el arreglo pegado, de %s de Operaciones sin foto cuyo cargo ya estaba registrado a mano: SE RECONOCEN SOLOS %s (se unen en la '
-                     'primera pasada de la Bandeja, sin tocar el libro), SALEN CON SU AVISO %s (arriba de la Bandeja, cada uno dice qué cambia) y %s '
-                     'en la tarjeta de un cargo pendiente con el que también %s. Lo de «entra solo» está %s. Se miran los cargos registrados desde el %s. '
+              format('Con el arreglo pegado y con los datos de este momento, de %s de Operaciones sin foto cuyo cargo ya estaba registrado a mano: '
+                     'SE RECONOCEN SOLOS %s por %s (se unen en la primera pasada de la Bandeja, o en las siguientes si son muchos, sin tocar el libro), SALEN CON SU AVISO %s (arriba de '
+                     'la Bandeja, cada uno dice qué cambia) y %s además con un cargo que sigue pendiente (no se %s ni %s en los avisos: lo suyo es la '
+                     'tarjeta de ese cargo, y su fila dice cómo está). Lo de «entra solo» está %s. Se miran los cargos registrados desde el %s. '
                      'Marcas de la base: puentes %s, banco %s, Bandeja %s%s.',
                      case (select count(*) from eb) when 1 then '1 gasto' else (select count(*) from eb) || ' gastos' end,
                      (select count(*) from eb where veredicto = 'se_reconoce_solo'),
+                     '$' || to_char(coalesce((select sum(x.total) from eb_dif x join eb e on e.id = x.id
+                                               where x.rn = 1 and e.veredicto = 'se_reconoce_solo'), 0), 'FM999,999,990.00'),
                      (select count(*) from eb where veredicto not in ('se_reconoce_solo', 'cargo_pendiente')),
-                     case (select count(*) from eb where veredicto = 'cargo_pendiente') when 1 then '1 se pregunta'
-                          else (select count(*) from eb where veredicto = 'cargo_pendiente') || ' se preguntan' end,
-                     case (select count(*) from eb where veredicto = 'cargo_pendiente') when 1 then 'cuadra' else 'cuadran' end,
-                     case when (select solo from cfg) then 'encendido' else 'APAGADO: ninguno se reconocería solo' end,
+                     case (select count(*) from eb where veredicto = 'cargo_pendiente') when 1 then '1 cuadra'
+                          else (select count(*) from eb where veredicto = 'cargo_pendiente') || ' cuadran' end,
+                     case (select count(*) from eb where veredicto = 'cargo_pendiente') when 1 then 'une' else 'unen' end,
+                     case (select count(*) from eb where veredicto = 'cargo_pendiente') when 1 then 'sale' else 'salen' end,
+                     case when (select solo from cfg) then 'encendido'
+                          when not (select general from cfg) then 'APAGADO: ninguno se reconocería solo'
+                          else 'APAGADO para los gastos sin foto: ninguno se reconocería solo' end,
                      to_char((select d from corte), 'YYYY-MM-DD'), m.c3, m.c6, m.c17,
                      case when m.c3 = 2026120901 and m.c6 = 2026121801 and m.c17 = 2026121803 then ' (las de antes del arreglo: bien)'
                           when m.c3 = 2026122301 and m.c6 = 2026122301 and m.c17 = 2026122301
@@ -208,7 +252,7 @@ with marcas as (
          from marcas m
        union all
        select case e.veredicto when 'se_reconoce_solo' then 1 when 'cargo_pendiente' then 3 else 2 end, x.fecha, x.id, x.mov_fecha, x.mov,
-              case e.veredicto when 'se_reconoce_solo' then '1 se reconoce solo' when 'cargo_pendiente' then '3 se pregunta en la tarjeta del cargo pendiente'
+              case e.veredicto when 'se_reconoce_solo' then '1 se reconoce solo' when 'cargo_pendiente' then '3 cuadra además con un cargo pendiente'
                                else '2 sale con su aviso' end,
               e.veredicto, x.id, x.fecha, x.total, x.proveedor, x.obra, x.co, x.cuenta || ' ' || x.cuenta_nombre, x.mov_fecha, x.mov_ftx, x.descripcion,
               x.mov_cuenta || coalesce(' ' || (select k.nombre from public.cuentas k where k.codigo = x.mov_cuenta), ''), x.numero::text,
@@ -226,8 +270,14 @@ with marcas as (
                 case when x.n_cargos > 1 then format('ese gasto cuadra con %s cargos ya registrados', x.n_cargos) end,
                 case when x.n_gastos > 1 then format('ese cargo cuadra con %s gastos sin foto', x.n_gastos) end), ''),
               case e.veredicto
-                when 'se_reconoce_solo' then 'dicen lo mismo: la Bandeja los une sola en su primera pasada, sin tocar el libro, y el gasto deja de esperar su foto (si después la subes, queda como comprobante)'
-                when 'cargo_pendiente' then 'ese gasto cuadra además con un cargo que sigue PENDIENTE en la Bandeja: se pregunta en la tarjeta de ese cargo cuál es su compra, no aquí'
+                when 'se_reconoce_solo' then 'dicen lo mismo' || case when x.regla_obra = 'prohibida' then ' (la cuenta de ese gasto no lleva obra: el registro va sin obra ni CO, y eso es lo mismo)' else '' end
+                                             || ': la Bandeja los une sola en su primera pasada (si son muchos, en una de las siguientes), sin tocar el libro, y el gasto deja de esperar su foto (si después la subes, queda como comprobante)'
+                when 'cargo_pendiente'
+                then case when e.p_pregunta then 'ese gasto cuadra además con un cargo que sigue PENDIENTE en la Bandeja: se pregunta en la tarjeta de ese cargo cuál es su compra, no aquí'
+                          when e.p_duda then 'ese gasto cuadra además con un cargo que sigue PENDIENTE en la Bandeja y que se parece a otro movimiento que ya está: primero hay que '
+                                             'contestar en la tarjeta de ese cargo si es el mismo movimiento o es otro. Hasta entonces este gasto no se une ni se pregunta'
+                          else 'ese gasto cuadra además con un cargo que sigue PENDIENTE en la Bandeja, y el banco explica ese cargo de otra forma: su tarjeta no '
+                               'pregunta por este gasto, y mientras ese cargo siga pendiente el gasto no se une ni sale en ningún aviso' end
                 when 'dos_cargos' then 'cuadra con más de un cargo ya registrado: su aviso pregunta cuál es'
                 when 'dos_gastos' then 'hay otro gasto sin foto por ese monto que cuadra con el mismo cargo: su aviso pregunta si es este'
                 when 'partido' then 'el gasto y el registro no dicen lo mismo: su aviso lo dice y ofrece corregir el registro con lo del gasto, o decir que son dos compras'
@@ -237,9 +287,13 @@ with marcas as (
                 when 'fecha_despues' then 'dicen lo mismo, pero el gasto tiene fecha posterior al cargo: su aviso pregunta si es este («Sí, es este» los une sin tocar el libro)'
                 when 'mes_cerrado' then 'dicen lo mismo, pero el mes de ese registro ya está cerrado: no se une solo, y su aviso lo ofrece con un toque (unirlo no mueve el libro)'
                 when 'conciliada' then 'dicen lo mismo, pero esa cuenta ya está conciliada: no se une solo, y su aviso lo ofrece con un toque (unirlo no mueve el libro)'
-                when 'apagado' then 'se reconocería solo, pero lo de «entra solo» está apagado: sale su aviso, con «Sí, es este»'
+                when 'apagado' then case when (select general from cfg) then 'se reconocería solo, pero lo de «entra solo» está apagado para los gastos sin foto: sale su aviso, con «Sí, es este»'
+                                         else 'se reconocería solo, pero lo de «entra solo» está apagado: sale su aviso, con «Sí, es este»' end
                 else 'se pregunta' end,
-              format('recibo %s · movimiento %s · %s', x.id, x.mov, e.veredicto)
+              format('recibo %s · movimiento %s · %s%s', x.id, x.mov, e.veredicto,
+                     case when e.veredicto = 'cargo_pendiente'
+                          then case when e.p_pregunta then ' · se pregunta' when e.p_duda then ' · falta decir si es el mismo' else ' · el banco lo explica de otra forma' end
+                          else '' end)
          from eb_dif x
          join eb e on e.id = x.id)
 select x.que, x.veredicto, x.recibo_del_gasto, x.fecha_del_gasto, x.total, x.proveedor, x.obra, x.co, x.cuenta_del_gasto, x.fecha_del_cargo,
