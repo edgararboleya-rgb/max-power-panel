@@ -784,7 +784,7 @@ end $$;
 -- cobrado cortó por reloj (cobradas.completo = false); y (3) lo de los recibos que llegan después, que no dice si terminó
 -- (fn_bandeja_recibos tiene la mitad del reloj): si la llamada tardó más que esa mitad, puede que no los mirara todos, y la
 -- siguiente sigue donde estaba (los que ya esperan se saltan en un momento): otra vez mientras lo que esperan cambie.
--- Devuelve lo de la última vuelta, con «registrados», «propuestas_ia» y lo cobrado de TODAS, y «vueltas».
+-- Devuelve lo de la última vuelta, con «registrados», «propuestas_ia», «unidos» (C-F44) y lo cobrado de TODAS, y «vueltas».
 create or replace function pg_temp.b17_solo_todo(p jsonb default '{}'::jsonb) returns jsonb language plpgsql as $$
 declare
   r      jsonb;
@@ -794,6 +794,7 @@ declare
   v_ia   jsonb := '[]'::jsonb;
   v_mar  jsonb := '[]'::jsonb;
   v_hit  jsonb := '[]'::jsonb;
+  v_uni  jsonb := '[]'::jsonb;
   v_rec  text;
   v_ant  text;
   v_ms   numeric := coalesce(fn_bandeja_num(p->>'ms'), fn_bandeja_num(p->>'segundos') * 1000, 3000);
@@ -806,6 +807,7 @@ begin
     v_ia := v_ia || coalesce(r->'propuestas_ia', '[]'::jsonb);
     v_mar := v_mar || coalesce(r->'cobradas'->'marcadas', '[]'::jsonb);
     v_hit := v_hit || coalesce(r->'cobradas'->'hitos', '[]'::jsonb);
+    v_uni := v_uni || coalesce(r->'unidos', '[]'::jsonb);
     v_rec := r->'recibos'->>'esperan';
     exit when i >= 10
            or not ((coalesce(r->>'completo', '') = 'false' and jsonb_array_length(coalesce(r->'registrados', '[]'::jsonb)) > 0)
@@ -815,6 +817,7 @@ begin
   end loop;
   return r || jsonb_build_object('registrados', v_reg, 'vueltas', i)
            || case when v_ia <> '[]'::jsonb then jsonb_build_object('propuestas_ia', v_ia) else '{}'::jsonb end
+           || case when v_uni <> '[]'::jsonb then jsonb_build_object('unidos', v_uni) else '{}'::jsonb end
            || case when r ? 'cobradas' or v_mar <> '[]'::jsonb or v_hit <> '[]'::jsonb
                    then jsonb_build_object('cobradas', coalesce(r->'cobradas', '{}'::jsonb) || jsonb_build_object('marcadas', v_mar, 'hitos', v_hit))
                    else '{}'::jsonb end;
@@ -1093,7 +1096,7 @@ do $$
 declare
   v_obt text;
   v_esp text := 'nada falta | 4 tablas con RLS | 1 vista | funciones sin comentario c17: ninguna | ninguna SECURITY DEFINER | '
-                'configuración: 1 fila | marca 2026122001';
+                'configuración: 1 fila | marca 2026122301';
 begin
   begin
     perform pg_temp.b17_ser('editor');
@@ -2162,7 +2165,7 @@ do $$
 declare
   v_obt text; m uuid; a text; b text;
   v_nom text := 'el control de la capa: sus cuadres en verde; y si algo quedara registrado como «entró solo» sin poder serlo (un depósito), el cuadre «nada entró solo fuera de lo permitido» lo pone en rojo';
-  v_esp text := 'cuadres en verde: 7 de 7 | un depósito «solo»: rojo';
+  v_esp text := 'cuadres en verde: 8 de 8 | un depósito «solo»: rojo';
 begin
   if pg_temp.b17_omitir(26, v_nom, v_esp) then return; end if;
   begin
@@ -9683,9 +9686,10 @@ end $$;
 do $$
 declare
   v_obt text; m1 uuid; m2 uuid; m3 uuid; s1 jsonb; r jsonb; r0 jsonb; r1 jsonb; r2 jsonb; x jsonb; v_d date := pg_temp.b17_d(); v_c text;
-  v_nom text := '(C-F43, revisión) EL CARGO YA REGISTRADO A MANO CUENTA: un cargo de 77.31 que Edgar registró a mano (a la obra B) ANTES de que se anotara el gasto; después se anota el gasto sin foto (obra A) y llega otro cargo de 77.31. Ese gasto cuadra con DOS cargos —el pendiente y el ya registrado sin unir—: no es el caso único (ya_registrado). La rutina no lo registra ni lo intenta (antes entraba solo y el gasto quedaba dos veces en el libro); con la fuente «solo» tampoco; su tarjeta pregunta «¿es este?» con el día del otro cargo y un botón; el botón lo registra porque lo dice Edgar. Un cargo igual ya registrado FUERA de la ventana del gasto (cuatro días antes del gasto) no cuenta, ni uno igual que ya casó con SU recibo con foto: esos sí son el caso único.';
+  v_nom text := '(C-F43, revisión) EL CARGO YA REGISTRADO A MANO CUENTA: un cargo de 77.31 que Edgar registró a mano (a la obra B) ANTES de que se anotara el gasto; después se anota el gasto sin foto (obra A) y llega otro cargo de 77.31. Ese gasto cuadra con DOS cargos —el pendiente y el ya registrado sin unir—: no es el caso único (ya_registrado). La rutina no lo registra ni lo intenta (antes entraba solo y el gasto quedaba dos veces en el libro); con la fuente «solo» tampoco; su tarjeta pregunta cuál es su compra, con el día del otro cargo y dos botones («Es este cargo» y, desde C-F44, «Es el que ya registré», que aquí corrige aquel registro con lo del gasto); el primero lo registra porque lo dice Edgar. Un cargo igual ya registrado FUERA de la ventana del gasto (cuatro días antes del gasto) no cuenta, ni uno igual que ya casó con SU recibo con foto: esos sí son el caso único.';
   v_esp text := 'el segundo cargo: 1, ya_registrado, con el día del otro | la rutina: 0 registrados y 0 intentos, en el libro 1:b17-prueba-b | '
-                'con la fuente «solo»: no entra | su tarjeta: pregunta si es este, dice cuál es el otro, 1 botón con su cuenta y su obra | '
+                'con la fuente «solo»: no entra | su tarjeta: pregunta cuál es su compra, dice cuál es el otro, 2 botones: este cargo con su cuenta y su obra, y '
+                'el ya registrado corrigiéndolo | '
                 'el botón: registrado, 2:b17-prueba-a,b17-prueba-b | el registrado fuera de la ventana no cuenta: 1, unico | '
                 'el que casó con su recibo con foto (casado:recibo) no cuenta: 1, unico';
 begin
@@ -9702,7 +9706,9 @@ begin
     x := fn_bandeja_sin_foto(m2);
     perform pg_temp.b17_ser('editor');
     v_obt := format('el segundo cargo: %s, %s', pg_temp.b17_sf_regla(m2),
-                    case when (r0->>'hecho')::boolean and x->'estrictos'->0->>'otro_registrado' = v_d::text then 'con el día del otro'
+                    case when (r0->>'hecho')::boolean and x->'estrictos'->0->'otro_registrado'->>'fecha' = v_d::text
+                              and x->'estrictos'->0->'otro_registrado'->>'movimiento' = m1::text
+                              and not (x->'estrictos'->0->'otro_registrado'->>'igual')::boolean then 'con el día del otro'
                          else 'NO: ' || left(r0::text || x::text, 300) end);
     s1 := pg_temp.b17_solo(jsonb_build_object('movimientos', jsonb_build_array(m2)));
     r1 := pg_temp.b17_hacer(m2, 'gasto', '{"recibo": -1701291}', '{"fuente":"solo"}');
@@ -9710,10 +9716,16 @@ begin
     v_obt := v_obt || format(' | la rutina: %s registrados y %s intentos, en el libro %s | con la fuente «solo»: %s | su tarjeta: %s',
       jsonb_array_length(s1->'registrados'), s1->>'no', pg_temp.b17_sf_vivo(77.31),
       case when not (r1->>'hecho')::boolean and r1->>'por_que' = 'Esto no puede entrar solo: se te pregunta.' then 'no entra' else 'NO: ' || left(r1::text, 300) end,
-      case when r->>'aviso' like 'El gasto de $77.31 que anotaste en Operaciones el % (B17 PRUEBA Obra A) cuadra con este cargo y con otro del % que ya registraste sin unirlo a ese gasto. No lo registro solo: si la compra es esta, toca «Sí, es este»; si era aquella, deshaz aquel registro en «Lo que contestaste estos días» y únelo allí.'
-                and jsonb_array_length(r->'elige') = 1 and r->'elige'->0->>'boton' = 'Sí, es este' and not (r ? 'accion')
+      -- (23-dic, C-F44: la tarjeta pregunta cuál es su compra y trae el segundo botón, «Es el que ya registré»; como aquel registro
+      -- dice otra obra, ese botón corrige el registro con lo del gasto y lo avisa antes)
+      case when r->>'aviso' like 'El gasto de ZZ BDIECISIETE SUPPLY que anotaste en Operaciones el % (B17 PRUEBA Obra A) cuadra con este cargo y con otro del % que ya registraste (aquel registro no dice lo mismo que el gasto). ¿Cuál es su compra?'
+                and jsonb_array_length(r->'elige') = 2 and r->'elige'->0->>'boton' = 'Es este cargo' and not (r ? 'accion')
                 and r->'elige'->0->'datos' = '{"cuenta": "5100", "proyecto_id": "b17-prueba-a", "recibo": -1701291}'::jsonb
-           then 'pregunta si es este, dice cuál es el otro, 1 botón con su cuenta y su obra' else 'NO: ' || left(coalesce(r::text, 'nulo'), 500) end);
+                and r->'elige'->1->>'boton' = 'Es el que ya registré' and r->'elige'->1->'op' = '{"corrige": "registro"}'::jsonb
+                and r->'elige'->1->'une' = jsonb_build_object('movimiento', m1, 'recibo', -1701291)
+                and r->'elige'->1->>'confirma' = 'Aquel registro no dice lo mismo que el gasto. Voy a deshacer el registro de ese cargo y a registrarlo otra vez con lo del gasto (B17 PRUEBA Obra A, «Material»). Lo de antes queda anulado y escrito.'
+           then 'pregunta cuál es su compra, dice cuál es el otro, 2 botones: este cargo con su cuenta y su obra, y el ya registrado corrigiéndolo'
+           else 'NO: ' || left(coalesce(r::text, 'nulo'), 900) end);
     r2 := pg_temp.b17_hacer(m2, r->'elige'->0->>'accion', r->'elige'->0->'datos', '{"fuente":"recomendacion"}');
     v_obt := v_obt || ' | el botón: ' || case when (r2->>'hecho')::boolean then 'registrado, ' || pg_temp.b17_sf_vivo(77.31) else 'NO: ' || left(r2::text, 300) end;
     -- (otro cargo igual registrado a mano el día de las pruebas, y un gasto fechado 8 días antes con su cargo de ese día: el
@@ -10512,7 +10524,730 @@ begin
   insert into _pruebas values (141, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 141).
+-- =====================================================================
+-- (23-dic-2026, C-F44) EL GASTO DE OPERACIONES SIN FOTO CUYO CARGO YA ESTABA
+-- REGISTRADO, Y QUÉ LE FALTA AL RECIBO QUE ESPERA: de la 142 a la 151. Piden
+-- c3, c6 y c17 con la marca 2026122301.
+-- =====================================================================
+-- Un cargo de la tarjeta de prueba YA REGISTRADO a mano (antes de anotar su gasto): a «Material» de la obra A, o como diga p_datos.
+create or replace function pg_temp.b17_eb_cargo(p_id text, p_monto numeric,
+                                                p_datos jsonb default '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}'::jsonb,
+                                                p_fecha date default null, p_desc text default 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL')
+returns uuid language plpgsql as $$
+declare
+  m uuid;
+  r jsonb;
+begin
+  m := pg_temp.b17_mov(p_id, -p_monto, p_desc, null, '2100-9917', p_fecha);
+  r := pg_temp.b17_hacer(m, 'gasto', p_datos, '{"fuente": "mas"}');
+  if not coalesce((r->>'hecho')::boolean, false) then
+    raise exception 'b17_eb_cargo %: no se registró: %', p_id, left(r::text, 300);
+  end if;
+  return m;
+end $$;
+-- La regla, como el dueño, de unos gastos: «unir: recibos | avisos: recibo:motivo[botones]».
+create or replace function pg_temp.b17_eb(p_recibos bigint[], p_movs uuid[] default null) returns jsonb language plpgsql as $$
+declare
+  r jsonb;
+begin
+  perform pg_temp.b17_ser('dueno');
+  r := fn_bandeja_en_banco(jsonb_strip_nulls(jsonb_build_object('recibos', to_jsonb(p_recibos), 'movimientos', to_jsonb(p_movs))));
+  perform pg_temp.b17_ser('editor');
+  return r;
+end $$;
+create or replace function pg_temp.b17_eb_res(x jsonb) returns text language sql as $$
+  select format('unir: %s | avisos: %s',
+           coalesce((select string_agg(t.u->>'recibo', ',' order by (t.u->>'recibo')::bigint desc) from jsonb_array_elements(x->'unir') t(u)), 'ninguno'),
+           coalesce((select string_agg(format('%s:%s[%s]', t.a->>'recibo', t.a->>'por',
+                                              (select string_agg(b.v->>'boton', ' · ' order by b.n)
+                                                 from jsonb_array_elements(t.a->'botones') with ordinality b(v, n))),
+                                       '; ' order by (t.a->>'recibo')::bigint desc)
+                       from jsonb_array_elements(x->'avisos') t(a)), 'ninguno'))
+$$;
+-- Lo que Edgar contesta de un gasto y su cargo, como el dueño.
+create or replace function pg_temp.b17_unir(p_mov uuid, p_recibo bigint, p_op jsonb) returns jsonb language plpgsql as $$
+declare
+  r jsonb;
+begin
+  perform pg_temp.b17_ser('dueno');
+  r := fn_bandeja_unir(p_mov, p_recibo, p_op);
+  perform pg_temp.b17_ser('editor');
+  return r;
+end $$;
+-- Las filas del enlace de un gasto, por orden: «solo», «toque (suelto)», «no»… o «sin enlace».
+create or replace function pg_temp.b17_eb_filas(p_recibo bigint) returns text language sql as $$
+  select coalesce(string_agg(u.origen || case when u.suelto_el is not null then ' (suelto)' else '' end, ', ' order by u.creado_el, u.orden, u.id),
+                  'sin enlace')
+    from puente_en_banco u where u.recibo_id = p_recibo
+$$;
+-- Un gasto sin foto de otra categoría (b17_sf lo anota como «material»).
+create or replace function pg_temp.b17_sf_cat(p_id bigint, p_obra text, p_total numeric, p_cat text, p_fecha date default null)
+returns bigint language plpgsql as $$
+begin
+  perform pg_temp.b17_sf(p_id, p_obra, p_total, 'ZZ BDIECISIETE SUPPLY', '9917', null, null, 'sin_foto', p_fecha);
+  update recibos set categoria = p_cat where id = p_id;
+  perform fn_puente_recibo(p_id, 'correr');
+  return p_id;
+end $$;
+
+-- 142. (C-F44) LA REGLA: el gasto sin foto cuyo cargo ya estaba registrado.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; x jsonb; v_d date := pg_temp.b17_d(); v_dia text;
+  v_nom text := '(C-F44) LA REGLA DEL GASTO CUYO CARGO YA ESTABA REGISTRADO: Edgar registra a mano un cargo de 81.42 de la tarjeta (Material, obra A) y DESPUÉS anota en Operaciones el gasto sin foto de esa compra (obra A). Antes nada los unía: el gasto esperaba su foto para siempre y, al subirla, entraba otra vez al libro. Ahora la regla (fn_bandeja_en_banco) dice que ese par se une solo (un solo par, dicen lo mismo, mes abierto, sin conciliar, «entra solo» y su casilla encendidos), con el texto de su renglón; con la casilla apagada no se une solo: sale su aviso «¿Es este?» con «Sí, es este» y «Son dos compras»; pedida para otro cargo no devuelve nada; y si además llega un cargo PENDIENTE por ese monto, aquí no sale nada (se pregunta en la tarjeta de ese cargo, un solo sitio por gasto). La regla no escribe nada.';
+  v_esp text := 'encendido: unir: -1701421 | avisos: ninguno, su texto | apagado: unir: ninguno | avisos: -1701421:apagado[Sí, es este · Son dos compras], '
+                'su texto y su confirmación | pedida para otro cargo: unir: ninguno | avisos: ninguno | con un cargo pendiente además: '
+                'unir: ninguno | avisos: ninguno, y su tarjeta: 1, ya_registrado | nada escrito: sin enlace, pendiente/sin_foto';
+begin
+  if pg_temp.b17_omitir(142, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m1 := pg_temp.b17_eb_cargo('B17-142A', 81.42);
+    perform pg_temp.b17_sf(-1701421, 'b17-prueba-a', 81.42, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf_casilla(true);
+    v_dia := fn_bandeja_dia(v_d);
+    x := pg_temp.b17_eb(array[-1701421]);
+    v_obt := 'encendido: ' || pg_temp.b17_eb_res(x) || ', '
+             || case when x->'unir'->0->>'texto' = format('Gasto de ZZ BDIECISIETE SUPPLY que anotaste en Operaciones el %s (B17 PRUEBA Obra A): es el cargo '
+                                                           'del %s que ya estaba registrado. No moví el libro; si subes su foto queda como comprobante.', v_dia, v_dia)
+                          and x->'unir'->0->>'movimiento' = m1::text
+                     then 'su texto' else 'NO: ' || left(x::text, 400) end;
+    perform pg_temp.b17_sf_casilla(false);
+    x := pg_temp.b17_eb(array[-1701421]);
+    v_obt := v_obt || ' | apagado: ' || pg_temp.b17_eb_res(x) || ', '
+             || case when x->'avisos'->0->>'texto' = format('El gasto de ZZ BDIECISIETE SUPPLY por $81.42 que anotaste en Operaciones el %s (B17 PRUEBA Obra A) '
+                                                            'parece el cargo del %s que ya registraste. ¿Es este?', v_dia, v_dia)
+                          and x->'avisos'->0->'botones'->0->'op' = '{"une": true}'::jsonb
+                          and x->'avisos'->0->'botones'->0->'movimientos' = jsonb_build_array(m1)
+                          and x->'avisos'->0->'botones'->1->'op' = '{"no": true}'::jsonb
+                          and (x->'avisos'->0->'botones'->1->>'pide_motivo')::boolean
+                          and x->'avisos'->0->'botones'->1->>'confirma' = 'No los uno, ni solo ni te lo pregunto otra vez. El gasto sigue esperando su foto. Escribe por qué.'
+                          and x->'avisos'->0->'candidatos'->0->>'movimiento' = m1::text and (x->'avisos'->0->'candidatos'->0->>'igual')::boolean
+                     then 'su texto y su confirmación' else 'NO: ' || left(x::text, 700) end;
+    perform pg_temp.b17_sf_casilla(true);
+    v_obt := v_obt || ' | pedida para otro cargo: ' || pg_temp.b17_eb_res(pg_temp.b17_eb(array[-1701421], array[gen_random_uuid()]));
+    m2 := pg_temp.b17_mov('B17-142B', -81.42, 'ZZ BDIECISIETE SUPPLY 0077 OCALA FL', null, '2100-9917');
+    v_obt := v_obt || ' | con un cargo pendiente además: ' || pg_temp.b17_eb_res(pg_temp.b17_eb(array[-1701421]))
+             || ', y su tarjeta: ' || pg_temp.b17_sf_regla(m2);
+    v_obt := v_obt || ' | nada escrito: ' || pg_temp.b17_eb_filas(-1701421) || ', ' || pg_temp.b17_sf_pd(-1701421);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (142, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 143. (C-F44) CADA MOTIVO POR EL QUE NO SE UNE SOLO, con su aviso y sus botones.
+do $$
+declare
+  v_obt text; x jsonb; a jsonb; v_d date := pg_temp.b17_d(); v_dia text; v_ay text; ma uuid; mb uuid; mc uuid; md uuid; me uuid; mf uuid; mg uuid; mh uuid;
+  v_nom text := '(C-F44) LO QUE NO SE UNE SOLO SE PREGUNTA, CON SU MOTIVO: con «entra solo» y su casilla encendidos, un gasto sin foto que cuadra con DOS cargos ya registrados (un botón por cargo, «1.º» y «2.º» si se llaman igual, y «Ninguno»); DOS gastos para un mismo cargo (cada uno pregunta); el registro en OTRA OBRA («corrige el registro», «cambia el gasto», «Son dos compras», y dice las dos obras); el gasto con un CO que el registro no tiene (los tres botones); el registro en OTRA CUENTA (sin «cambia el gasto»: dice las dos cuentas y, además, la obra); el registro REPARTIDO entre obras (sin «cambia el gasto»); y el gasto FECHADO DESPUÉS del cargo (dicen lo mismo: «Sí, es este», con su coletilla). Ninguno está en «unir».';
+  v_esp text := 'unir: ninguno | avisos: -1701431:dos_cargos[El del {hoy} · ZZ BDIECISIETE SUPPLY · 1.º · El del {hoy} · ZZ BDIECISIETE SUPPLY · 2.º · '
+                'Ninguno: son otras compras]; -1701432:dos_gastos[Sí, es este · Son dos compras]; -1701433:dos_gastos[Sí, es este · Son dos compras]; '
+                '-1701434:otra_obra[Vale lo del gasto: corrige el registro · Vale lo registrado: cambia el gasto · Son dos compras]; -1701435:otro_co[Vale '
+                'lo del gasto: corrige el registro · Vale lo registrado: cambia el gasto · Son dos compras]; -1701436:otra_cuenta[Vale lo del gasto: corrige '
+                'el registro · Son dos compras]; -1701437:partido[Vale lo del gasto: corrige el registro · Son dos compras]; -1701438:fecha_despues[Sí, es '
+                'este · Son dos compras] | dos cargos: El gasto de ZZ BDIECISIETE SUPPLY por $31.10 que anotaste en Operaciones el {hoy} (B17 PRUEBA Obra A) '
+                'cuadra con dos cargos que ya registraste (el del {hoy} y el del {hoy}). ¿Cuál es? → true | dos gastos: El gasto de ZZ BDIECISIETE SUPPLY '
+                'por $52.20 que anotaste en Operaciones el {hoy} (B17 PRUEBA Obra A) parece el cargo del {hoy} que ya registraste, y anotaste otro gasto por '
+                'ese monto que también cuadra con él. ¿Es este? | otra obra: El gasto de ZZ BDIECISIETE SUPPLY por $83.30 que anotaste en Operaciones el '
+                '{hoy} (B17 PRUEBA Obra A) parece el cargo del {hoy} que ya registraste, pero el gasto dice B17 PRUEBA Obra A y el registro dice B17 PRUEBA '
+                'Obra B. → Voy a deshacer el registro de ese cargo y a registrarlo otra vez con lo del gasto (B17 PRUEBA Obra A, «Material»). Lo de antes '
+                'queda anulado y escrito. / Voy a cambiar la obra del gasto en Operaciones a B17 PRUEBA Obra B. El libro no se toca. | otro CO: El gasto de '
+                'ZZ BDIECISIETE SUPPLY por $124.40 que anotaste en Operaciones el {hoy} (B17 PRUEBA Obra A) parece el cargo del {hoy} que ya registraste, '
+                'pero el gasto dice el CO «CO-7» y el registro no tiene CO. → Voy a quitarle el CO al gasto en Operaciones. El libro no se toca. | otra '
+                'cuenta: El gasto de ZZ BDIECISIETE SUPPLY por $175.50 que anotaste en Operaciones el {hoy} (B17 PRUEBA Obra A) parece el cargo del {hoy} '
+                'que ya registraste, pero el gasto es de «Material» y el registro fue a «Oficina y software»; además, el gasto dice B17 PRUEBA Obra A y el '
+                'registro no tiene obra. | repartido: El gasto de ZZ BDIECISIETE SUPPLY por $246.60 que anotaste en Operaciones el {hoy} (B17 PRUEBA Obra A) '
+                'parece el cargo del {hoy} que ya registraste, pero ese registro está repartido entre varias obras o cuentas. | fecha: El gasto de ZZ '
+                'BDIECISIETE SUPPLY por $357.70 que anotaste en Operaciones el {hoy} (B17 PRUEBA Obra A) parece el cargo del {ayer} que ya registraste (el '
+                'gasto tiene fecha posterior al cargo). ¿Es este?';
+begin
+  if pg_temp.b17_omitir(143, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    -- (montos lejos unos de otros: a 12 % o menos, del mismo comercio, serían «otro total» del vecino)
+    ma := pg_temp.b17_eb_cargo('B17-143A', 31.10);
+    mb := pg_temp.b17_eb_cargo('B17-143B', 31.10, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', null, 'ZZ BDIECISIETE SUPPLY 0077 OCALA FL');
+    perform pg_temp.b17_sf(-1701431, 'b17-prueba-a', 31.10, 'ZZ BDIECISIETE SUPPLY');
+    mc := pg_temp.b17_eb_cargo('B17-143C', 52.20);
+    perform pg_temp.b17_sf(-1701432, 'b17-prueba-a', 52.20, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf(-1701433, 'b17-prueba-a', 52.20, 'ZZ BDIECISIETE SUPPLY');
+    md := pg_temp.b17_eb_cargo('B17-143D', 83.30, '{"cuenta": "5100", "proyecto_id": "b17-prueba-b"}');
+    perform pg_temp.b17_sf(-1701434, 'b17-prueba-a', 83.30, 'ZZ BDIECISIETE SUPPLY');
+    me := pg_temp.b17_eb_cargo('B17-143E', 124.40);
+    perform pg_temp.b17_sf(-1701435, 'b17-prueba-a', 124.40, 'ZZ BDIECISIETE SUPPLY', '9917', 'CO-7');
+    mf := pg_temp.b17_eb_cargo('B17-143F', 175.50, '{"cuenta": "6500"}');
+    perform pg_temp.b17_sf(-1701436, 'b17-prueba-a', 175.50, 'ZZ BDIECISIETE SUPPLY');
+    mg := pg_temp.b17_eb_cargo('B17-143G', 246.60, '{"cuenta": "5100", "partes": [{"proyecto_id": "b17-prueba-a", "monto": "200.00"}, {"proyecto_id": "b17-prueba-b", "monto": "46.60"}]}');
+    perform pg_temp.b17_sf(-1701437, 'b17-prueba-a', 246.60, 'ZZ BDIECISIETE SUPPLY');
+    mh := pg_temp.b17_eb_cargo('B17-143H', 357.70, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', v_d - 1);
+    perform pg_temp.b17_sf(-1701438, 'b17-prueba-a', 357.70, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf_casilla(true);
+    v_dia := fn_bandeja_dia(v_d);
+    v_ay := fn_bandeja_dia(v_d - 1);
+    x := pg_temp.b17_eb(array[-1701431, -1701432, -1701433, -1701434, -1701435, -1701436, -1701437, -1701438]);
+    v_obt := pg_temp.b17_eb_res(x);
+    select t.a into a from jsonb_array_elements(x->'avisos') t(a) where t.a->>'recibo' = '-1701431';
+    v_obt := v_obt || ' | dos cargos: ' || coalesce(a->>'texto', 'NO') || ' → ' || coalesce((a->'botones'->2->'movimientos')::text = jsonb_build_array(ma, mb)::text or (a->'botones'->2->'movimientos')::text = jsonb_build_array(mb, ma)::text, false)::text;
+    select t.a into a from jsonb_array_elements(x->'avisos') t(a) where t.a->>'recibo' = '-1701432';
+    v_obt := v_obt || ' | dos gastos: ' || coalesce(a->>'texto', 'NO');
+    select t.a into a from jsonb_array_elements(x->'avisos') t(a) where t.a->>'recibo' = '-1701434';
+    v_obt := v_obt || ' | otra obra: ' || coalesce(a->>'texto', 'NO') || ' → ' || coalesce(a->'botones'->0->>'confirma', 'NO') || ' / ' || coalesce(a->'botones'->1->>'confirma', 'NO');
+    select t.a into a from jsonb_array_elements(x->'avisos') t(a) where t.a->>'recibo' = '-1701435';
+    v_obt := v_obt || ' | otro CO: ' || coalesce(a->>'texto', 'NO') || ' → ' || coalesce(a->'botones'->1->>'confirma', 'NO');
+    select t.a into a from jsonb_array_elements(x->'avisos') t(a) where t.a->>'recibo' = '-1701436';
+    v_obt := v_obt || ' | otra cuenta: ' || coalesce(a->>'texto', 'NO');
+    select t.a into a from jsonb_array_elements(x->'avisos') t(a) where t.a->>'recibo' = '-1701437';
+    v_obt := v_obt || ' | repartido: ' || coalesce(a->>'texto', 'NO');
+    select t.a into a from jsonb_array_elements(x->'avisos') t(a) where t.a->>'recibo' = '-1701438';
+    v_obt := v_obt || ' | fecha: ' || coalesce(a->>'texto', 'NO');
+    v_obt := replace(replace(v_obt, v_dia, '{hoy}'), v_ay, '{ayer}');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (143, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 144. (C-F44) LO QUE SE UNE CON UN TOQUE (la cuenta ya conciliada) Y LA CUENTA QUE NO LLEVA OBRA. (El cargo de un mes ya
+--      cerrado va igual; el mes del día de las pruebas no se puede cerrar aquí: lo prueba la puerta, c6-pruebas 219.)
+do $$
+declare
+  v_obt text; x jsonb; s jsonb; r jsonb; m1 uuid; m2 uuid; v_d date := pg_temp.b17_d(); v_corte date := pg_temp.b17_d() - 2;
+  v_n bigint; v_dia text; v_dc text;
+  v_nom text := '(C-F44) EL CARGO DE UNA CUENTA YA CONCILIADA NO SE UNE SOLO: SE OFRECE CON UN TOQUE; Y LA CUENTA QUE NO LLEVA OBRA SE UNE. Un gasto de combustible (su cuenta no lleva obra, aunque el gasto diga una) cuyo cargo se registró a esa cuenta, sin obra: dicen lo mismo y la rutina los une. Un gasto cuyo cargo cae dentro de una conciliación confirmada: la rutina no lo une; su aviso lo ofrece («Sí, es este», y dice que unirlo no mueve el libro) y con el toque queda unido, sin un asiento más y con la conciliación como estaba.';
+  v_esp text := 'la regla: unir: -1701441 | avisos: -1701442:conciliada[Sí, es este · Son dos compras] | su aviso: El gasto de ZZ BDIECISIETE SUPPLY por '
+                '$144.20 que anotaste en Operaciones el {corte} (B17 PRUEBA Obra A) parece el cargo del {corte} que ya registraste (esa cuenta ya '
+                'está conciliada: unirlo no mueve el libro). ¿Es este? | la rutina: 1 unido, solo / sin enlace | con un toque: Unido: el gasto queda '
+                'con el cargo que ya estaba registrado. El libro no cambió., toque, +0 asientos, la conciliación confirmada';
+begin
+  if pg_temp.b17_omitir(144, v_nom, v_esp) then return; end if;
+  if not pg_temp.b17_abierto(v_corte) then
+    insert into _pruebas values (144, v_nom, v_esp, 'omitida: la conciliación de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado: corre otro día', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m1 := pg_temp.b17_eb_cargo('B17-144A', 44.10, '{"cuenta": "6300"}');
+    perform pg_temp.b17_sf_cat(-1701441, 'b17-prueba-a', 44.10, 'combustible');
+    m2 := pg_temp.b17_eb_cargo('B17-144B', 144.20, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', v_corte);
+    perform pg_temp.b17_ser('dueno');
+    perform fn_conciliar('2100-9917', v_corte, '144.20');
+    perform fn_conciliacion_confirmar((select c.id from conciliaciones c where c.cuenta = '2100-9917' and c.fecha_corte = v_corte));
+    perform pg_temp.b17_ser('editor');
+    perform pg_temp.b17_sf(-1701442, 'b17-prueba-a', 144.20, 'ZZ BDIECISIETE SUPPLY', '9917', null, null, 'sin_foto', v_corte);
+    perform pg_temp.b17_sf_casilla(true);
+    v_dia := fn_bandeja_dia(v_d);
+    v_dc := fn_bandeja_dia(v_corte);
+    x := pg_temp.b17_eb(array[-1701441, -1701442]);
+    v_obt := 'la regla: ' || pg_temp.b17_eb_res(x) || ' | su aviso: ' || coalesce(x->'avisos'->0->>'texto', 'NO');
+    select count(*) into v_n from asientos;
+    s := pg_temp.b17_solo_todo(jsonb_build_object('movimientos', jsonb_build_array(m1, m2), 'recibos', jsonb_build_array(-1701441, -1701442)));
+    v_obt := v_obt || format(' | la rutina: %s unido, %s / %s', jsonb_array_length(coalesce(s->'unidos', '[]'::jsonb)),
+                             pg_temp.b17_eb_filas(-1701441), pg_temp.b17_eb_filas(-1701442));
+    r := pg_temp.b17_unir(m2, -1701442, '{"une": true}');
+    v_obt := v_obt || format(' | con un toque: %s, %s, +%s asientos, la conciliación %s', coalesce(r->>'texto', r::text), pg_temp.b17_eb_filas(-1701442),
+                             (select count(*) from asientos) - v_n,
+                             (select c.estado from conciliaciones c where c.cuenta = '2100-9917' and c.fecha_corte = v_corte));
+    v_obt := replace(replace(v_obt, v_dc, '{corte}'), v_dia, '{hoy}');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (144, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 145. (C-F44) LA RUTINA UNE, Y LA BANDEJA LO ENSEÑA.
+do $$
+declare
+  v_obt text; s jsonb; s2 jsonb; r jsonb; l jsonb; lp jsonb; m1 uuid; m2 uuid; m3 uuid; v_d date := pg_temp.b17_d(); v_dia text;
+  v_n bigint; v_h bigint; u jsonb;
+  v_nom text := '(C-F44) LA RUTINA UNE EL GASTO A SU CARGO YA REGISTRADO, SIN MOVER EL LIBRO, Y LA BANDEJA LO ENSEÑA: con dos pares que dicen lo mismo, la rutina pedida para uno une ese y lo devuelve en «unidos» (con su texto); llamada otra vez no lo repite; no hay ni un asiento ni un renglón de lo hecho de más, y el gasto deja de esperar su foto. La tarea programada une el otro y lo apunta en su última corrida. La lectura entera de la Bandeja trae los dos en «Registrado solo» (con su enlace, para «Separar») y, de un tercer gasto cuyo registro dice otra obra, su aviso; la lectura de unas tarjetas no trae avisos.';
+  v_esp text := 'la rutina: 1 unido (-1701451), su texto | otra vez: 0 unidos | +0 asientos, +0 hechos, solo / sin enlace, no_aplica/en_banco | '
+                'la tarea programada: unidos 1, solo | la Bandeja entera: 2 renglones con su enlace (solo, sin foto), 1 aviso (otra_obra) | '
+                'la de unas tarjetas: sin avisos';
+begin
+  if pg_temp.b17_omitir(145, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m1 := pg_temp.b17_eb_cargo('B17-145A', 81.45);
+    perform pg_temp.b17_sf(-1701451, 'b17-prueba-a', 81.45, 'ZZ BDIECISIETE SUPPLY');
+    m2 := pg_temp.b17_eb_cargo('B17-145B', 152.45);
+    perform pg_temp.b17_sf(-1701452, 'b17-prueba-a', 152.45, 'ZZ BDIECISIETE SUPPLY');
+    m3 := pg_temp.b17_eb_cargo('B17-145C', 253.45, '{"cuenta": "5100", "proyecto_id": "b17-prueba-b"}');
+    perform pg_temp.b17_sf(-1701453, 'b17-prueba-a', 253.45, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf_casilla(true);
+    v_dia := fn_bandeja_dia(v_d);
+    select count(*) into v_n from asientos;
+    select count(*) into v_h from bandeja_hechos;
+    s := pg_temp.b17_solo(jsonb_build_object('movimientos', jsonb_build_array(m1), 'recibos', jsonb_build_array(-1701451)));
+    s2 := pg_temp.b17_solo(jsonb_build_object('movimientos', jsonb_build_array(m1), 'recibos', jsonb_build_array(-1701451)));
+    v_obt := format('la rutina: %s unido (%s), %s | otra vez: %s unidos', jsonb_array_length(coalesce(s->'unidos', '[]'::jsonb)), s->'unidos'->0->>'recibo',
+                    case when s->'unidos'->0->>'texto' = format('Gasto de ZZ BDIECISIETE SUPPLY que anotaste en Operaciones el %s (B17 PRUEBA Obra A): es el '
+                                                                'cargo del %s que ya estaba registrado. No moví el libro; si subes su foto queda como comprobante.', v_dia, v_dia)
+                              and s->'unidos'->0->>'movimiento_id' = m1::text and (s->'unidos'->0->>'monto')::numeric = -81.45
+                         then 'su texto' else 'NO: ' || left(s::text, 400) end,
+                    jsonb_array_length(coalesce(s2->'unidos', '[]'::jsonb)));
+    v_obt := v_obt || format(' | +%s asientos, +%s hechos, %s / %s, %s', (select count(*) from asientos) - v_n, (select count(*) from bandeja_hechos) - v_h,
+                             pg_temp.b17_eb_filas(-1701451), pg_temp.b17_eb_filas(-1701452), pg_temp.b17_sf_pd(-1701451));
+    perform pg_temp.b17_ser('editor');
+    r := fn_bandeja_solo_programado();
+    v_obt := v_obt || format(' | la tarea programada: unidos %s, %s', coalesce((select g.solo_ultimo->>'unidos' from bandeja_config g where g.id = 1), 'NO: ' || left(r::text, 300)),
+                             pg_temp.b17_eb_filas(-1701452));
+    l := pg_temp.b17_leer('{}'::jsonb);
+    select jsonb_agg(t.x order by (t.x->'union'->>'recibo')::bigint desc) into u from jsonb_array_elements(l->'solos') t(x) where t.x ? 'union';
+    v_obt := v_obt || format(' | la Bandeja entera: %s renglones con su enlace (%s, %s), %s aviso (%s)', jsonb_array_length(coalesce(u, '[]'::jsonb)),
+                             u->0->'union'->>'origen', case when (u->0->'union'->>'tiene_foto')::boolean then 'CON FOTO' else 'sin foto' end,
+                             jsonb_array_length(coalesce(l->'en_banco'->'avisos', '[]'::jsonb)), l->'en_banco'->'avisos'->0->>'por');
+    if not (u->0->'union'->>'recibo' = '-1701451' and u->0->>'movimiento_id' = m1::text and u->0->'union' ? 'fila'
+            and u->0->>'texto' = s->'unidos'->0->>'texto' and u->1->'union'->>'recibo' = '-1701452') then
+      v_obt := v_obt || ' RENGLONES: ' || left(u::text, 500);
+    end if;
+    lp := pg_temp.b17_leer(jsonb_build_object('ids', jsonb_build_array(m1, m3)));
+    v_obt := v_obt || ' | la de unas tarjetas: ' || case when lp ? 'en_banco' then 'CON AVISOS: ' || left((lp->'en_banco')::text, 200) else 'sin avisos' end;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (145, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 146. (C-F44) LO QUE EDGAR CONTESTA: unir, separar, «son dos compras», y quitarlo.
+do $$
+declare
+  v_obt text; r jsonb; r0 jsonb; x jsonb; s jsonb; l jsonb; m1 uuid; m2 uuid; v_d date := pg_temp.b17_d(); v_dia text; v_n bigint; v_e text;
+  v_nom text := '(C-F44) LO QUE EDGAR CONTESTA DE UN GASTO Y SU CARGO YA REGISTRADO (fn_bandeja_unir): con la casilla apagada, «Sí, es este» los une (queda entre lo último registrado, con su enlace); «Separar» pide el motivo y, dado, suelta el enlace y deja dicho que no son la misma compra: el gasto vuelve a esperar su foto, la regla ya no lo une ni lo avisa aunque se encienda la casilla, y queda en lo último registrado; «Quitar» lo deja como al principio (la regla lo une otra vez). «Son dos compras» de un par sin unir pide el motivo y lo deja dicho. Nada de esto mueve el libro. Lo que no es una de las respuestas se rechaza.';
+  v_esp text := 'unir: Unido: el gasto queda con el cargo que ya estaba registrado. El libro no cambió., toque, en lo último: toque | separar sin '
+                'motivo: pide el motivo (Escribe por qué no son la misma compra (queda escrito).), toque | separar: Separado: el gasto espera su '
+                'foto., toque (suelto), no, pendiente/sin_foto | la regla después: unir: ninguno | avisos: ninguno, la rutina 0, en lo último: '
+                'Dijiste que el gasto de ZZ BDIECISIETE SUPPLY del {hoy} y el cargo del {hoy} son dos compras. | quitarlo: Quitado: ya no está '
+                'dicho que son dos compras., toque (suelto), no (suelto), la regla: unir: -1701461 | avisos: ninguno | son dos compras sin motivo: '
+                'pide el motivo, sin enlace | son dos compras: Anotado: son dos compras. No los uno ni te lo pregunto otra vez., no | +0 asientos | '
+                'otra cosa: 22023';
+begin
+  if pg_temp.b17_omitir(146, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m1 := pg_temp.b17_eb_cargo('B17-146A', 81.46);
+    perform pg_temp.b17_sf(-1701461, 'b17-prueba-a', 81.46, 'ZZ BDIECISIETE SUPPLY');
+    m2 := pg_temp.b17_eb_cargo('B17-146B', 152.46);
+    perform pg_temp.b17_sf(-1701462, 'b17-prueba-a', 152.46, 'ZZ BDIECISIETE SUPPLY');
+    v_dia := fn_bandeja_dia(v_d);
+    select count(*) into v_n from asientos;
+    r := pg_temp.b17_unir(m1, -1701461, '{"une": true}');
+    l := pg_temp.b17_leer('{}'::jsonb);
+    v_obt := format('unir: %s, %s, en lo último: %s', coalesce(r->>'texto', r::text), pg_temp.b17_eb_filas(-1701461),
+                    coalesce((select string_agg(t.x->'union'->>'origen', ',') from jsonb_array_elements(l->'recientes') t(x)
+                               where t.x->'union'->>'recibo' = '-1701461'), 'NO ESTÁ'));
+    r0 := pg_temp.b17_unir(m1, -1701461, '{"separa": true}');
+    v_obt := v_obt || format(' | separar sin motivo: %s, %s', case when not (r0->>'hecho')::boolean and (r0->>'pide_motivo')::boolean
+                                                                  then 'pide el motivo (' || (r0->>'por_que') || ')' else 'NO: ' || r0::text end,
+                             pg_temp.b17_eb_filas(-1701461));
+    r := pg_temp.b17_unir(m1, -1701461, '{"separa": true, "motivo": "c17-pruebas: era otra compra"}');
+    v_obt := v_obt || format(' | separar: %s, %s, %s', coalesce(r->>'texto', r::text), pg_temp.b17_eb_filas(-1701461), pg_temp.b17_sf_pd(-1701461));
+    perform pg_temp.b17_sf_casilla(true);
+    x := pg_temp.b17_eb(array[-1701461]);
+    s := pg_temp.b17_solo(jsonb_build_object('movimientos', jsonb_build_array(m1), 'recibos', jsonb_build_array(-1701461)));
+    l := pg_temp.b17_leer('{}'::jsonb);
+    v_obt := v_obt || format(' | la regla después: %s, la rutina %s, en lo último: %s', pg_temp.b17_eb_res(x), jsonb_array_length(coalesce(s->'unidos', '[]'::jsonb)),
+                             coalesce((select string_agg(t.x->>'texto', ' + ') from jsonb_array_elements(l->'recientes') t(x)
+                                        where t.x->'union'->>'recibo' = '-1701461'), 'NO ESTÁ'));
+    r := pg_temp.b17_unir(m1, -1701461, '{"quita_no": true}');
+    v_obt := v_obt || format(' | quitarlo: %s, %s, la regla: %s', coalesce(r->>'texto', r::text), pg_temp.b17_eb_filas(-1701461),
+                             pg_temp.b17_eb_res(pg_temp.b17_eb(array[-1701461])));
+    r0 := pg_temp.b17_unir(m2, -1701462, '{"no": true}');
+    v_obt := v_obt || format(' | son dos compras sin motivo: %s, %s', case when not (r0->>'hecho')::boolean and (r0->>'pide_motivo')::boolean
+                                                                         then 'pide el motivo' else 'NO: ' || r0::text end, pg_temp.b17_eb_filas(-1701462));
+    r := pg_temp.b17_unir(m2, -1701462, '{"no": true, "motivo": "c17-pruebas: son dos compras"}');
+    v_obt := v_obt || format(' | son dos compras: %s, %s | +%s asientos', coalesce(r->>'texto', r::text), pg_temp.b17_eb_filas(-1701462),
+                             (select count(*) from asientos) - v_n);
+    begin
+      r := pg_temp.b17_unir(m2, -1701462, '{"une": true, "no": true}');
+      v_e := 'LO ACEPTÓ: ' || left(r::text, 200);
+    exception when others then
+      v_e := sqlstate;
+      perform pg_temp.b17_ser('editor');
+    end;
+    v_obt := replace(v_obt || ' | otra cosa: ' || v_e, v_dia, '{hoy}');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (146, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 147. (C-F44) CUANDO EL GASTO Y EL REGISTRO NO DICEN LO MISMO: «corrige el registro» y «cambia el gasto».
+do $$
+declare
+  v_obt text; r jsonb; m1 uuid; m2 uuid; m3 uuid; v_n bigint; v_h uuid;
+  v_nom text := '(C-F44) EL GASTO DICE UNA OBRA Y EL REGISTRO OTRA: LOS DOS LADOS. «Vale lo del gasto: corrige el registro» deshace el registro del cargo y lo registra otra vez con lo del gasto (su obra, su cuenta): lo de antes queda anulado y escrito (su renglón deshecho, el nuevo con ese gasto), la compra está una vez en el libro, en la obra del gasto, y el gasto deja de esperar. «Vale lo registrado: cambia el gasto» cambia la obra del gasto en Operaciones por la del registro y los une: el libro no se toca. Si lo que no cuadra es la cuenta, el gasto no se cambia desde aquí (no se hace nada, y se dice).';
+  v_esp text := 'corrige el registro: Corregido: el cargo quedó registrado con lo del gasto (B17 PRUEBA Obra A, «Material»). Lo de antes quedó anulado y '
+                'escrito., 1:b17-prueba-a, +2 asientos, lo de antes deshecho, el nuevo con su gasto, no_aplica/en_banco, sin enlace | cambia el gasto: '
+                'Cambiado: el gasto ahora dice B17 PRUEBA Obra B y quedó unido a su cargo. El libro no cambió., el gasto b17-prueba-b, +0 asientos, '
+                'toque | otra cuenta: no (El gasto y el registro de ese cargo no difieren solo en la obra: el gasto no se cambia desde aquí. Corrige el '
+                'registro, o di que son dos compras.), el gasto b17-prueba-a, sin enlace | los controles: verde, verde, verde, verde';
+begin
+  if pg_temp.b17_omitir(147, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m1 := pg_temp.b17_eb_cargo('B17-147A', 81.47, '{"cuenta": "5100", "proyecto_id": "b17-prueba-b"}');
+    perform pg_temp.b17_sf(-1701471, 'b17-prueba-a', 81.47, 'ZZ BDIECISIETE SUPPLY');
+    m2 := pg_temp.b17_eb_cargo('B17-147B', 152.47, '{"cuenta": "5100", "proyecto_id": "b17-prueba-b"}');
+    perform pg_temp.b17_sf(-1701472, 'b17-prueba-a', 152.47, 'ZZ BDIECISIETE SUPPLY');
+    m3 := pg_temp.b17_eb_cargo('B17-147C', 253.47, '{"cuenta": "6500"}');
+    perform pg_temp.b17_sf(-1701473, 'b17-prueba-a', 253.47, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf_casilla(true);
+    select hh.id into v_h from bandeja_hechos hh where hh.movimiento_id = m1 and hh.deshecho_el is null;
+    select count(*) into v_n from asientos;
+    r := pg_temp.b17_unir(m1, -1701471, '{"corrige": "registro"}');
+    v_obt := format('corrige el registro: %s, %s, +%s asientos, lo de antes %s, el nuevo %s, %s, %s', coalesce(r->>'texto', r::text), pg_temp.b17_sf_vivo(81.47),
+                    (select count(*) from asientos) - v_n,
+                    (select case when hh.deshecho_el is not null then 'deshecho' else 'VIVO' end from bandeja_hechos hh where hh.id = v_h),
+                    coalesce((select case when hh.datos->>'recibo' = '-1701471' and hh.id::text = r->>'hecho_id' then 'con su gasto' else 'SIN SU GASTO' end
+                                from bandeja_hechos hh where hh.movimiento_id = m1 and hh.deshecho_el is null), 'NO HAY'),
+                    pg_temp.b17_sf_pd(-1701471), pg_temp.b17_eb_filas(-1701471));
+    select count(*) into v_n from asientos;
+    r := pg_temp.b17_unir(m2, -1701472, '{"corrige": "gasto"}');
+    v_obt := v_obt || format(' | cambia el gasto: %s, el gasto %s, +%s asientos, %s', coalesce(r->>'texto', r::text),
+                             (select rr.proyecto_id from recibos rr where rr.id = -1701472), (select count(*) from asientos) - v_n, pg_temp.b17_eb_filas(-1701472));
+    r := pg_temp.b17_unir(m3, -1701473, '{"corrige": "gasto"}');
+    v_obt := v_obt || format(' | otra cuenta: %s, el gasto %s, %s', case when (r->>'hecho')::boolean then 'LO HIZO: ' || r::text else 'no (' || (r->>'por_que') || ')' end,
+                             (select rr.proyecto_id from recibos rr where rr.id = -1701473), pg_temp.b17_eb_filas(-1701473));
+    v_obt := v_obt || format(' | los controles: %s, %s, %s, %s', pg_temp.b17_sf_ctl(20), pg_temp.b17_sf_ctl(25), pg_temp.b17_sf_ctl(26), pg_temp.b17_sf_ctl(66));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (147, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 148. (C-F44) LA FOTO DEL GASTO UNIDO, Y SEPARAR CON FOTO.
+do $$
+declare
+  v_obt text; r jsonb; s jsonb; l jsonb; u jsonb; m1 uuid; m2 uuid; v_d date := pg_temp.b17_d(); v_dia text; v_n bigint;
+  v_nom text := '(C-F44) LA FOTO DE UN GASTO UNIDO A SU CARGO, Y SEPARARLO: unidos dos gastos sin foto a sus cargos ya registrados, la cuadrilla le pone la foto a uno: no entra ningún asiento (la foto queda como comprobante) y su renglón lo dice. Si Edgar lo separa entonces, el gasto entra al libro en ese momento como otra compra (un asiento más) y nada queda esperando arriba en «Llegó su recibo» para ese cargo (ya contestó que no es su compra). El otro lo separa sin foto: vuelve a esperar; cuando llega su foto entra al libro como otra compra y la Bandeja cierra sola el «Llegó su recibo» de aquel cargo con lo que Edgar ya dijo.';
+  v_esp text := 'la foto del unido: +0 asientos, no_aplica/en_banco, su renglón: Gasto de ZZ BDIECISIETE SUPPLY que anotaste en Operaciones el {hoy} '
+                '(B17 PRUEBA Obra A): es el cargo del {hoy} que ya estaba registrado. No moví el libro; su foto queda como comprobante. | separar con '
+                'foto: Separado: el gasto entró al libro como otra compra., +1 asiento, nada espera arriba | separar sin foto: Separado: el gasto '
+                'espera su foto., +0 asientos | llega su foto: +1 asiento, nada espera arriba (0), con lo ya dicho';
+begin
+  if pg_temp.b17_omitir(148, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m1 := pg_temp.b17_eb_cargo('B17-148A', 81.48);
+    perform pg_temp.b17_sf(-1701481, 'b17-prueba-a', 81.48, 'ZZ BDIECISIETE SUPPLY');
+    -- (el segundo par, de OTRO comercio: c6 avisa en «llegó su recibo» también de un recibo del mismo comercio con otro total)
+    m2 := pg_temp.b17_eb_cargo('B17-148B', 152.48, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', null, 'ZZ BDIECIOCHO LUMBER 0099 OCALA FL');
+    perform pg_temp.b17_sf(-1701482, 'b17-prueba-a', 152.48, 'ZZ BDIECIOCHO LUMBER');
+    perform pg_temp.b17_sf_casilla(true);
+    v_dia := fn_bandeja_dia(v_d);
+    s := pg_temp.b17_solo_todo(jsonb_build_object('movimientos', jsonb_build_array(m1, m2), 'recibos', jsonb_build_array(-1701481, -1701482)));
+    select count(*) into v_n from asientos;
+    update recibos set ruta = 'recibos/c17-pruebas/1701481.jpg', estado = 'leido' where id = -1701481;
+    perform fn_puente_recibo(-1701481, 'correr');
+    l := pg_temp.b17_leer('{}'::jsonb);
+    select t.x into u from jsonb_array_elements(l->'solos') t(x) where t.x->'union'->>'recibo' = '-1701481';
+    v_obt := format('la foto del unido: +%s asientos, %s, su renglón: %s', (select count(*) from asientos) - v_n, pg_temp.b17_sf_pd(-1701481),
+                    case when (u->'union'->>'tiene_foto')::boolean then u->>'texto' else 'NO: ' || coalesce(left(u::text, 300), 'no está') end);
+    r := pg_temp.b17_unir(m1, -1701481, '{"separa": true, "motivo": "c17-pruebas: es otra compra"}');
+    v_obt := v_obt || format(' | separar con foto: %s, +%s asiento, %s', coalesce(r->>'texto', r::text), (select count(*) from asientos) - v_n,
+                             case when (select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = m1) is distinct from 'llego_su_ticket'
+                                  then 'nada espera arriba' else 'ESPERA ARRIBA' end);
+    select count(*) into v_n from asientos;
+    r := pg_temp.b17_unir(m2, -1701482, '{"separa": true, "motivo": "c17-pruebas: tampoco es su compra"}');
+    v_obt := v_obt || format(' | separar sin foto: %s, +%s asientos', coalesce(r->>'texto', r::text), (select count(*) from asientos) - v_n);
+    update recibos set ruta = 'recibos/c17-pruebas/1701482.jpg', estado = 'leido' where id = -1701482;
+    perform fn_puente_recibo(-1701482, 'correr');
+    s := pg_temp.b17_solo_todo(jsonb_build_object('movimientos', jsonb_build_array(m2)));
+    v_obt := v_obt || format(' | llega su foto: +%s asiento, %s (%s), %s', (select count(*) from asientos) - v_n,
+                             case when (select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = m2) is distinct from 'llego_su_ticket'
+                                  then 'nada espera arriba' else 'ESPERA ARRIBA' end, coalesce(s->'recibos'->>'esperan', '?'),
+                             coalesce((select case when mb.propuesta->>'descartado_motivo' like '%c17-pruebas: tampoco es su compra%' then 'con lo ya dicho'
+                                                   else 'SIN LO DICHO: ' || left(mb.propuesta::text, 300) end
+                                         from movimientos_banco mb where mb.id = m2), '?'));
+    v_obt := replace(v_obt, v_dia, '{hoy}');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (148, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 149. (C-F44) EL CONTROL DE LA BANDEJA CON LOS GASTOS UNIDOS A UN CARGO YA REGISTRADO.
+do $$
+declare
+  v_obt text; s jsonb; l jsonb; m1 uuid; m2 uuid; v_b uuid; x jsonb;
+  v_nom text := '(C-F44) EL CONTROL CON LOS GASTOS UNIDOS: unido por la rutina, todo en verde (20, 25, el cuadre nuevo 26 y el aviso 66). Si después cambia el total del gasto, o su obra, el cuadre 26 lo dice (ya no dicen lo mismo) y la Bandeja se lo cuenta a Edgar en llano; al volver, verde. Anulado el gasto, el aviso 66. Un asiento del banco que enlace ese mismo gasto por el otro camino: 25 en rojo (una compra, un solo enlace). Y deshecho el registro del cargo en Banco, el enlace deja de valer (su asiento ya no vive), el gasto vuelve a esperar su foto, nada se une ni se avisa (el cargo espera otra vez: se pregunta en su tarjeta) y todo queda en verde.';
+  v_esp text := 'unido: 20 verde, 25 verde, 26 verde, 66 verde | cambia su total: 26 ROJO, 66 ROJO (pendiente/en_banco_cambio), y Edgar lo lee | vuelve: 26 '
+                'verde, 66 verde | cambia su obra: 26 ROJO | vuelve: 26 verde | anulado: 66 ROJO | vuelve: 66 verde | otro enlace del mismo gasto: 25 ROJO | '
+                'sin él: 25 verde | deshecho en Banco: 20 verde, 25 verde, 26 verde, 66 verde, pendiente/sin_foto, la regla: unir: ninguno | avisos: ninguno';
+begin
+  if pg_temp.b17_omitir(149, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m1 := pg_temp.b17_eb_cargo('B17-149A', 81.49);
+    perform pg_temp.b17_sf(-1701491, 'b17-prueba-a', 81.49, 'ZZ BDIECISIETE SUPPLY');
+    m2 := pg_temp.b17_eb_cargo('B17-149B', 152.49);
+    perform pg_temp.b17_sf(-1701492, 'b17-prueba-a', 152.49, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_sf_casilla(true);
+    s := pg_temp.b17_solo_todo(jsonb_build_object('movimientos', jsonb_build_array(m1, m2), 'recibos', jsonb_build_array(-1701491, -1701492)));
+    v_obt := format('unido: 20 %s, 25 %s, 26 %s, 66 %s', pg_temp.b17_sf_ctl(20), pg_temp.b17_sf_ctl(25), pg_temp.b17_sf_ctl(26), pg_temp.b17_sf_ctl(66));
+    update recibos set total = 95.00 where id = -1701491;
+    perform fn_puente_recibo(-1701491, 'correr');
+    l := pg_temp.b17_leer('{}'::jsonb);
+    v_obt := v_obt || format(' | cambia su total: 26 %s, 66 %s (%s), %s', pg_temp.b17_sf_ctl(26), pg_temp.b17_sf_ctl(66), pg_temp.b17_sf_pd(-1701491),
+                             case when exists (select 1 from jsonb_array_elements(l->'control') t(k)
+                                                where t.k->>'orden' = '26'
+                                                  and t.k->>'texto' = 'Un gasto unido a un cargo ya no dice lo mismo que su registro. Míralo abajo y sepáralo o corrígelo.')
+                                  then 'y Edgar lo lee' else 'EDGAR NO LO LEE: ' || left((l->'control')::text, 300) end);
+    update recibos set total = 81.49 where id = -1701491;
+    perform fn_puente_recibo(-1701491, 'correr');
+    v_obt := v_obt || format(' | vuelve: 26 %s, 66 %s', pg_temp.b17_sf_ctl(26), pg_temp.b17_sf_ctl(66));
+    update recibos set proyecto_id = 'b17-prueba-b' where id = -1701491;
+    perform fn_puente_recibo(-1701491, 'correr');
+    v_obt := v_obt || ' | cambia su obra: 26 ' || pg_temp.b17_sf_ctl(26);
+    update recibos set proyecto_id = 'b17-prueba-a' where id = -1701491;
+    perform fn_puente_recibo(-1701491, 'correr');
+    v_obt := v_obt || ' | vuelve: 26 ' || pg_temp.b17_sf_ctl(26);
+    perform fn_recibo_anular(-1701492, 'c17-pruebas: anulado después de unido');
+    perform fn_puente_recibo(-1701492, 'correr');
+    v_obt := v_obt || ' | anulado: 66 ' || pg_temp.b17_sf_ctl(66);
+    perform fn_recibo_desanular(-1701492, 'c17-pruebas: no era');
+    perform fn_puente_recibo(-1701492, 'correr');
+    v_obt := v_obt || ' | vuelve: 66 ' || pg_temp.b17_sf_ctl(66);
+    -- un asiento del banco que enlaza ese mismo gasto por el otro camino (forzado por la puerta interna del libro)
+    v_b := (fn_postear_interno(jsonb_build_object('camino', 'puente', 'fecha', pg_temp.b17_d()::text, 'descripcion', 'c17-pruebas: otro enlace forzado',
+              'origen_tabla', 'movimientos_banco', 'origen_id', gen_random_uuid()::text,
+              'lineas', jsonb_build_array(jsonb_build_object('cuenta', '2100-9917', 'monto', '-81.49'),
+                                          jsonb_build_object('cuenta', '5100', 'monto', '81.49', 'proyecto_id', 'b17-prueba-a')),
+              'procedencia', jsonb_build_object('recibos_sin_foto', jsonb_build_array(jsonb_build_object('recibo', -1701491, 'orden', 2, 'monto', '81.49')))))->>'id')::uuid;
+    v_obt := v_obt || ' | otro enlace del mismo gasto: 25 ' || pg_temp.b17_sf_ctl(25);
+    perform fn_reversar_interno(v_b, 'c17-pruebas: fuera el enlace forzado', 'reverso', '{}'::jsonb);
+    v_obt := v_obt || ' | sin él: 25 ' || pg_temp.b17_sf_ctl(25);
+    perform pg_temp.b17_ser('dueno');
+    perform fn_banco_descasar(m1, 'c17-pruebas: lo deshago en Banco');
+    perform pg_temp.b17_ser('editor');
+    x := pg_temp.b17_eb(array[-1701491]);
+    v_obt := v_obt || format(' | deshecho en Banco: 20 %s, 25 %s, 26 %s, 66 %s, %s, la regla: %s', pg_temp.b17_sf_ctl(20), pg_temp.b17_sf_ctl(25),
+                             pg_temp.b17_sf_ctl(26), pg_temp.b17_sf_ctl(66), pg_temp.b17_sf_pd(-1701491), pg_temp.b17_eb_res(x));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (149, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 150. (C-F44) LA TARJETA DEL CARGO PENDIENTE CUANDO EL GASTO TAMBIÉN CUADRA CON UNO YA REGISTRADO.
+do $$
+declare
+  v_obt text; rec jsonb; r jsonb; m1 uuid; m2 uuid; m3 uuid; m4 uuid; v_d date := pg_temp.b17_d(); v_dia text; v_n bigint;
+  v_nom text := '(C-F44) EL GASTO QUE CUADRA CON UN CARGO PENDIENTE Y CON OTRO YA REGISTRADO: la tarjeta del pendiente pregunta cuál es su compra, con dos botones: «Es este cargo» (lo registra con ese gasto) y «Es el que ya registré», que une el gasto a aquel registro sin mover el libro. Con ese toque el gasto queda unido y el pendiente deja de verlo. Y si de otro par Edgar dijo «son dos compras», aquel cargo registrado ya no estorba: el gasto es el único de su cargo pendiente.';
+  v_esp text := 'la regla: 1, ya_registrado | la tarjeta: El gasto de ZZ BDIECISIETE SUPPLY que anotaste en Operaciones el {hoy} (B17 PRUEBA Obra A) cuadra con '
+                'este cargo y con otro del {hoy} que ya registraste. ¿Cuál es su compra? [Es este cargo · Es el que ya registré] | «Es el que ya registré»: '
+                'Unido: el gasto queda con el cargo que ya estaba registrado. El libro no cambió., toque, +0 asientos, y el pendiente: 0 | dicho «son dos '
+                'compras»: antes 1, ya_registrado, después 1, unico';
+begin
+  if pg_temp.b17_omitir(150, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m1 := pg_temp.b17_eb_cargo('B17-150A', 81.50);
+    perform pg_temp.b17_sf(-1701501, 'b17-prueba-a', 81.50, 'ZZ BDIECISIETE SUPPLY');
+    m2 := pg_temp.b17_mov('B17-150B', -81.50, 'ZZ BDIECISIETE SUPPLY 0077 OCALA FL', null, '2100-9917');
+    m3 := pg_temp.b17_eb_cargo('B17-150C', 152.50);
+    perform pg_temp.b17_sf(-1701502, 'b17-prueba-a', 152.50, 'ZZ BDIECISIETE SUPPLY');
+    m4 := pg_temp.b17_mov('B17-150D', -152.50, 'ZZ BDIECISIETE SUPPLY 0077 OCALA FL', null, '2100-9917');
+    perform pg_temp.b17_sf_casilla(true);
+    v_dia := fn_bandeja_dia(v_d);
+    rec := pg_temp.b17_rec(m2);
+    v_obt := format('la regla: %s | la tarjeta: %s [%s]', pg_temp.b17_sf_regla(m2), rec->>'aviso',
+                    (select string_agg(t.b->>'boton', ' · ' order by t.n) from jsonb_array_elements(rec->'elige') with ordinality t(b, n)));
+    if not (rec->'elige'->1->'une' = jsonb_build_object('movimiento', m1, 'recibo', -1701501) and rec->'elige'->1->'op' = '{"une": true}'::jsonb
+            and rec->'elige'->0->>'accion' = 'gasto' and rec->'elige'->0->'datos'->>'recibo' = '-1701501') then
+      v_obt := v_obt || ' BOTONES: ' || left((rec->'elige')::text, 500);
+    end if;
+    select count(*) into v_n from asientos;
+    r := pg_temp.b17_unir((rec->'elige'->1->'une'->>'movimiento')::uuid, (rec->'elige'->1->'une'->>'recibo')::bigint, rec->'elige'->1->'op');
+    v_obt := v_obt || format(' | «Es el que ya registré»: %s, %s, +%s asientos, y el pendiente: %s', coalesce(r->>'texto', r::text), pg_temp.b17_eb_filas(-1701501),
+                             (select count(*) from asientos) - v_n, pg_temp.b17_sf_regla(m2));
+    v_obt := v_obt || ' | dicho «son dos compras»: antes ' || pg_temp.b17_sf_regla(m4);
+    r := pg_temp.b17_unir(m3, -1701502, '{"no": true, "motivo": "c17-pruebas: el registrado es otra compra"}');
+    v_obt := replace(v_obt || ', después ' || pg_temp.b17_sf_regla(m4), v_dia, '{hoy}');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (150, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 151. (C-F44, C1) QUÉ LE FALTA AL RECIBO QUE ESPERA Y DÓNDE SE ARREGLA; Y EL GASTO ANOTADO SIN FOTO, CON SU FRASE.
+do $$
+declare
+  v_obt text; rec jsonb; r jsonb; m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; v_d date := pg_temp.b17_d(); v_dia text; v_mal text; v_n int; v_k int; v_h uuid;
+  c_fin constant text := ' Cuando lo termines, este cargo se casa solo con él y con su obra';
+  c_fre constant text := '; si lo registro ahora, el gasto quedaría dos veces. Si de verdad es otra compra, escribe por qué.';
+  c_sis constant text := ' Eso no tiene pantalla todavía: avisa a quien lleva el sistema.';
+  v_nom text := '(C-F44, C1) LA TARJETA Y EL FRENO DICEN QUÉ LE FALTA AL RECIBO Y DÓNDE SE ARREGLA (antes, siempre «le falta un dato»): una frase por cada código con que c3 deja un recibo esperando (y por el arranque de su motivo, donde hace falta), sin nombres de funciones. En la tarjeta de un cargo cuyo recibo con foto no tiene obra, y de otro cuya tarjeta no está dada de alta, el aviso lo dice con el día y el total del recibo; al tocar otra opción, el freno lo dice también. Y EL GASTO ANOTADO SIN FOTO TIENE SU FRASE, EN LOS DOS SITIOS: ni «ya subiste el recibo» ni «le falta un dato» (no es verdad): está anotado en Operaciones sin foto (su día y su total), la tarjeta lo registra con él una sola vez, de otra forma se contaría dos veces y —solo en el freno— si es otra compra se escribe por qué. Del gasto del que Edgar ya dijo «son dos compras» con ese cargo no se avisa, y el freno dice eso.';
+  v_esp text := 'las frases: 38 de 38 | con foto y sin obra: el aviso y el freno lo dicen | la tarjeta sin dar de alta: el aviso la nombra y el freno lo '
+                'dice | anotado sin foto, el freno: Esta compra parece la que ya anotaste en Operaciones sin foto (el gasto del {hoy} por $130.51). Esta '
+                'tarjeta la registra junto con ese gasto, una sola vez, con «Así es» en lo que ella propone; si todavía no lo propone, su aviso dice por '
+                'qué. Si la registro de otra forma, el gasto quedaría dos veces. Si de verdad es otra compra, escribe por qué. | anotado sin foto, el '
+                'aviso: Esta compra parece la que ya anotaste en Operaciones sin foto (el gasto del {hoy} por $520.51). Esta tarjeta la registra junto '
+                'con ese gasto, una sola vez, con «Así es» cuando lo propone; registrarla de otra forma la contaría dos veces. Anotaste en Operaciones '
+                'un gasto por este monto (B17 PRUEBA Obra A, {hoy}), pero dice que se pagó con tarjeta de crédito, y este cargo es del banco: no lo uno '
+                'a este cargo. Si sí es este, corrige su forma de pago en Operaciones. | dicho «son dos '
+                'compras»: sin aviso, y el freno: Anotaste en Operaciones un gasto por este mismo monto y ya dijiste que no es la compra de este cargo. '
+                'Si este cargo es otra compra, escribe por qué y lo registro.';
+begin
+  if pg_temp.b17_omitir(151, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    v_dia := fn_bandeja_dia(v_d);
+    perform pg_temp.b17_ser('dueno');
+    -- (1) una fila por código y variante: qué falta y dónde se arregla
+    select count(*), count(*) filter (where fn_bandeja_falta_llano(t.c, t.m) = t.e),
+           string_agg(format('%s/%s → %s', t.c, coalesce(left(t.m, 30), '-'), fn_bandeja_falta_llano(t.c, t.m)), ' ## ')
+             filter (where fn_bandeja_falta_llano(t.c, t.m) is distinct from t.e)
+      into v_n, v_k, v_mal
+      from (values
+        ('sin_obra', null, 'le falta la obra. Se le pone en Operaciones, en ese recibo, con 📌.'),
+        ('sin_obra', 'Sin obra: asígnale el proyecto con 📌 (la cuenta de «material», 5100, va por obra).', 'le falta la obra. Se le pone en Operaciones, en ese recibo, con 📌.'),
+        ('obra', null, 'su obra ya no existe. Se le pone otra en Operaciones, con 📌.'),
+        ('categoria', 'Sin categoría: dila con ✎.', 'no dice qué se compró. Se arregla en Operaciones, con ✎.'),
+        ('categoria', 'La categoría «zz» no tiene cuenta en el mapa.', 'su tipo de compra todavía no tiene cuenta en el libro. Eso no tiene pantalla: avisa a quien lleva el sistema.'),
+        ('categoria', null, 'no está claro qué se compró (su categoría). Míralo en Operaciones, con ✎.'),
+        ('categoria_borrador', null, 'su tipo de compra todavía no tiene cuenta en el libro. Eso no tiene pantalla: avisa a quien lleva el sistema.'),
+        ('cuenta', null, 'su tipo de compra todavía no tiene cuenta en el libro. Eso no tiene pantalla: avisa a quien lleva el sistema.'),
+        ('sin_total', null, 'le falta el total. Se arregla en Operaciones, con ✎.'),
+        ('total_cero', null, 'le falta el total. Se arregla en Operaciones, con ✎.'),
+        ('metodo_pago', 'Sin forma de pago, y la lectura trajo los últimos 4 «4321», que no son de ninguna tarjeta.', 'no dice con qué se pagó, y trae los últimos 4 de una tarjeta que no está dada de alta.' || c_sis),
+        ('metodo_pago', 'Sin forma de pago: dila.', 'no dice con qué se pagó.' || c_sis),
+        ('metodo_pago', null, 'no dice con qué se pagó.' || c_sis),
+        ('metodo_pago', 'La forma de pago «zz» no está en el mapa.', 'su forma de pago todavía no está reconocida.' || c_sis),
+        ('metodo_pago_borrador', null, 'su forma de pago todavía no está reconocida.' || c_sis),
+        ('tarjeta', 'Pagado con tarjeta, pero sin sus últimos 4.', 'le faltan los últimos 4 de la tarjeta.' || c_sis),
+        ('tarjeta', 'Los últimos 4 «43» no son 4 dígitos.', 'los últimos 4 de la tarjeta se leyeron mal.' || c_sis),
+        ('tarjeta', 'La tarjeta terminada en 4321 está inactiva.', 'la tarjeta terminada en 4321 está de baja.' || c_sis),
+        ('tarjeta', 'La tarjeta terminada en 4321 no está dada de alta: select fn_tarjeta_alta(''4321'', cuenta, titular);.', 'la tarjeta terminada en 4321 no está dada de alta.' || c_sis),
+        ('tarjeta', null, 'falta saber con qué tarjeta se pagó.' || c_sis),
+        ('proveedor', 'A cuenta de un proveedor, pero no dice cuál.', 'no dice a qué proveedor se le debe. Se arregla en Operaciones, con ✎.'),
+        ('proveedor', 'El proveedor «zz» está inactivo.', 'ese proveedor está de baja. Se arregla en Contabilidad.'),
+        ('proveedor', 'El proveedor «zz» no está dado de alta.', 'ese proveedor no está dado de alta. Se da de alta en Contabilidad.'),
+        ('proveedor', null, 'falta saber a qué proveedor se le debe. Míralo en Operaciones, con ✎.'),
+        ('efectivo', null, 'se pagó en efectivo y falta decir de qué caja. Avisa a quien lleva el sistema.'),
+        ('reembolso', null, 'es un reembolso y no dice a quién. Avisa a quien lleva el sistema.'),
+        ('duplicado', null, 'se parece a otro recibo que ya está: hay que decir si es el mismo. Se dice en Operaciones.'),
+        ('impuesto', null, 'el impuesto no cuadra. Se arregla en Operaciones, con ✎.'),
+        ('devolucion', null, 'dice devolución y su total es positivo. Se arregla en Operaciones, con ✎.'),
+        ('fecha_posterior_a_subida', null, 'su fecha no puede ser. Se arregla en Operaciones, con ✎.'),
+        ('fecha_antes_del_corte', null, 'su fecha no puede ser. Se arregla en Operaciones, con ✎.'),
+        ('en_apertura', null, 'puede estar ya en los saldos con que se abrió el libro. Se mira en Contabilidad.'),
+        ('en_banco_cambio', null, 'cambió después de entrar por su cargo del banco. Se resuelve aquí, en «Registrado solo».'),
+        ('sin_foto', null, 'no le falta nada: lo anotaste sin foto.'),
+        ('un_codigo_nuevo', 'select fn_algo();', 'le falta un dato. Míralo en Operaciones.'),
+        (null, null, 'le falta un dato. Míralo en Operaciones.')) as t(c, m, e);
+    -- (y la frase entera: sin el día y el total, y la del gasto sin foto sin ellos)
+    select v_n + count(*), v_k + count(*) filter (where t.o = t.e), concat_ws(' ## ', v_mal, string_agg(t.o, ' ## ') filter (where t.o is distinct from t.e))
+      into v_n, v_k, v_mal
+      from (values
+        (fn_bandeja_espera_llano('sin_total', null, null, null, false),
+         'Ya subiste el recibo de esta compra, pero todavía no entra al libro: le falta el total. Se arregla en Operaciones, con ✎.' || c_fin || '.'),
+        (fn_bandeja_espera_llano('sin_foto', null, null, null, true),
+         'Esta compra parece la que ya anotaste en Operaciones sin foto. Esta tarjeta la registra junto con ese gasto, una sola vez, con «Así es» en lo '
+         'que ella propone; si todavía no lo propone, su aviso dice por qué. Si la registro de otra forma, el gasto quedaría dos veces. Si de verdad es '
+         'otra compra, escribe por qué.')) as t(o, e);
+    perform pg_temp.b17_ser('editor');
+    v_obt := format('las frases: %s de %s', v_k, v_n) || coalesce(' MAL: ' || nullif(v_mal, ''), '');
+    -- (2) un recibo CON foto y sin obra, y su cargo: el aviso y el freno
+    perform pg_temp.b17_recibo(-1701511, null, 91.51, 'ZZ BDIECISIETE SUPPLY');
+    m1 := pg_temp.b17_mov('B17-151A', -91.51, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    rec := pg_temp.b17_rec(m1);
+    r := pg_temp.b17_hacer(m1, 'gasto', '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', '{"fuente": "mas"}');
+    v_obt := v_obt || ' | con foto y sin obra: '
+             || case when rec->>'aviso' = format('Ya subiste el recibo de esta compra (el del %s por $91.51), pero todavía no entra al libro: le falta la obra. '
+                                                 'Se le pone en Operaciones, en ese recibo, con 📌.', v_dia) || c_fin || '.'
+                          and not (r->>'hecho')::boolean and (r->>'pide_motivo')::boolean
+                          and r->>'por_que' = format('Ya subiste el recibo de esta compra (el del %s por $91.51), pero todavía no entra al libro: le falta la '
+                                                     'obra. Se le pone en Operaciones, en ese recibo, con 📌.', v_dia) || c_fin || c_fre
+                     then 'el aviso y el freno lo dicen' else 'NO: ' || left(coalesce(rec::text, 'nulo') || ' / ' || r::text, 900) end;
+    -- (3) un recibo CON foto de una tarjeta que no está dada de alta (lejos del otro: a 12 % o menos sería «otro total» del vecino)
+    perform pg_temp.b17_recibo(-1701512, 'b17-prueba-a', 292.51, 'ZZ BDIECISIETE SUPPLY', '4321');
+    m2 := pg_temp.b17_mov('B17-151B', -292.51, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    rec := pg_temp.b17_rec(m2);
+    r := pg_temp.b17_hacer(m2, 'gasto', '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', '{"fuente": "mas"}');
+    v_obt := v_obt || ' | la tarjeta sin dar de alta: '
+             || case when rec->>'aviso' = format('Ya subiste el recibo de esta compra (el del %s por $292.51), pero todavía no entra al libro: la tarjeta '
+                                                 'terminada en 4321 no está dada de alta.', v_dia) || c_sis || c_fin || '.'
+                          and not (r->>'hecho')::boolean
+                          and r->>'por_que' = format('Ya subiste el recibo de esta compra (el del %s por $292.51), pero todavía no entra al libro: falta saber '
+                                                     'con qué tarjeta se pagó.', v_dia) || c_sis || c_fin || c_fre
+                          and coalesce(rec->>'aviso', '') || (r->>'por_que') !~ '(fn_|select |puentes)'
+                     then 'el aviso la nombra y el freno lo dice' else 'NO: ' || left(coalesce(rec::text, 'nulo') || ' / ' || r::text, 900) end;
+    -- (4) EL GASTO ANOTADO SIN FOTO (sin obra: la tarjeta no lo puede proponer) y su cargo: al tocar otra opción, el freno
+    perform pg_temp.b17_sf(-1701513, null, 130.51, 'ZZ BDIECISIETE SUPPLY');
+    m3 := pg_temp.b17_mov('B17-151C', -130.51, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    r := pg_temp.b17_hacer(m3, 'gasto', '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', '{"fuente": "mas"}');
+    v_obt := v_obt || ' | anotado sin foto, el freno: ' || case when not (r->>'hecho')::boolean and (r->>'pide_motivo')::boolean then r->>'por_que' else 'NO: ' || left(r::text, 500) end;
+    -- (y el aviso de la tarjeta: un gasto sin foto que dice «tarjeta de crédito» y un cargo del BANCO por ese monto. La regla no los
+    -- une (su forma de pago) y deja su nota; c6 lo tiene por el recibo que espera: antes la tarjeta decía «ya subiste el recibo… le
+    -- falta un dato»)
+    perform pg_temp.b17_sf(-1701515, 'b17-prueba-a', 520.51, 'ZZ BDIECISIETE SUPPLY', '');
+    m5 := pg_temp.b17_mov('B17-151E', -520.51, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL');
+    rec := pg_temp.b17_rec(m5);
+    v_obt := v_obt || ' | anotado sin foto, el aviso: ' || coalesce(rec->>'aviso', 'NO: ' || coalesce(rec::text, 'nulo'));
+    -- (5) el gasto del que Edgar dijo «son dos compras» con su cargo ya registrado, y el cargo vuelve a esperar (se deshizo su registro)
+    -- (de otro comercio: de los gastos del mismo comercio de arriba la regla dejaría su nota)
+    m4 := pg_temp.b17_eb_cargo('B17-151D', 401.51, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', null, 'ZZ BDIECIOCHO LUMBER 0099 OCALA FL');
+    perform pg_temp.b17_sf(-1701514, 'b17-prueba-a', 401.51, 'ZZ BDIECIOCHO LUMBER');
+    r := pg_temp.b17_unir(m4, -1701514, '{"no": true, "motivo": "c17-pruebas: son dos compras"}');
+    select hh.id into v_h from bandeja_hechos hh where hh.movimiento_id = m4 and hh.deshecho_el is null;
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_deshacer(v_h, 'c17-pruebas: lo registro de otra forma', '{}'::jsonb);
+    perform pg_temp.b17_ser('editor');
+    rec := pg_temp.b17_rec(m4);
+    r := pg_temp.b17_hacer(m4, 'gasto', '{"cuenta": "5100", "proyecto_id": "b17-prueba-b"}', '{"fuente": "mas"}');
+    v_obt := v_obt || format(' | dicho «son dos compras»: %s, y el freno: %s',
+                             case when coalesce(rec->>'aviso', '') = '' then 'sin aviso' else 'AVISA: ' || left(rec->>'aviso', 300) end,
+                             case when not (r->>'hecho')::boolean and (r->>'pide_motivo')::boolean then r->>'por_que' else 'NO: ' || left(r::text, 500) end);
+    v_obt := replace(v_obt, v_dia, '{hoy}');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (151, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 151).
 do $$
 declare
   v_obt text;
