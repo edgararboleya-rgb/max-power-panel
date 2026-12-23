@@ -3412,7 +3412,7 @@ const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1co
 // (segunda vuelta) LOS GUIONES (F19.guiones): varios pasos seguidos del banco en una sola transacción (el recibo que llega después,
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
 const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null, acumula: false };
-function b19Reset() { B19.soloCola = null; B19.ultimoError = null; B19.tope = false; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
+function b19Reset() { B19.soloCola = null; B19.ultimoError = null; B19.tarea80 = null; B19.tope = false; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
   estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; estado.c17Visita = null; estado.c17Grande = false; estado.c17Obra = null; estado.c17Antes = false; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
@@ -3489,7 +3489,9 @@ const b19Leer = () => { const l0 = { ...F19.leer, ...(B19.despues ? B19.despues.
   // (18-dic, C-F38) `B19.desmarcadas`: lo que fn_bandeja_factura_desmarcar deja escrito al lado (solo_ultimo → desmarcadas)
   const l = B19.rastro ? { ...l0, config: { ...l0.config, solo_ultimo: { ...(l0.config.solo_ultimo || {}), cobradas: B19.rastro, ...(B19.desmarcadas ? { desmarcadas: B19.desmarcadas } : {}) } } } : l0;
   // (23-dic, revisión) `B19.ultimoError`: lo que la TAREA de la base deja escrito cuando falla (bandeja_config.solo_ultimo → error)
-  const lu = B19.ultimoError ? { ...l, config: { ...l.config, solo_ultimo: { ...(l.config.solo_ultimo || {}), error: B19.ultimoError } } } : l;
+  // y `B19.tarea80`: los cargos con los que la tarea no pudo (solo_ultimo → fallidas) y el aviso 80 con el que la base los cuenta
+  const lu = B19.ultimoError ? { ...l, config: { ...l.config, solo_ultimo: { ...(l.config.solo_ultimo || {}), error: B19.ultimoError } } }
+    : B19.tarea80 ? { ...l, config: { ...l.config, solo_ultimo: { ...(l.config.solo_ultimo || {}), fallidas: B19.tarea80.fallidas } }, control: [...(l.control || []), { orden: 80, nivel: 'aviso', texto: B19.tarea80.texto }] } : l;
   const l1 = b19Grande(b19Visita(estado.c17SinDia ? b19SinDia(lu) : lu));
   return estado.c17Antes ? b19Antes(l1) : l1; };
 // (C-F30) lo que distingue lo registrado repartido entre obras, o a la bodega (f19-capturar.js arma la misma firma)
@@ -9338,6 +9340,14 @@ async function escenaRev23(b, errs) {
     const otra = await q.locator('[data-bn-fallidas]').count();
     n0 = await corre([{ encendido: true, registrados: [], esperan: 0, no: 0, completo: true }]);
     ok('…y cuando la rutina vuelve a pasar sin fallos, el aviso se quita solo', otra === 1 && cuantas(n0, 'fn_bandeja_solo') === 1 && (await q.locator('[data-bn-fallidas]').count()) === 0, `antes ${otra} · después ${await q.locator('[data-bn-fallidas]').count()}`);
+    // (y si la TAREA de la base ya falló antes con ese mismo cargo, la base trae su aviso 80 y lo cuenta: la pantalla no lo dice dos veces)
+    const T80 = `La tarea que registra sola no pudo registrar un cargo: el del 21 dic por $143.27 («${fS.descripcion}»). Espera tu respuesta en su tarjeta.`;
+    B19.tarea80 = { fallidas: [FALLA[0]], texto: T80 };
+    n0 = await corre([{ encendido: true, registrados: [], esperan: 0, no: 1, completo: true, fallidas: FALLA }]);
+    const f80 = await plano(q.locator('[data-bn-control="80"]')), fN = await plano(q.locator('[data-bn-fallidas]')), nombra = (llano(await q.locator('#ct-bn-franja').innerText()).match(/no pud[oe] registrar/gi) || []).length;
+    ok('…y si la tarea de la base ya había fallado antes con ese mismo cargo, la base lo dice en su aviso y la pantalla NO lo repite debajo con otras palabras: queda una sola frase por el cargo, y la suya solo cuenta lo que la base no cuenta («No pude unir un gasto de Operaciones a su cargo ya registrado: de eso no cambió nada.»)',
+      cuantas(n0, 'fn_bandeja_solo') === 1 && f80 === T80 && nombra === 1 && fN === 'No pude unir un gasto de Operaciones a su cargo ya registrado: de eso no cambió nada.', `la base: ${f80} · la pantalla: ${fN} · veces: ${nombra}`);
+    B19.tarea80 = null;
     // (dos rondas en la misma apertura: lo que la primera no pudo unir y la segunda sí ya no falta)
     n0 = await corre([{ encendido: true, registrados: [], unidos: [{ ...u, recibo: -1900099 }], esperan: 0, no: 0, completo: false, fallidas: [FALLA[1]] }, { encendido: true, registrados: [], unidos: [u], esperan: 0, no: 0, completo: true }]);
     ok('(solo dice algo junto con la primera de esta parte: con la pantalla de antes no se anunciaba ninguno) …y lo que la primera ronda no pudo unir y la segunda, en la misma apertura, sí, no se anuncia como fallo',

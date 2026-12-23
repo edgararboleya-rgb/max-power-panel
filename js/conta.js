@@ -6166,8 +6166,10 @@
     // verdad: con el aviso 20 o el 26 en rojo la base trae también lo más viejo que hay que deshacer o separar
     const total = regs.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0), conViejos = ctl.some(k => [20, 26].includes(Number(k.orden)));
     // (23-dic, revisión) lo que la rutina no pudo registrar en la llamada de esta pantalla: los cargos que SIGUEN esperando (su
-    // tarjeta está aquí) y, aparte, los gastos que no pudo unir a su cargo ya registrado
-    const fallCargos = (x.fallidas || []).filter(f => f.recibo == null && d.tarjetas && d.tarjetas[f.movimiento_id]), fallUni = (x.fallidas || []).filter(f => f.recibo != null).length;
+    // tarjeta está aquí) y, aparte, los gastos que no pudo unir a su cargo ya registrado. Los cargos que el aviso 80 de la base ya
+    // cuenta (la tarea falló antes con los mismos) no se dicen otra vez
+    const yaEn80 = new Set(ctl.some(k => Number(k.orden) === 80) && ult && Array.isArray(ult.fallidas) ? ult.fallidas.filter(f => f && f.recibo == null).map(f => f.movimiento_id) : []);
+    const fallCargos = (x.fallidas || []).filter(f => f.recibo == null && !yaEn80.has(f.movimiento_id) && d.tarjetas && d.tarjetas[f.movimiento_id]), fallUni = (x.fallidas || []).filter(f => f.recibo != null).length;
     const conCasilla = typeof bnCfg().solo_sin_foto === "boolean";
     const nSolosOp = regs.filter(r => /que anotaste en Operaciones/.test(r.texto || "")).length;
     // (23-dic, C-F44) los gastos de Operaciones que cuadran con un cargo YA registrado y que no se unen solos: uno por gasto, con sus botones
