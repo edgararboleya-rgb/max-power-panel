@@ -4276,6 +4276,8 @@
         const n = s.match(/\d+/)[0];
         return `Heads up: the job file has ${n} ${pl(n, "milestone", "milestones")} already invoiced or collected; I didn't touch ${pl(n, "it", "them")}. Check that ${pl(n, "it matches", "they match")} the contract.`;
       }],
+      [/^Ojo: esta obra tiene una orden de cambio o un extra en sus pagos; no toqué los pagos ni el valor del contrato\. Revisa que cuadren con el contrato\.$/,
+        "Heads up: this job has a change order or an extra in its payments; I didn't touch the payments or the contract amount. Check that they match the contract."],
       [/^Ficha cuadrada con el contrato ✓ — (\d+) pagos \(([\d/]+)\) y contrato (\S+)$/, "Job file matched to the contract ✓ — $1 payments ($2) and contract $3"],
       [/^El inglés que hay no cuadra con lo que ahora dice la hoja: (.+)$/, s => "The English there doesn't match what the sheet says now: " + cola(s.slice("El inglés que hay no cuadra con lo que ahora dice la hoja: ".length))],
       [/^Subido ✓ — el enlace del cliente: (\S+)$/, "Uploaded ✓ — the client link: $1"],
@@ -5504,6 +5506,26 @@
   );
   // 9-nov: el inicio por zonas; los títulos de cada zona («Equipo» y «Dinero» ya estaban arriba)
   Object.assign(D, { "Para atender": "Needs attention", "Agenda": "Schedule", "Empresa": "Company" });
+  // 326: «Dinero» con tres números y su detalle (O-D2), y corregir un reporte de horas en una sola ventana (O-D6)
+  Object.assign(D, {
+    "Te deben hoy": "Owed to you today", "Ninguna factura sin pagar": "No unpaid invoices", "1 factura sin pagar": "1 unpaid invoice",
+    "la más vieja, de hace 1 día": "the oldest, from 1 day ago", "Falta por facturar": "Still to invoice", "de lo ya firmado": "of what's already signed",
+    "Ver el detalle": "See the details", "Quién te debe": "Who owes you", "Contratos": "Contracts", "hace 1 día": "1 day ago",
+    "Corregir el reporte": "Fix the report", "Contrato o change order": "Contract or change order",
+    "No cambiaste nada: el reporte sigue igual.": "You didn't change anything: the report is the same.",
+    "Este reporte ya está aprobado en Contabilidad. Si cambias algo más que la nota, queda sin aprobar.":
+      "This report is already approved in Accounting. If you change anything besides the note, it goes back to not approved.",
+    "Reporte corregido ✓ — estaba aprobado en Contabilidad y quedó sin aprobar": "Report fixed ✓ — it was approved in Accounting and is now not approved",
+    "no se pudo leer ahora": "couldn't be read right now",
+    "1 factura cobrada no tiene el día del cobro: cuenta en el mes en que se hizo.": "1 collected invoice has no payment date: it counts in the month it was issued."
+  });
+  REGLAS.push(
+    [/^(\d+) facturas sin pagar$/, "$1 unpaid invoices"],
+    [/^(\d+) facturas cobradas no tienen el día del cobro: cuentan en el mes en que se hicieron\.$/, "$1 collected invoices have no payment date: they count in the month they were issued."],
+    [/^la más vieja, de hace (\d+) días$/, "the oldest, from $1 days ago"],
+    [/^Cobrado en ([A-Z][a-z]+)$/, "Collected in $1"],
+    [/^en ([A-Z][a-z]+): (\$[\d,.]+)$/, "in $1: $2"]
+  );
   // 9-nov: la bandeja ya no se contesta en la app: una barra cerrada («N dudas»), filas para leer y «Copiar para Claude».
   // (Las frases de los botones de contestar de arriba se quedan: la prueba de inglés todavía las lleva en sus muestras.)
   Object.assign(D, {

@@ -579,11 +579,36 @@ body::before {
 }
 .resumen-card.alerta { background: var(--mp-warn-bg); }
 .resumen-card .etiqueta {
-  font-size: var(--fs-1);
+  font-size: var(--fs-3);
   color: var(--mp-ink-2);
   font-weight: 700;
-  margin-top: 0.25rem;
 }
+/* (O-D2) tres losas: «Te deben hoy» ocupa la fila de arriba y se toca (abre el detalle); qué es, cuánto, y una línea que lo explica */
+.resumen-card { display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; }
+.resumen-card .resumen-sub { font-size: var(--fs-3); color: var(--mp-ink-2); line-height: 1.35; overflow-wrap: anywhere; }
+.resumen-debe { grid-column: 1 / -1; border: 0; font: inherit; text-align: left; cursor: pointer; }
+.resumen-debe .valor { font-size: var(--fs-8); }
+.resumen-debe:focus-visible { outline: 2px solid var(--mp-blue); outline-offset: -3px; }
+/* «Ver el detalle», plegado debajo de las losas */
+.dinero-detalle { padding-top: 0; padding-bottom: 0; }
+.dinero-detalle[open] { padding-bottom: 0.9rem; }
+.dinero-detalle > summary { display: flex; align-items: center; justify-content: space-between; min-height: var(--tap); margin: 0; cursor: pointer; list-style: none; }
+.dinero-detalle > summary::-webkit-details-marker { display: none; }
+.dinero-detalle > summary::after { content: "›"; font-size: var(--fs-8); line-height: 1; color: var(--mp-ink-3); transition: transform .15s ease; }
+.dinero-detalle[open] > summary::after { transform: rotate(90deg); }
+.dinero-sub { margin: 0.9rem 0 0.2rem; font-size: var(--fs-3); font-weight: 700; color: var(--cu-dark); }
+.dinero-detalle > summary + .dinero-sub { margin-top: 0.2rem; }
+.debe-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: center; width: 100%; min-height: var(--tap); box-sizing: border-box;
+  padding: 0.55rem 0; border: 0; border-top: 1px solid var(--mp-sky-2); background: none; font: inherit; text-align: left; color: var(--mp-ink); cursor: pointer; }
+.dinero-sub + .debe-fila { border-top: 0; }
+.debe-que { grid-column: 1; font-size: var(--fs-5); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.debe-num { display: block; font-size: var(--fs-3); font-weight: 500; color: var(--mp-ink-2); }
+.debe-dias { grid-column: 1; font-size: var(--fs-3); color: var(--mp-ink-2); }
+.debe-monto { grid-column: 2; grid-row: 1 / span 2; font-size: var(--fs-5); font-weight: 700; color: var(--mp-navy); font-variant-numeric: tabular-nums; }
+.corregir-reporte textarea { min-height: 7rem; }
+/* la fecha necesita más sitio que las horas: en el teléfono se le cortaba el año */
+.corregir-reporte .modal-fila { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+.corregir-reporte .modal-fila input { min-width: 0; width: 100%; box-sizing: border-box; padding-left: .6rem !important; padding-right: .5rem !important; }
 
 /* ============ SUBMENÚ: etapas dentro de una categoría ============ */
 .etapas { display: grid; gap: 0.65rem; }
@@ -2143,6 +2168,7 @@ video.foto-mini { background: var(--mp-black); }
   border: 1px solid var(--mp-line);
   border-radius: var(--r-card);
   padding: 0;
+  margin: auto;   /* el «* { margin: 0 }» de arriba le quitaba el centrado y salía pegada a la esquina */
   width: min(480px, calc(100vw - 2rem));
   box-shadow: var(--mp-shadow-lg);
 }
@@ -2255,7 +2281,8 @@ video.foto-mini { background: var(--mp-black); }
   .categoria-card { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 0.6rem; padding: 1.3rem 1.25rem 1.2rem 1.45rem; }
   .cat-etapas { flex: 0 0 auto; }
   .cat-flecha { display: none; }
-  .resumen { grid-template-columns: repeat(3, minmax(0, 1fr)); }   /* 6 números: 3 + 3, sin partir cifras */
+  .resumen { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .resumen .resumen-debe { grid-column: auto; }
   .lista { grid-template-columns: repeat(2, 1fr); align-items: start; }
   .etapas { max-width: 640px; }
 }
@@ -2263,7 +2290,9 @@ video.foto-mini { background: var(--mp-black); }
   .lista { grid-template-columns: repeat(3, 1fr); }
 }
 @media (min-width: 1280px) {
-  .resumen { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  /* «Dinero» comparte la fila con la agenda: otra vez «Te deben hoy» arriba y los otros dos debajo */
+  .resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .resumen .resumen-debe { grid-column: 1 / -1; }
 }
 
 /* El pie siempre pegado abajo */
@@ -3082,7 +3111,6 @@ button.alc-linea:hover{background:var(--mp-navy);border-color:var(--mp-navy);col
   /* inicio: por zonas (9-nov); en una columna hasta que caben dos de verdad (abajo, desde 1280px) */
   #vista-home { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 1.6rem; align-items: start; }
   #vista-home .categorias { grid-template-columns: minmax(0, 1fr); }
-  #vista-home .resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
   /* las listas llenan el ancho con tarjetas de tamaño fijo */
   .etapas { max-width: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: .8rem; }

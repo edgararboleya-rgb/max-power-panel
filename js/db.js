@@ -603,11 +603,14 @@
     // Las fuentes «suaves» que fallaron en la última vez que se bajaron (la pestaña Costos dice «No pude leer el libro
     // contable» en vez de enseñar una lista vacía como si no hubiera nada). 324: van guardadas CON lo bajado: si una carga
     // entera se cae, siguen los datos de antes con SUS marcas, no con las de la que no llegó.
-    const fuentesFallidas = parcial ? { ...(crudo.__fallidas || {}) } : {};
+    // 326: las marcas de antes se cogen DESPUÉS de bajar, a la vez que los datos (si mientras tanto terminó otra carga, van las suyas)
+    const seLeyo = {};
     const bajado = await Promise.all(pedir.map(([nombre, consulta, suave]) => suave
-      ? leer(consulta).then(x => { delete fuentesFallidas[nombre]; return x; }).catch(() => { fuentesFallidas[nombre] = true; return []; })
+      ? leer(consulta).then(x => { seLeyo[nombre] = true; return x; }).catch(() => { seLeyo[nombre] = false; return []; })
       : leer(consulta)));
     const nuevo = parcial ? { ...crudo } : {};
+    const fuentesFallidas = parcial ? { ...(crudo.__fallidas || {}) } : {};
+    for (const [n, bien] of Object.entries(seLeyo)) if (bien) delete fuentesFallidas[n]; else fuentesFallidas[n] = true;
     nuevo.__fallidas = fuentesFallidas;
     pedir.forEach(([nombre], k) => { nuevo[nombre] = bajado[k]; });
     // v281 (pliego §13 E5): la bandeja «La IA pregunta». Solo el dueño la baja (al equipo ni se le pide): las dudas que la
@@ -840,6 +843,8 @@
         horas: Number(h.horas), notas: h.notas || "",
         co: h.co || null,
         correccion: h.correccion_estado || null,
+        // 326 (O-D6): solo al dueño; si se corrige un reporte aprobado, la base le quita la aprobación y la pantalla lo dice
+        ...(esDueno && h.aprobado_el ? { aprobado: true } : {}),
         // 31-oct (Costos): lo hecho por tarea en este reporte (horas_tareas: solo el dueño lo recibe), sin dinero
         tareas: (tareasPorHoras[h.id] || []).filter(t => t && t.codigo).map(t => ({
           codigo: t.codigo, nombre: NOMBRE_PARTIDA[t.codigo] || t.codigo, horas: Number(t.horas) || 0,
@@ -954,6 +959,9 @@
       costosLeido: { revision: !fuentesFallidas.v_costos_revision, libro: !fuentesFallidas.costos_libro },
       // 324 (O-F22): solo si la tabla de los contratos no contestó; el inicio no dice entonces que a las obras les falta el monto
       ...(esDueno && fuentesFallidas.finanzas_proyecto ? { finanzasSinLeer: true } : {}),
+      // 326 (O-D2): lo mismo con las facturas y los pagos: «Dinero» no dice entonces «$0.00», como si nadie debiera nada
+      ...(esDueno && fuentesFallidas.facturas ? { facturasSinLeer: true } : {}),
+      ...(esDueno && fuentesFallidas.hitos ? { hitosSinLeer: true } : {}),
       // 325 (O-H4): lo mismo con las inspecciones, para todos: el reloj del permiso no dice entonces «sin inspección aprobada»
       ...(fuentesFallidas.inspecciones ? { inspeccionesSinLeer: true } : {}),
       // v281 (pliego §13 E5): las dudas de la bandeja «La IA pregunta» (solo el dueño las recibe; al equipo, vacía)

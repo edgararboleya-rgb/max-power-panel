@@ -1982,43 +1982,70 @@ function esFalloDeRed(err) {
     repasoEnInicio();   // O-H2: «Repaso antes de la inspección», si hay una cerca
   }
 
-  // RESUMEN DEL MES (solo dueño): este mes contra el pasado.
+  // Este mes y el pasado, con su nombre
+  function mesesDelResumen() {
+    const hoy = hoyISO();
+    const t = new Date(Date.parse(hoy + "T12:00:00")); t.setDate(1); t.setMonth(t.getMonth() - 1);
+    const MESES = EN_APP ? ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+      : ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+    return [hoy.slice(0, 7), fechaISO(t.getFullYear(), t.getMonth(), 1).slice(0, 7)].map(mes => ({ mes, nombre: MESES[Number(mes.slice(5, 7))] }));
+  }
+  // Lo que pasó en un mes («2026-12»): lo usan la losa «Cobrado en…» y la tabla del detalle, la misma cuenta
+  function cuentaDelMes(mes) {
+    const facts = proyectos().flatMap(p => p.facturas || []).filter(f => String(f.num) !== "1110");   // la 1110 es dinero personal
+    const cobradas = facts.filter(f => (f.cobradaEl || (f.pagada ? f.fechaISO : "") || "").slice(0, 7) === mes);
+    const emitidas = facts.filter(f => (f.fechaISO || "").slice(0, 7) === mes);
+    const horas = (state.registroHoras || []).filter(r => (r.fecha || "").slice(0, 7) === mes).reduce((a, r) => a + Number(r.horas || 0), 0);
+    // O-F20: por el día en que se completó, no por el último toque (tocar una obra cerrada hace meses la traía a este mes)
+    const cerrados = proyectos().filter(p => p.estado === "completado" && String(p.completadoEl || "").slice(0, 7) === mes).length;
+    const insp = (state.inspecciones || []).filter(i => (i.fecha || "").slice(0, 7) === mes && i.resultado === "paso").length;
+    // (sinFecha: las marcadas cobradas a mano, que no llevan el día; el detalle lo dice)
+    return { cobrado: cobradas.reduce((a, f) => a + f.monto, 0), nCobradas: cobradas.length, sinFecha: cobradas.filter(f => !f.cobradaEl).length,
+             facturado: emitidas.reduce((a, f) => a + f.monto, 0), nEmitidas: emitidas.length, horas, cerrados, insp };
+  }
+
+  // «VER EL DETALLE» del dinero (solo dueño), plegado: quién te debe, lo firmado y lo propuesto, y este mes contra el pasado.
   function pintarInicioMes() {
     const caja = $("inicio-mes"); if (!caja) return;
     if (!usuario.finanzas) { caja.innerHTML = ""; return; }
-    const hoy = hoyISO();
-    const esteMes = hoy.slice(0, 7);
-    const t = new Date(Date.parse(hoy + "T12:00:00")); t.setDate(1); t.setMonth(t.getMonth() - 1);
-    const mesPasado = fechaISO(t.getFullYear(), t.getMonth(), 1).slice(0, 7);
-    const MESES = EN_APP ? ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-      : ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
-    const nombreMes = m => MESES[Number(m.slice(5, 7))];
-    const facts = proyectos().flatMap(p => (p.facturas || []).map(f => ({ ...f, proyecto: p.id })));
-    const cuenta = mes => {
-      const cobradas = facts.filter(f => (f.cobradaEl || (f.pagada ? f.fechaISO : "")).slice(0, 7) === mes);
-      const emitidas = facts.filter(f => (f.fechaISO || "").slice(0, 7) === mes);
-      const horas = (state.registroHoras || []).filter(r => (r.fecha || "").slice(0, 7) === mes).reduce((a, r) => a + Number(r.horas || 0), 0);
-      // O-F20: por el día en que se completó, no por el último toque (tocar una obra cerrada hace meses la traía a este mes)
-      const cerrados = proyectos().filter(p => p.estado === "completado" && String(p.completadoEl || "").slice(0, 7) === mes).length;
-      const insp = (state.inspecciones || []).filter(i => (i.fecha || "").slice(0, 7) === mes && i.resultado === "paso").length;
-      return { cobrado: cobradas.reduce((a, f) => a + f.monto, 0), nCobradas: cobradas.length,
-               facturado: emitidas.reduce((a, f) => a + f.monto, 0), nEmitidas: emitidas.length, horas, cerrados, insp };
-    };
-    const A = cuenta(esteMes), B = cuenta(mesPasado);
-    const fila = (et, a, b, esDinero) => `<tr><th>${et}</th><td>${esDinero ? fmt(a) : a}</td><td class="pasado">${esDinero ? fmt(b) : b}</td></tr>`;
+    const [este, pasado] = mesesDelResumen(), A = cuentaDelMes(este.mes), B = cuentaDelMes(pasado.mes);
+    // Lo que sale de las facturas o de los contratos, con «—» si no se pudieron leer (como en las tres losas)
+    const fila = (et, a, b, esDinero, sinLeer = esDinero && state.facturasSinLeer) => { const v = x => sinLeer ? "—" : esDinero ? fmt(x) : x;
+      return `<tr><th>${et}</th><td>${v(a)}</td><td class="pasado">${v(b)}</td></tr>`; };
+    const contratos = estados => state.finanzasSinLeer ? "—" : fmt(sumaContrato(proyectos(), estados));
+    const lista = proyectos(), nPropuestas = lista.filter(p => p.estado === "enviado").length;
+    const deben = numerosDeDinero(lista).facturas.sort((x, y) => String(x.f.fechaISO || "9").localeCompare(String(y.f.fechaISO || "9")));
+    const abierto = $("dinero-detalle") ? $("dinero-detalle").open : false;   // un repintado no lo cierra
     caja.innerHTML = `
-      <div class="inicio-card">
-        <div class="inicio-card-titulo">Resumen del mes</div>
-        <table class="mes-tabla"><thead><tr><th></th><th>${esc(nombreMes(esteMes))}</th><th class="pasado">${esc(nombreMes(mesPasado))}</th></tr></thead><tbody>
+      <details class="inicio-card dinero-detalle" id="dinero-detalle"${abierto ? " open" : ""}>
+        <summary class="inicio-card-titulo">Ver el detalle</summary>
+        ${deben.length ? `<div class="dinero-sub">Quién te debe</div>
+        ${deben.map(({ p, f, saldo }) => {
+          const d = diasDesde(f.fechaISO);
+          return `<button type="button" class="debe-fila" data-proy="${esc(p.id)}">
+            <span class="debe-que"><span data-no-i18n>${esc(obraCorta(p.nombre))}</span> <span class="debe-num" data-no-i18n>${esc(f.num || "")}</span></span>
+            <span class="debe-dias">${d === null ? "" : d <= 0 ? "hoy" : d === 1 ? "hace 1 día" : `hace ${d} días`}</span>
+            <span class="debe-monto">${fmt(saldo)}</span>
+          </button>`;
+        }).join("")}` : ""}
+        <div class="dinero-sub">Contratos</div>
+        <table class="mes-tabla dinero-contratos"><tbody>
+          <tr><th>Firmado activo</th><td>${contratos(FIRMADO)}</td></tr>
+          <tr><th>Propuesto sin firmar${nPropuestas ? ` (${nPropuestas})` : ""}</th><td>${contratos(["enviado"])}</td></tr>
+        </tbody></table>
+        <div class="dinero-sub">Resumen del mes</div>
+        <table class="mes-tabla"><thead><tr><th></th><th>${esc(este.nombre)}</th><th class="pasado">${esc(pasado.nombre)}</th></tr></thead><tbody>
           ${fila("Cobrado", A.cobrado, B.cobrado, true)}
           ${fila("Facturado", A.facturado, B.facturado, true)}
-          ${fila("Facturas cobradas", A.nCobradas, B.nCobradas, false)}
+          ${fila("Facturas cobradas", A.nCobradas, B.nCobradas, false, state.facturasSinLeer)}
           ${fila("Horas del equipo", Number.isInteger(A.horas) ? A.horas : A.horas.toFixed(1), Number.isInteger(B.horas) ? B.horas : B.horas.toFixed(1), false)}
-          ${fila("Inspecciones pasadas", A.insp, B.insp, false)}
+          ${fila("Inspecciones pasadas", A.insp, B.insp, false, state.inspeccionesSinLeer)}
           ${fila("Trabajos completados", A.cerrados, B.cerrados, false)}
         </tbody></table>
         <p class="modal-nota" style="margin:.35rem 0 0">Cobrado = facturas con fecha de cobro en el mes (según QuickBooks). Facturado = facturas emitidas en el mes.</p>
-      </div>`;
+        ${A.sinFecha + B.sinFecha ? `<p class="modal-nota" style="margin:.35rem 0 0">${A.sinFecha + B.sinFecha === 1 ? "1 factura cobrada no tiene el día del cobro: cuenta en el mes en que se hizo." : `${A.sinFecha + B.sinFecha} facturas cobradas no tienen el día del cobro: cuentan en el mes en que se hicieron.`}</p>` : ""}
+      </details>`;
+    caja.querySelectorAll(".debe-fila").forEach(b => b.addEventListener("click", () => irDetalle(b.dataset.proy)));
   }
 
   // PROPUESTAS ESPERANDO RESPUESTA — Edgar prefirió no repetirlas: ya salen en Avisos.
@@ -2680,57 +2707,7 @@ function esFalloDeRed(err) {
         e.preventDefault();
         const id = btn.closest(".eq-reporte").dataset.id;
         const rep = (state.registroHoras || []).find(r => String(r.id) === String(id));
-        if (!rep) return;
-        const h = await pedirDato("Horas trabajadas:", rep.horas);
-        if (h === null) return;
-        const horasNum = Number(String(h).replace(",", "."));
-        if (!Number.isFinite(horasNum) || horasNum <= 0 || horasNum > 16) {
-          avisar("Un reporte va de más de 0 hasta 16 horas — no se cambió nada.", true);
-          return;
-        }
-        // Caja de varias líneas: la ventanita del navegador borraba los saltos
-        // de línea de un reporte hecho en lista (P91, 24-sep).
-        const notas = await pedirTexto("Notas (qué se hizo):", rep.notas || "");
-        if (notas === null) return;
-        const cambios = { horas: horasNum, notas: notas.trim() };
-        // Si el trabajador se equivocó de proyecto, aquí se mueve (queda constancia)
-        if (await confirmar("¿Quieres mover este reporte a otro proyecto?\n\nAceptar = elegir el proyecto correcto.\nCancelar = dejarlo donde está.")) {
-          const lista = proyectosConTrabajo();
-          const idElegido = await elegirDeLista("¿A qué proyecto va este reporte?",
-            lista.map(x => ({ valor: x.id, texto: x.nombre })));
-          if (idElegido !== null) {
-            const elegido = lista.find(x => x.id === idElegido);
-            if (!elegido) { avisar("No se movió nada.", true); return; }
-            if (elegido.id !== rep.proyecto) {
-              cambios.proyecto_id = elegido.id;
-              cambios.notas = (cambios.notas ? cambios.notas + "\n\n" : "") +
-                `[Corregido por Edgar el ${hoyISO()}: se movió de ${nombreProyecto(rep.proyecto) || rep.proyecto} a ${elegido.nombre}.]`;
-            }
-          }
-        }
-        // ¿Contrato o change order? (P79, 24-sep): antes, para pasar a un CO las
-        // horas de Jian u Osbel había que borrarlas y volverlas a meter.
-        const pidFinal = cambios.proyecto_id || rep.proyecto;
-        const cos = changeOrdersDe(pidFinal);
-        const numsCO = Object.keys(cos).map(Number).sort((x, y) => x - y);
-        if (numsCO.length || rep.co) {
-          const opciones = [{ valor: "__contrato__", texto: (rep.co ? "" : "✓ ") + "Contrato (sin change order)" }]
-            .concat(numsCO.map(n => ({ valor: "CO #" + n, texto: (rep.co === "CO #" + n ? "✓ " : "") + `CO #${n} — ${sinMontos(cos[n])}` })));
-          const co = await elegirDeLista("¿Estas horas van al contrato o a un change order?", opciones);
-          if (co !== null) {
-            const nuevo = co === "__contrato__" ? null : co;
-            if ((nuevo || null) !== (rep.co || null)) {
-              cambios.co = nuevo;
-              cambios.notas = (cambios.notas ? cambios.notas + "\n\n" : "") +
-                `[Corregido por Edgar el ${hoyISO()}: de ${rep.co || "contrato"} a ${nuevo || "contrato"}.]`;
-            }
-          }
-        }
-        try {
-          await DB.cambiarHoras(id, cambios);
-          await recargar(undefined, "horas");
-          avisar(cambios.proyecto_id ? "Reporte corregido y movido de proyecto ✓" : "Reporte corregido ✓");
-        } catch (err) { avisar("No se pudo: " + err.message, true); }
+        if (rep) corregirReporte(rep);
       });
     });
     $("inicio-equipo").querySelectorAll(".eq-rep-borrar").forEach(btn => {
@@ -2744,6 +2721,85 @@ function esFalloDeRed(err) {
         } catch (err) { avisar("No se pudo: " + err.message, true); }
       });
     });
+  }
+
+  // ---------- (O-D6) Corregir un reporte de horas en UNA sola ventana ----------
+  // Antes eran cuatro ventanas seguidas (horas, notas, «¿mover a otro proyecto?» y la lista) y no se podía tocar la fecha ni la fase.
+  // Ahora todo está a la vista y se guarda junto: «Cancelar» no cambia nada y, si no se pudo guardar, lo escrito sigue ahí.
+  // [puro] Lo que cambió de verdad, y la constancia que se añade a la nota (la obra, el change order, las horas o la fecha).
+  function cambiosDeReporte(rep, n, nombreObra, quien, hoy) {
+    const c = {}, dice = [];
+    const h = v => String(Math.round(Number(v) * 100) / 100);
+    if (n.fecha && n.fecha !== rep.fecha) { c.fecha = n.fecha; dice.push(`la fecha, de ${rep.fecha} a ${n.fecha}`); }
+    if (h(n.horas) !== h(rep.horas)) { c.horas = Number(n.horas); dice.push(`las horas, de ${h(rep.horas)} a ${h(n.horas)}`); }
+    if ((n.proyecto || "") !== (rep.proyecto || "")) { c.proyecto_id = n.proyecto; dice.push(`se movió de ${rep.proyecto ? nombreObra(rep.proyecto) : "sin obra"} a ${nombreObra(n.proyecto)}`); }
+    if ((n.fase || "") !== (rep.fase || "")) c.fase = n.fase || null;
+    if ((n.co || "") !== (rep.co || "")) { c.co = n.co || null; dice.push(`de ${rep.co || "contrato"} a ${n.co || "contrato"}`); }
+    const nota = String(n.notas || "").trim(), cambiaNota = nota !== String(rep.notas || "").trim();
+    if (cambiaNota || dice.length)
+      c.notas = (nota + (dice.length ? `${nota ? "\n\n" : ""}[Corregido por ${quien} el ${hoy}: ${dice.join("; ")}.]` : "")).trim() || null;
+    return c;
+  }
+  function corregirReporte(rep) {
+    const activas = proyectosConTrabajo();
+    const obras = activas.some(x => x.id === rep.proyecto) ? activas : activas.concat(proyectos().filter(x => x.id === rep.proyecto));
+    const fases = $formHoras.elements.fase.innerHTML;
+    // ¿Contrato o change order? (P79, 24-sep). El que ya tenía sale siempre en SU obra, aunque no tenga papel; en otra obra, «Contrato»
+    const opcionesCO = pid => {
+      const cos = changeOrdersDe(pid), suyo = pid === rep.proyecto ? (rep.co || "") : "";
+      const nums = Object.keys(cos).map(Number).sort((x, y) => x - y);
+      return `<option value="">Contrato (sin change order)</option>` +
+        nums.map(n => `<option value="CO #${n}"${suyo === "CO #" + n ? " selected" : ""}>${esc(`CO #${n} — ${cos[n]}`)}</option>`).join("") +
+        (suyo && !nums.some(n => "CO #" + n === suyo) ? `<option value="${esc(suyo)}" selected>${esc(suyo)}</option>` : "");
+    };
+    const dlg = document.createElement("dialog");
+    dlg.className = "modal corregir-reporte";
+    dlg.innerHTML = `<form class="modal-form">
+        <h3>Corregir el reporte</h3>
+        <p class="modal-nota" style="margin:0" data-no-i18n>${esc((state.nombrePorId || {})[rep.usuarioId] || "")}</p>
+        ${rep.aprobado ? `<p class="modal-nota reporte-aprobado" style="margin:0">Este reporte ya está aprobado en Contabilidad. Si cambias algo más que la nota, queda sin aprobar.</p>` : ""}
+        <div class="modal-fila">
+          <label>Fecha<input name="fecha" type="date" value="${esc(rep.fecha)}" max="${esc(hoyISO() > rep.fecha ? hoyISO() : rep.fecha)}" required></label>
+          <label>Horas<input name="horas" type="text" inputmode="decimal" value="${esc(rep.horas)}" autocomplete="off" required></label>
+        </div>
+        <label>Proyecto<select name="proyecto" data-no-i18n>${rep.proyecto ? "" : `<option value="" selected>—</option>`}${obras.map(x => `<option value="${esc(x.id)}"${x.id === rep.proyecto ? " selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>
+        <label>Contrato o change order<select name="co">${opcionesCO(rep.proyecto)}</select></label>
+        <label>Fase / tipo de trabajo<select name="fase">${fases}</select></label>
+        <label>Notas (qué se hizo)<textarea name="notas" rows="5">${esc(rep.notas || "")}</textarea></label>
+        <div class="modal-botones">
+          <button type="button" class="accion secundaria" data-cerrar>Cancelar</button>
+          <button type="submit" class="accion">Guardar</button>
+        </div>
+      </form>`;
+    document.body.appendChild(dlg);
+    const form = dlg.querySelector("form"), F = form.elements, boton = form.querySelector('button[type="submit"]');
+    // La fase que tenía, aunque ya no esté en la lista (o ninguna: que guardar no le ponga una sin querer)
+    if (![...F.fase.options].some(o => o.value === (rep.fase || "")))
+      F.fase.insertAdjacentHTML("afterbegin", `<option value="${esc(rep.fase || "")}">${rep.fase ? esc(rep.fase) : "Sin fase"}</option>`);
+    F.fase.value = rep.fase || "";
+    F.proyecto.addEventListener("change", () => { F.co.innerHTML = opcionesCO(F.proyecto.value); });
+    dlg.querySelector("[data-cerrar]").addEventListener("click", () => dlg.close());
+    dlg.addEventListener("close", () => dlg.remove());
+    form.addEventListener("submit", async e => {
+      e.preventDefault();
+      if (boton.disabled) return;   // el doble toque
+      const horas = Number(String(F.horas.value).trim().replace(",", "."));
+      if (!Number.isFinite(horas) || Math.round(horas * 100) <= 0 || horas > 16) {
+        avisar("Un reporte va de más de 0 hasta 16 horas — no se cambió nada.", true); F.horas.focus(); return;
+      }
+      const cambios = cambiosDeReporte(rep, { fecha: F.fecha.value, horas, proyecto: F.proyecto.value, fase: F.fase.value, co: F.co.value, notas: F.notas.value },
+        id => nombreProyecto(id) || id, usuario.id === EDGAR_ID ? "Edgar" : usuario.nombre, hoyISO());
+      if (!Object.keys(cambios).length) { dlg.close(); avisar("No cambiaste nada: el reporte sigue igual."); return; }
+      boton.disabled = true;
+      try { await DB.cambiarHoras(rep.id, cambios); }
+      catch (err) { boton.disabled = false; avisar("No se pudo: " + err.message, true); return; }
+      dlg.close();
+      try { await recargar(undefined, "horas"); } catch { /* sin señal: la lista se pone al día sola en la próxima recarga */ }
+      // La base quita la aprobación sola si cambia algo que no sea la nota (fn_puente_horas_guarda): que no pase callado
+      avisar(rep.aprobado && Object.keys(cambios).some(k => k !== "notas") ? "Reporte corregido ✓ — estaba aprobado en Contabilidad y quedó sin aprobar"
+        : cambios.proyecto_id ? "Reporte corregido y movido de proyecto ✓" : "Reporte corregido ✓");
+    });
+    dlg.showModal();
   }
 
   // Lo que NO cuenta como dinero contratado: terminado, perdido, o todavía
@@ -2793,32 +2849,75 @@ function esFalloDeRed(err) {
 
   function pintarResumen() {
     if (!usuario.finanzas) { $resumen.innerHTML = ""; return; }
-    const lista = proyectos();
-    // Los "no aprobados" no cuentan: ni como activos ni en el dinero contratado
-    const activos = lista.filter(p => !SIN_CONTRATO.includes(p.estado));
-    const contratado = sumaContrato(lista, FIRMADO);
-    const propuesto = sumaContrato(lista, ["enviado"]);
-    const nPropuestas = lista.filter(p => p.estado === "enviado").length;
-    const cobrado = lista
-      .filter(p => typeof p.cobrado === "number")
-      .reduce((s, p) => s + p.cobrado, 0);
-    const porCobrar = lista
-      .filter(p => typeof p.contrato === "number" && typeof p.cobrado === "number")
-      .filter(p => ["ejecucion", "aprobado"].includes(p.estado))
-      .reduce((s, p) => s + (p.contrato - p.cobrado), 0);
-    const pendFact = lista.flatMap(facturasPendientes);
-    const pendTotal = pendFact.reduce((s, f) => s + saldoFactura(f), 0);
-
+    // (O-D2) Tres números que contestan tres preguntas: quién te debe hoy, qué queda por facturar de lo firmado y cuánto entró este
+    // mes (con el pasado al lado). Antes eran seis losas que se pisaban y mezclaban lo cobrado desde siempre; lo firmado, lo
+    // propuesto y la tabla del mes siguen en «Ver el detalle» (pintarInicioMes).
+    const { debe, facturas, falta } = numerosDeDinero(proyectos());
+    const [este, pasado] = mesesDelResumen();
+    const viejas = facturas.map(x => diasDesde(x.f.fechaISO)).filter(d => d !== null && d > 0);
+    const dias = viejas.length ? Math.max(...viejas) : 0;
+    // Con mala señal, si las facturas (o los contratos, o los pagos) no se pudieron leer, no se dice «$0.00»: no es que no te deban nada
+    const sinFacturas = !!state.facturasSinLeer, sinCuenta = sinFacturas || !!state.finanzasSinLeer || !!state.hitosSinLeer;
+    const NO_SE_LEYO = "no se pudo leer ahora";
     $resumen.innerHTML = `
-      <div class="resumen-card"><div class="valor">${activos.length}</div><div class="etiqueta">Proyectos activos</div></div>
-      <div class="resumen-card"><div class="valor">${fmt(contratado)}</div><div class="etiqueta">Firmado activo</div></div>
-      <div class="resumen-card"><div class="valor">${fmt(propuesto)}</div><div class="etiqueta">Propuesto sin firmar${nPropuestas ? ` (${nPropuestas})` : ""}</div></div>
-      <div class="resumen-card"><div class="valor">${fmt(cobrado)}</div><div class="etiqueta">Cobrado a la fecha</div></div>
-      <div class="resumen-card"><div class="valor">${fmt(porCobrar)}</div><div class="etiqueta">Por cobrar</div></div>
-      <div class="resumen-card${pendFact.length ? " alerta" : ""}">
-        <div class="valor">${fmt(pendTotal)}</div>
-        <div class="etiqueta">${pendFact.length ? `Facturado sin pagar (${pendFact.length})` : "Facturas sin pagar"}</div>
-      </div>`;
+      <button type="button" class="resumen-card resumen-debe${facturas.length ? " alerta" : ""}" id="dinero-debe">
+        <span class="etiqueta">Te deben hoy</span>
+        <span class="valor">${sinFacturas ? "—" : fmt(debe)}</span>
+        <span class="resumen-sub">${sinFacturas ? NO_SE_LEYO : facturas.length ? `${facturas.length === 1 ? "1 factura sin pagar" : `${facturas.length} facturas sin pagar`}${dias ? `</span> <span class="resumen-sub">la más vieja, de hace ${dias === 1 ? "1 día" : dias + " días"}` : ""}` : "Ninguna factura sin pagar"}</span>
+      </button>
+      <div class="resumen-card"><span class="etiqueta">Falta por facturar</span><span class="valor">${sinCuenta ? "—" : fmt(falta)}</span><span class="resumen-sub">${sinCuenta ? NO_SE_LEYO : "de lo ya firmado"}</span></div>
+      <div class="resumen-card"><span class="etiqueta">Cobrado en ${esc(este.nombre)}</span><span class="valor">${sinFacturas ? "—" : fmt(cuentaDelMes(este.mes).cobrado)}</span><span class="resumen-sub">${sinFacturas ? NO_SE_LEYO : `en ${esc(pasado.nombre)}: ${fmt(cuentaDelMes(pasado.mes).cobrado)}`}</span></div>`;
+    $("dinero-debe").addEventListener("click", () => {
+      const det = $("dinero-detalle"); if (!det) return;
+      det.open = true; det.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+  // [puro] Lo que te deben = lo que falta por pagar de cada factura emitida (sin la 1110, que es dinero personal, ni los borradores).
+  // Lo que falta por facturar, de cada obra firmada (y de la terminada, que es el dinero que se olvida). Ver faltaPorFacturar.
+  function numerosDeDinero(lista) {
+    const vale = f => String(f.num) !== "1110" && f.estado !== "anulada" && f.estado !== "borrador";
+    const facturas = lista.flatMap(p => facturasPendientes(p).filter(vale).map(f => ({ p, f, saldo: saldoFactura(f) }))).filter(x => x.saldo > 0);
+    const falta = lista.filter(p => FIRMADO.concat("completado").includes(p.estado) && typeof p.contrato === "number")
+      .reduce((s, p) => s + faltaPorFacturar(p, (p.facturas || []).filter(vale)), 0);
+    return { facturas, debe: Math.round(facturas.reduce((s, x) => s + x.saldo, 0) * 100) / 100, falta: falta / 100 };
+  }
+  // [puro] Lo que falta por facturar de UNA obra, en centavos. Si sus pagos suman el contrato: los pagos sin cobrar que no tienen factura.
+  // Una factura suelta (sin su pago enlazado) solo cuenta como de un pago si su monto es el de ese pago, o el de varios juntos, con el
+  // 2.99 % o sin él; si no, es de algo fuera del contrato y no le resta. Lo cobrado de más que los pagos ya cobrados, igual.
+  // Si los pagos no suman el contrato (o no hay): el contrato menos lo cobrado y menos lo que ya está en una factura sin pagar.
+  function faltaPorFacturar(p, facturas) {
+    const c = n => Math.round((Number(n) || 0) * 100), suma = a => a.reduce((s, n) => s + n, 0), recargo = f => c(recargoDeTarjeta(p, f));
+    const contrato = c(p.contrato), cobrado = c(p.cobrado), pagos = p.hitos || [];
+    if (cobrado >= contrato) return 0;
+    const de = h => facturas.filter(f => String(f.hitoId) === String(h.id)), abiertos = pagos.filter(h => h.estado !== "cobrado");
+    let faltan = abiertos.filter(h => !de(h).length).map(h => c(h.monto)).filter(n => n > 0);
+    if (!pagos.length || Math.abs(suma(pagos.map(h => c(h.monto))) - contrato) >= 100) {
+      const enFactura = suma(facturas.map(f => Math.max(0, c(saldoFactura(f)) - (f.pagada ? 0 : recargo(f)))));
+      return Math.min(contrato - cobrado, Math.max(suma(faltan), contrato - cobrado - enFactura));
+    }
+    // ¿Esa factura es de ese pago? Al dólar, o con el 2.99 % de tarjeta justo encima (lo dice recargoDeTarjeta, la única cuenta que hay)
+    const esDe = (pago, factura) => Math.abs(pago - factura) <= 100
+      || recargoDeTarjeta({ hitos: [{ id: 0, monto: pago / 100 }] }, { hitoId: 0, monto: factura / 100 }) > 0;
+    // Quita de los que faltan el pago (o los pagos juntos) que ese monto explica
+    const quita = monto => {
+      const n = Math.min(faltan.length, 12);
+      for (let k = 1; k < 1 << n; k++) {
+        if (!esDe(suma(faltan.filter((x, i) => i < n && k >> i & 1)), monto)) continue;
+        faltan = faltan.filter((x, i) => !(i < n && k >> i & 1)); return;
+      }
+    };
+    const sueltas = facturas.filter(f => f.hitoId === null || f.hitoId === undefined);
+    sueltas.filter(f => !f.pagada).forEach(f => quita(c(f.monto)));
+    // Lo cobrado que no es de los pagos marcados «cobrado», ni de los que ya tienen su factura pagada, ni recargo de tarjeta
+    let demas = cobrado - suma(pagos.filter(h => h.estado === "cobrado").map(h => c(h.monto))) - suma(facturas.filter(f => f.pagada).map(recargo))
+      - suma(abiertos.filter(h => de(h).some(f => f.pagada)).map(h => c(h.monto)));
+    const marcados = pagos.filter(h => h.estado === "cobrado" && !de(h).length).map(h => c(h.monto)); // …la suelta de un pago ya marcado, ya está contada
+    for (const f of sueltas) if (f.pagada && c(f.monto) > 0) {
+      const k = marcados.findIndex(n => esDe(n, c(f.monto)));
+      if (k >= 0) marcados.splice(k, 1); else if (c(f.monto) <= demas + 100) { quita(c(f.monto)); demas -= c(f.monto); }
+    }
+    if (demas > 100) quita(demas);
+    return suma(faltan);
   }
 
   // ---------- «Horas» del dueño: una sola tarjeta ----------
@@ -22268,6 +22367,22 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     } catch { return null; }
   }
 
+  // ── O-F35 (22-dic) [puro]: ¿la ficha lleva dinero que NO es del SOW que se guarda? Una orden de cambio con opciones ya firmada (el
+  // portal sumó su precio al contrato y puso sus pagos), o un pago con nombre de orden de cambio, añadido, adicional, extra o servicio
+  // aparte (los puestos a mano). Cuadrar la ficha solo con el SOW borraría esos pagos y bajaría el valor del contrato: en ese caso no se
+  // toca nada y se avisa. Un nombre dudoso cuenta como de otra orden: no tocar y avisar no hace daño; borrar un pago, sí.
+  const ALC_DE_OTRO = /\bC\.\s?O\.|\ba[ñn]adid[oa]|\bagregad[oa]|\bextras?\b|\badd-?\s?on|\baddendum|\badendum|\baparte\b|service[\s-]call/i;
+  function alcPagosDeOtro(hitos, propuestas, proyectoId) {
+    const firmado = (Array.isArray(propuestas) ? propuestas : []).some(p => p && p.proyecto_id === proyectoId && p.estado === "firmada" && alcEsCO(p));
+    const deCO = (Array.isArray(hitos) ? hitos : []).map(h => String((h && h.titulo) || "")).some(t =>
+      coDelTitulo(t) !== undefined || ALC_DE_OTRO.test(t) || /change-order|\badicional|\badditional|\bseparate\b/i.test(t));
+    return firmado || deCO;
+  }
+  // El renglón de la lista de tareas que es de otro papel: lleva la orden de cambio por delante («CO #1 · Trim…», «CO#2: …», «Orden de
+  // cambio 3 — …»; «CO2 sensor» es el gas y «Co-ax» un cable, no una orden), la palabra «Extra», «Añadido», «Adicional» o «Service call» con su
+  // raya o sus dos puntos («Extra — toallero»), o el «— añadido» que pone la app al incluir un estimado en una obra que ya existe
+  const alcPuntoDeCO = t => /^\s*[([]?\s*(?:C\.?\s?O\.?(?:\s*#\s*|\s*-\s*|\s+)\d|CO\d{0,2}\s*[·:—–]|CO\d{0,2}\s+-|change[\s-]*order|[oó]rden(?:es)?\s+de\s+cambio|(?:extras?|a[ñn]adido|agregado|adicional|additional|add-?on|addendum|service[\s-]call)\s*(?:#?\s*\d+)?\s*(?:[·:—–]|-\s))|—\s*a[ñn]adido\s*$/i.test(String(t || ""));
+  // ── /O-F35 [puro]
   // Cuadra los hitos y el valor del contrato de la ficha con lo que dice el contrato
   // armado. Si ya hay un hito facturado o cobrado, no se toca nada y se avisa.
   // 13-oct (revisión): hitosPapel = los hitos del contrato armado (con su DISPARADOR): la condición de cobro de la ficha es
@@ -22278,6 +22393,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const tocados = actuales.filter(h => h.estado === "facturado" || h.estado === "cobrado");
     if (tocados.length) {
       avisar(`Ojo: la ficha tiene ${tocados.length} hito${tocados.length > 1 ? "s" : ""} ya facturado o cobrado; no los toqué. Revisa que cuadren con el contrato.`, true);
+      return false;
+    }
+    if (alcPagosDeOtro(actuales, propData && propData.propuestas, proyectoId)) {
+      avisar("Ojo: esta obra tiene una orden de cambio o un extra en sus pagos; no toqué los pagos ni el valor del contrato. Revisa que cuadren con el contrato.", true);
       return false;
     }
     const condiciones = Alcance.condicionesFicha(cta, hitosPapel);
@@ -22304,7 +22423,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
 
   // El checklist de la obra (alcance por puntos) es la sección 2 del contrato: los
   // renglones del papel, en el mismo orden. Los puntos ya marcados como hechos se
-  // respetan; los pendientes que no estén en el contrato se quitan.
+  // respetan; los pendientes que no estén en el contrato se quitan (menos los de una
+  // orden de cambio, que son de otro papel: O-F35, 326).
   async function alcSincronizarPuntos(proyectoId, items) {
     // (tanda 4) la lista de tareas la ven Jian y Osbel: un renglón con un monto no entra (regla 3 de la casa)
     // 28-nov (O-F2): con el detector VIEJO a propósito (hablaDeDineroChecklist): el nuevo cambiaría qué renglones entran y los
@@ -22314,9 +22434,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     if (!titulos.length) return false;
     const actuales = ((state && state.puntos) ? state.puntos : []).filter(x => x.proyecto === proyectoId);
     const hechos = actuales.filter(x => x.hecho);
-    const pendientes = actuales.filter(x => !x.hecho);
-    const yaHechos = new Set(hechos.map(x => String(x.texto || "").trim()));
-    const quedan = titulos.filter(t => !yaHechos.has(t));
+    const deOtra = actuales.filter(x => !x.hecho && alcPuntoDeCO(x.texto));
+    const pendientes = actuales.filter(x => !x.hecho && !alcPuntoDeCO(x.texto));
+    const yaEstan = new Set(hechos.concat(deOtra).map(x => String(x.texto || "").trim()));
+    const quedan = titulos.filter(t => !yaEstan.has(t));
     const iguales = pendientes.length === quedan.length && pendientes.every((x, k) => String(x.texto || "").trim() === quedan[k]);
     if (iguales) return true;
     for (const x of pendientes) await DB.eliminarPunto(x.id);
