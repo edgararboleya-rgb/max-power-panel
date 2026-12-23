@@ -244,14 +244,16 @@ guardar() { # guardar ETIQUETA CARPETA [opciones de restic] -> deja su número e
 #   2. desde la copia más nueva que nombra esa lista (no desde la hora de la lista: si no,
 #      bastaría esconder las más nuevas mientras corre la limpieza) se miran TODAS las que
 #      hay, una tras otra: la distancia, cuántas son, y que se vea la que cada una dice que
-#      era la anterior ("parent"). Si no hay lista, desde la primera de todas;
+#      era la anterior ("parent"). Si no hay lista, desde la primera de todas, y esa tiene
+#      que demostrar que lo es: o la hizo el dueño con la casilla (marca PRIMERA) o no vale;
 #   3. una copia de antes de la lista, más nueva que las que nombra, estaba escondida
 #      cuando corrió la limpieza;
 #   4. la última lista no es vieja (DIAS_LISTA).
 # El perdón de un hueco de verdad (GitHub no corrió) no se guarda suelto: va escrito y
 # firmado DENTRO de la copia que lo encontró, y solo vale para ese hueco (AVISADO más el
-# número de la copia de antes). Esa copia solo lo lleva si su trabajo sacó la ALERTA. El
-# "parent" no sirve para eso: lo elige restic un instante después, y ahí se le puede engañar.
+# número de la copia de antes). Esa copia solo lo lleva si su trabajo sacó la ALERTA.
+# Cuál es la anterior lo dice el guion, por su número: restic, si se le deja, la busca un
+# instante después, y quien las esconda todas justo ahí haría pasar la copia por la primera.
 #
 # Los horarios de los trabajos 1 y 2: una copia cada 6 y cada 24 horas.
 #   MAXIMO: lo que pasa si se pierde UNA corrida (12 y 48 horas) más el retraso que ya se le
@@ -262,7 +264,7 @@ guardar() { # guardar ETIQUETA CARPETA [opciones de restic] -> deja su número e
 declare -A CADA=([base]=6 [archivos]=24) MAXIMO=([base]=15 [archivos]=53) PERDON=([base]=6 [archivos]=2)
 DIAS_LISTA=16
 # Las marcas son exclusiones que no coinciden con nada: quedan escritas y firmadas en la copia.
-A_CIEGAS=/copia-hecha-a-ciegas AVISADO=/hueco-avisado-desde-
+AVISADO=/hueco-avisado-desde- PRIMERA=/primera-de-todas
 # revisar_copias AHORA(en segundos) [NUMERO... de las que tienen que estar]: deja en LISTA
 # la fecha de la última lista de la limpieza (vacío si no hay), en FALTAN cuántas copias
 # desaparecieron, y en AVISO lo que esté mal (vacío si nada). Mira los dos tipos, base y
@@ -280,7 +282,7 @@ revisar_copias() {
       > "$t/nombra.txt" 2>"$REGISTRO/lista.txt" || return 1
   fi
   jq -r --rawfile nombra "$t/nombra.txt" --arg deben "$*" --arg l "${LISTA:0:19}" --argjson ahora "$ahora" \
-    --arg ciegas "$A_CIEGAS" --arg avisado "$AVISADO" --argjson dias "$DIAS_LISTA" \
+    --arg primera "$PRIMERA" --arg avisado "$AVISADO" --argjson dias "$DIAS_LISTA" \
     --argjson plan "{\"base\":[${CADA[base]},${MAXIMO[base]},${PERDON[base]}],\"archivos\":[${CADA[archivos]},${MAXIMO[archivos]},${PERDON[archivos]}]}" '
     def seg: .[0:19] + "Z" | fromdate;
     def juego: map({(.): true}) | add // {};
@@ -297,14 +299,18 @@ revisar_copias() {
         + [$deben | split(" ")[] | select(. as $x | any($hay | keys[]; startswith($x)) | not)] | unique | length) as $faltan
     | [$g[].nuevas[] | select($l != "" and .time[0:19] < $l)] as $tarde
     | [$g[] | .t as $t | .cadena as $c | range($c | length) as $i | $c[$i] | (.excludes // []) as $x
-        | if $i == 0 then select(.parent == null and ($en[.id] | not) and ($x | index($ciegas))) | "antes del"
+        | if $i == 0 then select(.parent == null and ($en[.id] | not) and (any($c[].excludes // [] | .[]; . == $primera) | not)) | "antes del"
           else $c[$i - 1] as $a | select(.s - $a.s > $plan[$t][1] * 3600 and ($x | index($avisado + $a.id) | not)) | "entre el \($a.time[0:16]) y el" end
           + " \($c[$i].time[0:16]) UTC" | "no hay copias de \($t) \(.)\($eso)"] as $huecos
-    # Semana por semana hacia atrás, hasta u, que ya se contó en la limpieza que la nombró.
-    | [$g[] | .t as $t | $plan[$t] as [$cada, $_, $perdon] | .cadena[0].s as $ini | .nuevas as $n
-        | range(0; (($ahora - $ini) / 604800 | ceil)) as $k
-        | ($ahora - $k * 604800) as $h | ([$h - 604800, $ini] | max) as $d
-        | ($n | map(select(.s > $d and .s <= $h)) | length) as $son | (($h - $d) / 3600 / $cada | floor) as $tocan
+    # Semana por semana hacia atrás, hasta u, que ya se contó en la limpieza que la nombró. Y
+    # también desde u hacia delante: esas semanas no se mueven con la hora, y así un aviso no
+    # calla solo porque pasen los días. (En estas, la última copia pudo llegar con retraso.)
+    | [$g[] | .t as $t | $plan[$t] as [$cada, $max, $perdon] | .cadena[0].s as $ini | .nuevas as $n
+        | (($ahora - $ini) / 604800) as $sem
+        | ((range(0; $sem | ceil) | [., $ahora - . * 604800, 0]),
+           (range(0; $sem | floor) | [$sem - ., $ini + (. + 1) * 604800, ($max - 2 * $cada) * 3600])) as [$k, $h, $tarda]
+        | ([$h - 604800, $ini] | max) as $d
+        | ($n | map(select(.s > $d and .s <= $h + $tarda)) | length) as $son | (($h - $d) / 3600 / $cada | floor) as $tocan
         | select($son < $tocan - $perdon)
         | {k: $k, m: "\(if $k == 0 then "en la ultima semana" else "en la semana que termina el \($h | todate[0:10])" end) solo hay \($son) copias de \u0027\($t)\u0027 y tocaban \($tocan) (si esos dias el trabajo no corrio o salio en rojo, es solo eso)"}]
       as $pocas
@@ -353,7 +359,7 @@ la_de_hoy() {
 # Si a la vez algo no se puede leer y algo falta, manda la ALERTA: quien robe la llave puede
 # meter basura para que el aviso parezca un rojo suelto.
 guardar_y_mirar() {
-  local antes='' mal='' aviso='' h ahora marca=() otra="Corre este trabajo otra vez; si se repite, RESTAURAR.md, parte E."
+  local antes='' mal='' aviso='' h ahora marca=() anterior=() otra="Corre este trabajo otra vez; si se repite, RESTAURAR.md, parte E."
   # La misma hora para medir el hueco y para fechar la copia: así las dos cuentas no difieren.
   ahora="$(date +%s)"
   local RESTIC_HORA="${RESTIC_HORA:-$(date -d "@$ahora" '+%F %T')}"
@@ -361,6 +367,7 @@ guardar_y_mirar() {
   elif [ -z "$antes" ]; then
     [ "${PRIMERA_VEZ:-no}" = si ] || aviso="no habia ninguna copia anterior de '$1' (si esta es la primera de todas, solo te falto marcar la casilla)"
   else
+    anterior=(--parent "${antes%% *}")
     h="$(horas_de_mas "$1" "${antes#* }" "$ahora")"
     if [ -n "$h" ]; then
       aviso="la copia anterior de '$1' es de hace $h horas y toca una cada ${CADA[$1]} (si en ese rato el trabajo no corrio o salio en rojo, es solo eso)"
@@ -369,11 +376,11 @@ guardar_y_mirar() {
   fi
   # Se dice ya, por si el trabajo se corta antes del final.
   [ -z "$aviso" ] || paso "ALERTA: $aviso"
-  if [ -n "$mal" ] || ! guardar "$1" "$2" "${marca[@]}"; then
+  [ "${PRIMERA_VEZ:-no}" != si ] || marca+=(--exclude "$PRIMERA")
+  if [ -n "$mal" ] || ! guardar "$1" "$2" "${anterior[@]}" "${marca[@]}"; then
     ! grep -qs 'already locked' "$REGISTRO/guardar-$1.txt" || falla "${aviso:+ALERTA: $aviso. Ademas, }otro trabajo esta usando las copias. $otra"
     # --force: restic no mira las copias anteriores (sube igual solo lo nuevo).
     paso "se guarda la copia de hoy sin apoyarse en las anteriores"
-    [ "${PRIMERA_VEZ:-no}" = si ] || marca+=(--exclude "$A_CIEGAS")
     guardar "$1" "$2" --force "${marca[@]}" || falla "${aviso:+ALERTA: $aviso. Ademas, }no se pudo guardar la copia de hoy. $otra"
     mal="${mal:-no se pudo leer la copia anterior}"
   fi

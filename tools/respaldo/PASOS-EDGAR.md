@@ -190,13 +190,14 @@ En el repositorio privado abre **Actions**. Si pide activar los *workflows*, di 
 sí. Corre estos en orden, **esperando a que cada uno termine**. Para correr uno: tócalo
 en la lista de la izquierda → **Run workflow** → **Run workflow**.
 
-Los tres primeros traen una casilla que se marca **esta vez y nunca más**. Es como decirles
+Los tres primeros traen una casilla que se marca **esta vez y nunca más** (la del 3, solo si
+`RESTAURAR.md` te lo pide). Es como decirles
 "es normal que todavía no haya nada". Marcada otro día, taparía el aviso de que alguien
 escondió las copias.
 
 1. **1 Respaldo de la base**, marcando **"Marcar SOLO la primera vez"**.
 2. **2 Respaldo de los archivos**, marcando **"Marcar SOLO la primera vez"**.
-3. **3 Limpieza semanal**, marcando **"Marcar SOLO la primera limpieza"**. Deja anotada la
+3. **3 Limpieza semanal**, marcando **"Marcar SOLO la primera limpieza..."**. Deja anotada la
    primera lista de copias.
 4. **4 Prueba de restauracion** (este no tiene casilla)
 

@@ -195,7 +195,7 @@ Qué quiere decir cada `ALERTA`:
 | Dice | Qué pasó | ¿Puede no ser un ladrón? |
 |---|---|---|
 | `la copia anterior ... es de hace N horas` o `la copia mas nueva ... es de hace N horas` | falta un rato entero de copias | Sí, si el trabajo no corrió. Míralo como se explica abajo |
-| `no hay copias de ... entre el ... y el ...` o `antes del ...` | falta un rato entero de copias de en medio. Sale en cada corrida | Lo mismo |
+| `no hay copias de ... entre el ... y el ...` | falta un rato entero de copias de en medio. Sale en cada corrida | Lo mismo |
 | `en la ultima semana solo hay N copias` o `en la semana que termina el ... solo hay N copias` | faltan más de 6 copias de la base, o más de 2 de los archivos. Sale en cada corrida | Lo mismo |
 | `faltan N copias que nadie debia borrar` | había copias que ya no están, y no las quitó la limpieza | Solo si las borraste tú |
 | `hay N copias que estaban escondidas cuando corrio la ultima limpieza` | alguien las escondió ese rato y las volvió a poner | No |
@@ -203,7 +203,7 @@ Qué quiere decir cada `ALERTA`:
 | `a alguna copia le falta un pedazo, o alguien la escondio mientras corria la limpieza` | una copia de la lista ya no se puede leer entera | No |
 | `no esta la lista que deja cada limpieza` | desapareció la lista con que se comprueba lo anterior | Solo si la limpieza todavía no ha terminado bien nunca |
 | `la lista de la ultima limpieza es vieja` | la limpieza lleva más de dos semanas sin terminar bien, o escondieron las listas nuevas. Sale en cada corrida | Sí, si el trabajo **3** no corrió o sale en rojo: míralo igual, en **Actions** |
-| `no habia ninguna copia anterior` | no encontró otra copia de su tipo | Solo en la primera de todas |
+| `no habia ninguna copia anterior` o `no hay copias de ... antes del ...` | las anteriores no se ven. Sale en cada corrida | Solo al estrenar el respaldo, si faltó la casilla |
 
 **Cómo saber si el trabajo no corrió.** En **Actions** toca el trabajo de esa copia (el 1 o el
 2; el 3 si habla de la lista) y mira los días que faltan. Si ahí no hay corridas, o están en rojo,
@@ -252,8 +252,8 @@ momento.
    Lee lo que trae: cuántas copias y de qué fecha a qué fecha.
 
    ```
-   trae 85 copias de base: de 2026-09-23 (numero 1a2b3c4d) a 2027-01-31T06:23 UTC
-   trae 38 copias de archivos: de 2026-09-23 (numero 5e6f7a8b) a 2027-01-31T07:47 UTC
+   trae 85 copias de base: de 2026-09-23 (numero 1a2b3c4d) a 2027-01-31T06:23 UTC, 3 h antes de la hora del rescate
+   trae 38 copias de archivos: de 2026-09-23 (numero 5e6f7a8b) a 2027-01-31T07:47 UTC, 1 h antes de la hora del rescate
    trae la lista de la limpieza del 2027-01-31 y no falta ninguna de ella
    almacen rescatado, entero y completo en ...
    ```
@@ -261,8 +261,13 @@ momento.
    Si dice `INCOMPLETO` o `no esta entero`, **no lo uses**: esa hora es de después del sabotaje.
    Borra la carpeta (`rm -rf ~/rescatado`) y repite con la limpieza verde **anterior** a esa. Si
    cuatro domingos seguidos fallan, pide ayuda. Si no cabe en el codespace, hazlo en una
-   computadora. (Las copias de después de esa hora no se pierden: siguen debajo en el bucket
-   viejo. Si necesitas algo de esos días, díselo a Claude antes de que pasen los 400.)
+   computadora.
+
+   **Lo que puede no venir.** Las copias de después de esa hora; y también las últimas de antes, si
+   el ladrón las escondió justo mientras corría esa limpieza: hasta 15 horas en la base y 2 días en
+   los archivos. Lo ves en `h antes de la hora del rescate`: lo normal es de 2 a 4 en la base y 1 o
+   2 en los archivos. No se pierden: siguen debajo en el bucket viejo. Se sacan de una en una con el
+   apartado del final de esta parte, antes de que pasen los 400 días.
 4. **Un almacén nuevo.** Genera otra llave maestra y corre `scripts/crear-bucket-b2.sh`
    (parte 4 de `PASOS-EDGAR.md`). Guarda los cuatro valores nuevos.
 5. **Sube lo rescatado** al nuevo:
@@ -302,13 +307,19 @@ días faltan a propósito: solo se guarda una por día, y luego una por mes.
 
 Para sacar esa copia, antes de que pasen 400 días:
 
-1. Abre esa corrida en **Actions**. Apunta el número de la línea `copia 'base' guardada y cifrada:
-   1a2b3c4d` y la hora de la línea `TERMINO BIEN` (hora UTC). Súmale un minuto. ¿Ya no se ve el
-   registro? Usa el día que quieres y un rato antes de la copia **siguiente**. Las de la base se
-   hacen a las 0:23, 6:23, 12:23 y 18:23 UTC: para la de las 12:23 pon `T18:00:00Z`.
-2. Haz el paso 3 de arriba con esa hora y otra carpeta: `~/suelta`. Aquí `INCOMPLETO` no importa (puede
-   haber otras sueltas escondidas); `no esta entero`, sí: pide ayuda.
-3. En la misma terminal (si no tienes el número, la primera línea enseña la lista):
+1. Abre esa corrida en **Actions** y apunta el número de la línea `copia 'base' guardada y cifrada:
+   1a2b3c4d`.
+2. Haz el paso 3 de arriba, pero en la última línea pon **ese número en vez de la hora**, y otra
+   carpeta: `scripts/rescatar-escondidos.sh 1a2b3c4d ~/suelta`. El programa busca solo el momento en
+   que se subió. Bien es: `la copia 1a2b3c4d viene entera`.
+
+   ¿No tienes el número, porque ya no se ve el registro? Pon una hora de un rato antes de la copia
+   **siguiente**. Las de la base se hacen a las 0:23, 6:23, 12:23 y 18:23 UTC: para la de las 12:23,
+   `T18:00:00Z`. Aquí `INCOMPLETO` no importa. Si la copia no sale en la lista del paso 3, es que la
+   escondieron antes de esa hora: sigue debajo. Pide ayuda para buscar su número.
+
+   Si dice `no esta entero`, pide ayuda.
+3. En la misma terminal (la primera línea enseña la lista):
 
    ```
    RESTIC_PASSWORD="$RESTIC_CLAVE" restic -r ~/suelta snapshots

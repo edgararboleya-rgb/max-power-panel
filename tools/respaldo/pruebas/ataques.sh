@@ -163,9 +163,9 @@ for p in snapshots dump "forget --dry-run" "backup --host respaldo --tag limpiez
   else case "$p" in snapshots|"forget --dry-run"|prune|stats) [ $a -ne 0 ] && [ -n "$x" ]; si $? "las esconde solo durante '$p': limpieza en rojo ($x)" ;;
     *) [ $a = 0 ] && [ $b = 1 ] && RESTIC_PASSWORD="$RESTIC_CLAVE" restic check >/dev/null 2>&1; si $? "las esconde solo durante '${p%% -*}': verde, y no se perdio nada" ;; esac; fi; done; done
 grep -qF 'a alguna copia le falta un pedazo' "$G" && grep -qF 'la lista de copias cambio mientras corria la limpieza' "$G" && grep -qF 'copias que estaban escondidas' "$G"; si $? "la guia explica esas alertas"
-# Que la propia limpieza le quite la unica que queda de un dia: 6 sueltas que nunca nombro nadie, a la vista solo mientras decide.
+# Que la propia limpieza le quite la unica que queda de un dia: 5 sueltas que nunca nombro nadie, a la vista solo mientras decide.
 clona hace14 j1; L0=$((DOM - 14 * D)); mkdir "$W/j1q"; for k in $(seq 0 27); do copia base $((L0 + 3 * H + 360 + k * 6 * H)); [ $((k % 4)) -ne 3 ] || copia archivos $((L0 + D - 5400 + (k - 3) * 6 * H))
-  [ $((k % 4)) -ne 1 ] || [ "$k" -gt 22 ] || ultimas base 1 | QUITADAS="$W/j1q" esconde; done
+  [ $((k % 4)) -ne 1 ] || [ "$k" -gt 18 ] || ultimas base 1 | QUITADAS="$W/j1q" esconde; done
 corre j1-l1 $L "${LIMP[@]}"; a=$RC; semana $L; n="$(hay limpieza)"
 trampa "case \"\$1 \$2\" in 'forget --dry-run') cp -n '$W/j1q/'* \"\$RESTIC_REPOSITORY/snapshots/\" ;; esac"; corre j1-l2 "$DOM" "${LIMP[@]}"; sin_trampa; [ $a = 0 ] && alerta 'la lista de copias cambio mientras corria la limpieza' && [ "$(hay limpieza)" = "$n" ]; si $? "enseña copias sueltas solo mientras la limpieza decide cuales sobran: avisa y no quita nada"
 echo "== la carrera dentro del respaldo, la casilla y el almacen joven"
@@ -173,7 +173,26 @@ echo "== la carrera dentro del respaldo, la casilla y el almacen joven"
 clona sano k1; ultimas base 5 > "$W/k1.txt"; mkdir "$W/k1q"
 trampa "[ \"\$1\" != backup ] || { while read -r i _; do mv \"\$RESTIC_REPOSITORY/snapshots/\$i\" '$W/k1q/'; done < '$W/k1.txt'; \"$HERR/restic\" \"\$@\"; r=\$?; cp -n '$W/k1q/'* \"\$RESTIC_REPOSITORY/snapshots/\"; head -c 300 /dev/urandom > \"\$RESTIC_REPOSITORY/snapshots/$(echo x | sha256sum | cut -c1-64)\"; exit \$r; }"
 corre k1 "$DOM" "${BASE[@]}"; sin_trampa; sin_basura; [ $RC -ne 0 ] && ! dice ALERTA; a=$?; QUITADAS="$W/k1q" esconde < "$W/k1.txt"
-corre k1-b "$T1" "${BASE[@]}"; alerta 'no hay copias de base entre'; b=$?; corre k1-b2 $((T1 + 6 * H)) "${BASE[@]}"; alerta 'no hay copias de base entre'; c=$?; corre k1-l $((T1 + 6 * H + 60)) "${LIMP[@]}"; [ "$a$b$c" = 000 ] && alerta 'no hay copias de base entre'; si $? "un rojo suelto con el que restic se apoya en una vieja, y esconder las 5 de en medio: avisa cada trabajo, tambien la limpieza"
+corre k1-b "$T1" "${BASE[@]}"; alerta 'faltan 1 copias'; b=$?; corre k1-b2 $((T1 + 6 * H)) "${BASE[@]}"; alerta 'faltan 1 copias'; c=$?; corre k1-l $((T1 + 6 * H + 60)) "${LIMP[@]}"; [ "$a$b$c" = 000 ] && alerta 'faltan 1 copias'; si $? "un rojo suelto para que restic se apoye en una vieja, y luego esconder las 5 de en medio: avisa cada trabajo, tambien la limpieza"
+# La carrera: el guion ve la anterior, restic no ve ninguna, y todo vuelve antes de la revision final. La copia
+# nueva no puede pasar por "la primera de todas": si no, bastaria esconder luego las listas y todo lo de antes.
+todo_lo_de_antes() { awk '$2 == "base" || $2 == "limpieza"' "$W/meta.txt" | esconde; [ "$1" = base ] || awk '$2 == "archivos"' "$W/meta.txt" | esconde; }
+carrera() { rm -rf "$W/kq"; mkdir "$W/kq"; ultimas "$1" 999 > "$W/k.txt"
+  trampa "[ \"\$1\" != backup ] || { while read -r i _; do mv \"\$RESTIC_REPOSITORY/snapshots/\$i\" '$W/kq/'; done < '$W/k.txt'; \"$HERR/restic\" \"\$@\"; r=\$?; mv '$W/kq/'* \"\$RESTIC_REPOSITORY/snapshots/\"; exit \$r; }"; }
+clona sano c1; carrera base; corre c1 "$DOM" "${BASE[@]}"; sin_trampa; x="$(rs snapshots --tag base --json | jq -r 'max_by(.time) | .parent // "-"')"; [ "$x" = "$(tail -n 1 "$W/k.txt" | cut -d' ' -f1)" ]; a=$?; todo_lo_de_antes todo
+corre c1b "$T1" "${BASE[@]}"; alerta 'faltan 1 copias'; b=$?; corre c1c $((T1 + 6 * H)) "${BASE[@]}"; alerta 'faltan 1 copias'; c=$?; corre c1d $((T1 + 6 * H + 60)) env PRIMERA_LIMPIEZA=no "${LIMP[@]}"; alerta ''; [ "$a$b$c$?" = 0000 ]; si $? "esconde todas las copias justo mientras restic busca la anterior: la copia dice igual cual era, y si luego esconde listas y todo lo de antes, avisa cada trabajo"
+clona sano c2; carrera archivos; corre c2 "$DOM" "${ARCH[@]}"; sin_trampa; a=$RC; todo_lo_de_antes todo; corre c2b "$T1" "${ARCH[@]}"; [ $a = 0 ] && alerta 'faltan [12] copias'; si $? "lo mismo con los archivos"
+# La misma carrera con dos procesos a la vez: el ladron espera el candado que deja "restic backup" y actua entonces.
+cuantas() { find "$RESTIC_REPOSITORY/snapshots" -type f | wc -l; }
+b=''; for i in 1 2 3; do clona sano c3; x="$(ultimas base 1 | cut -d' ' -f1)"; ultimas base 999 | cut -d' ' -f1 > "$W/k.txt"; rm -rf "$W/kq"; mkdir "$W/kq"; n="$(cuantas)"
+  ( s=$SECONDS; while [ -z "$(ls -A "$RESTIC_REPOSITORY/locks")" ] && [ $((SECONDS - s)) -lt 60 ]; do :; done; (cd "$RESTIC_REPOSITORY/snapshots" && xargs mv -t "$W/kq" < "$W/k.txt")
+    s=$SECONDS; while [ "$(cuantas)" -le $((n - $(wc -l < "$W/k.txt"))) ] && [ $((SECONDS - s)) -lt 60 ]; do :; done; mv "$W/kq/"* "$RESTIC_REPOSITORY/snapshots/" ) & l=$!
+  corre c3 "$DOM" "${BASE[@]}"; wait $l; b="$b $( [ $RC = 0 ] && echo verde || echo rojo)"; y="$(rs snapshots --tag base --json | jq -r 'max_by(.time) | .parent // "-"')"; [ $RC -ne 0 ] || [ "$y" = "$x" ] || b="$b MAL"
+  todo_lo_de_antes todo; corre c3b "$T1" "${BASE[@]}"; alerta '(faltan 1 copias|no hay copias de base antes del)' || b="$b MAL"; done; ! grep -q MAL <<<"$b"; si $? "la misma carrera con dos procesos a la vez, tres veces ($b): al esconder luego lo de antes, avisa el siguiente respaldo"
+clona sano c4; esconde < "$W/meta.txt"; corre c4 "$DOM" "${BASE[@]}"; alerta "no habia ninguna copia anterior de 'base'"; a=$?; corre c4b "$T1" "${BASE[@]}"; alerta 'no hay copias de base antes del'; b=$?; corre c4c $((T1 + 6 * H)) "${BASE[@]}"; [ "$a$b" = 00 ] && alerta 'no hay copias de base antes del'; si $? "lo esconde todo antes de un respaldo: avisa ese y todos los siguientes, no una sola vez"
+# La cuenta de la semana no puede callar porque pasen los dias: 7 escondidas a principio de semana y un domingo en rojo.
+clona hace7 c5; for k in $(seq 0 27); do copia base $((L + 3 * H + 360 + k * 6 * H)); [ $((k % 4)) -ne 3 ] || copia archivos $((L + D - 5400 + (k / 4) * D)); case $k in 1|3|5|7|9|11|13) ultimas base 1 | esconde ;; esac; done; corre c5-l "$DOM" "${LIMP[@]}"; b=1; alerta 'en la ultima semana' && b=0
+for k in $(seq 0 15); do t=$((T1 + k * 6 * H)); corre c5 $t "${BASE[@]}"; alerta 'en la (ultima semana|semana que termina el [0-9-]*) solo hay' || { b=1; echo "        callo a las $((k * 6)) h"; }; [ $((k % 4)) -ne 3 ] || copia archivos $((DOM - 5400 + (k / 4 + 1) * D)); done; si $b "7 sueltas: el aviso sigue en cada respaldo los 4 dias siguientes, aunque ya no caigan en los ultimos 7"
 clona sano k2; esconde < "$W/mes.txt"; n="$(hay limpieza)"; corre k2 "$DOM" env PRIMERA_LIMPIEZA=si "${LIMP[@]}"; alerta 'faltan' && [ "$(hay limpieza)" = "$n" ]; si $? "si FALTAN copias, ni con la casilla escribe una lista que lo de por bueno"
 clona sano k3; ultimas base 12 | esconde; corre k3 "$DOM" env PRIMERA_LIMPIEZA=si "${LIMP[@]}"; alerta ".*la copia mas nueva de 'base'" && dice 'la casilla no sirve'; a=$?; corre k3-b "$T1" "${BASE[@]}"; corre k3-c $((T1 + 6 * H)) "${BASE[@]}"; [ $a = 0 ] && alerta 'en la ultima semana'; si $? "esconde las 12 ultimas justo cuando el dueño marca la casilla: no la acepta, y los respaldos siguen avisando"
 clona sano k4; awk '$2 != "limpieza"' "$W/meta.txt" | head -n 20 | esconde; b=0; corre k4 "$DOM" "${BASE[@]}"; alerta 'faltan 20' || b=1; corre k4 "$DOM" "${ARCH[@]}"; alerta 'faltan 20' || b=1; corre k4 "$DOM" "${LIMP[@]}"; alerta 'faltan 20' || b=1; si $b "esconde las 20 mas viejas: avisan los tres"
@@ -182,6 +201,14 @@ for k in $(seq 1 19); do copia base $((DOM - 5 * D + k * 6 * H)); [ $((k % 4)) -
 b=''; for x in 'NR <= 8' 'NR > 8 && NR < 15 && $2 == "base"' '$2 == "base"' "\$3 > $((DOM - 2 * D))" 'NR % 2 && $2 == "base"'; do clona joven j2; awk "\$2 == \"limpieza\" || ($x)" "$W/joven.txt" | esconde; corre j2 "$DOM" "${BASE[@]}"; alerta '' || b="$b [$x]"; done
 [ "$a$b" = 0 ]; si $? "almacen de 5 dias, sin las listas y sin las primeras, las de en medio, todas las de la base, las ultimas o la mitad: siempre avisa el siguiente respaldo$b"
 clona joven j3; awk '$2 == "limpieza"' "$W/joven.txt" | esconde; corre j3 "$DOM" "${BASE[@]}"; a=$RC; corre j3-l "$DOM" "${LIMP[@]}"; [ $a = 0 ] && alerta 'no esta la lista'; si $? "si solo esconde las listas: LIMITE conocido, avisa la limpieza (no falta ninguna copia)"
+clona joven j4; awk '$2 == "limpieza" || $2 == "archivos"' "$W/joven.txt" | esconde; corre j4 "$DOM" "${BASE[@]}"; a=$RC; corre j4-a $((DOM + 60)) "${ARCH[@]}"; alerta "no habia ninguna copia anterior de 'archivos'"; b=$?; corre j4-b "$T1" "${BASE[@]}"; [ "$a$b" = 00 ] && alerta 'no hay copias de archivos antes del'; si $? "y si esconde ademas todas las de los archivos: LIMITE conocido, avisa el de los archivos (un dia), y desde ahi todos"
+# Estrenar sin la casilla del 2: rojo, y con la casilla se arregla (PASOS-EDGAR.md, parte 8).
+export RESTIC_REPOSITORY="$W/olvido"; nuevo; corre o1 $((DOM - 3000)) env CREAR_ALMACEN=si "${BASE[@]}"; a=$RC; corre o2 $((DOM - 2900)) "${ARCH[@]}"; alerta 'no habia ninguna'; b=$?; corre o3 $((DOM - 2800)) env PRIMERA_VEZ=si "${ARCH[@]}"; c=$RC; corre o4 $((DOM - 2700)) "${BASE[@]}"; d=$RC; corre o5 $((DOM - 2600)) env PRIMERA_LIMPIEZA=si "${LIMP[@]}"; e=$RC; corre o6 "$DOM" "${ARCH[@]}"; [ "$a$b$c$d$e$RC" = 000000 ]; si $? "estreno sin la casilla de los archivos: rojo; otra vez con ella, y todo en verde"
+# Sueltas a caballo de un domingo: la cuenta es de limpieza a limpieza.
+clona hace7 s2; rojos=0; nb=0; na=0; for k in $(seq 0 55); do t=$((L + 3 * H + 360 + k * 6 * H)); if [ "$k" = 28 ]; then corre s2-l "$DOM" "${LIMP[@]}"; [ $RC = 0 ] || rojos=$((rojos + 1)); fi
+  corre s2-b $t "${BASE[@]}"; [ $RC = 0 ] || rojos=$((rojos + 1)); case $k in 16|18|20|22|24|26|29|31|33|35|37|39) ultimas base 1 | esconde; nb=$((nb + 1)) ;; esac
+  if [ $((k % 4)) = 3 ]; then corre s2-a $((L + D - 5400 + (k / 4) * D)) "${ARCH[@]}"; [ $RC = 0 ] || rojos=$((rojos + 1)); case $((k / 4)) in 3|5|7|9) ultimas archivos 1 | esconde; na=$((na + 1)) ;; esac; fi; done
+corre s2-l2 $((DOM + 7 * D)) "${LIMP[@]}"; [ $rojos = 0 ] && [ $RC = 0 ] && [ "$nb $na" = "12 4" ] && grep -q 'hasta 12 de la base y 4 de los' "$AQUI/../LEEME.md"; si $? "LIMITE conocido: a caballo de un domingo, 12 de la base y 4 de los archivos en una semana (rojos: $rojos)"
 
 echo "== que cada aviso lleve a la parte E, y que la copia de hoy se guarde si se puede"
 guia() { grep -F -- "$1" "$G" | grep -q 'parte E'; }
@@ -232,10 +259,11 @@ real r-base "${BASE[@]}"; a=$RC; real r-arch "${ARCH[@]}"; b=$RC; real r-limp "$
 BUENA="$(sed -n 's/.*hora buena para un rescate: //p' "$W/reg/r-limp.log")"; sleep 2
 corre r-ver0 "$(date +%s)" "$S/ver-copias.sh"; v0="$(grep 'La mas vieja' "$W/reg/r-ver0.log")"; quedan="$(grep -c ' UTC$' "$W/reg/r-ver0.log")"
 # Una suelta que no noto nadie (RESTAURAR.md, "Una copia que nadie echo de menos").
-real r-suelta "${BASE[@]}"; SUELTA="$(sed -n 's/.*guardada y cifrada: //p' "$W/reg/r-suelta.log")"; sleep 2; HORA="$(date -u +%FT%TZ)"; sleep 1
+real r-suelta "${BASE[@]}"; SUELTA="$(sed -n 's/.*guardada y cifrada: //p' "$W/reg/r-suelta.log")"; 
 MC_CONFIG_DIR="$W/mcl" mc alias set l "http://127.0.0.1:$PM" llaveb2 llaveb2secreta >/dev/null 2>&1
 MC_CONFIG_DIR="$W/mcl" mc rm --quiet "l/copias/snapshots/$(AWS_ACCESS_KEY_ID=$B2_LLAVE_ID AWS_SECRET_ACCESS_KEY=$B2_LLAVE_SECRETA rs snapshots --json | jq -r --arg s "$SUELTA" '.[] | select(.id | startswith($s)) | .id')" >/dev/null 2>&1
-real r-suelta2 "${BASE[@]}"; a=$RC; real r-suelta3 "$S/rescatar-escondidos.sh" "$HORA" "$W/r-suelta"; [ "$a$RC" = 00 ] && RESTIC_REPOSITORY="$W/r-suelta" rs restore "$SUELTA" --target "$W/r-suelta-fuera" >/dev/null 2>&1 && [ -s "$(find "$W/r-suelta-fuera" -name cambia.bin)" ]; si $? "una suelta escondida sin ningun aviso: se saca con la hora en que se guardo"
+real r-suelta2 "${BASE[@]}"; a=$RC; real r-suelta3 "$S/rescatar-escondidos.sh" "$SUELTA" "$W/r-suelta"; [ "$a$RC" = 00 ] && dice "la copia $SUELTA viene entera" && RESTIC_REPOSITORY="$W/r-suelta" rs restore "$SUELTA" --target "$W/r-suelta-fuera" >/dev/null 2>&1 && [ -s "$(find "$W/r-suelta-fuera" -name cambia.bin)" ]; si $? "una suelta escondida sin ningun aviso: se saca con su numero, aunque la escondiera enseguida"
+real r-nohay "$S/rescatar-escondidos.sh" 0123abcd "$W/r-nohay"; [ $RC -ne 0 ] && dice 'en el bucket no esta la copia 0123abcd' && ! dice inesperada; si $? "un numero que no existe: lo dice"
 r3() { AWS_ACCESS_KEY_ID=$B2_LLAVE_ID AWS_SECRET_ACCESS_KEY=$B2_LLAVE_SECRETA rs "$@"; }
 r3 snapshots --json | jq -r 'sort_by(.time)[] | "\(.id) \(.tags[0])"' | awk '$2 != "limpieza" && !visto[$2]++ {next} {print "l/copias/snapshots/" $1}' > "$W/tapar.txt"
 MC_CONFIG_DIR="$W/mcl" mc alias set l "http://127.0.0.1:$PM" llaveb2 llaveb2secreta >/dev/null 2>&1; MC_CONFIG_DIR="$W/mcl" xargs -n 50 mc rm --quiet < "$W/tapar.txt" >/dev/null 2>&1
@@ -243,7 +271,7 @@ MC_CONFIG_DIR="$W/mcl" mc alias set l "http://127.0.0.1:$PM" llaveb2 llaveb2secr
 real r-rojo "${BASE[@]}"; alerta 'no esta la lista.*la copia anterior'; si $? "el siguiente respaldo avisa"; real r-rojo2 "${BASE[@]}"; alerta 'no esta la lista'; si $? "y el de despues tambien"
 sleep 2; MALA="$(date -u +%FT%TZ)"; sleep 1
 real r-mala "$S/rescatar-escondidos.sh" "$MALA" "$W/r-mala"; [ $RC -ne 0 ] && dice 'trae 3 copias de base' && dice 'INCOMPLETO: no viene la lista' && dice 'limpieza ANTERIOR' && ! dice 'entero y completo'; si $? "rescate con una hora de despues del sabotaje: dice que trae 3 y que esta INCOMPLETO"
-real r-buena "$S/rescatar-escondidos.sh" "$BUENA" "$W/r-buena"; [ $RC -eq 0 ] && dice 'entero y completo'; si $? "rescate con la hora que dejo escrita la ultima limpieza buena: completo"
+real r-buena "$S/rescatar-escondidos.sh" "$BUENA" "$W/r-buena"; [ $RC -eq 0 ] && dice 'entero y completo' && dice 'UTC, 0 h antes de la hora del rescate'; si $? "rescate con la hora que dejo escrita la ultima limpieza buena: completo"
 sed -n 's/^\(trae .*\)/        \1/p' "$W/reg/r-buena.log"
 [ "$(($(sed -n 's/^trae \([0-9]*\) copias.*/\1/p' "$W/reg/r-buena.log" | paste -sd+)))" = $((quedan - $(RESTIC_REPOSITORY="$W/r-buena" hay limpieza))) ]; si $? "y dice cuantas trae: las mismas que habia"
 real r-otra "$S/rescatar-escondidos.sh" "$BUENA" "$W/r-buena"; [ $RC -ne 0 ] && dice 'ya existe la carpeta'; si $? "no mezcla dos rescates en la misma carpeta"

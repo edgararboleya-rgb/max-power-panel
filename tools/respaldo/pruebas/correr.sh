@@ -286,7 +286,8 @@ CREAR_ALMACEN=si corre ll-base-1 timeout -s KILL 1.5 "$S/respaldar-base.sh"; rs 
 [ $RC -ne 0 ] && [ "$(rs snapshots --json | jq length)" = 0 ]; si $? "la primera corrida se corta de golpe: hay almacen y ninguna copia"
 rs unlock --remove-all >/dev/null 2>&1; CREAR_ALMACEN=si corre ll-base-2 "$S/respaldar-base.sh"; si $RC "sin falsa alarma: se repite marcando 'primera vez'"
 corre ll-arch-0 "$S/respaldar-archivos.sh"; [ $RC -ne 0 ] && grep -q "ALERTA: no habia ninguna copia anterior de 'archivos'" "$W/reg/ll-arch-0.log" && [ "$(rs snapshots --tag archivos --json | jq length)" = 1 ]; si $? "primera de los archivos sin marcar: ALERTA, pero la copia queda guardada"
-corre ll-arch-1 "$S/respaldar-archivos.sh"; si $RC "y la siguiente ya sale bien"
+corre ll-arch-1 "$S/respaldar-archivos.sh"; [ $RC -ne 0 ] && grep -q "ALERTA: no hay copias de archivos antes del" "$W/reg/ll-arch-1.log"; si $? "y la siguiente tambien avisa: no sale una sola vez"
+PRIMERA_VEZ=si corre ll-arch-2 "$S/respaldar-archivos.sh"; a=$RC; corre ll-arch-3 "$S/respaldar-archivos.sh"; [ "$a$RC" = 00 ]; si $? "otra vez con su casilla, como dice la guia, y desde ahi sale bien"
 timeout -s KILL 2 "$S/respaldar-base.sh" >/dev/null 2>&1; rm -rf "$W/tmp/"respaldo.*; rs unlock --remove-all >/dev/null 2>&1
 corre ll-base-3 "$S/respaldar-base.sh"; si $RC "sin falsa alarma: despues de una corrida cortada a medias"
 # Un almacen con 60 dias de historia, como lo dejarian los trabajos.
