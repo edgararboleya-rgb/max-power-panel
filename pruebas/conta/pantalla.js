@@ -2955,6 +2955,10 @@ const W_NO_DUENO = 'El WIP (lo ganado, lo facturado y el margen de cada obra) lo
 // que contestó el banco; los errores los elige la mentira con la regla de la base (texto corto, monto en cero, sin el código…) y
 // contesta el del banco, tal cual. Lo que la pantalla sube a Storage se guarda aquí (su ruta y su sha256 sustituyen a los del banco).
 const F12 = JSON.parse(fs.readFileSync(path.join(__dirname, 'pantalla-f12.json'), 'utf8'));
+// (22-dic, C-F43) la plantilla de la que salió una captura: «g16a» (la cadena entera c1…c16 del banco) o «<prefijo>_g16a», que es esa
+// misma cadena armada de cero por quien captura cuando en su banco no hay g16a (cada sesión crea solo las bases de su prefijo). Cómo
+// se arma y cómo se comprobó que da las mismas capturas, en el README («C-F43 · la pantalla»)
+const esG16a = p => /^([a-z0-9]+_)?g16a$/.test(String(p || ''));
 const X = {};
 function xReset() { X.e13 = 0; X.e14 = 0; X.cambios = []; X.objetos = new Map(); X.anulados = new Set(); X.retirados = new Set(); }
 xReset();
@@ -3498,6 +3502,14 @@ const b19Junta = (antes, nuevo) => {
   return { ids, leer: { ...((antes && antes.leer) || {}), ...nuevo.leer, tarjetas, grupos, recientes: juntar('recientes', 'hecho_id').sort((x, y) => String(y.el).localeCompare(String(x.el))), memoria: juntar('memoria', 'clave') } };
 };
 const mismos = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(x => b.includes(x));
+// (22-dic, C-F43) lo que f19-capturar.js mandó en cada paso de los guiones del gasto de Operaciones sin foto ([datos, opciones]; sin
+// datos: los de la recomendación de la tarjeta), y el porqué con que deshizo lo que entró solo
+const SF_HACER = {
+  sinfoto: { boton: [{ recibo: -1900031 }, { fuente: 'recomendacion' }] },
+  sinfoto_cual: { hacer: [{ recibo: -1900033 }, { fuente: 'recomendacion' }] },
+  sinfoto_mano: { otra_freno: [{ cuenta: '5100', proyecto_id: 'oficina-nch-7xq2' }, { fuente: 'mas', recordar: true }], asi: [null, { fuente: 'recomendacion' }] },
+  sinfoto_cambio: { asi: [null, { fuente: 'recomendacion' }] } };
+const SF_MOTIVO = 'no era esa compra: la pagué con otra tarjeta';
 // las propuestas de la IA de antes (c8) que la escena aprueba por su puerta y la Bandeja anota
 const b19IA = () => [F19.ia_aprobar, ...Object.values(F19.ia_mas || {})];
 const b19Paso = nombre => { const p = F19.cadena[B19.paso]; if (!p || p.paso !== nombre) return null; B19.paso += 1; B19.despues = p.despues; return p.resp; };
@@ -3548,6 +3560,9 @@ function b19Rpc(fn, a) {
         : b19Falta('aplicar a los que esperan: la segunda llamada va con la tanda de la primera y desde donde dijo «sigue»');
       return b19Falta('aplicar a los que esperan: el guion ya había terminado');
     }
+    // (22-dic, C-F43) el cargo que cuadra con un gasto de Operaciones sin foto: la rutina lo registra sola (sinfoto: «solo»; después de
+    // deshacerlo ya no: «solo2») o lo deja esperando (los otros guiones). Solo la llamada de siempre de la pantalla
+    if (/^sinfoto/.test(B19.guion || '') && JSON.stringify(a.p) === '{"corrio":"pantalla"}') { const r = b19PasoG('solo') || b19PasoG('solo2'); if (r) return r; }
     // (segunda vuelta) el recibo que llegó después: la rutina lo mira (tercera vuelta: no cambia ninguno; los deja todos a la vista)
     // (tercera vuelta) y el cargo que llega después de deshacer la decisión que puso «que entre solo»: espera
     if (B19.guion === 'recibos' || B19.guion === 'recibos2' || (B19.guion === 'tanda_solo' && B19.llega)) { const r = b19PasoG('solo'); if (r) { B19.llega = false; return r; } }
@@ -3582,6 +3597,16 @@ function b19Rpc(fn, a) {
       if (pg && pg.paso === 'hacer') return op.motivo || op.visto ? b19Falta(`${B19.guion}: el primer «Así es» va sin porqué`) : b19PasoG('hacer');
       if (pg && pg.paso === 'hacer_motivo') return op.motivo === 'es mi cuenta personal de siempre' && op.visto === G[2].resp.freno ? b19PasoG('hacer_motivo') : b19Falta('boton_corrido: el segundo «Así es» lleva el porqué escrito y la huella del freno que se leyó');
       return b19Falta(`el guion ${B19.guion} ya había terminado`);
+    }
+    // (22-dic, C-F43) el gasto de Operaciones sin foto: cada paso contesta solo a LO QUE SE CAPTURÓ (la acción «gasto» con esos datos y
+    // esas opciones, ni una llave más: ni opción ni huella del banco, ni «recordar» en lo que va con su recibo). Donde SF_HACER no
+    // dice los datos, son los de la recomendación de esa tarjeta tal cual se leyó al principio del guion
+    if (/^sinfoto/.test(B19.guion || '')) {
+      const quiere = pg && (SF_HACER[B19.guion] || {})[pg.paso], t0 = (g[0].despues.leer.tarjetas || {})[a.p_movimiento];
+      const suyos = quiere && (quiere[0] || (((t0 || {}).rec || {}).datos)), mismo = (x, y) => !!x && !!y && JSON.stringify(Object.entries(x).sort()) === JSON.stringify(Object.entries(y).sort());
+      if (!quiere || !t0 || a.p_accion !== 'gasto' || !mismo(d, suyos) || !mismo(op, quiere[1]))
+        return b19Falta(`${B19.guion}: en «${pg ? pg.paso : 'el final'}» se capturó ${JSON.stringify(quiere ? [suyos, quiere[1]] : null)} y llegó ${JSON.stringify([a.p_accion, d, op])}`);
+      return b19PasoG(pg.paso);
     }
     // (cuarta vuelta) deshacer para corregir: el «Así es» de antes (con «Recordarlo»)
     if ((B19.guion === 'deshecha' || B19.guion === 'olvida') && a.p_movimiento === F19.ids.ww1 && a.p_accion === 'gasto' && pg && pg.paso === 'hacer') return b19PasoG('hacer');
@@ -3648,6 +3673,12 @@ function b19Rpc(fn, a) {
     if (B19.guion === 'deshecha' || B19.guion === 'olvida') {
       if ((op.olvida === true) !== (B19.guion === 'olvida') || 'deja_solo' in op) return b19Falta(`deshacer en el guion «${B19.guion}» con otras opciones: ${JSON.stringify(op)}`);
       return b19PasoG('deshacer') || b19Falta('el guion ya había deshecho');
+    }
+    // (22-dic, C-F43) lo que entró solo con su gasto de Operaciones: ese registro, con el porqué que se capturó y sin opciones
+    if (B19.guion === 'sinfoto') {
+      const reg = F19.guiones.sinfoto[1].resp.registrados[0];
+      if (a.p_hecho !== reg.hecho_id || a.p_motivo !== SF_MOTIVO || Object.keys(op).length) return b19Falta(`sinfoto: se capturó deshacer ese registro con «${SF_MOTIVO}», sin opciones (llegó ${JSON.stringify(a)})`);
+      return b19PasoG('deshacer') || b19Falta('el guion sinfoto no iba por deshacer');
     }
     if (op.deja_solo === false) return b19Falta('deshacer con deja_solo: false no se capturó en la cadena');
     return b19Paso('deshacer') || b19Falta('deshacer fuera de la cadena');
@@ -4052,7 +4083,11 @@ function rpc(fn, a, auth) {
       for (const id of Object.keys(t43)) if (!ids || ids.has(id)) suyas[id] = t43[id];
       r = { ...r, tarjetas: { ...r.tarjetas, ...suyas } };
       if (!ids && CF43.hecho.has(CF43.unico) && CF43.soloHecho) r = { ...r, solos: [{ hecho_id: 'cf43-hecho-solo', movimiento_id: CF43.unico, fecha: '2026-12-15', monto: -58.2, descripcion: 'ZZ FERRETERIA PRUEBA 0043',
-        texto: CF43_UNICO, el: '2026-12-20T14:00:00+00:00', asiento: '2026-000644', corrio: 'pantalla', clave: null, nombre: null }].concat(Array.isArray(r.solos) ? r.solos : []) };
+        texto: CF43_UNICO, el: '2026-12-20T14:00:00+00:00', asiento: '2026-000644', corrio: 'pantalla', clave: 'C:ZZ FERRETERIA PRUEBA', nombre: 'ZZ FERRETERIA PRUEBA' }]
+        // (22-dic) con CF43.mixto, también el del comercio que Edgar ya había dicho (el que la rutina registró en la misma pasada)
+        .concat(CF43.mixto ? [{ hecho_id: 'cf43-hecho-regla', movimiento_id: 'cf430000-0000-4000-8000-0000000000aa', fecha: '2026-12-15', monto: -10, descripcion: 'ZZ PROGRAMAS PRUEBA 0043',
+          texto: 'Es un gasto de la empresa: $10.00 de «Software».', el: '2026-12-20T14:00:00+00:00', asiento: '2026-000645', corrio: 'pantalla', clave: 'C:ZZ PROGRAMAS PRUEBA', nombre: 'ZZ PROGRAMAS PRUEBA' }] : [])
+        .concat(Array.isArray(r.solos) ? r.solos : []) };
     }
     return r;
   }
@@ -6051,6 +6086,166 @@ async function escenaF19(b, errs) {
       }
     }
 
+    // -- (22-dic, C-F43) EL CARGO QUE CUADRA CON UN GASTO QUE EDGAR ANOTÓ EN OPERACIONES SIN FOTO, con lo que contesta el banco de pruebas
+    // (los guiones sinfoto*: el gasto y su cargo nacen en cada uno). La escena 4b de la integración lo mira con una base hecha a mano --
+    {
+      const SF_BANCO = 'El banco lo tiene como un cargo que espera su recibo. Aquí no hace falta: tiene que ver con un gasto que anotaste en Operaciones sin foto, y lo que toca hacer lo dice esta tarjeta, arriba. Si es otra compra, elígela arriba, en la lista.';
+      const SF_JERGA = /puentes|sin_foto|no entra al libro sin su papel|Resuélvelo allí|fn_banco/;
+      const pillDe = async id => (await q.locator(`.ct-mov[data-id="${id}"] .ct-f-motivo .ct-pill`).first().textContent()).trim();
+      const deOtros = '[data-bn-obra], [data-bn-rep-abrir], [data-bn-rep], [data-bn-recordar], [data-bn-solo], [data-bn-bodega]';
+      const diceBanco = async cc => { if (!(await cc.locator('[data-bn-mas]').evaluate(d => d.open))) { await cc.locator('[data-bn-mas] > summary').click(); await q.waitForTimeout(150); } return (await cc.locator('.ct-bn-viejo .ct-texto').first().textContent()).replace(/\s+/g, ' ').trim(); };
+      const rutina = async () => { await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = 0; }); const n = llamadas.length; await ve(q, 'bandeja'); await q.waitForTimeout(300); await pintado(q); return n; };
+
+      // UNO SOLO, SIN DUDAS: se recomienda, entra solo, se deshace y se une otra vez con su botón
+      await conGuion(q, 'sinfoto', false);
+      {
+        const SF = F19.guiones.sinfoto, f1 = SF[0].despues.nuevas[0], id = f1.movimiento_id, r1 = SF[0].despues.leer.tarjetas[id].rec, reg = SF[1].resp.registrados[0], rd = SF[2].despues.leer.tarjetas[id].rec, sel = `.ct-mov[data-id="${id}"]`;
+        c = await fila(q, id);
+        ok('(C-F43, con el banco de pruebas) UN CARGO QUE CUADRA AL CENTAVO CON UN GASTO QUE EDGAR ANOTÓ EN OPERACIONES SIN FOTO: la tarjeta lo recomienda con ESE gasto («Es el gasto que anotaste en Operaciones el…: $143.27 de «Material» a la obra ZZ Casa Roble (CO CO-2)…»), con la línea de Operaciones debajo (el día, la obra, el CO, su nota, «sin foto») y su «Así es». La obra es la del gasto: ni lista de obras, ni «Repartir entre obras», ni «Recordarlo», ni «¿Tienes la foto del recibo…?»',
+          r1.accion === 'gasto' && r1.sin_foto === true && (await c.locator('[data-bn-caja="rec"] [data-bn-t]').textContent()).trim() === r1.texto && (await c.locator('[data-bn-caja="rec"] .ct-bn-por').textContent()).trim() === r1.porque
+          && /^De Operaciones · \d+ \w+ · ZZ Casa Roble · CO CO-2 · «Tubería y codos para el baño de arriba» · sin foto\.$/.test(r1.porque) && (await c.locator('[data-bn-asi]').count()) === 1 && (await c.locator(deOtros).count()) === 0
+          && (await c.locator('[data-bn-sube]').count()) === 0 && (await pillDe(id)) === 'Material' && sinJerga(await c.locator('[data-bn]').innerText()), `${await pillDe(id)} · ${await plano(q, `${sel} [data-bn-caja="rec"]`)}`);
+        const dice1 = await diceBanco(c);
+        ok('(C-F43) …y en «Más opciones», «Lo que dice el banco» ya no dice lo contrario que la tarjeta: el banco lo escribe como un recibo que espera su foto («…espera en la bandeja de los puentes (puentes_bandeja…)… Un gasto no entra al libro sin su papel… Resuélvelo allí…»), y la pantalla dice en llano que aquí no hace falta y que lo que toca hacer está arriba (antes salía ese texto del banco tal cual, debajo de «Así es»)',
+          f1.motivo === 'ticket_en_bandeja' && SF_JERGA.test(f1.texto) && dice1 === SF_BANCO && !SF_JERGA.test(dice1) && (await c.locator('.ct-bn-viejo [data-op], .ct-bn-viejo [data-bn-op]').count()) === 0, dice1);
+        await foto(q, 'f19-cf43-recomendado');
+        n0 = await rutina();
+        const avS = await tostada(q), hS = q.locator(`#ct-bn-solos [data-bn-hecho="${reg.hecho_id}"]`);
+        ok('(C-F43) …al abrir la Bandeja, la rutina LO REGISTRA SOLO (cuadra al centavo, el comercio lo confirma y es el único) y el aviso dice con qué: «Registrado solo: 1 cargo por $143.27, con el gasto que anotaste en Operaciones (su obra y su CO). Está en la Bandeja, en «Registrado solo»: ahí se deshace.» (no «de comercios que ya me dijiste»: de ese comercio Edgar no dijo nada). Ya no está entre los pendientes',
+          cuantas(n0, 'fn_bandeja_solo') === 1 && JSON.stringify(ultima(n0, 'fn_bandeja_solo').args.p) === '{"corrio":"pantalla"}' && reg.sin_foto === true
+          && avS === 'Registrado solo: 1 cargo por $143.27, con el gasto que anotaste en Operaciones (su obra y su CO). Está en la Bandeja, en «Registrado solo»: ahí se deshace.' && (await q.locator(sel).count()) === 0, avS);
+        ok('(C-F43) …«Registrado solo» sale desplegado con ese cargo («1 nuevo»), lo que se registró en llano (el gasto de Operaciones, su obra y su CO) y su «Deshacer». Y como TODO lo que hay ahí entró con su gasto de Operaciones, la nota de abajo dice eso, y no «porque me dijiste que lo de esos comercios entrara así… ahí mismo dices si lo de ese comercio deja de entrar solo» (de ese comercio no hay ninguna regla)',
+          await q.locator('#ct-bn-solos').evaluate(d => d.open) && /Registrado solo · 1 cargo en los últimos 14 días · \$143\.27.*1 nuevo/.test(await plano(q, '#ct-bn-solos > summary')) && (await hS.count()) === 1 && (await hS.locator('.ct-sub').textContent()).includes(reg.texto)
+          && (await hS.locator('[data-bn-deshacer]').count()) === 1 && (await plano(q, '#ct-bn-solos > .ct-nota')) === 'Entraron solos porque cuadran al centavo con un gasto que anotaste en Operaciones, y llevan su obra y su CO. Si alguno está mal, «Deshacer»: vuelve a la Bandeja y no entra solo otra vez.'
+          && (await q.locator('#ct-bn-solos [data-bn-solos-op]').count()) === 1 && (b19Leer().memoria || []).every(r => r.clave !== b19Leer().solos[0].clave), await plano(q, '#ct-bn-solos > .ct-nota'));
+        await foto(q, 'f19-cf43-registrado-solo');
+        await hS.locator('[data-bn-deshacer]').click(); await q.waitForTimeout(150);
+        n0 = llamadas.length;
+        await hS.locator('.ct-form button[type="submit"]').click(); await q.waitForTimeout(150);
+        const fTxt = (await hS.locator('.ct-form').textContent()).replace(/\s+/g, ' ').trim();
+        ok('(C-F43) «Deshacer» pide por qué (sin él no llama a nada), dice que ese cargo ya no vuelve a entrar solo, y NO pregunta por ninguna regla («Y que lo siguiente de… deje de entrar solo», «Y olvida lo que te dije de…»): no la hay',
+          cuantas(n0, 'fn_bandeja_deshacer') === 0 && /\(−\$143\.27\): lo registrado se anula \(queda escrito que se anuló\) y el movimiento vuelve a la Bandeja\. Este ya no vuelve a entrar solo: te lo pregunto\./.test(fTxt)
+          && (await hS.locator('.ct-form [name="deja_solo"], .ct-form [name="olvida"]').count()) === 0, fTxt);
+        await hS.locator('.ct-form textarea[name="motivo"]').fill(SF_MOTIVO);
+        await hS.locator('.ct-form button[type="submit"]').evaluate(b => { b.click(); b.click(); }); await esperarLlamada(q, n0, 'fn_bandeja_leer'); await pintado(q); await q.waitForTimeout(200);
+        l = ultima(n0, 'fn_bandeja_deshacer');
+        c = q.locator(sel);
+        ok('(C-F43) …con el porqué (y dos toques seguidos): UNA llamada a fn_bandeja_deshacer con ese registro y sin opciones. El cargo vuelve a la Bandeja con su tarjeta abierta; la fila dice «Lo deshiciste», y la tarjeta dice que se deshizo y ofrece EL MISMO gasto con un botón («Es ese gasto»), sin «Así es» todavía. «Registrado solo» queda vacío',
+          !!l && cuantas(n0, 'fn_bandeja_deshacer') === 1 && l.args.p_hecho === reg.hecho_id && l.args.p_motivo === SF_MOTIVO && !('p_opciones' in l.args) && (await tostada(q)) === 'Deshecho: el movimiento volvió a la Bandeja.'
+          && (await c.count()) === 1 && (await c.locator('.ct-mov-fila').getAttribute('aria-expanded')) === 'true' && (await pillDe(id)) === 'Lo deshiciste' && (await c.locator('[data-bn-elige-t]').textContent()).trim() === rd.aviso
+          && /^Deshiciste el registro de este cargo\. Anotaste en Operaciones un gasto que cuadra con él: \$143\.27 de ZZ PLOMERIA DELTA, .* a la obra ZZ Casa Roble\. Si era ese, únelo otra vez:$/.test(rd.aviso)
+          && JSON.stringify((await c.locator('[data-bn-elige-op]').allTextContents()).map(x => x.trim())) === '["Es ese gasto"]' && (await c.locator('[data-bn-asi], [data-bn-op-asi]').count()) === 0 && (await c.locator('[data-bn-deshecho]').count()) === 1
+          && (await q.locator('#ct-bn-solos').count()) === 0 && sinJerga(await c.locator('[data-bn]').innerText()), `${await tostada(q)} · ${await pillDe(id)} · ${JSON.stringify(l && l.args).slice(0, 90)}`);
+        await foto(q, 'f19-cf43-deshecho');
+        n0 = await rutina();
+        ok('(C-F43) …la rutina corre otra vez y YA NO LO TOCA (lo deshecho no entra solo otra vez): sigue en la Bandeja con su botón, y no hay aviso de «Registrado solo»',
+          cuantas(n0, 'fn_bandeja_solo') === 1 && SF[3].resp.registrados.length === 0 && (await q.locator(sel).count()) === 1 && (await q.locator('#ct-bn-solos').count()) === 0 && !/^Registrado solo/.test(await tostada(q)) && (await pillDe(id)) === 'Lo deshiciste', `${await pillDe(id)} · ${await tostada(q)}`);
+        c = await fila(q, id);
+        n0 = llamadas.length;
+        await tocar(q, c.locator('[data-bn-elige-op]'));
+        ok('(C-F43) tocar «Es ese gasto» NO registra nada ni le pregunta nada a la base (el botón trae su respuesta entera, no una opción del banco): enseña lo que se va a registrar («Es el gasto que anotaste en Operaciones…») con «Así es» y «No es esa», sin lista de obras, sin «Repartir» y sin «Recordarlo»; y la tarjeta queda marcada como tocada (una lectura que llegue tarde no la repinta)',
+          desde(n0).filter(x => x.fn !== 'fn_estuve').length === 0 && (await c.locator('[data-bn-elige-caja] [data-bn-t]').textContent()).trim() === rd.elige[0].texto && rd.elige[0].texto === r1.texto && (await c.locator('[data-bn-elige-op][aria-pressed="true"]').count()) === 1
+          && (await c.locator('[data-bn-op-asi]').count()) === 1 && (await c.locator('[data-bn-op-no]').textContent()).trim() === 'No es esa' && (await c.locator('[data-bn-elige-caja]').locator(deOtros).count()) === 0 && (await c.getAttribute('data-tocada')) === '1',
+          `${desde(n0).map(x => x.fn).join(',') || '(ninguna llamada)'} · ${await plano(q, `${sel} [data-bn-elige-caja]`)}`);
+        n0 = llamadas.length;
+        await dosToques(q, c.locator('[data-bn-op-asi]'));
+        l = ultima(n0, 'fn_bandeja_hacer');
+        ok('(C-F43) …y «Así es» (dos toques seguidos) lo registra UNA vez por la Bandeja con LO QUE TRAE EL BOTÓN: «gasto» con el recibo de ese gasto y nada más (ni obra, ni cuenta, ni opción ni huella del banco: los pone la base, del gasto), como recomendación y sin «recordar». El aviso lo dice y el cargo sale de la Bandeja',
+          !!l && cuantas(n0, 'fn_bandeja_hacer') === 1 && cuantas(n0, 'fn_bandeja_validar') === 0 && l.args.p_movimiento === id && l.args.p_accion === 'gasto' && JSON.stringify(l.args.p_datos) === '{"recibo":-1900031}' && JSON.stringify(l.args.p_opciones) === '{"fuente":"recomendacion"}'
+          && (await tostada(q)) === `Registrado: ${SF[4].resp.texto.replace(/\.$/, '')}` && SF[4].resp.hecho === true && (await q.locator(sel).count()) === 0, `${JSON.stringify(l && l.args).slice(0, 150)}`);
+      }
+
+      // DOS GASTOS DEL MISMO MONTO Y UN CARGO: no se elige solo
+      n0 = llamadas.length;
+      await conGuion(q, 'sinfoto_cual', true);
+      {
+        const SC = F19.guiones.sinfoto_cual, f2 = SC[0].despues.nuevas[0], id = f2.movimiento_id, r2 = SC[0].despues.leer.tarjetas[id].rec, sel = `.ct-mov[data-id="${id}"]`;
+        await q.waitForTimeout(300); await pintado(q);
+        c = await fila(q, id);
+        const bots = (await c.locator('[data-bn-elige-op]').allTextContents()).map(x => x.trim());
+        const dice2 = await diceBanco(c);
+        ok('(C-F43) DOS GASTOS SIN FOTO DEL MISMO MONTO, en dos obras, y UN cargo: la rutina corre y no elige (no registra nada), y la tarjeta PREGUNTA cuál («Anotaste en Operaciones dos gastos de $88.40 esos días: uno a ZZ Casa Roble (…) y otro a ZZ Oficina Norte (…). ¿Cuál es este cargo?…»), con un botón por gasto que dice su obra, su CO y su día; ninguno principal, sin «Así es», y la fila dice «¿Cuál es?»',
+          cuantas(n0, 'fn_bandeja_solo') === 1 && SC[1].resp.registrados.length === 0 && !/^Registrado solo/.test(await tostada(q)) && (await q.locator('#ct-bn-solos').count()) === 0 && (await c.locator('[data-bn-elige-t]').textContent()).trim() === r2.aviso
+          && /^Anotaste en Operaciones dos gastos de \$88\.40 esos días: uno a ZZ Casa Roble \(.+\) y otro a ZZ Oficina Norte \(.+\)\. ¿Cuál es este cargo\?/.test(r2.aviso) && JSON.stringify(bots) === JSON.stringify(r2.elige.map(o => o.boton)) && bots.length === 2
+          && /^Material · ZZ Casa Roble · \d+ \w+$/.test(bots[0]) && /^Material · ZZ Oficina Norte · CO CO-1 · \d+ \w+$/.test(bots[1]) && (await c.locator('[data-bn-elige-op]:not(.secundaria)').count()) === 0
+          && (await c.locator('[data-bn-asi], [data-bn-op-asi]').count()) === 0 && (await pillDe(id)) === '¿Cuál es?' && sinJerga(await c.locator('[data-bn]').innerText()) && dice2 === SF_BANCO, `${await pillDe(id)} · ${JSON.stringify(bots)}`);
+        await foto(q, 'f19-cf43-cual');
+        n0 = llamadas.length;
+        await tocar(q, c.locator('[data-bn-elige-op]').nth(0));
+        const caja0 = (await c.locator('[data-bn-elige-caja] [data-bn-t]').textContent()).trim();
+        await tocar(q, c.locator('[data-bn-op-no]'));
+        const suelta = (await c.locator('[data-bn-op-asi]').count()) === 0 && (await c.locator('[data-bn-elige-op][aria-pressed="true"]').count()) === 0;
+        await tocar(q, c.locator('[data-bn-elige-op]').nth(1));
+        const caja1 = (await c.locator('[data-bn-elige-caja] [data-bn-t]').textContent()).trim(), sinLlamar = desde(n0).filter(x => x.fn !== 'fn_estuve').length === 0;
+        n0 = llamadas.length;
+        await dosToques(q, c.locator('[data-bn-op-asi]'));
+        l = ultima(n0, 'fn_bandeja_hacer');
+        ok('(C-F43) …tocar el primero enseña SU gasto (la obra ZZ Casa Roble) y «No es esa» lo suelta, todo sin llamar a nada; tocar el segundo enseña el suyo (ZZ Oficina Norte, con su CO), y su «Así es» (dos toques) registra UNA vez EL QUE SE TOCÓ: «gasto» con el recibo del segundo, no el del primero. El aviso dice su obra y el cargo sale de la Bandeja',
+          caja0 === r2.elige[0].texto && /a la obra ZZ Casa Roble\./.test(caja0) && suelta && caja1 === r2.elige[1].texto && /a la obra ZZ Oficina Norte \(CO CO-1\)\./.test(caja1) && sinLlamar && !!l && cuantas(n0, 'fn_bandeja_hacer') === 1 && l.args.p_movimiento === id
+          && l.args.p_accion === 'gasto' && JSON.stringify(l.args.p_datos) === '{"recibo":-1900033}' && JSON.stringify(l.args.p_opciones) === '{"fuente":"recomendacion"}' && (await tostada(q)) === `Registrado: ${SC[2].resp.texto.replace(/\.$/, '')}`
+          && /ZZ Oficina Norte \(CO CO-1\)/.test(SC[2].resp.texto) && (await q.locator(sel).count()) === 0, `${JSON.stringify(l && l.args).slice(0, 150)}`);
+      }
+
+      // EL CARGO LLEGÓ ANTES QUE EL GASTO, Y NADA LO CONFIRMA: no entra solo; a mano con otra obra, frena
+      n0 = llamadas.length;
+      await conGuion(q, 'sinfoto_mano', true);
+      {
+        const SM = F19.guiones.sinfoto_mano, f3 = SM[0].despues.nuevas[0], id = f3.movimiento_id, r3 = SM[0].despues.leer.tarjetas[id].rec, sel = `.ct-mov[data-id="${id}"]`;
+        await q.waitForTimeout(300); await pintado(q);
+        c = await fila(q, id);
+        const dice3 = await diceBanco(c);
+        ok('(C-F43) EL CARGO QUE LLEGÓ ANTES DE QUE SE ANOTARA EL GASTO (el banco lo sigue teniendo «sin ticket») y que nada confirma (ni la tarjeta ni el comercio): la rutina corre y NO lo registra, y la tarjeta lo recomienda con ese gasto y dice por qué no entró solo («…sin foto. No lo registro solo: ni la tarjeta ni el comercio lo confirman.»). Debajo YA NO sale «¿Tienes la foto del recibo de esta compra?… si el recibo llega después, te aviso arriba para cambiarlo», que decía lo contrario de la tarjeta («si después subes su foto, se queda con este registro»)',
+          f3.motivo === 'sin_ticket' && SM[0].despues.leer.tarjetas[id].clase === 'comercio' && cuantas(n0, 'fn_bandeja_solo') === 1 && SM[1].resp.registrados.length === 0 && (await q.locator('#ct-bn-solos').count()) === 0
+          && (await c.locator('[data-bn-caja="rec"] [data-bn-t]').textContent()).trim() === r3.texto && (await c.locator('[data-bn-caja="rec"] .ct-bn-por').textContent()).trim() === r3.porque && /sin foto\. No lo registro solo: ni la tarjeta ni el comercio lo confirman\.$/.test(r3.porque)
+          && /si después subes su foto, se queda con este registro/.test(r3.texto) && (await c.locator('[data-bn-sube]').count()) === 0 && (await c.locator('[data-bn-caja="rec"]').locator(deOtros).count()) === 0 && (await c.locator('[data-bn-asi]').count()) === 1
+          && dice3 === SF_BANCO && SF_JERGA.test(f3.texto), `sube ${await c.locator('[data-bn-sube]').count()} · ${await plano(q, `${sel} [data-bn-caja="rec"] .ct-bn-por`)}`);
+        await c.locator('[data-bn-cat-sel]').selectOption('costo/material'); await q.waitForTimeout(150);
+        await c.locator('[data-bn-cat] [name="bn_obra"]').selectOption('oficina-nch-7xq2');
+        n0 = llamadas.length;
+        await tocar(q, c.locator('[data-bn-cat-asi]'));
+        l = ultima(n0, 'fn_bandeja_hacer');
+        ok('(C-F43) …y si Edgar lo contesta A MANO, de la lista, como «Material» de OTRA obra, la Bandeja FRENA: dice que anotó en Operaciones un gasto por ese mismo monto, a qué obra, y qué hacer («…regístrala con ese gasto: está en su tarjeta, o elige esa misma obra. Si su obra está mal, corrígela en Operaciones… Si de verdad es otra compra, escribe por qué.»), y pide el porqué. Nada se registra ni se recuerda',
+          !!l && cuantas(n0, 'fn_bandeja_hacer') === 1 && l.args.p_accion === 'gasto' && l.args.p_datos.cuenta === '5100' && l.args.p_datos.proyecto_id === 'oficina-nch-7xq2' && !('recibo' in l.args.p_datos) && l.args.p_opciones.fuente === 'mas'
+          && SM[2].resp.hecho === false && SM[2].resp.pide_motivo === true && (await c.locator('[data-bn-cat] [data-bn-freno]').textContent()).trim() === SM[2].resp.por_que && /a la obra ZZ Taller Tres, sin foto\)/.test(SM[2].resp.por_que)
+          && await c.locator('[data-bn-cat] [data-bn-motivo]').isVisible() && (await c.locator('[data-bn-cat] [data-bn-motivo]').inputValue()) === '' && (await q.locator(sel).count()) === 1 && (await q.locator('#ct-bn-mem').count()) === 0
+          && sinJerga(SM[2].resp.por_que), `${JSON.stringify(l && [l.args.p_datos, l.args.p_opciones])} · ${await plano(q, `${sel} [data-bn-cat] [data-bn-freno]`)}`);
+        await foto(q, 'f19-cf43-freno');
+        n0 = llamadas.length;
+        await dosToques(q, c.locator('[data-bn-asi]'));
+        l = ultima(n0, 'fn_bandeja_hacer');
+        ok('(C-F43) …su «Así es» (dos toques seguidos) lo registra UNA vez con los datos de la recomendación TAL CUAL (el recibo de ese gasto, su cuenta y su obra; sin obra elegida aquí, sin «recordar» y sin el porqué del freno de la lista): entra a la obra del gasto («…a la obra ZZ Taller Tres»), y el cargo sale de la Bandeja',
+          !!l && cuantas(n0, 'fn_bandeja_hacer') === 1 && l.args.p_movimiento === id && l.args.p_accion === 'gasto' && JSON.stringify(l.args.p_datos) === JSON.stringify(r3.datos) && r3.datos.recibo === -1900034 && r3.datos.proyecto_id === 'taller-ruiz-5b2n'
+          && JSON.stringify(l.args.p_opciones) === '{"fuente":"recomendacion"}' && (await tostada(q)) === `Registrado: ${SM[3].resp.texto.replace(/\.$/, '')}` && /a la obra ZZ Taller Tres\./.test(SM[3].resp.texto) && (await q.locator(sel).count()) === 0,
+          `${JSON.stringify(l && l.args).slice(0, 150)}`);
+      }
+
+      // EL GASTO CAMBIA EN OPERACIONES CON LA TARJETA YA LEÍDA: su «Así es» ya no vale
+      n0 = llamadas.length;
+      await conGuion(q, 'sinfoto_cambio', true);
+      {
+        const SX = F19.guiones.sinfoto_cambio, f4 = SX[0].despues.nuevas[0], id = f4.movimiento_id, r4 = SX[0].despues.leer.tarjetas[id].rec, rx = SX[2].despues.leer.tarjetas[id].rec, sel = `.ct-mov[data-id="${id}"]`;
+        await q.waitForTimeout(300); await pintado(q);
+        c = await fila(q, id);
+        ok('(C-F43) EL GASTO FECHADO DESPUÉS DE QUE EL BANCO LO COBRÓ: la rutina no lo registra, y la tarjeta lo recomienda con ese gasto diciendo por qué no entró solo («…sin foto. No lo registro solo: lo fechaste después de que el banco lo cobró.»)',
+          cuantas(n0, 'fn_bandeja_solo') === 1 && SX[1].resp.registrados.length === 0 && (await c.locator('[data-bn-caja="rec"] [data-bn-t]').textContent()).trim() === r4.texto && (await c.locator('[data-bn-caja="rec"] .ct-bn-por').textContent()).trim() === r4.porque
+          && /sin foto\. No lo registro solo: lo fechaste después de que el banco lo cobró\.$/.test(r4.porque) && (await c.locator('[data-bn-asi]').count()) === 1 && (await c.locator(deOtros).count()) === 0, await plano(q, `${sel} [data-bn-caja="rec"] .ct-bn-por`));
+        n0 = llamadas.length;
+        await tocar(q, c.locator('[data-bn-asi]'));
+        await esperarLlamada(q, n0, 'fn_bandeja_leer'); await pintado(q); await q.waitForTimeout(200);
+        l = ultima(n0, 'fn_bandeja_hacer');
+        c = q.locator(sel);
+        const avX = await tostada(q);
+        const diceX = await diceBanco(c);
+        ok('(C-F43) …y si, CON LA TARJETA YA LEÍDA, el total de ese gasto cambia en Operaciones, su «Así es» NO registra lo que se leyó: la base dice que ese gasto ya no cuadra con el cargo, la pantalla lo avisa («Ese gasto de Operaciones ya no cuadra con este cargo…») y lee la Bandeja otra vez. La tarjeta, que sigue abierta, deja de recomendarlo (sin «Así es») y dice qué corregir («Anotaste en Operaciones un gasto parecido (…) por $41.90, y el banco cobró $39.90. Si es el mismo, corrige el total del gasto en Operaciones…»); la fila dice «Gasto de Operaciones»',
+          !!l && cuantas(n0, 'fn_bandeja_hacer') === 1 && JSON.stringify(l.args.p_datos) === JSON.stringify(r4.datos) && SX[2].resp.hecho === false && SX[2].resp.cambio === true && avX === SX[2].resp.por_que && cuantas(n0, 'fn_bandeja_leer') >= 1
+          && (await c.count()) === 1 && (await c.locator('.ct-mov-fila').getAttribute('aria-expanded')) === 'true' && (await c.locator('[data-bn-aviso]').textContent()).trim() === rx.aviso
+          && /^Anotaste en Operaciones un gasto parecido \(ZZ Oficina Norte, .+\) por \$41\.90, y el banco cobró \$39\.90\. Si es el mismo, corrige el total del gasto en Operaciones y este cargo entra con su obra\.$/.test(rx.aviso)
+          && (await c.locator('[data-bn-asi], [data-bn-op-asi], [data-bn-elige-op], [data-bn-sube]').count()) === 0 && (await pillDe(id)) === 'Gasto de Operaciones' && sinJerga(await c.locator('[data-bn]').innerText()) && diceX === SF_BANCO,
+          `${avX} · ${await pillDe(id)} · ${await plano(q, `${sel} [data-bn-aviso]`)}`);
+        await foto(q, 'f19-cf43-cambio');
+      }
+    }
+
     // -- (sexta vuelta, 6b) LA LÍNEA DE CRÉDITO, APARTE DEL PRÉSTAMO: de uno en uno, con sus intereses (con punto), y sin «Recordarlo» --
     await conGuion(q, 'linea', false);
     {
@@ -7404,12 +7599,17 @@ async function escenaInt15(b, errs) {
     const nota = await plano('#ct-bn-solos .ct-nota'), it = await plano('#ct-bn-solos [data-bn-hecho="cf43-hecho-solo"]');
     ok('…y cuando ENTRA SOLO (la rutina de la base), el aviso lo dice en llano: «Registrado solo: 1 cargo por $58.20, con el gasto que anotaste en Operaciones (su obra y su CO). Está en la Bandeja, en «Registrado solo»: ahí se deshace.»',
       av1 === 'Registrado solo: 1 cargo por $58.20, con el gasto que anotaste en Operaciones (su obra y su CO). Está en la Bandeja, en «Registrado solo»: ahí se deshace.' && llano(av1) && (await q.locator(sel(CF43.unico)).count()) === 0, av1);
-    ok('…en «Registrado solo» sale con su texto («Es el gasto que anotaste en Operaciones…») y su «Deshacer», y la nota de la lista explica por qué entró (cuadra al centavo con ese gasto; lleva su obra y su CO; deshecho, no entra solo otra vez)',
+    // (22-dic) con SOLO ese en la lista, la nota no dice «porque me dijiste que lo de esos comercios entrara así»: de ese comercio no hay regla
+    ok('…en «Registrado solo» sale con su texto («Es el gasto que anotaste en Operaciones…») y su «Deshacer», y la nota de la lista explica por qué entró (cuadra al centavo con un gasto de Operaciones; lleva su obra y su CO; deshecho, no entra solo otra vez), sin hablar de comercios que Edgar no dijo',
       it.includes(CF43_UNICO) && (await q.locator('#ct-bn-solos [data-bn-hecho="cf43-hecho-solo"] [data-bn-deshacer]').count()) === 1 && (await q.locator('#ct-bn-solos [data-bn-solos-op]').count()) === 1
-        && /cuadran al centavo con ese gasto, y llevan su obra y su CO: si deshaces uno, vuelve a la Bandeja y no entra solo otra vez\.$/.test(nota), `${it.slice(0, 160)} · ${nota}`);
+        && nota === 'Entraron solos porque cuadran al centavo con un gasto que anotaste en Operaciones, y llevan su obra y su CO. Si alguno está mal, «Deshacer»: vuelve a la Bandeja y no entra solo otra vez.', `${it.slice(0, 160)} · ${nota}`);
     const av2 = await abrirConRutina(true);
     ok('…y si en la misma pasada entra también uno de un comercio que ya dijiste, el aviso distingue los dos: «Registrado solo: 2 cargos por $68.20, 1 con el gasto que anotaste en Operaciones (su obra y su CO) y el otro de comercios que ya me dijiste. …»',
       av2 === 'Registrado solo: 2 cargos por $68.20, 1 con el gasto que anotaste en Operaciones (su obra y su CO) y el otro de comercios que ya me dijiste. Está en la Bandeja, en «Registrado solo»: ahí se deshace.', av2);
+    const nota2 = await plano('#ct-bn-solos .ct-nota');
+    ok('(22-dic) …y con los dos en «Registrado solo», la nota de la lista dice las dos cosas: la de siempre («Entraron solos porque me dijiste que lo de esos comercios entrara así…») y, aparte, la de los que entraron con su gasto de Operaciones («Los que dicen «el gasto que anotaste en Operaciones» entraron porque cuadran al centavo con ese gasto…»)',
+      (await q.locator('#ct-bn-solos [data-bn-hecho]').count()) === 2 && (await q.locator('#ct-bn-solos [data-bn-solos-op]').count()) === 1
+        && nota2 === 'Entraron solos porque me dijiste que lo de esos comercios entrara así. Si alguno está mal, «Deshacer»: vuelve a la Bandeja, y ahí mismo dices si lo de ese comercio deja de entrar solo. Los que dicen «el gasto que anotaste en Operaciones» entraron porque cuadran al centavo con ese gasto, y llevan su obra y su CO: si deshaces uno, vuelve a la Bandeja y no entra solo otra vez.', nota2);
   }
   {
     const ctx3 = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
@@ -12206,7 +12406,7 @@ async function escenaS18(b, errs) {
       // (11b) y con las capas de la Fase 11b de este árbol, sobre g15a (lo que habrá en producción al pegar lo del 13-nov)
       const hh = f => require('crypto').createHash('sha1').update(fs.readFileSync(path.join(ROOT, f))).digest('hex').slice(0, 12), capas = Object.entries(F12.capturado.capas || {});
       // (5-dic) sobre g16a desde que g15a no está en el banco (rearmar-banco.sh): la misma cadena, con el tablero c16 encima
-      ok('(11b) …sobre g15a (o g16a: la misma cadena con c16), con las capas de la 11b de este árbol pegadas en el orden de producción (c3, c6, c10, c12, c13, c15 y c9 otra vez)', ['g15a', 'g16a'].includes(F12.capturado.plantilla) && capas.length >= 7 && capas.every(([f, v]) => hh(f) === v),
+      ok('(11b) …sobre g15a (o g16a: la misma cadena con c16), con las capas de la 11b de este árbol pegadas en el orden de producción (c3, c6, c10, c12, c13, c15 y c9 otra vez)', (F12.capturado.plantilla === 'g15a' || esG16a(F12.capturado.plantilla)) && capas.length >= 7 && capas.every(([f, v]) => hh(f) === v),
         capas.filter(([f, v]) => hh(f) !== v).map(([f]) => f).join(', ') + ': vuelve a correr node pruebas/conta/f12-capturar.js <bd nueva>'); }
 
     // ==================== LA CÉDULA ====================
@@ -12900,7 +13100,7 @@ async function escenaS18(b, errs) {
       // (11b) y con las capas de la Fase 11b de este árbol, sobre g15a: las costuras que leen las otras páginas (claves «x…») son de ellas
       const capas = Object.entries(F15.capturado.capas || {});
       // (5-dic) sobre g16a desde que g15a no está en el banco (rearmar-banco.sh): la misma cadena, con el tablero c16 encima
-      ok('(11b) …sobre g15a (o g16a: la misma cadena con c16), con las capas de la 11b de este árbol pegadas en el orden de producción (c3, c6, c10, c12, c13, c15 y c9 otra vez)', ['g15a', 'g16a'].includes(F15.capturado.plantilla) && capas.length === 7 && capas.every(([f, v]) => h(path.join(ROOT, f)) === v),
+      ok('(11b) …sobre g15a (o g16a: la misma cadena con c16), con las capas de la 11b de este árbol pegadas en el orden de producción (c3, c6, c10, c12, c13, c15 y c9 otra vez)', (F15.capturado.plantilla === 'g15a' || esG16a(F15.capturado.plantilla)) && capas.length === 7 && capas.every(([f, v]) => h(path.join(ROOT, f)) === v),
         capas.filter(([f, v]) => h(path.join(ROOT, f)) !== v).map(([f]) => f).join(', ') + ': vuelve a correr node pruebas/conta/f15-capturar.js <bd nueva>'); }
 
     // ==================== LA PÁGINA, VACÍA ====================
@@ -14019,7 +14219,7 @@ async function escenaS18(b, errs) {
       // (14-dic, C-F21) c6 en TODAS sus partes de hoy (las que genera partir-c6.py: desde ese día, tres), cada una con su huella
       const partesC6 = fs.readdirSync(path.join(ROOT, 'docs/conta')).filter(f => /^c6-banco-parte\d+\.sql$/.test(f)).map(f => 'docs/conta/' + f);
       ok('Tablero · la base simulada (pantalla-f16.json) se sacó del banco sobre g16a con el c16-tablero.sql, la f16-semilla.sql (con la nómina de Gusto dentro) y las capas de la 11c (c3, c6 en sus partes, c10, c15) de este árbol',
-        F16.capturado.plantilla === 'g16a' && F16.capturado.c16 === h16('docs/conta/c16-tablero.sql') && F16.capturado.semilla === h16('pruebas/conta/f16-semilla.sql') && F16.capturado.semilla_nomina == null &&
+        esG16a(F16.capturado.plantilla) && F16.capturado.c16 === h16('docs/conta/c16-tablero.sql') && F16.capturado.semilla === h16('pruebas/conta/f16-semilla.sql') && F16.capturado.semilla_nomina == null &&
         capas16.length === 3 + partesC6.length && partesC6.every(f => (F16.capturado.capas || {})[f] !== undefined) && capas16.every(([f, v]) => fs.existsSync(path.join(ROOT, f)) && h16(f) === v),
         `capturado c16 ${F16.capturado.c16}${F16.capturado.c16_del_arbol === false ? ' (el prototipo, no el del árbol)' : ''}, semilla ${F16.capturado.semilla}${F16.capturado.semilla_nomina ? ` + la de la nómina aparte (${F16.capturado.semilla_nomina})` : ''}; hoy c16 ${h16('docs/conta/c16-tablero.sql')}, semilla ${h16('pruebas/conta/f16-semilla.sql')}${capas16.filter(([f, v]) => h16(f) !== v).map(([f]) => `; ${f} cambió`).join('')}: integra el c16 y la semilla de la nómina en el árbol y vuelve a correr node pruebas/conta/f16-capturar.js <bd nueva>`);
       // ((11c) la marca del c16 de verdad: el prototipo con el que se hizo la pantalla era la 2026111401; la primera vuelta de la fase, la

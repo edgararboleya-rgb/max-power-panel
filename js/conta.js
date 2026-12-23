@@ -3931,6 +3931,9 @@
     : t.sabe === "prestamista"
       ? (num(m.monto) > 0 ? "El banco dice que este dinero lo deposita un prestamista: es una deuda, no el pago de un cliente. Si no es eso, elígelo arriba, en la lista." : "El banco dice que este dinero va a un prestamista: es la cuota de un préstamo. Si no es eso, elígelo arriba, en la lista.")
     : t.sabe === "edgar" ? "El banco dice que este dinero lo mandaste tú: es dinero tuyo a la empresa, no el pago de un cliente. Si no es eso, elígelo arriba, en la lista."
+    // (22-dic, C-F43) el cargo de un gasto de Operaciones SIN FOTO: el banco lo escribe como un recibo que espera («…Un gasto no entra
+    // al libro sin su papel… Resuélvelo allí»), justo lo contrario de lo que su tarjeta dice arriba (se registra con ese gasto, sin foto)
+    : t.rec && t.rec.sin_foto ? "El banco lo tiene como un cargo que espera su recibo. Aquí no hace falta: tiene que ver con un gasto que anotaste en Operaciones sin foto, y lo que toca hacer lo dice esta tarjeta, arriba. Si es otra compra, elígela arriba, en la lista."
     : bnLlano(bnSinVisita(m.texto, t));
   // (quinta vuelta) LA IA DE ANTES Y «SEGÚN YO» NO SE PINTAN EN UN MOVIMIENTO DEL QUE LA APP SABE DE QUIÉN ES (`sabe`: el banco mismo nombra
   // a un prestamista, o dice que el dinero lo mandó Edgar). La IA de antes propone una cuenta de gasto para todo cargo sin recibo: la
@@ -4954,7 +4957,10 @@
     // (lo que el banco decía y la tarjeta nueva tapaba) de una compra para una obra suele haber recibo, y el recibo es quien dice la
     // obra: subirlo es mejor que contestarla aquí. Si se registra aquí y el recibo llega después, la Bandeja lo cambia o lo pregunta
     // (solo en la compra a un COMERCIO: de un Zelle a una persona o de un traspaso no hay recibo que subir)
-    const sube = num(m.monto) < 0 && m.motivo === "sin_ticket" && t.clase === "comercio" && (!rec || (!rec.accion && !rec.aviso) || ((rec.accion === "gasto" || rec.accion === "ia") && reglaObra((rec.datos || {}).cuenta) === "obligatoria"));
+    // (22-dic, C-F43) ni en el cargo que se recomienda CON SU GASTO DE OPERACIONES SIN FOTO (el cargo llegó antes de que Edgar anotara
+    // el gasto, y el banco lo sigue teniendo «sin ticket»): su tarjeta dice que, si después sube la foto, se queda con este registro;
+    // debajo, «…si el recibo llega después, te aviso arriba para cambiarlo» decía lo contrario
+    const sube = num(m.monto) < 0 && m.motivo === "sin_ticket" && t.clase === "comercio" && !bnDeOperaciones(rec) && (!rec || (!rec.accion && !rec.aviso) || ((rec.accion === "gasto" || rec.accion === "ia") && reglaObra((rec.datos || {}).cuenta) === "obligatoria"));
     return `<section class="ct-bn" data-bn>${t.deshecho && !(rec && rec.deshecha) ? `<p class="ct-nota ct-bn-deshecho" data-bn-deshecho>Deshiciste lo que se había registrado de este movimiento: ya no entra solo, te lo pregunto.</p>` : ""}${arriba}${pagadorHTML(m, t)}
       ${sube ? `<p class="ct-nota ct-bn-sube" data-bn-sube>¿Tienes la foto del recibo de esta compra? Súbela a su obra y este cargo se casa solo con ella. Si lo registras aquí y el recibo llega después, te aviso arriba para cambiarlo.</p>` : ""}
       ${bnCfg().dimelo === false ? "" : `<form class="ct-bn-dim" data-bn-dim novalidate>
@@ -5958,6 +5964,8 @@
     const cobs = cobsTodas.slice(-BN_COBRADAS_VER).reverse(), nCobF = new Set(cobs.map(r => String(r.id))).size;
     bnVistoSolos(solos);
     const total = solos.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0), nuevos = solos.filter(bnEsNuevo).length;
+    // (22-dic, C-F43) los que entraron con su gasto de Operaciones sin foto: lo dice su texto (la base no los marca de otra forma aquí)
+    const nSolosOp = solos.filter(r => /que anotaste en Operaciones/.test(r.texto || "")).length;
     const partes = [
       // LO DEL CONTROL de la Bandeja que Edgar tiene que saber, en llano (lo dice la base; antes solo lo veía quien pegaba el SQL)
       ctl.map(k => `<p class="ct-aviso ${k.nivel === "cuadre" ? "bad" : "warn"} ct-bn-control" data-bn-control="${esc(k.orden)}"${k.nivel === "cuadre" ? ` role="alert"` : ""}>${esc(k.texto || "")}</p>`).join(""),
@@ -5986,7 +5994,10 @@
       solos.length ? `<details class="ct-bn-lista ct-bn-solos" id="ct-bn-solos"${S.bn.abiertas.solos || nuevos ? " open" : ""}>
         <summary><b>Registrado solo</b> · ${plural(solos.length, "cargo", "cargos")} en los últimos ${BN_DIAS_SOLOS} días · <span class="ct-num">${fmt(total)}</span>${nuevos ? ` ${pill(nuevos === 1 ? "1 nuevo" : `${nuevos} nuevos`, "ok")}` : ""}</summary>
         <div class="ct-bn-hechos">${solos.map(bnHechoItHTML).join("")}</div>
-        <p class="ct-nota">Entraron solos porque me dijiste que lo de esos comercios entrara así. Si alguno está mal, «Deshacer»: vuelve a la Bandeja, y ahí mismo dices si lo de ese comercio deja de entrar solo.${solos.some(r => /que anotaste en Operaciones/.test(r.texto || "")) ? ` <span data-bn-solos-op>Los que dicen «el gasto que anotaste en Operaciones» entraron porque cuadran al centavo con ese gasto, y llevan su obra y su CO: si deshaces uno, vuelve a la Bandeja y no entra solo otra vez.</span>` : ""}</p>
+        <p class="ct-nota">${nSolosOp === solos.length
+          // (22-dic, C-F43) TODOS entraron con su gasto de Operaciones: de ninguno dijo Edgar «que lo de ese comercio entre solo»
+          ? `<span data-bn-solos-op>Entraron solos porque cuadran al centavo con un gasto que anotaste en Operaciones, y llevan su obra y su CO. Si alguno está mal, «Deshacer»: vuelve a la Bandeja y no entra solo otra vez.</span>`
+          : `Entraron solos porque me dijiste que lo de esos comercios entrara así. Si alguno está mal, «Deshacer»: vuelve a la Bandeja, y ahí mismo dices si lo de ese comercio deja de entrar solo.${nSolosOp ? ` <span data-bn-solos-op>Los que dicen «el gasto que anotaste en Operaciones» entraron porque cuadran al centavo con ese gasto, y llevan su obra y su CO: si deshaces uno, vuelve a la Bandeja y no entra solo otra vez.</span>` : ""}`}</p>
       </details>` : "",
       rec.length ? `<details class="ct-bn-lista ct-bn-recientes" id="ct-bn-recientes"${S.bn.abiertas.recientes ? " open" : ""}>
         <summary><b>Lo que contestaste estos días</b> · ${plural(rec.length, "movimiento", "movimientos")}</summary>

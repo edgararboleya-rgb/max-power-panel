@@ -4261,6 +4261,159 @@ hoy, de dos bases del banco (una con las capas de antes y otra con las de
 hoy enteras); si cambia una capa, cambia su huella y hay que rehacerlo
 entero y comparar otra vez la foto del catálogo.
 
+### C-F43 (22-dic): la pantalla
+
+Lo de `js/conta.js` de C-F43 quedó a medias el 20-dic (los botones de
+«¿Cuál es?» que traen su acción, la recomendación fija y los textos de
+«Registrado solo») y se terminó aquí, mirándolo contra lo que contesta el
+banco de pruebas con las capas terminadas. No cambia qué se registra: eso
+lo deciden las capas. Lo que hace la pantalla:
+
+- **La recomendación fija.** Una recomendación «gasto» que trae `recibo` en
+  sus datos es el gasto de Operaciones: la obra, la cuenta y el CO son los
+  de ese gasto. No lleva lista de obras, ni «Repartir entre obras», ni
+  «Recordarlo»; debajo va la línea de Operaciones (`porque`: el día, la
+  obra, el CO, la nota, «sin foto», y si no entró solo, por qué). Su «Así
+  es» manda los datos tal cual.
+- **Los botones que traen su acción.** En «¿Cuál es?» (dos gastos del mismo
+  monto) y en lo deshecho («Es ese gasto»), cada botón trae lo que se
+  registraría (`accion: gasto`, `datos: {recibo}`), no una opción del
+  banco: tocarlo no llama a nada, enseña el texto con «Así es» y «No es
+  esa», y «Así es» manda eso mismo como recomendación.
+- **«Registrado solo».** El aviso dice con qué entró («…con el gasto que
+  anotaste en Operaciones (su obra y su CO)…», o las dos cosas si en la
+  misma pasada entró también algo de una regla), y la nota de la lista lo
+  explica.
+
+Tres retoques que salieron al compararlo con el banco (22-dic):
+
+1. **«Lo que dice el banco», en «Más opciones».** Para el banco (c6) ese
+   cargo es un recibo que espera su foto, y su texto lo dice con palabras
+   de programa y manda a «resolverlo allí», justo lo contrario de la
+   tarjeta de arriba. En las tarjetas de estos cargos (`rec.sin_foto`) la
+   pantalla dice en llano que aquí no hace falta y que lo que toca hacer
+   está arriba. El texto de c6 no se tocó (ver «Lo que queda en las capas»).
+2. **«¿Tienes la foto del recibo de esta compra?…»** ya no sale debajo de
+   una recomendación con su gasto de Operaciones. Pasaba cuando el cargo
+   llegó antes de que se anotara el gasto (el banco lo sigue teniendo «sin
+   ticket»): la nota decía «si el recibo llega después, te aviso arriba
+   para cambiarlo», y la tarjeta, «si después subes su foto, se queda con
+   este registro».
+3. **La nota de «Registrado solo»** cuando todo lo que hay ahí entró con su
+   gasto de Operaciones: ya no empieza por «Entraron solos porque me
+   dijiste que lo de esos comercios entrara así…» (de esos comercios Edgar
+   no dijo nada). Mezclados, dice las dos cosas, como antes.
+
+**Las pruebas.** `f19-capturar.js` lleva cuatro guiones nuevos, con datos
+inventados («ZZ…»); en cada uno el gasto sin foto y su cargo nacen dentro
+del guion, así que la semilla y la Bandeja del principio no cambian. Cada
+guion comprueba al capturar lo que la base contestó (si una capa cambia de
+idea, la captura falla y lo dice):
+
+- `sinfoto`: un gasto y su cargo, sin dudas: se recomienda, la rutina lo
+  registra sola, se deshace, la rutina corre otra vez y no lo toca, y «Es
+  ese gasto» lo une otra vez.
+- `sinfoto_cual`: dos gastos del mismo monto en dos obras y un cargo: no se
+  elige solo; «¿Cuál es?», y el segundo botón registra su gasto.
+- `sinfoto_mano`: el cargo llegó antes que el gasto y nada lo confirma: no
+  entra solo; contestado a mano con otra obra, la Bandeja frena y pide el
+  porqué; con su «Así es», entra con la obra del gasto.
+- `sinfoto_cambio`: el gasto se fechó después del cargo (no entra solo) y,
+  con la tarjeta ya leída, su total cambia en Operaciones: el «Así es» de
+  lo leído contesta «cambio» y la tarjeta pasa a decir qué corregir.
+
+`pantalla.js` los repite en la escena de la fase 19 (16 comprobaciones,
+«(C-F43)»): la base simulada solo contesta a la llamada que se capturó, con
+esos datos y esas opciones, ni una llave de más. Dos toques seguidos en
+cada «Así es» y en «Deshacer» dan una sola llamada. La escena 4b de la
+integración (`SOLO=int15`, con una base hecha a mano) sigue, con la nota de
+la lista al día y una comprobación más (los dos tipos juntos). Con el
+`conta.js` de antes de los tres retoques, 5 de las 16 salen en rojo (las
+que miran «Lo que dice el banco», la nota de la foto y la nota de la
+lista), y 1 de la escena 4b.
+
+**Las capturas, otra vez del banco.** Las cuatro (`pantalla-f12.json`,
+`-f15`, `-f16` y `-f19`) ya estaban viejas en el árbol de antes de C-F43
+(`7452eb8`): `pantalla.js` entera daba ahí 4 comprobaciones en rojo, las
+cuatro de «la base simulada está al día con el árbol» (y 1.756 en verde);
+y C-F43 cambió después c3, c6 y c17. Se sacaron otra vez con sus
+capturadores, sin tocar ninguna a mano.
+
+En este banco no había plantilla `g16a` y cada sesión solo puede crear las
+bases de su prefijo, así que se armó una igual, `cf43b_g16a`: la cadena
+c1…c16 del árbol de antes de C-F43, con la receta de siempre.
+
+```bash
+cd /home/user/max-power-panel/pruebas/conta
+D=../../docs/conta   # (para la plantilla: las capas del árbol de ANTES del cambio)
+export PGPORT=5433
+./correr.sh mia_g16a 03-storage-simulacro.sql $D/c1-plan-de-cuentas.sql $D/c2-libro.sql \
+  $D/c3-puentes.sql 06-produccion-facturas.sql $D/c4-estados.sql $D/c6-banco.sql 05-puentes-correr.sql
+runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -h /var/run/postgresql -p 5433 -d mia_g16a \
+  -f ../seguridad/00-vault-shim.sql
+for f in c7-plaid s1-mfa p1-stripe c8-contador c9-cierre c10-costo-obra c11-emision c12-wip \
+         c13-cedula c14-subs c15-nomina c16-tablero; do
+  PGPASSWORD=editor_sql psql -X -q -1 -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5433 -U editor_sql \
+    -d mia_g16a -o /dev/null -f $D/$f.sql
+done
+# y las capturas, con el árbol de hoy encima de esa plantilla
+cd ../.. && for n in 12 15 16 19; do node pruebas/conta/f$n-capturar.js mia_c$n mia_g16a; done
+```
+
+Que esa plantilla da lo mismo que `g16a` se comprobó antes de usarla:
+capturando sobre ella con el árbol de antes y comparando hoja por hoja con
+las capturas que estaban en el repositorio. f19: 12 hojas distintas de
+58.607 (el nombre de la plantilla, el orden de dos compras iguales y un
+tiempo); f12: 3 de 14.823 (el nombre y el orden de dos filas de un CSV);
+f15, con cada lista de filas resuelta: 21 de 23.017 (el nombre y el orden
+de filas del mismo día); f16: 108 de 36.939 aparte de los tiempos, todas
+en «conexiones» y en las alarmas de «cobros en línea», por la edad de la
+instalación: una plantilla recién armada todavía no dice «la rutina no ha
+corrido nunca desde que se instaló» ni «Su revisión automática nunca ha
+corrido» (la de siempre llevaba días instalada), así que sale con un
+problema menos en cada sitio. Ninguna escena de `pantalla.js` miraba eso.
+Las capturas guardan de qué plantilla salieron; las comprobaciones de
+`pantalla.js` que pedían `g16a` aceptan también `<prefijo>_g16a`
+(`esG16a`).
+
+**Corridas** (22-dic, con el árbol de hoy):
+
+- `pantalla.js` entera: 1.788 en verde, ninguna en rojo, «Todo en orden»
+  (unos 19 minutos). Antes de C-F43 (el árbol `7452eb8` con sus capturas):
+  1.756 en verde y 4 en rojo. Las 28 de más: las 16 de la fase 19 y 12 de
+  la escena 4b de la integración (11 venían del 20-dic; 1 es de hoy).
+- `SOLO=f19`: 306 en verde (290 antes de los guiones nuevos); `SOLO=int15`:
+  44 (43 antes).
+- `pruebas/e*.js` (las 20, una detrás de otra): todas en verde, con las
+  mismas cuentas que antes de tocar `conta.js` (e0 34, e9 29, e11 42,
+  e12 29, e13 42, e14 13, e25 30, e27 127, e34 10, e35 32, e36 15, e37 18,
+  e38 10, e39 37, e40 19, e41 13, e42 13, e43 21, e44 21, e45 20).
+
+**Lo que queda en las capas** (la pantalla no lo arregla; no se tocó SQL):
+
+- El texto de c6 para el cargo cuyo ticket es un gasto sin foto («…espera
+  en la bandeja de los puentes (puentes_bandeja…)… Un gasto no entra al
+  libro sin su papel… Resuélvelo allí…») sigue saliendo donde se enseñe el
+  texto del banco fuera de la Bandeja nueva.
+- Lo que la rutina registró sola llega a «Registrado solo» sin marca
+  (`solos` no trae `sin_foto`, que sí viene en lo que devuelve la rutina):
+  la pantalla lo reconoce por su texto («…que anotaste en Operaciones…»).
+- Con `recibo` en los datos, la base toma la obra, la cuenta y el CO del
+  gasto como esté en ese momento. Si la obra del gasto cambia en
+  Operaciones con la tarjeta ya leída (mismo total y misma fecha), el «Así
+  es» de lo leído registra a la obra nueva sin avisar «cambio»; lo dice el
+  aviso de «Registrado: …», pero la tarjeta enseñaba la obra de antes.
+- Después de un cambio grande del total, el cargo se queda con la propuesta
+  del banco de cuando cuadraba (`ticket_en_bandeja`) hasta que el banco lo
+  mire otra vez, y su tarjeta dice «Ya subiste el recibo de esta compra,
+  pero le falta un dato…» de un gasto que no tiene foto.
+- Contestado a mano con otra obra, `fn_bandeja_validar` dice que está bien
+  y el freno llega al registrar (`fn_bandeja_hacer`): la pantalla lo enseña
+  entonces, con su porqué.
+- «No entró solo porque lo de «entra solo» está apagado.» es también lo que
+  dice la tarjeta cuando lo apagado es solo la casilla de estos gastos
+  (`solo_sin_foto`), que en esta versión no tiene interruptor en pantalla.
+
 ## 0b. La prueba final en el banco, de cero
 
 Lo mismo que los pasos 1 a 11 de arriba, sin tocar producción. Tarda segundos:
