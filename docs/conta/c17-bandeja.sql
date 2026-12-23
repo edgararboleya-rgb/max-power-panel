@@ -609,6 +609,43 @@
 --     también se le cuenta al dueño. Pruebas: de la 165 a la 171 y la 144
 --     (cambia); y en c6-pruebas.sql, la 222 y la 223 (la puerta
 --     fn_banco_unir_gasto).
+--   (Cierre de la revisión del 23-dic, la misma marca) Lo que quedaba:
+--   · CONTESTADO UN GASTO SIN FOTO, EL OTRO CARGO QUE LO NOMBRABA SE MIRA
+--     OTRA VEZ (fn_bandeja_unir, y la unión que hace sola fn_bandeja_solo):
+--     al unir, separar o quitar un «son dos compras», los cargos pendientes
+--     cuya propuesta nombra ese gasto se miran en ese momento (hasta 12; lo
+--     que falle al mirar no tumba la respuesta). Su tarjeta seguía diciendo
+--     «parece la que ya anotaste en Operaciones sin foto» hasta la
+--     siguiente pasada del banco. Prueba: la 182.
+--   · LO QUE ENTRÓ SOLO POR SU COMERCIO Y SE DESHIZO EN BANCO NO VUELVE A
+--     ENTRAR SOLO (fn_bandeja_solo, fn_bandeja_hacer con fuente «solo» y
+--     «esperan», y la razón de la tarjeta en fn_bandeja_recomendar): la
+--     guarda «nadie deshizo antes un registro de este cargo» que ya tenía
+--     el gasto sin foto vale ahora también para la regla de un comercio
+--     (deshacer en Banco no toca la fila de bandeja_hechos, y la rutina lo
+--     registraba otra vez). Prueba: la 183.
+--   · «¿CUÁL ES?» CON UNA CUENTA QUE NO LLEVA OBRA (fn_bandeja_sin_foto_rec):
+--     ni el aviso ni los botones nombran la obra ni el CO; el botón lleva
+--     la nota del gasto. Prueba: la 184.
+--   · «ES EL QUE YA REGISTRÉ» CON AQUEL REGISTRO EN UN MES CERRADO
+--     (fn_bandeja_sin_foto_rec): su confirmación dice con qué fecha quedan
+--     lo deshecho y el registro nuevo. Prueba: la 185.
+--   · EL DEPÓSITO QUE CASA JUSTO CON UNA FACTURA QUE NO ESTÁ EN EL LIBRO
+--     (fn_bandeja_hacer y fn_bandeja_recomendar): ni el aviso ni el «Ojo»
+--     mandan a «El pago de una factura», que con esa factura dice que no;
+--     dicen que lo deje esperando y avise. Prueba: la 181 (cambia).
+--   · «DÍMELO» (fn_bandeja_dimelo_guardar): a la frase que solo duda no se
+--     le dice «Escribiste que es tuyo» («No me quedó claro si es tuyo o de
+--     la empresa: elige tú cuál es.»), y si la IA entendió un aporte y la
+--     frase solo duda, también se pregunta (salvo que la frase misma diga
+--     que lo presta, lo aporta, lo pone o lo mete: ahí queda listo, como
+--     antes). Pruebas: la 161 y la 163 (cambian) y la 24 (una frase).
+--   · EL PORQUÉ DE «ES MÍO, NO DE LA EMPRESA» (fn_bandeja_hacer): con menos
+--     de 3 letras o números no vale, como los demás porqués. Prueba: la 186.
+--   · LO QUE LA BANDEJA LEE (fn_bandeja_leer): su `config` trae
+--     `solo_sin_foto`. Prueba: la 187.
+--   La 188 no guarda un arreglo: es una caracterización de lo que pasa hoy
+--   con un cargo que es la suma de dos gastos sin foto (C-F47, sin hacer).
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -5030,7 +5067,21 @@ begin
                                                  then format('Aquel registro no dice lo mismo que el gasto. Voy a deshacer el registro de ese '
                                                              'cargo y a registrarlo otra vez con lo del gasto (%s«%s»). Lo de antes queda '
                                                              'anulado y escrito.', coalesce((e->>'obra') || coalesce(', CO «' || (e->>'co') || '»', '') || ', ', ''),
-                                                             fn_bandeja_cuenta_llana(e->>'cuenta')) end)))
+                                                             fn_bandeja_cuenta_llana(e->>'cuenta'))
+                                                      -- (23-dic, revisión) EL MES DE AQUEL REGISTRO YA ESTÁ CERRADO: lo deshecho y el registro
+                                                      -- nuevo llevan la fecha del primer día abierto. Se dice antes de tocar, con las
+                                                      -- mismas palabras que el aviso del gasto (fn_bandeja_en_banco)
+                                                      || coalesce((select format(' El mes de ese cargo ya está cerrado: lo deshecho y el registro '
+                                                                                 'nuevo quedan con fecha del %s, el primer día abierto.',
+                                                                                 fn_bandeja_dia(min(pa.desde)))
+                                                                     from movimientos_banco m2
+                                                                     join asientos a2 on a2.id = m2.asiento_id
+                                                                     join periodos pa on pa.tipo = 'mes' and pa.estado = 'abierto' and pa.desde > a2.fecha_contable
+                                                                    where m2.id::text = e->'otro_registrado'->>'movimiento'
+                                                                      and not exists (select 1 from periodos pe
+                                                                                       where pe.tipo = 'mes' and pe.estado = 'abierto'
+                                                                                         and a2.fecha_contable between pe.desde and pe.hasta)
+                                                                   having min(pa.desde) is not null), '') end)))
                          else '[]'::jsonb end);
     end if;
     v_raz := case sf->>'por'
@@ -5054,17 +5105,26 @@ begin
              'datos', jsonb_strip_nulls(jsonb_build_object('cuenta', t.g->>'cuenta', 'proyecto_id', t.g->>'proyecto_id', 'co', t.g->>'co',
                                                            'recibo', t.g->'recibo')),
              'texto', fn_bandeja_sin_foto_validar(m.monto, jsonb_build_object('recibo', t.g->'recibo'), sf)->>'texto',
-             'boton', concat_ws(' · ', fn_bandeja_cuenta_llana(t.g->>'cuenta'), t.g->>'obra', 'CO ' || (t.g->>'co'),
+             -- (23-dic, revisión) LA CUENTA DE ESE GASTO NO LLEVA OBRA (la gasolina, un activo): su botón no nombra la obra ni el CO
+             -- (lo que se registra no los lleva; como la tarjeta de un solo gasto). En su lugar, la nota del gasto, si la tiene
+             'boton', concat_ws(' · ', fn_bandeja_cuenta_llana(t.g->>'cuenta'),
+                                case when k.sob then '«' || nullif(left(btrim(coalesce(t.g->>'nota', '')), 40), '') || '»' else t.g->>'obra' end,
+                                case when not k.sob then 'CO ' || (t.g->>'co') end,
                                 fn_bandeja_dia((t.g->>'fecha')::date))) order by t.n)
       into v_el
       from jsonb_array_elements(sf->'estrictos') with ordinality as t(g, n)
+      cross join lateral (select coalesce((select c2.regla_obra = 'prohibida' from cuentas c2 where c2.codigo = t.g->>'cuenta'), false) as sob) k
      where t.n <= 6;
     return jsonb_build_object(
       'fuente', 'app', 'sin_foto', true, 'pill', '¿Cuál es?', 'elige', v_el,
       'aviso', format('Anotaste en Operaciones %s gastos de %s esos días: %s. ¿Cuál es este cargo? (Si es el mismo anotado dos veces, '
                       'anula uno en Operaciones.)', case v_n when 2 then 'dos' when 3 then 'tres' else v_n::text end, v_usd,
-                      (select string_agg(format('%s a %s (%s)', case when t.n = 1 then 'uno' else 'otro' end, t.g->>'obra',
-                                                fn_bandeja_dia((t.g->>'fecha')::date)), case when t.n = v_n then ' y ' else ', ' end order by t.n)
+                      (select string_agg(case when coalesce((select c2.regla_obra = 'prohibida' from cuentas c2 where c2.codigo = t.g->>'cuenta'), false)
+                                              then format('%s de «%s» (%s)', case when t.n = 1 then 'uno' else 'otro' end,
+                                                          fn_bandeja_cuenta_llana(t.g->>'cuenta'), fn_bandeja_dia((t.g->>'fecha')::date))
+                                              else format('%s a %s (%s)', case when t.n = 1 then 'uno' else 'otro' end, t.g->>'obra',
+                                                          fn_bandeja_dia((t.g->>'fecha')::date)) end,
+                                         case when t.n = v_n then ' y ' else ', ' end order by t.n)
                          from jsonb_array_elements(sf->'estrictos') with ordinality as t(g, n))));
   end if;
   -- ninguno cuadra: lo que se le parece, y por qué no se une
@@ -5107,7 +5167,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) to authenticated;
-comment on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) is 'c17: (C-F43) la tarjeta de un cargo que cuadra (o casi) con un gasto de Operaciones sin foto: la recomendación «gasto» con su recibo, su obra y su CO (y por qué no entró solo), la pregunta con un botón por gasto si cuadran varios o si ese registro se deshizo, el aviso de lo que se le parece y no se une, {nota} si solo es algo que decir, o nulo. Con lo de ese cargo ya calculado (fn_bandeja_sin_foto_de) no hace las cuentas otra vez; sin ello, las hace para su cargo. No escribe nada.';
+comment on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) is 'c17: (C-F43) la tarjeta de un cargo que cuadra (o casi) con un gasto de Operaciones sin foto: la recomendación «gasto» con su recibo, su obra y su CO (y por qué no entró solo), la pregunta con un botón por gasto si cuadran varios o si ese registro se deshizo, el aviso de lo que se le parece y no se une, {nota} si solo es algo que decir, o nulo. Con lo de ese cargo ya calculado (fn_bandeja_sin_foto_de) no hace las cuentas otra vez; sin ello, las hace para su cargo. No escribe nada. (Cierre de la revisión del 23-dic) La pregunta con un botón por gasto no nombra la obra ni el CO si la cuenta de ese gasto no los lleva (el botón lleva su nota); y la confirmación de «Es el que ya registré» dice con qué fecha quedan lo deshecho y el registro nuevo si el mes de aquel registro ya cerró.';
 
 -- ---------------------------------------------------------------------
 -- 7c. (23-dic-2026, C-F44) EL GASTO DE OPERACIONES SIN FOTO CUYO CARGO YA
@@ -5495,6 +5555,7 @@ declare
   v_por    text;
   v_cod    text;
   v_num    text;
+  v_otro   uuid;
 begin
   v_quien := fn_bandeja_quien();
   if p_mov is null or p_recibo is null then
@@ -5606,6 +5667,27 @@ begin
                                                 then 'Ese gasto y el registro de ese cargo ya no dicen lo mismo: míralo otra vez.'
                                               else coalesce(fn_bandeja_llano(regexp_replace(v_por, '\s*\(asiento [^)]*\)', '', 'g')), v_por) end);
   end;
+  -- (23-dic, revisión) LOS OTROS CARGOS QUE NOMBRABAN ESE GASTO SE MIRAN OTRA VEZ, AHORA. Un cargo PENDIENTE del mismo monto guarda en
+  -- su propuesta «parece la compra de ese gasto»; contestado aquí el gasto (unido a otro cargo, separado, o dicho que son dos
+  -- compras), esa tarjeta seguía diciendo «Esta compra parece la que ya anotaste en Operaciones sin foto…» hasta la siguiente
+  -- pasada del banco, y ya no era verdad. Como hace fn_bandeja_hacer en su caso: pocos (12), y lo que falle al mirar no tumba la
+  -- respuesta, que ya está dada (la siguiente pasada del banco lo mira). Una cancelación no se traga nunca
+  for v_otro in
+    select mm.id from movimientos_banco mm
+     where mm.estado = 'pendiente' and mm.id <> p_mov and mm.propuesta->>'motivo' = 'ticket_en_bandeja'
+       and exists (select 1 from jsonb_array_elements(case when jsonb_typeof(mm.propuesta->'tickets_bandeja') = 'array'
+                                                           then mm.propuesta->'tickets_bandeja' else '[]'::jsonb end) t
+                    where t->>'recibo' = p_recibo::text)
+     order by mm.fecha, mm.id limit 12
+  loop
+    begin
+      perform fn_banco_casar(v_otro);
+    exception when others then
+      if sqlstate like '57%' then
+        raise;
+      end if;
+    end;
+  end loop;
   select a.numero into v_num from movimientos_banco mb join asientos a on a.id = mb.asiento_id where mb.id = p_mov;
   return jsonb_strip_nulls(jsonb_build_object(
     'hecho', true, 'que', v_que, 'movimiento_id', p_mov, 'recibo', p_recibo, 'texto', v_txt,
@@ -5614,7 +5696,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_unir(uuid, bigint, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_unir(uuid, bigint, jsonb) to authenticated;
-comment on function public.fn_bandeja_unir(uuid, bigint, jsonb) is 'c17: (C-F44) lo que el dueño contesta de un gasto de Operaciones sin foto y su cargo YA registrado: unirlos (el libro no se mueve), separarlos o decir que son dos compras (con su motivo), quitar ese «no», corregir el registro con lo del gasto (deshace y registra otra vez, todo o nada) o cambiar la obra del gasto por la del registro. Todo por las puertas del banco; lo que la regla no deja devuelve {hecho: false, por_que} sin cambiar nada.';
+comment on function public.fn_bandeja_unir(uuid, bigint, jsonb) is 'c17: (C-F44) lo que el dueño contesta de un gasto de Operaciones sin foto y su cargo YA registrado: unirlos (el libro no se mueve), separarlos o decir que son dos compras (con su motivo), quitar ese «no», corregir el registro con lo del gasto (deshace y registra otra vez, todo o nada) o cambiar la obra del gasto por la del registro. Todo por las puertas del banco; lo que la regla no deja devuelve {hecho: false, por_que} sin cambiar nada. (Cierre de la revisión del 23-dic) Hecha la respuesta, los otros cargos pendientes cuya propuesta nombraba ese gasto se miran otra vez en ese momento (hasta 12; lo que falle al mirar no tumba la respuesta): su tarjeta deja de decir que parecen la compra de ese gasto.';
 
 -- ---------------------------------------------------------------------
 -- 8. VALIDAR una acción de la LISTA CERRADA para un movimiento: lo que
@@ -7492,6 +7574,7 @@ declare
   sf       jsonb;
   v_sft    text;
   v_mio    boolean := false;
+  v_corto  boolean := false;   -- (23-dic, revisión) el porqué de «es mío» llegó con menos de 3 letras o números
   v_exa    text;
   v_flojo  boolean := false;
   v_linea  text;
@@ -7526,7 +7609,15 @@ begin
   -- (23-dic, C-F45) «ES MÍO, NO DE LA EMPRESA» EN UN DEPÓSITO (personal con tipo «mio»). v_regla: la línea que queda en el libro
   -- cuando lo de ese remitente ya está recordado como suyo (una persona por Zelle) y Edgar lo confirma con un toque
   v_mio := p_accion = 'personal' and m.monto > 0 and coalesce(d->>'tipo', '') = 'mio' and m.estado = 'pendiente';
-  if v_mio and v_fuente in ('recomendacion', 'dimelo', 'mas') and (c ? 'clave') and exists (select 1 from bandeja_memoria bm where bm.clave = c->>'clave' and bm.activa and bm.accion = 'personal'
+  -- (23-dic, revisión) SU PORQUÉ NO ES UNA O DOS LETRAS. Los demás porqués de la app piden al menos 3 caracteres (deshacer, separar
+  -- un gasto de su cargo, ignorar un movimiento); este entraba con «a», «..» o «12» y así quedaba escrito en el libro. Ahora, con
+  -- menos de 3 letras o números, es como no haber escrito nada: no se registra, se dice que es muy corto y se pide otra vez (ni
+  -- lo cubre la línea de su regla: si escribió algo, que diga algo). El freno que hubiera sigue en pie, con su huella
+  v_corto := v_mio and v_motivo is not null and length(regexp_replace(v_motivo, '[^A-Za-z0-9áéíóúüñÁÉÍÓÚÜÑ]', '', 'g')) < 3;
+  if v_corto then
+    v_motivo := null;
+  end if;
+  if v_mio and not v_corto and v_fuente in ('recomendacion', 'dimelo', 'mas') and (c ? 'clave') and exists (select 1 from bandeja_memoria bm where bm.clave = c->>'clave' and bm.activa and bm.accion = 'personal'
                      and bm.clase = 'zelle_de' and coalesce(bm.datos->>'tipo', 'mio') = 'mio') then
     v_regla := format('Dinero personal del dueño que entró a la cuenta de la empresa (%s): regla suya en la Bandeja, confirmada con un toque', c->>'nombre');
   end if;
@@ -7583,7 +7674,9 @@ begin
             and coalesce((select g.solo and abs(m.monto) <= g.solo_tope from bandeja_config g where g.id = 1), false)
             and mem.clave is not null
             and fn_bandeja_memoria_vale(p_accion || '|' || coalesce(d->>'cuenta', ''), mem.sugerida, m.desc_norm)
-            and not exists (select 1 from bandeja_hechos h where h.movimiento_id = m.id and h.deshecho_el is not null)) then
+            and not exists (select 1 from bandeja_hechos h where h.movimiento_id = m.id and h.deshecho_el is not null)
+            -- (23-dic, revisión) ni si un registro de este cargo se deshizo EN BANCO (como arriba, con el gasto sin foto)
+            and not exists (select 1 from banco_casados bc where bc.movimiento_id = m.id and bc.deshecho_el is not null)) then
       return jsonb_build_object('hecho', false, 'movimiento_id', m.id,
                                 'por_que', case when v_esp then 'Esto no cumple lo que me dijiste para que entre solo: contéstalo en su tarjeta.'
                                                 else 'Esto no puede entrar solo: se te pregunta.' end);
@@ -7692,7 +7785,13 @@ begin
      and (v_fr is null or (v_c6 = 'deposito_parcial' and (v_fr->>'mensaje') ~ c_expl and (v_fr->>'mensaje') !~ '(la factura #|el cobro del)')) then
     v_exa := fn_bandeja_deposito_exacto(m.id);
     if v_exa is not null then
-      v_propio := format('Ojo: %s. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»).', v_exa);
+      -- (23-dic, revisión) CON UNA FACTURA QUE NO ESTÁ EN EL LIBRO, «El pago de una factura» no la deja cobrar (no tiene nada por
+      -- cobrar en el libro, y la lista ni la enseña): el freno no manda a un botón que va a decir que no. Dice lo que sí se puede:
+      -- dejarlo esperando y avisar; o, si de verdad es suyo, escribir por qué
+      v_propio := case when v_exa ~ 'no está en el libro$'
+                       then format('Ojo: %s. Si este depósito es el pago de esa factura, déjalo esperando y avisa a quien te lleva la app: '
+                                   'aquí no se puede registrar como su cobro mientras la factura no esté en el libro.', v_exa)
+                       else format('Ojo: %s. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»).', v_exa) end;
       v_fr := null;
     end if;
   end if;
@@ -7828,6 +7927,9 @@ begin
           then v_hay || ' Pero él mismo dice que lo mandaste tú: si es dinero tuyo a la empresa, confírmalo aquí abajo.'
         when v_sft is not null then v_sft
         -- (23-dic, C-F45) la devolución, el aporte o el otro ingreso, con algo que casa justo: se dice qué es
+        when v_exa ~ 'no está en el libro$'   -- (23-dic, revisión) … y esa factura no está en el libro: no se manda a cobrarla
+          then format('Ojo: %s. Si este depósito es el pago de esa factura, déjalo esperando y avisa a quien te lleva la app: aquí no se '
+                      'puede registrar como su cobro mientras la factura no esté en el libro. Si de verdad es otra cosa, escribe por qué.', v_exa)
         when v_exa is not null
           then format('Ojo: %s. Si este depósito es el pago de un cliente, regístralo como su cobro. Si de verdad es otra cosa, escribe por qué.', v_exa)
         else fn_bandeja_freno_llano(v_fr->>'mensaje', v_c6f) end;
@@ -7835,7 +7937,7 @@ begin
         'hecho', false, 'movimiento_id', m.id, 'codigo', coalesce(v_fr->>'codigo', 'MX008'),
         'pide_motivo', case when v_lev and v_fuente <> 'solo' then true end,
         'freno', case when v_lev and v_fuente <> 'solo' then v_tok end,
-        'por_que', v_txt,
+        'por_que', case when v_corto then 'Lo que escribiste es muy corto para un porqué. ' else '' end || v_txt,
         -- (cuarta vuelta) propio: el freno es de ESTA capa (un prestamista, dinero de Edgar); flojo: c6 solo SUPONE un pago a
         -- cuenta de alguna factura mayor (en producción sale en casi todo depósito). Con eso fn_bandeja_aprobar sabe si la caja
         -- del porqué puede salir con la frase que Edgar ya dijo, o tiene que salir vacía. (C-F45) exacto: hay algo por cobrar que
@@ -7868,6 +7970,8 @@ begin
                                  then 'Escribe en una línea de dónde salió ese dinero tuyo (queda escrito en el libro).'
                                when p_accion = 'otro_ingreso'
                                  then 'Escribe en una línea de qué es ese ingreso (queda escrito en el libro).'
+                               when v_corto
+                                 then 'Eso es muy corto: escribe en una línea de qué es ese dinero tuyo (queda escrito en el libro).'
                                when v_mio
                                  then 'Escribe en una línea de qué es ese dinero tuyo (queda escrito en el libro).'
                                when m.monto > 0
@@ -8030,7 +8134,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_hacer(uuid, text, jsonb, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_hacer(uuid, text, jsonb, jsonb) to authenticated;
-comment on function public.fn_bandeja_hacer(uuid, text, jsonb, jsonb) is 'c17: «Así es»: valida una acción de la lista cerrada y la registra por la puerta de c6 (o de c10) que corresponde, SIEMPRE primero sin motivo: si la puerta frena (o esta capa: un depósito que el banco dice de un prestamista o del propio Edgar no entra como dinero de un cliente), devuelve lo que dijo (en llano) y la huella de ese freno, y un motivo solo lo levanta con ella. Devuelve {hecho: true, …} o {hecho: false, por_que, pide_motivo, freno, pide_obra, campos}; nada queda a medias. Deja el rastro en bandeja_hechos y, al cobrar, lo deja dicho en Proyectos. (C-F45) «Es mío, no de la empresa» en un depósito (personal con tipo «mio»): si c6 solo supone un pago a cuenta y nada por cobrar casa justo, entra en una llamada con su línea (la escrita, o la de la regla de ese remitente); si algo casa justo (fn_bandeja_deposito_exacto), frena siempre y lo dice (`exacto`), también para la devolución, el aporte y el otro ingreso.';
+comment on function public.fn_bandeja_hacer(uuid, text, jsonb, jsonb) is 'c17: «Así es»: valida una acción de la lista cerrada y la registra por la puerta de c6 (o de c10) que corresponde, SIEMPRE primero sin motivo: si la puerta frena (o esta capa: un depósito que el banco dice de un prestamista o del propio Edgar no entra como dinero de un cliente), devuelve lo que dijo (en llano) y la huella de ese freno, y un motivo solo lo levanta con ella. Devuelve {hecho: true, …} o {hecho: false, por_que, pide_motivo, freno, pide_obra, campos}; nada queda a medias. Deja el rastro en bandeja_hechos y, al cobrar, lo deja dicho en Proyectos. (C-F45) «Es mío, no de la empresa» en un depósito (personal con tipo «mio»): si c6 solo supone un pago a cuenta y nada por cobrar casa justo, entra en una llamada con su línea (la escrita, o la de la regla de ese remitente); si algo casa justo (fn_bandeja_deposito_exacto), frena siempre y lo dice (`exacto`), también para la devolución, el aporte y el otro ingreso. (Cierre de la revisión del 23-dic) El porqué de «es mío» pide al menos 3 letras o números (con menos, no registra y lo dice; el freno que hubiera sale igual, con su huella); si lo que casa justo es una factura que no está en el libro, el «Ojo» no manda a cobrarla (esa puerta la rechaza): dice que lo deje esperando y avise; y con fuente «solo» o «esperan» no entra lo que tiene un registro deshecho en Banco.';
 
 -- LO QUE REGISTRÓ LA IA DE ANTES (c8) AL APROBAR SU PROPUESTA desde la
 -- tarjeta nueva: el «Así es» de una recomendación que venía de una propuesta
@@ -8994,8 +9098,15 @@ begin
         v_exa := fn_bandeja_deposito_exacto(m.id, v_fact);
         if v_exa is not null then
           return jsonb_build_object('fuente', 'memoria',
-            'aviso', format('Lo de %s me dijiste que es tuyo, pero esta vez %s. No adivino: si es el pago de un cliente, elige «El pago de una factura»; '
-                            'si es tuyo, elige «Es mío, no de la empresa» y escribe por qué. Las dos están en «Más opciones».', mem.nombre, v_exa));
+            -- (23-dic, revisión) si lo que casa justo es una factura que NO está en el libro, «El pago de una factura» no la deja
+            -- cobrar: el aviso no manda allí
+            'aviso', case when v_exa ~ 'no está en el libro$'
+                          then format('Lo de %s me dijiste que es tuyo, pero esta vez %s. No adivino: si es el pago de esa factura, déjalo '
+                                      'esperando y avisa a quien te lleva la app (aquí no se puede registrar como su cobro mientras la factura '
+                                      'no esté en el libro); si es tuyo, elige «Es mío, no de la empresa» en «Más opciones» y escribe por qué.',
+                                      mem.nombre, v_exa)
+                          else format('Lo de %s me dijiste que es tuyo, pero esta vez %s. No adivino: si es el pago de un cliente, elige «El pago de una factura»; '
+                                      'si es tuyo, elige «Es mío, no de la empresa» y escribe por qué. Las dos están en «Más opciones».', mem.nombre, v_exa) end);
         end if;
         v_acc := 'personal';
         v_dat := jsonb_build_object('tipo', coalesce(mem.datos->>'tipo', case when mem.clase = 'zelle_de' then 'mio' else 'devolucion' end));
@@ -9087,6 +9198,8 @@ begin
         v_por := v_por || case when v_tope is not null and abs(m.monto) > v_tope
                                  then format(' No entró solo porque pasa de %s.', fn_bandeja_usd(v_tope))
                                when exists (select 1 from bandeja_hechos h2 where h2.movimiento_id = m.id and h2.deshecho_el is not null)
+                                    -- (23-dic, revisión) también si se deshizo en Banco: ya no entra solo otra vez
+                                    or exists (select 1 from banco_casados bc2 where bc2.movimiento_id = m.id and bc2.deshecho_el is not null)
                                  then ' No entró solo porque ya lo deshiciste una vez.'
                                when mem.solo_desde is not null and m.importado_el <= mem.solo_desde
                                  then ' No entró solo porque ya esperaba aquí cuando me dijiste que lo siguiente entrara solo.'
@@ -9317,7 +9430,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_recomendar(uuid, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_recomendar(uuid, jsonb) to authenticated;
-comment on function public.fn_bandeja_recomendar(uuid, jsonb) is 'c17: LA recomendación de un movimiento pendiente (una o ninguna): {accion de la lista cerrada, datos, texto llano, porque, fuente (banco, app, memoria, ia, nombre), pide_obra, pide_motivo, pide, propuesta_ia (la propuesta pendiente de c8 de la que sale: se aprueba por su camino)}, o {aviso}, o {aviso, elige} (c6 ofrece varias opciones igual de válidas: se pregunta cuál), o nulo. La primera opción de c6 solo se recomienda si es la única de su puerta que no pide un porqué; un depósito de un prestamista se propone como préstamo antes de mirar facturas, y lo que sale hacia uno se avisa (es su cuota) antes que lo recordado; dinero del propio Edgar, nunca como el cobro de un cliente; un cobro ya anotado que espera su depósito, antes que cualquier factura; un pagador recordado sin factura que cuadre, se pregunta; lo recordado de un comercio no vale si la descripción de ahora sugiere otra cosa; lo que Edgar deshizo de ese movimiento no se le propone otra vez; y la obra de ese día (la de las horas de la cuadrilla o la de la visita) solo en un cargo que puede llevarla (si no, obra_no dice por qué y la obra se pide); lo del cliente de un pagador que Edgar ya dijo, por el monto exacto, se recomienda aunque otra factura tenga ese monto (C-F33); y un pago en línea de QuickBooks, con lo que c6 encontró entre lo que QuickBooks marcó pagado (una, se recomienda; varias, se pregunta; ninguna, se dice), sin las tarifas ni el aviso de un procesador (C-F36); y lo recordado de una persona por Zelle como dinero de Edgar («mío») se propone con un toque, sin pedir el porqué, salvo que algo por cobrar case justo con el depósito: entonces se avisa y no se propone (C-F45). No escribe nada.';
+comment on function public.fn_bandeja_recomendar(uuid, jsonb) is 'c17: LA recomendación de un movimiento pendiente (una o ninguna): {accion de la lista cerrada, datos, texto llano, porque, fuente (banco, app, memoria, ia, nombre), pide_obra, pide_motivo, pide, propuesta_ia (la propuesta pendiente de c8 de la que sale: se aprueba por su camino)}, o {aviso}, o {aviso, elige} (c6 ofrece varias opciones igual de válidas: se pregunta cuál), o nulo. La primera opción de c6 solo se recomienda si es la única de su puerta que no pide un porqué; un depósito de un prestamista se propone como préstamo antes de mirar facturas, y lo que sale hacia uno se avisa (es su cuota) antes que lo recordado; dinero del propio Edgar, nunca como el cobro de un cliente; un cobro ya anotado que espera su depósito, antes que cualquier factura; un pagador recordado sin factura que cuadre, se pregunta; lo recordado de un comercio no vale si la descripción de ahora sugiere otra cosa; lo que Edgar deshizo de ese movimiento no se le propone otra vez; y la obra de ese día (la de las horas de la cuadrilla o la de la visita) solo en un cargo que puede llevarla (si no, obra_no dice por qué y la obra se pide); lo del cliente de un pagador que Edgar ya dijo, por el monto exacto, se recomienda aunque otra factura tenga ese monto (C-F33); y un pago en línea de QuickBooks, con lo que c6 encontró entre lo que QuickBooks marcó pagado (una, se recomienda; varias, se pregunta; ninguna, se dice), sin las tarifas ni el aviso de un procesador (C-F36); y lo recordado de una persona por Zelle como dinero de Edgar («mío») se propone con un toque, sin pedir el porqué, salvo que algo por cobrar case justo con el depósito: entonces se avisa y no se propone (C-F45). No escribe nada. (Cierre de la revisión del 23-dic) Lo recordado de un comercio dice «No entró solo porque ya lo deshiciste una vez» también si se deshizo en Banco; y el aviso de un depósito que casa justo con una factura que no está en el libro no manda a «El pago de una factura».';
 
 
 -- ---------------------------------------------------------------------
@@ -9742,6 +9855,7 @@ declare
   ux      jsonb;
   v_eb    jsonb;
   v_uni   jsonb := '[]'::jsonb;
+  v_otro  uuid;
   -- (23-dic, revisión) lo que esta pasada NO PUDO registrar o unir por un fallo que no es una regla: cada uno va aparte
   v_fall  jsonb := '[]'::jsonb;
 begin
@@ -9835,6 +9949,25 @@ begin
             v_uni := v_uni || jsonb_build_object('recibo', ux->'recibo', 'movimiento_id', ux->>'movimiento', 'fecha', ux->>'fecha',
                                                  'monto', (ux->>'monto')::numeric, 'descripcion', ux->>'descripcion', 'texto', ux->>'texto');
           end if;
+          -- (23-dic, revisión) y los cargos PENDIENTES que nombraban ese gasto en su propuesta se miran otra vez (como en
+          -- fn_bandeja_unir): su tarjeta decía «parece la que ya anotaste en Operaciones sin foto», y ese gasto ya quedó con otro
+          -- cargo. Pocos (12), y lo que falle al mirar no deshace la unión
+          for v_otro in
+            select mm.id from movimientos_banco mm
+             where mm.estado = 'pendiente' and mm.id <> (ux->>'movimiento')::uuid and mm.propuesta->>'motivo' = 'ticket_en_bandeja'
+               and exists (select 1 from jsonb_array_elements(case when jsonb_typeof(mm.propuesta->'tickets_bandeja') = 'array'
+                                                                   then mm.propuesta->'tickets_bandeja' else '[]'::jsonb end) t
+                            where t->>'recibo' = ux->>'recibo')
+             order by mm.fecha, mm.id limit 12
+          loop
+            begin
+              perform fn_banco_casar(v_otro);
+            exception when others then
+              if sqlstate like '57%' then
+                raise;
+              end if;
+            end;
+          end loop;
         exception when others then
           -- (23-dic, revisión) CADA UNO VA APARTE. Lo que la puerta no une por una regla suya se queda como estaba (la siguiente
           -- lectura lo dice en su aviso). Cualquier otro fallo deshace SOLO lo de ese par, queda anotado (fallidas: cuál y por
@@ -9913,7 +10046,11 @@ begin
                              -- (cuarta vuelta: solo «sin ticket». «dudosa» no es hoy un motivo de c6; si lo fuera, no es para entrar solo)
                              and coalesce(mb.propuesta->>'motivo', '') = 'sin_ticket'
                              and mb.posible_duplicado_de is null
-                             and not exists (select 1 from bandeja_hechos h where h.movimiento_id = mb.id and h.deshecho_el is not null)))
+                             and not exists (select 1 from bandeja_hechos h where h.movimiento_id = mb.id and h.deshecho_el is not null)
+                             -- (23-dic, revisión) NI LO QUE SE DESHIZO EN BANCO (como en la pasada de los gastos sin foto, arriba): el
+                             -- cargo que entró solo y Edgar deshizo en Banco, no en la Bandeja, volvía a entrar solo en la siguiente
+                             -- pasada, con lo mismo que él acababa de quitar. Ahora espera en su tarjeta, que dice por qué
+                             and not exists (select 1 from banco_casados bc where bc.movimiento_id = mb.id and bc.deshecho_el is not null)))
               -- (C-F31: lo que una llamada anterior de la misma tanda ya miró no se mira otra vez)
               and (v_tf is null or (mb.fecha, mb.id) > (v_tf, v_tid))
             order by mb.fecha, mb.id loop
@@ -9923,7 +10060,8 @@ begin
       -- (C-F31) solo los de ESA clave, y lo que la pasada de siempre filtra antes de mirar, aquí dice por qué se queda
       continue when c->>'clave' is distinct from v_clave;
       v_por := case when m.posible_duplicado_de is not null then 'duplicado'
-                    when exists (select 1 from bandeja_hechos h where h.movimiento_id = m.id and h.deshecho_el is not null) then 'deshecho'
+                    when exists (select 1 from bandeja_hechos h where h.movimiento_id = m.id and h.deshecho_el is not null)
+                         or exists (select 1 from banco_casados bc where bc.movimiento_id = m.id and bc.deshecho_el is not null) then 'deshecho'
                     when coalesce(m.propuesta->>'motivo', 'sin_propuesta') = 'sin_propuesta' then 'sin_mirar'
                     when m.propuesta->>'motivo' <> 'sin_ticket' then 'otra'
                     when abs(m.monto) > cfg.solo_tope then 'tope' end;
@@ -10020,7 +10158,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_solo(jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_solo(jsonb) to authenticated;
-comment on function public.fn_bandeja_solo(jsonb) is 'c17: LA RUTINA QUE REGISTRA SOLA (una regla de Edgar, no la IA): primero mira si llegó el recibo de algún cargo que ya estaba registrado (no cambia ninguno: esperan arriba la respuesta de Edgar) y deja dicho en Proyectos lo que el libro ya cobró entero sin pasar por una tarjeta (fn_bandeja_cobradas: un pago en línea); después, los cargos de un comercio con regla «que entre solo» de algo personal o de un gasto que no lleva obra, descritos por el banco como cuando se puso la regla, hasta el tope, que c6 da por «sin ticket», sin sospecha de duplicado, nunca deshechos, y que la puerta de c6 hoy no frena. Nunca un depósito, un Zelle, un cheque, el cajero, la nómina, un traspaso ni un costo de obra. Corta por reloj (3 s de fábrica). (C-F31) Con {clave, ya_esperaban: true}, el toque de Edgar en una regla «que entre solo»: lo mismo, para TODOS los cargos pendientes de esa clave, también lo que ya esperaba cuando se puso la regla; cada uno como una decisión suya de grupo (una tanda, que se deshace entera); lo que no entra dice por qué (quedan); corta por reloj y dice «sigue» (desde dónde: tras).';
+comment on function public.fn_bandeja_solo(jsonb) is 'c17: LA RUTINA QUE REGISTRA SOLA (una regla de Edgar, no la IA): primero mira si llegó el recibo de algún cargo que ya estaba registrado (no cambia ninguno: esperan arriba la respuesta de Edgar) y deja dicho en Proyectos lo que el libro ya cobró entero sin pasar por una tarjeta (fn_bandeja_cobradas: un pago en línea); después, los cargos de un comercio con regla «que entre solo» de algo personal o de un gasto que no lleva obra, descritos por el banco como cuando se puso la regla, hasta el tope, que c6 da por «sin ticket», sin sospecha de duplicado, nunca deshechos, y que la puerta de c6 hoy no frena. Nunca un depósito, un Zelle, un cheque, el cajero, la nómina, un traspaso ni un costo de obra. Corta por reloj (3 s de fábrica). (C-F31) Con {clave, ya_esperaban: true}, el toque de Edgar en una regla «que entre solo»: lo mismo, para TODOS los cargos pendientes de esa clave, también lo que ya esperaba cuando se puso la regla; cada uno como una decisión suya de grupo (una tanda, que se deshace entera); lo que no entra dice por qué (quedan); corta por reloj y dice «sigue» (desde dónde: tras). (Cierre de la revisión del 23-dic) Lo que se registró y se deshizo, en la Bandeja o en Banco, no vuelve a entrar solo: tampoco por la regla de un comercio (se pregunta, y su tarjeta dice por qué); y tras unir sola un gasto a su cargo ya registrado, los otros cargos pendientes que nombraban ese gasto se miran otra vez.';
 
 -- LA TAREA SIN PANTALLA (pg_cron, o el SQL Editor; sin API): corre la
 -- rutina EN NOMBRE DEL DUEÑO que encendió lo de solo (el mecanismo de c10,
@@ -10635,6 +10773,8 @@ declare
   v_base   boolean := false;
   v_cual   boolean := false;
   c_dev    constant text := '(devol|devuel|reembols|regres|refund|cancel)';
+  -- (23-dic, revisión) la frase misma dice que ese dinero lo presta, lo aporta, lo pone o lo mete (sin acentos, en minúsculas)
+  c_pre    constant text := '(prest|aport|capital|\mmet(i|o|imos|er|iendo|ido)\M|\mpus(e|imos)\M|\mpon(go|er|emos|iendo)\M)';
   c_suyo   constant text := '(tuy[oa]s?|personal(es|mente)?|propi[oa]s?|e[mn]presa|negocio|compan[iy]a)';
   c_lista  constant text[] := array['gasto', 'personal', 'cobro', 'anticipo', 'prestamo', 'aporte', 'traspaso', 'cuadrilla', 'contratista',
                                     'otro_ingreso', 'banco'];
@@ -10687,7 +10827,13 @@ begin
     -- frase solo lo vuelve «mio» donde «mio» vale (dinero que entra a una cuenta de banco). En el abono de una tarjeta se queda
     -- como la IA lo dejó, la devolución de antes (quedaba sin propuesta: «mio» no vale en una tarjeta)
     v_mia := fn_bandeja_frase_mia(v_frase);
-    if v_acc is null or not (v_acc = any (c_lista)) or (v_acc = 'otro_ingreso' and v_mia is not null) or (v_acc = 'aporte' and v_mia = 'si')
+    -- (23-dic, revisión) y si la IA entendió un aporte y la frase solo DUDA de si es suyo («no es de la empresa, es de mi
+    -- hermano», «es dinero mío de mi cuenta personal»), también se pregunta: antes quedaba listo el aporte, sin que nadie lo
+    -- hubiera dicho. Salvo que la frase misma diga que lo presta, lo aporta, lo pone o lo mete («es dinero mío que le presto a la
+    -- empresa», «es mío, lo puse para la nómina», «es dinero mío que metí para cubrir la semana»): ahí la IA entendió lo que
+    -- Edgar dijo, y queda listo como antes (son las frases que el reconocedor deja en «duda» a propósito desde C-F45)
+    if v_acc is null or not (v_acc = any (c_lista)) or (v_acc = 'otro_ingreso' and v_mia is not null)
+       or (v_acc = 'aporte' and (v_mia = 'si' or (v_mia is not null and translate(lower(v_frase), 'áéíóúüñ', 'aeiouun') !~ c_pre)))
        or (v_acc = 'personal' and coalesce(r->>'tipo', '') not in ('mio', 'devolucion')
            and (v_mia = 'si' or translate(lower(v_frase), 'áéíóúüñ', 'aeiouun') !~ c_dev)) then
       begin
@@ -10707,9 +10853,11 @@ begin
       v_cual := true;
     end if;
     if v_choque is not null then
-      v_falta := case v_choque
-                   when 'otro_ingreso' then 'Escribiste que es tuyo, y la IA lo iba a dejar como un ingreso del negocio. No lo dejo listo así: elige tú cuál es.'
-                   else 'Escribiste que es tuyo, y la IA entendió que se lo dejas a la empresa (un préstamo tuyo o un aporte). No es lo mismo: elige tú cuál es.' end;
+      -- (23-dic, revisión) «Escribiste que es tuyo» solo si la frase lo dice claro; si solo lo duda, se dice que no quedó claro
+      v_falta := case when v_mia is distinct from 'si' then 'No me quedó claro si es tuyo o de la empresa: elige tú cuál es.'
+                      when v_choque = 'otro_ingreso'
+                        then 'Escribiste que es tuyo, y la IA lo iba a dejar como un ingreso del negocio. No lo dejo listo así: elige tú cuál es.'
+                      else 'Escribiste que es tuyo, y la IA entendió que se lo dejas a la empresa (un préstamo tuyo o un aporte). No es lo mismo: elige tú cuál es.' end;
       v_acc := null; v_exp := null;
     elsif v_cual then
       v_falta := 'Entendí que es tuyo. Falta saber si es dinero tuyo que cayó en esta cuenta o la devolución de un cargo personal: elige cuál.';
@@ -10853,7 +11001,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_dimelo_guardar(uuid, uuid, text, boolean, jsonb, jsonb, jsonb, text, text, text, jsonb, text)
   from public, anon, authenticated, service_role;
-comment on function public.fn_bandeja_dimelo_guardar(uuid, uuid, text, boolean, jsonb, jsonb, jsonb, text, text, text, jsonb, text) is 'c17: guarda lo que la IA contestó a un «Dímelo»: anota su gasto (acción contador_dimelo), caduca la propuesta anterior de ese movimiento y valida la respuesta contra la lista cerrada y la base; lo que vale queda «pendiente» (lo aprueba el dueño con fn_bandeja_aprobar), lo demás «sin_propuesta» con su porqué. (C-F45) En un depósito de banco: si la IA no dejó nada listo y la frase dice claro que el dinero es de Edgar, queda lista como suya desde la base; si la IA iba a dejarlo como ingreso del negocio o aporte y la frase dice que es suyo, no queda lista y se pregunta; y toda fila sin propuesta lleva sus respuestas para tocar (datos.respuestas). (Revisión del 23-dic) La frase solo vuelve «mío» una respuesta «personal» donde «mío» vale (un depósito de banco): el abono de una tarjeta sigue siendo la devolución, lo diga la frase o lo mande la IA; y el porqué de la IA no acompaña a un «mío» que puso la base. No registra nada en el libro. Solo desde la función de borde.';
+comment on function public.fn_bandeja_dimelo_guardar(uuid, uuid, text, boolean, jsonb, jsonb, jsonb, text, text, text, jsonb, text) is 'c17: guarda lo que la IA contestó a un «Dímelo»: anota su gasto (acción contador_dimelo), caduca la propuesta anterior de ese movimiento y valida la respuesta contra la lista cerrada y la base; lo que vale queda «pendiente» (lo aprueba el dueño con fn_bandeja_aprobar), lo demás «sin_propuesta» con su porqué. (C-F45) En un depósito de banco: si la IA no dejó nada listo y la frase dice claro que el dinero es de Edgar, queda lista como suya desde la base; si la IA iba a dejarlo como ingreso del negocio o aporte y la frase dice que es suyo, no queda lista y se pregunta; y toda fila sin propuesta lleva sus respuestas para tocar (datos.respuestas). (Revisión del 23-dic) La frase solo vuelve «mío» una respuesta «personal» donde «mío» vale (un depósito de banco): el abono de una tarjeta sigue siendo la devolución, lo diga la frase o lo mande la IA; y el porqué de la IA no acompaña a un «mío» que puso la base. No registra nada en el libro. Solo desde la función de borde. (Cierre de la revisión del 23-dic) Si la frase solo duda de que sea suyo, la pregunta no le atribuye haberlo escrito («No me quedó claro si es tuyo o de la empresa: elige tú cuál es.»), y también se pregunta si la IA entendió un aporte (salvo que la frase misma diga que lo presta, lo aporta, lo pone o lo mete: ahí queda listo, como antes).';
 
 -- «ASÍ ES» de una propuesta del «Dímelo»: la registra fn_bandeja_hacer con
 -- la acción YA VALIDADA que se guardó (nunca con algo que venga de fuera; si
@@ -11619,7 +11767,10 @@ begin
     from jsonb_each_text(v_sin) e;
   v_res := jsonb_build_object(
     'version', fn_bandeja_version(),
+    -- (23-dic, revisión) solo_sin_foto: la casilla de «que el cargo que cuadra exacto con un gasto de Operaciones sin foto entre
+    -- solo» (fn_bandeja_config la cambia; hasta hoy la pantalla no podía saber cómo estaba)
     'config', jsonb_build_object('solo', cfg.solo, 'solo_tope', cfg.solo_tope, 'dimelo', cfg.dimelo,
+                                 'solo_sin_foto', coalesce(cfg.solo_sin_foto, false),
                                  'c10', to_regprocedure('public.fn_jornal_pago(jsonb)') is not null, 'solo_ultimo', cfg.solo_ultimo),
     'tarjetas', v_tarj,
     'grupos', v_lotes || v_grupos || v_dep,
@@ -11758,7 +11909,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_leer(jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_leer(jsonb) to authenticated;
-comment on function public.fn_bandeja_leer(jsonb) is 'c17: lo que la Bandeja nueva lee: la tarjeta de cada movimiento pendiente (contraparte, recomendación y propuesta del «Dímelo»), los grupos de cargos con la recomendación de sus tarjetas (si coinciden) y los depósitos de un mismo pagador (uno a uno), lo registrado cuyo recibo llegó después y espera su respuesta, lo que entró solo y lo contestado (14 días, con sus tandas), lo recordado, las tarifas confirmadas y lo del control que el dueño tiene que saber. Las recomendaciones van por reloj (ms: 2.5 s de fábrica) y por unidades (un grupo, entero): lo que no dio tiempo se devuelve en «faltan» y se pide otra vez con {ids}. Solo lee.';
+comment on function public.fn_bandeja_leer(jsonb) is 'c17: lo que la Bandeja nueva lee: la tarjeta de cada movimiento pendiente (contraparte, recomendación y propuesta del «Dímelo»), los grupos de cargos con la recomendación de sus tarjetas (si coinciden) y los depósitos de un mismo pagador (uno a uno), lo registrado cuyo recibo llegó después y espera su respuesta, lo que entró solo y lo contestado (14 días, con sus tandas), lo recordado, las tarifas confirmadas y lo del control que el dueño tiene que saber. Las recomendaciones van por reloj (ms: 2.5 s de fábrica) y por unidades (un grupo, entero): lo que no dio tiempo se devuelve en «faltan» y se pide otra vez con {ids}. Solo lee. (Cierre de la revisión del 23-dic) Su `config` trae también `solo_sin_foto` (la casilla de los gastos de Operaciones sin foto).';
 
 
 -- LO QUE ENTRÓ SOLO FUERA DE LO PERMITIDO, FILA A FILA (23-dic, revisión): lo
