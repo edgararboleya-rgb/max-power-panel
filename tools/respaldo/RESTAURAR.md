@@ -121,7 +121,9 @@ eso este paso no se salta, aunque todo esté en verde.
    falsificó historia. Parte E, ese mismo día.
 4. Mira la lista de arriba abajo: de los últimos 12 meses (o desde que empezaste) tiene que
    haber **al menos una copia de la base y una de archivos por cada mes**. Si falta un mes
-   entero, parte E.
+   entero, parte E. En los últimos 7 días tiene que haber **cuatro de la base y una de archivos
+   cada día**. Si falta alguna, búscala en **Actions**: si esa corrida no existe o está en rojo, es
+   normal; si está en verde, alguien la escondió: parte E, "Una copia que nadie echó de menos".
 5. En la página principal del repositorio privado toca **Commits** (el reloj). Solo debe haber
    los que hiciste tú. Uno que no reconoces: parte F, "Cuenta de GitHub".
 
@@ -180,8 +182,8 @@ Con la llave robada se pueden **esconder** las copias o **taparlas** con basura.
 
 - Un trabajo dice `ALERTA`, **aunque la siguiente corrida haya salido verde**, o
   `no hay almacen de copias`.
-- Uno de estos sale **dos veces seguidas**: `FALLA en "guardar-...`, `FALLA en "liberar"`,
-  `FALLA en "revisar"`, `no se pudo leer la lista de copias`, `no se pudo bajar la copia`,
+- Uno de estos sale **dos veces seguidas**: `FALLA en "guardar-...`, `FALLA en "olvidar..."`,
+  `FALLA en "liberar"`, `FALLA en "revisar"`, `FALLA en "recorrer"`, `no se pudo leer la lista de copias`, `no se pudo bajar la copia`,
   `no se pudo leer la copia`, `no se pudo abrir el almacen`.
 - Dice que la contraseña de restic `no es la de este almacen` y tú no la cambiaste: pueden
   haber escondido el archivo de llaves de las copias.
@@ -192,22 +194,29 @@ Qué quiere decir cada `ALERTA`:
 
 | Dice | Qué pasó | ¿Puede no ser un ladrón? |
 |---|---|---|
-| `la copia anterior ... es de hace N horas` | falta un rato entero de copias | Sí, si el trabajo no corrió. Míralo como se explica abajo |
-| `no hay copias de ... entre el ... y el ...` o `antes del ...` | falta un rato entero de copias, y la siguiente se guardó sin poder ver las de antes. Sale en cada corrida | Lo mismo |
-| `en la ultima semana solo hay N copias` o `en la semana que termina el ... solo hay N copias` | faltan varias copias de esos días | Lo mismo |
+| `la copia anterior ... es de hace N horas` o `la copia mas nueva ... es de hace N horas` | falta un rato entero de copias | Sí, si el trabajo no corrió. Míralo como se explica abajo |
+| `no hay copias de ... entre el ... y el ...` o `antes del ...` | falta un rato entero de copias de en medio. Sale en cada corrida | Lo mismo |
+| `en la ultima semana solo hay N copias` o `en la semana que termina el ... solo hay N copias` | faltan más de 6 copias de la base, o más de 2 de los archivos. Sale en cada corrida | Lo mismo |
 | `faltan N copias que nadie debia borrar` | había copias que ya no están, y no las quitó la limpieza | Solo si las borraste tú |
+| `hay N copias que estaban escondidas cuando corrio la ultima limpieza` | alguien las escondió ese rato y las volvió a poner | No |
+| `la lista de copias cambio mientras corria la limpieza` | alguien escondió o puso copias justo entonces | No |
+| `a alguna copia le falta un pedazo, o alguien la escondio mientras corria la limpieza` | una copia de la lista ya no se puede leer entera | No |
 | `no esta la lista que deja cada limpieza` | desapareció la lista con que se comprueba lo anterior | Solo si la limpieza todavía no ha terminado bien nunca |
 | `la lista de la ultima limpieza es vieja` | la limpieza lleva más de dos semanas sin terminar bien, o escondieron las listas nuevas. Sale en cada corrida | Sí, si el trabajo **3** no corrió o sale en rojo: míralo igual, en **Actions** |
 | `no habia ninguna copia anterior` | no encontró otra copia de su tipo | Solo en la primera de todas |
 
 **Cómo saber si el trabajo no corrió.** En **Actions** toca el trabajo de esa copia (el 1 o el
 2; el 3 si habla de la lista) y mira los días que faltan. Si ahí no hay corridas, o están en rojo,
-es eso: averigua por qué fallaron y no hay nada que rescatar (si la `ALERTA` se repite, corre el 3
-una vez con su casilla). Si ahí hay corridas **en verde**, o un rojo que dice `La de hoy si quedo
-guardada`, esas copias existieron y alguien las escondió: sigue los pasos.
+es eso: averigua por qué fallaron y no hay nada que rescatar. Si la `ALERTA` se repite en cada
+corrida, es que espera a que digas que lo viste: cuando el 1 y el 2 ya hayan guardado una copia, corre
+el **3** (**Actions** → **3 Limpieza semanal** → **Run workflow**) una vez **con** su casilla, y los
+demás vuelven a verde. (La casilla no sirve si dice `faltan N copias` o `la copia mas nueva`.)
+
+Si ahí hay corridas **en verde**, o un rojo que dice `La de hoy si quedo guardada`, esas copias
+existieron y alguien las escondió: sigue los pasos.
 
 ¿Estás poniendo el respaldo en marcha hoy? Entonces te faltó marcar la casilla
-(`PASOS-EDGAR.md`, parte 8). **En cualquier otro momento no marques ninguna casilla para que se
+(`PASOS-EDGAR.md`, parte 8). **Fuera de esos dos casos no marques ninguna casilla para que se
 quite el rojo.**
 
 Las copias buenas no están perdidas: siguen debajo **400 días**, contados desde ese
@@ -266,10 +275,10 @@ momento.
    ```
 
 6. Cambia los cuatro secretos `B2_` en GitHub. Corre el **1** y el **2**, sin marcar nada. Aquí
-   es normal que cada uno salga en rojo **una** vez con `la copia anterior ... es de hace N
-   horas`: son los días que faltan desde el rescate. Córrelos otra vez: verdes. (Si dicen `la
-   lista de la ultima limpieza es vieja`, seguirán en rojo hasta el paso 7; la copia sí se
-   guarda.) Luego el **4**.
+   es normal que salgan en rojo, y que sigan así hasta el paso 7, con `la copia anterior ... es de
+   hace N horas`, `en la ultima semana solo hay...` o `la lista de la ultima limpieza es vieja`:
+   son los días que faltan desde el rescate. Mira que digan `La de hoy si quedo guardada`. Luego
+   el **4**.
 7. **Compara la lista entera** (parte A) con el papel y con tu última captura, no solo la última
    línea. Tiene que haber:
    - la misma **más vieja**, con la misma fecha y el mismo número;
@@ -280,9 +289,33 @@ momento.
    Si falta algo de eso, vuelve al paso 2 con una limpieza anterior. Si está todo, corre el
    **3 Limpieza semanal**. Si dice `ALERTA: en la ultima semana solo hay...`, `en la semana que
    termina...` o `la lista ... es vieja`, son los mismos días que faltan: córrela **una vez**
-   marcando su casilla. Si dice `faltan N copias`, **no** la
-   marques (salvo que las borraras tú): algo quedó mal, pide ayuda.
+   marcando su casilla, y desde ahí todo sale en verde. Si dice `faltan N copias`, algo quedó mal:
+   pide ayuda.
 8. Genera la llave maestra otra vez, borra la llave de leer y borra el codespace.
+
+### Una copia que nadie echó de menos
+
+Una copia suelta escondida no da ningún aviso (`LEEME.md`, "Lo que esas alarmas NO cubren"). Si en
+**Actions** hay una corrida del 1 o del 2 **en verde** y su copia no sale en la lista de la parte A,
+siendo de los últimos 7 días, alguien tiene tu llave: haz la parte E entera. Las copias de más de 7
+días faltan a propósito: solo se guarda una por día, y luego una por mes.
+
+Para sacar esa copia, antes de que pasen 400 días:
+
+1. Abre esa corrida en **Actions**. Apunta el número de la línea `copia 'base' guardada y cifrada:
+   1a2b3c4d` y la hora de la línea `TERMINO BIEN` (hora UTC). Súmale un minuto. ¿Ya no se ve el
+   registro? Usa el día que quieres y un rato antes de la copia **siguiente**. Las de la base se
+   hacen a las 0:23, 6:23, 12:23 y 18:23 UTC: para la de las 12:23 pon `T18:00:00Z`.
+2. Haz el paso 3 de arriba con esa hora y otra carpeta: `~/suelta`. Aquí `INCOMPLETO` no importa (puede
+   haber otras sueltas escondidas); `no esta entero`, sí: pide ayuda.
+3. En la misma terminal (si no tienes el número, la primera línea enseña la lista):
+
+   ```
+   RESTIC_PASSWORD="$RESTIC_CLAVE" restic -r ~/suelta snapshots
+   RESTIC_PASSWORD="$RESTIC_CLAVE" restic -r ~/suelta restore 1a2b3c4d --target ~/copia-suelta
+   ```
+
+4. Cuando termines borra el codespace: ahí quedaron datos reales sin cifrar.
 
 ## F. Si crees que robaron una llave
 
@@ -322,7 +355,7 @@ que esa línea se la puedes pasar a Claude.
 | `ALERTA` | faltan copias, o la lista con que se comprueban | parte E, ese mismo día, **aunque la siguiente corrida salga verde**: ahí está qué quiere decir cada una |
 | `el bucket ya no guarda lo escondido 400 dias` | alguien cambió la regla en tu cuenta de Backblaze | **urgente**: cambia la contraseña de Backblaze. En **Buckets** → **Lifecycle Settings** pon otra vez 400 días desde esconder hasta borrar, y nada en "días hasta esconder". Luego mira la parte A |
 | `FALLA en "guardar-...`, `no se pudo bajar la copia`, `no se pudo leer la copia`, `no se pudo leer la lista de copias` o `no se pudo abrir el almacen` | puede ser internet, o que alguien **tapó** o escondió algo. La misma línea dice si la copia de hoy quedó guardada | córrelo otra vez. Si se repite, parte E |
-| `FALLA en "liberar"` o `FALLA en "revisar"` | puede ser internet, o que falta o está tapado un bulto de las copias | corre el 3 otra vez. Si se repite, parte E |
+| `FALLA en "olvidar..."`, `FALLA en "liberar"`, `FALLA en "revisar"` o `FALLA en "recorrer"` | puede ser internet, o que falta o está tapado un bulto de las copias | corre el 3 otra vez. Si se repite, parte E |
 | `el candado era de un trabajo que murio: quitado` | nada: un trabajo anterior se cortó y este lo arregló solo | nada |
 | `already locked` o `codigo 11` | otro trabajo está usando las copias | espera una hora y córrelo otra vez; el candado se quita solo |
 | `no cabe en el disco` o `se lleno el disco` | los archivos ya pesan más que el disco del equipo de GitHub | lo guardado sigue bien. Avísale a Claude esta semana |

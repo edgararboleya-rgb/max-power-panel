@@ -15,50 +15,74 @@ EXCLUSIVO=si usar_restic
 # Este trabajo es el único que borra copias. ANTES de borrar deja guardada la
 # lista de las que van a quedar; si después falta una, la borró otro. (Si la
 # dejara al final y se cortara a medias, a la semana se acusaría a sí mismo.)
-# Que no haya lista también es una alerta: quien robe la llave de Backblaze puede
-# esconder las listas junto con las copias. Y que haya pocas desde la última:
-# escribir una lista nueva sería dar por bueno lo que falta. Solo el dueño, con la
-# casilla "primera limpieza", puede decir que así está bien.
+# Esa lista da por bueno lo que nombra y lo que no: por eso antes de escribirla se
+# revisa todo (comun.sh), y también que la copia más nueva de cada tipo sea de ahora:
+# quien robe la llave de Backblaze puede esconder las últimas justo en este momento.
+# Si algo no cuadra no se escribe. Solo el dueño, con la casilla "primera limpieza",
+# puede decir que un hueco está bien. Si FALTAN copias, o la más nueva es vieja, ni la
+# casilla sirve: esconder más justo cuando el dueño la marca las daría por perdidas. (Si de
+# verdad las borró él, quien le ayude corre este guion a mano con ACEPTAR_FALTAN=si.)
 otra="Corre este trabajo otra vez; si se repite, RESTAURAR.md, parte E."
 revisar_copias "$(date +%s)" || falla "$PORQUE. $otra"
 aviso="$AVISO"
 if [ -n "$aviso" ]; then :
 elif [ -z "$LISTA" ]; then aviso="no esta la lista que deja cada limpieza"
-else aviso="$(pocas_copias "$(date +%s)")"
 fi
+vieja="$(ultima_vieja "$(date +%s)")"
+[ -z "$vieja" ] || falla "ALERTA: ${aviso:+$aviso; ademas, }$vieja. No se limpio nada, y para esto la casilla no sirve: antes tiene que correr bien ese respaldo. Ver RESTAURAR.md, parte E."
 if [ -n "$aviso" ]; then
-  if [ "${PRIMERA_LIMPIEZA:-no}" != si ]; then
+  if [ "${PRIMERA_LIMPIEZA:-no}" != si ] || { [ "$FALTAN" -gt 0 ] && [ "${ACEPTAR_FALTAN:-no}" != si ]; }; then
     [ "$FALTAN" -gt 0 ] || [ -n "$LISTA" ] || echo "(si esta es la primera limpieza de todas, corre este trabajo marcando su casilla)"
     falla "ALERTA: $aviso. No se limpio nada. Ver RESTAURAR.md, parte E."
   fi
   paso "$aviso: se acepto a mano"
 fi
-jq -r '.[] | select((.tags // []) - ["base", "archivos"] != (.tags // [])) | .id' "$TRABAJO/copias.json" | LC_ALL=C sort > "$TRABAJO/hoy.txt"
+suyas='.[] | select((.tags // []) - ["base", "archivos"] != (.tags // [])) | .id'
+jq -r "$suyas" "$TRABAJO/copias.json" | LC_ALL=C sort > "$TRABAJO/hoy.txt"
 
 # Primero se decide cuáles sobran, sin tocar nada.
-: > "$TRABAJO/sobran.txt"
+: > "$TRABAJO/sobran.txt"; : > "$TRABAJO/miradas.txt"
 for t in base archivos; do
   restic forget --dry-run --json --host respaldo --tag "$t" --group-by host,tags --retry-lock 15m \
-    --keep-within 7d --keep-within-daily 30d --keep-within-monthly 1y 2>"$REGISTRO/decidir-$t.txt" \
-    | jq -r '.[].remove // [] | .[].id' >> "$TRABAJO/sobran.txt" || falla "no se pudo leer la lista de copias para decidir cuales sobran. $otra"
+    --keep-within 7d --keep-within-daily 30d --keep-within-monthly 1y >"$TRABAJO/decidir.json" 2>"$REGISTRO/decidir-$t.txt" \
+    || falla "no se pudo leer la lista de copias para decidir cuales sobran. $otra"
+  jq -r '.[].remove // [] | .[].id' "$TRABAJO/decidir.json" >> "$TRABAJO/sobran.txt"
+  jq -r '.[] | (.keep // [], .remove // []) | .[].id' "$TRABAJO/decidir.json" >> "$TRABAJO/miradas.txt"
 done
+# Tiene que haber decidido sobre las mismas copias que se revisaron. Si no, quien esconda y
+# enseñe entre medias haría que la limpieza quitara la única que queda de un día.
+LC_ALL=C sort "$TRABAJO/miradas.txt" | cmp -s - "$TRABAJO/hoy.txt" \
+  || falla "ALERTA: la lista de copias cambio mientras corria la limpieza. No se limpio nada. Ver RESTAURAR.md, parte E."
 mkdir -p "$TRABAJO/limpieza"
 LC_ALL=C sort "$TRABAJO/sobran.txt" | LC_ALL=C comm -23 "$TRABAJO/hoy.txt" - > "$TRABAJO/limpieza/lista.txt"
 guardar limpieza "$TRABAJO/limpieza" || falla "no se pudo guardar la lista de copias. No se limpio nada. $otra"
 
 mapfile -t sobran < "$TRABAJO/sobran.txt"
 # Un bulto escondido o tapado se nota aquí: "liberar" y "revisar" los leen o los cuentan.
-roto="puede ser internet, o que alguien escondio o tapo un bulto de las copias. $otra"
-[ "${#sobran[@]}" -eq 0 ] || callado olvidar restic forget --retry-lock 15m "${sobran[@]}" || falla "$roto"
-callado olvidar-limpieza restic forget --host respaldo --tag limpieza --group-by host,tags --keep-last 8 --retry-lock 15m || falla "$roto"
-callado liberar restic prune --retry-lock 15m || falla "$roto"
+roto() { # roto PASO: ¿fue internet, o de verdad no está algo que hace falta?
+  if grep -vF '<lock/' "$REGISTRO/$1.txt" | grep -qE 'not found in repository|no such file|does not exist|no matching ID'; then
+    falla "ALERTA: a alguna copia le falta un pedazo, o alguien la escondio mientras corria la limpieza. Ver RESTAURAR.md, parte E."
+  fi
+  falla "puede ser internet, o que alguien escondio o tapo un bulto de las copias. $otra"
+}
+[ "${#sobran[@]}" -eq 0 ] || callado olvidar restic forget --retry-lock 15m "${sobran[@]}" || roto olvidar
+callado olvidar-limpieza restic forget --host respaldo --tag limpieza --group-by host,tags --keep-last 8 --retry-lock 15m || roto olvidar-limpieza
+callado liberar restic prune --retry-lock 15m || roto liberar
 paso "copias viejas fuera y espacio liberado"
 
 # Cada semana se lee entera una cuarta parte: en 4 semanas, todo.
 parte=$(( $(date +%s) / 604800 % 4 + 1 ))
-callado revisar restic check --read-data-subset="$parte/4" --retry-lock 15m || falla "$roto"
+callado revisar restic check --read-data-subset="$parte/4" --retry-lock 15m || roto revisar
 paso "almacen revisado (parte $parte de 4 leida byte a byte)"
 
-paso "quedan $(wc -l < "$TRABAJO/limpieza/lista.txt") copias"
+# "liberar" y "revisar" solo saben de las copias que ven en ese momento: si alguien escondió una
+# un rato, "liberar" quitó lo suyo. Se recorren por su número todas las de la lista, y al final
+# se mira otra vez que se vean ellas y la lista.
+mapfile -t quedan < "$TRABAJO/limpieza/lista.txt"
+[ "${#quedan[@]}" -eq 0 ] || callado recorrer restic stats --no-lock --mode raw-data "${quedan[@]}" || roto recorrer
+revisar_copias "$(date +%s)" "$COPIA" || falla "$PORQUE. $otra"
+[ -z "$AVISO" ] || falla "ALERTA: $AVISO, y al empezar esta limpieza si estaban. Ver RESTAURAR.md, parte E."
+
+paso "quedan ${#quedan[@]} copias"
 # RESTAURAR.md, parte E: a esta hora el almacén acababa de pasar todas las revisiones.
 paso "hora buena para un rescate: $(date -u +%Y-%m-%dT%H:%M:%SZ)"

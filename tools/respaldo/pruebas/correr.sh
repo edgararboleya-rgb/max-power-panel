@@ -272,7 +272,8 @@ id="$(RESTIC_PASSWORD="$RESTIC_CLAVE" restic snapshots --tag base --json | jq -r
 RESTIC_PASSWORD="$RESTIC_CLAVE" restic forget "$id" >/dev/null 2>&1
 avi borrada; corre limpieza-borrada "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: faltan 1 copias' "$W/reg/limpieza-borrada.log"; si $? "la limpieza semanal lo descubre y no limpia nada"
 
-PRIMERA_LIMPIEZA=si corre limpieza-aceptada "$L"; [ $RC -eq 0 ] && corre limpieza-despues "$L"; si $RC "si el dueño lo acepta a mano, limpia y rehace la lista"
+PRIMERA_LIMPIEZA=si corre limpieza-casilla "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: faltan 1 copias' "$W/reg/limpieza-casilla.log"; si $? "y la casilla no sirve para darla por perdida"
+ACEPTAR_FALTAN=si PRIMERA_LIMPIEZA=si corre limpieza-aceptada "$L"; [ $RC -eq 0 ] && corre limpieza-despues "$L"; si $RC "si de verdad la borro el dueño, quien le ayuda lo acepta a mano: limpia y rehace la lista"
 mc mb m/nuevo >/dev/null 2>&1; RCLONE_S3_PROVIDER=Other RCLONE_S3_ENDPOINT="http://127.0.0.1:$PM" RCLONE_S3_ACCESS_KEY_ID=raiz RCLONE_S3_SECRET_ACCESS_KEY=raizraiz RCLONE_S3_NO_CHECK_BUCKET=true corre resubir rclone copy "$W/rescatado" :s3:nuevo
 [ $RC -eq 0 ] && RESTIC_PASSWORD="$RESTIC_CLAVE" AWS_ACCESS_KEY_ID=raiz AWS_SECRET_ACCESS_KEY=raizraiz restic -r "s3:http://127.0.0.1:$PM/nuevo" check >"$W/resubido.log" 2>&1; si $? "lo rescatado se sube a un almacen nuevo y abre bien"
 
@@ -310,7 +311,7 @@ avi c1; corre c1 "$L"; alerta c1 'ALERTA: faltan .* No se limpio nada'; si $? "e
 export RESTIC_REPOSITORY="$W/llave/vl2"; avi c2; corre c2 "$S/respaldar-base.sh"; alerta c2 'ALERTA: faltan [0-9]* copias'; si $? "y antes del domingo ya aviso el respaldo de la base"
 n="$(rs snapshots --tag base --json | jq length)"; avi c3; corre c3 "$S/respaldar-archivos.sh"; alerta c3 'ALERTA: faltan'; si $? "y el de los archivos"
 avi c4; corre c4 "$S/respaldar-base.sh"; alerta c4 'ALERTA: faltan' && [ "$(rs snapshots --tag base --json | jq length)" = $((n + 1)) ]; si $? "sigue avisando en cada corrida, y cada copia se guarda igual"
-avi c5; PRIMERA_LIMPIEZA=si corre c5 "$L"; [ $RC -eq 0 ] && corre c5b "$S/respaldar-base.sh"; si $RC "si el dueño lo acepta con la casilla, dejan de avisar"
+avi c5; ACEPTAR_FALTAN=si PRIMERA_LIMPIEZA=si corre c5 "$L"; [ $RC -eq 0 ] && corre c5b "$S/respaldar-base.sh"; si $RC "si se acepta a mano, dejan de avisar"
 esconde todas-base '$2 == "limpieza" || $2 == "base"'; avi c6; corre c6 "$S/respaldar-base.sh"; alerta c6 "ALERTA: "; si $? "esconde todas las de la base y las listas: el respaldo avisa"
 esconde semana '$2 == "base" && $3 > l && $1 != u'; avi c7; corre c7 "$S/respaldar-base.sh"; alerta c7 'ALERTA: faltan 1 copias'; si $? "esconde una copia de esta semana, que no esta en ninguna lista: avisa"
 # Deja a la vista una lista vieja y solo lo que ella nombra.
@@ -404,8 +405,11 @@ cat > "$W/falso/restic" <<FIN
 exec "$REAL" "\$@"
 FIN
 chmod +x "$W/falso/restic"
-PRIMERA_LIMPIEZA=si PATH="$W/falso:$PATH" corre ret-corte "$L"; [ $RC -ne 0 ] && [ "$(hay | wc -l)" -lt 200 ]; si $? "la limpieza se corta despues de borrar: sale en rojo"
-corre ret "$L"; si $RC "la siguiente NO se acusa a si misma: termina bien, sin marcar nada"
+# Aqui "hoy" es el domingo 13-dic-2026, el de la ultima copia inventada.
+cp "$AQUI/fecha-falsa.sh" "$W/falso/date"; chmod +x "$W/falso/date"
+el13() { AHORA_FALSO="$(/usr/bin/date -u -d "2026-12-13 $1" +%s)" RESTIC_HORA="2026-12-13 $1" TZ=UTC PATH="$W/falso:$PATH" corre "${@:2}"; }
+PRIMERA_LIMPIEZA=si el13 09:17:00 ret-corte "$L"; [ $RC -ne 0 ] && [ "$(hay | wc -l)" -lt 200 ]; si $? "la limpieza se corta despues de borrar: sale en rojo"
+rm "$W/falso/restic"; el13 09:47:00 ret "$L"; si $RC "la siguiente NO se acusa a si misma: termina bien, sin marcar nada"
 hay > "$W/quedan.txt"; python3 "$AQUI/retencion.py" < "$W/todas.txt" > "$W/deben.txt"
 echo "        quedan $(wc -l < "$W/quedan.txt"), deben quedar $(wc -l < "$W/deben.txt")"
 [ -s "$W/deben.txt" ] && diff "$W/deben.txt" "$W/quedan.txt"; si $? "quedan EXACTAMENTE las prometidas"

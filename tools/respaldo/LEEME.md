@@ -110,48 +110,53 @@ pasos en GitHub y en Backblaze, y nadie más invitado al repositorio privado.**
    segunda barrera; la que de verdad protege las copias enteras es la 1.
 3. Si alguien vacía el almacén, el siguiente respaldo no empieza de cero
    callado: falla y avisa. Lo mismo si tapa los bultos con basura.
-4. Si esconde solo algunas copias, hay cuatro comprobaciones:
-   - cada respaldo mira que siga ahí todo lo que nombra la lista de la última limpieza, y la
-     copia anterior a cada una de las nuevas. Si una copia se guardó sin poder ver las de antes
-     (un corte de internet, o basura puesta a propósito), mira que no haya un hueco justo antes;
-   - cada respaldo mira que esa lista no tenga más de 16 días. Así nadie puede esconder las
-     listas nuevas y dejar a la vista una vieja que no nombre lo que falta;
-   - cada respaldo mira que la copia anterior de su tipo no sea demasiado vieja: más de 15 horas
-     en la base o 53 en los archivos. (Es lo que pasa si se pierde **una** corrida, 12 y 48
-     horas, más el retraso normal de GitHub, 3 y 5.)
-   - la limpieza del domingo cuenta, semana por semana, las que hay desde la última lista: tocan
-     28 de la base y 7 de los archivos, y avisa con menos de 22 o de 5. Si algo falta, no limpia
-     ni hace lista nueva.
+4. Si esconde solo algunas copias, **cada** respaldo y la limpieza miran todas las que se ven, de
+   la base y de los archivos, y avisan si:
+   - falta alguna de las que nombra la lista de la última limpieza, o la anterior a cualquiera de
+     las nuevas;
+   - entre una copia y la siguiente hay más de 15 horas en la base o 53 en los archivos. (Es lo que
+     pasa si se pierde **una** corrida, 12 y 48 horas, más el retraso normal de GitHub, 3 y 5);
+   - en una semana faltan más de 6 de las 28 de la base o más de 2 de las 7 de los archivos;
+   - aparece una que estaba escondida mientras corría la última limpieza;
+   - la lista de la limpieza no está o tiene más de 16 días.
+
+   La limpieza mira además que la última copia de cada tipo sea reciente, que nada cambie mientras
+   ella trabaja y, al terminar, que cada copia de su lista se pueda recorrer entera. Si algo no
+   cuadra, no hace lista nueva. Si `faltan` copias o la última es vieja, ni marcando la casilla.
 5. Cada domingo se comprueba que la llave siga sin poder borrar y que Backblaze siga
    guardando 400 días lo escondido.
 
 ### Lo que esas alarmas NO cubren
 
-Todo lo escondido sigue debajo **400 días** y se rescata con la parte E de `RESTAURAR.md`.
+Todo lo escondido sigue debajo **400 días** desde que se escondió, y se rescata con la parte E de
+`RESTAURAR.md`. Si no hubo ningún aviso, con su apartado "Una copia que nadie echó de menos".
 
 **Quien tenga solo la llave de Backblaze** puede, sin que salga ningún aviso:
 
-- **Para siempre: copias sueltas.** Hasta 6 de la base y 2 de los archivos por
-  semana (y una más por cada corrida extra que hagas a mano esa semana). Entre las que quedan nunca
-  hay más de 15 horas en la base ni más de 53 en los archivos: o sea, nunca dos seguidas (salvo que
-  GitHub corriera ese día con más de 3 horas de retraso), y nunca una semana.
-- **Hasta 16 días: una sí y una no** (la mitad). Lo avisa la limpieza del domingo, salvo que las
-  ponga un rato mientras ella corre y luego esconda otra vez las copias y la lista nueva. Al
-  cumplir 16 días la lista que queda a la vista, avisan los respaldos.
-- **Lo que quiera, entre un trabajo y el siguiente**: unas 6 horas (un día si solo tocó las últimas
-  de los archivos; hasta el domingo si solo escondió las listas en las primeras semanas de vida del
-  almacén). Si lo vuelve a poner justo antes de cada trabajo, puede repetirlo **sin límite**: las
-  copias existen, pero no se ven justo cuando las buscas. Si un día la lista (trabajo 6) sale corta
-  y los demás en verde, es esto: parte E.
-- Estropear por dentro copias viejas (sus bultos, no la lista): si los esconde, se nota el
+- **Para siempre: copias sueltas.** Hasta **6 de la base y 2 de los archivos por semana**, todas las
+  semanas. Entre las que quedan nunca hay más de 15 horas en la base ni más de 53 en los archivos:
+  nunca dos seguidas (salvo que GitHub corriera ese día con más de 3 horas de retraso en la base, o
+  5 en los archivos) y nunca un día entero sin ninguna de la base. El tope sube un poco si la
+  semana no fue normal: una más por cada corrida extra que hicieras a mano y por cada medio día
+  que se retrasara la limpieza; y si corres la limpieza a mano, la cuenta empieza otra vez.
+- **Lo que quiera, entre un trabajo y el siguiente**: unas 6 horas. Un día si solo tocó las
+  últimas de los archivos. Hasta el domingo si solo escondió las listas en los primeros 16 días de
+  vida del almacén (ahí no falta ninguna copia). Si lo vuelve a poner todo justo antes de cada
+  trabajo, puede repetirlo **sin límite**: las copias existen, pero no se ven justo cuando las
+  buscas. Si un día la lista (trabajo 6) sale corta y los demás en verde, es esto: parte E.
+- **Estropear por dentro copias viejas** (sus bultos, no la lista): si los esconde, se nota el
   domingo; si los tapa con basura del mismo tamaño, puede tardar **cuatro domingos**, porque cada
   uno se lee una cuarta parte. Y quien los ponga bien justo antes de cada revisión y los estropee
-  después puede alargarlo sin que se note.
+  después puede alargarlo **sin límite**.
+- **Provocar rojos que no dicen `ALERTA`**, poniendo basura un momento. Uno suelto parece un fallo de
+  internet. No le sirve para esconder más que lo de arriba.
 
-Y dos avisos salen **una sola vez** por trabajo, aunque las copias sigan escondidas: `la copia
-anterior ... es de hace N horas` y `no habia ninguna copia anterior`. Por ejemplo, si devuelve el
-almacén a como estaba hace un día, avisa el siguiente respaldo de la base y nada más. **Por eso una
-`ALERTA` nunca se deja pasar.**
+Y dos avisos pueden salir **una sola vez** por trabajo, aunque las copias sigan escondidas: `la copia
+anterior ... es de hace N horas`, si faltan 6 o menos de la base (un día y medio) o 2 o menos de los
+archivos, y `no habia ninguna copia anterior`. Por ejemplo, si devuelve el almacén a como estaba
+hace un día, avisa el siguiente respaldo de la base y nada más. Los demás se repiten mientras lo
+escondido siga escondido (los que da la limpieza, solo los domingos); si el ladrón lo vuelve a poner,
+callan. **Por eso una `ALERTA` nunca se deja pasar.**
 
 **Quien tenga además la contraseña de restic, o la cuenta de GitHub entera,** puede hacer que todo
 parezca en orden, sin ningún aviso y sin límite. Para eso está el papel: **una vez al mes, comparar

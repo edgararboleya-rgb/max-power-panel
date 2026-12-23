@@ -39,7 +39,6 @@ else
     if [ -z "$u" ]; then mal="no viene ninguna copia de $t"
     elif [ -n "$h" ]; then mal="la copia mas nueva de $t es de $h horas antes de la hora que pusiste"; fi
   done
-  [ -n "$mal" ] || mal="$(pocas_copias "$ahora")"
 fi
 [ -z "$mal" ] || falla "lo rescatado esta INCOMPLETO: $mal. $otra"
 paso "almacen rescatado, entero y completo en $2"
