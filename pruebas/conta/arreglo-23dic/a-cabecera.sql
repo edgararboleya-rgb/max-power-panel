@@ -15,10 +15,12 @@
 -- CADA PARTE ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes,
 -- poner lo nuevo, las marcas, los sellos y comprobarlo), y detrás solo la
 -- consulta que enseña las filas. Por eso, si al editor le llega el texto
--- cortado, no queda nada puesto (lo normal es que salga un error de
--- sintaxis, en inglés). Solo si lo que se pierde es justo el final de la
--- última línea (la consulta de las filas) queda todo puesto y no sale
--- ninguna fila: se pega otra vez, entera, y dice «ya tenía».
+-- cortado, no queda nada puesto: lo normal es que salga un error de
+-- sintaxis, en inglés (también cuando el corte cae a mitad de la consulta
+-- del final). Solo si el corte cae justo donde acaba el bloque (se pierde
+-- entera la consulta de las filas, y nada del bloque) queda todo puesto y
+-- no sale ninguna fila. En los dos casos se avisa y se pega otra vez,
+-- entera: o entra, o dice «ya tenía», y enseña sus filas.
 --
 -- LO QUE HAY QUE VER PARA SEGUIR: las 7 filas de esta parte, todas
 -- empezando por «ok:». Si sale otra cosa, no sigas: un error en español
@@ -87,11 +89,19 @@
 -- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
 -- salir, avisa.
 --
--- EL ORDEN DE LA SENTADA: (1) esta parte; (2) la segunda; (3) el archivo
--- privado de los dos depósitos (no está en este repositorio); (4) publicar
--- la app de hoy. Lo que entra solo y lo que se reconoce solo NO pasa al
--- pegar: pasa después, al abrir la Bandeja o con la tarea de la base (que
--- corre sola dos veces al día).
+-- CUÁNDO NO PEGAR: cerca de las tareas que la base corre sola (la de la
+-- Bandeja corre dos veces al día; las horas están en
+-- docs/conta/en-curso/2026-12-23/LEEME.md). Si una arranca mientras se
+-- pega, la parte puede negarse con «algo de lo guardado cambió mientras se
+-- pegaba… Pégalo otra vez»: no se aplicó nada, y se arregla pegándola otra
+-- vez, entera.
+--
+-- EL ORDEN DE LA ENTREGA: (1) la app de hoy, que se publica ANTES de pegar
+-- nada; (2) esta parte; (3) la segunda, enseguida; (4) en la app, tocar
+-- «Casar otra vez», arriba en la Bandeja; (5) el archivo privado de los dos
+-- depósitos (no está en este repositorio). Lo que entra solo y lo que se
+-- reconoce solo NO pasa al pegar: pasa después, al abrir la Bandeja o con
+-- la tarea de la base (que corre sola dos veces al día).
 -- =====================================================================
 do $mx_l23a$
 declare

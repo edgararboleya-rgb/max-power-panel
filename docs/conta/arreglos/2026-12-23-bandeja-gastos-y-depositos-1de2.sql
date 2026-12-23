@@ -15,10 +15,12 @@
 -- CADA PARTE ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes,
 -- poner lo nuevo, las marcas, los sellos y comprobarlo), y detrás solo la
 -- consulta que enseña las filas. Por eso, si al editor le llega el texto
--- cortado, no queda nada puesto (lo normal es que salga un error de
--- sintaxis, en inglés). Solo si lo que se pierde es justo el final de la
--- última línea (la consulta de las filas) queda todo puesto y no sale
--- ninguna fila: se pega otra vez, entera, y dice «ya tenía».
+-- cortado, no queda nada puesto: lo normal es que salga un error de
+-- sintaxis, en inglés (también cuando el corte cae a mitad de la consulta
+-- del final). Solo si el corte cae justo donde acaba el bloque (se pierde
+-- entera la consulta de las filas, y nada del bloque) queda todo puesto y
+-- no sale ninguna fila. En los dos casos se avisa y se pega otra vez,
+-- entera: o entra, o dice «ya tenía», y enseña sus filas.
 --
 -- LO QUE HAY QUE VER PARA SEGUIR: las 7 filas de esta parte, todas
 -- empezando por «ok:». Si sale otra cosa, no sigas: un error en español
@@ -87,11 +89,19 @@
 -- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
 -- salir, avisa.
 --
--- EL ORDEN DE LA SENTADA: (1) esta parte; (2) la segunda; (3) el archivo
--- privado de los dos depósitos (no está en este repositorio); (4) publicar
--- la app de hoy. Lo que entra solo y lo que se reconoce solo NO pasa al
--- pegar: pasa después, al abrir la Bandeja o con la tarea de la base (que
--- corre sola dos veces al día).
+-- CUÁNDO NO PEGAR: cerca de las tareas que la base corre sola (la de la
+-- Bandeja corre dos veces al día; las horas están en
+-- docs/conta/en-curso/2026-12-23/LEEME.md). Si una arranca mientras se
+-- pega, la parte puede negarse con «algo de lo guardado cambió mientras se
+-- pegaba… Pégalo otra vez»: no se aplicó nada, y se arregla pegándola otra
+-- vez, entera.
+--
+-- EL ORDEN DE LA ENTREGA: (1) la app de hoy, que se publica ANTES de pegar
+-- nada; (2) esta parte; (3) la segunda, enseguida; (4) en la app, tocar
+-- «Casar otra vez», arriba en la Bandeja; (5) el archivo privado de los dos
+-- depósitos (no está en este repositorio). Lo que entra solo y lo que se
+-- reconoce solo NO pasa al pegar: pasa después, al abrir la Bandeja o con
+-- la tarea de la base (que corre sola dos veces al día).
 -- =====================================================================
 do $mx_l23a$
 declare
@@ -139,42 +149,43 @@ declare
     array['fn_puentes_verificar()', 'afcc9f8cf163e16f975bfcccc1232011', 'f11c72345d47a541add415b4943e6fb9', 'c3', '1010'],
     array['fn_puente_version()', '28d1751a27e7f8fbf21e9e5fc0b605f0', '30948c877debbffe494d2d7f20c3df60', 'c3', '0000'],
     array['fn_banco_version()', 'a82ddc60dccb623bcd80ef3eb7be9143', '30948c877debbffe494d2d7f20c3df60', 'c6', '0000'],
-    array['fn_banco_unir_gasto(uuid,jsonb,text)', '-', '2f5491f713f12cadad0ec5988a351f5e', 'c6', '0000'],
+    array['fn_banco_unir_gasto(uuid,jsonb,text)', '-', '4f142dd33a5e30c017f8ebee9a2638de', 'c6', '0000'],
     array['fn_banco_casar_con(uuid,jsonb,text)', '90b00c7eb6cedf7f04df19cc1c05bbc8', 'cdc1c8d3bf23078ba16edfbef845fec5', 'c6', '1010'],
     array['fn_banco_clasificar(uuid,jsonb,text)', '5a1337a02f951bc558e1d76ea3be4fdb', 'fdf4ef0dbabe780a0cb51ef83620d1d1', 'c6', '1010'],
     array['fn_banco_descasar_interno(uuid,text)', '5a946698bdc83c2eb69efeb7a46384ef', 'fa45c295f328f29f2f085b839956b626', 'c6', '0000'],
     array['fn_bandeja_precondiciones()', 'c2b96b8dbc8cb6705cff3f78e6ed04e9', 'cd6f7a49d51e2b1753c586ac73134a72', 'c17', '0000'],
     array['fn_bandeja_version()', 'a181a166f2c69351c162a189317d2329', '30948c877debbffe494d2d7f20c3df60', 'c17', '0010'],
     array['fn_bandeja_falta_llano(text,text)', '-', 'a253283d1ffc0b58bda3280239ffbefd', 'c17', '0010'],
-    array['fn_bandeja_espera_llano(text,text,date,numeric,boolean)', '-', '771a10f1b342cc228b6e526c6b7f59ef', 'c17', '0010'],
+    array['fn_bandeja_espera_llano(text,text,date,numeric,boolean)', '-', '558c7c371be72d11fa8d4827ca44c607', 'c17', '0010'],
     array['fn_bandeja_freno_llano(text,text)', '60a3e4c6b1506a334b38921e69126198', '33b2e14c0b1fa2d3a20d35f19155f05b', 'c17', '0010'],
     array['fn_bandeja_cat()', 'bddd1c07d498deda17877e80159dc4ab', 'e36187d1f6f2d6579ba60aef43806fa0', 'c17', '0010'],
-    array['fn_bandeja_deposito_exacto(uuid,jsonb)', '-', 'e6739b5dfd6c5ffeb41f13e2f687aa38', 'c17', '0010'],
-    array['fn_bandeja_nombra_palabras(text,boolean)', '-', '4be1fd052c9301a45f04abea176a8f99', 'c17', '0010'],
-    array['fn_bandeja_nombra_cuadra(text[],text[])', '-', 'cfe8d0dbedc846fda9fd1b7cafbf54c9', 'c17', '0010'],
+    array['fn_bandeja_deposito_exacto(uuid,jsonb)', '-', '34ca23bab15e9e304fb30864f4478371', 'c17', '0010'],
+    array['fn_bandeja_nombra_palabras(text,boolean)', '-', '764363a5ae43fc42bc380f9429e93091', 'c17', '0010'],
+    array['fn_bandeja_nombra_cuadra(text[],text[])', '-', '6f508e0781f4e88dff7f4e8dced2449b', 'c17', '0010'],
     array['fn_bandeja_nombra(text,text)', '-', '4f95772b52e267b9ab446bc19eafc569', 'c17', '0010'],
-    array['fn_bandeja_sin_foto_lote(uuid)', '-', '77518b4d447b00876c021381b99a5078', 'c17', '0010'],
+    array['fn_bandeja_sin_foto_lote(uuid)', '-', '25acbd4ec0c9d282f41ea42392c39e2b', 'c17', '0010'],
     array['fn_bandeja_sin_foto_de(uuid[],jsonb)', '-', 'd6ebae642fc4a508770ec7826854f59c', 'c17', '0010'],
     array['fn_bandeja_sin_foto(uuid)', '-', '2af7669520abcc5c045f1c4c2c1096fe', 'c17', '0010'],
-    array['fn_bandeja_sin_foto_validar(numeric,jsonb,jsonb)', '-', '43accdb721c4fd82c4a27d7205f941f6', 'c17', '0010'],
-    array['fn_bandeja_sin_foto_rec(uuid,jsonb)', '-', 'a20ed8bf90ff599178459de2fd032a8f', 'c17', '0010'],
-    array['fn_bandeja_en_banco(jsonb)', '-', 'f06f2e1119bf41e98291356053ffabc6', 'c17', '0010'],
-    array['fn_bandeja_unir(uuid,bigint,jsonb)', '-', '510460abce3f834a74b1ce64e3b0bd54', 'c17', '0010'],
+    array['fn_bandeja_sin_foto_validar(numeric,jsonb,jsonb)', '-', '117314820b55f9468deae2a4e8ad7f69', 'c17', '0010'],
+    array['fn_bandeja_sin_foto_rec(uuid,jsonb)', '-', '3ec99ed4f1ecab359f5c591afe60c116', 'c17', '0010'],
+    array['fn_bandeja_en_banco(jsonb)', '-', '5fe89f6321524149d2205bb018810586', 'c17', '0010'],
+    array['fn_bandeja_unir(uuid,bigint,jsonb)', '-', '89c628a33579c1cdc113938eb712f9b8', 'c17', '0010'],
     array['fn_bandeja_validar(uuid,text,jsonb)', '32c06365512fe95324ddbb604a7c52d9', '78d3d701f9a6cd3330cd2ffc158ff0b0', 'c17', '0010'],
     array['fn_bandeja_recordar(uuid,text,jsonb,boolean,text)', 'a573b42b110a8a0f2035cd36fb853933', 'eade74be6cec5c98b91e4daf70dce283', 'c17', '0010'],
     array['fn_bandeja_config(jsonb)', '65fb37b7a34c96a667fd7b239cadbcbd', 'b707b6921932083fc5ef789add9bbb37', 'c17', '0010'],
     array['fn_bandeja_puerta(uuid,text,jsonb,text)', 'e98a687d3e807a8c309495bdbd552791', 'd0e140f9c0e60c46823bf235ef34aecc', 'c17', '0010'],
-    array['fn_bandeja_hacer(uuid,text,jsonb,jsonb)', '65a48b25398a6fbc3c14af70fe51e9a1', '9b26bc8681674be04cb0de3160ff82be', 'c17', '0010'],
-    array['fn_bandeja_recomendar(uuid,jsonb)', '32370246eb36fdc233bfca3bf82b8c80', '200ea44386d4ea495b694f25e82e4a6a', 'c17', '0010'],
+    array['fn_bandeja_hacer(uuid,text,jsonb,jsonb)', '65a48b25398a6fbc3c14af70fe51e9a1', '7581012f26e0048919e8e6af23db9ba3', 'c17', '0010'],
+    array['fn_bandeja_recomendar(uuid,jsonb)', '32370246eb36fdc233bfca3bf82b8c80', 'e63018244c594c0ae4c595d4235d62d5', 'c17', '0010'],
     array['fn_bandeja_recibos(jsonb)', 'a0977d5eab458f6242054425459a843b', '21c47c958b01e720e45ac7b6f03ca09e', 'c17', '0010'],
-    array['fn_bandeja_solo(jsonb)', 'a5ecd41148cb99e7dadd1cbd7f3418f7', '33de0638995f4d70b13a7daaa67530f2', 'c17', '0010'],
-    array['fn_bandeja_solo_programado()', 'dbc1e0615d2374866b42adf4b72ad205', 'd78eace454add58ac43289a2f14e800d', 'c17', '0000'],
-    array['fn_bandeja_frase_mia(text)', '-', '518e7a74735515f2a0adf77d7fb55f63', 'c17', '0000'],
-    array['fn_bandeja_dimelo_guardar(uuid,uuid,text,boolean,jsonb,jsonb,jsonb,text,text,text,jsonb,text)', '6bbecce1ae9acd6b44c2ca791c833540', '811963b4806414b8aae6d9d8f40a8323', 'c17', '0000'],
+    array['fn_bandeja_solo(jsonb)', 'a5ecd41148cb99e7dadd1cbd7f3418f7', 'd4591b56b1c8712de565bba9fd65a426', 'c17', '0010'],
+    array['fn_bandeja_solo_programado()', 'dbc1e0615d2374866b42adf4b72ad205', 'c3291167af6ef29396d7bed16609ccac', 'c17', '0000'],
+    array['fn_bandeja_frase_mia(text)', '-', '458a38aaf18dc58cd49446bd18f84fc0', 'c17', '0000'],
+    array['fn_bandeja_dimelo_guardar(uuid,uuid,text,boolean,jsonb,jsonb,jsonb,text,text,text,jsonb,text)', '6bbecce1ae9acd6b44c2ca791c833540', '666b199858afa8dac26cd6aca532a15d', 'c17', '0000'],
     array['fn_bandeja_aprobar(uuid,jsonb)', '23c78edf427409c20749dbf3b8b8ed76', 'b2e552fb5a8dc8728e7baa5fc695d26a', 'c17', '0010'],
-    array['fn_bandeja_uniones(text[])', '-', 'eca9dae45850ac832af41f3b22927447', 'c17', '0010'],
-    array['fn_bandeja_leer(jsonb)', 'ae4932bd800fc521968d20b6f8c60114', 'e0cfdf81c518d4e5d5ad0fad4d721a9c', 'c17', '0010'],
-    array['fn_bandeja_control()', 'a48f7f10054b4b891f2dccc8c1130070', '7bfaf02dd45e440cce08d17773be5d17', 'c17', '0010']];
+    array['fn_bandeja_uniones(text[])', '-', '50d79b0aad158fe0795f01ad9014dd4d', 'c17', '0010'],
+    array['fn_bandeja_leer(jsonb)', 'ae4932bd800fc521968d20b6f8c60114', 'c3745c2829705cc0db4bf52b490ce9df', 'c17', '0010'],
+    array['fn_bandeja_solo_de_mas()', '-', 'd3f56d25999335900934506556eb6fff', 'c17', '0010'],
+    array['fn_bandeja_control()', 'a48f7f10054b4b891f2dccc8c1130070', '63c55714bec766beb866ad93e8196afc', 'c17', '0010']];
 begin
   if to_regprocedure('public.fn_puente_version()') is null or to_regprocedure('public.fn_banco_version()') is null
      or to_regprocedure('public.fn_bandeja_version()') is null then
@@ -2471,6 +2482,14 @@ declare
   v_desc   jsonb;
   v_hay    boolean;
   v_n      int := 0;
+  v_viva   boolean;
+  v_gt     numeric;
+  v_gf     date;
+  v_gm     text;
+  v_gd     boolean;
+  v_gu     text;
+  v_tipo   text;
+  v_corte  date;
   c_ya_no  constant text := 'Ese cargo ya no está registrado como estaba: míralo otra vez.';
 begin
   if p_con is null or jsonb_typeof(p_con) <> 'object' or not p_con ? 'recibo'
@@ -2533,6 +2552,74 @@ begin
           message = 'Ese cargo está en una conciliación confirmada: no se une solo. Unirlo no mueve el libro: se hace con un toque, '
                     'en la Bandeja.';
       end if;
+      -- (23-dic, revisión) Y LA REGLA OTRA VEZ, con el cargo y el gasto tomados: UN SOLO PAR POR CADA LADO. La rutina mira la
+      -- regla antes de llamar (c17, fn_bandeja_en_banco), pero la puerta aceptaba «solo» sin mirarlo: con dos cargos que
+      -- cuadraban con el mismo gasto, unía el gasto al que se le dijera. El par es el de esa regla: el mismo monto, el gasto
+      -- dentro de la ventana del cargo y de la cuenta que el gasto dice (su tarjeta, o su forma de pago), y sin un «son dos
+      -- compras» entre los dos. Con más de un par, no se une solo: se pregunta en la Bandeja
+      select round(r.total, 2), coalesce(r.fecha, fn_fecha_miami(r.creado)), lower(btrim(coalesce(r.metodo_pago, ''))),
+             nullif(btrim(r.ultimos4), '') is not null, nullif(right(regexp_replace(coalesce(r.ultimos4, ''), '[^0-9]', '', 'g'), 4), '')
+        into v_gt, v_gf, v_gm, v_gd, v_gu
+        from recibos r where r.id = v_rid;
+      v_tipo := (select k.tipo from cuentas k where k.codigo = m.cuenta);
+      v_corte := coalesce((select max(pe.hasta) + 1 from periodos pe where pe.tipo = 'apertura'), date '2026-10-01');
+      -- a) OTRO CARGO con el que ese gasto también cuadra: uno pendiente, o uno ya registrado a mano y sin unir
+      if exists (select 1
+                   from movimientos_banco m2
+                   join cuentas k2 on k2.codigo = m2.cuenta
+                  where m2.id <> m.id and m2.monto < 0 and m2.monto = -v_gt
+                    and (m2.estado = 'pendiente'
+                         or (m2.estado = 'casado' and m2.casado_clase = 'clasificado' and m2.fecha >= v_corte
+                             and exists (select 1 from asientos a2
+                                          where a2.id = m2.asiento_id and a2.camino not in ('reverso', 'reverso_automatico')
+                                            and not exists (select 1 from asientos z where z.reversa_a = a2.id and z.camino = 'reverso')
+                                            and not (a2.procedencia ? 'recibos_sin_foto')
+                                            and not exists (select 1 from puente_en_banco u
+                                                              join recibos ru on ru.id = u.recibo_id
+                                                             where u.asiento_id = a2.id and u.suelto_el is null and u.origen <> 'no'
+                                                               and ru.estado is distinct from 'anulado'))))
+                    and v_gf between (case when m2.fecha_transaccion is not null then least(m2.fecha_transaccion, m2.fecha) - 3
+                                           else m2.fecha - 7 end)
+                                 and m2.fecha + 3
+                    and case when v_gd then exists (select 1 from tarjetas t where t.ultimos4 = v_gu and t.activa and t.cuenta = m2.cuenta)
+                             when v_gm = 'credito' then k2.tipo = 'pasivo'
+                             when v_gm in ('debito', 'zelle') then k2.tipo = 'activo'
+                             else true end
+                    and not exists (select 1 from puente_en_banco n
+                                     where n.origen = 'no' and n.suelto_el is null and n.recibo_id = v_rid and n.movimiento_id = m2.id)) then
+        raise exception using errcode = 'MX008',
+          message = 'Ese gasto cuadra también con otro cargo del banco: no se une solo. Di cuál es su compra con un toque, en la Bandeja.';
+      end if;
+      -- b) OTRO GASTO sin foto que espera (con su obra y su cuenta) y que también cuadra con este cargo
+      if exists (select 1
+                   from recibos r2
+                   join puente_documentos d2 on d2.tabla = 'recibos' and d2.documento_id = r2.id::text
+                                            and d2.estado = 'pendiente' and d2.codigo = 'sin_foto'
+                   join proyectos p2 on p2.id = btrim(r2.proyecto_id)
+                   join mapeo_categoria_recibo mc
+                     on mc.categoria = lower(btrim(regexp_replace(coalesce(r2.categoria, ''), '[[:space:]]+', ' ', 'g')))
+                   join cuentas kc on kc.codigo = mc.cuenta
+                  where r2.id <> v_rid and r2.estado = 'sin_foto' and round(r2.total, 2) = -m.monto and r2.contabilizado_en is null
+                    and lower(btrim(r2.proyecto_id)) not in ('sin_asignar', 'sin asignar')
+                    and kc.activa and kc.imputable
+                    and (kc.tipo in ('costo', 'gasto', 'otro_gasto') or (kc.tipo = 'activo' and kc.codigo ~ '^1[3-6]'))
+                    and lower(btrim(coalesce(r2.metodo_pago, ''))) not in ('efectivo', 'cuenta_proveedor')
+                    and coalesce(r2.fecha, fn_fecha_miami(r2.creado))
+                          between (case when m.fecha_transaccion is not null then least(m.fecha_transaccion, m.fecha) - 3 else m.fecha - 7 end)
+                              and m.fecha + 3
+                    and case when nullif(btrim(r2.ultimos4), '') is not null
+                               then exists (select 1 from tarjetas t
+                                             where t.ultimos4 = nullif(right(regexp_replace(coalesce(r2.ultimos4, ''), '[^0-9]', '', 'g'), 4), '')
+                                               and t.activa and t.cuenta = m.cuenta)
+                             when lower(btrim(coalesce(r2.metodo_pago, ''))) = 'credito' then v_tipo = 'pasivo'
+                             when lower(btrim(coalesce(r2.metodo_pago, ''))) in ('debito', 'zelle') then v_tipo = 'activo'
+                             else true end
+                    and not exists (select 1 from puente_en_banco n
+                                     where n.origen = 'no' and n.suelto_el is null and n.recibo_id = r2.id and n.movimiento_id = m.id)) then
+        raise exception using errcode = 'MX008',
+          message = 'Ese cargo cuadra también con otro gasto de Operaciones sin foto: no se une solo. Di cuál es con un toque, en la '
+                    'Bandeja.';
+      end if;
     end if;
     v_res := fn_puente_en_banco_unir(v_rid, m.id, v_modo, v_motivo, v_quien);
     return fn_banco_resumen(m.id)
@@ -2544,12 +2631,21 @@ begin
     -- la unión de ese par (y, si la hubiera, la fila sin soltar de un registro anterior de ese cargo, ya deshecho: no vale
     -- nada, pero se suelta con ella)
     v_antes := (fn_puente_vivo('recibos', v_rid::text)).id;
-    for v_fila in select u.id from puente_en_banco u
-                   where u.recibo_id = v_rid and u.movimiento_id = m.id and u.origen <> 'no' and u.suelto_el is null
-                   order by u.creado_el
-                   for update loop
+    -- (23-dic, revisión) LA FILA MUERTA (su asiento ya reversado) se suelta, pero NO CUENTA como una unión que se separa. Antes
+    -- contaba: con el cargo deshecho en Banco y registrado otra vez CON ese gasto, «separa» contestaba «separado» y dejaba un
+    -- «son dos compras», con el gasto todavía enlazado por el asiento nuevo. Ahora, sin ninguna unión viva, contesta lo de abajo
+    for v_fila, v_viva in
+        select u.id, coalesce(x.camino not in ('reverso', 'reverso_automatico')
+                              and not exists (select 1 from asientos z where z.reversa_a = x.id and z.camino = 'reverso'), false)
+          from puente_en_banco u
+          left join asientos x on x.id = u.asiento_id
+         where u.recibo_id = v_rid and u.movimiento_id = m.id and u.origen <> 'no' and u.suelto_el is null
+         order by u.creado_el
+           for update of u loop
       perform fn_puente_en_banco_soltar(v_fila, 'dueno', v_quien);
-      v_n := v_n + 1;
+      if v_viva then
+        v_n := v_n + 1;
+      end if;
     end loop;
     if v_n = 0 then
       if exists (select 1 from asientos x

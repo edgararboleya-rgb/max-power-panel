@@ -10,10 +10,12 @@
 -- ESTA PARTE ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes,
 -- poner lo nuevo, la marca y comprobarlo), y detrás solo la consulta que
 -- enseña las filas. Por eso, si al editor le llega el texto cortado, no
--- queda nada puesto (lo normal es que salga un error de sintaxis, en
--- inglés). Solo si lo que se pierde es justo el final de la última línea
--- (la consulta de las filas) queda todo puesto y no sale ninguna fila: se
--- pega otra vez, entera, y dice «ya tenía».
+-- queda nada puesto: lo normal es que salga un error de sintaxis, en inglés
+-- (también cuando el corte cae a mitad de la consulta del final). Solo si
+-- el corte cae justo donde acaba el bloque (se pierde entera la consulta de
+-- las filas, y nada del bloque) queda todo puesto y no sale ninguna fila.
+-- En los dos casos se avisa y se pega otra vez, entera: o entra, o dice «ya
+-- tenía», y enseña sus filas.
 --
 -- LO QUE HAY QUE VER PARA SEGUIR: las 10 filas de esta parte, todas
 -- empezando por «ok:». Si sale otra cosa, no sigas: un error en español
@@ -33,6 +35,14 @@
 --      qué: dos gastos por el mismo monto, un gasto que cuadra con dos
 --      cargos, el gasto fechado después del cargo, un Zelle, un registro
 --      que ya deshiciste…
+--      OJO, DESDE QUE ENTRA ESTA PARTE: ese caso sin dudas entra solo SEA
+--      CUAL SEA SU MONTO. El tope de «hasta cuánto cada cargo» de los
+--      ajustes de la Bandeja no cuenta para estos (el monto y la obra los
+--      escribiste tú en Operaciones, y el banco confirma el monto al
+--      centavo). Cuántos son y de cuánto lo dice, antes de pegar nada, la
+--      consulta previa del gasto sin foto. Lo que entró se deshace en la
+--      Bandeja, en «Registrado solo»; y se apaga con su casilla, en los
+--      ajustes de la Bandeja.
 --   2. EL GASTO SIN FOTO CUYO CARGO YA ESTABA REGISTRADO (a mano, o por una
 --      regla) SE UNE A ESE REGISTRO, sin tocar el libro. Solo, cuando el
 --      gasto y el registro dicen lo mismo: la misma cuenta, la misma obra y
@@ -52,8 +62,9 @@
 --
 -- ESTA SEGUNDA PARTE pone, tal cual están en c17-bandeja.sql de hoy: las
 -- funciones de la Bandeja que cambian o son nuevas, un interruptor nuevo
--- (que el caso sin dudas del punto 1 entre solo: nace ENCENDIDO; todavía no
--- tiene casilla en la pantalla, se apaga pidiéndolo) y la marca de la capa.
+-- (que el caso sin dudas del punto 1 entre solo, y que el gasto del punto 2
+-- se reconozca solo: nace ENCENDIDO; se apaga con su casilla, en los
+-- ajustes de la Bandeja de la app de hoy) y la marca de la capa.
 -- NO REGISTRA NADA Y NO UNE NADA: no toca ningún movimiento, asiento,
 -- recibo ni registro. Lo que entra solo y lo que se reconoce solo pasa
 -- DESPUÉS: al abrir la Bandeja, o con la tarea de la base (que corre sola
@@ -92,12 +103,18 @@
 -- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
 -- salir, avisa.
 --
--- DESPUÉS, EN LA MISMA SENTADA: el archivo privado de los dos depósitos (no
--- está en este repositorio) y publicar la app de hoy. Con esta base y la
--- pantalla de ANTES lo que entra solo entra, sale en «Registrado solo» y se
--- deshace; pero esa pantalla no enseña los avisos nuevos ni la opción «Es
--- mío, no de la empresa» como quedan hoy: por eso se publica en la misma
--- sentada.
+-- CUÁNDO NO PEGAR: cerca de las tareas que la base corre sola (la de la
+-- Bandeja corre dos veces al día; las horas están en
+-- docs/conta/en-curso/2026-12-23/LEEME.md). Si una arranca mientras se
+-- pega, la parte puede negarse con «algo de lo guardado cambió mientras se
+-- pegaba… Pégalo otra vez»: no se aplicó nada, y se arregla pegándola otra
+-- vez, entera.
+--
+-- EL ORDEN DE LA ENTREGA: la app de hoy se publica ANTES de pegar nada;
+-- después la primera parte, y esta enseguida. DESPUÉS DE ESTA, en la misma
+-- sentada: en la app, tocar «Casar otra vez», arriba en la Bandeja (el
+-- banco mira otra vez lo que espera y la Bandeja hace su pasada); y después
+-- el archivo privado de los dos depósitos (no está en este repositorio).
 -- =====================================================================
 do $mx_l23b$
 declare

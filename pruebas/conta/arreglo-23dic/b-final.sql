@@ -151,7 +151,7 @@ begin
     from jsonb_array_elements(v_sf) t(e);
   v_filas := v_filas || case
     when v_nt = 0 then 'ok: HOY ningún cargo pendiente del banco cuadra con un gasto de Operaciones sin foto: de eso todavía no hay nada que entre'
-    else format('ok: HOY %s del banco %s con un gasto de Operaciones sin foto, y %s ya el caso sin dudas (entra solo en la próxima pasada de la Bandeja). Los demás esperan tu «Así es» en su tarjeta, que dice por qué, o entran solos más adelante, cuando deje de estorbarlos otro gasto por su mismo monto (la consulta previa los dice uno a uno). Esta parte no registró ninguno',
+    else format('ok: HOY %s del banco %s con un gasto de Operaciones sin foto, y %s ya el caso sin dudas (entra solo en la próxima pasada de la Bandeja, sea cual sea su monto: el tope de «entra solo» no cuenta para estos). Los demás esperan tu «Así es» en su tarjeta, que dice por qué, o entran solos más adelante, cuando deje de estorbarlos otro gasto por su mismo monto (la consulta previa los dice uno a uno). Esta parte no registró ninguno',
                 case v_nt when 1 then '1 cargo pendiente' else v_nt || ' cargos pendientes' end, case v_nt when 1 then 'cuadra' else 'cuadran' end,
                 case v_ns when 0 then 'ninguno es' when 1 then '1 es' else v_ns || ' son' end) end;
   v_eb := public.fn_bandeja_en_banco('{}'::jsonb);
@@ -162,7 +162,7 @@ begin
                 case jsonb_array_length(v_eb->'unir') when 0 then 'ninguno se reconoce solo' when 1 then '1 se reconoce solo'
                      else jsonb_array_length(v_eb->'unir') || ' se reconocen solos' end,
                 case jsonb_array_length(v_eb->'avisos') when 0 then 'ninguno sale' when 1 then '1 sale' else jsonb_array_length(v_eb->'avisos') || ' salen' end) end;
-  v_filas := v_filas || text 'ok: FALTA, en esta misma sentada: el archivo privado de los dos depósitos y publicar la app de hoy';
+  v_filas := v_filas || text 'ok: FALTA, en esta misma sentada: en la app de hoy (que ya tiene que estar publicada), tocar «Casar otra vez», arriba en la Bandeja; y después, pegar el archivo privado de los dos depósitos';
   perform set_config('mx_l23b.filas', array_to_string(v_filas, chr(10)), true);
 end;
 
