@@ -1264,7 +1264,7 @@ end $$;
 do $$
 declare
   v_obt text;
-  v_esp text := 'Costo de obra, Gastos generales, Otros gastos, Personal, Cobro de obra, Otros ingresos, Préstamo o aporte, Entre tus cuentas | '
+  v_esp text := 'Costo de obra, Gastos generales, Otros gastos, Personal, Cobro de obra, Es mío, Otros ingresos, Préstamo o aporte, Entre tus cuentas | '
                 'cuentas que no existen: ninguna | Material → 5100 con obra | es mío → 3200 | llano 6300: Camioneta y gasolina | '
                 'el nombre llano de cada cuenta de la lista es el de su categoría: todas';
 begin
@@ -1288,7 +1288,7 @@ begin
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   perform pg_temp.b17_ser('editor');
-  insert into _pruebas values (5, 'las categorías en dos niveles: los cuatro grupos de gastos y los cuatro de ingresos, en su orden; cada cuenta de fábrica existe y es imputable; el material pide obra; «es mío» es el retiro del accionista; y el nombre llano de una cuenta (el de su categoría, para todas las de la lista)',
+  insert into _pruebas values (5, 'las categorías en dos niveles: los cuatro grupos de gastos y los cinco de ingresos (desde C-F45, con «Es mío» después de «Cobro de obra»), en su orden; cada cuenta de fábrica existe y es imputable; el material pide obra; «es mío» es el retiro del accionista; y el nombre llano de una cuenta (el de su categoría, para todas las de la lista)',
     v_esp, v_obt, v_obt = v_esp);
 end $$;
 
@@ -1296,7 +1296,7 @@ end $$;
 do $$
 declare
   v_obt text; m uuid; m2 uuid; a text; b text; c text; d text; e text; f text; g text;
-  v_nom text := 'la lista cerrada: una acción que no está no existe (22023); una cuenta de nómina no vale como gasto; el material sin obra pide la obra; la gasolina vale; «personal» en un depósito es solo la devolución de algo tuyo (un cargo personal que te devolvieron: baja lo retirado, no es un ingreso); «cobro» no vale en un cargo; y un cobro cuyas facturas no suman el depósito no cuadra';
+  v_nom text := 'la lista cerrada: una acción que no está no existe (22023); una cuenta de nómina no vale como gasto; el material sin obra pide la obra; la gasolina vale; «personal» en un depósito, si no se dice cuál (desde C-F45 hay dos: dinero tuyo que cayó aquí, o la devolución), es la devolución de algo tuyo (un cargo personal que te devolvieron: baja lo retirado, no es un ingreso); «cobro» no vale en un cargo; y un cobro cuyas facturas no suman el depósito no cuadra';
   v_esp text := 'otra acción: 22023 | sueldos: no vale | material sin obra: pide la obra | gasolina: vale | personal en un depósito: la devolución de algo tuyo | '
                 'cobro en un cargo: no | cobro que no cuadra: no cuadra';
 begin
@@ -2121,7 +2121,7 @@ declare
   v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; r jsonb; r0 jsonb; v_c0 text; v_c1 text;
   v_nom text := 'leer: una llamada trae la tarjeta de cada movimiento pendiente (su contraparte y su recomendación), el grupo de un comercio con dos cargos y su recomendación (la de sus tarjetas, que coinciden), lo que entró solo y lo recordado; y leer y recomendar NO escriben nada. (Tercera vuelta: la llamada entera trae las cuatro tarjetas, haya lo que haya pendiente; lo de los grupos se mira «entre» los movimientos de la prueba)';
   v_esp text := 'tarjetas: las 4 | el Zelle a una persona: sin recomendación | la ferretería de marca: gasto 5100 por el nombre | '
-                'el grupo: 2 cargos, gasto 5100 | el lote del banco: 2 cargos del banco, fuera de los grupos | categorías: 8 | no escribe nada';
+                'el grupo: 2 cargos, gasto 5100 | el lote del banco: 2 cargos del banco, fuera de los grupos | categorías: 9 | no escribe nada';
 begin
   if pg_temp.b17_omitir(25, v_nom, v_esp) then return; end if;
   begin
@@ -11254,7 +11254,767 @@ begin
   insert into _pruebas values (151, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 151).
+-- =====================================================================
+-- (23-dic-2026, C-F45) «ES MÍO, NO DE LA EMPRESA» EN UN DEPÓSITO: de la 152
+-- a la 164. Piden la c17-bandeja.sql del 23-dic con C-F45 (la misma marca
+-- 2026122301): el grupo «Es mío» de la lista, `tipo` en la respuesta
+-- «personal» de un depósito, fn_bandeja_deposito_exacto y
+-- fn_bandeja_frase_mia. Con la c17 de antes fallan todas (no existe `tipo`:
+-- «personal» en un depósito era solo la devolución, con sus dos pasos; ni
+-- las dos funciones). La 5 y la 25 cambian a propósito (la lista gana un
+-- grupo).
+-- 152 EL CATÁLOGO Y LO QUE LA BASE VALIDA: el grupo «Es mío» con sus dos
+--    opciones, su `tipo` y su pista; «mío» solo en un depósito de una cuenta
+--    de banco; sin `tipo`, la devolución de siempre; un cargo, igual que antes;
+-- 153 DESDE LA LISTA, UNA LLAMADA: con su línea escrita entra de una vez
+--    (el banco solo suponía una parte de una factura mayor), con la línea en
+--    el libro, y se recuerda; sin línea no entra;
+-- 154 EL SIGUIENTE, DE MEMORIA: un toque, nunca solo, y el libro dice que es
+--    una regla suya; deshecho, no se propone otra vez;
+-- 155 LA MEMORIA DE ANTES (sin `tipo`): de una persona por Zelle se lee como
+--    «mío»; de un depósito con nombre de empresa, como la devolución;
+-- 156 LO EXACTO FRENA: una factura por ese monto fechada después, o varias
+--    que lo suman, y «mío» no entra de un toque ni de memoria (tampoco la
+--    devolución, el aporte ni el otro ingreso);
+-- 157 EL REMITENTE QUE ES DE UN CLIENTE: lo recordado como cobro no se pisa,
+--    y quien se llama como un cliente con facturas por cobrar frena;
+-- 158 LO QUE NO SE RECUERDA como «mío»: lo que no viene de una persona por
+--    Zelle, y se dice;
+-- 159 LOS FRENOS DE SIEMPRE valen también para «mío»: el posible duplicado,
+--    lo que el banco dice que mandó el dueño y el depósito de un prestamista;
+-- 160 EL RECONOCEDOR de «es mío» en lo que Edgar escribe: lo claro, lo dudoso
+--    y lo que no habla de lo suyo;
+-- 161 «DÍMELO» (sin tocar el asistente): la frase clara queda lista desde la
+--    base; si la IA iba a dejarlo como ingreso o como aporte, no queda listo
+--    y se pregunta; un cargo y un abono de tarjeta, como antes;
+-- 162 LAS RESPUESTAS QUE LA TARJETA ENSEÑA COMO BOTONES cuando no se pudo
+--    dejar listo, y cómo llegan a la pantalla;
+-- 163 «DÍMELO» SI EL ASISTENTE YA MANDA `tipo` Y SUS RESPUESTAS: la base lo
+--    entiende (lista cerrada, en su orden; con choque no mandan);
+-- 164 LA CAJA VACÍA: con algo exacto, aprobar no precarga la frase como
+--    porqué: hay que escribirlo.
+-- =====================================================================
+-- Una factura de prueba con SU FECHA (pg_temp.b17_factura la fecha el día de
+-- las pruebas). El banco mira las facturas fechadas hasta el día del depósito:
+-- lo que estas pruebas montan es la que está fechada DESPUÉS.
+create or replace function pg_temp.b17_factura_el(p_id bigint, p_num text, p_obra text, p_monto numeric, p_fecha date)
+returns bigint language plpgsql as $$
+begin
+  perform pg_temp.b17_ser('editor');
+  insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el) overriding system value
+  values (p_id, p_obra, p_num, p_fecha, p_monto, 0, false, null);
+  if coalesce((select fc.saldo_libro from facturas_cobro fc where fc.id = p_id), 0) <= 0 then
+    perform fn_puentes_correr();
+  end if;
+  return p_id;
+end $$;
+-- Lo recordado de una clave: «acción | datos | texto | solo | veces» (o «nada»).
+create or replace function pg_temp.b17_mem(p_clave text) returns text language sql as $$
+  select coalesce((select format('%s | %s | %s | solo %s | %s veces', bm.accion, bm.datos, bm.texto, case when bm.solo then 'sí' else 'no' end, bm.veces)
+                     from bandeja_memoria bm where bm.clave = p_clave and bm.activa), 'nada')
+$$;
+-- Lo que devuelve guardar un «Dímelo», en una línea: estado, acción, datos y las claves de sus respuestas.
+create or replace function pg_temp.b17_dim(g jsonb) returns text language sql as $$
+  select concat_ws(' ', g->>'estado', g->>'accion', (g->'datos')::text,
+                   case when jsonb_typeof(g->'respuestas') = 'array'
+                        then '[' || (select string_agg(x->>'k', ', ' order by n) from jsonb_array_elements(g->'respuestas') with ordinality as t(x, n)) || ']' end)
+$$;
+
+-- 152. (C-F45) EL CATÁLOGO Y LO QUE LA BASE VALIDA.
+do $$
+declare
+  v_obt text; m uuid; m2 uuid; m3 uuid; k jsonb; v jsonb; a text; b text; c text; d text; e text; f text; g text; h text; i text;
+  c_mio constant text := 'Dinero tuyo (un ingreso tuyo, un pago que era para ti) que entró a esta cuenta. Baja lo que llevas retirado. No es una venta ni un ingreso del negocio, y la empresa no te lo queda debiendo.';
+  c_dev constant text := 'Un cargo personal que pagaste desde la empresa y te devolvieron. Baja lo que llevas retirado.';
+  v_nom text := '(C-F45) «ES MÍO, NO DE LA EMPRESA» EN LA LISTA, Y LO QUE LA BASE VALIDA: la lista de un depósito trae el grupo «Es mío», justo después de «Cobro de obra», con dos opciones —el dinero suyo que cayó en la cuenta de la empresa y la devolución de un cargo personal—, cada una con su `tipo` y con una pista en llano que dice qué le pasa a ese dinero; «Otros ingresos» ya no trae la devolución de algo suyo, y el préstamo y el aporte del dueño ganan su pista. La base valida «personal» en un depósito de banco con `tipo` «mio» (su texto y el tipo en los datos), sin `tipo` (la devolución de siempre, sin tipo: lo que manda la pantalla de antes), con `tipo` «devolucion», y rechaza otro tipo diciendo cuáles hay; «mío» en un abono de una tarjeta no vale (dice cuál elegir); y un cargo es el retiro de siempre, lleve el tipo que lleve';
+  v_esp text := 'el grupo «Es mío», después de «Cobro de obra»: mio (tipo mio, con su pista), devolucion_mia (tipo devolucion, con su pista) | '
+                '«Otros ingresos» ya no trae la devolución de algo suyo | el préstamo y el aporte del dueño, con su pista | '
+                'tipo mio en un depósito de banco: Es tuyo, no de la empresa: $431.52 que entran y bajan lo que llevas retirado (no es una venta ni un ingreso del negocio). (con tipo mio) | '
+                'sin tipo: la devolución de algo tuyo, sin tipo | tipo devolucion: la devolución de algo tuyo, con su tipo | '
+                'otro tipo: Dime si es dinero tuyo que cayó en esta cuenta o la devolución de algo tuyo: las dos están en «Más opciones». | '
+                'tipo mio en un abono de tarjeta: Eso es para dinero que entra a una cuenta de banco. Si te devolvieron un cargo personal, elige «La devolución de algo mío». (y sin tipo vale) | '
+                'tipo mio en un cargo: el retiro de siempre, sin tipo';
+begin
+  if pg_temp.b17_omitir(152, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m := pg_temp.b17_mov('B17-152A', 431.52, 'Zelle payment from ZZ INQUILINO ONCE 15200000001');
+    m2 := pg_temp.b17_mov('B17-152B', 80.52, 'ZZ BDIECISIETE TIENDA REFUND 1520', null, '2100-9917');
+    m3 := pg_temp.b17_mov('B17-152C', -55.52, 'ZZ BDIECISIETE TIENDA 1521');
+    perform pg_temp.b17_ser('dueno');
+    k := fn_bandeja_categorias();
+    a := case when (select string_agg(x->>'clave', ',' order by n) from jsonb_array_elements(k) with ordinality as t(x, n)) ~ '(^|,)cobro,mio(,|$)'
+                   and (select x->>'nombre' from jsonb_array_elements(k) x where x->>'clave' = 'mio') = 'Es mío'
+                   and (select x->>'lado' from jsonb_array_elements(k) x where x->>'clave' = 'mio') = 'ingreso'
+              then coalesce((select string_agg(format('%s (tipo %s, %s)', s->>'clave', s->>'tipo',
+                                                      case when s->>'pista' = case s->>'clave' when 'mio' then c_mio else c_dev end
+                                                                and s->>'accion' = 'personal' and s->>'cuenta' = '3200' then 'con su pista' else 'SIN SU PISTA' end), ', ' order by n)
+                               from jsonb_array_elements(k) x, jsonb_array_elements(x->'sub') with ordinality as t(s, n) where x->>'clave' = 'mio'), 'VACÍO')
+              else 'NO: ' || coalesce((select string_agg(x->>'clave', ',' order by n) from jsonb_array_elements(k) with ordinality as t(x, n)), 'nada') end;
+    b := case when not exists (select 1 from jsonb_array_elements(k) x, jsonb_array_elements(x->'sub') s
+                                where x->>'clave' <> 'mio' and (s->>'clave' = 'devolucion_mia' or (s->>'accion' = 'personal' and x->>'lado' = 'ingreso')))
+              then 'ya no trae la devolución de algo suyo' else 'LA TRAE' end;
+    c := case when (select count(*) from jsonb_array_elements(k) x, jsonb_array_elements(x->'sub') s
+                     where (s->>'clave' = 'mio_prestado' and s->>'pista' = 'Lo pones tú para que la empresa lo use, y la empresa te lo queda debiendo.')
+                        or (s->>'clave' = 'mio_aportado' and s->>'pista' = 'Lo pones tú como capital de la empresa: la empresa no te lo queda debiendo.')) = 2
+              then 'con su pista' else 'SIN SU PISTA' end;
+    v := fn_bandeja_validar(m, 'personal', '{"tipo": "mio"}');
+    d := case when (v->>'ok')::boolean and v->'datos' = '{"tipo": "mio", "cuenta": "3200"}'::jsonb then (v->>'texto') || ' (con tipo mio)' else 'NO: ' || left(v::text, 300) end;
+    v := fn_bandeja_validar(m, 'personal', '{}');
+    e := case when (v->>'ok')::boolean and v->'datos' = '{"cuenta": "3200"}'::jsonb and v->>'texto' like 'Es la devolución de algo tuyo (un cargo personal que te devolvieron)%'
+              then 'la devolución de algo tuyo, sin tipo' else 'NO: ' || left(v::text, 300) end;
+    v := fn_bandeja_validar(m, 'personal', '{"tipo": "devolucion"}');
+    f := case when (v->>'ok')::boolean and v->'datos' = '{"tipo": "devolucion", "cuenta": "3200"}'::jsonb and v->>'texto' like 'Es la devolución de algo tuyo (un cargo personal que te devolvieron)%'
+              then 'la devolución de algo tuyo, con su tipo' else 'NO: ' || left(v::text, 300) end;
+    v := fn_bandeja_validar(m, 'personal', '{"tipo": "otra"}');
+    g := case when not (v->>'ok')::boolean then v->>'falta' else 'VALE: ' || left(v::text, 300) end;
+    v := fn_bandeja_validar(m2, 'personal', '{"tipo": "mio"}');
+    h := case when not (v->>'ok')::boolean then v->>'falta' else 'VALE: ' || left(v::text, 300) end
+         || case when (fn_bandeja_validar(m2, 'personal', '{}')->>'ok')::boolean
+                      and fn_bandeja_validar(m2, 'personal', '{}')->>'texto' like 'Es la devolución de algo tuyo%' then ' (y sin tipo vale)' else ' (Y SIN TIPO NO VALE)' end;
+    v := fn_bandeja_validar(m3, 'personal', '{"tipo": "mio"}');
+    i := case when (v->>'ok')::boolean and v->'datos' = '{"cuenta": "3200"}'::jsonb and v->>'texto' like 'Es tuyo, no de la empresa: $55.52 que salen como retiro tuyo%'
+                   and v::text = fn_bandeja_validar(m3, 'personal', '{}')::text
+              then 'el retiro de siempre, sin tipo' else 'NO: ' || left(v::text, 300) end;
+    perform pg_temp.b17_ser('editor');
+    v_obt := format('el grupo «Es mío», después de «Cobro de obra»: %s | «Otros ingresos» %s | el préstamo y el aporte del dueño, %s | tipo mio en un depósito de banco: %s | '
+                    'sin tipo: %s | tipo devolucion: %s | otro tipo: %s | tipo mio en un abono de tarjeta: %s | tipo mio en un cargo: %s', a, b, c, d, e, f, g, h, i);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (152, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 153. (C-F45) DESDE LA LISTA, UNA LLAMADA.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; r jsonb; r0 jsonb; r3 jsonb; r4 jsonb; a text; b text; c text; d text; e text; f text; g text;
+  c_linea constant text := 'la renta de una propiedad mía';
+  v_nom text := '(C-F45) «ES MÍO» DESDE LA LISTA ENTRA EN UNA LLAMADA, CON SU LÍNEA: un Zelle de una persona, con una factura MAYOR por cobrar (el banco solo supone que podría ser una parte de ella). Antes «personal» en un depósito era solo la devolución y pedía dos pasos (leer el freno y escribir el porqué). Ahora, elegido «Es mío, no de la empresa» con la línea que dice de qué es, entra de una vez —lo que el banco suponía no era nada exacto—: un asiento del banco contra lo retirado por el dueño, con la línea escrita en el libro; lo registrado guarda el tipo y dice en llano lo que es; y, si se pide, queda recordado para esa persona (nunca «que entre solo»). Sin la línea no entra: se pide. Y si el banco no supone nada y no hay línea, se pide igual, con su texto';
+  v_esp text := 'el banco solo supone (una parte de una factura mayor) | sin la línea: no entra, y la pide | '
+                'con su línea, de la lista: entra en una llamada, 1010 431.53, 3200 -431.53, con la línea en el libro | '
+                'lo registrado: tipo mio, Es tuyo, no de la empresa: $431.53 que entran y bajan lo que llevas retirado (no es una venta ni un ingreso del negocio). | '
+                'lo recordado: personal | {"tipo": "mio"} | ZZ Inquilino Once → lo que te manda es tuyo, no de la empresa | solo no | 1 veces | '
+                'si el banco no supone nada, sin la línea: Escribe en una línea de qué es ese dinero tuyo (queda escrito en el libro). | y con ella: entra';
+begin
+  if pg_temp.b17_omitir(153, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura(-1701531, 'B17-153A', 'b17-prueba-a', 9000.53);
+    m1 := pg_temp.b17_mov('B17-153A', 431.53, 'Zelle payment from ZZ INQUILINO ONCE 15300000001');
+    m2 := pg_temp.b17_mov('B17-153B', 432.53, 'Zelle payment from ZZ VECINO VEINTE 15300000002');
+    a := case when (select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = m1) = 'deposito_parcial'
+              then 'el banco solo supone (una parte de una factura mayor)'
+              else 'NO: ' || coalesce((select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = m1), 'sin motivo') end;
+    r0 := pg_temp.b17_hacer(m2, 'personal', '{"tipo": "mio"}', '{"fuente": "mas"}');
+    b := case when not (r0->>'hecho')::boolean and (r0->>'pide_motivo')::boolean and (r0->>'flojo')::boolean and r0->>'freno' is not null
+                   and r0->>'por_que' like 'Hay facturas por cobrar mayores que este depósito%'
+                   and (select mb.estado from movimientos_banco mb where mb.id = m2) = 'pendiente'
+              then 'no entra, y la pide' else 'NO: ' || left(r0::text, 300) end;
+    r := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}', jsonb_build_object('fuente', 'mas', 'motivo', c_linea, 'recordar', true));
+    c := case when (r->>'hecho')::boolean
+              then format('entra en una llamada, %s, %s', pg_temp.b17_asiento((r->>'asiento_id')::uuid),
+                          case when (select s.descripcion from asientos s where s.id = (r->>'asiento_id')::uuid) like c_linea || ': %ZZ INQUILINO ONCE%'
+                               then 'con la línea en el libro'
+                               else 'SIN LA LÍNEA: ' || coalesce((select s.descripcion from asientos s where s.id = (r->>'asiento_id')::uuid), 'nulo') end)
+              else 'NO: ' || left(r::text, 300) end;
+    d := coalesce((select format('tipo %s, %s', h.datos->>'tipo', h.texto) from bandeja_hechos h
+                    where h.id = (r->>'hecho_id')::uuid and h.accion = 'personal' and h.fuente = 'mas' and h.datos->>'cuenta' = '3200'
+                      and h.datos->>'motivo' = c_linea and h.texto = r->>'texto'), 'NO: ' || left(r::text, 300));
+    e := case when r->'recordado'->>'clave' = 'Z<:ZZ INQUILINO ONCE' and r->'recordado'->>'texto' = 'ZZ Inquilino Once → lo que te manda es tuyo, no de la empresa'
+                   and (select bm.clase from bandeja_memoria bm where bm.clave = 'Z<:ZZ INQUILINO ONCE' and bm.activa) = 'zelle_de'
+              then pg_temp.b17_mem('Z<:ZZ INQUILINO ONCE') else 'NO: ' || pg_temp.b17_mem('Z<:ZZ INQUILINO ONCE') || ' // ' || left(r::text, 200) end;
+    -- un depósito que ninguna factura explica ni puede suponerse (más que todas juntas): el banco no dice nada
+    m3 := pg_temp.b17_mov('B17-153C', pg_temp.b17_mas_que_todo(431.53), 'Zelle payment from ZZ VECINO TREINTA 15300000003');
+    r3 := pg_temp.b17_hacer(m3, 'personal', '{"tipo": "mio"}', '{"fuente": "mas"}');
+    f := case when not (r3->>'hecho')::boolean and (r3->>'pide_motivo')::boolean and not (r3 ? 'freno') then r3->>'por_que' else 'NO: ' || left(r3::text, 300) end;
+    r4 := pg_temp.b17_hacer(m3, 'personal', '{"tipo": "mio"}', jsonb_build_object('fuente', 'mas', 'motivo', c_linea));
+    g := case when (r4->>'hecho')::boolean and (select h.datos->>'tipo' from bandeja_hechos h where h.id = (r4->>'hecho_id')::uuid) = 'mio'
+              then 'entra' else 'NO: ' || left(r4::text, 300) end;
+    v_obt := format('%s | sin la línea: %s | con su línea, de la lista: %s | lo registrado: %s | lo recordado: %s | si el banco no supone nada, sin la línea: %s | y con ella: %s',
+                    a, b, c, d, e, f, g);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (153, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 154. (C-F45) EL SIGUIENTE, DE MEMORIA: UN TOQUE Y NUNCA SOLO.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; r jsonb; r2 jsonb; x jsonb; s jsonb; u jsonb; z jsonb; v_as uuid; a text; b text; c text; d text; e text; f text;
+  v_nom text := '(C-F45) EL SIGUIENTE DEPÓSITO DE ESA PERSONA, DE MEMORIA: registrado y recordado el primero como «mío», el siguiente Zelle de la misma persona NO entra solo (la rutina que registra sola no lo toca: de un depósito siempre decide Edgar); su tarjeta lo propone como suyo, de memoria, sin pedir porqué, y dice que en el libro queda escrito que es una regla suya (y dónde está la otra respuesta si esta vez fuera el pago de un cliente); las opciones del banco siguen ahí. Con «Así es», sin escribir nada, entra en una llamada: el asiento dice en su descripción que es dinero personal del dueño, regla suya confirmada con un toque; lo recordado cuenta una vez más. Deshecho, vuelve a esperar con su reversa en el libro, y la tarjeta ya no lo propone otra vez: dice lo que se había registrado';
+  v_esp text := 'la rutina que registra sola: no lo toca | la recomendación: de memoria, personal {"tipo": "mio", "cuenta": "3200"}, sin pedir porqué: Ya me lo dijiste antes: '
+                'ZZ Inquilino Once → lo que te manda es tuyo, no de la empresa. En el libro queda escrito que es una regla tuya. Si esta vez fuera el pago de un cliente, '
+                'está en «Más opciones». | las opciones del banco: siguen | «Así es», sin escribir: entra, 1010 433.54, 3200 -433.54, y el libro dice que es una regla suya | '
+                'lo recordado: 2 veces | deshecho: vuelve a esperar, con su reversa, y no se propone otra vez';
+begin
+  if pg_temp.b17_omitir(154, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura(-1701541, 'B17-154A', 'b17-prueba-a', 9000.54);
+    m1 := pg_temp.b17_mov('B17-154A', 431.54, 'Zelle payment from ZZ INQUILINO ONCE 15400000001');
+    r := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía", "recordar": true}');
+    m2 := pg_temp.b17_mov('B17-154B', 433.54, 'Zelle payment from ZZ INQUILINO ONCE 15400000002');
+    s := pg_temp.b17_solo_todo(jsonb_build_object('movimientos', jsonb_build_array(m2)));
+    a := case when jsonb_array_length(coalesce(s->'registrados', '[]'::jsonb)) = 0 and (select mb.estado from movimientos_banco mb where mb.id = m2) = 'pendiente'
+              then 'no lo toca' else 'LO REGISTRÓ: ' || left(s::text, 300) end;
+    x := pg_temp.b17_rec(m2);
+    b := case when x->>'fuente' = 'memoria' and not (x ? 'pide_motivo') and not (x ? 'aviso')
+              then format('de memoria, %s %s, sin pedir porqué: %s', x->>'accion', x->'datos', x->>'porque') else 'NO: ' || left(coalesce(x::text, 'nulo'), 400) end;
+    c := case when (select jsonb_array_length(coalesce(mb.propuesta->'opciones', '[]'::jsonb)) from movimientos_banco mb where mb.id = m2) > 0 then 'siguen' else 'NO ESTÁN' end;
+    r2 := pg_temp.b17_hacer(m2, 'personal', x->'datos', '{"fuente": "recomendacion"}');
+    v_as := (r2->>'asiento_id')::uuid;
+    d := case when (r2->>'hecho')::boolean
+              then format('entra, %s, %s', pg_temp.b17_asiento(v_as),
+                          case when (select q.descripcion from asientos q where q.id = v_as)
+                                    like 'Dinero personal del dueño que entró a la cuenta de la empresa (ZZ Inquilino Once): regla suya en la Bandeja, confirmada con un toque: %'
+                                    and (select h.fuente from bandeja_hechos h where h.id = (r2->>'hecho_id')::uuid) = 'recomendacion'
+                               then 'y el libro dice que es una regla suya' else 'SIN LA REGLA: ' || coalesce((select q.descripcion from asientos q where q.id = v_as), 'nulo') end)
+              else 'NO: ' || left(r2::text, 300) end;
+    e := coalesce((select bm.veces || ' veces' from bandeja_memoria bm where bm.clave = 'Z<:ZZ INQUILINO ONCE' and bm.activa and bm.accion = 'personal'), 'NADA');
+    perform pg_temp.b17_ser('dueno');
+    u := fn_bandeja_deshacer((r2->>'hecho_id')::uuid, 'c17-pruebas: este no era mío');
+    perform pg_temp.b17_ser('editor');
+    z := pg_temp.b17_rec(m2);
+    f := case when (select mb.estado from movimientos_banco mb where mb.id = m2) = 'pendiente'
+                   and exists (select 1 from asientos q where q.reversa_a = v_as)
+                   and (z->>'deshecha')::boolean and not (z ? 'accion')
+                   and z->>'aviso' like 'Lo habías registrado así: «Es tuyo, no de la empresa: $433.54 que entran y bajan lo que llevas retirado%'
+              then 'vuelve a esperar, con su reversa, y no se propone otra vez' else 'NO: ' || left(coalesce(z::text, 'nulo') || ' // ' || coalesce(u::text, 'nulo'), 500) end;
+    v_obt := format('la rutina que registra sola: %s | la recomendación: %s | las opciones del banco: %s | «Así es», sin escribir: %s | lo recordado: %s | deshecho: %s',
+                    a, b, c, d, e, f);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (154, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 155. (C-F45) LA MEMORIA DE ANTES, SIN `tipo`.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; x jsonb; y jsonb; r jsonb; r2 jsonb; a text; b text;
+  v_nom text := '(C-F45) LO RECORDADO ANTES DE ESTE CAMBIO (una memoria «personal» de un depósito, sin `tipo`) SE LEE SEGÚN DE QUIÉN ES: la de una persona que manda por Zelle se propone como dinero suyo (tipo «mio»), sin pedir porqué, y entra con un toque, con la regla escrita en el libro; la de un depósito con nombre de empresa se sigue proponiendo como la devolución de algo suyo, pide el porqué, y sin escribirlo no entra (como antes)';
+  v_esp text := 'de una persona por Zelle: lo recordado sin tipo (personal | {} | ZZ Casero Doce → es tuyo, no de la empresa | solo no | 0 veces) se propone como tuyo, '
+                '{"tipo": "mio", "cuenta": "3200"}, sin pedir porqué, y entra con un toque | de un depósito con nombre de empresa: se propone como la devolución, '
+                '{"tipo": "devolucion", "cuenta": "3200"}, pide el porqué, y sin escribirlo no entra';
+begin
+  if pg_temp.b17_omitir(155, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura(-1701551, 'B17-155A', 'b17-prueba-a', 9000.55);
+    m1 := pg_temp.b17_mov('B17-155A', 201.55, 'Zelle payment from ZZ CASERO DOCE 15500000001');
+    m3 := pg_temp.b17_mov('B17-155C', 77.55, 'ZZ SEGUROS LUNA ACH CREDIT 15500003');
+    -- lo que dejaba la tarjeta de antes (y un archivo que registre con la respuesta de antes): «personal», sin tipo
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_recordar(m1, 'personal', '{"cuenta": "3200"}', false, 'tarjeta');
+    perform fn_bandeja_recordar(m3, 'personal', '{"cuenta": "3200"}', false, 'tarjeta');
+    perform pg_temp.b17_ser('editor');
+    m2 := pg_temp.b17_mov('B17-155B', 202.55, 'Zelle payment from ZZ CASERO DOCE 15500000002');
+    m4 := pg_temp.b17_mov('B17-155D', 78.55, 'ZZ SEGUROS LUNA ACH CREDIT 15500004');
+    x := pg_temp.b17_rec(m2);
+    r := pg_temp.b17_hacer(m2, 'personal', coalesce(x->'datos', '{}'::jsonb), '{"fuente": "recomendacion"}');
+    a := case when x->>'fuente' = 'memoria' and x->>'accion' = 'personal' and not (x ? 'pide_motivo') and x->>'texto' like 'Es tuyo, no de la empresa: $202.55 que entran%'
+                   and (r->>'hecho')::boolean and pg_temp.b17_asiento((r->>'asiento_id')::uuid) = '1010 202.55, 3200 -202.55'
+                   and (select q.descripcion from asientos q where q.id = (r->>'asiento_id')::uuid) like 'Dinero personal del dueño que entró a la cuenta de la empresa (ZZ Casero Doce): regla suya en la Bandeja%'
+              then format('lo recordado sin tipo (%s) se propone como tuyo, %s, sin pedir porqué, y entra con un toque',
+                          replace(pg_temp.b17_mem('Z<:ZZ CASERO DOCE'), '1 veces', '0 veces'), x->'datos')
+              else 'NO: ' || left(coalesce(x::text, 'nulo') || ' // ' || coalesce(r::text, 'nulo') || ' // ' || pg_temp.b17_mem('Z<:ZZ CASERO DOCE'), 600) end;
+    y := pg_temp.b17_rec(m4);
+    r2 := pg_temp.b17_hacer(m4, 'personal', coalesce(y->'datos', '{}'::jsonb), '{"fuente": "recomendacion"}');
+    b := case when y->>'fuente' = 'memoria' and y->>'accion' = 'personal' and (y->>'pide_motivo')::boolean and y->>'texto' like 'Es la devolución de algo tuyo%'
+                   and (select bm.datos from bandeja_memoria bm where bm.clave = 'D:ZZ SEGUROS LUNA' and bm.activa) = '{}'::jsonb
+                   and not (r2->>'hecho')::boolean and (r2->>'pide_motivo')::boolean
+                   and (select mb.estado from movimientos_banco mb where mb.id = m4) = 'pendiente'
+              then format('se propone como la devolución, %s, pide el porqué, y sin escribirlo no entra', y->'datos')
+              else 'NO: ' || left(coalesce(y::text, 'nulo') || ' // ' || coalesce(r2::text, 'nulo') || ' // ' || pg_temp.b17_mem('D:ZZ SEGUROS LUNA'), 600) end;
+    v_obt := format('de una persona por Zelle: %s | de un depósito con nombre de empresa: %s', a, b);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (155, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 156. (C-F45) LO EXACTO FRENA.
+do $$
+declare
+  v_obt text; m0 uuid; m1 uuid; m2 uuid; m3 uuid; m4 uuid; x jsonb; r jsonb; r1 jsonb; r2 jsonb; r3 jsonb; v_big numeric; v_c6 text;
+  v_d date := pg_temp.b17_d(); v_dep date := pg_temp.b17_d() - 2;
+  a text; b text; c text; d text; e text;
+  c_una constant text := 'la factura #B17-156X de B17 PRUEBA Obra B tiene por cobrar justo este monto';
+  c_tres constant text := 'las facturas #B17-156S1, #B17-156S2, #B17-156S3 suman justo este depósito';
+  c_aviso constant text := 'Lo de ZZ Inquilino Once me dijiste que es tuyo, pero esta vez %s. No adivino: si es el pago de un cliente, elige «El pago de una factura»; si es tuyo, elige «Es mío, no de la empresa» y escribe por qué. Las dos están en «Más opciones».';
+  c_ojo_mio constant text := 'Ojo: %s. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»). Si de verdad es tuyo, escribe por qué.';
+  c_ojo_otro constant text := 'Ojo: %s. Si este depósito es el pago de un cliente, regístralo como su cobro. Si de verdad es otra cosa, escribe por qué.';
+  v_nom text := '(C-F45) SI ALGO POR COBRAR CASA JUSTO CON EL DEPÓSITO, «ES MÍO» NO ENTRA DE UN TOQUE, NI DE MEMORIA: con lo recordado «mío» de esa persona, (a) llega un depósito suyo y hay una factura por ese monto exacto fechada dos días DESPUÉS (el banco, que mira las fechadas hasta ese día, solo supone una parte de otra mayor): la tarjeta no lo propone, avisa y dice la factura; «Así es» sin escribir no entra y lo dice; con una línea escrita sin haber leído el freno, tampoco; leído y con su porqué entra, y la factura sigue por cobrar. (b) Tres facturas que suman justo el depósito: lo mismo, y dice cuáles. (c) La factura exacta sin ninguna mayor: frena la puerta del banco con su propio texto, y sin haberlo leído no entra. (d) La devolución, el aporte y el otro ingreso, con algo exacto, dejan de tratarse como una suposición: frenan con el «Ojo» y lo que casa. (e) La devolución sin nada exacto: la suposición de siempre';
+  v_esp text := '(a) una factura por ese monto fechada dos días después: la tarjeta avisa y no lo propone | sin escribir: no entra, y dice la factura | '
+                'con una línea, sin haberlo leído: no | leído y con su porqué: entra, y la factura sigue por cobrar | '
+                '(b) tres facturas que lo suman: avisa, frena y dice cuáles | (c) la exacta sin ninguna mayor: frena el banco; sin haberlo leído, no; leído, entra | '
+                '(d) con algo exacto, la devolución, el aporte y el otro ingreso: frenan con su «Ojo», ya no como una suposición | (e) la devolución sin nada exacto: la suposición de siempre';
+begin
+  if pg_temp.b17_omitir(156, v_nom, v_esp) then return; end if;
+  if not pg_temp.b17_abierto(v_dep) then
+    insert into _pruebas values (156, v_nom, v_esp, 'omitida: el depósito de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado (los cinco primeros días de un mes, con el anterior ya cerrado): corre otro día', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura_el(-1701561, 'B17-156A', 'b17-prueba-a', 9000.56, v_dep);
+    m0 := pg_temp.b17_mov('B17-156-0', 100.56, 'Zelle payment from ZZ INQUILINO ONCE 15600000000', null, null, v_dep);
+    r := pg_temp.b17_hacer(m0, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía", "recordar": true}');
+    -- (a) el depósito, y después la factura por ese monto, fechada dos días más tarde
+    m1 := pg_temp.b17_mov('B17-156A', 612.56, 'Zelle payment from ZZ INQUILINO ONCE 15600000001', null, null, v_dep);
+    perform pg_temp.b17_factura_el(-1701562, 'B17-156X', 'b17-prueba-b', 612.56, v_d);
+    select mb.propuesta->>'motivo' into v_c6 from movimientos_banco mb where mb.id = m1;
+    x := pg_temp.b17_rec(m1);
+    r1 := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}', '{"fuente": "recomendacion"}');
+    r2 := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía"}');
+    r3 := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}',
+                            jsonb_build_object('fuente', 'mas', 'motivo', 'es la renta de una propiedad mía; esa factura es de otra cosa', 'visto', r2->>'freno'));
+    a := format('la tarjeta %s | sin escribir: %s | con una línea, sin haberlo leído: %s | leído y con su porqué: %s',
+           case when (r->>'hecho')::boolean and v_c6 = 'deposito_parcial'
+                     and x->>'fuente' = 'memoria' and not (x ? 'accion') and x->>'aviso' = format(c_aviso, c_una)
+                then 'avisa y no lo propone' else 'NO: ' || left(coalesce(x::text, 'nulo') || ' // ' || r::text, 500) end,
+           case when not (r1->>'hecho')::boolean and (r1->>'pide_motivo')::boolean and (r1->>'exacto')::boolean and (r1->>'propio')::boolean
+                     and not (r1 ? 'flojo') and r1->>'freno' is not null and r1->>'por_que' = format(c_ojo_mio, c_una)
+                then 'no entra, y dice la factura' else 'NO: ' || left(r1::text, 400) end,
+           case when not (r2->>'hecho')::boolean and (r2->>'pide_motivo')::boolean and r2->>'freno' = r1->>'freno' then 'no' else 'ENTRA: ' || left(r2::text, 300) end,
+           case when (r3->>'hecho')::boolean and (select fc.saldo_libro from facturas_cobro fc where fc.id = -1701562) = 612.56
+                     and not (select fa.pagada from facturas fa where fa.id = -1701562)
+                then 'entra, y la factura sigue por cobrar' else 'NO: ' || left(r3::text, 300) end);
+    -- (b) tres facturas que suman el depósito (el banco las mira de una en una o de dos en dos)
+    perform pg_temp.b17_factura_el(-1701563, 'B17-156S1', 'b17-prueba-a', 211.16, v_dep);
+    perform pg_temp.b17_factura_el(-1701564, 'B17-156S2', 'b17-prueba-a', 322.26, v_dep);
+    perform pg_temp.b17_factura_el(-1701565, 'B17-156S3', 'b17-prueba-a', 433.36, v_dep);
+    m2 := pg_temp.b17_mov('B17-156B', 966.78, 'Zelle payment from ZZ INQUILINO ONCE 15600000002', null, null, v_dep);
+    x := pg_temp.b17_rec(m2);
+    r1 := pg_temp.b17_hacer(m2, 'personal', '{"tipo": "mio"}', '{"fuente": "recomendacion"}');
+    r2 := pg_temp.b17_hacer(m2, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía"}');
+    b := case when (select mb.propuesta->>'motivo' from movimientos_banco mb where mb.id = m2) = 'deposito_parcial'
+                   and x->>'fuente' = 'memoria' and not (x ? 'accion') and x->>'aviso' = format(c_aviso, c_tres)
+                   and not (r1->>'hecho')::boolean and (r1->>'exacto')::boolean and (r1->>'propio')::boolean and not (r1 ? 'flojo')
+                   and r1->>'por_que' = format(c_ojo_mio, c_tres)
+                   and not (r2->>'hecho')::boolean and r2->>'por_que' = format(c_ojo_mio, c_tres)
+              then 'avisa, frena y dice cuáles' else 'NO: ' || left(coalesce(x::text, 'nulo') || ' // ' || r1::text || ' // ' || r2::text, 700) end;
+    -- (d) en ese mismo depósito, las otras respuestas que el banco solo frenaba «por si acaso»
+    d := (select case when bool_and(not (y->>'hecho')::boolean and (y->>'pide_motivo')::boolean and (y->>'exacto')::boolean and not (y ? 'flojo')
+                                    and y->>'por_que' = format(c_ojo_otro, c_tres))
+                      then 'frenan con su «Ojo», ya no como una suposición' else 'NO: ' || left(string_agg(y::text, ' // '), 700) end
+            from unnest(array[pg_temp.b17_hacer(m2, 'personal', '{}', '{"fuente": "mas", "motivo": "me devolvieron unas botas"}'),
+                              pg_temp.b17_hacer(m2, 'aporte', '{"tipo": "prestamo_accionista"}', '{"fuente": "mas", "motivo": "de mis ahorros"}'),
+                              pg_temp.b17_hacer(m2, 'otro_ingreso', '{"cuenta": "4900"}', '{"fuente": "mas", "motivo": "un premio"}')]) y);
+    -- (e) la devolución en un depósito que nada explica justo: la suposición de siempre
+    m4 := pg_temp.b17_mov('B17-156E', 150.56, 'Zelle payment from ZZ TIENDA CATORCE 15600000004', null, null, v_dep);
+    r := pg_temp.b17_hacer(m4, 'personal', '{}', '{"fuente": "mas", "motivo": "me devolvieron unas botas"}');
+    e := case when not (r->>'hecho')::boolean and (r->>'pide_motivo')::boolean and (r->>'flojo')::boolean and not (r ? 'exacto') and not (r ? 'propio')
+                   and r->>'por_que' like 'Hay facturas por cobrar mayores que este depósito: podría ser una parte de una de ellas%'
+              then 'la suposición de siempre' else 'NO: ' || left(r::text, 400) end;
+    -- (c) un depósito mayor que todo lo que hay por cobrar, y después una factura por ese monto exacto, fechada dos días más tarde
+    v_big := pg_temp.b17_mas_que_todo(612.56);
+    m3 := pg_temp.b17_mov('B17-156C', v_big, 'Zelle payment from ZZ INQUILINO ONCE 15600000003', null, null, v_dep);
+    perform pg_temp.b17_factura_el(-1701566, 'B17-156Y', 'b17-prueba-b', v_big, v_d);
+    select mb.propuesta->>'motivo' into v_c6 from movimientos_banco mb where mb.id = m3;
+    r1 := pg_temp.b17_hacer(m3, 'personal', '{"tipo": "mio"}', '{"fuente": "recomendacion"}');
+    r2 := pg_temp.b17_hacer(m3, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía"}');
+    r3 := pg_temp.b17_hacer(m3, 'personal', '{"tipo": "mio"}',
+                            jsonb_build_object('fuente', 'mas', 'motivo', 'la renta de una propiedad mía; esa factura es de otro cliente', 'visto', r2->>'freno'));
+    c := format('%s; sin haberlo leído, %s; leído, %s',
+           case when v_c6 = 'deposito_sin_factura'
+                     and not (r1->>'hecho')::boolean and (r1->>'pide_motivo')::boolean and (r1->>'exacto')::boolean and not (r1 ? 'propio') and not (r1 ? 'flojo')
+                     and r1->>'freno' is not null and r1->>'por_que' like 'Hay una factura por cobrar (la #B17-156Y, por %) que explica este depósito. Si es el pago de un cliente, regístralo como el cobro de esa factura.%'
+                then 'frena el banco' else 'NO: ' || coalesce(v_c6, 'sin motivo') || ' ' || left(r1::text, 400) end,
+           case when not (r2->>'hecho')::boolean and (r2->>'pide_motivo')::boolean then 'no' else 'ENTRA: ' || left(r2::text, 200) end,
+           case when (r3->>'hecho')::boolean then 'entra' else 'NO: ' || left(r3::text, 300) end);
+    v_obt := format('(a) una factura por ese monto fechada dos días después: %s | (b) tres facturas que lo suman: %s | (c) la exacta sin ninguna mayor: %s | '
+                    '(d) con algo exacto, la devolución, el aporte y el otro ingreso: %s | (e) la devolución sin nada exacto: %s', a, b, c, d, e);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (156, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 157. (C-F45) EL REMITENTE QUE ES DE UN CLIENTE.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; r jsonb; r2 jsonb; r3 jsonb; r4 jsonb; r5 jsonb; x jsonb; v_x text; a text; b text; c text; d text; e text;
+  c_rec constant text := 'ZZ Pagador Trece → paga la obra B17 PRUEBA Obra A';
+  c_cli constant text := 'quien lo manda se llama como tu cliente ZZ Roble Azul LLC, que tiene facturas por cobrar';
+  v_nom text := '(C-F45) QUIEN LO MANDA ES DE UN CLIENTE: si lo recordado de esa persona es que paga una obra (un cobro), «es mío» con su línea no entra de un toque: frena y dice lo que recuerda; leído y con su porqué entra, lo recordado SIGUE siendo el cobro (no se pisa) y la nota lo dice. Y si quien lo manda se llama como un cliente con facturas por cobrar, lo recordado «mío» no se propone: la tarjeta avisa, y «Así es» frena y lo dice. Con otro nombre, nada frena';
+  v_esp text := 'lo recordado de quien lo manda es un cobro: con su línea no entra de un toque, y dice lo que recuerda | leído y con su porqué: entra | '
+                'lo recordado sigue siendo el cobro (cobro | {"proyecto_id": "b17-prueba-a"} | ZZ Pagador Trece → paga la obra B17 PRUEBA Obra A | solo no | 0 veces), y la nota lo dice: '
+                'no cambié lo que recuerdo de ZZ Pagador Trece (ZZ Pagador Trece → paga la obra B17 PRUEBA Obra A): si ya no es así, quítalo en «Lo que recuerdo» y contéstalo otra vez | '
+                'quien lo manda se llama como un cliente con facturas por cobrar: la tarjeta avisa y «Así es» frena | otro nombre: nada frena';
+begin
+  if pg_temp.b17_omitir(157, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura(-1701571, 'B17-157A', 'b17-prueba-a', 9000.57);
+    m1 := pg_temp.b17_mov('B17-157A', 301.57, 'Zelle payment from ZZ PAGADOR TRECE 15700000001');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_recordar(m1, 'cobro', '{"proyecto_id": "b17-prueba-a"}', null, 'tarjeta');
+    perform pg_temp.b17_ser('editor');
+    m2 := pg_temp.b17_mov('B17-157B', 302.57, 'Zelle payment from ZZ PAGADOR TRECE 15700000002');
+    r := pg_temp.b17_hacer(m2, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "esta vez era mío", "recordar": true}');
+    a := case when not (r->>'hecho')::boolean and (r->>'pide_motivo')::boolean and (r->>'exacto')::boolean and (r->>'propio')::boolean and r->>'freno' is not null
+                   and r->>'por_que' = format('Ojo: lo que recuerdo de ZZ Pagador Trece es otra cosa (%s). Si este depósito es el pago de un cliente, regístralo como su cobro '
+                                              '(está en «Más opciones»). Si de verdad es tuyo, escribe por qué.', c_rec)
+              then 'con su línea no entra de un toque, y dice lo que recuerda' else 'NO: ' || left(r::text, 500) end;
+    r2 := pg_temp.b17_hacer(m2, 'personal', '{"tipo": "mio"}',
+                            jsonb_build_object('fuente', 'mas', 'motivo', 'esta vez era mío: me pagó un favor', 'recordar', true, 'visto', r->>'freno'));
+    b := case when (r2->>'hecho')::boolean and not (r2 ? 'recordado') then 'entra' else 'NO: ' || left(r2::text, 300) end;
+    c := format('(%s), y la nota lo dice: %s', pg_temp.b17_mem('Z<:ZZ PAGADOR TRECE'), coalesce(r2->>'nota', 'SIN NOTA'));
+    -- quien lo manda se llama como un cliente: primero no hay tal cliente (entra y se recuerda); después la obra de prueba pasa a ser de ese cliente
+    m3 := pg_temp.b17_mov('B17-157C', 150.57, 'Zelle payment from ZZ ROBLE AZUL 15700000003');
+    r3 := pg_temp.b17_hacer(m3, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "me pagó un favor", "recordar": true}');
+    update proyectos set cliente = 'ZZ Roble Azul LLC' where id = 'b17-prueba-a';
+    m4 := pg_temp.b17_mov('B17-157D', 151.57, 'Zelle payment from ZZ ROBLE AZUL 15700000004');
+    x := pg_temp.b17_rec(m4);
+    r4 := pg_temp.b17_hacer(m4, 'personal', '{"tipo": "mio"}', '{"fuente": "recomendacion"}');
+    d := case when (r3->>'hecho')::boolean and r3->'recordado'->>'clave' = 'Z<:ZZ ROBLE AZUL'
+                   and x->>'fuente' = 'memoria' and not (x ? 'accion')
+                   and x->>'aviso' like 'Lo de ZZ Roble Azul me dijiste que es tuyo, pero esta vez ' || c_cli || '. No adivino:%'
+                   and not (r4->>'hecho')::boolean and (r4->>'exacto')::boolean and (r4->>'propio')::boolean
+                   and r4->>'por_que' like 'Ojo: ' || c_cli || '. Si este depósito es el pago de un cliente, regístralo como su cobro%Si de verdad es tuyo, escribe por qué.'
+              then 'la tarjeta avisa y «Así es» frena' else 'NO: ' || left(coalesce(x::text, 'nulo') || ' // ' || r4::text || ' // ' || r3::text, 700) end;
+    m5 := pg_temp.b17_mov('B17-157E', 152.57, 'Zelle payment from ZZ PINO VERDE 15700000005');
+    perform pg_temp.b17_ser('dueno');
+    v_x := fn_bandeja_deposito_exacto(m5);
+    perform pg_temp.b17_ser('editor');
+    r5 := pg_temp.b17_hacer(m5, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "me pagó un favor"}');
+    e := case when v_x is null and (r5->>'hecho')::boolean then 'nada frena' else 'NO: ' || coalesce(v_x, 'nulo') || ' // ' || left(r5::text, 300) end;
+    v_obt := format('lo recordado de quien lo manda es un cobro: %s | leído y con su porqué: %s | lo recordado sigue siendo el cobro %s | '
+                    'quien lo manda se llama como un cliente con facturas por cobrar: %s | otro nombre: %s', a, b, c, d, e);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (157, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 158. (C-F45) LO QUE NO SE RECUERDA COMO «MÍO».
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; r jsonb; r2 jsonb; v_n bigint; a text; b text;
+  v_nom text := '(C-F45) «MÍO» SOLO SE RECUERDA DE UNA PERSONA QUE MANDA POR ZELLE: un depósito sin nombre de persona (un cheque depositado desde el teléfono) entra como suyo con su línea, pero no deja nada recordado aunque se pida (lo siguiente que llegue así puede ser otra cosa); y uno con el nombre de una empresa entra igual, no deja nada recordado y la respuesta lo dice';
+  v_esp text := 'un depósito sin nombre de persona: entra con su línea y no deja nada recordado | con nombre de empresa: entra con su línea, no deja nada recordado, y lo dice: '
+                'no lo dejo recordado: como tuyo solo recuerdo lo que te manda una persona por Zelle, y lo siguiente que llegue así puede ser otra cosa';
+begin
+  if pg_temp.b17_omitir(158, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura(-1701581, 'B17-158A', 'b17-prueba-a', 9000.58);
+    select count(*) into v_n from bandeja_memoria;
+    m1 := pg_temp.b17_mov('B17-158A', 250.58, 'REMOTE ONLINE DEPOSIT BDIECISIETE 1580');
+    r := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "un cheque de la renta de una propiedad mía", "recordar": true}');
+    a := case when (r->>'hecho')::boolean and not (r ? 'recordado') and not (r ? 'nota') and (select count(*) from bandeja_memoria) = v_n
+                   and pg_temp.b17_asiento((r->>'asiento_id')::uuid) = '1010 250.58, 3200 -250.58'
+              then 'entra con su línea y no deja nada recordado' else 'NO: ' || left(r::text, 400) end;
+    m2 := pg_temp.b17_mov('B17-158B', 91.58, 'ZZ CASA VERDE ACH CREDIT 15800002');
+    r2 := pg_temp.b17_hacer(m2, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "un pago que era para mí", "recordar": true}');
+    b := case when (r2->>'hecho')::boolean and not (r2 ? 'recordado') and (select count(*) from bandeja_memoria) = v_n
+                   and (select fn_bandeja_contraparte(mb.desc_norm, mb.memo, mb.monto, mb.tipo_banco, mb.cheque)->>'clave' from movimientos_banco mb where mb.id = m2) = 'D:ZZ CASA VERDE'
+              then 'entra con su línea, no deja nada recordado, y lo dice: ' || coalesce(r2->>'nota', 'SIN NOTA') else 'NO: ' || left(r2::text, 400) end;
+    v_obt := format('un depósito sin nombre de persona: %s | con nombre de empresa: %s', a, b);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (158, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 159. (C-F45) LOS FRENOS DE SIEMPRE VALEN TAMBIÉN PARA «MÍO».
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; r jsonb; r2 jsonb; r3 jsonb; r4 jsonb; v_c6 text; a text; b text; c text;
+  v_nom text := '(C-F45) «ES MÍO» CON SU LÍNEA NO SE SALTA LOS FRENOS QUE YA HABÍA: un depósito que se parece a otro que ya está (posible duplicado) no se registra hasta decir si es el mismo o es otro; el que el banco dice que mandó el propio dueño (dinero suyo A la empresa) frena con su texto, y solo entra leído y con su porqué; y el de un prestamista frena igual (es una deuda). La línea escrita no basta en ninguno de los tres: la llamada única es solo para lo que el banco suponía «por si acaso». (El mes cerrado no se puede montar aquí —esta suite no cierra el mes de las pruebas—: lo frena el libro, como a cualquier otra respuesta.)';
+  v_esp text := 'un posible duplicado: Se parece a otro movimiento que ya está: dime primero si es el mismo o es otro, en «Más opciones». | '
+                'lo que el banco dice que mandó el dueño: El banco dice que este dinero lo mandaste tú: es dinero tuyo a la empresa, no un ingreso tuyo que cayó aquí. '
+                'Si de verdad es eso, escribe por qué. (con la línea sola no entra; leído, sí) | '
+                'el depósito de un prestamista: El banco dice que este dinero lo deposita Zzlend, un prestamista: es una deuda, no un ingreso tuyo que cayó aquí. '
+                'Si de verdad es eso, escribe por qué. (con la línea sola no entra)';
+begin
+  if pg_temp.b17_omitir(159, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura(-1701591, 'B17-159A', 'b17-prueba-a', 9000.59);
+    m1 := pg_temp.b17_mov('B17-159A', 321.59, 'Zelle payment from ZZ INQUILINO NUEVE 15900000001');
+    m2 := pg_temp.b17_mov('B17-159B', 321.59, 'Zelle payment from ZZ INQUILINO NUEVE 15900000001');
+    r := pg_temp.b17_hacer(m2, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía"}');
+    a := case when (select mb.posible_duplicado_de from movimientos_banco mb where mb.id = m2) = m1 and not (r->>'hecho')::boolean
+                   and (select mb.estado from movimientos_banco mb where mb.id = m2) = 'pendiente'
+              then r->>'por_que' else 'NO: ' || left(r::text, 300) end;
+    -- lo que el banco dice que mandó el propio dueño (c6 lo reconoce por el Zelle a su nombre)
+    perform fn_banco_descriptor('zelle_edgar', 'ZELLE (PAYMENT )?FROM ZZ BDIECISIETE DUENO', null);
+    m3 := pg_temp.b17_mov('B17-159C', 4300.59, 'ZELLE PAYMENT FROM ZZ BDIECISIETE DUENO 7788');
+    select mb.propuesta->>'motivo' into v_c6 from movimientos_banco mb where mb.id = m3;
+    r2 := pg_temp.b17_hacer(m3, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía"}');
+    r3 := pg_temp.b17_hacer(m3, 'personal', '{"tipo": "mio"}',
+                            jsonb_build_object('fuente', 'mas', 'motivo', 'me lo mandé a esta cuenta por error: es mío', 'visto', r2->>'freno'));
+    b := case when v_c6 = 'aporte_edgar'
+                   and not (r2->>'hecho')::boolean and (r2->>'pide_motivo')::boolean and (r2->>'propio')::boolean and r2->>'freno' is not null
+              then (r2->>'por_que') || case when (r3->>'hecho')::boolean then ' (con la línea sola no entra; leído, sí)' else ' (LEÍDO TAMPOCO: ' || left(r3::text, 200) || ')' end
+              else 'NO: ' || left(r2::text, 400) end;
+    m4 := pg_temp.b17_mov('B17-159D', 25000.59, 'ORIG CO NAME:ZZLEND CAPITAL ORIG ID:1234567890 DESC DATE:BDIECISIETE');
+    r4 := pg_temp.b17_hacer(m4, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía"}');
+    c := case when not (r4->>'hecho')::boolean and (r4->>'pide_motivo')::boolean and (r4->>'propio')::boolean and r4->>'freno' is not null
+                   and (select mb.estado from movimientos_banco mb where mb.id = m4) = 'pendiente'
+              then (r4->>'por_que') || ' (con la línea sola no entra)' else 'NO: ' || left(r4::text, 400) end;
+    v_obt := format('un posible duplicado: %s | lo que el banco dice que mandó el dueño: %s | el depósito de un prestamista: %s', a, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (159, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 160. (C-F45) EL RECONOCEDOR DE «ES MÍO» EN LO QUE EDGAR ESCRIBE.
+do $$
+declare
+  v_obt text;
+  c_si constant text[] := array['es mio no de la empresa', 'Es mío, no de la empresa.', 'es mio', 'ES MIO', 'es miio', 'eso es mio', 'es dinero mio', 'es mi dinero',
+    'es personal', 'es perzonal', 'es presonal', 'es personal, la renta de una casa mía', 'es mio, es la renta de una casa mía', 'es un ingreso personal mio',
+    'esto es personal no del negocio', 'no es de la empresa', 'no es del negocio, es mio', 'son mios', 'es la ganancia de la renta de una casa mía, es personal',
+    'la renta de una propiedad mía'];
+  c_duda constant text[] := array['es personal, es el pago de la renta de una casa mía', 'es mio me lo depositaron aqui por error', 'creo que es mio', 'no es mio',
+    'es mio o de la empresa?', 'es de un cliente mio', 'es dinero mio que le presto a la empresa', 'es mio lo aporto a la empresa', 'es mio, lo puse para la nomina',
+    'me devolvieron algo mio', 'es un reembolso personal', 'la mitad es mia', 'es de mi socio y mio', 'es el pago del personal', 'pago al personal de la obra',
+    'es mio y de la empresa', 'es personal de la empresa'];
+  c_nada constant text[] := array['¿es personal?', 'es de la obra de mia', 'es la renta de una casa', 'es mi renta', 'es de un cliente', 'es el anticipo de la cocina',
+    'no se', 'es de la empresa', 'eso fue lo de mi esposa', '', null];
+  v_nom text := '(C-F45) EL RECONOCEDOR DE «ES MÍO» (fn_bandeja_frase_mia), CON SU TABLA: dice «si» solo cuando la frase lo dice claro (con sus faltas de siempre y con mayúsculas o acentos), «duda» cuando habla de lo suyo pero con un «no», una pregunta, la empresa, un préstamo o un aporte, un cliente, una devolución, la nómina o «el personal» de la obra, y nada cuando no habla de lo suyo. Lo que de verdad importa: NINGUNA frase dudosa ni ajena da «si» (con «si», y sin que la IA proponga nada, la base deja lista la respuesta «mío»)';
+  v_esp text := 'lo dicen claro: 20 de 20 | dudosas: 17 de 17 | no hablan de lo suyo: 11 de 11 | ninguna dudosa ni ajena da «si»';
+begin
+  begin
+    v_obt := format('lo dicen claro: %s de %s | dudosas: %s de %s | no hablan de lo suyo: %s de %s | %s',
+      (select count(*) filter (where fn_bandeja_frase_mia(f) = 'si') from unnest(c_si) f), cardinality(c_si),
+      (select count(*) filter (where fn_bandeja_frase_mia(f) = 'duda') from unnest(c_duda) f), cardinality(c_duda),
+      (select count(*) filter (where fn_bandeja_frase_mia(f) is null) from unnest(c_nada) f), cardinality(c_nada),
+      coalesce((select 'DAN «SI»: ' || string_agg(f, ' // ') from unnest(c_duda || c_nada) f where fn_bandeja_frase_mia(f) = 'si'), 'ninguna dudosa ni ajena da «si»'))
+      || coalesce((select ' | FALLAN: ' || string_agg(coalesce(f, 'nulo') || ' → ' || coalesce(fn_bandeja_frase_mia(f), 'nada'), ' // ')
+                     from (select f, 'si' as q from unnest(c_si) f union all select f, 'duda' from unnest(c_duda) f union all select f, null from unnest(c_nada) f) t
+                    where fn_bandeja_frase_mia(f) is distinct from q), '');
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (160, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 161. (C-F45) «DÍMELO», SIN TOCAR EL ASISTENTE.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; g jsonb; g2 jsonb; q jsonb; a text; b text; c text; d text; e text; f text; h text;
+  c_t8 constant text := 'Es tuyo, no de la empresa: $431.61 que entran y bajan lo que llevas retirado (no es una venta ni un ingreso del negocio).';
+  c_tres constant text := '[mio/mio, prestamo/mio_prestado, ingresos/otro_ingreso]';
+  v_nom text := '(C-F45) «DÍMELO» CON EL ASISTENTE DE HOY (no se toca): (a) Edgar escribe «es mio no de la empresa» y la IA no propone nada (pregunta): la base deja lista la respuesta «mío», con su texto y sin un porqué de la IA; «Así es» la registra en una llamada con «Edgar dijo: …» en el libro, y recuerda si se pide. (b) Edgar dice que es suyo —claro o con dudas— y la IA lo iba a dejar como un ingreso del negocio: NO queda listo; se dice en llano y se ofrecen tres respuestas. (c) Dice «es mío» y la IA entendió un aporte: tampoco queda listo, con su texto y las tres respuestas. (d) Dice que es dinero suyo que le presta a la empresa y la IA propone el préstamo del dueño: queda listo, como antes. (e) La IA dice «personal» sin decir cuál: con «es personal», mío; con un reembolso, la devolución (como antes); con una frase que no lo aclara, se pregunta cuál con dos respuestas. (f) En un CARGO, «es mio» sin propuesta de la IA: como antes, sin respuestas. (g) Un abono en una tarjeta que la IA da por personal: la devolución, como antes';
+  v_esp text := '(a) la frase clara, sin propuesta de la IA: pendiente personal {"tipo": "mio", "cuenta": "3200"}, con su texto, sin porqué de la IA | «Así es»: entra en una llamada, '
+                '1010 431.61, 3200 -431.61, con «Edgar dijo» en el libro, y queda recordado | (b) la IA lo iba a dejar como ingreso (frase clara y frase con dudas): sin_propuesta '
+                '[mio/mio, prestamo/mio_prestado, ingresos/otro_ingreso]: Escribiste que es tuyo, y la IA lo iba a dejar como un ingreso del negocio. No lo dejo listo así: elige tú cuál es. | '
+                '(c) la IA entendió un aporte: sin_propuesta [mio/mio, prestamo/mio_prestado, ingresos/otro_ingreso]: Escribiste que es tuyo, y la IA entendió que se lo dejas a la empresa '
+                '(un préstamo tuyo o un aporte). No es lo mismo: elige tú cuál es. | (d) «se lo presto a la empresa»: pendiente aporte {"tipo": "prestamo_accionista", "cuenta": "2900"} | '
+                '(e) la IA dice «personal» sin decir cuál: con «es personal», pendiente personal {"tipo": "mio", "cuenta": "3200"}; con un reembolso, pendiente personal {"cuenta": "3200"}; '
+                'si la frase no lo aclara, sin_propuesta [mio/mio, mio/devolucion_mia]: Entendí que es tuyo. Falta saber si es dinero tuyo que cayó en esta cuenta o la devolución de un '
+                'cargo personal: elige cuál. | (f) en un cargo: sin_propuesta, sin respuestas | (g) un abono en una tarjeta: pendiente personal {"cuenta": "3200"}';
+begin
+  if pg_temp.b17_omitir(161, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_factura(-1701611, 'B17-161A', 'b17-prueba-a', 9000.61);
+    -- (a)
+    m1 := pg_temp.b17_mov('B17-161A', 431.61, 'Zelle payment from ZZ INQUILINO ONCE 16100000001');
+    g := pg_temp.b17_dimelo(m1, 'es mio no de la empresa', '{"accion": null, "falta": "¿De qué es este depósito?"}');
+    a := case when g->>'texto' = c_t8 and coalesce(g->>'porque', '') = '' and coalesce(g->>'falta', '') = ''
+                   and coalesce((select (qd.uso->>'de_la_base')::boolean from bandeja_dimelo qd where qd.id = (g->>'dimelo_id')::uuid), false)
+              then pg_temp.b17_dim(g) || ', con su texto, sin porqué de la IA' else 'NO: ' || left(g::text, 500) end;
+    q := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, '{"recordar": true}');
+    b := case when (q->>'hecho')::boolean
+              then format('entra en una llamada, %s, %s, %s', pg_temp.b17_asiento((q->>'asiento_id')::uuid),
+                          case when (select s.descripcion from asientos s where s.id = (q->>'asiento_id')::uuid) like 'Edgar dijo: «es mio no de la empresa»: %'
+                               then 'con «Edgar dijo» en el libro' else 'SIN «EDGAR DIJO»' end,
+                          case when q->'recordado'->>'texto' = 'ZZ Inquilino Once → lo que te manda es tuyo, no de la empresa' then 'y queda recordado' else 'Y NO SE RECUERDA' end)
+              else 'NO: ' || left(q::text, 400) end;
+    -- (b) el choque con «otro ingreso»: con la frase clara y con la que duda
+    m2 := pg_temp.b17_mov('B17-161B', 432.61, 'Zelle payment from ZZ VECINO VEINTE 16100000002');
+    g := pg_temp.b17_dimelo(m2, 'es mio', '{"accion": "otro_ingreso", "cuenta": "4900", "explicacion": "Renta cobrada."}');
+    g2 := pg_temp.b17_dimelo(m2, 'es personal, es el pago de la renta de una casa mía', '{"accion": "otro_ingreso", "cuenta": "4900", "explicacion": "Renta cobrada."}');
+    c := case when pg_temp.b17_dim(g) = 'sin_propuesta ' || c_tres and pg_temp.b17_dim(g2) = pg_temp.b17_dim(g) and g2->>'falta' = g->>'falta'
+                   and not exists (select 1 from bandeja_dimelo qd where qd.movimiento_id = m2 and qd.estado = 'pendiente')
+              then pg_temp.b17_dim(g) || ': ' || (g->>'falta') else 'NO: ' || left(g::text || ' // ' || g2::text, 600) end;
+    -- (c) el choque con el aporte; (d) el préstamo del dueño, dicho por él
+    g := pg_temp.b17_dimelo(m2, 'es mío', '{"accion": "aporte", "tipo": "prestamo_accionista", "explicacion": "Dinero del dueño."}');
+    d := case when g->>'estado' = 'sin_propuesta' then pg_temp.b17_dim(g) || ': ' || (g->>'falta') else 'NO: ' || left(g::text, 400) end;
+    g := pg_temp.b17_dimelo(m2, 'es dinero mío que le presto a la empresa', '{"accion": "aporte", "tipo": "prestamo_accionista", "explicacion": "Dinero del dueño."}');
+    e := case when g->>'texto' like 'Es dinero tuyo que le prestas a la empresa: $432.61%' then pg_temp.b17_dim(g) else 'NO: ' || left(g::text, 400) end;
+    -- (e) la IA dice «personal» sin tipo
+    m3 := pg_temp.b17_mov('B17-161C', 437.61, 'Zelle payment from ZZ VECINO NOVENTA 16100000003');
+    g := pg_temp.b17_dimelo(m3, 'es personal', '{"accion": "personal", "explicacion": "Es personal."}');
+    f := 'con «es personal», ' || case when g->>'texto' like 'Es tuyo, no de la empresa: $437.61 que entran%' then pg_temp.b17_dim(g) else 'NO: ' || left(g::text, 300) end;
+    g := pg_temp.b17_dimelo(m3, 'es un reembolso de algo mio', '{"accion": "personal", "explicacion": "Reembolso."}');
+    f := f || '; con un reembolso, ' || case when g->>'texto' like 'Es la devolución de algo tuyo%' then pg_temp.b17_dim(g) else 'NO: ' || left(g::text, 300) end;
+    g := pg_temp.b17_dimelo(m3, 'eso fue lo de mi esposa', '{"accion": "personal", "explicacion": "Es personal."}');
+    f := f || '; si la frase no lo aclara, ' || case when g->>'estado' = 'sin_propuesta' then pg_temp.b17_dim(g) || ': ' || (g->>'falta') else 'NO: ' || left(g::text, 300) end;
+    -- (f) un cargo; (g) un abono en una tarjeta
+    m4 := pg_temp.b17_mov('B17-161D', -55.61, 'ZZ BDIECISIETE TIENDA 1610');
+    g := pg_temp.b17_dimelo(m4, 'es mio', '{"accion": null, "falta": "¿De qué fue?"}');
+    h := case when g->>'estado' = 'sin_propuesta' and not (g ? 'respuestas') and g->>'falta' = '¿De qué fue?' then 'sin_propuesta, sin respuestas' else 'NO: ' || left(g::text, 300) end;
+    m5 := pg_temp.b17_mov('B17-161E', 21.61, 'ZZ BDIECISIETE TIENDA 1610 REFUND', null, '2100-9917');
+    g := pg_temp.b17_dimelo(m5, 'eso fue lo de mi esposa', '{"accion": "personal", "explicacion": "Es personal."}');
+    v_obt := format('(a) la frase clara, sin propuesta de la IA: %s | «Así es»: %s | (b) la IA lo iba a dejar como ingreso (frase clara y frase con dudas): %s | '
+                    '(c) la IA entendió un aporte: %s | (d) «se lo presto a la empresa»: %s | (e) la IA dice «personal» sin decir cuál: %s | (f) en un cargo: %s | '
+                    '(g) un abono en una tarjeta: %s', a, b, c, d, e, f, h,
+                    case when g->>'texto' like 'Es la devolución de algo tuyo%' then pg_temp.b17_dim(g) else 'NO: ' || left(g::text, 300) end);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (161, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 162. (C-F45) LAS RESPUESTAS QUE LA TARJETA ENSEÑA COMO BOTONES.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; g1 jsonb; g2 jsonb; g3 jsonb; l jsonb; a text; b text; c text; d text;
+  v_nom text := '(C-F45) CUANDO «DÍMELO» NO PUDO DEJARLO LISTO EN UN DEPÓSITO DE BANCO, LA BASE DA LAS RESPUESTAS QUE LA TARJETA ENSEÑA COMO BOTONES: si ni la frase ni la pregunta de la IA hablan de lo suyo, una sola («Es mío, no de la empresa»); si la pregunta de la IA dice «tuya» o «la empresa», tres (mío, se lo presto a la empresa, es de la empresa). Cada una con su clave de la lista y su nombre. Quedan guardadas con la pregunta y la lectura de la Bandeja las trae en la tarjeta. Una pregunta sin respuestas guardadas (como todas las de antes; aquí, la de un cargo) se lee igual que siempre, y nada falla';
+  v_esp text := 'ni la frase ni la pregunta hablan de lo suyo: [{"k": "mio/mio", "nombre": "Es mío, no de la empresa"}] | la pregunta dice «tuya o de la empresa»: '
+                '[{"k": "mio/mio", "nombre": "Es mío, no de la empresa"}, {"k": "prestamo/mio_prestado", "nombre": "Se lo presto a la empresa"}, '
+                '{"k": "ingresos/otro_ingreso", "nombre": "Es de la empresa (otro ingreso del negocio)"}] | la lectura de la Bandeja las trae en su tarjeta: las mismas, con su pregunta | '
+                'la pregunta de un cargo, sin respuestas guardadas: se lee como siempre';
+begin
+  if pg_temp.b17_omitir(162, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura(-1701621, 'B17-162A', 'b17-prueba-a', 9000.62);
+    m1 := pg_temp.b17_mov('B17-162A', 436.62, 'Zelle payment from ZZ VECINO SESENTA 16200000001');
+    g1 := pg_temp.b17_dimelo(m1, 'es de la cocina de la señora', '{"accion": null, "falta": "No encontré esa obra. ¿Cómo se llama el cliente?"}');
+    a := case when g1->>'estado' = 'sin_propuesta' then coalesce((g1->'respuestas')::text, 'SIN RESPUESTAS') else 'NO: ' || left(g1::text, 300) end;
+    m2 := pg_temp.b17_mov('B17-162B', 432.62, 'Zelle payment from ZZ VECINO VEINTE 16200000002');
+    g2 := pg_temp.b17_dimelo(m2, 'es la renta de una casa', '{"accion": null, "falta": "¿La casa es tuya o de la empresa?"}');
+    b := case when g2->>'estado' = 'sin_propuesta' then coalesce((g2->'respuestas')::text, 'SIN RESPUESTAS') else 'NO: ' || left(g2::text, 300) end;
+    m3 := pg_temp.b17_mov('B17-162C', -250.62, 'ZZ BDIECISIETE TIENDA 1620');
+    g3 := pg_temp.b17_dimelo(m3, 'es mio', '{"accion": null, "falta": "¿De quién es, tuyo o de la empresa?"}');
+    l := pg_temp.b17_leer(pg_temp.b17_entre('B17-162'));
+    c := case when l->'tarjetas'->(m2::text)->'dimelo'->'datos'->'respuestas' = g2->'respuestas' and jsonb_array_length(g2->'respuestas') = 3
+                   and l->'tarjetas'->(m2::text)->'dimelo'->>'falta' = '¿La casa es tuya o de la empresa?'
+                   and l->'tarjetas'->(m2::text)->'dimelo'->>'estado' = 'sin_propuesta'
+                   and l->'tarjetas'->(m1::text)->'dimelo'->'datos'->'respuestas' = g1->'respuestas'
+                   and (select qd.datos->'respuestas' from bandeja_dimelo qd where qd.id = (g2->>'dimelo_id')::uuid) = g2->'respuestas'
+              then 'las mismas, con su pregunta' else 'NO: ' || left(coalesce((l->'tarjetas'->(m2::text)->'dimelo')::text, 'no está su tarjeta'), 500) end;
+    d := case when g3->>'estado' = 'sin_propuesta' and not (g3 ? 'respuestas')
+                   and (select qd.datos is null from bandeja_dimelo qd where qd.id = (g3->>'dimelo_id')::uuid)
+                   and l->'tarjetas'->(m3::text)->'dimelo'->>'falta' = '¿De quién es, tuyo o de la empresa?'
+                   and coalesce(l->'tarjetas'->(m3::text)->'dimelo'->'datos'->'respuestas', 'null'::jsonb) = 'null'::jsonb
+              then 'se lee como siempre' else 'NO: ' || left(coalesce((l->'tarjetas'->(m3::text)->'dimelo')::text, 'no está su tarjeta') || ' // ' || g3::text, 500) end;
+    v_obt := format('ni la frase ni la pregunta hablan de lo suyo: %s | la pregunta dice «tuya o de la empresa»: %s | la lectura de la Bandeja las trae en su tarjeta: %s | '
+                    'la pregunta de un cargo, sin respuestas guardadas: %s', a, b, c, d);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (162, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 163. (C-F45) «DÍMELO» SI EL ASISTENTE YA MANDA `tipo` Y SUS RESPUESTAS.
+do $$
+declare
+  v_obt text; m uuid; g jsonb; a text; b text; c text; d text; e text;
+  v_nom text := '(C-F45) LA BASE YA ENTIENDE LO QUE EL ASISTENTE MANDARÍA SI UN DÍA SE CAMBIA (hoy no se toca): «personal» con `tipo` «mio» queda listo como dinero suyo, y con `tipo` «devolucion» como la devolución, cada uno con su texto, diga lo que diga la frase. Si no propone nada y manda sus `respuestas`, la tarjeta ofrece justo esas, en su orden, de la lista cerrada; un valor que no está en la lista se ignora; y si hay choque (Edgar dijo que es suyo y la IA lo iba a dejar como ingreso), no mandan las de la IA sino las de la base';
+  v_esp text := 'personal con tipo mio: pendiente personal {"tipo": "mio", "cuenta": "3200"} | con tipo devolucion: pendiente personal {"tipo": "devolucion", "cuenta": "3200"} | '
+                'sus respuestas: sin_propuesta [mio/mio, ingresos/otro_ingreso] | un valor que no está en la lista: sin_propuesta [mio/mio, prestamo/mio_aportado] | '
+                'con choque no mandan: sin_propuesta [mio/mio, prestamo/mio_prestado, ingresos/otro_ingreso]';
+begin
+  if pg_temp.b17_omitir(163, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura(-1701631, 'B17-163A', 'b17-prueba-a', 9000.63);
+    m := pg_temp.b17_mov('B17-163A', 437.63, 'Zelle payment from ZZ VECINO NOVENTA 16300000001');
+    g := pg_temp.b17_dimelo(m, 'la renta de una casa', '{"accion": "personal", "tipo": "mio", "explicacion": "Ingreso personal."}');
+    a := case when g->>'texto' like 'Es tuyo, no de la empresa: $437.63 que entran%' and g->>'porque' = 'Ingreso personal.' then pg_temp.b17_dim(g) else 'NO: ' || left(g::text, 300) end;
+    g := pg_temp.b17_dimelo(m, 'no se', '{"accion": "personal", "tipo": "devolucion", "explicacion": "Devolución."}');
+    b := case when g->>'texto' like 'Es la devolución de algo tuyo%' then pg_temp.b17_dim(g) else 'NO: ' || left(g::text, 300) end;
+    g := pg_temp.b17_dimelo(m, 'la renta de una casa', '{"accion": null, "falta": "¿La casa es tuya o de la empresa?", "respuestas": ["mio", "otro_ingreso"]}');
+    c := case when g->'respuestas'->1->>'nombre' = 'Es de la empresa (otro ingreso del negocio)' then pg_temp.b17_dim(g) else 'NO: ' || left(g::text, 300) end;
+    g := pg_temp.b17_dimelo(m, 'la renta de una casa', '{"accion": null, "falta": "¿De quién es la casa?", "respuestas": ["mio", "inventada", "mio_aportado"]}');
+    d := case when g->'respuestas'->1->>'nombre' = 'Lo aporto a la empresa' then pg_temp.b17_dim(g) else 'NO: ' || left(g::text, 300) end;
+    g := pg_temp.b17_dimelo(m, 'es personal, es el pago de la renta', '{"accion": "otro_ingreso", "cuenta": "4900", "respuestas": ["otro_ingreso"]}');
+    e := case when g->>'falta' like 'Escribiste que es tuyo, y la IA lo iba a dejar como un ingreso del negocio.%' then pg_temp.b17_dim(g) else 'NO: ' || left(g::text, 300) end;
+    v_obt := format('personal con tipo mio: %s | con tipo devolucion: %s | sus respuestas: %s | un valor que no está en la lista: %s | con choque no mandan: %s', a, b, c, d, e);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (163, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 164. (C-F45) LA CAJA VACÍA.
+do $$
+declare
+  v_obt text; m uuid; g jsonb; q jsonb; q2 jsonb; q3 jsonb; v_d date := pg_temp.b17_d(); v_dep date := pg_temp.b17_d() - 2; a text; b text; c text;
+  v_nom text := '(C-F45) CON ALGO EXACTO, EL PORQUÉ HAY QUE ESCRIBIRLO: Edgar dice «es mio» en un depósito para el que hay una factura por ese monto exacto fechada después; la respuesta «mío» queda lista, pero «Así es» no la registra: frena con el «Ojo» y la factura, y la frase NO vuelve como porqué ya escrito (viene solo de ejemplo, para verla en gris): la caja queda vacía. Un segundo «Así es» con el freno leído y sin escribir tampoco entra. Con su porqué escrito y el freno leído, entra, y la factura sigue por cobrar';
+  v_esp text := '«Así es»: no entra; frena con el «Ojo» y la factura, con la frase de ejemplo y la caja vacía | leído, sin escribir: no | '
+                'leído y con su porqué: entra, y la factura sigue por cobrar';
+begin
+  if pg_temp.b17_omitir(164, v_nom, v_esp) then return; end if;
+  if not pg_temp.b17_abierto(v_dep) then
+    insert into _pruebas values (164, v_nom, v_esp, 'omitida: el depósito de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado (los cinco primeros días de un mes, con el anterior ya cerrado): corre otro día', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_factura_el(-1701641, 'B17-164A', 'b17-prueba-a', 9000.64, v_dep);
+    m := pg_temp.b17_mov('B17-164A', 612.64, 'Zelle payment from ZZ VECINO SETENTA 16400000001', null, null, v_dep);
+    perform pg_temp.b17_factura_el(-1701642, 'B17-164X', 'b17-prueba-b', 612.64, v_d);
+    g := pg_temp.b17_dimelo(m, 'es mio', '{"accion": null, "falta": "¿Es tuyo o de la empresa?"}');
+    q := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid);
+    a := case when g->>'estado' = 'pendiente' and g->'datos'->>'tipo' = 'mio'
+                   and not (q->>'hecho')::boolean and (q->>'pide_motivo')::boolean and (q->>'exacto')::boolean and q->>'freno' is not null
+                   and q->>'por_que' like 'Ojo: la factura #B17-164X de B17 PRUEBA Obra B tiene por cobrar justo este monto.%Si de verdad es tuyo, escribe por qué.'
+                   and q->>'ejemplo' = 'es mio' and not (q ? 'sugerido')
+              then 'no entra; frena con el «Ojo» y la factura, con la frase de ejemplo y la caja vacía' else 'NO: ' || left(q::text || ' // ' || g::text, 600) end;
+    q2 := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, jsonb_build_object('visto', q->>'freno'));
+    b := case when not (q2->>'hecho')::boolean and (q2->>'pide_motivo')::boolean and not (q2 ? 'sugerido')
+                   and (select mb.estado from movimientos_banco mb where mb.id = m) = 'pendiente' then 'no' else 'ENTRA: ' || left(q2::text, 300) end;
+    q3 := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, jsonb_build_object('motivo', 'esa factura es de otro cliente; esto es mío', 'visto', q->>'freno'));
+    c := case when (q3->>'hecho')::boolean and (select fc.saldo_libro from facturas_cobro fc where fc.id = -1701642) = 612.64
+                   and pg_temp.b17_asiento((q3->>'asiento_id')::uuid) = '1010 612.64, 3200 -612.64'
+              then 'entra, y la factura sigue por cobrar' else 'NO: ' || left(q3::text, 300) end;
+    v_obt := format('«Así es»: %s | leído, sin escribir: %s | leído y con su porqué: %s', a, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (164, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 164).
 do $$
 declare
   v_obt text;
