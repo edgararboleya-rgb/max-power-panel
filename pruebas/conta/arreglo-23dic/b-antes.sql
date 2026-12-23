@@ -1,9 +1,7 @@
 -- ---------------------------------------------------------------------
 -- 1 · LO QUE SE ESPERA ANTES (solo lee).
 -- ---------------------------------------------------------------------
-do $$
 declare
-  c_no  constant text := 'La segunda parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
   v_c3  bigint;
   v_c6  bigint;
   v_c17 bigint;
@@ -149,6 +147,15 @@ begin
     raise exception using errcode = 'MX000',
       message = c_no || format('las protecciones del libro no están en verde, y eso va antes. Avisa antes de pegar nada (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
   end if;
+  -- (y la tabla del enlace y el índice del libro, como los deja la primera parte: sus columnas, sus índices, sus guardas, quién la
+  -- lee —solo el dueño; nadie sin sesión— y su comentario. Es la misma huella que la primera parte comprueba al terminar. Va
+  -- después de las huellas del libro: lo que ellas ya ven, una guarda quitada, lo dicen ellas, con su nombre)
+  select (
+@@FORMA@@) into v_x;
+  if v_x is distinct from '@@FORMA_MD5@@' then
+    raise exception using errcode = 'MX000',
+      message = c_no || format('la tabla nueva de la primera parte (donde queda escrito qué gasto va unido a qué cargo) o el índice del libro no están como los deja la primera parte: algo los cambió después. No sigas, y avisa (para quien lo revise: las columnas, los índices, las guardas, los permisos o la política de puente_en_banco no son los de su capa; su huella es %s).', v_x);
+  end if;
   -- (para decir al final si esto ya estaba puesto, y comprobar que nada de lo guardado ni de los permisos cambió)
   perform set_config('mx_l23b.ya', case when v_ya then 'si' else 'no' end, true);
   perform set_config('mx_l23b.hoy', v_hoy, true);
@@ -162,15 +169,7 @@ begin
     (select coalesce(string_agg(k.orden::text, ',' order by k.orden), '') from public.fn_bandeja_control() k where k.nivel = 'cuadre' and not k.ok), true);
   perform set_config('mx_l23b.puentes',
     (select coalesce(string_agg(k.control, ',' order by k.control), '') from public.fn_puentes_verificar() k where k.ok is distinct from true), true);
-exception
-  -- (la app usando la base, o la base lenta: en llano, y no queda nada hecho)
-  when lock_not_available or deadlock_detected then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato). Cierra la app, espera un minuto y pégalo otra vez.';
-  when query_canceled then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
+end;
 
 -- ---------------------------------------------------------------------
 -- 2 · LA BANDEJA (c17): lo de la c17-bandeja.sql de hoy, tal cual. Primero
@@ -179,25 +178,15 @@ end $$;
 --     Bandeja: si la app la está leyendo, se dice en llano y no se toca
 --     nada.
 -- ---------------------------------------------------------------------
-do $$
-declare
-  c_no constant text := 'La segunda parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
-begin
+  v_paso := 'el interruptor nuevo de la Bandeja'; v_quien := 'la app abierta en algún aparato estaba usando la Bandeja';
   if not exists (select 1 from information_schema.columns k
                   where k.table_schema = 'public' and k.table_name = 'bandeja_config' and k.column_name = 'solo_sin_foto') then
     @@COLUMNA@@
   end if;
-exception
-  when lock_not_available or deadlock_detected then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato estaba usando la Bandeja). Cierra la app, espera un minuto y pégalo otra vez.';
-  when query_canceled then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
 
 -- Las funciones de la Bandeja que cambian o son nuevas, en el orden de la
--- capa: la marca, lo que la capa pide debajo, los textos llanos de lo que
+-- capa (menos la marca, que va al final: es lo último que se pone): lo que
+-- la capa pide debajo, los textos llanos de lo que
 -- le falta a un gasto, el catálogo con «Es mío», el depósito que cuadra
 -- justo con algo por cobrar, la comparación del nombre del comercio, la
 -- regla del gasto sin foto y su tarjeta, la regla del gasto cuyo cargo ya
@@ -205,3 +194,4 @@ end $$;
 -- configuración, la puerta, registrar, recomendar, leer, los recibos que
 -- llegan, la rutina de lo que entra solo, la frase «es mío», el «Dímelo»,
 -- lo que se recuerda y el control.
+  v_quien := 'la app abierta en algún aparato, u otro pegado a la vez';

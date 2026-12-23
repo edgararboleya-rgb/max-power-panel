@@ -2,4 +2,4 @@
 # (la mide arreglo-23dic/forma.sql en una base), y la huella de las sentencias de las que sale. La segunda la calcula
 # arreglo-23dic.py; si no coincide, se para y dice cómo calcular otra vez la primera.
 forma = fd57d44b2ea30892686bb449c5f352b5
-de = 36646a785d2c8da4cab4770d52f58cf7
+de = 0239b6e21f25ef09bc5976432a882bd0

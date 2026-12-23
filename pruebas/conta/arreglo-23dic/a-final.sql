@@ -1,12 +1,14 @@
 
 -- ---------------------------------------------------------------------
--- 4 · LAS HUELLAS del banco y del libro se sellan otra vez (solo si
+-- 4 · LAS MARCAS de los puentes y del banco, lo último que se pone: la
+--     base solo dice que tiene esta parte cuando todo lo de arriba entró.
+-- ---------------------------------------------------------------------
+@@MARCAS@@
+-- ---------------------------------------------------------------------
+-- 5 · LAS HUELLAS del banco y del libro se sellan otra vez (solo si
 --     cambiaron: la segunda vez no hace nada).
 -- ---------------------------------------------------------------------
-do $$
-declare
-  c_no constant text := 'La primera parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
-begin
+  v_paso := 'el sello de las huellas del banco y del libro'; v_quien := 'la app abierta en algún aparato';
   if exists (select 1
                from public.fn_banco_huellas() h
                full join public.fn_banco_huellas_calcular() a on a.tipo = h.tipo and a.objeto = h.objeto
@@ -22,22 +24,13 @@ begin
     perform public.fn_libro_huellas_sellar('c3-puentes.sql y c6-banco.sql (arreglo del 23-dic-2026, primera parte)');
     perform set_config('mx_l23a.sello', 'si', true);
   end if;
-exception
-  when lock_not_available or deadlock_detected then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato). Cierra la app, espera un minuto y pégalo otra vez.';
-  when query_canceled then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
 
 -- ---------------------------------------------------------------------
--- 5 · LO QUE SE COMPRUEBA EN LA BASE. Si algo no sale como se espera, se
+-- 6 · LO QUE SE COMPRUEBA EN LA BASE. Si algo no sale como se espera, se
 --     para con un error y no queda nada hecho (todo lo pegado va junto).
 -- ---------------------------------------------------------------------
-do $$
+  v_paso := 'la comprobación del final';
 declare
-  c_no    constant text := 'La primera parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
   v_filas text[] := '{}';
   v_ya    boolean := current_setting('mx_l23a.ya', true) = 'si';
   v_c17   bigint := current_setting('mx_l23a.c17', true)::bigint;
@@ -138,16 +131,31 @@ begin
                              then 'ok: la segunda parte (la Bandeja de hoy) ya estaba pegada también: no falta nada de este arreglo'
                              else 'ok: FALTA LA SEGUNDA PARTE: pega ahora 2026-12-23-bandeja-gastos-y-depositos-2de2.sql. Hasta entonces la app funciona como antes de pegar nada (la Bandeja sigue siendo la de antes)' end;
   perform set_config('mx_l23a.filas', array_to_string(v_filas, chr(10)), true);
+end;
+
+-- ---------------------------------------------------------------------
+-- LO QUE FALLE EN EL BLOQUE SE DICE EN LLANO, y no queda nada hecho (el
+-- bloque entero es una sola orden: o entra todo, o nada).
+-- ---------------------------------------------------------------------
 exception
+  -- (la app usando la base, o la base lenta)
   when lock_not_available or deadlock_detected then
     raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato). Cierra la app, espera un minuto y pégalo otra vez.';
+      message = c_no || 'la base estaba ocupada (' || v_quien || '). Cierra la app, espera un minuto y pégalo otra vez.';
   when query_canceled then
     raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
-select coalesce(t.fila, 'NO: no salió la comprobación. Pega el archivo entero y ejecútalo de una vez (Run), y avisa.') as resultado
-  from (select 1) x
-  left join lateral unnest(string_to_array(nullif(current_setting('mx_l23a.filas', true), ''), chr(10))) with ordinality as t(fila, n)
-    on true
- order by t.n;
+      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada; si vuelve a salir, avisa.';
+  when others or assert_failure then
+    -- (lo que este bloque ya dijo en llano pasa tal cual)
+    if sqlstate = 'MX000' and left(sqlerrm, length(c_no)) = c_no then
+      raise;
+    end if;
+    -- (dos pegados a la vez cambiando lo mismo: la base no espera, corta al segundo)
+    if sqlstate = 'XX000' and sqlerrm like 'tuple concurrently %' then
+      raise exception using errcode = 'MX000',
+        message = c_no || 'la base estaba ocupada (algo más la estaba cambiando en ese mismo momento: otro pegado a la vez). Espera un minuto y pégalo otra vez; si vuelve a salir, avisa.';
+    end if;
+    raise exception using errcode = 'MX000',
+      message = c_no || format('falló algo que este arreglo no esperaba. No lo pegues otra vez: avisa (para quien lo revise: en el paso «%s», error %s: %s).',
+                               v_paso, sqlstate, left(sqlerrm, 600));
+end $mx_l23a$; (select coalesce(t.fila, 'NO: no salió la comprobación. Pega el archivo entero y ejecútalo de una vez (Run), y avisa.') as resultado from (select 1) x left join lateral unnest(string_to_array(nullif(current_setting('mx_l23a.filas', true), ''), chr(10))) with ordinality as t(fila, n) on true order by t.n);

@@ -12,6 +12,20 @@
 -- editor. Cada parte entra entera o no entra (si algo falla, no queda nada
 -- de esa parte), y la segunda no entra si falta la primera.
 --
+-- CADA PARTE ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes,
+-- poner lo nuevo, las marcas, los sellos y comprobarlo), y detrás solo la
+-- consulta que enseña las filas. Por eso, si al editor le llega el texto
+-- cortado, no queda nada puesto (lo normal es que salga un error de
+-- sintaxis, en inglés). Solo si lo que se pierde es justo el final de la
+-- última línea (la consulta de las filas) queda todo puesto y no sale
+-- ninguna fila: se pega otra vez, entera, y dice «ya tenía».
+--
+-- LO QUE HAY QUE VER PARA SEGUIR: las 7 filas de esta parte, todas
+-- empezando por «ok:». Si sale otra cosa, no sigas: un error en español
+-- dice él mismo qué hacer; un «Success» sin filas, una fila que empieza por
+-- «NO:» o un error en inglés es parar y avisar (salvo el error en inglés de
+-- «canceling statement», más abajo).
+--
 -- ENTRE LA PRIMERA Y LA SEGUNDA la app funciona como antes de pegar nada:
 -- la Bandeja sigue siendo la de antes y nada de lo nuevo se usa hasta que
 -- entra la segunda. No queda nada a medias, pero no lo dejes así: pega la
@@ -59,11 +73,19 @@
 -- banco y del libro como se sellaron y sus protecciones en verde. Si no, se
 -- para con un error («NO se aplicó, no se tocó nada») y dice qué hacer. AL
 -- FINAL lo comprueba en la base y enseña unas filas que empiezan por «ok:».
+-- Todo lo que el bloque encuentra mal, o lo que le falle, lo dice así, en
+-- español y empezando por «… NO se aplicó, no se tocó nada: …».
 --
 -- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
 -- espera»: la tabla y el índice nuevos piden un momento el libro; si la app
 -- lo estaba usando, el pegado espera como mucho medio segundo y se para,
--- sin tocar nada. Se vuelve a pegar en un minuto, mejor con la app cerrada.
+-- sin tocar nada. Se vuelve a pegar en un minuto, mejor con la app cerrada;
+-- si vuelve a salir, avisa.
+--
+-- SI SALE UN ERROR EN INGLÉS QUE EMPIEZA POR «canceling statement»: tampoco
+-- se aplicó nada (la base cortó el pegado fuera del bloque, donde no se
+-- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
+-- salir, avisa.
 --
 -- EL ORDEN DE LA SENTADA: (1) esta parte; (2) la segunda; (3) el archivo
 -- privado de los dos depósitos (no está en este repositorio); (4) publicar
@@ -71,14 +93,19 @@
 -- pegar: pasa después, al abrir la Bandeja o con la tarea de la base (que
 -- corre sola dos veces al día).
 -- =====================================================================
-set local lock_timeout = '500ms';
+do $mx_l23a$
+declare
+  c_no    constant text := 'La primera parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
+  -- (para decir en llano qué estorbaba si la base estaba ocupada; y, si falla algo que nadie esperaba, en qué paso fue)
+  v_quien text := 'la app abierta en algún aparato';
+  v_paso  text := 'lo que se mira antes de tocar nada';
+begin
+  perform set_config('lock_timeout', '500ms', true);
 
 -- ---------------------------------------------------------------------
 -- 1 · LO QUE SE ESPERA ANTES (solo lee).
 -- ---------------------------------------------------------------------
-do $$
 declare
-  c_no  constant text := 'La primera parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
   v_c3  bigint;
   v_c6  bigint;
   v_c17 bigint;
@@ -317,15 +344,7 @@ begin
     (select coalesce(string_agg(k.orden::text, ',' order by k.orden), '') from public.fn_bandeja_control() k where k.nivel = 'cuadre' and not k.ok), true);
   perform set_config('mx_l23a.puentes',
     (select coalesce(string_agg(k.control, ',' order by k.control), '') from public.fn_puentes_verificar() k where k.ok is distinct from true), true);
-exception
-  -- (la app usando la base, o la base lenta: en llano, y no queda nada hecho)
-  when lock_not_available or deadlock_detected then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato). Cierra la app, espera un minuto y pégalo otra vez.';
-  when query_canceled then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
+end;
 
 -- ---------------------------------------------------------------------
 -- 2 · LOS PUENTES (c3): lo de la c3-puentes.sql de hoy, tal cual. Primero
@@ -335,16 +354,13 @@ end $$;
 --     la app la escribe) y su comentario. Piden un momento el libro: si la
 --     app lo está escribiendo, se dice en llano y no se toca nada.
 -- ---------------------------------------------------------------------
-do $$
-declare
-  c_no constant text := 'La primera parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
-begin
+  v_paso := 'la tabla nueva y el índice del libro'; v_quien := 'la app abierta en algún aparato estaba escribiendo en el libro';
   if to_regclass('public.asientos_recibos_sin_foto_idx') is null then
-    create index if not exists asientos_recibos_sin_foto_idx on public.asientos
-      using gin ((procedencia -> 'recibos_sin_foto') jsonb_path_ops) where procedencia ? 'recibos_sin_foto';
+    execute $mx_l23$create index if not exists asientos_recibos_sin_foto_idx on public.asientos
+      using gin ((procedencia -> 'recibos_sin_foto') jsonb_path_ops) where procedencia ? 'recibos_sin_foto';$mx_l23$;
   end if;
   if to_regclass('public.puente_en_banco') is null then
-    create table if not exists public.puente_en_banco (
+    execute $mx_l23$create table if not exists public.puente_en_banco (
       id            uuid          primary key default gen_random_uuid(),
       recibo_id     bigint        not null,
       movimiento_id uuid          not null,
@@ -364,35 +380,31 @@ begin
       constraint puente_en_banco_causa  check (suelto_causa is null or suelto_causa in ('dueno', 'anulado')),
       constraint puente_en_banco_no     check ((origen = 'no') = (asiento_id is null)),
       constraint puente_en_banco_suelto check ((suelto_el is null) = (suelto_causa is null))
-    );
-    create unique index if not exists puente_en_banco_asiento_vivo on public.puente_en_banco (asiento_id)
-      where suelto_el is null and origen <> 'no';
-    create unique index if not exists puente_en_banco_no_vivo on public.puente_en_banco (recibo_id, movimiento_id)
-      where suelto_el is null and origen = 'no';
-    create index if not exists puente_en_banco_recibo_idx on public.puente_en_banco (recibo_id) where suelto_el is null;
+    );$mx_l23$;
+    execute $mx_l23$create unique index if not exists puente_en_banco_asiento_vivo on public.puente_en_banco (asiento_id)
+      where suelto_el is null and origen <> 'no';$mx_l23$;
+    execute $mx_l23$create unique index if not exists puente_en_banco_no_vivo on public.puente_en_banco (recibo_id, movimiento_id)
+      where suelto_el is null and origen = 'no';$mx_l23$;
+    execute $mx_l23$create index if not exists puente_en_banco_recibo_idx on public.puente_en_banco (recibo_id) where suelto_el is null;$mx_l23$;
     -- (lo del bloque «quién lee» de la capa, para esta tabla)
-    alter table public.puente_en_banco enable row level security;
-    revoke all on public.puente_en_banco from public, anon, authenticated, service_role;
-    grant select on public.puente_en_banco to authenticated, service_role;
-    drop policy if exists puente_en_banco_dueno on public.puente_en_banco;
-    create policy puente_en_banco_dueno on public.puente_en_banco for select to authenticated using ((select es_dueno()));
-    comment on table public.puente_en_banco is
-      'C-F44: el gasto de Operaciones sin foto unido a un cargo del banco que YA estaba registrado (origen solo | toque), sin tocar su asiento, y el «no son la misma compra» del dueño (origen no). El enlace vale mientras la fila no esté soltada y su asiento siga vivo. Solo la escribe la puerta del banco (fn_banco_casar_con); no se edita ni se borra: se suelta.';
+    execute 'alter table public.puente_en_banco enable row level security';
+    execute 'revoke all on public.puente_en_banco from public, anon, authenticated, service_role';
+    execute 'grant select on public.puente_en_banco to authenticated, service_role';
+    execute 'drop policy if exists puente_en_banco_dueno on public.puente_en_banco';
+    execute 'create policy puente_en_banco_dueno on public.puente_en_banco for select to authenticated using ((select es_dueno()))';
+    execute $mx_l23$comment on table public.puente_en_banco is
+      'C-F44: el gasto de Operaciones sin foto unido a un cargo del banco que YA estaba registrado (origen solo | toque), sin tocar su asiento, y el «no son la misma compra» del dueño (origen no). El enlace vale mientras la fila no esté soltada y su asiento siga vivo. Solo la escribe la puerta del banco (fn_banco_casar_con); no se edita ni se borra: se suelta.';$mx_l23$;
   end if;
-exception
-  when lock_not_available or deadlock_detected then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato estaba escribiendo en el libro). Cierra la app, espera un minuto y pégalo otra vez.';
-  when query_canceled then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
 
 -- Las funciones de los puentes que cambian o son nuevas, en el orden de la
 -- capa: las del enlace (leerlo, comparar el gasto con el registro, unir,
 -- soltar, el «no son la misma compra», la guarda de la tabla), el plan del
--- recibo, la guarda de borrado, el control de los puentes y la marca.
+-- recibo, la guarda de borrado y el control de los puentes. (La marca va
+-- más abajo, con la del banco: es lo último que se pone.)
+  v_quien := 'la app abierta en algún aparato, u otro pegado a la vez';
 
+  v_paso := 'fn_puente_recibo_en_banco(bigint)';
+  execute $mx_l23$
 create or replace function public.fn_puente_recibo_en_banco(p_id bigint)
 returns jsonb
 language sql
@@ -432,8 +444,13 @@ as $$
              and not (a.procedencia ? 'recibos_sin_foto'
                       and (a.procedencia->'recibos_sin_foto') @> jsonb_build_array(jsonb_build_object('recibo', p_id)))) z
 $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puente_recibo_en_banco(bigint) from public, anon, authenticated, service_role;
+$mx_l23$;
 
+  v_paso := 'fn_puentes_en_banco_igual(bigint,uuid)';
+  execute $mx_l23$
 create or replace function public.fn_puentes_en_banco_igual(p_recibo bigint, p_asiento uuid)
 returns jsonb
 language plpgsql
@@ -483,9 +500,16 @@ begin
                   then jsonb_build_object('cuenta', l.cuenta, 'proyecto_id', nullif(btrim(l.proyecto_id), ''),
                                           'co', nullif(btrim(l.co), ''), 'monto', l.monto) end);
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puentes_en_banco_igual(bigint, uuid) from public, anon, authenticated, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_puentes_en_banco_igual(bigint, uuid) to authenticated;
+$mx_l23$;
 
+  v_paso := 'fn_puentes_en_banco_sello(puente_en_banco)';
+  execute $mx_l23$
 create or replace function public.fn_puentes_en_banco_sello(p public.puente_en_banco)
 returns text
 language sql
@@ -498,9 +522,16 @@ as $$
            p.monto::text, p.documento::text, coalesce(p.motivo, '-'), coalesce(p.creado_por::text, '-'),
            to_char(p.creado_el at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')), 'UTF8')), 'hex')
 $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puentes_en_banco_sello(public.puente_en_banco) from public, anon, authenticated, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_puentes_en_banco_sello(public.puente_en_banco) to authenticated;
+$mx_l23$;
 
+  v_paso := 'fn_puente_en_banco_documento(bigint)';
+  execute $mx_l23$
 create or replace function public.fn_puente_en_banco_documento(p_recibo bigint)
 returns jsonb
 language sql
@@ -514,8 +545,13 @@ as $$
            'ultimos4', fn_puente_ultimos4(r.ultimos4), 'metodo_pago', fn_puente_normalizar(r.metodo_pago)))
     from recibos r where r.id = p_recibo
 $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puente_en_banco_documento(bigint) from public, anon, authenticated, service_role;
+$mx_l23$;
 
+  v_paso := 'fn_puente_en_banco_de_asiento(uuid)';
+  execute $mx_l23$
 create or replace function public.fn_puente_en_banco_de_asiento(p_asiento uuid)
 returns bigint[]
 language sql
@@ -526,8 +562,13 @@ as $$
     from puente_en_banco u
    where u.asiento_id = p_asiento and u.suelto_el is null and u.origen <> 'no'
 $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puente_en_banco_de_asiento(uuid) from public, anon, authenticated, service_role;
+$mx_l23$;
 
+  v_paso := 'fn_puente_en_banco_soltar(uuid,text,uuid)';
+  execute $mx_l23$
 create or replace function public.fn_puente_en_banco_soltar(p_id uuid, p_causa text, p_quien uuid)
 returns boolean
 language plpgsql
@@ -547,8 +588,13 @@ begin
   perform set_config('mx_puente.escribe', '', true);
   return v_n > 0;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puente_en_banco_soltar(uuid, text, uuid) from public, anon, authenticated, service_role;
+$mx_l23$;
 
+  v_paso := 'fn_puente_en_banco_no(bigint,uuid,text,uuid)';
+  execute $mx_l23$
 create or replace function public.fn_puente_en_banco_no(p_recibo bigint, p_mov uuid, p_motivo text, p_quien uuid)
 returns uuid
 language plpgsql
@@ -593,8 +639,13 @@ begin
   perform set_config('mx_puente.escribe', '', true);
   return f.id;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puente_en_banco_no(bigint, uuid, text, uuid) from public, anon, authenticated, service_role;
+$mx_l23$;
 
+  v_paso := 'fn_puente_en_banco_unir(bigint,uuid,text,text,uuid)';
+  execute $mx_l23$
 create or replace function public.fn_puente_en_banco_unir(p_recibo bigint, p_mov uuid, p_origen text, p_motivo text, p_quien uuid)
 returns jsonb
 language plpgsql
@@ -705,8 +756,13 @@ begin
   perform fn_puente_recibo(p_recibo, 'banco');
   return jsonb_build_object('ya', false, 'union', f.id, 'recibo', p_recibo, 'asiento_id', a.id, 'numero', a.numero);
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puente_en_banco_unir(bigint, uuid, text, text, uuid) from public, anon, authenticated, service_role;
+$mx_l23$;
 
+  v_paso := 'fn_puente_en_banco_guarda()';
+  execute $mx_l23$
 create or replace function public.fn_puente_en_banco_guarda()
 returns trigger
 language plpgsql
@@ -738,8 +794,13 @@ begin
   end if;
   return new;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puente_en_banco_guarda() from public, anon, authenticated, service_role;
+$mx_l23$;
 
+  v_paso := 'fn_puente_recibo_plan(bigint)';
+  execute $mx_l23$
 create or replace function public.fn_puente_recibo_plan(p_id bigint)
 returns jsonb
 language plpgsql
@@ -1459,8 +1520,13 @@ begin
         'notas', v_notas))))
     || case when v_aviso is not null then jsonb_build_object('aviso', v_aviso) else '{}'::jsonb end;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puente_recibo_plan(bigint) from public, anon, authenticated, service_role;
+$mx_l23$;
 
+  v_paso := 'fn_puente_no_se_borra(text,text,text)';
+  execute $mx_l23$
 create or replace function public.fn_puente_no_se_borra(p_tabla text, p_id text, p_anular text)
 returns text
 language plpgsql
@@ -1513,8 +1579,13 @@ begin
   return format('%s está en el libro contable porque otro asiento lo nombra (%s): no se borra, y ponerlo en 0 no toca ese '
                 'asiento. Si está mal, se corrige ese asiento.', v_papel, v_libro);
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puente_no_se_borra(text, text, text) from public, anon, authenticated, service_role;
+$mx_l23$;
 
+  v_paso := 'fn_puentes_verificar()';
+  execute $mx_l23$
 create or replace function public.fn_puentes_verificar()
 returns table (control text, ok boolean, detalle jsonb)
 language plpgsql
@@ -2319,65 +2390,64 @@ begin
   end if;
   return next;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_puentes_verificar() from public, anon, authenticated, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_puentes_verificar() to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_puentes_verificar()             is 'Los controles de los puentes: triggers, papeles contra el libro, bandeja, reglas, use tax, mano de obra y burden, partidas, devengo, duplicados, cuentas inactivas con saldo, vistas del equipo, los enlaces de gastos con su cargo ya registrado y el papel en Storage.';
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_puente_en_banco_guarda()        is 'C-F44: la guarda de puente_en_banco: solo con la marca de la transacción, de una fila solo cambia una vez que se soltó, y nunca se borra ni se trunca.';
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_puentes_en_banco_igual(bigint, uuid) is 'C-F44: ¿el asiento de un cargo ya registrado dice lo mismo que ese gasto de Operaciones (dos líneas, la del gasto a la cuenta de su categoría por su total, con su obra y su CO si la cuenta los admite)? {igual, difs (obra, co, cuenta, partido), cuenta_gasto, linea}. Solo lee, con los permisos de quien la llama.';
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_puentes_en_banco_sello(public.puente_en_banco) is 'C-F44: el sello de una fila de puente_en_banco (sha256 de la fila como nació y del hash de su asiento).';
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_puente_en_banco_documento(bigint) is 'C-F44: lo que un gasto de Operaciones dice hoy, como se guarda al unirlo a su cargo.';
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_puente_en_banco_de_asiento(uuid) is 'C-F44: los gastos unidos a ese asiento por puente_en_banco (filas sin soltar).';
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_puente_en_banco_soltar(uuid, text, uuid) is 'C-F44: suelta una fila de puente_en_banco (una unión o un «no»), una vez, con su causa. Interna: la llama la puerta del banco.';
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_puente_en_banco_no(bigint, uuid, text, uuid) is 'C-F44: escribe el «no son la misma compra» del dueño para un par gasto–cargo (no repite el vivo). Interna: la llama la puerta del banco.';
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_puente_en_banco_unir(bigint, uuid, text, text, uuid) is 'C-F44: une un gasto de Operaciones sin foto a un cargo del banco que ya está registrado y dice lo mismo, sin tocar su asiento (una fila en puente_en_banco), y pide el plan del gasto otra vez. Interna: la llama la puerta del banco (fn_banco_casar_con), con todo tomado.';
-
-create or replace function public.fn_puente_version()
-returns bigint
-language sql
-immutable
-set search_path = public, pg_temp
-as $$ select 2026122301::bigint $$;
-revoke execute on function public.fn_puente_version() from public, anon, authenticated, service_role;
+$mx_l23$;
 
 -- Las guardas de la tabla del enlace (nadie la edita ni la borra a mano).
-do $$
-declare
-  c_no constant text := 'La primera parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
-begin
+  v_paso := 'las guardas de la tabla nueva'; v_quien := 'la app abierta en algún aparato';
   if (select count(*) from pg_trigger t
        where t.tgrelid = 'public.puente_en_banco'::regclass and not t.tgisinternal
          and t.tgname in ('trg_puente_en_banco_guarda', 'trg_puente_en_banco_sin_truncate')) < 2 then
-    create or replace trigger trg_puente_en_banco_guarda before insert or update or delete on public.puente_en_banco
-      for each row execute function public.fn_puente_en_banco_guarda();
-    create or replace trigger trg_puente_en_banco_sin_truncate before truncate on public.puente_en_banco
-      for each statement execute function public.fn_puente_en_banco_guarda();
+    execute $mx_l23$create or replace trigger trg_puente_en_banco_guarda before insert or update or delete on public.puente_en_banco
+      for each row execute function public.fn_puente_en_banco_guarda();$mx_l23$;
+    execute $mx_l23$create or replace trigger trg_puente_en_banco_sin_truncate before truncate on public.puente_en_banco
+      for each statement execute function public.fn_puente_en_banco_guarda();$mx_l23$;
   end if;
-exception
-  when lock_not_available or deadlock_detected then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato). Cierra la app, espera un minuto y pégalo otra vez.';
-  when query_canceled then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
 
 -- ---------------------------------------------------------------------
 -- 3 · EL BANCO (c6): lo de la c6-banco.sql de hoy, tal cual: la puerta que
 --     clasifica un cargo (acepta la línea de un gasto de Operaciones sin
 --     foto y deja el enlace en el asiento), la puerta de siempre de casar
 --     (une, separa, o deja dicho que no son la misma compra, sin tocar el
---     asiento), la interna que lo hace, la que deshace (el gasto vuelve a
---     esperar) y la marca.
+--     asiento), la interna que lo hace y la que deshace (el gasto vuelve a
+--     esperar).
 -- ---------------------------------------------------------------------
+  v_quien := 'la app abierta en algún aparato, u otro pegado a la vez';
 
-create or replace function public.fn_banco_version()
-returns bigint
-language sql
-immutable
-set search_path = public, pg_temp
-as $$ select 2026122301::bigint $$;
-revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
-
+  v_paso := 'fn_banco_unir_gasto(uuid,jsonb,text)';
+  execute $mx_l23$
 create or replace function public.fn_banco_unir_gasto(p_mov uuid, p_con jsonb, p_motivo text)
 returns jsonb
 language plpgsql
@@ -2548,8 +2618,13 @@ begin
   perform fn_puente_en_banco_soltar(v_no, 'dueno', v_quien);
   return fn_banco_resumen(m.id) || jsonb_build_object('quita_no', true, 'recibo', v_rid);
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_banco_unir_gasto(uuid, jsonb, text) from public, anon, authenticated, service_role;
+$mx_l23$;
 
+  v_paso := 'fn_banco_casar_con(uuid,jsonb,text)';
+  execute $mx_l23$
 create or replace function public.fn_banco_casar_con(p_movimiento uuid, p_con jsonb, p_motivo text default null)
 returns jsonb
 language plpgsql
@@ -3074,9 +3149,16 @@ begin
   perform fn_banco_casar_lineas(m.id, v_clase, v_ref, v_ases, v_lin, 'Edgar eligió: ' || v_clase, false, false, p_motivo);
   return fn_banco_resumen(p_movimiento);
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_banco_casar_con(uuid, jsonb, text) from public, anon, authenticated, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_banco_casar_con(uuid, jsonb, text) to authenticated;
+$mx_l23$;
 
+  v_paso := 'fn_banco_clasificar(uuid,jsonb,text)';
+  execute $mx_l23$
 create or replace function public.fn_banco_clasificar(p_movimiento uuid, p_lineas jsonb, p_motivo text default null)
 returns jsonb
 language plpgsql
@@ -3799,9 +3881,16 @@ begin
   end if;
   return fn_banco_resumen(p_movimiento);
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_banco_clasificar(uuid, jsonb, text) from public, anon, authenticated, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_banco_clasificar(uuid, jsonb, text) to authenticated;
+$mx_l23$;
 
+  v_paso := 'fn_banco_descasar_interno(uuid,text)';
+  execute $mx_l23$
 create or replace function public.fn_banco_descasar_interno(p_mov uuid, p_motivo text)
 returns jsonb
 language plpgsql
@@ -3924,19 +4013,55 @@ begin
   end if;
   return jsonb_strip_nulls(jsonb_build_object('deshecho', c.clase, 'reverso', v_rev->>'numero', 'reverso_id', v_rev->>'id'));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_banco_descasar_interno(uuid, text) from public, anon, authenticated, service_role;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_banco_casar_con(uuid, jsonb, text)    is 'c6: Edgar elige con qué casa un movimiento (líneas, asiento, recibo, cobro, partida de la apertura o el otro lado de una transferencia); sobre un cargo clasificado cuyo ticket llegó, cambia la clasificación por el ticket.';
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_banco_clasificar(uuid, jsonb, text)   is 'c6: lo que no casó con nada, con sus líneas (Edgar dice de qué es). Primero casar: lo que ya está en el libro no se clasifica. (C-F28) Antes pregunta a la Bandeja nueva, si está (fn_bandeja_freno_c8): lo de un prestamista no entra por aquí como un gasto, algo personal o un pago por trabajo (MX008), salvo que llame la propia Bandeja (fn_bandeja_hacer).';
-comment on function public.fn_banco_version()                       is 'c6: la marca de esta versión del banco (AAAAMMDDNN).';
+$mx_l23$;
 
 -- ---------------------------------------------------------------------
--- 4 · LAS HUELLAS del banco y del libro se sellan otra vez (solo si
+-- 4 · LAS MARCAS de los puentes y del banco, lo último que se pone: la
+--     base solo dice que tiene esta parte cuando todo lo de arriba entró.
+-- ---------------------------------------------------------------------
+  v_paso := 'fn_puente_version()';
+  execute $mx_l23$
+create or replace function public.fn_puente_version()
+returns bigint
+language sql
+immutable
+set search_path = public, pg_temp
+as $$ select 2026122301::bigint $$;
+$mx_l23$;
+  execute $mx_l23$
+revoke execute on function public.fn_puente_version() from public, anon, authenticated, service_role;
+$mx_l23$;
+
+  v_paso := 'fn_banco_version()';
+  execute $mx_l23$
+create or replace function public.fn_banco_version()
+returns bigint
+language sql
+immutable
+set search_path = public, pg_temp
+as $$ select 2026122301::bigint $$;
+$mx_l23$;
+  execute $mx_l23$
+revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
+$mx_l23$;
+  execute $mx_l23$
+comment on function public.fn_banco_version()                       is 'c6: la marca de esta versión del banco (AAAAMMDDNN).';
+$mx_l23$;
+
+-- ---------------------------------------------------------------------
+-- 5 · LAS HUELLAS del banco y del libro se sellan otra vez (solo si
 --     cambiaron: la segunda vez no hace nada).
 -- ---------------------------------------------------------------------
-do $$
-declare
-  c_no constant text := 'La primera parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
-begin
+  v_paso := 'el sello de las huellas del banco y del libro'; v_quien := 'la app abierta en algún aparato';
   if exists (select 1
                from public.fn_banco_huellas() h
                full join public.fn_banco_huellas_calcular() a on a.tipo = h.tipo and a.objeto = h.objeto
@@ -3952,22 +4077,13 @@ begin
     perform public.fn_libro_huellas_sellar('c3-puentes.sql y c6-banco.sql (arreglo del 23-dic-2026, primera parte)');
     perform set_config('mx_l23a.sello', 'si', true);
   end if;
-exception
-  when lock_not_available or deadlock_detected then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato). Cierra la app, espera un minuto y pégalo otra vez.';
-  when query_canceled then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
 
 -- ---------------------------------------------------------------------
--- 5 · LO QUE SE COMPRUEBA EN LA BASE. Si algo no sale como se espera, se
+-- 6 · LO QUE SE COMPRUEBA EN LA BASE. Si algo no sale como se espera, se
 --     para con un error y no queda nada hecho (todo lo pegado va junto).
 -- ---------------------------------------------------------------------
-do $$
+  v_paso := 'la comprobación del final';
 declare
-  c_no    constant text := 'La primera parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
   v_filas text[] := '{}';
   v_ya    boolean := current_setting('mx_l23a.ya', true) = 'si';
   v_c17   bigint := current_setting('mx_l23a.c17', true)::bigint;
@@ -4104,16 +4220,31 @@ begin
                              then 'ok: la segunda parte (la Bandeja de hoy) ya estaba pegada también: no falta nada de este arreglo'
                              else 'ok: FALTA LA SEGUNDA PARTE: pega ahora 2026-12-23-bandeja-gastos-y-depositos-2de2.sql. Hasta entonces la app funciona como antes de pegar nada (la Bandeja sigue siendo la de antes)' end;
   perform set_config('mx_l23a.filas', array_to_string(v_filas, chr(10)), true);
+end;
+
+-- ---------------------------------------------------------------------
+-- LO QUE FALLE EN EL BLOQUE SE DICE EN LLANO, y no queda nada hecho (el
+-- bloque entero es una sola orden: o entra todo, o nada).
+-- ---------------------------------------------------------------------
 exception
+  -- (la app usando la base, o la base lenta)
   when lock_not_available or deadlock_detected then
     raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato). Cierra la app, espera un minuto y pégalo otra vez.';
+      message = c_no || 'la base estaba ocupada (' || v_quien || '). Cierra la app, espera un minuto y pégalo otra vez.';
   when query_canceled then
     raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
-select coalesce(t.fila, 'NO: no salió la comprobación. Pega el archivo entero y ejecútalo de una vez (Run), y avisa.') as resultado
-  from (select 1) x
-  left join lateral unnest(string_to_array(nullif(current_setting('mx_l23a.filas', true), ''), chr(10))) with ordinality as t(fila, n)
-    on true
- order by t.n;
+      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada; si vuelve a salir, avisa.';
+  when others or assert_failure then
+    -- (lo que este bloque ya dijo en llano pasa tal cual)
+    if sqlstate = 'MX000' and left(sqlerrm, length(c_no)) = c_no then
+      raise;
+    end if;
+    -- (dos pegados a la vez cambiando lo mismo: la base no espera, corta al segundo)
+    if sqlstate = 'XX000' and sqlerrm like 'tuple concurrently %' then
+      raise exception using errcode = 'MX000',
+        message = c_no || 'la base estaba ocupada (algo más la estaba cambiando en ese mismo momento: otro pegado a la vez). Espera un minuto y pégalo otra vez; si vuelve a salir, avisa.';
+    end if;
+    raise exception using errcode = 'MX000',
+      message = c_no || format('falló algo que este arreglo no esperaba. No lo pegues otra vez: avisa (para quien lo revise: en el paso «%s», error %s: %s).',
+                               v_paso, sqlstate, left(sqlerrm, 600));
+end $mx_l23a$; (select coalesce(t.fila, 'NO: no salió la comprobación. Pega el archivo entero y ejecútalo de una vez (Run), y avisa.') as resultado from (select 1) x left join lateral unnest(string_to_array(nullif(current_setting('mx_l23a.filas', true), ''), chr(10))) with ordinality as t(fila, n) on true order by t.n);

@@ -1,11 +1,15 @@
 
 -- ---------------------------------------------------------------------
--- 3 · LO QUE SE COMPRUEBA EN LA BASE. Si algo no sale como se espera, se
+-- 3 · LA MARCA de la Bandeja, lo último que se pone: la base solo dice que
+--     tiene esta parte cuando todo lo de arriba entró.
+-- ---------------------------------------------------------------------
+@@MARCAS@@
+-- ---------------------------------------------------------------------
+-- 4 · LO QUE SE COMPRUEBA EN LA BASE. Si algo no sale como se espera, se
 --     para con un error y no queda nada hecho (todo lo pegado va junto).
 -- ---------------------------------------------------------------------
-do $$
+  v_paso := 'la comprobación del final'; v_quien := 'la app abierta en algún aparato';
 declare
-  c_no    constant text := 'La segunda parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
   v_filas text[] := '{}';
   v_ya    boolean := current_setting('mx_l23b.ya', true) = 'si';
   v_x     text;
@@ -93,6 +97,13 @@ begin
       message = c_no || format('con lo de esta parte las protecciones del libro no quedan en verde. Avisa (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
   end if;
   v_filas := v_filas || text 'ok: las huellas del banco y del libro siguen selladas (esta parte no las toca); sus protecciones, en verde';
+  -- la tabla del enlace y el índice del libro siguen como los dejó la primera parte (esta no los toca)
+  select (
+@@FORMA@@) into v_x;
+  if v_x is distinct from '@@FORMA_MD5@@' then
+    raise exception using errcode = 'MX000',
+      message = c_no || 'la tabla nueva de la primera parte (donde queda escrito qué gasto va unido a qué cargo) o el índice del libro cambiaron mientras se pegaba. Avisa.';
+  end if;
   -- los controles de los puentes y los cuadres de la Bandeja, como antes; y los dos cuadres nuevos, en verde
   select coalesce(string_agg(k.control, ',' order by k.control), '') into v_x from public.fn_puentes_verificar() k where k.ok is distinct from true;
   if v_x is distinct from current_setting('mx_l23b.puentes') then
@@ -153,16 +164,31 @@ begin
                 case jsonb_array_length(v_eb->'avisos') when 0 then 'ninguno sale' when 1 then '1 sale' else jsonb_array_length(v_eb->'avisos') || ' salen' end) end;
   v_filas := v_filas || text 'ok: FALTA, en esta misma sentada: el archivo privado de los dos depósitos y publicar la app de hoy';
   perform set_config('mx_l23b.filas', array_to_string(v_filas, chr(10)), true);
+end;
+
+-- ---------------------------------------------------------------------
+-- LO QUE FALLE EN EL BLOQUE SE DICE EN LLANO, y no queda nada hecho (el
+-- bloque entero es una sola orden: o entra todo, o nada).
+-- ---------------------------------------------------------------------
 exception
+  -- (la app usando la base, o la base lenta)
   when lock_not_available or deadlock_detected then
     raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato). Cierra la app, espera un minuto y pégalo otra vez.';
+      message = c_no || 'la base estaba ocupada (' || v_quien || '). Cierra la app, espera un minuto y pégalo otra vez.';
   when query_canceled then
     raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
-select coalesce(t.fila, 'NO: no salió la comprobación. Pega el archivo entero y ejecútalo de una vez (Run), y avisa.') as resultado
-  from (select 1) x
-  left join lateral unnest(string_to_array(nullif(current_setting('mx_l23b.filas', true), ''), chr(10))) with ordinality as t(fila, n)
-    on true
- order by t.n;
+      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada; si vuelve a salir, avisa.';
+  when others or assert_failure then
+    -- (lo que este bloque ya dijo en llano pasa tal cual)
+    if sqlstate = 'MX000' and left(sqlerrm, length(c_no)) = c_no then
+      raise;
+    end if;
+    -- (dos pegados a la vez cambiando lo mismo: la base no espera, corta al segundo)
+    if sqlstate = 'XX000' and sqlerrm like 'tuple concurrently %' then
+      raise exception using errcode = 'MX000',
+        message = c_no || 'la base estaba ocupada (algo más la estaba cambiando en ese mismo momento: otro pegado a la vez). Espera un minuto y pégalo otra vez; si vuelve a salir, avisa.';
+    end if;
+    raise exception using errcode = 'MX000',
+      message = c_no || format('falló algo que este arreglo no esperaba. No lo pegues otra vez: avisa (para quien lo revise: en el paso «%s», error %s: %s).',
+                               v_paso, sqlstate, left(sqlerrm, 600));
+end $mx_l23b$; (select coalesce(t.fila, 'NO: no salió la comprobación. Pega el archivo entero y ejecútalo de una vez (Run), y avisa.') as resultado from (select 1) x left join lateral unnest(string_to_array(nullif(current_setting('mx_l23b.filas', true), ''), chr(10))) with ordinality as t(fila, n) on true order by t.n);

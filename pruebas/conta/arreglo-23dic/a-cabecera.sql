@@ -12,6 +12,20 @@
 -- editor. Cada parte entra entera o no entra (si algo falla, no queda nada
 -- de esa parte), y la segunda no entra si falta la primera.
 --
+-- CADA PARTE ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes,
+-- poner lo nuevo, las marcas, los sellos y comprobarlo), y detrás solo la
+-- consulta que enseña las filas. Por eso, si al editor le llega el texto
+-- cortado, no queda nada puesto (lo normal es que salga un error de
+-- sintaxis, en inglés). Solo si lo que se pierde es justo el final de la
+-- última línea (la consulta de las filas) queda todo puesto y no sale
+-- ninguna fila: se pega otra vez, entera, y dice «ya tenía».
+--
+-- LO QUE HAY QUE VER PARA SEGUIR: las 7 filas de esta parte, todas
+-- empezando por «ok:». Si sale otra cosa, no sigas: un error en español
+-- dice él mismo qué hacer; un «Success» sin filas, una fila que empieza por
+-- «NO:» o un error en inglés es parar y avisar (salvo el error en inglés de
+-- «canceling statement», más abajo).
+--
 -- ENTRE LA PRIMERA Y LA SEGUNDA la app funciona como antes de pegar nada:
 -- la Bandeja sigue siendo la de antes y nada de lo nuevo se usa hasta que
 -- entra la segunda. No queda nada a medias, pero no lo dejes así: pega la
@@ -59,11 +73,19 @@
 -- banco y del libro como se sellaron y sus protecciones en verde. Si no, se
 -- para con un error («NO se aplicó, no se tocó nada») y dice qué hacer. AL
 -- FINAL lo comprueba en la base y enseña unas filas que empiezan por «ok:».
+-- Todo lo que el bloque encuentra mal, o lo que le falle, lo dice así, en
+-- español y empezando por «… NO se aplicó, no se tocó nada: …».
 --
 -- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
 -- espera»: la tabla y el índice nuevos piden un momento el libro; si la app
 -- lo estaba usando, el pegado espera como mucho medio segundo y se para,
--- sin tocar nada. Se vuelve a pegar en un minuto, mejor con la app cerrada.
+-- sin tocar nada. Se vuelve a pegar en un minuto, mejor con la app cerrada;
+-- si vuelve a salir, avisa.
+--
+-- SI SALE UN ERROR EN INGLÉS QUE EMPIEZA POR «canceling statement»: tampoco
+-- se aplicó nada (la base cortó el pegado fuera del bloque, donde no se
+-- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
+-- salir, avisa.
 --
 -- EL ORDEN DE LA SENTADA: (1) esta parte; (2) la segunda; (3) el archivo
 -- privado de los dos depósitos (no está en este repositorio); (4) publicar
@@ -71,4 +93,11 @@
 -- pegar: pasa después, al abrir la Bandeja o con la tarea de la base (que
 -- corre sola dos veces al día).
 -- =====================================================================
-set local lock_timeout = '500ms';
+do $mx_l23a$
+declare
+  c_no    constant text := 'La primera parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
+  -- (para decir en llano qué estorbaba si la base estaba ocupada; y, si falla algo que nadie esperaba, en qué paso fue)
+  v_quien text := 'la app abierta en algún aparato';
+  v_paso  text := 'lo que se mira antes de tocar nada';
+begin
+  perform set_config('lock_timeout', '500ms', true);

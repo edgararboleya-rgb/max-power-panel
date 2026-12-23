@@ -7,6 +7,20 @@
 -- y se ejecuta (Run) de una vez. Pegarla otra vez no cambia nada: dice «ya
 -- tenía».
 --
+-- ESTA PARTE ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes,
+-- poner lo nuevo, la marca y comprobarlo), y detrás solo la consulta que
+-- enseña las filas. Por eso, si al editor le llega el texto cortado, no
+-- queda nada puesto (lo normal es que salga un error de sintaxis, en
+-- inglés). Solo si lo que se pierde es justo el final de la última línea
+-- (la consulta de las filas) queda todo puesto y no sale ninguna fila: se
+-- pega otra vez, entera, y dice «ya tenía».
+--
+-- LO QUE HAY QUE VER PARA SEGUIR: las 10 filas de esta parte, todas
+-- empezando por «ok:». Si sale otra cosa, no sigas: un error en español
+-- dice él mismo qué hacer; un «Success» sin filas, una fila que empieza por
+-- «NO:» o un error en inglés es parar y avisar (salvo el error en inglés de
+-- «canceling statement», más abajo).
+--
 -- QUÉ TRAE EL ARREGLO ENTERO (las dos partes):
 --   1. EL CARGO DEL BANCO QUE CUADRA CON UN GASTO QUE ANOTASTE EN
 --      OPERACIONES SIN FOTO ENTRA CON ESE GASTO: con su cuenta, su obra y
@@ -57,18 +71,26 @@
 -- ningún cargo).
 --
 -- ANTES DE TOCAR NADA esta parte mira que la base esté como se espera: la
--- primera parte puesta y entera, la Bandeja como quedó el 18-dic (o ya con
--- esta parte puesta), cada función que cambia tal como la dejó su último
+-- primera parte puesta y entera (sus funciones, y la tabla nueva con su
+-- forma, quién la lee y sus guardas), la Bandeja como quedó el 18-dic (o ya
+-- con esta parte puesta), cada función que cambia tal como la dejó su último
 -- pegado, las huellas del banco y del libro selladas y sus protecciones en
 -- verde. Si no, se para con un error («NO se aplicó, no se tocó nada») y
 -- dice qué hacer. AL FINAL lo comprueba en la base y enseña unas filas que
--- empiezan por «ok:».
+-- empiezan por «ok:». Todo lo que el bloque encuentra mal, o lo que le
+-- falle, lo dice así, en español y empezando por «… NO se aplicó, no se
+-- tocó nada: …».
 --
 -- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
 -- espera»: el interruptor nuevo pide un momento la configuración de la
 -- Bandeja; si la app la estaba usando, el pegado espera como mucho medio
 -- segundo y se para, sin tocar nada. Se vuelve a pegar en un minuto, mejor
--- con la app cerrada.
+-- con la app cerrada; si vuelve a salir, avisa.
+--
+-- SI SALE UN ERROR EN INGLÉS QUE EMPIEZA POR «canceling statement»: tampoco
+-- se aplicó nada (la base cortó el pegado fuera del bloque, donde no se
+-- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
+-- salir, avisa.
 --
 -- DESPUÉS, EN LA MISMA SENTADA: el archivo privado de los dos depósitos (no
 -- está en este repositorio) y publicar la app de hoy. Con esta base y la
@@ -77,14 +99,19 @@
 -- mío, no de la empresa» como quedan hoy: por eso se publica en la misma
 -- sentada.
 -- =====================================================================
-set local lock_timeout = '500ms';
+do $mx_l23b$
+declare
+  c_no    constant text := 'La segunda parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
+  -- (para decir en llano qué estorbaba si la base estaba ocupada; y, si falla algo que nadie esperaba, en qué paso fue)
+  v_quien text := 'la app abierta en algún aparato';
+  v_paso  text := 'lo que se mira antes de tocar nada';
+begin
+  perform set_config('lock_timeout', '500ms', true);
 
 -- ---------------------------------------------------------------------
 -- 1 · LO QUE SE ESPERA ANTES (solo lee).
 -- ---------------------------------------------------------------------
-do $$
 declare
-  c_no  constant text := 'La segunda parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
   v_c3  bigint;
   v_c6  bigint;
   v_c17 bigint;
@@ -279,6 +306,51 @@ begin
     raise exception using errcode = 'MX000',
       message = c_no || format('las protecciones del libro no están en verde, y eso va antes. Avisa antes de pegar nada (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
   end if;
+  -- (y la tabla del enlace y el índice del libro, como los deja la primera parte: sus columnas, sus índices, sus guardas, quién la
+  -- lee —solo el dueño; nadie sin sesión— y su comentario. Es la misma huella que la primera parte comprueba al terminar. Va
+  -- después de las huellas del libro: lo que ellas ya ven, una guarda quitada, lo dicen ellas, con su nombre)
+  select (
+    select md5(concat_ws(' # ',
+      (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' ' || a.attnotnull::text || ' ' || (d.adbin is not null)::text, ', ' order by a.attnum)
+         from pg_attribute a
+         left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+        where a.attrelid = 'public.puente_en_banco'::regclass and a.attnum > 0 and not a.attisdropped),
+      (select string_agg(co.conname || ' ' || co.contype::text || ' ' || co.convalidated::text || ' '
+                         || coalesce((select fc.relname::text from pg_class fc where fc.oid = co.confrelid), '-'), ', ' order by co.conname)
+         from pg_constraint co where co.conrelid = 'public.puente_en_banco'::regclass),
+      (select string_agg(ic.relname || ' ' || i.indisunique::text || ' ' || i.indisvalid::text || ' ' || i.indnkeyatts::text || ' ' || (i.indpred is not null)::text || ' '
+                         || (select string_agg(att.attname, ',' order by k.n)
+                               from unnest(i.indkey::int2[]) with ordinality k(attnum, n)
+                               join pg_attribute att on att.attrelid = i.indrelid and att.attnum = k.attnum), ', ' order by ic.relname)
+         from pg_index i
+         join pg_class ic on ic.oid = i.indexrelid
+        where i.indrelid = 'public.puente_en_banco'::regclass),
+      (select string_agg(t.tgname || ' ' || t.tgtype::text || ' ' || t.tgenabled::text || ' ' || (select p.proname::text from pg_proc p where p.oid = t.tgfoid), ', '
+                         order by t.tgname)
+         from pg_trigger t where t.tgrelid = 'public.puente_en_banco'::regclass and not t.tgisinternal),
+      (select string_agg(po.polname || ' ' || po.polcmd::text || ' ' || po.polpermissive::text || ' '
+                         || array_to_string(array(select r.rolname::text from pg_roles r where r.oid = any (po.polroles) order by 1), ',') || ' '
+                         || (position('es_dueno()' in pg_get_expr(po.polqual, po.polrelid)) > 0)::text || ' ' || (po.polwithcheck is null)::text, ', '
+                         order by po.polname)
+         from pg_policy po where po.polrelid = 'public.puente_en_banco'::regclass),
+      (select c.relrowsecurity::text || ' ' || c.relforcerowsecurity::text || ' ' || c.relkind::text
+         from pg_class c where c.oid = 'public.puente_en_banco'::regclass),
+      (select string_agg(r.rol || ':' || p.priv || '=' || has_table_privilege(r.rol, 'public.puente_en_banco', p.priv)::text, ',' order by r.rol, p.priv)
+         from unnest(array['anon', 'authenticated', 'service_role']) r(rol)
+        cross join unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p(priv)),
+      md5(coalesce(obj_description('public.puente_en_banco'::regclass, 'pg_class'), '')),
+      (select string_agg(ic.relname || ' ' || i.indisvalid::text || ' ' || am.amname || ' ' || i.indnkeyatts::text || ' '
+                         || (select o.opcname::text from pg_opclass o where o.oid = i.indclass[0]) || ' '
+                         || (position('recibos_sin_foto' in coalesce(pg_get_expr(i.indexprs, i.indrelid), '')) > 0)::text || ' '
+                         || (position('recibos_sin_foto' in coalesce(pg_get_expr(i.indpred, i.indrelid), '')) > 0)::text, ', ')
+         from pg_index i
+         join pg_class ic on ic.oid = i.indexrelid
+         join pg_am am on am.oid = ic.relam
+        where i.indrelid = 'public.asientos'::regclass and ic.relname = 'asientos_recibos_sin_foto_idx')))) into v_x;
+  if v_x is distinct from 'fd57d44b2ea30892686bb449c5f352b5' then
+    raise exception using errcode = 'MX000',
+      message = c_no || format('la tabla nueva de la primera parte (donde queda escrito qué gasto va unido a qué cargo) o el índice del libro no están como los deja la primera parte: algo los cambió después. No sigas, y avisa (para quien lo revise: las columnas, los índices, las guardas, los permisos o la política de puente_en_banco no son los de su capa; su huella es %s).', v_x);
+  end if;
   -- (para decir al final si esto ya estaba puesto, y comprobar que nada de lo guardado ni de los permisos cambió)
   perform set_config('mx_l23b.ya', case when v_ya then 'si' else 'no' end, true);
   perform set_config('mx_l23b.hoy', v_hoy, true);
@@ -305,15 +377,7 @@ begin
     (select coalesce(string_agg(k.orden::text, ',' order by k.orden), '') from public.fn_bandeja_control() k where k.nivel = 'cuadre' and not k.ok), true);
   perform set_config('mx_l23b.puentes',
     (select coalesce(string_agg(k.control, ',' order by k.control), '') from public.fn_puentes_verificar() k where k.ok is distinct from true), true);
-exception
-  -- (la app usando la base, o la base lenta: en llano, y no queda nada hecho)
-  when lock_not_available or deadlock_detected then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato). Cierra la app, espera un minuto y pégalo otra vez.';
-  when query_canceled then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
+end;
 
 -- ---------------------------------------------------------------------
 -- 2 · LA BANDEJA (c17): lo de la c17-bandeja.sql de hoy, tal cual. Primero
@@ -322,25 +386,15 @@ end $$;
 --     Bandeja: si la app la está leyendo, se dice en llano y no se toca
 --     nada.
 -- ---------------------------------------------------------------------
-do $$
-declare
-  c_no constant text := 'La segunda parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
-begin
+  v_paso := 'el interruptor nuevo de la Bandeja'; v_quien := 'la app abierta en algún aparato estaba usando la Bandeja';
   if not exists (select 1 from information_schema.columns k
                   where k.table_schema = 'public' and k.table_name = 'bandeja_config' and k.column_name = 'solo_sin_foto') then
-    alter table public.bandeja_config add column if not exists solo_sin_foto boolean not null default true;
+    execute $mx_l23$alter table public.bandeja_config add column if not exists solo_sin_foto boolean not null default true;$mx_l23$;
   end if;
-exception
-  when lock_not_available or deadlock_detected then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato estaba usando la Bandeja). Cierra la app, espera un minuto y pégalo otra vez.';
-  when query_canceled then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
 
 -- Las funciones de la Bandeja que cambian o son nuevas, en el orden de la
--- capa: la marca, lo que la capa pide debajo, los textos llanos de lo que
+-- capa (menos la marca, que va al final: es lo último que se pone): lo que
+-- la capa pide debajo, los textos llanos de lo que
 -- le falta a un gasto, el catálogo con «Es mío», el depósito que cuadra
 -- justo con algo por cobrar, la comparación del nombre del comercio, la
 -- regla del gasto sin foto y su tarjeta, la regla del gasto cuyo cargo ya
@@ -348,7 +402,10 @@ end $$;
 -- configuración, la puerta, registrar, recomendar, leer, los recibos que
 -- llegan, la rutina de lo que entra solo, la frase «es mío», el «Dímelo»,
 -- lo que se recuerda y el control.
+  v_quien := 'la app abierta en algún aparato, u otro pegado a la vez';
 
+  v_paso := 'fn_bandeja_precondiciones()';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_precondiciones() returns text
 language plpgsql stable
 set search_path = public, pg_temp
@@ -444,17 +501,16 @@ begin
   end if;
   return null;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_precondiciones() from public, anon, authenticated, service_role;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_precondiciones() is 'c17: lo que falta para pegar c17-bandeja.sql (nulo = nada).';
+$mx_l23$;
 
-create or replace function public.fn_bandeja_version() returns bigint
-language sql immutable
-set search_path = public, pg_temp
-as $$ select 2026122301::bigint $$;
-revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
-grant  execute on function public.fn_bandeja_version() to authenticated;
-comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
-
+  v_paso := 'fn_bandeja_falta_llano(text,text)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_falta_llano(p_codigo text, p_motivo text default null) returns text
 language sql immutable
 set search_path = public, pg_temp
@@ -501,10 +557,19 @@ as $$
     from (select coalesce(p_codigo, '') as c, coalesce(p_motivo, '') as m,
                  coalesce(' terminada en ' || substring(coalesce(p_motivo, '') from 'terminada en ([0-9]{4})'), '') as n) x
 $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_falta_llano(text, text) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_falta_llano(text, text) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_falta_llano(text, text) is 'c17: (C-F44, C1) qué le falta a un recibo que espera en la lista de c3, y dónde se arregla, en llano: por su código (y el arranque de su motivo, si se tiene). Solo mira el texto.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_espera_llano(text,text,date,numeric,boolean)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_espera_llano(p_codigo text, p_motivo text, p_fecha date, p_total numeric,
                                                           p_freno boolean default false) returns text
 language sql immutable
@@ -529,10 +594,19 @@ as $$
               then '; si lo registro ahora, el gasto quedaría dos veces. Si de verdad es otra compra, escribe por qué.'
               else '.' end end
 $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_espera_llano(text, text, date, numeric, boolean) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_espera_llano(text, text, date, numeric, boolean) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_espera_llano(text, text, date, numeric, boolean) is 'c17: (C-F44, C1) la frase del recibo de una compra que espera en la lista de c3 (cuál es, qué le falta y dónde se arregla), para la tarjeta y para el freno; el gasto anotado sin foto tiene la suya (no se subió ningún recibo ni le falta un dato). Solo mira lo que le dan.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_freno_llano(text,text)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_freno_llano(p text, p_c6 text default null) returns text
 language plpgsql immutable
 set search_path = public, pg_temp
@@ -662,10 +736,19 @@ begin
   end if;
   return coalesce(fn_bandeja_llano(v), 'El banco no lo aceptó.');
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_freno_llano(text, text) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_freno_llano(text, text) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_freno_llano(text, text) is 'c17: lo que dice una puerta de c6 cuando frena, en palabras de Edgar (qué recibo, qué factura, cuánto), sin nombres de funciones ni códigos; con lo que c6 pensaba del movimiento (p_c6), el freno de un depósito dice si hay una factura por ese monto, un cobro ya anotado o solo alguna factura mayor.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_cat()';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_cat()
 returns table (orden int, grupo text, grupo_nombre text, lado text, clave text, nombre text, accion text, cuenta text, extra jsonb)
 language sql immutable
@@ -715,13 +798,25 @@ as $$
     (703, 'prestamo', 'Préstamo o aporte', 'ingreso', 'mio_aportado',  'Dinero mío que aporto a la empresa',    'aporte',       '3100', '{"tipo": "aportacion", "pista": "Lo pones tú como capital de la empresa: la empresa no te lo queda debiendo."}'),
     (801, 'cuentas',  'Entre tus cuentas', 'ambos',   'traspaso',      'Un traspaso entre mis cuentas o el pago de mi tarjeta', 'traspaso', null, null)) as t(orden, grupo, grupo_nombre, lado, clave, nombre, accion, cuenta, extra)
 $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_cat() from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_cat() to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_cat() is 'c17: el catálogo de categorías de la Bandeja, fila a fila (grupo, categoría, acción de la lista cerrada, cuenta de fábrica y, en `extra`, lo que la distingue: el tipo, la pista que la explica).';
+$mx_l23$;
 
--- (de esta solo cambia el comentario)
+  -- (de esta solo cambia el comentario)
+  v_paso := 'fn_bandeja_categorias()';
+  execute $mx_l23$
 comment on function public.fn_bandeja_categorias() is 'c17: las categorías en dos niveles que ve Edgar (Costo de obra, Gastos generales, Otros gastos, Personal; Cobro de obra, Es mío, Otros ingresos, Préstamo o aporte, Entre tus cuentas), cada una con su acción de la lista cerrada y su cuenta de fábrica.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_deposito_exacto(uuid,jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_deposito_exacto(p_movimiento uuid, p_facturas jsonb default null)
 returns text
 language plpgsql
@@ -800,10 +895,19 @@ begin
   end if;
   return null;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_deposito_exacto(uuid, jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_deposito_exacto(uuid, jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_deposito_exacto(uuid, jsonb) is 'c17: (C-F45) lo que hay por cobrar que casa JUSTO con un depósito (un cobro anotado sin su depósito, una factura por ese monto fechada hasta 3 días después, varias que lo suman, un pagador de un cliente, lo recordado de ese remitente como cobro, o un remitente que se llama como un cliente con facturas por cobrar), en una frase llana; nulo si no hay nada. Solo lee.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_nombra_palabras(text,boolean)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_nombra_palabras(p_texto text, p_proveedor boolean) returns text[]
 language plpgsql immutable
 set search_path = public, pg_temp
@@ -831,10 +935,19 @@ begin
    where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (c_paro);
   return v_p;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_nombra_palabras(text, boolean) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_nombra_palabras(text, boolean) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_nombra_palabras(text, boolean) is 'c17: (C-F43, 23-dic) las palabras que cuentan del nombre de un comercio, en su orden: del proveedor anotado en un gasto (verdadero) o de lo que escribe el banco (su desc_norm), pasados por fn_bandeja_comercio; de tres letras o más, solo letras, sin las de relleno. Solo mira el texto.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_nombra_cuadra(text[],text[])';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_nombra_cuadra(p_proveedor text[], p_banco text[]) returns boolean
 language plpgsql immutable
 set search_path = public, pg_temp
@@ -917,10 +1030,19 @@ begin
   end loop;
   return false;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_nombra_cuadra(text[], text[]) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_nombra_cuadra(text[], text[]) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_nombra_cuadra(text[], text[]) is 'c17: (C-F43, 23-dic) ¿dos nombres, ya en palabras (fn_bandeja_nombra_palabras), son el mismo comercio?: el del proveedor anotado y el que escribe el banco. Solo compara las palabras.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_nombra(text,text)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_nombra(p_proveedor text, p_desc_norm text) returns boolean
 language plpgsql immutable
 set search_path = public, pg_temp
@@ -928,10 +1050,19 @@ as $$
 begin
   return fn_bandeja_nombra_cuadra(fn_bandeja_nombra_palabras(p_proveedor, true), fn_bandeja_nombra_palabras(p_desc_norm, false));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_nombra(text, text) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_nombra(text, text) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_nombra(text, text) is 'c17: (C-F43, revisión del 23-dic) ¿el banco nombra al comercio de ese gasto?: compara el nombre del comercio que el banco escribe (fn_bandeja_comercio de su descripción: sin las palabras del banco, el número de la tienda, la ciudad ni el estado) con el proveedor anotado, pasado por lo mismo (fn_bandeja_nombra_palabras y fn_bandeja_nombra_cuadra). La ciudad y las palabras del banco no cuentan. Solo compara textos.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_sin_foto_lote(uuid)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_sin_foto_lote(p_movimiento uuid default null) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -1180,10 +1311,19 @@ begin
    where x.vale;
   return jsonb_build_object('cargos', v_car, 'cerca', v_cer);
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_sin_foto_lote(uuid) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_sin_foto_lote(uuid) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_sin_foto_lote(uuid) is 'c17: (C-F43, 23-dic) la regla del gasto de Operaciones sin foto, calculada UNA vez para todos los cargos pendientes (o para uno, con los gastos de sus días): {cargos: {id del cargo: sus gastos que cuadran, unico, por}, cerca: [los gastos sin foto sin cargo, con lo que hace falta para decir si se parecen a uno]}. La pide fn_bandeja_leer una vez por llamada, y fn_bandeja_sin_foto para un cargo; lo de cada cargo lo saca fn_bandeja_sin_foto_de. Solo lee.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_sin_foto_de(uuid[],jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_sin_foto_de(p_movimientos uuid[], p_lote jsonb) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -1272,10 +1412,19 @@ begin
           select jsonb_object_keys(v_cer)) k;
   return v;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_sin_foto_de(uuid[], jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_sin_foto_de(uuid[], jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_sin_foto_de(uuid[], jsonb) is 'c17: (C-F43, 23-dic) lo de UNOS cargos dentro de un lote de la regla (fn_bandeja_sin_foto_lote): {id del cargo: {estrictos, unico, por, cerca (lo que se le parece y no se une, con su razón)}}, solo de los que tienen algo. No lee los gastos otra vez: es lo que la tarjeta enseña; lo que se registra lo mira la validación en el momento.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_sin_foto(uuid)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_sin_foto(p_movimiento uuid default null) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -1293,10 +1442,19 @@ begin
   return coalesce(fn_bandeja_sin_foto_de(array[p_movimiento], fn_bandeja_sin_foto_lote(p_movimiento))->(p_movimiento::text),
                   jsonb_build_object('estrictos', '[]'::jsonb, 'unico', false, 'cerca', '[]'::jsonb));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_sin_foto(uuid) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_sin_foto(uuid) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_sin_foto(uuid) is 'c17: (C-F43) LA REGLA del cargo que cuadra exacto con un gasto de Operaciones sin foto, calculada en el momento (nunca guardada): de un movimiento, {estrictos (los gastos que cuadran: recibo, fecha, total, obra, CO, cuenta…), unico (el único caso que entra solo), por (por qué no), cerca (lo que se le parece y no se une, con su razón)}; sin movimiento, los cargos pendientes con algún candidato. Solo lee. La usan la recomendación, la validación, la rutina y la puerta del banco (c6), que la llama por su nombre.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_sin_foto_validar(numeric,jsonb,jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_sin_foto_validar(p_monto numeric, p_datos jsonb, p_sf jsonb) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -1347,10 +1505,19 @@ begin
   end if;
   return jsonb_strip_nulls(jsonb_build_object('datos', o, 'texto', v_texto, 'falta', v_falta, 'cambio', case when v_cambio then true end));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_sin_foto_validar(numeric, jsonb, jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_sin_foto_validar(numeric, jsonb, jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_sin_foto_validar(numeric, jsonb, jsonb) is 'c17: (C-F43, 23-dic) lo que dice la validación de «es ese gasto de Operaciones sin foto» para un cargo, con la regla de ese cargo ya mirada (lo que devuelve fn_bandeja_sin_foto): {datos (cuenta, obra, CO y recibo de ese gasto; exacto), texto, falta, cambio}. La usan fn_bandeja_validar (con la regla del momento) y la tarjeta (con la que ya trae). Solo mira lo que le dan.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_sin_foto_rec(uuid,jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_sin_foto_rec(p_movimiento uuid, p_sf jsonb default null) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -1523,10 +1690,19 @@ begin
       else format('Anotaste en Operaciones un gasto por este monto %s, pero su categoría (%s) no dice a qué cuenta va: corrígela en el '
                   'gasto y este cargo entra con su obra.', v_lin, coalesce('«' || (x->>'categoria') || '»', 'no tiene')) end);
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) is 'c17: (C-F43) la tarjeta de un cargo que cuadra (o casi) con un gasto de Operaciones sin foto: la recomendación «gasto» con su recibo, su obra y su CO (y por qué no entró solo), la pregunta con un botón por gasto si cuadran varios o si ese registro se deshizo, el aviso de lo que se le parece y no se une, {nota} si solo es algo que decir, o nulo. Con lo de ese cargo ya calculado (fn_bandeja_sin_foto_de) no hace las cuentas otra vez; sin ello, las hace para su cargo. No escribe nada.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_en_banco(jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_en_banco(p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -1791,10 +1967,19 @@ begin
   end loop;
   return jsonb_build_object('unir', v_unir, 'avisos', v_av);
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_en_banco(jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_en_banco(jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_en_banco(jsonb) is 'c17: (C-F44) LA REGLA del gasto de Operaciones sin foto cuyo cargo YA estaba registrado, calculada en el momento: {unir (los pares que se unen solos: un solo par, dicen lo mismo, mes abierto, sin conciliar y «entra solo» encendido), avisos (uno por gasto, con su motivo, su texto, sus candidatos y sus botones)}. p {recibos, movimientos} limita lo que devuelve. Solo lee.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_unir(uuid,bigint,jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_unir(p_mov uuid, p_recibo bigint, p_op jsonb) returns jsonb
 language plpgsql
 set search_path = public, pg_temp
@@ -1932,10 +2117,19 @@ begin
     'gasto', case when v_que = 'separa' then v_res->'gasto' end,
     'hecho_id', case when v_que = 'corrige_registro' then v_res->>'hecho_id' end, 'asiento', v_num));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_unir(uuid, bigint, jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_unir(uuid, bigint, jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_unir(uuid, bigint, jsonb) is 'c17: (C-F44) lo que el dueño contesta de un gasto de Operaciones sin foto y su cargo YA registrado: unirlos (el libro no se mueve), separarlos o decir que son dos compras (con su motivo), quitar ese «no», corregir el registro con lo del gasto (deshace y registra otra vez, todo o nada) o cambiar la obra del gasto por la del registro. Todo por las puertas del banco; lo que la regla no deja devuelve {hecho: false, por_que} sin cambiar nada.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_validar(uuid,text,jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_validar(p_movimiento uuid, p_accion text, p_datos jsonb) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -2468,10 +2662,19 @@ begin
     'opcion_banco', case when p_accion = 'banco' and v_falta is null
                          then jsonb_build_object('llamar', v_op->>'llamar', 'args', coalesce(v_op->'args', '{}'::jsonb)) end));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_validar(uuid, text, jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_validar(uuid, text, jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_validar(uuid, text, jsonb) is 'c17: valida una acción de la lista cerrada para un movimiento pendiente contra las cuentas, las obras, las facturas y los montos de la base: {ok, accion, datos, texto llano, falta, pide_obra, cambio, opcion_banco (de una opción de c6: su puerta y sus argumentos)}. No escribe nada. Otra acción, 22023.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_recordar(uuid,text,jsonb,boolean,text)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_recordar(p_movimiento uuid, p_accion text, p_datos jsonb, p_solo boolean, p_origen text)
 returns jsonb
 language plpgsql
@@ -2601,10 +2804,19 @@ begin
                               when coalesce(t->>'cuenta', '') like '13%' then 'El material a la bodega no entra solo: te lo pregunto cada vez.'
                               else 'Solo los cargos de un comercio (un gasto general o algo personal) pueden entrar solos.' end end));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_recordar(uuid, text, jsonb, boolean, text) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_recordar(uuid, text, jsonb, boolean, text) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_recordar(uuid, text, jsonb, boolean, text) is 'c17: guarda en bandeja_memoria lo que Edgar dijo de la contraparte de ese movimiento (la plantilla de la acción, sin obra fija ni factura); «solo» únicamente para un comercio con un gasto que no lleva obra o con algo personal. Nulo si la contraparte no dice quién, si es un procesador de tarjetas (cobra por muchos clientes) o si la acción no se recuerda; y, de un depósito personal (C-F45), si lo recordado de ese remitente es un cobro o un anticipo (no se pisa) o si «mío» no viene de una persona por Zelle.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_config(jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_config(p jsonb) returns jsonb
 language plpgsql
 set search_path = public, pg_temp
@@ -2637,10 +2849,19 @@ begin
   return jsonb_build_object('solo', r.solo, 'solo_tope', r.solo_tope, 'dimelo', r.dimelo)
          || case when p ? 'solo_sin_foto' then jsonb_build_object('solo_sin_foto', r.solo_sin_foto) else '{}'::jsonb end;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_config(jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_config(jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_config(jsonb) is 'c17: cambia la configuración de la Bandeja nueva: {solo}, {solo_tope}, {dimelo}, {solo_sin_foto}. Solo el dueño, con su sesión.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_puerta(uuid,text,jsonb,text)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_puerta(p_movimiento uuid, p_accion text, p_datos jsonb, p_motivo text default null)
 returns jsonb
 language plpgsql
@@ -2761,10 +2982,19 @@ begin
       raise exception using errcode = '22023', message = 'Esa acción no tiene puerta.';
   end case;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_puerta(uuid, text, jsonb, text) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_puerta(uuid, text, jsonb, text) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_puerta(uuid, text, jsonb, text) is 'c17: llama a la puerta de c6 (o de c10) de una acción ya validada, con el motivo que se le dé (o ninguno). Lo que la puerta rechace, lo lanza. La usa fn_bandeja_hacer; por sí sola no deja rastro.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_hacer(uuid,text,jsonb,jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_hacer(p_movimiento uuid, p_accion text, p_datos jsonb default '{}'::jsonb,
                                                    p_opciones jsonb default '{}'::jsonb)
 returns jsonb
@@ -3342,10 +3572,19 @@ begin
     'cobrado_proyectos', (select nullif(sum((y->>'sumado')::numeric), 0) from jsonb_array_elements(v_marc) y),
     'recordado', v_mem, 'propuestas_ia', v_ia, 'propuestas_ia_iguales', v_ia_ig, 'nota', v_nota));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_hacer(uuid, text, jsonb, jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_hacer(uuid, text, jsonb, jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_hacer(uuid, text, jsonb, jsonb) is 'c17: «Así es»: valida una acción de la lista cerrada y la registra por la puerta de c6 (o de c10) que corresponde, SIEMPRE primero sin motivo: si la puerta frena (o esta capa: un depósito que el banco dice de un prestamista o del propio Edgar no entra como dinero de un cliente), devuelve lo que dijo (en llano) y la huella de ese freno, y un motivo solo lo levanta con ella. Devuelve {hecho: true, …} o {hecho: false, por_que, pide_motivo, freno, pide_obra, campos}; nada queda a medias. Deja el rastro en bandeja_hechos y, al cobrar, lo deja dicho en Proyectos. (C-F45) «Es mío, no de la empresa» en un depósito (personal con tipo «mio»): si c6 solo supone un pago a cuenta y nada por cobrar casa justo, entra en una llamada con su línea (la escrita, o la de la regla de ese remitente); si algo casa justo (fn_bandeja_deposito_exacto), frena siempre y lo dice (`exacto`), también para la devolución, el aporte y el otro ingreso.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_recomendar(uuid,jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_recomendar(p_movimiento uuid, p_ctx jsonb default null) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -4061,10 +4300,19 @@ begin
                  -- (sexta vuelta) el pago de una línea de crédito pide sus intereses
                  when v_acc = 'prestamo' then v->'datos'->'pide' end));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_recomendar(uuid, jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_recomendar(uuid, jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_recomendar(uuid, jsonb) is 'c17: LA recomendación de un movimiento pendiente (una o ninguna): {accion de la lista cerrada, datos, texto llano, porque, fuente (banco, app, memoria, ia, nombre), pide_obra, pide_motivo, pide, propuesta_ia (la propuesta pendiente de c8 de la que sale: se aprueba por su camino)}, o {aviso}, o {aviso, elige} (c6 ofrece varias opciones igual de válidas: se pregunta cuál), o nulo. La primera opción de c6 solo se recomienda si es la única de su puerta que no pide un porqué; un depósito de un prestamista se propone como préstamo antes de mirar facturas, y lo que sale hacia uno se avisa (es su cuota) antes que lo recordado; dinero del propio Edgar, nunca como el cobro de un cliente; un cobro ya anotado que espera su depósito, antes que cualquier factura; un pagador recordado sin factura que cuadre, se pregunta; lo recordado de un comercio no vale si la descripción de ahora sugiere otra cosa; lo que Edgar deshizo de ese movimiento no se le propone otra vez; y la obra de ese día (la de las horas de la cuadrilla o la de la visita) solo en un cargo que puede llevarla (si no, obra_no dice por qué y la obra se pide); lo del cliente de un pagador que Edgar ya dijo, por el monto exacto, se recomienda aunque otra factura tenga ese monto (C-F33); y un pago en línea de QuickBooks, con lo que c6 encontró entre lo que QuickBooks marcó pagado (una, se recomienda; varias, se pregunta; ninguna, se dice), sin las tarifas ni el aviso de un procesador (C-F36); y lo recordado de una persona por Zelle como dinero de Edgar («mío») se propone con un toque, sin pedir el porqué, salvo que algo por cobrar case justo con el depósito: entonces se avisa y no se propone (C-F45). No escribe nada.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_recibos(jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_recibos(p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql
 set search_path = public, pg_temp
@@ -4152,10 +4400,19 @@ begin
   end if;
   return jsonb_build_object('esperan', v_esp);
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_recibos(jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_recibos(jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_recibos(jsonb) is 'c17: el recibo que llega después de registrar su cargo en la Bandeja: le pide a c6 que lo mire, para que salga arriba con «Es su recibo» / «Es otra compra». No cambia nada sola (lo que Edgar contestó solo lo cambia él, de un toque): devuelve {esperan}.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_solo(jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_solo(p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql
 set search_path = public, pg_temp
@@ -4429,10 +4686,19 @@ begin
                                               'propuestas_ia', nullif(v_ia, '[]'::jsonb), 'recibos', v_rec, 'cobradas', v_cob,
                                               'unidos', nullif(v_uni, '[]'::jsonb)));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_solo(jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_solo(jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_solo(jsonb) is 'c17: LA RUTINA QUE REGISTRA SOLA (una regla de Edgar, no la IA): primero mira si llegó el recibo de algún cargo que ya estaba registrado (no cambia ninguno: esperan arriba la respuesta de Edgar) y deja dicho en Proyectos lo que el libro ya cobró entero sin pasar por una tarjeta (fn_bandeja_cobradas: un pago en línea); después, los cargos de un comercio con regla «que entre solo» de algo personal o de un gasto que no lleva obra, descritos por el banco como cuando se puso la regla, hasta el tope, que c6 da por «sin ticket», sin sospecha de duplicado, nunca deshechos, y que la puerta de c6 hoy no frena. Nunca un depósito, un Zelle, un cheque, el cajero, la nómina, un traspaso ni un costo de obra. Corta por reloj (3 s de fábrica). (C-F31) Con {clave, ya_esperaban: true}, el toque de Edgar en una regla «que entre solo»: lo mismo, para TODOS los cargos pendientes de esa clave, también lo que ya esperaba cuando se puso la regla; cada uno como una decisión suya de grupo (una tanda, que se deshace entera); lo que no entra dice por qué (quedan); corta por reloj y dice «sigue» (desde dónde: tras).';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_solo_programado()';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_solo_programado() returns jsonb
 language plpgsql
 set search_path = public, pg_temp
@@ -4541,9 +4807,16 @@ begin
            'cobradas', nullif(coalesce(jsonb_array_length(v_res->'cobradas'->'marcadas'), 0)
                               + coalesce(jsonb_array_length(v_res->'cobradas'->'hitos'), 0), 0)));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_solo_programado() from public, anon, authenticated, service_role;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_solo_programado() is 'c17: la tarea de madrugada y de la tarde (pg_cron, o el SQL Editor; sin API): corre fn_bandeja_solo (20 s) en nombre del dueño que lo encendió, cierra por la puerta de c8 las propuestas de la IA que deja abiertas y deja en bandeja_config.solo_ultimo lo que pasó. Con «entra solo» apagado no registra nada: solo deja dicho en Proyectos lo que el libro ya cobró entero (fn_bandeja_cobradas). Nunca falla hacia fuera.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_frase_mia(text)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_frase_mia(p_frase text) returns text
 language sql
 immutable
@@ -4568,9 +4841,16 @@ as $f$
            then 'si' else 'duda' end
     from p
 $f$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_frase_mia(text) from public, anon, authenticated, service_role;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_frase_mia(text) is 'c17: (C-F45) ¿la frase de Edgar dice que el dinero es suyo? «si» (lo dice claro), «duda» (habla de lo suyo sin decirlo claro) o nulo. No lee nada.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_dimelo_guardar(uuid,uuid,text,boolean,jsonb,jsonb,jsonb,text,text,text,jsonb,text)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_dimelo_guardar(p_movimiento uuid, p_dueno uuid, p_frase text, p_grupo boolean, p_entrada jsonb,
                                                             p_salida jsonb, p_respuesta jsonb, p_modelo text, p_effort text,
                                                             p_prompt_version text, p_usage jsonb, p_error text default null)
@@ -4792,10 +5072,17 @@ begin
     'pide_motivo', case when v_est = 'pendiente' and v_acc in ('aporte', 'otro_ingreso') then false end,
     'recordar', v_rec, 'centavos', coalesce(v_cent, 0), 'tope', fn_contador_tope()));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_dimelo_guardar(uuid, uuid, text, boolean, jsonb, jsonb, jsonb, text, text, text, jsonb, text)
   from public, anon, authenticated, service_role;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_dimelo_guardar(uuid, uuid, text, boolean, jsonb, jsonb, jsonb, text, text, text, jsonb, text) is 'c17: guarda lo que la IA contestó a un «Dímelo»: anota su gasto (acción contador_dimelo), caduca la propuesta anterior de ese movimiento y valida la respuesta contra la lista cerrada y la base; lo que vale queda «pendiente» (lo aprueba el dueño con fn_bandeja_aprobar), lo demás «sin_propuesta» con su porqué. (C-F45) En un depósito de banco: si la IA no dejó nada listo y la frase dice claro que el dinero es de Edgar, queda lista como suya desde la base; si la IA iba a dejarlo como ingreso del negocio o aporte y la frase dice que es suyo, no queda lista y se pregunta; y toda fila sin propuesta lleva sus respuestas para tocar (datos.respuestas). No registra nada en el libro. Solo desde la función de borde.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_aprobar(uuid,jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_aprobar(p_dimelo uuid, p_opciones jsonb default '{}'::jsonb) returns jsonb
 language plpgsql
 set search_path = public, pg_temp
@@ -4863,10 +5150,19 @@ begin
   end if;
   return r || jsonb_build_object('dimelo_id', q.id);
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_aprobar(uuid, jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_aprobar(uuid, jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_aprobar(uuid, jsonb) is 'c17: el «Así es» de una propuesta del «Dímelo» (solo el dueño, por la API): la registra fn_bandeja_hacer con la acción ya validada que se guardó, sin motivo (la frase no levanta frenos; solo es la línea de lo que la pide). Si la puerta frena, devuelve lo que dijo y su huella (con la frase ya escrita solo en un freno flojo; con algo por cobrar que casa justo, C-F45, la caja sale vacía). La IA nunca llega aquí.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_uniones(text[])';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_uniones(p_origenes text[]) returns table (el timestamptz, o jsonb)
 language plpgsql stable
 set search_path = public, pg_temp
@@ -4903,10 +5199,19 @@ begin
               and a.camino not in ('reverso', 'reverso_automatico')
               and not exists (select 1 from asientos z where z.reversa_a = a.id and z.camino = 'reverso')));
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_uniones(text[]) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_uniones(text[]) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_uniones(text[]) is 'c17: (C-F44) los renglones de las uniones de un gasto de Operaciones con su cargo ya registrado (por la rutina: solo; con el toque del dueño: toque) y de los pares de los que dijo «son dos compras» (no), de los últimos 14 días y mientras valgan, para fn_bandeja_leer. Solo lee.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_leer(jsonb)';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_leer(p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -5445,10 +5750,19 @@ begin
   end if;
   return v_res;
 end $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_leer(jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_leer(jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_leer(jsonb) is 'c17: lo que la Bandeja nueva lee: la tarjeta de cada movimiento pendiente (contraparte, recomendación y propuesta del «Dímelo»), los grupos de cargos con la recomendación de sus tarjetas (si coinciden) y los depósitos de un mismo pagador (uno a uno), lo registrado cuyo recibo llegó después y espera su respuesta, lo que entró solo y lo contestado (14 días, con sus tandas), lo recordado, las tarifas confirmadas y lo del control que el dueño tiene que saber. Las recomendaciones van por reloj (ms: 2.5 s de fábrica) y por unidades (un grupo, entero): lo que no dio tiempo se devuelve en «faltan» y se pide otra vez con {ids}. Solo lee.';
+$mx_l23$;
 
+  v_paso := 'fn_bandeja_control()';
+  execute $mx_l23$
 create or replace function public.fn_bandeja_control()
 returns table (orden int, control text, nivel text, ok boolean, filas bigint, esperadas bigint, detalle text)
 language sql stable
@@ -5680,17 +5994,44 @@ as $$
     ) z
    where ve.si
 $$;
+$mx_l23$;
+  execute $mx_l23$
 revoke execute on function public.fn_bandeja_control() from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
 grant  execute on function public.fn_bandeja_control() to authenticated;
+$mx_l23$;
+  execute $mx_l23$
 comment on function public.fn_bandeja_control() is 'c17: el control de la Bandeja nueva: la configuración, que nada entró solo fuera de lo permitido (nunca algo de obra), que cada propuesta aprobada tiene su registro, los permisos, que la puerta de la IA de antes trae el freno del prestamista (45, C-F3) y las reglas «que entre solo» (cuadres), y lo registrado que se des-casó por fuera, los recibos que llegaron después y esperan, los préstamos sin dar de alta, la tarea y lo de la IA que quedó abierto en lo ya registrado (avisos).';
+$mx_l23$;
 
 -- ---------------------------------------------------------------------
--- 3 · LO QUE SE COMPRUEBA EN LA BASE. Si algo no sale como se espera, se
+-- 3 · LA MARCA de la Bandeja, lo último que se pone: la base solo dice que
+--     tiene esta parte cuando todo lo de arriba entró.
+-- ---------------------------------------------------------------------
+  v_paso := 'fn_bandeja_version()';
+  execute $mx_l23$
+create or replace function public.fn_bandeja_version() returns bigint
+language sql immutable
+set search_path = public, pg_temp
+as $$ select 2026122301::bigint $$;
+$mx_l23$;
+  execute $mx_l23$
+revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
+grant  execute on function public.fn_bandeja_version() to authenticated;
+$mx_l23$;
+  execute $mx_l23$
+comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
+$mx_l23$;
+
+-- ---------------------------------------------------------------------
+-- 4 · LO QUE SE COMPRUEBA EN LA BASE. Si algo no sale como se espera, se
 --     para con un error y no queda nada hecho (todo lo pegado va junto).
 -- ---------------------------------------------------------------------
-do $$
+  v_paso := 'la comprobación del final'; v_quien := 'la app abierta en algún aparato';
 declare
-  c_no    constant text := 'La segunda parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
   v_filas text[] := '{}';
   v_ya    boolean := current_setting('mx_l23b.ya', true) = 'si';
   v_x     text;
@@ -5778,6 +6119,49 @@ begin
       message = c_no || format('con lo de esta parte las protecciones del libro no quedan en verde. Avisa (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
   end if;
   v_filas := v_filas || text 'ok: las huellas del banco y del libro siguen selladas (esta parte no las toca); sus protecciones, en verde';
+  -- la tabla del enlace y el índice del libro siguen como los dejó la primera parte (esta no los toca)
+  select (
+    select md5(concat_ws(' # ',
+      (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' ' || a.attnotnull::text || ' ' || (d.adbin is not null)::text, ', ' order by a.attnum)
+         from pg_attribute a
+         left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+        where a.attrelid = 'public.puente_en_banco'::regclass and a.attnum > 0 and not a.attisdropped),
+      (select string_agg(co.conname || ' ' || co.contype::text || ' ' || co.convalidated::text || ' '
+                         || coalesce((select fc.relname::text from pg_class fc where fc.oid = co.confrelid), '-'), ', ' order by co.conname)
+         from pg_constraint co where co.conrelid = 'public.puente_en_banco'::regclass),
+      (select string_agg(ic.relname || ' ' || i.indisunique::text || ' ' || i.indisvalid::text || ' ' || i.indnkeyatts::text || ' ' || (i.indpred is not null)::text || ' '
+                         || (select string_agg(att.attname, ',' order by k.n)
+                               from unnest(i.indkey::int2[]) with ordinality k(attnum, n)
+                               join pg_attribute att on att.attrelid = i.indrelid and att.attnum = k.attnum), ', ' order by ic.relname)
+         from pg_index i
+         join pg_class ic on ic.oid = i.indexrelid
+        where i.indrelid = 'public.puente_en_banco'::regclass),
+      (select string_agg(t.tgname || ' ' || t.tgtype::text || ' ' || t.tgenabled::text || ' ' || (select p.proname::text from pg_proc p where p.oid = t.tgfoid), ', '
+                         order by t.tgname)
+         from pg_trigger t where t.tgrelid = 'public.puente_en_banco'::regclass and not t.tgisinternal),
+      (select string_agg(po.polname || ' ' || po.polcmd::text || ' ' || po.polpermissive::text || ' '
+                         || array_to_string(array(select r.rolname::text from pg_roles r where r.oid = any (po.polroles) order by 1), ',') || ' '
+                         || (position('es_dueno()' in pg_get_expr(po.polqual, po.polrelid)) > 0)::text || ' ' || (po.polwithcheck is null)::text, ', '
+                         order by po.polname)
+         from pg_policy po where po.polrelid = 'public.puente_en_banco'::regclass),
+      (select c.relrowsecurity::text || ' ' || c.relforcerowsecurity::text || ' ' || c.relkind::text
+         from pg_class c where c.oid = 'public.puente_en_banco'::regclass),
+      (select string_agg(r.rol || ':' || p.priv || '=' || has_table_privilege(r.rol, 'public.puente_en_banco', p.priv)::text, ',' order by r.rol, p.priv)
+         from unnest(array['anon', 'authenticated', 'service_role']) r(rol)
+        cross join unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p(priv)),
+      md5(coalesce(obj_description('public.puente_en_banco'::regclass, 'pg_class'), '')),
+      (select string_agg(ic.relname || ' ' || i.indisvalid::text || ' ' || am.amname || ' ' || i.indnkeyatts::text || ' '
+                         || (select o.opcname::text from pg_opclass o where o.oid = i.indclass[0]) || ' '
+                         || (position('recibos_sin_foto' in coalesce(pg_get_expr(i.indexprs, i.indrelid), '')) > 0)::text || ' '
+                         || (position('recibos_sin_foto' in coalesce(pg_get_expr(i.indpred, i.indrelid), '')) > 0)::text, ', ')
+         from pg_index i
+         join pg_class ic on ic.oid = i.indexrelid
+         join pg_am am on am.oid = ic.relam
+        where i.indrelid = 'public.asientos'::regclass and ic.relname = 'asientos_recibos_sin_foto_idx')))) into v_x;
+  if v_x is distinct from 'fd57d44b2ea30892686bb449c5f352b5' then
+    raise exception using errcode = 'MX000',
+      message = c_no || 'la tabla nueva de la primera parte (donde queda escrito qué gasto va unido a qué cargo) o el índice del libro cambiaron mientras se pegaba. Avisa.';
+  end if;
   -- los controles de los puentes y los cuadres de la Bandeja, como antes; y los dos cuadres nuevos, en verde
   select coalesce(string_agg(k.control, ',' order by k.control), '') into v_x from public.fn_puentes_verificar() k where k.ok is distinct from true;
   if v_x is distinct from current_setting('mx_l23b.puentes') then
@@ -5838,16 +6222,31 @@ begin
                 case jsonb_array_length(v_eb->'avisos') when 0 then 'ninguno sale' when 1 then '1 sale' else jsonb_array_length(v_eb->'avisos') || ' salen' end) end;
   v_filas := v_filas || text 'ok: FALTA, en esta misma sentada: el archivo privado de los dos depósitos y publicar la app de hoy';
   perform set_config('mx_l23b.filas', array_to_string(v_filas, chr(10)), true);
+end;
+
+-- ---------------------------------------------------------------------
+-- LO QUE FALLE EN EL BLOQUE SE DICE EN LLANO, y no queda nada hecho (el
+-- bloque entero es una sola orden: o entra todo, o nada).
+-- ---------------------------------------------------------------------
 exception
+  -- (la app usando la base, o la base lenta)
   when lock_not_available or deadlock_detected then
     raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato). Cierra la app, espera un minuto y pégalo otra vez.';
+      message = c_no || 'la base estaba ocupada (' || v_quien || '). Cierra la app, espera un minuto y pégalo otra vez.';
   when query_canceled then
     raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
-select coalesce(t.fila, 'NO: no salió la comprobación. Pega el archivo entero y ejecútalo de una vez (Run), y avisa.') as resultado
-  from (select 1) x
-  left join lateral unnest(string_to_array(nullif(current_setting('mx_l23b.filas', true), ''), chr(10))) with ordinality as t(fila, n)
-    on true
- order by t.n;
+      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada; si vuelve a salir, avisa.';
+  when others or assert_failure then
+    -- (lo que este bloque ya dijo en llano pasa tal cual)
+    if sqlstate = 'MX000' and left(sqlerrm, length(c_no)) = c_no then
+      raise;
+    end if;
+    -- (dos pegados a la vez cambiando lo mismo: la base no espera, corta al segundo)
+    if sqlstate = 'XX000' and sqlerrm like 'tuple concurrently %' then
+      raise exception using errcode = 'MX000',
+        message = c_no || 'la base estaba ocupada (algo más la estaba cambiando en ese mismo momento: otro pegado a la vez). Espera un minuto y pégalo otra vez; si vuelve a salir, avisa.';
+    end if;
+    raise exception using errcode = 'MX000',
+      message = c_no || format('falló algo que este arreglo no esperaba. No lo pegues otra vez: avisa (para quien lo revise: en el paso «%s», error %s: %s).',
+                               v_paso, sqlstate, left(sqlerrm, 600));
+end $mx_l23b$; (select coalesce(t.fila, 'NO: no salió la comprobación. Pega el archivo entero y ejecútalo de una vez (Run), y avisa.') as resultado from (select 1) x left join lateral unnest(string_to_array(nullif(current_setting('mx_l23b.filas', true), ''), chr(10))) with ordinality as t(fila, n) on true order by t.n);

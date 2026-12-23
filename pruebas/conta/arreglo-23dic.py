@@ -53,6 +53,21 @@
 #     mira antes de tocar nada, lo que comprueba al final), con marcas
 #     @@ASÍ@@ donde va lo que sale de las capas.
 #
+# CADA PARTE ES UNA SOLA ORDEN, y el guion se para si no le sale así
+# (una_sola_orden). Todo va dentro de un bloque «do $mx_l23a$ … end
+# $mx_l23a$;» (la segunda parte, $mx_l23b$) con un solo manejador de
+# errores: lo que mira antes de tocar nada, cada sentencia de las capas (tal
+# cual, letra por letra, ejecutada con «execute $mx_l23$ … $mx_l23$;»), las
+# marcas de las capas, que se ponen LO ÚLTIMO, el sello de las huellas y la
+# comprobación del final. Detrás del bloque, en su misma línea, solo va la
+# consulta que enseña las filas «ok:», entre paréntesis. Por eso un texto
+# pegado a medias no puede dejar nada a medias: cortado antes de que el
+# bloque cierre no es SQL (la base lo rechaza entero sin ejecutar nada);
+# cortado después, el bloque ya entró entero. Y por eso todo lo que falle
+# dentro lo dice el manejador en español, empezando por «… NO se aplicó, no
+# se tocó nada: …». Una sentencia de una capa que llevara dentro «$mx_l23»
+# no se puede meter así: el guion se para y lo dice.
+#
 # QUÉ DECIDE SOLO. Comparando las capas de hoy con la tabla de antes: qué
 # funciones son nuevas, cuáles cambian de cuerpo (van enteras, con permisos y
 # comentario) y de cuáles solo cambia el comentario (va solo el comentario).
@@ -101,7 +116,12 @@ TABLA_ANTES = 'antes-%s.txt' % COMMIT_ANTES
 CAPAS = [('c3', 'c3-puentes.sql'), ('c6', 'c6-banco.sql'), ('c17', 'c17-bandeja.sql')]
 PARTES = ['2026-12-23-bandeja-gastos-y-depositos-1de2.sql', '2026-12-23-bandeja-gastos-y-depositos-2de2.sql']
 MARCA_HOY = '2026122301'
+MARCAS = {'c3': 'fn_puente_version()', 'c6': 'fn_banco_version()', 'c17': 'fn_bandeja_version()'}
 CONTROL = 'fn_banco_control(text,text[])'
+# Cada parte es UNA sola orden: un bloque «do $mx_l23a$ … $mx_l23a$» (la segunda, $mx_l23b$) que ejecuta una a una las sentencias
+# de las capas, cada una entre $mx_l23$ … $mx_l23$, y en la misma línea en que cierra el bloque, la consulta que enseña las filas.
+BLOQUE = {PARTES[0]: '$mx_l23a$', PARTES[1]: '$mx_l23b$'}
+PIEZA = '$mx_l23$'
 
 # Lo que las plantillas llevan de las capas además de las funciones: la marca de la plantilla, la capa y cómo empieza la sentencia.
 LLEVADAS = [
@@ -494,16 +514,18 @@ def construir(dir_capas):
                           'la necesita (y llevarla en una plantilla) o no (y apuntarla en SABIDAS con su huella %s y su porqué):\n    %s'
                           % (f, COMMIT_ANTES, corta8(s), llano(s)[:300]))
     van = set(nuevas) | set(cambian)
-    # de cada capa, en su orden, las sentencias (la función, sus permisos y su comentario) de lo que cambia o es nuevo
-    bloques, esperado = {}, {}
+    # de cada capa, en su orden, las sentencias (la función, sus permisos y su comentario) de lo que cambia o es nuevo, cada una
+    # como una pieza que el bloque ejecuta; la marca de la capa va aparte: es lo último que el bloque pone
+    bloques, marcas, esperado, llevadas_n = {}, {}, {}, {}
     for capa, f in CAPAS:
-        out, filas, vistas = [], [], set()
+        out, marca, filas, vistas = [], [], [], set()
         for clase, firma, s in orden[capa]:
             if clase == 'OTRA':
                 continue
+            donde = marca if firma == MARCAS[capa] else out
             if (capa, firma) in solo_com:
                 if clase == 'COM':
-                    out += ['', '-- (de esta solo cambia el comentario)', s]
+                    donde += ['', '  -- (de esta solo cambia el comentario)', "  v_paso := '%s';" % firma, pieza(s)]
                 continue
             if (capa, firma) not in van:
                 continue
@@ -511,16 +533,20 @@ def construir(dir_capas):
                 raise Mal('%s: un permiso o un comentario de %s va antes de su definición' % (f, firma))
             if clase == 'FN':
                 vistas.add(firma)
-                out.append('')
+                donde += ['', "  v_paso := '%s';" % firma]
                 fn = hoy[capa][firma]
                 filas.append("    array['%s', '%s', '%s', '%s', '%s']" % (
                     firma, antes_fns[capa][firma]['src'] if firma in antes_fns[capa] else '-', fn['src'], capa, fn['acl']))
-            out.append(s)
+            donde.append(pieza(s))
+        if MARCAS[capa] not in vistas:
+            raise Mal('%s: su marca (%s) no cambia desde %s, y las plantillas la ponen al final' % (f, MARCAS[capa], COMMIT_ANTES))
         bloques[capa] = '\n'.join(out).strip('\n') + '\n'
+        marcas[capa] = '\n'.join(marca).strip('\n') + '\n'
         esperado[capa] = filas
+        llevadas_n[capa] = sum(x.startswith('  execute ') for x in out + marca)
     todo = ',\n'.join(esperado['c3'] + esperado['c6'] + esperado['c17'])
     # las marcas de hoy, y el control del banco (que el arreglo no lleva)
-    for capa, fn in [('c3', 'fn_puente_version()'), ('c6', 'fn_banco_version()'), ('c17', 'fn_bandeja_version()')]:
+    for capa, fn in MARCAS.items():
         s = [x for clase, firma, x in orden[capa] if clase == 'FN' and firma == fn]
         if len(s) != 1 or not re.search(r'\b%s\b' % MARCA_HOY, s[0]):
             raise Mal('la marca de %s no es %s: las plantillas están hechas para esa marca' % (capa, MARCA_HOY))
@@ -529,10 +555,7 @@ def construir(dir_capas):
     foto = leer('foto.sql').rstrip('\n')
     forma = leer('forma.sql').rstrip('\n')
     forma_md5 = huella_forma(orden, forma)
-    piezas = {marca: sangrar(una(orden[capa], pref)) for marca, capa, pref in LLEVADAS}
-    for s in piezas.values():
-        if '$$' in s:
-            raise Mal('una sentencia de las que llevan las plantillas trae $$')
+    piezas = {marca: 'execute %s%s%s;' % (PIEZA, sangrar(una(orden[capa], pref)), PIEZA) for marca, capa, pref in LLEVADAS}
 
     def poner(t, mas):
         for marca, valor in list(piezas.items()) + list(mas.items()):
@@ -542,18 +565,52 @@ def construir(dir_capas):
     comunes = {'@@ESPERADO@@': todo, '@@FOTO@@': foto, '@@FORMA@@': forma, '@@FORMA_MD5@@': forma_md5,
                '@@CONTROL_MD5@@': hoy['c6'][CONTROL]['src']}
     p1 = [leer('a-cabecera.sql'), poner(leer('a-antes.sql'), comunes), bloques['c3'], poner(leer('a-trig.sql'), comunes), bloques['c6'],
-          poner(leer('a-final.sql'), comunes)]
-    p2 = [leer('b-cabecera.sql'), poner(leer('b-antes.sql'), comunes), bloques['c17'], poner(leer('b-final.sql'), comunes)]
+          poner(leer('a-final.sql'), dict(comunes, **{'@@MARCAS@@': marcas['c3'] + '\n' + marcas['c6']}))]
+    p2 = [leer('b-cabecera.sql'), poner(leer('b-antes.sql'), comunes), bloques['c17'],
+          poner(leer('b-final.sql'), dict(comunes, **{'@@MARCAS@@': marcas['c17']}))]
     textos = {}
     for nombre, partes in zip(PARTES, (p1, p2)):
         texto = '\n'.join(p.strip('\n') + '\n' for p in partes)
         if '@@' in texto:
             raise Mal('quedó una marca @@ sin sustituir en ' + nombre)
+        una_sola_orden(nombre, texto, [s for capa in (('c3', 'c6') if nombre == PARTES[0] else ('c17',))
+                                       for clase, firma, s in orden[capa] if clase != 'OTRA'])
         textos[nombre] = texto
-    resumen = 'funciones: c3 %d, c6 %d, c17 %d (%d nuevas); solo el comentario: %s; huella de la tabla nueva %s' % (
-        len(esperado['c3']), len(esperado['c6']), len(esperado['c17']), len(nuevas),
-        ', '.join(k for _, k in solo_com) or 'ninguna', forma_md5)
+    resumen = ('funciones: c3 %d, c6 %d, c17 %d (%d nuevas); solo el comentario: %s; sentencias de las capas, tal cual: %d en la primera '
+               'parte y %d en la segunda; huella de la tabla nueva %s' % (
+                   len(esperado['c3']), len(esperado['c6']), len(esperado['c17']), len(nuevas),
+                   ', '.join(k for _, k in solo_com) or 'ninguna', llevadas_n['c3'] + llevadas_n['c6'], llevadas_n['c17'], forma_md5))
     return textos, resumen
+
+
+def pieza(s):
+    """Una sentencia de una capa, tal cual, como la ejecuta el bloque."""
+    if '$mx_l23' in s:
+        raise Mal('una sentencia de las capas trae «$mx_l23», que es con lo que este arreglo cierra sus cadenas: %s' % llano(s)[:120])
+    return '  execute %s\n%s\n%s;' % (PIEZA, s, PIEZA)
+
+
+def una_sola_orden(nombre, texto, de_la_capa):
+    """Se para si la parte no es lo que promete: una sola orden (el bloque) y, en la línea en que el bloque cierra, la consulta de las
+    filas entre paréntesis; así un texto cortado por cualquier sitio no se puede ejecutar a medias."""
+    b = BLOQUE[nombre]
+    ss = sentencias(texto)
+    ultima = texto.rstrip('\n').split('\n')[-1]
+    cuerpo = texto.split(b)[1] if texto.count(b) == 2 else ''
+    if not (len(ss) == 2 and ss[0].startswith('do %s\n' % b) and ss[0].endswith('\nend %s;' % b)
+            and ss[1].startswith('(select ') and ss[1].endswith(');') and '\n' not in ss[1]
+            and ultima == 'end %s; %s' % (b, ss[1]) and texto.endswith(ss[1] + '\n')):
+        raise Mal('%s no quedó como una sola orden y, en su última línea, la consulta de las filas' % nombre)
+    # dentro del bloque: nada que lo cierre antes de tiempo, las cadenas bien cerradas, y cada pieza es una sentencia de la capa
+    for otro in BLOQUE.values():
+        if otro != b and otro in texto:
+            raise Mal('%s trae la etiqueta de la otra parte' % nombre)
+    piezas = [t[len(PIEZA):-len(PIEZA)] for clase, t in trozos(cuerpo) if clase == 's' and t.startswith(PIEZA)]
+    if cuerpo.count(PIEZA) != 2 * len(piezas):
+        raise Mal('%s: alguna pieza no cierra donde debe' % nombre)
+    de_capa = [x[1:-1] for x in piezas if x.startswith('\n')]
+    if any(x not in de_la_capa for x in de_capa):
+        raise Mal('%s: una pieza no es, letra por letra, una sentencia de su capa' % nombre)
 
 
 def una(orden_capa, prefijo):

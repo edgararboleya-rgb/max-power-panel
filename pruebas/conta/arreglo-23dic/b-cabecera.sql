@@ -7,6 +7,20 @@
 -- y se ejecuta (Run) de una vez. Pegarla otra vez no cambia nada: dice «ya
 -- tenía».
 --
+-- ESTA PARTE ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes,
+-- poner lo nuevo, la marca y comprobarlo), y detrás solo la consulta que
+-- enseña las filas. Por eso, si al editor le llega el texto cortado, no
+-- queda nada puesto (lo normal es que salga un error de sintaxis, en
+-- inglés). Solo si lo que se pierde es justo el final de la última línea
+-- (la consulta de las filas) queda todo puesto y no sale ninguna fila: se
+-- pega otra vez, entera, y dice «ya tenía».
+--
+-- LO QUE HAY QUE VER PARA SEGUIR: las 10 filas de esta parte, todas
+-- empezando por «ok:». Si sale otra cosa, no sigas: un error en español
+-- dice él mismo qué hacer; un «Success» sin filas, una fila que empieza por
+-- «NO:» o un error en inglés es parar y avisar (salvo el error en inglés de
+-- «canceling statement», más abajo).
+--
 -- QUÉ TRAE EL ARREGLO ENTERO (las dos partes):
 --   1. EL CARGO DEL BANCO QUE CUADRA CON UN GASTO QUE ANOTASTE EN
 --      OPERACIONES SIN FOTO ENTRA CON ESE GASTO: con su cuenta, su obra y
@@ -57,18 +71,26 @@
 -- ningún cargo).
 --
 -- ANTES DE TOCAR NADA esta parte mira que la base esté como se espera: la
--- primera parte puesta y entera, la Bandeja como quedó el 18-dic (o ya con
--- esta parte puesta), cada función que cambia tal como la dejó su último
+-- primera parte puesta y entera (sus funciones, y la tabla nueva con su
+-- forma, quién la lee y sus guardas), la Bandeja como quedó el 18-dic (o ya
+-- con esta parte puesta), cada función que cambia tal como la dejó su último
 -- pegado, las huellas del banco y del libro selladas y sus protecciones en
 -- verde. Si no, se para con un error («NO se aplicó, no se tocó nada») y
 -- dice qué hacer. AL FINAL lo comprueba en la base y enseña unas filas que
--- empiezan por «ok:».
+-- empiezan por «ok:». Todo lo que el bloque encuentra mal, o lo que le
+-- falle, lo dice así, en español y empezando por «… NO se aplicó, no se
+-- tocó nada: …».
 --
 -- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
 -- espera»: el interruptor nuevo pide un momento la configuración de la
 -- Bandeja; si la app la estaba usando, el pegado espera como mucho medio
 -- segundo y se para, sin tocar nada. Se vuelve a pegar en un minuto, mejor
--- con la app cerrada.
+-- con la app cerrada; si vuelve a salir, avisa.
+--
+-- SI SALE UN ERROR EN INGLÉS QUE EMPIEZA POR «canceling statement»: tampoco
+-- se aplicó nada (la base cortó el pegado fuera del bloque, donde no se
+-- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
+-- salir, avisa.
 --
 -- DESPUÉS, EN LA MISMA SENTADA: el archivo privado de los dos depósitos (no
 -- está en este repositorio) y publicar la app de hoy. Con esta base y la
@@ -77,4 +99,11 @@
 -- mío, no de la empresa» como quedan hoy: por eso se publica en la misma
 -- sentada.
 -- =====================================================================
-set local lock_timeout = '500ms';
+do $mx_l23b$
+declare
+  c_no    constant text := 'La segunda parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
+  -- (para decir en llano qué estorbaba si la base estaba ocupada; y, si falla algo que nadie esperaba, en qué paso fue)
+  v_quien text := 'la app abierta en algún aparato';
+  v_paso  text := 'lo que se mira antes de tocar nada';
+begin
+  perform set_config('lock_timeout', '500ms', true);

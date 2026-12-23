@@ -1,9 +1,7 @@
 -- ---------------------------------------------------------------------
 -- 1 · LO QUE SE ESPERA ANTES (solo lee).
 -- ---------------------------------------------------------------------
-do $$
 declare
-  c_no  constant text := 'La primera parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
   v_c3  bigint;
   v_c6  bigint;
   v_c17 bigint;
@@ -180,15 +178,7 @@ begin
     (select coalesce(string_agg(k.orden::text, ',' order by k.orden), '') from public.fn_bandeja_control() k where k.nivel = 'cuadre' and not k.ok), true);
   perform set_config('mx_l23a.puentes',
     (select coalesce(string_agg(k.control, ',' order by k.control), '') from public.fn_puentes_verificar() k where k.ok is distinct from true), true);
-exception
-  -- (la app usando la base, o la base lenta: en llano, y no queda nada hecho)
-  when lock_not_available or deadlock_detected then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato). Cierra la app, espera un minuto y pégalo otra vez.';
-  when query_canceled then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
+end;
 
 -- ---------------------------------------------------------------------
 -- 2 · LOS PUENTES (c3): lo de la c3-puentes.sql de hoy, tal cual. Primero
@@ -198,10 +188,7 @@ end $$;
 --     la app la escribe) y su comentario. Piden un momento el libro: si la
 --     app lo está escribiendo, se dice en llano y no se toca nada.
 -- ---------------------------------------------------------------------
-do $$
-declare
-  c_no constant text := 'La primera parte del arreglo del 23-dic («la Bandeja: gastos y depósitos») NO se aplicó, no se tocó nada: ';
-begin
+  v_paso := 'la tabla nueva y el índice del libro'; v_quien := 'la app abierta en algún aparato estaba escribiendo en el libro';
   if to_regclass('public.asientos_recibos_sin_foto_idx') is null then
     @@IDX@@
   end if;
@@ -211,23 +198,17 @@ begin
     @@IDX2@@
     @@IDX3@@
     -- (lo del bloque «quién lee» de la capa, para esta tabla)
-    alter table public.puente_en_banco enable row level security;
-    revoke all on public.puente_en_banco from public, anon, authenticated, service_role;
-    grant select on public.puente_en_banco to authenticated, service_role;
-    drop policy if exists puente_en_banco_dueno on public.puente_en_banco;
-    create policy puente_en_banco_dueno on public.puente_en_banco for select to authenticated using ((select es_dueno()));
+    execute 'alter table public.puente_en_banco enable row level security';
+    execute 'revoke all on public.puente_en_banco from public, anon, authenticated, service_role';
+    execute 'grant select on public.puente_en_banco to authenticated, service_role';
+    execute 'drop policy if exists puente_en_banco_dueno on public.puente_en_banco';
+    execute 'create policy puente_en_banco_dueno on public.puente_en_banco for select to authenticated using ((select es_dueno()))';
     @@COMTABLA@@
   end if;
-exception
-  when lock_not_available or deadlock_detected then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base estaba ocupada (la app abierta en algún aparato estaba escribiendo en el libro). Cierra la app, espera un minuto y pégalo otra vez.';
-  when query_canceled then
-    raise exception using errcode = 'MX000',
-      message = c_no || 'la base tardó más de lo que el editor espera (estaba ocupada), o se canceló. Espera un minuto y pégalo otra vez, mejor con la app cerrada.';
-end $$;
 
 -- Las funciones de los puentes que cambian o son nuevas, en el orden de la
 -- capa: las del enlace (leerlo, comparar el gasto con el registro, unir,
 -- soltar, el «no son la misma compra», la guarda de la tabla), el plan del
--- recibo, la guarda de borrado, el control de los puentes y la marca.
+-- recibo, la guarda de borrado y el control de los puentes. (La marca va
+-- más abajo, con la del banco: es lo último que se pone.)
+  v_quien := 'la app abierta en algún aparato, u otro pegado a la vez';
