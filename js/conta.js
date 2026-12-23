@@ -3459,7 +3459,6 @@
   function movHTML(m) {
     const neg = num(m.monto) < 0;
     const ops = Array.isArray(m.opciones) ? m.opciones : [];
-    const obra = obraTexto(m.obra);
     const abierta = m.movimiento_id === S.bj.abierta;
     const id = esc(m.movimiento_id);
     // (fase 9) un pago a una persona que cobra por horas: la tarjeta de la mano de obra en lugar de las opciones de siempre
@@ -3468,6 +3467,10 @@
     const chq = jr ? null : chqDe(m), dichoNo = !jr && soloV5() && S.jr.solo.dicho.has(m.movimiento_id);
     // (la Bandeja nueva, c17) su tarjeta: UNA recomendación con «Así es» y «Dímelo con tus palabras»
     const bn = bnDe(m);
+    // (23-dic) LA ETIQUETA «obra: …» de arriba. En la Bandeja nueva dice la obra con la que se registraría LO QUE LA TARJETA PROPONE
+    // (bnObraEtiqueta); si la tarjeta no propone ninguna obra, no hay etiqueta. Antes salía siempre la del banco (la obra que tuvo
+    // una visita ese día), que podía ser OTRA que la de la recomendación de abajo. Sin la Bandeja nueva, la del banco, como siempre
+    const obra = bn ? bnObraEtiqueta(m, bn) : obraTexto(m.obra);
     // (tercera vuelta) EL CUERPO DE LA TARJETA NUEVA SE PINTA AL ABRIRLA: con cientos de movimientos, pintar de entrada la recomendación,
     // el «Dímelo» y «Más opciones» de todos eran decenas de miles de nodos, que además se repintaban después de cada respuesta
     const vacia = !!bn && !abierta;
@@ -3497,7 +3500,7 @@
         </span>
       </button>
       <div class="ct-mov-det" id="ct-det-${id}"${abierta ? "" : " hidden"}${vacia ? " data-bn-vacia" : ""}>${vacia ? "" : `
-        <div class="ct-meta"><span>hace ${plural(m.dias, "día", "días")}</span>${m.cheque ? `<span>cheque ${esc(m.cheque)}</span>` : ""}${m.tipo_banco && !bn ? `<span>${esc(m.tipo_banco)}</span>` : ""}${m.origen && !bn ? `<span>entró por ${esc(m.origen)}</span>` : ""}${obra ? pill("obra: " + obra) : ""}</div>
+        <div class="ct-meta"><span>hace ${plural(m.dias, "día", "días")}</span>${m.cheque ? `<span>cheque ${esc(m.cheque)}</span>` : ""}${m.tipo_banco && !bn ? `<span>${esc(m.tipo_banco)}</span>` : ""}${m.origen && !bn ? `<span>entró por ${esc(m.origen)}</span>` : ""}${obra ? (bn ? `<span class="ct-pill" data-bn-obra-et>${esc("obra: " + obra)}</span>` : pill("obra: " + obra)) : ""}</div>
         ${bn ? `${bnHTML(m, bn)}${bnMasHTML(m, bn, viejo())}` : viejo()}
       `}</div>
     </article>`;
@@ -4725,6 +4728,43 @@
     const r = reglaObra(d.cuenta);
     return r === "obligatoria" || r === "opcional" || p.pide_obra ? { pide: r === "obligatoria" || !!p.pide_obra, sel: d.proyecto_id || "" } : null;
   }
+  // (23-dic) LA OBRA QUE DICE LA ETIQUETA de arriba de la tarjeta («obra: …»): la de lo que la tarjeta propone, que es con la que
+  // «Así es» lo registraría (la de su recomendación —la que su lista trae elegida— y la de lo que entendió el «Dímelo», si está
+  // esperando). Si no proponen ninguna, o proponen dos distintas, no hay etiqueta: nunca la suposición del banco (la obra que tuvo
+  // una visita ese día) llevando la contraria a lo que la tarjeta propone debajo. Solo dice lo que hay: no registra nada
+  function bnObraEtiqueta(m, t, card) {
+    if (!t || t.pensando) return "";
+    const d = bnDimeloDe(m, t), ids = new Set();
+    for (const [caja, p] of [["rec", t.rec && t.rec.accion ? t.rec : null], ["dim", d && !d.rechazada && d.estado === "pendiente" && d.accion ? d : null]]) {
+      if (!p) continue;
+      // (con la tarjeta ya pintada —`card`—: la obra que SU CAJA tiene elegida ahora, que es la que mandará su «Así es»; repartido
+      // entre varias obras, ninguna)
+      const bl = card ? card.querySelector(`[data-bn-caja="${caja}"]`) : null, rep = bl ? bl.querySelector("[data-bn-rep]") : null, sel = bl ? bl.querySelector("[data-bn-obra]") : null;
+      if (rep && !rep.hidden) return "";
+      if (sel) { if (sel.value) ids.add(String(sel.value)); continue; }
+      const dd = p.datos || {};
+      if (dd.proyecto_id) { ids.add(String(dd.proyecto_id)); continue; }
+      // (el cobro de unas facturas: la obra de esas facturas)
+      for (const f of Array.isArray(dd.facturas) ? dd.facturas : []) if (f && f.proyecto_id) ids.add(String(f.proyecto_id));
+      // (lo que el banco ya reconoce, por una opción suya: las obras de sus líneas, si las trae)
+      const o = p.accion === "banco" ? bnOpcionN(m, dd.opcion) : null, ls = o && o.args && Array.isArray(o.args.p_lineas) ? o.args.p_lineas : [];
+      for (const l of ls) if (l && l.proyecto_id) ids.add(String(l.proyecto_id));
+    }
+    if (ids.size !== 1) return "";
+    const id = [...ids][0], pr = (S.proyectos || []).find(x => x.id === id);
+    return pr ? pr.nombre || "" : "";
+  }
+  // …y la etiqueta SIGUE a lo que pasa en la tarjeta abierta: la obra que Edgar elige en la caja de la propuesta, repartirlo entre
+  // obras, lo que entiende el «Dímelo» o su «No, es otra cosa». Así la etiqueta y la propuesta de abajo nunca dicen dos obras distintas
+  function bnObraEtiquetaAlDia(card, m, t) {
+    const meta = card ? card.querySelector(".ct-mov-det > .ct-meta") : null;
+    if (!meta || !t) return;
+    const nombre = bnObraEtiqueta(m, t, card);
+    let et = meta.querySelector("[data-bn-obra-et]");
+    if (!nombre) { if (et) et.remove(); return; }
+    if (!et) { et = document.createElement("span"); et.className = "ct-pill"; et.setAttribute("data-bn-obra-et", ""); meta.appendChild(et); }
+    et.textContent = "obra: " + nombre;
+  }
   // los datos que el banco pide para una opción suya y no son el motivo (el capital y el interés de una cuota con su statement)
   // (6b) y los intereses del pago de una línea de crédito (acción «prestamo»)
   const bnCamposDe = p => (Array.isArray(p.pide) ? p.pide : (p.accion === "banco" || p.accion === "prestamo") && p.datos && Array.isArray(p.datos.pide) ? p.datos.pide : [])
@@ -4740,7 +4780,10 @@
     const ops = ps => ps.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join("");
     return `<option value="">${esc(vacio)}</option>${act.length ? `<optgroup label="En marcha">${ops(act)}</optgroup>` : ""}${otras.length ? `<optgroup label="Las demás">${ops(otras)}</optgroup>` : ""}`;
   }
-  const bnEtiquetaMotivo = a => a === "aporte" ? "¿De dónde salió ese dinero? (queda escrito en el libro)" : a === "otro_ingreso" ? "¿De qué es ese ingreso? (queda escrito en el libro)" : "Por qué (queda escrito en el libro)";
+  // (23-dic, C-F45) `tipo`: en un depósito, «personal» con tipo «mio» es dinero de Edgar que cayó en la cuenta de la empresa: su línea
+  // dice de qué es
+  const bnEtiquetaMotivo = (a, tipo) => a === "aporte" ? "¿De dónde salió ese dinero? (queda escrito en el libro)" : a === "otro_ingreso" ? "¿De qué es ese ingreso? (queda escrito en el libro)"
+    : a === "personal" && tipo === "mio" ? "¿De qué es ese dinero tuyo? (queda escrito en el libro)" : "Por qué (queda escrito en el libro)";
   // ¿PUEDE «ENTRAR SOLO» lo siguiente de ese comercio con esta respuesta? Solo los CARGOS de un comercio, de algo personal o de un gasto
   // que NO va a una obra (lo de una obra se propone cada vez: qué obra fue no lo sabe una regla, y de esas compras suele llegar el
   // recibo); y no se ofrece en un cargo que pasa del tope (ese no entraría nunca). La base lo comprueba otra vez
@@ -4760,6 +4803,9 @@
   function bnRecordarHTML(t, p, monto, marcada = true) {
     if (!t || !t.clave || !BN_CLASES_CLAVE.includes(t.clase) || !BN_RECORDABLES.includes(p.accion) || p.fuente === "memoria") return "";
     if (t.sabe === "prestamista" && BN_NO_A_PRESTAMISTA.includes(p.accion)) return "";
+    // (23-dic, C-F45) «es mío, no de la empresa» solo se recuerda de UNA PERSONA QUE MANDA POR ZELLE (la base tampoco recuerda otra
+    // cosa: lo siguiente que llegue de un depósito sin nombre, o de una empresa, puede no ser suyo)
+    if (p.accion === "personal" && (p.datos || {}).tipo === "mio" && t.clase !== "zelle_de") return "";
     // (C-F43) ni en el cargo que entra con un gasto de Operaciones: su obra es la de ESE gasto, no la de todo lo de ese comercio
     if (bnDeOperaciones(p)) return "";
     // (6b) ni en lo de una línea de crédito dada de alta: la base dice que de ese movimiento no se recuerda nada (`no_recordar`). Antes la
@@ -4827,6 +4873,8 @@
       abrir.textContent = ya ? "Repartir entre obras" : "Una sola obra";
       if (lab) lab.hidden = !ya;
       if (sel) sel.disabled = !ya;
+      // (23-dic) la etiqueta «obra: …» de arriba: repartido entre varias, ninguna; de vuelta a una sola, la que esté elegida
+      if (bl.matches('[data-bn-caja="rec"]')) bnObraEtiquetaAlDia(bl.closest(".ct-mov"), m, bnDe(m));
       const c = bl.querySelector(".ct-bn-res"); if (c) c.innerHTML = "";
       if (!ya) { const s0 = rep.querySelector("[data-bn-rep-obra]"); if (s0) s0.focus(); mirar(); }
     });
@@ -4854,7 +4902,9 @@
     // `proveedor`, el «Ojo» de un proveedor con recibos a su cuenta sin pagar —si este cargo paga alguno, como gasto contaría dos veces—;
     // su marca es data-bn-ojo: data-bn-proveedor ya es la lista de subcontratistas de «Más opciones»)
     const marca = tipo !== "dim" && (p.grande || p.proveedor);
-    return `<p class="ct-bn-t" data-bn-t>${esc(p.texto || "")}</p>
+    // (23-dic, C-F45) «es tuyo, no de la empresa» en un depósito: debajo, qué le pasa a ese dinero (la pista de su fila de la lista)
+    const pista = p.accion === "personal" && (p.datos || {}).tipo === "mio" ? (bnSub("mio/mio") || {}).pista || "" : "";
+    return `<p class="ct-bn-t" data-bn-t>${esc(p.texto || "")}</p>${pista ? `<p class="ct-nota ct-bn-pista" data-bn-pista>${esc(pista)}</p>` : ""}
       ${p.porque ? (tipo === "dim" ? `<p class="ct-bn-por ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(p.porque)}</p>` : `<p class="ct-bn-por${marca ? " ct-bn-grande" : ""}"${p.grande ? " data-bn-grande" : ""}${p.proveedor ? " data-bn-ojo" : ""}>${esc(p.porque)}</p>`) : ""}
       ${ob ? `<label class="ct-campo ct-bn-obra">${ob.pide ? "¿De qué obra?" : "Obra"}<select data-bn-obra${dis}>${opcionesObraBn(vacio, ob.sel)}</select></label>` : ""}
       ${rep ? bnRepHTML(m, dis) : ""}
@@ -4928,6 +4978,12 @@
       <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-asi${dis}>Así es</button>${rep ? bnRepBotonHTML(dis) : ""}${g && g.bodega ? `<button type="button" class="accion secundaria" data-bn-bodega="${esc(g.bodega)}"${dis}>Material en bodega</button>` : ""}</div>
       ${g && g.bodega ? `<div class="ct-bn-alt" data-bn-alt></div>` : ""}</div>`;
   }
+  // (C-F45) las respuestas que la base ofrece en un «Dímelo» que no se pudo dejar listo: [{k: «grupo/categoría», nombre}], solo las
+  // que existen en la lista de esta base
+  function bnRespuestasDe(d) {
+    const rs = !d ? [] : Array.isArray(d.respuestas) ? d.respuestas : d.datos && Array.isArray(d.datos.respuestas) ? d.datos.respuestas : [];
+    return rs.filter(x => x && typeof x.k === "string" && x.nombre && /\//.test(x.k) && !!bnSub(x.k));
+  }
   // lo que entendió el «Dímelo»: UNA propuesta con «Así es» y «No, es otra cosa», o lo que le falta
   function bnPropHTML(t, d, m) {
     if (!d) return "";
@@ -4937,7 +4993,14 @@
     if (d.estado !== "pendiente" || !d.accion) {
       // (lo que le falta puede haberlo escrito la IA —lo dice la base—: sale con SU voz, no con la de la app)
       const suyo = d.falta_de_la_ia ? d.falta : !d.falta && d.porque ? d.porque : "";
-      return `<div class="ct-bn-falta" data-bn-dim-estado="falta"><p><b>No lo pude dejar listo.</b>${suyo ? "" : ` ${esc(d.falta || "No encontré con qué registrarlo.")}`}</p>${suyo ? `<p class="ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(suyo)}</p>` : ""}</div>`;
+      // (23-dic, C-F45) LAS RESPUESTAS QUE LA BASE OFRECE cuando no se pudo dejar listo (en un depósito: «Es mío, no de la empresa»,
+      // «Se lo presto a la empresa»…): un botón por cada una. Tocar uno NO registra nada: abre «Más opciones» con esa respuesta
+      // elegida y su «Así es» (bnResponder). Llegan en la contestación (`respuestas`) o, al leer la Bandeja otra vez, guardadas con
+      // la pregunta (`datos.respuestas`); solo valen las que están en la lista de esta base. Una base de antes no manda ninguna
+      const rs = bnRespuestasDe(d), disR = mfaActivo() ? "" : " disabled";
+      return `<div class="ct-bn-falta" data-bn-dim-estado="falta"><p><b>No lo pude dejar listo.</b>${suyo ? "" : ` ${esc(d.falta || "No encontré con qué registrarlo.")}`}</p>${suyo ? `<p class="ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(suyo)}</p>` : ""}</div>${rs.length ? `
+        <p class="ct-nota ct-bn-resp-h">Si es una de estas, tócala y confírmala:</p>
+        <div class="ct-acciones ct-bn-resp" data-bn-resp>${rs.map(x => `<button type="button" class="accion secundaria" data-bn-resp-k="${esc(x.k)}"${disR}>${esc(x.nombre)}</button>`).join("")}</div>` : ""}`;
     }
     const dis = mfaActivo() ? "" : " disabled";
     return `<div class="ct-bn-ia" data-bn-caja="dim" data-bn-dim-estado="pendiente">
@@ -5020,14 +5083,21 @@
     const d = p.datos || {};
     for (const g of bnCats(lado)) for (const s of g.sub || []) {
       if (s.accion !== p.accion) continue;
-      if (p.accion === "gasto" ? s.cuenta === d.cuenta : p.accion === "aporte" ? s.tipo === (d.tipo || "prestamo_accionista") : p.accion === "otro_ingreso" ? s.cuenta === (d.cuenta || "4900") : true) return `${g.clave}/${s.clave}`;
+      if (p.accion === "gasto" ? s.cuenta === d.cuenta : p.accion === "aporte" ? s.tipo === (d.tipo || "prestamo_accionista") : p.accion === "otro_ingreso" ? s.cuenta === (d.cuenta || "4900")
+        // (C-F45) «personal» en un depósito tiene dos filas: dinero suyo que cayó aquí («mio») o la devolución de algo suyo (sin tipo)
+        : p.accion === "personal" ? (s.tipo || "devolucion") === (d.tipo || "devolucion") : true) return `${g.clave}/${s.clave}`;
     }
     return p.accion === "gasto" && d.cuenta ? `cuenta:${d.cuenta}` : "";
   }
   // LO QUE PIDE CADA RESPUESTA de la lista: la obra, la cuenta propia, la persona, el prestamista, las facturas o una línea escrita.
   // `m`: el movimiento (null al decidir por grupo: la obra puede ser «la del día de la cuadrilla en cada uno»). `pre`: lo que ya viene
   // dicho (el subcontratista que recomiendan las tarjetas de un grupo)
+  // (23-dic, C-F45) Si la fila de la lista trae su PISTA (qué le pasa a ese dinero, en llano: las cuatro respuestas que hablan de
+  // dinero de Edgar), va delante de lo que pida
   function bnCamposHTML(s, m, pre) {
+    return `${s.pista ? `<p class="ct-nota ct-bn-pista" data-bn-pista>${esc(s.pista)}</p>` : ""}${bnCamposPide(s, m, pre)}`;
+  }
+  function bnCamposPide(s, m, pre) {
     const a = s.accion, grupo = !m;
     if (a === "gasto" && !s.cuenta) {
       const cats = bnCats("gasto").map(g => { const subs = (g.sub || []).filter(x => x.accion === "gasto" && x.cuenta); return subs.length ? `<optgroup label="${esc(g.nombre)}">${subs.map(x => `<option value="${esc(x.cuenta)}">${esc(x.nombre)}</option>`).join("")}</optgroup>` : ""; }).join("");
@@ -5066,6 +5136,10 @@
     }
     if (a === "aporte" || a === "otro_ingreso") return `<label class="ct-campo">${esc(bnEtiquetaMotivo(a))}<textarea name="bn_motivo" rows="2" maxlength="300" required data-falta="Escríbelo en unas palabras: queda escrito en el libro."></textarea></label>`;
     if (a === "cobro") return `<div class="ct-bn-fact" data-bn-fact><p class="ct-aviso ct-espera" role="status">Buscando las facturas por cobrar…</p></div>`;
+    // (23-dic, C-F45) «ES MÍO, NO DE LA EMPRESA» en un depósito: la línea que dice de qué es ese dinero, OBLIGATORIA (queda escrita
+    // en el libro; con ella la base lo registra de una vez si el banco solo suponía algo «por si acaso»). La devolución de algo suyo
+    // no pide nada aquí: su porqué se pide si la puerta frena, como antes
+    if (a === "personal" && s.tipo === "mio" && m && num(m.monto) > 0) return `<label class="ct-campo">${esc(bnEtiquetaMotivo(a, s.tipo))}<textarea name="bn_motivo" rows="2" maxlength="300" required data-falta="Escríbelo en unas palabras: queda escrito en el libro." placeholder="Por ejemplo: la renta de una propiedad mía"></textarea></label>`;
     return "";
   }
   // lo elegido en esos campos, como lo quiere la base: { datos, motivo } o { error }
@@ -5085,6 +5159,8 @@
     else if (a === "prestamo") { if (v("bn_prestamo")) d.prestamo_id = v("bn_prestamo"); else if (v("bn_prestamista")) d.prestamista = v("bn_prestamista"); else return { error: "Falta decir quién te lo prestó." }; }
     else if (a === "aporte") d.tipo = s.tipo;
     else if (a === "otro_ingreso") d.cuenta = s.cuenta;
+    // (C-F45) en un depósito, cuál de las dos: «mio» o «devolucion» (un cargo no lleva tipo: es el retiro de siempre)
+    else if (a === "personal") { if (m && num(m.monto) > 0 && s.tipo) d.tipo = s.tipo; }
     else if (a === "cobro") { const x = bnFacturasDe(f, m); if (x.error) return x; Object.assign(d, x.datos); }
     return { datos: d, motivo: v("bn_motivo").replace(/\s+/g, " ") };
   }
@@ -5431,6 +5507,7 @@
     const prop = card.querySelector("[data-bn-prop]");
     prop.innerHTML = bnPropHTML(t, S.bn.dim.get(id), m);
     wireBnProp(card, m, t);
+    bnObraEtiquetaAlDia(card, m, t);
     if (!abierta) S.hooks.avisar(`Ya miré «${m.descripcion || "ese movimiento"}»: ábrelo para ver lo que entendí.`);
     else if (typeof prop.scrollIntoView === "function") prop.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
@@ -5458,6 +5535,7 @@
     if (!r) return;
     S.bn.dim.set(m.movimiento_id, { rechazada: true, frase: d.frase || "" });
     card.querySelector("[data-bn-prop]").innerHTML = bnPropHTML(t, S.bn.dim.get(m.movimiento_id), m);
+    bnObraEtiquetaAlDia(card, m, t);
     const ta = card.querySelector("[data-bn-frase]"); if (ta) { ta.focus(); ta.select(); }
   }
   // al cambiar la obra de una respuesta, su texto se pone al día con lo que dice la base (fn_bandeja_validar: solo lee)
@@ -5475,8 +5553,26 @@
       } catch { /* el texto se queda como estaba: «Así es» manda la obra elegida igual */ }
     });
   }
+  // (23-dic, C-F45) UN BOTÓN DE LAS RESPUESTAS DEL PUNTO MUERTO: abre «Más opciones» con esa respuesta ya elegida en la lista, pone
+  // en su línea lo que Edgar había escrito (si la respuesta pide una y está vacía) y deja el foco en su «Así es». No registra nada:
+  // lo registra ese «Así es», por el camino de siempre de la lista (fn_bandeja_hacer, fuente «mas»), con sus frenos
+  function bnResponder(card, m, d, k) {
+    const mas = card.querySelector("[data-bn-mas]"), sel = mas ? mas.querySelector("[data-bn-cat-sel]") : null;
+    if (!mas || !sel || sel.disabled) return;
+    mas.open = true; S.bn.mas.add(m.movimiento_id); bnLlenarCat(mas, m);
+    sel.value = k;
+    if (sel.value !== k) return;
+    sel.dispatchEvent(new Event("change"));
+    const ta = mas.querySelector('[name="bn_motivo"]');
+    const frase = String((d && d.frase) || S.bn.frases.get(m.movimiento_id) || "").replace(/\s+/g, " ").trim();
+    if (ta && !String(ta.value || "").trim() && frase) ta.value = frase.slice(0, 300);
+    const asi = mas.querySelector("[data-bn-cat-asi]");
+    if (asi) { asi.focus(); if (typeof asi.scrollIntoView === "function") asi.scrollIntoView({ block: "nearest" }); }
+  }
   function wireBnProp(card, m, t) {
     const d = bnDimeloDe(m, t), bl = card.querySelector('[data-bn-caja="dim"]');
+    // (C-F45: los botones de las respuestas del punto muerto, donde no hay caja pendiente)
+    if (d) card.querySelectorAll("[data-bn-prop] [data-bn-resp-k]").forEach(b => b.addEventListener("click", () => bnResponder(card, m, d, b.dataset.bnRespK)));
     if (!bl || !d) return;
     wireBnRecordar(bl);
     bnAlCambiarObra(bl, m, d);
@@ -5496,6 +5592,11 @@
     // la fila que Edgar empezó a contestar no se repinta debajo de su dedo cuando la IA trae más propuestas
     const tocar = () => { card.dataset.tocada = "1"; };
     bl.addEventListener("input", tocar); bl.addEventListener("change", tocar);
+    // (23-dic) la etiqueta «obra: …» de arriba sigue a la obra que se elige en la caja de la propuesta (bnObraEtiquetaAlDia)
+    bl.addEventListener("change", ev => {
+      const so = ev.target && ev.target.matches && ev.target.matches("[data-bn-obra]") ? ev.target : null;
+      if (so && so.closest('[data-bn-caja="rec"], [data-bn-caja="dim"]')) bnObraEtiquetaAlDia(card, m, t);
+    });
     const rec = t.rec && t.rec.accion ? t.rec : null, cajaRec = bl.querySelector('[data-bn-caja="rec"]');
     if (rec && cajaRec) {
       wireBnRecordar(cajaRec);
@@ -5566,7 +5667,7 @@
       delete f.dataset.bnVisto;
       campos.innerHTML = !s ? "" : `${bnCamposHTML(s, m)}
         ${bnMotivoHTML("", false, "")}
-        ${bnRecordarHTML(t, { accion: s.accion, datos: { cuenta: s.cuenta } }, m.monto)}
+        ${bnRecordarHTML(t, { accion: s.accion, datos: { cuenta: s.cuenta, tipo: s.tipo } }, m.monto)}
         <div class="ct-acciones"><button type="submit" class="accion" data-bn-cat-asi>Así es</button></div>`;
       if (!s) return;
       wireBnRecordar(campos);

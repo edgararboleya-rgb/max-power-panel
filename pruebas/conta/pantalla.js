@@ -3413,7 +3413,7 @@ const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1co
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
 const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null, acumula: false };
 function b19Reset() { B19.soloCola = null; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
-  estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; estado.c17Visita = null; estado.c17Grande = false; }
+  estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; estado.c17Visita = null; estado.c17Grande = false; estado.c17Obra = null; estado.c17Antes = false; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
 const NO_FN = fn => ({ status: 404, error: { code: 'PGRST202', message: `Could not find the function public.${fn} in the schema cache`, details: null, hint: null } });
@@ -3474,10 +3474,20 @@ const b19Grande = l => { const id = F19.ids.hd3, t = l.tarjetas && l.tarjetas[id
     grande: { bodega: '1300' }, texto: 'Es el pago a un subcontratista por la obra (falta la obra): $1,320.55.', porque: `No te propongo la obra de ese día: ${B19_GRANDE}.` } } } };
   return { ...l, tarjetas: { ...l.tarjetas, [id]: { ...t, obra_no: B19_GRANDE, rec: { ...t.rec, datos, pide_obra: true, obra_no: B19_GRANDE, grande: { bodega: '1300' },
     porque: `${t.rec.porque || ''} No te propongo la obra de ese día: ${B19_GRANDE}. Si es material para varias obras, repártelo entre ellas («Repartir entre obras»); si es para tenerlo en la bodega, ponlo como «Material en bodega».`.trim() } } } }; };
+// (23-dic, C-F45) `estado.c17Antes`: la Bandeja como la da UNA BASE DE ANTES de C-F45 (la de producción mientras no se pegue su
+// arreglo): la lista sin el grupo «Es mío» (la devolución de algo suyo, al final de «Otros ingresos» y sin tipo), ninguna pista, y el
+// «Dímelo» que no se pudo dejar listo, sin respuestas. Es, llave por llave, la lista que se capturó con la capa de antes (comprobado
+// contra el pantalla-f19.json anterior al cambio). Con 'lista' solo la lista es la de antes (las respuestas del «Dímelo» siguen
+// llegando: las que no están en esa lista no deben salir)
+const b19Antes = l => { const cats = l.categorias || [], mio = cats.find(g => g.clave === 'mio'), dev = mio && (mio.sub || []).find(x => x.clave === 'devolucion_mia');
+  const sinPista = x => { const { pista, ...r } = x; return r; }, sinTipo = x => { const { pista, tipo, ...r } = x; return r; };
+  const tarjetas = estado.c17Antes === 'lista' ? l.tarjetas : Object.fromEntries(Object.entries(l.tarjetas || {}).map(([id, t]) => [id, t && t.dimelo && t.dimelo.datos && t.dimelo.datos.respuestas ? { ...t, dimelo: { ...t.dimelo, datos: null } } : t]));
+  return { ...l, tarjetas, categorias: cats.filter(g => g.clave !== 'mio').map(g => ({ ...g, sub: (g.sub || []).map(sinPista).concat(g.clave === 'ingresos' && dev ? [sinTipo(dev)] : []) })) }; };
 const b19Leer = () => { const l0 = { ...F19.leer, ...(B19.despues ? B19.despues.leer : {}) };
   // (18-dic, C-F38) `B19.desmarcadas`: lo que fn_bandeja_factura_desmarcar deja escrito al lado (solo_ultimo → desmarcadas)
   const l = B19.rastro ? { ...l0, config: { ...l0.config, solo_ultimo: { ...(l0.config.solo_ultimo || {}), cobradas: B19.rastro, ...(B19.desmarcadas ? { desmarcadas: B19.desmarcadas } : {}) } } } : l0;
-  return b19Grande(b19Visita(estado.c17SinDia ? b19SinDia(l) : l)); };
+  const l1 = b19Grande(b19Visita(estado.c17SinDia ? b19SinDia(l) : l));
+  return estado.c17Antes ? b19Antes(l1) : l1; };
 // (C-F30) lo que distingue lo registrado repartido entre obras, o a la bodega (f19-capturar.js arma la misma firma)
 const f30Firma = d => d.partes ? `|partes:${d.partes.map(x => `${x.proyecto_id}=${x.monto}`).join(',')}` : /^13/.test(String(d.cuenta || '')) ? `|cuenta:${d.cuenta}` : '';
 // (las filas de después: las de la cadena vienen enteras; las de un guion, las del principio que siguen y las que llegaron en él)
@@ -3634,6 +3644,14 @@ function b19Rpc(fn, a) {
         return b19Falta(`${B19.guion}: en «${pg ? pg.paso : 'el final'}» se capturó ${JSON.stringify(quiere ? [suyos, quiere[1]] : null)} y llegó ${JSON.stringify([a.p_accion, d, op])}`);
       return b19PasoG(pg.paso);
     }
+    // (23-dic, C-F45) «es mío, no de la empresa»: cada paso contesta solo a LO QUE SE CAPTURÓ (F19.cf45.hacer: ese movimiento, esa
+    // acción, esos datos y esas opciones, ni una llave más ni una menos)
+    if (/^cf45/.test(B19.guion || '')) {
+      const quiere = pg && ((F19.cf45.hacer[B19.guion] || {})[pg.paso]), mismo = (x, y) => !!x && !!y && JSON.stringify(Object.entries(x).sort()) === JSON.stringify(Object.entries(y).sort());
+      if (!quiere || a.p_movimiento !== quiere[0] || a.p_accion !== quiere[1] || !mismo(d, quiere[2]) || !mismo(op, quiere[3]))
+        return b19Falta(`${B19.guion}: en «${pg ? pg.paso : 'el final'}» se capturó ${JSON.stringify(quiere || null)} y llegó ${JSON.stringify([a.p_movimiento, a.p_accion, d, op])}`);
+      return b19PasoG(pg.paso);
+    }
     // (cuarta vuelta) deshacer para corregir: el «Así es» de antes (con «Recordarlo»)
     if ((B19.guion === 'deshecha' || B19.guion === 'olvida') && a.p_movimiento === F19.ids.ww1 && a.p_accion === 'gasto' && pg && pg.paso === 'hacer') return b19PasoG('hacer');
     // (sexta vuelta, 6b) el pago de una línea de crédito por su recomendación: con los intereses que se capturaron, y sin «recordar»
@@ -3750,6 +3768,11 @@ function b19Contador(b) {
     const frase = String(b.frase || '').replace(/\s+/g, ' ').trim();
     const k = Object.keys(F19.dimelo).find(x => F19.dimelo[x].frase === frase && F19.dimelo[x].movimiento === b.movimiento);
     if (!k) return { estado: 400, cuerpo: { ok: false, codigo: 'F19', error: `pantalla-f19.json no trae esa frase para ese movimiento: «${frase}»` } };
+    // (C-F45) el «Dímelo» que es un paso de un guion (`paso_guion`): la Bandeja de después es la de ese paso
+    const pgD = F19.dimelo[k].paso_guion;
+    if (pgD && !(B19.guion === pgD[0] && b19PasoG(pgD[1]))) return { estado: 400, cuerpo: { ok: false, codigo: 'F19', error: `pantalla-f19.json trae esa frase como el paso «${pgD[1]}» del guion ${pgD[0]}, y el guion no iba por ahí` } };
+    // (C-F45) una base de antes no manda respuestas
+    if (estado.c17Antes === true) { const { respuestas, ...g0 } = F19.dimelo[k].guardado; return { cuerpo: { ok: true, bloqueado: false, ...g0, respondio: true, modelo: 'claude-opus-5-5', effort: 'medium', prompt_version: 'f19', usage: { input: 2400, output: 180 }, ms: 12 } }; }
     return { cuerpo: { ok: true, bloqueado: false, ...F19.dimelo[k].guardado, respondio: true, modelo: 'claude-opus-5-5', effort: 'medium', prompt_version: 'f19', usage: { input: 2400, output: 180 }, ms: 12 } };
   }
   // (tercera vuelta) «aprobar» de una propuesta de c8: lo que contestó su puerta con ESA obra (la Bandeja lo anota después, y entonces
@@ -3858,6 +3881,9 @@ function tabla(nombre, q) {
   if (nombre === 'v_banco_bandeja' && estado.cf36) filas = filas.concat(cf36Filas());
   // (20-dic, C-F43) los cargos que cuadran (o casi) con un gasto de Operaciones sin foto
   if (nombre === 'v_banco_bandeja' && estado.cf43) filas = filas.concat(cf43Filas());
+  // (23-dic, la etiqueta «obra:») `estado.c17Obra` ({movimiento: nombre de obra}): la obra que el BANCO (c6) supone de ese cargo —la
+  // que tuvo una visita ese día—, que puede ser otra que la que su tarjeta de la Bandeja propone
+  if (nombre === 'v_banco_bandeja' && estado.c17Obra) filas = filas.map(f => estado.c17Obra[f.movimiento_id] ? { ...f, obra: estado.c17Obra[f.movimiento_id] } : f);
   if (nombre === 'v_stripe_estado') filas = filas.map(e => ({ ...e, modo: estado.stripeModo, cuadres_rojos: estado.stripeCuadreMal ? 1 : 0, alarmas: estado.stripeAlarma ? 1 : 0 }));
   // v_stripe_control: 10, 11 y 12 cuentan sus vistas; un cuadre (21) y una alarma (30) que la prueba pone en rojo
   if (nombre === 'v_stripe_control') {
@@ -5143,8 +5169,8 @@ async function escenaF19(b, errs) {
     c = await fila(q, ID.dp1);
     await c.locator('[data-bn-mas] > summary').click(); await q.waitForTimeout(150);
     const grupos = sel => sel.locator('optgroup').evaluateAll(gs => gs.map(g => g.label));
-    ok('«Más opciones» de un depósito: la lista en dos niveles (Cobro de obra · Otros ingresos · Préstamo o aporte · Entre tus cuentas) y, debajo, «Lo que dice el banco» con sus botones (cuarta vuelta: los que la Bandeja sabe registrar van por ella —data-bn-op—, y NINGUNO es el botón principal: la suposición del banco no es la respuesta)',
-      JSON.stringify(await grupos(c.locator('[data-bn-cat-sel]'))) === JSON.stringify(['Cobro de obra', 'Otros ingresos', 'Préstamo o aporte', 'Entre tus cuentas']) && await c.locator('.ct-bn-viejo .ct-texto').isVisible() && (await c.locator('.ct-bn-viejo [data-bn-op]').count()) === F19.bandeja.find(f => f.movimiento_id === ID.dp1).opciones.length
+    ok('«Más opciones» de un depósito: la lista en dos niveles (Cobro de obra · Es mío —desde C-F45— · Otros ingresos · Préstamo o aporte · Entre tus cuentas) y, debajo, «Lo que dice el banco» con sus botones (cuarta vuelta: los que la Bandeja sabe registrar van por ella —data-bn-op—, y NINGUNO es el botón principal: la suposición del banco no es la respuesta)',
+      JSON.stringify(await grupos(c.locator('[data-bn-cat-sel]'))) === JSON.stringify(['Cobro de obra', 'Es mío', 'Otros ingresos', 'Préstamo o aporte', 'Entre tus cuentas']) && await c.locator('.ct-bn-viejo .ct-texto').isVisible() && (await c.locator('.ct-bn-viejo [data-bn-op]').count()) === F19.bandeja.find(f => f.movimiento_id === ID.dp1).opciones.length
       && (await c.locator('.ct-bn-viejo [data-op]').count()) === 0 && (await c.locator('.ct-bn-viejo .ct-acciones > .accion:not(.secundaria)').count()) === 0 && await c.locator('[data-otra]').isVisible(),
       JSON.stringify(await grupos(c.locator('[data-bn-cat-sel]'))));
     n0 = llamadas.length;
@@ -8605,6 +8631,380 @@ async function escenaS18(b, errs) {
   estado.mfaFactores = []; estado.sesionAal = undefined;
 }
 
+// (23-dic, C-F45) «ES MÍO, NO DE LA EMPRESA» EN UN DEPÓSITO, y el retoque de la etiqueta «obra: …» de la tarjeta. La base es la
+// capturada (pantalla-f19.json: los guiones cf45, cf45_exacto, cf45_dimelo y cf45_dev, cada uno en su transacción deshecha; lo que
+// la pantalla manda se compara con lo que f19-capturar.js mandó, F19.cf45.hacer: con otra cosa, la base de mentira no contesta)
+async function escenaCF45(b, errs) {
+  const ID = F19.ids, C = F19.cf45, G = F19.guiones;
+  const conCodigo = si => { estado.mfaFactores = si ? [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }] : []; estado.sesionAal = si ? 'aal2' : undefined; };
+  estado.c17 = true; estado.c18 = true; b19Reset(); conCodigo(true);
+  const abrir = async (nombre, w = 390) => {
+    const cx = await b.newContext({ viewport: { width: w, height: w < 700 ? 844 : 1000 }, deviceScaleFactor: w < 1024 ? 2 : 1, isMobile: w < 1024, hasTouch: w < 1024, serviceWorkers: 'block' });
+    await simular(cx, 'dueno');
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push(`cf45 ${nombre}: ` + String(e).slice(0, 200)));
+    await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+    await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q);
+    return { cx, q };
+  };
+  const ve = async (q, k) => { await q.evaluate(k => window.MXP_CONTA.ir(k, {}), k); await pintado(q); };
+  const llano = t => String(t || '').replace(/\s+/g, ' ').trim();
+  const plano = async loc => llano((await loc.allTextContents()).join(' '));
+  const ultima = (n0, fn) => desde(n0).filter(l => l.fn === fn).pop();
+  const cuantas = (n0, fn) => desde(n0).filter(l => l.fn === fn).length;
+  const sinJerga = t => !/fn_[a-z]|\bp_[a-z]|\bnull\b|undefined|\[object|\b3200\b/.test(String(t));
+  // (el orden de las llaves no cuenta)
+  const orden = x => Array.isArray(x) ? x.map(orden) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, orden(x[k])])) : x;
+  const igual = (x, y) => JSON.stringify(orden(x)) === JSON.stringify(orden(y));
+  // la Bandeja al principio de un guion (o como al principio, sin guion), sin que corra la rutina de lo que entra solo
+  const conGuion = async (q, nombre, antes) => { b19Reset(); if (antes) antes(); if (nombre) b19Guion(nombre);
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bn.grupoAbierto = null; s.bn.verGrupos = false; s.bj.abierta = null; s.bj.grupo = null;
+      s.bn.duda = null; s.bn.esperanRes = null; s.bn.quedo = null; s.bn.ia.hechas.clear(); s.bn.ia.mal.clear(); s.bn.solo.el = Date.now(); const t = document.querySelector('#toast'); if (t) t.textContent = ''; });
+    await ve(q, 'resumen'); await ve(q, 'bandeja'); };
+  const esta = (q, id) => q.locator(`.ct-mov[data-id="${id}"]`).count();
+  const abrirMas = async (q, c) => { if (!(await c.locator('[data-bn-mas]').evaluate(d => d.open))) { await c.locator('[data-bn-mas] > summary').click(); await q.waitForTimeout(150); } };
+  const elegir = async (q, c, k) => { await c.locator('[data-bn-cat-sel]').selectOption(k); await q.waitForTimeout(150); };
+  const grupos = c => c.locator('[data-bn-cat-sel] optgroup').evaluateAll(gs => gs.map(g => g.label));
+  const etiquetas = async c => (await c.locator('.ct-mov-det > .ct-meta .ct-pill').allTextContents()).map(llano).filter(t => /^obra: /.test(t));
+  const hacer = async (q, c, n0, boton) => { await c.locator(boton).click(); await esperarLlamada(q, n0, 'fn_bandeja_hacer'); await pintado(q); await q.waitForTimeout(200); };
+  const T2 = 'Es mío, no de la empresa (dinero mío que cayó aquí)', T2D = 'La devolución de algo mío (un cargo personal)', T3 = '¿De qué es ese dinero tuyo? (queda escrito en el libro)';
+  const T4 = 'Dinero tuyo (un ingreso tuyo, un pago que era para ti) que entró a esta cuenta. Baja lo que llevas retirado. No es una venta ni un ingreso del negocio, y la empresa no te lo queda debiendo.';
+  const T5D = 'Un cargo personal que pagaste desde la empresa y te devolvieron. Baja lo que llevas retirado.', T5P = 'Lo pones tú para que la empresa lo use, y la empresa te lo queda debiendo.', T5A = 'Lo pones tú como capital de la empresa: la empresa no te lo queda debiendo.';
+  const T6 = 'Si es una de estas, tócala y confírmala:', FALTA = 'Escríbelo en unas palabras: queda escrito en el libro.';
+  const T8 = n => `Es tuyo, no de la empresa: $${n} que entran y bajan lo que llevas retirado (no es una venta ni un ingreso del negocio).`;
+  const DEP = ['Cobro de obra', 'Es mío', 'Otros ingresos', 'Préstamo o aporte', 'Entre tus cuentas'], DEP_ANTES = ['Cobro de obra', 'Otros ingresos', 'Préstamo o aporte', 'Entre tus cuentas'];
+  let c, n0, l;
+
+  const { cx, q } = await abrir('lista');
+
+  // ---- 0. EL RETOQUE DE LA ETIQUETA «obra: …»: dice la obra de lo que la tarjeta PROPONE, nunca otra ----
+  // (va primero: con la pantalla de antes de C-F45 lo demás de la escena no puede ni seguir)
+  // (el banco —c6— supone en cada cargo la obra que tuvo una visita ese día: aquí, a propósito, OTRA que la que la tarjeta recomienda)
+  await conGuion(q, null, () => { estado.c17Obra = { [ID.hd1]: 'ZZ Oficina Norte', [ID.ww1]: 'ZZ Casa Roble', [ID.hd3]: 'ZZ Casa Roble', [ID.dp1]: 'ZZ Casa Roble', [ID.zp1]: 'ZZ Taller Tres' }; });
+  c = await fila(q, ID.hd1);
+  const e1 = await etiquetas(c), t1r = await plano(c.locator('[data-bn-caja="rec"] [data-bn-t]')), s1 = await c.locator('[data-bn-caja="rec"] [data-bn-obra]').inputValue();
+  ok('(la etiqueta «obra:») Una tarjeta que recomienda una obra (ZZ Casa Roble) cuando el banco suponía otra (ZZ Oficina Norte, la de la visita de ese día): la etiqueta de arriba dice la obra de la RECOMENDACIÓN, la misma que su lista trae elegida y que su texto nombra; la del banco no sale',
+    igual(e1, ['obra: ZZ Casa Roble']) && s1 === 'casa-perez-k3m9' && /ZZ Casa Roble/.test(t1r) && !/ZZ Oficina Norte/.test(await plano(c.locator('.ct-mov-det > .ct-meta'))), JSON.stringify([e1, s1, t1r]));
+  // (C-F30) repartido entre varias obras, ninguna etiqueta; de vuelta a una sola, la de su lista
+  await c.locator('[data-bn-caja="rec"] [data-bn-rep-abrir]').click(); await q.waitForTimeout(300); const eR1 = await etiquetas(c);
+  await c.locator('[data-bn-caja="rec"] [data-bn-rep-abrir]').click(); await q.waitForTimeout(300); const eR2 = await etiquetas(c);
+  ok('…si ese cargo se va a repartir entre varias obras, la etiqueta se quita (no es de una sola); de vuelta a una sola obra, vuelve', igual(eR1, []) && igual(eR2, ['obra: ZZ Casa Roble']), JSON.stringify([eR1, eR2]));
+  c = await fila(q, ID.ww1);
+  const e2 = await etiquetas(c);
+  c = await fila(q, ID.dp1);
+  const e3 = await etiquetas(c), sinRec = await c.locator('[data-bn-sin]').count();
+  ok('…una tarjeta que propone algo SIN obra (gasolina), o que todavía no propone nada, no lleva etiqueta: la suposición del banco no le lleva la contraria', igual(e2, []) && igual(e3, []) && sinRec === 1, JSON.stringify([e2, e3]));
+  c = await fila(q, ID.hd3);
+  const e4 = await etiquetas(c);
+  n0 = llamadas.length;
+  await c.locator('[data-bn-caja="rec"] [data-bn-obra]').selectOption('oficina-nch-7xq2'); await esperarLlamada(q, n0, 'fn_bandeja_validar'); await q.waitForTimeout(250);
+  const e5 = await etiquetas(c), t5 = await plano(c.locator('[data-bn-caja="rec"] [data-bn-t]'));
+  ok('…una tarjeta que PIDE la obra (no propone ninguna) no lleva etiqueta; al elegirla en su lista, la etiqueta dice esa obra, la misma que el texto de lo que se va a registrar',
+    igual(e4, []) && igual(e5, ['obra: ZZ Oficina Norte']) && /ZZ Oficina Norte/.test(t5), JSON.stringify([e4, e5, t5]));
+  // (lo que entiende el «Dímelo» con su obra: la etiqueta la dice; si se elige otra, la sigue; con «No, es otra cosa», se quita)
+  c = await fila(q, ID.zp1);
+  const e6 = await etiquetas(c);
+  await c.locator('[data-bn-frase]').fill(F19.dimelo.contratista.frase);
+  n0 = llamadas.length;
+  await c.locator('[data-bn-enviar]').click(); await esperarLlamada(q, n0, 'contador:dimelo'); await pintado(q); await q.waitForTimeout(300);
+  const e7 = await etiquetas(c), s7 = await c.locator('[data-bn-caja="dim"] [data-bn-obra]').inputValue();
+  await c.locator('[data-bn-caja="dim"] [data-bn-obra]').selectOption('casa-perez-k3m9'); await q.waitForTimeout(300);
+  const e8 = await etiquetas(c);
+  n0 = llamadas.length;
+  await c.locator('[data-bn-ia-no]').click(); await esperarLlamada(q, n0, 'fn_bandeja_rechazar'); await pintado(q); await q.waitForTimeout(250);
+  const e9 = await etiquetas(c);
+  ok('…lo que entiende el «Dímelo» con su obra pone la etiqueta de ESA obra (ZZ Oficina Norte, no la del banco); si en su lista se elige otra, la etiqueta la sigue; y con «No, es otra cosa» se quita',
+    igual(e6, []) && igual(e7, ['obra: ZZ Oficina Norte']) && s7 === 'oficina-nch-7xq2' && igual(e8, ['obra: ZZ Casa Roble']) && igual(e9, []), JSON.stringify([e6, e7, s7, e8, e9]));
+  // (la tarjeta de un depósito que propone cobrar una factura: la obra de esa factura; con facturas de dos obras, ninguna)
+  await conGuion(q, null);
+  c = await fila(q, ID.zl1); const e10 = await etiquetas(c);
+  c = await fila(q, ID.in1); const e11 = await etiquetas(c);
+  ok('…un depósito que propone el cobro de una factura lleva la obra de esa factura; si propone facturas de dos obras, ninguna', igual(e10, ['obra: ZZ Patio Sur']) && igual(e11, []), JSON.stringify([e10, e11]));
+  // (fuera de la Bandeja nueva —la de siempre, sin c17— la etiqueta es la del banco, como antes)
+  { estado.c17 = false; estado.c18 = false; b19Reset(); estado.c17Obra = { [MOV.a]: 'ZZ Casa Roble' };
+    const z = await abrir('de-siempre', 1280);
+    await ve(z.q, 'bandeja');
+    const c2 = await fila(z.q, MOV.a), e12 = (await c2.locator('.ct-mov-det .ct-meta .ct-pill').allTextContents()).map(llano).filter(t => /^obra: /.test(t));
+    ok('…y en la Bandeja de siempre (sin la Bandeja nueva) no cambia nada: la etiqueta dice la obra que supone el banco, como antes', igual(e12, ['obra: ZZ Casa Roble']), JSON.stringify(e12));
+    await z.cx.close();
+    estado.c17 = true; estado.c18 = true; b19Reset(); }
+
+  // ---- 1. LA LISTA: «Es mío» en un depósito, su pista, su caja obligatoria y UNA llamada ----
+  await conGuion(q, 'cf45');
+  const { mi1, mi2, mi3 } = G.cf45[0].resp;
+  c = await fila(q, mi1);
+  await abrirMas(q, c);
+  const gDep = await grupos(c), delMio = await c.locator('[data-bn-cat-sel] optgroup[label="Es mío"] option').evaluateAll(os => os.map(o => [o.value, o.textContent]));
+  ok('(C-F45) En un depósito, la lista de «Más opciones» trae el grupo «Es mío» después de «Cobro de obra», con sus dos opciones: «Es mío, no de la empresa (dinero mío que cayó aquí)» y «La devolución de algo mío (un cargo personal)»',
+    igual(gDep, DEP) && igual(delMio, [['mio/mio', T2], ['mio/devolucion_mia', T2D]]), JSON.stringify([gDep, delMio]));
+  await elegir(q, c, 'mio/mio');
+  const campos = c.locator('[data-bn-cat-campos]'), caja = campos.locator('[name="bn_motivo"]');
+  ok('…al elegir «Es mío, no de la empresa» sale en llano qué le pasa a ese dinero (baja lo que lleva retirado; no es una venta ni queda como deuda de la empresa), la caja obligatoria «¿De qué es ese dinero tuyo?» con su ejemplo, y «Recordarlo» marcado (quien lo manda es una persona por Zelle); la caja del porqué de un freno, escondida',
+    (await plano(campos.locator('[data-bn-pista]'))) === T4 && (await caja.count()) === 1 && llano(await campos.locator('label.ct-campo:has([name="bn_motivo"])').textContent()) === T3
+    && (await caja.getAttribute('placeholder')) === 'Por ejemplo: la renta de una propiedad mía' && (await caja.getAttribute('required')) !== null && (await caja.inputValue()) === ''
+    && (await campos.locator('[data-bn-recordar]').count()) === 1 && await campos.locator('[data-bn-recordar]').isChecked() && await campos.locator('.ct-bn-motivo').isHidden() && await campos.locator('[data-bn-freno]').isHidden()
+    && sinJerga(await plano(campos)), await plano(campos));
+  n0 = llamadas.length;
+  await c.locator('[data-bn-cat-asi]').click(); await q.waitForTimeout(250);
+  ok('…«Así es» sin escribir nada NO llama a la base: lo pide en llano («Escríbelo en unas palabras: queda escrito en el libro.») y deja el cursor en la caja',
+    cuantas(n0, 'fn_bandeja_hacer') === 0 && (await plano(c.locator('[data-bn-cat] .ct-bn-res'))) === FALTA && await caja.evaluate(e => e === document.activeElement), await plano(c.locator('[data-bn-cat] .ct-bn-res')));
+  // (3) la devolución, el préstamo y la aportación: cada una con su pista; «otro ingreso», sin ninguna
+  await elegir(q, c, 'mio/devolucion_mia');
+  const pDev = await plano(campos.locator('[data-bn-pista]')), cajasDev = await campos.locator('[name="bn_motivo"]').count(), frenoDev = await campos.locator('.ct-bn-motivo').isHidden(), recDev = await campos.locator('[data-bn-recordar]').count();
+  ok('«La devolución de algo mío»: su pista («Un cargo personal que pagaste desde la empresa y te devolvieron…») y NINGUNA caja que llenar (el porqué solo se pide si la puerta del banco frena, como antes); «Recordarlo» sigue ahí',
+    pDev === T5D && cajasDev === 0 && frenoDev && recDev === 1 && (await c.locator('[data-bn-cat-asi]').count()) === 1, JSON.stringify([pDev, cajasDev, frenoDev, recDev]));
+  await elegir(q, c, 'prestamo/mio_prestado'); const pPre = await plano(campos.locator('[data-bn-pista]')), cajaPre = await campos.locator('[name="bn_motivo"]').count();
+  await elegir(q, c, 'prestamo/mio_aportado'); const pApo = await plano(campos.locator('[data-bn-pista]')), cajaApo = await campos.locator('[name="bn_motivo"]').count();
+  await elegir(q, c, 'ingresos/otro_ingreso'); const pOtro = await campos.locator('[data-bn-pista]').count(), cajaOtro = await campos.locator('[name="bn_motivo"]').count();
+  ok('Las otras dos respuestas que hablan de dinero suyo dicen también qué le pasa: prestarlo («…la empresa te lo queda debiendo») y aportarlo («…la empresa no te lo queda debiendo»), con su caja de siempre; «Otro ingreso» no lleva pista',
+    pPre === T5P && cajaPre === 1 && pApo === T5A && cajaApo === 1 && pOtro === 0 && cajaOtro === 1, JSON.stringify([pPre, cajaPre, pApo, cajaApo, pOtro, cajaOtro]));
+  // (un cargo no tiene ese grupo)
+  c = await fila(q, ID.ww1); await abrirMas(q, c);
+  const gCargo = await grupos(c);
+  ok('En un cargo la lista no cambia: sin el grupo «Es mío» (lo suyo que sale sigue siendo «Personal»)', !gCargo.includes('Es mío') && gCargo.includes('Personal') && gCargo.includes('Costo de obra'), JSON.stringify(gCargo));
+  // (2) «Recordarlo» no se ofrece para «mío» si quien lo manda no es una persona por Zelle
+  c = await fila(q, mi3); await abrirMas(q, c);
+  await elegir(q, c, 'mio/mio'); const recMio3 = await c.locator('[data-bn-cat-campos] [data-bn-recordar]').count(), pista3 = await plano(c.locator('[data-bn-cat-campos] [data-bn-pista]'));
+  await elegir(q, c, 'ingresos/otro_ingreso'); const recOtro3 = await c.locator('[data-bn-cat-campos] [data-bn-recordar]').count();
+  ok('En un depósito que NO viene de una persona por Zelle (trae el nombre de una empresa), «Es mío, no de la empresa» no ofrece «Recordarlo» (la base tampoco lo recordaría: lo siguiente que llegue así puede no ser suyo); otra respuesta de esa misma tarjeta sí lo ofrece',
+    recMio3 === 0 && pista3 === T4 && recOtro3 === 1, JSON.stringify([recMio3, recOtro3]));
+  // (1) con su línea: UNA llamada, con el tipo, la línea y «Recordarlo»
+  c = await fila(q, mi1); await abrirMas(q, c); await elegir(q, c, 'mio/mio');
+  await c.locator('[data-bn-cat-campos] [name="bn_motivo"]').fill(C.linea);
+  n0 = llamadas.length;
+  await hacer(q, c, n0, '[data-bn-cat-asi]');
+  l = ultima(n0, 'fn_bandeja_hacer');
+  const av1 = await plano(q.locator('#toast'));
+  ok('…con su línea escrita, «Así es» hace UNA llamada a la base: «personal» con el tipo «mio», por «Más opciones», con la línea y «Recordarlo»; entra de una vez (sin el segundo paso del porqué: el banco solo suponía una parte de una factura mayor) y el aviso lo dice en llano',
+    cuantas(n0, 'fn_bandeja_hacer') === 1 && !!l && igual(l.args, { p_movimiento: mi1, p_accion: 'personal', p_datos: { tipo: 'mio' }, p_opciones: { fuente: 'mas', motivo: C.linea, recordar: true } })
+    && (await esta(q, mi1)) === 0 && av1.includes(T8('431.20').replace(/\.$/, '')) && /lo recordaré para ZZ Inquilino Once/.test(av1) && sinJerga(av1), JSON.stringify([l && l.args, av1]));
+  const memT = await plano(q.locator('#ct-bn-mem [data-bn-mem="Z<:ZZ INQUILINO ONCE"] .ct-bn-mem-t')), hechos = await plano(q.locator('.ct-bn-hechos'));
+  ok('…queda en «Lo que recuerdo» («ZZ Inquilino Once → lo que te manda es tuyo, no de la empresa») y en «Lo que contestaste estos días», con el mismo texto',
+    memT === 'ZZ Inquilino Once → lo que te manda es tuyo, no de la empresa' && hechos.includes(T8('431.20')), JSON.stringify([memT, hechos.slice(0, 200)]));
+
+  // ---- 2. DE MEMORIA: lo siguiente de esa persona sale propuesto como suyo y entra con un toque ----
+  c = await fila(q, mi2);
+  const rec = c.locator('[data-bn-caja="rec"]');
+  const recT = await plano(rec.locator('[data-bn-t]')), recP = await plano(rec.locator('[data-bn-pista]')), recPor = await plano(rec.locator('.ct-bn-por'));
+  ok('(6) El siguiente depósito de esa persona sale RECOMENDADO de memoria como suyo: el texto de lo que se registraría, debajo qué le pasa a ese dinero, y por qué («Ya me lo dijiste antes… En el libro queda escrito que es una regla tuya.»); sin caja de porqué y sin «Recordarlo» (ya está recordado)',
+    recT === T8('433.20') && recP === T4 && /^Ya me lo dijiste antes: ZZ Inquilino Once → lo que te manda es tuyo, no de la empresa\. En el libro queda escrito que es una regla tuya\./.test(recPor)
+    && await rec.locator('.ct-bn-motivo').isHidden() && (await rec.locator('[data-bn-recordar]').count()) === 0 && (await rec.locator('[data-bn-obra]').count()) === 0
+    && llano(await c.locator('.ct-mov-fila .ct-f-motivo').textContent()) === 'Personal' && sinJerga(recT + recP + recPor), JSON.stringify([recT, recP, recPor]));
+  n0 = llamadas.length;
+  await hacer(q, c, n0, '[data-bn-asi]');
+  l = ultima(n0, 'fn_bandeja_hacer');
+  const av2 = await plano(q.locator('#toast'));
+  ok('…y «Así es» lo registra con UN toque: manda lo que la tarjeta recomendaba (el tipo «mio»), por la recomendación, sin porqué',
+    cuantas(n0, 'fn_bandeja_hacer') === 1 && !!l && igual(l.args, { p_movimiento: mi2, p_accion: 'personal', p_datos: { tipo: 'mio', cuenta: '3200' }, p_opciones: { fuente: 'recomendacion' } })
+    && (await esta(q, mi2)) === 0 && av2.includes(T8('433.20').replace(/\.$/, '')), JSON.stringify([l && l.args, av2]));
+
+  // ---- 3. LO EXACTO FRENA: hay una factura por ese monto justo ----
+  await conGuion(q, 'cf45_exacto');
+  const mx = G.cf45_exacto[0].resp.movimiento, FR = G.cf45_exacto[1].resp;
+  c = await fila(q, mx);
+  const aviso = await plano(c.locator('[data-bn-aviso]'));
+  ok('Lo de esa persona ya estaba recordado como suyo, pero para ESTE depósito hay una factura por cobrar de ese monto justo: la tarjeta AVISA en vez de proponerlo (no adivina, y dice las dos salidas), sin «Así es»',
+    /^Lo de ZZ Inquilino Doce me dijiste que es tuyo, pero esta vez la factura #ZZ-451 de ZZ Taller Tres tiene por cobrar justo este monto\. No adivino: si es el pago de un cliente, elige «El pago de una factura»; si es tuyo, elige «Es mío, no de la empresa» y escribe por qué\. Las dos están en «Más opciones»\.$/.test(aviso)
+    && (await c.locator('[data-bn-caja="rec"]').count()) === 0 && (await c.locator('[data-bn-asi]').count()) === 0, aviso);
+  await abrirMas(q, c); await elegir(q, c, 'mio/mio');
+  await c.locator('[data-bn-cat-campos] [name="bn_motivo"]').fill(C.linea);
+  n0 = llamadas.length;
+  await hacer(q, c, n0, '[data-bn-cat-asi]');
+  const fr = c.locator('[data-bn-cat] [data-bn-freno]'), cm = c.locator('[data-bn-cat] .ct-bn-motivo'), ta = c.locator('[data-bn-cat] [data-bn-motivo]');
+  const frT = await plano(fr);
+  ok('(7) «Es mío» con su línea, y la base FRENA: arriba sale el «Ojo» con la factura que cuadra justo, y debajo la caja del porqué ABIERTA Y VACÍA (ni un porqué puesto por la app ni la línea repetida); nada se registró y la línea escrita sigue en su caja',
+    cuantas(n0, 'fn_bandeja_hacer') === 1 && await fr.isVisible() && frT === FR.por_que && /^Ojo: la factura #ZZ-451 de ZZ Taller Tres tiene por cobrar justo este monto\. Si este depósito es el pago de un cliente, regístralo como su cobro \(está en «Más opciones»\)\. Si de verdad es tuyo, escribe por qué\.$/.test(frT)
+    && await cm.isVisible() && (await ta.inputValue()) === '' && !(await ta.getAttribute('placeholder')) && llano(await cm.locator('[data-bn-motivo-et]').textContent()) === 'Si aun así es eso, escribe por qué (queda escrito en el libro)'
+    && (await c.locator('[data-bn-cat-campos] [name="bn_motivo"]').inputValue()) === C.linea && (await esta(q, mx)) === 1 && sinJerga(frT), JSON.stringify([frT, await ta.inputValue()]));
+  n0 = llamadas.length;
+  await c.locator('[data-bn-cat-asi]').click(); await q.waitForTimeout(250);
+  ok('…un segundo «Así es» sin escribir el porqué no llama a nada: lo pide', cuantas(n0, 'fn_bandeja_hacer') === 0 && (await plano(c.locator('[data-bn-cat] .ct-bn-res'))) === FALTA && (await esta(q, mx)) === 1);
+  await ta.fill(C.porque);
+  n0 = llamadas.length;
+  await hacer(q, c, n0, '[data-bn-cat-asi]');
+  l = ultima(n0, 'fn_bandeja_hacer');
+  ok('…con el porqué escrito DESPUÉS de leer el freno, entra: la llamada lleva la línea y el porqué juntos y la huella de ese freno',
+    cuantas(n0, 'fn_bandeja_hacer') === 1 && !!l && igual(l.args, { p_movimiento: mx, p_accion: 'personal', p_datos: { tipo: 'mio' }, p_opciones: { fuente: 'mas', motivo: `${C.linea}. ${C.porque}`, visto: FR.freno, recordar: true } })
+    && (await esta(q, mx)) === 0, JSON.stringify(l && l.args));
+
+  // ---- 3b. LA DEVOLUCIÓN sigue como antes: dos pasos, ahora con su tipo ----
+  await conGuion(q, 'cf45_dev');
+  const mv = G.cf45_dev[0].resp.movimiento, FD = G.cf45_dev[1].resp;
+  c = await fila(q, mv); await abrirMas(q, c); await elegir(q, c, 'mio/devolucion_mia');
+  n0 = llamadas.length;
+  await hacer(q, c, n0, '[data-bn-cat-asi]');
+  l = ultima(n0, 'fn_bandeja_hacer');
+  const frD = await plano(c.locator('[data-bn-cat] [data-bn-freno]'));
+  ok('«La devolución de algo mío» va como antes, en dos pasos: el primer «Así es» manda «personal» con el tipo «devolucion» y sin porqué; la puerta frena (hay facturas por cobrar mayores) y pide el porqué',
+    !!l && igual(l.args, { p_movimiento: mv, p_accion: 'personal', p_datos: { tipo: 'devolucion' }, p_opciones: { fuente: 'mas', recordar: true } }) && frD === FD.por_que && await c.locator('[data-bn-cat] .ct-bn-motivo').isVisible() && (await esta(q, mv)) === 1,
+    JSON.stringify([l && l.args, frD]));
+  await c.locator('[data-bn-cat] [data-bn-motivo]').fill(C.dev);
+  n0 = llamadas.length;
+  await hacer(q, c, n0, '[data-bn-cat-asi]');
+  l = ultima(n0, 'fn_bandeja_hacer');
+  const av3 = await plano(q.locator('#toast'));
+  ok('…y con el porqué escrito entra, con el texto de la devolución (no el de «es tuyo»)',
+    !!l && igual(l.args, { p_movimiento: mv, p_accion: 'personal', p_datos: { tipo: 'devolucion' }, p_opciones: { fuente: 'mas', motivo: C.dev, visto: FD.freno, recordar: true } }) && (await esta(q, mv)) === 0
+    && /Es la devolución de algo tuyo \(un cargo personal que te devolvieron\): entran \$77\.30 y baja lo que llevas retirado/.test(av3), JSON.stringify([l && l.args, av3]));
+
+  // ---- 4. EL «DÍMELO» QUE NO SE PUDO DEJAR LISTO, CON LAS RESPUESTAS DE LA BASE COMO BOTONES ----
+  await conGuion(q, 'cf45_dimelo');
+  const md = G.cf45_dimelo[0].resp.movimiento, BOT = [['mio/mio', 'Es mío, no de la empresa'], ['prestamo/mio_prestado', 'Se lo presto a la empresa'], ['ingresos/otro_ingreso', 'Es de la empresa (otro ingreso del negocio)']];
+  const botones = c => c.locator('[data-bn-prop] [data-bn-resp] [data-bn-resp-k]').evaluateAll(bs => bs.map(x => [x.dataset.bnRespK, x.textContent, x.disabled]));
+  c = await fila(q, md);
+  await c.locator('[data-bn-frase]').fill(C.frase);
+  n0 = llamadas.length;
+  await c.locator('[data-bn-enviar]').click(); await esperarLlamada(q, n0, 'contador:dimelo'); await pintado(q); await q.waitForTimeout(300);
+  const faltaT = await plano(c.locator('[data-bn-prop] [data-bn-dim-estado="falta"]')), bs1 = await botones(c);
+  ok('(4) Un «Dímelo» que no se pudo dejar listo en un depósito («es la renta de una casa»: la IA pregunta si la casa es suya o de la empresa): debajo salen «Si es una de estas, tócala y confírmala:» y un botón por cada respuesta que da la base; nada se registró ni quedó una propuesta esperando',
+    /^No lo pude dejar listo\.\s?La IA dice: ¿La casa es tuya o de la empresa\?$/.test(faltaT) && (await plano(c.locator('[data-bn-prop] .ct-bn-resp-h'))) === T6 && igual(bs1, BOT.map(x => [...x, false]))
+    && (await c.locator('[data-bn-caja="dim"]').count()) === 0 && cuantas(n0, 'fn_bandeja_hacer') + cuantas(n0, 'fn_bandeja_aprobar') === 0, JSON.stringify([faltaT, bs1]));
+  n0 = llamadas.length;
+  await c.locator('[data-bn-resp-k="mio/mio"]').click(); await q.waitForTimeout(250);
+  const tras = async () => ({ abierto: await c.locator('[data-bn-mas]').evaluate(d => d.open), elegida: await c.locator('[data-bn-cat-sel]').inputValue(), linea: await c.locator('[data-bn-cat-campos] [name="bn_motivo"]').inputValue(),
+    foco: await c.locator('[data-bn-cat-asi]').evaluate(e => e === document.activeElement), llamo: cuantas(n0, 'fn_bandeja_hacer') });
+  const t1 = await tras(), p1 = await plano(c.locator('[data-bn-cat-campos] [data-bn-pista]'));
+  ok('…tocar «Es mío, no de la empresa» NO registra nada: abre «Más opciones» con esa respuesta elegida, su pista a la vista, la caja ya rellena con su frase y el foco en «Así es»',
+    igual(t1, { abierto: true, elegida: 'mio/mio', linea: C.frase, foco: true, llamo: 0 }) && p1 === T4 && (await esta(q, md)) === 1, JSON.stringify([t1, p1]));
+  await c.locator('[data-bn-resp-k="prestamo/mio_prestado"]').click(); await q.waitForTimeout(250); const t2 = await tras();
+  await c.locator('[data-bn-resp-k="ingresos/otro_ingreso"]').click(); await q.waitForTimeout(250); const t3 = await tras();
+  ok('…y los otros dos botones hacen lo mismo con su respuesta (prestarlo a la empresa; un ingreso del negocio): la eligen en la lista y rellenan su caja, sin registrar',
+    igual(t2, { abierto: true, elegida: 'prestamo/mio_prestado', linea: C.frase, foco: true, llamo: 0 }) && igual(t3, { abierto: true, elegida: 'ingresos/otro_ingreso', linea: C.frase, foco: true, llamo: 0 }), JSON.stringify([t2, t3]));
+  // (otra sesión: la Bandeja leída otra vez trae el punto muerto y sus respuestas guardadas por la base)
+  { const z = await abrir('dimelo-leido');
+    await z.q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = Date.now(); });
+    await ve(z.q, 'bandeja');
+    const c2 = await fila(z.q, md), bs2 = await botones(c2), falta2 = await plano(c2.locator('[data-bn-prop] [data-bn-dim-estado="falta"]'));
+    ok('…al abrir la Bandeja en otra sesión, el punto muerto sigue ahí con sus botones y su frase (los guardó la base con la pregunta)',
+      igual(bs2, BOT.map(x => [...x, false])) && /^No lo pude dejar listo\.\s?La IA dice: ¿La casa es tuya o de la empresa\?$/.test(falta2) && (await c2.locator('[data-bn-frase]').inputValue()) === C.frase, JSON.stringify([bs2, falta2]));
+    await c2.locator('[data-bn-resp-k="mio/mio"]').click(); await z.q.waitForTimeout(250);
+    const linea2 = await c2.locator('[data-bn-cat-campos] [name="bn_motivo"]').inputValue();
+    n0 = llamadas.length;
+    await hacer(z.q, c2, n0, '[data-bn-cat-asi]');
+    l = ultima(n0, 'fn_bandeja_hacer');
+    ok('…y la respuesta elegida se registra con su «Así es» de siempre, por la lista: «personal» con el tipo «mio» y su frase como la línea del libro',
+      linea2 === C.frase && cuantas(n0, 'fn_bandeja_hacer') === 1 && !!l && igual(l.args, { p_movimiento: md, p_accion: 'personal', p_datos: { tipo: 'mio' }, p_opciones: { fuente: 'mas', motivo: C.frase, recordar: true } })
+      && (await z.q.locator(`.ct-mov[data-id="${md}"]`).count()) === 0, JSON.stringify([linea2, l && l.args]));
+    await z.cx.close(); }
+  // (sin el código del teléfono: los botones salen apagados, como los demás)
+  { b19Reset(); b19Guion('cf45_dimelo'); b19PasoG('guardar'); conCodigo(false);
+    const z = await abrir('sin-codigo');
+    await z.q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = Date.now(); });
+    await ve(z.q, 'bandeja');
+    const c2 = await fila(z.q, md), bs3 = await botones(c2);
+    ok('Sin el código del teléfono, los botones de las respuestas salen apagados (como «Así es» y «Dímelo»)', igual(bs3, BOT.map(x => [...x, true])), JSON.stringify(bs3));
+    await z.cx.close(); conCodigo(true); }
+
+  // ---- 5. PUNTO MUERTO SIN RESPUESTAS (un cargo): como antes ----
+  await conGuion(q, null);
+  c = await fila(q, ID.zp1);
+  await c.locator('[data-bn-frase]').fill(F19.dimelo.frenada.frase);
+  n0 = llamadas.length;
+  await c.locator('[data-bn-enviar]').click(); await esperarLlamada(q, n0, 'contador:dimelo'); await pintado(q); await q.waitForTimeout(300);
+  ok('(5) Un «Dímelo» que no se pudo dejar listo SIN respuestas de la base (un cargo): como antes, ni la frase «Si es una de estas…» ni botones',
+    (await c.locator('[data-bn-prop] [data-bn-dim-estado="falta"]').count()) === 1 && (await c.locator('[data-bn-prop] [data-bn-resp]').count()) === 0 && (await c.locator('[data-bn-prop] .ct-bn-resp-h').count()) === 0, await plano(c.locator('[data-bn-prop]')));
+
+  // ---- 8. UNA BASE DE ANTES (sin este cambio): nada nuevo se ve y nada se rompe ----
+  await conGuion(q, null, () => { estado.c17Antes = true; });
+  c = await fila(q, ID.dp1); await abrirMas(q, c);
+  const gAntes = await grupos(c);
+  await elegir(q, c, 'ingresos/devolucion_mia'); const aDev = [await c.locator('[data-bn-cat-campos] [data-bn-pista]').count(), await c.locator('[data-bn-cat-campos] [name="bn_motivo"]').count(), await c.locator('[data-bn-cat-asi]').count()];
+  await elegir(q, c, 'prestamo/mio_prestado'); const aPre = [await c.locator('[data-bn-cat-campos] [data-bn-pista]').count(), await c.locator('[data-bn-cat-campos] [name="bn_motivo"]').count()];
+  await c.locator('[data-bn-frase]').fill(F19.dimelo.falta.frase);
+  n0 = llamadas.length;
+  await c.locator('[data-bn-enviar]').click(); await esperarLlamada(q, n0, 'contador:dimelo'); await pintado(q); await q.waitForTimeout(300);
+  ok('(8) Con una base de ANTES de este cambio (su lista sin el grupo «Es mío» ni pistas, su «Dímelo» sin respuestas) no se ve nada nuevo: la lista de siempre, «La devolución de algo mío» sin pista ni caja, el préstamo con su caja y sin pista, y el punto muerto sin botones',
+    igual(gAntes, DEP_ANTES) && igual(aDev, [0, 0, 1]) && igual(aPre, [0, 1]) && (await c.locator('[data-bn-prop] [data-bn-dim-estado="falta"]').count()) === 1 && (await c.locator('[data-bn-prop] [data-bn-resp]').count()) === 0,
+    JSON.stringify([gAntes, aDev, aPre]));
+  // (y con la base de hoy, ese mismo punto muerto trae su botón; una respuesta que no está en la lista de la base no sale)
+  await conGuion(q, null);
+  c = await fila(q, ID.dp1);
+  await c.locator('[data-bn-frase]').fill(F19.dimelo.falta.frase);
+  n0 = llamadas.length;
+  await c.locator('[data-bn-enviar]').click(); await esperarLlamada(q, n0, 'contador:dimelo'); await pintado(q); await q.waitForTimeout(300);
+  const bsHoy = await botones(c);
+  await conGuion(q, null, () => { estado.c17Antes = 'lista'; });
+  c = await fila(q, ID.dp1);
+  await c.locator('[data-bn-frase]').fill(F19.dimelo.falta.frase);
+  n0 = llamadas.length;
+  await c.locator('[data-bn-enviar]').click(); await esperarLlamada(q, n0, 'contador:dimelo'); await pintado(q); await q.waitForTimeout(300);
+  ok('…con la base de hoy ese mismo punto muerto trae su botón («Es mío, no de la empresa»); y una respuesta que NO está en la lista que dio la base no sale (ni su frase de encima)',
+    igual(bsHoy, (F19.dimelo.falta.guardado.respuestas || []).map(x => [x.k, x.nombre, false])) && bsHoy.length >= 1 && (await c.locator('[data-bn-prop] [data-bn-resp-k]').count()) === 0 && (await c.locator('[data-bn-prop] .ct-bn-resp-h').count()) === 0
+    && (await c.locator('[data-bn-prop] [data-bn-dim-estado="falta"]').count()) === 1, JSON.stringify(bsHoy));
+
+  await cx.close();
+
+  estado.c17 = false; estado.c18 = false; b19Reset();
+  estado.mfaFactores = []; estado.sesionAal = undefined;
+}
+
+// (23-dic, C-F45) LA VENTANA ENTRE PEGAR EL ARREGLO Y PUBLICAR LA PANTALLA: la base de hoy con la PANTALLA PUBLICADA ANTES de C-F45.
+// NO va en la corrida entera: solo tiene sentido con ese js/conta.js de antes. Se corre con SOLO=cf45antes en una copia del árbol
+// que lleve esa pantalla (README, «C-F45»). Lo que comprueba: que en esa ventana nada se registra mal. La base es la capturada (el
+// guion cf45_antes: lo que esa pantalla manda, mandado a la base de hoy)
+async function escenaCF45Antes(b, errs) {
+  const ID = F19.ids, C = F19.cf45, G = F19.guiones.cf45_antes, { ma1, ma2 } = G[0].resp, FR = G[1].resp;
+  estado.c17 = true; estado.c18 = true; b19Reset();
+  estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
+  const cx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  await simular(cx, 'dueno');
+  const q = await cx.newPage(); q.on('pageerror', e => errs.push('cf45antes: ' + String(e).slice(0, 200)));
+  await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+  await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+  await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q);
+  const ve = async k => { await q.evaluate(k => window.MXP_CONTA.ir(k, {}), k); await pintado(q); };
+  const llano = t => String(t || '').replace(/\s+/g, ' ').trim(), plano = async loc => llano((await loc.allTextContents()).join(' '));
+  const ultima = (n0, fn) => desde(n0).filter(l => l.fn === fn).pop(), cuantas = (n0, fn) => desde(n0).filter(l => l.fn === fn).length;
+  const orden = x => Array.isArray(x) ? x.map(orden) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, orden(x[k])])) : x;
+  const igual = (x, y) => JSON.stringify(orden(x)) === JSON.stringify(orden(y));
+  const esta = id => q.locator(`.ct-mov[data-id="${id}"]`).count();
+  const hacer = async (c, n0, boton) => { await c.locator(boton).click(); await esperarLlamada(q, n0, 'fn_bandeja_hacer'); await pintado(q); await q.waitForTimeout(200); };
+  const conGuion = async nombre => { b19Reset(); if (nombre) b19Guion(nombre); await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bj.abierta = null; s.bn.solo.el = Date.now(); }); await ve('resumen'); await ve('bandeja'); };
+  let c, n0, l;
+  await conGuion('cf45_antes');
+  c = await fila(q, ma1);
+  await c.locator('[data-bn-mas] > summary').click(); await q.waitForTimeout(150);
+  const delMio = await c.locator('[data-bn-cat-sel] optgroup[label="Es mío"] option').evaluateAll(os => os.map(o => o.value));
+  await c.locator('[data-bn-cat-sel]').selectOption('mio/mio'); await q.waitForTimeout(150);
+  const campos = c.locator('[data-bn-cat-campos]');
+  ok('(la pantalla de antes con la base de hoy) La opción nueva YA sale en la lista de un depósito (la lista la da la base), pero esa pantalla no enseña ni su explicación ni su caja',
+    igual(delMio, ['mio/mio', 'mio/devolucion_mia']) && (await campos.locator('[data-bn-pista]').count()) === 0 && (await campos.locator('[name="bn_motivo"]').count()) === 0 && (await c.locator('[data-bn-cat-asi]').count()) === 1, JSON.stringify(delMio));
+  n0 = llamadas.length;
+  await hacer(c, n0, '[data-bn-cat-asi]');
+  l = ultima(n0, 'fn_bandeja_hacer');
+  const frT = await plano(c.locator('[data-bn-cat] [data-bn-freno]'));
+  ok('…su «Así es» manda «personal» SIN tipo y sin línea: la base NO lo registra de una vez; frena como antes (hay facturas mayores por cobrar) y pide el porqué',
+    cuantas(n0, 'fn_bandeja_hacer') === 1 && !!l && igual(l.args, { p_movimiento: ma1, p_accion: 'personal', p_datos: {}, p_opciones: { fuente: 'mas', recordar: true } }) && frT === FR.por_que && /^Hay facturas por cobrar mayores que este depósito/.test(frT)
+    && await c.locator('[data-bn-cat] .ct-bn-motivo').isVisible() && (await esta(ma1)) === 1, JSON.stringify([l && l.args, frT]));
+  await c.locator('[data-bn-cat] [data-bn-motivo]').fill(C.antes);
+  n0 = llamadas.length;
+  await hacer(c, n0, '[data-bn-cat-asi]');
+  l = ultima(n0, 'fn_bandeja_hacer');
+  const av = await plano(q.locator('#toast'));
+  ok('…con el porqué escrito entra, en dos pasos: queda donde debe (baja lo que lleva retirado), con el texto de la devolución (el libro queda igual; solo ese texto no es el mejor)',
+    !!l && igual(l.args, { p_movimiento: ma1, p_accion: 'personal', p_datos: {}, p_opciones: { fuente: 'mas', motivo: C.antes, visto: FR.freno, recordar: true } }) && (await esta(ma1)) === 0
+    && /Es la devolución de algo tuyo \(un cargo personal que te devolvieron\): entran \$431\.30 y baja lo que llevas retirado/.test(av), JSON.stringify([l && l.args, av]));
+  c = await fila(q, ma2);
+  const recT = await plano(c.locator('[data-bn-caja="rec"] [data-bn-t]'));
+  n0 = llamadas.length;
+  await hacer(c, n0, '[data-bn-asi]');
+  l = ultima(n0, 'fn_bandeja_hacer');
+  ok('…y lo siguiente de esa persona sale recomendado de memoria como suyo, y esa pantalla lo registra con un toque (reenvía tal cual lo que la base recomendó)',
+    recT === `Es tuyo, no de la empresa: $433.30 que entran y bajan lo que llevas retirado (no es una venta ni un ingreso del negocio).`
+    && cuantas(n0, 'fn_bandeja_hacer') === 1 && !!l && igual(l.args, { p_movimiento: ma2, p_accion: 'personal', p_datos: { tipo: 'mio', cuenta: '3200' }, p_opciones: { fuente: 'recomendacion' } }) && (await esta(ma2)) === 0, JSON.stringify([recT, l && l.args]));
+  // (el «Dímelo» que no se pudo dejar listo: la base manda sus respuestas, y esa pantalla no las enseña: se elige en «Más opciones»)
+  await conGuion(null);
+  c = await fila(q, ID.dp1);
+  await c.locator('[data-bn-frase]').fill(F19.dimelo.falta.frase);
+  n0 = llamadas.length;
+  await c.locator('[data-bn-enviar]').click(); await esperarLlamada(q, n0, 'contador:dimelo'); await pintado(q); await q.waitForTimeout(300);
+  ok('…un «Dímelo» que no se pudo dejar listo se ve como antes (sin botones: se elige en «Más opciones»), y no registra nada',
+    (await c.locator('[data-bn-prop] [data-bn-dim-estado="falta"]').count()) === 1 && (await c.locator('[data-bn-prop] button').count()) === 0 && cuantas(n0, 'fn_bandeja_hacer') + cuantas(n0, 'fn_bandeja_aprobar') === 0, await plano(c.locator('[data-bn-prop]')));
+  await cx.close();
+  estado.c17 = false; estado.c18 = false; b19Reset();
+  estado.mfaFactores = []; estado.sesionAal = undefined;
+}
+
 (async () => {
   await new Promise(r => srv.listen(8873, r));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
@@ -8690,6 +9090,26 @@ async function escenaS18(b, errs) {
     console.log('pantalla.js · SOLO la semana del 18-dic (lo que entra solo con un cargo frenado, las visitas que se cruzan, desmarcar un cobro)\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo la semana del 18-dic)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (23-dic) SOLO=cf45: solo «es mío, no de la empresa» en un depósito (C-F45) y la etiqueta «obra:» de la tarjeta
+  if (process.env.SOLO === 'cf45') {
+    await escenaCF45(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO «es mío, no de la empresa» en un depósito (la lista, la memoria, lo exacto que frena, las respuestas del «Dímelo») y la etiqueta «obra:»\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo C-F45 y la etiqueta «obra:»)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (23-dic) SOLO=cf45antes: la base de hoy con la pantalla publicada ANTES de C-F45 (en una copia del árbol con ese js/conta.js)
+  if (process.env.SOLO === 'cf45antes') {
+    await escenaCF45Antes(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO la pantalla de antes de C-F45 con la base de hoy (la ventana entre pegar el arreglo y publicar)\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo la pantalla de antes con la base de hoy)');
     process.exit(malas ? 1 : 0);
   }
   // (14-dic) SOLO=lote1: solo lo que la Bandeja pide después de contestar (el lote 1 de la lentitud; también va dentro de f19)
@@ -15827,6 +16247,8 @@ async function escenaS18(b, errs) {
   await escenaInt15(b, errs);
   // (18-dic) la semana del 18-dic: C-F40, C-F41 lote 2 y C-F38
   await escenaS18(b, errs);
+  // (23-dic, C-F45) «es mío, no de la empresa» en un depósito, y la etiqueta «obra:» de la tarjeta
+  await escenaCF45(b, errs);
   ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
   console.log('pantalla.js · la pantalla del banco con la base simulada\n' + R.join('\n'));

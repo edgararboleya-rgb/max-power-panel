@@ -1097,6 +1097,125 @@ const dimelo = {};
 }
 console.log(`  «Dímelo»: ${Object.keys(dimelo).length} casos`);
 
+// (23-dic, C-F45) «ES MÍO, NO DE LA EMPRESA» EN UN DEPÓSITO. Cuatro guiones, cada uno en una transacción que se deshace; «inicio»
+// devuelve los movimientos que llegaron. Lo que cada paso manda queda en `cf45.hacer` (pantalla.js comprueba que la pantalla manda eso):
+//   · cf45: llegan dos Zelle de una persona y un depósito con nombre de empresa. El primero se registra desde la lista, «Es mío, no
+//     de la empresa», con su línea y «Recordarlo»: entra en UNA llamada (el banco solo suponía una parte de una factura mayor). El
+//     segundo sale recomendado de memoria como suyo, sin pedir porqué, y entra con un toque;
+//   · cf45_exacto: lo de esa persona ya está recordado como suyo, y llega un depósito para el que hay una factura por ese monto exacto
+//     fechada DESPUÉS: la tarjeta avisa en vez de proponer; «mío» con su línea frena (el «Ojo» con la factura); leído y con su porqué, entra;
+//   · cf45_dimelo: el «Dímelo» que no se pudo dejar listo (la IA pregunta si la casa es suya o de la empresa): la base da las tres
+//     respuestas que la tarjeta enseña como botones, también al leer la Bandeja otra vez; elegida «mío», se registra por la lista;
+//   · cf45_dev: «La devolución de algo mío», como la manda la pantalla de hoy (con su tipo): sigue como antes, en dos pasos (la
+//     puerta frena porque hay facturas mayores por cobrar, y con el porqué leído entra), con su texto de devolución;
+//   · cf45_antes: LO QUE MANDA LA PANTALLA DE ANTES (la publicada sin este cambio) con la base de hoy: «personal» sin tipo desde la
+//     lista (la devolución, con sus dos pasos: freno y porqué) y, lo siguiente de esa persona, la recomendación de memoria con un toque.
+const CF45 = { linea: 'la renta de una propiedad mía', porque: 'esa factura es de otro cliente: esto es mío', frase: 'es la renta de una casa', antes: 'es dinero mío', dev: 'me devolvieron un cargo personal' };
+const cf45 = (() => {
+  const T8 = n => `Es tuyo, no de la empresa: $${n} que entran y bajan lo que llevas retirado (no es una venta ni un ingreso del negocio).`;
+  const corto = x => JSON.stringify(x).slice(0, 900), tj = (p, id) => (p.despues.leer.tarjetas || {})[id] || {};
+  // (`op`: un objeto, o —texto— la expresión SQL que lo arma con la huella del freno que acaba de contestar la base)
+  const hacerSql = (clave, datos, op) => `format($q$select fn_bandeja_hacer(%L, 'personal', '${JSON.stringify(datos)}', %L)$q$, pg_temp.mov('${clave}'), ${typeof op === 'string' ? op : `'${JSON.stringify(op)}'`})`;
+  const MAS = { fuente: 'mas', motivo: CF45.linea, recordar: true }, REC = { fuente: 'recomendacion' }, MIO = { tipo: 'mio' }, MIO_REC = { tipo: 'mio', cuenta: '3200' };
+  // la lista: el grupo «Es mío» después de «Cobro de obra», con sus dos opciones, su tipo y su pista
+  const cats = leer.categorias || [], gi = cats.findIndex(g => g.clave === 'mio'), gm = cats[gi] || {}, subs = gm.sub || [];
+  if (gi < 1 || cats[gi - 1].clave !== 'cobro' || gm.nombre !== 'Es mío' || gm.lado !== 'ingreso' || subs.map(x => `${x.clave}:${x.accion}:${x.tipo}`).join() !== 'mio:personal:mio,devolucion_mia:personal:devolucion'
+      || subs.some(x => !x.pista) || cats.some(g => g.clave !== 'mio' && (g.sub || []).some(x => x.clave === 'devolucion_mia')))
+    throw new Error('C-F45: la lista debía traer el grupo «Es mío» después de «Cobro de obra», con sus dos opciones (tipo y pista): ' + corto(cats.map(g => [g.clave, (g.sub || []).map(x => x.clave)])));
+  // -- cf45
+  guiones.cf45 = guion('cf45', `
+    perform pg_temp.llega('mi1', 3, 431.20, 'Zelle payment from ZZ INQUILINO ONCE 45000000001');
+    perform pg_temp.llega('mi2', 1, 433.20, 'Zelle payment from ZZ INQUILINO ONCE 45000000002');
+    perform pg_temp.llega('mi3', 2, 91.20, 'ZZ CASA VERDE ACH CREDIT 45000003');
+    perform pg_temp.paso('inicio', format('select jsonb_build_object(''mi1'', %L, ''mi2'', %L, ''mi3'', %L)', pg_temp.mov('mi1'), pg_temp.mov('mi2'), pg_temp.mov('mi3')));
+    perform pg_temp.paso('mio', ${hacerSql('mi1', MIO, MAS)});
+    perform pg_temp.paso('asi', ${hacerSql('mi2', MIO_REC, REC)});`, true);
+  const hacer = {};
+  { const [a, m, s] = guiones.cf45, { mi1, mi2, mi3 } = a.resp, t1 = tj(a, mi1), t3 = tj(a, mi3), r2 = tj(m, mi2).rec || {};
+    if (t1.clase !== 'zelle_de' || t1.nombre !== 'ZZ Inquilino Once' || (t1.rec && t1.rec.accion) || t3.clase !== 'deposito' || !t3.clave || (tj(a, mi2).rec || {}).accion)
+      throw new Error('guion cf45: al principio, dos Zelle de una persona (sin recomendación) y un depósito con nombre de empresa: ' + corto([t1, tj(a, mi2), t3]));
+    if (m.resp.hecho !== true || m.resp.texto !== T8('431.20') || (m.resp.recordado || {}).texto !== 'ZZ Inquilino Once → lo que te manda es tuyo, no de la empresa' || m.despues.ids.includes(mi1)
+        || !(m.despues.leer.recientes || []).some(h => h.hecho_id === m.resp.hecho_id && h.texto === T8('431.20')))
+      throw new Error('guion cf45: «mío» con su línea, desde la lista, debía entrar en UNA llamada y quedar recordado: ' + corto(m.resp));
+    if (r2.accion !== 'personal' || r2.fuente !== 'memoria' || JSON.stringify(r2.datos) !== JSON.stringify(MIO_REC) || r2.pide_motivo || r2.texto !== T8('433.20')
+        || !/^Ya me lo dijiste antes: ZZ Inquilino Once → lo que te manda es tuyo, no de la empresa\. En el libro queda escrito que es una regla tuya\./.test(r2.porque || ''))
+      throw new Error('guion cf45: el siguiente Zelle de esa persona debía salir recomendado de memoria como suyo, sin pedir porqué: ' + corto(r2));
+    if (s.resp.hecho !== true || s.resp.texto !== T8('433.20') || s.despues.ids.includes(mi2)) throw new Error('guion cf45: la recomendación de memoria debía entrar con un toque: ' + corto(s.resp));
+    hacer.cf45 = { mio: [mi1, 'personal', MIO, MAS], asi: [mi2, 'personal', MIO_REC, REC] }; }
+  // -- cf45_exacto (una factura mayor de antes, para que el banco solo suponga una parte; y la exacta, fechada hoy: después del depósito)
+  const VISTO = { fuente: 'mas', motivo: `${CF45.linea}. ${CF45.porque}`, recordar: true };
+  guiones.cf45_exacto = guion('cf45_exacto', `
+    perform pg_temp.llega('mx0', 4, 100.20, 'Zelle payment from ZZ INQUILINO DOCE 45000000010');
+    r := pg_temp.pedir(${hacerSql('mx0', MIO, MAS)}, 'dueno');
+    if r->>'hecho' is distinct from 'true' then raise exception 'f19-capturar: el primer depósito de esa persona no se registró: %', r; end if;
+    perform pg_temp.llega('mx1', 2, 612.45, 'Zelle payment from ZZ INQUILINO DOCE 45000000011');
+    insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada, cobrada_el) overriding system value
+    values (-1900051, 'taller-ruiz-5b2n', 'ZZ-451', fn_fecha_miami(now()), 612.45, 0, false, null);
+    perform fn_puentes_correr();
+    perform pg_temp.paso('inicio', format('select jsonb_build_object(''movimiento'', %L)', pg_temp.mov('mx1')));
+    r := pg_temp.paso('freno', ${hacerSql('mx1', MIO, MAS)});
+    perform pg_temp.paso('visto', ${hacerSql('mx1', MIO, `('${JSON.stringify(VISTO)}'::jsonb || jsonb_build_object('visto', r->>'freno'))::text`)});`, true);
+  { const [a, f, v] = guiones.cf45_exacto, mov = a.resp.movimiento, rec = tj(a, mov).rec || {};
+    if (rec.accion || rec.fuente !== 'memoria' || !/^Lo de ZZ Inquilino Doce me dijiste que es tuyo, pero esta vez la factura #ZZ-451 de ZZ Taller Tres tiene por cobrar justo este monto\. No adivino: si es el pago de un cliente, elige «El pago de una factura»; si es tuyo, elige «Es mío, no de la empresa» y escribe por qué\. Las dos están en «Más opciones»\.$/.test(rec.aviso || ''))
+      throw new Error('guion cf45_exacto: con una factura por ese monto exacto, la tarjeta debía AVISAR en vez de proponerlo como suyo: ' + corto(rec));
+    if (f.resp.hecho !== false || f.resp.exacto !== true || f.resp.propio !== true || f.resp.pide_motivo !== true || !f.resp.freno || f.resp.flojo
+        || f.resp.por_que !== 'Ojo: la factura #ZZ-451 de ZZ Taller Tres tiene por cobrar justo este monto. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»). Si de verdad es tuyo, escribe por qué.')
+      throw new Error('guion cf45_exacto: «mío» con su línea debía FRENAR con el «Ojo» y la factura: ' + corto(f.resp));
+    if (v.resp.hecho !== true || v.despues.ids.includes(mov)) throw new Error('guion cf45_exacto: leído el freno y con su porqué, debía entrar: ' + corto(v.resp));
+    hacer.cf45_exacto = { freno: [mov, 'personal', MIO, MAS], visto: [mov, 'personal', MIO, { ...VISTO, visto: f.resp.freno }] }; }
+  // -- cf45_dimelo
+  const ia = { accion: 'falta', falta: '¿La casa es tuya o de la empresa?', explicacion: '' }, OP_D = { fuente: 'mas', motivo: CF45.frase, recordar: true };
+  const guardarFmt = `select fn_bandeja_dimelo_guardar(%1$L, '${DUENO}', ${dolar(CF45.frase)}, false,
+    (select jsonb_build_object('movimiento', k->'movimiento', 'lo_que_dice_edgar', k->'frase') from (select fn_bandeja_dimelo_contexto(%1$L, '${DUENO}', ${dolar(CF45.frase)}) as k) z),
+    '{}'::jsonb, ${j(ia)}, 'claude-opus-5-5', 'medium', 'f19-capturar', ${j(U)})`;
+  guiones.cf45_dimelo = guion('cf45_dimelo', `
+    perform pg_temp.llega('md1', 2, 436.20, 'Zelle payment from ZZ VECINO SESENTA 45000000021');
+    perform pg_temp.paso('inicio', format('select jsonb_build_object(''movimiento'', %L)', pg_temp.mov('md1')));
+    perform pg_temp.paso('guardar', format(${dolar(guardarFmt)}, pg_temp.mov('md1')), 'editor');
+    perform pg_temp.paso('hacer', ${hacerSql('md1', MIO, OP_D)});`, true);
+  { const [a, g, h] = guiones.cf45_dimelo, mov = a.resp.movimiento, rs = g.resp.respuestas || [], dl = tj(g, mov).dimelo || {};
+    if (g.resp.estado !== 'sin_propuesta' || g.resp.falta !== ia.falta || g.resp.falta_de_la_ia !== true
+        || JSON.stringify(rs) !== JSON.stringify([{ k: 'mio/mio', nombre: 'Es mío, no de la empresa' }, { k: 'prestamo/mio_prestado', nombre: 'Se lo presto a la empresa' }, { k: 'ingresos/otro_ingreso', nombre: 'Es de la empresa (otro ingreso del negocio)' }])
+        || JSON.stringify((dl.datos || {}).respuestas) !== JSON.stringify(rs) || dl.estado !== 'sin_propuesta' || dl.falta !== ia.falta)
+      throw new Error('guion cf45_dimelo: sin propuesta en un depósito, la base debía dar las tres respuestas, también al leer la Bandeja: ' + corto([g.resp, dl]));
+    if (h.resp.hecho !== true || h.resp.texto !== T8('436.20') || h.despues.ids.includes(mov)) throw new Error('guion cf45_dimelo: la respuesta elegida debía registrarse por la lista: ' + corto(h.resp));
+    dimelo.cf45 = { movimiento: mov, frase: CF45.frase, ia, guardado: g.resp, paso_guion: ['cf45_dimelo', 'guardar'] };
+    hacer.cf45_dimelo = { hacer: [mov, 'personal', MIO, OP_D] }; }
+  // -- cf45_dev: la devolución de algo suyo, con su tipo (la pantalla de hoy)
+  const DEV = { tipo: 'devolucion' }, D0 = { fuente: 'mas', recordar: true }, D1 = { fuente: 'mas', motivo: CF45.dev, recordar: true };
+  guiones.cf45_dev = guion('cf45_dev', `
+    perform pg_temp.llega('mv1', 2, 77.30, 'Zelle payment from ZZ VECINO SETENTA 45000000041');
+    perform pg_temp.paso('inicio', format('select jsonb_build_object(''movimiento'', %L)', pg_temp.mov('mv1')));
+    r := pg_temp.paso('freno', ${hacerSql('mv1', DEV, D0)});
+    perform pg_temp.paso('visto', ${hacerSql('mv1', DEV, `('${JSON.stringify(D1)}'::jsonb || jsonb_build_object('visto', r->>'freno'))::text`)});`, true);
+  { const [a, f, v] = guiones.cf45_dev, mov = a.resp.movimiento;
+    if (f.resp.hecho !== false || f.resp.pide_motivo !== true || !f.resp.freno || f.resp.exacto || !/^Hay facturas por cobrar mayores que este depósito/.test(f.resp.por_que || ''))
+      throw new Error('guion cf45_dev: la devolución de algo suyo, sin porqué, debía frenar y pedirlo, como antes: ' + corto(f.resp));
+    if (v.resp.hecho !== true || !/^Es la devolución de algo tuyo \(un cargo personal que te devolvieron\): entran \$77\.30 y baja lo que llevas retirado\./.test(v.resp.texto || '') || v.despues.ids.includes(mov))
+      throw new Error('guion cf45_dev: con su porqué leído debía entrar, con el texto de la devolución: ' + corto(v.resp));
+    hacer.cf45_dev = { freno: [mov, 'personal', DEV, D0], visto: [mov, 'personal', DEV, { ...D1, visto: f.resp.freno }] }; }
+  // -- cf45_antes: la pantalla de antes manda «personal» sin tipo y sin línea; el porqué, después de leer el freno
+  const V0 = { fuente: 'mas', recordar: true }, V1 = { fuente: 'mas', motivo: CF45.antes, recordar: true };
+  guiones.cf45_antes = guion('cf45_antes', `
+    perform pg_temp.llega('ma1', 3, 431.30, 'Zelle payment from ZZ INQUILINO TRECE 45000000031');
+    perform pg_temp.llega('ma2', 1, 433.30, 'Zelle payment from ZZ INQUILINO TRECE 45000000032');
+    perform pg_temp.paso('inicio', format('select jsonb_build_object(''ma1'', %L, ''ma2'', %L)', pg_temp.mov('ma1'), pg_temp.mov('ma2')));
+    r := pg_temp.paso('freno', ${hacerSql('ma1', {}, V0)});
+    perform pg_temp.paso('visto', ${hacerSql('ma1', {}, `('${JSON.stringify(V1)}'::jsonb || jsonb_build_object('visto', r->>'freno'))::text`)});
+    perform pg_temp.paso('asi', ${hacerSql('ma2', MIO_REC, REC)});`, true);
+  { const [a, f, v, s] = guiones.cf45_antes, { ma1, ma2 } = a.resp, r2 = tj(v, ma2).rec || {};
+    if (f.resp.hecho !== false || f.resp.pide_motivo !== true || !f.resp.freno || f.resp.flojo !== true || !/^Hay facturas por cobrar mayores que este depósito/.test(f.resp.por_que || ''))
+      throw new Error('guion cf45_antes: «personal» sin tipo y sin porqué (lo que manda la pantalla de antes) debía frenar y pedirlo, como antes: ' + corto(f.resp));
+    if (v.resp.hecho !== true || !/^Es la devolución de algo tuyo \(un cargo personal que te devolvieron\): entran \$431\.30 y baja lo que llevas retirado\./.test(v.resp.texto || ''))
+      throw new Error('guion cf45_antes: con su porqué leído debía entrar, con el texto de la devolución (a lo retirado por el dueño): ' + corto(v.resp));
+    if (r2.accion !== 'personal' || r2.fuente !== 'memoria' || JSON.stringify(r2.datos) !== JSON.stringify(MIO_REC) || r2.pide_motivo)
+      throw new Error('guion cf45_antes: lo recordado sin tipo de una persona por Zelle debía proponerse como suyo: ' + corto(r2));
+    if (s.resp.hecho !== true || s.resp.texto !== T8('433.30')) throw new Error('guion cf45_antes: la recomendación de memoria, reenviada tal cual, debía entrar con un toque: ' + corto(s.resp));
+    hacer.cf45_antes = { freno: [ma1, 'personal', {}, V0], visto: [ma1, 'personal', {}, { ...V1, visto: f.resp.freno }], asi: [ma2, 'personal', MIO_REC, REC] }; }
+  return { ...CF45, hacer };
+})();
+console.log('  C-F45: «es mío, no de la empresa» (la lista y la memoria, lo exacto que frena, las respuestas del «Dímelo», la pantalla de antes)');
+
 // LAS PROPUESTAS DE LA IA DE ANTES (c8), aprobadas por SU puerta (lo que hace la función de borde «contador» con «aprobar») y,
 // tercera vuelta, ANOTADAS por la Bandeja (fn_bandeja_anotar, como el dueño): el gasto general, lo personal y el gasto de obra con
 // la obra que Edgar deja en la tarjeta. Quedan en «Lo que contestaste estos días», recordadas, y se pueden deshacer (lo aprobado
@@ -1186,7 +1305,7 @@ const out = {
   que: 'La base simulada de la Bandeja nueva (c17) y de las cuentas en inglés (c18), sacada del banco de pruebas por pruebas/conta/f19-capturar.js: cada respuesta es la que dio la base, como el dueño.',
   capturado: psql('select fn_fecha_miami(now())').trim(), plantilla: PLANTILLA,
   huellas: { 'docs/conta/c17-bandeja.sql': huella('docs/conta/c17-bandeja.sql'), 'docs/conta/c18-fiscal.sql': huella('docs/conta/c18-fiscal.sql'), [SEMILLA]: huella(SEMILLA) },
-  dueno: DUENO, ids, propuesta_ia: propIA, cuentas, proyectos, bandeja, leer, facturas, validar, f30: F30, sueltas, grupo_depositos: grupoDep, guiones, cadena, dimelo, ia_aprobar: iaAprobar, ia_mas: iaMas, mas_viejo: masViejo, partes, fiscal
+  dueno: DUENO, ids, propuesta_ia: propIA, cuentas, proyectos, bandeja, leer, facturas, validar, f30: F30, sueltas, grupo_depositos: grupoDep, guiones, cadena, dimelo, cf45, ia_aprobar: iaAprobar, ia_mas: iaMas, mas_viejo: masViejo, partes, fiscal
 };
 const texto = JSON.stringify(out, null, 1);
 const sinIds = texto.replace(/casa-perez-k3m9|oficina-nch-7xq2|taller-ruiz-5b2n/g, '');
