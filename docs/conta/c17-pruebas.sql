@@ -10771,10 +10771,10 @@ end $$;
 do $$
 declare
   v_obt text; s jsonb; s2 jsonb; r jsonb; l jsonb; lp jsonb; m1 uuid; m2 uuid; m3 uuid; v_d date := pg_temp.b17_d(); v_dia text;
-  v_n bigint; v_h bigint; u jsonb;
+  v_n bigint; v_h bigint; u jsonb; v_k int; a jsonb;
   v_nom text := '(C-F44) LA RUTINA UNE EL GASTO A SU CARGO YA REGISTRADO, SIN MOVER EL LIBRO, Y LA BANDEJA LO ENSEÑA: con dos pares que dicen lo mismo, la rutina pedida para uno une ese y lo devuelve en «unidos» (con su texto); llamada otra vez no lo repite; no hay ni un asiento ni un renglón de lo hecho de más, y el gasto deja de esperar su foto. La tarea programada une el otro y lo apunta en su última corrida. La lectura entera de la Bandeja trae los dos en «Registrado solo» (con su enlace, para «Separar») y, de un tercer gasto cuyo registro dice otra obra, su aviso; la lectura de unas tarjetas no trae avisos.';
   v_esp text := 'la rutina: 1 unido (-1701451), su texto | otra vez: 0 unidos | +0 asientos, +0 hechos, solo / sin enlace, no_aplica/en_banco | '
-                'la tarea programada: unidos 1, solo | la Bandeja entera: 2 renglones con su enlace (solo, sin foto), 1 aviso (otra_obra) | '
+                'la tarea programada: une lo que quedaba por unir, solo | la Bandeja entera: 2 renglones con su enlace (solo, sin foto), 1 aviso (otra_obra) | '
                 'la de unas tarjetas: sin avisos';
 begin
   if pg_temp.b17_omitir(145, v_nom, v_esp) then return; end if;
@@ -10801,15 +10801,22 @@ begin
                     jsonb_array_length(coalesce(s2->'unidos', '[]'::jsonb)));
     v_obt := v_obt || format(' | +%s asientos, +%s hechos, %s / %s, %s', (select count(*) from asientos) - v_n, (select count(*) from bandeja_hechos) - v_h,
                              pg_temp.b17_eb_filas(-1701451), pg_temp.b17_eb_filas(-1701452), pg_temp.b17_sf_pd(-1701451));
+    -- (en una base en uso puede haber más pares esperando a la rutina, más renglones y más avisos que los de esta prueba: la tarea
+    -- programada une TODO lo que la regla dice —el segundo par de aquí, por lo menos—, y de la Bandeja se miran los de esta prueba)
+    v_k := jsonb_array_length(coalesce(pg_temp.b17_eb(null)->'unir', '[]'::jsonb));
     perform pg_temp.b17_ser('editor');
     r := fn_bandeja_solo_programado();
-    v_obt := v_obt || format(' | la tarea programada: unidos %s, %s', coalesce((select g.solo_ultimo->>'unidos' from bandeja_config g where g.id = 1), 'NO: ' || left(r::text, 300)),
+    v_obt := v_obt || format(' | la tarea programada: %s, %s',
+                             case when v_k >= 1 and (select g.solo_ultimo->>'unidos' from bandeja_config g where g.id = 1) = v_k::text then 'une lo que quedaba por unir'
+                                  else format('NO: quedaban %s y dice %s', v_k, left(r::text, 300)) end,
                              pg_temp.b17_eb_filas(-1701452));
     l := pg_temp.b17_leer('{}'::jsonb);
-    select jsonb_agg(t.x order by (t.x->'union'->>'recibo')::bigint desc) into u from jsonb_array_elements(l->'solos') t(x) where t.x ? 'union';
+    select jsonb_agg(t.x order by (t.x->'union'->>'recibo')::bigint desc) into u from jsonb_array_elements(l->'solos') t(x)
+     where t.x ? 'union' and t.x->'union'->>'recibo' in ('-1701451', '-1701452');
+    select jsonb_agg(t.x) into a from jsonb_array_elements(coalesce(l->'en_banco'->'avisos', '[]'::jsonb)) t(x) where t.x->>'recibo' in ('-1701451', '-1701452', '-1701453');
     v_obt := v_obt || format(' | la Bandeja entera: %s renglones con su enlace (%s, %s), %s aviso (%s)', jsonb_array_length(coalesce(u, '[]'::jsonb)),
                              u->0->'union'->>'origen', case when (u->0->'union'->>'tiene_foto')::boolean then 'CON FOTO' else 'sin foto' end,
-                             jsonb_array_length(coalesce(l->'en_banco'->'avisos', '[]'::jsonb)), l->'en_banco'->'avisos'->0->>'por');
+                             jsonb_array_length(coalesce(a, '[]'::jsonb)), a->0->>'por');
     if not (u->0->'union'->>'recibo' = '-1701451' and u->0->>'movimiento_id' = m1::text and u->0->'union' ? 'fila'
             and u->0->>'texto' = s->'unidos'->0->>'texto' and u->1->'union'->>'recibo' = '-1701452') then
       v_obt := v_obt || ' RENGLONES: ' || left(u::text, 500);

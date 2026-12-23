@@ -101,6 +101,22 @@
 #       registra);
 #     · la rutina registra sola los que cuadran solos (aparte de los 25 de
 #       la regla del comercio de gasolina).
+#   (23-dic, C-F44) Y CON GASTOS CUYO CARGO YA ESTABA REGISTRADO. La regla
+#   nueva (c17, fn_bandeja_en_banco) mira cada gasto de Operaciones sin foto
+#   que espera contra los cargos YA registrados, en la lectura entera y en
+#   cada pasada de la rutina. La semilla de los gastos sin foto trae ahora
+#   diez cargos más, REGISTRADOS A MANO antes de anotarse su gasto (montos
+#   de 2,800 a 2,900), y sus once gastos: tres pares ya UNIDOS (por el
+#   toque del dueño), tres que dicen lo mismo y la rutina une sola, tres
+#   que se preguntan (otra obra, otro CO, y dos gastos para un cargo: un
+#   aviso por gasto) y el que ya se dijo «son dos compras», que no se
+#   pregunta más. Todo lo
+#   de arriba se mide CON ellos (los mismos topes: 6 y 14 llamadas, 0,8 s
+#   cada una), y además:
+#     · la lectura entera trae los renglones de los pares unidos y los
+#       avisos de los que se preguntan;
+#     · la regla nueva, sola, cabe en el reloj de leer;
+#     · la rutina une sola los tres que dicen lo mismo, sin un asiento más.
 #
 # Salida: 0 todo bien · 1 algo falla · 2 no se pudo cargar. Borra su base
 # al terminar (con CONSERVAR=1 la deja). Marcas de comercios corrientes y
@@ -258,7 +274,7 @@ declare
   v_ini  date := date_trunc('month', fn_fecha_miami(now()))::date;
   v_oa   text := (select p.id from proyectos p where p.estado = 'ejecucion' order by p.id limit 1);
   v_ob   text := (select p.id from proyectos p where p.estado = 'ejecucion' order by p.id offset 1 limit 1);
-  r record; v_mov uuid; v_f date; k int := 0; n int := 0;
+  r record; v_mov uuid; v_f date; k int := 0; n int := 0; j record; v_r jsonb; v_un int := 0; v_no int := 0;
 begin
   if v_tarj is null or v_u4o is null or v_ob is null then
     raise exception 'c17-volumen: la semilla de la fase 19 debía dejar dos tarjetas y dos obras en marcha';
@@ -290,7 +306,22 @@ begin
     ('C6', false, 17, 2756.08, 'T', 'ZZ COMERCIO CINCO 0055 OCALA FL'),
     ('C7', true,  18, 2767.49, 'T', 'ZZ COMERCIO SEIS 0056 OCALA FL'),
     ('C8', false, 19, 2778.83, 'T', 'ZZ CONCRETOS BAHIA 0057 OCALA FL'),
-    ('C9', false, 20, 2789.26, 'B', 'ZZ COMERCIO SIETE 0058 OCALA FL');
+    ('C9', false, 20, 2789.26, 'B', 'ZZ COMERCIO SIETE 0058 OCALA FL'),
+    -- (23-dic, C-F44) LOS QUE SE REGISTRAN A MANO antes de anotarse su gasto (a «Material» y la obra que se dice abajo)
+    ('J0', true,   4, 2811.14, 'T', 'ZZ YESOS LIMA 0060 OCALA FL'),
+    ('J1', true,   6, 2822.25, 'T', 'ZZ CABLES NORTE 0061 OCALA FL'),
+    ('J2', true,   9, 2833.36, 'T', 'ZZ GRIFERIA SUR 0062 OCALA FL'),
+    ('J3', true,   5, 2844.47, 'T', 'ZZ LADRILLOS VEGA 0063 OCALA FL'),
+    ('J4', true,   7, 2855.58, 'T', 'ZZ PUERTAS ROBLE 0064 OCALA FL'),
+    ('J5', true,  11, 2866.69, 'T', 'ZZ AISLANTES RIO 0065 OCALA FL'),
+    ('J6', true,   8, 2877.71, 'T', 'ZZ CANALETAS MAR 0066 OCALA FL'),
+    ('J7', true,  12, 2888.82, 'T', 'ZZ TUBOS DELTA 0067 OCALA FL'),
+    ('J8', true,  13, 2899.93, 'T', 'ZZ LAMPARAS SOL 0068 OCALA FL'),
+    ('J9', true,  14, 2805.04, 'T', 'ZZ ESCALERAS PINO 0069 OCALA FL');
+  -- (C-F44) con qué obra y qué CO se registra a mano cada uno de esos
+  create temp table _sfj (caso text primary key, obra text, co text, mov uuid) on commit drop;
+  insert into _sfj (caso, obra, co) values ('J0', 'A', null), ('J1', 'B', 'CO-1'), ('J2', 'A', null), ('J3', 'B', null), ('J4', 'A', 'CO-2'),
+    ('J5', 'B', null), ('J6', 'B', null), ('J7', 'A', 'CO-1'), ('J8', 'A', null), ('J9', 'B', null);
   -- LOS GASTOS ANOTADOS EN OPERACIONES SIN FOTO (inventados). caso, más (días después del cargo), total (nulo: el del cargo), proveedor,
   -- forma de pago, últimos 4 (T: los de la tarjeta; O: los de la otra tarjeta), obra (A, B o ninguna), CO, categoría, estado, ruta
   create temp table _sfr (n serial, caso text, mas int, total numeric, prov text, metodo text, u4 text, obra text, co text, cat text,
@@ -327,6 +358,20 @@ begin
     ('C8', 0, 8336.49, 'ZZ Concretos Bahia', 'credito', null, 'B', null, 'material', 'sin_foto', null, null),
     ('C9', 0, null, 'ZZ Comercio Siete', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
     -- y los que no tienen cargo todavía (repartidos por el mes: casi cada tarjeta tiene alguno en sus días)
+    -- (23-dic, C-F44) los de los cargos YA REGISTRADOS a mano: tres que se unen en la semilla (J0–J2), tres que dicen lo mismo y esperan a
+    -- la rutina (J3–J5), y los que se preguntan: otra obra (J6), otro CO (J7), dos gastos para un cargo (J8) y el que se dirá «son dos
+    -- compras» (J9)
+    ('J0', 0, null, 'ZZ Yesos Lima', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('J1', 0, null, 'ZZ Cables Norte', 'credito', 'T', 'B', 'CO-1', 'material', 'sin_foto', null, null),
+    ('J2', 0, null, 'ZZ Griferia Sur', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('J3', 0, null, 'ZZ Ladrillos Vega', 'credito', null, 'B', null, 'material', 'sin_foto', null, null),
+    ('J4', 0, null, 'ZZ Puertas Roble', 'credito', 'T', 'A', 'CO-2', 'material', 'sin_foto', null, null),
+    ('J5', 0, null, 'ZZ Aislantes Rio', 'credito', null, 'B', null, 'material', 'sin_foto', null, null),
+    ('J6', 0, null, 'ZZ Canaletas Mar', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('J7', 0, null, 'ZZ Tubos Delta', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('J8', 0, null, 'ZZ Lamparas Sol', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('J8', 0, null, 'ZZ Lamparas Sol', 'credito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('J9', 0, null, 'ZZ Escaleras Pino', 'credito', null, 'B', null, 'material', 'sin_foto', null, null),
     (null, 0, 3101.11, 'ZZ Suelto Uno', 'credito', null, 'A', null, 'material', 'sin_foto', null, 2),
     (null, 0, 3102.22, 'ZZ Suelto Dos', 'debito', null, 'B', null, 'material', 'sin_foto', null, 6),
     (null, 0, 3103.33, 'ZZ Suelto Tres', null, null, 'A', 'CO-1', 'material', 'sin_foto', null, 10),
@@ -356,6 +401,19 @@ begin
                                   + g.mas as f) f;
       perform fn_puente_recibo(-9172000 - g.n, 'correr') from _sfr g;
       get diagnostics n = row_count;
+      -- (23-dic, C-F44) tres pares quedan UNIDOS desde la semilla (el dueño, por la Bandeja: el libro no se mueve), y de otro queda
+      -- dicho «son dos compras»
+      perform set_config('request.jwt.claims', json_build_object('sub', v_d, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+      perform set_config('request.jwt.claim.sub', v_d, true);
+      for j in select x.caso, x.mov, -9172000 - g.n as rid from _sfj x join _sfr g on g.caso = x.caso where x.caso in ('J0', 'J1', 'J2', 'J9') order by 1 loop
+        v_r := fn_bandeja_unir(j.mov, j.rid, case when j.caso = 'J9' then '{"no": true, "motivo": "c17-volumen: son dos compras"}'::jsonb else '{"une": true}'::jsonb end);
+        if v_r->>'hecho' is distinct from 'true' then
+          raise exception 'c17-volumen: la semilla no pudo contestar el par %: %', j.caso, v_r;
+        end if;
+        if j.caso = 'J9' then v_no := v_no + 1; else v_un := v_un + 1; end if;
+      end loop;
+      perform set_config('request.jwt.claims', '', true);
+      perform set_config('request.jwt.claim.sub', '', true);
       continue;
     end if;
     perform set_config('request.jwt.claims', json_build_object('sub', v_d, 'role', 'authenticated', 'aal', 'aal2')::text, true);
@@ -371,11 +429,21 @@ begin
     if r.caso = 'D8x' then
       perform fn_banco_clasificar(v_mov, '[{"cuenta": "6500"}]'::jsonb, 'c17-volumen: registrado a mano, sin unir');
     end if;
+    -- (23-dic, C-F44) los que se registran a mano antes de anotarse su gasto. El J6 se registra a la OTRA obra que dirá su gasto, y el
+    -- J7 sin el CO que dirá el suyo
+    if r.caso like 'J_' then
+      perform fn_banco_clasificar(v_mov, jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+                'cuenta', '5100', 'proyecto_id', case x.obra when 'A' then v_oa else v_ob end, 'co', x.co))),
+              'c17-volumen: registrado a mano antes de anotarse el gasto')
+         from _sfj x where x.caso = r.caso;
+      update _sfj set mov = v_mov where caso = r.caso;
+    end if;
     k := k + 1;
   end loop;
   perform set_config('request.jwt.claims', '', true);
   perform set_config('request.jwt.claim.sub', '', true);
   raise notice 'SINFOTO % cargos y % gastos', k, n;
+  raise notice 'UNIDOS % pares unidos y % dicho «son dos compras»', v_un, v_no;
 end $$;
 select 'SINFOTO_PEND ' || count(*) from movimientos_banco where estado = 'pendiente' and id_externo like 'ZZV17-SF-%';
 SQL
@@ -385,6 +453,7 @@ siembra_sin_foto() {
   ed -c "analyze" > /dev/null 2>&1
   PEND="$(ed -c "select count(*) from movimientos_banco where estado = 'pendiente'")"
   echo "     ($(sed -n 's/^.*SINFOTO \([0-9].*\)$/\1/p' "$TMP/sinfoto.out" | head -n 1) anotados en Operaciones sin foto; $PEND pendientes en la Bandeja)"
+  echo "     (C-F44: diez de esos cargos, registrados a mano antes de anotarse su gasto; $(sed -n 's/^.*UNIDOS \([0-9].*\)$/\1/p' "$TMP/sinfoto.out" | head -n 1))"
 }
 
 DUENO="$(ed -c "select id from perfiles where rol = 'dueno' and coalesce(activo, true) order by creado limit 1")"
@@ -402,7 +471,7 @@ do $$
 declare
   c_ms constant int := current_setting('vol.ms')::int;
   l jsonb; v_ids jsonb; v_vistas jsonb := '{}'::jsonb; t0 timestamptz; v_ms int; v_peor int := 0; v_tot int := 0; v_k int := 0; v_dobles int := 0;
-  v_todas int; v_prim int; v_pens int; v_grupos int; v_bytes int; v_sf int := 0;
+  v_todas int; v_prim int; v_pens int; v_grupos int; v_bytes int; v_sf int := 0; v_un int; v_av int;
 begin
   t0 := clock_timestamp();
   l := fn_bandeja_leer(jsonb_build_object('ms', c_ms));
@@ -413,6 +482,9 @@ begin
   v_grupos := jsonb_array_length(l->'grupos');
   v_bytes := length(l::text);
   select count(*) into v_sf from jsonb_each(l->'tarjetas') t where t.value->'rec'->>'sin_foto' = 'true';
+  -- (23-dic, C-F44) los renglones de los gastos unidos a un cargo ya registrado (y los dichos «son dos compras») y los avisos
+  select count(*) into v_un from jsonb_array_elements(coalesce(l->'solos', '[]'::jsonb) || coalesce(l->'recientes', '[]'::jsonb)) t where t ? 'union';
+  v_av := jsonb_array_length(coalesce(l->'en_banco'->'avisos', '[]'::jsonb));
   select coalesce(jsonb_object_agg(t.key, 1), '{}'::jsonb) into v_vistas from jsonb_each(l->'tarjetas') t where not (t.value ? 'pensando');
   v_ids := l->'faltan';
   while jsonb_array_length(v_ids) > 0 and v_k < 40 loop
@@ -425,8 +497,8 @@ begin
     select v_vistas || coalesce(jsonb_object_agg(t.key, 1), '{}'::jsonb) into v_vistas from jsonb_each(l->'tarjetas') t;
     v_ids := l->'faltan';
   end loop;
-  raise notice 'R llamadas=% R peor=% R total=% R tarjetas=% R primera=% R pensando=% R recomendadas=% R dobles=% R faltan=% R grupos=% R bytes=% R sin_foto=%',
-    v_k, v_peor, v_tot, v_todas, v_prim, v_pens, (select count(*) from jsonb_object_keys(v_vistas)), v_dobles, jsonb_array_length(v_ids), v_grupos, v_bytes, v_sf;
+  raise notice 'R llamadas=% R peor=% R total=% R tarjetas=% R primera=% R pensando=% R recomendadas=% R dobles=% R faltan=% R grupos=% R bytes=% R sin_foto=% R uniones=% R avisos=%',
+    v_k, v_peor, v_tot, v_todas, v_prim, v_pens, (select count(*) from jsonb_object_keys(v_vistas)), v_dobles, jsonb_array_length(v_ids), v_grupos, v_bytes, v_sf, v_un, v_av;
 end $$;
 SQL
 
@@ -436,6 +508,7 @@ cat > "$TMP/regla.sql" <<'SQL'
 do $$
 declare
   l jsonb; d jsonb; s jsonb; v_ids uuid[]; r record; n int := 0; v_con int := 0; v_mal int := 0; t0 timestamptz; v_lote int; v_uno numeric;
+  e jsonb; v_eb int;
 begin
   select array_agg(mb.id) into v_ids from movimientos_banco mb where mb.estado = 'pendiente';
   t0 := clock_timestamp();
@@ -452,8 +525,14 @@ begin
   end loop;
   v_uno := round((extract(epoch from clock_timestamp() - t0) * 1000 / greatest(n, 1))::numeric, 1);
   s := fn_bandeja_sin_foto(null);
-  raise notice 'R pendientes=% R con_algo=% R distintos=% R cuadran=% R unicos=% R lote_ms=% R uno_ms=%', n, v_con, v_mal, jsonb_array_length(s),
-    (select count(*) from jsonb_array_elements(s) t where (t->>'unico')::boolean), v_lote, v_uno;
+  -- (23-dic, C-F44) la regla del gasto cuyo cargo YA estaba registrado: lo que une sola y lo que pregunta, y lo que tarda
+  t0 := clock_timestamp();
+  e := fn_bandeja_en_banco('{}'::jsonb);
+  v_eb := (extract(epoch from clock_timestamp() - t0) * 1000)::int;
+  raise notice 'R pendientes=% R con_algo=% R distintos=% R cuadran=% R unicos=% R lote_ms=% R uno_ms=% R eb_ms=% R eb_unir=% R eb_avisos=% R eb_por=%', n, v_con, v_mal, jsonb_array_length(s),
+    (select count(*) from jsonb_array_elements(s) t where (t->>'unico')::boolean), v_lote, v_uno, v_eb,
+    jsonb_array_length(coalesce(e->'unir', '[]'::jsonb)), jsonb_array_length(coalesce(e->'avisos', '[]'::jsonb)),
+    (select coalesce(string_agg(t->>'por', ',' order by t->>'por'), '-') from jsonb_array_elements(coalesce(e->'avisos', '[]'::jsonb)) t);
 end $$;
 SQL
 
@@ -503,6 +582,7 @@ declare
   l jsonb; g jsonb; r jsonb; s jsonb; t0 timestamptz; v_ms int; v_peor int := 0; v_k int := 0; v_reg int := 0; v_uno uuid;
   v_antes int; v_desc text; v_cta text; v_mov uuid; i int; v_sfu int; v_sfr int;
   e jsonb; p jsonb; v_esp int; v_k3 int := 0; v_peor3 int := 0; v_reg3 int := 0; v_q3 int := 0; v_tanda text;
+  v_unir int; v_unidos int; v_as0 int; v_as1 int; v_ms0 int;
 begin
   l := fn_bandeja_leer('{"ms": 4000}');
   select y into g from jsonb_array_elements(l->'grupos') y
@@ -512,7 +592,16 @@ begin
   -- los que ya esperaban: ninguno entra solo. (23-dic, C-F43) Menos los que cuadran solos con su gasto de Operaciones sin foto, que no
   -- piden ninguna regla de comercio: esos entran en esta pasada, y se cuentan aparte
   select count(*) into v_sfu from jsonb_array_elements(fn_bandeja_sin_foto(null)) t where (t->>'unico')::boolean;
+  -- (23-dic, C-F44) y los gastos que dicen lo mismo que su cargo ya registrado se UNEN en esa pasada, sin un asiento más (los
+  -- asientos que aparecen son los de los cargos que SÍ se registran: uno por cada «registrado»)
+  v_unir := jsonb_array_length(coalesce(fn_bandeja_en_banco('{}'::jsonb)->'unir', '[]'::jsonb));
+  select count(*) into v_as0 from asientos;
+  t0 := clock_timestamp();
   s := fn_bandeja_solo(jsonb_build_object('ms', 4000));
+  v_ms0 := (extract(epoch from clock_timestamp() - t0) * 1000)::int;
+  select count(*) into v_as1 from asientos;
+  v_unidos := jsonb_array_length(coalesce(s->'unidos', '[]'::jsonb));
+  v_as1 := v_as1 - v_as0 - jsonb_array_length(s->'registrados');
   select count(*) filter (where t.value->>'sin_foto' is distinct from 'true'), count(*) filter (where t.value->>'sin_foto' = 'true')
     into v_antes, v_sfr from jsonb_array_elements(s->'registrados') t;
   -- y llegan 25 más de ese comercio
@@ -547,6 +636,8 @@ begin
     exit when not (e ? 'sigue') or v_k3 >= 60;
     p := p || jsonb_build_object('tanda', e->>'tanda', 'tras', e->'sigue');
   end loop;
+  raise notice 'R eb_unir=% R eb_unidos=% R eb_asientos=% R eb_quedan=% R primera_ms=%', v_unir, v_unidos, v_as1,
+               jsonb_array_length(coalesce(fn_bandeja_en_banco('{}'::jsonb)->'unir', '[]'::jsonb)), v_ms0;
   raise notice 'R grupo=% R n=% R llamadas=% R peor=% R registrados=% R completo=% R antes=% R sf_unicos=% R sf_solos=% R esp_esperaban=% R esp_llamadas=% R esp_peor=% R esp_registrados=% R esp_contestados=% R esp_tandas=%',
                replace(g->>'clave', ' ', '_'), (g->>'n')::int, v_k, v_peor, v_reg, s->>'completo', v_antes, v_sfu, v_sfr,
                v_esp, v_k3, v_peor3, v_reg3, v_reg3 + v_q3, (select count(distinct h.tanda) from bandeja_hechos h where h.tanda = v_tanda::uuid and not h.solo);
@@ -569,6 +660,10 @@ mide_todo() {  # mide_todo <cuántos, para decirlo> <llamadas de leer que se adm
     # (23-dic, C-F43) los cargos de los gastos sin foto: quince que cuadran y los que llevan su aviso de «se parece»
     [ "$(dato "$f-leer.out" sin_foto)" -ge 15 ] && echo "ok   las tarjetas de los cargos con un gasto de Operaciones sin foto salen con lo suyo ($(dato "$f-leer.out" sin_foto))" \
       || { echo "FALLA: solo $(dato "$f-leer.out" sin_foto) tarjetas salieron con su gasto de Operaciones sin foto (se esperan 15 o más: ¿entró la semilla de los gastos sin foto?)"; malos=1; }
+    # (23-dic, C-F44) los gastos cuyo cargo ya estaba registrado: los renglones de los cuatro contestados en la semilla (tres unidos
+    # y el «son dos compras») y los cuatro avisos (otra obra, otro CO, y los dos gastos de un mismo cargo), en la lectura entera
+    revisa "la lectura entera trae los renglones de los gastos unidos a su cargo ya registrado y los avisos de los que se preguntan" \
+      "4 renglones, 4 avisos" "$(dato "$f-leer.out" uniones) renglones, $(dato "$f-leer.out" avisos) avisos"
   fi
   echo "== $1. La regla del gasto sin foto: una vez para todos (lo que la lectura enseña) y de uno en uno (lo que se registra)"
   pide "$f-regla.out" "set local statement_timeout = 0; $(cat "$TMP/regla.sql")"
@@ -581,6 +676,12 @@ mide_todo() {  # mide_todo <cuántos, para decirlo> <llamadas de leer que se adm
       || { echo "FALLA: la semilla de los gastos sin foto no hace lo que dice: cuadran $(dato "$f-regla.out" cuadran) (12 o más), solos $(dato "$f-regla.out" unicos) (4 o más), con algo que decir $(dato "$f-regla.out" con_algo) (20 o más)"; malos=1; }
     [ "$(dato "$f-regla.out" lote_ms)" -le "$PROD_RELOJ_LEER" ] && echo "ok   la regla para todos a la vez cabe en el reloj de leer ($(dato "$f-regla.out" lote_ms) ms de $PROD_RELOJ_LEER)" \
       || { echo "FALLA: la regla para todos a la vez tardó $(dato "$f-regla.out" lote_ms) ms: no cabe en el reloj de leer ($PROD_RELOJ_LEER ms), y va en cada llamada"; malos=1; }
+    # (23-dic, C-F44) la regla del gasto cuyo cargo YA estaba registrado: va en la lectura entera y en cada pasada de la rutina
+    echo "     (C-F44: la regla del gasto cuyo cargo ya estaba registrado, $(dato "$f-regla.out" eb_ms) ms: uniría sola $(dato "$f-regla.out" eb_unir) y pregunta $(dato "$f-regla.out" eb_avisos): $(dato "$f-regla.out" eb_por))"
+    revisa "la regla del gasto cuyo cargo ya estaba registrado: los tres que dicen lo mismo se unen solos; los demás se preguntan, cada uno por lo suyo" \
+      "3 solos; dos_gastos,dos_gastos,otra_obra,otro_co" "$(dato "$f-regla.out" eb_unir) solos; $(dato "$f-regla.out" eb_por)"
+    [ -n "$(dato "$f-regla.out" eb_ms)" ] && [ "$(dato "$f-regla.out" eb_ms)" -le "$PROD_RELOJ_LEER" ] && echo "ok   esa regla cabe en el reloj de leer ($(dato "$f-regla.out" eb_ms) ms de $PROD_RELOJ_LEER)" \
+      || { echo "FALLA: la regla del gasto cuyo cargo ya estaba registrado tardó $(dato "$f-regla.out" eb_ms) ms: no cabe en el reloj de leer ($PROD_RELOJ_LEER ms), y va en la lectura entera y en cada pasada de la rutina"; malos=1; }
   fi
   echo "== $1. Leer con el reloj de fábrica, como lo llama la pantalla (se informa; nunca más de 4 s en el banco)"
   local t0 t1 ms
@@ -614,6 +715,10 @@ mide_todo() {  # mide_todo <cuántos, para decirlo> <llamadas de leer que se adm
     [ "$(dato "$f-solo.out" sf_unicos)" -ge 4 ] && [ "$(dato "$f-solo.out" sf_solos)" = "$(dato "$f-solo.out" sf_unicos)" ] \
       && echo "ok   los cargos que cuadran solos con su gasto de Operaciones sin foto entran solos ($(dato "$f-solo.out" sf_solos) de $(dato "$f-solo.out" sf_unicos))" \
       || { echo "FALLA: de los $(dato "$f-solo.out" sf_unicos) cargos que cuadran solos con su gasto sin foto (se esperan 4 o más) entraron $(dato "$f-solo.out" sf_solos)"; malos=1; }
+    # (23-dic, C-F44) y los gastos que dicen lo mismo que su cargo ya registrado se unen en esa pasada, sin un asiento más
+    revisa "la rutina une sola los gastos que dicen lo mismo que su cargo ya registrado: los tres, sin un asiento de más, y no queda ninguno por unir" \
+      "3 de 3, 0 asientos de más, quedan 0" "$(dato "$f-solo.out" eb_unidos) de $(dato "$f-solo.out" eb_unir), $(dato "$f-solo.out" eb_asientos) asientos de más, quedan $(dato "$f-solo.out" eb_quedan)"
+    echo "     (esa pasada —la que registra los que cuadran solos y une esos tres, con el reloj de fábrica—: $(dato "$f-solo.out" primera_ms) ms)"
     revisa "la rutina termina («completo»)" "true" "$(dato "$f-solo.out" completo)"
     revisa "y registra los 25 que llegaron después" "25" "$(dato "$f-solo.out" registrados)"
     [ "$(dato "$f-solo.out" registrados)" -ge 1 ] && [ "$(dato "$f-solo.out" peor)" -le "$PROD_LLAMADA_MS" ] \

@@ -58,6 +58,36 @@
 #      En las cinco: nadie muere por un bloqueo mortal (40P01), y los
 #      cuadres de la Bandeja «nada entró solo fuera de lo permitido» y
 #      «ningún gasto de Operaciones está dos veces en el libro», en verde.
+#   8. (23-dic-2026, C-F44) EL GASTO DE OPERACIONES SIN FOTO CUYO CARGO YA
+#      ESTABA REGISTRADO A MANO: se UNE a ese registro sin mover el libro
+#      (la puerta, fn_banco_casar_con con {"recibo": N, "une": …}). Cargos
+#      de la tarjeta registrados a mano y, después, sus gastos anotados sin
+#      foto; en dos sesiones de verdad:
+#      a) EL MISMO GASTO, A DOS CARGOS iguales ya registrados, a la vez
+#         (dos pantallas): la segunda espera (el candado del casado y la
+#         fila del recibo), encuentra el gasto ya unido y se niega (MX008).
+#         UN enlace vivo, nunca dos; el libro, sin un asiento más;
+#      b) EL MISMO PAR, DOS VECES a la vez (la tarea de la rutina y la
+#         pantalla): la segunda espera y contesta «ya estaba» (no cuenta
+#         como unido otra vez). UN enlace;
+#      c) se une y, con esa transacción abierta, el teléfono le pone la
+#         foto al gasto: la foto espera, y el gasto NO entra otra vez por
+#         su puente: UNA vez en el libro (el registro del cargo);
+#      d) al revés: la foto primero (el gasto entra por su puente: nada
+#         los había unido todavía) y unir con esa transacción abierta: la
+#         puerta espera, ve que el gasto ya entró al libro y se niega
+#         (MX008): no deja un enlace sobre un gasto que ya tiene su asiento.
+#         Ese gasto quedó dos veces (la foto llegó antes de unirlos), y el
+#         banco lo dice como siempre (su cuadre «ningún ticket después de
+#         clasificar»); con «Llegó su recibo» queda una;
+#      e) se une y, con esa transacción abierta, se deshace en Banco el
+#         registro del cargo: deshacer espera, reversa, y el gasto vuelve
+#         a esperar su foto (no queda unido a un asiento anulado).
+#      En las cinco: nadie muere por un bloqueo mortal (40P01), y los
+#      cuadres de c3 (el de los enlaces, y nada nuevo en rojo) y los de la
+#      Bandeja «nada entró solo fuera de lo permitido», «ningún gasto de
+#      Operaciones está dos veces en el libro» y el de los gastos unidos a
+#      un cargo ya registrado, en verde.
 # Y comprueba: fn_banco_verificar y fn_verificar_cadena en verde.
 #
 # Salida: 0 todo bien · 1 algo falla · 2 no se pudo cargar. Borra su base
@@ -339,6 +369,110 @@ revisa "7) nadie murió por un bloqueo mortal ni por otro error (solo el MX008 d
   "$(cat "$TMP"/7[abcde][0-9].out | grep -c '40P01'):$(cat "$TMP"/7[abcde][0-9].out | grep -c 'ERROR')"
 revisa "7) los cuadres de la Bandeja (20 y 25), en verde" "2" \
   "$(ed -c "begin; $APP select count(*) from fn_bandeja_control() k where k.orden in (20, 25) and k.ok; commit;" 2>&1 | tail -n 1)"
+
+echo "== 8. (C-F44) El gasto de Operaciones sin foto y su cargo YA REGISTRADO: unirlos, a la vez"
+# Siete cargos de la tarjeta ····2013 (los dos primeros, iguales), REGISTRADOS A MANO a la cuenta y la obra que dirá su gasto…
+cat > "$TMP/8-montar.sql" <<'SQL'
+create or replace function conc.qfx8() returns text language sql immutable as $f$
+  select concat_ws(E'\r\n', 'OFXHEADER:100', 'DATA:OFXSGML', 'VERSION:102', '', '<OFX>',
+    '<CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>USD<CCACCTFROM><ACCTID>372700000002013</CCACCTFROM>',
+    '<BANKTRANLIST><DTSTART>20261001<DTEND>20261031',
+    (select string_agg(format('<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261016<TRNAMT>-%s<FITID>C98%s<NAME>CONC UNIR %s</STMTTRN>',
+                              case when g <= 2 then '8801.08' else (8800 + g) || '.0' || g end, lpad(g::text, 2, '0'), g), E'\r\n' order by g)
+       from generate_series(1, 7) g),
+    '</BANKTRANLIST>', '</CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1>', '</OFX>')
+$f$;
+grant execute on function conc.qfx8() to authenticated;
+SQL
+ed -v ON_ERROR_STOP=1 -f "$TMP/8-montar.sql" > "$TMP/8-montar.out" 2>&1 || { tail -n 5 "$TMP/8-montar.out"; echo "FALLÓ montar la escena 8" >&2; exit 2; }
+ed -c "begin; $APP select 'nuevas=' || (fn_banco_importar_ofx(conc.qfx8(), null, 'amex-unir.qfx')->>'filas_nuevas'); commit;" > "$TMP/8-importar.out" 2>&1
+ed -c "begin; $APP select 'casados=' || (fn_banco_casar_todo('2100-2013', null)->>'casados'); commit;" > "$TMP/8-casar.out" 2>&1
+mov8() { ed -c "select id from movimientos_banco where id_externo = 'C98$1' and cuenta = '2100-2013'"; }
+for g in 01 02 03 04 05 06 07; do
+  ed -c "begin; $APP select 'a_mano=' || (fn_banco_clasificar('$(mov8 $g)', '[{\"cuenta\": \"5100\", \"proyecto_id\": \"$OBRA\"}]', 'c6-concurrencia: registrado a mano antes de anotarse el gasto')->>'estado'); commit;" >> "$TMP/8-a-mano.out" 2>&1
+done
+# …y DESPUÉS sus gastos, anotados sin foto (como la app: el dueño): el -9800001 vale para los dos primeros cargos
+ed -v ON_ERROR_STOP=1 -c "begin; $APP
+  insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, num_recibo)
+  overriding system value
+  select -9800000 - g, '$OBRA', null, case when g = 1 then 8801.08 else 8801 + g + (1 + g) / 100.0 end, 'Home Depot', 'c6-concurrencia: anotado sin foto, con su cargo ya registrado',
+         'sin_foto', '$DUENO', timestamptz '2026-10-15 12:00-04', date '2026-10-15', 'material', 'credito', '2013', 'UN-' || g
+    from generate_series(1, 6) g;
+  commit;" > "$TMP/8-recibos.out" 2>&1 || { tail -n 5 "$TMP/8-recibos.out"; echo "FALLÓ anotar los gastos de la escena 8" >&2; exit 2; }
+revisa "los siete cargos entraron y se registraron a mano; los seis gastos esperan su foto" "nuevas=7 7 6" \
+  "$(grep '^nuevas=' "$TMP/8-importar.out") $(grep -c '^a_mano=casado' "$TMP/8-a-mano.out") $(ed -c "select count(*) from puente_documentos where tabla = 'recibos' and documento_id::bigint between -9800006 and -9800001 and estado = 'pendiente' and codigo = 'sin_foto'")"
+N8="$(ed -c "select count(*) from asientos")"
+ROJOS8="$(ed -c "select coalesce(string_agg(control, '; ' order by control), 'ninguno') from fn_puentes_verificar() where not ok")"
+une8() { echo "select 'une=' || coalesce(r->'unido'->>'ya', '?') from (select fn_banco_casar_con('$1', '{\"recibo\": -$2, \"une\": \"$3\"}', null) as r) x;"; }
+# «enlaces del gasto que VALEN (la fila sin soltar, con su asiento vivo) / veces que ese monto está vivo en el libro / asientos vivos
+# propios del recibo / qué dice c3 / cómo está el cargo»
+vale8="u.origen <> 'no' and u.suelto_el is null and not exists (select 1 from asientos z where z.reversa_a = u.asiento_id and z.camino = 'reverso')"
+como8() {  # como8 <recibo> <monto> <movimiento>
+  echo "$(ed -c "select count(*) from puente_en_banco u where u.recibo_id = $1 and $vale8")/$(como7 "$1" "$2" "$3")"
+}
+
+# a) el mismo gasto, a dos cargos iguales ya registrados
+M1="$(mov8 01)"; M2="$(mov8 02)"
+ed -c "begin; $APP $(une8 "$M1" 9800001 toque) select pg_sleep(2); commit;" > "$TMP/8a1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(une8 "$M2" 9800001 toque) commit;" > "$TMP/8a2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "a) la primera sesión unió el gasto a su cargo" "une=false" "$(grep '^une=' "$TMP/8a1.out")"
+revisa "a) la segunda esperó, encontró el gasto ya unido al otro cargo y se negó (MX008)" "t MX008 0" \
+  "$(tarda7 "$i" "$f") $(grep -o 'MX008' "$TMP/8a2.out" | head -n 1) $(grep -c '^une=' "$TMP/8a2.out")"
+revisa "a) UN enlace vivo (con el primer cargo); el gasto, sin asiento propio; los dos cargos siguen registrados (cada uno, su asiento)" \
+  "1/2/0/no_aplica:en_banco/casado:clasificado $M1 casado" \
+  "$(como8 -9800001 8801.08 "$M1") $(ed -c "select string_agg(distinct u.movimiento_id::text, ',') from puente_en_banco u where u.recibo_id = -9800001 and $vale8") $(ed -c "select estado from movimientos_banco where id = '$M2'")"
+
+# b) el mismo par, dos veces a la vez (la rutina y la pantalla)
+M="$(mov8 03)"
+ed -c "begin; $APP $(une8 "$M" 9800002 solo) select pg_sleep(2); commit;" > "$TMP/8b1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(une8 "$M" 9800002 toque) commit;" > "$TMP/8b2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "b) la rutina los unió; la pantalla esperó y contesta «ya estaba»" "une=false t une=true" "$(grep '^une=' "$TMP/8b1.out") $(tarda7 "$i" "$f") $(grep '^une=' "$TMP/8b2.out")"
+revisa "b) UN enlace vivo; el gasto, UNA vez en el libro (el registro del cargo)" "1/1/0/no_aplica:en_banco/casado:clasificado" "$(como8 -9800002 8803.03 "$M")"
+
+# c) unir, y la foto con esa transacción abierta
+M="$(mov8 04)"
+ed -c "begin; $APP $(une8 "$M" 9800003 toque) select pg_sleep(2); commit;" > "$TMP/8c1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(foto7 9800003) commit;" > "$TMP/8c2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "c) unido; la foto esperó, y entró" "une=false t foto=puesta" "$(grep '^une=' "$TMP/8c1.out") $(tarda7 "$i" "$f") $(grep '^foto=' "$TMP/8c2.out")"
+revisa "c) el gasto, UNA vez: el registro del cargo; con su foto, el recibo NO entra otra vez por su puente" "1/1/0/no_aplica:en_banco/casado:clasificado" "$(como8 -9800003 8804.04 "$M")"
+
+# d) la foto, y unir con esa transacción abierta
+M="$(mov8 05)"
+ed -c "begin; $APP $(foto7 9800004) select pg_sleep(2); commit;" > "$TMP/8d1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(une8 "$M" 9800004 toque) commit;" > "$TMP/8d2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "d) la foto entró (nada los había unido: el recibo entra por su puente)" "foto=puesta" "$(grep '^foto=' "$TMP/8d1.out")"
+revisa "d) unir esperó a la foto, y se negó (MX008): el gasto ya tiene su asiento" "t MX008 0" "$(tarda7 "$i" "$f") $(grep -o 'MX008' "$TMP/8d2.out" | head -n 1) $(grep -c '^une=' "$TMP/8d2.out")"
+revisa "d) ningún enlace sobre un gasto que ya entró al libro: quedó dos veces (la foto llegó antes de unirlos)…" "0/2/1/contabilizado/casado:clasificado" "$(como8 -9800004 8805.05 "$M")"
+revisa "d) …y el banco se lo dice a su dueño, como siempre: el cuadre «ningún ticket después de clasificar», en rojo con ese cargo" "1" \
+  "$(ed -c "select count(*) from fn_banco_verificar() v where not v.ok and v.control like '%ningún ticket después de clasificar' and v.detalle::text like '%' || '$M' || '%'")"
+# («Llegó su recibo», lo de siempre: el dueño lo cambia por su recibo, y el registro a mano queda anulado)
+ed -c "begin; $APP select 'llego=' || (r->>'clase') || '/' || (r->>'deshecho') from (select fn_banco_casar_con('$M', '{\"recibo\": -9800004}', null) as r) x; commit;" > "$TMP/8d3.out" 2>&1
+revisa "d) …con «Llegó su recibo» queda UNA vez: el del recibo, y el cargo casado con él" "llego=recibo/clasificado 0/1/1/contabilizado/casado:recibo" "$(grep '^llego=' "$TMP/8d3.out") $(como8 -9800004 8805.05 "$M")"
+
+# e) unir, y deshacer en Banco el registro del cargo con esa transacción abierta
+M="$(mov8 06)"
+ed -c "begin; $APP $(une8 "$M" 9800005 toque) select pg_sleep(2); commit;" > "$TMP/8e1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(deshacer7 "$M") commit;" > "$TMP/8e2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "e) unido; deshacer esperó, y deshizo" "une=false t deshecho=pendiente" "$(grep '^une=' "$TMP/8e1.out") $(tarda7 "$i" "$f") $(grep '^deshecho=' "$TMP/8e2.out")"
+revisa "e) el gasto no queda unido a un asiento anulado (su fila ya no vale): vuelve a esperar su foto, y no está en el libro" "0/0/0/pendiente:sin_foto/pendiente" "$(como8 -9800005 8806.06 "$M")"
+
+revisa "8) nadie murió por un bloqueo mortal ni por otro error (solo los MX008 de a y d)" "0:2" \
+  "$(cat "$TMP"/8[abcde][0-9].out | grep -c '40P01'):$(cat "$TMP"/8[abcde][0-9].out | grep -c 'ERROR')"
+revisa "8) el libro solo creció en lo que debía: el asiento del recibo de d), el reverso de su registro a mano y el reverso de e)" "3" "$(( $(ed -c "select count(*) from asientos") - N8 ))"
+revisa "8) los puentes (c3): el cuadre de los enlaces en verde, y nada nuevo en rojo" "t $ROJOS8" \
+  "$(ed -c "select ok from fn_puentes_verificar() where control = 'enlaces'") $(ed -c "select coalesce(string_agg(control, '; ' order by control), 'ninguno') from fn_puentes_verificar() where not ok")"
+revisa "8) los cuadres de la Bandeja (20, 25 y 26), en verde" "3" \
+  "$(ed -c "begin; $APP select count(*) from fn_bandeja_control() k where k.orden in (20, 25, 26) and k.ok; commit;" 2>&1 | tail -n 1)"
 
 revisa "fn_banco_verificar: nada en rojo" "ninguno" "$(ed -c "select coalesce(string_agg(control, ', '), 'ninguno') from fn_banco_verificar() where not ok")"
 revisa "el libro sigue sano (fn_verificar_cadena)" "ninguno" "$(ed -c "select coalesce(string_agg(control, ', '), 'ninguno') from fn_verificar_cadena() where not ok")"
