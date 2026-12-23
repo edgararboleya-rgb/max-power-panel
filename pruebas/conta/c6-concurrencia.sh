@@ -34,7 +34,7 @@
 #   7. (20-dic-2026, C-F43) EL CARGO CON SU GASTO DE OPERACIONES SIN FOTO,
 #      Y LA FOTO DE ESE GASTO, A LA VEZ. La regla de ese gasto es de la
 #      Bandeja nueva: para esta escena se pegan encima Vault (el simulacro),
-#      c7, s1, p1, c8 y c17. Cuatro gastos anotados sin foto y sus cuatro
+#      c7, s1, p1, c8 y c17. Cinco gastos anotados sin foto y sus cinco
 #      cargos de la tarjeta, y en dos sesiones de verdad:
 #      a) la puerta registra el cargo con su gasto ({"recibo": N}) y, con
 #         esa transacción abierta, el teléfono le pone la foto (📷): la foto
@@ -46,7 +46,16 @@
 #         y el recibo entra por su puente; UNA vez;
 #      d) la foto primero y deshacer con esa transacción abierta: deshacer
 #         espera, reversa y el recibo entra por su puente; UNA vez.
-#      En las cuatro: nadie muere por un bloqueo mortal (40P01), y los
+#      e) (23-dic-2026, revisión) la foto primero y, con esa transacción
+#         abierta, el «Así es» DE LA BANDEJA (fn_bandeja_hacer, lo que toca
+#         Edgar en la tarjeta): espera, la puerta se niega por dentro, y la
+#         Bandeja NO devuelve el freno de la puerta tal cual (con el número
+#         interno del gasto y «míralo en su tarjeta de la Bandeja», que es
+#         donde Edgar ya está): contesta «cambio» y nombra el gasto por su
+#         día y su obra; el gasto, UNA vez (el del recibo). Es el único
+#         camino por el que esos frenos llegan a la pantalla: en una sola
+#         sesión la Bandeja ya los ve al validar.
+#      En las cinco: nadie muere por un bloqueo mortal (40P01), y los
 #      cuadres de la Bandeja «nada entró solo fuera de lo permitido» y
 #      «ningún gasto de Operaciones está dos veces en el libro», en verde.
 # Y comprueba: fn_banco_verificar y fn_verificar_cadena en verde.
@@ -236,18 +245,18 @@ su_psql -d "$BD" -f "$DIR/../seguridad/00-vault-shim.sql" > "$TMP/7-vault.out" 2
 for f in c7-plaid s1-mfa p1-stripe c8-contador c17-bandeja; do
   ed -1 -v ON_ERROR_STOP=1 -f "$DOCS/$f.sql" > "$TMP/7-$f.out" 2>&1 || { tail -n 8 "$TMP/7-$f.out"; echo "FALLÓ pegar $f.sql" >&2; exit 2; }
 done
-# Cuatro gastos anotados SIN FOTO (como la app: el dueño), y sus cuatro cargos de la tarjeta ····2013
+# Cinco gastos anotados SIN FOTO (como la app: el dueño), y sus cinco cargos de la tarjeta ····2013
 ed -v ON_ERROR_STOP=1 -c "begin; $APP
   insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, num_recibo)
   overriding system value
   select -9700000 - g, '$OBRA', null, 9012 + g + (2 + g) / 100.0, 'Home Depot', 'c6-concurrencia: anotado sin foto', 'sin_foto', '$DUENO',
          timestamptz '2026-10-15 12:00-04', date '2026-10-15', 'material', 'credito', '2013', 'SF-' || g
-    from generate_series(1, 4) g;
+    from generate_series(1, 5) g;
   commit;" > "$TMP/7-recibos.out" 2>&1 || { tail -n 5 "$TMP/7-recibos.out"; echo "FALLÓ anotar los gastos" >&2; exit 2; }
-ed -c "begin; $APP select 'nuevas=' || (fn_banco_importar_ofx(conc.qfx('2100-2013', 9003, 9006), null, 'amex-sin-foto.qfx')->>'filas_nuevas'); commit;" > "$TMP/7-importar.out" 2>&1
+ed -c "begin; $APP select 'nuevas=' || (fn_banco_importar_ofx(conc.qfx('2100-2013', 9003, 9007), null, 'amex-sin-foto.qfx')->>'filas_nuevas'); commit;" > "$TMP/7-importar.out" 2>&1
 ed -c "begin; $APP select 'casados=' || (fn_banco_casar_todo('2100-2013', null)->>'casados'); commit;" > "$TMP/7-casar.out" 2>&1
-revisa "los cuatro cargos entraron y los cuatro gastos esperan su foto" "nuevas=4 4" \
-  "$(grep '^nuevas=' "$TMP/7-importar.out") $(ed -c "select count(*) from puente_documentos where tabla = 'recibos' and documento_id in ('-9700001', '-9700002', '-9700003', '-9700004') and estado = 'pendiente' and codigo = 'sin_foto'")"
+revisa "los cinco cargos entraron y los cinco gastos esperan su foto" "nuevas=5 5" \
+  "$(grep '^nuevas=' "$TMP/7-importar.out") $(ed -c "select count(*) from puente_documentos where tabla = 'recibos' and documento_id in ('-9700001', '-9700002', '-9700003', '-9700004', '-9700005') and estado = 'pendiente' and codigo = 'sin_foto'")"
 mov7() { ed -c "select id from movimientos_banco where id_externo = 'C$1' and cuenta = '2100-2013'"; }
 # «cuántas veces está vivo ese gasto en el libro / cuántos asientos vivos propios tiene el recibo / qué dice c3 / cómo está el cargo»
 como7() {  # como7 <recibo> <monto> <movimiento>
@@ -308,8 +317,26 @@ revisa "d) registrado, y la foto entró sin otro asiento" "puerta=casado foto=pu
 revisa "d) deshacer esperó a la foto, y deshizo" "t 1" "$(tarda7 "$i" "$f") $(grep -c '^deshecho=' "$TMP/7d2.out")"
 revisa "d) el gasto, UNA vez: el del recibo, por su puente, y el cargo casado con él" "1/1/contabilizado/casado:recibo" "$(como7 -9700004 9016.06 "$M")"
 
+# e) (23-dic, revisión) la foto, y el «Así es» de la Bandeja (fn_bandeja_hacer) con esa transacción abierta
+M="$(mov7 9007)"
+hacer7() { echo "select 'hacer=' || coalesce(r->>'hecho', '?') || '/' || coalesce(r->>'cambio', 'sin cambio') || '/' || coalesce(r->>'por_que', '') from (select fn_bandeja_hacer('$1', 'gasto', '{\"recibo\": -$2}', '{\"fuente\": \"recomendacion\"}') as r) x;"; }
+ed -c "begin; $APP $(foto7 9700005) select pg_sleep(2); commit;" > "$TMP/7e1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(hacer7 "$M" 9700005) commit;" > "$TMP/7e2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "e) la foto entró" "foto=puesta" "$(grep '^foto=' "$TMP/7e1.out")"
+revisa "e) el «Así es» de la Bandeja esperó a la foto, no registró nada y lo dijo con «cambio»" "t hacer=false/true" \
+  "$(tarda7 "$i" "$f") $(grep -o '^hacer=[a-z?]*/[a-z ]*' "$TMP/7e2.out")"
+revisa "e) …en llano: el gasto por su día y su obra, sin su número interno ni «míralo en su tarjeta de la Bandeja»" "t" \
+  "$(grep '^hacer=' "$TMP/7e2.out" | python3 -c "
+import re, sys
+s = sys.stdin.read()
+ok = re.search(r'El gasto que anotaste en Operaciones \(el del 15 oct, obra [^)]+\) cambió, o ya no cuadra con este cargo\. No registré nada\.', s)
+print('t' if ok and '9700005' not in s and 'tarjeta de la Bandeja' not in s else 'f')")"
+revisa "e) el gasto, UNA vez: el del recibo, por su puente; el cargo sigue pendiente" "1/1/contabilizado/pendiente" "$(como7 -9700005 9017.07 "$M")"
+
 revisa "7) nadie murió por un bloqueo mortal ni por otro error (solo el MX008 de b)" "0:1" \
-  "$(cat "$TMP"/7[abcd][0-9].out | grep -c '40P01'):$(cat "$TMP"/7[abcd][0-9].out | grep -c 'ERROR')"
+  "$(cat "$TMP"/7[abcde][0-9].out | grep -c '40P01'):$(cat "$TMP"/7[abcde][0-9].out | grep -c 'ERROR')"
 revisa "7) los cuadres de la Bandeja (20 y 25), en verde" "2" \
   "$(ed -c "begin; $APP select count(*) from fn_bandeja_control() k where k.orden in (20, 25) and k.ok; commit;" 2>&1 | tail -n 1)"
 

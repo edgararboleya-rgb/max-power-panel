@@ -361,7 +361,11 @@
 --     Operaciones; nunca lo une.
 --   · REGISTRARLO (la acción «gasto» con `recibo` en sus datos, por
 --     fn_bandeja_validar, fn_bandeja_puerta y fn_bandeja_hacer): la cuenta,
---     la obra y el CO son los del gasto (con otros, la puerta de c6 frena);
+--     la obra y el CO son los del gasto, leídos en ese momento; si la
+--     pantalla manda los que la tarjeta enseñaba y ya no son esos (el gasto
+--     cambió en Operaciones), la validación no registra: dice que cambió y
+--     la tarjeta se lee otra vez. La puerta de c6 los toma otra vez del
+--     gasto, ya quieto, y frena si cambiaron entre una cosa y la otra;
 --     no se «recuerda» (no es lo de ese comercio: es ese gasto). El texto
 --     que queda escrito lo dice: «Es el gasto que anotaste en Operaciones el
 --     D: $X de «Cuenta» a la obra O (CO c). El banco prueba el pago; si
@@ -395,6 +399,32 @@
 --   las demás: sin obra, «sin_asignar», sin cuenta, un prestamista y una
 --   conciliación confirmada). Dos sesiones a la vez (la puerta y la foto,
 --   deshacer y la foto): la escena 7 de pruebas/conta/c6-concurrencia.sh.
+--   (23-dic-2026, REVISIÓN de C-F43, misma marca: no había llegado a
+--   producción.) Lo que encontró la revisión y cambia aquí:
+--   · «el banco nombra al comercio» aceptaba cualquier palabra del proveedor
+--     en cualquier parte de lo que escribe el banco (la ciudad, las palabras
+--     del banco): un cargo de otro comercio de la misma ciudad por el mismo
+--     monto entraba solo con la obra de ese gasto. Ahora se comparan los
+--     nombres (fn_bandeja_nombra, nueva; la explicación, en la sección 7b);
+--   · el cargo que fue un «posible duplicado» ya contestado: la regla lo
+--     daba por único y la puerta de «entra solo» lo negaba. Ahora la regla
+--     dice lo mismo que la puerta (por: fue_duplicado) y se confirma de un
+--     toque;
+--   · el cargo de ese gasto ya registrado a mano sin unir no contaba, y otro
+--     pendiente del mismo monto entraba solo (el gasto, dos veces). Ahora
+--     cuenta (por: ya_registrado) y la tarjeta pregunta «¿es este?»;
+--   · con la tarjeta ya leída, si el gasto cambiaba de obra en Operaciones,
+--     «Así es» registraba a la obra NUEVA sin decir nada. Ahora la
+--     validación compara lo que la pantalla enseñaba con lo que dice el
+--     gasto y, si no es lo mismo, no registra y la tarjeta se lee otra vez
+--     (cambio); los botones de «¿Cuál es?» y «¿Es este?» llevan también su
+--     cuenta, su obra y su CO. Con `partes` y `recibo` a la vez, lo mismo;
+--   · los frenos de la puerta de c6 por el gasto (ya no existe, llegaron
+--     otros datos, ya no cuadra, ya no es el único) salían con el número
+--     interno del gasto y «míralo en su tarjeta». Ahora fn_bandeja_hacer los
+--     dice con el día y la obra del gasto, y con `cambio`: la tarjeta se lee
+--     otra vez.
+--   Pruebas: de la 127 a la 137 de c17-pruebas.sql.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -3531,7 +3561,8 @@ comment on function public.fn_bandeja_grande(uuid) is 'c17: las salidas de una c
 --     EL CARGO: pendiente, dinero que salió, sin un «posible duplicado» por
 --     decir, y del que c6 no dice otra cosa (su motivo es «ticket en la
 --     bandeja» o «sin ticket»). (Para saber si es el ÚNICO cargo de un gasto
---     se cuentan TODOS los cargos pendientes, también los demás.)
+--     se cuentan TODOS los cargos pendientes, también los demás, y los ya
+--     registrados a mano que no están unidos a ningún gasto.)
 --     EL GASTO ES CANDIDATO (estricto) si: está 'sin_foto' y c3 lo tiene
 --     esperando justo por eso (pendiente / sin_foto: así no está anulado, es
 --     de después del corte y no se está leyendo); tiene total mayor que
@@ -3550,13 +3581,16 @@ comment on function public.fn_bandeja_grande(uuid) is 'c17: las salidas de una c
 --     cargo es el ÚNICO pendiente que cuadra con ese gasto; el gasto está
 --     fechado EL DÍA DEL CARGO O ANTES; algo más que el monto y la fecha lo
 --     confirma (sus últimos 4 son los de la tarjeta de esta cuenta, o el
---     banco nombra a su comercio: una palabra entera de 3 letras o más del
---     proveedor); la regla de su categoría está CONFIRMADA; no es un Zelle;
---     el banco no ofrece otra salida (el pago de la cuenta de un proveedor)
---     ni dice que va a un prestamista; y el cargo no está dentro de una
---     conciliación confirmada. Si no, `por` dice la primera razón:
---     dos_gastos, otro_recibo, dos_cargos, fecha_despues, sin_respaldo,
---     regla_borrador, zelle, otras_opciones, conciliada.
+--     banco nombra a su comercio: fn_bandeja_nombra, el nombre del comercio
+--     y el del proveedor, no la ciudad ni las palabras del banco); la regla
+--     de su categoría está CONFIRMADA; no es un Zelle; el banco no ofrece
+--     otra salida (el pago de la cuenta de un proveedor) ni dice que va a un
+--     prestamista; el cargo no está dentro de una conciliación confirmada;
+--     ningún otro cargo de ese monto, ya registrado a mano y sin unir, pudo
+--     ser el de ese gasto; y el cargo no fue un «posible duplicado». Si no,
+--     `por` dice la primera razón: dos_gastos, otro_recibo, dos_cargos,
+--     ya_registrado, fecha_despues, sin_respaldo, regla_borrador, zelle,
+--     otras_opciones, conciliada, fue_duplicado.
 --     LO QUE SE LE PARECE Y NO SE UNE (cerca; la tarjeta dice por qué):
 --     otro_total (del mismo comercio o de la tarjeta de esta cuenta, a 12 %
 --     o menos), tarjeta (sus últimos 4 son de otra cuenta, o de una tarjeta
@@ -3570,7 +3604,87 @@ comment on function public.fn_bandeja_grande(uuid) is 'c17: las salidas de una c
 --     candidato estricto, cada uno {movimiento, fecha, monto, descripcion,
 --     cuenta, estrictos, unico, por}. Solo lee. Sin el c3 y el c6 de hoy no
 --     encuentra nada (todo sigue como antes).
+--
+--     (23-dic-2026, revisión de C-F43) TRES COSAS QUE LA REGLA DEJABA PASAR:
+--     · «EL BANCO NOMBRA A SU COMERCIO» se miraba contra TODO lo que el banco
+--       escribe: bastaba una palabra del proveedor en la ciudad («… OCALA
+--       FL») o en las palabras del propio banco («DEBIT CARD PURCHASE») para
+--       que un cargo de OTRO comercio, por el mismo monto, entrara solo con
+--       la obra de ese gasto. Ahora se comparan los NOMBRES (fn_bandeja_nombra,
+--       aquí abajo): la ciudad y las palabras del banco no cuentan.
+--     · EL CARGO QUE FUE UN «POSIBLE DUPLICADO» y Edgar contestó «no es el
+--       mismo»: la regla lo daba por único y la puerta de «entra solo» lo
+--       negaba (la rutina lo intentaba en cada pasada y la tarjeta anunciaba
+--       algo que no iba a pasar). Ahora la regla dice lo mismo que la
+--       puerta: no entra solo (por: fue_duplicado), se confirma de un toque.
+--     · EL CARGO DE ESE GASTO QUE YA SE REGISTRÓ A MANO, sin unirlo (antes
+--       de anotar el gasto, o con otra obra y su porqué): no contaba, y otro
+--       cargo pendiente del mismo monto entraba solo —el gasto, dos veces en
+--       el libro—. Ahora cuenta como el otro cargo que es (por:
+--       ya_registrado; el estricto dice su día en `otro_registrado`): se
+--       pregunta «¿es este?».
 -- ---------------------------------------------------------------------
+-- ¿EL BANCO NOMBRA AL COMERCIO DE ESE GASTO? Se comparan DOS NOMBRES: el del
+-- comercio que el banco escribe (fn_bandeja_comercio: sin las palabras del
+-- banco, sin el número de la tienda, sin la ciudad ni el estado, y las
+-- cadenas por su marca) y el proveedor que Edgar anotó, pasado por lo mismo
+-- («Lowe's» y «LOWE S 1234» son LOWES). De cada nombre cuentan sus palabras
+-- de tres letras o más, solo letras, sin las de relleno (c_paro).
+--   · Si los dos nombres tienen dos palabras o más: los dos son el mismo
+--     nombre, o comparten DOS PALABRAS SEGUIDAS y al menos una no es de las
+--     que llevan muchos comercios (c_comun: SUPPLY, ELECTRIC, FERRETERIA…;
+--     «… PLUMBING SUPPLY» no une a dos casas de plomería distintas).
+--   · Si alguno tiene una sola palabra: esa palabra está en el otro y no es
+--     de las comunes.
+-- Solo compara textos: no lee ninguna tabla.
+create or replace function public.fn_bandeja_nombra(p_proveedor text, p_desc_norm text) returns boolean
+language plpgsql immutable
+set search_path = public, pg_temp
+as $$
+declare
+  c_paro  constant text[] := array['THE', 'INC', 'LLC', 'CORP', 'AND', 'COMPANY', 'SIN', 'DECIR', 'NOMBRE', 'PROVEEDOR', 'VARIOS', 'OTRO',
+                                   'OTROS', 'PARA', 'CON', 'DEL', 'LOS', 'LAS', 'POR', 'UNA', 'FOTO', 'RECIBO', 'COM', 'WWW'];
+  c_comun constant text[] := array['SUPPLY', 'SUPPLIES', 'STORE', 'STORES', 'SHOP', 'MARKET', 'MART', 'DEPOT', 'HOME', 'CITY', 'COUNTY',
+                                   'ELECTRIC', 'ELECTRICAL', 'ELECTRICA', 'ELECTRICO', 'LIGHTING', 'HARDWARE', 'LUMBER', 'PLUMBING',
+                                   'PAINT', 'PAINTS', 'TOOL', 'TOOLS', 'AUTO', 'PARTS', 'GAS', 'OIL', 'FOOD', 'FOODS', 'RESTAURANT', 'CAFE',
+                                   'PIZZA', 'GRILL', 'SERVICE', 'SERVICES', 'CENTER', 'GROUP', 'BUILDING', 'MATERIALS', 'MATERIALES',
+                                   'FERRETERIA', 'TIENDA', 'PINTURAS', 'MADERAS', 'PLOMERIA', 'RESTAURANTE', 'MERCADO', 'SUPER', 'ONLINE',
+                                   'PAYMENT', 'PURCHASE', 'CARD', 'DEBIT', 'CREDIT', 'USA', 'AMERICA', 'AMERICAN', 'NATIONAL', 'FLORIDA',
+                                   'WHOLESALE', 'INDUSTRIAL', 'CONSTRUCTION', 'EQUIPMENT', 'RENTAL', 'RENTALS', 'IMPROVEMENT', 'WAREHOUSE',
+                                   'OUTLET', 'EXPRESS', 'STATION'];
+  v_prov  text := btrim(regexp_replace(upper(translate(coalesce(p_proveedor, ''), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunAEIOUUN')), '[^A-Z0-9]+', ' ', 'g'));
+  v_p     text[];
+  v_n     text[];
+  k       int;
+begin
+  if v_prov = '' or btrim(coalesce(p_desc_norm, '')) = '' then
+    return false;
+  end if;
+  select coalesce(array_agg(w.w order by w.n), '{}') into v_p
+    from regexp_split_to_table(coalesce(fn_bandeja_comercio(v_prov), v_prov), ' ') with ordinality as w(w, n)
+   where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (c_paro);
+  select coalesce(array_agg(w.w order by w.n), '{}') into v_n
+    from regexp_split_to_table(coalesce(fn_bandeja_comercio(p_desc_norm), ''), ' ') with ordinality as w(w, n)
+   where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (c_paro);
+  k := least(cardinality(v_p), cardinality(v_n), 2);
+  if k = 0 then
+    return false;
+  end if;
+  if k = 2 and v_p = v_n then
+    return true;
+  end if;
+  return exists (select 1
+                   from generate_subscripts(v_p, 1) i
+                  cross join generate_subscripts(v_n, 1) j
+                  where v_p[i] = v_n[j]
+                    and case when k = 1 then v_p[i] <> all (c_comun)
+                             else coalesce(v_p[i + 1] = v_n[j + 1], false)
+                                  and not (v_p[i] = any (c_comun) and v_p[i + 1] = any (c_comun)) end);
+end $$;
+revoke execute on function public.fn_bandeja_nombra(text, text) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_nombra(text, text) to authenticated;
+comment on function public.fn_bandeja_nombra(text, text) is 'c17: (C-F43, revisión del 23-dic) ¿el banco nombra al comercio de ese gasto?: compara el nombre del comercio que el banco escribe (fn_bandeja_comercio de su descripción: sin las palabras del banco, el número de la tienda, la ciudad ni el estado) con el proveedor anotado, pasado por lo mismo. Mismo nombre, o dos palabras seguidas en común (no las dos de las que llevan muchos comercios); con un nombre de una sola palabra, esa palabra, si no es de las comunes. La ciudad y las palabras del banco no cuentan. Solo compara textos.';
+
 create or replace function public.fn_bandeja_sin_foto(p_movimiento uuid default null) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -3582,8 +3696,6 @@ declare
   m       movimientos_banco;
   v_tipo  text;
   v_desde date;
-  c_paro  constant text[] := array['THE', 'INC', 'LLC', 'CORP', 'AND', 'STORE', 'SUPPLY', 'COMPANY', 'SIN', 'DECIR', 'NOMBRE', 'PROVEEDOR',
-                                   'VARIOS', 'OTRO', 'OTROS', 'PARA', 'CON', 'DEL', 'LOS', 'LAS', 'POR', 'UNA', 'FOTO', 'RECIBO'];
 begin
   perform fn_bandeja_exigir_dueno();
   if to_regprocedure('public.fn_puente_recibo_en_banco(bigint)') is null
@@ -3597,7 +3709,10 @@ begin
          -- posible duplicado por decir o los que c6 explica de otra forma; `elegible`: los que esta regla puede registrar)
          select mb.id, mb.cuenta, mb.fecha, mb.fecha_transaccion, mb.monto, mb.desc_norm, mb.descripcion, mb.propuesta, k.tipo,
                 (not (mb.posible_duplicado_de is not null and mb.duplicado is null)
-                 and coalesce(mb.propuesta->>'motivo' in ('ticket_en_bandeja', 'sin_ticket'), false)) as elegible
+                 and coalesce(mb.propuesta->>'motivo' in ('ticket_en_bandeja', 'sin_ticket'), false)) as elegible,
+                -- (23-dic) el que fue un posible duplicado, ya contestado «no es el mismo»: se propone, pero no entra solo (lo mismo
+                -- que exige la puerta de «entra solo» en fn_bandeja_hacer)
+                (mb.posible_duplicado_de is not null) as fue_dup
            from movimientos_banco mb
            join cuentas k on k.codigo = mb.cuenta
           where mb.estado = 'pendiente' and mb.monto < 0),
@@ -3629,11 +3744,9 @@ begin
                                and not exists (select 1 from asientos z where z.reversa_a = a.id and z.camino = 'reverso'))),
        pares as materialized (
          select c.id as mov, c.fecha as mov_fecha, c.fecha_transaccion as mov_ftx, c.monto, c.descripcion, c.desc_norm, c.cuenta as mov_cuenta,
-                c.propuesta, c.elegible, g.*,
+                c.propuesta, c.elegible, c.fue_dup, g.*,
                 (g.dice_u4 and exists (select 1 from tarjetas t where t.ultimos4 = g.u4 and t.activa and t.cuenta = c.cuenta)) as por_tarjeta,
-                exists (select 1 from regexp_split_to_table(upper(regexp_replace(coalesce(g.proveedor, ''), '[^[:alnum:]]+', ' ', 'g')), ' ') as w(w)
-                         where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (c_paro)
-                           and (' ' || c.desc_norm || ' ') like ('% ' || w.w || ' %')) as nombra
+                fn_bandeja_nombra(g.proveedor, c.desc_norm) as nombra
            from cargos c
            join gastos g
              on -g.total = c.monto
@@ -3667,7 +3780,22 @@ begin
                  or fn_bandeja_prestamista(q.desc_norm) is not null) as otras,
                 exists (select 1 from conciliaciones cc
                          where cc.cuenta = q.mov_cuenta and cc.estado = 'confirmada' and cc.fecha_corte >= q.mov_fecha) as conciliada,
-                (select min(p4.mov_fecha) from pares p4 where p4.id = q.id and p4.mov <> q.mov) as otra_fecha
+                (select min(p4.mov_fecha) from pares p4 where p4.id = q.id and p4.mov <> q.mov) as otra_fecha,
+                -- (23-dic) OTRO CARGO de ese gasto que YA ESTÁ REGISTRADO a mano y sin unir (su asiento no lleva el enlace): del mismo
+                -- monto, con el gasto dentro de SU ventana y de la cuenta que el gasto dice (la misma condición que une a un cargo
+                -- pendiente con ese gasto, arriba). Puede ser la compra de verdad: este no entra solo. El día de ese otro cargo
+                (select min(m2.fecha)
+                   from movimientos_banco m2
+                   join cuentas k2 on k2.codigo = m2.cuenta
+                   join asientos a2 on a2.id = m2.asiento_id
+                  where m2.monto = q.monto and m2.estado = 'casado' and m2.casado_clase = 'clasificado'
+                    and not (a2.procedencia ? 'recibos_sin_foto')
+                    and q.fecha between (case when m2.fecha_transaccion is not null then least(m2.fecha_transaccion, m2.fecha) - 3 else m2.fecha - 7 end)
+                                    and m2.fecha + 3
+                    and case when q.dice_u4 then exists (select 1 from tarjetas t where t.ultimos4 = q.u4 and t.activa and t.cuenta = m2.cuenta)
+                             when q.metodo = 'credito' then k2.tipo = 'pasivo'
+                             when q.metodo in ('debito', 'zelle') then k2.tipo = 'activo'
+                             else true end) as ya_fecha
            from marc q
           where q.elegible and (p_movimiento is null or q.mov = p_movimiento)),
        fin as (
@@ -3675,12 +3803,14 @@ begin
                 case when f.n_gastos > 1 then 'dos_gastos'
                      when f.otro_recibo then 'otro_recibo'
                      when f.n_cargos > 1 then 'dos_cargos'
+                     when f.ya_fecha is not null then 'ya_registrado'
                      when f.fecha > f.mov_fecha then 'fecha_despues'
                      when not (f.por_tarjeta or f.nombra) then 'sin_respaldo'
                      when not f.confirmada then 'regla_borrador'
                      when f.metodo = 'zelle' then 'zelle'
                      when f.otras then 'otras_opciones'
-                     when f.conciliada then 'conciliada' end as por
+                     when f.conciliada then 'conciliada'
+                     when f.fue_dup then 'fue_duplicado' end as por
            from mira f)
   select coalesce(jsonb_agg(z.o order by z.mov_fecha, z.mov), '[]'::jsonb),
          -- (todos los gastos que cuadran exacto con ALGÚN cargo pendiente: tienen su cargo, no «se parecen» a otro)
@@ -3694,7 +3824,7 @@ begin
                       'recibo', f.id, 'fecha', f.fecha, 'total', f.total, 'proyecto_id', f.proyecto_id, 'obra', f.obra, 'co', f.co,
                       'cuenta', f.cuenta, 'categoria', f.categoria, 'confirmada', f.confirmada, 'nota', f.nota, 'proveedor', f.proveedor,
                       'ultimos4', f.u4, 'metodo_pago', nullif(f.metodo, ''), 'por_tarjeta', f.por_tarjeta, 'nombra', f.nombra,
-                      'cargos', f.n_cargos, 'otro_cargo', f.otra_fecha)) order by f.fecha, f.id)) as o
+                      'cargos', f.n_cargos, 'otro_cargo', f.otra_fecha, 'otro_registrado', f.ya_fecha)) order by f.fecha, f.id)) as o
             from fin f
            group by f.mov, f.mov_fecha, f.monto, f.descripcion, f.mov_cuenta) z;
   if p_movimiento is null then
@@ -3726,10 +3856,7 @@ begin
                             and exists (select 1 from tarjetas t
                                          where t.ultimos4 = nullif(right(regexp_replace(coalesce(r.ultimos4, ''), '[^0-9]', '', 'g'), 4), '')
                                            and t.activa and t.cuenta = m.cuenta)) as por_tarjeta,
-                           exists (select 1
-                                     from regexp_split_to_table(upper(regexp_replace(coalesce(r.proveedor, ''), '[^[:alnum:]]+', ' ', 'g')), ' ') as w(w)
-                                    where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (c_paro)
-                                      and (' ' || m.desc_norm || ' ') like ('% ' || w.w || ' %')) as nombra,
+                           fn_bandeja_nombra(r.proveedor, m.desc_norm) as nombra,
                            exists (select 1 from mapeo_categoria_recibo mc join cuentas kc on kc.codigo = mc.cuenta
                                     where mc.categoria = lower(btrim(regexp_replace(coalesce(r.categoria, ''), '[[:space:]]+', ' ', 'g')))
                                       and kc.activa and kc.imputable
@@ -3776,12 +3903,14 @@ comment on function public.fn_bandeja_sin_foto(uuid) is 'c17: (C-F43) LA REGLA d
 --     recibo (y exacto, si es el único caso que entra solo)}, su texto, y
 --     en el porqué la línea de Operaciones (día, obra, CO, nota) y por qué
 --     no entró solo, si no entró;
---   · ese gasto cuadra con dos cargos, o Edgar ya deshizo ese registro: se
---     pregunta con un botón («Sí, es este» / «Es ese gasto»);
+--   · ese gasto cuadra con dos cargos (otro pendiente, o uno ya registrado
+--     a mano sin unir), o Edgar ya deshizo ese registro: se pregunta con un
+--     botón («Sí, es este» / «Es ese gasto»);
 --   · dos o más gastos cuadran: se pregunta cuál, con un botón por gasto;
 --   · ninguno cuadra pero uno se le parece: se dice por qué no se une.
 -- Los botones (elige) llevan su accion y sus datos: {accion: gasto, datos:
--- {recibo}, texto, boton}. No escribe nada.
+-- {cuenta, proyecto_id, co, recibo}, texto, boton}: lo mismo que enseñan.
+-- No escribe nada.
 create or replace function public.fn_bandeja_sin_foto_rec(p_movimiento uuid) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -3830,17 +3959,25 @@ begin
     -- (lo que Edgar deshizo no entra solo otra vez ni se le afirma: se le ofrece el mismo gasto, con un botón)
     v_des := exists (select 1 from bandeja_hechos h where h.movimiento_id = m.id and h.deshecho_el is not null)
              or exists (select 1 from banco_casados bc where bc.movimiento_id = m.id and bc.deshecho_el is not null);
-    if v_des or sf->>'por' = 'dos_cargos' then
+    -- (23-dic) y si OTRO cargo de ese monto ya está registrado a mano, sin unir a ningún gasto, y pudo ser el de este: se pregunta
+    -- igual, diciendo cuál es el otro y qué hacer si la compra era aquella. Cada botón lleva lo que enseña (la cuenta, la obra y
+    -- el CO de ese gasto, además de su recibo): si el gasto cambia en Operaciones con la tarjeta ya leída, la validación lo nota
+    if v_des or sf->>'por' in ('dos_cargos', 'ya_registrado') then
       return jsonb_build_object(
         'fuente', 'app', 'sin_foto', true, 'pill', case when v_des then 'Lo deshiciste' else '¿Es este?' end,
         'aviso', case when v_des
                       then format('Deshiciste el registro de este cargo. Anotaste en Operaciones un gasto que cuadra con él: %s de %s, el %s, '
                                   'a la obra %s. Si era ese, únelo otra vez:', v_usd, coalesce(e->>'proveedor', 'ese comercio'),
                                   fn_bandeja_dia((e->>'fecha')::date), e->>'obra')
+                      when sf->>'por' = 'ya_registrado'
+                      then format('El gasto de %s que anotaste en Operaciones el %s (%s) cuadra con este cargo y con otro del %s que ya '
+                                  'registraste sin unirlo a ese gasto. No lo registro solo: si la compra es esta, toca «Sí, es este»; si era '
+                                  'aquella, deshaz aquel registro en «Lo contestado» y únelo allí.', v_usd,
+                                  fn_bandeja_dia((e->>'fecha')::date), e->>'obra', fn_bandeja_dia((e->>'otro_registrado')::date))
                       else format('El gasto de %s que anotaste en Operaciones el %s (%s) cuadra con dos cargos del banco: este y el del %s. '
                                   'No lo registro solo: ¿es este?', v_usd, fn_bandeja_dia((e->>'fecha')::date), e->>'obra',
                                   fn_bandeja_dia((e->>'otro_cargo')::date)) end,
-        'elige', jsonb_build_array(jsonb_build_object('accion', 'gasto', 'datos', jsonb_build_object('recibo', e->'recibo'),
+        'elige', jsonb_build_array(jsonb_build_object('accion', 'gasto', 'datos', (v->'datos') - 'exacto',
                                                       'texto', v->>'texto',
                                                       'boton', case when v_des then 'Es ese gasto' else 'Sí, es este' end)));
     end if;
@@ -3852,6 +3989,7 @@ begin
                when 'zelle' then 'No lo registro solo: es un Zelle.'
                when 'otras_opciones' then 'No lo registro solo: el banco también lo ve como otra cosa (el pago a un proveedor, o a un prestamista): míralo en «Más opciones».'
                when 'conciliada' then 'No lo registro solo: su mes ya está conciliado.'
+               when 'fue_duplicado' then 'No lo registro solo: este cargo se parecía a otro y dijiste que no era el mismo; confírmalo tú.'
                else case when not coalesce((select g.solo and g.solo_sin_foto from bandeja_config g where g.id = 1), false)
                          then 'No entró solo porque lo de «entra solo» está apagado.' end end;
     return jsonb_strip_nulls(jsonb_build_object(
@@ -3859,7 +3997,9 @@ begin
       'sin_foto', true));
   elsif v_n >= 2 then
     select jsonb_agg(jsonb_build_object(
-             'accion', 'gasto', 'datos', jsonb_build_object('recibo', t.g->'recibo'),
+             'accion', 'gasto',
+             'datos', jsonb_strip_nulls(jsonb_build_object('cuenta', t.g->>'cuenta', 'proyecto_id', t.g->>'proyecto_id', 'co', t.g->>'co',
+                                                           'recibo', t.g->'recibo')),
              'texto', fn_bandeja_validar(m.id, 'gasto', jsonb_build_object('recibo', t.g->'recibo'))->>'texto',
              'boton', concat_ws(' · ', fn_bandeja_cuenta_llana(t.g->>'cuenta'), t.g->>'obra', 'CO ' || (t.g->>'co'),
                                 fn_bandeja_dia((t.g->>'fecha')::date))) order by t.n)
@@ -4215,8 +4355,9 @@ begin
       select * into k from cuentas c2 where c2.codigo = nullif(btrim(coalesce(d->>'cuenta', '')), '');
       if d ? 'recibo' then
         -- (20-dic, C-F43) CON EL GASTO DE OPERACIONES SIN FOTO que cuadra exacto con este cargo: la cuenta, la obra y el CO son los
-        -- de ESE gasto (no los que vengan en los datos), mirado en este momento (fn_bandeja_sin_foto). `exacto`: es el único caso
-        -- que puede entrar solo. Si ya no cuadra, se dice y la tarjeta se lee otra vez (cambio)
+        -- de ESE gasto, mirado en este momento (fn_bandeja_sin_foto). `exacto`: es el único caso que puede entrar solo. Si ya no
+        -- cuadra, o si con el recibo llegan una cuenta, una obra o un CO que ya no son los del gasto, se dice y la tarjeta se lee
+        -- otra vez (cambio). Solo con el recibo (la rutina), se toman los del gasto
         sf := fn_bandeja_sin_foto(m.id);
         x := null;
         select t.g into x from jsonb_array_elements(coalesce(sf->'estrictos', '[]'::jsonb)) as t(g) where t.g->>'recibo' = (d->>'recibo');
@@ -4225,6 +4366,21 @@ begin
           v_falta := 'Un gasto de Operaciones se une a un cargo (dinero que salió), no a un depósito.';
         elsif x is null then
           v_falta := 'Ese gasto de Operaciones ya no cuadra con este cargo (cambió su total, su tarjeta, su fecha o su obra, o ya está en el libro).';
+          v_cambio := true;
+        elsif d ? 'partes' then
+          -- (23-dic) con su gasto de Operaciones no se reparte: entra entero, a la obra de ese gasto (antes las partes se ignoraban
+          -- sin decirlo)
+          v_falta := 'Con su gasto de Operaciones este cargo entra entero, a la obra de ese gasto: no se reparte entre obras. Mira su '
+                     'tarjeta otra vez.';
+          v_cambio := true;
+        elsif d ? 'cuenta' and (d->>'cuenta' is distinct from x->>'cuenta' or d->>'proyecto_id' is distinct from x->>'proyecto_id'
+                                or d->>'co' is distinct from x->>'co') then
+          -- (23-dic) LO QUE SE ENSEÑÓ YA NO ES LO QUE DICE EL GASTO: la pantalla manda la cuenta, la obra y el CO que la tarjeta
+          -- enseñaba; si el gasto cambió en Operaciones con la tarjeta ya leída (otra obra, otro CO, otra categoría), no se registra
+          -- con lo nuevo sin que Edgar lo vea: se dice, y la tarjeta se lee otra vez (antes entraba a la obra nueva, sin avisar)
+          v_falta := format('Ese gasto cambió en Operaciones después de que abriste esta tarjeta (ahora dice: «%s», obra %s%s). No registré '
+                            'nada: mira su tarjeta otra vez.', fn_bandeja_cuenta_llana(x->>'cuenta'), x->>'obra',
+                            coalesce(', CO ' || (x->>'co'), ''));
           v_cambio := true;
         else
           o := jsonb_strip_nulls(jsonb_build_object('cuenta', x->>'cuenta', 'proyecto_id', x->>'proyecto_id', 'co', x->>'co', 'recibo', x->'recibo',
@@ -4991,8 +5147,9 @@ begin
                                             from jsonb_array_elements(d->'partes') with ordinality as t(a, n)), p_motivo);
       end if;
       -- (20-dic, C-F43) CON SU GASTO DE OPERACIONES SIN FOTO: la línea lleva el recibo (y «exacto», si entra solo: la puerta exige
-      -- entonces que siga siendo el único). La cuenta, la obra y el CO que se enseñaron van también: la puerta los toma del gasto, con
-      -- él ya quieto, y si no son los mismos, no registra
+      -- entonces que siga siendo el único). La cuenta, la obra y el CO que van aquí son los que la validación acaba de leer del
+      -- gasto (fn_bandeja_validar: si la pantalla mandó otros, ya contestó «cambió» y no se llega aquí). La puerta los toma otra
+      -- vez del gasto, con él ya quieto, y si entre la validación y el candado cambiaron, no registra
       if d ? 'recibo' then
         return fn_banco_clasificar(m.id, jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
                  'cuenta', d->>'cuenta', 'proyecto_id', d->>'proyecto_id', 'co', d->>'co', 'recibo', d->'recibo',
@@ -5829,8 +5986,9 @@ begin
     -- (20-dic, C-F43) EL CARGO QUE ENTRA SOLO CON SU GASTO DE OPERACIONES SIN FOTO. No es de una regla de comercio, y lleva obra: la
     -- del gasto que Edgar anotó (no la supone nadie). Entra solo únicamente si la validación acaba de decir que es el caso exacto y
     -- único (`exacto`: fn_bandeja_sin_foto, mirado ahora; la puerta del banco lo exige otra vez con el cargo y el recibo tomados),
-    -- con lo de «entra solo» y su casilla encendidos, sin sospecha de duplicado, y si nadie deshizo antes un registro de este
-    -- cargo (ni aquí ni en Banco). Sin tope: la obra no es una suposición. Tampoco lleva motivo
+    -- con lo de «entra solo» y su casilla encendidos, sin sospecha de duplicado (ni contestada: la regla tampoco lo da por único
+    -- —fue_duplicado—, y aquí se exige otra vez), y si nadie deshizo antes un registro de este cargo (ni aquí ni en Banco). Sin
+    -- tope: la obra no es una suposición. Tampoco lleva motivo
     if not (m.monto < 0 and p_accion = 'gasto' and coalesce(d->>'exacto', '') = 'true' and not v_antes
             and m.posible_duplicado_de is null
             and coalesce((select g.solo and g.solo_sin_foto from bandeja_config g where g.id = 1), false)
@@ -5978,6 +6136,25 @@ begin
         null;
       end;
       return jsonb_build_object('hecho', false, 'cambio', true, 'movimiento_id', m.id, 'por_que', fn_bandeja_freno_llano(v_fr->>'mensaje', v_c6f));
+    end if;
+    -- (23-dic, revisión de C-F43) LO QUE LA PUERTA DEL BANCO DICE DEL GASTO DE OPERACIONES con que se iba a registrar (ya no
+    -- existe, su categoría ya no tiene cuenta, llegaron otra cuenta, otra obra u otro CO, ya no cuadra, ya no es el único): la
+    -- tarjeta que se ve ya no vale. Antes salía con el número interno del gasto («El gasto 4311 de Operaciones…») y mandaba a
+    -- «su tarjeta de la Bandeja», que es donde Edgar ya está. Ahora se dice con el día y la obra del gasto, y con `cambio`: la
+    -- pantalla lee la tarjeta otra vez. Nada se registró
+    if d ? 'recibo' and (v_fr->>'mensaje') ~ '^(El gasto -?[0-9]+ de Operaciones |Con el gasto -?[0-9]+ de Operaciones, )' then
+      select format(' (el del %s%s)', fn_bandeja_dia(coalesce(r.fecha, fn_fecha_miami(r.creado))), coalesce(', obra ' || p2.nombre, ''))
+        into v_sft
+        from recibos r
+        left join proyectos p2 on p2.id = btrim(r.proyecto_id)
+       where r.id = (case when d->>'recibo' ~ '^-?[0-9]{1,18}$' then (d->>'recibo')::bigint end);
+      return jsonb_build_object('hecho', false, 'cambio', true, 'movimiento_id', m.id, 'codigo', v_fr->>'codigo',
+        'por_que', case when (v_fr->>'mensaje') ~ 'ya no existe' then 'El gasto de Operaciones de esta tarjeta ya no existe. No registré nada.'
+                        when (v_fr->>'mensaje') ~ 'ya no es el único' then format('El gasto que anotaste en Operaciones%s ya no es el único '
+                               'que cuadra con este cargo: no entra solo. No registré nada.', coalesce(v_sft, ''))
+                        else format('El gasto que anotaste en Operaciones%s cambió, o ya no cuadra con este cargo. No registré nada.',
+                                    coalesce(v_sft, '')) end
+                   || ' Aquí tienes su tarjeta al día.');
     end if;
     v_tok := md5(m.id::text || '|' || p_accion || '|' || coalesce(v_propio, '') || '|' || coalesce(v_fr->>'mensaje', ''));
     v_lev := v_fr is null or ((v_fr->>'codigo') in ('MX008', '22023') and (v_fr->>'mensaje') ~* '(dilo en |di por qué|dice por qué)');

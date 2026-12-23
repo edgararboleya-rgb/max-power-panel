@@ -70,6 +70,9 @@
    vista de p1 o correr las fechas de Stripe, y lo capturado ya no sería lo
    que hace la base. Si un día se comprueba esa tarjeta, se recaptura con el
    reloj de la máquina en ese día.
+   (23-dic, C-F43, revisión) Lo que SÍ se fija desde hoy es la edad de la
+   instalación (envejecer: 13 días), para que «conexiones» no cambie según
+   lo vieja que sea la plantilla sobre la que se captura.
 
    (14-nov, Fase 11c: EL TABLERO APRENDE LA NÓMINA) La plantilla de fábrica
    es ahora g16a (producción cuando Edgar pegue la lista v305: c15 dentro) y,
@@ -150,7 +153,16 @@ const fingir = (bd, dia) => psql(bd, `create or replace function public.fn_fecha
     select case when t between now() - interval '6 hours' and now() + interval '6 hours'
                 then date '${dia}' else (t at time zone 'America/New_York')::date end $b$;
 select fn_libro_huellas_sellar('f16-capturar.js: el reloj del banco de pruebas en ${dia}') is not null;`);
-const dolar = s => { let t = 'q'; while (s.includes(`$${t}$`)) t += 'x'; return `$${t}$${s}$${t}$`; };
+// (23-dic, C-F43, revisión) LA EDAD DE LA INSTALACIÓN, FIJA. Dos avisos de «conexiones» cuentan con now() desde que se instaló su pieza:
+// la rutina de la IA (alarma 74 de c8: 36 horas desde contador_config.rutina_desde) y la revisión automática de Stripe (control 32 de p1:
+// 2 horas desde stripe_config.desde). Sobre una plantilla recién armada no salían, y sobre la de siempre (instalada días antes) sí: la
+// misma captura cambiaba 108 hojas según la edad de la plantilla (todas en «conexiones» y en las alarmas de «cobros en línea»). Aquí
+// cada base queda como instalada hace 13 días, lo que llevaba la plantilla de siempre el día de su captura (del 4 al 17-dic), sea cual
+// sea la plantilla sobre la que se capture
+const EDAD_DIAS = 13;
+const envejecer = bd => psql(bd, `update public.contador_config set rutina_desde = now() - interval '${EDAD_DIAS} days' where id = 1;
+update public.stripe_config set desde = now() - interval '${EDAD_DIAS} days' where id = 1;`);
+const dolar =s => { let t = 'q'; while (s.includes(`$${t}$`)) t += 'x'; return `$${t}$${s}$${t}$`; };
 // Una orden como la pantalla por PostgREST: quien (dueno | equipo), su nivel y la consulta (devuelve un jsonb). Un error vuelve
 // como {ERROR, message, detail, hint}. «previo»: lo que hace antes el SQL Editor en la misma transacción (con rollback no queda)
 const AYUDA = `
@@ -188,6 +200,7 @@ for (const [bd, hoy, semilla] of [[BD, null, true], [BDM, HOY_M, true], [BDO, HO
   su(`drop database if exists ${bd}`);
   su(`create database ${bd} template ${PLANTILLA} owner editor_sql`);
   su(`grant create on database ${bd} to editor_sql`);
+  envejecer(bd);
   fingir(bd, hoy || HOY_H);
   // (11c) las capas del árbol de la Fase 11c, como las pega Edgar encima de la lista v305
   for (const f of CAPAS) pegar(bd, path.join(ROOT, f));

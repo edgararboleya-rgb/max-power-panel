@@ -701,6 +701,15 @@ guiones.abono = guion('abono', `
 //     «Así es», entra con la obra del gasto;
 //   · sinfoto_cambio: el gasto se fechó después del cargo (no entra solo); con la tarjeta ya leída, su total cambia en Operaciones: el
 //     «Así es» de lo que se leyó ya no vale (cambio), y la tarjeta pasa a decir qué corregir.
+// (23-dic, revisión) Los botones de estos gastos llevan ahora, además del recibo, la cuenta, la obra y el CO que la tarjeta ENSEÑA: la
+// base compara lo que se leyó con el gasto como está al tocar. Los pasos que tocan un botón mandan los datos de ESE botón, leídos de la
+// tarjeta (como la pantalla), y hay dos guiones más:
+//   · sinfoto_obra: con la tarjeta ya leída, la OBRA del gasto cambia en Operaciones (mismo total, misma fecha): el «Así es» de lo que
+//     se leyó ya no vale (cambio; antes se registraba a la obra nueva sin avisar), la tarjeta se lee otra vez con la obra nueva y su
+//     «Así es» lo registra a esa;
+//   · sinfoto_otra: el cargo llegó antes que su gasto y el banco le ve OTRA salida (un cargo de tarjeta con su interés): la tarjeta
+//     propone el gasto de Operaciones (no entra solo: hay otra opción) y «Lo que dice el banco» es lo que el banco dice de verdad (que no
+//     tiene recibo), con sus botones; no el texto fijo de «espera su recibo», que solo vale cuando el banco dice eso.
 const SF_RECIBO = (id, obra, total, prov, nota, dias, co) => `(${id}, '${obra}', null, ${total}, '${prov}', '${nota}', 'sin_foto', '${DUENO}', now() - interval '${dias} days', fn_fecha_miami(now()) - ${dias}, 'material', 'debito', null, ${co ? `'${co}'` : 'null'})`;
 const SF_ANOTA = (...filas) => `insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, co)
   overriding system value values ${filas.join(',\n    ')};
@@ -713,13 +722,13 @@ guiones.sinfoto = guion('sinfoto', `
   r := ${SF_RUTINA};
   perform pg_temp.paso('deshacer', format($q$select fn_bandeja_deshacer(%L, 'no era esa compra: la pagué con otra tarjeta')$q$, r->'registrados'->0->>'hecho_id'));
   perform pg_temp.paso('solo2', $q$select fn_bandeja_solo('{"corrio":"pantalla"}')$q$);
-  perform pg_temp.paso('boton', format($q$select fn_bandeja_hacer(%L, 'gasto', '{"recibo": -1900031}', '{"fuente":"recomendacion"}')$q$, pg_temp.mov('sf1')));`, true);
+  perform pg_temp.paso('boton', format($q$select fn_bandeja_hacer(%1$L, 'gasto', fn_bandeja_leer()->'tarjetas'->%2$L->'rec'->'elige'->0->'datos', '{"fuente":"recomendacion"}')$q$, pg_temp.mov('sf1'), pg_temp.mov('sf1')::text));`, true);
 guiones.sinfoto_cual = guion('sinfoto_cual', `
   ${SF_ANOTA(SF_RECIBO(-1900032, 'casa-perez-k3m9', '88.40', 'ZZ PINTURAS LAGO', 'Pintura del pasillo', 3, null), SF_RECIBO(-1900033, 'oficina-nch-7xq2', '88.40', 'ZZ PINTURAS LAGO', 'Pintura de la recepción', 2, 'CO-1'))}
   perform pg_temp.llega('sf2', 2, -88.40, 'ZZ PINTURAS LAGO 0032 OCALA FL');
   perform pg_temp.paso('inicio', 'select null::jsonb');
   perform ${SF_RUTINA};
-  perform pg_temp.paso('hacer', format($q$select fn_bandeja_hacer(%L, 'gasto', '{"recibo": -1900033}', '{"fuente":"recomendacion"}')$q$, pg_temp.mov('sf2')));`, true);
+  perform pg_temp.paso('hacer', format($q$select fn_bandeja_hacer(%1$L, 'gasto', fn_bandeja_leer()->'tarjetas'->%2$L->'rec'->'elige'->1->'datos', '{"fuente":"recomendacion"}')$q$, pg_temp.mov('sf2'), pg_temp.mov('sf2')::text));`, true);
 guiones.sinfoto_mano = guion('sinfoto_mano', `
   perform pg_temp.llega('sf3', 1, -61.15, 'POS DEBIT 0034 ZZ FERRE OCALA FL');
   ${SF_ANOTA(SF_RECIBO(-1900034, 'taller-ruiz-5b2n', '61.15', 'ZZ TORNILLERIA SOL', 'Anclas y tornillos', 2, null))}
@@ -736,6 +745,26 @@ guiones.sinfoto_cambio = guion('sinfoto_cambio', `
   update recibos set total = 41.90 where id = -1900035;
   perform fn_puente_recibo(-1900035, 'correr');
   perform pg_temp.paso('asi', format($q$select fn_bandeja_hacer(%L, 'gasto', %L::jsonb, '{"fuente":"recomendacion"}')$q$, pg_temp.mov('sf4'), t));`, true);
+guiones.sinfoto_obra = guion('sinfoto_obra', `
+  ${SF_ANOTA(SF_RECIBO(-1900036, 'casa-perez-k3m9', '57.35', 'ZZ VIDRIERIA NORTE', 'Vidrio de la ventana del frente', 1, null))}
+  perform pg_temp.llega('sf5', 2, -57.35, 'ZZ VIDRIERIA NORTE 0036 OCALA FL');
+  perform pg_temp.paso('inicio', 'select null::jsonb');
+  perform ${SF_RUTINA};
+  t := (pg_temp.pedir('select fn_bandeja_leer()')->'tarjetas'->(pg_temp.mov('sf5')::text)->'rec'->'datos')::text;
+  update recibos set proyecto_id = 'oficina-nch-7xq2' where id = -1900036;
+  perform fn_puente_recibo(-1900036, 'correr');
+  -- (la pantalla no valida el «Así es» de una recomendación: va derecho a registrar. La validación se comprueba aquí, sin ser un paso)
+  r := pg_temp.pedir(format($q$select fn_bandeja_validar(%L, 'gasto', %L::jsonb)$q$, pg_temp.mov('sf5'), t), 'dueno');
+  if r->>'ok' is distinct from 'false' or r->>'cambio' is distinct from 'true' or coalesce(r->>'falta', '') !~ 'obra ZZ Oficina Norte' then
+    raise exception 'f19-capturar: con la obra cambiada, validar lo que se leyó debía contestar que falta, con «cambio»: %', r;
+  end if;
+  perform pg_temp.paso('asi', format($q$select fn_bandeja_hacer(%L, 'gasto', %L::jsonb, '{"fuente":"recomendacion"}')$q$, pg_temp.mov('sf5'), t));
+  perform pg_temp.paso('asi2', format($q$select fn_bandeja_hacer(%1$L, 'gasto', fn_bandeja_leer()->'tarjetas'->%2$L->'rec'->'datos', '{"fuente":"recomendacion"}')$q$, pg_temp.mov('sf5'), pg_temp.mov('sf5')::text));`, true);
+guiones.sinfoto_otra = guion('sinfoto_otra', `
+  perform pg_temp.llega('sf6', 1, -72.60, 'INTUIT *QUICKBOOKS 800-446-8848 CA');
+  ${SF_ANOTA(SF_RECIBO(-1900037, 'taller-ruiz-5b2n', '72.60', 'ZZ PROGRAMA DE PLANOS', 'Programa para los planos del taller', 2, null))}
+  perform pg_temp.paso('inicio', 'select null::jsonb');
+  perform ${SF_RUTINA};`, true);
 {
   // (la tarjeta y la fila del cargo que llegó en el guion, como quedan después de un paso)
   const de = (p, desc) => { const f = (p.despues.nuevas || []).find(x => x.descripcion === desc && p.despues.ids.includes(x.movimiento_id)); return { f, t: f && (p.despues.leer.tarjetas || {})[f.movimiento_id] }; };
@@ -750,16 +779,17 @@ guiones.sinfoto_cambio = guion('sinfoto_cambio', `
     if ((s.resp.registrados || []).length !== 1 || reg.sin_foto !== true || reg.texto !== i.t.rec.texto || s.despues.ids.includes(i.f.movimiento_id) || solos(s).length !== 1 || solos(s)[0].hecho_id !== reg.hecho_id || solos(s)[0].texto !== reg.texto)
       throw new Error('guion sinfoto: la rutina debía registrarlo sola (sin_foto) y dejarlo en «Registrado solo» con su texto: ' + corto([s.resp, solos(s)]));
     if (d.resp.deshecho !== true || d.resp.solo_apagado || !v.f || !v.t || v.t.deshecho !== true || rec.accion || rec.sin_foto !== true || rec.pill !== 'Lo deshiciste' || !/^Deshiciste el registro de este cargo\. Anotaste en Operaciones un gasto que cuadra con él: /.test(rec.aviso || '')
-        || JSON.stringify(rec.elige) !== JSON.stringify([{ boton: 'Es ese gasto', datos: { recibo: -1900031 }, texto: i.t.rec.texto, accion: 'gasto' }]) || solos(d).length)
-      throw new Error('guion sinfoto: deshecho, el cargo debía volver con «Lo deshiciste» y un botón («Es ese gasto») con su acción y su recibo: ' + corto([d.resp, v.t]));
+        || JSON.stringify(rec.elige) !== JSON.stringify([{ boton: 'Es ese gasto', datos: { co: 'CO-2', cuenta: '5100', recibo: -1900031, proyecto_id: 'casa-perez-k3m9' }, texto: i.t.rec.texto, accion: 'gasto' }]) || solos(d).length)
+      throw new Error('guion sinfoto: deshecho, el cargo debía volver con «Lo deshiciste» y un botón («Es ese gasto») con su acción y con su recibo, su cuenta, su obra y su CO: ' + corto([d.resp, v.t]));
     if ((s2.resp.registrados || []).length || !s2.despues.ids.includes(i.f.movimiento_id)) throw new Error('guion sinfoto: lo deshecho no debía entrar solo otra vez: ' + corto(s2.resp));
     if (b.resp.hecho !== true || b.resp.texto !== i.t.rec.texto || b.despues.ids.includes(i.f.movimiento_id)) throw new Error('guion sinfoto: «Es ese gasto» debía registrarlo con su recibo: ' + corto(b.resp)); }
   // sinfoto_cual
   { const [a, s, h] = guiones.sinfoto_cual, i = de(a, 'ZZ PINTURAS LAGO 0032 OCALA FL'), rec = (i.t || {}).rec || {}, el = rec.elige || [];
     if (!i.f || rec.accion || rec.sin_foto !== true || rec.pill !== '¿Cuál es?' || !/^Anotaste en Operaciones dos gastos de \$88\.40 esos días: uno a ZZ Casa Roble \(.*\) y otro a ZZ Oficina Norte \(.*\)\. ¿Cuál es este cargo\?/.test(rec.aviso || '')
-        || el.length !== 2 || !el.every(o => o.accion === 'gasto' && Object.keys(o.datos).join() === 'recibo' && TXT.test(o.texto || '') && !('opcion' in o) && !('huella' in o))
-        || el[0].datos.recibo !== -1900032 || el[1].datos.recibo !== -1900033 || !/^Material · ZZ Casa Roble · /.test(el[0].boton) || !/^Material · ZZ Oficina Norte · CO CO-1 · /.test(el[1].boton))
-      throw new Error('guion sinfoto_cual: dos gastos del mismo monto debían preguntarse («¿Cuál es?») con un botón por gasto, cada uno con su acción y su recibo: ' + corto(i.t));
+        || el.length !== 2 || !el.every(o => o.accion === 'gasto' && TXT.test(o.texto || '') && !('opcion' in o) && !('huella' in o))
+        || JSON.stringify(el[0].datos) !== JSON.stringify({ cuenta: '5100', recibo: -1900032, proyecto_id: 'casa-perez-k3m9' })
+        || JSON.stringify(el[1].datos) !== JSON.stringify({ co: 'CO-1', cuenta: '5100', recibo: -1900033, proyecto_id: 'oficina-nch-7xq2' }) || !/^Material · ZZ Casa Roble · /.test(el[0].boton) || !/^Material · ZZ Oficina Norte · CO CO-1 · /.test(el[1].boton))
+      throw new Error('guion sinfoto_cual: dos gastos del mismo monto debían preguntarse («¿Cuál es?») con un botón por gasto, cada uno con su acción y con su recibo, su cuenta, su obra y su CO: ' + corto(i.t));
     if ((s.resp.registrados || []).length || !s.despues.ids.includes(i.f.movimiento_id)) throw new Error('guion sinfoto_cual: con dos gastos la rutina no debía registrar ninguno: ' + corto(s.resp));
     if (h.resp.hecho !== true || h.resp.texto !== el[1].texto || !/ZZ Oficina Norte \(CO CO-1\)/.test(h.resp.texto) || h.despues.ids.includes(i.f.movimiento_id)) throw new Error('guion sinfoto_cual: el segundo botón debía registrar SU gasto: ' + corto(h.resp)); }
   // sinfoto_mano
@@ -779,6 +809,25 @@ guiones.sinfoto_cambio = guion('sinfoto_cambio', `
     if (asi.resp.hecho !== false || asi.resp.cambio !== true || !/^Ese gasto de Operaciones ya no cuadra con este cargo/.test(asi.resp.por_que || '') || !v.f || rec2.accion || rec2.elige || rec2.sin_foto !== true || rec2.pill !== 'Gasto de Operaciones'
         || !/^Anotaste en Operaciones un gasto parecido \(ZZ Oficina Norte, .*\) por \$41\.90, y el banco cobró \$39\.90\. Si es el mismo, corrige el total del gasto en Operaciones/.test(rec2.aviso || ''))
       throw new Error('guion sinfoto_cambio: con el total cambiado en Operaciones, el «Así es» de lo leído debía decir «cambio» y la tarjeta pasar a decir qué corregir: ' + corto([asi.resp, v.t])); }
+  // sinfoto_obra (23-dic, revisión): la obra del gasto cambia en Operaciones con la tarjeta ya leída
+  { const [a, s, asi, asi2] = guiones.sinfoto_obra, D = 'ZZ VIDRIERIA NORTE 0036 OCALA FL', i = de(a, D), rec = (i.t || {}).rec || {}, v = de(asi, D), rec2 = (v.t || {}).rec || {};
+    const CAMBIO = /^Ese gasto cambió en Operaciones después de que abriste esta tarjeta \(ahora dice: «Material», obra ZZ Oficina Norte\)\. No registré nada: mira su tarjeta otra vez\.$/;
+    if (!i.f || rec.accion !== 'gasto' || rec.sin_foto !== true || JSON.stringify(rec.datos) !== JSON.stringify({ cuenta: '5100', recibo: -1900036, proyecto_id: 'casa-perez-k3m9' })
+        || !/a la obra ZZ Casa Roble\./.test(rec.texto || '') || (s.resp.registrados || []).length)
+      throw new Error('guion sinfoto_obra: la tarjeta debía proponer el gasto con la obra con la que se anotó (y no entrar solo: se fechó después del cargo): ' + corto([i.t, s.resp]));
+    if (asi.resp.hecho !== false || asi.resp.cambio !== true || !CAMBIO.test(asi.resp.por_que || '') || !asi.despues.ids.includes(i.f.movimiento_id))
+      throw new Error('guion sinfoto_obra: con la obra cambiada en Operaciones, el «Así es» de lo leído NO debía registrar nada: debía decir «cambio» y la obra de ahora: ' + corto(asi.resp));
+    if (!v.f || rec2.accion !== 'gasto' || rec2.sin_foto !== true || JSON.stringify(rec2.datos) !== JSON.stringify({ cuenta: '5100', recibo: -1900036, proyecto_id: 'oficina-nch-7xq2' }) || !/a la obra ZZ Oficina Norte\./.test(rec2.texto || ''))
+      throw new Error('guion sinfoto_obra: leída otra vez, la tarjeta debía proponer el gasto con su obra de ahora: ' + corto(v.t));
+    if (asi2.resp.hecho !== true || asi2.resp.texto !== rec2.texto || asi2.despues.ids.includes(i.f.movimiento_id)) throw new Error('guion sinfoto_obra: el «Así es» de la tarjeta al día debía registrarlo a la obra nueva: ' + corto(asi2.resp)); }
+  // sinfoto_otra (23-dic, revisión): el banco le ve otra salida al cargo y lo dice, con su botón
+  { const [a, s] = guiones.sinfoto_otra, i = de(a, 'INTUIT *QUICKBOOKS 800-446-8848 CA'), rec = (i.t || {}).rec || {}, ops = (i.f && i.f.opciones) || [];
+    if (!i.f || i.f.motivo !== 'sin_ticket' || ops.length !== 1 || ops[0].llamar !== 'fn_banco_clasificar' || !/^Suscripción de QuickBooks · /.test(ops[0].texto || '')
+        || !/^Suscripción de QuickBooks \(el programa de contabilidad\): va a 6500 /.test(i.f.texto || '') || ((i.t || {}).ops || []).length !== 1)
+      throw new Error('guion sinfoto_otra: el banco debía tener el cargo «sin ticket», con su texto y su botón de la suscripción: ' + corto(i.f));
+    if (rec.accion !== 'gasto' || rec.sin_foto !== true || JSON.stringify(rec.datos) !== JSON.stringify({ cuenta: '5100', recibo: -1900037, proyecto_id: 'taller-ruiz-5b2n' })
+        || !/sin foto\. No lo registro solo: /.test(rec.porque || '') || (s.resp.registrados || []).length || !s.despues.ids.includes(i.f.movimiento_id))
+      throw new Error('guion sinfoto_otra: la tarjeta debía proponer el gasto de Operaciones sin registrarlo sola: ' + corto([i.t, s.resp])); }
 }
 console.log(`  ${Object.keys(guiones).length} guiones: ${Object.entries(guiones).map(([k, v]) => `${k} (${v.length})`).join(', ')}`);
 

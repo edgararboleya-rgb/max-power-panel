@@ -5,8 +5,9 @@
 -- cambia nada, se puede correr las veces que haga falta, en producción o
 -- en una copia. Se pega entera en el SQL Editor y se le da Run. Es UNA
 -- sola sentencia (un select): no crea nada, no llama a ninguna función que
--- escriba (solo fn_fecha_miami, fn_bandeja_prestamista y las tres marcas,
--- que solo leen) y corre igual dentro de una transacción de solo lectura.
+-- escriba (solo fn_fecha_miami, fn_bandeja_prestamista, fn_bandeja_comercio
+-- y las tres marcas, que solo leen) y corre igual dentro de una transacción
+-- de solo lectura.
 -- (En el banco de pruebas, con un año de banco —unos 11,900 movimientos y
 -- 4,300 recibos, 320 de ellos gastos sin foto con su cargo—, tarda 0,3 s.)
 --
@@ -29,16 +30,18 @@
 --   · «2 esperaría tu Así es»: una fila por cargo que cuadra con un gasto
 --     (o con varios) pero NO entraría solo, con su porqué: hay más de un
 --     gasto por ese monto, ese gasto cuadra con dos cargos, hay otro recibo
---     por ese monto esperando un dato, el gasto está fechado después del
+--     por ese monto esperando un dato, ese gasto cuadra también con otro
+--     cargo que ya registraste a mano, el gasto está fechado después del
 --     cargo, ni la tarjeta ni el nombre del comercio lo confirman, la regla
 --     de su categoría está sin confirmar, es un Zelle, el banco lo ve
---     también como otra cosa, cae en una conciliación ya confirmada, ya
---     deshiciste su registro una vez, o lo de «entra solo» está apagado;
+--     también como otra cosa, cae en una conciliación ya confirmada, el
+--     cargo se parecía a otro y dijiste que no era el mismo, ya deshiciste
+--     su registro una vez, o lo de «entra solo» está apagado;
 --   · «3 aviso»: un cargo YA registrado a mano, sin su gasto, que cuadra
 --     exacto con un gasto sin foto que sigue esperando (para mirarlo: si es
 --     la misma compra, se deshace ese registro y se le da «Así es» a su
 --     tarjeta); dice «OJO» si ese mismo gasto cuadra además con un cargo
---     pendiente de los de arriba.
+--     pendiente de los de arriba (que por eso no entra solo).
 -- La última columna («para_revisar») lleva el movimiento y los recibos
 -- como los guarda la base, para cotejarlos después con las filas «entra
 -- solo» / «espera tu Así es» que enseña el arreglo al pegarlo.
@@ -49,8 +52,10 @@
 -- «entra solo» encendido). En el banco de pruebas da, fila por fila, lo
 -- mismo que esa función después de pegar el arreglo.
 --
--- LO QUE NO PUEDE VER (por eso «entraría solo» es un tope: pueden ser
--- menos, nunca más, mientras no cambien los datos):
+-- LO QUE NO PUEDE VER (por eso «entraría solo» es lo que registraría la
+-- PRIMERA pasada, con los datos de este momento: pueden ser menos; y en las
+-- pasadas siguientes pueden entrar solos ALGUNOS MÁS, de los que aquí salen
+-- como «esperaría tu Así es» —mira «LO QUE ENTRA DESPUÉS», abajo—):
 --   · LA PUERTA DEL BANCO al registrar. Cada cargo entra por la puerta de
 --     siempre (fn_bandeja_hacer → fn_banco_clasificar), que mira otra vez
 --     la regla con sus candados y puede frenar por algo que solo se sabe al
@@ -69,22 +74,49 @@
 --   están, igual que las lee la regla (el arreglo no las rehace; «Casar
 --   otra vez» sí, y entonces puede cambiar algún caso).
 --
+-- LO QUE ENTRA DESPUÉS (23-dic-2026, revisión): al registrar unos cargos, la
+-- rutina puede dejar a otros como el caso único. El que aquí sale como
+-- «espera: hay además otro recibo por ese monto esperando un dato» entra
+-- solo en una pasada posterior si ese otro recibo queda unido a su propio
+-- cargo (por la rutina, o porque le llega el dato que le faltaba); y el de
+-- «ese gasto cuadra con dos cargos», si el otro cargo queda registrado con
+-- otro recibo. No hace falta que nadie toque nada. Cada uno que entre así
+-- sale en «Registrado solo», con su «Deshacer», igual que los de la primera
+-- pasada. Los demás «espera» (dos gastos, el gasto fechado después, sin
+-- respaldo del nombre ni de la tarjeta, la regla sin confirmar, un Zelle,
+-- lo que el banco ve como otra cosa, una conciliación confirmada, el que
+-- fue un posible duplicado, el que ya tiene otro cargo registrado a mano,
+-- lo deshecho) no entran solos mientras no cambie el dato que lo dice.
+--
 -- LO QUE NO SE LE QUITÓ A LA REGLA: nada. Todas sus condiciones se pueden
 -- mirar con la base de antes (ningún asiento lleva todavía el enlace
 -- `recibos_sin_foto`, y eso también se mira). En el banco de pruebas, con
 -- datos inventados (los casos que entran solos y uno por cada porqué), lo
--- que esta consulta anunció fue exactamente lo que la tarea de la base
--- registró después de pegar el arreglo.
+-- que esta consulta anunció como «entraría solo» fue exactamente lo que la
+-- tarea de la base registró en su PRIMERA pasada después de pegar el
+-- arreglo (y, fila por fila, lo mismo que dice la regla ya pegada).
 -- =====================================================================
 with marcas as (
        select public.fn_puente_version() as c3, public.fn_banco_version() as c6, public.fn_bandeja_version() as c17),
      cfg as (
        select coalesce((select g.solo from public.bandeja_config g where g.id = 1), false) as solo),
+     -- (23-dic, revisión) las palabras que no dicen qué comercio es: las de relleno (no cuentan) y las que llevan muchos comercios
+     -- (una sola no basta). Las mismas listas de fn_bandeja_nombra
+     listas as (
+       select array['THE','INC','LLC','CORP','AND','COMPANY','SIN','DECIR','NOMBRE','PROVEEDOR','VARIOS','OTRO',
+                    'OTROS','PARA','CON','DEL','LOS','LAS','POR','UNA','FOTO','RECIBO','COM','WWW'] as paro,
+              array['SUPPLY','SUPPLIES','STORE','STORES','SHOP','MARKET','MART','DEPOT','HOME','CITY','COUNTY',
+                    'ELECTRIC','ELECTRICAL','ELECTRICA','ELECTRICO','LIGHTING','HARDWARE','LUMBER','PLUMBING','PAINT','PAINTS','TOOL','TOOLS','AUTO','PARTS',
+                    'GAS','OIL','FOOD','FOODS','RESTAURANT','CAFE','PIZZA','GRILL','SERVICE','SERVICES','CENTER','GROUP','BUILDING','MATERIALS','MATERIALES',
+                    'FERRETERIA','TIENDA','PINTURAS','MADERAS','PLOMERIA','RESTAURANTE','MERCADO','SUPER','ONLINE','PAYMENT','PURCHASE','CARD','DEBIT','CREDIT',
+                    'USA','AMERICA','AMERICAN','NATIONAL','FLORIDA','WHOLESALE','INDUSTRIAL','CONSTRUCTION','EQUIPMENT','RENTAL','RENTALS','IMPROVEMENT',
+                    'WAREHOUSE','OUTLET','EXPRESS','STATION'] as comun),
      -- LA REGLA, como en fn_bandeja_sin_foto (c17-bandeja.sql de hoy): los cargos pendientes…
      cargos as materialized (
        select mb.id, mb.cuenta, mb.fecha, mb.fecha_transaccion, mb.monto, mb.desc_norm, mb.descripcion, mb.propuesta, k.tipo,
               (not (mb.posible_duplicado_de is not null and mb.duplicado is null)
-               and coalesce(mb.propuesta->>'motivo' in ('ticket_en_bandeja', 'sin_ticket'), false)) as elegible
+               and coalesce(mb.propuesta->>'motivo' in ('ticket_en_bandeja', 'sin_ticket'), false)) as elegible,
+              (mb.posible_duplicado_de is not null) as fue_dup
          from public.movimientos_banco mb
          join public.cuentas k on k.codigo = mb.cuenta
         where mb.estado = 'pendiente' and mb.monto < 0),
@@ -121,13 +153,9 @@ with marcas as (
      -- … y los que cuadran: el mismo monto al centavo, la fecha del gasto en la ventana del cargo y la tarjeta o la cuenta que dice
      pares as materialized (
        select c.id as mov, c.fecha as mov_fecha, c.fecha_transaccion as mov_ftx, c.monto, c.descripcion, c.desc_norm, c.cuenta as mov_cuenta,
-              c.propuesta, c.elegible, g.*,
+              c.propuesta, c.elegible, c.fue_dup, g.*,
               (g.dice_u4 and exists (select 1 from public.tarjetas t where t.ultimos4 = g.u4 and t.activa and t.cuenta = c.cuenta)) as por_tarjeta,
-              exists (select 1 from regexp_split_to_table(upper(regexp_replace(coalesce(g.proveedor, ''), '[^[:alnum:]]+', ' ', 'g')), ' ') as w(w)
-                       where length(w.w) >= 3 and w.w ~ '^[A-Z]+$'
-                         and w.w <> all (array['THE', 'INC', 'LLC', 'CORP', 'AND', 'STORE', 'SUPPLY', 'COMPANY', 'SIN', 'DECIR', 'NOMBRE', 'PROVEEDOR',
-                                               'VARIOS', 'OTRO', 'OTROS', 'PARA', 'CON', 'DEL', 'LOS', 'LAS', 'POR', 'UNA', 'FOTO', 'RECIBO'])
-                         and (' ' || c.desc_norm || ' ') like ('% ' || w.w || ' %')) as nombra
+              nb.nombra
          from cargos c
          join gastos g
            on -g.total = c.monto
@@ -136,7 +164,28 @@ with marcas as (
           and case when g.dice_u4 then exists (select 1 from public.tarjetas t where t.ultimos4 = g.u4 and t.activa and t.cuenta = c.cuenta)
                    when g.metodo = 'credito' then c.tipo = 'pasivo'
                    when g.metodo in ('debito', 'zelle') then c.tipo = 'activo'
-                   else true end),
+                   else true end
+        cross join listas l
+        -- (23-dic, revisión) ¿EL BANCO NOMBRA A SU COMERCIO? Como fn_bandeja_nombra: se comparan los NOMBRES (el del proveedor del
+        -- gasto y el del comercio que saca la Bandeja de lo que escribe el banco: sin la ciudad, el estado ni las palabras del
+        -- banco), palabra a palabra: el mismo nombre; o dos palabras seguidas iguales que no sean las dos de las que llevan muchos
+        -- comercios; o, si uno de los dos nombres es de una sola palabra, esa palabra, si no es de esas
+        cross join lateral (
+          select case when least(cardinality(n.p), cardinality(n.b)) = 0 then false
+                      when least(cardinality(n.p), cardinality(n.b)) >= 2 and n.p = n.b then true
+                      else exists (select 1 from generate_subscripts(n.p, 1) i cross join generate_subscripts(n.b, 1) j
+                                    where n.p[i] = n.b[j]
+                                      and case when least(cardinality(n.p), cardinality(n.b)) = 1 then n.p[i] <> all (l.comun)
+                                               else coalesce(n.p[i + 1] = n.b[j + 1], false)
+                                                    and not (n.p[i] = any (l.comun) and n.p[i + 1] = any (l.comun)) end) end as nombra
+            from (select (select coalesce(array_agg(w.w order by w.n), '{}')
+                            from regexp_split_to_table(coalesce(public.fn_bandeja_comercio(v.prov), v.prov), ' ') with ordinality as w(w, n)
+                           where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (l.paro)) as p,
+                         (select coalesce(array_agg(w.w order by w.n), '{}')
+                            from regexp_split_to_table(coalesce(public.fn_bandeja_comercio(c.desc_norm), ''), ' ') with ordinality as w(w, n)
+                           where length(w.w) >= 3 and w.w ~ '^[A-Z]+$' and w.w <> all (l.paro)) as b
+                    from (select btrim(regexp_replace(upper(translate(coalesce(g.proveedor, ''), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunAEIOUUN')),
+                                                      '[^A-Z0-9]+', ' ', 'g')) as prov) v) n) nb),
      marc as (
        select p.*, count(*) over (partition by p.mov) as n_gastos, count(*) over (partition by p.id) as n_cargos
          from pares p),
@@ -162,7 +211,21 @@ with marcas as (
               (jsonb_array_length(case when jsonb_typeof(q.propuesta->'opciones') = 'array' then q.propuesta->'opciones' else '[]'::jsonb end) > 0
                or public.fn_bandeja_prestamista(q.desc_norm) is not null) as otras,
               exists (select 1 from public.conciliaciones cc
-                       where cc.cuenta = q.mov_cuenta and cc.estado = 'confirmada' and cc.fecha_corte >= q.mov_fecha) as conciliada
+                       where cc.cuenta = q.mov_cuenta and cc.estado = 'confirmada' and cc.fecha_corte >= q.mov_fecha) as conciliada,
+              -- (23-dic, revisión) otro cargo de ese gasto YA REGISTRADO a mano y sin unir (el mismo monto, el gasto dentro de su
+              -- ventana, de la cuenta que el gasto dice): puede ser la compra de verdad, y este no entra solo. Su día
+              (select min(m2.fecha)
+                 from public.movimientos_banco m2
+                 join public.cuentas k2 on k2.codigo = m2.cuenta
+                 join public.asientos a2 on a2.id = m2.asiento_id
+                where m2.monto = q.monto and m2.estado = 'casado' and m2.casado_clase = 'clasificado'
+                  and not (a2.procedencia ? 'recibos_sin_foto')
+                  and q.fecha between (case when m2.fecha_transaccion is not null then least(m2.fecha_transaccion, m2.fecha) - 3 else m2.fecha - 7 end)
+                                  and m2.fecha + 3
+                  and case when q.dice_u4 then exists (select 1 from public.tarjetas t where t.ultimos4 = q.u4 and t.activa and t.cuenta = m2.cuenta)
+                           when q.metodo = 'credito' then k2.tipo = 'pasivo'
+                           when q.metodo in ('debito', 'zelle') then k2.tipo = 'activo'
+                           else true end) as ya_fecha
          from marc q
         where q.elegible),
      fin as (
@@ -170,12 +233,14 @@ with marcas as (
               case when f.n_gastos > 1 then 'dos_gastos'
                    when f.otro_recibo then 'otro_recibo'
                    when f.n_cargos > 1 then 'dos_cargos'
+                   when f.ya_fecha is not null then 'ya_registrado'
                    when f.fecha > f.mov_fecha then 'fecha_despues'
                    when not (f.por_tarjeta or f.nombra) then 'sin_respaldo'
                    when not f.confirmada then 'regla_borrador'
                    when f.metodo = 'zelle' then 'zelle'
                    when f.otras then 'otras_opciones'
-                   when f.conciliada then 'conciliada' end as por
+                   when f.conciliada then 'conciliada'
+                   when f.fue_dup then 'fue_duplicado' end as por
          from mira f),
      -- un cargo, una fila. Y lo que la rutina mira antes de registrar (fn_bandeja_solo): que no se haya deshecho antes
      por_cargo as (
@@ -268,12 +333,14 @@ with marcas as (
                 when 'dos_gastos' then 'hay más de un gasto por ese monto, y la tarjeta pregunta cuál es'
                 when 'otro_recibo' then 'hay además otro recibo por ese monto esperando un dato'
                 when 'dos_cargos' then 'ese gasto cuadra con dos cargos del banco, y la tarjeta pregunta si es este'
+                when 'ya_registrado' then 'ese gasto cuadra también con otro cargo que ya registraste a mano sin unirlo (el aviso de abajo), y la tarjeta pregunta si es este'
                 when 'fecha_despues' then 'el gasto está fechado después del cargo'
                 when 'sin_respaldo' then 'ni la tarjeta ni el nombre del comercio lo confirman (solo el monto y la fecha)'
                 when 'regla_borrador' then 'la regla de su categoría está sin confirmar'
                 when 'zelle' then 'es un Zelle'
                 when 'otras_opciones' then 'el banco también lo ve como otra cosa (el pago a un proveedor o a un prestamista)'
                 when 'conciliada' then 'el cargo cae dentro de una conciliación ya confirmada'
+                when 'fue_duplicado' then 'este cargo se parecía a otro y dijiste que no era el mismo: se confirma de un toque'
                 else 'se pregunta' end,
               format('movimiento %s · recibos %s · %s', c.mov, c.recibos, c.clave)
          from clas c where not c.entra
@@ -282,7 +349,7 @@ with marcas as (
               y.mov_cuenta || coalesce(' ' || (select k.nombre from public.cuentas k where k.codigo = y.mov_cuenta), ''),
               y.recibo::text, to_char(y.fecha, 'YYYY-MM-DD'), y.obra, y.co, null,
               'este cargo YA está registrado sin su gasto, y ese gasto sigue esperando. Si es la misma compra, deshaz ese registro en la Bandeja y dale «Así es» a su tarjeta'
-                || case when y.tambien then '. OJO: ese mismo gasto cuadra además con un cargo pendiente de los de arriba: mira cuál de los dos cargos es su compra' else '' end,
+                || case when y.tambien then '. OJO: ese mismo gasto cuadra además con un cargo pendiente de los de arriba (que por eso no entra solo: espera tu «Así es»): mira cuál de los dos cargos es su compra' else '' end,
               format('movimiento %s · recibos %s · ya_registrado', y.mov, y.recibo)
          from ya y)
 select x.que, x.fecha_del_cargo, x.monto, x.dice_el_banco, x.cuenta_del_cargo, x.recibo_del_gasto, x.fecha_del_gasto, x.obra, x.co,

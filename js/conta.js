@@ -3932,8 +3932,11 @@
       ? (num(m.monto) > 0 ? "El banco dice que este dinero lo deposita un prestamista: es una deuda, no el pago de un cliente. Si no es eso, elígelo arriba, en la lista." : "El banco dice que este dinero va a un prestamista: es la cuota de un préstamo. Si no es eso, elígelo arriba, en la lista.")
     : t.sabe === "edgar" ? "El banco dice que este dinero lo mandaste tú: es dinero tuyo a la empresa, no el pago de un cliente. Si no es eso, elígelo arriba, en la lista."
     // (22-dic, C-F43) el cargo de un gasto de Operaciones SIN FOTO: el banco lo escribe como un recibo que espera («…Un gasto no entra
-    // al libro sin su papel… Resuélvelo allí»), justo lo contrario de lo que su tarjeta dice arriba (se registra con ese gasto, sin foto)
-    : t.rec && t.rec.sin_foto ? "El banco lo tiene como un cargo que espera su recibo. Aquí no hace falta: tiene que ver con un gasto que anotaste en Operaciones sin foto, y lo que toca hacer lo dice esta tarjeta, arriba. Si es otra compra, elígela arriba, en la lista."
+    // al libro sin su papel… Resuélvelo allí»), justo lo contrario de lo que su tarjeta dice arriba (se registra con ese gasto, sin foto).
+    // (23-dic, revisión) SOLO cuando el banco dice eso (su motivo es «el recibo espera en la bandeja»): un cargo «sin ticket» que el
+    // banco ve además como otra cosa (el pago de una suscripción, de un proveedor…) también puede cuadrar con un gasto sin foto, y ahí
+    // el banco no dice nada de un recibo que espera: se enseña lo que el banco escribe de verdad, con sus opciones
+    : t.rec && t.rec.sin_foto && m.motivo === "ticket_en_bandeja" ? "El banco lo tiene como un cargo que espera su recibo. Aquí no hace falta: tiene que ver con un gasto que anotaste en Operaciones sin foto, y lo que toca hacer lo dice esta tarjeta, arriba. Si es otra compra, elígela arriba, en la lista."
     : bnLlano(bnSinVisita(m.texto, t));
   // (quinta vuelta) LA IA DE ANTES Y «SEGÚN YO» NO SE PINTAN EN UN MOVIMIENTO DEL QUE LA APP SABE DE QUIÉN ES (`sabe`: el banco mismo nombra
   // a un prestamista, o dice que el dinero lo mandó Edgar). La IA de antes propone una cuenta de gasto para todo cargo sin recibo: la

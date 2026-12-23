@@ -16470,8 +16470,14 @@ end $$;
 revoke execute on function pg_temp.c6_sf_cargos(text, jsonb) from public, anon, authenticated, service_role;
 
 -- Un cargo de esos: {tipo, fecha, fecha_usuario, monto, id, nombre}.
+-- (23-dic-2026, revisión de C-F43) El comercio inventado se llama «ZZ
+-- FERRETERIA LUZ», y no «ZZ FERRETERIA» a secas: desde la revisión, para la
+-- regla de c17 el banco «nombra» al comercio de un gasto si comparten el
+-- NOMBRE, y una sola palabra de las que llevan muchos comercios
+-- (FERRETERIA, SUPPLY…) no es un nombre. La prueba de eso es la 127 de
+-- c17-pruebas.sql; aquí solo hace falta un nombre que valga.
 create or replace function pg_temp.c6_sf_c(p_id text, p_monto numeric, p_fecha date, p_fusr date default null,
-                                           p_nombre text default 'ZZ FERRETERIA #12 MIAMI FL') returns jsonb
+                                           p_nombre text default 'ZZ FERRETERIA LUZ #12 MIAMI FL') returns jsonb
 language sql
 as $$
   select jsonb_strip_nulls(jsonb_build_object('tipo', 'DEBIT', 'fecha', p_fecha, 'fecha_usuario', p_fusr, 'monto', (-p_monto)::text,
@@ -16624,13 +16630,13 @@ begin
     perform pg_temp.c6_montar();
     perform pg_temp.c6_sf(jsonb_build_object('id', -662101, 'total', 101.01, 'ultimos4', '9995'));
     perform pg_temp.c6_sf(jsonb_build_object('id', -662102, 'total', 202.02, 'ultimos4', '1234'));
-    perform pg_temp.c6_sf(jsonb_build_object('id', -662103, 'total', 303.03, 'ultimos4', null, 'proveedor', 'ZZ FERRETERIA'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662103, 'total', 303.03, 'ultimos4', null, 'proveedor', 'ZZ FERRETERIA LUZ'));
     perform pg_temp.c6_sf(jsonb_build_object('id', -662104, 'total', 404.04, 'ultimos4', null, 'metodo_pago', 'debito'));
     perform pg_temp.c6_sf(jsonb_build_object('id', -662105, 'total', 505.05, 'ultimos4', null, 'metodo_pago', 'efectivo'));
     perform pg_temp.c6_sf(jsonb_build_object('id', -662106, 'total', 606.06, 'ultimos4', null, 'metodo_pago', 'cuenta_proveedor'));
-    perform pg_temp.c6_sf(jsonb_build_object('id', -662107, 'total', 707.07, 'ultimos4', null, 'metodo_pago', null, 'proveedor', 'ZZ FERRETERIA'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662107, 'total', 707.07, 'ultimos4', null, 'metodo_pago', null, 'proveedor', 'ZZ FERRETERIA LUZ'));
     perform pg_temp.c6_sf(jsonb_build_object('id', -662108, 'total', 808.08, 'ultimos4', null, 'metodo_pago', null, 'proveedor', 'ZZ OTRACOSA'));
-    perform pg_temp.c6_sf(jsonb_build_object('id', -662109, 'total', 909.09, 'ultimos4', null, 'metodo_pago', 'debito', 'proveedor', 'ZZ FERRETERIA'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662109, 'total', 909.09, 'ultimos4', null, 'metodo_pago', 'debito', 'proveedor', 'ZZ FERRETERIA LUZ'));
     perform pg_temp.c6_sf_cargos('tarjeta', jsonb_build_array(
       pg_temp.c6_sf_c('C6SF101', 101.01, d + 5, d + 4), pg_temp.c6_sf_c('C6SF102', 202.02, d + 5, d + 4),
       pg_temp.c6_sf_c('C6SF104', 404.04, d + 5, d + 4), pg_temp.c6_sf_c('C6SF105', 505.05, d + 5, d + 4),
@@ -16715,7 +16721,7 @@ begin
     perform pg_temp.c6_sf(jsonb_build_object('id', -662124, 'total', 324.24));
     perform pg_temp.c6_recibo(jsonb_build_object('id', -662125, 'total', 324.24, 'fecha', d + 4, 'proveedor', 'C6 FERRETERIA', 'ultimos4', null));
     perform pg_temp.c6_sf(jsonb_build_object('id', -662126, 'total', 426.26));
-    perform pg_temp.c6_sf(jsonb_build_object('id', -662127, 'total', 527.27, 'ultimos4', null, 'metodo_pago', 'zelle', 'proveedor', 'ZZ FERRETERIA'));
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662127, 'total', 527.27, 'ultimos4', null, 'metodo_pago', 'zelle', 'proveedor', 'ZZ FERRETERIA LUZ'));
     perform pg_temp.c6_sf_cargos('tarjeta', jsonb_build_array(
       pg_temp.c6_sf_c('C6SF121', 121.21, d + 5, d + 4), pg_temp.c6_sf_c('C6SF123A', 223.23, d + 5, d + 4),
       pg_temp.c6_sf_c('C6SF123B', 223.23, d + 6, d + 4), pg_temp.c6_sf_c('C6SF124', 324.24, d + 5, d + 4),
@@ -16764,9 +16770,12 @@ end $$;
 --      (o sin fila) la regla ya no lo da por candidato, y aun así la puerta
 --      lo frena, porque le pregunta a c3 en el momento (con el c6 de antes
 --      entraba sin enlazar: «ok»). Con su motivo escrito entra SIN enlazar,
---      el gasto sigue esperando (pendiente/sin_foto) y vuelve a ser el
---      candidato único de otro cargo por su monto (antes, con los dos cargos
---      pendientes, cuadraba con dos).
+--      el gasto sigue esperando (pendiente/sin_foto) y sigue cuadrando con
+--      el otro cargo de su monto, pero YA NO ES EL CASO ÚNICO (23-dic-2026,
+--      revisión de C-F43): el cargo que se registró a mano cuenta, y el otro
+--      no entra solo (por: ya_registrado), se pregunta. Hasta la revisión
+--      esta prueba esperaba «unico» ahí: el segundo cargo entraba solo con
+--      el gasto, y la compra quedaba dos veces en el libro.
 do $$
 declare
   v_obt text;
@@ -16778,7 +16787,7 @@ declare
   v_nom text := '(C-F43) clasificado a mano sin su gasto de Operaciones: frena sin motivo, también con la fila del puente atrasada o sin fila; con motivo entra sin enlazar y el gasto sigue libre';
 begin
   v_esp := 'antes=1:dos_cargos sin_motivo=MX008:su_ticket fila_vieja=0:no,MX008:su_ticket sin_fila=0:no,MX008:su_ticket '
-           'con_motivo=ok casado:clasificado enlace=- c3=pendiente/sin_foto el_otro_cargo=1:unico';
+           'con_motivo=ok casado:clasificado enlace=- c3=pendiente/sin_foto el_otro_cargo=1:ya_registrado';
   if pg_temp.c6_sf_omitir() is not null then
     insert into _pruebas values (213, v_nom, v_esp, pg_temp.c6_sf_omitir(), null);
     return;
@@ -16899,7 +16908,7 @@ begin
     perform pg_temp.c6_sf(jsonb_build_object('id', -662152, 'total', 252.52));
     perform pg_temp.c6_sf_cargos('tarjeta', jsonb_build_array(
       pg_temp.c6_sf_c('C6SF151', 151.51, d + 5, d + 4),
-      jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 5, 'monto', '151.51', 'id', 'C6SF151D', 'nombre', 'ZZ FERRETERIA #12 MIAMI FL')));
+      jsonb_build_object('tipo', 'CREDIT', 'fecha', d + 5, 'monto', '151.51', 'id', 'C6SF151D', 'nombre', 'ZZ FERRETERIA LUZ #12 MIAMI FL')));
     v_m := pg_temp.c6_mov('2100-9996', 'C6SF151');
     v_dep := pg_temp.c6_mov('2100-9996', 'C6SF151D');
     v_obt := 'deposito=' || pg_temp.c6_sf_puerta(v_dep, '[{"recibo": -662151}]'::jsonb);
