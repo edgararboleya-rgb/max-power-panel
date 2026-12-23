@@ -12,7 +12,7 @@ empezar "Prueba de restauracion"
 usar_restic
 
 copia() { # copia ETIQUETA HORAS_MAXIMAS -> deja ID y FECHA
-  local i; i="$(ultima "$1")"
+  local i; i="$(ultima "$1")" || exit 1
   [ -n "$i" ] || falla "no hay ninguna copia de tipo '$1'"
   ID="${i%% *}"; FECHA="${i#* }"
   local horas=$(( ($(date +%s) - $(date -d "$FECHA" +%s)) / 3600 ))

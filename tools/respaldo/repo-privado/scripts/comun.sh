@@ -199,15 +199,18 @@ usar_restic() {
   fi
   mostrar_error "$REGISTRO/abrir.txt"
   case "$rc" in
-    10) falla "no hay almacen de copias en el bucket. Si es la primera vez, corre 'Respaldo de la base' marcando 'primera vez'. Si no lo es, alguien lo borro: abre RESTAURAR.md, 'Si alguien borro las copias'." ;;
-    12) falla "la contraseña de restic (RESTIC_CLAVE) no es la de este almacen." ;;
-    *)  falla "no se pudo abrir el almacen de copias (codigo $rc)." ;;
+    10) falla "no hay almacen de copias en el bucket. Si es la primera vez, corre 'Respaldo de la base' marcando 'primera vez'. Si no lo es, alguien lo borro: abre RESTAURAR.md, parte E." ;;
+    12) falla "la contraseña de restic (RESTIC_CLAVE) no es la de este almacen. Si nadie la cambio, alguien pudo esconder el archivo de llaves del almacen: RESTAURAR.md, parte E." ;;
+    *)  falla "no se pudo abrir el almacen de copias (codigo $rc). Corre este trabajo otra vez; si se repite, RESTAURAR.md, parte E." ;;
   esac
 }
 # ultima ETIQUETA: "id fecha" de la copia más nueva de ese tipo (vacío si no hay).
+# Si no se puede leer, lo dice y devuelve 1 (quien llama decide: "|| exit 1").
 ultima() {
-  restic snapshots --no-lock --host respaldo --tag "$1" --json 2>"$REGISTRO/ultima.txt" \
-    | jq -r 'sort_by(.time) | last | if . == null then "" else .id + " " + .time end'
+  local todas
+  todas="$(restic snapshots --no-lock --host respaldo --tag "$1" --json 2>"$REGISTRO/ultima.txt")" \
+    || { echo "FALLA: no se pudo leer la lista de copias" >&2; return 1; }
+  jq -r 'sort_by(.time) | last | if . == null then "" else .id + " " + .time end' <<<"$todas"
 }
 # bajar_copia ID CARPETA: la baja entera y comprueba lo escrito.
 bajar_copia() {
@@ -216,14 +219,23 @@ bajar_copia() {
   cabe "${t% *}" "${t#* }"
   callado bajar-copia restic restore "$1" --target "$2" --verify --retry-lock 15m
 }
-guardar() { # guardar ETIQUETA CARPETA
-  callado "guardar-$1" restic backup --host respaldo --tag "$1" --group-by host,tags \
-    --retry-lock 15m ${RESTIC_HORA:+--time "$RESTIC_HORA"} "$2"
-  local info; info="$(ultima "$1")"
-  [ -n "$info" ] || falla "restic no enseña la copia que acaba de guardar"
-  paso "copia '$1' guardada y cifrada: ${info:0:8}"
-  grep -aE '^(Files|Dirs|Added to the repository):?' "$REGISTRO/guardar-$1.txt" | sed 's/^/    /' || true
+guardar() { # guardar ETIQUETA CARPETA [opciones de restic] -> deja su número en COPIA
+  local t="$1" c="$2"; shift 2
+  callado "guardar-$t" restic backup --host respaldo --tag "$t" --group-by host,tags \
+    --retry-lock 15m ${RESTIC_HORA:+--time "$RESTIC_HORA"} "$@" "$c" || return 1
+  COPIA="$(sed -n 's/^snapshot \([0-9a-f]*\) saved$/\1/p' "$REGISTRO/guardar-$t.txt")"
+  [ -n "$COPIA" ] || { echo "FALLA: restic no dice el numero de la copia que acaba de guardar" >&2; return 1; }
+  paso "copia '$t' guardada y cifrada: $COPIA"
+  grep -aE '^(Files|Dirs|Added to the repository):?' "$REGISTRO/guardar-$t.txt" | sed 's/^/    /' || true
 }
+
+# --- ¿alguien escondió copias? ------------------------------------------
+# Quien robe SOLO la llave de Backblaze no puede fabricar ni cambiar copias (van
+# firmadas con la contraseña de restic), pero sí elegir cuáles quedan a la vista.
+# Por eso se miran tres cosas: que no falte ninguna de las que se conocen
+# (faltan_copias), que la anterior no sea demasiado vieja (horas_de_mas) y que
+# en la última semana haya las que tocan (pocas_copias).
+#
 # faltan_copias: deja en FALTAN cuántas copias desaparecieron sin que las quitara
 # la limpieza, y en LISTA la fecha de su última lista (vacío si no hay ninguna).
 # Solo la limpieza quita copias, y antes de quitar nada guarda la lista de las que
@@ -231,31 +243,81 @@ guardar() { # guardar ETIQUETA CARPETA
 #   - todo lo que dice la última lista sigue ahí;
 #   - cada copia hecha después apunta a la anterior ("parent"), que sigue ahí. Si
 #     no hay ninguna lista, nunca se limpió: vale para todas.
-# Lo segundo descubre a quien esconde las copias viejas Y las listas, que no
-# necesita la contraseña: le basta la llave de Backblaze.
+# Si no se puede leer, deja la explicación en PORQUE y devuelve 1.
 faltan_copias() {
-  local id t="$TRABAJO"
-  restic snapshots --no-lock --host respaldo --json >"$t/copias.json" 2>"$REGISTRO/copias.txt" \
-    || falla "no se pudo leer la lista de copias"
+  local id='' t="$TRABAJO"
+  PORQUE="no se pudo leer la lista de copias"
+  restic snapshots --no-lock --host respaldo --json >"$t/copias.json" 2>"$REGISTRO/copias.txt" || return 1
   read -r id LISTA < <(jq -r '[.[] | select(.tags == ["limpieza"])] | max_by(.time) | if . == null then "" else .id + " " + .time end' "$t/copias.json") || true
   : > "$t/deben.txt"
   if [ -n "$id" ]; then
+    PORQUE="no se pudo leer la lista de copias de la ultima limpieza"
     restic dump --no-lock "$id" "$(restic ls --no-lock --json "$id" 2>/dev/null | jq -r 'select(.name=="lista.txt") | .path')" \
-      > "$t/deben.txt" 2>"$REGISTRO/lista.txt" || falla "no se pudo leer la lista de copias de la semana pasada"
+      > "$t/deben.txt" 2>"$REGISTRO/lista.txt" || return 1
   fi
   jq -r --arg l "${LISTA:0:19}" '.[] | select(.time[0:19] > $l) | .parent // empty' "$t/copias.json" >> "$t/deben.txt"
   FALTAN="$(LC_ALL=C comm -23 <(LC_ALL=C sort -u "$t/deben.txt") <(jq -r '.[].id' "$t/copias.json" | LC_ALL=C sort) | wc -l)"
 }
-# guardar_y_mirar ETIQUETA CARPETA: guarda la copia y DESPUÉS mira que no falte
-# ninguna. Si falta, sale en rojo, pero la copia de hoy ya quedó guardada.
+# Los horarios de los trabajos 1 y 2: una copia cada 6 y cada 24 horas.
+#   MAXIMO: lo más vieja que puede ser la copia anterior sin que sea raro. Es lo que
+#     pasa si se pierde UNA corrida (12 y 48 horas) más el retraso que ya se le
+#     perdona a GitHub en healthchecks.io (3 y 5 horas).
+#   PERDON: cuántas pueden faltar en una semana: en la base, un día entero y dos
+#     corridas sueltas; en los archivos, dos días.
+declare -A CADA=([base]=6 [archivos]=24) MAXIMO=([base]=15 [archivos]=53) PERDON=([base]=6 [archivos]=2)
+# horas_de_mas ETIQUETA FECHA AHORA(en segundos): escribe la edad en horas solo si
+# pasa del máximo.
+horas_de_mas() {
+  local s=$(( $3 - $(date -d "$2" +%s) ))
+  [ "$s" -le $(( ${MAXIMO[$1]} * 3600 )) ] || echo $(( s / 3600 ))
+}
+# pocas_copias AHORA(en segundos): después de faltan_copias. Cuenta las de los últimos
+# 7 días (o desde la última lista, si es más nueva: lo de antes ya se revisó) y, si
+# faltan más de las perdonadas, lo escribe.
+pocas_copias() {
+  local t desde=$(( $1 - 7 * 86400 )) l hay tocan
+  [ -z "$LISTA" ] || { l="$(date -d "$LISTA" +%s)"; [ "$l" -le "$desde" ] || desde="$l"; }
+  for t in base archivos; do
+    hay="$(jq --arg t "$t" --argjson d "$desde" --argjson a "$1" \
+      '[.[] | select(.tags[0] == $t) | .time[0:19] + "Z" | fromdate | select(. >= $d and . <= $a)] | length' "$TRABAJO/copias.json")"
+    tocan=$(( ($1 - desde) / 3600 / ${CADA[$t]} ))
+    [ "$hay" -ge $(( tocan - ${PERDON[$t]} )) ] || { echo "en la ultima semana solo hay $hay copias de '$t' y tocaban $tocan (si esos dias el trabajo no corrio o salio en rojo, es solo eso)"; return 0; }
+  done
+}
+# la_de_hoy: la frase que dice si la copia recién hecha sirve. Solo se usa
+# cuando algo va mal, y entonces no basta con haberla subido: si taparon los bultos,
+# restic la da por guardada y no se puede abrir. Se baja entera y se compara.
+la_de_hoy() {
+  if (bajar_copia "$COPIA" "$TRABAJO/vuelta") >/dev/null 2>&1; then
+    echo "La de hoy si quedo guardada: se bajo otra vez y esta entera."
+  else
+    echo "OJO: la de hoy se subio, pero al bajarla no esta entera o no cupo en el disco: no cuentes con ella."
+  fi
+  rm -rf "$TRABAJO/vuelta"
+}
+# guardar_y_mirar ETIQUETA CARPETA: guarda la copia y DESPUÉS mira que nadie haya
+# escondido otras. Pase lo que pase con las viejas, primero se intenta guardar la de hoy.
 guardar_y_mirar() {
-  local antes; antes="$(ultima "$1")"
-  guardar "$1" "$2"
-  faltan_copias
-  [ "$FALTAN" -eq 0 ] \
-    || falla "ALERTA: faltan $FALTAN copias que nadie debia borrar. La de hoy si quedo guardada. Ver RESTAURAR.md, 'Si alguien borro las copias'."
-  [ -n "$antes" ] || [ "${PRIMERA_VEZ:-no}" = si ] \
-    || falla "ALERTA: no habia ninguna copia anterior de '$1'. La de hoy si quedo guardada. Si era la primera, corre este trabajo otra vez y ya esta. Si no, ver RESTAURAR.md, 'Si alguien borro las copias'."
+  local antes='' mal='' h otra="Corre este trabajo otra vez; si se repite, RESTAURAR.md, parte E."
+  antes="$(ultima "$1" 2>/dev/null)" || mal="no se pudo leer la lista de copias"
+  if [ -n "$mal" ] || ! guardar "$1" "$2"; then
+    ! grep -qs 'already locked' "$REGISTRO/guardar-$1.txt" || falla "otro trabajo esta usando las copias. $otra"
+    # --force: restic no mira las copias anteriores (sube igual solo lo nuevo).
+    paso "se guarda la copia de hoy sin apoyarse en las anteriores"
+    guardar "$1" "$2" --force || falla "no se pudo guardar la copia de hoy. $otra"
+    mal="${mal:-no se pudo leer la copia anterior}"
+  fi
+  rm -rf "$2"
+  [ -n "$mal" ] || faltan_copias || mal="$PORQUE"
+  [ -z "$mal" ] || falla "$mal. $(la_de_hoy) $otra"
+  if [ "$FALTAN" -gt 0 ]; then mal="faltan $FALTAN copias que nadie debia borrar"
+  elif [ "${PRIMERA_VEZ:-no}" = si ]; then return 0
+  elif [ -z "$antes" ]; then mal="no habia ninguna copia anterior de '$1' (si esta es la primera de todas, solo te falto marcar la casilla)"
+  else
+    h="$(horas_de_mas "$1" "${antes#* }" "$(date +%s)")"
+    [ -z "$h" ] || mal="la copia anterior de '$1' es de hace $h horas y toca una cada ${CADA[$1]} (si en ese rato el trabajo no corrio o salio en rojo, es solo eso)"
+  fi
+  [ -z "$mal" ] || falla "ALERTA: $mal. $(la_de_hoy) Ver RESTAURAR.md, parte E, aunque la siguiente corrida salga verde."
 }
 
 # --- rclone (los archivos de Storage) -----------------------------------

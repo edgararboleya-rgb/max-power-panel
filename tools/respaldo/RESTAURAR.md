@@ -12,7 +12,7 @@
 - Toca el ensayo del mes → **B**
 - Se perdió la app o el proyecto de Supabase → **C**
 - Solo necesito un archivo, o unos datos → **D**
-- Alguien borró o tapó las copias, o llegó una `ALERTA` → **E**
+- Alguien borró o tapó las copias, o un trabajo dijo `ALERTA` → **E**
 - Creo que robaron una llave → **F**
 - Un trabajo salió en rojo → **G**
 
@@ -26,10 +26,10 @@ Al abrirlo sale la lista: número, tipo y fecha (hora UTC).
 ```
 1a2b3c4d  base  2027-01-31 12:23 UTC
 ...
-La mas vieja: base 2027-01-31, archivos 2027-01-31
+La mas vieja: base 2027-01-31 (1a2b3c4d), archivos 2027-01-31 (5e6f7a8b)
 ```
 
-La última línea es la que se compara cada mes con el papel (parte B, paso 6).
+La última línea (fecha y número) es la que se compara cada mes con el papel (parte B, paso 6).
 
 ## B. El ensayo de cada mes (unos 30 minutos)
 
@@ -95,26 +95,30 @@ de un empleado (la app apuntando al ensayo; pídeselo a Claude) y mira que vea s
 project**; lee dos veces el nombre). Borra los siete secretos `DESTINO_`. Anota la fecha.
 
 **6. ¿La copia más vieja sigue ahí? (2 minutos, con papel).** Los avisos los da un programa, y
-quien tuviera todas tus llaves podría engañarlo. Tu papel no lo puede cambiar nadie. Por eso
-este paso no se salta, aunque todo esté en verde.
+quien tuviera varias de tus llaves podría engañarlo. Tu papel no lo puede cambiar nadie. Por
+eso este paso no se salta, aunque todo esté en verde.
 
 1. Corre **6 Ver las copias guardadas** (parte A) y mira la última línea, `La mas vieja`.
-2. Compárala con lo que escribiste el mes pasado, y escribe el renglón de hoy. Copia esta
-   tabla en el papel de la contraseña (**no** la guardes en GitHub):
+2. Compárala con lo que escribiste el mes pasado, la fecha **y el número**, y escribe el
+   renglón de hoy. Copia esta tabla en el papel de la contraseña (**no** la guardes en GitHub):
 
-   | Día que miré | La más vieja de la base | La más vieja de los archivos |
+   | Día que miré | Base: fecha y número | Archivos: fecha y número |
    |---|---|---|
    | | | |
    | | | |
+
+   Haz además una **captura de pantalla** de la lista entera y guárdala con tus fotos (son
+   fechas y números, no hay secretos). Sirve para comparar el resto de la lista.
 
 3. ¿Está bien?
 
    | Llevas con el respaldo | Lo normal |
    |---|---|
-   | menos de un año | es **la misma** del mes pasado: el día en que empezaste |
-   | más de un año | avanza **un mes** cada mes: siempre es de hace unos 11 o 12 meses |
+   | menos de un año | **la misma** del mes pasado, fecha y número: el día en que empezaste |
+   | más de un año | avanza **un mes** cada mes: siempre es de hace unos 11 o 12 meses. El número cambia, pero tiene que estar en tu captura del mes pasado |
 
-   Si dice una fecha **más nueva** que eso, alguien quitó historia: parte E, ese mismo día.
+   Una fecha **más nueva** que eso, o la misma fecha con **otro número**: alguien quitó o
+   falsificó historia. Parte E, ese mismo día.
 4. Mira la lista de arriba abajo: de los últimos 12 meses (o desde que empezaste) tiene que
    haber **al menos una copia de la base y una de archivos por cada mes**. Si falta un mes
    entero, parte E.
@@ -172,26 +176,37 @@ las filas desde ahí. No pegues `datos.sql` en el proyecto vivo.
 
 ## E. Si alguien borró o tapó las copias
 
-Con la llave robada se pueden **esconder** las copias o **taparlas** con basura del mismo
-nombre. Se nota así:
+Con la llave robada se pueden **esconder** las copias o **taparlas** con basura. Vienes aquí si:
 
-- Escondidas: un trabajo dice `no hay almacen de copias` o `ALERTA`, o la fecha de la copia más
-  vieja no es la de tu papel (parte B, paso 6).
-- Tapadas: `FALLA en "guardar-...`, `no se pudo bajar la copia`, `no se pudo leer la copia`
-  o `no se pudo leer la lista de copias`, **y se repite** en la corrida siguiente.
+- Un trabajo dice `ALERTA`, **aunque la siguiente corrida haya salido verde**, o
+  `no hay almacen de copias`.
+- Uno de estos sale **dos veces seguidas**: `FALLA en "guardar-...`, `FALLA en "liberar"`,
+  `FALLA en "revisar"`, `no se pudo leer la lista de copias`, `no se pudo bajar la copia`,
+  `no se pudo leer la copia`, `no se pudo abrir el almacen`.
+- Dice que la contraseña de restic `no es la de este almacen` y tú no la cambiaste: pueden
+  haber escondido el archivo de llaves de las copias.
+- Tu papel no cuadra (parte B, paso 6).
 
 Qué quiere decir cada `ALERTA`:
 
-| Dice | Qué pasó |
-|---|---|
-| `faltan N copias que nadie debia borrar` | había copias que ya no están, y no las quitó la limpieza |
-| `no esta la lista que deja cada limpieza` | desapareció la lista con que se comprueba lo anterior. Solo es normal en la primera limpieza de todas |
-| `la lista de la ultima limpieza es vieja` | o la limpieza lleva más de dos semanas sin terminar bien (mira sus rojos en **Actions**), o alguien escondió las listas nuevas |
-| `no habia ninguna copia anterior` | el trabajo no encontró otra copia de su tipo. Solo es normal en la primera de todas |
+| Dice | Qué pasó | ¿Puede no ser un ladrón? |
+|---|---|---|
+| `la copia anterior ... es de hace N horas` | falta un rato entero de copias | Sí, si el trabajo no corrió. Míralo como se explica abajo |
+| `en la ultima semana solo hay N copias` | faltan varias copias de estos días | Lo mismo |
+| `faltan N copias que nadie debia borrar` | había copias que ya no están, y no las quitó la limpieza | Solo si las borraste tú |
+| `no esta la lista que deja cada limpieza` | desapareció la lista con que se comprueba lo anterior | Solo en la primera limpieza de todas |
+| `la lista de la ultima limpieza es vieja` | la limpieza lleva más de dos semanas sin terminar bien, o escondieron las listas nuevas | Sí, si la limpieza no corrió o sale en rojo: mírala en **Actions** |
+| `no habia ninguna copia anterior` | no encontró otra copia de su tipo | Solo en la primera de todas |
 
-¿Estás poniendo el respaldo en marcha hoy? Entonces no es un ladrón: te faltó marcar la
-casilla (`PASOS-EDGAR.md`, parte 8). **En cualquier otro momento no marques ninguna casilla
-para que se quite el rojo:** primero sigue estos pasos.
+**Cómo saber si el trabajo no corrió.** En **Actions** toca el trabajo de esa copia (el 1 o el
+2) y mira los días que faltan. Si ahí no hay corridas, o están en rojo, es eso: averigua por qué
+fallaron y no hay nada que rescatar (si la limpieza sigue en `ALERTA`, córrela una vez con su
+casilla). Si ahí hay corridas **en verde**, esas copias existieron y alguien las escondió: sigue
+los pasos.
+
+¿Estás poniendo el respaldo en marcha hoy? Entonces te faltó marcar la casilla
+(`PASOS-EDGAR.md`, parte 8). **En cualquier otro momento no marques ninguna casilla para que se
+quite el rojo.**
 
 Las copias buenas no están perdidas: siguen debajo **400 días**, contados desde ese
 momento.
@@ -199,10 +214,17 @@ momento.
 1. **Cierra la puerta.** En Backblaze → **Application Keys**, borra la llave
    `respaldo-sin-borrar`. Cambia la contraseña de GitHub y de Backblaze.
    **No borres el bucket ni toques sus reglas.**
-2. Averigua **cuándo** fue: en **Actions**, busca el **primer** rojo y usa la hora del
-   último trabajo que salió bien **antes** de ese. (Si lo descubriste con el papel y no hay
-   rojos, usa el día que lo miraste y estaba bien.) Las copias hechas después del sabotaje
-   no sirven aunque salieran en verde: se apoyan en los bultos tapados.
+2. **Elige la hora.** Tiene que ser de **antes** del sabotaje. Un respaldo en verde **no** sirve
+   de guía: puede salir verde después de que escondieran las viejas. La regla es una sola: **la
+   última limpieza en verde de antes del primer aviso.**
+   - En **Actions**, mira los trabajos 1, 2, 3 y 4 y busca el **primer** rojo de esta historia
+     (aunque después haya verdes). Si lo descubriste con el papel, usa el último día en que el
+     papel sí cuadraba.
+   - Toca **3 Limpieza semanal** (a la izquierda) y abre la última con palomita **verde** de
+     antes de ese día. Toca el trabajo `limpieza` y luego **Limpiar y revisar**. La última línea
+     dice `hora buena para un rescate: 2027-01-31T09:25:10Z`. Cópiala.
+   - ¿Ya no se ve el registro? (GitHub lo borra a los 90 días.) Usa el sábado anterior a esa
+     limpieza, así: `2027-01-30T23:00:00Z`. ¿Nunca hubo una limpieza en verde? Pide ayuda.
 3. Abre un codespace (parte D, paso 1) y corre `scripts/instalar.sh`. Hace falta una llave
    que pueda leer: en Backblaze → **Add a New Application Key**, solo ese bucket, tipo
    **Read Only**. Luego, con la hora del paso 2 en este formato (hora UTC):
@@ -212,11 +234,23 @@ momento.
    read -rsp "ID de la llave de leer: " B2_LLAVE_ID; echo; read -rsp "Clave de la llave de leer: " B2_LLAVE_SECRETA; echo
    read -rsp "RESTIC_CLAVE: " RESTIC_CLAVE; echo
    export B2_PUNTO B2_BUCKET B2_LLAVE_ID B2_LLAVE_SECRETA RESTIC_CLAVE
-   scripts/rescatar-escondidos.sh 2027-01-31T12:00:00Z ~/rescatado
+   scripts/rescatar-escondidos.sh 2027-01-31T09:25:10Z ~/rescatado
    ```
 
-   Bien: `almacen rescatado y entero en ...`. Si dice que no está entero, prueba con una
-   hora algo anterior. Si no cabe en el codespace, hazlo en una computadora.
+   Lee lo que trae: cuántas copias y de qué fecha a qué fecha.
+
+   ```
+   trae 85 copias de base: de 2026-09-23 (numero 1a2b3c4d) a 2027-01-31T06:23 UTC
+   trae 38 copias de archivos: de 2026-09-23 (numero 5e6f7a8b) a 2027-01-31T07:47 UTC
+   trae la lista de la limpieza del 2027-01-31 y no falta ninguna de ella
+   almacen rescatado, entero y completo en ...
+   ```
+
+   Si dice `INCOMPLETO` o `no esta entero`, **no lo uses**: esa hora es de después del sabotaje.
+   Borra la carpeta (`rm -rf ~/rescatado`) y repite con la limpieza verde **anterior** a esa. Si
+   cuatro domingos seguidos fallan, pide ayuda. Si no cabe en el codespace, hazlo en una
+   computadora. (Las copias de después de esa hora no se pierden: siguen debajo en el bucket
+   viejo. Si necesitas algo de esos días, díselo a Claude antes de que pasen los 400.)
 4. **Un almacén nuevo.** Genera otra llave maestra y corre `scripts/crear-bucket-b2.sh`
    (parte 4 de `PASOS-EDGAR.md`). Guarda los cuatro valores nuevos.
 5. **Sube lo rescatado** al nuevo:
@@ -228,12 +262,20 @@ momento.
    rclone copy ~/rescatado ":s3:$b"
    ```
 
-6. Cambia los cuatro secretos `B2_` en GitHub. Corre el **1**, el **2** y el **4**, sin
-   marcar nada.
-7. Corre el **3 Limpieza semanal**. Si vuelve a decir `ALERTA`, mira en la parte A qué
-   copias hay y compáralas con tu papel. Solo si estás conforme con esas (por ejemplo, porque
-   borraste alguna tú a propósito), córrela **una vez** marcando su casilla: acepta lo que
-   falta y hace la lista de nuevo. Con eso dejan de avisar también el 1 y el 2.
+6. Cambia los cuatro secretos `B2_` en GitHub. Corre el **1** y el **2**, sin marcar nada. Aquí
+   es normal que cada uno salga en rojo **una** vez con `la copia anterior ... es de hace N
+   horas`: son los días que faltan desde el rescate. Córrelos otra vez: verdes. Luego el **4**.
+7. **Compara la lista entera** (parte A) con el papel y con tu última captura, no solo la última
+   línea. Tiene que haber:
+   - la misma **más vieja**, con la misma fecha y el mismo número;
+   - al menos **una copia de la base y una de archivos por cada mes**;
+   - en los 30 días antes de la hora del rescate, **una por día** de cada tipo, y en los 7
+     últimos, unas cuatro de la base cada día.
+
+   Si falta algo de eso, vuelve al paso 2 con una limpieza anterior. Si está todo, corre el
+   **3 Limpieza semanal**. Si dice `ALERTA: en la ultima semana solo hay...`, son los mismos días
+   que faltan: córrela **una vez** marcando su casilla. Si dice `faltan N copias`, **no** la
+   marques (salvo que las borraras tú): algo quedó mal, pide ayuda.
 8. Genera la llave maestra otra vez, borra la llave de leer y borra el codespace.
 
 ## F. Si crees que robaron una llave
@@ -242,7 +284,7 @@ momento.
 |---|---|
 | `BD_CLAVE` | **urgente**: los seis pasos de abajo |
 | Llave S3 de Supabase | **urgente**, puede borrar archivos: Storage → S3 → borra la llave, haz otra. Mira si falta algo; se recupera con la parte D |
-| Llave de Backblaze | parte E entera. Si las copias están bien (parte A), en el paso 3 usa la hora de ahora |
+| Llave de Backblaze | parte E entera. Si no hay ningún rojo sin explicar, en el paso 2 usa la hora de ahora (hora UTC): el programa del paso 3 dice si está completo |
 | Contraseña de restic | no basta con cambiarla: quien la tuvo pudo bajar copias. Cambia también la llave de Backblaze y pide ayuda para empezar otro almacén |
 | Una dirección de healthchecks.io (`AVISO_`) | en healthchecks.io borra ese aviso (*check*), crea otro igual (tabla de la parte 6 de los pasos) y pon la dirección nueva en el secreto. Mira en **Actions** que los respaldos sí hayan corrido |
 | Cuenta de GitHub | todas las de arriba |
@@ -269,11 +311,12 @@ que esa línea se la puedes pasar a Claude.
 |---|---|---|
 | `faltan estos secretos` | falta un secreto o el nombre está mal escrito | ponlo; el nombre es exacto |
 | `password authentication failed` | `BD_CLAVE` o `BD_USUARIO` mal | `BD_USUARIO` empieza con `respaldo.`; si no, saca clave nueva |
-| `la contraseña de restic ... no es la de este almacen` | `RESTIC_CLAVE` mal pegada | pégala de nuevo desde tu gestor |
+| `la contraseña de restic ... no es la de este almacen` | `RESTIC_CLAVE` mal pegada, o alguien escondió el archivo de llaves de las copias | si la acabas de poner o cambiar, pégala de nuevo desde tu gestor. Si nadie la tocó, o sigue igual, parte E |
 | `no hay almacen de copias` | alguien lo vació, o es la primera vez | parte E |
-| `ALERTA` | faltan copias, o la lista con que se comprueban. La copia de hoy sí quedó guardada (si salió en el 1 o el 2), y seguirá en rojo hasta que lo atiendas | parte E: ahí está qué quiere decir cada una |
+| `ALERTA` | faltan copias, o la lista con que se comprueban | parte E, ese mismo día, **aunque la siguiente corrida salga verde**: ahí está qué quiere decir cada una |
 | `el bucket ya no guarda lo escondido 400 dias` | alguien cambió la regla en tu cuenta de Backblaze | **urgente**: cambia la contraseña de Backblaze. En **Buckets** → **Lifecycle Settings** pon otra vez 400 días desde esconder hasta borrar, y nada en "días hasta esconder". Luego mira la parte A |
-| `FALLA en "guardar-...`, `no se pudo bajar la copia`, `no se pudo leer la copia` o `no se pudo leer la lista de copias` | puede ser internet, o que alguien **tapó** las copias | córrelo otra vez. Si se repite, parte E, con una hora anterior al **primer** rojo |
+| `FALLA en "guardar-...`, `no se pudo bajar la copia`, `no se pudo leer la copia`, `no se pudo leer la lista de copias` o `no se pudo abrir el almacen` | puede ser internet, o que alguien **tapó** o escondió algo. La misma línea dice si la copia de hoy quedó guardada | córrelo otra vez. Si se repite, parte E |
+| `FALLA en "liberar"` o `FALLA en "revisar"` | puede ser internet, o que falta o está tapado un bulto de las copias | corre el 3 otra vez. Si se repite, parte E |
 | `el candado era de un trabajo que murio: quitado` | nada: un trabajo anterior se cortó y este lo arregló solo | nada |
 | `already locked` o `codigo 11` | otro trabajo está usando las copias | espera una hora y córrelo otra vez; el candado se quita solo |
 | `no cabe en el disco` o `se lleno el disco` | los archivos ya pesan más que el disco del equipo de GitHub | lo guardado sigue bien. Avísale a Claude esta semana |
@@ -286,7 +329,10 @@ que esa línea se la puedes pasar a Claude.
 | `la ultima copia` es vieja | el respaldo no está corriendo | mira los trabajos 1 y 2 |
 | se cortó instalando algo | internet o la página de descarga | córrelo otra vez en una hora |
 
-Un rojo suelto que a la siguiente sale verde no es grave. Dos seguidos, sí.
+Un rojo suelto que a la siguiente sale verde no es grave. Dos seguidos, sí. **Una `ALERTA` nunca
+cuenta como un rojo suelto:** algunas salen una sola vez, y la corrida siguiente sale verde aunque
+las copias sigan escondidas. Por eso, si llega un correo de falla, abre siempre ese rojo y mira
+si dice `ALERTA`, aunque después llegue otro correo diciendo que ya está bien.
 
 ## Sin GitHub
 

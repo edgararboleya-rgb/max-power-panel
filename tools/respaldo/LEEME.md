@@ -64,11 +64,13 @@ Los usuarios de la app y sus contraseñas (cifradas) sí vuelven con la base.
 | Supabase | $0 extra mientras quepa en la bajada incluida en tu plan |
 
 **Lo que cuesta guardar 400 días lo escondido.** Backblaze cobra también lo
-escondido. Se probó con restic de verdad, 57 semanas de copias inventadas del tamaño de hoy
-(base de 90 MB cada 6 horas; archivos de 655 MB que crecen 85 al mes) y la limpieza de cada
-semana: al llegar a los 400 días hay entre 51 y 65 GB en total, unos **30 a 40 centavos al
-mes**. Con 45 días serían unos 10 GB, casi $0. Lo peor posible, si nada se comprimiera ni se
-repitiera, son unos 150 GB: **$1 al mes**. Si la base se hace el doble de grande, cuenta el
+escondido. Se probó en una computadora, no en Backblaze, con restic de verdad y copias inventadas
+del tamaño de hoy (base de 90 MB cada 6 horas; archivos de 655 MB que crecen 85 al mes). Fueron 57
+semanas, pero la limpieza solo contó bien en las primeras 50; las otras 7 se calcularon al mismo
+ritmo. Sale que al llegar a los 400 días hay entre 51 y 67 GB en total: unos **30 a 40 centavos al
+mes**. Con 45 días serían unos 10 GB, casi $0. Lo peor posible **para la base**, si nada se comprimiera
+ni se repitiera, son unos 150 GB: **$1 al mes**. (Los archivos no entran en esa cuenta: uno que no
+cambia se guarda una sola vez.) Si la base se hace el doble de grande, cuenta el
 doble. Otra consecuencia: algo que se borre de la app puede seguir en las copias, cifrado,
 hasta unos dos años.
 
@@ -88,9 +90,9 @@ precios son de diciembre de 2026.
 |---|---|---|
 | Base (`respaldo`) | **leer toda la base**, y eso es mucho: también las contraseñas cifradas de los usuarios, sus sesiones abiertas, su segundo factor y cualquier clave escrita en una tabla o en un trabajo programado. Con eso puede **intentar entrar a la app como otra persona**. Además, si alguna función con permisos de dueño está abierta a todo el mundo, puede llamarla haciéndose pasar por cualquier usuario, el administrador incluido | escribir directamente en las tablas, crear ni borrar. (Aun así es mucho mejor que usar la contraseña principal, que lo puede todo) |
 | Storage de Supabase (S3) | **todo con los archivos vivos: leer, cambiar y borrar.** Supabase no ofrece una de solo lectura | tocar la base ni las copias |
-| Backblaze (`respaldo-sin-borrar`) | bajar bultos cifrados, subir basura, **esconder** copias | borrarlas de verdad, cambiar el almacén, leer nada sin la contraseña de restic |
+| Backblaze (`respaldo-sin-borrar`) | bajar bultos cifrados, subir basura, **esconder** copias (casi siempre salta una `ALERTA`; lo que no, está abajo) | borrarlas de verdad, cambiar el almacén, leer nada sin la contraseña de restic |
 | Contraseña de restic, sola | nada | |
-| Contraseña de restic + Backblaze | **leer todas las copias**; esconderlas | borrar de verdad, antes de 400 días, lo que esconda |
+| Contraseña de restic + Backblaze | **leer todas las copias**; esconderlas y **fabricar copias falsas con fecha vieja**, sin ningún aviso | borrar de verdad, antes de 400 días, lo que esconda |
 | Direcciones de healthchecks.io (`AVISO_`) | fingir que un respaldo corrió bien, para tapar que se paró, o mandar alarmas falsas | leer, cambiar ni borrar nada |
 | Tu cuenta de GitHub | todo lo anterior: ahí están las llaves juntas. También **parar el respaldo o cambiar los trabajos para que salgan en verde sin serlo**. Puede esconder las copias viejas y dejar una lista falsa que cuadre: **ningún aviso automático lo descubre**, y a los 400 días lo escondido se borra de verdad | borrar de verdad nada escondido hace menos de 400 días, ni cambiar esa regla (eso solo se hace desde tu cuenta de Backblaze) |
 | Tu cuenta de Backblaze (o la llave maestra) | **dejar inservibles todas las copias, también las de hoy.** No puede borrar lo subido en los últimos 30 días, pero una copia nueva se apoya en bultos subidos hace meses (no se repite lo que ya estaba), y esos ya no tienen cerrojo | leer nada sin la contraseña de restic |
@@ -108,17 +110,50 @@ pasos en GitHub y en Backblaze, y nadie más invitado al repositorio privado.**
    segunda barrera; la que de verdad protege las copias enteras es la 1.
 3. Si alguien vacía el almacén, el siguiente respaldo no empieza de cero
    callado: falla y avisa. Lo mismo si tapa los bultos con basura.
-4. Si esconde solo algunas copias, cada respaldo lo descubre al terminar: compara con
-   la lista que dejó la última limpieza, y cada copia nueva sabe cuál era la anterior.
-   Si esconde también las listas, que falten es la alarma: la limpieza del domingo solo
-   sigue sin lista si el dueño marca la casilla de la primera vez.
+4. Si esconde solo algunas copias, hay tres comprobaciones:
+   - cada respaldo mira que siga ahí todo lo que nombra la lista de la última limpieza, y la
+     copia anterior a cada una de las nuevas;
+   - cada respaldo mira que la copia anterior de su tipo no sea demasiado vieja: más de 15 horas
+     en la base o 53 en los archivos. (Es lo que pasa si se pierde **una** corrida, 12 y 48
+     horas, más el retraso normal de GitHub, 3 y 5.)
+   - la limpieza del domingo cuenta las de los últimos 7 días: tocan 28 de la base y 7 de los
+     archivos, y avisa con menos de 22 o de 5. Si algo falta, no limpia ni hace lista nueva.
 5. Cada domingo se comprueba que la llave siga sin poder borrar y que Backblaze siga
    guardando 400 días lo escondido.
 
-**Lo que esas alarmas no cubren:** a quien tenga *también* la contraseña de restic, o la
-cuenta de GitHub entera. Ese puede hacer que todo parezca en orden. Para eso está el paso
-que no depende de ninguna llave: **una vez al mes, comparar la fecha de la copia más vieja
-con la que está escrita en papel** (`RESTAURAR.md`, parte B, paso 6). Hay 400 días para
-darse cuenta: más de doce oportunidades. Tampoco es perfecto: quien cambie los trabajos en
-GitHub puede falsear también esa lista, y por eso ese paso mira además los cambios del
-repositorio.
+### Lo que esas alarmas NO cubren
+
+Todo lo escondido sigue debajo **400 días** y se rescata con la parte E de `RESTAURAR.md`.
+
+**Quien tenga solo la llave de Backblaze** puede, sin que salga ningún aviso:
+
+- Esconder copias sueltas de los últimos días, **nunca dos seguidas**: hasta 6 de la base y 2 de
+  los archivos por semana. Entre las que quedan hay como mucho unas 12 horas en la base y 2 días en
+  los archivos.
+- Entre domingo y domingo, llegar a **una sí y una no** (la mitad de las de esa semana). Eso lo
+  avisa la limpieza del domingo, salvo que antes las vuelva a poner; si las pone, no falta nada.
+- Esconder lo que quiera **hasta que corra el siguiente trabajo**: unas 6 horas (un día si solo
+  tocó las últimas de los archivos; hasta el domingo si solo escondió las listas en las primeras
+  semanas de vida del almacén).
+- Estropear por dentro copias viejas (sus bultos, no la lista): si los esconde, se nota el
+  domingo; si los tapa con basura del mismo tamaño, puede tardar **cuatro domingos**, porque cada
+  uno se lee una cuarta parte. Y quien los ponga bien justo antes de cada revisión y los estropee
+  después puede alargarlo sin que se note.
+
+Y dos avisos salen **una sola vez** por trabajo, aunque las copias sigan escondidas: `la copia
+anterior ... es de hace N horas` y `no habia ninguna copia anterior`. Por ejemplo, si devuelve el
+almacén a como estaba hace un día, avisa el siguiente respaldo de la base y nada más. **Por eso una
+`ALERTA` nunca se deja pasar.**
+
+**Quien tenga además la contraseña de restic, o la cuenta de GitHub entera,** puede hacer que todo
+parezca en orden, sin ningún aviso y sin límite. Para eso está el papel: **una vez al mes, comparar
+la copia más vieja, fecha y número, con lo escrito** (`RESTAURAR.md`, parte B, paso 6). Hay 400
+días para darse cuenta: más de doce oportunidades. **Tampoco es perfecto:**
+
+- Con la contraseña y la llave de Backblaze se pueden fabricar copias con fecha vieja, sin dejar
+  rastro en GitHub. La fecha del papel cuadraría; el **número** no, salvo que lo imite con un
+  programa hecho a propósito (son solo 8 letras).
+- Si deja la más vieja y falsifica las demás, el papel no lo nota: solo la captura de la lista
+  del mes anterior, si la comparas.
+- Quien cambie los trabajos en GitHub puede falsear también la lista. Por eso ese paso mira además
+  los cambios del repositorio.

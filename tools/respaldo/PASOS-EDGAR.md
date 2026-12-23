@@ -245,9 +245,9 @@ enterarías el día malo.
 5. Borra el codespace (github.com/codespaces → tres puntos → **Delete**).
 
 **Anota la fecha de la copia más vieja (1 min).** Corre **6 Ver las copias guardadas** y
-ábrelo. La última línea dice `La mas vieja: base ..., archivos ...`. Escribe esas dos fechas
-**en el mismo papel** de la contraseña: es el primer renglón de la tabla de `RESTAURAR.md`,
-parte B, paso 6. Cada mes se compara.
+ábrelo. La última línea dice `La mas vieja: base 2027-01-31 (1a2b3c4d), archivos ...`. Escribe
+las dos fechas **y los dos números** en el mismo papel de la contraseña: es el primer renglón de
+la tabla de `RESTAURAR.md`, parte B, paso 6. Cada mes se compara.
 
 **Si sale rojo:** ábrelo, busca la línea que empieza con `FALLA` y mira la tabla del
 final de `RESTAURAR.md`.
@@ -258,9 +258,10 @@ prueba desde **Integrations** → tu correo → **Test**. Si no llega, mira en s
 ## Después
 
 - **Cada mes** (30 minutos): el ensayo entero de `RESTAURAR.md`, parte B, y al final
-  comparar la fecha de la copia más vieja con la del papel. Ponlo en el calendario.
+  comparar la copia más vieja, fecha y número, con la del papel. Ponlo en el calendario.
 - **Cada tres meses** (3 minutos): prueba otra vez la contraseña del papel, como al final
   de la parte 8. Verla escrita no basta: hay que comprobar que abre.
-- Si llega un correo de healthchecks.io, no lo dejes para después. Lo que alguien
+- Si llega un correo de healthchecks.io o de GitHub, no lo dejes para después: abre el trabajo
+  en rojo. Si dice `ALERTA`, haz la parte E aunque el siguiente haya salido verde. Lo que alguien
   esconda se puede recuperar durante 400 días, pero cada día que pasa es más difícil saber
   qué copias son las buenas.

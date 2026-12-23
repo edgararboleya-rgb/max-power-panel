@@ -21,13 +21,13 @@ AVISO_URL='' SIN_AVISO=si; export AVISO_URL SIN_AVISO
 empezar "Bajar una copia"
 if [ "$tipo" = clave ]; then
   SOLO_MIRAR=si usar_restic
-  id="$(ultima base)"; [ -n "$id" ] || falla "la contraseña abre, pero no hay ninguna copia de la base"
+  id="$(ultima base)" || exit 1; [ -n "$id" ] || falla "la contraseña abre, pero no hay ninguna copia de la base"
   restic ls --no-lock --json "${id%% *}" 2>"$REGISTRO/ver.txt" | jq -se 'any(.name == "datos.sql")' >/dev/null || falla "no se pudo leer la copia"
   paso "la contraseña que escribiste SI abre las copias (la ultima de la base es del ${id#* })"
   exit 0
 fi
 usar_restic
-[ -n "$id" ] || { id="$(ultima "$tipo")"; id="${id%% *}"; }
+[ -n "$id" ] || { id="$(ultima "$tipo")" || exit 1; id="${id%% *}"; }
 [ -n "$id" ] || falla "no hay copia de tipo '$tipo'"
 destino="${BAJAR_EN:-$HOME/copia}-$tipo"
 [ ! -e "$destino" ] || falla "ya existe la carpeta $destino; borrala primero"

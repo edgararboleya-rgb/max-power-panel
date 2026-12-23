@@ -6,6 +6,7 @@
 # Usa el Postgres 17 del banco (puerto 5433) y crea solo bases y roles que
 # empiezan con "resp_" (o lo que diga PREFIJO), que borra al terminar. MinIO hace de Storage de
 # Supabase y de Backblaze (con versiones y cerrojo de verdad).
+# Al final corre ataques.sh (sin Postgres, con las fechas simuladas).
 # =====================================================================
 set -u   # sin pipefail: aquí se busca texto en programas que deben fallar
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -231,7 +232,8 @@ corre limpieza-2 "$L"; si $RC "segunda limpieza: la lista de la anterior cuadra"
 corre base-tras-limpieza "$S/respaldar-base.sh"; si $RC "sin falsa alarma: respaldo de la base justo despues de la limpieza"
 corre archivos-tras-limpieza "$S/respaldar-archivos.sh"; si $RC "sin falsa alarma: tampoco el de los archivos"
 corre limpieza-3 "$L"; si $RC "sin falsa alarma: ni otra limpieza detras"
-corre ver "$S/ver-copias.sh"; [ $RC -eq 0 ] && [ "$(sed -n 's/^La mas vieja: base //p' "$W/reg/ver.log")" = "$(grep ' base ' "$W/reg/ver.log" | sed -n '2s/.* base  \(.\{10\}\).*/\1/p'), archivos $(grep ' archivos ' "$W/reg/ver.log" | sed -n '2s/.* archivos  \(.\{10\}\).*/\1/p')" ]; si $? "lista de copias, y al final la fecha de la mas vieja"; grep -c ' UTC$' "$W/reg/ver.log" | sed 's/^/        copias: /'
+corre ver "$S/ver-copias.sh"; primera() { grep "  $1  " "$W/reg/ver.log" | sed -n '1s/^\(.\{8\}\)  [a-z]*  \(.\{10\}\).*/\2 (\1)/p'; }
+grep -qxF "La mas vieja: base $(primera base), archivos $(primera archivos)" "$W/reg/ver.log" && [ $RC -eq 0 ]; si $? "lista de copias, y al final la fecha y el numero de la mas vieja"; grep -c ' UTC$' "$W/reg/ver.log" | sed 's/^/        copias: /'
 
 for t in base archivos; do
   printf '%s\n' "$B2_PUNTO" "$B2_BUCKET" "$B2_LLAVE_ID" "$B2_LLAVE_SECRETA" " $RESTIC_CLAVE " > "$W/pegar.txt"
@@ -289,9 +291,11 @@ corre ll-base-3 "$S/respaldar-base.sh"; si $RC "sin falsa alarma: despues de una
 # Un almacen con 60 dias de historia, como lo dejarian los trabajos.
 rm -rf "$W/llave/sano"; rs init >/dev/null 2>&1
 for d in $(seq 60 -1 2); do for t in base archivos; do rs backup -q --host respaldo --tag $t --group-by host,tags --time "$(date -u -d "$d days ago" '+%F %T')" "$W/poco2" >/dev/null 2>&1; done; done
+for d in 42 36 30 24 18 12 6; do rs backup -q --host respaldo --tag base --group-by host,tags --time "$(date -u -d "$d hours ago" '+%F %T')" "$W/poco2" >/dev/null 2>&1; done
+rs backup -q --host respaldo --tag archivos --group-by host,tags --time "$(date -u -d '24 hours ago' '+%F %T')" "$W/poco2" >/dev/null 2>&1
 corre ll-pausa "$S/respaldar-base.sh"; si $RC "sin falsa alarma: 60 dias de copias y ninguna limpieza"
 PRIMERA_LIMPIEZA=si corre ll-limpia-1 "$L"; corre ll-base-4 "$S/respaldar-base.sh"; corre ll-arch-4 "$S/respaldar-archivos.sh"; corre ll-limpia-2 "$L"; si $RC "almacen sano, con su limpieza"
-corre ll-ver "$S/ver-copias.sh"; d="$(date -u -d '60 days ago' +%F)"; grep -qx "La mas vieja: base $d, archivos $d" "$W/reg/ll-ver.log"; si $? "la fecha del papel: tras limpiar, la mas vieja sigue siendo la del primer dia"
+corre ll-ver "$S/ver-copias.sh"; d="$(date -u -d '60 days ago' +%F)"; grep -qE "^La mas vieja: base $d \([0-9a-f]{8}\), archivos $d \(" "$W/reg/ll-ver.log"; si $? "la fecha del papel: tras limpiar, la mas vieja sigue siendo la del primer dia"
 corre ll-base-5 "$S/respaldar-base.sh"; corre ll-base-6 "$S/respaldar-base.sh"; si $RC "y dos copias mas despues de la lista"
 rs snapshots --json | jq -r '.[] | "\(.id) \(.tags[0]) \(.time[0:19])"' | sort -k3 > "$W/llave.txt"
 hace() { date -u -d "$1" +%Y-%m-%dT%H:%M:%S; }
@@ -413,4 +417,10 @@ cp "$W/reg/crear-bucket.log" "$W/crear-bucket.guardado"; rm "$W/reg/crear-bucket
 ! grep -rlE "$X|$BD_CLAVE" "$W/reg"; si $? "ningun secreto en $(find "$W/reg" -type f | wc -l) registros"
 ! grep -rliE 'ñand|ejemplo\.invalid|persona[0-9]|VALOR-DEL-VAULT|plano |\.jpg' "$W/reg"; si $? "ningun dato ni nombre de archivo en los registros"
 [ -z "$(ls -A "$W/tmp")" ]; si $? "no queda ninguna carpeta de trabajo sin borrar"
+if [ "${SIN_ATAQUES:-no}" = no ]; then
+echo "== esconder copias, el rescate y 80 dias de vida normal (ataques.sh, con las fechas simuladas)"
+PUERTO_ATAQUES=$((P + 4)) "$AQUI/ataques.sh" > "$W/ataques.txt"; cat "$W/ataques.txt"
+bien=$((bien + $(grep -c '^  bien ' "$W/ataques.txt"))); mal=$((mal + $(grep -c '^  MAL ' "$W/ataques.txt")))
+grep -q '^ATAQUES: [0-9]* bien, 0 mal$' "$W/ataques.txt"; si $? "ataques.sh llego hasta el final"
+fi
 echo; echo "RESULTADO: $bien bien, $mal mal"; [ "$mal" -eq 0 ]
