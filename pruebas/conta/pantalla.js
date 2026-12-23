@@ -3412,7 +3412,7 @@ const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1co
 // (segunda vuelta) LOS GUIONES (F19.guiones): varios pasos seguidos del banco en una sola transacción (el recibo que llega después,
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
 const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null, acumula: false };
-function b19Reset() { B19.soloCola = null; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
+function b19Reset() { B19.soloCola = null; B19.ultimoError = null; B19.tope = false; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
   estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; estado.c17Visita = null; estado.c17Grande = false; estado.c17Obra = null; estado.c17Antes = false; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
@@ -3482,11 +3482,15 @@ const b19Grande = l => { const id = F19.ids.hd3, t = l.tarjetas && l.tarjetas[id
 const b19Antes = l => { const cats = l.categorias || [], mio = cats.find(g => g.clave === 'mio'), dev = mio && (mio.sub || []).find(x => x.clave === 'devolucion_mia');
   const sinPista = x => { const { pista, ...r } = x; return r; }, sinTipo = x => { const { pista, tipo, ...r } = x; return r; };
   const tarjetas = estado.c17Antes === 'lista' ? l.tarjetas : Object.fromEntries(Object.entries(l.tarjetas || {}).map(([id, t]) => [id, t && t.dimelo && t.dimelo.datos && t.dimelo.datos.respuestas ? { ...t, dimelo: { ...t.dimelo, datos: null } } : t]));
-  return { ...l, tarjetas, categorias: cats.filter(g => g.clave !== 'mio').map(g => ({ ...g, sub: (g.sub || []).map(sinPista).concat(g.clave === 'ingresos' && dev ? [sinTipo(dev)] : []) })) }; };
+  // (23-dic, revisión) ni la casilla de los gastos de Operaciones sin foto: la base de antes no la tiene en su configuración
+  const { solo_sin_foto, ...config } = l.config || {};
+  return { ...l, config, tarjetas, categorias: cats.filter(g => g.clave !== 'mio').map(g => ({ ...g, sub: (g.sub || []).map(sinPista).concat(g.clave === 'ingresos' && dev ? [sinTipo(dev)] : []) })) }; };
 const b19Leer = () => { const l0 = { ...F19.leer, ...(B19.despues ? B19.despues.leer : {}) };
   // (18-dic, C-F38) `B19.desmarcadas`: lo que fn_bandeja_factura_desmarcar deja escrito al lado (solo_ultimo → desmarcadas)
   const l = B19.rastro ? { ...l0, config: { ...l0.config, solo_ultimo: { ...(l0.config.solo_ultimo || {}), cobradas: B19.rastro, ...(B19.desmarcadas ? { desmarcadas: B19.desmarcadas } : {}) } } } : l0;
-  const l1 = b19Grande(b19Visita(estado.c17SinDia ? b19SinDia(l) : l));
+  // (23-dic, revisión) `B19.ultimoError`: lo que la TAREA de la base deja escrito cuando falla (bandeja_config.solo_ultimo → error)
+  const lu = B19.ultimoError ? { ...l, config: { ...l.config, solo_ultimo: { ...(l.config.solo_ultimo || {}), error: B19.ultimoError } } } : l;
+  const l1 = b19Grande(b19Visita(estado.c17SinDia ? b19SinDia(lu) : lu));
   return estado.c17Antes ? b19Antes(l1) : l1; };
 // (C-F30) lo que distingue lo registrado repartido entre obras, o a la bodega (f19-capturar.js arma la misma firma)
 const f30Firma = d => d.partes ? `|partes:${d.partes.map(x => `${x.proyecto_id}=${x.monto}`).join(',')}` : /^13/.test(String(d.cuenta || '')) ? `|cuenta:${d.cuenta}` : '';
@@ -3531,8 +3535,12 @@ const EB_UNIR = {
   enbanco: { separa: [-1900041, { separa: true, motivo: EB_MOTIVO }], quita: [-1900041, { quita_no: true }] },
   enbanco_obra: { corrige: [-1900042, { corrige: 'registro' }] },
   enbanco_no: { no: [-1900042, { no: true, motivo: EB_NO }] },
+  enbanco_tarde: { tarde: [-1900042, { corrige: 'registro' }] },
   enbanco_foto: { separa: [-1900043, { separa: true, motivo: EB_NO }] },
   enbanco_cual: { une: [-1900045, { une: true }] } };
+// (23-dic, revisión) lo que f19-capturar.js mandó a fn_bandeja_config en cada paso de los guiones de la casilla
+const CAS_CFG = { casilla: { apaga: { solo_sin_foto: false }, enciende: { solo_sin_foto: true } },
+  casilla_apagada: { apaga: { solo_sin_foto: false }, enciende: { solo_sin_foto: true }, todo: { solo: true } } };
 // las propuestas de la IA de antes (c8) que la escena aprueba por su puerta y la Bandeja anota
 const b19IA = () => [F19.ia_aprobar, ...Object.values(F19.ia_mas || {})];
 const b19Paso = nombre => { const p = F19.cadena[B19.paso]; if (!p || p.paso !== nombre) return null; B19.paso += 1; B19.despues = p.despues; return p.resp; };
@@ -3586,7 +3594,10 @@ function b19Rpc(fn, a) {
     // (22-dic, C-F43) el cargo que cuadra con un gasto de Operaciones sin foto: la rutina lo registra sola (sinfoto: «solo»; después de
     // deshacerlo ya no: «solo2») o lo deja esperando (los otros guiones). Solo la llamada de siempre de la pantalla
     // (23-dic, C-F44) y el gasto cuyo cargo ya estaba registrado (los guiones enbanco*): la rutina los une (`unidos`), o no
-    if (/^(sinfoto|enbanco)/.test(B19.guion || '') && JSON.stringify(a.p) === '{"corrio":"pantalla"}') { const r = b19PasoG('solo') || b19PasoG('solo2'); if (r) return r; }
+    // (23-dic, revisión) y los guiones de la casilla (casilla*): después de cada cambio de la configuración la pantalla corre la rutina
+    // (`B19.soloCola` va antes: lo que la prueba pone a mano se contesta primero)
+    if (Array.isArray(B19.soloCola) && B19.soloCola.length) return B19.soloCola.shift();
+    if (/^(sinfoto|enbanco|casilla)/.test(B19.guion || '') && JSON.stringify(a.p) === '{"corrio":"pantalla"}') { const r = b19PasoG('solo') || b19PasoG('solo2'); if (r) return r; }
     // (23-dic, C-F44) `B19.soloCola`: unas contestaciones de la rutina, en orden, si la prueba las pone (la pasada que corta por reloj
     // entre dos uniones no se puede capturar a voluntad: se arma con uniones capturadas)
     if (Array.isArray(B19.soloCola) && B19.soloCola.length) return B19.soloCola.shift();
@@ -3740,6 +3751,17 @@ function b19Rpc(fn, a) {
   if (fn === 'fn_bandeja_tarifa_olvidar') return (B19.guion === 'tarifa' && a.p_todo === true && b19PasoG('olvidar')) || b19Falta('olvidar una tarifa fuera de su guion');
   // (tercera vuelta: la regla «que entre solo» la apaga la base al deshacer; aquí solo queda «Olvidar»)
   if (fn === 'fn_bandeja_memoria') return ((a.p || {}).activa === false && b19Paso('olvidar')) || b19Falta('memoria fuera de la cadena');
+  // (23-dic, revisión) LA CASILLA de los gastos de Operaciones sin foto (los guiones casilla*): cada paso contesta solo a lo que se
+  // capturó (CAS_CFG: esa llave y ese valor, ni una más). `estado.c17Antes`: la base de antes ignora la llave sin dar error y no la
+  // devuelve (así es su fn_bandeja_config: lo comprobó el banco de pruebas con las capas de producción)
+  // (`B19.tope`: subir o bajar el tope, armado a mano con la forma de la base: devuelve {solo, solo_tope, dimelo}, sin la casilla)
+  if (fn === 'fn_bandeja_config' && B19.tope && JSON.stringify(Object.keys(a.p || {})) === '["solo_tope"]') return { solo: true, solo_tope: Number(a.p.solo_tope), dimelo: true };
+  if (fn === 'fn_bandeja_config' && /^casilla/.test(B19.guion || '')) {
+    const g = F19.guiones[B19.guion], pg = g[B19.pasoG], quiere = pg && (CAS_CFG[B19.guion] || {})[pg.paso];
+    if (!quiere || JSON.stringify(a) !== JSON.stringify({ p: quiere })) return b19Falta(`${B19.guion}: en «${pg ? pg.paso : 'el final'}» se capturó fn_bandeja_config con ${JSON.stringify(quiere || null)} y llegó ${JSON.stringify(a)}`);
+    if (estado.c17Antes) { const { solo_sin_foto, ...r } = pg.resp; return r; }
+    return b19PasoG(pg.paso);
+  }
   if (fn === 'fn_bandeja_config') return b19Paso('apagar') || b19Falta('config fuera de la cadena');
   if (fn === 'fn_bandeja_aprobar' || fn === 'fn_bandeja_rechazar') {
     const k = Object.keys(F19.dimelo).find(x => (F19.dimelo[x].guardado || {}).dimelo_id === a.p_dimelo);
@@ -4506,7 +4528,51 @@ const FOTOS = process.argv.includes('--fotos') ? (process.env.FOTOS_DIR || path.
 if (FOTOS) fs.mkdirSync(FOTOS, { recursive: true });
 // animations: 'disabled' porque el fullPage encoge el viewport un instante, la media query del lateral cambia y la transición de .15 s salía a medias en la imagen
 const foto = async (p, nombre) => { if (FOTOS) await p.screenshot({ path: path.join(FOTOS, nombre + '.png'), fullPage: true, animations: 'disabled' }); };
-const texto = async (p, sel) => (await p.locator(sel).allTextContents()).join(' ');
+// ---- (23-dic) EL AVISO DE LA APP (#toast), EN SUS DOS PANELES ----
+// La rama y lo que se publica no llevan el mismo panel de avisos. En el de la rama, cada aviso SUSTITUYE al anterior (el texto de la
+// caja es el último aviso; rojo = la clase «error») y se va solo. En el que está publicado (O-D13), un aviso ROJO se queda fijo
+// hasta tocar «Entendido» y los siguientes se APILAN: los rojos, cada uno en su .toast-rojo, y un verde que llegue mientras tanto,
+// el primero, en su .toast-verde, sus segundos. Leer «el texto de la caja» daba ahí el aviso bueno seguido de un rojo viejo de otra
+// comprobación, y 49 comprobaciones que miran QUÉ DIJO LA APP salían en rojo sin que la pantalla hubiera dicho nada distinto.
+// Aquí se lee siempre EL ÚLTIMO AVISO que la app dio, y si es rojo, con la misma fuerza en los dos paneles (el texto exacto y su
+// color), sin tocar la app: una mirilla pasiva en la página (AVISO_ESPIA; se instala al crear cada contexto) mira la caja cada vez que
+// cambia y deja en window.__aviso = { texto, rojo }:
+//   · sin rojos fijos (el panel de la rama, o el publicado con un verde solo): el texto de la caja y su clase, como siempre;
+//   · con rojos fijos y un verde: el verde (al llegar un rojo la app quita el verde: si hay verde, es lo último);
+//   · con rojos fijos y sin verde: el último rojo de la lista (un rojo repetido pasa al final), SALVO que el verde se acabe de ir
+//     solo a su hora (los mismos rojos, y pasaron sus segundos): entonces lo último que dijo sigue siendo ese verde, igual que en el
+//     panel de la rama el texto se queda en la caja al esconderse.
+// texto(p, '#toast') (y los `plano` y `tostada` de cada escena, que pasan por él) dan ese último aviso; avisoRojo(p), si es rojo;
+// esperaAviso(p, /…/), espera a que lo último diga eso; entendido(p) toca «Entendido» como lo tocaría el dueño (en el panel de la
+// rama no hay tal botón y no hace nada).
+const AVISO_ESPIA = () => {
+  let antes = { verde: null, rojos: '', el: 0 }, mirada = null;
+  const leer = t => {
+    const rojos = [...t.querySelectorAll('.toast-rojo')].map(e => e.textContent), ve = t.querySelector('.toast-verde'), verde = ve ? ve.textContent : null;
+    if (!rojos.length) { window.__aviso = { texto: t.textContent, rojo: /(^|\s)error(\s|$)/.test(t.className) }; antes = { verde: null, rojos: '', el: 0 }; return; }
+    const clave = JSON.stringify(rojos);
+    if (verde != null) { window.__aviso = { texto: verde, rojo: false }; antes = { verde, rojos: clave, el: Date.now() }; return; }
+    const seFueSolo = antes.verde != null && antes.rojos === clave && Date.now() - antes.el >= Math.min(14000, Math.max(5000, antes.verde.length * 70)) - 300;
+    if (!seFueSolo) window.__aviso = { texto: rojos[rojos.length - 1], rojo: true };
+    antes = { verde: null, rojos: clave, el: 0 };
+  };
+  const mirar = () => {
+    const t = document.getElementById('toast');
+    if (!t || t === mirada) return;
+    mirada = t;
+    new MutationObserver(() => leer(t)).observe(t, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+    leer(t);
+  };
+  // (la caja se crea con el primer aviso, colgada del cuerpo de la página: se espera ahí, sin mirar el resto del documento)
+  const empezar = () => { mirar(); new MutationObserver(mirar).observe(document.body, { childList: true }); };
+  if (document.body) empezar(); else document.addEventListener('DOMContentLoaded', empezar);
+};
+const avisoDe = p => p.evaluate(() => { const t = document.getElementById('toast'); return window.__aviso || { texto: t ? t.textContent : '', rojo: !!t && /(^|\s)error(\s|$)/.test(t.className) }; });
+const avisoRojo = async p => (await avisoDe(p)).rojo === true;
+// (espera a que el último aviso diga eso y esté a la vista; `aunqueOculto`: sin mirar si la caja sigue a la vista)
+const esperaAviso = (p, re, ms, aunqueOculto) => p.waitForFunction(([r, oc]) => { const t = document.getElementById('toast'), a = window.__aviso; return !!t && (oc || !t.hidden) && new RegExp(r).test(a ? a.texto : t.textContent); }, [re.source, !!aunqueOculto], { timeout: ms || 8000 });
+const entendido = p => p.evaluate(() => { const t = document.getElementById('toast'), b = t && !t.hidden ? t.querySelector('.toast-entendido') : null; if (!b) return false; b.click(); return true; });
+const texto = async (p, sel) => sel === '#toast' ? (await avisoDe(p)).texto || '' : (await p.locator(sel).allTextContents()).join(' ');
 // (fase 12a) catorce: «Cédula de corte» después del cierre y «Subs y 1099» después de los cobros
 // (fase 11) quince: «Nómina» después del WIP
 const PAGS = ['resumen', 'bancos', 'bandeja', 'conciliar', 'movimientos', 'estados', 'obras', 'wip', 'nomina', 'cierre', 'cedula', 'facturas', 'cobros', 'subs', 'conexiones'];
@@ -5867,6 +5933,9 @@ async function escenaF19(b, errs) {
     {
       // -- EL AVISO: en la computadora, de ancho un párrafo como mucho; y un clic en él no pulsa lo que tapa --
       const largo = 'HOME DEPOT: 2 registrados por $334.47 como «Material» · 2 se quedan (está dicho en el grupo) · recordado. Y este aviso sigue un poco más, bastante más, para medir su ancho en la computadora, donde antes cruzaba la pantalla de lado a lado por encima del menú.';
+      // (23-dic) en el panel que deja fijo el rojo, el dueño quita antes con «Entendido» los rojos que hubiera (ahí un verde saldría
+      // dentro de esa caja fija, que no se quita tocando su texto); en el de la rama no hay nada que quitar. Lo demás, igual
+      await entendido(q);
       await q.evaluate(t => window.MXP_CONTA._estado.hooks.avisar(t), largo); await q.waitForTimeout(200);
       const r = await toqueEnAviso(q, 'ww1', false);
       ok('(cuarta vuelta) EL AVISO, EN LA COMPUTADORA, YA NO CRUZA TODA LA PANTALLA: un aviso largo ocupa como mucho un párrafo de ancho (44rem) y parte en renglones',
@@ -5874,6 +5943,25 @@ async function escenaF19(b, errs) {
       ok('(cuarta vuelta) UN CLIC EN EL AVISO, CON UN «ASÍ ES» DEBAJO, NO REGISTRA NADA (computadora, donde el aviso sigue abajo): el clic se queda en el aviso, lo quita, y no llama a ninguna función de la base. En la tercera vuelta el aviso dejaba pasar el toque (pointer-events: none) y pulsaba el botón tapado',
         r.pos.debajo && r.pos.enLaPila && r.pos.arriba === 'toast' && r.pos.toques !== 'none' && r.tras.oculto === true && r.llamo.length === 0 && r.sigue, `${JSON.stringify(r.pos)} · ${JSON.stringify(r.tras)} · ${r.llamo.join(',')}`);
       await q.evaluate(() => window.scrollTo(0, 0));
+      // (23-dic) EL ÚLTIMO AVISO, EN LOS DOS PANELES. Documenta cómo lee este arnés lo que hace la app (no es de la pantalla de
+      // Contabilidad): tras un rojo, un verde y el mismo rojo otra vez, lo último es cada vez lo que la app acaba de decir, con su color
+      {
+        await entendido(q);
+        const di = (t, rojo) => q.evaluate(([t, rojo]) => window.MXP_CONTA._estado.hooks.avisar(t, rojo), [t, rojo]).then(() => q.waitForTimeout(200));
+        await di('Rojo de prueba: no se guardó.', true);
+        const fijo = await q.evaluate(() => !!document.querySelector('#toast .toast-entendido')), a1 = await avisoDe(q);
+        await di('Verde de prueba.', false);
+        const a2 = await avisoDe(q), caja = await q.evaluate(() => document.getElementById('toast').textContent);
+        await di('Rojo de prueba: no se guardó.', true);
+        const a3 = await avisoDe(q), habia = await entendido(q);
+        await q.waitForTimeout(100);
+        const oculto = await q.evaluate(() => document.getElementById('toast').hidden);
+        ok('(23-dic, documenta el arnés) EL ÚLTIMO AVISO SE LEE IGUAL EN LOS DOS PANELES (el de la rama, donde cada aviso sustituye al anterior; el publicado, que deja fijo el rojo y apila): tras un rojo, un verde y el mismo rojo otra vez, lo último es cada vez lo que la app acaba de decir, con su color; y donde el rojo se queda fijo, «Entendido» lo quita',
+          a1.texto === 'Rojo de prueba: no se guardó.' && a1.rojo === true && a2.texto === 'Verde de prueba.' && a2.rojo === false && a3.texto === 'Rojo de prueba: no se guardó.' && a3.rojo === true
+            && (fijo ? caja === 'Verde de prueba.Rojo de prueba: no se guardó.' && habia === true && oculto === true : caja === 'Verde de prueba.' && habia === false),
+          JSON.stringify({ fijo, a1, a2, a3, caja, habia, oculto }));
+        await q.evaluate(() => { const t = document.getElementById('toast'); t.hidden = true; t.textContent = ''; });
+      }
     }
 
     // -- LA TARJETA, SIN JERGA: ni el tipo del banco ni por dónde entró; «Lo que dice el banco», en llano --
@@ -6365,8 +6453,8 @@ async function escenaF19(b, errs) {
           ok('(C-F44) …al abrir la Bandeja, la rutina LOS UNE SOLA sin mover el libro (la base contesta `unidos`, sin ningún registro) y el aviso lo dice: «Reconocí 1 gasto de Operaciones cuyo cargo ya estaba registrado ($96.45). El libro no cambió.» (con el conta.js de antes no se decía nada: `unidos` no se leía)',
             cuantas(n0, 'fn_bandeja_solo') === 1 && EB[1].resp.registrados.length === 0 && EB[1].resp.unidos.length === 1 && u.movimiento_id === mov
             && avU === 'Reconocí 1 gasto de Operaciones cuyo cargo ya estaba registrado ($96.45). El libro no cambió.', avU);
-          ok('(C-F44) …«Registrado solo» sale desplegado con ese renglón («1 nuevo»): el cargo, y en llano que es el gasto que anotó en Operaciones y que el libro no se movió. Su botón es «Separar», NO «Deshacer» (no hay nada registrado que anular), y la nota de abajo dice eso («Estos gastos ya estaban en el libro por su cargo del banco…»), no «Entraron solos porque…»',
-            await q.locator('#ct-bn-solos').evaluate(d => d.open) && /Registrado solo · 1 cargo en los últimos 14 días · \$96\.45.*1 nuevo/.test(await plano(q, '#ct-bn-solos > summary')) && (await hU.count()) === 1
+          ok('(C-F44) …«Registrado solo» sale desplegado con ese renglón («1 nuevo»): el cargo, y en llano que es el gasto que anotó en Operaciones y que el libro no se movió. (23-dic, revisión) SU TITULAR NO LO CUENTA COMO UN CARGO REGISTRADO NI SUMA SU DINERO: «Registrado solo · ningún cargo en los últimos 14 días · 1 gasto reconocido, que no movió el libro» (antes decía «1 cargo en los últimos 14 días · $96.45», y no se había registrado nada). Su botón es «Separar», NO «Deshacer» (no hay nada registrado que anular), y la nota de abajo dice eso («Estos gastos ya estaban en el libro por su cargo del banco…»), no «Entraron solos porque…»',
+            await q.locator('#ct-bn-solos').evaluate(d => d.open) && (await plano(q, '#ct-bn-solos > summary')) === 'Registrado solo · ningún cargo en los últimos 14 días · 1 gasto reconocido, que no movió el libro 1 nuevo' && (await hU.count()) === 1
             && (await hU.locator('.ct-sub').textContent()).includes(fl.texto) && fl.texto === u.texto && /No moví el libro; si subes su foto queda como comprobante\.$/.test(fl.texto)
             && JSON.stringify((await hU.locator('.ct-acciones button').allTextContents()).map(x => x.trim())) === '["Separar"]' && (await q.locator('#ct-bn-solos [data-bn-deshacer], #ct-bn-solos [data-bn-hecho]').count()) === 0
             && (await plano(q, '#ct-bn-solos [data-bn-solos-union]')) === PIE_UNION && (await q.locator('#ct-bn-solos > .ct-nota').count()) === 1 && (await hU.getAttribute('class')).includes('nuevo') && sinJerga(fl.texto) && sinJerga(PIE_UNION),
@@ -6877,6 +6965,7 @@ async function escenaF19(b, errs) {
     {
       // (tercera vuelta) EL AVISO, EN EL TELÉFONO: los de la Bandeja son largos y traen lo que Edgar necesita leer
       const largo = 'HOME DEPOT: 2 registrados por $334.47 · 2 se quedan (está dicho en el grupo) · recordado. Y este aviso sigue un poco más para medir lo que tarda en irse cuando es largo.';
+      await entendido(q);   // (23-dic) como arriba: sin rojos fijos de antes en el panel que los deja
       await q.evaluate(t => window.MXP_CONTA._estado.hooks.avisar(t), largo);
       await q.waitForTimeout(200);
       const tt = await q.evaluate(() => { const t = document.getElementById('toast'), r = t.getBoundingClientRect(), cs = getComputedStyle(t), nav = document.querySelector('.bottom-nav'), mb = document.querySelector('.membrete');
@@ -8774,7 +8863,7 @@ async function escenaCF45(b, errs) {
   n0 = llamadas.length;
   await hacer(q, c, n0, '[data-bn-cat-asi]');
   l = ultima(n0, 'fn_bandeja_hacer');
-  const av1 = await plano(q.locator('#toast'));
+  const av1 = llano(await texto(q, '#toast'));
   ok('…con su línea escrita, «Así es» hace UNA llamada a la base: «personal» con el tipo «mio», por «Más opciones», con la línea y «Recordarlo»; entra de una vez (sin el segundo paso del porqué: el banco solo suponía una parte de una factura mayor) y el aviso lo dice en llano',
     cuantas(n0, 'fn_bandeja_hacer') === 1 && !!l && igual(l.args, { p_movimiento: mi1, p_accion: 'personal', p_datos: { tipo: 'mio' }, p_opciones: { fuente: 'mas', motivo: C.linea, recordar: true } })
     && (await esta(q, mi1)) === 0 && av1.includes(T8('431.20').replace(/\.$/, '')) && /lo recordaré para ZZ Inquilino Once/.test(av1) && sinJerga(av1), JSON.stringify([l && l.args, av1]));
@@ -8793,7 +8882,7 @@ async function escenaCF45(b, errs) {
   n0 = llamadas.length;
   await hacer(q, c, n0, '[data-bn-asi]');
   l = ultima(n0, 'fn_bandeja_hacer');
-  const av2 = await plano(q.locator('#toast'));
+  const av2 = llano(await texto(q, '#toast'));
   ok('…y «Así es» lo registra con UN toque: manda lo que la tarjeta recomendaba (el tipo «mio»), por la recomendación, sin porqué',
     cuantas(n0, 'fn_bandeja_hacer') === 1 && !!l && igual(l.args, { p_movimiento: mi2, p_accion: 'personal', p_datos: { tipo: 'mio', cuenta: '3200' }, p_opciones: { fuente: 'recomendacion' } })
     && (await esta(q, mi2)) === 0 && av2.includes(T8('433.20').replace(/\.$/, '')), JSON.stringify([l && l.args, av2]));
@@ -8842,7 +8931,7 @@ async function escenaCF45(b, errs) {
   n0 = llamadas.length;
   await hacer(q, c, n0, '[data-bn-cat-asi]');
   l = ultima(n0, 'fn_bandeja_hacer');
-  const av3 = await plano(q.locator('#toast'));
+  const av3 = llano(await texto(q, '#toast'));
   ok('…y con el porqué escrito entra, con el texto de la devolución (no el de «es tuyo»)',
     !!l && igual(l.args, { p_movimiento: mv, p_accion: 'personal', p_datos: { tipo: 'devolucion' }, p_opciones: { fuente: 'mas', motivo: C.dev, visto: FD.freno, recordar: true } }) && (await esta(q, mv)) === 0
     && /Es la devolución de algo tuyo \(un cargo personal que te devolvieron\): entran \$77\.30 y baja lo que llevas retirado/.test(av3), JSON.stringify([l && l.args, av3]));
@@ -8980,7 +9069,7 @@ async function escenaCF45Antes(b, errs) {
   n0 = llamadas.length;
   await hacer(c, n0, '[data-bn-cat-asi]');
   l = ultima(n0, 'fn_bandeja_hacer');
-  const av = await plano(q.locator('#toast'));
+  const av = llano(await texto(q, '#toast'));
   ok('…con el porqué escrito entra, en dos pasos: queda donde debe (baja lo que lleva retirado), con el texto de la devolución (el libro queda igual; solo ese texto no es el mejor)',
     !!l && igual(l.args, { p_movimiento: ma1, p_accion: 'personal', p_datos: {}, p_opciones: { fuente: 'mas', motivo: C.antes, visto: FR.freno, recordar: true } }) && (await esta(ma1)) === 0
     && /Es la devolución de algo tuyo \(un cargo personal que te devolvieron\): entran \$431\.30 y baja lo que llevas retirado/.test(av), JSON.stringify([l && l.args, av]));
@@ -9005,9 +9094,348 @@ async function escenaCF45Antes(b, errs) {
   estado.mfaFactores = []; estado.sesionAal = undefined;
 }
 
+// (23-dic, revisión de la pantalla) LA CASILLA DE LOS GASTOS DE OPERACIONES SIN FOTO y lo demás que cerró la revisión: el titular de
+// «Registrado solo», la línea muy corta de «es mío», los botones del gasto ya registrado sin el código del teléfono, la negativa de la
+// base al unir, lo que la rutina no pudo registrar y el aviso del fallo de la tarea. La base es la capturada (pantalla-f19.json: los
+// guiones casilla, casilla_apagada, enbanco_cambia, enbanco_tarde y cf45_corto, y los de C-F43 y C-F44); lo que no se puede sacar del
+// banco a voluntad (que la rutina falle con un cargo, que la tarea deje escrito un fallo, que la API se caiga) va armado a mano sobre
+// lo capturado, y se dice en su comprobación. SOLO=rev23 la corre sola
+async function escenaRev23(b, errs) {
+  const ID = F19.ids, G = F19.guiones;
+  const conCodigo = si => { estado.mfaFactores = si ? [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }] : []; estado.sesionAal = si ? 'aal2' : undefined; };
+  estado.c17 = true; estado.c18 = true; b19Reset(); conCodigo(true);
+  const abrir = async (nombre, w = 390) => {
+    const cx = await b.newContext({ viewport: { width: w, height: w < 700 ? 844 : 1000 }, deviceScaleFactor: w < 1024 ? 2 : 1, isMobile: w < 1024, hasTouch: w < 1024, serviceWorkers: 'block' });
+    await simular(cx, 'dueno');
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push(`rev23 ${nombre}: ` + String(e).slice(0, 200)));
+    q.setDefaultTimeout(9000);
+    await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+    await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q);
+    // (lo que la pantalla le dice al panel, en orden: [texto, si va en rojo]. Se apunta al pasar; el aviso sigue su camino)
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado, o = s.hooks.avisar; window.__dichos = []; s.hooks.avisar = (m, e) => { window.__dichos.push([String(m), !!e]); return o(m, e); }; });
+    return { cx, q };
+  };
+  const ve = async (q, k) => { await q.evaluate(k => window.MXP_CONTA.ir(k, {}), k); await pintado(q); };
+  const llano = t => String(t || '').replace(/\s+/g, ' ').trim();
+  const plano = async loc => llano((await loc.allTextContents()).join(' '));
+  const ultima = (n0, fn) => desde(n0).filter(l => l.fn === fn).pop();
+  const cuantas = (n0, fn) => desde(n0).filter(l => l.fn === fn).length;
+  const sinJerga = t => !/fn_[a-z]|\bp_[a-z]|\bnull\b|undefined|NaN|\[object|solo_sin_foto|MX0|XX0|\b[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(t));
+  const orden = x => Array.isArray(x) ? x.map(orden) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, orden(x[k])])) : x;
+  const igual = (x, y) => JSON.stringify(orden(x)) === JSON.stringify(orden(y));
+  // la Bandeja al principio de un guion; `antes`: lo que la prueba pone antes de leer; `solo`: si al abrirla corre la rutina
+  const conGuion = async (q, nombre, antes, solo) => { b19Reset(); if (nombre) b19Guion(nombre); if (antes) antes();
+    await q.evaluate(s0 => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bn.grupoAbierto = null; s.bn.verGrupos = false; s.bj.abierta = null; s.bj.grupo = null;
+      s.bn.duda = null; s.bn.esperanRes = null; s.bn.quedo = null; s.bn.ia.hechas.clear(); s.bn.ia.mal.clear(); s.bn.abiertas = {}; s.bn.unionNo = null; s.bn.solo.fallidas = []; s.bn.solo.el = s0 ? 0 : Date.now(); window.__dichos = []; }, !!solo);
+    await ve(q, 'resumen'); await ve(q, 'bandeja'); await q.waitForTimeout(250); await pintado(q); };
+  const dichos = q => q.evaluate(() => window.__dichos.slice());
+  const esta = (q, id) => q.locator(`.ct-mov[data-id="${id}"]`).count();
+  const abrirD = async (q, sel) => { if ((await q.locator(sel).count()) && !(await q.locator(sel).evaluate(d => d.open))) { await q.locator(`${sel} > summary`).click(); await q.waitForTimeout(200); } };
+  const marcada = (q, sel) => q.locator(sel).evaluate(x => x.checked);
+  // tocar una casilla de la configuración y esperar a que la pantalla termine (la llamada, la rutina y la lectura que pida)
+  const casilla = async (q, sel, n0) => { await q.locator(sel).scrollIntoViewIfNeeded(); await q.locator(sel).click(); await esperarLlamada(q, n0, 'fn_bandeja_config'); await q.waitForTimeout(400); await pintado(q); await q.waitForTimeout(300); await pintado(q); };
+  const porque = async (q, id) => { const c = await fila(q, id); return plano(c.locator('[data-bn-caja="rec"] .ct-bn-por')); };
+  const T1 = 'Dejar que entre solo lo que yo marque aquí', T1N = T1 + ': los comercios de la lista y la casilla de los gastos de Operaciones', T2 = 'Hasta cuánto cada cargo', T2N = T2 + ' de esos comercios';
+  const TC = 'Que entre solo el cargo que cuadra exacto con un gasto que anotaste en Operaciones sin foto', TC_AP = TC + ' (apagado arriba: ahora no hace nada)';
+  const NOTA = 'Con esa casilla encendida, ese cargo se registra solo con la obra y la cuenta de ese gasto cuando no hay duda, sea del monto que sea: para estos no cuenta el «hasta cuánto» de arriba. Y el gasto cuyo cargo ya estaba registrado, si tampoco hay duda, se reconoce solo, sin mover el libro. Apagada, te lo pregunto y lo contestas con un toque. Solo hace algo mientras la primera casilla esté encendida.';
+  const D_AP = 'Apagado: el cargo que cuadra con un gasto que anotaste en Operaciones te lo pregunto; lo contestas con un toque.';
+  const D_EN = 'Encendido: el cargo que cuadra exacto con un gasto que anotaste en Operaciones sin foto entra solo cuando no hay duda, sea del monto que sea.';
+  const D_NADA = 'Guardado, pero no hace nada mientras la primera casilla («Dejar que entre solo…») esté apagada.', D_NO = 'No se guardó: la base no contestó lo de esa casilla. Queda como estaba.';
+  const APAGADO = 'No entró solo porque lo de «entra solo» está apagado.';
+  // (los textos de la configuración, como se leen: la primera casilla, el tope y la casilla nueva)
+  const cfgT = async q => ({ uno: await plano(q.locator('#ct-bn-mem .ct-bn-cfg > label.ct-casilla:not(.ct-bn-cfg-sinfoto)')), tope: llano(await q.locator('#ct-bn-mem .ct-bn-cfg-tope').evaluate(l => [...l.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' '))),
+    cas: (await q.locator('#ct-bn-mem .ct-bn-cfg-sinfoto').count()) ? await plano(q.locator('#ct-bn-mem .ct-bn-cfg-sinfoto')) : null, nota: (await q.locator('[data-bn-cfg-sinfoto-n]').count()) ? await plano(q.locator('[data-bn-cfg-sinfoto-n]')) : null });
+  let c, n0, l, d, t;
+  const K = G.casilla, { cargo, registrado } = K[0].resp, TOPE = Number(F19.leer.config.solo_tope), MONTO = Math.abs(Number(K[4].resp.registrados[0].monto));
+  // (cada parte por separado: si una no puede seguir —un botón que no está— cuenta como un fallo suyo y las demás se comprueban igual)
+  const parte = async (nombre, f) => { try { await f(); } catch (x) { ok(`(revisión del 23-dic) ${nombre}: la escena no pudo seguir`, false, String(x && x.message || x).replace(/\s+/g, ' ').slice(0, 260)); } };
+
+  const { cx, q } = await abrir('casilla');
+
+  // ---- 1. LA CASILLA, con «entra solo» encendido: apagarla y encenderla (lo que contesta la base, capturado) ----
+  await parte('la casilla (apagarla y encenderla)', async () => {
+  await conGuion(q, 'casilla');
+  await abrirD(q, '#ct-bn-mem');
+  t = await cfgT(q);
+  ok('(23-dic, la casilla) CON LA BASE DE HOY, en «Lo que recuerdo» (que ahora sale aunque todavía no recuerde nada: «…todavía nada · aquí eliges lo que entra solo») hay una casilla más, encendida de fábrica: «Que entre solo el cargo que cuadra exacto con un gasto que anotaste en Operaciones sin foto», con su explicación entera en llano (entra con la obra y la cuenta de ese gasto cuando no hay duda, SEA DEL MONTO QUE SEA: no cuenta el «hasta cuánto»; apagada, se pregunta con un toque; solo hace algo con la primera casilla encendida). Y los dos textos de siempre dicen ahora de qué son: la primera casilla, «…: los comercios de la lista y la casilla de los gastos de Operaciones»; el tope, «Hasta cuánto cada cargo de esos comercios»',
+    (await q.locator('#ct-bn-mem').count()) === 1 && /^Lo que recuerdo · todavía nada · aquí eliges lo que entra solo$/.test(await plano(q.locator('#ct-bn-mem > summary'))) && t.uno === T1N && t.tope === T2N && t.cas === TC && t.nota === NOTA
+    && await marcada(q, '#ct-bn-cfg-sinfoto') && await marcada(q, '#ct-bn-cfg-solo') && (await q.locator('#ct-bn-mem .ct-bn-cfg-sinfoto.ct-bn-apagada').count()) === 0 && sinJerga(JSON.stringify(t)), JSON.stringify([await plano(q.locator('#ct-bn-mem > summary')), t]));
+  const por0 = await porque(q, cargo);
+  ok('…y con la casilla encendida, la tarjeta del cargo que cuadra con su gasto de Operaciones lo propone sin ninguna pega (la rutina todavía no ha pasado), y del gasto cuyo cargo ya estaba registrado no se pregunta nada',
+    (await esta(q, cargo)) === 1 && por0 === K[0].despues.leer.tarjetas[cargo].rec.porque && !por0.includes('No entró solo') && !por0.includes('No lo registro solo') && (await q.locator('#ct-bn-enbanco').count()) === 0, por0);
+  await foto(q, 'rev23-casilla-encendida');
+  // apagarla
+  n0 = llamadas.length;
+  await casilla(q, '#ct-bn-cfg-sinfoto', n0);
+  l = ultima(n0, 'fn_bandeja_config'); d = await dichos(q);
+  const por1 = await porque(q, cargo), bots1 = (await q.locator('#ct-bn-enbanco [data-bn-eb-op]').allTextContents()).map(llano);
+  ok('(la casilla) APAGARLA hace UNA llamada a la base con esa llave y nada más ({solo_sin_foto: false}); la base la devuelve apagada y la pantalla lo dice («Apagado: el cargo que cuadra con un gasto que anotaste en Operaciones te lo pregunto; lo contestas con un toque.»); la casilla queda sin marcar y «Lo que recuerdo» sigue abierto',
+    cuantas(n0, 'fn_bandeja_config') === 1 && !!l && igual(l.args, { p: { solo_sin_foto: false } }) && K[1].resp.solo_sin_foto === false && igual(d, [[D_AP, false]]) && (await texto(q, '#toast')) === D_AP && !(await marcada(q, '#ct-bn-cfg-sinfoto'))
+    && await marcada(q, '#ct-bn-cfg-solo') && await q.locator('#ct-bn-mem').evaluate(x => x.open), JSON.stringify([l && l.args, d]));
+  ok('…la Bandeja se lee ENTERA otra vez (la rutina pasa, y con la casilla apagada no registra ni une nada) y enseña lo que la base dice ahora: la tarjeta de ese cargo sigue ahí, con su «Así es» de un toque, y dice por qué no entró («No entró solo porque lo de «entra solo» está apagado.»); y el gasto cuyo cargo ya estaba registrado se PREGUNTA arriba, con «Sí, es este» y «Son dos compras»',
+    cuantas(n0, 'fn_bandeja_solo') === 1 && cuantas(n0, 'fn_bandeja_leer') >= 1 && (K[2].resp.registrados || []).length === 0 && !K[2].resp.unidos && (await esta(q, cargo)) === 1 && por1 === K[1].despues.leer.tarjetas[cargo].rec.porque && por1.endsWith(APAGADO)
+    && (await (await fila(q, cargo)).locator('[data-bn-asi]:not([disabled])').count()) === 1 && igual(bots1, ['Sí, es este', 'Son dos compras']) && (await q.locator('#ct-bn-solos').count()) === 0, JSON.stringify([por1, bots1, cuantas(n0, 'fn_bandeja_solo'), cuantas(n0, 'fn_bandeja_leer')]));
+  await foto(q, 'rev23-casilla-apagada');
+  // encenderla
+  await abrirD(q, '#ct-bn-mem');
+  n0 = llamadas.length;
+  await casilla(q, '#ct-bn-cfg-sinfoto', n0);
+  l = ultima(n0, 'fn_bandeja_config'); d = (await dichos(q)).slice(1);
+  const tit1 = await plano(q.locator('#ct-bn-solos > summary')), tope1 = await q.locator('#ct-bn-cfg-tope').inputValue();
+  ok('(la casilla) ENCENDERLA: UNA llamada ({solo_sin_foto: true}), la base la devuelve encendida y la pantalla dice «Encendido: el cargo que cuadra exacto con un gasto que anotaste en Operaciones sin foto entra solo cuando no hay duda, sea del monto que sea.»; la casilla queda marcada',
+    cuantas(n0, 'fn_bandeja_config') === 1 && !!l && igual(l.args, { p: { solo_sin_foto: true } }) && K[3].resp.solo_sin_foto === true && d.length >= 1 && igual(d[0], [D_EN, false]) && d.every(x => x[1] === false) && await marcada(q, '#ct-bn-cfg-sinfoto'), JSON.stringify([l && l.args, d]));
+  ok(`…Y LO QUE DICE ES VERDAD CON LA BASE DELANTE: la rutina pasa y REGISTRA SOLA ese cargo de $${MONTO.toFixed(2)} con la obra de su gasto AUNQUE PASA DEL TOPE («hasta cuánto cada cargo»: $${TOPE}), y reconoce el otro gasto sin mover el libro. (El titular de «Registrado solo») CUENTA Y SUMA SOLO LO REGISTRADO: «Registrado solo · 1 cargo en los últimos 14 días · $612.40 · y 1 gasto reconocido, que no movió el libro» (antes: «2 cargos en los últimos 14 días · $666.15», con un solo cargo registrado por $612.40)`,
+    MONTO > TOPE && Number(tope1) === TOPE && cuantas(n0, 'fn_bandeja_solo') === 1 && K[4].resp.registrados.length === 1 && K[4].resp.unidos.length === 1 && (await esta(q, cargo)) === 0 && (await q.locator('#ct-bn-enbanco').count()) === 0
+    && tit1 === 'Registrado solo · 1 cargo en los últimos 14 días · $612.40 · y 1 gasto reconocido, que no movió el libro 2 nuevos' && /a la obra ZZ Oficina Norte\./.test(await plano(q.locator('#ct-bn-solos'))) && (await q.locator('#ct-bn-solos [data-bn-solos-viejos]').count()) === 0, JSON.stringify([tit1, tope1, MONTO]));
+  await foto(q, 'rev23-casilla-registro-solo');
+  });
+
+  // ---- 2. LA CASILLA CON «ENTRA SOLO» APAGADO: no hace nada, y se dice ----
+  await parte('la casilla con «entra solo» apagado', async () => {
+  await conGuion(q, 'casilla_apagada');
+  const KA = G.casilla_apagada, ca = KA[0].resp.cargo;
+  await abrirD(q, '#ct-bn-mem');
+  t = await cfgT(q);
+  const por2 = await porque(q, ca);
+  ok('(la casilla) CON «ENTRA SOLO» APAGADO (la primera casilla sin marcar) y la casilla de los gastos encendida: se ve marcada, apagada de color, y su texto lo dice: «… (apagado arriba: ahora no hace nada)». Y es verdad: la tarjeta de ese cargo dice «No entró solo porque lo de «entra solo» está apagado.» y el otro gasto se pregunta arriba',
+    !(await marcada(q, '#ct-bn-cfg-solo')) && await marcada(q, '#ct-bn-cfg-sinfoto') && t.cas === TC_AP && t.nota === NOTA && (await q.locator('#ct-bn-mem .ct-bn-cfg-sinfoto.ct-bn-apagada').count()) === 1 && por2.endsWith(APAGADO)
+    && (await q.locator('#ct-bn-enbanco [data-bn-eb-op]').count()) === 2, JSON.stringify([t.cas, por2]));
+  await foto(q, 'rev23-casilla-entra-solo-apagado');
+  n0 = llamadas.length;
+  await casilla(q, '#ct-bn-cfg-sinfoto', n0);
+  const dA = await dichos(q), lA = ultima(n0, 'fn_bandeja_config'), sA = cuantas(n0, 'fn_bandeja_solo');
+  await abrirD(q, '#ct-bn-mem');
+  n0 = llamadas.length;
+  await casilla(q, '#ct-bn-cfg-sinfoto', n0);
+  const dE = (await dichos(q)).slice(dA.length), lE = ultima(n0, 'fn_bandeja_config');
+  ok('…apagarla y encenderla así: cada vez UNA llamada con su llave; al encenderla la base devuelve la casilla encendida y «entra solo» apagado, y la pantalla NO dice que algo vaya a entrar: «Guardado, pero no hace nada mientras la primera casilla («Dejar que entre solo…») esté apagada.» La rutina pasa y no registra nada: el cargo sigue esperando',
+    !!lA && igual(lA.args, { p: { solo_sin_foto: false } }) && igual(dA, [[D_AP, false]]) && sA === 1 && !!lE && igual(lE.args, { p: { solo_sin_foto: true } }) && KA[3].resp.solo === false && KA[3].resp.solo_sin_foto === true && igual(dE, [[D_NADA, false]])
+    && cuantas(n0, 'fn_bandeja_solo') === 1 && KA[4].resp.encendido === false && (await esta(q, ca)) === 1 && await marcada(q, '#ct-bn-cfg-sinfoto') && !(await marcada(q, '#ct-bn-cfg-solo')), JSON.stringify([lA && lA.args, dA, lE && lE.args, dE]));
+  await abrirD(q, '#ct-bn-mem');
+  n0 = llamadas.length;
+  await casilla(q, '#ct-bn-cfg-solo', n0);
+  l = ultima(n0, 'fn_bandeja_config'); t = await cfgT(q);
+  const tit2 = await plano(q.locator('#ct-bn-solos > summary'));
+  ok('…y al encender la primera casilla («entra solo»: su llamada de siempre, {solo: true}) la de los gastos deja de decir «apagado arriba», la rutina pasa y ahora sí registra ese cargo (también por más que el tope) y reconoce el otro gasto',
+    !!l && igual(l.args, { p: { solo: true } }) && t.cas === TC && (await q.locator('#ct-bn-mem .ct-bn-cfg-sinfoto.ct-bn-apagada').count()) === 0 && cuantas(n0, 'fn_bandeja_solo') === 1 && (await esta(q, ca)) === 0
+    && tit2 === 'Registrado solo · 1 cargo en los últimos 14 días · $648.15 · y 1 gasto reconocido, que no movió el libro 2 nuevos', JSON.stringify([l && l.args, t.cas, tit2]));
+  });
+
+  // ---- 3. LA BASE DE ANTES (la de producción mientras no se peguen los archivos): sin la llave, ni casilla ni textos nuevos ----
+  await parte('la casilla con la base de antes y sus negativas', async () => {
+  // (con algo recordado, para que «Lo que recuerdo» salga: la base de antes lo esconde si no hay nada)
+  await conGuion(q, 'esperan', () => { estado.c17Antes = true; });
+  await abrirD(q, '#ct-bn-mem');
+  const hayMem = await q.locator('#ct-bn-mem').count();
+  t = hayMem ? await cfgT(q) : {};
+  const notaMem = hayMem ? await plano(q.locator('#ct-bn-mem > p.ct-nota')) : '';
+  ok('(documenta: con la pantalla de antes ya era así; aquí guarda que el cambio no lo rompa) (la casilla) CONTRA LA BASE DE ANTES (su configuración no trae esa llave): la casilla NO sale, ni su explicación, y los dos textos de siempre se leen como antes, sin nombrar una casilla que no existe: «Dejar que entre solo lo que yo marque aquí» y «Hasta cuánto cada cargo» (los dos siguen siendo verdad con esa base: allí nada entra solo fuera de lo marcado y del tope)',
+    hayMem === 1 && (await q.locator('#ct-bn-cfg-sinfoto, [data-bn-cfg-sinfoto-n]').count()) === 0 && t.uno === T1 && t.tope === T2 && !/Operaciones/.test(await plano(q.locator('#ct-bn-mem')))
+    && /^Lo que recuerdo solo te lo PROPONGO: tú tocas «Así es»\. Entra solo únicamente lo que marques, y solo los cargos de comercios que no van a una obra: un depósito, un Zelle a una persona o la nómina, nunca\.$/.test(notaMem), JSON.stringify([hayMem, t, notaMem.slice(0, 200)]));
+  await conGuion(q, null, () => { estado.c17Antes = true; });
+  ok('(documenta: con la pantalla de antes ya era así; aquí guarda que el cambio no lo rompa) …y con esa base, sin nada recordado, «Lo que recuerdo» no sale (como siempre): no hay una caja vacía con ajustes que esa base no tiene',
+    (await q.locator('#ct-bn-mem').count()) === 0 && (await q.locator('#ct-bn-cfg-sinfoto').count()) === 0, `mem ${await q.locator('#ct-bn-mem').count()}`);
+  // (la pantalla abierta con la base de hoy, y la base que contesta SIN la llave —como la de antes, que la ignora sin dar error—)
+  await conGuion(q, 'casilla');
+  await abrirD(q, '#ct-bn-mem');
+  estado.c17Antes = true;
+  n0 = llamadas.length;
+  await casilla(q, '#ct-bn-cfg-sinfoto', n0);
+  d = await dichos(q);
+  ok('(la casilla) SI LA BASE CONTESTA SIN ESA LLAVE (la de antes la ignora sin dar error: no guardó nada), la pantalla NO dice «Apagado»: dice en rojo «No se guardó: la base no contestó lo de esa casilla. Queda como estaba.», la casilla vuelve a como estaba y no se lee nada otra vez',
+    cuantas(n0, 'fn_bandeja_config') === 1 && igual(d, [[D_NO, true]]) && await avisoRojo(q) && await marcada(q, '#ct-bn-cfg-sinfoto') && cuantas(n0, 'fn_bandeja_solo') === 0 && cuantas(n0, 'fn_bandeja_leer') === 0, JSON.stringify(d));
+  await entendido(q);
+  estado.c17Antes = false;
+  // (la negativa: la API se cae al guardar —armado a mano: el corte por tiempo de la API, como en las demás escenas—)
+  await conGuion(q, 'casilla');
+  await abrirD(q, '#ct-bn-mem');
+  estado.c17Falla = { fn: 'fn_bandeja_config', veces: 1 };
+  n0 = llamadas.length;
+  await casilla(q, '#ct-bn-cfg-sinfoto', n0);
+  d = await dichos(q);
+  const resCfg = await plano(q.locator('#ct-bn-mem .ct-bn-res'));
+  ok('(la casilla) SI AL GUARDAR LA BASE NO CONTESTA (la API corta por tiempo): la casilla vuelve a como estaba, no se dice «Apagado» ni se lee nada otra vez, y el porqué sale en llano junto a la casilla, sin códigos',
+    cuantas(n0, 'fn_bandeja_config') === 1 && estado.c17Falla.veces === 0 && await marcada(q, '#ct-bn-cfg-sinfoto') && !d.some(x => x[0] === D_AP || x[0] === D_EN) && resCfg.length > 10 && sinJerga(resCfg) && !/57014|statement/.test(resCfg)
+    && cuantas(n0, 'fn_bandeja_solo') === 0 && (await esta(q, cargo)) === 1, JSON.stringify([d, resCfg]));
+  estado.c17Falla = null;
+  await entendido(q);
+  // (el tope: lo que contesta la base va armado a mano, con su forma)
+  const cambiaTope = async (nombre, antes) => { await conGuion(q, nombre, () => { B19.tope = true; if (antes) estado.c17Antes = true; }); await abrirD(q, '#ct-bn-mem'); const n = llamadas.length;
+    await q.locator('#ct-bn-cfg-tope').selectOption('1000'); await esperarLlamada(q, n, 'fn_bandeja_config'); await q.waitForTimeout(400); await pintado(q); return [ultima(n, 'fn_bandeja_config'), await dichos(q)]; };
+  const [lt, dt] = await cambiaTope('casilla'), [la, da] = await cambiaTope('esperan', true);
+  ok('(el tope) CAMBIAR «HASTA CUÁNTO» dice de qué es: con la base de hoy, «Lo de los comercios que marques entra solo hasta $1,000.00 cada cargo.» (antes «Entra solo hasta $1,000.00 cada cargo.», que ya no es verdad: el cargo que cuadra con un gasto de Operaciones entra sin tope); con la base de antes, la frase de siempre, que allí sí lo es',
+    !!lt && igual(lt.args, { p: { solo_tope: '1000.00' } }) && igual(dt[0], ['Lo de los comercios que marques entra solo hasta $1,000.00 cada cargo.', false]) && !!la && igual(la.args, { p: { solo_tope: '1000.00' } }) && igual(da[0], ['Entra solo hasta $1,000.00 cada cargo.', false]), JSON.stringify([lt && lt.args, dt, la && la.args, da]));
+  estado.c17Antes = false;
+  });
+
+  // ---- 4. EL TITULAR DE «REGISTRADO SOLO» con un aviso en rojo: ya no dice «en los últimos 14 días» ----
+  await parte('el titular de «Registrado solo» con un aviso en rojo', async () => {
+  await conGuion(q, 'enbanco_cambia');
+  b19PasoG('solo'); b19PasoG('cambia');
+  await ve(q, 'resumen'); await ve(q, 'bandeja'); await q.waitForTimeout(250); await pintado(q);
+  const K26 = G.enbanco_cambia[2].despues.leer.control.find(x => Number(x.orden) === 26);
+  await abrirD(q, '#ct-bn-solos');
+  const tit3 = await plano(q.locator('#ct-bn-solos > summary')), viejos = (await q.locator('#ct-bn-solos [data-bn-solos-viejos]').count()) ? await plano(q.locator('#ct-bn-solos [data-bn-solos-viejos]')) : '(sin nota)';
+  ok('(el titular de «Registrado solo») CON UN AVISO EN ROJO DE LOS QUE TRAEN LO VIEJO (aquí, con la base delante: el gasto unido a su cargo cambió de obra en Operaciones, y la base avisa «Un gasto unido a un cargo ya no dice lo mismo que su registro. Míralo abajo y sepáralo o corrígelo.»): la lista puede traer renglones de hace más de 14 días, así que el titular YA NO DICE «en los últimos 14 días» («Registrado solo · ningún cargo · 1 gasto reconocido, que no movió el libro») y debajo se explica: «Aquí sale lo de los últimos 14 días y, mientras siga el aviso en rojo de arriba, también lo más viejo que haya que deshacer o separar.» El aviso de la base se lee arriba, tal cual, y el renglón tiene su «Separar»',
+    !!K26 && tit3 === 'Registrado solo · ningún cargo · 1 gasto reconocido, que no movió el libro' && viejos === 'Aquí sale lo de los últimos 14 días y, mientras siga el aviso en rojo de arriba, también lo más viejo que haya que deshacer o separar.'
+    && llano(await q.locator('#ct-bn-franja').innerText()).includes(K26.texto) && (await q.locator('#ct-bn-solos [data-bn-union-op]:not([disabled])').count()) === 1 && sinJerga(viejos), JSON.stringify([tit3, viejos]));
+  await foto(q, 'rev23-titular-con-rojo');
+  });
+
+  // ---- 5. LA BASE DICE QUE NO AL UNIR: la Bandeja se lee otra vez y enseña lo que hay ----
+  await parte('la negativa de la base al unir', async () => {
+  await conGuion(q, 'enbanco_tarde');
+  b19PasoG('solo');
+  const KT = G.enbanco_tarde, NO = KT[2].resp.por_que, aviso = q.locator('#ct-bn-enbanco [data-bn-eb="0"]');
+  const habia = await aviso.locator('[data-bn-eb-op]').count();
+  await aviso.locator('[data-bn-eb-op="0"]').click(); await q.waitForTimeout(150);
+  n0 = llamadas.length;
+  await aviso.locator('.ct-form button[type="submit"]').click(); await esperarLlamada(q, n0, 'fn_bandeja_unir'); await q.waitForTimeout(400); await pintado(q); await q.waitForTimeout(300); await pintado(q);
+  l = ultima(n0, 'fn_bandeja_unir'); d = await dichos(q);
+  const noT = (await q.locator('[data-bn-union-no]').count()) ? await plano(q.locator('[data-bn-union-no]')) : '(nada)';
+  ok('(la negativa al unir, con la base delante) EL AVISO YA SE CONTESTÓ EN OTRA PESTAÑA («Son dos compras») y en esta, con el aviso viejo a la vista, se toca «Vale lo del gasto: corrige el registro» → «Sí, hazlo»: UNA llamada; la base no hace nada y dice por qué. La pantalla LEE LA BANDEJA ENTERA OTRA VEZ y enseña lo que hay: el aviso viejo con sus tres botones DESAPARECE (antes se quedaba ahí, con botones que ya no valían), el porqué de la base queda dicho arriba («No se hizo: … Lo de abajo ya es lo que hay ahora.») y lo contestado en la otra pestaña está en «Lo que contestaste estos días» con su «Quitar». Ningún aviso de «Hecho»',
+    habia === 3 && cuantas(n0, 'fn_bandeja_unir') === 1 && !!l && igual(l.args.p_op, { corrige: 'registro' }) && KT[2].resp.hecho === false && cuantas(n0, 'fn_bandeja_leer') >= 1 && (await q.locator('#ct-bn-enbanco').count()) === 0
+    && noT === `No se hizo: ${NO} Lo de abajo ya es lo que hay ahora.` && sinJerga(noT) && d.length === 0 && (await q.locator('#ct-bn-recientes [data-bn-union] [data-bn-union-op]').count()) === 1
+    && llano(await q.locator('#ct-bn-recientes [data-bn-union] [data-bn-union-op]').textContent()) === 'Quitar', JSON.stringify([noT, d, cuantas(n0, 'fn_bandeja_leer'), await q.locator('#ct-bn-enbanco').count()]));
+  await foto(q, 'rev23-negativa-al-unir');
+  await ve(q, 'resumen'); await ve(q, 'bandeja'); await q.waitForTimeout(200); await pintado(q);
+  ok('(solo dice algo junto con la anterior: con la pantalla de antes nunca salía) …y ese «No se hizo» no se queda pegado: a la siguiente lectura de la Bandeja ya no sale', (await q.locator('[data-bn-union-no]').count()) === 0, `quedan ${await q.locator('[data-bn-union-no]').count()}`);
+  // (y si la lectura que sigue al «no» falla —armado a mano: la API corta por tiempo—, el «no» no se pierde: sale cuando la Bandeja se lee)
+  await conGuion(q, 'enbanco_tarde');
+  b19PasoG('solo');
+  const av2 = q.locator('#ct-bn-enbanco [data-bn-eb="0"]');
+  await av2.locator('[data-bn-eb-op="0"]').click(); await q.waitForTimeout(150);
+  estado.c17Falla = { fn: 'fn_bandeja_leer', veces: 1 };
+  n0 = llamadas.length;
+  await av2.locator('.ct-form button[type="submit"]').click(); await esperarLlamada(q, n0, 'fn_bandeja_unir'); await q.waitForTimeout(500); await pintado(q);
+  const fallo = estado.c17Falla.veces === 0; estado.c17Falla = null;
+  if (!(await q.locator('[data-bn-union-no]').count())) { await ve(q, 'resumen'); await ve(q, 'bandeja'); await q.waitForTimeout(200); await pintado(q); }
+  const noT2 = (await q.locator('[data-bn-union-no]').count()) ? await plano(q.locator('[data-bn-union-no]')) : '(nada)';
+  await ve(q, 'resumen'); await ve(q, 'bandeja'); await q.waitForTimeout(200); await pintado(q);
+  ok('…y si justo la lectura que sigue a ese «no» falla (la API corta por tiempo), el «no» no se pierde: sale, igual, en cuanto la Bandeja se lee; y después de verse una vez, se quita', fallo && noT2 === `No se hizo: ${NO} Lo de abajo ya es lo que hay ahora.` && (await q.locator('[data-bn-union-no]').count()) === 0, JSON.stringify([fallo, noT2]));
+  });
+
+  // ---- 6. LO QUE LA RUTINA NO PUDO REGISTRAR en la llamada de esta pantalla ----
+  await parte('lo que la rutina no pudo registrar', async () => {
+  // (armado a mano: la base no falla a voluntad. La forma es la de fn_bandeja_solo → fallidas: {movimiento_id, fecha, monto,
+  // descripcion, error} y, la de una unión, además `recibo`; los datos son los del cargo del guion «sinfoto» y los de una unión capturada)
+  await conGuion(q, 'sinfoto');
+  { const fS = G.sinfoto[0].despues.nuevas.find(x => x.descripcion === 'ZZ PLOMERIA DELTA 0031 OCALA FL'), u = G.enbanco[1].resp.unidos[0], err = 'XX000: fallo inventado en fn_bandeja_hacer (línea 123)';
+    const FALLA = [{ movimiento_id: fS.movimiento_id, fecha: fS.fecha, monto: Number(fS.monto), descripcion: fS.descripcion, error: err }, { recibo: u.recibo, movimiento_id: u.movimiento_id, fecha: u.fecha, monto: Number(u.monto), descripcion: u.descripcion, error: err }];
+    const corre = async cola => { B19.soloCola = cola; B19.guion = null; await q.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = 0; }); const n = llamadas.length; await ve(q, 'bandeja'); await q.waitForTimeout(350); await pintado(q); return n; };
+    B19.despues = G.sinfoto[0].despues;
+    n0 = await corre([{ encendido: true, registrados: [], esperan: 0, no: 1, completo: true, fallidas: FALLA }]);
+    const fT = (await q.locator('[data-bn-fallidas]').count()) ? await plano(q.locator('[data-bn-fallidas]')) : '(nada)';
+    ok('(lo que la rutina no pudo registrar; las contestaciones de esta parte van armadas a mano con la forma de la base) Si al abrir la Bandeja la rutina FALLA con un cargo y con un gasto que iba a unir, la pantalla lo dice arriba en llano, sin el código del fallo: «No pude registrar solo un cargo: el del … por $143.27 («ZZ PLOMERIA DELTA 0031 OCALA FL»). Espera tu respuesta en su tarjeta. Tampoco pude unir un gasto de Operaciones a su cargo ya registrado: de eso no cambió nada.» Y es verdad: la tarjeta de ese cargo está ahí, con su «Así es» (antes no se decía nada: el cargo se quedaba sin entrar y sin explicación)',
+      cuantas(n0, 'fn_bandeja_solo') === 1 && /^No pude registrar solo un cargo: el del \d{1,2} [a-z]{3}( \d{4})? por \$143\.27 \(«ZZ PLOMERIA DELTA 0031 OCALA FL»\)\. Espera tu respuesta en su tarjeta\. Tampoco pude unir un gasto de Operaciones a su cargo ya registrado: de eso no cambió nada\.$/.test(fT)
+      && sinJerga(fT) && !/fallo inventado|línea 123/.test(llano(await q.locator('#conta-raiz').innerText())) && (await esta(q, fS.movimiento_id)) === 1 && (await (await fila(q, fS.movimiento_id)).locator('[data-bn-asi]:not([disabled])').count()) === 1, fT);
+    await foto(q, 'rev23-rutina-no-pudo');
+    n0 = await corre([{ encendido: true, registrados: [], esperan: 0, no: 0, completo: true, fallidas: [{ ...FALLA[0], movimiento_id: '00000000-0000-4000-8000-00000000f001' }] }]);
+    ok('(solo dice algo junto con la anterior: con la pantalla de antes no se anunciaba ninguno) …un fallo con un cargo que YA NO espera en la Bandeja (no tiene tarjeta) no se anuncia: no se manda a nadie a «su tarjeta» si no la hay',
+      cuantas(n0, 'fn_bandeja_solo') === 1 && (await q.locator('[data-bn-fallidas]').count()) === 0, `avisos ${await q.locator('[data-bn-fallidas]').count()}`);
+    n0 = await corre([{ encendido: true, registrados: [], esperan: 0, no: 0, completo: true, fallidas: FALLA }]);
+    const otra = await q.locator('[data-bn-fallidas]').count();
+    n0 = await corre([{ encendido: true, registrados: [], esperan: 0, no: 0, completo: true }]);
+    ok('…y cuando la rutina vuelve a pasar sin fallos, el aviso se quita solo', otra === 1 && cuantas(n0, 'fn_bandeja_solo') === 1 && (await q.locator('[data-bn-fallidas]').count()) === 0, `antes ${otra} · después ${await q.locator('[data-bn-fallidas]').count()}`);
+    // (dos rondas en la misma apertura: lo que la primera no pudo unir y la segunda sí ya no falta)
+    n0 = await corre([{ encendido: true, registrados: [], unidos: [{ ...u, recibo: -1900099 }], esperan: 0, no: 0, completo: false, fallidas: [FALLA[1]] }, { encendido: true, registrados: [], unidos: [u], esperan: 0, no: 0, completo: true }]);
+    ok('(solo dice algo junto con la primera de esta parte: con la pantalla de antes no se anunciaba ninguno) …y lo que la primera ronda no pudo unir y la segunda, en la misma apertura, sí, no se anuncia como fallo',
+      cuantas(n0, 'fn_bandeja_solo') === 2 && (await q.locator('[data-bn-fallidas]').count()) === 0, `rondas ${cuantas(n0, 'fn_bandeja_solo')} · avisos ${await q.locator('[data-bn-fallidas]').count()}`);
+    B19.soloCola = null;
+  }
+  // (el fallo que la TAREA de la base dejó escrito —solo_ultimo.error— cuando la base no trae su aviso 80: la frase de la pantalla)
+  await conGuion(q, null, () => { B19.ultimoError = 'XX000: fallo inventado'; });
+  const malT = (await q.locator('.ct-bn-rutina-mal').count()) ? await plano(q.locator('.ct-bn-rutina-mal')) : '(nada)';
+  ok('(el fallo de la tarea de la base; armado a mano: lo que la tarea deja escrito cuando falla) La frase de la pantalla ya no promete nada que no pueda cumplir: «La tarea de la base que registra sola tuvo un fallo la última vez. Lo que no entró solo sigue en la Bandeja, esperando tu respuesta en su tarjeta.» (antes: «…lo que tenía que entrar entra al abrir la Bandeja», y lo que falla en la tarea suele fallar también aquí)',
+    malT === 'La tarea de la base que registra sola tuvo un fallo la última vez. Lo que no entró solo sigue en la Bandeja, esperando tu respuesta en su tarjeta.' && !/fallo inventado|XX000/.test(llano(await q.locator('#conta-raiz').innerText())), malT);
+  B19.ultimoError = null;
+  });
+
+  // ---- 7. «ES MÍO»: UNA LÍNEA DE UNA O DOS LETRAS NO SE MANDA (las palabras son las de la base, capturadas) ----
+  await parte('«es mío» con una línea muy corta', async () => {
+  await conGuion(q, 'cf45_corto');
+  b19PasoG('corto');   // (lo que la base contesta a «ab»: se capturó para comparar las palabras; la pantalla no llega a llamar)
+  { const CO = F19.cf45.corto, { mc1, mc2, mc3 } = G.cf45_corto[0].resp, HC = F19.cf45.hacer.cf45_corto;
+    const abre = async id => { const k = await fila(q, id); if (!(await k.locator('[data-bn-mas]').evaluate(x => x.open))) { await k.locator('[data-bn-mas] > summary').click(); await q.waitForTimeout(150); } await k.locator('[data-bn-cat-sel]').selectOption('mio/mio'); await q.waitForTimeout(150); return k; };
+    c = await abre(mc1);
+    const caja = c.locator('[data-bn-cat-campos] [name="bn_motivo"]'), vistos = [];
+    n0 = llamadas.length;
+    for (const corta of CO.no) { await caja.fill(corta); await c.locator('[data-bn-cat-asi]').click(); await q.waitForTimeout(220);
+      vistos.push([corta, await plano(c.locator('[data-bn-cat] .ct-bn-res')), await caja.evaluate(e => e === document.activeElement)]); }
+    ok(`(«es mío», la línea muy corta) Con menos de TRES letras o cifras en «¿De qué es ese dinero tuyo?» (${CO.no.map(x => `«${x}»`).join(', ')}) «Así es» NO llama a la base: lo dice con las mismas palabras que ella («Eso es muy corto: escribe en una línea de qué es ese dinero tuyo (queda escrito en el libro).»: las que el banco de pruebas contestó a «ab») y deja el cursor en la caja. Antes una sola letra se mandaba, y quedaba escrita en el libro como el porqué`,
+      CO.por_que === G.cf45_corto[1].resp.por_que && cuantas(n0, 'fn_bandeja_hacer') === 0 && vistos.length === 7 && vistos.every(v => v[1] === CO.por_que && v[2]) && (await esta(q, mc1)) === 1, JSON.stringify(vistos.map(v => [v[0], v[1].slice(0, 22), v[2]])));
+    const entra = async (id, linea, paso) => { const k = await abre(id); await k.locator('[data-bn-cat-campos] [name="bn_motivo"]').fill(linea); const n = llamadas.length;
+      await k.locator('[data-bn-cat-asi]').click(); await esperarLlamada(q, n, 'fn_bandeja_hacer'); await pintado(q); await q.waitForTimeout(250);
+      const x = ultima(n, 'fn_bandeja_hacer'); return cuantas(n, 'fn_bandeja_hacer') === 1 && !!x && igual(x.args, { p_movimiento: HC[paso][0], p_accion: HC[paso][1], p_datos: HC[paso][2], p_opciones: HC[paso][3] }) && (await esta(q, id)) === 0; };
+    const e1 = await entra(mc1, 'abc', 'abc'), e2 = await entra(mc2, 'año', 'anio'), e3 = await entra(mc3, '123', 'num');
+    ok('(documenta: con la pantalla de antes ya era así; aquí guarda que el cambio no lo rompa) …y con TRES ya vale, como en la base («abc», «año» —la ñ y las vocales con tilde cuentan— y «123»): cada una hace su llamada, con la línea tal cual, y la base la registra',
+      e1 && e2 && e3 && igual(CO.si, ['abc', 'año', '123']), JSON.stringify([e1, e2, e3]));
+  }
+  });
+
+  // ---- 8. SIN EL CÓDIGO DEL TELÉFONO: los botones del gasto ya registrado, apagados, y dicho por qué ----
+  await parte('los botones sin el código del teléfono', async () => {
+  // (primero, con el código: los mismos estados, con sus botones vivos —para que lo de abajo no sea verdad por otra cosa—)
+  const botones = async (z) => {
+    const r = {};
+    await z.evaluate(() => { window.MXP_CONTA._estado.bn.solo.el = Date.now(); });
+    b19Reset(); b19Guion('enbanco_obra'); await ve(z, 'resumen'); await ve(z, 'bandeja'); await z.waitForTimeout(250); await pintado(z);
+    r.obra = await z.locator('#ct-bn-enbanco [data-bn-eb-op]').evaluateAll(bs => bs.map(x => [x.textContent.trim(), x.disabled]));
+    r.obraNota = (await z.locator('[data-bn-eb-sin-codigo]').count()) ? llano(await z.locator('[data-bn-eb-sin-codigo]').textContent()) : null;
+    b19Reset(); b19Guion('casilla'); b19PasoG('apaga'); await ve(z, 'resumen'); await ve(z, 'bandeja'); await z.waitForTimeout(250); await pintado(z);
+    r.apagado = await z.locator('#ct-bn-enbanco [data-bn-eb-op]').evaluateAll(bs => bs.map(x => [x.textContent.trim(), x.disabled]));
+    b19Reset(); b19Guion('enbanco'); b19PasoG('solo'); await ve(z, 'resumen'); await ve(z, 'bandeja'); await z.waitForTimeout(250); await pintado(z);
+    await abrirD(z, '#ct-bn-solos');
+    r.separar = await z.locator('#ct-bn-solos [data-bn-union-op]').evaluateAll(bs => bs.map(x => [x.textContent.trim(), x.disabled]));
+    r.separarNota = (await z.locator('#ct-bn-solos [data-bn-solos-union]').count()) ? llano(await z.locator('#ct-bn-solos [data-bn-solos-union]').textContent()) : null;
+    b19PasoG('separa'); await ve(z, 'resumen'); await ve(z, 'bandeja'); await z.waitForTimeout(250); await pintado(z);
+    await abrirD(z, '#ct-bn-recientes');
+    r.quitar = await z.locator('#ct-bn-recientes [data-bn-union-op]').evaluateAll(bs => bs.map(x => [x.textContent.trim(), x.disabled]));
+    r.quitarNota = (await z.locator('[data-bn-recientes-union]').count()) ? llano(await z.locator('[data-bn-recientes-union]').textContent()) : null;
+    b19Reset(); b19Guion('enbanco_cual'); await ve(z, 'resumen'); await ve(z, 'bandeja'); await z.waitForTimeout(250); await pintado(z);
+    const f = G.enbanco_cual[0].despues.nuevas.find(x => x.descripcion === 'ZZ AZULEJOS MAR 0046 OCALA FL'), k = await fila(z, f.movimiento_id), n = llamadas.length;
+    r.cual = (await k.locator('[data-bn-elige-op]').allTextContents()).map(x => x.trim());
+    await k.locator('[data-bn-elige-op]').nth(0).click(); await z.waitForTimeout(200);
+    r.este = await k.locator('[data-bn-elige-caja] button.ct-bn-asi').evaluateAll(bs => bs.map(x => [x.textContent.trim(), x.disabled]));
+    await k.locator('[data-bn-elige-op]').nth(1).click(); await z.waitForTimeout(200);
+    r.registre = await k.locator('[data-bn-une-asi]').evaluateAll(bs => bs.map(x => [x.textContent.trim(), x.disabled]));
+    r.llamadas = desde(n).filter(x => /^fn_bandeja_(unir|hacer)$/.test(x.fn)).length;
+    return r;
+  };
+  const conC = await botones(q);
+  await cx.close();
+  conCodigo(false); b19Reset();
+  const z = await abrir('sin-codigo');
+  const sinC = await botones(z.q);
+  const SIETE = r => [...r.obra, ...r.apagado, ...r.separar, ...r.quitar, ...r.este, ...r.registre];
+  const NOMBRES = ['Vale lo del gasto: corrige el registro', 'Vale lo registrado: cambia el gasto', 'Son dos compras', 'Sí, es este', 'Son dos compras', 'Separar', 'Quitar', 'Así es', 'Así es'];
+  ok('(documenta: con la pantalla de antes ya era así; aquí guarda que el cambio no lo rompa) (los botones del gasto ya registrado, CON el código del teléfono) Están vivos, como siempre: «Vale lo del gasto: corrige el registro», «Vale lo registrado: cambia el gasto», «Son dos compras», «Sí, es este», «Separar», «Quitar» y el «Así es» de «Es este cargo» y de «Es el que ya registré»; y ninguna nota habla del código',
+    igual(SIETE(conC).map(x => x[0]), NOMBRES) && SIETE(conC).every(x => x[1] === false) && conC.obraNota === null && !/código/.test(conC.separarNota || '') && !/código/.test(conC.quitarNota || '') && igual(conC.cual, ['Es este cargo', 'Es el que ya registré']), JSON.stringify(conC));
+  ok('(…SIN el código del teléfono) Esos mismos botones salen APAGADOS, como los demás botones de la Bandeja que mueven dinero (antes se dejaban tocar, abrían su «Sí, hazlo» y al final la base decía que no); y se dice qué hacer: en el aviso, «Para contestar, primero activa el código del teléfono (Conexiones y seguridad) y entra con él.»; bajo «Registrado solo» y «Lo que contestaste estos días», que «Separar» y «Quitar» piden entrar con el código. «Es este cargo» y «Es el que ya registré» se dejan abrir para leer qué pasaría, y su «Así es» está apagado. Nada llama a la base',
+    igual(SIETE(sinC).map(x => x[0]), NOMBRES) && SIETE(sinC).every(x => x[1] === true) && sinC.obraNota === 'Para contestar, primero activa el código del teléfono (Conexiones y seguridad) y entra con él.'
+    && /«Separar» pide entrar con el código del teléfono \(Conexiones y seguridad\)\.$/.test(sinC.separarNota || '') && /Se cambia con «Separar» o «Quitar», entrando con el código del teléfono \(Conexiones y seguridad\)\.$/.test(sinC.quitarNota || '')
+    && igual(sinC.cual, ['Es este cargo', 'Es el que ya registré']) && sinC.llamadas === 0, JSON.stringify(sinC));
+  await foto(z.q, 'rev23-sin-codigo');
+  // (la casilla, sin el código: no guarda, y dice qué hacer)
+  b19Reset(); b19Guion('casilla'); await ve(z.q, 'resumen'); await ve(z.q, 'bandeja'); await z.q.waitForTimeout(250); await pintado(z.q);
+  await abrirD(z.q, '#ct-bn-mem');
+  n0 = llamadas.length;
+  await z.q.locator('#ct-bn-cfg-sinfoto').click(); await z.q.waitForTimeout(400);
+  const resZ = await plano(z.q.locator('#ct-bn-mem .ct-bn-res'));
+  ok('(la casilla, SIN el código del teléfono) No llama a la base ni cambia: vuelve a como estaba y dice qué hacer («Primero activa el código del teléfono (Conexiones y seguridad) y entra con él…»), como las otras casillas de ahí',
+    cuantas(n0, 'fn_bandeja_config') === 0 && await marcada(z.q, '#ct-bn-cfg-sinfoto') && /^Primero activa el código del teléfono \(Conexiones y seguridad\) y entra con él/.test(resZ), resZ);
+  await z.cx.close();
+  });
+  estado.c17 = false; estado.c18 = false; b19Reset();
+  estado.mfaFactores = []; estado.sesionAal = undefined;
+}
+
 (async () => {
   await new Promise(r => srv.listen(8873, r));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+  // (23-dic) la mirilla del aviso (AVISO_ESPIA), en todas las páginas de todas las escenas
+  { const nuevo = b.newContext.bind(b); b.newContext = async o => { const cx = await nuevo(o); await cx.addInitScript(AVISO_ESPIA); return cx; }; }
   const errs = [];
   // (5-dic) SOLO=c11: solo la escena de las facturas (c11): la página Facturas, sus Ajustes, el borrador, la emitida, el PDF, el
   // correo y el 🧾 de la ficha
@@ -9100,6 +9528,16 @@ async function escenaCF45Antes(b, errs) {
     console.log('pantalla.js · SOLO «es mío, no de la empresa» en un depósito (la lista, la memoria, lo exacto que frena, las respuestas del «Dímelo») y la etiqueta «obra:»\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo C-F45 y la etiqueta «obra:»)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (23-dic, revisión) SOLO=rev23: solo la casilla de los gastos de Operaciones sin foto y lo demás de la revisión de la pantalla
+  if (process.env.SOLO === 'rev23') {
+    await escenaRev23(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO la revisión del 23-dic de la pantalla (la casilla de los gastos sin foto, el titular de «Registrado solo», los botones sin el código, la negativa al unir, lo que la rutina no pudo registrar, la línea muy corta)\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo la revisión del 23-dic)');
     process.exit(malas ? 1 : 0);
   }
   // (23-dic) SOLO=cf45antes: la base de hoy con la pantalla publicada ANTES de C-F45 (en una copia del árbol con ese js/conta.js)
@@ -9312,10 +9750,10 @@ async function escenaCF45Antes(b, errs) {
   ok('Sin motivo no manda nada y lo dice', /Falta/.test(await texto(p, `.ct-mov[data-id="${MOV.b}"] .ct-error`)) && !desde(n).some(l => l.fn === 'fn_banco_transferencia'));
   await cardB.locator('textarea[name="p_motivo"]').fill('Pago de la Gold desde Chase el 5 de octubre');
   await cardB.locator('button[type=submit]').click();
-  await p.waitForFunction(() => document.getElementById('toast') && !document.getElementById('toast').hidden && /Hecho/.test(document.getElementById('toast').textContent), null, { timeout: 8000 });
+  await esperaAviso(p, /Hecho/);
   const tr = desde(n).find(l => l.fn === 'fn_banco_transferencia');
   ok('Con motivo llama a fn_banco_transferencia con los args de la base más el motivo', !!tr && tr.args.p_movimiento === MOV.b && tr.args.p_cuenta === '1010' && tr.args.p_motivo === 'Pago de la Gold desde Chase el 5 de octubre', JSON.stringify(tr && tr.args));
-  ok('…y dice «Hecho: casado · asiento 2026-000012»', /Hecho: casado · asiento 2026-000012/.test(await p.locator('#toast').textContent()));
+  ok('…y dice «Hecho: casado · asiento 2026-000012»', /Hecho: casado · asiento 2026-000012/.test(await texto(p, '#toast')));
   await pintado(p); await p.waitForSelector(`.ct-mov[data-id="${MOV.b}"] .ct-mov-fila`, { state: 'attached', timeout: 8000 });
   ok('Después de la acción la bandeja se repinta y la fila sigue desplegada (sigue en la lista)', (await cardB.locator('.ct-mov-fila').getAttribute('aria-expanded')) === 'true' && (await p.locator('.ct-mov.abierta').count()) === 1);
   // la opción sin pide: un toque
@@ -9689,7 +10127,7 @@ async function escenaCF45Antes(b, errs) {
   ok('Elegir 1010 se lo pide a la función (fijar_cuenta) con la conexión, la cuenta de Plaid y 1010, con la sesión, y la tarjeta se repinta sin «sin fijar»', !!fij && fij.args.item_id === 'item-prueba' && fij.args.account_id === 'acc-corriente' && fij.args.cuenta === '1010' && /^Bearer /.test(fij.auth) && !/sin fijar/.test(await texto(p, '#ct-plaid')) && !desde(n).some(l => l.fn === 'fn_plaid_cuenta_fijar'), JSON.stringify(fij && fij.args));
   n = llamadas.length;
   await p.locator('.ct-conexion [data-plaid="sincronizar"]').click();
-  await p.waitForFunction(() => { const t = document.getElementById('toast'); return t && /Sincronizado/.test(t.textContent); }, null, { timeout: 8000 });
+  await esperaAviso(p, /Sincronizado/, 8000, true);
   ok('«Sincronizar ahora» llama a la función y cuenta lo que entró (3 nuevos, 1 posible duplicado)', desde(n).some(l => l.fn === 'plaid:sincronizar') && /3 movimientos nuevos/.test(await texto(p, '#toast')) && /1 posible/.test(await texto(p, '#toast')), await texto(p, '#toast'));
   n = llamadas.length;
   await p.waitForSelector('#ct-plaid-conectar', { timeout: 8000 });
@@ -9697,7 +10135,7 @@ async function escenaCF45Antes(b, errs) {
   await esperarLlamada(p, n, 'plaid:canjear');
   const lt = desde(n).find(l => l.fn === 'plaid:link_token'), cj = desde(n).find(l => l.fn === 'plaid:canjear');
   ok('«Conectar un banco»: pide el link token, abre Plaid Link y canjea el public token con la institución', !!lt && !lt.args.item_id && !!cj && cj.args.public_token === 'public-sandbox-prueba' && cj.args.metadata.institution.name === 'Platypus Bank' && (await p.evaluate(() => window.__plaidAbierto)) === 1, JSON.stringify(cj && cj.args));
-  await p.waitForFunction(() => { const t = document.getElementById('toast'); return t && /conectado/.test(t.textContent); }, null, { timeout: 8000 }).catch(() => {});
+  await esperaAviso(p, /conectado/, 8000, true).catch(() => {});
   ok('Y lo avisa: «Platypus Bank conectado: di a qué cuenta…»', /Platypus Bank conectado/.test(await texto(p, '#toast')), await texto(p, '#toast'));
   n = llamadas.length;
   await p.waitForSelector('.ct-conexion [data-plaid="desconectar"]', { timeout: 8000 });
@@ -9717,7 +10155,7 @@ async function escenaCF45Antes(b, errs) {
   ok('…y Bancos pinta sus 4 cuentas igual', (await p.locator('.ct-cuenta').count()) === 4);
   estado.plaidSinVista = false; estado.plaidFijada = false;
   // ---- Los cobros en línea (Stripe, p1), con el código del teléfono activo (aal2) ----
-  const toast = async re => p.waitForFunction(r => { const t = document.getElementById('toast'); return t && !t.hidden && new RegExp(r).test(t.textContent); }, re.source, { timeout: 8000 });
+  const toast = async re => esperaAviso(p, re);
   const ficha = (cls, attr, v) => p.locator(`.${cls}[data-${attr}="${v}"]`);
   // después de una acción, la pantalla avisa y se repinta: esperar a que termine antes de mirar o tocar otra cosa
   const repintado = () => pintado(p);
@@ -10086,7 +10524,7 @@ async function escenaCF45Antes(b, errs) {
     const irA = async k => { await q.evaluate(k => window.MXP_CONTA.ir(k), k); await pintado(q); };
     // el aviso se vacía antes de cada acción: así no se lee el de la anterior
     const sinToast = () => q.evaluate(() => { const t = document.getElementById('toast'); if (t) t.textContent = ''; });
-    const tostada = async re => { await q.waitForFunction(r => { const t = document.getElementById('toast'); return t && !t.hidden && new RegExp(r).test(t.textContent); }, re.source, { timeout: 8000 }).catch(() => {}); return (await q.locator('#toast').textContent()) || ''; };
+    const tostada = async re => { await esperaAviso(q, re).catch(() => {}); return await texto(q, '#toast'); };
     const movQ = id => q.locator(`.ct-mov[data-id="${id}"]`);
     const ultima = (n0, fn) => desde(n0).filter(l => l.fn === fn).slice(-1)[0];
     let n0 = llamadas.length, l0 = lecturas.length;
@@ -10117,7 +10555,7 @@ async function escenaCF45Antes(b, errs) {
     await sinToast(); await q.locator('#ct-ia-proponer').click();
     const tb = await tostada(/La IA no propuso nada/);
     await pintado(q);
-    ok('IA · si la función contesta «bloqueado» (el tope), el aviso lo dice en rojo y la ferretería sigue «sin propuesta»', /La IA no propuso nada: tope del contador \(prueba\)/.test(tb) && /error/.test(await q.locator('#toast').getAttribute('class')) && (await chip(MOV.a)) === 'sin propuesta' && desde(n0).some(l => l.fn === 'contador:proponer'), tb);
+    ok('IA · si la función contesta «bloqueado» (el tope), el aviso lo dice en rojo y la ferretería sigue «sin propuesta»', /La IA no propuso nada: tope del contador \(prueba\)/.test(tb) && (await avisoRojo(q)) && (await chip(MOV.a)) === 'sin propuesta' && desde(n0).some(l => l.fn === 'contador:proponer'), tb);
     estado.iaBloqueaFuncion = false; estado.iaLento = 700; n0 = llamadas.length;
     await sinToast(); await q.locator('#ct-ia-proponer').click(); await q.waitForTimeout(250);
     const girando = await q.evaluate(() => { const bt = document.getElementById('ct-ia-proponer'); return { gira: !!bt && bt.disabled && bt.getAttribute('aria-busy') === 'true', espera: /^Proponiendo… 0 de 1 · \$0\.00$/.test(((document.querySelector('#ct-ia-cadena .ct-ia-avance') || {}).textContent || '').trim()) && !!document.getElementById('ct-ia-parar') }; });
@@ -10353,7 +10791,7 @@ async function escenaCF45Antes(b, errs) {
     };
     const [cx, q] = await abrir(1280, 900);
     const sinToast = () => q.evaluate(() => { const t = document.getElementById('toast'); if (t) t.textContent = ''; });
-    const tostada = async re => { await q.waitForFunction(r => { const t = document.getElementById('toast'); return t && !t.hidden && new RegExp(r).test(t.textContent); }, re.source, { timeout: 8000 }).catch(() => {}); return (await q.locator('#toast').textContent()) || ''; };
+    const tostada = async re => { await esperaAviso(q, re).catch(() => {}); return await texto(q, '#toast'); };
     const movQ = id => q.locator(`.ct-mov[data-id="${id}"]`);
     const ultima = (n0, fn) => desde(n0).filter(l => l.fn === fn).slice(-1)[0];
     const chip = async id => (await movQ(id).locator('.ct-f-motivo .ct-ia-chip').count()) ? (await movQ(id).locator('.ct-f-motivo .ct-ia-chip').textContent()).trim() : null;
@@ -10553,7 +10991,7 @@ async function escenaCF45Antes(b, errs) {
     const [cx, q] = await abrir(1280, 900);
     const irA = async k => { await q.evaluate(k => window.MXP_CONTA.ir(k), k); await pintado(q); };
     const sinToast = () => q.evaluate(() => { const t = document.getElementById('toast'); if (t) t.textContent = ''; });
-    const tostada = async re => { await q.waitForFunction(r => { const t = document.getElementById('toast'); return t && !t.hidden && new RegExp(r).test(t.textContent); }, re.source, { timeout: 15000 }).catch(() => {}); return (await q.locator('#toast').textContent()) || ''; };
+    const tostada = async re => { await esperaAviso(q, re, 15000).catch(() => {}); return await texto(q, '#toast'); };
     const movQ = id => q.locator(`.ct-mov[data-id="${id}"]`);
     const ultima = (n0, fn) => desde(n0).filter(l => l.fn === fn).slice(-1)[0];
     const chip = async id => (await movQ(id).locator('.ct-f-motivo .ct-ia-chip').count()) ? (await movQ(id).locator('.ct-f-motivo .ct-ia-chip').textContent()).trim() : null;
@@ -10652,7 +11090,7 @@ async function escenaCF45Antes(b, errs) {
     await finCadena(q, 20000);
     ok('IA 7c · …si al reintentar sigue en marcha, la cadena se para sin insistir (2 «proponer») y lo dice en rojo en la franja y en el aviso, con el mensaje de la base',
       proponeres(n0).length === 2 && /^La IA se paró: Ya hay una ráfaga en marcha/.test(await resFranja()) && (await q.locator('#ct-ia-franja > .ct-ia-res .ct-aviso.bad').count()) === 1 &&
-      /^La IA se paró: Ya hay una ráfaga en marcha/.test(tMx.trim()) && /error/.test(await q.locator('#toast').getAttribute('class')), await resFranja());
+      /^La IA se paró: Ya hay una ráfaga en marcha/.test(tMx.trim()) && (await avisoRojo(q)), await resFranja());
     // 6. un error de la función (Anthropic 529 dos veces) en la segunda ráfaga para la cadena; lo de la primera se queda
     await olvidar(); iaReset(true, true); IA.cadena(59); estado.iaFallas = [null, { estado: 502, cuerpo: { codigo: 'ANTHROPIC', error: 'Anthropic no contestó (529, dos veces) (prueba)' } }]; n0 = llamadas.length;
     await sinToast();
@@ -10660,7 +11098,7 @@ async function escenaCF45Antes(b, errs) {
     const tErr = await tostada(/se paró/);
     await finCadena(q);
     ok('IA 7c · un error de la función para la cadena (2 «proponer»): la franja lo dice en rojo con lo que ya dejó («… Antes dejó 20 propuestas …») y quedan 40 por proponer',
-      proponeres(n0).length === 2 && /^La IA se paró: Anthropic no contestó \(529, dos veces\) \(prueba\)\. Antes dejó 20 propuestas/.test(await resFranja()) && /error/.test(await q.locator('#toast').getAttribute('class')) &&
+      proponeres(n0).length === 2 && /^La IA se paró: Anthropic no contestó \(529, dos veces\) \(prueba\)\. Antes dejó 20 propuestas/.test(await resFranja()) && (await avisoRojo(q)) &&
       /· 40 por proponer ·/.test(await cifras()), tErr + ' | ' + await resFranja());
     n0 = llamadas.length;
     await irA('bandeja');
@@ -10822,7 +11260,7 @@ async function escenaCF45Antes(b, errs) {
     await tostada(/ráfagas/); await finCadena(q);
     ok('IA 7c · tras «Sincronizar ahora» de Plaid, lo que espera se propone solo desde Conexiones (sincronizar y luego 3 «proponer»), y el aviso lo cuenta al terminar',
       desde(n0).some(l => l.fn === 'plaid:sincronizar') && proponeres(n0).length === 3 && desde(n0).findIndex(l => l.fn === 'plaid:sincronizar') < desde(n0).findIndex(l => l.fn === 'contador:proponer') &&
-      /^3 ráfagas: 60 propuestas/.test((await q.locator('#toast').textContent()).trim()), desde(n0).map(l => l.fn).filter(f => /plaid|proponer/.test(f)).join(','));
+      /^3 ráfagas: 60 propuestas/.test((await texto(q, '#toast')).trim()), desde(n0).map(l => l.fn).filter(f => /plaid|proponer/.test(f)).join(','));
     const guardado7c = await q.evaluate(() => { const t = []; for (const st of [localStorage, sessionStorage]) for (let i = 0; i < st.length; i++) t.push(st.key(i) + '=' + st.getItem(st.key(i))); return t.join('\n'); });
     // (la lista de obras sí puede estar: es la caché de la app para la cuadrilla, de js/app.js, no de la contabilidad)
     ok('IA 7c · de la IA, en el teléfono solo queda la preferencia del interruptor (mxp.contador.sola): ni propuestas, ni cargos del banco, ni el marcador, ni la rutina', /mxp\.contador\.sola=1/.test(guardado7c) && !/v_contador|bbbbbbbb-|79999999-|GRAYBAR|acertadas|rutina|claude-opus/.test(guardado7c),
@@ -11298,7 +11736,7 @@ async function escenaCF45Antes(b, errs) {
     const rej = ultima(n0, 'contador:rechazar'), tIA = await texto(q, '#toast');
     ok('La IA (c8) tenía una propuesta para ese pago: tras repartirlo, la pantalla la rechaza por la función «contador» (con su id y el motivo)', J.repartos.length === 2 && !!rej && rej.args.propuesta === J_IA && /mano de obra/i.test(rej.args.motivo) && (await card(J_MOV.beto).count()) === 0, JSON.stringify(rej && rej.args));
     ok('v2 · si la función no contesta, NO SE PIERDE: el aviso lo dice en llano («quedó abierta… se vuelve a intentar solo cada vez que abras la Bandeja»), en rojo, y no se reintenta en esa misma pintada',
-      /la propuesta de la IA para este pago quedó abierta \(la IA contable no contestó\)\. Se vuelve a intentar solo cada vez que abras la Bandeja/.test(tIA) && /error/.test(await q.locator('#toast').getAttribute('class')) &&
+      /la propuesta de la IA para este pago quedó abierta \(la IA contable no contestó\)\. Se vuelve a intentar solo cada vez que abras la Bandeja/.test(tIA) && (await avisoRojo(q)) &&
       desde(n0).filter(l => l.fn === 'contador:rechazar').length === 1 && J.ia[0].estado === 'pendiente', tIA);
     ok('v2 · …la franja lo dice («1 propuesta de la IA sigue abierta en pagos ya repartidos por horas (proponía 5200 → C10 PRUEBA Obra A): la IA contable no contestó…», puede frenar el cierre) con «Reintentar ahora»',
       /1 propuesta de la IA sigue abierta en pagos ya repartidos por horas \(proponía 5200 → C10 PRUEBA Obra A\): la IA contable no contestó al cerrarlas/.test(await texto(q, '#ct-jr-ia')) && /frenar el cierre del mes/.test(await texto(q, '#ct-jr-ia')) &&
@@ -11498,7 +11936,7 @@ async function escenaCF45Antes(b, errs) {
     await q.locator(`.ct-per[data-usuario="${J_PER.ana}"] .ct-form button[type="submit"]`).click(); await esperarLlamada(q, n0, 'fn_jornal_persona'); await pintado(q);
     const tPat = await texto(q, '#toast');
     ok('v2 · un patrón sin su nombre y que casa con pagos a varios: los avisos de la base salen en el aviso de la app, en ámbar/rojo («Ojo: El patrón «C10 PRUEBA» no lleva el nombre de Zzana…», «…de 3 formas distintas…»)',
-      /Ojo: El patrón «C10 PRUEBA» no lleva el nombre de Zzana C10 PRUEBA \(«ZZANA»\)/.test(tPat) && /casa con pagos que el banco describe de 3 formas distintas/.test(tPat) && /error/.test(await q.locator('#toast').getAttribute('class')), tPat);
+      /Ojo: El patrón «C10 PRUEBA» no lleva el nombre de Zzana C10 PRUEBA \(«ZZANA»\)/.test(tPat) && /casa con pagos que el banco describe de 3 formas distintas/.test(tPat) && (await avisoRojo(q)), tPat);
     J.personas.find(x => x.usuario_id === J_PER.ana).patron = '\\mPRUEBA ZZANA\\M';
     // ---- «Qué atender» con un rojo del jornal ----
     J.ctlRojo = true;
@@ -11664,7 +12102,7 @@ async function escenaCF45Antes(b, errs) {
     ok('Cheque · un toque en la persona manda fn_jornal_pago({p: {movimiento_id, usuario_id}}): UNA llamada, y la base lo reparte y lo registra en ella', !!pg && JSON.stringify(pg.args) === JSON.stringify({ p: { movimiento_id: J_CHQ.uno, usuario_id: J_PER.ana } }) &&
       desde(n0).filter(l => l.fn === 'fn_jornal_pago').length === 1 && !desde(n0).some(l => l.fn === 'fn_jornal_aplicar'), JSON.stringify(pg && pg.args));
     ok('…el aviso es la nota de la base («Registrado solo: $240.00 de Zzana C10 PRUEBA (del 2 al 8 de noviembre de 2026, 9.6 h) entre 2 obra(s); asiento …»), sin ámbar',
-      /^Registrado solo: \$240\.00 de Zzana C10 PRUEBA \(del 2 al 8 de noviembre de 2026, 9\.6 h\) entre 2 obra\(s\); asiento 2026-00000\d del 9-nov-2026\./.test(await plano(q, '#toast')) && !/error/.test(await q.locator('#toast').getAttribute('class')), await plano(q, '#toast'));
+      /^Registrado solo: \$240\.00 de Zzana C10 PRUEBA \(del 2 al 8 de noviembre de 2026, 9\.6 h\) entre 2 obra\(s\); asiento 2026-00000\d del 9-nov-2026\./.test(await plano(q, '#toast')) && !(await avisoRojo(q)), await plano(q, '#toast'));
     ok('…el cheque sale de la Bandeja y entra en «Registrado solo» diciendo que era un cheque y que Edgar dijo de quién («Cheque 1043 del 9 nov (dijiste de quién era)»); queda 1 cheque por preguntar',
       (await q.locator(`.ct-mov[data-id="${J_CHQ.uno}"]`).count()) === 0 && (await q.locator(itSolo).count()) === 2 && /^Cheque 1043 del 9 nov \(dijiste de quién era\) · del 2 al 8 de noviembre de 2026 · 9\.6 h · asiento/.test(await plano(q, itSolo + ' >> nth=0 >> .ct-sub')) &&
       (await q.locator('#ct-jr-franja .ct-chq-arriba').count()) === 1, await plano(q, itSolo + ' >> nth=0'));
@@ -11693,7 +12131,7 @@ async function escenaCF45Antes(b, errs) {
     const tNo = await plano(q, '#toast');
     cC = q.locator(`.ct-mov[data-id="${J_CHQ.dos}"]`);
     ok('Cheque · si algo pide decidir, NO entra y lo dice (en ámbar): «Anotado: este pago es de Zzbeto C10 PRUEBA. No entró solo: …», sin repetir «No entró solo»',
-      /^Anotado: este pago es de Zzbeto C10 PRUEBA\. No entró solo: Sale a \$3\.13 la hora y su tarifa en Costos del equipo es \$24\.00/.test(tNo) && !/No entró solo: No entró solo/.test(tNo) && /error/.test(await q.locator('#toast').getAttribute('class')), tNo);
+      /^Anotado: este pago es de Zzbeto C10 PRUEBA\. No entró solo: Sale a \$3\.13 la hora y su tarifa en Costos del equipo es \$24\.00/.test(tNo) && !/No entró solo: No entró solo/.test(tNo) && (await avisoRojo(q)), tNo);
     ok('…y el cheque queda, desplegado, como la tarjeta «Mano de obra · Zzbeto C10 PRUEBA»: «Cheque 1044: dijiste que es de Zzbeto C10 PRUEBA. No es suyo», lo que pide en corto («…se aleja de la suya (y una cosa más)…») y su «Así es»',
       (await cC.locator('.ct-mov-fila').getAttribute('aria-expanded')) === 'true' && /Mano de obra · Zzbeto C10 PRUEBA/.test(await cC.locator('.ct-jr-cab h3').textContent()) &&
       (await plano(q, `.ct-mov[data-id="${J_CHQ.dos}"] .ct-jr-chqde`)) === 'Cheque 1044: dijiste que es de Zzbeto C10 PRUEBA. No es suyo' &&
@@ -12552,7 +12990,7 @@ async function escenaCF45Antes(b, errs) {
         if (!(await btn.count())) return null;
         await btn.evaluate(x => x.click()); await q.waitForTimeout(500);
         await q.locator('dialog[open] button[value="si"]').click({ timeout: 1500 }).catch(() => {}); await q.waitForTimeout(600);
-        return await q.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.textContent : ''; });
+        return await q.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? (window.__aviso ? window.__aviso.texto : t.textContent) : ''; });
       };
       const corteVisto = () => q.evaluate(() => { try { return localStorage.getItem('mxp_factura_corte'); } catch { return 'sin almacenamiento'; } });
       const fue = () => { const d = desde(n0); return d.some(l => l.fn === 'qb:factura') ? 'qb' : d.some(l => l.fn === 'fn_emision_borrador') ? 'app' : 'nada'; };
@@ -16249,6 +16687,8 @@ async function escenaCF45Antes(b, errs) {
   await escenaS18(b, errs);
   // (23-dic, C-F45) «es mío, no de la empresa» en un depósito, y la etiqueta «obra:» de la tarjeta
   await escenaCF45(b, errs);
+  // (23-dic, revisión) la casilla de los gastos de Operaciones sin foto y lo demás que cerró la revisión de la pantalla
+  await escenaRev23(b, errs);
   ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
   console.log('pantalla.js · la pantalla del banco con la base simulada\n' + R.join('\n'));

@@ -864,6 +864,25 @@ guiones.enbanco_obra = guion('enbanco_obra', `${EB_OTRA_OBRA}
   ${EB_UNIR('corrige', 'eb2', -1900042, { corrige: 'registro' })}`, true);
 guiones.enbanco_no = guion('enbanco_no', `${EB_OTRA_OBRA}
   ${EB_UNIR('no', 'eb2', -1900042, { no: true, motivo: EB_NO })}`, true);
+// (23-dic, revisión) enbanco_cambia: unido por la rutina, y DESPUÉS la obra del gasto cambia en Operaciones: ya no dicen lo mismo, y
+// la base lo avisa en rojo (el cuadre 26, con su texto); el renglón de esa unión sigue en «Registrado solo», con «Separar», por viejo
+// que sea (pantalla.js: con ese aviso el titular de «Registrado solo» ya no dice «en los últimos 14 días»)
+guiones.enbanco_cambia = guion('enbanco_cambia', `
+  perform pg_temp.llega('eb7', 2, -83.15, 'ZZ CEMENTOS LLANO 0047 OCALA FL');
+  ${EB_A_MANO('eb7', 'casa-perez-k3m9')}
+  ${SF_ANOTA(SF_RECIBO(-1900047, 'casa-perez-k3m9', '83.15', 'ZZ CEMENTOS LLANO', 'Cemento para el escalón', 3, null))}
+  ${EB_INICIO('eb7')}
+  perform ${SF_RUTINA};
+  update recibos set proyecto_id = 'oficina-nch-7xq2' where id = -1900047;
+  perform fn_puente_recibo(-1900047, 'correr');
+  perform pg_temp.paso('cambia', 'select null::jsonb');`, true);
+// (23-dic, revisión) enbanco_tarde: LA BASE DICE QUE NO. El mismo aviso se contesta en OTRA pestaña («Son dos compras»: no es un paso) y
+// en esta, con el aviso viejo todavía a la vista, se toca «Vale lo del gasto: corrige el registro»: la base no hace nada y dice por
+// qué; leída otra vez, la Bandeja ya no trae ese aviso (pantalla.js: la pantalla la lee entera y enseña lo que hay)
+guiones.enbanco_tarde = guion('enbanco_tarde', `${EB_OTRA_OBRA}
+  r := pg_temp.pedir(format($q$select fn_bandeja_unir(%L, -1900042, '${JSON.stringify({ no: true, motivo: EB_NO })}')$q$, pg_temp.mov('eb2')), 'dueno');
+  if r->>'hecho' is distinct from 'true' then raise exception 'f19-capturar: en la otra pestaña, «Son dos compras» no se anotó: %', r; end if;
+  ${EB_UNIR('tarde', 'eb2', -1900042, { corrige: 'registro' })}`, true);
 // (el de la foto, pagado con la tarjeta de obra de la semilla —la 9919, dada de alta—: con su foto y su tarjeta, al gasto no le falta
 // nada para entrar al libro; el cargo llega a esa tarjeta)
 guiones.enbanco_foto = guion('enbanco_foto', `
@@ -920,6 +939,14 @@ guiones.enbanco_cual = guion('enbanco_cual', `
     if (a2.resp.movimiento === undefined || no.resp.hecho !== true || no.resp.que !== 'no' || no.resp.texto !== 'Anotado: son dos compras. No los uno ni te lo pregunto otra vez.' || avisos(no).length
         || uni(no, 'recientes', -1900042).length !== 1 || uni(no, 'recientes', -1900042)[0].union.origen !== 'no')
       throw new Error('guion enbanco_no: «Son dos compras» debía quitar el aviso y quedar en lo contestado, con su «Quitar»: ' + corto([no.resp, avisos(no)])); }
+  // enbanco_cambia
+  { const [a, s, c] = guiones.enbanco_cambia, k = (c.despues.leer.control || []).filter(x => Number(x.orden) === 26), fila = uni(c, 'solos', -1900047)[0];
+    if ((s.resp.unidos || []).length !== 1 || (s.despues.leer.control || LEER0.control || []).some(x => Number(x.orden) === 26) || k.length !== 1 || !k[0].texto || /fn_|\bnull\b/.test(k[0].texto) || !fila)
+      throw new Error('guion enbanco_cambia: unido el gasto y cambiada después su obra en Operaciones, la base debía avisarlo en rojo (el cuadre 26) y dejar el renglón de la unión en «Registrado solo»: ' + corto([s.resp, c.despues.leer.control, fila])); }
+  // enbanco_tarde
+  { const [a, s, t] = guiones.enbanco_tarde;
+    if (avisos(a).length !== 1 || avisos(s).length !== 1 || t.resp.hecho !== false || !t.resp.por_que || /fn_|\bnull\b/.test(t.resp.por_que) || avisos(t).length || uni(t, 'recientes', -1900042).length !== 1)
+      throw new Error('guion enbanco_tarde: contestado ya en otra pestaña, «corrige el registro» no debía hacer nada y decir por qué en llano; y la Bandeja de después, ya sin el aviso: ' + corto([t.resp, avisos(t)])); }
   // enbanco_foto
   { const [a, sep] = guiones.enbanco_foto, fila = uni(a, 'solos', -1900043)[0];
     if (!fila || fila.union.tiene_foto !== true || fila.movimiento_id !== a.resp.movimiento || !/su foto queda como comprobante\.$/.test(fila.texto || ''))
@@ -937,6 +964,76 @@ guiones.enbanco_cual = guion('enbanco_cual', `
     if (un.resp.hecho !== true || un.resp.que !== 'une' || un.resp.texto !== 'Unido: el gasto queda con el cargo que ya estaba registrado. El libro no cambió.' || !fila || fila.union.origen !== 'toque' || fila.movimiento_id !== mov
         || !un.despues.ids.includes(f.movimiento_id) || !t2 || (t2.rec && (t2.rec.sin_foto || t2.rec.elige)))
       throw new Error('guion enbanco_cual: unido al cargo ya registrado, el renglón debía quedar en lo contestado y el cargo pendiente seguir, ya sin ese gasto: ' + corto([un.resp, fila, t2])); }
+}
+// (23-dic, revisión) LA CASILLA de «que entre solo el cargo que cuadra con un gasto de Operaciones sin foto» (bandeja_config.solo_sin_foto;
+// fn_bandeja_config({solo_sin_foto})). Dos guiones, con los pasos EN EL ORDEN EN QUE LA PANTALLA LLAMA (después de guardar la casilla
+// lee la Bandeja entera, y antes de leer corre la rutina). En cada uno hay un gasto sin foto con su cargo pendiente, sin dudas (como
+// «sinfoto»), POR MÁS QUE EL TOPE de «hasta cuánto cada cargo» (el tope de la semilla es $500), y otro gasto cuyo cargo ya estaba
+// registrado a mano (como «enbanco»). «inicio» devuelve los dos cargos.
+//   · casilla: con «entra solo» encendido. La casilla se APAGA (la base devuelve la llave): la rutina ya no registra ni une; la tarjeta
+//     del cargo lo dice y el otro gasto pasa a preguntarse en su aviso, con un toque. Se ENCIENDE: la rutina registra el cargo con la
+//     obra y la cuenta del gasto —aunque pasa del tope— y une el otro sin mover el libro;
+//   · casilla_apagada: con «entra solo» APAGADO desde antes (la casilla, encendida, no hace nada: nada entra solo). Se apaga y se
+//     enciende la casilla (la base devuelve cómo quedó, y «entra solo» sigue apagado: la rutina no hace nada), y al encender «entra
+//     solo» la rutina registra el cargo y une el otro gasto.
+const CAS_CFG = (paso, p) => `perform pg_temp.paso('${paso}', $q$select fn_bandeja_config('${JSON.stringify(p)}')$q$);`;
+const CAS_SIEMBRA = (n, a, b) => `
+  ${SF_ANOTA(SF_RECIBO(-(1900060 + n), 'oficina-nch-7xq2', a, 'ZZ TEJAS VALLE', 'Tejas para el alero', 2, null))}
+  perform pg_temp.llega('cs${n}', 2, -${a}, 'ZZ TEJAS VALLE 00${60 + n} OCALA FL');
+  perform pg_temp.llega('cs${n + 1}', 2, -${b}, 'ZZ CLAVOS SUR 00${61 + n} OCALA FL');
+  ${EB_A_MANO(`cs${n + 1}`, 'casa-perez-k3m9')}
+  ${SF_ANOTA(SF_RECIBO(-(1900061 + n), 'casa-perez-k3m9', b, 'ZZ CLAVOS SUR', 'Clavos y grapas', 3, null))}`;
+const CAS_INICIO = n => `perform pg_temp.paso('inicio', format('select jsonb_build_object(''cargo'', %L, ''registrado'', %L)', pg_temp.mov('cs${n}'), pg_temp.mov('cs${n + 1}')));`;
+guiones.casilla = guion('casilla', `${CAS_SIEMBRA(1, '612.40', '53.75')}
+  ${CAS_INICIO(1)}
+  ${CAS_CFG('apaga', { solo_sin_foto: false })}
+  perform ${SF_RUTINA};
+  ${CAS_CFG('enciende', { solo_sin_foto: true })}
+  perform ${SF_RUTINA};`, true);
+guiones.casilla_apagada = guion('casilla_apagada', `${CAS_SIEMBRA(3, '648.15', '47.60')}
+  r := pg_temp.pedir($q$select fn_bandeja_config('{"solo":false}')$q$, 'dueno');
+  if r->>'solo' is distinct from 'false' or r ? 'solo_sin_foto' then raise exception 'f19-capturar: «entra solo» no se apagó, o la base devolvió la casilla sin pedírsela: %', r; end if;
+  ${CAS_INICIO(3)}
+  ${CAS_CFG('apaga', { solo_sin_foto: false })}
+  perform ${SF_RUTINA};
+  ${CAS_CFG('enciende', { solo_sin_foto: true })}
+  perform ${SF_RUTINA};
+  ${CAS_CFG('todo', { solo: true })}
+  perform ${SF_RUTINA};`, true);
+{
+  const corto = x => JSON.stringify(x).slice(0, 900), cfg = p => p.despues.leer.config || LEER0.config, avisos = p => ((p.despues.leer.en_banco || LEER0.en_banco || {}).avisos) || [];
+  const tj = (p, id) => (p.despues.leer.tarjetas || {})[id] || {}, solos = p => p.despues.leer.solos || LEER0.solos || [];
+  const APAGADO = / No entró solo porque lo de «entra solo» está apagado\.$/, TOPE = Number(LEER0.config.solo_tope);
+  if (LEER0.config.solo !== true || LEER0.config.solo_sin_foto !== true || !(TOPE > 0)) throw new Error('la casilla: de fábrica, la Bandeja debía leerse con «entra solo» y su casilla encendidos, y con su tope: ' + corto(LEER0.config));
+  // lo que la rutina deja cuando por fin registra el cargo y une el otro gasto (lo mismo en los dos guiones)
+  const entra = (nombre, s, mov, reg, recibo, monto) => { const r = (s.resp.registrados || [])[0], u = (s.resp.unidos || [])[0], filas = solos(s);
+    if ((s.resp.registrados || []).length !== 1 || r.sin_foto !== true || r.movimiento_id !== mov || !(Math.abs(Number(r.monto)) > TOPE) || Math.abs(Number(r.monto)) !== monto || !/a la obra ZZ Oficina Norte\./.test(r.texto || '')
+        || (s.resp.unidos || []).length !== 1 || u.movimiento_id !== reg || u.recibo !== recibo || (s.resp.fallidas || []).length || s.despues.ids.includes(mov) || avisos(s).length
+        || filas.length !== 2 || !filas.some(x => x.hecho_id === r.hecho_id && !x.union) || !filas.some(x => x.union && x.union.recibo === recibo && !x.hecho_id))
+      throw new Error(`guion ${nombre}: con «entra solo» y la casilla encendidos, la rutina debía registrar sola el cargo —aunque pasa del tope de $${TOPE}— con la obra del gasto, y unir el otro gasto sin mover el libro: ` + corto([s.resp, filas])); };
+  // casilla
+  { const [a, ap, s1, en, s2] = guiones.casilla, { cargo, registrado } = a.resp, t0 = tj(a, cargo), t1 = tj(ap, cargo), av = avisos(ap)[0], bots = (av && av.botones) || [];
+    if (!t0.rec || t0.rec.accion !== 'gasto' || t0.rec.sin_foto !== true || t0.rec.datos.exacto !== true || t0.rec.datos.recibo !== -1900061 || /No (lo registro|entró) solo/.test(t0.rec.porque || '') || avisos(a).length || a.despues.ids.includes(registrado) || cfg(a).solo_sin_foto !== true)
+      throw new Error('guion casilla: al principio, la tarjeta del cargo debía recomendar su gasto de Operaciones sin ninguna pega, y del otro gasto no decirse nada todavía: ' + corto([t0, avisos(a)]));
+    if (JSON.stringify(Object.keys(ap.resp).sort()) !== '["dimelo","solo","solo_sin_foto","solo_tope"]' || ap.resp.solo_sin_foto !== false || ap.resp.solo !== true || cfg(ap).solo_sin_foto !== false || cfg(ap).solo !== true
+        || !APAGADO.test(t1.rec.porque || '') || avisos(ap).length !== 1 || av.recibo !== -1900062 || av.por !== 'apagado' || JSON.stringify(bots.map(b => b.boton)) !== '["Sí, es este","Son dos compras"]')
+      throw new Error('guion casilla: apagada la casilla, la base debía devolverla apagada; la tarjeta, decir que no entró solo porque está apagado, y el otro gasto, preguntarse con «Sí, es este» y «Son dos compras»: ' + corto([ap.resp, t1.rec, av]));
+    if (s1.resp.encendido !== true || (s1.resp.registrados || []).length || (s1.resp.unidos || []).length || !s1.despues.ids.includes(cargo) || avisos(s1).length !== 1)
+      throw new Error('guion casilla: con la casilla apagada la rutina no debía registrar ese cargo ni unir el otro gasto: ' + corto(s1.resp));
+    if (en.resp.solo_sin_foto !== true || en.resp.solo !== true || cfg(en).solo_sin_foto !== true || APAGADO.test(tj(en, cargo).rec.porque || '') || avisos(en).length)
+      throw new Error('guion casilla: encendida otra vez, la base debía devolverla encendida y todo quedar como al principio: ' + corto([en.resp, tj(en, cargo).rec]));
+    entra('casilla', s2, cargo, registrado, -1900062, 612.4); }
+  // casilla_apagada
+  { const [a, ap, s1, en, s2, td, s3] = guiones.casilla_apagada, { cargo, registrado } = a.resp, t0 = tj(a, cargo), av = avisos(a)[0];
+    if (cfg(a).solo !== false || cfg(a).solo_sin_foto !== true || !t0.rec || t0.rec.sin_foto !== true || !APAGADO.test(t0.rec.porque || '') || avisos(a).length !== 1 || av.recibo !== -1900064 || av.por !== 'apagado')
+      throw new Error('guion casilla_apagada: con «entra solo» apagado y la casilla encendida, la tarjeta debía decir que no entró solo porque está apagado, y el otro gasto preguntarse: ' + corto([cfg(a), t0.rec, av]));
+    if (ap.resp.solo !== false || ap.resp.solo_sin_foto !== false || cfg(ap).solo_sin_foto !== false || en.resp.solo !== false || en.resp.solo_sin_foto !== true || cfg(en).solo !== false || cfg(en).solo_sin_foto !== true)
+      throw new Error('guion casilla_apagada: la base debía devolver la casilla como quedó, y «entra solo» apagado: ' + corto([ap.resp, en.resp]));
+    for (const s of [s1, s2]) if (s.resp.encendido !== false || (s.resp.registrados || []).length || (s.resp.unidos || []).length || !s.despues.ids.includes(cargo))
+      throw new Error('guion casilla_apagada: con «entra solo» apagado la rutina no debía registrar ni unir nada, esté como esté la casilla: ' + corto(s.resp));
+    if (td.resp.solo !== true || 'solo_sin_foto' in td.resp || cfg(td).solo !== true || cfg(td).solo_sin_foto !== true || APAGADO.test(tj(td, cargo).rec.porque || ''))
+      throw new Error('guion casilla_apagada: encendido «entra solo», la base debía devolverlo encendido (sin la casilla: no se le pidió) y la tarjeta dejar de decir que está apagado: ' + corto([td.resp, tj(td, cargo).rec]));
+    entra('casilla_apagada', s3, cargo, registrado, -1900064, 648.15); }
 }
 console.log(`  ${Object.keys(guiones).length} guiones: ${Object.entries(guiones).map(([k, v]) => `${k} (${v.length})`).join(', ')}`);
 
@@ -1181,6 +1278,35 @@ const cf45 = (() => {
     if (h.resp.hecho !== true || h.resp.texto !== T8('436.20') || h.despues.ids.includes(mov)) throw new Error('guion cf45_dimelo: la respuesta elegida debía registrarse por la lista: ' + corto(h.resp));
     dimelo.cf45 = { movimiento: mov, frase: CF45.frase, ia, guardado: g.resp, paso_guion: ['cf45_dimelo', 'guardar'] };
     hacer.cf45_dimelo = { hacer: [mov, 'personal', MIO, OP_D] }; }
+  // -- cf45_corto (23-dic, revisión): UNA LÍNEA DE UNA O DOS LETRAS NO ES UN PORQUÉ. La base no registra «mío» con menos de tres
+  // letras o cifras en su línea, y lo dice (el paso «corto»: lo que contesta a «ab»); la pantalla lo comprueba ANTES de llamar, con
+  // la misma cuenta y las mismas palabras (pantalla.js compara las suyas con `cf45.corto.por_que`). Aquí se comprueba contra la base,
+  // sin ser pasos, que cada ejemplo de `cf45.corto.no` se rechaza con esas palabras; y los de `cf45.corto.si` entran (tres depósitos
+  // de tres personas: los pasos «abc», «anio» y «num»). El primero es MAYOR que toda factura por cobrar de la semilla: así el banco no
+  // supone nada de él y la base contesta su frase a secas. (Con una factura mayor por cobrar —en producción, casi siempre— la base
+  // dice lo mismo con otras palabras, delante del freno del banco: «Lo que escribiste es muy corto para un porqué. Hay facturas…».
+  // La pantalla no llega a verlo: no llama.)
+  const CORTO = { no: ['a', 'ab', '..', 'a b', '12', '?!¡', 'x.'], si: ['abc', 'año', '123'] };
+  const conLinea = t => ({ fuente: 'mas', motivo: t, recordar: true });
+  guiones.cf45_corto = guion('cf45_corto', `
+    perform pg_temp.llega('mc1', 3, 91438.20, 'Zelle payment from ZZ VECINO OCHENTA 45000000051');
+    perform pg_temp.llega('mc2', 2, 439.20, 'Zelle payment from ZZ VECINO NOVENTA 45000000052');
+    perform pg_temp.llega('mc3', 1, 441.20, 'Zelle payment from ZZ VECINO CIEN 45000000053');
+    perform pg_temp.paso('inicio', format('select jsonb_build_object(''mc1'', %L, ''mc2'', %L, ''mc3'', %L)', pg_temp.mov('mc1'), pg_temp.mov('mc2'), pg_temp.mov('mc3')));
+    ${CORTO.no.map(t => `r := pg_temp.pedir(${hacerSql('mc1', MIO, conLinea(t))}, 'dueno');
+    if r->>'hecho' is distinct from 'false' or r->>'pide_motivo' is distinct from 'true' or r->>'por_que' is distinct from 'Eso es muy corto: escribe en una línea de qué es ese dinero tuyo (queda escrito en el libro).' or r ? 'freno' then
+      raise exception 'f19-capturar: «mío» con la línea «${t}» debía rechazarse por corta: %', r; end if;`).join('\n    ')}
+    perform pg_temp.paso('corto', ${hacerSql('mc1', MIO, conLinea('ab'))});
+    perform pg_temp.paso('abc', ${hacerSql('mc1', MIO, conLinea('abc'))});
+    perform pg_temp.paso('anio', ${hacerSql('mc2', MIO, conLinea('año'))});
+    perform pg_temp.paso('num', ${hacerSql('mc3', MIO, conLinea('123'))});`, true);
+  { const [a, c0, p1, p2, p3] = guiones.cf45_corto, { mc1, mc2, mc3 } = a.resp;
+    if (c0.resp.hecho !== false || c0.resp.pide_motivo !== true || !/^Eso es muy corto: /.test(c0.resp.por_que || '') || !c0.despues.ids.includes(mc1))
+      throw new Error('guion cf45_corto: «mío» con una línea de dos letras no debía registrarse: ' + corto(c0.resp));
+    if (p1.resp.hecho !== true || p1.resp.texto !== T8('91,438.20') || p2.resp.hecho !== true || p2.resp.texto !== T8('439.20') || p3.resp.hecho !== true || p3.resp.texto !== T8('441.20') || [mc1, mc2, mc3].some(id => p3.despues.ids.includes(id)))
+      throw new Error('guion cf45_corto: con tres letras o cifras («abc», «año», «123») debía entrar en una llamada: ' + corto([p1.resp, p2.resp, p3.resp]));
+    CORTO.por_que = c0.resp.por_que;
+    hacer.cf45_corto = { abc: [mc1, 'personal', MIO, conLinea('abc')], anio: [mc2, 'personal', MIO, conLinea('año')], num: [mc3, 'personal', MIO, conLinea('123')] }; }
   // -- cf45_dev: la devolución de algo suyo, con su tipo (la pantalla de hoy)
   const DEV = { tipo: 'devolucion' }, D0 = { fuente: 'mas', recordar: true }, D1 = { fuente: 'mas', motivo: CF45.dev, recordar: true };
   guiones.cf45_dev = guion('cf45_dev', `
@@ -1212,9 +1338,9 @@ const cf45 = (() => {
       throw new Error('guion cf45_antes: lo recordado sin tipo de una persona por Zelle debía proponerse como suyo: ' + corto(r2));
     if (s.resp.hecho !== true || s.resp.texto !== T8('433.30')) throw new Error('guion cf45_antes: la recomendación de memoria, reenviada tal cual, debía entrar con un toque: ' + corto(s.resp));
     hacer.cf45_antes = { freno: [ma1, 'personal', {}, V0], visto: [ma1, 'personal', {}, { ...V1, visto: f.resp.freno }], asi: [ma2, 'personal', MIO_REC, REC] }; }
-  return { ...CF45, hacer };
+  return { ...CF45, hacer, corto: CORTO };
 })();
-console.log('  C-F45: «es mío, no de la empresa» (la lista y la memoria, lo exacto que frena, las respuestas del «Dímelo», la pantalla de antes)');
+console.log('  C-F45: «es mío, no de la empresa» (la lista y la memoria, lo exacto que frena, las respuestas del «Dímelo», la pantalla de antes, la línea muy corta)');
 
 // LAS PROPUESTAS DE LA IA DE ANTES (c8), aprobadas por SU puerta (lo que hace la función de borde «contador» con «aprobar») y,
 // tercera vuelta, ANOTADAS por la Bandeja (fn_bandeja_anotar, como el dueño): el gasto general, lo personal y el gasto de obra con
