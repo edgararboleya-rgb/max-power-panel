@@ -2,7 +2,7 @@
 # =====================================================================
 # rescatar-escondidos.sh FECHA CARPETA — para cuando alguien "borró" las
 # copias con la llave robada. La llave no borra de verdad: solo esconde, y
-# lo escondido sigue en Backblaze 45 días. Esto baja el almacén entero tal
+# lo escondido sigue en Backblaze 400 días. Esto baja el almacén entero tal
 # como estaba en FECHA (ejemplo 2027-01-31T12:00:00Z) a una carpeta.
 # =====================================================================
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"

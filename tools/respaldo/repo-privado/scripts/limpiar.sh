@@ -13,22 +13,25 @@ empezar "Limpieza y revision de las copias"
 EXCLUSIVO=si usar_restic
 
 # Este trabajo es el único que borra copias. ANTES de borrar deja guardada la
-# lista de las que van a quedar; si a la semana falta una, la borró otro. (Si la
+# lista de las que van a quedar; si después falta una, la borró otro. (Si la
 # dejara al final y se cortara a medias, a la semana se acusaría a sí mismo.)
-restic snapshots --host respaldo --json 2>"$REGISTRO/ids.txt" \
-  | jq -r '.[] | select(.tags - ["base", "archivos"] != .tags) | .id' | LC_ALL=C sort > "$TRABAJO/hoy.txt"
-marca="$(ultima limpieza)"
-if [ -n "$marca" ]; then
-  restic dump "${marca%% *}" "$(restic ls --no-lock --json "${marca%% *}" 2>/dev/null | jq -r 'select(.name=="lista.txt") | .path')" \
-    > "$TRABAJO/lista-anterior.txt" 2>"$REGISTRO/lista.txt" || falla "no se pudo leer la lista de copias de la semana pasada"
-  perdidas="$(LC_ALL=C comm -23 "$TRABAJO/lista-anterior.txt" "$TRABAJO/hoy.txt" | wc -l)"
-  [ "$perdidas" -eq 0 ] || [ "${PRIMERA_LIMPIEZA:-no}" != si ] || { paso "faltaban $perdidas copias y se acepto a mano"; perdidas=0; }
-  [ "$perdidas" -eq 0 ] || falla "ALERTA: faltan $perdidas copias que la semana pasada estaban y nadie debia borrar. No se limpio nada. Ver RESTAURAR.md, 'Si alguien borro las copias'."
-else
-  viejas="$(restic snapshots --host respaldo --json 2>/dev/null | jq '[.[] | select((.time[0:19] + "Z" | fromdate) < (now - 15*86400))] | length')"
-  [ "$viejas" -eq 0 ] || [ "${PRIMERA_LIMPIEZA:-no}" = si ] \
-    || falla "ALERTA: hay copias de hace mas de 15 dias y no esta la lista de la limpieza anterior. No se limpio nada."
+# Que no haya lista, o que sea vieja, también es una alerta: quien robe la llave
+# de Backblaze puede esconder las listas junto con las copias. Solo el dueño, con
+# la casilla "primera limpieza", puede decir que así está bien.
+faltan_copias
+aviso=''
+if [ "$FALTAN" -gt 0 ]; then aviso="faltan $FALTAN copias que nadie debia borrar"
+elif [ -z "$LISTA" ]; then aviso="no esta la lista que deja cada limpieza"
+elif [ "$(date -d "$LISTA" +%s)" -lt "$(date -d '16 days ago' +%s)" ]; then aviso="la lista de la ultima limpieza es vieja, del ${LISTA:0:10}"
 fi
+if [ -n "$aviso" ]; then
+  if [ "${PRIMERA_LIMPIEZA:-no}" != si ]; then
+    [ "$FALTAN" -gt 0 ] || [ -n "$LISTA" ] || echo "(si esta es la primera limpieza de todas, corre este trabajo marcando su casilla)"
+    falla "ALERTA: $aviso. No se limpio nada. Ver RESTAURAR.md, 'Si alguien borro las copias'."
+  fi
+  paso "$aviso: se acepto a mano"
+fi
+jq -r '.[] | select((.tags // []) - ["base", "archivos"] != (.tags // [])) | .id' "$TRABAJO/copias.json" | LC_ALL=C sort > "$TRABAJO/hoy.txt"
 
 # Primero se decide cuáles sobran, sin tocar nada.
 : > "$TRABAJO/sobran.txt"

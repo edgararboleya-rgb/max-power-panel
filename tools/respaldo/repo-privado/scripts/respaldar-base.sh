@@ -31,4 +31,5 @@ paso "volcado: $tablas tablas, $filas filas, $(du -sm . | cut -f1) MB"
 unset PGPASSWORD
 cd "$TRABAJO"
 
-guardar base "$SALIDA"
+# Quien marca "primera vez" crea el almacén y también dice que no hay copia anterior.
+PRIMERA_VEZ="${CREAR_ALMACEN:-no}" guardar_y_mirar base "$SALIDA"

@@ -6,8 +6,8 @@ on:
     - cron: "17 9 * * 0" # hora UTC
   workflow_dispatch:
     inputs:
-      aceptar_sin_lista:
-        description: "Marcar SOLO si RESTAURAR.md lo pide"
+      primera_limpieza:
+        description: "Marcar SOLO la primera limpieza, o si RESTAURAR.md lo pide"
         type: boolean
         default: false
 
@@ -41,7 +41,7 @@ jobs:
           B2_LLAVE_ID: ${{ secrets.B2_LLAVE_ID }}
           B2_LLAVE_SECRETA: ${{ secrets.B2_LLAVE_SECRETA }}
           RESTIC_CLAVE: ${{ secrets.RESTIC_CLAVE }}
-          PRIMERA_LIMPIEZA: ${{ inputs.aceptar_sin_lista && 'si' || 'no' }}
+          PRIMERA_LIMPIEZA: ${{ inputs.primera_limpieza && 'si' || 'no' }}
       - name: Avisar si algo fallo antes de empezar
         if: failure() || cancelled()
         run: scripts/avisar-fallo.sh

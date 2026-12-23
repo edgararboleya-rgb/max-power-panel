@@ -26,7 +26,8 @@ En verano es una hora más tarde. GitHub a veces arranca con retraso; es normal.
 
 **Cuánto se guarda:** todas las copias de 7 días, una por día de 30 días y una
 por mes de 12 meses. Se guarda más de lo prometido, nunca menos: lo que se
-quita sigue escondido 45 días en Backblaze antes de borrarse.
+quita sigue escondido 400 días en Backblaze (más de un año) antes de borrarse. Lo
+mismo lo que esconda un ladrón.
 
 **Lo peor que se puede perder:** 6 horas de datos y 1 día de archivos.
 
@@ -57,10 +58,19 @@ Los usuarios de la app y sus contraseñas (cifradas) sí vuelven con la base.
 
 | Servicio | Costo esperado |
 |---|---|
-| Backblaze B2 | $0 los primeros 10 GB; después $6.95 por cada 1,000 GB al mes |
+| Backblaze B2 | $0 los primeros 10 GB; después $6.95 por cada 1,000 GB al mes. **Son $0 los primeros dos o tres meses y sube poco a poco hasta unos 30 o 40 centavos al mes** al cumplir el año |
 | GitHub (repositorio privado) | $0: usa unos 500 de los 2,000 minutos gratis al mes (cálculo, no medido) |
 | healthchecks.io | $0 con 4 avisos (confirma el límite del plan gratis al abrir la cuenta) |
 | Supabase | $0 extra mientras quepa en la bajada incluida en tu plan |
+
+**Lo que cuesta guardar 400 días lo escondido.** Backblaze cobra también lo
+escondido. Se probó con restic de verdad, 57 semanas de copias inventadas del tamaño de hoy
+(base de 90 MB cada 6 horas; archivos de 655 MB que crecen 85 al mes) y la limpieza de cada
+semana: al llegar a los 400 días hay entre 51 y 65 GB en total, unos **30 a 40 centavos al
+mes**. Con 45 días serían unos 10 GB, casi $0. Lo peor posible, si nada se comprimiera ni se
+repitiera, son unos 150 GB: **$1 al mes**. Si la base se hace el doble de grande, cuenta el
+doble. Otra consecuencia: algo que se borre de la app puede seguir en las copias, cifrado,
+hasta unos dos años.
 
 **Un límite que llegará con los años:** para copiar los archivos, el equipo de GitHub
 los baja todos a su disco, que tiene unos 14 GB en total y parte ya viene ocupada. Cuando
@@ -80,9 +90,9 @@ precios son de diciembre de 2026.
 | Storage de Supabase (S3) | **todo con los archivos vivos: leer, cambiar y borrar.** Supabase no ofrece una de solo lectura | tocar la base ni las copias |
 | Backblaze (`respaldo-sin-borrar`) | bajar bultos cifrados, subir basura, **esconder** copias | borrarlas de verdad, cambiar el almacén, leer nada sin la contraseña de restic |
 | Contraseña de restic, sola | nada | |
-| Contraseña de restic + Backblaze | **leer todas las copias**; esconderlas | borrarlas de verdad antes de 45 días |
+| Contraseña de restic + Backblaze | **leer todas las copias**; esconderlas | borrar de verdad, antes de 400 días, lo que esconda |
 | Direcciones de healthchecks.io (`AVISO_`) | fingir que un respaldo corrió bien, para tapar que se paró, o mandar alarmas falsas | leer, cambiar ni borrar nada |
-| Tu cuenta de GitHub | todo lo anterior: ahí están las llaves juntas | borrar de verdad las copias |
+| Tu cuenta de GitHub | todo lo anterior: ahí están las llaves juntas. También **parar el respaldo o cambiar los trabajos para que salgan en verde sin serlo**. Puede esconder las copias viejas y dejar una lista falsa que cuadre: **ningún aviso automático lo descubre**, y a los 400 días lo escondido se borra de verdad | borrar de verdad nada escondido hace menos de 400 días, ni cambiar esa regla (eso solo se hace desde tu cuenta de Backblaze) |
 | Tu cuenta de Backblaze (o la llave maestra) | **dejar inservibles todas las copias, también las de hoy.** No puede borrar lo subido en los últimos 30 días, pero una copia nueva se apoya en bultos subidos hace meses (no se repite lo que ya estaba), y esos ya no tienen cerrojo | leer nada sin la contraseña de restic |
 
 Por eso, y contra lo de la última fila no hay otra defensa: **verificación en dos
@@ -91,14 +101,24 @@ pasos en GitHub y en Backblaze, y nadie más invitado al repositorio privado.**
 ### Por qué una llave robada no puede acabar con las copias
 
 1. La llave se crea **sin** el permiso `deleteFiles`. Lo más que logra es
-   esconder o tapar un archivo, y lo escondido se guarda 45 días.
+   esconder o tapar un archivo, y lo escondido se guarda 400 días. Es más que los 12
+   meses que vive una copia: nada escondido desaparece antes de que le tocara.
 2. El almacén nace con cerrojo (Object Lock, modo *compliance*) de 30 días:
    nadie, ni la llave maestra, borra algo subido hace menos de 30 días. Es una
    segunda barrera; la que de verdad protege las copias enteras es la 1.
 3. Si alguien vacía el almacén, el siguiente respaldo no empieza de cero
-   callado: falla y avisa. Lo mismo si tapa los bultos con basura. Si borra unas
-   pocas copias, lo descubre la limpieza del domingo comparando con la lista de
-   la semana anterior, y no limpia.
-4. Cada domingo se comprueba que la llave siga sin poder borrar.
+   callado: falla y avisa. Lo mismo si tapa los bultos con basura.
+4. Si esconde solo algunas copias, cada respaldo lo descubre al terminar: compara con
+   la lista que dejó la última limpieza, y cada copia nueva sabe cuál era la anterior.
+   Si esconde también las listas, que falten es la alarma: la limpieza del domingo solo
+   sigue sin lista si el dueño marca la casilla de la primera vez.
+5. Cada domingo se comprueba que la llave siga sin poder borrar y que Backblaze siga
+   guardando 400 días lo escondido.
 
-El plazo que importa es **45 días**: hay que atender el aviso antes.
+**Lo que esas alarmas no cubren:** a quien tenga *también* la contraseña de restic, o la
+cuenta de GitHub entera. Ese puede hacer que todo parezca en orden. Para eso está el paso
+que no depende de ninguna llave: **una vez al mes, comparar la fecha de la copia más vieja
+con la que está escrita en papel** (`RESTAURAR.md`, parte B, paso 6). Hay 400 días para
+darse cuenta: más de doce oportunidades. Tampoco es perfecto: quien cambie los trabajos en
+GitHub puede falsear también esa lista, y por eso ese paso mira además los cambios del
+repositorio.

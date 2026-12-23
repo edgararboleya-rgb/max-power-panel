@@ -26,8 +26,10 @@ igual, busca el parecido; si no aparece, para y pregunta.
 1. Entra a **backblaze.com** y crea una cuenta de **B2 Cloud Storage**. Elige
    una región de Estados Unidos.
 2. En los ajustes de la cuenta enciende la **verificación en dos pasos**.
-3. Pon una **tarjeta** si la pide, y en **Caps & Alerts** revisa que el tope de
-   almacenamiento no esté en 0 y que tu correo reciba los avisos.
+3. Pon una **tarjeta**, aunque no la pida: a los dos o tres meses se pasa de los 10 GB
+   gratis, y sin tarjeta o con un tope muy bajo las copias dejarían de subir. Serán unos 30
+   o 40 centavos al mes (la cuenta está en `LEEME.md`). En **Caps & Alerts** pon un tope de
+   almacenamiento que deje guardar al menos 200 GB, y revisa que tu correo reciba los avisos.
 4. Abre **Application Keys**. Toca **Generate New Master Application Key**.
    Verás dos valores: *keyID* y *applicationKey*. Cópialos a tu nota: se usan
    una vez, en la parte 4.
@@ -82,7 +84,7 @@ hace llaves que pueden borrar, y esa es justo la que no queremos.
 5. Bien: salen tres líneas y cuatro valores.
 
    ```
-   1. Bucket creado, con cerrojo de 30 dias y regla de 45 dias.
+   1. Bucket creado, con cerrojo de 30 dias y regla de 400 dias.
    2. Llave del respaldo creada.
    3. Comprobado: ni la llave del respaldo ni la maestra pueden borrar una copia recien subida.
    ```
@@ -100,7 +102,7 @@ En **Buckets**, tu almacén debe decir:
 
 - Files in Bucket: **Private**
 - Object Lock: **Enabled**, política por defecto **Compliance**, **30 days**
-- Lifecycle Settings: regla propia, **45** días desde esconder hasta borrar, y
+- Lifecycle Settings: regla propia, **400** días desde esconder hasta borrar, y
   **nada** en "días hasta esconder"
 
 En **Application Keys**, la llave `respaldo-sin-borrar` **no** debe tener
@@ -188,11 +190,19 @@ En el repositorio privado abre **Actions**. Si pide activar los *workflows*, di 
 sí. Corre estos en orden, **esperando a que cada uno termine**. Para correr uno: tócalo
 en la lista de la izquierda → **Run workflow** → **Run workflow**.
 
+Los tres primeros traen una casilla que se marca **esta vez y nunca más**. Es como decirles
+"es normal que todavía no haya nada". Marcada otro día, taparía el aviso de que alguien
+escondió las copias.
+
 1. **1 Respaldo de la base**, marcando **"Marcar SOLO la primera vez"**.
-   Nunca más se marca esa casilla.
-2. **2 Respaldo de los archivos**
-3. **3 Limpieza semanal** (deja anotada la primera lista de copias)
-4. **4 Prueba de restauracion**
+2. **2 Respaldo de los archivos**, marcando **"Marcar SOLO la primera vez"**.
+3. **3 Limpieza semanal**, marcando **"Marcar SOLO la primera limpieza"**. Deja anotada la
+   primera lista de copias.
+4. **4 Prueba de restauracion** (este no tiene casilla)
+
+Si uno sale rojo o se corta, arregla lo que diga y córrelo otra vez **con** su casilla.
+Cuando ya salió verde, no la vuelvas a marcar. Si alguno corrió solo a su hora antes de que
+llegaras a él y salió rojo con `ALERTA`, no es un ladrón: es que faltaba la casilla.
 
 **Cómo se ve cuando está bien:** círculo verde con una palomita. Si lo abres, al
 final dice `TERMINO BIEN`. El 1 dice cuántas tablas y filas guardó:
@@ -234,6 +244,11 @@ enterarías el día malo.
    que empezar el almacén de nuevo ahora que no se pierde nada.
 5. Borra el codespace (github.com/codespaces → tres puntos → **Delete**).
 
+**Anota la fecha de la copia más vieja (1 min).** Corre **6 Ver las copias guardadas** y
+ábrelo. La última línea dice `La mas vieja: base ..., archivos ...`. Escribe esas dos fechas
+**en el mismo papel** de la contraseña: es el primer renglón de la tabla de `RESTAURAR.md`,
+parte B, paso 6. Cada mes se compara.
+
 **Si sale rojo:** ábrelo, busca la línea que empieza con `FALLA` y mira la tabla del
 final de `RESTAURAR.md`.
 
@@ -242,8 +257,10 @@ prueba desde **Integrations** → tu correo → **Test**. Si no llega, mira en s
 
 ## Después
 
-- **Cada mes** (30 minutos): el ensayo entero de `RESTAURAR.md`, parte B. Ponlo en el
-  calendario.
+- **Cada mes** (30 minutos): el ensayo entero de `RESTAURAR.md`, parte B, y al final
+  comparar la fecha de la copia más vieja con la del papel. Ponlo en el calendario.
 - **Cada tres meses** (3 minutos): prueba otra vez la contraseña del papel, como al final
   de la parte 8. Verla escrita no basta: hay que comprobar que abre.
-- Si llega un correo de healthchecks.io, no lo dejes para después: hay 45 días.
+- Si llega un correo de healthchecks.io, no lo dejes para después. Lo que alguien
+  esconda se puede recuperar durante 400 días, pero cada día que pasa es más difícil saber
+  qué copias son las buenas.

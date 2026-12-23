@@ -5,6 +5,11 @@ on:
   schedule:
     - cron: "47 7 * * *" # hora UTC
   workflow_dispatch:
+    inputs:
+      primera_vez:
+        description: "Marcar SOLO la primera vez (todavia no hay copia de archivos)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +45,7 @@ jobs:
           B2_LLAVE_ID: ${{ secrets.B2_LLAVE_ID }}
           B2_LLAVE_SECRETA: ${{ secrets.B2_LLAVE_SECRETA }}
           RESTIC_CLAVE: ${{ secrets.RESTIC_CLAVE }}
+          PRIMERA_VEZ: ${{ inputs.primera_vez && 'si' || 'no' }}
       - name: Avisar si algo fallo antes de empezar
         if: failure() || cancelled()
         run: scripts/avisar-fallo.sh

@@ -3,7 +3,8 @@
 # crear-bucket-b2.sh — se corre UNA vez, a mano (en un Codespace). Pide la
 # llave maestra de Backblaze (no se ve ni se guarda) y con ella:
 #   1. crea el bucket: privado, con cerrojo (Object Lock) de 30 días y con
-#      la regla "lo escondido se borra a los 45 días";
+#      la regla "lo escondido se borra a los 400 días" (más de los 12 meses
+#      que se guarda una copia);
 #   2. crea la llave del respaldo: lee y agrega, pero NO puede borrar de
 #      verdad, ni quitar el cerrojo, ni cambiar el bucket, ni crear llaves;
 #   3. lo comprueba: sube un archivito e intenta borrarlo con esa llave.
@@ -36,7 +37,7 @@ nombre="respaldo-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 b="$(pedir "$ficha" "$url/b2api/v4/b2_create_bucket" "$(jq -n --arg c "$cuenta" --arg n "$nombre" '{
   accountId: $c, bucketName: $n, bucketType: "allPrivate", fileLockEnabled: true,
   defaultServerSideEncryption: {mode: "SSE-B2", algorithm: "AES256"},
-  lifecycleRules: [{fileNamePrefix: "", daysFromUploadingToHiding: null, daysFromHidingToDeleting: 45}]}')")"
+  lifecycleRules: [{fileNamePrefix: "", daysFromUploadingToHiding: null, daysFromHidingToDeleting: 400}]}')")"
 bien "$b" "no se pudo crear el bucket"
 bid="$(jq -r .bucketId <<<"$b")"
 b="$(pedir "$ficha" "$url/b2api/v4/b2_update_bucket" "$(jq -n --arg c "$cuenta" --arg b "$bid" '{
@@ -44,9 +45,9 @@ b="$(pedir "$ficha" "$url/b2api/v4/b2_update_bucket" "$(jq -n --arg c "$cuenta" 
 bien "$b" "no se pudo poner el cerrojo de 30 dias"
 jq -e '.fileLockConfiguration.value | .isFileLockEnabled and .defaultRetention.mode == "compliance" and .defaultRetention.period.duration == 30' \
   >/dev/null <<<"$b" || falla "el cerrojo no quedo puesto"
-jq -e '.lifecycleRules | length == 1 and .[0].daysFromHidingToDeleting == 45 and .[0].daysFromUploadingToHiding == null' \
-  >/dev/null <<<"$b" || falla "la regla de 45 dias no quedo puesta"
-echo "1. Bucket creado, con cerrojo de 30 dias y regla de 45 dias."
+jq -e '.lifecycleRules | length == 1 and .[0].daysFromHidingToDeleting == 400 and .[0].daysFromUploadingToHiding == null' \
+  >/dev/null <<<"$b" || falla "la regla de 400 dias no quedo puesta"
+echo "1. Bucket creado, con cerrojo de 30 dias y regla de 400 dias."
 
 k="$(pedir "$ficha" "$url/b2api/v4/b2_create_key" "$(jq -n --arg c "$cuenta" --arg b "$bid" '{
   accountId: $c, keyName: "respaldo-sin-borrar", bucketIds: [$b],

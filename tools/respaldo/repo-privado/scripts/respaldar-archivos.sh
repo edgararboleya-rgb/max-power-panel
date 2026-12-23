@@ -29,4 +29,4 @@ jq -n --argjson n "$n" --argjson b "$b" '{archivos: $n, bytes: $b}' > "$DIR/resu
 (cd "$DIR/buckets" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum -z -b) > "$DIR/huellas.z"
 paso "copia completa: $n archivos, $((b / 1048576)) MB"
 
-guardar archivos "$DIR"
+guardar_y_mirar archivos "$DIR"

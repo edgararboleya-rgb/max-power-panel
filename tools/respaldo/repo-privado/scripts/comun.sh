@@ -224,6 +224,39 @@ guardar() { # guardar ETIQUETA CARPETA
   paso "copia '$1' guardada y cifrada: ${info:0:8}"
   grep -aE '^(Files|Dirs|Added to the repository):?' "$REGISTRO/guardar-$1.txt" | sed 's/^/    /' || true
 }
+# faltan_copias: deja en FALTAN cuántas copias desaparecieron sin que las quitara
+# la limpieza, y en LISTA la fecha de su última lista (vacío si no hay ninguna).
+# Solo la limpieza quita copias, y antes de quitar nada guarda la lista de las que
+# van a quedar. Así que en un almacén sano:
+#   - todo lo que dice la última lista sigue ahí;
+#   - cada copia hecha después apunta a la anterior ("parent"), que sigue ahí. Si
+#     no hay ninguna lista, nunca se limpió: vale para todas.
+# Lo segundo descubre a quien esconde las copias viejas Y las listas, que no
+# necesita la contraseña: le basta la llave de Backblaze.
+faltan_copias() {
+  local id t="$TRABAJO"
+  restic snapshots --no-lock --host respaldo --json >"$t/copias.json" 2>"$REGISTRO/copias.txt" \
+    || falla "no se pudo leer la lista de copias"
+  read -r id LISTA < <(jq -r '[.[] | select(.tags == ["limpieza"])] | max_by(.time) | if . == null then "" else .id + " " + .time end' "$t/copias.json") || true
+  : > "$t/deben.txt"
+  if [ -n "$id" ]; then
+    restic dump --no-lock "$id" "$(restic ls --no-lock --json "$id" 2>/dev/null | jq -r 'select(.name=="lista.txt") | .path')" \
+      > "$t/deben.txt" 2>"$REGISTRO/lista.txt" || falla "no se pudo leer la lista de copias de la semana pasada"
+  fi
+  jq -r --arg l "${LISTA:0:19}" '.[] | select(.time[0:19] > $l) | .parent // empty' "$t/copias.json" >> "$t/deben.txt"
+  FALTAN="$(LC_ALL=C comm -23 <(LC_ALL=C sort -u "$t/deben.txt") <(jq -r '.[].id' "$t/copias.json" | LC_ALL=C sort) | wc -l)"
+}
+# guardar_y_mirar ETIQUETA CARPETA: guarda la copia y DESPUÉS mira que no falte
+# ninguna. Si falta, sale en rojo, pero la copia de hoy ya quedó guardada.
+guardar_y_mirar() {
+  local antes; antes="$(ultima "$1")"
+  guardar "$1" "$2"
+  faltan_copias
+  [ "$FALTAN" -eq 0 ] \
+    || falla "ALERTA: faltan $FALTAN copias que nadie debia borrar. La de hoy si quedo guardada. Ver RESTAURAR.md, 'Si alguien borro las copias'."
+  [ -n "$antes" ] || [ "${PRIMERA_VEZ:-no}" = si ] \
+    || falla "ALERTA: no habia ninguna copia anterior de '$1'. La de hoy si quedo guardada. Si era la primera, corre este trabajo otra vez y ya esta. Si no, ver RESTAURAR.md, 'Si alguien borro las copias'."
+}
 
 # --- rclone (los archivos de Storage) -----------------------------------
 # remoto NOMBRE PREFIJO: arma un "remoto" de rclone solo con variables.

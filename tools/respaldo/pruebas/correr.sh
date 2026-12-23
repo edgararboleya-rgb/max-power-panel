@@ -119,7 +119,7 @@ ensayo() { env PGHOST=127.0.0.1 PGPORT=5433 PGUSER="${PRE}ensayador" PGPASSWORD=
 vaciar() { su_sql -c "drop database if exists ${PRE}ensayo" -c "create database ${PRE}ensayo template template0"; }
 
 echo "== respaldo de los archivos"
-avi archivos; corre archivos-1 "$S/respaldar-archivos.sh"; si $RC "primera copia de Storage"
+avi archivos; PRIMERA_VEZ=si corre archivos-1 "$S/respaldar-archivos.sh"; si $RC "primera copia de Storage, marcando 'primera vez'"
 grep -q '105 archivos' "$W/reg/archivos-1.log"; si $? "cuenta los 105"
 p1=$(peso); corre archivos-2 "$S/respaldar-archivos.sh"; si $RC "segunda copia"; p2=$(peso)
 echo "        la segunda subio $(((p2 - p1) / 1024)) KB"; [ $((p2 - p1)) -lt 60000 ]; si $? "la segunda no sube casi nada"
@@ -211,16 +211,27 @@ avi llave; B2_BUCKET="$(v B2_BUCKET)" B2_LLAVE_ID="$(v B2_LLAVE_ID)" B2_LLAVE_SE
 B2_BUCKET="$(v B2_BUCKET)" B2_LLAVE_ID="$(sed -n 1p "$W/maestra.txt")" B2_LLAVE_SECRETA="$(sed -n 2p "$W/maestra.txt")" corre llave-mala "$S/revisar-llave-b2.sh"
 [ $RC -ne 0 ] && grep -q 'deleteFiles' "$W/reg/llave-mala.log"; si $? "una llave que puede borrar: la revision falla"
 
+sed -n 's/.*regla de \([0-9]*\) dias.*/\1/p' "$W/reg/crear-bucket.log" | grep -qx 400; si $? "lo escondido se guarda 400 dias"
+regla() { # cambia la regla del bucket en el simulador
+  curl -s -H "Authorization: x" -d "{\"dias\": $1}" "$B2_API/b2_cambiar_regla" >/dev/null; }
+rev() { B2_BUCKET="$(v B2_BUCKET)" B2_LLAVE_ID="$(v B2_LLAVE_ID)" B2_LLAVE_SECRETA="$(v B2_LLAVE_SECRETA)" corre "$1" "$S/revisar-llave-b2.sh"; }
+regla 45; rev regla-corta; [ $RC -ne 0 ] && grep -q '400 dias' "$W/reg/regla-corta.log" && grep -q 'no guarda lo escondido 400 dias' "$AQUI/../RESTAURAR.md"; si $? "si alguien acorta la regla del bucket, la revision semanal falla"
+regla 400; rev regla-bien; si $RC "y con la regla en su sitio, pasa"
+
 echo "== limpieza"
 # MinIO hace de almacén y el simulador de B2 contesta por la llave: se cruzan aquí.
 LK=(env "B2_BUCKET=$(v B2_BUCKET)" "B2_LLAVE_ID=$(v B2_LLAVE_ID)" "B2_LLAVE_SECRETA=$(v B2_LLAVE_SECRETA)")
 cp -r "$REPO" "$W/repo"; mv "$W/repo/scripts/revisar-llave-b2.sh" "$W/repo/scripts/revisar-de-verdad.sh"
 printf '#!/usr/bin/env bash\nexec %q %q %q %q "$(dirname "$0")/revisar-de-verdad.sh"\n' "${LK[@]}" > "$W/repo/scripts/revisar-llave-b2.sh"; chmod +x "$W/repo/scripts/"*.sh
 L="$W/repo/scripts/limpiar.sh"
-avi limpieza; corre limpieza-1 "$L"; si $RC "limpieza con la llave que no puede borrar, sobre bucket con cerrojo"
+avi limpieza; corre limpieza-0 "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: no esta la lista' "$W/reg/limpieza-0.log" && [ "$(avisos "limpieza$X")" = "/start,/fail" ]; si $? "sin lista anterior y sin marcar 'primera vez': ALERTA y aviso /fail, aunque el almacen sea nuevo"
+: > "$W/avisos.txt"; PRIMERA_LIMPIEZA=si corre limpieza-1 "$L"; si $RC "primera limpieza, con la casilla marcada: la llave que no puede borrar, sobre bucket con cerrojo"
 [ "$(avisos "limpieza$X")" = "/start," ]; si $? "aviso /start y bien"
 corre limpieza-2 "$L"; si $RC "segunda limpieza: la lista de la anterior cuadra"
-corre ver "$S/ver-copias.sh"; si $RC "lista de copias"; grep -c ' UTC$' "$W/reg/ver.log" | sed 's/^/        copias: /'
+corre base-tras-limpieza "$S/respaldar-base.sh"; si $RC "sin falsa alarma: respaldo de la base justo despues de la limpieza"
+corre archivos-tras-limpieza "$S/respaldar-archivos.sh"; si $RC "sin falsa alarma: tampoco el de los archivos"
+corre limpieza-3 "$L"; si $RC "sin falsa alarma: ni otra limpieza detras"
+corre ver "$S/ver-copias.sh"; [ $RC -eq 0 ] && [ "$(sed -n 's/^La mas vieja: base //p' "$W/reg/ver.log")" = "$(grep ' base ' "$W/reg/ver.log" | sed -n '2s/.* base  \(.\{10\}\).*/\1/p'), archivos $(grep ' archivos ' "$W/reg/ver.log" | sed -n '2s/.* archivos  \(.\{10\}\).*/\1/p')" ]; si $? "lista de copias, y al final la fecha de la mas vieja"; grep -c ' UTC$' "$W/reg/ver.log" | sed 's/^/        copias: /'
 
 for t in base archivos; do
   printf '%s\n' "$B2_PUNTO" "$B2_BUCKET" "$B2_LLAVE_ID" "$B2_LLAVE_SECRETA" " $RESTIC_CLAVE " > "$W/pegar.txt"
@@ -262,6 +273,51 @@ avi borrada; corre limpieza-borrada "$L"; [ $RC -ne 0 ] && grep -q 'ALERTA: falt
 PRIMERA_LIMPIEZA=si corre limpieza-aceptada "$L"; [ $RC -eq 0 ] && corre limpieza-despues "$L"; si $RC "si el dueño lo acepta a mano, limpia y rehace la lista"
 mc mb m/nuevo >/dev/null 2>&1; RCLONE_S3_PROVIDER=Other RCLONE_S3_ENDPOINT="http://127.0.0.1:$PM" RCLONE_S3_ACCESS_KEY_ID=raiz RCLONE_S3_SECRET_ACCESS_KEY=raizraiz RCLONE_S3_NO_CHECK_BUCKET=true corre resubir rclone copy "$W/rescatado" :s3:nuevo
 [ $RC -eq 0 ] && RESTIC_PASSWORD="$RESTIC_CLAVE" AWS_ACCESS_KEY_ID=raiz AWS_SECRET_ACCESS_KEY=raizraiz restic -r "s3:http://127.0.0.1:$PM/nuevo" check >"$W/resubido.log" 2>&1; si $? "lo rescatado se sube a un almacen nuevo y abre bien"
+
+echo "== se roba SOLO la llave de Backblaze: esconder copias sin tener la contraseña"
+# Esconder un objeto de snapshots/ es, para restic, que ya no este: aqui se borra de una carpeta.
+export RESTIC_REPOSITORY="$W/llave/sano"; mkdir -p "$W/llave" "$W/poco2"; echo x > "$W/poco2/x"
+rs() { RESTIC_PASSWORD="$RESTIC_CLAVE" restic "$@"; }
+avi ll
+CREAR_ALMACEN=si corre ll-base-1 timeout -s KILL 1.5 "$S/respaldar-base.sh"; rs init >/dev/null 2>&1; rm -rf "$W/tmp/"respaldo.*
+[ $RC -ne 0 ] && [ "$(rs snapshots --json | jq length)" = 0 ]; si $? "la primera corrida se corta de golpe: hay almacen y ninguna copia"
+rs unlock --remove-all >/dev/null 2>&1; CREAR_ALMACEN=si corre ll-base-2 "$S/respaldar-base.sh"; si $RC "sin falsa alarma: se repite marcando 'primera vez'"
+corre ll-arch-0 "$S/respaldar-archivos.sh"; [ $RC -ne 0 ] && grep -q "ALERTA: no habia ninguna copia anterior de 'archivos'" "$W/reg/ll-arch-0.log" && [ "$(rs snapshots --tag archivos --json | jq length)" = 1 ]; si $? "primera de los archivos sin marcar: ALERTA, pero la copia queda guardada"
+corre ll-arch-1 "$S/respaldar-archivos.sh"; si $RC "y la siguiente ya sale bien"
+timeout -s KILL 2 "$S/respaldar-base.sh" >/dev/null 2>&1; rm -rf "$W/tmp/"respaldo.*; rs unlock --remove-all >/dev/null 2>&1
+corre ll-base-3 "$S/respaldar-base.sh"; si $RC "sin falsa alarma: despues de una corrida cortada a medias"
+# Un almacen con 60 dias de historia, como lo dejarian los trabajos.
+rm -rf "$W/llave/sano"; rs init >/dev/null 2>&1
+for d in $(seq 60 -1 2); do for t in base archivos; do rs backup -q --host respaldo --tag $t --group-by host,tags --time "$(date -u -d "$d days ago" '+%F %T')" "$W/poco2" >/dev/null 2>&1; done; done
+corre ll-pausa "$S/respaldar-base.sh"; si $RC "sin falsa alarma: 60 dias de copias y ninguna limpieza"
+PRIMERA_LIMPIEZA=si corre ll-limpia-1 "$L"; corre ll-base-4 "$S/respaldar-base.sh"; corre ll-arch-4 "$S/respaldar-archivos.sh"; corre ll-limpia-2 "$L"; si $RC "almacen sano, con su limpieza"
+corre ll-ver "$S/ver-copias.sh"; d="$(date -u -d '60 days ago' +%F)"; grep -qx "La mas vieja: base $d, archivos $d" "$W/reg/ll-ver.log"; si $? "la fecha del papel: tras limpiar, la mas vieja sigue siendo la del primer dia"
+corre ll-base-5 "$S/respaldar-base.sh"; corre ll-base-6 "$S/respaldar-base.sh"; si $RC "y dos copias mas despues de la lista"
+rs snapshots --json | jq -r '.[] | "\(.id) \(.tags[0]) \(.time[0:19])"' | sort -k3 > "$W/llave.txt"
+hace() { date -u -d "$1" +%Y-%m-%dT%H:%M:%S; }
+esconde() { # NOMBRE  condicion de awk sobre "id tipo fecha"
+  rm -rf "$W/llave/$1"; cp -r "$W/llave/sano" "$W/llave/$1"; export RESTIC_REPOSITORY="$W/llave/$1"
+  awk -v c15="$(hace '15 days ago')" -v l="$(awk '$2=="limpieza"{f=$3} END{print f}' "$W/llave.txt")" -v u="$(tail -n 1 "$W/llave.txt" | cut -d' ' -f1)" "$2 {print \$1}" "$W/llave.txt" \
+    | while read -r i; do rm "$W/llave/$1/snapshots/$i" 2>/dev/null || rm "$W/llave/$1/snapshots/${i:0:2}/$i"; done; }
+alerta() { [ "$RC" -ne 0 ] && grep -q "$2" "$W/reg/$1.log" && [ "$(avisos "$1$X")" = "/start,/fail" ]; }
+esconde nada 0; avi c0; corre c0 "$L"; si $RC "control: sin esconder nada, la limpieza sale bien"
+esconde viejas-listas '$2 == "limpieza" || $3 < c15'; cp -r "$W/llave/viejas-listas" "$W/llave/vl2"
+avi c1; corre c1 "$L"; alerta c1 'ALERTA: faltan .* No se limpio nada'; si $? "esconde las copias viejas Y las listas: la limpieza avisa"
+export RESTIC_REPOSITORY="$W/llave/vl2"; avi c2; corre c2 "$S/respaldar-base.sh"; alerta c2 'ALERTA: faltan [0-9]* copias'; si $? "y antes del domingo ya aviso el respaldo de la base"
+n="$(rs snapshots --tag base --json | jq length)"; avi c3; corre c3 "$S/respaldar-archivos.sh"; alerta c3 'ALERTA: faltan'; si $? "y el de los archivos"
+avi c4; corre c4 "$S/respaldar-base.sh"; alerta c4 'ALERTA: faltan' && [ "$(rs snapshots --tag base --json | jq length)" = $((n + 1)) ]; si $? "sigue avisando en cada corrida, y cada copia se guarda igual"
+avi c5; PRIMERA_LIMPIEZA=si corre c5 "$L"; [ $RC -eq 0 ] && corre c5b "$S/respaldar-base.sh"; si $RC "si el dueño lo acepta con la casilla, dejan de avisar"
+esconde todas-base '$2 == "limpieza" || $2 == "base"'; avi c6; corre c6 "$S/respaldar-base.sh"; alerta c6 "ALERTA: "; si $? "esconde todas las de la base y las listas: el respaldo avisa"
+esconde semana '$2 == "base" && $3 > l && $1 != u'; avi c7; corre c7 "$S/respaldar-base.sh"; alerta c7 'ALERTA: faltan 1 copias'; si $? "esconde una copia de esta semana, que no esta en ninguna lista: avisa"
+# Deja a la vista una lista vieja y solo lo que ella nombra.
+esconde lista-vieja '$2 == "limpieza" || $3 < c15'; mkdir "$W/vieja"; rs snapshots --json | jq -r '.[] | select(.tags[0] != "limpieza") | .id' | LC_ALL=C sort > "$W/vieja/lista.txt"
+rs backup -q --host respaldo --tag limpieza --time "$(date -u -d '20 days ago' '+%F %T')" "$W/vieja" >/dev/null 2>&1
+avi c8; corre c8 "$L"; alerta c8 'ALERTA: '; si $? "deja a la vista solo una lista antigua y lo que ella nombra: la limpieza avisa"
+esconde solo-lista-vieja '$2 == "limpieza"'; rs snapshots --json | jq -r '.[].id' | LC_ALL=C sort > "$W/vieja/lista.txt"
+rs backup -q --host respaldo --tag limpieza --time "$(date -u -d '20 days ago' '+%F %T')" "$W/vieja" >/dev/null 2>&1
+avi c9; corre c9 "$L"; alerta c9 'ALERTA: la lista de la ultima limpieza es vieja'; si $? "no falta nada, pero la lista tiene 20 dias: tambien avisa"
+avi c10; corre c10 "$S/respaldar-base.sh"; si $RC "sin falsa alarma: por eso solo, el respaldo no sale en rojo"
+grep -q 'no esta la lista' "$G" && grep -q 'la lista de la ultima limpieza es vieja' "$G" && grep -q 'no habia ninguna copia anterior' "$G"; si $? "la guia explica las alertas nuevas"
 
 echo "== restauracion entera en un proyecto nuevo"
 export DESTINO_SERVIDOR=127.0.0.1 DESTINO_USUARIO=${PRE}admin DESTINO_CLAVE="admin$X"
@@ -337,7 +393,7 @@ PY
 TZ=UTC xargs -P 8 -d '\n' -I{} restic backup -q --host respaldo --tag base --time {} "$W/poco" < "$W/fechas.txt" >/dev/null 2>"$W/ret.log"
 hay() { restic snapshots --tag base --json | jq -r '.[].time[0:19]' | sort; }
 hay > "$W/todas.txt"; echo "        copias antes: $(wc -l < "$W/todas.txt")"
-corre ret-guarda "$L"; [ $RC -ne 0 ] && grep -q '15 dias' "$W/reg/ret-guarda.log"; si $? "copias viejas y sin lista anterior: no limpia sin permiso"
+corre ret-guarda "$L"; [ $RC -ne 0 ] && grep -q 'no esta la lista' "$W/reg/ret-guarda.log"; si $? "copias viejas y sin lista anterior: no limpia sin permiso"
 cat > "$W/falso/restic" <<FIN
 #!/usr/bin/env bash
 [ "\$1" != check ] || { echo 'Fatal: connection reset'; exit 1; }
@@ -349,6 +405,7 @@ corre ret "$L"; si $RC "la siguiente NO se acusa a si misma: termina bien, sin m
 hay > "$W/quedan.txt"; python3 "$AQUI/retencion.py" < "$W/todas.txt" > "$W/deben.txt"
 echo "        quedan $(wc -l < "$W/quedan.txt"), deben quedar $(wc -l < "$W/deben.txt")"
 [ -s "$W/deben.txt" ] && diff "$W/deben.txt" "$W/quedan.txt"; si $? "quedan EXACTAMENTE las prometidas"
+[ "$(head -c 10 "$W/quedan.txt")" = 2025-12-31 ]; si $? "la fecha del papel: pasado el año, la mas vieja es de hace 11 o 12 meses"
 
 fi
 echo "== secretos y datos en los registros"

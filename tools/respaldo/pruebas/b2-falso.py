@@ -18,7 +18,7 @@ API = sim.API_URL
 # llamadas, y rechazaría cualquier llave limitada a un bucket. Se lo pasamos.
 de_verdad = sim._assert_account_auth
 en_curso = [None]
-sim._assert_account_auth = lambda *a, **k: de_verdad(*a, **{**k, "bucket_id": k.get("bucket_id") or en_curso[0]})
+sim._assert_account_auth = lambda *a, **k: de_verdad(*a, **(k if len(a) > 4 else {**k, "bucket_id": k.get("bucket_id") or en_curso[0]}))
 
 
 class H(BaseHTTPRequestHandler):
@@ -57,11 +57,15 @@ class H(BaseHTTPRequestHandler):
                 return r
             return self.atender(sube)
         d = json.loads(cuerpo); op = self.path.rsplit("/", 1)[1]
+        if op == "b2_cambiar_regla":   # solo de la prueba: alguien cambia la regla de todos los buckets
+            for b in sim.bucket_name_to_bucket.values(): b.lifecycle_rules[0]["daysFromHidingToDeleting"] = d["dias"]
+            return self.responder(200, {})
         en_curso[0] = d.get("bucketId") or sim.file_id_to_bucket_id.get(d.get("fileId"))
         def f():
             if op == "b2_create_bucket":
                 return sim.create_bucket(API, tok, d["accountId"], d["bucketName"], d["bucketType"],
                                          lifecycle_rules=d["lifecycleRules"], is_file_lock_enabled=d["fileLockEnabled"])
+            if op == "b2_list_buckets": return sim.list_buckets(API, tok, d["accountId"], d["bucketId"])
             if op == "b2_update_bucket":
                 r = d["defaultRetention"]
                 return sim.update_bucket(API, tok, d["accountId"], d["bucketId"], bucket_type="allPrivate",
