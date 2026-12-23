@@ -24,6 +24,7 @@
 #                                                       tabla nueva (abajo)
 #   … --tabla-de-git                                    rehace la tabla de
 #                                                       «antes» (abajo)
+#   (con una opción que no conoce no escribe nada: lo dice y sale 2)
 #
 # LAS DOS PARTES SE GENERAN, no se editan a mano. Lo que llevan sale de:
 #
@@ -643,6 +644,19 @@ def huella_forma(orden, forma):
 def main():
     args = sys.argv[1:]
     dir_capas, destino = DOCS, os.path.join(DOCS, 'arreglos')
+    # una opción que no existe (o una mal escrita: «--comprovar») no puede acabar escribiendo las dos partes
+    i = 0
+    while i < len(args):
+        if args[i] in ('--capas', '--destino') and i + 1 < len(args):
+            i += 2
+        elif args[i] in ('--comprobar', '--forma', '--tabla-de-git'):
+            i += 1
+        else:
+            print('arreglo-23dic: no conozco «%s». Sin opciones escribe las dos partes; --comprobar dice si las que hay son '
+                  'las que salen de las capas (y no escribe nada); --capas <dir> y --destino <dir> cambian de dónde lee y '
+                  'dónde escribe; --forma saca la consulta que mide la tabla nueva; --tabla-de-git rehace la tabla de antes.'
+                  % args[i])
+            return 2
     if '--capas' in args:
         dir_capas = os.path.abspath(args[args.index('--capas') + 1])
     if '--destino' in args:
