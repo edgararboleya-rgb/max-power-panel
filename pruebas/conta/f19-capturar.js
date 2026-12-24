@@ -795,7 +795,7 @@ guiones.sinfoto_otra = guion('sinfoto_otra', `
   // sinfoto_mano
   { const [a, s, fr, asi] = guiones.sinfoto_mano, i = de(a, 'POS DEBIT 0034 ZZ FERRE OCALA FL'), rec = (i.t || {}).rec || {};
     if (!i.f || i.f.motivo !== 'sin_ticket' || i.t.clase !== 'comercio' || rec.accion !== 'gasto' || rec.sin_foto !== true || JSON.stringify(rec.datos) !== JSON.stringify({ cuenta: '5100', recibo: -1900034, proyecto_id: 'taller-ruiz-5b2n' })
-        || !/· «Anclas y tornillos» · sin foto\. No lo registro solo: el gasto dice «ZZ TORNILLERIA SOL» y el banco escribe «POS DEBIT 0034 ZZ FERRE OCALA FL»\. Si es la misma compra, toca «Así es»\.$/.test(rec.porque || ''))
+        || !/· «Anclas y tornillos» · sin foto\. No lo registro solo: el gasto dice «ZZ TORNILLERIA SOL» y el banco escribe «POS DEBIT 0034 ZZ FERRE OCALA FL», y no puedo asegurar que sea el mismo comercio\. Si es la misma compra, toca «Así es»\.$/.test(rec.porque || ''))
       throw new Error('guion sinfoto_mano: el cargo que llegó antes que su gasto debía seguir «sin ticket» en el banco y recomendarse con ese gasto, diciendo por qué no entra solo: ' + corto(i));
     if ((s.resp.registrados || []).length || !s.despues.ids.includes(i.f.movimiento_id)) throw new Error('guion sinfoto_mano: sin nada que lo confirme, la rutina no debía registrarlo: ' + corto(s.resp));
     if (fr.resp.hecho !== false || fr.resp.pide_motivo !== true || !fr.resp.freno || !/^Anotaste en Operaciones un gasto por este mismo monto \(.*, a la obra ZZ Taller Tres, sin foto\)\..* Si de verdad es otra compra, escribe por qué\.$/.test(fr.resp.por_que || '') || !fr.despues.ids.includes(i.f.movimiento_id))
@@ -826,7 +826,7 @@ guiones.sinfoto_otra = guion('sinfoto_otra', `
         || !/^Suscripción de QuickBooks \(el programa de contabilidad\): va a 6500 /.test(i.f.texto || '') || ((i.t || {}).ops || []).length !== 1)
       throw new Error('guion sinfoto_otra: el banco debía tener el cargo «sin ticket», con su texto y su botón de la suscripción: ' + corto(i.f));
     if (rec.accion !== 'gasto' || rec.sin_foto !== true || JSON.stringify(rec.datos) !== JSON.stringify({ cuenta: '5100', recibo: -1900037, proyecto_id: 'taller-ruiz-5b2n' })
-        || !/sin foto\. No lo registro solo: el gasto dice «ZZ PROGRAMA DE PLANOS» y el banco escribe «INTUIT \*QUICKBOOKS 800-446-8848 CA»\. Si es la misma compra, toca «Así es»\.$/.test(rec.porque || '')
+        || !/sin foto\. No lo registro solo: el gasto dice «ZZ PROGRAMA DE PLANOS» y el banco escribe «INTUIT \*QUICKBOOKS 800-446-8848 CA», y no puedo asegurar que sea el mismo comercio\. Si es la misma compra, toca «Así es»\.$/.test(rec.porque || '')
         || (s.resp.registrados || []).length || !s.despues.ids.includes(i.f.movimiento_id))
       throw new Error('guion sinfoto_otra: la tarjeta debía proponer el gasto de Operaciones sin registrarlo sola: ' + corto([i.t, s.resp])); }
 }
@@ -1094,8 +1094,8 @@ guiones.regla_volvio = guion('regla_volvio', `
   const REG = p => (p.resp.registrados || []).length + (p.resp.unidos || []).length, por = r => String((r || {}).porque || '').replace(/^.* · sin foto\. ?/, '');
   // los que preguntan con su «Así es»: la razón, a la letra; la rutina no los toca; y el toque los registra con ese gasto
   const PREGUNTA = {
-    regla_zelle: ['No lo registro solo: el banco dice que esto es un Zelle, no una compra. Si así pagaste ese gasto, toca «Así es». Además, el gasto dice «ZZ PINTOR LUNA» y el banco escribe «ZELLE PAYMENT TO ZZ PINTOR LUNA 7719».'],
-    regla_tienda: ['No lo registro solo: el gasto dice «ZZ FERRETERIA LOMA» y el banco escribe «ZZ GASOLINERA SUR 0072 OCALA FL». Si es la misma compra, toca «Así es».'],
+    regla_zelle: ['No lo registro solo: el banco dice que esto es un Zelle, no una compra. Si así pagaste ese gasto, toca «Así es». Además, el gasto dice «ZZ PINTOR LUNA» y el banco escribe «ZELLE PAYMENT TO ZZ PINTOR LUNA 7719», y no puedo asegurar que sea el mismo comercio.'],
+    regla_tienda: ['No lo registro solo: el gasto dice «ZZ FERRETERIA LOMA» y el banco escribe «ZZ GASOLINERA SUR 0072 OCALA FL», y no puedo asegurar que sea el mismo comercio. Si es la misma compra, toca «Así es».'],
     regla_otro_recibo: [/^No lo registro solo: hay otro recibo que puede ser de esa tienda esperando su cargo, con otro total \(«ZZ GRIFOS MAR», \$950\.00 del \d+ \w+\)\. Si este cargo es de ese recibo, corrige su total en la app; si es este gasto, toca «Así es»\.$/, [-1900079]],
   };
   for (const [n, [texto, otros]] of Object.entries(PREGUNTA)) { const [a, s, asi] = guiones[n], mov = a.resp.movimiento, rec = (a.despues.leer.tarjetas[mov] || {}).rec || {};
@@ -1113,7 +1113,7 @@ guiones.regla_volvio = guion('regla_volvio', `
       throw new Error('guion regla_co: el CO debía decirse una vez («CO #3») y el cargo entrar solo: ' + corto([rec, s.resp])); }
   // otra tienda en el cargo ya registrado: se pregunta, con los dos nombres
   { const [a, s, u] = guiones.regla_union, av = avisos(a)[0] || {}, bots = av.botones || [];
-    if (avisos(a).length !== 1 || !/^El gasto de ZZ FERRETERIA LUNA por \$118\.35 que anotaste en Operaciones el \d+ \w+ \(ZZ Casa Roble\) parece el cargo del \d+ \w+ que ya registraste, pero el gasto dice «ZZ FERRETERIA LUNA» y el banco escribe «ZZ MADERAS SOL 0074 OCALA FL»\. ¿Es la misma compra\?$/.test(av.texto || '')
+    if (avisos(a).length !== 1 || !/^El gasto de ZZ FERRETERIA LUNA por \$118\.35 que anotaste en Operaciones el \d+ \w+ \(ZZ Casa Roble\) parece el cargo del \d+ \w+ que ya registraste, pero el gasto dice «ZZ FERRETERIA LUNA» y el banco escribe «ZZ MADERAS SOL 0074 OCALA FL», y no puedo asegurar que sea el mismo comercio\. ¿Es la misma compra\?$/.test(av.texto || '')
         || JSON.stringify(bots.map(b => [b.boton, b.op])) !== '[["Sí, es este",{"une":true}],["Son dos compras",{"no":true}]]' || REG(s) || avisos(s).length !== 1 || u.resp.hecho !== true || u.resp.que !== 'une' || avisos(u).length)
       throw new Error('guion regla_union: con otro comercio en el banco no debía unirse solo, sino preguntarse arriba con los dos nombres: ' + corto([av, s.resp, u.resp])); }
   // un recibo con su foto por ese monto ya en el libro: sin botones, y «Casar otra vez» lo casa

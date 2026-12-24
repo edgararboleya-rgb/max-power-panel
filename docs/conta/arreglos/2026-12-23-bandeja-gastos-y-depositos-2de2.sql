@@ -177,8 +177,8 @@ declare
     array['fn_bandeja_espera_llano(text,text,date,numeric,boolean)', '-', '558c7c371be72d11fa8d4827ca44c607', 'c17', '0010'],
     array['fn_bandeja_freno_llano(text,text)', '60a3e4c6b1506a334b38921e69126198', '33b2e14c0b1fa2d3a20d35f19155f05b', 'c17', '0010'],
     array['fn_bandeja_cat()', 'bddd1c07d498deda17877e80159dc4ab', 'e36187d1f6f2d6579ba60aef43806fa0', 'c17', '0010'],
-    array['fn_bandeja_deposito_exacto(uuid,jsonb)', '-', '5c5da18a36544b081469c5ff329448bc', 'c17', '0010'],
-    array['fn_bandeja_nombra_palabras(text,boolean)', '-', 'fe6fbaf45b0f6e94953f57d637dd6ef5', 'c17', '0010'],
+    array['fn_bandeja_deposito_exacto(uuid,jsonb)', '-', '9f7bd87b12080cd24e249ee6907b403d', 'c17', '0010'],
+    array['fn_bandeja_nombra_palabras(text,boolean)', '-', '1e965eb482e03540da202adf0a17e627', 'c17', '0010'],
     array['fn_bandeja_nombra_cuadra(text[],text[],boolean)', '-', 'a588023f650736d9a1b4d5b89ea1af45', 'c17', '0010'],
     array['fn_bandeja_nombra(text,text)', '-', '19b70b17e485180534a29b28e06abc25', 'c17', '0010'],
     array['fn_bandeja_no_compra(text,text,numeric,text,text)', '-', 'aff9c223257c859ce7fb6b15ff4643ae', 'c17', '0010'],
@@ -191,14 +191,15 @@ declare
     array['fn_bandeja_sin_foto(uuid)', '-', '2af7669520abcc5c045f1c4c2c1096fe', 'c17', '0010'],
     array['fn_bandeja_gasto_claro(jsonb)', '-', '7a612b15af008b74cf6df113677be596', 'c17', '0010'],
     array['fn_bandeja_sin_foto_validar(numeric,jsonb,jsonb)', '-', '4a8d0d584a97ac6b13bbc7114f013d4c', 'c17', '0010'],
-    array['fn_bandeja_sin_foto_rec(uuid,jsonb)', '-', 'b2303fc303927f69250b80f492c6b243', 'c17', '0010'],
-    array['fn_bandeja_en_banco(jsonb)', '-', '8d5a20d8614a981678b94b4905a10a28', 'c17', '0010'],
+    array['fn_bandeja_sin_foto_rec(uuid,jsonb)', '-', 'f03195b2231e2cd7048b1a96b3247ea7', 'c17', '0010'],
+    array['fn_bandeja_en_banco(jsonb)', '-', '0edb76f9e2f552e17a8b174e642fccde', 'c17', '0010'],
     array['fn_bandeja_unir(uuid,bigint,jsonb)', '-', '92af35e09f7eb5270c13a397b70b7d4d', 'c17', '0010'],
     array['fn_bandeja_validar(uuid,text,jsonb)', '32c06365512fe95324ddbb604a7c52d9', '444039a3208be513d12152ca32dd6c58', 'c17', '0010'],
     array['fn_bandeja_recordar(uuid,text,jsonb,boolean,text)', 'a573b42b110a8a0f2035cd36fb853933', 'eade74be6cec5c98b91e4daf70dce283', 'c17', '0010'],
     array['fn_bandeja_config(jsonb)', '65fb37b7a34c96a667fd7b239cadbcbd', 'b707b6921932083fc5ef789add9bbb37', 'c17', '0010'],
     array['fn_bandeja_puerta(uuid,text,jsonb,text)', 'e98a687d3e807a8c309495bdbd552791', 'd0e140f9c0e60c46823bf235ef34aecc', 'c17', '0010'],
     array['fn_bandeja_hacer(uuid,text,jsonb,jsonb)', '65a48b25398a6fbc3c14af70fe51e9a1', '627f72dc08933d7fb5046ec15d32637d', 'c17', '0010'],
+    array['fn_bandeja_anotar(uuid,jsonb)', '6c401db6c00bdab36df8634fcead4873', '8012572c0520b6d8f94e47ab96e4d08e', 'c17', '0010'],
     array['fn_bandeja_recomendar(uuid,jsonb)', '32370246eb36fdc233bfca3bf82b8c80', '3eeefc7797786593e71a5b2e25fbbb95', 'c17', '0010'],
     array['fn_bandeja_recibos(jsonb)', 'a0977d5eab458f6242054425459a843b', '21c47c958b01e720e45ac7b6f03ca09e', 'c17', '0010'],
     array['fn_bandeja_solo(jsonb)', 'a5ecd41148cb99e7dadd1cbd7f3418f7', '2846b5cfeaa6332eb3ca96baff14d8e8', 'c17', '0010'],
@@ -206,7 +207,7 @@ declare
     array['fn_bandeja_frase_mia(text)', '-', 'bdc435feca4e00d613ebb74663a85485', 'c17', '0000'],
     array['fn_bandeja_dimelo_guardar(uuid,uuid,text,boolean,jsonb,jsonb,jsonb,text,text,text,jsonb,text)', '6bbecce1ae9acd6b44c2ca791c833540', '666b199858afa8dac26cd6aca532a15d', 'c17', '0000'],
     array['fn_bandeja_aprobar(uuid,jsonb)', '23c78edf427409c20749dbf3b8b8ed76', 'b2e552fb5a8dc8728e7baa5fc695d26a', 'c17', '0010'],
-    array['fn_bandeja_uniones(text[])', '-', '50d79b0aad158fe0795f01ad9014dd4d', 'c17', '0010'],
+    array['fn_bandeja_uniones(text[])', '-', 'aef4b9363e12f1d5e73f8b0713075dd7', 'c17', '0010'],
     array['fn_bandeja_leer(jsonb)', 'ae4932bd800fc521968d20b6f8c60114', '2789cdcf9cb936d769ab9a7b71904e54', 'c17', '0010'],
     array['fn_bandeja_solo_de_mas()', '-', '085a024b359d75cb6d9424e3e093ab34', 'c17', '0010'],
     array['fn_bandeja_control()', 'a48f7f10054b4b891f2dccc8c1130070', '63c55714bec766beb866ad93e8196afc', 'c17', '0010']];
@@ -967,10 +968,14 @@ begin
       end if;
     end if;
   end if;
-  -- 6. (24-dic) quien lo deposita es UN PROCESADOR DE TARJETAS: es lo que los clientes pagaron con tarjeta, aunque ninguna factura
-  --    case con él (la comisión no es de las conocidas, o la factura no está en el libro). PayPal no: ahí también cae lo de cada uno
+  -- 6. (24-dic) quien lo deposita es UN PROCESADOR DE TARJETAS: casi siempre es lo que los clientes pagaron con tarjeta, aunque
+  --    ninguna factura case con él (la comisión no es de las conocidas, o la factura no está en el libro). PayPal no: ahí también cae
+  --    lo de cada uno. (Tercera revisión) Pero las mismas empresas devuelven impuestos (TurboTax es de Intuit), devuelven cobros y
+  --    prestan dinero: si el banco escribe algo de eso, frena igual y no se dice que lo pagó un cliente
   if c->>'clase' = 'procesador' and c->>'proc' in ('INTUIT', 'STRIPE', 'SQUARE', 'CLOVER', 'WORLDPAY', 'TARJETAS') then
-    return format('quien lo deposita es %s: es lo que tus clientes te pagan con tarjeta',
+    return format(case when upper(concat_ws(' ', m.desc_norm, m.memo)) ~ '(TAX|REFUND|CAPITAL|LOAN)'
+                       then 'quien lo deposita es %s, y por lo que escribe el banco puede ser una devolución o un préstamo'
+                       else 'quien lo deposita es %s: casi siempre es lo que tus clientes te pagan con tarjeta' end,
                   case when c->>'proc' = 'TARJETAS' then 'el servicio que te cobra las tarjetas' else c->>'nombre' end);
   end if;
   return null;
@@ -983,7 +988,7 @@ $mx_l23$;
 grant  execute on function public.fn_bandeja_deposito_exacto(uuid, jsonb) to authenticated;
 $mx_l23$;
   execute $mx_l23$
-comment on function public.fn_bandeja_deposito_exacto(uuid, jsonb) is 'c17: (C-F45) lo que hay por cobrar que casa JUSTO con un depósito (un cobro anotado sin su depósito, una factura por ese monto fechada hasta 3 días después —con saldo en el libro, o emitida, sin cobrar y todavía fuera del libro—, varias que lo suman, un pagador de un cliente, lo recordado de ese remitente como cobro, o un remitente que se llama como un cliente con facturas por cobrar, o un procesador de tarjetas: lo que pagan los clientes), en una frase llana; nulo si no hay nada. Solo lee.';
+comment on function public.fn_bandeja_deposito_exacto(uuid, jsonb) is 'c17: (C-F45) lo que hay por cobrar que casa JUSTO con un depósito (un cobro anotado sin su depósito, una factura por ese monto fechada hasta 3 días después —con saldo en el libro, o emitida, sin cobrar y todavía fuera del libro—, varias que lo suman, un pagador de un cliente, lo recordado de ese remitente como cobro, o un remitente que se llama como un cliente con facturas por cobrar, o un procesador de tarjetas: casi siempre, lo que pagan los clientes; si el banco escribe una devolución o un préstamo, se dice eso), en una frase llana; nulo si no hay nada. Solo lee.';
 $mx_l23$;
 
   v_paso := 'fn_bandeja_nombra_palabras(text,boolean)';
@@ -1322,11 +1327,13 @@ begin
     return array['=' || split_part(substr(c_cadena, k + length(y) + 2), '|', 1)] || v_it;
   end if;
   -- EL CORTE DEL BANCO: escribe el nombre en veinte letras justas y le pega la ciudad («… THE HOME DEPO» + «OCALA FL»). Donde cayó (la
-  -- letra veinte, o una antes por cada signo del procesador) lo de la izquierda tiene que ser, exacto, el comienzo de una cadena
-  -- (o la cadena y «OF» con el comienzo de esa ciudad: «LOWE S OF PALM» + «PALM COAST FL»), y lo de la derecha, una ciudad
-  -- conocida con su estado
-  if q > s then
-    for j in reverse 20 .. 20 - least(v_menos + 1, 3) loop
+  -- letra veinte, o la de antes) lo de la izquierda tiene que ser, exacto, el nombre de una cadena al que le faltan como mucho dos
+  -- letras (o la cadena y «OF» con el comienzo de esa ciudad: «LOWE S OF PALM» + «PALM COAST FL»), y lo de la derecha, una ciudad
+  -- conocida con su estado. (24-dic, tercera revisión) Y SIN PROCESADOR DELANTE (v_menos cuenta sus signos): con «APLPAY SQ *» quedan
+  -- ocho letras, y «CITY ELEC…» o «HARBOR FR…» puede ser otro negocio: una cadena no cobra con el procesador de otro. Con procesador,
+  -- o con más letras de menos, se pregunta
+  if q > s and v_menos = 0 then
+    for j in reverse 20 .. 19 loop
       continue when j >= length(v0) or j <= f[s] - length(w[s]) or j >= f[q];
       -- (con una palabra partida, el corte es ahí; entre dos palabras, solo si es «OF» y el comienzo de la ciudad)
       z := '';
@@ -1357,10 +1364,14 @@ begin
         if k > 0 and split_part(z, '>', 3) = '' and left(replace(y, ' ', ''), length(x)) = x then
           return array['=' || split_part(substr(c_cadena, k + length(split_part(z, '>', 1)) + 2), '|', 1), '~' || y, '~' || w[q]];
         end if;
-      elsif length(z) >= 8 and z <> 'NORTHERN' then
-        k := position('|' || z in c_cadena);
-        if k > 0 and substr(v0, j, 1) <> ' ' and substr(v0, j + 1, 1) <> ' ' then
-          return array['=' || split_part(split_part(substr(c_cadena, k + 1), '|', 1), '=', 2), '~' || y, '~' || w[q]];
+      elsif length(z) >= 8 and position('|' || z in c_cadena) > 0 and substr(v0, j, 1) <> ' ' and substr(v0, j + 1, 1) <> ' ' then
+        -- (de los nombres de cadena que empiezan así, el más corto: el que menos letras pierde)
+        select split_part(t.n, '=', 2) into x
+          from unnest(string_to_array(c_cadena, '|')) as t(n)
+         where left(split_part(t.n, '=', 1), length(z)) = z and length(split_part(t.n, '=', 1)) - length(z) <= 2
+         order by length(split_part(t.n, '=', 1)) limit 1;
+        if x is not null then
+          return array['=' || x, '~' || y, '~' || w[q]];
         end if;
       end if;
     end loop;
@@ -2389,10 +2400,12 @@ begin
     if coalesce((select k.regla_obra = 'prohibida' from cuentas k where k.codigo = e->>'cuenta'), false) then
       e := e - 'obra' - 'co';
     end if;
-    -- (24-dic) LOS DOS NOMBRES, cuando no son el mismo: lo que el gasto dice y lo que escribe el banco, para que Edgar decida
+    -- (24-dic) LOS DOS NOMBRES, cuando no se puede asegurar que sean el mismo: lo que el gasto dice y lo que escribe el banco, para
+    -- que Edgar decida. La frase es una sola y vale siempre: también con «Home Depot» y «THE HOME DEPOT» cortado o con un procesador
     v_nom := case when coalesce((e->>'nombra')::boolean, false) then null
                   when e->>'proveedor' is null then format('el gasto no dice en qué comercio fue, y el banco escribe «%s»', btrim(coalesce(m.descripcion, '')))
-                  else format('el gasto dice «%s» y el banco escribe «%s»', left(e->>'proveedor', 60), btrim(coalesce(m.descripcion, ''))) end;
+                  else format('el gasto dice «%s» y el banco escribe «%s», y no puedo asegurar que sea el mismo comercio',
+                              left(e->>'proveedor', 60), btrim(coalesce(m.descripcion, ''))) end;
     v_lin := concat_ws(' · ', 'De Operaciones', fn_bandeja_dia((e->>'fecha')::date), e->>'obra', fn_bandeja_co(e->>'co'),
                        '«' || left(e->>'nota', 80) || case when length(e->>'nota') > 80 then '…' else '' end || '»', 'sin foto') || '.';
     -- (lo que Edgar deshizo no entra solo otra vez ni se le afirma: se le ofrece el mismo gasto, con un botón)
@@ -2410,12 +2423,11 @@ begin
       return jsonb_build_object(
         'fuente', 'app', 'sin_foto', true, 'pill', case when v_suyo then 'Lo deshiciste' else '¿Es este?' end,
         'aviso', case when v_des
-                      then format('%s Anotaste en Operaciones un gasto que cuadra con él: %s de %s, el %s%s. %s:',
+                      then format('%s Anotaste en Operaciones un gasto que cuadra con él: %s de %s, el %s%s.',
                                   case when v_suyo then 'Deshiciste el registro de este cargo.'
                                        else 'Este cargo ya estuvo en el libro y volvió a la Bandeja (el recibo con que estaba se anuló o cambió).' end,
                                   v_usd, coalesce(e->>'proveedor', 'un comercio que no dice'),
-                                  fn_bandeja_dia((e->>'fecha')::date), coalesce(', a la obra ' || (e->>'obra'), ''),
-                                  case when v_suyo then 'Si era ese, únelo otra vez' else 'Si es ese, únelo' end)
+                                  fn_bandeja_dia((e->>'fecha')::date), coalesce(', a la obra ' || (e->>'obra'), ''))
                       -- (23-dic, C-F44) ya no manda a deshacer aquel registro: lo une a él con un botón
                       when sf->>'por' = 'ya_registrado'
                       then format('El gasto de %s que anotaste en Operaciones el %s%s cuadra con este cargo y con otro del %s que ya '
@@ -2432,7 +2444,9 @@ begin
                  || case when coalesce(v_nom, sf->>'no_compra', v_tie, v_esp) is not null
                          then ' Ojo: ' || concat_ws('; ', v_nom, 'el banco dice que es ' || (sf->>'no_compra') || ', no una compra', v_tie, v_esp) || '.'
                          else '' end
-                 || v_pre,
+                 || v_pre
+                 -- (24-dic, tercera revisión) y lo último, lo que manda al botón: sus dos puntos van pegados a él
+                 || case when v_des then case when v_suyo then ' Si era ese, únelo otra vez:' else ' Si es ese, únelo:' end else '' end,
         'elige', jsonb_build_array(jsonb_build_object('accion', 'gasto', 'datos', (v->'datos') - 'exacto',
                                                       'texto', v->>'texto',
                                                       'boton', case when v_des then 'Es ese gasto'
@@ -2540,8 +2554,12 @@ begin
   if x->>'por' in ('forma', 'anulado', 'parte') then
     return jsonb_build_object('nota', case x->>'por'
       when 'anulado' then format('Había un gasto de %s en Operaciones por este monto %s, pero está anulado: no lo uso.', v_usd, v_lin)
-      when 'parte' then format('Ojo: anotaste en Operaciones un gasto de ese comercio por %s %s, más que este cargo. Si este cargo es una '
-                               'parte de él, no lo uno solo: regístralo con su obra.', fn_bandeja_usd((x->>'total')::numeric), v_lin)
+      -- (24-dic, tercera revisión) «de ese comercio», solo si el banco lo nombra: aquí basta con que un nombre empiece por el otro
+      when 'parte' then format('Ojo: anotaste en Operaciones un gasto %s %s %s, más que este cargo. Si este cargo es una '
+                               'parte de él, no lo uno solo: regístralo con su obra.',
+                               case when fn_bandeja_nombra(x->>'proveedor', m.desc_norm) then 'de ese comercio por'
+                                    else 'de un comercio que se llama parecido, por' end,
+                               fn_bandeja_usd((x->>'total')::numeric), v_lin)
       else format('Anotaste en Operaciones un gasto por este monto %s, pero dice que se pagó %s: no lo uno a este cargo. Si sí es este, '
                   'corrige su forma de pago en Operaciones.', v_lin,
                   case x->>'metodo_pago' when 'efectivo' then 'en efectivo' when 'cuenta_proveedor' then 'a la cuenta del proveedor'
@@ -2556,18 +2574,20 @@ begin
                   where t->>'codigo' is distinct from 'sin_foto') then
     return null;
   end if;
+  -- (24-dic, tercera revisión) arreglado el gasto, el cargo cuadra con él y «se podrá registrar»: que entre solo depende además del
+  -- nombre, de que sea una compra y de la casilla, y eso no se promete
   return jsonb_build_object('fuente', 'app', 'sin_foto', true, 'pill', 'Gasto de Operaciones',
     'aviso', case x->>'por'
       when 'otro_total' then format('Anotaste en Operaciones un gasto parecido %s por %s, y el banco cobró %s. Si es el mismo, corrige el '
-                                    'total del gasto en Operaciones y este cargo entra con su obra.', v_lin,
+                                    'total del gasto en Operaciones y este cargo se podrá registrar con su obra.', v_lin,
                                     fn_bandeja_usd((x->>'total')::numeric), v_usd)
       when 'tarjeta' then format('Anotaste en Operaciones un gasto por este monto %s, pero dice que se pagó con la tarjeta ····%s, que es de '
-                                 'otra cuenta (o no está dada de alta): corrígelo en el gasto y este cargo entra con su obra.', v_lin,
+                                 'otra cuenta (o no está dada de alta): corrígelo en el gasto y este cargo se podrá registrar con su obra.', v_lin,
                                  right(regexp_replace(coalesce(x->>'ultimos4', ''), '[^0-9]', '', 'g'), 4))
       when 'sin_obra' then format('Anotaste en Operaciones un gasto por este monto (%s%s), pero sin obra: ponle su obra allí y este cargo '
-                                  'entra con ella.', fn_bandeja_dia((x->>'fecha')::date), coalesce(', «' || left(x->>'nota', 60) || '»', ''))
+                                  'se podrá registrar con ella.', fn_bandeja_dia((x->>'fecha')::date), coalesce(', «' || left(x->>'nota', 60) || '»', ''))
       else format('Anotaste en Operaciones un gasto por este monto %s, pero su categoría (%s) no dice a qué cuenta va: corrígela en el '
-                  'gasto y este cargo entra con su obra.', v_lin, coalesce('«' || (x->>'categoria') || '»', 'no tiene')) end);
+                  'gasto y este cargo se podrá registrar con su obra.', v_lin, coalesce('«' || (x->>'categoria') || '»', 'no tiene')) end);
 end $$;
 $mx_l23$;
   execute $mx_l23$
@@ -2775,11 +2795,13 @@ begin
     v_g := format('El gasto%s por %s que anotaste en Operaciones el %s (%s)', coalesce(' de ' || e.proveedor, ''), fn_bandeja_usd(e.total),
                   fn_bandeja_dia(e.fecha), e.obra);
     v_p := format(' parece el cargo del %s que ya registraste', fn_bandeja_dia((c0->>'fecha')::date));
-    -- (24-dic) LOS DOS NOMBRES, si no son el mismo, y qué es el cargo si no es una compra: con el primer motivo que sea, se dice
+    -- (24-dic) LOS DOS NOMBRES, si no se puede asegurar que sean el mismo (la misma frase que la tarjeta del cargo), y qué es el cargo
+    -- si no es una compra: con el primer motivo que sea, se dice
     v_nom := concat_ws('; ',
                case when v_por <> 'dos_cargos' and not coalesce((c0->>'nombra')::boolean, false)
                     then case when e.proveedor is null then format('el gasto no dice en qué comercio fue, y el banco escribe «%s»', btrim(coalesce(c0->>'descripcion', '')))
-                              else format('el gasto dice «%s» y el banco escribe «%s»', left(e.proveedor, 60), btrim(coalesce(c0->>'descripcion', ''))) end end,
+                              else format('el gasto dice «%s» y el banco escribe «%s», y no puedo asegurar que sea el mismo comercio',
+                                          left(e.proveedor, 60), btrim(coalesce(c0->>'descripcion', ''))) end end,
                case when v_por <> 'dos_cargos' and c0 ? 'no_compra' then format('el banco dice que ese cargo es %s, no una compra', c0->>'no_compra') end);
     -- (los botones de siempre, de UN candidato)
     v_si := jsonb_build_object('boton', 'Sí, es este', 'op', jsonb_build_object('une', true),
@@ -4590,6 +4612,127 @@ $mx_l23$;
 comment on function public.fn_bandeja_hacer(uuid, text, jsonb, jsonb) is 'c17: «Así es»: valida una acción de la lista cerrada y la registra por la puerta de c6 (o de c10) que corresponde, SIEMPRE primero sin motivo: si la puerta frena (o esta capa: un depósito que el banco dice de un prestamista o del propio Edgar no entra como dinero de un cliente), devuelve lo que dijo (en llano) y la huella de ese freno, y un motivo solo lo levanta con ella. Devuelve {hecho: true, …} o {hecho: false, por_que, pide_motivo, freno, pide_obra, campos}; nada queda a medias. Deja el rastro en bandeja_hechos y, al cobrar, lo deja dicho en Proyectos. (C-F45) «Es mío, no de la empresa» en un depósito (personal con tipo «mio»): si c6 solo supone un pago a cuenta y nada por cobrar casa justo, entra en una llamada con su línea (la escrita, o la de la regla de ese remitente); si algo casa justo (fn_bandeja_deposito_exacto), frena siempre y lo dice (`exacto`), también para la devolución, el aporte y el otro ingreso. (Cierre de la revisión del 23-dic) El porqué de «es mío» pide al menos 3 letras o números (con menos, no registra y lo dice; el freno que hubiera sale igual, con su huella); si lo que casa justo es una factura que no está en el libro, el «Ojo» no manda a cobrarla (esa puerta la rechaza): dice que lo deje esperando y avise; y con fuente «solo» o «esperan» no entra lo que tiene un registro deshecho en Banco.';
 $mx_l23$;
 
+  v_paso := 'fn_bandeja_anotar(uuid,jsonb)';
+  execute $mx_l23$
+create or replace function public.fn_bandeja_anotar(p_movimiento uuid, p_opciones jsonb default '{}'::jsonb) returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_quien uuid;
+  op      jsonb := case when jsonb_typeof(p_opciones) = 'object' then p_opciones else '{}'::jsonb end;
+  v_mas   boolean;
+  m       movimientos_banco;
+  q       contador_propuestas;
+  k       cuentas;
+  c       jsonb;
+  d       jsonb;
+  v_ia    boolean;
+  v_acc   text;
+  v_txt   text;
+  v_cta   text;
+  v_pid   text;
+  v_obra  text;
+  v_n     int;
+  v_id    uuid;
+  v_mem   jsonb;
+  v_num   text;
+  v_usd   text;
+begin
+  v_quien := fn_bandeja_quien();
+  v_mas := coalesce(op->>'fuente', '') = 'mas';
+  if p_movimiento is null then
+    raise exception using errcode = '22023', message = 'Falta el movimiento.';
+  end if;
+  perform pg_advisory_xact_lock(820261121, hashtext('bandeja:' || p_movimiento::text));
+  select * into m from movimientos_banco where id = p_movimiento;
+  if not found or m.estado not in ('casado', 'en_transito') or m.asiento_id is null
+     or (not v_mas and (m.estado <> 'casado' or m.casado_clase is distinct from 'clasificado')) then
+    return jsonb_build_object('hecho', false, 'movimiento_id', p_movimiento, 'por_que', 'Ese movimiento no quedó registrado.');
+  end if;
+  select * into q from contador_propuestas p
+   where p.movimiento_id = m.id and p.asiento_id = m.asiento_id and p.estado in ('aprobada', 'editada')
+   order by p.aprobado_el desc nulls last limit 1;
+  v_ia := found;
+  if not v_ia and not v_mas then
+    return jsonb_build_object('hecho', false, 'movimiento_id', m.id, 'por_que', 'Eso no lo registró la IA al aprobar su propuesta.');
+  end if;
+  select h.id into v_id from bandeja_hechos h where h.movimiento_id = m.id and h.asiento_id = m.asiento_id and h.deshecho_el is null limit 1;
+  select a.numero into v_num from asientos a where a.id = m.asiento_id;
+  v_usd := fn_bandeja_usd(abs(m.monto));
+  -- lo que entró, leído del asiento: las líneas que no son la del banco
+  select count(*), min(l.cuenta), min(l.proyecto_id) into v_n, v_cta, v_pid
+    from asiento_lineas l where l.asiento_id = m.asiento_id and l.cuenta <> m.cuenta;
+  if v_n <> 1 and not v_mas then
+    return jsonb_build_object('hecho', false, 'movimiento_id', m.id, 'asiento', v_num,
+                              'por_que', 'Quedó registrado repartido entre varias cuentas: para deshacerlo, pídeselo a quien te lleva la app.');
+  end if;
+  select * into k from cuentas k2 where k2.codigo = v_cta;
+  v_obra := (select p.nombre from proyectos p where p.id = v_pid);
+  if m.casado_clase = 'clasificado' and v_n = 1 and v_cta = '3200' and m.monto < 0 then
+    v_acc := 'personal';
+    d := jsonb_build_object('cuenta', v_cta);
+    v_txt := format('Es tuyo, no de la empresa: %s que salen como retiro tuyo (no es un gasto del negocio).', v_usd);
+  elsif m.casado_clase = 'clasificado' and v_n = 1 and m.monto < 0
+        and (k.tipo in ('costo', 'gasto', 'otro_gasto') or (k.tipo = 'activo' and k.codigo like '15%')) then
+    v_acc := 'gasto';
+    d := jsonb_strip_nulls(jsonb_build_object('cuenta', v_cta, 'proyecto_id', v_pid));
+    v_txt := case when k.tipo = 'activo'
+                  then format('Es la compra de un equipo que se queda en la empresa («%s»): %s. No es un gasto del mes.', fn_bandeja_cuenta_llana(v_cta), v_usd)
+                  else format('Es un gasto de «%s»%s: %s.', fn_bandeja_cuenta_llana(v_cta), coalesce(' de la obra ' || v_obra, ''), v_usd) end;
+  else
+    -- «a mano»: lo que quedó, dicho en llano por la clase de su casado y las cuentas de su asiento
+    v_acc := 'mano';
+    d := jsonb_strip_nulls(jsonb_build_object('clase', m.casado_clase, 'cuenta', case when v_n = 1 then v_cta end,
+                                              'proyecto_id', case when v_n = 1 then v_pid end));
+    v_txt := case
+      when m.casado_clase = 'transferencia' and v_n = 1
+        then format('Es dinero entre tus cuentas (con %s): %s. No es un gasto ni un ingreso.', coalesce(k.nombre, 'otra cuenta tuya'), v_usd)
+      when m.casado_clase = 'clasificado' and v_n = 1
+        then fn_bandeja_opcion_texto(jsonb_build_object('llamar', 'fn_banco_clasificar', 'args', jsonb_build_object('p_lineas',
+               jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('cuenta', v_cta, 'proyecto_id', v_pid))))), m.monto, m.id)
+      when m.casado_clase = 'clasificado'
+        then format('Lo repartiste entre %s: %s.',
+                    (select string_agg('«' || fn_bandeja_cuenta_llana(z.cuenta) || '»', ' y ' order by z.cuenta)
+                       from (select distinct l.cuenta from asiento_lineas l where l.asiento_id = m.asiento_id and l.cuenta <> m.cuenta) z), v_usd)
+      when m.casado_clase = 'cobro' then format('Es el cobro de un cliente: %s.', v_usd)
+      else format('Lo casaste a mano con lo que ya estaba en el libro: %s.', v_usd) end;
+  end if;
+  if v_ia then
+    d := d || jsonb_build_object('propuesta_ia', q.id);
+  end if;
+  c := fn_bandeja_contraparte(m.desc_norm, m.memo, m.monto, m.tipo_banco, m.cheque);
+  if v_id is null then
+    v_id := gen_random_uuid();
+    perform set_config('mx_bandeja.escribe', 'bandeja_hechos', true);
+    insert into bandeja_hechos (id, movimiento_id, accion, datos, texto, fuente, solo, memoria_clave, monto, asiento_id, corrio, por)
+    values (v_id, m.id, v_acc, d, v_txt, case when v_mas then 'mas' else 'recomendacion' end, false, c->>'clave', m.monto, m.asiento_id,
+            'pantalla', v_quien);
+    perform set_config('mx_bandeja.escribe', '', true);
+    if coalesce((op->>'recordar')::boolean, false) and v_acc in ('gasto', 'personal') then
+      v_mem := fn_bandeja_recordar(m.id, v_acc, d - 'propuesta_ia' - 'proyecto_id', case when op ? 'solo' then (op->>'solo')::boolean end, 'tarjeta');
+    end if;
+    if c ? 'clave' then
+      perform set_config('mx_bandeja.escribe', 'bandeja_memoria', true);
+      update bandeja_memoria set veces = veces + 1, ultima_vez = now() where clave = c->>'clave' and activa and accion = v_acc;
+      perform set_config('mx_bandeja.escribe', '', true);
+    end if;
+  end if;
+  return jsonb_strip_nulls(jsonb_build_object('hecho', true, 'hecho_id', v_id, 'movimiento_id', m.id, 'estado', m.estado,
+                                              'asiento_id', m.asiento_id, 'asiento', v_num, 'texto', v_txt, 'monto', m.monto,
+                                              'recordado', v_mem));
+end $$;
+$mx_l23$;
+  execute $mx_l23$
+revoke execute on function public.fn_bandeja_anotar(uuid, jsonb) from public, anon, service_role;
+$mx_l23$;
+  execute $mx_l23$
+grant  execute on function public.fn_bandeja_anotar(uuid, jsonb) to authenticated;
+$mx_l23$;
+  execute $mx_l23$
+comment on function public.fn_bandeja_anotar(uuid, jsonb) is 'c17: anota en el rastro de la Bandeja (bandeja_hechos) lo que quedó registrado por otro camino: lo que la IA de c8 registró al aprobar su propuesta desde la tarjeta nueva y, con {fuente: "mas"}, lo que Edgar registra por el camino de antes dentro de «Más opciones» («Según yo», «Otra cosa…»), para que salga en «Lo que contestaste estos días», se pueda deshacer y se recuerde como las demás respuestas. No toca el libro; dos veces no anota dos veces. Solo el dueño, con su sesión.';
+$mx_l23$;
+
   v_paso := 'fn_bandeja_recomendar(uuid,jsonb)';
   execute $mx_l23$
 create or replace function public.fn_bandeja_recomendar(p_movimiento uuid, p_ctx jsonb default null) returns jsonb
@@ -6332,7 +6475,7 @@ begin
   select u.creado_el,
          jsonb_strip_nulls(jsonb_build_object(
            'union', jsonb_build_object('recibo', u.recibo_id, 'movimiento_id', u.movimiento_id, 'fila', u.id, 'origen', u.origen,
-                                       'tiene_foto', x.foto),
+                                       'tiene_foto', x.foto, 'anulado', case when x.anulado then true end),
            'movimiento_id', u.movimiento_id, 'fecha', mb.fecha, 'monto', mb.monto, 'descripcion', mb.descripcion,
            'texto', case u.origen
                       when 'no' then format('Dijiste que el gasto%s del %s y el cargo del %s son dos compras.',
@@ -6341,9 +6484,11 @@ begin
                                                'estaba registrado. No moví el libro.', coalesce(' de ' || x.proveedor, ''),
                                                fn_bandeja_dia(x.fecha), coalesce(p.nombre, 'sin obra'), fn_bandeja_dia(mb.fecha))
                       else format('Gasto%s que anotaste en Operaciones el %s (%s): es el cargo del %s que ya estaba registrado. No moví '
-                                  'el libro; %s.', coalesce(' de ' || x.proveedor, ''), fn_bandeja_dia(x.fecha),
+                                  'el libro%s.', coalesce(' de ' || x.proveedor, ''), fn_bandeja_dia(x.fecha),
                                   coalesce(p.nombre, 'sin obra'), fn_bandeja_dia(mb.fecha),
-                                  case when x.foto then 'su foto queda como comprobante' else 'si subes su foto queda como comprobante' end) end,
+                                  case when x.anulado then '' when x.archivo then '; su foto queda como comprobante'
+                                       else '; si subes su foto queda como comprobante' end) end
+                    || case when x.anulado then ' Ojo: ese gasto está anulado en Operaciones.' else '' end,
            'el', u.creado_el, 'asiento', a.numero))
     from puente_en_banco u
     join movimientos_banco mb on mb.id = u.movimiento_id
@@ -6351,7 +6496,9 @@ begin
     left join proyectos p on p.id = btrim(r.proyecto_id)
     left join asientos a on a.id = u.asiento_id
     cross join lateral (select nullif(btrim(r.proveedor), '') as proveedor, coalesce(r.fecha, fn_fecha_miami(r.creado)) as fecha,
-                               (r.estado is distinct from 'sin_foto' or nullif(btrim(r.ruta), '') is not null) as foto) x
+                               nullif(btrim(r.ruta), '') is not null as archivo, coalesce(r.estado = 'anulado', false) as anulado,
+                               (r.estado is distinct from 'anulado'
+                                and (r.estado is distinct from 'sin_foto' or nullif(btrim(r.ruta), '') is not null)) as foto) x
    where u.origen = any (p_origenes) and u.suelto_el is null
      and (u.origen = 'no'
           or (a.camino not in ('reverso', 'reverso_automatico')
@@ -7328,7 +7475,7 @@ declare
     array['fn_bandeja_freno_llano(text,text)', '5ab01dedc895f1cd824383094eaced2f'],
     array['fn_bandeja_cat()', '23cd41db4c525f47bc1bc9a042585e27'],
     array['fn_bandeja_categorias()', '3c406aa0fd18077353512a14cf3e74b6'],
-    array['fn_bandeja_deposito_exacto(uuid,jsonb)', 'f246149ad710c7efd2b813ae242a5254'],
+    array['fn_bandeja_deposito_exacto(uuid,jsonb)', 'e9cc49955e49ac2feaaaeebba3eee676'],
     array['fn_bandeja_nombra_palabras(text,boolean)', 'c7aef1411ca775531d9677104d8c4000'],
     array['fn_bandeja_nombra_cuadra(text[],text[],boolean)', '94cac71daa84e5d6576fccd7561dc52c'],
     array['fn_bandeja_nombra(text,text)', 'eadd6f0d9e0a81e23e5cd76bc90e7a0b'],
@@ -7350,6 +7497,7 @@ declare
     array['fn_bandeja_config(jsonb)', 'dc52decfbdec7b2ffafea9502097915a'],
     array['fn_bandeja_puerta(uuid,text,jsonb,text)', 'ae8fd6bce878474ecfa07d66cf7325b5'],
     array['fn_bandeja_hacer(uuid,text,jsonb,jsonb)', 'cf6ce5b9c7858d9c37151841f4d2fd3e'],
+    array['fn_bandeja_anotar(uuid,jsonb)', 'ed2f14103db1e17e989a84b90d4b50be'],
     array['fn_bandeja_recomendar(uuid,jsonb)', 'e8c2722b251aa393c83ee229972084c6'],
     array['fn_bandeja_recibos(jsonb)', '50c4a774ce0c73114640bd442d3e1f38'],
     array['fn_bandeja_solo(jsonb)', '0585938f95c8837f580d80e3fe12284e'],

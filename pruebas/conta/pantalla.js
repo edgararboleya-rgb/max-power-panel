@@ -3412,10 +3412,17 @@ const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1co
 // (segunda vuelta) LOS GUIONES (F19.guiones): varios pasos seguidos del banco en una sola transacción (el recibo que llega después,
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
 const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null, acumula: false };
-function b19Reset() { B19.soloCola = null; B19.clasificaMano = false; B19.unirMano = null; B19.deshaceMano = null; B19.ultimoError = null; B19.tarea80 = null; B19.tope = false; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
+function b19Reset() { B19.mal51 = null; B19.casarMs = 0; B19.soloCola = null; B19.clasificaMano = false; B19.unirMano = null; B19.deshaceMano = null; B19.ultimoError = null; B19.tarea80 = null; B19.tope = false; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
   estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; estado.c17Visita = null; estado.c17Grande = false; estado.c17Obra = null; estado.c17Antes = false; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
+// (24-dic) los textos del cuadre «un movimiento, un casado» de c6 (fn_banco_control), con sus palabras: el que cura «Casar otra vez» y los que no
+const MAL51 = {
+  casar: (id, monto, num) => `el movimiento ${id} (2026-12-20 ${monto}) casa con el asiento ${num}, que se reversó: corre «Casar» (fn_banco_casar_todo), que lo pone con el asiento que lo sustituye o lo devuelve a la bandeja`,
+  devengo: (id, monto, num) => `el movimiento ${id} (2026-12-20 ${monto}) casa con el asiento ${num}, un devengo que el libro reversa solo el día 1 (reversible): no lo explica. Corre «Casar» (fn_banco_casar_todo), que lo devuelve a la bandeja`,
+  confirmada: (id, monto, num) => `el movimiento ${id} (2026-12-20 ${monto}) casa con el asiento ${num}, que se reversó, dentro de la conciliación confirmada de 2100-9919 al 2026-12-22: reábrela (fn_conciliacion_reabrir, con su motivo) y casa otra vez (fn_banco_casar_todo)`,
+  quitado: (id, monto) => `el movimiento ${id} (2100-9919 2026-12-20 ${monto} «ZZ VENTANAS ROCA 0075 OCALA FL») está casado y Plaid lo quitó (su lote «ZZ lote»): no fue. Des-cásalo (fn_banco_descasar, con su motivo): queda ignorado`,
+  suma: (id, monto) => `el movimiento ${id} (2026-12-20 ${monto}) casa con líneas que suman 0` };
 const NO_FN = fn => ({ status: 404, error: { code: 'PGRST202', message: `Could not find the function public.${fn} in the schema cache`, details: null, hint: null } });
 const b19Falta = que => ({ status: 400, error: { code: 'F19', message: `pantalla-f19.json no trae esa llamada (${que}): vuelve a capturar con f19-capturar.js o corrige la comprobación`, details: null, hint: null } });
 // (revisión del 9-dic) `B19.rastro`: lo que la rutina dejó escrito de lo que marcó (bandeja_config.solo_ultimo → cobradas), si la prueba lo pide
@@ -4090,7 +4097,7 @@ const CF43_TXT = (dia, usd, obra, co) => `Es el gasto que anotaste en Operacione
 const CF43_UNICO = CF43_TXT('14 dic', '$58.20', 'ZZ Obra Alfa PRUEBA', 'CO-2'), CF43_DOS = CF43_TXT('11 dic', '$77.00', 'ZZ Obra Beta PRUEBA', 'CO-1');
 const CF43_POR = 'De Operaciones · 14 dic · ZZ Obra Alfa PRUEBA · CO-2 · «tubo y cajas para el panel» · sin foto. No lo registro solo: la regla de esa categoría está sin confirmar.';
 const CF43_AVISO_DOS = 'El gasto de $77.00 que anotaste en Operaciones el 11 dic (ZZ Obra Beta PRUEBA) cuadra con dos cargos del banco: este y el del 12 dic. No lo registro solo: ¿es este?';
-const CF43_AVISO_CASI = 'Anotaste en Operaciones un gasto parecido (ZZ Obra Alfa PRUEBA, 15 dic) por $41.00, y el banco cobró $41.90. Si es el mismo, corrige el total del gasto en Operaciones y este cargo entra con su obra.';
+const CF43_AVISO_CASI = 'Anotaste en Operaciones un gasto parecido (ZZ Obra Alfa PRUEBA, 15 dic) por $41.00, y el banco cobró $41.90. Si es el mismo, corrige el total del gasto en Operaciones y este cargo se podrá registrar con su obra.';
 const CF43_ESPERA = 'Su ticket ya está subido y espera un dato: complétalo en Recibos y este cargo se casa solo con él.';
 const cf43Fila = (id, fecha, monto, desc) => ({ ...cf33Fila(id, fecha, monto, {}, [], CF43_ESPERA), descripcion: desc, tipo_banco: 'DEBIT', motivo: 'ticket_en_bandeja',
   propuesta: { motivo: 'ticket_en_bandeja', texto: CF43_ESPERA, opciones: [] }, dias: 5, archivo_id: 'f-cf43' });
@@ -4237,18 +4244,25 @@ function rpc(fn, a, auth) {
     const filas = (a.p_vistas || []).map((v, i) => ({ orden: i + 1, vista: v, filas: estado.controlFilas != null ? estado.controlFilas : cuenta(v), esperadas: cuenta(v), ok: !estado.controlMal, detalle: estado.controlMal ? 'la vista trae 3 y la tabla tiene 4 (prueba)' : null }));
     filas.push({ orden: 51, vista: 'cuadre: un movimiento, un casado', filas: null, esperadas: null, ok: true, detalle: null });
     // (fase 19, segunda vuelta) el recibo que llegó después de registrar su cargo: el cuadre de c6, con su texto del banco
+    // (24-dic) «un movimiento, un casado» en rojo (B19.mal51: su detalle, con las palabras de c6): sale en las tres páginas que piden las vistas del banco
+    if (estado.c17 && B19.mal51) Object.assign(filas.find(f => f.orden === 51), { ok: false, detalle: B19.mal51 });
     if (estado.c17 && B19.despues && B19.despues.rojo57 && (a.p_vistas || []).some(v => v === 'v_banco_bandeja' || v === 'v_banco_movimientos')) filas.push({ orden: 57, vista: 'cuadre: ningún ticket después de clasificar', filas: null, esperadas: null, ok: false, detalle: B19.despues.rojo57 });
     return filas;
   }
   if (fn === 'fn_banco_importar_ofx') return { archivo: 'f-nuevo', cuenta: a.p_cuenta || '2100-2013', formato: 'ofx_sgml', filas_leidas: 31, filas_nuevas: 4, filas_repetidas: 27, filas_fuera: 0, antes_del_corte: 27, duplicados_posibles: 0, desde: '2026-09-07', hasta: '2026-10-08', saldo: -14675.12, saldo_al: '2026-10-08', avisos: ['Un aviso de prueba'], siguiente: 'select fn_banco_casar_todo(…);' };
   if (fn === 'fn_banco_casar_todo') {
     // (24-dic) «Casar otra vez» en los guiones regla_*: lo que contestó el banco de pruebas a la base entera, y la Bandeja de después
+    // (y lo que casar arregla del cuadre «un movimiento, un casado»: solo lo que la base manda casar —c6, fn_banco_sanar—; lo demás sigue en rojo)
+    if (estado.c17 && B19.mal51 && !(estado.c17Falla && estado.c17Falla.fn === fn && estado.c17Falla.veces > 0)) B19.mal51 = B19.mal51.split('; ').filter(t => !/que se reversó: corre «Casar»/.test(t)).join('; ') || null;
     if (estado.c17 && /^regla_/.test(B19.guion || '')) return (a.p_cuenta == null && b19PasoG('casar')) || b19Falta(`${B19.guion}: «Casar otra vez» no iba ahí`);
     estado.casarRondas += 1;
     return estado.casarRondas % 2 === 1
       ? { pendientes_antes: 29, casados: 20, por_regla: { apertura: 20 }, pendientes: 9, por_motivo: { sin_ticket: 9 }, propuestas: 0, completo: false, siguiente: 'select fn_banco_casar_todo(…);', ms: 4100 }
       : { pendientes_antes: 9, casados: 5, por_regla: { apertura: 5 }, pendientes: 4, por_motivo: { sin_ticket: 2, interes_tarjeta: 1, partida_apertura: 1 }, propuestas: 4, completo: true, ms: 180 };
   }
+  // (24-dic) anular en Operaciones el recibo con que quedó casado un cargo: su asiento se reversa y el cuadre 51 de c6 se pone en rojo hasta que el
+  // banco lo mira otra vez (comprobado con el banco de pruebas de verdad, con la base de producción de hoy y con las dos partes)
+  if (estado.c17 && fn === 'fn_recibo_anular' && B19.guion === 'regla_foto' && String(a.p_id) === F19.guiones.regla_foto[1].resp.banco.referencia) { B19.mal51 = MAL51.casar(F19.guiones.regla_foto[0].resp.movimiento, '-176.25', '2026-000012'); return true; }
   if (fn === 'fn_conciliar') { estado.concNueva = true; return { conciliacion: CONC_NEW, cuenta: a.p_cuenta, fecha_corte: a.p_fecha_corte, estado: 'abierta', diferencia: 0, lista_para_confirmar: true }; }
   if (fn === 'fn_conciliacion_confirmar') return { conciliacion: a.p_conciliacion, estado: 'confirmada', alarmas: [] };
   if (fn === 'fn_estuve') return null;
@@ -4522,6 +4536,7 @@ async function simular(ctx, rol) {
       if (estado.c17Falla && estado.c17Falla.fn === fn && estado.c17Falla.veces > 0) { estado.c17Falla.veces -= 1;
         return route.fulfill({ status: 500, headers: CORS, contentType: 'application/json', body: JSON.stringify({ code: '57014', message: 'canceling statement due to statement timeout', details: null, hint: null }) }); }
       // (fase 19, cuarta vuelta) un «Así es» que tarda en contestar
+      if (fn === 'fn_banco_casar_todo' && B19.casarMs && !(r && r.error)) return new Promise(listo => setTimeout(listo, B19.casarMs)).then(() => route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(r) })).catch(() => {});
       if (fn === 'fn_bandeja_hacer' && estado.c17HacerMs && !(r && r.error)) return new Promise(listo => setTimeout(listo, estado.c17HacerMs)).then(() => route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(r) }));
       if (r && r.error) return route.fulfill({ status: r.status || 400, headers: CORS, contentType: 'application/json', body: JSON.stringify(r.error) });
       if (r === null) return route.fulfill({ status: 204, headers: CORS });
@@ -6372,9 +6387,9 @@ async function escenaF19(b, errs) {
         await q.waitForTimeout(300); await pintado(q);
         c = await fila(q, id);
         const dice3 = await diceBanco(c);
-        ok('(C-F43) EL CARGO QUE LLEGÓ ANTES DE QUE SE ANOTARA EL GASTO (el banco lo sigue teniendo «sin ticket») y que el banco nombra de otra manera: la rutina corre y NO lo registra, y la tarjeta lo recomienda con ese gasto y dice por qué no entró solo, con los dos nombres (24-dic: «…sin foto. No lo registro solo: el gasto dice «ZZ TORNILLERIA SOL» y el banco escribe «POS DEBIT 0034 ZZ FERRE OCALA FL». Si es la misma compra, toca «Así es».»). Debajo YA NO sale «¿Tienes la foto del recibo de esta compra?… si el recibo llega después, te aviso arriba para cambiarlo», que decía lo contrario de la tarjeta («si después subes su foto, se queda con este registro»). Y (revisión del 23-dic) «Lo que dice el banco» dice lo que el banco dice DE VERDAD de ese cargo (que no tiene recibo), en llano: el texto fijo de «lo tiene como un cargo que espera su recibo» solo vale cuando el banco dice eso, y aquí no lo dice',
+        ok('(C-F43) EL CARGO QUE LLEGÓ ANTES DE QUE SE ANOTARA EL GASTO (el banco lo sigue teniendo «sin ticket») y que el banco nombra de otra manera: la rutina corre y NO lo registra, y la tarjeta lo recomienda con ese gasto y dice por qué no entró solo, con los dos nombres (24-dic: «…sin foto. No lo registro solo: el gasto dice «ZZ TORNILLERIA SOL» y el banco escribe «POS DEBIT 0034 ZZ FERRE OCALA FL», y no puedo asegurar que sea el mismo comercio. Si es la misma compra, toca «Así es».»). Debajo YA NO sale «¿Tienes la foto del recibo de esta compra?… si el recibo llega después, te aviso arriba para cambiarlo», que decía lo contrario de la tarjeta («si después subes su foto, se queda con este registro»). Y (revisión del 23-dic) «Lo que dice el banco» dice lo que el banco dice DE VERDAD de ese cargo (que no tiene recibo), en llano: el texto fijo de «lo tiene como un cargo que espera su recibo» solo vale cuando el banco dice eso, y aquí no lo dice',
           f3.motivo === 'sin_ticket' && SM[0].despues.leer.tarjetas[id].clase === 'comercio' && cuantas(n0, 'fn_bandeja_solo') === 1 && SM[1].resp.registrados.length === 0 && (await q.locator('#ct-bn-solos').count()) === 0
-          && (await c.locator('[data-bn-caja="rec"] [data-bn-t]').textContent()).trim() === r3.texto && (await c.locator('[data-bn-caja="rec"] .ct-bn-por').textContent()).trim() === r3.porque && /sin foto\. No lo registro solo: el gasto dice «ZZ TORNILLERIA SOL» y el banco escribe «POS DEBIT 0034 ZZ FERRE OCALA FL»\. Si es la misma compra, toca «Así es»\.$/.test(r3.porque)
+          && (await c.locator('[data-bn-caja="rec"] [data-bn-t]').textContent()).trim() === r3.texto && (await c.locator('[data-bn-caja="rec"] .ct-bn-por').textContent()).trim() === r3.porque && /sin foto\. No lo registro solo: el gasto dice «ZZ TORNILLERIA SOL» y el banco escribe «POS DEBIT 0034 ZZ FERRE OCALA FL», y no puedo asegurar que sea el mismo comercio\. Si es la misma compra, toca «Así es»\.$/.test(r3.porque)
           && /\. Si después subes su foto, se queda con este registro/.test(r3.texto) && !/El banco prueba el pago/.test(r3.texto) && (await c.locator('[data-bn-sube]').count()) === 0 && (await c.locator('[data-bn-caja="rec"]').locator(deOtros).count()) === 0 && (await c.locator('[data-bn-asi]').count()) === 1
           && dice3 !== SF_BANCO && dice3 === SF_SIN_TICKET && !SF_JERGA.test(dice3), `sube ${await c.locator('[data-bn-sube]').count()} · ${await plano(q, `${sel} [data-bn-caja="rec"] .ct-bn-por`)} · el banco: ${dice3}`);
         await c.locator('[data-bn-cat-sel]').selectOption('costo/material'); await q.waitForTimeout(150);
@@ -6417,7 +6432,7 @@ async function escenaF19(b, errs) {
         ok('(C-F43) …y si, CON LA TARJETA YA LEÍDA, el total de ese gasto cambia en Operaciones, su «Así es» NO registra lo que se leyó: la base dice que ese gasto ya no cuadra con el cargo, la pantalla lo avisa («Ese gasto de Operaciones ya no cuadra con este cargo…») y lee la Bandeja otra vez. La tarjeta, que sigue abierta, deja de recomendarlo (sin «Así es») y dice qué corregir («Anotaste en Operaciones un gasto parecido (…) por $41.90, y el banco cobró $39.90. Si es el mismo, corrige el total del gasto en Operaciones…»); la fila dice «Gasto de Operaciones»',
           !!l && cuantas(n0, 'fn_bandeja_hacer') === 1 && JSON.stringify(l.args.p_datos) === JSON.stringify(r4.datos) && SX[2].resp.hecho === false && SX[2].resp.cambio === true && avX === SX[2].resp.por_que && cuantas(n0, 'fn_bandeja_leer') >= 1
           && (await c.count()) === 1 && (await c.locator('.ct-mov-fila').getAttribute('aria-expanded')) === 'true' && (await c.locator('[data-bn-aviso]').textContent()).trim() === rx.aviso
-          && /^Anotaste en Operaciones un gasto parecido \(ZZ Oficina Norte, .+\) por \$41\.90, y el banco cobró \$39\.90\. Si es el mismo, corrige el total del gasto en Operaciones y este cargo entra con su obra\.$/.test(rx.aviso)
+          && /^Anotaste en Operaciones un gasto parecido \(ZZ Oficina Norte, .+\) por \$41\.90, y el banco cobró \$39\.90\. Si es el mismo, corrige el total del gasto en Operaciones y este cargo se podrá registrar con su obra\.$/.test(rx.aviso)
           && (await c.locator('[data-bn-asi], [data-bn-op-asi], [data-bn-elige-op], [data-bn-sube]').count()) === 0 && (await pillDe(id)) === 'Gasto de Operaciones' && sinJerga(await c.locator('[data-bn]').innerText()) && diceX === SF_BANCO,
           `${avX} · ${await pillDe(id)} · ${await plano(q, `${sel} [data-bn-aviso]`)}`);
         await foto(q, 'f19-cf43-cambio');
@@ -9148,7 +9163,7 @@ async function escenaRev23(b, errs) {
     await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
     await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q);
     // (lo que la pantalla le dice al panel, en orden: [texto, si va en rojo]. Se apunta al pasar; el aviso sigue su camino)
-    await q.evaluate(() => { const s = window.MXP_CONTA._estado, o = s.hooks.avisar; window.__dichos = []; s.hooks.avisar = (m, e) => { window.__dichos.push([String(m), !!e]); return o(m, e); }; });
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado, o = s.hooks.avisar; window.__dichos = []; const f = (m, e) => { window.__dichos.push([String(m), !!e]); return o(m, e); }; f.apunta = true; s.hooks.avisar = f; });
     return { cx, q };
   };
   const ve = async (q, k) => { await q.evaluate(k => window.MXP_CONTA.ir(k, {}), k); await pintado(q); };
@@ -9428,7 +9443,19 @@ async function escenaRev23(b, errs) {
   const RECIBO = { clase: 'recibo', regla: 'R1 tarjeta o débito = recibo (mismo monto, en la ventana de la compra)', asiento: '2026-000012', referencia: '-1900031' };
   const tostada = q => texto(q, '#toast');
   const DICHO = 'Deshecho, pero el movimiento no volvió a la Bandeja: el cargo se quedó con un recibo que ya tiene su foto. En la Bandeja te digo qué hacer si está mal.';
-  const franjaDe = (que, monto) => `Lo de «${que}» (−$${monto}) quedó deshecho, pero no volvió a la Bandeja: en Operaciones ya hay un recibo con su foto por ese monto, y el cargo se quedó con él. Si ese recibo es de otra compra, o su obra no es la que va, pídele a quien te lleva la app que lo corrija. Si ese gasto está de más, anúlalo en Operaciones y toca «Casar otra vez»: el movimiento vuelve a la Bandeja.`;
+  const franjaDe = (que, monto) => `Lo de «${que}» (−$${monto}) quedó deshecho, pero no volvió a la Bandeja: en Operaciones ya hay un recibo con su foto por ese monto, y el cargo se quedó con él. Si ese recibo es de otra compra, o su obra no es la que va, pídele a quien te lleva la app que lo corrija. Si ese gasto está de más, anúlalo en Operaciones y vuelve a Contabilidad: si sale un aviso rojo («El control del banco no cuadra»), toca ahí mismo «Casar otra vez». El movimiento vuelve a la Bandeja, salvo que en el libro haya otra cosa que cuadre con él.`;
+  // (24-dic) lo que dice el rojo del banco cuando «Casar otra vez» lo arregla
+  const ROJO_CASAR = 'Lo que explicaba un movimiento del banco se anuló o se corrigió después (un recibo que anulaste en Operaciones, por ejemplo). Toca «Casar otra vez»: miro ese movimiento como si acabara de llegar. Si en el libro hay algo que cuadre con él, se queda con eso; si no, vuelve a la Bandeja. Si después esto sigue en rojo, avisa a quien te lleva la app.';
+  const rojoDe = q => q.evaluate(() => { const r = document.querySelector('#conta-raiz .ct-rojo'), ll = t => t.replace(/\s+/g, ' ').trim(); if (!r) return null;
+    const p = r.querySelector('.ct-rojo-casar'), b = r.querySelector('#ct-casar'), v = b && b.getBoundingClientRect(), pie = document.querySelector('#nav-abajo'), top = (pie && pie.getBoundingClientRect().top) || innerHeight;
+    return { pagina: window.MXP_CONTA._estado.pagina, titulo: ll(r.querySelector('h2').textContent), botones: [...r.querySelectorAll('button')].map(x => ll(x.textContent)), dice: p ? ll(p.textContent) : null, aLaVista: !!b && v.top >= 0 && v.bottom <= Math.min(innerHeight, top) && v.right <= innerWidth }; });
+  // sale de Contabilidad por la barra (Proyectos), hace allí `que`, y vuelve por la barra; devuelve el rojo que encuentra
+  const sigueLaFranja = async (q, que) => { const nav = async k => { await q.locator(`#nav-abajo [data-nav="${k}"]`).evaluate(x => x.click()); await q.waitForTimeout(450); };
+    await nav('proyectos'); const fuera = await q.evaluate(() => { const r = document.querySelector('#conta-raiz'); return !r || r.offsetParent === null; });
+    await que(); await nav('conta'); await q.waitForSelector('#conta-raiz .ct-rojo, #conta-raiz .ct-mov, #conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q); await q.waitForTimeout(250); await pintado(q);
+    // (los avisos: al volver, la app le da a la pantalla sus ganchos de nuevo)
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado, o = s.hooks.avisar; if (!o.apunta) { const f = (m, e) => { window.__dichos.push([String(m), !!e]); return o(m, e); }; f.apunta = true; s.hooks.avisar = f; } });
+    return { fuera, ...((await rojoDe(q)) || {}) }; };
   // abre «Registrado solo», escribe el porqué y deshace; devuelve lo leído antes, lo que se dijo y lo que queda en la franja
   const deshacer = async (q, nota) => { await abrirD(q, '#ct-bn-solos'); const h = q.locator(`#ct-bn-solos [data-bn-hecho="${REG.hecho_id}"]`);
     const r = { nota: nota ? await plano(q.locator('#ct-bn-solos > .ct-nota')) : '' };
@@ -9452,8 +9479,8 @@ async function escenaRev23(b, errs) {
     r.nota.endsWith(QUEDA) && r.antes.startsWith(FORMA) && sinJerga(r.nota + r.antes), JSON.stringify([r.nota, r.antes]));
   ok('…y DESPUÉS dice lo que la base contestó, no lo de siempre: el cargo quedó casado con un recibo con su foto, así que el aviso es «Deshecho, pero el movimiento no volvió a la Bandeja: el cargo se quedó con un recibo que ya tiene su foto…» (no «el de su gasto»: lo registrado a mano puede quedarse con el de otra compra, más abajo) (antes: «Deshecho: el movimiento volvió a la Bandeja.», con la Bandeja vacía delante)',
     r.llamo === 1 && r.dicho[0] === DICHO && (await tostada(q)) === DICHO && (await esta(q, REG.movimiento_id)) === 0, JSON.stringify(r.dicho));
-  ok('…arriba, en la franja, queda escrito qué puede hacer si está mal, y la pantalla va ahí (no a una tarjeta que no existe): si ese recibo es de otra compra, o su obra no es la que va, lo corrige quien lleva la app; y si el gasto está de más, lo anula en Operaciones y toca «Casar otra vez», que está en esta misma página. No lo manda a ningún botón que no haya',
-    r.franja === FRANJA && r.ve && r.abierta === null && (await q.locator('#ct-casar').count()) === 1 && sinJerga(r.franja), JSON.stringify([r.franja, r.ve, r.abierta]));
+  ok('…arriba, en la franja, queda escrito qué puede hacer si está mal, y la pantalla va ahí (no a una tarjeta que no existe): si ese recibo es de otra compra, o su obra no es la que va, lo corrige quien lleva la app; y si el gasto está de más, lo anula en Operaciones y, al volver, toca «Casar otra vez» en el aviso rojo que sale (seguirlo de verdad, saliendo de la página, es la parte 18)',
+    r.franja === FRANJA && r.ve && r.abierta === null && sinJerga(r.franja), JSON.stringify([r.franja, r.ve, r.abierta]));
   await foto(q, 'rev23-deshecho-con-recibo');
   await ve(q, 'resumen'); await ve(q, 'bandeja'); await q.waitForTimeout(200); await pintado(q);
   ok('(solo dice algo junto con la anterior: con la pantalla de antes nunca salía) …y no se queda pegado: a la siguiente lectura de la Bandeja ya no sale', r.franja === FRANJA && (await q.locator('[data-bn-sin-volver]').count()) === 0, `quedan ${await q.locator('[data-bn-sin-volver]').count()}`);
@@ -9592,8 +9619,8 @@ async function escenaRev23(b, errs) {
   const hayDoc = '(documenta: con la pantalla de antes ya era así; aquí guarda que la pantalla enseñe la regla nueva tal cual) ';
   await parte('lo que la regla nueva pregunta', async () => {
   const POR = {
-    regla_zelle: [/ · sin foto\. No lo registro solo: el banco dice que esto es un Zelle, no una compra\. Si así pagaste ese gasto, toca «Así es»\. Además, el gasto dice «ZZ PINTOR LUNA» y el banco escribe «ZELLE PAYMENT TO ZZ PINTOR LUNA 7719»\.$/, 'UN ZELLE por el monto exacto de un gasto, a la persona que dice el gasto: no es una compra, así que no entra solo'],
-    regla_tienda: [/ · sin foto\. No lo registro solo: el gasto dice «ZZ FERRETERIA LOMA» y el banco escribe «ZZ GASOLINERA SUR 0072 OCALA FL»\. Si es la misma compra, toca «Así es»\.$/, 'OTRA TIENDA, aunque sea la misma tarjeta (sus cuatro últimos cuadran): no entra solo, y dice los dos nombres'],
+    regla_zelle: [/ · sin foto\. No lo registro solo: el banco dice que esto es un Zelle, no una compra\. Si así pagaste ese gasto, toca «Así es»\. Además, el gasto dice «ZZ PINTOR LUNA» y el banco escribe «ZELLE PAYMENT TO ZZ PINTOR LUNA 7719», y no puedo asegurar que sea el mismo comercio\.$/, 'UN ZELLE por el monto exacto de un gasto, a la persona que dice el gasto: no es una compra, así que no entra solo'],
+    regla_tienda: [/ · sin foto\. No lo registro solo: el gasto dice «ZZ FERRETERIA LOMA» y el banco escribe «ZZ GASOLINERA SUR 0072 OCALA FL», y no puedo asegurar que sea el mismo comercio\. Si es la misma compra, toca «Así es»\.$/, 'OTRA TIENDA, aunque sea la misma tarjeta (sus cuatro últimos cuadran): no entra solo, y dice los dos nombres'],
     regla_otro_recibo: [/ · sin foto\. No lo registro solo: hay otro recibo que puede ser de esa tienda esperando su cargo, con otro total \(«ZZ GRIFOS MAR», \$950\.00 del \d+ \w+\)\. Si este cargo es de ese recibo, corrige su total en la app; si es este gasto, toca «Así es»\.$/, 'HAY OTRO RECIBO DE ESA TIENDA esperando su cargo, con otro total: no entra solo y lo dice'],
   };
   for (const [n, [re, que]] of Object.entries(POR)) {
@@ -9640,8 +9667,8 @@ async function escenaRev23(b, errs) {
     if (!cuantas(n1, 'fn_bandeja_unir') && (await e.locator('.ct-form button[type="submit"]').count())) await e.locator('.ct-form button[type="submit"]').click();
     await esperarLlamada(q, n1, 'fn_bandeja_unir'); await q.waitForTimeout(350); await pintado(q);
     const u = ultima(n1, 'fn_bandeja_unir'), d1 = (await dichos(q)).slice(antes.length);
-    ok(`${hayDoc}EL GASTO CUYO CARGO YA REGISTRÓ A MANO, pero el banco nombra OTRA TIENDA: ya no se reconoce solo; se pregunta arriba con los dos nombres («…pero el gasto dice «ZZ FERRETERIA LUNA» y el banco escribe «ZZ MADERAS SOL 0074 OCALA FL». ¿Es la misma compra?»), con «Sí, es este» y «Son dos compras»; el «Sí» lo une sin mover el libro, y la pregunta desaparece`,
-      tx === llano(av.texto) && /pero el gasto dice «ZZ FERRETERIA LUNA» y el banco escribe «ZZ MADERAS SOL 0074 OCALA FL»\. ¿Es la misma compra\?$/.test(tx) && igual(bs, ['Sí, es este', 'Son dos compras']) && antes.length === 0 && cuantas(n1, 'fn_bandeja_unir') === 1 && !!u && igual(u.args.p_op, { une: true })
+    ok(`${hayDoc}EL GASTO CUYO CARGO YA REGISTRÓ A MANO, pero el banco nombra OTRA TIENDA: ya no se reconoce solo; se pregunta arriba con los dos nombres («…pero el gasto dice «ZZ FERRETERIA LUNA» y el banco escribe «ZZ MADERAS SOL 0074 OCALA FL», y no puedo asegurar que sea el mismo comercio. ¿Es la misma compra?»), con «Sí, es este» y «Son dos compras»; el «Sí» lo une sin mover el libro, y la pregunta desaparece`,
+      tx === llano(av.texto) && /pero el gasto dice «ZZ FERRETERIA LUNA» y el banco escribe «ZZ MADERAS SOL 0074 OCALA FL», y no puedo asegurar que sea el mismo comercio\. ¿Es la misma compra\?$/.test(tx) && igual(bs, ['Sí, es este', 'Son dos compras']) && antes.length === 0 && cuantas(n1, 'fn_bandeja_unir') === 1 && !!u && igual(u.args.p_op, { une: true })
       && d1.length === 1 && d1[0][0] === 'Unido: el gasto queda con el cargo que ya estaba registrado. El libro no cambió.' && (await q.locator('#ct-bn-enbanco').count()) === 0 && sinJerga(tx), JSON.stringify([tx, bs, antes, u && u.args, d1])); }
   });
 
@@ -9675,19 +9702,91 @@ async function escenaRev23(b, errs) {
   const [d1, f1, n1] = await deshaz('regla_foto', '#ct-bn-solos');
   ok('(24-dic, con la base delante) DESHACER LO QUE ENTRÓ SOLO CUANDO AL GASTO YA SE LE SUBIÓ SU FOTO: la base contesta que el cargo quedó casado con ese recibo, y la pantalla lo dice (el aviso y la franja), no que volvió. El cargo no está en la Bandeja',
     G.regla_foto[1].resp.estado === 'casado' && G.regla_foto[1].resp.banco.referencia === '-1900075' && n1 === 1 && igual(d1, [DICHO, false]) && f1 === franjaDe('ZZ VENTANAS ROCA 0075 OCALA FL', '176.25') && (await esta(q, id)) === 0, JSON.stringify([d1, f1, n1]));
-  // (y lo que la franja le dice que haga, hecho: anulado el recibo en Operaciones, «Casar otra vez» lo devuelve)
-  const n2 = llamadas.length;
-  await q.locator('#ct-casar').click(); await esperarLlamada(q, n2, 'fn_banco_casar_todo'); await q.waitForTimeout(500); await pintado(q);
-  const vuelve = await esta(q, id), nota = vuelve ? await plano((await fila(q, id)).locator('[data-bn-deshecho]')) : '(no está)';
-  await foto(q, 'rev23-regla-foto-vuelve');
-  ok('(24-dic) …Y LO QUE LA FRANJA DICE QUE SE HAGA, FUNCIONA: anulado ese recibo en Operaciones, «Casar otra vez» devuelve el cargo a la Bandeja. Su tarjeta dice «Lo que se había registrado de este movimiento se deshizo: ya no entra solo, te lo pregunto.» (antes «Deshiciste lo que se había registrado…», que no siempre fue él: abajo)',
-    vuelve === 1 && nota === 'Lo que se había registrado de este movimiento se deshizo: ya no entra solo, te lo pregunto.', JSON.stringify([vuelve, nota]));
+  // (y lo que la franja le dice que haga, HECHO DE VERDAD: salir a Operaciones, anular el recibo, volver, tocar lo que dice y mirar. Antes esta
+  // comprobación tocaba el botón de la Bandeja sin salir de ella: era verde y en la vida el rojo tapaba ese botón)
+  const camino = async (pag, base) => {
+    if (pag !== 'bandeja') await ve(q, pag);
+    const h = await sigueLaFranja(q, () => q.evaluate(rid => window.MXP_DB.anularRecibo(Number(rid), 'estaba de más'), G.regla_foto[1].resp.banco.referencia));
+    if (base === 'nueva') await foto(q, `rev23-rojo-casar-${pag}`);
+    ok(`(24-dic) ${base === 'antes' ? 'CON LA BASE DE ANTES, ' : ''}LO QUE LA FRANJA DICE QUE SE HAGA, HECHO (${pag}): sale a Operaciones, anula ese recibo y vuelve. La página está en rojo («El control del banco no cuadra») y en ese mismo rojo está «Casar otra vez», a la vista sin bajar, junto a «Reintentar» y con lo que pasó y lo que hace el botón (antes, solo «Reintentar», que no lo arregla)`,
+      h.fuera && h.titulo === 'El control del banco no cuadra' && igual(h.botones, ['Casar otra vez', 'Reintentar']) && h.aLaVista && h.dice === ROJO_CASAR && sinJerga(h.dice) && h.pagina === pag, JSON.stringify(h));
+    // («Reintentar» lee otra vez, y sigue)
+    let n = llamadas.length; await q.locator('.ct-rojo #ct-reintentar').click(); await q.waitForTimeout(300); await pintado(q);
+    const sigue = (await q.locator('.ct-rojo').count()) === 1 && cuantas(n, 'fn_banco_casar_todo') === 0 && cuantas(n, 'fn_banco_control') >= 1;
+    n = llamadas.length; const a0 = (await dichos(q)).length; B19.casarMs = 700;
+    await q.locator('.ct-rojo #ct-casar').click(); await q.waitForTimeout(150);
+    const esp = await q.locator('#ct-casar').evaluate(x => [x.textContent.trim(), x.disabled]);
+    await esperarLlamada(q, n, 'fn_banco_casar_todo'); await q.waitForTimeout(1000); await pintado(q); B19.casarMs = 0;
+    const ll = desde(n).map(l => l.fn), d = (await dichos(q)).slice(a0), limpia = (await q.locator('.ct-rojo').count()) === 0, enPag = await q.evaluate(() => window.MXP_CONTA._estado.pagina);
+    if (pag !== 'bandeja') await ve(q, 'bandeja');
+    const vuelve = await esta(q, id), nota = vuelve ? await plano((await fila(q, id)).locator('[data-bn-deshecho]')) : '(no está)';
+    if (base === 'nueva' && pag === 'bandeja') await foto(q, 'rev23-regla-foto-vuelve');
+    ok(`(24-dic) …«Reintentar» no lo arregla, y «Casar otra vez» sí: el mismo botón de la Bandeja (la misma llamada, «Casando…» mientras espera, el mismo aviso con cuántos casaron), y la misma página se lee otra vez, ya sin rojo. EL CARGO ESTÁ OTRA VEZ EN LA BANDEJA, y su tarjeta dice «Lo que se había registrado de este movimiento se deshizo: ya no entra solo, te lo pregunto.»`,
+      sigue && igual(esp, ['Casando…', true]) && ll.filter(f => f === 'fn_banco_casar_todo').length === 1 && ll.indexOf('fn_banco_control') > ll.indexOf('fn_banco_casar_todo') && d.length >= 1 && igual(d[0], [`0 casaron solos · ${G.regla_foto[2].resp.pendientes} siguen en la bandeja`, false]) && limpia && enPag === pag
+      && vuelve === 1 && nota === 'Lo que se había registrado de este movimiento se deshizo: ya no entra solo, te lo pregunto.', JSON.stringify([sigue, esp, ll, d, limpia, enPag, vuelve, nota])); };
+  // (cada camino por separado: con la pantalla de antes no hay botón que tocar)
+  for (const [pag, base] of [['bandeja', 'nueva'], ['resumen', 'nueva'], ['movimientos', 'nueva'], ['bandeja', 'antes']]) await parte(`lo que manda la franja, hecho (${pag}, base ${base})`, async () => {
+    if (pag !== 'bandeja' || base !== 'nueva') { await conGuion(q, 'regla_foto', () => { estado.c17Antes = base === 'antes'; }); await deshaz('regla_foto', '#ct-bn-solos'); }
+    await camino(pag, base); });
+  estado.c17Antes = false; B19.casarMs = 0;
   // (lo registrado a mano, y en el libro el recibo con foto de OTRA compra por el mismo monto)
   await conGuion(q, 'regla_otra_foto');
   const [d2, f2, n3] = await deshaz('regla_otra_foto', '#ct-bn-recientes');
   await foto(q, 'rev23-regla-otra-foto');
   ok('(24-dic, con la base delante) DESHACER LO QUE REGISTRÓ A MANO CUANDO POR ESE MONTO HAY UN RECIBO CON FOTO DE OTRA COMPRA (la base casa por el monto, la tarjeta y los días): el cargo se queda con él. La pantalla ya no dice «su gasto ya tiene su recibo» (era de otra tienda): dice con qué se quedó y qué hacer si ese recibo es de otra compra',
     G.regla_otra_foto[1].resp.banco.referencia === '-1900076' && n3 === 1 && igual(d2, [DICHO, false]) && f2 === franjaDe('ZZ TUBOS VEGA 0076 OCALA FL', '98.60') && !/su gasto/.test(f2 + d2[0]), JSON.stringify([d2, f2, n3]));
+  });
+
+  // ---- 21. (24-dic) EL ROJO DEL BANCO: «Casar otra vez» solo cuando casar lo arregla ----
+  await parte('el rojo del banco que casar no arregla', async () => {
+  const M = 'f7317ace-af9b-419b-9e2e-91750054cd98', leeRojo = async pag => { await ve(q, pag); await q.waitForTimeout(200); await pintado(q); return rojoDe(q); };
+  const SOLO = ['Reintentar'], NO = {};
+  for (const [k, t] of [['un recibo anulado DENTRO de una conciliación confirmada', MAL51.confirmada(M, '-176.25', '2026-000012')], ['lo que el banco retiró', MAL51.quitado(M, '-176.25')], ['un casado que no suma', MAL51.suma(M, '-176.25')],
+    ['un devengo sin reversar todavía (la base dice «Corre «Casar»», pero casar no lo suelta hasta que se reversa; mirado en el banco de pruebas)', MAL51.devengo(M, '-176.25', '2026-000012')]]) {
+    await conGuion(q, null); B19.mal51 = t; NO[k] = {};
+    for (const pag of ['resumen', 'bandeja', 'movimientos']) { const r = await leeRojo(pag); NO[k][pag] = [r && r.botones, r && r.dice]; } }
+  // (otro cuadre: lo que la vista trae no es lo que cuenta el control)
+  estado.controlMal = true; await conGuion(q, null); const otro = await leeRojo('bandeja'); estado.controlMal = false;
+  await conGuion(q, null); B19.mal51 = MAL51.casar(M, '-176.25', '2026-000012'); const si = {};
+  for (const pag of ['resumen', 'bandeja', 'movimientos']) { const r = await leeRojo(pag); si[pag] = r && r.botones; }
+  ok('(24-dic) «CASAR OTRA VEZ» EN EL ROJO SOLO CUANDO CASAR LO ARREGLA (comprobado con el banco de pruebas): sí con lo que se anuló o se corrigió, en el Resumen, la Bandeja y Movimientos; y no con un recibo anulado dentro de una conciliación confirmada (hay que reabrirla), ni con lo que el banco retiró, ni con un casado que no suma, ni con un devengo que todavía no se reversó, ni con otro cuadre: ahí queda «Reintentar», sin mandarlo a un botón que no lo cura',
+    ['resumen', 'bandeja', 'movimientos'].every(p => igual(si[p], ['Casar otra vez', 'Reintentar'])) && Object.keys(NO).length === 4 && Object.values(NO).every(x => ['resumen', 'bandeja', 'movimientos'].every(p => igual(x[p], [SOLO, null]))) && !!otro && igual(otro.botones, SOLO) && otro.dice === null, JSON.stringify([si, NO, otro]));
+  });
+  await parte('el rojo del banco: si casar no se puede, o si se va a otra página', async () => {
+  const M = 'f7317ace-af9b-419b-9e2e-91750054cd98';
+  // (mezcla: una cosa que casar arregla y otra que no: arregla la suya, y lo demás sigue en rojo, ya sin el botón)
+  await conGuion(q, null); B19.mal51 = MAL51.casar(M, '-176.25', '2026-000012') + '; ' + MAL51.quitado(M, '-88.10'); await ve(q, 'bandeja'); await pintado(q);
+  const m0 = await rojoDe(q); await q.locator('.ct-rojo #ct-casar').click(); await q.waitForTimeout(500); await pintado(q); const m1 = await rojoDe(q);
+  // (la base no contesta: se dice, el rojo sigue, con el botón vivo otra vez)
+  await conGuion(q, null); B19.mal51 = MAL51.casar(M, '-176.25', '2026-000012'); await ve(q, 'bandeja'); await pintado(q);
+  estado.c17Falla = { fn: 'fn_banco_casar_todo', veces: 1 }; let a0 = (await dichos(q)).length;
+  await q.locator('.ct-rojo #ct-casar').click(); await q.waitForTimeout(500); await pintado(q);
+  const f = (await dichos(q)).slice(a0), fr = await rojoDe(q), vivo = !!fr && !(await q.locator('#ct-casar').isDisabled()), veces = estado.c17Falla.veces; estado.c17Falla = null;
+  ok('(24-dic) …si al tocarlo la base no contesta, lo dice en rojo («No se pudo casar: …», como el de la Bandeja) y el aviso sigue ahí con su botón, para tocarlo otra vez; y si hay además algo que casar no arregla, arregla lo suyo y lo demás sigue en rojo, ya sin el botón',
+    veces === 0 && f.length >= 1 && /^No se pudo casar: /.test(f[0][0]) && f[0][1] === true && sinJerga(f[0][0]) && vivo && igual(fr.botones, ['Casar otra vez', 'Reintentar']) && !!m0 && igual(m0.botones, ['Casar otra vez', 'Reintentar']) && !!m1 && igual(m1.botones, ['Reintentar']), JSON.stringify([veces, f, fr, vivo, m0 && m0.botones, m1 && m1.botones]));
+  // (mientras casa se va a otra página: lo que pintaría el rojo no tapa la que está mirando)
+  await conGuion(q, null); B19.mal51 = MAL51.casar(M, '-176.25', '2026-000012'); await ve(q, 'resumen'); await pintado(q); B19.casarMs = 900;
+  await q.locator('.ct-rojo #ct-casar').click(); await q.waitForTimeout(150); await q.evaluate(() => window.MXP_CONTA.ir('bancos', {})); await q.waitForTimeout(1500); await pintado(q); B19.casarMs = 0;
+  const z = await q.evaluate(() => [window.MXP_CONTA._estado.pagina, document.querySelectorAll('#conta-raiz .ct-cuenta').length > 0, document.querySelectorAll('#conta-raiz .ct-ficha').length, document.querySelectorAll('#conta-raiz .ct-rojo').length]);
+  ok('(24-dic) …y si mientras casa se va a otra página, esa página se queda: el Resumen no se pinta encima', igual(z, ['bancos', true, 0, 0]), JSON.stringify(z));
+  });
+  await parte('el rojo del banco sin el código del teléfono', async () => {
+  conCodigo(false); B19.mal51 = null; const w = await abrir('sin-codigo-rojo');
+  await conGuion(w.q, null, null, true); B19.mal51 = MAL51.casar('f7317ace-af9b-419b-9e2e-91750054cd98', '-176.25', '2026-000012'); await ve(w.q, 'bandeja'); await pintado(w.q);
+  const n = llamadas.length, r = await rojoDe(w.q); await w.q.locator('.ct-rojo #ct-casar').click(); await w.q.waitForTimeout(600); await pintado(w.q);
+  ok('(24-dic) SIN EL CÓDIGO DEL TELÉFONO «Casar otra vez» también vale, como el de la Bandeja (casar no lo pide): casa y la página sale del rojo; lo que registra solo, que sí lo pide, no se llama',
+    !!r && igual(r.botones, ['Casar otra vez', 'Reintentar']) && cuantas(n, 'fn_banco_casar_todo') >= 1 && cuantas(n, 'fn_bandeja_solo') === 0 && (await w.q.locator('.ct-rojo').count()) === 0 && (await w.q.locator('#ct-bj-lista .ct-mov').count()) > 0, JSON.stringify([r, desde(n).map(l => l.fn)]));
+  await w.cx.close(); });
+  conCodigo(true); B19.mal51 = null; B19.casarMs = 0;
+
+  // ---- 22. (24-dic) «SEPARAR» UNA UNIÓN CUYO GASTO SE ANULÓ DESPUÉS EN OPERACIONES (la base nueva lo dice: `anulado`, sin foto) ----
+  await parte('separar una unión con el gasto anulado', async () => {
+  const m = '00000000-0000-4000-8000-00000000f031', u = (fila, mas) => ({ el: '2026-12-23T18:41:54.199002+00:00', fecha: '2026-12-22', monto: -66.61, texto: 'ZZ', union: { fila, origen: 'solo', recibo: -1900047, tiene_foto: false, movimiento_id: m, ...mas }, descripcion: 'ZZ AZULEJOS MAR 0051 OCALA FL', movimiento_id: m });
+  const pide = async mas => { await conGuion(q, null, () => { B19.despues = { ids: F19.bandeja.map(f => f.movimiento_id), leer: { solos: [u('00000000-0000-4000-8000-00000000f032', mas)] } }; }); await abrirD(q, '#ct-bn-solos');
+    await q.locator('#ct-bn-solos [data-bn-union-op]').click(); await q.waitForTimeout(150); return plano(q.locator('#ct-bn-solos .ct-form')); };
+  const an = await pide({ anulado: true }), sf = await pide({}), cf = await pide({ tiene_foto: true });
+  ok('(24-dic) «SEPARAR» UNA UNIÓN CUYO GASTO SE ANULÓ EN OPERACIONES: la pregunta dice lo que pasa («Ese gasto está anulado en Operaciones: ni espera su foto ni entra al libro. Separarlo solo suelta esta unión; el cargo sigue registrado…»), no que «vuelve a esperar su foto»; la del gasto sin foto y la del que ya la tiene, como siempre',
+    an.startsWith('Ese gasto está anulado en Operaciones: ni espera su foto ni entra al libro. Separarlo solo suelta esta unión; el cargo sigue registrado. Escribe por qué.') && sf.startsWith('El gasto vuelve a esperar su foto y no lo uno solo otra vez.') && cf.startsWith('Ojo: este gasto ya tiene su foto. Si lo separas entra al libro AHORA') && sinJerga(an), JSON.stringify([an, sf, cf]));
   });
 
   // ---- 19. EL CARGO QUE VOLVIÓ SIN QUE ÉL DESHICIERA NADA ----

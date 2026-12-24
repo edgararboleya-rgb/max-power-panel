@@ -492,17 +492,31 @@
     if (v && !v.hidden && reintentarPendiente) { const f = reintentarPendiente; reintentarPendiente = null; f(); }
   });
   function errorControl(titulo, mal) { const e = new Error(titulo); e.control = mal || []; return e; }
+  // (24-dic) EL ROJO DEL BANCO QUE SE ARREGLA CASANDO OTRA VEZ. Anular (o corregir) en Operaciones un recibo que ya estaba casado con su
+  // cargo reversa su asiento, y el cuadre «un movimiento, un casado» se pone en rojo hasta que el banco vuelve a mirar ese movimiento.
+  // El rojo tapaba el Resumen, la Bandeja y Movimientos con «Reintentar», que no lo arregla, y tapaba también el botón que sí: «Casar
+  // otra vez». Ahora ese botón va en el mismo rojo. Solo aquí: la base lo dice fila a fila («…que se reversó: corre «Casar»…»). Lo demás
+  // de ese cuadre —un recibo anulado dentro de una conciliación confirmada (hay que reabrirla), lo que el banco retiró, un casado que no
+  // suma, un devengo que todavía no se reversó— y los otros cuadres del banco NO los arregla casar, y ahí no se ofrece (mirado fila a
+  // fila en el banco de pruebas: c6, fn_banco_control 51 a 59 y fn_banco_sanar)
+  const CUADRE_CASADO = "cuadre: un movimiento, un casado";
+  const seArreglaCasando = f => !!f && f.vista === CUADRE_CASADO && /que se reversó: corre «Casar»/.test(f.detalle || "");
   // `cont`: dónde pintar el rojo (por omisión toda la página; los estados lo pintan debajo de su barra)
   function pintarError(err, reintentar, titulo, cont) {
     if (esFalloDeRed(err) || !navigator.onLine) return sinSenal(reintentar);
+    const casa = !!err.control && err.control.some(seArreglaCasando), pag = S.pagina;
+    const botones = `<div class="ct-acciones">${casa ? `<button type="button" class="accion" id="ct-casar">Casar otra vez</button>` : ""}<button type="button" class="accion secundaria" id="ct-reintentar">Reintentar</button></div>`;
     const filas = err.control ? err.control.map(f => `<tr><td>${esc(f.vista)}</td><td class="r ct-num">${f.filas == null ? "—" : esc(f.filas)}</td><td class="r ct-num">${f.esperadas == null ? "—" : esc(f.esperadas)}</td><td>${esc(f.detalle || "")}</td></tr>`).join("") : "";
     (cont || main()).innerHTML = `<div class="ct-card ct-rojo" role="alert">
       <h2>${esc(titulo || (err.control ? err.message : "La base no contestó bien"))}</h2>
+      ${casa ? `<p class="ct-rojo-casar">Lo que explicaba un movimiento del banco se anuló o se corrigió después (un recibo que anulaste en Operaciones, por ejemplo). Toca «Casar otra vez»: miro ese movimiento como si acabara de llegar. Si en el libro hay algo que cuadre con él, se queda con eso; si no, vuelve a la Bandeja. Si después esto sigue en rojo, avisa a quien te lleva la app.</p>${botones}` : ""}
       ${err.control ? `<p>La pantalla no pinta nada hasta que esto cuadre: pintar ceros sería mentir. ${err.control.length ? "Lo que no cuadra:" : ""}</p>
         ${filas ? `<div class="ct-tabla-env"><table class="ct-tabla"><thead><tr><th>Vista</th><th class="r">Trajo</th><th class="r">Debía</th><th>Detalle</th></tr></thead><tbody>${filas}</tbody></table></div>` : ""}`
         : `<p>${esc(err.message)}</p>${err.crudo && err.crudo !== err.message ? `<p class="ct-crudo">${esc(err.crudo)}</p>` : ""}`}
-      <div class="ct-acciones"><button type="button" class="accion secundaria" id="ct-reintentar">Reintentar</button></div></div>`;
+      ${casa ? "" : botones}</div>`;
     $("ct-reintentar").addEventListener("click", reintentar);
+    // (la página se lee otra vez solo si Edgar sigue en ella: casar tarda, y pintarla encima de otra a la que ya se fue la taparía)
+    if (casa) $("ct-casar").addEventListener("click", ev => casarOtraVez(ev.currentTarget, () => { if (S.pagina === pag) reintentar(); }));
   }
 
   // FALLA RUIDOSA: el control del banco, con las vistas que esta página va a
@@ -2238,6 +2252,20 @@
     }
     return total;
   }
+  // EL BOTÓN «CASAR OTRA VEZ»: el de la Bandeja y el del rojo del banco (pintarError), que hacen lo mismo. `despues`: lo que se lee otra
+  // vez al terminar (la página donde está el botón)
+  async function casarOtraVez(boton, despues) {
+    if (S.ocupado) return;
+    S.ocupado = true; boton.disabled = true; boton.textContent = "Casando…";
+    try { const k = await casarTodo(null); S.hooks.avisar(`${k.casados} casaron solos · ${k.pendientes} siguen en la bandeja`); S.saldos = null; }
+    catch (err) { S.hooks.avisar("No se pudo casar: " + err.message, true); }
+    finally { S.ocupado = false; }
+    // (v5) después de casar, la rutina que registra sola corre otra vez sin esperar su turno, diciendo que viene del banco
+    await jornalSolo("banco", true);
+    // (c17) y lo que Edgar dijo que entre solo, también
+    await bandejaSolo(true);
+    despues();
+  }
 
   // ============================================================
   // EL CÓDIGO DEL TELÉFONO (segundo factor, TOTP) — docs/conta/s1-mfa.sql y
@@ -3294,18 +3322,7 @@
       iaAbajo +
       `<div class="ct-env" id="ct-bj-herr-env">${bandejaHerrHTML(filas, x)}</div>` +
       `<div id="ct-bj-lista"></div>`;
-    $("ct-casar").addEventListener("click", async () => {
-      if (S.ocupado) return;
-      S.ocupado = true; $("ct-casar").disabled = true; $("ct-casar").textContent = "Casando…";
-      try { const k = await casarTodo(null); S.hooks.avisar(`${k.casados} casaron solos · ${k.pendientes} siguen en la bandeja`); S.saldos = null; }
-      catch (err) { S.hooks.avisar("No se pudo casar: " + err.message, true); }
-      finally { S.ocupado = false; }
-      // (v5) después de casar, la rutina que registra sola corre otra vez sin esperar su turno, diciendo que viene del banco
-      await jornalSolo("banco", true);
-      // (c17) y lo que Edgar dijo que entre solo, también
-      await bandejaSolo(true);
-      pintarBandeja();
-    });
+    $("ct-casar").addEventListener("click", ev => casarOtraVez(ev.currentTarget, pintarBandeja));
     // «Proponer ahora» y «Parar» (la franja: la cadena la repinta sola, sin repintar la página)
     wireFranja();
     // (fase 9) «Ver solo la mano de obra», «Ver los repartos» y «Reintentar ahora» de su franja
@@ -6311,6 +6328,8 @@
         if (u.origen === "no") { bnUnir(card, [u.movimiento_id], u.recibo, { quita_no: true }, btn); return; }
         bnUnirPedir(card, [u.movimiento_id], u.recibo, { boton: "Separar", op: { separa: true }, pide_motivo: true,
           confirma: u.tiene_foto ? "Ojo: este gasto ya tiene su foto. Si lo separas entra al libro AHORA como otra compra (el cargo sigue registrado: serían dos). Hazlo solo si de verdad son dos compras. Escribe por qué."
+            // (24-dic, tercera revisión) la base ya dice si ese gasto se anuló después en Operaciones: ese ni espera foto ni entra al libro
+            : u.anulado ? "Ese gasto está anulado en Operaciones: ni espera su foto ni entra al libro. Separarlo solo suelta esta unión; el cargo sigue registrado. Escribe por qué."
             : "El gasto vuelve a esperar su foto y no lo uno solo otra vez. El cargo sigue registrado. Escribe por qué." }, btn);
       });
     });
@@ -6432,7 +6451,7 @@
     // puede quedarse con el de otra compra del mismo monto. No se le dice «su gasto»: se dice con qué se quedó y qué hacer si no es
     const volvio = !x.estado || x.estado === "pendiente", conRecibo = x.estado === "casado" && (x.banco || {}).clase === "recibo";
     S.bn.sinVolver = volvio ? null : { visto: false, texto: conRecibo
-      ? `Lo de «${h.descripcion || "ese cargo"}» (${fmtNeg(h.monto)}) quedó deshecho, pero no volvió a la Bandeja: en Operaciones ya hay un recibo con su foto por ese monto, y el cargo se quedó con él. Si ese recibo es de otra compra, o su obra no es la que va, pídele a quien te lleva la app que lo corrija. Si ese gasto está de más, anúlalo en Operaciones y toca «Casar otra vez»: el movimiento vuelve a la Bandeja.`
+      ? `Lo de «${h.descripcion || "ese cargo"}» (${fmtNeg(h.monto)}) quedó deshecho, pero no volvió a la Bandeja: en Operaciones ya hay un recibo con su foto por ese monto, y el cargo se quedó con él. Si ese recibo es de otra compra, o su obra no es la que va, pídele a quien te lleva la app que lo corrija. Si ese gasto está de más, anúlalo en Operaciones y vuelve a Contabilidad: si sale un aviso rojo («El control del banco no cuadra»), toca ahí mismo «Casar otra vez». El movimiento vuelve a la Bandeja, salvo que en el libro haya otra cosa que cuadre con él.`
       : `Lo de «${h.descripcion || "ese movimiento"}» (${fmtNeg(h.monto)}) quedó deshecho, pero el movimiento no volvió a la Bandeja. En Banco → Movimientos sale cómo quedó y por qué. Si no está bien, avisa.` };
     S.hooks.avisar(`${volvio ? "Deshecho: el movimiento volvió a la Bandeja." : conRecibo ? "Deshecho, pero el movimiento no volvió a la Bandeja: el cargo se quedó con un recibo que ya tiene su foto. En la Bandeja te digo qué hacer si está mal." : "Deshecho, pero el movimiento no volvió a la Bandeja: en la Bandeja te digo dónde verlo."}${x.olvidado ? ` Y olvidé lo que me dijiste de ${x.olvidado}: te lo vuelvo a preguntar.` : x.solo_apagado ? ` Y lo de ${x.solo_apagado} ya no entra solo: te lo propongo.` : dejaSolo === false ? " Lo de ese comercio sigue entrando solo, como dijiste." : ""}`);
     // el movimiento vuelve a la Bandeja: su tarjeta queda abierta, y la pantalla va a ella (si no volvió, a lo que se dice de él)
