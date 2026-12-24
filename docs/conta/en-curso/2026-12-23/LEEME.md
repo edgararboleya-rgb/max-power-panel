@@ -66,7 +66,7 @@ Lo prudente es no pegar de 5:55 a 6:50 de la mañana ni de 3:45 a 4:05 de la tar
 - **Qué se pregunta, en vez de entrar solo.** La tarjeta propone el gasto y dice por qué no entró; casi siempre se contesta con un toque (si lo que hay es un recibo por ese mismo monto que ya está en el libro, la tarjeta manda antes a «Casar otra vez»). Se pregunta cuando:
   - el banco nombra a otra tienda, o escribe junto al nombre una palabra que la app no reconoce, o el gasto no dice el proveedor;
   - el movimiento no es una compra: un Zelle, un cheque, una transferencia, un retiro de efectivo, un pago de impuestos, de nómina o de una tarjeta, una cuota… Si el banco nombra a un prestamista, la tarjeta avisa además de que va a pedir el porqué por escrito;
-  - el gasto tiene fecha de después de la compra o del cargo;
+  - el gasto tiene una fecha posterior a la del cargo, o de más de un día después de la compra (si el banco dice qué día fue);
   - hay en el libro o esperando otro recibo de esa misma tienda, u otro por ese mismo monto;
   - dos gastos cuadran con el mismo cargo, dos cargos con el mismo gasto, o ese gasto parece de un cargo que ya se registró;
   - el mes de ese cargo ya está cerrado o conciliado, la regla de su categoría está sin confirmar, o lo que había entrado se deshizo antes.
