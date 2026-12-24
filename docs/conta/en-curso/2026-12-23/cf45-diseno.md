@@ -231,7 +231,7 @@ Orden: C-F43 antes (este arreglo se hace sobre sus funciones). Si C-F44 va en el
 
 1. La clave de la memoria son las primeras palabras del nombre del remitente: dos personas con el mismo arranque de nombre comparten regla. Lo mitigan: nunca entra solo, el texto dice el nombre, y lo exacto frena.
 2. Una factura por el monto exacto fechada MÁS de 3 días después del depósito no frena (es la misma ventana de c6). Con un toque de memoria quedaría como suyo.
-3. Si la IA propone `otro_ingreso` para una frase que no dice «mío» ni «personal», queda lista como ingreso del negocio, como hoy; él lee «un ingreso del negocio» antes de su «Así es». El despliegue lo reduce.
+3. Si la IA propone `otro_ingreso` para una frase que no dice «mío» ni «personal», queda lista como ingreso del negocio, como hoy. (Corregido el 24-dic: aquí decía que la tarjeta ya le decía «un ingreso del negocio», y no era así: decía «otro ingreso», sin decir que cuenta como ganancia. Desde la revisión del 24-dic su texto es «Es otro ingreso del negocio (una recompensa, un premio): $X. Sube lo que gana la empresa. No es el pago de una factura ni dinero tuyo.», y la frase que huele a su vida —la renta, su casa, su familia— se pregunta en vez de quedar lista.) El despliegue lo reduce.
 4. «no es de la empresa», sin más, se lee como «es mío»: saldría una propuesta «Es tuyo…» que él puede rechazar.
 5. El parecido de nombres con un cliente es por palabras: un cliente con un nombre de una sola palabra corta no se detecta; dos nombres con dos palabras comunes dan un aviso de más (cuesta escribir una línea).
 6. Con la base nueva y la pantalla de antes, la opción nueva guarda el texto de la devolución (ver 9).
