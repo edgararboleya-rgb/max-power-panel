@@ -12716,6 +12716,12 @@ begin
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
     perform pg_temp.b17_sf_casilla(true);
+    -- (24-dic) en una base en uso puede haber cargos que ya cuadran solos y gastos por unir: la tarea programada, que lo mira TODO,
+    -- los registra aquí antes (se deshace con la prueba), y las cuentas de abajo son solo las de esta prueba
+    for i in 1..10 loop
+      r := fn_bandeja_solo_programado();
+      exit when coalesce((r->>'registrados')::int, 0) = 0 and coalesce((r->>'unidos')::int, 0) = 0;
+    end loop;
     m0 := pg_temp.b17_mov('B17-167Z', -41.67, 'ZZ BDIECISIETE PAPELERIA 0042 OCALA FL');
     r := pg_temp.b17_hacer(m0, 'gasto', '{"cuenta":"6500"}', '{"recordar": true, "solo": true, "fuente": "mas"}');
     ma := pg_temp.b17_mov('B17-167A', -63.67, 'ZZ BDIECISIETE PAPELERIA 0042 OCALA FL', null, null, pg_temp.b17_d() - 1);
@@ -12998,6 +13004,10 @@ end $$;
 -- 187 la configuración que la Bandeja lee trae `solo_sin_foto`;
 -- 188 CARACTERIZACIÓN: un cargo que es la suma de dos gastos sin foto de la
 --    misma factura (C-F47, sin construir).
+-- (24-dic-2026: la 167, la 186 y la 188 valen también sobre una base EN USO,
+-- con cargos que ya cuadran solos, gastos por unir y facturas abiertas: sobre
+-- la Bandeja llena de pruebas/conta/c17-volumen.sh salían en rojo por lo que
+-- la base ya tenía. Lo que se comprueba es lo mismo.)
 -- =====================================================================
 -- 182. (23-dic, revisión) CONTESTADO EL GASTO, LA TARJETA DEL OTRO CARGO QUE LO NOMBRABA DEJA DE DECIR LO QUE YA NO ES VERDAD.
 -- Si el cargo PENDIENTE guarda en su propuesta «parece la compra de ese gasto», y si su tarjeta lo dice.
@@ -13246,7 +13256,9 @@ begin
   if pg_temp.b17_omitir(186, v_nom, v_esp) then return; end if;
   begin
     perform pg_temp.b17_montar();
-    m1 := pg_temp.b17_mov('B17-186A', 431.86, 'Zelle payment from ZZ INQUILINO DOCE 18600000001');
+    -- (24-dic: los dos depósitos sin freno, por más de lo que la base tenga por cobrar: con una factura mayor abierta el banco
+    -- supone un pago a cuenta y sale su freno, que es otra escena, la de abajo)
+    m1 := pg_temp.b17_mov('B17-186A', pg_temp.b17_mas_que_todo(431.86), 'Zelle payment from ZZ INQUILINO DOCE 18600000001');
     select count(*) into v_n from asientos;
     foreach t in array array['a', 'ab', '..', 'a b', '12', '?!¡', 'x.'] loop
       r := pg_temp.b17_hacer(m1, 'personal', '{"tipo": "mio"}', jsonb_build_object('fuente', 'mas', 'motivo', t));
@@ -13282,7 +13294,7 @@ begin
     -- lo recordado: una regla «mío» de esa persona
     m0 := pg_temp.b17_mov('B17-186R0', 100.86, 'Zelle payment from ZZ INQUILINO TRECE 18600000020');
     r := pg_temp.b17_hacer(m0, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la renta de una propiedad mía", "recordar": true}');
-    m2 := pg_temp.b17_mov('B17-186R1', 101.86, 'Zelle payment from ZZ INQUILINO TRECE 18600000021');
+    m2 := pg_temp.b17_mov('B17-186R1', pg_temp.b17_mas_que_todo(101.86), 'Zelle payment from ZZ INQUILINO TRECE 18600000021');
     r1 := pg_temp.b17_hacer(m2, 'personal', '{"tipo": "mio"}', '{"fuente": "recomendacion", "motivo": "ab"}');
     r2 := pg_temp.b17_hacer(m2, 'personal', '{"tipo": "mio"}', '{"fuente": "recomendacion"}');
     d := case when coalesce((r2->>'hecho')::boolean, false)
@@ -13391,8 +13403,10 @@ begin
     r := pg_temp.b17_unir(m, -1701881, '{"une": true}');
     c := c || ' | «Sí, es este» con uno: ' || case when coalesce((r->>'hecho')::boolean, false) then 'LO UNE' else 'no (' || coalesce(r->>'por_que', '-') || ')' end;
     s := pg_temp.b17_solo_todo(jsonb_build_object('recibos', jsonb_build_array(-1701881, -1701882)));
-    c := c || ' | la rutina después: ' || case when jsonb_array_length(s->'registrados') = 0 and jsonb_array_length(coalesce(s->'unidos', '[]'::jsonb)) = 0
-                                                   and pg_temp.b17_eb_filas(-1701881) = 'sin enlace' then 'nada' else 'ALGO: ' || left(s::text, 300) end;
+    -- (24-dic) de lo que haga la rutina se mira lo de esta prueba: en una base en uso puede registrar o unir otras cosas
+    c := c || ' | la rutina después: ' || case when not exists (select 1 from jsonb_array_elements((s->'registrados') || coalesce(s->'unidos', '[]'::jsonb)) t(x)
+                                                                 where t.x->>'movimiento_id' = m::text or t.x->>'recibo' in ('-1701881', '-1701882'))
+                                                   and pg_temp.b17_eb_filas(-1701881) = 'sin enlace' and pg_temp.b17_eb_filas(-1701882) = 'sin enlace' then 'nada' else 'ALGO: ' || left(s::text, 300) end;
     -- (d) dos cargos, uno por gasto (otra factura). Va ANTES de la foto de abajo: con aquel gasto ya en el libro como otra compra,
     --     el banco frena un cargo parecido de ese comercio («hay un recibo que se le parece, con otro total») y sería otra escena
     perform pg_temp.b17_sf(-1701883, 'b17-prueba-a', 130.20, 'ZZ BDIECISIETE SUPPLY', '');
