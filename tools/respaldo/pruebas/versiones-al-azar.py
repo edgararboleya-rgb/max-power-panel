@@ -62,10 +62,11 @@ def una(semilla):
     print(f"semilla {semilla}: {len(espera)} versiones de {len(verdad)} nombres, bien")
 
 
-# El cifrado con que se mira la firma, contra el ejemplo que publica su norma (FIPS 197, apendice C.1).
+# El cifrado con que se mira la firma, contra el ejemplo que publica su norma (FIPS 197, apendices C.1 y C.3).
 os.environ.update(COPIAS_PUNTO="http://127.0.0.1", COPIAS_REGION="x", COPIAS_BUCKET="x", COPIAS_LLAVE_ID="a", COPIAS_LLAVE_SECRETA="b")
 sys.dont_write_bytecode = True; m = importlib.util.spec_from_file_location("versiones", V); v = importlib.util.module_from_spec(m); m.loader.exec_module(v)
-if v.aes(bytes(range(16)))(bytes.fromhex("00112233445566778899aabbccddeeff")).hex() != "69c4e0d86a7b0430d8cdb78070b4c55a": raise SystemExit("AES no da lo que dice la norma")
+for n, bien in ((16, "69c4e0d86a7b0430d8cdb78070b4c55a"), (32, "8ea2b7ca516745bfeafc49904b496089")):
+    if v.aes(bytes(range(n)))(bytes.fromhex("00112233445566778899aabbccddeeff")).hex() != bien: raise SystemExit("AES no da lo que dice la norma")
 
 for semilla in range(primera := int(sys.argv[5]) if len(sys.argv) > 5 else 1, primera + VECES):
     try: pide("HEAD", ""); raise SystemExit(f"el puerto {P} ya lo usa otro programa")

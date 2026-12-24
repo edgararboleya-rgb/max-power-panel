@@ -274,7 +274,7 @@ momento.
    | Dice | Qué quiere decir |
    |---|---|
    | `hay que bajar N MB...; en el disco hay M MB libres` | si M es más grande, va a caber |
-   | `mirando ...`, `probando las llaves que hay en el bucket`, `abriendo los indices...`, `bajando los bultos: 300 de 9000 MB` o `todo bajado: se lee entero, byte a byte` | por dónde va: sigue trabajando. Si hay mucha basura puede tardar horas. Deja la página abierta y tócala de vez en cuando: un codespace sin usar se apaga solo |
+   | `mirando ...`, `mirando las copias: ...`, `probando las llaves que hay en el bucket`, `abriendo los indices...`, `bajando los bultos: 300 de 9000 MB` o `todo bajado: se lee entero, byte a byte` | por dónde va: sigue trabajando. Si hay mucha basura puede tardar horas. Deja la página abierta y tócala de vez en cuando: un codespace sin usar se apaga solo |
    | `N copias o listas no estaban a la vista a esa hora: se sacaron de debajo` | alguien las tenía escondidas o tapadas. Ya vienen |
    | `se dejaron fuera N copias que se veian a esa hora y no estan en la lista de la limpieza` | casi siempre son viejas, que la limpieza ya había quitado y alguien volvió a subir: no hacen falta. Si alguna es de esos últimos días y la quieres, sácala con el número que sale al lado (apartado del final) |
    | `falta algo: se busca en los indices que estaban escondidos`, `todos los bultos ... no caben en este disco` o `no cabe todo lo que se veia en el bucket` | tarda más. Espera |
@@ -282,8 +282,9 @@ momento.
 
    Si dice `lo rescatado esta INCOMPLETO` o `lo rescatado no esta entero`, **no lo uses**. Borra la
    carpeta (`rm -rf ~/rescatado`) y repite con la limpieza verde **anterior** a esa (si dice
-   también `algun archivo no se dejo bajar`, antes prueba otra vez con la misma). Si dos domingos
-   seguidos fallan, pide ayuda.
+   también `algun archivo no se dejo bajar`, antes prueba otra vez con la misma). **Si dos domingos
+   seguidos fallan, no estás atascado:** cada copia sale también sola, por su número, y a esa no le
+   estorban las demás. Está abajo, en «Si por la hora no sale».
 
    Si dice otra cosa que empieza con `FALLA`:
 
@@ -294,10 +295,12 @@ momento.
    | `Backblaze ya no deja bajar mas` | se llegó al límite de gasto de tu cuenta: parte G |
    | `no se puede escribir en` | la carpeta que pusiste no se puede usar: pon `~/rescatado` |
    | `faltan estos secretos` | se cerró la terminal o un valor quedó vacío: pega otra vez los cinco |
+   | `lo rescatado esta entero, pero N archivos no se dejaron bajar` | lo que trajo está bien, pero puede faltar alguna de las últimas copias. Borra la carpeta y repite con la **misma** hora. Si sale igual tres veces, déjala y sigue con el paso 4: lo que falte se saca luego por su número (son los que salen en la línea; apartado del final) |
    | `no entiendo la hora` | tiene que ir así: `2027-01-31T09:25:10Z` |
-   | `ya existe la carpeta` | bórrala (`rm -rf ~/rescatado`) y repite |
+   | `uso: ...` o `la carpeta lleva espacios en el nombre y va entre comillas` | a la orden le falta o le sobra algo. Va la hora, un espacio y la carpeta. Si la carpeta lleva espacios, entre comillas: `"/media/yo/My Passport/rescatado"` |
+   | `ya existe la carpeta` | bórrala con la orden que sale en esa línea y repite |
    | `lo rescatado no se abre con esa RESTIC_CLAVE` | escríbela otra vez, mirando el papel. Si está bien, pide ayuda |
-   | `no se pudo leer la lista de copias` o `no se pudo leer la lista de copias de la ultima limpieza` | igual que `no esta entero` |
+   | `no se pudo leer la lista de copias` o `no se pudo leer la lista de copias de la ultima limpieza` | igual que `no esta entero`: la limpieza verde anterior y, si tampoco, por número |
    | `en el bucket no esta la copia`, `la copia ... esta debajo en el bucket, pero ninguna de sus versiones ...` o `la copia ... no viene` | solo con un número (apartado del final): mira que esté bien escrito. Si lo está, pide ayuda |
 
    Si en Backblaze ves archivos con nombres raros, los puso quien tiene tu llave. No estorban: el
@@ -313,7 +316,7 @@ momento.
    read -rsp "B2_PUNTO nuevo: " p; echo; read -rsp "B2_BUCKET nuevo: " b; echo
    read -rsp "B2_LLAVE_ID nueva: " RCLONE_S3_ACCESS_KEY_ID; echo; read -rsp "B2_LLAVE_SECRETA nueva: " RCLONE_S3_SECRET_ACCESS_KEY; echo
    export RCLONE_S3_ACCESS_KEY_ID RCLONE_S3_SECRET_ACCESS_KEY RCLONE_S3_PROVIDER=Other RCLONE_S3_ENDPOINT="https://$p" RCLONE_S3_NO_CHECK_BUCKET=true
-   rclone copy ~/rescatado ":s3:$b"
+   rclone copy "$HOME/rescatado" ":s3:$b"
    ```
 
 6. Cambia los cuatro secretos `B2_` en GitHub. Corre el **1** y el **2**, sin marcar nada. Aquí
@@ -350,15 +353,37 @@ verdad; la basura que haya puesto un ladrón no llega al disco.
 3. Si tampoco cabe, una computadora con **Linux (Ubuntu)** y un disco externo (si no tienes, pide
    ayuda). En tu repositorio privado, **Code** → **Download ZIP**; ábrelo y abre una terminal en esa
    carpeta. Todo es igual desde `scripts/instalar.sh`; solo cambia la última línea, que lleva la
-   carpeta del disco externo (`df -h` dice cuál es):
+   carpeta del disco externo (`df -h` dice cuál es), **entre comillas**, por si su nombre lleva espacios:
 
    ```
-   scripts/rescatar-escondidos.sh 2027-01-31T09:25:10Z /media/yo/disco/rescatado
+   scripts/rescatar-escondidos.sh 2027-01-31T09:25:10Z "/media/yo/My Passport/rescatado"
    ```
 
-   Para bajar una sola copia: `BAJAR_EN=/media/yo/disco/copia scripts/bajar-copia.sh archivos`.
+   Para bajar una sola copia: `BAJAR_EN="/media/yo/My Passport/copia" scripts/bajar-copia.sh archivos`.
 
-La última línea dice en qué carpeta quedó. En el paso 5, pon esa en vez de `~/rescatado`.
+La última línea dice en qué carpeta quedó. En el paso 5, pon esa en vez de `$HOME/rescatado`, también
+entre comillas.
+
+### Si por la hora no sale
+
+Con dos copias se levanta la app: la última buena de la base (trabajo **1**) y la última de los archivos
+(trabajo **2**).
+
+1. En **Actions**, abre la última corrida en verde de cada uno de antes del sabotaje. El número está en
+   la línea `copia 'base' guardada y cifrada: 1a2b3c4d` (o `'archivos'`). Si ya no se ve, está en tu última
+   captura de la lista (parte B, paso 6).
+2. Sácalas con el paso 3 de arriba, con el número en vez de la hora y cada una en su carpeta:
+
+   ```
+   scripts/rescatar-escondidos.sh 1a2b3c4d ~/una-base
+   scripts/rescatar-escondidos.sh 5e6f7a8b ~/una-archivos
+   ```
+
+3. Haz los pasos 4 y 5 con esas dos carpetas: la línea `rclone copy` va dos veces, una con
+   `"$HOME/una-base"` y otra con `"$HOME/una-archivos"`, al mismo bucket nuevo.
+4. Cambia los cuatro secretos `B2_` en GitHub. Ya puedes seguir con la parte C. Los trabajos seguirán en
+   rojo por las copias que faltan, aunque las nuevas sí se guardan: pide ayuda para traer las demás, que
+   siguen en el bucket viejo 400 días.
 
 ### Una copia que nadie echó de menos
 

@@ -272,6 +272,10 @@ avi robo; corre robo-base "$S/respaldar-base.sh"; [ $RC -ne 0 ] && [ "$(avisos "
 corre rescate "$S/rescatar-escondidos.sh" "$ANTES" "$W/rescatado"; si $RC "se rescata el almacen entero como estaba antes"
 export RESTIC_REPOSITORY="$W/rescatado"
 vaciar; avi prueba-r; corre prueba-rescatada ensayo "$S/probar-restauracion.sh"; si $RC "y de lo rescatado se restaura todo, igual"
+# Y si por la hora no saliera (RESTAURAR.md, «Si por la hora no sale»): la última de cada tipo por su número, y las dos juntas.
+mkdir "$W/juntas"; a=0; for t in base archivos; do i="$(RESTIC_PASSWORD="$RESTIC_CLAVE" restic snapshots --no-lock --tag "$t" --json | jq -r 'max_by(.time).id[0:8]')"
+  corre "una-$t" "$S/rescatar-escondidos.sh" "$i" "$W/una-$t"; [ $RC -eq 0 ] || a=1; cp -r "$W/una-$t/." "$W/juntas"; done
+vaciar; avi prueba-j; RESTIC_REPOSITORY="$W/juntas" corre prueba-juntas ensayo "$S/probar-restauracion.sh"; [ "$a$RC" = 00 ] && grep -qF '### Si por la hora no sale' "$G"; si $? "y de la ultima copia de cada tipo, sacadas por su numero y juntadas en un almacen, tambien"
 
 echo "== alguien borra copias viejas con la contraseña"
 id="$(RESTIC_PASSWORD="$RESTIC_CLAVE" restic snapshots --tag base --json | jq -r '.[0].id')"

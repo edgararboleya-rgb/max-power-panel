@@ -22,7 +22,7 @@ done
 AVISO_URL='' SIN_AVISO=si; export AVISO_URL SIN_AVISO
 if [ "$tipo" != clave ]; then
   destino="${BAJAR_EN:-$HOME/copia}-$tipo"
-  [ ! -e "$destino" ] || falla "ya existe la carpeta $destino; borrala primero"
+  [ ! -e "$destino" ] || falla "ya existe la carpeta $destino. Borrala primero: rm -rf $(printf %q "$destino")"
   # Se trabaja al lado del destino: así todo va al disco que se elija.
   TRABAJO_EN="$destino.trabajo"; rm -rf "$TRABAJO_EN"
   # shellcheck disable=SC2034  # la usa comun.sh si no cabe
@@ -47,4 +47,4 @@ bajar_copia "$id" "$TRABAJO/r" || falla "no se pudo bajar la copia"
 n=SHA256SUMS; [ "$tipo" = base ] || n=resumen.json
 mv "$(dirname "$(nota "$TRABAJO/r" "$n")")" "$destino"
 paso "copia ${id:0:8} abierta en $destino"
-echo "Cuando termines, borrala: rm -rf $destino"
+echo "Cuando termines, borrala: rm -rf $(printf %q "$destino")"

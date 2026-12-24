@@ -29,8 +29,11 @@ igual, busca el parecido; si no aparece, para y pregunta.
 3. Pon una **tarjeta**, aunque no la pida: a los dos o tres meses se pasa de los 10 GB
    gratis, y sin tarjeta o con un tope muy bajo las copias dejarían de subir. Serán unos 30
    o 40 centavos al mes (la cuenta está en `LEEME.md`). En **Caps & Alerts** pon un tope de
-   almacenamiento que deje guardar al menos 200 GB, y revisa que tu correo reciba los avisos.
-   Ese tope es también lo más que podría llenarte, y cobrarte, quien robara la llave.
+   almacenamiento (*Storage*) que deje guardar al menos 200 GB, y revisa que tu correo reciba los avisos.
+   **Ese tope limita solo lo que se guarda.** Quien robara la llave podría además bajar las copias
+   muchas veces (no puede leerlas), y eso va aparte: en la misma página pon también los topes de cada
+   día para las bajadas (*Bandwidth*) y las operaciones (*Class B* y *Class C*). Un dólar al día en
+   cada uno sobra para los trabajos; si un día haces un rescate y no alcanza, lo subes.
 4. Abre **Application Keys**. Toca **Generate New Master Application Key**.
    Verás dos valores: *keyID* y *applicationKey*. Cópialos a tu nota: se usan
    una vez, en la parte 4.

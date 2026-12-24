@@ -2,8 +2,9 @@
   calla   al pedir las versiones, quita lo escondido y lo tapado: como si no hubiera nada debajo;
   corta   el "config", la primera llave y la primera copia que se suben quedan guardados, pero
           la respuesta se pierde (un corte de internet): restic los sube otra vez;
-  tope    deja bajar 40 archivos y luego contesta que se llegó al límite de gasto de la cuenta.
-Uso: s3-de-paso.py PUERTO PUERTO_DEL_S3 calla|corta|tope"""
+  tope    deja bajar 40 archivos y luego contesta que se llegó al límite de gasto de la cuenta;
+  falla   al bajar una versión de lo que se llama NOMBRE contesta siempre 500.
+Uso: s3-de-paso.py PUERTO PUERTO_DEL_S3 calla|corta|tope|falla [NOMBRE]"""
 import http.client, re, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -23,6 +24,8 @@ class H(BaseHTTPRequestHandler):
             if len(bajados) > 40:
                 datos = b"<Error><Code>AccessDenied</Code><Message>Cannot download file, download bandwidth or transaction (Class B) cap exceeded. See the Caps &amp; Alerts page to increase your cap.</Message></Error>"
                 self.send_response_only(403, "Forbidden"); self.send_header("Content-Length", str(len(datos))); self.end_headers(); self.wfile.write(datos); return
+        if modo == "falla" and self.command == "GET" and "versionId=" in self.path and sys.argv[4] in self.path:
+            self.send_response_only(500, "Internal Server Error"); self.send_header("Content-Length", "0"); self.end_headers(); return
         c = http.client.HTTPConnection("127.0.0.1", destino, timeout=60)
         c.putrequest(self.command, self.path, skip_host=True, skip_accept_encoding=True)
         for k, v in self.headers.items(): c.putheader(k, v)

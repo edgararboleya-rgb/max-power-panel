@@ -625,6 +625,65 @@ disco
 # Backblaze corta las bajadas al llegar al limite de gasto de la cuenta (el texto es el que se cuenta en internet; aquí lo da el de mentira).
 python3 -I "$AQUI/s3-de-paso.py" $((PM + 4)) "$PM" tope >/dev/null 2>"$W/tope.log" & t=$!; sleep 1; en $((PM + 4)) lleno; real l-15 "${E[@]}" "$S/rescatar-escondidos.sh" "$HL" "$W/l-15"; kill $t; [ $RC -eq 1 ] && dice 'FALLA: Backblaze ya no deja bajar mas: se llego al limite de gasto de la cuenta. RESTAURAR.md, parte G' && grep -qF 'Backblaze ya no deja bajar mas' "$G"; si $? "y si Backblaze corta por el limite de gasto: lo dice, y la guia dice que hacer"
 
+echo "== lo que ya va firmado dentro de los bultos: el ladron lo corta sin la contraseña y lo pone donde quiere"
+# Cada pedazo de un bulto lleva su firma, y la lista de lo que hay en él (al final, con su largo en claro), la suya. Aquí, todas las
+# listas y todos los pedazos sueltos, sacados sin contraseña, en cuatro carpetas. Y otros de 2 MB, como los de un almacén con archivos
+# grandes: estos los hace la prueba con la contraseña, que es más rápido que guardar tanto. firmar.py firma lo que se le dé.
+cat > "$W/piezas.py" <<'OTRO'
+import glob, hashlib, os, struct, sys
+d, s = sys.argv[1:]; n = [0, 0]
+for f in glob.glob(d + "/data/*/*"):
+    b = open(f, "rb").read(); l = struct.unpack("<I", b[-4:])[0]; piezas = [b[-4 - l:-4]] + ([b[:-4 - l]] if l in (32 + 37, 32 + 41) else [])
+    for i, p in enumerate(piezas):
+        n[i] += 1
+        for c in ("snapshots", "index", "keys", "locks"): os.makedirs(f"{s}/{c}", exist_ok=True); open(f"{s}/{c}/{hashlib.sha256(p).hexdigest()}", "wb").write(p)
+print(*n)
+OTRO
+cat > "$W/firmar.py" <<'OTRO'
+import base64, hashlib, json, os, sys
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms as a, modes as m
+from cryptography.hazmat.primitives.poly1305 import Poly1305
+k = json.load(open(sys.argv[1])); x = lambda t: base64.b64decode(t); d, cuantos, largo, claro = sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5].encode().decode("unicode_escape").encode("latin-1")
+os.makedirs(d, exist_ok=True)
+for _ in range(cuantos):
+    n = os.urandom(16); c = Cipher(a.AES(x(k["encrypt"])), m.CTR(n)).encryptor().update(claro + os.urandom(largo))
+    b = n + c + Poly1305.generate_tag(x(k["mac"]["r"]) + Cipher(a.AES(x(k["mac"]["k"])), m.ECB()).encryptor().update(n), c); open(f"{d}/{hashlib.sha256(b).hexdigest()}", "wb").write(b)
+OTRO
+pon_piezas() { ladron cp --quiet --recursive "$W/piezas/" "l/$1/" >/dev/null 2>&1; }; quita_piezas() { (cd "$W/piezas" && find . -type f | sed "s#^\./#l/$1/#") | xargs -n 500 env MC_CONFIG_DIR="$W/mcl" mc rm --quiet >/dev/null 2>&1; }
+desde_sano piezas; i="$(ultimas 1)"; H0="$(sed -n 's/.*hora buena para un rescate: //p' "$W/reg/piezas-3.log")"; RESTIC_REPOSITORY="$W/sano" rs cat masterkey --no-lock > "$W/maestra.json"
+real z-0 "${E[@]}" "$S/rescatar-escondidos.sh" "$H0" "$W/z-limpio"; a=$RC; b="$(python3 -I "$W/piezas.py" "$W/sano" "$W/piezas")"; for x in 'snapshots 900000' 'index 2000000'; do python3 "$W/firmar.py" "$W/maestra.json" "$W/piezas/${x% *}" 45 "${x#* }" '\x28\xb5\x2f\xfd' || a=9; done
+ladron cat l/piezas/config > "$W/m.bin"; for c in snapshots index; do cp "$W/m.bin" "$W/piezas/$c/$(sha256sum < "$W/m.bin" | cut -c1-64)"; done
+pon_piezas piezas; sleep 1.1; HV="$(date -u +%FT%TZ)"; sleep 1.1; real z-r1 "${E[@]}" "${BASE[@]}"; [ $RC -ne 0 ] && ! dice ALERTA; c=$?; quita_piezas piezas
+real z-1 "${E[@]}" "${BASE[@]}"; d=$RC; real z-2 "${E[@]}" "${ARCH[@]}"; e=$RC; real z-3 "${E[@]}" "${LIMP[@]}"; [ "$a$c$d$e$RC" = 00000 ] && [ "${b% *}" -gt 50 ] && [ "${b#* }" -gt 10 ]; si $? "${b% *} listas y ${b#* } pedazos sueltos de los bultos, y 90 mas grandes ($(du -sm "$W/piezas" | cut -f1) MB): a la vista, los trabajos en rojo suelto; escondidos, en verde (LIMITE conocido)"
+HL="$(sed -n 's/.*hora buena para un rescate: //p' "$W/reg/z-3.log")"; E+=(RUNNER_TEMP="$W/chico" HOME="$W/casa"); sleep 1.1
+a=0; m=0; for x in "$H0" "$HV" "$HL" "${i:0:8}"; do disco 60m; pico "z-r${x//:/}" "${E[@]}" "$S/rescatar-escondidos.sh" "$x" "$W/chico/r"; [ $RC -eq 0 ] && dice '(entero y completo|viene entera)' && [ "$PICO" -lt $TOPE ] || { a=1; echo "        con $x: $PICO KB; $(grep -a FALLA "$W/reg/$N.log" | cut -c1-200)"; }
+  [ "$PICO" -le "$m" ] || m=$PICO; [ "$x" != "$H0" ] || diff -r "$W/z-limpio/snapshots" "$W/chico/r/snapshots" >/dev/null || { a=2; echo "        no trae las mismas copias"; }; done; [ $a = 0 ]; si $? "los rescates con la hora de antes, la de en medio, la de despues y por numero, en un disco de 60 MB: enteros, y nunca ocupan mas de $m KB"; disco
+# Y si algo firmado pareciera un archivo entero y no lo fuera (nadie sin la contraseña puede hacerlo): se aparta y se sigue.
+python3 "$W/firmar.py" "$W/maestra.json" "$W/raras" 1 0 '{"time":5}' && python3 "$W/firmar.py" "$W/maestra.json" "$W/raras" 2 40 '{"time"' && python3 "$W/firmar.py" "$W/maestra.json" "$W/raras" 1 40 '\x02\x28\xb5\x2f\xfd'; a=$?
+en "$PM" piezas; for c in snapshots index; do ladron cp --quiet --recursive "$W/raras/" "l/piezas/$c/" >/dev/null 2>&1; for n in "$W/raras"/*; do ladron rm --quiet "l/piezas/$c/${n##*/}" >/dev/null 2>&1; done; done; sleep 1.1
+[ $a = 0 ] && rescates piezas "$(date -u +%FT%TZ)" "${i:0:8}"; si $? "cuatro cosas firmadas que no se abren, con nombre de copia y de indice: los dos rescates, enteros"
+
+echo "== dos copias escondidas durante la limpieza, y la mas nueva dice que la anterior es la otra"
+# La primera (P) se esconde mientras se guarda la segunda, y la segunda mientras se guarda la tercera (X), que así viene de P. La
+# limpieza solo ve la segunda: su lista no nombra a P, y X es más nueva que ella. El ladrón puede hacerlo cada semana.
+desde_sano trio; pone() { ladron pipe --quiet "l/trio/snapshots/$1" < "$W/trio-$1" >/dev/null 2>&1; }; tapa_() { ladron cat "l/trio/snapshots/$1" > "$W/trio-$1" 2>/dev/null; ladron rm --quiet "l/trio/snapshots/$1" >/dev/null 2>&1; }
+corre t-1 $((HOY + 6 * H)) "${E[@]}" "${BASE[@]}"; a=$RC; P="$(ultimas 1)"; tapa_ "$P"; corre t-2 $((HOY + 12 * H)) "${E[@]}" "${BASE[@]}"; b=$RC; u="$(ultimas 1)"; pone "$P"; tapa_ "$u"
+corre t-3 $((HOY + 18 * H)) "${E[@]}" "${BASE[@]}"; c=$RC; X="$(ultimas 1)"; pone "$u"; tapa_ "$P"; tapa_ "$X"; corre t-4 $((HOY + 20 * H)) "${E[@]}" "${LIMP[@]}"; [ "$a$b$c$RC" = 0000 ]; si $? "los cuatro trabajos, en verde (LIMITE conocido: dos copias sueltas)"
+real t-5 "${E[@]}" "$S/rescatar-escondidos.sh" "$(sed -n 's/.*hora buena para un rescate: //p' "$W/reg/t-4.log")" "$W/t-5"; [ $RC -eq 0 ] && dice 'entero y completo' && [ -e "$W/t-5/snapshots/$P" ] && [ -e "$W/t-5/snapshots/$X" ]; si $? "y el rescate con la hora buena de esa limpieza sale entero, y trae las dos"
+
+echo "== lo que no se deja bajar, y los nombres con espacios"
+desde_sano nobaja; HL="$(date -u +%FT%TZ)"; v="$(ultimas 1)"; sleep 1.1; real y-1 "${E[@]}" "${BASE[@]}"; i="$(ultimas 1)"; sleep 1.1; H1="$(date -u +%FT%TZ)"
+de_paso() { python3 -I "$AQUI/s3-de-paso.py" $((PM + 4)) "$PM" falla "$1" >/dev/null 2>"$W/falla.log" & t=$!; sleep 1; en $((PM + 4)) nobaja; }
+de_paso "$i"; real y-2 "${E[@]}" "$S/rescatar-escondidos.sh" "$H1" "$W/y-2"; [ $RC -eq 1 ] && dice "FALLA: lo rescatado esta entero, pero 1 archivos no se dejaron bajar y pueden ser copias de las mas nuevas .numeros: ${i:0:8}.*repite con la misma hora; si sale igual tres veces, sirve asi" && ! dice 'entero y completo'; a=$?
+RESTIC_REPOSITORY="$W/y-2" rs check --read-data >/dev/null 2>&1 && RESTIC_REPOSITORY="$W/y-2" rs snapshots --json | jq -e --arg v "$v" 'any(.id == $v)' >/dev/null; b=$?; kill $t; wait $t 2>/dev/null; [ "$a$b" = 00 ]; si $? "la copia mas nueva no se deja bajar nunca: no dice \"completo\", dice cual falta, y lo que trajo esta entero"
+de_paso "$v"; real y-3 "${E[@]}" "$S/rescatar-escondidos.sh" "$H1" "$W/y-3"; kill $t; wait $t 2>/dev/null; [ $RC -eq 1 ] && dice 'FALLA: lo rescatado esta INCOMPLETO: faltan al menos 1 copias.*algun archivo no se dejo bajar'; si $? "si es una de la lista de la limpieza: INCOMPLETO, y dice que no se dejo bajar"
+en "$PM" nobaja; e="$W/mi disco (1)"; mkdir "$e"
+# shellcheck disable=SC2086  # sin comillas a proposito
+real y-4 "${E[@]}" "$S/rescatar-escondidos.sh" "$H1" $e/r; [ $RC -eq 1 ] && dice 'FALLA: la carpeta lleva espacios en el nombre y va entre comillas. Asi: '; a=$?; o="$(sed -n 's/.*comillas\. Asi: //p' "$W/reg/y-4.log" | head -n 1)"
+real y-5 "${E[@]}" bash -c "cd '$W/repo' && $o"; b=$RC; dice "entero y completo en " && [ -e "$e/r/config" ] || b=9; real y-6 "${E[@]}" bash -c "cd '$W/repo' && $o"; [ $RC -eq 1 ] && dice 'ya existe la carpeta'; c=$?; o="$(sed -n 's/.*Borrala primero: //p' "$W/reg/y-6.log" | head -n 1)"; bash -c "$o"; [ "$a$b$c" = 000 ] && [ ! -e "$e/r" ] && [ -d "$e" ]; si $? "un disco con espacios en el nombre: sin comillas lo dice, y las ordenes que da, pegadas tal cual, funcionan"
+real y-7 "${E[@]}" BAJAR_EN="$e/copia" "$S/bajar-copia.sh" archivos; a=$RC; o="$(sed -n 's/.*Cuando termines, borrala: //p' "$W/reg/y-7.log")"; [ -s "$e/copia-archivos/fijo.bin" ] || a=9; bash -c "$o"; [ $a = 0 ] && [ ! -e "$e/copia-archivos" ]; si $? "y al bajar una sola copia, igual"
+grep -qE 'rescatar-escondidos.sh [0-9TZ:-]+ "/media' "$G" && grep -qF 'BAJAR_EN="/media' "$G" && grep -qF 'rclone copy "' "$G" && grep -qF '| `uso: ' "$G"; si $? "la guia pone las comillas en los ejemplos del disco externo"
+
 echo "== la carrera contra las casillas: esconder, enseñar mientras se mira debajo y esconder otra vez"
 quitar() { printf 'MC_CONFIG_DIR="%s" "%s" rm --quiet --recursive --force %s >/dev/null 2>&1' "$W/mcl" "$HERR/mc" "$1"; }
 poner() { printf 'MC_CONFIG_DIR="%s" "%s" mirror --quiet --overwrite "%s" "%s" >/dev/null 2>&1' "$W/mcl" "$HERR/mc" "$1" "$2"; }

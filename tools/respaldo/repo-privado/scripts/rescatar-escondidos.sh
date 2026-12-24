@@ -23,13 +23,14 @@
 # terminar: si el disco se queda chico, basta pedir la carpeta en otro.
 # =====================================================================
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
-[ $# -eq 2 ] || falla "uso: rescatar-escondidos.sh 2027-01-31T12:00:00Z CARPETA"
+[ $# -le 2 ] || falla "la carpeta lleva espacios en el nombre y va entre comillas. Asi: scripts/rescatar-escondidos.sh $1 $(printf %q "${*:2}")"
+[ $# -eq 2 ] || falla "uso: scripts/rescatar-escondidos.sh 2027-01-31T12:00:00Z CARPETA"
 num=''; hora=''
 if [[ "$1" =~ ^[0-9a-f]{8,64}$ ]]; then num="$1"
 else hora="$(date -u -d "$1" +%FT%TZ 2>/dev/null)" || falla "no entiendo la hora '$1'. Va asi, en hora UTC: 2027-01-31T12:00:00Z"
 fi
-D="$(realpath -m "$2")"; al_lado="$(dirname "$D")"
-[ ! -e "$D" ] || falla "ya existe la carpeta $D. Borrala primero: rm -rf $D"
+D="$(realpath -m "$2")"; al_lado="$(dirname "$D")"; quitar="rm -rf $(printf %q "$D")"   # el nombre de un disco externo puede llevar espacios
+[ ! -e "$D" ] || falla "ya existe la carpeta $D. Borrala primero: $quitar"
 [ -d "$al_lado" ] && [ -w "$al_lado" ] || falla "no se puede escribir en $al_lado. Pon otra carpeta"
 exige B2_PUNTO B2_BUCKET B2_LLAVE_ID B2_LLAVE_SECRETA RESTIC_CLAVE
 # Todo se hace al lado de la carpeta pedida: así ocupa un solo disco, el que se elija al pedirla.
@@ -41,8 +42,8 @@ direccion; bucket
 export RESTIC_REPOSITORY="$D" RESTIC_PASSWORD="$RESTIC_CLAVE" NO_VINIERON="$TRABAJO/no-vinieron.txt"
 # Sin las notas que restic guarda aparte (cache): gastan sitio, y con el disco lleno se queda parado sin decir nada.
 restic() { command restic "$@" --no-cache; }
-otra="Borra la carpeta (rm -rf $D) y corre esto otra vez; si se repite, pide ayuda. Ver RESTAURAR.md, parte E."
-malo="Borra la carpeta (rm -rf $D) y prueba con la hora de una limpieza ANTERIOR. Ver RESTAURAR.md, parte E."
+otra="Borra la carpeta ($quitar) y corre esto otra vez; si se repite, pide ayuda. Ver RESTAURAR.md, parte E."
+malo="Borra la carpeta ($quitar) y prueba con la hora de una limpieza ANTERIOR. Ver RESTAURAR.md, parte E."
 [ -z "$num" ] || malo="Pide ayuda: la copia sigue debajo en el bucket."
 : > "$REGISTRO/bajar.txt"; : > "$NO_VINIERON"; echo - > "$TRABAJO/pedidos-ya.txt"
 # no_vino: ¿quedó algo sin poderse bajar? (Puede ser internet, o un archivo puesto a propósito.)
@@ -163,8 +164,15 @@ else
   else paso "todos los bultos ($(mb "$pesan") MB) no caben en este disco: se bajan solo los que usan las copias"; fi
 
   # 5. Qué copias tocan. (Un índice o un candado de verdad, subido con el nombre de una copia, también va firmado,
-  # pero no lleva nada dentro: no es una copia.)
-  restic -r "$COPIAS" snapshots --no-lock --host respaldo --json 2>"$REGISTRO/firmadas.txt" | jq -c 'map(select(.tree))' > "$TRABAJO/firmadas.json" || { mostrar_error "$REGISTRO/firmadas.txt"; falla "no se pudo leer la lista de copias. $malo"; }
+  # pero no lleva nada dentro: no es una copia.) restic se para con la primera que no se abre, y la nombra: se aparta y sigue.
+  # ("restic check" las diría todas de una vez, pero se cae si entre ellas hay una sin nada dentro.)
+  leer_firmadas() { restic -r "$COPIAS" snapshots --no-lock --host respaldo --json 2>"$REGISTRO/firmadas.txt" | jq -c 'map(select(.tree))' > "$TRABAJO/firmadas.json"; }
+  t=$SECONDS
+  until leer_firmadas; do
+    i="$(grep -oE 'failed to load snapshot [0-9a-f]{8,64}' "$REGISTRO/firmadas.txt" | head -n 1 || true)"; i="${i##* }"
+    if [ -z "$i" ] || ! rm "$COPIAS/snapshots/$i"* 2>/dev/null; then mostrar_error "$REGISTRO/firmadas.txt"; falla "no se pudo leer la lista de copias. $malo"; fi
+    [ $((SECONDS - t)) -lt 20 ] || { t=$SECONDS; paso "mirando las copias: se apartan las que no se abren"; }
+  done
   # Las copias que nombra la última lista de la limpieza, y las más nuevas que ellas. Y las 8 últimas listas, las que deja la limpieza.
   l="$(jq -r '[.[] | select(.tags == ["limpieza"])] | max_by(.time) | .id // empty' "$TRABAJO/firmadas.json")"
   : > "$TRABAJO/nombra.txt"
@@ -175,9 +183,12 @@ else
       mostrar_error "$REGISTRO/falta.txt"; falla "no se pudo leer la lista de copias de la ultima limpieza. $malo"
     fi
   fi
+  # Y la que cada una de esas más nuevas dice que era la anterior, si no lo es ya: quien esconda las dos mientras corre la
+  # limpieza deja una más nueva que la lista cuya anterior no está en ella.
   jq -r --rawfile nombra "$TRABAJO/nombra.txt" 'def seg: .time[0:19] + "Z" | fromdate;
-    (reduce ($nombra | split("\n"))[] as $x ({}; .[$x] = true)) as $en
-    | (("base", "archivos") as $t | [.[] | select((.tags // [])[0] == $t)] | (map(select($en[.id]) | seg) | max) as $u | .[] | select($en[.id] or $u == null or seg > $u) | .id),
+    (reduce ($nombra | split("\n"))[] as $x ({}; .[$x] = true)) as $en | (reduce .[] as $x ({}; .[$x.id] = true)) as $hay
+    | (("base", "archivos") as $t | [.[] | select((.tags // [])[0] == $t)] | (map(select($en[.id]) | seg) | max) as $u | .[] | select($en[.id] or $u == null or seg > $u)
+        | .id, (select($en[.id] | not) | .parent // empty | select($hay[.]))),
       ([.[] | select(.tags == ["limpieza"])] | sort_by(.time) | .[-8:][].id)' "$TRABAJO/firmadas.json" | LC_ALL=C sort -u > "$TRABAJO/tocan.txt"
   while IFS= read -r i; do cp "$COPIAS/snapshots/$i" "$D/snapshots/"; done < "$TRABAJO/tocan.txt"
   sed -n 's#^snapshots/\([0-9a-f]*\) .* 1$#\1#p' "$TRABAJO/copias.txt" | LC_ALL=C sort > "$TRABAJO/se-veian.txt"
@@ -222,5 +233,11 @@ fi
 if [ -n "$mal" ]; then
   ! no_vino || mal="$mal; ademas, algun archivo no se dejo bajar: si fue internet, basta repetir con la misma hora"
   falla "lo rescatado esta INCOMPLETO: $mal. $malo"
+fi
+# Lo que no se dejó bajar y podía ser una copia. De una de la lista ya se habría visto que falta; de una más nueva, no.
+n="$(grep '^snapshots/' "$NO_VINIERON" | sort -u | wc -l || true)"
+if [ "$n" -gt 0 ]; then
+  mostrar_error "$REGISTRO/bajar.txt"
+  falla "lo rescatado esta entero, pero $n archivos no se dejaron bajar y pueden ser copias de las mas nuevas (numeros: $(sed -n 's#^snapshots/\(.\{8\}\).*#\1#p' "$NO_VINIERON" | sort -u | sed -n 1,5p | paste -sd' ')). Borra la carpeta ($quitar) y repite con la misma hora; si sale igual tres veces, sirve asi. Ver RESTAURAR.md, parte E."
 fi
 paso "almacen rescatado, entero y completo en $D"

@@ -178,9 +178,12 @@ Todo lo escondido sigue debajo **400 días** desde que se escondió, y se rescat
   que lo de arriba: si esconde lo de antes de esa copia, cada trabajo dice `ALERTA`, y ninguna
   casilla lo quita.
 - **Llenar el almacén de archivos suyos.** No estorban a los respaldos. Ningún trabajo lo dice, pero
-  Backblaze los cobra hasta el tope que pusiste. Al llegar a él las copias dejan de subir, y eso sí
-  sale en rojo. Por eso el tope y sus avisos (`PASOS-EDGAR.md`, parte 2). El rescate los aparta sin
-  que llenen el disco: los comprueba mientras llegan y solo guarda los del almacén. Lo que sí
+  Backblaze los cobra hasta el tope de almacenamiento que pusiste. Al llegar a él las copias dejan de
+  subir, y eso sí sale en rojo. Ese tope no limita las **bajadas** ni las **operaciones**, que también
+  puede hacer muchas veces: tienen los suyos, por día. Por eso los topes y sus avisos (`PASOS-EDGAR.md`,
+  parte 2). El rescate aparta esos archivos sin que llenen el disco: los comprueba mientras llegan y solo
+  guarda los del almacén. Tampoco le sirve cortar un bulto y subir los pedazos, que ya van firmados con
+  la contraseña: se conocen por cómo empiezan. Lo que sí
   consigue es hacerlo **más lento y más caro**: para saber que son basura tiene que bajar los que por
   tamaño podrían ser una copia (hasta 10 KB) o un índice (hasta 40 MB). Tu tope limita cuánto pesan,
   no cuántos son. Aquí, sin internet de por medio, 20,000 archivos chicos le costaron 14 segundos, y

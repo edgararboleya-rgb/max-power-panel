@@ -6,10 +6,11 @@
                              (llaves.txt y configs.txt).
   firmados QUE ALMACEN CARPETA HORA vistas|todas|una YA SALIDA
                              las copias (snapshots/, o snapshots/NUMERO) o los índices (index/) de verdad: los que se
-                             llaman como la huella de lo que llevan dentro y van firmados con la contraseña de ALMACEN.
+                             llaman como la huella de lo que llevan dentro, van firmados con la contraseña de ALMACEN
+                             y son un archivo entero de restic, no un pedazo sacado de un bulto (va firmado igual).
                              Los que se veían a esa HORA, todos, o uno y basta; sin los de la lista YA. Apunta en SALIDA
                              "nombre cuándo se subió 1|0 (si se veía a esa HORA)", y en SALIDA.nombres cuántos nombres miró.
-  abre ALMACEN CARPETA       descifra los índices de ALMACEN que lee, uno por línea.
+  abre ALMACEN CARPETA       descifra los índices de ALMACEN que lee, uno por línea; lo que no es un índice, fuera.
   vistos HORA SALIDA         de los nombres que lee, los que se veían a esa hora.
   trae CARPETA               baja los bultos que lee ("nombre bytes").
   lista PREFIJO...           todo lo que hay, en JSON (para las pruebas, y para quien ayude): n, su nombre; id, el número que le
@@ -22,7 +23,7 @@ se llama como lo que hace restic se salta sin mirarlo, y la lista nunca sigue de
 1024 letras, el más largo que cabe, Backblaze no deja seguir.
 
 Da igual cuánta basura haya: la lista se lee página a página sin guardarla, cada archivo se comprueba
-mientras llega (su huella y, en copias e índices, la firma) y al disco solo llega lo bueno. Nada que pese más
+mientras llega (su huella y, en copias e índices, la firma y cómo empieza) y al disco solo llega lo bueno. Nada que pese más
 de lo que puede pesar se baja, y nunca hay más de JUNTOS bytes a medio bajar.
 
 Sale con 1 si no se pudo mirar, con 28 si se llenó el disco y con 4 si Backblaze corta por el límite de gasto. Lo que
@@ -49,6 +50,7 @@ JUNTOS = 128_000_000
 class Falla(Exception): pass
 class Llena(Falla): pass
 class Tope(Falla): pass
+class Cerrado(Falla): pass   # lo cerró con su propia llave quien lo subió: no es de restic, y no se dejará bajar nunca
 
 
 HILOS = concurrent.futures.ThreadPoolExecutor(32)
@@ -117,8 +119,9 @@ def pedir(que, camino, consulta, recibe=lambda r: r.read()):
             cuerpo = r.read(4096); codigo = re.search(rb"<Code>(\w+)</Code>", cuerpo); hilo.c = None
             if b"cap exceeded" in cuerpo.lower(): raise Tope(f"{que}: Backblaze corto por el limite de gasto de la cuenta")
             porque = f"contesto {r.status} {codigo[1].decode() if codigo else ''}".strip()
+            if r.status == 400 and codigo and codigo[1] == b"InvalidRequest" and "versionId" in consulta: raise Cerrado(f"{que}: {porque}")
             if r.status < 500 and r.status not in (408, 429): break
-        except (Llena, Tope): hilo.c = None; raise
+        except (Llena, Tope, Cerrado): hilo.c = None; raise
         except Exception as e:   # sin internet, tiempo agotado, respuesta cortada...
             hilo.c = None; porque = str(e) if isinstance(e, Falla) else str(getattr(e, "strerror", "") or type(e).__name__)
     raise Falla(f"{que}: {porque}")
@@ -284,6 +287,7 @@ def buena(n, filas):
     for f in filas:
         try: b = baja(f)
         except (Llena, Tope): raise
+        except Cerrado: continue
         except Falla as e: fallo = e; continue
         if hashlib.sha256(b).hexdigest() == n.rpartition("/")[2]: return b
     if fallo: no_vino(n, fallo)
@@ -291,7 +295,7 @@ def buena(n, filas):
 
 
 def aes(clave):
-    """Un bloque de AES-128, que es lo que hace falta para la firma de restic. (Python no trae AES.)"""
+    """Un bloque de AES, con llave de 16 bytes (la firma de restic) o de 32 (su cifrado). (Python no trae AES.)"""
     s, p, q = [0x63] + [0] * 255, 1, 1
     while True:
         p ^= (p << 1) & 255 ^ (0x1b if p & 128 else 0)
@@ -301,30 +305,38 @@ def aes(clave):
         if p == 1: break
     por2 = [x << 1 & 255 ^ (0x1b if x & 128 else 0) for x in range(256)]
     t0 = [por2[x] << 24 | x << 16 | x << 8 | por2[x] ^ x for x in s]; t1, t2, t3 = ([x >> k | x << 32 - k & 0xffffffff for x in t0] for k in (8, 16, 24))
-    w, vuelta = [int.from_bytes(clave[i:i + 4], "big") for i in range(0, 16, 4)], 1
-    for i in range(4, 44):
+    w, vuelta = [int.from_bytes(clave[i:i + 4], "big") for i in range(0, len(clave), 4)], 1; n = len(w); fin = 4 * n + 24
+    for i in range(n, fin + 4):
         x = w[-1]
-        if i % 4 == 0: x = (s[x >> 16 & 255] ^ vuelta) << 24 | s[x >> 8 & 255] << 16 | s[x & 255] << 8 | s[x >> 24]; vuelta = por2[vuelta]
-        w.append(w[-4] ^ x)
+        if i % n == 0: x = (s[x >> 16 & 255] ^ vuelta) << 24 | s[x >> 8 & 255] << 16 | s[x & 255] << 8 | s[x >> 24]; vuelta = por2[vuelta]
+        elif n == 8 and i % n == 4: x = s[x >> 24] << 24 | s[x >> 16 & 255] << 16 | s[x >> 8 & 255] << 8 | s[x & 255]
+        w.append(w[-n] ^ x)
     def cifra(b):
         a, d, e, f = (int.from_bytes(b[4 * i:4 * i + 4], "big") ^ w[i] for i in range(4))
-        for i in range(4, 40, 4):
+        for i in range(4, fin, 4):
             a, d, e, f = (t0[a >> 24] ^ t1[d >> 16 & 255] ^ t2[e >> 8 & 255] ^ t3[f & 255] ^ w[i], t0[d >> 24] ^ t1[e >> 16 & 255] ^ t2[f >> 8 & 255] ^ t3[a & 255] ^ w[i + 1],
                           t0[e >> 24] ^ t1[f >> 16 & 255] ^ t2[a >> 8 & 255] ^ t3[d & 255] ^ w[i + 2], t0[f >> 24] ^ t1[a >> 16 & 255] ^ t2[d >> 8 & 255] ^ t3[e & 255] ^ w[i + 3])
         o = ((a, d, e, f), (d, e, f, a), (e, f, a, d), (f, a, d, e))
-        return b"".join(((s[x >> 24] << 24 | s[y >> 16 & 255] << 16 | s[z >> 8 & 255] << 8 | s[u & 255]) ^ w[40 + i]).to_bytes(4, "big") for i, (x, y, z, u) in enumerate(o))
+        return b"".join(((s[x >> 24] << 24 | s[y >> 16 & 255] << 16 | s[z >> 8 & 255] << 8 | s[u & 255]) ^ w[fin + i]).to_bytes(4, "big") for i, (x, y, z, u) in enumerate(o))
     return cifra
 
 
+# Cómo empieza, una vez descifrado, un archivo entero de restic (copia, índice, candado o "config"): comprimido, o en claro. Un
+# pedazo de un bulto empieza por lo comprimido, sin el 2 delante; y la lista de lo que lleva un bulto, por 0, 1, 2 o 3 y un tamaño.
+EMPIEZA = (b"\2\x28\xb5\x2f\xfd", b"{")
+
+
 def firma(almacen):
-    """Una función que dice si algo va firmado con la contraseña de ese almacén, como lo mira restic: Poly1305-AES. Cada
-    archivo suyo es un número de 16 bytes que no se repite, lo cifrado, y 16 bytes de firma."""
+    """Una función que dice si algo es un archivo entero hecho con la contraseña de ese almacén, como lo mira restic:
+    un número de 16 bytes que no se repite, lo cifrado (AES-256-CTR), y 16 bytes de firma (Poly1305-AES). La firma sola
+    no basta: cada pedazo que va dentro de un bulto lleva la suya, y quien tenga la llave del bucket puede bajar un bulto,
+    cortarlo, y subir el pedazo como si fuera una copia o un índice. restic se para con el primero que encuentra."""
     r = subprocess.run(["restic", "-r", almacen, "cat", "masterkey", "--no-lock", "--no-cache"], capture_output=True)
     if r.returncode: raise Falla("restic no pudo abrir el almacen para mirar las firmas")
-    m = json.loads(r.stdout)["mac"]; cifra = aes(base64.b64decode(m["k"])); primo = 2 ** 130 - 5
+    r = json.loads(r.stdout); m = r["mac"]; cifra, cifra_dentro = aes(base64.b64decode(m["k"])), aes(base64.b64decode(r["encrypt"])); primo = 2 ** 130 - 5
     veces = int.from_bytes(base64.b64decode(m["r"]), "little") & 0x0ffffffc0ffffffc0ffffffc0fffffff
     def bien(b):
-        if len(b) < 32: return False
+        if len(b) < 32 or not bytes(x ^ y for x, y in zip(b[16:-16], cifra_dentro(b[:16]))).startswith(EMPIEZA): return False
         a = 0
         for i in range(16, len(b) - 16, 16): a = (a + int.from_bytes(b[i:min(i + 16, len(b) - 16)] + b"\1", "little")) * veces % primo
         return (a + int.from_bytes(cifra(b[:16]), "little")) % 2 ** 128 == int.from_bytes(b[-16:], "little")
@@ -406,6 +418,7 @@ def abren(destino):
     def un_config(f):
         try: return baja(f)
         except (Llena, Tope): raise
+        except Cerrado: return None
         except Falla as e: no_vino("config", e)
     os.makedirs(destino, exist_ok=True)
     for que, traidos in (("llaves", a_la_vez(lambda x: (x[1][5:], buena(x[1], x[2])), llaves[:200])), ("configs", ((f"config{i}", b) for i, b in enumerate(a_la_vez(un_config, configs))))):
@@ -446,8 +459,9 @@ def abre(almacen, destino):
     def uno_(n):
         a = os.path.join(destino, n)
         with open(a, "wb") as s: r = subprocess.run(["restic", "-r", almacen, "cat", "index", n, "--no-lock", "--no-cache"], stdout=s, stderr=subprocess.PIPE)
-        if r.returncode: os.remove(a)
         if b"no space left" in r.stderr.lower(): raise Llena("0")
+        with open(a, "rb") as s: es = not r.returncode and b'"packs"' in s.read()   # una copia o un candado de verdad, puestos ahí, también se abren
+        if not es: os.remove(a)
     for _ in a_la_vez(uno_, nombres, concurrent.futures.ThreadPoolExecutor(4)): van += 1
 
 
@@ -478,6 +492,7 @@ def trae(destino):
                     with turno(f["bytes"]):
                         if baja(f, a): return largo
                 except (Llena, Tope): raise
+                except Cerrado: pass
                 except Falla as e: fallo = e
         if fallo: no_vino(n, fallo)
         return 0
