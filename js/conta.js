@@ -3946,6 +3946,9 @@
     // (23-dic, revisión) SOLO cuando el banco dice eso (su motivo es «el recibo espera en la bandeja»): un cargo «sin ticket» que el
     // banco ve además como otra cosa (el pago de una suscripción, de un proveedor…) también puede cuadrar con un gasto sin foto, y ahí
     // el banco no dice nada de un recibo que espera: se enseña lo que el banco escribe de verdad, con sus opciones
+    // (24-dic) y si el recibo que espera ya está en el libro («Antes, su recibo»: sin botones, la base no deja registrar este cargo hasta
+    // que ese recibo se case), ni «aquí no hace falta» ni «elígela en la lista»: lo que toca es «Casar otra vez», como dice su tarjeta
+    : t.rec && t.rec.sin_foto && !t.rec.accion && !t.rec.elige && /«Casar otra vez»/.test(t.rec.aviso || "") ? "Ya hay algo en el libro por este mismo monto que espera su cargo. Lo que toca hacer lo dice esta tarjeta, arriba: «Casar otra vez»."
     : t.rec && t.rec.sin_foto && m.motivo === "ticket_en_bandeja" ? "El banco lo tiene como un cargo que espera su recibo. Aquí no hace falta: tiene que ver con un gasto que anotaste en Operaciones sin foto, y lo que toca hacer lo dice esta tarjeta, arriba. Si es otra compra, elígela arriba, en la lista."
     : bnLlano(bnSinVisita(m.texto, t));
   // (quinta vuelta) LA IA DE ANTES Y «SEGÚN YO» NO SE PINTAN EN UN MOVIMIENTO DEL QUE LA APP SABE DE QUIÉN ES (`sabe`: el banco mismo nombra
@@ -4003,8 +4006,10 @@
   // (lo mismo para lo que registra la función «contador» dentro de «Más opciones» —el «Así es» de la IA de antes, «Según yo»—: es lo
   // que accionFuncion hace después de que la función conteste. Fuera de la tarjeta nueva, nada: sigue como antes)
   const bnDespuesViejo = (m, op) => (bnDe(m) ? () => bnAnotarViejo(m, op) : undefined);
-  // (y si no se pudo anotar, el aviso lo dice sin jerga: ya está en el libro, y dónde se deshace)
-  const BN_SIN_ANOTAR = "Registrado. No pude dejarlo anotado en «Lo que contestaste estos días»: si hay que deshacerlo, se hace en Banco → Movimientos.";
+  // (y si no se pudo anotar, el aviso lo dice sin jerga: ya está en el libro, y qué hacer si está mal. 24-dic: en Banco → Movimientos no
+  // hay con qué deshacer nada, y antes se mandaba ahí. Si la señal se cortó al anotarlo, puede que sí quedara: por eso «si no sale ahí»)
+  const BN_NO_ANOTADO = "no pude dejarlo anotado en «Lo que contestaste estos días»: si no sale ahí y hay que deshacerlo, pídeselo a quien te lleva la app";
+  const BN_SIN_ANOTAR = `Registrado en el libro, pero ${BN_NO_ANOTADO}.`;
 
   // LO QUE LEE (fn_bandeja_leer, una llamada). Sin c17 la función no existe: se sabe una vez y la Bandeja es la de antes. Sin señal,
   // lanza (la página lo dice); otro error se apunta y la franja lo dice: las tarjetas salen como antes
@@ -5050,7 +5055,7 @@
     // el gasto, y el banco lo sigue teniendo «sin ticket»): su tarjeta dice que, si después sube la foto, se queda con este registro;
     // debajo, «…si el recibo llega después, te aviso arriba para cambiarlo» decía lo contrario
     const sube = num(m.monto) < 0 && m.motivo === "sin_ticket" && t.clase === "comercio" && !bnDeOperaciones(rec) && (!rec || (!rec.accion && !rec.aviso) || ((rec.accion === "gasto" || rec.accion === "ia") && reglaObra((rec.datos || {}).cuenta) === "obligatoria"));
-    return `<section class="ct-bn" data-bn>${t.deshecho && !(rec && rec.deshecha) ? `<p class="ct-nota ct-bn-deshecho" data-bn-deshecho>Deshiciste lo que se había registrado de este movimiento: ya no entra solo, te lo pregunto.</p>` : ""}${arriba}${pagadorHTML(m, t)}
+    return `<section class="ct-bn" data-bn>${t.deshecho && !(rec && rec.deshecha) ? `<p class="ct-nota ct-bn-deshecho" data-bn-deshecho>Lo que se había registrado de este movimiento se deshizo: ya no entra solo, te lo pregunto.</p>` : ""}${arriba}${pagadorHTML(m, t)}
       ${sube ? `<p class="ct-nota ct-bn-sube" data-bn-sube>¿Tienes la foto del recibo de esta compra? Súbela a su obra y este cargo se casa solo con ella. Si lo registras aquí y el recibo llega después, te aviso arriba para cambiarlo.</p>` : ""}
       ${bnCfg().dimelo === false ? "" : `<form class="ct-bn-dim" data-bn-dim novalidate>
         <label class="ct-campo">¿Qué es? Dímelo con tus palabras<textarea name="frase" data-bn-frase rows="2" maxlength="600" placeholder="${esc(num(m.monto) > 0 ? "Ej.: es el pago de la factura de la cocina de la obra de la calle Roble" : "Ej.: material para la obra de la calle Roble")}"${dis}>${esc(frase)}</textarea></label>
@@ -5480,14 +5485,14 @@
       caja.innerHTML = errorContadorHTML(err);
       return;
     }
-    // ya está en el libro (lo registró c8). Ahora, su rastro en la Bandeja; si no se pudiera anotar, se dice dónde se deshace
+    // ya está en el libro (lo registró c8). Ahora, su rastro en la Bandeja; si no se pudiera anotar, se dice qué hacer si está mal
     try { a = await DB._rpc("fn_bandeja_anotar", { p_movimiento: m.movimiento_id, p_opciones: { recordar: v.recordar === true, solo: !!v.solo } }); }
     catch { a = null; }
     soltar(); caja.innerHTML = "";
     S.iaCx = null; S.iaCxErr = null;
     const x = r || {};
     await bnHecho(a && a.hecho === true ? a
-      : { texto: rec.texto || "", asiento: x.asiento, nota: a && a.por_que ? String(a.por_que).replace(/\.$/, "") : "no pude dejarlo anotado en «Lo que contestaste estos días»: si hay que deshacerlo, se hace en Banco → Movimientos" }, m);
+      : { texto: rec.texto || "", asiento: x.asiento, nota: a && a.por_que ? String(a.por_que).replace(/\.$/, "") : BN_NO_ANOTADO }, m);
   }
   // «DÍMELO»: la frase va a la función de borde «contador»; vuelve UNA propuesta ya validada por la base (o lo que falta). No registra nada
   async function bnDimelo(card, m, t) {
@@ -6266,7 +6271,7 @@
           // (la de antes no la tiene: ni sale ni cambian los dos textos de arriba). Para estos cargos NO cuenta el tope; y sin la
           // primera casilla no hace nada (la base mira las dos)
           : `<label class="ct-casilla ct-bn-cfg-sinfoto${apagado ? " ct-bn-apagada" : ""}"><input type="checkbox" id="ct-bn-cfg-sinfoto"${bnCfg().solo_sin_foto ? " checked" : ""}> Que entre solo el cargo que cuadra exacto con un gasto que anotaste en Operaciones sin foto${apagado ? " (apagado arriba: ahora no hace nada)" : ""}</label>
-          <p class="ct-nota" data-bn-cfg-sinfoto-n>Con esa casilla encendida, ese cargo se registra solo con lo que dice ese gasto (su cuenta y, si va a una obra, su obra) cuando no hay duda; para eso el banco tiene que nombrar el comercio que anotaste, así que el gasto sin comercio te lo pregunto. Entra sea del monto que sea: para estos no cuenta el «hasta cuánto» de arriba. Y el gasto cuyo cargo ya estaba registrado, si tampoco hay duda, se reconoce solo, sin mover el libro. Apagada, te lo pregunto y lo contestas con un toque. Solo hace algo mientras la primera casilla esté encendida.</p>`}</div>
+          <p class="ct-nota" data-bn-cfg-sinfoto-n>Con esa casilla encendida, ese cargo se registra solo con lo que dice ese gasto (su cuenta y, si va a una obra, su obra) cuando no hay duda: tiene que ser una compra (no un Zelle, un cheque ni una transferencia) y el banco tiene que nombrar el comercio que anotaste. Si no, o si el gasto no dice el comercio, te lo pregunto. Entra sea del monto que sea: para estos no cuenta el «hasta cuánto» de arriba. Y el gasto cuyo cargo ya estaba registrado, si tampoco hay duda, se reconoce solo, sin mover el libro. Apagada, te lo pregunto y lo contestas con un toque. Solo hace algo mientras la primera casilla esté encendida.</p>`}</div>
         <ul class="ct-bn-mem-l">${mem.map(r => `<li data-bn-mem="${esc(r.clave)}"><span class="ct-bn-mem-t">${esc(r.texto || r.nombre || "")}</span>
           <span class="ct-bn-mem-a">${r.clase === "comercio" && ["gasto", "personal"].includes(r.accion)
             // (lo que va a una obra NUNCA entra solo —qué obra fue no lo sabe una regla—: no se ofrece una casilla que la base rechazaría;
@@ -6422,12 +6427,14 @@
     bnCerrarIA(x.ia_caducar, "caducar");
     if (x.olvidado) S.bn.solo.el = 0;
     // (24-dic) LO QUE PASÓ LO DICE LA BASE (`estado`): si quedó casado otra vez con su recibo, o de otra forma que no es «pendiente», el
-    // movimiento no volvió. Se dice, y en la franja queda qué puede hacer Edgar si está mal (una contestación sin `estado`: como antes)
+    // movimiento no volvió. Se dice, y en la franja queda qué puede hacer Edgar si está mal (una contestación sin `estado`: como antes).
+    // El recibo con que se queda es el que cuadra con el cargo: casi siempre el del gasto deshecho, pero lo que Edgar registró a mano
+    // puede quedarse con el de otra compra del mismo monto. No se le dice «su gasto»: se dice con qué se quedó y qué hacer si no es
     const volvio = !x.estado || x.estado === "pendiente", conRecibo = x.estado === "casado" && (x.banco || {}).clase === "recibo";
     S.bn.sinVolver = volvio ? null : { visto: false, texto: conRecibo
-      ? `Lo de «${h.descripcion || "ese cargo"}» (${fmtNeg(h.monto)}) quedó deshecho, pero no volvió a la Bandeja: su gasto ya tiene su recibo, y el cargo se quedó con él. Si la obra de ese gasto no es la que va, pídele a quien te lleva la app que la cambie en el gasto. Si ese gasto está de más, anúlalo en Operaciones y toca «Casar otra vez»: el movimiento vuelve a la Bandeja.`
+      ? `Lo de «${h.descripcion || "ese cargo"}» (${fmtNeg(h.monto)}) quedó deshecho, pero no volvió a la Bandeja: en Operaciones ya hay un recibo con su foto por ese monto, y el cargo se quedó con él. Si ese recibo es de otra compra, o su obra no es la que va, pídele a quien te lleva la app que lo corrija. Si ese gasto está de más, anúlalo en Operaciones y toca «Casar otra vez»: el movimiento vuelve a la Bandeja.`
       : `Lo de «${h.descripcion || "ese movimiento"}» (${fmtNeg(h.monto)}) quedó deshecho, pero el movimiento no volvió a la Bandeja. En Banco → Movimientos sale cómo quedó y por qué. Si no está bien, avisa.` };
-    S.hooks.avisar(`${volvio ? "Deshecho: el movimiento volvió a la Bandeja." : conRecibo ? "Deshecho, pero el movimiento no volvió a la Bandeja: el cargo se quedó con el recibo de su gasto. En la Bandeja te digo qué hacer si está mal." : "Deshecho, pero el movimiento no volvió a la Bandeja: en la Bandeja te digo dónde verlo."}${x.olvidado ? ` Y olvidé lo que me dijiste de ${x.olvidado}: te lo vuelvo a preguntar.` : x.solo_apagado ? ` Y lo de ${x.solo_apagado} ya no entra solo: te lo propongo.` : dejaSolo === false ? " Lo de ese comercio sigue entrando solo, como dijiste." : ""}`);
+    S.hooks.avisar(`${volvio ? "Deshecho: el movimiento volvió a la Bandeja." : conRecibo ? "Deshecho, pero el movimiento no volvió a la Bandeja: el cargo se quedó con un recibo que ya tiene su foto. En la Bandeja te digo qué hacer si está mal." : "Deshecho, pero el movimiento no volvió a la Bandeja: en la Bandeja te digo dónde verlo."}${x.olvidado ? ` Y olvidé lo que me dijiste de ${x.olvidado}: te lo vuelvo a preguntar.` : x.solo_apagado ? ` Y lo de ${x.solo_apagado} ya no entra solo: te lo propongo.` : dejaSolo === false ? " Lo de ese comercio sigue entrando solo, como dijiste." : ""}`);
     // el movimiento vuelve a la Bandeja: su tarjeta queda abierta, y la pantalla va a ella (si no volvió, a lo que se dice de él)
     S.bj.abierta = volvio ? h.movimiento_id || null : null;
     if (S.pagina !== "bandeja") return;
