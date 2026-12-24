@@ -4575,6 +4575,9 @@ const avisoRojo = async p => (await avisoDe(p)).rojo === true;
 const esperaAviso = (p, re, ms, aunqueOculto) => p.waitForFunction(([r, oc]) => { const t = document.getElementById('toast'), a = window.__aviso; return !!t && (oc || !t.hidden) && new RegExp(r).test(a ? a.texto : t.textContent); }, [re.source, !!aunqueOculto], { timeout: ms || 8000 });
 const entendido = p => p.evaluate(() => { const t = document.getElementById('toast'), b = t && !t.hidden ? t.querySelector('.toast-entendido') : null; if (!b) return false; b.click(); return true; });
 const texto = async (p, sel) => sel === '#toast' ? (await avisoDe(p)).texto || '' : (await p.locator(sel).allTextContents()).join(' ');
+// (23-dic) «no hay nada recordado»: con la casilla de los gastos sin foto, «Lo que recuerdo» sale siempre (de ahí se enciende y se apaga);
+// que no recuerda nada se ve en que no hay ni un renglón y en que el título lo dice
+const nadaRecordado = async p => (await p.locator('[data-bn-mem]').count()) === 0 && /^\s*Lo que recuerdo · todavía nada · aquí eliges lo que entra solo\s*$/.test(await texto(p, '#ct-bn-mem > summary'));
 // (fase 12a) catorce: «Cédula de corte» después del cierre y «Subs y 1099» después de los cobros
 // (fase 11) quince: «Nómina» después del WIP
 const PAGS = ['resumen', 'bancos', 'bandeja', 'conciliar', 'movimientos', 'estados', 'obras', 'wip', 'nomina', 'cierre', 'cedula', 'facturas', 'cobros', 'subs', 'conexiones'];
@@ -4991,7 +4994,8 @@ async function escenaF19(b, errs) {
     ok('«Decide por grupo»: dice cuántos grupos y cuántos movimientos son (y que los depósitos se contestan de uno en uno), y enseña los dos lotes que el banco ya reconoce (las cuotas del préstamo y los intereses de la tarjeta) y los comercios con varios cargos (Home Depot y Netflix con lo que recomiendan sus tarjetas; la maderera, sin decidir), cada uno con cuántos son y su total; los que no caben quedan detrás de «Ver los 7 grupos»',
       (await q.locator('[data-bn-grupo]').count()) === 6 && /Hay 7 grupos con varios movimientos esperando \(16 en total\): una respuesta vale para todos los de cada grupo\. Los depósitos se contestan de uno en uno: cada uno paga sus facturas\./.test(gruposTxt) && /Cuotas de préstamos.*2 movimientos.*1,200\.00/.test(gruposTxt) && /Intereses de la tarjeta.*59\.70/.test(gruposTxt) && /HOME DEPOT.*4 movimientos.*Material.*1,731\.22/.test(gruposTxt) && /NETFLIX.*2 movimientos.*Personal.*30\.98/.test(gruposTxt)
       && /ZZ MADERAS DEL SUR.*2 movimientos · sin decidir.*128\.74/.test(gruposTxt) && /ZZ FERRETERIA CENTRAL.*2 movimientos · hay cosas distintas.*501\.00/.test(gruposTxt) && (await q.locator('#ct-bn-g-todos').textContent()).trim() === 'Ver los 7 grupos', gruposTxt.slice(0, 260));
-    ok('…y sin franja todavía: nada entró solo, nada contestado, nada recordado', (await q.locator('#ct-bn-franja').count()) === 0);
+    ok('…y en la franja, nada todavía: nada entró solo, nada contestado, ningún aviso y nada recordado; solo «Lo que recuerdo · todavía nada · aquí eliges lo que entra solo», con la casilla de los gastos sin foto',
+      (await q.locator('#ct-bn-franja > *').count()) === 1 && (await q.locator('#ct-bn-franja > #ct-bn-mem').count()) === 1 && await nadaRecordado(q) && (await q.locator('#ct-bn-cfg-sinfoto').count()) === 1, await texto(q, '#ct-bn-franja'));
     const pildora = async k => (await q.locator(`.ct-mov[data-id="${ID[k]}"] .ct-f-motivo .ct-pill`).first().textContent()).trim();
     ok('Cada fila dice en una palabra qué cree la app que es: «Personal» (Netflix), «Material» (Home Depot), «Préstamo» (Zzlend), «Cobro de factura» (Intuit) y «¿Qué es?» donde no lo sabe (el cajero)',
       await pildora('nf1') === 'Personal' && await pildora('hd1') === 'Material' && await pildora('od1') === 'Préstamo' && await pildora('in1') === 'Cobro de factura' && await pildora('at1') === '¿Qué es?',
@@ -5774,7 +5778,7 @@ async function escenaF19(b, errs) {
     n0 = llamadas.length;
     await q.locator('[data-bn-mem="C:NETFLIX"] [data-bn-mem-olvidar]').click(); await esperarLlamada(q, n0, 'fn_bandeja_memoria'); await pintado(q); await q.waitForTimeout(200);
     l = ultima(n0, 'fn_bandeja_memoria');
-    ok('…y «Olvidar»: fn_bandeja_memoria con activa: false; ya no hay nada recordado (y solo se releen las tarjetas de ese comercio, que vuelven a preguntar)', !!l && l.args.p.clave === 'C:NETFLIX' && l.args.p.activa === false && (await q.locator('#ct-bn-mem').count()) === 0 && /^Olvidado: lo de NETFLIX te lo vuelvo a preguntar\.$/.test(await tostada(q))
+    ok('…y «Olvidar»: fn_bandeja_memoria con activa: false; ya no hay nada recordado (y solo se releen las tarjetas de ese comercio, que vuelven a preguntar)', !!l && l.args.p.clave === 'C:NETFLIX' && l.args.p.activa === false && await nadaRecordado(q) && /^Olvidado: lo de NETFLIX te lo vuelvo a preguntar\.$/.test(await tostada(q))
       && cuantas(n0, 'fn_bandeja_leer') === 1 && mismos(ultima(n0, 'fn_bandeja_leer').args.p.ids, [nf3, nf4]), JSON.stringify(desde(n0).filter(x => x.fn === 'fn_bandeja_leer').map(x => x.args)));
 
     // -- (tercera vuelta) DESHACER LA RESPUESTA QUE PUSO «QUE ENTRE SOLO», desde «Lo que contestaste estos días» --
@@ -6168,7 +6172,7 @@ async function escenaF19(b, errs) {
       ok('…y si Edgar lo elige de la lista como un gasto («Intereses»), la tarjeta NO ofrece «Recordarlo» ni «que entre solo» (de un prestamista la base no recuerda un gasto), y «Así es» FRENA: la Bandeja dice que es la cuota de un préstamo y pide el porqué; nada se registra ni se recuerda (antes entraba al primer toque: el capital entero como gasto, y lo siguiente de ese prestamista, solo)',
         sinRecordar && !!l && l.args.p_accion === 'gasto' && l.args.p_datos.cuenta === '7100' && !('recordar' in l.args.p_opciones) && !('solo' in l.args.p_opciones) && PR[1].resp.propio === true
         && (await c.locator('[data-bn-cat] [data-bn-freno]').textContent()).trim() === PR[1].resp.por_que && await c.locator('[data-bn-cat] [data-bn-motivo]').isVisible() && (await c.locator('[data-bn-cat] [data-bn-motivo]').inputValue()) === ''
-        && (await q.locator(`.ct-mov[data-id="${car.movimiento_id}"]`).count()) === 1 && (await q.locator('#ct-bn-mem').count()) === 0, `${JSON.stringify(l && l.args.p_opciones)} · ${await plano(q, `.ct-mov[data-id="${car.movimiento_id}"] [data-bn-cat]`)}`.slice(0, 400));
+        && (await q.locator(`.ct-mov[data-id="${car.movimiento_id}"]`).count()) === 1 && await nadaRecordado(q), `${JSON.stringify(l && l.args.p_opciones)} · ${await plano(q, `.ct-mov[data-id="${car.movimiento_id}"] [data-bn-cat]`)}`.slice(0, 400));
       // (y un comercio corriente SÍ lo ofrece: la diferencia es el prestamista)
       const kw = await fila(q, ID.kl1);
       await kw.locator('[data-bn-mas] > summary').click(); await q.waitForTimeout(150);
@@ -6352,7 +6356,7 @@ async function escenaF19(b, errs) {
         ok('(C-F43) …y si Edgar lo contesta A MANO, de la lista, como «Material» de OTRA obra, la Bandeja FRENA: dice que anotó en Operaciones un gasto por ese mismo monto, a qué obra, y qué hacer («…regístrala con ese gasto: está en su tarjeta, o elige esa misma obra. Si su obra está mal, corrígela en Operaciones… Si de verdad es otra compra, escribe por qué.»), y pide el porqué. Nada se registra ni se recuerda',
           !!l && cuantas(n0, 'fn_bandeja_hacer') === 1 && l.args.p_accion === 'gasto' && l.args.p_datos.cuenta === '5100' && l.args.p_datos.proyecto_id === 'oficina-nch-7xq2' && !('recibo' in l.args.p_datos) && l.args.p_opciones.fuente === 'mas'
           && SM[2].resp.hecho === false && SM[2].resp.pide_motivo === true && (await c.locator('[data-bn-cat] [data-bn-freno]').textContent()).trim() === SM[2].resp.por_que && /a la obra ZZ Taller Tres, sin foto\)/.test(SM[2].resp.por_que)
-          && await c.locator('[data-bn-cat] [data-bn-motivo]').isVisible() && (await c.locator('[data-bn-cat] [data-bn-motivo]').inputValue()) === '' && (await q.locator(sel).count()) === 1 && (await q.locator('#ct-bn-mem').count()) === 0
+          && await c.locator('[data-bn-cat] [data-bn-motivo]').isVisible() && (await c.locator('[data-bn-cat] [data-bn-motivo]').inputValue()) === '' && (await q.locator(sel).count()) === 1 && await nadaRecordado(q)
           && sinJerga(SM[2].resp.por_que), `${JSON.stringify(l && [l.args.p_datos, l.args.p_opciones])} · ${await plano(q, `${sel} [data-bn-cat] [data-bn-freno]`)}`);
         await foto(q, 'f19-cf43-freno');
         n0 = llamadas.length;
