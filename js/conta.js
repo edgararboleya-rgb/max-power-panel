@@ -238,6 +238,8 @@
       relevoMs: 8000,
       // (18-dic, C-F38) las facturas cuyo cobro se desmarcó en esta visita, con lo que contestó la base
       desmarcadas: new Map(),
+      // (24-dic, S1) lo deshecho que NO volvió a la Bandeja (su recibo se quedó con el cargo…): se dice en la franja hasta que se ve una vez
+      sinVolver: null,
       solo: { el: 0, promesa: null, sinCodigo: false, err: null, errCob: null }, ia: { cerrando: new Set(), mal: new Set(), hechas: new Set() }, abiertas: {}, verGrupos: false, grupoAbierto: null,
       // (segunda vuelta) la respuesta que se perdió por el camino (no se sabe si se guardó: se comprueba al releer) y lo último visto de «Registrado solo»
       duda: null, vistoSolos: undefined,
@@ -490,17 +492,31 @@
     if (v && !v.hidden && reintentarPendiente) { const f = reintentarPendiente; reintentarPendiente = null; f(); }
   });
   function errorControl(titulo, mal) { const e = new Error(titulo); e.control = mal || []; return e; }
+  // (24-dic) EL ROJO DEL BANCO QUE SE ARREGLA CASANDO OTRA VEZ. Anular (o corregir) en Operaciones un recibo que ya estaba casado con su
+  // cargo reversa su asiento, y el cuadre «un movimiento, un casado» se pone en rojo hasta que el banco vuelve a mirar ese movimiento.
+  // El rojo tapaba el Resumen, la Bandeja y Movimientos con «Reintentar», que no lo arregla, y tapaba también el botón que sí: «Casar
+  // otra vez». Ahora ese botón va en el mismo rojo. Solo aquí: la base lo dice fila a fila («…que se reversó: corre «Casar»…»). Lo demás
+  // de ese cuadre —un recibo anulado dentro de una conciliación confirmada (hay que reabrirla), lo que el banco retiró, un casado que no
+  // suma, un devengo que todavía no se reversó— y los otros cuadres del banco NO los arregla casar, y ahí no se ofrece (mirado fila a
+  // fila en el banco de pruebas: c6, fn_banco_control 51 a 59 y fn_banco_sanar)
+  const CUADRE_CASADO = "cuadre: un movimiento, un casado";
+  const seArreglaCasando = f => !!f && f.vista === CUADRE_CASADO && /que se reversó: corre «Casar»/.test(f.detalle || "");
   // `cont`: dónde pintar el rojo (por omisión toda la página; los estados lo pintan debajo de su barra)
   function pintarError(err, reintentar, titulo, cont) {
     if (esFalloDeRed(err) || !navigator.onLine) return sinSenal(reintentar);
+    const casa = !!err.control && err.control.some(seArreglaCasando), pag = S.pagina;
+    const botones = `<div class="ct-acciones">${casa ? `<button type="button" class="accion" id="ct-casar">Casar otra vez</button>` : ""}<button type="button" class="accion secundaria" id="ct-reintentar">Reintentar</button></div>`;
     const filas = err.control ? err.control.map(f => `<tr><td>${esc(f.vista)}</td><td class="r ct-num">${f.filas == null ? "—" : esc(f.filas)}</td><td class="r ct-num">${f.esperadas == null ? "—" : esc(f.esperadas)}</td><td>${esc(f.detalle || "")}</td></tr>`).join("") : "";
     (cont || main()).innerHTML = `<div class="ct-card ct-rojo" role="alert">
       <h2>${esc(titulo || (err.control ? err.message : "La base no contestó bien"))}</h2>
+      ${casa ? `<p class="ct-rojo-casar">Lo que explicaba un movimiento del banco se anuló o se corrigió después (un recibo que anulaste en Operaciones, por ejemplo). Toca «Casar otra vez»: miro ese movimiento como si acabara de llegar. Si en el libro hay algo que cuadre con él, se queda con eso; si no, vuelve a la Bandeja. Si después esto sigue en rojo, avisa a quien te lleva la app.</p>${botones}` : ""}
       ${err.control ? `<p>La pantalla no pinta nada hasta que esto cuadre: pintar ceros sería mentir. ${err.control.length ? "Lo que no cuadra:" : ""}</p>
         ${filas ? `<div class="ct-tabla-env"><table class="ct-tabla"><thead><tr><th>Vista</th><th class="r">Trajo</th><th class="r">Debía</th><th>Detalle</th></tr></thead><tbody>${filas}</tbody></table></div>` : ""}`
         : `<p>${esc(err.message)}</p>${err.crudo && err.crudo !== err.message ? `<p class="ct-crudo">${esc(err.crudo)}</p>` : ""}`}
-      <div class="ct-acciones"><button type="button" class="accion secundaria" id="ct-reintentar">Reintentar</button></div></div>`;
+      ${casa ? "" : botones}</div>`;
     $("ct-reintentar").addEventListener("click", reintentar);
+    // (la página se lee otra vez solo si Edgar sigue en ella: casar tarda, y pintarla encima de otra a la que ya se fue la taparía)
+    if (casa) $("ct-casar").addEventListener("click", ev => casarOtraVez(ev.currentTarget, () => { if (S.pagina === pag) reintentar(); }));
   }
 
   // FALLA RUIDOSA: el control del banco, con las vistas que esta página va a
@@ -2236,6 +2252,20 @@
     }
     return total;
   }
+  // EL BOTÓN «CASAR OTRA VEZ»: el de la Bandeja y el del rojo del banco (pintarError), que hacen lo mismo. `despues`: lo que se lee otra
+  // vez al terminar (la página donde está el botón)
+  async function casarOtraVez(boton, despues) {
+    if (S.ocupado) return;
+    S.ocupado = true; boton.disabled = true; boton.textContent = "Casando…";
+    try { const k = await casarTodo(null); S.hooks.avisar(`${k.casados} casaron solos · ${k.pendientes} siguen en la bandeja`); S.saldos = null; }
+    catch (err) { S.hooks.avisar("No se pudo casar: " + err.message, true); }
+    finally { S.ocupado = false; }
+    // (v5) después de casar, la rutina que registra sola corre otra vez sin esperar su turno, diciendo que viene del banco
+    await jornalSolo("banco", true);
+    // (c17) y lo que Edgar dijo que entre solo, también
+    await bandejaSolo(true);
+    despues();
+  }
 
   // ============================================================
   // EL CÓDIGO DEL TELÉFONO (segundo factor, TOTP) — docs/conta/s1-mfa.sql y
@@ -3140,6 +3170,9 @@
     // él ya se había ido— para darse cuenta después de que no era la suya y dejarla así, sin nada que la volviera a pintar. Al
     // volver a la Bandeja se lee entera otra vez, como siempre
     if (S.pagina !== "bandeja") return;
+    // (el «no» de fn_bandeja_unir se dice en la franja hasta que se ha pintado una vez; en la lectura siguiente ya no)
+    if (S.bn.unionNo && S.bn.unionNo.visto) S.bn.unionNo = null;
+    if (S.bn.sinVolver && S.bn.sinVolver.visto) S.bn.sinVolver = null;
     const mia = ++bjEntera, otraDespues = () => mia !== bjEntera;
     S.bj.serie += 1;
     // (P1, revisión) esta lectura trae todo: la relectura de la calma que esperaba no sale después (ni a la vez)
@@ -3165,6 +3198,8 @@
     // (arranca antes de pintar: la franja ya dice que las está mirando)
     bnSeguir();
     bandejaPintar();
+    if (S.bn.unionNo && document.querySelector("[data-bn-union-no]")) S.bn.unionNo.visto = true;
+    if (S.bn.sinVolver && document.querySelector("[data-bn-sin-volver]")) S.bn.sinVolver.visto = true;
   }
   // LO QUE LA BANDEJA LEE de la base, y lo comprueba (si algo no cuadra, lanza: la página lo dice). `entera`: con la Bandeja nueva leída
   // entera (al abrir la página); sin ella, todo lo demás (lo que se relee por detrás después de contestar: la Bandeja nueva se pone al
@@ -3287,18 +3322,7 @@
       iaAbajo +
       `<div class="ct-env" id="ct-bj-herr-env">${bandejaHerrHTML(filas, x)}</div>` +
       `<div id="ct-bj-lista"></div>`;
-    $("ct-casar").addEventListener("click", async () => {
-      if (S.ocupado) return;
-      S.ocupado = true; $("ct-casar").disabled = true; $("ct-casar").textContent = "Casando…";
-      try { const k = await casarTodo(null); S.hooks.avisar(`${k.casados} casaron solos · ${k.pendientes} siguen en la bandeja`); S.saldos = null; }
-      catch (err) { S.hooks.avisar("No se pudo casar: " + err.message, true); }
-      finally { S.ocupado = false; }
-      // (v5) después de casar, la rutina que registra sola corre otra vez sin esperar su turno, diciendo que viene del banco
-      await jornalSolo("banco", true);
-      // (c17) y lo que Edgar dijo que entre solo, también
-      await bandejaSolo(true);
-      pintarBandeja();
-    });
+    $("ct-casar").addEventListener("click", ev => casarOtraVez(ev.currentTarget, pintarBandeja));
     // «Proponer ahora» y «Parar» (la franja: la cadena la repinta sola, sin repintar la página)
     wireFranja();
     // (fase 9) «Ver solo la mano de obra», «Ver los repartos» y «Reintentar ahora» de su franja
@@ -3459,7 +3483,6 @@
   function movHTML(m) {
     const neg = num(m.monto) < 0;
     const ops = Array.isArray(m.opciones) ? m.opciones : [];
-    const obra = obraTexto(m.obra);
     const abierta = m.movimiento_id === S.bj.abierta;
     const id = esc(m.movimiento_id);
     // (fase 9) un pago a una persona que cobra por horas: la tarjeta de la mano de obra en lugar de las opciones de siempre
@@ -3468,6 +3491,10 @@
     const chq = jr ? null : chqDe(m), dichoNo = !jr && soloV5() && S.jr.solo.dicho.has(m.movimiento_id);
     // (la Bandeja nueva, c17) su tarjeta: UNA recomendación con «Así es» y «Dímelo con tus palabras»
     const bn = bnDe(m);
+    // (23-dic) LA ETIQUETA «obra: …» de arriba. En la Bandeja nueva dice la obra con la que se registraría LO QUE LA TARJETA PROPONE
+    // (bnObraEtiqueta); si la tarjeta no propone ninguna obra, no hay etiqueta. Antes salía siempre la del banco (la obra que tuvo
+    // una visita ese día), que podía ser OTRA que la de la recomendación de abajo. Sin la Bandeja nueva, la del banco, como siempre
+    const obra = bn ? bnObraEtiqueta(m, bn) : obraTexto(m.obra);
     // (tercera vuelta) EL CUERPO DE LA TARJETA NUEVA SE PINTA AL ABRIRLA: con cientos de movimientos, pintar de entrada la recomendación,
     // el «Dímelo» y «Más opciones» de todos eran decenas de miles de nodos, que además se repintaban después de cada respuesta
     const vacia = !!bn && !abierta;
@@ -3497,7 +3524,7 @@
         </span>
       </button>
       <div class="ct-mov-det" id="ct-det-${id}"${abierta ? "" : " hidden"}${vacia ? " data-bn-vacia" : ""}>${vacia ? "" : `
-        <div class="ct-meta"><span>hace ${plural(m.dias, "día", "días")}</span>${m.cheque ? `<span>cheque ${esc(m.cheque)}</span>` : ""}${m.tipo_banco && !bn ? `<span>${esc(m.tipo_banco)}</span>` : ""}${m.origen && !bn ? `<span>entró por ${esc(m.origen)}</span>` : ""}${obra ? pill("obra: " + obra) : ""}</div>
+        <div class="ct-meta"><span>hace ${plural(m.dias, "día", "días")}</span>${m.cheque ? `<span>cheque ${esc(m.cheque)}</span>` : ""}${m.tipo_banco && !bn ? `<span>${esc(m.tipo_banco)}</span>` : ""}${m.origen && !bn ? `<span>entró por ${esc(m.origen)}</span>` : ""}${obra ? (bn ? `<span class="ct-pill" data-bn-obra-et>${esc("obra: " + obra)}</span>` : pill("obra: " + obra)) : ""}</div>
         ${bn ? `${bnHTML(m, bn)}${bnMasHTML(m, bn, viejo())}` : viejo()}
       `}</div>
     </article>`;
@@ -3931,6 +3958,15 @@
     : t.sabe === "prestamista"
       ? (num(m.monto) > 0 ? "El banco dice que este dinero lo deposita un prestamista: es una deuda, no el pago de un cliente. Si no es eso, elígelo arriba, en la lista." : "El banco dice que este dinero va a un prestamista: es la cuota de un préstamo. Si no es eso, elígelo arriba, en la lista.")
     : t.sabe === "edgar" ? "El banco dice que este dinero lo mandaste tú: es dinero tuyo a la empresa, no el pago de un cliente. Si no es eso, elígelo arriba, en la lista."
+    // (22-dic, C-F43) el cargo de un gasto de Operaciones SIN FOTO: el banco lo escribe como un recibo que espera («…Un gasto no entra
+    // al libro sin su papel… Resuélvelo allí»), justo lo contrario de lo que su tarjeta dice arriba (se registra con ese gasto, sin foto).
+    // (23-dic, revisión) SOLO cuando el banco dice eso (su motivo es «el recibo espera en la bandeja»): un cargo «sin ticket» que el
+    // banco ve además como otra cosa (el pago de una suscripción, de un proveedor…) también puede cuadrar con un gasto sin foto, y ahí
+    // el banco no dice nada de un recibo que espera: se enseña lo que el banco escribe de verdad, con sus opciones
+    // (24-dic) y si el recibo que espera ya está en el libro («Antes, su recibo»: sin botones, la base no deja registrar este cargo hasta
+    // que ese recibo se case), ni «aquí no hace falta» ni «elígela en la lista»: lo que toca es «Casar otra vez», como dice su tarjeta
+    : t.rec && t.rec.sin_foto && !t.rec.accion && !t.rec.elige && /«Casar otra vez»/.test(t.rec.aviso || "") ? "Ya hay algo en el libro por este mismo monto que espera su cargo. Lo que toca hacer lo dice esta tarjeta, arriba: «Casar otra vez»."
+    : t.rec && t.rec.sin_foto && m.motivo === "ticket_en_bandeja" ? "El banco lo tiene como un cargo que espera su recibo. Aquí no hace falta: tiene que ver con un gasto que anotaste en Operaciones sin foto, y lo que toca hacer lo dice esta tarjeta, arriba. Si es otra compra, elígela arriba, en la lista."
     : bnLlano(bnSinVisita(m.texto, t));
   // (quinta vuelta) LA IA DE ANTES Y «SEGÚN YO» NO SE PINTAN EN UN MOVIMIENTO DEL QUE LA APP SABE DE QUIÉN ES (`sabe`: el banco mismo nombra
   // a un prestamista, o dice que el dinero lo mandó Edgar). La IA de antes propone una cuenta de gasto para todo cargo sin recibo: la
@@ -3987,8 +4023,10 @@
   // (lo mismo para lo que registra la función «contador» dentro de «Más opciones» —el «Así es» de la IA de antes, «Según yo»—: es lo
   // que accionFuncion hace después de que la función conteste. Fuera de la tarjeta nueva, nada: sigue como antes)
   const bnDespuesViejo = (m, op) => (bnDe(m) ? () => bnAnotarViejo(m, op) : undefined);
-  // (y si no se pudo anotar, el aviso lo dice sin jerga: ya está en el libro, y dónde se deshace)
-  const BN_SIN_ANOTAR = "Registrado. No pude dejarlo anotado en «Lo que contestaste estos días»: si hay que deshacerlo, se hace en Banco → Movimientos.";
+  // (y si no se pudo anotar, el aviso lo dice sin jerga: ya está en el libro, y qué hacer si está mal. 24-dic: en Banco → Movimientos no
+  // hay con qué deshacer nada, y antes se mandaba ahí. Si la señal se cortó al anotarlo, puede que sí quedara: por eso «si no sale ahí»)
+  const BN_NO_ANOTADO = "no pude dejarlo anotado en «Lo que contestaste estos días»: si no sale ahí y hay que deshacerlo, pídeselo a quien te lleva la app";
+  const BN_SIN_ANOTAR = `Registrado en el libro, pero ${BN_NO_ANOTADO}.`;
 
   // LO QUE LEE (fn_bandeja_leer, una llamada). Sin c17 la función no existe: se sabe una vez y la Bandeja es la de antes. Sin señal,
   // lanza (la página lo dice); otro error se apunta y la franja lo dice: las tarjetas salen como antes
@@ -4614,12 +4652,16 @@
     if (x.promesa) return x.promesa;
     if (!forzar && x.el && Date.now() - x.el < BN_SOLO_CADA_MS) return Promise.resolve(null);
     x.promesa = (async () => {
-      const t = { registrados: [], ia: [], cobradas: { marcadas: [], hitos: [] } };
+      // (23-dic, C-F44) `unidos`: los gastos de Operaciones sin foto que la rutina unió a su cargo YA registrado (el libro no se movió)
+      const t = { registrados: [], unidos: [], ia: [], cobradas: { marcadas: [], hitos: [] } };
+      // (23-dic, revisión) `fallidas`: los cargos (o las uniones: traen `recibo`) que la rutina no pudo registrar en ESTA llamada. La
+      // base solo lo deja escrito cuando corre su tarea; lo de la pantalla viene en la respuesta y nada más: se guarda para la franja
+      const fallidas = new Map();
       try {
         // registrar toca el libro: pide el código del teléfono, como el «Así es» (sin él lo hace la tarea de la base)
         // (revisión) se decide con lo que devolvió SU lectura, como antes de compartirla: no con S.mfa, que otra pantalla pudo soltar
         if (!mfaActivo(await leerMfa())) { x.sinCodigo = true; return null; }
-        x.sinCodigo = false;
+        x.sinCodigo = false; x.fallidas = [];
         // (18-dic, C-F40) UN CARGO FRENADO NO FRENA A LOS DEMÁS EN ESTA PASADA. La base prueba primero el cargo más viejo con regla; si
         // la puerta del banco lo frena y la base va lenta, se come el reloj de la llamada (3 s, de los que antes salen los recibos y
         // lo cobrado) y la base contesta «no terminé» sin haber registrado nada. La pantalla dejaba de llamar ahí, y los demás cargos
@@ -4633,9 +4675,14 @@
           const r = await DB._rpc("fn_bandeja_solo", { p: larga ? { corrio: "pantalla", ms: BN_SOLO_LARGA_MS } : { corrio: "pantalla" } });
           x.errCob = null;
           if (!r || typeof r !== "object" || typeof r.encendido !== "boolean") break;
-          const regs = Array.isArray(r.registrados) ? r.registrados : [];
+          const regs = Array.isArray(r.registrados) ? r.registrados : [], unis = Array.isArray(r.unidos) ? r.unidos : [];
           t.registrados.push(...regs);
+          t.unidos.push(...unis);
           t.ia.push(...(Array.isArray(r.propuestas_ia) ? r.propuestas_ia : []));
+          const cual = f => `${f.recibo == null ? "" : f.recibo}:${f.movimiento_id}`;
+          for (const f of regs.concat(unis)) if (f) fallidas.delete(cual(f));   // (lo que una ronda no pudo y la siguiente sí, ya no falta)
+          for (const f of (Array.isArray(r.fallidas) ? r.fallidas : [])) if (f && f.movimiento_id) fallidas.set(cual(f), f);
+          x.fallidas = [...fallidas.values()];
           if (r.cobradas && typeof r.cobradas === "object") {
             // (segunda revisión del 9-dic) la rutina de lo cobrado falló dentro de fn_bandeja_solo (que no falla hacia fuera): se
             // guarda y se dice en la franja; antes solo se leían `marcadas` e `hitos` y el fallo no se veía en ningún sitio
@@ -4646,7 +4693,8 @@
           // (tercera vuelta: lo ya registrado cuyo recibo llegó después NO se cambia solo —el banco no deja volver atrás un cambio así—:
           // sale arriba, en «Llegó su recibo», con sus dos respuestas)
           if (r.completo !== false) break;
-          if (regs.length) continue;
+          // (23-dic, C-F44) una pasada que solo unió gastos también avanzó: se sigue (antes, sin registrados, el bucle se cortaba aquí)
+          if (regs.length || unis.length) continue;
           if (larga || !(num(r.no) > 0)) break;
           larga = true;
         }
@@ -4655,14 +4703,24 @@
         // una base sin c17: la función no existe. Se sabe una vez, y todo sigue como antes
         if (faltaC10(err)) { S.bn.instalado = false; return null; }
         if (!esFalloDeRed(err)) x.err = err;
-        if (!t.registrados.length && !t.cobradas.marcadas.length && !t.cobradas.hitos.length) return null;
+        if (!t.registrados.length && !t.unidos.length && !t.cobradas.marcadas.length && !t.cobradas.hitos.length) return null;
       } finally { x.el = Date.now(); x.promesa = null; }
       // (C-P3 paquete B) lo que el libro ya había cobrado y la rutina dejó dicho en Proyectos: se avisa (junto a lo registrado solo, si lo hay)
-      const cob = bnCobradasTexto(t.cobradas);
+      // (23-dic, C-F44) los gastos que unió a su cargo ya registrado: se marcan nuevos en «Registrado solo» y se dicen (con lo demás, si lo hay)
+      for (const u of t.unidos) if (u && u.recibo != null && u.movimiento_id) S.bn.nuevos.add(bnUnionClave({ recibo: u.recibo, movimiento_id: u.movimiento_id }));
+      if (t.unidos.length) S.bn.abiertas.solos = true;
+      const cob = [t.unidos.length ? `Reconocí ${plural(t.unidos.length, "gasto", "gastos")} de Operaciones cuyo cargo ya estaba registrado (${fmt(t.unidos.reduce((s, u) => s + Math.abs(num(u && u.monto) || 0), 0))}). El libro no cambió.` : "", bnCobradasTexto(t.cobradas)].filter(Boolean).join(" ");
       if (t.registrados.length) {
         for (const r of t.registrados) if (r && r.hecho_id) S.bn.nuevos.add(r.hecho_id);
         S.saldos = null; S.bn.abiertas.solos = true;
-        S.hooks.avisar(`Registrado solo: ${plural(t.registrados.length, "cargo", "cargos")} por ${fmt(t.registrados.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0))}, de comercios que ya me dijiste. Está en la Bandeja, en «Registrado solo»: ahí se deshace.${cob ? " " + cob : ""}`);
+        // (20-dic, C-F43) lo que entró con un gasto que Edgar anotó en Operaciones sin foto (`sin_foto`) no es «de comercios que ya
+        // me dijiste»: se dice de dónde salió. (24-dic) Sin «(su obra y su CO)»: no todos los llevan (un gasto sin CO, la gasolina, que no va
+        // a una obra…). Lo que lleva cada uno lo dice su renglón de «Registrado solo»
+        const nOp = t.registrados.filter(r => r && r.sin_foto).length;
+        const deQue = !nOp ? "de comercios que ya me dijiste"
+          : nOp === t.registrados.length ? (nOp === 1 ? "con el gasto que anotaste en Operaciones" : "con los gastos que anotaste en Operaciones")
+          : `${nOp === 1 ? "1 con el gasto" : `${nOp} con los gastos`} que anotaste en Operaciones y ${nOp === t.registrados.length - 1 ? "el otro" : "los demás"} de comercios que ya me dijiste`;
+        S.hooks.avisar(`Registrado solo: ${plural(t.registrados.length, "cargo", "cargos")} por ${fmt(t.registrados.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0))}, ${deQue}. Está en la Bandeja, en «Registrado solo»: ahí se deshace.${cob ? " " + cob : ""}`);
         bnCerrarIA(t.ia, "solo");
       } else if (cob) S.hooks.avisar(cob);
       return t;
@@ -4694,12 +4752,57 @@
 
   // ---------- la tarjeta: UNA recomendación y «Dímelo con tus palabras» ----------
   // la obra que una respuesta puede llevar: null (no lleva) o { pide (hay que decirla), sel (la que trae) }
+  // (20-dic, C-F43) EL CARGO QUE CUADRA CON UN GASTO QUE EDGAR ANOTÓ EN OPERACIONES SIN FOTO: la base lo trae como un gasto con SU
+  // recibo (`datos.recibo`). La cuenta, la obra y el CO son los de ese gasto, y la base no acepta otros: aquí no se pide la obra,
+  // no se reparte entre obras y no se recuerda (no es «lo de ese comercio»: es ESE gasto). Si la obra está mal, se corrige en el
+  // gasto, en Operaciones, y la tarjeta cambia sola
+  const bnDeOperaciones = p => !!p && p.accion === "gasto" && (p.datos || {}).recibo != null;
   function bnObraDe(p) {
     const d = p.datos || {};
+    if (bnDeOperaciones(p)) return null;
     if (p.accion === "contratista" || p.accion === "anticipo") return { pide: true, sel: d.proyecto_id || "" };
     if (p.accion !== "gasto" && p.accion !== "ia") return null;
     const r = reglaObra(d.cuenta);
     return r === "obligatoria" || r === "opcional" || p.pide_obra ? { pide: r === "obligatoria" || !!p.pide_obra, sel: d.proyecto_id || "" } : null;
+  }
+  // (23-dic) LA OBRA QUE DICE LA ETIQUETA de arriba de la tarjeta («obra: …»): la de lo que la tarjeta propone, que es con la que
+  // «Así es» lo registraría (la de su recomendación —la que su lista trae elegida— y la de lo que entendió el «Dímelo», si está
+  // esperando). Si no proponen ninguna, o proponen dos distintas, no hay etiqueta: nunca la suposición del banco (la obra que tuvo
+  // una visita ese día) llevando la contraria a lo que la tarjeta propone debajo. Solo dice lo que hay: no registra nada
+  // (24-dic) Y SI LA CUENTA DE LO QUE SE PROPONE NO LLEVA OBRA (la gasolina de un gasto anotado en una obra), tampoco hay etiqueta:
+  // «Así es» lo registra sin obra. (De una cuenta que aún no se conoce no se supone nada: la obra que trae se dice, como antes)
+  function bnObraEtiqueta(m, t, card) {
+    if (!t || t.pensando) return "";
+    const d = bnDimeloDe(m, t), ids = new Set(), lleva = cta => reglaObra(cta) !== "prohibida";
+    for (const [caja, p] of [["rec", t.rec && t.rec.accion ? t.rec : null], ["dim", d && !d.rechazada && d.estado === "pendiente" && d.accion ? d : null]]) {
+      if (!p) continue;
+      // (con la tarjeta ya pintada —`card`—: la obra que SU CAJA tiene elegida ahora, que es la que mandará su «Así es»; repartido
+      // entre varias obras, ninguna)
+      const bl = card ? card.querySelector(`[data-bn-caja="${caja}"]`) : null, rep = bl ? bl.querySelector("[data-bn-rep]") : null, sel = bl ? bl.querySelector("[data-bn-obra]") : null;
+      if (rep && !rep.hidden) return "";
+      if (sel) { if (sel.value) ids.add(String(sel.value)); continue; }
+      const dd = p.datos || {};
+      if (dd.proyecto_id) { if (lleva(dd.cuenta)) ids.add(String(dd.proyecto_id)); continue; }
+      // (el cobro de unas facturas: la obra de esas facturas)
+      for (const f of Array.isArray(dd.facturas) ? dd.facturas : []) if (f && f.proyecto_id) ids.add(String(f.proyecto_id));
+      // (lo que el banco ya reconoce, por una opción suya: las obras de sus líneas, si las trae)
+      const o = p.accion === "banco" ? bnOpcionN(m, dd.opcion) : null, ls = o && o.args && Array.isArray(o.args.p_lineas) ? o.args.p_lineas : [];
+      for (const l of ls) if (l && l.proyecto_id && lleva(l.cuenta)) ids.add(String(l.proyecto_id));
+    }
+    if (ids.size !== 1) return "";
+    const id = [...ids][0], pr = (S.proyectos || []).find(x => x.id === id);
+    return pr ? pr.nombre || "" : "";
+  }
+  // …y la etiqueta SIGUE a lo que pasa en la tarjeta abierta: la obra que Edgar elige en la caja de la propuesta, repartirlo entre
+  // obras, lo que entiende el «Dímelo» o su «No, es otra cosa». Así la etiqueta y la propuesta de abajo nunca dicen dos obras distintas
+  function bnObraEtiquetaAlDia(card, m, t) {
+    const meta = card ? card.querySelector(".ct-mov-det > .ct-meta") : null;
+    if (!meta || !t) return;
+    const nombre = bnObraEtiqueta(m, t, card);
+    let et = meta.querySelector("[data-bn-obra-et]");
+    if (!nombre) { if (et) et.remove(); return; }
+    if (!et) { et = document.createElement("span"); et.className = "ct-pill"; et.setAttribute("data-bn-obra-et", ""); meta.appendChild(et); }
+    et.textContent = "obra: " + nombre;
   }
   // los datos que el banco pide para una opción suya y no son el motivo (el capital y el interés de una cuota con su statement)
   // (6b) y los intereses del pago de una línea de crédito (acción «prestamo»)
@@ -4716,7 +4819,10 @@
     const ops = ps => ps.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join("");
     return `<option value="">${esc(vacio)}</option>${act.length ? `<optgroup label="En marcha">${ops(act)}</optgroup>` : ""}${otras.length ? `<optgroup label="Las demás">${ops(otras)}</optgroup>` : ""}`;
   }
-  const bnEtiquetaMotivo = a => a === "aporte" ? "¿De dónde salió ese dinero? (queda escrito en el libro)" : a === "otro_ingreso" ? "¿De qué es ese ingreso? (queda escrito en el libro)" : "Por qué (queda escrito en el libro)";
+  // (23-dic, C-F45) `tipo`: en un depósito, «personal» con tipo «mio» es dinero de Edgar que cayó en la cuenta de la empresa: su línea
+  // dice de qué es
+  const bnEtiquetaMotivo = (a, tipo) => a === "aporte" ? "¿De dónde salió ese dinero? (queda escrito en el libro)" : a === "otro_ingreso" ? "¿De qué es ese ingreso? (queda escrito en el libro)"
+    : a === "personal" && tipo === "mio" ? "¿De qué es ese dinero tuyo? (queda escrito en el libro)" : "Por qué (queda escrito en el libro)";
   // ¿PUEDE «ENTRAR SOLO» lo siguiente de ese comercio con esta respuesta? Solo los CARGOS de un comercio, de algo personal o de un gasto
   // que NO va a una obra (lo de una obra se propone cada vez: qué obra fue no lo sabe una regla, y de esas compras suele llegar el
   // recibo); y no se ofrece en un cargo que pasa del tope (ese no entraría nunca). La base lo comprueba otra vez
@@ -4736,6 +4842,11 @@
   function bnRecordarHTML(t, p, monto, marcada = true) {
     if (!t || !t.clave || !BN_CLASES_CLAVE.includes(t.clase) || !BN_RECORDABLES.includes(p.accion) || p.fuente === "memoria") return "";
     if (t.sabe === "prestamista" && BN_NO_A_PRESTAMISTA.includes(p.accion)) return "";
+    // (23-dic, C-F45) «es mío, no de la empresa» solo se recuerda de UNA PERSONA QUE MANDA POR ZELLE (la base tampoco recuerda otra
+    // cosa: lo siguiente que llegue de un depósito sin nombre, o de una empresa, puede no ser suyo)
+    if (p.accion === "personal" && (p.datos || {}).tipo === "mio" && t.clase !== "zelle_de") return "";
+    // (C-F43) ni en el cargo que entra con un gasto de Operaciones: su obra es la de ESE gasto, no la de todo lo de ese comercio
+    if (bnDeOperaciones(p)) return "";
     // (6b) ni en lo de una línea de crédito dada de alta: la base dice que de ese movimiento no se recuerda nada (`no_recordar`). Antes la
     // casilla salía marcada y no guardaba nada
     if (t.no_recordar) return "";
@@ -4801,6 +4912,8 @@
       abrir.textContent = ya ? "Repartir entre obras" : "Una sola obra";
       if (lab) lab.hidden = !ya;
       if (sel) sel.disabled = !ya;
+      // (23-dic) la etiqueta «obra: …» de arriba: repartido entre varias, ninguna; de vuelta a una sola, la que esté elegida
+      if (bl.matches('[data-bn-caja="rec"]')) bnObraEtiquetaAlDia(bl.closest(".ct-mov"), m, bnDe(m));
       const c = bl.querySelector(".ct-bn-res"); if (c) c.innerHTML = "";
       if (!ya) { const s0 = rep.querySelector("[data-bn-rep-obra]"); if (s0) s0.focus(); mirar(); }
     });
@@ -4822,13 +4935,15 @@
     const vacio = !ob ? null : ob.pide ? (ob.sel ? null : "Elige la obra…") : (tipo === "dim" || p.propuesta_ia) && ob.sel ? null : "Sin obra";
     // (C-F30) en una recomendación de un gasto de obra, el cargo se puede repartir entre obras (no la que viene de la IA de antes: la
     // registra su puerta, de una línea)
-    const rep = tipo === "rec" && p.accion === "gasto" && !p.propuesta_ia && bnRepPuede((p.datos || {}).cuenta, m);
+    const rep = tipo === "rec" && p.accion === "gasto" && !p.propuesta_ia && !bnDeOperaciones(p) && bnRepPuede((p.datos || {}).cuenta, m);
     // (el porqué de lo que entendió el «Dímelo» es texto libre de la IA: se dice que es suyo y con otra letra que el de la app)
     // (C-F30: `grande`, el cargo no cabe en la obra que se iba a proponer: su porqué se marca, y dice las salidas. Revisión: también
     // `proveedor`, el «Ojo» de un proveedor con recibos a su cuenta sin pagar —si este cargo paga alguno, como gasto contaría dos veces—;
     // su marca es data-bn-ojo: data-bn-proveedor ya es la lista de subcontratistas de «Más opciones»)
     const marca = tipo !== "dim" && (p.grande || p.proveedor);
-    return `<p class="ct-bn-t" data-bn-t>${esc(p.texto || "")}</p>
+    // (23-dic, C-F45) «es tuyo, no de la empresa» en un depósito: debajo, qué le pasa a ese dinero (la pista de su fila de la lista)
+    const pista = p.accion === "personal" && (p.datos || {}).tipo === "mio" ? (bnSub("mio/mio") || {}).pista || "" : "";
+    return `<p class="ct-bn-t" data-bn-t>${esc(p.texto || "")}</p>${pista ? `<p class="ct-nota ct-bn-pista" data-bn-pista>${esc(pista)}</p>` : ""}
       ${p.porque ? (tipo === "dim" ? `<p class="ct-bn-por ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(p.porque)}</p>` : `<p class="ct-bn-por${marca ? " ct-bn-grande" : ""}"${p.grande ? " data-bn-grande" : ""}${p.proveedor ? " data-bn-ojo" : ""}>${esc(p.porque)}</p>`) : ""}
       ${ob ? `<label class="ct-campo ct-bn-obra">${ob.pide ? "¿De qué obra?" : "Obra"}<select data-bn-obra${dis}>${opcionesObraBn(vacio, ob.sel)}</select></label>` : ""}
       ${rep ? bnRepHTML(m, dis) : ""}
@@ -4897,10 +5012,16 @@
     const dis = mfaActivo() ? "" : " disabled", g = rec.accion === "gasto" ? rec.grande || null : null;
     // (C-F30) repartir entre obras, en un gasto de obra; y si el cargo no cabe en la obra que se iba a proponer (grande), también
     // «Material en bodega» (si está en el plan): se enseña lo que registraría, con su «Así es»
-    const rep = rec.accion === "gasto" && !rec.propuesta_ia && bnRepPuede((rec.datos || {}).cuenta, m);
+    const rep = rec.accion === "gasto" && !rec.propuesta_ia && !bnDeOperaciones(rec) && bnRepPuede((rec.datos || {}).cuenta, m);
     return `<div class="ct-bn-rec" data-bn-caja="rec">${bnRespuestaHTML(t, rec, "rec", m)}
       <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-asi${dis}>Así es</button>${rep ? bnRepBotonHTML(dis) : ""}${g && g.bodega ? `<button type="button" class="accion secundaria" data-bn-bodega="${esc(g.bodega)}"${dis}>Material en bodega</button>` : ""}</div>
       ${g && g.bodega ? `<div class="ct-bn-alt" data-bn-alt></div>` : ""}</div>`;
+  }
+  // (C-F45) las respuestas que la base ofrece en un «Dímelo» que no se pudo dejar listo: [{k: «grupo/categoría», nombre}], solo las
+  // que existen en la lista de esta base
+  function bnRespuestasDe(d) {
+    const rs = !d ? [] : Array.isArray(d.respuestas) ? d.respuestas : d.datos && Array.isArray(d.datos.respuestas) ? d.datos.respuestas : [];
+    return rs.filter(x => x && typeof x.k === "string" && x.nombre && /\//.test(x.k) && !!bnSub(x.k));
   }
   // lo que entendió el «Dímelo»: UNA propuesta con «Así es» y «No, es otra cosa», o lo que le falta
   function bnPropHTML(t, d, m) {
@@ -4911,7 +5032,14 @@
     if (d.estado !== "pendiente" || !d.accion) {
       // (lo que le falta puede haberlo escrito la IA —lo dice la base—: sale con SU voz, no con la de la app)
       const suyo = d.falta_de_la_ia ? d.falta : !d.falta && d.porque ? d.porque : "";
-      return `<div class="ct-bn-falta" data-bn-dim-estado="falta"><p><b>No lo pude dejar listo.</b>${suyo ? "" : ` ${esc(d.falta || "No encontré con qué registrarlo.")}`}</p>${suyo ? `<p class="ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(suyo)}</p>` : ""}</div>`;
+      // (23-dic, C-F45) LAS RESPUESTAS QUE LA BASE OFRECE cuando no se pudo dejar listo (en un depósito: «Es mío, no de la empresa»,
+      // «Se lo presto a la empresa»…): un botón por cada una. Tocar uno NO registra nada: abre «Más opciones» con esa respuesta
+      // elegida y su «Así es» (bnResponder). Llegan en la contestación (`respuestas`) o, al leer la Bandeja otra vez, guardadas con
+      // la pregunta (`datos.respuestas`); solo valen las que están en la lista de esta base. Una base de antes no manda ninguna
+      const rs = bnRespuestasDe(d), disR = mfaActivo() ? "" : " disabled";
+      return `<div class="ct-bn-falta" data-bn-dim-estado="falta"><p><b>No lo pude dejar listo.</b>${suyo ? "" : ` ${esc(d.falta || "No encontré con qué registrarlo.")}`}</p>${suyo ? `<p class="ct-bn-ia-dice" data-bn-ia-dice><b>La IA dice:</b> ${esc(suyo)}</p>` : ""}</div>${rs.length ? `
+        <p class="ct-nota ct-bn-resp-h">Si es una de estas, tócala y confírmala:</p>
+        <div class="ct-acciones ct-bn-resp" data-bn-resp>${rs.map(x => `<button type="button" class="accion secundaria" data-bn-resp-k="${esc(x.k)}"${disR}>${esc(x.nombre)}</button>`).join("")}</div>` : ""}`;
     }
     const dis = mfaActivo() ? "" : " disabled";
     return `<div class="ct-bn-ia" data-bn-caja="dim" data-bn-dim-estado="pendiente">
@@ -4940,8 +5068,11 @@
     // (lo que el banco decía y la tarjeta nueva tapaba) de una compra para una obra suele haber recibo, y el recibo es quien dice la
     // obra: subirlo es mejor que contestarla aquí. Si se registra aquí y el recibo llega después, la Bandeja lo cambia o lo pregunta
     // (solo en la compra a un COMERCIO: de un Zelle a una persona o de un traspaso no hay recibo que subir)
-    const sube = num(m.monto) < 0 && m.motivo === "sin_ticket" && t.clase === "comercio" && (!rec || (!rec.accion && !rec.aviso) || ((rec.accion === "gasto" || rec.accion === "ia") && reglaObra((rec.datos || {}).cuenta) === "obligatoria"));
-    return `<section class="ct-bn" data-bn>${t.deshecho && !(rec && rec.deshecha) ? `<p class="ct-nota ct-bn-deshecho" data-bn-deshecho>Deshiciste lo que se había registrado de este movimiento: ya no entra solo, te lo pregunto.</p>` : ""}${arriba}${pagadorHTML(m, t)}
+    // (22-dic, C-F43) ni en el cargo que se recomienda CON SU GASTO DE OPERACIONES SIN FOTO (el cargo llegó antes de que Edgar anotara
+    // el gasto, y el banco lo sigue teniendo «sin ticket»): su tarjeta dice que, si después sube la foto, se queda con este registro;
+    // debajo, «…si el recibo llega después, te aviso arriba para cambiarlo» decía lo contrario
+    const sube = num(m.monto) < 0 && m.motivo === "sin_ticket" && t.clase === "comercio" && !bnDeOperaciones(rec) && (!rec || (!rec.accion && !rec.aviso) || ((rec.accion === "gasto" || rec.accion === "ia") && reglaObra((rec.datos || {}).cuenta) === "obligatoria"));
+    return `<section class="ct-bn" data-bn>${t.deshecho && !(rec && rec.deshecha) ? `<p class="ct-nota ct-bn-deshecho" data-bn-deshecho>Lo que se había registrado de este movimiento se deshizo: ya no entra solo, te lo pregunto.</p>` : ""}${arriba}${pagadorHTML(m, t)}
       ${sube ? `<p class="ct-nota ct-bn-sube" data-bn-sube>¿Tienes la foto del recibo de esta compra? Súbela a su obra y este cargo se casa solo con ella. Si lo registras aquí y el recibo llega después, te aviso arriba para cambiarlo.</p>` : ""}
       ${bnCfg().dimelo === false ? "" : `<form class="ct-bn-dim" data-bn-dim novalidate>
         <label class="ct-campo">¿Qué es? Dímelo con tus palabras<textarea name="frase" data-bn-frase rows="2" maxlength="600" placeholder="${esc(num(m.monto) > 0 ? "Ej.: es el pago de la factura de la cocina de la obra de la calle Roble" : "Ej.: material para la obra de la calle Roble")}"${dis}>${esc(frase)}</textarea></label>
@@ -4991,14 +5122,21 @@
     const d = p.datos || {};
     for (const g of bnCats(lado)) for (const s of g.sub || []) {
       if (s.accion !== p.accion) continue;
-      if (p.accion === "gasto" ? s.cuenta === d.cuenta : p.accion === "aporte" ? s.tipo === (d.tipo || "prestamo_accionista") : p.accion === "otro_ingreso" ? s.cuenta === (d.cuenta || "4900") : true) return `${g.clave}/${s.clave}`;
+      if (p.accion === "gasto" ? s.cuenta === d.cuenta : p.accion === "aporte" ? s.tipo === (d.tipo || "prestamo_accionista") : p.accion === "otro_ingreso" ? s.cuenta === (d.cuenta || "4900")
+        // (C-F45) «personal» en un depósito tiene dos filas: dinero suyo que cayó aquí («mio») o la devolución de algo suyo (sin tipo)
+        : p.accion === "personal" ? (s.tipo || "devolucion") === (d.tipo || "devolucion") : true) return `${g.clave}/${s.clave}`;
     }
     return p.accion === "gasto" && d.cuenta ? `cuenta:${d.cuenta}` : "";
   }
   // LO QUE PIDE CADA RESPUESTA de la lista: la obra, la cuenta propia, la persona, el prestamista, las facturas o una línea escrita.
   // `m`: el movimiento (null al decidir por grupo: la obra puede ser «la del día de la cuadrilla en cada uno»). `pre`: lo que ya viene
   // dicho (el subcontratista que recomiendan las tarjetas de un grupo)
+  // (23-dic, C-F45) Si la fila de la lista trae su PISTA (qué le pasa a ese dinero, en llano: las cuatro respuestas que hablan de
+  // dinero de Edgar), va delante de lo que pida
   function bnCamposHTML(s, m, pre) {
+    return `${s.pista ? `<p class="ct-nota ct-bn-pista" data-bn-pista>${esc(s.pista)}</p>` : ""}${bnCamposPide(s, m, pre)}`;
+  }
+  function bnCamposPide(s, m, pre) {
     const a = s.accion, grupo = !m;
     if (a === "gasto" && !s.cuenta) {
       const cats = bnCats("gasto").map(g => { const subs = (g.sub || []).filter(x => x.accion === "gasto" && x.cuenta); return subs.length ? `<optgroup label="${esc(g.nombre)}">${subs.map(x => `<option value="${esc(x.cuenta)}">${esc(x.nombre)}</option>`).join("")}</optgroup>` : ""; }).join("");
@@ -5037,6 +5175,10 @@
     }
     if (a === "aporte" || a === "otro_ingreso") return `<label class="ct-campo">${esc(bnEtiquetaMotivo(a))}<textarea name="bn_motivo" rows="2" maxlength="300" required data-falta="Escríbelo en unas palabras: queda escrito en el libro."></textarea></label>`;
     if (a === "cobro") return `<div class="ct-bn-fact" data-bn-fact><p class="ct-aviso ct-espera" role="status">Buscando las facturas por cobrar…</p></div>`;
+    // (23-dic, C-F45) «ES MÍO, NO DE LA EMPRESA» en un depósito: la línea que dice de qué es ese dinero, OBLIGATORIA (queda escrita
+    // en el libro; con ella la base lo registra de una vez si el banco solo suponía algo «por si acaso»). La devolución de algo suyo
+    // no pide nada aquí: su porqué se pide si la puerta frena, como antes
+    if (a === "personal" && s.tipo === "mio" && m && num(m.monto) > 0) return `<label class="ct-campo">${esc(bnEtiquetaMotivo(a, s.tipo))}<textarea name="bn_motivo" rows="2" maxlength="300" required data-falta="Escríbelo en unas palabras: queda escrito en el libro." placeholder="Por ejemplo: la renta de una propiedad mía"></textarea></label>`;
     return "";
   }
   // lo elegido en esos campos, como lo quiere la base: { datos, motivo } o { error }
@@ -5056,6 +5198,13 @@
     else if (a === "prestamo") { if (v("bn_prestamo")) d.prestamo_id = v("bn_prestamo"); else if (v("bn_prestamista")) d.prestamista = v("bn_prestamista"); else return { error: "Falta decir quién te lo prestó." }; }
     else if (a === "aporte") d.tipo = s.tipo;
     else if (a === "otro_ingreso") d.cuenta = s.cuenta;
+    // (C-F45) en un depósito, cuál de las dos: «mio» o «devolucion» (un cargo no lleva tipo: es el retiro de siempre)
+    else if (a === "personal") {
+      if (m && num(m.monto) > 0 && s.tipo) d.tipo = s.tipo;
+      // (23-dic, revisión) la línea de «es mío» queda escrita en el libro: con menos de 3 letras o números no se manda (la misma
+      // cuenta y las mismas palabras que la base de hoy; la de antes dejaba entrar una sola letra)
+      if (d.tipo === "mio" && v("bn_motivo").replace(/[^A-Za-z0-9áéíóúüñÁÉÍÓÚÜÑ]/g, "").length < 3) return { error: "Eso es muy corto: escribe en una línea de qué es ese dinero tuyo (queda escrito en el libro).", foco: f.querySelector('[name="bn_motivo"]') };
+    }
     else if (a === "cobro") { const x = bnFacturasDe(f, m); if (x.error) return x; Object.assign(d, x.datos); }
     return { datos: d, motivo: v("bn_motivo").replace(/\s+/g, " ") };
   }
@@ -5133,7 +5282,7 @@
       S.ocupado = false; soltar(); caja.innerHTML = "";
       return r && typeof r === "object" ? r : {};
     } catch (err) {
-      S.ocupado = false; soltar();
+      S.ocupado = false; soltar(); S.bn.llamada.err = err;
       caja.innerHTML = `<p class="ct-aviso warn"${esFalloDeRed(err) ? " data-bn-duda" : ""}>${esc(bnError(err))}</p>`;
       if (esFalloDeRed(err)) bnDudar(ids);
       return null;
@@ -5353,14 +5502,14 @@
       caja.innerHTML = errorContadorHTML(err);
       return;
     }
-    // ya está en el libro (lo registró c8). Ahora, su rastro en la Bandeja; si no se pudiera anotar, se dice dónde se deshace
+    // ya está en el libro (lo registró c8). Ahora, su rastro en la Bandeja; si no se pudiera anotar, se dice qué hacer si está mal
     try { a = await DB._rpc("fn_bandeja_anotar", { p_movimiento: m.movimiento_id, p_opciones: { recordar: v.recordar === true, solo: !!v.solo } }); }
     catch { a = null; }
     soltar(); caja.innerHTML = "";
     S.iaCx = null; S.iaCxErr = null;
     const x = r || {};
     await bnHecho(a && a.hecho === true ? a
-      : { texto: rec.texto || "", asiento: x.asiento, nota: a && a.por_que ? String(a.por_que).replace(/\.$/, "") : "no pude dejarlo anotado en «Lo que contestaste estos días»: si hay que deshacerlo, se hace en Banco → Movimientos" }, m);
+      : { texto: rec.texto || "", asiento: x.asiento, nota: a && a.por_que ? String(a.por_que).replace(/\.$/, "") : BN_NO_ANOTADO }, m);
   }
   // «DÍMELO»: la frase va a la función de borde «contador»; vuelve UNA propuesta ya validada por la base (o lo que falta). No registra nada
   async function bnDimelo(card, m, t) {
@@ -5402,6 +5551,7 @@
     const prop = card.querySelector("[data-bn-prop]");
     prop.innerHTML = bnPropHTML(t, S.bn.dim.get(id), m);
     wireBnProp(card, m, t);
+    bnObraEtiquetaAlDia(card, m, t);
     if (!abierta) S.hooks.avisar(`Ya miré «${m.descripcion || "ese movimiento"}»: ábrelo para ver lo que entendí.`);
     else if (typeof prop.scrollIntoView === "function") prop.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
@@ -5429,6 +5579,7 @@
     if (!r) return;
     S.bn.dim.set(m.movimiento_id, { rechazada: true, frase: d.frase || "" });
     card.querySelector("[data-bn-prop]").innerHTML = bnPropHTML(t, S.bn.dim.get(m.movimiento_id), m);
+    bnObraEtiquetaAlDia(card, m, t);
     const ta = card.querySelector("[data-bn-frase]"); if (ta) { ta.focus(); ta.select(); }
   }
   // al cambiar la obra de una respuesta, su texto se pone al día con lo que dice la base (fn_bandeja_validar: solo lee)
@@ -5446,8 +5597,26 @@
       } catch { /* el texto se queda como estaba: «Así es» manda la obra elegida igual */ }
     });
   }
+  // (23-dic, C-F45) UN BOTÓN DE LAS RESPUESTAS DEL PUNTO MUERTO: abre «Más opciones» con esa respuesta ya elegida en la lista, pone
+  // en su línea lo que Edgar había escrito (si la respuesta pide una y está vacía) y deja el foco en su «Así es». No registra nada:
+  // lo registra ese «Así es», por el camino de siempre de la lista (fn_bandeja_hacer, fuente «mas»), con sus frenos
+  function bnResponder(card, m, d, k) {
+    const mas = card.querySelector("[data-bn-mas]"), sel = mas ? mas.querySelector("[data-bn-cat-sel]") : null;
+    if (!mas || !sel || sel.disabled) return;
+    mas.open = true; S.bn.mas.add(m.movimiento_id); bnLlenarCat(mas, m);
+    sel.value = k;
+    if (sel.value !== k) return;
+    sel.dispatchEvent(new Event("change"));
+    const ta = mas.querySelector('[name="bn_motivo"]');
+    const frase = String((d && d.frase) || S.bn.frases.get(m.movimiento_id) || "").replace(/\s+/g, " ").trim();
+    if (ta && !String(ta.value || "").trim() && frase) ta.value = frase.slice(0, 300);
+    const asi = mas.querySelector("[data-bn-cat-asi]");
+    if (asi) { asi.focus(); if (typeof asi.scrollIntoView === "function") asi.scrollIntoView({ block: "nearest" }); }
+  }
   function wireBnProp(card, m, t) {
     const d = bnDimeloDe(m, t), bl = card.querySelector('[data-bn-caja="dim"]');
+    // (C-F45: los botones de las respuestas del punto muerto, donde no hay caja pendiente)
+    if (d) card.querySelectorAll("[data-bn-prop] [data-bn-resp-k]").forEach(b => b.addEventListener("click", () => bnResponder(card, m, d, b.dataset.bnRespK)));
     if (!bl || !d) return;
     wireBnRecordar(bl);
     bnAlCambiarObra(bl, m, d);
@@ -5467,6 +5636,11 @@
     // la fila que Edgar empezó a contestar no se repinta debajo de su dedo cuando la IA trae más propuestas
     const tocar = () => { card.dataset.tocada = "1"; };
     bl.addEventListener("input", tocar); bl.addEventListener("change", tocar);
+    // (23-dic) la etiqueta «obra: …» de arriba sigue a la obra que se elige en la caja de la propuesta (bnObraEtiquetaAlDia)
+    bl.addEventListener("change", ev => {
+      const so = ev.target && ev.target.matches && ev.target.matches("[data-bn-obra]") ? ev.target : null;
+      if (so && so.closest('[data-bn-caja="rec"], [data-bn-caja="dim"]')) bnObraEtiquetaAlDia(card, m, t);
+    });
     const rec = t.rec && t.rec.accion ? t.rec : null, cajaRec = bl.querySelector('[data-bn-caja="rec"]');
     if (rec && cajaRec) {
       wireBnRecordar(cajaRec);
@@ -5486,6 +5660,20 @@
         const o6 = bnOpcionN(m, o.opcion) || {};
         tocar();
         bots.forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+        // (20-dic, C-F43) la respuesta que trae SU acción no es una opción del banco: es lo que la base dice que se registraría (el
+        // gasto de Operaciones sin foto que cuadra con este cargo, con su recibo). Va tal cual, por la misma caja y su «Así es»
+        if (o.accion) return bnOpcionCaja(caja, m, t, { accion: o.accion, datos: o.datos && typeof o.datos === "object" ? o.datos : {}, texto: o.texto || "", pide: [] }, "recomendacion", soltar);
+        // (23-dic, C-F44) «ES EL QUE YA REGISTRÉ» (`une`): el gasto no es de este cargo, es del otro, que ya está registrado. Se une a
+        // AQUEL (fn_bandeja_unir; si aquel registro no dice lo mismo que el gasto, lo corrige, y lo dice antes). Este cargo se queda
+        // en la Bandeja, ya sin ese gasto
+        if (o.une && typeof o.une === "object" && o.op) {
+          caja.innerHTML = `<div class="ct-bn-rec ct-bn-op" data-bn-caja="une"><p class="ct-bn-t" data-bn-une-t>${esc(o.confirma || o.texto || "")}</p>
+            <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-une-asi${mfaActivo() ? "" : " disabled"}>Así es</button><button type="button" class="accion secundaria" data-bn-une-no>No es ese</button></div></div>`;
+          const cu = caja.querySelector('[data-bn-caja="une"]'), si = cu.querySelector("[data-bn-une-asi]");
+          cu.querySelector("[data-bn-une-no]").addEventListener("click", soltar);
+          si.addEventListener("click", () => bnUnir(cu, [o.une.movimiento], o.une.recibo, o.op, si));
+          return;
+        }
         bnOpcionCaja(caja, m, t, { accion: "banco", datos: { opcion: Number(o.opcion), huella: o.huella }, texto: o.texto || "", pide: Array.isArray(o6.pide) ? o6.pide : [] }, "recomendacion", soltar);
       }));
     }
@@ -5523,7 +5711,7 @@
       delete f.dataset.bnVisto;
       campos.innerHTML = !s ? "" : `${bnCamposHTML(s, m)}
         ${bnMotivoHTML("", false, "")}
-        ${bnRecordarHTML(t, { accion: s.accion, datos: { cuenta: s.cuenta } }, m.monto)}
+        ${bnRecordarHTML(t, { accion: s.accion, datos: { cuenta: s.cuenta, tipo: s.tipo } }, m.monto)}
         <div class="ct-acciones"><button type="submit" class="accion" data-bn-cat-asi>Así es</button></div>`;
       if (!s) return;
       wireBnRecordar(campos);
@@ -5795,8 +5983,18 @@
     const max = solos.reduce((x, r) => Math.max(x, new Date(r.el || 0).getTime() || 0), 0);
     if (max) { try { localStorage.setItem(LLAVE_BN_VISTO, new Date(max).toISOString()); } catch { /* vale para esta visita */ } }
   }
-  const bnEsNuevo = r => S.bn.nuevos.has(r.hecho_id) || (!!S.bn.vistoSolos && (new Date(r.el || 0).getTime() || 0) > S.bn.vistoSolos);
-  const bnHechoItHTML = r => `<article class="ct-bn-hecho${bnEsNuevo(r) ? " nuevo" : ""}" data-bn-hecho="${esc(r.hecho_id)}">
+  // (23-dic, C-F44) EL RENGLÓN DE UNA UNIÓN (`union`): un gasto de Operaciones sin foto unido a su cargo ya registrado, o un par del
+  // que Edgar dijo «son dos compras». No es un registro de la Bandeja (no hay nada que deshacer en el libro): su botón es «Separar»
+  // (o «Quitar», del «son dos compras»), y lo hace fn_bandeja_unir
+  const bnUnionClave = u => `u:${u.recibo}:${u.movimiento_id}`;
+  const bnEsNuevo = r => S.bn.nuevos.has(r.union ? bnUnionClave(r.union) : r.hecho_id) || (!!S.bn.vistoSolos && (new Date(r.el || 0).getTime() || 0) > S.bn.vistoSolos);
+  const bnUnionItHTML = r => `<article class="ct-bn-hecho${bnEsNuevo(r) ? " nuevo" : ""}" data-bn-union="${esc(r.union.fila)}">
+      <div class="ct-bn-hecho-cab"><b>${esc(r.descripcion || "(sin descripción)")}</b>${bnMontoHTML(r.monto)}</div>
+      <p class="ct-sub">${fechaLarga(r.fecha)} · ${esc(r.texto || "")}</p>
+      <div class="ct-acciones"><button type="button" class="accion secundaria chica" data-bn-union-op${mfaActivo() ? "" : " disabled"}>${r.union.origen === "no" ? "Quitar" : "Separar"}</button></div>
+      <div class="ct-form" hidden></div>
+    </article>`;
+  const bnHechoItHTML = r => r && r.union && typeof r.union === "object" ? bnUnionItHTML(r) : `<article class="ct-bn-hecho${bnEsNuevo(r) ? " nuevo" : ""}" data-bn-hecho="${esc(r.hecho_id)}">
       <div class="ct-bn-hecho-cab"><b>${esc(r.descripcion || "(sin descripción)")}</b>${bnMontoHTML(r.monto)}</div>
       <p class="ct-sub">${fechaLarga(r.fecha)} · ${esc(r.texto || "")}</p>
       <div class="ct-acciones"><button type="button" class="accion secundaria chica" data-bn-deshacer>Deshacer</button></div>
@@ -5921,6 +6119,78 @@
   }
   // una tarifa de un procesador, en llano: «Intuit: el 2.99 % de cada factura · la confirmaste en 3 cobros»
   const bnTarifaTexto = x => `${cap(String(x.proc || "").toLowerCase())}: el ${num(x.pct)} %${num(x.fijo) ? ` más ${fmt(x.fijo)}` : ""} de cada factura${num(x.tope) ? ` (${fmt(x.tope)} como mucho)` : ""} · ${x.origen === "aprendida" ? "la apunté de un cobro tuyo" : `la confirmaste en ${plural(nOk(x.veces), "cobro", "cobros")}`}`;
+  // (23-dic, C-F44) UN GASTO DE OPERACIONES SIN FOTO QUE CUADRA CON UN CARGO YA REGISTRADO y que la rutina no une sola (el registro
+  // dice otra obra, hay dos cargos, su mes está cerrado…): lo que dice la base y sus botones, tal cual (fn_bandeja_leer → en_banco.avisos)
+  function bnEbAvisoHTML(a, i) {
+    const bots = Array.isArray(a.botones) ? a.botones : [], dis = mfaActivo() ? "" : " disabled";
+    return `<article class="ct-bn-recibo ct-bn-eb" data-bn-eb="${i}" data-por="${esc(a.por || "")}">
+      <p class="ct-bn-recibo-t">${esc(a.texto || "")}</p>
+      <div class="ct-acciones">${bots.map((b, j) => `<button type="button" class="accion${j ? " secundaria" : ""}" data-bn-eb-op="${j}"${dis}>${esc(b.boton || "Esta")}</button>`).join("")}</div>
+      <div class="ct-form" hidden></div>
+    </article>`;
+  }
+  // lo que un botón de esos pide antes de hacerse: su porqué («Son dos compras», «Separar»), o solo leer qué va a pasar (`confirma`)
+  function bnUnirPedir(card, movs, recibo, b, btn) {
+    if (!Array.isArray(movs) || !movs.length || recibo == null || !b || !b.op) return;
+    if (b.pide_motivo) {
+      montarForma(card, formaHTML(esc(b.confirma || "Escribe por qué (queda escrito)."), campoHTML("motivo", "Por qué (queda escrito)", "textarea", "required"), b.boton || "Confirmar"), v => {
+        if (String(v.motivo || "").length < 3) { mostrarErrorForma(card, "Di por qué en unas palabras (al menos tres letras)."); return; }
+        bnUnir(card, movs, recibo, { ...b.op, motivo: v.motivo });
+      });
+      return;
+    }
+    if (b.confirma) { montarForma(card, formaHTML(esc(b.confirma), "", "Sí, hazlo"), () => bnUnir(card, movs, recibo, b.op)); return; }
+    bnUnir(card, movs, recibo, b.op, btn);
+  }
+  // LO QUE EDGAR CONTESTA de un gasto de Operaciones y su cargo YA registrado (fn_bandeja_unir): unirlos, separarlos, «son dos
+  // compras», quitar ese «no», corregir el registro con lo del gasto o cambiar la obra del gasto. `movs`: los cargos (con «son dos
+  // compras» de un gasto que cuadra con dos cargos, los dos: uno detrás de otro). Lo que la base no deja lo dice ella, ahí mismo
+  // (24-dic) SI SE QUEDA A MEDIAS (el primero sí y el segundo no), no se dice «son dos compras, no te lo pregunto otra vez»: se dice
+  // cuántos se anotaron, por qué se paró y cómo quedó el gasto, según lo que la Bandeja trae al leerla otra vez (bnUnirMedias)
+  async function bnUnir(card, movs, recibo, op, btn) {
+    let ult = null, no = null, van = 0;
+    for (const mov of movs) {
+      const r = await bnRpc(card, "fn_bandeja_unir", { p_mov: mov, p_recibo: recibo, p_op: op }, op && op.corrige === "registro" ? "Registrándolo otra vez en el libro…" : "Un momento…", btn, []);
+      if (!r) { if (!ult) return; break; }
+      if (r.hecho !== true) { no = r.por_que || "No se pudo: míralo otra vez."; break; }
+      ult = r; van += 1;
+    }
+    // (23-dic, revisión) LA BASE DIJO QUE NO: lo que se ve ya no es lo que hay (otra pestaña lo contestó, el cargo cambió…). Se lee
+    // la Bandeja entera otra vez —el aviso o el renglón que ya no vale desaparece— y el porqué queda dicho en la franja (`unionNo`:
+    // hasta que se pinta una vez, aunque esa lectura falle o no haya señal; la siguiente lo quita)
+    if (!ult) {
+      S.bn.unionNo = { texto: no || "No se pudo: míralo otra vez.", visto: false };
+      if (S.pagina === "bandeja") { await pintarBandeja(); const p = document.querySelector("[data-bn-union-no]"); if (p && p.scrollIntoView) p.scrollIntoView({ block: "center" }); }
+      return;
+    }
+    S.bn.unionNo = null; S.saldos = null; S.bn.solo.el = 0;
+    if (ult.que === "separa" || ult.que === "quita_no") S.bn.abiertas.solos = true; else S.bn.abiertas.recientes = true;
+    if (ult.hecho_id) S.bn.nuevos.add(ult.hecho_id); else if (ult.que === "une") S.bn.nuevos.add(bnUnionClave({ recibo, movimiento_id: ult.movimiento_id }));
+    if (van < movs.length) {
+      const err = no ? null : (S.bn.llamada || {}).err || null, antes = S.bn.datos;
+      if (S.pagina === "bandeja") await pintarBandeja();
+      S.hooks.avisar(bnUnirMedias(recibo, van, movs.length, no, err, S.pagina === "bandeja" && bnViva() && S.bn.datos !== antes ? S.bn.datos : null), true);
+      return;
+    }
+    S.hooks.avisar(ult.texto || "Hecho.");
+    if (S.pagina === "bandeja") await pintarBandeja();
+  }
+  // lo que se dice cuando «Ninguno: son otras compras» se quedó a medias. `d`: la Bandeja leída DESPUÉS (null si no se pudo leer). Al
+  // quedar un solo cargo con ese monto, la rutina puede haber reconocido el gasto como ese otro: se dice, y dónde se separa
+  function bnUnirMedias(recibo, van, de, no, err, d) {
+    const falta = de - van, otro = falta === 1 ? "del otro" : `de los otros ${falta}`, suyo = r => r && r.union && String(r.union.recibo) === String(recibo) && r.union.origen !== "no";
+    const que = `Quedó a medias: anoté ${van === 1 ? "uno" : van} de los ${de === 2 ? "dos" : de} cargos como otra compra, y ${otro} `
+      + (no ? `no pude. ${no}` : err && esFalloDeRed(err) ? "no sé si llegó a guardarse: se cortó la señal." : err ? "no pude: la base contestó con un error." : "no pude.");
+    if (!d) return `${que} Cuando la Bandeja vuelva a cargar, mira cómo quedó.`;
+    const sol = (Array.isArray(d.solos) ? d.solos : []).some(suyo), rec = (Array.isArray(d.recientes) ? d.recientes : []).some(suyo);
+    if (sol || rec) return `${que} Ese gasto quedó reconocido como el otro cargo: si no es esa compra, toca «Separar» en ${sol ? "«Registrado solo»" : "«Lo que contestaste estos días»"}.`;
+    return (d.en_banco && Array.isArray(d.en_banco.avisos) ? d.en_banco.avisos : []).some(a => a && String(a.recibo) === String(recibo))
+      ? `${que} De ese gasto te lo sigo preguntando arriba.` : `${que} Lo que sí quedó guardado está en «Lo que contestaste estos días».`;
+  }
+  // (24-dic) DESHACER UN CARGO CUYO GASTO YA TIENE SU FOTO: el recibo entra al libro y el banco casa el cargo con él ahí mismo, así que
+  // no vuelve a la Bandeja (con la base de antes y con la nueva). Si a ese recibo le falta algo para entrar, sí vuelve. Por eso antes
+  // de deshacer se dice «puede que», y después lo que la base contesta (bnDeshacer)
+  const BN_QUEDA_RECIBO = "Si es de un gasto que ya tiene su foto en Operaciones, puede que no vuelva: el cargo se queda con su recibo. Te lo digo al deshacerlo.";
   function bnFranjaHTML() {
     if (S.bn.instalado === false) return "";
     if (S.bn.err) return `<section class="ct-card ct-bn-franja" id="ct-bn-franja" role="alert"><p class="ct-aviso warn">Las recomendaciones de la Bandeja («Así es», «Dímelo» y lo que entra solo) no contestaron: ${esc(bnError(S.bn.err, true))} Mientras tanto, cada movimiento sale con sus opciones de siempre.</p></section>`;
@@ -5940,7 +6210,24 @@
     const cobsTodas = ult && Array.isArray(ult.cobradas) ? ult.cobradas.filter(r => r && typeof r === "object") : [];
     const cobs = cobsTodas.slice(-BN_COBRADAS_VER).reverse(), nCobF = new Set(cobs.map(r => String(r.id))).size;
     bnVistoSolos(solos);
-    const total = solos.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0), nuevos = solos.filter(bnEsNuevo).length;
+    const nuevos = solos.filter(bnEsNuevo).length;
+    // (22-dic, C-F43) los que entraron con su gasto de Operaciones sin foto: lo dice su texto (la base no los marca de otra forma aquí)
+    // (23-dic, C-F44) las uniones (`union`) no entraron: ya estaban en el libro por su cargo. Se cuentan aparte, por su marca
+    const nUni = solos.filter(r => r.union).length, regs = solos.filter(r => !r.union);
+    // (23-dic, revisión) EL TITULAR CUENTA Y SUMA SOLO LO QUE SE REGISTRÓ: una unión no registró nada ni añade dinero al libro (antes
+    // decía «2 cargos · $239.72» con un cargo registrado y un gasto reconocido). Y «en los últimos 14 días» solo se dice cuando es
+    // verdad: con el aviso 20 o el 26 en rojo la base trae también lo más viejo que hay que deshacer o separar
+    // (24-dic) …la base NUEVA (la que trae la casilla de los gastos de Operaciones): la de antes nunca trae más de 14 días, ni con el 20
+    const conCasilla = typeof bnCfg().solo_sin_foto === "boolean";
+    const total = regs.reduce((s, r) => s + Math.abs(num(r.monto) || 0), 0), conViejos = conCasilla && ctl.some(k => [20, 26].includes(Number(k.orden)));
+    // (23-dic, revisión) lo que la rutina no pudo registrar en la llamada de esta pantalla: los cargos que SIGUEN esperando (su
+    // tarjeta está aquí) y, aparte, los gastos que no pudo unir a su cargo ya registrado. Los cargos que el aviso 80 de la base ya
+    // cuenta (la tarea falló antes con los mismos) no se dicen otra vez
+    const yaEn80 = new Set(ctl.some(k => Number(k.orden) === 80) && ult && Array.isArray(ult.fallidas) ? ult.fallidas.filter(f => f && f.recibo == null).map(f => f.movimiento_id) : []);
+    const fallCargos = (x.fallidas || []).filter(f => f.recibo == null && !yaEn80.has(f.movimiento_id) && d.tarjetas && d.tarjetas[f.movimiento_id]), fallUni = (x.fallidas || []).filter(f => f.recibo != null).length;
+    const nSolosOp = regs.filter(r => /que anotaste en Operaciones/.test(r.texto || "")).length;
+    // (23-dic, C-F44) los gastos de Operaciones que cuadran con un cargo YA registrado y que no se unen solos: uno por gasto, con sus botones
+    const ebs = d.en_banco && Array.isArray(d.en_banco.avisos) ? d.en_banco.avisos : [];
     const partes = [
       // LO DEL CONTROL de la Bandeja que Edgar tiene que saber, en llano (lo dice la base; antes solo lo veía quien pegaba el SQL)
       ctl.map(k => `<p class="ct-aviso ${k.nivel === "cuadre" ? "bad" : "warn"} ct-bn-control" data-bn-control="${esc(k.orden)}"${k.nivel === "cuadre" ? ` role="alert"` : ""}>${esc(k.texto || "")}</p>`).join(""),
@@ -5956,9 +6243,13 @@
       // (cuarta vuelta) la relectura de detrás de una respuesta falló (no era un cuadre): se dice aquí, sin tapar la página
       S.bn.detras.mal ? `<p class="ct-nota ct-bn-detras-mal" data-bn-detras-mal role="status">No pude poner la Bandeja al día (lo que contestaste sí se guardó). ${S.bn.detras.t ? "Lo intento otra vez en un momento." : "Toca «Casar otra vez», arriba, para leerla de nuevo."}</p>` : "",
       x.err ? `<p class="ct-aviso warn ct-bn-solo-mal">Lo que entra solo no contestó: ${esc(bnError(x.err, true))} No frena nada: cada movimiento tiene su «Así es».</p>` : "",
+      fallCargos.length || fallUni ? `<p class="ct-aviso warn ct-bn-solo-fallidas" data-bn-fallidas>${[
+        fallCargos.length ? `No pude registrar solo ${fallCargos.length === 1 ? "un cargo" : `${fallCargos.length} cargos`}: ${fallCargos.slice(0, 3).map(f => `el del ${esc(fechaLarga(f.fecha))} por ${esc(fmt(Math.abs(num(f.monto) || 0)))} («${esc(String(f.descripcion || "").trim().slice(0, 40))}»)`).join("; ")}${fallCargos.length > 3 ? `; y ${fallCargos.length - 3} más` : ""}. ${fallCargos.length === 1 ? "Espera" : "Esperan"} tu respuesta en su tarjeta.` : "",
+        fallUni ? `${fallCargos.length ? "Tampoco pude" : "No pude"} unir ${fallUni === 1 ? "un gasto" : `${fallUni} gastos`} de Operaciones a su cargo ya registrado: de eso no cambió nada.` : ""].filter(Boolean).join(" ")}</p>` : "",
       x.errCob ? `<p class="ct-aviso warn ct-bn-cobradas-mal">No pude dejar dicho en tus obras lo que el libro ya cobró (una factura pagada en línea que sigue sin marcar): ${esc(String(x.errCob).slice(0, 200))} No frena nada ni deja nada a medias: se intenta otra vez al abrir la Bandeja y en la tarea de la mañana y de la tarde. Si sigue saliendo, avisa.</p>` : "",
-      ult && ult.error && !ctl.some(k => Number(k.orden) === 80) ? `<p class="ct-aviso warn ct-bn-rutina-mal">La tarea de la base que registra sola falló la última vez. No frena nada: lo que tenía que entrar entra al abrir la Bandeja.</p>` : "",
-      x.sinCodigo && nSolo ? `<p class="ct-nota ct-bn-sin-codigo-f">Lo que entra solo espera a que entres con el código del teléfono (o a la tarea de la base, dos veces al día).</p>` : "",
+      ult && ult.error && !ctl.some(k => Number(k.orden) === 80) ? `<p class="ct-aviso warn ct-bn-rutina-mal">La tarea de la base que registra sola tuvo un fallo la última vez. Lo que no entró solo sigue en la Bandeja, esperando tu respuesta en su tarjeta.</p>` : "",
+      // (24-dic) también cuando lo único que entraría solo son los gastos de Operaciones (su casilla); con todo apagado no espera nada
+      x.sinCodigo && !apagado && (nSolo || bnCfg().solo_sin_foto === true) ? `<p class="ct-nota ct-bn-sin-codigo-f">Lo que entra solo espera a que entres con el código del teléfono (o a la tarea de la base, dos veces al día).</p>` : "",
       // (revisión del 9-dic) LO QUE LA APP MARCÓ SOLA EN LAS OBRAS (lo que el libro ya había cobrado entero): también lo de la tarea
       cobs.length ? `<details class="ct-bn-lista ct-bn-cobradas" id="ct-bn-cobradas"${S.bn.abiertas.cobradas ? " open" : ""}>
         <summary><b>Lo que la app marcó sola en tus obras</b> · ${plural(nCobF, "factura", "facturas")} que el libro ya tenía ${nCobF === 1 ? "cobrada" : "cobradas"}${cobsTodas.length > cobs.length ? ` · las últimas ${cobs.length} anotaciones de ${cobsTodas.length}` : ""}</summary>
@@ -5966,20 +6257,38 @@
         <p class="ct-nota">Son facturas que el libro ya tenía cobradas enteras (un pago en línea, un anticipo aplicado) y que en la ficha de su obra seguían sin marcar. Aquí no hay «Deshacer»: si un pago se devuelve, desmarca la factura en la obra con «Desmarcar el cobro», en su renglón. Mientras el libro la tenga cobrada entera, la base no la desmarca: te dice qué cobro es y qué deshacer primero. Cuando ya no, la desmarca (su hito vuelve a «facturado» si es el suyo y «Cobrado» baja lo que le sobre; queda escrito por qué). Las demás facturas cobradas están en Facturas, en «Facturas cobradas».${cobsTodas.length > cobs.length ? ` Aquí salen las últimas ${cobs.length}; la app guarda las últimas 100.` : ""}</p>
         <div class="ct-form" hidden></div>
       </details>` : "",
+      S.bn.unionNo ? `<p class="ct-aviso warn" data-bn-union-no role="alert">No se hizo: ${esc(S.bn.unionNo.texto)} Lo de abajo ya es lo que hay ahora.</p>` : "",
+      S.bn.sinVolver ? `<p class="ct-aviso warn" data-bn-sin-volver role="status">${esc(S.bn.sinVolver.texto)}</p>` : "",
+      ebs.length ? `<div class="ct-bn-recibos ct-bn-enbanco" id="ct-bn-enbanco">
+        <h3>${ebs.length === 1 ? "Un gasto que anotaste en Operaciones parece un cargo que ya registraste" : `${ebs.length} gastos que anotaste en Operaciones parecen cargos que ya registraste`}</h3>
+        <p class="ct-sub">Hoy cada compra está una sola vez en el libro, por su cargo. Di si son la misma, para que la foto del gasto no la registre otra vez.</p>
+        ${mfaActivo() ? "" : `<p class="ct-nota" data-bn-eb-sin-codigo>Para contestar, primero activa el código del teléfono (Conexiones y seguridad) y entra con él.</p>`}
+        ${ebs.map(bnEbAvisoHTML).join("")}</div>` : "",
       solos.length ? `<details class="ct-bn-lista ct-bn-solos" id="ct-bn-solos"${S.bn.abiertas.solos || nuevos ? " open" : ""}>
-        <summary><b>Registrado solo</b> · ${plural(solos.length, "cargo", "cargos")} en los últimos ${BN_DIAS_SOLOS} días · <span class="ct-num">${fmt(total)}</span>${nuevos ? ` ${pill(nuevos === 1 ? "1 nuevo" : `${nuevos} nuevos`, "ok")}` : ""}</summary>
+        <summary><b>Registrado solo</b> · ${regs.length ? plural(regs.length, "cargo", "cargos") : "ningún cargo"}${conViejos ? "" : ` en los últimos ${BN_DIAS_SOLOS} días`}${regs.length ? ` · <span class="ct-num">${fmt(total)}</span>` : ""}${nUni ? ` · ${regs.length ? "y " : ""}${nUni === 1 ? "1 gasto reconocido, que no movió" : `${nUni} gastos reconocidos, que no movieron`} el libro` : ""}${nuevos ? ` ${pill(nuevos === 1 ? "1 nuevo" : `${nuevos} nuevos`, "ok")}` : ""}</summary>
         <div class="ct-bn-hechos">${solos.map(bnHechoItHTML).join("")}</div>
-        <p class="ct-nota">Entraron solos porque me dijiste que lo de esos comercios entrara así. Si alguno está mal, «Deshacer»: vuelve a la Bandeja, y ahí mismo dices si lo de ese comercio deja de entrar solo.</p>
+        ${conViejos ? `<p class="ct-nota" data-bn-solos-viejos>Aquí sale lo de los últimos ${BN_DIAS_SOLOS} días y, mientras siga el aviso en rojo de arriba, también lo más viejo que haya que deshacer o separar.</p>` : ""}
+        ${nUni ? `<p class="ct-nota" data-bn-solos-union>${nUni === solos.length ? "Estos gastos" : "Los gastos que dicen «ya estaba registrado»"} ya estaban en el libro por su cargo del banco. Si alguno no es esa compra, «Separar»: el gasto vuelve a esperar y no lo uno solo otra vez.${mfaActivo() ? "" : " «Separar» pide entrar con el código del teléfono (Conexiones y seguridad)."}</p>` : ""}
+        ${!regs.length ? "" : `<p class="ct-nota">${nSolosOp === regs.length
+          // (22-dic, C-F43) TODOS entraron con su gasto de Operaciones: de ninguno dijo Edgar «que lo de ese comercio entre solo»
+          // (24-dic) lo que lleva cada uno (la cuenta y, si va a una obra, cuál) lo dice su renglón; y «Deshacer» puede dejarlo con su recibo
+          ? `<span data-bn-solos-op>Entraron solos porque cuadran al centavo con un gasto que anotaste en Operaciones: cada uno dice arriba en qué cuenta quedó y, si va a una obra, en cuál. Si alguno está mal, «Deshacer»: vuelve a la Bandeja y no entra solo otra vez.</span>`
+          : `Entraron solos porque me dijiste que lo de esos comercios entrara así. Si alguno está mal, «Deshacer»: vuelve a la Bandeja, y ahí mismo dices si lo de ese comercio deja de entrar solo.${nSolosOp ? ` <span data-bn-solos-op>Los que dicen «el gasto que anotaste en Operaciones» entraron porque cuadran al centavo con ese gasto; cada uno dice en qué cuenta quedó y, si va a una obra, en cuál. Si deshaces uno, vuelve a la Bandeja y no entra solo otra vez.</span>` : ""}`} <span data-bn-queda-recibo>${BN_QUEDA_RECIBO}</span></p>`}
       </details>` : "",
       rec.length ? `<details class="ct-bn-lista ct-bn-recientes" id="ct-bn-recientes"${S.bn.abiertas.recientes ? " open" : ""}>
         <summary><b>Lo que contestaste estos días</b> · ${plural(rec.length, "movimiento", "movimientos")}</summary>
         <div class="ct-bn-hechos">${tandas.map(z => bnTandaHTML(z.t, z.suyos)).join("")}${sueltos.map(bnHechoItHTML).join("")}</div>
-        <p class="ct-nota">Si te equivocaste, «Deshacer»: lo registrado se anula (queda escrito que se anuló) y el movimiento vuelve a la Bandeja. Lo que contestaste por grupo se deshace entero, con un solo porqué.</p>
+        <p class="ct-nota">Si te equivocaste, «Deshacer»: lo registrado se anula (queda escrito que se anuló) y el movimiento vuelve a la Bandeja. <span data-bn-queda-recibo>${BN_QUEDA_RECIBO}</span> Lo que contestaste por grupo se deshace entero, con un solo porqué.${rec.some(r => r.union) ? ` <span data-bn-recientes-union>Lo que dice «No moví el libro» o «son dos compras» no registró nada: es lo que contestaste de un gasto de Operaciones y su cargo. Se cambia con «Separar» o «Quitar»${mfaActivo() ? "" : ", entrando con el código del teléfono (Conexiones y seguridad)"}.</span>` : ""}</p>
       </details>` : "",
-      mem.length || tar.length ? `<details class="ct-bn-lista ct-bn-mem" id="ct-bn-mem"${S.bn.abiertas.mem ? " open" : ""}>
-        <summary><b>Lo que recuerdo</b>${mem.length ? ` · ${plural(mem.length, "comercio o persona", "comercios o personas")}` : " · lo que cobran los procesadores de tarjetas"}${nSolo ? (apagado ? ` · ninguno entra solo ahora (está apagado aquí dentro)` : ` · ${plural(nSolo, "entra solo", "entran solos")}`) : ""}${nEsp ? ` · ${nEsp === 1 ? "1 cargo espera" : `${nEsp} cargos esperan`} desde antes` : ""}</summary>
-        <div class="ct-bn-cfg"><label class="ct-casilla"><input type="checkbox" id="ct-bn-cfg-solo"${bnCfg().solo !== false ? " checked" : ""}> Dejar que entre solo lo que yo marque aquí</label>
-          <label class="ct-campo ct-bn-cfg-tope">Hasta cuánto cada cargo<select id="ct-bn-cfg-tope">${[...new Set(BN_TOPES.concat(num(bnCfg().solo_tope) || []))].sort((a, b) => a - b).map(v => `<option value="${v}"${v === num(bnCfg().solo_tope) ? " selected" : ""}>${esc(fmt(v))}</option>`).join("")}</select></label></div>
+      mem.length || tar.length || conCasilla ? `<details class="ct-bn-lista ct-bn-mem" id="ct-bn-mem"${S.bn.abiertas.mem ? " open" : ""}>
+        <summary><b>Lo que recuerdo</b>${mem.length ? ` · ${plural(mem.length, "comercio o persona", "comercios o personas")}` : tar.length ? " · lo que cobran los procesadores de tarjetas" : " · todavía nada · aquí eliges lo que entra solo"}${nSolo ? (apagado ? ` · ninguno entra solo ahora (está apagado aquí dentro)` : ` · ${plural(nSolo, "entra solo", "entran solos")}`) : ""}${nEsp ? ` · ${nEsp === 1 ? "1 cargo espera" : `${nEsp} cargos esperan`} desde antes` : ""}</summary>
+        <div class="ct-bn-cfg"><label class="ct-casilla"><input type="checkbox" id="ct-bn-cfg-solo"${bnCfg().solo !== false ? " checked" : ""}> Dejar que entre solo lo que yo marque aquí${conCasilla ? ": los comercios de la lista y la casilla de los gastos de Operaciones" : ""}</label>
+          <label class="ct-campo ct-bn-cfg-tope">Hasta cuánto cada cargo${conCasilla ? " de esos comercios" : ""}<select id="ct-bn-cfg-tope">${[...new Set(BN_TOPES.concat(num(bnCfg().solo_tope) || []))].sort((a, b) => a - b).map(v => `<option value="${v}"${v === num(bnCfg().solo_tope) ? " selected" : ""}>${esc(fmt(v))}</option>`).join("")}</select></label>${!conCasilla ? ""
+          // (23-dic, revisión) LA CASILLA DE LOS GASTOS DE OPERACIONES SIN FOTO (bandeja_config.solo_sin_foto): solo si la base la trae
+          // (la de antes no la tiene: ni sale ni cambian los dos textos de arriba). Para estos cargos NO cuenta el tope; y sin la
+          // primera casilla no hace nada (la base mira las dos)
+          : `<label class="ct-casilla ct-bn-cfg-sinfoto${apagado ? " ct-bn-apagada" : ""}"><input type="checkbox" id="ct-bn-cfg-sinfoto"${bnCfg().solo_sin_foto ? " checked" : ""}> Que entre solo el cargo que cuadra exacto con un gasto que anotaste en Operaciones sin foto${apagado ? " (apagado arriba: ahora no hace nada)" : ""}</label>
+          <p class="ct-nota" data-bn-cfg-sinfoto-n>Con esa casilla encendida, ese cargo se registra solo con lo que dice ese gasto (su cuenta y, si va a una obra, su obra) cuando no hay duda: tiene que ser una compra (no un Zelle, un cheque ni una transferencia) y el banco tiene que nombrar el comercio que anotaste. Si no, o si el gasto no dice el comercio, te lo pregunto. Entra sea del monto que sea: para estos no cuenta el «hasta cuánto» de arriba. Y el gasto cuyo cargo ya estaba registrado, si tampoco hay duda, se reconoce solo, sin mover el libro. Apagada, te lo pregunto y lo contestas con un toque. Solo hace algo mientras la primera casilla esté encendida.</p>`}</div>
         <ul class="ct-bn-mem-l">${mem.map(r => `<li data-bn-mem="${esc(r.clave)}"><span class="ct-bn-mem-t">${esc(r.texto || r.nombre || "")}</span>
           <span class="ct-bn-mem-a">${r.clase === "comercio" && ["gasto", "personal"].includes(r.accion)
             // (lo que va a una obra NUNCA entra solo —qué obra fue no lo sabe una regla—: no se ofrece una casilla que la base rechazaría;
@@ -5987,7 +6296,7 @@
             ? (r.obra ? `<small class="ct-bn-mem-n" data-bn-mem-obra>lo de una obra no entra solo</small>`
               : `<label class="ct-casilla${apagado ? " ct-bn-apagada" : ""}"><input type="checkbox" data-bn-mem-solo${r.solo ? " checked" : ""}> entra solo${apagado ? " (apagado arriba)" : ""}</label>`) : ""}<button type="button" class="ct-jr-link" data-bn-mem-olvidar>Olvidar</button></span>
           ${bnEsperanHTML(r, bnEsperanN(r.clave), false)}${bnEsperanResHTML(r.clave)}</li>`).join("")}</ul>
-        ${mem.length ? `<p class="ct-nota">Lo que recuerdo solo te lo PROPONGO: tú tocas «Así es». Entra solo únicamente lo que marques, y solo los cargos de comercios que no van a una obra: un depósito, un Zelle a una persona o la nómina, nunca.</p>` : ""}
+        ${mem.length ? `<p class="ct-nota">Lo que recuerdo solo te lo PROPONGO: tú tocas «Así es». ${conCasilla ? "De lo que recuerdo entra" : "Entra"} solo únicamente lo que marques, y solo los cargos de comercios que no van a una obra: un depósito, un Zelle a una persona o la nómina, nunca.${conCasilla ? " Lo del gasto que anotaste en Operaciones va aparte, con su casilla de arriba." : ""}</p>` : ""}
         ${tar.length ? `<div class="ct-bn-tarifas" id="ct-bn-tarifas"><h4>Lo que cobran los procesadores de tarjetas, según tus cobros</h4>
           <ul class="ct-bn-mem-l">${tar.map((x, i) => `<li data-bn-tarifa="${i}"><span class="ct-bn-mem-t">${esc(bnTarifaTexto(x))}</span><span class="ct-bn-mem-a"><button type="button" class="ct-jr-link" data-bn-tarifa-olvidar>Olvidar</button></span></li>`).join("")}</ul>
           <p class="ct-nota">Con esto reconozco un depósito de tarjeta y calculo su comisión. Si una está mal, «Olvidar»: la vuelvo a aprender del próximo cobro que confirmes.</p></div>` : ""}
@@ -6011,6 +6320,26 @@
         return pintarBandeja();
       });
     }));
+    // (23-dic, C-F44) «Separar» una unión (con su porqué; si el gasto ya tiene su foto, se dice que entra al libro AHORA) y «Quitar» un «son dos compras»
+    fr.querySelectorAll("[data-bn-union]").forEach(card => {
+      const h = (d.solos || []).concat(d.recientes || []).find(x => x.union && String(x.union.fila) === card.dataset.bnUnion); if (!h) return;
+      const u = h.union, btn = card.querySelector("[data-bn-union-op]");
+      btn.addEventListener("click", () => {
+        if (u.origen === "no") { bnUnir(card, [u.movimiento_id], u.recibo, { quita_no: true }, btn); return; }
+        bnUnirPedir(card, [u.movimiento_id], u.recibo, { boton: "Separar", op: { separa: true }, pide_motivo: true,
+          confirma: u.tiene_foto ? "Ojo: este gasto ya tiene su foto. Si lo separas entra al libro AHORA como otra compra (el cargo sigue registrado: serían dos). Hazlo solo si de verdad son dos compras. Escribe por qué."
+            // (24-dic, tercera revisión) la base ya dice si ese gasto se anuló después en Operaciones: ese ni espera foto ni entra al libro
+            : u.anulado ? "Ese gasto está anulado en Operaciones: ni espera su foto ni entra al libro. Separarlo solo suelta esta unión; el cargo sigue registrado. Escribe por qué."
+            : "El gasto vuelve a esperar su foto y no lo uno solo otra vez. El cargo sigue registrado. Escribe por qué." }, btn);
+      });
+    });
+    fr.querySelectorAll("[data-bn-eb]").forEach(card => {
+      const a = ((d.en_banco && d.en_banco.avisos) || [])[Number(card.dataset.bnEb)]; if (!a) return;
+      card.querySelectorAll("[data-bn-eb-op]").forEach(btn => btn.addEventListener("click", () => {
+        const b = (Array.isArray(a.botones) ? a.botones : [])[Number(btn.dataset.bnEbOp)];
+        if (b) bnUnirPedir(card, b.movimientos, a.recibo, b, btn);
+      }));
+    });
     fr.querySelectorAll("[data-bn-hecho]").forEach(card => {
       const h = (d.solos || []).concat(d.recientes || []).find(x => x.hecho_id === card.dataset.bnHecho); if (!h) return;
       // (lo de un comercio cuya regla «que entre solo» sigue encendida —haya entrado solo o lo haya contestado Edgar, que es quien la
@@ -6022,7 +6351,7 @@
       const recuerdo = h.clave ? (d.memoria || []).find(r => r.clave === h.clave) : null;
       card.querySelector("[data-bn-deshacer]").addEventListener("click", () => {
         if (!mfaActivo()) { mostrarErrorForma(card, "Deshacer toca el libro: primero activa el código del teléfono (Conexiones y seguridad) y entra con él."); return; }
-        montarForma(card, formaHTML(`Deshacer lo registrado de «${esc(h.descripcion || "")}» (${esc(fmtNeg(h.monto))}): lo registrado se anula (queda escrito que se anuló) y el movimiento vuelve a la Bandeja. Este ya no vuelve a entrar solo: te lo pregunto.`,
+        montarForma(card, formaHTML(`Deshacer lo registrado de «${esc(h.descripcion || "")}» (${esc(fmtNeg(h.monto))}): lo registrado se anula (queda escrito que se anuló) y el movimiento vuelve a la Bandeja. Este ya no vuelve a entrar solo: te lo pregunto.${num(h.monto) < 0 ? " " + BN_QUEDA_RECIBO : ""}`,
           campoHTML("motivo", "Por qué (queda escrito)", "textarea", "required") +
           (regla ? `<label class="ct-casilla ct-bn-deja-solo"><input type="checkbox" name="deja_solo" value="1" checked> Y que lo siguiente de ${esc(regla.nombre || h.nombre || "ese comercio")} deje de entrar solo (te lo propongo y tú tocas «Así es»)</label>` : "") + bnOlvidaHTML(recuerdo, h.nombre), "Deshacer"), v => {
           if (String(v.motivo || "").length < 3) { mostrarErrorForma(card, "Di por qué en unas palabras (al menos tres letras)."); return; }
@@ -6038,7 +6367,7 @@
       const recuerdo = t.clave ? (d.memoria || []).find(r => r.clave === t.clave) : null;
       card.querySelector("[data-bn-tanda-deshacer]").addEventListener("click", () => {
         if (!mfaActivo()) { mostrarErrorForma(card, "Deshacer toca el libro: primero activa el código del teléfono (Conexiones y seguridad) y entra con él."); return; }
-        montarForma(card, formaHTML(`Deshacer los ${nOk(t.n)} movimientos de ${esc(t.nombre || "ese grupo")} que contestaste de una vez (${esc(fmtNeg(t.monto))}): lo registrado se anula (queda escrito que se anuló) y vuelven todos a la Bandeja.`,
+        montarForma(card, formaHTML(`Deshacer los ${nOk(t.n)} movimientos de ${esc(t.nombre || "ese grupo")} que contestaste de una vez (${esc(fmtNeg(t.monto))}): lo registrado se anula (queda escrito que se anuló) y vuelven a la Bandeja.${num(t.monto) < 0 ? " Si el gasto de alguno ya tiene su foto en Operaciones, puede que ese no vuelva: el cargo se queda con su recibo." : ""}`,
           campoHTML("motivo", "Por qué (queda escrito)", "textarea", "required") +
           (regla ? `<label class="ct-casilla ct-bn-deja-solo"><input type="checkbox" name="deja_solo" value="1" checked> Y que lo siguiente de ${esc(regla.nombre || t.nombre || "ese comercio")} deje de entrar solo (te lo propongo y tú tocas «Así es»)</label>` : "") + bnOlvidaHTML(recuerdo, t.nombre), `Deshacer los ${nOk(t.n)}`), v => {
           if (String(v.motivo || "").length < 3) { mostrarErrorForma(card, "Di por qué en unas palabras (al menos tres letras)."); return; }
@@ -6065,7 +6394,20 @@
     };
     const cs = $("ct-bn-cfg-solo"), ct = $("ct-bn-cfg-tope");
     if (cs) cs.addEventListener("change", async () => { const quiere = cs.checked; if (!await guardar("fn_bandeja_config", { p: { solo: quiere } }, r => r.solo ? "Encendido: lo que marques entra solo." : "Apagado: nada entra solo; cada movimiento espera tu «Así es».", quiere ? true : null)) cs.checked = !quiere; });
-    if (ct) ct.addEventListener("change", () => guardar("fn_bandeja_config", { p: { solo_tope: Number(ct.value).toFixed(2) } }, r => `Entra solo hasta ${fmt(r.solo_tope)} cada cargo.`, true));
+    if (ct) ct.addEventListener("change", () => guardar("fn_bandeja_config", { p: { solo_tope: Number(ct.value).toFixed(2) } }, r => typeof bnCfg().solo_sin_foto === "boolean" ? `Lo de los comercios que marques entra solo hasta ${fmt(r.solo_tope)} cada cargo.` : `Entra solo hasta ${fmt(r.solo_tope)} cada cargo.`, true));
+    // (23-dic, revisión) la casilla de los gastos de Operaciones sin foto. Se cree SOLO lo que la base devuelve en `solo_sin_foto` (la
+    // de antes no conoce esa llave: la ignora sin dar error y no la devuelve; entonces no se guardó, y se dice). Encender o apagar
+    // cambia las tarjetas y el bloque de avisos: la Bandeja se lee entera otra vez
+    const csf = $("ct-bn-cfg-sinfoto");
+    if (csf) csf.addEventListener("change", async () => {
+      const quiere = csf.checked, r = await bnRpc(mem, "fn_bandeja_config", { p: { solo_sin_foto: quiere } }, "Guardando…");
+      if (!r || typeof r.solo_sin_foto !== "boolean") { csf.checked = !quiere; if (r) S.hooks.avisar("No se guardó: la base no contestó lo de esa casilla. Queda como estaba.", true); return; }
+      S.hooks.avisar(!r.solo_sin_foto ? "Apagado: el cargo que cuadra con un gasto que anotaste en Operaciones te lo pregunto; lo contestas con un toque."
+        : r.solo === false || (r.solo == null && bnCfg().solo === false) ? "Guardado, pero no hace nada mientras la primera casilla («Dejar que entre solo…») esté apagada."
+        : "Encendido: el cargo que cuadra exacto con un gasto que anotaste en Operaciones sin foto entra solo cuando no hay duda, sea del monto que sea.");
+      S.bn.abiertas.mem = true; S.bn.solo.el = 0;
+      await pintarBandeja();
+    });
     mem.querySelectorAll("[data-bn-mem]").forEach(li => {
       const clave = li.dataset.bnMem, so = li.querySelector("[data-bn-mem-solo]"), suyas = t => t.clave === clave;
       if (so) so.addEventListener("change", async () => { const quiere = so.checked; if (!await guardar("fn_bandeja_memoria", { p: { clave, solo: quiere } }, r => `${r.nombre}: ${r.solo ? "lo siguiente entra solo" : "ya no entra solo; te lo propongo"}.`, quiere ? true : suyas)) so.checked = !quiere; });
@@ -6103,10 +6445,21 @@
     if (x.solo_apagado) S.bn.solo.el = 0;
     bnCerrarIA(x.ia_caducar, "caducar");
     if (x.olvidado) S.bn.solo.el = 0;
-    S.hooks.avisar(`Deshecho: el movimiento volvió a la Bandeja.${x.olvidado ? ` Y olvidé lo que me dijiste de ${x.olvidado}: te lo vuelvo a preguntar.` : x.solo_apagado ? ` Y lo de ${x.solo_apagado} ya no entra solo: te lo propongo.` : dejaSolo === false ? " Lo de ese comercio sigue entrando solo, como dijiste." : ""}`);
-    // el movimiento vuelve a la Bandeja: su tarjeta queda abierta, y la pantalla va a ella
-    S.bj.abierta = h.movimiento_id || null;
-    if (S.pagina === "bandeja") { await pintarBandeja(); bnIrAAbierta(); }
+    // (24-dic) LO QUE PASÓ LO DICE LA BASE (`estado`): si quedó casado otra vez con su recibo, o de otra forma que no es «pendiente», el
+    // movimiento no volvió. Se dice, y en la franja queda qué puede hacer Edgar si está mal (una contestación sin `estado`: como antes).
+    // El recibo con que se queda es el que cuadra con el cargo: casi siempre el del gasto deshecho, pero lo que Edgar registró a mano
+    // puede quedarse con el de otra compra del mismo monto. No se le dice «su gasto»: se dice con qué se quedó y qué hacer si no es
+    const volvio = !x.estado || x.estado === "pendiente", conRecibo = x.estado === "casado" && (x.banco || {}).clase === "recibo";
+    S.bn.sinVolver = volvio ? null : { visto: false, texto: conRecibo
+      ? `Lo de «${h.descripcion || "ese cargo"}» (${fmtNeg(h.monto)}) quedó deshecho, pero no volvió a la Bandeja: en Operaciones ya hay un recibo con su foto por ese monto, y el cargo se quedó con él. Si ese recibo es de otra compra, o su obra no es la que va, pídele a quien te lleva la app que lo corrija. Si ese gasto está de más, anúlalo en Operaciones y vuelve a Contabilidad: si sale un aviso rojo («El control del banco no cuadra»), toca ahí mismo «Casar otra vez». El movimiento vuelve a la Bandeja, salvo que en el libro haya otra cosa que cuadre con él.`
+      : `Lo de «${h.descripcion || "ese movimiento"}» (${fmtNeg(h.monto)}) quedó deshecho, pero el movimiento no volvió a la Bandeja. En Banco → Movimientos sale cómo quedó y por qué. Si no está bien, avisa.` };
+    S.hooks.avisar(`${volvio ? "Deshecho: el movimiento volvió a la Bandeja." : conRecibo ? "Deshecho, pero el movimiento no volvió a la Bandeja: el cargo se quedó con un recibo que ya tiene su foto. En la Bandeja te digo qué hacer si está mal." : "Deshecho, pero el movimiento no volvió a la Bandeja: en la Bandeja te digo dónde verlo."}${x.olvidado ? ` Y olvidé lo que me dijiste de ${x.olvidado}: te lo vuelvo a preguntar.` : x.solo_apagado ? ` Y lo de ${x.solo_apagado} ya no entra solo: te lo propongo.` : dejaSolo === false ? " Lo de ese comercio sigue entrando solo, como dijiste." : ""}`);
+    // el movimiento vuelve a la Bandeja: su tarjeta queda abierta, y la pantalla va a ella (si no volvió, a lo que se dice de él)
+    S.bj.abierta = volvio ? h.movimiento_id || null : null;
+    if (S.pagina !== "bandeja") return;
+    await pintarBandeja();
+    if (volvio) { bnIrAAbierta(); return; }
+    const p = document.querySelector("[data-bn-sin-volver]"); if (p && p.scrollIntoView) p.scrollIntoView({ block: "center" });
   }
   // la pantalla, a la tarjeta abierta (después de pintar la página entera: si no, se queda arriba y la tarjeta puede estar muy abajo)
   function bnIrAAbierta() {
@@ -6155,7 +6508,7 @@
     if (apagada) S.bn.solo.el = 0;
     bnCerrarIA(ia, "caducar");
     const porQue = quedan.length ? String(quedan[0].por_que || "no se pudo").replace(/\.$/, "") : "";
-    S.hooks.avisar(`${n ? `Deshechos ${n}: volvieron a la Bandeja` : "No se deshizo ninguno"}${quedan.length ? ` · ${plural(quedan.length, "se queda como estaba", "se quedan como estaban")} (${porQue})` : ""}.${n && olvidado ? ` Y olvidé lo que me dijiste de ${olvidado}: te lo vuelvo a preguntar.` : n && apagada ? ` Y lo de ${apagada} ya no entra solo: te lo propongo.` : n && dejaSolo === false ? " Lo de ese comercio sigue entrando solo, como dijiste." : ""}`, !n);
+    S.hooks.avisar(`${n ? `Deshechos ${n}: ya están otra vez en la Bandeja${num(t.monto) < 0 ? " (si el gasto de alguno ya tenía su recibo, ese se quedó con él)" : ""}` : "No se deshizo ninguno"}${quedan.length ? ` · ${plural(quedan.length, "se queda como estaba", "se quedan como estaban")} (${porQue})` : ""}.${n && olvidado ? ` Y olvidé lo que me dijiste de ${olvidado}: te lo vuelvo a preguntar.` : n && apagada ? ` Y lo de ${apagada} ya no entra solo: te lo propongo.` : n && dejaSolo === false ? " Lo de ese comercio sigue entrando solo, como dijiste." : ""}`, !n);
     if (S.pagina === "bandeja") await pintarBandeja();
   }
   // «ES SU RECIBO: CÁMBIALO» / «ES OTRA COMPRA»: la opción que c6 le puso a ese cargo (por su huella: lo que se registra es lo que se
