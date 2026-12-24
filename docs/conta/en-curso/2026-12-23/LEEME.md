@@ -70,7 +70,7 @@ Para quien lleva la app. Cada una es UNA consulta, para la base de ANTES del arr
 
 | Archivo | Qué dice |
 |---|---|
-| `docs/conta/consultas/2026-12-23-gasto-sin-foto-previa.sql` | Cada cargo pendiente que cuadra con un gasto sin foto: «entra solo» (y en qué pasada) o «espera tu «Así es»», con su porqué y su monto |
+| `docs/conta/consultas/2026-12-23-gasto-sin-foto-previa.sql` | Cada cargo pendiente que cuadra con un gasto sin foto: «entra solo» (y en qué pasada) o «no entra solo: se contesta en su tarjeta», con su porqué y su monto |
 | `docs/conta/consultas/2026-12-23-gasto-ya-registrado-previa.sql` | Cada gasto sin foto cuyo cargo ya está registrado: `se_reconoce_solo` o el motivo de su aviso, con lo que difiere |
 
 Lo que anuncian es lo que después hace la Bandeja, mientras no cambien los datos ni frene la puerta del banco. Su tamaño y su md5 cambian con cada retoque: se sacan del archivo en el momento de entregarlo (`ls -l` y `md5sum`).
