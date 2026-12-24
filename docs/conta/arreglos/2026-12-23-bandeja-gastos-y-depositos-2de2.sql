@@ -191,7 +191,7 @@ declare
     array['fn_bandeja_sin_foto(uuid)', '-', '2af7669520abcc5c045f1c4c2c1096fe', 'c17', '0010'],
     array['fn_bandeja_gasto_claro(jsonb)', '-', '7a612b15af008b74cf6df113677be596', 'c17', '0010'],
     array['fn_bandeja_sin_foto_validar(numeric,jsonb,jsonb)', '-', '4a8d0d584a97ac6b13bbc7114f013d4c', 'c17', '0010'],
-    array['fn_bandeja_sin_foto_rec(uuid,jsonb)', '-', '10607ff37570502e5ce84bdd03846b86', 'c17', '0010'],
+    array['fn_bandeja_sin_foto_rec(uuid,jsonb)', '-', 'b2303fc303927f69250b80f492c6b243', 'c17', '0010'],
     array['fn_bandeja_en_banco(jsonb)', '-', '8d5a20d8614a981678b94b4905a10a28', 'c17', '0010'],
     array['fn_bandeja_unir(uuid,bigint,jsonb)', '-', '92af35e09f7eb5270c13a397b70b7d4d', 'c17', '0010'],
     array['fn_bandeja_validar(uuid,text,jsonb)', '32c06365512fe95324ddbb604a7c52d9', '444039a3208be513d12152ca32dd6c58', 'c17', '0010'],
@@ -2313,6 +2313,7 @@ declare
   v_tie  text;
   v_oid  jsonb;
   v_esp  text;
+  v_pre  text;
 begin
   perform fn_bandeja_exigir_dueno();
   select * into m from movimientos_banco where id = p_movimiento;
@@ -2372,6 +2373,10 @@ begin
   -- (24-dic) y si otro recibo de ESTE monto espera un dato: la puerta pide un porqué
   v_esp := case when sf ? 'espera_dato'
                 then 'hay además otro recibo por ese monto al que le falta un dato (complétalo en Operaciones si este cargo es ese)' end;
+  -- (24-dic, cierre) EL BANCO NOMBRA A UN PRESTAMISTA: registrar ese cargo como un gasto entero pide siempre un porqué (fn_bandeja_hacer:
+  -- puede ser la cuota de un préstamo). Se dice antes de tocar, en las tres formas de la tarjeta que traen botón
+  v_pre := case when v_n > 0 and sf ? 'no_compra' and fn_bandeja_prestamista(m.desc_norm) is not null
+                then ' Como el banco nombra a un prestamista, te voy a pedir que escribas por qué.' else '' end;
   if v_n = 1 then
     e := sf->'estrictos'->0;
     -- (lo que la validación diría de él, con la regla que ya se tiene: las mismas palabras, sin hacer las cuentas otra vez)
@@ -2426,7 +2431,8 @@ begin
                  -- y los recibos que la puerta del banco va a nombrar
                  || case when coalesce(v_nom, sf->>'no_compra', v_tie, v_esp) is not null
                          then ' Ojo: ' || concat_ws('; ', v_nom, 'el banco dice que es ' || (sf->>'no_compra') || ', no una compra', v_tie, v_esp) || '.'
-                         else '' end,
+                         else '' end
+                 || v_pre,
         'elige', jsonb_build_array(jsonb_build_object('accion', 'gasto', 'datos', (v->'datos') - 'exacto',
                                                       'texto', v->>'texto',
                                                       'boton', case when v_des then 'Es ese gasto'
@@ -2491,7 +2497,7 @@ begin
       v_raz := v_raz || ' Además, ' || v_nom || '.';
     end if;
     return jsonb_strip_nulls(jsonb_build_object(
-      'accion', 'gasto', 'datos', v->'datos', 'texto', v->>'texto', 'porque', concat_ws(' ', v_lin, v_raz), 'fuente', 'app',
+      'accion', 'gasto', 'datos', v->'datos', 'texto', v->>'texto', 'porque', concat_ws(' ', v_lin, v_raz) || v_pre, 'fuente', 'app',
       'sin_foto', true));
   elsif v_n >= 2 then
     select jsonb_agg(jsonb_build_object(
@@ -2522,7 +2528,8 @@ begin
                          from jsonb_array_elements(sf->'estrictos') with ordinality as t(g, n)))
                -- (24-dic) y lo que hay que saber antes de elegir (lo que la puerta del banco va a nombrar)
                || case when coalesce(v_tie, v_esp) is not null
-                       then ' Ojo: ' || concat_ws('; ', v_tie || ': si este cargo es de ese recibo, corrige su total en la app', v_esp) || '.' else '' end);
+                       then ' Ojo: ' || concat_ws('; ', v_tie || ': si este cargo es de ese recibo, corrige su total en la app', v_esp) || '.' else '' end
+               || v_pre);
   end if;
   -- ninguno cuadra: lo que se le parece, y por qué no se une
   x := sf->'cerca'->0;

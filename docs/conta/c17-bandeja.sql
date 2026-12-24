@@ -676,7 +676,10 @@
 --     manda a «Casar otra vez». Pruebas: la 193 y la 194.
 --   · LOS TEXTOS: el CO se dice una vez (fn_bandeja_co, nueva: la app lo
 --     guarda «CO #3») y a quien no deshizo nada no se le dice «lo deshiciste»
---     (fn_bandeja_lo_deshizo, nueva). Pruebas: la 195 y la 196.
+--     (fn_bandeja_lo_deshizo, nueva). Pruebas: la 195 y la 196. (Cierre) Y si
+--     el banco nombra a un prestamista, la tarjeta del gasto sin foto dice
+--     antes de tocar que va a pedir el porqué (fn_bandeja_sin_foto_rec): el
+--     freno ya lo pedía sin avisar. Prueba: la 202.
 --   · «ES MÍO» (C-F45): el «otro ingreso» dice que sube lo que gana la
 --     empresa y que no es dinero suyo; lo que huele a su vida sin decir «mío»
 --     (la renta, su casa, su carro, su familia, «mine», «pesonal») se
@@ -5547,6 +5550,7 @@ declare
   v_tie  text;
   v_oid  jsonb;
   v_esp  text;
+  v_pre  text;
 begin
   perform fn_bandeja_exigir_dueno();
   select * into m from movimientos_banco where id = p_movimiento;
@@ -5606,6 +5610,10 @@ begin
   -- (24-dic) y si otro recibo de ESTE monto espera un dato: la puerta pide un porqué
   v_esp := case when sf ? 'espera_dato'
                 then 'hay además otro recibo por ese monto al que le falta un dato (complétalo en Operaciones si este cargo es ese)' end;
+  -- (24-dic, cierre) EL BANCO NOMBRA A UN PRESTAMISTA: registrar ese cargo como un gasto entero pide siempre un porqué (fn_bandeja_hacer:
+  -- puede ser la cuota de un préstamo). Se dice antes de tocar, en las tres formas de la tarjeta que traen botón
+  v_pre := case when v_n > 0 and sf ? 'no_compra' and fn_bandeja_prestamista(m.desc_norm) is not null
+                then ' Como el banco nombra a un prestamista, te voy a pedir que escribas por qué.' else '' end;
   if v_n = 1 then
     e := sf->'estrictos'->0;
     -- (lo que la validación diría de él, con la regla que ya se tiene: las mismas palabras, sin hacer las cuentas otra vez)
@@ -5660,7 +5668,8 @@ begin
                  -- y los recibos que la puerta del banco va a nombrar
                  || case when coalesce(v_nom, sf->>'no_compra', v_tie, v_esp) is not null
                          then ' Ojo: ' || concat_ws('; ', v_nom, 'el banco dice que es ' || (sf->>'no_compra') || ', no una compra', v_tie, v_esp) || '.'
-                         else '' end,
+                         else '' end
+                 || v_pre,
         'elige', jsonb_build_array(jsonb_build_object('accion', 'gasto', 'datos', (v->'datos') - 'exacto',
                                                       'texto', v->>'texto',
                                                       'boton', case when v_des then 'Es ese gasto'
@@ -5725,7 +5734,7 @@ begin
       v_raz := v_raz || ' Además, ' || v_nom || '.';
     end if;
     return jsonb_strip_nulls(jsonb_build_object(
-      'accion', 'gasto', 'datos', v->'datos', 'texto', v->>'texto', 'porque', concat_ws(' ', v_lin, v_raz), 'fuente', 'app',
+      'accion', 'gasto', 'datos', v->'datos', 'texto', v->>'texto', 'porque', concat_ws(' ', v_lin, v_raz) || v_pre, 'fuente', 'app',
       'sin_foto', true));
   elsif v_n >= 2 then
     select jsonb_agg(jsonb_build_object(
@@ -5756,7 +5765,8 @@ begin
                          from jsonb_array_elements(sf->'estrictos') with ordinality as t(g, n)))
                -- (24-dic) y lo que hay que saber antes de elegir (lo que la puerta del banco va a nombrar)
                || case when coalesce(v_tie, v_esp) is not null
-                       then ' Ojo: ' || concat_ws('; ', v_tie || ': si este cargo es de ese recibo, corrige su total en la app', v_esp) || '.' else '' end);
+                       then ' Ojo: ' || concat_ws('; ', v_tie || ': si este cargo es de ese recibo, corrige su total en la app', v_esp) || '.' else '' end
+               || v_pre);
   end if;
   -- ninguno cuadra: lo que se le parece, y por qué no se une
   x := sf->'cerca'->0;

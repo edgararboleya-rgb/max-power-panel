@@ -178,7 +178,7 @@ declare
     array['fn_bandeja_sin_foto(uuid)', '-', '2af7669520abcc5c045f1c4c2c1096fe', 'c17', '0010'],
     array['fn_bandeja_gasto_claro(jsonb)', '-', '7a612b15af008b74cf6df113677be596', 'c17', '0010'],
     array['fn_bandeja_sin_foto_validar(numeric,jsonb,jsonb)', '-', '4a8d0d584a97ac6b13bbc7114f013d4c', 'c17', '0010'],
-    array['fn_bandeja_sin_foto_rec(uuid,jsonb)', '-', '10607ff37570502e5ce84bdd03846b86', 'c17', '0010'],
+    array['fn_bandeja_sin_foto_rec(uuid,jsonb)', '-', 'b2303fc303927f69250b80f492c6b243', 'c17', '0010'],
     array['fn_bandeja_en_banco(jsonb)', '-', '8d5a20d8614a981678b94b4905a10a28', 'c17', '0010'],
     array['fn_bandeja_unir(uuid,bigint,jsonb)', '-', '92af35e09f7eb5270c13a397b70b7d4d', 'c17', '0010'],
     array['fn_bandeja_validar(uuid,text,jsonb)', '32c06365512fe95324ddbb604a7c52d9', '444039a3208be513d12152ca32dd6c58', 'c17', '0010'],

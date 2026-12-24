@@ -13510,7 +13510,11 @@ end $$;
 -- 197 el «otro ingreso» dice que es ganancia de la empresa;
 -- 198 lo que huele a su vida sin decir «mío» se pregunta;
 -- 199 «es mío» en el depósito de un procesador de tarjetas frena;
--- 200 «es mío» cuando quien lo manda paga por un cliente frena.
+-- 200 «es mío» cuando quien lo manda paga por un cliente frena;
+-- 201 contestar a mano con la cuenta y la obra de un gasto solo lo une si es
+--     claro que es el suyo (falla con la c17 de antes);
+-- 202 (el cierre) la tarjeta del cargo de un prestamista dice, antes de tocar,
+--     que va a pedir el porqué (falla con la c17 de la 201).
 -- =====================================================================
 -- 189. (24-dic) LO QUE NO ES UNA COMPRA NO ENTRA SOLO CON UN GASTO DE OPERACIONES.
 do $$
@@ -14169,7 +14173,63 @@ begin
   insert into _pruebas values (201, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 201).
+-- 202. (24-dic) EL CARGO DE UN PRESTAMISTA CON UN GASTO SIN FOTO: LA TARJETA DICE ANTES QUE VA A PEDIR EL PORQUÉ.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; r jsonb; ra jsonb; rb jsonb;
+  c_av constant text := 'Como el banco nombra a un prestamista, te voy a pedir que escribas por qué.';
+  v_nom text := '(24-dic) EL CARGO DE UN PRESTAMISTA CON UN GASTO SIN FOTO: registrarlo como un gasto entero pide siempre un porqué (puede ser la cuota de un préstamo). Antes su tarjeta decía «toca «Así es»» y, al tocarlo, salía el freno sin haberlo avisado. Ahora lo dice antes de tocar, en las tres formas de la tarjeta que traen botón: con un solo gasto, con un gasto que cuadra con dos cargos y con dos gastos. Con el porqué escrito entra con su gasto. El pago de un préstamo sin ningún prestamista nombrado entra al primer toque, y no dice nada de eso';
+  v_esp text := 'su tarjeta: No lo registro solo: el banco dice que esto es el pago de un préstamo, no una compra. Si así pagaste ese gasto, toca «Así es». '
+                'Como el banco nombra a un prestamista, te voy a pedir que escribas por qué. | «Así es»: pide el porqué; con él: 1:b17-prueba-a | '
+                'dos cargos: lo dice, y su botón pide el porqué | dos gastos: lo dice, y sus botones piden el porqué | '
+                'sin prestamista: no lo dice, y «Así es»: 1:b17-prueba-a';
+begin
+  if pg_temp.b17_omitir(202, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_sf(-1702021, 'b17-prueba-a', 611.20, 'Zzlend');
+    perform pg_temp.b17_sf(-1702022, 'b17-prueba-a', 722.20, 'Zzlend');
+    perform pg_temp.b17_sf(-1702023, 'b17-prueba-a', 833.20, 'Zzlend');
+    perform pg_temp.b17_sf(-1702024, 'b17-prueba-b', 833.20, 'Zzlend');
+    perform pg_temp.b17_sf(-1702025, 'b17-prueba-a', 944.20, 'ZZ Bdiecisiete Supply');
+    m1 := pg_temp.b17_mov('B17-202A', -611.20, 'ZZLEND 0042 OCALA FL', null, '2100-9917');
+    m2 := pg_temp.b17_mov('B17-202B', -722.20, 'ZZLEND 0042 OCALA FL', null, '2100-9917');
+    m3 := pg_temp.b17_mov('B17-202C', -722.20, 'ZZLEND 0043 OCALA FL', null, '2100-9917');
+    m4 := pg_temp.b17_mov('B17-202D', -833.20, 'ZZLEND 0042 OCALA FL', null, '2100-9917');
+    m5 := pg_temp.b17_mov('B17-202E', -944.20, 'ZZ BDIECISIETE SUPPLY LOAN PAYMENT', null, '2100-9917');
+    r := pg_temp.b17_rec(m1);
+    v_obt := 'su tarjeta: ' || coalesce(substring(r->>'porque' from '(No lo registro solo: .*)$'), 'NO: ' || left(coalesce(r::text, 'nulo'), 300));
+    ra := pg_temp.b17_hacer(m1, r->>'accion', r->'datos', '{"fuente": "recomendacion"}');
+    rb := pg_temp.b17_hacer(m1, r->>'accion', r->'datos', jsonb_build_object('fuente', 'recomendacion', 'motivo', 'no es una cuota: es una compra', 'visto', ra->>'freno'));
+    v_obt := v_obt || ' | «Así es»: ' || case when coalesce((ra->>'pide_motivo')::boolean, false) and ra->>'por_que' like '%un prestamista%' then 'pide el porqué'
+                                              else 'NO: ' || left(ra::text, 300) end
+                   || '; con él: ' || case when (rb->>'hecho')::boolean then pg_temp.b17_sf_vivo(611.20) else 'NO: ' || left(rb::text, 300) end;
+    r := pg_temp.b17_rec(m2);
+    ra := pg_temp.b17_hacer(m2, r->'elige'->0->>'accion', r->'elige'->0->'datos', '{"fuente": "recomendacion"}');
+    v_obt := v_obt || ' | dos cargos: ' || case when r->>'aviso' like '%' || c_av then 'lo dice' else 'NO LO DICE: ' || left(coalesce(r->>'aviso', r::text, 'nulo'), 300) end
+                   || ', y su botón ' || case when coalesce((ra->>'pide_motivo')::boolean, false) then 'pide el porqué' else 'NO LO PIDE: ' || left(ra::text, 200) end;
+    r := pg_temp.b17_rec(m4);
+    ra := pg_temp.b17_hacer(m4, r->'elige'->0->>'accion', r->'elige'->0->'datos', '{"fuente": "recomendacion"}');
+    rb := pg_temp.b17_hacer(m4, r->'elige'->1->>'accion', r->'elige'->1->'datos', '{"fuente": "recomendacion"}');
+    v_obt := v_obt || ' | dos gastos: ' || case when r->>'aviso' like '%' || c_av then 'lo dice' else 'NO LO DICE: ' || left(coalesce(r->>'aviso', r::text, 'nulo'), 300) end
+                   || ', y sus botones ' || case when coalesce((ra->>'pide_motivo')::boolean, false) and coalesce((rb->>'pide_motivo')::boolean, false) then 'piden el porqué'
+                                                 else 'NO LO PIDEN: ' || left(ra::text, 200) || ' // ' || left(rb::text, 200) end;
+    r := pg_temp.b17_rec(m5);
+    ra := pg_temp.b17_hacer(m5, r->>'accion', r->'datos', '{"fuente": "recomendacion"}');
+    v_obt := v_obt || ' | sin prestamista: ' || case when r->>'accion' = 'gasto' and r->>'porque' like '%el pago de un préstamo%' and r::text not like '%un prestamista%'
+                                                     then 'no lo dice' else 'OTRA COSA: ' || left(coalesce(r::text, 'nulo'), 300) end
+                   || ', y «Así es»: ' || case when (ra->>'hecho')::boolean then pg_temp.b17_sf_vivo(944.20) else 'NO: ' || left(ra::text, 300) end;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (202, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 202).
 do $$
 declare
   v_obt text;
