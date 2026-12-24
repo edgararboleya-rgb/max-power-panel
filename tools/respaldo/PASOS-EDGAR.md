@@ -1,7 +1,7 @@
 # Poner en marcha el respaldo (una sola vez)
 
-Se hace desde el iPad, en Safari. Son unos 20 minutos; si alguna cuenta pide
-confirmar correo o teléfono, un poco más. Ve en orden.
+Se hace desde el iPad, en Safari. Son unos 45 minutos, los últimos 10 casi todo espera; si alguna
+cuenta pide confirmar correo o teléfono, un poco más. Ve en orden.
 
 **Antes de empezar:** abre una nota nueva en tu **gestor de contraseñas** (la
 app Contraseñas del iPad sirve). Ahí vas a guardar cada clave. No las mandes

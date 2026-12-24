@@ -195,9 +195,9 @@ Qué quiere decir cada `ALERTA`:
 | Dice | Qué pasó | ¿Puede no ser un ladrón? |
 |---|---|---|
 | `no hay copias de ... entre el ... y el ... (N horas)` o `la copia mas nueva de ... es del ..., de hace N horas` | entre esas dos fechas no hay ninguna copia. La primera vez sale una sola vez; si sale en cada corrida, es un hueco que nadie había avisado | Sí, si el trabajo no corrió **entre esas dos fechas**. Míralo como se explica abajo |
-| `en la ultima semana solo hay N copias` o `en la semana que termina el ... solo hay N copias` | faltan más de 6 copias de la base, o más de 2 de los archivos. Sale en cada corrida. Si termina en `(hueco ya avisado: ...)`, son las de ese hueco; si dice `sin que lo explique un hueco ya avisado`, faltan copias sueltas | Solo si dice `hueco ya avisado` y en esas fechas el trabajo no corrió |
+| `en la ultima semana solo hay N copias` o `en la semana que termina el ... solo hay N copias` | faltan más de 6 copias de la base, o más de 2 de los archivos. Sale en cada corrida. Si termina en `(hueco ya avisado: ...)`, son las de ese hueco; si dice `sin que lo explique un hueco ya avisado`, faltan copias sueltas. Si los trabajos estuvieron parados unos días, espera a que corra también el **2** y mira qué dice entonces: hasta que él no avisa de su hueco, el 1 no lo sabe | Solo si dice `hueco ya avisado` y en esas fechas el trabajo no corrió |
 | `faltan al menos N copias que nadie debia borrar` | había copias que ya no están, y no las quitó la limpieza | Solo si las borraste tú |
-| `volvieron a verse N copias que estaban escondidas cuando corrio la ultima limpieza` | alguien las escondió ese rato y las volvió a poner (o las acabas de rescatar tú) | No |
+| `volvieron a verse N copias que estaban escondidas cuando corrio la ultima limpieza` | alguien las escondió ese rato y las volvió a poner. Si acabas de hacer un rescate, son las que trajiste tú: sigue con los pasos 6 y 7 | No, salvo después de un rescate tuyo |
 | `la lista de copias cambio mientras corria la limpieza` | alguien escondió o puso copias justo entonces | No |
 | `a alguna copia le falta un pedazo, o alguien la escondio mientras corria la limpieza` | una copia de la lista ya no se puede leer entera | No |
 | `no esta la lista que deja cada limpieza` | desapareció la lista con que se comprueba lo anterior | Solo si la limpieza todavía no ha terminado bien nunca |
@@ -280,6 +280,9 @@ momento.
    | `falta algo: se busca en los indices que estaban escondidos`, `todos los bultos ... no caben en este disco` o `no cabe todo lo que se veia en el bucket` | tarda más. Espera |
    | `OJO: el bucket no enseña nada escondido con esta llave` | con esa llave no se ve lo de debajo. Mira que sea del tipo **Read Only** y de ese bucket. Si lo es, pide ayuda |
 
+   Si dice `trae 0 copias` de la base y de los archivos, a esa hora no había ninguna: mira que el año
+   y el día estén bien escritos, borra la carpeta y repite.
+
    Si dice `lo rescatado esta INCOMPLETO` o `lo rescatado no esta entero`, **no lo uses**. Borra la
    carpeta (`rm -rf ~/rescatado`) y repite con la limpieza verde **anterior** a esa (si dice
    también `algun archivo no se dejo bajar`, antes prueba otra vez con la misma). **Si dos domingos
@@ -321,8 +324,9 @@ momento.
 
 6. Cambia los cuatro secretos `B2_` en GitHub. Corre el **1** y el **2**, sin marcar nada. Aquí
    es normal que salgan en rojo, y que sigan así hasta el paso 7, con `no hay copias de ... entre
-   el ... y el ...`, `en la ultima semana solo hay...` o `la lista de la ultima limpieza es vieja`:
-   son los días que faltan desde el rescate. Mira que digan `La de hoy si quedo guardada`. Luego
+   el ... y el ...`, `en la ultima semana solo hay...`, `volvieron a verse N copias...` o `la lista de la
+   ultima limpieza es vieja`: son los días que faltan desde el rescate, o copias que estaban
+   escondidas y ya trajiste. Mira que digan `La de hoy si quedo guardada`. Luego
    el **4**.
 7. **Compara la lista entera** (parte A) con el papel y con tu última captura, no solo la última
    línea. Tiene que haber:
@@ -333,8 +337,8 @@ momento.
 
    Si falta algo de eso, vuelve al paso 2 con una limpieza anterior. Si está todo, corre el
    **3 Limpieza semanal**. Si dice `ALERTA: en la ultima semana solo hay...`, `en la semana que
-   termina...` o `la lista ... es vieja`, son los mismos días que faltan: córrela **una vez**
-   marcando su casilla. Escribe qué aceptó y `La copia mas vieja que se ve`: tiene que ser la de
+   termina...`, `volvieron a verse N copias...` o `la lista ... es vieja`, es lo mismo del paso 6:
+   córrela **una vez** marcando su casilla. Escribe qué aceptó y `La copia mas vieja que se ve`: tiene que ser la de
    tu papel. Desde ahí todo sale en verde. Si dice `faltan al menos N copias` o `para esto la
    casilla no sirve`, algo quedó mal: pide ayuda.
 8. Genera la llave maestra otra vez, borra la llave de leer y borra el codespace.
@@ -343,7 +347,8 @@ momento.
 
 Dice `FALLA: no cabe en el disco de este equipo` o `FALLA: se lleno el disco del equipo`, al rescatar o
 al bajar una copia. No se perdió nada: todo sigue en Backblaze. Lo que no cabe son las copias de
-verdad; la basura que haya puesto un ladrón no llega al disco.
+verdad; la basura que haya puesto un ladrón no llega al disco. (El programa pide además unos 100 MB
+de margen: por eso puede decir que no cabe aunque parezca que sí.)
 
 1. ¿Encima dice `En este equipo hay otro disco con sitio`? Copia la línea que sale debajo, tal cual,
    pégala en la misma terminal y toca Enter.
