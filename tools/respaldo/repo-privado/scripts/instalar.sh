@@ -30,6 +30,7 @@ unzip -q -j "$t/rclone.zip" "rclone-v$RCLONE-linux-amd64/rclone" -d "$t"
 "${SUDO[@]}" install -m 755 "$t/restic" "$t/rclone" "$DEST/"
 "$DEST/restic" version | cut -d' ' -f1-2
 "$DEST/rclone" version | sed 1q
+python3 --version || { echo "FALLA: en este equipo falta python3; sin el no se puede mirar lo escondido en Backblaze" >&2; exit 1; }   # viene con Ubuntu
 
 paquetes=()
 for x in "$@"; do

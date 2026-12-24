@@ -176,9 +176,9 @@ soltar_candados() {
 
 # --- mirar debajo, en el bucket -----------------------------------------
 # Quien robe la llave de Backblaze puede esconder y tapar, pero no borrar lo que queda debajo.
-# También puede subir archivos con el nombre que quiera. Por eso lo de aquí no se fía de un
-# nombre: rclone enseña lo de debajo con la hora (UTC) en que se subió pegada al nombre
-# (x-v2027-01-31-120000-000), y eso lo puede imitar cualquiera con un archivo que está a la vista.
+# También puede subir archivos con el nombre, la fecha y las etiquetas que quiera. Por eso lo de aquí
+# solo se fía de lo que pone Backblaze: el número de cada cosa que se sube, y la hora en que se subió.
+# Lo que se baja se comprueba siempre con lo que lleva dentro (huella). Lo lee versiones.py.
 
 # direccion: la del almacén, con los cuatro valores de Backblaze.
 direccion() {
@@ -189,62 +189,58 @@ direccion() {
   region="${punto#*://}"; region="${region#s3.}"
   export AWS_DEFAULT_REGION="${B2_REGION:-${region%%.*}}"
 }
-# bucket: el bucket del almacén (RESTIC_REPOSITORY), para rclone, en BUCKET.
+# bucket: la dirección del bucket del almacén (RESTIC_REPOSITORY), para versiones.py.
 bucket() {
   local r="${RESTIC_REPOSITORY:-}"
   [ "${r#s3:}" != "$r" ] || return 1
   r="${r#s3:}"
-  export COPIAS_PUNTO COPIAS_REGION="${AWS_DEFAULT_REGION:-us-east-1}" COPIAS_LLAVE_ID="${B2_LLAVE_ID:-}" COPIAS_LLAVE_SECRETA="${B2_LLAVE_SECRETA:-}"
+  export COPIAS_PUNTO COPIAS_BUCKET COPIAS_REGION="${AWS_DEFAULT_REGION:-us-east-1}" COPIAS_LLAVE_ID="${B2_LLAVE_ID:-}" COPIAS_LLAVE_SECRETA="${B2_LLAVE_SECRETA:-}"
   COPIAS_PUNTO="$(sed -E 's#^(https?://[^/]+)/.*#\1#' <<<"$r")"
-  BUCKET="COPIAS:${r#"$COPIAS_PUNTO"/}"
-  remoto COPIAS COPIAS
+  COPIAS_BUCKET="${r#"$COPIAS_PUNTO"/}"
 }
-# Las dos formas de traer algo del bucket. El rescate usa estas mismas:
-#   como_estaba HORA CARPETA FILTROS...: el bucket tal como estaba a esa hora;
-#   version RUTA ARCHIVO: un solo archivo, también el de debajo (su RUTA lleva la hora pegada).
-como_estaba() { RCLONE_CONFIG_COPIAS_VERSION_AT="$1" rclone copy "$BUCKET" "$2" --transfers 16 --log-level ERROR "${@:3}"; }
-version() { RCLONE_CONFIG_COPIAS_VERSIONS=true rclone copyto "$BUCKET/$1" "$2" --retries 2 --log-level ERROR 2>>"$REGISTRO/version.txt"; }
+# versiones CARPETA < RUTAS: baja cada una ("nombre/número"), esté a la vista o debajo. Una que no se
+# deje bajar no para a las demás; devuelve 1 si alguna no vino.
+versiones() { python3 -I "$RAIZ/scripts/versiones.py" trae "$1" 2>>"$REGISTRO/bajar.txt"; }
 huella() { sha256sum < "$1" | cut -c1-64; }
 
-# debajo CARPETA...: todas las veces que se subió cada archivo de esas carpetas del bucket, en
-# $TRABAJO/debajo.json: nombre, hora en que se subió, bytes, ruta para traerlo, y si está a la
-# vista. Solo los nombres que pone restic (en cada carpeta, 64 letras y números; y "config") y el
-# del archivo de prueba de crear-bucket-b2.sh. Devuelve 1 si no se puede mirar.
+# debajo PREFIJO...: todas las veces que se subió cada archivo de esas carpetas del bucket, en
+# $TRABAJO/debajo.json: n, su nombre; hora en que se subió; bytes; ruta para traerlo; debajo, si no
+# está a la vista; y del que se ve con ese nombre, tapa, lo que pesa, y vista, su ruta. Solo los
+# nombres que pone restic (en cada carpeta, 64 letras y números; y "config") y el del archivo de
+# prueba de crear-bucket-b2.sh. Devuelve 1 si no se puede mirar.
 debajo() {
-  local c filtros=()
-  for c in "$@"; do filtros+=(--include "/$c"); done
-  TZ=UTC rclone lsjson -R --files-only --no-mimetype "${filtros[@]}" "$BUCKET" >"$TRABAJO/vista.json" 2>"$REGISTRO/debajo.txt" || return 1
-  TZ=UTC RCLONE_CONFIG_COPIAS_VERSIONS=true rclone lsjson -R --files-only --no-mimetype "${filtros[@]}" "$BUCKET" >"$TRABAJO/todo.json" 2>"$REGISTRO/debajo.txt" || return 1
-  jq --slurpfile vista "$TRABAJO/vista.json" '
-    ($vista[0] | map({key: .Path, value: .Size}) | from_entries) as $vista
-    | [.[] | {ruta: .Path, bytes: .Size, hora: .ModTime, n: .Path}
-       | (.ruta | capture("\\A(?<n>.*)-v(?<d>\\d{4}-\\d\\d-\\d\\d)-(?<h>\\d\\d)(?<m>\\d\\d)(?<s>\\d\\d)-(?<k>\\d{3})(?<e>\\.txt)?\\z") // null) as $v
-       | if $v then .n = $v.n + ($v.e // "") | .hora = "\($v.d)T\($v.h):\($v.m):\($v.s).\($v.k)Z" else . end
-       | .debajo = ($v != null) | .imitado = (.debajo and (.ruta | in($vista))) | .tapa = $vista[.n]
-       | select(.n | test("\\A(config|prueba-de-borrado\\.txt|(keys|snapshots|locks)/[0-9a-f]{64})\\z"))]' \
+  python3 -I "$RAIZ/scripts/versiones.py" lista "$@" >"$TRABAJO/todo.json" 2>"$REGISTRO/debajo.txt" || return 1
+  jq -c 'group_by(.n) | map(max_by([.hora, .ultima]) as $v | .[] | select(.borra | not)
+      | {n, hora, bytes, ruta: "\(.n)/\(.id)", debajo: (.id != $v.id)} + if $v.borra then {tapa: null, vista: null} else {tapa: $v.bytes, vista: "\($v.n)/\($v.id)"} end)' \
     "$TRABAJO/todo.json" >"$TRABAJO/debajo.json" 2>>"$REGISTRO/debajo.txt"
+}
+# a_la_vista HORA (después de "debajo"): los nombres que se veían a esa hora.
+a_la_vista() {
+  jq -r --arg h "${1:0:19}.000Z" 'map(select(.hora <= $h)) | group_by(.n)[] | max_by([.hora, .ultima]) | select(.borra | not) | .n' "$TRABAJO/todo.json"
 }
 
 # probar_debajo (después de "debajo"): ¿es verdad que el bucket enseña lo que hay debajo, y que se
 # puede traer? Todo lo que se decide mirando debajo, y el rescate, se apoya en eso; si la lista
 # callara, "no hay nada escondido" saldría siempre. En estos almacenes siempre hay algo: el
 # archivo de prueba que crear-bucket-b2.sh sube y esconde al crear el bucket y, desde la primera
-# copia, los candados que restic quita al terminar. Trae uno de las dos formas que usa el rescate
-# y comprueba lo que lleva dentro (el nombre de un candado es la huella de su contenido).
+# copia, los candados que restic quita al terminar. Trae uno como lo trae el rescate y comprueba lo
+# que lleva dentro (el nombre de un candado es la huella de su contenido). Prueba con los más nuevos y también con los más viejos: quien ensucie el
+# bucket con archivos parecidos no puede ponerlos antes que los que ya estaban.
 # Dice con qué lo probó. Devuelve 1 si no encuentra ninguno que se vea y se pueda traer.
 probar_debajo() {
-  local n hora ruta d="$TRABAJO/probar"
-  while IFS=$'\t' read -r n hora ruta; do
-    rm -rf "$d"; mkdir -p "$d"
-    version "$ruta" "$d/una" || continue
-    como_estaba "$hora" "$d/toda" --include "/$n" 2>>"$REGISTRO/version.txt" || continue
-    cmp -s "$d/una" "$d/toda/$n" || continue
+  local n ruta d="$TRABAJO/probar" que
+  jq -r '[.[] | select(.debajo)] | sort_by(.hora)
+    | ([.[] | select(.n == "prueba-de-borrado.txt")] | .[:3] + .[3:][-3:]) + ([.[] | select(.n | startswith("locks/"))] | .[:10] + .[10:][-10:])
+    | .[] | [.n, .ruta] | @tsv' "$TRABAJO/debajo.json" > "$TRABAJO/probar.txt"
+  cut -f2 "$TRABAJO/probar.txt" | versiones "$d" || true
+  while IFS=$'\t' read -r n ruta; do
+    [ -f "$d/$ruta" ] || continue
     case "$n" in
-      locks/*) [ "$(huella "$d/una")" != "${n#locks/}" ] || { echo "un candado que restic ya quito"; return 0; } ;;
-      *)       [ "$(head -c 20 "$d/una")" != prueba ] || { echo "el archivo de prueba escondido"; return 0; } ;;
+      locks/*) que="un candado que restic ya quito"; [ "$(huella "$d/$ruta")" = "${n#locks/}" ] || continue ;;
+      *)       que="el archivo de prueba escondido"; [ "$(head -c 20 "$d/$ruta")" = prueba ] || continue ;;
     esac
-  done < <(jq -r '[.[] | select(.debajo and (.imitado | not))] | sort_by(.hora) | reverse
-    | ([.[] | select(.n == "prueba-de-borrado.txt")][:3] + [.[] | select(.n | startswith("locks/"))][:10])[] | [.n, .hora, .ruta] | @tsv' "$TRABAJO/debajo.json")
+    echo "$que"; return 0
+  done < "$TRABAJO/probar.txt"
   return 1
 }
 
@@ -256,29 +252,37 @@ probar_debajo() {
 # Con DESDE (en segundos) cuenta solo lo que se subió después de esa hora: lo que quita la
 # limpieza es siempre más viejo que su lista, así que algo escondido de después de la última
 # lista no lo escondió ella.
-# No cuenta una cosa: lo mismo subido dos veces (a restic se le corta internet y lo repite), con
-# el archivo bueno a la vista. Se bajan los dos y se comparan: ahí no falta nada.
+# Lo que decide el trabajo lo decide sobre la lista de copias que leyó (vistas.txt), y esto se mira
+# unos segundos después: quien las esconda para esa lectura y las enseñe para esta no puede pasar.
+# Por eso cuenta también una copia que está a la vista ahora y no estaba en esa lista.
+# No cuenta una cosa: lo mismo subido dos veces (a restic se le corta internet y lo repite), si esa
+# copia estaba en la lista y el archivo bueno está a la vista. Se bajan los dos y se comparan.
 # Si no se puede mirar, o el bucket no enseña ni lo que tiene que haber debajo, deja escrito por
 # qué en $TRABAJO/sin-mirar.txt y devuelve 1. (Una carpeta no guarda lo escondido: es solo para
 # las pruebas, que lo apuntan en CARPETA.escondido con la hora de cada copia.)
 escondido() {
-  local desde="${1:-0}" n ruta igual=0 a="$TRABAJO/arriba" b="$TRABAJO/abajo" filtro
+  local desde="${1:-0}" n ruta vista d="$TRABAJO/pares" filtro
   if [[ "${RESTIC_REPOSITORY:-}" == /* ]]; then
     find "$RESTIC_REPOSITORY.escondido" -type f -newermt "@$desde" 2>/dev/null | wc -l
     return 0
   fi
   echo "no contesta" > "$TRABAJO/sin-mirar.txt"
   bucket || return 1
-  debajo 'config*' 'keys/**' 'snapshots/**' 'locks/**' 'prueba-de-borrado*' || return 1
+  debajo config keys/ snapshots/ locks/ prueba-de-borrado.txt || return 1
   probar_debajo >/dev/null || { echo "Backblaze no enseña lo que esta escondido debajo, o no deja traerlo" > "$TRABAJO/sin-mirar.txt"; return 1; }
-  filtro='[.[] | select(.debajo and (.n | test("^(config|keys/|snapshots/)"))) | select((.hora[0:19] + "Z" | try fromdate catch 4102444800) > $d)]'
+  [ -e "$TRABAJO/vistas.txt" ] || : > "$TRABAJO/vistas.txt"
+  filtro='(reduce ($vistas | split("\n"))[] as $x ({}; .[$x] = true)) as $leidas
+    | map(select((.n | test("^(config$|keys/|snapshots/)")) and ((.hora[0:19] + "Z" | try fromdate catch 4102444800) > $d)))
+    | map(.leida = ($leidas[.n] or (.n | startswith("keys/"))) | select(.debajo or (.leida | not)))'
   # Con muchas repetidas no se mira una por una: cuentan todas.
-  while IFS=$'\t' read -r n ruta; do
-    if version "$ruta" "$b" && rclone copyto "$BUCKET/$n" "$a" --log-level ERROR 2>>"$REGISTRO/version.txt" \
-      && cmp -s "$a" "$b" && { [ "$n" = config ] || [ "$(huella "$a")" = "${n#*/}" ]; }; then igual=$((igual + 1)); fi
-    rm -f "$a" "$b"
-  done < <(jq -r --argjson d "$desde" "$filtro"' | map(select((.imitado | not) and .tapa == .bytes)) | if length > 40 then empty else .[] end | [.n, .ruta] | @tsv' "$TRABAJO/debajo.json")
-  jq --argjson d "$desde" --argjson igual "$igual" "$filtro | length - \$igual" "$TRABAJO/debajo.json"
+  jq -r --argjson d "$desde" --rawfile vistas "$TRABAJO/vistas.txt" "$filtro"' | map(select(.debajo and .leida and .tapa == .bytes))
+    | if length > 40 then empty else .[] end | [.n, .ruta, .vista] | @tsv' "$TRABAJO/debajo.json" > "$TRABAJO/pares.txt" || return 1
+  rm -rf "$d"; cut -f2,3 "$TRABAJO/pares.txt" | tr '\t' '\n' | versiones "$d" || true
+  while IFS=$'\t' read -r n ruta vista; do
+    if cmp -s "$d/$vista" "$d/$ruta" && { [ "$n" = config ] || [ "$(huella "$d/$vista")" = "${n#*/}" ]; }; then echo "$ruta"; fi
+  done < "$TRABAJO/pares.txt" > "$TRABAJO/iguales.txt"
+  jq --argjson d "$desde" --rawfile vistas "$TRABAJO/vistas.txt" --rawfile iguales "$TRABAJO/iguales.txt" \
+    "$filtro"' | (reduce ($iguales | split("\n"))[] as $x ({}; .[$x] = true)) as $igual | map(select($igual[.ruta] | not) | .n) | unique | length' "$TRABAJO/debajo.json"
 }
 
 usar_restic() {
@@ -290,6 +294,7 @@ usar_restic() {
   # Solo mirar si existe y si la contraseña abre: para eso no hace falta candado.
   restic cat config --no-lock >"$REGISTRO/abrir.txt" 2>&1 || rc=$?
   if [ "$rc" -eq 0 ]; then
+    echo config > "$TRABAJO/vistas.txt"
     [ "${SOLO_MIRAR:-no}" = si ] || soltar_candados
     return 0
   fi
@@ -301,6 +306,7 @@ usar_restic() {
     local n; n="$(escondido)" || falla "no se pudo mirar si en el bucket hay algo escondido ($(cat "$TRABAJO/sin-mirar.txt")), y sin eso no se crea un almacen nuevo. Corre este trabajo otra vez, igual que ahora; si se repite, NO SIGAS: RESTAURAR.md, parte G."
     [ "$n" -eq 0 ] || falla "no hay almacen de copias a la vista en el bucket, pero debajo hay uno escondido ($n archivos suyos): no es la primera vez y no se crea otro. RESTAURAR.md, parte E."
     callado crear restic init
+    echo config > "$TRABAJO/vistas.txt"
     paso "almacen de copias creado (solo pasa la primera vez; antes se miro que en el bucket no hubiera otro escondido, y que lo escondido se ve y se puede traer de vuelta)"
     return 0
   fi
@@ -311,15 +317,19 @@ usar_restic() {
     *)  falla "no se pudo abrir el almacen de copias (codigo $rc). Corre este trabajo otra vez; si se repite, RESTAURAR.md, parte E." ;;
   esac
 }
+# leer_copias ARCHIVO: todas las copias y listas que se ven, de una sola lectura, en ese archivo. Deja
+# en vistas.txt cuáles son: sobre esas decide el trabajo, y "escondido" lo compara con el bucket.
+leer_copias() {
+  restic snapshots --no-lock --host respaldo --json >"$1" 2>"$REGISTRO/copias.txt" || return 1
+  jq -r '"config", (.[] | "snapshots/" + .id)' "$1" > "$TRABAJO/vistas.txt"
+}
 # ultima ETIQUETA: "id fecha" de la copia más nueva de ese tipo (vacío si no hay). Deja
 # además todas las de ese tipo en $TRABAJO/de-ETIQUETA.json.
 # Si no se puede leer, lo dice y devuelve 1 (quien llama decide: "|| exit 1").
 ultima() {
-  local todas
-  todas="$(restic snapshots --no-lock --host respaldo --tag "$1" --json 2>"$REGISTRO/ultima.txt")" \
-    || { echo "FALLA: no se pudo leer la lista de copias" >&2; return 1; }
-  printf '%s\n' "$todas" > "$TRABAJO/de-$1.json"
-  jq -r 'sort_by(.time) | last | if . == null then "" else .id + " " + .time end' <<<"$todas"
+  leer_copias "$TRABAJO/todas.json" || { echo "FALLA: no se pudo leer la lista de copias" >&2; return 1; }
+  jq --arg t "$1" 'map(select(.tags // [] | index($t)))' "$TRABAJO/todas.json" > "$TRABAJO/de-$1.json"
+  jq -r 'sort_by(.time) | last | if . == null then "" else .id + " " + .time end' "$TRABAJO/de-$1.json"
 }
 # bajar_copia ID CARPETA: la baja entera y comprueba lo escrito.
 bajar_copia() {
@@ -401,7 +411,7 @@ AVISADO=/hueco-avisado-desde- PRIMERA=/primera-de-todas
 revisar_copias() {
   local id='' t="$TRABAJO" ahora="$1"; shift
   AVISO=''; FALTAN=0; LISTA=''; NO_CASILLA=''; ACEPTA=''; MAS_VIEJAS=''; DESDE=0; PORQUE="no se pudo leer la lista de copias"
-  restic snapshots --no-lock --host respaldo --json >"$t/copias.json" 2>"$REGISTRO/copias.txt" || return 1
+  leer_copias "$t/copias.json" || return 1
   read -r id LISTA < <(jq -r '[.[] | select(.tags == ["limpieza"])] | max_by(.time) | if . == null then "" else .id + " " + .time end' "$t/copias.json") || true
   : > "$t/nombra.txt"
   if [ -n "$id" ]; then

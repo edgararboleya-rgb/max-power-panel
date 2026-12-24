@@ -248,8 +248,8 @@ printf '%s\n' "$B2_PUNTO" "$B2_BUCKET" "$B2_LLAVE_ID" "$B2_LLAVE_SECRETA" "$REST
 sinllaves() { env -u B2_PUNTO -u B2_BUCKET -u B2_LLAVE_ID -u B2_LLAVE_SECRETA -u RESTIC_CLAVE "$S/bajar-copia.sh" "$@"; }
 corre papel sinllaves clave < "$W/pegar.txt"; [ $RC -eq 0 ] && grep -q 'SI abre las copias' "$W/reg/papel.log"; si $? "probar la contraseña del papel: abre"
 grep -qF 'lo escondido SI se ve y SI se puede traer de vuelta (probado con el archivo de prueba escondido)' "$W/reg/papel.log" && grep -qF 'lo escondido SI se ve y SI se puede traer de vuelta' "$AQUI/../PASOS-EDGAR.md"; si $? "y de paso, que lo escondido se ve y se puede traer: la linea que pide PASOS-EDGAR.md, parte 8"
-python3 "$AQUI/s3-de-paso.py" $((P + 8)) "$PM" calla >/dev/null 2>&1 & procesos+=($!); sleep 1
-RESTIC_REPOSITORY="s3:http://127.0.0.1:$((P + 8))/copias" corre papel-mudo sinllaves clave < "$W/pegar.txt"; [ $RC -ne 0 ] && grep -q 'SI abre las copias' "$W/reg/papel-mudo.log" && grep -q 'NO SIGAS: Backblaze no enseña lo escondido' "$W/reg/papel-mudo.log" && grep -q 'NO SIGAS' "$AQUI/../PASOS-EDGAR.md" && grep -q 'Backblaze no enseña lo escondido' "$AQUI/../RESTAURAR.md"; si $? "si el bucket callara lo escondido: NO SIGAS, el primer dia, y las guias dicen que hacer"
+python3 "$AQUI/s3-de-paso.py" $((P + 9)) "$PM" calla >/dev/null 2>&1 & procesos+=($!); sleep 1
+RESTIC_REPOSITORY="s3:http://127.0.0.1:$((P + 9))/copias" corre papel-mudo sinllaves clave < "$W/pegar.txt"; [ $RC -ne 0 ] && grep -q 'SI abre las copias' "$W/reg/papel-mudo.log" && grep -q 'NO SIGAS: Backblaze no enseña lo escondido' "$W/reg/papel-mudo.log" && grep -q 'NO SIGAS' "$AQUI/../PASOS-EDGAR.md" && grep -q 'Backblaze no enseña lo escondido' "$AQUI/../RESTAURAR.md"; si $? "si el bucket callara lo escondido: NO SIGAS, el primer dia, y las guias dicen que hacer"
 sed -i '$s/..$//' "$W/pegar.txt"; corre papel-mal sinllaves clave < "$W/pegar.txt"; [ $RC -ne 0 ] && grep -q 'no es la de este almacen' "$W/reg/papel-mal.log"; si $? "si al papel le faltan dos letras, se descubre"
 [ "$(grep -c 'cron.schedule' "$W/bajada-base/cron.sql")" = 2 ] && [ "$(find "$W/bajada-archivos/buckets" -type f | wc -l)" = 105 ]; si $? "y dentro esta todo"
 
@@ -431,7 +431,7 @@ cp "$W/reg/crear-bucket.log" "$W/crear-bucket.guardado"; rm "$W/reg/crear-bucket
 [ -z "$(ls -A "$W/tmp")" ]; si $? "no queda ninguna carpeta de trabajo sin borrar"
 if [ "${SIN_ATAQUES:-no}" = no ]; then
 echo "== esconder copias, el rescate y 80 dias de vida normal (ataques.sh, con las fechas simuladas)"
-PUERTO_ATAQUES=$((P + 4)) "$AQUI/ataques.sh" > "$W/ataques.txt"; cat "$W/ataques.txt"
+PUERTO_ATAQUES=$((P + 4)) "$AQUI/ataques.sh" > "$W/ataques.txt"; cat "$W/ataques.txt"   # usa del P + 4 al P + 8
 bien=$((bien + $(grep -c '^  bien ' "$W/ataques.txt"))); mal=$((mal + $(grep -c '^  MAL ' "$W/ataques.txt")))
 grep -q '^ATAQUES: [0-9]* bien, 0 mal$' "$W/ataques.txt"; si $? "ataques.sh llego hasta el final"
 fi

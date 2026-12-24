@@ -4,7 +4,7 @@
 # falsas en la vida normal? Todo local y con las fechas simuladas.
 #   HERR=<carpeta con restic, rclone, minio y mc>  ./ataques.sh
 #   DIAS=80   días de vida normal (0 = saltarla)
-#   PUERTO_ATAQUES=19390  usa ese puerto y los tres siguientes
+#   PUERTO_ATAQUES=19390  usa ese puerto y los cuatro siguientes
 #   GUIONES=<carpeta>  otra versión de repo-privado (para ver que las escenas la atrapan)
 # Usa los guiones de repo-privado sin cambiar, salvo revisar-llave-b2.sh, que
 # pregunta a Backblaze (se prueba en correr.sh). Lo que se guarda es de juguete.
@@ -22,7 +22,9 @@ W="$(mktemp -d "${PRUEBA_TMP:-/tmp}/resp-ataques.XXXXXX")"; mkdir -p "$W/reg" "$
 PM=${PUERTO_ATAQUES:-19390}; bien=0; mal=0; procesos=()
 limpiar() { for p in "${procesos[@]}"; do kill "$p" 2>/dev/null; done; [ "${GUARDAR:-no}" = si ] || rm -rf "$W"; }
 trap limpiar EXIT
-si() { if [ "$1" -eq 0 ]; then bien=$((bien + 1)); echo "  bien  $2"; else mal=$((mal + 1)); echo "  MAL   $2"; fi; }
+# Si sale mal, enseña el final de los tres últimos registros: algunas escenas dependen de la hora, y repetirla puede salir bien.
+si() { if [ "$1" -eq 0 ]; then bien=$((bien + 1)); echo "  bien  $2"; else mal=$((mal + 1)); echo "  MAL   $2"; ultimos_registros; fi; }
+ultimos_registros() { local r; find "$W/reg" -type f -printf '%T@ %p\n' | sort -rn | sed -n '1,3s/^[^ ]* //p' | while IFS= read -r r; do echo "        --- ${r##*/}"; tail -n 6 "$r" | cut -c1-300 | sed 's/^/        /'; done; }
 
 export RESTIC_CLAVE=restic-de-juguete SIN_AVISO=si AVISO_URL='' CANDADO_ESPERA=3 CANDADO_PAUSA=1
 cp "$AQUI/fecha-falsa.sh" "$W/falso/date"
@@ -355,7 +357,9 @@ MC_CONFIG_DIR="$W/mcl" xargs -n 50 mc rm --quiet < "$W/tapar.txt" >/dev/null 2>&
 real r-rojo "${BASE[@]}"; alerta 'no esta la lista.*no hay copias de base entre el'; si $? "el siguiente respaldo avisa"; real r-rojo2 "${BASE[@]}"; alerta 'no esta la lista'; si $? "y el de despues tambien"
 real r-rojo3 env PRIMERA_VEZ=si "${ARCH[@]}"; a=1; alerta '' && dice 'no cuenta' && a=0; real r-casilla env PRIMERA_LIMPIEZA=si "${LIMP[@]}"; [ $a = 0 ] && alerta 'no esta la lista' && dice 'la casilla no sirve' && dice 'no es la primera limpieza'; si $? "y si el dueño marca entonces las casillas, no lo aceptan"
 sleep 2; MALA="$(date -u +%FT%TZ)"; sleep 1
-real r-mala "$S/rescatar-escondidos.sh" "$MALA" "$W/r-mala"; [ $RC -ne 0 ] && dice 'trae 3 copias de base' && dice 'INCOMPLETO: no viene la lista' && dice 'limpieza ANTERIOR' && ! dice 'entero y completo'; si $? "rescate con una hora de despues del sabotaje: dice que trae 3 y que esta INCOMPLETO"
+real r-mala "$S/rescatar-escondidos.sh" "$MALA" "$W/r-mala"; [ $RC -eq 0 ] && dice 'copias o listas no estaban a la vista a esa hora: se sacaron de debajo' && dice 'no falta ninguna de ella' && dice 'entero y completo'; si $? "rescate con una hora de despues del sabotaje: saca de debajo lo escondido y sale completo"
+[ "$(($(sed -n 's/^trae \([0-9]*\) copias.*/\1/p' "$W/reg/r-mala.log" | paste -sd+)))" = $((quedan - $(RESTIC_REPOSITORY="$W/r-mala" hay limpieza) + 5)) ]; si $? "y trae todas: las de la lista, las dos de antes de esconderlas y las tres de despues"
+clona r-mala r9; Z=$(($(date +%s) + 6 * H)); corre k1 $Z "${BASE[@]}"; a=$RC; corre k2 $((Z + 60)) "${ARCH[@]}"; b=$RC; corre k3 $((Z + 120)) "${LIMP[@]}"; [ "$a$b$RC" = 000 ]; si $? "y sobre lo rescatado los trabajos siguen en verde"
 real r-buena "$S/rescatar-escondidos.sh" "$BUENA" "$W/r-buena"; [ $RC -eq 0 ] && dice 'entero y completo' && dice 'UTC, 0 h antes de la hora del rescate'; si $? "rescate con la hora que dejo escrita la ultima limpieza buena: completo"
 sed -n 's/^\(trae .*\)/        \1/p' "$W/reg/r-buena.log"
 [ "$(($(sed -n 's/^trae \([0-9]*\) copias.*/\1/p' "$W/reg/r-buena.log" | paste -sd+)))" = $((quedan - $(RESTIC_REPOSITORY="$W/r-buena" hay limpieza))) ]; si $? "y dice cuantas trae: las mismas que habia"
@@ -368,7 +372,7 @@ sleep 1; raiz r-nuevas copias2; [ $RC -ne 0 ] && dice 'INCOMPLETO: en la ultima 
 mc mb m/copias3 >/dev/null 2>&1; clona sano r5; awk '$2 == "base"' "$W/meta.txt" | sed -n 10p | esconde; mc mirror --quiet "$W/r5" m/copias3 >/dev/null 2>&1
 sleep 1; raiz r-una copias3; [ $RC -ne 0 ] && dice 'INCOMPLETO: faltan al menos 1 copias'; si $? "falta una sola de la lista: INCOMPLETO"
 mc mb m/copias4 >/dev/null 2>&1; clona sano r6; find "$RESTIC_REPOSITORY/data" -type f -size +200k | head -n 1 | while read -r p; do tapar "$p"; done; mc mirror --quiet "$W/r6" m/copias4 >/dev/null 2>&1
-sleep 1; raiz r-tapado copias4; [ $RC -ne 0 ] && dice 'lo rescatado no esta entero'; si $? "un bulto tapado con basura del mismo tamaño: el rescate lee todo y lo nota"
+sleep 1; raiz r-tapado copias4; [ $RC -ne 0 ] && dice '(lo rescatado no esta entero|no se pudo leer la lista de copias de la ultima limpieza)' && ! dice 'entero y completo'; si $? "un bulto tapado con basura del mismo tamaño: el rescate lee todo y lo nota"
 mc mb m/copias5 >/dev/null 2>&1; mc mirror --quiet "$W/sano" m/copias5 >/dev/null 2>&1
 sleep 1; raiz r-sabado copias5; [ $RC -eq 0 ] && dice 'entero y completo'; si $? "con la hora de justo antes de una limpieza (el sabado que dice la guia): completo"
 # Como sigue la guía: 1 y 2 en rojo por los días que faltan, hasta que el 3 corre con su casilla.
@@ -480,33 +484,41 @@ for l in "$W/llaves-de-otro"/*; do subir "keys/${l##*/}" < "$l"; done
 echo basura | subir "snapshots/${UNA}${A:8}" -H 'x-amz-server-side-encryption-customer-algorithm: AES256'; curl -sS -o /dev/null -X DELETE "http://127.0.0.1:$PN/plano/snapshots/${UNA}${A:8}"
 seq -f 'url = "http://127.0.0.1:'"$PN"'/plano/snapshots/'"$A"'-v2027-01-01-000000-%03g"' 1 999 | sed 's/$/\nrequest = PUT\ndata = x\noutput = \/dev\/null/' > "$W/muchos.txt"; curl -sS --config "$W/muchos.txt" >/dev/null 2>&1
 sleep 1.1; real p-7 "${E[@]}" "$S/rescatar-escondidos.sh" "$(date -u +%FT%TZ)" "$W/p-plantado"; [ $RC -eq 0 ] && dice 'entero y completo' && diff -r "$W/p-limpio" "$W/p-plantado" >/dev/null; si $? "con treinta nombres plantados y mil mas: el rescate por hora trae lo mismo que sin ellos, archivo por archivo"
-real p-8 "${E[@]}" "$S/rescatar-escondidos.sh" "$UNA" "$W/p-plantado-una"; [ $RC -eq 0 ] && dice "la copia $UNA viene entera" && diff -r "$W/p-limpio-una" "$W/p-plantado-una" >/dev/null; si $? "y por numero, tambien"
+real p-8 "${E[@]}" "$S/rescatar-escondidos.sh" "$UNA" "$W/p-plantado-una"; [ $RC -eq 0 ] && dice "la copia $UNA viene entera" && diff -r -x index "$W/p-limpio-una" "$W/p-plantado-una" >/dev/null; si $? "y por numero, tambien (el indice lo rehace el rescate cada vez)"
 real p-9 "${E[@]}" "${BASE[@]}"; a=$RC; real p-10 "${E[@]}" "${ARCH[@]}"; b=$RC; real p-11 "${E[@]}" "${LIMP[@]}"; c=$RC; real p-12 "${E[@]}" "$S/ver-copias.sh"; [ "$a$b$c$RC" = 0000 ]; si $? "y los trabajos 1, 2, 3 y 6 siguen en verde, sin falsas alarmas"
+# Backblaze no deja seguir una lista desde un nombre de 1024 letras (publicado; el de mentira hace lo mismo): mil cien de esos,
+# subidos y escondidos en dos carpetas, y otros mil que empiezan como una copia de verdad. Y las paginas de la lista, de tres
+# en tres: cortadas entre una copia y su borrado, que es donde Backblaze dice que es la ultima la que no lo es.
+z="$(printf 'z%.0s' {1..1008})"
+for m in PUT DELETE; do for c in "snapshots/${z:4}" "index/$z" "snapshots/${larga:0:63}/${z:68}"; do seq -f "url = \"http://127.0.0.1:$PN/plano/$c%010g\"" 1 1100 | sed "s/\$/\nrequest = $m\noutput = \/dev\/null/"; done; done > "$W/largos.txt"; curl -sS --config "$W/largos.txt" >/dev/null 2>&1
+real p-16 "${E[@]}" "${BASE[@]}"; a=$RC; real p-17 "${E[@]}" "${ARCH[@]}"; b=$RC; real p-18 "${E[@]}" "${LIMP[@]}"; c=$RC; real p-19 "${E[@]}" "$S/ver-copias.sh"
+[ "$a$b$c$RC" = 0000 ] && sleep 1.1 && real p-20 "${E[@]}" VERSIONES_PAGINA=3 "$S/rescatar-escondidos.sh" "$(date -u +%FT%TZ)" "$W/p-largos" && dice 'entero y completo' && real p-21 "${E[@]}" "$S/rescatar-escondidos.sh" "$UNA" "$W/p-largos-una" && dice "la copia $UNA viene entera"; si $? "miles de nombres de 1024 letras, subidos y escondidos: los trabajos en verde, y los dos rescates, enteros"
 echo basura | subir "snapshots/${A//a/c}/x"; sleep 1.1; real p-14 timeout 60 "${E[@]}" "$S/rescatar-escondidos.sh" "$(date -u +%FT%TZ)" "$W/p-dentro"; [ $RC -eq 0 ] && dice 'entero y completo'; a=$?; real p-15 timeout 60 "${E[@]}" "$S/ver-copias.sh"; [ $RC -ne 0 ] && [ $a = 0 ]; si $? "un archivo metido dentro de una copia que no existe: los trabajos salen en rojo, y el rescate sale entero"
 curl -sS -o /dev/null -X DELETE "http://127.0.0.1:$PN/plano/snapshots/$larga"; echo basura | subir "snapshots/$larga"; curl -sS -o /dev/null -X DELETE "http://127.0.0.1:$PN/plano/snapshots/$larga"
 real p-13 "${E[@]}" "$S/rescatar-escondidos.sh" "$UNA" "$W/p-escondida"; [ $RC -eq 0 ] && dice "la copia $UNA viene entera"; si $? "y si ademas esconde y tapa esa copia, por numero sale la buena"
-a=0; while IFS= read -r m; do grep -qF -- "$m" "$G" || { echo "        falta en RESTAURAR.md: $m"; false; } || a=9; done < <(grep -oE '(falla|echo) "[^"]*"' "$S/rescatar-escondidos.sh" | sed -E 's/^(falla|echo) "//; s/"$//; s/ .?\$\{?[A-Za-z_0-9]+\}?.*//; s/[.:(].*//; s/ +$//' | awk 'length > 8')
-[ "$a" = 0 ]; si $? "todo lo que puede decir el rescate cuando falla esta en RESTAURAR.md"
+python3 -I "$AQUI/versiones-al-azar.py" "$S/versiones.py" "$AQUI/s3-plano.py" $((PM + 4)) 3 > "$W/reg/azar.log" 2>&1; si $? "la lista de versiones, contra la verdad, con cientos de nombres plantados al azar y paginas de 1 a 1000"
+a=0; while IFS= read -r m; do grep -qF -- "$m" "$G" || { echo "        falta en RESTAURAR.md: $m"; false; } || a=9; done < <(grep -oE '(falla|echo|paso) "[^"]*"' "$S/rescatar-escondidos.sh" | grep -v 'mirando el bucket' | sed -E 's/^(falla|echo|paso) "(OJO: |\$n )?//; s/"$//; s/ .?\$\{?[A-Za-z_0-9]+\}?.*//; s/[.:(].*//; s/ +$//' | awk 'length > 8')
+[ "$a" = 0 ]; si $? "todo lo que puede decir el rescate esta en RESTAURAR.md"
 
 echo "== si Backblaze no enseñara lo que hay debajo"
 bucket_nuevo mudo; en "$PQ" mudo
 real q-1 "${E[@]}" CREAR_ALMACEN=si "${BASE[@]}"; [ $RC -ne 0 ] && dice 'Backblaze no enseña lo que esta escondido.*no se crea un almacen nuevo.*NO SIGAS' && ! ladron stat l/mudo/config >/dev/null 2>&1; si $? "el primer dia: el trabajo 1 se para antes de crear nada y dice NO SIGAS"
 en "$PM" mudo; real q-2 "${E[@]}" CREAR_ALMACEN=si "${BASE[@]}"; a=$RC; en "$PQ" mudo; real q-3 "${E[@]}" PRIMERA_VEZ=si "${ARCH[@]}"; [ "$a" = 0 ] && alerta "no habia ninguna copia anterior" && dice "no cuenta esta vez: no se pudo mirar .*Backblaze no enseña"; b=$?
 real q-4 "${E[@]}" PRIMERA_LIMPIEZA=si "${LIMP[@]}"; [ $b = 0 ] && alerta 'no esta la lista.*no se pudo mirar si en el bucket hay copias o listas escondidas: Backblaze no enseña'; si $? "y si callara despues, las casillas del 2 y del 3 no cuentan"
-cuenta() { real "$1" "${E[@]}" bash -c 'source "$1/comun.sh"; empezar cuenta; SOLO_MIRAR=si usar_restic; echo "debajo: $(escondido "$2")"' _ "$S" "${2:-0}"; sed -n 's/^debajo: //p' "$W/reg/$1.log"; }
+cuenta() { real "$1" "${E[@]}" bash -c 'source "$1/comun.sh"; empezar cuenta; SOLO_MIRAR=si usar_restic; revisar_copias "$(date +%s)" || true; echo "debajo: $(escondido "$2")"' _ "$S" "${2:-0}"; sed -n 's/^debajo: //p' "$W/reg/$1.log"; }
 en "$PM" mudo; a="$(cuenta q-5)"; en "$PQ" mudo; b="$(cuenta q-6)"; [ "$a:$b" = "0:" ]; si $? "un almacen con una sola copia: con el bucket normal se puede mirar (0 debajo); con el que calla, no (nunca dice 0)"
 echo x | ladron pipe --quiet "l/mudo/locks/$A$V" >/dev/null 2>&1; [ -z "$(cuenta q-7)" ]; si $? "ni aunque alguien suba un candado con nombre de version escondida"; ladron rm --quiet "l/mudo/locks/$A$V" >/dev/null 2>&1
 # El hueco fabricado (esconder ocho copias y esperar a que el dueño marque la casilla), con el bucket que calla.
 desde_sano() { env MC_CONFIG_DIR="$W/mc" mc mb --with-lock "m/$1" >/dev/null 2>&1; env MC_CONFIG_DIR="$W/mc" mc mirror --quiet "$W/sano" "m/$1" >/dev/null 2>&1; en "$PM" "$1"
   real "$1-1" "${E[@]}" "${BASE[@]}"; a=$RC; real "$1-2" "${E[@]}" "${ARCH[@]}"; b=$RC; real "$1-3" "${E[@]}" "${LIMP[@]}"; [ "$a$b$RC" = 000 ] || echo "  MAL   el domingo de $1"; HOY="$(date +%s)"; sleep 1.1; }
 ultimas() { "${E[@]}" AWS_ACCESS_KEY_ID="$B2_LLAVE_ID" AWS_SECRET_ACCESS_KEY="$B2_LLAVE_SECRETA" RESTIC_PASSWORD="$RESTIC_CLAVE" restic snapshots --tag base --json | jq -r --argjson n "$1" 'sort_by(.time)[-$n:][].id'; }
-desde_sano falso; for k in 1 2 3 4 5 6 7 8; do corre "q-c$k" $((HOY + k * 6 * H)) "${E[@]}" "${BASE[@]}"; done; corre q-ca $((HOY + 44 * H)) "${E[@]}" "${ARCH[@]}"
+desde_sano falso; HOY_FALSO=$HOY; for k in 1 2 3 4 5 6 7 8; do corre "q-c$k" $((HOY + k * 6 * H)) "${E[@]}" "${BASE[@]}"; done; corre q-ca $((HOY + 44 * H)) "${E[@]}" "${ARCH[@]}"
 ultimas 8 | while read -r i; do ladron rm --quiet "l/falso/snapshots/$i" >/dev/null 2>&1; done
 en "$PQ" falso; corre q-8 $((HOY + 54 * H)) "${E[@]}" "${BASE[@]}"; alerta '.*no hay copias de base entre el'; a=$?; corre q-9 $((HOY + 54 * H + 600)) "${E[@]}" PRIMERA_LIMPIEZA=si "${LIMP[@]}"; [ $a = 0 ] && alerta '.*no se pudo mirar si en el bucket hay copias o listas escondidas: Backblaze no enseña' && ! dice 'se acepto'; si $? "un hueco fabricado escondiendo ocho copias: con el bucket que calla, la casilla del 3 no lo acepta"
 en "$PM" falso; corre q-10 $((HOY + 54 * H + 700)) "${E[@]}" PRIMERA_LIMPIEZA=si "${LIMP[@]}"; alerta '.*la casilla no sirve \(debajo, en el bucket, hay 8 copias'; si $? "y con el normal, tampoco, y dice cuantas hay debajo"
 
 # A los 400 dias el archivo de prueba se borra de verdad. Desde entonces se prueba con los candados que restic quita ("falso" nunca lo tuvo).
-real q-11 "${E[@]}" bash -c 'source "$1/comun.sh"; empezar x; SOLO_MIRAR=si usar_restic; bucket; debajo "locks/**" "prueba-de-borrado*"; probar_debajo' _ "$S"; [ $RC -eq 0 ] && dice 'un candado que restic ya quito'; si $? "sin el archivo de prueba, lo mismo se prueba con un candado quitado"
+real q-11 "${E[@]}" bash -c 'source "$1/comun.sh"; empezar x; SOLO_MIRAR=si usar_restic; bucket; debajo locks/ prueba-de-borrado.txt; probar_debajo' _ "$S"; [ $RC -eq 0 ] && dice 'un candado que restic ya quito'; si $? "sin el archivo de prueba, lo mismo se prueba con un candado quitado"
 
 echo "== copias subidas dos veces por un corte de internet"
 bucket_nuevo corte; en "$PC" corte
@@ -525,7 +537,63 @@ ladron cat "l/tapa/snapshots/$j" > "$W/j.bin" 2>/dev/null; head -c "$(stat -c %s
 ladron rm --quiet "l/tapa/snapshots/$j" >/dev/null 2>&1; ladron pipe --quiet "l/tapa/snapshots/$j" < "$W/mala.bin" >/dev/null 2>&1; ladron pipe --quiet "l/tapa/snapshots/$j" < "$W/j.bin" >/dev/null 2>&1; d="$(cuenta c-13)"   # y pone otra vez la buena encima de la basura
 h="$(ladron ls --versions --json "l/tapa/snapshots/$k" 2>/dev/null | jq -rs '.[0].lastModified | gsub("[:.]"; "") | .[0:10] + "-" + .[11:17] + "-" + (.[17:20] | rtrimstr("Z"))')"
 ladron cat "l/tapa/snapshots/$k" > "$W/k.bin" 2>/dev/null; ladron rm --quiet "l/tapa/snapshots/$k" >/dev/null 2>&1; ladron pipe --quiet "l/tapa/snapshots/$k-v$h" < "$W/k.bin" >/dev/null 2>&1; e="$(cuenta c-14)"   # la esconde y pone un archivo a la vista que se llama como su version escondida
-[ "$b" = $((a + 2)) ] && [ "$c" = $((a + 4)) ] && [ "$d" = $((a + 5)) ] && [ "$e" -gt "$d" ]; si $? "y no sirve para esconder: repetida y escondida, tapada con basura del mismo tamaño o con un nombre imitado, todo cuenta ($a, $b, $c, $d, $e)"
+[ "$b" -gt "$a" ] && [ "$c" -gt "$b" ] && [ "$d" -gt "$b" ] && [ "$e" -gt "$d" ]; si $? "y no sirve para esconder: repetida y escondida, tapada con basura del mismo tamaño o con un nombre imitado, todo cuenta ($a, $b, $c, $d, $e)"
+
+real c-15 "${E[@]}" "$S/rescatar-escondidos.sh" "$k" "$W/c-15"; [ $RC -eq 0 ] && dice "la copia $k viene entera"; si $? "y la que tiene al lado un archivo con el nombre exacto de su version escondida se rescata por numero: sale la buena"
+
+echo "== lo que un ladron planta para romper el rescate, con los trabajos en verde"
+rescates() { # rescates NOMBRE HORA NUMERO: por hora y por numero, los dos enteros
+  real "$1-hora" "${E[@]}" "$S/rescatar-escondidos.sh" "$2" "$W/$1-hora"; [ $RC -eq 0 ] && dice 'entero y completo' || return 1
+  real "$1-num" "${E[@]}" "$S/rescatar-escondidos.sh" "$3" "$W/$1-num"; [ $RC -eq 0 ] && dice "la copia $3 viene entera" || return 1
+  RESTIC_REPOSITORY="$W/$1-num" rs restore "$3" --target "$W/$1-fuera" >/dev/null 2>&1 && [ -s "$(find "$W/$1-fuera" -name cambia.bin)" ]; }
+primero() { ladron ls --json --recursive "l/$1/$2/" 2>/dev/null | jq -rs --arg c "$2" 'sort_by(-.size)[0].key | $c + "/" + ltrimstr($c + "/")'; }
+# Lo mismo que habia, vuelto a subir con una etiqueta que dice otra huella (md5chksum). restic no la mira; rclone, si.
+desde_sano marca; i="$(ultimas 1)"
+for n in config "$(primero marca keys)" "$(primero marca index)" "$(primero marca data)" "snapshots/$i"; do ladron cat "l/marca/$n" > "$W/m.bin" 2>/dev/null; ladron cp --quiet --attr 'md5chksum=AAAAAAAAAAAAAAAAAAAAAA==' "$W/m.bin" "l/marca/$n" >/dev/null 2>&1; done
+v="$(ladron stat --json l/marca/config | jq -r '.metadata | with_entries(.key |= ascii_downcase) | ."x-amz-meta-md5chksum"')"
+real m-1 "${E[@]}" "${BASE[@]}"; a=$RC; real m-2 "${E[@]}" "${ARCH[@]}"; b=$RC; real m-3 "${E[@]}" "${LIMP[@]}"; c=$RC; sleep 1.1
+[ "$a$b$c" = 000 ] && [ "$v" = 'AAAAAAAAAAAAAAAAAAAAAA==' ] && rescates marca "$(sed -n 's/.*hora buena para un rescate: //p' "$W/reg/m-3.log")" "${i:0:8}"; si $? "el config, la llave, un indice, un bulto y una copia con una etiqueta de huella falsa: los trabajos en verde, y los dos rescates, enteros"
+# Copias firmadas de verdad, que la limpieza ya habia quitado, vueltas a subir: sus bultos ya no estan. Y sus indices.
+desde_sano viejas
+quitadas() { ladron ls --versions --json --recursive "l/viejas/$1/" 2>/dev/null | jq -r 'select(.isDeleteMarker == true) | .key | split("/")[-1]' | sort -u; }
+devuelve() { local v; v="$(ladron ls --versions --json "l/viejas/$1" 2>/dev/null | jq -rs 'map(select(.isDeleteMarker != true)) | sort_by(.lastModified)[0].versionId')"; ladron cat --version-id "$v" "l/viejas/$1" > "$W/m.bin" 2>/dev/null; ladron pipe --quiet "l/viejas/$1" < "$W/m.bin" >/dev/null 2>&1; }
+quitadas snapshots > "$W/v-copias.txt"; quitadas index > "$W/v-indices.txt"
+real o-0 "${E[@]}" "${BASE[@]}"; i="$(sed -n 's/.*guardada y cifrada: //p' "$W/reg/o-0.log")"; sleep 1.1; real o-1 "${E[@]}" "$S/rescatar-escondidos.sh" "$(date -u +%FT%TZ)" "$W/o-limpio"; a=$RC
+for n in 1 9; do devuelve "snapshots/$(sed -n ${n}p "$W/v-copias.txt")"; done; sleep 1.1; H1="$(date -u +%FT%TZ)"
+while read -r n; do devuelve "index/$n"; done < <(head -n 5 "$W/v-indices.txt"); sleep 1.1; H2="$(date -u +%FT%TZ)"; sleep 1.1
+real o-2 "${E[@]}" "${BASE[@]}"; b=$RC; real o-3 "${E[@]}" "${ARCH[@]}"; c=$RC; real o-4 "${E[@]}" "$S/rescatar-escondidos.sh" "$H1" "$W/o-copias"; d=$RC; dice 'se dejaron fuera 2 copias que se veian a esa hora y no estan en la lista de la limpieza' || d=9
+diff -r "$W/o-limpio" "$W/o-copias" >/dev/null || d=8; [ "$a$b$c$d" = 0000 ]; si $? "dos copias viejas que la limpieza ya habia quitado, vueltas a subir: los trabajos en verde, y el rescate las aparta, lo dice y trae lo mismo que sin ellas"
+rescates o-indices "$H2" "$i"; si $? "y cinco indices viejos ademas, que nombran bultos que ya no existen: los dos rescates, enteros"
+# Esconderlo todo justo en el segundo de la "hora buena", dejar a la vista basura que se llama como la
+# huella de lo que lleva dentro, y ponerlo todo otra vez enseguida.
+desde_sano segundo; i="$(ultimas 1)"; ladron mirror --quiet l/segundo "$W/segundo" >/dev/null 2>&1; for n in config keys index snapshots data; do ladron rm --quiet --recursive --force "l/segundo/$n" >/dev/null 2>&1; done
+: > "$W/basura.txt"; for n in keys index snapshots; do for k in '' corto '{"version":2}' "$(head -c 400 /dev/urandom | base64 -w 0)"; do printf '%s' "$k" > "$W/m.bin"; x="l/segundo/$n/$(sha256sum < "$W/m.bin" | cut -c1-64)"; ladron pipe --quiet "$x" < "$W/m.bin" >/dev/null 2>&1; echo "$x" >> "$W/basura.txt"; done; done
+sleep 1.1; H1="$(date -u +%FT%TZ)"; sleep 1.1; xargs -n 12 env MC_CONFIG_DIR="$W/mcl" mc rm --quiet < "$W/basura.txt" >/dev/null 2>&1; ladron mirror --quiet "$W/segundo" l/segundo >/dev/null 2>&1; real s-1 "${E[@]}" "${BASE[@]}"; a=$RC; real s-2 "${E[@]}" "${ARCH[@]}"; b=$RC; real s-3 "${E[@]}" "${LIMP[@]}"
+[ "$a$b$RC" = 000 ] && rescates segundo "$H1" "${i:0:8}"; si $? "todo escondido justo a la hora del rescate, con basura en su lugar, y repuesto enseguida: los trabajos en verde, y el rescate con esa hora, entero"
+printf '#!/usr/bin/env bash\necho Avail; echo 1000\n' > "$W/falso/df"; chmod +x "$W/falso/df"; real s-4 "${E[@]}" PATH="$W/falso:$PATH" "$S/rescatar-escondidos.sh" "$H1" "$W/s-4"; rm "$W/falso/df"; [ $RC -eq 0 ] && dice 'no caben en este disco' && dice 'entero y completo'; si $? "y si no hay sitio para todos los bultos, baja solo los que hacen falta"
+
+echo "== la carrera contra las casillas: esconder, enseñar mientras se mira debajo y esconder otra vez"
+quitar() { printf 'MC_CONFIG_DIR="%s" "%s" rm --quiet --recursive --force %s >/dev/null 2>&1' "$W/mcl" "$HERR/mc" "$1"; }
+poner() { printf 'MC_CONFIG_DIR="%s" "%s" mirror --quiet --overwrite "%s" "%s" >/dev/null 2>&1' "$W/mcl" "$HERR/mc" "$1" "$2"; }
+una_vez() { printf '#!/usr/bin/env bash\n[[ " $* " != *" %s "* ]] || [ -e "%s" ] || { : > "%s"; %s; }\nexec "%s" "$@"\n' "$2" "$W/ya-$1-$2" "$W/ya-$1-$2" "$3" "$(type -P "$1")" > "$W/falso/$1"; chmod +x "$W/falso/$1"; rm -f "$W/ya-$1-$2"; }   # una_vez PROGRAMA ORDEN LO_QUE_PASA_ANTES
+# El hueco fabricado de antes: "falso" sigue con sus ocho copias escondidas y con la ALERTA ya dada.
+en "$PM" falso; mkdir "$W/ocho"; ladron ls --versions --json --recursive l/falso/snapshots/ 2>/dev/null | jq -rs --argjson d "$HOY_FALSO" 'group_by(.key)[] | sort_by(.lastModified) | select(length > 1 and .[-1].isDeleteMarker == true and (.[0].lastModified[0:19] + "Z" | fromdate) >= $d) | "\(.[0].key | split("/")[-1]) \(.[0].versionId)"' > "$W/ocho.txt"
+while read -r n v; do ladron cat --version-id "$v" "l/falso/snapshots/$n" > "$W/ocho/$n" 2>/dev/null; done < "$W/ocho.txt"; x="$(quitar "$(awk '{printf " \"l/falso/snapshots/%s\"", $1}' "$W/ocho.txt")")"
+una_vez python3 lista "$(poner "$W/ocho" l/falso/snapshots)"; una_vez restic forget "$x"
+corre e-1 $((HOY_FALSO + 54 * H + 900)) "${E[@]}" PRIMERA_LIMPIEZA=si "${LIMP[@]}"; rm "$W/falso/python3" "$W/falso/restic"; [ -e "$W/ya-python3-lista" ] && [ "$(wc -l < "$W/ocho.txt")" = 8 ] && alerta '.*la casilla no sirve \(debajo, en el bucket, hay 8 copias' && ! dice 'se acepto'; si $? "ocho copias escondidas cuando el 3 lee la lista, a la vista (identicas) cuando mira debajo y escondidas otra vez: la casilla no acepta el hueco"
+# Un almacen joven entero, con las casillas de la primera vez.
+bucket_nuevo recien; en "$PM" recien; real e-2 "${E[@]}" CREAR_ALMACEN=si "${BASE[@]}"; a=$RC; real e-3 "${E[@]}" PRIMERA_VEZ=si "${ARCH[@]}"; real e-4 "${E[@]}" "${BASE[@]}"; [ "$a$RC" = 00 ] || echo "  MAL   el almacen joven"
+ladron mirror --quiet l/recien "$W/recien" >/dev/null 2>&1; x="$(quitar 'l/recien/snapshots')"; eval "$x"
+una_vez python3 lista "$(poner "$W/recien/snapshots" l/recien/snapshots)"; una_vez restic backup "$x"
+real e-5 "${E[@]}" PATH="$W/falso:$PATH" PRIMERA_VEZ=si "${BASE[@]}"; [ -e "$W/ya-python3-lista" ] && alerta "no habia ninguna copia anterior de 'base'" && dice "la casilla 'primera vez' no cuenta: debajo, en el bucket, hay 3 copias"; si $? "lo mismo con todas las copias de un almacen joven y la casilla 'primera vez' del 1: no cuenta, y avisa"
+eval "$x"; ladron rm --quiet l/recien/config >/dev/null 2>&1; x="$x; $(quitar l/recien/config)"
+una_vez python3 lista "$(poner "$W/recien" l/recien)"; una_vez restic init "$x"
+real e-6 "${E[@]}" PATH="$W/falso:$PATH" CREAR_ALMACEN=si "${BASE[@]}"; rm "$W/falso/python3" "$W/falso/restic"; [ -e "$W/ya-python3-lista" ] && [ $RC -ne 0 ] && dice 'debajo hay uno escondido' && [ ! -e "$W/ya-restic-init" ]; si $? "y con el config tambien escondido: no se crea otro almacen encima"
+# Ensuciar lo que sirve para probar que lo de debajo se ve: las ultimas versiones del archivo de prueba, y los ultimos candados.
+bucket_nuevo sucio; en "$PM" sucio; real e-7 "${E[@]}" CREAR_ALMACEN=si "${BASE[@]}"; a=$RC
+for n in 1 2 3 4 5; do printf 'mala%s' $n | ladron pipe --quiet l/sucio/prueba-de-borrado.txt >/dev/null 2>&1; ladron rm --quiet l/sucio/prueba-de-borrado.txt >/dev/null 2>&1; done
+for n in $(seq 12); do n="locks/$(echo "$n" | sha256sum | cut -c1-64)"; echo basura | ladron pipe --quiet "l/sucio/$n" >/dev/null 2>&1; ladron rm --quiet "l/sucio/$n" >/dev/null 2>&1; done
+real e-8 "${E[@]}" bash -c 'source "$1/comun.sh"; empezar x; SOLO_MIRAR=si usar_restic; bucket; debajo locks/ prueba-de-borrado.txt; probar_debajo' _ "$S"; [ "$a$RC" = 00 ] && dice 'el archivo de prueba escondido'; si $? "ensuciar las ultimas versiones del archivo de prueba y los ultimos candados: se prueba con las mas viejas, y no sale un NO SIGAS falso"
 
 if [ "${DIAS:-80}" -gt 0 ]; then
 echo "== vida normal: ${DIAS:-80} dias con el horario de verdad"

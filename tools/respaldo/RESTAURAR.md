@@ -268,31 +268,39 @@ momento.
    almacen rescatado, entero y completo en ...
    ```
 
-   Si dice `lo rescatado esta INCOMPLETO` o `lo rescatado no esta entero`, **no lo uses**: esa hora es de después del sabotaje.
-   Borra la carpeta (`rm -rf ~/rescatado`) y repite con la limpieza verde **anterior** a esa. Si
-   cuatro domingos seguidos fallan, pide ayuda.
+   Antes puede decir otras cosas, y **no son fallos**: el rescate no se fía de lo que se veía en el
+   bucket, busca también debajo.
+
+   | Dice | Qué quiere decir |
+   |---|---|
+   | `N copias o listas no estaban a la vista a esa hora: se sacaron de debajo` | alguien las tenía escondidas o tapadas. Ya vienen |
+   | `se dejaron fuera N copias que se veian a esa hora y no estan en la lista de la limpieza` | casi siempre son viejas, que la limpieza ya había quitado y alguien volvió a subir: no hacen falta. Si alguna es de esos últimos días y la quieres, sácala con el número que sale al lado (apartado del final) |
+   | `falta algo: se busca en los indices que estaban escondidos` o `todos los bultos ... no caben en este disco` | tarda más. Espera |
+   | `OJO: el bucket no enseña nada escondido con esta llave` | con esa llave no se ve lo de debajo. Mira que sea del tipo **Read Only** y de ese bucket. Si lo es, pide ayuda |
+
+   Si dice `lo rescatado esta INCOMPLETO` o `lo rescatado no esta entero`, **no lo uses**. Borra la
+   carpeta (`rm -rf ~/rescatado`) y repite con la limpieza verde **anterior** a esa (si dice
+   también `algun archivo no se dejo bajar`, antes prueba otra vez con la misma). Si dos domingos
+   seguidos fallan, pide ayuda.
 
    Si dice otra cosa que empieza con `FALLA`:
 
    | Dice | Qué hacer |
    |---|---|
-   | `no se pudo mirar que hay debajo en el bucket`, `no se pudo bajar la lista de copias`, `no se pudieron bajar los bultos de las copias` o `no se pudo bajar la copia` | casi siempre es internet: borra la carpeta y córrelo otra vez. Si falla tres veces, haz como con `no esta entero`: la limpieza verde anterior |
+   | `no se pudo mirar que hay debajo en el bucket`, `no se pudo bajar la lista de copias`, `no se pudieron bajar los bultos de las copias` o `no se pudo bajar la copia` | casi siempre es internet: borra la carpeta y córrelo otra vez. Si falla tres veces, pide ayuda: otra hora no lo arregla |
    | `se lleno el disco` (sale justo encima de la `FALLA`) | no cabe en el codespace: hazlo en una computadora |
    | `faltan estos secretos` | se cerró la terminal o un valor quedó vacío: pega otra vez los cinco |
    | `no entiendo la hora` | tiene que ir así: `2027-01-31T09:25:10Z` |
    | `ya existe la carpeta` | bórrala (`rm -rf ~/rescatado`) y repite |
-   | `lo rescatado no se abre con esa RESTIC_CLAVE` | escríbela otra vez, mirando el papel. Si está bien, prueba con la limpieza verde anterior |
-   | `no se pudo leer la lista de copias` | igual que `no esta entero` |
+   | `lo rescatado no se abre con esa RESTIC_CLAVE` | escríbela otra vez, mirando el papel. Si está bien, pide ayuda |
+   | `no se pudo leer la lista de copias` o `no se pudo leer la lista de copias de la ultima limpieza` | igual que `no esta entero` |
    | `en el bucket no esta la copia`, `la copia ... esta debajo en el bucket, pero ninguna de sus versiones ...` o `la copia ... no viene` | solo con un número (apartado del final): mira que esté bien escrito. Si lo está, pide ayuda |
 
    Si en Backblaze ves archivos con nombres raros, los puso quien tiene tu llave. No estorban: el
-   rescate solo baja lo que es de las copias. No borres nada.
+   rescate solo trae lo que es de las copias. No borres nada.
 
-   **Lo que puede no venir.** Las copias de después de esa hora; y también las últimas de antes, si
-   el ladrón las escondió justo mientras corría esa limpieza: hasta 15 horas en la base y 2 días en
-   los archivos. Lo ves en `h antes de la hora del rescate`: lo normal es de 2 a 4 en la base y 1 o
-   2 en los archivos. No se pierden: siguen debajo en el bucket viejo. Se sacan de una en una con el
-   apartado del final de esta parte, antes de que pasen los 400 días.
+   **Lo que no viene:** las copias de después de esa hora. No se pierden: siguen en el bucket viejo.
+   Se sacan de una en una con el apartado del final de esta parte, antes de que pasen los 400 días.
 4. **Un almacén nuevo.** Genera otra llave maestra y corre `scripts/crear-bucket-b2.sh`
    (parte 4 de `PASOS-EDGAR.md`). Guarda los cuatro valores nuevos.
 5. **Sube lo rescatado** al nuevo:
@@ -342,8 +350,8 @@ Para sacar esa copia, antes de que pasen 400 días:
 
    ¿No tienes el número, porque ya no se ve el registro? Pon una hora de un rato antes de la copia
    **siguiente**. Las de la base se hacen a las 0:23, 6:23, 12:23 y 18:23 UTC: para la de las 12:23,
-   `T18:00:00Z`. Aquí `INCOMPLETO` no importa. Si la copia no sale en la lista del paso 3, es que la
-   escondieron antes de esa hora: sigue debajo. Pide ayuda para buscar su número.
+   `T18:00:00Z`. Aquí `INCOMPLETO` no importa. Vienen también las que estaban escondidas. Si aun así
+   no sale en la lista del paso 3, pide ayuda para buscar su número.
 
    Si dice `no esta entero`, pide ayuda. Cualquier otra `FALLA` está en la tabla del paso 3.
 3. En la misma terminal (la primera línea enseña la lista):
@@ -392,7 +400,7 @@ que esa línea se la puedes pasar a Claude.
 | `no hay almacen de copias` | alguien lo vació, o es la primera vez | parte E (si lo estás estrenando hoy: `PASOS-EDGAR.md`, parte 8) |
 | `no hay almacen de copias a la vista en el bucket, pero debajo hay uno escondido` | marcaste "primera vez" y no lo es: alguien escondió el almacén. No se creó otro encima | parte E |
 | `no se pudo mirar si en el bucket hay algo escondido` (o `... copias o listas escondidas`) | con una casilla marcada: el trabajo no pudo mirar debajo, en el bucket, y sin eso la casilla no cuenta | córrelo otra vez **con** su casilla. Si se repite, pásale esa línea a Claude |
-| `Backblaze no enseña lo que esta escondido`, `NO SIGAS: Backblaze no enseña lo escondido` o `no se pudo mirar lo escondido en Backblaze` | en tu bucket siempre hay algo escondido (el archivo de prueba del primer día, los candados viejos) y no se vio, o no se pudo traer. Las copias se guardan, pero sin eso no se pueden rescatar las que alguien esconda, y ninguna casilla cuenta | córrelo otra vez. Si se repite, **no sigas** poniendo el respaldo en marcha y pásale esa línea a Claude ese mismo día |
+| `Backblaze no enseña lo que esta escondido`, `NO SIGAS: Backblaze no enseña lo escondido` o `no se pudo mirar lo escondido en Backblaze` | en tu bucket siempre hay algo escondido (el archivo de prueba del primer día, los candados viejos) y no se vio, o no se pudo traer. Las copias se guardan, pero sin eso no se pueden rescatar las que alguien esconda, y ninguna casilla cuenta. También puede ser alguien ensuciando el bucket | corre el **1** (el primer día, con su casilla) y prueba otra vez. Si se repite, **no sigas** poniendo el respaldo en marcha y pásale esa línea a Claude ese mismo día |
 | `para esto la casilla no sirve (debajo, en el bucket, hay N copias o listas escondidas o tapadas ...)` | marcaste la casilla del 3 y, desde la última lista, alguien escondió o tapó algo: no es solo que un trabajo no corriera | parte E, los pasos del rescate |
 | `la casilla 'primera vez' no cuenta` | marcaste "primera vez" en un almacén que ya tenía historia (o no se pudo mirar). No es un fallo: el trabajo sigue como si no la hubieras marcado | nada, si salió verde. Si además dice `ALERTA`, parte E |
 | `ALERTA` | faltan copias, o la lista con que se comprueban | parte E, ese mismo día, **aunque la siguiente corrida salga verde**: ahí está qué quiere decir cada una |

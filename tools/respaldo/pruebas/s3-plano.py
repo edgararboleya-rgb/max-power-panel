@@ -4,6 +4,10 @@ como carpetas y no deja). Con versiones; borrar solo esconde, y borrar una versi
 prohibido, como a la llave del respaldo. Un archivo subido con llave propia (SSE-C) se lista,
 pero no se deja bajar sin ella. No comprueba firmas: es solo para las pruebas.
 Con "encoding-type=url" manda los nombres escapados; sin el, tal cual, aunque rompan el XML.
+Lista como cuenta de Backblaze quien la midio en vivo (publicado; aqui no se ha comprobado con el de
+verdad): no deja seguir desde un nombre de mas de 1023 bytes; corta la pagina donde caiga, tambien entre
+dos versiones del mismo archivo; en la pagina siguiente dice que la primera es la ultima, aunque no lo
+sea; y en cada pagina pone primero lo borrado.
 Uso: s3-plano.py PUERTO"""
 import hashlib, itertools, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -72,24 +76,31 @@ class H(BaseHTTPRequestHandler):
         pre, sep, tope, url = q.get("prefix", ""), q.get("delimiter", ""), int(q.get("max-keys") or 1000), q.get("encoding-type") == "url"
         n = (lambda x: quote(x, safe="/")) if url else escape
         todas = "versions" in q; desde = q.get("key-marker") if todas else q.get("continuation-token") or q.get("start-after") or q.get("marker")
-        filas, carpetas, visto, mas, ultima = [], [], None, False, ""
+        if desde and len(desde.encode("utf-8", "surrogatepass")) > 1023: return self.error(400, "InvalidRequest")
+        sigue_en = q.get("version-id-marker") if todas and desde else None
+        filas, carpetas, visto, mas, ultima, pasado, primera = [], [], None, False, ("", ""), not sigue_en, sigue_en
         for k in sorted(cubos[cubo], key=lambda x: x.encode()):
             vs = cubos[cubo][k]
             if not k.startswith(pre) or not vs or (not todas and vs[-1]["b"] is None): continue
             c = pre + k[len(pre):].split(sep)[0] + sep if sep and sep in k[len(pre):] else None
-            if desde and (k <= desde or (c and c <= desde)) or (c and c == visto): continue
-            if len(filas) + len(carpetas) >= tope: mas = True; break
-            ultima = c or k
-            if c: visto = c; carpetas.append(f"<CommonPrefixes><Prefix>{n(c)}</Prefix></CommonPrefixes>"); continue
+            if desde and (k < desde or (k == desde and not sigue_en) or (c and c <= desde)) or (c and c == visto): continue
+            if c:
+                if len(filas) + len(carpetas) >= tope: mas = True; break
+                visto = c; ultima = (c, ""); carpetas.append(f"<CommonPrefixes><Prefix>{n(c)}</Prefix></CommonPrefixes>"); continue
             for v in reversed(vs) if todas else vs[-1:]:
+                if k == desde and not pasado: pasado = v["id"] == sigue_en; continue
+                if len(filas) + len(carpetas) >= tope: mas = True; break
+                ultima = (k, v["id"])
                 comun = f"<Key>{n(k)}</Key><LastModified>{hora(v['t'])}</LastModified>"
-                if todas: comun += f"<VersionId>{v['id']}</VersionId><IsLatest>{str(v is vs[-1]).lower()}</IsLatest>"
-                if v["b"] is None: filas.append(f"<DeleteMarker>{comun}</DeleteMarker>"); continue
+                if todas: comun += f"<VersionId>{v['id']}</VersionId><IsLatest>{str(v is vs[-1] or bool(primera and k == desde)).lower()}</IsLatest>"; primera = None
+                if v["b"] is None: filas.append((0, f"<DeleteMarker>{comun}</DeleteMarker>")); continue
                 t = "Version" if todas else "Contents"
-                filas.append(f"<{t}>{comun}<ETag>&quot;{v['e']}&quot;</ETag><Size>{len(v['b'])}</Size><StorageClass>STANDARD</StorageClass></{t}>")
+                filas.append((1, f"<{t}>{comun}<ETag>&quot;{v['e']}&quot;</ETag><Size>{len(v['b'])}</Size><StorageClass>STANDARD</StorageClass></{t}>"))
+            if mas: break
+        filas = [x for _, x in sorted(filas, key=lambda f: f[0])]
         raiz = "ListVersionsResult" if todas else "ListBucketResult"
-        sig = "".join(f"<{x}>{n(ultima)}</{x}>" for x in (["NextKeyMarker"] if todas else ["NextContinuationToken", "NextMarker"])) if mas else ""
-        if todas and mas: sig += "<NextVersionIdMarker>null</NextVersionIdMarker>"
+        sig = "".join(f"<{x}>{n(ultima[0])}</{x}>" for x in (["NextKeyMarker"] if todas else ["NextContinuationToken", "NextMarker"])) if mas else ""
+        if todas and mas: sig += f"<NextVersionIdMarker>{ultima[1]}</NextVersionIdMarker>"
         x = f'<?xml version="1.0" encoding="UTF-8"?><{raiz}><Name>{cubo}</Name><Prefix>{n(pre)}</Prefix><MaxKeys>{tope}</MaxKeys>{"<EncodingType>url</EncodingType>" if url else ""}<IsTruncated>{str(mas).lower()}</IsTruncated>{sig}{"".join(filas)}{"".join(carpetas)}</{raiz}>'
         self.responder(200, x.encode("utf-8", "surrogatepass"), Content_Type="application/xml")
 
@@ -97,4 +108,5 @@ class H(BaseHTTPRequestHandler):
 
 
 ThreadingHTTPServer.daemon_threads = True
+ThreadingHTTPServer.request_queue_size = 128   # con 5, lo de siempre, se cortan las conexiones que llegan a la vez
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
