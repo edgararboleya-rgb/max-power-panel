@@ -101,6 +101,12 @@
 #       registra);
 #     · la rutina registra sola los que cuadran solos (aparte de los 25 de
 #       la regla del comercio de gasolina).
+#   (23-dic, revisión de la entrega única) SON SEIS, NI UNO MENOS. El banco
+#   «nombra» al comercio solo si es el mismo nombre, entero: dos proveedores
+#   de esta semilla (U3 y U5) estaban anotados sin el «ZZ» con que los
+#   escribe el banco y dejaron de cuadrar solos. Se anotan como los escribe
+#   el banco, y se exigen los seis (antes, «4 o más»: con dos menos el guion
+#   seguía diciendo «ok»).
 #   (23-dic, C-F44) Y CON GASTOS CUYO CARGO YA ESTABA REGISTRADO. La regla
 #   nueva (c17, fn_bandeja_en_banco) mira cada gasto de Operaciones sin foto
 #   que espera contra los cargos YA registrados, en la lectura entera y en
@@ -327,12 +333,12 @@ begin
   create temp table _sfr (n serial, caso text, mas int, total numeric, prov text, metodo text, u4 text, obra text, co text, cat text,
                           estado text, ruta text, dias int) on commit drop;
   insert into _sfr (caso, mas, total, prov, metodo, u4, obra, co, cat, estado, ruta, dias) values
-    -- los que cuadran solos (el banco nombra al comercio, o sus últimos 4 son los de la tarjeta)
+    -- los que cuadran solos (el banco nombra al comercio, entero y con las mismas palabras, o sus últimos 4 son los de la tarjeta)
     ('U1', 0, null, 'ZZ Plomeria Delta', 'credito', null, 'A', 'CO-2', 'material', 'sin_foto', null, null),
     ('U2', 0, null, 'ZZ Vidrios y Espejos', 'credito', 'T', 'B', null, 'material', 'sin_foto', null, null),
-    ('U3', 0, null, 'Maderas ZZQuiroga', 'debito', null, 'A', null, 'material', 'sin_foto', null, null),
+    ('U3', 0, null, 'ZZ Maderas ZZQuiroga', 'debito', null, 'A', null, 'material', 'sin_foto', null, null),
     ('U4', 0, null, 'ZZ Cerrajeria Puerto', 'credito', 'T', 'B', 'CO-1', 'material', 'sin_foto', null, null),
-    ('U5', 0, null, 'Tornilleria ZZSol', null, null, 'A', null, 'material', 'sin_foto', null, null),
+    ('U5', 0, null, 'ZZ Tornilleria ZZSol', null, null, 'A', null, 'material', 'sin_foto', null, null),
     ('U6', 0, null, 'ZZ Pinturas Lago', 'credito', null, 'B', null, 'material', 'sin_foto', null, null),
     -- los que cuadran y se preguntan: dos gastos, dos cargos, fechado después, nada lo confirma, la regla sin confirmar, un Zelle,
     -- otro recibo (con su foto) por ese monto esperando un dato, y otro cargo de ese monto ya registrado a mano
@@ -671,9 +677,9 @@ mide_todo() {  # mide_todo <cuántos, para decirlo> <llamadas de leer que se adm
     echo "     ($(dato "$f-regla.out" cuadran) cargos cuadran con un gasto sin foto, $(dato "$f-regla.out" unicos) de ellos solos; $(dato "$f-regla.out" con_algo) tarjetas con algo que decir; para todos a la vez, $(dato "$f-regla.out" lote_ms) ms; de uno en uno, $(dato "$f-regla.out" uno_ms) ms cada cargo)"
     revisa "la regla calculada una vez para todos dice lo mismo que mirada cargo a cargo" \
       "$(dato "$f-regla.out" pendientes) cargos y depósitos, 0 distintos" "$(dato "$f-regla.out" pendientes) cargos y depósitos, $(dato "$f-regla.out" distintos) distintos"
-    [ "$(dato "$f-regla.out" cuadran)" -ge 12 ] && [ "$(dato "$f-regla.out" unicos)" -ge 4 ] && [ "$(dato "$f-regla.out" con_algo)" -ge 20 ] \
+    [ "$(dato "$f-regla.out" cuadran)" -ge 12 ] && [ "$(dato "$f-regla.out" unicos)" = 6 ] && [ "$(dato "$f-regla.out" con_algo)" -ge 20 ] \
       && echo "ok   la semilla de los gastos sin foto está: cuadran $(dato "$f-regla.out" cuadran), solos $(dato "$f-regla.out" unicos), con algo que decir $(dato "$f-regla.out" con_algo)" \
-      || { echo "FALLA: la semilla de los gastos sin foto no hace lo que dice: cuadran $(dato "$f-regla.out" cuadran) (12 o más), solos $(dato "$f-regla.out" unicos) (4 o más), con algo que decir $(dato "$f-regla.out" con_algo) (20 o más)"; malos=1; }
+      || { echo "FALLA: la semilla de los gastos sin foto no hace lo que dice: cuadran $(dato "$f-regla.out" cuadran) (12 o más), solos $(dato "$f-regla.out" unicos) (los seis de la semilla), con algo que decir $(dato "$f-regla.out" con_algo) (20 o más)"; malos=1; }
     [ "$(dato "$f-regla.out" lote_ms)" -le "$PROD_RELOJ_LEER" ] && echo "ok   la regla para todos a la vez cabe en el reloj de leer ($(dato "$f-regla.out" lote_ms) ms de $PROD_RELOJ_LEER)" \
       || { echo "FALLA: la regla para todos a la vez tardó $(dato "$f-regla.out" lote_ms) ms: no cabe en el reloj de leer ($PROD_RELOJ_LEER ms), y va en cada llamada"; malos=1; }
     # (23-dic, C-F44) la regla del gasto cuyo cargo YA estaba registrado: va en la lectura entera y en cada pasada de la rutina
@@ -712,9 +718,9 @@ mide_todo() {  # mide_todo <cuántos, para decirlo> <llamadas de leer que se adm
     echo "     ($(dato "$f-solo.out" grupo | tr '_' ' '), $(dato "$f-solo.out" n) cargos que ya esperaban y 25 que llegan después: $(dato "$f-solo.out" llamadas) llamadas, la peor de $(dato "$f-solo.out" peor) ms; entraron solos $(dato "$f-solo.out" registrados))"
     revisa "los cargos de ese comercio que ya esperaban cuando se puso la regla NO entran solos" "0" "$(dato "$f-solo.out" antes)"
     # (23-dic, C-F43) y los que cuadran solos con su gasto de Operaciones sin foto, sí: todos, en esa primera pasada
-    [ "$(dato "$f-solo.out" sf_unicos)" -ge 4 ] && [ "$(dato "$f-solo.out" sf_solos)" = "$(dato "$f-solo.out" sf_unicos)" ] \
+    [ "$(dato "$f-solo.out" sf_unicos)" = 6 ] && [ "$(dato "$f-solo.out" sf_solos)" = "$(dato "$f-solo.out" sf_unicos)" ] \
       && echo "ok   los cargos que cuadran solos con su gasto de Operaciones sin foto entran solos ($(dato "$f-solo.out" sf_solos) de $(dato "$f-solo.out" sf_unicos))" \
-      || { echo "FALLA: de los $(dato "$f-solo.out" sf_unicos) cargos que cuadran solos con su gasto sin foto (se esperan 4 o más) entraron $(dato "$f-solo.out" sf_solos)"; malos=1; }
+      || { echo "FALLA: de los $(dato "$f-solo.out" sf_unicos) cargos que cuadran solos con su gasto sin foto (se esperan los seis de la semilla) entraron $(dato "$f-solo.out" sf_solos)"; malos=1; }
     # (23-dic, C-F44) y los gastos que dicen lo mismo que su cargo ya registrado se unen en esa pasada, sin un asiento más
     revisa "la rutina une sola los gastos que dicen lo mismo que su cargo ya registrado: los tres, sin un asiento de más, y no queda ninguno por unir" \
       "3 de 3, 0 asientos de más, quedan 0" "$(dato "$f-solo.out" eb_unidos) de $(dato "$f-solo.out" eb_unir), $(dato "$f-solo.out" eb_asientos) asientos de más, quedan $(dato "$f-solo.out" eb_quedan)"
