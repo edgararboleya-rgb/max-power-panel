@@ -174,47 +174,116 @@ soltar_candados() {
   paso "el candado era de un trabajo que murio: quitado"
 }
 
+# --- mirar debajo, en el bucket -----------------------------------------
+# Quien robe la llave de Backblaze puede esconder y tapar, pero no borrar lo que queda debajo.
+# También puede subir archivos con el nombre que quiera. Por eso lo de aquí no se fía de un
+# nombre: rclone enseña lo de debajo con la hora (UTC) en que se subió pegada al nombre
+# (x-v2027-01-31-120000-000), y eso lo puede imitar cualquiera con un archivo que está a la vista.
+
+# direccion: la del almacén, con los cuatro valores de Backblaze.
+direccion() {
+  exige B2_PUNTO B2_BUCKET B2_LLAVE_ID B2_LLAVE_SECRETA
+  local punto="${B2_PUNTO%/}" region
+  [[ "$punto" == http* ]] || punto="https://$punto"
+  export RESTIC_REPOSITORY="s3:$punto/$B2_BUCKET"
+  region="${punto#*://}"; region="${region#s3.}"
+  export AWS_DEFAULT_REGION="${B2_REGION:-${region%%.*}}"
+}
+# bucket: el bucket del almacén (RESTIC_REPOSITORY), para rclone, en BUCKET.
+bucket() {
+  local r="${RESTIC_REPOSITORY:-}"
+  [ "${r#s3:}" != "$r" ] || return 1
+  r="${r#s3:}"
+  export COPIAS_PUNTO COPIAS_REGION="${AWS_DEFAULT_REGION:-us-east-1}" COPIAS_LLAVE_ID="${B2_LLAVE_ID:-}" COPIAS_LLAVE_SECRETA="${B2_LLAVE_SECRETA:-}"
+  COPIAS_PUNTO="$(sed -E 's#^(https?://[^/]+)/.*#\1#' <<<"$r")"
+  BUCKET="COPIAS:${r#"$COPIAS_PUNTO"/}"
+  remoto COPIAS COPIAS
+}
+# Las dos formas de traer algo del bucket. El rescate usa estas mismas:
+#   como_estaba HORA CARPETA FILTROS...: el bucket tal como estaba a esa hora;
+#   version RUTA ARCHIVO: un solo archivo, también el de debajo (su RUTA lleva la hora pegada).
+como_estaba() { RCLONE_CONFIG_COPIAS_VERSION_AT="$1" rclone copy "$BUCKET" "$2" --transfers 16 --log-level ERROR "${@:3}"; }
+version() { RCLONE_CONFIG_COPIAS_VERSIONS=true rclone copyto "$BUCKET/$1" "$2" --retries 2 --log-level ERROR 2>>"$REGISTRO/version.txt"; }
+huella() { sha256sum < "$1" | cut -c1-64; }
+
+# debajo CARPETA...: todas las veces que se subió cada archivo de esas carpetas del bucket, en
+# $TRABAJO/debajo.json: nombre, hora en que se subió, bytes, ruta para traerlo, y si está a la
+# vista. Solo los nombres que pone restic (en cada carpeta, 64 letras y números; y "config") y el
+# del archivo de prueba de crear-bucket-b2.sh. Devuelve 1 si no se puede mirar.
+debajo() {
+  local c filtros=()
+  for c in "$@"; do filtros+=(--include "/$c"); done
+  TZ=UTC rclone lsjson -R --files-only --no-mimetype "${filtros[@]}" "$BUCKET" >"$TRABAJO/vista.json" 2>"$REGISTRO/debajo.txt" || return 1
+  TZ=UTC RCLONE_CONFIG_COPIAS_VERSIONS=true rclone lsjson -R --files-only --no-mimetype "${filtros[@]}" "$BUCKET" >"$TRABAJO/todo.json" 2>"$REGISTRO/debajo.txt" || return 1
+  jq --slurpfile vista "$TRABAJO/vista.json" '
+    ($vista[0] | map({key: .Path, value: .Size}) | from_entries) as $vista
+    | [.[] | {ruta: .Path, bytes: .Size, hora: .ModTime, n: .Path}
+       | (.ruta | capture("\\A(?<n>.*)-v(?<d>\\d{4}-\\d\\d-\\d\\d)-(?<h>\\d\\d)(?<m>\\d\\d)(?<s>\\d\\d)-(?<k>\\d{3})(?<e>\\.txt)?\\z") // null) as $v
+       | if $v then .n = $v.n + ($v.e // "") | .hora = "\($v.d)T\($v.h):\($v.m):\($v.s).\($v.k)Z" else . end
+       | .debajo = ($v != null) | .imitado = (.debajo and (.ruta | in($vista))) | .tapa = $vista[.n]
+       | select(.n | test("\\A(config|prueba-de-borrado\\.txt|(keys|snapshots|locks)/[0-9a-f]{64})\\z"))]' \
+    "$TRABAJO/todo.json" >"$TRABAJO/debajo.json" 2>>"$REGISTRO/debajo.txt"
+}
+
+# probar_debajo (después de "debajo"): ¿es verdad que el bucket enseña lo que hay debajo, y que se
+# puede traer? Todo lo que se decide mirando debajo, y el rescate, se apoya en eso; si la lista
+# callara, "no hay nada escondido" saldría siempre. En estos almacenes siempre hay algo: el
+# archivo de prueba que crear-bucket-b2.sh sube y esconde al crear el bucket y, desde la primera
+# copia, los candados que restic quita al terminar. Trae uno de las dos formas que usa el rescate
+# y comprueba lo que lleva dentro (el nombre de un candado es la huella de su contenido).
+# Dice con qué lo probó. Devuelve 1 si no encuentra ninguno que se vea y se pueda traer.
+probar_debajo() {
+  local n hora ruta d="$TRABAJO/probar"
+  while IFS=$'\t' read -r n hora ruta; do
+    rm -rf "$d"; mkdir -p "$d"
+    version "$ruta" "$d/una" || continue
+    como_estaba "$hora" "$d/toda" --include "/$n" 2>>"$REGISTRO/version.txt" || continue
+    cmp -s "$d/una" "$d/toda/$n" || continue
+    case "$n" in
+      locks/*) [ "$(huella "$d/una")" != "${n#locks/}" ] || { echo "un candado que restic ya quito"; return 0; } ;;
+      *)       [ "$(head -c 20 "$d/una")" != prueba ] || { echo "el archivo de prueba escondido"; return 0; } ;;
+    esac
+  done < <(jq -r '[.[] | select(.debajo and (.imitado | not))] | sort_by(.hora) | reverse
+    | ([.[] | select(.n == "prueba-de-borrado.txt")][:3] + [.[] | select(.n | startswith("locks/"))][:10])[] | [.n, .hora, .ruta] | @tsv' "$TRABAJO/debajo.json")
+  return 1
+}
+
 # escondido: cuántos archivos de copias, de listas, de llaves o el "config" del almacén tienen
 # en el bucket algo debajo: una versión escondida o tapada por otra. En un almacén recién
 # estrenado, ninguno: restic solo esconde copias cuando la limpieza quita las que cumplieron
-# su tiempo. Quien robe la llave de Backblaze puede esconder y tapar, pero no borrar lo que
-# queda debajo: por eso esta cuenta dice si de verdad es "la primera vez", cosa que mirando
+# su tiempo. Por eso esta cuenta dice si de verdad es "la primera vez", cosa que mirando
 # solo lo que está a la vista no se puede saber (todo escondido se ve igual que nada).
 # Con DESDE (en segundos) cuenta solo lo que se subió después de esa hora: lo que quita la
 # limpieza es siempre más viejo que su lista, así que algo escondido de después de la última
 # lista no lo escondió ella.
-# Si no se puede mirar devuelve 1. (Una carpeta no guarda lo escondido: es solo para las
-# pruebas, que lo apuntan en CARPETA.escondido con la hora de cada copia.)
+# No cuenta una cosa: lo mismo subido dos veces (a restic se le corta internet y lo repite), con
+# el archivo bueno a la vista. Se bajan los dos y se comparan: ahí no falta nada.
+# Si no se puede mirar, o el bucket no enseña ni lo que tiene que haber debajo, deja escrito por
+# qué en $TRABAJO/sin-mirar.txt y devuelve 1. (Una carpeta no guarda lo escondido: es solo para
+# las pruebas, que lo apuntan en CARPETA.escondido con la hora de cada copia.)
 escondido() {
-  local r="${RESTIC_REPOSITORY:-}" punto desde="${1:-0}"
-  if [ "${r#s3:}" = "$r" ]; then
-    case "$r" in /*) ;; *) return 1 ;; esac
-    find "$r.escondido" -type f -newermt "@$desde" 2>/dev/null | wc -l
+  local desde="${1:-0}" n ruta igual=0 a="$TRABAJO/arriba" b="$TRABAJO/abajo" filtro
+  if [[ "${RESTIC_REPOSITORY:-}" == /* ]]; then
+    find "$RESTIC_REPOSITORY.escondido" -type f -newermt "@$desde" 2>/dev/null | wc -l
     return 0
   fi
-  r="${r#s3:}"; punto="$(sed -E 's#^(https?://[^/]+)/.*#\1#' <<<"$r")"; r="${r#"$punto"/}"
-  TZ=UTC RCLONE_CONFIG=/dev/null RCLONE_CONFIG_ALMACEN_TYPE=s3 RCLONE_CONFIG_ALMACEN_PROVIDER=Other \
-  RCLONE_CONFIG_ALMACEN_ENDPOINT="$punto" RCLONE_CONFIG_ALMACEN_REGION="${AWS_DEFAULT_REGION:-us-east-1}" \
-  RCLONE_CONFIG_ALMACEN_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-}" RCLONE_CONFIG_ALMACEN_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-}" \
-  RCLONE_CONFIG_ALMACEN_FORCE_PATH_STYLE=true RCLONE_CONFIG_ALMACEN_LIST_VERSION=2 \
-  RCLONE_CONFIG_ALMACEN_NO_CHECK_BUCKET=true RCLONE_CONFIG_ALMACEN_VERSIONS=true \
-    rclone lsf -R --files-only --include '/config*' --include '/keys/**' --include '/snapshots/**' "ALMACEN:$r" \
-      >"$TRABAJO/debajo.txt" 2>"$REGISTRO/debajo.txt" || return 1
-  # rclone escribe lo que hay debajo con la hora (UTC) en que se subió pegada al nombre:
-  # ...-v2027-01-31-120000-000
-  sed -nE 's/.*-v([0-9]{4}-[0-9]{2}-[0-9]{2})-([0-9]{2})([0-9]{2})([0-9]{2})-[0-9]{3}$/\1T\2:\3:\4Z/p' "$TRABAJO/debajo.txt" \
-    | jq -R --argjson d "$desde" 'select((try fromdate catch 4102444800) > $d)' | wc -l
+  echo "no contesta" > "$TRABAJO/sin-mirar.txt"
+  bucket || return 1
+  debajo 'config*' 'keys/**' 'snapshots/**' 'locks/**' 'prueba-de-borrado*' || return 1
+  probar_debajo >/dev/null || { echo "Backblaze no enseña lo que esta escondido debajo, o no deja traerlo" > "$TRABAJO/sin-mirar.txt"; return 1; }
+  filtro='[.[] | select(.debajo and (.n | test("^(config|keys/|snapshots/)"))) | select((.hora[0:19] + "Z" | try fromdate catch 4102444800) > $d)]'
+  # Con muchas repetidas no se mira una por una: cuentan todas.
+  while IFS=$'\t' read -r n ruta; do
+    if version "$ruta" "$b" && rclone copyto "$BUCKET/$n" "$a" --log-level ERROR 2>>"$REGISTRO/version.txt" \
+      && cmp -s "$a" "$b" && { [ "$n" = config ] || [ "$(huella "$a")" = "${n#*/}" ]; }; then igual=$((igual + 1)); fi
+    rm -f "$a" "$b"
+  done < <(jq -r --argjson d "$desde" "$filtro"' | map(select((.imitado | not) and .tapa == .bytes)) | if length > 40 then empty else .[] end | [.n, .ruta] | @tsv' "$TRABAJO/debajo.json")
+  jq --argjson d "$desde" --argjson igual "$igual" "$filtro | length - \$igual" "$TRABAJO/debajo.json"
 }
 
 usar_restic() {
   exige RESTIC_CLAVE
-  if [ -z "${RESTIC_REPOSITORY:-}" ]; then
-    exige B2_PUNTO B2_BUCKET B2_LLAVE_ID B2_LLAVE_SECRETA
-    local punto="${B2_PUNTO#https://}"; punto="${punto%/}"
-    export RESTIC_REPOSITORY="s3:https://$punto/$B2_BUCKET"
-    local region="${punto#s3.}"
-    export AWS_DEFAULT_REGION="${B2_REGION:-${region%%.*}}"
-  fi
+  [ -n "${RESTIC_REPOSITORY:-}" ] || direccion
   export AWS_ACCESS_KEY_ID="${B2_LLAVE_ID:-}" AWS_SECRET_ACCESS_KEY="${B2_LLAVE_SECRETA:-}"
   export RESTIC_PASSWORD="$RESTIC_CLAVE" RESTIC_CACHE_DIR="$TRABAJO/cache" RESTIC_PROGRESS_FPS=0
   local rc=0
@@ -227,10 +296,12 @@ usar_restic() {
   if [ "$rc" -eq 10 ] && [ "${CREAR_ALMACEN:-no}" = si ]; then
     # La casilla crea el almacén solo en un bucket donde nunca hubo otro. Si el de siempre está
     # escondido, crear uno nuevo encima daría por perdida toda la historia sin decir nada.
-    local n; n="$(escondido)" || falla "no se pudo mirar si en el bucket hay algo escondido, y sin eso no se crea un almacen nuevo. Corre este trabajo otra vez, igual que ahora; si se repite, RESTAURAR.md, parte G."
+    # De paso se prueba aquí, el primer día y antes de guardar nada, que el bucket enseña lo que
+    # hay debajo y deja traerlo (probar_debajo): sin eso no habría rescate posible.
+    local n; n="$(escondido)" || falla "no se pudo mirar si en el bucket hay algo escondido ($(cat "$TRABAJO/sin-mirar.txt")), y sin eso no se crea un almacen nuevo. Corre este trabajo otra vez, igual que ahora; si se repite, NO SIGAS: RESTAURAR.md, parte G."
     [ "$n" -eq 0 ] || falla "no hay almacen de copias a la vista en el bucket, pero debajo hay uno escondido ($n archivos suyos): no es la primera vez y no se crea otro. RESTAURAR.md, parte E."
     callado crear restic init
-    paso "almacen de copias creado (solo pasa la primera vez; antes se miro que en el bucket no hubiera otro escondido)"
+    paso "almacen de copias creado (solo pasa la primera vez; antes se miro que en el bucket no hubiera otro escondido, y que lo escondido se ve y se puede traer de vuelta)"
     return 0
   fi
   mostrar_error "$REGISTRO/abrir.txt"
@@ -454,7 +525,7 @@ guardar_y_mirar() {
   # Se mira DESPUÉS de leer la lista: lo que alguien esconda entre medias ya cuenta aquí.
   if [ "${PRIMERA_VEZ:-no}" = si ]; then
     if [ -n "$mal" ]; then paso "la casilla 'primera vez' no cuenta esta vez: no se pudo leer la lista de copias"
-    elif ! n="$(escondido)"; then paso "la casilla 'primera vez' no cuenta esta vez: no se pudo mirar si en el bucket hay copias escondidas"
+    elif ! n="$(escondido)"; then paso "la casilla 'primera vez' no cuenta esta vez: no se pudo mirar si en el bucket hay copias escondidas ($(cat "$TRABAJO/sin-mirar.txt"))"
     elif [ "$n" -gt 0 ]; then paso "la casilla 'primera vez' no cuenta: debajo, en el bucket, hay $n copias o listas escondidas o tapadas, asi que esta no es la primera vez"
     else primera=si; fi
   fi

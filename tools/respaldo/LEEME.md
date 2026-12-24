@@ -133,6 +133,13 @@ pasos en GitHub y en Backblaze, y nadie más invitado al repositorio privado.**
    acepta ninguna casilla. Y ningún aviso te pide marcar una.
 5. Cada domingo se comprueba que la llave siga sin poder borrar y que Backblaze siga
    guardando 400 días lo escondido.
+6. Todo esto se apoya en que Backblaze enseñe lo escondido y deje traerlo. **Con Backblaze de verdad
+   no se ha probado:** se prueba el primer día, con tu cuenta, antes de crear nada, y otra vez cada
+   tres meses con la contraseña del papel (`PASOS-EDGAR.md`, parte 8). También antes de aceptar
+   cualquier casilla. Si no se ve, el trabajo se para y ninguna casilla cuenta.
+7. Los nombres no engañan: quien tenga la llave puede subir archivos con el nombre que quiera, pero
+   el rescate solo baja lo que es de las copias. Y lo mismo subido dos veces por un corte de
+   internet no se toma por algo escondido.
 
 ### Lo que esas alarmas NO cubren
 
@@ -164,6 +171,9 @@ Todo lo escondido sigue debajo **400 días** desde que se escondió, y se rescat
   internet, y la copia de ese rato sube sin decir cuál era la anterior. Con eso solo no esconde más
   que lo de arriba: si esconde lo de antes de esa copia, cada trabajo dice `ALERTA`, y ninguna
   casilla lo quita.
+- **Llenar el almacén de archivos suyos.** No estorban a los respaldos ni al rescate y ningún trabajo
+  lo dice, pero Backblaze los cobra hasta el tope que pusiste. Al llegar a él las copias dejan de
+  subir, y eso sí sale en rojo. Por eso el tope y sus avisos (`PASOS-EDGAR.md`, parte 2).
 - **Volver a poner copias viejas** que la limpieza ya había quitado: no se pierde nada, y la
   limpieza siguiente las quita otra vez. (Mientras tanto la lista del trabajo 6 enseña de más.)
 

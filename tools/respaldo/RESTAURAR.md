@@ -268,10 +268,25 @@ momento.
    almacen rescatado, entero y completo en ...
    ```
 
-   Si dice `INCOMPLETO` o `no esta entero`, **no lo uses**: esa hora es de después del sabotaje.
+   Si dice `lo rescatado esta INCOMPLETO` o `lo rescatado no esta entero`, **no lo uses**: esa hora es de después del sabotaje.
    Borra la carpeta (`rm -rf ~/rescatado`) y repite con la limpieza verde **anterior** a esa. Si
-   cuatro domingos seguidos fallan, pide ayuda. Si no cabe en el codespace, hazlo en una
-   computadora.
+   cuatro domingos seguidos fallan, pide ayuda.
+
+   Si dice otra cosa que empieza con `FALLA`:
+
+   | Dice | Qué hacer |
+   |---|---|
+   | `no se pudo mirar que hay debajo en el bucket`, `no se pudo bajar la lista de copias`, `no se pudieron bajar los bultos de las copias` o `no se pudo bajar la copia` | casi siempre es internet: borra la carpeta y córrelo otra vez. Si falla tres veces, haz como con `no esta entero`: la limpieza verde anterior |
+   | `se lleno el disco` (sale justo encima de la `FALLA`) | no cabe en el codespace: hazlo en una computadora |
+   | `faltan estos secretos` | se cerró la terminal o un valor quedó vacío: pega otra vez los cinco |
+   | `no entiendo la hora` | tiene que ir así: `2027-01-31T09:25:10Z` |
+   | `ya existe la carpeta` | bórrala (`rm -rf ~/rescatado`) y repite |
+   | `lo rescatado no se abre con esa RESTIC_CLAVE` | escríbela otra vez, mirando el papel. Si está bien, prueba con la limpieza verde anterior |
+   | `no se pudo leer la lista de copias` | igual que `no esta entero` |
+   | `en el bucket no esta la copia`, `la copia ... esta debajo en el bucket, pero ninguna de sus versiones ...` o `la copia ... no viene` | solo con un número (apartado del final): mira que esté bien escrito. Si lo está, pide ayuda |
+
+   Si en Backblaze ves archivos con nombres raros, los puso quien tiene tu llave. No estorban: el
+   rescate solo baja lo que es de las copias. No borres nada.
 
    **Lo que puede no venir.** Las copias de después de esa hora; y también las últimas de antes, si
    el ladrón las escondió justo mientras corría esa limpieza: hasta 15 horas en la base y 2 días en
@@ -330,7 +345,7 @@ Para sacar esa copia, antes de que pasen 400 días:
    `T18:00:00Z`. Aquí `INCOMPLETO` no importa. Si la copia no sale en la lista del paso 3, es que la
    escondieron antes de esa hora: sigue debajo. Pide ayuda para buscar su número.
 
-   Si dice `no esta entero`, pide ayuda.
+   Si dice `no esta entero`, pide ayuda. Cualquier otra `FALLA` está en la tabla del paso 3.
 3. En la misma terminal (la primera línea enseña la lista):
 
    ```
@@ -377,6 +392,7 @@ que esa línea se la puedes pasar a Claude.
 | `no hay almacen de copias` | alguien lo vació, o es la primera vez | parte E (si lo estás estrenando hoy: `PASOS-EDGAR.md`, parte 8) |
 | `no hay almacen de copias a la vista en el bucket, pero debajo hay uno escondido` | marcaste "primera vez" y no lo es: alguien escondió el almacén. No se creó otro encima | parte E |
 | `no se pudo mirar si en el bucket hay algo escondido` (o `... copias o listas escondidas`) | con una casilla marcada: el trabajo no pudo mirar debajo, en el bucket, y sin eso la casilla no cuenta | córrelo otra vez **con** su casilla. Si se repite, pásale esa línea a Claude |
+| `Backblaze no enseña lo que esta escondido`, `NO SIGAS: Backblaze no enseña lo escondido` o `no se pudo mirar lo escondido en Backblaze` | en tu bucket siempre hay algo escondido (el archivo de prueba del primer día, los candados viejos) y no se vio, o no se pudo traer. Las copias se guardan, pero sin eso no se pueden rescatar las que alguien esconda, y ninguna casilla cuenta | córrelo otra vez. Si se repite, **no sigas** poniendo el respaldo en marcha y pásale esa línea a Claude ese mismo día |
 | `para esto la casilla no sirve (debajo, en el bucket, hay N copias o listas escondidas o tapadas ...)` | marcaste la casilla del 3 y, desde la última lista, alguien escondió o tapó algo: no es solo que un trabajo no corriera | parte E, los pasos del rescate |
 | `la casilla 'primera vez' no cuenta` | marcaste "primera vez" en un almacén que ya tenía historia (o no se pudo mirar). No es un fallo: el trabajo sigue como si no la hubieras marcado | nada, si salió verde. Si además dice `ALERTA`, parte E |
 | `ALERTA` | faltan copias, o la lista con que se comprueban | parte E, ese mismo día, **aunque la siguiente corrida salga verde**: ahí está qué quiere decir cada una |

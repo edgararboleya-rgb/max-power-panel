@@ -4,6 +4,7 @@
 # falsas en la vida normal? Todo local y con las fechas simuladas.
 #   HERR=<carpeta con restic, rclone, minio y mc>  ./ataques.sh
 #   DIAS=80   días de vida normal (0 = saltarla)
+#   PUERTO_ATAQUES=19390  usa ese puerto y los tres siguientes
 #   GUIONES=<carpeta>  otra versión de repo-privado (para ver que las escenas la atrapan)
 # Usa los guiones de repo-privado sin cambiar, salvo revisar-llave-b2.sh, que
 # pregunta a Backblaze (se prueba en correr.sh). Lo que se guarda es de juguete.
@@ -332,22 +333,24 @@ echo "== el rescate (bucket con versiones, llave que no puede borrar)"
 MINIO_ROOT_USER=raiz MINIO_ROOT_PASSWORD=raizraiz minio server "$W/minio" --address "127.0.0.1:$PM" --quiet >"$W/minio.log" 2>&1 & procesos+=($!)
 sleep 4; export MC_CONFIG_DIR="$W/mc"
 { mc alias set m "http://127.0.0.1:$PM" raiz raizraiz; mc mb --with-lock m/copias; mc retention set --default COMPLIANCE 30d m/copias; mc admin user add m llaveb2 llaveb2secreta
-  echo '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket","s3:ListBucketVersions","s3:GetBucketLocation","s3:GetObject","s3:GetObjectVersion","s3:PutObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::copias","arn:aws:s3:::copias/*","arn:aws:s3:::estreno","arn:aws:s3:::estreno/*","arn:aws:s3:::dos","arn:aws:s3:::dos/*"]}]}' > "$W/b2.json"
+  echo '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket","s3:ListBucketVersions","s3:GetBucketLocation","s3:GetObject","s3:GetObjectVersion","s3:PutObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::*"]}]}' > "$W/b2.json"
   mc admin policy create m b2 "$W/b2.json"; mc admin policy attach m b2 --user llaveb2; mc mirror --quiet "$W/sano" m/copias && mc mb --with-lock m/dos && mc mirror --quiet "$W/sano" m/dos; } >"$W/mc.log" 2>&1; si $? "montaje"
 export B2_PUNTO="http://127.0.0.1:$PM" B2_REGION=us-east-1 B2_BUCKET=copias B2_LLAVE_ID=llaveb2 B2_LLAVE_SECRETA=llaveb2secreta; export RESTIC_REPOSITORY="s3:$B2_PUNTO/copias"
 real() { local n="$1"; shift; env RUNNER_TEMP="$W/tmp" "$@" >"$W/reg/$n.log" 2>&1; RC=$?; N="$n"; }
+MC_CONFIG_DIR="$W/mcl" mc alias set l "http://127.0.0.1:$PM" llaveb2 llaveb2secreta >/dev/null 2>&1
+ladron() { MC_CONFIG_DIR="$W/mcl" mc "$@"; }
+bucket_nuevo() { env MC_CONFIG_DIR="$W/mc" mc mb --with-lock "m/$1" >/dev/null 2>&1; printf prueba | ladron pipe --quiet "l/$1/prueba-de-borrado.txt" >/dev/null 2>&1; ladron rm --quiet "l/$1/prueba-de-borrado.txt" >/dev/null 2>&1; }   # como lo deja crear-bucket-b2.sh
 real r-base "${BASE[@]}"; a=$RC; real r-arch "${ARCH[@]}"; b=$RC; real r-limp "${LIMP[@]}"; [ "$a$b$RC" = 000 ]; si $? "un domingo normal"
 BUENA="$(sed -n 's/.*hora buena para un rescate: //p' "$W/reg/r-limp.log")"; sleep 2
 corre r-ver0 "$(date +%s)" "$S/ver-copias.sh"; v0="$(grep 'La mas vieja' "$W/reg/r-ver0.log")"; quedan="$(grep -c ' UTC$' "$W/reg/r-ver0.log")"
 # Una suelta que no noto nadie (RESTAURAR.md, "Una copia que nadie echo de menos").
-real r-suelta "${BASE[@]}"; SUELTA="$(sed -n 's/.*guardada y cifrada: //p' "$W/reg/r-suelta.log")"; 
-MC_CONFIG_DIR="$W/mcl" mc alias set l "http://127.0.0.1:$PM" llaveb2 llaveb2secreta >/dev/null 2>&1
+real r-suelta "${BASE[@]}"; SUELTA="$(sed -n 's/.*guardada y cifrada: //p' "$W/reg/r-suelta.log")"
 MC_CONFIG_DIR="$W/mcl" mc rm --quiet "l/copias/snapshots/$(AWS_ACCESS_KEY_ID=$B2_LLAVE_ID AWS_SECRET_ACCESS_KEY=$B2_LLAVE_SECRETA rs snapshots --json | jq -r --arg s "$SUELTA" '.[] | select(.id | startswith($s)) | .id')" >/dev/null 2>&1
 real r-suelta2 env CREAR_ALMACEN=si "${BASE[@]}"; a=$RC; dice "la casilla 'primera vez' no cuenta: debajo, en el bucket, hay [0-9]* copias o listas escondidas"; si $? "en un almacen que ya paso una limpieza, la casilla 'primera vez' marcada por error no cuenta (lo dicen las versiones del bucket)"; real r-suelta3 "$S/rescatar-escondidos.sh" "$SUELTA" "$W/r-suelta"; [ "$a$RC" = 00 ] && dice "la copia $SUELTA viene entera" && RESTIC_REPOSITORY="$W/r-suelta" rs restore "$SUELTA" --target "$W/r-suelta-fuera" >/dev/null 2>&1 && [ -s "$(find "$W/r-suelta-fuera" -name cambia.bin)" ]; si $? "una suelta escondida sin ningun aviso: se saca con su numero, aunque la escondiera enseguida"
 real r-nohay "$S/rescatar-escondidos.sh" 0123abcd "$W/r-nohay"; [ $RC -ne 0 ] && dice 'en el bucket no esta la copia 0123abcd' && ! dice inesperada; si $? "un numero que no existe: lo dice"
 r3() { AWS_ACCESS_KEY_ID=$B2_LLAVE_ID AWS_SECRET_ACCESS_KEY=$B2_LLAVE_SECRETA rs "$@"; }
 r3 snapshots --json | jq -r 'sort_by(.time)[] | "\(.id) \(.tags[0])"' | awk '$2 != "limpieza" && !visto[$2]++ {next} {print "l/copias/snapshots/" $1}' > "$W/tapar.txt"
-MC_CONFIG_DIR="$W/mcl" mc alias set l "http://127.0.0.1:$PM" llaveb2 llaveb2secreta >/dev/null 2>&1; MC_CONFIG_DIR="$W/mcl" xargs -n 50 mc rm --quiet < "$W/tapar.txt" >/dev/null 2>&1
+MC_CONFIG_DIR="$W/mcl" xargs -n 50 mc rm --quiet < "$W/tapar.txt" >/dev/null 2>&1
 [ "$(r3 snapshots --json | jq length)" = 2 ]; si $? "el ladron esconde todo menos la primera de cada tipo, y las listas"
 real r-rojo "${BASE[@]}"; alerta 'no esta la lista.*no hay copias de base entre el'; si $? "el siguiente respaldo avisa"; real r-rojo2 "${BASE[@]}"; alerta 'no esta la lista'; si $? "y el de despues tambien"
 real r-rojo3 env PRIMERA_VEZ=si "${ARCH[@]}"; a=1; alerta '' && dice 'no cuenta' && a=0; real r-casilla env PRIMERA_LIMPIEZA=si "${LIMP[@]}"; [ $a = 0 ] && alerta 'no esta la lista' && dice 'la casilla no sirve' && dice 'no es la primera limpieza'; si $? "y si el dueño marca entonces las casillas, no lo aceptan"
@@ -376,7 +379,7 @@ clona r-buena r8; Z=$(($(date +%s) + 40 * D)); corre h1 $Z "${BASE[@]}"; corre h
 [ "$a$b$RC" = 000 ]; si $? "si se descubrio tarde (40 dias): el 1 y el 2 avisan de la lista vieja hasta que el 3 corre con su casilla"
 
 # Las casillas de "primera vez" contra un bucket de verdad, con versiones y con la llave que no puede borrar.
-env MC_CONFIG_DIR="$W/mc" mc mb --with-lock m/estreno >/dev/null 2>&1; E=(env B2_BUCKET=estreno RESTIC_REPOSITORY="s3:$B2_PUNTO/estreno")
+bucket_nuevo estreno; E=(env B2_BUCKET=estreno RESTIC_REPOSITORY="s3:$B2_PUNTO/estreno")
 real n-0 "${E[@]}" "${BASE[@]}"; [ $RC -ne 0 ] && dice 'no hay almacen de copias' && ! dice 'marcando'; a=$?
 real n-1 "${E[@]}" CREAR_ALMACEN=si "${BASE[@]}"; b=$RC; dice 'antes se miro que en el bucket no hubiera otro escondido' || b=9; real n-2 "${E[@]}" PRIMERA_VEZ=si "${ARCH[@]}"; c=$RC; real n-3 "${E[@]}" PRIMERA_LIMPIEZA=si "${LIMP[@]}"
 [ "$a$b$c$RC" = 0000 ] && dice 'se acepto SOLO esto: que esta es la primera limpieza'; si $? "bucket nuevo: sin casilla no crea nada; con las tres casillas de PASOS-EDGAR.md, parte 8, estrena en verde"
@@ -417,6 +420,112 @@ n="$(MC_CONFIG_DIR="$W/mcl" mc ls --versions --json --recursive l/dos/snapshots/
 Z=$(($(date +%s) + 2 * D + 6 * H)); corre d-4 "$Z" "${E[@]}" "${BASE[@]}"; alerta 'no hay copias de base entre el'; d=$?; corre d-5 $((Z + 60)) "${E[@]}" "${ARCH[@]}"; corre d-6 $((Z + 6 * H)) "${E[@]}" "${BASE[@]}"; alerta '.*hueco ya avisado'; e=$?
 corre d-7 $((Z + 6 * H + 120)) "${E[@]}" PRIMERA_LIMPIEZA=si "${LIMP[@]}"; g=$RC; dice 'se acepto SOLO esto: un hueco sin copias de base.*se miro que en el bucket no hay nada escondido ni tapado de despues del' || g=9
 corre d-8 $((Z + 12 * H)) "${E[@]}" "${BASE[@]}"; [ "$a$b$c$d$e$g$RC" = 0000000 ] && [ "${n:-0}" -gt 0 ]; si $? "dos dias sin GitHub en un bucket de verdad: la casilla acepta el hueco aunque debajo esten las ${n:-0} copias viejas que quito la limpieza (son de antes de su lista)"
+
+echo "== nombres plantados: el ladron sube archivos con el nombre que quiere"
+# Un S3 con nombres planos, como los de Backblaze: aquí caben a la vez "config" y "config/x".
+PN=$((PM + 1)); PQ=$((PM + 2)); PC=$((PM + 3)); A="$(printf 'a%.0s' {1..64})"; V=-v2027-01-01-000000-000
+python3 -I "$AQUI/s3-plano.py" "$PN" >/dev/null 2>"$W/plano.log" & procesos+=($!)
+python3 -I "$AQUI/s3-de-paso.py" "$PQ" "$PM" calla >/dev/null 2>"$W/calla.log" & procesos+=($!)
+python3 -I "$AQUI/s3-de-paso.py" "$PC" "$PM" corta >/dev/null 2>"$W/corta.log" & procesos+=($!)
+sleep 1
+en() { E=(env "B2_PUNTO=http://127.0.0.1:$1" "B2_BUCKET=$2" "RESTIC_REPOSITORY=s3:http://127.0.0.1:$1/$2"); }   # en PUERTO BUCKET: los trabajos, contra ese bucket
+subir() { curl -sS -o /dev/null -X PUT "${@:2}" --data-binary @- "http://127.0.0.1:$PN/plano/$(python3 -I -c 'import sys, urllib.parse as u; print(u.quote(sys.argv[1], safe="/"))' "$1")"; }
+curl -sS -o /dev/null -X PUT "http://127.0.0.1:$PN/plano"; en "$PN" plano
+( export RCLONE_CONFIG=/dev/null RCLONE_S3_PROVIDER=Other RCLONE_S3_ENDPOINT="http://127.0.0.1:$PN" RCLONE_S3_ACCESS_KEY_ID=llaveb2 RCLONE_S3_SECRET_ACCESS_KEY=x RCLONE_S3_REGION=us-east-1 RCLONE_S3_NO_CHECK_BUCKET=true; rclone copy "$W/sano" :s3:plano --transfers 16 ) >"$W/plano-sube.log" 2>&1; a=$?
+real p-1 "${E[@]}" "${BASE[@]}"; b=$RC; real p-2 "${E[@]}" "${ARCH[@]}"; c=$RC; real p-3 "${E[@]}" "${LIMP[@]}"; [ "$a$b$c$RC" = 0000 ]; si $? "un domingo normal en un S3 de nombres planos"
+real p-4 "${E[@]}" "${BASE[@]}"; UNA="$(sed -n 's/.*guardada y cifrada: //p' "$W/reg/p-4.log")"; larga="$("${E[@]}" AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=x RESTIC_PASSWORD="$RESTIC_CLAVE" restic snapshots --json | jq -r --arg n "$UNA" '.[].id | select(startswith($n))')"
+sleep 1.1; real p-5 "${E[@]}" "$S/rescatar-escondidos.sh" "$(date -u +%FT%TZ)" "$W/p-limpio"; a=$RC; real p-6 "${E[@]}" "$S/rescatar-escondidos.sh" "$UNA" "$W/p-limpio-una"; [ "$a$RC" = 00 ]; si $? "los dos rescates, sin nada plantado: completos"
+while IFS= read -r n; do echo basura | subir "$n"; done <<OTRO
+nota$V
+config$V
+keys/$A$V
+index/$A$V
+snapshots/$A$V
+snapshots/$larga-v2020-01-01-000000-000
+data/aa/$A$V
+locks/$A$V
+prueba-de-borrado$V.txt
+snapshots
+data
+data/aa
+/config
+config/x
+snapshots//$A
+snapshots/
+../../fuera
+snapshots/../../fuera
+snapshots／$A
+．．/x
+-rf --delete
+snapshots/*[a]?{}
+ñandú 😀/a b.txt
+$(printf 'x%.0s' {1..900})
+data/zz/$A
+data/aa/$A
+OTRO
+echo basura | subir $'snapshots/dos\nlineas'; echo basura | subir $'malo\x01'
+echo basura | subir "data/bb/${A//a/b}" -H 'x-amz-server-side-encryption-customer-algorithm: AES256'   # cerrado con llave de quien lo subio: se ve, pero no se deja bajar
+echo basura | subir "keys/${A//a/f}" -H 'x-amz-server-side-encryption-customer-algorithm: AES256'
+python3 -I - "$W"/sano/keys/* "$W/llaves-de-otro" <<'FIN'
+import hashlib, json, os, sys
+# Llaves como las de restic, cada una con la huella de lo suyo por nombre, pero de otra contraseña. Van
+# después de la buena, que es la primera que prueban los trabajos: a ellos no los paran.
+buena = open(sys.argv[1], "rb").read(); k = json.loads(buena); os.makedirs(sys.argv[2]); n = i = 0
+while n < 30:
+    i += 1; k["hostname"] = f"otro{i}"; d = k["data"]; k["data"] = d[4:-4] + d[:4] + d[-4:] if i % 5 else "roto"
+    t = json.dumps(k).encode(); h = hashlib.sha256(t).hexdigest()
+    if h > hashlib.sha256(buena).hexdigest(): open(f"{sys.argv[2]}/{h}", "wb").write(t); n += 1
+FIN
+for l in "$W/llaves-de-otro"/*; do subir "keys/${l##*/}" < "$l"; done
+echo basura | subir "snapshots/${UNA}${A:8}" -H 'x-amz-server-side-encryption-customer-algorithm: AES256'; curl -sS -o /dev/null -X DELETE "http://127.0.0.1:$PN/plano/snapshots/${UNA}${A:8}"
+seq -f 'url = "http://127.0.0.1:'"$PN"'/plano/snapshots/'"$A"'-v2027-01-01-000000-%03g"' 1 999 | sed 's/$/\nrequest = PUT\ndata = x\noutput = \/dev\/null/' > "$W/muchos.txt"; curl -sS --config "$W/muchos.txt" >/dev/null 2>&1
+sleep 1.1; real p-7 "${E[@]}" "$S/rescatar-escondidos.sh" "$(date -u +%FT%TZ)" "$W/p-plantado"; [ $RC -eq 0 ] && dice 'entero y completo' && diff -r "$W/p-limpio" "$W/p-plantado" >/dev/null; si $? "con treinta nombres plantados y mil mas: el rescate por hora trae lo mismo que sin ellos, archivo por archivo"
+real p-8 "${E[@]}" "$S/rescatar-escondidos.sh" "$UNA" "$W/p-plantado-una"; [ $RC -eq 0 ] && dice "la copia $UNA viene entera" && diff -r "$W/p-limpio-una" "$W/p-plantado-una" >/dev/null; si $? "y por numero, tambien"
+real p-9 "${E[@]}" "${BASE[@]}"; a=$RC; real p-10 "${E[@]}" "${ARCH[@]}"; b=$RC; real p-11 "${E[@]}" "${LIMP[@]}"; c=$RC; real p-12 "${E[@]}" "$S/ver-copias.sh"; [ "$a$b$c$RC" = 0000 ]; si $? "y los trabajos 1, 2, 3 y 6 siguen en verde, sin falsas alarmas"
+echo basura | subir "snapshots/${A//a/c}/x"; sleep 1.1; real p-14 timeout 60 "${E[@]}" "$S/rescatar-escondidos.sh" "$(date -u +%FT%TZ)" "$W/p-dentro"; [ $RC -eq 0 ] && dice 'entero y completo'; a=$?; real p-15 timeout 60 "${E[@]}" "$S/ver-copias.sh"; [ $RC -ne 0 ] && [ $a = 0 ]; si $? "un archivo metido dentro de una copia que no existe: los trabajos salen en rojo, y el rescate sale entero"
+curl -sS -o /dev/null -X DELETE "http://127.0.0.1:$PN/plano/snapshots/$larga"; echo basura | subir "snapshots/$larga"; curl -sS -o /dev/null -X DELETE "http://127.0.0.1:$PN/plano/snapshots/$larga"
+real p-13 "${E[@]}" "$S/rescatar-escondidos.sh" "$UNA" "$W/p-escondida"; [ $RC -eq 0 ] && dice "la copia $UNA viene entera"; si $? "y si ademas esconde y tapa esa copia, por numero sale la buena"
+a=0; while IFS= read -r m; do grep -qF -- "$m" "$G" || { echo "        falta en RESTAURAR.md: $m"; false; } || a=9; done < <(grep -oE '(falla|echo) "[^"]*"' "$S/rescatar-escondidos.sh" | sed -E 's/^(falla|echo) "//; s/"$//; s/ .?\$\{?[A-Za-z_0-9]+\}?.*//; s/[.:(].*//; s/ +$//' | awk 'length > 8')
+[ "$a" = 0 ]; si $? "todo lo que puede decir el rescate cuando falla esta en RESTAURAR.md"
+
+echo "== si Backblaze no enseñara lo que hay debajo"
+bucket_nuevo mudo; en "$PQ" mudo
+real q-1 "${E[@]}" CREAR_ALMACEN=si "${BASE[@]}"; [ $RC -ne 0 ] && dice 'Backblaze no enseña lo que esta escondido.*no se crea un almacen nuevo.*NO SIGAS' && ! ladron stat l/mudo/config >/dev/null 2>&1; si $? "el primer dia: el trabajo 1 se para antes de crear nada y dice NO SIGAS"
+en "$PM" mudo; real q-2 "${E[@]}" CREAR_ALMACEN=si "${BASE[@]}"; a=$RC; en "$PQ" mudo; real q-3 "${E[@]}" PRIMERA_VEZ=si "${ARCH[@]}"; [ "$a" = 0 ] && alerta "no habia ninguna copia anterior" && dice "no cuenta esta vez: no se pudo mirar .*Backblaze no enseña"; b=$?
+real q-4 "${E[@]}" PRIMERA_LIMPIEZA=si "${LIMP[@]}"; [ $b = 0 ] && alerta 'no esta la lista.*no se pudo mirar si en el bucket hay copias o listas escondidas: Backblaze no enseña'; si $? "y si callara despues, las casillas del 2 y del 3 no cuentan"
+cuenta() { real "$1" "${E[@]}" bash -c 'source "$1/comun.sh"; empezar cuenta; SOLO_MIRAR=si usar_restic; echo "debajo: $(escondido "$2")"' _ "$S" "${2:-0}"; sed -n 's/^debajo: //p' "$W/reg/$1.log"; }
+en "$PM" mudo; a="$(cuenta q-5)"; en "$PQ" mudo; b="$(cuenta q-6)"; [ "$a:$b" = "0:" ]; si $? "un almacen con una sola copia: con el bucket normal se puede mirar (0 debajo); con el que calla, no (nunca dice 0)"
+echo x | ladron pipe --quiet "l/mudo/locks/$A$V" >/dev/null 2>&1; [ -z "$(cuenta q-7)" ]; si $? "ni aunque alguien suba un candado con nombre de version escondida"; ladron rm --quiet "l/mudo/locks/$A$V" >/dev/null 2>&1
+# El hueco fabricado (esconder ocho copias y esperar a que el dueño marque la casilla), con el bucket que calla.
+desde_sano() { env MC_CONFIG_DIR="$W/mc" mc mb --with-lock "m/$1" >/dev/null 2>&1; env MC_CONFIG_DIR="$W/mc" mc mirror --quiet "$W/sano" "m/$1" >/dev/null 2>&1; en "$PM" "$1"
+  real "$1-1" "${E[@]}" "${BASE[@]}"; a=$RC; real "$1-2" "${E[@]}" "${ARCH[@]}"; b=$RC; real "$1-3" "${E[@]}" "${LIMP[@]}"; [ "$a$b$RC" = 000 ] || echo "  MAL   el domingo de $1"; HOY="$(date +%s)"; sleep 1.1; }
+ultimas() { "${E[@]}" AWS_ACCESS_KEY_ID="$B2_LLAVE_ID" AWS_SECRET_ACCESS_KEY="$B2_LLAVE_SECRETA" RESTIC_PASSWORD="$RESTIC_CLAVE" restic snapshots --tag base --json | jq -r --argjson n "$1" 'sort_by(.time)[-$n:][].id'; }
+desde_sano falso; for k in 1 2 3 4 5 6 7 8; do corre "q-c$k" $((HOY + k * 6 * H)) "${E[@]}" "${BASE[@]}"; done; corre q-ca $((HOY + 44 * H)) "${E[@]}" "${ARCH[@]}"
+ultimas 8 | while read -r i; do ladron rm --quiet "l/falso/snapshots/$i" >/dev/null 2>&1; done
+en "$PQ" falso; corre q-8 $((HOY + 54 * H)) "${E[@]}" "${BASE[@]}"; alerta '.*no hay copias de base entre el'; a=$?; corre q-9 $((HOY + 54 * H + 600)) "${E[@]}" PRIMERA_LIMPIEZA=si "${LIMP[@]}"; [ $a = 0 ] && alerta '.*no se pudo mirar si en el bucket hay copias o listas escondidas: Backblaze no enseña' && ! dice 'se acepto'; si $? "un hueco fabricado escondiendo ocho copias: con el bucket que calla, la casilla del 3 no lo acepta"
+en "$PM" falso; corre q-10 $((HOY + 54 * H + 700)) "${E[@]}" PRIMERA_LIMPIEZA=si "${LIMP[@]}"; alerta '.*la casilla no sirve \(debajo, en el bucket, hay 8 copias'; si $? "y con el normal, tampoco, y dice cuantas hay debajo"
+
+# A los 400 dias el archivo de prueba se borra de verdad. Desde entonces se prueba con los candados que restic quita ("falso" nunca lo tuvo).
+real q-11 "${E[@]}" bash -c 'source "$1/comun.sh"; empezar x; SOLO_MIRAR=si usar_restic; bucket; debajo "locks/**" "prueba-de-borrado*"; probar_debajo' _ "$S"; [ $RC -eq 0 ] && dice 'un candado que restic ya quito'; si $? "sin el archivo de prueba, lo mismo se prueba con un candado quitado"
+
+echo "== copias subidas dos veces por un corte de internet"
+bucket_nuevo corte; en "$PC" corte
+real c-1 "${E[@]}" CREAR_ALMACEN=si "${BASE[@]}"; a=$RC; real c-2 "${E[@]}" PRIMERA_VEZ=si "${ARCH[@]}"; b=$RC; real c-3 "${E[@]}" PRIMERA_LIMPIEZA=si "${LIMP[@]}"
+n="$(ladron ls --versions --json --recursive l/corte/ 2>/dev/null | jq -rs 'map(select(.key | test("^(config|(keys|snapshots)/)"))) | group_by(.key) | map(select(length > 1)) | length')"
+[ "$a$b$RC" = 000 ] && [ "$n" = 3 ]; si $? "el primer dia, con el config, la llave y la primera copia subidos dos veces ($n de 3): las tres casillas valen igual"
+desde_sano repe; a="$(cuenta c-4)"; ultimas 1 > "$W/repe.txt"; i="$(cat "$W/repe.txt")"
+"${E[@]}" AWS_ACCESS_KEY_ID="$B2_LLAVE_ID" AWS_SECRET_ACCESS_KEY="$B2_LLAVE_SECRETA" RESTIC_PASSWORD="$RESTIC_CLAVE" restic cat config >/dev/null 2>&1
+ladron cat "l/repe/snapshots/$i" > "$W/buena.bin" 2>/dev/null; ladron pipe --quiet "l/repe/snapshots/$i" < "$W/buena.bin" >/dev/null 2>&1; b="$(cuenta c-5)"
+Z=$((HOY + 2 * D + 6 * H)); corre c-6 "$Z" "${E[@]}" "${BASE[@]}"; alerta 'no hay copias de base entre el'; c=$?; corre c-7 $((Z + 60)) "${E[@]}" "${ARCH[@]}"; corre c-8 $((Z + 6 * H)) "${E[@]}" "${BASE[@]}"
+corre c-9 $((Z + 6 * H + 120)) "${E[@]}" PRIMERA_LIMPIEZA=si "${LIMP[@]}"; [ "$c$RC" = 00 ] && [ "$a" = "$b" ] && dice 'se acepto SOLO esto: un hueco sin copias de base'; si $? "la ultima copia subida dos veces, y luego dos dias sin GitHub: la casilla del 3 acepta el hueco ($a debajo antes, $b despues)"
+# Y no sirve para esconder: solo se perdona si lo de debajo es igual a lo que se ve y eso es lo bueno.
+desde_sano tapa; a="$(cuenta c-10)"; ultimas 3 > "$W/tapa.txt"; i="$(sed -n 1p "$W/tapa.txt")"; j="$(sed -n 2p "$W/tapa.txt")"; k="$(sed -n 3p "$W/tapa.txt")"
+ladron cat "l/tapa/snapshots/$i" > "$W/i.bin" 2>/dev/null; ladron pipe --quiet "l/tapa/snapshots/$i" < "$W/i.bin" >/dev/null 2>&1; ladron rm --quiet "l/tapa/snapshots/$i" >/dev/null 2>&1; b="$(cuenta c-11)"   # la repite y luego la esconde
+ladron cat "l/tapa/snapshots/$j" > "$W/j.bin" 2>/dev/null; head -c "$(stat -c %s "$W/j.bin")" /dev/urandom > "$W/mala.bin"; for x in 1 2; do ladron pipe --quiet "l/tapa/snapshots/$j" < "$W/mala.bin" >/dev/null 2>&1; done; c="$(cuenta c-12)"   # la tapa dos veces con la misma basura, del mismo tamaño
+ladron rm --quiet "l/tapa/snapshots/$j" >/dev/null 2>&1; ladron pipe --quiet "l/tapa/snapshots/$j" < "$W/mala.bin" >/dev/null 2>&1; ladron pipe --quiet "l/tapa/snapshots/$j" < "$W/j.bin" >/dev/null 2>&1; d="$(cuenta c-13)"   # y pone otra vez la buena encima de la basura
+h="$(ladron ls --versions --json "l/tapa/snapshots/$k" 2>/dev/null | jq -rs '.[0].lastModified | gsub("[:.]"; "") | .[0:10] + "-" + .[11:17] + "-" + (.[17:20] | rtrimstr("Z"))')"
+ladron cat "l/tapa/snapshots/$k" > "$W/k.bin" 2>/dev/null; ladron rm --quiet "l/tapa/snapshots/$k" >/dev/null 2>&1; ladron pipe --quiet "l/tapa/snapshots/$k-v$h" < "$W/k.bin" >/dev/null 2>&1; e="$(cuenta c-14)"   # la esconde y pone un archivo a la vista que se llama como su version escondida
+[ "$b" = $((a + 2)) ] && [ "$c" = $((a + 4)) ] && [ "$d" = $((a + 5)) ] && [ "$e" -gt "$d" ]; si $? "y no sirve para esconder: repetida y escondida, tapada con basura del mismo tamaño o con un nombre imitado, todo cuenta ($a, $b, $c, $d, $e)"
 
 if [ "${DIAS:-80}" -gt 0 ]; then
 echo "== vida normal: ${DIAS:-80} dias con el horario de verdad"

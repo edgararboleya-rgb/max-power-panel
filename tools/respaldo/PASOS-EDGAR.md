@@ -196,6 +196,12 @@ Los tres primeros traen una casilla que se marca **esta vez y nunca más** (la d
 bucket no haya nada escondido debajo y escribe qué aceptó (`se acepto SOLO esto: ...`). Marcada
 otro día no tapa ningún aviso: si hay algo escondido, la casilla no cuenta.
 
+El 1, antes de crear nada, prueba algo que **solo se puede saber con tu cuenta de verdad**: que
+Backblaze enseña lo escondido y deja traerlo de vuelta. De eso depende poder rescatar las copias
+si te roban la llave. (Se probó con un almacén de imitación, no con Backblaze.) Si sale rojo con
+`Backblaze no enseña lo que esta escondido`, córrelo otra vez; si se repite, **no sigas** y
+pásale esa línea a Claude.
+
 1. **1 Respaldo de la base**, marcando **"Marcar SOLO la primera vez"**.
 2. **2 Respaldo de los archivos**, marcando **"Marcar SOLO la primera vez"**.
 3. **3 Limpieza semanal**, marcando **"Marcar SOLO la primera limpieza..."**. Deja anotada la
@@ -226,7 +232,7 @@ TERMINO BIEN
 
 (Los números serán los tuyos.) En healthchecks.io los cuatro quedan en verde.
 
-**Prueba la contraseña del papel (3 min). No te la saltes:** GitHub usa la que pegaste
+**Prueba la contraseña del papel y lo escondido (3 min). No te la saltes:** GitHub usa la que pegaste
 en el secreto. Si ahí se coló un error, o lo hay en el papel, todo saldría en verde y te
 enterarías el día malo.
 
@@ -240,7 +246,16 @@ enterarías el día malo.
 
 2. Pide cinco valores. Los cuatro primeros, pégalos de tu gestor. La `RESTIC_CLAVE`,
    **escríbela mirando el papel** (no se ve mientras escribes).
-3. Bien: `la contraseña que escribiste SI abre las copias`. No baja nada.
+3. Bien: salen **estas dos líneas** (con la hora delante). No baja ninguna copia.
+
+   ```
+   la contraseña que escribiste SI abre las copias (la ultima de la base es del ...)
+   lo escondido SI se ve y SI se puede traer de vuelta (probado con el archivo de prueba escondido)
+   ```
+
+   Si la segunda no sale, o dice `NO SIGAS`: corre otra vez la última línea del paso 1. Si se
+   repite, avísale a Claude **ese mismo día**: las copias se guardan, pero si alguien las
+   escondiera no se podrían rescatar con esta guía.
 4. Si dice `no es la de este almacen`, prueba otra vez pegando la del gestor. Si esa abre,
    el papel está mal: corrígelo. Si tampoco abre, avísale a Claude **ese mismo día**: hay
    que empezar el almacén de nuevo ahora que no se pierde nada.
@@ -262,7 +277,9 @@ prueba desde **Integrations** → tu correo → **Test**. Si no llega, mira en s
 - **Cada mes** (30 minutos): el ensayo entero de `RESTAURAR.md`, parte B, y al final
   comparar la copia más vieja, fecha y número, con la del papel. Ponlo en el calendario.
 - **Cada tres meses** (3 minutos): prueba otra vez la contraseña del papel, como al final
-  de la parte 8. Verla escrita no basta: hay que comprobar que abre.
+  de la parte 8. Verla escrita no basta: hay que comprobar que abre. Tienen que salir las mismas
+  dos líneas. (Pasados unos 13 meses, la segunda termina en `un candado que restic ya quito`: está
+  bien.)
 - Si llega un correo de healthchecks.io o de GitHub, no lo dejes para después: abre el trabajo
   en rojo. Si dice `ALERTA`, haz la parte E aunque el siguiente haya salido verde. Lo que alguien
   esconda se puede recuperar durante 400 días, pero cada día que pasa es más difícil saber

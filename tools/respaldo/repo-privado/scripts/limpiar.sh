@@ -52,15 +52,15 @@ else
   if [ "${ACEPTAR_FALTAN:-no}" = si ]; then
     paso "ACEPTADO A MANO (ACEPTAR_FALTAN=si), por quien ayuda al dueño: $aviso"
   else
-    mirar="No se limpio nada: no se pudo mirar si en el bucket hay copias o listas escondidas. $otra"
+    mirar="No se limpio nada: no se pudo mirar si en el bucket hay copias o listas escondidas:"
     if [ -n "$sin_lista" ] && [ "$FALTAN" -eq 0 ]; then
-      n="$(escondido)" || falla "ALERTA: $aviso. $mirar"
+      n="$(escondido)" || falla "ALERTA: $aviso. $mirar $(cat "$TRABAJO/sin-mirar.txt"). $otra"
       if [ "$n" -eq 0 ]; then acepta="que esta es la primera limpieza (se miro que en el bucket no hay ninguna copia ni lista escondida ni tapada)${acepta:+; $acepta}"
       else no="$sin_lista, y esta no es la primera limpieza: debajo, en el bucket, hay $n copias o listas escondidas o tapadas${no:+; $no}"; fi
     elif [ -z "$no" ]; then
       # Lo que se va a aceptar es de después de la última lista. Si de ese tiempo hay algo
       # escondido o tapado, no es solo que un trabajo no corriera: alguien lo escondió.
-      n="$(escondido "$desde")" || falla "ALERTA: $aviso. $mirar"
+      n="$(escondido "$desde")" || falla "ALERTA: $aviso. $mirar $(cat "$TRABAJO/sin-mirar.txt"). $otra"
       d="$(date -u -d "@$desde" +%FT%H:%M)"
       if [ "$n" -eq 0 ]; then acepta="$acepta (se miro que en el bucket no hay nada escondido ni tapado de despues del $d UTC)"
       else no="debajo, en el bucket, hay $n copias o listas escondidas o tapadas, subidas despues del $d UTC: no es solo que un trabajo no corriera"; fi

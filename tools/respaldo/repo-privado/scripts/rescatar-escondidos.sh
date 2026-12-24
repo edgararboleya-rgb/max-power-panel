@@ -19,44 +19,66 @@ fi
 [ ! -e "$2" ] || falla "ya existe la carpeta $2. Borrala primero: rm -rf $2"
 exige B2_PUNTO B2_BUCKET B2_LLAVE_ID B2_LLAVE_SECRETA RESTIC_CLAVE
 SIN_AVISO=si; AVISO_URL=''; empezar "Rescate del almacen como estaba el $1"
-B2_REGION="${B2_REGION:-$(sed -E 's#^(https?://)?s3\.([^.]+)\..*#\2#' <<<"$B2_PUNTO")}"
-[[ "$B2_PUNTO" == http* ]] || B2_PUNTO="https://$B2_PUNTO"
-remoto B2 B2
+direccion; bucket
 if [ -n "$num" ]; then
   # Todas las veces que se subió ese archivo, también las escondidas. La buena es la que
   # restic subió: su nombre es la huella (sha256) de lo que lleva dentro. Así no engaña
-  # quien la tapó con basura enseguida, ni aunque fuera en el mismo segundo.
-  RCLONE_CONFIG_B2_VERSIONS=true rclone lsjson --files-only --no-mimetype "B2:$B2_BUCKET/snapshots" >"$TRABAJO/veces.json" 2>"$REGISTRO/veces.txt" \
-    || { mostrar_error "$REGISTRO/veces.txt"; falla "no se pudo mirar que hay debajo en el bucket. Corre esto otra vez"; }
-  jq -r --arg n "$num" '[.[] | select(.Path | startswith($n))] | sort_by(.ModTime)[] | "\(.ModTime) \(.Path)"' "$TRABAJO/veces.json" > "$TRABAJO/veces.txt"
+  # quien la tapó con basura enseguida, ni aunque fuera en el mismo segundo. Una que no se
+  # pueda bajar no para el rescate: puede ser un archivo puesto a propósito. Se prueba con las demás.
+  debajo 'snapshots/**' || { mostrar_error "$REGISTRO/debajo.txt"; falla "no se pudo mirar que hay debajo en el bucket. Corre esto otra vez"; }
+  jq -r --arg n "snapshots/$num" 'map(select(.n | startswith($n))) | sort_by(.hora)[] | [.hora, .n, .ruta] | @tsv' "$TRABAJO/debajo.json" > "$TRABAJO/veces.txt"
   [ -s "$TRABAJO/veces.txt" ] || falla "en el bucket no esta la copia $num, ni debajo. Mira el numero; si esta bien, pide ayuda"
-  buena=''
-  while read -r hora archivo; do
-    RCLONE_CONFIG_B2_VERSIONS=true rclone copyto "B2:$B2_BUCKET/snapshots/$archivo" "$TRABAJO/esa" --log-level ERROR 2>"$REGISTRO/esa.txt" \
-      || { mostrar_error "$REGISTRO/esa.txt"; falla "no se pudo bajar la copia $num. Corre esto otra vez"; }
-    if [ "$(sha256sum < "$TRABAJO/esa" | cut -c1-64)" = "${archivo:0:64}" ]; then buena="$archivo"; break; fi
+  buena=''; sin_bajar=0
+  while IFS=$'\t' read -r hora n ruta; do
+    rm -f "$TRABAJO/esa"
+    version "$ruta" "$TRABAJO/esa" || { sin_bajar=$((sin_bajar + 1)); continue; }
+    if [ "$(huella "$TRABAJO/esa")" = "${n#snapshots/}" ]; then buena="${n#snapshots/}"; break; fi
   done < "$TRABAJO/veces.txt"
-  [ -n "$buena" ] || falla "la copia $num esta debajo en el bucket, pero ninguna de sus versiones es la que subio el respaldo. Pide ayuda"
+  if [ -z "$buena" ]; then
+    [ "$sin_bajar" -eq 0 ] || { mostrar_error "$REGISTRO/version.txt"; falla "no se pudo bajar la copia $num. Corre esto otra vez; si se repite, pide ayuda"; }
+    falla "la copia $num esta debajo en el bucket, pero ninguna de sus versiones es la que subio el respaldo. Pide ayuda"
+  fi
   ahora=$(( $(date -d "$hora" +%s) + 1 )); hora="$(date -u -d "@$ahora" +%FT%TZ)"
   paso "la copia $num se subio a las $hora"
 fi
-export RCLONE_CONFIG_B2_VERSION_AT="$hora"
-# "locks" son los candados de trabajos de entonces: con ellos restic se quedaría esperando.
-callado bajar rclone copy "B2:$B2_BUCKET" "$2" --exclude 'locks/**' --transfers 16 --log-level ERROR || falla "no se pudo bajar"
-mkdir -p "$2/locks" "$2/snapshots"
+# Quien tenga la llave puede subir archivos con cualquier nombre, y uno solo que no se deje
+# bajar pararía el rescate entero. Por eso no se baja "todo lo del bucket", sino lo que es del
+# almacén: primero lo que tiene nombre de restic (sin "locks", los candados de trabajos de
+# entonces: con ellos restic se quedaría esperando)...
+otra="Borra la carpeta (rm -rf $2) y corre esto otra vez; si se repite, pide ayuda. Ver RESTAURAR.md, parte E."
+callado bajar como_estaba "$hora" "$2" --include '/config' --include '/{index,snapshots}/{{[0-9a-f]{64}}}' || falla "no se pudo bajar la lista de copias. $otra"
+# Las llaves, aparte: restic las prueba por orden de nombre y se queda con la primera que abre, así
+# que las que ponga otro detrás de la buena no se notan en ningún trabajo. Aquí se prueban igual,
+# una por una, y se queda solo la que abre; que alguna no se deje bajar no para el rescate.
+como_estaba "$hora" "$TRABAJO/llaves" --include '/keys/{{[0-9a-f]{64}}}' >"$REGISTRO/bajar-llaves.txt" 2>&1 || true
+mkdir -p "$2/keys" "$2/locks" "$2/snapshots" "$2/index" "$2/data" "$TRABAJO/indices"
 # La copia pedida va SIEMPRE por la versión buena: a esa hora podía estar ya escondida o tapada.
-[ -z "$num" ] || cp -f "$TRABAJO/esa" "$2/snapshots/${buena:0:64}"
+[ -z "$num" ] || cp -f "$TRABAJO/esa" "$2/snapshots/$buena"
 export RESTIC_REPOSITORY="$2" RESTIC_PASSWORD="$RESTIC_CLAVE" RESTIC_CACHE_DIR="$TRABAJO/cache"
-otra="Borra la carpeta (rm -rf $2) y prueba con la hora de una limpieza ANTERIOR. Ver RESTAURAR.md, parte E."
-[ -z "$num" ] || otra="Pide ayuda: la copia sigue debajo en el bucket."
-callado abrir restic check --read-data --no-lock || falla "lo rescatado no esta entero. $otra"
-revisar_copias "$ahora" || falla "$PORQUE. $otra"
+malo="Borra la carpeta (rm -rf $2) y prueba con la hora de una limpieza ANTERIOR. Ver RESTAURAR.md, parte E."
+[ -z "$num" ] || malo="Pide ayuda: la copia sigue debajo en el bucket."
+abre=no
+for l in "$TRABAJO/llaves/keys/"*; do
+  [ -f "$l" ] && [ "$(huella "$l")" = "${l##*/}" ] || continue
+  cp "$l" "$2/keys/"
+  if restic cat config --no-lock >"$REGISTRO/abrir.txt" 2>&1; then abre=si; break; fi
+  rm -f "$2/keys/${l##*/}"
+done
+[ "$abre" = si ] || falla "lo rescatado no se abre con esa RESTIC_CLAVE. Mira que este bien escrita. Si lo esta: $malo"
+# ...y luego los bultos que nombran sus índices, que van cifrados y firmados: esos nombres no los pone nadie de fuera.
+indice() { restic cat index "$1" --no-lock > "$TRABAJO/indices/$1"; }
+export -f indice
+callado indices xargs -r -n 1 -P 4 bash -c 'indice "$1"' _ < <(find "$2/index" -type f -printf '%f\n') || falla "lo rescatado no esta entero. $malo"
+find "$TRABAJO/indices" -type f -exec cat {} + | jq -r '.packs[]?.id | "data/" + .[0:2] + "/" + .' | LC_ALL=C sort -u > "$TRABAJO/bultos.txt"
+callado bajar-bultos como_estaba "$hora" "$2" --files-from-raw "$TRABAJO/bultos.txt" || falla "no se pudieron bajar los bultos de las copias. $otra"
+callado leer-todo restic check --read-data --no-lock || falla "lo rescatado no esta entero. $malo"
+revisar_copias "$ahora" || falla "$PORQUE. $malo"
 for t in base archivos; do
   jq -r --arg t "$t" --argjson ahora "$ahora" '[.[] | select(.tags[0] == $t)] | sort_by(.time) | "trae \(length) copias de \($t)"
     + if length == 0 then "" else ": de \(.[0].time[0:10]) (numero \(.[0].short_id)) a \(.[-1].time[0:16]) UTC, \(($ahora - (.[-1].time[0:19] + "Z" | fromdate)) / 3600 | floor) h antes de la hora del rescate" end' "$TRABAJO/copias.json"
 done
 if [ -n "$num" ]; then
-  jq -e --arg n "$num" 'any(.[]; .id | startswith($n))' "$TRABAJO/copias.json" >/dev/null || falla "la copia $num no viene. $otra"
+  jq -e --arg n "$num" 'any(.[]; .id | startswith($n))' "$TRABAJO/copias.json" >/dev/null || falla "la copia $num no viene. $malo"
   paso "la copia $num viene entera en $2"
   exit 0
 fi
@@ -72,5 +94,5 @@ else
     elif [ -n "$h" ]; then mal="la copia mas nueva de $t es de $h horas antes de la hora que pusiste"; fi
   done
 fi
-[ -z "$mal" ] || falla "lo rescatado esta INCOMPLETO: $mal. $otra"
+[ -z "$mal" ] || falla "lo rescatado esta INCOMPLETO: $mal. $malo"
 paso "almacen rescatado, entero y completo en $2"

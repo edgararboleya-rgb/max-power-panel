@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # =====================================================================
 # bajar-copia.sh clave — solo prueba que la contraseña que guardas abre las
-# copias; no baja nada.
+# copias, y que en Backblaze se ve lo escondido y se puede traer de vuelta (de
+# eso depende el rescate de RESTAURAR.md, parte E). No baja ninguna copia.
 # bajar-copia.sh base|archivos [NUMERO] — baja una copia y la deja abierta
 # en una carpeta, para sacar un archivo suelto. Se corre a mano, en un
 # Codespace o en una computadora con restic. Pregunta las llaves (no se ven
@@ -24,6 +25,9 @@ if [ "$tipo" = clave ]; then
   id="$(ultima base)" || exit 1; [ -n "$id" ] || falla "la contraseña abre, pero no hay ninguna copia de la base"
   restic ls --no-lock --json "${id%% *}" 2>"$REGISTRO/ver.txt" | jq -se 'any(.name == "datos.sql")' >/dev/null || falla "no se pudo leer la copia"
   paso "la contraseña que escribiste SI abre las copias (la ultima de la base es del ${id#* })"
+  bucket; debajo 'locks/**' 'prueba-de-borrado*' || { mostrar_error "$REGISTRO/debajo.txt"; falla "no se pudo mirar lo escondido en Backblaze. Corre esto otra vez; si se repite, NO SIGAS: RESTAURAR.md, parte G"; }
+  con="$(probar_debajo)" || falla "NO SIGAS: Backblaze no enseña lo escondido, o no deja traerlo de vuelta. RESTAURAR.md, parte G"
+  paso "lo escondido SI se ve y SI se puede traer de vuelta (probado con $con)"
   exit 0
 fi
 usar_restic

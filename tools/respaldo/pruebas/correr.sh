@@ -62,6 +62,8 @@ export MC_CONFIG_DIR="$W/mc"
   echo '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::planos*","arn:aws:s3:::recibos*","arn:aws:s3:::vacio*"]}]}' > "$W/s3.json"
   mc admin policy create m b2 "$W/b2.json"; mc admin policy create m s3 "$W/s3.json"
   mc admin policy attach m b2 --user "$B2_LLAVE_ID"; mc admin policy attach m s3 --user "$S3_LLAVE_ID"
+  # Como lo deja crear-bucket-b2.sh: un archivo de prueba, subido y escondido con la llave del respaldo.
+  mc alias set b "http://127.0.0.1:$PM" "$B2_LLAVE_ID" "$B2_LLAVE_SECRETA"; printf prueba | mc pipe b/copias/prueba-de-borrado.txt && mc rm b/copias/prueba-de-borrado.txt
 } >"$W/mc.log" 2>&1; si $? "MinIO con versiones y cerrojo COMPLIANCE de 30 dias"
 mkdir -p "$W/fuente/planos/obra ñ [1]/a" "$W/fuente/recibos"
 for i in $(seq 1 60); do head -c $((RANDOM * 9 + 1)) /dev/urandom > "$W/fuente/planos/obra ñ [1]/a/plano \$$i*.pdf"; done
@@ -245,6 +247,9 @@ done
 printf '%s\n' "$B2_PUNTO" "$B2_BUCKET" "$B2_LLAVE_ID" "$B2_LLAVE_SECRETA" "$RESTIC_CLAVE" > "$W/pegar.txt"
 sinllaves() { env -u B2_PUNTO -u B2_BUCKET -u B2_LLAVE_ID -u B2_LLAVE_SECRETA -u RESTIC_CLAVE "$S/bajar-copia.sh" "$@"; }
 corre papel sinllaves clave < "$W/pegar.txt"; [ $RC -eq 0 ] && grep -q 'SI abre las copias' "$W/reg/papel.log"; si $? "probar la contraseña del papel: abre"
+grep -qF 'lo escondido SI se ve y SI se puede traer de vuelta (probado con el archivo de prueba escondido)' "$W/reg/papel.log" && grep -qF 'lo escondido SI se ve y SI se puede traer de vuelta' "$AQUI/../PASOS-EDGAR.md"; si $? "y de paso, que lo escondido se ve y se puede traer: la linea que pide PASOS-EDGAR.md, parte 8"
+python3 "$AQUI/s3-de-paso.py" $((P + 8)) "$PM" calla >/dev/null 2>&1 & procesos+=($!); sleep 1
+RESTIC_REPOSITORY="s3:http://127.0.0.1:$((P + 8))/copias" corre papel-mudo sinllaves clave < "$W/pegar.txt"; [ $RC -ne 0 ] && grep -q 'SI abre las copias' "$W/reg/papel-mudo.log" && grep -q 'NO SIGAS: Backblaze no enseña lo escondido' "$W/reg/papel-mudo.log" && grep -q 'NO SIGAS' "$AQUI/../PASOS-EDGAR.md" && grep -q 'Backblaze no enseña lo escondido' "$AQUI/../RESTAURAR.md"; si $? "si el bucket callara lo escondido: NO SIGAS, el primer dia, y las guias dicen que hacer"
 sed -i '$s/..$//' "$W/pegar.txt"; corre papel-mal sinllaves clave < "$W/pegar.txt"; [ $RC -ne 0 ] && grep -q 'no es la de este almacen' "$W/reg/papel-mal.log"; si $? "si al papel le faltan dos letras, se descubre"
 [ "$(grep -c 'cron.schedule' "$W/bajada-base/cron.sql")" = 2 ] && [ "$(find "$W/bajada-archivos/buckets" -type f | wc -l)" = 105 ]; si $? "y dentro esta todo"
 
