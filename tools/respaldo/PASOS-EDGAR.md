@@ -30,6 +30,7 @@ igual, busca el parecido; si no aparece, para y pregunta.
    gratis, y sin tarjeta o con un tope muy bajo las copias dejarían de subir. Serán unos 30
    o 40 centavos al mes (la cuenta está en `LEEME.md`). En **Caps & Alerts** pon un tope de
    almacenamiento que deje guardar al menos 200 GB, y revisa que tu correo reciba los avisos.
+   Ese tope es también lo más que podría llenarte, y cobrarte, quien robara la llave.
 4. Abre **Application Keys**. Toca **Generate New Master Application Key**.
    Verás dos valores: *keyID* y *applicationKey*. Cópialos a tu nota: se usan
    una vez, en la parte 4.

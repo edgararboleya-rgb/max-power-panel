@@ -141,7 +141,8 @@ pasos en GitHub y en Backblaze, y nadie más invitado al repositorio privado.**
    con el nombre y las etiquetas que quiera, esconder, tapar y volver a subir copias viejas, también
    justo a la hora del rescate. Se fía de lo que él no puede falsificar: cada archivo del almacén se
    llama como la huella de lo que lleva dentro, y las copias, sus listas y sus índices van firmados
-   con la contraseña. Lo que sobra lo aparta, y lo que falta lo busca debajo.
+   con la contraseña. Lo que sobra lo aparta, y lo que falta lo busca debajo. En el disco no guarda
+   nada sin comprobar: solo hace falta sitio para las copias de verdad y unos 200 MB más.
 8. Una casilla tampoco se fía: lo que hay debajo tiene que cuadrar con la lista de copias que el
    trabajo acaba de leer. Esconderlas para esa lectura y enseñarlas un momento después no sirve. Lo
    mismo subido dos veces por un corte de internet no se toma por algo escondido.
@@ -176,10 +177,14 @@ Todo lo escondido sigue debajo **400 días** desde que se escondió, y se rescat
   internet, y la copia de ese rato sube sin decir cuál era la anterior. Con eso solo no esconde más
   que lo de arriba: si esconde lo de antes de esa copia, cada trabajo dice `ALERTA`, y ninguna
   casilla lo quita.
-- **Llenar el almacén de archivos suyos.** No estorban a los respaldos, y el rescate los aparta (con
-  miles tarda más). Ningún trabajo lo dice, pero Backblaze los cobra hasta el tope que pusiste. Al
-  llegar a él las copias dejan de subir, y eso sí sale en rojo. Por eso el tope y sus avisos
-  (`PASOS-EDGAR.md`, parte 2).
+- **Llenar el almacén de archivos suyos.** No estorban a los respaldos. Ningún trabajo lo dice, pero
+  Backblaze los cobra hasta el tope que pusiste. Al llegar a él las copias dejan de subir, y eso sí
+  sale en rojo. Por eso el tope y sus avisos (`PASOS-EDGAR.md`, parte 2). El rescate los aparta sin
+  que llenen el disco: los comprueba mientras llegan y solo guarda los del almacén. Lo que sí
+  consigue es hacerlo **más lento y más caro**: para saber que son basura tiene que bajar los que por
+  tamaño podrían ser una copia (hasta 10 KB) o un índice (hasta 40 MB). Tu tope limita cuánto pesan,
+  no cuántos son. Aquí, sin internet de por medio, 20,000 archivos chicos le costaron 14 segundos, y
+  200,000, minuto y medio; por internet será más, y con millones, horas. Va diciendo por dónde va.
 - **Volver a poner copias viejas** que la limpieza ya había quitado: no se pierde nada, el
   rescate las aparta y lo dice, y la limpieza siguiente las quita otra vez. (Mientras tanto la lista
   del trabajo 6 enseña de más.) Si vuelve a poner sus índices, esa limpieza sale en rojo.

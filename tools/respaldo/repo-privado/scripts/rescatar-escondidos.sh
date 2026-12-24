@@ -17,163 +17,154 @@
 #     contraseña: qué copias tocan lo dice la última lista (las que nombra y las
 #     más nuevas que ella), y qué bultos hacen falta, los índices.
 # Lo que sobra se queda fuera. Las copias subidas después de HORA no cuentan.
+#
+# Y da igual cuánta basura haya: cada archivo se comprueba mientras llega, y al disco va solo
+# lo que es del almacén. Se trabaja en CARPETA.trabajo, al lado de CARPETA, que se borra al
+# terminar: si el disco se queda chico, basta pedir la carpeta en otro.
 # =====================================================================
 source "$(dirname "${BASH_SOURCE[0]}")/comun.sh"
 [ $# -eq 2 ] || falla "uso: rescatar-escondidos.sh 2027-01-31T12:00:00Z CARPETA"
-num=''; ahora=''
+num=''; hora=''
 if [[ "$1" =~ ^[0-9a-f]{8,64}$ ]]; then num="$1"
-else ahora="$(date -d "$1" +%s 2>/dev/null)" || falla "no entiendo la hora '$1'. Va asi, en hora UTC: 2027-01-31T12:00:00Z"
+else hora="$(date -u -d "$1" +%FT%TZ 2>/dev/null)" || falla "no entiendo la hora '$1'. Va asi, en hora UTC: 2027-01-31T12:00:00Z"
 fi
-[ ! -e "$2" ] || falla "ya existe la carpeta $2. Borrala primero: rm -rf $2"
+D="$(realpath -m "$2")"; al_lado="$(dirname "$D")"
+[ ! -e "$D" ] || falla "ya existe la carpeta $D. Borrala primero: rm -rf $D"
+[ -d "$al_lado" ] && [ -w "$al_lado" ] || falla "no se puede escribir en $al_lado. Pon otra carpeta"
 exige B2_PUNTO B2_BUCKET B2_LLAVE_ID B2_LLAVE_SECRETA RESTIC_CLAVE
+# Todo se hace al lado de la carpeta pedida: así ocupa un solo disco, el que se elija al pedirla.
+TRABAJO_EN="$D.trabajo"; rm -rf "$TRABAJO_EN"
+# shellcheck disable=SC2034  # la usa comun.sh si no cabe
+OTRA_ORDEN="scripts/rescatar-escondidos.sh $(printf '%q DISCO/%q' "$1" "$(basename "$D")")"
 SIN_AVISO=si; AVISO_URL=''; empezar "Rescate del almacen: $1"
 direccion; bucket
-D="$2"
-export RESTIC_REPOSITORY="$D" RESTIC_PASSWORD="$RESTIC_CLAVE" RESTIC_CACHE_DIR="$TRABAJO/cache"
+export RESTIC_REPOSITORY="$D" RESTIC_PASSWORD="$RESTIC_CLAVE" NO_VINIERON="$TRABAJO/no-vinieron.txt"
+# Sin las notas que restic guarda aparte (cache): gastan sitio, y con el disco lleno se queda parado sin decir nada.
+restic() { command restic "$@" --no-cache; }
 otra="Borra la carpeta (rm -rf $D) y corre esto otra vez; si se repite, pide ayuda. Ver RESTAURAR.md, parte E."
 malo="Borra la carpeta (rm -rf $D) y prueba con la hora de una limpieza ANTERIOR. Ver RESTAURAR.md, parte E."
 [ -z "$num" ] || malo="Pide ayuda: la copia sigue debajo en el bucket."
-: > "$REGISTRO/bajar.txt"; : > "$TRABAJO/no-vinieron.txt"; : > "$TRABAJO/donde.txt"; : > "$TRABAJO/leidos.txt"; echo - > "$TRABAJO/pedidos-ya.txt"
+: > "$REGISTRO/bajar.txt"; : > "$NO_VINIERON"; echo - > "$TRABAJO/pedidos-ya.txt"
 # no_vino: ¿quedó algo sin poderse bajar? (Puede ser internet, o un archivo puesto a propósito.)
-no_vino() { [ -s "$TRABAJO/no-vinieron.txt" ] || return 1; mostrar_error "$REGISTRO/bajar.txt"; }
+no_vino() { [ -s "$NO_VINIERON" ] || return 1; mostrar_error "$REGISTRO/bajar.txt"; }
+# mira ORDEN...: versiones.py; si no puede mirar el bucket, aquí se acaba.
+mira() { versiones "$@" || { mostrar_error "$REGISTRO/bajar.txt"; falla "no se pudo mirar que hay debajo en el bucket. $otra"; }; }
 # almacen CARPETA LLAVE CONFIG: un almacén vacío con esa llave y ese "config".
 almacen() { mkdir -p "$1"/{keys,locks,snapshots,index,data}; cp "$2" "$1/keys/"; cp "$3" "$1/config"; }
 
-# traer CARPETA < NOMBRES: deja ahí cada uno de esos archivos. Va probando sus versiones desde la
-# primera que se subió, que es la de restic, hasta dar con la que cuadra con su nombre.
-traer() {
-  local d="$1" v=0 n ruta b p="$TRABAJO/pedidos.txt"
-  mkdir -p "$d"; LC_ALL=C sort -u > "$p"; : > "$TRABAJO/no-bajo.txt"
-  while [ -s "$p" ] && [ "$v" -lt 100 ]; do
-    jq -r --rawfile p "$p" --argjson v "$v" '(reduce ($p | split("\n"))[] as $x ({}; .[$x] = true)) as $p
-      | map(select($p[.n])) | group_by(.n)[] | sort_by(.hora)[$v] // empty | .ruta' "$TRABAJO/catalogo.json" > "$TRABAJO/rutas.txt"
-    [ -s "$TRABAJO/rutas.txt" ] || break
-    b="$d/bajando"; versiones "$b" < "$TRABAJO/rutas.txt" || true
-    while IFS= read -r ruta; do
-      n="${ruta%/*}"
-      if [ ! -f "$b/$ruta" ]; then echo "$n" >> "$TRABAJO/no-bajo.txt"
-      elif [ "$(huella "$b/$ruta")" = "${n##*/}" ]; then mkdir -p "$d/${n%/*}"; mv -f "$b/$ruta" "$d/$n"; fi
-    done < "$TRABAJO/rutas.txt"
-    rm -rf "$d/bajando"
-    while IFS= read -r n; do [ -f "$d/$n" ] || echo "$n"; done < "$p" > "$p.faltan"; mv "$p.faltan" "$p"
-    v=$((v + 1))
-  done
-  LC_ALL=C sort -u "$TRABAJO/no-bajo.txt" | LC_ALL=C comm -12 - "$p" >> "$TRABAJO/no-vinieron.txt"
+# abrir_indices < NOMBRES: los descifra y deja en donde.txt en qué bulto está cada pedazo ("pedazo bulto") y en
+# pesos.txt lo que pesa cada bulto ("bulto bytes"): sus pedazos, más lo que ocupa su lista de pedazos.
+abrir_indices() {
+  mira abre "$M" "$TRABAJO/abiertos"
+  find "$TRABAJO/abiertos" -type f -exec cat {} + > "$TRABAJO/indices.json"
+  jq -r '.packs[]? | .id as $b | .blobs[] | "\(.id) \($b)"' "$TRABAJO/indices.json" | LC_ALL=C sort -u > "$TRABAJO/donde.txt"
+  jq -r '.packs[]? | "\(.id) \([36, (.blobs[] | .length + if .uncompressed_length then 41 else 37 end)] | add)"' "$TRABAJO/indices.json" | LC_ALL=C sort -u > "$TRABAJO/pesos.txt"
 }
-# leer_indices < NOMBRES: los trae y los abre. Uno que no se abra no es de este almacén: no cuenta.
-# Deja en donde.txt en qué bultos está cada pedazo ("pedazo bulto").
-abrir_indice() {
-  if restic -r "$M" cat index "$1" --no-lock > "$TRABAJO/abriendo/$1" 2>/dev/null; then mv "$TRABAJO/abriendo/$1" "$TRABAJO/abiertos/"; fi
-}
-leer_indices() {
-  local i
-  cat > "$TRABAJO/estos.txt"; cat "$TRABAJO/estos.txt" >> "$TRABAJO/leidos.txt"
-  traer "$M" < "$TRABAJO/estos.txt"
-  while IFS= read -r i; do [ ! -f "$M/$i" ] || printf '%s\n' "${i#index/}"; done < "$TRABAJO/estos.txt" | xargs -r -n 1 -P 4 bash -c 'abrir_indice "$1"' _
-  find "$TRABAJO/abiertos" -type f -exec cat {} + | jq -r '.packs[]? | .id as $b | .blobs[] | "\(.id) \($b)"' | LC_ALL=C sort -u > "$TRABAJO/donde.txt"
-}
-export -f abrir_indice
 # mas_indices: los que no estaban a la vista a esa hora, de cien en cien, desde el más cercano.
 mas_indices() {
-  jq -r --rawfile ya "$TRABAJO/leidos.txt" --arg h "$hora" '(reduce ($ya | split("\n"))[] as $x ({}; .[$x] = true)) as $ya
-    | [.[] | select((.n | startswith("index/")) and ($ya[.n] | not))] | group_by(.n) | map(min_by(.hora))
-    | (map(select(.hora <= $h)) | sort_by(.hora) | reverse) + (map(select(.hora > $h)) | sort_by(.hora)) | .[:100][].n' "$TRABAJO/catalogo.json" > "$TRABAJO/mas.txt"
-  [ -s "$TRABAJO/mas.txt" ] || return 1
-  paso "falta algo: se busca en los indices que estaban escondidos (puede tardar unos minutos)"
-  leer_indices < "$TRABAJO/mas.txt"
+  if [ ! -e "$TRABAJO/escondidos.txt" ]; then
+    paso "falta algo: se busca en los indices que estaban escondidos (puede tardar unos minutos)"
+    mira firmados index/ "$M" "$M/index" "$hora" todas "$TRABAJO/indices.txt" "$TRABAJO/mas.txt"
+    awk -v h="${hora%Z}.000Z" '{ print ($2 <= h ? "a" : "b"), $2, $1 }' "$TRABAJO/mas.txt" > "$TRABAJO/orden.txt"
+    { grep '^a' "$TRABAJO/orden.txt" | LC_ALL=C sort -r || true; grep '^b' "$TRABAJO/orden.txt" | LC_ALL=C sort || true; } | sed 's#.* index/##' > "$TRABAJO/escondidos.txt"
+  fi
+  [ -s "$TRABAJO/escondidos.txt" ] || return 1
+  sed -n 1,100p "$TRABAJO/escondidos.txt" > "$TRABAJO/estos.txt"; sed -i 1,100d "$TRABAJO/escondidos.txt"
+  abrir_indices < "$TRABAJO/estos.txt"
 }
+# bultos < BULTOS: los que hacen falta, con lo que pesan, como los pide versiones.py; y cuánto suman.
+bultos() { LC_ALL=C sort -u | LC_ALL=C join - "$TRABAJO/pesos.txt" | sed 's#^\(..\)#data/\1/\1#'; }
+suman() { awk '{ s += $2 } END { printf "%d\n", s }' "$1"; }
+# caben BYTES: ¿cabe eso en el disco, y algo más para trabajar?
+caben() { [ $(( $1 + 20000000 )) -lt "$(libre "$D")" ]; }
 # completar: que a las copias que hay en D no les falte ningún pedazo. Mientras "check" diga que
 # falta algo, busca en los índices en qué bulto está, lo trae y rehace el índice de D (así tampoco
 # estorba un índice viejo que nombre bultos que ya no existen). Si no falta nada, no toca nada.
 completar() {
-  local rehecho=no
+  local rehecho=no pesa
   while ! restic check --no-lock >"$REGISTRO/falta.txt" 2>&1; do
+    [ "$(libre "$TRABAJO")" -gt 3000000 ] || disco_lleno   # sin sitio ni para apuntar lo que falta, esto no acabaría nunca
     grep -aoE '[0-9a-f]{64}' "$REGISTRO/falta.txt" | LC_ALL=C sort -u | LC_ALL=C join - "$TRABAJO/donde.txt" \
       | awk 'NR == FNR {ya[$1]; next} !($2 in ya) && !hay[$1]++ {print $2}' "$TRABAJO/pedidos-ya.txt" - | LC_ALL=C sort -u > "$TRABAJO/bultos.txt" || true
     if [ -s "$TRABAJO/bultos.txt" ]; then
-      cat "$TRABAJO/bultos.txt" >> "$TRABAJO/pedidos-ya.txt"
-      sed 's#^\(..\)#data/\1/\1#' "$TRABAJO/bultos.txt" | traer "$D"
+      bultos < "$TRABAJO/bultos.txt" > "$TRABAJO/pide.txt"; pesa="$(suman "$TRABAJO/pide.txt")"
+      if caben "$pesa"; then
+        [ "$TODOS" = si ] || paso "hay que bajar $(mb "$pesa") MB; en el disco hay $(( $(libre "$D") / 1048576 )) MB libres"
+        cat "$TRABAJO/bultos.txt" >> "$TRABAJO/pedidos-ya.txt"
+        mira trae "$D" < "$TRABAJO/pide.txt"
+      elif [ "$TODOS" = si ]; then
+        # Lo que se veía a esa hora llenó el disco, y no todo hace falta: puede haber bultos viejos vueltos a subir.
+        paso "no cabe todo lo que se veia en el bucket: se empieza otra vez, y se bajan solo los que usan las copias"
+        TODOS=no; rm -rf "$D/data"; mkdir "$D/data"; echo - > "$TRABAJO/pedidos-ya.txt"
+      else sin_sitio "$(( pesa + $(du -s -B1 "$D" | cut -f1) ))" "no cabe en el disco de este equipo: hacen falta $(mb $((pesa + 20000000))) MB libres y quedan $(( $(libre "$D") / 1048576 )) MB"; fi
     elif [ "$rehecho" = si ]; then mas_indices || return 1; continue; fi
     restic repair index >"$REGISTRO/rehacer.txt" 2>&1 || return 1
     rehecho=si
   done
 }
 
-# 1. Todo lo que hay en el bucket con nombre de restic, y todas las veces que se subió.
+# 1. ¿Se ve lo que hay debajo? Todo lo demás se apoya en eso.
 paso "mirando el bucket, tambien lo que esta debajo"
-bultos=(data/{{0..9},{a..f}}{{0..9},{a..f}}/)   # las 256 carpetas de restic, una por una: las que ponga otro ni se miran
-debajo config keys/ snapshots/ index/ locks/ prueba-de-borrado.txt "${bultos[@]}" \
-  || { mostrar_error "$REGISTRO/debajo.txt"; falla "no se pudo mirar que hay debajo en el bucket. $otra"; }
-probar_debajo >/dev/null || paso "OJO: el bucket no enseña nada escondido con esta llave. Si abajo sale INCOMPLETO, es por eso: RESTAURAR.md, parte E"
-# Con hora, las copias y las listas subidas después no cuentan. Lo demás da igual cuándo: su nombre
-# dice si es bueno. Los tamaños: restic no hace llaves, copias ni índices tan grandes.
-jq -c --argjson t "${ahora:-4102444800}" 'map(select(
-    if .n == "config" or (.n | startswith("keys/")) then .bytes < 100000
-    elif .n | startswith("snapshots/") then .bytes < 1000000 and (.hora[0:19] + "Z" | fromdate) <= $t
-    elif .n | startswith("index/") then .bytes < 100000000
-    else (.n | startswith("data/")) end))' "$TRABAJO/debajo.json" > "$TRABAJO/catalogo.json"
+rc=0; probar_debajo || rc=$?
+case "$rc" in
+  0) ;;
+  3) paso "OJO: el bucket no enseña nada escondido con esta llave. Si abajo sale INCOMPLETO, es por eso: RESTAURAR.md, parte E" ;;
+  *) mostrar_error "$REGISTRO/bajar.txt"; falla "no se pudo mirar que hay debajo en el bucket. $otra" ;;
+esac
 
 # 2. Lo que abre el almacén: la llave y el "config". Desde los que se subieron primero, que son los
 # de verdad; así no estorban las llaves que haya puesto otro. Cada intento, en su carpeta.
-jq -r '[.[] | select(.n | startswith("keys/"))] | group_by(.n) | map(min_by(.hora)) | sort_by(.hora)[:200][].n' "$TRABAJO/catalogo.json" > "$TRABAJO/llaves.txt"
-traer "$TRABAJO/sueltas" < "$TRABAJO/llaves.txt"
-jq -r '[.[] | select(.n == "config")] | sort_by(.hora)[:200][].ruta' "$TRABAJO/catalogo.json" > "$TRABAJO/configs.txt"
-versiones "$TRABAJO/configs" < "$TRABAJO/configs.txt" || echo config >> "$TRABAJO/no-vinieron.txt"
-M=''; i=0
-while IFS= read -r l; do
-  [ -f "$TRABAJO/sueltas/$l" ] || continue
-  while IFS= read -r c; do
-    [ -f "$TRABAJO/configs/$c" ] || continue
-    i=$((i + 1)); almacen "$TRABAJO/abrir/$i" "$TRABAJO/sueltas/$l" "$TRABAJO/configs/$c"; rc=0
-    restic -r "$TRABAJO/abrir/$i" cat config --no-lock >"$REGISTRO/abrir.txt" 2>&1 || rc=$?
-    case "$rc" in 0) M="$TRABAJO/abrir/$i"; break 2 ;; 12) break ;; esac   # 12: esa llave no es de esta contraseña
-  done < "$TRABAJO/configs.txt"
-done < "$TRABAJO/llaves.txt"
-if [ -z "$M" ]; then
+mira abren "$TRABAJO/abren"
+M="$TRABAJO/abrir"; t=$SECONDS; abre=no
+while read -r l; do
+  while read -r f; do
+    [ $(( SECONDS - t )) -lt 20 ] || { t=$SECONDS; paso "probando las llaves que hay en el bucket"; }
+    rm -rf "$M"; almacen "$M" "$TRABAJO/abren/$l" "$TRABAJO/abren/$f"; rc=0
+    restic -r "$M" cat config --no-lock >"$REGISTRO/abrir.txt" 2>&1 || rc=$?
+    [ "$rc" -ne 0 ] || { abre=si; break 2; }
+    # Si lo malo es el "config", con el siguiente. Si no, es que esa llave no es de esta contraseña.
+    grep -qi config "$REGISTRO/abrir.txt" || break
+  done < "$TRABAJO/abren/configs.txt"
+done < "$TRABAJO/abren/llaves.txt"
+if [ "$abre" = no ]; then
   ! no_vino || falla "no se pudo bajar la lista de copias. $otra"
   falla "lo rescatado no se abre con esa RESTIC_CLAVE. Mira que este bien escrita. Si lo esta, pide ayuda. Ver RESTAURAR.md, parte E."
 fi
 # D: lo rescatado. M: un almacén de trabajo, para abrir los índices. COPIAS: otro, para las copias.
-export M; COPIAS="$TRABAJO/copias"
-almacen "$D" "$M/keys/"* "$M/config"; almacen "$COPIAS" "$M/keys/"* "$M/config"
-mkdir -p "$TRABAJO"/{abriendo,abiertos,ajenas}; : > "$TRABAJO/no-vinieron.txt"
+COPIAS="$TRABAJO/copias"
+almacen "$D" "$M/keys/"* "$M/config"; almacen "$COPIAS" "$M/keys/"* "$M/config"; : > "$NO_VINIERON"
 
 # 3. Las copias. Con NUMERO, solo esa, y la hora es la del momento en que se subió.
 if [ -n "$num" ]; then
-  jq -r --arg n "snapshots/$num" '.[] | select(.n | startswith($n)) | .n' "$TRABAJO/catalogo.json" | sort -u > "$TRABAJO/esa.txt"
-  [ -s "$TRABAJO/esa.txt" ] || falla "en el bucket no esta la copia $num, ni debajo. Mira el numero; si esta bien, pide ayuda"
-  traer "$COPIAS" < "$TRABAJO/esa.txt"; buena=''
-  while IFS= read -r n; do
-    if [ -f "$COPIAS/$n" ] && restic -r "$COPIAS" cat snapshot "${n#snapshots/}" --no-lock >/dev/null 2>&1; then buena="$n"; fi
-  done < "$TRABAJO/esa.txt"
-  if [ -z "$buena" ]; then
+  mira firmados "snapshots/$num" "$M" "$COPIAS/snapshots" '' una '' "$TRABAJO/copias.txt"
+  [ "$(cat "$TRABAJO/copias.txt.nombres")" -gt 0 ] || falla "en el bucket no esta la copia $num, ni debajo. Mira el numero; si esta bien, pide ayuda"
+  read -r buena subida _ < "$TRABAJO/copias.txt" || buena=''
+  if [ -z "$buena" ] || ! restic -r "$COPIAS" cat snapshot "${buena#snapshots/}" --no-lock >/dev/null 2>&1; then
     ! no_vino || falla "no se pudo bajar la copia $num. Corre esto otra vez; si se repite, pide ayuda"
     falla "la copia $num esta debajo en el bucket, pero ninguna de sus versiones es la que subio el respaldo. Pide ayuda"
   fi
-  ahora=$(( $(jq -r --arg n "$buena" '[.[] | select(.n == $n) | .hora[0:19] + "Z" | fromdate] | min' "$TRABAJO/catalogo.json") + 1 ))
-else
-  jq -r '.[] | select(.n | startswith("snapshots/")) | .n' "$TRABAJO/catalogo.json" | traer "$COPIAS"
-fi
-hora="$(date -u -d "@$ahora" +%FT%TZ)"
-[ -z "$num" ] || paso "la copia $num se subio a las $hora"
-a_la_vista "$hora" > "$TRABAJO/a-la-vista.txt"
-LC_ALL=C sort -u -o "$TRABAJO/a-la-vista.txt" "$TRABAJO/a-la-vista.txt"
+  hora="$(date -u -d "${subida:0:19}Z + 1 second" +%FT%TZ)"
+  paso "la copia $num se subio a las $hora"
+else mira firmados snapshots/ "$M" "$COPIAS/snapshots" "$hora" todas '' "$TRABAJO/copias.txt"; fi
+ahora="$(date -d "$hora" +%s)"
 
 # 4. Los índices que se veían a esa hora y, si es el almacén entero, los bultos que nombran.
-leer_indices < <(grep -aE '^index/[0-9a-f]{64}$' "$TRABAJO/a-la-vista.txt" || true)
+mira firmados index/ "$M" "$M/index" "$hora" vistas '' "$TRABAJO/indices.txt"
+sed 's#^index/\([0-9a-f]*\) .*#\1#' "$TRABAJO/indices.txt" > "$TRABAJO/estos.txt"; abrir_indices < "$TRABAJO/estos.txt"
+TODOS=no
 if [ -n "$num" ]; then cp "$COPIAS/$buena" "$D/snapshots/"
 else
   find "$TRABAJO/abiertos" -type f -printf '%f\n' | while IFS= read -r i; do cp "$M/index/$i" "$D/index/"; done
-  cut -d' ' -f2 "$TRABAJO/donde.txt" | sort -u | sed 's#^\(..\)#data/\1/\1#' | LC_ALL=C comm -12 - "$TRABAJO/a-la-vista.txt" > "$TRABAJO/todos.txt"
-  pesan="$(jq --rawfile p "$TRABAJO/todos.txt" '(reduce ($p | split("\n"))[] as $x ({}; .[$x] = true)) as $p | [.[] | select($p[.n])] | group_by(.n) | map(min_by(.hora).bytes) | add // 0' "$TRABAJO/catalogo.json")"
-  if [ $((pesan + 500000000)) -lt "$(df --output=avail -B1 "$D" | tail -n 1)" ]; then traer "$D" < "$TRABAJO/todos.txt"
-  else paso "todos los bultos ($((pesan / 1048576)) MB) no caben en este disco: se bajan solo los que usan las copias"; fi
+  cut -d' ' -f1 "$TRABAJO/pesos.txt" | bultos > "$TRABAJO/pide.txt"; mira vistos "$hora" "$TRABAJO/a-la-vista.txt" < "$TRABAJO/pide.txt"
+  sed 's#.*/##' "$TRABAJO/a-la-vista.txt" | bultos > "$TRABAJO/todos.txt"
+  pesan="$(suman "$TRABAJO/todos.txt")"
+  paso "hay que bajar $(mb "$pesan") MB, y hacen falta otros 200 para trabajar; en el disco hay $(( $(libre "$D") / 1048576 )) MB libres"
+  if [ $((pesan + 200 * 1048576)) -lt "$(libre "$D")" ]; then TODOS=si; mira trae "$D" < "$TRABAJO/todos.txt"
+  else paso "todos los bultos ($(mb "$pesan") MB) no caben en este disco: se bajan solo los que usan las copias"; fi
 
-  # 5. Qué copias tocan. Una que no se abre no es del respaldo: se aparta.
-  restic -r "$COPIAS" snapshots --no-lock --json >/dev/null 2>&1 || {
-    { restic -r "$COPIAS" check --no-lock 2>&1 || true; } | sed -nE 's/^.*snapshot error ([0-9a-f]{64}):.*/\1/p' | LC_ALL=C sort -u > "$TRABAJO/no-son.txt"
-    while IFS= read -r i; do mv "$COPIAS/snapshots/$i" "$TRABAJO/ajenas/"; done < "$TRABAJO/no-son.txt"; }
-  restic -r "$COPIAS" snapshots --no-lock --host respaldo --json > "$TRABAJO/firmadas.json" 2>"$REGISTRO/firmadas.txt" || { mostrar_error "$REGISTRO/firmadas.txt"; falla "no se pudo leer la lista de copias. $malo"; }
+  # 5. Qué copias tocan. (Un índice o un candado de verdad, subido con el nombre de una copia, también va firmado,
+  # pero no lleva nada dentro: no es una copia.)
+  restic -r "$COPIAS" snapshots --no-lock --host respaldo --json 2>"$REGISTRO/firmadas.txt" | jq -c 'map(select(.tree))' > "$TRABAJO/firmadas.json" || { mostrar_error "$REGISTRO/firmadas.txt"; falla "no se pudo leer la lista de copias. $malo"; }
   # Las copias que nombra la última lista de la limpieza, y las más nuevas que ellas. Y las 8 últimas listas, las que deja la limpieza.
   l="$(jq -r '[.[] | select(.tags == ["limpieza"])] | max_by(.time) | .id // empty' "$TRABAJO/firmadas.json")"
   : > "$TRABAJO/nombra.txt"
@@ -189,7 +180,7 @@ else
     | (("base", "archivos") as $t | [.[] | select((.tags // [])[0] == $t)] | (map(select($en[.id]) | seg) | max) as $u | .[] | select($en[.id] or $u == null or seg > $u) | .id),
       ([.[] | select(.tags == ["limpieza"])] | sort_by(.time) | .[-8:][].id)' "$TRABAJO/firmadas.json" | LC_ALL=C sort -u > "$TRABAJO/tocan.txt"
   while IFS= read -r i; do cp "$COPIAS/snapshots/$i" "$D/snapshots/"; done < "$TRABAJO/tocan.txt"
-  sed -n 's#^snapshots/##p' "$TRABAJO/a-la-vista.txt" > "$TRABAJO/se-veian.txt"
+  sed -n 's#^snapshots/\([0-9a-f]*\) .* 1$#\1#p' "$TRABAJO/copias.txt" | LC_ALL=C sort > "$TRABAJO/se-veian.txt"
   n="$(LC_ALL=C comm -23 "$TRABAJO/tocan.txt" "$TRABAJO/se-veian.txt" | wc -l)"
   [ "$n" -eq 0 ] || paso "$n copias o listas no estaban a la vista a esa hora: se sacaron de debajo"
   jq -r '.[].id' "$TRABAJO/firmadas.json" | LC_ALL=C sort | LC_ALL=C comm -12 - "$TRABAJO/se-veian.txt" | LC_ALL=C comm -23 - "$TRABAJO/tocan.txt" > "$TRABAJO/fuera.txt"
@@ -203,6 +194,7 @@ fi
 
 # 6. Que estén enteras: primero que no falte ningún pedazo, y luego se lee todo, byte a byte.
 completar || { ! no_vino || falla "no se pudieron bajar los bultos de las copias. $otra"; mostrar_error "$REGISTRO/falta.txt"; falla "lo rescatado no esta entero. $malo"; }
+paso "todo bajado: se lee entero, byte a byte, para comprobarlo (puede tardar unos minutos)"
 callado leer-todo restic check --read-data --no-lock || falla "lo rescatado no esta entero. $malo"
 revisar_copias "$ahora" || falla "$PORQUE. $malo"
 if [ -n "$num" ]; then

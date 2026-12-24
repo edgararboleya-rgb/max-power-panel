@@ -1,8 +1,9 @@
 """Comprueba versiones.py contra la verdad: sube a s3-plano.py archivos con nombres de restic y otros
 muchos que se les parecen, los esconde y los tapa al azar, y mira que la lista traiga justo los de
-restic, con todas sus versiones, sea cual sea el tamaño de la pagina, y que se bajen iguales.
+restic, con todas sus versiones, sea cual sea el tamaño de la pagina. Y que de cada bulto se baje la
+version que cuadra con su nombre, este donde este, y de los que no tienen ninguna no quede nada en el disco.
 Uso: versiones-al-azar.py versiones.py s3-plano.py PUERTO VECES [PRIMERA_SEMILLA]"""
-import http.client, json, os, random, re, shutil, subprocess, sys, tempfile, time, urllib.parse
+import hashlib, http.client, importlib.util, json, os, random, re, shutil, subprocess, sys, tempfile, time, urllib.parse
 
 V, PLANO, P, VECES = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 CARPETAS = ("keys/", "snapshots/", "index/", "locks/", "data/00/", "data/ff/")
@@ -46,13 +47,25 @@ def una(semilla):
         if {(f["n"], f["id"], f["bytes"]) for f in l if not f["borra"]} != espera: raise SystemExit(f"semilla {semilla}, pagina {pagina}: la lista no es la verdad")
         for n, f in arriba.items():
             if pide("HEAD", n) != ((404, None) if f["borra"] else (200, f["id"])): raise SystemExit(f"semilla {semilla}, pagina {pagina}: no acierta cual se ve de {n}")
-    d = tempfile.mkdtemp()
+    bultos = {}
+    for k in range(20):
+        b = azar.randbytes(azar.randint(1, 50) if k else 3_000_000); n = f"data/ff/{hashlib.sha256(b).hexdigest()}"; bultos[n] = b
+        for x in azar.sample(["buena"] * (k < 15) + ["igual", "igual", "otra", "borra"], 4 + (k < 15)):
+            if x == "borra": pide("DELETE", n)
+            else: pide("PUT", n, b if x == "buena" else azar.randbytes(len(b)) if x == "igual" else azar.randbytes(azar.randint(0, 60)))
+    d = tempfile.mkdtemp(); buenos = dict(list(bultos.items())[:15])
     try:
-        r = subprocess.run([sys.executable, "-I", V, "trae", d], env=ent, input="\n".join(f"{k}/{i}" for k, i, _ in espera).encode(), capture_output=True)
-        if r.returncode or any(open(f"{d}/{k}/{i}", "rb").read() != b for k, l in verdad.items() if BUENO.match(k) for i, b in l): raise SystemExit(f"semilla {semilla}: lo bajado no es lo subido")
+        r = subprocess.run([sys.executable, "-I", V, "trae", d], env=ent, input="\n".join(f"{n} {len(b)}" for n, b in bultos.items()).encode(), capture_output=True)
+        hay = {os.path.relpath(os.path.join(c, a), d): open(os.path.join(c, a), "rb").read() for c, _, l in os.walk(d) for a in l}
+        if r.returncode or hay != buenos: raise SystemExit(f"semilla {semilla}: lo bajado no es lo bueno")
     finally: shutil.rmtree(d)
     print(f"semilla {semilla}: {len(espera)} versiones de {len(verdad)} nombres, bien")
 
+
+# El cifrado con que se mira la firma, contra el ejemplo que publica su norma (FIPS 197, apendice C.1).
+os.environ.update(COPIAS_PUNTO="http://127.0.0.1", COPIAS_REGION="x", COPIAS_BUCKET="x", COPIAS_LLAVE_ID="a", COPIAS_LLAVE_SECRETA="b")
+sys.dont_write_bytecode = True; m = importlib.util.spec_from_file_location("versiones", V); v = importlib.util.module_from_spec(m); m.loader.exec_module(v)
+if v.aes(bytes(range(16)))(bytes.fromhex("00112233445566778899aabbccddeeff")).hex() != "69c4e0d86a7b0430d8cdb78070b4c55a": raise SystemExit("AES no da lo que dice la norma")
 
 for semilla in range(primera := int(sys.argv[5]) if len(sys.argv) > 5 else 1, primera + VECES):
     try: pide("HEAD", ""); raise SystemExit(f"el puerto {P} ya lo usa otro programa")

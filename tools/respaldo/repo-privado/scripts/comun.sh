@@ -99,21 +99,22 @@ avisar() {
 al_salir() {
   local rc=$?
   trap - EXIT
+  [ "$rc" -eq 0 ] || se_lleno
   rm -rf "$TRABAJO"
   if [ "$rc" -eq 0 ]; then avisar ""; paso "TERMINO BIEN"
   else avisar /fail; printf 'TERMINO CON FALLA (codigo %s)\n' "$rc" >&2; fi
   exit "$rc"
 }
 
-# empezar "nombre": carpeta de trabajo, aviso de comienzo y aviso al salir.
+# empezar "nombre": carpeta de trabajo (nueva, o TRABAJO_EN), aviso de comienzo y aviso al salir.
 empezar() {
-  TRABAJO="$(mktemp -d "${RUNNER_TEMP:-/tmp}/respaldo.XXXXXX")"
+  if [ -n "${TRABAJO_EN:-}" ]; then TRABAJO="$TRABAJO_EN"; mkdir "$TRABAJO"; else TRABAJO="$(mktemp -d "${RUNNER_TEMP:-/tmp}/respaldo.XXXXXX")"; fi
   REGISTRO="$TRABAJO/registro"; mkdir -p "$REGISTRO"
   export TRABAJO REGISTRO
   trap al_salir EXIT
   trap 'exit 143' TERM INT
-  # Ninguna falla sin explicación: al menos, en qué línea fue.
-  set -E; trap 'printf "FALLA inesperada en %s, linea %s\n" "$(basename "${BASH_SOURCE[0]}")" "$LINENO" >&2' ERR
+  # Ninguna falla sin explicación: al menos, en qué línea fue. (Si es que se llenó el disco, lo dice al_salir.)
+  set -E; trap 'esta_lleno || printf "FALLA inesperada en %s, linea %s\n" "$(basename "${BASH_SOURCE[0]}")" "$LINENO" >&2' ERR
   [ "${SIN_AVISO:-no}" = si ] || exige AVISO_URL
   avisar /start
   paso "$1"
@@ -133,12 +134,38 @@ usar_bd() { # usar_bd BD|DESTINO
 # VERBOSITY=sqlstate: si algo falla dice el código, no el dato que lo causó.
 sql() { psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -v SHOW_CONTEXT=never "$@"; }
 
+# --- el disco -----------------------------------------------------------
+libre() { df --output=avail -B1 "$1" | tail -n 1; }
+mb() { echo $(( ($1 + 1048575) / 1048576 )); }
 # cabe BYTES [ARCHIVOS]: antes de bajar algo, ¿hay sitio en este equipo?
 cabe() {
-  local libre; libre="$(df --output=avail -B1 "$TRABAJO" | tail -n 1)"
-  [ $(( $1 + ${2:-0} * 4096 + 100000000 )) -lt "$libre" ] \
-    || falla "no cabe en el disco de este equipo: hay que bajar $(( $1 / 1048576 )) MB y quedan libres $(( libre / 1048576 )) MB"
+  local hay; hay="$(libre "$TRABAJO")"
+  [ $(( $1 + ${2:-0} * 4096 + 100000000 )) -lt "$hay" ] || sin_sitio "$1" "no cabe en el disco de este equipo: hay que bajar $(mb "$1") MB y quedan libres $(( hay / 1048576 )) MB"
 }
+# sin_sitio BYTES TEXTO: lo dice y termina. Si en este equipo hay otro disco donde sí quepa, antes da la orden
+# para hacerlo ahí (OTRA_ORDEN: la del guion, con DISCO en el sitio de la carpeta).
+sin_sitio() { DISCO_DICHO=si; otro_disco "$1"; falla "$2${OTRA_ORDEN:+. Hazlo en otro disco: RESTAURAR.md, parte E, «Si no cabe en el disco»}"; }
+disco_lleno() { sin_sitio 0 "se lleno el disco del equipo: donde esta $TRABAJO quedan libres $(( $(libre "$TRABAJO") / 1048576 )) MB"; }
+otro_disco() {
+  local s d mejor='' mas=0 aqui
+  [ -n "${OTRA_ORDEN:-}" ] || return 0
+  aqui="$(stat -c %d "$TRABAJO")"
+  while read -r s d; do
+    [ "$d" != / ] || d="$HOME"
+    [ -d "$d" ] && [ -w "$d" ] && [ "$(stat -c %d "$d")" != "$aqui" ] && [ "$s" -gt "$mas" ] || continue
+    mas="$s"; mejor="$d"
+  done < <(df -B1 --output=avail,target -x tmpfs -x devtmpfs 2>/dev/null | tail -n +2)
+  [ "$mas" -gt $(( $1 + 500000000 )) ] || return 0
+  echo "En este equipo hay otro disco con sitio ($(( mas / 1048576 )) MB libres). Hazlo ahi, con esta orden:"
+  mejor="$(printf %q "$mejor")"; echo "    ${OTRA_ORDEN//DISCO/"$mejor"}"   # el nombre de un disco externo puede llevar espacios
+}
+# esta_lleno: ¿no queda sitio, ni para archivos nuevos, o algún programa ya se quejó de eso?
+esta_lleno() {
+  local hay; hay="$(libre "$TRABAJO" 2>/dev/null)" || return 1
+  [ "$hay" -lt 3000000 ] || df --output=itotal,iavail "$TRABAJO" | awk 'NR == 2 && $1 + 0 > 0 && $2 == 0 { x = 1 } END { exit !x }' || grep -rqai 'no space left' "$REGISTRO" 2>/dev/null
+}
+# se_lleno: al terminar mal. Si fue el disco, se dice siempre, falle donde falle.
+se_lleno() { if [ -z "${DISCO_DICHO:-}" ] && esta_lleno; then (disco_lleno) || true; fi; }
 # nota CARPETA NOMBRE: la ruta de una nota del respaldo. Es la menos honda: un
 # archivo de la app se puede llamar igual, pero siempre está más adentro.
 nota() { find "$1" -name "$2" -type f -printf '%d %p\n' | sort -n | sed -n '1s/^[0-9]* //p'; }
@@ -198,51 +225,23 @@ bucket() {
   COPIAS_PUNTO="$(sed -E 's#^(https?://[^/]+)/.*#\1#' <<<"$r")"
   COPIAS_BUCKET="${r#"$COPIAS_PUNTO"/}"
 }
-# versiones CARPETA < RUTAS: baja cada una ("nombre/número"), esté a la vista o debajo. Una que no se
-# deje bajar no para a las demás; devuelve 1 si alguna no vino.
-versiones() { python3 -I "$RAIZ/scripts/versiones.py" trae "$1" 2>>"$REGISTRO/bajar.txt"; }
-huella() { sha256sum < "$1" | cut -c1-64; }
-
-# debajo PREFIJO...: todas las veces que se subió cada archivo de esas carpetas del bucket, en
-# $TRABAJO/debajo.json: n, su nombre; hora en que se subió; bytes; ruta para traerlo; debajo, si no
-# está a la vista; y del que se ve con ese nombre, tapa, lo que pesa, y vista, su ruta. Solo los
-# nombres que pone restic (en cada carpeta, 64 letras y números; y "config") y el del archivo de
-# prueba de crear-bucket-b2.sh. Devuelve 1 si no se puede mirar.
-debajo() {
-  python3 -I "$RAIZ/scripts/versiones.py" lista "$@" >"$TRABAJO/todo.json" 2>"$REGISTRO/debajo.txt" || return 1
-  jq -c 'group_by(.n) | map(max_by([.hora, .ultima]) as $v | .[] | select(.borra | not)
-      | {n, hora, bytes, ruta: "\(.n)/\(.id)", debajo: (.id != $v.id)} + if $v.borra then {tapa: null, vista: null} else {tapa: $v.bytes, vista: "\($v.n)/\($v.id)"} end)' \
-    "$TRABAJO/todo.json" >"$TRABAJO/debajo.json" 2>>"$REGISTRO/debajo.txt"
+# versiones ORDEN...: versiones.py; lo que falle, en bajar.txt. Las dos cosas que no arregla repetir se dicen y se termina.
+versiones() {
+  local rc=0
+  python3 -I "$RAIZ/scripts/versiones.py" "$@" 2>>"$REGISTRO/bajar.txt" || rc=$?
+  case "$rc" in
+    28) disco_lleno ;;
+    4) falla "Backblaze ya no deja bajar mas: se llego al limite de gasto de la cuenta. RESTAURAR.md, parte G" ;;
+  esac
+  return "$rc"
 }
-# a_la_vista HORA (después de "debajo"): los nombres que se veían a esa hora.
-a_la_vista() {
-  jq -r --arg h "${1:0:19}.000Z" 'map(select(.hora <= $h)) | group_by(.n)[] | max_by([.hora, .ultima]) | select(.borra | not) | .n' "$TRABAJO/todo.json"
-}
-
-# probar_debajo (después de "debajo"): ¿es verdad que el bucket enseña lo que hay debajo, y que se
-# puede traer? Todo lo que se decide mirando debajo, y el rescate, se apoya en eso; si la lista
-# callara, "no hay nada escondido" saldría siempre. En estos almacenes siempre hay algo: el
-# archivo de prueba que crear-bucket-b2.sh sube y esconde al crear el bucket y, desde la primera
-# copia, los candados que restic quita al terminar. Trae uno como lo trae el rescate y comprueba lo
-# que lleva dentro (el nombre de un candado es la huella de su contenido). Prueba con los más nuevos y también con los más viejos: quien ensucie el
-# bucket con archivos parecidos no puede ponerlos antes que los que ya estaban.
-# Dice con qué lo probó. Devuelve 1 si no encuentra ninguno que se vea y se pueda traer.
-probar_debajo() {
-  local n ruta d="$TRABAJO/probar" que
-  jq -r '[.[] | select(.debajo)] | sort_by(.hora)
-    | ([.[] | select(.n == "prueba-de-borrado.txt")] | .[:3] + .[3:][-3:]) + ([.[] | select(.n | startswith("locks/"))] | .[:10] + .[10:][-10:])
-    | .[] | [.n, .ruta] | @tsv' "$TRABAJO/debajo.json" > "$TRABAJO/probar.txt"
-  cut -f2 "$TRABAJO/probar.txt" | versiones "$d" || true
-  while IFS=$'\t' read -r n ruta; do
-    [ -f "$d/$ruta" ] || continue
-    case "$n" in
-      locks/*) que="un candado que restic ya quito"; [ "$(huella "$d/$ruta")" = "${n#locks/}" ] || continue ;;
-      *)       que="el archivo de prueba escondido"; [ "$(head -c 20 "$d/$ruta")" = prueba ] || continue ;;
-    esac
-    echo "$que"; return 0
-  done < "$TRABAJO/probar.txt"
-  return 1
-}
+# probar_debajo: ¿es verdad que el bucket enseña lo que hay debajo, y que se puede traer? Todo lo
+# que se decide mirando debajo, y el rescate, se apoya en eso; si la lista callara, "no hay nada
+# escondido" saldría siempre. En estos almacenes siempre hay algo: el archivo de prueba que
+# crear-bucket-b2.sh sube y esconde al crear el bucket y, desde la primera copia, los candados que
+# restic quita al terminar. Apunta en con.txt con qué lo probó. Devuelve 1 si no se pudo mirar, y 3
+# si no encuentra ninguno que se vea y se pueda traer.
+probar_debajo() { versiones prueba "$TRABAJO/con.txt"; }
 
 # escondido: cuántos archivos de copias, de listas, de llaves o el "config" del almacén tienen
 # en el bucket algo debajo: una versión escondida o tapada por otra. En un almacén recién
@@ -256,33 +255,22 @@ probar_debajo() {
 # unos segundos después: quien las esconda para esa lectura y las enseñe para esta no puede pasar.
 # Por eso cuenta también una copia que está a la vista ahora y no estaba en esa lista.
 # No cuenta una cosa: lo mismo subido dos veces (a restic se le corta internet y lo repite), si esa
-# copia estaba en la lista y el archivo bueno está a la vista. Se bajan los dos y se comparan.
+# copia estaba en la lista y el archivo bueno está a la vista (lo mira versiones.py).
 # Si no se puede mirar, o el bucket no enseña ni lo que tiene que haber debajo, deja escrito por
 # qué en $TRABAJO/sin-mirar.txt y devuelve 1. (Una carpeta no guarda lo escondido: es solo para
 # las pruebas, que lo apuntan en CARPETA.escondido con la hora de cada copia.)
 escondido() {
-  local desde="${1:-0}" n ruta vista d="$TRABAJO/pares" filtro
+  local rc=0
   if [[ "${RESTIC_REPOSITORY:-}" == /* ]]; then
-    find "$RESTIC_REPOSITORY.escondido" -type f -newermt "@$desde" 2>/dev/null | wc -l
+    find "$RESTIC_REPOSITORY.escondido" -type f -newermt "@${1:-0}" 2>/dev/null | wc -l
     return 0
   fi
   echo "no contesta" > "$TRABAJO/sin-mirar.txt"
   bucket || return 1
-  debajo config keys/ snapshots/ locks/ prueba-de-borrado.txt || return 1
-  probar_debajo >/dev/null || { echo "Backblaze no enseña lo que esta escondido debajo, o no deja traerlo" > "$TRABAJO/sin-mirar.txt"; return 1; }
   [ -e "$TRABAJO/vistas.txt" ] || : > "$TRABAJO/vistas.txt"
-  filtro='(reduce ($vistas | split("\n"))[] as $x ({}; .[$x] = true)) as $leidas
-    | map(select((.n | test("^(config$|keys/|snapshots/)")) and ((.hora[0:19] + "Z" | try fromdate catch 4102444800) > $d)))
-    | map(.leida = ($leidas[.n] or (.n | startswith("keys/"))) | select(.debajo or (.leida | not)))'
-  # Con muchas repetidas no se mira una por una: cuentan todas.
-  jq -r --argjson d "$desde" --rawfile vistas "$TRABAJO/vistas.txt" "$filtro"' | map(select(.debajo and .leida and .tapa == .bytes))
-    | if length > 40 then empty else .[] end | [.n, .ruta, .vista] | @tsv' "$TRABAJO/debajo.json" > "$TRABAJO/pares.txt" || return 1
-  rm -rf "$d"; cut -f2,3 "$TRABAJO/pares.txt" | tr '\t' '\n' | versiones "$d" || true
-  while IFS=$'\t' read -r n ruta vista; do
-    if cmp -s "$d/$vista" "$d/$ruta" && { [ "$n" = config ] || [ "$(huella "$d/$vista")" = "${n#*/}" ]; }; then echo "$ruta"; fi
-  done < "$TRABAJO/pares.txt" > "$TRABAJO/iguales.txt"
-  jq --argjson d "$desde" --rawfile vistas "$TRABAJO/vistas.txt" --rawfile iguales "$TRABAJO/iguales.txt" \
-    "$filtro"' | (reduce ($iguales | split("\n"))[] as $x ({}; .[$x] = true)) as $igual | map(select($igual[.ruta] | not) | .n) | unique | length' "$TRABAJO/debajo.json"
+  versiones escondido "${1:-0}" "$TRABAJO/vistas.txt" || rc=$?
+  [ "$rc" -ne 3 ] || echo "Backblaze no enseña lo que esta escondido debajo, o no deja traerlo" > "$TRABAJO/sin-mirar.txt"
+  [ "$rc" -eq 0 ]
 }
 
 usar_restic() {

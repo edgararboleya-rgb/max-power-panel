@@ -169,7 +169,7 @@ empezaría a llamar a los servicios de verdad.
 4. Los archivos quedan en `~/copia-archivos/buckets/`, en las mismas carpetas que en
    Storage. Para verlos: `code ~/copia-archivos`, y clic derecho → **Download**.
    La copia de la base queda en `~/copia-base/`: ahí están `cron.sql` y
-   `vault-nombres.txt`.
+   `vault-nombres.txt`. ¿Dice que no cabe en el disco? Parte E, «Si no cabe en el disco».
 5. **Al terminar borra el codespace** (github.com/codespaces → tres puntos → **Delete**):
    ahí quedaron datos reales sin cifrar.
 
@@ -273,9 +273,11 @@ momento.
 
    | Dice | Qué quiere decir |
    |---|---|
+   | `hay que bajar N MB...; en el disco hay M MB libres` | si M es más grande, va a caber |
+   | `mirando ...`, `probando las llaves que hay en el bucket`, `abriendo los indices...`, `bajando los bultos: 300 de 9000 MB` o `todo bajado: se lee entero, byte a byte` | por dónde va: sigue trabajando. Si hay mucha basura puede tardar horas. Deja la página abierta y tócala de vez en cuando: un codespace sin usar se apaga solo |
    | `N copias o listas no estaban a la vista a esa hora: se sacaron de debajo` | alguien las tenía escondidas o tapadas. Ya vienen |
    | `se dejaron fuera N copias que se veian a esa hora y no estan en la lista de la limpieza` | casi siempre son viejas, que la limpieza ya había quitado y alguien volvió a subir: no hacen falta. Si alguna es de esos últimos días y la quieres, sácala con el número que sale al lado (apartado del final) |
-   | `falta algo: se busca en los indices que estaban escondidos` o `todos los bultos ... no caben en este disco` | tarda más. Espera |
+   | `falta algo: se busca en los indices que estaban escondidos`, `todos los bultos ... no caben en este disco` o `no cabe todo lo que se veia en el bucket` | tarda más. Espera |
    | `OJO: el bucket no enseña nada escondido con esta llave` | con esa llave no se ve lo de debajo. Mira que sea del tipo **Read Only** y de ese bucket. Si lo es, pide ayuda |
 
    Si dice `lo rescatado esta INCOMPLETO` o `lo rescatado no esta entero`, **no lo uses**. Borra la
@@ -287,8 +289,10 @@ momento.
 
    | Dice | Qué hacer |
    |---|---|
-   | `no se pudo mirar que hay debajo en el bucket`, `no se pudo bajar la lista de copias`, `no se pudieron bajar los bultos de las copias` o `no se pudo bajar la copia` | casi siempre es internet: borra la carpeta y córrelo otra vez. Si falla tres veces, pide ayuda: otra hora no lo arregla |
-   | `se lleno el disco` (sale justo encima de la `FALLA`) | no cabe en el codespace: hazlo en una computadora |
+   | `no se pudo mirar que hay debajo en el bucket`, `no se pudo bajar la lista de copias`, `no se pudieron bajar los bultos de las copias` o `no se pudo bajar la copia` | casi siempre es internet: borra la carpeta y córrelo otra vez. (Si encima dice `contesto 403`, mira antes el límite de gasto: parte G, `Backblaze ya no deja bajar mas`.) Si falla tres veces, pide ayuda: otra hora no lo arregla |
+   | `no cabe en el disco de este equipo` o `se lleno el disco` | «Si no cabe en el disco», más abajo. Si sale junto a otra `FALLA`, haz caso a esta |
+   | `Backblaze ya no deja bajar mas` | se llegó al límite de gasto de tu cuenta: parte G |
+   | `no se puede escribir en` | la carpeta que pusiste no se puede usar: pon `~/rescatado` |
    | `faltan estos secretos` | se cerró la terminal o un valor quedó vacío: pega otra vez los cinco |
    | `no entiendo la hora` | tiene que ir así: `2027-01-31T09:25:10Z` |
    | `ya existe la carpeta` | bórrala (`rm -rf ~/rescatado`) y repite |
@@ -331,6 +335,30 @@ momento.
    tu papel. Desde ahí todo sale en verde. Si dice `faltan al menos N copias` o `para esto la
    casilla no sirve`, algo quedó mal: pide ayuda.
 8. Genera la llave maestra otra vez, borra la llave de leer y borra el codespace.
+
+### Si no cabe en el disco
+
+Dice `FALLA: no cabe en el disco de este equipo` o `FALLA: se lleno el disco del equipo`, al rescatar o
+al bajar una copia. No se perdió nada: todo sigue en Backblaze. Lo que no cabe son las copias de
+verdad; la basura que haya puesto un ladrón no llega al disco.
+
+1. ¿Encima dice `En este equipo hay otro disco con sitio`? Copia la línea que sale debajo, tal cual,
+   pégala en la misma terminal y toca Enter.
+2. Si no, borra ese codespace y haz uno más grande: **Code** → **Codespaces** → tres puntos → **New
+   with options** → en **Machine type**, el que tenga más *storage*. Empieza ahí otra vez por
+   `scripts/instalar.sh`.
+3. Si tampoco cabe, una computadora con **Linux (Ubuntu)** y un disco externo (si no tienes, pide
+   ayuda). En tu repositorio privado, **Code** → **Download ZIP**; ábrelo y abre una terminal en esa
+   carpeta. Todo es igual desde `scripts/instalar.sh`; solo cambia la última línea, que lleva la
+   carpeta del disco externo (`df -h` dice cuál es):
+
+   ```
+   scripts/rescatar-escondidos.sh 2027-01-31T09:25:10Z /media/yo/disco/rescatado
+   ```
+
+   Para bajar una sola copia: `BAJAR_EN=/media/yo/disco/copia scripts/bajar-copia.sh archivos`.
+
+La última línea dice en qué carpeta quedó. En el paso 5, pon esa en vez de `~/rescatado`.
 
 ### Una copia que nadie echó de menos
 
@@ -409,7 +437,8 @@ que esa línea se la puedes pasar a Claude.
 | `FALLA en "olvidar..."`, `FALLA en "liberar"`, `FALLA en "revisar"` o `FALLA en "recorrer"` | puede ser internet, o que falta o está tapado un bulto de las copias | corre el 3 otra vez. Si se repite, parte E |
 | `el candado era de un trabajo que murio: quitado` | nada: un trabajo anterior se cortó y este lo arregló solo | nada |
 | `already locked` o `codigo 11` | otro trabajo está usando las copias | espera una hora y córrelo otra vez; el candado se quita solo |
-| `no cabe en el disco` o `se lleno el disco` | los archivos ya pesan más que el disco del equipo de GitHub | lo guardado sigue bien. Avísale a Claude esta semana |
+| `no cabe en el disco` o `se lleno el disco` | los archivos ya pesan más que el disco del equipo de GitHub | lo guardado sigue bien. Avísale a Claude esta semana. (Si te salió en la terminal: parte E, «Si no cabe en el disco») |
+| `Backblaze ya no deja bajar mas` | se llegó al límite de gasto que pusiste en tu cuenta | en Backblaze → **Caps & Alerts** sube los límites de bajada (*Bandwidth*) y de operaciones (*Class B* y *Class C*). Espera diez minutos, borra la carpeta y córrelo otra vez |
 | `Enable RLS on new tables automatically` | el proyecto nuevo se creó con esa casilla | bórralo y haz otro sin ella (parte B.1). O, si es nuevo y está vacío, en SU SQL Editor: `drop event trigger if exists ensure_rls; drop function if exists public.rls_auto_enable();` y corre el 5 otra vez |
 | `Solo los archivos` | la base volvió bien; fallaron los archivos | arregla lo que diga (casi siempre el límite de tamaño, parte B.1) y corre el 5 marcando esa casilla |
 | `ya tiene tablas` | ese proyecto ya tiene la base dentro | si antes falló en los archivos, marca **Solo los archivos**. Si no, haz otro proyecto vacío |
