@@ -40,6 +40,10 @@ declare
   v_det   text;
   v_n     int;
   v_t     int;
+  v_per   text;
+  -- los comentarios que esta parte pone: la función y la huella del texto de su comentario
+  c_com   constant text[][] := array[
+@@COMENTARIOS@@];
 begin
   if public.fn_puente_version() is distinct from 2026122301 or public.fn_banco_version() is distinct from 2026122301
      or public.fn_bandeja_version() is distinct from v_c17 then
@@ -61,6 +65,14 @@ begin
   if v_n > 0 then
     raise exception using errcode = 'MX000',
       message = c_no || format('después de pegarla, alguna función no es la de las capas de hoy o no tiene sus permisos. Pega el archivo entero, sin cortarlo, y ejecútalo de una vez; si vuelve a salir, avisa (para quien lo revise: %s).', v_x);
+  end if;
+  -- (y sus comentarios: lo único que un texto con un trozo de menos podía dejar distinto sin que nada de lo de arriba lo viera)
+  select string_agg(e.f, ', ' order by e.n) into v_x
+    from (select c_com[i][1] as f, c_com[i][2] as h, i as n from generate_subscripts(c_com, 1) i) e
+   where md5(regexp_replace(btrim(coalesce(obj_description(to_regprocedure('public.' || e.f), 'pg_proc'), '')), '\s+', ' ', 'g')) is distinct from e.h;
+  if v_x is not null then
+    raise exception using errcode = 'MX000',
+      message = c_no || format('después de pegarla, el comentario de alguna función no es el de las capas de hoy: al texto le falta un trozo. Pega el archivo entero, sin cortarlo, y ejecútalo de una vez; si vuelve a salir, avisa (para quien lo revise: %s).', v_x);
   end if;
   if current_setting('mx_l23a.secdef') is distinct from (select count(*)::text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef) then
     raise exception using errcode = 'MX000',
@@ -96,14 +108,26 @@ begin
     raise exception using errcode = 'MX000',
       message = c_no || format('con lo de esta parte las protecciones del banco no quedan en verde. Avisa (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
   end if;
-  select c.ok, c.detalle::text into v_ok, v_det from public.fn_verificar_cadena() c where c.control = 'triggers';
+  select bool_and(c.ok) filter (where c.control = 'triggers'), max(c.detalle::text) filter (where c.control = 'triggers'),
+         coalesce(max((select coalesce(regexp_replace(string_agg(f.t, '; ' order by f.t), '\s+', ' ', 'g'), 'no dice qué')
+                         from jsonb_array_elements_text(c.detalle->'fallan') f(t))) filter (where c.control = 'permisos' and c.ok is distinct from true), '')
+    into v_ok, v_det, v_per
+    from public.fn_verificar_cadena() c;
   if v_ok is distinct from true then
     raise exception using errcode = 'MX000',
       message = c_no || format('con lo de esta parte las protecciones del libro no quedan en verde. Avisa (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
   end if;
-  v_filas := v_filas || case when coalesce(current_setting('mx_l23a.sello', true), '') = 'si'
-                             then 'ok: las huellas del banco y del libro, selladas otra vez; sus protecciones, en verde'
-                             else 'ok: las huellas del banco y del libro ya estaban selladas con esto; sus protecciones, en verde' end;
+  -- (los permisos del libro, como estaban: si ya no estaban en verde, se dice; no es de este arreglo)
+  if v_per is distinct from current_setting('mx_l23a.permisos') then
+    raise exception using errcode = 'MX000',
+      message = c_no || format('con lo de esta parte los permisos del libro no quedan como estaban. Avisa (para quien lo revise, el control «permisos»: antes, «%s»; ahora, «%s»).',
+                               left(current_setting('mx_l23a.permisos'), 600), left(v_per, 600));
+  end if;
+  v_filas := v_filas || (case when coalesce(current_setting('mx_l23a.sello', true), '') = 'si'
+                              then 'ok: las huellas del banco y del libro, selladas otra vez; sus protecciones, en verde'
+                              else 'ok: las huellas del banco y del libro ya estaban selladas con esto; sus protecciones, en verde' end
+                         || case when v_per = '' then ''
+                                 else format('. OJO: el control «permisos» del libro ya estaba en rojo ANTES de pegar, y sigue igual (no lo hizo esta parte). Avisa (para quien lo revise: %s)', left(v_per, 400)) end);
   -- los controles de los puentes y los cuadres de la Bandeja (que en esta parte sigue siendo la de antes), como estaban
   select coalesce(string_agg(k.control, ',' order by k.control), '') into v_x from public.fn_puentes_verificar() k where k.ok is distinct from true;
   if v_x is distinct from current_setting('mx_l23a.puentes') then

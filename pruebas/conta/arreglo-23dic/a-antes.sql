@@ -18,6 +18,7 @@ declare
   v_hue text;
   v_ok  boolean;
   v_det text;
+  v_per text;
   -- función (con sus argumentos), su huella con lo del 18-dic («-»: es nueva, no estaba), la de hoy, su capa, y cómo quedan sus
   -- permisos (cuatro letras: con permisos de dueño de la base, para quien no tiene sesión, para el dueño con sesión, para el servicio)
   c_esperado constant text[][] := array[
@@ -160,7 +161,21 @@ begin
     raise exception using errcode = 'MX000',
       message = c_no || format('algo del libro cambió desde su último pegado, y este arreglo lo daría por bueno. Avisa antes de pegar nada (para quien lo revise, lo que cambió: %s).', left(v_hue, 600));
   end if;
-  select c.ok, c.detalle::text into v_ok, v_det from public.fn_verificar_cadena() c where c.control = 'triggers';
+  -- (el candado del libro, la función que dice quién es el dueño: como la selló c2. No va en las huellas de arriba, y es lo que
+  -- también pide la c6-banco.sql entera antes de pegarse)
+  if exists (select 1
+               from (select * from public.fn_libro_huellas() x where x.tipo = 'candado') h
+               full join (select * from public.fn_libro_huellas_calcular() y where y.tipo = 'candado') a on a.objeto = h.objeto
+              where a.md5 is distinct from h.md5) then
+    raise exception using errcode = 'MX000',
+      message = c_no || 'lo que dice quién es el dueño (y por eso quién ve la contabilidad) cambió desde el último pegado del libro, y eso se mira antes. Avisa antes de pegar nada (para quien lo revise: es_dueno() no es la que selló c2-libro.sql, su huella «candado»; con ella cambiada tampoco se pega c6-banco.sql).';
+  end if;
+  -- (los disparadores del libro tienen que estar en verde; sus permisos se dejan como estén, y al final se mira que sigan igual)
+  select bool_and(c.ok) filter (where c.control = 'triggers'), max(c.detalle::text) filter (where c.control = 'triggers'),
+         coalesce(max((select coalesce(regexp_replace(string_agg(f.t, '; ' order by f.t), '\s+', ' ', 'g'), 'no dice qué')
+                         from jsonb_array_elements_text(c.detalle->'fallan') f(t))) filter (where c.control = 'permisos' and c.ok is distinct from true), '')
+    into v_ok, v_det, v_per
+    from public.fn_verificar_cadena() c;
   if v_ok is distinct from true then
     raise exception using errcode = 'MX000',
       message = c_no || format('las protecciones del libro no están en verde, y eso va antes. Avisa antes de pegar nada (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
@@ -169,6 +184,7 @@ begin
   perform set_config('mx_l23a.ya', case when v_ya then 'si' else 'no' end, true);
   perform set_config('mx_l23a.c17', v_c17::text, true);
   perform set_config('mx_l23a.hoy', v_hoy, true);
+  perform set_config('mx_l23a.permisos', v_per, true);
   perform set_config('mx_l23a.secdef', (select count(*)::text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef), true);
   perform set_config('mx_l23a.foto_sql', $q$
 @@FOTO@@$q$, true);

@@ -18,6 +18,10 @@ declare
   v_det   text;
   v_n     int;
   v_t     int;
+  v_per   text;
+  -- los comentarios que esta parte pone: la función y la huella del texto de su comentario
+  c_com   constant text[][] := array[
+@@COMENTARIOS@@];
   v_cfg   record;
   v_sf    jsonb;
   v_eb    jsonb;
@@ -45,6 +49,14 @@ begin
   if v_n > 0 then
     raise exception using errcode = 'MX000',
       message = c_no || format('después de pegarla, alguna función no es la de la capa de hoy o no tiene sus permisos. Pega el archivo entero, sin cortarlo, y ejecútalo de una vez; si vuelve a salir, avisa (para quien lo revise: %s).', v_x);
+  end if;
+  -- (y sus comentarios: lo único que un texto con un trozo de menos podía dejar distinto sin que nada de lo de arriba lo viera)
+  select string_agg(e.f, ', ' order by e.n) into v_x
+    from (select c_com[i][1] as f, c_com[i][2] as h, i as n from generate_subscripts(c_com, 1) i) e
+   where md5(regexp_replace(btrim(coalesce(obj_description(to_regprocedure('public.' || e.f), 'pg_proc'), '')), '\s+', ' ', 'g')) is distinct from e.h;
+  if v_x is not null then
+    raise exception using errcode = 'MX000',
+      message = c_no || format('después de pegarla, el comentario de alguna función no es el de la capa de hoy: al texto le falta un trozo. Pega el archivo entero, sin cortarlo, y ejecútalo de una vez; si vuelve a salir, avisa (para quien lo revise: %s).', v_x);
   end if;
   if current_setting('mx_l23b.secdef') is distinct from (select count(*)::text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef)
      or exists (select 1 from pg_proc p
@@ -91,12 +103,24 @@ begin
     raise exception using errcode = 'MX000',
       message = c_no || format('con lo de esta parte las protecciones del banco no quedan en verde. Avisa (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
   end if;
-  select c.ok, c.detalle::text into v_ok, v_det from public.fn_verificar_cadena() c where c.control = 'triggers';
+  select bool_and(c.ok) filter (where c.control = 'triggers'), max(c.detalle::text) filter (where c.control = 'triggers'),
+         coalesce(max((select coalesce(regexp_replace(string_agg(f.t, '; ' order by f.t), '\s+', ' ', 'g'), 'no dice qué')
+                         from jsonb_array_elements_text(c.detalle->'fallan') f(t))) filter (where c.control = 'permisos' and c.ok is distinct from true), '')
+    into v_ok, v_det, v_per
+    from public.fn_verificar_cadena() c;
   if v_ok is distinct from true then
     raise exception using errcode = 'MX000',
       message = c_no || format('con lo de esta parte las protecciones del libro no quedan en verde. Avisa (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
   end if;
-  v_filas := v_filas || text 'ok: las huellas del banco y del libro siguen selladas (esta parte no las toca); sus protecciones, en verde';
+  -- (los permisos del libro, como estaban: si ya no estaban en verde, se dice; no es de este arreglo)
+  if v_per is distinct from current_setting('mx_l23b.permisos') then
+    raise exception using errcode = 'MX000',
+      message = c_no || format('con lo de esta parte los permisos del libro no quedan como estaban. Avisa (para quien lo revise, el control «permisos»: antes, «%s»; ahora, «%s»).',
+                               left(current_setting('mx_l23b.permisos'), 600), left(v_per, 600));
+  end if;
+  v_filas := v_filas || ('ok: las huellas del banco y del libro siguen selladas (esta parte no las toca); sus protecciones, en verde'
+                         || case when v_per = '' then ''
+                                 else format('. OJO: el control «permisos» del libro ya estaba en rojo ANTES de pegar, y sigue igual (no lo hizo esta parte). Avisa (para quien lo revise: %s)', left(v_per, 400)) end);
   -- la tabla del enlace y el índice del libro siguen como los dejó la primera parte (esta no los toca)
   select (
 @@FORMA@@) into v_x;
@@ -151,14 +175,14 @@ begin
     from jsonb_array_elements(v_sf) t(e);
   v_filas := v_filas || case
     when v_nt = 0 then 'ok: HOY ningún cargo pendiente del banco cuadra con un gasto de Operaciones sin foto: de eso todavía no hay nada que entre'
-    else format('ok: HOY %s del banco %s con un gasto de Operaciones sin foto, y %s ya el caso sin dudas (entra solo en la próxima pasada de la Bandeja, sea cual sea su monto: el tope de «entra solo» no cuenta para estos). Los demás esperan tu «Así es» en su tarjeta, que dice por qué, o entran solos más adelante, cuando deje de estorbarlos otro gasto por su mismo monto (la consulta previa los dice uno a uno). Esta parte no registró ninguno',
+    else format('ok: HOY %s del banco %s con un gasto de Operaciones sin foto, y %s ya el caso sin dudas (entra solo en la próxima pasada de la Bandeja, sea cual sea su monto: el tope de «entra solo» no cuenta para estos). Los demás esperan en su tarjeta, que dice por qué; alguno puede entrar solo más adelante, cuando deje de estorbarlo otro gasto por su mismo monto (la consulta previa los dice uno a uno). Esta parte no registró ninguno',
                 case v_nt when 1 then '1 cargo pendiente' else v_nt || ' cargos pendientes' end, case v_nt when 1 then 'cuadra' else 'cuadran' end,
                 case v_ns when 0 then 'ninguno es' when 1 then '1 es' else v_ns || ' son' end) end;
   v_eb := public.fn_bandeja_en_banco('{}'::jsonb);
   v_filas := v_filas || case
     when jsonb_array_length(v_eb->'unir') = 0 and jsonb_array_length(v_eb->'avisos') = 0
     then 'ok: HOY ningún gasto de Operaciones sin foto tiene su cargo ya registrado para unirlo ni para avisarlo (el que cuadra además con un cargo pendiente se pregunta en la tarjeta de ese cargo)'
-    else format('ok: HOY, de los gastos de Operaciones sin foto cuyo cargo ya estaba registrado, %s (en la próxima pasada de la Bandeja, sin tocar el libro) y %s con su aviso, que dice qué cambia. Esta parte no unió ninguno',
+    else format('ok: HOY, de los gastos de Operaciones sin foto cuyo cargo ya estaba registrado, %s (en la próxima pasada de la Bandeja, sin tocar el libro) y %s con su aviso, que dice por qué. Esta parte no unió ninguno',
                 case jsonb_array_length(v_eb->'unir') when 0 then 'ninguno se reconoce solo' when 1 then '1 se reconoce solo'
                      else jsonb_array_length(v_eb->'unir') || ' se reconocen solos' end,
                 case jsonb_array_length(v_eb->'avisos') when 0 then 'ninguno sale' when 1 then '1 sale' else jsonb_array_length(v_eb->'avisos') || ' salen' end) end;

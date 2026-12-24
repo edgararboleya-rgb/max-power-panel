@@ -69,6 +69,12 @@
 # se tocó nada: …». Una sentencia de una capa que llevara dentro «$mx_l23»
 # no se puede meter así: el guion se para y lo dice.
 #
+# LO QUE MIRA CADA PARTE AL FINAL lo pone también este guion: la huella del
+# cuerpo de cada función y sus permisos, y la huella del texto de cada
+# comentario que esa parte pone (sin contar espacios ni saltos de línea). Los
+# comentarios son lo único de las capas que a un texto con un trozo de menos
+# le podía faltar sin que lo demás lo viera.
+#
 # QUÉ DECIDE SOLO. Comparando las capas de hoy con la tabla de antes: qué
 # funciones son nuevas, cuáles cambian de cuerpo (van enteras, con permisos y
 # comentario) y de cuáles solo cambia el comentario (va solo el comentario).
@@ -382,13 +388,26 @@ def clasificar(s):
     if m:
         a = m.end() - 1
         b = cierre(s, a)
-        return 'COM', firma_de(m.group(1).lower(), s[a + 1:b]), {'com': md5(llano(s[b + 1:]))[:8]}
+        firma = firma_de(m.group(1).lower(), s[a + 1:b])
+        return 'COM', firma, {'com': md5(llano(s[b + 1:]))[:8], 'txt': huella_comentario(firma, s[b + 1:])}
     return 'OTRA', None, None
+
+
+def huella_comentario(firma, cola):
+    """La huella del texto de un comentario («… is '…';»), contada como la cuenta la comprobación del final en la base."""
+    m = re.fullmatch(r"\s*is\s+'((?:[^']|'')*)'\s*;", cola)
+    if not m:
+        raise Mal('%s: su comentario no es una sola cadena entre comillas simples, y este guion no sabe leerlo' % firma)
+    texto = m.group(1).replace("''", "'")
+    if re.search(r'[^\S \t\n\r\f\v]', texto):
+        raise Mal('%s: su comentario lleva un blanco que no es espacio, tabulador ni salto de línea; la base y este guion podrían '
+                  'no contar igual su huella' % firma)
+    return md5(BLANCOS.sub(' ', texto.strip(' ')))
 
 
 def leer_capa(texto):
     """De una capa: sus sentencias en orden [(clase, firma, texto)], sus funciones {firma: datos} y las huellas cortas de lo demás."""
-    orden, fns, otras, permisos, coms = [], {}, [], {}, {}
+    orden, fns, otras, permisos, coms, textos = [], {}, [], {}, {}, {}
     for s in sentencias(texto):
         clase, firma, d = clasificar(s)
         orden.append((clase, firma, s))
@@ -402,7 +421,7 @@ def leer_capa(texto):
                     raise Mal('%s: permiso para un rol que este guion no conoce: %s' % (firma, r))
                 permisos.setdefault(firma, {})[r] = d['da']
         elif clase == 'COM':
-            coms[firma] = d['com']
+            coms[firma], textos[firma] = d['com'], d['txt']
         else:
             otras.append(corta8(s))
     for firma, f in fns.items():
@@ -414,6 +433,7 @@ def leer_capa(texto):
         f['acl'] = '%d%d%d%d' % (f.pop('secdef'), p['anon'] or p['public'], p['authenticated'] or p['public'],
                                  p['service_role'] or p['public'])
         f['com'] = coms.get(firma, '-')
+        f['txt'] = textos.get(firma)
     return orden, fns, otras
 
 
@@ -517,13 +537,15 @@ def construir(dir_capas):
     van = set(nuevas) | set(cambian)
     # de cada capa, en su orden, las sentencias (la función, sus permisos y su comentario) de lo que cambia o es nuevo, cada una
     # como una pieza que el bloque ejecuta; la marca de la capa va aparte: es lo último que el bloque pone
-    bloques, marcas, esperado, llevadas_n = {}, {}, {}, {}
+    bloques, marcas, esperado, llevadas_n, comentarios = {}, {}, {}, {}, {}
     for capa, f in CAPAS:
-        out, marca, filas, vistas = [], [], [], set()
+        out, marca, filas, vistas, coms = [], [], [], set(), []
         for clase, firma, s in orden[capa]:
             if clase == 'OTRA':
                 continue
             donde = marca if firma == MARCAS[capa] else out
+            if clase == 'COM' and ((capa, firma) in van or (capa, firma) in solo_com):
+                coms.append("    array['%s', '%s']" % (firma, hoy[capa][firma]['txt']))
             if (capa, firma) in solo_com:
                 if clase == 'COM':
                     donde += ['', '  -- (de esta solo cambia el comentario)', "  v_paso := '%s';" % firma, pieza(s)]
@@ -544,6 +566,7 @@ def construir(dir_capas):
         bloques[capa] = '\n'.join(out).strip('\n') + '\n'
         marcas[capa] = '\n'.join(marca).strip('\n') + '\n'
         esperado[capa] = filas
+        comentarios[capa] = coms
         llevadas_n[capa] = sum(x.startswith('  execute ') for x in out + marca)
     todo = ',\n'.join(esperado['c3'] + esperado['c6'] + esperado['c17'])
     # las marcas de hoy, y el control del banco (que el arreglo no lleva)
@@ -566,9 +589,10 @@ def construir(dir_capas):
     comunes = {'@@ESPERADO@@': todo, '@@FOTO@@': foto, '@@FORMA@@': forma, '@@FORMA_MD5@@': forma_md5,
                '@@CONTROL_MD5@@': hoy['c6'][CONTROL]['src']}
     p1 = [leer('a-cabecera.sql'), poner(leer('a-antes.sql'), comunes), bloques['c3'], poner(leer('a-trig.sql'), comunes), bloques['c6'],
-          poner(leer('a-final.sql'), dict(comunes, **{'@@MARCAS@@': marcas['c3'] + '\n' + marcas['c6']}))]
+          poner(leer('a-final.sql'), dict(comunes, **{'@@MARCAS@@': marcas['c3'] + '\n' + marcas['c6'],
+                                                      '@@COMENTARIOS@@': ',\n'.join(comentarios['c3'] + comentarios['c6'])}))]
     p2 = [leer('b-cabecera.sql'), poner(leer('b-antes.sql'), comunes), bloques['c17'],
-          poner(leer('b-final.sql'), dict(comunes, **{'@@MARCAS@@': marcas['c17']}))]
+          poner(leer('b-final.sql'), dict(comunes, **{'@@MARCAS@@': marcas['c17'], '@@COMENTARIOS@@': ',\n'.join(comentarios['c17'])}))]
     textos = {}
     for nombre, partes in zip(PARTES, (p1, p2)):
         texto = '\n'.join(p.strip('\n') + '\n' for p in partes)

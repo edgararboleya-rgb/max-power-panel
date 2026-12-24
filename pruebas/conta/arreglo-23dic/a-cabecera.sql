@@ -36,15 +36,18 @@
 -- QUÉ TRAE EL ARREGLO ENTERO (las dos partes):
 --   1. EL CARGO DEL BANCO QUE CUADRA CON UN GASTO QUE ANOTASTE EN
 --      OPERACIONES SIN FOTO ENTRA CON ESE GASTO: con su cuenta, su obra y
---      su CO. Entra solo únicamente el caso sin dudas (un solo gasto para
---      ese cargo y un solo cargo para ese gasto, confirmado por la tarjeta
---      o porque el banco nombra al comercio); todo lo demás se pregunta en
---      su tarjeta, y la tarjeta dice por qué.
+--      su CO. Entra solo únicamente el caso sin dudas: un solo gasto para
+--      ese cargo y un solo cargo para ese gasto, el banco NOMBRA AL
+--      PROVEEDOR que anotaste en el gasto y el movimiento ES UNA COMPRA. Los
+--      últimos 4 de la tarjeta, si los anotaste, tienen que cuadrar, pero
+--      no bastan. Todo lo demás se pregunta en su tarjeta, y la tarjeta
+--      dice por qué.
 --   2. EL GASTO SIN FOTO CUYO CARGO YA ESTABA REGISTRADO SE UNE A ESE
 --      REGISTRO, sin tocar el libro: solo, cuando el gasto y el registro
---      dicen lo mismo (la misma cuenta, la misma obra y el mismo CO); si
---      dicen cosas distintas, la Bandeja lo avisa y dice qué cambia. La foto
---      que llega después solo se adjunta: esa compra no entra dos veces.
+--      dicen lo mismo (la misma cuenta, la misma obra y el mismo CO) y, en
+--      una compra, el banco nombra a ese proveedor; si no, la Bandeja lo
+--      avisa y dice por qué. La foto que llega después solo se adjunta:
+--      esa compra no entra dos veces.
 --   3. EL DEPÓSITO QUE ES TUYO, NO DE LA EMPRESA: una opción a la vista en
 --      la tarjeta de un depósito, que lo deja registrado ahí mismo con su
 --      explicación; el siguiente depósito de la misma persona sale
@@ -72,9 +75,10 @@
 -- ANTES DE TOCAR NADA esta parte mira que la base esté como se espera: las
 -- tres capas como quedaron el 18-dic (o ya con esta parte puesta), cada
 -- función que cambia tal como la dejó su último pegado, las huellas del
--- banco y del libro como se sellaron y sus protecciones en verde. Si no, se
--- para con un error («NO se aplicó, no se tocó nada») y dice qué hacer. AL
--- FINAL lo comprueba en la base y enseña unas filas que empiezan por «ok:».
+-- banco y del libro como se sellaron, sus protecciones en verde y, sin
+-- cambios, lo que dice quién es el dueño. Si no, se para con un error («NO
+-- se aplicó, no se tocó nada») y dice qué hacer. AL FINAL lo comprueba en la
+-- base y enseña unas filas que empiezan por «ok:».
 -- Todo lo que el bloque encuentra mal, o lo que le falle, lo dice así, en
 -- español y empezando por «… NO se aplicó, no se tocó nada: …».
 --

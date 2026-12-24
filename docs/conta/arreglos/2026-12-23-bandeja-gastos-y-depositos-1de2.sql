@@ -36,15 +36,18 @@
 -- QUÉ TRAE EL ARREGLO ENTERO (las dos partes):
 --   1. EL CARGO DEL BANCO QUE CUADRA CON UN GASTO QUE ANOTASTE EN
 --      OPERACIONES SIN FOTO ENTRA CON ESE GASTO: con su cuenta, su obra y
---      su CO. Entra solo únicamente el caso sin dudas (un solo gasto para
---      ese cargo y un solo cargo para ese gasto, confirmado por la tarjeta
---      o porque el banco nombra al comercio); todo lo demás se pregunta en
---      su tarjeta, y la tarjeta dice por qué.
+--      su CO. Entra solo únicamente el caso sin dudas: un solo gasto para
+--      ese cargo y un solo cargo para ese gasto, el banco NOMBRA AL
+--      PROVEEDOR que anotaste en el gasto y el movimiento ES UNA COMPRA. Los
+--      últimos 4 de la tarjeta, si los anotaste, tienen que cuadrar, pero
+--      no bastan. Todo lo demás se pregunta en su tarjeta, y la tarjeta
+--      dice por qué.
 --   2. EL GASTO SIN FOTO CUYO CARGO YA ESTABA REGISTRADO SE UNE A ESE
 --      REGISTRO, sin tocar el libro: solo, cuando el gasto y el registro
---      dicen lo mismo (la misma cuenta, la misma obra y el mismo CO); si
---      dicen cosas distintas, la Bandeja lo avisa y dice qué cambia. La foto
---      que llega después solo se adjunta: esa compra no entra dos veces.
+--      dicen lo mismo (la misma cuenta, la misma obra y el mismo CO) y, en
+--      una compra, el banco nombra a ese proveedor; si no, la Bandeja lo
+--      avisa y dice por qué. La foto que llega después solo se adjunta:
+--      esa compra no entra dos veces.
 --   3. EL DEPÓSITO QUE ES TUYO, NO DE LA EMPRESA: una opción a la vista en
 --      la tarjeta de un depósito, que lo deja registrado ahí mismo con su
 --      explicación; el siguiente depósito de la misma persona sale
@@ -72,9 +75,10 @@
 -- ANTES DE TOCAR NADA esta parte mira que la base esté como se espera: las
 -- tres capas como quedaron el 18-dic (o ya con esta parte puesta), cada
 -- función que cambia tal como la dejó su último pegado, las huellas del
--- banco y del libro como se sellaron y sus protecciones en verde. Si no, se
--- para con un error («NO se aplicó, no se tocó nada») y dice qué hacer. AL
--- FINAL lo comprueba en la base y enseña unas filas que empiezan por «ok:».
+-- banco y del libro como se sellaron, sus protecciones en verde y, sin
+-- cambios, lo que dice quién es el dueño. Si no, se para con un error («NO
+-- se aplicó, no se tocó nada») y dice qué hacer. AL FINAL lo comprueba en la
+-- base y enseña unas filas que empiezan por «ok:».
 -- Todo lo que el bloque encuentra mal, o lo que le falle, lo dice así, en
 -- español y empezando por «… NO se aplicó, no se tocó nada: …».
 --
@@ -132,6 +136,7 @@ declare
   v_hue text;
   v_ok  boolean;
   v_det text;
+  v_per text;
   -- función (con sus argumentos), su huella con lo del 18-dic («-»: es nueva, no estaba), la de hoy, su capa, y cómo quedan sus
   -- permisos (cuatro letras: con permisos de dueño de la base, para quien no tiene sesión, para el dueño con sesión, para el servicio)
   c_esperado constant text[][] := array[
@@ -159,32 +164,38 @@ declare
     array['fn_bandeja_espera_llano(text,text,date,numeric,boolean)', '-', '558c7c371be72d11fa8d4827ca44c607', 'c17', '0010'],
     array['fn_bandeja_freno_llano(text,text)', '60a3e4c6b1506a334b38921e69126198', '33b2e14c0b1fa2d3a20d35f19155f05b', 'c17', '0010'],
     array['fn_bandeja_cat()', 'bddd1c07d498deda17877e80159dc4ab', 'e36187d1f6f2d6579ba60aef43806fa0', 'c17', '0010'],
-    array['fn_bandeja_deposito_exacto(uuid,jsonb)', '-', '34ca23bab15e9e304fb30864f4478371', 'c17', '0010'],
-    array['fn_bandeja_nombra_palabras(text,boolean)', '-', '764363a5ae43fc42bc380f9429e93091', 'c17', '0010'],
-    array['fn_bandeja_nombra_cuadra(text[],text[])', '-', '6f508e0781f4e88dff7f4e8dced2449b', 'c17', '0010'],
-    array['fn_bandeja_nombra(text,text)', '-', '4f95772b52e267b9ab446bc19eafc569', 'c17', '0010'],
-    array['fn_bandeja_sin_foto_lote(uuid)', '-', '25acbd4ec0c9d282f41ea42392c39e2b', 'c17', '0010'],
-    array['fn_bandeja_sin_foto_de(uuid[],jsonb)', '-', 'd6ebae642fc4a508770ec7826854f59c', 'c17', '0010'],
+    array['fn_bandeja_deposito_exacto(uuid,jsonb)', '-', '5c5da18a36544b081469c5ff329448bc', 'c17', '0010'],
+    array['fn_bandeja_nombra_palabras(text,boolean)', '-', 'fe6fbaf45b0f6e94953f57d637dd6ef5', 'c17', '0010'],
+    array['fn_bandeja_nombra_cuadra(text[],text[],boolean)', '-', 'a588023f650736d9a1b4d5b89ea1af45', 'c17', '0010'],
+    array['fn_bandeja_nombra(text,text)', '-', '19b70b17e485180534a29b28e06abc25', 'c17', '0010'],
+    array['fn_bandeja_no_compra(text,text,numeric,text,text)', '-', 'aff9c223257c859ce7fb6b15ff4643ae', 'c17', '0010'],
+    array['fn_bandeja_dia_compra(date,date,text,text)', '-', '09d63d0ae36f7e7627334a3c64662057', 'c17', '0010'],
+    array['fn_bandeja_misma_tienda(text,text)', '-', '2a2bf68e0e5d7f620e25edf716c113a2', 'c17', '0010'],
+    array['fn_bandeja_co(text)', '-', '1b6ffa4c31e89ead283c978db527d0df', 'c17', '0010'],
+    array['fn_bandeja_lo_deshizo(uuid)', '-', '822fbacafeda88fefcc005a841062dad', 'c17', '0010'],
+    array['fn_bandeja_sin_foto_lote(uuid)', '-', '4f4e6e4cadd46147fc731c28a6b341c1', 'c17', '0010'],
+    array['fn_bandeja_sin_foto_de(uuid[],jsonb)', '-', 'c500e2a7f4b0e134ae5d6b5013ccb2b0', 'c17', '0010'],
     array['fn_bandeja_sin_foto(uuid)', '-', '2af7669520abcc5c045f1c4c2c1096fe', 'c17', '0010'],
-    array['fn_bandeja_sin_foto_validar(numeric,jsonb,jsonb)', '-', '117314820b55f9468deae2a4e8ad7f69', 'c17', '0010'],
-    array['fn_bandeja_sin_foto_rec(uuid,jsonb)', '-', '3ec99ed4f1ecab359f5c591afe60c116', 'c17', '0010'],
-    array['fn_bandeja_en_banco(jsonb)', '-', '5fe89f6321524149d2205bb018810586', 'c17', '0010'],
-    array['fn_bandeja_unir(uuid,bigint,jsonb)', '-', '89c628a33579c1cdc113938eb712f9b8', 'c17', '0010'],
-    array['fn_bandeja_validar(uuid,text,jsonb)', '32c06365512fe95324ddbb604a7c52d9', '78d3d701f9a6cd3330cd2ffc158ff0b0', 'c17', '0010'],
+    array['fn_bandeja_gasto_claro(jsonb)', '-', '7a612b15af008b74cf6df113677be596', 'c17', '0010'],
+    array['fn_bandeja_sin_foto_validar(numeric,jsonb,jsonb)', '-', '4a8d0d584a97ac6b13bbc7114f013d4c', 'c17', '0010'],
+    array['fn_bandeja_sin_foto_rec(uuid,jsonb)', '-', '10607ff37570502e5ce84bdd03846b86', 'c17', '0010'],
+    array['fn_bandeja_en_banco(jsonb)', '-', '8d5a20d8614a981678b94b4905a10a28', 'c17', '0010'],
+    array['fn_bandeja_unir(uuid,bigint,jsonb)', '-', '92af35e09f7eb5270c13a397b70b7d4d', 'c17', '0010'],
+    array['fn_bandeja_validar(uuid,text,jsonb)', '32c06365512fe95324ddbb604a7c52d9', '444039a3208be513d12152ca32dd6c58', 'c17', '0010'],
     array['fn_bandeja_recordar(uuid,text,jsonb,boolean,text)', 'a573b42b110a8a0f2035cd36fb853933', 'eade74be6cec5c98b91e4daf70dce283', 'c17', '0010'],
     array['fn_bandeja_config(jsonb)', '65fb37b7a34c96a667fd7b239cadbcbd', 'b707b6921932083fc5ef789add9bbb37', 'c17', '0010'],
     array['fn_bandeja_puerta(uuid,text,jsonb,text)', 'e98a687d3e807a8c309495bdbd552791', 'd0e140f9c0e60c46823bf235ef34aecc', 'c17', '0010'],
-    array['fn_bandeja_hacer(uuid,text,jsonb,jsonb)', '65a48b25398a6fbc3c14af70fe51e9a1', '7581012f26e0048919e8e6af23db9ba3', 'c17', '0010'],
-    array['fn_bandeja_recomendar(uuid,jsonb)', '32370246eb36fdc233bfca3bf82b8c80', 'e63018244c594c0ae4c595d4235d62d5', 'c17', '0010'],
+    array['fn_bandeja_hacer(uuid,text,jsonb,jsonb)', '65a48b25398a6fbc3c14af70fe51e9a1', '627f72dc08933d7fb5046ec15d32637d', 'c17', '0010'],
+    array['fn_bandeja_recomendar(uuid,jsonb)', '32370246eb36fdc233bfca3bf82b8c80', '3eeefc7797786593e71a5b2e25fbbb95', 'c17', '0010'],
     array['fn_bandeja_recibos(jsonb)', 'a0977d5eab458f6242054425459a843b', '21c47c958b01e720e45ac7b6f03ca09e', 'c17', '0010'],
-    array['fn_bandeja_solo(jsonb)', 'a5ecd41148cb99e7dadd1cbd7f3418f7', 'd4591b56b1c8712de565bba9fd65a426', 'c17', '0010'],
+    array['fn_bandeja_solo(jsonb)', 'a5ecd41148cb99e7dadd1cbd7f3418f7', '2846b5cfeaa6332eb3ca96baff14d8e8', 'c17', '0010'],
     array['fn_bandeja_solo_programado()', 'dbc1e0615d2374866b42adf4b72ad205', 'c3291167af6ef29396d7bed16609ccac', 'c17', '0000'],
-    array['fn_bandeja_frase_mia(text)', '-', '458a38aaf18dc58cd49446bd18f84fc0', 'c17', '0000'],
+    array['fn_bandeja_frase_mia(text)', '-', 'bdc435feca4e00d613ebb74663a85485', 'c17', '0000'],
     array['fn_bandeja_dimelo_guardar(uuid,uuid,text,boolean,jsonb,jsonb,jsonb,text,text,text,jsonb,text)', '6bbecce1ae9acd6b44c2ca791c833540', '666b199858afa8dac26cd6aca532a15d', 'c17', '0000'],
     array['fn_bandeja_aprobar(uuid,jsonb)', '23c78edf427409c20749dbf3b8b8ed76', 'b2e552fb5a8dc8728e7baa5fc695d26a', 'c17', '0010'],
     array['fn_bandeja_uniones(text[])', '-', '50d79b0aad158fe0795f01ad9014dd4d', 'c17', '0010'],
-    array['fn_bandeja_leer(jsonb)', 'ae4932bd800fc521968d20b6f8c60114', 'c3745c2829705cc0db4bf52b490ce9df', 'c17', '0010'],
-    array['fn_bandeja_solo_de_mas()', '-', 'd3f56d25999335900934506556eb6fff', 'c17', '0010'],
+    array['fn_bandeja_leer(jsonb)', 'ae4932bd800fc521968d20b6f8c60114', '2789cdcf9cb936d769ab9a7b71904e54', 'c17', '0010'],
+    array['fn_bandeja_solo_de_mas()', '-', '085a024b359d75cb6d9424e3e093ab34', 'c17', '0010'],
     array['fn_bandeja_control()', 'a48f7f10054b4b891f2dccc8c1130070', '63c55714bec766beb866ad93e8196afc', 'c17', '0010']];
 begin
   if to_regprocedure('public.fn_puente_version()') is null or to_regprocedure('public.fn_banco_version()') is null
@@ -324,7 +335,21 @@ begin
     raise exception using errcode = 'MX000',
       message = c_no || format('algo del libro cambió desde su último pegado, y este arreglo lo daría por bueno. Avisa antes de pegar nada (para quien lo revise, lo que cambió: %s).', left(v_hue, 600));
   end if;
-  select c.ok, c.detalle::text into v_ok, v_det from public.fn_verificar_cadena() c where c.control = 'triggers';
+  -- (el candado del libro, la función que dice quién es el dueño: como la selló c2. No va en las huellas de arriba, y es lo que
+  -- también pide la c6-banco.sql entera antes de pegarse)
+  if exists (select 1
+               from (select * from public.fn_libro_huellas() x where x.tipo = 'candado') h
+               full join (select * from public.fn_libro_huellas_calcular() y where y.tipo = 'candado') a on a.objeto = h.objeto
+              where a.md5 is distinct from h.md5) then
+    raise exception using errcode = 'MX000',
+      message = c_no || 'lo que dice quién es el dueño (y por eso quién ve la contabilidad) cambió desde el último pegado del libro, y eso se mira antes. Avisa antes de pegar nada (para quien lo revise: es_dueno() no es la que selló c2-libro.sql, su huella «candado»; con ella cambiada tampoco se pega c6-banco.sql).';
+  end if;
+  -- (los disparadores del libro tienen que estar en verde; sus permisos se dejan como estén, y al final se mira que sigan igual)
+  select bool_and(c.ok) filter (where c.control = 'triggers'), max(c.detalle::text) filter (where c.control = 'triggers'),
+         coalesce(max((select coalesce(regexp_replace(string_agg(f.t, '; ' order by f.t), '\s+', ' ', 'g'), 'no dice qué')
+                         from jsonb_array_elements_text(c.detalle->'fallan') f(t))) filter (where c.control = 'permisos' and c.ok is distinct from true), '')
+    into v_ok, v_det, v_per
+    from public.fn_verificar_cadena() c;
   if v_ok is distinct from true then
     raise exception using errcode = 'MX000',
       message = c_no || format('las protecciones del libro no están en verde, y eso va antes. Avisa antes de pegar nada (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
@@ -333,6 +358,7 @@ begin
   perform set_config('mx_l23a.ya', case when v_ya then 'si' else 'no' end, true);
   perform set_config('mx_l23a.c17', v_c17::text, true);
   perform set_config('mx_l23a.hoy', v_hoy, true);
+  perform set_config('mx_l23a.permisos', v_per, true);
   perform set_config('mx_l23a.secdef', (select count(*)::text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef), true);
   perform set_config('mx_l23a.foto_sql', $q$
     select md5(concat_ws('|',
@@ -4189,6 +4215,21 @@ declare
   v_det   text;
   v_n     int;
   v_t     int;
+  v_per   text;
+  -- los comentarios que esta parte pone: la función y la huella del texto de su comentario
+  c_com   constant text[][] := array[
+    array['fn_puentes_verificar()', 'b82002e8daa9c2fc9980a2cb3fefa539'],
+    array['fn_puente_en_banco_guarda()', '2a3f0fb15ede3c0c08a459d829007b0b'],
+    array['fn_puentes_en_banco_igual(bigint,uuid)', '8e1d64527209ec9708a960072625a2c7'],
+    array['fn_puentes_en_banco_sello(puente_en_banco)', '64860ed402595be64d8ce4873693f9bf'],
+    array['fn_puente_en_banco_documento(bigint)', '4a2981c1412eb34557ec82b2dcc88777'],
+    array['fn_puente_en_banco_de_asiento(uuid)', 'b1de1b315d0e0322d15a82d13600b4b7'],
+    array['fn_puente_en_banco_soltar(uuid,text,uuid)', 'd185430e391aba23a44d476bc424eeec'],
+    array['fn_puente_en_banco_no(bigint,uuid,text,uuid)', 'a4016ddce537254636bc958d4bbe4939'],
+    array['fn_puente_en_banco_unir(bigint,uuid,text,text,uuid)', 'a4bb4583ffb354f556115e2b91096bc8'],
+    array['fn_banco_casar_con(uuid,jsonb,text)', '206fdab74123a4a4fda0d4679f9930ac'],
+    array['fn_banco_clasificar(uuid,jsonb,text)', 'e718c0dc1d96b13e3b339fdc6e701491'],
+    array['fn_banco_version()', 'e54c21f9bf84b46c737782a85cd5934f']];
 begin
   if public.fn_puente_version() is distinct from 2026122301 or public.fn_banco_version() is distinct from 2026122301
      or public.fn_bandeja_version() is distinct from v_c17 then
@@ -4210,6 +4251,14 @@ begin
   if v_n > 0 then
     raise exception using errcode = 'MX000',
       message = c_no || format('después de pegarla, alguna función no es la de las capas de hoy o no tiene sus permisos. Pega el archivo entero, sin cortarlo, y ejecútalo de una vez; si vuelve a salir, avisa (para quien lo revise: %s).', v_x);
+  end if;
+  -- (y sus comentarios: lo único que un texto con un trozo de menos podía dejar distinto sin que nada de lo de arriba lo viera)
+  select string_agg(e.f, ', ' order by e.n) into v_x
+    from (select c_com[i][1] as f, c_com[i][2] as h, i as n from generate_subscripts(c_com, 1) i) e
+   where md5(regexp_replace(btrim(coalesce(obj_description(to_regprocedure('public.' || e.f), 'pg_proc'), '')), '\s+', ' ', 'g')) is distinct from e.h;
+  if v_x is not null then
+    raise exception using errcode = 'MX000',
+      message = c_no || format('después de pegarla, el comentario de alguna función no es el de las capas de hoy: al texto le falta un trozo. Pega el archivo entero, sin cortarlo, y ejecútalo de una vez; si vuelve a salir, avisa (para quien lo revise: %s).', v_x);
   end if;
   if current_setting('mx_l23a.secdef') is distinct from (select count(*)::text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef) then
     raise exception using errcode = 'MX000',
@@ -4281,14 +4330,26 @@ begin
     raise exception using errcode = 'MX000',
       message = c_no || format('con lo de esta parte las protecciones del banco no quedan en verde. Avisa (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
   end if;
-  select c.ok, c.detalle::text into v_ok, v_det from public.fn_verificar_cadena() c where c.control = 'triggers';
+  select bool_and(c.ok) filter (where c.control = 'triggers'), max(c.detalle::text) filter (where c.control = 'triggers'),
+         coalesce(max((select coalesce(regexp_replace(string_agg(f.t, '; ' order by f.t), '\s+', ' ', 'g'), 'no dice qué')
+                         from jsonb_array_elements_text(c.detalle->'fallan') f(t))) filter (where c.control = 'permisos' and c.ok is distinct from true), '')
+    into v_ok, v_det, v_per
+    from public.fn_verificar_cadena() c;
   if v_ok is distinct from true then
     raise exception using errcode = 'MX000',
       message = c_no || format('con lo de esta parte las protecciones del libro no quedan en verde. Avisa (lo que dicen: %s).', coalesce(left(v_det, 600), 'no salió su fila'));
   end if;
-  v_filas := v_filas || case when coalesce(current_setting('mx_l23a.sello', true), '') = 'si'
-                             then 'ok: las huellas del banco y del libro, selladas otra vez; sus protecciones, en verde'
-                             else 'ok: las huellas del banco y del libro ya estaban selladas con esto; sus protecciones, en verde' end;
+  -- (los permisos del libro, como estaban: si ya no estaban en verde, se dice; no es de este arreglo)
+  if v_per is distinct from current_setting('mx_l23a.permisos') then
+    raise exception using errcode = 'MX000',
+      message = c_no || format('con lo de esta parte los permisos del libro no quedan como estaban. Avisa (para quien lo revise, el control «permisos»: antes, «%s»; ahora, «%s»).',
+                               left(current_setting('mx_l23a.permisos'), 600), left(v_per, 600));
+  end if;
+  v_filas := v_filas || (case when coalesce(current_setting('mx_l23a.sello', true), '') = 'si'
+                              then 'ok: las huellas del banco y del libro, selladas otra vez; sus protecciones, en verde'
+                              else 'ok: las huellas del banco y del libro ya estaban selladas con esto; sus protecciones, en verde' end
+                         || case when v_per = '' then ''
+                                 else format('. OJO: el control «permisos» del libro ya estaba en rojo ANTES de pegar, y sigue igual (no lo hizo esta parte). Avisa (para quien lo revise: %s)', left(v_per, 400)) end);
   -- los controles de los puentes y los cuadres de la Bandeja (que en esta parte sigue siendo la de antes), como estaban
   select coalesce(string_agg(k.control, ',' order by k.control), '') into v_x from public.fn_puentes_verificar() k where k.ok is distinct from true;
   if v_x is distinct from current_setting('mx_l23a.puentes') then

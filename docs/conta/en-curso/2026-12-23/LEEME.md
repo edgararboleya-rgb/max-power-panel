@@ -17,8 +17,8 @@ Producción tiene que tener ya pegado `2026-12-20-control-rapido.sql` (si falta,
 | Orden | Qué | Tamaño | md5 |
 |---|---|---|---|
 | 1 | **Publicar la app de hoy** (`js/conta.js` y el número de versión). Va ANTES de pegar nada | | |
-| 2 | Pegar `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-1de2.sql` | 293.987 bytes | `5e82568cae8fd8d072abfb58200b39a0` |
-| 3 | Pegar, enseguida, `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-2de2.sql` | 514.978 bytes | `7c28494e315a836a061cd6e2367cf081` |
+| 2 | Pegar `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-1de2.sql` | 299.377 bytes | `c6836428155233527d3675544e60b5bb` |
+| 3 | Pegar, enseguida, `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-2de2.sql` | 579.493 bytes | `a56f24ed7dd9b10d7eb14c1835b8e40a` |
 | 4 | En la app, tocar **«Casar otra vez»**, arriba en la Bandeja | | |
 | 5 | Pegar el archivo privado de los dos depósitos | (no está en este repositorio: se entrega aparte) | |
 
