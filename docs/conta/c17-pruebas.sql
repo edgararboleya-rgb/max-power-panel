@@ -9334,9 +9334,9 @@ begin
       case when r2->>'aviso' like 'El gasto de $172.22 que anotaste en Operaciones el % (B17 PRUEBA Obra A) cuadra con dos cargos del banco: este y el del %. No lo registro solo: ¿es este?'
                 and jsonb_array_length(r2->'elige') = 1 and r2->'elige'->0->>'boton' = 'Sí, es este' and r2->'elige'->0->'datos'->>'recibo' = '-1701233'
            then 'pregunta si es este, 1 botón' else 'NO: ' || left(coalesce(r2::text, 'nulo'), 400) end,
-      case when r4->>'aviso' like 'Anotaste en Operaciones un gasto parecido (B17 PRUEBA Obra A, %) por $613.27, y el banco cobró $615.00. Si es el mismo, corrige el total del gasto en Operaciones y este cargo entra con su obra.'
+      case when r4->>'aviso' like 'Anotaste en Operaciones un gasto parecido (B17 PRUEBA Obra A, %) por $613.27, y el banco cobró $615.00. Si es el mismo, corrige el total del gasto en Operaciones y este cargo se podrá registrar con su obra.'
            then 'lo dice' else 'NO: ' || left(coalesce(r4::text, 'nulo'), 400) end,
-      case when r5->>'aviso' like 'Anotaste en Operaciones un gasto por este monto (B17 PRUEBA Obra A, %), pero dice que se pagó con la tarjeta ····1234, que es de otra cuenta (o no está dada de alta): corrígelo en el gasto y este cargo entra con su obra.'
+      case when r5->>'aviso' like 'Anotaste en Operaciones un gasto por este monto (B17 PRUEBA Obra A, %), pero dice que se pagó con la tarjeta ····1234, que es de otra cuenta (o no está dada de alta): corrígelo en el gasto y este cargo se podrá registrar con su obra.'
            then 'lo dice' else 'NO: ' || left(coalesce(r5::text, 'nulo'), 400) end,
       case when coalesce(r6->>'aviso', r6->>'porque') like '%Había un gasto de $375.55 en Operaciones por este monto (B17 PRUEBA Obra A, %), pero está anulado: no lo uso.'
            then 'lo dice' else 'NO: ' || left(coalesce(r6::text, 'nulo'), 400) end,
@@ -10319,7 +10319,7 @@ begin
     ra := pg_temp.b17_hacer(ma, r->>'accion', r->'datos', '{"fuente":"recomendacion"}');
     v_obt := v_obt || format(' | su tarjeta: %s | «Así es»: %s',
       case when r->>'accion' = 'gasto' and r->'datos' = '{"cuenta": "5100", "proyecto_id": "b17-prueba-a", "recibo": -1701381}'::jsonb
-                and r->>'porque' like '%No lo registro solo: el gasto dice «ZZUNO Tile Depot» y el banco escribe «ZZDOS TILE DEPOT 0042 OCALA FL». Si es la misma compra, toca «Así es».'
+                and r->>'porque' like '%No lo registro solo: el gasto dice «ZZUNO Tile Depot» y el banco escribe «ZZDOS TILE DEPOT 0042 OCALA FL», y no puedo asegurar que sea el mismo comercio. Si es la misma compra, toca «Así es».'
                 -- (24-dic) sin respaldo, tampoco se dice que «el banco prueba el pago»
                 and r->>'texto' like '%Obra A. Si después subes su foto, se queda con este registro y no entra otra vez.'
            then 'se propone con su obra y dice por qué no entró solo' else 'NO: ' || left(coalesce(r::text, 'nulo'), 400) end,
@@ -13515,6 +13515,19 @@ end $$;
 --     claro que es el suyo (falla con la c17 de antes);
 -- 202 (el cierre) la tarjeta del cargo de un prestamista dice, antes de tocar,
 --     que va a pedir el porqué (falla con la c17 de la 201).
+-- (Tercera revisión del 24-dic: de la 203 a la 207. Con la c17 de la 202 fallan
+-- las cinco, y también la 123, la 138, la 189, la 190, la 191 y la 199, que leían
+-- los textos de antes.)
+-- 203 el corte de la letra veinte: un trozo de una cadena solo vale si no hay un
+--     procesador delante y le faltan como mucho dos letras; el flujo entero con
+--     cinco gastos, 212 cortes de todas las cadenas y 62 escritos uno a uno;
+-- 204 «lo deshiciste» con su «Ojo» antes de los dos puntos; el gasto mayor de un
+--     comercio que solo empieza igual; y lo que se promete al que le falta un dato;
+-- 205 el renglón de un gasto unido dice que tiene foto solo si la tiene, y que
+--     está anulado si lo está;
+-- 206 el depósito de un procesador que el banco escribe como una devolución o un
+--     préstamo no se presenta como el pago de un cliente;
+-- 207 lo que quedó repartido entre cuentas no manda a deshacerlo donde no hay botón.
 -- =====================================================================
 -- 189. (24-dic) LO QUE NO ES UNA COMPRA NO ENTRA SOLO CON UN GASTO DE OPERACIONES.
 do $$
@@ -13523,7 +13536,7 @@ declare
   v_nom text := '(24-dic) LO QUE NO ES UNA COMPRA NO ENTRA SOLO: un gasto sin foto es una compra. Cinco cargos con el monto de su gasto y el nombre de su proveedor en lo que escribe el banco: un Zelle y un cheque que salen de la cuenta de banco, con los 4 últimos de la tarjeta de débito de esa cuenta anotados en el gasto; un pago de impuestos, una transferencia y una cuota a plazos en la tarjeta. Los cinco cuadran, ninguno entra solo (no_es_compra), la tarjeta dice qué es y se registra de un toque sin decir que «el banco prueba el pago». Y la función (fn_bandeja_no_compra), caso a caso: treinta y cuatro formas de no ser una compra, y catorce compras que no se confunden (la tarjeta de cheques, «POS WITHDRAWAL», una tienda que vende cable, un peaje).';
   v_esp text := 'el Zelle: 1:no_es_compra | el cheque: 1:no_es_compra | el impuesto: 1:no_es_compra | la transferencia: 1:no_es_compra | la cuota: 1:no_es_compra | '
                 'la rutina: ninguno entra solo | su tarjeta: No lo registro solo: el banco dice que esto es un Zelle, no una compra. Si así pagaste ese gasto, toca «Así es». '
-                'Además, el gasto dice «ZZ Bdiecisiete Supply» y el banco escribe «ZELLE PAYMENT TO ZZ BDIECISIETE SUPPLY». | '
+                'Además, el gasto dice «ZZ Bdiecisiete Supply» y el banco escribe «ZELLE PAYMENT TO ZZ BDIECISIETE SUPPLY», y no puedo asegurar que sea el mismo comercio. | '
                 '«Así es»: 1:b17-prueba-a, y su texto no dice que el banco prueba el pago | la función, caso a caso: 48 de 48';
 begin
   if pg_temp.b17_omitir(189, v_nom, v_esp) then return; end if;
@@ -13608,7 +13621,7 @@ declare
   v_obt text; m1 uuid; m2 uuid; m3 uuid; s jsonb; r jsonb; r2 jsonb; v_t text;
   v_nom text := '(24-dic) LOS 4 ÚLTIMOS DE LA TARJETA FILTRAN, PERO NO RESPALDAN: la misma tarjeta paga en todas las tiendas. Un gasto con los 4 últimos que cuadran y el cargo de OTRA tienda por el mismo monto, y un gasto con los 4 últimos y SIN proveedor: antes entraban solos; ahora no (sin_respaldo), y su tarjeta enseña los dos nombres para que Edgar decida, sin decir que «el banco prueba el pago». El mismo gasto con la tienda que el banco nombra entra solo, con su proveedor guardado en lo que se registró. Y el cuadre 20 («nada entró solo fuera de lo permitido») lo vigila: si uno de otra tienda hubiera entrado solo, sale en rojo.';
   v_esp text := 'otra tienda: 1:sin_respaldo | sin proveedor: 1:sin_respaldo | la rutina: solo el de 391.90 | '
-                'otra tienda: No lo registro solo: el gasto dice «ZZ Bdiecisiete Supply» y el banco escribe «ZZTACOS 0042 OCALA FL». Si es la misma compra, toca «Así es». | '
+                'otra tienda: No lo registro solo: el gasto dice «ZZ Bdiecisiete Supply» y el banco escribe «ZZTACOS 0042 OCALA FL», y no puedo asegurar que sea el mismo comercio. Si es la misma compra, toca «Así es». | '
                 'sin proveedor: No lo registro solo: el gasto no dice en qué comercio fue, y el banco escribe «ZZPERAL 0042 OCALA FL». Si es la misma compra, toca «Así es». | '
                 'ninguna dice que el banco prueba el pago | el cuadre 20: verde; con uno de otra tienda: ROJO';
 begin
@@ -13662,9 +13675,9 @@ declare
   v_nom text := '(24-dic) UNIR SOLO UN GASTO CON EL CARGO QUE YA SE REGISTRÓ A MANO PIDE LO MISMO: que el banco nombre al proveedor del gasto y que sea una compra. Con «entra solo» y su casilla encendidos, cinco gastos cuyo cargo (mismo monto, misma tarjeta, misma obra y cuenta) ya estaba registrado: el de OTRA tienda, el que no dice proveedor, el que el banco escribe como una transferencia y el que se anotó dos días después del día de la compra NO se unen solos: salen con su aviso, que dice lo que escribe el banco y lo que dice el gasto, y con «Sí, es este» y «Son dos compras». El de la misma tienda se une solo. Y «Sí, es este» une el de la otra tienda, porque lo dijo él.';
   v_esp text := 'unir: -1701915 | avisos: -1701911:sin_respaldo[Sí, es este · Son dos compras]; -1701912:sin_respaldo[Sí, es este · Son dos compras]; '
                 '-1701913:no_es_compra[Sí, es este · Son dos compras]; -1701914:fecha_despues[Sí, es este · Son dos compras] | '
-                'otra tienda: parece el cargo del {hoy} que ya registraste, pero el gasto dice «ZZ Bdiecisiete Supply» y el banco escribe «ZZTACOS 0042 OCALA FL». ¿Es la misma compra? | '
+                'otra tienda: parece el cargo del {hoy} que ya registraste, pero el gasto dice «ZZ Bdiecisiete Supply» y el banco escribe «ZZTACOS 0042 OCALA FL», y no puedo asegurar que sea el mismo comercio. ¿Es la misma compra? | '
                 'sin proveedor: parece el cargo del {hoy} que ya registraste, pero el gasto no dice en qué comercio fue, y el banco escribe «ZZPERAL 0042 OCALA FL». ¿Es la misma compra? | '
-                'una transferencia: parece el cargo del {hoy} que ya registraste, pero el gasto dice «ZZ Bdiecisiete Supply» y el banco escribe «WIRE TRANSFER OUT ZZ BDIECISIETE SUPPLY»; el banco dice que ese cargo es una transferencia, no una compra. ¿Es la misma compra? | '
+                'una transferencia: parece el cargo del {hoy} que ya registraste, pero el gasto dice «ZZ Bdiecisiete Supply» y el banco escribe «WIRE TRANSFER OUT ZZ BDIECISIETE SUPPLY», y no puedo asegurar que sea el mismo comercio; el banco dice que ese cargo es una transferencia, no una compra. ¿Es la misma compra? | '
                 'después de la compra: parece el cargo del {hoy} que ya registraste (el gasto tiene fecha del {hoy} y el banco dice que la compra fue el {ante}). ¿Es este? | '
                 'la rutina: -1701915 | «Sí, es este» en la otra tienda: toque';
 begin
@@ -14049,10 +14062,10 @@ end $$;
 do $$
 declare
   v_obt text; m1 uuid; m2 uuid; m3 uuid; r jsonb; r2 jsonb; r3 jsonb; r4 jsonb; a text; b text; c text;
-  v_nom text := '(24-dic, C-F45) LO QUE DEPOSITA UN PROCESADOR DE TARJETAS (Stripe, Intuit…) ES LO QUE PAGAN LOS CLIENTES: «Es mío» frena con su texto aunque ninguna factura case con ese depósito (la comisión no es de las conocidas, o la factura no está en el libro). Con la línea sola no entra; leído y con su porqué, sí. Antes entraba en una llamada, como suyo. El de una persona sigue entrando con su línea.';
-  v_esp text := 'Stripe: Ojo: quien lo deposita es Stripe: es lo que tus clientes te pagan con tarjeta. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»). '
+  v_nom text := '(24-dic, C-F45) LO QUE DEPOSITA UN PROCESADOR DE TARJETAS (Stripe, Intuit…) CASI SIEMPRE ES LO QUE PAGAN LOS CLIENTES: «Es mío» frena con su texto aunque ninguna factura case con ese depósito (la comisión no es de las conocidas, o la factura no está en el libro). Con la línea sola no entra; leído y con su porqué, sí. Antes entraba en una llamada, como suyo. El de una persona sigue entrando con su línea.';
+  v_esp text := 'Stripe: Ojo: quien lo deposita es Stripe: casi siempre es lo que tus clientes te pagan con tarjeta. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»). '
                 'Si de verdad es tuyo, escribe por qué. (con la línea sola no entra; leído, sí) | '
-                'Intuit: Ojo: quien lo deposita es Intuit Payments (QuickBooks): es lo que tus clientes te pagan con tarjeta. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»). '
+                'Intuit: Ojo: quien lo deposita es Intuit Payments (QuickBooks): casi siempre es lo que tus clientes te pagan con tarjeta. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»). '
                 'Si de verdad es tuyo, escribe por qué. | una persona: entra con su línea';
 begin
   if pg_temp.b17_omitir(199, v_nom, v_esp) then return; end if;
@@ -14229,7 +14242,336 @@ begin
   insert into _pruebas values (202, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 202).
+-- 203. (24-dic, tercera revisión) EL CORTE DE LA LETRA VEINTE NO DEJA ENTRAR A OTRO COMERCIO QUE EMPIEZA IGUAL.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; s jsonb; x jsonb; r jsonb; v_u text; v_w text;
+  v_nom text := '(24-dic, tercera revisión) EL CORTE DE LA LETRA VEINTE. El banco escribe el nombre en veinte letras y le pega la ciudad: con la cartera del teléfono y las letras del procesador, o con un «THE», del comercio quedan ocho o diez letras, y otro negocio que empieza igual que una cadena («CITY ELEC…», «HARBOR FR…») entraba solo, o se unía solo, como si fuera ella. Ahora ese trozo solo vale si no hay un procesador de tarjetas delante (una cadena no cobra con el de otro) y a la cadena le faltan como mucho dos letras: «THE HOME DEPO» sigue contando. Lo demás se pregunta con un toque. Cinco gastos con su cargo (tres por registrar y dos ya registrados a mano): solo entra, y solo se une, el de «THE HOME DEPO». Después, la función: todas las cadenas conocidas, cortadas con seis formas de pagar, y una lista de cortes escritos uno a uno.';
+  v_esp text := 'con el procesador: 1:sin_respaldo | con THE y un trozo corto: 1:sin_respaldo | con THE y una letra menos: 1:unico | la rutina: solo el de 303.23 | '
+                'la tarjeta: No lo registro solo: el gasto dice «City Electric Supply» y el banco escribe «AplPay SQ *CITY ELECOCALA FL», y no puedo asegurar que sea el mismo comercio. Si es la misma compra, toca «Así es». | '
+                'ya registrados, unir: -1702035 | su aviso: parece el cargo del {hoy} que ya registraste, pero el gasto dice «Harbor Freight» y el banco escribe «GglPay SQ *HARBOR FROCALA FL», y no puedo asegurar que sea el mismo comercio. ¿Es la misma compra? | '
+                'las cadenas: 212 cortes, 54 dicen que sí, 0 mal | uno a uno: 62, 0 mal';
+begin
+  if pg_temp.b17_omitir(203, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m4 := pg_temp.b17_eb_cargo('B17-203D', 404.23, p_desc => 'GglPay SQ *HARBOR FROCALA FL');
+    m5 := pg_temp.b17_eb_cargo('B17-203E', 505.23, p_desc => 'GglPay THE HOME DEPOOCALA FL');
+    perform pg_temp.b17_sf(-1702031, 'b17-prueba-a', 101.23, 'City Electric Supply');
+    perform pg_temp.b17_sf(-1702032, 'b17-prueba-a', 202.23, 'United Rentals');
+    perform pg_temp.b17_sf(-1702033, 'b17-prueba-a', 303.23, 'Home Depot');
+    perform pg_temp.b17_sf(-1702034, 'b17-prueba-a', 404.23, 'Harbor Freight');
+    perform pg_temp.b17_sf(-1702035, 'b17-prueba-a', 505.23, 'Home Depot');
+    m1 := pg_temp.b17_mov('B17-203A', -101.23, 'AplPay SQ *CITY ELECOCALA FL', null, '2100-9917');
+    m2 := pg_temp.b17_mov('B17-203B', -202.23, 'AplPay THE UNITED REOCALA FL', null, '2100-9917');
+    m3 := pg_temp.b17_mov('B17-203C', -303.23, 'AplPay THE HOME DEPOOCALA FL', null, '2100-9917');
+    v_esp := replace(v_esp, '{hoy}', fn_bandeja_dia(pg_temp.b17_d()));
+    v_obt := format('con el procesador: %s | con THE y un trozo corto: %s | con THE y una letra menos: %s', pg_temp.b17_sf_dos(m1), pg_temp.b17_sf_dos(m2), pg_temp.b17_sf_dos(m3));
+    perform pg_temp.b17_sf_casilla(true);
+    x := pg_temp.b17_eb(array[-1702034, -1702035]);
+    s := pg_temp.b17_solo_todo(jsonb_build_object('movimientos', jsonb_build_array(m1, m2, m3)));
+    v_obt := v_obt || ' | la rutina: ' || case when jsonb_array_length(s->'registrados') = 1 and s->'registrados'->0->>'movimiento_id' = m3::text then 'solo el de 303.23'
+                                               else 'REGISTRÓ ' || coalesce((select string_agg(abs((t.x->>'monto')::numeric)::text, ', ' order by abs((t.x->>'monto')::numeric))
+                                                                               from jsonb_array_elements(s->'registrados') t(x)), 'nada') end;
+    r := pg_temp.b17_rec(m1);
+    v_obt := v_obt || ' | la tarjeta: ' || coalesce(substring(r->>'porque' from '(No lo registro solo: .*)$'), 'NO: ' || left(coalesce(r::text, 'nulo'), 300))
+             || ' | ya registrados, unir: ' || coalesce((select string_agg(t.a->>'recibo', ',' order by (t.a->>'recibo')::bigint desc) from jsonb_array_elements(x->'unir') t(a)), 'ninguno')
+             || ' | su aviso: ' || coalesce((select substring(t.a->>'texto' from '(parece el cargo.*)$') from jsonb_array_elements(x->'avisos') t(a) where t.a->>'recibo' = '-1702034'), 'NO HAY');
+    -- TODAS LAS CADENAS (las que el banco corta), con seis formas de pagar: lo que se escribe hasta la letra veinte y la ciudad pegada.
+    -- Tiene que decir que sí solo si no hay procesador delante y al nombre (al corto o al largo) le faltan como mucho dos letras
+    select format('%s cortes, %s dicen que sí, %s mal%s', count(*), count(*) filter (where q.dice), count(*) filter (where q.dice is distinct from q.si),
+                  coalesce(': ' || string_agg('«' || q.prov || '» con «' || q.txt || '»', '; ' order by q.prov, q.txt) filter (where q.dice is distinct from q.si), ''))
+      into v_u
+      from (select z.prov, z.txt, fn_bandeja_nombra(z.prov, fn_banco_norm(z.txt)) as dice,
+                   not z.proc and length(z.trozo) >= 8
+                   and exists (select 1 from unnest(string_to_array(z.formas, ' ')) f(f) where left(f.f, length(z.trozo)) = z.trozo and length(f.f) - length(z.trozo) <= 2) as si
+              from (select c.prov, c.formas, p.proc, left(p.p || c.nombre, 20) || 'OCALA FL' as txt,
+                           replace(substr(left(p.p || c.nombre, 20), length(p.p) + 1), ' ', '') as trozo
+                      from (values ('Home Depot', 'HOME DEPOT', 'HOMEDEPOT'), ('Lowe''s', 'LOWES HOME CENTERS', 'LOWES LOWESHOMECENTER LOWESHOMECENTERS'),
+                                   ('Lowes', 'LOWES HOME IMPROVEMENT', 'LOWES LOWESHOMEIMPROVEMENT'), ('Ace Hardware', 'ACE HARDWARE', 'ACEHARDWARE'),
+                                   ('Harbor Freight', 'HARBOR FREIGHT TOOLS', 'HARBORFREIGHT HARBORFREIGHTTOOLS'), ('Northern Tool', 'NORTHERN TOOL EQUIPMENT', 'NORTHERNTOOL NORTHERNTOOLEQUIP NORTHERNTOOLEQUIPMENT'),
+                                   ('City Electric Supply', 'CITY ELECTRIC SUPPLY', 'CITYELECTRIC CITYELECTRICSUPPLY'), ('Graybar', 'GRAYBAR ELECTRIC', 'GRAYBAR GRAYBARELECTRIC'),
+                                   ('Ferguson', 'FERGUSON ENTERPRISES', 'FERGUSON FERGUSONENT FERGUSONENTERPRISES'), ('Grainger', 'WW GRAINGER', 'GRAINGER WWGRAINGER'),
+                                   ('Wesco', 'WESCO DISTRIBUTION', 'WESCO WESCODIST WESCODISTRIBUTION'), ('Rexel', 'REXEL USA', 'REXEL REXELUSA'), ('HD Supply', 'HD SUPPLY', 'HDSUPPLY'),
+                                   ('Uline', 'ULINE SHIP SUPPLIES', 'ULINE ULINESHIPSUPPLIES'), ('Sunbelt Rentals', 'SUNBELT RENTALS', 'SUNBELT SUNBELTRENTALS'),
+                                   ('United Rentals', 'UNITED RENTALS', 'UNITEDRENTALS'), ('Sherwin Williams', 'SHERWIN WILLIAMS', 'SHERWINWILLIAMS'),
+                                   ('Walmart', 'WALMART SUPERCENTER', 'WALMART WALMARTSUPERCENTER'), ('Walmart', 'WM SUPERCENTER', 'WMSUPERCENTER'), ('Sams Club', 'SAMS CLUB', 'SAMSCLUB'),
+                                   ('Costco', 'COSTCO WHOLESALE', 'COSTCO COSTCOWHSE COSTCOWHOLESALE'), ('Costco', 'COSTCO WHSE', 'COSTCO COSTCOWHSE COSTCOWHOLESALE'), ('Target', 'TARGET', 'TARGET TARGETT'), ('Publix', 'PUBLIX SUPERMARKETS', 'PUBLIX PUBLIXSUPERMAR PUBLIXSUPERMARKET PUBLIXSUPERMARKETS'),
+                                   ('Winn Dixie', 'WINN DIXIE', 'WINNDIXIE'), ('Dollar General', 'DOLLAR GENERAL', 'DOLLARGENERAL'), ('Dollar Tree', 'DOLLAR TREE', 'DOLLARTREE'),
+                                   ('Family Dollar', 'FAMILY DOLLAR', 'FAMILYDOLLAR'), ('Office Depot', 'OFFICE DEPOT', 'OFFICEDEPOT'), ('Staples', 'STAPLES', 'STAPLES'), ('Walgreens', 'WALGREENS', 'WALGREEN WALGREENS'),
+                                   ('CVS', 'CVS PHARMACY', 'CVS CVSPHARMACY'), ('Wawa', 'WAWA', 'WAWA'), ('Racetrac', 'RACETRAC PETROLEUM', 'RACETRAC RACETRACPETROLEUM'), ('Circle K', 'CIRCLE K', 'CIRCLEK'),
+                                   ('7 Eleven', 'SEVEN ELEVEN', 'SEVENELEVEN'), ('Shell', 'SHELL OIL CO', 'SHELL SHELLOIL'), ('Shell', 'SHELL SERVICE STATION', 'SHELL SHELLSERVICE SHELLSERVICESTATION'), ('Shell', 'SHELL GAS STATION', 'SHELL SHELLGAS SHELLGASSTATION'),
+                                   ('Chevron', 'CHEVRON', 'CHEVRON'), ('Exxon', 'EXXON MOBIL', 'EXXON EXXONMOBIL'), ('Mobil', 'MOBIL', 'MOBIL'), ('Sunoco', 'SUNOCO', 'SUNOCO'),
+                                   ('Marathon', 'MARATHON PETROLEUM', 'MARATHON MARATHONPETRO MARATHONPETROLEUM'), ('Speedway', 'SPEEDWAY', 'SPEEDWAY'), ('Murphy', 'MURPHY EXPRESS', 'MURPHY MURPHYEXPRESS'),
+                                   ('Murphy USA', 'MURPHY USA', 'MURPHY MURPHYUSA'), ('Citgo', 'CITGO', 'CITGO'), ('Valero', 'VALERO', 'VALERO'), ('BP', 'BP', 'BP'), ('McDonald''s', 'MCDONALDS', 'MCDONALDS'),
+                                   ('Burger King', 'BURGER KING', 'BURGERKING'), ('Wendy''s', 'WENDYS', 'WENDYS'), ('Chick-fil-A', 'CHICK FIL A', 'CHICKFILA'), ('Subway', 'SUBWAY', 'SUBWAY'),
+                                   ('Starbucks', 'STARBUCKS', 'STARBUCKS'), ('Dunkin', 'DUNKIN DONUTS', 'DUNKIN DUNKINDONUTS'), ('Taco Bell', 'TACO BELL', 'TACOBELL'), ('Chipotle', 'CHIPOTLE', 'CHIPOTLE'),
+                                   ('Pollo Tropical', 'POLLO TROPICAL', 'POLLOTROPICAL'), ('Autozone', 'AUTOZONE', 'AUTOZONE'), ('O''Reilly', 'OREILLY AUTO PARTS', 'OREILLY OREILLYAUTOPARTS'),
+                                   ('Advance Auto Parts', 'ADVANCE AUTO PARTS', 'ADVANCEAUTO ADVANCEAUTOPARTS'), ('Napa', 'NAPA AUTO PARTS', 'NAPA NAPAAUTOPARTS'), ('World Electric Supply', 'WORLD ELECTRIC SUPPLY', 'WORLDELECTRIC WORLDELECTRICSUPPLY'),
+                                   ('84 Lumber', '84 LUMBER', '84LUMBER'), ('Fastenal', 'FASTENAL', 'FASTENAL'), ('Best Buy', 'BEST BUY', 'BESTBUY'), ('Pep Boys', 'PEP BOYS', 'PEPBOYS')) c(prov, nombre, formas)
+                     cross join (values ('AplPay ', false), ('GglPay ', false), ('AplPay THE ', false), ('GglPay THE ', false), ('AplPay SQ *', true), ('GglPay TST* ', true)) p(p, proc)
+                     where length(p.p || c.nombre) > 20 and substr(p.p || c.nombre, 20, 1) <> ' ') z) q;
+    -- UNO A UNO: los cortes de otros comercios que empiezan como una cadena, los de la cadena que siguen contando, y los que preguntan
+    select format('%s, %s mal%s', count(*), count(*) filter (where fn_bandeja_nombra(t.p, fn_banco_norm(t.d)) is distinct from t.e),
+                  coalesce(': ' || string_agg('«' || t.p || '» con «' || t.d || '»', '; ' order by t.n) filter (where fn_bandeja_nombra(t.p, fn_banco_norm(t.d)) is distinct from t.e), ''))
+      into v_w
+      from (values
+             -- la cartera del teléfono y el procesador: quedan ocho o nueve letras. City Electronics, United Realty, Sunbelt Roofing…
+             (1, 'City Electric Supply', 'AplPay SQ *CITY ELECMIAMI FL', false), (2, 'City Electric Supply', 'GglPay SQ *CITY ELECOCALA FL', false),
+             (3, 'City Electric Supply', 'AplPay TST* CITY ELETAMPA FL', false), (4, 'United Rentals', 'AplPay SQ *UNITED REMIAMI FL', false),
+             (5, 'Sunbelt Rentals', 'AplPay SQ *SUNBELT RTAMPA FL', false), (6, 'Harbor Freight', 'AplPay SQ *HARBOR FRTAMPA FL', false),
+             (7, 'World Electric Supply', 'AplPay SQ *WORLD ELEMIAMI FL', false), (8, 'Home Depot', 'AplPay SQ *HOME DEPOTAMPA FL', false),
+             (9, 'Sherwin-Williams', 'AplPay SQ *SHERWIN WTAMPA FL', false), (10, 'Family Dollar', 'AplPay SQ *FAMILY DOTAMPA FL', false),
+             (11, 'Office Depot', 'AplPay SQ *OFFICE DETAMPA FL', false), (12, 'Advance Auto Parts', 'AplPay SQ *ADVANCE ATAMPA FL', false),
+             (13, 'Burger King', 'AplPay SQ *BURGER KITAMPA FL', false), (14, 'Murphy USA', 'AplPay SQ *MURPHY EXTAMPA FL', false),
+             (15, 'Dollar General', 'AplPay SQ *DOLLAR GEOCALA FL', false), (16, 'Dollar Tree', 'GglPay SQ *DOLLAR TROCALA FL', false),
+             (17, 'Costco', 'AplPay SQ *COSTCO WHOCALA FL', false), (18, 'Starbucks', 'AplPay TST* STARBUCKOCALA FL', false),
+             (19, 'Pollo Tropical', 'AplPay TST* POLLO TROCALA FL', false), (20, 'Racetrac', 'AplPay TST* RACETRACOCALA FL', false),
+             (21, 'Grainger', 'GglPay SQ *GRAINGERSOCALA FL', false), (22, 'Ace Hardware', 'GglPay SP ACE HARDWAOCALA FL', false),
+             (23, 'Office Depot', '(PC) 1234 OFFICE DEPOCALA FL', false), (24, 'Lowe''s', 'AplPay SQ *LOWE''S OFOCALA FL', false),
+             -- con THE y sin procesador: quedan nueve letras de una cadena de doce o más
+             (25, 'Harbor Freight', 'AplPay THE HARBOR FRMIAMI FL', false), (26, 'City Electric Supply', 'AplPay THE CITY ELECMIAMI FL', false),
+             (27, 'United Rentals', 'AplPay THE UNITED RETAMPA FL', false), (28, 'Family Dollar', 'GglPay THE FAMILY DOORLANDO FL', false),
+             (29, 'Sunbelt', 'GglPay THE SUNBELT ROCALA FL', false), (30, 'Dollar General', 'AplPay THE DOLLAR GEOCALA FL', false),
+             (31, 'World Electric Supply', 'AplPay THE WORLD ELEOCALA FL', false), (32, 'Sherwin Williams', 'GglPay THE SHERWIN WOCALA FL', false),
+             (33, 'Winn Dixie', 'GglPay THE WINN DIXIOCALA FL', true), (34, 'Best Buy', 'AplPay THE BEST BUYEOCALA FL', false),
+             -- sin THE: trece letras. Con el nombre entero o con una o dos letras menos, sí; con más, u otras letras, no
+             (35, 'City Electric Supply', 'AplPay CITY ELECTRONOCALA FL', false), (36, 'Harbor Freight', 'AplPay HARBOR FREIGHOCALA FL', true),
+             (37, 'Harbor Freight', 'AplPay HARBOR FRESH OCALA FL', false), (38, 'United Rentals', 'GglPay UNITED RENTALOCALA FL', true),
+             (39, 'United Rentals', 'GglPay UNITED REALTYOCALA FL', false), (40, 'Sherwin Williams', 'AplPay SHERWIN WILLIOCALA FL', false),
+             (41, 'Dollar General', 'GglPay DOLLAR GENERAOCALA FL', true), (42, 'Dollar General', 'GglPay DOLLAR GENERIOCALA FL', false),
+             (43, 'Pollo Tropical', 'AplPay POLLO TROPICAOCALA FL', true), (44, 'Marathon', 'AplPay MARATHON PETROCALA FL', true),
+             (45, 'Marathon', 'AplPay MARATHON PETSOCALA FL', false), (46, 'Costco', 'AplPay COSTCO WHOLESOCALA FL', false),
+             (47, 'Advance Auto Parts', 'AplPay ADVANCE AUTO OCALA FL', true), (48, 'Lowes', 'AplPay LOWES HOME CEOCALA FL', false),
+             (49, 'Amazon', 'AplPay AMAZON MARKETSEATTLE WA', false), (50, 'Northern Tool', 'AplPay THE NORTHERN OCALA FL', false),
+             -- el banco sin cartera: la columna es la misma. Y Home Depot y Lowe''s, cortados delante de otras ciudades
+             (51, 'City Electric Supply', 'SQ *CITY ELECTRONICSMIAMI FL', false), (52, 'Harbor Freight', 'TST* HARBOR FREIGHTEOCALA FL', false),
+             (53, 'Home Depot', 'AplPay THE HOME DEPOGAINESVILLE FL', true), (54, 'Home Depot', 'AplPay THE HOME DEPOFT LAUDERDALE FL', true),
+             (55, 'Home Depot', 'GglPay THE HOME DEPOWEST PALM BEACH FL', true), (56, 'Lowe''s', 'AplPay LOWE''S OF ST.SAINT AUGUSTINE FL', true),
+             (57, 'Lowe''s', 'GglPay LOWE''S OF ORLORLANDO FL', true), (58, 'Home Depot', 'THE HOME DEPOT #0999 OCALA FL 123456 12/07', true),
+             (59, 'Garcia Electric', 'AplPay SQ *GARCIA ELMIAMI FL', false), (60, 'Home Decor', 'AplPay THE HOME DECOTAMPA FL', false),
+             -- el procesador sin cartera deja más letras, y tampoco vale: PayPal (que no se quita del nombre) y Square
+             (61, 'City Electric Supply', 'PAYPAL *CITY ELECTRIOCALA FL', false), (62, 'Harbor Freight', 'SQ *HARBOR FREIGHT TOCALA FL', false)) as t(n, p, d, e);
+    v_obt := v_obt || ' | las cadenas: ' || v_u || ' | uno a uno: ' || v_w;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (203, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 204. (24-dic, tercera revisión) LO QUE LA TARJETA Y EL AVISO DICEN DE OTRO COMERCIO.
+do $$
+declare
+  v_obt text; m uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; m6 uuid; r jsonb; ra jsonb; rb jsonb;
+  v_nom text := '(24-dic, tercera revisión) CINCO TEXTOS QUE NO ERAN CIERTOS EN TODOS LOS CASOS. «Lo deshiciste»: el «Ojo: …» va antes de «Si era ese, únelo otra vez:», y los dos puntos se quedan pegados al botón (también con el porqué del prestamista). Un gasto mayor de un comercio que solo empieza igual (Shell, y el banco escribe SHELL LUMBER) no es «de ese comercio»: es «de un comercio que se llama parecido»; si el banco nombra al mismo, sí lo dice. Y a un gasto al que le falta la obra o la cuenta no se le promete que «este cargo entra» al arreglarlo: se podrá registrar.';
+  v_esp text := 'lo deshizo: Deshiciste el registro de este cargo. Anotaste en Operaciones un gasto que cuadra con él: $141.24 de ZZ Bdiecisiete Supply, el {hoy}, a la obra B17 PRUEBA Obra A. '
+                'Ojo: el gasto dice «ZZ Bdiecisiete Supply» y el banco escribe «ZZTACOS 0042 OCALA FL», y no puedo asegurar que sea el mismo comercio. Si era ese, únelo otra vez: [Es ese gasto] | '
+                'lo deshizo, de un prestamista: Deshiciste el registro de este cargo. Anotaste en Operaciones un gasto que cuadra con él: $242.24 de Zzlend, el {hoy}, a la obra B17 PRUEBA Obra A. '
+                'Ojo: el banco dice que es el pago de un préstamo, no una compra. Como el banco nombra a un prestamista, te voy a pedir que escribas por qué. Si era ese, únelo otra vez: [Es ese gasto] | '
+                'uno mayor, de otro que empieza igual: Ojo: anotaste en Operaciones un gasto de un comercio que se llama parecido, por $4,343.24 (B17 PRUEBA Obra A, {hoy}), más que este cargo. Si este cargo es una parte de él, no lo uno solo: regístralo con su obra. | '
+                'uno mayor, del mismo: Ojo: anotaste en Operaciones un gasto de ese comercio por $5,444.24 (B17 PRUEBA Obra A, {hoy}), más que este cargo. Si este cargo es una parte de él, no lo uno solo: regístralo con su obra. | '
+                'sin obra: Anotaste en Operaciones un gasto por este monto ({hoy}, «c17-pruebas: anotado sin foto»), pero sin obra: ponle su obra allí y este cargo se podrá registrar con ella. | '
+                'sin cuenta: Anotaste en Operaciones un gasto por este monto (B17 PRUEBA Obra A, {hoy}), pero su categoría (no tiene) no dice a qué cuenta va: corrígela en el gasto y este cargo se podrá registrar con su obra.';
+begin
+  if pg_temp.b17_omitir(204, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    v_esp := replace(v_esp, '{hoy}', fn_bandeja_dia(pg_temp.b17_d()));
+    perform pg_temp.b17_sf(-1702041, 'b17-prueba-a', 141.24, 'ZZ Bdiecisiete Supply');
+    perform pg_temp.b17_sf(-1702042, 'b17-prueba-a', 242.24, 'Zzlend');
+    perform pg_temp.b17_sf(-1702043, 'b17-prueba-a', 4343.24, 'Shell');
+    perform pg_temp.b17_sf(-1702044, 'b17-prueba-a', 5444.24, 'ZZ Bdiecisiete Supply');
+    perform pg_temp.b17_sf(-1702045, null, 646.24, 'ZZ Otro Taller');
+    perform pg_temp.b17_sf(-1702046, 'b17-prueba-a', 747.24, 'ZZ Otro Taller');
+    update recibos set categoria = null where id = -1702046;
+    perform fn_puente_recibo(-1702046, 'correr');
+    m := pg_temp.b17_mov('B17-204A', -141.24, 'ZZTACOS 0042 OCALA FL', null, '2100-9917');
+    m2 := pg_temp.b17_mov('B17-204B', -242.24, 'ZZLEND 0042 OCALA FL', null, '2100-9917');
+    m3 := pg_temp.b17_mov('B17-204C', -343.24, 'SHELL LUMBER 0042 OCALA FL', null, '2100-9917');
+    m4 := pg_temp.b17_mov('B17-204D', -444.24, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    m5 := pg_temp.b17_mov('B17-204E', -646.24, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    m6 := pg_temp.b17_mov('B17-204F', -747.24, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    -- registrados con su toque y deshechos por él: la tarjeta vuelve con su botón
+    r := pg_temp.b17_rec(m);
+    ra := pg_temp.b17_hacer(m, r->>'accion', r->'datos', '{"fuente": "recomendacion"}');
+    r := pg_temp.b17_rec(m2);
+    rb := pg_temp.b17_hacer(m2, r->>'accion', r->'datos', '{"fuente": "recomendacion"}');
+    rb := pg_temp.b17_hacer(m2, r->>'accion', r->'datos', jsonb_build_object('fuente', 'recomendacion', 'motivo', 'no es una cuota: es una compra', 'visto', rb->>'freno'));
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_deshacer((ra->>'hecho_id')::uuid, 'c17-pruebas: no era ese gasto');
+    perform fn_bandeja_deshacer((rb->>'hecho_id')::uuid, 'c17-pruebas: no era ese gasto');
+    perform pg_temp.b17_ser('editor');
+    r := pg_temp.b17_rec(m);
+    v_obt := 'lo deshizo: ' || coalesce(r->>'aviso', 'NO: ' || left(coalesce(r::text, 'nulo'), 300)) || coalesce(' [' || (r->'elige'->0->>'boton') || ']', '');
+    r := pg_temp.b17_rec(m2);
+    v_obt := v_obt || ' | lo deshizo, de un prestamista: ' || coalesce(r->>'aviso', 'NO: ' || left(coalesce(r::text, 'nulo'), 300)) || coalesce(' [' || (r->'elige'->0->>'boton') || ']', '');
+    r := pg_temp.b17_rec(m3);
+    v_obt := v_obt || ' | uno mayor, de otro que empieza igual: ' || coalesce(substring(concat_ws(' ', r->>'aviso', r->>'porque', r->>'nota') from 'Ojo: anotaste en Operaciones .*regístralo con su obra\.'), 'NO: ' || left(coalesce(r::text, 'nulo'), 300));
+    r := pg_temp.b17_rec(m4);
+    v_obt := v_obt || ' | uno mayor, del mismo: ' || coalesce(substring(concat_ws(' ', r->>'aviso', r->>'porque', r->>'nota') from 'Ojo: anotaste en Operaciones .*regístralo con su obra\.'), 'NO: ' || left(coalesce(r::text, 'nulo'), 300));
+    r := pg_temp.b17_rec(m5);
+    v_obt := v_obt || ' | sin obra: ' || coalesce(r->>'aviso', 'NO: ' || left(coalesce(r::text, 'nulo'), 300));
+    r := pg_temp.b17_rec(m6);
+    v_obt := v_obt || ' | sin cuenta: ' || coalesce(r->>'aviso', 'NO: ' || left(coalesce(r::text, 'nulo'), 300));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (204, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 205. (24-dic, tercera revisión) EL RENGLÓN DE UN GASTO UNIDO A SU CARGO: LA FOTO, SOLO SI LA HAY; Y ANULADO, SE DICE.
+do $$
+declare
+  v_obt text := ''; m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; s jsonb; r jsonb; v_dia text; k record;
+  v_nom text := '(24-dic, tercera revisión) EL RENGLÓN DE UN GASTO UNIDO A SU CARGO DICE LO QUE HAY: «su foto queda como comprobante» solo si el gasto tiene su archivo (uno marcado leído sin archivo no la tiene: «si subes su foto…»; pero separarlo sí entra al libro ahora, y eso se sigue avisando: tiene_foto). Y si el gasto se anuló después en Operaciones, el renglón lo dice, en las tres formas: unido solo, unido con su toque, y «son dos compras». De uno anulado no se avisa que al separarlo entra al libro: no entra.';
+  v_esp text := 'solo, con su foto: … No moví el libro; su foto queda como comprobante. (tiene_foto) | solo, leído sin archivo: … No moví el libro; si subes su foto queda como comprobante. (tiene_foto) | '
+                'solo, anulado: … No moví el libro. Ojo: ese gasto está anulado en Operaciones. (sin foto, anulado) | toque, anulado: … No moví el libro. Ojo: ese gasto está anulado en Operaciones. (sin foto, anulado) | '
+                'no, anulado: Dijiste que el gasto de ZZ Bdiecisiete Supply del {hoy} y el cargo del {hoy} son dos compras. Ojo: ese gasto está anulado en Operaciones. (sin foto, anulado) | separar el anulado: +0 asientos';
+begin
+  if pg_temp.b17_omitir(205, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    v_dia := fn_bandeja_dia(pg_temp.b17_d());
+    m1 := pg_temp.b17_eb_cargo('B17-205A', 151.25);
+    m2 := pg_temp.b17_eb_cargo('B17-205B', 252.25);
+    m3 := pg_temp.b17_eb_cargo('B17-205C', 353.25);
+    m4 := pg_temp.b17_eb_cargo('B17-205D', 454.25, p_desc => 'ZZTACOS 0042 OCALA FL');
+    m5 := pg_temp.b17_eb_cargo('B17-205E', 555.25, p_desc => 'ZZTACOS 0042 OCALA FL');
+    perform pg_temp.b17_sf(-1702051, 'b17-prueba-a', 151.25, 'ZZ Bdiecisiete Supply');
+    perform pg_temp.b17_sf(-1702052, 'b17-prueba-a', 252.25, 'ZZ Bdiecisiete Supply');
+    perform pg_temp.b17_sf(-1702053, 'b17-prueba-a', 353.25, 'ZZ Bdiecisiete Supply');
+    perform pg_temp.b17_sf(-1702054, 'b17-prueba-a', 454.25, 'ZZ Bdiecisiete Supply');
+    perform pg_temp.b17_sf(-1702055, 'b17-prueba-a', 555.25, 'ZZ Bdiecisiete Supply');
+    perform pg_temp.b17_sf_casilla(true);
+    s := pg_temp.b17_solo_todo(jsonb_build_object('movimientos', jsonb_build_array(m1, m2, m3), 'recibos', jsonb_build_array(-1702051, -1702052, -1702053)));
+    perform pg_temp.b17_unir(m4, -1702054, '{"une": true}');
+    perform pg_temp.b17_unir(m5, -1702055, '{"no": true, "motivo": "c17-pruebas: son dos compras"}');
+    update recibos set ruta = 'recibos/c17-pruebas/1702051.jpg', estado = 'leido' where id = -1702051;
+    update recibos set estado = 'leido' where id = -1702052;
+    -- (el anulado, con su foto ya puesta: lo que manda es que está anulado)
+    update recibos set ruta = 'recibos/c17-pruebas/1702053.jpg', estado = 'anulado' where id = -1702053;
+    update recibos set estado = 'anulado' where id in (-1702054, -1702055);
+    perform fn_puente_recibo(q.r, 'correr') from unnest(array[-1702051, -1702052, -1702053, -1702054, -1702055]::bigint[]) q(r);
+    perform pg_temp.b17_ser('dueno');
+    for k in select t.i, q.o from unnest(array[-1702051, -1702052, -1702053, -1702054, -1702055]::bigint[]) with ordinality t(r, i)
+               left join lateral (select x.o from fn_bandeja_uniones(array['solo', 'toque', 'no']) x where x.o->'union'->>'recibo' = t.r::text) q on true
+              order by t.i loop
+      v_obt := v_obt || case when k.i > 1 then ' | ' else '' end
+               || (array['solo, con su foto', 'solo, leído sin archivo', 'solo, anulado', 'toque, anulado', 'no, anulado'])[k.i] || ': '
+               || case when k.o is null then 'NO HAY RENGLÓN'
+                       else replace(regexp_replace(k.o->>'texto', '^Gasto de .*(No moví el libro)', '… \1'), v_dia, '{hoy}')
+                            || case when k.i <= 4 and (k.o->'union'->>'origen') is distinct from (case when k.i = 4 then 'toque' else 'solo' end) then ' [ES ' || (k.o->'union'->>'origen') || ']' else '' end
+                            || ' (' || case when (k.o->'union'->>'tiene_foto')::boolean then 'tiene_foto' else 'sin foto' end
+                            || case when (k.o->'union'->>'anulado')::boolean then ', anulado' else '' end || ')' end;
+    end loop;
+    perform pg_temp.b17_ser('editor');
+    -- y es verdad: separado el anulado, nada entra al libro
+    select count(*) into k from asientos;
+    r := pg_temp.b17_unir(m3, -1702053, '{"separa": true, "motivo": "c17-pruebas: estaba anulado"}');
+    perform fn_puente_recibo(-1702053, 'correr');
+    v_obt := v_obt || format(' | separar el anulado: +%s asientos%s', (select count(*) from asientos) - k.count, case when (r->>'hecho')::boolean then '' else ' NO: ' || left(r::text, 300) end);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (205, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 206. (24-dic, tercera revisión) EL PROCESADOR QUE NO DEPOSITA UN COBRO: UNA DEVOLUCIÓN, UN PRÉSTAMO.
+do $$
+declare
+  v_obt text := ''; m uuid; r jsonb; k record; v_cl text;
+  v_nom text := '(24-dic, tercera revisión) NO TODO LO QUE DEPOSITA UN PROCESADOR ES UN COBRO: si el banco escribe TAX, REFUND, CAPITAL o LOAN, el freno de «Es mío» no dice que es lo que pagan los clientes con tarjeta: dice que puede ser una devolución o un préstamo. Sigue frenando igual, y leído y con su porqué entra. En los demás dice «casi siempre». Y el aviso de lo recordado de ese remitente dice lo mismo.';
+  v_esp text := 'INTUIT TAX REFUND 20600001: Ojo: quien lo deposita es Intuit Payments (QuickBooks), y por lo que escribe el banco puede ser una devolución o un préstamo. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»). Si de verdad es tuyo, escribe por qué. (leído, entra) | '
+                'STRIPE REFUND 20600002: Ojo: quien lo deposita es Stripe, y por lo que escribe el banco puede ser una devolución o un préstamo. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»). Si de verdad es tuyo, escribe por qué. (leído, entra) | '
+                'INTUIT 20600003 DEPOSIT: Ojo: quien lo deposita es Intuit Payments (QuickBooks): casi siempre es lo que tus clientes te pagan con tarjeta. Si este depósito es el pago de un cliente, regístralo como su cobro (está en «Más opciones»). Si de verdad es tuyo, escribe por qué. (leído, entra) | '
+                'los que nombran CAPITAL o LOAN: ninguno habla de los clientes | '
+                'lo recordado: Lo de Intuit Payments (QuickBooks) me dijiste que es tuyo, pero quien lo deposita es Intuit Payments (QuickBooks), y por lo que escribe el banco puede ser una devolución o un préstamo. No adivino: si es el pago de un cliente, elige «El pago de una factura»; si es tuyo, elige «Es mío, no de la empresa» y escribe por qué. Las dos están en «Más opciones».';
+begin
+  if pg_temp.b17_omitir(206, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    for k in select t.d, t.n from unnest(array['INTUIT TAX REFUND 20600001', 'STRIPE REFUND 20600002', 'INTUIT 20600003 DEPOSIT']) with ordinality t(d, n) order by t.n loop
+      m := pg_temp.b17_mov('B17-206' || k.n, 1000 + 100 * k.n + 0.26, k.d);
+      r := pg_temp.b17_hacer(m, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "la devolución de mis impuestos"}');
+      v_obt := v_obt || case when k.n > 1 then ' | ' else '' end || k.d || ': '
+               || case when not (r->>'hecho')::boolean and (r->>'pide_motivo')::boolean and r->>'freno' is not null then r->>'por_que' else 'NO: ' || left(r::text, 300) end;
+      r := pg_temp.b17_hacer(m, 'personal', '{"tipo": "mio"}', jsonb_build_object('fuente', 'mas', 'motivo', 'es de mi declaración personal', 'visto', r->>'freno'));
+      v_obt := v_obt || case when (r->>'hecho')::boolean then ' (leído, entra)' else ' (LEÍDO TAMPOCO: ' || left(r::text, 200) || ')' end;
+    end loop;
+    -- (si además el banco nombra a un prestamista, su freno va delante: lo que no puede decir ninguno es que lo pagó un cliente)
+    v_obt := v_obt || ' | los que nombran CAPITAL o LOAN: ';
+    v_cl := '';
+    for k in select t.d, t.n from unnest(array['STRIPE CAPITAL 20600004', 'SQUARE INC LOAN 20600005', 'INTUIT CAPITAL 20600006', 'STRIPE PAYOUT 20600007 LOANS']) with ordinality t(d, n) order by t.n loop
+      m := pg_temp.b17_mov('B17-206L' || k.n, 2000 + 100 * k.n + 0.26, k.d);
+      r := pg_temp.b17_hacer(m, 'personal', '{"tipo": "mio"}', '{"fuente": "mas", "motivo": "es un préstamo mío"}');
+      if coalesce((r->>'hecho')::boolean, true) or r->>'por_que' like '%lo que tus clientes te pagan%' then
+        v_cl := v_cl || k.d || ': ' || left(r::text, 300) || '; ';
+      end if;
+    end loop;
+    v_obt := v_obt || coalesce(nullif(v_cl, ''), 'ninguno habla de los clientes');
+    -- lo recordado de ese remitente (de una versión de antes: hoy no se recuerda como suyo lo de un procesador)
+    m := pg_temp.b17_mov('B17-206R', 1500.26, 'INTUIT TAX REFUND 20600008');
+    select fn_bandeja_contraparte(mb.desc_norm, mb.memo, mb.monto, mb.tipo_banco, mb.cheque)->>'clave' into v_cl from movimientos_banco mb where mb.id = m;
+    perform set_config('mx_bandeja.escribe', 'bandeja_memoria', true);
+    insert into bandeja_memoria (clave, nombre, clase, accion, datos, texto, solo, activa, creada_por)
+    values (v_cl, 'Intuit Payments (QuickBooks)', 'procesador', 'personal', '{"tipo": "devolucion"}', 'Intuit → es tuyo', false, true, pg_temp.b17('dueno')::uuid);
+    perform set_config('mx_bandeja.escribe', '', true);
+    r := pg_temp.b17_rec(m);
+    v_obt := v_obt || ' | lo recordado: ' || coalesce(r->>'aviso', 'NO: ' || left(coalesce(r::text, 'nulo'), 400));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (206, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 207. (24-dic, tercera revisión) LO QUE QUEDÓ REPARTIDO NO MANDA A UN SITIO DONDE NO SE DESHACE.
+do $$
+declare
+  v_obt text; m uuid; v_prop uuid; r jsonb;
+  v_nom text := '(24-dic, tercera revisión) UNA PROPUESTA DE LA IA QUE REPARTE UN CARGO ENTRE DOS CUENTAS, aprobada: la Bandeja no la anota (no sabe deshacerla) y dice qué hacer. Antes mandaba a «Banco → Movimientos», donde no hay ningún botón para eso.';
+  v_esp text := 'Quedó registrado repartido entre varias cuentas: para deshacerlo, pídeselo a quien te lleva la app.';
+begin
+  if pg_temp.b17_omitir(207, v_nom, v_esp) then return; end if;
+  if to_regprocedure('public.fn_contador_aprobar(uuid,uuid,text,boolean)') is null then
+    insert into _pruebas values (207, v_nom, v_esp, 'omitida: la puerta de aprobar de c8 de esta base es otra', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.b17_montar();
+    m := pg_temp.b17_mov('B17-207A', -91.27, 'BDIECISIETE VARIOS 13');
+    insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+    values (m, 'edgar', '{"lineas": [{"cuenta": "6300", "monto": "50.00"}, {"cuenta": "6500", "monto": "41.27"}], "motivo": "c17-pruebas", "confianza": 1}', 'pendiente')
+    returning id into v_prop;
+    perform fn_contador_aprobar(v_prop, pg_temp.b17('dueno')::uuid, null, true);
+    perform pg_temp.b17_ser('dueno');
+    r := fn_bandeja_anotar(m, '{"recordar": true}');
+    perform pg_temp.b17_ser('editor');
+    v_obt := case when (r->>'hecho')::boolean then 'LO ANOTÓ: ' || left(r::text, 300) else r->>'por_que' end;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (207, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 207).
 do $$
 declare
   v_obt text;

@@ -18,6 +18,13 @@
 -- puede entrar solo después. La fila «0 resumen» dice cuántos hay sin
 -- mirar, o que ya están todos.
 --
+-- Y SOLO VALE SI NADIE USA LA APP ENTRE LEERLA Y PEGAR. La lista dice lo que
+-- pasaría con los datos del momento en que se corre: justo después de
+-- «Casar otra vez». Si antes de pegar las dos partes del arreglo alguien
+-- anota, cambia o anula un gasto, contesta una tarjeta o registra un cargo,
+-- o entran movimientos nuevos del banco, ya no vale: se toca «Casar otra
+-- vez» y se corre de nuevo.
+--
 -- CON QUÉ ROL. Con el del SQL Editor corre. Con otro puede no correr:
 -- las funciones que llama no se pueden ejecutar con cualquier rol, y
 -- entonces da «permission denied for function fn_puente_version» y no
@@ -33,7 +40,8 @@
 -- gasto de Operaciones sin foto entra al libro con la obra, el CO y la
 -- cuenta de ese gasto. Entra SOLO únicamente el caso sin dudas: el banco
 -- escribe el nombre del comercio que dice el gasto, es una compra, y no
--- hay nada más que preguntar. Lo demás espera en su tarjeta. Entra en la
+-- hay nada más que preguntar. Si el banco escribió el nombre cortado, casi
+-- siempre se pregunta. Lo demás espera en su tarjeta. Entra en la
 -- pasada de la Bandeja (al abrirla, o con la tarea de la base, que pasa
 -- sola dos veces al día). Esta consulta dice, con la base de ANTES (los
 -- puentes de la marca 2026120901, el banco de la 2026121801 y la Bandeja
@@ -68,9 +76,10 @@
 --         en que el banco dice que se compró,
 --       - el banco dice que no es una compra (un Zelle, un cheque, un cargo
 --         del banco, un retiro, el pago de un préstamo...),
---       - el banco no escribe el nombre del comercio que dice el gasto, o
---         el gasto no dice en qué comercio fue. Los últimos cuatro números
---         de la tarjeta no bastan: dicen con qué se pagó, no dónde,
+--       - no se puede asegurar que el comercio que escribe el banco sea el
+--         que dice el gasto (es otro nombre, viene cortado, o lleva algo
+--         más), o el gasto no dice en qué comercio fue. Los últimos cuatro
+--         números de la tarjeta no bastan: dicen con qué se pagó, no dónde,
 --       - la regla de su categoría está sin confirmar, el gasto dice que se
 --         pagó por Zelle, o el banco lo ve también como otra cosa,
 --       - el cargo es de un mes que ya está cerrado (su registro llevaría
@@ -109,7 +118,7 @@
 -- deshecho antes, y lo de «entra solo» encendido). La comparación de
 -- nombres va entera dentro de la consulta, porque la base de antes no la
 -- tiene: por eso es larga. En el banco de pruebas, con datos inventados
--- (46 juegos de datos y 1,649 cargos que cuadraban con un gasto), y
+-- (52 juegos de datos y 2,005 cargos que cuadraban con un gasto), y
 -- tocando «Casar otra vez» antes de la consulta, como se dice arriba, lo
 -- que anunció fue exactamente lo que la tarea de la base registró después
 -- de pegar el arreglo (sin tocar nada más, y también volviendo a tocar
@@ -443,7 +452,7 @@ with recursive marcas as (
        select x.desc_norm, x.v0, j.w, j.f, cardinality(j.w) as n
          from (select t.desc_norm,
                       translate(replace(upper(translate(btrim(translate(t.desc_norm, '?+|=~#*', '       ')), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunAEIOUUN')) || ' ',
-                                        ' & ', ' + '), '&', ' ') as v0
+                                        ' ' || chr(38) || ' ', ' + '), chr(38), ' ') as v0
                  from (select distinct desc_norm from quienes) t offset 0) x
         cross join lateral (
                select array_agg(z.w order by z.i) as w, array_agg(z.f order by z.i) as f
@@ -585,11 +594,12 @@ with recursive marcas as (
                                               then nullif(split_part(split_part(l.cadena, '|' || array_to_string(r.r[1:cardinality(r.r) - 1], '') || '=', 2), '|', 1), '') end)
                       end as marca offset 0) m
         -- EL CORTE DEL BANCO: escribe el nombre en veinte letras justas y le pega la ciudad («… THE HOME DEPO» + «OCALA FL»). Donde cayó, lo
-        -- de la izquierda (iz) tiene que ser, exacto, el comienzo de una cadena (o la cadena y «OF» con el comienzo de esa ciudad), y
-        -- lo de la derecha (de) una ciudad conocida con su estado
+        -- de la izquierda (iz) tiene que ser, exacto, el nombre de una cadena al que le faltan como mucho dos letras (o la cadena y «OF»
+        -- con el comienzo de esa ciudad), y lo de la derecha (de) una ciudad conocida con su estado. Y sin un procesador de tarjetas
+        -- delante (menos cuenta sus signos): una cadena no cobra con el de otro. Todo lo demás que venga cortado se pregunta
          left join lateral (
                select k.marca, z.de
-                 from generate_series(20 - least(b.menos + 1, 3), 20) j
+                 from generate_series(19, 20) j
                 cross join lateral (
                        select coalesce(string_agg(case when v.f <= j then case when v.x = 'OF' then '>' when v.x = any (l.relleno) then '' else v.x end
                                                        when v.k < j then left(v.x, j - v.k) end, '' order by v.i), '') as iz,
@@ -604,10 +614,12 @@ with recursive marcas as (
                                            from (select coalesce(nullif(split_part(split_part(l.abrev, '|' || split_part(z.iz, '>', 2) || '=', 2), '|', 1), ''),
                                                                  split_part(z.iz, '>', 2)) as x) o
                                           where split_part(z.iz, '>', 3) = '' and left(replace(z.de, ' ', ''), length(o.x)) = o.x)
-                                   when length(z.iz) >= 8 and z.iz <> 'NORTHERN' and position('|' || z.iz in l.cadena) > 0
+                                   when length(z.iz) >= 8 and position('|' || z.iz in l.cadena) > 0
                                         and substr(b.v0, j, 1) <> ' ' and substr(b.v0, j + 1, 1) <> ' '
-                                   then split_part(split_part(substr(l.cadena, position('|' || z.iz in l.cadena) + 1), '|', 1), '=', 2) end as marca offset 0) k
-                where b.q > b.s and j < length(b.v0) and j > b.f[b.s] - length(case when b.s = b.e then b.ult else b.w[b.s] end) and j < b.f[b.q]
+                                   then (select split_part(t.n, '=', 2) from unnest(string_to_array(l.cadena, '|')) as t(n)
+                                          where left(split_part(t.n, '=', 1), length(z.iz)) = z.iz and length(split_part(t.n, '=', 1)) - length(z.iz) <= 2
+                                          order by length(split_part(t.n, '=', 1)) limit 1) end as marca offset 0) k
+                where b.q > b.s and b.menos = 0 and j < length(b.v0) and j > b.f[b.s] - length(case when b.s = b.e then b.ult else b.w[b.s] end) and j < b.f[b.q]
                   and z.de <> '' and translate(z.de, '0123456789', '') = z.de
                   and case when b.w[b.q] = 'FL' then position('|' || z.de || '|' in l.fl) > 0 or position('|' || z.de || '|' in l.fl_num) > 0
                            else position('|' || b.w[b.q] || ' ' || z.de || '|' in l.otras) > 0 end
@@ -774,7 +786,7 @@ with recursive marcas as (
                           -- (¿la misma tienda?, para la puerta del banco: el total se le parece, o una palabra de cuatro letras o más del
                           -- proveedor está en lo que escribe el banco, como fn_bandeja_misma_tienda)
                           and (abs(b.monto - x.monto) <= 0.12 * greatest(abs(b.monto), abs(x.monto))
-                               or exists (select 1 from unnest(string_to_array(btrim(regexp_replace(upper(coalesce(rb.proveedor, '')), '[^[:alnum:]#&]+', ' ', 'g')), ' ')) as t(w)
+                               or exists (select 1 from unnest(string_to_array(btrim(regexp_replace(upper(coalesce(rb.proveedor, '')), '[^[:alnum:]#' || chr(38) || ']+', ' ', 'g')), ' ')) as t(w)
                                            where length(t.w) >= 4 and t.w not in ('THE', 'INC', 'LLC', 'CORP', 'STORE', 'SUPPLY', 'COMPANY', 'SERVICES')
                                              and position(' ' || t.w || ' ' in ' ' || coalesce(x.desc_norm, '') || ' ') > 0))
                           -- (no, el que ya dijiste que no era de este cargo)
@@ -885,9 +897,13 @@ with recursive marcas as (
               case when c.gastos = 1 and c.por_antes is null and cardinality(c.estorban) = 0 and c.por_despues is null
                    then case when c.deshecho then 'deshecho' when not (select solo from cfg) then 'apagado' else 'unico' end
                    else coalesce(c.por_antes, case when cardinality(c.estorban) > 0 then 'otro_recibo' end, c.por_despues) end as al_pegar,
-              -- los dos nombres, cuando no son el mismo: lo que dice el gasto y lo que escribe el banco
+              -- los dos nombres, cuando no se puede asegurar que sean el mismo (la misma frase que la tarjeta): lo que dice el gasto y lo
+              -- que escribe el banco
               case when c.proveedor1 is null then format('el gasto no dice en qué comercio fue, y el banco escribe «%s»', btrim(coalesce(c.descripcion, '')))
-                   else format('el gasto dice «%s» y el banco escribe «%s»', left(c.proveedor1, 60), btrim(coalesce(c.descripcion, ''))) end as nombres,
+                   else format('el gasto dice «%s» y el banco escribe «%s», y no puedo asegurar que sea el mismo comercio',
+                               left(c.proveedor1, 60), btrim(coalesce(c.descripcion, ''))) end as nombres,
+              -- el botón que lleva su tarjeta: el de siempre, o el de un cargo cuyo registro ya se deshizo
+              case when c.deshecho then '«Es ese gasto»' else '«Así es»' end as boton,
               -- cómo entra: con la obra, el CO y la cuenta de su gasto, o solo con la cuenta si esa cuenta no lleva obra
               case when c.sin_obra then 'entra a la cuenta de ese gasto, sin obra ni CO (esa cuenta no lleva obra), y queda enlazado a él'
                    else 'entra con la obra, el CO y la cuenta de ese gasto, y queda enlazado a él' end as como,
@@ -1000,12 +1016,12 @@ with recursive marcas as (
                 when 'otro_recibo_tienda'
                 then case when c.tienda_n = 1 then 'hay otro recibo que puede ser de esa tienda' else format('hay %s recibos que pueden ser de esa tienda', c.tienda_n) end
                      || ' esperando su cargo, con otro total (' || c.tienda || case when c.tienda_n > 3 then ', y más' else '' end
-                     || '): si este cargo es de ese recibo, se corrige su total en la app, y si es este gasto, se toca «Así es»'
+                     || '): si este cargo es de ese recibo, se corrige su total en la app, y si es este gasto, se toca ' || c.boton
                 when 'fecha_despues' then case when c.fecha1 > c.compra then format('el gasto tiene fecha del %s y el banco dice que la compra fue el %s', c.fecha1, c.compra)
                                                else format('el gasto tiene fecha del %s y el cargo es del %s, de antes', c.fecha1, c.mov_fecha) end
                 when 'no_es_compra' then format('el banco dice que esto es %s, no una compra: si así se pagó ese gasto, ', c.no_compra)
-                                         || case when public.fn_bandeja_prestamista(c.desc_norm) is not null then 'la tarjeta pide el porqué' else 'se toca «Así es»' end
-                when 'sin_respaldo' then c.nombres || ': si es la misma compra, se toca «Así es»'
+                                         || case when public.fn_bandeja_prestamista(c.desc_norm) is not null then 'la tarjeta pide el porqué' else 'se toca ' || c.boton end
+                when 'sin_respaldo' then c.nombres || ': si es la misma compra, se toca ' || c.boton
                 when 'regla_borrador' then 'la regla de su categoría está sin confirmar'
                 when 'zelle' then 'es un Zelle'
                 when 'otras_opciones' then 'el banco también lo ve como otra cosa (el pago a un proveedor, en «Más opciones» de su tarjeta): si es este gasto, la tarjeta pide el porqué'
