@@ -4,9 +4,11 @@ Los dos diseños de esta carpeta ya están **construidos y probados en la rama**
 
 ## Qué es la tanda
 
-- **C-F43**: el cargo pendiente del banco que cuadra exacto con un gasto anotado en Operaciones sin foto entra al libro con ese gasto (su cuenta, su obra y su CO). Entra solo únicamente el caso sin dudas; lo demás se pregunta en su tarjeta, que dice por qué.
+- **C-F43**: el cargo pendiente del banco que cuadra exacto con un gasto anotado en Operaciones sin foto entra al libro con ese gasto (su cuenta, su obra y su CO). Entra solo únicamente el caso sin dudas; lo demás se pregunta en su tarjeta, que dice por qué. **Qué es «sin dudas»** (la regla de hoy, 24-dic): un solo gasto cuadra con el cargo, el banco nombra al proveedor que se anotó en ese gasto y el movimiento es una compra. Los cuatro últimos de la tarjeta solo descartan (si el gasto dice otra tarjeta, no es ese); ya no bastan para que entre.
 - **C-F44** (`cf44-diseno.md`): el gasto sin foto cuyo cargo YA estaba registrado se une a ese registro sin tocar el libro: solo, si dicen lo mismo; con su aviso, si algo difiere. Y el aviso «le falta un dato» dice cuál.
 - **C-F45** (`cf45-diseno.md`): «Es mío, no de la empresa» en la tarjeta de un depósito, que lo deja registrado ahí mismo con su explicación; el siguiente depósito de la misma persona sale propuesto. Y la etiqueta «obra:» de la tarjeta dice la obra de lo que la tarjeta propone.
+
+**El límite de esa regla, dicho claro.** El banco escribe el nombre de la tienda y, detrás, números, la ciudad y el estado. Si junto al nombre hay cualquier otra palabra que la app no reconozca, pregunta. Pero si OTRO negocio se llama exactamente igual que el proveedor anotado y el banco solo le añade números, ciudad o estado, no hay nada en ese texto que los distinga: con el mismo monto al centavo, un solo gasto que cuadre y las fechas en orden, entraría solo. Todo lo que entra solo queda en «Registrado solo» y se deshace ahí.
 
 Las tres capas quedan con la misma marca: **2026122301** (c3, c6 y c17). Los diseños son la especificación; donde el código y el diseño no coinciden, lo dice `pruebas/conta/README.md` en el apartado de cada uno («Queda dicho»). Sus números de línea ya no valen: se busca por nombre de función. Los dos mencionan nombres de archivo que no llegaron a existir o que ya no están (`2026-12-23-gasto-ya-registrado.sql`, `2026-12-20-gasto-sin-foto.sql`): lo que se pega es lo de abajo.
 
@@ -17,15 +19,17 @@ Producción tiene que tener ya pegado `2026-12-20-control-rapido.sql` (si falta,
 | Orden | Qué | Tamaño | md5 |
 |---|---|---|---|
 | 1 | **Publicar la app de hoy** (`js/conta.js` y el número de versión). Va ANTES de pegar nada | | |
-| 2 | Pegar `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-1de2.sql` | 293.987 bytes | `5e82568cae8fd8d072abfb58200b39a0` |
-| 3 | Pegar, enseguida, `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-2de2.sql` | 514.978 bytes | `7c28494e315a836a061cd6e2367cf081` |
+| 1 bis | **Abrir la app en cada teléfono, iPad y computadora donde se use, y mirar que diga «Versión 329»** (dónde se mira, abajo). Si dice 328, cerrarla del todo y abrirla otra vez. **No pegar nada hasta verlo en todos** | | |
+| 2 | Pegar `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-1de2.sql` | 299.377 bytes | `2ae3296e7d8427f9277388809825e799` |
+| 3 | Pegar, enseguida, `docs/conta/arreglos/2026-12-23-bandeja-gastos-y-depositos-2de2.sql` | 580.039 bytes | `429e74190a1e4e873170e222e5561c51` |
 | 4 | En la app, tocar **«Casar otra vez»**, arriba en la Bandeja | | |
 | 5 | Pegar el archivo privado de los dos depósitos | (no está en este repositorio: se entrega aparte) | |
 
 Cada archivo se pega **entero**, en una pestaña vacía del SQL Editor de Supabase, y **Run**; mejor con la app cerrada mientras se pega.
 
+- **Dónde se mira la versión (paso 1 bis).** Dentro de la app, tocando el círculo con las iniciales, arriba a la derecha: en esa lista dice «Versión 329». En el teléfono también sale en «Más», en la línea del nombre. Antes de entrar, sale al pie de la pantalla de la contraseña: «mxpes.com · v329». El menú de la izquierda no la dice. Si una app abierta se quedó en la 328, trabajaría con la base nueva y con la pantalla de antes, que es justo lo que se quiere evitar (el punto siguiente).
 - **Por qué la app va primero.** Con la pantalla de hoy y la base de antes no cambia nada: lo nuevo de la pantalla no aparece hasta que la base lo trae. Al revés no: con la base nueva y la pantalla de antes, en la tarjeta de un cargo con su gasto hay botones que la base no obedece o que contestan que la opción ya no está, y «Es mío» en un depósito se registra con el texto de antes (nada se registra mal, pero no es para dejarlo así). Probado en su día: `pruebas/conta/README.md`, «El orden de publicar» en C-F43 y «La pantalla publicada con la base de hoy» en C-F45. Que la pantalla de hoy vale con la base de antes lo comprueba quien lleva la pantalla, con las escenas «con una base de antes» de `pruebas/conta/pantalla.js`, antes de publicarla.
-- **Por qué el arreglo va en dos partes.** Se midió: lo que se copia tal cual de las capas (las 51 funciones con sus permisos y comentarios) ya suma 697.723 bytes, y un pegado tiene que quedar por debajo de 650.000. La primera parte pone los puentes y el banco (c3 y c6; 18 funciones y la tabla nueva); la segunda, la Bandeja (c17; 33 funciones y el interruptor nuevo).
+- **Por qué el arreglo va en dos partes.** Se midió: lo que se copia tal cual de las capas (las 57 funciones con sus permisos y comentarios) ya suma más de 750.000 bytes, y un pegado tiene que quedar por debajo de 650.000. La primera parte pone los puentes y el banco (c3 y c6; 18 funciones y la tabla nueva); la segunda, la Bandeja (c17; 39 funciones y el interruptor nuevo).
 - **Entre la primera y la segunda** la app funciona como antes de pegar nada: la Bandeja sigue siendo la de antes y nada de lo nuevo se usa. No queda nada a medias, pero no se deja así: la segunda va enseguida.
 - **El paso 4.** «Casar otra vez» hace que el banco vuelva a mirar lo pendiente y que la Bandeja haga su pasada en ese momento: ahí entra solo lo que no tiene dudas (ver «Lo que cambia desde la segunda parte»).
 - **El archivo privado va el último.** Si se pega antes de las dos partes, o con solo la primera, se niega con su propio mensaje en español y no toca nada.
@@ -59,10 +63,25 @@ Lo prudente es no pegar de 5:55 a 6:50 de la mañana ni de 3:45 a 4:05 de la tar
 
 - **Cuántos son y de cuánto**, antes de pegar nada: lo dice, uno a uno, la consulta previa del gasto sin foto (abajo). Aquí no se ponen cifras de verdad. La segunda parte, al entrar, también dice en dos de sus filas «ok:» cuántos son HOY de cada clase.
 - **Cuándo entran**: el arreglo no registra ni une nada. Entran después, en la primera pasada de la Bandeja: al abrirla (o al tocar «Casar otra vez», el paso 4), o en la siguiente pasada programada (la tabla de arriba), lo que ocurra antes. Desde la app la pasada solo corre con el código del teléfono puesto, como un «Así es»; sin él, entran en la pasada programada. Unos cargos dejan paso a otros, así que no todo entra en la primera pasada.
-- **Cómo se deshace**: cada uno queda en la Bandeja, en «Registrado solo», y ahí se deshace. Deshacerlo no borra nada del libro (queda su reverso), y lo deshecho no vuelve a entrar solo.
-- **Cómo se apaga**: en los ajustes de la Bandeja de la app de hoy hay una casilla para esto (la de los gastos anotados en Operaciones sin foto), que nace encendida. Apagada, esos cargos ya no entran solos: se preguntan en su tarjeta. **La casilla no llega a tiempo para la primera pasada**: aparece cuando la base ya tiene la segunda parte, y abrir la Bandeja (para llegar a los ajustes) ya hace una pasada antes de enseñar nada. Lo que entre en esa pasada se deshace en «Registrado solo». Si no se quiere que entre ninguno solo, hay que decirlo ANTES de la entrega a quien lleva la app.
+- **Qué se pregunta, en vez de entrar solo.** La tarjeta propone el gasto y dice por qué no entró; casi siempre se contesta con un toque (si lo que hay es un recibo por ese mismo monto que ya está en el libro, la tarjeta manda antes a «Casar otra vez»). Se pregunta cuando:
+  - el banco nombra a otra tienda, o escribe junto al nombre una palabra que la app no reconoce, o el gasto no dice el proveedor;
+  - el movimiento no es una compra: un Zelle, un cheque, una transferencia, un retiro de efectivo, un pago de impuestos, de nómina o de una tarjeta, una cuota… Si el banco nombra a un prestamista, la tarjeta avisa además de que va a pedir el porqué por escrito;
+  - el gasto tiene una fecha posterior a la del cargo, o de más de un día después de la compra (si el banco dice qué día fue);
+  - hay en el libro o esperando otro recibo de esa misma tienda, u otro por ese mismo monto;
+  - dos gastos cuadran con el mismo cargo, dos cargos con el mismo gasto, o ese gasto parece de un cargo que ya se registró;
+  - el mes de ese cargo ya está cerrado o conciliado, la regla de su categoría está sin confirmar, o lo que había entrado se deshizo antes.
 
-En el banco de pruebas, con datos inventados y el tope en 500,00: en la primera pasada entraron solos 8 cargos de gastos sin foto, y 4 de ellos pasaban del tope (el mayor, de 7.500,00). Con la casilla apagada no entró ninguno; al encenderla otra vez, entraron los 8. Deshecho el de 7.500,00, quedó su reverso en el libro y en la pasada siguiente no volvió a entrar (entraron otros 2, a los que otro gasto por su mismo monto les estorbaba en la primera).
+  Con esta regla entran solos menos cargos que con la que se probó el 23-dic: es a propósito. En una simulación con 2.700 compras inventadas, la de antes metía 14 mal y la de hoy ninguna, a cambio de unos 217 toques más.
+- **Cómo se deshace**: cada uno queda en la Bandeja, en «Registrado solo», y ahí se deshace. Deshacerlo no borra nada del libro (queda su reverso), y lo deshecho no vuelve a entrar solo.
+- **Qué hace «Deshacer» si el gasto ya tiene su foto.** Lo registrado se anula igual, pero puede que el movimiento no vuelva a la Bandeja: si en Operaciones ya hay un recibo con su foto por ese monto y ese recibo ya puede entrar al libro, el cargo se queda con él. La app lo dice al deshacer y deja escrito en la Bandeja qué hacer: si ese recibo es de otra compra o su obra no es la que va, se le pide a quien lleva la app que lo corrija; si ese gasto está de más, se anula en Operaciones y se toca «Casar otra vez», y el movimiento vuelve a la Bandeja.
+- **Cómo se apaga**: en la Bandeja, dentro de «Lo que recuerdo», hay desde la segunda parte una casilla para esto («Que entre solo el cargo que cuadra exacto con un gasto que anotaste en Operaciones sin foto»), que nace encendida. Apagada, esos cargos ya no entran solos: se preguntan en su tarjeta. **La casilla no llega a tiempo para la primera pasada**: aparece cuando la base ya tiene la segunda parte, y abrir la Bandeja ya hace una pasada antes de enseñar nada. Lo que entre en esa pasada se deshace en «Registrado solo».
+- **Si no se quiere que entre ninguno solo**, se hace en este orden:
+  1. ANTES de pegar la segunda parte (vale desde ya, con la app de hoy o con la de antes): Bandeja → «Lo que recuerdo» → apagar la primera casilla, «Dejar que entre solo lo que yo marque aquí». Con ella apagada no entra ni se une solo ninguno de estos gastos, ni entra solo lo de los comercios marcados, tampoco en las pasadas programadas ni al tocar «Casar otra vez». (Si «Lo que recuerdo» no sale en la Bandeja, no se pega nada: se avisa antes a quien lleva la app.)
+  2. Pegar las dos partes, como arriba.
+  3. En el mismo sitio, apagar la casilla nueva, la de los gastos de Operaciones sin foto.
+  4. Volver a encender la primera. Lo de los comercios que ya estaban marcados sigue entrando solo como antes; lo de los gastos sin foto se pregunta.
+
+Comprobado el 24-dic en el banco de pruebas, con las dos partes que se entregan, datos inventados y el tope en 500,00: en la primera pasada entraron solos 8 cargos de gastos sin foto y se unieron 2 a su cargo ya registrado; 4 de los 8 pasaban del tope (el mayor, de 7.500,00). Con la receta de arriba (la primera casilla apagada antes de pegar), ni la pasada de la app, ni «Casar otra vez», ni las programadas metieron ninguno; con la casilla nueva apagada y la primera encendida otra vez, tampoco; y al encender la nueva, entraron los mismos 8. Deshecho el de 7.500,00, quedó su reverso en el libro y en las pasadas siguientes no volvió a entrar (entraron otros, a los que otro gasto por su mismo monto les estorbaba en la primera).
 
 ## Antes de pegar nada: dos consultas que solo leen
 
@@ -70,10 +89,12 @@ Para quien lleva la app. Cada una es UNA consulta, para la base de ANTES del arr
 
 | Archivo | Qué dice |
 |---|---|
-| `docs/conta/consultas/2026-12-23-gasto-sin-foto-previa.sql` | Cada cargo pendiente que cuadra con un gasto sin foto: «entra solo» (y en qué pasada) o «no entra solo: se contesta en su tarjeta», con su porqué y su monto |
+| `docs/conta/consultas/2026-12-23-gasto-sin-foto-previa.sql` | Cada cargo pendiente que cuadra con un gasto sin foto: «1 entra solo» (y en qué pasada), «2 no entra solo: se contesta en su tarjeta» o «2 no entra solo: antes, «Casar otra vez»», con su porqué y su monto |
 | `docs/conta/consultas/2026-12-23-gasto-ya-registrado-previa.sql` | Cada gasto sin foto cuyo cargo ya está registrado: `se_reconoce_solo` o el motivo de su aviso, con lo que difiere |
 
-Lo que anuncian es lo que después hace la Bandeja, mientras no cambien los datos ni frene la puerta del banco. Su tamaño y su md5 cambian con cada retoque: se sacan del archivo en el momento de entregarlo (`ls -l` y `md5sum`).
+**Justo antes de correrlas se toca «Casar otra vez»** en la app: un cargo que el banco no ha mirado todavía no sale en ellas. (Con la base de antes, ese botón no mete ninguno de estos gastos: la regla llega con la segunda parte. Comprobado con los datos inventados de arriba.)
+
+Lo que anuncian es lo que después hace la Bandeja, mientras no cambien los datos ni frene la puerta del banco. Si salen menos «entra solo» o menos `se_reconoce_solo` de los que se esperaban en diciembre, es por la regla de hoy (el banco tiene que nombrar al proveedor y tiene que ser una compra): su motivo lo dice (`sin_respaldo`, `no_es_compra`…). Su tamaño y su md5 cambian con cada retoque: se sacan del archivo en el momento de entregarlo (`ls -l` y `md5sum`).
 
 ## Lo que se quitó
 
@@ -85,5 +106,5 @@ Lo que anuncian es lo que después hace la Bandeja, mientras no cambien los dato
 - Las dos partes del arreglo no se editan a mano: las hace `pruebas/conta/arreglo-23dic.py` con las capas de hoy (`python3 pruebas/conta/arreglo-23dic.py`); con `--comprobar` no escribe nada y dice si las dos que hay son las que salen de las capas. Después de cambiar una capa se rehacen, se vuelven a probar en el banco de pruebas y se ponen aquí su tamaño y su md5 nuevos.
 - Los diseños no copian ya el texto de las funciones: el que corre es el de la capa (`cf45-diseno.md`, anexo A).
 - La pantalla: `js/conta.js`, con `pruebas/conta/pantalla.js` y sus capturas.
-- Cómo se probó todo, y cómo repetirlo: `pruebas/conta/README.md`, en «C-F43», «C-F44», «C-F45» y «La tanda del 23-dic: el arreglo en dos partes y sus dos consultas previas».
+- Cómo se probó todo, y cómo repetirlo: `pruebas/conta/README.md`, en «C-F43», «C-F44», «C-F45», «La tanda del 23-dic: el arreglo en dos partes y sus dos consultas previas», «La revisión de la entrega única» y, lo último, «La regla del 24-dic y lo que se entrega».
 - El orden de la entrega y lo que falta decidir: `PENDIENTES.md`.

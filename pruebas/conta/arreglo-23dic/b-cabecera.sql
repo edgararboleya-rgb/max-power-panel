@@ -27,14 +27,18 @@
 --   1. EL CARGO DEL BANCO QUE CUADRA CON UN GASTO QUE ANOTASTE EN
 --      OPERACIONES SIN FOTO ENTRA CON ESE GASTO: con su cuenta, su obra y
 --      su CO, y queda unido a él. ENTRA SOLO únicamente el caso sin dudas:
---      un solo gasto para ese cargo y un solo cargo para ese gasto,
---      confirmado por la tarjeta o porque el banco nombra al comercio (su
---      NOMBRE: no vale la ciudad, ni una palabra que llevan muchos
---      comercios), con la regla de su categoría confirmada y lo de «entra
---      solo» encendido. Todo lo demás se pregunta, y la tarjeta dice por
---      qué: dos gastos por el mismo monto, un gasto que cuadra con dos
---      cargos, el gasto fechado después del cargo, un Zelle, un registro
---      que ya deshiciste…
+--      un solo gasto para ese cargo y un solo cargo para ese gasto; el
+--      banco NOMBRA AL PROVEEDOR que anotaste en el gasto (su nombre
+--      entero: con otra palabra que no se reconoce, pregunta); y el
+--      movimiento ES UNA COMPRA (no un Zelle, un cheque, una transferencia,
+--      un impuesto, un retiro, un cargo del banco ni una cuota); con la
+--      regla de su categoría confirmada y lo de «entra solo» encendido. Los
+--      últimos 4 de la tarjeta, si los anotaste, tienen que cuadrar, pero
+--      no bastan; y un gasto sin proveedor anotado pregunta. Todo lo demás
+--      se pregunta, y la tarjeta dice por qué: dos gastos por el mismo
+--      monto, un gasto que cuadra con dos cargos, el gasto fechado después
+--      de la compra, un recibo con su foto que espera ese mismo cargo, un
+--      registro que ya deshiciste…
 --      OJO, DESDE QUE ENTRA ESTA PARTE: ese caso sin dudas entra solo SEA
 --      CUAL SEA SU MONTO. El tope de «hasta cuánto cada cargo» de los
 --      ajustes de la Bandeja no cuenta para estos (el monto y la obra los
@@ -46,18 +50,19 @@
 --   2. EL GASTO SIN FOTO CUYO CARGO YA ESTABA REGISTRADO (a mano, o por una
 --      regla) SE UNE A ESE REGISTRO, sin tocar el libro. Solo, cuando el
 --      gasto y el registro dicen lo mismo: la misma cuenta, la misma obra y
---      el mismo CO, un solo gasto y un solo cargo, el mes abierto y la
---      cuenta sin conciliar hasta ese día. Si dicen cosas distintas, o hay
---      dos que cuadran, la Bandeja lo avisa arriba y dice qué cambia: se
---      une con un toque, o se deja dicho que son dos compras. La foto que
---      llega después solo se adjunta: esa compra no entra dos veces.
+--      el mismo CO, un solo gasto y un solo cargo, el banco nombra a ese
+--      proveedor en una compra, el mes abierto y la cuenta sin conciliar
+--      hasta ese día. Si no, o si hay dos que cuadran, la Bandeja lo avisa
+--      arriba y dice por qué: se une con un toque, o se deja dicho que son
+--      dos compras. La foto que llega después solo se adjunta: esa compra
+--      no entra dos veces.
 --   3. EL DEPÓSITO QUE ES TUYO, NO DE LA EMPRESA: en la tarjeta de un
 --      depósito sale a la vista «Es mío, no de la empresa», que lo registra
 --      ahí mismo con su explicación (no es una venta, y la empresa no te lo
 --      queda debiendo); el siguiente depósito de la misma persona sale
 --      propuesto así y se confirma con un toque. Nunca entra solo. Si ese
---      monto cuadra justo con algo que te deben cobrar, la Bandeja lo frena
---      y lo pregunta.
+--      monto cuadra justo con algo que tienes por cobrar, o lo deposita
+--      quien te cobra las tarjetas, la Bandeja lo frena y lo pregunta.
 --   4. El aviso de un gasto al que le falta un dato dice cuál.
 --
 -- ESTA SEGUNDA PARTE pone, tal cual están en c17-bandeja.sql de hoy: las
@@ -85,12 +90,12 @@
 -- primera parte puesta y entera (sus funciones, y la tabla nueva con su
 -- forma, quién la lee y sus guardas), la Bandeja como quedó el 18-dic (o ya
 -- con esta parte puesta), cada función que cambia tal como la dejó su último
--- pegado, las huellas del banco y del libro selladas y sus protecciones en
--- verde. Si no, se para con un error («NO se aplicó, no se tocó nada») y
--- dice qué hacer. AL FINAL lo comprueba en la base y enseña unas filas que
--- empiezan por «ok:». Todo lo que el bloque encuentra mal, o lo que le
--- falle, lo dice así, en español y empezando por «… NO se aplicó, no se
--- tocó nada: …».
+-- pegado, las huellas del banco y del libro selladas, sus protecciones en
+-- verde y, sin cambios, lo que dice quién es el dueño. Si no, se para con un
+-- error («NO se aplicó, no se tocó nada») y dice qué hacer. AL FINAL lo
+-- comprueba en la base y enseña unas filas que empiezan por «ok:». Todo lo
+-- que el bloque encuentra mal, o lo que le falle, lo dice así, en español y
+-- empezando por «… NO se aplicó, no se tocó nada: …».
 --
 -- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
 -- espera»: el interruptor nuevo pide un momento la configuración de la

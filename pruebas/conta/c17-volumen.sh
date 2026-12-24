@@ -290,10 +290,10 @@ begin
   create temp table _sfc (caso text, antes boolean, dias int, monto numeric, cta text, texto text) on commit drop;
   insert into _sfc values
     ('U1', false,  3, 2511.37, 'T', 'ZZ PLOMERIA DELTA 0031 OCALA FL'),
-    ('U2', true,   4, 2523.10, 'T', 'ZZ COMPRA EN LINEA 7781'),
+    ('U2', true,   4, 2523.10, 'T', 'ZZ VIDRIOS Y ESPEJOS 7781 OCALA FL'),
     ('U3', false,  6, 2534.89, 'B', 'ZZ MADERAS ZZQUIROGA 0033 OCALA FL'),
     ('U4', false,  8, 2546.02, 'T', 'AplPay ZZ CERRAJERIA PUERTO OCALA FL'),
-    ('U5', true,  11, 2557.75, 'T', 'SQ *ZZ TORNILLERIA ZZSOL'),
+    ('U5', true,  11, 2557.75, 'T', 'SQ *ZZ TORNILLOS ZZSOL OCALA FL'),
     ('U6', false, 15, 2568.40, 'T', 'ZZ PINTURAS LAGO 0032 OCALA FL'),
     ('D1', false,  5, 2601.15, 'T', 'ZZ FERRE NORTE 0040 OCALA FL'),
     ('D2', false,  7, 2612.48, 'T', 'ZZ ELECTRICOS RIO 0041 OCALA FL'),
@@ -333,12 +333,13 @@ begin
   create temp table _sfr (n serial, caso text, mas int, total numeric, prov text, metodo text, u4 text, obra text, co text, cat text,
                           estado text, ruta text, dias int) on commit drop;
   insert into _sfr (caso, mas, total, prov, metodo, u4, obra, co, cat, estado, ruta, dias) values
-    -- los que cuadran solos (el banco nombra al comercio, entero y con las mismas palabras, o sus últimos 4 son los de la tarjeta)
+    -- los que cuadran solos: el banco NOMBRA al comercio del gasto (24-dic: desde ese día los últimos 4 ya no bastan, y el U2, que
+    -- entraba solo por su tarjeta con otro texto del banco, dice su comercio; el del U5 iba cortado en la letra veinte, y así se pregunta)
     ('U1', 0, null, 'ZZ Plomeria Delta', 'credito', null, 'A', 'CO-2', 'material', 'sin_foto', null, null),
     ('U2', 0, null, 'ZZ Vidrios y Espejos', 'credito', 'T', 'B', null, 'material', 'sin_foto', null, null),
     ('U3', 0, null, 'ZZ Maderas ZZQuiroga', 'debito', null, 'A', null, 'material', 'sin_foto', null, null),
     ('U4', 0, null, 'ZZ Cerrajeria Puerto', 'credito', 'T', 'B', 'CO-1', 'material', 'sin_foto', null, null),
-    ('U5', 0, null, 'ZZ Tornilleria ZZSol', null, null, 'A', null, 'material', 'sin_foto', null, null),
+    ('U5', 0, null, 'ZZ Tornillos ZZSol', null, null, 'A', null, 'material', 'sin_foto', null, null),
     ('U6', 0, null, 'ZZ Pinturas Lago', 'credito', null, 'B', null, 'material', 'sin_foto', null, null),
     -- los que cuadran y se preguntan: dos gastos, dos cargos, fechado después, nada lo confirma, la regla sin confirmar, un Zelle,
     -- otro recibo (con su foto) por ese monto esperando un dato, y otro cargo de ese monto ya registrado a mano

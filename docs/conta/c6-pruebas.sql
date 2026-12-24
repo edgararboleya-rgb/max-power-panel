@@ -16431,7 +16431,12 @@ end $$;
 -- =====================================================================
 -- Un gasto anotado en Operaciones SIN FOTO (id negativo): sin ruta, con su
 -- obra, su total, su fecha, su tarjeta (los 4 últimos de la de prueba, salvo
--- que se diga otra cosa) o su forma de pago, su CO y su nota.
+-- que se diga otra cosa) o su forma de pago, su CO y su nota. (24-dic-2026)
+-- Su comercio, si no se dice otro, es el que escribe el banco en los cargos
+-- de c6_sf_c: desde ese día la regla de c17 solo da por único al cargo en que
+-- el banco NOMBRA al proveedor del gasto (los 4 últimos ya no bastan). Antes
+-- era «ZZ SINFOTO SUPPLY», y la 209, la 211, la 212, la 214 y la 222 entraban
+-- solo por la tarjeta.
 create or replace function pg_temp.c6_sf(p jsonb) returns bigint
 language plpgsql
 set search_path = public, pg_temp
@@ -16443,7 +16448,7 @@ begin
   insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, co)
   overriding system value
   values ((p->>'id')::bigint, coalesce(p->>'proyecto_id', current_setting('mx6.obra')), null, (p->>'total')::numeric,
-          coalesce(p->>'proveedor', 'ZZ SINFOTO SUPPLY'), coalesce(p->>'notas', 'c6-pruebas: anotado sin foto'),
+          coalesce(p->>'proveedor', 'ZZ FERRETERIA LUZ'), coalesce(p->>'notas', 'c6-pruebas: anotado sin foto'),
           coalesce(p->>'estado', 'sin_foto'), nullif(current_setting('mx6.dueno', true), '')::uuid,
           (v_f + time '12:00') at time zone 'America/New_York', v_f, 'material',
           case when p ? 'metodo_pago' then p->>'metodo_pago' else 'credito' end,
