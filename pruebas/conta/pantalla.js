@@ -9160,7 +9160,8 @@ async function escenaRev23(b, errs) {
   const orden = x => Array.isArray(x) ? x.map(orden) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, orden(x[k])])) : x;
   const igual = (x, y) => JSON.stringify(orden(x)) === JSON.stringify(orden(y));
   // la Bandeja al principio de un guion; `antes`: lo que la prueba pone antes de leer; `solo`: si al abrirla corre la rutina
-  const conGuion = async (q, nombre, antes, solo) => { b19Reset(); if (nombre) b19Guion(nombre); if (antes) antes();
+  // (y con «Entendido» tocado, como lo tocaría Edgar: en el panel publicado el aviso rojo del guion anterior se queda fijo, encima de «Casar otra vez»)
+  const conGuion = async (q, nombre, antes, solo) => { await entendido(q); b19Reset(); if (nombre) b19Guion(nombre); if (antes) antes();
     await q.evaluate(s0 => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bn.grupoAbierto = null; s.bn.verGrupos = false; s.bj.abierta = null; s.bj.grupo = null;
       s.bn.duda = null; s.bn.esperanRes = null; s.bn.quedo = null; s.bn.ia.hechas.clear(); s.bn.ia.mal.clear(); s.bn.abiertas = {}; s.bn.unionNo = null; s.bn.sinVolver = null; s.bn.solo.fallidas = []; s.bn.solo.el = s0 ? 0 : Date.now(); window.__dichos = []; }, !!solo);
     await ve(q, 'resumen'); await ve(q, 'bandeja'); await q.waitForTimeout(250); await pintado(q); };
