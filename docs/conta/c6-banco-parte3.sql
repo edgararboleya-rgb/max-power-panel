@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 3 DE 3 (marca 2026122301).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 3 DE 3 (marca 2026122401).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -18,7 +18,7 @@
 set local lock_timeout = '500ms';
 
 -- LA GUARDA de la parte 3 de 3: antes tiene que estar pegada, de ESTA
--- versión (su fn_banco_version() dice 2026122301), la parte 2. Lo dice el
+-- versión (su fn_banco_version() dice 2026122401), la parte 2. Lo dice el
 -- comentario de esa función: la última parte pegada; o el de siempre, si el
 -- archivo entero (o todas sus partes) ya se pegó, y entonces las huellas
 -- selladas del banco son las de ahora (si no lo son, algo se pegó a medias
@@ -35,11 +35,11 @@ begin
     execute 'select public.fn_banco_version()' into v_ver;
     v_com := obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc');
   end if;
-  if v_ver is distinct from 2026122301 then
+  if v_ver is distinct from 2026122401 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 3 de 3) NO se aplicó, no se tocó nada: antes van las partes de esta misma versión '
-                       '(marca 2026122301), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
+                       '(marca 2026122401), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
                        'archivo entero, c6-banco.sql.',
                        case when v_ver is null then 'el banco sin pegar' else 'el banco de la marca ' || v_ver end);
   end if;
@@ -53,13 +53,13 @@ begin
     end if;
     v_paso := case when v_entero then 3 end;
   else
-    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026122301\)\. '))[1]::int;
+    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026122401\)\. '))[1]::int;
   end if;
   if v_paso is null or v_paso < 2 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 3 de 3) NO se aplicó, no se tocó nada: antes va la parte %s de esta misma versión '
-                       '(marca 2026122301); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
+                       '(marca 2026122401); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
                        coalesce(v_paso + 1, 1),
                        case when v_paso is not null then 'la última pegada es la ' || v_paso
                             when v_com = 'c6: la marca de esta versión del banco (AAAAMMDDNN).' then 'el banco no está entero (sus huellas no son las que se sellaron)'
@@ -68,6 +68,135 @@ begin
 end $$;
 
 -- >>>>> desde aquí, c6-banco.sql tal cual (parte 3 de 3) >>>>>
+
+-- ---------------------------------------------------------------------
+-- fn_banco_nomina(movimiento, líneas, motivo) — SQL Editor (sin grant a la
+-- API). La nómina del proveedor ANTERIOR (antes de Gusto y de f11: la de
+-- octubre a diciembre de 2026, ADP o Paychex desde Chase): el journal de
+-- esa corrida entra al libro con su débito del banco, con origen
+-- 'nomina_proveedor' (el journal del proveedor es la única fuente de
+-- dólares de mano de obra: c3 lo reconoce por su origen, nomina…) y casa
+-- con él. Sin esto, el débito de nómina de octubre dejaba la conciliación
+-- de Chase sin confirmarse nunca: la bandeja decía «no se clasifica a
+-- mano» (y así es) y la única salida era un costo de obra falso.
+-- p_lineas: las del journal SIN la del banco (la pone esta función: el
+-- movimiento), con el signo del libro (debe positivo, haber negativo), que
+-- suman lo que salió del banco:
+--   select fn_banco_nomina('…', '[{"cuenta": "5000", "monto": "8000.00", "proyecto_id": "…", "memo": "Sueldos 1-15 oct"},
+--                                {"cuenta": "5015", "monto": "612.00", "memo": "Impuestos patronales"},
+--                                {"cuenta": "2210", "monto": "-612.00", "memo": "Retenciones"}]');
+-- (La nómina de Gusto entra por f11 y casa sola con su débito: esto es solo
+-- para el proveedor viejo. 5010, el burden por obra, no: entra por reparto
+-- desde sus bolsas, como dice c3; los impuestos patronales van a la bolsa
+-- del burden real, 5015.) Lo que hace nómina a un journal es su SUELDO: la
+-- mano de obra (5000, 5001, 5015) o el sueldo de oficina y el de Edgar
+-- como oficial (6000, 6005), con sus retenciones. Una corrida solo del
+-- oficial (el sueldo de Edgar: 6005 bruto, 2220 retenido, el neto del
+-- banco) es nómina aunque no lleve mano de obra: antes se rechazaba, el
+-- mensaje mandaba a clasificar y clasificar no admite la retención; solo
+-- entraba el neto a 6005.
+-- ---------------------------------------------------------------------
+create or replace function public.fn_banco_nomina(p_movimiento uuid, p_lineas jsonb, p_motivo text default null)
+returns jsonb
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  m        movimientos_banco;
+  v_l      jsonb;
+  v_i      int := 0;
+  v_c      cuentas;
+  v_sobra  text;
+  v_monto  numeric;
+  v_suma   numeric := 0;
+  v_lineas jsonb;
+  v_res    jsonb;
+  v_mo     boolean := false;
+  v_sueldo boolean := false;
+  v_cxp    text := fn_puente_cuenta_de('cxp');
+begin
+  if not fn_desde_editor() then
+    raise exception using errcode = '42501',
+      message = 'La nómina del proveedor anterior se registra desde el SQL Editor (fn_banco_nomina), no desde la app.';
+  end if;
+  m := fn_banco_tomar(p_movimiento);
+  if m.monto >= 0 or fn_banco_tipo_cuenta(m.cuenta) is distinct from 'banco' then
+    raise exception using errcode = 'MX008', message = 'La nómina es un débito de un banco (sale dinero).';
+  end if;
+  if jsonb_typeof(p_lineas) is distinct from 'array' or jsonb_array_length(p_lineas) = 0 then
+    raise exception using errcode = '22023',
+      message = 'Las líneas del journal: una lista de {"cuenta", "monto"} con el signo del libro (el haber en negativo).';
+  end if;
+  v_lineas := jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('cuenta', m.cuenta, 'monto', m.monto::text,
+                                                                     'memo', left(m.descripcion, 200))));
+  for v_l in select value from jsonb_array_elements(p_lineas) loop
+    v_i := v_i + 1;
+    if jsonb_typeof(v_l) <> 'object' then
+      raise exception using errcode = '22023', message = format('Línea %s: va como objeto JSON.', v_i);
+    end if;
+    select string_agg(k, ', ' order by k) into v_sobra from jsonb_object_keys(v_l) k
+     where k not in ('cuenta', 'monto', 'proyecto_id', 'cost_code', 'co', 'fase', 'memo', 'tercero_tipo', 'tercero_id');
+    if v_sobra is not null then
+      raise exception using errcode = '22023', message = format('Línea %s: clave desconocida: %s.', v_i, v_sobra);
+    end if;
+    select * into v_c from cuentas where codigo = v_l->>'cuenta';
+    if not found or fn_puente_cuenta_mal(v_c.codigo) is not null then
+      raise exception using errcode = 'MX004', message = format('Línea %s: %s.', v_i, coalesce(fn_puente_cuenta_mal(v_l->>'cuenta'),
+                                                                                         'falta la cuenta'));
+    end if;
+    if fn_banco_es_propia(v_c.codigo) or v_c.codigo = m.cuenta or v_c.codigo = v_cxp
+       or v_c.tipo in ('ingreso', 'otro_ingreso') then
+      raise exception using errcode = 'MX008',
+        message = format('Línea %s: %s no va en un journal de nómina (ni bancos ni tarjetas, ni %s, ni ingresos).', v_i, v_c.codigo,
+                         v_cxp);
+    end if;
+    -- (Ronda 4b: ni el patrimonio del accionista sin su motivo escrito)
+    if fn_banco_es_accionista(v_c.codigo) and fn_banco_limpio(p_motivo) is null then
+      raise exception using errcode = 'MX008',
+        message = format('Línea %s: %s (%s) es del patrimonio del accionista: en un journal de nómina, solo con su motivo escrito.', v_i,
+                         v_c.codigo, v_c.nombre);
+    end if;
+    if fn_puente_es_mano_de_obra(v_c.codigo) and v_c.regla_obra <> 'prohibida'
+       and v_c.codigo not in (fn_puente_cuenta_de('mano_obra'), fn_puente_cuenta_de('mano_obra_oficial')) then
+      raise exception using errcode = 'MX008',
+        message = format('Línea %s: %s (el burden por obra) entra por reparto desde sus bolsas, no desde el journal: los '
+                         'impuestos patronales van a la bolsa del burden real (5015).', v_i, v_c.codigo);
+    end if;
+    v_mo := v_mo or fn_puente_es_mano_de_obra(v_c.codigo);
+    v_monto := fn_banco_saldo_texto(v_l->>'monto', format('Línea %s: el monto', v_i));
+    if v_monto is null or v_monto = 0 then
+      raise exception using errcode = 'MX005', message = format('Línea %s: el monto, con su signo (el haber en negativo).', v_i);
+    end if;
+    v_sueldo := v_sueldo or (v_c.codigo in ('6000', '6005') and v_monto > 0);
+    v_suma := v_suma + v_monto;
+    v_lineas := v_lineas || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+                  'cuenta', v_c.codigo, 'monto', v_monto::text,
+                  'proyecto_id', fn_banco_limpio(v_l->>'proyecto_id'), 'cost_code', fn_banco_limpio(v_l->>'cost_code'),
+                  'co', fn_banco_limpio(v_l->>'co'), 'fase', fn_banco_limpio(v_l->>'fase'),
+                  'memo', coalesce(fn_banco_limpio(v_l->>'memo'), left(m.descripcion, 200)),
+                  'tercero_tipo', fn_banco_limpio(v_l->>'tercero_tipo'), 'tercero_id', fn_banco_limpio(v_l->>'tercero_id'))));
+  end loop;
+  if v_suma <> -m.monto then
+    raise exception using errcode = 'MX001',
+      message = format('Las líneas del journal suman %s y del banco salieron %s: tienen que dar lo mismo, al centavo (el haber en '
+                       'negativo).', v_suma, -m.monto);
+  end if;
+  if not (v_mo or v_sueldo) then
+    raise exception using errcode = 'MX008',
+      message = 'Un journal de nómina lleva su sueldo: la mano de obra (5000, 5001 o la bolsa del burden real, 5015) o el sueldo de '
+                'oficina o de oficiales (6000, 6005), con sus retenciones (2210, 2220…) y el neto que salió del banco. Si no es '
+                'nómina, clasifícalo (fn_banco_clasificar) con su motivo.';
+  end if;
+  v_res := fn_banco_asiento_edgar('nomina_proveedor', m.id::text, m.fecha,
+             'Nómina del proveedor anterior (su journal): ' || coalesce(m.descripcion, ''), v_lineas,
+             fn_banco_proc(m, 'fn_banco_nomina', 'R6 nómina del proveedor anterior (su journal)')
+             || jsonb_strip_nulls(jsonb_build_object('motivo_edgar', fn_banco_limpio(p_motivo))));
+  perform fn_banco_casar_lineas(m.id, 'asiento', v_res->>'numero', (v_res->>'id')::uuid,
+                                jsonb_build_array(jsonb_build_object('asiento_id', (v_res->>'id')::uuid, 'orden', 1)),
+                                'R6 nómina del proveedor anterior: su journal (registrado desde el SQL Editor)', false, true, p_motivo);
+  return fn_banco_resumen(p_movimiento) || jsonb_build_object('asiento', v_res->>'numero');
+end $$;
+revoke execute on function public.fn_banco_nomina(uuid, jsonb, text) from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------
 -- fn_banco_descasar(movimiento, motivo) — deshace un casado (o un
@@ -303,6 +432,8 @@ begin
     return fn_banco_resumen(p_movimiento) || jsonb_build_object('deshecho', 'ignorado', 'motivo_deshecho', v_motivo);
   end if;
   v_res := fn_banco_descasar_interno(m.id, v_motivo);
+  -- (C-F47) los gastos que esperaban por la suma de ESTE registro ya no tienen por qué esperar
+  perform fn_puente_recibos_suma_mirar();
   if v_quit is not null then
     perform fn_banco_marca('movimiento:' || m.id);
     update movimientos_banco
@@ -7179,6 +7310,9 @@ comment on function public.fn_banco_pago_qb_proponer(public.movimientos_banco, j
 comment on function public.fn_banco_dia(date)                      is 'c6 (C-F36): un día en palabras («4 de diciembre»). Interna.';
 comment on function public.fn_banco_lista(text[])                  is 'c6 (C-F36): una lista en palabras («a, b y c»). Interna.';
 comment on function public.fn_banco_dice_nomina(text, text)         is 'c6: ¿el movimiento nombra la nómina (Gusto)? Recibe su descripción y su memo (desc_norm y memo de movimientos_banco), los junta y los normaliza como la Bandeja (R6), y busca el descriptor «nomina» como PALABRA ENTERA («GUSTO», no «AUGUSTO»). Un Zelle, nunca (lo que dice lo escribe una persona: «con gusto, gracias»). El único sitio que lo decide: el débito y el depósito de R6 (la Bandeja) y la nómina (c15: sus cargos de Gusto), con el mismo texto. Solo lee el patrón de ese descriptor, con los permisos de quien llama (no es SECURITY DEFINER): al dueño, sí o no; al equipo, siempre false; anon y service_role no la ejecutan.';
+comment on function public.fn_banco_suma(uuid[], bigint, boolean)  is 'c6: la regla de la suma (C-F47), que es de c17: la llama si está pegada; sin ella, nada. Interna.';
+comment on function public.fn_banco_dijo_no(uuid, text, text)      is 'c6: si el dueño dijo que ese recibo y ese movimiento son dos compras (C-F49). Interna.';
+comment on function public.fn_banco_recibo_nombra(text, text, text) is 'c6: si el banco nombra al proveedor de ese recibo (C-F50); sin c17, que tiene la regla, como siempre. Interna.';
 comment on function public.fn_banco_papel_nomina()                  is 'c6: el papel de los asientos de la nómina de Gusto (c15: orígenes nomina_corridas y nomina_burden) para v_papel_fases, con sus cuatro columnas. Lee v_nomina_papel de c15 si está (sin c15, nada), con los permisos de quien mira: con el código del teléfono (o desde el SQL Editor), el papel de c15 tal cual; sin él, de cada asiento de la nómina dice que su papel es su nómina y que se ve con el código, sin cifras ni nombres. No es SECURITY DEFINER. La llama la vista, no conta.js.';
 
 

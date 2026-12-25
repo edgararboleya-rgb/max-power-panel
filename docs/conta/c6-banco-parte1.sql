@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 3 (marca 2026122301).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 3 (marca 2026122401).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -32,7 +32,8 @@ set local lock_timeout = '500ms';
 --     papeles de las fases de después, v_papel_fases), DE LA VERSIÓN QUE
 --     ESTE ARCHIVO NECESITA: sus marcas (fn_libro_version y
 --     fn_estados_version al menos 2026100201, las de la ronda 4;
---     fn_puente_version al menos 2026092601). Con uno anterior faltan cosas
+--     fn_puente_version al menos 2026122401, la de C-F47: «Casar» llama en
+--     cada pasada a una función suya). Con uno anterior faltan cosas
 --     de verdad (el reparto de c2 que conoce las funciones de aquí y su
 --     sellador que no bendice un candado cambiado, la guarda de c3 que deja
 --     des-casar un cobro, el papel de los asientos del banco en c4, y los
@@ -132,7 +133,7 @@ begin
                   (select substring(pp.prosrc from '([0-9]{10})')::bigint
                      from pg_proc pp where pp.oid = to_regprocedure('public.' || q.fn)) as v
              from (values ('fn_libro_version()', 2026100201::bigint, 'c2-libro.sql'),
-                          ('fn_puente_version()', 2026092601::bigint, 'c3-puentes.sql'),
+                          ('fn_puente_version()', 2026122401::bigint, 'c3-puentes.sql'),
                           ('fn_estados_version()', 2026100201::bigint, 'c4-estados.sql')) as q(fn, minimo, archivo) loop
     if r.v is null or r.v < r.minimo then
       v_falta := v_falta || format(' · %s es de una versión anterior (%s; hace falta %s o más): vuelve a pegar %s', r.fn,
@@ -219,7 +220,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026122301::bigint $$;
+as $$ select 2026122401::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -6482,6 +6483,51 @@ begin
     end if;
     v_n := v_n + 1;
   end loop;
+  -- (C-F47) EL CARGO REGISTRADO CON UNOS GASTOS Y CASADO ADEMÁS CON LA LÍNEA DE OTROS QUE YA ESTABAN EN EL LIBRO. Si el asiento de uno de
+  -- esos se rehízo por el mismo monto (se corrigió su obra o su categoría), casa con el nuevo; si no (su total cambió, se anuló), se
+  -- deshace lo que puso, como «Deshacer», y el cargo vuelve a la Bandeja
+  for c in
+    select bc.*, m.cuenta, m.monto,
+           (select jsonb_agg(jsonb_build_object('asiento_id', q.asiento_id, 'orden', q.orden)) filter (where q.asiento_id is not null)
+              from banco_casado_lineas bl
+              join asientos a on a.id = bl.asiento_id
+              join asiento_lineas l0 on l0.asiento_id = bl.asiento_id and l0.orden = bl.orden
+              left join lateral (select l.asiento_id, l.orden
+                                   from asientos s join asiento_lineas l on l.asiento_id = s.id and l.cuenta = m.cuenta and l.monto = l0.monto
+                                  where (s.id = a.id or a.id <> bc.asiento_id and s.origen_tabla = a.origen_tabla and s.origen_id = a.origen_id)
+                                    and s.camino not in ('reverso', 'reverso_automatico')
+                                    and not exists (select 1 from asientos r where r.reversa_a = s.id and r.camino in ('reverso', 'reverso_automatico'))
+                                    and not exists (select 1 from banco_casado_lineas cl
+                                                     where cl.asiento_id = l.asiento_id and cl.orden = l.orden and cl.vigente and cl.casado_id <> bc.id)
+                                  order by (s.id = a.id) desc, l.orden limit 1) q on true
+             where bl.casado_id = bc.id and bl.vigente) as nuevas,
+           (select count(*) from banco_casado_lineas bl where bl.casado_id = bc.id and bl.vigente) as n_lin
+      from banco_casados bc
+      join movimientos_banco m on m.id = bc.movimiento_id and m.casado_id = bc.id
+     where bc.deshecho_el is null and bc.posteado and bc.clase = 'clasificado'
+       and exists (select 1 from banco_casado_lineas bl
+                    where bl.casado_id = bc.id and bl.vigente and bl.asiento_id <> bc.asiento_id
+                      and exists (select 1 from asientos r where r.reversa_a = bl.asiento_id and r.camino in ('reverso', 'reverso_automatico')))
+       and not exists (select 1 from conciliaciones cc
+                        where cc.cuenta = m.cuenta and cc.estado = 'confirmada' and cc.fecha_corte >= m.fecha)
+  loop
+    if jsonb_array_length(coalesce(c.nuevas, '[]'::jsonb)) = c.n_lin then
+      perform fn_banco_marca('descasar:' || c.movimiento_id);
+      update banco_casados set deshecho_motivo = 'Uno de sus recibos se rehízo en el libro: se vuelve a casar con el nuevo.' where id = c.id;
+      update banco_casado_lineas set vigente = false where casado_id = c.id and vigente;
+      perform fn_banco_marca('movimiento:' || c.movimiento_id);
+      update movimientos_banco
+         set estado = 'pendiente', estado_motivo = null, propuesta = null, casado_id = null, casado_clase = null, casado_ref = null,
+             asiento_id = null, casado_regla = null, casado_auto = null, casado_por = null, casado_el = null
+       where id = c.movimiento_id;
+      perform fn_banco_marca(null);
+      perform fn_banco_casar_lineas(c.movimiento_id, c.clase, c.referencia, c.asiento_id, c.nuevas,
+                                    c.regla || ' · uno de sus recibos se rehízo', c.automatico, true, c.motivo);
+    else
+      perform fn_banco_descasar_interno(c.movimiento_id, 'Uno de los recibos que lo sumaban cambió o se anuló: ya no suman este cargo.');
+    end if;
+    v_n := v_n + 1;
+  end loop;
   return v_n;
 end $$;
 revoke execute on function public.fn_banco_sanar() from public, anon, authenticated, service_role;
@@ -7284,9 +7330,9 @@ revoke execute on function public.fn_banco_apertura_casadas(text, uuid) from pub
 -- base que esta parte se pegó (en el comentario de fn_banco_version; la
 -- última parte le devuelve el de siempre, como el archivo entero), para que
 -- la guarda de la siguiente lo compruebe.
-comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026122301). Faltan la parte 2 y la 3, en orden.';
+comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026122401). Faltan la parte 2 y la 3, en orden.';
 select 'c6 · parte 1 de 3' as control,
-       public.fn_banco_version() = 2026122301
-         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026122301). Faltan la parte 2 y la 3, en orden.' as ok,
-       to_jsonb('Pegada la parte 1 de 3 de c6-banco.sql (marca 2026122301). Ahora pega c6-banco-parte2.sql: hasta pegar '
+       public.fn_banco_version() = 2026122401
+         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026122401). Faltan la parte 2 y la 3, en orden.' as ok,
+       to_jsonb('Pegada la parte 1 de 3 de c6-banco.sql (marca 2026122401). Ahora pega c6-banco-parte2.sql: hasta pegar '
                 'la 3 el banco está a medias y su control lo dice en rojo.'::text) as detalle;

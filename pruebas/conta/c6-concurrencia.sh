@@ -88,6 +88,26 @@
 #      Bandeja «nada entró solo fuera de lo permitido», «ningún gasto de
 #      Operaciones está dos veces en el libro» y el de los gastos unidos a
 #      un cargo ya registrado, en verde.
+#   9. (24-dic-2026, C-F47) EL CARGO QUE ES LA SUMA DE DOS GASTOS de
+#      Operaciones (la misma factura, de dos obras), Y LA FOTO DE UNO DE
+#      ELLOS, A LA VEZ: el dinero queda una vez, o la Bandeja lo dice. En
+#      dos sesiones de verdad:
+#      a) el «Así es» (fn_bandeja_hacer con los dos: un asiento, una línea
+#         por gasto) y, con esa transacción abierta, el teléfono le pone la
+#         foto a uno: la foto espera, y no entra otra vez por su puente;
+#      b) al revés: la foto primero (ese gasto entra por su puente) y el
+#         «Así es» con esa transacción abierta: espera, lo ve en el libro y
+#         registra solo lo que falta; el cargo casa con los dos;
+#      c) el dueño registra el cargo A MANO, sin sus gastos, y llega la foto
+#         de uno: espera, y NO entra: queda en la bandeja de los puentes
+#         (en_suma) y la Bandeja avisa (su cuadre 67). Con la otra foto y
+#         «Sí, son esos gastos», entran los dos y el cargo casa con ellos;
+#      d) al revés: la foto primero (sola no suma nada: entra) y el registro
+#         a mano con esa transacción abierta. Es el único orden en que un
+#         gasto queda dos veces, y la Bandeja lo dice en rojo (su cuadre
+#         27); con «Sí, son esos gastos» queda una.
+#      En las cuatro: nadie muere por un bloqueo mortal (40P01) ni por otro
+#      error, y el cuadre de los enlaces de c3, en verde.
 # Y comprueba: fn_banco_verificar y fn_verificar_cadena en verde.
 #
 # Salida: 0 todo bien · 1 algo falla · 2 no se pudo cargar. Borra su base
@@ -283,7 +303,8 @@ ed -v ON_ERROR_STOP=1 -c "begin; $APP
          timestamptz '2026-10-15 12:00-04', date '2026-10-15', 'material', 'credito', '2013', 'SF-' || g
     from generate_series(1, 5) g;
   commit;" > "$TMP/7-recibos.out" 2>&1 || { tail -n 5 "$TMP/7-recibos.out"; echo "FALLÓ anotar los gastos" >&2; exit 2; }
-ed -c "begin; $APP select 'nuevas=' || (fn_banco_importar_ofx(conc.qfx('2100-2013', 9003, 9007), null, 'amex-sin-foto.qfx')->>'filas_nuevas'); commit;" > "$TMP/7-importar.out" 2>&1
+# (C-F50, 24-dic: el banco nombra a la tienda, que es la del gasto; un recibo ya casa solo —d), abajo— únicamente con un cargo que la nombra)
+ed -c "begin; $APP select 'nuevas=' || (fn_banco_importar_ofx(replace(conc.qfx('2100-2013', 9003, 9007), '<NAME>CONC ', '<NAME>HOME DEPOT '), null, 'amex-sin-foto.qfx')->>'filas_nuevas'); commit;" > "$TMP/7-importar.out" 2>&1
 ed -c "begin; $APP select 'casados=' || (fn_banco_casar_todo('2100-2013', null)->>'casados'); commit;" > "$TMP/7-casar.out" 2>&1
 revisa "los cinco cargos entraron y los cinco gastos esperan su foto" "nuevas=5 5" \
   "$(grep '^nuevas=' "$TMP/7-importar.out") $(ed -c "select count(*) from puente_documentos where tabla = 'recibos' and documento_id in ('-9700001', '-9700002', '-9700003', '-9700004', '-9700005') and estado = 'pendiente' and codigo = 'sin_foto'")"
@@ -473,6 +494,114 @@ revisa "8) los puentes (c3): el cuadre de los enlaces en verde, y nada nuevo en 
   "$(ed -c "select ok from fn_puentes_verificar() where control = 'enlaces'") $(ed -c "select coalesce(string_agg(control, '; ' order by control), 'ninguno') from fn_puentes_verificar() where not ok")"
 revisa "8) los cuadres de la Bandeja (20, 25 y 26), en verde" "3" \
   "$(ed -c "begin; $APP select count(*) from fn_bandeja_control() k where k.orden in (20, 25, 26) and k.ok; commit;" 2>&1 | tail -n 1)"
+
+echo "== 9. (C-F47) El cargo que es la suma de dos gastos, y la foto de uno de ellos, a la vez"
+# Cuatro cargos de la tarjeta ····2013. Los dos gastos de cada uno (la misma factura, dos obras) se anotan justo antes de su caso
+OBRA2="$(ed -c "select id from proyectos where id <> '$OBRA' and nullif(btrim(tipo), '') is not null order by id limit 1")"
+cat > "$TMP/9-montar.sql" <<'SQL'
+create or replace function conc.qfx9() returns text language sql immutable as $f$
+  select concat_ws(E'\r\n', 'OFXHEADER:100', 'DATA:OFXSGML', 'VERSION:102', '', '<OFX>',
+    '<CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>USD<CCACCTFROM><ACCTID>372700000002013</CCACCTFROM>',
+    '<BANKTRANLIST><DTSTART>20261001<DTEND>20261031',
+    (select string_agg(format('<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261016<TRNAMT>-%s<FITID>C99%s<NAME>ZZTIENDA ALFA 0042 OCALA FL</STMTTRN>',
+                              10200.35 + (g - 1) * 2.01, lpad(g::text, 2, '0')), E'\r\n' order by g)
+       from generate_series(1, 4) g),
+    '</BANKTRANLIST>', '</CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1>', '</OFX>')
+$f$;
+grant execute on function conc.qfx9() to authenticated;
+SQL
+ed -v ON_ERROR_STOP=1 -f "$TMP/9-montar.sql" > "$TMP/9-montar.out" 2>&1 || { tail -n 5 "$TMP/9-montar.out"; echo "FALLÓ montar la escena 9" >&2; exit 2; }
+ed -c "begin; $APP select 'nuevas=' || (fn_banco_importar_ofx(conc.qfx9(), null, 'amex-suma.qfx')->>'filas_nuevas'); commit;" > "$TMP/9-importar.out" 2>&1
+ed -c "begin; $APP select 'casados=' || (fn_banco_casar_todo('2100-2013', null)->>'casados'); commit;" > "$TMP/9-casar.out" 2>&1
+mov9() { ed -c "select id from movimientos_banco where id_externo = 'C990$1' and cuenta = '2100-2013'"; }
+gastos9() {  # gastos9 <n>: los dos gastos del cargo n (el -981n01 y el -981n02), anotados sin foto (como la app: el dueño)
+  ed -v ON_ERROR_STOP=1 -c "begin; $APP
+    insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, num_recibo)
+    overriding system value
+    values (-981${1}01, '$OBRA', null, 5120.10 + $1 - 1, 'Zztienda Alfa', 'c6-concurrencia: anotado sin foto', 'sin_foto', '$DUENO',
+            timestamptz '2026-10-15 12:00-04', date '2026-10-15', 'material', 'credito', '2013', 'SUMA-$1'),
+           (-981${1}02, '$OBRA2', null, 5080.25 + ($1 - 1) * 1.01, 'Zztienda Alfa', 'c6-concurrencia: anotado sin foto', 'sin_foto', '$DUENO',
+            timestamptz '2026-10-15 12:00-04', date '2026-10-15', 'material', 'credito', '2013', 'SUMA-$1');
+    commit;" > "$TMP/9-gastos-$1.out" 2>&1 || { tail -n 5 "$TMP/9-gastos-$1.out"; echo "FALLÓ anotar los gastos de la escena 9" >&2; exit 2; }
+}
+toque9() { echo "select 'toque=' || coalesce(r->>'hecho', '?') || '/' || coalesce(r->>'cambio', '-') from (select fn_bandeja_hacer('$1', 'gasto', '{\"recibo\": -981${2}01, \"recibos\": [-981${2}01, -981${2}02]}', '{\"fuente\": \"recomendacion\"}') as r) x;"; }
+mano9() { echo "select 'a_mano=' || (fn_banco_clasificar('$1', '[{\"cuenta\": \"5100\", \"proyecto_id\": \"$OBRA\"}]', 'c6-concurrencia: a mano, sin sus gastos')->>'estado');"; }
+son9() { echo "select 'son=' || (r->>'clase') from (select fn_banco_casar_con('$1', '{\"lineas\": [{\"recibo\": -981${2}01}, {\"recibo\": -981${2}02}]}', 'c6-concurrencia: son esos gastos') as r) x;"; }
+# «el gasto vivo en el libro, del cargo y de sus dos gastos juntos / qué dice c3 de cada gasto / cómo está el cargo»
+como9() {  # como9 <n> <movimiento>
+  ed -c "select (select coalesce(sum(l.monto), 0) from asiento_lineas l join asientos a on a.id = l.asiento_id
+                  where l.cuenta = '5100' and a.camino not in ('reverso', 'reverso_automatico')
+                    and not exists (select 1 from asientos z where z.reversa_a = a.id and z.camino in ('reverso', 'reverso_automatico'))
+                    and (a.origen_tabla = 'movimientos_banco' and a.origen_id = '$2' or a.origen_tabla = 'recibos' and a.origen_id in ('-981${1}01', '-981${1}02')))
+                || '/' || (select string_agg(d.estado || coalesce(':' || d.codigo, ''), ',' order by d.documento_id::bigint desc)
+                             from puente_documentos d where d.tabla = 'recibos' and d.documento_id in ('-981${1}01', '-981${1}02'))
+                || '/' || (select m.estado || coalesce(':' || m.casado_clase, '') from movimientos_banco m where m.id = '$2')"
+}
+# los dos cuadres de la Bandeja que miran esto: 27 (ningún cargo registrado a mano está además en sus gastos sueltos) y 67 (ningún gasto espera por la suma)
+cuadres9() {
+  ed -c "begin; $APP select 'k=' || string_agg(k.orden || ':' || k.ok, ',' order by k.orden) from fn_bandeja_control() k where k.orden in (27, 67); commit;" 2>&1 \
+    | grep -E '^k=|ERROR' | head -n 1
+}
+revisa "los cuatro cargos entraron y esperan" "nuevas=4 4" \
+  "$(grep '^nuevas=' "$TMP/9-importar.out") $(ed -c "select count(*) from movimientos_banco where id_externo like 'C990_' and cuenta = '2100-2013' and estado = 'pendiente'")"
+N9="$(ed -c "select count(*) from asientos")"
+
+# a) «Así es» (el cargo con sus dos gastos), y la foto de uno con esa transacción abierta
+gastos9 1; M="$(mov9 1)"
+ed -c "begin; $APP $(toque9 "$M" 1) select pg_sleep(2); commit;" > "$TMP/9a1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(foto7 981102) commit;" > "$TMP/9a2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "a) el toque registró el cargo con sus dos gastos; la foto esperó, y entró" "toque=true/- t foto=puesta" \
+  "$(grep '^toque=' "$TMP/9a1.out") $(tarda7 "$i" "$f") $(grep '^foto=' "$TMP/9a2.out")"
+revisa "a) el dinero, UNA vez; los dos gastos, enlazados: el de la foto NO entra otra vez por su puente" \
+  "10200.35/no_aplica:en_banco,no_aplica:en_banco/casado:clasificado k=27:true,67:true" "$(como9 1 "$M") $(cuadres9)"
+
+# b) la foto de uno (entra por su puente), y el «Así es» con esa transacción abierta
+gastos9 2; M="$(mov9 2)"
+ed -c "begin; $APP $(foto7 981202) select pg_sleep(2); commit;" > "$TMP/9b1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(toque9 "$M" 2) commit;" > "$TMP/9b2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "b) la foto entró; el toque la esperó, y registró el cargo con los dos" "foto=puesta t toque=true/-" \
+  "$(grep '^foto=' "$TMP/9b1.out") $(tarda7 "$i" "$f") $(grep '^toque=' "$TMP/9b2.out")"
+revisa "b) el dinero, UNA vez, aunque uno ya hubiera entrado con su foto" "10202.36 casado:clasificado k=27:true,67:true" \
+  "$(como9 2 "$M" | awk -F/ '{print $1 " " $3}') $(cuadres9)"
+
+# c) el cargo registrado A MANO, sin sus gastos, y la foto de uno con esa transacción abierta
+gastos9 3; M="$(mov9 3)"
+ed -c "begin; $APP $(mano9 "$M") select pg_sleep(2); commit;" > "$TMP/9c1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(foto7 981302) commit;" > "$TMP/9c2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "c) registrado a mano; la foto esperó, y entró" "a_mano=casado t foto=puesta" \
+  "$(grep '^a_mano=' "$TMP/9c1.out") $(tarda7 "$i" "$f") $(grep '^foto=' "$TMP/9c2.out")"
+revisa "c) el dinero, UNA vez: ese recibo espera (con el otro suma el cargo) y la Bandeja lo avisa" \
+  "10204.37/pendiente:sin_foto,pendiente:en_suma/casado:clasificado k=27:true,67:false" "$(como9 3 "$M") $(cuadres9)"
+ed -c "begin; $APP $(foto7 981301) $(son9 "$M" 3) commit;" > "$TMP/9c3.out" 2>&1
+revisa "c) …llega la otra foto y el dueño dice «Sí, son esos gastos»: entran los dos, UNA vez, y el cargo casa con ellos" \
+  "son=recibo 10204.37/contabilizado,contabilizado/casado:recibo k=27:true,67:true" "$(grep '^son=' "$TMP/9c3.out") $(como9 3 "$M") $(cuadres9)"
+
+# d) la foto de uno (entra por su puente: todavía no había nada con qué sumarla), y registrar a mano con esa transacción abierta
+gastos9 4; M="$(mov9 4)"
+ed -c "begin; $APP $(foto7 981402) select pg_sleep(2); commit;" > "$TMP/9d1.out" 2>&1 &
+sleep 0.5
+i=$(date +%s.%N); ed -c "begin; $APP $(mano9 "$M") commit;" > "$TMP/9d2.out" 2>&1; f=$(date +%s.%N)
+wait
+revisa "d) la foto entró; el registro a mano la esperó, y entró (el dueño dio su motivo)" "foto=puesta t a_mano=casado" \
+  "$(grep '^foto=' "$TMP/9d1.out") $(tarda7 "$i" "$f") $(grep '^a_mano=' "$TMP/9d2.out")"
+revisa "d) ese gasto quedó dos veces (15289.66 = 10206.38 + 5083.28)… y la Bandeja lo dice: el cuadre 27, en rojo" \
+  "15289.66/pendiente:sin_foto,contabilizado/casado:clasificado k=27:false,67:true" "$(como9 4 "$M") $(cuadres9)"
+ed -c "begin; $APP $(foto7 981401) $(son9 "$M" 4) commit;" > "$TMP/9d3.out" 2>&1
+revisa "d) …con la otra foto y «Sí, son esos gastos» queda UNA vez, y el cuadre, en verde" \
+  "son=recibo 10206.38/contabilizado,contabilizado/casado:recibo k=27:true,67:true" "$(grep '^son=' "$TMP/9d3.out") $(como9 4 "$M") $(cuadres9)"
+
+revisa "9) nadie murió por un bloqueo mortal, ni por ningún otro error" "0:0" \
+  "$(cat "$TMP"/9[abcd][0-9].out | grep -c '40P01'):$(cat "$TMP"/9[abcd][0-9].out | grep -c 'ERROR')"
+revisa "9) el libro solo creció en lo que debía: a) 1; b) 2; c) y d), cada uno, su registro a mano, su reverso y los dos recibos" "11" \
+  "$(( $(ed -c "select count(*) from asientos") - N9 ))"
+revisa "9) los puentes (c3): el cuadre de los enlaces en verde, y nada nuevo en rojo" "t $ROJOS8" \
+  "$(ed -c "select ok from fn_puentes_verificar() where control = 'enlaces'") $(ed -c "select coalesce(string_agg(control, '; ' order by control), 'ninguno') from fn_puentes_verificar() where not ok")"
 
 revisa "fn_banco_verificar: nada en rojo" "ninguno" "$(ed -c "select coalesce(string_agg(control, ', '), 'ninguno') from fn_banco_verificar() where not ok")"
 revisa "el libro sigue sano (fn_verificar_cadena)" "ninguno" "$(ed -c "select coalesce(string_agg(control, ', '), 'ninguno') from fn_verificar_cadena() where not ok")"

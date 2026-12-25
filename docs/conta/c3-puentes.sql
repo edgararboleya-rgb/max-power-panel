@@ -546,6 +546,29 @@
 --   · La marca de versión sube a 2026122301. Sus pruebas: de la 151 a la
 --     155 de c3-pruebas.sql (con el c3 de antes fallan las cinco).
 --
+-- CAMBIO DEL 24-dic-2026 (C-F47): UN CARGO DEL BANCO QUE ES LA SUMA DE
+-- VARIOS GASTOS NO DEJA EL DINERO DOS VECES. Dos funciones nuevas, y cambian
+-- fn_puente_recibo_plan y fn_puente_en_banco_no. Ninguna tabla, índice,
+-- trigger ni SECURITY DEFINER; volver a pegar no mueve nada del libro.
+--   · QUÉ PASABA. Un cargo registrado a mano, y después las fotos de los dos
+--     gastos que lo suman: entraban las dos, encima del cargo. Y la misma
+--     factura anotada entera y además por partes entraba dos veces.
+--   · (1) EL FRENO. Si el recibo, con otros gastos sueltos, suma al centavo
+--     un cargo ya registrado sin ellos, no entra: «pendiente: en_suma». Edgar
+--     contesta en la Bandeja. Qué cuenta como suma lo decide c17
+--     (fn_bandeja_suma), que se pega después: sin ella no hay freno, como
+--     antes. Lo que ya está en el libro no se saca solo.
+--   · (2) LA FACTURA ENTERA Y SUS PARTES (fn_puentes_factura_partes): de 3 a
+--     21 recibos del mismo proveedor y número, y uno es la suma exacta de
+--     los demás. Entra un lado; el otro espera como «duplicado», con el dato
+--     partes:<el entero>, y se suelta con fn_puentes_confirmar.
+--   · (3) NADIE SE QUEDA ESPERANDO DE MÁS: fn_puente_recibos_suma_mirar mira
+--     otra vez a los que están en en_suma. La llama c6 al deshacer un
+--     registro, con un «no» y en cada «Casar otra vez».
+--   · (4) Los «no» de un mismo toque llevan la misma hora: son una respuesta.
+--   · La marca de versión sube a 2026122401. Sus pruebas: de la 156 a la 161
+--     de c3-pruebas.sql.
+--
 -- =====================================================================
 -- EL CONTRATO DE LOS PUENTES (lo siguen todos)
 -- =====================================================================
@@ -790,7 +813,11 @@
 --         envío, otra llave) no se le debe dos veces a nadie, tampoco si
 --         las dos lecturas confirman a la vez: antes de mirar, cada puente
 --         de recibo toma el candado de su foto y de su ticket, y el segundo
---         mira después de que el primero confirmó;
+--         mira después de que el primero confirmó. (24-dic-2026, C-F47:
+--         también la misma factura entera en un recibo y por partes en
+--         otros: entra un lado);
+--       · en_suma: con otros gastos suma un cargo que Edgar ya registró a
+--         mano sin ellos (C-F47). Se contesta en la Bandeja, no aquí;
 --       · total_cero: la lectura lo dejó en total 0 (o que redondea a 0) y
 --         nunca entró al libro: ¿no leyó el total? El 0 que teclea Edgar con
 --         ✎ sigue siendo anularlo, como siempre, y el 0 de un recibo que ya
@@ -3004,7 +3031,11 @@ begin
   f.documento := coalesce(fn_puente_en_banco_documento(p_recibo), '{}'::jsonb);
   f.motivo := left(v_m, 500);
   f.creado_por := p_quien;
-  f.creado_el := clock_timestamp();
+  -- (C-F47) los «no» que se escriben de un mismo toque —los de todos los gastos de una suma, con su mismo porqué— son UNA respuesta:
+  -- llevan la hora del primero, y así salen en un solo renglón y se quitan juntos
+  f.creado_el := coalesce((select max(n.creado_el) from puente_en_banco n
+                            where n.movimiento_id = p_mov and n.origen = 'no' and n.suelto_el is null and n.motivo = left(v_m, 500)
+                              and n.creado_el >= now()), clock_timestamp());
   f.sello := fn_puentes_en_banco_sello(f);
   perform set_config('mx_puente.escribe', 'puente_en_banco', true);
   insert into puente_en_banco (id, recibo_id, movimiento_id, asiento_id, orden, monto, origen, documento, motivo, creado_por, creado_el, sello)
@@ -3945,6 +3976,56 @@ create or replace trigger trg_puente_proveedores_borrar
 --                    texto, con su escala), origen, papel y procedencia
 -- ---------------------------------------------------------------------
 
+-- LA MISMA FACTURA ANOTADA ENTERA Y ADEMÁS POR PARTES (C-F47): qué recibos
+-- son, y qué lado está ya «dentro» (en el libro, o con su cargo). En un
+-- solo sitio: la preguntan este plan, el banco (c6) y la Bandeja (c17, que
+-- corre con la sesión del dueño: por eso puede ejecutarla, y se llama
+-- fn_puentes_…). Sin p_recibo, todas; con él, solo la de ese recibo.
+create or replace function public.fn_puentes_factura_partes(p_recibo bigint default null)
+returns table (entero bigint, parte bigint, entero_dentro boolean, parte_dentro boolean)
+language sql stable
+set search_path = public, pg_temp
+as $$
+  -- (de 3 a 21 recibos vivos del mismo proveedor y el mismo número, y uno es la suma exacta de todos los demás. «dentro»: ya está en el
+  -- libro por su recibo, o enlazado a su cargo. Si el dueño confirmó que NO es la misma compra —partes:<el entero>—, no son nada)
+  with b as (
+    select r.id, round(r.total, 2) as total, r.contabilizado_en,
+           ltrim(upper(regexp_replace(r.num_recibo, '[^0-9A-Za-z]', '', 'g')), '0') as num,
+           coalesce('id:' || pa.proveedor_id::text, nullif(regexp_replace(lower(coalesce(r.proveedor, '')), '[^a-z0-9]', '', 'g'), '')) as pk
+      from recibos r
+      left join proveedores_alias pa on pa.alias = lower(btrim(regexp_replace(coalesce(r.proveedor, ''), '[[:space:]]+', ' ', 'g')))
+     where r.estado in ('sin_foto', 'leido', 'conciliado') and r.num_recibo is not null and round(r.total, 2) > 0
+       and (p_recibo is null
+            or ltrim(upper(regexp_replace(r.num_recibo, '[^0-9A-Za-z]', '', 'g')), '0')
+               = (select ltrim(upper(regexp_replace(y.num_recibo, '[^0-9A-Za-z]', '', 'g')), '0') from recibos y where y.id = p_recibo))),
+  g as (
+    select b.*, count(*) over w as n, sum(b.total) over w as todo, max(b.total) over w as mayor, bool_or(b.id = p_recibo) over w as con_ese
+      from b where length(b.num) >= 3 and b.pk is not null
+    window w as (partition by b.pk, b.num)),
+  -- (los que lo son: pocos. Solo de ellos se mira si ya están dentro)
+  s as (
+    select g.id, g.pk, g.num, g.total = g.mayor as es,
+           g.contabilizado_en is not null
+           or exists (select 1 from asientos a
+                       where a.procedencia ? 'recibos_sin_foto'
+                         and (a.procedencia->'recibos_sin_foto') @> jsonb_build_array(jsonb_build_object('recibo', g.id))
+                         and a.origen_tabla = 'movimientos_banco' and a.camino not in ('reverso', 'reverso_automatico')
+                         and not exists (select 1 from asientos x where x.reversa_a = a.id and x.camino = 'reverso'))
+           or exists (select 1 from puente_en_banco u join asientos a on a.id = u.asiento_id
+                       where u.recibo_id = g.id and u.suelto_el is null and u.origen <> 'no'
+                         and a.camino not in ('reverso', 'reverso_automatico')
+                         and not exists (select 1 from asientos x where x.reversa_a = a.id and x.camino = 'reverso')) as dentro
+      from g where g.n between 3 and 21 and g.todo = 2 * g.mayor and (p_recibo is null or g.con_ese))
+  select e.id, p.id, e.dentro, p.dentro
+    from s e
+    join s p on p.pk = e.pk and p.num = e.num and not p.es
+   where e.es
+     and not exists (select 1 from puente_revisados pr
+                      where pr.tabla = 'recibos' and pr.codigo = 'duplicado' and pr.dato = 'partes:' || e.id)
+$$;
+revoke execute on function public.fn_puentes_factura_partes(bigint) from public, anon, authenticated, service_role;
+grant  execute on function public.fn_puentes_factura_partes(bigint) to authenticated;
+
 -- El recibo. Dr la cuenta de su categoría (5100 el material: por obra, con
 -- su co y su cost code si los trae) por el TOTAL con impuesto; Cr según su
 -- forma de pago. Nunca a 2300.
@@ -4028,6 +4109,7 @@ declare
   v_banco    jsonb;
   v_bk       jsonb;
   v_cambio   text;
+  v_su       record;
 begin
   select * into r from recibos where id = p_id;
   if not found then
@@ -4384,6 +4466,19 @@ begin
                         and pr.dato = x.dato)
    order by (x.contabilizado_en is not null) desc, x.id
    limit 1;
+  -- (C-F47) LA FACTURA ENTERA Y SUS PARTES: de 3 a 21 recibos vivos del mismo proveedor y el mismo número, y uno es la suma exacta de
+  -- todos los demás. O entra el entero, o entran sus partes: el que llega con el otro lado ya en el libro (o en su cargo) espera
+  if v_dup.id is null and v_vivo.id is null and v_provk is not null and length(v_tnum) >= 3 then
+    select x.id, coalesce(a.numero, fn_puente_recibo_en_banco(x.id)->0->>'numero') as numero, x.dato, x.que into v_dup
+      from (select case when f.entero = r.id then min(f.parte) filter (where f.parte_dentro) else f.entero end as id, 'partes:' || f.entero as dato,
+                   format('la factura #%s de %s está entera en el recibo %s y repartida en los recibos %s, que suman lo mismo',
+                          r.num_recibo, r.proveedor, f.entero, string_agg(f.parte::text, ', ' order by f.parte)) as que
+              from fn_puentes_factura_partes(r.id) f
+             group by f.entero
+            having case when f.entero = r.id then bool_or(f.parte_dentro) else bool_or(f.entero_dentro) end) x
+      left join recibos o on o.id = x.id
+      left join asientos a on a.id = o.contabilizado_en;
+  end if;
   if v_dup.id is not null then
     v_duda := format('Parece el mismo gasto que el recibo %s: %s%s. Subido dos veces no se debe dos veces. Si es el mismo, anula '
                      'este: select fn_recibo_anular(%s, ''repetido del recibo %s''); si son dos gastos distintos, confírmalo: '
@@ -4647,6 +4742,24 @@ begin
   if v_mal is not null then
     return fn_puente_plan_no('pendiente', 'cuenta',
       format('La forma de pago «%s» apunta mal: %s.', coalesce(v_met, v_forma), v_mal), v_firma, v_doc);
+  end if;
+
+  -- (C-F47) SU CARGO YA ESTÁ REGISTRADO A MANO, SOLO QUE SUMADO CON OTROS GASTOS: este recibo, con otros sueltos del mismo proveedor
+  -- (la misma factura o el mismo día), suma al centavo un cargo registrado sin ellos. Entrar ahora lo pondría dos veces: espera a
+  -- que Edgar diga, en la Bandeja. Solo la primera vez que entra (lo que ya está en el libro no se saca solo)
+  -- (la regla es de c17, que se pega después: sin ella no se frena, como siempre)
+  if v_vivo.id is null and to_regprocedure('public.fn_bandeja_suma(uuid[],bigint,boolean)') is not null then
+    execute 'select s.partes, m.fecha, -m.monto as monto, a.numero from public.fn_bandeja_suma(null, $1, true) s '
+            'join movimientos_banco m on m.id = s.movimiento join asientos a on a.id = s.registrado order by m.fecha, m.id limit 1'
+       into v_su using r.id;
+    if v_su.numero is not null then
+      return fn_puente_plan_no('pendiente', 'en_suma',
+        format('Con %s suma el cargo del %s por %s que ya registraste a mano (%s): si entra ahora, ese dinero queda dos veces. '
+               'Contéstalo en la Bandeja: «Sí, son esos gastos» o «No, son otras compras».',
+               (select string_agg(format('el gasto %s (%s)', x->>'recibo', x->>'total'), ' y ' order by (x->>'recibo')::bigint)
+                  from jsonb_array_elements(v_su.partes) x where x->>'recibo' <> r.id::text),
+               to_char(v_su.fecha, 'YYYY-MM-DD'), v_su.monto, v_su.numero), v_firma, v_doc);
+    end if;
   end if;
 
   -- Las dos líneas.
@@ -5624,6 +5737,33 @@ begin
   return fn_puente_aplicar('recibos', p_id::text, fn_puente_recibo_plan(p_id), p_disparo, p_forzar, p_motivo);
 end $$;
 revoke execute on function public.fn_puente_recibo(bigint, text, boolean, text) from public, anon, authenticated, service_role;
+
+create or replace function public.fn_puente_recibos_suma_mirar() returns int
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v bigint;
+  n int := 0;
+begin
+  -- (C-F47) LOS QUE ESPERAN POR UNA SUMA (en_suma), OTRA VEZ: cuando lo que los paró cambió (se deshizo el registro, se dijo que no, se
+  -- corrigió o se anuló otro gasto). Pocos; lo que falle al mirar uno no tumba al que llama
+  for v in select d.documento_id::bigint from puente_documentos d
+            where d.tabla = 'recibos' and d.estado = 'pendiente' and d.codigo = 'en_suma' and d.documento_id ~ '^-?[0-9]{1,18}$'
+            order by 1 limit 200 loop
+    begin
+      perform fn_puente_recibo(v, 'banco');
+      n := n + 1;
+    exception when others then
+      if sqlstate like '57%' then
+        raise;
+      end if;
+      perform fn_puente_marcar_error('recibos', v::text, sqlstate, sqlerrm);
+    end;
+  end loop;
+  return n;
+end $$;
+revoke execute on function public.fn_puente_recibos_suma_mirar() from public, anon, authenticated, service_role;
 
 create or replace function public.fn_puente_externo(p_id bigint, p_disparo text default 'trigger',
                                                     p_forzar boolean default false, p_motivo text default null)
@@ -10110,6 +10250,8 @@ comment on function public.fn_puente_en_banco_de_asiento(uuid) is 'C-F44: los ga
 comment on function public.fn_puente_en_banco_soltar(uuid, text, uuid) is 'C-F44: suelta una fila de puente_en_banco (una unión o un «no»), una vez, con su causa. Interna: la llama la puerta del banco.';
 comment on function public.fn_puente_en_banco_no(bigint, uuid, text, uuid) is 'C-F44: escribe el «no son la misma compra» del dueño para un par gasto–cargo (no repite el vivo). Interna: la llama la puerta del banco.';
 comment on function public.fn_puente_en_banco_unir(bigint, uuid, text, text, uuid) is 'C-F44: une un gasto de Operaciones sin foto a un cargo del banco que ya está registrado y dice lo mismo, sin tocar su asiento (una fila en puente_en_banco), y pide el plan del gasto otra vez. Interna: la llama la puerta del banco (fn_banco_casar_con), con todo tomado.';
+comment on function public.fn_puentes_factura_partes(bigint) is 'c3: la misma factura anotada entera y ademas por partes (C-F47): de 3 a 21 recibos vivos del mismo proveedor y numero, uno la suma de los demas, y que lado esta ya en el libro. Solo lee.';
+comment on function public.fn_puente_recibos_suma_mirar() is 'c3: vuelve a planear los recibos que esperan por una suma (en_suma), hasta 200 (C-F47). Interna: la llaman fn_banco_descasar, fn_banco_unir_gasto y la pasada general de fn_banco_casar_interno.';
 comment on function public.fn_puentes_antes_del_corte(text, bigint, text) is 'Confirma que un recibo o trabajo externo fechado antes del corte (y subido después) es de verdad de antes y está en QuickBooks.';
 comment on function public.fn_puentes_confirmar(text, bigint, text, text) is 'Confirma, con su motivo, lo que el puente pregunta de un papel (fecha_antes_del_corte, fecha_posterior_a_subida, duplicado, impuesto, devolucion): vale para ese dato; también quita el aviso de un total tecleado que el subtotal y el tax no suman.';
 comment on function public.fn_recibo_desanular(bigint, text)  is 'Vuelve a contar un recibo anulado (a propósito, con su motivo): el ✎ de la app no lo des-anula.';
@@ -10152,12 +10294,15 @@ comment on function public.fn_externo_anular(bigint, text)    is 'Anula un traba
 -- YA estaba registrado se une a ese registro por la tabla puente_en_banco,
 -- sin mover el libro. La puerta del banco, c6, y la Bandeja, c17, piden esta
 -- marca para unir. Quien pide «al menos 2026122001» sigue servido.)
+-- (2026122401, C-F47 del 24-dic: el recibo que con otros suma un cargo ya
+-- registrado a mano espera, y la misma factura entera y por partes no entra
+-- dos veces. c6 y c17 piden esta marca. «Al menos 2026122301», servido.)
 create or replace function public.fn_puente_version()
 returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026122301::bigint $$;
+as $$ select 2026122401::bigint $$;
 revoke execute on function public.fn_puente_version() from public, anon, authenticated, service_role;
 
 

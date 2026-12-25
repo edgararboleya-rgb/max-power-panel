@@ -5668,7 +5668,7 @@
         // en la Bandeja, ya sin ese gasto
         if (o.une && typeof o.une === "object" && o.op) {
           caja.innerHTML = `<div class="ct-bn-rec ct-bn-op" data-bn-caja="une"><p class="ct-bn-t" data-bn-une-t>${esc(o.confirma || o.texto || "")}</p>
-            <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-une-asi${mfaActivo() ? "" : " disabled"}>Así es</button><button type="button" class="accion secundaria" data-bn-une-no>No es ese</button></div></div>`;
+            <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-une-asi${mfaActivo() ? "" : " disabled"}>Así es</button><button type="button" class="accion secundaria" data-bn-une-no>${o.op.no ? "Volver" : "No es ese"}</button></div></div>`;
           const cu = caja.querySelector('[data-bn-caja="une"]'), si = cu.querySelector("[data-bn-une-asi]");
           cu.querySelector("[data-bn-une-no]").addEventListener("click", soltar);
           si.addEventListener("click", () => bnUnir(cu, [o.une.movimiento], o.une.recibo, o.op, si));
@@ -6260,8 +6260,13 @@
       S.bn.unionNo ? `<p class="ct-aviso warn" data-bn-union-no role="alert">No se hizo: ${esc(S.bn.unionNo.texto)} Lo de abajo ya es lo que hay ahora.</p>` : "",
       S.bn.sinVolver ? `<p class="ct-aviso warn" data-bn-sin-volver role="status">${esc(S.bn.sinVolver.texto)}</p>` : "",
       ebs.length ? `<div class="ct-bn-recibos ct-bn-enbanco" id="ct-bn-enbanco">
-        <h3>${ebs.length === 1 ? "Un gasto que anotaste en Operaciones parece un cargo que ya registraste" : `${ebs.length} gastos que anotaste en Operaciones parecen cargos que ya registraste`}</h3>
-        <p class="ct-sub">Hoy cada compra está una sola vez en el libro, por su cargo. Di si son la misma, para que la foto del gasto no la registre otra vez.</p>
+        ${// (C-F47) el aviso de VARIOS gastos que suman un cargo (por: "suma") puede ser de algo que ya está dos veces en el libro: lo dice su
+          // propio texto. Con uno de esos, ni el titular habla de «un gasto» ni la franja asegura que está una sola vez
+          ebs.some(a => a && a.por === "suma")
+          ? `<h3>${ebs.length === 1 ? "Varios gastos que anotaste en Operaciones suman un cargo que ya registraste" : `${ebs.length} preguntas sobre gastos que anotaste en Operaciones y cargos que ya registraste`}</h3>
+        <p class="ct-sub" data-bn-eb-suma>Di si son la misma compra, para que ese dinero no cuente dos veces en el libro.</p>`
+          : `<h3>${ebs.length === 1 ? "Un gasto que anotaste en Operaciones parece un cargo que ya registraste" : `${ebs.length} gastos que anotaste en Operaciones parecen cargos que ya registraste`}</h3>
+        <p class="ct-sub">Hoy cada compra está una sola vez en el libro, por su cargo. Di si son la misma, para que la foto del gasto no la registre otra vez.</p>`}
         ${mfaActivo() ? "" : `<p class="ct-nota" data-bn-eb-sin-codigo>Para contestar, primero activa el código del teléfono (Conexiones y seguridad) y entra con él.</p>`}
         ${ebs.map(bnEbAvisoHTML).join("")}</div>` : "",
       solos.length ? `<details class="ct-bn-lista ct-bn-solos" id="ct-bn-solos"${S.bn.abiertas.solos || nuevos ? " open" : ""}>

@@ -650,7 +650,8 @@
 --   · LO QUE LA BANDEJA LEE (fn_bandeja_leer): su `config` trae
 --     `solo_sin_foto`. Prueba: la 187.
 --   La 188 no guarda un arreglo: es una caracterización de lo que pasa hoy
---   con un cargo que es la suma de dos gastos sin foto (C-F47, sin hacer).
+--   con un cargo que es la suma de dos gastos sin foto (C-F47, entonces sin
+--   hacer; se hizo el 24-dic: ver más abajo, y la 188 se reescribió).
 -- 24-dic-2026 (SEGUNDA REVISIÓN de la entrega única; la misma marca
 -- 2026122301: no había llegado a producción). LA REGLA, EN UNA FRASE: un
 -- cargo entra solo con un gasto sin foto, o se une solo a él, únicamente si
@@ -706,6 +707,62 @@
 --   que se promete al arreglar un gasto (204), el renglón de una unión sin
 --   archivo o con el gasto anulado (205), el depósito de un procesador que es
 --   una devolución o un préstamo (206) y lo repartido entre cuentas (207).
+-- 24-dic-2026 (C-F47, C-F48, C-F49, C-F50 y C-F46(s), marca 2026122401): UN
+-- CARGO DEL BANCO QUE ES LA SUMA DE VARIOS GASTOS DE OPERACIONES, Y EL NOMBRE
+-- DEL RECIBO. Pide los puentes y el banco de hoy (c3 y c6 con la marca
+-- 2026122401: fn_puentes_factura_partes, y la puerta que registra y casa varios
+-- gastos, son suyas); sin ellos este archivo no se aplica (MX000). No hay
+-- tabla, columna, índice ni permiso nuevos sobre tablas, ni una SECURITY
+-- DEFINER. NADA DE ESTO ENTRA SOLO: la suma se propone y la confirma el dueño.
+--   · QUÉ PASABA. Los gastos de una misma compra se anotan cada uno en su
+--     obra, y el banco cobra uno solo por todos: la tarjeta no lo veía.
+--     Registrado ese cargo a mano, cada foto que llegaba después entraba
+--     encima: el dinero, dos veces. Y la misma factura, anotada entera y además
+--     por partes, entraba por los dos lados con todos los controles en verde.
+--   · LA REGLA, EN UN SOLO SITIO (fn_bandeja_suma, nueva; sección 7b): dos o
+--     más gastos sueltos de la misma foto, o del mismo proveedor y la misma
+--     factura o el mismo día, que suman un cargo al centavo. La preguntan el
+--     freno de c3, la puerta de c6, la tarjeta, el aviso y los controles, y
+--     contesta lo mismo se pregunte por un gasto, por un cargo o por todos.
+--     Vive aquí porque en c3 no cabe (un pegado admite 650,000 letras).
+--   · LA TARJETA (fn_bandeja_sin_foto_rec, con fn_bandeja_sin_foto_lote y
+--     fn_bandeja_sin_foto_de): un toque si no hay ninguna duda; si la hay,
+--     «¿Son esos?», «¿Cuáles son?» (fn_bandeja_suma_maneras, nueva: las que
+--     dejan lo mismo en el libro son una, y dos botones no dicen lo mismo) o
+--     «¿Entera o por partes?», siempre con su «no», y un «Ojo» que dice por
+--     qué. También cuando el banco dijo «otro total».
+--   · AL REGISTRAR (fn_bandeja_sin_foto_validar, fn_bandeja_puerta): cada
+--     gasto con su cuenta, su obra y su CO, leídos en ese momento. Lo que ya
+--     está en el libro por su recibo no se toca: con todos dentro, el cargo se
+--     casa con ellos (fn_bandeja_suma_lineas, nueva) sin un asiento más.
+--   · EL CARGO YA REGISTRADO A MANO (fn_bandeja_en_banco, fn_bandeja_unir): un
+--     aviso arriba, con «Sí, son esos gastos» (deshace aquel registro y lo pone
+--     con ellos, todo o nada) y «No, son otras compras» (un «no» por gasto,
+--     escrito y quitado de un toque: un renglón en fn_bandeja_uniones).
+--   · LA FACTURA ENTERA Y SUS PARTES: se pregunta una vez cuál vale. Si un
+--     lado ya entró, el otro no se propone.
+--   · C-F48. LO QUE LA TARJETA ENSEÑÓ va en la huella de la opción
+--     (fn_bandeja_opcion_huella): si llegó otro recibo, el toque no vale y se
+--     lee otra vez. Y fn_bandeja_recibos vuelve a mirar el cargo cuando hay un
+--     recibo que su tarjeta no enseña; primero lo nuevo.
+--   · C-F49. Un recibo con un «no» ya no cuenta como «ya está en el libro»
+--     para ese cargo.
+--   · C-F50. SI EL BANCO NO NOMBRA AL COMERCIO DEL RECIBO se pregunta «¿Es su
+--     recibo?» (fn_bandeja_recomendar), y lo contestado se recuerda para ese
+--     proveedor y esa contraparte (fn_bandeja_recibo_nombra, nueva: la llama
+--     c6 antes de casar solo).
+--   · C-F46(s). EL NOMBRE CORTADO JUSTO EN EL ESPACIO, con un procesador de
+--     pagos delante, cuenta como cortado (fn_bandeja_nombra_palabras): «APLPAY
+--     SQ *FERGUSON» puede ser «Ferguson Handyman». Se pregunta.
+--   · LOS CONTROLES (fn_bandeja_control): los cuadres 27 (un cargo registrado a
+--     mano que está además en sus gastos) y 28 (una factura en el libro entera
+--     y por partes), que son dinero dos veces y paran el cierre del mes; y los
+--     avisos 67 (una suma por contestar), 68 (un recibo que espera por una suma
+--     que ya no es) y 69 (el lado de una factura que sobra).
+--   Encima de producción: este archivo DESPUÉS de c3 y de c6 de hoy, y la app
+--   v330 publicada ANTES (la franja de arriba dice otra cosa cuando el aviso es
+--   de una suma). Pruebas, de c17-pruebas.sql: de la 208 a la 224, y cambian la
+--   26, la 143 y la 188; con muchos gastos, pruebas/conta/c17-volumen.sh.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -1002,6 +1059,14 @@ declare
   c_tablas constant text[] := array['bandeja_config', 'bandeja_memoria', 'bandeja_dimelo', 'bandeja_hechos'];
   c_vistas constant text[] := array['v_bandeja_control'];
 begin
+  -- (23-dic, C-F44; 24-dic, C-F47) los puentes y el banco de hoy: la tabla del enlace y las puertas que casan un cargo con uno o con
+  -- varios gastos son suyas. Va lo primero: con los de antes se dice qué pegar, y no el nombre de lo que les falta
+  if to_regprocedure('public.fn_puente_version()') is not null and to_regprocedure('public.fn_banco_version()') is not null then
+    if fn_puente_version() < 2026122401 or fn_banco_version() < 2026122401 then
+      return format('c17 pide los puentes y el banco del 24-dic-2026 (c3-puentes.sql y c6-banco.sql con la marca 2026122401 o mayor; '
+                    'aquí están la %s y la %s): pégalos antes, en ese orden.', fn_puente_version(), fn_banco_version());
+    end if;
+  end if;
   foreach v_x in array array['es_dueno()', 'fn_desde_editor()', 'fn_fecha_miami(timestamptz)',
                              'fn_banco_clasificar(uuid,jsonb,text)', 'fn_banco_cobrar(uuid,jsonb,text)',
                              'fn_banco_transferencia(uuid,text,text)', 'fn_banco_descasar(uuid,text)', 'fn_banco_casar(uuid)',
@@ -1012,6 +1077,8 @@ begin
                              -- (23-dic, C-F44) lo de c3 y de c6 con que un gasto se une a su cargo ya registrado
                              'fn_puentes_en_banco_igual(bigint,uuid)', 'fn_puentes_en_banco_sello(puente_en_banco)',
                              'fn_banco_casar_con(uuid,jsonb,text)', 'fn_banco_duplicado(uuid,boolean,text)',
+                             -- (24-dic, C-F47) la factura entera y sus partes (c3), y la suma de varios gastos en la puerta del banco (c6)
+                             'fn_puentes_factura_partes(bigint)', 'fn_banco_suma(uuid[],bigint,boolean)',
                              'fn_puente_version()', 'fn_banco_version()'] loop
     if to_regprocedure('public.' || v_x) is null then
       v_falta := v_falta || v_x;
@@ -1028,11 +1095,6 @@ begin
   if cardinality(v_falta) > 0 then
     return format('c17 se pega después de c1, c2, c3, c6 y c8 (y de las demás capas si se usan), con las tablas de la app: falta %s.',
                   array_to_string(v_falta, ', '));
-  end if;
-  -- (23-dic, C-F44) los puentes y el banco de hoy: la tabla del enlace y la puerta que la escribe son suyas
-  if fn_puente_version() < 2026122301 or fn_banco_version() < 2026122301 then
-    return format('c17 pide los puentes y el banco del 23-dic-2026 (c3-puentes.sql y c6-banco.sql con la marca 2026122301 o mayor; '
-                  'aquí están la %s y la %s): pégalos antes, en ese orden.', fn_puente_version(), fn_banco_version());
   end if;
   -- Las columnas de otras capas y de la app que esta capa lee por su nombre.
   select string_agg(x.t || '.' || x.c, ', ' order by x.t, x.c) into v_x
@@ -1106,7 +1168,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026122301::bigint $$;
+as $$ select 2026122401::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -1574,6 +1636,7 @@ as $$
     when x.c = 'devolucion' then 'dice devolución y su total es positivo. Se arregla en Operaciones, con ✎.'
     when x.c in ('fecha_posterior_a_subida', 'fecha_antes_del_corte') then 'su fecha no puede ser. Se arregla en Operaciones, con ✎.'
     when x.c = 'en_apertura' then 'puede estar ya en los saldos con que se abrió el libro. Se mira en Contabilidad.'
+    when x.c = 'en_suma' then 'con otros gastos suma un cargo que ya registraste a mano, y espera a que digas si son esa compra. Se contesta aquí, en la Bandeja: sale arriba, con sus botones.'
     when x.c = 'en_banco_cambio' then 'cambió después de entrar por su cargo del banco. Se resuelve aquí, en «Registrado solo».'
     else 'le falta un dato. Míralo en Operaciones.' end
     from (select coalesce(p_codigo, '') as c, coalesce(p_motivo, '') as m,
@@ -4160,12 +4223,14 @@ comment on function public.fn_bandeja_grande(uuid) is 'c17: las salidas de una c
 --     sin dar de alta), forma (efectivo, a cuenta del proveedor, o una
 --     tarjeta contra un banco), sin_obra, sin_cuenta, anulado y parte (del
 --     mismo comercio, por más: un presupuesto pagado en varios cargos).
---     La suma de varios gastos, un cargo como parte de un gasto y aceptar
---     otro total NO están en esta versión: siguen preguntando.
+--     Un cargo como parte de un gasto y aceptar otro total NO están en esta
+--     versión: siguen preguntando. LA SUMA DE VARIOS GASTOS (24-dic, C-F47)
+--     tiene su regla aparte, fn_bandeja_suma, aquí abajo, y nunca entra sola.
 --     Con un movimiento devuelve {estrictos: [...], unico, por, cerca:
---     [...]}; sin él, la lista de los cargos pendientes que tienen algún
---     candidato estricto, cada uno {movimiento, fecha, monto, descripcion,
---     cuenta, estrictos, unico, por}. Solo lee. Sin el c3 y el c6 de hoy no
+--     [...]} (y, si varios gastos lo suman, sumas, sumas_clase y entra_el);
+--     sin él, la lista de los cargos pendientes que tienen algún candidato
+--     estricto, cada uno {movimiento, fecha, monto, descripcion, cuenta,
+--     estrictos, unico, por}. Solo lee. Sin el c3 y el c6 de hoy no
 --     encuentra nada (todo sigue como antes).
 --
 --     (23-dic-2026, revisión de C-F43) TRES COSAS QUE LA REGLA DEJABA PASAR:
@@ -4237,7 +4302,9 @@ comment on function public.fn_bandeja_grande(uuid) is 'c17: las salidas de una c
 --     quedan ocho letras, y «CITY ELEC», «HARBOR FR» o «UNITED RE» pueden ser
 --     de otro. Un nombre que no es de una cadena y acaba justo ahí, sin un
 --     número detrás, no se sabe si acabó
---     o si lo cortaron: «+», y no casa con nada. Tampoco el que acaba en «Y»,
+--     o si lo cortaron: «+», y no casa con nada. (C-F46(s)) El de una cadena,
+--     igual, si va un procesador delante: «APLPAY SQ *FERGUSON» + la ciudad
+--     puede ser «Ferguson Handyman». Tampoco el que acaba en «Y»,
 --     «AND», «OF»; ni el texto que se acaba con el nombre a esa altura.
 --   · Y UNA PALABRA PROPIA: tres letras o más, solo letras, que no sea de las
 --     que llevan muchos comercios (c_comun), en los dos nombres; o una cadena
@@ -4589,7 +4656,8 @@ begin
     end if;
   end if;
   k := position('|' || y || '=' in c_cadena);
-  if k > 0 and not (w[e] = any (c_union) and not (w[e] = 'OF' and c > 0)) then
+  if k > 0 and not (w[e] = any (c_union) and not (w[e] = 'OF' and c > 0))
+     and not (v_menos > 0 and not v_num and not v_otro and f[e] between 19 - least(v_menos, 3) and 20) then
     return array['=' || split_part(substr(c_cadena, k + length(y) + 2), '|', 1)] || v_it;
   end if;
   -- EL CORTE DEL BANCO: escribe el nombre en veinte letras justas y le pega la ciudad («… THE HOME DEPO» + «OCALA FL»). Donde cayó (la
@@ -4656,7 +4724,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_nombra_palabras(text, boolean) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_nombra_palabras(text, boolean) to authenticated;
-comment on function public.fn_bandeja_nombra_palabras(text, boolean) is 'c17: (C-F43, 24-dic) las palabras del nombre de un comercio, en su orden y sin las de relleno: del proveedor anotado en un gasto (verdadero), tal como se anotó, o del que escribe el banco (su desc_norm). Al texto del banco se le quita solo lo que se reconoce (la forma de pago, delante; números, referencias, una ciudad conocida y su estado, detrás) y lo demás es del nombre. Una cadena conocida, por su marca («=»). En el del banco: «~» delante de cada cosa reconocida detrás del nombre, y «+» al final si no se sabe cómo acaba. Solo mira el texto.';
+comment on function public.fn_bandeja_nombra_palabras(text, boolean) is 'c17: (C-F43, 24-dic) las palabras del nombre de un comercio, en su orden y sin las de relleno: del proveedor anotado en un gasto (verdadero), tal como se anotó, o del que escribe el banco (su desc_norm). Al texto del banco se le quita solo lo que se reconoce (la forma de pago, delante; números, referencias, una ciudad conocida y su estado, detrás) y lo demás es del nombre. Una cadena conocida, por su marca («=»). En el del banco: «~» delante de cada cosa reconocida detrás del nombre, y «+» al final si no se sabe cómo acaba. Solo mira el texto. (C-F46(s)) Una cadena que acaba justo donde el banco corta, con un procesador de pagos delante, se tiene por cortada.';
 
 -- (el tercer dato va siempre dicho, sin valor de fábrica: la de dos datos fue de un borrador de este mismo arreglo que no llegó a producción)
 create or replace function public.fn_bandeja_nombra_cuadra(p_proveedor text[], p_banco text[], p_parecido boolean) returns boolean
@@ -4776,6 +4844,64 @@ end $$;
 revoke execute on function public.fn_bandeja_nombra(text, text) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_nombra(text, text) to authenticated;
 comment on function public.fn_bandeja_nombra(text, text) is 'c17: (C-F43, 24-dic) ¿el banco nombra al comercio de ese gasto?: compara el proveedor anotado con el nombre del comercio que el banco escribe, y cuenta solo si son el mismo nombre, entero, y todo lo demás que dice el banco se reconoce (la forma de pago, números, una ciudad conocida y su estado). Solo compara textos.';
+
+-- (24-dic-2026, C-F50) ¿ES DEL COMERCIO DE ESTE RECIBO CON FOTO? Lo pregunta c6
+-- (fn_banco_recibo_nombra) antes de casar solo un cargo con el recibo de su
+-- monto, y la tarjeta antes de decir «es su recibo». Es algo más ancha que
+-- fn_bandeja_nombra, que registra: aquí el gasto ya está en el libro por su foto,
+-- y lo que se decide es de qué cargo es. Vale si se cumple una:
+--   · el banco lo nombra con la regla de arriba, sin el número de tienda del
+--     final; en un Zelle, el nombre de detrás de «ZELLE PAYMENT TO»;
+--   · los dos nombres, pegados, empiezan igual (diez letras, o el corto entero
+--     si tiene de cuatro a nueve) y el del recibo tiene una palabra propia; o el
+--     nombre entero, de dos palabras y ocho letras o más, abre la línea del
+--     banco;
+--   · el dueño ya lo dijo: hay un casado vivo, hecho por él, de ese proveedor
+--     con un cargo de la MISMA contraparte (fn_bandeja_contraparte). Sin tabla
+--     nueva: si lo deshace, se olvida.
+-- Si no, la tarjeta pregunta una vez, y desde ahí se recuerda. Solo lee.
+create or replace function public.fn_bandeja_recibo_nombra(p_proveedor text, p_desc_norm text) returns boolean
+language plpgsql stable
+set search_path = public, pg_temp
+as $$
+declare
+  k jsonb  := fn_bandeja_contraparte(p_desc_norm, null, -1, null, null);
+  -- (sin el numero de tienda del final: «Home Depot #1234» es «Home Depot»)
+  p text[] := fn_bandeja_nombra_palabras(regexp_replace(p_proveedor, '[[:space:]]*#[[:space:]]*[0-9]+[[:space:]]*$', ''), true);
+  b text[];
+  x text; y text; n int; c int;
+begin
+  -- (un Zelle dice a quien detras de «ZELLE PAYMENT TO»: se compara ese nombre)
+  b := fn_bandeja_nombra_palabras(case when k->>'clase' = 'zelle_a' and k ? 'clave' then k->>'nombre' else p_desc_norm end, false);
+  if fn_bandeja_nombra_cuadra(p, b, false) then
+    return true;
+  end if;
+  -- (o ya lo dijo el dueño de esa misma pareja: un cargo vivo de la MISMA contraparte que ÉL casó con un recibo de ese proveedor. La
+  -- contraparte es la clave de siempre de la Bandeja —fn_bandeja_contraparte: el nombre detrás de «ZELLE PAYMENT TO», la tienda sin su
+  -- número, su ciudad ni su referencia—, la misma en los dos lados; sin clave, las mismas palabras)
+  if (k ? 'clave' or cardinality(b) > 0) and nullif(btrim(coalesce(p_proveedor, '')), '') is not null
+     and exists (select 1 from banco_casados bc
+                   join movimientos_banco m2 on m2.id = bc.movimiento_id
+                   join recibos r2 on r2.id = (case when bc.referencia ~ '^-?[0-9]{1,18}$' then bc.referencia::bigint end)
+                  where bc.clase = 'recibo' and bc.deshecho_el is null and not bc.automatico
+                    and regexp_replace(lower(coalesce(r2.proveedor, '')), '[^a-z0-9]', '', 'g') = regexp_replace(lower(p_proveedor), '[^a-z0-9]', '', 'g')
+                    and case when k ? 'clave' then fn_bandeja_contraparte(m2.desc_norm, null, -1, null, null)->>'clave' = k->>'clave'
+                             else fn_bandeja_nombra_palabras(m2.desc_norm, false) = b end) then
+    return true;
+  end if;
+  -- (y si no lo nombra entero, los dos nombres pegados empiezan igual:
+  --   · 10 letras, o el corto entero si tiene de 4 a 9, y el del recibo con alguna palabra propia: «Zzbreaker Outlet» y «ZZBREAKEROUTLET.COM»;
+  --   · o el del recibo ENTERO, de dos palabras y 8 letras o mas, aunque sean de cualquiera: «The Tool Store» y «THE TOOL STORE OCALA»)
+  select string_agg(ltrim(t.w, '='), '' order by t.n), count(*) filter (where length(ltrim(t.w, '=')) >= 2) into x, c
+    from unnest(p) with ordinality t(w, n) where t.w !~ '^[~+]';
+  y := (select string_agg(ltrim(t.w, '='), '' order by t.n) from unnest(b) with ordinality t(w, n) where t.w !~ '^[~+]');
+  n := least(length(x), length(y));
+  return coalesce(c >= 2 and length(x) >= 8 and left(y, length(x)) = x
+                  or (n >= 10 and left(x, 10) = left(y, 10) or n between 4 and 9 and left(x, n) = left(y, n)) and fn_bandeja_nombra_cuadra(p, p, false), false);
+end $$;
+revoke execute on function public.fn_bandeja_recibo_nombra(text, text) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_recibo_nombra(text, text) to authenticated;
+comment on function public.fn_bandeja_recibo_nombra(text, text) is 'c17: si la línea del banco es del comercio de un recibo CON foto (C-F50): lo nombra, o los dos nombres empiezan igual. Solo lee.';
 
 -- ---------------------------------------------------------------------
 -- (24-dic-2026, segunda revisión de la entrega única) LO QUE FALTABA PARA «SIN
@@ -4944,6 +5070,346 @@ revoke execute on function public.fn_bandeja_lo_deshizo(uuid) from public, anon,
 grant  execute on function public.fn_bandeja_lo_deshizo(uuid) to authenticated;
 comment on function public.fn_bandeja_lo_deshizo(uuid) is 'c17: (24-dic) ¿el registro que tuvo este movimiento lo deshizo el dueño (aquí o en Banco)?: no, si el banco lo soltó solo porque su recibo se anuló o cambió, o si se cambió por su recibo. Para no decirle que deshizo algo que no deshizo. Solo lee.';
 
+-- ---------------------------------------------------------------------
+-- (24-dic-2026, C-F47) UN CARGO QUE ES LA SUMA DE VARIOS GASTOS. Una compra que
+-- se anota en Operaciones repartida (cada parte en su obra) y que el banco
+-- cobra de una vez.
+-- ---------------------------------------------------------------------
+-- LA REGLA DE LA SUMA, en un solo sitio. La preguntan el puente de c3 (si existe
+-- esta función: sin c17, como antes), la puerta de c6, la tarjeta, el aviso y
+-- los controles. LO QUE CONTESTA DEPENDE SOLO DEL CARGO: los gastos que caben
+-- en ESE cargo, ya sin los que tienen el suyo; da igual que se pregunte por un
+-- recibo (p_recibo), por unos cargos (p_movimientos) o por todos.
+-- p_registrados: verdadero, los cargos ya registrados a mano; falso, los
+-- pendientes; nulo, los dos.
+--   · QUÉ GASTOS: con foto o sin ella, con total, obra y categoría con cuenta;
+--     nunca en efectivo ni a cuenta de un proveedor; de esta cuenta, si dicen
+--     con qué se pagaron o si ya están en el libro. Fuera, los que ya tienen su
+--     cargo, los que c3 descartó y el lado de una factura cuyo otro lado ya
+--     entró (fn_puentes_factura_partes).
+--   · QUÉ LOS JUNTA (clase): «foto», la misma foto; «factura», el mismo proveedor
+--     y el mismo número; «dia», el mismo proveedor y el mismo día. Las dos
+--     primeras valen hasta 38 días más atrás (`lejos`: una ferretería cobra al
+--     despachar). La misma combinación por dos caminos es una, con la clase más
+--     fuerte.
+--   · CUÁNTOS: de 2 a 8, todas las combinaciones; de 9 a 20, solo el grupo
+--     entero; con más no se busca. Una suma no mezcla la factura entera con sus
+--     partes.
+--   · QUÉ LE GANA: un gasto suelto EXACTO de ese monto que quepa en el cargo (salvo
+--     que sea la factura entera de esas partes); que CADA gasto tenga su propio
+--     cargo pendiente; y un «no» del dueño de cualquiera de ellos con ese cargo.
+-- Devuelve, por cargo y combinación: su registro, si ya está registrado; las
+-- partes ([{recibo, fecha, total, proyecto_id, obra, co, cuenta, proveedor, num,
+-- nota, foto, libro}]); si son todos los del grupo (entera); si hay otro cargo de
+-- ese mismo monto en que también quepan (otro); y el recibo de la factura
+-- entera, si está anotada además (entero). Solo lee, y no pide sesión de dueño:
+-- también la corre el disparador de c3 con la foto que sube un empleado.
+create or replace function public.fn_bandeja_suma(p_movimientos uuid[] default null, p_recibo bigint default null,
+                                                  p_registrados boolean default null)
+returns table (movimiento uuid, registrado uuid, partes jsonb, clase text, entera boolean, lejos boolean, otro boolean, entero bigint)
+language plpgsql stable
+set search_path = public, pg_temp
+-- (el plan, siempre con los valores de verdad: con el generico, desde la sexta llamada de la sesion, tardaba diez veces mas)
+set plan_cache_mode = 'force_custom_plan'
+-- (y cruzando por igualdad: el planificador cree que hay veinte gastos donde hay miles, y los recorria todos contra todos)
+set enable_nestloop = off
+-- (y sin el compilador JIT, como fn_estados_control: con lo de arriba el costo que calcula el planificador pasa siempre del tope en que
+-- compila, y en un servidor que lo tiene cada llamada tardaba 7 s y no 10 ms. La app ya lo lleva apagado en su rol; service_role —la
+-- foto que lee el servidor— y el SQL Editor, no)
+set jit = off
+as $$
+declare
+  v_corte date;
+  v_desde date;
+  v_hasta date;
+  v_f     date;
+  v_p     text;
+  v_num   text;
+  v_ruta  text;
+  v_t     numeric;
+begin
+  -- (el banco, c6, se pega después: sin él no hay cargos)
+  if to_regclass('public.movimientos_banco') is null then
+    return;
+  end if;
+  v_corte := coalesce((select max(pe.hasta) + 1 from periodos pe where pe.tipo = 'apertura'), date '2026-10-01');
+  if p_recibo is not null then
+    select coalesce(r.fecha, fn_fecha_miami(r.creado)), nullif(btrim(r.proveedor), ''),
+           nullif(ltrim(upper(regexp_replace(coalesce(r.num_recibo, ''), '[^0-9A-Za-z]', '', 'g')), '0'), ''), nullif(btrim(r.ruta), ''), round(r.total, 2)
+      into v_f, v_p, v_num, v_ruta, v_t
+      from recibos r where r.id = p_recibo;
+    -- (lo barato primero, porque esto corre con CADA recibo que entra: sin otro gasto con su misma foto, ni del mismo dia o de la
+    -- misma factura con un proveedor que se escriba igual —o con el mismo alias—, no hay suma que buscar)
+    if v_f is null or v_t is null
+       or not exists (select 1 from recibos o where v_ruta is not null and btrim(o.ruta) = v_ruta and o.id <> p_recibo and o.estado in ('sin_foto', 'leido', 'conciliado'))
+          and not exists (select 1 from recibos o
+                       where v_p is not null and o.id <> p_recibo and o.estado in ('sin_foto', 'leido', 'conciliado')
+                         and (coalesce(o.fecha, fn_fecha_miami(o.creado)) = v_f
+                              or v_num is not null and o.num_recibo is not null
+                                 and ltrim(upper(regexp_replace(o.num_recibo, '[^0-9A-Za-z]', '', 'g')), '0') = v_num)
+                         and (regexp_replace(lower(coalesce(o.proveedor, '')), '[^a-z0-9]', '', 'g') = regexp_replace(lower(v_p), '[^a-z0-9]', '', 'g')
+                              or exists (select 1 from proveedores_alias a1 join proveedores_alias a2 on a2.proveedor_id = a1.proveedor_id
+                                          where a1.alias = lower(btrim(regexp_replace(v_p, '[[:space:]]+', ' ', 'g')))
+                                            and a2.alias = lower(btrim(regexp_replace(coalesce(o.proveedor, ''), '[[:space:]]+', ' ', 'g')))))) then
+      return;
+    end if;
+  end if;
+  -- LOS DÍAS QUE HACEN FALTA: los de los cargos de que se trata (los que miran a ESE recibo, si se pregunta por uno)
+  select min(case when mb.fecha_transaccion is not null then least(mb.fecha_transaccion, mb.fecha) - 3 else mb.fecha - 7 end) - 38, max(mb.fecha) + 3
+    into v_desde, v_hasta
+    from movimientos_banco mb
+   where mb.monto < 0 and mb.fecha >= v_corte and (p_movimientos is null or mb.id = any (p_movimientos))
+     and case when mb.estado = 'pendiente' then p_registrados is distinct from true
+              when mb.estado = 'casado' and mb.casado_clase = 'clasificado' then p_registrados is distinct from false
+              else false end
+     and (p_recibo is null
+          or -mb.monto > v_t and mb.fecha + 3 >= v_f
+             and (case when mb.fecha_transaccion is not null then least(mb.fecha_transaccion, mb.fecha) - 3 else mb.fecha - 7 end) - 38 <= v_f);
+  if v_desde is null then
+    return;
+  end if;
+  return query
+  with recursive
+  -- 1. LOS CARGOS: pendientes, o registrados a mano sin ningún gasto enlazado; cada uno con su ventana (sus días, su cuenta, y los gastos
+  --    de los que el dueño ya dijo que no son suyos). Dos cargos con la misma ventana miran los mismos gastos: se cuentan una vez
+  car as materialized (
+    select c.*, dense_rank() over (order by c.cuenta, c.desde, c.fecha, c.dijo_no) as w
+      from (select m.id, m.cuenta, m.fecha, -m.monto as total, k.tipo, case when m.estado = 'casado' then m.asiento_id end as reg,
+                   case when m.fecha_transaccion is not null then least(m.fecha_transaccion, m.fecha) - 3 else m.fecha - 7 end as desde,
+                   coalesce((select array_agg(n.recibo_id order by n.recibo_id) from puente_en_banco n
+                              where n.movimiento_id = m.id and n.origen = 'no' and n.suelto_el is null), '{}') as dijo_no
+              from movimientos_banco m
+              join cuentas k on k.codigo = m.cuenta
+             where m.monto < 0 and m.fecha >= v_corte and (p_movimientos is null or m.id = any (p_movimientos))
+               and (p_recibo is null or -m.monto > v_t and m.fecha between v_f - 3 and v_hasta)
+               and case when m.estado = 'pendiente' then p_registrados is distinct from true and not (m.posible_duplicado_de is not null and m.duplicado is null)
+                        when m.estado = 'casado' and m.casado_clase = 'clasificado' then p_registrados is distinct from false
+                             and exists (select 1 from asientos a where a.id = m.asiento_id and not (a.procedencia ? 'recibos_sin_foto')
+                                            and a.camino not in ('reverso', 'reverso_automatico')
+                                            and not exists (select 1 from asientos x where x.reversa_a = a.id and x.camino = 'reverso'))
+                             and not exists (select 1 from puente_en_banco u where u.asiento_id = m.asiento_id and u.suelto_el is null and u.origen <> 'no')
+                        else false end) c),
+  ven as materialized (select c.w, c.cuenta, c.tipo, c.desde, c.fecha as hasta, c.dijo_no, min(c.total) as menor, max(c.total) as mayor from car c group by 1, 2, 3, 4, 5, 6),
+  -- 2. LOS GASTOS DE ESOS DÍAS: con obra y cuenta, de tarjeta o de banco
+  g0 as materialized (
+    select r.id, round(r.total, 2) as total, coalesce(r.fecha, fn_fecha_miami(r.creado)) as fecha, btrim(r.proyecto_id) as proyecto_id,
+           p.nombre as obra, nullif(btrim(r.co), '') as co, mc.cuenta, nullif(btrim(r.proveedor), '') as proveedor,
+           coalesce('id:' || pa.proveedor_id::text, nullif(regexp_replace(lower(coalesce(r.proveedor, '')), '[^a-z0-9]', '', 'g'), '')) as pk,
+           nullif(ltrim(upper(regexp_replace(coalesce(r.num_recibo, ''), '[^0-9A-Za-z]', '', 'g')), '0'), '') as num, nullif(btrim(r.ruta), '') as ruta,
+           lower(btrim(coalesce(r.metodo_pago, ''))) as metodo, nullif(btrim(r.ultimos4), '') is not null as dice_u4,
+           nullif(right(regexp_replace(coalesce(r.ultimos4, ''), '[^0-9]', '', 'g'), 4), '') as u4, r.estado <> 'sin_foto' as foto, r.contabilizado_en,
+           left(nullif(btrim(regexp_replace(coalesce(r.notas, ''), '[[:space:]]+', ' ', 'g')), ''), 40) as nota
+      from recibos r
+      join proyectos p on p.id = btrim(r.proyecto_id)
+      join mapeo_categoria_recibo mc on mc.categoria = lower(btrim(regexp_replace(coalesce(r.categoria, ''), '[[:space:]]+', ' ', 'g')))
+      join cuentas kc on kc.codigo = mc.cuenta
+      left join proveedores_alias pa on pa.alias = lower(btrim(regexp_replace(coalesce(r.proveedor, ''), '[[:space:]]+', ' ', 'g')))
+     where r.estado in ('sin_foto', 'leido', 'conciliado') and r.total is not null and round(r.total, 2) > 0
+       and coalesce(r.fecha, fn_fecha_miami(r.creado)) between v_desde and v_hasta
+       -- (los 38 dias de mas son para los de la misma foto o la misma factura: el que no trae ni una ni otra, solo en los dias del cargo)
+       and (coalesce(r.fecha, fn_fecha_miami(r.creado)) >= v_desde + 38 or btrim(r.ruta) <> '' or r.num_recibo is not null)
+       -- (de un recibo solo hacen falta los de su dia, los de su factura y los de su foto)
+       and (p_recibo is null or btrim(r.ruta) = v_ruta or coalesce(r.fecha, fn_fecha_miami(r.creado)) = v_f
+            or r.num_recibo is not null and ltrim(upper(regexp_replace(r.num_recibo, '[^0-9A-Za-z]', '', 'g')), '0') = v_num)
+       and lower(btrim(r.proyecto_id)) not in ('sin_asignar', 'sin asignar')
+       and kc.activa and kc.imputable
+       and (kc.tipo in ('costo', 'gasto', 'otro_gasto') or (kc.tipo = 'activo' and kc.codigo ~ '^1[3-6]'))
+       and lower(btrim(coalesce(r.metodo_pago, ''))) not in ('efectivo', 'cuenta_proveedor')),
+  -- LO QUE LOS JUNTA: la misma foto; y del mismo proveedor, la misma factura o el mismo día
+  k0 as materialized (
+    select y.* from (
+      select z.*, count(*) over (partition by z.gk) as n, bool_or(z.id = p_recibo) over (partition by z.gk) as con_ese
+        from (select 1 as cl, 'p|' || g.ruta as gk, g.id from g0 g where g.ruta is not null
+              union all
+              select 2, 'f|' || g.pk || '|' || g.num, g.id from g0 g where g.pk is not null and length(g.num) >= 3
+              union all
+              select 3, 'd|' || g.pk || '|' || g.fecha, g.id from g0 g where g.pk is not null and g.fecha >= v_desde + 38) z) y
+     where y.n >= 2 and (p_recibo is null or y.con_ese)),
+  fp as materialized (select f.* from fn_puentes_factura_partes() f),
+  -- 3. LOS QUE ESTÁN SUELTOS (se mira ANTES de contar cuántos son): ni enlazados, ni casados, ni descartados por c3, ni una parte de una
+  --    factura que ya entró entera (o al revés). Con las cuentas en que caben: la de su tarjeta, y la de su línea si ya está en el libro
+  lib as materialized (
+    select g.*,
+           case when g.dice_u4 then array(select t.cuenta from tarjetas t where t.ultimos4 = g.u4 and t.activa) end as ctas,
+           case when g.metodo = 'credito' then 'pasivo' when g.metodo in ('debito', 'zelle') then 'activo' end as tp,
+           (select coalesce(array_agg(l.cuenta) filter (where l.monto = -g.total), '{}') from asientos a join asiento_lineas l on l.asiento_id = a.id
+             where a.id = g.contabilizado_en and a.camino not in ('reverso', 'reverso_automatico')
+               and not exists (select 1 from asientos x where x.reversa_a = a.id and x.camino = 'reverso') having count(*) > 0) as en
+      from g0 g
+     where g.id in (select k.id from k0 k)
+       -- (cada pregunta, por su indice y para ese gasto: en un «case» no se convierte en un cruce con toda la tabla)
+       and case when exists (select 1 from asientos a
+                              where a.procedencia ? 'recibos_sin_foto'
+                                and (a.procedencia->'recibos_sin_foto') @> jsonb_build_array(jsonb_build_object('recibo', g.id))
+                                and a.origen_tabla = 'movimientos_banco' and a.camino not in ('reverso', 'reverso_automatico')
+                                and not exists (select 1 from asientos x where x.reversa_a = a.id and x.camino = 'reverso')) then false
+                when exists (select 1 from puente_en_banco u join asientos a on a.id = u.asiento_id
+                              where u.recibo_id = g.id and u.suelto_el is null and u.origen <> 'no'
+                                and a.camino not in ('reverso', 'reverso_automatico')
+                                and not exists (select 1 from asientos x where x.reversa_a = a.id and x.camino = 'reverso')) then false
+                when exists (select 1 from asientos a
+                              where a.origen_tabla = 'recibos' and a.origen_id = g.id::text
+                                and exists (select 1 from banco_casado_lineas bl where bl.asiento_id = a.id and bl.vigente)) then false
+                when exists (select 1 from puente_documentos d
+                              where d.tabla = 'recibos' and d.documento_id = g.id::text
+                                and (d.estado = 'no_aplica' or d.codigo in ('duplicado', 'en_apertura', 'en_banco_cambio', 'fecha_antes_del_corte'))) then false
+                when exists (select 1 from fp where fp.parte = g.id and fp.entero_dentro or fp.entero = g.id and fp.parte_dentro) then false
+                else true end),
+  -- 4. LOS QUE CABEN EN CADA VENTANA, por lo que los junta: sus días (con la misma foto o la misma factura, hasta 38 más atrás: la
+  --    ferretería que cobra al despachar), su tarjeta o su forma de pago, y sin un «no» del dueño. De 2 a 20, y que lleguen al cargo
+  gru as materialized (
+    select v.w, k.gk, k.cl, array_agg(g.id order by g.id) as todos, sum(g.total) as suma, v.menor, v.mayor
+      from ven v
+      cross join lateral generate_series(v.desde - 38, v.hasta + 3, interval '1 day') d(dia)
+      join lib g on g.fecha = d.dia::date
+      join k0 k on k.id = g.id
+     where (k.cl <= 2 or g.fecha >= v.desde)
+       and (g.en is null or v.cuenta = any (g.en))
+       and case when g.ctas is not null then v.cuenta = any (g.ctas) when g.tp is not null then v.tipo = g.tp else true end
+       and g.id <> all (v.dijo_no)
+     group by v.w, k.gk, k.cl, v.menor, v.mayor
+    having count(*) between 2 and 20 and sum(g.total) >= v.menor),
+  jue as materialized (
+    select row_number() over () as j, x.todos, x.menor, x.mayor from (select u.todos, min(u.menor) as menor, max(u.mayor) as mayor from gru u group by u.todos) x),
+  jn as materialized (
+    select j.j, j.mayor, cardinality(j.todos) as nn, t.n as rn, g.id, g.total
+      from jue j cross join lateral unnest(j.todos) with ordinality t(id, n) join lib g on g.id = t.id),
+  -- 5. LAS SUMAS: con hasta 8 gastos, cada combinación de 2 o más (247 como mucho); con más, solo todos juntos
+  sub (j, nn, mayor, ult, ids, suma) as (
+    select x.j, x.nn, x.mayor, x.rn, array[x.id], x.total from jn x where x.nn <= 8 and x.total < x.mayor
+    union all
+    select s.j, s.nn, s.mayor, x.rn, s.ids || x.id, s.suma + x.total from sub s join jn x on x.j = s.j and x.rn > s.ult and s.suma + x.total <= s.mayor),
+  comb as materialized (
+    select s.j, s.ids, s.suma from sub s where cardinality(s.ids) >= 2
+    union all
+    select x.j, array_agg(x.id order by x.id), sum(x.total) from jn x where x.nn > 8 group by x.j),
+  -- 6. CADA CARGO CON SU SUMA (la misma combinación por dos caminos —la factura y el día— es una sola: con la clase más fuerte)
+  bien as materialized (
+    select c.id, b.ids, min(u.cl) as cl,
+           -- (¿son todos los que caben? Sin contar el otro lado de una factura entera y sus partes)
+           bool_or(cardinality(b.ids) + (select count(*) from unnest(u.todos) t(id)
+                                          where t.id <> all (b.ids)
+                                            and exists (select 1 from fp where fp.entero = t.id and fp.parte = any (b.ids) or fp.parte = t.id and fp.entero = any (b.ids)))
+                   = cardinality(u.todos)) as ent
+      from car c
+      join gru u on u.w = c.w
+      join jue j on j.todos = u.todos
+      join comb b on b.j = j.j and b.suma = c.total
+     where (p_recibo is null or p_recibo = any (b.ids))
+       and not exists (select 1 from fp where fp.entero = any (b.ids) and fp.parte = any (b.ids))
+     group by c.id, b.ids),
+  fin as materialized (
+    select c.*, b.ids, b.cl, b.ent,
+           -- (y si esos gastos son las partes de una factura que también está anotada entera: cuál es la entera)
+           (select e.entero from (select f.entero, array_agg(f.parte order by f.parte) as ps from fp f group by f.entero) e where e.ps = b.ids limit 1) as entero
+      from bien b join car c on c.id = b.id)
+  select c.id, c.reg,
+         (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('recibo', g.id, 'fecha', g.fecha, 'total', g.total, 'proyecto_id', g.proyecto_id,
+                                                                'obra', g.obra, 'co', g.co, 'cuenta', g.cuenta, 'proveedor', g.proveedor,
+                                                                'num', g.num, 'nota', g.nota, 'foto', case when g.foto then true end,
+                                                                'libro', case when g.en is not null then true end)) order by g.id)
+            from lib g where g.id = any (c.ids)),
+         (array['foto', 'factura', 'dia'])[c.cl], c.ent,
+         exists (select 1 from lib g where g.id = any (c.ids) and g.fecha < c.desde),
+         -- (OTRO CARGO de ese mismo monto, a 10 días o menos y en CUALQUIER cuenta en que esos gastos quepan, pendiente o registrado a
+         -- mano sin ellos: pueden ser de aquel)
+         exists (select 1 from movimientos_banco o join cuentas ko on ko.codigo = o.cuenta
+                  where o.id <> c.id and o.monto = -c.total and o.fecha between c.fecha - 10 and c.fecha + 10
+                    and (o.estado = 'pendiente'
+                         or o.estado = 'casado' and o.casado_clase = 'clasificado'
+                            and exists (select 1 from asientos a where a.id = o.asiento_id and not (a.procedencia ? 'recibos_sin_foto'))
+                            and not exists (select 1 from puente_en_banco u where u.asiento_id = o.asiento_id and u.suelto_el is null and u.origen <> 'no'))
+                    and not exists (select 1 from lib g
+                                     where g.id = any (c.ids)
+                                       and (not (g.fecha between (case when o.fecha_transaccion is not null then least(o.fecha_transaccion, o.fecha) - 3 else o.fecha - 7 end)
+                                                                 - case when c.cl <= 2 then 38 else 0 end and o.fecha + 3)
+                                            or not (g.en is null or o.cuenta = any (g.en))
+                                            or not case when g.ctas is not null then o.cuenta = any (g.ctas) when g.tp is not null then ko.tipo = g.tp else true end
+                                            or exists (select 1 from puente_en_banco n
+                                                        where n.recibo_id = g.id and n.movimiento_id = o.id and n.origen = 'no' and n.suelto_el is null)))),
+         c.entero
+    from fin c
+   where -- (y el gasto EXACTO manda, aunque le falte la obra: con uno solo de ese monto, suelto, que quepa, la pregunta es la de siempre.
+         -- Salvo que sea la factura entera de esas mismas partes: entonces la pregunta es «la entera o sus partes»)
+         not exists (
+           select 1 from recibos r
+            where round(r.total, 2) = c.total and coalesce(r.fecha, fn_fecha_miami(r.creado)) between c.desde and c.fecha + 3
+              and r.id is distinct from c.entero and r.id <> all (c.dijo_no)
+              and r.estado in ('sin_foto', 'leido', 'conciliado') and lower(btrim(coalesce(r.metodo_pago, ''))) not in ('efectivo', 'cuenta_proveedor')
+              and case when nullif(btrim(r.ultimos4), '') is not null
+                       then exists (select 1 from tarjetas t where t.ultimos4 = right(regexp_replace(r.ultimos4, '[^0-9]', '', 'g'), 4) and t.activa and t.cuenta = c.cuenta)
+                       when lower(btrim(coalesce(r.metodo_pago, ''))) = 'credito' then c.tipo = 'pasivo'
+                       when lower(btrim(coalesce(r.metodo_pago, ''))) in ('debito', 'zelle') then c.tipo = 'activo'
+                       else true end
+              and not exists (select 1 from puente_documentos d where d.tabla = 'recibos' and d.documento_id = r.id::text
+                                                                        -- (ni la factura entera que espera porque ya está por partes)
+                                                                        and (d.estado = 'no_aplica' or d.codigo = 'duplicado'))
+              and not exists (select 1 from asientos a join banco_casado_lineas bl on bl.asiento_id = a.id and bl.vigente
+                               where a.origen_tabla = 'recibos' and a.origen_id = r.id::text))
+     -- (y si CADA gasto tiene su propio cargo pendiente por su monto, no es una suma: es cada uno con el suyo)
+     and exists (select 1 from lib g
+                  where g.id = any (c.ids)
+                    and not exists (select 1 from movimientos_banco o join cuentas ko on ko.codigo = o.cuenta
+                                     where o.estado = 'pendiente' and o.monto = -g.total and o.id <> c.id
+                                       and (g.en is null or o.cuenta = any (g.en))
+                                       and case when g.ctas is not null then o.cuenta = any (g.ctas) when g.tp is not null then ko.tipo = g.tp else true end
+                                       and g.fecha between (case when o.fecha_transaccion is not null then least(o.fecha_transaccion, o.fecha) - 3
+                                                                 else o.fecha - 7 end) and o.fecha + 3))
+   order by c.fecha, c.id, c.ids;
+end $$;
+revoke execute on function public.fn_bandeja_suma(uuid[], bigint, boolean) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_suma(uuid[], bigint, boolean) to authenticated;
+comment on function public.fn_bandeja_suma(uuid[], bigint, boolean) is 'c17: LA REGLA DE LA SUMA (C-F47): cada cargo del banco, pendiente o ya registrado a mano, cuyo monto es la suma exacta de 2 o más gastos de Operaciones de la misma foto, o del mismo proveedor y la misma factura o el mismo día, con sus partes. Solo lee.';
+
+-- LAS MANERAS DE SUMAR UN CARGO, como se enseñan: la misma lista para la tarjeta
+-- y para el aviso. Las que dejan lo mismo en el libro son una sola, y dos botones
+-- no dicen lo mismo.
+create or replace function public.fn_bandeja_suma_maneras(p_sumas jsonb) returns table(n int, k int, van int, partes jsonb, boton text)
+language sql stable
+set search_path = public, pg_temp
+as $$
+  -- (C-F47) LAS MANERAS DE SUMAR UN CARGO, para enseñarlas: las que dejan LO MISMO en el libro (los mismos montos, obras, CO, cuentas, días,
+  -- foto y si ya entraron) son una sola, y sale la primera. n: su lugar en p_sumas; k: el que se enseña; van: cuántas quedan. Y dos botones
+  -- nunca dicen lo mismo: el que se repite lleva la nota y el número de cada gasto
+  with t as (select g.g, g.n::int as n,
+                    (select jsonb_agg(c.c order by c.c::text)
+                       from (select jsonb_build_array(y->>'total', y->>'proyecto_id', y->>'co', y->>'cuenta', y->>'fecha', y->>'foto', y ? 'libro') as c from jsonb_array_elements(g.g) y) c) as que
+               from jsonb_array_elements(p_sumas) with ordinality g(g, n)),
+       u as (select distinct on (t.que) t.g, t.n from t order by t.que, t.n),
+       b as (select u.g, u.n,
+                    (select string_agg(format('%s a %s', fn_bandeja_usd((y->>'total')::numeric), y->>'obra'), ' y ' order by i) filter (where i <= 3)
+                            || case when count(*) > 3 then format(' y %s más', count(*) - 3) else '' end
+                       from jsonb_array_elements(u.g) with ordinality q(y, i)) as corto,
+                    (select string_agg(format('%s a %s (%sgasto %s)', fn_bandeja_usd((y->>'total')::numeric), y->>'obra',
+                                              case when y ? 'nota' then '«' || left(y->>'nota', 24) || '», ' else '' end, y->>'recibo'), ' y ' order by i)
+                       from jsonb_array_elements(u.g) with ordinality q(y, i)) as largo
+               from u)
+  select b.n, (row_number() over (order by b.n))::int, (count(*) over ())::int, b.g, case when count(*) over (partition by b.corto) > 1 then b.largo else b.corto end
+    from b order by b.n
+$$;
+revoke execute on function public.fn_bandeja_suma_maneras(jsonb) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_suma_maneras(jsonb) to authenticated;
+comment on function public.fn_bandeja_suma_maneras(jsonb) is 'c17: las maneras de sumar un cargo con sus gastos (C-F47) tal como se enseñan: sin repetir las que dejan lo mismo en el libro, y con botones que no se repiten. Solo lee.';
+
+-- ¿ESTÁN TODOS EN EL LIBRO POR SU RECIBO? Sus líneas, para casar el cargo con
+-- ellas sin registrar nada más; nulo si falta alguno (entonces la puerta de c6
+-- registra solo lo que falta).
+create or replace function public.fn_bandeja_suma_lineas(p_cuenta text, p_recibos jsonb) returns jsonb
+language sql stable
+set search_path = public, pg_temp
+as $$
+  -- (C-F47) si TODOS esos gastos ya están en el libro, cada uno con su línea libre en la cuenta del cargo: esas líneas. Si falta uno, nulo
+  select case when count(*) = jsonb_array_length(p_recibos) then jsonb_agg(jsonb_build_object('asiento_id', l.asiento_id, 'orden', l.orden) order by r.id) end
+    from recibos r
+    join asiento_lineas l on l.asiento_id = r.contabilizado_en and l.cuenta = p_cuenta and l.monto = -round(r.total, 2)
+   where to_jsonb(r.id) in (select t.a from jsonb_array_elements(p_recibos) t(a))
+     and not exists (select 1 from banco_casado_lineas bl where bl.asiento_id = l.asiento_id and bl.orden = l.orden and bl.vigente)
+$$;
+revoke execute on function public.fn_bandeja_suma_lineas(text, jsonb) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_suma_lineas(text, jsonb) to authenticated;
+comment on function public.fn_bandeja_suma_lineas(text, jsonb) is 'c17: las líneas del libro de unos gastos de Operaciones, si todos están ya en él y ninguno tiene su cargo (C-F47); si falta uno, nulo. Solo lee.';
+
+-- ---------------------------------------------------------------------
 -- (23-dic-2026, cierre de C-F43) LA REGLA, CALCULADA UNA VEZ PARA TODOS LOS
 -- CARGOS (o para uno). Hasta hoy fn_bandeja_sin_foto hacía todas las cuentas
 -- —todos los cargos pendientes contra todos los gastos sin foto— cada vez
@@ -4957,7 +5423,10 @@ comment on function public.fn_bandeja_lo_deshizo(uuid) is 'c17: (24-dic) ¿el re
 --     todos. Con un movimiento, además, solo los gastos de SUS días (lo
 --     único que su respuesta mira). Devuelve {cargos: {id del cargo: lo
 --     suyo (estrictos, unico, por)}, cerca: [los gastos sin foto que no
---     tienen cargo, con lo que hace falta para decir si se parecen a uno]}.
+--     tienen cargo, con lo que hace falta para decir si se parecen a uno],
+--     sumas: {id del cargo: {de (las combinaciones), clase (de cada una: su
+--     clase, entera, lejos, otro, entero), entra_el}}} (24-dic, C-F47: lo de
+--     fn_bandeja_suma para los pendientes, aparte: nunca entra solo).
 --   · LO DE UNOS CARGOS (fn_bandeja_sin_foto_de), con ese lote: la
 --     respuesta entera de cada uno (lo que cuadra y lo que se le parece),
 --     de un grupo de tarjetas a la vez. El nombre que escribe el banco se
@@ -4983,6 +5452,7 @@ declare
   v_cer   jsonb;
   v_desde date;
   v_hasta date;
+  v_sum   jsonb;
 begin
   perform fn_bandeja_exigir_dueno();
   if to_regprocedure('public.fn_puente_recibo_en_banco(bigint)') is null
@@ -5006,14 +5476,26 @@ begin
   if v_desde is null then
     return c_nada;
   end if;
-  -- (lo barato primero: sin ningún gasto sin foto —o anulado— de esos días por registrar, no hay nada que mirar)
+  -- (C-F47) LOS CARGOS QUE SON LA SUMA DE VARIOS GASTOS (fn_bandeja_suma: la regla, en un solo sitio). Se calcula con todos los
+  -- pendientes a la vez, y va aparte de los que cuadran exacto (cargos): nunca entra solo
+  -- (con el dia en que entraria si el mes del cargo ya esta cerrado, como en los que cuadran exacto)
+  select coalesce(jsonb_object_agg(z.mov, jsonb_strip_nulls(jsonb_build_object('de', z.a, 'clase', z.c, 'entra_el', z.abre))), '{}'::jsonb) into v_sum
+    from (select s.movimiento::text as mov, jsonb_agg(s.partes) as a,
+                 jsonb_agg(jsonb_strip_nulls(jsonb_build_object('clase', s.clase, 'entera', s.entera, 'lejos', s.lejos, 'otro', s.otro, 'entero', s.entero))) as c,
+                 (select min(pa.desde) from periodos pa join movimientos_banco mb on mb.id = s.movimiento
+                   where pa.tipo = 'mes' and pa.estado = 'abierto' and pa.desde > mb.fecha
+                     and exists (select 1 from periodos pe where pe.tipo <> 'anio' and pe.estado is distinct from 'abierto'
+                                                             and mb.fecha between pe.desde and pe.hasta)) as abre
+            from fn_bandeja_suma(case when p_movimiento is not null then array[p_movimiento] end, null, false) s group by s.movimiento) z;
+  -- (lo barato primero: sin ningún gasto sin foto —o anulado— de esos días por registrar, no hay nada más que mirar)
   if not exists (select 1 from recibos r
                   where r.estado in ('sin_foto', 'anulado') and r.total is not null and r.contabilizado_en is null
                     and coalesce(r.fecha, fn_fecha_miami(r.creado)) between v_desde and v_hasta) then
-    return c_nada;
+    return c_nada || jsonb_build_object('sumas', v_sum);
   end if;
   -- 1. LOS QUE CUADRAN EXACTO (estrictos), cargo por cargo
-  with gastos as materialized (
+  with fp as materialized (select f.* from fn_puentes_factura_partes() f),
+       gastos as materialized (
          select r.id, round(r.total, 2) as total, coalesce(r.fecha, fn_fecha_miami(r.creado)) as fecha, btrim(r.proyecto_id) as proyecto_id,
                 p.nombre as obra, nullif(btrim(r.co), '') as co, mc.cuenta, mc.categoria, mc.confirmado_el is not null as confirmada,
                 nullif(btrim(regexp_replace(coalesce(r.notas, ''), '\s+', ' ', 'g')), '') as nota, nullif(btrim(r.proveedor), '') as proveedor,
@@ -5045,7 +5527,9 @@ begin
                               join asientos a on a.id = u.asiento_id
                              where u.recibo_id = r.id and u.suelto_el is null and u.origen <> 'no'
                                and a.camino not in ('reverso', 'reverso_automatico')
-                               and not exists (select 1 from asientos z where z.reversa_a = a.id and z.camino = 'reverso'))),
+                               and not exists (select 1 from asientos z where z.reversa_a = a.id and z.camino = 'reverso'))
+            -- (C-F47) ni la factura entera cuyas partes ya entraron, ni la parte de una que ya entró entera: es la misma compra
+            and not exists (select 1 from fp where fp.entero = r.id and fp.parte_dentro or fp.parte = r.id and fp.entero_dentro)),
        cargos as materialized (
          -- (TODOS los cargos pendientes DE ESOS MONTOS: «el único cargo que cuadra con ese gasto» se cuenta entre todos, también los
          -- que tienen un posible duplicado por decir o los que c6 explica de otra forma; `elegible`: los que esta regla puede
@@ -5117,6 +5601,8 @@ begin
                                                                        where r5.id = b.recibo)))
                    from libres b
                   where b.cuenta = x.mov_cuenta and b.monto = x.monto and b.fdoc between x.desde and x.mov_fecha + 3
+                    and not exists (select 1 from puente_en_banco n where n.origen = 'no' and n.suelto_el is null
+                                                                      and n.recibo_id = b.recibo and n.movimiento_id = x.mov)
                   order by (b.recibo is null), b.fdoc, b.numero limit 1) as en_libro,
                 (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('recibo', b.recibo, 'fecha', b.fdoc, 'total', -b.monto,
                                                                        'proveedor', nullif(btrim(rb.proveedor), ''))) order by b.fdoc, b.numero)
@@ -5204,6 +5690,8 @@ begin
                 -- (24-dic) lo primero, lo que la puerta del banco no va a dejar: ya hay algo en el libro por este mismo monto
                 case when f.en_libro is not null then 'recibo_en_libro'
                      when f.n_gastos > 1 then 'dos_gastos'
+                     -- (C-F47) esa factura está anotada entera Y por partes, y nada ha entrado: se pregunta cuál vale
+                     when exists (select 1 from fp where fp.entero = f.id) then 'partes'
                      when f.otro_recibo then 'otro_recibo'
                      when f.n_cargos > 1 then 'dos_cargos'
                      when f.ya_fecha is not null then 'ya_registrado'
@@ -5254,6 +5742,9 @@ begin
                       'cuenta', f.cuenta, 'categoria', f.categoria, 'confirmada', f.confirmada, 'nota', f.nota, 'proveedor', f.proveedor,
                       'ultimos4', f.u4, 'metodo_pago', nullif(f.metodo, ''), 'por_tarjeta', f.por_tarjeta, 'nombra', f.nombra,
                       'cargos', f.n_cargos, 'otro_cargo', f.otra_fecha,
+                      'partes', case when f.por = 'partes' then (select string_agg(fn_bandeja_usd(r6.total) || coalesce(' ' || p6.nombre, ''), ' + ' order by r6.id)
+                                                                    from fp join recibos r6 on r6.id = fp.parte left join proyectos p6 on p6.id = btrim(r6.proyecto_id)
+                                                                   where fp.entero = f.id) end,
                       -- (23-dic, C-F44) el otro cargo, YA REGISTRADO, con el que también cuadra: cuál es, su día y si su registro dice
                       -- lo mismo que el gasto (lo dice c3). Antes era solo su día
                       'otro_registrado', case when f.ya_mov is not null
@@ -5300,15 +5791,16 @@ begin
              and r.total is not null and r.contabilizado_en is null
              and coalesce(r.fecha, fn_fecha_miami(r.creado)) between v_desde and v_hasta) x
    where x.vale;
-  return jsonb_build_object('cargos', v_car, 'cerca', v_cer);
+  return jsonb_build_object('cargos', v_car, 'cerca', v_cer, 'sumas', v_sum);
 end $$;
 revoke execute on function public.fn_bandeja_sin_foto_lote(uuid) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_sin_foto_lote(uuid) to authenticated;
-comment on function public.fn_bandeja_sin_foto_lote(uuid) is 'c17: (C-F43, 23-dic) la regla del gasto de Operaciones sin foto, calculada UNA vez para todos los cargos pendientes (o para uno, con los gastos de sus días): {cargos: {id del cargo: sus gastos que cuadran, unico, por}, cerca: [los gastos sin foto sin cargo, con lo que hace falta para decir si se parecen a uno]}. La pide fn_bandeja_leer una vez por llamada, y fn_bandeja_sin_foto para un cargo; lo de cada cargo lo saca fn_bandeja_sin_foto_de. Solo lee.';
+comment on function public.fn_bandeja_sin_foto_lote(uuid) is 'c17: (C-F43, 23-dic) la regla del gasto de Operaciones sin foto, calculada UNA vez para todos los cargos pendientes (o para uno, con los gastos de sus días): {cargos: {id del cargo: sus gastos que cuadran, unico, por}, cerca: [los gastos sin foto sin cargo, con lo que hace falta para decir si se parecen a uno]}. La pide fn_bandeja_leer una vez por llamada, y fn_bandeja_sin_foto para un cargo; lo de cada cargo lo saca fn_bandeja_sin_foto_de. Solo lee. (C-F47) Y sumas: los cargos que son la suma de varios gastos (fn_bandeja_suma), que nunca entran solos.';
 
 -- LO DE UNOS CARGOS dentro de un lote de la regla: {id del cargo: {estrictos,
 -- unico, por, cerca}}, solo de los que tienen algo (un gasto que cuadra, o
--- uno que se le parece y no se une: cerca, con su razón, cuatro como mucho).
+-- uno que se le parece y no se une: cerca, con su razón, cuatro como mucho; o
+-- varios que lo suman, C-F47: sumas, sumas_clase y entra_el).
 -- De los gastos sin cargo del lote, los de los días de cada cargo que esta
 -- regla puede mirar (pendiente, sin un posible duplicado por decir, y que
 -- c6 no explica de otra forma).
@@ -5323,7 +5815,8 @@ declare
 begin
   perform fn_bandeja_exigir_dueno();
   if p_movimientos is null or p_lote is null
-     or (coalesce(p_lote->'cargos', '{}'::jsonb) = '{}'::jsonb and jsonb_array_length(coalesce(p_lote->'cerca', '[]'::jsonb)) = 0) then
+     or (coalesce(p_lote->'cargos', '{}'::jsonb) = '{}'::jsonb and jsonb_array_length(coalesce(p_lote->'cerca', '[]'::jsonb)) = 0
+         and coalesce(p_lote->'sumas', '{}'::jsonb) = '{}'::jsonb) then
     return '{}'::jsonb;   -- (ningún gasto sin foto: nada de nadie)
   end if;
   if jsonb_array_length(coalesce(p_lote->'cerca', '[]'::jsonb)) > 0 then
@@ -5395,17 +5888,18 @@ begin
              where o.rn <= 4
              group by o.mov) z;
   end if;
-  select coalesce(jsonb_object_agg(k.id, coalesce(p_lote->'cargos'->k.id, c_vacio) || jsonb_build_object('cerca', coalesce(v_cer->k.id, '[]'::jsonb))),
+  select coalesce(jsonb_object_agg(k.id, coalesce(p_lote->'cargos'->k.id, c_vacio) || jsonb_build_object('cerca', coalesce(v_cer->k.id, '[]'::jsonb))
+                                         || case when p_lote->'sumas' ? k.id then jsonb_strip_nulls(jsonb_build_object('sumas', p_lote->'sumas'->k.id->'de', 'sumas_clase', p_lote->'sumas'->k.id->'clase', 'entra_el', p_lote->'sumas'->k.id->'entra_el')) else '{}'::jsonb end),
                   '{}'::jsonb)
     into v
-    from (select u.id::text as id from unnest(p_movimientos) u(id) where p_lote->'cargos' ? u.id::text
+    from (select u.id::text as id from unnest(p_movimientos) u(id) where p_lote->'cargos' ? u.id::text or p_lote->'sumas' ? u.id::text
           union
           select jsonb_object_keys(v_cer)) k;
   return v;
 end $$;
 revoke execute on function public.fn_bandeja_sin_foto_de(uuid[], jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_sin_foto_de(uuid[], jsonb) to authenticated;
-comment on function public.fn_bandeja_sin_foto_de(uuid[], jsonb) is 'c17: (C-F43, 23-dic) lo de UNOS cargos dentro de un lote de la regla (fn_bandeja_sin_foto_lote): {id del cargo: {estrictos, unico, por, cerca (lo que se le parece y no se une, con su razón)}}, solo de los que tienen algo. No lee los gastos otra vez: es lo que la tarjeta enseña; lo que se registra lo mira la validación en el momento.';
+comment on function public.fn_bandeja_sin_foto_de(uuid[], jsonb) is 'c17: (C-F43, 23-dic) lo de UNOS cargos dentro de un lote de la regla (fn_bandeja_sin_foto_lote): {id del cargo: {estrictos, unico, por, cerca (lo que se le parece y no se une, con su razón)}}, solo de los que tienen algo. No lee los gastos otra vez: es lo que la tarjeta enseña; lo que se registra lo mira la validación en el momento. (C-F47) Con sumas, sumas_clase y entra_el si varios gastos suman ese cargo.';
 
 create or replace function public.fn_bandeja_sin_foto(p_movimiento uuid default null) returns jsonb
 language plpgsql stable
@@ -5457,6 +5951,9 @@ comment on function public.fn_bandeja_gasto_claro(jsonb) is 'c17: (C-F43, 24-dic
 -- registra), y la tarjeta (fn_bandeja_sin_foto_rec), con la que ya trae: las
 -- dos dicen lo mismo con las mismas palabras, y la tarjeta no hace las
 -- cuentas otra vez. Solo mira lo que le dan; no escribe nada.
+-- (24-dic, C-F47) Con `recibos` (los gastos que lo suman), lo mismo de todos
+-- ellos: datos lleva `partes` (cada gasto con su cuenta, su obra, su CO y su
+-- monto) y siempre `recibo` (el primero) y `cuenta` (vacía si hay varias).
 create or replace function public.fn_bandeja_sin_foto_validar(p_monto numeric, p_datos jsonb, p_sf jsonb) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -5471,6 +5968,46 @@ declare
   v_sob    boolean;
 begin
   perform fn_bandeja_exigir_dueno();
+  -- (C-F47) LOS GASTOS QUE SUMAN EL CARGO: los que la tarjeta enseñó, con lo que dicen AHORA
+  if jsonb_typeof(d->'recibos') = 'array' then
+    select t.g into x from jsonb_array_elements(coalesce(p_sf->'sumas', '[]'::jsonb)) as t(g)
+     where (select jsonb_agg(y->'recibo' order by (y->>'recibo')::bigint) from jsonb_array_elements(t.g) y)
+           = (select jsonb_agg(z order by (z#>>'{}')::bigint) from jsonb_array_elements(d->'recibos') z);
+    if x is null then
+      return jsonb_build_object('datos', '{}'::jsonb, 'cambio', true,
+        'falta', 'Esos gastos de Operaciones ya no suman este cargo (cambió alguno, o ya está en el libro con otro cargo). No registré nada: '
+                 'mira su tarjeta otra vez.');
+    end if;
+    o := jsonb_build_object('recibo', x->0->'recibo', 'recibos', d->'recibos',
+           'cuenta', case when (select count(distinct y->>'cuenta') from jsonb_array_elements(x) y) = 1 then x->0->>'cuenta' else '' end,
+           'partes', (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('recibo', y->'recibo', 'cuenta', y->'cuenta', 'monto', y->>'total',
+                                         'proyecto_id', case when k.regla_obra <> 'prohibida' then y->'proyecto_id' end,
+                                         'co', case when k.regla_obra <> 'prohibida' then y->'co' end)) order by n)
+                        from jsonb_array_elements(x) with ordinality q(y, n) join cuentas k on k.codigo = y->>'cuenta'));
+    if d ? 'partes' and d->'partes' is distinct from o->'partes' then
+      return jsonb_build_object('datos', '{}'::jsonb, 'cambio', true,
+        'falta', 'Uno de esos gastos cambió en Operaciones después de que abriste esta tarjeta. No registré nada: mírala otra vez.');
+    end if;
+    select format('Son los %s gastos que anotaste en Operaciones: %s. Suman %s.%s Cada uno va a su obra. '
+                  -- (los que ya están en el libro por su recibo se quedan donde están: se dice antes de tocar)
+                  || case when bool_and(y ? 'libro') then 'Sus recibos ya están en el libro: el cargo queda con ellos y el dinero cuenta una sola vez.'
+                          when bool_or(y ? 'libro')
+                          then replace(string_agg(fn_bandeja_usd((y->>'total')::numeric), ' y ' order by n) filter (where y ? 'libro'), '%', '%%')
+                               || case when count(*) filter (where y ? 'libro') = 1 then ' ya está en el libro con su recibo y se queda como está' else ' ya están en el libro con sus recibos y se quedan como están' end
+                               || ': solo registro lo que falta.' || case when bool_and(coalesce((y->>'foto')::boolean, false)) then '' else ' Si después subes la foto que falta, se queda con este registro y no entra otra vez.' end
+                          else 'Si después subes sus fotos, se quedan con este registro y no entran otra vez.' end,
+                  jsonb_array_length(x),
+                  string_agg(format('%s de «%s»%s', fn_bandeja_usd((y->>'total')::numeric), fn_bandeja_cuenta_llana(y->>'cuenta'),
+                                    case when k.regla_obra = 'prohibida' then '' else ' a ' || (y->>'obra') || coalesce(' (' || fn_bandeja_co(y->>'co') || ')', '') end),
+                             '; ' order by n),
+                  fn_bandeja_usd(abs(p_monto)),
+                  case when p_sf->>'entra_el' is not null
+                       then format(' El mes de este cargo ya está cerrado: en el libro queda con fecha del %s, el primer día abierto.',
+                                   fn_bandeja_dia((p_sf->>'entra_el')::date)) else '' end)
+      into v_texto
+      from jsonb_array_elements(x) with ordinality q(y, n) join cuentas k on k.codigo = y->>'cuenta';
+    return jsonb_build_object('datos', o, 'texto', v_texto);
+  end if;
   select t.g into x from jsonb_array_elements(coalesce(p_sf->'estrictos', '[]'::jsonb)) as t(g) where t.g->>'recibo' = (d->>'recibo');
   -- (23-dic, revisión) LA CUENTA DE ESE GASTO NO LLEVA OBRA (la gasolina, un activo): su línea del libro va sin obra y sin CO, y
   -- la frase no los nombra (antes decía «a la obra X (CO Y)», que no es lo que queda escrito)
@@ -5532,7 +6069,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_sin_foto_validar(numeric, jsonb, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_sin_foto_validar(numeric, jsonb, jsonb) to authenticated;
-comment on function public.fn_bandeja_sin_foto_validar(numeric, jsonb, jsonb) is 'c17: (C-F43, 23-dic) lo que dice la validación de «es ese gasto de Operaciones sin foto» para un cargo, con la regla de ese cargo ya mirada (lo que devuelve fn_bandeja_sin_foto): {datos (cuenta, obra, CO y recibo de ese gasto; exacto), texto, falta, cambio}. La usan fn_bandeja_validar (con la regla del momento) y la tarjeta (con la que ya trae). Solo mira lo que le dan.';
+comment on function public.fn_bandeja_sin_foto_validar(numeric, jsonb, jsonb) is 'c17: (C-F43, 23-dic) lo que dice la validación de «es ese gasto de Operaciones sin foto» para un cargo, con la regla de ese cargo ya mirada (lo que devuelve fn_bandeja_sin_foto): {datos (cuenta, obra, CO y recibo de ese gasto; exacto), texto, falta, cambio}. La usan fn_bandeja_validar (con la regla del momento) y la tarjeta (con la que ya trae). Solo mira lo que le dan. (C-F47) Con recibos, lo mismo de los varios gastos que suman el cargo.';
 
 -- LA TARJETA de un cargo que cuadra (o casi) con un gasto de Operaciones sin
 -- foto: la recomendación que fn_bandeja_recomendar devuelve tal cual, o nulo
@@ -5546,7 +6083,11 @@ comment on function public.fn_bandeja_sin_foto_validar(numeric, jsonb, jsonb) is
 --     a mano sin unir), o Edgar ya deshizo ese registro: se pregunta con un
 --     botón («Sí, es este» / «Es ese gasto»);
 --   · dos o más gastos cuadran: se pregunta cuál, con un botón por gasto;
---   · ninguno cuadra pero uno se le parece: se dice por qué no se une.
+--   · ninguno cuadra pero uno se le parece: se dice por qué no se une;
+--   · (24-dic, C-F47) varios lo suman: un toque si no hay duda; si la hay, «¿Son
+--     esos?», «¿Cuáles son?» (hasta seis maneras) o «¿Entera o por partes?»
+--     (la factura entera y sus partes), siempre con su «no», que es de TODOS
+--     los gastos enseñados y lleva en `confirma` lo que se va a anotar.
 -- Los botones (elige) llevan su accion y sus datos: {accion: gasto, datos:
 -- {cuenta, proyecto_id, co, recibo}, texto, boton}: lo mismo que enseñan.
 -- No escribe nada.
@@ -5581,6 +6122,14 @@ declare
   v_oid  jsonb;
   v_esp  text;
   v_pre  text;
+  v_cl    jsonb;
+  v_pro   text;
+  v_ojo   text;
+  v_sus   jsonb;
+  v_cla   jsonb;
+  v_tod   jsonb;
+  v_nob   jsonb;
+  v_ent   bigint;
 begin
   perform fn_bandeja_exigir_dueno();
   select * into m from movimientos_banco where id = p_movimiento;
@@ -5588,7 +6137,7 @@ begin
     return null;
   end if;
   v_mot := coalesce(m.propuesta->>'motivo', 'sin_propuesta');
-  if v_mot not in ('ticket_en_bandeja', 'sin_ticket') then
+  if v_mot not in ('ticket_en_bandeja', 'sin_ticket', 'otro_total') then
     return null;
   end if;
   if p_sf is not null then
@@ -5598,17 +6147,91 @@ begin
     end if;
     sf := p_sf;
   else
-    -- (lo barato primero: sin ningún gasto sin foto —o anulado sin foto— de esos días, no hay nada que mirar)
-    if not exists (select 1 from recibos r
-                    where r.estado in ('sin_foto', 'anulado') and nullif(btrim(r.ruta), '') is null and r.total is not null
-                      and r.contabilizado_en is null
-                      and coalesce(r.fecha, fn_fecha_miami(r.creado)) between least(m.fecha, coalesce(m.fecha_transaccion, m.fecha)) - 7 and m.fecha + 3) then
-      return null;
-    end if;
     sf := fn_bandeja_sin_foto(m.id);
   end if;
   v_n := jsonb_array_length(coalesce(sf->'estrictos', '[]'::jsonb));
   v_usd := fn_bandeja_usd(abs(m.monto));
+  -- (C-F47) LA SUMA DE VARIOS GASTOS: ningún gasto cuadra solo, y dos o más del mismo proveedor (la misma factura, o el mismo día)
+  -- suman este cargo al centavo. Una combinación: se propone con un toque. Más de una: se pregunta cuál. Nunca entra sola. Y si el que
+  -- cuadra solo es la factura ENTERA de esas mismas partes, se pregunta cuál de los dos lados vale
+  if jsonb_typeof(sf->'sumas') = 'array' and (v_n = 0 or v_n = 1 and sf->>'por' = 'partes') then
+    -- (las que dejan LO MISMO en el libro son una sola manera, y dos botones no pueden decir lo mismo: fn_bandeja_suma_maneras)
+    select jsonb_agg(z.partes order by z.n), jsonb_agg(sf->'sumas_clase'->(z.n - 1) order by z.n),
+           jsonb_agg(jsonb_build_object('accion', 'gasto', 'datos', z.v->'datos', 'texto', z.v->>'texto', 'boton', z.boton) order by z.n) filter (where z.k <= 6)
+      into v_sus, v_cla, v_el
+      from (select q.*, case when q.k <= 6 then fn_bandeja_sin_foto_validar(m.monto, jsonb_build_object('recibos', (select jsonb_agg(y->'recibo') from jsonb_array_elements(q.partes) y)), sf) end as v
+              from fn_bandeja_suma_maneras(sf->'sumas') q) z;
+    x := v_sus->0;
+    v_cl := v_cla->0;
+    v_ent := (v_cl->>'entero')::bigint;
+    -- («no» es de TODOS los que se enseñan: los de cualquiera de las maneras, y la factura entera)
+    select jsonb_agg(distinct y->'recibo') || case when v_ent is not null then to_jsonb(array[v_ent]) else '[]'::jsonb end into v_tod
+      from jsonb_array_elements(sf->'sumas') g, jsonb_array_elements(g) y;
+    v_pro := coalesce(nullif(left(x->0->>'proveedor', 60), ''), 'sin nombre');
+    v_nom := case when fn_bandeja_recibo_nombra(x->0->>'proveedor', m.desc_norm) then ''
+                  when x->0->>'proveedor' is null then format(' Ojo: esos gastos no dicen de qué proveedor son, y el banco escribe «%s».', btrim(coalesce(m.descripcion, '')))
+                  else format(' Ojo: los gastos dicen «%s» y el banco escribe «%s», y no puedo asegurar que sea el mismo comercio.',
+                              v_pro, btrim(coalesce(m.descripcion, ''))) end;
+    v_ojo := concat_ws('', v_nom,
+               case when (v_cl->>'lejos')::boolean then format(' Ojo: hay alguno de hasta %s días antes del cargo.', m.fecha - (select min((y->>'fecha')::date) from jsonb_array_elements(x) y)) end,
+               -- (OTRO CARGO por ese mismo monto, de esos días, en cualquier cuenta en que esos gastos quepan: lo dice la regla)
+               case when exists (select 1 from jsonb_array_elements(v_cla) c where (c->>'otro')::boolean)
+                    then format(' Ojo: hay otro cargo de %s por esos días, y pueden ser de aquel.', v_usd) end);
+    v_nob := jsonb_build_object('boton', 'No son esos', 'une', jsonb_build_object('movimiento', m.id, 'recibo', x->0->'recibo'),
+                                'op', jsonb_build_object('no', true, 'recibos', v_tod,
+                                                         'motivo', 'El dueño dijo en la tarjeta que este cargo no es la suma de esos gastos'),
+                                -- (todavía no se ha guardado nada: en futuro. El «Anotado…» lo dice la base, cuando ya está)
+                                'confirma', 'Voy a anotar que este cargo no es la suma de esos gastos, y no te lo vuelvo a preguntar.');
+    if v_n = 1 then
+      -- LA MISMA FACTURA, ANOTADA ENTERA Y POR PARTES, y nada en el libro todavía
+      e := sf->'estrictos'->0;
+      v := fn_bandeja_sin_foto_validar(m.monto, jsonb_build_object('recibo', e->'recibo'), sf);
+      if v_ent is null or v_ent <> (e->>'recibo')::bigint or v ? 'falta' then
+        v_el := null;   -- (no es de ellas: la pregunta es la del gasto solo, abajo)
+      else
+        return jsonb_build_object('fuente', 'app', 'sin_foto', true, 'pill', '¿Entera o por partes?',
+          'aviso', format('La factura %s de «%s» está anotada dos veces en Operaciones: entera (%s a %s) y por partes (%s). Es una sola compra: ¿cuál '
+                          'vale? La que no elijas no entra al libro; anúlala en Operaciones.', coalesce(x->0->>'num', ''), v_pro, v_usd, coalesce(e->>'obra', 'su obra'),
+                          (select string_agg(fn_bandeja_usd((y->>'total')::numeric) || ' a ' || (y->>'obra'), ' y ' order by k) from jsonb_array_elements(x) with ordinality q(y, k))) || v_ojo,
+          'elige', jsonb_build_array((v_el->0) || jsonb_build_object('boton', 'Sus partes, cada una a su obra'),
+                                     jsonb_build_object('accion', 'gasto', 'datos', (v->'datos') - 'exacto', 'texto', v->>'texto',
+                                                        'boton', format('La factura entera, a %s', coalesce(e->>'obra', 'su obra'))),
+                                     v_nob || jsonb_build_object('boton', 'Ninguna: es otra compra',
+                                                                 'confirma', 'Voy a anotar que este cargo no es de esa factura, ni entera ni por partes, y no te lo vuelvo a preguntar.')));
+      end if;
+    elsif jsonb_array_length(v_sus) = 1 then
+      v_lin := format('De Operaciones: %s gastos%s%s.', jsonb_array_length(x), case when x->0->>'proveedor' is null then '' else format(' de «%s»', v_pro) end,
+                      case v_cl->>'clase' when 'foto' then ', de la misma foto (un recibo repartido)'
+                                          when 'factura' then format(', de la misma factura (%s)', x->0->>'num')
+                                          else format(', del mismo día (%s)', fn_bandeja_dia((x->0->>'fecha')::date)) end);
+      -- EL CASO CLARO, con un toque: el banco nombra al proveedor, son de los días de la compra, y son todos los de esa foto, de esa
+      -- factura o de ese día; y no hay otro cargo por ese mismo monto esperando. Lo demás se pregunta con «Sí» y «No»
+      v_ojo := concat_ws('', v_ojo,
+                 case when v_ent is not null
+                      then format(' Ojo: esa factura está anotada además entera (un gasto de %s, el %s). Es la misma compra: anúlalo en Operaciones.', v_usd, v_ent) end,
+                 case when jsonb_array_length(sf->'sumas') > 1
+                      then format(' Ojo: hay varios gastos iguales, y son %s maneras de sumarlo que dejan lo mismo en el libro.', jsonb_array_length(sf->'sumas'))
+                      when not (v_cl->>'entera')::boolean
+                      then case v_cl->>'clase' when 'dia' then ' Ojo: ese día anotaste además otros gastos de ese proveedor.'
+                                               when 'foto' then ' Ojo: esa foto tiene además otros gastos.'
+                                               else ' Ojo: esa factura tiene además otros gastos.' end end);
+      if v_ojo = '' then
+        return jsonb_build_object('accion', 'gasto', 'datos', v_el->0->'datos', 'texto', v_el->0->>'texto', 'fuente', 'app', 'sin_foto', true,
+          'porque', v_lin || ' Ninguno es de ' || v_usd || ', pero juntos suman eso, al centavo. No lo registro solo: varios gastos en un cargo te los pregunto siempre.'
+                    || case when v_mot = 'otro_total' then ' No le cambies el total a ninguno de esos recibos: están bien, es que son varios.' else '' end);
+      end if;
+      return jsonb_build_object('fuente', 'app', 'sin_foto', true, 'pill', '¿Son esos?',
+        'aviso', v_lin || ' Juntos suman ' || v_usd || ', justo este cargo.' || v_ojo || ' ¿Son esos?',
+        'elige', jsonb_build_array((v_el->0) || jsonb_build_object('boton', 'Sí, son esos gastos'), v_nob));
+    else
+      return jsonb_build_object('fuente', 'app', 'sin_foto', true, 'pill', '¿Cuáles son?',
+        'elige', v_el || jsonb_build_array(v_nob || jsonb_build_object('boton', 'Ninguno: es otra compra',
+                                                                       'confirma', 'Voy a anotar que este cargo no es de ninguno de esos gastos, y no te lo vuelvo a preguntar.')),
+        'aviso', format('Hay %s maneras de sumar %s con los gastos de «%s» que anotaste en Operaciones.%s ¿Cuáles son los de este cargo?',
+                        jsonb_array_length(v_sus), v_usd, v_pro,
+                        case when jsonb_array_length(v_sus) > 6 then ' Aquí van 6: si la tuya no está, corrige en Operaciones lo que sobre y toca «Casar otra vez».' else '' end) || v_ojo);
+    end if;
+  end if;
   -- (24-dic) YA HAY ALGO EN EL LIBRO POR ESTE MISMO MONTO que espera su cargo (casi siempre, el recibo con foto de otra compra
   -- igual). La puerta del banco no deja registrar este cargo hasta que eso se case, ni con un porqué: no se ofrece ningún botón que
   -- vaya a decir que no. Se dice qué hay y el camino que sí vale: «Casar otra vez» lo casa si solo puede ser un cargo, y si puede ser
@@ -5755,6 +6378,8 @@ begin
                                                '«Así es».', sf->>'no_compra')
                when 'sin_respaldo' then 'No lo registro solo: ' || v_nom || '. Si es la misma compra, toca «Así es».'
                when 'regla_borrador' then 'No lo registro solo: la regla de esa categoría está sin confirmar.'
+               -- (C-F47) la factura entera, con sus partes anotadas aparte, y las partes no son de este cargo
+               when 'partes' then format('No lo registro solo: esa factura está anotada además por partes (%s). Si este cargo es la factura entera, toca «Así es» y anula las partes en Operaciones.', e->>'partes')
                when 'zelle' then 'No lo registro solo: es un Zelle.'
                when 'otras_opciones' then 'No lo registro solo: el banco también lo ve como otra cosa (el pago a un proveedor): míralo en «Más opciones».'
                when 'mes_cerrado' then 'No lo registro solo: su mes ya está cerrado.'
@@ -5847,7 +6472,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) to authenticated;
-comment on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) is 'c17: (C-F43) la tarjeta de un cargo que cuadra (o casi) con un gasto de Operaciones sin foto: la recomendación «gasto» con su recibo, su obra y su CO (y por qué no entró solo), la pregunta con un botón por gasto si cuadran varios o si ese registro se deshizo, el aviso de lo que se le parece y no se une, {nota} si solo es algo que decir, o nulo. Con lo de ese cargo ya calculado (fn_bandeja_sin_foto_de) no hace las cuentas otra vez; sin ello, las hace para su cargo. No escribe nada. (Cierre de la revisión del 23-dic) La pregunta con un botón por gasto no nombra la obra ni el CO si la cuenta de ese gasto no los lleva (el botón lleva su nota); y la confirmación de «Es el que ya registré» dice con qué fecha quedan lo deshecho y el registro nuevo si el mes de aquel registro ya cerró.';
+comment on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) is 'c17: (C-F43) la tarjeta de un cargo que cuadra (o casi) con un gasto de Operaciones sin foto: la recomendación «gasto» con su recibo, su obra y su CO (y por qué no entró solo), la pregunta con un botón por gasto si cuadran varios o si ese registro se deshizo, el aviso de lo que se le parece y no se une, {nota} si solo es algo que decir, o nulo. Con lo de ese cargo ya calculado (fn_bandeja_sin_foto_de) no hace las cuentas otra vez; sin ello, las hace para su cargo. No escribe nada. (Cierre de la revisión del 23-dic) La pregunta con un botón por gasto no nombra la obra ni el CO si la cuenta de ese gasto no los lleva (el botón lleva su nota); y la confirmación de «Es el que ya registré» dice con qué fecha quedan lo deshecho y el registro nuevo si el mes de aquel registro ya cerró. (C-F47) Y la de varios gastos que lo suman: un toque si no hay duda, y si la hay se pregunta, siempre con su «no».';
 
 -- ---------------------------------------------------------------------
 -- 7c. (23-dic-2026, C-F44) EL GASTO DE OPERACIONES SIN FOTO CUYO CARGO YA
@@ -5889,6 +6514,12 @@ comment on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) is 'c17: (C-F43)
 --     cargo, un solo sitio por gasto); dos_cargos / dos_gastos; otra_obra,
 --     otro_co, otra_cuenta, partido (qué difiere); fecha_despues,
 --     mes_cerrado, conciliada, apagado (iguales, pero no se unen solos).
+--   · (24-dic, C-F47) EL CARGO QUE ES LA SUMA DE VARIOS GASTOS (por: suma; de
+--     fn_bandeja_suma, con foto o sin ella): un aviso por cargo, con «Sí, son
+--     esos gastos», uno por manera si hay varias, y «No, son otras compras». Si
+--     esa factura está anotada además entera, un solo aviso con las dos
+--     respuestas. No sale si c6 ya pregunta por ese cargo con «Es su recibo,
+--     repartido…».
 -- Devuelve {unir: [{recibo, movimiento, asiento, fecha, monto, descripcion,
 -- obra, texto}], avisos: [{recibo, por, texto, candidatos: [{movimiento,
 -- fecha, descripcion, numero, igual, difs, registrado: {obra, co, cuenta},
@@ -5933,6 +6564,11 @@ declare
   v_todos  jsonb;
   v_cf     text;
   v_nom    text;
+  v_sum    jsonb;
+  v_ents   jsonb := '{}'::jsonb;
+  v_ent    bigint;
+  v_ya     int;
+  v_van    int;
   c_cerr   constant text := ' El mes de ese cargo ya está cerrado: lo deshecho y el registro nuevo quedan con fecha del %s, el primer '
                             'día abierto.';
 begin
@@ -5942,14 +6578,18 @@ begin
     return c_nada;
   end if;
   -- (lo barato primero: sin ningún gasto que espere su foto, no hay nada que mirar)
-  if not exists (select 1 from puente_documentos d where d.tabla = 'recibos' and d.estado = 'pendiente' and d.codigo = 'sin_foto') then
-    return c_nada;
-  end if;
   select * into cfg from bandeja_config where id = 1;
   v_enc := coalesce(cfg.solo, false) and coalesce(cfg.solo_sin_foto, false);
   v_corte := coalesce((select max(pe.hasta) + 1 from periodos pe where pe.tipo = 'apertura'), date '2026-10-01');
+  -- (C-F47) LAS SUMAS de los cargos ya registrados, antes que nada: si el gasto que cuadra exacto es la factura ENTERA de unas partes que
+  -- también suman ese cargo, la pregunta es UNA (abajo), y el gasto entero no se une solo ni se pregunta aparte
+  select coalesce(jsonb_agg(jsonb_build_object('mov', s.movimiento, 'reg', s.registrado, 'partes', s.partes, 'otro', s.otro, 'entero', s.entero) order by s.n), '[]'::jsonb)
+    into v_sum
+    from fn_bandeja_suma(case when v_ms is not null then array(select (t.z#>>'{}')::uuid from jsonb_array_elements(v_ms) t(z)) end, null, true)
+         with ordinality s(movimiento, registrado, partes, clase, entera, lejos, otro, entero, n);
   for e in
-    with gastos as materialized (
+    with fp as materialized (select f.* from fn_puentes_factura_partes() f),
+         gastos as materialized (
            select r.id, round(r.total, 2) as total, coalesce(r.fecha, fn_fecha_miami(r.creado)) as fecha, btrim(r.proyecto_id) as proyecto_id,
                   p.nombre as obra, nullif(btrim(r.co), '') as co, mc.cuenta, nullif(btrim(r.proveedor), '') as proveedor,
                   lower(btrim(coalesce(r.metodo_pago, ''))) as metodo, nullif(btrim(r.ultimos4), '') is not null as dice_u4,
@@ -5976,7 +6616,9 @@ begin
                                 join asientos a on a.id = u.asiento_id
                                where u.recibo_id = r.id and u.suelto_el is null and u.origen <> 'no'
                                  and a.camino not in ('reverso', 'reverso_automatico')
-                                 and not exists (select 1 from asientos z where z.reversa_a = a.id and z.camino = 'reverso'))),
+                                 and not exists (select 1 from asientos z where z.reversa_a = a.id and z.camino = 'reverso'))
+              -- (C-F47) ni la factura entera cuyas partes ya entraron, ni la parte de una que ya entró entera
+              and not exists (select 1 from fp where fp.entero = r.id and fp.parte_dentro or fp.parte = r.id and fp.entero_dentro)),
          -- LOS CARGOS YA REGISTRADOS a mano, de esos montos: con su asiento vivo y sin enlace (ni en el asiento ni en la tabla; la
          -- fila sin soltar de un gasto que se anuló o ya no existe no cuenta: la puerta la suelta al unir)
          cargos as materialized (
@@ -6066,6 +6708,11 @@ begin
     -- (el alcance: solo lo pedido)
     continue when v_rs is not null and not (v_rs @> to_jsonb(e.id) or v_rs ? e.id::text);
     continue when v_ms is not null and not exists (select 1 from jsonb_array_elements(e.cands) t where v_ms ? (t->>'movimiento'));
+    -- (C-F47) la factura entera de unas partes que suman ese mismo cargo: se pregunta una vez, con las partes
+    if exists (select 1 from jsonb_array_elements(v_sum) z where z->'entero' = to_jsonb(e.id) and e.cands @> jsonb_build_array(jsonb_build_object('movimiento', z->>'mov'))) then
+      v_ents := v_ents || jsonb_build_object(e.id::text, true);
+      continue;
+    end if;
     v_n := jsonb_array_length(e.cands);
     c0 := e.cands->0;
     v_por := case
@@ -6200,11 +6847,85 @@ begin
       'candidatos', (select jsonb_agg(t - 'n_gastos' - 'mes_abierto' - 'conciliada' - 'asiento' - 'monto' - 'abre' - 'nombra' - 'no_compra' - 'compra') from jsonb_array_elements(e.cands) t),
       'botones', v_bot));
   end loop;
+  -- (C-F47) EL CARGO YA REGISTRADO A MANO QUE ES LA SUMA DE VARIOS GASTOS (sin foto, con foto esperando, o ya en el libro por su
+  -- recibo): se pregunta con un toque. «Sí» deshace aquel registro y lo pone otra vez con sus gastos, repartido por obra
+  for e in
+    select s.movimiento, mb.fecha, mb.monto, mb.descripcion, mb.desc_norm, a.numero, jsonb_agg(s.partes order by s.n) as sumas,
+           bool_or(s.otro) as otro, min(s.entero) as entero, k.tipo,
+           (select min(pa.desde) from periodos pa
+             where pa.tipo = 'mes' and pa.estado = 'abierto' and pa.desde > a.fecha_contable
+               and not exists (select 1 from periodos pe where pe.tipo = 'mes' and pe.estado = 'abierto' and a.fecha_contable between pe.desde and pe.hasta)) as abre
+      from (select (z.v->>'mov')::uuid as movimiento, (z.v->>'reg')::uuid as registrado, z.v->'partes' as partes, (z.v->>'otro')::boolean as otro,
+                   (z.v->>'entero')::bigint as entero, z.n
+              from jsonb_array_elements(v_sum) with ordinality z(v, n)) s
+      join movimientos_banco mb on mb.id = s.movimiento
+      join asientos a on a.id = s.registrado
+      join cuentas k on k.codigo = mb.cuenta
+     group by s.movimiento, mb.fecha, mb.monto, mb.descripcion, mb.desc_norm, a.numero, a.fecha_contable, k.tipo
+     order by mb.fecha, s.movimiento
+  loop
+    x := e.sumas->0;
+    -- (la misma foto en varios recibos que YA están en el libro: c6 lo pregunta arriba con su botón —«Es su recibo, repartido entre…»—, y al
+    -- deshacer el registro el banco los casaría solo. Una sola pregunta, la que tiene el botón que funciona)
+    continue when exists (select 1 from movimientos_banco q,
+                                        jsonb_array_elements(case when jsonb_typeof(q.propuesta->'opciones') = 'array' then q.propuesta->'opciones' else '[]'::jsonb end) o
+                           where q.id = e.movimiento and q.propuesta->>'motivo' = 'llego_su_ticket' and o->>'llamar' = 'fn_banco_casar_con');
+    continue when v_rs is not null and not exists (select 1 from jsonb_array_elements(e.sumas) g, jsonb_array_elements(g) y where v_rs @> jsonb_build_array(y->'recibo'))
+                                   and not coalesce(v_rs @> to_jsonb(e.entero), false);
+    -- (la entera, si también cuadra con ese cargo y nada de esa factura ha entrado: sale como otra respuesta)
+    v_ent := case when v_ents ? e.entero::text then e.entero end;
+    v_ya := (select count(*) from jsonb_array_elements(x) y where y ? 'libro');
+    select string_agg(format('%s a %s', fn_bandeja_usd((y->>'total')::numeric), y->>'obra'), ' y ' order by n) filter (where n <= 2)
+           || case when count(*) > 2 then format(' y %s más', count(*) - 2) else '' end
+      into v_g from jsonb_array_elements(x) with ordinality q(y, n);
+    v_van := (select max(z.van) from fn_bandeja_suma_maneras(e.sumas) z);
+    v_txt := case when v_van > 1
+                  then format('Hay %s maneras de sumar %s con los gastos de «%s» que anotaste en Operaciones: justo el cargo del %s que ya registraste a mano, sin ellos.',
+                              v_van, fn_bandeja_usd(abs(e.monto)), coalesce(nullif(left(x->0->>'proveedor', 40), ''), 'sin nombre'), fn_bandeja_dia(e.fecha))
+                  else format('%s gastos de «%s» que anotaste en Operaciones (%s) suman %s: justo el cargo del %s que ya registraste a mano, sin ellos.',
+                              case jsonb_array_length(x) when 2 then 'Dos' when 3 then 'Tres' else jsonb_array_length(x)::text end,
+                              coalesce(nullif(left(x->0->>'proveedor', 40), ''), 'sin nombre'), v_g, fn_bandeja_usd(abs(e.monto)), fn_bandeja_dia(e.fecha)) end
+             || case when v_ya > 0
+                         then format(' %s ya entró además por su recibo: ese dinero está dos veces en el libro hasta que me digas.',
+                                     case when v_ya = jsonb_array_length(x) then 'Todo eso' when v_ya = 1 then 'Uno' else v_ya::text end) else '' end
+             || case when v_ent is not null then '' when v_van > 6 then ' Aquí van 6: si la tuya no está, corrige en Operaciones lo que sobre. ¿Cuáles son?' when v_van > 1 then ' ¿Cuáles son?' else ' ¿Son esos?' end
+             || case when v_ent is not null then format(' Y esa misma factura la anotaste además entera (%s): es una sola compra, ¿cuál vale?', fn_bandeja_usd(abs(e.monto)))
+                     when e.entero is not null then format(' Ojo: esa factura está anotada además entera (el gasto %s): es la misma compra, anúlalo en Operaciones.', e.entero)
+                     else '' end
+             || case when coalesce(e.otro, false) then format(' Ojo: hay otro cargo de %s por esos días, y pueden ser de aquel.', fn_bandeja_usd(abs(e.monto))) else '' end
+             || case when fn_bandeja_recibo_nombra(x->0->>'proveedor', e.desc_norm) then ''
+                     else format(' Ojo: el banco escribe «%s», y no puedo asegurar que sea el mismo comercio.', btrim(coalesce(e.descripcion, ''))) end;
+    select jsonb_agg(jsonb_build_object(
+             'boton', case when v_ent is not null and c.van = 1 then 'Sus partes, cada una a su obra'
+                           when c.van = 1 then 'Sí, son esos gastos' else 'Son ' || c.boton end,
+             'op', jsonb_build_object('corrige', 'registro', 'recibos', c.ids), 'movimientos', jsonb_build_array(e.movimiento),
+             'confirma', format('Voy a deshacer el registro de ese cargo y a registrarlo otra vez con esos gastos: %s, cada uno a su obra. Lo de antes '
+                                'queda anulado y escrito.%s', c.boton, case when c.ya > 0 then ' Lo que ya entró por su recibo se queda como está.' else '' end) || case when e.abre is not null then format(c_cerr, fn_bandeja_dia(e.abre)) else '' end) order by c.n)
+      into v_bot
+      from (select z.n, (select jsonb_agg(y->'recibo') from jsonb_array_elements(z.partes) y) as ids, (select count(*) from jsonb_array_elements(z.partes) y where y ? 'libro') as ya,
+                   z.boton, z.van
+              from fn_bandeja_suma_maneras(e.sumas) z where z.k <= 6) c;
+    if v_ent is not null then
+      v_bot := v_bot || jsonb_build_array(jsonb_build_object(
+        'boton', 'La factura entera', 'op', jsonb_build_object('corrige', 'registro'), 'movimientos', jsonb_build_array(e.movimiento),
+        'confirma', 'Voy a dejar ese cargo con el gasto de la factura entera, en su obra. Si el registro dice otra cosa, lo deshago y lo pongo otra vez; lo de antes '
+                    'queda anulado y escrito. Las partes no entran: anúlalas en Operaciones.' || case when e.abre is not null then format(c_cerr, fn_bandeja_dia(e.abre)) else '' end));
+    end if;
+    v_av := v_av || jsonb_build_object(
+      'recibo', coalesce(to_jsonb(v_ent), x->0->'recibo'), 'por', 'suma', 'texto', v_txt, 'fecha', e.fecha, 'total', abs(e.monto), 'proveedor', x->0->>'proveedor',
+      'obra', (select string_agg(distinct y->>'obra', ', ') from jsonb_array_elements(x) y),
+      'candidatos', jsonb_build_array(jsonb_build_object('movimiento', e.movimiento, 'fecha', e.fecha, 'descripcion', e.descripcion, 'numero', e.numero)),
+      'botones', v_bot || jsonb_build_array(jsonb_build_object(
+        'boton', 'No, son otras compras', 'movimientos', jsonb_build_array(e.movimiento), 'pide_motivo', true,
+        'op', jsonb_build_object('no', true, 'recibos', (select jsonb_agg(distinct y->'recibo') from jsonb_array_elements(e.sumas) g, jsonb_array_elements(g) y)
+                                                                      || case when e.entero is not null then to_jsonb(array[e.entero]) else '[]'::jsonb end),
+        'confirma', 'El registro del cargo se queda como está, y esos gastos entran al libro aparte, cuando tengan su foto. Escribe por qué.')));
+  end loop;
   return jsonb_build_object('unir', v_unir, 'avisos', v_av);
 end $$;
 revoke execute on function public.fn_bandeja_en_banco(jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_en_banco(jsonb) to authenticated;
-comment on function public.fn_bandeja_en_banco(jsonb) is 'c17: (C-F44) LA REGLA del gasto de Operaciones sin foto cuyo cargo YA estaba registrado, calculada en el momento: {unir (los pares que se unen solos: un solo par, dicen lo mismo, el banco nombra al proveedor del gasto, es una compra, el gasto no es de después, mes abierto, sin conciliar y «entra solo» encendido), avisos (uno por gasto, con su motivo, su texto, sus candidatos y sus botones)}. p {recibos, movimientos} limita lo que devuelve. Solo lee.';
+comment on function public.fn_bandeja_en_banco(jsonb) is 'c17: (C-F44) LA REGLA del gasto de Operaciones sin foto cuyo cargo YA estaba registrado, calculada en el momento: {unir (los pares que se unen solos: un solo par, dicen lo mismo, el banco nombra al proveedor del gasto, es una compra, el gasto no es de después, mes abierto, sin conciliar y «entra solo» encendido), avisos (uno por gasto, con su motivo, su texto, sus candidatos y sus botones)}. p {recibos, movimientos} limita lo que devuelve. Solo lee. (C-F47) Y un aviso (por: suma) por cada cargo registrado a mano que es la suma de varios gastos.';
 
 -- LO QUE EDGAR CONTESTA DE UN GASTO Y SU CARGO YA REGISTRADO (fn_bandeja_unir):
 -- los botones de los avisos de fn_bandeja_en_banco y los de los renglones
@@ -6219,7 +6940,10 @@ comment on function public.fn_bandeja_en_banco(jsonb) is 'c17: (C-F44) LA REGLA 
 --                                    AHORA como otra compra: gasto.entro).
 --   {"no": true, "motivo": "…"}      «Son dos compras»: no se unen, ni solos
 --                                    ni se pregunta otra vez.
---   {"quita_no": true}               «Quitar» ese «no».
+--                                    (C-F47) Con "recibos": [...], un «no»
+--                                    por gasto: el cargo no es su suma.
+--   {"quita_no": true}               «Quitar» ese «no» (el de todos los
+--                                    gastos de aquel mismo toque).
 --   {"corrige": "registro"}          «Vale lo del gasto»: deshace el registro
 --                                    del cargo (como «Deshacer»: reverso, con
 --                                    su motivo; lo de «entra solo» de ese
@@ -6227,6 +6951,10 @@ comment on function public.fn_bandeja_en_banco(jsonb) is 'c17: (C-F44) LA REGLA 
 --                                    vez con su gasto, por la puerta de
 --                                    siempre (C-F43). Si lo segundo no se
 --                                    puede, no se hace NADA (todo o nada).
+--                                    (C-F47) Con "recibos": [...], con los
+--                                    gastos que lo suman: si todos tienen su
+--                                    foto, el cargo se cambia por sus recibos;
+--                                    si a alguno le falta, se registra otra vez.
 --   {"corrige": "gasto"}             «Vale lo registrado»: le pone al gasto,
 --                                    en Operaciones, la obra y el CO del
 --                                    registro (solo si eso es lo único que
@@ -6262,6 +6990,8 @@ declare
   v_cod    text;
   v_num    text;
   v_otro   uuid;
+  v_r      bigint;
+  v_h2     uuid;
 begin
   v_quien := fn_bandeja_quien();
   if p_mov is null or p_recibo is null then
@@ -6292,9 +7022,27 @@ begin
                     when v_res->'gasto'->>'codigo' = 'sin_foto' then 'Separado: el gasto espera su foto.'
                     else 'Separado: el gasto vuelve a esperar (le falta algo para entrar al libro: míralo en Operaciones).' end;
     elsif v_que = 'no' then
-      v_res := fn_banco_casar_con(p_mov, jsonb_build_object('recibo', p_recibo, 'no', true), v_mot);
-      v_txt := 'Anotado: son dos compras. No los uno ni te lo pregunto otra vez.';
+      -- (C-F47: de una suma, el «no» es de cada uno de sus gastos con ese cargo)
+      for v_r in select z::bigint from jsonb_array_elements_text(case when jsonb_typeof(op->'recibos') = 'array' then op->'recibos'
+                                                                       else jsonb_build_array(p_recibo) end) z order by 1 loop
+        v_res := fn_banco_casar_con(p_mov, jsonb_build_object('recibo', v_r, 'no', true), v_mot);
+      end loop;
+      -- (C-F50: el cargo que esperaba por ese recibo se mira otra vez, y su tarjeta deja de preguntar por él)
+      if exists (select 1 from movimientos_banco mm where mm.id = p_mov and mm.estado = 'pendiente') then
+        perform fn_banco_casar(p_mov);
+      end if;
+      v_txt := case when op ? 'recibos' then 'Anotado: ese cargo no es la suma de esos gastos. No te lo pregunto otra vez.'
+                    else 'Anotado: son dos compras. No los uno ni te lo pregunto otra vez.' end;
     elsif v_que = 'quita_no' then
+      -- (C-F47) el «no» de una suma es UNA respuesta: se quita el de todos los gastos que se contestaron en ese mismo toque
+      for v_r in select n.recibo_id from puente_en_banco n
+                  where n.movimiento_id = p_mov and n.origen = 'no' and n.suelto_el is null
+                    and n.creado_el = (select n0.creado_el from puente_en_banco n0
+                                        where n0.movimiento_id = p_mov and n0.recibo_id = p_recibo and n0.origen = 'no' and n0.suelto_el is null)
+                    and n.recibo_id <> p_recibo
+                  order by 1 loop
+        perform fn_banco_casar_con(p_mov, jsonb_build_object('recibo', v_r, 'quita_no', true), null);
+      end loop;
       v_res := fn_banco_casar_con(p_mov, jsonb_build_object('recibo', p_recibo, 'quita_no', true), null);
       v_txt := 'Quitado: ya no está dicho que son dos compras.';
     else
@@ -6307,10 +7055,34 @@ begin
         raise exception using errcode = 'MX008', message = 'Ese gasto de Operaciones ya no existe.';
       end if;
       if v_que = 'corrige_registro' then
-        if coalesce((v_ig->>'igual')::boolean, false) then
+        if coalesce((v_ig->>'igual')::boolean, false) and not (op ? 'recibos') then
           -- (ya dicen lo mismo: no hay nada que corregir, se unen)
           v_res := fn_banco_casar_con(p_mov, jsonb_build_object('recibo', p_recibo, 'une', 'toque'), null);
           v_txt := 'Unido: el gasto y el registro ya decían lo mismo. El libro no cambió.';
+        elsif op ? 'recibos' and not exists (select 1 from recibos rc where rc.estado = 'sin_foto' and to_jsonb(rc.id) in (select t.a from jsonb_array_elements(op->'recibos') t(a))) then
+          -- (C-F47) TODOS TIENEN YA SU FOTO: el registro a mano se cambia por ellos, como «Es su recibo». Cada uno queda en el libro con su
+          -- recibo, y sirve también con el mes cerrado o con la conciliación del banco ya confirmada
+          v_res := fn_banco_casar_con(p_mov, jsonb_build_object('lineas', (select jsonb_agg(jsonb_build_object('recibo', t.a)) from jsonb_array_elements(op->'recibos') t(a))),
+                                      coalesce(v_mot, 'Son los gastos de Operaciones que lo suman'));
+          v_txt := format('Corregido: el cargo quedó con sus %s recibos, cada uno en su obra. Lo de antes quedó anulado y escrito.', jsonb_array_length(op->'recibos'));
+          select * into m from movimientos_banco where id = p_mov;
+          perform set_config('mx_bandeja.escribe', 'bandeja_hechos', true);
+          update bandeja_hechos set deshecho_el = now(), deshecho_por = v_quien, deshecho_motivo = 'Llegaron sus recibos: lo registrado se cambió por ellos'
+           where movimiento_id = m.id and deshecho_el is null and asiento_id is distinct from m.asiento_id;
+          insert into bandeja_hechos (id, movimiento_id, accion, datos, texto, fuente, solo, memoria_clave, monto, asiento_id, corrio, por)
+          values (gen_random_uuid(), m.id, 'mano', jsonb_build_object('clase', m.casado_clase, 'recibos', op->'recibos'),
+                  format('Son %s gastos que anotaste en Operaciones, con sus recibos: %s.', jsonb_array_length(op->'recibos'), fn_bandeja_usd(abs(m.monto))),
+                  'recomendacion', false, fn_bandeja_contraparte(m.desc_norm, m.memo, m.monto, m.tipo_banco, m.cheque)->>'clave', m.monto, m.asiento_id, 'pantalla', v_quien)
+          returning id into v_h2;
+          perform set_config('mx_bandeja.escribe', '', true);
+          v_res := v_res || jsonb_build_object('hecho_id', v_h2);
+        elsif op ? 'recibos' and exists (select 1 from conciliaciones cc where cc.cuenta = m.cuenta and cc.estado = 'confirmada' and cc.tipo = 'normal' and cc.fecha_corte >= m.fecha) then
+          -- (C-F47) ese mes ya está conciliado y a alguno le falta su foto: con todas las fotos no hay que reabrir nada
+          raise exception using errcode = 'MX008',
+            message = format('El banco de esas fechas ya está conciliado. Para cambiarlo sin reabrir la conciliación, sube antes la foto que falta (%s) y '
+                             'contéstalo otra vez aquí. No cambié nada.',
+                             (select string_agg(format('el gasto de %s', fn_bandeja_usd(rc.total)), ' y ' order by rc.id) from recibos rc
+                               where rc.estado = 'sin_foto' and to_jsonb(rc.id) in (select t.a from jsonb_array_elements(op->'recibos') t(a))));
         else
           v_mot := coalesce(v_mot, 'Lo corrijo con lo que dice su gasto de Operaciones');
           select x.* into h from bandeja_hechos x
@@ -6321,16 +7093,22 @@ begin
           else
             perform fn_banco_descasar(m.id, v_mot);
           end if;
-          v_res := fn_bandeja_hacer(m.id, 'gasto', jsonb_build_object('recibo', p_recibo), jsonb_build_object('fuente', 'recomendacion'));
+          v_res := fn_bandeja_hacer(m.id, 'gasto', jsonb_strip_nulls(jsonb_build_object('recibo', p_recibo, 'recibos', op->'recibos')),
+                                    jsonb_build_object('fuente', 'recomendacion'));
           if not coalesce((v_res->>'hecho')::boolean, false) then
             -- (todo o nada: lo deshecho se queda como estaba)
             raise exception using errcode = 'MX008',
               message = 'No pude registrarlo otra vez con lo del gasto, así que no cambié nada. '
                         || coalesce(v_res->>'por_que', 'Mira ese cargo en Banco.');
           end if;
+          if op ? 'recibos' then
+            v_txt := format('Corregido: el cargo quedó registrado con sus %s gastos, cada uno en su obra. Lo de antes quedó anulado y escrito.',
+                            jsonb_array_length(op->'recibos'));
+          else
           select p.nombre into v_obra from recibos r join proyectos p on p.id = btrim(r.proyecto_id) where r.id = p_recibo;
           v_txt := format('Corregido: el cargo quedó registrado con lo del gasto (%s, «%s»). Lo de antes quedó anulado y escrito.',
                           coalesce(v_obra, 'su obra'), fn_bandeja_cuenta_llana(v_ig->>'cuenta_gasto'));
+          end if;
         end if;
       else
         if coalesce((v_ig->>'igual')::boolean, false) then
@@ -6402,7 +7180,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_unir(uuid, bigint, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_unir(uuid, bigint, jsonb) to authenticated;
-comment on function public.fn_bandeja_unir(uuid, bigint, jsonb) is 'c17: (C-F44) lo que el dueño contesta de un gasto de Operaciones sin foto y su cargo YA registrado: unirlos (el libro no se mueve), separarlos o decir que son dos compras (con su motivo), quitar ese «no», corregir el registro con lo del gasto (deshace y registra otra vez, todo o nada) o cambiar la obra del gasto por la del registro. Todo por las puertas del banco; lo que la regla no deja devuelve {hecho: false, por_que} sin cambiar nada. (Cierre de la revisión del 23-dic) Hecha la respuesta, los otros cargos pendientes cuya propuesta nombraba ese gasto se miran otra vez en ese momento (hasta 12; lo que falle al mirar no tumba la respuesta): su tarjeta deja de decir que parecen la compra de ese gasto.';
+comment on function public.fn_bandeja_unir(uuid, bigint, jsonb) is 'c17: (C-F44) lo que el dueño contesta de un gasto de Operaciones sin foto y su cargo YA registrado: unirlos (el libro no se mueve), separarlos o decir que son dos compras (con su motivo), quitar ese «no», corregir el registro con lo del gasto (deshace y registra otra vez, todo o nada) o cambiar la obra del gasto por la del registro. Todo por las puertas del banco; lo que la regla no deja devuelve {hecho: false, por_que} sin cambiar nada. (Cierre de la revisión del 23-dic) Hecha la respuesta, los otros cargos pendientes cuya propuesta nombraba ese gasto se miran otra vez en ese momento (hasta 12; lo que falle al mirar no tumba la respuesta): su tarjeta deja de decir que parecen la compra de ese gasto. (C-F47) Con recibos, lo mismo de los varios gastos que suman un cargo.';
 
 -- ---------------------------------------------------------------------
 -- 8. VALIDAR una acción de la LISTA CERRADA para un movimiento: lo que
@@ -6446,6 +7224,8 @@ comment on function public.fn_bandeja_opcion_pide(jsonb) is 'c17: lo que una opc
 -- Plaid, con el botón): el NÚMERO de una opción puede pasar a ser otra cosa
 -- entre que Edgar la lee y la toca. La huella viaja con lo que se enseñó y
 -- se compara al registrar: lo que se registra es lo que Edgar leyó, o nada.
+-- (24-dic, C-F48) Con los recibos que la pregunta enseñaba (vistos): si llega
+-- otro, ya no es la misma.
 create or replace function public.fn_bandeja_opcion_huella(p_opcion jsonb) returns text
 language sql immutable
 set search_path = public, pg_temp
@@ -6458,11 +7238,13 @@ as $$
              || coalesce((select '|pide:' || string_agg(e, ',' order by e)
                             from jsonb_array_elements_text(case when jsonb_typeof(p_opcion->'pide') = 'array' then p_opcion->'pide'
                                                                 else '[]'::jsonb end) e
-                           where e not in ('p_motivo', 'p_notas', 'p_partidas.motivo')), ''))
+                           where e not in ('p_motivo', 'p_notas', 'p_partidas.motivo')), '')
+             -- (C-F48) y LOS RECIBOS QUE LA PREGUNTA ENSEÑABA: si llegó otro, la tarjeta se lee otra vez
+             || coalesce('|vistos:' || (p_opcion->'vistos')::text, ''))
 $$;
 revoke execute on function public.fn_bandeja_opcion_huella(jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_opcion_huella(jsonb) to authenticated;
-comment on function public.fn_bandeja_opcion_huella(jsonb) is 'c17: la huella de una opción de c6 (la puerta que llama, sus argumentos y los datos que pide): lo que se registra es la opción que Edgar leyó, no la que haya hoy en ese número.';
+comment on function public.fn_bandeja_opcion_huella(jsonb) is 'c17: la huella de una opción de c6 (la puerta que llama, sus argumentos y los datos que pide): lo que se registra es la opción que Edgar leyó, no la que haya hoy en ese número. (C-F48) Con los recibos que la pregunta enseñaba.';
 
 -- Una opción de c6 dicha en llano: no la etiqueta corta de su botón («A
 -- 2100-2013 (Amex Business Gold)», «Cuota de ZZ Capital Uno»), sino lo que
@@ -7490,6 +8272,14 @@ begin
   select * into m from movimientos_banco where id = p_movimiento;
   case p_accion
     when 'gasto' then
+      -- (C-F47) CON LOS GASTOS QUE LO SUMAN: una línea por gasto; la cuenta, la obra, el CO y el monto los toma la puerta de cada uno
+      if jsonb_typeof(d->'recibos') = 'array' then
+        -- (si ya están TODOS en el libro por sus recibos, el cargo casa con ellos: ni un asiento más, y sirve con el mes cerrado)
+        if fn_bandeja_suma_lineas(m.cuenta, d->'recibos') is not null then
+          return fn_banco_casar_con(m.id, jsonb_build_object('lineas', fn_bandeja_suma_lineas(m.cuenta, d->'recibos')), p_motivo);
+        end if;
+        return fn_banco_clasificar(m.id, (select jsonb_agg(jsonb_build_object('recibo', t.a)) from jsonb_array_elements(d->'recibos') t(a)), p_motivo);
+      end if;
       -- (14-dic, C-F30) REPARTIDO ENTRE OBRAS: una línea por obra, con su parte (ya validadas: suman el cargo al centavo)
       if jsonb_typeof(d->'partes') = 'array' then
         return fn_banco_clasificar(m.id, (select jsonb_agg(jsonb_build_object('cuenta', d->>'cuenta', 'proyecto_id', t.a->>'proyecto_id',
@@ -9560,7 +10350,7 @@ begin
   -- (la recomendación con la obra y el CO de ese gasto, la pregunta si cuadran varios, o por qué no se une lo que se le parece).
   -- Antes que «ya subiste el recibo… le falta un dato»: a un gasto sin foto no le falta un dato. Si solo trae una nota (algo que
   -- se le parece y no se une), la tarjeta sigue como siempre y la nota se añade a su porqué
-  if m.monto < 0 and v_mot in ('ticket_en_bandeja', 'sin_ticket') then
+  if m.monto < 0 and v_mot in ('ticket_en_bandeja', 'sin_ticket', 'otro_total') then
     -- (23-dic, cierre de C-F43: fn_bandeja_leer calcula la regla una vez para toda la Bandeja y trae en p_ctx.sf lo de este cargo;
     -- un nulo dice que ya se miró y no hay nada: ni se pregunta)
     if not coalesce(p_ctx ? 'sf', false) then
@@ -9903,6 +10693,26 @@ begin
                     'cobro_que_lo_nombra', 'otro_lado_clasificado') and v_varias then
       -- (el pago de la tarjeta desde el banco, con dos tarjetas dadas de alta: ¿de cuál?)
       return fn_bandeja_elige(m.id);
+    elsif v_mot = 'varios_candidatos' and v_n = 1 and v_unica
+          and (select rc.id from asientos a join recibos rc on rc.id = (case when a.origen_id ~ '^-?[0-9]{1,18}$' then a.origen_id::bigint end)
+                where a.origen_tabla = 'recibos' and a.id::text = ops->0->'args'->'p_con'->'lineas'->0->>'asiento_id'
+                  and not fn_bandeja_recibo_nombra(rc.proveedor, m.desc_norm)) is not null then
+      -- (C-F50) EL ÚNICO RECIBO DE ESE MONTO, PERO EL BANCO NO NOMBRA A SU PROVEEDOR: se pregunta, con los dos nombres
+      return (select jsonb_build_object('fuente', 'app', 'pill', '¿Es su recibo?',
+                'aviso', format('Hay un recibo con foto de %s del %s%s, de la misma %s. El recibo dice «%s» y el banco escribe «%s»: no puedo '
+                                'asegurar que sea el mismo comercio. ¿Es su recibo?', fn_bandeja_usd(abs(m.monto)),
+                                fn_bandeja_dia(coalesce(rc.fecha, fn_fecha_miami(rc.creado))), coalesce(' (' || pj.nombre || ')', ''),
+                                case when (select kt.tipo from cuentas kt where kt.codigo = m.cuenta) = 'pasivo' then 'tarjeta' else 'cuenta del banco' end,
+                                coalesce(nullif(btrim(rc.proveedor), ''), 'sin nombre'), btrim(coalesce(m.descripcion, ''))),
+                'elige', jsonb_build_array(
+                  jsonb_build_object('boton', 'Sí, es su recibo', 'accion', 'banco', 'datos', jsonb_build_object('opcion', 0, 'huella', fn_bandeja_opcion_huella(ops->0)),
+                                     'texto', format('Es el recibo de «%s»: este cargo queda casado con él. El gasto ya está en el libro y no entra otra vez.',
+                                                     coalesce(nullif(btrim(rc.proveedor), ''), 'sin nombre'))),
+                  jsonb_build_object('boton', 'No, es otra compra', 'une', jsonb_build_object('movimiento', m.id, 'recibo', rc.id),
+                                     'op', jsonb_build_object('no', true, 'motivo', 'El recibo es de otro comercio'),
+                                     'confirma', 'Voy a anotar que ese recibo no es de este cargo, y no te lo vuelvo a preguntar.')))
+                from asientos a join recibos rc on rc.id = a.origen_id::bigint left join proyectos pj on pj.id = btrim(rc.proyecto_id)
+               where a.origen_tabla = 'recibos' and a.id::text = ops->0->'args'->'p_con'->'lineas'->0->>'asiento_id');
     elsif v_mot in ('pago_proveedor', 'deuda_propia', 'varios_candidatos') and v_n = 1 and v_unica then
       v_acc := 'banco'; v_dat := jsonb_build_object('opcion', 0); v_fte := 'banco';
     elsif coalesce((c->>'comision')::boolean, false) and abs(m.monto) <= 500 then
@@ -10175,7 +10985,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_recomendar(uuid, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_recomendar(uuid, jsonb) to authenticated;
-comment on function public.fn_bandeja_recomendar(uuid, jsonb) is 'c17: LA recomendación de un movimiento pendiente (una o ninguna): {accion de la lista cerrada, datos, texto llano, porque, fuente (banco, app, memoria, ia, nombre), pide_obra, pide_motivo, pide, propuesta_ia (la propuesta pendiente de c8 de la que sale: se aprueba por su camino)}, o {aviso}, o {aviso, elige} (c6 ofrece varias opciones igual de válidas: se pregunta cuál), o nulo. La primera opción de c6 solo se recomienda si es la única de su puerta que no pide un porqué; un depósito de un prestamista se propone como préstamo antes de mirar facturas, y lo que sale hacia uno se avisa (es su cuota) antes que lo recordado; dinero del propio Edgar, nunca como el cobro de un cliente; un cobro ya anotado que espera su depósito, antes que cualquier factura; un pagador recordado sin factura que cuadre, se pregunta; lo recordado de un comercio no vale si la descripción de ahora sugiere otra cosa; lo que Edgar deshizo de ese movimiento no se le propone otra vez; y la obra de ese día (la de las horas de la cuadrilla o la de la visita) solo en un cargo que puede llevarla (si no, obra_no dice por qué y la obra se pide); lo del cliente de un pagador que Edgar ya dijo, por el monto exacto, se recomienda aunque otra factura tenga ese monto (C-F33); y un pago en línea de QuickBooks, con lo que c6 encontró entre lo que QuickBooks marcó pagado (una, se recomienda; varias, se pregunta; ninguna, se dice), sin las tarifas ni el aviso de un procesador (C-F36); y lo recordado de una persona por Zelle como dinero de Edgar («mío») se propone con un toque, sin pedir el porqué, salvo que algo por cobrar case justo con el depósito: entonces se avisa y no se propone (C-F45). No escribe nada. (Cierre de la revisión del 23-dic) Lo recordado de un comercio dice «No entró solo porque ya lo deshiciste una vez» también si se deshizo en Banco; y el aviso de un depósito que casa justo con una factura que no está en el libro no manda a «El pago de una factura».';
+comment on function public.fn_bandeja_recomendar(uuid, jsonb) is 'c17: LA recomendación de un movimiento pendiente (una o ninguna): {accion de la lista cerrada, datos, texto llano, porque, fuente (banco, app, memoria, ia, nombre), pide_obra, pide_motivo, pide, propuesta_ia (la propuesta pendiente de c8 de la que sale: se aprueba por su camino)}, o {aviso}, o {aviso, elige} (c6 ofrece varias opciones igual de válidas: se pregunta cuál), o nulo. La primera opción de c6 solo se recomienda si es la única de su puerta que no pide un porqué; un depósito de un prestamista se propone como préstamo antes de mirar facturas, y lo que sale hacia uno se avisa (es su cuota) antes que lo recordado; dinero del propio Edgar, nunca como el cobro de un cliente; un cobro ya anotado que espera su depósito, antes que cualquier factura; un pagador recordado sin factura que cuadre, se pregunta; lo recordado de un comercio no vale si la descripción de ahora sugiere otra cosa; lo que Edgar deshizo de ese movimiento no se le propone otra vez; y la obra de ese día (la de las horas de la cuadrilla o la de la visita) solo en un cargo que puede llevarla (si no, obra_no dice por qué y la obra se pide); lo del cliente de un pagador que Edgar ya dijo, por el monto exacto, se recomienda aunque otra factura tenga ese monto (C-F33); y un pago en línea de QuickBooks, con lo que c6 encontró entre lo que QuickBooks marcó pagado (una, se recomienda; varias, se pregunta; ninguna, se dice), sin las tarifas ni el aviso de un procesador (C-F36); y lo recordado de una persona por Zelle como dinero de Edgar («mío») se propone con un toque, sin pedir el porqué, salvo que algo por cobrar case justo con el depósito: entonces se avisa y no se propone (C-F45). No escribe nada. (Cierre de la revisión del 23-dic) Lo recordado de un comercio dice «No entró solo porque ya lo deshiciste una vez» también si se deshizo en Banco; y el aviso de un depósito que casa justo con una factura que no está en el libro no manda a «El pago de una factura». (24-dic) También si varios gastos suman el cargo (C-F47); y si el banco no nombra al comercio del único recibo de ese monto, pregunta si es el suyo (C-F50).';
 
 
 -- ---------------------------------------------------------------------
@@ -10403,6 +11213,9 @@ comment on function public.fn_bandeja_grupo(text, text, jsonb, jsonb) is 'c17: u
 -- recibo esperando la respuesta de Edgar)}. La llama fn_bandeja_solo (al
 -- abrir la Bandeja y en la tarea de la base); corre aunque lo de «entra
 -- solo» esté apagado: no registra nada, solo pide a c6 que mire.
+-- (24-dic, C-F48) También mira otra vez el cargo cuando hay un recibo que su
+-- tarjeta no enseña. Primero lo que falta por mirar; el repaso de los que ya
+-- preguntan va al final y deja un tercio del reloj para lo ya contestado.
 create or replace function public.fn_bandeja_recibos(p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql
 set search_path = public, pg_temp
@@ -10412,13 +11225,16 @@ declare
   m      movimientos_banco;
   v_esp  int := 0;
   v_k    int := 0;
+  v_ini  timestamptz;
   v_fin  timestamptz;
   v_ids  uuid[] := '{}';
 begin
   perform fn_bandeja_quien();
-  v_fin := clock_timestamp() + make_interval(secs => least(greatest(coalesce(fn_bandeja_num(p->>'ms'), 1500), 50), 20000) / 1000.0);
+  v_ini := clock_timestamp();
+  v_fin := v_ini + make_interval(secs => least(greatest(coalesce(fn_bandeja_num(p->>'ms'), 1500), 50), 20000) / 1000.0);
   for r in
-    select distinct mb.id, x.libre
+    -- (primero lo que falta por mirar; el repaso de los que ya lo dicen y no tienen su recibo libre —«otro total», repartido— va al final)
+    select distinct mb.id, x.libre, mb.propuesta->>'motivo' is not distinct from 'llego_su_ticket' and not x.libre as repaso
       from bandeja_hechos h
       join movimientos_banco mb on mb.id = h.movimiento_id
      -- (barato: una línea libre de un recibo por ese monto en su cuenta, de esos días; si puede ser SU recibo lo decide c6)
@@ -10434,13 +11250,25 @@ begin
        and mb.monto < 0 and mb.fecha >= fn_fecha_miami(now()) - 120
        -- (o el que ya decía «llegó su recibo» y ya no tiene ninguno libre: su recibo casó con otro cargo, o se anuló)
        and (x.libre or mb.propuesta->>'motivo' = 'llego_su_ticket')
-     order by mb.id loop
-    exit when v_k > 0 and clock_timestamp() > v_fin;
+     order by repaso, mb.id loop
+    -- (y ese repaso deja siempre un tercio del tiempo para lo ya contestado, abajo)
+    exit when v_k > 0 and clock_timestamp() > v_fin - case when r.repaso then (v_fin - v_ini) / 3 else interval '0' end;
     v_k := v_k + 1;
     select * into m from movimientos_banco where id = r.id;
     -- (c6 ya lo tiene mirado y a la vista: no se le pide otra vez… salvo que el recibo que esperaba ya no esté libre: entonces c6 lo
     -- mira de nuevo y quita la marca, o la deja si el suyo es un recibo de otro total o repartido)
-    if m.propuesta->>'motivo' is distinct from 'llego_su_ticket' or not r.libre then
+    -- (C-F48: o que haya llegado OTRO que la tarjeta no enseña —ni está en su propuesta ni lo descartó Edgar—: se mira otra vez)
+    if m.propuesta->>'motivo' is distinct from 'llego_su_ticket' or not r.libre
+       or exists (select 1 from asiento_lineas l join asientos a on a.id = l.asiento_id
+                   where l.cuenta = m.cuenta and l.monto = m.monto and a.origen_tabla = 'recibos'
+                     and a.fecha_contable between m.fecha - 70 and m.fecha + 35 and a.camino not in ('reverso', 'reverso_automatico')
+                     and not exists (select 1 from asientos z where z.reversa_a = a.id)
+                     and not exists (select 1 from banco_casado_lineas bl where bl.asiento_id = l.asiento_id and bl.orden = l.orden and bl.vigente)
+                     and not (coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (l.asiento_id::text || ':' || l.orden))
+                     and not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(m.propuesta->'tickets') = 'array' then m.propuesta->'tickets' else '[]'::jsonb end) t
+                                      where t->>'asiento_id' = l.asiento_id::text and (t->>'orden')::int = l.orden)
+                     and not exists (select 1 from puente_en_banco n where n.origen = 'no' and n.suelto_el is null and n.movimiento_id = m.id
+                                                                       and n.recibo_id::text = a.origen_id)) then
       begin
         perform fn_banco_casar(r.id);
       exception when others then
@@ -10492,7 +11320,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_recibos(jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_recibos(jsonb) to authenticated;
-comment on function public.fn_bandeja_recibos(jsonb) is 'c17: el recibo que llega después de registrar su cargo en la Bandeja: le pide a c6 que lo mire, para que salga arriba con «Es su recibo» / «Es otra compra». No cambia nada sola (lo que Edgar contestó solo lo cambia él, de un toque): devuelve {esperan}.';
+comment on function public.fn_bandeja_recibos(jsonb) is 'c17: el recibo que llega después de registrar su cargo en la Bandeja: le pide a c6 que lo mire, para que salga arriba con «Es su recibo» / «Es otra compra». No cambia nada sola (lo que Edgar contestó solo lo cambia él, de un toque): devuelve {esperan}. (C-F48) Mira también el cargo con un recibo que su tarjeta no enseña, y primero lo nuevo.';
 
 -- LA RUTINA QUE REGISTRA SOLA. Primero, los recibos que llegaron después
 -- (fn_bandeja_recibos: se miran siempre, para que salgan arriba con sus dos
@@ -12053,6 +12881,8 @@ comment on function public.fn_bandeja_grupo_rec(text, text, boolean, jsonb) is '
 -- gasto se anuló en Operaciones lo dice (`anulado`, que solo sale entonces).
 -- tiene_foto es otra cosa: el gasto ya no espera su foto, y si se separa
 -- entra al libro en ese momento; de uno anulado no, porque no entra.
+-- (24-dic, C-F47) Los «no» de un mismo toque (los de los gastos de una suma, con
+-- la misma hora: la pone c3) son un renglón, con un solo «Quitar».
 create or replace function public.fn_bandeja_uniones(p_origenes text[]) returns table (el timestamptz, o jsonb)
 language plpgsql stable
 set search_path = public, pg_temp
@@ -12066,8 +12896,9 @@ begin
                                        'tiene_foto', x.foto, 'anulado', case when x.anulado then true end),
            'movimiento_id', u.movimiento_id, 'fecha', mb.fecha, 'monto', mb.monto, 'descripcion', mb.descripcion,
            'texto', case u.origen
-                      when 'no' then format('Dijiste que el gasto%s del %s y el cargo del %s son dos compras.',
-                                            coalesce(' de ' || x.proveedor, ''), fn_bandeja_dia(x.fecha), fn_bandeja_dia(mb.fecha))
+                      when 'no' then case when u.varios is not null then format('Dijiste que el cargo del %s por %s no es de estos gastos%s: %s.', fn_bandeja_dia(mb.fecha),
+                                                                                fn_bandeja_usd(abs(mb.monto)), coalesce(' de ' || x.proveedor, ''), u.varios) else format('Dijiste que el gasto%s del %s y el cargo del %s son dos compras.',
+                                            coalesce(' de ' || x.proveedor, ''), fn_bandeja_dia(x.fecha), fn_bandeja_dia(mb.fecha)) end
                       when 'toque' then format('Gasto%s que anotaste en Operaciones el %s (%s): dijiste que es el cargo del %s que ya '
                                                'estaba registrado. No moví el libro.', coalesce(' de ' || x.proveedor, ''),
                                                fn_bandeja_dia(x.fecha), coalesce(p.nombre, 'sin obra'), fn_bandeja_dia(mb.fecha))
@@ -12078,7 +12909,14 @@ begin
                                        else '; si subes su foto queda como comprobante' end) end
                     || case when x.anulado then ' Ojo: ese gasto está anulado en Operaciones.' else '' end,
            'el', u.creado_el, 'asiento', a.numero))
-    from puente_en_banco u
+    -- (C-F47) LO QUE SE CONTESTÓ EN UN SOLO TOQUE —el «no» de los gastos de una suma— es un renglón, con su único «Quitar»
+    from (select u0.*, v.varios
+            from puente_en_banco u0
+            left join lateral (select string_agg(fn_bandeja_usd(r1.total), ' y ' order by n1.recibo_id) as varios, min(n1.recibo_id) as primero, count(*) as n
+                                 from puente_en_banco n1 join recibos r1 on r1.id = n1.recibo_id
+                                where u0.origen = 'no' and n1.origen = 'no' and n1.suelto_el is null and n1.movimiento_id = u0.movimiento_id
+                                  and n1.creado_el = u0.creado_el having count(*) > 1) v on true
+           where v.n is null or u0.recibo_id = v.primero) u
     join movimientos_banco mb on mb.id = u.movimiento_id
     join recibos r on r.id = u.recibo_id
     left join proyectos p on p.id = btrim(r.proyecto_id)
@@ -12098,14 +12936,14 @@ begin
      and ((u.creado_el > now() - interval '14 days'
            and (u.origen = 'no' or (mb.estado = 'casado' and mb.asiento_id = u.asiento_id)))
           or (u.origen <> 'no'
-              and (u.sello is distinct from fn_puentes_en_banco_sello(u)
+              and (u.sello is distinct from fn_puentes_en_banco_sello((select u9 from puente_en_banco u9 where u9.id = u.id))
                    or not (mb.estado = 'casado' and mb.asiento_id is not distinct from u.asiento_id)
                    or (r.estado is distinct from 'anulado'
                        and not coalesce((fn_puentes_en_banco_igual(u.recibo_id, u.asiento_id)->>'igual')::boolean, false)))));
 end $$;
 revoke execute on function public.fn_bandeja_uniones(text[]) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_uniones(text[]) to authenticated;
-comment on function public.fn_bandeja_uniones(text[]) is 'c17: (C-F44) los renglones de las uniones de un gasto de Operaciones con su cargo ya registrado (por la rutina: solo; con el toque del dueño: toque) y de los pares de los que dijo «son dos compras» (no), de los últimos 14 días y mientras valgan (o más viejas, si tienen en rojo el cuadre 26), para fn_bandeja_leer. Solo lee.';
+comment on function public.fn_bandeja_uniones(text[]) is 'c17: (C-F44) los renglones de las uniones de un gasto de Operaciones con su cargo ya registrado (por la rutina: solo; con el toque del dueño: toque) y de los pares de los que dijo «son dos compras» (no), de los últimos 14 días y mientras valgan (o más viejas, si tienen en rojo el cuadre 26), para fn_bandeja_leer. Solo lee. (C-F47) Los «no» de un mismo toque, en un renglón.';
 
 create or replace function public.fn_bandeja_leer(p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql stable
@@ -12521,6 +13359,8 @@ begin
                                                          then g.solo_ultimo->'fallidas' else '[]'::jsonb end) y(e)
             join movimientos_banco mb on mb.id::text = y.e->>'movimiento_id' and mb.estado = 'pendiente'
            where g.id = 1 and not (y.e ? 'recibo')) q;
+  -- (24-dic, C-F47) las filas del control que aquí no se enseñan y que cuestan (las de las sumas) no se calculan: `leer`
+  perform set_config('mx_bandeja.control', 'leer', true);
   select coalesce(jsonb_agg(jsonb_build_object('orden', k.orden, 'nivel', k.nivel, 'texto', k.texto) order by k.orden), '[]'::jsonb) into v_ctl
     from (select t.orden, t.nivel,
                  case t.orden
@@ -12548,6 +13388,7 @@ begin
                    else 'El control de la Bandeja no cuadra: no registres nada más desde aquí hasta que se revise.' end as texto
             from fn_bandeja_control() t
            where not t.ok and t.orden in (10, 20, 25, 26, 30, 40, 50, 60, 70, 80)) k;
+  perform set_config('mx_bandeja.control', '', true);
   select v_ctl || coalesce(jsonb_agg(jsonb_build_object('orden', 75, 'nivel', 'aviso', 'texto', format(
            '%s de un préstamo de %s que todavía no está dado de alta en la app. Darlo de alta no se hace desde aquí: pídeselo a quien te '
            'lleva la app (una vez, con su contrato). Desde entonces sus cuotas se reparten solas entre lo que baja la deuda y los '
@@ -12847,6 +13688,50 @@ as $$
                          and not exists (select 1 from asientos z where z.reversa_a = a.id and z.camino = 'reverso')) e
                where e.que is not null) t
       union all
+      -- 27 (C-F47): NINGÚN CARGO REGISTRADO A MANO ES ADEMÁS LA SUMA DE GASTOS QUE YA ENTRARON POR SU RECIBO: ese dinero está dos veces.
+      --     Mientras los gastos no han entrado (esperan su foto, o frenados por la suma) no hay nada doble: es el aviso 67
+      --     (La Bandeja no enseña del control ni esta fila ni la 28, la 67, la 68 y la 69 —las sumas las enseña con sus botones, de
+      --     fn_bandeja_en_banco—: cuando pregunta ella, `leer`, no se calculan. Hacían la regla de las sumas otra vez en CADA llamada)
+      select t.o, t.c, t.v, t.n = 0, t.n, 0, case when t.n > 0 then t.d || ' → contéstalo en la Bandeja: sale arriba, con sus botones' end
+        from (select q.o, q.c, q.v, count(z.que) as n, left(string_agg(z.que, '; '), 1200) as d
+                from (values (27, 'bandeja: ningún cargo registrado a mano está además en sus gastos sueltos (una suma)', 'cuadre', true),
+                             (67, 'bandeja: ningún cargo registrado a mano espera que digas si es la suma de varios gastos', 'aviso', false)) q(o, c, v, dentro)
+                left join (select s.movimiento,
+                                  format('%s %s = gastos %s', mb.fecha, mb.monto, (select string_agg(y->>'recibo', ' + ' order by y->>'recibo') from jsonb_array_elements(s.partes) y)) as que,
+                                  exists (select 1 from jsonb_array_elements(s.partes) y join asientos ap on ap.origen_tabla = 'recibos' and ap.origen_id = y->>'recibo'
+                                           where ap.camino not in ('reverso', 'reverso_automatico')
+                                             and not exists (select 1 from asientos z where z.reversa_a = ap.id and z.camino = 'reverso')) as dentro
+                             from fn_bandeja_suma(null, null, true) s join movimientos_banco mb on mb.id = s.movimiento) z on z.dentro = q.dentro
+               group by q.o, q.c, q.v) t
+       where coalesce(current_setting('mx_bandeja.control', true), '') <> 'leer'
+      union all
+      -- 28 (C-F47): NINGUNA FACTURA ESTÁ EN EL LIBRO ENTERA Y ADEMÁS POR PARTES (fn_puentes_factura_partes, de c3): ese dinero está dos veces.
+      -- 69 (aviso): y el lado que sobra, cuando el otro ya entró, no se queda esperando para siempre sin que se diga
+      select t.o, t.c, t.v, t.n = 0, t.n, 0, case when t.n > 0 then t.d || t.que end
+        from (select 28 as o, 'bandeja: ninguna factura está en el libro entera y además por partes' as c, 'cuadre' as v, count(*) as n,
+                     left(string_agg(format('la entera es el recibo %s; las partes, %s', z.entero, z.ps), '; '), 1200) as d,
+                     ' → anula en Operaciones el lado que no vale' as que
+                from (select f.entero, string_agg(f.parte::text, ' + ' order by f.parte) as ps from fn_puentes_factura_partes() f group by f.entero
+                      having bool_or(f.entero_dentro) and bool_or(f.parte_dentro)) z
+              union all
+              select 69, 'bandeja: ningún gasto espera siendo la misma factura que otros que ya entraron', 'aviso', count(*),
+                     left(string_agg(case when z.ed then format('las partes %s son de una factura que ya entró entera (recibo %s)', z.ps, z.entero)
+                                          else format('el recibo %s es la factura entera de unas partes que ya entraron (%s)', z.entero, z.ps) end, '; '), 1200),
+                     ' → es la misma compra: anúlalo en Operaciones'
+                from (select f.entero, bool_or(f.entero_dentro) as ed, string_agg(f.parte::text, ' + ' order by f.parte) as ps from fn_puentes_factura_partes() f group by f.entero
+                      having bool_or(f.entero_dentro) <> bool_or(f.parte_dentro)) z) t
+       where coalesce(current_setting('mx_bandeja.control', true), '') <> 'leer'
+      union all
+      -- 68 (aviso, C-F47): NINGÚN RECIBO CON FOTO ESPERA POR UNA SUMA QUE NO SE PREGUNTA EN NINGÚN SITIO: lo que c3 dejó en en_suma tiene que
+      --     estar en una de las sumas de HOY (el aviso 67 y las tarjetas salen de ahí mismo)
+      select 68, 'bandeja: ningún recibo con foto espera por una suma que ya no es', 'aviso', t.n = 0, t.n, 0,
+             case when t.n > 0 then t.d || ' → toca «Casar otra vez» en la Bandeja: entran al libro' end
+        from (select count(*) as n, left(string_agg('recibo ' || d.documento_id, ', ' order by d.documento_id), 600) as d
+                from puente_documentos d
+               where d.tabla = 'recibos' and d.estado = 'pendiente' and d.codigo = 'en_suma'
+                 and not exists (select 1 from fn_bandeja_suma(null, null, true) s cross join lateral jsonb_array_elements(s.partes) y where y->>'recibo' = d.documento_id)) t
+       where coalesce(current_setting('mx_bandeja.control', true), '') <> 'leer'
+      union all
       -- 30: una propuesta del «Dímelo» aprobada tiene su registro
       select 30, 'bandeja: cada propuesta aprobada del «Dímelo» tiene su registro', 'cuadre', t.n = 0, t.n, 0,
              case when t.n > 0 then format('%s propuesta(s) aprobada(s) sin su registro en bandeja_hechos', t.n) end
@@ -12997,7 +13882,7 @@ as $$
 $$;
 revoke execute on function public.fn_bandeja_control() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_control() to authenticated;
-comment on function public.fn_bandeja_control() is 'c17: el control de la Bandeja nueva: la configuración, que nada entró solo fuera de lo permitido (nunca algo de obra), que cada propuesta aprobada tiene su registro, los permisos, que la puerta de la IA de antes trae el freno del prestamista (45, C-F3) y las reglas «que entre solo» (cuadres), y lo registrado que se des-casó por fuera, los recibos que llegaron después y esperan, los préstamos sin dar de alta, la tarea y lo de la IA que quedó abierto en lo ya registrado (avisos).';
+comment on function public.fn_bandeja_control() is 'c17: el control de la Bandeja nueva: la configuración, que nada entró solo fuera de lo permitido (nunca algo de obra), que cada propuesta aprobada tiene su registro, los permisos, que la puerta de la IA de antes trae el freno del prestamista (45, C-F3) y las reglas «que entre solo» (cuadres), y lo registrado que se des-casó por fuera, los recibos que llegaron después y esperan, los préstamos sin dar de alta, la tarea y lo de la IA que quedó abierto en lo ya registrado (avisos). (C-F47) Y que ningún cargo registrado a mano esté además en sus gastos sueltos, ni una factura entera y por partes (27 y 28, cuadres); con las sumas por contestar y los recibos que esperan de más (67, 68 y 69, avisos).';
 
 drop view if exists public.v_bandeja_control;
 create view public.v_bandeja_control with (security_invoker = true) as

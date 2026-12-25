@@ -124,6 +124,45 @@
 #     · la regla nueva, sola, cabe en el reloj de leer;
 #     · la rutina une sola los tres que dicen lo mismo, sin un asiento más.
 #
+#   (24-dic, C-F47) EL CARGO QUE ES LA SUMA DE VARIOS GASTOS, con lo que más
+#   trabajo le da a la regla nueva (c17, fn_bandeja_suma). Dos montajes, cada
+#   uno en su copia de la base (la de la semilla de la fase 19, antes del
+#   volumen: ${bd}_lleno, que se borra), para no cambiar nada de lo de arriba:
+#     a) OCHO GASTOS POR TIENDA Y DÍA: el grupo lleno (ocho es lo más que la
+#        regla prueba juntos). Seis tiendas, y uno de cada diez cargos es la
+#        suma de tres de esos gastos. Primero diez días (480 gastos y 150
+#        cargos), con los topes de la casa: la regla y el lote de la lectura,
+#        no más de 0,8 s, y ninguna llamada de leer por partes tampoco.
+#        Después, EL EXTREMO: noventa días (4.320 gastos y 1.000 cargos,
+#        muy lejos de lo real): la regla para todos, no más de 2 s; el lote
+#        y abrir la Bandeja con el reloj de fábrica, no más de 4 s; un cargo
+#        o un recibo solos (lo que se mira al registrar), 0,8 s. Caza el
+#        fallo que tuvo el prototipo (el planificador cruzaba todos los
+#        gastos con todos: 10,5 s la regla y 12,7 s abrir la Bandeja; aquí,
+#        sin el «enable_nestloop = off» de la regla, pasa del minuto). Y en
+#        los dos salen TODAS las sumas puestas.
+#        NO se exige que leer por partes termine: con 48 gastos sin foto al
+#        día, el lote apenas cabe en el reloj de leer, cada llamada
+#        recomienda muy poco y hacen falta decenas. Con la capa de antes
+#        pasa igual; se informa.
+#     b) EL MISMO NÚMERO DE FACTURA EN MUCHOS RECIBOS: una tienda que pone el
+#        número de cuenta del cliente en todos (750 recibos, cinco al día) y
+#        veinte con su pedido abierto (diez recibos cada una, ocho de hace
+#        más de cincuenta días). Con más de veinte, ese número no junta nada
+#        y manda el día; con diez, junta solo los dos de esta semana.
+#        Ochenta cargos, suma de dos gastos cada uno (dieciséis, ya
+#        registrados a mano): salen los ochenta; la regla dice lo mismo para
+#        todos a la vez, cargo a cargo y recibo a recibo; y ninguna llamada
+#        pasa de 0,8 s, tampoco guardar la foto de uno de esos gastos (la
+#        de una parte de un cargo ya registrado a mano espera la respuesta;
+#        la de otro gasto entra al libro).
+#   Los tiempos de la regla, del lote y de abrir la Bandeja se toman tres
+#   veces y vale el mejor: con la máquina ocupada cambian mucho con el mismo
+#   código (abrir la Bandeja del extremo con 1.500 cargos, de 2,7 a 4,3 s;
+#   por eso el extremo lleva 1.000). Lo que no conteste en dos minutos se
+#   corta y sale en rojo.
+#   SOLO_SUMA=1 ./c17-volumen.sh <plantilla> [bd]: solo estos dos montajes.
+#
 # Salida: 0 todo bien · 1 algo falla · 2 no se pudo cargar. Borra su base
 # al terminar (con CONSERVAR=1 la deja). Marcas de comercios corrientes y
 # nombres inventados («ZZ …»); nada de producción.
@@ -139,6 +178,10 @@ for x in "$PLANTILLA" "$BD"; do
   [[ "$x" =~ ^[a-z][a-z0-9_]{0,62}$ ]] || { echo "Nombre de base inválido: '$x'" >&2; exit 64; }
 done
 case "$BD" in postgres|template0|template1|"$PLANTILLA") echo "No se toca la base '$BD'." >&2; exit 64;; esac
+# (24-dic, C-F47) la copia de los montajes de la suma de varios gastos
+BD_PRINCIPAL="$BD"
+BD_SUMA="${BD:0:56}_lleno"
+[ "$BD_SUMA" != "$PLANTILLA" ] || { echo "No se toca la base '$BD_SUMA'." >&2; exit 64; }
 
 # Como en producción, a la velocidad del banco
 PROD_LLAMADA_MS=800
@@ -158,9 +201,9 @@ ed() { PGPASSWORD=editor_sql psql -X -q -At -h "${PGHOST:-127.0.0.1}" -p "${PGPO
 TMP="$(mktemp -d)"
 chmod 755 "$TMP"
 if [ "${CONSERVAR:-0}" = "1" ]; then
-  trap 'echo "(La base $BD y $TMP quedan: borrarlas a mano)"' EXIT
+  trap 'echo "(Las bases $BD_PRINCIPAL y $BD_SUMA, y $TMP, quedan: borrarlas a mano)"' EXIT
 else
-  trap 'su_psql -d postgres -c "drop database if exists \"$BD\" with (force)" >/dev/null 2>&1; rm -rf "$TMP"' EXIT
+  trap 'for b in "$BD_PRINCIPAL" "$BD_SUMA"; do su_psql -d postgres -c "drop database if exists \"$b\" with (force)" >/dev/null 2>&1; done; rm -rf "$TMP"' EXIT
 fi
 
 malos=0
@@ -747,6 +790,267 @@ mide_todo() {  # mide_todo <cuántos, para decirlo> <llamadas de leer que se adm
   revisa "ningún cuadre de la Bandeja en rojo" "0" "$(dato "$f-control.out" rojos)"
   [ "$ms" -le "$PROD_LLAMADA_MS" ] && echo "ok   el control contesta en $ms ms" || { echo "FALLA: el control tardó $ms ms (tope $PROD_LLAMADA_MS)"; malos=1; }
 }
+
+# (24-dic, C-F47) EL CARGO QUE ES LA SUMA DE VARIOS GASTOS (ver arriba): dos montajes, cada uno en su copia de la base de la semilla
+cat > "$TMP/lleno-obras.sql" <<'SQL'
+\set ON_ERROR_STOP 1
+insert into proyectos (id, tipo, nombre, cliente, estado) values
+  ('zzv17-lleno-a', 'residencial', 'ZZ VOLUMEN Lleno A', 'ZZ Volumen Cliente LLC', 'ejecucion'),
+  ('zzv17-lleno-b', 'residencial', 'ZZ VOLUMEN Lleno B', 'ZZ Volumen Cliente LLC', 'ejecucion'),
+  ('zzv17-lleno-c', 'residencial', 'ZZ VOLUMEN Lleno C', 'ZZ Volumen Cliente LLC', 'ejecucion') on conflict (id) do nothing;
+insert into cuentas (codigo, nombre, nombre_en, tipo, saldo_normal, imputable, regla_obra, regla_cost_code)
+values ('2100-9916', 'c17-volumen: tarjeta de los grupos', 'c17-volumen card', 'pasivo', 'haber', true, 'prohibida', 'prohibida') on conflict (codigo) do nothing;
+select fn_tarjeta_alta('9916', '2100-9916', 'c17-volumen: tarjeta de los grupos') is not null as tarjeta;
+select count(*) as mapeos from (select fn_mapeo_categoria('material', '5100') union all select fn_mapeo_metodo_pago('credito', 'tarjeta')) z;
+SQL
+cat > "$TMP/lleno.sql" <<'SQL'
+\set ON_ERROR_STOP 1
+select set_config('vol.d0', :'d0', false) is not null as a, set_config('vol.d1', :'d1', false) is not null as b,
+       set_config('vol.c0', :'c0', false) is not null as c, set_config('vol.c1', :'c1', false) is not null as d;
+do $$
+declare
+  c_d0 int := current_setting('vol.d0')::int; c_d1 int := current_setting('vol.d1')::int;   -- los días de gastos (0 es ayer)
+  c_c0 int := current_setting('vol.c0')::int; c_c1 int := current_setting('vol.c1')::int;   -- los cargos
+  v_d text := (select id::text from perfiles where rol = 'dueno' and coalesce(activo, true) order by creado limit 1);
+  v_hoy date := fn_fecha_miami(now()) - 1; v_n int;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', v_d, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claim.sub', v_d, true);
+  -- ocho gastos sin foto por tienda y día, en seis tiendas y tres obras (los montos, revueltos: en progresión saldrían sumas por todas partes)
+  insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, num_recibo)
+  overriding system value
+  select -171000000 - ((d * 6 + t) * 8 + k), 'zzv17-lleno-' || (array['a', 'b', 'c'])[1 + (d + t + k) % 3], null,
+         round((20 + (('x' || substr(md5('gasto ' || ((d * 6 + t) * 8 + k)), 1, 7))::bit(28)::int % 48000) / 100.0)::numeric, 2),
+         'ZZ Grupo ' || (array['Alamo', 'Bruma', 'Cobre', 'Duna', 'Espiga', 'Fresno'])[1 + t] || ' Supply', 'c17-volumen: grupo lleno', 'sin_foto',
+         v_d::uuid, (v_hoy - d + time '12:00') at time zone 'America/New_York', v_hoy - d, 'material', 'credito', null, null
+    from generate_series(c_d0, c_d1) d cross join generate_series(0, 5) t cross join generate_series(0, 7) k;
+  get diagnostics v_n = row_count;
+  -- los cargos de esas tiendas: cuarenta al día; uno de cada diez es la suma de tres gastos de un grupo
+  for i in 0 .. (c_c1 - c_c0) / 500 loop
+    perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '2100-9916', 'nombre', 'Plaid · c17-volumen · grupos ' || c_c0 || '-' || i, 'filas',
+      (select jsonb_agg(jsonb_build_object('id', 'ZZV17-LL-' || g, 'fecha', x.f::text, 'plaid_monto', coalesce(case when g % 10 = 0 then
+                 (select sum(r.total) from recibos r where r.id in (-171000000 - ((x.dd * 6 + x.t) * 8 + 1), -171000000 - ((x.dd * 6 + x.t) * 8 + 4), -171000000 - ((x.dd * 6 + x.t) * 8 + 6))) end,
+                 round((25 + (('x' || substr(md5('cargo ' || g), 1, 7))::bit(28)::int % 90000) / 100.0)::numeric, 2))::text,
+               'descripcion', 'ZZ GRUPO ' || (array['ALAMO', 'BRUMA', 'COBRE', 'DUNA', 'ESPIGA', 'FRESNO'])[1 + x.t] || ' SUPPLY 0042 OCALA FL', 'tipo', 'DEBIT', 'pendiente', false))
+         from generate_series(c_c0 + i * 500, least(c_c0 + i * 500 + 499, c_c1)) g
+        cross join lateral (select least(g / 40, c_d1) as dd, (g / 10) % 6 as t, v_hoy - least(g / 40, c_d1) as f) x)));
+  end loop;
+  raise notice 'LLENO % gastos y % cargos más', v_n, c_c1 - c_c0 + 1;
+end $$;
+SQL
+cat > "$TMP/lleno-mide.sql" <<'SQL'
+do $$
+declare
+  t0 timestamptz; v_ms int; v_t int; v_c int; v_r int; v_l int; v_f int; v_n int; v_p int; v_uno uuid; v_rec bigint; v_ln int; v_rc int; v_su int;
+begin
+  -- (siete preguntas antes de medir: desde la sexta de la misma sesión, la base puede cambiar de plan)
+  for i in 1 .. 7 loop perform * from fn_bandeja_suma((select array[m.id] from movimientos_banco m where m.id_externo = 'ZZV17-LL-10')); end loop;
+  for i in 1 .. 3 loop
+    t0 := clock_timestamp();
+    select count(*), count(distinct s.movimiento) filter (where m.id_externo ~ '^ZZV17-LL-.*0$') into v_n, v_p
+      from fn_bandeja_suma(null, null, false) s join movimientos_banco m on m.id = s.movimiento;
+    v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int; v_t := least(v_ms, v_t);
+    select s.movimiento, (s.partes->0->>'recibo')::bigint into v_uno, v_rec from fn_bandeja_suma(null, null, false) s join movimientos_banco m on m.id = s.movimiento
+     where m.id_externo = 'ZZV17-LL-10' limit 1;
+    t0 := clock_timestamp(); perform * from fn_bandeja_suma(array[v_uno]);
+    v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int; v_c := least(v_ms, v_c);
+    t0 := clock_timestamp(); perform * from fn_bandeja_suma(null, v_rec);
+    v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int; v_r := least(v_ms, v_r);
+    t0 := clock_timestamp(); v_ln := (select count(*) from jsonb_object_keys(fn_bandeja_sin_foto_lote(null)->'sumas'));
+    v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int; v_l := least(v_ms, v_l);
+    t0 := clock_timestamp();
+    select count(*) filter (where not t.value ? 'pensando') into v_rc from jsonb_each(fn_bandeja_leer('{}')->'tarjetas') t;
+    v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int; v_f := least(v_ms, v_f);
+  end loop;
+  raise notice 'R todos_ms=% R sumas=% R plantados=% R cargo_ms=% R recibo_ms=% R lote_ms=% R lote=% R fabrica_ms=% R recomendadas=%', v_t, v_n, v_p, v_c, v_r, v_l, v_ln, v_f, v_rc;
+end $$;
+SQL
+cat > "$TMP/numero.sql" <<'SQL'
+\set ON_ERROR_STOP 1
+do $$
+declare
+  v_d text := (select id::text from perfiles where rol = 'dueno' and coalesce(activo, true) order by creado limit 1);
+  v_hoy date := fn_fecha_miami(now()) - 1; v_n int; r record;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', v_d, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claim.sub', v_d, true);
+  insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, num_recibo)
+  overriding system value
+  -- (a) la tienda que pone el número de cuenta del cliente en todos sus recibos: cinco al día, 150 días (750 recibos con el mismo «número»)
+  select -172000000 - (d * 5 + k), 'zzv17-lleno-' || (array['a', 'b', 'c'])[1 + (d + k) % 3], null,
+         round((20 + (('x' || substr(md5('cuenta ' || (d * 5 + k)), 1, 7))::bit(28)::int % 48000) / 100.0)::numeric, 2), 'ZZ Cuenta Unica Supply',
+         'c17-volumen: el mismo numero', 'sin_foto', v_d::uuid, (v_hoy - d + time '12:00') at time zone 'America/New_York', v_hoy - d, 'material', 'credito', null, 'ACCT 5601'
+    from generate_series(0, 149) d cross join generate_series(0, 4) k
+  union all
+  -- (b) veinte tiendas con su número de pedido abierto: ocho recibos de hace más de cincuenta días y dos de esta semana
+  select -172100000 - (t * 10 + k), 'zzv17-lleno-' || (array['a', 'b', 'c'])[1 + (t + k) % 3], null,
+         round((600 + (('x' || substr(md5('pedido ' || (t * 10 + k)), 1, 7))::bit(28)::int % 40000) / 100.0)::numeric, 2),
+         'ZZ Pedido ' || (array['Arce', 'Boj', 'Cedro', 'Drago', 'Encina', 'Fresa', 'Granado', 'Haya', 'Iroko', 'Jara', 'Kaki', 'Laurel', 'Mango', 'Nogal', 'Olmo', 'Pino', 'Quejigo', 'Roble', 'Sauce', 'Tejo'])[1 + t] || ' Supply',
+         'c17-volumen: el mismo numero', 'sin_foto', v_d::uuid, (x.f + time '12:00') at time zone 'America/New_York', x.f, 'material', 'credito', null, 'PO 77' || lpad(t::text, 2, '0')
+    from generate_series(0, 19) t cross join generate_series(0, 9) k
+   cross join lateral (select v_hoy - case when k < 8 then 55 + k * 3 else t % 5 + (k - 8) end as f) x;
+  get diagnostics v_n = row_count;
+  -- (c) sus cargos: 60 de la tienda (a), cada uno la suma de dos recibos de un día; 20 de las (b), cada uno la suma de los dos de esta semana
+  perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '2100-9916', 'nombre', 'Plaid · c17-volumen · mismo numero', 'filas',
+    (select jsonb_agg(z.fila) from (
+       select jsonb_build_object('id', 'ZZV17-NU-A' || lpad(g::text, 2, '0'), 'fecha', (v_hoy - g)::text, 'plaid_monto', (select sum(r2.total) from recibos r2 where r2.id in (-172000000 - (g * 5 + g % 5), -172000000 - (g * 5 + (g + 2) % 5)))::text,
+                                 'descripcion', 'ZZ CUENTA UNICA SUPPLY 0042 OCALA FL', 'tipo', 'DEBIT', 'pendiente', false) as fila from generate_series(0, 59) g
+       union all
+       select jsonb_build_object('id', 'ZZV17-NU-B' || lpad(t::text, 2, '0'), 'fecha', (v_hoy - t % 5)::text, 'plaid_monto', (select sum(r2.total) from recibos r2 where r2.id in (-172100000 - (t * 10 + 8), -172100000 - (t * 10 + 9)))::text,
+                                 'descripcion', upper((select r2.proveedor from recibos r2 where r2.id = -172100000 - (t * 10 + 8))) || ' 0042 OCALA FL', 'tipo', 'DEBIT', 'pendiente', false) from generate_series(0, 19) t) z)));
+  -- y uno de cada cinco, ya registrado a mano (con su porqué, en Banco), como un gasto suelto
+  for r in select m.id from movimientos_banco m where m.id_externo like 'ZZV17-NU-%' and right(m.id_externo, 1)::int % 5 = 0 order by m.id_externo loop
+    perform fn_banco_clasificar(r.id, '[{"cuenta": "5100", "proyecto_id": "zzv17-lleno-a"}]'::jsonb, 'c17-volumen: registrado a mano');
+  end loop;
+  raise notice 'NUMERO % gastos y 80 cargos (16 ya registrados a mano)', v_n;
+end $$;
+SQL
+cat > "$TMP/numero-mide.sql" <<'SQL'
+do $$
+declare
+  t0 timestamptz; v_ms int; v_p int; v_r int; v_c int; v_u int; v_e int; v_np int; v_nr int; v_f int; v_d int; v_av int; v_mc int; v_mr int; v_nq int;
+begin
+  -- (siete preguntas antes de medir: desde la sexta de la misma sesión, la base puede cambiar de plan)
+  for i in 1 .. 7 loop perform * from fn_bandeja_suma((select array[m.id] from movimientos_banco m where m.id_externo = 'ZZV17-NU-A01')); end loop;
+  for i in 1 .. 3 loop
+    drop table if exists _p; drop table if exists _r;
+    t0 := clock_timestamp(); create temp table _p on commit drop as select s.* from fn_bandeja_suma(null, null, false) s;
+    v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int; v_p := least(v_ms, v_p);
+    t0 := clock_timestamp(); create temp table _r on commit drop as select s.* from fn_bandeja_suma(null, null, true) s;
+    v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int; v_r := least(v_ms, v_r);
+    t0 := clock_timestamp(); perform * from fn_bandeja_suma((select array[m.id] from movimientos_banco m where m.id_externo = 'ZZV17-NU-A01'));
+    v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int; v_c := least(v_ms, v_c);
+    t0 := clock_timestamp(); perform * from fn_bandeja_suma(null, -172000000);
+    v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int; v_u := least(v_ms, v_u);
+    -- (los avisos de los que ya se registraron a mano: van en la lectura entera y en cada pasada de la rutina)
+    t0 := clock_timestamp(); v_av := (select count(*) from jsonb_array_elements(fn_bandeja_en_banco('{}'::jsonb)->'avisos') x where x->>'por' = 'suma');
+    v_ms := (extract(epoch from clock_timestamp() - t0) * 1000)::int; v_e := least(v_ms, v_e);
+  end loop;
+  create temp table _t on commit drop as select z.*, m.id_externo from (select * from _p union all select * from _r) z join movimientos_banco m on m.id = z.movimiento;
+  select count(distinct id_externo) filter (where registrado is null and id_externo like 'ZZV17-NU-%'), count(distinct id_externo) filter (where registrado is not null and id_externo like 'ZZV17-NU-%'),
+         count(distinct id_externo) filter (where id_externo like 'ZZV17-NU-B%' and clase = 'factura'), count(distinct id_externo) filter (where id_externo like 'ZZV17-NU-A%' and clase = 'dia')
+    into v_np, v_nr, v_f, v_d from _t;
+  -- las tres maneras de preguntar: cargo a cargo, y recibo a recibo (los de las sumas y cuarenta que no están en ninguna)
+  create temp table _c on commit drop as select s.* from movimientos_banco m cross join lateral fn_bandeja_suma(array[m.id]) s where m.id_externo like 'ZZV17-NU-%';
+  select count(*) into v_mc from (
+    (select movimiento, partes::text, clase, entera, lejos, otro, entero::text from _t where id_externo like 'ZZV17-NU-%' except select movimiento, partes::text, clase, entera, lejos, otro, entero::text from _c)
+    union all (select movimiento, partes::text, clase, entera, lejos, otro, entero::text from _c except select movimiento, partes::text, clase, entera, lejos, otro, entero::text from _t)) z;
+  create temp table _q on commit drop as select distinct (y->>'recibo')::bigint as id from _t cross join lateral jsonb_array_elements(_t.partes) y where _t.id_externo like 'ZZV17-NU-%';
+  insert into _q select r.id from recibos r where r.id between -172199999 and -172000000 and not exists (select 1 from _q where _q.id = r.id) order by md5(r.id::text) limit 40;
+  create temp table _z on commit drop as select q.id as por, s.movimiento, s.partes from _q q cross join lateral fn_bandeja_suma(null, q.id) s;
+  select count(*) into v_mr from (
+    (select _t.movimiento, _t.partes::text, (y->>'recibo')::bigint from _t cross join lateral jsonb_array_elements(_t.partes) y where _t.id_externo like 'ZZV17-NU-%' except select movimiento, partes::text, por from _z)
+    union all (select movimiento, partes::text, por from _z except select _t.movimiento, _t.partes::text, (y->>'recibo')::bigint from _t cross join lateral jsonb_array_elements(_t.partes) y)) z;
+  select count(*) into v_nq from _q;
+  raise notice 'R pend_ms=% R reg_ms=% R cargo_ms=% R recibo_ms=% R avisos_ms=% R pend=% R reg=% R factura=% R dia=% R avisos=% R mal_cargo=% R mal_recibo=% R recibos=%',
+    v_p, v_r, v_c, v_u, v_e, v_np, v_nr, v_f, v_d, v_av, v_mc, v_mr, v_nq;
+end $$;
+SQL
+cat > "$TMP/numero-foto.sql" <<'SQL'
+do $$
+declare
+  t0 timestamptz; v_a int; v_b int; v_ea text; v_eb text;
+begin
+  -- como al guardar en la app: la foto llega y el puente de c3 decide en el mismo guardado
+  t0 := clock_timestamp();
+  update recibos set ruta = 'recibos/c17-volumen/numero-250.jpg', estado = 'leido', ultimos4 = '9916' where id = -172000250;
+  set constraints trg_puente_recibos_despues immediate;
+  v_a := (extract(epoch from clock_timestamp() - t0) * 1000)::int;
+  set constraints trg_puente_recibos_despues deferred;
+  t0 := clock_timestamp();
+  update recibos set ruta = 'recibos/c17-volumen/numero-253.jpg', estado = 'leido', ultimos4 = '9916' where id = -172000253;
+  set constraints trg_puente_recibos_despues immediate;
+  v_b := (extract(epoch from clock_timestamp() - t0) * 1000)::int;
+  select d.estado || '/' || coalesce(d.codigo, '-') into v_ea from puente_documentos d where d.tabla = 'recibos' and d.documento_id = '-172000250';
+  select d.estado || '/' || coalesce(d.codigo, '-') into v_eb from puente_documentos d where d.tabla = 'recibos' and d.documento_id = '-172000253';
+  raise notice 'R foto_ms=% R foto=% R otra_ms=% R otra=%', v_a, v_ea, v_b, v_eb;
+end $$;
+SQL
+tope() {  # tope <descripción> <tope en ms> <lo que tardó>
+  if [ -n "$3" ] && [ "$3" -le "$2" ]; then echo "ok   $1 ($3 ms de $2)"; else echo "FALLA: $1: tardó «$3» ms (tope $2)"; malos=1; fi
+}
+copia_suma() {  # la copia limpia, con las obras y la tarjeta de estos montajes
+  su_psql -d postgres -c "drop database if exists \"$BD_SUMA\" with (force)" > "$TMP/clon-suma.out" 2>&1 \
+    && su_psql -d postgres -c "create database \"$BD_SUMA\" template \"$BD_PRINCIPAL\" owner editor_sql" >> "$TMP/clon-suma.out" 2>&1 \
+    && su_psql -d postgres -c "grant create on database \"$BD_SUMA\" to editor_sql" >> "$TMP/clon-suma.out" 2>&1 \
+    || { tail -n 5 "$TMP/clon-suma.out"; echo "FALLÓ la copia $BD_SUMA" >&2; exit 2; }
+  ed -f "$TMP/lleno-obras.sql" > "$TMP/lleno-obras.out" 2>&1 || { tail -n 12 "$TMP/lleno-obras.out"; echo "FALLÓ la carga de las obras de C-F47" >&2; exit 2; }
+}
+casa() {  # y «Casar otra vez», como el dueño, hasta que diga que terminó (en cada toque se corta sola a los 5 s)
+  ed -c "analyze" > /dev/null 2>&1
+  local k
+  for k in 1 2 3 4 5 6 7 8 9 10; do
+    ed -c "begin; $APP" -c "select 'R completo=' || (fn_banco_casar_todo()->>'completo')" -c "commit;" > "$TMP/casa.out" 2>&1
+    [ "$(dato "$TMP/casa.out" completo)" = "false" ] || break
+  done
+  [ "$(dato "$TMP/casa.out" completo)" = "true" ] || { tail -n 5 "$TMP/casa.out"; echo "FALLÓ «Casar otra vez» en los montajes de la suma" >&2; exit 2; }
+  ed -c "analyze" > /dev/null 2>&1
+}
+llena() {  # llena <primer día> <último día> <primer cargo> <último cargo>
+  ed -v d0="$1" -v d1="$2" -v c0="$3" -v c1="$4" -f "$TMP/lleno.sql" > "$TMP/lleno$2.out" 2>&1 \
+    || { tail -n 12 "$TMP/lleno$2.out"; echo "FALLÓ la carga de los grupos llenos" >&2; exit 2; }
+  casa
+}
+mide_lleno() {  # mide_lleno <nombre> <las sumas puestas> <tope de la regla> <tope del lote> <tope de abrir la Bandeja>
+  local f="$TMP/$1"
+  pide "$f.out" "set local statement_timeout = '120s'; $(cat "$TMP/lleno-mide.sql")"
+  if [ -z "$(dato "$f.out" todos_ms)" ]; then echo "FALLA: la regla de la suma no contestó: $(grep -m1 -iE 'error|cancel' "$f.out" | cut -c1-200)"; malos=1; return; fi
+  echo "     ($(dato "$f.out" sumas) sumas encontradas; el lote trae $(dato "$f.out" lote) cargos con su suma; abrir la Bandeja con el reloj de fábrica recomienda $(dato "$f.out" recomendadas))"
+  revisa "los cargos que son la suma de tres gastos de un grupo lleno salen todos" "$2" "$(dato "$f.out" plantados)"
+  tope "la regla de la suma, para todos los cargos a la vez" "$3" "$(dato "$f.out" todos_ms)"
+  tope "la regla para un cargo solo (al registrarlo)" "$PROD_LLAMADA_MS" "$(dato "$f.out" cargo_ms)"
+  tope "la regla para un recibo solo (al guardar su foto)" "$PROD_LLAMADA_MS" "$(dato "$f.out" recibo_ms)"
+  tope "el lote de la lectura (los gastos sin foto y las sumas)" "$4" "$(dato "$f.out" lote_ms)"
+  tope "abrir la Bandeja con el reloj de fábrica" "$5" "$(dato "$f.out" fabrica_ms)"
+}
+montajes_suma() {
+  local BD="$BD_SUMA" f
+  echo "== (C-F47) Ocho gastos por tienda y día: diez días, 480 gastos y 150 cargos"
+  copia_suma
+  llena 0 9 1 150
+  mide_lleno lleno-diez 15 "$PROD_LLAMADA_MS" "$PROD_LLAMADA_MS" 4000
+  f="$TMP/lleno-leer"
+  pide "$f.out" "set local vol.ms = '$PROD_RELOJ_LEER'; set local statement_timeout = 0; $(cat "$TMP/leer.sql")"
+  if [ -z "$(dato "$f.out" llamadas)" ]; then echo "FALLA: leer no terminó: $(grep -m1 -iE 'error|cancel' "$f.out" | cut -c1-200)"; malos=1; else
+    tope "con los grupos llenos, leer por partes: la llamada más lenta" "$PROD_LLAMADA_MS" "$(dato "$f.out" peor)"
+    revisa "y ninguna tarjeta se recomienda dos veces" "0" "$(dato "$f.out" dobles)"
+    echo "     (se informa: en $(dato "$f.out" llamadas) llamadas recomienda $(dato "$f.out" recomendadas) de $(dato "$f.out" tarjetas) y quedan $(dato "$f.out" faltan); el lote apenas cabe en el reloj de leer, y con la capa de antes también)"
+  fi
+  echo "== (C-F47) El extremo: noventa días, 4.320 gastos y 1.000 cargos"
+  llena 10 89 151 1000
+  mide_lleno lleno-extremo 100 2000 4000 4000
+  echo "== (C-F47) El mismo número de factura en muchos recibos: 950 gastos y 80 cargos"
+  copia_suma
+  ed -f "$TMP/numero.sql" > "$TMP/numero.out" 2>&1 || { tail -n 12 "$TMP/numero.out"; echo "FALLÓ la carga del mismo número de factura" >&2; exit 2; }
+  casa
+  f="$TMP/numero-mide"
+  pide "$f.out" "set local statement_timeout = '120s'; $(cat "$TMP/numero-mide.sql")"
+  if [ -z "$(dato "$f.out" pend_ms)" ]; then echo "FALLA: la regla de la suma no contestó: $(grep -m1 -iE 'error|cancel' "$f.out" | cut -c1-200)"; malos=1; else
+    revisa "salen las ochenta sumas: por la factura cuando el número junta pocos recibos, y por el día cuando lo llevan todos" \
+      "64 por registrar y 16 registradas a mano; 20 por la factura y 60 por el día" \
+      "$(dato "$f.out" pend) por registrar y $(dato "$f.out" reg) registradas a mano; $(dato "$f.out" factura) por la factura y $(dato "$f.out" dia) por el día"
+    revisa "la regla dice lo mismo para todos a la vez, cargo a cargo y recibo a recibo" "$(dato "$f.out" recibos) recibos mirados, 0 y 0 distintas" \
+      "$(dato "$f.out" recibos) recibos mirados, $(dato "$f.out" mal_cargo) y $(dato "$f.out" mal_recibo) distintas"
+    revisa "la Bandeja pregunta por las dieciséis registradas a mano" "16" "$(dato "$f.out" avisos)"
+    tope "la regla para los cargos por registrar" "$PROD_LLAMADA_MS" "$(dato "$f.out" pend_ms)"
+    tope "la regla para los ya registrados a mano" "$PROD_LLAMADA_MS" "$(dato "$f.out" reg_ms)"
+    tope "la regla para un cargo solo" "$PROD_LLAMADA_MS" "$(dato "$f.out" cargo_ms)"
+    tope "la regla para un recibo solo" "$PROD_LLAMADA_MS" "$(dato "$f.out" recibo_ms)"
+    tope "los avisos de lo ya registrado a mano" "$PROD_LLAMADA_MS" "$(dato "$f.out" avisos_ms)"
+  fi
+  f="$TMP/numero-foto"
+  pide "$f.out" "$(cat "$TMP/numero-foto.sql")"
+  revisa "la foto de una parte de un cargo registrado a mano espera la respuesta; la de un gasto que no es de ninguno entra al libro" \
+    "pendiente/en_suma y contabilizado/-" "$(dato "$f.out" foto) y $(dato "$f.out" otra)$(grep -m1 -iE 'error|cancel' "$f.out" | cut -c1-160)"
+  tope "guardar la foto de esa parte" "$PROD_LLAMADA_MS" "$(dato "$f.out" foto_ms)"
+  tope "guardar la foto del otro gasto" "$PROD_LLAMADA_MS" "$(dato "$f.out" otra_ms)"
+  [ "${CONSERVAR:-0}" = "1" ] || su_psql -d postgres -c "drop database if exists \"$BD_SUMA\" with (force)" > /dev/null 2>&1
+}
+montajes_suma
+if [ "${SOLO_SUMA:-0}" = "1" ]; then
+  [ "$malos" = 0 ] && echo "TODO BIEN (solo los montajes de la suma: SOLO_SUMA=1)" || echo "ALGO FALLA"
+  exit "$malos"
+fi
 
 echo "== El volumen: la Bandeja de Edgar (unos 400 pendientes)"
 carga 1 1

@@ -982,8 +982,9 @@ guiones.enbanco_cual = guion('enbanco_cual', `
 //     vez», que lo casa;
 //   · regla_foto: entró solo y después al gasto se le subió la foto: «Deshacer» lo deja casado con ese recibo, y no vuelve a la
 //     Bandeja; anulado el recibo en Operaciones, con «Casar otra vez» sí vuelve;
-//   · regla_otra_foto: registrado a mano, y en el libro hay un recibo con su foto por ese monto que es de OTRO comercio: al deshacerlo,
-//     el cargo se queda con ese (el banco casa por monto, tarjeta y días);
+//   · regla_otra_foto: registrado a mano, y en el libro hay un recibo con su foto por ese monto que es de OTRA compra de ese comercio: al
+//     deshacerlo, el cargo se queda con ese (el banco casa por monto, tarjeta, días y, desde C-F50, 24-dic, el nombre: hasta entonces
+//     aquí el recibo era de otro comercio y también se casaba solo. Eso ahora se pregunta: «¿Es su recibo?», en suma47-capturar.js);
 //   · regla_volvio: lo registrado a mano se cambió por su recibo («Es su recibo: cámbialo») y ese recibo se anuló: el cargo vuelve sin
 //     que Edgar deshiciera nada, y la tarjeta no le dice «lo deshiciste».
 const RG_CARGO = (clave, dias, monto, desc) => `
@@ -1071,7 +1072,7 @@ guiones.regla_foto = guion('regla_foto', `
 guiones.regla_otra_foto = guion('regla_otra_foto', `
   ${RG_CARGO('rg6', 1, '98.60', 'ZZ TUBOS VEGA 0076 OCALA FL')}
   ${EB_A_MANO('rg6', 'casa-perez-k3m9')}
-  ${RG_FOTO(-1900076, 'oficina-nch-7xq2', '98.60', 'ZZ PINTURAS RIO', 2)}
+  ${RG_FOTO(-1900076, 'oficina-nch-7xq2', '98.60', 'ZZ TUBOS VEGA', 2)}
   ${RG_DESHACE('rg6')}`, true);
 guiones.regla_volvio = guion('regla_volvio', `
   ${RG_CARGO('rg9', 1, '66.35', 'ZZ PUERTAS NIEVE 0081 OCALA FL')}

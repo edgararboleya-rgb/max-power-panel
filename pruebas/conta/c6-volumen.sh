@@ -13,6 +13,8 @@
 #   PLANTILLA=<bd> ./c6-volumen.sh …         (el libro copiado de una base
 #       que dejó «CONSERVAR=1 SOLO_MEDIR=1 ./c4-volumen.sh <bd> 666»: sin
 #       rehacerlo, segundos en vez de 4 minutos)
+#   SOLO_SUMA=1 ./c6-volumen.sh …            (solo el montaje de C-F47, lo
+#       último de abajo, sobre un libro recién hecho: un minuto)
 #
 # EL LIBRO es el de c4-volumen.sh (se corre con SOLO_MEDIR=1 y CONSERVAR=1:
 # la apertura por su balanza y 15 meses por los puentes, ≈ 10.000
@@ -76,7 +78,14 @@
 #     casar, encima de la bandeja que haya: «Cuadrar» (fn_conciliar de
 #     Chase) con un mes y con dos, no más de 4 s cada una; y casar con
 #     ellos, como conta.js: cada llamada no más de 8 s y «completo» en
-#     tres llamadas o menos (con AL_DIA=0, la bandeja de un año entero).
+#     tres llamadas o menos (con AL_DIA=0, la bandeja de un año entero);
+#   · (24-dic-2026, C-F47) EL CARGO QUE ES LA SUMA DE VARIOS GASTOS, CON
+#     MUCHAS PAREJAS: encima de todo, c17 con lo que pide y una tarjeta
+#     nueva con 120 cargos de una tienda registrados a mano, 40 recibos
+#     suyos en el libro y 600 gastos de otras tiendas anotados sin foto.
+#     «Casar otra vez» esa tarjeta, dos veces: no más de 0,8 s cada una (el
+#     tope de la casa; con más de 250 por mes, los 8 s de la API), completo
+#     en la primera llamada.
 # Y guarda el EXPLAIN ANALYZE de cada vista en $TMP/explain.txt (lo
 # imprime al final con EXPLICAR=1).
 # Imprime la tabla de tiempos (la de la cabecera de c6-banco.sql).
@@ -124,7 +133,11 @@ revisa() {  # revisa <descripción> <esperado> <obtenido>
   if [ "$2" = "$3" ]; then echo "ok   $1 ($3)"; else echo "FALLA: $1: esperaba «$2», salió «$3»"; malos=1; fi
 }
 
-if [ -n "${PLANTILLA:-}" ]; then
+if [ "${SOLO_SUMA:-0}" = "1" ]; then
+  echo "== Un libro recién hecho (SOLO_SUMA=1): c1 + c2 + c3 + c4"
+  "$DIR/correr.sh" "$BD" "$DIR/03-storage-simulacro.sql" "$DOCS/c1-plan-de-cuentas.sql" "$DOCS/c2-libro.sql" "$DOCS/c3-puentes.sql" "$DOCS/c4-estados.sql" \
+    > "$TMP/carga.out" 2>&1 || { tail -n 30 "$TMP/carga.out"; echo "FALLÓ la carga" >&2; exit 2; }
+elif [ -n "${PLANTILLA:-}" ]; then
   # El libro ya hecho: una copia de la base que dejó
   # «CONSERVAR=1 SOLO_MEDIR=1 ./c4-volumen.sh <plantilla> 666» (sin c6).
   echo "== El libro: copia de la base $PLANTILLA (c4-volumen.sh con CONSERVAR=1 SOLO_MEDIR=1)"
@@ -152,6 +165,109 @@ printf '  %-52s %6d ms\n' "pegar c6-banco.sql (la primera vez)" $(( (t1 - t0) / 
 
 DUENO="$(ed -c "select id from perfiles where rol = 'dueno' order by creado limit 1")"
 APP="select set_config('request.jwt.claims', '{\"sub\":\"$DUENO\",\"role\":\"authenticated\"}', true); select count(set_config(k.k, k.v, true)) from (select split_part(c, '=', 1) as k, lower(substr(c, strpos(c, '=') + 1)) as v from pg_roles r, unnest(r.rolconfig) c where r.rolname = 'authenticated') k join pg_settings ps on ps.name = k.k and ps.context = 'user'; set local role authenticated; set local statement_timeout = '8s';"
+
+# mide <nombre> <tope_ms> <sql> [commit]: como la app, con el tope de la API (8 s).
+mide() {
+  local t0 t1 ms r out fin="${4:-rollback}"
+  t0=$(date +%s%N)
+  out="$(ed -c "begin; $APP $3; $fin;" 2>&1)"
+  t1=$(date +%s%N)
+  r="$(ultima "$out")"
+  ms=$(( (t1 - t0) / 1000000 ))
+  echo "$ms" > "$TMP/ultimo.ms"
+  if grep -qiE 'error|cancel' <<< "$r"; then
+    printf '  %-52s NO TERMINÓ: %s\n' "$1" "$(cut -c1-140 <<< "$r")"; malos=1
+  elif [ "$ms" -gt "$2" ]; then
+    printf '  %-52s %6d ms  (tope %d ms: FALLA)  %s\n' "$1" "$ms" "$2" "$r"; malos=1
+  else
+    printf '  %-52s %6d ms  %s\n' "$1" "$ms" "$r"
+  fi
+}
+
+# (24-dic-2026, C-F47) LA SUMA DE VARIOS GASTOS CON MUCHAS PAREJAS. «Llegó su
+# recibo» mira cada recibo del libro contra cada cargo ya registrado de esa
+# tienda, y la regla de las sumas se pregunta UNA vez por pasada: con 120
+# cargos y 40 recibos, la primera versión la preguntaba por pareja y «Casar
+# otra vez» tardaba 16 s (la API corta a los 8). El tope de la casa: 0,8 s
+# por llamada (producción va unas diez veces más lenta); en la segunda, sin
+# nada nuevo, también. Una tarjeta nueva (····7710) con sus 120 cargos, para
+# medir solo eso.
+suma_de_gastos() {
+  local t f su dia tope=800
+  echo "== (C-F47) 120 cargos de una tienda registrados a mano, 40 recibos suyos en el libro y 600 gastos anotados sin foto: «Casar otra vez» (tope 0,8 s)"
+  if [ "$K" -gt 250 ] && [ "${SOLO_SUMA:-0}" != "1" ]; then
+    tope=8000; echo "     (con $K por mes, más que el volumen de Edgar: el tope de 0,8 s solo se informa; el de la API, 8 s, se exige)"
+  fi
+  # Las fechas, contra el «hoy» del libro (el de c4-volumen.sh finge otro): fn_bandeja_recibos solo mira 120 días
+  dia="$(ed -c "select fn_fecha_miami(now()) - 4")"
+  # La regla es de la Bandeja (c17): c17 y lo que pide, si no están
+  if [ -z "$(ed -c "select to_regprocedure('public.fn_bandeja_version()')")" ]; then
+    if [ -n "${BANCO_SU:-}" ]; then read -r -a su <<< "$BANCO_SU"
+    elif [ "$(id -u)" = "0" ]; then su=(runuser -u postgres -- psql)
+    else su=(psql -U postgres); fi
+    env -u PGHOST "${su[@]}" -X -q -v ON_ERROR_STOP=1 -p "${PGPORT:-5432}" -d "$BD" -f "$DIR/../seguridad/00-vault-shim.sql" > "$TMP/suma-vault.out" 2>&1 \
+      || { tail -n 5 "$TMP/suma-vault.out"; echo "FALLÓ el simulacro de Vault" >&2; malos=1; return; }
+    for f in c7-plaid s1-mfa p1-stripe c8-contador c17-bandeja; do
+      ed -1 -v ON_ERROR_STOP=1 -f "$DOCS/$f.sql" > "$TMP/suma-$f.out" 2>&1 || { tail -n 8 "$TMP/suma-$f.out"; echo "FALLÓ pegar $f.sql" >&2; malos=1; return; }
+    done
+  fi
+  ed -v ON_ERROR_STOP=1 -1 > "$TMP/suma-montar.out" 2>&1 <<SQL || { tail -n 5 "$TMP/suma-montar.out"; echo "FALLÓ el montaje" >&2; malos=1; return; }
+insert into cuentas (codigo, nombre, nombre_en, tipo, saldo_normal, imputable, regla_obra, regla_cost_code)
+values ('2100-7710', 'c6-volumen: tarjeta de prueba', 'c6 volume card', 'pasivo', 'haber', true, 'prohibida', 'prohibida') on conflict (codigo) do nothing;
+select fn_tarjeta_alta('7710', '2100-7710', 'c6-volumen: tarjeta');
+select fn_mapeo_categoria('material', '5100'), fn_mapeo_metodo_pago('credito', 'tarjeta');
+insert into proyectos (id, tipo, nombre, cliente, estado)
+values ('zzvol-suma-1', 'residencial', 'ZZVOL Obra 1', 'ZZVOL Cliente', 'ejecucion'), ('zzvol-suma-2', 'residencial', 'ZZVOL Obra 2', 'ZZVOL Cliente', 'ejecucion'),
+       ('zzvol-suma-3', 'residencial', 'ZZVOL Obra 3', 'ZZVOL Cliente', 'ejecucion');
+SQL
+  # Los 120 cargos (dos por día, 60 días, la misma tienda), y el dueño los registra a mano: todavía no hay ningún gasto anotado
+  ed -v ON_ERROR_STOP=1 > "$TMP/suma-cargos.out" 2>&1 <<SQL || { tail -n 5 "$TMP/suma-cargos.out"; echo "FALLÓ registrar los cargos" >&2; malos=1; return; }
+begin; $APP set local statement_timeout = 0;
+select count(*) from (select fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '2100-7710', 'nombre', 'Plaid · c6-volumen',
+  'filas', (select jsonb_agg(jsonb_build_object('id', 'ZZS' || g, 'fecha', (date '$dia' - (g / 2))::text,
+                                                'plaid_monto', round((25 + (g * 6311 % 90000) / 100.0)::numeric, 2)::text,
+                                                'descripcion', 'ZZTIENDA ALFA SUPPLY 0042 OCALA FL', 'tipo', 'DEBIT', 'pendiente', false))
+              from generate_series(1, 120) g)))) x;
+select count(fn_bandeja_hacer(m.id, 'gasto', '{"cuenta": "5100", "proyecto_id": "zzvol-suma-1"}', '{"fuente": "mas"}'))
+  from movimientos_banco m where m.cuenta = '2100-7710' and m.id_externo like 'ZZS%';
+commit;
+SQL
+  # Y después, Operaciones: 40 recibos de esa tienda con su foto (entran por su puente) y 600 gastos de otras cinco, sin foto
+  ed -v ON_ERROR_STOP=1 > "$TMP/suma-gastos.out" 2>&1 <<SQL || { tail -n 5 "$TMP/suma-gastos.out"; echo "FALLÓ anotar los gastos" >&2; malos=1; return; }
+begin; $APP set local statement_timeout = 0;
+insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, num_recibo)
+overriding system value
+select -9820000 - g, 'zzvol-suma-' || (1 + g % 3), case when g <= 40 then 'recibos/zzvol/' || g || '.jpg' end, round((20 + (g * 7919 % 48000) / 100.0)::numeric, 2),
+       case when g <= 40 then 'Zztienda Alfa Supply' else 'Zztienda ' || (array['Beta', 'Gama', 'Delta', 'Epsilon', 'Zeta'])[1 + g % 5] || ' Supply' end,
+       'c6-volumen', case when g <= 40 then 'leido' else 'sin_foto' end, '$DUENO', (date '$dia' - (g % 60) + time '12:00') at time zone 'America/New_York',
+       date '$dia' - (g % 60), 'material', 'credito', case when g <= 40 then '7710' end, null
+  from generate_series(1, 640) g;
+commit;
+SQL
+  ed -c "analyze public.recibos, public.puente_documentos, public.movimientos_banco, public.banco_casados, public.banco_casado_lineas, public.asientos, public.asiento_lineas" > /dev/null 2>&1
+  revisa "el montaje: cargos registrados a mano / recibos en el libro / gastos sin foto que esperan" "120/40/600" \
+    "$(ed -c "select (select count(*) from movimientos_banco where cuenta = '2100-7710' and casado_clase = 'clasificado')
+              || '/' || (select count(*) from puente_documentos where tabla = 'recibos' and documento_id::bigint between -9820040 and -9820001 and estado = 'contabilizado')
+              || '/' || (select count(*) from puente_documentos where tabla = 'recibos' and documento_id::bigint between -9820640 and -9820041 and estado = 'pendiente' and codigo = 'sin_foto')")"
+  for t in "Casar otra vez, con los 40 recibos por contestar" "y otra vez, sin nada nuevo"; do
+    mide "$t" "$tope" "select 'avisa de ' || (x->>'llego_su_ticket') || ', completo ' || (x->>'completo') from (select fn_banco_casar_todo('2100-7710', null) as x) y" commit > "$TMP/linea.txt"
+    cat "$TMP/linea.txt"
+    revisa "termina en esa llamada, y avisa de los recibos que llegaron" "completo true, avisa" \
+      "$(grep -o 'completo [a-z]*' "$TMP/linea.txt"), $(grep -qE 'avisa de [1-9]' "$TMP/linea.txt" && echo avisa || echo 'no avisa')"
+  done
+  # Y al abrir la Bandeja (fn_bandeja_recibos: mira esos cargos otra vez; lleva su reloj, 1,5 s): con el tope de la API
+  mide "fn_bandeja_recibos, con esos cargos" 8000 "select 'esperan ' || (fn_bandeja_recibos('{}'::jsonb)->>'esperan')" > "$TMP/linea.txt"
+  cat "$TMP/linea.txt"
+  revisa "y los ve: los que esperan la respuesta del dueño" "sí" "$(grep -qE 'esperan [1-9]' "$TMP/linea.txt" && echo sí || echo no)"
+  revisa "ninguna línea del libro casada dos veces" "0" \
+    "$(ed -c "select count(*) from (select asiento_id, orden from banco_casado_lineas where vigente group by 1, 2 having count(*) > 1) x")"
+}
+
+if [ "${SOLO_SUMA:-0}" = "1" ]; then
+  suma_de_gastos
+  [ $malos -eq 0 ] && echo "VOLUMEN c6 (solo la suma de gastos) ok" || echo "VOLUMEN c6 (solo la suma de gastos) FALLA"
+  exit $malos
+fi
 
 echo "== Los estados de cuenta: 12 meses de tres cuentas, desde las líneas del libro y con cargos que el libro no tiene"
 ed -v ON_ERROR_STOP=1 -v movs="$MOVS" > "$TMP/gen.out" 2>&1 <<'SQL' || { tail -n 20 "$TMP/gen.out"; echo "FALLÓ la generación" >&2; exit 2; }
@@ -211,24 +327,6 @@ grant execute on function vol_banco.qfx(text, date, date) to authenticated;
 select 'movimientos a generar: ' || count(*) from vol_banco.movs;
 SQL
 grep 'movimientos a generar' "$TMP/gen.out" | sed 's/^/     /'
-
-# mide <nombre> <tope_ms> <sql> [commit]: como la app, con el tope de la API (8 s).
-mide() {
-  local t0 t1 ms r out fin="${4:-rollback}"
-  t0=$(date +%s%N)
-  out="$(ed -c "begin; $APP $3; $fin;" 2>&1)"
-  t1=$(date +%s%N)
-  r="$(ultima "$out")"
-  ms=$(( (t1 - t0) / 1000000 ))
-  echo "$ms" > "$TMP/ultimo.ms"
-  if grep -qiE 'error|cancel' <<< "$r"; then
-    printf '  %-52s NO TERMINÓ: %s\n' "$1" "$(cut -c1-140 <<< "$r")"; malos=1
-  elif [ "$ms" -gt "$2" ]; then
-    printf '  %-52s %6d ms  (tope %d ms: FALLA)  %s\n' "$1" "$ms" "$2" "$r"; malos=1
-  else
-    printf '  %-52s %6d ms  %s\n' "$1" "$ms" "$r"
-  fi
-}
 
 echo "== Mes por mes, como Edgar: importar los tres archivos, casar (como la app, tope 8 s), resolver la bandeja y conciliar"
 echo "     (los meses 1 a $AL_DIA: Edgar al día, resuelve y confirma; los demás: se atrasa y la bandeja crece)"
@@ -598,6 +696,8 @@ done
 mide "fn_conciliar(1010, 2027-11-30), ya casados" 4000 "$(printf "$CONC" 2027-11-30)"
 revisa "ninguna línea del libro casada dos veces (con los meses 13 y 14)" "0" \
   "$(ed -c "select count(*) from (select asiento_id, orden from banco_casado_lineas where vigente group by 1, 2 having count(*) > 1) x")"
+
+suma_de_gastos
 
 [ $malos -eq 0 ] && echo "VOLUMEN c6 ok" || echo "VOLUMEN c6 FALLA"
 exit $malos

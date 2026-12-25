@@ -228,6 +228,24 @@
 -- tiene retención pactada de verdad (todas las obras con tipo la tienen),
 -- la 140, la 141, la 143, la 144 y la 145 salen «omitida».
 --
+-- EL CARGO QUE ES LA SUMA DE VARIOS GASTOS (24-dic-2026, C-F47; piden el c3
+-- de la marca 2026122401, con el c6 y el c17 de la misma: con los de antes,
+-- las seis FALLAN): de la 156 a la 161. La 156: el dueño registró a mano un
+-- cargo que es la suma de dos gastos de Operaciones; al llegar la foto de
+-- uno, NO entra otra vez: espera en la bandeja (pendiente/en_suma) y dice
+-- con cuál, de qué cargo y qué contestar; con el «no» del dueño, entra. La
+-- 157: la misma factura anotada entera y también en partes: entra la entera
+-- o entran sus partes, en los tres órdenes, y lo que se confirma
+-- («partes:<la entera>») vale para todos sus papeles. La 158: los que
+-- esperan por una suma se miran otra vez (fn_puente_recibos_suma_mirar):
+-- entra el que ya no suma, sigue el que suma, y uno que falla no tumba a
+-- los demás. La 159: la foto que sube un empleado y lee el servidor tiene
+-- el mismo freno. La 160: sin la regla (c17 se pega después de c3), todo
+-- como siempre. La 161: los «no» de un mismo toque llevan la misma hora. La
+-- regla de las sumas es de la Bandeja y el cargo es del banco: sin c17 o
+-- sin c6 salen «omitida». Los nombres, las facturas y los montos son
+-- inventados.
+--
 -- LOS PUENTES SON DIFERIDOS: corren al confirmar la transacción. Una
 -- prueba que nunca confirma los pone en «immediate» (set constraints
 -- trg_puente_…_despues immediate) para verlos correr al terminar cada
@@ -12393,6 +12411,475 @@ begin
   end;
   execute 'reset role';
   insert into _pruebas values (155, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- (24-dic-2026, C-F47) EL CARGO QUE ES LA SUMA DE VARIOS GASTOS. De la 156
+-- a la 161. La regla de las sumas (fn_bandeja_suma) es de la Bandeja (c17,
+-- que se pega después de c3), y el cargo es de c6: sin una de las dos capas
+-- salen «omitida» y lo dicen (c3_suma_falta). Con las dos puestas y sin lo
+-- nuevo, FALLAN: es el rojo de antes. Sus ayudantes:
+--   · c3_suma_falta(): por qué no se puede (nulo = se puede).
+--   · c3_gasto(id, total, num): un gasto anotado en Operaciones sin foto,
+--     pagado por el banco de las pruebas (zelle), del día desde + 5.
+--   · c3_foto_de(id): llega su foto, y la lectura (como el lector).
+-- ---------------------------------------------------------------------
+create or replace function pg_temp.c3_suma_falta() returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select case when to_regprocedure('public.fn_banco_version()') is null then 'omitida: el banco (c6) no está pegado en esta base'
+              when to_regprocedure('public.fn_bandeja_version()') is null
+              then 'omitida: la Bandeja (c17) no está pegada en esta base (la regla de las sumas es suya)' end
+$$;
+revoke execute on function pg_temp.c3_suma_falta() from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c3_gasto(p_id bigint, p_total numeric, p_num text default null) returns bigint
+language sql
+set search_path = public, pg_temp
+as $$
+  select pg_temp.c3_recibo(jsonb_strip_nulls(jsonb_build_object('id', p_id, 'total', p_total::text, 'num_recibo', p_num))
+                           || jsonb_build_object('estado', 'sin_foto', 'ruta', null, 'metodo_pago', 'zelle', 'ultimos4', null,
+                                                 'fecha', (current_setting('mx3.desde')::date + 5)::text))
+$$;
+revoke execute on function pg_temp.c3_gasto(bigint, numeric, text) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c3_foto_de(p_id bigint) returns text
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  update recibos set ruta = 'recibos/c3-pruebas/foto' || p_id || '.jpg', estado = 'leido' where id = p_id;
+  return pg_temp.c3_pd(p_id);
+end $$;
+revoke execute on function pg_temp.c3_foto_de(bigint) from public, anon, authenticated, service_role;
+
+-- 156. (C-F47) LA FOTO DE UNA PARTE DE UN CARGO YA REGISTRADO A MANO. El
+--      dueño registró a mano un cargo; después anotó en Operaciones los dos
+--      gastos que lo suman, sin foto. Llega la foto de uno: NO entra al
+--      libro (ese dinero ya está, por el cargo): espera (pendiente/en_suma)
+--      y su porqué nombra el otro gasto, el día y el monto del cargo, su
+--      asiento y qué contestar; «rehacer» no lo fuerza. La del otro, igual.
+--      Con el «no» del dueño (son otras compras) entran los dos. (Con el c3
+--      de antes entraba al llegar la foto: el mismo dinero, dos veces.)
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := '(C-F47) la foto de una parte de un cargo ya registrado a mano no entra: espera (en_suma) y dice por qué; con el «no» del dueño, entra';
+  v_esp   text := 'antes=pendiente/sin_foto,pendiente/sin_foto foto_a=pendiente/en_suma motivo=t rehacer=pendiente/en_suma foto_b=pendiente/en_suma '
+                  'asientos=+0 bandeja=2 con_el_no=contabilizado/-,contabilizado/- asientos=+2 control=t';
+  v_obt   text := coalesce(pg_temp.c3_suma_falta(), '');
+  v_m     uuid;
+  v_n     bigint;
+  v_x     text;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    v_obt := 'omitida: falta dueño, obra o mes abierto';
+  end if;
+  if v_obt = '' then
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    v_m := pg_temp.c3_cargo(156, v_desde + 6, 1560.36, jsonb_build_object('cuenta', current_setting('mx3.material'), 'proyecto_id', v_obra));
+    perform pg_temp.c3_gasto(-3415601, 1000.11);
+    perform pg_temp.c3_gasto(-3415602, 560.25);
+    v_obt := format('antes=%s,%s', pg_temp.c3_pd(-3415601), pg_temp.c3_pd(-3415602));
+    select count(*) into v_n from asientos;
+    v_obt := v_obt || ' foto_a=' || pg_temp.c3_foto_de(-3415601);
+    v_obt := v_obt || ' motivo=' || coalesce((select case when d.motivo like 'Con el gasto -3415602 (560.25) suma el cargo del '
+                                                                             || to_char(v_desde + 6, 'YYYY-MM-DD') || ' por 1560.36 que ya registraste a mano ('
+                                                                             || (select a.numero from asientos a join movimientos_banco m on m.asiento_id = a.id where m.id = v_m)
+                                                                             || '): si entra ahora, ese dinero queda dos veces. Contéstalo en la Bandeja:%'
+                                                          then 't' else 'f' end
+                                                from puente_documentos d where d.tabla = 'recibos' and d.documento_id = '-3415601'), 'f');
+    begin
+      perform fn_puentes_rehacer('recibos', '-3415601', 'c3-pruebas: a ver si lo fuerza');
+      v_x := pg_temp.c3_pd(-3415601);
+    exception when others then v_x := sqlstate;
+    end;
+    v_obt := v_obt || ' rehacer=' || v_x;
+    v_obt := v_obt || ' foto_b=' || pg_temp.c3_foto_de(-3415602);
+    v_obt := v_obt || ' asientos=+' || ((select count(*) from asientos) - v_n);
+    v_obt := v_obt || ' bandeja=' || (select count(*) from puentes_bandeja b
+                                       where b.tabla = 'recibos' and b.documento_id in ('-3415601', '-3415602') and b.codigo = 'en_suma');
+    -- «No, son otras compras» (lo que escribe la puerta del banco): los dos entran
+    perform fn_puente_en_banco_no(-3415601, v_m, 'c3-pruebas: son otras compras', v_dueno);
+    perform fn_puente_en_banco_no(-3415602, v_m, 'c3-pruebas: son otras compras', v_dueno);
+    perform fn_puente_recibo(-3415601, 'banco');
+    perform fn_puente_recibo(-3415602, 'banco');
+    v_obt := v_obt || format(' con_el_no=%s,%s asientos=+%s', pg_temp.c3_pd(-3415601), pg_temp.c3_pd(-3415602), (select count(*) from asientos) - v_n);
+    v_obt := v_obt || ' control=' || (select case when bool_and(v.ok) then 't' else 'f' end from fn_puentes_verificar() v
+                                       where v.control in ('enlaces', 'documentos'));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT21' then v_obt := 'omitida: ' || sqlerrm;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 160);
+  end;
+  end if;
+  execute 'reset role';
+  insert into _pruebas values (156, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 157. (C-F47) LA FACTURA ENTERA Y SUS PARTES. La misma factura anotada
+--      entera y también repartida (de 3 a 21 recibos vivos del mismo
+--      proveedor y el mismo número, y uno es la suma exacta de los demás): o
+--      entra la entera, o entran sus partes. En los tres órdenes: la entera
+--      entró por su recibo y después llegan las fotos de las partes; las
+--      partes entraron por el cargo de su banco (enlazadas) y llega la
+--      entera; las partes entraron por sus recibos y llega la entera. El que
+--      llega con el otro lado dentro espera (pendiente/duplicado) y dice de
+--      quién; fn_puentes_confirmar lo suelta con el dato «partes:<la
+--      entera>», y vale para todos sus papeles. fn_puentes_factura_partes
+--      dice qué lado está dentro; con 2 recibos, con 22, o si la suma no es
+--      exacta, no hay factura partida.
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := '(C-F47) la factura entera y sus partes: entra un lado u otro, en los tres órdenes; se confirma una vez y vale para todos; 2, 22 o la suma no exacta, no';
+  v_esp   text := 'entera_primero=contabilizado/-,pendiente/duplicado,pendiente/duplicado dice=t lados=t/f:2 partes=:3 asientos=+1 '
+                  'confirmar=posteado:partes:-3415701 la_otra=contabilizado/- ya_no_es=0 '
+                  'partes_por_su_cargo=no_aplica/en_banco,no_aplica/en_banco,pendiente/duplicado lados=f/t:2 '
+                  'partes_primero=contabilizado/-,contabilizado/-,pendiente/duplicado dice=t lados=f/t:2 dos=0 veintiuno=20 veintidos=0 no_exacta=0';
+  v_obt   text := '';
+  v_n     bigint;
+  v_r     jsonb;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (157, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    -- 1. la entera, con su foto, entró por su puente; después llegan las fotos de sus dos partes
+    select count(*) into v_n from asientos;
+    perform pg_temp.c3_gasto(-3415701, 571.30, 'F-157001');
+    perform pg_temp.c3_gasto(-3415702, 371.10, 'F-157001');
+    perform pg_temp.c3_gasto(-3415703, 200.20, 'F-157001');
+    v_obt := format('entera_primero=%s,%s,%s', pg_temp.c3_foto_de(-3415701), pg_temp.c3_foto_de(-3415702), pg_temp.c3_foto_de(-3415703));
+    v_obt := v_obt || ' dice=' || coalesce((select case when d.motivo like 'Parece el mismo gasto que el recibo -3415701: la factura #F-157001 de C3 PRUEBAS SUPPLY '
+                                                                           'está entera en el recibo -3415701 y repartida en los recibos %, que suman lo mismo%'
+                                                         and d.motivo like '%-3415702%' and d.motivo like '%-3415703%' then 't' else 'f' end
+                                              from puente_documentos d where d.tabla = 'recibos' and d.documento_id = '-3415702'), 'f');
+    v_obt := v_obt || ' lados=' || (select coalesce(string_agg(distinct left(f.entero_dentro::text, 1) || '/' || left(f.parte_dentro::text, 1), ','), '-')
+                                           || ':' || count(*) from fn_puentes_factura_partes(-3415702) f where f.entero = -3415701);
+    -- (quién no es parte de quién: la misma respuesta preguntando por cualquiera de los tres)
+    v_obt := v_obt || ' partes=:' || (select count(distinct x.q) from (values (-3415701), (-3415702), (-3415703)) x(q)
+                                       where (select array_agg(f.parte order by f.parte) from fn_puentes_factura_partes(x.q) f) = array[-3415703, -3415702]::bigint[]);
+    v_obt := v_obt || ' asientos=+' || ((select count(*) from asientos) - v_n);
+    -- el dueño confirma que NO es la misma compra (una vez, en una de las partes): vale para la otra
+    perform set_config('request.jwt.claims', json_build_object('sub', v_dueno, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    execute 'set local role authenticated';
+    v_r := fn_puentes_confirmar('recibos', -3415702, 'duplicado', 'c3-pruebas: son compras distintas');
+    execute 'reset role';
+    perform set_config('request.jwt.claims', '', true);
+    perform fn_puente_recibo(-3415703, 'banco');
+    v_obt := v_obt || format(' confirmar=%s:%s la_otra=%s ya_no_es=%s', v_r->>'estado', v_r->>'dato', pg_temp.c3_pd(-3415703),
+                             (select count(*) from fn_puentes_factura_partes(-3415702)));
+    -- 2. las partes entraron sin foto por el cargo de su banco (enlazadas); llega la entera con su foto
+    perform pg_temp.c3_gasto(-3415711, 361.10, 'F-157002');
+    perform pg_temp.c3_gasto(-3415712, 140.20, 'F-157002');
+    perform pg_temp.c3_enlazar(-3415711);
+    perform pg_temp.c3_enlazar(-3415712);
+    perform fn_puente_recibo(-3415711, 'banco');
+    perform fn_puente_recibo(-3415712, 'banco');
+    perform pg_temp.c3_gasto(-3415713, 501.30, 'F-157002');
+    v_obt := v_obt || format(' partes_por_su_cargo=%s,%s,%s', pg_temp.c3_pd(-3415711), pg_temp.c3_pd(-3415712), pg_temp.c3_foto_de(-3415713));
+    v_obt := v_obt || ' lados=' || (select coalesce(string_agg(distinct left(f.entero_dentro::text, 1) || '/' || left(f.parte_dentro::text, 1), ','), '-')
+                                           || ':' || count(*) from fn_puentes_factura_partes(-3415713) f where f.entero = -3415713);
+    -- 3. las tres fotos: las partes primero, por su puente; y la entera
+    perform pg_temp.c3_gasto(-3415721, 333.10, 'F-157003');
+    perform pg_temp.c3_gasto(-3415722, 122.20, 'F-157003');
+    perform pg_temp.c3_gasto(-3415723, 455.30, 'F-157003');
+    v_obt := v_obt || format(' partes_primero=%s,%s,%s', pg_temp.c3_foto_de(-3415721), pg_temp.c3_foto_de(-3415722), pg_temp.c3_foto_de(-3415723));
+    v_obt := v_obt || ' dice=' || coalesce((select case when d.motivo like 'Parece el mismo gasto que el recibo -34157%: la factura #F-157003 de C3 PRUEBAS SUPPLY '
+                                                                           'está entera en el recibo -3415723 y repartida en los recibos %' then 't' else 'f' end
+                                              from puente_documentos d where d.tabla = 'recibos' and d.documento_id = '-3415723'), 'f');
+    v_obt := v_obt || ' lados=' || (select coalesce(string_agg(distinct left(f.entero_dentro::text, 1) || '/' || left(f.parte_dentro::text, 1), ','), '-')
+                                           || ':' || count(*) from fn_puentes_factura_partes() f where f.entero = -3415723);
+    -- lo que NO es una factura partida: dos recibos; una entera con 21 partes (22 recibos; con 20 partes sí); y una suma que no da
+    perform pg_temp.c3_gasto(-3415731, 88.10, 'F-157004');
+    perform pg_temp.c3_gasto(-3415732, 88.10, 'F-157004');
+    v_obt := v_obt || ' dos=' || (select count(*) from fn_puentes_factura_partes(-3415731));
+    perform pg_temp.c3_gasto(-3415740 - g, 10 + g, 'F-157005') from generate_series(1, 20) g;
+    perform pg_temp.c3_gasto(-3415740, 410, 'F-157005');
+    v_obt := v_obt || ' veintiuno=' || (select count(*) from fn_puentes_factura_partes(-3415740) f where f.entero = -3415740);
+    perform pg_temp.c3_gasto(-3415761, 31, 'F-157005');
+    update recibos set total = 441 where id = -3415740;
+    v_obt := v_obt || ' veintidos=' || (select count(*) from fn_puentes_factura_partes(-3415740));
+    perform pg_temp.c3_gasto(-3415771, 100, 'F-157006');
+    perform pg_temp.c3_gasto(-3415772, 50, 'F-157006');
+    perform pg_temp.c3_gasto(-3415773, 150.01, 'F-157006');
+    v_obt := v_obt || ' no_exacta=' || (select count(*) from fn_puentes_factura_partes(-3415773));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 160);
+  end;
+  execute 'reset role';
+  insert into _pruebas values (157, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 158. (C-F47) LOS QUE ESPERAN POR UNA SUMA SE MIRAN OTRA VEZ
+--      (fn_puente_recibos_suma_mirar: la llama el banco al casar, al
+--      contestar y al deshacer). Tres cargos a mano, cada uno con sus dos
+--      gastos y la foto de uno, que espera (en_suma). Se corrige el total
+--      del otro gasto en dos de ellos: ya no suman. Al mirarlos: el que ya
+--      no suma entra; el que todavía suma sigue esperando; y si uno falla
+--      al mirarlo (aquí, la regla revienta con ese recibo), queda dicho en
+--      su bandeja y los demás entran igual. Nadie la ejecuta desde la API.
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := '(C-F47) los que esperan por una suma se miran otra vez: entra el que ya no suma, sigue el que suma, y uno que falla no tumba a los demás; nadie la ejecuta desde la API';
+  v_esp   text := 'esperan=pendiente/en_suma,pendiente/en_suma,pendiente/en_suma sin_mirar=pendiente/en_suma mirados=2 '
+                  'el_que_falla=error/XX000:t el_que_suma=pendiente/en_suma el_que_ya_no=contabilizado/- otra_vez=contabilizado/- api=0';
+  v_obt   text := coalesce(pg_temp.c3_suma_falta(), '');
+  v_lin   jsonb;
+  v_n     int;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    v_obt := 'omitida: falta dueño, obra o mes abierto';
+  end if;
+  if v_obt = '' then
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    v_lin := jsonb_build_object('cuenta', current_setting('mx3.material'), 'proyecto_id', v_obra);
+    perform pg_temp.c3_cargo(1581, v_desde + 6, 1581.31, v_lin);
+    perform pg_temp.c3_cargo(1582, v_desde + 6, 1682.42, v_lin);
+    perform pg_temp.c3_cargo(1583, v_desde + 6, 1783.53, v_lin);
+    perform pg_temp.c3_gasto(-3415811, 1000.11, 'F-158001');
+    perform pg_temp.c3_gasto(-3415812, 581.20, 'F-158001');
+    perform pg_temp.c3_gasto(-3415821, 1100.12, 'F-158002');
+    perform pg_temp.c3_gasto(-3415822, 582.30, 'F-158002');
+    perform pg_temp.c3_gasto(-3415831, 1200.13, 'F-158003');
+    perform pg_temp.c3_gasto(-3415832, 583.40, 'F-158003');
+    v_obt := format('esperan=%s,%s,%s', pg_temp.c3_foto_de(-3415811), pg_temp.c3_foto_de(-3415821), pg_temp.c3_foto_de(-3415831));
+    -- se corrigen los otros gastos del primero y del tercero: ya no suman sus cargos
+    update recibos set total = 591.20 where id = -3415812;
+    update recibos set total = 593.40 where id = -3415832;
+    v_obt := v_obt || ' sin_mirar=' || pg_temp.c3_pd(-3415831);
+    -- (el primero falla al mirarlo: la regla, dentro de la prueba, revienta con ese recibo)
+    execute 'alter function public.fn_bandeja_suma(uuid[], bigint, boolean) rename to fn_bandeja_suma_c3';
+    execute $f$
+      create function public.fn_bandeja_suma(p_movimientos uuid[] default null, p_recibo bigint default null, p_registrados boolean default null)
+      returns table(movimiento uuid, registrado uuid, partes jsonb, clase text, entera boolean, lejos boolean, otro boolean, entero bigint)
+      language plpgsql stable set search_path = public, pg_temp
+      as $b$
+      begin
+        if p_recibo = -3415811 then
+          raise exception using errcode = 'XX000', message = 'c3-pruebas: a propósito';
+        end if;
+        return query select s.* from public.fn_bandeja_suma_c3(p_movimientos, p_recibo, p_registrados) s;
+      end $b$ $f$;
+    v_n := fn_puente_recibos_suma_mirar();
+    v_obt := v_obt || format(' mirados=%s el_que_falla=%s:%s el_que_suma=%s el_que_ya_no=%s', v_n, pg_temp.c3_pd(-3415811),
+                             coalesce((select case when d.motivo like '%c3-pruebas: a propósito%' then 't' else 'f' end from puente_documentos d
+                                        where d.tabla = 'recibos' and d.documento_id = '-3415811'), 'f'),
+                             pg_temp.c3_pd(-3415821), pg_temp.c3_pd(-3415831));
+    -- (con la regla sana, el que falló entra la próxima vez que se le mire)
+    execute 'drop function public.fn_bandeja_suma(uuid[], bigint, boolean)';
+    execute 'alter function public.fn_bandeja_suma_c3(uuid[], bigint, boolean) rename to fn_bandeja_suma';
+    perform fn_puente_recibo(-3415811, 'banco');
+    v_obt := v_obt || ' otra_vez=' || pg_temp.c3_pd(-3415811);
+    v_obt := v_obt || ' api=' || (select count(*) from unnest(array['anon', 'authenticated', 'service_role']) r
+                                   where has_function_privilege(r, 'public.fn_puente_recibos_suma_mirar()', 'execute'));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT21' then v_obt := 'omitida: ' || sqlerrm;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 160);
+  end;
+  end if;
+  execute 'reset role';
+  insert into _pruebas values (158, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 159. (C-F47) LA FOTO QUE SUBE UN EMPLEADO Y LEE EL SERVIDOR. El freno es
+--      el mismo sea quien sea quien la suba: alguien del equipo sube la foto
+--      (nace por_leer, con su permiso y no el del dueño: no ve el banco ni
+--      la contabilidad) y el servidor la lee (service_role, como cerebro):
+--      con el otro gasto suma un cargo ya registrado a mano, y espera
+--      (en_suma), sin error y sin que nadie necesite permisos nuevos.
+do $$
+declare
+  v_dueno  uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_equipo uuid := nullif(current_setting('mx3.equipo', true), '')::uuid;
+  v_obra   text := nullif(current_setting('mx3.obra', true), '');
+  v_desde  date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom    text := '(C-F47) la foto que sube un empleado y lee el servidor (service_role) tiene el mismo freno: suma un cargo ya registrado a mano, y espera';
+  v_esp    text := 'subida=espera/por_leer leida=pendiente/en_suma asientos=+0';
+  v_obt    text := coalesce(pg_temp.c3_suma_falta(), '');
+  v_n      bigint;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null or v_equipo is null then
+    v_obt := 'omitida: falta dueño, alguien del equipo, obra o mes abierto';
+  end if;
+  if v_obt = '' then
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    perform pg_temp.c3_cargo(159, v_desde + 6, 1590.37, jsonb_build_object('cuenta', current_setting('mx3.material'), 'proyecto_id', v_obra));
+    perform pg_temp.c3_gasto(-3415902, 590.26, 'F-159001');
+    select count(*) into v_n from asientos;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_equipo, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+    execute 'set local role authenticated';
+    insert into recibos (id, proyecto_id, ruta, autor_id, creado) overriding system value
+    values (-3415901, v_obra, 'recibos/c3-pruebas/5901.jpg', v_equipo, (v_desde + 5 + time '12:00') at time zone 'America/New_York');
+    execute 'reset role';
+    v_obt := 'subida=' || pg_temp.c3_pd(-3415901);
+    perform set_config('request.jwt.claims', json_build_object('role', 'service_role')::text, true);
+    execute 'set local role service_role';
+    update recibos
+       set total = 1000.11, proveedor = 'C3 PRUEBAS SUPPLY', estado = 'leido', fecha = v_desde + 5, categoria = 'material', metodo_pago = 'zelle',
+           num_recibo = 'F-159001'
+     where id = -3415901;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', '', true);
+    v_obt := v_obt || format(' leida=%s asientos=+%s', pg_temp.c3_pd(-3415901), (select count(*) from asientos) - v_n);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT21' then v_obt := 'omitida: ' || sqlerrm;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 160);
+  end;
+  end if;
+  execute 'reset role';
+  insert into _pruebas values (159, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 160. (C-F47) SIN LA REGLA, COMO SIEMPRE. c3 se pega ANTES que la Bandeja
+--      (c17), donde vive la regla de las sumas: entre un pegado y otro, o en
+--      una base sin c17, los recibos tienen que seguir entrando como siempre
+--      y mirar a los que esperan no puede fallar. Con la regla puesta el
+--      recibo espera; se borra la regla (dentro de la prueba, que se
+--      deshace) y el mismo recibo entra.
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := '(C-F47) sin la regla de las sumas (c17 se pega después) c3 funciona como siempre: el recibo entra, y mirar a los que esperan no falla';
+  v_esp   text := 'con_la_regla=pendiente/en_suma regla=t borrada=t mirados=1 entra=contabilizado/- otro=contabilizado/- asientos=+2 mirados=0';
+  v_obt   text := coalesce(pg_temp.c3_suma_falta(), '');
+  v_n     bigint;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    v_obt := 'omitida: falta dueño, obra o mes abierto';
+  end if;
+  if v_obt = '' then
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    perform pg_temp.c3_cargo(160, v_desde + 6, 1600.38, jsonb_build_object('cuenta', current_setting('mx3.material'), 'proyecto_id', v_obra));
+    perform pg_temp.c3_gasto(-3416001, 1000.11);
+    perform pg_temp.c3_gasto(-3416002, 600.27);
+    select count(*) into v_n from asientos;
+    v_obt := 'con_la_regla=' || pg_temp.c3_foto_de(-3416001)
+             || ' regla=' || case when to_regprocedure('public.fn_bandeja_suma(uuid[],bigint,boolean)') is null then 'f' else 't' end;
+    execute 'drop function if exists public.fn_bandeja_suma(uuid[], bigint, boolean)';
+    v_obt := v_obt || ' borrada=' || case when to_regprocedure('public.fn_bandeja_suma(uuid[],bigint,boolean)') is null then 't' else 'f' end;
+    v_obt := v_obt || ' mirados=' || fn_puente_recibos_suma_mirar();
+    v_obt := v_obt || format(' entra=%s otro=%s', pg_temp.c3_pd(-3416001), pg_temp.c3_foto_de(-3416002));
+    v_obt := v_obt || format(' asientos=+%s mirados=%s', (select count(*) from asientos) - v_n, fn_puente_recibos_suma_mirar());
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT21' then v_obt := 'omitida: ' || sqlerrm;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 160);
+  end;
+  end if;
+  execute 'reset role';
+  insert into _pruebas values (160, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 161. (C-F47) LOS «NO» DE UN MISMO TOQUE SON UNA RESPUESTA. «No, son otras
+--      compras» de una suma escribe un «no» por gasto en la misma
+--      transacción y con el mismo porqué: llevan LA MISMA HORA, y así salen
+--      en un solo renglón y se quitan juntos. Los de otro toque (otro
+--      porqué, otro cargo, o de una transacción de antes) llevan la suya, y
+--      uno ya soltado no presta su hora. (Con el c3 de antes cada uno
+--      llevaba la suya.)
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := '(C-F47) los «no» de un mismo toque (misma transacción, cargo y porqué) llevan la misma hora; los de otro toque, no';
+  v_esp   text := 'un_toque=3/1 otro_porque=t otro_cargo=t de_antes=2/2 el_soltado_no_presta=t sellos=t control=t';
+  v_obt   text := '';
+  v_1     uuid;
+  v_2     uuid;
+  v_m     uuid := '00000000-0000-4000-a000-0000c3161001';
+  v_m2    uuid := '00000000-0000-4000-a000-0000c3161002';
+  v_m3    uuid := '00000000-0000-4000-a000-0000c3161003';
+  v_m4    uuid := '00000000-0000-4000-a000-0000c3161004';
+  f       puente_en_banco;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (161, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    perform pg_temp.c3_gasto(-3416100 - g, 61 + g) from generate_series(1, 4) g;
+    -- un toque: los tres gastos de la suma, el mismo porqué
+    perform fn_puente_en_banco_no(-3416100 - g, v_m, 'c3-pruebas: son otras compras', v_dueno) from generate_series(1, 3) g;
+    select format('un_toque=%s/%s', count(*), count(distinct u.creado_el)) into v_obt from puente_en_banco u where u.movimiento_id = v_m;
+    -- otro porqué, u otro cargo: otra respuesta
+    v_1 := fn_puente_en_banco_no(-3416104, v_m, 'c3-pruebas: otro porqué', v_dueno);
+    v_obt := v_obt || ' otro_porque=' || (select case when u.creado_el > (select max(o.creado_el) from puente_en_banco o where o.movimiento_id = v_m and o.id <> v_1)
+                                                      then 't' else 'f' end from puente_en_banco u where u.id = v_1);
+    v_1 := fn_puente_en_banco_no(-3416101, v_m2, 'c3-pruebas: son otras compras', v_dueno);
+    v_obt := v_obt || ' otro_cargo=' || (select case when u.creado_el > (select max(o.creado_el) from puente_en_banco o where o.movimiento_id = v_m)
+                                                     then 't' else 'f' end from puente_en_banco u where u.id = v_1);
+    -- uno de una transacción de antes (la fila que quedó de otro toque, con su sello): el de ahora lleva su hora
+    f.id := gen_random_uuid(); f.recibo_id := -3416101; f.movimiento_id := v_m3; f.monto := 62; f.origen := 'no'; f.documento := '{}'::jsonb;
+    f.motivo := 'c3-pruebas: son otras compras'; f.creado_por := v_dueno; f.creado_el := now() - interval '1 minute';
+    f.sello := fn_puentes_en_banco_sello(f);
+    perform set_config('mx_puente.escribe', 'puente_en_banco', true);
+    insert into puente_en_banco select f.*;
+    perform set_config('mx_puente.escribe', '', true);
+    perform fn_puente_en_banco_no(-3416102, v_m3, 'c3-pruebas: son otras compras', v_dueno);
+    select v_obt || format(' de_antes=%s/%s', count(*), count(distinct u.creado_el)) into v_obt from puente_en_banco u where u.movimiento_id = v_m3;
+    -- y uno que ya se quitó no presta su hora
+    v_1 := fn_puente_en_banco_no(-3416101, v_m4, 'c3-pruebas: son otras compras', v_dueno);
+    perform fn_puente_en_banco_soltar(v_1, 'dueno', v_dueno);
+    v_2 := fn_puente_en_banco_no(-3416102, v_m4, 'c3-pruebas: son otras compras', v_dueno);
+    v_obt := v_obt || ' el_soltado_no_presta=' || (select case when a.creado_el < b.creado_el then 't' else 'f' end
+                                                     from puente_en_banco a, puente_en_banco b where a.id = v_1 and b.id = v_2);
+    v_obt := v_obt || ' sellos=' || (select case when bool_and(u.sello = fn_puentes_en_banco_sello(u)) then 't' else 'f' end
+                                       from puente_en_banco u where u.movimiento_id in (v_m, v_m2, v_m3, v_m4));
+    v_obt := v_obt || ' control=' || (select case when v.ok then 't' else 'f' end from fn_puentes_verificar() v where v.control = 'enlaces');
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 160);
+  end;
+  execute 'reset role';
+  insert into _pruebas values (161, v_nom, v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 

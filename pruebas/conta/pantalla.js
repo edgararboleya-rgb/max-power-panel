@@ -3412,7 +3412,7 @@ const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1co
 // (segunda vuelta) LOS GUIONES (F19.guiones): varios pasos seguidos del banco en una sola transacción (el recibo que llega después,
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
 const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null, acumula: false };
-function b19Reset() { B19.mal51 = null; B19.casarMs = 0; B19.soloCola = null; B19.clasificaMano = false; B19.unirMano = null; B19.deshaceMano = null; B19.ultimoError = null; B19.tarea80 = null; B19.tope = false; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
+function b19Reset() { B19.s47 = null; B19.mal51 = null; B19.casarMs = 0; B19.soloCola = null; B19.clasificaMano = false; B19.unirMano = null; B19.deshaceMano = null; B19.ultimoError = null; B19.tarea80 = null; B19.tope = false; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
   estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; estado.c17Visita = null; estado.c17Grande = false; estado.c17Obra = null; estado.c17Antes = false; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
@@ -3558,7 +3558,26 @@ const CAS_CFG = { casilla: { apaga: { solo_sin_foto: false }, enciende: { solo_s
 // las propuestas de la IA de antes (c8) que la escena aprueba por su puerta y la Bandeja anota
 const b19IA = () => [F19.ia_aprobar, ...Object.values(F19.ia_mas || {})];
 const b19Paso = nombre => { const p = F19.cadena[B19.paso]; if (!p || p.paso !== nombre) return null; B19.paso += 1; B19.despues = p.despues; return p.resp; };
+// (24-dic, C-F47 a C-F50) EL CARGO QUE ES LA SUMA DE VARIOS GASTOS: pantalla-suma47.json, lo que contestó el banco de pruebas
+// (suma47-capturar.js). s47Pon(etapa, camino) pone la Bandeja como estaba en esa etapa; el camino son los toques que se capturaron,
+// en su orden: cada llamada tiene que ser IGUAL, llave por llave, a la que contestó la base. Otra no se inventa: contesta un error
+const S47 = JSON.parse(fs.readFileSync(path.join(__dirname, 'pantalla-suma47.json'), 'utf8'));
+const S47_VIEJA = Object.keys(S47.huellas).filter(f => S47.huellas[f] !== sha1corto(f));
+const s47Orden = x => Array.isArray(x) ? x.map(s47Orden) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, s47Orden(x[k])])) : x;
+const s47Igual = (x, y) => JSON.stringify(s47Orden(x)) === JSON.stringify(s47Orden(y));
+function s47Pon(etapa, camino = null) { const E = S47.etapas[etapa]; B19.s47 = { etapa, camino, paso: 0 }; B19.despues = { filas: E.filas, leer: E.leer }; }
+function s47Rpc(fn, a) {
+  const z = B19.s47;
+  // (la rutina ya había pasado al capturar: aquí no tiene nada que registrar)
+  if (fn === 'fn_bandeja_solo') return { encendido: true, registrados: [], esperan: 0, no: 0, completo: true };
+  if (fn !== 'fn_bandeja_hacer' && fn !== 'fn_bandeja_unir') return null;
+  const p = (S47.toques[z.camino] || [])[z.paso];
+  if (!p || p.fn !== fn || !s47Igual(p.args, a)) return { status: 400, error: { code: 'S47', message: `pantalla-suma47.json: en «${z.camino}», toque ${z.paso + 1}, se capturó ${p ? `${p.fn} ${JSON.stringify(p.args)}` : 'ninguno más'} y llegó ${fn} ${JSON.stringify(a)}`, details: null, hint: null } };
+  z.paso += 1; B19.despues = { filas: p.despues.filas, leer: { ...S47.etapas[z.etapa].leer, ...p.despues.leer } };
+  return p.resp;
+}
 function b19Rpc(fn, a) {
+  if (B19.s47) { const r = s47Rpc(fn, a); if (r) return r; }
   const op = a.p_opciones || {}, d = a.p_datos || {};
   if (fn === 'fn_bandeja_leer') {
     const p = a.p || {};
@@ -9591,6 +9610,27 @@ async function escenaRev23(b, errs) {
     igual(r.movs, DOS_LLAMADAS) && igual(r.d, [[BIEN.texto, false]]) && r.avisos.length === 0, JSON.stringify([r.d, r.avisos]));
   });
 
+  // ---- C-F47. LA SUMA DE VARIOS GASTOS: la tarjeta (botones con su efecto antes de guardar) y el aviso de lo ya registrado, con lo que dio el banco de pruebas ----
+  await parte('C-F47', async () => {
+  // (la factura anotada entera y por partes, y el aviso del cargo cuyo dinero ya está dos veces: los dos, de pantalla-suma47.json)
+  const E47 = S47.etapas, CAP = { rec: E47.tarjetas.leer.tarjetas[E47.tarjetas.ids.partes].rec, aviso: E47.avisos.leer.en_banco.avisos.find(x => /está dos veces en el libro/.test(x.texto)) }, id = REG.movimiento_id;
+  const rec = JSON.parse(JSON.stringify(CAP.rec)); rec.elige.forEach(e => { if (e.une) e.une.movimiento = id; });
+  const av = JSON.parse(JSON.stringify(CAP.aviso)); av.botones.forEach(b => { b.movimientos = [id]; });
+  await conGuion(q, 'sinfoto', () => { const d0 = B19.despues, t = d0.leer.tarjetas[id]; B19.despues = { ...d0, leer: { ...d0.leer, tarjetas: { ...d0.leer.tarjetas, [id]: { ...t, rec } }, en_banco: { avisos: [av] } } }; });
+  const tit = await plano(q.locator('#ct-bn-enbanco > h3')), sub = await plano(q.locator('#ct-bn-enbanco > .ct-sub')), tx = await plano(q.locator('#ct-bn-enbanco .ct-bn-recibo-t'));
+  ok('(C-F47) LA FRANJA DE ARRIBA con un cargo que es la suma de varios gastos: si el aviso dice que ese dinero está dos veces, la franja NO dice «Hoy cada compra está una sola vez en el libro»', !/una sola vez en el libro/.test(sub) && !/^Un gasto/.test(tit), JSON.stringify([tit, sub, tx]));
+  const c = await fila(q, id), bots = c.locator('[data-bn-elige-op]'), n = llamadas.length;
+  ok('(C-F47) la tarjeta enseña todos los botones que manda la base, y ninguno repetido', (await bots.count()) === rec.elige.length && new Set((await bots.allTextContents()).map(llano)).size === rec.elige.length, JSON.stringify((await bots.allTextContents()).map(llano)));
+  await bots.last().click(); await q.waitForTimeout(200);
+  const antes = await plano(c.locator('[data-bn-une-t]')), no = await plano(c.locator('[data-bn-une-no]'));
+  ok('(C-F47) «Ninguna: es otra compra»: antes de guardar, lo que se lee está en futuro («Voy a anotar…»), no «Anotado», y no se ha llamado a la base', /^Voy a anotar/.test(antes) && !/Anotado/.test(antes) && desde(n).filter(x => x.fn === 'fn_bandeja_unir').length === 0, antes);
+  ok('(C-F47) …y el botón para no hacerlo dice «Volver»', no === 'Volver', no);
+  await c.locator('[data-bn-une-asi]').click(); await esperarLlamada(q, n, 'fn_bandeja_unir'); await q.waitForTimeout(200);
+  const l47 = desde(n).filter(x => x.fn === 'fn_bandeja_unir').pop();
+  ok('(C-F47) «Así es» manda el «no» de TODOS los gastos de la tarjeta (las partes y la entera)', !!l47 && igual(l47.args.p_op, rec.elige[rec.elige.length - 1].op) && l47.args.p_op.recibos.length === 3, JSON.stringify(l47 && l47.args));
+  const bad = await q.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  ok('(C-F47) en el teléfono (390) nada se sale de ancho', !bad);
+  });
   // ---- 14. UN MOTIVO NUEVO DE LA BASE: la pantalla no tiene lista de motivos; enseña lo que la base escribe ----
   await parte('un motivo nuevo de la base', async () => {
   const id = REG.movimiento_id, POR = 'De Operaciones · 21 dic · sin foto. No lo registro solo: motivo inventado para esta prueba, con sus palabras.', AVI = 'Aviso inventado para esta prueba: escribe el comercio en ese gasto y entra.', EB = 'Pregunta inventada para esta prueba. ¿Es este?';
@@ -9897,6 +9937,198 @@ async function escenaRev23(b, errs) {
   estado.mfaFactores = []; estado.sesionAal = undefined;
 }
 
+// (24-dic, C-F47 a C-F50) UN CARGO QUE ES LA SUMA DE VARIOS GASTOS, en el teléfono: la tarjeta de un toque, «¿Son esos?», «¿Cuáles son?»
+// con siete botones, «¿Entera o por partes?», «¿Es su recibo?», el aviso del cargo que ya estaba registrado y el renglón con su
+// «Quitar»; con 2, 6 y 12 gastos, a 390 y a 375 px. Lo que la base dice y contesta es de pantalla-suma47.json (suma47-capturar.js), y
+// cada toque tiene que mandar EXACTAMENTE lo que la base contestó al capturar. Con la pantalla v329 salen rojas la franja de arriba
+// (decía «Un gasto…» y «Hoy cada compra está una sola vez en el libro») y el «Volver» de cada «no» (decía «No es ese»); lo demás ya lo
+// sabía pintar, y aquí queda guardado. SOLO=cf47 la corre sola
+async function escenaSuma47(b, errs) {
+  const E = S47.etapas, ID = E.tarjetas.ids, REC = k => E.tarjetas.leer.tarjetas[ID[k]].rec, AVISOS = k => E[k].leer.en_banco.avisos;
+  estado.c17 = true; estado.c18 = true; b19Reset();
+  estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
+  const abrir = async w => {
+    const cx = await b.newContext({ viewport: { width: w, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    await simular(cx, 'dueno');
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push(`cf47 ${w}: ` + String(e).slice(0, 200)));
+    q.setDefaultTimeout(9000);
+    await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+    await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q);
+    return { cx, q };
+  };
+  const llano = t => String(t || '').replace(/\s+/g, ' ').trim();
+  const plano = async loc => llano((await loc.allTextContents()).join(' '));
+  const lista = async loc => (await loc.allTextContents()).map(llano);
+  const cuantas = (n0, fn) => desde(n0).filter(l => l.fn === fn).length;
+  const alLibro = n0 => cuantas(n0, 'fn_bandeja_hacer') + cuantas(n0, 'fn_bandeja_unir');
+  const sinJerga = t => !/fn_[a-z]|\bp_[a-z]|\bnull\b|undefined|NaN|\[object|MX0|XX0|en_suma|zz47-|\b[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(t));
+  // el aviso verde («Registrado: …») repite lo registrado: con doce gastos tapa media pantalla durante 14 segundos. Se quita como lo
+  // quitaría Edgar, tocándolo; si no, el toque siguiente cae en el aviso y no en el botón
+  const quitaVerde = async q => { const t = q.locator('#toast:not([hidden])'); if (await t.count()) { await t.click({ timeout: 1500 }).catch(() => {}); await q.waitForTimeout(60); } };
+  // la Bandeja como estaba en una etapa, y el camino que se va a tocar
+  const pon = async (q, etapa, camino) => { await entendido(q); await quitaVerde(q); b19Reset(); s47Pon(etapa, camino);
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bn.grupoAbierto = null; s.bn.verGrupos = false; s.bj.abierta = null; s.bj.grupo = null;
+      s.bn.duda = null; s.bn.esperanRes = null; s.bn.quedo = null; s.bn.ia.hechas.clear(); s.bn.ia.mal.clear(); s.bn.abiertas = {}; s.bn.unionNo = null; s.bn.sinVolver = null; s.bn.nuevos.clear(); s.bn.solo.fallidas = []; s.bn.solo.el = Date.now(); });
+    for (const k of ['resumen', 'bandeja']) { await q.evaluate(k => window.MXP_CONTA.ir(k, {}), k); await pintado(q); }
+    await q.waitForTimeout(250); await pintado(q); };
+  const esta = (q, id) => q.locator(`.ct-mov[data-id="${id}"]`).count();
+  // LO QUE CABE: nada se sale por los lados, ningún texto queda cortado con puntos ni tapado, y todo botón se puede tocar con el dedo
+  const cabe = (q, sel) => q.evaluate(sel => {
+    const W = window.innerWidth, raiz = document.querySelector(sel), mal = []; if (!raiz) return { mal: ['no está ' + sel] };
+    if (document.documentElement.scrollWidth > W + 1) mal.push(`la página mide ${document.documentElement.scrollWidth} de ancho`);
+    let bajo = 999, chica = 999, n = 0;
+    for (const e of raiz.querySelectorAll('*')) { const r = e.getBoundingClientRect(), c = getComputedStyle(e); if (!r.width || !r.height || c.visibility === 'hidden' || c.position === 'absolute') continue;
+      const que = `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} «${e.textContent.trim().slice(0, 40)}»`;
+      if (r.right > W + .5 || r.left < -.5) mal.push(`se sale: ${que} (${Math.round(r.left)}–${Math.round(r.right)})`);
+      if (e.scrollWidth > e.clientWidth + 1 && c.display !== 'inline' && c.overflowX !== 'visible' && !/^(SELECT|TEXTAREA|INPUT)$/.test(e.tagName)) mal.push(`cortado: ${que}`);
+      if (e.tagName === 'BUTTON') { n += 1; if (e.classList.contains('chica')) chica = Math.min(chica, Math.round(r.height)); else bajo = Math.min(bajo, Math.round(r.height)); if (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1) mal.push(`el texto no cabe en su botón: ${que}`); } }
+    return { mal, botones: n, bajo, chica };
+  }, sel);
+  // (los chicos, «Deshacer», «Separar» y «Quitar», miden 36 px en toda la app)
+  const bien = m => m.mal.length === 0 && m.bajo >= 44 && m.chica >= 36;
+  // (la foto de lo que se mira, no la de la página entera)
+  const retrato = async (q, sel, nombre) => { if (FOTOS) await q.locator(sel).first().screenshot({ path: path.join(FOTOS, nombre + '.png'), animations: 'disabled' }); };
+  const parte = async (nombre, f) => { try { await f(); } catch (x) { ok(`(C-F47) ${nombre}: la escena no pudo seguir`, false, String(x && x.message || x).replace(/\s+/g, ' ').slice(0, 260)); } };
+
+  ok('(C-F47) La base simulada de los cargos que son la suma de varios gastos es la del banco y está al día con el árbol (pantalla-suma47.json: las huellas de c17 y de suma47-capturar.js, y sin nada pegado encima)',
+    S47_VIEJA.length === 0 && !S47.encima, [...S47_VIEJA, ...(S47.encima ? [`se capturó con ${S47.encima.join(', ')} encima de las capas del árbol`] : [])].join(', ') || undefined);
+
+  const { cx: c1, q: q1 } = await abrir(390), { cx: c2, q: q2 } = await abrir(375);
+  // ---- 1. LAS OCHO TARJETAS, como se leen en el teléfono ----
+  for (const [w, q] of [[390, q1], [375, q2]]) await parte(`las tarjetas a ${w} px`, async () => {
+    const n0 = llamadas.length;
+    await pon(q, 'tarjetas');
+    for (const [k, n] of [['dos', 2], ['seis', 6], ['doce', 12]]) {
+      const c = await fila(q, ID[k]), t = await plano(c.locator('[data-bn-caja="rec"] [data-bn-t]')), por = await plano(c.locator('[data-bn-caja="rec"] .ct-bn-por')), m = await cabe(q, `.ct-mov[data-id="${ID[k]}"]`);
+      const montos = t.match(/\$[\d,]+\.\d\d/g) || [], cent = x => Math.round(Number(x.replace(/[$,]/g, '')) * 100);
+      ok(`(C-F47) UN TOQUE, ${n} gastos, a ${w} px: la tarjeta dice los ${n}, uno a uno (cuánto y a qué obra), lo que suman —y suma de verdad, contando lo que se lee— y por qué no entró solo; un «Así es», sin ninguna pregunta; nada se sale ni se corta`,
+        t === REC(k).texto && t.startsWith(`Son los ${n} gastos que anotaste en Operaciones: `) && montos.length === n + 1 && montos.slice(0, n).reduce((s, x) => s + cent(x), 0) === cent(montos[n]) && por.includes('varios gastos en un cargo te los pregunto siempre')
+        && (await c.locator('[data-bn-asi]:not([disabled])').count()) === 1 && (await c.locator('[data-bn-elige]').count()) === 0 && sinJerga(t + por) && bien(m), JSON.stringify([montos.length, por.slice(0, 160), m]));
+      await retrato(q, `.ct-mov[data-id="${ID[k]}"]`, `cf47-${w}-toque-${n}`);
+    }
+    // las que preguntan: [la pastilla, los botones, lo que tiene que decir la pregunta]
+    const OJO = /Ojo: los gastos dicen «Zz.*» y el banco escribe «ZZ.*», y no puedo asegurar que sea el mismo comercio\. ¿Son esos\?$/;
+    for (const [k, pill, bots, dice] of [['duda', '¿Son esos?', ['Sí, son esos gastos', 'No son esos'], OJO], ['duda6', '¿Son esos?', ['Sí, son esos gastos', 'No son esos'], OJO],
+      ['cuales', '¿Cuáles son?', null, /^Hay 16 maneras de sumar \$60\.00 .* Aquí van 6: si la tuya no está, corrige en Operaciones lo que sobre y toca «Casar otra vez»\. ¿Cuáles son los de este cargo\?$/],
+      ['partes', '¿Entera o por partes?', ['Sus partes, cada una a su obra', 'La factura entera, a ZZ Casa Roble', 'Ninguna: es otra compra'], /está anotada dos veces en Operaciones: entera \(\$121\.30 a ZZ Casa Roble\) y por partes \(\$71\.10 a ZZ Casa Roble y \$50\.20 a ZZ Oficina Norte\)\. Es una sola compra: ¿cuál vale\?/],
+      ['nombre', '¿Es su recibo?', ['Sí, es su recibo', 'No, es otra compra'], /El recibo dice «Zzferreteria Sol» y el banco escribe «ZZMARISCOS DEL PUERTO 0042 OCALA FL»: no puedo asegurar que sea el mismo comercio\. ¿Es su recibo\?$/]]) {
+      const c = await fila(q, ID[k]), sel = `.ct-mov[data-id="${ID[k]}"]`, t = await plano(c.locator('[data-bn-elige-t]')), ls = await lista(c.locator('[data-bn-elige-op]')), cab = await plano(c.locator('.ct-mov-fila')), m = await cabe(q, sel);
+      const quiere = bots || REC(k).elige.map(o => o.boton);
+      ok(`(C-F47) «${pill}»${k === 'duda6' ? ' (seis gastos)' : k === 'cuales' ? ' (siete botones)' : k === 'nombre' ? ' (C-F50)' : ''}, a ${w} px: la pastilla, la pregunta con su porqué, y ${quiere.length} botones, ninguno repetido; todavía sin nada que guardar; nada se sale ni se corta, y todos se pueden tocar con el dedo`,
+        cab.includes(pill) && t === REC(k).aviso && dice.test(t) && s47Igual(ls, quiere) && new Set(ls).size === ls.length && (k !== 'cuales' || (ls.length === 7 && ls[6] === 'Ninguno: es otra compra')) && (await c.locator('[data-bn-elige-caja] button').count()) === 0 && (await c.locator('[data-bn-asi]').count()) === 0 && sinJerga(t + ls.join(' ')) && bien(m),
+        JSON.stringify([cab.slice(0, 120), t.slice(0, 200), ls, m]));
+      await retrato(q, sel, `cf47-${w}-${k}`);
+      // cada botón enseña ANTES lo que va a hacer: el «sí», lo que se registra; el «no», en futuro y con «Volver»
+      const malos = [];
+      for (let i = 0; i < ls.length; i++) { const o = REC(k).elige[i];
+        await c.locator(`[data-bn-elige-op="${i}"]`).click(); await q.waitForTimeout(60);
+        const no = !!o.une, caja = c.locator('[data-bn-elige-caja]'), tx = await plano(caja.locator(no ? '[data-bn-une-t]' : '.ct-bn-t')), bs = (await lista(caja.locator('button:visible'))), mm = await cabe(q, sel);
+        if (!(no ? tx === o.confirma && /^Voy a anotar que /.test(tx) && s47Igual(bs, ['Así es', 'Volver']) : tx.includes(o.texto) && bs.includes('Así es')) || !bien(mm) || !sinJerga(tx)) malos.push([ls[i], tx.slice(0, 120), bs, mm]);
+        if (i === 0 || i === ls.length - 1) await retrato(q, sel, `cf47-${w}-${k}-boton-${i + 1}`); }
+      ok(`(C-F47) …tocar cualquiera de sus ${ls.length} botones enseña antes qué va a pasar, sin llamar a la base: el «sí», lo que se registra, con «Así es»; el «no», en futuro («Voy a anotar que…», no «Anotado»), con «Así es» y «Volver»; y con la caja abierta tampoco se sale nada`,
+        malos.length === 0 && alLibro(n0) === 0, JSON.stringify(malos.slice(0, 3)));
+    }
+  });
+
+  // ---- 2. LO QUE CADA TOQUE MANDA, y cómo queda la Bandeja ----
+  const q = q1;
+  const recientes = async () => { const d = q.locator('#ct-bn-recientes'); if ((await d.count()) && !(await d.evaluate(x => x.open))) { await quitaVerde(q); await q.locator('#ct-bn-recientes > summary').click(); await q.waitForTimeout(150); } return lista(q.locator('#ct-bn-recientes .ct-bn-hecho > .ct-sub')); };
+  const manda = (n0, camino, i = 0) => { const p = S47.toques[camino][i], l = desde(n0).filter(x => x.fn === p.fn); return l.length === 1 && s47Igual(l[0].args, p.args); };
+  const tocaAsi = async (loc, fn) => { const n0 = llamadas.length; await loc.scrollIntoViewIfNeeded(); await loc.click(); await esperarLlamada(q, n0, fn); await q.waitForTimeout(400); await pintado(q); await q.waitForTimeout(200); await pintado(q); return n0; };
+  for (const [camino, k, boton, que] of [['dos', 'dos', null, '«Así es» de dos gastos'], ['seis', 'seis', null, '«Así es» de seis gastos, de dos cuentas y uno con su CO'], ['doce', 'doce', null, '«Así es» de doce gastos'], ['duda_si', 'duda', 0, '«Sí, son esos gastos»'],
+    ['cuales_una', 'cuales', 0, 'la primera manera de «¿Cuáles son?»'], ['partes_partes', 'partes', 0, '«Sus partes, cada una a su obra»'], ['partes_entera', 'partes', 1, '«La factura entera, a ZZ Casa Roble»'], ['nombre_si', 'nombre', 0, '«Sí, es su recibo»']])
+    await parte(que, async () => {
+      await pon(q, 'tarjetas', camino);
+      const c = await fila(q, ID[k]), r = S47.toques[camino][0].resp;
+      if (boton != null) { await c.locator(`[data-bn-elige-op="${boton}"]`).click(); await q.waitForTimeout(80); }
+      const n0 = await tocaAsi(boton == null ? c.locator('[data-bn-caja="rec"] [data-bn-asi]') : c.locator('[data-bn-elige-caja] button', { hasText: 'Así es' }), 'fn_bandeja_hacer');
+      const mal = await avisoRojo(q), ls = await recientes(), m = await cabe(q, '#ct-bn-recientes');
+      ok(`(C-F47) ${que}: UNA llamada, con lo que la base mandó (los gastos y cómo se leyeron) y nada más; el cargo sale de la Bandeja y en «Lo que contestaste estos días» queda lo que se registró, con las palabras de la base`,
+        manda(n0, camino) && alLibro(n0) === 1 && !mal && (await esta(q, ID[k])) === 0 && ls.length === 1 && ls[0].includes(llano(r.texto)) && (await q.locator('#ct-bn-recientes [data-bn-deshacer]').count()) === 1 && bien(m), JSON.stringify([desde(n0).map(x => x.fn), mal, ls.map(x => x.slice(0, 160)), m]));
+    });
+  for (const [camino, k, que, dijo] of [['cuales_no', 'cuales', '«Ninguno: es otra compra»', /^.* · Dijiste que el cargo del .* por \$60\.00 no es de estos gastos de Zzmany Supply: \$20\.00 .*\.$/], ['partes_no', 'partes', '«Ninguna: es otra compra» (las dos partes y la entera)', /no es de estos gastos de Zzxilofon Supply: \$71\.10 y \$50\.20 y \$121\.30\.$/],
+    ['nombre_no', 'nombre', '«No, es otra compra» (C-F50)', /Dijiste que el gasto de Zzferreteria Sol del .* y el cargo del .* son dos compras\.$/]])
+    await parte(que, async () => {
+      await pon(q, 'tarjetas', camino);
+      const c = await fila(q, ID[k]);
+      await c.locator('[data-bn-elige-op]').last().click(); await q.waitForTimeout(80);
+      const n0 = await tocaAsi(c.locator('[data-bn-une-asi]'), 'fn_bandeja_unir'), av = await texto(q, '#toast'), mal = await avisoRojo(q);
+      const c2 = await fila(q, ID[k]), pregunta = await c2.locator('[data-bn-elige]').count(), ls = await recientes(), m = await cabe(q, '#ct-bn-recientes');
+      ok(`(C-F47) ${que}: el «no» lleva TODOS los gastos que se enseñaron, no solo los primeros; el cargo SIGUE en la Bandeja y ya no pregunta por ellos; y queda UN renglón en «Lo que contestaste estos días», con «Quitar»`,
+        manda(n0, camino) && alLibro(n0) === 1 && !mal && av === S47.toques[camino][0].resp.texto && /^Anotado: /.test(av) && pregunta === 0 && ls.length === 1 && dijo.test(ls[0]) && s47Igual(await lista(q.locator('#ct-bn-recientes [data-bn-union-op]')), ['Quitar']) && bien(m), JSON.stringify([av, mal, pregunta, ls, m]));
+      await retrato(q, '#ct-bn-recientes', `cf47-390-${camino}`);
+    });
+  await parte('«No son esos», «Volver» y «Quitar»', async () => {
+    await pon(q, 'tarjetas', 'duda_no');
+    let c = await fila(q, ID.duda), n0 = llamadas.length;
+    const aviso = await plano(c.locator('[data-bn-elige-t]'));
+    await c.locator('[data-bn-elige-op="1"]').click(); await q.waitForTimeout(80);
+    const antes = await plano(c.locator('[data-bn-une-t]'));
+    await c.locator('[data-bn-une-no]').click(); await q.waitForTimeout(150);
+    ok('(C-F47) «No son esos» dice antes «Voy a anotar que este cargo no es la suma de esos gastos, y no te lo vuelvo a preguntar.», y «Volver» deja la tarjeta como estaba: la misma pregunta, sin llamar a la base',
+      antes === 'Voy a anotar que este cargo no es la suma de esos gastos, y no te lo vuelvo a preguntar.' && alLibro(n0) === 0 && (await c.locator('[data-bn-elige-caja] button').count()) === 0 && (await c.locator('[data-bn-elige-op][aria-pressed="true"]').count()) === 0 && (await plano(c.locator('[data-bn-elige-t]'))) === aviso, antes);
+    await c.locator('[data-bn-elige-op="1"]').click(); await q.waitForTimeout(80);
+    n0 = await tocaAsi(c.locator('[data-bn-une-asi]'), 'fn_bandeja_unir');
+    const ls = await recientes(), quita = q.locator('#ct-bn-recientes [data-bn-union-op]'), m = await cabe(q, '#ct-bn-recientes');
+    ok('(C-F47) …y «Así es» lo guarda: UN solo renglón para los dos gastos, no uno por cada uno («Dijiste que el cargo del 21 dic por $100.05 no es de estos gastos de Zzalambre Centro: $44.40 y $55.65.»), con UN «Quitar»',
+      manda(n0, 'duda_no') && ls.length === 1 && /· Dijiste que el cargo del \d{1,2} [a-z]{3} por \$100\.05 no es de estos gastos de Zzalambre Centro: \$44\.40 y \$55\.65\.$/.test(ls[0]) && s47Igual(await lista(quita), ['Quitar']) && (await (await fila(q, ID.duda)).locator('[data-bn-elige]').count()) === 0 && bien(m), JSON.stringify([ls, m]));
+    await retrato(q, '#ct-bn-recientes', 'cf47-390-renglon-quitar');
+    n0 = await tocaAsi(quita, 'fn_bandeja_unir');
+    c = await fila(q, ID.duda);
+    ok('(C-F47) …y «Quitar» lo quita con UNA llamada, para los dos: el renglón se va y la pregunta vuelve a su tarjeta, igual que estaba',
+      manda(n0, 'duda_no', 1) && alLibro(n0) === 1 && !(await avisoRojo(q)) && (await q.locator('#ct-bn-recientes [data-bn-union-op]').count()) === 0 && (await plano(c.locator('[data-bn-elige-t]'))) === aviso && (await c.locator('[data-bn-elige-op]').count()) === 2, await texto(q, '#toast'));
+  });
+
+  // ---- 3. LA FRANJA DE ARRIBA: el cargo que ya estaba registrado ----
+  const franja = async q => ({ tit: await plano(q.locator('#ct-bn-enbanco > h3')), sub: await plano(q.locator('#ct-bn-enbanco > .ct-sub')), av: await lista(q.locator('#ct-bn-enbanco .ct-bn-recibo-t')), bots: await q.locator('#ct-bn-enbanco [data-bn-eb]').evaluateAll(xs => xs.map(x => [...x.querySelectorAll('[data-bn-eb-op]')].map(b => b.textContent.trim()))) });
+  const SUB = 'Di si son la misma compra, para que ese dinero no cuente dos veces en el libro.', SUB_ANTES = 'Hoy cada compra está una sola vez en el libro, por su cargo. Di si son la misma, para que la foto del gasto no la registre otra vez.';
+  for (const [w, q] of [[390, q1], [375, q2]]) await parte(`la franja a ${w} px`, async () => {
+    await pon(q, 'aviso');
+    let f = await franja(q), m = await cabe(q, '#ct-bn-enbanco');
+    ok(`(C-F47) LA FRANJA con un cargo que ya registraste y que es la suma de dos gastos, a ${w} px: «Varios gastos que anotaste en Operaciones suman un cargo que ya registraste», debajo «${SUB}», y sus dos botones; nada se sale ni se corta`,
+      f.tit === 'Varios gastos que anotaste en Operaciones suman un cargo que ya registraste' && f.sub === SUB && s47Igual(f.av, AVISOS('aviso').map(a => a.texto)) && s47Igual(f.bots, [['Sí, son esos gastos', 'No, son otras compras']]) && bien(m), JSON.stringify([f, m]));
+    await retrato(q, '#ct-bn-enbanco', `cf47-${w}-franja-uno`);
+    await pon(q, 'avisos');
+    f = await franja(q); m = await cabe(q, '#ct-bn-enbanco');
+    ok(`(C-F47) …con cinco preguntas a la vez (una de las de antes, una suma, una con tres maneras, una que YA está dos veces en el libro y una con la factura además entera): «5 preguntas sobre…»; y la franja NO asegura que cada compra esté una sola vez cuando un aviso dice que ese dinero está dos veces`,
+      f.tit === '5 preguntas sobre gastos que anotaste en Operaciones y cargos que ya registraste' && f.sub === SUB && f.av.some(t => /ese dinero está dos veces en el libro/.test(t)) && !/una sola vez/.test(f.tit + f.sub) && f.bots.map(x => x.length).sort().join() === '2,2,3,3,4' && f.bots.every(x => new Set(x).size === x.length) && sinJerga(JSON.stringify(f)) && bien(m), JSON.stringify([f.tit, f.sub, f.bots, m]));
+    await retrato(q, '#ct-bn-enbanco', `cf47-${w}-franja-cinco`);
+    // con el botón tocado: qué va a pasar, y nada se sale
+    const malos = [];
+    for (const [i, a] of AVISOS('avisos').entries()) for (const [j, x] of a.botones.entries()) { const c = q.locator(`#ct-bn-enbanco [data-bn-eb="${i}"]`); await c.locator(`[data-bn-eb-op="${j}"]`).click(); await q.waitForTimeout(60);
+      const tx = await plano(c.locator('.ct-form')), mm = await cabe(q, '#ct-bn-enbanco'); if (!tx.includes(llano(x.confirma)) || !bien(mm)) malos.push([x.boton, tx.slice(0, 160), mm]); }
+    ok(`(C-F47) …y a ${w} px cada uno de sus botones dice antes qué va a pasar («Voy a deshacer el registro de ese cargo y a registrarlo otra vez con esos gastos…»), sin que nada se salga`, malos.length === 0, JSON.stringify(malos.slice(0, 3)));
+    await retrato(q, '#ct-bn-enbanco', `cf47-${w}-franja-cinco-abierta`);
+    await pon(q, 'una');
+    f = await franja(q);
+    ok(`(C-F47) …y si ninguna es una suma, la franja se lee como siempre: «Un gasto que anotaste en Operaciones parece un cargo que ya registraste», «${SUB_ANTES.slice(0, 48)}…» (a ${w} px)`,
+      f.tit === 'Un gasto que anotaste en Operaciones parece un cargo que ya registraste' && f.sub === SUB_ANTES && (await q.locator('[data-bn-eb-suma]').count()) === 0 && s47Igual(f.bots, [['Vale lo del gasto: corrige el registro', 'Vale lo registrado: cambia el gasto', 'Son dos compras']]), JSON.stringify(f));
+  });
+  for (const [camino, j, que] of [['aviso_si', 0, '«Sí, son esos gastos»'], ['aviso_no', 1, '«No, son otras compras»']]) await parte(`la franja: ${que}`, async () => {
+    await pon(q, 'aviso', camino);
+    const c = q.locator('#ct-bn-enbanco [data-bn-eb="0"]'), p = S47.toques[camino][0];
+    await c.locator(`[data-bn-eb-op="${j}"]`).click(); await q.waitForTimeout(100);
+    if (p.args.p_op.motivo) await c.locator('.ct-form [name="motivo"]').fill(p.args.p_op.motivo);
+    const n0 = await tocaAsi(c.locator('.ct-form button[type="submit"]'), 'fn_bandeja_unir'), av = await texto(q, '#toast'), ls = await recientes(), m = await cabe(q, '#ct-bn-recientes');
+    ok(`(C-F47) ${que} del cargo que ya estaba registrado: UNA llamada, con los dos gastos; la pregunta se va y queda dicho (${j ? '«Dijiste que el cargo… no es de estos gastos…», con «Quitar»' : '«Corregido: el cargo quedó registrado con sus 2 gastos, cada uno en su obra…»'})`,
+      manda(n0, camino) && alLibro(n0) === 1 && !(await avisoRojo(q)) && av === p.resp.texto && (await q.locator('#ct-bn-enbanco').count()) === 0 && ls.some(x => (j ? /no es de estos gastos de Zzgaita Supply: \$71\.35 y \$50\.45\.$/ : /Son los 2 gastos que anotaste en Operaciones: \$71\.35 .* Suman \$121\.80\./).test(x)) && bien(m), JSON.stringify([av, ls, m]));
+    await retrato(q, '#ct-bn-recientes', `cf47-390-${camino}`);
+  });
+
+  // ---- 4. CON LA BASE DE ANTES (sin nada de esto), LA PANTALLA SE VE COMO LA v329 ----
+  for (const [w, q] of [[390, q1], [375, q2]]) await parte(`la base de antes a ${w} px`, async () => {
+    await pon(q, 'antes');
+    const f = await franja(q), ids = E.antes.ids, pills = await plano(q.locator('.ct-mov .ct-mov-fila')), m = await cabe(q, '#ct-bn-enbanco');
+    const c = await fila(q, ids.dos), dos = await plano(c.locator('[data-bn]')), m2 = await cabe(q, `.ct-mov[data-id="${ids.dos}"]`);
+    ok(`(C-F47) LA MISMA SIEMBRA con la base de antes, a ${w} px: la franja, con los textos de la v329 («2 gastos que anotaste en Operaciones parecen cargos que ya registraste»), ni una pastilla ni una palabra de sumas, y nada se sale`,
+      f.tit === '2 gastos que anotaste en Operaciones parecen cargos que ya registraste' && f.sub === SUB_ANTES && (await q.locator('[data-bn-eb-suma]').count()) === 0 && !/¿Son esos\?|¿Cuáles son\?|¿Entera o por partes\?|¿Es su recibo\?/.test(pills) && !/suman|juntos/i.test(dos) && (await c.locator('[data-bn-elige]').count()) === 0 && bien(m) && bien(m2), JSON.stringify([m, m2, f.tit, f.sub, dos.slice(0, 200)]));
+    await foto(q, `cf47-${w}-base-de-antes`);
+  });
+  await c1.close(); await c2.close();
+  estado.c17 = false; estado.c18 = false; b19Reset(); estado.mfaFactores = []; estado.sesionAal = undefined;
+}
+
 (async () => {
   await new Promise(r => srv.listen(8873, r));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
@@ -9963,6 +10195,16 @@ async function escenaRev23(b, errs) {
     console.log('pantalla.js · SOLO la escena de la fase 19 (la Bandeja nueva y las cuentas en inglés)\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo la fase 19)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (24-dic, C-F47 a C-F50) SOLO=cf47: solo el cargo que es la suma de varios gastos
+  if (process.env.SOLO === 'cf47') {
+    await escenaSuma47(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO el cargo que es la suma de varios gastos (C-F47 a C-F50)\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo C-F47 a C-F50)');
     process.exit(malas ? 1 : 0);
   }
   // (15-dic, integración) SOLO=int15: solo lo que una acción cambia en OTRAS tarjetas con P1, la tarjeta del pago de QuickBooks y la
@@ -17155,6 +17397,8 @@ async function escenaRev23(b, errs) {
   await escenaCF45(b, errs);
   // (23-dic, revisión) la casilla de los gastos de Operaciones sin foto y lo demás que cerró la revisión de la pantalla
   await escenaRev23(b, errs);
+  // (24-dic, C-F47 a C-F50) el cargo que es la suma de varios gastos
+  await escenaSuma47(b, errs);
   ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
   console.log('pantalla.js · la pantalla del banco con la base simulada\n' + R.join('\n'));
