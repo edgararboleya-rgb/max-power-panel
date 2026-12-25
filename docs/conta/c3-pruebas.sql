@@ -230,13 +230,13 @@
 --
 -- EL CARGO QUE ES LA SUMA DE VARIOS GASTOS (24-dic-2026, C-F47; piden el c3
 -- de la marca 2026122401, con el c6 y el c17 de la misma: con los de antes,
--- las nueve FALLAN): de la 156 a la 164. La 156: el dueño registró a mano un
+-- las diez FALLAN): de la 156 a la 165. La 156: el dueño registró a mano un
 -- cargo que es la suma de dos gastos de Operaciones; al llegar la foto de
 -- uno, NO entra otra vez: espera en la bandeja (pendiente/en_suma) y dice
 -- con cuál, de qué cargo y qué contestar; con el «no» del dueño, entra. La
 -- 157: la misma factura anotada entera y también en partes: entra la entera
 -- o entran sus partes, en los tres órdenes, y lo que se confirma
--- («partes:<la entera>») vale para todos sus papeles. La 158: los que
+-- («partes:<la entera>:…») vale para todos sus papeles. La 158: los que
 -- esperan por una suma se miran otra vez (fn_puente_recibos_suma_mirar):
 -- entra el que ya no suma, sigue el que suma, y uno que falla no tumba a
 -- los demás. La 159: la foto que sube un empleado y lee el servidor tiene
@@ -247,7 +247,8 @@
 -- soltados a la vez, la suma los ve juntos y no entran encima del cargo. La
 -- 164: tres compras de verdad con el mismo número, y una es lo que suman las
 -- otras dos: se dice «son distintas» desde cualquiera, y entran todas. La
--- regla de las sumas es de la Bandeja y el cargo es del banco: sin c17 o
+-- 165: esa respuesta vale para esos gastos con esos totales: si después
+-- cambia uno, llega otro o se anula uno, se vuelve a preguntar. La regla de las sumas es de la Bandeja y el cargo es del banco: sin c17 o
 -- sin c6 salen «omitida». Los nombres, las facturas y los montos son
 -- inventados.
 --
@@ -12421,7 +12422,7 @@ end $$;
 
 -- ---------------------------------------------------------------------
 -- (24-dic-2026, C-F47) EL CARGO QUE ES LA SUMA DE VARIOS GASTOS. De la 156
--- a la 164. La regla de las sumas (fn_bandeja_suma) es de la Bandeja (c17,
+-- a la 165. La regla de las sumas (fn_bandeja_suma) es de la Bandeja (c17,
 -- que se pega después de c3), y el cargo es de c6: sin una de las dos capas
 -- salen «omitida» y lo dicen (c3_suma_falta). Con las dos puestas y sin lo
 -- nuevo, FALLAN: es el rojo de antes. Sus ayudantes:
@@ -12541,7 +12542,7 @@ end $$;
 --      entera; las partes entraron por sus recibos y llega la entera. El que
 --      llega con el otro lado dentro espera (pendiente/duplicado) y dice de
 --      quién; fn_puentes_confirmar lo suelta con el dato «partes:<la
---      entera>», y vale para todos sus papeles. fn_puentes_factura_partes
+--      entera>:<cuáles son y sus totales>», y vale para todos sus papeles. fn_puentes_factura_partes
 --      dice qué lado está dentro; con 2 recibos, con 22, o si la suma no es
 --      exacta, no hay factura partida.
 do $$
@@ -12551,7 +12552,7 @@ declare
   v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
   v_nom   text := '(C-F47) la factura entera y sus partes: entra un lado u otro, en los tres órdenes; se confirma una vez y vale para todos; 2, 22 o la suma no exacta, no';
   v_esp   text := 'entera_primero=contabilizado/-,pendiente/duplicado,pendiente/duplicado dice=t lados=t/f:2 partes=:3 asientos=+1 '
-                  'confirmar=posteado:partes:-3415701 la_otra=contabilizado/- ya_no_es=0 '
+                  'confirmar=posteado:partes:-3415701:-3415703=200.20,-3415702=371.10,-3415701=571.30 la_otra=contabilizado/- ya_no_es=0 '
                   'partes_por_su_cargo=no_aplica/en_banco,no_aplica/en_banco,pendiente/duplicado lados=f/t:2 '
                   'partes_primero=contabilizado/-,contabilizado/-,pendiente/duplicado dice=t lados=f/t:2 dos=0 veintiuno=20 veintidos=0 no_exacta=0';
   v_obt   text := '';
@@ -13016,7 +13017,7 @@ end $$;
 --      los tres (la entera, que ya entró, incluida) y entra el que esperaba;
 --      sin fotos también, para que la Bandeja pueda proponerlos juntos: al
 --      llegar las fotos, entran los tres. Queda escrito igual que siempre
---      (duplicado, «partes:<la entera>»). Otra vez, o donde no hay tal
+--      (duplicado, «partes:<la entera>:<cada uno=su total>»). Otra vez, o donde no hay tal
 --      factura, dice que no (MX008); un trabajo externo no tiene «partes»
 --      (22023); y desde la app solo el dueño.
 do $$
@@ -13025,8 +13026,8 @@ declare
   v_obra  text := nullif(current_setting('mx3.obra', true), '');
   v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
   v_nom   text := '(C-F47) tres recibos con el mismo número que son compras distintas: se dice desde cualquiera de ellos (partes), entra el que esperaba, y no se vuelve a preguntar';
-  v_esp   text := 'los_tres=contabilizado/-,contabilizado/-,pendiente/duplicado desde_la_entera=sin_cambios:partes:-3416401 el_que_esperaba=contabilizado/- ya_no_es=0 escrito=duplicado/partes:-3416401/f '
-                  'otra_vez=MX008 sin_fotos=pendiente/sin_foto,pendiente/sin_foto,pendiente/sin_foto dicho=pendiente:partes:-3416411 llegan_las_fotos=contabilizado/-,contabilizado/-,contabilizado/- '
+  v_esp   text := 'los_tres=contabilizado/-,contabilizado/-,pendiente/duplicado desde_la_entera=sin_cambios:partes:-3416401:-3416403=200.20,-3416402=371.10,-3416401=571.30 el_que_esperaba=contabilizado/- ya_no_es=0 escrito=duplicado/partes:-3416401:-3416403=200.20,-3416402=371.10,-3416401=571.30/f '
+                  'otra_vez=MX008 sin_fotos=pendiente/sin_foto,pendiente/sin_foto,pendiente/sin_foto dicho=pendiente:partes:-3416411:-3416413=180.20,-3416412=301.10,-3416411=481.30 llegan_las_fotos=contabilizado/-,contabilizado/-,contabilizado/- '
                   'no_hay_tal=MX008 externo=22023 empleado=42501';
   v_obt   text := '';
   v_r     jsonb;
@@ -13103,6 +13104,104 @@ begin
   end;
   execute 'reset role';
   insert into _pruebas values (164, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 165. (C-F47, cierre) «SON DISTINTOS» VALE PARA ESOS GASTOS, CON ESOS
+--      TOTALES. La respuesta se guardaba solo con cuál era la entera: si
+--      después se anulaban sus partes y llegaban otras (B3), se corregían
+--      los totales (B4) o la entera pasaba a otra factura (B2), nadie volvía
+--      a preguntar y las dos caras entraban al libro, sin una palabra. Ahora
+--      dice cuáles eran, con su total. Se vuelve a preguntar si cambia uno,
+--      si llega otro que entra en la cuenta o si se anula uno; y no, si llega
+--      uno que no tiene que ver (y si después se anula, tampoco), ni si todo
+--      vuelve a ser como cuando se contestó.
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := '(C-F47) «son gastos distintos» vale para ESOS gastos con ESOS totales: con otras partes, otros totales, otro número o uno anulado se vuelve a preguntar; con los mismos, no';
+  v_esp   text := 'otras_partes: contestado=0 llega_otro=0 ese_otro_anulado=0 sin_sus_partes=0 llegan_otras=2:pendiente/duplicado,pendiente/duplicado se_contesta=0:contabilizado/-,contabilizado/- '
+                  'otros_totales: contestado=0 corregida=0 corregidas=2 como_antes=0 una_anulada=1 vuelve=0 '
+                  'otro_numero: contestado=0 en_otra_factura=2:pendiente/duplicado,pendiente/duplicado respuestas=4';
+  v_obt   text := '';
+  -- (cuántas partes tiene hoy la factura de ese recibo: 0, no hay nada que preguntar)
+  v_n     int;
+  v_r     jsonb;
+  i       int;
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (165, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    -- tres facturas iguales: la entera y sus dos partes, con su foto, y la respuesta del dueño: «son distintos»
+    for i in 1..3 loop
+      perform pg_temp.c3_gasto(-3416500 - 10 * i - 1, 571.30 + i, 'F-16500' || i);
+      perform pg_temp.c3_gasto(-3416500 - 10 * i - 2, 371.10 + i, 'F-16500' || i);
+      perform pg_temp.c3_gasto(-3416500 - 10 * i - 3, 200.20, 'F-16500' || i);
+      perform pg_temp.c3_foto_de(-3416500 - 10 * i - x) from generate_series(1, 3) x;
+      perform set_config('request.jwt.claims', json_build_object('sub', v_dueno, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+      execute 'set local role authenticated';
+      v_r := fn_puentes_confirmar('recibos', -3416500 - 10 * i - 1, 'partes', 'c3-pruebas: son compras distintas');
+      execute 'reset role';
+      perform set_config('request.jwt.claims', '', true);
+    end loop;
+    -- 1. otras partes: llega uno que no tiene que ver, y se anula; se anulan las dos y llegan otras dos que también suman la entera
+    v_obt := 'otras_partes: contestado=' || (select count(*) from fn_puentes_factura_partes(-3416511));
+    perform pg_temp.c3_gasto(-3416514, 55.10, 'F-165001');
+    v_obt := v_obt || ' llega_otro=' || (select count(*) from fn_puentes_factura_partes(-3416511));
+    perform fn_recibo_anular(-3416514, 'c3-pruebas: no era');
+    v_obt := v_obt || ' ese_otro_anulado=' || (select count(*) from fn_puentes_factura_partes(-3416511));
+    perform fn_recibo_anular(-3416512, 'c3-pruebas: no era');
+    perform fn_recibo_anular(-3416513, 'c3-pruebas: no era');
+    v_obt := v_obt || ' sin_sus_partes=' || (select count(*) from fn_puentes_factura_partes(-3416511));
+    perform pg_temp.c3_gasto(-3416515, 300.10, 'F-165001');
+    perform pg_temp.c3_gasto(-3416516, 272.20, 'F-165001');
+    v_r := to_jsonb(array[pg_temp.c3_foto_de(-3416515), pg_temp.c3_foto_de(-3416516)]);
+    v_obt := v_obt || format(' llegan_otras=%s:%s,%s', (select count(*) from fn_puentes_factura_partes(-3416511)), v_r->>0, v_r->>1);
+    begin
+      perform set_config('request.jwt.claims', json_build_object('sub', v_dueno, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+      execute 'set local role authenticated';
+      v_r := fn_puentes_confirmar('recibos', -3416511, 'partes', 'c3-pruebas: también son compras distintas');
+    exception when sqlstate 'MX008' then null;
+    end;
+    execute 'reset role';
+    perform set_config('request.jwt.claims', '', true);
+    v_obt := v_obt || format(' se_contesta=%s:%s,%s', (select count(*) from fn_puentes_factura_partes(-3416511)), pg_temp.c3_pd(-3416515), pg_temp.c3_pd(-3416516));
+    -- 2. otros totales: se corrige la entera (ya no suma) y una parte (vuelve a sumar); y todo como estaba. Y se anula una, y vuelve
+    v_obt := v_obt || ' otros_totales: contestado=' || (select count(*) from fn_puentes_factura_partes(-3416521));
+    update recibos set total = 673.30 where id = -3416521;
+    v_obt := v_obt || ' corregida=' || (select count(*) from fn_puentes_factura_partes(-3416521));
+    update recibos set total = 473.10 where id = -3416522;
+    v_obt := v_obt || ' corregidas=' || (select count(*) from fn_puentes_factura_partes(-3416521));
+    update recibos set total = 573.30 where id = -3416521;
+    update recibos set total = 373.10 where id = -3416522;
+    v_obt := v_obt || ' como_antes=' || (select count(*) from fn_puentes_factura_partes(-3416521));
+    perform fn_recibo_anular(-3416523, 'c3-pruebas: no era');
+    v_obt := v_obt || ' una_anulada=' || (select count(*) from fn_puentes_factura_partes(-3416521));
+    perform fn_recibo_desanular(-3416523, 'c3-pruebas: sí era');
+    v_obt := v_obt || ' vuelve=' || (select count(*) from fn_puentes_factura_partes(-3416521));
+    -- 3. otro número: la entera pasa a otra factura, y ahí llegan otras dos que la suman
+    v_obt := v_obt || ' otro_numero: contestado=' || (select count(*) from fn_puentes_factura_partes(-3416531));
+    update recibos set num_recibo = 'F-165009' where id = -3416531;
+    perform pg_temp.c3_gasto(-3416534, 304.10, 'F-165009');
+    perform pg_temp.c3_gasto(-3416535, 270.20, 'F-165009');
+    v_r := to_jsonb(array[pg_temp.c3_foto_de(-3416534), pg_temp.c3_foto_de(-3416535)]);
+    v_obt := v_obt || format(' en_otra_factura=%s:%s,%s', (select count(*) from fn_puentes_factura_partes(-3416531)), v_r->>0, v_r->>1);
+    select count(*) into v_n from puente_revisados v where v.tabla = 'recibos' and v.codigo = 'duplicado' and v.dato like 'partes:-34165%';
+    v_obt := v_obt || ' respuestas=' || v_n;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 160);
+  end;
+  execute 'reset role';
+  insert into _pruebas values (165, v_nom, v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 

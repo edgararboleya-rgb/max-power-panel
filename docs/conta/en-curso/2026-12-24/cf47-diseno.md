@@ -137,7 +137,7 @@ Todo o nada, en una transacción.
 
 | Función | Cambio |
 |---|---|
-| `fn_puente_recibo_plan(p_id bigint) returns jsonb` (3969) | **(a) El freno**, justo antes de «Las dos líneas» y solo si el recibo no tiene asiento vivo: si `to_regprocedure('public.fn_bandeja_suma(uuid[],bigint,boolean)')` existe, la llama con `execute` y `(null, id, true)`. Si devuelve algo, `fn_puente_plan_no('pendiente','en_suma', …)`. **(b) La factura entera y sus partes**, tras la consulta de `v_dup`: con `fn_puentes_factura_partes(r.id)`, el lado que llega con el otro ya en el libro espera como `duplicado`, `dato = 'partes:<id del entero>'` |
+| `fn_puente_recibo_plan(p_id bigint) returns jsonb` (3969) | **(a) El freno**, justo antes de «Las dos líneas» y solo si el recibo no tiene asiento vivo: si `to_regprocedure('public.fn_bandeja_suma(uuid[],bigint,boolean)')` existe, la llama con `execute` y `(null, id, true)`. Si devuelve algo, `fn_puente_plan_no('pendiente','en_suma', …)`. **(b) La factura entera y sus partes**, tras la consulta de `v_dup`: con `fn_puentes_factura_partes(r.id)`, el lado que llega con el otro ya en el libro espera como `duplicado`, `dato = 'partes:<id del entero>'` (desde el cierre, con los gastos y sus totales detrás: `partes:<entero>:<id>=<total>,…`) |
 | **NUEVA** `fn_puentes_factura_partes(p_recibo bigint default null) returns table (entero bigint, parte bigint, entero_dentro boolean, parte_dentro boolean)` | Las facturas anotadas enteras y por partes, y qué lado está ya «dentro» (en el libro, o con su cargo). En un solo sitio: la usan c3, c6 y c17. `sql stable`, INVOKER. Permiso solo a `authenticated` |
 | `fn_puente_en_banco_no(bigint, uuid, text, uuid)` (2972) | Los «no» de un mismo toque (el mismo cargo y el mismo porqué, dentro de la misma transacción) llevan la **misma hora**, la del primero. Con eso salen en un renglón y se quitan juntos. Uno suelto sigue como hoy |
 | **NUEVA** `fn_puente_recibos_suma_mirar() returns int` | Vuelve a planear los que están en `en_suma` (200 como mucho), cada uno en su propio bloque; lo que falle va a `fn_puente_marcar_error`. Interna: revocada a los cuatro roles |
@@ -525,7 +525,7 @@ Cada pieza toca sus archivos y nadie más. Se copia de `cambios/`, no se reinven
 
 P4 y P5 no esperan a P1–P3: montan las capas de hoy (rojo) y encima `01-suma.sql` + `02-proto.sql` (verde).
 
-**Lo que fija el contrato entre piezas** y no se cambia sin avisar a todas: las firmas del apartado 5; el código `en_suma`; `dato = 'partes:<id>'`; las filas 27, 28, 67, 68 y 69; la forma de los datos del apartado 6 (con `confirma` en todos los «no»); la marca nueva, que se elige antes de empezar.
+**Lo que fija el contrato entre piezas** y no se cambia sin avisar a todas: las firmas del apartado 5; el código `en_suma`; `dato = 'partes:<id>'` (desde el cierre, con los gastos y sus totales detrás); las filas 27, 28, 67, 68 y 69; la forma de los datos del apartado 6 (con `confirma` en todos los «no»); la marca nueva, que se elige antes de empezar.
 
 **Ronda 2, en orden**
 1. **P8 · integrar:** las tres capas juntas; comparar cada función con la del prototipo (`md5` del cuerpo sin espacios); las tres suites, los guiones y `c3-pegado.sh`, `c6-partes.sh`, `c6-volumen.sh`, `c17-volumen.sh`, y la `pantalla.js` completa.
@@ -576,6 +576,8 @@ P4 y P5 no esperan a P1–P3: montan las capas de hoy (rojo) y encima `01-suma.s
 - Un cheque cuyo número no está en el recibo pasa a preguntar: el banco no dice a quién se pagó.
 - Si corriges el total de un gasto que ya entró, el aviso «otro total» de hoy puede seguir saliendo en ese cargo.
 - Registrar a mano con motivo un cargo cuyo gasto ya entró por su foto deja el dinero dos veces: el motivo manda. El rojo 27 y el aviso salen enseguida.
+- «Son 3 gastos distintos» (del cierre) vale para esos gastos con esos totales. Si uno cambia o se anula, se vuelve a preguntar, aunque la respuesta sea la misma: mejor una pregunta de más que un doble callado. No sale en «Lo que contestaste» ni tiene «Quitar».
+- Si dos de esos gastos son iguales (mismo número y total) y se contestó cuando aún no tenían foto, al llegar las fotos el segundo se queda esperando como repetido, y nada lo dice arriba. Entra al ponerle una letra detrás del número de recibo, en Operaciones (✎).
 
 **Para otra publicación de la app, no para la v330:** «Más opciones» aún aconseja corregir el total; una línea por gasto se leería mejor que el párrafo con 6 o más.
 

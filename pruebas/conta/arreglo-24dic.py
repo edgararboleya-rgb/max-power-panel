@@ -121,6 +121,8 @@ LLEVADAS = [
 # Lo que cambió en las capas desde 556ab95, no es de una función y el arreglo NO lleva tal cual: la capa, la huella corta de la
 # sentencia de hoy y por qué no va. Si una de estas cambia, su huella deja de estar aquí y el guion se para: hay que mirarla.
 SABIDAS = [
+    ('c3', 'f6dc972d', 'el «drop function if exists fn_puentes_factura_partes(bigint)» de c3: por si se pega encima de una versión de antes de '
+                       'cerrar la entrega, que devolvía una columna menos y nunca fue a producción; el archivo no borra nada, se niega si esa está'),
     ('c6', '4a97beec', 'el bloque con que c6 mira lo que tiene debajo antes de pegarse entera (pide los puentes de hoy): el archivo '
                        'mira las marcas él mismo, y pone los puentes antes que el banco'),
     ('c17', 'ce832916', 'el «drop function if exists fn_bandeja_suma_maneras(jsonb)» de c17: es de una versión intermedia que nunca fue '

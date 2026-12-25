@@ -532,7 +532,7 @@
   // (la Bandeja nueva, segunda vuelta) EL RECIBO QUE LLEGA DESPUÉS de registrar su cargo deja el gasto dos veces, y el control del
   // banco lo dice en rojo («ningún ticket después de clasificar»). Antes ese rojo tapaba la página entera sin nada que tocar; con la
   // Bandeja nueva se contesta en ella (arriba: «Es su recibo: cámbialo» / «Es otra compra»), así que ESE cuadre no tapa la página:
-  // devuelve true si está en rojo y se tolera. Cualquier otro rojo, y ese mismo sin c17, tapan como siempre
+  // devuelve su fila si está en rojo y se tolera (si no, false). Cualquier otro rojo, y ese mismo sin c17, tapan como siempre
   async function controlarSinRecibo(vistas, conteos, filasP) {
     const mal = evaluarControl(await (filasP || controlBanco(vistas)), vistas, conteos);
     const recibo = mal.find(x => x.vista === CUADRE_RECIBO) || null;
@@ -540,7 +540,7 @@
     const tolera = !!recibo && bnViva();
     const duro = mal.filter(x => !(tolera && x === recibo));
     if (duro.length) throw errorControl("El control del banco no cuadra", duro);
-    return tolera;
+    return tolera && recibo;
   }
   async function controlBanco(vistas) {
     const filas = await DB._rpc("fn_banco_control", { p_periodo: "hoy", p_vistas: vistas });
@@ -3242,6 +3242,18 @@
   }
   // la firma de una fila tal como la dio la base (antes de prepararla): con ella se sabe, al releer, si algo cambió
   const firmaMov = f => JSON.stringify(f);
+  // ¿HACE FALTA DECIR «Llegó el recibo… Toca «Casar otra vez»»? Está el rojo y la Bandeja todavía no pregunta por ese cargo.
+  // (24-dic, C-F47) Si ya pregunta por él arriba, en el aviso de la SUMA de varios gastos («¿Lo cambio por ellos?»), no: «Casar otra vez»
+  // no sirve de nada ahí, y mandaba a tocarlo justo encima de la pregunta que lo arregla. Con otro cargo en el rojo, sí se dice
+  function bnFaltaRecibo(rojo) {
+    const d = S.bn.datos || {}, lista = x => (Array.isArray(x) ? x : []);
+    if (!rojo || lista(d.recibos).length) return false;
+    const sumas = lista((d.en_banco || {}).avisos).filter(a => a && a.por === "suma");
+    if (!sumas.length) return true;
+    const dichos = new Set(sumas.flatMap(a => lista(a.botones).flatMap(b => lista(b && b.movimientos)).concat(lista(a.candidatos).map(c => c && c.movimiento))).map(String));
+    const rojos = [...String(rojo.detalle || "").matchAll(/el cargo ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}) /g)].map(m => m[1]);
+    return !rojos.length || rojos.some(id => !dichos.has(id));
+  }
   // lo leído pasa a ser lo que la Bandeja enseña
   function bandejaPoner(leido) {
     const filas = leido.filas;
@@ -3249,7 +3261,7 @@
     filas.forEach(prepararMov);
     S.bandeja = filas; pintarBadge();
     // (el rojo está, pero la Bandeja todavía no sabe de qué cargo es: lo sabrá cuando el banco lo vuelva a mirar, con «Casar otra vez»)
-    S.bn.sinRecibos = leido.reciboTarde && !((S.bn.datos && S.bn.datos.recibos) || []).length;
+    S.bn.sinRecibos = bnFaltaRecibo(leido.reciboTarde);
   }
   // los filtros que ya no tienen a qué aplicarse se sueltan (la cuenta o el motivo cuyo último movimiento se contestó, el grupo que se
   // veía uno por uno) y la fila desplegada que ya no está en la lista deja de estarlo
@@ -4523,7 +4535,7 @@
     const filas = leido.filas, hay = S.bandeja || [];
     const igual = filas.length === hay.length && filas.every((f, i) => hay[i].movimiento_id === f.movimiento_id && S.bj.firmas.get(f.movimiento_id) === firmaMov(f));
     if (igual) {
-      S.bn.sinRecibos = leido.reciboTarde && !((S.bn.datos && S.bn.datos.recibos) || []).length;
+      S.bn.sinRecibos = bnFaltaRecibo(leido.reciboTarde);
       bnQuieto(() => { pintarCadena(false); refrescarFranjaJr(); bnRepintarFranja(); bnRepintarGrupos(); bnRefrescarTarjetas(pedidos); });
       bnCerrarLoDeLaIA();
       return;

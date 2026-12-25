@@ -513,21 +513,20 @@
 --   · (1) EL FRENO. Si el recibo, con otros gastos sueltos, suma al centavo
 --     un cargo ya registrado sin ellos, no entra: «pendiente: en_suma». Edgar
 --     contesta en la Bandeja. Qué cuenta como suma lo decide c17
---     (fn_bandeja_suma), que se pega después: sin ella no hay freno.
+--     (fn_bandeja_suma), que se pega después: sin ella, no hay.
 --   · (2) LA FACTURA ENTERA Y SUS PARTES (fn_puentes_factura_partes): de 3 a
 --     21 recibos del mismo proveedor y número, y uno es la suma exacta de
---     los demás. Entra un lado; el otro espera como «duplicado» (dato
---     partes:<el entero>). Puede ser casualidad (una compra de 100, 60 y
---     40): si Edgar dice en la Bandeja que son gastos distintos, entran todos
---     (fn_puentes_confirmar, código partes). Anular solo una no los suelta.
---   · (3) NADIE SE QUEDA ESPERANDO DE MÁS: fn_puente_recibos_suma_mirar mira
---     otra vez a los que están en en_suma (c6, al deshacer un registro, con
---     un «no» y en cada «Casar otra vez»), y fn_puente_recibos_repetidos_mirar
---     a los que esperan como duplicado: al anular o borrar el otro (o
---     cambiarle el número, el proveedor o la foto) entran. Si solo le
---     cambian el total, no: lo dice el control de c17.
+--     los demás. Entra un lado; el otro espera como «duplicado». Puede ser
+--     casualidad (una compra de 100, 60 y 40): si Edgar dice en la Bandeja
+--     que son distintos, entran (fn_puentes_confirmar, partes); si después
+--     cambia uno, se pregunta otra vez. Anular solo una no los suelta.
+--   · (3) NADIE ESPERA DE MÁS: fn_puente_recibos_suma_mirar mira otra vez a
+--     los que están en en_suma (c6, al deshacer un registro, con un «no» y en
+--     «Casar otra vez»), y fn_puente_recibos_repetidos_mirar a los que están
+--     como duplicado: al anular o borrar el otro (o cambiarle el número, el
+--     proveedor o la foto) entran. Si solo cambia su total, lo dice c17.
 --   · (4) Los «no» de un mismo toque llevan la misma hora: son una respuesta.
---   · Marca de versión: 2026122401. Pruebas: de la 156 a la 164 de
+--   · Marca de versión: 2026122401. Pruebas: de la 156 a la 165 de
 --     c3-pruebas.sql.
 --
 -- =====================================================================
@@ -3937,25 +3936,25 @@ create or replace trigger trg_puente_proveedores_borrar
 -- ---------------------------------------------------------------------
 
 -- LA MISMA FACTURA ANOTADA ENTERA Y ADEMÁS POR PARTES (C-F47): qué recibos
--- son, y qué lado está ya «dentro» (en el libro, o con su cargo). La
--- preguntan este plan, el banco (c6) y la Bandeja (c17). Sin p_recibo,
--- todas; con él, solo la de ese recibo. Las partes ANULADAS cuentan (la
--- entera menos las vivas es lo anulado): anular una sola no suelta a las
--- demás ni a la entera. Solo devuelve recibos vivos.
+-- son, y qué lado está ya «dentro» (en el libro, o con su cargo). La usan
+-- este plan, el banco (c6) y la Bandeja (c17). Sin p_recibo, todas. Las
+-- partes ANULADAS cuentan (la entera menos las vivas es lo anulado): anular
+-- una no suelta a las demás. Solo devuelve recibos vivos. `dato`: cuáles son
+-- y sus totales; «son distintos» vale para ESOS: si cambia uno, se pregunta.
+drop function if exists public.fn_puentes_factura_partes(bigint);
 create or replace function public.fn_puentes_factura_partes(p_recibo bigint default null)
-returns table (entero bigint, parte bigint, entero_dentro boolean, parte_dentro boolean)
+returns table (entero bigint, parte bigint, entero_dentro boolean, parte_dentro boolean, dato text)
 language plpgsql stable
 set search_path = public, pg_temp
 set enable_seqscan = off   -- (con pocos cientos de recibos la base prefiere leerlos todos, y son diez veces más que ir por el índice)
-set jit = off              -- (con lo de arriba el costo calculado pasa del tope del compilador JIT, como en fn_bandeja_suma de c17)
+set jit = off              -- (con lo de arriba el costo calculado pasa del tope del JIT, como en fn_bandeja_suma de c17)
 as $$
 declare
   v_num text;
   v_ids bigint[];
 begin
-  -- PRIMERO, SI HAY DE QUÉ HABLAR: esto corre con cada recibo que entra, y casi nunca otros dos llevan su número. Los que lo llevan
-  -- salen por recibos_ticket_idx (guarda los ceros de delante: se busca con ninguno, con uno… y, por tramo, con más de veinte). Sin
-  -- p_recibo, en un repaso: los números que llevan tres o más
+  -- PRIMERO, SI HAY DE QUÉ HABLAR: esto corre con cada recibo que entra, y casi nunca otros dos llevan su número. Salen por
+  -- recibos_ticket_idx (guarda los ceros de delante: con ninguno, con uno… y, por tramo, con más de veinte). Sin p_recibo, un repaso
   if p_recibo is not null then
     select ltrim(lower(regexp_replace(r.num_recibo, '[^0-9A-Za-z]', '', 'g')), '0') into v_num from recibos r where r.id = p_recibo;
     if v_num is null or length(v_num) < 3 then
@@ -3976,7 +3975,7 @@ begin
     return;
   end if;
   -- (de 3 a 21 recibos del mismo proveedor y el mismo número, y uno es la suma exacta de todos los demás. «dentro»: ya está en el
-  -- libro por su recibo, o enlazado a su cargo. Si el dueño confirmó que NO es la misma compra —partes:<el entero>—, no son nada)
+  -- libro por su recibo, o enlazado a su cargo. Si el dueño dijo que estos mismos son distintos, no son nada)
   return query
   with b as (
     select r.id, round(r.total, 2) as total, r.contabilizado_en, r.estado <> 'anulado' as viva,
@@ -3995,9 +3994,10 @@ begin
     select h.*, 2 * h.mayor - sum(h.total) filter (where h.viva) over w as falta,
            array_agg(h.total) filter (where not h.viva and h.total < h.mayor) over w as anul
       from h window w as (partition by h.pk, h.num)),
-  -- (los que lo son: pocos. Solo de ellos se mira si ya están dentro)
+  -- (los que lo son. Solo de ellos se mira si ya están dentro)
   s as (
     select g.id, g.pk, g.num, g.total = g.mayor as es,
+           string_agg(g.id || '=' || g.total, ',') over (partition by g.pk, g.num order by g.id range between unbounded preceding and unbounded following) as todos,
            g.contabilizado_en is not null
            or exists (select 1 from asientos a
                        where a.procedencia ? 'recibos_sin_foto'
@@ -4010,12 +4010,12 @@ begin
                          and not exists (select 1 from asientos x where x.reversa_a = a.id and x.camino = 'reverso')) as dentro
       from g where g.viva and g.n between 3 and 21 and (p_recibo is null or g.con_ese)
                    and (g.falta = 0 or g.falta = any (g.anul) or g.falta in (select sum(t) from unnest(g.anul) t union all select sum(distinct t) from unnest(g.anul) t)))
-  select e.id, p.id, e.dentro, p.dentro
+  select e.id, p.id, e.dentro, p.dentro, 'partes:' || e.id || ':' || e.todos
     from s e
     join s p on p.pk = e.pk and p.num = e.num and not p.es
    where e.es
      and not exists (select 1 from puente_revisados pr
-                      where pr.tabla = 'recibos' and pr.codigo = 'duplicado' and pr.dato = 'partes:' || e.id);
+                      where pr.tabla = 'recibos' and pr.codigo = 'duplicado' and pr.dato = 'partes:' || e.id || ':' || e.todos);
 end $$;
 revoke execute on function public.fn_puentes_factura_partes(bigint) from public, anon, authenticated, service_role;
 grant  execute on function public.fn_puentes_factura_partes(bigint) to authenticated;
@@ -4460,11 +4460,10 @@ begin
                         and pr.dato = x.dato)
    order by (x.contabilizado_en is not null) desc, x.id
    limit 1;
-  -- (C-F47) LA FACTURA ENTERA Y SUS PARTES: de 3 a 21 recibos vivos del mismo proveedor y el mismo número, y uno es la suma exacta de
-  -- todos los demás. O entra el entero, o entran sus partes: el que llega con el otro lado ya en el libro (o en su cargo) espera
+  -- (C-F47) LA FACTURA ENTERA Y SUS PARTES: entra un lado. El que llega con el otro ya en el libro (o en su cargo) espera
   if v_dup.id is null and v_vivo.id is null and v_provk is not null and length(v_tnum) >= 3 then
     select x.id, coalesce(a.numero, fn_puente_recibo_en_banco(x.id)->0->>'numero') as numero, x.dato, x.que into v_dup
-      from (select case when f.entero = r.id then min(f.parte) filter (where f.parte_dentro) else f.entero end as id, 'partes:' || f.entero as dato,
+      from (select case when f.entero = r.id then min(f.parte) filter (where f.parte_dentro) else f.entero end as id, min(f.dato) as dato,
                    format('la factura #%s de %s está entera en el recibo %s y repartida en los recibos %s, que suman lo mismo%s',
                           r.num_recibo, r.proveedor, f.entero, string_agg(f.parte::text, ', ' order by f.parte),
                           case when sum(round(p.total, 2)) <> max(round(e.total, 2)) then ' con lo que anulaste' end) as que
@@ -9289,7 +9288,7 @@ begin
     v_plan := coalesce(v_plan->'aviso', '{}'::jsonb) || jsonb_build_object('accion', 'postear', 'documento', v_plan->'documento');
   end if;
   if p_codigo = 'partes' then
-    select 'partes:' || min(f.entero) into v_dato from fn_puentes_factura_partes(p_id) f;
+    select min(f.dato) into v_dato from fn_puentes_factura_partes(p_id) f;
     if v_dato is null then
       raise exception using errcode = 'MX008', message = 'Esos gastos ya no son una factura anotada entera y además por partes: míralos otra vez.';
     end if;

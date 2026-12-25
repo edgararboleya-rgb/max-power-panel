@@ -10130,6 +10130,20 @@ async function escenaSuma47(b, errs) {
     await retrato(q, '#ct-bn-recientes', `cf47-390-${camino}`);
   });
 
+  // EL ROJO DEL BANCO POR ESE MISMO CARGO («ningún ticket después de clasificar», con las palabras de c6): la foto de uno de los gastos entró
+  // encima de lo registrado a mano. «Llegó el recibo… Toca «Casar otra vez»» salía justo encima de la pregunta que lo arregla, y tocarlo no
+  // hacía nada. Si el rojo nombra además otro cargo, o arriba no se pregunta por ninguna suma, sigue saliendo
+  await parte('el rojo del recibo que llegó, con la pregunta de la suma', async () => {
+    const T57 = (id, n) => `el cargo ${id} (2100-9917 2026-12-22 -121.80 «ZZGAITA SUPPLY 0042 OCALA FL») se clasificó y hay un ticket de ese comercio con OTRO total (el recibo ${n}, 2026-000009 del 2026-12-22, por -71.35): ¿leído sin el tax? El gasto está dos veces. Corrige su total en la app (✎) y cámbialo por la clasificación, o di que es otra compra (fn_banco_duplicado, false, con su motivo)`;
+    const suyo = AVISOS('aviso')[0].candidatos[0].movimiento, otro = '11111111-2222-3333-4444-555555555555', q = q1;
+    const mira = async (etapa, rojo) => { await pon(q, etapa); B19.despues.rojo57 = rojo; for (const k of ['resumen', 'bandeja']) { await q.evaluate(k => window.MXP_CONTA.ir(k, {}), k); await pintado(q); } await q.waitForTimeout(200); await pintado(q);
+      return { manda: await q.locator('#ct-bn-franja .ct-bn-recibo-falta').count(), suma: await q.locator('#ct-bn-enbanco [data-bn-eb-suma]').count(), tapada: await q.locator('.ct-rojo').count(), filas: await q.locator('#ct-bj-lista .ct-mov').count() }; };
+    const uno = await mira('aviso', T57(suyo, 47811)); await retrato(q, '#ct-bn-franja', 'cf47-390-rojo-del-recibo-y-suma');
+    const dos = await mira('aviso', [T57(suyo, 47811), T57(otro, 47899)].join('; ')), sin = await mira('una', T57(otro, 47899));
+    ok('(C-F47) CON EL ROJO DEL BANCO POR EL MISMO CARGO DE LA SUMA, la Bandeja no manda a tocar «Casar otra vez» encima de la pregunta que lo arregla («…suman un cargo que ya registraste»): se contesta ahí. Si el rojo es también de otro cargo, o arriba no hay ninguna suma, sí lo dice; y la página no se tapa en ninguno de los tres',
+      uno.manda === 0 && uno.suma === 1 && dos.manda === 1 && dos.suma === 1 && sin.manda === 1 && sin.suma === 0 && [uno, dos, sin].every(x => x.tapada === 0), JSON.stringify([uno, dos, sin]));
+  });
+
   // ---- 3 bis. LO QUE ESTÁ ANOTADO DOS VECES EN OPERACIONES (28, 69 y 64), arriba, y sin frenar lo demás ----
   // el 69, como lo contesta la base al elegir las partes en la tarjeta. El 28 y el 64 van aquí con sus textos, los que miran
   // c17-pruebas.sql 234 y 236, y sin botón: un aviso que solo trae texto se lee igual que siempre. El 28 con su botón, tal como lo manda

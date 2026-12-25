@@ -796,10 +796,11 @@
 --         gastos que están bien; el número de la factura, como se escribió.
 --   Encima de producción: este archivo DESPUÉS de c3 y de c6 de hoy, y la app
 --   v330 publicada ANTES (la franja de arriba dice otra cosa cuando el aviso es
---   de una suma). Pruebas, de c17-pruebas.sql: de la 208 a la 240 (de la 225 a
+--   de una suma). Pruebas, de c17-pruebas.sql: de la 208 a la 242 (de la 225 a
 --   la 233, de la revisión; de la 234 en adelante, lo que está dos veces, y
---   desde la 238, las compras distintas con el mismo número), y cambian la 26,
---   la 143 y la 188; con muchos gastos, pruebas/conta/c17-volumen.sh.
+--   desde la 238, las compras distintas con el mismo número: esa respuesta vale
+--   para esos gastos con esos totales, y si cambian se vuelve a preguntar), y
+--   cambian la 26, la 143 y la 188; con muchos gastos, pruebas/conta/c17-volumen.sh.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -6591,8 +6592,8 @@ begin
       'elige', jsonb_build_array(
         jsonb_build_object('boton', format('Sí, son %s gastos distintos', jsonb_array_length(x->'recibos')), 'une', jsonb_build_object('movimiento', m.id, 'recibo', x->'entero'),
                            'op', jsonb_build_object('distintas', true, 'recibos', x->'recibos'),
-                           'confirma', format('Voy a anotar que son %s gastos distintos: cada uno cuenta en el libro (%s entre todos), y no te lo pregunto otra vez. '
-                                              'Después te los propongo para este cargo.', jsonb_array_length(x->'recibos'), v_usd)),
+                           'confirma', format('Voy a anotar que son %s gastos distintos: cada uno cuenta en el libro (%s entre todos), y no te lo pregunto otra vez '
+                                              'mientras no cambie ninguno. Después te los propongo para este cargo.', jsonb_array_length(x->'recibos'), v_usd)),
         jsonb_build_object('boton', 'No son esos', 'une', jsonb_build_object('movimiento', m.id, 'recibo', x->'entero'),
                            'op', jsonb_build_object('no', true, 'recibos', x->'recibos', 'motivo', 'El dueño dijo en la tarjeta que este cargo no es la suma de esos gastos'),
                            'confirma', 'Voy a anotar que este cargo no es la suma de esos gastos, y no te lo vuelvo a preguntar. Si uno de ellos sobra, porque es la '
@@ -7358,7 +7359,9 @@ comment on function public.fn_bandeja_en_banco(jsonb) is 'c17: (C-F44) LA REGLA 
 --                                    p_recibo, uno de ellos; "recibos", los que se
 --                                    enseñaron; p_mov puede ir nulo. Queda
 --                                    escrito (puente_revisados, por la puerta de
---                                    c3) y los que esperaban por eso entran.
+--                                    c3) y los que esperaban por eso entran, y el
+--                                    que esperaba por ser igual a otro de ellos.
+--                                    Vale para esos, con esos totales.
 --   {"corrige": "registro"}          «Vale lo del gasto»: deshace el registro
 --                                    del cargo (como «Deshacer»: reverso, con
 --                                    su motivo; lo de «entra solo» de ese
@@ -7433,6 +7436,23 @@ begin
       end if;
       return jsonb_build_object('hecho', false, 'movimiento_id', p_mov, 'recibo', p_recibo, 'por_que', sqlerrm);
     end;
+    -- (y el que espera por ser IGUAL a otro de ellos —el mismo número y el mismo total—: acaba de decir que ese también es otra compra. Si
+    -- tiene la misma foto, o es igual además a uno de fuera, sigue esperando: de eso no dijo nada)
+    for v_r in select r.id from puente_documentos d join recibos r on r.id::text = d.documento_id
+                where d.tabla = 'recibos' and d.estado = 'pendiente' and d.codigo = 'duplicado' and r.id = any (v_ids)
+                  and substring(d.motivo from '^Parece el mismo gasto que el recibo (-?[0-9]{1,18}): el mismo ticket ')::bigint = any (v_ids)
+                  and not exists (select 1 from recibos o
+                                   where o.id <> all (v_ids) and o.estado is distinct from 'anulado' and round(o.total, 2) = round(r.total, 2)
+                                     and regexp_replace(lower(o.num_recibo), '[^0-9a-z]', '', 'g') = regexp_replace(lower(r.num_recibo), '[^0-9a-z]', '', 'g'))
+                order by 1 loop
+      begin
+        perform fn_puentes_confirmar('recibos', v_r, 'duplicado', coalesce(v_mot, 'El dueño dijo en la Bandeja que son gastos distintos'));
+      exception when others then
+        if sqlstate !~ c_regla then
+          raise;
+        end if;
+      end;
+    end loop;
     -- (y los cargos que esperan por el monto de uno de ellos, o de todos juntos, se miran otra vez: su tarjeta decía que faltaba esto)
     for v_otro in select mb.id from movimientos_banco mb
                    where mb.estado = 'pendiente'
@@ -14271,8 +14291,10 @@ begin
                 -- (la salida, si no es la misma compra: fn_bandeja_unir, «distintas»)
                 jsonb_build_object('num', left(e.num, 40), 'boton', format('Son %s gastos distintos', cardinality(f.ps) + 1), 'recibo', f.entero,
                   'op', jsonb_build_object('distintas', true, 'recibos', to_jsonb(array(select y.i from unnest(f.ps || f.entero) y(i) order by 1))),
-                  'confirma', format('Voy a anotar que son %s gastos distintos: cada uno cuenta en el libro (%s entre todos), y no te lo pregunto otra vez. '
-                                     'Si después ves que era la misma compra, anula en Operaciones lo que sobre.', cardinality(f.ps) + 1,
+                  -- (dice de qué factura: con dos o más, la caja sale debajo de todos los botones)
+                  'confirma', format('De la %s de «%s»: voy a anotar que son %s gastos distintos. Cada uno cuenta en el libro (%s entre todos), y no te lo '
+                                     'pregunto otra vez mientras no cambie ninguno. Si después ves que era la misma compra, anula en Operaciones lo que sobre.',
+                                     left(e.num, 40), left(coalesce(e.tienda, 'sin tienda'), 60), cardinality(f.ps) + 1,
                                      fn_bandeja_usd(round(e.total, 2) + (select sum(round(x.total, 2)) from g x where x.id = any (f.ps))))) as salida,
                 -- (hasta tres partes, una por una; con más, las dos primeras «y N más»)
                 (select string_agg(case when y.k = 1 then '' when y.k = least(cardinality(f.ps), 3) then ' y ' else ', ' end

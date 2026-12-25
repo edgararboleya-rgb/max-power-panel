@@ -13,7 +13,7 @@ Diseñado el 24-dic-2026, después de la entrega del 23-dic. **Nada de esto est�
 
 - Si dos o más gastos sueltos de la misma compra suman un cargo al centavo, la Bandeja lo propone y se confirma con un toque. Nunca entra solo.
 - Si un cargo ya se registró a mano y después llegan las fotos de sus gastos, ese dinero ya no puede entrar dos veces: la foto espera a que se conteste.
-- La misma factura anotada entera y además por partes se pregunta una vez, y entra un solo lado. Si no es la misma (tres compras con el mismo número, y una suma justo lo que las otras dos), se dice con un botón, «Son 3 gastos distintos», y entra cada una; no se vuelve a preguntar. **Con una excepción:** si la entera ya está en el libro y una de sus partes llega con foto cuando la otra todavía no está anotada, esa parte también entra (con una sola no hay nada que sumar). Al anotar la otra, sale arriba en la Bandeja, en rojo (el cuadre 28), con la tienda, el número y los montos; si es una sola compra, se arregla anulando en Operaciones el lado que no vale, y si no, con ese botón.
+- La misma factura anotada entera y además por partes se pregunta una vez, y entra un solo lado. Si no es la misma (tres compras con el mismo número, y una suma justo lo que las otras dos), se dice con un botón, «Son 3 gastos distintos», y entra cada una; no se vuelve a preguntar mientras no cambie ninguno de esos gastos (si se anula uno, le corrigen el total o llega otra parte, se pregunta otra vez). **Con una excepción:** si la entera ya está en el libro y una de sus partes llega con foto cuando la otra todavía no está anotada, esa parte también entra (con una sola no hay nada que sumar). Al anotar la otra, sale arriba en la Bandeja, en rojo (el cuadre 28), con la tienda, el número y los montos; si es una sola compra, se arregla anulando en Operaciones el lado que no vale, y si no, con ese botón.
 - «Es otra compra» descarta solo lo que la tarjeta enseñó, y lo que se dijo que no es, el banco no lo vuelve a casar solo.
 - Un recibo casa solo si el banco nombra a su comercio; si no, se pregunta una vez y se recuerda.
 
@@ -23,9 +23,9 @@ Diseñado el 24-dic-2026, después de la entrega del 23-dic. **Nada de esto est�
 |---|---|---|---|
 | 1 | **Las tres pegadas del 23-dic**, si faltan: 25-1 y 25-2 (`2026-12-23-bandeja-gastos-y-depositos-1de2.sql` y `-2de2.sql`) y el archivo privado de los dos depósitos. Sin 25-1 y 25-2 este no entra, y lo dice. El privado va antes por orden; este archivo no lo necesita | | |
 | 2 | **La consulta previa**, después de tocar «Casar otra vez»: `docs/conta/consultas/2026-12-24-cargo-de-varios-gastos-previa.sql`. Solo lee. Se miran las filas 0, 2, 3 y 6 (su cabecera dice qué significa cada una, y qué hacer si con miles de gastos sin foto tarda demasiado). **Si la fila «3 resumen» pasa del 20 %, no se pega todavía** | 39.293 bytes | `4d2c3ec35b4105542f3fd2b3118b6892` |
-| 3 | **Publicar la app v330** (`js/conta.js` y el número de versión), ANTES de pegar | | |
+| 3 | **Publicar la app v330** (`js/conta.js`, `css/conta.css` y el número de versión), ANTES de pegar | | |
 | 3 bis | En cada teléfono, iPad y computadora, ver **«Versión 330»** (tocando el círculo con las iniciales). Si dice 329, cerrarla del todo y abrirla otra vez | | |
-| 4 | Pegar **`docs/conta/arreglos/2026-12-24-cargo-de-varios-gastos.sql`**, entero, en una pestaña vacía del SQL Editor, y Run; con la app cerrada y sin nadie anotando gastos | 611.116 bytes | `cbb717b83a0652053db562579e35b958` |
+| 4 | Pegar **`docs/conta/arreglos/2026-12-24-cargo-de-varios-gastos.sql`**, entero, en una pestaña vacía del SQL Editor, y Run; con la app cerrada y sin nadie anotando gastos | 612.616 bytes | `ca0ab4b92df9b7d0cbca47fecb984597` |
 | 5 | En la app, en la misma sentada, **«Casar otra vez»**, arriba en la Bandeja | | |
 | 6 | **Mirar**: contestar lo que salga arriba en la Bandeja, y (quien lleva la app, solo leyendo) `select * from fn_bandeja_control() where not ok;` | | |
 
