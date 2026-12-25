@@ -423,8 +423,10 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-grupo-cab .ct-f-chev { grid-column: 3; grid-row: 1; }
 #conta-raiz .ct-grupo-filas .ct-mov { border-left-width: 4px; }
 #conta-raiz .ct-grupo-filas .ct-mov-fila { padding-left: 1.3rem; }
-/* la computadora: una tabla densa de columnas alineadas, con su cabecera */
-@media (min-width: 1024px) {
+/* la computadora: una tabla densa de columnas alineadas, con su cabecera. Empieza en 1280 px, no en 1024: con el iPad acostado (de 1024
+   a 1210) el menú de la izquierda se lleva 256 y a la descripción le quedaban 25 px («INT/ER/ES/T…»). Ahí van las tarjetas, como con
+   el iPad de pie. Lo mismo en las otras listas con columnas de ancho fijo: «Costo por obra», «Facturas» y la cédula de corte (25-dic) */
+@media (min-width: 1280px) {
   #conta-raiz .ct-feed-cab { display: grid; grid-template-columns: var(--ct-feed-cols); gap: .6rem; padding: .45rem .85rem .45rem .95rem; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--cu-dark); font-weight: 800; border-bottom: 1px solid var(--mp-line); }
   #conta-raiz .ct-feed-cab .r { text-align: right; }
   #conta-raiz .ct-mov-fila { grid-template-columns: var(--ct-feed-cols); grid-template-areas: "fecha desc cuenta motivo monto chev"; padding: .5rem .85rem .5rem .7rem; }
@@ -564,7 +566,7 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-ia-sep { white-space: pre; }
 /* la computadora: la columna «Motivo» (11rem) no da para las tres cosas en una línea; la obra baja a su renglón dentro del
    chip (la cuenta y la confianza arriba, como siempre) en vez de quedar «IA · 5100 … · Calla … · 85 %» */
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   #conta-raiz .ct-ia-chip.con-obra { flex-wrap: wrap; border-radius: 10px; }
   /* (base 0 y tope en lo que mide: la cuenta nunca empuja el porcentaje al renglón de abajo y toma todo lo que le queda; la de
      una regla, sin porcentaje, va sola arriba con su medida: con base 0 cabría con la obra en el mismo renglón y quedaría en 0) */
@@ -605,7 +607,7 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-ia-chip.regla.falta .ct-ia-chip-q { flex: 0 1 auto; }
 /* la computadora: como la obra fuerte, el «¿obra?» baja a su renglón dentro del chip (la columna «Motivo» no da para las
    tres cosas y recortaba la cuenta en «5100 …») */
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   #conta-raiz .ct-ia-chip.falta { flex-wrap: wrap; border-radius: 10px; }
   #conta-raiz .ct-ia-chip.ia.falta .ct-ia-chip-q { flex: 1 1 0; max-width: max-content; }
   #conta-raiz .ct-ia-chip.falta .ct-ia-chip-f { order: 3; flex: 1 1 100%; }
@@ -873,7 +875,7 @@ body[data-vista="conta"] .fab { display: none; }
 /* (v2) qué le falta al estimado, debajo de la señal; y el margen sin facturar (sin % y sin rojo) */
 #conta-raiz .ct-ob-senal small { font-size: .76rem; line-height: 1.35; color: var(--mp-ink-3); overflow-wrap: anywhere; }
 #conta-raiz .ct-ob-sinfac { font-size: .82rem; font-weight: 600; color: var(--mp-ink-2); line-height: 1.3; }
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   #conta-raiz { --ct-ob-cols: minmax(0, 1fr) 8.5rem 9.5rem 7.5rem 13rem; }
   #conta-raiz .ct-ob-cab { display: grid; grid-template-columns: var(--ct-ob-cols); gap: .7rem; padding: .45rem .2rem; margin-top: .5rem; border-bottom: 1px solid var(--mp-line);
     font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--cu-dark); font-weight: 800; }
@@ -947,7 +949,7 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-fac-fila:hover { background: var(--mp-sky-1); }
 #conta-raiz .ct-fac-fila:focus-visible { outline: 3px solid var(--mp-blue); outline-offset: -3px; }
 #conta-raiz .ct-fac-fila .ct-ob-n .ct-pill { margin-left: .2rem; }
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   #conta-raiz { --ct-fac-cols: minmax(0, 1fr) 8.5rem 8rem 11rem 13rem; }
   #conta-raiz .ct-fac-cab { display: grid; grid-template-columns: var(--ct-fac-cols); gap: .7rem; padding: .45rem .2rem; margin-top: .5rem; border-bottom: 1px solid var(--mp-line);
     font-size: .68rem; letter-spacing: .05em; text-transform: uppercase; color: var(--mp-ink-2); font-weight: 700; }
@@ -1204,7 +1206,7 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-ced-v { min-width: 0; }
 #conta-raiz .ct-ced-v::before { content: attr(data-col); display: block; font-size: .68rem; letter-spacing: .05em; text-transform: uppercase; color: var(--mp-ink-2); font-weight: 700; font-family: var(--font); }
 #conta-raiz .ct-ced-e { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .3rem; }
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   #conta-raiz { --ct-ced-cols: minmax(0, 1.25fr) 8.5rem minmax(0, 1fr) 8.5rem 8rem 9.5rem; }
   #conta-raiz .ct-ced-cab { display: grid; grid-template-columns: var(--ct-ced-cols); gap: .7rem; padding: .45rem .3rem; margin-top: .5rem; border-bottom: 1px solid var(--mp-line);
     font-size: .68rem; letter-spacing: .05em; text-transform: uppercase; color: var(--mp-ink-2); font-weight: 700; }
@@ -1309,7 +1311,7 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-subs-cambios { color: var(--cu-dark); font-weight: 600; }
 /* «Se sostendría con»: en el teléfono lo dice la etiqueta de la columna; en la computadora (sin etiqueta), el propio texto */
 #conta-raiz .ct-ced-a-pre { display: none; }
-@media (min-width: 1024px) { #conta-raiz .ct-ced-a-pre { display: inline; } }
+@media (min-width: 1280px) { #conta-raiz .ct-ced-a-pre { display: inline; } }
 
 /* (fase 11) la nómina: el archivo que se elige (una etiqueta con aspecto de botón), lo que dice la base de él, la lista de nóminas
    (nombre, cifras y estado), las líneas de un reparto o de un asiento (cuenta y obra a la izquierda, monto a la derecha, apiladas en
@@ -1882,6 +1884,10 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-bn-recibo .ct-nota { margin: 0; }
 #conta-raiz .ct-bn-recibo .ct-acciones .accion { flex: 1 1 11rem; justify-content: center; text-align: center; min-height: var(--tap); }
 #conta-raiz .ct-bn-recibo .ct-bn-res:empty { display: none; }
+/* (25-dic) un aviso del control que se contesta ahí mismo («Son 3 gastos distintos»): sus botones, como los de los avisos de abajo */
+#conta-raiz .ct-bn-ctl { display: grid; gap: .4rem; min-width: 0; margin: 0 0 .5rem; }
+#conta-raiz .ct-bn-ctl > * { min-width: 0; margin: 0; }
+#conta-raiz .ct-bn-ctl .ct-acciones .accion { flex: 1 1 11rem; justify-content: center; text-align: center; min-height: var(--tap); }
 #conta-raiz .ct-bn-tanda { display: grid; gap: .35rem; padding: .6rem .7rem; border-radius: 12px; border: 1px solid var(--mp-line); border-left: 4px solid var(--cu); background: var(--mp-card); min-width: 0; }
 #conta-raiz .ct-bn-tanda > * { min-width: 0; }
 #conta-raiz .ct-bn-tanda-l > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; font-size: .86rem; font-weight: 700; color: var(--cu-dark); }
@@ -1890,7 +1896,7 @@ body[data-vista="conta"] .fab { display: none; }
 @media (min-width: 900px) {
   #conta-raiz .ct-bn-g-c > .ct-bn-g-lista, #conta-raiz .ct-bn-g-c > [data-bn-g-solo-c] { grid-column: 1 / -1; }
   #conta-raiz .ct-bn > .ct-bn-sube { grid-column: 1; }
-  #conta-raiz .ct-bn-recibo .ct-acciones .accion { flex: 0 1 15rem; }
+  #conta-raiz .ct-bn-recibo .ct-acciones .accion, #conta-raiz .ct-bn-ctl .ct-acciones .accion { flex: 0 1 15rem; }
 }
 /* (tercera vuelta) los envoltorios de la franja, los grupos y la barra no ocupan sitio (sus hijos van en la rejilla de la página): se
    ponen al día uno a uno después de cada respuesta, sin repintar la lista */

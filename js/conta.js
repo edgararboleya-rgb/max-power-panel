@@ -5671,7 +5671,7 @@
         // en la Bandeja, ya sin ese gasto
         if (o.une && typeof o.une === "object" && o.op) {
           caja.innerHTML = `<div class="ct-bn-rec ct-bn-op" data-bn-caja="une"><p class="ct-bn-t" data-bn-une-t>${esc(o.confirma || o.texto || "")}</p>
-            <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-une-asi${mfaActivo() ? "" : " disabled"}>Así es</button><button type="button" class="accion secundaria" data-bn-une-no>${o.op.no ? "Volver" : "No es ese"}</button></div></div>`;
+            <div class="ct-acciones"><button type="button" class="accion ct-bn-asi" data-bn-une-asi${mfaActivo() ? "" : " disabled"}>Así es</button><button type="button" class="accion secundaria" data-bn-une-no>${o.op.no || o.op.distintas ? "Volver" : "No es ese"}</button></div></div>`;
           const cu = caja.querySelector('[data-bn-caja="une"]'), si = cu.querySelector("[data-bn-une-asi]");
           cu.querySelector("[data-bn-une-no]").addEventListener("click", soltar);
           si.addEventListener("click", () => bnUnir(cu, [o.une.movimiento], o.une.recibo, o.op, si));
@@ -6136,6 +6136,7 @@
       <div class="ct-form" hidden></div>
     </article>`;
   }
+  const bnCtlBotones = k => (k && Array.isArray(k.botones) ? k.botones : []).filter(b => b && b.op && b.recibo != null);
   // lo que un botón de esos pide antes de hacerse: su porqué («Son dos compras», «Separar»), o solo leer qué va a pasar (`confirma`)
   function bnUnirPedir(card, movs, recibo, b, btn) {
     if (!Array.isArray(movs) || !movs.length || recibo == null || !b || !b.op) return;
@@ -6237,7 +6238,14 @@
     const ebs = d.en_banco && Array.isArray(d.en_banco.avisos) ? d.en_banco.avisos : [];
     const partes = [
       // LO DEL CONTROL de la Bandeja que Edgar tiene que saber, en llano (lo dice la base; antes solo lo veía quien pegaba el SQL)
-      ctl.map(k => `<p class="ct-aviso ${k.nivel === "cuadre" ? "bad" : "warn"} ct-bn-control" data-bn-control="${esc(k.orden)}"${k.nivel === "cuadre" ? ` role="alert"` : ""}>${esc(k.texto || "")}</p>`).join(""),
+      // (24-dic) y si trae su respuesta (`botones`: «Son 3 gastos distintos», de una factura que parece anotada entera y por partes), debajo
+      ctl.map((k, i) => {
+        const p = `<p class="ct-aviso ${k.nivel === "cuadre" ? "bad" : "warn"} ct-bn-control" data-bn-control="${esc(k.orden)}"${k.nivel === "cuadre" ? ` role="alert"` : ""}>${esc(k.texto || "")}</p>`, bots = bnCtlBotones(k);
+        return !bots.length ? p : `<div class="ct-bn-ctl" data-bn-ctl="${i}">${p}
+          <div class="ct-acciones">${bots.map((b, j) => `<button type="button" class="accion secundaria" data-bn-ctl-op="${j}"${mfaActivo() ? "" : " disabled"}>${esc(b.boton || "Contestar")}</button>`).join("")}</div>
+          ${mfaActivo() ? "" : `<p class="ct-nota">Para contestar, primero activa el código del teléfono (Conexiones y seguridad) y entra con él.</p>`}
+          <div class="ct-form" hidden></div></div>`;
+      }).join(""),
       recibos.length ? `<div class="ct-bn-recibos" id="ct-bn-recibos">
         <h3>${recibos.length === 1 ? "Llegó el recibo de un cargo que ya habías registrado" : `Llegaron los recibos de ${recibos.length} cargos que ya habías registrado`}</h3>
         <p class="ct-sub">Hasta que digas cuál de las dos cosas es, ese gasto está dos veces en el libro.</p>
@@ -6273,7 +6281,9 @@
           ? `<h3>${ebs.length === 1 ? "Varios gastos que anotaste en Operaciones suman un cargo que ya registraste" : `${ebs.length} preguntas sobre gastos que anotaste en Operaciones y cargos que ya registraste`}</h3>
         <p class="ct-sub" data-bn-eb-suma>Di si son la misma compra, para que ese dinero no cuente dos veces en el libro.</p>`
           : `<h3>${ebs.length === 1 ? "Un gasto que anotaste en Operaciones parece un cargo que ya registraste" : `${ebs.length} gastos que anotaste en Operaciones parecen cargos que ya registraste`}</h3>
-        <p class="ct-sub">Hoy cada compra está una sola vez en el libro, por su cargo. Di si son la misma, para que la foto del gasto no la registre otra vez.</p>`}
+        ${/* (25-dic) con un aviso en rojo arriba (algo está dos veces en el libro) tampoco se asegura */ ctl.some(k => k.nivel === "cuadre")
+            ? `<p class="ct-sub">Di si son la misma compra, para que ese dinero no cuente dos veces en el libro.</p>`
+            : `<p class="ct-sub">Hoy cada compra está una sola vez en el libro, por su cargo. Di si son la misma, para que la foto del gasto no la registre otra vez.</p>`}`}
         ${mfaActivo() ? "" : `<p class="ct-nota" data-bn-eb-sin-codigo>Para contestar, primero activa el código del teléfono (Conexiones y seguridad) y entra con él.</p>`}
         ${ebs.map(bnEbAvisoHTML).join("")}</div>` : "",
       solos.length ? `<details class="ct-bn-lista ct-bn-solos" id="ct-bn-solos"${S.bn.abiertas.solos || nuevos ? " open" : ""}>
@@ -6344,6 +6354,11 @@
             : u.anulado ? "Ese gasto está anulado en Operaciones: ni espera su foto ni entra al libro. Separarlo solo suelta esta unión; el cargo sigue registrado. Escribe por qué."
             : "El gasto vuelve a esperar su foto y no lo uno solo otra vez. El cargo sigue registrado. Escribe por qué." }, btn);
       });
+    });
+    // (24-dic) lo del control que se contesta ahí mismo (no es de ningún cargo: va sin movimiento)
+    fr.querySelectorAll("[data-bn-ctl]").forEach(card => {
+      const bots = bnCtlBotones((Array.isArray(d.control) ? d.control : [])[Number(card.dataset.bnCtl)]);
+      card.querySelectorAll("[data-bn-ctl-op]").forEach(btn => btn.addEventListener("click", () => { const b = bots[Number(btn.dataset.bnCtlOp)]; if (b) bnUnirPedir(card, [null], b.recibo, b, btn); }));
     });
     fr.querySelectorAll("[data-bn-eb]").forEach(card => {
       const a = ((d.en_banco && d.en_banco.avisos) || [])[Number(card.dataset.bnEb)]; if (!a) return;
@@ -6462,10 +6477,12 @@
     // El recibo con que se queda es el que cuadra con el cargo: casi siempre el del gasto deshecho, pero lo que Edgar registró a mano
     // puede quedarse con el de otra compra del mismo monto. No se le dice «su gasto»: se dice con qué se quedó y qué hacer si no es
     const volvio = !x.estado || x.estado === "pendiente", conRecibo = x.estado === "casado" && (x.banco || {}).clase === "recibo";
+    // (24-dic) y si eran varios gastos de una misma foto (un recibo repartido), el banco lo casa solo otra vez con todos ellos: se dice así
+    const nRec = conRecibo ? String(x.banco.referencia || "").split(",").filter(Boolean).length : 0;
     S.bn.sinVolver = volvio ? null : { visto: false, texto: conRecibo
-      ? `Lo de «${h.descripcion || "ese cargo"}» (${fmtNeg(h.monto)}) quedó deshecho, pero no volvió a la Bandeja: en Operaciones ya hay un recibo con su foto por ese monto, y el cargo se quedó con él. Si ese recibo es de otra compra, o su obra no es la que va, pídele a quien te lleva la app que lo corrija. Si ese gasto está de más, anúlalo en Operaciones y vuelve a Contabilidad: si sale un aviso rojo («El control del banco no cuadra»), toca ahí mismo «Casar otra vez». El movimiento vuelve a la Bandeja, salvo que en el libro haya otra cosa que cuadre con él.`
+      ? `Lo de «${h.descripcion || "ese cargo"}» (${fmtNeg(h.monto)}) quedó deshecho, pero no volvió a la Bandeja: ${nRec > 1 ? `en Operaciones ya están los ${nRec} recibos de esa misma foto, que suman justo ese cargo, y el banco lo casó solo con ellos otra vez. Si alguno es de otra compra` : "en Operaciones ya hay un recibo con su foto por ese monto, y el cargo se quedó con él. Si ese recibo es de otra compra"}, o su obra no es la que va, pídele a quien te lleva la app que lo corrija. Si ese gasto está de más, anúlalo en Operaciones y vuelve a Contabilidad: si sale un aviso rojo («El control del banco no cuadra»), toca ahí mismo «Casar otra vez». El movimiento vuelve a la Bandeja, salvo que en el libro haya otra cosa que cuadre con él.`
       : `Lo de «${h.descripcion || "ese movimiento"}» (${fmtNeg(h.monto)}) quedó deshecho, pero el movimiento no volvió a la Bandeja. En Banco → Movimientos sale cómo quedó y por qué. Si no está bien, avisa.` };
-    S.hooks.avisar(`${volvio ? "Deshecho: el movimiento volvió a la Bandeja." : conRecibo ? "Deshecho, pero el movimiento no volvió a la Bandeja: el cargo se quedó con un recibo que ya tiene su foto. En la Bandeja te digo qué hacer si está mal." : "Deshecho, pero el movimiento no volvió a la Bandeja: en la Bandeja te digo dónde verlo."}${x.olvidado ? ` Y olvidé lo que me dijiste de ${x.olvidado}: te lo vuelvo a preguntar.` : x.solo_apagado ? ` Y lo de ${x.solo_apagado} ya no entra solo: te lo propongo.` : dejaSolo === false ? " Lo de ese comercio sigue entrando solo, como dijiste." : ""}`);
+    S.hooks.avisar(`${volvio ? "Deshecho: el movimiento volvió a la Bandeja." : conRecibo ? `Deshecho, pero el movimiento no volvió a la Bandeja: ${nRec > 1 ? `el banco lo casó solo otra vez con sus ${nRec} recibos` : "el cargo se quedó con un recibo que ya tiene su foto"}. En la Bandeja te digo qué hacer si está mal.` : "Deshecho, pero el movimiento no volvió a la Bandeja: en la Bandeja te digo dónde verlo."}${x.olvidado ? ` Y olvidé lo que me dijiste de ${x.olvidado}: te lo vuelvo a preguntar.` : x.solo_apagado ? ` Y lo de ${x.solo_apagado} ya no entra solo: te lo propongo.` : dejaSolo === false ? " Lo de ese comercio sigue entrando solo, como dijiste." : ""}`);
     // el movimiento vuelve a la Bandeja: su tarjeta queda abierta, y la pantalla va a ella (si no volvió, a lo que se dice de él)
     S.bj.abierta = volvio ? h.movimiento_id || null : null;
     if (S.pagina !== "bandeja") return;

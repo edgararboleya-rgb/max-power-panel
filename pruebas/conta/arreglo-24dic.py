@@ -34,7 +34,7 @@
 #
 # LO QUE ES DISTINTO DEL 23-DIC
 #
-# 1. UN SOLO ARCHIVO, y no dos. Las funciones que cambian suman 908.000
+# 1. UN SOLO ARCHIVO, y no dos. Las funciones que cambian suman 943.000
 #    bytes y el archivo no puede pasar de 640.000 (lo que el SQL Editor
 #    traga sin quejarse). El diseño (cf47-diseno.md, apartado 12) decía
 #    partirlo, con la Bandeja primero. Se probó y no sirve:
@@ -45,7 +45,7 @@
 #        queda dos veces, que es lo que se venía a arreglar.
 #    Con un solo archivo no hay «entre una parte y la otra».
 #
-# 2. LAS FUNCIONES «POR TRAMOS» (POR_TRAMOS). Cinco funciones enormes en las
+# 2. LAS FUNCIONES «POR TRAMOS» (POR_TRAMOS). Seis funciones enormes en las
 #    que cambian unas pocas líneas (en el control del banco, una frase de
 #    1.753 líneas) no van enteras. De ellas el archivo lleva la cabecera, las
 #    líneas que cambian y, de lo demás, qué líneas son: el bloque las copia
@@ -103,10 +103,11 @@ TOPE = 640000
 BLOQUE = '$mx_l24_todo$'                 # el bloque entero
 PIEZA = '$mx_l24$'                       # cada sentencia de las capas, dentro de él
 
-# Las funciones que van «por tramos» (arriba, 2): las enormes en que cambian pocas líneas. Con estas cinco el archivo cabe; las demás
+# Las funciones que van «por tramos» (arriba, 2): las enormes en que cambian pocas líneas. Con estas seis el archivo cabe; las demás
 # van enteras. Quitar una de aquí es llevarla entera.
 POR_TRAMOS = [
     'fn_banco_casar_interno(text,date,uuid,boolean)',
+    'fn_banco_casar_con(uuid,jsonb,text)',
     'fn_banco_control(text,text[])',
     'fn_bandeja_hacer(uuid,text,jsonb,jsonb)',
     'fn_bandeja_recomendar(uuid,jsonb)',

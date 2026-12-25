@@ -9516,6 +9516,12 @@ async function escenaRev23(b, errs) {
   const rI = await deshacer(q);
   ok('…y si quedó casado con otra cosa, o el banco lo retiró, tampoco dice que volvió: «…no volvió a la Bandeja…» y dónde ver cómo quedó (Banco → Movimientos), sin decir que es su recibo',
     [rT, rI].every(x => x.dicho[0] === OTRO && x.franja === OTRO_F && x.abierta === null), JSON.stringify([rT.dicho, rT.franja, rI.dicho, rI.franja]));
+  // (25-dic, C-F47) dos gastos de una misma foto (un recibo repartido en dos obras): la base los casa sola otra vez, y se dice con todos
+  await conGuion(q, 'sinfoto', () => { b19PasoG('solo'); B19.deshaceMano = casadoCon({ ...RECIBO, regla: 'R1 ticket repartido entre obras (la misma foto)', referencia: '-1900031,-1900032' }); });
+  const rD = await deshacer(q);
+  ok('(C-F47) …y si eran VARIOS gastos de una misma foto, lo dice con todos: «el banco lo casó solo otra vez con sus 2 recibos», no «con un recibo que ya tiene su foto»; y en la franja, que suman justo ese cargo y qué hacer si está mal',
+    rD.llamo === 1 && rD.dicho[0] === 'Deshecho, pero el movimiento no volvió a la Bandeja: el banco lo casó solo otra vez con sus 2 recibos. En la Bandeja te digo qué hacer si está mal.'
+    && rD.franja.startsWith('Lo de «ZZ PLOMERIA DELTA 0031 OCALA FL» (−$143.27) quedó deshecho, pero no volvió a la Bandeja: en Operaciones ya están los 2 recibos de esa misma foto, que suman justo ese cargo, y el banco lo casó solo con ellos otra vez. Si alguno es de otra compra, o su obra no es la que va, pídele a quien te lleva la app que lo corrija.') && rD.ve && sinJerga(rD.franja), JSON.stringify([rD.dicho, rD.franja]));
   // (y cuando sí vuelve, como siempre)
   await conGuion(q, 'sinfoto', () => { b19PasoG('solo'); });
   r = await deshacer(q);
@@ -10011,7 +10017,7 @@ async function escenaSuma47(b, errs) {
     const OJO = /Ojo: los gastos dicen «Zz.*» y el banco escribe «ZZ.*», y no puedo asegurar que sea el mismo comercio\. ¿Son esos\?$/;
     for (const [k, pill, bots, dice] of [['duda', '¿Son esos?', ['Sí, son esos gastos', 'No son esos'], OJO], ['duda6', '¿Son esos?', ['Sí, son esos gastos', 'No son esos'], OJO],
       ['cuales', '¿Cuáles son?', null, /^Hay 16 maneras de sumar \$60\.00 .* Aquí van 6: si la tuya no está, déjalo esperando y avisa a quien te lleva la app\. No cambies ni borres gastos que están bien\. ¿Cuáles son los de este cargo\?$/],
-      ['partes', '¿Entera o por partes?', ['Sus partes, cada una a su obra', 'La factura entera, a ZZ Casa Roble', 'Ninguna: es otra compra'], /está anotada dos veces en Operaciones: entera \(\$121\.30 a ZZ Casa Roble\) y por partes \(\$71\.10 a ZZ Casa Roble y \$50\.20 a ZZ Oficina Norte\)\. Es una sola compra, y la que no elijas no entra al libro: anúlala en Operaciones\. ¿Cuál vale\?$/],
+      ['partes', '¿Entera o por partes?', ['Sus partes, cada una a su obra', 'La factura entera, a ZZ Casa Roble', 'Ninguna: es otra compra'], /parece anotada dos veces en Operaciones: entera \(\$121\.30 a ZZ Casa Roble\) y por partes \(\$71\.10 a ZZ Casa Roble y \$50\.20 a ZZ Oficina Norte\)\. Si es una sola compra, elige cuál vale y anula la otra en Operaciones\. Si son compras distintas, elige la de este cargo: por las demás te pregunto después\. ¿Cuál vale\?$/],
       ['nombre', '¿Es su recibo?', ['Sí, es su recibo', 'No, es otra compra'], /El recibo dice «Zzferreteria Sol» y el banco escribe «ZZMARISCOS DEL PUERTO 0042 OCALA FL»: no puedo asegurar que sea el mismo comercio\. ¿Es su recibo\?$/]]) {
       const c = await fila(q, ID[k]), sel = `.ct-mov[data-id="${ID[k]}"]`, t = await plano(c.locator('[data-bn-elige-t]')), ls = await lista(c.locator('[data-bn-elige-op]')), cab = await plano(c.locator('.ct-mov-fila')), m = await cabe(q, sel);
       const quiere = bots || REC(k).elige.map(o => o.boton);
@@ -10124,6 +10130,90 @@ async function escenaSuma47(b, errs) {
     await retrato(q, '#ct-bn-recientes', `cf47-390-${camino}`);
   });
 
+  // ---- 3 bis. LO QUE ESTÁ ANOTADO DOS VECES EN OPERACIONES (28, 69 y 64), arriba, y sin frenar lo demás ----
+  // el 69, como lo contesta la base al elegir las partes en la tarjeta. El 28 y el 64 van aquí con sus textos, los que miran
+  // c17-pruebas.sql 234 y 236, y sin botón: un aviso que solo trae texto se lee igual que siempre. El 28 con su botón, tal como lo manda
+  // la base, es la parte 3 ter
+  const DICE = { 28: 'Puede que una factura esté dos veces en el libro: la F-9002 de «Zzxilofon Supply», entera ($121.30 a ZZ Casa Roble) y además por partes ($71.10 a ZZ Casa Roble y $50.20 a ZZ Oficina Norte). Si es una sola compra, anula en Operaciones el lado que sobra. Si son gastos distintos, dilo aquí:',
+    64: 'Un recibo no ha entrado al libro: el de «Zzxilofon Supply», $121.30 a ZZ Casa Roble (factura F-9002). Espera porque era igual que otro, y ese otro ya no es igual. Toca «Casar otra vez», arriba. Si sigue aquí y es la misma compra, anúlalo en Operaciones; si es otra, ábrelo en Operaciones con ✎, escribe en su descripción que es otra compra y guárdalo: entra solo.' };
+  for (const [w, q] of [[390, q1], [375, q2]]) await parte(`lo que está anotado dos veces, a ${w} px`, async () => {
+    await pon(q, 'tarjetas', 'partes_partes');
+    const c = await fila(q, ID.partes); await c.locator('[data-bn-elige-op="0"]').click(); await q.waitForTimeout(80);
+    await tocaAsi(c.locator('[data-bn-elige-caja] button', { hasText: 'Así es' }), 'fn_bandeja_hacer');
+    const p69 = S47.toques.partes_partes[0].despues.leer.control[0], a69 = q.locator('#ct-bn-franja [data-bn-control="69"]'), t69 = await plano(a69), m = await cabe(q, '#ct-bn-franja');
+    ok(`(C-F47) ELEGIDAS LAS PARTES DE UNA FACTURA, a ${w} px, la entera sigue esperando y arriba lo dice un aviso (no en rojo): la tienda, el número, los montos con su obra y qué hacer si es una sola compra y si no, con su botón; sin número de recibo ni jerga`,
+      p69.orden === 69 && (await a69.count()) === 1 && t69 === llano(p69.texto) && /^Puede que una factura esté anotada dos veces en Operaciones: la F-9002 de «Zzxilofon Supply» ya entró al libro por partes .*, y la entera .* sigue esperando\. Si es una sola compra, anula en Operaciones lo que sigue esperando\. Si son gastos distintos, dilo aquí:$/.test(t69) && s47Igual(await lista(q.locator('#ct-bn-franja [data-bn-ctl] [data-bn-ctl-op]')), ['Son 3 gastos distintos']) && (await a69.evaluate(x => x.classList.contains('warn') && !x.hasAttribute('role'))) && sinJerga(t69) && !/recibo \d/.test(t69) && bien(m), JSON.stringify([t69, m]));
+    await retrato(q, '#ct-bn-franja', `cf47-${w}-anotada-dos-veces`);
+  });
+  for (const [w, q] of [[390, q1], [375, q2]]) await parte(`el rojo de una factura entera y por partes, a ${w} px`, async () => {
+    const con = [{ nivel: 'cuadre', orden: 28, texto: DICE[28] }, { nivel: 'aviso', orden: 64, texto: DICE[64] }], T = E.tarjetas.leer, U = E.una.leer;
+    try {
+      E.tarjetas.leer = { ...T, control: con }; E.una.leer = { ...U, control: con };
+      await pon(q, 'una');
+      const f = await franja(q), ve = await q.locator('#ct-bn-franja [data-bn-control]').evaluateAll(xs => xs.map(x => [x.dataset.bnControl, x.classList.contains('bad'), x.getAttribute('role'), x.textContent.replace(/\s+/g, ' ').trim(), x.getBoundingClientRect().top])), m = await cabe(q, '#ct-bn-franja');
+      ok(`(C-F47) UNA FACTURA ENTERA Y ADEMÁS POR PARTES EN EL LIBRO, a ${w} px: arriba del todo y en rojo, con la tienda, el número y los montos; debajo, en amarillo, el recibo que se quedó fuera; nada se sale ni se corta. Y con ese rojo la franja de los gastos ya no asegura «Hoy cada compra está una sola vez en el libro»`,
+        ve.length === 2 && ve[0][0] === '28' && ve[0][1] && ve[0][2] === 'alert' && ve[0][3] === DICE[28] && ve[1][0] === '64' && !ve[1][1] && ve[1][2] === null && ve[1][3] === DICE[64] && ve[0][4] < ve[1][4] && f.sub === SUB && f.av.length === 1 && bien(m), JSON.stringify([ve, f.sub, m]));
+      await retrato(q, '#ct-bn-franja', `cf47-${w}-rojo-28`);
+      await pon(q, 'tarjetas', 'dos');
+      const n0 = await tocaAsi((await fila(q, ID.dos)).locator('[data-bn-caja="rec"] [data-bn-asi]'), 'fn_bandeja_hacer');
+      ok(`(C-F47) …y ese rojo NO FRENA lo demás: con él arriba, «Así es» en otra tarjeta registra su cargo como siempre, con una llamada (a ${w} px)`,
+        manda(n0, 'dos') && alLibro(n0) === 1 && !(await avisoRojo(q)) && (await esta(q, ID.dos)) === 0, await texto(q, '#toast'));
+    } finally { E.tarjetas.leer = T; E.una.leer = U; }
+  });
+
+  // ---- 3 ter. TRES COMPRAS DE VERDAD CON EL MISMO NÚMERO, y una suma justo lo que las otras dos: NO es una factura entera y por partes ----
+  // El rojo pregunta y trae su botón; la tarjeta de su cargo pregunta lo mismo. Antes el rojo decía «Es una sola compra: anula…», sin
+  // botón, la que esperaba no entraba nunca y la tarjeta no decía nada. Todo, como lo mandó la base (etapa «factura»)
+  const F = E.factura, IDF = F.ids.factura, K28 = F.leer.control.find(k => k.orden === 28), RF = F.leer.tarjetas[IDF].rec;
+  const rojo28 = q => q.locator('#ct-bn-franja [data-bn-ctl]').filter({ has: q.locator('[data-bn-control="28"]') });
+  const propone = async (q, camino) => { const c = await fila(q, IDF), t = await plano(c.locator('[data-bn-caja="rec"] [data-bn-t]')); return (await q.locator('#ct-bn-franja [data-bn-control="28"]').count()) === 0 && (await c.locator('[data-bn-elige]').count()) === 0 && (await c.locator('[data-bn-caja="rec"] [data-bn-asi]:not([disabled])').count()) === 1
+    && t === S47.toques[camino][0].despues.leer.tarjetas[IDF].rec.texto && /^Son los 3 gastos que anotaste en Operaciones: \$110\.40 .* \$65\.25 .* \$45\.15 .* Suman \$220\.80\./.test(t); };
+  for (const [w, q] of [[390, q1], [375, q2]]) await parte(`tres compras con el mismo número, a ${w} px`, async () => {
+    const n0 = llamadas.length;
+    await pon(q, 'factura', 'factura_distintas');
+    const k = rojo28(q), a = k.locator('[data-bn-control="28"]'), t = await plano(a), bs = await lista(k.locator('[data-bn-ctl-op]')), m = await cabe(q, '#ct-bn-franja');
+    ok(`(C-F47) TRES COMPRAS CON EL MISMO NÚMERO DE FACTURA, una igual a las otras dos juntas, a ${w} px: el rojo PREGUNTA («Puede que…»), dice que el banco tiene un cargo que es justo lo que suman las tres, qué hacer si es una sola compra y, debajo, el botón «Son 3 gastos distintos»; no asegura que esté dos veces; nada se sale ni se corta`,
+      (await k.count()) === 1 && t === llano(K28.texto) && /^Puede que una factura esté dos veces en el libro: la F-9100 de «Zzviolin Supply», entera \(\$110\.40 .* —y el banco tiene un cargo de \$220\.80, justo lo que suman los 3: parecen gastos distintos—\. Si es una sola compra, anula en Operaciones el lado que sobra\. Si son gastos distintos, dilo aquí:$/.test(t)
+      && s47Igual(bs, ['Son 3 gastos distintos']) && (await a.getAttribute('role')) === 'alert' && sinJerga(t + bs.join(' ')) && bien(m), JSON.stringify([t, bs, m]));
+    await retrato(q, '#ct-bn-franja', `cf47-${w}-rojo-con-boton`);
+    const c = await fila(q, IDF), pr = await plano(c.locator('[data-bn-elige-t]')), ls = await lista(c.locator('[data-bn-elige-op]')), cab = await plano(c.locator('.ct-mov-fila'));
+    await c.locator('[data-bn-elige-op="0"]').click(); await q.waitForTimeout(80);
+    const tx = await plano(c.locator('[data-bn-une-t]')), vuelve = await plano(c.locator('[data-bn-une-no]')), mt = await cabe(q, `.ct-mov[data-id="${IDF}"]`);
+    ok(`(C-F47) …y la tarjeta de ese cargo pregunta lo mismo, a ${w} px: «¿Son distintos?», los tres con su obra y el motivo de la duda; «Sí, son 3 gastos distintos» enseña antes lo que va a anotar, con «Así es» y «Volver»; nada se sale`,
+      cab.includes('¿Son distintos?') && pr === RF.aviso && /Juntos suman \$220\.80, justo este cargo\. Pero el de \$110\.40 es también justo la suma de los otros, .* ¿Son 3 gastos distintos\?$/.test(pr) && s47Igual(ls, ['Sí, son 3 gastos distintos', 'No son esos']) && tx === RF.elige[0].confirma && vuelve === 'Volver' && alLibro(n0) === 0 && bien(mt), JSON.stringify([cab.slice(0, 120), pr, ls, tx, vuelve, mt]));
+    await retrato(q, `.ct-mov[data-id="${IDF}"]`, `cf47-${w}-son-distintos`);
+    // el botón del rojo: enseña antes lo que va a hacer, UNA llamada (sin movimiento: no es de ningún cargo), y todo queda resuelto
+    await k.locator('[data-bn-ctl-op="0"]').click(); await q.waitForTimeout(100);
+    const dice = await plano(k.locator('.ct-form')), m2 = await cabe(q, '#ct-bn-franja'), sin = alLibro(n0);
+    await retrato(q, '#ct-bn-franja', `cf47-${w}-rojo-con-boton-tocado`);
+    let n1 = await tocaAsi(k.locator('.ct-form button[type="submit"]'), 'fn_bandeja_unir');
+    const av = await texto(q, '#toast');
+    ok(`(C-F47) «Son 3 gastos distintos», en el rojo, a ${w} px: enseña antes qué va a pasar, sin llamar a la base; «Sí, hazlo» lo manda con UNA llamada, sin ningún cargo y con los tres; el rojo se va, lo dice en llano («Anotado: son 3 gastos distintos. Ya entró al libro el que esperaba ($45.15).») y la tarjeta ya propone los tres con un toque`,
+      dice.includes(llano(K28.botones[0].confirma)) && sin === 0 && bien(m2) && manda(n1, 'factura_distintas') && desde(n1).find(x => x.fn === 'fn_bandeja_unir').args.p_mov === null && alLibro(n1) === 1 && !(await avisoRojo(q)) && av === 'Anotado: son 3 gastos distintos. Ya entró al libro el que esperaba ($45.15).' && (await propone(q, 'factura_distintas')), JSON.stringify([dice, sin, av, m2]));
+    n1 = await tocaAsi((await fila(q, IDF)).locator('[data-bn-caja="rec"] [data-bn-asi]'), 'fn_bandeja_hacer');
+    ok(`(C-F47) …y su «Así es» registra el cargo con los tres, y sale de la Bandeja (a ${w} px)`, manda(n1, 'factura_distintas', 1) && !(await avisoRojo(q)) && (await esta(q, IDF)) === 0 && (await q.locator('#ct-bn-franja [data-bn-control="28"]').count()) === 0, await texto(q, '#toast'));
+  });
+  for (const [camino, i, que] of [['factura_si', 0, '«Sí, son 3 gastos distintos»'], ['factura_no', 1, '«No son esos»']]) await parte(`la tarjeta de las tres compras: ${que}`, async () => {
+    await pon(q, 'factura', camino);
+    const c = await fila(q, IDF);
+    await c.locator(`[data-bn-elige-op="${i}"]`).click(); await q.waitForTimeout(80);
+    const n0 = await tocaAsi(c.locator('[data-bn-une-asi]'), 'fn_bandeja_unir'), av = await texto(q, '#toast');
+    ok(`(C-F47) ${que} en la tarjeta: ${i ? 'el cargo sigue en la Bandeja y ya no pregunta por ellos; el rojo sigue, con su botón, porque de la factura no se dijo nada' : 'lo mismo que el botón del rojo: el rojo se va y la tarjeta propone los tres'}`,
+      manda(n0, camino) && alLibro(n0) === 1 && !(await avisoRojo(q)) && av === S47.toques[camino][0].resp.texto && (i ? (await esta(q, IDF)) === 1 && (await (await fila(q, IDF)).locator('[data-bn-elige]').count()) === 0 && s47Igual(await lista(rojo28(q).locator('[data-bn-ctl-op]')), ['Son 3 gastos distintos']) : await propone(q, camino)), av);
+  });
+  await parte('el botón del rojo sin el código del teléfono', async () => {
+    const F0 = estado.mfaFactores, A0 = estado.sesionAal;
+    try {
+      estado.mfaFactores = []; estado.sesionAal = undefined;
+      const { cx: c3, q: q3 } = await abrir(390);
+      try {
+        await pon(q3, 'factura');
+        const k = rojo28(q3), b = k.locator('[data-bn-ctl-op="0"]'), nota = await plano(k.locator('.ct-nota'));
+        ok('(C-F47) SIN EL CÓDIGO DEL TELÉFONO: el rojo se lee igual, su botón está apagado y debajo dice qué falta («Para contestar, primero activa el código del teléfono…»)', (await b.count()) === 1 && (await b.isDisabled()) && nota === 'Para contestar, primero activa el código del teléfono (Conexiones y seguridad) y entra con él.', nota);
+      } finally { await c3.close(); }
+    } finally { estado.mfaFactores = F0; estado.sesionAal = A0; }
+  });
+
   // ---- 4. CON LA BASE DE ANTES (sin nada de esto), LA PANTALLA SE VE COMO LA v329 ----
   for (const [w, q] of [[390, q1], [375, q2]]) await parte(`la base de antes a ${w} px`, async () => {
     await pon(q, 'antes');
@@ -10135,6 +10225,72 @@ async function escenaSuma47(b, errs) {
   });
   await c1.close(); await c2.close();
   estado.c17 = false; estado.c18 = false; b19Reset(); estado.mfaFactores = []; estado.sesionAal = undefined;
+}
+
+// (25-dic) LAS LISTAS CON EL IPAD ACOSTADO (de 1024 a 1210 px): el menú de la izquierda se lleva 256 px, y las listas con columnas de ancho
+// fijo le dejaban al nombre lo que sobraba: en la Bandeja, 25 px a 1024 («INT/ER/ES/T/CH…», un nombre en 13 renglones) y 181 a 1180;
+// en «Costo por obra» y «Facturas», 0; en la cédula de corte, 16. Desde el 25-dic la tabla empieza en 1280 px (css/conta.css) y por debajo van
+// las tarjetas, como con el iPad de pie. Se mide el ancho del nombre en TODAS las filas, los renglones del que está abierto y que nada se
+// salga de su tarjeta; y que a 1280 px siga la tabla con su cabecera. SOLO=ancho la corre sola
+async function escenaAncho(b, errs) {
+  const MIN = 240; // px: unas 28 letras del nombre en un renglón
+  estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
+  const abrir = async () => {
+    const cx = await b.newContext({ viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1, hasTouch: true, serviceWorkers: 'block' });
+    await simular(cx, 'dueno');
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push('ancho: ' + String(e).slice(0, 200)));
+    q.setDefaultTimeout(9000);
+    await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+    await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q);
+    return { cx, q };
+  };
+  const ve = async (q, k, a) => { await q.evaluate(([k, a]) => { window.MXP_CONTA.ir(k, a); return null; }, [k, a || {}]); await pintado(q); };
+  // el nombre más estrecho de la lista, los renglones del nombre más partido, lo que se sale de su tarjeta y si se ve la cabecera de columnas
+  const mide = (q, filaSel, nomSel, cabSel) => q.evaluate(([filaSel, nomSel, cabSel]) => {
+    const fs = [...document.querySelectorAll(filaSel)].filter(f => f.getClientRects().length), ns = fs.map(f => f.querySelector(nomSel));
+    const reng = n => { const x = document.createRange(); x.selectNodeContents(n.querySelector('b') || n); const ys = [...x.getClientRects()].map(c => c.bottom).sort((u, v) => u - v); return ys.filter((y, i) => !i || y - ys[i - 1] > 8).length; };
+    const cab = document.querySelector(cabSel);
+    return { filas: fs.length, px: Math.min(...ns.map(n => Math.round(n.getBoundingClientRect().width))), renglones: Math.max(...ns.map(reng)),
+      fuera: fs.filter(f => { const c = f.closest('.ct-card').getBoundingClientRect(); return [...f.querySelectorAll('*')].some(e => e.getClientRects().length && e.getBoundingClientRect().right > c.right + 1); }).length,
+      lado: document.documentElement.scrollWidth - window.innerWidth, cab: !!cab && getComputedStyle(cab).display !== 'none' };
+  }, [filaSel, nomSel, cabSel]);
+  const bien = (m, minFilas) => m.filas >= minFilas && m.px >= MIN && m.renglones <= 2 && m.fuera === 0 && m.lado <= 1;
+
+  // ---- la Bandeja, con una abierta (abierta, el nombre se lee entero: ahí se partía) ----
+  estado.c17 = true; estado.c18 = true; b19Reset();
+  let { cx, q } = await abrir();
+  await ve(q, 'bandeja'); await q.waitForTimeout(250); await pintado(q);
+  await fila(q, await q.evaluate(() => { const c = [...document.querySelectorAll('.ct-mov')].map(x => [x.dataset.id, x.querySelector('.ct-f-desc b').textContent.length]).filter(x => x[1] <= 40); return c.sort((x, y) => y[1] - x[1])[0][0]; }));
+  for (const w of [1024, 1080, 1112, 1180, 1194]) {
+    await q.setViewportSize({ width: w, height: 834 }); await q.waitForTimeout(80);
+    const m = await mide(q, '.ct-feed .ct-mov-fila', '.ct-f-desc', '.ct-feed-cab');
+    ok(`(25-dic) LA BANDEJA CON EL IPAD ACOSTADO, a ${w} px: el nombre del movimiento tiene su sitio (${MIN} px o más en todas las filas; antes, ${{ 1024: 25, 1080: 81, 1112: 113, 1180: 181, 1194: 195 }[w]}), el que está abierto se lee en uno o dos renglones, y nada se sale de su tarjeta`, bien(m, 10), JSON.stringify(m));
+    if (w === 1024 || w === 1180) await foto(q, `ancho-${w}-bandeja`);
+  }
+  await q.setViewportSize({ width: 1280, height: 900 }); await q.waitForTimeout(80);
+  { const m = await mide(q, '.ct-feed .ct-mov-fila', '.ct-f-desc', '.ct-feed-cab'); ok('(25-dic) …y a 1280 px sigue la tabla de la computadora, con su cabecera de columnas y el nombre con su sitio', bien(m, 10) && m.cab, JSON.stringify(m)); }
+  await cx.close(); estado.c17 = false; estado.c18 = false; b19Reset();
+
+  // ---- las otras listas con columnas de ancho fijo, y Movimientos (una tabla) ----
+  estado.c10 = true; jReset(); estado.c11 = true; fReset(); estado.c13 = true; xReset(); X.e13 = F12.c13.orden.length;
+  { const f = C11_FN.fn_emision_borrador({ p: { forma: 'hito', hito_id: -1110000001 } }); C11_FN.fn_emision_emitir({ p_documento: f.documento.id, p_visto: f.visto, p_opciones: {} }); }
+  ({ cx, q } = await abrir());
+  for (const [k, a, nombre, filaSel, nomSel, cabSel, minFilas] of [
+    ['obras', { sub: 'obras' }, '«Costo por obra»', '.ct-ob-fila', '.ct-ob-n', '.ct-ob-cab', 2],
+    ['facturas', { sub: 'facturas' }, '«Facturas»', '.ct-fac-fila', '.ct-ob-n', '.ct-fac-cab', 1],
+    ['cedula', { sub: 'cedula' }, 'La cédula de corte', '.ct-ced-fila', '.ct-ced-c', '.ct-ced-cab', 10]]) {
+    await ve(q, k, a);
+    const ms = [];
+    for (const w of [1024, 1180]) { await q.setViewportSize({ width: w, height: 834 }); await q.waitForTimeout(80); ms.push([w, await mide(q, filaSel, nomSel, cabSel)]); await foto(q, `ancho-${w}-${k}`); }
+    await q.setViewportSize({ width: 1280, height: 900 }); await q.waitForTimeout(80); const g = await mide(q, filaSel, nomSel, cabSel);
+    ok(`(25-dic) ${nombre} con el iPad acostado, a 1024 y a 1180 px: el nombre tiene ${MIN} px o más en todas las filas, en uno o dos renglones, y nada se sale de su tarjeta; a 1280 px, la tabla con su cabecera`, ms.every(([, m]) => bien(m, minFilas)) && g.cab && g.fuera === 0 && g.lado <= 1, JSON.stringify([...ms, [1280, g]]));
+  }
+  await ve(q, 'movimientos'); await q.selectOption('#ct-mov-cuenta', '2100-2013'); await pintado(q); await q.waitForSelector('.ct-mov-tabla td.ct-c-desc');
+  { const ms = []; for (const w of [1024, 1180]) { await q.setViewportSize({ width: w, height: 834 }); await q.waitForTimeout(80); ms.push([w, await q.evaluate(() => ({ filas: document.querySelectorAll('.ct-mov-tabla tbody tr').length, px: Math.min(...[...document.querySelectorAll('.ct-mov-tabla td.ct-c-desc')].map(t => Math.round(t.getBoundingClientRect().width))), lado: document.documentElement.scrollWidth - window.innerWidth }))]); }
+    ok('(25-dic) Movimientos con el iPad acostado, a 1024 y a 1180 px: la descripción tiene 180 px o más (es otra tabla: aquí ya los tenía)', ms.every(([, m]) => m.filas > 0 && m.px >= 180 && m.lado <= 1), JSON.stringify(ms)); }
+  await cx.close();
+  estado.c10 = false; jReset(); estado.c11 = false; fReset(); estado.c13 = false; xReset(); estado.mfaFactores = []; estado.sesionAal = undefined;
 }
 
 (async () => {
@@ -10213,6 +10369,16 @@ async function escenaSuma47(b, errs) {
     console.log('pantalla.js · SOLO el cargo que es la suma de varios gastos (C-F47 a C-F50)\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo C-F47 a C-F50)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (25-dic) SOLO=ancho: solo las listas con el iPad acostado (de 1024 a 1210 px)
+  if (process.env.SOLO === 'ancho') {
+    await escenaAncho(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO las listas con el iPad acostado (el ancho del nombre)\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo las listas con el iPad acostado)');
     process.exit(malas ? 1 : 0);
   }
   // (15-dic, integración) SOLO=int15: solo lo que una acción cambia en OTRAS tarjetas con P1, la tarjeta del pago de QuickBooks y la
@@ -17407,6 +17573,8 @@ async function escenaSuma47(b, errs) {
   await escenaRev23(b, errs);
   // (24-dic, C-F47 a C-F50) el cargo que es la suma de varios gastos
   await escenaSuma47(b, errs);
+  // (25-dic) las listas con el iPad acostado
+  await escenaAncho(b, errs);
   ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
   console.log('pantalla.js · la pantalla del banco con la base simulada\n' + R.join('\n'));

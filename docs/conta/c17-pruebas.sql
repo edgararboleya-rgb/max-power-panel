@@ -212,14 +212,14 @@
 --   rutina vacía, o que junte sin mirar qué dicen, pise la que ya hay, deje
 --   sola la junta de una que no lo era o saque el nombre del nombre
 --   guardado, la 119 falla.
--- 24-dic-2026 (C-F47, C-F48, C-F50 y C-F46(s); 232 pruebas: de la 208 a la
---   232; piden c3, c6 y c17 con la marca 2026122401, y la 1 espera esa
+-- 24-dic-2026 (C-F47, C-F48, C-F50 y C-F46(s); 240 pruebas: de la 208 a la
+--   240; piden c3, c6 y c17 con la marca 2026122401, y la 1 espera esa
 --   marca). UN CARGO QUE ES LA SUMA DE VARIOS GASTOS, el recibo que casa
 --   solo si el banco lo nombra, y el corte del banco en el espacio. La lista,
 --   delante de la 208. Cambian tres: la 26 (hay dos cuadres más), la 143 (dos
 --   gastos de su montaje sumaban por casualidad el cargo de otro: un monto) y
 --   la 188 (dejaba escrito el fallo que C-F47 arregla). Con las capas de
---   antes fallan la 1, la 26, la 188 y de la 208 a la 233.
+--   antes fallan la 1, la 26, la 188 y de la 208 a la 240.
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -13057,7 +13057,7 @@ end $$;
 -- 188 un cargo que es la suma de dos gastos sin foto de la misma factura
 --    (C-F47): la rutina no lo registra, la tarjeta lo propone, a mano frena,
 --    y la foto que llega después espera la respuesta. Lo demás de C-F47, de
---    la 208 a la 233.
+--    la 208 a la 240.
 -- (24-dic-2026: la 167, la 186 y la 188 valen también sobre una base EN USO,
 -- con cargos que ya cuadran solos, gastos por unir y facturas abiertas: sobre
 -- la Bandeja llena de pruebas/conta/c17-volumen.sh salían en rojo por lo que
@@ -13394,7 +13394,7 @@ begin
   insert into _pruebas values (187, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- (24-dic, C-F47) AYUDAS PARA LO DE LA SUMA DE VARIOS GASTOS: las usan la 188 y de la 208 a la 233.
+-- (24-dic, C-F47) AYUDAS PARA LO DE LA SUMA DE VARIOS GASTOS: las usan la 188 y de la 208 a la 240.
 -- Un gasto de Operaciones con su número de factura y, si trae p_ruta, con su foto (dos recibos con la misma ruta son la misma foto).
 create or replace function pg_temp.b17_sm(p_id bigint, p_obra text, p_total numeric, p_num text default null, p_prov text default 'ZZ BDIECISIETE SUPPLY',
                                           p_u4 text default '', p_fecha date default null, p_ruta text default null, p_co text default null,
@@ -14747,7 +14747,7 @@ begin
 end $$;
 
 -- =====================================================================
--- (24-dic-2026; C-F47, C-F48, C-F50 y C-F46(s)) DE LA 208 A LA 232. Piden
+-- (24-dic-2026; C-F47, C-F48, C-F50 y C-F46(s)) DE LA 208 A LA 240. Piden
 -- c3, c6 y c17 con la marca 2026122401. UN CARGO DEL BANCO QUE ES LA SUMA DE
 -- VARIOS GASTOS DE OPERACIONES: se propone, no entra solo nunca, y el dinero
 -- queda una sola vez, se conteste cuando se conteste. Con las capas de antes
@@ -14790,7 +14790,17 @@ end $$;
 -- 231 (C-F50) lo que se recuerda, y lo de una línea que no nombra a nadie;
 -- 232 dos cargos iguales, la misma pregunta en dos ventanas, y a mano;
 -- 233 el otro recibo que espera, dicho por lo que es: de esa tienda, o solo
---     con un total parecido.
+--     con un total parecido;
+-- y lo que está anotado dos veces, en la Bandeja (fn_bandeja_repetidos):
+-- 234 la factura que está en el libro entera y por partes, en rojo;
+-- 235 el lado que sobra y sigue esperando, una sola vez;
+-- 236 el recibo que espera como repetido de otro que ya no lo es;
+-- 237 y lo de las sumas (27, 67 y 68) sigue sin salir ahí;
+-- y tres compras de verdad con el mismo número, y una es lo que suman las
+-- otras dos («Son 3 gastos distintos»):
+-- 238 con sus fotos: se pregunta, y al decirlo entran las tres;
+-- 239 sin foto y con el cargo de las tres: lo pregunta su tarjeta;
+-- 240 cada una con su cargo; dos facturas a la vez; y la que cambió.
 -- Sus ayudas (pg_temp.b17_sm…) están delante de la 188, que también las usa.
 -- Cada escena usa un comercio inventado con un nombre bien distinto («ZZ
 -- PLOMERIA PUERTO», «ZZ VIDRIOS LAGO»…): si se parecen, el recibo de una es
@@ -14920,7 +14930,7 @@ declare
                 'otro cargo igual, en la misma tarjeta: Ojo: hay otro cargo de $270.05 por esos días, y pueden ser de aquel. | en otra tarjeta: Ojo: hay otro cargo de $280.15 por esos días, y pueden ser de aquel. | '
                 'ya registrado a mano: Ojo: hay otro cargo de $290.25 por esos días, y pueden ser de aquel. | '
                 'gastos iguales: Ojo: hay varios gastos iguales, y son 3 maneras de sumarlo que dejan lo mismo en el libro. | '
-                'anotada además entera, sin obra: Ojo: esa factura está anotada además entera (un gasto de $321.35, el -17020929). Es la misma compra: anúlalo en Operaciones. | '
+                'anotada además entera, sin obra: Ojo: esa factura está anotada además entera (un gasto de $321.35, el -17020929). Si es la misma compra, anúlalo en Operaciones. | '
                 '«No son esos», antes de guardar: Voy a anotar que este cargo no es la suma de esos gastos, y no te lo vuelvo a preguntar. | hecho: Anotado: ese cargo no es la suma de esos gastos. No te lo pregunto otra vez., +0 asientos | '
                 'después: no propone nada; el cargo sigue pendiente y los dos gastos esperan su foto | y la rutina, con todo encendido, no registra ninguno';
 begin
@@ -15640,15 +15650,15 @@ do $$
 declare
   v_obt text; m uuid; m2 uuid; rec jsonb; av jsonb; r jsonb; a text; b text; c text; d text; e text;
   v_nom text := '(C-F47) LA FACTURA QUE SE ANOTÓ DOS VECES EN OPERACIONES, ENTERA Y POR PARTES, ES UNA SOLA COMPRA. Con su cargo pendiente, la tarjeta pregunta cuál vale (las partes, la entera, o ninguna) y la que no se elige no entra aunque llegue su foto: queda en el aviso 69. Con el cargo ya registrado a mano, un solo aviso con las dos respuestas. Si un lado ya entró, el otro no se propone nunca, ni a otro cargo igual. Y si las partes ya son de otros cargos, la entera se propone diciéndolo';
-  v_esp text := 'la tarjeta: ¿Entera o por partes? La factura B17-219A de «ZZ BDIECISIETE UNO» está anotada dos veces en Operaciones: entera ($121.30 a B17 PRUEBA Obra A) y por partes ($71.10 a B17 PRUEBA Obra A y $50.20 a B17 PRUEBA Obra B). Es una sola compra, y la que no elijas no entra al libro: anúlala en Operaciones. ¿Cuál vale? '
+  v_esp text := 'la tarjeta: ¿Entera o por partes? La factura B17-219A de «ZZ BDIECISIETE UNO» parece anotada dos veces en Operaciones: entera ($121.30 a B17 PRUEBA Obra A) y por partes ($71.10 a B17 PRUEBA Obra A y $50.20 a B17 PRUEBA Obra B). Si es una sola compra, elige cuál vale y anula la otra en Operaciones. Si son compras distintas, elige la de este cargo: por las demás te pregunto después. ¿Cuál vale? '
                 '[Sus partes, cada una a su obra · La factura entera, a B17 PRUEBA Obra A · Ninguna: es otra compra] | «Ninguna» dice antes: Voy a anotar que este cargo no es de esa factura, ni entera ni por partes, y no te lo vuelvo a preguntar. | '
-                'sus partes: casado con su registro; en el libro 121.30: 71.10 a la A y 50.20 a la B | la foto de la entera: pendiente/duplicado, y el libro igual; 69: aviso: el recibo -17021901 es la factura entera de unas partes que ya entraron (-17021903 + -17021902) → es la misma compra: anúlalo en Operaciones | '
+                'sus partes: casado con su registro; en el libro 121.30: 71.10 a la A y 50.20 a la B | la foto de la entera: pendiente/duplicado, y el libro igual; 69: aviso: el recibo -17021901 es la factura entera de unas partes que ya entraron (-17021903 + -17021902) → si es la misma compra, anúlalo en Operaciones; si son gastos distintos, dilo arriba en la Bandeja, con su botón | '
                 'la entera: casado con su registro; en el libro 121.40: 121.40 a la A | las fotos de las partes: pendiente/duplicado pendiente/duplicado, y el libro igual | '
                 'ninguna: pendiente, y no propone nada | con gasolina en una parte (no lleva obra): Sus partes, una por una · La factura entera, a B17 PRUEBA Obra A · Ninguna: es otra compra | '
-                'ya registrado a mano, UN aviso: Dos gastos de «ZZ PINTURA SOLAR» que anotaste en Operaciones ($71.35 a B17 PRUEBA Obra A y $50.45 a B17 PRUEBA Obra B) suman $121.80: justo el cargo del {hoy} que ya registraste a mano, sin ellos. Y esa misma factura la anotaste además entera ($121.80): es una sola compra. ¿Cuál vale? '
+                'ya registrado a mano, UN aviso: Dos gastos de «ZZ PINTURA SOLAR» que anotaste en Operaciones ($71.35 a B17 PRUEBA Obra A y $50.45 a B17 PRUEBA Obra B) suman $121.80: justo el cargo del {hoy} que ya registraste a mano, sin ellos. Y esa misma factura la anotaste además entera ($121.80): parece una sola compra. ¿Cuál vale? '
                 '[Sus partes, cada una a su obra · La factura entera · No, son otras compras] | «La factura entera» dice antes: Voy a dejar ese cargo con el gasto de la factura entera, en su obra. Si el registro dice otra cosa, lo deshago y lo pongo otra vez; lo de antes queda anulado y escrito. Las partes no entran: anúlalas en Operaciones. | '
                 'tocada: en el libro 121.80: 121.80 a la A; y ya no avisa | '
-                'las partes ya en el libro: ¿Son esos? … Ojo: esa factura está anotada además entera (un gasto de $131.30, el -17021913). Es la misma compra: anúlalo en Operaciones. ¿Son esos? [Sí, son esos gastos · No son esos] | y otro cargo igual después: no propone la entera | '
+                'las partes ya en el libro: ¿Son esos? … Ojo: esa factura está anotada además entera (un gasto de $131.30, el -17021913). Si es la misma compra, anúlalo en Operaciones. ¿Son esos? [Sí, son esos gastos · No son esos] | y otro cargo igual después: no propone la entera | '
                 'al revés, la entera ya con su cargo, y otro cargo igual: no propone nada; las partes siguen: pendiente/sin_foto pendiente/sin_foto | '
                 'las partes, cada una con su cargo, y el de la entera: No lo registro solo: esa factura está anotada además por partes ($81.10 B17 PRUEBA Obra A + $60.20 B17 PRUEBA Obra B). Si este cargo es la factura entera, toca «Así es» y anula las partes en Operaciones.';
 begin
@@ -15928,9 +15938,9 @@ end $$;
 do $$
 declare
   v_obt text; m uuid; r jsonb; a text; b text; c text; v_otras text;
-  v_nom text := '(C-F47) TRES CONTROLES NUEVOS DE LA BANDEJA. El 28 (en rojo: el dinero está dos veces): una factura en el libro entera y además por partes. El 69 (aviso): el lado que sobra de una factura, esperando. El 68 (aviso): un recibo con foto que quedó esperando por una suma que ya no es, porque su hermano se anuló: nadie lo pregunta ya. Cada uno dice qué hacer, y al hacerlo vuelve a verde. Y al leerse la Bandeja no se calculan (no los enseña, y le costaban la regla de las sumas otra vez en cada llamada), pero al que pregunta por el control le salen siempre';
-  v_esp text := '28: verde | los dos lados en el libro (200.60): ROJO: la entera es el recibo -17022301; las partes, -17022303 + -17022302 → anula en Operaciones el lado que no vale | y no se dice también en el 69: verde | al leerse la Bandeja: 0 de las seis filas y las demás igual; después de leerla, las 6, y el 28 sigue en rojo | se anula la entera: 28 verde, en el libro 100.30: 60.10 a la A y 40.20 a la B | '
-                '69, con la entera dentro y las partes esperando: aviso: las partes -17022306 + -17022305 son de una factura que ya entró entera (recibo -17022304) → es la misma compra: anúlalo en Operaciones | se anulan las partes: verde | '
+  v_nom text := '(C-F47) TRES CONTROLES NUEVOS DE LA BANDEJA. El 28 (en rojo: el dinero está dos veces): una factura en el libro entera y además por partes. El 69 (aviso): el lado que sobra de una factura, esperando. El 68 (aviso): un recibo con foto que quedó esperando por una suma que ya no es, porque su hermano se anuló: nadie lo pregunta ya. Cada uno dice qué hacer, y al hacerlo vuelve a verde. Y al leerse la Bandeja el control no los calcula (le costaban la regla de las sumas otra vez en cada llamada, y el 28, el 69 y el 64 los lee ella aparte: de la 234 a la 236), pero al que pregunta por el control le salen siempre';
+  v_esp text := '28: verde | los dos lados en el libro (200.60): ROJO: la entera es el recibo -17022301; las partes, -17022303 + -17022302 → si es la misma compra, anula en Operaciones el lado que no vale; si son gastos distintos, dilo arriba en la Bandeja, con su botón | y no se dice también en el 69: verde | al leerse la Bandeja: 0 de las seis filas y las demás igual; después de leerla, las 6, y el 28 sigue en rojo | se anula la entera: 28 verde, en el libro 100.30: 60.10 a la A y 40.20 a la B | '
+                '69, con la entera dentro y las partes esperando: aviso: las partes -17022306 + -17022305 son de una factura que ya entró entera (recibo -17022304) → si es la misma compra, anúlalo en Operaciones; si son gastos distintos, dilo arriba en la Bandeja, con su botón | se anulan las partes: verde | '
                 '68: verde | el recibo espera (pendiente/en_suma) y se anula su hermano: aviso: recibo -17022308 → toca «Casar otra vez» en la Bandeja: entran al libro | «Casar otra vez»: contabilizado/-, 68: verde';
 begin
   if pg_temp.b17_omitir(223, v_nom, v_esp) then return; end if;
@@ -16602,7 +16612,417 @@ begin
   insert into _pruebas values (233, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 233).
+-- ---------------------------------------------------------------------
+-- (24-dic, C-F47) De la 234 a la 237: LO QUE ESTÁ DOS VECES EN OPERACIONES SE VE EN LA BANDEJA. El 28, el 69 y el 64 salían solo en el
+-- control (el dueño no lo sabía hasta querer cerrar el mes). Con la c17 de antes FALLAN la 234, la 235 y la 236; la 237 guarda lo que no cambia.
+-- ---------------------------------------------------------------------
+-- Lo que la pantalla enseña arriba de ese control (fn_bandeja_leer): «[cuadre] su texto», o «nada». Una lectura por partes ({ids}, la que
+-- pide lo que faltó) cambia la franja por la suya: tiene que decir lo mismo.
+create or replace function pg_temp.b17_sm_sale(p_orden int) returns text language plpgsql as $$
+declare
+  a text; b text;
+begin
+  select string_agg('[' || (x->>'nivel') || '] ' || (x->>'texto'), ' + ') into a from jsonb_array_elements(pg_temp.b17_leer('{}')->'control') x where (x->>'orden')::int = p_orden;
+  select string_agg('[' || (x->>'nivel') || '] ' || (x->>'texto'), ' + ') into b from jsonb_array_elements(pg_temp.b17_leer('{"ids": []}')->'control') x where (x->>'orden')::int = p_orden;
+  return replace(coalesce(a, 'nada'), 'B17 PRUEBA Obra ', 'la ') || case when a is distinct from b then ' (Y POR PARTES, OTRA COSA: ' || coalesce(b, 'nada') || ')' else '' end;
+end $$;
+
+-- 234. (24-dic, C-F47) UNA FACTURA EN EL LIBRO ENTERA Y ADEMÁS POR PARTES SE VE EN ROJO EN LA BANDEJA, Y SE VA AL ANULAR LO QUE SOBRA.
+do $$
+declare
+  v_obt text; m uuid; m2 uuid; r jsonb; a text; b text; c text;
+  v_nom text := '(C-F47) EL DINERO QUE ESTÁ DOS VECES SE DICE EN LA BANDEJA, NO AL CERRAR EL MES. La factura entera ya está en el libro y llega con su foto la primera parte cuando la otra no está anotada todavía: entra (nada dice aún que sea la misma compra), y al anotar la otra se sabe. Sale arriba, en rojo, con la tienda, el número de la factura, los montos con su obra y qué hacer; no frena lo demás (otro cargo se registra igual), y al anular la entera se va y entra la parte que esperaba. Si las partes ya tienen su cargo del banco, dice que sobra la entera (anular las partes dejaría el dinero dos veces). Varias facturas, en una sola frase';
+  v_esp text := 'antes: nada | '
+                'llega la primera parte: contabilizado/- contabilizado/-, nada | '
+                'y la otra: pendiente/duplicado; [cuadre] Puede que una factura esté dos veces en el libro: la QX-771 de «ZZ BDIECISIETE UNO», entera ($100.30 a la A) y además por partes ($60.10 a la A y $40.20 a la B). Si es una sola compra, anula en Operaciones el lado que sobra. Si son gastos distintos, dilo aquí:; y en el 69, nada | '
+                'otro cargo, con eso en rojo: se registra | '
+                'se anula la entera: nada; contabilizado/-; en el libro 100.30: 60.10 a la A y 40.20 a la B | '
+                'las partes con su cargo: Son los 2 gastos que anotaste en Operaciones: $50.10 de «Material» a B17 PRUEBA Obra A; $40.20 de «Material» a B17 PRUEBA Obra B. Suman $90.30. Cada uno va a su obra. Si después subes sus fotos, se quedan con este registro y no entran otra vez.; [cuadre] Puede que una factura esté dos veces en el libro: la QX-882 de «ZZ PLOMERIA PUERTO», entera ($90.30 a la A) y además por partes ($50.10 a la A y $40.20 a la B) —de ser una sola compra, sobra la entera: sus partes ya tienen su cargo del banco—. Si es una sola compra, anula en Operaciones el lado que sobra. Si son gastos distintos, dilo aquí: | '
+                'y otra: [cuadre] Puede que 2 facturas estén dos veces en el libro: la QX-993 de «ZZ VIDRIOS LAGO», entera ($70.70 a la A) y además por partes ($30.30 a la A y $40.40 a la B); la QX-882 de «ZZ PLOMERIA PUERTO», entera ($90.30 a la A) y además por partes ($50.10 a la A y $40.20 a la B) —de ser una sola compra, sobra la entera: sus partes ya tienen su cargo del banco—. Si es una sola compra, anula en Operaciones el lado que sobra. Si son gastos distintos, dilo aquí: | '
+                'anuladas las dos enteras: nada; en el libro 90.30: 50.10 a la A y 40.20 a la B';
+begin
+  if pg_temp.b17_omitir(234, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    set constraints public.trg_puente_recibos_despues immediate;   -- (lo que pasa al confirmar)
+    a := 'antes: ' || pg_temp.b17_sm_sale(28);
+    perform pg_temp.b17_sm(-17023401, 'b17-prueba-a', 100.30, 'QX-771', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-234A1.jpg');
+    perform pg_temp.b17_sm(-17023403, 'b17-prueba-a', 60.10, 'QX-771', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-234A2.jpg');
+    a := a || ' | llega la primera parte: ' || concat_ws(' ', pg_temp.b17_sf_pd(-17023401), pg_temp.b17_sf_pd(-17023403)) || ', ' || pg_temp.b17_sm_sale(28);
+    perform pg_temp.b17_sm(-17023402, 'b17-prueba-b', 40.20, 'QX-771', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-234A3.jpg');
+    a := a || ' | y la otra: ' || pg_temp.b17_sf_pd(-17023402) || '; ' || pg_temp.b17_sm_sale(28) || '; y en el 69, ' || pg_temp.b17_sm_sale(69);
+    -- no frena lo demás
+    m2 := pg_temp.b17_sm_cargo('B17-234X', 33.44, 'ZZ GRIFOS MAR 0042 OCALA FL');
+    r := pg_temp.b17_hacer(m2, 'gasto', '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', '{"fuente": "mas"}');
+    a := a || ' | otro cargo, con eso en rojo: ' || case when coalesce((r->>'hecho')::boolean, false) then 'se registra' else 'NO: ' || left(r::text, 300) end;
+    perform pg_temp.b17_sm_anular(-17023401);
+    a := a || ' | se anula la entera: ' || pg_temp.b17_sm_sale(28) || '; ' || pg_temp.b17_sf_pd(-17023402) || '; en el libro ' || pg_temp.b17_sm_libro(array[-17023401, -17023402, -17023403]);
+    -- las partes ya tienen su cargo, y la entera entró con otro número (se corrige después)
+    perform pg_temp.b17_sm(-17023406, 'b17-prueba-a', 50.10, 'QX-882', 'ZZ PLOMERIA PUERTO');
+    perform pg_temp.b17_sm(-17023405, 'b17-prueba-b', 40.20, 'QX-882', 'ZZ PLOMERIA PUERTO');
+    m := pg_temp.b17_sm_cargo('B17-234B', 90.30, 'ZZ PLOMERIA PUERTO 0042 OCALA FL');
+    r := pg_temp.b17_sm_asi(m, pg_temp.b17_rec(m));
+    perform pg_temp.b17_sm(-17023404, 'b17-prueba-a', 90.30, 'QX-882 X', 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-234B.jpg');
+    update recibos set num_recibo = 'QX-882' where id = -17023404;
+    b := 'las partes con su cargo: ' || pg_temp.b17_sm_dice(r) || '; ' || pg_temp.b17_sm_sale(28);
+    -- y otra más, de dos partes: una sola frase
+    perform pg_temp.b17_sm(-17023407, 'b17-prueba-a', 70.70, 'QX-993', 'ZZ VIDRIOS LAGO', '9917', null, 'recibos/c17-pruebas/B17-234C1.jpg');
+    perform pg_temp.b17_sm(-17023409, 'b17-prueba-a', 30.30, 'QX-993', 'ZZ VIDRIOS LAGO', '9917', null, 'recibos/c17-pruebas/B17-234C2.jpg');
+    perform pg_temp.b17_sm(-17023408, 'b17-prueba-b', 40.40, 'QX-993', 'ZZ VIDRIOS LAGO');
+    b := b || ' | y otra: ' || pg_temp.b17_sm_sale(28);
+    perform pg_temp.b17_sm_anular(-17023404);
+    perform pg_temp.b17_sm_anular(-17023407);
+    b := b || ' | anuladas las dos enteras: ' || pg_temp.b17_sm_sale(28) || '; en el libro ' || pg_temp.b17_sm_libro(array[-17023404, -17023405, -17023406], array[m]);
+    v_obt := concat_ws(' | ', a, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := concat_ws(' | ', a, b, c, 'error ' || sqlstate || ': ' || sqlerrm);
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (234, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 235. (24-dic, C-F47) EL LADO QUE SOBRA Y SIGUE ESPERANDO (69) SE DICE EN LA BANDEJA, UNA SOLA VEZ.
+do $$
+declare
+  v_obt text; m uuid; m2 uuid; r jsonb; av jsonb; rec jsonb; a text; b text; c text;
+  v_nom text := '(C-F47) EL LADO DE UNA FACTURA QUE SOBRA Y SIGUE ESPERANDO SE DICE EN LA BANDEJA, UNA SOLA VEZ. Entró la entera y esperan sus partes, o entraron las partes y espera la entera: sale arriba, diciendo cuál espera, y se va al anularlo. Con una de las partes anulada y la entera esperando no se dice cuál sobra: puede ser cualquiera de los dos lados. Si ya lo dice la tarjeta del cargo que suman esas partes («Ojo: esa factura está anotada además entera…»), o el aviso del cargo que ya se registró a mano, no se dice otra vez; y contestado ese aviso, vuelve a salir arriba';
+  v_esp text := 'solo las partes, sin foto: nada | '
+                'entra la entera: [aviso] Puede que una factura esté anotada dos veces en Operaciones: la QX-551 de «ZZ BDIECISIETE UNO» ya entró al libro entera ($110.40 a la A), y sus partes ($70.10 a la A y $40.30 a la B) siguen esperando. Si es una sola compra, anula en Operaciones lo que sigue esperando. Si son gastos distintos, dilo aquí: | '
+                'se anula una parte: [aviso] Puede que una factura esté anotada dos veces en Operaciones: la QX-551 de «ZZ BDIECISIETE UNO» ya entró al libro entera ($110.40 a la A), y su parte ($70.10 a la A) sigue esperando. Si es una sola compra, anula en Operaciones lo que sigue esperando. Si son gastos distintos, dilo aquí: | '
+                'y la otra: nada | '
+                'las partes dentro: [aviso] Puede que una factura esté anotada dos veces en Operaciones: la QX-552 de «ZZ PLOMERIA PUERTO» ya entró al libro por partes ($51.10 a la A y $41.20 a la B), y la entera ($92.30 a la A) sigue esperando. Si es una sola compra, anula en Operaciones lo que sigue esperando. Si son gastos distintos, dilo aquí: | '
+                'con una parte anulada: [aviso] Puede que una factura esté anotada dos veces en Operaciones: de la QX-552 de «ZZ PLOMERIA PUERTO» ya entró al libro una de sus partes ($51.10 a la A), otra está anulada, y la entera ($92.30 a la A) sigue esperando. Si es una sola compra, anula en Operaciones lo que sigue esperando. Si son gastos distintos, dilo aquí: | '
+                'llega su cargo: la tarjeta, Ojo: esa factura está anotada además entera (un gasto de $92.30, el -17023504). Si es la misma compra, anúlalo en Operaciones.; y arriba, nada | '
+                'contestado (casado con 2 recibos): arriba, [aviso] Puede que una factura esté anotada dos veces en Operaciones: la QX-552 de «ZZ PLOMERIA PUERTO» ya entró al libro por partes ($51.10 a la A y $41.20 a la B), y la entera ($92.30 a la A) sigue esperando. Si es una sola compra, anula en Operaciones lo que sigue esperando. Si son gastos distintos, dilo aquí: | '
+                'se anula la entera: nada | '
+                'el cargo ya registrado a mano: su aviso, Ojo: esa factura está anotada además entera (el gasto -17023507): si es la misma compra, anúlalo en Operaciones.; y arriba, nada | '
+                '«No, son otras compras»: arriba, [aviso] Puede que una factura esté anotada dos veces en Operaciones: la QX-553 de «ZZ VIDRIOS LAGO» ya entró al libro por partes ($255.10 a la A y $244.20 a la B), y la entera ($499.30 a la A) sigue esperando. Si es una sola compra, anula en Operaciones lo que sigue esperando. Si son gastos distintos, dilo aquí:';
+begin
+  if pg_temp.b17_omitir(235, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    set constraints public.trg_puente_recibos_despues immediate;   -- (lo que pasa al confirmar)
+    -- la entera dentro, y sus partes esperando
+    perform pg_temp.b17_sm(-17023503, 'b17-prueba-a', 70.10, 'QX-551', 'ZZ BDIECISIETE UNO');
+    perform pg_temp.b17_sm(-17023502, 'b17-prueba-b', 40.30, 'QX-551', 'ZZ BDIECISIETE UNO');
+    a := 'solo las partes, sin foto: ' || pg_temp.b17_sm_sale(69);
+    perform pg_temp.b17_sm(-17023501, 'b17-prueba-a', 110.40, 'QX-551', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-235A.jpg');
+    a := a || ' | entra la entera: ' || pg_temp.b17_sm_sale(69);
+    perform pg_temp.b17_sm_anular(-17023502);
+    a := a || ' | se anula una parte: ' || pg_temp.b17_sm_sale(69);
+    perform pg_temp.b17_sm_anular(-17023503);
+    a := a || ' | y la otra: ' || pg_temp.b17_sm_sale(69);
+    -- las partes dentro, y la entera esperando; y llega el cargo
+    perform pg_temp.b17_sm(-17023506, 'b17-prueba-a', 51.10, 'QX-552', 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-235B1.jpg');
+    perform pg_temp.b17_sm(-17023505, 'b17-prueba-b', 41.20, 'QX-552', 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-235B2.jpg');
+    perform pg_temp.b17_sm(-17023504, 'b17-prueba-a', 92.30, 'QX-552', 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-235B3.jpg');
+    b := 'las partes dentro: ' || pg_temp.b17_sm_sale(69);
+    perform pg_temp.b17_sm_anular(-17023505);
+    b := b || ' | con una parte anulada: ' || pg_temp.b17_sm_sale(69);
+    perform pg_temp.b17_sm_anular(-17023505, false);
+    m := pg_temp.b17_sm_cargo('B17-235B', 92.30, 'ZZ PLOMERIA PUERTO 0042 OCALA FL');
+    rec := pg_temp.b17_rec(m);
+    b := b || ' | llega su cargo: la tarjeta, ' || coalesce(substring(pg_temp.b17_sm_rec(rec) from '(Ojo: .* en Operaciones\.)'), 'NO LO DICE') || '; y arriba, ' || pg_temp.b17_sm_sale(69);
+    r := pg_temp.b17_sm_asi(m, rec, 0);
+    b := b || ' | contestado (' || pg_temp.b17_sm_casado(m) || '): arriba, ' || pg_temp.b17_sm_sale(69);
+    perform pg_temp.b17_sm_anular(-17023504);
+    b := b || ' | se anula la entera: ' || pg_temp.b17_sm_sale(69);
+    -- el cargo, registrado a mano antes de anotar nada
+    m2 := pg_temp.b17_eb_cargo('B17-235C', 499.30, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', null, 'ZZ VIDRIOS LAGO 0042 OCALA FL');
+    perform pg_temp.b17_sm(-17023509, 'b17-prueba-a', 255.10, 'QX-553', 'ZZ VIDRIOS LAGO', '9917', null, 'recibos/c17-pruebas/B17-235C1.jpg');
+    perform pg_temp.b17_sm(-17023508, 'b17-prueba-b', 244.20, 'QX-553', 'ZZ VIDRIOS LAGO');
+    perform pg_temp.b17_sm(-17023507, 'b17-prueba-a', 499.30, 'QX-553', 'ZZ VIDRIOS LAGO', '9917', null, 'recibos/c17-pruebas/B17-235C2.jpg');
+    av := pg_temp.b17_sm_aviso(m2);
+    c := 'el cargo ya registrado a mano: su aviso, ' || coalesce(substring(av->>'texto' from '(Ojo: .* en Operaciones\.)'), 'NO LO DICE') || '; y arriba, ' || pg_temp.b17_sm_sale(69);
+    r := pg_temp.b17_sm_toca(av, 1);
+    c := c || ' | «No, son otras compras»: ' || case when coalesce((r->>'hecho')::boolean, false) then '' else pg_temp.b17_sm_dice(r) || ' ' end || 'arriba, ' || pg_temp.b17_sm_sale(69);
+    v_obt := concat_ws(' | ', a, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := concat_ws(' | ', a, b, c, 'error ' || sqlstate || ': ' || sqlerrm);
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (235, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 236. (24-dic, C-F47) EL RECIBO QUE ESPERA COMO REPETIDO DE OTRO QUE YA NO LO ES (64) SE DICE EN LA BANDEJA, CON SU SALIDA.
+do $$
+declare
+  v_obt text; a text; b text; c text;
+  v_nom text := '(C-F47) UN RECIBO QUE FALTA EN EL LIBRO SE DICE EN LA BANDEJA, CON SU SALIDA. Esperaba porque era igual que otro (el mismo número y el mismo total), y a ese otro le corrigieron el total: nadie lo soltaba ni lo decía. Mientras los dos sean iguales, no sale nada. Sale con la tienda, el monto con su obra y el número de la factura, y qué hacer si es la misma compra y si es otra; con la descripción escrita, entra y se va. Con cuatro, tres y «y 1 más»';
+  v_esp text := 'cuatro que esperan por uno igual (pendiente/duplicado): nada | '
+                'al primero que entró le corrigen el total: [aviso] Un recibo no ha entrado al libro: el de «ZZ PLOMERIA PUERTO», $62.15 a la B (factura QX-601). Espera porque era igual que otro, y ese otro ya no es igual. Toca «Casar otra vez», arriba. Si sigue aquí y es la misma compra, anúlalo en Operaciones; si es otra, ábrelo en Operaciones con ✎, escribe en su descripción que es otra compra y guárdalo: entra solo. | '
+                'se escribe en su descripción que es otra compra: contabilizado/-, nada | '
+                'cuatro más: [aviso] 4 recibos no han entrado al libro: el de «ZZ PLOMERIA PUERTO», $66.15 a la B (factura QX-605); el de «ZZ PLOMERIA PUERTO», $65.15 a la B (factura QX-604); el de «ZZ PLOMERIA PUERTO», $64.15 a la B (factura QX-603); y 1 más. Esperan porque eran iguales que otros, y esos otros ya no lo son. Toca «Casar otra vez», arriba. Si siguen aquí, los que sean la misma compra anúlalos en Operaciones; los que sean otra, ábrelos en Operaciones con ✎, escribe en su descripción que es otra compra y guárdalos: entran solos.';
+begin
+  if pg_temp.b17_omitir(236, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    set constraints public.trg_puente_recibos_despues immediate;   -- (lo que pasa al confirmar)
+    for i in 1 .. 4 loop
+      perform pg_temp.b17_sm(-17023600 - 2 * i, 'b17-prueba-a', 61.15 + i, 'QX-60' || i, 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-236A' || i || '.jpg');
+      perform pg_temp.b17_sm(-17023601 - 2 * i, 'b17-prueba-b', 61.15 + i, 'QX-60' || i, 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-236B' || i || '.jpg');
+    end loop;
+    a := 'cuatro que esperan por uno igual (' || (select string_agg(distinct pg_temp.b17_sf_pd(-17023601 - 2 * i), ' ') from generate_series(1, 4) i) || '): ' || pg_temp.b17_sm_sale(64);
+    update recibos set total = 70.15 where id = -17023602;
+    b := 'al primero que entró le corrigen el total: ' || pg_temp.b17_sm_sale(64);
+    update recibos set notas = 'es otra compra' where id = -17023603;
+    b := b || ' | se escribe en su descripción que es otra compra: ' || pg_temp.b17_sf_pd(-17023603) || ', ' || pg_temp.b17_sm_sale(64);
+    update recibos set notas = 'c17-pruebas: una parte' where id = -17023603;
+    -- cuatro
+    perform pg_temp.b17_sm(-17023610, 'b17-prueba-a', 65.15 + 1, 'QX-605', 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-236A5.jpg');
+    perform pg_temp.b17_sm(-17023611, 'b17-prueba-b', 65.15 + 1, 'QX-605', 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-236B5.jpg');
+    update recibos set total = total + 5 where id in (-17023604, -17023606, -17023608, -17023610);
+    c := 'cuatro más: ' || pg_temp.b17_sm_sale(64);
+    v_obt := concat_ws(' | ', a, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := concat_ws(' | ', a, b, c, 'error ' || sqlstate || ': ' || sqlerrm);
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (236, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 237. (24-dic, C-F47) LAS SUMAS (27, 67 Y 68) SIGUEN SIN SALIR ENTRE LOS AVISOS DEL CONTROL: YA SALEN CON SUS BOTONES.
+do $$
+declare
+  v_obt text; m uuid; a text; b text; v_x text;
+  v_nom text := '(C-F47) LO DE LAS SUMAS NO SE DICE DOS VECES EN LA BANDEJA. Un cargo registrado a mano que está además en sus gastos (27, en rojo), una suma por contestar (67) y un recibo que espera por una suma que ya no es (68): el control los dice, y la franja de la Bandeja no los repite (la suma sale en su aviso, con sus botones). Con ellos en rojo y nada anotado dos veces, no sale ni el 28, ni el 69 ni el 64';
+  v_esp text := 'en el control: 27 en rojo, 28 verde, 64 verde, 67 avisa, 68 avisa, 69 verde | '
+                'en la Bandeja, arriba: ninguno de los seis; y las sumas, en 2 avisos con sus dos botones';
+begin
+  if pg_temp.b17_omitir(237, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    set constraints public.trg_puente_recibos_despues immediate;   -- (lo que pasa al confirmar)
+    -- los dos gastos entran por su foto, y el cargo se registra encima
+    perform pg_temp.b17_sm(-17023702, 'b17-prueba-a', 120.10, 'QX-701', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-237A1.jpg');
+    perform pg_temp.b17_sm(-17023701, 'b17-prueba-b', 80.25, 'QX-701', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-237A2.jpg');
+    m := pg_temp.b17_sm_cargo('B17-237A', 200.35, 'ZZ BDIECISIETE UNO 0042 OCALA FL');
+    perform pg_temp.b17_sm_mano(m, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', 'c17-pruebas: lo registro a mano');
+    -- una suma por contestar, y un recibo que espera por otra que ya no es
+    m := pg_temp.b17_eb_cargo('B17-237B', 210.35, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', null, 'ZZ PLOMERIA PUERTO 0042 OCALA FL');
+    perform pg_temp.b17_sm(-17023704, 'b17-prueba-a', 130.10, 'QX-702', 'ZZ PLOMERIA PUERTO');
+    perform pg_temp.b17_sm(-17023703, 'b17-prueba-b', 80.25, 'QX-702', 'ZZ PLOMERIA PUERTO');
+    m := pg_temp.b17_eb_cargo('B17-237C', 220.35, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', null, 'ZZ VIDRIOS LAGO 0042 OCALA FL');
+    perform pg_temp.b17_sm(-17023706, 'b17-prueba-a', 140.10, 'QX-703', 'ZZ VIDRIOS LAGO');
+    perform pg_temp.b17_sm(-17023705, 'b17-prueba-b', 80.25, 'QX-703', 'ZZ VIDRIOS LAGO');
+    perform pg_temp.b17_sm_foto(-17023706);
+    update recibos set estado = 'anulado' where id = -17023705;
+    perform fn_puente_recibo(-17023705, 'correr');
+    select 'en el control: ' || string_agg(t.orden || ' ' || case when t.ok then 'verde' when t.nivel = 'cuadre' then 'en rojo' else 'avisa' end, ', ' order by t.orden)
+      into a from fn_bandeja_control() t where t.orden in (27, 28, 64, 67, 68, 69);
+    select string_agg(distinct x->>'orden', ' ') into v_x from jsonb_array_elements(pg_temp.b17_leer('{}')->'control') x where (x->>'orden')::int in (27, 28, 64, 67, 68, 69);
+    b := 'en la Bandeja, arriba: ' || coalesce('EL ' || v_x, 'ninguno de los seis');
+    b := b || '; y las sumas, en ' || (select count(*) from jsonb_array_elements(pg_temp.b17_leer('{}')->'en_banco'->'avisos') x
+                                        where (x->>'recibo')::bigint between -17023799 and -17023700 and jsonb_array_length(x->'botones') = 2) || ' avisos con sus dos botones';
+    v_obt := concat_ws(' | ', a, b);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := concat_ws(' | ', a, b, 'error ' || sqlstate || ': ' || sqlerrm);
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (237, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- (24-dic, C-F47, cierre) De la 238 a la 240: TRES COMPRAS CON EL MISMO NÚMERO NO SON «UNA FACTURA Y SUS PARTES». Una compra de verdad en
+-- tres recibos ($100.30, $60.10 y $40.20: el primero es justo lo que suman los otros dos) tiene la misma forma que una factura anotada
+-- entera y además por partes. La base dejaba el tercero fuera del libro y mandaba anular gastos buenos, sin otra salida. Con las capas de
+-- antes de ese arreglo FALLAN las tres.
+-- ---------------------------------------------------------------------
+-- El botón p_n de un aviso de arriba (`botones`), y lo que manda la pantalla al tocarlo: sin movimiento.
+create or replace function pg_temp.b17_sm_boton(p_orden int, p_n int default 0) returns jsonb language plpgsql as $$
+begin
+  return (select x->'botones'->p_n from jsonb_array_elements(pg_temp.b17_leer('{}')->'control') x where (x->>'orden')::int = p_orden);
+end $$;
+create or replace function pg_temp.b17_sm_dilo(b jsonb) returns text language plpgsql as $$
+begin
+  if b is null then
+    return 'NO HAY ESE BOTÓN';
+  end if;
+  return pg_temp.b17_sm_dice(pg_temp.b17_unir(null, (b->>'recibo')::bigint, b->'op'));
+end $$;
+
+-- 238. (24-dic, C-F47, cierre) TRES RECIBOS CON SU FOTO Y EL MISMO NÚMERO, Y UNO ES LO QUE SUMAN LOS OTROS DOS: SE PREGUNTA, Y «SON DISTINTOS» LOS METE TODOS.
+do $$
+declare
+  v_obt text; m uuid; r jsonb; rec jsonb; bo jsonb; a text; b text; c text;
+  v_nom text := '(C-F47, cierre) UNA COMPRA DE $200.60 EN TRES RECIBOS DE LA MISMA FACTURA ($100.30, $60.10 y $40.20), los tres con su foto. El tercero espera, porque los tres tienen la forma de una factura anotada entera y además por partes, y arriba sale en rojo: pero PREGUNTA, no lo afirma, y trae su otra respuesta, «Son 3 gastos distintos», que dice antes qué va a hacer. Al tocarla entra el que esperaba, el libro queda en $200.60 y el rojo se va; no lo vuelve a preguntar aunque se corrija un recibo, y un segundo toque (otra ventana) no anota nada. Llega su cargo de $200.60 y se propone con los tres. Antes decía «Es una sola compra: anula en Operaciones el lado que sobra», y obedecerlo dejaba $100.30 en el libro, en verde';
+  v_esp text := 'los tres: contabilizado/- contabilizado/- pendiente/duplicado; en el libro 160.40: 100.30 a la A y 60.10 a la B; [cuadre] Puede que una factura esté dos veces en el libro: la QX-801 de «ZZ BDIECISIETE UNO», entera ($100.30 a la A) y además por partes ($40.20 a la A y $60.10 a la B). Si es una sola compra, anula en Operaciones el lado que sobra. Si son gastos distintos, dilo aquí: [Son 3 gastos distintos] que dice antes: Voy a anotar que son 3 gastos distintos: cada uno cuenta en el libro ($200.60 entre todos), y no te lo pregunto otra vez. Si después ves que era la misma compra, anula en Operaciones lo que sobre. | '
+                'tocado: Anotado: son 3 gastos distintos. Ya entró al libro el que esperaba ($40.20). contabilizado/-; en el libro 200.60: 140.50 a la A y 60.10 a la B; arriba: nada, nada; el control: verde | '
+                'otra vez, desde otra ventana: NO: Esos gastos cambiaron en Operaciones después de que abriste esta pregunta, o ya la contestaste. No anoté nada: mírala otra vez. | '
+                'se corrige la obra de uno: contabilizado/- contabilizado/- contabilizado/-, 200.60: 40.20 a la A y 160.40 a la B; arriba: nada | '
+                'llega su cargo: UN TOQUE: De Operaciones: 3 gastos de «ZZ BDIECISIETE UNO», de la misma factura (QX-801). Ninguno es de $200.60, pero juntos suman eso, al centavo. No lo registro solo: varios gastos en un cargo te los pregunto siempre. No les cambies el total: están bien, es que son varios. | '
+                '«Así es»: casado con 3 recibos; en el libro 200.60: 40.20 a la A y 160.40 a la B; arriba: nada';
+begin
+  if pg_temp.b17_omitir(238, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    set constraints public.trg_puente_recibos_despues immediate;   -- (lo que pasa al confirmar)
+    perform pg_temp.b17_sm(-17023801, 'b17-prueba-a', 100.30, 'QX-801', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-238A.jpg');
+    perform pg_temp.b17_sm(-17023802, 'b17-prueba-b', 60.10, 'QX-801', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-238B.jpg');
+    perform pg_temp.b17_sm(-17023803, 'b17-prueba-a', 40.20, 'QX-801', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-238C.jpg');
+    bo := pg_temp.b17_sm_boton(28);
+    a := 'los tres: ' || concat_ws(' ', pg_temp.b17_sf_pd(-17023801), pg_temp.b17_sf_pd(-17023802), pg_temp.b17_sf_pd(-17023803)) || '; en el libro '
+         || pg_temp.b17_sm_libro(array[-17023801, -17023802, -17023803]) || '; ' || pg_temp.b17_sm_sale(28) || ' [' || coalesce(bo->>'boton', 'SIN BOTÓN') || '] que dice antes: ' || coalesce(bo->>'confirma', '-');
+    b := 'tocado: ' || pg_temp.b17_sm_dilo(bo) || ' ' || pg_temp.b17_sf_pd(-17023803) || '; en el libro ' || pg_temp.b17_sm_libro(array[-17023801, -17023802, -17023803])
+         || '; arriba: ' || pg_temp.b17_sm_sale(28) || ', ' || pg_temp.b17_sm_sale(69) || '; el control: ' || pg_temp.b17_sm_ctl(28);
+    b := b || ' | otra vez, desde otra ventana: ' || pg_temp.b17_sm_dilo(bo);
+    update recibos set proyecto_id = 'b17-prueba-b' where id = -17023801;
+    b := b || ' | se corrige la obra de uno: ' || concat_ws(' ', pg_temp.b17_sf_pd(-17023801), pg_temp.b17_sf_pd(-17023802), pg_temp.b17_sf_pd(-17023803)) || ', '
+         || pg_temp.b17_sm_libro(array[-17023801, -17023802, -17023803]) || '; arriba: ' || pg_temp.b17_sm_sale(28);
+    m := pg_temp.b17_sm_cargo('B17-238', 200.60, 'ZZ BDIECISIETE UNO 0042 OCALA FL');
+    rec := pg_temp.b17_rec(m);
+    c := 'llega su cargo: ' || pg_temp.b17_sm_rec(rec);
+    r := pg_temp.b17_sm_asi(m, rec);
+    c := c || ' | «Así es»: ' || case when coalesce((r->>'hecho')::boolean, false) then '' else pg_temp.b17_sm_dice(r) || ' ' end || pg_temp.b17_sm_casado(m) || '; en el libro '
+         || pg_temp.b17_sm_libro(array[-17023801, -17023802, -17023803], array[m]) || '; arriba: ' || pg_temp.b17_sm_sale(28);
+    v_obt := concat_ws(' | ', a, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := concat_ws(' | ', a, b, c, 'error ' || sqlstate || ': ' || sqlerrm);
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (238, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 239. (24-dic, C-F47, cierre) LOS TRES SIN FOTO, Y EL CARGO DE TODOS JUNTOS: LA TARJETA PREGUNTA SI SON DISTINTOS. NO SE QUEDA MUDA.
+do $$
+declare
+  v_obt text; m uuid; m2 uuid; r jsonb; rec jsonb; av jsonb; bo jsonb; a text; b text; c text; d text;
+  v_nom text := '(C-F47, cierre) EL CARGO DE $200.60 QUE ES LA SUMA DE LOS TRES, sin foto ninguno: su tarjeta no se queda muda, pregunta «¿Son distintos?» (los tres suman justo ese cargo, y uno es lo que suman los otros dos). «Sí»: se anota, y la misma tarjeta los propone con un toque; el libro queda en $200.60. «No son esos»: se anota y deja de preguntar por ellos. Con sus fotos y el cargo ya en la Bandeja, el rojo de arriba dice además que el banco tiene ese cargo. Y con el cargo registrado a mano ANTES de anotar los gastos: al decir que son distintos, el que esperaba no entra encima, sale la pregunta de la suma, y «Sí» deja $200.60 una sola vez';
+  v_esp text := 'sin foto: ¿Son distintos? De Operaciones: 3 gastos de «ZZ BDIECISIETE UNO», con el mismo número de factura (QX-811): $100.30 a B17 PRUEBA Obra A, $40.20 a B17 PRUEBA Obra A y $60.10 a B17 PRUEBA Obra B. Juntos suman $200.60, justo este cargo. Pero el de $100.30 es también justo la suma de los otros, y puede ser la misma compra anotada dos veces: entera y por partes. ¿Son 3 gastos distintos? [Sí, son 3 gastos distintos · No son esos] | '
+                '«Sí» dice antes: Voy a anotar que son 3 gastos distintos: cada uno cuenta en el libro ($200.60 entre todos), y no te lo pregunto otra vez. Después te los propongo para este cargo. | '
+                'tocado: Anotado: son 3 gastos distintos. La tarjeta, ahora: UN TOQUE: De Operaciones: 3 gastos de «ZZ BDIECISIETE UNO», de la misma factura (QX-811). Ninguno es de $200.60, pero juntos suman eso, al centavo. No lo registro solo: varios gastos en un cargo te los pregunto siempre. | '
+                '«Así es»: casado con su registro; en el libro 200.60: 140.50 a la A y 60.10 a la B | '
+                '«No son esos» dice antes: Voy a anotar que este cargo no es la suma de esos gastos, y no te lo vuelvo a preguntar. Si uno de ellos sobra, porque es la misma compra, anúlalo en Operaciones. Tocado: Anotado: ese cargo no es la suma de esos gastos. No te lo pregunto otra vez. La tarjeta: no propone nada | '
+                'con sus fotos y su cargo: [cuadre] Puede que una factura esté dos veces en el libro: la QX-813 de «ZZ VIDRIOS LAGO», entera ($100.50 a la A) y además por partes ($40.40 a la A y $60.10 a la B) —y el banco tiene un cargo de $201.00, justo lo que suman los 3: parecen gastos distintos—. Si es una sola compra, anula en Operaciones el lado que sobra. Si son gastos distintos, dilo aquí: La tarjeta: ¿Son distintos? | '
+                'el cargo, a mano antes: contabilizado/- contabilizado/- pendiente/duplicado; tocado «QX-814: son 3 gastos distintos»: Anotado: son 3 gastos distintos. Falta por entrar $80.40: te lo pregunto arriba. pendiente/en_suma; sale su pregunta [Sí, son esos gastos · No, son otras compras]; «Sí»: casado con 3 recibos; en el libro 401.20: 281.00 a la A y 120.20 a la B';
+begin
+  if pg_temp.b17_omitir(239, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    set constraints public.trg_puente_recibos_despues immediate;   -- (lo que pasa al confirmar)
+    perform pg_temp.b17_sm(-17023901, 'b17-prueba-a', 100.30, 'QX-811', 'ZZ BDIECISIETE UNO');
+    perform pg_temp.b17_sm(-17023902, 'b17-prueba-b', 60.10, 'QX-811', 'ZZ BDIECISIETE UNO');
+    perform pg_temp.b17_sm(-17023903, 'b17-prueba-a', 40.20, 'QX-811', 'ZZ BDIECISIETE UNO');
+    m := pg_temp.b17_sm_cargo('B17-239A', 200.60, 'ZZ BDIECISIETE UNO 0042 OCALA FL');
+    rec := pg_temp.b17_rec(m);
+    a := 'sin foto: ' || pg_temp.b17_sm_rec(rec) || ' | «Sí» dice antes: ' || coalesce(rec->'elige'->0->>'confirma', '-');
+    r := pg_temp.b17_sm_asi(m, rec, 0);
+    rec := pg_temp.b17_rec(m);
+    a := a || ' | tocado: ' || pg_temp.b17_sm_dice(r) || ' La tarjeta, ahora: ' || pg_temp.b17_sm_rec(rec);
+    r := pg_temp.b17_sm_asi(m, rec);
+    a := a || ' | «Así es»: ' || case when coalesce((r->>'hecho')::boolean, false) then '' else pg_temp.b17_sm_dice(r) || ' ' end || pg_temp.b17_sm_casado(m) || '; en el libro ' || pg_temp.b17_sm_libro(array[-17023901, -17023902, -17023903], array[m]);
+    -- «No son esos»
+    perform pg_temp.b17_sm(-17023904, 'b17-prueba-a', 100.40, 'QX-812', 'ZZ PLOMERIA PUERTO');
+    perform pg_temp.b17_sm(-17023905, 'b17-prueba-b', 60.10, 'QX-812', 'ZZ PLOMERIA PUERTO');
+    perform pg_temp.b17_sm(-17023906, 'b17-prueba-a', 40.30, 'QX-812', 'ZZ PLOMERIA PUERTO');
+    m := pg_temp.b17_sm_cargo('B17-239B', 200.80, 'ZZ PLOMERIA PUERTO 0042 OCALA FL');
+    rec := pg_temp.b17_rec(m);
+    r := pg_temp.b17_sm_asi(m, rec, 1);
+    b := '«No son esos» dice antes: ' || coalesce(rec->'elige'->1->>'confirma', '-') || ' Tocado: ' || pg_temp.b17_sm_dice(r) || ' La tarjeta: ' || pg_temp.b17_sm_rec(pg_temp.b17_rec(m));
+    -- con sus fotos, y el cargo ya en la Bandeja
+    m := pg_temp.b17_sm_cargo('B17-239C', 201.00, 'ZZ VIDRIOS LAGO 0042 OCALA FL');
+    perform pg_temp.b17_sm(-17023907, 'b17-prueba-a', 100.50, 'QX-813', 'ZZ VIDRIOS LAGO', '9917', null, 'recibos/c17-pruebas/B17-239A.jpg');
+    perform pg_temp.b17_sm(-17023908, 'b17-prueba-b', 60.10, 'QX-813', 'ZZ VIDRIOS LAGO', '9917', null, 'recibos/c17-pruebas/B17-239B.jpg');
+    perform pg_temp.b17_sm(-17023909, 'b17-prueba-a', 40.40, 'QX-813', 'ZZ VIDRIOS LAGO', '9917', null, 'recibos/c17-pruebas/B17-239C.jpg');
+    c := 'con sus fotos y su cargo: ' || pg_temp.b17_sm_sale(28) || ' La tarjeta: ' || coalesce(pg_temp.b17_rec(m)->>'pill', 'NADA');
+    -- el cargo, registrado a mano antes de anotar nada
+    m2 := pg_temp.b17_eb_cargo('B17-239D', 401.20, '{"cuenta": "5100", "proyecto_id": "b17-prueba-a"}', null, 'ZZ GRIFOS MAR 0042 OCALA FL');
+    perform pg_temp.b17_sm(-17023911, 'b17-prueba-a', 200.60, 'QX-814', 'ZZ GRIFOS MAR', '9917', null, 'recibos/c17-pruebas/B17-239D.jpg');
+    perform pg_temp.b17_sm(-17023912, 'b17-prueba-b', 120.20, 'QX-814', 'ZZ GRIFOS MAR', '9917', null, 'recibos/c17-pruebas/B17-239E.jpg');
+    perform pg_temp.b17_sm(-17023913, 'b17-prueba-a', 80.40, 'QX-814', 'ZZ GRIFOS MAR', '9917', null, 'recibos/c17-pruebas/B17-239F.jpg');
+    d := 'el cargo, a mano antes: ' || concat_ws(' ', pg_temp.b17_sf_pd(-17023911), pg_temp.b17_sf_pd(-17023912), pg_temp.b17_sf_pd(-17023913));
+    select z.e into bo from jsonb_array_elements(pg_temp.b17_leer('{}')->'control') x cross join lateral jsonb_array_elements(coalesce(x->'botones', '[]'::jsonb)) z(e) where (z.e->>'recibo')::bigint = -17023911;
+    d := d || '; tocado «' || coalesce(bo->>'boton', 'NO ESTÁ') || '»: ' || pg_temp.b17_sm_dilo(bo) || ' ' || pg_temp.b17_sf_pd(-17023913);
+    av := pg_temp.b17_sm_aviso(m2);
+    r := pg_temp.b17_sm_toca(av, 0);
+    d := d || '; sale su pregunta [' || coalesce((select string_agg(y->>'boton', ' · ') from jsonb_array_elements(av->'botones') y), 'NADA') || ']; «Sí»: ' || case when coalesce((r->>'hecho')::boolean, false) then '' else pg_temp.b17_sm_dice(r) || ' ' end
+         || pg_temp.b17_sm_casado(m2) || '; en el libro ' || pg_temp.b17_sm_libro(array[-17023911, -17023912, -17023913], array[m2]);
+    v_obt := concat_ws(' | ', a, b, c, d);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := concat_ws(' | ', a, b, c, d, 'error ' || sqlstate || ': ' || sqlerrm);
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (239, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 240. (24-dic, C-F47, cierre) TRES COMPRAS CON EL MISMO NÚMERO DE ORDEN, CADA UNA CON SU CARGO; DOS FACTURAS A LA VEZ; Y LA QUE CAMBIÓ MIENTRAS SE MIRABA.
+do $$
+declare
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; bo jsonb; b2 jsonb; a text; b text; c text;
+  v_nom text := '(C-F47, cierre) TRES COMPRAS DISTINTAS CON EL MISMO NÚMERO DE ORDEN (la PO de la obra), cada una con su cargo del banco. Dos se casan solas y la tercera espera: la tarjeta de su cargo dice que se contesta arriba, con su botón. Al tocarlo, las tres quedan en el libro, y ese cargo se casa solo con la suya sin que haya que tocar nada más. Con dos facturas a la vez, cada botón dice la suya, y contestar una deja la otra. Si uno de los gastos cambió después de abrir la pregunta, no se anota nada y se dice. Y con una de las partes anulada, el aviso de la que sigue esperando trae también su botón';
+  v_esp text := 'los tres cargos: casado con 1 recibo, casado con 1 recibo, pendiente; el de $40.20 dice: (sin etiqueta) Ya subiste el recibo de esta compra (el del {hoy} por $40.20), pero todavía no entra al libro: con otros de su misma factura parece una compra anotada dos veces, y espera a que digas si lo es. Se contesta aquí, en la Bandeja: sale arriba, con su botón. Cuando lo termines, este cargo se casa solo con él y con su obra. [sin botones] | '
+                'tocado: Anotado: son 3 gastos distintos. Ya entró al libro el que esperaba ($40.20). Los cargos: casado con 1 recibo, casado con 1 recibo, casado con 1 recibo; en el libro 200.60: 100.30 a la A y 100.30 a la B; arriba: nada | '
+                'dos a la vez: [QX-823: son 3 gastos distintos · QX-822: son 3 gastos distintos]; tocado el primero: Anotado: son 3 gastos distintos. Ya entró al libro el que esperaba ($40.40). Queda [Son 3 gastos distintos] y esperando pendiente/duplicado contabilizado/- | '
+                'cambió mientras se miraba: NO: Esos gastos cambiaron en Operaciones después de que abriste esta pregunta, o ya la contestaste. No anoté nada: mírala otra vez. Ahora: [Son 4 gastos distintos] | '
+                'una parte anulada y la entera espera (pendiente/duplicado): [Son 2 gastos distintos]; tocado: Anotado: son 2 gastos distintos. Ya entró al libro el que esperaba ($100.70). contabilizado/-; en el libro 160.80: 100.70 a la A y 60.10 a la B; arriba: nada';
+begin
+  if pg_temp.b17_omitir(240, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    set constraints public.trg_puente_recibos_despues immediate;   -- (lo que pasa al confirmar)
+    m1 := pg_temp.b17_sm_cargo('B17-240A', 100.30, 'ZZ BDIECISIETE UNO 0042 OCALA FL');
+    m2 := pg_temp.b17_sm_cargo('B17-240B', 60.10, 'ZZ BDIECISIETE UNO 0042 OCALA FL');
+    m3 := pg_temp.b17_sm_cargo('B17-240C', 40.20, 'ZZ BDIECISIETE UNO 0042 OCALA FL');
+    perform pg_temp.b17_sm(-17024001, 'b17-prueba-a', 100.30, 'PO-821', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-240A.jpg');
+    perform pg_temp.b17_sm(-17024002, 'b17-prueba-b', 60.10, 'PO-821', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-240B.jpg');
+    perform pg_temp.b17_sm(-17024003, 'b17-prueba-b', 40.20, 'PO-821', 'ZZ BDIECISIETE UNO', '9917', null, 'recibos/c17-pruebas/B17-240C.jpg');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_banco_casar(x) from unnest(array[m1, m2, m3]) x;
+    perform pg_temp.b17_ser('editor');
+    a := 'los tres cargos: ' || concat_ws(', ', pg_temp.b17_sm_casado(m1), pg_temp.b17_sm_casado(m2), pg_temp.b17_sm_casado(m3)) || '; el de $40.20 dice: ' || pg_temp.b17_sm_rec(pg_temp.b17_rec(m3));
+    a := a || ' | tocado: ' || pg_temp.b17_sm_dilo(pg_temp.b17_sm_boton(28)) || ' Los cargos: ' || concat_ws(', ', pg_temp.b17_sm_casado(m1), pg_temp.b17_sm_casado(m2), pg_temp.b17_sm_casado(m3))
+         || '; en el libro ' || pg_temp.b17_sm_libro(array[-17024001, -17024002, -17024003]) || '; arriba: ' || pg_temp.b17_sm_sale(28);
+    -- dos facturas a la vez
+    perform pg_temp.b17_sm(-17024004, 'b17-prueba-a', 100.40, 'QX-822', 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-240D.jpg');
+    perform pg_temp.b17_sm(-17024005, 'b17-prueba-b', 60.10, 'QX-822', 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-240E.jpg');
+    perform pg_temp.b17_sm(-17024006, 'b17-prueba-b', 40.30, 'QX-822', 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-240F.jpg');
+    perform pg_temp.b17_sm(-17024007, 'b17-prueba-a', 100.50, 'QX-823', 'ZZ VIDRIOS LAGO', '9917', null, 'recibos/c17-pruebas/B17-240G.jpg');
+    perform pg_temp.b17_sm(-17024008, 'b17-prueba-b', 60.10, 'QX-823', 'ZZ VIDRIOS LAGO', '9917', null, 'recibos/c17-pruebas/B17-240H.jpg');
+    perform pg_temp.b17_sm(-17024009, 'b17-prueba-b', 40.40, 'QX-823', 'ZZ VIDRIOS LAGO', '9917', null, 'recibos/c17-pruebas/B17-240I.jpg');
+    bo := pg_temp.b17_sm_boton(28, 0); b2 := pg_temp.b17_sm_boton(28, 1);
+    b := 'dos a la vez: [' || concat_ws(' · ', bo->>'boton', b2->>'boton') || ']; tocado el primero: ' || pg_temp.b17_sm_dilo(bo) || ' Queda [' || coalesce(pg_temp.b17_sm_boton(28, 0)->>'boton', 'NADA') || coalesce(' · ' || (pg_temp.b17_sm_boton(28, 1)->>'boton'), '')
+         || '] y esperando ' || concat_ws(' ', pg_temp.b17_sf_pd(-17024006), pg_temp.b17_sf_pd(-17024009));
+    -- la otra cambió después de abrir la pregunta: a una parte le corrigieron el total, y llegó una parte más de esa factura
+    update recibos set total = 30.30 where id = -17024006;
+    perform pg_temp.b17_sm(-17024010, 'b17-prueba-a', 10.00, 'QX-822', 'ZZ PLOMERIA PUERTO', '9917', null, 'recibos/c17-pruebas/B17-240J.jpg');
+    b := b || ' | cambió mientras se miraba: ' || pg_temp.b17_sm_dilo(b2) || ' Ahora: [' || coalesce(pg_temp.b17_sm_boton(28, 0)->>'boton', 'NADA') || ']';
+    -- la entera espera, y una de sus partes está anulada
+    perform pg_temp.b17_sm(-17024013, 'b17-prueba-b', 60.10, 'QX-824', 'ZZ GRIFOS MAR', '9917', null, 'recibos/c17-pruebas/B17-240K.jpg');
+    perform pg_temp.b17_sm(-17024012, 'b17-prueba-b', 40.60, 'QX-824', 'ZZ GRIFOS MAR', '9917', null, 'recibos/c17-pruebas/B17-240L.jpg');
+    perform pg_temp.b17_sm(-17024011, 'b17-prueba-a', 100.70, 'QX-824', 'ZZ GRIFOS MAR', '9917', null, 'recibos/c17-pruebas/B17-240M.jpg');
+    perform pg_temp.b17_sm_anular(-17024012);
+    c := 'una parte anulada y la entera espera (' || pg_temp.b17_sf_pd(-17024011) || '): [' || coalesce(pg_temp.b17_sm_boton(69)->>'boton', 'SIN BOTÓN') || ']; tocado: ' || pg_temp.b17_sm_dilo(pg_temp.b17_sm_boton(69)) || ' ' || pg_temp.b17_sf_pd(-17024011)
+         || '; en el libro ' || pg_temp.b17_sm_libro(array[-17024011, -17024012, -17024013]) || '; arriba: ' || pg_temp.b17_sm_sale(69);
+    v_obt := concat_ws(' | ', a, b, c);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := concat_ws(' | ', a, b, c, 'error ' || sqlstate || ': ' || sqlerrm);
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (240, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 240).
 do $$
 declare
   v_obt text;

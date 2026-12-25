@@ -506,32 +506,29 @@
 --
 -- CAMBIO DEL 24-dic-2026 (C-F47): UN CARGO DEL BANCO QUE ES LA SUMA DE
 -- VARIOS GASTOS NO DEJA EL DINERO DOS VECES. Tres funciones nuevas, y cambian
--- fn_puente_recibo_plan, fn_puente_en_banco_no y fn_puente_recibos_despues
--- (su trigger corre también al borrar). Ninguna tabla, índice ni SECURITY
--- DEFINER nuevos; volver a pegar no mueve nada del libro.
---   · QUÉ PASABA. Un cargo registrado a mano, y después las fotos de los dos
---     gastos que lo suman: entraban las dos, encima del cargo. Y la misma
---     factura anotada entera y además por partes entraba dos veces.
+-- fn_puente_recibo_plan, _en_banco_no, _confirmar y _recibos_despues (su
+-- trigger corre también al borrar). Ninguna tabla ni SECURITY DEFINER nuevos.
+--   · QUÉ PASABA. Las fotos de los gastos que suman un cargo ya registrado a
+--     mano entraban encima de él; y una factura, entera y por partes.
 --   · (1) EL FRENO. Si el recibo, con otros gastos sueltos, suma al centavo
 --     un cargo ya registrado sin ellos, no entra: «pendiente: en_suma». Edgar
 --     contesta en la Bandeja. Qué cuenta como suma lo decide c17
---     (fn_bandeja_suma), que se pega después: sin ella no hay freno, como
---     antes. Lo que ya está en el libro no se saca solo.
+--     (fn_bandeja_suma), que se pega después: sin ella no hay freno.
 --   · (2) LA FACTURA ENTERA Y SUS PARTES (fn_puentes_factura_partes): de 3 a
 --     21 recibos del mismo proveedor y número, y uno es la suma exacta de
---     los demás. Entra un lado; el otro espera como «duplicado», con el dato
---     partes:<el entero>, y se suelta con fn_puentes_confirmar.
---     Anular solo una parte no suelta el otro lado.
+--     los demás. Entra un lado; el otro espera como «duplicado» (dato
+--     partes:<el entero>). Puede ser casualidad (una compra de 100, 60 y
+--     40): si Edgar dice en la Bandeja que son gastos distintos, entran todos
+--     (fn_puentes_confirmar, código partes). Anular solo una no los suelta.
 --   · (3) NADIE SE QUEDA ESPERANDO DE MÁS: fn_puente_recibos_suma_mirar mira
 --     otra vez a los que están en en_suma (c6, al deshacer un registro, con
 --     un «no» y en cada «Casar otra vez»), y fn_puente_recibos_repetidos_mirar
 --     a los que esperan como duplicado: al anular o borrar el otro (o
---     cambiarle el número, el proveedor o la foto) el que esperaba entra. Si
---     solo le cambian el total, no entra solo: lo dice el control de c17.
---     Antes, también con dos recibos iguales, se quedaba fuera del libro.
+--     cambiarle el número, el proveedor o la foto) entran. Si solo le
+--     cambian el total, no: lo dice el control de c17.
 --   · (4) Los «no» de un mismo toque llevan la misma hora: son una respuesta.
---   · La marca de versión sube a 2026122401. Sus pruebas: de la 156 a la 163
---     de c3-pruebas.sql.
+--   · Marca de versión: 2026122401. Pruebas: de la 156 a la 164 de
+--     c3-pruebas.sql.
 --
 -- =====================================================================
 -- EL CONTRATO DE LOS PUENTES (lo siguen todos)
@@ -777,11 +774,10 @@
 --         envío, otra llave) no se le debe dos veces a nadie, tampoco si
 --         las dos lecturas confirman a la vez: antes de mirar, cada puente
 --         de recibo toma el candado de su foto y de su ticket, y el segundo
---         mira después de que el primero confirmó. (24-dic-2026, C-F47:
---         también la misma factura entera en un recibo y por partes en
---         otros: entra un lado. Y si el otro se anula, el que esperaba entra);
---       · en_suma: con otros gastos suma un cargo que Edgar ya registró a
---         mano sin ellos (C-F47). Se contesta en la Bandeja, no aquí;
+--         mira después de que el primero confirmó. (C-F47: también la misma
+--         factura entera y por partes: entra un lado);
+--       · en_suma: con otros suma un cargo ya registrado a mano sin ellos
+--         (C-F47). Se contesta en la Bandeja, no aquí;
 --       · total_cero: la lectura lo dejó en total 0 (o que redondea a 0) y
 --         nunca entró al libro: ¿no leyó el total? El 0 que teclea Edgar con
 --         ✎ sigue siendo anularlo, como siempre, y el 0 de un recibo que ya
@@ -3941,13 +3937,11 @@ create or replace trigger trg_puente_proveedores_borrar
 -- ---------------------------------------------------------------------
 
 -- LA MISMA FACTURA ANOTADA ENTERA Y ADEMÁS POR PARTES (C-F47): qué recibos
--- son, y qué lado está ya «dentro» (en el libro, o con su cargo). En un
--- solo sitio: la preguntan este plan, el banco (c6) y la Bandeja (c17, que
--- corre con la sesión del dueño: por eso puede ejecutarla, y se llama
--- fn_puentes_…). Sin p_recibo, todas; con él, solo la de ese recibo. Las
--- partes ANULADAS cuentan para reconocer la factura (la entera menos las
--- vivas es lo anulado): anular una sola parte no suelta a las demás ni a
--- la entera mientras el otro lado siga. Solo devuelve recibos vivos.
+-- son, y qué lado está ya «dentro» (en el libro, o con su cargo). La
+-- preguntan este plan, el banco (c6) y la Bandeja (c17). Sin p_recibo,
+-- todas; con él, solo la de ese recibo. Las partes ANULADAS cuentan (la
+-- entera menos las vivas es lo anulado): anular una sola no suelta a las
+-- demás ni a la entera. Solo devuelve recibos vivos.
 create or replace function public.fn_puentes_factura_partes(p_recibo bigint default null)
 returns table (entero bigint, parte bigint, entero_dentro boolean, parte_dentro boolean)
 language plpgsql stable
@@ -5740,13 +5734,11 @@ end $$;
 revoke execute on function public.fn_puente_recibo(bigint, text, boolean, text) from public, anon, authenticated, service_role;
 
 -- LOS QUE ESPERAN COMO REPETIDOS (duplicado), OTRA VEZ, cuando el otro ya no
--- vale: si no, el gasto faltaba en el libro para siempre. Con p_num y
--- p_ruta (los de un recibo que se anuló, se borró o cambió de número, de
--- proveedor o de foto), los de ese número o esa foto. Sin ellos («Casar otra
--- vez»), los que ya no tienen otro vivo que sea el mismo: si al otro solo le
--- corrigieron el total, puede ser la misma compra, y no entra solo (lo
--- dice el control de la Bandeja). Decide el plan. No espera candados: lo
--- que otra sesión tenga tomado se queda para la siguiente vez.
+-- vale. Con p_num y p_ruta (los de un recibo que se anuló, se borró o cambió
+-- de número, proveedor o foto), los de ese número o esa foto. Sin ellos
+-- («Casar otra vez»), los que ya no tienen otro vivo que sea el mismo: si al
+-- otro solo le corrigieron el total, no entra solo (lo dice la Bandeja). No
+-- espera candados: lo que otra sesión tenga tomado, a la siguiente.
 create or replace function public.fn_puente_recibos_repetidos_mirar(p_num text default null, p_ruta text default null) returns void
 language plpgsql
 set search_path = public, pg_temp
@@ -9254,6 +9246,8 @@ grant  execute on function public.fn_recibo_desanular(bigint, text) to authentic
 --                             QuickBooks): pasa a no_aplica
 --   fecha_posterior_a_subida  la fecha leída es la buena
 --   duplicado                 no es el mismo gasto que el otro recibo
+--   partes                    (C-F47) los gastos de una factura, uno la suma de
+--                             los demás, son distintos: esperen por eso o no
 --   impuesto                  el total es lo que se pagó
 --   devolucion                es una compra (el total positivo es el bueno)
 create or replace function public.fn_puente_confirmar(p_tabla text, p_id bigint, p_codigo text, p_motivo text)
@@ -9274,11 +9268,11 @@ begin
     raise exception using errcode = '22023',
       message = format('Se confirman recibos o trabajos_externos (llegó «%s»).', coalesce(p_tabla, ''));
   end if;
-  if p_codigo is null or p_codigo not in ('fecha_antes_del_corte', 'fecha_posterior_a_subida', 'duplicado', 'impuesto', 'devolucion')
+  if p_codigo is null or p_codigo not in ('fecha_antes_del_corte', 'fecha_posterior_a_subida', 'duplicado', 'impuesto', 'devolucion', 'partes')
      or (p_tabla = 'trabajos_externos' and p_codigo <> 'fecha_antes_del_corte') then
     raise exception using errcode = '22023',
       message = format('«%s» no es una pregunta que se confirme en %s (fecha_antes_del_corte, y en recibos también '
-                       'fecha_posterior_a_subida, duplicado, impuesto, devolucion).', coalesce(p_codigo, ''), p_tabla);
+                       'fecha_posterior_a_subida, duplicado, impuesto, devolucion, partes).', coalesce(p_codigo, ''), p_tabla);
   end if;
   perform 1 from periodos for share;
   if p_tabla = 'recibos' then
@@ -9294,17 +9288,26 @@ begin
   if v_plan->>'accion' = 'postear' then
     v_plan := coalesce(v_plan->'aviso', '{}'::jsonb) || jsonb_build_object('accion', 'postear', 'documento', v_plan->'documento');
   end if;
-  if v_plan->>'codigo' is distinct from p_codigo then
+  if p_codigo = 'partes' then
+    select 'partes:' || min(f.entero) into v_dato from fn_puentes_factura_partes(p_id) f;
+    if v_dato is null then
+      raise exception using errcode = 'MX008', message = 'Esos gastos ya no son una factura anotada entera y además por partes: míralos otra vez.';
+    end if;
+  elsif v_plan->>'codigo' is distinct from p_codigo then
     raise exception using errcode = 'MX008',
       message = format('%s %s no está esperando por eso (%s): está en «%s». %s', p_tabla, p_id, p_codigo,
                        coalesce(v_plan->>'codigo', v_plan->>'accion'), coalesce(v_plan->>'motivo', ''));
   end if;
-  v_dato := coalesce(v_plan->>'dato', to_char((v_plan->'documento'->>'fecha')::date, 'YYYY-MM-DD'));
+  v_dato := coalesce(v_dato, v_plan->>'dato', to_char((v_plan->'documento'->>'fecha')::date, 'YYYY-MM-DD'));
   insert into puente_revisados (tabla, documento_id, codigo, dato, motivo, revisado_por, revisado_rol)
-  values (p_tabla, p_id::text, p_codigo, v_dato, btrim(p_motivo), auth.uid(), fn_rol_llamante())
+  values (p_tabla, p_id::text, case p_codigo when 'partes' then 'duplicado' else p_codigo end, v_dato, btrim(p_motivo), auth.uid(), fn_rol_llamante())
   on conflict do nothing;
   v_res := case p_tabla when 'recibos' then fn_puente_recibo(p_id, 'confirmar')
                         else fn_puente_externo(p_id, 'confirmar') end;
+  -- (y los otros de esa factura que esperaban por lo mismo)
+  if v_dato like 'partes:%' then
+    perform fn_puente_recibos_repetidos_mirar((select r.num_recibo from recibos r where r.id = p_id));
+  end if;
   return jsonb_strip_nulls(jsonb_build_object('tabla', p_tabla, 'id', p_id, 'confirmado', p_codigo, 'dato', v_dato,
                                               'estado', v_res->>'accion', 'asiento', v_res->>'asiento',
                                               'codigo', v_res->>'codigo', 'motivo', v_res->>'motivo'));
@@ -10356,9 +10359,8 @@ comment on function public.fn_externo_anular(bigint, text)    is 'Anula un traba
 -- YA estaba registrado se une a ese registro por la tabla puente_en_banco,
 -- sin mover el libro. La puerta del banco, c6, y la Bandeja, c17, piden esta
 -- marca para unir. Quien pide «al menos 2026122001» sigue servido.)
--- (2026122401, C-F47 del 24-dic: el recibo que con otros suma un cargo ya
--- registrado a mano espera, y la misma factura entera y por partes no entra
--- dos veces. c6 y c17 piden esta marca. «Al menos 2026122301», servido.)
+-- (2026122401, C-F47 del 24-dic: el cargo que es la suma de varios gastos, y
+-- la factura entera y por partes. c6 y c17 piden esta marca.)
 create or replace function public.fn_puente_version()
 returns bigint
 language sql

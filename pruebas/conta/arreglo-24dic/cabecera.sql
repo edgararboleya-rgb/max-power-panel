@@ -11,15 +11,16 @@
 -- las filas. O entra todo, o nada. Por eso, si al editor le llega el texto
 -- cortado, no queda nada puesto: lo normal es que salga un error de
 -- sintaxis, en inglés (también cuando el corte cae a mitad de la consulta
--- del final). Solo si el corte cae justo donde acaba el bloque (se pierde
--- entera la consulta de las filas, y nada del bloque) queda todo puesto y
--- no sale ninguna fila. En los dos casos se pega otra vez, entero: o entra,
--- o dice «ya tenía», y enseña sus filas.
+-- del final). Hay dos cortes que no dan error y dejan un «Success» sin
+-- ninguna fila: dentro de estos comentarios del principio (no se puso nada)
+-- y justo donde acaba el bloque (se puso todo y solo se perdió la consulta
+-- de las filas). Desde fuera no se distinguen, y da igual: SI SALE «Success»
+-- SIN FILAS, PEGA OTRA VEZ EL ARCHIVO ENTERO: él te dice si ya estaba puesto.
 --
 -- LO QUE HAY QUE VER: 8 filas, todas empezando por «ok:». Si sale otra
--- cosa: un error en español dice él mismo qué hacer; un «Success» sin
--- filas, una fila que empieza por «NO:» o un error en inglés es parar y
--- avisar (salvo el de «canceling statement», más abajo).
+-- cosa: un error en español dice él mismo qué hacer; con un «Success» sin
+-- filas se pega otra vez, entero; una fila que empieza por «NO:» o un error
+-- en inglés es parar y avisar (salvo el de «canceling statement», más abajo).
 --
 -- QUÉ TRAE
 --   1. EL CARGO QUE ES LA SUMA DE VARIOS GASTOS. Una compra que se anotó en
@@ -32,11 +33,18 @@
 --      Ahora la foto espera a que contestes, y la pregunta sale arriba en la
 --      Bandeja. Si ya entraron las fotos, también lo dice, con cuánto.
 --   3. LA MISMA FACTURA ANOTADA ENTERA Y ADEMÁS POR PARTES se pregunta una
---      vez, y entra un solo lado. Con una excepción: si la entera ya está en
+--      vez, y entra un solo lado. Si no es la misma (varias compras con el
+--      mismo número, y una suma justo lo que las otras juntas), se dice con
+--      su botón, «Son 3 gastos distintos», y entra cada una; no se vuelve a
+--      preguntar. Con una excepción: si la entera ya está en
 --      el libro y una parte llega con su foto cuando la otra todavía no está
 --      anotada, esa parte entra (con una sola no hay nada que sumar). Al
---      anotar la otra lo dice el cuadre 28, en rojo, y se arregla anulando
---      en Operaciones el lado que no vale.
+--      anotar la otra lo dice la Bandeja, arriba y en rojo (el cuadre 28):
+--      la tienda, el número de la factura y los montos. Si es una sola
+--      compra, se arregla anulando en Operaciones el lado que no vale; si
+--      no, con ese botón. También dice arriba si un gasto
+--      sigue esperando y sobra, y si un recibo se quedó fuera del libro por
+--      otro que ya no es igual.
 --   4. «ES OTRA COMPRA» descarta solo lo que la tarjeta enseñó; y lo que
 --      dijiste que no es de un cargo, el banco no lo vuelve a casar solo.
 --   5. UN RECIBO CASA SOLO SI EL BANCO NOMBRA A SU TIENDA. Si el nombre no se
@@ -51,7 +59,7 @@
 -- permisos de dueño de la base, y ninguna para quien no tiene sesión.
 --
 -- CÓMO LLEVA LAS FUNCIONES. Casi todas van enteras, tal cual están en
--- c3-puentes.sql, c6-banco.sql y c17-bandeja.sql de hoy. Cinco que son
+-- c3-puentes.sql, c6-banco.sql y c17-bandeja.sql de hoy. Seis que son
 -- enormes y en las que cambian pocas líneas van «por tramos»: aquí están
 -- las líneas que cambian, y las demás las copia de la función que ya está
 -- en la base. Antes mira que esa función sea la del 23-dic, y después que
@@ -74,10 +82,9 @@
 -- Bandeja (el 27, dinero dos veces en una suma; el 28, una factura entera y
 -- por partes) pueden salir en rojo por lo que ya había: NO detienen el
 -- pegado; las filas 6 y 7 lo dicen. El 27 se arregla después con los botones
--- que salen arriba en la Bandeja. El 28, anulando en Operaciones el lado que
--- no vale: la pantalla de la Bandeja no lo enseña (solo la fila 7, con el
--- número de cada factura, y la revisión del cierre del mes), así que hay que
--- apuntarlo ahí.
+-- que salen arriba en la Bandeja. El 28 sale ahí también, en rojo, con cada
+-- factura (hasta tres): si es una sola compra, se arregla anulando en
+-- Operaciones el lado que no vale; si son gastos distintos, con su botón.
 --
 -- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
 -- espera»: el disparador necesita la tabla de recibos para él solo; si la app

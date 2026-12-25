@@ -32,6 +32,14 @@
 -- rol que no vea todas las filas saldría de menos: la fila «0 gastos sin
 -- foto» tiene que contar los que se esperan.
 --
+-- SI TARDA. Con pocos gastos sin foto contesta en un segundo. Con más de
+-- mil, y además muchos cargos ya registrados a mano, puede tardar minutos
+-- (depende de cómo la base decida buscar) y el editor cortarla con
+-- «canceling statement»: no pasa nada, solo lee. No insistas: las filas 6 y
+-- 7 del archivo que se pega cuentan lo mismo que las «1», «2» y «6» de aquí,
+-- por la regla nueva, y se ven al pegarlo. Lo único que se queda sin mirar
+-- antes es la fila «3 resumen» (el 20 %): avisa y se mira aparte.
+--
 -- PARA QUÉ. Hasta hoy, un cargo del banco que pagó varios gastos a la vez (la
 -- misma factura repartida en dos obras, por ejemplo) no se reconocía: si lo
 -- registrabas a mano y después llegaban las fotos de esos gastos, el dinero
@@ -76,11 +84,14 @@
 --     de una vez, y puede que la tarjeta te enseñara solo uno. Mira si
 --     alguno de los de la lista sí era el de ese cargo. El arreglo no lo
 --     corrige solo.
---   · «6 factura entera y por partes»: la misma factura está anotada entera
---     y además repartida. Es una sola compra: anula en Operaciones el lado
---     que no vale. Si dice «DE MÁS EN EL LIBRO», ya entró dos veces y el
---     monto es lo que sobra; lo que quede así después de pegar sale en rojo
---     en la Bandeja (control 28).
+--   · «6 factura entera y por partes»: varios gastos con el mismo número de
+--     factura, y uno suma justo lo que los demás juntos: parece la misma,
+--     anotada entera y además repartida. Si es una sola compra, anula en
+--     Operaciones el lado que no vale. Si dice «DE MÁS EN EL LIBRO», ya
+--     entraron los dos lados y el monto es lo que sobra. Si de verdad son
+--     compras distintas, no anules nada: después de pegar, la Bandeja lo
+--     pregunta arriba (en rojo si ya entraron los dos lados: control 28), con
+--     su botón, «Son 3 gastos distintos».
 -- Las filas «resumen» salen siempre, aunque estén en 0. Las demás, solo si
 -- hay algo.
 -- =====================================================================

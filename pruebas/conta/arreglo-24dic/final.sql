@@ -187,7 +187,7 @@ begin
          || case when v_dob > 0 then format('. OJO: %s tiene su dinero HOY DOS VECES en el libro, %s de más: contéstalo hoy mismo', case when v_reg = 1 then 'ese' when v_dob = 1 then '1 de esos'
                                             else v_dob || ' de esos, cada uno,' end, public.fn_bandeja_usd(v_mas))
                  when v_reg > 0 then '. Hoy no hay dinero dos veces por esto' else '' end end);
-  -- (las que ya entraron por los dos lados van con su nombre: la pantalla de la Bandeja no enseña el cuadre 28, solo el cierre del mes)
+  -- (las que ya entraron por los dos lados van con su nombre, como en la pantalla de la Bandeja: el cuadre 28)
   select count(*), count(*) filter (where f.dos), string_agg(f.txt, '; ' order by f.n) filter (where f.dos and f.n <= 3)
     into v_n, v_t, v_x
     from (select g.dos, row_number() over (partition by g.dos order by r.total desc, r.id) as n,
@@ -196,9 +196,9 @@ begin
             from (select f.entero, bool_or(f.entero_dentro) and bool_or(f.parte_dentro) as dos from public.fn_puentes_factura_partes(null) f group by f.entero) g
             join public.recibos r on r.id = g.entero) f;
   v_filas := v_filas || (case v_n when 0 then 'ok: HOY ninguna factura de Operaciones está anotada entera y además por partes'
-                                  when 1 then 'ok: HOY hay 1 factura de Operaciones anotada entera y además por partes: es la misma compra, y desde ahora no entran los dos lados'
-                                  else format('ok: HOY hay %s facturas de Operaciones anotadas enteras y además por partes: son la misma compra, y desde ahora no entran los dos lados', v_n) end
-         || case when v_t > 0 then format('. OJO: %s ya entró por los dos lados y ese dinero está HOY DOS VECES en el libro: %s%s. La Bandeja no lo enseña: apúntalo, y anula en Operaciones el lado que no vale',
+                                  when 1 then 'ok: HOY hay 1 factura de Operaciones anotada entera y además por partes: si es la misma compra, desde ahora no entran los dos lados; y si son compras distintas, se dice en la Bandeja, con su botón'
+                                  else format('ok: HOY hay %s facturas de Operaciones anotadas enteras y además por partes: si son la misma compra, desde ahora no entran los dos lados; y si son compras distintas, se dice en la Bandeja, con su botón', v_n) end
+         || case when v_t > 0 then format('. OJO: %s ya entró por los dos lados y, si es una sola compra, ese dinero está HOY DOS VECES en el libro: %s%s. También sale arriba en la Bandeja, en rojo, con lo que hay que hacer: anular en Operaciones el lado que no vale o, si son gastos distintos, decirlo con su botón',
                                           case when v_n = 1 then 'esa' when v_t = 1 then '1 de esas' else v_t || ' de esas, cada una,' end,
                                           v_x, case when v_t > 3 then format('; y %s más', v_t - 3) else '' end) else '' end);
   v_filas := v_filas || text 'ok: FALTA, en esta misma sentada (si no lo hiciste ya después de pegar esto): en la app, que ya tiene que decir «Versión 330», tocar «Casar otra vez», arriba en la Bandeja, y contestar lo que salga arriba';

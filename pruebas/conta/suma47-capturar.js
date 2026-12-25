@@ -10,7 +10,7 @@
         Operaciones y cargos del banco POR LAS PUERTAS DE LA APP (recibos,
         fn_banco_importar_filas, «Casar otra vez», la rutina), cada paso en
         su transacción, como en producción;
-     2. deja CINCO ETAPAS y de cada una guarda lo que la pantalla lee (las
+     2. deja SEIS ETAPAS y de cada una guarda lo que la pantalla lee (las
         filas de v_banco_bandeja y fn_bandeja_leer), como el dueño:
           · tarjetas: ocho cargos pendientes. Un toque con 2, 6 y 12 gastos;
             «¿Son esos?» con 2 y con 6; «¿Cuáles son?» con más de seis
@@ -20,6 +20,10 @@
           · aviso: lo mismo y UN cargo ya registrado a mano que es una suma;
           · avisos: además, uno que ya está dos veces en el libro, uno con
             varias maneras, uno con la factura también entera, y el de antes;
+          · factura: las tarjetas y TRES COMPRAS DE VERDAD con el mismo número de
+            factura, una igual a las otras dos juntas ($110.40 = $65.25 + $45.15), con
+            sus fotos y su cargo de $220.80: el aviso rojo que pregunta, con su
+            botón «Son 3 gastos distintos», y la tarjeta «¿Son distintos?»;
           · antes: la MISMA siembra entera con las capas de ANTES de C-F47
             (las del commit ANTES, que saca de git): lo que lee la app con la
             base de hoy, hasta que se pegue el arreglo;
@@ -189,6 +193,9 @@ const AVISOS = [
   // el de la factura entera y sus partes
   CARGO('entera', 121.90, 'ZZFLAUTA SUPPLY 0042 OCALA FL'), 'select pg_temp.casar();', `select pg_temp.mano('entera', '${D}');`, G(47841, A, 71.40, 'Zzflauta Supply', 'F-9007'), G(47842, B, 50.50, 'Zzflauta Supply', 'F-9007'), G(47843, A, 121.90, 'Zzflauta Supply', 'F-9007'),
   'select pg_temp.casar();'];
+// tres compras distintas con el mismo número de factura, y una es igual a las otras dos juntas: parece «entera y por partes», y no lo es
+const FACTURA = [...[[47901, A, 110.40], [47902, B, 65.25], [47903, C, 45.15]].flatMap(([id, o, t]) => [G(id, o, t, 'Zzviolin Supply', 'F-9100'), `select pg_temp.foto(${id});`]), 'select pg_temp.casar();',
+  CARGO('factura', 220.80, 'ZZVIOLIN SUPPLY 0042 OCALA FL'), 'select pg_temp.casar();', 'select pg_temp.casar();'];
 const sembrar = (bd, pasos) => correr(bd, AYUDA + pasos.join('\n'));
 
 // ---------- 3. lo que la pantalla lee, y lo que contesta a cada toque ----------
@@ -204,7 +211,7 @@ const toques = {};
 const camino = (nombre, bd, et, pasos) => {
   const sqls = [];
   for (const p of pasos) sqls.push(pide(p.fn === 'fn_bandeja_hacer' ? `select fn_bandeja_hacer('${p.args.p_movimiento}', '${p.args.p_accion}', ${j(p.args.p_datos)}, ${j(p.args.p_opciones)})`
-    : `select fn_bandeja_unir('${p.args.p_mov}', ${p.args.p_recibo}, ${j(p.args.p_op)})`),
+    : `select fn_bandeja_unir(${p.args.p_mov === null ? 'null' : `'${p.args.p_mov}'`}, ${p.args.p_recibo}, ${j(p.args.p_op)})`),
     // (lo que la base comprueba al cerrar la transacción —que el asiento cuadre—, aquí mismo: esta se deshace)
     'set constraints all immediate; set constraints all deferred;', pide(SQL_LEER), pide(SQL_FILAS));
   const r = pedir(bd, sqls);
@@ -217,13 +224,14 @@ const asi = (mov, x) => ({ fn: 'fn_bandeja_hacer', args: { p_movimiento: mov, p_
 const une = (mov, recibo, op) => ({ fn: 'fn_bandeja_unir', args: { p_mov: mov, p_recibo: recibo, p_op: op } });
 
 console.log('sembrando…');
-const NUM = [`${BD}_t`, `${BD}_u`, `${BD}_a`, `${BD}_v`, `${BD}_s`];
+const NUM = [`${BD}_t`, `${BD}_u`, `${BD}_a`, `${BD}_v`, `${BD}_s`, `${BD}_f`];
 clonar(CON, NUM[0]); sembrar(NUM[0], [CATALOGO, ...TARJETAS]);
 clonar(NUM[0], NUM[1]); sembrar(NUM[1], UNA);
 clonar(NUM[0], NUM[2]); sembrar(NUM[2], AVISO);
 clonar(NUM[2], NUM[3]); sembrar(NUM[3], [...UNA, ...AVISOS]);
+clonar(NUM[0], NUM[5]); sembrar(NUM[5], FACTURA);
 clonar(SIN, NUM[4]); sembrar(NUM[4], [CATALOGO, ...TARJETAS, ...AVISO, ...UNA, ...AVISOS]);
-const etapas = { tarjetas: etapa(NUM[0]), una: etapa(NUM[1]), aviso: etapa(NUM[2]), avisos: etapa(NUM[3]), antes: etapa(NUM[4]) };
+const etapas = { tarjetas: etapa(NUM[0]), una: etapa(NUM[1]), aviso: etapa(NUM[2]), avisos: etapa(NUM[3]), factura: etapa(NUM[5]), antes: etapa(NUM[4]) };
 
 // ---------- 4. que salió como la escena lo necesita ----------
 const T = etapas.tarjetas, rec = (k, e = T) => (e.leer.tarjetas[e.ids[k]] || {}).rec || {}, av = e => ((e.leer.en_banco || {}).avisos) || [];
@@ -257,6 +265,17 @@ for (const [k, n] of [['cuales_no', 'cuales'], ['partes_no', 'partes'], ['nombre
   const [s] = camino('aviso_si', NUM[2], E, [une(a.botones[0].movimientos[0], a.recibo, a.botones[0].op)]);
   const [n] = camino('aviso_no', NUM[2], E, [une(a.botones[1].movimientos[0], a.recibo, { ...a.botones[1].op, motivo: MOT })]);
   exige([s, n].every(t => t.resp.hecho === true && ((t.despues.leer.en_banco || {}).avisos || []).length === 0), 'contestado, el aviso se va', [s.resp, n.resp]); }
+
+// tres compras distintas con el mismo número: el rojo PREGUNTA y trae su botón; la tarjeta de su cargo pregunta lo mismo. Dicho por
+// cualquiera de los dos sitios, el rojo se va, entra la que esperaba y la tarjeta propone los tres con un toque
+{ const E = etapas.factura, k28 = (E.leer.control || []).find(k => k.orden === 28), tj = E.ids.factura, r0 = rec('factura', E), sinRojo = t => !((t.despues.leer.control === undefined ? E.leer.control : t.despues.leer.control) || []).some(k => k.orden === 28);
+  exige(k28 && (k28.botones || []).length === 1 && k28.botones[0].boton === 'Son 3 gastos distintos' && k28.botones[0].op.recibos.length === 3 && /F-9100/.test(k28.texto), 'el rojo de la factura, con su botón', k28);
+  exige(r0.pill === '¿Son distintos?' && r0.elige.length === 2 && r0.elige[0].op.distintas === true && r0.elige[1].op.no === true, '«¿Son distintos?»', r0);
+  const b = k28.botones[0], di = une(null, b.recibo, b.op), rd = t => ((t.despues.leer.tarjetas || {})[tj] || {}).rec || {}, tres = t => t.resp.hecho === true && sinRojo(t) && rd(t).accion === 'gasto' && (rd(t).datos.recibos || []).length === 3 && !rd(t).elige;
+  const [d] = camino('factura_distintas', NUM[5], E, [di]); exige(tres(d), 'dicho en el rojo, la tarjeta propone los tres', [d.resp, rd(d), d.despues.leer.control]);
+  const [, y] = camino('factura_distintas', NUM[5], E, [di, asi(tj, rd(d))]); exige(y.resp.hecho === true && !y.despues.filas.some(f => f.movimiento_id === tj) && sinRojo(y), '…y «Así es» registra el cargo', y.resp);
+  const [s] = camino('factura_si', NUM[5], E, [unir(r0.elige[0])]); exige(tres(s), 'dicho en la tarjeta', [s.resp, rd(s)]);
+  const [n] = camino('factura_no', NUM[5], E, [unir(r0.elige[1])]); exige(n.resp.hecho === true && n.despues.filas.some(f => f.movimiento_id === tj) && !rd(n).elige && !sinRojo(n), '«No son esos»: el cargo sigue y el rojo también', [n.resp, rd(n)]); }
 
 // ---------- 5. que no salga nada de verdad ----------
 const out = {
