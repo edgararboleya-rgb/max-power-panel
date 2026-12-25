@@ -23,7 +23,7 @@ Diseñado el 24-dic-2026, después de la entrega del 23-dic. **Nada de esto est�
 |---|---|---|---|
 | 1 | **Las tres pegadas del 23-dic**, si faltan: 25-1 y 25-2 (`2026-12-23-bandeja-gastos-y-depositos-1de2.sql` y `-2de2.sql`) y el archivo privado de los dos depósitos. Sin 25-1 y 25-2 este no entra, y lo dice. El privado va antes por orden; este archivo no lo necesita | | |
 | 2 | **La consulta previa**, después de tocar «Casar otra vez»: `docs/conta/consultas/2026-12-24-cargo-de-varios-gastos-previa.sql`. Solo lee. Se miran las filas 0, 2, 3 y 6 (su cabecera dice qué significa cada una, y qué hacer si con miles de gastos sin foto tarda demasiado). **Si la fila «3 resumen» pasa del 20 %, no se pega todavía** | 39.293 bytes | `4d2c3ec35b4105542f3fd2b3118b6892` |
-| 3 | **Publicar la app v330** (`js/conta.js`, `css/conta.css` y el número de versión), ANTES de pegar | | |
+| 3 | **Publicar la app v330** (`js/conta.js`, `css/conta.css` y el número de versión), ANTES de pegar. **Hecho el 25-dic** (casco v237), comprobado en la página pública | | |
 | 3 bis | En cada teléfono, iPad y computadora, ver **«Versión 330»** (tocando el círculo con las iniciales). Si dice 329, cerrarla del todo y abrirla otra vez | | |
 | 4 | Pegar **`docs/conta/arreglos/2026-12-24-cargo-de-varios-gastos.sql`**, entero, en una pestaña vacía del SQL Editor, y Run; con la app cerrada y sin nadie anotando gastos | 612.616 bytes | `ca0ab4b92df9b7d0cbca47fecb984597` |
 | 5 | En la app, en la misma sentada, **«Casar otra vez»**, arriba en la Bandeja | | |
