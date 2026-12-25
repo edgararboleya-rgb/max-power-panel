@@ -1,0 +1,6 @@
+-- ---------------------------------------------------------------------
+-- 3 · EL BANCO (c6): lo de la c6-banco.sql de hoy, en su orden: la regla de
+--     la suma vista desde el banco, lo que el dueño dijo que no, si el banco
+--     nombra a la tienda del recibo, casar, clasificar (con varios gastos),
+--     unir, cambiar por su ticket, «es otra compra», deshacer y el control.
+-- ---------------------------------------------------------------------

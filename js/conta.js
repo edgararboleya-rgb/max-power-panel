@@ -5318,13 +5318,16 @@
   // dónde se iba); lo que la IA (c8) tenía abierto para ese movimiento se cierra y, por detrás, la Bandeja se pone al día (tercera
   // vuelta: ya no se lee ni se pinta entera después de cada respuesta)
   async function bnHecho(r, m) {
-    S.hooks.avisar(bnResumen(r));
+    // (24-dic, C-F47) un cargo de muchos gastos: la lista entera ya se leyó en la tarjeta, y queda en «Lo que contestaste estos días».
+    // Repetida en el aviso verde, con doce gastos tapaba media pantalla 14 segundos: con más de tres, cuántos son y cuánto suman
+    const ll = S.bn.llamada && S.bn.llamada.args && S.bn.llamada.args.p_movimiento === (m && m.movimiento_id) ? S.bn.llamada.args : {};
+    const van = m && ll.p_datos && Array.isArray(ll.p_datos.recibos) ? ll.p_datos.recibos.length : 0;
+    S.hooks.avisar(bnResumen(van > 3 ? { ...r, texto: `${van} gastos, ${fmtAbs(m.monto)}` } : r));
     let sig = null;
     if (m) { const l = filtrarBandeja(), i = l.findIndex(f => f.movimiento_id === m.movimiento_id); sig = i >= 0 ? l[i + 1] || l[i - 1] || null : null; }
     // (cuarta vuelta) si mientras esta respuesta estaba en camino Edgar abrió OTRA tarjeta, esa sigue abierta (antes se le cerraba
     // para abrir «la siguiente») y la pantalla no se mueve
     const otra = m && S.bj.abierta && S.bj.abierta !== m.movimiento_id && (S.bandeja || []).some(f => f.movimiento_id === S.bj.abierta) ? S.bj.abierta : null;
-    const ll = S.bn.llamada && S.bn.llamada.args && S.bn.llamada.args.p_movimiento === (m && m.movimiento_id) ? S.bn.llamada.args : {};
     bnContestado(m ? [m.movimiento_id] : [], otra || (sig ? sig.movimiento_id : null), bnCerrarIADe(r.propuestas_ia, r.propuestas_ia_iguales), { recordado: !!r.recordado, sinMover: !!otra, datos: ll.p_datos, r });
   }
   // NO REGISTRADO: la base dice por qué.
@@ -5987,6 +5990,10 @@
   // que Edgar dijo «son dos compras». No es un registro de la Bandeja (no hay nada que deshacer en el libro): su botón es «Separar»
   // (o «Quitar», del «son dos compras»), y lo hace fn_bandeja_unir
   const bnUnionClave = u => `u:${u.recibo}:${u.movimiento_id}`;
+  // (24-dic, C-F47) la nota de debajo de esos renglones los nombra por lo que dicen: también el «no» a varios gastos de una vez («Dijiste
+  // que el cargo del… no es de estos gastos…»), que hasta la revisión salía sin explicar
+  const BN_NO_VARIOS = /no es de estos gastos/;
+  const bnUnionDice = rec => rec.some(r => r.union && BN_NO_VARIOS.test(r.texto || "")) ? "Lo que dice «No moví el libro», «son dos compras» o «no es de estos gastos»" : "Lo que dice «No moví el libro» o «son dos compras»";
   const bnEsNuevo = r => S.bn.nuevos.has(r.union ? bnUnionClave(r.union) : r.hecho_id) || (!!S.bn.vistoSolos && (new Date(r.el || 0).getTime() || 0) > S.bn.vistoSolos);
   const bnUnionItHTML = r => `<article class="ct-bn-hecho${bnEsNuevo(r) ? " nuevo" : ""}" data-bn-union="${esc(r.union.fila)}">
       <div class="ct-bn-hecho-cab"><b>${esc(r.descripcion || "(sin descripción)")}</b>${bnMontoHTML(r.monto)}</div>
@@ -6283,7 +6290,7 @@
       rec.length ? `<details class="ct-bn-lista ct-bn-recientes" id="ct-bn-recientes"${S.bn.abiertas.recientes ? " open" : ""}>
         <summary><b>Lo que contestaste estos días</b> · ${plural(rec.length, "movimiento", "movimientos")}</summary>
         <div class="ct-bn-hechos">${tandas.map(z => bnTandaHTML(z.t, z.suyos)).join("")}${sueltos.map(bnHechoItHTML).join("")}</div>
-        <p class="ct-nota">Si te equivocaste, «Deshacer»: lo registrado se anula (queda escrito que se anuló) y el movimiento vuelve a la Bandeja. <span data-bn-queda-recibo>${BN_QUEDA_RECIBO}</span> Lo que contestaste por grupo se deshace entero, con un solo porqué.${rec.some(r => r.union) ? ` <span data-bn-recientes-union>Lo que dice «No moví el libro» o «son dos compras» no registró nada: es lo que contestaste de un gasto de Operaciones y su cargo. Se cambia con «Separar» o «Quitar»${mfaActivo() ? "" : ", entrando con el código del teléfono (Conexiones y seguridad)"}.</span>` : ""}</p>
+        <p class="ct-nota">Si te equivocaste, «Deshacer»: lo registrado se anula (queda escrito que se anuló) y el movimiento vuelve a la Bandeja. <span data-bn-queda-recibo>${BN_QUEDA_RECIBO}</span> Lo que contestaste por grupo se deshace entero, con un solo porqué.${rec.some(r => r.union) ? ` <span data-bn-recientes-union>${bnUnionDice(rec)} no registró nada: es lo que contestaste de ${rec.some(r => r.union && BN_NO_VARIOS.test(r.texto || "")) ? "tus gastos de Operaciones y un cargo" : "un gasto de Operaciones y su cargo"}. Se cambia con «Separar» o «Quitar»${mfaActivo() ? "" : ", entrando con el código del teléfono (Conexiones y seguridad)"}.</span>` : ""}</p>
       </details>` : "",
       mem.length || tar.length || conCasilla ? `<details class="ct-bn-lista ct-bn-mem" id="ct-bn-mem"${S.bn.abiertas.mem ? " open" : ""}>
         <summary><b>Lo que recuerdo</b>${mem.length ? ` · ${plural(mem.length, "comercio o persona", "comercios o personas")}` : tar.length ? " · lo que cobran los procesadores de tarjetas" : " · todavía nada · aquí eliges lo que entra solo"}${nSolo ? (apagado ? ` · ninguno entra solo ahora (está apagado aquí dentro)` : ` · ${plural(nSolo, "entra solo", "entran solos")}`) : ""}${nEsp ? ` · ${nEsp === 1 ? "1 cargo espera" : `${nEsp} cargos esperan`} desde antes` : ""}</summary>

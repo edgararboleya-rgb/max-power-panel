@@ -1,0 +1,5 @@
+-- ---------------------------------------------------------------------
+-- 4 · LA BANDEJA (c17): lo de la c17-bandeja.sql de hoy, en su orden: la
+--     regla de la suma, sus textos, la tarjeta, la pregunta del cargo ya
+--     registrado, lo que se contesta, leer y el control.
+-- ---------------------------------------------------------------------

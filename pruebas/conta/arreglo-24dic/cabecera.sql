@@ -1,0 +1,109 @@
+-- =====================================================================
+-- Arreglo del 24-dic-2026: UN CARGO DEL BANCO QUE ES LA SUMA DE VARIOS
+-- GASTOS (C-F47, C-F48, C-F49, C-F50 y C-F46(s)). Pone al día los puentes,
+-- el banco y la Bandeja, los tres a la vez. Va DESPUÉS de las dos partes
+-- del arreglo del 23-dic (25-1 y 25-2): sin ellas no entra, y lo dice. Se
+-- pega ENTERO en el SQL Editor y se ejecuta (Run) de una vez. Pegarlo otra
+-- vez no cambia nada: dice «ya tenía».
+--
+-- ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes, poner lo
+-- nuevo, las marcas y comprobarlo), y detrás solo la consulta que enseña
+-- las filas. O entra todo, o nada. Por eso, si al editor le llega el texto
+-- cortado, no queda nada puesto: lo normal es que salga un error de
+-- sintaxis, en inglés (también cuando el corte cae a mitad de la consulta
+-- del final). Solo si el corte cae justo donde acaba el bloque (se pierde
+-- entera la consulta de las filas, y nada del bloque) queda todo puesto y
+-- no sale ninguna fila. En los dos casos se pega otra vez, entero: o entra,
+-- o dice «ya tenía», y enseña sus filas.
+--
+-- LO QUE HAY QUE VER: 8 filas, todas empezando por «ok:». Si sale otra
+-- cosa: un error en español dice él mismo qué hacer; un «Success» sin
+-- filas, una fila que empieza por «NO:» o un error en inglés es parar y
+-- avisar (salvo el de «canceling statement», más abajo).
+--
+-- QUÉ TRAE
+--   1. EL CARGO QUE ES LA SUMA DE VARIOS GASTOS. Una compra que se anotó en
+--      Operaciones repartida (cada parte en su obra) y que el banco cobró de
+--      una vez: si los gastos suman el cargo al centavo, su tarjeta lo dice
+--      y se registra con un toque, cada gasto en su obra. Si hay más de una
+--      manera de sumarlo, pregunta cuáles son. NUNCA ENTRA SOLO.
+--   2. EL QUE YA REGISTRASTE A MANO Y ERA ESA SUMA. Antes, al subir después
+--      las fotos de esos gastos, el dinero quedaba dos veces en el libro.
+--      Ahora la foto espera a que contestes, y la pregunta sale arriba en la
+--      Bandeja. Si ya entraron las fotos, también lo dice, con cuánto.
+--   3. LA MISMA FACTURA ANOTADA ENTERA Y ADEMÁS POR PARTES se pregunta una
+--      vez, y entra un solo lado. Con una excepción: si la entera ya está en
+--      el libro y una parte llega con su foto cuando la otra todavía no está
+--      anotada, esa parte entra (con una sola no hay nada que sumar). Al
+--      anotar la otra lo dice el cuadre 28, en rojo, y se arregla anulando
+--      en Operaciones el lado que no vale.
+--   4. «ES OTRA COMPRA» descarta solo lo que la tarjeta enseñó; y lo que
+--      dijiste que no es de un cargo, el banco no lo vuelve a casar solo.
+--   5. UN RECIBO CASA SOLO SI EL BANCO NOMBRA A SU TIENDA. Si el nombre no se
+--      parece, se pregunta una vez y se recuerda.
+--   Al anular, corregir o borrar un gasto, los que esperaban por él se
+--   miran otra vez solos.
+--
+-- NO REGISTRA NADA, NO UNE NADA Y NO DESHACE NADA: no toca ningún
+-- movimiento, asiento, recibo ni registro. Cambia funciones y un
+-- disparador (el aviso que da la tabla de recibos cuando un gasto entra o
+-- cambia: ahora también cuando se borra). Ninguna función nueva con
+-- permisos de dueño de la base, y ninguna para quien no tiene sesión.
+--
+-- CÓMO LLEVA LAS FUNCIONES. Casi todas van enteras, tal cual están en
+-- c3-puentes.sql, c6-banco.sql y c17-bandeja.sql de hoy. Cinco que son
+-- enormes y en las que cambian pocas líneas van «por tramos»: aquí están
+-- las líneas que cambian, y las demás las copia de la función que ya está
+-- en la base. Antes mira que esa función sea la del 23-dic, y después que
+-- haya quedado la de la capa de hoy, por su huella, como todas. Este
+-- archivo no se edita a mano: lo hace pruebas/conta/arreglo-24dic.py.
+--
+-- ANTES DE PEGARLO se puede mirar, sin tocar nada, qué hará la Bandeja
+-- después, y si ya hay dinero dos veces:
+--   docs/conta/consultas/2026-12-24-cargo-de-varios-gastos-previa.sql
+-- Las últimas filas «ok:» dicen cuántos son HOY, contados por la regla
+-- nueva: tienen que ser los mismos que enseñó esa consulta (si entre tanto
+-- no llegó ningún gasto ni ningún cargo).
+--
+-- ANTES DE TOCAR NADA mira que la base esté como se espera: las dos partes
+-- del 23-dic puestas (o ya este arreglo), cada función que cambia tal como
+-- la dejó su último pegado, las huellas del banco y del libro selladas, sus
+-- protecciones en verde y, sin cambios, lo que dice quién es el dueño. Si
+-- no, se para con un error («NO se aplicó, no se tocó nada») y dice qué
+-- hacer. AL FINAL lo comprueba en la base. Los dos cuadres nuevos de la
+-- Bandeja (el 27, dinero dos veces en una suma; el 28, una factura entera y
+-- por partes) pueden salir en rojo por lo que ya había: NO detienen el
+-- pegado; las filas 6 y 7 lo dicen. El 27 se arregla después con los botones
+-- que salen arriba en la Bandeja. El 28, anulando en Operaciones el lado que
+-- no vale: la pantalla de la Bandeja no lo enseña (solo la fila 7, con el
+-- número de cada factura, y la revisión del cierre del mes), así que hay que
+-- apuntarlo ahí.
+--
+-- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
+-- espera»: el disparador necesita la tabla de recibos para él solo; si la app
+-- la estaba usando, el pegado espera como mucho cinco segundos y se para, sin
+-- tocar nada. Se vuelve a pegar en un minuto, mejor con la app cerrada; si
+-- vuelve a salir, avisa.
+--
+-- MIENTRAS SE PEGA, LOS GASTOS ESPERAN: desde que cambia el disparador hasta
+-- que acaba (de la mitad a dos tercios de lo que tarda), la tabla de recibos
+-- está parada. Quien esté anotando o mirando un gasto en Operaciones espera esos
+-- segundos y, si son muchos, le sale un error. Mejor pegarlo cuando nadie
+-- esté anotando gastos; a quien le salga un error en ese minuto, que mire
+-- si su gasto quedó y, si no, lo anote otra vez.
+--
+-- SI SALE UN ERROR EN INGLÉS QUE EMPIEZA POR «canceling statement»: tampoco
+-- se aplicó nada (la base cortó el pegado fuera del bloque, donde no se
+-- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
+-- salir, avisa.
+--
+-- CUÁNDO NO PEGAR: de 5:55 a 6:50 de la mañana, ni de 3:45 a 4:05 de la
+-- tarde, hora de Miami (a esas horas la base trabaja sola). Si una de esas
+-- tareas arranca mientras se pega, puede negarse con «algo de lo guardado
+-- cambió mientras se pegaba»: no se aplicó nada, y se pega otra vez.
+--
+-- EL ORDEN DE LA ENTREGA: las tres pegadas del 23-dic (25-1, 25-2 y 26); la
+-- consulta previa; la app de hoy (v330), publicada ANTES de pegar; este
+-- archivo; y en la misma sentada, en la app, «Casar otra vez», arriba en la
+-- Bandeja, y mirar lo que pregunta.
+-- =====================================================================

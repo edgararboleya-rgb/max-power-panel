@@ -9963,8 +9963,8 @@ async function escenaSuma47(b, errs) {
   const cuantas = (n0, fn) => desde(n0).filter(l => l.fn === fn).length;
   const alLibro = n0 => cuantas(n0, 'fn_bandeja_hacer') + cuantas(n0, 'fn_bandeja_unir');
   const sinJerga = t => !/fn_[a-z]|\bp_[a-z]|\bnull\b|undefined|NaN|\[object|MX0|XX0|en_suma|zz47-|\b[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(t));
-  // el aviso verde («Registrado: …») repite lo registrado: con doce gastos tapa media pantalla durante 14 segundos. Se quita como lo
-  // quitaría Edgar, tocándolo; si no, el toque siguiente cae en el aviso y no en el botón
+  // el aviso verde («Registrado: …») queda 14 segundos encima de la pantalla. Se quita como lo quitaría Edgar, tocándolo; si no, el toque
+  // siguiente cae en el aviso y no en el botón
   const quitaVerde = async q => { const t = q.locator('#toast:not([hidden])'); if (await t.count()) { await t.click({ timeout: 1500 }).catch(() => {}); await q.waitForTimeout(60); } };
   // la Bandeja como estaba en una etapa, y el camino que se va a tocar
   const pon = async (q, etapa, camino) => { await entendido(q); await quitaVerde(q); b19Reset(); s47Pon(etapa, camino);
@@ -10010,8 +10010,8 @@ async function escenaSuma47(b, errs) {
     // las que preguntan: [la pastilla, los botones, lo que tiene que decir la pregunta]
     const OJO = /Ojo: los gastos dicen «Zz.*» y el banco escribe «ZZ.*», y no puedo asegurar que sea el mismo comercio\. ¿Son esos\?$/;
     for (const [k, pill, bots, dice] of [['duda', '¿Son esos?', ['Sí, son esos gastos', 'No son esos'], OJO], ['duda6', '¿Son esos?', ['Sí, son esos gastos', 'No son esos'], OJO],
-      ['cuales', '¿Cuáles son?', null, /^Hay 16 maneras de sumar \$60\.00 .* Aquí van 6: si la tuya no está, corrige en Operaciones lo que sobre y toca «Casar otra vez»\. ¿Cuáles son los de este cargo\?$/],
-      ['partes', '¿Entera o por partes?', ['Sus partes, cada una a su obra', 'La factura entera, a ZZ Casa Roble', 'Ninguna: es otra compra'], /está anotada dos veces en Operaciones: entera \(\$121\.30 a ZZ Casa Roble\) y por partes \(\$71\.10 a ZZ Casa Roble y \$50\.20 a ZZ Oficina Norte\)\. Es una sola compra: ¿cuál vale\?/],
+      ['cuales', '¿Cuáles son?', null, /^Hay 16 maneras de sumar \$60\.00 .* Aquí van 6: si la tuya no está, déjalo esperando y avisa a quien te lleva la app\. No cambies ni borres gastos que están bien\. ¿Cuáles son los de este cargo\?$/],
+      ['partes', '¿Entera o por partes?', ['Sus partes, cada una a su obra', 'La factura entera, a ZZ Casa Roble', 'Ninguna: es otra compra'], /está anotada dos veces en Operaciones: entera \(\$121\.30 a ZZ Casa Roble\) y por partes \(\$71\.10 a ZZ Casa Roble y \$50\.20 a ZZ Oficina Norte\)\. Es una sola compra, y la que no elijas no entra al libro: anúlala en Operaciones\. ¿Cuál vale\?$/],
       ['nombre', '¿Es su recibo?', ['Sí, es su recibo', 'No, es otra compra'], /El recibo dice «Zzferreteria Sol» y el banco escribe «ZZMARISCOS DEL PUERTO 0042 OCALA FL»: no puedo asegurar que sea el mismo comercio\. ¿Es su recibo\?$/]]) {
       const c = await fila(q, ID[k]), sel = `.ct-mov[data-id="${ID[k]}"]`, t = await plano(c.locator('[data-bn-elige-t]')), ls = await lista(c.locator('[data-bn-elige-op]')), cab = await plano(c.locator('.ct-mov-fila')), m = await cabe(q, sel);
       const quiere = bots || REC(k).elige.map(o => o.boton);
@@ -10043,9 +10043,14 @@ async function escenaSuma47(b, errs) {
       const c = await fila(q, ID[k]), r = S47.toques[camino][0].resp;
       if (boton != null) { await c.locator(`[data-bn-elige-op="${boton}"]`).click(); await q.waitForTimeout(80); }
       const n0 = await tocaAsi(boton == null ? c.locator('[data-bn-caja="rec"] [data-bn-asi]') : c.locator('[data-bn-elige-caja] button', { hasText: 'Así es' }), 'fn_bandeja_hacer');
-      const mal = await avisoRojo(q), ls = await recientes(), m = await cabe(q, '#ct-bn-recientes');
+      const verde = await texto(q, '#toast'), mal = await avisoRojo(q), ls = await recientes(), m = await cabe(q, '#ct-bn-recientes');
       ok(`(C-F47) ${que}: UNA llamada, con lo que la base mandó (los gastos y cómo se leyeron) y nada más; el cargo sale de la Bandeja y en «Lo que contestaste estos días» queda lo que se registró, con las palabras de la base`,
         manda(n0, camino) && alLibro(n0) === 1 && !mal && (await esta(q, ID[k])) === 0 && ls.length === 1 && ls[0].includes(llano(r.texto)) && (await q.locator('#ct-bn-recientes [data-bn-deshacer]').count()) === 1 && bien(m), JSON.stringify([desde(n0).map(x => x.fn), mal, ls.map(x => x.slice(0, 160)), m]));
+      // (revisión del cierre) el aviso verde: con más de tres gastos, cuántos son y cuánto suman (la lista entera ya se leyó y queda abajo);
+      // con tres o menos, lo que se registró, como en cualquier otra respuesta
+      const g = S47.toques[camino][0].args.p_datos.recibos;
+      if (Array.isArray(g)) ok(`(C-F47) …y el aviso verde de ${que} ${g.length > 3 ? `es corto: «Registrado: ${g.length} gastos, $…», sin repetir la lista` : 'dice lo que quedó registrado'}`,
+        g.length > 3 ? new RegExp(`^Registrado: ${g.length} gastos, \\$[\\d,]+\\.\\d\\d$`).test(verde) && llano(r.texto).includes(`Suman ${verde.split(', ').pop()}.`) : verde.startsWith(`Registrado: Son los ${g.length} gastos que anotaste en Operaciones: `), verde);
     });
   for (const [camino, k, que, dijo] of [['cuales_no', 'cuales', '«Ninguno: es otra compra»', /^.* · Dijiste que el cargo del .* por \$60\.00 no es de estos gastos de Zzmany Supply: \$20\.00 .*\.$/], ['partes_no', 'partes', '«Ninguna: es otra compra» (las dos partes y la entera)', /no es de estos gastos de Zzxilofon Supply: \$71\.10 y \$50\.20 y \$121\.30\.$/],
     ['nombre_no', 'nombre', '«No, es otra compra» (C-F50)', /Dijiste que el gasto de Zzferreteria Sol del .* y el cargo del .* son dos compras\.$/]])
@@ -10073,6 +10078,9 @@ async function escenaSuma47(b, errs) {
     const ls = await recientes(), quita = q.locator('#ct-bn-recientes [data-bn-union-op]'), m = await cabe(q, '#ct-bn-recientes');
     ok('(C-F47) …y «Así es» lo guarda: UN solo renglón para los dos gastos, no uno por cada uno («Dijiste que el cargo del 21 dic por $100.05 no es de estos gastos de Zzalambre Centro: $44.40 y $55.65.»), con UN «Quitar»',
       manda(n0, 'duda_no') && ls.length === 1 && /· Dijiste que el cargo del \d{1,2} [a-z]{3} por \$100\.05 no es de estos gastos de Zzalambre Centro: \$44\.40 y \$55\.65\.$/.test(ls[0]) && s47Igual(await lista(quita), ['Quitar']) && (await (await fila(q, ID.duda)).locator('[data-bn-elige]').count()) === 0 && bien(m), JSON.stringify([ls, m]));
+    const nota = await plano(q.locator('[data-bn-recientes-union]'));
+    ok('(C-F47) …y la nota de debajo explica ese renglón por lo que dice («no es de estos gastos»): no registró nada, y se cambia con «Quitar»',
+      nota.startsWith('Lo que dice «No moví el libro», «son dos compras» o «no es de estos gastos» no registró nada: es lo que contestaste de tus gastos de Operaciones y un cargo.') && nota.includes('«Quitar»'), nota);
     await retrato(q, '#ct-bn-recientes', 'cf47-390-renglon-quitar');
     n0 = await tocaAsi(quita, 'fn_bandeja_unir');
     c = await fila(q, ID.duda);

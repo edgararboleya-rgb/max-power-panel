@@ -5642,6 +5642,12 @@ begin
     -- también el de OTRO total del comercio que el banco nombra (el ticket
     -- leído sin el tax: antes solo el mismo monto, y el cargo clasificado
     -- con su ticket de otro total libre dejaba el gasto dos veces en verde).
+    -- Salvo lo que el dueño ya dijo que es otra compra: en la propuesta del
+    -- cargo (descartados) o, desde C-F49, en su «no» vivo (puente_en_banco),
+    -- que vale en el mismo toque y aunque el registro se haga otra vez. Del
+    -- ticket repartido, si lo dijo de TODAS sus partes: el «no» de una sola
+    -- no contesta su suma. (fn_banco_dijo_no es interna, y este control
+    -- corre como quien lo pide: se mira la tabla.)
     -- (Los cargos clasificados, una vez; las líneas LIBRES de sus cuentas,
     -- que son pocas; de ellas, las de un recibo en sus días, buscando su
     -- asiento una por una; y los dos casos contra esas. Al revés, cada
@@ -5682,6 +5688,9 @@ begin
               and f.fdoc between (select min(cl.desde) from cl) and (select max(cl.fecha) + 3 from cl)
               and a.camino not in ('reverso', 'reverso_automatico') and not a.reversible
               and not exists (select 1 from asientos x where x.reversa_a = a.id and x.camino in ('reverso', 'reverso_automatico'))),
+         -- (los «no» vivos del dueño, una vez)
+         no as materialized (
+           select u.movimiento_id as mov, u.recibo_id as recibo from puente_en_banco u where u.origen = 'no' and u.suelto_el is null),
          -- (Ronda 4: el ticket REPARTIDO entre obras —la misma foto en dos o
          -- más recibos— cuyas partes suman el cargo; sus partes no se dicen
          -- como «otro total»)
@@ -5702,7 +5711,10 @@ begin
              join grp g on g.cuenta = m.cuenta and g.total = m.monto and g.f1 >= m.desde and g.f2 <= m.fecha + 3
             where not exists (select 1 from lg x
                                where x.cuenta = g.cuenta and x.ruta = g.ruta
-                                 and coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (x.asiento_id::text || ':' || x.orden)))
+                                 and coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (x.asiento_id::text || ':' || x.orden))
+              and exists (select 1 from lg x
+                           where x.cuenta = g.cuenta and x.ruta = g.ruta
+                             and not exists (select 1 from no n where n.mov = m.id and n.recibo = x.rid)))
     select coalesce(array_agg(s.x), '{}') into v_malos
       from ((select format('el cargo %s (%s %s %s «%s») se clasificó y después entró su ticket (el recibo %s, %s del %s): el gasto '
                           'está dos veces. Cámbialo por el ticket (fn_banco_casar_con) o di que es otra compra '
@@ -5711,18 +5723,28 @@ begin
               from cl m
               join lr l on l.cuenta = m.cuenta and l.monto = m.monto
              where l.fdoc between m.desde and m.fecha + 3
-               and not (coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (l.asiento_id::text || ':' || l.orden)))
+               and not (coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (l.asiento_id::text || ':' || l.orden))
+               and not exists (select 1 from no n where n.mov = m.id and n.recibo::text = l.origen_id))
             union all
             (select format('el cargo %s (%s %s %s «%s») se clasificó y hay un ticket de ese comercio con OTRO total (el recibo %s, '
-                           '%s del %s, por %s): ¿leído sin el tax? El gasto está dos veces. Corrige su total en la app (✎) y cámbialo '
-                           'por la clasificación, o di que es otra compra (fn_banco_duplicado, false, con su motivo)', m.id, m.cuenta,
-                           m.fecha, m.monto, coalesce(m.descripcion, ''), l.origen_id, l.numero, l.fdoc, l.monto)
+                           '%s del %s, por %s): %s', m.id, m.cuenta,
+                           m.fecha, m.monto, coalesce(m.descripcion, ''), l.origen_id, l.numero, l.fdoc, l.monto,
+                           -- (C-F47, revisión: el que es la foto de uno de los gastos con que se registró el cargo)
+                           case when exists (select 1 from movimientos_banco mb join asientos a on a.id = mb.asiento_id
+                                              cross join lateral jsonb_array_elements(case when jsonb_typeof(a.procedencia->'recibos_sin_foto') = 'array'
+                                                                                           then a.procedencia->'recibos_sin_foto' else '[]'::jsonb end) s
+                                              where mb.id = m.id and s->>'monto' = (-l.monto)::text)
+                                then 'parece la foto de uno de los gastos con que se registró, y ese gasto está dos veces. Anula el recibo nuevo y ponle '
+                                     'esa foto al gasto en Operaciones, o di que es otra compra (fn_banco_duplicado, false, con su motivo)'
+                                else '¿leído sin el tax? El gasto está dos veces. Corrige su total en la app (✎) y cámbialo '
+                                     'por la clasificación, o di que es otra compra (fn_banco_duplicado, false, con su motivo)' end)
                from lr l
                join cl m on m.cuenta = l.cuenta and m.fecha between l.fdoc - 3 and l.fdoc + 60
               where m.monto <> l.monto and sign(m.monto) = sign(l.monto)
                 and l.pal && string_to_array(coalesce(m.desc_norm, ''), ' ')
                 and l.fdoc between m.desde and m.fecha + 3
                 and not (coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (l.asiento_id::text || ':' || l.orden))
+                and not exists (select 1 from no n where n.mov = m.id and n.recibo::text = l.origen_id)
                 and not exists (select 1 from gm g where g.id = m.id))
             union all
             (select format('el cargo %s (%s %s %s «%s») se clasificó y después entró su ticket repartido entre obras (la misma foto: '

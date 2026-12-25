@@ -345,7 +345,7 @@
 -- bloque, abajo. Con el c6 de antes fallan las ocho.
 --
 -- C-F47 A C-F50 (24-dic-2026; piden la marca 2026122401, con el c3 y el c17
--- de la misma): de la 224 a la 235. EL CARGO QUE ES LA SUMA DE VARIOS GASTOS
+-- de la misma): de la 224 a la 240. EL CARGO QUE ES LA SUMA DE VARIOS GASTOS
 -- DE OPERACIONES (la misma foto, la misma factura o el mismo día), y lo que
 -- el dueño ya dijo que no es. La 224: la puerta con un {"recibo": N} por
 -- gasto (un asiento, una línea por gasto) y lo que no deja. La 225: el freno
@@ -359,8 +359,15 @@
 -- 231 a la 233: uno de los gastos ya estaba en el libro por su recibo (su
 -- asiento no se toca, tampoco si está conciliado; y qué pasa si después
 -- cambia). La 234: ya estaba, pero en otra cuenta. La 235: la regla se
--- pregunta una vez, no una por pareja. La regla de las sumas es de c17: sin
--- c17, «omitida». Con las capas de antes (2026122301) FALLAN las doce.
+-- pregunta una vez, no una por pareja. De la revisión del cierre, la 236
+-- (un «no» dice solo lo que se preguntó) y la 237 (dos cargos iguales, el
+-- «no» que llega tarde, y a quién se le manda corregir un total); y de la
+-- última: la 238 (el cuadre «ningún ticket después de clasificar» no pone
+-- en rojo lo que el dueño ya dijo que es otra compra), la 239 (registrarlo
+-- con sus gastos no se para por otro de ese monto que ya se dijo que no es)
+-- y la 240 (el freno de la suma nombra los gastos de la tienda que el banco
+-- nombra). La regla de las sumas es de c17: sin c17, «omitida». Con las
+-- capas de antes (2026122301) FALLAN todas.
 -- De paso cambian dos de las de siempre. La 1: el banco nombra ahora ENTERO
 -- al proveedor del recibo del Zelle (antes, a medias: «C6 PRUEBAS» por «C6
 -- PRUEBAS SUPPLY»), porque sin eso ya no casa solo, y es lo que la prueba
@@ -17606,7 +17613,7 @@ end $$;
 
 -- ---------------------------------------------------------------------
 -- (24-dic-2026, C-F47 a C-F50) EL CARGO QUE ES LA SUMA DE VARIOS GASTOS, y
--- lo que el dueño ya dijo que no es. De la 224 a la 235 (la regla de las
+-- lo que el dueño ya dijo que no es. De la 224 a la 240 (la regla de las
 -- sumas, fn_bandeja_suma, es de la Bandeja, c17: sin c17 salen «omitida»;
 -- con c17 y sin lo nuevo, FALLAN). Todo en la tarjeta de prueba ····9996,
 -- con «ZZ FERRETERIA LUZ» y dos obras. Sus ayudantes:
@@ -18525,6 +18532,404 @@ begin
   end;
   end if;
   insert into _pruebas values (235, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- (24-dic-2026, C-F47, REVISIÓN DEL CIERRE) 236 y 237: lo que encontraron
+-- los que revisaron con el libro delante. Con la c6 de la vuelta anterior,
+-- las dos fallan. Sus ayudantes: los recibos que enseña «llegó su recibo»;
+-- los gastos con un «no» vivo de ese cargo; cuántos de ellos son UNA
+-- respuesta (la misma hora y el mismo motivo; 0 = ninguno); y decir «no».
+-- ---------------------------------------------------------------------
+create or replace function pg_temp.c6_sm_llego(p_mov uuid) returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select coalesce((select string_agg(t->>'recibo', ',' order by (t->>'recibo')::bigint) from jsonb_array_elements(m.propuesta->'tickets') t), '-')
+    from movimientos_banco m where m.id = p_mov
+$$;
+revoke execute on function pg_temp.c6_sm_llego(uuid) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_sm_los_no(p_mov uuid) returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select coalesce(string_agg(u.recibo_id::text, ',' order by u.recibo_id), '-') from puente_en_banco u
+   where u.movimiento_id = p_mov and u.origen = 'no' and u.suelto_el is null
+$$;
+revoke execute on function pg_temp.c6_sm_los_no(uuid) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_sm_juntos(p_mov uuid) returns bigint
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select coalesce(max(x.n), 0) from (select count(*) as n from puente_en_banco u where u.movimiento_id = p_mov and u.origen = 'no' and u.suelto_el is null
+                                      group by u.creado_el, u.motivo having count(*) > 1) x
+$$;
+revoke execute on function pg_temp.c6_sm_juntos(uuid) from public, anon, authenticated, service_role;
+
+create or replace function pg_temp.c6_sm_no(p_mov uuid, p_recibo bigint, p_suma boolean, p_motivo text) returns text
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  perform fn_banco_casar_con(p_mov, jsonb_build_object('recibo', p_recibo, 'no', true) || case when p_suma then '{"suma": true}'::jsonb else '{}'::jsonb end, p_motivo);
+  return 'ok';
+exception when others then
+  return sqlstate || ':' || case when sqlerrm like 'Eso ya se contestó: ese cargo quedó registrado con ese gasto.%' then 'ya_se_contesto' else left(sqlerrm, 90) end;
+end $$;
+revoke execute on function pg_temp.c6_sm_no(uuid, bigint, boolean, text) from public, anon, authenticated, service_role;
+
+-- 236. (C-F47, revisión) UN «NO» DICE SOLO LO QUE SE PREGUNTÓ. «No es su
+--      recibo» de un cargo registrado a mano (fn_banco_duplicado, false).
+--      a) Llegaron el de su monto y otro de OTRO total: el «no» es del de
+--      su monto, y el otro se sigue preguntando. b) Dos de otro total: un
+--      «no» para cada uno, con su motivo, y no parecen la respuesta a una
+--      suma (que son los que llevan la misma hora y el mismo motivo).
+--      c) «No, son otras compras» a una suma ({"no", "suma"}) sí es una
+--      sola respuesta, aunque a uno ya se le hubiera dicho «no» suelto.
+--      Antes: a) caía en los dos, y b) se leía como la respuesta de la suma
+--      de esos dos, que ya no se preguntaba: el dinero, dos veces.
+do $$
+declare
+  v_nom  text := '(C-F47) «no es su recibo» solo descarta el que se preguntó; varios de otro total no se leen como la respuesta a su suma; y «son otras compras» de una suma es una sola respuesta';
+  v_esp  text := 'a) llegaron=-662362,-662361 los_no=-662361 sigue=-662362 b) llegaron=-662364,-662363 los_no=-662364,-662363 juntos=0 '
+                 'c) suelto=ok junto=ok los_no=-662366,-662365 juntos=2 sueltos_de_antes=1 suma_sin_no=con_que_casa';
+  v_obt  text := coalesce(pg_temp.c6_sm_omitir(), '');
+  v_m    uuid;
+begin
+  if v_obt = '' then
+  begin
+    perform pg_temp.c6_montar();
+    v_m := pg_temp.c6_sm_a_mano('C6SM361', 236.36);
+    perform pg_temp.c6_sm_gasto(-662361, 236.36, 2, 'F-236001', true);
+    perform pg_temp.c6_sm_gasto(-662362, 221.10, 1, 'F-236002', true, 4);
+    perform fn_banco_casar_todo('2100-9996');
+    v_obt := 'a) llegaron=' || pg_temp.c6_sm_llego(v_m);
+    perform fn_banco_duplicado(v_m, false, 'c6-pruebas: es otra compra');
+    v_obt := v_obt || ' los_no=' || pg_temp.c6_sm_los_no(v_m);
+    perform fn_banco_casar_todo('2100-9996');
+    v_obt := v_obt || ' sigue=' || pg_temp.c6_sm_llego(v_m);
+    v_m := pg_temp.c6_sm_a_mano('C6SM362', 436.36);
+    perform pg_temp.c6_sm_gasto(-662363, 410.10, 2, 'F-236003', true);
+    perform pg_temp.c6_sm_gasto(-662364, 412.20, 1, 'F-236004', true, 4);
+    perform fn_banco_casar_todo('2100-9996');
+    v_obt := v_obt || ' b) llegaron=' || pg_temp.c6_sm_llego(v_m);
+    perform fn_banco_duplicado(v_m, false, 'c6-pruebas: son otras compras');
+    v_obt := v_obt || format(' los_no=%s juntos=%s', pg_temp.c6_sm_los_no(v_m), pg_temp.c6_sm_juntos(v_m));
+    v_m := pg_temp.c6_sm_a_mano('C6SM363', 636.36);
+    perform pg_temp.c6_sm_gasto(-662365, 400.10, 2, 'F-236005');
+    perform pg_temp.c6_sm_gasto(-662366, 236.26, 1, 'F-236005');
+    v_obt := v_obt || ' c) suelto=' || pg_temp.c6_sm_no(v_m, -662365, false, 'c6-pruebas: este no');
+    v_obt := v_obt || ' junto=' || pg_temp.c6_sm_no(v_m, -662365, true, 'c6-pruebas: ninguno') || case when pg_temp.c6_sm_no(v_m, -662366, true, 'c6-pruebas: ninguno') = 'ok' then '' else ',NO' end;
+    v_obt := v_obt || format(' los_no=%s juntos=%s sueltos_de_antes=%s', pg_temp.c6_sm_los_no(v_m), pg_temp.c6_sm_juntos(v_m),
+                             (select count(*) from puente_en_banco u where u.movimiento_id = v_m and u.origen = 'no' and u.suelto_el is not null));
+    begin
+      perform fn_banco_casar_con(v_m, '{"recibo": -662365, "suma": true}'::jsonb, 'c6-pruebas: sin decir que no');
+      v_obt := v_obt || ' suma_sin_no=ENTRÓ';
+    exception when others then v_obt := v_obt || ' suma_sin_no=' || case when sqlerrm like 'Con qué casa%' then 'con_que_casa' else sqlstate || ' ' || left(sqlerrm, 90) end;
+    end;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  end if;
+  insert into _pruebas values (236, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 237. (C-F47, revisión) DOS CARGOS IGUALES, EL «NO» QUE LLEGA TARDE, Y A
+--      QUIÉN SE LE MANDA CORREGIR UN TOTAL. a) Dos cargos iguales a mano y
+--      dos recibos que los suman, parados por la pregunta: «Sí» en uno lo
+--      cambia por ellos (el otro cargo ya no lo para) y la pregunta del
+--      otro se queda sin gastos. b) Un «no» a uno de ellos cuando el cargo
+--      ya quedó registrado con él: no se anota. c) Con dos gastos sin foto
+--      en el registro, el recibo nuevo del monto de uno: el control dice
+--      que parece su foto, y no manda a corregirle el total. d) Registrar a
+--      mano un cargo cuyas partes ya están en el libro: frena por la suma,
+--      no por «otro total».
+do $$
+declare
+  v_nom  text := '(C-F47) dos cargos iguales no se paran el uno al otro; el «no» que llega con el cargo ya registrado no se anota; y a una parte de una suma no se le manda corregir el total';
+  v_esp  text := 'a) recibos=pendiente/en_suma,pendiente/en_suma si=ok cargo=casado:recibo:2 el_otro=casado:clasificado:1 suma_del_otro=0 recibos=contabilizado/-,contabilizado/- '
+                 'b) no_tardio=MX008:ya_se_contesto los_no=- c) registra=ok nuevo=contabilizado/- control=t '
+                 'd) partes=contabilizado/-,contabilizado/- a_mano=MX008:es_la_suma con_motivo=ok';
+  v_obt  text := coalesce(pg_temp.c6_sm_omitir(), '');
+  v_m    uuid;
+  v_m2   uuid;
+begin
+  if v_obt = '' then
+  begin
+    perform pg_temp.c6_montar();
+    v_m := pg_temp.c6_sm_a_mano('C6SM371', 237.37);
+    v_m2 := pg_temp.c6_sm_cargo('C6SM372', 237.37);
+    perform fn_banco_duplicado(v_m2, false, 'c6-pruebas: son dos cargos') from movimientos_banco m where m.id = v_m2 and m.posible_duplicado_de is not null;
+    perform fn_banco_clasificar(v_m2, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))), 'c6-pruebas: a mano');
+    perform pg_temp.c6_sm_gasto(-662371, 137.11, 1, 'F-237001');
+    perform pg_temp.c6_sm_gasto(-662372, 100.26, 2, 'F-237001');
+    perform pg_temp.c6_sm_foto(-662371);
+    perform pg_temp.c6_sm_foto(-662372);
+    v_obt := 'a) recibos=' || pg_temp.c6_sm_pd(-662371, -662372);
+    v_obt := v_obt || ' si=' || pg_temp.c6_sm_casa(v_m, array[-662371, -662372]);
+    v_obt := v_obt || format(' cargo=%s el_otro=%s suma_del_otro=%s recibos=%s', pg_temp.c6_sm_como(v_m), pg_temp.c6_sm_como(v_m2),
+                             (select count(*) from fn_banco_suma(array[v_m2], null, null)), pg_temp.c6_sm_pd(-662371, -662372));
+    v_obt := v_obt || ' b) no_tardio=' || pg_temp.c6_sm_no(v_m, -662371, true, 'c6-pruebas: desde la otra ventana') || ' los_no=' || pg_temp.c6_sm_los_no(v_m);
+    -- c) la foto de una parte, subida como un recibo nuevo
+    perform pg_temp.c6_sm_gasto(-662375, 620.10, 1, 'F-237003');
+    perform pg_temp.c6_sm_gasto(-662376, 40.27, 2, 'F-237003');
+    v_m := pg_temp.c6_sm_cargo('C6SM374', 660.37);
+    v_obt := v_obt || ' c) registra=' || pg_temp.c6_sm_registra(v_m, array[-662375, -662376]);
+    v_obt := v_obt || ' nuevo=' || pg_temp.c6_sm_gasto(-662377, 620.10, 1, 'F-237009', true, 4);
+    v_obt := v_obt || ' control=' || coalesce((select case when x.de like '%-662377%parece la foto de uno de los gastos con que se registró%' and x.de not like '%¿leído sin el tax?%'
+                                                        then 't' else 'f: ' || left(x.de, 300) end
+                                                 from (select split_part(substr(c.detalle, strpos(c.detalle, v_m::text)), 'el cargo ', 1) as de
+                                                         from fn_banco_control(current_setting('mx6.mes'), array['cuadre: ningún ticket después de clasificar']) c
+                                                        where c.vista = 'cuadre: ningún ticket después de clasificar' and strpos(c.detalle, v_m::text) > 0) x), 'NO ESTÁ');
+    -- d) las partes, en el libro por su foto; y a mano
+    perform pg_temp.c6_sm_gasto(-662373, 430.10, 1, 'F-237002', true);
+    perform pg_temp.c6_sm_gasto(-662374, 30.27, 2, 'F-237002', true);
+    v_obt := v_obt || ' d) partes=' || pg_temp.c6_sm_pd(-662373, -662374);
+    v_m := pg_temp.c6_sm_cargo('C6SM373', 460.37);
+    begin
+      perform fn_banco_clasificar(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra2'))), null);
+      v_obt := v_obt || ' a_mano=ENTRÓ';
+    exception when others then v_obt := v_obt || ' a_mano=' || pg_temp.c6_sm_dijo(sqlstate, sqlerrm);
+    end;
+    perform fn_banco_clasificar(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra2'))), 'c6-pruebas: es otra compra');
+    v_obt := v_obt || ' con_motivo=ok';
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  end if;
+  insert into _pruebas values (237, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- (24-dic-2026, C-F47 a C-F49, CIERRE) De la 238 a la 240: lo que encontró
+-- la última revisión. Con la c6 de la vuelta anterior, las tres fallan. Su
+-- ayudante: cuántas veces nombra a ese cargo el cuadre «ningún ticket
+-- después de clasificar», leído por el dueño desde la app (authenticated,
+-- como lo lee la Bandeja y el cierre del mes).
+-- ---------------------------------------------------------------------
+create or replace function pg_temp.c6_sm_cuadre(p_mov uuid) returns text
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_d text;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', current_setting('mx6.dueno'), 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+  select c.detalle into v_d from fn_banco_control(current_setting('mx6.mes'), array['cuadre: ningún ticket después de clasificar']) c
+   where c.vista = 'cuadre: ningún ticket después de clasificar';
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+  return case when strpos(coalesce(v_d, ''), p_mov::text) = 0 then 'verde'
+              else 'rojo(' || (length(v_d) - length(replace(v_d, p_mov::text, ''))) / 36 || ')'
+                   || case when v_d ~ ('el cargo ' || p_mov || '[^;]*repartido entre obras') then ':repartido' else '' end end;
+end $$;
+revoke execute on function pg_temp.c6_sm_cuadre(uuid) from public, anon, authenticated, service_role;
+
+-- 238. (C-F49, cierre) LO QUE EL DUEÑO YA DIJO QUE ES OTRA COMPRA NO SALE EN
+--      ROJO EN EL CUADRE, y no hay que tocar «Casar otra vez» para que se
+--      entere. a) Un cargo registrado a mano y dos recibos en el libro, el
+--      de su monto y uno de otro total: con su «no», cada uno deja de salir
+--      en el acto. b) «Es otra compra» a uno de otro total, y después el
+--      cargo se registra otra vez, con los dos gastos que lo suman: sigue
+--      dicho. c) Un recibo repartido entre obras (la misma foto) que suma el
+--      cargo: «son otras compras», de todas sus partes. d) Pero el «no» de
+--      UNA parte no contesta su suma: con la otra corregida después, suman
+--      el cargo y sale en rojo. Antes: a), b) y c) en rojo, y el mes no
+--      cerraba (la fila 110 del cierre pide este cuadre en verde).
+do $$
+declare
+  v_nom  text := '(C-F49) el cuadre «ningún ticket después de clasificar» no pone en rojo lo que el dueño ya dijo que es otra compra: en el mismo toque, aunque el cargo se registre otra vez, y repartido; pero el «no» de una parte no tapa su suma';
+  v_esp  text := 'a) recibos=contabilizado/-,contabilizado/- cuadre=rojo(2) no_al_exacto=ok cuadre=rojo(1) no_al_otro=ok cuadre=verde '
+                 'b) no=dicho cuadre=verde otra_vez=ok cargo=casado:clasificado:1 los_no=-662383 cuadre=verde '
+                 'c) no=ok,ok partes=contabilizado/-,contabilizado/- cuadre=verde '
+                 'd) no_a_una=ok corregida=contabilizado/-,contabilizado/- cuadre=rojo(1):repartido';
+  v_obt  text := coalesce(pg_temp.c6_sm_omitir(), '');
+  v_m    uuid;
+begin
+  if v_obt = '' then
+  begin
+    perform pg_temp.c6_montar();
+    v_m := pg_temp.c6_sm_a_mano('C6SM381', 238.38);
+    perform pg_temp.c6_sm_gasto(-662381, 238.38, 2, 'F-238001', true);
+    perform pg_temp.c6_sm_gasto(-662382, 221.10, 1, 'F-238002', true, 4);
+    v_obt := format('a) recibos=%s cuadre=%s', pg_temp.c6_sm_pd(-662381, -662382), pg_temp.c6_sm_cuadre(v_m));
+    v_obt := v_obt || ' no_al_exacto=' || pg_temp.c6_sm_no(v_m, -662381, false, 'c6-pruebas: son dos compras') || ' cuadre=' || pg_temp.c6_sm_cuadre(v_m);
+    v_obt := v_obt || ' no_al_otro=' || pg_temp.c6_sm_no(v_m, -662382, false, 'c6-pruebas: esta también es otra') || ' cuadre=' || pg_temp.c6_sm_cuadre(v_m);
+    -- b) dicho, y registrado otra vez
+    v_m := pg_temp.c6_sm_a_mano('C6SM382', 438.38);
+    perform pg_temp.c6_sm_gasto(-662383, 410.10, 2, 'F-238003', true);
+    perform fn_banco_casar_todo('2100-9996');
+    perform fn_banco_duplicado(v_m, false, 'c6-pruebas: es otra compra');
+    v_obt := v_obt || ' b) no=dicho cuadre=' || pg_temp.c6_sm_cuadre(v_m);
+    perform pg_temp.c6_sm_gasto(-662384, 300.10, 1, 'F-238004');
+    perform pg_temp.c6_sm_gasto(-662385, 138.28, 2, 'F-238004');
+    -- («Sí, son esos gastos», como lo hace la Bandeja con los que no tienen foto: se deshace y se registra con ellos)
+    perform fn_banco_descasar(v_m, 'c6-pruebas: se registra con sus gastos');
+    -- (el porqué, por el recibo de a), que es de la misma tienda y espera su cargo)
+    v_obt := v_obt || ' otra_vez=' || pg_temp.c6_sm_registra(v_m, array[-662384, -662385], 'c6-pruebas: son estos gastos; el otro recibo es otra compra');
+    v_obt := v_obt || format(' cargo=%s los_no=%s cuadre=%s', pg_temp.c6_sm_como(v_m), pg_temp.c6_sm_los_no(v_m), pg_temp.c6_sm_cuadre(v_m));
+    -- c) el recibo repartido entre obras: la misma foto
+    v_m := pg_temp.c6_sm_a_mano('C6SM383', 638.38);
+    perform pg_temp.c6_sm_gasto(-662386, 400.10, 1, 'F-238005');
+    perform pg_temp.c6_sm_gasto(-662387, 238.28, 2, 'F-238005');
+    perform pg_temp.c6_sm_foto(-662386, 'recibos/c6-pruebas/foto-238c.jpg');
+    perform pg_temp.c6_sm_foto(-662387, 'recibos/c6-pruebas/foto-238c.jpg');
+    v_obt := v_obt || ' c) no=' || pg_temp.c6_sm_no(v_m, -662386, true, 'c6-pruebas: son otras') || ',' || pg_temp.c6_sm_no(v_m, -662387, true, 'c6-pruebas: son otras');
+    v_obt := v_obt || format(' partes=%s cuadre=%s', pg_temp.c6_sm_pd(-662386, -662387), pg_temp.c6_sm_cuadre(v_m));
+    -- d) el «no» de una parte sola, y la otra, mal leída, que se corrige después
+    v_m := pg_temp.c6_sm_a_mano('C6SM384', 838.38);
+    perform pg_temp.c6_sm_gasto(-662388, 605.10, 1, 'F-238006');
+    perform pg_temp.c6_sm_gasto(-662389, 23.28, 2, 'F-238006');
+    perform pg_temp.c6_sm_foto(-662388, 'recibos/c6-pruebas/foto-238d.jpg');
+    perform pg_temp.c6_sm_foto(-662389, 'recibos/c6-pruebas/foto-238d.jpg');
+    v_obt := v_obt || ' d) no_a_una=' || pg_temp.c6_sm_no(v_m, -662388, false, 'c6-pruebas: este no es');
+    update recibos set total = 233.28 where id = -662389;
+    v_obt := v_obt || format(' corregida=%s cuadre=%s', pg_temp.c6_sm_pd(-662388, -662389), pg_temp.c6_sm_cuadre(v_m));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  end if;
+  insert into _pruebas values (238, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 239. (C-F47 y C-F49, cierre) REGISTRARLO CON LOS GASTOS QUE LO SUMAN NO SE
+--      PARA POR OTRO GASTO DE ESE MONTO QUE YA SE DIJO QUE NO ES. Hay otro
+--      gasto sin foto, por el monto entero, y el dueño contestó «son dos
+--      compras». a) El cargo, ya registrado a mano: «Sí, son esos gastos».
+--      b) El cargo, pendiente: con los dos que lo suman. En los dos entra
+--      sin pedir un porqué, y el otro gasto sigue esperando el suyo. c) Sin
+--      su «no», otro recibo de ese monto que espera un dato sigue parando: a
+--      los dos que suman y al gasto suelto de ese monto. d) A mano, sin
+--      ningún gasto, sigue pidiendo el porqué aunque tenga su «no», como
+--      siempre; y con el gasto suelto, ya dicho el «no» del otro, entra.
+--      Antes: a), b) y el gasto suelto de d) se negaban con «escribe por
+--      qué (qué los distingue)».
+do $$
+declare
+  v_nom  text := '(C-F47) registrar un cargo con los gastos que lo suman no se para por otro gasto de ese monto del que el dueño ya dijo «son dos compras»; sin ese «no», sigue parando, y a mano sigue pidiendo el porqué';
+  v_esp  text := 'a) no=ok si=ok cargo=casado:clasificado:1 partes=no_aplica/en_banco,no_aplica/en_banco el_otro=pendiente/sin_foto '
+                 'b) no=ok con_sus_gastos=ok cargo=casado:clasificado:1 el_otro=pendiente/sin_foto '
+                 'c) el_otro=pendiente/metodo_pago sin_el_no=MX008:ya_no_suman suelto=MX008:hay_otro_de_ese_monto d) no=ok a_mano=MX008:hay_otro_de_ese_monto suelto=ok cargo=casado:clasificado:1';
+  v_obt  text := coalesce(pg_temp.c6_sm_omitir(), '');
+  v_m    uuid;
+  v_t    text;
+begin
+  if v_obt = '' then
+  begin
+    perform pg_temp.c6_montar();
+    v_m := pg_temp.c6_sm_a_mano('C6SM391', 239.39);
+    perform pg_temp.c6_sm_gasto(-662391, 239.39, 2, 'F-239001');
+    v_obt := 'a) no=' || pg_temp.c6_sm_no(v_m, -662391, false, 'c6-pruebas: son dos compras');
+    perform pg_temp.c6_sm_gasto(-662392, 139.09, 1, 'F-239002');
+    perform pg_temp.c6_sm_gasto(-662393, 100.30, 2, 'F-239002');
+    -- (como lo hace la Bandeja con los que no tienen foto: se deshace y se registra con ellos)
+    perform fn_banco_descasar(v_m, 'c6-pruebas: se registra con sus gastos');
+    v_obt := v_obt || ' si=' || pg_temp.c6_sm_registra(v_m, array[-662392, -662393]);
+    v_obt := v_obt || format(' cargo=%s partes=%s el_otro=%s', pg_temp.c6_sm_como(v_m), pg_temp.c6_sm_pd(-662392, -662393), pg_temp.c6_sm_pd(-662391));
+    -- b) pendiente
+    perform pg_temp.c6_sm_gasto(-662394, 439.39, 2, 'F-239003');
+    perform pg_temp.c6_sm_gasto(-662395, 339.09, 1, 'F-239004');
+    perform pg_temp.c6_sm_gasto(-662396, 100.30, 2, 'F-239004');
+    v_m := pg_temp.c6_sm_cargo('C6SM392', 439.39);
+    v_obt := v_obt || ' b) no=' || pg_temp.c6_sm_no(v_m, -662394, false, 'c6-pruebas: son dos compras');
+    v_obt := v_obt || ' con_sus_gastos=' || pg_temp.c6_sm_registra(v_m, array[-662395, -662396]);
+    v_obt := v_obt || format(' cargo=%s el_otro=%s', pg_temp.c6_sm_como(v_m), pg_temp.c6_sm_pd(-662394));
+    -- c) sin su «no»; y d) con él: a mano, y con el gasto suelto
+    -- (el otro, con su foto y sin la forma de pago: espera un dato)
+    perform pg_temp.c6_sf(jsonb_build_object('id', -662397, 'total', 639.39, 'fecha', current_setting('mx6.desde')::date + 5, 'metodo_pago', null, 'ultimos4', null));
+    v_obt := v_obt || ' c) el_otro=' || pg_temp.c6_sm_foto(-662397);
+    perform pg_temp.c6_sm_gasto(-662398, 539.09, 1, 'F-239006');
+    perform pg_temp.c6_sm_gasto(-662399, 100.30, 2, 'F-239006');
+    v_m := pg_temp.c6_sm_cargo('C6SM393', 639.39);
+    v_obt := v_obt || ' sin_el_no=' || pg_temp.c6_sm_registra(v_m, array[-662398, -662399]);
+    update recibos set estado = 'anulado' where id in (-662398, -662399);
+    perform pg_temp.c6_sm_gasto(-662390, 639.39, 1, 'F-239007');
+    v_t := pg_temp.c6_sm_registra(v_m, array[-662390]);
+    v_obt := v_obt || ' suelto=' || case when v_t like 'MX008:Su ticket ya está subido%' then 'MX008:hay_otro_de_ese_monto' else v_t end;
+    v_obt := v_obt || ' d) no=' || pg_temp.c6_sm_no(v_m, -662397, false, 'c6-pruebas: son dos compras');
+    begin
+      perform fn_banco_clasificar(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))), null);
+      v_t := 'ENTRÓ';
+    exception when others then v_t := pg_temp.c6_sm_dijo(sqlstate, sqlerrm);
+    end;
+    v_obt := v_obt || ' a_mano=' || case when v_t like 'MX008:Su ticket ya está subido%' then 'MX008:hay_otro_de_ese_monto' else v_t end;
+    v_obt := v_obt || ' suelto=' || pg_temp.c6_sm_registra(v_m, array[-662390]);
+    v_obt := v_obt || ' cargo=' || pg_temp.c6_sm_como(v_m);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  end if;
+  insert into _pruebas values (239, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 240. (C-F47, cierre) EL FRENO DE «ES LA SUMA» NOMBRA LOS GASTOS DE LA
+--      TIENDA QUE EL BANCO NOMBRA, los mismos que propone la tarjeta. Dos
+--      parejas de dos tiendas suman lo mismo; se registra a mano, sin ellas.
+--      Dos veces, una con cada pareja anotada primero: el orden no lo
+--      decide. Y si solo suma la de la otra tienda, se dice esa (el freno
+--      no se apaga). Antes nombraba la que se anotó primero.
+do $$
+declare
+  v_nom  text := '(C-F47) si varias parejas de gastos suman el cargo, el freno de registrarlo a mano nombra las de la tienda que el banco nombra; si solo suma otra, esa';
+  v_esp  text := 'la_otra_primero=MX008:los_suyos la_suya_primero=MX008:los_suyos solo_la_otra=MX008:los_de_la_otra';
+  v_obt  text := coalesce(pg_temp.c6_sm_omitir(), '');
+  v_m    uuid;
+  v_t    text;
+  r      record;
+begin
+  if v_obt = '' then
+  begin
+    perform pg_temp.c6_montar();
+    for r in select * from (values
+        (1, 'la_otra_primero', 'C6SM401', 240.40, array[-662401, -662402], array[-662403, -662404]),
+        (2, 'la_suya_primero', 'C6SM402', 440.40, array[-662407, -662408], array[-662405, -662406]),
+        (3, 'solo_la_otra', 'C6SM403', 640.40, array[-662409, -662410], null::int[])) x(n, que, fitid, monto, otra, suya) order by x.n loop
+      perform pg_temp.c6_sf(jsonb_build_object('id', r.otra[1], 'total', r.monto - 100.10, 'fecha', current_setting('mx6.desde')::date + 5, 'proveedor', 'ZZ MADERAS NORTE'));
+      perform pg_temp.c6_sf(jsonb_build_object('id', r.otra[2], 'total', 100.10, 'fecha', current_setting('mx6.desde')::date + 5, 'proveedor', 'ZZ MADERAS NORTE',
+                                               'proyecto_id', current_setting('mx6.obra2')));
+      update recibos set num_recibo = 'M-24000' || r.n where id = any (r.otra);
+      if r.suya is not null then
+        perform pg_temp.c6_sm_gasto(r.suya[1], r.monto - 120.20, 1, 'F-24000' || r.n);
+        perform pg_temp.c6_sm_gasto(r.suya[2], 120.20, 2, 'F-24000' || r.n);
+      end if;
+      v_m := pg_temp.c6_sm_cargo(r.fitid, r.monto);
+      begin
+        perform fn_banco_clasificar(v_m, jsonb_build_array(jsonb_build_object('cuenta', '5100', 'proyecto_id', current_setting('mx6.obra'))), null);
+        v_t := 'ENTRÓ';
+      exception when others then
+        v_t := case when pg_temp.c6_sm_dijo(sqlstate, sqlerrm) <> 'MX008:es_la_suma' then pg_temp.c6_sm_dijo(sqlstate, sqlerrm)
+                    when strpos(sqlerrm, 'el gasto ' || r.suya[1] || ' ') > 0 and strpos(sqlerrm, 'el gasto ' || r.suya[2] || ' ') > 0
+                         and strpos(sqlerrm, 'el gasto ' || r.otra[1] || ' ') = 0 then 'MX008:los_suyos'
+                    when strpos(sqlerrm, 'el gasto ' || r.otra[1] || ' ') > 0 then 'MX008:los_de_la_otra' else sqlstate || ':' || left(sqlerrm, 160) end;
+      end;
+      v_obt := concat_ws(' ', nullif(v_obt, ''), r.que || '=' || v_t);
+    end loop;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 200);
+  end;
+  end if;
+  insert into _pruebas values (240, v_nom, v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 

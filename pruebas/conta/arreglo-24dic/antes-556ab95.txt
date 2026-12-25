@@ -1,0 +1,755 @@
+# antes-556ab95.txt — lo que arreglo-24dic.py necesita saber de las capas c3-puentes.sql, c6-banco.sql y c17-bandeja.sql del
+# commit 556ab95 (lo que hay en producción antes del arreglo del 24-dic-2026: lo que dejan las dos partes del 23-dic). Sale de ese
+# commit con
+#     python3 pruebas/conta/arreglo-24dic.py --tabla-de-git
+# y no se edita a mano. Nada de aquí es un dato de nadie: son huellas (md5) del texto de las capas.
+#   F|capa|firma de la función|huella de su cuerpo (la que calcula la base)|su cabecera|sus permisos|su comentario
+#     (permisos: cuatro letras — con permisos de dueño de la base, y si la ejecutan anon, authenticated y service_role)
+#   S|capa|huellas cortas de las sentencias que no son de una función (ocho por línea)
+#   L|capa|firma|la huella corta de cada línea de su cuerpo, en orden (catorce por línea): de las que el archivo lleva por tramos
+F|c3|fn_puente_normalizar(text)|f8b855a41771652abbfd1eacbaccd987|3cb43799|0000|-
+F|c3|fn_puente_ultimos4(text)|a98215e9d3f0c27234e1c2e226d56abe|f98a2589|0000|-
+F|c3|fn_puente_corte()|e0dcf730c0c13fbba058fb394e8e37be|1301ac73|0000|-
+F|c3|fn_puente_cuenta_de(text)|cab767a98fc382cca4cf91bdfb623537|22369182|0000|-
+F|c3|fn_puente_quien()|de326568d5b395edf9171953f4aa6a92|da96f200|0000|-
+F|c3|fn_puente_exigir_dueno()|cdf96605469f9cb197339adb82f0f351|01769049|0000|-
+F|c3|fn_mapeo_categoria(text,text,text)|3c30e7afdf8ef190d8e3ce8c1d285c21|eb8ae05a|1010|-
+F|c3|fn_mapeo_metodo_pago(text,text,text)|74a0dcb40f7373dca442c16620f4f631|1a6a55f2|1010|-
+F|c3|fn_mapeo_tipo_proyecto(text,text)|1aab8c69b94e36ca5f4ade49d7d8589e|da9be76b|1010|-
+F|c3|fn_mapeo_confirmar(text,text)|39207e8e364c706f0b8915f4e3dea5db|4c417cf9|1010|-
+F|c3|fn_tarjeta_alta(text,text,text,uuid)|1681f253397ce0faad1357efce213058|54da584e|1010|-
+F|c3|fn_proveedor_alta(text,text,text[],bigint)|abb897f36d2451d4c57ec2ce0386cc20|8c443abf|1010|-
+F|c3|fn_proveedor_alias(uuid,text)|9b8cd44db4ea8b8e4a8a7fc4126d0bc8|4c9a6641|1010|-
+F|c3|fn_puentes_cuenta(text,text)|db4aeafa5a68c10becc12d5297e48415|cedf2c75|1010|-
+F|c3|fn_horas_desaprobar(uuid,date,date,text)|a8c6e2867b48d40625c714ac437e3d98|afb5be8b|1010|-
+F|c3|fn_puente_es_mano_de_obra(text)|d07ff84fffec79807eb40a300f849fcc|4d344af5|0000|-
+F|c3|fn_puente_cuenta_mal(text)|61f9a898b582076c340790c3a9a48ffd|35f597ef|0000|-
+F|c3|fn_puente_fecha(date)|8b69f19b3d9f6ab2d4f8d55285373bfe|500fec11|0000|-
+F|c3|fn_puente_vivo(text,text)|12efa0171a60b11a88769f000b7ae244|41b14069|0000|-
+F|c3|fn_puente_sustituible(text,text)|2176671eda2885eb1da9d0cb428e42ac|208e0b8e|0000|-
+F|c3|fn_puente_en_libro(text,text)|07488f3b83a2cf75be54dc01d642e64e|9f83aaa4|0000|-
+F|c3|fn_puente_en_apertura(text,text)|dece8e4241fa320def0360d391e165ad|7121e784|0000|-
+F|c3|fn_puente_recibo_en_banco(bigint)|848e97b90e83f16cfbe6597fa852ddb1|1ae91bb4|0000|-
+F|c3|fn_puentes_en_banco_igual(bigint,uuid)|cea937b3dfab02e24396f5a24b9b517d|dbc7dd8e|0010|4607f2ed
+F|c3|fn_puentes_en_banco_sello(puente_en_banco)|399be1a84abff577ea2ec233df56690e|736d1269|0010|03f94538
+F|c3|fn_puente_en_banco_documento(bigint)|7cc300aee6c44a3a4512355f86cb30c0|85c47b54|0000|4a4bf2a1
+F|c3|fn_puente_en_banco_de_asiento(uuid)|4f38a7bd8e0151880e184ef31b198496|9c66828f|0000|cbcf1696
+F|c3|fn_puente_en_banco_soltar(uuid,text,uuid)|eeebec4e231c59793fc1f52978594dde|7481a65e|0000|3361ccbd
+F|c3|fn_puente_en_banco_no(bigint,uuid,text,uuid)|6610c92648341da92539f6ec7e87ea17|6c2d83ea|0000|bc617c19
+F|c3|fn_puente_en_banco_unir(bigint,uuid,text,text,uuid)|bdf55d583e31beec7c6343fefd373e7a|e8874d43|0000|3d694061
+F|c3|fn_puente_es_banco(text)|9e1fe4a63e0afe6acdfcaf40c2b09801|f4fd4685|0000|-
+F|c3|fn_puente_cuenta_rol_mal(text,text)|db7b5c7d766c2d2cf9ed2814bcbb3265|e743c96a|0000|-
+F|c3|fn_puente_cuenta_gasto_mal(text)|aaa7b667eff180a1e29778ca2019ab3f|da9e83c7|0000|-
+F|c3|fn_puente_cuentas_inactivas(uuid)|121a36ac497422d46bd74c2b9de9921c|2270c1c7|0000|-
+F|c3|fn_puente_revisado(text,text,text,text)|28754dd469e6a23152077f568734b8c8|986144a7|0000|-
+F|c3|fn_puente_recibo_ticket(text,numeric)|0436c5fa09fd151e07190ad8d81f824b|31e9a26e|0000|-
+F|c3|fn_puente_recibo_proveedor(text)|d61b39a8366a9d8f842cac62c8a9c36c|a0db9e86|0000|-
+F|c3|fn_puente_recibo_candados(bigint,boolean)|f153b3ec4e3167e0eb24da2deb9661ed|7a5595df|0000|-
+F|c3|fn_puente_recibo_doc(recibos)|6af080493ca257341b4dbc840c9c8c08|57cfe635|0000|-
+F|c3|fn_puente_recibo_firma(bigint)|7ad85537f0bcf527551bcee288af89c7|3822a909|0000|-
+F|c3|fn_puente_terminos_a_cuenta(text)|862638766c73eed3dd67de14a532310a|d06e14da|0000|-
+F|c3|fn_puente_ref(text)|4b1cfb33a72d7a4f0c68874fa5d9e13a|d1fe6ef3|0000|-
+F|c3|fn_puente_cuenta_pago_mal(text,text)|9c4773b578fb09622b0824e95823ac16|69697eac|0000|-
+F|c3|fn_puente_foto_ajena(text)|7de4246e5400be409c4df8723359de9c|eaf967ff|0000|-
+F|c3|fn_puente_cambios(jsonb,jsonb)|382cb27c8ec284002a0cb5292795204c|abab0366|0000|-
+F|c3|fn_puente_plan_no(text,text,text,text,jsonb)|8082dbd647c07b6c035db9d3dfa25f48|6989c04d|0000|-
+F|c3|fn_puente_marcar(text,text,text,text,text,uuid,text)|355451e3c7d25f163a54d212738b1d64|fb9bb6e0|0000|-
+F|c3|fn_puente_marcar_error(text,text,text,text)|43c2d1a6fde9e4012b174ca471d27562|db0efb37|0000|-
+F|c3|fn_puente_reglas_guarda()|8df40d390e9f51fd0cd11df20e7e5f90|1715ff5f|0000|-
+F|c3|fn_puente_reglas_historial()|6300e535c47ad9afec954337cf0c747f|ab5b4725|0000|-
+F|c3|fn_puente_papeles_guarda()|d03251ffedaf580be26a902ea6fd2b88|99b68296|0000|-
+F|c3|fn_puente_en_banco_guarda()|bfb8e250c6766d6073466a4f6b189f3c|86700b27|0000|15fd9c14
+F|c3|fn_puente_proveedores_borrar()|37dc313d7115752ba05e2b034beb5c11|e6d3dc20|1000|-
+F|c3|fn_puente_recibo_plan(bigint)|c7a5d0b0cb721609feae84875c4dbdf5|f1ad1d4b|0000|-
+F|c3|fn_puente_externo_plan(bigint)|eb93c7c31cf6949b0304e02ab35e1b8b|44e8fe15|0000|-
+F|c3|fn_puente_factura_plan(bigint)|e6f1b974585f23c703e9d8c0da249082|ad44faca|0000|-
+F|c3|fn_puente_ingreso_de(bigint)|1484ab26012e7f9544e77fc9c844108c|d44d8d2d|0000|-
+F|c3|fn_puente_cobro_plan(uuid)|9e3011cb705d884e6746f1572f7608b4|2a6f9699|0000|-
+F|c3|fn_puente_aplicacion_plan(uuid)|8f97d229a12dabe5eb5d1d3e8d95e73e|ad05f3f4|0000|-
+F|c3|fn_puente_nota_lineas(bigint,text)|1e7c0cc46da7449aac29b970d829315b|f7e5914f|0000|-
+F|c3|fn_puente_nota_plan(uuid)|4732ae0f1a34f0a38cc17a95d3e70e27|b4c6ccb3|0000|-
+F|c3|fn_puente_devolucion_plan(uuid)|23be83066fce366ef1ac610120475e46|a3b3721d|0000|-
+F|c3|fn_puente_aplicar(text,text,jsonb,text,boolean,text)|009c6800b222649171fdb45ee1a6eef0|72d335ef|0000|-
+F|c3|fn_puente_recibo(bigint,text,boolean,text)|eaf880115669c30e595ab36b75ccb6f7|7728ca3e|0000|-
+F|c3|fn_puente_externo(bigint,text,boolean,text)|fc3763007c0ececb92c9c386321c33e2|d4d9dea4|0000|-
+F|c3|fn_puente_factura(bigint,text,boolean,text)|544a1f7cae78b16c274210705189e4f4|da340aff|0000|-
+F|c3|fn_puente_cobro(uuid,text,boolean,text)|12d0b9ec918bcce30d7c3a0f5187c0cf|c1944d5b|0000|-
+F|c3|fn_puente_aplicacion(uuid,text)|0650994980f7fe80a8239be3e0b3ad8c|a3a0525e|0000|-
+F|c3|fn_puente_nota(uuid,text)|ff9578f100a6d5a82539febb1be42913|3bf08cfd|0000|-
+F|c3|fn_puente_devolucion(uuid,text)|5449e9b5064a51c4caaa12936c49bc3f|18faeb42|0000|-
+F|c3|fn_puente_no_se_borra(text,text,text)|f1a33eadae355b972305418451c25c2f|4b02c976|0000|-
+F|c3|fn_puente_recibos_guarda()|bb9fb1f37b33b3a364d1b58e4dbec40f|81598de0|1000|-
+F|c3|fn_puente_externos_guarda()|b0661075608bcdc4312f3b4b2abbd4a7|39a9e5d1|1000|-
+F|c3|fn_puente_facturas_guarda()|1e8d1bc1e1338bc718cb05c6cfd17912|cf802a31|1000|-
+F|c3|fn_puente_recibos_despues()|2a50454f3e6cdb9226cce85eaf9b381b|1dc3a414|1000|-
+F|c3|fn_puente_externos_despues()|a0d5604687fb004289bf07d5afd0ee2f|6ebfc9c7|1000|-
+F|c3|fn_puente_facturas_despues()|e909077cef9f557f5c8d20a5df86fdb6|746c3a12|1000|-
+F|c3|fn_puente_proyectos_guarda()|990e52fed4677cecced61843695daf51|5079d83d|1000|-
+F|c3|fn_puente_horas_guarda()|db450b169a0fa315dd1f347aaa09f2d5|0dfbc787|1000|-
+F|c3|fn_puente_monto(text,text,boolean)|5d64b888aa5b4dd88ec90431e86e16a7|a29ba992|0000|-
+F|c3|fn_puente_fecha_texto(text,text)|4850e35f45eb52da9b5936ea2b51d9e4|c7ff0faf|0000|-
+F|c3|fn_puente_saldo(text,text,text)|8962c4bbefd0694cdfd8d6846453205e|ef923701|0000|-
+F|c3|fn_puentes_correr(date)|71258c0c5683dfe3d9345cb46df65038|779108b0|1010|8ecd7c0a
+F|c3|fn_puentes_rehacer(text,text,text)|4290a09801192e6f4039658a2a5ef200|be774396|1010|21a1bda6
+F|c3|fn_cobro_registrar(jsonb)|19e4702be1006807b154c906175eba9b|ed85b2d7|1010|0fcf968f
+F|c3|fn_cobro_anular(uuid,text)|40242441b79d2fbde84b422da9be3437|caadadac|1010|c03072d1
+F|c3|fn_cobro_devolver(uuid,date,text,text)|8bc50bfa7e6e8c83b55f027b3687c2d6|f602d0cd|1010|0367ae11
+F|c3|fn_anticipo_aplicar(uuid,bigint,text,date,boolean)|b0041cdd534af372d4deae992ea9bad1|88b74cfa|1010|d0fdcd70
+F|c3|fn_factura_anular(bigint,text,date)|b00c4987a23edeea8febef72d0a0bb56|e7a3d3a9|1010|27b3a01c
+F|c3|fn_horas_aprobar(uuid,date,date,jsonb)|1263debebc49b260762796f3bf735ab4|b60a97bd|1010|dfb8c1e5
+F|c3|fn_puente_devengo_corte(bigint[],date)|715103599bfff9b2548a314b393559dc|01355f99|0000|-
+F|c3|fn_puente_devengo_plan(text)|e0c56d7d4d59b8a182fd5f5be0950b94|3f1c43bf|0000|-
+F|c3|fn_horas_devengar(text)|8efee9b5a719e4f794bf35f79ed3b46a|cff39e16|1010|2258791d
+F|c3|fn_puente_periodos_devengo()|a634e1b66a8cdac5d1e7bfcadc3fb63f|4cfd3dc6|0000|-
+F|c3|fn_puente_asientos_jornal()|04728ce4d34ab6d44f45dd66b956c05d|db5497c8|0000|-
+F|c3|fn_puente_lineas_partida()|e69e042c534ba119a1b9ad012c28a84b|a46f48d3|0000|-
+F|c3|fn_recibo_anular(bigint,text)|b78d7b8f5ef8bf1740a0b8d657290d21|b1f9b547|1010|c08d5f61
+F|c3|fn_externo_anular(bigint,text)|f9b2d6b39b3cf28fb565b678ec2caeb9|86015829|1010|bdb89207
+F|c3|fn_recibo_desanular(bigint,text)|771fb79215b92e0e1e0102826dc24e7d|293f30a3|1010|985f340d
+F|c3|fn_puente_confirmar(text,bigint,text,text)|1124735f085dfa488f7d5d378373d92b|70bf3b6a|0000|-
+F|c3|fn_puentes_confirmar(text,bigint,text,text)|f53ffd81ebff6edc9f3466422be23474|def6ef7d|1010|885bd83d
+F|c3|fn_puentes_antes_del_corte(text,bigint,text)|dc90b57c0f0e7f58a569e151f5252a5e|f55607b4|1010|3d56a08b
+F|c3|fn_puentes_verificar()|f11c72345d47a541add415b4943e6fb9|75286855|1010|8bcb352e
+F|c3|fn_puente_version()|30948c877debbffe494d2d7f20c3df60|0cb6699d|0000|-
+S|c3|012badd0 01800c68 03752973 044f0b0f 058f4d1c 05b4cbed 06e46f81 075397b8
+S|c3|080ad853 0b7bf53e 0bc1ca7c 11094acd 11b1a932 12406e13 16b85dfd 1775cd7c
+S|c3|17fb70ca 19ff734a 1a486d17 1d828b35 229a1131 26bbd582 278a6ae3 2944b09a
+S|c3|2e22c607 3029f823 3127629d 317f3795 33befef1 33ff1c29 35be792b 366d7193
+S|c3|3682ca05 39766704 3c50ee2c 406e77d4 41b3342f 437c4414 45becdf0 471b2fcc
+S|c3|4973f20a 4a2ce2c5 4eca510c 4fed1b66 4ffb2adc 517844ae 520e4ae5 5311458b
+S|c3|5534c8f3 563e8970 5684894d 57dfc7ce 5a0c0b23 5ac1d6b1 5e8f77df 5fc9ac51
+S|c3|601ac29f 63d98202 63ff8776 6a0224b1 6d88a541 6fdab270 719f2b41 73a3e997
+S|c3|744447c5 759897b9 75d7b5d3 767e45a3 7810860c 7c87cf10 8113e7c4 85f12377
+S|c3|86c544ef 89810cb3 8bbfbf2a 9173b58d 92eb7e17 96a5a1b3 96dcb474 9ace451f
+S|c3|9cbd9b94 9d6d73fe a09c368f aa73ceaa ab4bd8b3 b1baf735 b5cfdbe1 b613e32c
+S|c3|b69e8388 b77e447c b89ccfae b8b85da8 bdfd58d1 be17f704 be862929 beacf21f
+S|c3|bfad7dab c3319e77 c4bc67b2 c4df66c8 c725736d c74b4450 c88a3ba7 c8ade8f3
+S|c3|ca6a896a d4f2c4e9 d66b93ec d8829c99 db2d87c3 dd93041a df32ac29 df96e557
+S|c3|e117e8a4 e151be48 e18d7bf9 e332d47a e3914d51 ea356d62 eba441bc ebd17f3b
+S|c3|efc5936a f23aad21 f8a69221 fa357530
+F|c6|fn_banco_vistas_ajenas()|f2cddf1c0511b655fc85e537ba6b5352|f63ea3f7|0000|-
+F|c6|fn_banco_version()|30948c877debbffe494d2d7f20c3df60|361c73cf|0000|689464b7
+F|c6|fn_banco_exigir_dueno()|f2d942b13bde527fc819d0c1f156e6a7|4dac32d9|0000|-
+F|c6|fn_banco_marca(text)|5e31a69d2dbe590763504905689a27b1|aa63fad3|0000|-
+F|c6|fn_banco_sello(text,text,date,date,numeric,text,text,text,text,text,text,text,uuid,integer,text)|3290e6078d2c3cc951baa945df459c15|9c961511|0000|-
+F|c6|fn_banco_guarda()|b345ecfffbbecc29979a38170001e77c|e450f614|0000|-
+F|c6|fn_banco_historial()|e815f9452ee08951efab8ecd05070395|07f31587|0000|-
+F|c6|fn_banco_limpio(text)|1656d356036e3fa85db533e2efa31535|28d16594|0000|-
+F|c6|fn_banco_entidades(text)|3f203d9bf0cf1189fac037c49b5062d5|d7600e3f|0000|-
+F|c6|fn_banco_norm(text)|33b6598f01f40aaa7eecb5432c663914|890a2ed7|0000|-
+F|c6|fn_banco_ofx_valor(text,text)|cca2dd75d80822d374b048b57988628e|b90a7663|0000|-
+F|c6|fn_banco_ofx_fecha(text,text)|1daf9f866428d7e3e7366ac4f36847ed|4c0236a4|0000|-
+F|c6|fn_banco_monto(text,text)|1669b116cccee20983476e1950503cd8|46059aab|0000|-
+F|c6|fn_banco_saldo_texto(text,text)|87bb276507e3c03c55d9ba637450af7a|ae5390fd|0000|-
+F|c6|fn_banco_ofx_leer(text)|3b4ca722bbaa209b72a9e3b01613b775|fe2662c9|0000|-
+F|c6|fn_banco_caja()|b737f41302fbb74352a876407fb01a8d|c3880be7|0000|-
+F|c6|fn_banco_es_propia(text)|3c25c071c4a48fa2ec3222c8069ebf2a|3bf41c97|0000|-
+F|c6|fn_banco_tipo_cuenta(text)|f35a16a7f2d54ead1ad38a00e69924c7|9d83ddf4|0000|-
+F|c6|fn_banco_dice(text,text)|c30ad9d54cd69b06feb2776b7269f28f|993ade37|0000|-
+F|c6|fn_banco_dice_nomina(text,text)|f5eeb7df5296f628a5cbad67a13324b7|8bca10a8|0010|a15ac0f5
+F|c6|fn_banco_otra_cuenta(text)|22f9b440b9ac493a2adf50a01679d270|432c8ec6|0000|-
+F|c6|fn_banco_otra_tarjeta(text)|1ab600286fc22667611e8a39547f8138|89c48816|0000|-
+F|c6|fn_banco_numero_de(text)|1489ef1a7bafc2de7035abf2bd6c1735|577a0cfa|0000|-
+F|c6|fn_banco_personal_de(text)|a704c4a41ea1aca9344143218275f007|2c06ee9a|0000|-
+F|c6|fn_banco_es_deuda(text)|0b6aee1312886618d0991b6f991f0bd6|2451e14f|0000|-
+F|c6|fn_banco_nombrado(text)|f7c32dafdd7fe4168c449f22e33e2e77|cedcc4d6|0000|-
+F|c6|fn_banco_emisor(text)|b85a7fc5916dd228080bfe36cc764a16|fdd1a4fc|0000|-
+F|c6|fn_banco_emisores_propios()|b1420169ffa6bee0c8d063e028fcdc27|ddea0cd3|0000|-
+F|c6|fn_banco_otro_lado(movimientos_banco)|c58e9de0b536e64d16badb59893d6cd5|23976484|0000|-
+F|c6|fn_banco_lados(jsonb,text,jsonb,text)|7afab96deacbfaa3a1031d5e6c9e2841|0ad27b89|0000|-
+F|c6|fn_banco_lados_linea(movimientos_banco,uuid)|f23e0bd18f4af0ed01215e4a50a4601a|d5b7a3fc|0000|-
+F|c6|fn_banco_dudosa(jsonb,text,text)|1c68ceb1e073f43c4a70a711f7df5b12|6e41a229|0000|-
+F|c6|fn_banco_transferencia_dudosa(movimientos_banco,text)|36f2d5ab3bc2ab159354795e5aa1ff62|177f22b3|0000|-
+F|c6|fn_banco_transferencia_motivo(movimientos_banco,text,jsonb)|8db58e58a8b802616f7590632d98030b|de440e01|0000|-
+F|c6|fn_banco_cobro_propia(movimientos_banco,text)|8fd9e95ae04d7b150f92afc73fe7a0ed|e793d787|0000|-
+F|c6|fn_banco_cobro_reclama(uuid)|df07029b68c13b53ddde61c631d5b599|dd2704a7|0000|-
+F|c6|fn_banco_libro_lado(uuid,text,text)|1a9430752a9461532b685da360334645|98f2de4f|0000|-
+F|c6|fn_banco_criterio(numeric,jsonb,jsonb)|00357ee6f9af5f1e24d12007c079d7c8|0e5e9863|0000|-
+F|c6|fn_banco_criterio_libro(movimientos_banco,uuid,text)|212e8e4ed221425f43e219a8bd4b626c|faf8c1e7|0000|-
+F|c6|fn_banco_criterio_casado(uuid)|77ff17c7cadbaf9d766ea5a06c7af49c|802eb223|0000|-
+F|c6|fn_banco_criterio_casados(text,date,date)|6e23c389cdd84c8bc6925e55d19cf6f3|02142ef2|0000|-
+F|c6|fn_banco_es_accionista(text)|d0ca9fd1d3b14a36b23fb91afa028db6|5b8dec7a|0000|-
+F|c6|fn_banco_deposito_explicado(movimientos_banco,jsonb)|25941ae81821a1dcff7efda791fb6aeb|b7da0c8b|0000|-
+F|c6|fn_banco_cheque_num(text,text)|47b469c0449d0d1d3d6d85d7436279b5|68c1f1f8|0000|-
+F|c6|fn_banco_nombra_alguien(text)|6e15d0ccaaa48e321bed55a24fbdc250|bff1c42e|0000|-
+F|c6|fn_banco_pagador_de(text)|8619cf22a789d5555c1de15c4fa44722|6b6dc56e|0010|6e674efe
+F|c6|fn_banco_pago_anonimo(text,text,text,text,text)|4aa64877b4c34e0b7a6930b563a044e4|c56a3758|0000|-
+F|c6|fn_banco_procesador(text)|fe0cc175f7261e472962bde77d7d812c|0072afaa|0000|-
+F|c6|fn_banco_intuit(text)|a00800d0a5e265b113b694558d95184c|8670df97|0000|e84ad78d
+F|c6|fn_banco_dia(date)|35ab6b276f6f2388f8c66d7bd3bc4cd1|130af1c4|0000|a542de3e
+F|c6|fn_banco_lista(text[])|829027985b28beba3ce336461e37ddfe|fd37855f|0000|c35f642f
+F|c6|fn_banco_comercio(text,text)|816402fbd8d59b3ffd3f4ebe7e814b79|6adc2f4d|0000|-
+F|c6|fn_banco_otro_total(numeric,text,numeric,text)|bb0ec4e6c104fbebac2d790ecd12a4f1|a6c88073|0000|-
+F|c6|fn_banco_fecha_compra(movimientos_banco)|201deb70ac6474d7b61ef74170ffc065|1b72216f|0000|-
+F|c6|fn_banco_obra_de(movimientos_banco,jsonb)|33dcc02399b1b6488d63ed41d8b6b437|42c2a8f9|0000|-
+F|c6|fn_banco_cuenta_resolver(text)|064b38385f33b343b55f82f00334d494|eccb0fc9|0000|-
+F|c6|fn_banco_cuenta_de(text,text,text,boolean)|ac8acb9d3e81a7d33be6bf710868e5a8|5e7d855a|0000|-
+F|c6|fn_banco_quitada(uuid)|e8837c9e1698a6591ebdd183b7299073|c2fac2cc|0000|-
+F|c6|fn_banco_importar_interno(text,text,text,text,text,text,jsonb,integer,boolean)|4686d2db710d31058721486ec8e133ed|a84e9fa6|0000|-
+F|c6|fn_banco_ya_importado(text,text)|e4a861d1fda9bf4bfc714706c0d493ab|0912f54b|0000|-
+F|c6|fn_banco_importar_ofx(text,text,text)|25e3a2a8d03d66e068e7d2a391c1176f|adbcb93a|1010|b7261f56
+F|c6|fn_banco_lote_filas(jsonb,text)|44ea776ab0bfa7db3f0f6ee2f7411805|93bdf49e|0000|-
+F|c6|fn_banco_importar_filas(jsonb)|16a7d6c333bd2ef69177d6b733ce0a1d|cae0f58a|1010|9961057b
+F|c6|fn_banco_archivo_retirar(uuid,text)|8e180b5a872d5181ffe821cb834fff19|92830ccb|0000|-
+F|c6|fn_banco_asiento(text,text,date,text,jsonb,jsonb)|f752494273d9dc8d86c57d6700aef435|ad8675a5|0000|-
+F|c6|fn_banco_asiento_edgar(text,text,date,text,jsonb,jsonb)|97be0021e458ca1af24de3da7f8bda22|a86441cc|0000|-
+F|c6|fn_banco_proc(movimientos_banco,text,text)|4d2ff2dc1ab99b3a835317c5cab2622d|a58353e5|0000|-
+F|c6|fn_banco_clase_de(uuid)|3f2c16fcb2f37c2558a56c56d187f382|7eb5672b|0000|-
+F|c6|fn_banco_transferencia_estado(uuid)|96654542b626b263075c4b85c09c10ff|ce51cc9b|0000|-
+F|c6|fn_banco_apertura_resolver(uuid)|8b7dfd444f2c41fc4af92ef0cbf3c6b9|edaabe3f|0000|-
+F|c6|fn_banco_transferencia_bloqueo(uuid,uuid)|cdc123f4dc7095d34fbd63f5ea4a24dc|93f3f3a3|0000|-
+F|c6|fn_banco_corte_entre(text,date,date)|4e5259f06044943fbef8033ab9d31d23|1c8a817b|0000|-
+F|c6|fn_banco_tr_fecha(date,text,date,text,numeric)|699d235a2a1cfa07ad0af5af6889c009|e03a0ebe|0000|-
+F|c6|fn_banco_casar_lineas(uuid,text,text,uuid,jsonb,text,boolean,boolean,text)|6ac409c69a10e1db93d17234bacf589e|8c54c0c8|0000|-
+F|c6|fn_banco_lineas_libres(text[],date)|b0134a6bb9b8261aff80ab9de1a3d6cd|bbcaf43a|0000|-
+F|c6|fn_banco_apertura_previas(text)|e23f308fa9d308cb88b2b62c762365a4|abd9e250|0000|-
+F|c6|fn_banco_pool(text[])|a91d90dc1fccc04c442e546bc78f66b9|91801775|0000|-
+F|c6|fn_banco_ventana(date,date,text,date,numeric,boolean,text,text,text)|ba32760151bb9351677e82be2f402cfd|1d04451e|0000|-
+F|c6|fn_banco_anexos_reversar(uuid,text)|edb8d376eec22ed6e17ea3c7b3c7bd8d|d28882e2|0000|-
+F|c6|fn_banco_sanar()|98efddab3c5a5fa73aca4921ea86bfce|555089a5|0000|-
+F|c6|fn_banco_transferencia_rehacer(uuid,date,text)|21ae71a71b8a282f158889b5a6ede665|6d0b8153|0000|-
+F|c6|fn_banco_contexto_facturas()|4dcf3183c715d445aee2fb11e3af9083|bd41c5ca|0000|-
+F|c6|fn_banco_contexto(boolean)|3cf6c3702027db8d4a3ef7e13f36d6c6|48981bc5|0000|-
+F|c6|fn_banco_firma()|dd16cc75adf8781597335ac12efaa7e6|baae086a|0000|-
+F|c6|fn_banco_prov_mira(movimientos_banco,text,jsonb)|fc2c30542c2ee42df9a8b59da3ea46a2|6187580d|0000|-
+F|c6|fn_banco_firma_mov(jsonb,text,numeric,boolean,jsonb,text,text,text,text,jsonb,jsonb)|e14ad47a4576878f55d3e59df02bedde|0795e4f9|0000|-
+F|c6|fn_banco_cuadra(jsonb,numeric)|765e61b71d8471935dc4e5bfdb0368b2|b0fdbb81|0000|-
+F|c6|fn_banco_apertura_opciones(movimientos_banco)|3352c4348965c085c7a07967787fb065|7b24b30d|0000|-
+F|c6|fn_banco_apertura_estado(text)|578a9aae57e66f74caf92fb5434724a2|9069101e|0000|-
+F|c6|fn_banco_apertura_aviso(movimientos_banco)|94345f2669aebb7ab0f9b26a6b90ed4c|69917582|0000|-
+F|c6|fn_banco_apertura_freno(movimientos_banco,text,text,text)|aaa7dbde054b99f6adcc66b6edce9224|0782174c|0000|-
+F|c6|fn_banco_partida_clave(date,numeric,text)|52a8f328edbbcd7c6faae1f2753b915e|cc6cf28a|0000|-
+F|c6|fn_banco_apertura_casadas(text,uuid)|528572967d3f543e4a3b285299914b1c|503fe328|0000|-
+F|c6|fn_banco_proponer_base(movimientos_banco,jsonb,jsonb,jsonb,jsonb)|7fa9b04218b7b73cdc09aa6d82062efa|3073ea30|0000|-
+F|c6|fn_banco_opcion_motivo(jsonb)|aa2e55cf29888188b82747afc5f76ae9|40f2415b|0000|-
+F|c6|fn_banco_opciones_principio(movimientos_banco,jsonb,jsonb)|77db36528bfb6fca7088fa956bdeb9f4|047ea9a6|0000|-
+F|c6|fn_banco_pago_qb_proponer(movimientos_banco,jsonb,jsonb)|20f5f8a5bf236241f935fd1a5b6a0409|c11129e4|0000|5418740f
+F|c6|fn_banco_pagador_proponer(movimientos_banco,jsonb,jsonb)|2407b113d2ad10ebeeba0953fb960796|88ed6980|0000|-
+F|c6|fn_banco_proponer(movimientos_banco,jsonb,jsonb,jsonb,jsonb)|22ab2fa1b37ba7c59c69f75b6fcc7a93|1a57469b|0000|-
+F|c6|fn_banco_tickets_llegados(text[],uuid,boolean)|398ba5a413c10db3c9ee0c249a7c6bdc|8f2e6661|0000|-
+F|c6|fn_banco_casar_transferencia(uuid,uuid,integer,text,boolean,text)|ce04384950d28a78556f2599342631f6|7efb0e23|0000|-
+F|c6|fn_banco_casar_interno(text,date,uuid,boolean)|6ee7205e6ab8a00e80043d75d2cf3f9d|3677ec8b|0000|-
+F|c6|fn_banco_resumen(uuid)|b50719b1a4550e69ef116cd30f4802da|b75db41b|0000|-
+F|c6|fn_banco_casar(uuid)|93992f10276443809292f4e809abc84f|627db7d8|1010|99892f61
+F|c6|fn_banco_casar_todo(text,date)|ca0613109d4255eb01c198ea1b9270da|fed38a25|1010|0b3c5939
+F|c6|fn_banco_tomar(uuid,boolean)|c86ad974600f4fa098ed57b5df4ca79f|ba732fe7|0000|-
+F|c6|fn_banco_lineas_de(uuid,text)|91d97af2c8c042fb7252bf6cc174a03e|07df6393|0000|-
+F|c6|fn_banco_cambiar_por_ticket(uuid,jsonb,text)|11ac7c3a7cceb1be8969d28d8b5444a2|3583461a|0000|-
+F|c6|fn_banco_unir_gasto(uuid,jsonb,text)|4f142dd33a5e30c017f8ebee9a2638de|c63666c9|0000|-
+F|c6|fn_banco_casar_con(uuid,jsonb,text)|cdc1c8d3bf23078ba16edfbef845fec5|cd32e4a2|1010|b91d741e
+F|c6|fn_banco_cobrar(uuid,jsonb,text)|32c1775f0094ac7ebae5868c8124b2de|9d45d65b|1010|f9440e81
+F|c6|fn_banco_pagar_proveedor(uuid,uuid,jsonb)|d3cc0f68df10367f066805512317dd78|ad63f14d|1010|0c6c3f12
+F|c6|fn_banco_transferencia(uuid,text,text)|7c5a9274b0ebe9e661b15c59bd5204b9|6432fa1d|1010|87377fb1
+F|c6|fn_banco_clasificar(uuid,jsonb,text)|fdf4ef0dbabe780a0cb51ef83620d1d1|184fc1c7|1010|a26d422f
+F|c6|fn_banco_ignorar(uuid,text)|e0d428244a76b7b7b1aa902dca454e10|2ea472fc|1010|c5898543
+F|c6|fn_banco_duplicado(uuid,boolean,text)|6315bd9eda1aa367f8fff5ad11cbb5ab|0579aa68|1010|215dc354
+F|c6|fn_banco_devolver(uuid,uuid,text)|5a1d98a27d9f4e60b793217d9b85eea2|a69bff2d|1010|133ece1c
+F|c6|fn_banco_nomina(uuid,jsonb,text)|cc0f34f7e0d53101433f422ffe7b986c|28f6b273|0000|50a1398c
+F|c6|fn_banco_descasar_interno(uuid,text)|fa45c295f328f29f2f085b839956b626|c255e8c4|0000|-
+F|c6|fn_banco_descasar(uuid,text)|550bcee8d619a680a81ef5ddac9cb1aa|f0174cf7|1010|6aaee997
+F|c6|fn_banco_descriptor(text,text,text,text)|e55477b313cb3487033d3968d36c2c83|00e4ce51|0000|2325d9bd
+F|c6|fn_banco_cuenta_personal(text,text,boolean,text)|6d8227227622d14b980df3e63e745f66|bffd1536|0000|71637f6f
+F|c6|fn_banco_pagador_alta(uuid,text,text)|8558fe18034ac16523289c656058ce89|3e5c7d6b|0010|6d3eab1e
+F|c6|fn_banco_pagador_baja(uuid,text)|5c07d76fcc9b0ca23332f0262f31f987|4fad954e|0010|f2774db1
+F|c6|fn_banco_clave(text,text,uuid,integer,text,numeric)|7ebdfef6b215338c34966f406fd23851|79618a1f|0000|-
+F|c6|fn_conciliacion_items(text,date,boolean)|046c4d409e943b8e62a544bc8e872faa|fed5cd37|0000|-
+F|c6|fn_banco_saldo_libros(text,date)|38bec99126f7fdc7b8ca12ed9963cb9c|97885e5f|0000|-
+F|c6|fn_conciliacion_huella(uuid)|44fdad438780471fb51a20335a0071f0|fb10cec2|0000|-
+F|c6|fn_banco_apertura_filas(text)|91988d4d381c809d5cac585830c81346|55257974|0000|-
+F|c6|fn_conciliacion_recalcular(uuid)|ca585387033580055d85ab41a356cb86|46926180|0000|-
+F|c6|fn_conciliacion_corte_tramo(text,date,date)|af3c6687e6a177a457b9f7402db6ab5e|a19691d2|0000|b66303a3
+F|c6|fn_conciliacion_corte(text,date,jsonb)|e5b4974df46036889516c87bce375149|fe92f9de|0000|57ff292a
+F|c6|fn_conciliar(text,date,text)|15e7664eb65d32a1dd52c1cbf1900623|8a7e4dea|1010|9c44b5ed
+F|c6|fn_conciliacion_partida(uuid,text,text)|a583f012aa3b2a00a624c2c8448c26b5|d354303d|1010|8fb34667
+F|c6|fn_conciliacion_saldo(uuid,text,text)|9f61aa522054720c299c8d93e31382ac|6f24e306|0000|-
+F|c6|fn_conciliacion_confirmar(uuid)|18c73e67ab05e8b41e5772af9db651d0|1f6e131e|1010|725cf9bf
+F|c6|fn_conciliacion_reabrir(uuid,text)|960a904360ca147f0db3ec0b6f110cf9|859081d5|1010|c99cff86
+F|c6|fn_conciliacion_anular(uuid,text)|a400dd569dbe53e5bff94f204b99b6a0|cec6ef0c|0000|e9ea891b
+F|c6|fn_conciliacion_apertura(text,text,jsonb,text)|c0e81b15970629d411feff14141971ab|871d7c48|1010|0eab628b
+F|c6|fn_prestamo_saldo(uuid,date)|3d4773222c3dcee1f046774ca029b926|ea4366a5|0000|-
+F|c6|fn_prestamo_periodo(integer,text)|6220c9321e59e70795a7ceb4a4895424|a9280aa8|0000|-
+F|c6|fn_prestamo_particion(uuid,date,numeric)|97d261c78f20604347a137c106c52c59|f5993e31|0000|-
+F|c6|fn_prestamo_guardar(jsonb)|da94ae117c896d98001599bc9cf70a24|abe7159a|0000|3d94e9de
+F|c6|fn_prestamo_propuestas_rehacer(uuid)|4298a226bc45691ac4833a3ee59a2984|63510dbd|0000|-
+F|c6|fn_prestamo_cuota(uuid,uuid,date,text,text,text,text)|dea33fa44756d9a0d4ae4f462899f0ef|df6d5353|1010|b387d00b
+F|c6|fn_prestamo_cuota_anular(uuid,text)|467314a926d8c524ea61ae468d467d40|756e109a|0000|d151edd7
+F|c6|fn_prepagado_acumulado(numeric,date,date,date,date,numeric)|9e5bf01522ead99d11e35381f6c92c09|d03ac458|0000|-
+F|c6|fn_prepagado_meta(prepagados,date,date)|f767eb0a54a89b203c07a7547a498735|053838f2|0000|-
+F|c6|fn_prepagado_grupo(text)|be818d4b1651011ce66280aee537ff44|2ffb6840|0000|-
+F|c6|fn_prepagado_guardar(jsonb)|11f27a3b43ca5ccba4e5d2c06b98ebe7|754ceefd|0000|c7231cd5
+F|c6|fn_prepagados_amortizar(text)|0fbec76f353c3bb5d1765ef47478b12e|01c59749|1010|db9b3495
+F|c6|fn_banco_papel_nomina()|4d12865355ad3f84627ca6d774034b93|c3807490|0010|3efd60de
+F|c6|fn_banco_huellas_calcular()|a64d99c4c34f2a22d2574d4c28db29e5|bb0261f5|0000|-
+F|c6|fn_banco_huellas_sellar()|952e733612a1873475665414bfb44b2e|da810427|0000|-
+F|c6|fn_banco_control(text,text[])|604d22168c09c7338ba6a335fee14501|6a8f9086|0010|0391017f
+F|c6|fn_banco_verificar(text[])|7ae09a80e57e52f6259333e178198323|0bc7d75e|0000|4de84519
+S|c6|03b54ef9 04cfe385 0615bce5 068be53f 076f9f1f 08ca8cb3 0ac1720b 0db12831
+S|c6|0f21a180 0fb81d41 11fb3883 14d1b14f 150e4a6d 155a4b49 188824dd 18972159
+S|c6|18a88f97 190a7992 1aca30cf 1b3859a6 1ca9e7dc 21b97d5f 2d9494f8 2e570bbc
+S|c6|2f4a5118 30c6c140 33491cd4 33ac9a8e 33c4c236 35837ddd 38f14d03 39e8924a
+S|c6|3e50ed0d 3f5da442 4338cdd9 4348717a 44fb9afc 4881ba28 5427ab0a 574466a5
+S|c6|575a1fd9 595a6655 596ad5b5 5ece6c89 6531987e 665b0ff3 697cdfd1 6c306129
+S|c6|6d2a39a2 6f56a188 71294ac5 71baf7e8 7c94d8ea 7ebae85b 7fe0cce0 854e17b9
+S|c6|888d0ceb 88f31fe9 89c4e7b5 8a28925c 8b4227ca 8e15bf49 8e9810e6 90de8dda
+S|c6|925eba17 92e8c831 93b8af67 9777734e 9b38fb32 9bc88f01 9c65d9d5 a0c9c02a
+S|c6|a15b6843 a6710f9a a7c5b2a5 aa5c6a04 b0098e06 b1eb58f4 b3bfc62f b4d5246a
+S|c6|b524609f b5a85add b77af430 b81cb176 b909c6f3 bcfa8eba bdbffd80 c0743f7f
+S|c6|c0ac449a c24399a9 c29e6829 c8b64111 ccb213de ce5eef1d d11ab8a5 d6965a0d
+S|c6|d729bd4c d818f0dd d9e6f40a dad08656 db8ad6d6 e1ccbab1 e34e6e6a e4c42511
+S|c6|e832a18a e83b84d8 eaa2334b ed19513c ef983cea f7198a69 f867f27b fa13d2f4
+S|c6|fad8df4c fbfee6fa fce858e9 fd4ec553 fd98a5a1
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|d41d8cd9 27aec0f4 92e3a5ee 1f5f65f7 24073941 b0cb4d74 89bdae6b 10b6fffa 9547631c 6929e20a 05cb2388 8e0baa05 7b7d39a6 7ed164b6
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|b97a9c5a acf2ee23 59a96891 39036c6d de159a28 c5ffb449 3b6e335f e13e9564 3df36923 eb95c11d 75652711 39ae7dad 8666b796 26a6e29a
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|9029e8d0 99487068 a711633c 3ee7a1f7 437a285b 99ed83d8 76392ad9 a3bddc54 4c241104 b0f96c2d d8b769d7 4188e973 30727bce 30b0e73f
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|26eea90c 6d3d9d4d 523ef585 5b19c6fb 6a478799 3fac89dc 9889fc81 a4da4570 2d588c5d ec12ac9a 8c17841b c8014671 eeda87a2 e3085512
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|c15f1ff3 e8009674 d5e4c48e 1d56be50 6167b55b 411115cd 5fd63332 119328b7 1416df9a 8d589afa 3896fcc6 badeaea3 6a78539c 20f6f48c
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|9cdbbcf9 0a230373 ad7742c1 9a2f14c3 61b028e5 dbfbf490 9a2f14c3 df61f641 da2a1395 55e723a6 672258de d41d8cd9 a90bf35e 01c84e5a
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|3bbe09e4 fa8a2a47 212b8848 5a23fe66 89279268 5e7bfa07 081ec8d5 1bc2073b 0e5c9ae9 b56f9e6c be8966f3 5ab2c384 e3c1d4cc cc519a7f
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|302b6fe2 b771ce0d cd9ee6ef 33bf2782 f4474c42 fae811b2 5b9e1aef ea39e2d9 4a58986b f23eba59 46db2fdf 1f9598cc 5d22c00a 06f5e83d
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|5f08df4c 0675b8b7 4dfae506 72a63b9f f0d5578a e1b89bba 10f51869 9d264acd 813a912b a0e3c48f 0237362e 490e1a63 00889dd3 412ef165
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|ed7756dc 2222a7f1 fb7d0dc9 d41d8cd9 6d0f0cb0 1fc38a1b d8296e89 d14a948a 82289260 5497e524 d41d8cd9 28bc3842 6bb3d088 65e22fce
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|ebf32f56 1eb6adb4 815ae57e 0bf030bb 380501fc 814f56a2 872c953c 815ae57e 0bf030bb 380501fc 3bd3e133 4124b32d ea3e5298 0ee5dc3e
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|5dd1cacc 030d6174 a34c9abf 65d3bdc0 11210b17 c50fc1b2 2206e18a ce8ec79c 772f0ef0 81706c89 c620607c ec50baff c43e374a 6c2b11b2
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|04deccf0 beaf56a3 eb180108 bb72d797 56615273 b9550d43 2ba3ddbd 2544af58 9c530654 b43b4120 cdb52e0b f6b14334 6c2b11b2 c1e74965
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|d34c4bce 73a565b3 7fb3b4b2 5aa05684 e22b4deb 6c2b11b2 a81d29b6 d41d8cd9 9786e03d de45ad25 269a1120 88ff5355 3fcba6bc 90d8eb96
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|4c2137d5 6b1fb63a 134587f1 65e22fce 98927690 2997e32e 21f8c9dc 1c8ff703 f1525257 ad6921fc f83234c2 1e35c03c 4bb1a2ad bbcac5b0
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|53e18db0 7c18aadc fca0b923 95219981 a5000eaa 17e769ad 4ca61ab4 4d4f6c4d 04905eeb 4446e701 955bbb03 1250de9f 68b82676 138f5fb7
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|5a63992d 34d4867b c3080040 e6c8ff6c d27ae502 53d36c4e a7f2ed91 1aa04f5d bb193de2 d19eb453 044cf3df b103dcc3 26d26444 906c9ab0
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|0f2ddefd 7d1c48b5 8643c25d d044e61f 4f2f1198 217bde38 62378630 eae2264d 657a2151 01c2ef7b 8fc7db2e e7e7f491 9d79fbf0 121bf0d7
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|4db7b704 c54efbd3 ea6e8025 31127806 ac85f5b4 f44ac814 5ccec3e8 a2a3ea22 db67abdd 4b430572 2c00cf06 40b8e693 c18c1851 fb554219
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|b1b6ad9f caab077e af017e72 772f0ef0 81706c89 c620607c ec50baff c43e374a 6c2b11b2 ba098349 646bb141 7d3d7357 cc70f3c6 4e6e81d1
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|a51bc260 8731bde3 002e9ff0 e3d18e53 5ec0eebc 05f8a5df beaeb828 2db12168 aeb35790 f4f13cf9 9c530654 ded33bb8 83e0da97 6138866f
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|370f5955 85c480c6 9c530654 b43b4120 6c2d1d23 f6b14334 5ff13b18 a2e923a9 b25f5564 f3dcb553 0523fd6b dbe97189 9c530654 f67eb1ae
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|988a8203 6acbdb99 6602d17e 41747baf c7e60c1b aaf17095 0a7da1dc e5252cbc c9f5cef7 24371493 87b98d65 c755a976 a6907d68 9b5ce34c
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|5e243cae 1f950908 66ababe6 9c530654 41747baf 6c2b11b2 f4f13cf9 2312bd49 b9f57633 68537362 3db8c322 eb4e5081 3554baa9 fd33b583
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|28e9a4a6 223b8988 17d26dc5 8152f7f3 21035e64 da29f329 6e85a86f 5a2c3e80 1926aa60 f7b6cf1b 6c2b11b2 3f4f7270 82058776 a81d29b6
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|d41d8cd9 269a1120 88ff5355 3fcba6bc 90d8eb96 4c2137d5 964262e8 74d22ac3 add87399 95c061a6 fb806ed2 ed3a80a3 63121238 a3a7465b
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|8118ba71 9b889db3 f4f6c46b 3d13ba0f 71ac84f9 3b8041e9 93bc3742 77cd10d0 e19bfaa2 524fd812 36ca3abc dc8ebee9 c472b43e 4763014b
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|ea10a43a 86f009b4 d5144c11 3a33b9a2 e29bb846 97f457f2 1fbbbcec 5d715ab7 182a4513 bdf94dd3 8d633c4d d41d8cd9 269a1120 88ff5355
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|3fcba6bc 90d8eb96 4c2137d5 293d17fe 914806cf 65e22fce 98927690 a6228bd4 1c8ff703 5c88b154 12aed09b e8412784 2b3cfc76 b60d49ca
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|f2c06214 fbbad144 91df0b77 8150f006 9b95e0f0 af9d490e d7bdfd72 6a9c5424 0708787a 160661f7 1fc1f8ce 3caf2418 972d207a 59dbbeb2
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|39257e08 c8fae73d df27563d 772f0ef0 81706c89 c620607c ec50baff c43e374a 6c2b11b2 49fedb20 1451478b c83bc413 82058776 a81d29b6
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|d41d8cd9 269a1120 88ff5355 3fcba6bc 90d8eb96 4c2137d5 7ccb73ae 7613d979 ca72e9fc 9c6d2a28 e183b51b 2858e015 24eebbb9 a3bb84a2
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|8616110b de46f2c5 65e22fce 98927690 a6228bd4 015f34fb bfb2ee74 a4d611c3 b3fc7c6f c41e8e80 1825f0d6 9530a17f 2ed67248 09bdf9bb
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|7a56629c 193745c9 972d207a 3b670f8c 4bad025a 90735a06 f7968e7c 15e18f7d 1d655175 c23e611d edf9cc15 f7968e7c 15e18f7d ebfc4788
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|ee54e22f 26749f8a 30416e45 3b330fbe 796c51e4 8d3ebc7f 178e2d46 c7dd9681 e80f1b2e e7486657 a8cd0b53 585e28ba 45bffa99 772f0ef0
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|81706c89 c620607c ec50baff c43e374a 6c2b11b2 f49a6eca 719d919f f387d753 5807c3ee 70eb6388 6c2b11b2 dac8fdfb f75a86b3 16aeb7d1
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|82058776 a81d29b6 d41d8cd9 05a9b488 0f5312a6 fe9ed162 9e9223be 39e1e4ed 893c4f2b b1927029 48b91332 32b0f13e d61cb41a d2d83cec
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|9368a22f 126e4582 cf44dfd8 269a1120 88ff5355 3fcba6bc 90d8eb96 4c2137d5 972fb07c 0f62fb1d 3b83dadb ba06fb2f 62dc3b9d e9006090
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|79f5ceaa f71b9b46 7806c1da c81ffffa bf1a8709 51cb2149 c27df0af 5945bccd 49eaf17f d82cd6d5 c81a8101 687c0f4c 530f76de 6c2b11b2
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|90ace72b 9e45e4ee 925b1900 b7626efd 4167acb2 026edc22 ea9aaf98 2222a7f1 34a7fcf9 3592848c 3dbccfe0 acea5bcc 0611730c d8fa9928
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|73f31a71 9690c577 64392ed5 89b394a7 15a3161b 5b09e941 911e11e1 13b93dc6 ccbb8a2b 0957f722 2852154c 39d883da 411e1f44 ba971850
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|7f43b2bd 51d28d3e f6b14334 348dc1a0 e78c6197 5d0d9662 65645232 c9714338 7fbee81a 47b0a838 9c530654 5c4ff83c fb5ca3e1 2e0bea78
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|f6b14334 3ba5cb67 94c11dc4 377d8d48 e22b4deb 62218e33 4c2137d5 d41d8cd9 485e8d88 c6dde3b1 3fe8aa7b a6128c17 f751faed ac3d5e1a
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|0450b11e bab89eaa b3543987 b587fefa e735c36b 8f125570 a84b7436 2eb05175 24f2ad72 4fcd7e8b 8dcb23bc 905fa8fc 0baa00b9 a6acea54
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|6e62e4a9 cf2fec1e 615bcfdc 2bf3e0e2 269a1120 88ff5355 3fcba6bc 90d8eb96 4c2137d5 65e22fce be9599a1 661fdd3d c34818b5 6e619bae
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|adc17b52 046f4ffe c3f05156 d28e9105 5468facf 4e81fc39 e8057dd1 bc41b668 05583f62 a6bffb86 70ee05a9 5c12ea1c 5d17a11d 35faeca5
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|c60b0067 e754aee8 fb6065fa a5201cc9 d522a194 9744c037 2ad42bbe 59969dd5 b3210f47 536f99be 468c3a06 e78c8efe 972d207a 10cbd01b
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|a888355a 37c9750c f9709db7 dd23b4da d39456c5 e8d0fb12 ef1ffa2c dac264b5 852304f3 43ae9103 1907d5ff 7aa40bf4 6db9ad1d cc7c078e
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|e21121c2 3c9ef926 9c3b2c01 9ccaca33 90dcaa26 419a106e 79e50e6f 75f3eddf 772f0ef0 81706c89 c620607c ec50baff c43e374a 6c2b11b2
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|8aea4286 8c8fb64a 1828dc88 57306e61 0884f1c7 21f9ad0a cb8be1d1 20c8d24e 662d0790 4f75721c dc3e2840 1f429ebb 5b93c006 7b3812eb
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|79f0e414 20e5199d d6b79c7f 13098b17 22f25843 ec6f37cf 3b51f376 bd618abc 0c2f7b83 20c84566 da66c984 633babb4 82058776 a81d29b6
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|d41d8cd9 c2208c09 1136db81 49884444 7cc8aac2 383c5e58 11000dba 269a1120 88ff5355 3fcba6bc 90d8eb96 4c2137d5 65e22fce bdf0bd84
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|04228a0c fa69dbb9 56d9d584 e5b2fc38 e645363e 6805d175 c850eb4d 0c5e6fbd fa5f2f0d 7709a88d fa63c876 e0214f4e 47bc495d d5a2d2f2
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|a16744cc 38df2649 38de9e83 66ca737c c1bb6d7a 6cbd27ef 774dff23 6fc32d81 658923ae 2fc50988 8a94d6a1 772f0ef0 81706c89 c620607c
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|ec50baff c43e374a 6c2b11b2 e4463200 1dc5a4b3 7b739f9b f0c65090 3529804f 7b3812eb 5878556b d1df2d89 34f19df9 0cc694a3 3b51f376
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|31fd2cc9 8a324bf8 9b749ff6 82058776 a81d29b6 d41d8cd9 f5035f5a b489b364 d41d8cd9 e02e46c6 d1879268 d6b43721 e3645075 29a309c1
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|046cc62b b4003259 d9ca20a1 a626be76 fd68bc86 fb9558f4 3390c596 8f8adcd2 e29bb846 97f457f2 208ead73 6b6fbb8f 33816e28 b474ba77
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|1c0a6abc 0299664d 46ec0553 52573747 530b4901 9b98d509 c03d0ab9 4b727963 e651230e d8d34aeb b4d10319 ac946ab5 c292222a 413fa879
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|a20517c6 c862f201 3ef10811 b46c26a7 0aa03772 54413e52 6b6d50ec 3aa925e8 bb8f2f23 629f50d4 8e81ba69 6a8a260e d4cb5603 ca8ce8ab
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|3ec1e2ee 2d667b0c 73e461a6 cc1535f3 8a9c490f 019930de a5c193df 887f7c46 a3ac137c 8caccc3d 89d8a57b 221f45b9 2f0568a9 8be2abd8
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|e28100cd 9408fa0d a21b3d78 dc3f07f7 5c85fca2 1f3ff4f1 9c3fb66a 305cb6b2 ad15749a 8754849f 4f9468bd e3c0a4bc b35c54fb 5c4e96ba
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|2af625c1 d43617d2 cb9dd952 a49d26d8 169d98a7 c2d37e03 d4e4e746 8c3a93e9 630798ed 9daec787 de9ca7e3 adea0005 bfb843d6 c2c1a7bf
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|681f2aac bddbe793 dbb1f4bb c7f00ffd 5c6625eb 65d32873 c560eaff 13b17e8e a903f771 02e3bb36 1ed71f6a a3d00a4f 533baa24 9c3fb66a
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|305cb6b2 ad15749a 7aef4060 a0d6cdb4 e3c0a4bc 9de66f20 4d29c922 51b3d679 f7ad967b dd308ebd 44727a3c 06300f69 c2d37e03 525fc348
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|117f50f6 52616a16 9118a54e 6375b26c d85213bd 58412828 b21178ef b4923dac 6abef81c 0318f296 b06ffd4a a7ea495b 4174a857 823ade45
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|99ee83d4 0fd81e50 8e0cb07d 42def853 7a374165 f3818799 315eab2d 4061e89e cd6b30da 83ae5f32 0b6db134 ae44d01a 9eac558f 225c6d53
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|c28a352d 162bc40d 69e5fa65 4e27f99c 42d8d7f2 ffd80f5c b4f0f9c4 52094983 99973e32 b23d7ff4 d635697e d6f2a70f 74f9ae42 adbae487
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|5831a378 c245193a eaf3805d cd72ae8c 207f89bf 02ae8c99 f9a08044 ce9f69e9 9154e5c1 2dab695c 9e5444d8 68b93c4d 5f4d2d45 e5758de5
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|ce9281f0 fd3a4c75 39788e4d a4c4a692 571e10b3 b592f9ab 6abd9f55 f72ad77e 79ea5df6 a51db90a 561069da 0abc495a c288b634 ddf7439d
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|9704034a e7439d11 eae3928e 933e22c7 567bd56e 0e3a8568 10c9b8a0 e26ead77 462ffcc0 d6d4f4c3 2fa14ed3 d2a15ead 18956b1a 3191b3ba
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|311ba34c 47e647d5 263a8e86 26cabdba b302d91a 1acbcd1d 2d530899 9f14fe8d 717c816b efc74f06 9c91d078 23d03db3 cedffd92 a4783078
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|ed7098c2 e02aa0dc 21b77e25 39788e4d cf1fae50 082d1569 d8c541d8 11fb384e 2d5ccdfb 4acebc9c d7949431 5b8253cc 7eb3a84b cb224184
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|64461cd7 bac87382 63b8bbc7 11cc0fbc acdaa3b4 f5411a0a 13dba1c9 38739990 3e179a19 83428bc9 ae3f88a6 6c2b11b2 4dc88e61 4c2137d5
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|9178ab7b d5e444eb 4c2137d5 29804ccf e1faf219 f61c88e4 6347406b 4c2137d5 92179ef7 8d42d4ae 7e5f4acd 8696b15a 026e0799 346a61ac
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|6e6d89cc e0648071 8426ff7f ed115b82 dccb7bad a65ebd92 10bd192f 5d8ae6ca 7e81d19a 4f8e46c6 7ac6866d a57cad0a a61a2978 5db62547
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|ef7d3248 9dd21d7f 7e6e6f92 6be630d9 d422a5d0 39c00dfe 4c2137d5 b489b364 508d6bdd d41d8cd9 47e929b5 d68af17e a0c969f3 bfb2f1e4
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|141c8150 1473e3d1 de389ce5 f7bec84e 2d109dc2 eae53f89 2a3e93c9 abec32cf 16576ea8 38ff535d 7c2ccc72 c8bd62c6 e89684fa 581bb588
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|bad625d6 50313bab 3e86e716 a2e23bc2 d786af20 082d1569 b94c0b69 753b2659 9dcf423a e74f03fa 11fb384e 2d5ccdfb 35e6173b 00cdc0ee
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|511265b8 c3bbf662 2b62d517 f2500a40 8ffe96c8 17abcd35 aa6de81f 9e8f1a96 198cb981 03ab60a1 0333e54e bb66662a a68e8b79 021197a7
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|ac21be61 d2eee404 8cf23a4a 81912477 3ffbf84f 6c5a4939 8ad05b0b 73724347 d471081f 1ed2ebff eeb53eab fe5e28af c57d5f47 12057e4b
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|1b616295 a6e6f2b2 b4c3728d 31516088 c824e8f4 27f6fe98 bde7fc8e 992ce612 bc373eba 81b75a7c fbbae86a 0ff0365a 6d0271ee c4b1b94d
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|980de179 fac2a6d6 d33244dc f5c00432 da6c4ffe 116425b3 5bc5179f bcc4abda da2b2912 376c7967 cab50471 94cc811f 22ece675 64716a56
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|30d12f21 1d886cf8 f4c62ee3 8eda0868 155998c0 994aaf83 217ae0c2 4f20bf81 b619c820 9d9c0a67 5d9de499 1b0228ea 4a4c2fe3 d4e5ee1a
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|7c674b72 9b70af7f 04bc7fa3 edaf4cd8 d59b3eda cecc2676 f1e70773 726b765a 4c2137d5 d1861073 6be630d9 ed77d06d 39c00dfe 4c2137d5
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|b489b364 9a2f14c3 d41d8cd9 ca51317e 285c7295 ad00e07b 966b5da9 6cdf7443 9a2f14c3 5fd1b7d7 89292438 af1fa4af 53edf44c cfcda7ae
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|c024e6bb 61d88dd5 eda15174 1e93eec7 3c5b9da2 4951e045 25c73df7 caecece1 9ba6556c bc324db8 b60735b0 22d5dd07 5ae991f7 62f4abf1
+L|c6|fn_banco_casar_interno(text,date,uuid,boolean)|72af1533 06eb7508 7d133791 f83db8ab bbc3aa8f 50120fb5 6ce286d9
+L|c6|fn_banco_control(text,text[])|d41d8cd9 27aec0f4 4d42e2a8 98b7f88e 7078dd5b 2e518e15 414e61e8 70342ac0 92f92b6f dffb0f03 a43cbc85 94ab5760 16d4fd24 7b08dbe6
+L|c6|fn_banco_control(text,text[])|df3061c9 00df7d18 c02b1a56 1c8efec1 f2e9aca4 7b08dbe6 85911c9d 1d7e76a2 ae9eeb1e 01201c1e f30de017 63d14521 f8a994c7 a243ad8f
+L|c6|fn_banco_control(text,text[])|ff69db80 5ba03040 f646372c ddbebb05 bb366955 e5d53312 050f0356 495add96 b19d0859 15fd6724 7c211e8b b85e921e 176f9bee d7b39dac
+L|c6|fn_banco_control(text,text[])|4fdf9cf1 f2bacb1b 5095fabc a733304b b2194cee 30228ccd 6c13220f 663e144c dd986fa0 50f2d25f 5310a1e8 75771351 1ece9911 32e4201f
+L|c6|fn_banco_control(text,text[])|bdbcf832 e45de694 951969d9 404f8aef 15e4a24f 5a94c738 739f32ba 4c45ccfe 6724568b a59a21ef df53ac78 111fdfcf 50a2f964 41412057
+L|c6|fn_banco_control(text,text[])|591c19e0 525f5c14 d09fc9e6 bc442a8a 8bcac9ec fcda9d26 aea49272 1845dedc 5c09048d a62e73a3 ef7807b4 1965ecba 83deab25 b67afec1
+L|c6|fn_banco_control(text,text[])|1d4c3d35 7b2ea48c c808e0f2 639fce37 078bcb7c 19c5a886 33440e5d a528aca8 1aadc4c6 8d589afa 0f3bca8f 43620db0 c9009d2a 3a6558d1
+L|c6|fn_banco_control(text,text[])|9a2f14c3 0750b831 c036f571 15f2fc2b c8ba029e b1985ffe 8b75430c beb5db37 2e01f926 a370e628 9fdd8d73 39788e4d 27ac8d8d 9a2f14c3
+L|c6|fn_banco_control(text,text[])|d41d8cd9 e24dbaee b84584d5 043b85ce d6b6efe3 e75f17b6 8bb8ecbf 9a2f14c3 e8355d17 79aeb514 ec7bcf07 4fc769b6 445da282 cf3359f2
+L|c6|fn_banco_control(text,text[])|8bb8ecbf 3cbb6827 94a049d4 395a5286 94838819 88375089 d41d8cd9 8676c30d efeb24f9 29d53b83 cf291df6 ac9a5960 81a392bc 6249c108
+L|c6|fn_banco_control(text,text[])|8dd2a127 59bd7c70 f97b25cb bcdd0edf dab4a872 0240014a 054cd7bb 3cbd2d35 fe774ce6 7cfb4d47 b0428398 a96fb156 6663e9bf e53bf818
+L|c6|fn_banco_control(text,text[])|2d5b6650 f4bcb1a4 4cd27e26 48d7d2be 108930e0 4a0db494 4024906e e55c5719 42eee585 19a7d533 415e7bc7 39173c34 8ea904e7 55109e87
+L|c6|fn_banco_control(text,text[])|63261025 2e233dc7 6461825c c549204c 221057c0 141dca72 16a20945 8f38b6c9 40253c50 2e338d44 154cb067 7dfeb426 758ec5c7 abcc2755
+L|c6|fn_banco_control(text,text[])|45c4b602 88152e1a 72ff5e94 18189200 7f1b64cc 8bb8ecbf 3cbb6827 d41d8cd9 c8250b57 cea52aa6 f11bf562 a597c06e fd18cf4a 22d96a02
+L|c6|fn_banco_control(text,text[])|3ee51a67 e94a84f7 de4c8baf a0ac64b0 8fd1ef79 d0a4735b de4c8baf fc060198 60493822 38d0915e f51c8921 5307e42e 7b879d66 e4e75bce
+L|c6|fn_banco_control(text,text[])|23e88fb5 495578a1 94db9a2d f8ddb27b de4c8baf 3282ecf1 953b9ca9 67b18b6d 96b9d567 501e1909 22d96a02 189f6d3b 9ad8d36c 4e1b4751
+L|c6|fn_banco_control(text,text[])|0a3465ee 9e1cbca2 07a876e9 11410cf5 de4c8baf e2b1a429 7cab6e7b 758d1e23 6cf3e046 59ec7378 c2b1b315 8decfc15 4b847ea8 332667cb
+L|c6|fn_banco_control(text,text[])|f04566dc b2321d2c a2c80a8e 1c8d45ca 1c4c2fa2 d0a40e50 284a932f 4711aa9a b8e8755a bf68f14d f038f121 6eb0ef24 d39fa284 cf6928e1
+L|c6|fn_banco_control(text,text[])|dc802ffc dc8bddd5 d10bcf84 4f2a4c30 8bb8ecbf 9a2f14c3 d41d8cd9 1a9554cc 0bd094b9 d88913a3 fbd1798c 384fdec3 79eaa1b8 9f80d2b0
+L|c6|fn_banco_control(text,text[])|a597c06e 478bd804 6eaa08f2 84523d4f bc8b3fad 816400c3 683be5d3 773372e0 7596d8e6 2d27d0d5 c8815c2a 290fadd6 16b07291 b3c97c7d
+L|c6|fn_banco_control(text,text[])|527e7479 bcfee764 eec1fbc8 7c617e0d 8afb7539 2e86f2bf 9a119d79 eeb63d26 ffa71ca8 ff049867 30e858e6 11282ed8 bf5d3491 5a3edb5b
+L|c6|fn_banco_control(text,text[])|04efb05b e69113d2 517e7f48 2cb43774 ed251181 f9fdc287 de4c8baf 6b25fb4d e0eb89fd 00c6f250 0f3ff7fc cb225f7c a529c6ca bc13ddfa
+L|c6|fn_banco_control(text,text[])|fcf9bb08 ffd46451 661b5841 079dd4c2 7ed8e400 0efe4613 f07148bf 53972b47 6fd3b09c de741997 ea0bc68c 1ca99e3b 2f76009e 6fd6cab5
+L|c6|fn_banco_control(text,text[])|9ce499ae 50601fab 9e6ad94b cc316f4a 8670c60c da6eccff 3898d528 0053de37 c23631b7 66db4289 960ab429 9f457c5f f37286ea eca8b079
+L|c6|fn_banco_control(text,text[])|8bd26989 ef02174d 14165beb 6116da6b 9ea0bde2 292ef247 f7d1f141 c0257a1d ba8d6386 ec00ab7c 8b1ea923 7a349028 85ba4bdc 76b62fd4
+L|c6|fn_banco_control(text,text[])|c3ba0cae 5f61a262 196c4a77 fbd390f0 b0fece8d 384f7a35 d12290dc 263ee588 a8e1e831 14bf50d8 527e7479 2a69f100 705f086e bcfee764
+L|c6|fn_banco_control(text,text[])|fca5289d e573dc13 d861165f c2585d2d c934398d 9a620774 4767be51 2f7f0f90 e8d58f5c ee51cc6b de4c8baf b497270b 5ebb40a1 ee17bf58
+L|c6|fn_banco_control(text,text[])|1446ca14 39049528 63f44809 a5c7583a da95d3c2 1793124e 1f5ac849 423e8b93 c8815c2a 290fadd6 292ef247 e8e08e87 b32ebf81 319c3621
+L|c6|fn_banco_control(text,text[])|30da89fa d65a713a bcfee764 705f086e 9fbe11d2 dc802ffc e10f33ef d10bcf84 1bc38ac9 8bb8ecbf 9a2f14c3 d41d8cd9 dc18f5d6 62a2cac8
+L|c6|fn_banco_control(text,text[])|a597c06e bafc8a07 b6cc639e e161f9ac defeaa52 8861940b 61f3848b db1a1f03 bf1344b8 fc445c42 5e305a65 8672cd0f affeda9e 2f0518b0
+L|c6|fn_banco_control(text,text[])|3f999821 ca3249ce de4c8baf fb5aa5bc 166ddeb4 972daa71 d9ed10b9 719a654d 420483d7 c2b330d1 0322925f 734b20d3 22d96a02 5a751491
+L|c6|fn_banco_control(text,text[])|c4ad2398 9cc7b8da de4c8baf ca56e32e b80171c9 e08912b0 4b3eccb7 29285f07 c7bf9bda 98bf80af 15a8d943 7a437c0d d97cbcbf 4f81a088
+L|c6|fn_banco_control(text,text[])|29e25d98 4765d735 de4c8baf d214a3a6 ebc66c47 3183aca0 62df9fe4 ad98fed8 fb3e9ee6 a62359ae b190b800 ba059af2 f96ea101 7a437c0d
+L|c6|fn_banco_control(text,text[])|3e9a6c21 4f81a088 e3cd7fb4 6a316cd6 de4c8baf d65721e8 d61448df 12d0ee1e 586b8ee5 06c1a3c4 bab1d67c 57a2ff7b de4c8baf 751dd04d
+L|c6|fn_banco_control(text,text[])|33e17bcf 76aa753a bda2df8a dc069927 ba5723b6 22d96a02 5781c9c3 5a751491 d2ca4fa5 faae7d5e fb6b880c 6a8e7728 c338b4bb de4c8baf
+L|c6|fn_banco_control(text,text[])|fef64312 382ad887 519030e8 472baebd 515d0a23 7c2ce942 3d52455f c0690092 f8b96df4 c8815c2a 2f9706e8 bcc63c63 bca98d92 9eb2c672
+L|c6|fn_banco_control(text,text[])|2d1b74b1 28f2b30d ea1ac4de dc802ffc b2351523 d10bcf84 4f2a4c30 8bb8ecbf 9a2f14c3 d41d8cd9 07bfe129 f142cf66 a3966404 43149328
+L|c6|fn_banco_control(text,text[])|319766cc 42caf9b3 369e9da1 fba8746e fa5d58cb 7a8c4f45 086dc907 ea28e0dc 41566cd7 1dd619ad 3a5a5360 4852d6c7 8acf3eb8 80418ec0
+L|c6|fn_banco_control(text,text[])|f6335556 58b0562d b21bb4a9 f0dc398f bd651dd2 74b05bda 4be5bcc6 d91d4137 07d754ae e3a1d013 ea8310c0 31ac65a9 5e77c0f2 c9f23e01
+L|c6|fn_banco_control(text,text[])|663a0256 f1c08233 6a077c99 10b1b8b5 832042ad 5bc9ab17 97d5ed46 b83a8099 b7fa8bb0 cbb14a33 d74465b3 923e01ad 017c2ff3 fd72119a
+L|c6|fn_banco_control(text,text[])|c6a79125 3dc683b4 f6a568bc fdca0d5e 730b328a a9fc7381 904ef8d1 fc0602ae beb23250 74a3c6c2 b045fafb fa290bea 01edd7ca f40359ae
+L|c6|fn_banco_control(text,text[])|0ac00d7b 250a4ba5 772d88a0 9f4a5583 92a7c1a3 f4fc8980 43146666 a597c06e 55523f1f 4eae3ae1 70862855 54f3b3f5 dfa6179a 1525a323
+L|c6|fn_banco_control(text,text[])|22bd93b5 da4486be de4c8baf f62efca3 6346ff65 fe409739 69522fb7 545ab028 da82fa96 03342ee0 7b14ba16 38093018 43c0a16b d09775a3
+L|c6|fn_banco_control(text,text[])|de4c8baf d1f9a970 df393bf0 9a126d55 58acf030 c6146763 dc802ffc 5f035dbf d10bcf84 4f2a4c30 8bb8ecbf 9a2f14c3 d41d8cd9 32fb4bea
+L|c6|fn_banco_control(text,text[])|3a231d50 8148eebc 80736ab2 33b68a93 98518a86 175a1ce2 4025daa3 4605f08e a62856a6 6850da5b 147574f3 15d37609 6a01f367 c63ef1c4
+L|c6|fn_banco_control(text,text[])|fb8ead88 bf7f3c25 4586089a 289c46be 5fdeb6aa 578198c2 36edf8de 15ef67ba 6c500799 fd91bebc 550b64d5 2fc6ae23 a483d0e2 5582e797
+L|c6|fn_banco_control(text,text[])|067439c4 25c370e8 ef86787f f741744a 52f90505 edbcc434 c2edb1d5 a2e05ff2 76ce8108 5f43430e 2b642ac6 96a4ab84 cf1c7173 466721ff
+L|c6|fn_banco_control(text,text[])|36caa248 4ff9249d 0d3bfd76 b724839d c9384af4 7dd264bb bed08e44 bdce91dd eabfbbf2 32fd12fb b210764b b9884f9e 9b84979a 32c7f41d
+L|c6|fn_banco_control(text,text[])|3e0ff8f4 ad0d1c55 d70ae793 01124bba 1072f605 a43d64ad 6a8d2e28 9fc1da58 cf245fe0 009b3df5 bf27e5c0 7cfb97ab 7b6c950e 02bd8314
+L|c6|fn_banco_control(text,text[])|7c466a74 958c799c 7e757244 153863db c306472e bb20e865 e0a04721 3a901b4e 257bf375 b1b4ea76 a11726eb ea1c0a7f 00318791 b32fe8ae
+L|c6|fn_banco_control(text,text[])|98baa1a6 1fa0900b 88f43663 ab3be692 87fd472d 69dc6978 47996eaf 5efdcdf6 92cbf15f cba79c76 c661821d cf7374ac 06264d0a da1812db
+L|c6|fn_banco_control(text,text[])|f3fb0a51 f31c9d51 6ea0e745 d2cf10e2 7c7ee127 508dcb1e 38b907e3 48cef934 201c0ddc 6f5e0fab 7b067fb8 8788d40a e9b0c188 34c0eab1
+L|c6|fn_banco_control(text,text[])|18f9d3db 84300bf3 92f5061c d167fd3f 9785e909 fe0884ca 71a4278c 05c3a046 720cb71f 5a78595e 4c037ff8 412d7e8d 5c65701c c5b41a33
+L|c6|fn_banco_control(text,text[])|cdc47340 f41f8f73 97d36378 ae7512f5 7adb30cf f3ed9ca0 d95e5449 c29e98eb 719b68ab c25772df 77ec01e4 0ca7cd48 2a394e15 931989ed
+L|c6|fn_banco_control(text,text[])|f09cbbeb 0a697db0 f125c70e 06b8de34 2cb87691 0a26f32e 1ec2d29d 9f573ed2 32ebc7ff 84300bf3 6e60b818 09b06908 5d2d0229 59563d7e
+L|c6|fn_banco_control(text,text[])|9cb6da7f b5d3af46 aa2e810a ee46eaf9 8e0ad754 3a14dfd3 4274a36f 3ac3e93c ef603f38 443fdbcd 505b037e 75e36cc0 e672506e 1de4a0b4
+L|c6|fn_banco_control(text,text[])|79f61cb1 e2481d85 fd3831e5 aab8f381 2dfeec75 53b1891d 9d4eda7c 26996bd8 ff8c2694 9d4eda7c 75346482 06d7d3e0 01a4e755 f333b024
+L|c6|fn_banco_control(text,text[])|9b807d2a e362ca50 dbe4fbde 75acffb1 d674c7d6 ebd32732 21db5be5 c7999104 681ef73b 9e4761df c7999104 611631e9 95633080 a06e61df
+L|c6|fn_banco_control(text,text[])|b397da30 0a35d96e 68a1e817 829f1174 2f00c33c 145156a4 90c709ca cdabaf1e 78220823 0a67ea35 90b0fa96 9596c7c5 c1786139 c6b64934
+L|c6|fn_banco_control(text,text[])|439c99a5 93939738 a11b3e2b e2c57450 a99d0a58 7d0f18c2 4a4be78e ce358828 27e9d370 18e96ead 7ba0a456 e3e41007 162eb180 87ea764c
+L|c6|fn_banco_control(text,text[])|e05dcf8d badda50b 1648b64c cb4b38cd 977bfa3c 3e9a9aae 33f25537 d7c6d02d d49d4b97 b744e26f 83df9b5c f43c0fb1 4455a2a5 52974a0c
+L|c6|fn_banco_control(text,text[])|9d4eda7c b249a825 7c5c6be5 0e384b92 9d76ae9e df1465b5 327f0944 5a904477 1d9c4454 1566326f b11eae0e f07f2d3f 9d4eda7c d8bd4a37
+L|c6|fn_banco_control(text,text[])|e3c8add0 df83fb65 277a12d3 4a1d14c3 33729663 3f7e7da2 1838b3fe 0924aa13 7f30663e ffad36e8 cecd5904 68d4568f f2b86c8f ccfcd19f
+L|c6|fn_banco_control(text,text[])|e5837bf9 3fea89dc b0b820dd 7fccdc3e 1365a98c d36444a8 d3a6f043 97ad7e9b bc0ce97d 3679cf7f 60222e4f 6e1e0aca 330a2566 5a82797f
+L|c6|fn_banco_control(text,text[])|bf572a50 439d7b1a dd456c57 94241133 e371d91f aea6cfaa 2c9d2115 8bf99ff5 e1104f95 243279b1 02f4f8d6 7ead767d 7d5f4caa cab68898
+L|c6|fn_banco_control(text,text[])|7798062d a0132000 698a8687 5722226c 2224d45a d9993d0e fa04a6ce 2c676a36 82924f0b cd8daa95 0c6640ca c59382cc 36310783 f1d1b505
+L|c6|fn_banco_control(text,text[])|3bb0a560 c6033daf a4446ae7 b27fbd7e e40608a3 c6be695e 493c011d 1293cd2c 8a9042c7 2d9711df 8bb8ecbf 9a2f14c3 d41d8cd9 9543c313
+L|c6|fn_banco_control(text,text[])|0a34e620 ada796fa 51f6bfea 67662891 0fd57a08 a597c06e e21116ad 25106b33 6048d878 9dd55ba1 ee2ed4ca 4740b82b 215b280f 67f58a42
+L|c6|fn_banco_control(text,text[])|1510dd63 da354fd4 1ff766da 4a633cff f54803ca 3c11b909 f91a70ad 8af8b5b1 292ef247 d7ecba97 48ee6210 ddad6c68 f4c604ec 8bf22b82
+L|c6|fn_banco_control(text,text[])|e8859763 90d0d54b 480fe94c a3acf196 d84ce469 4104fda2 480fe94c 0fefdc1c d8a0fd0a 90b8436a 1fc5ddfb de4c8baf f7c5181c b62e0e76
+L|c6|fn_banco_control(text,text[])|744d788b 730a48f7 c0dff2b1 58a83f34 bda2df8a 32c46d24 4cd36d12 578410fe 273b55da 1510dd63 a55fa2cb 766a23b6 5d6ddee9 fd2fcddc
+L|c6|fn_banco_control(text,text[])|9c8e000f 20386318 19d80a30 0b579d00 bc098dd9 68587476 f7d1bdec 74d2752b 947a5b38 ff4477b2 c39dfa55 cf86c88e 3d6193cb de4c8baf
+L|c6|fn_banco_control(text,text[])|c4ceaa64 2569faaa 6c44046a 10ecc254 15c667c9 b7e06e54 893d7679 25106b33 3bdeffe1 70e73655 d942d185 ed8e90e0 c86477c1 3b933778
+L|c6|fn_banco_control(text,text[])|1b9919f0 5a5b6ba7 2c1a142a ef931357 b8b31a0c 2fe00bfb 4e34f14c 86cfe1cd 1eb1e445 5a5b6ba7 b6d3ddb6 20bc0c0e 20fbbe31 75694061
+L|c6|fn_banco_control(text,text[])|7da22f49 8cf73d65 c2cb5ed4 fdbc3156 868ead2b 6c1cff87 d1aa6736 2204c495 ce8079a2 57d5fb9d 2edc637b fa88c264 d942d185 ed8e90e0
+L|c6|fn_banco_control(text,text[])|6c9dbb69 7d730e6e 43635f03 77128192 1510dd63 2f9bf0ed bc693199 c6e97010 917c34a3 292ef247 713bf2a7 f7985784 4f52f8e1 553957e7
+L|c6|fn_banco_control(text,text[])|71095398 71d03a9e c3e3d0d9 641cf624 6a5e4252 5d7f519c f93e4fca 1113e207 72d8f193 fb9bdc19 92ff8bc1 766a23b6 c5d05c8a 64003ab4
+L|c6|fn_banco_control(text,text[])|79354f39 d3625f2b bb942d94 48cb7f76 78334ef9 68af0952 7726a446 78334ef9 bb001545 9368f8ce 7de2d47d 3cc08cce cf3d3e2e 556e4bfb
+L|c6|fn_banco_control(text,text[])|e3a8512f 8bc6cfc2 dc802ffc 1a45c829 d10bcf84 4f2a4c30 8bb8ecbf 9a2f14c3 d41d8cd9 68da702c 3232a7f0 8c2b21c9 e6a111ff 6d556819
+L|c6|fn_banco_control(text,text[])|330a6911 295e6d07 b989ebe4 3a7526f2 5a89bf93 a597c06e f259e614 e87694c7 67a58e86 a66e33b2 3b20947e de4c8baf 5391c4ae de9946fd
+L|c6|fn_banco_control(text,text[])|32555281 78915f6f 0cd17c8c cc6b3f60 9b07e492 d156fb3a 3a51e7bf bc9ec3ef 99e22a26 f1a59354 ca1665ca dc28bc1a 234eb27f dc802ffc
+L|c6|fn_banco_control(text,text[])|7031f0b3 48e29e6d 8187fe0b 400b0963 8e613510 e1088663 1eb1f9b0 daeed804 24ae51a6 405bedde 296021f0 694af723 827b9c29 0d5a2cfa
+L|c6|fn_banco_control(text,text[])|704973d8 7438bb65 784a816c aeeadb92 98340ea2 fea14748 c8eeb8ef b938bd57 8e01876d 02729b74 06807620 57489039 4acc78d7 7dca7236
+L|c6|fn_banco_control(text,text[])|eb3dfb43 ada0863f 88bbdfd7 d886b629 bd1954a1 110bd586 774872e2 d905f991 ec5e83a2 f2cbd826 d9713cbc f2c39625 f4b1aca1 d2e2917f
+L|c6|fn_banco_control(text,text[])|b2823074 39c194b4 1eead24a 25369a38 e388e3bc eeaf77ee 60a8da88 fadbc7a6 93f71124 8bb8ecbf 9a2f14c3 d41d8cd9 76e3b4b4 ec87118a
+L|c6|fn_banco_control(text,text[])|b573f7ed f264b3fa f9813aa0 30ce0176 33a51826 cfe278aa 54afba56 f9c3def1 312bc198 bab4e103 a875d1fa f8a45e45 ee1cde79 6f03e182
+L|c6|fn_banco_control(text,text[])|e6a111ff 6d556819 33fb674f 626ff0a1 8b9ea51d a597c06e 513fedac c3d2c785 57b973e9 902e1d89 25d61621 de4c8baf 9fec768c 44d9c1fd
+L|c6|fn_banco_control(text,text[])|48add014 dc802ffc 926be094 ada0863f 64a95ffe d886b629 3ce9897d 03fb2aec 44bf0108 4742944d 922f98f0 9e1e09b4 62d49c49 bb4b3d34
+L|c6|fn_banco_control(text,text[])|c51c35dc 09cbad82 59713e35 8d48e0ef fadbc7a6 76150d66 8bb8ecbf 9a2f14c3 d41d8cd9 2749ce53 365879a6 ce82ae1d c2bf8ba9 e040f832
+L|c6|fn_banco_control(text,text[])|d806fdaa 0afdd10e 91027d85 eab34f8f 4a7273a9 3660b7c2 ba69ce41 995f9360 3011fb10 cb4a9195 b999cb83 a59da138 38513fc2 88ca2c20
+L|c6|fn_banco_control(text,text[])|1c1db33f e18f3528 c6b327af db1249a9 e6b57af9 b1c98e52 5860e51c 57bee52a a2363226 7798f3a5 01f0a263 6278e000 a4446ae7 b27fbd7e
+L|c6|fn_banco_control(text,text[])|bad3a3d9 5e3ef5e3 42abcad9 8bb8ecbf 9a2f14c3 d41d8cd9 600bbf57 ecccca08 b51180f0 c77a4948 a263d623 99899753 996509fa eefd1390
+L|c6|fn_banco_control(text,text[])|b36358d1 22e6b195 6684fd36 42d4552d 955e81b4 e49f2539 6af03008 429b8772 e63fe7c9 74b44684 f34de075 db9cc62e 420f9419 168ba3b3
+L|c6|fn_banco_control(text,text[])|ce7bbee0 61d0975b a61c48a1 43456f3a d381e134 139588e4 506ca23e 1b795433 b0cf24cb cb508057 ddf1a85f 19d1ba4b 6336deb8 80043870
+L|c6|fn_banco_control(text,text[])|d2141652 a758c69c 7994b029 16a1d0f6 af49c7d8 f812999f 0d64d657 d835422b 9a2a2fa6 934b380f d6572272 1889f3cf f34de075 d445860c
+L|c6|fn_banco_control(text,text[])|551f942c 23712dd8 61d0975b 2b864544 537ea7e7 f16648be 892455de 3ade1abc d3b52368 96f2e967 90c82097 672a4939 827c4ceb 715b2806
+L|c6|fn_banco_control(text,text[])|61d0975b a8d4ef30 f11bcc7e 537ea7e7 f16648be 892455de 3c580cb2 5e9e7c37 672a4939 9dea795d 3890b93b 4a521a64 dc42b4d4 a51051d3
+L|c6|fn_banco_control(text,text[])|133bea41 ca3585dd f34de075 c6f948d0 adf062b7 7f25916f 7c2ef132 b1a72ce8 b697f39c a42560fe af55af2e b97725e0 672a4939 03bcbd3b
+L|c6|fn_banco_control(text,text[])|a51051d3 c33f32d1 713d7253 c2660fe7 9ae123f0 4ce6f6f3 60ab5989 98b77079 9e1b9e28 a8164d8e 8b75430c 2eccc247 e3abade8 a10676f9
+L|c6|fn_banco_control(text,text[])|3df180a5 850d0994 b0520c96 87a65439 33bb0991 ece423e0 9a2f14c3 fe41620e 104aa955 5316accb 67ffeb92 81ca86fe 38177213 43751629
+L|c6|fn_banco_control(text,text[])|56a653f2 9abc41ed b6abb328 19810231 d5704c4d f14dc41b 9f11a24a 99f05861 1673b749 82b11ba2 547770a8 b537318d ccdff130 46782e3b
+L|c6|fn_banco_control(text,text[])|5cf951f9 e6e5e1ec 7418fa96 1fa69ad2 bd93dc6d a1692724 01427a8e 044f26ce 6249c108 2404875b 9e2fcbb8 9da812a9 0a17f9c3 7cfb4d47
+L|c6|fn_banco_control(text,text[])|4ba47bf6 a96fb156 9a2f14c3 9095d5ad c8062843 eef38e77 f5d107aa b69d6590 ef25debd 6249c108 2be1652e 9e2fcbb8 9da812a9 d07cbefd
+L|c6|fn_banco_control(text,text[])|7cfb4d47 793a06cb a96fb156 6d6067c2 9a2f14c3 68e8e6f3 f20c82f5 80f4c477 19d28011 ee0c0dbc 59c2b48a 9d211736 40d99b54 58ab525b
+L|c6|fn_banco_control(text,text[])|2f78f820 23084a82 d75b7db4 0258ed56 c0bed9c0 10b20834 0d90b679 836a4b75 aaf2f00c d3a0e0c9 64750f33 5d01eb0e da321bc5 5e3b64af
+L|c6|fn_banco_control(text,text[])|71058e45 e6ff3643 7793ee49 52e55c2f 12d2179d b4ecb776 ed10a9c2 ae88b8ff 5bd27a3a ccb08bce a2e8098e d2f596eb 248797e6 843dc7b5
+L|c6|fn_banco_control(text,text[])|fdc727dc 3fd60ac7 d1aa62fc 0258ed56 deb4fc02 38060a25 c67b5b95 22d353f8 ebd41837 c513d1b5 9fbfca5b 832a1071 9a7cb754 c94db22c
+L|c6|fn_banco_control(text,text[])|4c13265f ef5cbc34 135d4611 d30a388a 6af0b017 cbebcac3 bc7851f4 d8351787 65edbd12 70325d44 b71eca4f 1ce1a273 4296441b dc486059
+L|c6|fn_banco_control(text,text[])|d4a55aac 2ed87734 fbdce6bd f8a29710 dd850e32 9b6d8587 65adc068 28061246 3a794068 140c97cf 63fc17bb 16a83dff f6132e66 6c2be995
+L|c6|fn_banco_control(text,text[])|75398f8d f8614444 710cb5df 998e51a3 9eb25526 10d76449 46915fd7 c94c1796 8787e9ad 066488e7 e362fe55 7f76b8cc 5c960ffa ea34f4f7
+L|c6|fn_banco_control(text,text[])|fd37212f ddaf8b1e a81c04b3 f926c14c 11f641cd 9021d822 8750ccf9 52030d10 c98c1911 b74b251b f40ccd47 2bb168cd b7af37ed 48e385ed
+L|c6|fn_banco_control(text,text[])|c5c3fc07 70e72c5a 6e1bbe59 0e17a83f f1aada77 0084462a 3b613811 7d47ee94 214f1382 1b96bba1 769cd73e a3a30e95 6db65ead cb145462
+L|c6|fn_banco_control(text,text[])|a53084eb d7002e15 73cf5873 41e37559 5b62ccf0 1b96bba1 752ffedf 7feeaea1 329086b3 ee0be423 519f56bd 1b96bba1 1e3b4abd c5f60796
+L|c6|fn_banco_control(text,text[])|29b5c921 9dd4a69e 95be452e b3951f84 d76dcfd1 08f0c700 fe4b614a bafa300d aad86da6 b489b364 a25e7323 5ad0b02a ca0ca670 52ffdd87
+L|c6|fn_banco_control(text,text[])|82e3a906 586222f6 5e34b40c b489b364 8b75430c 1fc38a1b e26c4706 b361a68d 78021631 a8f7bd94 1afdd717 a7af67cb a402aee2 6514a4d7
+L|c6|fn_banco_control(text,text[])|f31122ec 31434d3c 2b08fc94 4252a8da 79a3399e ba141f21 82af6bbb 91f3c3db 35dc4f0a 555aedb4 f77114f9 e50af28e 26b4f573 0cd8fe44
+L|c6|fn_banco_control(text,text[])|ba25ff36 981076ba 2310527a 76f51742 82e3a906 2aa6bd24 9ab9ade6 da2268e3 b673f243 b489b364 9a2f14c3 a4e53164 594fb0c4 8c5ed992
+L|c6|fn_banco_control(text,text[])|b274af7f 69c48b6d 8e3f9624 4c53cc1d 8068900f f82eef99 d6128f26 785e9eb0 add2d003 69c48b6d 8e3f9624 cb426e04 43ee4573 a6e46f1e
+L|c6|fn_banco_control(text,text[])|d6128f26 3d0c5d7c 06fe9405 25eb9208 037b0078 8e3b5feb 9d412f83 c5331528 4483e6d0 ed48892e 513e7ce4 f8241169 14c013af d6128f26
+L|c6|fn_banco_control(text,text[])|682a56f8 56a09ef9 c3217256 20da8b74 8fc98b18 39abe316 b6cdb113 ee3f7849 712e8159 37d84c19 c1419adf 518f906d c5331528 188af8ea
+L|c6|fn_banco_control(text,text[])|7b411089 f8241169 df3d4b29 0c0e21af acf4add8 d6128f26 a9e2d333 b71a12f4 c48f45f8 1dff8edb 4227bb06 636b1e73 2099ef9c 0ad8e7e5
+L|c6|fn_banco_control(text,text[])|b4b0919b 8d08bded 3d8860cf 222c57b8 373ab566 0ce785f7 5acec904 3e29fafd 9f4774df 7715265f 67d3d2da f3bbfd80 ad0d46c9 f8241169
+L|c6|fn_banco_control(text,text[])|e7cb55b4 7ab86b9b f812999f 6677f30f 553206df 5a655a9a e1ad143a 578cb516 b8673a3a 88240846 21396335 e9f7bad3 494cd4d8 7fad6bef
+L|c6|fn_banco_control(text,text[])|d04d3b70 311abbdf d41d8cd9 8366a33a cf500a97 bfc8a6b3 5b63cd85 f85b04c9 30711c38 d67055a0 2aae3d19 8fbb61ba 36d06c04 5ccc702c
+L|c6|fn_banco_control(text,text[])|c925e74e 49085c5c af475aec 311abbdf 6ce286d9
+F|c17|fn_bandeja_precondiciones()|cd6f7a49d51e2b1753c586ac73134a72|939ab318|0000|43e8410a
+F|c17|fn_bandeja_version()|30948c877debbffe494d2d7f20c3df60|4212c4ec|0010|7580f360
+F|c17|fn_bandeja_exigir_dueno()|e62a7b7e48567ed1a67e8a656d120f19|95bd676a|0010|23716ddb
+F|c17|fn_bandeja_quien()|e1db7fcfb8bca4b7a12749b9f6474de0|015550e2|0010|5057ef42
+F|c17|fn_bandeja_guarda()|f1fabda4472f50b61d1aa8e1ca179170|37c5187c|0000|46504368
+F|c17|fn_bandeja_usd(numeric)|dc6da857a9e0e1d9015a411ded85aeac|8c2e27a7|0010|a5761872
+F|c17|fn_bandeja_dia(date)|0de7c53c47ad0dc7fab5524776bcb13f|807a14bb|0010|427dcebe
+F|c17|fn_bandeja_llano(text)|31002918b01848e79aec1672b3aedca5|a7a83e72|0010|2bf4180f
+F|c17|fn_bandeja_falta_llano(text,text)|a253283d1ffc0b58bda3280239ffbefd|c239d07a|0010|690002e4
+F|c17|fn_bandeja_espera_llano(text,text,date,numeric,boolean)|558c7c371be72d11fa8d4827ca44c607|76f1b05e|0010|82d29388
+F|c17|fn_bandeja_freno_llano(text,text)|33b2e14c0b1fa2d3a20d35f19155f05b|50847dae|0010|9e2dff97
+F|c17|fn_bandeja_comercio(text)|5ca4aab24e93e3ed51dd4d0f3590ebb9|81eefcb8|0010|a93e1696
+F|c17|fn_bandeja_emisor(text)|bf7fb333792c99efe56155962fc2debd|5b9409f9|0010|23507697
+F|c17|fn_bandeja_contraparte(text,text,numeric,text,text)|002c4407ad879079e0cf0da4d05e55f1|5932b61d|0010|6934dafe
+F|c17|fn_bandeja_cat()|e36187d1f6f2d6579ba60aef43806fa0|27b32e9b|0010|95c3b4d9
+F|c17|fn_bandeja_categorias()|f948cff3d8543609188b55ffb520e1e8|c1f810f4|0010|fe6e941b
+F|c17|fn_bandeja_cuenta_llana(text)|d2e5db8978f46b8ee6b40a8f083beae6|202bd2ac|0010|9e091dba
+F|c17|fn_bandeja_sugerida(text)|907af3c50dc67be2d64052848ed5b3c6|c4b0d44f|0010|6f357742
+F|c17|fn_bandeja_memoria_vale(text,text,text)|6dc229985d1a79a54356070e4fe8c174|610524fd|0010|4f217d6b
+F|c17|fn_bandeja_cuentas_propias()|1b14c972a2de448c851d3e534c858727|042f6fa3|0010|a8aa5fc2
+F|c17|fn_bandeja_num(text)|e9a1a157746dc79a0d7a1a515204d31a|a2e4c352|0010|a5107098
+F|c17|fn_bandeja_monto_escrito(text)|991184810d3509fef5ef2805b09af760|45bbad22|0010|7f2f38d4
+F|c17|fn_bandeja_facturas()|b1a9eda88473926a225bf3640aa156d8|7cad1b07|0010|a6cb1796
+F|c17|fn_bandeja_cobro_de(jsonb,numeric,date,text)|10fe9827f8f83b3173f5a4b74c9003f8|7f446ae4|0010|234f81aa
+F|c17|fn_bandeja_deposito_exacto(uuid,jsonb)|9f7bd87b12080cd24e249ee6907b403d|09aaae5e|0010|fd1d7fb4
+F|c17|fn_bandeja_tarifa(text,numeric[],numeric)|06626efc01a969d7233b41fb067907cf|201abd23|0010|339f8805
+F|c17|fn_bandeja_tarifa_aprender(text,numeric[],numeric)|8b4d34a866a09d9473fcd147760412bb|54f89d81|0010|d72f3b94
+F|c17|fn_bandeja_tarifa_olvidar(jsonb,boolean)|3779cc77f191d70dd17a741a2b8ea6b3|e0bdd2c0|0010|e7b6be97
+F|c17|fn_bandeja_prestamista(text)|8eea93a1345ad26cdfa254bd59129c65|4c979405|0010|54bbb9f4
+F|c17|fn_bandeja_prestamista_quiza(uuid[])|ed674a60bc68d00dd3851d53e1dd059f|2b45988f|0010|9f355c0f
+F|c17|fn_bandeja_freno_c8(uuid,jsonb)|107fc6c59894790e87d333f1d7e6c014|496d0d99|0000|7ea64860
+F|c17|fn_bandeja_linea(jsonb)|36b2545e16a6785b5c75e1bf62eb938a|d1ea9018|0000|0f4cc72c
+F|c17|fn_bandeja_obra_del_dia(date)|a8edead215037e25099cad7bd2856ecd|6d82c301|0010|5c456cd4
+F|c17|fn_bandeja_obra_dia_no(uuid,jsonb)|c8c1151041e8ab818617201859941e0b|3b3b9d6a|0010|6ef63b3c
+F|c17|fn_bandeja_obra_dia_hist(text)|14d8411b0cd53ac0d9606e42ebafc720|8aca0c26|0010|4d9e79a5
+F|c17|fn_bandeja_obra_dia_mes(jsonb)|1a9ab8747e3e4de52de04cb86a4b1694|8c616a02|0010|7d761f20
+F|c17|fn_bandeja_obra_topes(text[])|2a308cc95c9e7c5dd161601c741a3ade|e5a0b542|0010|3fcab760
+F|c17|fn_bandeja_obra_cabe(text,numeric,text,jsonb)|530ec5cc3144fc6d19532688e5d8c4bc|c277d8ae|0010|c9198391
+F|c17|fn_bandeja_cuenta_prov(jsonb)|2f95de9e7c1fd271bc26adf50d714cdf|bd4df205|0010|cfcae51f
+F|c17|fn_bandeja_grande(uuid)|5ae1ea563b6bab834a55e27697408d05|352e550a|0010|dc38784c
+F|c17|fn_bandeja_nombra_palabras(text,boolean)|1e965eb482e03540da202adf0a17e627|72fd4123|0010|05e5ccb7
+F|c17|fn_bandeja_nombra_cuadra(text[],text[],boolean)|a588023f650736d9a1b4d5b89ea1af45|42599396|0010|ce3c0ff8
+F|c17|fn_bandeja_nombra(text,text)|19b70b17e485180534a29b28e06abc25|b6f876e5|0010|790cb4d6
+F|c17|fn_bandeja_no_compra(text,text,numeric,text,text)|aff9c223257c859ce7fb6b15ff4643ae|a9c2fa01|0010|f56f8ec7
+F|c17|fn_bandeja_dia_compra(date,date,text,text)|09d63d0ae36f7e7627334a3c64662057|a5e5a3f6|0010|0f4f99a8
+F|c17|fn_bandeja_misma_tienda(text,text)|2a2bf68e0e5d7f620e25edf716c113a2|1efd373b|0010|e18f875a
+F|c17|fn_bandeja_co(text)|1b6ffa4c31e89ead283c978db527d0df|9becac16|0010|4b70f408
+F|c17|fn_bandeja_lo_deshizo(uuid)|822fbacafeda88fefcc005a841062dad|0a0f2499|0010|1860ee92
+F|c17|fn_bandeja_sin_foto_lote(uuid)|4f4e6e4cadd46147fc731c28a6b341c1|44a8f75e|0010|3412255c
+F|c17|fn_bandeja_sin_foto_de(uuid[],jsonb)|c500e2a7f4b0e134ae5d6b5013ccb2b0|eb96c230|0010|27a5bea6
+F|c17|fn_bandeja_sin_foto(uuid)|2af7669520abcc5c045f1c4c2c1096fe|a4549b9b|0010|2baba04c
+F|c17|fn_bandeja_gasto_claro(jsonb)|7a612b15af008b74cf6df113677be596|aedc6bb4|0010|a7b5cd57
+F|c17|fn_bandeja_sin_foto_validar(numeric,jsonb,jsonb)|4a8d0d584a97ac6b13bbc7114f013d4c|8f7cd3b9|0010|3afcaeef
+F|c17|fn_bandeja_sin_foto_rec(uuid,jsonb)|f03195b2231e2cd7048b1a96b3247ea7|97f6e12a|0010|b0047dbb
+F|c17|fn_bandeja_en_banco(jsonb)|0edb76f9e2f552e17a8b174e642fccde|a0ffe52a|0010|db7e28aa
+F|c17|fn_bandeja_unir(uuid,bigint,jsonb)|92af35e09f7eb5270c13a397b70b7d4d|7ebe2f6e|0010|e1cd88a8
+F|c17|fn_bandeja_puertas()|d1ea0b080bfd5a448672c92a8c9340b1|ac5b1993|0010|ac8ac067
+F|c17|fn_bandeja_opcion_pide(jsonb)|e1359e87f00d7b00eac1c0c3d974fda4|7e24f011|0010|cb605bc0
+F|c17|fn_bandeja_opcion_huella(jsonb)|171123a9b8a80d1e283c29def5fcf4a3|0bc2c7b1|0010|1d40b018
+F|c17|fn_bandeja_opcion_texto(jsonb,numeric,uuid)|c69e90a4869246bf36c446a0f697ff31|1170303e|0010|f5b990ab
+F|c17|fn_bandeja_validar(uuid,text,jsonb)|444039a3208be513d12152ca32dd6c58|5e75ce7d|0010|94fed4b3
+F|c17|fn_bandeja_recordar(uuid,text,jsonb,boolean,text)|eade74be6cec5c98b91e4daf70dce283|023441e0|0010|1eed4169
+F|c17|fn_bandeja_memoria(jsonb)|4c21e5b9734aecc2327d96a35a6b4d12|0b0f56c6|0010|03c318ea
+F|c17|fn_bandeja_config(jsonb)|b707b6921932083fc5ef789add9bbb37|0d688507|0010|c1d0364f
+F|c17|fn_bandeja_puerta(uuid,text,jsonb,text)|d0e140f9c0e60c46823bf235ef34aecc|e10749c0|0010|71bdf079
+F|c17|fn_bandeja_ensayo(uuid)|112cd23509e1901283b6da7a2ef9f062|47f2360a|0010|e4ce15ec
+F|c17|fn_bandeja_hito_cobrado(bigint)|e347986bee1f2d1508ca47d10eb759f5|7d3ce07e|0010|e25e393d
+F|c17|fn_bandeja_cobrado_sube(text,numeric)|5f85bb271a9076b2f272722592cd9628|ddc69b15|0010|b5c50c8a
+F|c17|fn_bandeja_cobrado_tope(bigint,numeric,numeric)|b3754ac01a853eb0d8e7fa06a32304f3|aa770825|0010|44ee06e7
+F|c17|fn_bandeja_proyectos(uuid,date)|7ce68be2a578b12fa7578649851f633e|66f070ee|0010|df149491
+F|c17|fn_bandeja_cobradas(jsonb)|8bd4805c43e5a56646602b93717d812f|e8836ef5|0010|be288487
+F|c17|fn_bandeja_factura_desmarcar(bigint,text)|900a257a6d3c7975e49072fcc1567437|984a37ca|0010|1357713a
+F|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|627f72dc08933d7fb5046ec15d32637d|7b660f9e|0010|8fd745cd
+F|c17|fn_bandeja_anotar(uuid,jsonb)|8012572c0520b6d8f94e47ab96e4d08e|d3930aa7|0010|930f7900
+F|c17|fn_bandeja_deshacer(uuid,text,jsonb)|6eb5508ffdc6cb966fdf1325693c453e|9deb701b|0010|c8b52d5d
+F|c17|fn_bandeja_deshacer_tanda(uuid,text,jsonb)|35f2d91d3fcfc79a2e41d6a1ac907ab6|6fba59ec|0010|461b8b85
+F|c17|fn_bandeja_opcion_cero(jsonb)|690445caf9b429fbb8445ec4ae92ef1b|77f1ef35|0010|5cd07bd7
+F|c17|fn_bandeja_elige(uuid)|6902fbc258e22b736157a412e3905552|693241cc|0010|27a616cc
+F|c17|fn_bandeja_recomendar(uuid,jsonb)|3eeefc7797786593e71a5b2e25fbbb95|a0dc6468|0010|e2f8bf46
+F|c17|fn_bandeja_grupo(text,text,jsonb,jsonb)|e37619e9474dd76282c29b0e0de581ed|9f5d1b84|0010|55f011e3
+F|c17|fn_bandeja_recibos(jsonb)|21c47c958b01e720e45ac7b6f03ca09e|13f4d34b|0010|8891f294
+F|c17|fn_bandeja_solo(jsonb)|2846b5cfeaa6332eb3ca96baff14d8e8|c5cdd0ad|0010|9beaba1e
+F|c17|fn_bandeja_solo_programado()|c3291167af6ef29396d7bed16609ccac|1b6a73b2|0000|2477b794
+F|c17|fn_bandeja_sin_datos(text)|6403f75ff299be86a0788a549cef7ea2|670792c6|0000|45ade188
+F|c17|fn_bandeja_sin_datos_jsonb(jsonb)|94528b5c5d54a72d41f570393cd85249|6e5211d7|0000|e97e9873
+F|c17|fn_bandeja_frase_mia(text)|bdc435feca4e00d613ebb74663a85485|20e0fa09|0000|b58a532f
+F|c17|fn_bandeja_dimelo_contexto(uuid,uuid,text)|d099dd5f7800953fb8ea14fb77135f9d|74ea4ac2|0000|129530d9
+F|c17|fn_bandeja_dimelo_guardar(uuid,uuid,text,boolean,jsonb,jsonb,jsonb,text,text,text,jsonb,text)|666b199858afa8dac26cd6aca532a15d|8af794ef|0000|38e5ba15
+F|c17|fn_bandeja_aprobar(uuid,jsonb)|b2e552fb5a8dc8728e7baa5fc695d26a|89f24797|0010|250a5e71
+F|c17|fn_bandeja_rechazar(uuid,text)|7203949435c7b4b6ea0440d67d839cbc|f0da51f0|0010|1e9f1988
+F|c17|fn_bandeja_grupo_rec(text,text,boolean,jsonb)|a4ae8125a3b644fd216162551f94ded0|29a3757d|0010|8205f1e3
+F|c17|fn_bandeja_uniones(text[])|aef4b9363e12f1d5e73f8b0713075dd7|40445a0e|0010|e9cfdbdd
+F|c17|fn_bandeja_leer(jsonb)|2789cdcf9cb936d769ab9a7b71904e54|b099d8fa|0010|8f633c46
+F|c17|fn_bandeja_solo_de_mas()|085a024b359d75cb6d9424e3e093ab34|76f6fec2|0010|e5309add
+F|c17|fn_bandeja_control()|63c55714bec766beb866ad93e8196afc|d0b82334|0010|358179cd
+F|c17|fn_bandeja_pegado()|d3181b7a8fd718cac62496e5bf5811a8|842c2560|0000|e6a3d949
+S|c17|0465f8f7 0d4acc5e 0f8d6616 1272a951 1a22557f 234bbb0f 2ec1783e 3158d33a
+S|c17|378db354 3c4fb221 3f8b6a57 44488565 452c5528 48116b0b 48174d7a 4b279e79
+S|c17|50a63a3f 5195a107 79065ccc 82c58a26 873fc6ea 8a6ddddf 8dd97661 9a33dd2d
+S|c17|a4d01067 b73df7bf bce63849 bdeb8f9a c135e81c d1153503 d4fc6d1b d5f24bdb
+S|c17|d7d941c7 daf93ec4 dc8b7fbb dd09a3c3 ddc002b4 e773959c eb62fb92 f0c3a630
+S|c17|f87566bb fdfea356
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|d41d8cd9 27aec0f4 ef3ad394 55432a4d 975c8b41 86b907b1 99b93040 489dc015 fb4806b1 f23533e7 5510cb26 1cbe8319 f99a983b 53cfc24a
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|f9498c1c 2adb2b56 dd36a329 ee440d6b f43b8c44 5cf29146 34aa00df d4b4fc52 240b0799 d822de51 b9292917 bd0abaa9 70a559ca ee407d19
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|1edfee5a 1d7216b9 7e1b02a2 1d8e8f12 e4bd164d 5637b442 bcfd7a0f 12978e50 d0b8129a 9549ca30 8f80e9f4 e851e44b 56bf88d0 acf88946
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|6f83cbf1 f9259385 e89e0445 1a9870bb b8d5b1c8 f727b1ca c7d2b655 43e64122 e21ae7c4 96ca6d6d 864c894b 9bb0b593 3358a05a ff2f46f0
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|db49cfa1 8d589afa 345f7ca1 f5dee406 2ced27ce 001c11c8 d4788190 981116e6 16d3911f 9a2f14c3 0f5644d9 3702da6a 9a2f14c3 8e7f1577
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|2128271f d7ce6bf2 3dfa7f8f c3dc206b 9a2f14c3 ca9879de 67ad6af2 fd31efa7 b4ab9258 56c93515 a4a9da3b a1252b30 02d5d1dd 8d0c9a8c
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|6d4cd243 fced3914 340e0fe0 c23ad0f3 57005f1c 7686bfd0 46915fd7 a94bfbfa 9a2f14c3 2a9c5052 5e4647ab c69d832f 9a2f14c3 4a7d423f
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|555b1d69 66b4002a 31dd8ca2 5fb8ef8b 729504ad c0cef4aa 68f810e6 6e39faa1 4538e460 71486f97 c2c71299 12e31b14 49c7aaef cff576aa
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|947c79db 04cb1ee2 d45b24ca ebb49d9d f94dc7e8 42569f22 06ede48f 3e871ef7 cd40432a a978a93b aa6e1aea b51a8c13 28f80a5c b2ace0ae
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|a6d42441 2bfdf430 90eeef3a 952e4a69 dd53aa51 977e83bc dfc6a661 39788e4d a94bfbfa 1a0d1d6b aa384c69 9accbb10 57e5ea1c 145b797b
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|e99c04de 8e02d3bf e7ae34b8 b9b60661 9bd29590 5941857f bac0ed6e 971e5032 c58f10f1 4657289d dd53aa51 1a2ffb8d 977e83bc 2972483b
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|182453ec 98990c91 39788e4d a94bfbfa 9a2f14c3 b0a4da18 e17368a8 3236855a c86a7911 fb24a2ec d8b348c1 8302653b 4c2137d5 b489b364
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|9a2f14c3 2e357f4b e7522709 a3d0193e 635db6df 59c0cd32 9a2f14c3 97664b6c 8186c47c 8c21cfa1 60c122fd 94273dc0 d370b84c 6087dada
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|b6dd7212 e5d2afef 3c403e40 f58a9aed 9a265da2 361cbb49 fe296ef7 d370368a 7acf9d7d 8f857605 0fc53fbf c932c44c 49536a6f 818cd886
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|0f20c052 648beac1 253528ac b6bd141b 1157236a 9bf012a8 65cd2763 77e677a3 dec87e12 4c2137d5 39788e4d 9c166a69 12c91f87 0d730d09
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|a0881df1 e93a8897 15fe3039 673687ed 78a00cc4 41b682d5 b600fd59 54b80e51 d6544e02 2fe65cde 34bb44b7 c3f9748f d759340e 26d61001
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|fc441425 a886db17 39788e4d 9a2f14c3 34cdf3fb 187a9fcf 3ea9c0aa 1c7ec662 18755d55 6249c108 dbfd4eba 0e391c49 81c9695c adf0d772
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|30a4bdaf 24ec4106 fea24382 42ccb901 6c2b11b2 0f1d5ccb a96fb156 8b75430c 6249c108 9b56874f 7cfb4d47 45ec9928 151626ae 4c2137d5
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|91aa5f28 a96fb156 9a2f14c3 bc5c7ecf 1506d3a6 fdc333ac 99434a93 008b4680 5e6db229 82275a13 631fa6ef 00e0d964 bfa7f26f 77e1b2a3
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|42ab690b fd56fe9b af8d654b 39788e4d 9a2f14c3 1c5fc95a ad04ef72 496af7a5 784a6980 30b1daa3 8ef493c3 3a7a2722 7c26d0f1 256a14f1
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|4c2137d5 39788e4d 1d32f01c a999d44d 9230a5f8 69c503b7 87c55e8f b7ae941a 1efc7a8b 8b97647b e978ad60 3f4624c3 39788e4d efc38388
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|6c1876de 21602f4b 2014e741 e73567d8 dd9c92cd 14235bc9 c031475b 319cb4b4 9284d8d4 45ab8911 2b1ccd24 8bb00017 ed777a28 c75c05e8
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|5a16972a 15d5689b c8817011 39788e4d 0a1dea47 1910d638 c65879d2 04e35207 b52e4256 1c663ed6 89b3620b bd07554a 286c34d0 a5edecc7
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|ecfaae45 39788e4d f15de957 f634904d 3b3cf715 43dee1db a6edac7f 9203f6cc b7ae941a f983f0f3 f3a6a819 c38c37b5 7e8dad5f 6c2b11b2
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|f9ecbc70 5f022379 8009507e 4c2137d5 39788e4d 273068b4 28636196 ddbd6b16 c8ab2e21 d39de7fb 8fff5ecb ba6e82c7 ecb2f1c5 01b88bb2
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|ccf86dcd a027088e 6a4648df 4d1deaaa ddc100c5 d5ce909b d84a278f c1d49a9c 0826fc60 e1eb77f2 9801e96e 319cb4b4 c08e46cd 39788e4d
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|440008ca ea8072dd a2ef036d 07f8f149 d5fce389 e46f8490 d3d78c35 20163af2 cca1b8a4 2f8a1075 977a5b17 66522c2d a7a63fe0 6f7d2f6a
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|71d73eb4 fd607875 34f376d0 3c1043aa 1bfd52e3 6a3d5ab8 380d3598 4e6bcdd8 45dae89d 715dc491 2aabeaa5 5a0c30be 8e0bb8bf 58acbc10
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|f761c4ec aad513aa e1f7098a 424980c0 a4643e84 6c2b11b2 4c2137d5 1ec78fd4 8cf2478d cdda4e14 3fe3408a a24e81c9 011b4af3 ba65eb0b
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|d2b19bb2 63752770 69728534 7da3b797 752d1b17 4c2137d5 72f68b87 19ff39a8 08ec456a 53b22656 781ffb85 344346cb 58f10cf6 ecb47f6e
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|ecdb8cd7 8f4add32 8686b76e dfd21790 2b1604ac 1170b8f6 99b382ee 7ef61067 b2730dcc cb22688c 22db6789 79fd70aa f8571bd8 8774103a
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|fe2ab033 80f0fd6e 495d0ebe f8127f59 867c5624 debafbe7 21c48062 4d3ab338 5e09a5d4 486c2c1d 1bc15755 ce2cd0cb 8ead6bfe d2138c69
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|4e8e7654 f5cd2f91 3f80064b 0d6896dc 39788e4d 787339cc ea32e928 142d04c6 9d2afec5 47353032 0c6d2816 f3fa3811 7e1583b1 a14d9dee
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|df3e3e88 bf1b56e0 c7c8f80e 39788e4d 3a956859 1c4e23b0 5deaa716 92ace7bf 1865dea8 2a2d5982 7f411be1 498a3355 8f31654a 9e65ed96
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|b175b4c8 fd389bdf 3030bf3e b718efef 3d026ede 57281475 39788e4d 84fd3dea 9a2f14c3 1a57ba3b 6249c108 d5d5cdb9 7cfb4d47 45ec9928
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|151626ae 4c2137d5 a6f232f4 576f2c39 a96fb156 9a2f14c3 67ad6af2 df1930cd a4880a7e a8537277 e77e841c 7c9b91e1 4871d3f6 5fa96be4
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|ac16af6f a561109a 39788e4d 92df0251 5e8d02e7 bf76b84e 6196b892 b7e495a3 49385f65 9a2f14c3 ed7c850f dea0856c 170c3411 0b3e3c58
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|f6932341 72113070 d948d7e6 6249c108 cc71822e 7cfb4d47 13fe5702 fd1e8bb0 a96fb156 e61c962a c7742754 87c55e8f 79256a21 850a67c6
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|1efc7a8b 8c37720f e978ad60 39788e4d 9a2f14c3 518de943 6ebd4f8c 09afe946 3f7289c6 8ed77b0d e5651526 49c08c51 86234684 ab9214b3
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|a53f8655 d5c360d9 81f0b8c3 620c4d74 947674ae 76f3549c 4e7ad5ec 080cc260 cc230bd5 8b75430c 323627ff 9a2f14c3 45381f1e 2201d684
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|7c4c0282 1efb0943 4122ad32 b4524434 a0dd0a98 bddb6a3c 26ceb6d8 e5ebfd8a 783da2b5 aae2e983 8c3e839f 8b122b44 c7a6c5f2 39788e4d
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|9a2f14c3 96ece166 3c9af376 32b55dd7 42ba1bb5 9a2f14c3 a0dcde47 edc9f114 811cce47 8cf83df1 f739f7bc a7883792 c1623ec5 5571defd
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|90b48e68 2271b881 0c96826a 61017ddb 37e3c5ec 8fef2bc9 4e5ef3f0 6410bafb 6249c108 30e3ebdd 7cfb4d47 6adc03ef a96fb156 9a2f14c3
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|aa23826b 6d621130 a63ecf45 79842db3 58184137 1e4e7df3 177381b0 c58a30b5 904a229e df542002 b3caa2e1 61718d5c 7bcbe6f0 fdec4804
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|0e44c797 13461e9b c3abc4d1 51719f3b 0995974c 61355868 1fc38a1b 87c55e8f b9a4b1c3 1efc7a8b 554f5efa e978ad60 b489b364 9a2f14c3
+L|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|5fd1b7d7 0a6e156b 19a8f61e 21202945 fee72c43 9a75937d ea99acf8 6ce286d9
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|d41d8cd9 27aec0f4 ca33279c 594d25e6 2c5f5f34 b1d12b62 b5e23654 1295ee39 31cd4dd8 c458434a c9f4c3f0 04a490bc fe847f3c 73bfe33b
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|8f7e0dff 0af431e8 8ad981b6 3d97e8b6 cfddf86e eacb3c67 2fa96c1d 87e31488 d558034a 599aa618 cd826032 b777c551 826088bd ca92f84b
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|6b9d42e0 faf471f8 9143dba5 a5173345 03c9a4bf 40b79add 4010a280 d6a90cc4 462cc4c7 aecd76ef e8d07210 f542c45d 91da5b73 93aec4d3
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|f6f1609c 78c420f8 4563c981 d67cdc80 a9488b7e 5a777346 a440305d 1256e33f 88e903a7 6d5e6e96 bfcb34cb bb4738e4 9e7a2c01 e5fd86aa
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|19f5bd38 5f304a99 a9eea7af 8d589afa de0b9781 67ad6af2 c2deb9d9 3649f54a 9a2f14c3 25b8b1a6 f328bac6 e6f40ad1 ba4c4165 363977d8
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|3fbb8659 7b25fb5d f5fa3b0b f8746619 2269639c 024910e9 90f101e3 affd808a 9a2f14c3 81b01c87 49d2a2e8 ff2c53fe 6d8b5816 e8e7fb74
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|7219ebd2 9a2f14c3 8adb9035 c8e63efd 4d50a9e8 d9fc3553 3aacd241 e8ab9797 e13a9296 043bb6df 1cacf186 bd5d8913 735fc549 c8e9b1a9
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|99853886 5aa9f866 68282eb1 5bf5e5b6 9a2f14c3 cfe28a6f 1443208d dd465cd6 f91f86f6 9a2f14c3 a897d152 23b75eb9 4cdbc89a b78f2da2
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|e8005a2d fd791bb3 7de70efd 1adb7cbb 70f5c937 6d61fdc1 1c24cdd5 39788e4d eba4c4dc 90bc45e4 39788e4d 9a2f14c3 46293d4c ac579d8c
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|2799d6d2 5b13d17e c81eef4d 1d942767 5fb172c0 e1d5f7d4 b86da922 b3a6cb02 f0ddc717 d461305d 1b86e3fd ff562122 9a2f14c3 37d13e70
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|73b0dbe8 ffe50937 71724eda bbba9c7e 3c00ef4f b5098abf 906bca22 b27748fe 5b275a7e 66607272 0b0adeb9 0eeff017 7cb4e4f9 aa93b5f5
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|85090faf df314f23 0994c4fd ac0396b0 6dfbc2e4 4a366d68 afd7cab3 347de52e 4d617bb1 130f8ae6 34efabdd 13bcdbfd 7658955a 22f95df5
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|e845faa3 53c8f47a 011463fb 4c23f7c1 9a2f14c3 201985bd 2ce494be 0deb0e58 b739d7f7 c7de9d6a 2f6a4a93 3433c391 fe6454ed bf1bda6f
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|266df159 12e7d361 84a5ef72 dfbd29c7 78a00cc4 f1a3e9ac 4bec31b1 e8434430 96ef4006 88b34c0f 6cd5c384 2e7e48ea 72349e52 2239399f
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|1e5c822e 4b65cad7 3e8849d9 ab575598 23381245 e64fe49e 5ab5d07f ec685e98 48a42353 a6afdf20 489c5619 9cca6b73 464c154c 0fe334ab
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|6d2ac9a8 efd3cc9f bf8d210a c0e54a55 ca6845c8 51b85d63 2d7fb546 1e9c4ca6 9a335335 6c2b11b2 43469c76 4c1d053f 2551a270 6182d67e
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|69bfbaf7 47315ee4 0b283c79 d6de192a 7558cf77 ecff224b f8e0dabd 44a45599 6d65d3cc a27cecd5 5d8e2896 113b7cf9 e48ef81c 3556b542
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|648ca51c 74bca0fe e484da90 aa0b3e98 9106c86d 921be40d c9083a8c 8ea03a5a 7fd3f5cd 599c5bb1 573db11c a27f718a edaf4cd8 1584ed18
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|fa750f49 ec7af51f 4c2137d5 b6787259 bcf3451e b264a234 3be5b119 0f8dc31f dd80fb43 39aa6496 06604db7 770b799d c045e47b 3ffa95fa
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|4495cb90 efefcdf7 da25c1a0 c4f93cb7 8921cd77 3c3b1908 41db449a 80a0d807 3673c2ef 716d500e e6193a93 b4810455 8ae177c8 778370c3
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|0cb2d4dd c8b4b6d5 6dc8d024 f2be4cfe f0e92ebb c4b1d45b 88fb96ce d4ad453f 37789b6d b6af5bc6 41aa2750 6c2b11b2 4c2137d5 eb71f0f3
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|8ea03a5a 4c2137d5 c7de9d6a ba4efbaf ab9d48be 0596d823 a7461451 6fb2f5d2 306cdb37 60d54fe4 b0a18a0a 41213a7d 8ea03a5a edaf4cd8
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|98eadfb1 6e010309 e41b334c 941f9127 c62155d2 592a6cd9 ee6ae2ca cb7f377b b2e647b5 3554baa9 6cba4376 638fc2c2 47857e96 1676a023
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|6c2b11b2 4c2137d5 de6402f2 7c675fdb 2e858c23 8bdcd0a1 9d96c802 d14894a2 e793603c 4e615289 1cafdbf6 8544043d 509524cd c8360f72
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|25c6ff45 ead00a83 ae6483ce 4c2137d5 eb71f0f3 8ea03a5a 4c2137d5 c7de9d6a 3bd25d5a d6b4379e 4be80741 349468fb 8c97b374 2977132a
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|beb8d8a3 c01c94e8 7f9e7146 9afbca6e f2e60564 8ac5b125 3554baa9 43054c7d feeb311a dff15b18 0e94b334 e2501355 e436de2d 54b9fc5b
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|8617d47f 1c1661f9 e2bfe9f4 f1276180 121872a3 c2b595b0 2b7567ec b56fe40a 6c0a0a33 8c22d911 41b8f925 1a950a8f 46265c9e 4763b9ce
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|738fe1c7 89f9f0ae f6b14334 6c2b11b2 04fd9cda 6a5d5c9c 74db776c 7ed358cd 017ac956 349468fb b388fae7 df536ed0 68dddef4 1f5bf3d5
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|23157ca6 4b02dcde 90ce6e4b 884a152b dd6aada9 98f32f0c 8722fd25 bcf2cc6a 6c2b11b2 73f12150 3a2eeba5 9d55275d c9a9101b 58222af0
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|6c2b11b2 edaf4cd8 1d1113e2 4c2137d5 64d03206 8544043d 509524cd 16aaf146 36b8a768 f3fefa30 8071c5fa 19ab284c 970406b3 a542bb3c
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|255d347b 727acf93 a19cf7c5 25e2e8f7 b7371347 f9bf8c47 eccbb659 a7dfdf7f e9e186bf 92361314 b0a18a0a ac558c5d 1d38163e b3070e75
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|40ab35ad 3bb5292b c93a2468 d87a57ba 6167059b 4c2137d5 39788e4d 8b75430c 0d730d09 cf15e0d6 c78dc516 2914c841 4bec31b1 bdce255f
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|883c996b c8c8accc c7de9d6a 883c996b 90850ba8 36c3856e 3433c391 fdfc7223 c7de9d6a 9f6fe17a 08529ceb 4c2bad93 b48e8f66 fe6454ed
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|625d9fa5 ece6e95d 12e7d361 44b99712 87eb94a3 78a00cc4 89dba6d6 d0492d5b df4c85f0 2fdf99cf c2b872db 68e1772c 2a06f12e c7194f19
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|84a63e17 12aea71a 957e7dbc 6f9c5369 db86a2fb 046be358 edecaaf4 25c1b9ff 6f4746d2 ee84b3cc d819b5d0 5223718d 64a6e946 3fbb9dfc
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|a527ba94 f49e9d7b 3ff9c61e cb4e7d9b 0215a714 a27cc196 2349a9e1 1cd4f5f1 4c2137d5 1c6f4aae a5f68124 a4e5f992 6621155a ae6d7cf7
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|33ebb03d 86dd4179 b04eb20a 41ef0060 6296a280 8ef8b6c6 b6e21ea8 42503d32 e46f8490 f053108f e278d011 d5994c61 f62d226e 6604d4c8
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|7025b6df 3eb7b8f6 42fd661f 740e1733 02366c9c 18c68cfb 64cfd97f 94698bc6 3554baa9 06ebcaf2 ee7ef833 e0f10942 02b0030e 87e73a36
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|a4ead9a5 2f539b12 afb990d0 9889919d 08883a10 58548ba6 448ff49c 0af0ae9a 89f9f0ae f6b14334 cfb2dd4c 6c2b11b2 5ee4b287 9b70d442
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|2087fbe3 8dced4a6 ba52a5f7 0c614080 54b7056f 3ff942ce 67341463 edaf4cd8 0e906aca 98eadfb1 961c178a 6018c75e df7f437b 6c2b11b2
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|4c2137d5 39788e4d 9a2f14c3 c4544dc3 0e6ef9d8 3d9b62fe 0c422b5e 25b08505 03a68807 e418174f 9592f9c1 4f4a3ac7 46bc20be f9a7ecea
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|44df5e8a 9a2f14c3 3ee3d3d9 3cc3c368 427ec1d1 9a2f14c3 5a6d32d4 8545d952 2bc0031e d87ddcd1 73f183d4 ae4e61c3 e35d1b05 f4f45a5e
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|c55e62a6 95642777 18403354 2afc33f9 1a72e1bb 3e7529ee a936ecbe 67a6d84f d2043c0c 2b59ba9f 757005db 4c2137d5 39788e4d 411628ec
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|3f90b56b 86ed385f 1a72e1bb 41890bb3 fd276ea0 84eee114 757005db 4c2137d5 39788e4d 1a72e1bb a8ed812b 39788e4d 9a2f14c3 59f2c641
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|4839640d 3e98bb1d 03d5413b 9a2f14c3 84a0f9c3 3e79aa23 02d3a2f4 c1636b55 505b7720 867c7aa2 e118c05e 4a5dd9fb 4c2137d5 980749c8
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|89cfa47c c21c5598 afb6d9d7 f59c76ae c9041a45 8ca087ad 3d52ce2f d87b504d 97f3fc2f a2545803 39788e4d 9a2f14c3 82caf663 a68d1a81
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|e5357dfb 182ffc03 fc762f7e 317da6c7 9a2f14c3 7e0087ed 7b71dbf6 fee5d91f 4b7a54ef 006d7e1b 39788e4d dab43725 9a2f14c3 42442013
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|bf67aca5 84e0b897 f41d4c3b 7cf9d591 d5125ddd 5903754c 14389845 ca7eed6f e104a5d2 b5e71d19 2ca483ab 7d28c345 a043e605 55407120
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|547e4eba 85a3c616 56b332d5 7e767b1d bc4677ad 39788e4d ca47d86d b936fbc0 a09cdeca 80de5bcd ba4251ab fcfbe47e 5903754c 7fcf9981
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|7d28c345 a043e605 64c69654 a91efa48 d5116bd1 39788e4d 9a2f14c3 5fd1b7d7 acf2df3e d4a9c29a e99afefc 9b847286 330e9299 57d3273b
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|f0fcc7ed 47b92a50 d6073556 6e7e80ec 7590321d 5036f697 34aaed77 402d89b1 75d2b66f d9770e55 6b485fa6 ee83221c 64af7e4d b376f4e8
+L|c17|fn_bandeja_recomendar(uuid,jsonb)|6f6e9e63 14727e7c 249af0c3 9cceaede cc18748a 24f2a40c 0b73f74a 19ed9935 020f23d2 019e1ed2 6ce286d9
+L|c17|fn_bandeja_leer(jsonb)|d41d8cd9 27aec0f4 7e77f77b ab057c42 a67e0568 e09eda21 7c24fb4f a804e301 f8d7d320 46729be9 8c9e1ec9 fc4c4260 dc3515b7 0fc67e9e
+L|c17|fn_bandeja_leer(jsonb)|26335525 4806eb43 069a3a4c 4a4a3fe2 6001ef97 e80164ad fad491dd 0188d28a 46af5854 f6d6a4e3 ae167e29 437a285b b6c711e5 b7e19c0f
+L|c17|fn_bandeja_leer(jsonb)|325ec323 22669526 9fa24316 fbc370ba 52afc2a0 1524c4e7 6fd822bd b13543a8 90e37dd6 57aa2313 b4f8f858 28058068 b7bdf26e a9e9b2c0
+L|c17|fn_bandeja_leer(jsonb)|0687c885 bf93e6e2 08713dfa 808ea9d1 203a4f95 5d3ab7da 02ae4e9b 74e81242 554d167c b4a8aa07 8d589afa de0b9781 df2721a0 3649f54a
+L|c17|fn_bandeja_leer(jsonb)|9a2f14c3 d462d460 73071be6 ec2f6a03 9ec58aa0 428ec4d8 39ddc65f 719beb78 9a2f14c3 7c178e86 e14ef2db f78130a4 9a2f14c3 1c1566d8
+L|c17|fn_bandeja_leer(jsonb)|c57f7c6e 6a15ef55 01c84e5a 7e8309c6 4decb233 390f67b6 94eeffb2 663ed40a 92e72966 543a2343 d8e6cd36 01c84e5a 5592c4f5 4decb233
+L|c17|fn_bandeja_leer(jsonb)|598a55b3 94eeffb2 ae9a3680 ad28ba54 df0c0c13 9528cfc5 6249c108 b97095c4 7cfb4d47 3ea3d09d a96fb156 9a2f14c3 52ebad9b 08b39ddd
+L|c17|fn_bandeja_leer(jsonb)|bb4d81b9 71cee4c8 5ee93918 1717c1e4 28a12c8e 97f5de19 9c84337e 737a77cc d065c53d 2185f571 03aef055 eb79c555 32219361 cd2bff2f
+L|c17|fn_bandeja_leer(jsonb)|157cf25e 95ec4186 bf53a845 a829c1f9 d3db8a6c 31fb2681 b616d5c3 8fc2a8f2 3f6dac50 b610cd95 6067e306 437271ed 990112dc 354916fa
+L|c17|fn_bandeja_leer(jsonb)|62fe15cc 8ecd3dd5 6b2040e6 4d9e8270 8b42d9d7 f9bbe892 1eca4e40 d6067b81 31110d67 9a2f14c3 67073c6f 79073e19 89db05de 50b4fb9d
+L|c17|fn_bandeja_leer(jsonb)|fc81654e 79254023 a64602f5 8471dd7f 724efb28 3b69cdac cf22faa7 d822dcab cc4659be b085856b c303f9d0 8d67181b f6bb8a55 f26cc126
+L|c17|fn_bandeja_leer(jsonb)|04babf33 62c2bdfe d42f6123 954a67cd 3fd524ee 0a5cd496 fa00e51d 660eba28 69d2cf69 bf6458b8 1c810f65 242e849e 13737c8c cc19c961
+L|c17|fn_bandeja_leer(jsonb)|6ef0218a 3534de6e 19cae1e5 0c247d12 2524b848 6b19e9af ab9d5e09 a88025cf 115c044c b60f577b b007f5a0 3e872a3e 09e0b030 39788e4d
+L|c17|fn_bandeja_leer(jsonb)|f3e8fb5b bbbdb4a4 03ada299 96b4ae48 297e76bd a6e4738c 991236e0 b39daeef 2e211110 8a228618 cff31e2a 29c52495 b3a2db4f 48e180e5
+L|c17|fn_bandeja_leer(jsonb)|c2abd1ec 98a9858a 04a67c8c 3671e49f 9899ecbc 93c81d08 6c2b11b2 c7419328 7738c238 4c2137d5 39788e4d 64a4b2f3 64e9b6fc f399d5f8
+L|c17|fn_bandeja_leer(jsonb)|224c8ab7 0769d138 3556e036 705d9fdc 1a4fa347 edaf4cd8 13e3da66 0e1f516d 49c43f6e 790a69b8 a1b1b125 6c2b11b2 4c2137d5 39788e4d
+L|c17|fn_bandeja_leer(jsonb)|19c2398e e3d29a1b 9590b4b5 1778fcdf 5b325d0f 03197411 3844ec18 aba55a84 897664da bf01fdb5 edaf4cd8 9160de98 8ae75087 5ac13c47
+L|c17|fn_bandeja_leer(jsonb)|002ab6f5 50d614a9 f90f1646 80b17398 312c47b7 9582ca03 4c2137d5 1279f160 f59ac659 4c1faf71 d2f99266 af9c74fb fd152f99 372d3919
+L|c17|fn_bandeja_leer(jsonb)|5c576af4 f2d3cf29 887b93f7 8e986352 e0550841 1d57babd 46a6329e ddc90d44 4c2137d5 77695c09 2207f7d7 0a7e954f 20f1b12f b02cc26c
+L|c17|fn_bandeja_leer(jsonb)|1476b60b 3488b7c7 9ff5f108 a6ddc140 665b5178 4c2137d5 e43b2e21 313eda7e 817b050a d4c7a9a2 f979634b 5a9c1788 df61f30e d033ca31
+L|c17|fn_bandeja_leer(jsonb)|15e530b7 8c4266ad 0b659e92 227cd3d6 6d5337a0 cfb1c954 2d9ff46d f32bf04d 34406b72 394994a1 739f43b4 508837b8 fb831bfa a51a695a
+L|c17|fn_bandeja_leer(jsonb)|feb342ee 1047e4dd a51ffcbb e927cd39 e1314ce3 9b86def6 1d96b3b7 062a0f1d fc0d5e3f d13bf05b 11b9d3a9 2e1bcaa7 0a42cfc5 f6b14334
+L|c17|fn_bandeja_leer(jsonb)|6c2b11b2 4c2137d5 c77bd198 75adc031 4345071c c2e5c3da 80da3f94 dabaf052 288224db 56ecf233 ee30333b 3f654451 231f07cf 22e12fa2
+L|c17|fn_bandeja_leer(jsonb)|b75c17d8 ad6d6692 8a5c419b 8edbe779 bd61b1cf 48c89000 44e54cfc 6e5d1b2d da5711c4 b489b364 3cbb6827 16da1729 49a85430 bb267e85
+L|c17|fn_bandeja_leer(jsonb)|1ec82789 c4c4b510 d466fa0f 7cbf0ab9 b8908215 3c1cd512 898ef26b da145a7e 393cc59c 90501237 f4642116 44fe7749 8721d38b d5f1c682
+L|c17|fn_bandeja_leer(jsonb)|abd4cd96 3852acc8 0cbba3c8 0d215ffd a4624351 eb65a9e2 78fd3eb0 60ea6581 6f900bbd f7244342 7a543910 0f853865 e8b30398 8814c6ff
+L|c17|fn_bandeja_leer(jsonb)|548ad20e e58eb5ba 6ff0c29b f20a73e1 0e61e34c 75d08321 ca377f64 330580ac 1ac69a19 6fbc5dd9 f30de3c7 70ef7a09 9fa2edf4 1eaa40c1
+L|c17|fn_bandeja_leer(jsonb)|9a2f14c3 537a7e07 d141af79 81e076f0 470b0253 4472eca1 224014e5 5fee6c87 0469405a 61943e93 66d82c52 d7939588 77f192c8 e7b0dd6f
+L|c17|fn_bandeja_leer(jsonb)|eddcf263 21829e5d e821dd9b 8ee07616 e7db243f dd730d85 d054590e 70f46864 c22bf33c 37970010 0e9eb00b b7f99603 49ba2b5a 328b5310
+L|c17|fn_bandeja_leer(jsonb)|23d6f2ca f4bbdd58 794d77a3 95eed0ca a42f9dd4 3e8183e4 c52a35a8 67e7023d 948c030b f4864f72 f8ed5233 1e57b6f9 7bd3d6d4 7b00ec51
+L|c17|fn_bandeja_leer(jsonb)|64870282 b645c85e 4454ea40 5c01e263 13818110 98f75e48 32e65f80 95a93000 446136fd 4d849647 a750b533 890fe49a a992aac7 0732c895
+L|c17|fn_bandeja_leer(jsonb)|bce629bc 14390b5a 20ccdf6e dcbf5d5a 1716d9c9 7e6caa03 9b4c72df af90c824 5056be77 cf899f23 5319bf39 9f17d8e5 172dff5d e4062cab
+L|c17|fn_bandeja_leer(jsonb)|4bd78ee1 9d94bd64 681d270b 1a5700c8 2df700ce f5febf1a 5c77e7df 8999d399 f5c18df0 e2a4db53 02024c65 6198a797 d7e43633 28965b7b
+L|c17|fn_bandeja_leer(jsonb)|1378d9b8 31044dc6 7a49d0bf 9a4f9bd5 d93d5783 66b8364f edde1f05 74918778 9b868411 0b698664 49f08e1f ca0e73ec b0e40a28 e9e17f67
+L|c17|fn_bandeja_leer(jsonb)|92df7611 d5bf586a 710ea374 fcf3b85b 07c91e21 a45a4533 0ae38673 a78e6f01 8c799080 bbcc99f6 e23ab207 d17be146 ba1ffff7 e7a59a0e
+L|c17|fn_bandeja_leer(jsonb)|4842acb2 d59e1c38 a6ed0d07 fd7034c0 012795a7 50152e7c 95637e4b 61059f60 7309437a 7ba75e96 d8926778 4b42a7ae d5ab21db 92f601c9
+L|c17|fn_bandeja_leer(jsonb)|933c9570 eb5f6ab4 bce44283 b4db3bc3 bd6dc6da 3c37ffa2 3c69e096 4d36bd41 bcb5f4ea 3abcf2b5 4838d759 7b92e9a7 97ab39aa 1755fa05
+L|c17|fn_bandeja_leer(jsonb)|09114e31 4aced6b9 a7edc68f 622d222e 691a33d6 d3a47822 8d7f835d f30416d9 dbe7f87c 2ad99ebd 6fb06beb 3859a038 aab9d666 3c9a9885
+L|c17|fn_bandeja_leer(jsonb)|1fa0a969 faf3f0c8 b1bf9100 f2a2c1d9 5fc4772b d0fc048d e70a98a1 f88d4754 cb532e1b 1f0f2dfc 618ba629 69877650 999cf32b b450b903
+L|c17|fn_bandeja_leer(jsonb)|11ce19b9 59797d17 a98f6ce5 f62bda16 192179af 4101051c aa3e27fc e28227cb 0373b019 2dc110b9 755aee8d 785f9dcc ca2a9e01 345732f4
+L|c17|fn_bandeja_leer(jsonb)|91ab711e 57638308 24f23838 68b31b6b 8f1b8e7e 64e7c48c 2e82b9b1 45d15406 14a03f00 0e696cdd 595afc48 e53bdfa0 0e61e34c 6d91bdc4
+L|c17|fn_bandeja_leer(jsonb)|3238fe63 651786c1 81547b7d 44eab28f 2e6d1b36 e74155e8 80ec1c70 c81a8fc2 0bc84efe e80e4e7c f10f4b5f e9f08910 c0df9fd1 9a2f14c3
+L|c17|fn_bandeja_leer(jsonb)|8891840f 6ce286d9

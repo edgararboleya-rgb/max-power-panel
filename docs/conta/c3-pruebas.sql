@@ -230,7 +230,7 @@
 --
 -- EL CARGO QUE ES LA SUMA DE VARIOS GASTOS (24-dic-2026, C-F47; piden el c3
 -- de la marca 2026122401, con el c6 y el c17 de la misma: con los de antes,
--- las seis FALLAN): de la 156 a la 161. La 156: el dueño registró a mano un
+-- las ocho FALLAN): de la 156 a la 163. La 156: el dueño registró a mano un
 -- cargo que es la suma de dos gastos de Operaciones; al llegar la foto de
 -- uno, NO entra otra vez: espera en la bandeja (pendiente/en_suma) y dice
 -- con cuál, de qué cargo y qué contestar; con el «no» del dueño, entra. La
@@ -242,6 +242,9 @@
 -- los demás. La 159: la foto que sube un empleado y lee el servidor tiene
 -- el mismo freno. La 160: sin la regla (c17 se pega después de c3), todo
 -- como siempre. La 161: los «no» de un mismo toque llevan la misma hora. La
+-- 162: al anular el lado que sobra (la entera, sus partes, o uno de dos
+-- recibos iguales) el que esperaba como repetido entra al libro. La 163:
+-- soltados a la vez, la suma los ve juntos y no entran encima del cargo. La
 -- regla de las sumas es de la Bandeja y el cargo es del banco: sin c17 o
 -- sin c6 salen «omitida». Los nombres, las facturas y los montos son
 -- inventados.
@@ -12416,7 +12419,7 @@ end $$;
 
 -- ---------------------------------------------------------------------
 -- (24-dic-2026, C-F47) EL CARGO QUE ES LA SUMA DE VARIOS GASTOS. De la 156
--- a la 161. La regla de las sumas (fn_bandeja_suma) es de la Bandeja (c17,
+-- a la 163. La regla de las sumas (fn_bandeja_suma) es de la Bandeja (c17,
 -- que se pega después de c3), y el cargo es de c6: sin una de las dos capas
 -- salen «omitida» y lo dicen (c3_suma_falta). Con las dos puestas y sin lo
 -- nuevo, FALLAN: es el rojo de antes. Sus ayudantes:
@@ -12493,7 +12496,7 @@ begin
     v_obt := v_obt || ' motivo=' || coalesce((select case when d.motivo like 'Con el gasto -3415602 (560.25) suma el cargo del '
                                                                              || to_char(v_desde + 6, 'YYYY-MM-DD') || ' por 1560.36 que ya registraste a mano ('
                                                                              || (select a.numero from asientos a join movimientos_banco m on m.asiento_id = a.id where m.id = v_m)
-                                                                             || '): si entra ahora, ese dinero queda dos veces. Contéstalo en la Bandeja:%'
+                                                                             || '): si entra ahora, ese dinero queda dos veces. Contéstalo arriba en la Bandeja.%'
                                                           then 't' else 'f' end
                                                 from puente_documentos d where d.tabla = 'recibos' and d.documento_id = '-3415601'), 'f');
     begin
@@ -12880,6 +12883,126 @@ begin
   end;
   execute 'reset role';
   insert into _pruebas values (161, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 162. (C-F47, revisión) EL REPETIDO ENTRA CUANDO EL OTRO SE ANULA. El rojo
+--      de la factura entera y por partes, y el de dos recibos iguales, piden
+--      anular el lado que sobra: el que esperaba (duplicado) tiene que
+--      entrar al libro en ese momento, y antes se quedaba esperando para
+--      siempre sin que nada lo dijera. En los dos órdenes: se anula la
+--      entera y entran sus partes; se anulan las partes y entra la entera
+--      (con una sola anulada, no: la otra sigue dentro). Dos recibos con el
+--      mismo número: al anular el que entró, o al corregirle el número,
+--      entra el otro. Si solo se le corrige el TOTAL al que entró, el otro
+--      sigue esperando (puede ser la misma compra). Y la función que los
+--      mira no la ejecuta nadie desde la API.
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := '(C-F47) el recibo que esperaba como repetido entra cuando el otro se anula o cambia de número: la factura entera y sus partes, en los dos órdenes, y dos recibos iguales';
+  v_esp   text := 'entera_dentro=contabilizado/-,pendiente/duplicado,pendiente/duplicado se_anula_la_entera=contabilizado/-,contabilizado/- '
+                  'partes_dentro=contabilizado/-,contabilizado/-,pendiente/duplicado se_anula_una=pendiente/duplicado se_anulan_las_dos=contabilizado/- '
+                  'dos_iguales=contabilizado/-,pendiente/duplicado se_anula_el_que_entro=contabilizado/- '
+                  'otros_dos=contabilizado/-,pendiente/duplicado se_corrige_su_numero=contabilizado/- solo_su_total=pendiente/duplicado api=0';
+  v_obt   text := '';
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    insert into _pruebas values (162, v_nom, v_esp, 'omitida: falta dueño, obra o mes abierto', null);
+    return;
+  end if;
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    -- la entera dentro, y sus partes esperando
+    perform pg_temp.c3_gasto(-3416201, 571.30, 'F-162001');
+    perform pg_temp.c3_gasto(-3416202, 371.10, 'F-162001');
+    perform pg_temp.c3_gasto(-3416203, 200.20, 'F-162001');
+    v_obt := format('entera_dentro=%s,%s,%s', pg_temp.c3_foto_de(-3416201), pg_temp.c3_foto_de(-3416202), pg_temp.c3_foto_de(-3416203));
+    update recibos set estado = 'anulado' where id = -3416201;
+    v_obt := v_obt || format(' se_anula_la_entera=%s,%s', pg_temp.c3_pd(-3416202), pg_temp.c3_pd(-3416203));
+    -- las partes dentro, y la entera esperando
+    perform pg_temp.c3_gasto(-3416211, 333.10, 'F-162002');
+    perform pg_temp.c3_gasto(-3416212, 122.20, 'F-162002');
+    perform pg_temp.c3_gasto(-3416213, 455.30, 'F-162002');
+    v_obt := v_obt || format(' partes_dentro=%s,%s,%s', pg_temp.c3_foto_de(-3416211), pg_temp.c3_foto_de(-3416212), pg_temp.c3_foto_de(-3416213));
+    update recibos set estado = 'anulado' where id = -3416212;
+    v_obt := v_obt || ' se_anula_una=' || pg_temp.c3_pd(-3416213);
+    update recibos set estado = 'anulado' where id = -3416211;
+    v_obt := v_obt || ' se_anulan_las_dos=' || pg_temp.c3_pd(-3416213);
+    -- dos recibos con el mismo número y el mismo total
+    perform pg_temp.c3_gasto(-3416221, 88.10, 'F-162003');
+    perform pg_temp.c3_gasto(-3416222, 88.10, 'F-162003');
+    v_obt := v_obt || format(' dos_iguales=%s,%s', pg_temp.c3_foto_de(-3416222), pg_temp.c3_foto_de(-3416221));
+    update recibos set estado = 'anulado' where id = -3416222;
+    v_obt := v_obt || ' se_anula_el_que_entro=' || pg_temp.c3_pd(-3416221);
+    -- el que entró tenía mal el número; o mal el total
+    perform pg_temp.c3_gasto(-3416231, 89.10, 'F-162004');
+    perform pg_temp.c3_gasto(-3416232, 89.10, 'F-162004');
+    v_obt := v_obt || format(' otros_dos=%s,%s', pg_temp.c3_foto_de(-3416232), pg_temp.c3_foto_de(-3416231));
+    update recibos set num_recibo = 'F-162994' where id = -3416232;
+    v_obt := v_obt || ' se_corrige_su_numero=' || pg_temp.c3_pd(-3416231);
+    perform pg_temp.c3_gasto(-3416241, 90.10, 'F-162005');
+    perform pg_temp.c3_gasto(-3416242, 90.10, 'F-162005');
+    perform pg_temp.c3_foto_de(-3416242);
+    perform pg_temp.c3_foto_de(-3416241);
+    update recibos set total = 91.10 where id = -3416242;
+    v_obt := v_obt || ' solo_su_total=' || pg_temp.c3_pd(-3416241);
+    v_obt := v_obt || ' api=' || (select count(*) from unnest(array['anon', 'authenticated', 'service_role']) r
+                                   where has_function_privilege(r, 'public.fn_puente_recibos_repetidos_mirar(text, text)', 'execute'));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 160);
+  end;
+  execute 'reset role';
+  insert into _pruebas values (162, v_nom, v_esp, coalesce(v_obt, '-'),
+                               case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
+end $$;
+
+-- 163. (C-F47, revisión) AL SOLTARLOS, LA SUMA LOS VE JUNTOS. El cargo ya
+--      está registrado a mano por el total, la entera entró por su foto y
+--      sus dos partes esperan (duplicado). Al anular la entera, ninguna de
+--      las dos entra sola: las dos pasan a esperar por la suma (en_suma), y
+--      el dinero no queda dos veces. Si se planearan de una en una, la
+--      primera entraba sin ver a su hermana.
+do $$
+declare
+  v_dueno uuid := nullif(current_setting('mx3.dueno', true), '')::uuid;
+  v_obra  text := nullif(current_setting('mx3.obra', true), '');
+  v_desde date := nullif(current_setting('mx3.desde', true), '')::date;
+  v_nom   text := '(C-F47) al anular la factura entera con su cargo ya registrado a mano, sus partes no entran encima: las dos esperan por la suma';
+  v_esp   text := 'entera_dentro=contabilizado/-,pendiente/duplicado,pendiente/duplicado se_anula_la_entera=pendiente/en_suma,pendiente/en_suma asientos_de_las_partes=0';
+  v_obt   text := coalesce(pg_temp.c3_suma_falta(), '');
+begin
+  if v_dueno is null or v_obra is null or v_desde is null then
+    v_obt := 'omitida: falta dueño, obra o mes abierto';
+  end if;
+  if v_obt = '' then
+  begin
+    perform pg_temp.c3_montar();
+    perform pg_temp.c3_inmediato();
+    perform pg_temp.c3_cargo(163, v_desde + 6, 1631.45, jsonb_build_object('cuenta', current_setting('mx3.material'), 'proyecto_id', v_obra));
+    perform pg_temp.c3_gasto(-3416301, 1631.45, 'F-163001');
+    perform pg_temp.c3_gasto(-3416302, 1000.11, 'F-163001');
+    perform pg_temp.c3_gasto(-3416303, 631.34, 'F-163001');
+    v_obt := format('entera_dentro=%s,%s,%s', pg_temp.c3_foto_de(-3416301), pg_temp.c3_foto_de(-3416302), pg_temp.c3_foto_de(-3416303));
+    update recibos set estado = 'anulado' where id = -3416301;
+    v_obt := v_obt || format(' se_anula_la_entera=%s,%s asientos_de_las_partes=%s', pg_temp.c3_pd(-3416302), pg_temp.c3_pd(-3416303),
+                             (select count(*) from asientos a where a.origen_tabla = 'recibos' and a.origen_id in ('-3416302', '-3416303')));
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when sqlstate 'MXT21' then v_obt := 'omitida: ' || sqlerrm;
+    when sqlstate '55P03' then v_obt := pg_temp.c3_sin_candado();
+    when others then v_obt := coalesce(v_obt, '') || ' ' || sqlstate || ' ' || left(sqlerrm, 160);
+  end;
+  end if;
+  execute 'reset role';
+  insert into _pruebas values (163, v_nom, v_esp, coalesce(v_obt, '-'),
                                case when v_obt like 'omitida:%' then null else coalesce(v_obt = v_esp, false) end);
 end $$;
 

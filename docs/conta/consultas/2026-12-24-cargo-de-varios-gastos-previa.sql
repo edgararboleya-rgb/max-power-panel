@@ -13,7 +13,10 @@
 -- están en la base de antes), y corre igual dentro de una transacción de
 -- solo lectura.
 --
--- CUÁNDO. Con los arreglos del 23-dic ya pegados y antes de pegar este. Toca
+-- CUÁNDO. Con los arreglos del 23-dic ya pegados y antes de pegar este. SI
+-- CONTESTA «relation "puente_en_banco" does not exist» (o que no existe una
+-- función «fn_bandeja_nombra_…»), es que esos arreglos no están puestos: no
+-- ha cambiado nada; se pegan primero, y después esta. Toca
 -- antes «Casar otra vez» en la Bandeja. Y solo vale si nadie usa la app
 -- entre leerla y pegar: si alguien anota un gasto, sube una foto o contesta
 -- una tarjeta, se corre otra vez.
@@ -47,9 +50,11 @@
 --     son muchos, complétalos en Operaciones. No detiene nada.
 --   · «1 resumen» y «1 pendiente…»: los cargos SIN registrar que son una
 --     suma. No hay que hacer nada: después de pegar, su tarjeta de la
---     Bandeja lo propone («lo propondría»), o pregunta cuáles son
---     («preguntaría cuál»: el mismo cargo sale en varias filas, una por
---     cada manera de sumarlo). Mira solo si alguno te extraña.
+--     Bandeja lo propone con un toque («lo propondría»), pregunta si son esos
+--     porque algo no está claro («preguntaría si son esos», y la fila dice
+--     qué), o pregunta cuáles son («preguntaría cuál»: el mismo cargo sale
+--     en varias filas, una por cada manera de sumarlo). Mira solo si alguno
+--     te extraña.
 --   · «2 resumen» y «2 registrado…»: LO MÁS IMPORTANTE. Los cargos que ya
 --     registraste a mano y que son la suma de gastos anotados. El monto del
 --     resumen es el dinero que HOY está dos veces en el libro; los que dicen
@@ -82,13 +87,18 @@
 with recursive
   cor as (select coalesce((select max(pe.hasta) + 1 from periodos pe where pe.tipo = 'apertura'), date '2026-10-01') as corte),
   -- 1. LOS CARGOS: pendientes, o registrados a mano sin ningún gasto enlazado; cada uno con su ventana (sus días, su cuenta, y los gastos
-  --    de los que el dueño ya dijo que no son suyos). Dos cargos con la misma ventana miran los mismos gastos: se cuentan una vez
+  --    de los que el dueño ya dijo que no lo suman —varios «no» de una vez—: dijo_no; dijo_uno, además, los que descartó uno a uno). Dos
+  --    cargos con la misma ventana miran los mismos gastos: se cuentan una vez
   car as materialized (
     select c.*, dense_rank() over (order by c.cuenta, c.desde, c.fecha, c.dijo_no) as w
       from (select m.id, m.cuenta, m.fecha, -m.monto as total, k.tipo, case when m.estado = 'casado' then m.asiento_id end as reg,
                    case when m.fecha_transaccion is not null then least(m.fecha_transaccion, m.fecha) - 3 else m.fecha - 7 end as desde,
                    coalesce((select array_agg(n.recibo_id order by n.recibo_id) from puente_en_banco n
-                              where n.movimiento_id = m.id and n.origen = 'no' and n.suelto_el is null), '{}') as dijo_no
+                              where n.movimiento_id = m.id and n.origen = 'no' and n.suelto_el is null
+                                and exists (select 1 from puente_en_banco o where o.movimiento_id = n.movimiento_id and o.origen = 'no' and o.suelto_el is null
+                                                                              and o.creado_el = n.creado_el and o.motivo is not distinct from n.motivo and o.recibo_id <> n.recibo_id)), '{}') as dijo_no,
+                   coalesce((select array_agg(n.recibo_id) from puente_en_banco n
+                              where n.movimiento_id = m.id and n.origen = 'no' and n.suelto_el is null), '{}') as dijo_uno
               from movimientos_banco m
               join cuentas k on k.codigo = m.cuenta
              where m.monto < 0 and m.fecha >= (select z.corte from cor z)
@@ -130,19 +140,24 @@ with recursive
               select 3, 'd|' || g.pk || '|' || g.fecha, g.id from g0 g where g.pk is not null) z) y
      where y.n >= 2),
   fp as materialized (
-  -- (de 3 a 21 recibos vivos del mismo proveedor y el mismo número, y uno es la suma exacta de todos los demás. «dentro»: ya está en el
+  -- (de 3 a 21 recibos del mismo proveedor y el mismo número, y uno es la suma exacta de todos los demás. «dentro»: ya está en el
   -- libro por su recibo, o enlazado a su cargo. Si el dueño confirmó que NO es la misma compra —partes:<el entero>—, no son nada)
   with b as (
-    select r.id, round(r.total, 2) as total, r.contabilizado_en,
+    select r.id, round(r.total, 2) as total, r.contabilizado_en, r.estado <> 'anulado' as viva,
            ltrim(upper(regexp_replace(r.num_recibo, '[^0-9A-Za-z]', '', 'g')), '0') as num,
            coalesce('id:' || pa.proveedor_id::text, nullif(regexp_replace(lower(coalesce(r.proveedor, '')), '[^a-z0-9]', '', 'g'), '')) as pk
       from recibos r
       left join proveedores_alias pa on pa.alias = lower(btrim(regexp_replace(coalesce(r.proveedor, ''), '[[:space:]]+', ' ', 'g')))
-     where r.estado in ('sin_foto', 'leido', 'conciliado') and r.num_recibo is not null and round(r.total, 2) > 0),
-  g as (
-    select b.*, count(*) over w as n, sum(b.total) over w as todo, max(b.total) over w as mayor
+     where r.estado in ('sin_foto', 'leido', 'conciliado', 'anulado') and r.num_recibo is not null and round(r.total, 2) > 0),
+  h as (
+    select b.*, count(*) over w as n, max(b.total) filter (where b.viva) over w as mayor
       from b where length(b.num) >= 3 and b.pk is not null
     window w as (partition by b.pk, b.num)),
+  -- (falta: la entera menos las partes vivas; ha de ser cero o lo anulado: todo, todo sin repetidos, o uno)
+  g as (
+    select h.*, 2 * h.mayor - sum(h.total) filter (where h.viva) over w as falta,
+           array_agg(h.total) filter (where not h.viva and h.total < h.mayor) over w as anul
+      from h window w as (partition by h.pk, h.num)),
   -- (los que lo son: pocos. Solo de ellos se mira si ya están dentro)
   s as (
     select g.id, g.pk, g.num, g.total = g.mayor as es,
@@ -156,7 +171,8 @@ with recursive
                        where u.recibo_id = g.id and u.suelto_el is null and u.origen <> 'no'
                          and a.camino not in ('reverso', 'reverso_automatico')
                          and not exists (select 1 from asientos x where x.reversa_a = a.id and x.camino = 'reverso')) as dentro
-      from g where g.n between 3 and 21 and g.todo = 2 * g.mayor)
+      from g where g.viva and g.n between 3 and 21
+                   and (g.falta = 0 or g.falta = any (g.anul) or g.falta in (select sum(t) from unnest(g.anul) t union all select sum(distinct t) from unnest(g.anul) t)))
   select e.id as entero, p.id as parte, e.dentro as entero_dentro, p.dentro as parte_dentro
     from s e
     join s p on p.pk = e.pk and p.num = e.num and not p.es
@@ -262,7 +278,9 @@ with recursive
                                                                  - case when c.cl <= 2 then 38 else 0 end and o.fecha + 3)
                                             or not (g.en is null or o.cuenta = any (g.en))
                                             or not case when g.ctas is not null then o.cuenta = any (g.ctas) when g.tp is not null then ko.tipo = g.tp else true end
-                                            or exists (select 1 from puente_en_banco n
+                                            or exists (select 1 from puente_en_banco n join puente_en_banco n2 on n2.movimiento_id = n.movimiento_id and n2.origen = 'no'
+                                                                                             and n2.suelto_el is null and n2.creado_el = n.creado_el and n2.motivo is not distinct from n.motivo
+                                                                                             and n2.recibo_id <> n.recibo_id
                                                         where n.recibo_id = g.id and n.movimiento_id = o.id and n.origen = 'no' and n.suelto_el is null)))),
          c.entero
     from fin c
@@ -271,7 +289,7 @@ with recursive
          not exists (
            select 1 from recibos r
             where round(r.total, 2) = c.total and coalesce(r.fecha, fn_fecha_miami(r.creado)) between c.desde and c.fecha + 3
-              and r.id is distinct from c.entero and r.id <> all (c.dijo_no)
+              and r.id is distinct from c.entero and r.id <> all (c.dijo_uno)
               and r.estado in ('sin_foto', 'leido', 'conciliado') and lower(btrim(coalesce(r.metodo_pago, ''))) not in ('efectivo', 'cuenta_proveedor')
               and case when nullif(btrim(r.ultimos4), '') is not null
                        then exists (select 1 from tarjetas t where t.ultimos4 = right(regexp_replace(r.ultimos4, '[^0-9]', '', 'g'), 4) and t.activa and t.cuenta = c.cuenta)
@@ -293,11 +311,31 @@ with recursive
                                        and g.fecha between (case when o.fecha_transaccion is not null then least(o.fecha_transaccion, o.fecha) - 3
                                                                  else o.fecha - 7 end) and o.fecha + 3))
    order by c.fecha, c.id, c.ids),
+  -- ¿NOMBRA EL BANCO A ESA TIENDA? (la misma regla que la de los recibos, abajo)
+  nom as materialized (
+    select z.mov, z.proveedor,
+           coalesce(coalesce(fn_bandeja_nombra_cuadra(z.pp, z.bb, false), false)
+             or coalesce(z.c >= 2 and length(z.x) >= 8 and left(z.y, length(z.x)) = z.x
+                         or (z.n >= 10 and left(z.x, 10) = left(z.y, 10) or z.n between 4 and 9 and left(z.x, z.n) = left(z.y, z.n))
+                            and fn_bandeja_nombra_cuadra(z.pp, z.pp, false), false), false) as nombra
+      from (select w.*, least(length(w.x), length(w.y)) as n
+              from (select n1.*, (select string_agg(ltrim(t.w, '='), '' order by t.n) from unnest(n1.pp) with ordinality t(w, n) where t.w !~ '^[~+]') as x,
+                           (select count(*) from unnest(n1.pp) t(w) where t.w !~ '^[~+]' and length(ltrim(t.w, '=')) >= 2) as c,
+                           (select string_agg(ltrim(t.w, '='), '' order by t.n) from unnest(n1.bb) with ordinality t(w, n) where t.w !~ '^[~+]') as y
+                      from (select d.mov, d.proveedor, fn_bandeja_nombra_palabras(regexp_replace(d.proveedor, '[[:space:]]*#[[:space:]]*[0-9]+[[:space:]]*$', ''), true) as pp,
+                                   fn_bandeja_nombra_palabras(case when c.k->>'clase' = 'zelle_a' and c.k ? 'clave' then c.k->>'nombre' else m.desc_norm end, false) as bb
+                              from (select distinct s.mov, s.partes->0->>'proveedor' as proveedor from sumas s) d
+                              join movimientos_banco m on m.id = d.mov
+                              cross join lateral (select fn_bandeja_contraparte(m.desc_norm, null, -1, null, null) as k) c) n1) w) z),
+  s1 as (
+    select s.*, n.nombra, bool_or(n.nombra) over (partition by s.mov) as alguna
+      from sumas s join nom n on n.mov = s.mov and n.proveedor is not distinct from s.partes->0->>'proveedor'),
   s2 as (
     select s.mov, s.reg, m.fecha, -m.monto as monto, m.descripcion, count(*) over (partition by s.mov) as maneras,
+           s.nombra and s.entera and not s.lejos and not s.otro and s.entero is null as claro,
            case s.clase when 'foto' then 'misma foto' when 'factura' then 'misma factura' else 'mismo día' end
            || case when s.entera then '' else ', no son todos los del grupo' end || case when s.lejos then ', con alguno de días antes' else '' end
-           || case when s.otro then ', hay otro cargo del mismo monto' else '' end || coalesce(', y la misma factura está además entera (recibo ' || s.entero || ')', '') as por,
+           || case when s.otro then ', hay otro cargo del mismo monto' else '' end || case when s.nombra then '' else ', el banco no nombra esa tienda' end || coalesce(', y la misma factura está además entera (recibo ' || s.entero || ')', '') as por,
            (select string_agg(format('%s · %s · %s%s · %s%s', x->>'recibo', to_char((x->>'total')::numeric, 'FM999,990.00'), x->>'obra',
                                      coalesce(' (' || (x->>'co') || ')', ''), x->>'cuenta', case when x ? 'foto' then ' · con foto' else '' end), ' + ')
               from jsonb_array_elements(s.partes) x) as son,
@@ -305,7 +343,9 @@ with recursive
              where exists (select 1 from asientos a where a.origen_tabla = 'recibos' and a.origen_id = x->>'recibo' and a.camino not in ('reverso', 'reverso_automatico')
                               and not exists (select 1 from asientos y where y.reversa_a = a.id and y.camino = 'reverso'))) as dentro,
            exists (select 1 from periodos pe where m.fecha between pe.desde and pe.hasta and pe.estado = 'cerrado') as cerrado
-      from sumas s join movimientos_banco m on m.id = s.mov),
+      -- (de varias tiendas, si el banco nombra a una, las maneras de las otras no se ofrecen)
+      from s1 s join movimientos_banco m on m.id = s.mov
+     where s.reg is not null or s.nombra or not s.alguna),
   r1 as (
     select distinct m.id as mov, m.fecha, -m.monto as monto, m.descripcion, r.proveedor, k.automatico,
            regexp_replace(lower(coalesce(r.proveedor, '')), '[^a-z0-9]', '', 'g') || '|' || coalesce(c.k->>'clave', m.desc_norm) as pareja,
@@ -356,7 +396,7 @@ select o.orden, o.que, o.fecha, o.monto, o.detalle from (
   union all
   select 1, '1 resumen', null, coalesce(sum(t.monto), 0), format('%s cargos pendientes son la suma de varios gastos', count(*)) from (select distinct mov, monto from s2 where reg is null) t
   union all
-  select 1, case when maneras > 1 then '1 pendiente: preguntaría cuál' else '1 pendiente: lo propondría' end, fecha, monto,
+  select 1, case when maneras > 1 then '1 pendiente: preguntaría cuál' when claro then '1 pendiente: lo propondría' else '1 pendiente: preguntaría si son esos' end, fecha, monto,
          descripcion || ' = ' || son || ' · ' || por || case when dentro is not null then ' · ' || dentro || ' ya está en el libro por su recibo y se queda como está (el cargo se casa con esa línea; solo entra lo que falta)' else '' end
          || case when cerrado then ' · mes cerrado: entraría con la fecha del primer día abierto' else '' end from s2 where reg is null
   union all
