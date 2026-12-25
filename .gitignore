@@ -1,0 +1,4 @@
+# Copias de trabajo de las sesiones: son el mismo repositorio, no se suben
+.claude/worktrees/
+# Restos de Python
+__pycache__/
