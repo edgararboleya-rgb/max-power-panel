@@ -2074,7 +2074,7 @@ function fContenido(d, numero, fecha) {
   const ach = fAchDoc(d);
   return limpio({
     v: 1, forma: d.forma, numero: numero || null, fecha: f, vence: fMas(f, cfg.terminos_dias),
-    terminos: { dias: cfg.terminos_dias, etiqueta: cfg.terminos_dias ? `Net ${cfg.terminos_dias}` : 'Due on receipt', texto: cfg.terminos_texto.trim() || null },
+    terminos: { dias: cfg.terminos_dias, etiqueta: cfg.terminos_dias ? `Net ${cfg.terminos_dias}` : 'Due on receipt', texto: cfg.terminos_texto.replace(/^ +| +$/g, '') || null },   // (como btrim en la base: solo espacios, no los Enter)
     empresa: cfg.empresa, cliente: fSinHuecos(d.cliente), a_contratista: d.a_contratista,
     obra: { id: d.proyecto_id, nombre: o.obra, direccion: o.direccion && !F_HUECO.test(o.direccion) ? o.direccion : null, ref: o.ref && !F_HUECO.test(o.ref) ? o.ref : null },
     // (5-dic) el «Milestone» del recuadro de la obra: la descripción de la línea del hito, no el título de la ficha
@@ -2083,7 +2083,7 @@ function fContenido(d, numero, fecha) {
     lineas: d.lineas.map(l => ({ n: l.n, tipo: l.tipo, descripcion: l.descripcion, detalle: l.detalle, cantidad: fNum(l.cantD / 10000), unidad: l.unidad, precio: fPrecioTxt(l.precioD), importe: c2s(l.importe), ref: l.ref })),
     totales: { subtotal: c2s(d.monto), retencion_pct: fNum(d.retencion_pct), retencion: c2s(d.retencion), a_pagar: c2s(d.a_pagar), retenido_a_la_fecha: c2s(ret) },
     contrato: o.contrato ? { monto: c2s(o.contrato), facturado_antes: c2s(antesC), esta: c2s(esta), facturado_con_esta: c2s(antesC + esta), pct: (Math.round((antesC + esta) * 1000 / o.contrato) / 10).toFixed(1) } : null,
-    como_pagar: cfg.como_pagar.trim() || null, pago_en_linea: { ach, tarjeta: false, texto: ach ? F_ACH_TXT : null },
+    como_pagar: cfg.como_pagar.replace(/^ +| +$/g, '') || null, pago_en_linea: { ach, tarjeta: false, texto: ach ? F_ACH_TXT : null },
     // (la de la retención: lo que el cliente cita al pagar son los números de las facturas cuya retención reclama)
     referencias: d.forma === 'retencion' ? d.lineas.filter(l => l.ref && l.ref.numero).map(l => l.ref.numero) : null,
     notas: d.notas || null
@@ -2392,7 +2392,7 @@ const F_AVISO_ENLACE = 'El «How to pay» de esta factura habla de un enlace de 
 // Pide el dueño con aal2 (lo lee del JWT). F.fnFalla: la siguiente respuesta mala ({ estado, cuerpo }).
 function funcionFacturas(b, auth) {
   let aal = null; try { aal = JSON.parse(Buffer.from(String(auth).replace(/^Bearer /, '').split('.')[1], 'base64url').toString()).aal; } catch { /* sin sesión */ }
-  const V = { version: 'facturas 2026-12-05.2' };
+  const V = { version: 'facturas 2026-12-26.1' };
   // (5-dic) con la sesión del dueño dice quién mandaría el correo (el de los Ajustes; sin él, «ninguno» y lo pone en falta)
   if (b.accion === 'salud') {
     const correo = String((F.config.empresa || {}).correo || '').trim(), nombre = String((F.config.empresa || {}).nombre || '').trim();
@@ -13248,9 +13248,9 @@ async function escenaAncho(b, errs) {
   {
     estado.c11 = true; estado.c11Fn = true; fReset({ antes: true, sinEmpresa: true });
     const conCodigo = si => { estado.mfaFactores = si ? [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }] : []; estado.sesionAal = si ? 'aal2' : undefined; };
-    const abrirCtx = async (w, codigo) => {
+    const abrirCtx = async (w, codigo, h) => {
       conCodigo(codigo);
-      const cx = await b.newContext({ viewport: { width: w, height: w < 700 ? 844 : 1000 }, deviceScaleFactor: w < 1024 ? 2 : 1, isMobile: w < 1024, hasTouch: w < 1024, serviceWorkers: 'block' });
+      const cx = await b.newContext({ viewport: { width: w, height: h || (w < 700 ? 844 : 1000) }, deviceScaleFactor: w < 1024 ? 2 : 1, isMobile: w < 1024, hasTouch: w < 1024, serviceWorkers: 'block' });
       await simular(cx, 'dueno');
       const q = await cx.newPage(); q.on('pageerror', e => errs.push(`c11 ${w}: ` + String(e).slice(0, 160)));
       await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
@@ -13947,6 +13947,121 @@ async function escenaAncho(b, errs) {
       ok(`Facturas · ${w} px: la lista, por facturar (con la forma T&M), ajustes, el borrador, la emitida (y mandar) y la anulada, sin desplazamiento lateral ni rojos`, !mal.length, mal.join(' | '));
       await cx.close();
     }
+
+    // ---- (26-dic, G3) EL RESULTADO, A LA VISTA: en el teléfono, lo que contestaba «Hacer el PDF» quedaba debajo de la barra de abajo ----
+    fReset();
+    { const bV = C11_FN.fn_emision_borrador({ p: { forma: 'hito', hito_id: -1110000001 } }); C11_FN.fn_emision_emitir({ p_documento: bV.documento.id, p_visto: bV.visto, p_opciones: {} }); }
+    const idV = F.docs[F.docs.length - 1].id;
+    for (const [w, h] of [[390, 844], [744, 1133], [820, 1180], [1024, 768], [1180, 820]]) {
+      ({ cx, q } = await abrirCtx(w, true, h));
+      const donde = sel => q.evaluate(s => { const x = document.querySelector(s), nav = document.getElementById('nav-abajo').getBoundingClientRect(), r = x ? x.getBoundingClientRect() : { top: -1, bottom: -1 };
+        const m = document.querySelector('.membrete').getBoundingClientRect(), b = x && x.querySelector('button'), rb = b && b.getBoundingClientRect();
+        const toca = rb ? (() => { const e = document.elementFromPoint(rb.left + rb.width / 2, rb.top + rb.height / 2); return !!e && (e === b || b.contains(e)); })() : null;
+        const t = document.getElementById('toast'), rt = t && !t.hidden ? t.getBoundingClientRect() : null;
+        return { de: Math.round(r.top), a: Math.round(r.bottom), arriba: Math.round(m.bottom), barra: Math.round(nav.height ? nav.top : window.innerHeight), y: Math.round(window.scrollY), toca, aviso: rt && rt.height ? [Math.round(rt.top), Math.round(rt.bottom)] : null }; }, sel);
+      const seVe = p => p.de >= p.arriba && p.a <= p.barra;
+      const falla = () => { F.fnFalla = { estado: 502, cuerpo: { codigo: 'STRIPE_ACH', error: 'Stripe no dejó el enlace solo por cuenta de banco (prueba): no se imprimió ningún enlace.' } }; };
+      const CAJA = '#ct-fac-doc .ct-fac-res';
+      await ve(q, 'facturas', { doc: idV });
+      // con la página arriba del todo y sin que Playwright la mueva (`click()` lleva el botón a la vista, y entonces en la computadora el mensaje cabía de todos modos)
+      await q.evaluate(() => window.scrollTo(0, 0)); falla();
+      await toca(q, '#ct-fac-doc [data-fac-pdf]');
+      const p1 = await donde(CAJA);
+      if (FOTOS) await q.screenshot({ path: path.join(FOTOS, `c11-g3-${w}.png`), fullPage: false, animations: 'disabled' });
+      ok(`(26-dic, G3) ${w}x${h} · «Hacer el PDF» falla: el mensaje se ve entero, por encima de la barra de abajo, y su botón «sin enlace de pago» se puede tocar`, seVe(p1) && p1.toca === true, JSON.stringify(p1));
+      // ya a la vista: otra falla no mueve la página
+      falla();
+      await toca(q, '#ct-fac-doc [data-fac-pdf]');
+      const p2 = await donde(CAJA);
+      ok(`…${w}x${h} · y con la caja ya a la vista, otra falla no mueve la página`, seVe(p2) && p2.y === p1.y, `${p1.y} → ${p2.y}`);
+      if (w === 390) {
+        await q.evaluate(() => window.scrollTo(0, 0)); await cx.setOffline(true);
+        await toca(q, '#ct-fac-doc [data-fac-pdf]');
+        const p3 = await donde(CAJA);
+        ok('…sin señal: «no se hizo nada» también se ve', seVe(p3) && /Sin señal/.test(await texto(q, CAJA)), JSON.stringify(p3));
+        await cx.setOffline(false);
+        // sale, pero con avisos (la función los devuelve): la página se repinta y la nota en ámbar queda a la vista
+        falla(); await toca(q, '#ct-fac-doc [data-fac-pdf]');
+        await toca(q, '#ct-fac-doc [data-fac-sinenlace]');
+        const p4 = await donde('#ct-fac-doc > .ct-aviso.warn[role=status]');
+        ok('…y el PDF que sale con avisos: la nota en ámbar queda a la vista', seVe(p4) && /lo pediste así/.test(await texto(q, '#ct-fac-doc > .ct-aviso.warn[role=status]')), JSON.stringify(p4));
+        // el correo que falla por el enlace: su mensaje y «Mandar sin enlace de pago», tocado con el dedo donde quedó
+        await ve(q, 'facturas', { doc: idV }); await toca(q, '#ct-fac-doc [data-fac-mandar]');
+        await q.locator('#ct-fac-doc .ct-form [name="para"]').fill('zz.cliente@c11-pruebas.invalid');
+        await q.evaluate(() => window.scrollTo(0, 0)); falla(); await toca(q, '#ct-fac-doc .ct-form button[type="submit"]');
+        const p5 = await donde(CAJA), bM = q.locator('#ct-fac-doc [data-fac-mandar-sinenlace]'), rM = await bM.boundingBox(), n5 = llamadas.length;
+        const visto5 = seVe(p5) && p5.toca === true && /Mandar sin enlace de pago/.test(await bM.textContent());
+        if (visto5) { await q.touchscreen.tap(rM.x + rM.width / 2, rM.y + rM.height / 2); await pintado(q); }
+        const l5 = ultima(n5, 'facturas:enviar');
+        ok('…y el correo que falla: el mensaje se ve entero y «Mandar sin enlace de pago» se toca con el dedo y lo manda así', visto5 && !!l5 && l5.args.sin_enlace === true, JSON.stringify(p5));
+        // fuera de Facturas, la misma ayuda: «Probar la llave» de Conexiones
+        await ve(q, 'conexiones'); await q.waitForSelector('#ct-stripe-probar', { timeout: 8000 });
+        await q.evaluate(() => window.scrollTo(0, 0)); const antes6 = estado.stripeFalla;
+        estado.stripeFalla = { estado: 502, cuerpo: { codigo: 'STRIPE_PERMISO', error: 'A la llave de Stripe le falta un permiso (prueba).', rak: 'rak_payment_link_write' } };
+        await toca(q, '#ct-stripe-probar'); await q.waitForSelector('#ct-stripe .ct-stripe-res .ct-aviso.bad', { timeout: 8000 }).catch(() => {});
+        const p6 = await donde('#ct-stripe .ct-stripe-res'); estado.stripeFalla = antes6;
+        ok('…y fuera de Facturas: en Conexiones, «Probar la llave» falla y su mensaje se ve entero', seVe(p6) && p6.y > 0 && /le falta el permiso rak_payment_link_write/.test(await texto(q, '#ct-stripe .ct-stripe-res')), JSON.stringify(p6));
+      }
+      // el aviso flotante de la acción anterior sigue abajo (en el teléfono va arriba): no tapa el mensaje nuevo ni su botón
+      if (w >= 768) {
+        await toca(q, '#ct-fac-doc [data-fac-sinenlace]'); await q.evaluate(() => window.scrollTo(0, 0));
+        falla(); await toca(q, '#ct-fac-doc [data-fac-pdf]');
+        const p7 = await donde(CAJA);
+        ok(`…${w}x${h} · con el aviso flotante de lo anterior todavía en pantalla: el mensaje queda por encima de él y su botón se puede tocar`, seVe(p7) && p7.toca === true && !!p7.aviso && p7.a <= p7.aviso[0], JSON.stringify(p7));
+      }
+      await cx.close();
+    }
+
+    // ---- (26-dic, VP-2) LO QUE EL PDF NO SABE ESCRIBIR: el borrador avisa antes de emitir, sin frenar ----
+    ({ cx, q } = await abrirCtx(1280, true));
+    { const idL = C11_FN.fn_emision_borrador({ p: { forma: 'hito', hito_id: -1110000004 } }).documento.id, dL = F.docs.find(d => d.id === idL), AV = '#ct-fac-doc [data-aviso="letras_pdf"]';
+      const NADA = 'un signo que no se ve', TABLA = [
+        // [texto, lo que nombra el aviso ('' = sin aviso)]
+        ['Panel upgrade, 200 A: rough-in & trim (50%) — $1,200.00 #4', ''], ['Instalación eléctrica del baño: ¿señal? ¡Sí! pingüino, Ñandú', ''], ['Instalacio\u0301n en el ban\u0303o', ''],
+        ['“Curly” ‘quotes’ – dash — dash … • bullet 90° ½ ¼ ¾ ™ ® © € ± ² µ Ø', ''], ['5′ 6″ × 3 − 2 ≤ 4 ≥ 1 → ← ✓ ✔ 1⁄2 a‐b‑c', ''],
+        ['one\ntwo\r\nthree\rfour\u2028five\u2029six\u000bseven\u000ceight\tnine', ''], ['a\u200bb\u200cc\u200dd\u2060e\ufefff\u00adg', ''], ['10\u00a0A 5\u202fpm 1\u2009x\u20072', ''], ['Dvořák Łódź', '«Ł»'], ['Dvořák ő', ''],
+        ['Thanks 🙏', '«🙏»'], ['⚡ Power ⚡ on ✅', '«⚡» «✅»'], ['Ω load ≈ 3 φ', '«Ω» «≈» «φ»'], ['⅛ in № 4', '«⅛» «№»'], ['Love ❤\ufe0f', '«❤»'], ['Call ☎\ufe0f first', '«☎»'], ['Paid ✔\ufe0f, ©\ufe0f 2027, Brand™\ufe0e', ''], ['⚡ wide\u2003space', '«⚡» y otro que no se ve'], ['wide\u2003space', NADA], ['bell\u0007', NADA], ['電気', '«電» «気»'], ['ok ≰ no', '«≰»'], ['a\u2003b\u0007', 'unos signos que no se ven']];
+      const mal = [];
+      for (const [t, espera] of TABLA) {
+        dL.notas = t; await ve(q, 'facturas', { doc: idL });
+        const n = await q.locator(AV).count(), a = n ? await texto(q, AV) : '', m = /^El PDF no sabe escribir (.*?)(?: \(suelen? entrar al pegar un texto\))?: (saldría «\?» en su lugar\. Está en las notas: cámbialo antes de emitir\.|saldrían «\?» en su lugar\. Están en las notas: cámbialos antes de emitir\.)$/.exec(a);
+        const varios = /» «|» y otro|^unos/.test(espera);
+        if (espera ? !(n === 1 && m && m[1] === espera && m[2].startsWith(varios ? 'saldrían' : 'saldría ')) : n) mal.push(`${JSON.stringify(t)} → ${a || '(sin aviso)'}`);
+        if (await q.locator('#ct-fac-doc [data-fac-emitir]').isDisabled()) mal.push(`${JSON.stringify(t)}: apagó «Emitir»`);
+      }
+      ok(`(26-dic, VP-2) El borrador avisa de los signos que saldrían como «?» en el PDF, en ámbar y sin frenar, y calla con el inglés y el español de siempre (${TABLA.length} textos)`, !mal.length, mal.length ? `${mal.length} mal: ${mal.join(' | ')}` : undefined);
+      dL.notas = null; dL.lineas[0].descripcion = 'Final ⚡'; F.config.como_pagar = `${F_COMO_PAGAR} 🙏`; F.config.terminos_texto = 'Net ≈ 10\u2028Second line'; F.config.empresa.nombre = 'ZZ Electric Ω'; dL.cliente = { ...dL.cliente, nombre: 'ZZ Cliente ☺' };
+      await ve(q, 'facturas', { doc: idL });
+      const aT = await texto(q, AV);
+      ok('…mira todo lo que el cliente lee (la descripción, «How to pay», los términos, la empresa y a quién se factura), dice dónde está y qué se cambia en Ajustes, en una sola línea ámbar',
+        (await q.locator(`${AV}.warn`).count()) === 1 && aT === 'El PDF no sabe escribir «⚡» «🙏» «≈» «Ω» «☺»: saldrían «?» en su lugar. Están en la descripción, el «How to pay», los términos, los datos de la empresa y a quién se factura: cámbialos antes de emitir. El «How to pay», los términos y los datos de la empresa se cambian en Facturas → Ajustes.', aT);
+      ok('…y la vista previa parte los renglones donde los parte el PDF (también los pegados de otra app, y en los términos)', /Net ≈ 10<br>Second line/.test(await q.locator('#ct-fac-previa .ct-fx-notas').innerHTML()));
+      // un solo sitio de los que salen de los Ajustes
+      const deUno = async pon => { dL.lineas[0].descripcion = 'Final'; F.config.como_pagar = F_COMO_PAGAR; F.config.terminos_texto = ''; F.config.empresa.nombre = 'ZZ Electric'; dL.cliente = { ...dL.cliente, nombre: 'ZZ Cliente' }; dL.notas = null; pon(); await ve(q, 'facturas', { doc: idL }); return (await q.locator(AV).count()) ? texto(q, AV) : ''; };
+      const uno = (d, fin) => `El PDF no sabe escribir «Ω»: saldría «?» en su lugar. Está en ${d}: cámbialo antes de emitir. ${fin} en Facturas → Ajustes.`;
+      const u1 = await deUno(() => { F.config.como_pagar += ' Ω'; }), u2 = await deUno(() => { F.config.terminos_texto = 'Net Ω'; }), u3 = await deUno(() => { F.config.empresa.nombre = 'ZZ Ω'; }), u4 = await deUno(() => {});
+      ok('…con un solo sitio: «El «How to pay» se cambia…», «Los términos se cambian…» y «Los datos de la empresa se cambian en Facturas → Ajustes»; y sin signos raros, nada',
+        u1 === uno('el «How to pay»', 'El «How to pay» se cambia') && u2 === uno('los términos', 'Los términos se cambian') && u3 === uno('los datos de la empresa', 'Los datos de la empresa se cambian') && u4 === '', [u1, u2, u3, u4].join(' | '));
+      // la unidad: solo en una factura por horas, que es donde el PDF la pinta
+      const formaL = dL.forma; const conUnidad = f => deUno(() => { dL.forma = f; dL.lineas[0].unidad = 'hrΩ'; });
+      const t1 = await conUnidad('tm'), t2 = await conUnidad(formaL); dL.lineas[0].unidad = null;
+      ok('…la unidad de una línea por horas se llama «la unidad», y en las demás facturas (el PDF no la pinta) no avisa', /: saldría «\?» en su lugar\. Está en la unidad: cámbialo antes de emitir\.$/.test(t1) && t2 === '', `${t1} | ${t2}`);
+      // la vista previa y los renglones en blanco: ni al principio ni al final, como el PDF; los de en medio se quedan
+      const NOT = '#ct-fac-previa .ct-fx-notas', prv = async () => ({ hay: /Notes/.test(await texto(q, NOT)), notas: await q.locator(NOT).innerHTML(), pago: await q.locator('#ct-fac-previa .ct-fx-pago p').nth(1).innerHTML() });
+      const CP0 = F.config.como_pagar; await deUno(() => { dL.notas = '\n \u200b\nHello\n\nBye\r\n\ufe0f\n'; F.config.como_pagar = '\n\u00a0\nCheck\n\nWire\n\n'; F.config.terminos_texto = 'Net\n\nLast\n \n'; });
+      const v1 = await prv();
+      ok('(26-dic) La vista previa del borrador no enseña los renglones en blanco del principio ni del final (notas, «How to pay» y términos); los de en medio, sí',
+        /<p>Hello<br><br>Bye<\/p>/.test(v1.notas) && /<p>Payment is due[^<]*Net<br><br>Last<\/p>/.test(v1.notas) && v1.pago === 'Check<br><br>Wire', JSON.stringify(v1));
+      const vacias = []; for (const t of ['\n\n', '  ', '\u200b\ufeff', ' \n\ufe0f\u00ad\n\t', '\u2028✔\ufe0f']) { await deUno(() => { dL.notas = t; }); if ((await prv()).hay) vacias.push(JSON.stringify(t)); }
+      ok('…y unas notas sin nada escrito (solo Enter, espacios o signos que no se ven) no pintan «Notes»', !vacias.length, vacias.join(' '));
+      await deUno(() => { dL.notas = '\nHello\n\nBye\n\n'; dL.lineas[0].descripcion = 'Final ⚡'; });
+      await toca(q, '#ct-fac-doc [data-fac-emitir]'); await q.locator('#ct-fac-doc .ct-form [name="si"]').check();
+      await q.locator('#ct-fac-doc .ct-form button[type="submit"]').click(); await pintado(q);
+      const v2 = await prv(); { const dE = F.docs.find(d => d.id === idL); if (dE.contenido) { dE.contenido.notas = '\n \n'; await ve(q, 'facturas', { doc: idL }); } }
+      ok('…la factura emitida, igual: sin los de los extremos, y sin «Notes» cuando no queda nada', /<p>Hello<br><br>Bye<\/p>/.test(v2.notas) && !(await prv()).hay, v2.notas);
+      F.config.como_pagar = CP0;
+      ok('…y con el aviso puesto se emite igual (no frena)', F.docs.find(d => d.id === idL).estado === 'emitida' && /emitida/.test(await texto(q, '#ct-fac-doc .ct-cab')), F.docs.find(d => d.id === idL).estado); }
+    await cx.close();
 
     // ---- sin c11: lo dice en llano ----
     estado.c11 = false;

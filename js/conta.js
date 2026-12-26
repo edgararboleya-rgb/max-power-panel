@@ -2735,13 +2735,26 @@
   // [aviso, esError]). Después vacía lo leído (`limpiar`) y repinta la página en la que está, salvo repintar: false, que enseña
   // el resultado con `mostrar`. `boton` gira mientras espera; `pide`, para quién es el código del teléfono en el aviso.
   const resCaja = (cont, clase) => { let c = cont.querySelector("." + clase); if (!c) { c = document.createElement("div"); c.className = clase; cont.appendChild(c); } return c; };
+  // (26-dic) EL RESULTADO, A LA VISTA: en el teléfono la caja del resultado puede quedar debajo de la barra de abajo y parecía que no
+  // había pasado nada. Si no se ve entera entre la barra de arriba y la de abajo, la página se mueve lo justo; si ya se ve, no se mueve
+  function aLaVista(caja) {
+    const r = caja && caja.isConnected && caja.getBoundingClientRect();
+    if (!r || !r.height) return;
+    const nav = $("nav-abajo"), n = nav && nav.getBoundingClientRect();
+    let abajo = n && n.height ? n.top : window.innerHeight;
+    const av = $("toast"), a = av && !av.hidden && av.getBoundingClientRect(); // (el aviso flotante, si está abajo, tampoco la tapa)
+    if (a && a.height && a.top > window.innerHeight / 2) abajo = Math.min(abajo, a.top);
+    const arriba = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--membrete-alto")) || 64;
+    if (r.top >= arriba && r.bottom <= abajo) return;
+    window.scrollBy(0, r.top < arriba ? r.top - arriba - 8 : Math.min(r.bottom - abajo + 8, r.top - arriba - 8));
+  }
   async function accionFuncion(nombre, cont, cuerpo, exito, opciones = {}) {
     const o = Object.assign({ res: "ct-stripe-res", ms: 60000, espera: "Un momento…", pide: "lo pide", girar: false, boton: null,
       errorHTML: err => `<p class="ct-aviso bad">${esc(err.message)}</p>`, limpiar() {} }, opciones);
     if (S.ocupado) return;
     const caja = resCaja(cont, o.res);
-    if (!navigator.onLine) { caja.innerHTML = `<p class="ct-aviso bad">Sin señal: no se hizo nada.</p>`; return; }
-    if (!mfaActivo()) { caja.innerHTML = `<p class="ct-aviso warn">Primero activa el código del teléfono (Conexiones y seguridad) y entra con él: ${esc(o.pide)}.</p>`; return; }
+    if (!navigator.onLine) { caja.innerHTML = `<p class="ct-aviso bad">Sin señal: no se hizo nada.</p>`; return aLaVista(caja); }
+    if (!mfaActivo()) { caja.innerHTML = `<p class="ct-aviso warn">Primero activa el código del teléfono (Conexiones y seguridad) y entra con él: ${esc(o.pide)}.</p>`; return aLaVista(caja); }
     S.ocupado = true;
     const apagados = [...cont.querySelectorAll("button, select, input, textarea")].filter(b => !b.disabled && !b.readOnly);
     apagados.forEach(b => { b.disabled = true; });
@@ -2756,7 +2769,7 @@
       caja.innerHTML = o.errorHTML(err, cuerpo);
       S.ocupado = false;
       if (typeof o.alFallar === "function") o.alFallar(err);
-      return;
+      return aLaVista(caja);
     }
     S.ocupado = false;
     // (la Bandeja nueva, cuarta vuelta) lo que sigue lo puede llevar quien llamó (`despues`: si devuelve true, ni aviso ni repintar:
@@ -2768,7 +2781,7 @@
       apagados.forEach(b => { b.disabled = false; });
       if (o.boton) { o.boton.classList.remove("ct-girando"); o.boton.removeAttribute("aria-busy"); }
       caja.innerHTML = typeof o.mostrar === "function" ? o.mostrar(r) : "";
-      return;
+      return aLaVista(caja);
     }
     o.limpiar();
     await (PAGINAS[S.pagina] || pintarResumen)();
@@ -11640,7 +11653,13 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
   const MES_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const diaEn = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); return m ? `${MES_EN[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}` : "—"; };
   const cantTxt = v => String(v == null ? "" : v).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
-  const conSaltos = s => esc(s).replace(/\r?\n/g, "<br>");
+  // Los renglones de una caja (notas, «How to pay», términos) como los pinta el PDF: los mismos saltos, y sin los renglones que
+  // quedan en blanco al principio y al final (con todos en blanco, nada)
+  const EN_BLANCO = /^[ \t\u00a0\u2007\u2009\u202f\u200b-\u200d\u2060\ufeff\u00ad\ufe0e\ufe0f✓✔]*$/;
+  const conSaltos = s => {
+    const ls = String(s == null ? "" : s).split(/\r\n?|[\n\u2028\u2029\v\f]/), hay = ls.map(l => !EN_BLANCO.test(l));
+    return hay.includes(true) ? ls.slice(hay.indexOf(true), hay.lastIndexOf(true) + 1).map(esc).join("<br>") : "";
+  };
   const subtituloEn = c => c.forma === "retencion" ? "Retainage release" : c.forma === "tm" ? "Time & materials" : c.hito && c.hito.es_deposito ? "Deposit"
     : Number(c.ordinal) > 0 ? `Progress billing #${Number(c.ordinal)}` : "Progress billing";
   const terminosEn = c => { const t = c.terminos || {}, d = Number(t.dias); return [!d ? "Payment is due on receipt." : `Payment is due within ${d} days of the invoice date (by ${diaEn(c.vence)}).`, t.texto].filter(Boolean).join(" "); };
@@ -11698,13 +11717,13 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       </div>
       <table class="ct-fx-lineas"><thead><tr><th>Description</th>${tm ? `<th class="r ct-fx-pc">Qty</th><th class="r ct-fx-pc">Rate</th>` : ""}<th class="r">Amount</th></tr></thead><tbody>${lineas || `<tr><td colspan="${tm ? 4 : 2}" class="ct-fx-gris">No lines yet.</td></tr>`}</tbody></table>
       <div class="ct-fx-abajo">
-        <div class="ct-fx-pago"><p class="ct-fx-et">How to pay</p><p>${c.como_pagar ? conSaltos(c.como_pagar) : `<span class="ct-fx-falta">(falta el «How to pay» en Ajustes)</span>`}</p>
+        <div class="ct-fx-pago"><p class="ct-fx-et">How to pay</p><p>${conSaltos(c.como_pagar) || `<span class="ct-fx-falta">(falta el «How to pay» en Ajustes)</span>`}</p>
           ${c.pago_en_linea && c.pago_en_linea.ach ? `<p><b>Pay ${cobra ? esc(cobra) + " " : ""}online by bank transfer (ACH)${op.enlace ? ":" : ""}</b><br><span class="ct-fx-gris">${op.enlace ? esc(op.enlace) : "The secure payment link goes in the PDF and the email."}</span>${saldoHoy ? `<br><span class="ct-fx-gris">That is the balance due today: payments already received are deducted.</span>` : ""}${c.pago_en_linea.texto ? `<br><span class="ct-fx-gris">${esc(c.pago_en_linea.texto)}</span>` : ""}</p>` : ""}
           ${referenciaEn(c) ? `<p class="ct-fx-gris ct-fx-cita">${esc(referenciaEn(c))}</p>` : ""}</div>
         <div class="ct-fx-tot">${tot.map(([a, b, cl2]) => `<div class="ct-fx-fila ${cl2}"><span>${esc(a)}</span><span>${esc(b)}</span></div>`).join("")}
           <div class="ct-fx-fila debe"><span>${saldoHoy ? "Balance due today" : "Amount due"}</span><span>${esc(saldoHoy ? cobra : usdTxt(t.a_pagar))}</span></div></div>
       </div>
-      <div class="ct-fx-notas">${c.notas ? `<div><p class="ct-fx-et">Notes</p><p>${conSaltos(c.notas)}</p></div>` : ""}<div><p class="ct-fx-et">Terms</p><p>${esc(terminosEn(c))}</p></div></div>
+      <div class="ct-fx-notas">${conSaltos(c.notas) ? `<div><p class="ct-fx-et">Notes</p><p>${conSaltos(c.notas)}</p></div>` : ""}<div><p class="ct-fx-et">Terms</p><p>${conSaltos(terminosEn(c))}</p></div></div>
       <footer class="ct-fx-pie"><b>${esc(pie)}</b><span>Thank you for your business${c.numero ? ` · Invoice ${esc(c.numero)}` : ""}</span></footer>
     </article>`;
   }
@@ -12081,6 +12100,28 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     const barra = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--membrete-alto")) || 64;
     window.scrollTo({ top: Math.max(0, window.scrollY + r.top - barra - 8), behavior: "auto" });
   }
+  // (26-dic) LO QUE EL PDF NO SABE ESCRIBIR sale como «?». La misma regla que pdf.ts: PDF_LETRA, lo que tiene su letra; PDF_CAMBIA, lo
+  // que se parte en renglones, se quita o se cambia por algo parecido; una letra con un acento raro sale sin él. Lo demás, «?»
+  const PDF_LETRA = /^[ -~\u00a0-\u00ffŒœŠšŸŽžƒˆ˜–—‘’‚“”„†‡•…‰‹›€™]+$/;
+  const PDF_CAMBIA = /[\n\r\v\f\t\u2028\u2029\u200b-\u200d\u2060\ufeff\ufe0e\ufe0f\u2007\u2009\u202f\u2010-\u2012−→←≤≥✓✔′″⁄]/;
+  const letrasSinPdf = t => [...new Set(String(t == null ? "" : t).normalize("NFC"))].filter(ch =>
+    !PDF_LETRA.test(ch) && !PDF_CAMBIA.test(ch) && !PDF_LETRA.test(ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "")));
+  // el aviso del borrador (no frena): qué signos y dónde están, solo en lo que se imprime
+  function avisoLetrasHTML(c) {
+    c = c || {};
+    const e = c.empresa || {}, cl = c.cliente || {}, o = c.obra || {};
+    const donde = [["la descripción", (c.lineas || []).flatMap(l => [l.descripcion, l.detalle])], ["la unidad", c.forma === "tm" ? (c.lineas || []).map(l => l.unidad) : []], ["las notas", [c.notas]], ["el «How to pay»", [c.como_pagar]], ["los términos", [(c.terminos || {}).texto]],
+      ["los datos de la empresa", [e.nombre, e.licencia, e.direccion, e.telefono, e.correo, e.web]], ["a quién se factura", [cl.nombre, cl.atencion, cl.direccion, cl.correo]], ["los datos de la obra", [o.nombre, o.direccion, o.ref]]]
+      .map(([k, xs]) => [k, letrasSinPdf(xs.filter(Boolean).join("\n"))]).filter(([, l]) => l.length);
+    if (!donde.length) return "";
+    const todas = [...new Set(donde.flatMap(([, l]) => l))], seVen = todas.filter(ch => !/[\p{M}\p{C}\p{Z}]/u.test(ch));
+    const varios = todas.length > 1, ocultos = todas.length - seVen.length, sitios = donde.map(([k]) => k), y = xs => xs.join(", ").replace(/, ([^,]*)$/, " y $1");
+    const cuales = !seVen.length ? (varios ? "unos signos que no se ven (suelen entrar al pegar un texto)" : "un signo que no se ve (suele entrar al pegar un texto)")
+      : `${seVen.slice(0, 12).map(ch => `«${esc(ch)}»`).join(" ")}${seVen.length > 12 ? " y más" : ocultos ? ` y ${ocultos > 1 ? "otros que no se ven" : "otro que no se ve"}` : ""}`;
+    // (estos tres no se cambian en el borrador: salen de los ajustes)
+    const aj = sitios.filter(k => ["el «How to pay»", "los términos", "los datos de la empresa"].includes(k)), ajTxt = y(aj);
+    return `<p class="ct-aviso warn" data-aviso="letras_pdf">El PDF no sabe escribir ${cuales}: ${varios ? "saldrían" : "saldría"} «?» en su lugar. ${varios ? "Están" : "Está"} en ${y(sitios)}: ${varios ? "cámbialos" : "cámbialo"} antes de emitir.${aj.length ? ` ${ajTxt[0].toUpperCase()}${ajTxt.slice(1)} se ${aj.length > 1 || aj[0] !== "el «How to pay»" ? "cambian" : "cambia"} en Facturas → Ajustes.` : ""}</p>`;
+  }
   const CODIGOS_REFRESCAR = ["hito_cambio", "contrato_cambio", "retencion_cambio", "destinatario_cambio"];
   function pintarBorrador(d, mia) {
     const dd = d.documento, avisos = Array.isArray(d.avisos) ? d.avisos : [];
@@ -12101,7 +12142,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
           ${kpiHTML("Retención", fmt(dd.retencion), `${esc(String(num(dd.retencion_pct) || 0))} % · ${esc(RETENCION_DE[dd.retencion_origen] || dd.retencion_origen || "")}`)}
           ${kpiHTML("A pagar ahora", fmt(dd.a_pagar))}
         </div>
-        ${avisos.length ? `<ul class="ct-jr-avisos ct-fac-avisos">${avisos.map((a, i) => `<li class="ct-aviso ${a.frena ? "bad" : "warn"}" data-aviso="${esc(a.codigo)}">${esc(a.texto)}${a.codigo === "deposito_con_retencion" ? ` <button type="button" class="accion secundaria chica" data-fac-ret0>Sin retención en este depósito</button>` : ""}${i === tomarEn ? ` <button type="button" class="accion secundaria chica" data-fac-tomar-obra>Tomar el de la obra</button>` : ""}</li>`).join("")}</ul>` : `<p class="ct-aviso ok">Nada lo frena: se puede emitir.</p>`}
+        ${avisos.length ? `<ul class="ct-jr-avisos ct-fac-avisos">${avisos.map((a, i) => `<li class="ct-aviso ${a.frena ? "bad" : "warn"}" data-aviso="${esc(a.codigo)}">${esc(a.texto)}${a.codigo === "deposito_con_retencion" ? ` <button type="button" class="accion secundaria chica" data-fac-ret0>Sin retención en este depósito</button>` : ""}${i === tomarEn ? ` <button type="button" class="accion secundaria chica" data-fac-tomar-obra>Tomar el de la obra</button>` : ""}</li>`).join("")}</ul>` : `<p class="ct-aviso ok">Nada lo frena: se puede emitir.</p>`}${avisoLetrasHTML(d.vista_previa)}
         <div class="ct-acciones">
           <button type="button" class="accion" data-fac-emitir${d.puede_emitir || soloEspanol ? "" : " disabled"}>Emitir la factura</button>
           <button type="button" class="accion secundaria" data-fac-cambiar>Cambiar</button>
@@ -12227,6 +12268,7 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       <section class="ct-card ct-fac-previa" id="ct-fac-previa"><p class="ct-nota">Lo que recibió el cliente (congelado al emitir; el PDF se pinta de esto).</p>${facturaHTML(c, { etiqueta: `Invoice ${dd.numero}`, enlace: pdfs.length && pdfs[pdfs.length - 1].pago && pdfs[pdfs.length - 1].pago.url, cobra: pdfs.length && pdfs[pdfs.length - 1].pago ? pdfs[pdfs.length - 1].pago.monto : null })}</section>`;
     const card = $("ct-fac-doc");
     alDocumento(card);
+    aLaVista(card.querySelector(".ct-aviso.warn[role=status]")); // (lo que salió, pero con avisos)
     card.querySelector("[data-fac-volver]").addEventListener("click", () => ir("facturas", { sub: "facturas" }));
     card.querySelectorAll("[data-fac-ver]").forEach(b => b.addEventListener("click", () => funcionFac(card, { accion: "ver", documento: dd.id, pdf_id: b.dataset.facVer }, r => {
       S.fac.ultimo = { doc: dd.id, url: r.url };

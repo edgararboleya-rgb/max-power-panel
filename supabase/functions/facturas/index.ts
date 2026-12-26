@@ -88,6 +88,15 @@
 //     en la de la retención (serie propia MXP-R-AAAA-NNNN, que no es una
 //     factura del libro), los números de las facturas cuya retención reclama
 //     (contenido.referencias), y el correo dice que la libera.
+//     (26-dic) Un Enter en las notas, en el «How to pay» o en los términos
+//     es un renglón nuevo en el PDF (antes salía «?» y los renglones
+//     pegados). Y la función avisa (avisos) de lo que el PDF no pudo pintar
+//     como estaba escrito, que pdf.ts cuenta (InformePdf): los símbolos que
+//     la letra de la factura no sabe escribir y salen como «?» (cuántos y
+//     cuáles: un emoji, «Ω», «⅛»…; un «?» escrito por Edgar no cuenta), las
+//     notas o los términos que no caben en una hoja y siguen en la siguiente,
+//     y un texto que se sale de la hoja. Esos avisos van también cuando el
+//     PDF «ya estaba» y en «enviar». La forma de las respuestas no cambia.
 //   · «enviar» {documento, para?, cc?, asunto?, mensaje?, sin_enlace?}: lo
 //     de «pdf» y, con ese PDF adjunto, el correo por Resend como lo manda el
 //     cartero: el remitente de la casa (FACTURAS_REMITENTE o el de los
@@ -141,7 +150,7 @@
 // ============================================================
 
 // deno-lint-ignore-file no-explicit-any
-import { pintarFactura, usd, dia, subtitulo, referenciaEn, listaEn, PDF_VERSION, type Librerias } from "./pdf.ts";
+import { pintarFacturaConInforme, usd, dia, subtitulo, referenciaEn, listaEn, PDF_VERSION, type Librerias, type InformePdf } from "./pdf.ts";
 
 type Json = Record<string, any>;
 const G = globalThis as any;
@@ -150,7 +159,7 @@ function env(k: string): string {
   return typeof v === "string" ? v : "";
 }
 
-const VERSION = "facturas 2026-12-05.2";
+const VERSION = "facturas 2026-12-26.1";
 const STRIPE_VERSION = "2026-09-30.endive"; // la misma que la función stripe
 const SITIO_DE_FABRICA = "https://edgararboleya-rgb.github.io/max-power-panel/";
 const MAX_CUERPO = 100_000;
@@ -467,7 +476,9 @@ async function hacerPdf(c: Conf, jwt: string, documento: string, sinEnlace: bool
     avisos.push("El «How to pay» de esta factura habla de un enlace de pago y este PDF va sin él. Para las próximas, cámbialo en Facturas → Ajustes para que sirva con enlace y sin él: cuando una factura lo lleva, el PDF y el correo añaden solos el enlace, lo que cobra y su código QR.");
   }
   const libs = await librerias();
-  const bytes = await pintarFactura(libs, cont, { pago: enlace ? { url: enlace.url, monto: enlace.monto } : null, logo: await membrete(c), huella: d.huella });
+  const { bytes, informe } = await pintarFacturaConInforme(libs, cont, { pago: enlace ? { url: enlace.url, monto: enlace.monto } : null, logo: await membrete(c), huella: d.huella });
+  // (26-dic) lo que el PDF no pudo pintar como estaba escrito: se dice siempre, también si el archivo ya estaba hecho
+  avisos.push(...avisosDelPdf(informe));
   const sha = await sha256Hex(bytes);
   const previo = (Array.isArray(d.pdfs) ? d.pdfs : []).find((p: Json) => p.sha256 === sha);
   if (previo) return { doc: d, pdf: previo, ya_estaba: true, enlace, bytes, avisos };
@@ -479,6 +490,37 @@ async function hacerPdf(c: Conf, jwt: string, documento: string, sinEnlace: bool
     p_archivo: { ruta, sha256: sha, bytes: bytes.length, huella: d.huella, ...(enlace ? { pago: { enlace_id: enlace.enlace_id, url: enlace.url, metodos: enlace.metodos } } : {}) },
   }));
   return { doc: d, pdf: obj(r.pdf), ya_estaba: r.ya_estaba === true, enlace, bytes, avisos };
+}
+
+// (26-dic) Lo que pasó al pintar el PDF (pdf.ts: InformePdf), dicho en llano para Edgar. Hasta tres avisos, casi siempre ninguno:
+//   · los «?» que salen en lugar de símbolos que la letra de la factura no sabe escribir: cuántos, cuáles y qué hacer;
+//   · las notas o los términos que no caben en una hoja y siguen en la siguiente (no se corta nada);
+//   · un texto que no cabe y pisa el pie o se sale de la hoja (un «How to pay», una línea o una dirección de muchísimos renglones).
+const SE_VE = /^[^\p{C}\p{Z}\p{M}]/u;   // un símbolo que se ve (ni de control, ni un espacio raro, ni un acento suelto)
+export function avisosDelPdf(inf: InformePdf): string[] {
+  const avisos: string[] = [];
+  const n = Number(inf?.sin_letra) || 0;
+  if (n > 0) {
+    const cuales = Array.isArray(inf.cuales) ? inf.cuales : [];
+    const vistos = cuales.filter((x) => SE_VE.test(x)), ocultos = cuales.length - vistos.length;
+    const lista = [vistos.slice(0, 12).join(", ") + (vistos.length > 12 ? ` y ${vistos.length - 12} más` : ""),
+      ocultos ? (ocultos === 1 ? "uno que no se ve (suele venir al copiar y pegar)" : `${ocultos} que no se ven (suelen venir al copiar y pegar)`) : ""].filter(Boolean).join("; y ");
+    const uno = n === 1;
+    avisos.push(`En este PDF ${uno ? "sale 1 «?» donde había un símbolo" : `salen ${n} «?» donde había símbolos`} que la letra de la factura no sabe escribir${lista ? `: ${lista}` : ""}. `
+      + `El texto de una factura emitida ya no cambia: si importa, anúlala y hazla otra vez sin ${uno ? "él" : "ellos"}. `
+      + `Si ${uno ? "está" : "están"} en el «How to pay» o en los Términos, ${uno ? "cámbialo" : "cámbialos"} en Facturas → Ajustes para las próximas.`);
+  }
+  const sigue = Array.isArray(inf?.sigue) ? inf.sigue : [];
+  if (sigue.length) {
+    const que = sigue.includes("notas") && sigue.includes("terminos") ? "Las notas y los términos son largos: no caben"
+      : sigue.includes("notas") ? "Las notas son largas: no caben" : "Los términos son largos: no caben";
+    avisos.push(`${que} en una hoja y siguen en la siguiente (el PDF tiene ${inf.paginas} hojas). No se cortó nada: mira cómo queda.`);
+  }
+  if ((Number(inf?.fuera) || 0) > 0) {
+    avisos.push("Hay texto que no cabe en la hoja: pisa el pie o se sale por abajo (pasa con un «How to pay», una línea o una dirección de muchísimos renglones). "
+      + "Mira el PDF. Si sale mal, anula la factura y hazla otra vez con ese texto más corto; el «How to pay» se acorta en Facturas → Ajustes.");
+  }
+  return avisos;
 }
 
 // ¿El «How to pay» de la casa habla de un enlace de pago (que una factura sin enlace no lleva)? Una ayuda, no una garantía
@@ -515,7 +557,8 @@ async function empresaDeHoy(c: Conf, jwt: string): Promise<Json | null> {
   } catch { return null; }
 }
 const html = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[x] as string));
-const conSaltos = (s: unknown) => html(s).replace(/\r?\n/g, "<br>");
+// (26-dic) los mismos saltos de renglón que el PDF (pdf.ts, la regla del texto): CRLF, CR, LF, U+2028, U+2029, U+000B y U+000C
+const conSaltos = (s: unknown) => html(s).replace(/\r\n|[\r\n\v\f\u2028\u2029]/g, "<br>");
 export function cuerpoCorreo(cont: Json, enlace: { url: string; monto?: unknown } | null, mensaje: string | null, sitio: string): { html: string; texto: string } {
   const e = obj(cont.empresa), cl = obj(cont.cliente), t = obj(cont.totales), numero = String(cont.numero ?? "");
   const saludo = `Hello${cl.atencion || cl.nombre ? " " + (cl.atencion || cl.nombre) : ""},`;
@@ -712,7 +755,7 @@ export async function atender(req: Request): Promise<Response> {
 }
 
 // Para las pruebas: las piezas puras
-export const _probar = { cuerpoCorreo, correos, formulario, subtitulo, esBancoDePruebas, hablaDeEnlace, remitenteDe, remitenteSecreto };
+export const _probar = { cuerpoCorreo, correos, formulario, subtitulo, esBancoDePruebas, hablaDeEnlace, remitenteDe, remitenteSecreto, avisosDelPdf };
 
 if (G.Deno?.serve) {
   const puerto = Number(env("MXP_PUERTO") || 0);

@@ -46,6 +46,29 @@
        existía y no se pudo limitar a cuenta de banco no se toca, pero el
        error lo dice («si este enlace aceptaba tarjeta, desactívalo en Cobros
        en línea»).
+     · (26-dic, C-P3: la auditoría del 25-dic; de la F47 a la F58; fallan
+       con la función de antes, salvo la guarda F56) un Enter en las notas,
+       en el «How to pay» o en los términos es un renglón nuevo en el PDF
+       (LF y CRLF por la función entera, con unos Ajustes con la forma de
+       los de verdad; los otros saltos, con el pintor solo) y no un «?»; lo
+       invisible que se cuela al copiar y pegar se quita y los acentos en
+       dos piezas salen enteros; los símbolos que la letra de la factura no
+       sabe escribir salen «?» y la función AVISA de cuántos y cuáles (un
+       «?» escrito no cuenta), también cuando el PDF ya estaba y al enviar,
+       sin cambiar la forma de las respuestas; unas notas que no caben en
+       una hoja siguen en la siguiente, enteras, con su aviso; «Volver a
+       hacer el PDF» de una factura emitida antes con un Enter da un
+       archivo limpio (otra versión); y la factura de siempre es el MISMO
+       archivo que hacía la función de antes, byte a byte (F56, contra las
+       huellas del pintor de antes; y F57 y F57b, contra la función de antes
+       de verdad si se le da su carpeta en FACTURAS_ANTES). Y lo que encontró
+       la revisión de ese arreglo (F59 y F60; fallan con la función de antes
+       y con el arreglo sin estos dos retoques): el selector que el teclado
+       del teléfono pega a muchos emojis (U+FE0F, y U+FE0E) se quita sin
+       más —el teléfono «☎» con su selector es UN «?» y el aviso dice 1; la
+       palomita con el suyo no pinta nada; «©» y «™» salen solos—; y unas
+       notas en las que no queda texto (solo lo que se quita, o solo
+       espacios) son «sin notas»: el título «Notes» no se pinta.
    Al final deja los PDF y sus páginas en PNG (pdftoppm) en FOTOS_DIR (o en
    el temporal del sistema) para mirarlos.
 
@@ -58,7 +81,12 @@
         F36 (la función EN DENO, con npm:pdf-lib y npm:qrcode del registro):
         DENO=<ruta del binario de deno> y, detrás de un proxy con su propia
         autoridad, DENO_CERT=<su certificado> (DENO_DIR=<carpeta> para no
-        bajarlas cada vez); sin Deno, F36 sale «omitida». */
+        bajarlas cada vez); sin Deno, F36 sale «omitida».
+        F57 y F57b (el mismo archivo que la función de antes, factura por
+        factura; y «Volver a hacer el PDF» de uno hecho por ella):
+        FACTURAS_ANTES=<carpeta con el index.ts y el pdf.ts de antes>, p. ej.
+        sacados con git show <commit>:supabase/functions/facturas/…; sin
+        ella, salen «omitidas». */
 import { spawn, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -539,7 +567,7 @@ const hijos = [];
   // ---- «salud» desde el navegador, y quién mandaría el correo ----
   r = await llamarGet('?accion=salud');
   ok('F40 salud también por GET (…/functions/v1/facturas?accion=salud, desde el navegador): 200, la versión de hoy, FACTURAS_REMITENTE «puesto» sin enseñarlo, nada que falte; CORS deja GET',
-    r.estado === 200 && r.j.ok === true && r.j.version === 'facturas 2026-12-05.2' && r.j.remitente === 'FACTURAS_REMITENTE (puesto)' && Array.isArray(r.j.falta) && r.j.falta.length === 0 && /GET/.test(r.cors) &&
+    r.estado === 200 && r.j.ok === true && r.j.version === 'facturas 2026-12-26.1' && r.j.remitente === 'FACTURAS_REMITENTE (puesto)' && Array.isArray(r.j.falta) && r.j.falta.length === 0 && /GET/.test(r.cors) &&
     !JSON.stringify(r.j).includes('billing@c11-pruebas.invalid'), r);
   delete process.env.FACTURAS_REMITENTE;
   const sinSesion = await llamarGet('?accion=salud');
@@ -650,6 +678,323 @@ const hijos = [];
   ok('F46b con un contenido congelado como lo dejaba la c11 de antes (hito.titulo = el título crudo de la ficha), el PDF dice igual el de la línea: «Milestone: Single payment on completion», sin «Pago único»',
     /Milestone: Single payment/.test(tV) && !/Pago único|Pago unico/i.test(tV), tV.slice(0, 900));
 
+  // =====================================================================
+  // (26-dic, C-P3) LOS ENTER, LO INVISIBLE, LOS SÍMBOLOS Y LAS NOTAS LARGAS (la auditoría del 25-dic). De la F47 a la F55, la
+  // F58, la F59 y la F60 FALLAN con la función de antes; la F56 es la guarda (la factura de siempre es el mismo archivo: verde
+  // con las dos).
+  // =====================================================================
+  const libs26 = librerias();
+  // el pintor con su informe (con el pintor de antes no lo hay: las pruebas salen en rojo, no se cae el arnés)
+  const pintar26 = async (cont, op = {}) => typeof pdfMod.pintarFacturaConInforme === 'function'
+    ? pdfMod.pintarFacturaConInforme(libs26, cont, op) : { bytes: await pdfMod.pintarFactura(libs26, cont, op), informe: null };
+  const avisosDe = (inf) => typeof P.avisosDelPdf === 'function' ? P.avisosDelPdf(inf) : [];
+  // los renglones del PDF tal como se pintaron, uno por renglón y en su orden (pdftotext -raw; -layout mezcla las columnas)
+  const renglones = (nombre) => {
+    try { return execFileSync('pdftotext', ['-raw', path.join(FOTOS, `${nombre}.pdf`), '-'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().split(/\r?\n|\f/).map((x) => x.trim()).filter(Boolean); }
+    catch { return []; }
+  };
+  const renglonesDe = (bytes, nombre) => { writeFileSync(path.join(FOTOS, `${nombre}.pdf`), bytes); return renglones(nombre); };
+  // ¿van debajo de ese título, seguidos y cada uno EMPEZANDO renglón, los renglones que escribió la persona? (uno largo
+  // puede doblarse en varios; pegados con «?», o dos en el mismo renglón, no calzan)
+  const calza = (ls, titulo, escritos) => {
+    let i = ls.indexOf(titulo);
+    if (i < 0) return false;
+    i++;
+    for (const p of escritos) {
+      if (i >= ls.length) return false;
+      let junto = ls[i++];
+      while (junto !== p && i < ls.length && p.startsWith(`${junto} `)) junto += ` ${ls[i++]}`;
+      if (junto !== p) return false;
+    }
+    return true;
+  };
+  const hojas = (nombre) => Number((/Pages:\s+(\d+)/.exec(infoPdf(nombre)) || [])[1] || 0);
+  // unos Ajustes con la forma de los de verdad (inventados): la licencia, la dirección, un «How to pay» de varias frases
+  // con la dirección de envío en sus renglones, y los términos en dos párrafos
+  const EMPRESA26 = { nombre: 'ZZ Ensayo Electrical Solutions, Inc.', licencia: 'FL EC00000000', direccion: '1000 ZZ 132nd St, Testville, FL 00000', telefono: '(000) 555-0100', correo: 'billing@c11-pruebas.invalid', web: 'c11-pruebas.invalid' };
+  const PAGAR26 = ['Please make checks payable to ZZ Ensayo Electrical Solutions, Inc.', 'Mail to:', '1000 ZZ 132nd St', 'Testville, FL 00000', 'For a bank wire, call (000) 555-0100.'];
+  const TERM26 = ['Workmanship is warranted for one (1) year from the date of completion.', 'Manufacturer warranties apply to materials and equipment.', '', 'A late fee of 1.5% per month applies to past-due balances.'];
+  const NOTAS26 = ['Gate code: 0000', 'Call the site lead before arriving.', '', 'Panel schedule attached.'];
+  const TERM26_PDF = [`Payment is due on receipt. ${TERM26[0]}`, TERM26[1], TERM26[3]];
+  const LINEAS26 = [{ descripcion: 'Electrician labor', tipo: 'horas', cantidad: '4', unidad: 'hr', precio: '85.00' }, { descripcion: 'Breakers and wire', tipo: 'material', cantidad: '1', precio: '150.00', detalle: 'Per supplier receipt' }];
+  q(`insert into proyectos (id, tipo, nombre, estado, cliente, direccion, cliente_email) values
+       ('u10-prueba-d', 'servicio', 'C11 PRUEBA Local Cuatro', 'ejecucion', 'ZZ Cliente Cuatro', '4 ZZ Test Rd, Testville, FL 00000', 'zz.cuatro@c11-pruebas.invalid')`);
+  // una T&M de la obra Cuatro con esas notas, emitida con los Ajustes del momento, y su PDF hecho por la función
+  const factura26 = async (nombre, notas, alEmitir = {}) => {
+    const b = await borrador({ forma: 'tm', proyecto_id: 'u10-prueba-d', lineas: LINEAS26, notas });
+    const e = await emitir(b.documento.id, alEmitir);
+    const r0 = await llamar({ accion: 'pdf', documento: b.documento.id });
+    const bytes = objetos.get(r0.j.pdf && r0.j.pdf.ruta) || Buffer.alloc(0);
+    return { doc: b.documento.id, e, r: r0, avisos: r0.j.avisos || [], t: textoPdf(bytes, nombre), ls: renglones(nombre) };
+  };
+  const delPdf = (avisos) => (avisos || []).filter((a) => /«\?»|no caben|no cabe/.test(a));   // los avisos de lo que el PDF no pudo pintar
+
+  // ---- un Enter es un renglón nuevo: en el «How to pay», en los términos y en las notas (LF, como lo deja la pantalla) ----
+  await ajustes({ empresa: EMPRESA26, como_pagar: PAGAR26.join('\n'), terminos_texto: TERM26.join('\n') });
+  const fLF = await factura26('f-enter-lf', NOTAS26.join('\n'));
+  ok('F47 con unos Ajustes como los de verdad (la licencia, un «How to pay» de varias frases con la dirección en sus renglones, los términos en dos párrafos) y unas notas con Enter: en el PDF cada renglón escrito es un renglón, en las tres cajas, sin ningún «?» y sin avisos (antes: «?» en cada Enter y los renglones pegados)',
+    fLF.r.estado === 200 && fLF.e.estado === 'emitida' && !fLF.t.includes('?') && calza(fLF.ls, 'HOW TO PAY', PAGAR26) && calza(fLF.ls, 'NOTES', NOTAS26.filter(Boolean)) && calza(fLF.ls, 'TERMS', TERM26_PDF) &&
+    fLF.t.includes('Licensed Electrical Contractor · FL EC00000000') && fLF.avisos.length === 0 && hojas('f-enter-lf') === 1, { r: fLF.r.j, renglones: fLF.ls });
+
+  // ---- lo mismo con CRLF (un texto pegado desde Windows, o guardado por un formulario) ----
+  await ajustes({ como_pagar: PAGAR26.join('\r\n'), terminos_texto: TERM26.join('\r\n') });
+  const fCR = await factura26('f-enter-crlf', NOTAS26.join('\r\n'));
+  const cajas26 = (f) => f.ls.slice(f.ls.indexOf('NOTES'), f.ls.findIndex((x) => x.includes('Thank you for your business')));
+  ok('F48 lo mismo con CRLF en las tres cajas: los mismos renglones que con LF (antes: «??» en cada Enter), sin «?» y sin avisos; y la base guardó el CRLF tal cual (lo arregla el pintor, no la base)',
+    fCR.r.estado === 200 && !fCR.t.includes('?') && calza(fCR.ls, 'HOW TO PAY', PAGAR26) && calza(fCR.ls, 'NOTES', NOTAS26.filter(Boolean)) && calza(fCR.ls, 'TERMS', TERM26_PDF) && fCR.avisos.length === 0 &&
+    cajas26(fCR).length > 6 && JSON.stringify(cajas26(fCR)) === JSON.stringify(cajas26(fLF)) && /\r\n/.test((await documento(fCR.doc)).contenido.notas) && /\r\n/.test((await documento(fCR.doc)).contenido.como_pagar), { r: fCR.r.j, renglones: fCR.ls });
+
+  // ---- los otros saltos de renglón, lo invisible que se cuela al copiar y pegar, y los acentos escritos en dos piezas ----
+  await ajustes({ como_pagar: 'Please make checks payable to ZZ\u200B Ensayo Electrical Solutions, Inc.\u2028Mail to: 1000 ZZ 132nd St, Testville, FL 00000', terminos_texto: 'Workman\u00ADship is warranted for one (1) year.\u2029Manufacturer warranties apply.' });
+  const fInv = await factura26('f-invisibles', 'Pan\u200Bel A\u200C-\u200D1 re\u2060placed\uFEFF.\u2028Cafe\u0301 area: nai\u0308ve fac\u0327ade lighting, 20 A.\u000BThird row.\u000CFourth row.\rFifth row.', { idioma_revisado: true });
+  const rInvE = await llamar({ accion: 'enviar', documento: fInv.doc, mensaje: 'First row.\rSecond row.' });
+  const hInv = ((rs.correos[rs.correos.length - 1] || { cuerpo: {} }).cuerpo.html || '').replace(/\u200B/g, '');
+  ok('F49 los otros saltos (U+2028, U+2029, U+000B, U+000C y un CR suelto) son renglones; lo invisible (U+200B, U+200C, U+200D, U+2060, U+FEFF y el guion blando U+00AD) se quita sin dejar rastro; y los acentos en dos piezas (NFD: «e» + su acento) salen como la letra entera: ningún «?» y ningún aviso. Y en el correo, los mismos saltos son renglones (en el «How to pay» y en el mensaje de Edgar)',
+    rInvE.estado === 200 && hInv.includes('Solutions, Inc.<br>Mail to: 1000 ZZ 132nd St') && hInv.includes('First row.<br>Second row.') && fInv.r.estado === 200 && fInv.e.estado === 'emitida' && !fInv.t.includes('?') && fInv.avisos.length === 0 &&
+    calza(fInv.ls, 'NOTES', ['Panel A-1 replaced.', 'Caf\u00E9 area: na\u00EFve fa\u00E7ade lighting, 20 A.', 'Third row.', 'Fourth row.', 'Fifth row.']) &&
+    calza(fInv.ls, 'HOW TO PAY', ['Please make checks payable to ZZ Ensayo Electrical Solutions, Inc.', 'Mail to: 1000 ZZ 132nd St, Testville, FL 00000']) &&
+    calza(fInv.ls, 'TERMS', ['Payment is due on receipt. Workmanship is warranted for one (1) year.', 'Manufacturer warranties apply.']), { r: fInv.r.j, renglones: fInv.ls });
+
+  // ---- los símbolos que la letra de la factura no sabe escribir: salen «?», y la función lo DICE (cuántos y cuáles) ----
+  await ajustes({ como_pagar: PAGAR26.join('\n'), terminos_texto: TERM26.join('\n') });
+  const fSim = await factura26('f-simbolos', 'Thank you \u{1F64F}\nGround resistance 25 \u2126, 1\u215B in. conduit. Is the gate open? Call first.');
+  const avSim = delPdf(fSim.avisos);
+  ok('F50 unas notas con un emoji, el signo del ohmio y la fracción de un octavo, y una pregunta escrita: el PDF sale (los tres como «?», y el «?» de la pregunta) y la función avisa UNA vez, en llano: «salen 3 «?»» (el de la pregunta no cuenta), cuáles son, y qué hacer (anularla y hacerla otra vez, o Facturas → Ajustes)',
+    fSim.r.estado === 200 && calza(fSim.ls, 'NOTES', ['Thank you ?', 'Ground resistance 25 ?, 1? in. conduit. Is the gate open? Call first.']) && (fSim.t.match(/\?/g) || []).length === 4 &&
+    avSim.length === 1 && fSim.avisos.length === 1 && /salen 3 «\?»/.test(avSim[0]) && ['\u{1F64F}', '\u03A9', '\u215B'].every((x) => avSim[0].includes(x)) && /an\u00FAlala y hazla otra vez/.test(avSim[0]) &&
+    /Facturas \u2192 Ajustes/.test(avSim[0]) && !/[A-Za-z_]+\(|sin_letra|pdf\.ts/.test(avSim[0]), { avisos: fSim.avisos, renglones: fSim.ls });
+  const rSim2 = await llamar({ accion: 'pdf', documento: fSim.doc });
+  const nSim = rs.correos.length;
+  const rSim3 = await llamar({ accion: 'enviar', documento: fSim.doc });
+  const rLF3 = await llamar({ accion: 'enviar', documento: fLF.doc });
+  const claves = (o) => JSON.stringify(Object.keys(o || {}).sort());
+  ok('F50b el aviso viaja por donde ya viajaban los avisos: otra vez «pdf» (el archivo ya estaba: el mismo aviso) y en «enviar» (el correo sale, con el aviso); y la forma de las respuestas no cambia: las mismas claves que una factura sin símbolos, y los avisos siguen siendo una lista de textos',
+    avSim.length === 1 && rSim2.estado === 200 && rSim2.j.ya_estaba === true && JSON.stringify(rSim2.j.avisos) === JSON.stringify(fSim.avisos) && rSim3.estado === 200 && rs.correos.length === nSim + 2 &&
+    JSON.stringify(delPdf(rSim3.j.avisos)) === JSON.stringify(avSim) && rLF3.estado === 200 && (rLF3.j.avisos || []).length === 0 && claves(rSim2.j) === claves(fLF.r.j) && claves(rSim3.j) === claves(rLF3.j) &&
+    [...fSim.avisos, ...(rSim3.j.avisos || [])].every((a) => typeof a === 'string'), { pdf: rSim2.j, enviar: rSim3.j, sin: rLF3.j });
+
+  // ---- unas notas que no caben en una hoja: siguen en la siguiente, enteras, y la función lo dice ----
+  const NOTAS70 = Array.from({ length: 70 }, (_, i) => `Note line ${String(i + 1).padStart(2, '0')}`);
+  const fLar = await factura26('f-notas-largas', NOTAS70.join('\n'));
+  const leidas = fLar.ls.filter((x) => /^Note line \d\d$/.test(x));
+  ok('F51 unas notas de 70 renglones (no caben en una hoja): el PDF tiene 2 hojas, las notas empiezan en la primera y SIGUEN en la segunda («Notes (continued)»), los 70 renglones se leen, en su orden y uno por renglón, ninguno encima del pie ni fuera de la hoja, y la función avisa de que siguen en la hoja siguiente (antes: un solo párrafo con 69 «?»)',
+    fLar.r.estado === 200 && hojas('f-notas-largas') === 2 && JSON.stringify(leidas) === JSON.stringify(NOTAS70) && fLar.ls.includes('NOTES') && fLar.ls.includes('NOTES (CONTINUED)') && !fLar.t.includes('?') &&
+    fLar.ls.indexOf('NOTES') < fLar.ls.indexOf('Note line 01') && fLar.ls.indexOf('Note line 01') < fLar.ls.indexOf('NOTES (CONTINUED)') && fLar.ls.indexOf('NOTES (CONTINUED)') < fLar.ls.indexOf('Note line 70') &&
+    fLar.ls.includes(`Invoice ${fLar.e.numero} (continued)`) && /page 1 of 2/.test(fLar.t) && /page 2 of 2/.test(fLar.t) &&
+    fLar.avisos.length === 1 && /Las notas son largas: no caben en una hoja y siguen en la siguiente \(el PDF tiene 2 hojas\)/.test(fLar.avisos[0]), { avisos: fLar.avisos, leidas: leidas.length, hojas: hojas('f-notas-largas') });
+
+  // ---- «Volver a hacer el PDF» de una factura emitida ANTES, con un Enter en sus notas ----
+  // Su PDF lo hizo la función de antes: «?» donde iba cada Enter. Aquí se registra ese archivo tal como salía (el mismo
+  // contenido con un «?» en cada salto pinta, byte a byte, lo que pintaba el pintor de antes: comprobado contra él) y se pide
+  // otra vez: el contenido congelado no cambió, pero el archivo sí; es otra versión (n 2), limpia, y la de antes sigue ahí.
+  const bVH = await borrador({ forma: 'tm', proyecto_id: 'u10-prueba-d', lineas: LINEAS26, notas: 'First visit: rough-in.\nSecond visit: trim-out.\nThank you.' });
+  const eVH = await emitir(bVH.documento.id);
+  const dVH = await documento(bVH.documento.id);
+  const conInterrogaciones = (s) => s == null ? s : String(s).replace(/\n/g, '?');
+  const contAntes = { ...dVH.contenido, notas: conInterrogaciones(dVH.contenido.notas), como_pagar: conInterrogaciones(dVH.contenido.como_pagar), terminos: { ...dVH.contenido.terminos, texto: conInterrogaciones(dVH.contenido.terminos.texto) } };
+  const pdfAntes = Buffer.from(await pdfMod.pintarFactura(libs26, contAntes, { pago: null, logo: new Uint8Array(readFileSync(path.join(R, 'assets/lockup.png'))), huella: dVH.huella }));
+  const rutaAntes = `${String(dVH.contenido.fecha).slice(0, 4)}/${eVH.numero}/${eVH.numero}-${sha(pdfAntes).slice(0, 12)}.pdf`;
+  const subAntes = await fetch(`http://127.0.0.1:${P_GW}/storage/v1/object/facturas/${rutaAntes}`, { method: 'POST', headers: { Authorization: `Bearer ${jwt(UID)}`, 'Content-Type': 'application/pdf' }, body: pdfAntes });
+  const regAntes = jsonDe(await comoEdgar(`select fn_emision_pdf(${literal(bVH.documento.id)}, ${literal({ ruta: rutaAntes, sha256: sha(pdfAntes), bytes: pdfAntes.length, huella: dVH.huella })})::text;`));
+  const tAntes = textoPdf(pdfAntes, 'f-volver-antes');
+  r = await llamar({ accion: 'pdf', documento: bVH.documento.id, sin_enlace: true });
+  const tVH = textoPdf(objetos.get(r.j.pdf && r.j.pdf.ruta) || Buffer.alloc(0), 'f-volver-ahora');
+  const dVH2 = await documento(bVH.documento.id);
+  ok('F52 «Volver a hacer el PDF» de una factura emitida antes con un Enter en las notas (su PDF de antes decía «rough-in.?Second visit»): sale OTRO archivo (n 2, otro sha256; el de antes sigue en la factura), con cada renglón en el suyo y sin «?», y sin tocar lo congelado (la misma huella)',
+    subAntes.ok && regAntes.pdf && regAntes.pdf.n === 1 && /rough-in\.\?Second visit: trim-out\.\?Thank you\./.test(tAntes.replace(/\s+/g, ' ')) && r.estado === 200 && r.j.ya_estaba === false && r.j.pdf.n === 2 && r.j.pdf.sha256 !== sha(pdfAntes) &&
+    calza(renglones('f-volver-ahora'), 'NOTES', ['First visit: rough-in.', 'Second visit: trim-out.', 'Thank you.']) && !tVH.includes('?') && delPdf(r.j.avisos).length === 0 && dVH2.pdfs.length === 2 && dVH2.huella === dVH.huella &&
+    dVH2.pdfs.some((p) => p.sha256 === sha(pdfAntes)), { reg: regAntes, r: r.j, antes: tAntes.replace(/\s+/g, ' ').slice(-400), ahora: renglones('f-volver-ahora').slice(-12) });
+  // lo de la casa, como estaba (lo que sigue —Deno— emite con los Ajustes de siempre)
+  await ajustes({ empresa: EMPRESA, como_pagar: 'Check payable to ZZ Electric C11 PRUEBA, Inc. Please write the invoice number on the check.', terminos_texto: '' });
+
+  // ---- el pintor solo, con contenidos fijos (inventados): la regla del texto, salto por salto y caja por caja ----
+  const C26 = (extra = {}) => ({ v: 1, forma: 'tm', numero: 'MXP-2027-0002', fecha: '2027-01-02', vence: '2027-02-01', terminos: { dias: 30, etiqueta: 'Net 30', texto: TERM26[0] }, empresa: EMPRESA26,
+    cliente: { nombre: 'Test Client LLC', atencion: 'Pat Example', direccion: '1 ZZ Test Rd, Testville, FL 00000', correo: 'zz.dos@c11-pruebas.invalid' }, obra: { id: 'zz', nombre: 'Taller Tres', direccion: '3 ZZ Test Rd, Testville, FL 00000' },
+    lineas: [{ n: 1, tipo: 'horas', descripcion: 'Electrician labor', cantidad: '8', unidad: 'hr', precio: '85.00', importe: '680.00' }, { n: 2, tipo: 'material', descripcion: 'Wire, boxes and connectors', detalle: 'Per supplier receipt', cantidad: '1', unidad: null, precio: '412.37', importe: '412.37' }],
+    totales: { subtotal: '1092.37', retencion_pct: '0', retencion: '0.00', a_pagar: '1092.37', retenido_a_la_fecha: '0.00' }, como_pagar: PAGAR26[0], ...extra });
+  const SALTOS26 = { LF: '\n', CRLF: '\r\n', CR: '\r', 'U+2028': '\u2028', 'U+2029': '\u2029', 'U+000B': '\u000B', 'U+000C': '\u000C' };
+  const malos = [];
+  for (const [nombre, s] of Object.entries(SALTOS26)) {
+    const p = await pintar26(C26({ notas: `Alpha one${s}Bravo two`, como_pagar: `Charlie three${s}Delta four`, terminos: { dias: 30, etiqueta: 'Net 30', texto: `Echo five${s}Foxtrot six` } }));
+    const ls = renglonesDe(Buffer.from(p.bytes), `f-salto-${nombre.replace(/\W/g, '')}`);
+    if (!(calza(ls, 'NOTES', ['Alpha one', 'Bravo two']) && calza(ls, 'HOW TO PAY', ['Charlie three', 'Delta four']) && calza(ls, 'TERMS', ['Payment is due within 30 days of the invoice date (by Feb 1, 2027). Echo five', 'Foxtrot six']) &&
+      !ls.join('\n').includes('?') && p.informe && p.informe.sin_letra === 0 && p.informe.fuera === 0 && p.informe.sigue.length === 0)) malos.push({ nombre, informe: p.informe, ls: ls.slice(-14) });
+  }
+  const pUno = await pintar26(C26({ terminos: { dias: 30, etiqueta: 'Net\r\n30', texto: null }, empresa: { ...EMPRESA26, nombre: 'ZZ Ensayo, Inc.', web: 'c11-pruebas\n.invalid' }, lineas: [{ n: 1, tipo: 'horas', descripcion: 'Electrician labor', cantidad: '8', unidad: 'hr\u2028', precio: '85.00', importe: '680.00' }] }));
+  const lsUno = renglonesDe(Buffer.from(pUno.bytes), 'f-salto-en-un-renglon');
+  // un Enter de más al principio o al final (o unas notas de solo Enter) no pinta nada: el MISMO archivo que sin él
+  const shaDe = async (extra) => sha(Buffer.from((await pintar26(C26(extra))).bytes));
+  const bordes = [
+    ['notas con un Enter al final', await shaDe({ notas: 'Alpha one\n' }), await shaDe({ notas: 'Alpha one' })],
+    ['notas de solo Enter', await shaDe({ notas: '\n\r\n\n' }), await shaDe({ notas: null })],
+    ['«How to pay» con Enter delante y detrás', await shaDe({ como_pagar: `\n${PAGAR26[0]}\n\n` }), await shaDe({ como_pagar: PAGAR26[0] })],
+    ['términos con un Enter al final', await shaDe({ terminos: { dias: 30, etiqueta: 'Net 30', texto: `${TERM26[0]}\r\n` } }), await shaDe({})],
+  ].filter(([, a, b]) => a !== b).map(([que]) => que);
+  ok('F53 el pintor, salto por salto (LF, CRLF, CR, U+2028, U+2029, U+000B, U+000C) y caja por caja (notas, «How to pay», términos): siempre dos renglones y ningún «?»; un salto que llega a algo de un solo renglón (la etiqueta de los términos, la web del pie, la unidad) es un espacio, nunca un «?»; y un Enter de más al principio o al final (o unas notas de solo Enter) no pinta nada: el mismo archivo que sin él',
+    malos.length === 0 && bordes.length === 0 && lsUno.some((x) => /Due Feb 1, 2027 \(Net 30\)$/.test(x)) && lsUno.some((x) => /ZZ Ensayo, Inc\. · c11-pruebas \.invalid · FL EC00000000/.test(x)) && lsUno.some((x) => /Electrician labor 8 hr \$85\.00 \$680\.00$/.test(x)) && !lsUno.join('\n').includes('?') &&
+    !!pUno.informe && pUno.informe.sin_letra === 0, { malos, bordes, uno: lsUno });
+
+  // ---- qué cuenta como «?» y cómo lo dice el aviso ----
+  const pCu = await pintar26(C26({ notas: '\u{1F64F} ok? \u{1F64F}', como_pagar: 'Pay here \u2192 office \u2713 \u2212 1\u20448 \u00D7 2', cliente: { nombre: 'Dvo\u0159\u00E1k & \u0150ri LLC' } }));
+  const lsCu = renglonesDe(Buffer.from(pCu.bytes), 'f-cuenta');
+  const A1 = avisosDe({ paginas: 1, sin_letra: 1, cuales: ['\u{1F64F}'], sigue: [], fuera: 0 });
+  const A2 = avisosDe({ paginas: 1, sin_letra: 4, cuales: ['\u26A1', '\u200E', '\u0001'], sigue: [], fuera: 0 });
+  const A3 = avisosDe({ paginas: 3, sin_letra: 0, cuales: [], sigue: ['notas', 'terminos'], fuera: 0 });
+  const A4 = avisosDe({ paginas: 2, sin_letra: 0, cuales: [], sigue: ['terminos'], fuera: 0 });
+  const pFuera = await pintar26(C26({ como_pagar: Array.from({ length: 80 }, (_, i) => `Pay row ${i + 1}`).join('\n') }));
+  const A5 = avisosDe(pFuera.informe);
+  ok('F54 lo que se cuenta: cada «?» pintado en lugar de un símbolo (dos emojis iguales: 2, y «cuáles» lo nombra una vez); NO un «?» escrito, ni lo que tiene parecido («→» es «->», «−» es «-», «×» es «x», «✓» se quita), ni una letra con un acento que la letra no tiene (sale sin el acento: «Dvorák», «Ori»). Y el aviso: en singular con uno; los que no se ven, contados aparte; notas y términos largos; sin nada, ninguno; y un «How to pay» de 80 renglones (ahí la hoja no sabe seguir) NO se sale en silencio: avisa de que no cabe',
+    !!pCu.informe && pCu.informe.sin_letra === 2 && JSON.stringify(pCu.informe.cuales) === JSON.stringify(['\u{1F64F}']) && calza(lsCu, 'NOTES', ['? ok? ?']) && calza(lsCu, 'HOW TO PAY', ['Pay here -> office - 1/8 x 2']) && lsCu.includes('Dvor\u00E1k & Ori LLC') &&
+    A1.length === 1 && /sale 1 «\?» donde hab\u00EDa un s\u00EDmbolo/.test(A1[0]) && A1[0].includes('\u{1F64F}') && /sin \u00E9l\./.test(A1[0]) &&
+    A2.length === 1 && /salen 4 «\?»/.test(A2[0]) && A2[0].includes('\u26A1') && /2 que no se ven/.test(A2[0]) && !/[\u200E\u0001]/.test(A2[0]) &&
+    A3.length === 1 && /Las notas y los t\u00E9rminos son largos/.test(A3[0]) && /3 hojas/.test(A3[0]) && A4.length === 1 && /^Los t\u00E9rminos son largos/.test(A4[0]) &&
+    avisosDe({ paginas: 1, sin_letra: 0, cuales: [], sigue: [], fuera: 0 }).length === 0 && !!pFuera.informe && pFuera.informe.fuera > 0 && A5.length === 1 && /no cabe en la hoja/.test(A5[0]) && /Facturas \u2192 Ajustes/.test(A5[0]),
+    { cuenta: pCu.informe, ls: lsCu.slice(0, 40), A1, A2, A3, A4, fuera: pFuera.informe, A5 });
+
+  // ---- las notas y los términos largos, por sus bordes ----
+  const largas = [];
+  for (const [n, queNotas, queTerm, hojasQ, sigueQ] of [[45, true, false, 2, []], [61, true, false, 2, []], [62, true, false, 2, ['notas']], [130, true, false, 3, ['notas']], [80, false, true, 2, ['terminos']], [70, true, true, 2, ['notas', 'terminos']]]) {
+    const filas = (pre) => Array.from({ length: n }, (_, i) => `${pre} row ${String(i + 1).padStart(3, '0')}`);
+    const p = await pintar26(C26({ notas: queNotas ? filas('Note').join('\n') : null, terminos: { dias: 0, etiqueta: 'Due on receipt', texto: queTerm ? filas('Term').join('\n') : null } }));
+    const nombre = `f-largas-${n}${queNotas ? 'n' : ''}${queTerm ? 't' : ''}`;
+    const ls = renglonesDe(Buffer.from(p.bytes), nombre);
+    // (el primero de los términos va detrás de «Payment is due on receipt.», en su mismo renglón)
+    const bien = (pre) => JSON.stringify(ls.map((x) => x.replace(/^Payment is due on receipt\. /, '')).filter((x) => new RegExp(`^${pre} row \\d{3}$`).test(x))) === JSON.stringify(filas(pre));
+    if (!(p.informe && (!queNotas || bien('Note')) && (!queTerm || bien('Term')) && hojas(nombre) === hojasQ && p.informe.paginas === hojasQ && JSON.stringify(p.informe.sigue) === JSON.stringify(sigueQ) && p.informe.fuera === 0 &&
+      ls.includes('NOTES (CONTINUED)') === sigueQ.includes('notas') && ls.includes('TERMS (CONTINUED)') === sigueQ.includes('terminos'))) largas.push({ n, queNotas, queTerm, informe: p.informe, hojas: hojas(nombre) });
+  }
+  ok('F55 los bordes: hasta 61 renglones las notas van enteras a la hoja siguiente, como siempre, sin aviso; con 62 o más (o 130: tres hojas) siguen de hoja en hoja con «Notes (continued)»; los términos igual («Terms (continued)»), y las dos columnas a la vez, cada una en la suya. Siempre se leen todos los renglones y ninguno se pinta encima del pie ni fuera',
+    largas.length === 0, largas);
+
+  // =====================================================================
+  // (26-dic, ronda 2) LO QUE ENCONTRÓ LA REVISIÓN DEL ARREGLO: el selector de los emojis (M1) y las notas sin texto (M3).
+  // La F59 y la F60 fallan con la función de antes y con el arreglo del 26-dic sin estos dos retoques.
+  // =====================================================================
+  const sinSelectores = (x) => JSON.parse(JSON.stringify(x).replace(/[\uFE0E\uFE0F]/g, ''));
+  // ---- el selector que el teclado del teléfono pega a muchos emojis (U+FE0F; el de texto, U+FE0E) se quita sin más ----
+  const fTel = await factura26('f-selectores', 'Call \u260E\uFE0F before arriving \u2714\uFE0F\n\u00A9\uFE0F 2027 ZZ Ensayo\u2122\uFE0F');
+  const avTel = delPdf(fTel.avisos);
+  // el pintor solo, ejemplo por ejemplo: lo escrito, lo que sale, cuántos «?» cuenta y cuáles nombra
+  const SEL26 = [
+    ['el teléfono', 'Call \u260E\uFE0F first', 'Call ? first', 1, ['\u260E']],
+    ['el teléfono con el selector de texto', 'Call \u260E\uFE0E first', 'Call ? first', 1, ['\u260E']],
+    ['la palomita', 'Paid \u2714\uFE0F in full', 'Paid in full', 0, []],
+    ['el copyright', '\u00A9\uFE0F 2027 ZZ Ensayo', '\u00A9 2027 ZZ Ensayo', 0, []],
+    ['la marca', 'ZZ Ensayo\u2122\uFE0F panels', 'ZZ Ensayo\u2122 panels', 0, []],
+  ];
+  const malSel = [];
+  for (const [que, escrito, sale, n, cuales] of SEL26) {
+    const pS = await pintar26(C26({ notas: escrito }));
+    const lsS = renglonesDe(Buffer.from(pS.bytes), `f-selector-${SEL26.findIndex((x) => x[0] === que) + 1}`);
+    const avS = avisosDe(pS.informe || {});
+    if (!(calza(lsS, 'NOTES', [sale]) && (lsS.join('\n').match(/\?/g) || []).length === n && pS.informe && pS.informe.sin_letra === n && JSON.stringify(pS.informe.cuales) === JSON.stringify(cuales) &&
+      avS.length === (n ? 1 : 0) && (!n || (/sale 1 «\?» donde hab\u00EDa un s\u00EDmbolo/.test(avS[0]) && avS[0].includes(cuales[0]) && !/no se ve/.test(avS[0]))) &&
+      sha(Buffer.from(pS.bytes)) === await shaDe({ notas: sinSelectores(escrito) }))) malSel.push({ que, informe: pS.informe, avisos: avS, ls: lsS.slice(lsS.indexOf('NOTES'), lsS.indexOf('NOTES') + 2) });
+  }
+  // el orden de la regla: PRIMERO la NFC y DESPUÉS se quita el selector. Un selector metido entre una letra y su acento suelto no
+  // los deja juntarse: sale «e?» y se cuenta (el acento), igual que avisa la pantalla; si un día se quitara antes de la NFC saldría «é»
+  // sin contar, y la pantalla y el PDF dejarían de decir lo mismo
+  const pOrden = await pintar26(C26({ notas: 'Caf e\uFE0F\u0301 open' }));
+  const lsOrden = renglonesDe(Buffer.from(pOrden.bytes), 'f-selector-orden');
+  const ordenBien = calza(lsOrden, 'NOTES', ['Caf e? open']) && !!pOrden.informe && pOrden.informe.sin_letra === 1 && JSON.stringify(pOrden.informe.cuales) === JSON.stringify(['\u0301']);
+  // …y en lo demás (el «How to pay», los términos y su etiqueta, el nombre del cliente, la línea, su detalle y su unidad)
+  const OTROS26 = { como_pagar: 'Call \u260E\uFE0F to pay', terminos: { dias: 30, etiqueta: 'Net\uFE0F 30', texto: 'All rights reserved \u00A9\uFE0F ZZ Ensayo\u2122\uFE0F' }, cliente: { nombre: 'Test \u2714\uFE0F Client LLC' },
+    lineas: [{ n: 1, tipo: 'horas', descripcion: 'Electrician labor \u26A1\uFE0F', detalle: 'Per work order\uFE0E', cantidad: '8', unidad: 'hr\uFE0F', precio: '85.00', importe: '680.00' }] };
+  const pOtros = await pintar26(C26(OTROS26));
+  ok('F59 el selector que el teclado del teléfono pega a muchos emojis (U+FE0F; y el de texto, U+FE0E) se quita sin más, como lo demás que no se ve: el teléfono «☎» con su selector es UN «?» (antes dos, y el aviso hablaba de «uno que no se ve»), la palomita con el suyo no pinta nada, y «©» y «™» con el suyo salen solos. Por la función entera: unas notas con los cuatro dan 1 «?» en el PDF y el aviso dice «sale 1 «?»» y nombra el teléfono. Y con el pintor solo, ejemplo por ejemplo y campo por campo: el archivo es el MISMO, byte a byte, que el del texto escrito sin el selector. Y el orden: primero la NFC y después se quita el selector (uno metido entre una letra y su acento suelto da «e?», contado)',
+    fTel.r.estado === 200 && fTel.e.estado === 'emitida' && calza(fTel.ls, 'NOTES', ['Call ? before arriving', '\u00A9 2027 ZZ Ensayo\u2122']) && (fTel.t.match(/\?/g) || []).length === 1 &&
+    fTel.avisos.length === 1 && avTel.length === 1 && /sale 1 «\?» donde hab\u00EDa un s\u00EDmbolo/.test(avTel[0]) && avTel[0].includes('\u260E') && !/no se ve|[\uFE0E\uFE0F]/.test(avTel[0]) &&
+    /[\uFE0F]/.test((await documento(fTel.doc)).contenido.notas) && malSel.length === 0 && ordenBien &&
+    !!pOtros.informe && pOtros.informe.sin_letra === 2 && JSON.stringify(pOtros.informe.cuales) === JSON.stringify(['\u26A1', '\u260E']) && sha(Buffer.from(pOtros.bytes)) === await shaDe(sinSelectores(OTROS26)),
+    { avisos: fTel.avisos, renglones: fTel.ls.slice(fTel.ls.indexOf('NOTES'), fTel.ls.indexOf('NOTES') + 3), malSel, orden: { informe: pOrden.informe, ls: lsOrden.slice(lsOrden.indexOf('NOTES'), lsOrden.indexOf('NOTES') + 2) }, otros: pOtros.informe });
+
+  // ---- unas notas en las que no queda texto son «sin notas»: el bloque no se pinta, ni su título ----
+  const tituloNotas = (ls) => ls.some((x) => /\bNOTES\b/.test(x));        // (unas notas vacías dejaban «NOTES TERMS» en un renglón)
+  const fVac = await factura26('f-notas-sin-texto', '\u200B\u2060\uFEFF');
+  const SIN_TEXTO26 = { 'solo lo que se quita sin más (U+200B, U+2060, U+FEFF)': '\u200B\u2060\uFEFF', 'solo espacios': '   ', 'solo espacios duros y un tabulador': '\u00A0\t\u2009',
+    'solo los selectores de los emojis': '\uFE0F\uFE0E', 'una palomita con su selector': '\u2714\uFE0F', 'Enter, espacios y lo que se quita': ' \n\u200B\r\n\t\n\u00AD' };
+  const sinNotas26 = await shaDe({ notas: null });
+  const malVac = [];
+  for (const [que, notas] of Object.entries(SIN_TEXTO26)) {
+    const pV = await pintar26(C26({ notas }));
+    const lsV = renglonesDe(Buffer.from(pV.bytes), `f-notas-vacias-${Object.keys(SIN_TEXTO26).indexOf(que) + 1}`);
+    if (!(sha(Buffer.from(pV.bytes)) === sinNotas26 && !tituloNotas(lsV) && lsV.includes('TERMS') && !lsV.join('\n').includes('?') && pV.informe && pV.informe.sin_letra === 0)) malVac.push({ que, informe: pV.informe, ls: lsV.filter((x) => /NOTES|TERMS/.test(x)) });
+  }
+  // lo que SÍ son notas: un emoji solo (sale «?»: es texto, y se cuenta) y un renglón con letra entre renglones sin nada; y
+  // un renglón en blanco EN MEDIO de unas notas con texto se sigue pintando (separa párrafos: es otro archivo que sin él)
+  const pEmo = await pintar26(C26({ notas: '\u200B\u{1F64F}\uFE0F' }));
+  const lsEmo = renglonesDe(Buffer.from(pEmo.bytes), 'f-notas-solo-emoji');
+  // el «How to pay» y los términos, como estaban: su título sale aunque en su texto no quede nada
+  const pCajas = await pintar26(C26({ notas: '\u200B', como_pagar: '\u200B\uFEFF', terminos: { dias: 30, etiqueta: 'Net 30', texto: '\u200B' } }));
+  const lsCajas = renglonesDe(Buffer.from(pCajas.bytes), 'f-cajas-sin-texto');
+  ok('F60 unas notas en las que ningún renglón conserva texto son «sin notas»: el bloque no se pinta, ni su título (antes, con solo caracteres que no se ven o solo espacios, salía el título «Notes» sin nada debajo). Por la función entera, unas notas de solo invisibles (la base las guarda tal cual): el PDF no dice «NOTES», los términos van en su sitio, sin «?» y sin avisos. Y con el pintor solo: solo lo que se quita, solo espacios (también los duros y el tabulador), solo los selectores, una palomita con el suyo, o eso con Enter, dan el MISMO archivo que sin notas; un emoji solo sí son notas (su «?», contado), y un renglón en blanco en medio de unas notas con texto se sigue pintando; y el «How to pay» y los términos siguen como estaban',
+    fVac.r.estado === 200 && fVac.e.estado === 'emitida' && !tituloNotas(fVac.ls) && fVac.ls.includes('TERMS') && !fVac.t.includes('?') && fVac.avisos.length === 0 && hojas('f-notas-sin-texto') === 1 &&
+    (await documento(fVac.doc)).contenido.notas === '\u200B\u2060\uFEFF' && malVac.length === 0 &&
+    calza(lsEmo, 'NOTES', ['?']) && !!pEmo.informe && pEmo.informe.sin_letra === 1 && JSON.stringify(pEmo.informe.cuales) === JSON.stringify(['\u{1F64F}']) &&
+    await shaDe({ notas: '\u200B\nPanel schedule attached.\n\uFEFF' }) === await shaDe({ notas: 'Panel schedule attached.' }) &&
+    await shaDe({ notas: 'Alpha one\n\u200B\nBravo two' }) === await shaDe({ notas: 'Alpha one\n\nBravo two' }) && await shaDe({ notas: 'Alpha one\n\nBravo two' }) !== await shaDe({ notas: 'Alpha one\nBravo two' }) &&
+    !tituloNotas(lsCajas) && lsCajas.includes('HOW TO PAY') && lsCajas.includes('TERMS') && sha(Buffer.from(pCajas.bytes)) === await shaDe({ notas: null, como_pagar: '', terminos: { dias: 30, etiqueta: 'Net 30', texto: null } }),
+    { r: fVac.r.j, titulos: fVac.ls.filter((x) => /NOTES|TERMS/.test(x)), malVac, emoji: pEmo.informe, cajas: lsCajas.filter((x) => /NOTES|TERMS|HOW TO PAY/.test(x)) });
+
+  // ---- LA GUARDA: la factura de siempre (sin Enter, sin símbolos, sin notas largas) es el MISMO archivo que hacía la función de antes ----
+  // Las tres huellas (sha256 del archivo entero: bytes, no solo el texto) se calcularon con el pintor de ANTES (el del 5-dic,
+  // commit d58dc6c) sobre estos mismos contenidos fijos. Si un día se cambia el pintor A PROPÓSITO (y con él PDF_VERSION), se
+  // vuelven a calcular; si cambian sin querer, cada factura ya emitida estrenaría versión al volver a hacer su PDF.
+  const HITO26 = { v: 1, forma: 'hito', numero: 'MXP-2027-0001', fecha: '2027-01-02', vence: '2027-01-02', ordinal: 1, terminos: { dias: 0, etiqueta: 'Due on receipt', texto: `${TERM26[0]} ${TERM26[1]}` }, empresa: EMPRESA26,
+    cliente: { nombre: 'Test Client LLC', atencion: 'Pat Example', direccion: '1 ZZ Test Rd, Testville, FL 00000', correo: 'zz.uno@c11-pruebas.invalid' }, obra: { id: 'zz', nombre: 'ZZ Ensayo Office Build-out', direccion: '2 ZZ Test Rd, Testville, FL 00000', ref: 'PO 0001' },
+    hito: { es_deposito: false }, contrato: { monto: '18500.55', facturado_antes: '0.00', esta: '1234.57', facturado_con_esta: '1234.57', pct: '6.67' },
+    lineas: [{ n: 1, tipo: 'hito', descripcion: 'Rough-in complete', detalle: 'Due upon passing the rough-in inspection', cantidad: '1', precio: '1234.57', importe: '1234.57' }],
+    totales: { subtotal: '1234.57', retencion_pct: '10', retencion: '123.46', a_pagar: '1111.11', retenido_a_la_fecha: '123.46' }, como_pagar: `${PAGAR26[0]} Mail to: 1000 ZZ 132nd St, Testville, FL 00000.`,
+    pago_en_linea: { ach: true, texto: 'Online payment is by bank account (ACH) only.' } };
+  const RET26 = { v: 1, forma: 'retencion', numero: 'MXP-R-2027-0001', fecha: '2027-03-15', vence: '2027-03-15', terminos: { dias: 0, etiqueta: 'Due on receipt' }, empresa: EMPRESA26, cliente: { nombre: 'Test Client LLC' },
+    obra: { id: 'zz', nombre: 'ZZ Ensayo Office Build-out' }, referencias: ['MXP-2027-0001', 'MXP-2027-0003'], lineas: [{ n: 1, tipo: 'retencion', descripcion: 'Retainage release', cantidad: '1', precio: '123.46', importe: '123.46' }],
+    totales: { subtotal: '123.46', retencion_pct: '0', retencion: '0.00', a_pagar: '123.46' }, como_pagar: PAGAR26[0] };
+  const GUARDA = [
+    ['la del hito, con la retención, el enlace y su QR', HITO26, { pago: { url: 'https://pay.c11-pruebas.invalid/zz/plink_0001', monto: '1111.11' }, huella: 'a'.repeat(64) }, '83bae0cfc0f10dcb5dfb2df7b3fea96943e8459d99428b51121adc24d1083912'],
+    ['la T&M a 30 días, con notas de un párrafo y los términos', C26({ notas: 'Thank you for your business. Panel schedule attached.' }), { huella: 'b'.repeat(64) }, '2efd5c18dc4fd2255beaededf88e85eeb541da726723ca79b23c77a5e5bfe67c'],
+    ['la de la retención', RET26, {}, 'd9e986b5965fcb3cdcf126f2a3873c63db6a87ceac6dd6f88aba9a59646e7aef'],
+  ];
+  const guarda = [];
+  for (const [que, cont, op, quiero] of GUARDA) { const s = sha(Buffer.from(await pdfMod.pintarFactura(libs26, cont, op))); if (s !== quiero) guarda.push({ que, sale: s, quiero }); }
+  ok('F56 la factura de siempre es el MISMO archivo que con la función de antes, byte a byte (el sha256 del archivo entero, que es más que comparar el texto): la del hito con su enlace y su QR, la T&M y la de la retención, contra las huellas del pintor del 5-dic',
+    guarda.length === 0, guarda);
+
+  // ---- …y contra la función de antes de verdad, si se le da: FACTURAS_ANTES=<carpeta con su index.ts y su pdf.ts> ----
+  if (process.env.FACTURAS_ANTES) {
+    const modAntes = await import(pathToFileURL(path.join(process.env.FACTURAS_ANTES, 'index.ts')).href);
+    modAntes.usarLibreriasDePruebas(libs26);
+    const pedir = async (mod, doc) => {
+      const r0 = await mod.atender(new Request('http://127.0.0.1/functions/v1/facturas', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt(UID)}` }, body: JSON.stringify({ accion: 'pdf', documento: doc }) }));
+      const t = await r0.text(); respuestas.push(t);
+      return { estado: r0.status, j: jsonDe(t) || {} };
+    };
+    const docs = q(`select coalesce(string_agg(id::text, ',' order by numero), '') from emision_documentos where estado = 'emitida' and proyecto_id <> 'u10-prueba-d'`).split(',').filter(Boolean);
+    const distintos = [], sinPdf = []; let iguales = 0;
+    for (const d of docs) {
+      const a = await pedir(modAntes, d), b = await pedir(modFacturas, d);
+      if (a.estado !== 200 && b.estado === a.estado && b.j.codigo === a.j.codigo && b.j.error === a.j.error) { sinPdf.push(`${a.estado} ${a.j.codigo}`); continue; }   // las dos dicen que no, y lo mismo
+      if (a.estado === 200 && b.estado === 200 && b.j.ya_estaba === true && a.j.pdf.sha256 === b.j.pdf.sha256 && a.j.pdf.id === b.j.pdf.id && JSON.stringify(a.j.avisos) === JSON.stringify(b.j.avisos)) iguales++;
+      else distintos.push({ d, antes: a.j, ahora: b.j });
+    }
+    ok(`F57 contra la función de antes (FACTURAS_ANTES), factura por factura de las emitidas en esta corrida sin nada de lo del 26-dic: la de antes hace su PDF y la de ahora dice «ya estaba»: el MISMO archivo (sha256) y los mismos avisos (${iguales} de ${docs.length}${sinPdf.length ? `; a ${sinPdf.length} las dos le dicen que no, con el mismo error: ${sinPdf.join(', ')}` : ''})`,
+      distintos.length === 0 && iguales >= 5 && iguales + sinPdf.length === docs.length, { iguales, docs: docs.length, sinPdf, distintos });
+    // …y «Volver a hacer el PDF» con la función de antes DE VERDAD: ella hace el PDF de una factura con un Enter en las notas
+    // (sale el «?») y la de ahora lo vuelve a hacer: otra versión, limpia. De paso: el archivo de la de antes es, byte a byte,
+    // el que la F52 registra como «el de antes» (el mismo contenido con un «?» en cada salto)
+    const bVR = await borrador({ forma: 'tm', proyecto_id: 'u10-prueba-d', lineas: LINEAS26, notas: 'First visit: rough-in.\nSecond visit: trim-out.\nThank you.' });
+    await emitir(bVR.documento.id);
+    const aVR = await pedir(modAntes, bVR.documento.id), nVR = await pedir(modFacturas, bVR.documento.id);
+    const dVR = await documento(bVR.documento.id);
+    const tAVR = textoPdf(objetos.get(aVR.j.pdf && aVR.j.pdf.ruta) || Buffer.alloc(0), 'f-volver-antes-de-verdad').replace(/\s+/g, ' ');
+    const tNVR = textoPdf(objetos.get(nVR.j.pdf && nVR.j.pdf.ruta) || Buffer.alloc(0), 'f-volver-ahora-de-verdad');
+    const emulado = Buffer.from(await pdfMod.pintarFactura(libs26, { ...dVR.contenido, notas: conInterrogaciones(dVR.contenido.notas) },
+      { pago: aVR.j.enlace ? { url: aVR.j.enlace.url, monto: aVR.j.enlace.monto } : null, logo: new Uint8Array(readFileSync(path.join(R, 'assets/lockup.png'))), huella: dVR.huella }));
+    ok('F57b «Volver a hacer el PDF» con la función de antes de verdad: su PDF (n 1) dice «rough-in.?Second visit»; el de ahora es otra versión (n 2) con cada renglón en el suyo y sin «?»; y el archivo de la de antes es, byte a byte, el «de antes» que arma la F52',
+      aVR.estado === 200 && aVR.j.pdf.n === 1 && /rough-in\.\?Second visit: trim-out\.\?Thank you\./.test(tAVR) && nVR.estado === 200 && nVR.j.ya_estaba === false && nVR.j.pdf.n === 2 &&
+      calza(renglones('f-volver-ahora-de-verdad'), 'NOTES', ['First visit: rough-in.', 'Second visit: trim-out.', 'Thank you.']) && !tNVR.includes('?') && sha(emulado) === aVR.j.pdf.sha256 && dVR.pdfs.length === 2,
+      { antes: aVR.j, ahora: nVR.j, emulado: sha(emulado) });
+  } else ok('F57 y F57b contra la función de antes: omitidas (FACTURAS_ANTES=<carpeta con el index.ts y el pdf.ts de antes>)', true);
+
   // ---- Deno: la misma función, el mismo archivo ----
   const deno = [DENO, path.join(os.tmpdir(), 'deno')].find((x) => x && existsSync(x));
   if (deno) {
@@ -669,6 +1014,16 @@ const hijos = [];
         rd.estado === 200 && rd.j.pdf && rd.j.pdf.n === 1 && rn.estado === 200 && rn.j.ya_estaba === true && rn.j.pdf.sha256 === rd.j.pdf.sha256, { deno: rd.j, node: rn.j, salida: salida.slice(-800) });
       const rs2 = await llamar({ accion: 'enviar', documento: bD.documento.id }, { deno: true });
       ok('F37 en Deno: enviar (el correo con su adjunto y el envío apuntado)', rs2.estado === 200 && rs2.j.envio && rs2.j.envio.n === 1, rs2.j);
+      // (26-dic) y la de los símbolos: en Deno, el mismo archivo y el mismo aviso; y su «salud» dice la versión de hoy
+      const rdS = await llamar({ accion: 'pdf', documento: fSim.doc }, { deno: true });
+      const sdS = await fetch(`${denoUrl}/functions/v1/facturas?accion=salud`).then((x) => x.json()).catch(() => ({}));
+      // (ronda 2) y la de los selectores y la de las notas sin texto: en Deno, también el mismo archivo y los mismos avisos
+      const rdT = await llamar({ accion: 'pdf', documento: fTel.doc }, { deno: true });
+      const rdV = await llamar({ accion: 'pdf', documento: fVac.doc }, { deno: true });
+      const igualEnDeno = (rd, f) => rd.estado === 200 && rd.j.ya_estaba === true && rd.j.pdf.sha256 === (f.r.j.pdf || {}).sha256 && JSON.stringify(rd.j.avisos) === JSON.stringify(f.avisos);
+      ok('F58 en Deno, la factura de los símbolos: el MISMO archivo que hizo Node (ya_estaba, el mismo sha256) y el mismo aviso con su cuenta; y su «salud» dice la versión de hoy. Lo mismo la de los selectores de los emojis y la de las notas sin texto',
+        igualEnDeno(rdS, fSim) && fSim.avisos.length === 1 && igualEnDeno(rdT, fTel) && igualEnDeno(rdV, fVac) &&
+        sdS.version === 'facturas 2026-12-26.1', { deno: rdS.j, selectores: rdT.j, sinTexto: rdV.j, salud: sdS });
     }
   } else ok('F36 en Deno: omitida (no hay Deno en esta máquina: DENO=<ruta>)', true);
 

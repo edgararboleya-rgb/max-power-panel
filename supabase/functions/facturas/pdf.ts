@@ -25,6 +25,18 @@
 // cifras tienen todas el mismo ancho, así que las columnas cuadran. Lo que
 // Helvetica no sabe escribir (fuera de WinAnsi) se cambia por lo más parecido
 // («−» → «-», «→» → «->») y, si no hay parecido, por «?».
+//
+// (26-dic) LA REGLA DEL TEXTO (más abajo, en «textos»): un Enter en las notas,
+// en el «How to pay» o en los términos es un renglón nuevo (antes salía «?» y
+// los renglones pegados: se limpiaba el texto entero y después se partía);
+// lo invisible que se cuela al copiar y pegar se quita; y cada «?» que se
+// pinta porque la letra no sabe escribir un símbolo SE CUENTA, para que la
+// función avise a Edgar. Las notas y los términos que no caben en una hoja
+// siguen en la siguiente (antes pisaban el pie y se salían por abajo).
+// pintarFactura devuelve el PDF, como siempre; pintarFacturaConInforme, el
+// PDF y lo que pasó al pintarlo (InformePdf). El archivo de una factura sin
+// nada de esto es el MISMO que antes, byte a byte (por eso PDF_VERSION, que
+// va escrito dentro del PDF, no cambia).
 // ============================================================
 
 // deno-lint-ignore-file no-explicit-any
@@ -40,6 +52,16 @@ export interface OpcionesPdf {
   pago?: { url: string; monto?: unknown } | null;   // el enlace de pago (solo cuenta de banco) y lo que cobra (el libro)
   logo?: Uint8Array | null;        // el PNG del membrete (assets/lockup.png); sin él, el nombre en letra
   huella?: string | null;          // la huella del contenido (va en las palabras clave del PDF)
+}
+// (26-dic) Lo que pasó al pintar, para que la función se lo diga a Edgar (index.ts: avisosDelPdf)
+export interface InformePdf {
+  paginas: number;      // cuántas hojas salieron
+  sin_letra: number;    // cuántos «?» se pintaron en las hojas en lugar de un carácter que la letra no sabe escribir
+                        // (un «?» que escribió la persona no cuenta)
+  cuales: string[];     // esos caracteres, cada uno una vez, en el orden en que se pintaron
+  sigue: string[];      // lo que no cupo en una hoja y sigue en la siguiente: "notas", "terminos"
+  fuera: number;        // renglones pintados por debajo del cuerpo de la hoja (encima del pie, o fuera): solo con un texto
+                        // de muchísimos renglones donde la hoja no sabe seguir (el «How to pay», una línea, una dirección)
 }
 
 // ---- los colores de «Cobre y luz» (css/styles.css) ----
@@ -74,25 +96,54 @@ export function referenciaEn(c: Json): string {
 }
 
 // ---- textos: lo que Helvetica sabe escribir ----
+// LA REGLA DEL TEXTO (26-dic; la pantalla avisa con la misma antes de emitir):
+//   1. lo primero, el texto se pone en NFC (una «é» escrita como «e» + su acento suelto es una «é»);
+//   2. los saltos de renglón —CRLF, CR, LF, U+2028, U+2029, U+000B y U+000C— parten el texto en renglones allí donde el
+//      texto se parte (partir: las notas, el «How to pay», los términos…); en lo que va en un solo renglón son un espacio;
+//      en las tres cajas, los renglones en blanco del principio y del final no se pintan (renglonesDe); y unas notas en
+//      las que ningún renglón conserva texto (solo Enter, espacios o lo que se quita) son «sin notas»: ni su título;
+//   3. lo que no se ve y no pinta nada se quita sin más: U+200B, U+200C, U+200D, U+2060, U+FEFF y U+00AD, y los dos
+//      selectores de variación que el teclado del teléfono pega a muchos emojis, U+FE0E y U+FE0F («☎» + U+FE0F es UN «?»;
+//      «✔» + U+FE0F no pinta nada; «©» y «™» con el selector son el signo solo);
+//   4. lo que tiene un parecido en la letra se cambia por él (PARECIDOS);
+//   5. lo demás que Helvetica (WinAnsi: 218 caracteres) no sabe escribir: una letra con un acento que no tiene, sin el
+//      acento («ő» → «o»); y si no, «?», y ESE «?» SE CUENTA (InformePdf.sin_letra y .cuales). Nunca un salto de renglón.
+const SALTOS = /\r\n|[\r\n\v\f\u2028\u2029]/g;        // \v es U+000B y \f es U+000C
+const HAY_SALTO = /[\r\n\v\f\u2028\u2029]/;
+const INVISIBLES = new Set(["\u200B", "\u200C", "\u200D", "\u2060", "\uFEFF", "\u00AD", "\uFE0E", "\uFE0F"]);
+// Lo que la letra no sabe escribir viaja por dentro del pintor como una MARCA (un carácter de uso privado, U+E000 + el
+// puesto del carácter en `raros`) y se vuelve «?» al medir (ancho) y al pintar (texto), que es donde se cuenta: así salen
+// los «?» que de verdad se pintan en las hojas —los de un texto que se repite en cada hoja, cada vez; los de los datos del
+// archivo, que no se ven, no— y no se confunden con un «?» que la persona escribió.
+const MARCA_0 = 0xE000, MARCA_N = 0xF8FF;
+const MARCAS = /[\uE000-\uF8FF]/g;
+const sinMarcas = (s: string) => s.replace(MARCAS, "?");
 const PARECIDOS: Record<string, string> = {
   "−": "-", "‐": "-", "‑": "-", "‒": "-", "→": "->", "←": "<-", "≤": "<=", "≥": ">=",
   " ": " ", " ": " ", " ": " ", " ": " ", "\t": " ", "✓": "", "✔": "", "­": "",
   "′": "'", "″": "\"", "⁄": "/", "×": "x",
 };
-function saneador(fuente: any) {
+function saneador(fuente: any, raros: string[]) {
   const cache = new Map<string, string>();
+  // la marca de un carácter que la letra no sabe escribir (con más de 6400 distintos —no pasa—, los últimos comparten una)
+  const marca = (ch: string): string => {
+    let i = raros.indexOf(ch);
+    if (i < 0) i = raros.push(ch) - 1;
+    return String.fromCharCode(Math.min(MARCA_0 + i, MARCA_N));
+  };
   return (s: unknown): string => {
-    const t = String(s ?? "").normalize("NFC");
+    const t = String(s ?? "").normalize("NFC").replace(SALTOS, " ");
     let out = "";
     for (const ch of t) {
       let r = cache.get(ch);
       if (r === undefined) {
-        if (ch in PARECIDOS) r = PARECIDOS[ch];
+        if (INVISIBLES.has(ch)) r = "";
+        else if (ch in PARECIDOS) r = PARECIDOS[ch];
         else {
           try { fuente.encodeText(ch); r = ch; } catch {
-            // una letra con acento que WinAnsi no tiene: sin el acento; si no, «?»
-            const base = ch.normalize("NFD").replace(/[̀-ͯ]/g, "");
-            try { fuente.encodeText(base); r = base || "?"; } catch { r = "?"; }
+            // una letra con acento que WinAnsi no tiene: sin el acento; si no, «?» (su marca: se cuenta al pintarla)
+            const base = ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+            try { fuente.encodeText(base); r = base || marca(ch); } catch { r = marca(ch); }
           }
         }
         cache.set(ch, r);
@@ -150,7 +201,11 @@ export function terminosTexto(c: Json): string {
   return [base, t.texto].filter(Boolean).join(" ");
 }
 
+// El PDF, como siempre (lo que pasó al pintarlo, con pintarFacturaConInforme)
 export async function pintarFactura(libs: Librerias, contenido: Json, op: OpcionesPdf = {}): Promise<Uint8Array> {
+  return (await pintarFacturaConInforme(libs, contenido, op)).bytes;
+}
+export async function pintarFacturaConInforme(libs: Librerias, contenido: Json, op: OpcionesPdf = {}): Promise<{ bytes: Uint8Array; informe: InformePdf }> {
   const L = libs.PDFLib;
   if (!L || typeof L.PDFDocument?.create !== "function") throw new Error("pintarFactura: falta pdf-lib.");
   const c = contenido || {};
@@ -165,14 +220,16 @@ export async function pintarFactura(libs: Librerias, contenido: Json, op: Opcion
   const doc = await L.PDFDocument.create({ updateMetadata: false });
   const R = await doc.embedFont(L.StandardFonts.Helvetica);
   const B = await doc.embedFont(L.StandardFonts.HelveticaBold);
-  const sR = saneador(R), sB = saneador(B);
+  const raros: string[] = [];                      // lo que la letra no sabe escribir (su puesto aquí es su marca)
+  const sR = saneador(R, raros), sB = saneador(B, raros);
   const san = (f: any, s: unknown) => (f === B ? sB : sR)(s);
+  const informe: InformePdf = { paginas: 0, sin_letra: 0, cuales: [], sigue: [], fuera: 0 };
 
   // metadatos: fijos para el mismo contenido (la fecha es la de la factura, a mediodía UTC)
   const fechaDoc = /^\d{4}-\d{2}-\d{2}$/.test(String(c.fecha)) ? new Date(`${c.fecha}T12:00:00Z`) : new Date(0);
-  doc.setTitle(sR(`Invoice ${numero}`));
-  doc.setAuthor(sR(empresa.nombre || ""));
-  doc.setSubject(sR(`Invoice ${numero}${obra.nombre ? " · " + obra.nombre : ""}`));
+  doc.setTitle(sinMarcas(sR(`Invoice ${numero}`)));
+  doc.setAuthor(sinMarcas(sR(empresa.nombre || "")));
+  doc.setSubject(sinMarcas(sR(`Invoice ${numero}${obra.nombre ? " · " + obra.nombre : ""}`)));
   doc.setCreator("Max Power Panel");
   doc.setProducer(PDF_VERSION);
   doc.setLanguage("en-US");
@@ -181,10 +238,13 @@ export async function pintarFactura(libs: Librerias, contenido: Json, op: Opcion
   if (op.huella) doc.setKeywords([`c11:${op.huella}`]);
 
   // ---- medir y partir texto ----
-  const ancho = (f: any, s: string, t: number) => f.widthOfTextAtSize(s, t);
+  const ancho = (f: any, s: string, t: number) => f.widthOfTextAtSize(sinMarcas(s), t);
+  // (26-dic) PRIMERO los renglones que escribió la persona y DESPUÉS se limpia cada uno: antes se limpiaba el texto entero
+  // y el salto de renglón —que la letra no sabe escribir— ya era un «?» cuando se iba a partir
   function partir(f: any, texto: unknown, t: number, max: number): string[] {
     const salida: string[] = [];
-    for (const parrafo of san(f, texto).split(/\r?\n/)) {
+    for (const crudo of String(texto ?? "").normalize("NFC").split(SALTOS)) {
+      const parrafo = san(f, crudo);
       const palabras = parrafo.split(/ +/).filter((p) => p !== "");
       if (!palabras.length) { salida.push(""); continue; }
       let linea = "";
@@ -205,6 +265,17 @@ export async function pintarFactura(libs: Librerias, contenido: Json, op: Opcion
     }
     return salida;
   }
+  // Una caja de varios renglones (las notas, el «How to pay», los términos): los renglones que escribió la persona, sin los
+  // que quedan en blanco al principio y al final (un Enter de más al acabar de escribir no es un renglón; los de en medio,
+  // que separan párrafos, se quedan). Un texto sin ningún salto es `partir` tal cual: el archivo de siempre.
+  function renglonesDe(f: any, texto: unknown, t: number, max: number): string[] {
+    const ls = partir(f, texto, t, max);
+    if (!HAY_SALTO.test(String(texto ?? ""))) return ls;
+    let a = 0, b = ls.length;
+    while (a < b && ls[a] === "") a++;
+    while (b > a && ls[b - 1] === "") b--;
+    return ls.slice(a, b);
+  }
 
   // ---- páginas ----
   const paginas: any[] = [];
@@ -216,8 +287,17 @@ export async function pintarFactura(libs: Librerias, contenido: Json, op: Opcion
     pg.drawRectangle({ x: 0, y: ALTO - 4, width: ANCHO, height: 4, color: col("navy") });
     y = ALTO - ARRIBA;
   };
-  const texto = (s: string, x: number, yy: number, f: any, t: number, k: keyof typeof C = "ink") =>
-    pg.drawText(s, { x, y: yy, size: t, font: f, color: col(k) });
+  let enPie = false;                               // pintando el pie de las hojas (lo único que va tan abajo)
+  const texto = (s: string, x: number, yy: number, f: any, t: number, k: keyof typeof C = "ink") => {
+    const visto = s.replace(MARCAS, (m) => {
+      const raro = raros[m.charCodeAt(0) - MARCA_0] ?? raros[raros.length - 1];
+      informe.sin_letra++;
+      if (!informe.cuales.includes(raro)) informe.cuales.push(raro);
+      return "?";
+    });
+    if (!enPie && yy < PIE - 12) informe.fuera++;
+    pg.drawText(visto, { x, y: yy, size: t, font: f, color: col(k) });
+  };
   const derecha = (s: string, xd: number, yy: number, f: any, t: number, k: keyof typeof C = "ink") =>
     texto(s, xd - ancho(f, s, t), yy, f, t, k);
   // un rectángulo de esquinas redondas (x, y = la esquina de abajo a la izquierda)
@@ -347,12 +427,12 @@ export async function pintarFactura(libs: Librerias, contenido: Json, op: Opcion
     pg.drawRectangle({ x: MI, y: y - 15, width: UTIL, height: 1.5, color: col("navy") });
     y -= 22;
   };
-  const sigueEnOtra = () => {
+  const continuacion = () => {
     nueva();
     texto(sR(`Invoice ${numero} (continued)`), MI, y - 10, B, 9, "ink2");
     y -= 24;
-    cabeceraTabla();
   };
+  const sigueEnOtra = () => { continuacion(); cabeceraTabla(); };
   cabeceraTabla();
   for (const l of Array.isArray(c.lineas) ? c.lineas : []) {
     const d1 = partir(B, l.descripcion || "", 9.4, anchoDesc);
@@ -391,7 +471,7 @@ export async function pintarFactura(libs: Librerias, contenido: Json, op: Opcion
   const qrLado = op.pago && libs.QRCode ? 66 : 0;
   const wTxtPago = wPago - (qrLado ? qrLado + 10 : 0);
   const pagoLineas: Array<[string, any, number, keyof typeof C, string?]> = [];
-  for (const s of partir(R, c.como_pagar || "", 8.6, wTxtPago)) pagoLineas.push([s, R, 8.6, "ink"]);
+  for (const s of renglonesDe(R, c.como_pagar || "", 8.6, wTxtPago)) pagoLineas.push([s, R, 8.6, "ink"]);
   if (op.pago && op.pago.url) {
     // el cliente ve EXACTAMENTE lo que Stripe le va a cobrar (y es lo mismo que dice la banda)
     pagoLineas.push(["", R, 4, "ink"]);
@@ -466,20 +546,42 @@ export async function pintarFactura(libs: Librerias, contenido: Json, op: Opcion
 
   // ================= NOTAS Y TÉRMINOS =================
   const wCol = (UTIL - 18) / 2;
-  const notas = c.notas ? partir(R, c.notas, 8.4, wCol) : [];
-  const term = partir(R, terminosTexto(c), 8.4, wCol);
-  const hNot = 14 + Math.max(notas.length, term.length) * 11;
-  if (y - hNot < PIE + 6) nueva();
-  if (notas.length) {
-    etiqueta("Notes", MI, y - 7);
-    let yy = y - 20; for (const s of notas) { texto(s, MI, yy, R, 8.4, "ink2"); yy -= 11; }
-  }
+  // (unas notas en las que ningún renglón conserva texto —solo Enter, espacios o lo que se quita sin más— no son notas: el
+  // bloque no se pinta, ni su título; antes, con solo invisibles o solo espacios, salía el título «Notes» sin nada debajo)
+  const renglonesNotas = c.notas ? renglonesDe(R, c.notas, 8.4, wCol) : [];
+  const notas = renglonesNotas.some((s) => s !== "") ? renglonesNotas : [];
+  const term = renglonesDe(R, terminosTexto(c), 8.4, wCol);
+  const filasNT = Math.max(notas.length, term.length);
+  // ¿caben n renglones desde `desde` hasta el pie? (la cuenta de siempre: el título, 14, y 11 por renglón)
+  const cabenNT = (desde: number, n: number) => !(desde - (14 + n * 11) < PIE + 6);
+  // Como siempre: si el bloque no cabe en lo que queda de la hoja, va entero a la siguiente. (26-dic) Y si no cabe ni en una
+  // hoja entera (más de 61 renglones: unas notas con muchos Enter), empieza aquí —si caben al menos 8 renglones— y SIGUE en
+  // las hojas siguientes, cada columna en la suya («Notes (continued)», «Terms (continued)»). Antes se pintaba de un tirón
+  // en una hoja nueva: del renglón 64 en adelante pisaba el pie y del 68 en adelante quedaba fuera, sin que nada lo dijera.
+  if (!cabenNT(y, filasNT) && (cabenNT(ALTO - ARRIBA, filasNT) || !cabenNT(y, 8))) nueva();
   const xTerm = notas.length ? MI + wCol + 18 : MI;
-  etiqueta("Terms", xTerm, y - 7);
-  { let yy = y - 20; for (const s of term) { texto(s, xTerm, yy, R, 8.4, "ink2"); yy -= 11; } }
+  for (let desde = 0; ;) {
+    let n = filasNT - desde;                              // lo que falta por pintar…
+    while (n > 1 && !cabenNT(y, n)) n--;                  // …y lo que cabe en esta hoja (un renglón, por lo menos)
+    const hasta = desde + n;
+    if (notas.length > desde) {
+      etiqueta(desde ? "Notes (continued)" : "Notes", MI, y - 7);
+      let yy = y - 20; for (const s of notas.slice(desde, hasta)) { texto(s, MI, yy, R, 8.4, "ink2"); yy -= 11; }
+    }
+    if (term.length > desde) {
+      etiqueta(desde ? "Terms (continued)" : "Terms", xTerm, y - 7);
+      let yy = y - 20; for (const s of term.slice(desde, hasta)) { texto(s, xTerm, yy, R, 8.4, "ink2"); yy -= 11; }
+    }
+    if (hasta >= filasNT) break;
+    if (notas.length > hasta && !informe.sigue.includes("notas")) informe.sigue.push("notas");
+    if (term.length > hasta && !informe.sigue.includes("terminos")) informe.sigue.push("terminos");
+    desde = hasta;
+    continuacion();
+  }
 
   // ================= EL PIE (en cada hoja) =================
   const pieIzq = sR([empresa.nombre, empresa.web, empresa.licencia].filter((x) => x && String(x).trim()).join(" · "));
+  enPie = true;
   paginas.forEach((p, i) => {
     pg = p;
     degradado(MI, 44, UTIL, 2.6, [C.navy, C.blue, C.cyan, C.lime, C.yellow]);
@@ -502,5 +604,6 @@ export async function pintarFactura(libs: Librerias, contenido: Json, op: Opcion
     else a.pg.node.set(L.PDFName.of("Annots"), doc.context.obj([ann]));
   }
 
-  return await doc.save({ useObjectStreams: false });
+  informe.paginas = paginas.length;
+  return { bytes: await doc.save({ useObjectStreams: false }), informe };
 }

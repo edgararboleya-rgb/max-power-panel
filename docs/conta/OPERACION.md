@@ -153,8 +153,9 @@ cada punto de aquí tiene allí su paso.)
    fuera este mes» con su nota. Después «Postear el ajuste»: un asiento el
    último día del mes que se deshace solo el día 1. Si se mueve algo de la obra
    después de postear, se vuelve a postear (la lista del cierre lo pide).
-5. Facturas (con c11, desde el corte): las que el aviso 64 dice cobradas en el
-   libro se marcan pagadas en la ficha de la obra (todavía nada lo marca solo).
+5. Facturas (con c11, desde el corte): las cobradas en el libro las marca sola
+   la app en la ficha de la obra (§8.5). Si el aviso 64 sigue nombrando alguna
+   después de abrir la Bandeja, se marca a mano en su obra.
 6. Subs y 1099 (con c14): a cada pago «sin nombre» decirle de quién es, de lo
    «sin clasificar» decir si fue servicio o no, y tener al día el COI de quien
    trabajó en el mes (filas 160 y 179 del cierre: avisan, no detienen).
@@ -312,10 +313,16 @@ de QuickBooks. El cambio es automático a medianoche (hora de Miami): no hay
 nada que tocar. Los nombres y los montos de los ejemplos son inventados
 («ZZ Test Project», «Test Client»).
 
-Todo está en **Contabilidad → Facturas**, que tiene tres partes: «Facturas»
-(la lista), «Por facturar» (las obras y sus hitos) y «Ajustes».
+Si el corte se queda en el 1 de enero o se mueve se decide el 31 de diciembre,
+con la hoja `docs/conta/decision-1-enero.md`.
 
-Cuatro reglas antes de empezar:
+Todo está en **Contabilidad → Facturas**, que tiene tres partes: «Facturas»
+(la lista), «Por facturar» (las obras y sus hitos) y «Ajustes». En el teléfono
+las páginas de Contabilidad son pestañas («Cobros», «Conexiones»); en el iPad
+acostado (y en el iPad grande, también de pie) están en el menú de la
+izquierda, con el nombre largo («Cobros en línea», «Conexiones y seguridad»).
+
+Siete reglas antes de empezar:
 
 1. **Todo lo que lee el cliente va en inglés.** Si la app ve español, frena
    y lo dice.
@@ -323,27 +330,57 @@ Cuatro reglas antes de empezar:
    con una nota de crédito y se hace otra, con número nuevo.
 3. **Emitir, mandar y anular piden el código del teléfono.** Entre con él.
 4. **Cada factura necesita su obra.** También un servicio suelto (§8.7).
+5. **No toque Enter dentro de «Notas al cliente», «How to pay» ni
+   «Términos»** hasta que le avisemos. Escriba todo seguido, en un solo
+   renglón: hoy cada Enter saldría en el PDF como un «?». Hasta ese aviso,
+   tampoco pegue en la factura ni en los Ajustes textos copiados de otro
+   sitio: pueden traer signos que no se ven y que también salen como «?».
+   Escríbalos a mano. Cuando le avisemos, el Enter ya no dará problemas, y casi
+   ningún signo de los que no se ven. Las caritas y el Ω seguirán igual: eso es
+   la regla 6.
+6. **Nada de caritas ni signos raros** en lo que lee el cliente. Los emojis,
+   el signo de ohmio (Ω) y parecidos salen en el PDF como «?». Escriba la
+   palabra: `ohms`. Esta regla no se quita, tampoco cuando le avisemos de la
+   regla 5. Desde la versión 331 de la app, si un texto trae uno de esos
+   signos, el borrador lo dice en un renglón amarillo que empieza por «El PDF
+   no sabe escribir». No frena: cambie el signo antes de emitir. Ese renglón
+   no avisa de los Enter.
+7. **Si toca un botón y parece que no pasó nada, baje un poco.** En el
+   teléfono el mensaje sale debajo del botón. Desde la versión 331 de la app,
+   la pantalla baja sola cuando «Hacer el PDF» o «Mandar» fallan, y en
+   «Probar la llave»; en las preguntas y en «Comprobar» hay que seguir
+   bajando a mano.
 
 ### 8.1. Qué mirar el 2 de enero, antes de la primera factura
 
 1. Abra **Contabilidad → Facturas**.
    - Arriba debe decir **«Se factura aquí»**, con la etiqueta «por la app».
-   - Debajo del título debe decir: «la siguiente, `MXP-2027-0001`».
+   - Debajo del título debe decir: «0 emitidas · 0 borradores · 1 anulada ·
+     la siguiente, `MXP-2027-0001`». La anulada es la del ensayo de diciembre.
    - **No** debe haber una franja «Para emitir falta…».
    - **No** debe haber una tarjeta roja «La facturación no cuadra».
 2. Toque **Ajustes** y después **«Comprobar»**.
    - Tres renglones en verde: el correo (Resend), quién manda el correo, y
      los cobros en línea (Stripe).
-3. Haga la primera factura (§8.2) y mírela con calma antes de emitir.
+   - «Comprobar» **no** prueba el PDF. Eso lo probó el ensayo.
+3. Haga la primera factura (§8.2) y mírela con calma antes de emitir. Si es de
+   un hito que ya estaba pendiente en diciembre, mire antes que no se haya
+   cobrado ya («Antes de facturar un hito», en §8.2).
 4. Después de emitirla, hacer su PDF y mandarla (§8.4), vuelva a la lista de
    Facturas.
-   - Debajo del título debe decir «1 emitida».
+   - Debajo del título debe decir «1 emitida · 0 borradores · 1 anulada · la
+     siguiente, `MXP-2027-0002`».
    - Su renglón debe decir «PDF» y «mandada a …».
    - Arriba no debe haber salido ningún aviso nuevo.
 
 Si arriba todavía dice «Hasta el corte se factura por QuickBooks»: el corte
 no está en el 1 de enero. Mírelo en Ajustes → «El corte y el número» y
 avísenos antes de facturar.
+
+**El corte solo se puede poner más tarde antes de la primera factura de
+verdad.** En cuanto emita una desde la app, el corte ya no puede quedar después
+de la fecha de esa factura: primero habría que anularla con su nota de crédito.
+Por eso se decide el 31 de diciembre. Las anuladas (la del ensayo) no cuentan.
 
 **Los cuadres, por si quiere verlos uno a uno** (nosotros los miramos ese
 día de todos modos). En el SQL Editor de Supabase:
@@ -362,8 +399,8 @@ primer día:
 | 30 | Cada factura emitida sigue sellada, como se emitió | No emita más. Avísenos. |
 | 60 | Ninguna emitida lleva más de 2 días sin su PDF | Ábrala y toque «Hacer el PDF». |
 | 62 | Ninguna emitida lleva más de 2 días sin mandar | Mándela, o apunte que la entregó en mano. |
-| 64 | Las que el libro tiene cobradas están marcadas cobradas en su obra | Márquela en la ficha (§8.5). |
-| 72 | Desde el corte, ninguna factura se hizo fuera de la app | Es lo esperado si ese día usó el plan B (§8.8). |
+| 64 | Las que el libro tiene cobradas están marcadas cobradas en su obra | Abra la Bandeja: la marca sola. Si después sigue el aviso, márquela en la obra: Dinero → la factura → «Marcar cobrada». |
+| 72 | Desde el corte, ninguna factura se hizo fuera de la app | Es lo esperado si ese día usó el plan B (§8.8) y la factura ya está en la ficha de su obra. |
 | 85 | Los datos de la empresa y el «How to pay» están puestos | Llénelos en Ajustes. |
 
 Las filas 10, 20 y 30 (y la 40 y la 90) son «cuadres»: si una falla, la
@@ -375,10 +412,36 @@ frenan. La 60 y la 62 no pueden encenderse el mismo día: cuentan dos días.
 
 Hay tres formas. La app pone el número; usted nunca lo escribe.
 
+**Antes de facturar un hito que viene de 2026.** La app solo sabe que un hito
+ya se facturó si esa factura está en la ficha de la obra **y unida a su hito**.
+Una factura hecha dentro de QuickBooks que no esté así no cuenta: la app
+dejaría facturar el hito otra vez, y **ningún aviso lo diría**. Por eso, la
+primera vez que facture una obra en enero:
+
+1. Abra la ficha de la obra y toque la pestaña **Dinero**.
+2. Mire si sale la señal roja «Cobrado no cuadra». Si sale, pare:
+   - si a «Cobrado» le **falta** dinero para llegar a las facturas ya cobradas,
+     puede que ese hito ya se cobrara dentro de una factura de QuickBooks;
+   - si le **sobra** dinero (pasa de todas las facturas juntas), puede faltar
+     en la ficha una factura de QuickBooks. Si en esa obra usó «Ya cobré sin
+     factura», puede ser por eso, y entonces está bien.
+3. En QuickBooks, mire las facturas de ese cliente. ¿Alguna lleva dentro el
+   trabajo de ese hito, aunque sea junto con otras cosas?
+4. En Contabilidad → Facturas → «Por facturar», mire los hitos de la obra. El
+   que ya tiene su factura la enseña al lado («factura …»). Si uno que ya se
+   facturó no la enseña, **no lo facture**: avísenos y lo unimos nosotros. La
+   app no tiene botón para eso.
+
+La consulta `docs/conta/consultas/2026-12-31-antes-del-corte.sql` saca de una vez
+lo que la app sabe de esas obras: un hito con una factura suelta del mismo
+monto, y las obras donde «Cobrado» no cuadra. La corremos nosotros o quien le
+ayude. Solo lee. Lo que solo está en QuickBooks no lo ve: el paso 3 hay que
+hacerlo igual.
+
 **a) Por hito** (lo normal en una obra con contrato)
 
-1. Abra la ficha de la obra y, en «Hitos de pago», toque **«Facturar ▾»**
-   en el hito. Se abre una hoja con dos opciones: toque **«Facturar»** (la
+1. Abra la ficha de la obra, toque la pestaña **Dinero** y, en «Hitos de
+   pago», toque **«Facturar ▾»** en el hito. Se abre una hoja con dos opciones: toque **«Facturar»** (la
    otra, «Ya cobré sin factura», no es para esto). O bien: Contabilidad →
    Facturas → «Por facturar», busque la obra y toque «Facturar» en el hito.
    - Debe abrirse el borrador, con el aviso «Borrador del hito listo:
@@ -386,9 +449,11 @@ Hay tres formas. La app pone el número; usted nunca lo escribe.
      antes de emitir» (desde «Por facturar»).
 2. Lea los avisos del borrador (§8.3) y la factura de abajo.
 3. Si el título del hito está en español (por ejemplo «Pago único al
-   completar»), el borrador lo avisa. Toque **«Cambiar»** y escriba en
-   inglés la «Descripción de la línea (en inglés)» y el «Detalle (opcional,
-   en inglés)». Esa descripción sale también como «Milestone» en el
+   completar»), el borrador lo avisa. Toque **«Cambiar»** y pase a inglés
+   **las dos cosas**: la «Descripción de la línea (en inglés)» y el «Detalle
+   (opcional, en inglés)». El detalle también suele venir en español («Al
+   completar»): si cambia solo la descripción, el aviso rojo sigue. Esa
+   descripción sale también como «Milestone» en el
    recuadro de la obra.
 4. Toque **«Emitir la factura»**, marque «La revisé y se emite así» y toque
    **«Emitir»**.
@@ -422,10 +487,32 @@ botón.
 4. Toque **«Preparar el borrador»**.
 5. Revise y emita como en (a).
 
-**En las tres:** mire el recuadro «Retención» del borrador. Usted no
-retiene, así que debe decir $0.00. Si dice otra cosa, la tomó de un
-estimado: toque «Cambiar», ponga 0 en «Retención de este borrador (%)»,
-guarde, y avísenos.
+**En las tres:** mire el recuadro «Retención» del borrador. Si no le retienen
+nada, debe decir $0.00.
+
+**La retención, cuando el estimado la traía.** Si la obra nació de un estimado
+con retención, sus hitos **ya vienen rebajados** y tienen al final un hito
+aparte, «Retainage — … retenido». Pero la app vuelve a descontar la retención
+al facturar: la descontaría **dos veces**, sin avisar. Lo arreglamos en enero.
+Mientras tanto, en esas obras, una sola vez y antes de la primera factura:
+
+1. Contabilidad → Facturas → «Por facturar» y busque la obra.
+2. En «Retención: …» toque **«Cambiar»**, escriba `0` y toque **«Guardar la
+   retención»**.
+3. Si después el borrador avisa en amarillo «Es a un contratista y va sin
+   retención: si él retiene un porcentaje, ponlo en la obra antes de emitir.»,
+   **no le haga caso en esas obras**: la retención tiene que quedarse en 0.
+4. El hito «Retainage» se factura al final, cuando le liberen ese dinero. Su
+   texto está en español y puede salir así sin aviso: toque «Cambiar» y
+   escríbalo en inglés.
+
+Poner un porcentaje en «Retención» solo es correcto en una obra cuyos hitos
+están enteros (suman el contrato completo) y no tiene ese hito aparte.
+
+**Las facturas a un contratista** salen con el nombre del contratista y **sin
+dirección** debajo de «Bill to». Su ficha no la guarda; es un límite conocido.
+Si él la pide, toque «Cambiar» en el borrador y escríbala en «Dirección», en
+«A quién se factura». Hay que hacerlo en cada factura.
 
 ### 8.3. Los avisos del borrador
 
@@ -439,19 +526,32 @@ solo avisan. Si no hay ninguno, dice «Nada lo frena: se puede emitir.»
 | «A quién se factura en este borrador … no es lo que tiene la obra ahora…» (amarillo) | Si lo escribió a propósito, siga. Si no, toque «Tomar el de la obra». |
 | «El nombre de la obra («…») parece español, y el cliente lo lee…» (amarillo) | Saldrá en casi todas las obras con nombre en español. No frena: es un nombre propio y puede quedarse. Si prefiere que el cliente lo lea en inglés, cámbiele el nombre a la obra antes de emitir. |
 | «La regla de ingreso de su tipo de obra … no está confirmada…» (en «Por facturar») | No se puede emitir en ese tipo de obra. Avísenos. |
+| «Es a un contratista y va sin retención…» (amarillo) | Si no le retienen, siga. Si la obra tiene un hito «Retainage», siga también: la retención tiene que quedar en 0 (§8.2). |
+| «El PDF no sabe escribir…» (amarillo; desde la versión 331) | Un texto trae un signo que saldría como «?» (regla 6). El aviso dice cuál y dónde está. Cámbielo antes de emitir. |
 | Aparece el botón «Refrescar el borrador» | Algo de la obra cambió desde que se hizo el borrador. Tóquelo y vuelva a mirar. |
 | Al emitir, un mensaje de que ya no es lo que vio | Vuelva a mirar el borrador y emita otra vez. No se emitió nada. |
 
 Un borrador que ya no sirve se tira: **«Tirar el borrador»** y **«Tirarlo»**.
 No tiene número ni está en el libro.
 
+Un borrador que se quedó abierto de un día para otro: ciérrelo y vuelva a
+abrirlo antes de emitir, para ver la fecha de hoy.
+
 ### 8.4. Mandar
+
+Haga el PDF y mírelo **antes** de mandar. «Mandar» hace el PDF por su cuenta
+si todavía no hay ninguno. Si ese PDF trae un «?», usted se entera cuando el
+correo ya salió.
 
 1. Abra la factura emitida.
 2. Toque **«Hacer el PDF»**.
    - Debe ver «PDF 1 listo con su enlace de pago (solo cuenta de banco)».
    - Para verlo: «ver el PDF» (el enlace dura 10 minutos), o «Ver» en la
      lista de PDF.
+   - Mírelo entero. Si ve un «?» en medio de un texto, no anule la factura ni
+     la mande todavía: avísenos. Si viene de un Enter, la factura vale y se
+     vuelve a hacer el PDF. Si viene de un signo (Ω, una carita, o uno que no
+     se ve y entró al pegar), casi siempre se anula y se hace otra sin él.
 3. Toque **«Mandar por correo»**.
    - «Para» ya trae el correo del cliente. Puede poner varios, separados
      por comas.
@@ -472,17 +572,21 @@ Para mandarla otra vez: **«Reenviar por correo»**.
 El saldo de cada factura lo lleva el libro. En la lista de Facturas, la
 columna «Cobro» dice «debe $…» o «cobrada».
 
-**Lo que hoy NO se hace solo [Paquete B].** El arreglo que avisa a la ficha
-de la obra cuando entra un cobro (el «paquete B») todavía no está en
-producción. Hasta que le digamos que ya está pegado, la ficha se marca a
-mano como dice cada caso de abajo. El aviso «Las cobradas en el libro,
-marcadas como cobradas en su obra» (fila 64) le recuerda cuáles faltan.
-Cuando el paquete B esté puesto, esos pasos a mano sobran y se lo diremos.
+**La ficha se pone al día sola.** Cuando un cobro entra al libro, la factura
+queda cobrada, el hito pasa a «cobrado» y «Cobrado» de la obra sube una sola
+vez. **No marque nada a mano.**
+
+- Si el cliente pagó por el enlace, eso pasa al abrir la Bandeja con el código
+  del teléfono (o solo, dos veces al día). Lo ve en la Bandeja, en «Lo que la
+  app marcó sola en tus obras».
+- Si el cobro llegó a la Bandeja, pasa al tocar «Así es».
+
+Si la ficha sigue como antes, cierre la app y vuelva a abrirla.
 
 **a) El cliente paga por el enlace (cuenta de banco, ACH)**
 
 1. No hay que hacer nada para que entre al libro. Mírelo en **Contabilidad →
-   Cobros**, en «Pagos en línea»:
+   Cobros** (en el menú de la izquierda, «Cobros en línea»), en «Pagos en línea»:
    - «verificando la cuenta»: el cliente está confirmando su banco (hasta 10
      días);
    - «en camino»: el banco tarda unos 4 días hábiles; todavía no está en el
@@ -493,20 +597,13 @@ Cuando el paquete B esté puesto, esos pasos a mano sobran y se lo diremos.
    - «depositado»: Stripe ya lo depositó en su banco.
 2. El depósito de Stripe casa solo con su movimiento del banco. No lo
    registre a mano como el cobro de un cliente.
-3. **[Paquete B] A mano, cuando diga «cobrado», «en el depósito de Stripe»
-   o «depositado»** (los tres quieren decir que ya está en el libro; se
-   marca una sola vez):
-   - en la ficha de la obra, en la factura, toque **«Marcar cobrada»**.
-     Primero pregunta «¿Se cobró la factura #… ($…)?»: diga **sí**. Después
-     pregunta «¿Le sumo $… … a lo cobrado del proyecto?»: diga **sí**;
-   - si la obra no tiene contrato puesto (un servicio suelto, §8.7), la
-     segunda pregunta no sale. Es normal: esa obra no lleva «Cobrado»;
-   - si la factura era de un hito, toque **«Ya cobré»** en el hito; cuando
-     vuelva a preguntar si lo suma, diga **no** (ya lo sumó en el paso
-     anterior).
 
 Mientras un pago está «verificando la cuenta» o «en camino», la factura no
 se puede anular ni se le pide otro enlace.
+
+Si el banco devuelve un pago por cuenta de banco que ya había entrado, en la
+obra la factura puede seguir como cobrada. Se arregla con **«Desmarcar el
+cobro»** (§10.6, paso 5).
 
 **b) El cliente paga con cheque**
 
@@ -518,23 +615,13 @@ se puede anular ni se le pide otro enlace.
    - Si la tarjeta propone otra cosa, no toque «Así es». Use «¿Qué es?
      Dímelo con tus palabras» y escriba, por ejemplo: «es el pago de la
      factura MXP-2027-0003».
-4. **[Paquete B] A mano:** si la factura era de un hito, toque **«Ya
-   cobré»** en el hito. Cuando pregunte si lo suma a lo cobrado, diga **no**:
-   la Bandeja ya lo sumó.
 
 **c) El cliente paga con depósito, Zelle o transferencia**
 
-Igual que el cheque: llega a la Bandeja, «Así es», y **[Paquete B]** el hito
-a mano con «Ya cobré» y **no** a la pregunta de sumar.
+Igual que el cheque: llega a la Bandeja y «Así es».
 
 **Si se equivocó al registrar un cobro en la Bandeja:** ábrala, baje a «Lo
 que contestaste estos días» y toque «Deshacer» en ese movimiento.
-
-**Regla para no contar dos veces.** «Cobrado» de la obra se sube **una sola
-vez por cada pago**. Si la Bandeja registró el cobro, ya está sumado: diga
-no. Si entró por el enlace de Stripe, no está sumado: diga sí una vez. En
-una obra sin contrato puesto (un servicio suelto) la app no pregunta lo de
-sumar: no hay nada que contestar.
 
 ### 8.6. Anular
 
@@ -556,7 +643,10 @@ Lo que **no** se puede anular, y la app lo dice:
 
 - una factura con un pago por cuenta de banco empezado o en camino: espere
   a que entre o falle;
-- una factura con cobros ya aplicados: avísenos, hoy no hay botón para eso;
+- una factura con cobros ya aplicados. Si el cobro se registró en la Bandeja,
+  deshágalo primero ahí («Lo que contestaste estos días» → «Deshacer») y
+  después anule. Si entró por el enlace de pago, avísenos: para eso no hay
+  botón;
 - una parte de una factura: la nota de crédito es por la factura entera.
 
 Una factura hecha en QuickBooks (las de diciembre y anteriores) no se anula
@@ -597,6 +687,8 @@ De menos a más grave.
 | «El correo salió … pero no quedó apuntado en la factura…» | Toque **«Apuntar el envío»**. No lo mande otra vez. |
 | «La función «facturas» no está desplegada…» | No hay PDF ni correo ese rato. La factura emitida es válida. Avísenos. |
 | La factura no se deja emitir y el mensaje no se entiende | Copie el mensaje y avísenos. No insista. Emitir es todo o nada: no quedó ni el número. |
+| No sale el PDF, ni con enlace ni sin él, y **todavía no ha emitido** ninguna factura de verdad en la app | Mueva el corte (el paso, y qué día poner, están en `decision-1-enero.md`) y facture por QuickBooks como en diciembre. Avísenos. |
+| No sale el PDF y **ya emitió** la factura | Esa factura vale y ya está en el libro. **No la repita en QuickBooks.** Se la manda en cuanto el PDF vuelva. Avísenos ese mismo día. |
 | La página de Facturas sale en rojo («La facturación no cuadra») | No emita nada. Avísenos ese mismo día. |
 | En la ficha, «Facturar» dice «La base no dijo si hoy se factura aquí o en QuickBooks: no se facturó nada…» | Toque otra vez en un momento. Si sigue, abra Contabilidad → Facturas y facture desde «Por facturar». |
 
@@ -608,35 +700,43 @@ emitir y la factura no puede esperar a mañana:
    hay que entrar a QuickBooks.
 2. Apunte la obra, el monto y el número que le dio QuickBooks.
 3. Avísenos ese mismo día.
-4. En la app saldrá el aviso «Desde el corte, todas salen de la app» (fila
-   72). Es lo esperado: dice justo que esa factura se hizo por fuera.
-5. Al día siguiente, con la app arreglada, se sigue en la app. **No** repita
-   en la app la factura que ya hizo en QuickBooks: el cliente recibiría dos.
+4. **Esa factura tiene que quedar en la ficha de su obra, unida a su hito.** La
+   ponemos nosotros con lo que apuntó: no hay botón. Mientras no esté, la app
+   cree que ese hito sigue sin facturar, lo deja facturar otra vez y **ningún
+   aviso lo dice**. No facture ese hito en la app.
+5. Cuando ya esté en la ficha, saldrá el aviso «Desde el corte, todas salen de
+   la app» (fila 72). Es lo esperado: dice justo que esa factura se hizo por
+   fuera.
+6. Al día siguiente, con la app arreglada, se sigue en la app. **No** repita en
+   la app la factura que ya hizo en QuickBooks: el cliente recibiría dos.
 
-Este plan B solo sirve mientras la conexión con QuickBooks siga encendida.
-Por eso la recomendación es no apagarla el 1 de enero. **Las dos cosas las
-decide usted:** el plan B, entre el 18 y el 22 de diciembre; y cuándo se
-apaga la conexión, antes del 28. Si decide otra cosa, se cambia este
-apartado.
+Este plan B solo sirve mientras la conexión con QuickBooks siga encendida. Por
+ahora **QuickBooks no se apaga**: también hace falta para saber qué factura
+vieja pagó un cliente en línea.
 
 ### 8.9. Cada día, cada semana y cada mes
 
 - **Cada día que facture:** al terminar, mire arriba de la página de
   Facturas. Si dice «… factura emitida sin su PDF» o «… sin mandar»,
   termínelas.
-- **Cada semana:** en Contabilidad → Cobros, mire «Pagos en línea». Si
-  arriba sale «Hay que mirar esto:», haga lo que dice cada renglón.
+- **Cada semana:** en Contabilidad → Cobros (en el menú de la izquierda, «Cobros en
+  línea»), mire «Pagos en línea». Si arriba sale «Hay que mirar esto:», haga lo que dice cada renglón.
 - **Cada mes, antes de cerrar:** lo de siempre (§6). La lista del cierre
   mira las facturas sola: un cuadre en rojo detiene (fila 172) y los avisos
   avisan (fila 173).
 
-*Para nosotros.* Cada botón y cada mensaje de este §8 se comprobó en el
-código de la pantalla de Contabilidad, de la ficha, de la función
-«facturas», de c11 y de c17 (base ea5f4ac); los textos de la base,
-corriéndolos el 9-dic en una copia armada como producción. Lo marcado
-**[Paquete B]** es el punto I7 del plan de C-P3: cuando esté en producción
-hay que quitar de §8.5 los pasos a mano y poner al día el punto 5 del §6.
-El plan B de §8.8 está propuesto, no aprobado.
+*Para nosotros.* Cada botón y cada mensaje de este §8 se comprobó en el código
+de la pantalla de Contabilidad, de la ficha, de la función «facturas», de c11
+y de c17, y se volvió a comprobar el 26-dic contra la app publicada (v330). El
+§8.5 se corrió el 25-dic en una copia armada como producción: un pago por el
+enlace deja sola la factura cobrada, el hito cobrado y «Cobrado» sumado una
+vez. Lo que hay que quitar de aquí cuando se arregle: la regla 5 (cuando la
+función `facturas` desplegada sea «facturas 2026-12-26.1», que parte los
+renglones y quita los signos pegados más corrientes que no se ven, no todos; la
+6 se queda) y «La retención, cuando el estimado la traía» (la doble retención,
+para enero). Que
+una factura hecha en QuickBooks sin unir a su hito no la note ningún control
+también queda para enero.
 
 ## 9. El calendario del mes
 
@@ -648,7 +748,9 @@ Un aviso sobre los nombres: la pestaña que se toca lleva el nombre corto
 abrirla, el título de la página es el largo, que es el que usamos aquí
 (Bancos y tarjetas, Estados financieros, Cierre del mes, WIP (obra en
 curso), Cédula de corte, Cobros en línea, Subs y 1099, Conexiones y
-seguridad).
+seguridad). En el iPad acostado (y en el iPad grande, también de pie) no hay
+pestañas: las páginas están en el menú de la izquierda, y Cobros y Conexiones
+salen ahí con su nombre largo.
 
 La app trabaja sola en dos momentos: el banco manda sus movimientos cada
 mañana, y la ronda revisa los libros cada mañana (§4). Lo suyo es contestar
@@ -715,10 +817,11 @@ En este orden. Cada paso deja listo el siguiente.
    ajuste»**: tóquelo otra vez.
 6. **Depreciación**, si hay activos. En **Cierre del mes → «Activos fijos»**,
    toque **«Depreciar {mes}»** (por ejemplo, «Depreciar octubre 2026»).
-7. **Facturas cobradas.** Las facturas que la lista del cierre avisa como
-   cobradas en el libro y sin marcar en su obra, márquelas usted: fuera de
-   Contabilidad, en la obra, **«Marcar cobrada»**. Hoy nada las marca solas
-   (§6, punto 5). Solo avisa: no detiene el cierre.
+7. **Facturas cobradas.** La app las marca sola en su obra (§8.5). Si la lista
+   del cierre avisa de alguna, abra la **Bandeja** con el código del teléfono y
+   vuelva a mirar. Si sigue, márquela usted: fuera de Contabilidad, en la
+   obra, **Dinero** → la factura → **«Marcar cobrada»**. Solo avisa: no
+   detiene el cierre.
 8. **Subs y 1099.** En **Subs y 1099**: a cada pago «sin nombre», diga de
    quién es; de lo «sin clasificar», diga si fue un servicio o no; y tenga
    al día el COI de quien trabajó ese mes (§6, punto 6). Hágalo cada mes:
@@ -855,8 +958,8 @@ volver a conectar.»**, o en Bancos y tarjetas una cuenta lleva días sin
 movimientos nuevos.
 
 1. Entre con el código del teléfono.
-2. Abra **Conexiones y seguridad** y busque «Conexión automática con el
-   banco (Plaid)». El banco con problema dice **«con error»** y debajo
+2. Abra **Conexiones y seguridad** (la pestaña «Conexiones») y busque
+   «Conexión automática con el banco (Plaid)». El banco con problema dice **«con error»** y debajo
    «Error: …».
 3. Toque **«Volver a conectar»**. Se abre la ventana segura de Plaid: entre
    con el usuario y la clave **del banco**. La app nunca los ve.
@@ -966,9 +1069,13 @@ vuelve a quedar por cobrar. No es un gasto.»
    debiendo.
 4. Si el banco cobra una comisión por la devolución, llega como otro cargo
    aparte. Ese sí es un gasto del banco.
-5. **Avísenos ese día.** El libro queda bien, pero en Proyectos la factura
-   sigue marcada como cobrada y hoy no hay botón para desmarcarla. La
-   dejamos nosotros igual que el libro.
+5. El libro queda bien, pero en la obra la factura puede seguir marcada como
+   cobrada. Si es así, quítele la marca: en **Contabilidad → Facturas**, baje
+   al final de la lista y abra **«Facturas cobradas»** («para desmarcar un
+   cobro…»). En esa factura toque **«Desmarcar el cobro»**, escriba «Por qué
+   (queda escrito)» y toque otra vez **«Desmarcar el cobro»**.
+   - Si la app no la deja y dice que el libro la tiene cobrada entera, el
+     cobro no se deshizo: repita el paso 1, o avísenos.
 6. Avísele al cliente. Cuando pague otra vez, el depósito llega a la
    Bandeja como un cobro nuevo de esa factura: «Así es».
 
@@ -1041,12 +1148,12 @@ facturas nuevas que salgan de la app.
 
 *Recomendación:* ponga ahí lo que de verdad dicen sus contratos. Si cobra
 al entregar la factura, deje el 0. Si da 15 o 30 días, ponga 15 o 30: lo
-vencido de la portada se acomoda solo. Hágalo **antes de la primera factura
-de enero**, y en el mismo sitio revise el texto de «Términos (opcional, en
-inglés)», que es lo que el cliente lee en la factura. En el ensayo de
-diciembre se deja en 0, como dice su guía
-(`docs/conta/guia-ensayo-facturacion.md`): esto se decide después del
-ensayo y antes de la primera factura de verdad.
+vencido de la portada se acomoda solo. El archivo 29 deja 0 días y, en
+«Términos (opcional, en inglés)», un año de garantía de mano de obra; eso es lo
+que el cliente lee en la factura. Si quiere otra cosa, cámbielo **después del
+ensayo y antes del 2 de enero** (sin tocar Enter dentro de los términos: §8,
+regla 5). En el ensayo se deja como está, como dice su guía
+(`docs/conta/guia-ensayo-facturacion.md`).
 
 *Si no se decide:* se queda en 0. La portada enseñará como «vencido» dinero
 que quizá todavía está en plazo, y las facturas nuevas dirán «Due on
@@ -1092,6 +1199,5 @@ duplicado» y espera la respuesta. La foto del recibo se sube en la pantalla
 cabecera de `c16-tablero.sql` («▶ PARA DECIDIR» y
 `fn_tablero_nomina_criterio()`) y de `docs/conta/fases/tablero-c16.md`; la
 cuarta de esa lista (cómo proyectar lo vencido) no está en PENDIENTES
-«C-P27» y no se trae aquí. El hueco del cheque devuelto en Proyectos
-(§10.6, paso 5) es el anotado en `f19-bandeja.md` (quinta vuelta): cuando se
-arregle, se quita ese paso.
+«C-P27» y no se trae aquí. El §10.6, paso 5, se puso al día el 26-dic: el
+botón «Desmarcar el cobro» existe desde el 18-dic (C-F38).

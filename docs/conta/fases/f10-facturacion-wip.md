@@ -549,6 +549,21 @@ horas (8405c15 y 5f32aee); la de 7cfe230 no salió del banco, ni las de
 sus revisiones (la última, e0e2f8a, y su retoque del cable NM), y con
 ellas para con MX000 sin tocar nada.
 
+*(26-dic)* La función «facturas» pasa a la **versión «facturas 2026-12-26.1»**
+(la del PDF, «facturas-pdf 2026-12-05.1», no cambia). Un Enter en las notas, en
+el «How to pay» o en los términos es un renglón nuevo en el PDF, y no un «?».
+Los signos más corrientes de los que no se ven y vienen al pegar un texto se
+quitan (ocho; la lista está en `pdf.ts`). Los demás que la letra del PDF no
+sabe escribir (una carita, el Ω, una marca de dirección) salen «?», y la
+función avisa de cuántos y cuáles. Unas notas en las que no queda texto no
+pintan el bloque «Notes», y unas notas largas siguen en la hoja siguiente. Las
+facturas corrientes salen idénticas, byte a byte.
+La **versión 331 de la app** lleva a la vista, en
+el teléfono, el resultado de «Hacer el PDF» y de «Mandar» cuando fallan, y
+avisa en el borrador, sin frenar, de los signos que saldrían «?». Primero se
+despliega la función y después se publica la app; las dos mezclas (función
+nueva con la app de antes, y al revés) se probaron en el banco.
+
 ### Lo que queda dicho y no hecho
 - **El nombre de la obra en inglés** para la factura (uno aparte del de la
   app) no existe: hoy el aviso lo dice y Edgar decide.

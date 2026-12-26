@@ -1,8 +1,12 @@
-# Guía del ensayo de facturación — una hora, entre el 15 y el 17 de diciembre
+# Guía del ensayo de facturación — una hora, entre el 28 y el 30 de diciembre
 
 Para Edgar. Es el ensayo en vivo del punto 7 del plan de C-P3: hacer una
 factura de prueba de punta a punta desde la app, con una obra inventada, y
-dejar todo como estaba.
+dejar todo como estaba. Lo que se decide después, el 31 de diciembre, está en
+`decision-1-enero.md`.
+
+**Hágalo el 28 o el 29.** El 30 queda de reserva. No lo deje para el 31: si
+algo sale mal, hace falta un día para arreglarlo antes del 1 de enero.
 
 Los nombres y los montos de esta guía son inventados («ZZ Test Project»,
 «Test Client», 5 dólares). Use esos mismos.
@@ -15,13 +19,20 @@ porque viven en sus cuentas:
 - que el correo sale de verdad y llega;
 - que el PDF se guarda y se abre.
 
+**El PDF es lo único que no se puede saltar.** El ensayo tiene que hacer un
+PDF de verdad, en la app de verdad (el paso 6). Si falla el enlace de pago o
+el correo, en enero hay otra forma de seguir. Si falla el PDF, no la hay: sin
+PDF no hay factura que entregarle al cliente. El botón «Comprobar» (A3)
+**no** prueba el PDF. Solo se sabe haciéndolo.
+
 **Qué queda para siempre después del ensayo.** No se borra nada, porque el
 libro no se borra nunca:
 
 - la factura `MXP-2026-0001`, anulada;
 - su nota de crédito `NC-2026-0001`; las dos juntas suman cero en diciembre;
 - la obra «ZZ Test Project», marcada como terminada;
-- el PDF de prueba, guardado.
+- el PDF de prueba, guardado;
+- el enlace de pago, apagado, en Stripe.
 
 En enero la primera factura de verdad sale igual con el número
 `MXP-2027-0001`.
@@ -42,6 +53,41 @@ En enero la primera factura de verdad sale igual con el número
    y avísenos ese mismo día. Al final hay una hoja para apuntar.
 6. Entre a la app **con el código del teléfono**. Emitir, mandar y anular lo
    piden.
+7. **Si toca un botón y parece que no pasó nada, baje un poco.** En el
+   iPhone, el mensaje sale debajo de los botones y la barra oscura de abajo
+   lo puede tapar. No toque el botón otra vez sin mirar ahí. Desde la versión
+   331 de la app, la pantalla baja sola cuando «Hacer el PDF» o «Mandar»
+   fallan, y en «Probar la llave». En las preguntas («Sí, mover el corte»,
+   «Emitir») y en «Comprobar» hay que seguir bajando a mano.
+8. **No toque Enter dentro de «Notas al cliente», «How to pay» ni
+   «Términos»** hasta que le avisemos. Escriba todo seguido, en un solo
+   renglón, aunque quede largo. Con lo que hay puesto hoy, cada Enter saldría
+   en el PDF como un «?». Hasta ese aviso, tampoco pegue en la factura ni en
+   los Ajustes un texto copiado de un correo o de una página: puede traer
+   signos que no se ven y que también salen como «?». Escríbalo a mano. Cuando
+   le avisemos, el Enter ya no dará problemas, y casi ningún signo de los que no
+   se ven. Las caritas y el Ω seguirán igual: eso es la regla 9.
+9. **Nada de caritas ni signos raros en lo que lee el cliente.** Los emojis,
+   el signo de ohmio (Ω) y otros parecidos salen en el PDF como «?». Escriba
+   la palabra: `ohms`. Las letras con acento y la ñ sí salen bien. **Esta
+   regla no se quita:** sigue valiendo cuando le avisemos de la regla 8. Desde
+   la versión 331 de la app, si un texto trae uno de esos signos, el borrador
+   lo dice en un renglón amarillo que empieza por «El PDF no sabe escribir».
+   No frena: cambie el signo antes de emitir, porque después ya no se puede.
+   Ese renglón no avisa de los Enter.
+
+**Dónde está cada cosa.** Las páginas de Contabilidad cambian de sitio según
+el aparato:
+
+| | Si ve una fila de pestañas arriba (iPhone; iPad de pie) | Si ve un menú oscuro a la izquierda (iPad acostado; el iPad grande, también de pie) |
+|---|---|---|
+| Dónde | En esa fila. Deslícela con el dedo hacia la izquierda | En ese menú, debajo de «Contabilidad». Deslícelo hacia arriba |
+| Facturas | «Facturas» | «Facturas» |
+| Cobros | «Cobros» | «Cobros en línea» |
+| Conexiones | «Conexiones» | «Conexiones y seguridad» |
+
+Los avisos cortos («Proyecto creado ✓» y parecidos) salen unos segundos,
+arriba o abajo. A veces tapan un botón. Espere a que se quiten.
 
 ---
 
@@ -49,68 +95,89 @@ En enero la primera factura de verdad sale igual con el número
 
 Si algo de esta parte no está, el ensayo no se hace todavía.
 
-### A1. Que nosotros le hayamos dicho «ya está»
+### A1. La app es la nueva
 
-Tres cosas son nuestras o de quien despliega. Pregúntenos si están:
+Lo de la base, la función y la app ya está puesto desde el 11 de diciembre.
+Aquí solo se mira que su aparato tenga la última versión.
 
-- el arreglo `2026-12-05-facturas-a.sql` pegado;
-- la función `facturas` nueva desplegada;
-- la app publicada con la pantalla nueva.
+1. Toque el círculo con su inicial, arriba a la derecha.
+   - Debe ver: **«Versión 330»** o un número mayor.
+2. Toque **«Cerrar»**.
 
-Cómo comprobarlo usted: en el paso A3, el botón «Comprobar» tiene que
-existir. Si no lo ve en Ajustes, la app publicada es la de antes: avísenos.
+Si sale un número menor: cierre la app del todo y vuelva a abrirla. Si sigue
+igual, avísenos.
 
-### A2. Ajustes llenos
+### A2. Los Ajustes dicen esto
+
+Los datos los llena el **archivo 29**. Si todavía no lo pegó, péguelo primero:
+los pasos vinieron con él. Aquí ya no se escribe nada, solo se compara.
 
 1. Abra **Contabilidad**.
-2. Toque la pestaña **Facturas**.
+2. Vaya a **Facturas**.
 3. Toque **Ajustes**.
    - Debe ver: una tarjeta titulada «Lo que sale en la factura».
-4. Revise que estén llenos, **en inglés**:
-   - «Nombre de la empresa (como sale en la factura) · obligatorio»;
-   - «Licencia» (solo el número);
-   - «Dirección», «Teléfono», «Web»;
-   - «Correo (el de las facturas)»: de su dominio verificado, no un Gmail;
-   - «How to pay (en inglés) · obligatorio»;
-   - «Días para pagar (0 = Due on receipt)»: 0;
-   - la casilla «Ofrecer el pago en línea por cuenta de banco (ACH, con
-     Stripe)»: marcada.
-5. Si cambió algo, toque **«Guardar los ajustes»**.
-   - Debe ver el aviso «Ajustes de la factura guardados».
-6. Suba al principio de la página.
+4. Compare, letra por letra:
+
+   | Dónde | Debe decir |
+   |---|---|
+   | «Nombre de la empresa (como sale en la factura) · obligatorio» | Max Power Electrical Solutions, Inc. |
+   | «Licencia» | FL EC13016045 |
+   | «Dirección» | La de su empresa, completa: calle, ciudad, estado y código (la misma que en los pasos del archivo 29) |
+   | «Teléfono» | El de su empresa |
+   | «Correo (el de las facturas)» | El correo `info@` de mxpes.com |
+   | «Web» | mxpes.com |
+   | «How to pay (en inglés) · obligatorio» | Please make checks payable to Max Power Electrical Solutions, Inc. and mail them to … (y su dirección, la misma de arriba) |
+   | «Días para pagar (0 = Due on receipt)» | 0 |
+   | «Avisar de una factura sin PDF o sin mandar a los … días» | 2 |
+   | «Términos (opcional, en inglés)» | Workmanship is warranted for one (1) year from the date of completion. Manufacturer warranties apply to materials and equipment. |
+   | «Ofrecer el pago en línea por cuenta de banco (ACH, con Stripe)» | marcada |
+
+   - Debajo hay un cuadro amarillo que empieza por «La tarjeta está
+     apagada…». Es normal: se queda ahí siempre.
+5. Suba al principio de la página.
    - Debe ver la tarjeta «Hasta el corte se factura por QuickBooks», con la
-     etiqueta «faltan … días».
-   - **No** debe ver una franja amarilla que empiece por «Para emitir
+     etiqueta «faltan … días» (4 el día 28, 3 el 29, 2 el 30).
+   - Debajo del título: «0 emitidas · 0 borradores · se numeran desde el
+     corte (1 ene 2027): la primera, `MXP-2027-0001`».
+   - **No** debe ver un aviso amarillo que empiece por «Para emitir
      falta…».
 
 Si sale otra cosa:
 
-- Sale «Para emitir falta…»: falta el nombre de la empresa o el «How to
-  pay». Toque «Ponerlos en Ajustes» y llénelos.
+- Los campos están vacíos, o sale «Para emitir falta…»: el archivo 29 no se
+  pegó. Péguelo y vuelva aquí.
+- Un dato está mal: corríjalo ahí mismo y toque **«Guardar los ajustes»**.
+  Debe ver el aviso «Ajustes de la factura guardados». Si la app contesta
+  «No cambiaste nada.», es que ya estaba así.
 - Debajo del «How to pay» sale un aviso amarillo que dice que «habla de un
   enlace de pago»: quite de ese texto las palabras link, click, button,
   Stripe, QR o «pay online». La app pone el enlace sola.
 
-Qué apuntar: nada, si todo está.
+Qué apuntar: nada, si todo está igual. Si cambió algo, qué.
 
 ### A3. «Comprobar»
 
-1. En esa misma página de Ajustes, baje hasta «¿Sale el correo y el pago en
-   línea?».
-2. Toque **«Comprobar»**.
+Si ya lo hizo al pegar el archivo 29 y nos mandó la foto, repítalo igual: tarda
+un momento.
+
+1. En esa misma página de Ajustes, baje hasta el final, a «¿Sale el
+   correo y el pago en línea?».
+2. Toque **«Comprobar»** y baje un poco: la respuesta sale debajo del botón.
    - Debe ver tres renglones en verde:
      - «El correo (Resend): la llave está.»
      - el de quién manda el correo, que puede decir una de dos cosas, y
        las dos valen si están en verde:
-       - «Quién manda el correo: el correo de la empresa (Ajustes): …» con
-         el nombre de su empresa y su correo de facturas; o
+       - «Quién manda el correo: el correo de la empresa (Ajustes): …», con
+         el nombre de su empresa y su correo `info@`; o
        - «Quién manda el correo: FACTURAS_REMITENTE (puesto).» Quiere decir
          que el remitente lo pusimos nosotros en Supabase, y manda ese en
          vez del correo de Ajustes.
      - «Los cobros en línea (Stripe): la llave real (restringida) y sus
        secretos están.»
    - Debajo siempre sale una nota gris: «Lo que esto no puede ver…». Es
-     normal: eso es justo lo que prueba el ensayo.
+     normal: eso es justo lo que prueba el ensayo. Tampoco prueba el PDF, y
+     la nota no lo dice: aunque salga todo en verde, el paso 6 hay que
+     hacerlo igual.
 
 Si sale otra cosa:
 
@@ -121,8 +188,8 @@ Si sale otra cosa:
   renglón «Falta: FACTURAS_REMITENTE no tiene la forma…»: el remitente que
   pusimos en Supabase está mal escrito. No haga el ensayo y avísenos: lo
   arreglamos nosotros.
-- «La función «facturas» no está desplegada…» o «…es la de antes»: falta el
-  despliegue (paso A1). Avísenos.
+- «La función «facturas» no está desplegada…» o «…es la de antes»: avísenos.
+  Eso es nuestro.
 - «…la llave es de PRUEBA (rk_test_)…»: avísenos. Con esa llave los enlaces
   no cobran y la app no registra nada.
 
@@ -131,13 +198,16 @@ renglones que no salgan en verde, copiados.
 
 ### A4. «Probar la llave»
 
-1. En Contabilidad, toque la pestaña **Conexiones**.
+1. En Contabilidad, vaya a **Conexiones** (en el menú de la izquierda,
+   «Conexiones y seguridad»).
 2. Baje a la tarjeta **«Cobros en línea (Stripe)»**.
    - Debe ver las etiquetas «conectado» y «cuadra». **No** debe ver «modo de
      prueba».
-3. Toque **«Probar la llave»**.
+   - Puede salir otra etiqueta amarilla, «… alarma» o «… alarmas». No frena
+     el ensayo. Apúntela.
+3. Toque **«Probar la llave»** y baje: la respuesta sale debajo del botón.
    - Debe ver: «La llave contesta en todo lo que la app usa (modo real).» y
-     debajo una lista con una ✓ en cada renglón.
+     debajo una lista de diez renglones, todos con ✓.
 
 Si sale otra cosa:
 
@@ -147,7 +217,7 @@ Si sale otra cosa:
   con él.
 
 Ojo: esta prueba no ve si la llave puede **crear enlaces**. Eso lo dice el
-paso 5 del ensayo.
+paso 6 del ensayo.
 
 ### A5. En Stripe: el pago por cuenta de banco
 
@@ -161,7 +231,7 @@ desde aquí; los nombres de los menús pueden variar.
 
 Si ACH no está activo, o el tope es más bajo que una factura normal suya:
 pídale a Stripe que lo active o lo suba, y avísenos. El ensayo se puede
-hacer igual, pero el paso 5 va a fallar y lo dirá.
+hacer igual, pero el paso 6 va a fallar y lo dirá.
 
 Qué apuntar: activo sí o no, y el tope.
 
@@ -180,9 +250,11 @@ Qué apuntar: activo sí o no, y el tope.
    - «Etapa inicial»: **En ejecución**
    - «Cliente»: **déjelo vacío** (es a propósito, para el paso 4)
    - «Correo del cliente»: su propio correo
+   - «¿Con quién es el trato?»: déjelo en «Directo — con el cliente»
    - lo demás, vacío.
-4. Toque **«Crear proyecto»**.
-   - Debe ver el aviso «Proyecto creado ✓» y la ficha de la obra.
+4. Baje hasta el final de la ventana y toque **«Crear proyecto»**.
+   - Debe ver el aviso «Proyecto creado ✓» y la ficha de la obra. En la
+     ficha dice «Por confirmar» donde iría el cliente: es lo que queremos.
 
 Ojo: el equipo verá «ZZ Test Project» en la lista de proyectos desde este
 momento (el propio formulario lo dice: «…lo ve todo el equipo al
@@ -213,11 +285,14 @@ nuestras copias.
      de cada hito abre la factura aquí y ya **no** la manda a QuickBooks. Si
      es solo para probar, vuelve a poner el corte en su día cuando
      termines.»
+   - En el iPhone la pregunta sale debajo del botón: baje para verla entera.
 5. Toque **«Sí, mover el corte»**.
    - Debe ver arriba la tarjeta **«Se factura aquí»**, con la etiqueta «por
      la app».
    - Debajo del título de la página debe decir: «la siguiente,
      `MXP-2026-0001`».
+   - Un aviso amarillo que empieza por «Desde hoy el 🧾 de cada hito abre la
+     factura aquí y ya NO manda a QuickBooks…». Es normal.
 
 Si sale otra cosa:
 
@@ -230,8 +305,8 @@ Qué apuntar: la hora a la que movió el corte.
 
 ### Paso 3. Preparar el borrador por horas (5 min)
 
-1. En Facturas, toque **«Por facturar»**.
-2. En «Buscar» escriba `ZZ`.
+1. Suba al principio de Facturas y toque **«Por facturar»**.
+2. En «Buscar» escriba `ZZ`. Baje hasta la tarjeta de la obra.
    - Debe ver la tarjeta «ZZ Test Project», con «Sin hitos de pago: se
      factura por porcentaje o T&M.»
    - **No** debe ver un aviso amarillo que diga «La regla de ingreso de su
@@ -239,12 +314,13 @@ Qué apuntar: la hora a la que movió el corte.
 3. Toque **«T&M…»**.
 4. Llene la línea **así, con la descripción en español a propósito**:
    - «Descripción (en inglés)»: `Horas de electricista`
-   - «Tipo»: Horas
+   - «Tipo»: Horas (ya viene puesto)
    - «Cantidad»: `1`
-   - «Unidad (en inglés)»: `hr`
+   - «Unidad (en inglés)»: `hr` (ya viene puesta)
    - «Precio»: `5.00`
 5. Toque **«Preparar el borrador»**.
    - Debe ver el aviso «Borrador listo: míralo antes de emitir».
+   - Arriba, el título cambia a «Borrador de factura».
    - Debe ver la tarjeta «Borrador · ZZ Test Project» y, debajo, la factura
      como la verá el cliente, con la palabra «DRAFT».
 
@@ -266,6 +342,8 @@ funcionar.
 
 > Falta a quién se le factura (el nombre del cliente o del contratista):
 > ponlo en el borrador o en la obra.
+
+Al lado hay un botón «Tomar el de la obra». **No lo toque.**
 
 Sale porque dejó el cliente vacío. La app guarda «Por confirmar» en la obra
 y eso ya no llega a la factura como si fuera un nombre.
@@ -292,17 +370,26 @@ Ahora arregle los dos:
    - Los dos avisos rojos deben haber desaparecido.
    - Puede quedar un aviso **amarillo** que dice que a quién se factura en
      el borrador «no es lo que tiene la obra ahora». Es normal aquí: lo
-     escribió a mano. No frena.
+     escribió a mano. No frena. **No toque «Tomar el de la obra»**: quitaría
+     «Test Client» y volvería el aviso rojo.
    - El botón «Emitir la factura» debe estar encendido.
 6. Mire la factura de abajo, despacio:
-   - arriba, el nombre, la licencia y los datos de su empresa;
+   - arriba, el logo, «Licensed Electrical Contractor · FL EC13016045», su
+     dirección, su teléfono y su correo;
    - «INVOICE» y «DRAFT · the number is set when issued»;
    - «Bill to»: Test Client y su correo;
    - «Project»: ZZ Test Project;
-   - una línea «Electrician labor (test)», 1 hr × $5.00, $5.00;
-   - «How to pay»: su texto;
+   - una línea «Electrician labor (test)»: 1 hr, $5.00 y $5.00 (en el iPhone
+     se lee «1 hr × $5.00»; en el iPad, en columnas);
+   - «How to pay»: «Please make checks payable to Max Power Electrical
+     Solutions, Inc. and mail them to …», con su dirección;
+   - debajo, «Pay online by bank transfer (ACH)» y «Online payment is by bank
+     account (ACH) only.»;
    - «Amount due»: $5.00;
-   - «Terms»: «Payment is due on receipt.» y su texto;
+   - «Terms»: «Payment is due on receipt. Workmanship is warranted for one (1)
+     year from the date of completion. Manufacturer warranties apply to
+     materials and equipment.»;
+   - al pie, el nombre de su empresa, mxpes.com y la licencia;
    - **nada en español**.
 
 Si sale otra cosa:
@@ -324,13 +411,15 @@ factura que no le guste.
      Recibe su número (el siguiente: `MXP-2026-0001`), la fecha de hoy y
      entra al libro. **Después ya no se cambia**…»
 2. Marque **«La revisé y se emite así»**.
-3. Toque **«Emitir»**.
+3. Toque **«Emitir»** (en el iPhone, baje un poco: está debajo de la casilla).
    - Debe ver el aviso «Emitida la factura MXP-2026-0001».
    - En la tarjeta: «Emitida MXP-2026-0001 (asiento …). Ahora, el PDF y
      mandarla.»
    - La etiqueta de la factura pasa a «emitida».
    - Un renglón gris: «Se paga en línea por cuenta de banco (ACH): el
-     enlace se pide al hacer el PDF.»
+     enlace se pide al hacer el PDF.» Y otro: «La tarjeta está apagada…».
+   - Arriba, un aviso amarillo: «1 factura emitida sin su PDF · 1 sin
+     mandar.» Es normal: se quita con los pasos 6 y 7.
 
 Si sale otra cosa:
 
@@ -345,53 +434,77 @@ Qué apuntar: el número de la factura y el del asiento.
 
 ### Paso 6. El PDF y el enlace de pago (7 min)
 
+**Este paso no se salta.** De aquí tiene que salir un PDF, con enlace de pago
+o sin él.
+
 1. En «El PDF», toque **«Hacer el PDF»**.
    - Debe ver «Haciendo el PDF (y el enlace de pago)…» unos segundos.
    - Después: el aviso «PDF 1 listo con su enlace de pago (solo cuenta de
      banco)».
    - En la lista: «PDF 1», la etiqueta «el que vale» y «con enlace de pago
      (solo cuenta de banco) por $5.00».
+   - El renglón gris pasa a «…el enlace vivo cobra $5.00.»
    - Un renglón verde: «PDF listo: ver el PDF (el enlace dura 10 minutos).»
 2. Toque **«ver el PDF»**.
    - Debe abrirse el PDF. Mire: el número `MXP-2026-0001`, sus datos, Test
      Client, la línea, «Amount due $5.00», el «How to pay», y un renglón
      «Pay $5.00 online by bank transfer (ACH)» con el enlace y un código QR.
+   - No debe haber ningún «?» en medio de un texto.
+
+**Mírelo siempre antes de mandarlo.** «Mandar» hace el PDF por su cuenta si
+todavía no hay ninguno. Si ese PDF trae un «?», usted se entera cuando el
+correo ya salió. Por eso va en este orden, aquí y en enero: hacer el PDF,
+mirarlo y después mandar.
 
 **Este es el paso que prueba Stripe.** Si aquí sale el enlace, la llave
 puede crear enlaces.
 
-Si sale otra cosa:
+Si sale otra cosa, **o si parece que no pasó nada**: baje hasta el final de
+la tarjeta. El aviso sale debajo de «‹ Todas las facturas», más abajo de lo
+que se ve sin deslizar.
 
-- Un aviso amarillo que nombra a Stripe («A la llave de Stripe le falta el
-  permiso de escribir Payment Links…», «Stripe no dejó el enlace solo por
-  cuenta de banco…», «Stripe no contestó…»): **apunte el texto entero**. Es
-  lo más importante del ensayo. Después toque el botón que sale al lado,
-  **«Hacer el PDF sin enlace de pago»**, y siga con el paso 7. El resto del
-  ensayo vale igual.
-- «La función «facturas» no está desplegada…»: pare y avísenos. Vaya al
-  paso 9 para anular.
+- Un aviso amarillo que nombra a Stripe («A la llave de Stripe le falta un
+  permiso: … Actívalo en Stripe → Developers → API keys.», «A la llave de
+  Stripe le falta el permiso de escribir Payment Links…», «Stripe no dejó el
+  enlace solo por cuenta de banco…», «Stripe no contestó…»): **apunte el
+  texto entero**. Después toque el botón que sale al lado, **«Hacer el PDF
+  sin enlace de pago»**, y siga con el paso 7. El resto del ensayo vale
+  igual: el PDF sale con «sin enlace de pago» y el paso 8 se salta. Al mandar
+  el correo (paso 7) va a salir el mismo aviso otra vez: toque **«Mandar sin
+  enlace de pago»**. El correo llega sin el botón azul.
+- **No sale ningún PDF**, ni con enlace ni sin él, o sale «La función
+  «facturas» no está desplegada…»: es lo más serio que puede pasar en el
+  ensayo. Apunte el texto entero y avísenos **en ese momento**. Haga los
+  pasos 9 y 10 para dejarlo limpio. Mientras no salga un PDF, el 1 de enero
+  no se empieza a facturar en la app (`decision-1-enero.md`).
 - «Falta el código del teléfono…»: entre con él.
-- El PDF se abre pero algo se ve mal (el logo, un texto cortado): apúntelo,
-  con una captura de pantalla si puede. Siga.
+- El PDF se abre pero algo se ve mal (el logo, un texto cortado, un «?»):
+  apúntelo, con una captura de pantalla si puede. Siga.
 
-Qué apuntar: si salió con enlace (sí o no) y, si no, el mensaje.
+Qué apuntar: si salió el PDF (sí o no), si salió con enlace (sí o no) y, si
+no, el mensaje.
 
 ### Paso 7. Mandársela a usted mismo (7 min)
+
+Antes de empezar: el PDF del paso 6 ya está hecho y usted ya lo miró.
 
 1. En «Envíos», toque **«Mandar por correo»**.
    - Debe ver un formulario con «Para», «Copia a alguien más (opcional)»,
      «Asunto (en inglés)» y «Mensaje (opcional, en inglés)».
+   - Arriba dice «A ti te llega copia».
    - «Para» ya trae su correo. El asunto ya dice «Invoice MXP-2026-0001
      from …» con el nombre de su empresa.
 2. Mire que en «Para» esté **su propio correo** y ninguno más.
 3. Deje el mensaje vacío.
-4. Toque **«Mandar»**.
+4. Baje y toque **«Mandar»**.
    - Debe ver «Mandando el correo (con el PDF)…».
    - Después: el aviso «Mandada la MXP-2026-0001».
    - En «Envíos»: «Correo a …» con su dirección, la hora y un código de
      Resend.
+   - Puede llegarle **dos veces**: si en «Para» puso un correo distinto del
+     que usa para entrar a la app, a ese también le llega su copia. Es normal.
 5. Abra su correo. Espere hasta cinco minutos. Mire también en spam.
-   - **De:** el nombre de su empresa y su correo de facturas. Si en el
+   - **De:** Max Power Electrical Solutions, Inc., y su correo `info@`. Si en el
      paso A3 salió «FACTURAS_REMITENTE (puesto)», el «De» es el que pusimos
      nosotros en Supabase y puede no ser igual al de Ajustes: es normal.
    - **Asunto:** «Invoice MXP-2026-0001 from …».
@@ -404,7 +517,7 @@ Qué apuntar: si salió con enlace (sí o no) y, si no, el mensaje.
    - «Please reference invoice MXP-2026-0001.»
    - Adjunto: `Invoice-MXP-2026-0001.pdf`. Ábralo: es el mismo PDF.
 6. Toque «Responder» en ese correo, sin mandar nada. Mire a qué dirección
-   contestaría: debe ser su correo de facturas.
+   contestaría: debe ser su correo `info@`.
 
 Si sale otra cosa:
 
@@ -460,27 +573,35 @@ Si sale otra cosa:
 
 Qué apuntar: qué formas de pago ofreció la página.
 
-**Mire también Cobros en línea (2 min).** En Contabilidad, toque la pestaña
-**Cobros**. En «Facturas por cobrar» debe estar la `MXP-2026-0001` con
-«Debe $5.00» y la etiqueta «enlace activo». No toque nada ahí.
+**Mire también Cobros en línea (2 min).** En Contabilidad, vaya a **Cobros**
+(en el menú de la izquierda, «Cobros en línea»). En «Facturas por cobrar» debe
+estar la `MXP-2026-0001` con «Debe $5.00» y la etiqueta «enlace activo». Ahí
+el cliente sale como «Por confirmar», no «Test Client»: esa página lee el
+nombre de la obra. Es normal aquí. No toque nada.
+
+Si arriba sale un cuadro «Hay que mirar esto:», apunte lo que dice. No frena
+el ensayo.
 
 ### Paso 9. Anular con nota de crédito (5 min)
 
-1. Vuelva a **Facturas** y abra la `MXP-2026-0001`.
+1. Vuelva a **Facturas** y toque el renglón de la `MXP-2026-0001`.
 2. Toque **«Anular con nota de crédito»**.
    - Debe ver: «Anular la MXP-2026-0001: no se borra; se hace su nota de
      crédito (el espejo del asiento) y la buena se hace aparte, con número
      nuevo. Lo que el cliente recibió no cambia: avísale.»
+   - Arriba, su aviso amarillo ya no está: la factura tiene PDF y está
+     mandada.
 3. En «Por qué» escriba: `Ensayo de facturación`
 4. Deje la fecha vacía.
-5. Toque **«Anular»**.
+5. Baje y toque **«Anular»**.
    - Debe ver el aviso «Anulada la MXP-2026-0001».
    - En la tarjeta: «Anulada MXP-2026-0001 con la nota de crédito
      NC-2026-0001 (asiento …).»
    - La etiqueta pasa a «anulada», en rojo.
    - «Debe hoy»: $0.00.
    - Un aviso amarillo: «Su enlace de pago sigue activo en Stripe:
-     desactívalo para que nadie la pague.»
+     desactívalo para que nadie la pague.» Está en la misma tarjeta, después
+     de «Envíos». Si no lo ve, suba o baje un poco.
 6. Toque **«Desactivar el enlace»**.
    - Debe ver el aviso «Enlace de pago desactivado».
 7. Abra otra vez el botón azul del correo.
@@ -515,6 +636,9 @@ Aquí no se borra nada. Se anula y se cierra.
    - Debe ver arriba «Hasta el corte se factura por QuickBooks».
    - Debajo del título: «se numeran desde el corte (…): la primera,
      `MXP-2027-0001`».
+   - Un aviso amarillo: «El corte queda en el 1-ene-2027: hasta entonces el
+     🧾 vuelve a mandar a QuickBooks, y aquí solo se preparan borradores.» Es
+     normal.
 
 Si sale otra cosa:
 
@@ -532,11 +656,15 @@ Si sale otra cosa:
 6. Toque el filtro «Anuladas».
    - Debe estar la `MXP-2026-0001`, con «nota de crédito NC-2026-0001».
 7. Mire arriba de la página de Facturas.
-   - **No** debe haber ninguna tarjeta roja ni avisos amarillos nuevos.
-8. Abra **Proyectos**, la ficha de «ZZ Test Project», y toque **«Marcar
-   completado»**.
-   - Antes pregunta: «¿Marcar «ZZ Test Project» como completada?». Diga
-     que sí.
+   - Debe decir «0 emitidas · 0 borradores · 1 anulada · …».
+   - **No** debe haber ninguna tarjeta roja ni un aviso amarillo que hable de
+     facturas. La tarjeta «Hasta el corte se factura por QuickBooks» sí está:
+     es la de siempre.
+8. Abra **Proyectos**. Arriba hay una fila con los nombres de las obras: toque
+   **«ZZ Test Project»**, después **«Abrir la ficha completa»**, y ahí
+   **«Marcar completado»**.
+   - Antes pregunta: «¿Marcar «ZZ Test Project» como completada? Sale de las
+     obras en ejecución…». Toque **«Aceptar»**.
    - La obra no se puede borrar: ya tiene movimientos en el libro. Si lo
      intenta, la app dice «…ya tiene movimientos en el libro contable: no se
      puede borrar. Si ya no se trabaja en ella, márcala Completado (o No
@@ -547,22 +675,18 @@ Qué apuntar: la hora a la que devolvió el corte.
 
 ---
 
-## Lo que depende del paquete B (todavía no está en producción)
+## Qué pasará cuando un cliente pague de verdad
 
-El «paquete B» es el arreglo que hace que la ficha de la obra se entere sola
-de un cobro. **No hace falta para el ensayo**, porque en el ensayo no se
-cobra nada. Mientras no esté pegado:
+En el ensayo no se cobra nada, así que esto no se ve. Es para que sepa qué
+esperar en enero:
 
-- **[Paquete B]** Cuando un cliente paga, el hito de la ficha **no** pasa
-  solo de «facturado» a «cobrado».
-- **[Paquete B]** Cuando el cliente paga por el enlace, la factura **no**
-  queda marcada «pagada» en la ficha, y «Cobrado» de la obra no sube solo.
-- **[Paquete B]** El portal del cliente enseña el hito como «Invoiced» y no
-  como «Paid» hasta que usted lo marque.
-
-Qué se hace a mano mientras tanto está en `OPERACION.md` (§8.5). En el
-ensayo no hay nada que marcar en la ficha: la factura de prueba se anula
-sin cobrarse.
+- El arreglo que avisa a la ficha de la obra ya está puesto (desde el 11 de
+  diciembre).
+- Cuando el pago entra al libro, **la app sola** marca la factura como cobrada,
+  pasa el hito a «cobrado» y sube «Cobrado» de la obra, una sola vez. Lo hace
+  al abrir la **Bandeja** con el código del teléfono, y dos veces al día.
+- **Usted no tiene que marcar nada en la ficha.** No busque «Marcar cobrada» ni
+  «Ya cobré» para una factura de la app.
 
 ---
 
@@ -571,20 +695,25 @@ sin cobrarse.
 Cópiela y mándenosla por el chat al terminar.
 
 ```
-Día y hora de inicio:
+Día y hora de inicio:                  ¿iPhone o iPad?
+A1 ¿qué versión dice?
+A2 ¿todo igual que la tabla? (si no, qué):
 A3 Comprobar: ¿los tres renglones en verde? (si no, el texto):
 A4 Probar la llave: ¿todo con ✓? (si no, cuál falta):
+   ¿etiqueta de «alarma»? ¿cuántas?
 A5 Stripe: ¿ACH activo?            Tope por pago:
 Paso 2: hora en que puse el corte en hoy:        ¿decía MXP-2026-0001?
 Paso 4: ¿salió el aviso de «Falta a quién se le factura»?
         ¿salió el aviso del español?
         ¿algo mal en la vista previa?
 Paso 5: número de la factura:          asiento:
-Paso 6: ¿PDF con enlace? (si no, el mensaje entero):
+Paso 6: ¿salió el PDF? (sí o no):          ¿se abre?       ¿algún «?»?
+        ¿con enlace? (si no, el mensaje entero):
 Paso 7: hora del envío:        ¿llegó?        ¿en cuánto?        ¿spam?
         «De» del correo:
         ¿se ve el membrete?
 Paso 8: formas de pago que ofreció Stripe:
+        ¿salió «Hay que mirar esto»? ¿qué dice?
 Paso 9: nota de crédito:           ¿enlace desactivado?
 Paso 10: hora en que devolví el corte al 1-ene-2027:
          ¿dice que la primera es MXP-2027-0001?
@@ -600,19 +729,33 @@ Cualquier mensaje rojo que no esté en la guía (copiado tal cual):
 3. Devuelva el corte al 1 de enero de 2027 (paso 10).
 4. Avísenos con la hoja de arriba.
 
-Si no puede anular ni devolver el corte: déjelo así, **no facture nada ese
-día** y avísenos. Mientras el corte esté en hoy, una factura hecha en
-QuickBooks enciende un aviso en la app («desde el corte, todas salen de la
-app»). No rompe nada, pero es mejor evitarlo.
+Si no puede anular ni devolver el corte: déjelo así, **no facture nada** ni
+en la app ni en QuickBooks, y avísenos ese mismo día. Mientras el corte esté
+en hoy, una factura hecha en QuickBooks enciende un aviso en la app («desde el
+corte, todas salen de la app»). No rompe nada, pero es mejor evitarlo.
+
+**Si lo que no salió fue el PDF**, con todo lo demás limpio: no lo repita usted
+solo. Lo miramos nosotros y se vuelve a ensayar el 29 o el 30. Si el 31
+todavía no sale, se mueve el corte: el paso exacto está en
+`decision-1-enero.md`.
 
 ---
 
-*Para nosotros.* Cada botón y cada mensaje de esta guía se comprobó contra
-`js/conta.js`, `js/app.js`, `index.html` y `supabase/functions/facturas/index.ts`
-(base ea5f4ac), y el recorrido entero (Ajustes, obra de servicio, corte en
-hoy, borrador T&M con sus dos avisos, emitir, anular, corte de vuelta, la
-obra que no se borra) se corrió el 9-dic en una copia armada como
-producción; los textos de la base son los que devolvió. No se pudo
-comprobar: la página de pago de Stripe, sus menús, y cómo pinta cada
-programa de correo el mensaje. El plan: `C-P3`, punto I13. La fase:
+*Para nosotros.* Versión del 26-dic-2026. El camino bueno y los dos fallos
+(Stripe sin permiso de crear enlaces, Resend sin el dominio verificado) se
+recorrieron el 25-dic tocando cada botón, con la app publicada (v330) en
+390×844 y 1024×768, contra una copia armada como producción con los archivos
+25-1, 25-2, 28 y 29 pegados, las funciones `facturas` y `stripe` del
+repositorio, y un Stripe y un Resend simulados. El 26-dic se volvió a recorrer
+entera, también en 768×1024, y con las dos mezclas (pantalla de hoy con la
+función nueva, y pantalla nueva con la función de hoy); de ahí salen las
+reglas 7, 8 y 9 como están escritas. No se pudo comprobar: la página de pago de
+Stripe y sus menús, cómo pinta cada programa de correo el mensaje, y Safari del
+iPhone y del iPad (se probó con Chromium).
+La regla 8 se quita cuando la función `facturas` desplegada sea «facturas
+2026-12-26.1»: en la app publicada (v330) la versión no se ve en ninguna
+pantalla, así que hay que decírselo. La regla 9 se queda: esa función parte los
+renglones y quita los signos pegados más corrientes que no se ven (no todos:
+las marcas de dirección y algunos espacios raros siguen saliendo «?»), pero una
+carita o el Ω siguen saliendo como «?». El plan: `C-P3`, punto I13. La fase:
 `docs/conta/fases/f10-facturacion-wip.md`.
