@@ -29,7 +29,8 @@ PDF no hay factura que entregarle al cliente. El botón «Comprobar» (A3)
 libro no se borra nunca:
 
 - la factura `MXP-2026-0001`, anulada;
-- su nota de crédito `NC-2026-0001`; las dos juntas suman cero en diciembre;
+- su nota de crédito (`NC-2026-…`, con el número que le toque); las dos
+  juntas suman cero en diciembre;
 - la obra «ZZ Test Project», marcada como terminada;
 - el PDF de prueba, guardado;
 - el enlace de pago, apagado, en Stripe.
@@ -50,7 +51,12 @@ En enero la primera factura de verdad sale igual con el número
 4. **NO pague la factura de prueba.** Solo se mira el enlace. Si se paga, la
    factura ya no se puede anular (ver el paso 9).
 5. **No siga adelante si un paso no sale como dice aquí.** Apunte lo que vio
-   y avísenos ese mismo día. Al final hay una hoja para apuntar.
+   y avísenos ese mismo día. Al final hay una hoja para apuntar. **Si ya movió
+   el corte (paso 2), no lo deje en hoy:** antes de levantarse, anule la
+   factura de prueba si llegó a emitirla (paso 9) y devuelva el corte al 1 de
+   enero de 2027 (paso 10, puntos 1 a 4). Mientras el corte esté en hoy,
+   «Facturar» en una obra de verdad abre la factura en la app y no la manda a
+   QuickBooks.
 6. Entre a la app **con el código del teléfono**. Emitir, mandar y anular lo
    piden.
 7. **Si toca un botón y parece que no pasó nada, baje un poco.** En el
@@ -74,7 +80,8 @@ En enero la primera factura de verdad sale igual con el número
    la versión 331 de la app, si un texto trae uno de esos signos, el borrador
    lo dice en un renglón amarillo que empieza por «El PDF no sabe escribir».
    No frena: cambie el signo antes de emitir, porque después ya no se puede.
-   Ese renglón no avisa de los Enter.
+   Ese renglón no avisa de los Enter, ni de los signos más corrientes que no
+   se ven y entran al pegar: mientras no le avisemos, eso lo cubre la regla 8.
 
 **Dónde está cada cosa.** Las páginas de Contabilidad cambian de sitio según
 el aparato:
@@ -299,7 +306,8 @@ Si sale otra cosa:
 - Sigue diciendo «Hasta el corte se factura por QuickBooks»: la fecha que
   puso es de mañana o después. Repita con la de hoy.
 - El número que sigue no es `MXP-2026-0001`: apunte cuál es y pare. Puede
-  que ya exista una factura con ese número hecha por fuera.
+  que ya exista una factura con ese número hecha por fuera. Antes de
+  levantarse, devuelva el corte (regla 5).
 
 Qué apuntar: la hora a la que movió el corte.
 
@@ -327,7 +335,8 @@ Qué apuntar: la hora a la que movió el corte.
 Si sale otra cosa:
 
 - Sale el aviso de la regla de ingreso: pare y avísenos. Hay que confirmar
-  esa regla antes de enero de todos modos.
+  esa regla antes de enero de todos modos. Antes de levantarse, devuelva el
+  corte (regla 5).
 - No aparece la obra: quite lo escrito en «Buscar» y toque «Todas».
 
 Qué apuntar: nada, si todo salió. Si salió el aviso de la regla de ingreso,
@@ -428,7 +437,7 @@ Si sale otra cosa:
 - Un mensaje que dice que lo que se ve cambió y hay que mirarlo otra vez:
   mírelo y vuelva a tocar «Emitir la factura». No es una falla.
 - Cualquier otro mensaje rojo: no quedó nada hecho (emitir es todo o nada).
-  Apunte el texto y pare.
+  Apunte el texto y pare. Antes de levantarse, devuelva el corte (regla 5).
 
 Qué apuntar: el número de la factura y el del asiento.
 
@@ -590,13 +599,16 @@ el ensayo.
      crédito (el espejo del asiento) y la buena se hace aparte, con número
      nuevo. Lo que el cliente recibió no cambia: avísale.»
    - Arriba, su aviso amarillo ya no está: la factura tiene PDF y está
-     mandada.
+     mandada. Si viene del paso 6 sin PDF, o el correo no salió, ese aviso
+     sigue ahí: es normal. Siga y anule; se quita al anular.
 3. En «Por qué» escriba: `Ensayo de facturación`
 4. Deje la fecha vacía.
 5. Baje y toque **«Anular»**.
    - Debe ver el aviso «Anulada la MXP-2026-0001».
    - En la tarjeta: «Anulada MXP-2026-0001 con la nota de crédito
-     NC-2026-0001 (asiento …).»
+     NC-2026-… (asiento …).» El número de la nota de crédito es el que siga
+     en su serie: no tiene que ser el 0001, porque cuenta las notas de
+     crédito que ya se hicieron este año. Cualquiera vale. Apúntelo.
    - La etiqueta pasa a «anulada», en rojo.
    - «Debe hoy»: $0.00.
    - Un aviso amarillo: «Su enlace de pago sigue activo en Stripe:
@@ -634,7 +646,7 @@ Aquí no se borra nada. Se anula y se cierra.
      factura a QuickBooks hasta ese día; aquí solo se preparan borradores.»
 4. Toque **«Sí, mover el corte»**.
    - Debe ver arriba «Hasta el corte se factura por QuickBooks».
-   - Debajo del título: «se numeran desde el corte (…): la primera,
+   - Debajo del título: «se numeran desde el corte (1 ene 2027): la primera,
      `MXP-2027-0001`».
    - Un aviso amarillo: «El corte queda en el 1-ene-2027: hasta entonces el
      🧾 vuelve a mandar a QuickBooks, y aquí solo se preparan borradores.» Es
@@ -654,7 +666,8 @@ Si sale otra cosa:
      **«Tirar el borrador»** y después **«Tirarlo»**. Un borrador sí se
      tira: no tiene número ni está en el libro.
 6. Toque el filtro «Anuladas».
-   - Debe estar la `MXP-2026-0001`, con «nota de crédito NC-2026-0001».
+   - Debe estar la `MXP-2026-0001`, con «nota de crédito NC-2026-…» (el
+     número que apuntó en el paso 9).
 7. Mire arriba de la página de Facturas.
    - Debe decir «0 emitidas · 0 borradores · 1 anulada · …».
    - **No** debe haber ninguna tarjeta roja ni un aviso amarillo que hable de
@@ -731,13 +744,26 @@ Cualquier mensaje rojo que no esté en la guía (copiado tal cual):
 
 Si no puede anular ni devolver el corte: déjelo así, **no facture nada** ni
 en la app ni en QuickBooks, y avísenos ese mismo día. Mientras el corte esté
-en hoy, una factura hecha en QuickBooks enciende un aviso en la app («desde el
+en hoy, una factura hecha en QuickBooks enciende un aviso en la app («Desde el
 corte, todas salen de la app»). No rompe nada, pero es mejor evitarlo.
 
 **Si lo que no salió fue el PDF**, con todo lo demás limpio: no lo repita usted
 solo. Lo miramos nosotros y se vuelve a ensayar el 29 o el 30. Si el 31
 todavía no sale, se mueve el corte: el paso exacto está en
 `decision-1-enero.md`.
+
+**Cuando se repita, tres cosas salen distintas de lo que dice esta guía, y son
+normales:**
+
+1. La factura será `MXP-2026-0002` y su nota de crédito tendrá el número
+   siguiente a la del primer ensayo: los números no se usan dos veces. En el
+   paso 2 no pare por eso.
+2. En A2 la página ya dirá «0 emitidas · 0 borradores · 1 anulada · …», y al
+   terminar, «2 anuladas».
+3. No cree otra obra: sáltese el paso 1 y use la misma «ZZ Test Project».
+   Como está terminada, en «Por facturar» toque «Todas» para verla. El
+   borrador traerá un aviso amarillo más: «La obra «ZZ Test Project» está
+   terminada: se puede facturar igual; solo mira que sea lo que quieres.»
 
 ---
 
@@ -757,5 +783,7 @@ La regla 8 se quita cuando la función `facturas` desplegada sea «facturas
 pantalla, así que hay que decírselo. La regla 9 se queda: esa función parte los
 renglones y quita los signos pegados más corrientes que no se ven (no todos:
 las marcas de dirección y algunos espacios raros siguen saliendo «?»), pero una
-carita o el Ω siguen saliendo como «?». El plan: `C-P3`, punto I13. La fase:
+carita o el Ω siguen saliendo como «?». El número de la nota de crédito del
+ensayo no se escribe aquí porque depende de las que ya haya ese año en la base
+de verdad (la serie es una sola para todas). El plan: `C-P3`, punto I13. La fase:
 `docs/conta/fases/f10-facturacion-wip.md`.

@@ -344,7 +344,8 @@ Siete reglas antes de empezar:
    regla 5. Desde la versión 331 de la app, si un texto trae uno de esos
    signos, el borrador lo dice en un renglón amarillo que empieza por «El PDF
    no sabe escribir». No frena: cambie el signo antes de emitir. Ese renglón
-   no avisa de los Enter.
+   no avisa de los Enter, ni de los signos más corrientes que no se ven y
+   entran al pegar: mientras no le avisemos, eso lo cubre la regla 5.
 7. **Si toca un botón y parece que no pasó nada, baje un poco.** En el
    teléfono el mensaje sale debajo del botón. Desde la versión 331 de la app,
    la pantalla baja sola cuando «Hacer el PDF» o «Mandar» fallan, y en
@@ -356,7 +357,8 @@ Siete reglas antes de empezar:
 1. Abra **Contabilidad → Facturas**.
    - Arriba debe decir **«Se factura aquí»**, con la etiqueta «por la app».
    - Debajo del título debe decir: «0 emitidas · 0 borradores · 1 anulada ·
-     la siguiente, `MXP-2027-0001`». La anulada es la del ensayo de diciembre.
+     la siguiente, `MXP-2027-0001`». La anulada es la del ensayo de diciembre
+     (si el ensayo se repitió, dirá «2 anuladas»).
    - **No** debe haber una franja «Para emitir falta…».
    - **No** debe haber una tarjeta roja «La facturación no cuadra».
 2. Toque **Ajustes** y después **«Comprobar»**.
@@ -369,7 +371,7 @@ Siete reglas antes de empezar:
 4. Después de emitirla, hacer su PDF y mandarla (§8.4), vuelva a la lista de
    Facturas.
    - Debajo del título debe decir «1 emitida · 0 borradores · 1 anulada · la
-     siguiente, `MXP-2027-0002`».
+     siguiente, `MXP-2027-0002`» (o «2 anuladas», si el ensayo se repitió).
    - Su renglón debe decir «PDF» y «mandada a …».
    - Arriba no debe haber salido ningún aviso nuevo.
 
@@ -452,7 +454,7 @@ hacerlo igual.
    completar»), el borrador lo avisa. Toque **«Cambiar»** y pase a inglés
    **las dos cosas**: la «Descripción de la línea (en inglés)» y el «Detalle
    (opcional, en inglés)». El detalle también suele venir en español («Al
-   completar»): si cambia solo la descripción, el aviso rojo sigue. Esa
+   terminar el trabajo»): si cambia solo la descripción, el aviso rojo sigue. Esa
    descripción sale también como «Milestone» en el
    recuadro de la obra.
 4. Toque **«Emitir la factura»**, marque «La revisé y se emite así» y toque
@@ -549,7 +551,8 @@ correo ya salió.
    - Para verlo: «ver el PDF» (el enlace dura 10 minutos), o «Ver» en la
      lista de PDF.
    - Mírelo entero. Si ve un «?» en medio de un texto, no anule la factura ni
-     la mande todavía: avísenos. Si viene de un Enter, la factura vale y se
+     la mande todavía, aunque el aviso de la pantalla diga que la anule:
+     avísenos. Si viene de un Enter, la factura vale y se
      vuelve a hacer el PDF. Si viene de un signo (Ω, una carita, o uno que no
      se ve y entró al pegar), casi siempre se anula y se hace otra sin él.
 3. Toque **«Mandar por correo»**.

@@ -116,7 +116,8 @@ enero.
 - **No sale el PDF y ya emitió:** esa factura vale y ya está en el libro. **No
   la repita en QuickBooks.** Se manda en cuanto el PDF vuelva. Avísenos.
 - **En el PDF sale un «?» en medio de un texto:** no anule la factura ni la
-  mande todavía. Avísenos y le decimos cuál de las dos cosas es. Si viene de un
+  mande todavía, aunque el aviso de la pantalla diga que la anule. Avísenos y
+  le decimos cuál de las dos cosas es. Si viene de un
   Enter, la factura vale y el PDF se vuelve a hacer. Si viene de un signo (Ω,
   una carita, o uno que no se ve y entró al pegar), casi siempre se anula y se
   hace otra sin él: el signo ya quedó escrito en la factura.
