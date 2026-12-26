@@ -42,7 +42,7 @@ teléfono. A los empleados no les cambia nada.
    qué factura vieja pagó un cliente en línea, y como último recurso.
 7. **La app está al día en sus aparatos.** Ciérrela y ábrala una vez ese día.
    La versión se ve tocando el círculo con su inicial, arriba a la derecha:
-   «Versión 330» o un número mayor.
+   «Versión 331» o un número mayor.
 
 Los puntos 1, 3 y 5 los comprobamos nosotros de una vez con la consulta
 `docs/conta/consultas/2026-12-31-antes-del-corte.sql`. Solo lee. Del punto 4,
@@ -124,11 +124,10 @@ enero.
 - **Los Ajustes estaban vacíos:** llénelos en Facturas → Ajustes y emita. No
   hace falta mover nada.
 
-Hasta que le avisemos, no toque Enter dentro de «Notas al cliente», «How to
-pay» ni «Términos»: escriba todo seguido, en un solo renglón. Tampoco pegue en
-la factura ni en los Ajustes un texto copiado de otro sitio: puede traer signos
-que no se ven y que salen como «?». Cuando le avisemos, el Enter ya no dará
-problemas, y casi ningún signo de los que no se ven. Las caritas y el signo de
-ohmio (Ω) seguirán saliendo como «?»: no los use nunca.
+Desde el 26 de diciembre de 2026 el Enter ya no da problemas: dentro de «Notas
+al cliente», «How to pay» o «Términos» sale en el PDF como un renglón nuevo. Y
+los signos más corrientes que no se ven y entran al pegar un texto copiado se
+quitan solos. Las caritas y el signo de ohmio (Ω) siguen saliendo como «?»: no
+los use nunca.
 
 Haga siempre el PDF y mírelo **antes** de mandar la factura.

@@ -6395,6 +6395,16 @@ dos piezas que van por separado y en este orden: la función `facturas`
 de siempre sale idéntica) y la pantalla (`js/conta.js`, versión 331 de la
 app).
 
+**Puesto en producción el 26-dic, con el sí de Edgar a las dos cosas.** La
+función quedó como versión 3 en Supabase (`verify_jwt` apagado, como estaba);
+los dos archivos desplegados se leyeron de vuelta y son idénticos, byte a
+byte, a los del repositorio, y `?accion=salud` contesta «facturas
+2026-12-26.1» con `falta` vacío. Después se publicó la v331 (casco v238):
+`index.html`, `sw.js` y `js/conta.js`, sobre lo que había publicado; antes
+pasaron las 26 pruebas de las otras apps y `pantalla.js` entera (2,035 ✓, 0 ✗)
+sobre ese mismo juego de archivos, y la página pública sirve ya esa
+`js/conta.js`, idéntica a la probada.
+
 **La regla del texto está en dos sitios que tienen que decir lo mismo**:
 `PDF_LETRA`, `PDF_CAMBIA` y `EN_BLANCO` en `js/conta.js`, y la regla del texto
 de `supabase/functions/facturas/pdf.ts` (su comentario la enumera). Si se

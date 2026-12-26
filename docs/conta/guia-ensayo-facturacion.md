@@ -65,23 +65,22 @@ En enero la primera factura de verdad sale igual con el número
    331 de la app, la pantalla baja sola cuando «Hacer el PDF» o «Mandar»
    fallan, y en «Probar la llave». En las preguntas («Sí, mover el corte»,
    «Emitir») y en «Comprobar» hay que seguir bajando a mano.
-8. **No toque Enter dentro de «Notas al cliente», «How to pay» ni
-   «Términos»** hasta que le avisemos. Escriba todo seguido, en un solo
-   renglón, aunque quede largo. Con lo que hay puesto hoy, cada Enter saldría
-   en el PDF como un «?». Hasta ese aviso, tampoco pegue en la factura ni en
-   los Ajustes un texto copiado de un correo o de una página: puede traer
-   signos que no se ven y que también salen como «?». Escríbalo a mano. Cuando
-   le avisemos, el Enter ya no dará problemas, y casi ningún signo de los que no
-   se ven. Las caritas y el Ω seguirán igual: eso es la regla 9.
+8. **El Enter y los textos pegados ya no dan problemas.** Desde el 26 de
+   diciembre de 2026, un Enter dentro de «Notas al cliente», «How to pay» o
+   «Términos» sale en el PDF como un renglón nuevo. Y los signos más
+   corrientes que no se ven y entran al pegar un texto copiado se quitan
+   solos. Antes de esa fecha cada Enter salía como un «?», y por eso le
+   pedíamos escribir todo en un solo renglón: ya no hace falta. Las caritas y
+   el Ω siguen igual: eso es la regla 9.
 9. **Nada de caritas ni signos raros en lo que lee el cliente.** Los emojis,
    el signo de ohmio (Ω) y otros parecidos salen en el PDF como «?». Escriba
    la palabra: `ohms`. Las letras con acento y la ñ sí salen bien. **Esta
-   regla no se quita:** sigue valiendo cuando le avisemos de la regla 8. Desde
-   la versión 331 de la app, si un texto trae uno de esos signos, el borrador
-   lo dice en un renglón amarillo que empieza por «El PDF no sabe escribir».
+   regla no se quita.** Desde la versión 331 de la app, si un texto trae uno
+   de esos signos, el borrador lo dice en un renglón amarillo que empieza por
+   «El PDF no sabe escribir».
    No frena: cambie el signo antes de emitir, porque después ya no se puede.
    Ese renglón no avisa de los Enter, ni de los signos más corrientes que no
-   se ven y entran al pegar: mientras no le avisemos, eso lo cubre la regla 8.
+   se ven y entran al pegar: esos ya salen bien (regla 8).
 
 **Dónde está cada cosa.** Las páginas de Contabilidad cambian de sitio según
 el aparato:
@@ -104,11 +103,12 @@ Si algo de esta parte no está, el ensayo no se hace todavía.
 
 ### A1. La app es la nueva
 
-Lo de la base, la función y la app ya está puesto desde el 11 de diciembre.
-Aquí solo se mira que su aparato tenga la última versión.
+Lo de la base, la función y la app ya está puesto: la función de facturas y
+la app se pusieron al día el 26 de diciembre. Aquí solo se mira que su aparato
+tenga la última versión.
 
 1. Toque el círculo con su inicial, arriba a la derecha.
-   - Debe ver: **«Versión 330»** o un número mayor.
+   - Debe ver: **«Versión 331»** o un número mayor.
 2. Toque **«Cerrar»**.
 
 Si sale un número menor: cierre la app del todo y vuelva a abrirla. Si sigue
@@ -778,9 +778,9 @@ función nueva, y pantalla nueva con la función de hoy); de ahí salen las
 reglas 7, 8 y 9 como están escritas. No se pudo comprobar: la página de pago de
 Stripe y sus menús, cómo pinta cada programa de correo el mensaje, y Safari del
 iPhone y del iPad (se probó con Chromium).
-La regla 8 se quita cuando la función `facturas` desplegada sea «facturas
-2026-12-26.1»: en la app publicada (v330) la versión no se ve en ninguna
-pantalla, así que hay que decírselo. La regla 9 se queda: esa función parte los
+La regla 8 cambió el 26-dic: ese día se desplegó la función `facturas`
+«facturas 2026-12-26.1» (idéntica, byte a byte, a la del repositorio; «salud»
+lo confirma) y se publicó la app v331. La regla 9 se queda: esa función parte los
 renglones y quita los signos pegados más corrientes que no se ven (no todos:
 las marcas de dirección y algunos espacios raros siguen saliendo «?»), pero una
 carita o el Ω siguen saliendo como «?». El número de la nota de crédito del

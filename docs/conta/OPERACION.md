@@ -330,22 +330,19 @@ Siete reglas antes de empezar:
    con una nota de crédito y se hace otra, con número nuevo.
 3. **Emitir, mandar y anular piden el código del teléfono.** Entre con él.
 4. **Cada factura necesita su obra.** También un servicio suelto (§8.7).
-5. **No toque Enter dentro de «Notas al cliente», «How to pay» ni
-   «Términos»** hasta que le avisemos. Escriba todo seguido, en un solo
-   renglón: hoy cada Enter saldría en el PDF como un «?». Hasta ese aviso,
-   tampoco pegue en la factura ni en los Ajustes textos copiados de otro
-   sitio: pueden traer signos que no se ven y que también salen como «?».
-   Escríbalos a mano. Cuando le avisemos, el Enter ya no dará problemas, y casi
-   ningún signo de los que no se ven. Las caritas y el Ω seguirán igual: eso es
-   la regla 6.
+5. **El Enter y los textos pegados ya no dan problemas.** Desde el 26 de
+   diciembre de 2026, un Enter dentro de «Notas al cliente», «How to pay» o
+   «Términos» sale en el PDF como un renglón nuevo, y los signos más
+   corrientes que no se ven y entran al pegar un texto copiado se quitan
+   solos. Antes de esa fecha cada Enter salía como un «?». Las caritas y el Ω
+   siguen igual: eso es la regla 6.
 6. **Nada de caritas ni signos raros** en lo que lee el cliente. Los emojis,
    el signo de ohmio (Ω) y parecidos salen en el PDF como «?». Escriba la
-   palabra: `ohms`. Esta regla no se quita, tampoco cuando le avisemos de la
-   regla 5. Desde la versión 331 de la app, si un texto trae uno de esos
-   signos, el borrador lo dice en un renglón amarillo que empieza por «El PDF
-   no sabe escribir». No frena: cambie el signo antes de emitir. Ese renglón
+   palabra: `ohms`. Esta regla no se quita. Desde la versión 331 de la app,
+   si un texto trae uno de esos signos, el borrador lo dice en un renglón
+   amarillo que empieza por «El PDF no sabe escribir». No frena: cambie el signo antes de emitir. Ese renglón
    no avisa de los Enter, ni de los signos más corrientes que no se ven y
-   entran al pegar: mientras no le avisemos, eso lo cubre la regla 5.
+   entran al pegar: esos ya salen bien (regla 5).
 7. **Si toca un botón y parece que no pasó nada, baje un poco.** En el
    teléfono el mensaje sale debajo del botón. Desde la versión 331 de la app,
    la pantalla baja sola cuando «Hacer el PDF» o «Mandar» fallan, y en
@@ -733,11 +730,11 @@ de la pantalla de Contabilidad, de la ficha, de la función «facturas», de c11
 y de c17, y se volvió a comprobar el 26-dic contra la app publicada (v330). El
 §8.5 se corrió el 25-dic en una copia armada como producción: un pago por el
 enlace deja sola la factura cobrada, el hito cobrado y «Cobrado» sumado una
-vez. Lo que hay que quitar de aquí cuando se arregle: la regla 5 (cuando la
-función `facturas` desplegada sea «facturas 2026-12-26.1», que parte los
-renglones y quita los signos pegados más corrientes que no se ven, no todos; la
-6 se queda) y «La retención, cuando el estimado la traía» (la doble retención,
-para enero). Que
+vez. La regla 5 cambió el 26-dic, al desplegar la función `facturas` «facturas
+2026-12-26.1» (parte los renglones y quita los signos pegados más corrientes
+que no se ven, no todos; la 6 se queda) y publicar la app v331. Lo que hay que
+quitar de aquí cuando se arregle: «La retención, cuando el estimado la traía»
+(la doble retención, para enero). Que
 una factura hecha en QuickBooks sin unir a su hito no la note ningún control
 también queda para enero.
 

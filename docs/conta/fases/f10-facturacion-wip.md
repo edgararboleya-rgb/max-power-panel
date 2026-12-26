@@ -562,7 +562,10 @@ La **versión 331 de la app** lleva a la vista, en
 el teléfono, el resultado de «Hacer el PDF» y de «Mandar» cuando fallan, y
 avisa en el borrador, sin frenar, de los signos que saldrían «?». Primero se
 despliega la función y después se publica la app; las dos mezclas (función
-nueva con la app de antes, y al revés) se probaron en el banco.
+nueva con la app de antes, y al revés) se probaron en el banco. Las dos cosas
+quedaron puestas el 26-dic, en ese orden, con el sí de Edgar: la función
+desplegada es idéntica, byte a byte, a la del repositorio, y la página pública
+sirve la v331.
 
 ### Lo que queda dicho y no hecho
 - **El nombre de la obra en inglés** para la factura (uno aparte del de la
