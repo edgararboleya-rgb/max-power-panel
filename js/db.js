@@ -1391,6 +1391,19 @@
       const r = await api(`estimados?select=id,cero_notas&id=eq.${encodeURIComponent(id)}`);
       return Array.isArray(r) && r.length ? r[0] : null;
     },
+    // (N34-B) las corridas y el estado recién leídos, justo antes de marcar «usar las vueltas dibujadas»: Planos u otro
+    // aparato pudo cambiarlas después de que este cargó. Devuelve {id, estado, corridas} o null si no está.
+    leerCorridasEstimado: async id => {
+      const r = await api(`estimados?select=id,estado,corridas&id=eq.${encodeURIComponent(id)}`);
+      return Array.isArray(r) && r.length ? r[0] : null;
+    },
+    // (N34-B) cambia el estimado solo si sigue en ese estado: si otro aparato lo congeló o lo hizo obra en medio, devuelve [] y no toca nada
+    cambiarEstimadoEn: (id, estado, cambios) => actualizar(`estimados?id=eq.${encodeURIComponent(id)}&estado=${estado === null || estado === undefined ? "is.null" : "eq." + encodeURIComponent(estado)}`, cambios),
+    // (N34-B) el estimado entero recién leído, justo antes de congelar su número. Devuelve la fila o null si no está.
+    leerEstimado: async id => {
+      const r = await api(`estimados?select=*&id=eq.${encodeURIComponent(id)}`);
+      return Array.isArray(r) && r.length ? r[0] : null;
+    },
     // (P1, 17/12, rp2) los renglones de la revisión del conteo de un estimado, recién leídos (antes de crear otro)
     itemsRevisionDe: id => leer(`estimado_items?select=id,estimado_id,item,origen&estimado_id=eq.${encodeURIComponent(id)}&origen=eq.revision-conteo`),
     eliminarEstimado: id => api(`estimados?id=eq.${id}`, { metodo: "DELETE" }),

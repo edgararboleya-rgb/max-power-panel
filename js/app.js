@@ -10989,8 +10989,14 @@ function esFalloDeRed(err) {
     const out = {}, otros = [];
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
     const largos = v => (Array.isArray(v) ? v : []).map(Number).filter(x => Number.isFinite(x) && x > 0);
+    /* (N34-B) Las vueltas dibujadas en Planos: raw.__codos = {tubo: {partida: [d, d, …]}}, con la misma forma, el mismo
+       orden y el mismo largo que las tiradas de ese renglón. Solo se emparejan si todo cuadra; ante cualquier duda, ceros
+       (la regla fija de la tabla) y se dice. Aquí solo se apuntan, en filas.dib: quien las usa es autosConsumibles. */
+    const codos = raw.__codos && typeof raw.__codos === "object" && !Array.isArray(raw.__codos) ? raw.__codos : {};
+    const trae = x => Array.isArray(x) ? x.some(trae) : (x && typeof x === "object" ? Object.values(x).some(trae) : Number(x) > 0);
+    const piezas = x => { const d = Math.round(Number(x)); return Number.isFinite(d) && d > 0 ? d : 0; };
     for (const nombre of Object.keys(raw)) {
-      if (nombre === "__deReceta" || nombre === "__aMano" || nombre === "__merma") continue;
+      if (nombre === "__deReceta" || nombre === "__aMano" || nombre === "__merma" || nombre === "__codos" || nombre === "__usaCodos") continue;
       const nom = normTxt(nombre), v = raw[nombre];
       const grupos = Array.isArray(v) ? [{ cod: null, ls: largos(v) }]
         : (v && typeof v === "object" ? Object.keys(v).map(c => ({ cod: c, ls: largos(v[c]) })) : []);
@@ -11020,7 +11026,28 @@ function esFalloDeRed(err) {
           out[t] = (out[t] || []).concat(g.ls);
           // (4ª revisión) los pies de tiradas válidas de cada renglón (o del tubo entero, «*»)
           if (filas.validas) { const kv = nom + "\u0001" + (porRen ? g.cod : "*"); filas.validas[kv] = (filas.validas[kv] || 0) + suma; }
+          // (N34-B) las vueltas de estas tiradas, por material y talla
+          if (filas.dib) {
+            const deTubo = codos[nombre], kd = mat + "\u0001" + t;
+            const conSuya = porRen && !!deTubo && typeof deTubo === "object" && !Array.isArray(deTubo);   // una lista suelta no se sabe de qué partida es
+            const ds = conSuya ? deTubo[g.cod] : deTubo;
+            if (conSuya && Array.isArray(ds) && ds.length === v[g.cod].length) {
+              // cada vuelta con la tirada de su mismo puesto; la que no llega a 0.01 ft (una rayita) no cuenta en los pies y sus vueltas tampoco
+              filas.dib[kd] = (filas.dib[kd] || []).concat(ds.filter((_, i) => largos([v[g.cod][i]]).length).map(piezas));
+            } else if (trae(ds)) {
+              avisos.push(`Las vueltas de ${t} ${mat}${g.cod ? donde : ""} que mandó Planos no cuadran con sus tiradas: esas tiradas van con la regla fija.`);
+            }
+          }
         }
+      }
+    }
+    // (N34-B) vueltas de un tubo o de una partida que no trae ninguna tirada: no se ponen en ningún lado y se dice (una vez, en la pasada del EMT)
+    if (mat === "EMT" && filas.dib) {
+      for (const nombre of Object.keys(codos)) {
+        const v = raw[nombre], c = codos[nombre], tubo = String(nombre).replace(/\s+/g, " ").trim();
+        const sueltas = !trae(c) || Array.isArray(v) || (v && Array.isArray(c)) ? []
+          : v && typeof v === "object" ? Object.keys(c).filter(k => trae(c[k]) && !largos(v[k]).length).map(k => (k ? ` de la partida ${k}` : "")) : [""];
+        for (const donde of sueltas) avisos.push(`Las vueltas de ${tubo}${donde} que mandó Planos no cuadran con sus tiradas: esas tiradas van con la regla fija.`);
       }
     }
     if (otros.length) avisos.push(`Planos mandó corridas de tubo que no es EMT, PVC, GRS ni ENT (${otros.join(", ")}): el estimador no tiene reglas para ese tubo, así que esas corridas no sacan fittings automáticos. Ponlos a mano.`);
@@ -11138,11 +11165,27 @@ function esFalloDeRed(err) {
       if (q > 0) { hayCorr[kc] -= q; hayTk[k] -= q; hayReceta[kc] = (hayReceta[kc] || 0) + q; }
     }
     const avisosCorr = [];   // lo de las corridas va aparte de «reglas que no corrieron»
-    const filasT = { ren: filasRen, item: filasItem, conPartidas, validas: {} };
+    const filasT = { ren: filasRen, item: filasItem, conPartidas, validas: {}, dib: {} };   // dib: (N34-B) las vueltas dibujadas de cada tirada
     const corrTalla = corridasPorTalla(est, filasT, avisosCorr);
     const corrTodas = [].concat(...Object.values(corrTalla));
     // (28/11) las tiradas de PVC y GRS, por talla, para sus reglas por tirada
     const corrMat = { PVC: corridasPorTalla(est, filasT, avisosCorr, "PVC"), GRS: corridasPorTalla(est, filasT, avisosCorr, "GRS"), ENT: corridasPorTalla(est, filasT, avisosCorr, "ENT") };
+    /* (N34-B) LOS CODOS POR LAS VUELTAS DIBUJADAS. Por tirada: 2 para subir y bajar más lo dibujado, y nunca menos que el
+       número de la tabla (`por`); con la regla en 0, nada. Solo entra si el dueño lo dijo en ESTE estimado
+       (corridas.__usaCodos = 1); sin eso, la regla fija de siempre. codosExtra: lo que se añadiría a la regla fija;
+       extraDib: lo que de verdad se añade. codosPone: los codos que ponen las reglas (para el antes y el después de la tarjeta). */
+    const usaCodos = !!(rawC && typeof rawC === "object" && !Array.isArray(rawC) && rawC.__usaCodos === 1);
+    let codosExtra = 0, codosPone = 0;
+    // las tallas con vueltas dibujadas cuyo 90 no está en el catálogo: esos codos no entran al bid, y la tarjeta lo dice
+    const codosFaltan = [];
+    const faltaCodo = (mat, t) => { if ((filasT.dib[mat + "\u0001" + t] || []).some(d => d > 0)) codosFaltan.push(`${t} ${mat}`); };
+    const extraDib = (mat, t, por) => {
+      if (!(por > 0)) return 0;
+      const x = (filasT.dib[mat + "\u0001" + t] || []).reduce((s, d) => s + Math.max(por, Math.min(por, 2) + d) - por, 0);
+      codosExtra += x;
+      return usaCodos ? x : 0;
+    };
+    const motivoDib = (x, por) => ` · + ${Math.round(x * 100) / 100} por las vueltas dibujadas en Planos (${Math.min(por, 2)} para subir y bajar más lo dibujado, nunca menos de ${por} por tirada)`;
     const ftCorrTotal = Object.values(ftCorrTalla).reduce((s, v) => s + v, 0);
     const filasCorrTotal = Object.values(filasCorr).reduce((s, v) => s + v, 0);
 
@@ -11449,13 +11492,16 @@ function esFalloDeRed(err) {
           const tg = tiradasEMT(t), nT = tg.runs.length + tg.sinT.length;
           if (!(nT > 0)) continue;
           const cat = buscaCatTalla(r.evita, t, ...r.busca);
-          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
-          const pide = nT * r.por;
+          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); faltaCodo("EMT", t); continue; }
+          const xd = extraDib("EMT", t, r.por);   // (N34-B) lo de las vueltas dibujadas, si el dueño lo dijo
+          const pide = nT * r.por + xd;
           const usa = r.descontar ? toma("corr", kDe(cat), pide) : 0;
           let motivo = `regla: ${r.nom} — ${r2c(r.por)} por tirada en ${t} EMT (entrada y salida)`;
           if (tg.runs.length) motivo += ` · ${tg.runs.length} corrida(s) medida(s) en Planos`;
           if (tg.sinT.length) motivo += ` · ${tg.sinT.length} renglón(es) sin corridas: una tirada cada uno`;
+          if (xd > 0) motivo += motivoDib(xd, r.por);
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas sin tubo o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
+          codosPone += Math.max(0, Math.ceil(pide - usa - 1e-9));
           add(cat, Math.ceil(pide - usa - 1e-9), motivo, r.id);
         }
       } else if (r.cuenta === "corrida" || r.cuenta === "codo") {
@@ -11469,7 +11515,9 @@ function esFalloDeRed(err) {
         for (const t of tallasR) {
           const nRuns = (runsT[t] || []).length;
           const cuantos = r.cuenta === "codo" ? (cm[t] || 0) : nRuns;
-          const pide = cuantos * (r.por > 0 ? r.por : 0);
+          // (N34-B) solo los 90s por tirada (PVC y GRS) suman lo de las vueltas dibujadas; los couplings salen solos de sus 90s
+          const xd = r.cuenta === "corrida" && r.codo ? extraDib(r.mat, t, r.por) : 0;
+          const pide = cuantos * (r.por > 0 ? r.por : 0) + xd;
           const cat = buscaCatTalla(r.evita, t, ...r.busca);
           const k = cat ? kDe(cat) : null;
           /* (revisión 28/11) ¿Hay tubo de esta talla FUERA de las tiradas (puesto a mano, o
@@ -11485,11 +11533,15 @@ function esFalloDeRed(err) {
           /* los 90s de verdad, para sus couplings (Edgar: «cada uno lleva dos coupling»): los
              que ya hay en el estimado (contados en Planos o puestos a mano) MÁS los que pone
              esta regla — aunque el 90 falte en el catálogo, y enteros */
-          if (r.codo) cm[t] = (cm[t] || 0) + (k ? (hayCorr[k] || 0) : 0) + pone;
+          if (r.codo) {
+            cm[t] = (cm[t] || 0) + (k ? (hayCorr[k] || 0) : 0) + pone;
+            if (cat) codosPone += pone;   // (N34-B) sin su 90 en el catálogo no entra ningún codo: la tarjeta no lo promete
+          }
           if (!(pide > 0)) continue;
-          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); continue; }
+          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); if (r.codo) faltaCodo(r.mat, t); continue; }
           let motivo = r.cuenta === "codo" ? `regla: ${r.nom} — ${r.por} por cada 90: ${r2c(cuantos)} 90(s) de ${t} ${r.mat}`
             : `regla: ${r.nom} — ${r.por} por tirada: ${cuantos} tirada(s) de ${t} ${r.mat} que mandó Planos`;
+          if (xd > 0) motivo += motivoDib(xd, r.por);
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} a mano o en recetas`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
           if (fuera > 0 && (hayMano[k] || 0) > 0) motivo += ` · lo puesto a mano no se descuenta: hay ${Math.round(fuera)} ft de ${t} ${r.mat} sin tiradas`;
           add(cat, pone, motivo, r.id);
@@ -11676,7 +11728,10 @@ function esFalloDeRed(err) {
           + (cerca ? `. Lo más parecido es «${String(cerca.item).replace(/\s+/g, " ").trim()}», que no es lo que pide esta regla: o das de alta la pieza buena, o cambia arriba cómo va sujeto el tubo` : ""));
       }
     }
-    return { autos: Object.values(autos).filter(a => a.cantidad > 0), avisos, avisosCorridas: avisosCorr, cubiertos };
+    // (N34-B) lo dibujado que cuenta (tiradas que caben en su renglón), para la tarjeta del antes y el después
+    const dibs = [].concat(...Object.values(filasT.dib));
+    const codosDib = { tiradas: dibs.filter(d => d > 0).length, piezas: dibs.reduce((s, d) => s + d, 0), extra: codosExtra, pone: codosPone, faltan: codosFaltan, usa: usaCodos };
+    return { autos: Object.values(autos).filter(a => a.cantidad > 0), avisos, avisosCorridas: avisosCorr, cubiertos, codosDib };
   }
 
 
@@ -12376,7 +12431,7 @@ function esFalloDeRed(err) {
     const rapido = est.modo === "rapido";
     // (v189) los consumibles por reglas corren en TODOS los modos menos el
     // rápido, que ignora los ítems por completo
-    const cons = rapido ? { autos: [], avisos: [], avisosCorridas: [], cubiertos: {} } : autosConsumibles(base, est, cfg);
+    const cons = rapido ? { autos: [], avisos: [], avisosCorridas: [], cubiertos: {}, codosDib: { tiradas: 0, piezas: 0, extra: 0, pone: 0, faltan: [], usa: false } } : autosConsumibles(base, est, cfg);
     const autos = cons.autos, consAvisos = cons.avisos, consCubiertos = cons.cubiertos || {};
     const consAvisosCorr = cons.avisosCorridas || [];   // (PL-F2) corridas de Planos que no cuentan
     /* (v190) Las luminarias que espera cuota, a PRECIO DE REFERENCIA. Entra
@@ -12522,6 +12577,7 @@ function esFalloDeRed(err) {
              miscPct, taxPct, ohHH, ohPct: (ohPct ?? null), profitPct, markupPct,
              escalacion, escFactor, mesesObra, escAnual, cotEnPrime,
              matPropio, matCot, markupCotPct: mkCot,
+             codosDib: cons.codosDib,   // (N34-B) las vueltas dibujadas en Planos: {tiradas, piezas, extra, pone, faltan, usa}
              mezcla, lab, tarifaMezclada, benefitsPct, lineasMat, costos, costosCargados, generales, gen,
              // $ por hora cargado: el precio final entre las horas, sin los
              // costos directos (viajes, allowances, subs), que no son horas tuyas
@@ -14836,6 +14892,128 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         <p class="modal-nota">${esc((e && e.message) || e)} — el resto del estimado sigue bien. Dímelo y lo arreglo.</p></div>`;
     }
   };
+  /* ---------- N34-B · LOS CODOS POR LAS VUELTAS DIBUJADAS EN PLANOS ----------
+     Planos manda las vueltas de cada tirada (corridas.__codos). Un estimado va con la regla fija de la tabla hasta que
+     el dueño toca «Usar las vueltas dibujadas» EN ESE estimado (corridas.__usaCodos = 1): nada se mueve solo. Aquí se le
+     enseña el antes y el después, y los dos bids salen de calcularEstimado sobre una COPIA, con y sin esa marca. */
+  // las corridas del estimado como objeto (la base las guarda así; un estimado viejo pudo traerlas como texto), o null
+  const corridasDe = fila => {
+    let r = fila && fila.corridas;
+    if (typeof r === "string") { try { r = JSON.parse(r); } catch { r = null; } }
+    return r && typeof r === "object" && !Array.isArray(r) ? r : null;
+  };
+  // una copia de las corridas con la marca puesta o quitada: lo demás, tal cual
+  const corridasConMarca = (r, usar) => { const k = Object.assign({}, r); if (usar) k.__usaCodos = 1; else delete k.__usaCodos; return k; };
+  // el antes y el después: {piezas, tiradas, usa, mas, fija, con, dif, igual}, o null si Planos no mandó vueltas que cuenten
+  function vueltasDe(est, c) {
+    const d = c && c.codosDib, raw = corridasDe(est);
+    if (!raw || !d || !(d.piezas > 0) || est.modo === "rapido") return null;
+    // sin nada que añadir a la regla fija no hace falta la segunda cuenta: sale lo mismo
+    const otro = d.extra > 0 ? calcularEstimado(Object.assign({}, est, { corridas: corridasConMarca(raw, !d.usa) })) : c;
+    const a = d.usa ? otro : c, b = d.usa ? c : otro;
+    const fija = r2e27(a.bid), con = r2e27(b.bid), dif = r2e27(con - fija);
+    // los codos que de verdad entran de más: si ya había codos puestos a mano, menos que lo dibujado
+    const mas = r2e27(b.codosDib.pone - a.codosDib.pone);
+    return { piezas: d.piezas, tiradas: d.tiradas, faltan: d.faltan || [], usa: d.usa, mas, fija, con, dif, igual: mas === 0 && dif === 0 };
+  }
+  function cardVueltasHTML(est, c) {
+    const v = vueltasDe(est, c);
+    if (!v) return "";
+    const dueno = !!(usuario && usuario.finanzas);   // sin permiso para ver dinero: ni cifras ni botón
+    const cod = k => `${k} ${k === 1 ? "codo" : "codos"}`, tir = k => `${k} ${k === 1 ? "tirada" : "tiradas"}`;
+    const cambia = dueno && est.estado !== "congelado" && est.estado !== "convertido";
+    const dinero = !dueno ? "" : ` · bid ${fmt(v.fija)} → ${fmt(v.con)} (${v.dif < 0 ? "−" : "+"}${fmt(Math.abs(v.dif))})`;
+    const cabeza = `Vueltas dibujadas en Planos: ${cod(v.piezas)} en ${tir(v.tiradas)}.`;
+    let txt, boton = "";
+    if (v.usa) {
+      txt = v.igual ? `Este estimado cuenta los codos por las vueltas dibujadas en Planos: ${cod(v.piezas)} en ${tir(v.tiradas)}. Sale igual que con la regla fija.`
+        : `Este estimado cuenta los codos por las vueltas dibujadas en Planos: +${cod(v.mas)}${dinero} contra la regla fija.`;
+      boton = `<button type="button" class="accion secundaria" id="btn-codos-fija">Volver a la regla fija</button>`;
+    } else if (v.igual) {
+      txt = `${cabeza} Con ellas sale igual que con la regla fija.`;
+    } else {
+      txt = `${cabeza} Este estimado va con la regla fija de la tabla. Con las vueltas dibujadas: +${cod(v.mas)}${dinero}.`;
+      boton = `<button type="button" class="accion secundaria" id="btn-codos-usar">Usar las vueltas dibujadas</button>`;
+    }
+    // debajo, cada cosa en su renglón: el 90 que falta en el catálogo, y por qué un cerrado no trae el botón
+    const notas = v.igual ? [] : ["Cuenta las vueltas de 90° dibujadas más las de subir y bajar. No cuenta los offsets de 45°, las vueltas que caen en una caja ni los pisos de un riser."];
+    notas.push(...v.faltan.map(t => `El codo de ${t} no está en el catálogo: no entra al bid.`));
+    if (dueno && v.mas === 0 && v.dif !== 0 && v.faltan.some(t => / PVC$/.test(t))) notas.push("Lo que cambia son sus couplings.");
+    if (dueno && boton && est.estado === "congelado") {
+      const bf = Number(est.bid_final);
+      notas.push(`Está congelado${bf > 0 ? ` en ${fmt(bf)}` : ""}: para cambiarlo, vuélvelo a borrador.`);
+    } else if (dueno && boton && est.estado === "convertido") notas.push("Ya es una obra: esto es solo para que lo veas.");
+    return `<div class="lev-nota" id="codos-dib" data-fija="${dueno ? v.fija : ""}" data-con="${dueno ? v.con : ""}" style="margin:.35rem 0 .7rem;padding:.55rem .75rem;border:1px solid var(--mp-line);border-radius:10px">
+          <p style="margin:0;color:var(--mp-ink)">${esc(txt)}</p>${notas.map(n => `
+          <p class="codos-nota" style="margin:.3rem 0 0">${esc(n)}</p>`).join("")}${cambia && boton ? `
+          <div style="margin-top:.45rem">${boton}</div>` : ""}
+        </div>`;
+  }
+  /* Pone o quita la marca. Se escribe sobre la fila de AHORA (otro aparato, o Planos, pudo cambiar las corridas después
+     de que esta pantalla cargó). Si lo de la base ya no es lo que se enseñó —otras corridas, otras vueltas u otro
+     estado—, no se guarda nada: se recarga y se decide con los números buenos. */
+  const EST_CAMBIO = "El estimado cambió mientras tanto: no se guardó nada. Mira los números de ahora y tócalo otra vez.";
+  const EST_NO_ESTA = "Ese estimado ya no está. Vuelve a la lista.";
+  const EST_SIN_SENAL = "Sin señal: no se guardó. Vuelve a intentarlo cuando haya señal.";
+  // la propuesta de este estimado que el cliente ya tiene (mandada, elegida o firmada), con su precio; o null. La guardada no cambia sola
+  function propuestaMandada(estimadoId) {
+    const p = ((propData && propData.propuestas) || [])
+      .filter(x => x.estimado_id === estimadoId && (x.estado === "enviada" || x.estado === "firmada" || x.opcion_elegida_id))
+      .sort((a, b) => (b.estado === "firmada") - (a.estado === "firmada") || b.id - a.id)[0];
+    if (!p) return null;
+    const ops = ((propData && propData.opciones) || []).filter(o => o.propuesta_id === p.id && !o.es_addon && Number(o.precio) > 0)
+      .sort((a, b) => (a.orden || 0) - (b.orden || 0));
+    const elegida = ops.find(o => o.id === p.opcion_elegida_id);
+    return { firmada: p.estado === "firmada", precio: (elegida ? [elegida] : ops).map(o => fmt(Number(o.precio))).join(" / ") };
+  }
+  let codosOcupado = false, codosListo = 0;
+  async function codosCambia(est, usar, btn) {
+    if (codosOcupado || Date.now() < codosListo || !(usuario && usuario.finanzas)) return;
+    codosOcupado = true;
+    if (btn) btn.disabled = true;
+    const hecho = usar ? "✓ Los codos van por las vueltas dibujadas" : "✓ De vuelta a la regla fija de los codos";
+    // el botón contrario sale en el mismo sitio: al repintar, un segundo sin hacer caso al segundo toque del dedo
+    const repinta = async txt => { await recargarEstimador(); codosListo = Date.now() + 1000; avisar(txt, txt !== hecho); };
+    const sinMarca = r => JSON.stringify(corridasConMarca(r || {}, false));
+    const esOtro = fila => (fila.estado || "borrador") !== est.estado || sinMarca(corridasDe(fila)) !== sinMarca(corridasDe(est));
+    const esta = fila => ((corridasDe(fila) || {}).__usaCodos === 1) === usar;
+    try {
+      // con una propuesta ya mandada se pregunta: su precio no se mueve, y el del estimado sí
+      if (!propData) { try { await traerPropuestas(); } catch { /* sin poder mirarlas, se sigue */ } }
+      const mandada = propuestaMandada(est.id);
+      const v = mandada || est.estado !== "borrador" ? vueltasDe(est, calcularEstimado(est)) : null;
+      if (v && !v.igual) {
+        const antes = mandada ? `La propuesta que ya ${mandada.firmada ? "firmó el cliente" : "mandaste"}${mandada.precio ? ` es de ${mandada.precio} y` : ""} no cambia.` : "Este estimado ya no es un borrador.";
+        if (!await confirmar(`${antes} El bid pasa de ${fmt(usar ? v.fija : v.con)} a ${fmt(usar ? v.con : v.fija)}. ¿Cambiarlo?`, { si: "Cambiar" })) return;
+      }
+      let fila;
+      try { fila = await DB.leerCorridasEstimado(est.id); }
+      catch (err) { avisar(esFalloDeRed(err) ? EST_SIN_SENAL : "No se pudo leer el estimado; inténtalo otra vez", true); return; }
+      if (!fila) { avisar(EST_NO_ESTA, true); return; }
+      if (esOtro(fila)) { await repinta(EST_CAMBIO); return; }
+      if (!esta(fila)) {
+        // solo si sigue en el estado que se leyó: otro aparato pudo congelarlo en medio
+        const r = await DB.cambiarEstimadoEn(est.id, fila.estado, { corridas: corridasConMarca(corridasDe(fila), usar) });
+        // la base contesta con la fila cambiada: una lista vacía es que no guardó nada
+        if (Array.isArray(r) && !r.length) throw new Error("la base no guardó el cambio");
+      }
+      await repinta(hecho);
+    } catch (err) {
+      // ¿se guardó y lo que se perdió fue la respuesta? ¿cambió o se borró en medio? Se mira en la base antes de decir nada
+      let fila;
+      try { fila = await DB.leerCorridasEstimado(est.id); } catch { fila = undefined; }
+      if (fila === null) { avisar(EST_NO_ESTA, true); return; }
+      if (fila && esta(fila)) { await repinta(hecho); return; }
+      if (fila && esOtro(fila)) { await repinta(EST_CAMBIO); return; }
+      // sin poder mirar la base no se sabe si llegó a guardarse: se dice así
+      avisar(fila === undefined ? "Sin señal: no sé si se guardó. Cuando vuelva la señal, abre otra vez el estimado y mira la tarjeta de los codos antes de tocarla."
+        : esFalloDeRed(err) ? EST_SIN_SENAL : `No se pudo guardar: ${(err && err.message) || err}`, true);
+    } finally {
+      codosOcupado = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+
   /* ---------- E27b · La tabla de CONSUMIBLES, editable en pantalla ----------
      Hasta hoy los 18 números vivían en un JSON de la base: para cambiar «10
      acoples por 100 ft» a 12 había que abrir Supabase y escribir SQL. Edgar:
@@ -16392,6 +16570,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         <div class="cal-form-titulo">Ítems (${c.items.length}${c.autos.length ? ` + ${c.autos.length} automáticos` : ""})</div>
         ${(c.consAvisos || []).length ? `<div class="lev-nota" style="margin:.2rem 0 .5rem">${ico("alerta")} Reglas de consumibles que no corrieron:<br>${c.consAvisos.map(a => "• " + esc(a)).join("<br>")}<br><span class="muted">Da de alta esos ítems en el catálogo (docs/sql/e25) y saldrán solos.</span>${c.consAvisos.some(a => /UNISTRUT STRAP/.test(a)) ? `<br><span class="muted">Los unistrut straps de 1-1/4" a 4" están en docs/sql/pl-f2-unistrut-straps.sql.</span>` : ""}</div>` : ""}
         ${(c.consAvisosCorr || []).length ? `<div class="lev-nota" style="margin:.2rem 0 .5rem">${ico("alerta")} Corridas de tubo que mandó Planos:<br>${c.consAvisosCorr.map(a => "• " + esc(a)).join("<br>")}</div>` : ""}
+        ${tarjetaSegura(cardVueltasHTML, est, c)}
         ${filasPorSeccion || `<p class="cal-sin-eventos">Agrega ensambles, pega el takeoff o busca en el catálogo.</p>`}
       </div>`}
       ${/* (P1, 17/12) la revisión del conteo (Claude): justo debajo de «Ítems»; si su R:conteo no se entiende, cae solo ella */ ""}
@@ -16589,6 +16768,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     if (bHoras) bHoras.addEventListener("click", () => aplicaHoras(est));
     try { engancharRevision(est); } catch { /* (P1, 17/12) la tarjeta de la revisión nunca arrastra al resto */ }
     engancharGenerales(est);
+    // (N34-B) los codos por las vueltas dibujadas en Planos: ponerlos o volver a la regla fija
+    const bCodSi = $("btn-codos-usar"), bCodNo = $("btn-codos-fija");
+    if (bCodSi) bCodSi.addEventListener("click", () => codosCambia(est, true, bCodSi));
+    if (bCodNo) bCodNo.addEventListener("click", () => codosCambia(est, false, bCodNo));
     const chkLuz = $("luz-ref-on");
     if (chkLuz) chkLuz.addEventListener("change", async () => {
       try { await DB.cambiarEstimado(est.id, { usa_luz_ref: chkLuz.checked }); }
@@ -17065,6 +17248,19 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
          toma también al congelar, así que queda un número al que volver y la
          pantalla puede decir cuánto se ha movido desde entonces. */
       const foto = fotoParaGuardar(est);
+      /* (N34-B) El número que se guarda es el de ESTA pantalla. Si otro aparato cambió el estimado mientras tanto (los codos por
+         las vueltas, el factor, el escenario…), quedaría congelado un número que ya no es: se mira la fila de ahora y, si
+         con ella sale otro, no se guarda nada y se recarga. */
+      let fila;
+      try { fila = await DB.leerEstimado(est.id); }
+      catch (err) { avisar(esFalloDeRed(err) ? EST_SIN_SENAL : "No se pudo congelar: " + ((err && err.message) || err), true); return; }
+      if (!fila) { avisar(EST_NO_ESTA, true); return; }
+      const deAhora = fotoParaGuardar(Object.assign({}, est, fila));
+      if ((fila.estado || "borrador") !== est.estado || ["bid_final", "horas_final", "material_final"].some(k => deAhora[k] !== foto[k])) {
+        await recargarEstimador();
+        avisar(EST_CAMBIO, true);
+        return;
+      }
       /* (21/09) EL CANDADO NO PUEDE FALLAR EN SILENCIO. Si e11-resultado.sql no
          está corrido, las columnas bid_final/horas_final/material_final no
          existen: el guardado se caía, el catch se lo tragaba y la pantalla decía
@@ -17086,8 +17282,30 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         : `Congelado a cambios de renglón, pero el número no quedó guardado: a la base le faltan las columnas de la foto. Corre max-power-panel/docs/sql/e11-resultado.sql y vuelve a congelar.`, !conFoto);
     });
     if (btnDesc) btnDesc.addEventListener("click", async () => {
-      await DB.cambiarEstimado(est.id, { estado: "borrador" }).catch(() => {});
+      /* (N34-B) DE VUELTA A BORRADOR, LA FOTO SE BORRA. Se quedaba puesta, y como fotoDe la prefiere, «Convertir» sacaba el
+         contrato y los pagos con el número congelado de antes aunque la pantalla enseñara ya otro (medido: pantalla
+         $5,909.91, contrato $5,620.28). Al congelar o convertir otra vez se guarda la de ese momento.
+         Ese número no se puede volver a escribir a mano: si ya tenía resultado (es el del historial), si el cliente ya tiene la
+         propuesta (es el precio que se le dio) o si la cuenta de hoy da otro (cambiaron precios o reglas desde que se
+         congeló), se pregunta antes, con los números delante. */
+      const bf = Number(est.bid_final), habia = bf > 0, hoy = r2(c.bid), otro = habia && Math.abs(hoy - r2(bf)) >= 0.01;
+      if (habia && !propData) { try { await traerPropuestas(); } catch { /* sin poder mirarlas, se sigue */ } }
+      const mandada = habia ? propuestaMandada(est.id) : null;
+      if (habia && (est.resultado || mandada || otro)) {
+        const pregunta = (est.resultado ? `Este estimado ya está marcado como «${(RESULTADOS[est.resultado] || {}).nom || est.resultado}» con ${fmt(bf)}.` : `Está congelado en ${fmt(bf)}.`)
+          + (mandada ? ` La propuesta que ya ${mandada.firmada ? "firmó el cliente" : "mandaste"}${mandada.precio ? ` es de ${mandada.precio} y` : ""} no cambia.` : "")
+          + (otro ? ` La cuenta de hoy da ${fmt(hoy)}.` : "")
+          + ` Si vuelve a borrador, ese número se borra y no se puede volver a poner a mano: vale lo que dé la cuenta${est.resultado ? ", también en el historial" : ""}. ¿Seguir?`;
+        if (!await confirmar(pregunta, { si: "Volver a borrador" })) return;
+      }
+      try {
+        // solo si sigue congelado: si otro aparato ya lo hizo obra, no se le quita su número
+        const r = await DB.cambiarEstimadoEn(est.id, "congelado", Object.assign({ estado: "borrador" },
+          habia ? { bid_final: null, horas_final: null, material_final: null, cerrado_en: null } : {}));
+        if (Array.isArray(r) && !r.length) { await recargarEstimador(); avisar(EST_CAMBIO, true); return; }
+      } catch (err) { avisar(esFalloDeRed(err) ? EST_SIN_SENAL : "No se pudo: " + ((err && err.message) || err), true); return; }
       await recargarEstimador();
+      if (habia) avisar(`De vuelta a borrador: el número congelado (${fmt(bf)}) ya no cuenta; vale el de la pantalla`);
     });
     const btnFin = $("btn-est-terminado");
     if (btnFin) btnFin.addEventListener("click", () => { estimadoActivo = null; irHome(); avisar("Listo ✓"); });
@@ -17108,6 +17326,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       b.addEventListener("click", () => irCierre(Number(b.dataset.id)));
     });
 
+    /* (N34-B) Un BORRADOR con número guardado (se reabrió antes de que «Volver a borrador» lo borrara, o se marcó su resultado sin
+       congelarlo) sigue convirtiéndose con ese número, como siempre. Si en la pantalla sale otro, la pregunta lo dice. */
+    const ojoFoto = fo => est.estado !== "borrador" || fo.recalculado || Math.abs(r2(c.bid) - r2(fo.bid)) < 0.01 ? ""
+      : `\n\nOjo: en la pantalla sale ${fmt(r2(c.bid))}, pero el contrato va con el número guardado de antes, ${fmt(r2(fo.bid))}. Si quieres el de la pantalla, cancela y toca «Congelar» primero.`;
     const btnConv = $("btn-est-convertir");
     if (btnConv && est.proyecto_id && proyectos().find(x => x.id === est.proyecto_id)) btnConv.addEventListener("click", async () => {
       if (!await ceroDejaPasar()) return;
@@ -17116,7 +17338,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       const proy = proyectos().find(x => x.id === est.proyecto_id);
       // (23/09) con el número CONGELADO si lo hay: es el que se ofertó
       const fo = fotoDe(est, c), bid = r2(fo.bid);
-      if (!await confirmar(`¿Añadir "${est.nombre}" al proyecto "${proy.nombre}"?\n\nSube el contrato en ${fmt(bid)}${fo.recalculado ? "" : " (el número congelado)"}, suma ${r2(fo.horas)} h y el material, y crea un hito de pago único por el añadido.`)) return;
+      if (!await confirmar(`¿Añadir "${est.nombre}" al proyecto "${proy.nombre}"?\n\nSube el contrato en ${fmt(bid)}${fo.recalculado ? "" : " (el número congelado)"}, suma ${r2(fo.horas)} h y el material, y crea un hito de pago único por el añadido.${ojoFoto(fo)}`)) return;
       try {
         // el proyecto ya trae su dinero mapeado (contrato / presupuestoMateriales); null = sin fila de finanzas
         const hayFin = proy.contrato !== null && proy.contrato !== undefined;
@@ -17157,7 +17379,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       }
       const hitosN = hitosDePago(bid, ret, plan);
       const txtPagos = plan.pcts.length === 1 ? "un pago único al terminar" : `${plan.pcts.length} pagos (${plan.pcts.join(" / ")})`;
-      if (!await confirmar(`¿Convertir "${est.nombre}" en proyecto?\n\nSe crea con contrato ${fmt(bid)}${fo.recalculado ? "" : " (el número congelado)"}, horas estimadas, presupuesto de materiales, ${txtPagos}${ret ? " + la retención del " + Math.round(ret * 1000) / 10 + " % al cierre" : ""} y su alcance por puntos.\n\nPagos: ${plan.dePropuesta ? "los de la propuesta" : plan.deIA ? "los decidió la IA" : "regla de respaldo"}.`)) return;
+      if (!await confirmar(`¿Convertir "${est.nombre}" en proyecto?\n\nSe crea con contrato ${fmt(bid)}${fo.recalculado ? "" : " (el número congelado)"}, horas estimadas, presupuesto de materiales, ${txtPagos}${ret ? " + la retención del " + Math.round(ret * 1000) / 10 + " % al cierre" : ""} y su alcance por puntos.\n\nPagos: ${plan.dePropuesta ? "los de la propuesta" : plan.deIA ? "los decidió la IA" : "regla de respaldo"}.${ojoFoto(fo)}`)) return;
       const idNuevo = est.nombre.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
         .slice(0, 30) + "-" + Math.random().toString(36).slice(2, 6);
       try {
@@ -22057,6 +22279,12 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       },
       casaCuota(txt, pendientes) { return casaCuota(leeCuota(txt || ""), pendientes || []); },
       calcula(est) { return calcularEstimado(est); },
+      // (N34-B) la tarjeta de las vueltas dibujadas; sinDinero: como la vería quien no tiene permiso para ver dinero
+      vueltas(id, sinDinero) {
+        const est = (estData.estimados || []).find(e => e.id === id), u = usuario;
+        if (sinDinero) usuario = { nombre: "Prueba", rol: "campo", finanzas: false };
+        try { return tarjetaSegura(cardVueltasHTML, est, calcularEstimado(est)); } finally { usuario = u; }
+      },
       foto(est) { return fotoParaGuardar(est); },   // lo que congelar guarda (21/09)
       escenarios(empresa) { return escenariosDe(empresa).map(e => e.id); },
       escToca(empresa, actual) { return escenarioQueToca(empresa, actual); },

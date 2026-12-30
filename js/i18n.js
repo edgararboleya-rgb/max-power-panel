@@ -1981,6 +1981,9 @@
       if ((m = seg.match(/^ya venían ([\d.,]+) puestos a mano$/))) return m[1] + " already placed by hand";   // (F4, 09/12)
       if ((m = seg.match(/^y ([\d.,]+) por 100 ft en los ([\d.,]+) ft que no son corridas$/))) return `and ${m[1]} per 100 ft on the ${m[2]} ft that aren't runs`;
       if ((m = seg.match(/^y ([\d.,]+) más$/))) return `and ${m[1]} more`;
+      // (N34-B) los codos de más por las vueltas dibujadas en Planos
+      if ((m = seg.match(/^\+ ([\d.,]+) por las vueltas dibujadas en Planos \(([\d.,]+) para subir y bajar más lo dibujado, nunca menos de ([\d.,]+) por tirada\)$/)))
+        return `+ ${m[1]} for the bends drawn in Planos (${m[2]} for up and down plus what is drawn, never fewer than ${m[3]} per run)`;
       if ((m = seg.match(/^lo puesto a mano no se descuenta: hay ([\d.,]+) ft de (\S+) (PVC|GRS|ENT) sin tiradas$/)))
         return `what was placed by hand isn't subtracted: there are ${m[1]} ft of ${m[2]} ${m[3]} without runs`;
       return D[seg] !== undefined ? D[seg] : seg;
@@ -5351,6 +5354,56 @@
       "Add $1 from milestone $2 to the project's collected amount? (Its invoice was already paid, but “Collected” is below what this job's paid invoices add up to.)"],
     [/^Lo que falta son (\S+); de eso, (\S+) es comisión de tarjeta \(2\.99 %\)\.$/, "The missing amount is $1; of that, $2 is card processing fee (2.99%)."]
   );
+
+  // ── N34-B · los codos por las vueltas dibujadas en Planos: la tarjeta (antes y después), su aviso y sus mensajes
+  Object.assign(D, {
+    "Usar las vueltas dibujadas": "Use the drawn bends",
+    "Volver a la regla fija": "Back to the fixed rule",
+    "✓ Los codos van por las vueltas dibujadas": "✓ Elbows now follow the drawn bends",
+    "✓ De vuelta a la regla fija de los codos": "✓ Back to the fixed rule for elbows",
+    "El estimado cambió mientras tanto: no se guardó nada. Mira los números de ahora y tócalo otra vez.":
+      "The estimate changed in the meantime: nothing was saved. Check the current numbers and tap it again.",
+    "No se pudo leer el estimado; inténtalo otra vez": "Couldn't read the estimate; try again",
+    "la base no guardó el cambio": "the database didn't save the change",
+    "Ese estimado ya no está. Vuelve a la lista.": "That estimate is gone. Go back to the list.",
+    "Lo que cambia son sus couplings.": "What changes is its couplings.",
+    "Ya es una obra: esto es solo para que lo veas.": "It's already a job: this is just for you to see.",
+    "Cuenta las vueltas de 90° dibujadas más las de subir y bajar. No cuenta los offsets de 45°, las vueltas que caen en una caja ni los pisos de un riser.":
+      "Counts the drawn 90° bends plus the ones for going up and down. It doesn't count 45° offsets, bends that land on a box, or the floors of a riser.",
+    "Sin señal: no sé si se guardó. Cuando vuelva la señal, abre otra vez el estimado y mira la tarjeta de los codos antes de tocarla.":
+      "No signal: I don't know if it was saved. When the signal is back, open the estimate again and look at the elbows card before tapping it.",
+    "Corridas de tubo que mandó Planos:": "Conduit runs sent by Planos:"
+  });
+  {
+    const cod = n => `${n} ${n === "1" ? "elbow" : "elbows"}`, tir = n => `${n} ${n === "1" ? "run" : "runs"}`;
+    const VISTAS = String.raw`(\d+) codos? en (\d+) tiradas?`, MAS = String.raw`\+(\d+) codos?( · bid \$[\d,.]+ → \$[\d,.]+ \([+−]\$[\d,.]+\))?`;
+    const con = (re, f) => [re, s => f(s.match(re))];
+    REGLAS.push(
+      con(new RegExp(String.raw`^Vueltas dibujadas en Planos: ${VISTAS}\. Este estimado va con la regla fija de la tabla\. Con las vueltas dibujadas: ${MAS}\.$`),
+        m => `Bends drawn in Planos: ${cod(m[1])} in ${tir(m[2])}. This estimate uses the fixed rule from the table. With the drawn bends: +${cod(m[3])}${m[4] || ""}.`),
+      con(new RegExp(String.raw`^Vueltas dibujadas en Planos: ${VISTAS}\. Con ellas sale igual que con la regla fija\.$`),
+        m => `Bends drawn in Planos: ${cod(m[1])} in ${tir(m[2])}. With them it comes out the same as with the fixed rule.`),
+      con(new RegExp(String.raw`^Este estimado cuenta los codos por las vueltas dibujadas en Planos: ${MAS} contra la regla fija\.$`),
+        m => `This estimate counts elbows from the bends drawn in Planos: +${cod(m[1])}${m[2] || ""} against the fixed rule.`),
+      con(new RegExp(String.raw`^Este estimado cuenta los codos por las vueltas dibujadas en Planos: ${VISTAS}\. Sale igual que con la regla fija\.$`),
+        m => `This estimate counts elbows from the bends drawn in Planos: ${cod(m[1])} in ${tir(m[2])}. It comes out the same as with the fixed rule.`),
+      [/^Este estimado ya no es un borrador\. El bid pasa de (\$[\d,.]+) a (\$[\d,.]+)\. ¿Cambiarlo\?$/,
+        "This estimate is no longer a draft. The bid goes from $1 to $2. Change it?"],
+      con(/^La propuesta que ya (mandaste|firmó el cliente)(?: es de (\$[\d,.]+(?: \/ \$[\d,.]+)*) y)? no cambia\. El bid pasa de (\$[\d,.]+) a (\$[\d,.]+)\. ¿Cambiarlo\?$/,
+        m => `The proposal ${m[1] === "mandaste" ? "you already sent" : "the client already signed"}${m[2] ? ` is for ${m[2]} and` : ""} doesn't change. The bid goes from ${m[3]} to ${m[4]}. Change it?`),
+      [/^El codo de (.+) no está en el catálogo: no entra al bid\.$/, "The $1 elbow isn't in the catalog: it doesn't go into the bid."],
+      [/^Está congelado: para cambiarlo, vuélvelo a borrador\.$/, "It's frozen: to change it, move it back to draft."],
+      [/^Está congelado en (\$[\d,.]+): para cambiarlo, vuélvelo a borrador\.$/, "It's frozen at $1: to change it, move it back to draft."],
+      // «Volver a borrador» borra el número congelado, y «Convertir» dice cuándo va con uno guardado de antes
+      con(/^(?:Este estimado ya está marcado como «(.+?)» con|Está congelado en) (\$[\d,.]+)\.(?: La propuesta que ya (mandaste|firmó el cliente)(?: es de (\$[\d,.]+(?: \/ \$[\d,.]+)*) y)? no cambia\.)?(?: La cuenta de hoy da (\$[\d,.]+)\.)? Si vuelve a borrador, ese número se borra y no se puede volver a poner a mano: vale lo que dé la cuenta(, también en el historial)?\. ¿Seguir\?$/,
+        m => `${m[1] ? `This estimate is already marked “${D[m[1]] || m[1]}” at ${m[2]}.` : `It's frozen at ${m[2]}.`}${m[3] ? ` The proposal ${m[3] === "mandaste" ? "you already sent" : "the client already signed"}${m[4] ? ` is for ${m[4]} and` : ""} doesn't change.` : ""}${m[5] ? ` Today's math gives ${m[5]}.` : ""} If it goes back to draft, that number is deleted and can't be typed back in: what counts is whatever the math gives${m[6] ? ", in the history too" : ""}. Continue?`),
+      [/^De vuelta a borrador: el número congelado \((\$[\d,.]+)\) ya no cuenta; vale el de la pantalla$/, "Back to draft: the frozen number ($1) no longer counts; the one on screen does"],
+      [/^Ojo: en la pantalla sale (\$[\d,.]+), pero el contrato va con el número guardado de antes, (\$[\d,.]+)\. Si quieres el de la pantalla, cancela y toca «Congelar» primero\.$/,
+        "Heads up: the screen shows $1, but the contract uses the number saved earlier, $2. If you want the one on screen, cancel and tap “Freeze” first."],
+      con(/^Las vueltas de (.+?)(?: de la partida (.+))? que mandó Planos no cuadran con sus tiradas: esas tiradas van con la regla fija\.$/,
+        m => `The bends of ${m[1]}${m[2] ? ` in line item ${m[2]}` : ""} sent by Planos do not match its runs: those runs use the fixed rule.`)
+    );
+  }
 
   const sinPictoDeMas = (s, r) => {
     if (typeof r !== "string") return r;
