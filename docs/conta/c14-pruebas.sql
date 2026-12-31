@@ -153,6 +153,10 @@
 -- 44 la fila 160 del cierre cuenta a quien tiene nombre; el servicio sin
 --    nombre se dice aparte;
 -- 45 la fecha del pago: la del libro o la del banco, y el aviso 82;
+-- 49 (C-F61, 2-ene-2027) un jornal que trae un reembolso: apartado, el 1099
+--    cuenta solo lo repartido por horas (la devolución de un recibo no es
+--    servicio ni queda sin clasificar); un pago que es solo un reembolso no
+--    cuenta nada; y qué pasa si esa cuenta se pone entre las «por pagar»;
 -- Y el cierre de la suite:
 -- 46 con fichas, TIN, archivos, marcas y una hoja exportada, NINGÚN control
 --    de c2, c3, c4, c6, c8, c9, c10, c11 ni c12 pasa a rojo;
@@ -3473,6 +3477,126 @@ begin
     insert into _pruebas values (45, 'CON QUÉ FECHA CUENTA UN PAGO (▶ CPA): un Zelle del 30 de diciembre clasificado con diciembre ya cerrado se asienta en enero; de fábrica cuenta con la fecha de su asiento (el año nuevo) y el control avisa de que el banco dice otro año; con la configuración en «banco» cuenta en el año que dijo el banco, y los cuadres del reparto siguen en verde en los dos años',
       v_esp, v_obt, v_obt = v_esp);
   end if;
+end $$;
+
+-- 49. (C-F61, 2-ene-2027) UN JORNAL QUE TRAE UN REEMBOLSO. El Zelle a un
+--     ayudante trae sus horas (16 h a 25: 400.00) y la devolución de un
+--     recibo que pagó de su bolsillo (117.37). Repartido ENTERO por horas
+--     (lo de antes), el 1099 le cuenta 517.37: de más. Repartido apartando
+--     el reembolso (c10, marca 2027010201), el asiento lleva una línea a
+--     reembolsos a empleados por pagar —de balance, a su nombre— que NO es
+--     servicio: el 1099 cuenta 400.00, sus partes son las dos del jornal, y
+--     nada queda «sin clasificar». Un pago que es SOLO un reembolso no
+--     cuenta nada. Deshecho, cero. (Con el c14 o el c10 de antes, falla.)
+--     Y lo que se sabe: si alguien pusiera esa cuenta entre las «cuentas
+--     por pagar» del 1099 (de fábrica no está: 2010 y 2020), la devolución
+--     saldría «sin clasificar» —a la vista, no contada como servicio—: el
+--     arreglo de pegar se niega con esa configuración.
+do $$
+declare
+  v_obt text; v_m uuid; v_m2 uuid; v_j jsonb; r jsonb; r2 jsonb; v_p uuid := pg_temp.c14('p1')::uuid; v_txt text; v_c text; a text; b text; c text; d text; e text; g text;
+  v_d1 date := pg_temp.c14_d(5); v_d2 date := pg_temp.c14_d(7); v_op jsonb; v_cpp text[];
+  v_nom text := 'UN JORNAL QUE TRAE UN REEMBOLSO (C-F61): repartido entero por horas el 1099 cuenta el Zelle entero (de más); apartando el '
+                'reembolso (una línea a reembolsos a empleados por pagar, de balance) cuenta solo lo repartido por horas, sus partes son '
+                'las del jornal y nada queda sin clasificar; un pago que es solo un reembolso no cuenta nada; deshecho, cero; y con esa '
+                'cuenta puesta entre las «cuentas por pagar» del 1099 (de fábrica no está) la devolución sale «sin clasificar», a la vista';
+  v_esp text := 'entero por horas (lo de antes): servicio 517.37, tarjeta 0.00, sin clasificar 0.00, no servicio 0.00 | apartando el reembolso: '
+                'servicio 400.00, tarjeta 0.00, sin clasificar 0.00, no servicio 0.00; sus partes: 2, las 2 por jornal y en efectivo, y '
+                'suman 400.00 | un pago que es solo un reembolso (50.00): servicio 400.00, sin clasificar 0.00; partes de ese pago: 0 | de fábrica '
+                'esa cuenta no está entre las cuentas por pagar del 1099: no está | si se pusiera: servicio 400.00, sin clasificar 167.37 | '
+                'deshechos los dos: servicio 0.00, sin clasificar 0.00';
+begin
+  if pg_temp.c14('hay_c10') <> 'true' or to_regprocedure('public.fn_jornal_aplicar(uuid,date,date,text,jsonb)') is null then
+    insert into _pruebas values (49, v_nom, v_esp, 'omitida: el jornal (c10) no está en esta base', null); return;
+  end if;
+  if pg_temp.c14_omitir(49, v_nom, v_esp, true, true) then return; end if;
+  if to_regprocedure('public.fn_jornal_reembolsos(uuid)') is null then
+    insert into _pruebas values (49, v_nom, v_esp, 'esta base tiene el c10 de antes del 2-ene-2027 (no está el reembolso dentro del pago): pega el '
+      'arreglo 2027-01-02-reembolso-dentro-del-jornal.sql y corre esto otra vez', false);
+    return;
+  end if;
+  begin
+    perform pg_temp.c14_sembrar(true);
+    perform pg_temp.c14_ser('editor');
+    select pc.cuenta into v_c from puente_cuentas pc where pc.rol = 'reembolso_empleado';
+    insert into costos_equipo (usuario_id, costo_hora) values (v_p, 25) on conflict (usuario_id) do update set costo_hora = excluded.costo_hora;
+    insert into horas (id, fecha, usuario_id, proyecto_id, fase, horas, co, notas) overriding system value values
+      (-1410000091, v_d1, v_p, 'c14-prueba-a', null, 8, null, 'c14-pruebas'),
+      (-1410000092, v_d2, v_p, 'c14-prueba-b', null, 8, null, 'c14-pruebas');
+    -- dos recibos que pagó de su bolsillo (como c10-pruebas: por el efectivo, que dentro de la prueba se manda a «reembolso»)
+    set constraints trg_puente_recibos_despues immediate;
+    perform fn_mapeo_categoria('material', '5100');
+    perform fn_mapeo_metodo_pago('efectivo', 'reembolso');
+    insert into recibos (id, proyecto_id, ruta, total, proveedor, estado, autor_id, creado, fecha, categoria, num_recibo, metodo_pago)
+    overriding system value values
+      (-1410000091, 'c14-prueba-a', 'recibos/c14-pruebas/91.jpg', 117.37, 'C14 PRUEBA FERRETERIA', 'leido', v_p,
+       (v_d1 + time '12:00') at time zone 'America/New_York', v_d1, 'material', 'C14-91', 'efectivo'),
+      (-1410000092, 'c14-prueba-b', 'recibos/c14-pruebas/92.jpg', 50.00, 'C14 PRUEBA FERRETERIA', 'leido', v_p,
+       (v_d2 + time '12:00') at time zone 'America/New_York', v_d2, 'material', 'C14-92', 'efectivo');
+    if (select count(*) from fn_jornal_reembolsos(v_p) q where q.clase = 'recibo' and q.recibo_id in (-1410000091, -1410000092) and q.por_pagar = q.total) <> 2 then
+      raise exception 'c14-pruebas: los recibos de prueba no entraron al libro como reembolso';
+    end if;
+    perform pg_temp.c14_ser('dueno');
+    perform fn_jornal_persona(jsonb_build_object('usuario_id', v_p, 'patron', '\mPRUEBA ZZELI\M'));
+    perform pg_temp.c14_ser('editor');
+    v_m := pg_temp.c14_cargo('c14-t49', pg_temp.c14_d(12), 517.37, 'Zelle payment to C14 PRUEBA ZZELI');
+    v_m2 := pg_temp.c14_cargo('c14-t49-2', pg_temp.c14_d(12), 50.00, 'Zelle payment to C14 PRUEBA ZZELI 2');
+    select fn_jornal_texto(m.desc_norm, m.memo) into v_txt from movimientos_banco m where m.id = v_m;
+    perform set_config('mx_jornal.escribe', 'jornal_personas', true);
+    update jornal_personas jp set activa = false where jp.activa and jp.usuario_id <> v_p and v_txt ~* jp.patron;
+    perform set_config('mx_jornal.escribe', '', true);
+    -- (a) entero por horas, como hasta hoy
+    perform pg_temp.c14_ser('dueno');
+    v_j := fn_jornal_propuesta(v_m, v_d1, v_d2, '{}'::jsonb);
+    r := fn_jornal_aplicar(v_m, v_d1, v_d2, v_j->>'visto', jsonb_build_object('motivo', 'C14 PRUEBA: entero por horas'));
+    perform pg_temp.c14_ser('editor');
+    a := split_part(pg_temp.c14_fila(null, null, 'empleado:' || v_p::text), ' | ', 1);
+    perform pg_temp.c14_ser('dueno');
+    perform fn_jornal_deshacer((r->>'reparto_id')::uuid, 'C14 PRUEBA: traía un reembolso');
+    -- (b) apartando el reembolso
+    v_op := jsonb_build_object('motivo', 'C14 PRUEBA: apartando el reembolso', 'reembolso', jsonb_build_array(jsonb_build_object('recibo', -1410000091)));
+    v_j := fn_jornal_propuesta(v_m, v_d1, v_d2, v_op);
+    r := fn_jornal_aplicar(v_m, v_d1, v_d2, v_j->>'visto', v_op);
+    perform pg_temp.c14_ser('editor');
+    b := split_part(pg_temp.c14_fila(null, null, 'empleado:' || v_p::text), ' | ', 1);
+    -- (las partes de ESTE asiento: el primer reparto y su reverso también salen en el cálculo, y se anulan)
+    select b || format('; sus partes: %s, las %s por jornal y en efectivo, y suman %s', count(*),
+                       count(*) filter (where p.via = 'jornal' and p.medio = 'efectivo' and p.clase = 'servicio'), sum(p.monto))
+      into b from fn_subs_calculo() p
+     where p.tercero_tipo = 'empleado' and p.tercero_id = v_p::text and p.asiento_id = (r->'asiento'->>'id')::uuid;
+    -- (c) un pago que es solo un reembolso
+    perform pg_temp.c14_ser('dueno');
+    v_op := jsonb_build_object('motivo', 'C14 PRUEBA: solo el reembolso', 'reembolso', jsonb_build_array(jsonb_build_object('recibo', -1410000092)));
+    v_j := fn_jornal_propuesta(v_m2, v_d1, v_d2, v_op);
+    r2 := fn_jornal_aplicar(v_m2, v_d1, v_d2, v_j->>'visto', v_op);
+    perform pg_temp.c14_ser('editor');
+    select format('servicio %s, sin clasificar %s', x.pagado_servicio::numeric(14,2), x.sin_clasificar::numeric(14,2)) into c
+      from fn_subs_1099(pg_temp.c14_anio()) x where x.clave = 'empleado:' || v_p::text;
+    c := c || format('; partes de ese pago: %s', (select count(*) from fn_subs_calculo() p where p.asiento_id = (r2->'asiento'->>'id')::uuid));
+    -- (d) la configuración: de fábrica esa cuenta no está entre las cuentas por pagar; y si se pusiera
+    select x.cuentas_por_pagar into v_cpp from subs_config x where x.id = 1;
+    d := case when v_c = any (v_cpp) then 'ESTÁ' else 'no está' end;
+    perform pg_temp.c14_ser('dueno');
+    perform fn_subs_config(jsonb_build_object('cuentas_por_pagar', to_jsonb(v_cpp || v_c)));
+    perform pg_temp.c14_ser('editor');
+    select format('servicio %s, sin clasificar %s', x.pagado_servicio::numeric(14,2), x.sin_clasificar::numeric(14,2)) into e
+      from fn_subs_1099(pg_temp.c14_anio()) x where x.clave = 'empleado:' || v_p::text;
+    perform pg_temp.c14_ser('dueno');
+    perform fn_subs_config(jsonb_build_object('cuentas_por_pagar', to_jsonb(v_cpp)));
+    perform fn_jornal_deshacer((r->>'reparto_id')::uuid, 'C14 PRUEBA: se deshace');
+    perform fn_jornal_deshacer((r2->>'reparto_id')::uuid, 'C14 PRUEBA: se deshace');
+    perform pg_temp.c14_ser('editor');
+    select format('servicio %s, sin clasificar %s', coalesce(max(x.pagado_servicio), 0)::numeric(14,2), coalesce(max(x.sin_clasificar), 0)::numeric(14,2)) into g
+      from fn_subs_1099(pg_temp.c14_anio()) x where x.clave = 'empleado:' || v_p::text;
+    v_obt := format('entero por horas (lo de antes): %s | apartando el reembolso: %s | un pago que es solo un reembolso (50.00): %s | de fábrica esa '
+                    'cuenta no está entre las cuentas por pagar del 1099: %s | si se pusiera: %s | deshechos los dos: %s', a, b, c, d, e, g);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c14_ser('editor');
+  insert into _pruebas values (49, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- 46. Con fichas, sus terceros, un TIN, sus archivos, marcas, el umbral, la
