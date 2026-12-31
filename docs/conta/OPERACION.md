@@ -56,13 +56,10 @@ El orden es siempre el mismo:
    semanal automatizado a Storage: eso lo arma Edgar en Supabase, no está en
    este repo). Restaurar es volver a un momento anterior de TODA la base: el
    libro, el banco, las conciliaciones, los cierres, todo coherente. Después
-   de restaurar, lo primero: comprobar que el libro es el mismo (§3.1) y,
-   después, `select * from fn_verificar_cadena();` → los 10 en `true`, y
-   `select * from fn_cierre_pegado();` para ver en qué quedó el cierre. Si
-   algo sale en rojo, no se toca: se avisa. (Una sola excepción, que §3.1
-   explica: recién restaurada una copia, el control «triggers» sale en rojo
-   porque sus marcas son de la base vieja; se vuelven a sellar DESPUÉS de
-   comprobar la huella.)
+   de restaurar, lo primero: `select * from fn_verificar_cadena();` → los 10
+   en `true`, y `select * from fn_cierre_pegado();` para ver en qué quedó el
+   cierre. Si algo sale en rojo, no se toca: se avisa (la Fase 15 ensaya la
+   restauración de verdad).
 2. **El export del cierre es el ancla, no la copia para restaurar.** Cada
    cierre deja en el bucket `cierres/AAAA-MM/` el mayor en CSV y el PDF, con
    su sha256 y el **hash del mayor**. Con eso se comprueba que lo restaurado
@@ -80,106 +77,6 @@ Lo que nunca se hace al restaurar: «arreglar» a mano los asientos que faltan
 después de volver a un respaldo viejo. Lo que entró después del respaldo se
 vuelve a importar del banco (Plaid lo trae otra vez; un QFX se vuelve a subir)
 y los tickets se vuelven a leer. El libro se rehace por sus caminos, no a mano.
-
-### 3.1. Después de restaurar una copia: comprobar que el libro es el mismo
-
-**Con qué.** Con `docs/conta/consultas/huella-del-libro.sql`. Es una consulta
-que solo lee: se pega entera en el SQL Editor, Run, y sale una tabla corta
-(unas 200 filas) **sin nombres de nadie ni montos**: cuántos asientos y
-líneas tiene cada mes, y una «huella» de cada cosa (una ristra de letras y
-números que cambia entera si cambia un centavo, una fecha o una regla). Las
-tres últimas filas son el resumen.
-
-**Cuándo.**
-
-- **Cada vez que cierras un mes** (y cuando quieras): córrela en la base de
-  siempre y guarda el resultado (Export → CSV) con los papeles del cierre. Es
-  lo que tendrás para comparar el día en que la base de siempre ya no esté.
-- **En el ensayo de cada mes** (`tools/respaldo/RESTAURAR.md`, parte B),
-  después de su paso 4.
-- **El día malo** (parte C de ese mismo archivo), antes de volver a trabajar
-  en la base nueva.
-
-**Los pasos.**
-
-1. En la base de siempre: pegar la consulta, Run, guardar el CSV. (Si la base
-   de siempre ya no existe, vale la última huella guardada.)
-2. En la base restaurada, **antes de tocarle nada**: lo mismo.
-3. Comparar las dos últimas filas, letra por letra: **HUELLA DE LOS MESES
-   CERRADOS** y **HUELLA TOTAL**.
-4. Si coinciden, poner lo que no vuelve solo (la lista de abajo) y correr la
-   consulta otra vez: ahora también tiene que coincidir la fila **LO QUE SE
-   PONE A MANO**.
-5. Solo entonces, volver a sellar las marcas de la base nueva (las marcas son
-   lo que la app usa para avisar si alguien le cambia un candado; las de la
-   copia son de la base vieja):
-
-   ```sql
-   select fn_libro_huellas_sellar('restauracion') as libro,
-          fn_estados_huellas_sellar()              as estados,
-          fn_banco_huellas_sellar()                as banco;
-   ```
-
-6. `select * from fn_verificar_cadena();` → los 10 en `true`.
-
-El orden importa: la huella se mira **antes** de sellar. Sellar es decirle a
-la app «así como está ahora, está bien»; si a la copia le faltara un candado
-y se sellara sin mirar, la app ya no avisaría.
-
-**Qué significa lo que sale.**
-
-| Lo que ves | Qué quiere decir | Qué se hace |
-|---|---|---|
-| Las dos huellas del final son iguales | La copia es el mismo libro, con los mismos candados | Seguir con el paso 4 |
-| La TOTAL cambia, la de LOS MESES CERRADOS no, y en la base de siempre se trabajó después de la copia | Lo normal: hay asientos nuevos en el mes abierto | Mirar que no cambie ninguna fila «4 estructura» ni ninguna «1 libro por período» de un mes cerrado |
-| Cambia la fila «1 libro por período» de un mes cerrado | Ese mes no es el que se cerró | No se usa esa copia: se prueba con una anterior y se avisa |
-| «2 cadena · enlaces» trae `enlaces_rotos`, `huecos` o `descuadrados` distinto de 0 | El libro está roto por dentro | No se toca nada: se avisa |
-| Cambia una fila «3 tablas» | Esa tabla no tiene lo mismo (la fila dice cuál y cuántas filas) | Si no es por trabajo posterior a la copia, se avisa |
-| Cambia una fila «4 estructura» | Falta, sobra o cambió un candado: una función, un trigger, una regla de seguridad, un permiso | **No se sella.** Se avisa; lo habitual es que falte pegar una capa |
-| Las filas «5 se pone a mano» salen distintas recién restaurada | Lo esperado: es lo que no viaja con la copia | La lista de abajo |
-| «quién mira» dice `ve_todas_las_filas=NO` | Se corrió con un usuario que no ve todo: lo que salió no vale | Correrla en el SQL Editor |
-| No aparecen las filas «HUELLA…» al final | El editor cortó el resultado | Abajo, elegir «No limit» y Run otra vez |
-| Recién restaurada, `fn_verificar_cadena()` trae «triggers» en rojo (y «protecciones» en el banco y en los estados) | Esperado: las marcas son de la base vieja | El paso 5, después de comprobar la huella |
-
-**Lo que NO vuelve con la copia y la contabilidad necesita.** Cómo se pone
-cada cosa está en `tools/respaldo/RESTAURAR.md`, parte C; aquí va qué deja de
-funcionar si falta, para saber qué mirar:
-
-- **Las tareas programadas** (traer el banco, la rutina del contador de la
-  mañana y de la tarde, la ronda de cada mañana, los jornales, la Bandeja, el
-  repaso de Stripe). Sin ellas nada da error: simplemente dejan de llegar
-  movimientos y la ronda no corre. Vienen en el archivo `cron.sql` de la copia.
-- **Las llaves del Vault.** La copia trae solo sus nombres
-  (`vault-nombres.txt`), nunca sus valores. Las de las rutinas (banco,
-  contador y Stripe) se ponen nuevas, y **el mismo valor** va en el secreto
-  de la función de borde que le toca: si no coinciden, la tarea corre pero
-  la función la rechaza. Las del banco no se pueden reponer: **hay que
-  volver a conectar cada banco desde la app** (mientras tanto, el archivo
-  del banco se sube a mano).
-- **Las funciones de borde (Edge Functions) y sus secretos**: sin ellas no se
-  trae el banco, no se leen los tickets, no entra Stripe y no salen los
-  correos.
-- **Los archivos de Storage** (tickets, PDF de los cierres, facturas
-  emitidas). No van en la copia de la base: vuelven con la copia de archivos.
-  La huella solo ve la lista; que estén se comprueba abriendo tres: un
-  ticket, el PDF de un cierre y una factura.
-- **Dos ajustes que ningún otro papel menciona** y que se pierden al
-  restaurar en un proyecto nuevo:
-  - **La puerta del código del teléfono.** Hay que volver a pegar
-    `docs/conta/s1-mfa.sql`. Sin eso la app funciona igual, pero deja de
-    exigir el código. En la huella se ve en la fila «rol authenticator»: sus
-    ajustes tienen que incluir `pgrst.db_pre_request`.
-  - `alter role authenticated set jit = off;` (lo pone c4; sin él, los
-    estados financieros tardan de más en abrir en la app).
-- **El usuario de las copias** (`respaldo`): para que la base nueva se siga
-  copiando cada noche (RESTAURAR.md, parte C, punto 8).
-
-La consulta está probada con una base inventada (`pruebas/conta/restaurar/`):
-se vuelca como la vuelca el respaldo, se restaura en un Postgres vacío y la
-huella sale idéntica; más de treinta cambios hechos a escondidas, uno a uno,
-la cambian. **En la base de verdad todavía no se ha corrido**: la primera vez
-que la corras, guarda lo que salga; si diera un error, no es del libro
-(solo lee) y se avisa.
 
 ## 4. Si la ronda sale en rojo
 
@@ -517,35 +414,8 @@ Hay tres formas. La app pone el número; usted nunca lo escribe.
 **Antes de facturar un hito que viene de 2026.** La app solo sabe que un hito
 ya se facturó si esa factura está en la ficha de la obra **y unida a su hito**.
 Una factura hecha dentro de QuickBooks que no esté así no cuenta: la app
-dejaría facturar el hito otra vez, y el cliente recibiría dos facturas por lo
-mismo.
-
-**Lo que el borrador avisa (con el arreglo del 31 de diciembre).** Para que
-salgan estos avisos hacen falta dos cosas, en este orden: la app nueva
-publicada (en cada teléfono y computadora se cierra y se abre otra vez), y
-después el archivo `docs/conta/arreglos/2026-12-31-hito-quiza-ya-cobrado.sql`
-pegado en el SQL Editor. Hasta entonces la app no avisa de nada de esto. Con
-las dos cosas puestas, al abrir el borrador de un hito la app mira las facturas
-de esa obra hechas fuera de la app y «Cobrado», y lo dice (los textos y qué
-hacer con cada uno, en §8.3):
-
-- en **rojo**, si en la obra hay una factura hecha fuera de la app, sin unir a
-  ningún hito, por el mismo monto que este hito (un dólar arriba o abajo). No
-  deja emitir hasta que usted marque «Ya miré en QuickBooks: no es este hito»;
-- en **amarillo**, si hay una factura de fuera que cobra más que el hito (pudo
-  llevar varias cosas juntas), o si «Cobrado» de la obra no cuadra con sus
-  facturas por un monto que alcanza para este hito.
-
-**Lo que la app no ve.** Estos avisos ayudan, pero no sustituyen mirar:
-
-- una factura que está en QuickBooks y **no** está en la ficha de la obra;
-- una factura de fuera por **menos** que el hito (un abono, un pago parcial);
-- y al revés: una factura suelta que es de otra cosa (un extra) hace salir el
-  aviso aunque el hito no se haya facturado. Ese aviso no se apaga solo: sale
-  cada vez que prepare un hito de ese monto o menor en esa obra. El amarillo
-  no frena; el rojo pide la casilla cada vez.
-
-Por eso, con avisos o sin ellos, la primera vez que facture una obra en enero:
+dejaría facturar el hito otra vez, y **ningún aviso lo diría**. Por eso, la
+primera vez que facture una obra en enero:
 
 1. Abra la ficha de la obra y toque la pestaña **Dinero**.
 2. Mire si sale la señal roja «Cobrado no cuadra». Si sale, pare:
@@ -554,10 +424,6 @@ Por eso, con avisos o sin ellos, la primera vez que facture una obra en enero:
    - si le **sobra** dinero (pasa de todas las facturas juntas), puede faltar
      en la ficha una factura de QuickBooks. Si en esa obra usó «Ya cobré sin
      factura», puede ser por eso, y entonces está bien.
-   - **Cuidado al usar «Ya cobré sin factura» en un hito cuyo dinero ya está
-     dentro de «Cobrado»:** la app pregunta «¿Le sumo $… a lo cobrado del
-     proyecto?». Conteste que **no**. Si dice que sí, ese dinero queda contado
-     dos veces.
 3. En QuickBooks, mire las facturas de ese cliente. ¿Alguna lleva dentro el
    trabajo de ese hito, aunque sea junto con otras cosas?
 4. En Contabilidad → Facturas → «Por facturar», mire los hitos de la obra. El
@@ -590,10 +456,6 @@ hacerlo igual.
    recuadro de la obra.
 4. Toque **«Emitir la factura»**, marque «La revisé y se emite así» y toque
    **«Emitir»**.
-   - Si el borrador traía el aviso rojo de la factura hecha fuera de la app,
-     sale además la casilla **«Ya miré en QuickBooks: no es este hito»**.
-     Márquela solo después de abrir esa factura en QuickBooks y ver que cobra
-     otra cosa. Si cobra este hito, no emita: tire el borrador y avísenos.
    - Debe ver «Emitida la factura MXP-2027-…».
 
 Solo se factura un hito pendiente. Uno ya facturado o cobrado no enseña el
@@ -653,9 +515,7 @@ Si él la pide, toque «Cambiar» en el borrador y escríbala en «Dirección»,
 
 ### 8.3. Los avisos del borrador
 
-En rojo frenan: el botón «Emitir la factura» queda apagado. Dos rojos son
-distintos: el del texto en español y el de la factura hecha fuera de la app
-dejan el botón encendido y se confirman con una casilla al emitir. En amarillo
+En rojo frenan: el botón «Emitir la factura» queda apagado. En amarillo
 solo avisan. Si no hay ninguno, dice «Nada lo frena: se puede emitir.»
 
 | El aviso dice… | Qué hacer |
@@ -667,12 +527,6 @@ solo avisan. Si no hay ninguno, dice «Nada lo frena: se puede emitir.»
 | «La regla de ingreso de su tipo de obra … no está confirmada…» (en «Por facturar») | No se puede emitir en ese tipo de obra. Avísenos. |
 | «Es a un contratista y va sin retención…» (amarillo) | Si no le retienen, siga. Si la obra tiene un hito «Retainage», siga también: la retención tiene que quedar en 0 (§8.2). |
 | «El PDF no sabe escribir…» (amarillo; desde la versión 331) | Un texto trae un signo que saldría como «?» (regla 6). El aviso dice cuál y dónde está. Cámbielo antes de emitir. |
-| «En esta obra hay una factura hecha fuera de la app (en QuickBooks) por el mismo monto que este hito y que no está unida a ningún hito…» (rojo; con el arreglo del 31-dic) | El aviso da el número, la fecha y el monto de esa factura. Ábrala en QuickBooks. Si cobra este hito, **no emita**: «Tirar el borrador» y avísenos para unir esa factura a su hito. Si cobra otra cosa, emita y marque «Ya miré en QuickBooks: no es este hito». Si esa casilla no sale, ese aparato tiene la app de antes: ciérrela y ábrala otra vez. |
-| «…una factura hecha fuera de la app (en QuickBooks) que no está unida a ningún hito y cobra tanto como este hito o más…» (amarillo) | Mírela en QuickBooks. Si lleva dentro este hito, junto con otras cosas, no emita y avísenos. Si es de otra cosa, siga. |
-| «…una factura hecha fuera de la app (en QuickBooks) que cobra más que el hito al que está unida, y lo que sobra alcanza para este hito…» (amarillo) | Lo mismo: mírela en QuickBooks. Si juntó varios hitos y este va dentro, no emita y avísenos. Si no, siga. |
-| ««Cobrado» de esta obra dice … y sus facturas ya cobradas suman …: faltan … por contar…» (amarillo) | A «Cobrado» le falta dinero. En la ficha de la obra (Dinero), mire que este hito no esté ya cobrado dentro de otra factura, y ponga «Cobrado» al día: con eso el aviso deja de salir. |
-| ««Cobrado» de esta obra dice … y todas sus facturas juntas suman …: sobran … que entraron sin ninguna factura en la ficha…» (amarillo) | Entró dinero que no tiene factura en la ficha. Si es de este hito, no lo facture: márquelo con «Ya cobré sin factura» y, cuando pregunte si lo suma a lo cobrado, diga que **no** (ya está contado). Si es de una factura que solo está en QuickBooks, avísenos para ponerla en la ficha. Si «Cobrado» está mal, corríjalo. |
-| Al emitir: «No se emitió nada: en esta obra hay una factura hecha fuera de la app (en QuickBooks) por el mismo monto que este hito…» | Esa factura apareció en la ficha mientras usted tenía el borrador abierto. No se emitió nada. El borrador ya trae el aviso rojo: haga lo que dice y vuelva a emitir. |
 | Aparece el botón «Refrescar el borrador» | Algo de la obra cambió desde que se hizo el borrador. Tóquelo y vuelva a mirar. |
 | Al emitir, un mensaje de que ya no es lo que vio | Vuelva a mirar el borrador y emita otra vez. No se emitió nada. |
 

@@ -10,34 +10,6 @@
 -- emitida, ni la serie). Después se pega c11-pruebas.sql. No depende de
 -- c12 ni c12 de ella.
 --
--- 31-dic-2026 (C-F54: el hito que quizá ya se facturó, o se cobró, en
--- QuickBooks). Hasta el corte se facturó por QuickBooks, y una factura de
--- allá puede cobrar un hito que en la ficha sigue «por facturar»: al
--- emitirlo desde la app el cliente recibiría dos facturas por lo mismo.
--- Ahora, al abrir el borrador de un hito, fn_emision_revisar mira las
--- facturas de esa obra que no salieron de la app y «Cobrado», y avisa:
---   · EN ROJO (frena) si hay una, sin hito, por el mismo monto que el hito
---     (± $1) y no la explica otro hito ya marcado: quiza_ya_facturado. Se
---     emite igual marcando en el diálogo «Ya miré en QuickBooks: no es este
---     hito» (fn_emision_emitir: p_opciones {quickbooks_revisado: true}); sin
---     eso, MX011.
---   · EN ÁMBAR (no frena): una de fuera sin hito que cobra tanto como el
---     hito o más (factura_sin_hito); una unida a OTRO hito que cobra más
---     que él, y lo que sobra alcanza (factura_cobra_de_mas); y «Cobrado» de
---     la obra por debajo de sus facturas cobradas, o por encima de todas
---     (cobrado_corto, cobrado_sin_factura), cuando la diferencia alcanza
---     para el hito y la obra tiene contrato puesto.
--- Solo cambian fn_emision_revisar y fn_emision_emitir (la opción nueva y su
--- MX011), y fn_emision_precondiciones pide además la columna «cobrado» de
--- finanzas_proyecto (la capa ahora la lee); ninguna tabla, ni
--- v_emision_control (16 filas), ni otra función.
--- No avisa de un abono ni de una factura de fuera por MENOS que el hito: eso
--- se mira a mano (docs/conta/consultas/2026-12-31-antes-del-corte.sql, parte
--- 4, y docs/conta/OPERACION.md §8.2). En producción va con
--- docs/conta/arreglos/2026-12-31-hito-quiza-ya-cobrado.sql, y DESPUÉS de
--- publicar la app (js/conta.js pinta la casilla): con la app vieja el aviso
--- en rojo deja el botón apagado hasta cerrar la app y volver a abrirla.
---
 -- 9-dic-2026 (C-P3 paquete B: «cobrado» y «pagada» después del corte). Una
 -- sola cosa cambia aquí: EL CONTROL 64 mira también el hito. Además de la
 -- factura de la app cobrada entera en el libro y sin marcar en la ficha,
@@ -878,15 +850,6 @@
 --     si un texto PARECE español (palabras y signos) y entonces no emite
 --     hasta que Edgar lo cambie o confirme que está bien así
 --     (idioma_revisado). Es una ayuda, no una garantía.
---   · EL HITO QUE QUIZÁ YA SE FACTURÓ EN QUICKBOOKS (31-dic, C-F54). La base
---     no sabe qué cobra una factura hecha fuera de la app: mira si en la
---     obra hay una, sin hito, por el monto del hito que se va a facturar, y
---     entonces no emite hasta que Edgar confirme que la miró en QuickBooks
---     y no es ese hito (quickbooks_revisado). Lo demás que huele a lo mismo
---     (una factura de fuera que cobra más que su hito, «Cobrado» que no
---     cuadra con las facturas) se dice y no frena. También es una ayuda, no
---     una garantía: una factura de fuera por MENOS que el hito (un abono,
---     una parte) no levanta ningún aviso; eso se sigue mirando a mano.
 --   · EL CORTE TIENE VUELTA ATRÁS mientras no haya una factura viva: solo
 --     las emitidas y SIN ANULAR impiden poner el corte después de su fecha
 --     (una emisión de prueba, anulada, no lo clava). Y mover el corte de
@@ -972,10 +935,7 @@
 --                                                    su hito, cuál la sustituyó)
 --   fn_emision_descartar(p_documento uuid)           tirar un borrador
 --   fn_emision_emitir(p_documento uuid, p_visto text, p_opciones jsonb)
---                                                    (p_opciones: idioma_revisado
---                                                    y, desde el 31-dic,
---                                                    quickbooks_revisado;
---                                                    devuelve además
+--                                                    (devuelve además
 --                                                    saltados y aviso si la
 --                                                    serie saltó un número, y
 --                                                    soltadas si una anulada
@@ -991,16 +951,6 @@
 -- hito_factura_anulada, no frena (y no sale si el hito tiene una factura
 -- viva, o si la ficha lo sigue teniendo como facturado: ahí el que sale, y
 -- frena, es hito_facturado o hito_marcado_facturado, que nombra la anulada).
--- (31-dic, C-F54) Dos avisos que frenan se levantan AL EMITIR con una casilla
--- del diálogo, cada uno con la suya: en_espanol (idioma_revisado) y
--- quiza_ya_facturado (quickbooks_revisado). Con solo esos en rojo el botón
--- «Emitir la factura» sigue encendido; con cualquier otro en rojo, no. Una
--- pantalla de antes del 31-dic no conoce la segunda casilla: deja el botón
--- apagado, y por eso el texto del aviso dice «si esa casilla no te sale,
--- cierra la app y vuelve a abrirla». La frase de la casilla («Ya miré en
--- QuickBooks: no es este hito») está escrita en dos sitios, js/conta.js y el
--- texto de quiza_ya_facturado: pruebas/conta/pantalla.js comprueba que son
--- la misma.
 -- LO QUE LA PANTALLA DE HOY NO TIENE (se dice aquí para quien la toque): un
 -- documento anulado en el libro y sin cerrar aquí le llega con estado
 -- «anulada», y en una anulada la pantalla no ofrece «Anular»: cerrar esa
@@ -1071,7 +1021,7 @@ begin
                  ('hitos', 'id'), ('hitos', 'proyecto_id'), ('hitos', 'titulo'), ('hitos', 'condicion'), ('hitos', 'monto'),
                  ('hitos', 'estado'), ('hitos', 'orden'), ('hitos', 'es_deposito'),
                  ('proyectos', 'id'), ('proyectos', 'nombre'), ('proyectos', 'tipo'), ('proyectos', 'estado'), ('proyectos', 'cliente'),
-                 ('finanzas_proyecto', 'proyecto_id'), ('finanzas_proyecto', 'contrato'), ('finanzas_proyecto', 'cobrado'),
+                 ('finanzas_proyecto', 'proyecto_id'), ('finanzas_proyecto', 'contrato'),
                  ('estimados', 'id'), ('estimados', 'proyecto_id'), ('estimados', 'retencion_pct'), ('estimados', 'estado'),
                  ('perfiles', 'rol'), ('perfiles', 'activo'),
                  ('contadores', 'serie'), ('contadores', 'ultimo'),
@@ -2430,16 +2380,6 @@ declare
   v_dest jsonb;
   v_viva boolean := false;
   v_uni  text;
-  -- (31-dic, C-F54: las cuentas de «este hito quizá ya se facturó o se cobró fuera de la app»)
-  v_np   int;
-  v_n2   int;
-  v_ec   int;
-  v_n3   int;
-  v_txt2 text;
-  v_s1   numeric;
-  v_s2   numeric;
-  v_s3   numeric;
-  v_s4   numeric;
   -- (lo que no es un dato: la lista de js/app.js, alcVacio; la misma de fn_emision_destinatario)
   c_hueco constant text := '^(por confirmar|por definir|por decidir|tbd|tbc|tba|pendiente|pending|'
                            || 'to be (confirmed|determined|decided|announced)|n/a|na|none|unknown|-+|\?+|\[[^]]*\]|<[^>]*>|_{3,}|\.{3,}|x{3,})$';
@@ -2606,129 +2546,6 @@ begin
           format('El hito «%s» ahora vale %s y este borrador dice %s: refresca el borrador y vuelve a mirarlo.', h.titulo,
                  fn_emision_usd(round(coalesce(h.monto, 0), 2)), fn_emision_usd(d.monto))));
       end if;
-      -- (31-dic, C-F54) ¿ESTE HITO YA SE FACTURÓ —O YA SE COBRÓ— FUERA DE LA APP? Hasta el corte se facturó en QuickBooks, y una
-      -- factura de allá puede cobrar un hito que en la ficha sigue «por facturar»: emitirlo aquí sería cobrárselo dos veces al
-      -- cliente. Se mira solo en un hito que SE PUEDE facturar (pendiente, sin factura viva, con monto), y solo se LEE.
-      --   · «Suelta»: una factura viva de la obra que no salió de la app y no dice de qué hito es (sin la #1110, que es dinero
-      --     personal, y sin las de monto cero).
-      --   · «Explicada»: por cada OTRO hito de la obra que ya no está pendiente y no tiene factura viva suya («Ya cobré sin
-      --     factura», o facturado a mano) se da por explicada UNA suelta de su monto: lo normal es que sea la suya. Un hito
-      --     «cobrado» solo explica una suelta que ya está cobrada (una sin cobrar no puede ser la de un hito ya cobrado).
-      -- Cinco avisos; solo el primero frena:
-      --   quiza_ya_facturado    hay más sueltas por el monto de este hito (± $1) que las que tienen explicación. FRENA, y se
-      --                         levanta al emitir con {quickbooks_revisado: true} («ya la miré en QuickBooks: no es este hito»).
-      --   factura_sin_hito      no es lo de arriba, pero hay una suelta que cobra tanto como este hito o más, y lo suelto sin
-      --                         explicar alcanza para él (pudo ir junto con otras cosas en una sola factura); o hay una suelta
-      --                         de su monto que se dio por explicada: se dice igual, que la explicación es una suposición.
-      --   factura_cobra_de_mas  una factura de fuera unida a OTRO hito cobra más que ese hito, y lo que sobra alcanza para este.
-      --   cobrado_corto         «Cobrado» de la obra no llega a lo que suman sus facturas ya cobradas (sin lo retenido), y lo que
-      --                         falta alcanza para este hito.
-      --   cobrado_sin_factura   «Cobrado» pasa de TODAS las facturas de la obra y de sus hitos «Ya cobré sin factura» (el que
-      --                         tiene una suelta de su monto no se cuenta otra vez: su dinero ya está en esa factura), y lo que
-      --                         sobra alcanza para este hito.
-      -- Los dos de «Cobrado», solo en una obra con el contrato puesto («Cobrado» nace en 0, no vacío: sin contrato nadie lo
-      -- lleva y no dice nada). Las listas nombran tres facturas como mucho («y N más»): el texto tiene que caber en el teléfono.
-      if not v_viva and h.estado is distinct from 'cobrado' and h.estado is distinct from 'facturado'
-         and round(coalesce(h.monto, 0), 2) > 0 then
-        v_x := round(h.monto, 2);
-        select count(*) filter (where s.igual), count(*) filter (where s.igual and s.pagada), count(*) filter (where s.alcanza),
-               coalesce(sum(s.monto), 0),
-               string_agg(s.que, ', ' order by s.o1) filter (where s.igual and s.o1 <= 3),
-               string_agg(s.que, ', ' order by s.o2) filter (where s.alcanza and s.o2 <= 3)
-          into v_n, v_np, v_n3, v_s1, v_txt, v_txt2
-          from (select q.*, row_number() over (partition by q.igual order by q.fecha, q.id) as o1,
-                       row_number() over (partition by q.alcanza order by q.fecha, q.id) as o2
-                  from (select f.id, f.fecha, round(f.monto, 2) as monto, coalesce(f.pagada, false) as pagada,
-                               abs(round(f.monto, 2) - v_x) <= 1 as igual, round(f.monto, 2) >= v_x - 1 as alcanza,
-                               format('#%s (%s, %s)', f.num,
-                                      case when f.fecha is null then 'sin fecha' else 'del ' || fn_emision_dia(f.fecha) end,
-                                      fn_emision_usd(round(f.monto, 2))) as que
-                          from facturas f
-                         where f.proyecto_id = d.proyecto_id and f.estado <> 'anulada' and f.hito_id is null
-                           and f.num is distinct from '1110' and round(f.monto, 2) > 0
-                           and not exists (select 1 from emision_documentos e where e.factura_id = f.id)) q) s;
-        select count(*) filter (where o.igual and o.estado = 'facturado'), count(*) filter (where o.igual and o.estado = 'cobrado'),
-               coalesce(sum(o.monto), 0), coalesce(sum(o.monto) filter (where o.estado = 'cobrado' and not o.con_suelta), 0)
-          into v_n2, v_ec, v_s2, v_s3
-          from (select round(coalesce(x.monto, 0), 2) as monto, x.estado, abs(round(coalesce(x.monto, 0), 2) - v_x) <= 1 as igual,
-                       exists (select 1 from facturas f
-                                where f.proyecto_id = d.proyecto_id and f.estado <> 'anulada' and f.hito_id is null
-                                  and f.num is distinct from '1110' and round(f.monto, 2) > 0
-                                  and abs(round(f.monto, 2) - round(coalesce(x.monto, 0), 2)) <= 1
-                                  and not exists (select 1 from emision_documentos e where e.factura_id = f.id)) as con_suelta
-                  from hitos x
-                 where x.proyecto_id = d.proyecto_id and x.id <> h.id and x.estado in ('cobrado', 'facturado')
-                   and not exists (select 1 from fn_emision_factura_de_hito(x.id))) o;
-        if v_n > v_n2 + least(v_ec, v_np) then
-          v := v || jsonb_build_array(jsonb_build_object('codigo', 'quiza_ya_facturado', 'frena', true, 'texto',
-            format('En esta obra hay %s fuera de la app (en QuickBooks) por el mismo monto que este hito y que no %s a ningún hito: '
-                   '%s. Puede ser este mismo hito, ya facturado allá. %s en QuickBooks y mira qué %s. Si es este hito, NO lo factures '
-                   'otra vez: descarta este borrador y avisa para que unan esa factura a su hito. Si es otra cosa, marca al emitir '
-                   '«Ya miré en QuickBooks: no es este hito» (si esa casilla no te sale, cierra la app y vuelve a abrirla).',
-                   case when v_n = 1 then 'una factura hecha' else v_n || ' facturas hechas' end,
-                   case when v_n = 1 then 'está unida' else 'están unidas' end,
-                   v_txt || case when v_n > 3 then format(' y %s más', v_n - 3) else '' end,
-                   case when v_n = 1 then 'Ábrela' else 'Ábrelas' end, case when v_n = 1 then 'cobra' else 'cobran' end)));
-        elsif v_n3 > 0 and (v_s1 - v_s2 >= v_x - 1 or v_n > 0) then
-          v := v || jsonb_build_array(jsonb_build_object('codigo', 'factura_sin_hito', 'frena', false, 'texto',
-            format('En esta obra hay %s fuera de la app (en QuickBooks) que no %s a ningún hito y %s tanto como este hito o más: %s. '
-                   'Si este hito va dentro de %s, ya está facturado: %s en QuickBooks antes de emitir. Si no, sigue.',
-                   case when v_n3 = 1 then 'una factura hecha' else v_n3 || ' facturas hechas' end,
-                   case when v_n3 = 1 then 'está unida' else 'están unidas' end, case when v_n3 = 1 then 'cobra' else 'cobran' end,
-                   v_txt2 || case when v_n3 > 3 then format(' y %s más', v_n3 - 3) else '' end,
-                   case when v_n3 = 1 then 'ella' else 'alguna' end, case when v_n3 = 1 then 'mírala' else 'míralas' end)));
-        end if;
-        select count(*), string_agg(j.que, ', ' order by j.o) filter (where j.o <= 3) into v_n, v_txt
-          from (select row_number() over (order by f.fecha, f.id) as o,
-                       format('#%s (%s, %s; unida al hito «%s», de %s)', f.num,
-                              case when f.fecha is null then 'sin fecha' else 'del ' || fn_emision_dia(f.fecha) end,
-                              fn_emision_usd(round(f.monto, 2)), x.titulo, fn_emision_usd(round(coalesce(x.monto, 0), 2))) as que
-                  from facturas f
-                  join hitos x on x.id = f.hito_id
-                 where f.proyecto_id = d.proyecto_id and f.estado <> 'anulada' and f.hito_id <> h.id and f.num is distinct from '1110'
-                   and round(f.monto, 2) - round(coalesce(x.monto, 0), 2) >= v_x - 1
-                   and round(f.monto, 2) - round(coalesce(x.monto, 0), 2) > 0.02
-                   and not exists (select 1 from emision_documentos e where e.factura_id = f.id)) j;
-        if v_n > 0 then
-          v := v || jsonb_build_array(jsonb_build_object('codigo', 'factura_cobra_de_mas', 'frena', false, 'texto',
-            format('En esta obra hay %s fuera de la app (en QuickBooks) que %s más que el hito al que %s, y lo que sobra alcanza para '
-                   'este hito: %s. Si %s varias cosas y este hito va dentro, ya está facturado: %s en QuickBooks antes de emitir. Si '
-                   'no, sigue.',
-                   case when v_n = 1 then 'una factura hecha' else v_n || ' facturas hechas' end,
-                   case when v_n = 1 then 'cobra' else 'cobran' end, case when v_n = 1 then 'está unida' else 'están unidas' end,
-                   v_txt || case when v_n > 3 then format(' y %s más', v_n - 3) else '' end,
-                   case when v_n = 1 then 'juntó' else 'alguna juntó' end, case when v_n = 1 then 'mírala' else 'míralas' end)));
-        end if;
-        select round(fp.cobrado, 2) into v_y from finanzas_proyecto fp
-         where fp.proyecto_id = d.proyecto_id and fp.contrato is not null;
-        if v_y is not null then
-          select coalesce(sum(round(coalesce(f.monto, 0), 2) - round(coalesce(f.retencion, 0), 2)) filter (where coalesce(f.pagada, false)), 0),
-                 coalesce(sum(round(coalesce(f.retencion, 0), 2)) filter (where coalesce(f.pagada, false)), 0),
-                 coalesce(sum(round(coalesce(f.monto, 0), 2)), 0)
-            into v_s1, v_s4, v_s2
-            from facturas f
-           where f.proyecto_id = d.proyecto_id and f.estado <> 'anulada' and f.num is distinct from '1110';
-          if v_s1 - v_y > 0.02 and v_s1 - v_y >= v_x - 1 then
-            v := v || jsonb_build_array(jsonb_build_object('codigo', 'cobrado_corto', 'frena', false, 'texto',
-              format('«Cobrado» de esta obra dice %s y sus facturas ya cobradas suman %s%s: faltan %s por contar, tanto como este hito o '
-                     'más. Puede ser que una de esas facturas cobrara más que su hito. Antes de emitir, mira en la ficha de la obra '
-                     '(Dinero) que este hito no esté ya cobrado dentro de otra factura, y pon «Cobrado» al día: con eso este aviso deja '
-                     'de salir.',
-                     fn_emision_usd(v_y), fn_emision_usd(v_s1), case when v_s4 > 0 then ' (sin lo retenido)' else '' end,
-                     fn_emision_usd(v_s1 - v_y))));
-          elsif v_y - v_s2 - v_s3 > 0.02 and v_y - v_s2 - v_s3 >= v_x - 1 then
-            v := v || jsonb_build_array(jsonb_build_object('codigo', 'cobrado_sin_factura', 'frena', false, 'texto',
-              format('«Cobrado» de esta obra dice %s y todas sus facturas juntas suman %s%s: sobran %s que entraron sin ninguna factura '
-                     'en la ficha, tanto como este hito o más. Si ese dinero es de este hito, ya está cobrado: no lo factures; márcalo '
-                     'en la ficha con «Ya cobré sin factura» y, cuando pregunte si lo suma a «Cobrado», di que no (ya está contado). Si '
-                     'es de una factura que solo está en QuickBooks, avisa para ponerla en la ficha. Y si «Cobrado» está mal, '
-                     'corrígelo: con eso este aviso deja de salir.',
-                     fn_emision_usd(v_y), fn_emision_usd(v_s2),
-                     case when v_s3 > 0 then format(' (más %s de hitos marcados «Ya cobré sin factura»)', fn_emision_usd(v_s3)) else '' end,
-                     fn_emision_usd(v_y - v_s2 - v_s3))));
-          end if;
-        end if;
-      end if;
       -- Con esta, lo facturado de la obra pasa de su contrato: avisa y deja (puede faltar una orden de cambio en la ficha).
       select round(fp.contrato, 2) into v_x from finanzas_proyecto fp where fp.proyecto_id = d.proyecto_id;
       select coalesce(sum(round(f.monto, 2)), 0) into v_y from facturas f where f.proyecto_id = d.proyecto_id and f.estado = 'emitida';
@@ -2849,7 +2666,7 @@ begin
 end $$;
 revoke execute on function public.fn_emision_revisar(uuid) from public, anon, service_role;
 grant  execute on function public.fn_emision_revisar(uuid) to authenticated;
-comment on function public.fn_emision_revisar(uuid) is 'c11: lo que hay que mirar antes de emitir un borrador: una lista de {codigo, texto, frena}: el corte, los datos de la empresa y el «How to pay», a quién se factura («Por confirmar», «TBD»… no es un nombre; y si la obra cambió de destinatario), la regla de ingreso de la obra, que sume, el hito (ya cobrado, ya facturado —por su fila de facturas o por el documento que salió de él—, o marcado como facturado en la ficha sin factura viva aquí: solo se factura un hito pendiente, y si es por una factura que se anuló dice cuál, con su nota de crédito, y qué hacer; cambió; en la obra hay una factura viva de un hito que se borró; está pendiente y ya tuvo una factura que se anuló y todavía lo apunta: se dice, no frena, y al emitir la anulada lo suelta), el contrato (y si con esta factura lo facturado pasa de él), si el hito quizá ya se facturó o se cobró fuera de la app (31-dic: quiza_ya_facturado —una factura de fuera, sin hito, por su monto: frena, y se levanta al emitir con quickbooks_revisado—; y, sin frenar, factura_sin_hito, factura_cobra_de_mas, cobrado_corto y cobrado_sin_factura), la retención (y si es el depósito y lleva retención), un texto que parece español (también la unidad de una línea; y si es la descripción de la línea del hito, que sale también como «Milestone»), el nombre de la obra si parece español (obra_en_espanol: lo lee el cliente; no frena)… Solo lee.';
+comment on function public.fn_emision_revisar(uuid) is 'c11: lo que hay que mirar antes de emitir un borrador: una lista de {codigo, texto, frena}: el corte, los datos de la empresa y el «How to pay», a quién se factura («Por confirmar», «TBD»… no es un nombre; y si la obra cambió de destinatario), la regla de ingreso de la obra, que sume, el hito (ya cobrado, ya facturado —por su fila de facturas o por el documento que salió de él—, o marcado como facturado en la ficha sin factura viva aquí: solo se factura un hito pendiente, y si es por una factura que se anuló dice cuál, con su nota de crédito, y qué hacer; cambió; en la obra hay una factura viva de un hito que se borró; está pendiente y ya tuvo una factura que se anuló y todavía lo apunta: se dice, no frena, y al emitir la anulada lo suelta), el contrato (y si con esta factura lo facturado pasa de él), la retención (y si es el depósito y lleva retención), un texto que parece español (también la unidad de una línea; y si es la descripción de la línea del hito, que sale también como «Milestone»), el nombre de la obra si parece español (obra_en_espanol: lo lee el cliente; no frena)… Solo lee.';
 
 -- EL CONTENIDO: el documento entero como lo recibe el cliente. Para un
 -- borrador es la vista previa (sin número: p_numero nulo); al emitir es lo
@@ -3785,11 +3602,7 @@ comment on function public.fn_emision_obra(jsonb) is 'c11: fija la retención de
 --   p_visto     la huella que traía el borrador (fn_emision_documento →
 --               visto): si ya no es la de hoy, MX011 y no pasa nada
 --   p_opciones  {idioma_revisado: true} = «sí, ese texto que parece español
---               está bien así»; {quickbooks_revisado: true} (31-dic, C-F54)
---               = «ya miré en QuickBooks la factura de fuera que tiene el
---               monto de este hito: no es este hito». Cada una levanta solo
---               su aviso (en_espanol, quiza_ya_facturado); las dos pueden ir
---               juntas
+--               está bien así»
 -- El orden de los candados: el documento, su obra (un candado por obra: dos
 -- emisiones de la misma obra van de una en una; la anulación toma el
 -- mismo), su hito y las facturas ANULADAS que todavía lo apuntan (o, en la
@@ -3851,10 +3664,9 @@ begin
     raise exception using errcode = '22023', message = 'Las opciones llegan como un objeto JSON.';
   end if;
   select string_agg(k, ', ' order by k) into v_sobra
-    from jsonb_object_keys(coalesce(p_opciones, '{}'::jsonb)) k where k not in ('idioma_revisado', 'quickbooks_revisado');
+    from jsonb_object_keys(coalesce(p_opciones, '{}'::jsonb)) k where k not in ('idioma_revisado');
   if v_sobra is not null then
-    raise exception using errcode = '22023',
-      message = format('Opción desconocida: %s. Las que hay: idioma_revisado y quickbooks_revisado.', v_sobra);
+    raise exception using errcode = '22023', message = format('Opción desconocida: %s. La que hay: idioma_revisado.', v_sobra);
   end if;
 
   -- 1. El documento, y lo que la emisión mira, tomados antes de mirar nada
@@ -3889,21 +3701,13 @@ begin
       message = 'El borrador ya no es el que viste (cambió en otra pestaña, cambiaron los ajustes de la factura, entró o se anuló '
                 'otra factura de esta obra, o lo miraste otro día): no se emitió nada. Vuelve a mirarlo y emite otra vez.';
   end if;
-  -- (31-dic, C-F54) «quiza_ya_facturado» —en la obra hay una factura hecha fuera de la app por el monto de este hito— se
-  -- levanta solo con {quickbooks_revisado: true}, el true de JSON y nada más (ni "si" ni 1: es dinero del cliente). Sin
-  -- él para con MX011, no con MX008: la pantalla vuelve a leer el borrador, y entonces enseña el aviso en rojo y su
-  -- casilla (pudo abrirse antes de que el aviso existiera). El mensaje es corto: el texto largo ya está en el aviso.
   v_rev := fn_emision_revisar(d.id);
   for a in select value from jsonb_array_elements(v_rev) loop
     if (a->>'frena')::boolean
-       and not (a->>'codigo' = 'en_espanol' and coalesce((p_opciones->>'idioma_revisado')::boolean, false))
-       and not (a->>'codigo' = 'quiza_ya_facturado' and coalesce(p_opciones->'quickbooks_revisado' = 'true'::jsonb, false)) then
+       and not (a->>'codigo' = 'en_espanol' and coalesce((p_opciones->>'idioma_revisado')::boolean, false)) then
       raise exception using
-        errcode = case when a->>'codigo' like '%\_cambio' or a->>'codigo' = 'quiza_ya_facturado' then 'MX011' else 'MX008' end,
-        message = case when a->>'codigo' = 'quiza_ya_facturado'
-                       then 'No se emitió nada: en esta obra hay una factura hecha fuera de la app (en QuickBooks) por el mismo monto '
-                            'que este hito. Mira el aviso en rojo de este borrador y vuelve a emitir.'
-                       else a->>'texto' end;
+        errcode = case when a->>'codigo' like '%\_cambio' then 'MX011' else 'MX008' end,
+        message = a->>'texto';
     end if;
   end loop;
 
@@ -4049,7 +3853,7 @@ begin
 end $$;
 revoke execute on function public.fn_emision_emitir(uuid, text, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_emision_emitir(uuid, text, jsonb) to authenticated;
-comment on function public.fn_emision_emitir(uuid, text, jsonb) is 'c11: emite un borrador, todo o nada: comprueba que es el que Edgar vio (p_visto, la huella de la vista previa entera; si no, MX011) y que nada lo frena (el corte, los datos de la empresa, el hito, la regla de ingreso…: MX008; algo que cambió: MX011; en la obra hay una factura hecha fuera de la app por el monto de este hito y no llega quickbooks_revisado: MX011); le da el siguiente número de su serie del año, sin huecos (saltando el que ya lleve una factura hecha fuera de la app: lo dice en saltados); si el hito ya tuvo una factura que se anuló y todavía lo apunta, esa fila anulada lo suelta (queda apuntado en emision_soltados; sigue anulada) para que entre la nueva; crea la fila de facturas ya emitida (si en ese momento entró por otro lado una del mismo hito o con ese número, MX011, con el índice que chocó en el detalle del error), adelanta el puente de c3 y comprueba su asiento al centavo (si el libro no la acepta, MX008 con el porqué y no queda nada); mueve el hito a facturado; y congela el contenido con su huella (lo que se vio, salvo el número). Dos emisiones de la misma obra van de una en una. p_opciones: {idioma_revisado, quickbooks_revisado} (cada una levanta solo su aviso: en_espanol y quiza_ya_facturado). Devuelve {documento, numero, fecha, vence, monto, retencion, a_pagar, factura_id, asiento, hito_estado, huella, soltadas?: [{factura_id, numero, nota_credito, de_la_app}], saltados?, aviso?}. Solo el dueño.';
+comment on function public.fn_emision_emitir(uuid, text, jsonb) is 'c11: emite un borrador, todo o nada: comprueba que es el que Edgar vio (p_visto, la huella de la vista previa entera; si no, MX011) y que nada lo frena (el corte, los datos de la empresa, el hito, la regla de ingreso…: MX008; algo que cambió: MX011); le da el siguiente número de su serie del año, sin huecos (saltando el que ya lleve una factura hecha fuera de la app: lo dice en saltados); si el hito ya tuvo una factura que se anuló y todavía lo apunta, esa fila anulada lo suelta (queda apuntado en emision_soltados; sigue anulada) para que entre la nueva; crea la fila de facturas ya emitida (si en ese momento entró por otro lado una del mismo hito o con ese número, MX011, con el índice que chocó en el detalle del error), adelanta el puente de c3 y comprueba su asiento al centavo (si el libro no la acepta, MX008 con el porqué y no queda nada); mueve el hito a facturado; y congela el contenido con su huella (lo que se vio, salvo el número). Dos emisiones de la misma obra van de una en una. p_opciones: {idioma_revisado}. Devuelve {documento, numero, fecha, vence, monto, retencion, a_pagar, factura_id, asiento, hito_estado, huella, soltadas?: [{factura_id, numero, nota_credito, de_la_app}], saltados?, aviso?}. Solo el dueño.';
 
 -- ANULAR una factura emitida: con su nota de crédito, por c3
 -- (fn_factura_anular: NC-AAAA-NNNN, el espejo de su asiento, y sus frenos

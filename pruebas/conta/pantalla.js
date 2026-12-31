@@ -1885,10 +1885,9 @@ function fReset({ antes = false, sinEmpresa = false } = {}) {
       { id: -1110000005, p: 'c11-prueba-c', titulo: 'C11 PRUEBA Mobilization', condicion: null, monto: 270000, estado: 'pendiente', dep: false, orden: 1 }
     ],
     // seq / seqR: el contador de la serie de las facturas y el de las facturas de la retención (contadores facturas-AAAA y retenciones-AAAA);
-    // fuera: las filas de facturas hechas FUERA de la app ({num, fecha, montoC, p}: la serie salta su número; y, desde el 31-dic, hito?,
-    // pagada? y retC?: a qué hito está unida, si está cobrada y lo que retiene); camino: un pago por cuenta de banco en camino por
-    // documento (centavos); cobrado: «Cobrado» de cada obra, en centavos (31-dic: sin dato, los avisos de «Cobrado» no salen)
-    docs: [], seq: 0, seqR: 0, fuera: [], camino: {}, cobrado: {}, fid: 700, asi: 1, nc: 0, uuid: 0, ctlRojo: false, avisoSinPdf: false,
+    // fuera: las filas de facturas hechas FUERA de la app ({num, fecha, montoC, p}: la serie salta su número); camino: un pago por cuenta
+    // de banco en camino por documento (centavos)
+    docs: [], seq: 0, seqR: 0, fuera: [], camino: {}, fid: 700, asi: 1, nc: 0, uuid: 0, ctlRojo: false, avisoSinPdf: false,
     fnFalla: null, fnLlamadas: [], enlaces: [], pdfN: 0, resendN: 0
   });
 }
@@ -2035,32 +2034,6 @@ function fAvisos(d) {
       // (12-nov, la revisión final) solo se factura un hito PENDIENTE: el que la ficha ya tiene como facturado y aquí no tiene factura
       else if (h.estado === 'facturado') av('hito_marcado_facturado', true, `El hito «${h.titulo}» ya está marcado como facturado en la ficha de la obra y aquí no hay ninguna factura suya (¿se facturó en QuickBooks, o su factura se anotó sin su hito?): no se factura otra vez. Si de verdad falta facturarlo, ponlo antes en pendiente.`);
       if (h.monto !== d.monto || h.dep !== !!d.es_deposito) av('hito_cambio', true, `El hito «${h.titulo}» ahora vale ${fUsd(h.monto)} y este borrador dice ${fUsd(d.monto)}: refresca el borrador y vuelve a mirarlo.`);
-      // (31-dic, C-F54) ¿ESTE HITO YA SE FACTURÓ —O SE COBRÓ— FUERA DE LA APP? Los cinco avisos de fn_emision_revisar, con sus textos y
-      // su orden (solo el primero frena). F.fuera: {num, fecha, montoC, p, hito?, pagada?, retC?}; F.cobrado: «Cobrado» de cada obra, en
-      // centavos (sin dato, los dos avisos de «Cobrado» no salen). La escena comprueba el texto del rojo contra docs/conta/c11-emision.sql.
-      if (!em && h.estado !== 'cobrado' && h.estado !== 'facturado' && h.monto > 0 && !F.fuera.some(f => f.hito === h.id)) {
-        const x = h.monto, deFuera = F.fuera.filter(f => f.p === d.proyecto_id && f.num !== '1110' && f.montoC > 0).sort((a, b) => a.fecha.localeCompare(b.fecha));
-        const una = f => `#${f.num} (del ${fDia(f.fecha)}, ${fUsd(f.montoC)})`, lista = (xs, f) => xs.slice(0, 3).map(f || una).join(', ') + (xs.length > 3 ? ` y ${xs.length - 3} más` : '');
-        const sueltas = deFuera.filter(f => f.hito == null), iguales = sueltas.filter(f => Math.abs(f.montoC - x) <= 100), alcanzan = sueltas.filter(f => f.montoC >= x - 100);
-        // «explicada»: otro hito de la obra que ya no está pendiente y no tiene factura viva suya explica UNA suelta de su monto (el cobrado, solo una ya cobrada)
-        const expl = F.hitos.filter(y => y.p === d.proyecto_id && y.id !== h.id && ['cobrado', 'facturado'].includes(y.estado) && !fFacturaDeHito(y.id) && !F.fuera.some(f => f.hito === y.id));
-        const cerca = y => Math.abs(y.monto - x) <= 100, n = iguales.length, n3 = alcanzan.length;
-        const n2 = expl.filter(y => cerca(y) && y.estado === 'facturado').length, ec = expl.filter(y => cerca(y) && y.estado === 'cobrado').length, np = iguales.filter(f => f.pagada).length;
-        const s1 = sueltas.reduce((s, f) => s + f.montoC, 0), s2 = expl.reduce((s, y) => s + y.monto, 0);
-        const s3 = expl.filter(y => y.estado === 'cobrado' && !sueltas.some(f => Math.abs(f.montoC - y.monto) <= 100)).reduce((s, y) => s + y.monto, 0);
-        if (n > n2 + Math.min(ec, np)) av('quiza_ya_facturado', true, `En esta obra hay ${n === 1 ? 'una factura hecha' : `${n} facturas hechas`} fuera de la app (en QuickBooks) por el mismo monto que este hito y que no ${n === 1 ? 'está unida' : 'están unidas'} a ningún hito: ${lista(iguales)}. Puede ser este mismo hito, ya facturado allá. ${n === 1 ? 'Ábrela' : 'Ábrelas'} en QuickBooks y mira qué ${n === 1 ? 'cobra' : 'cobran'}. Si es este hito, NO lo factures otra vez: descarta este borrador y avisa para que unan esa factura a su hito. Si es otra cosa, marca al emitir «Ya miré en QuickBooks: no es este hito» (si esa casilla no te sale, cierra la app y vuelve a abrirla).`);
-        else if (n3 > 0 && (s1 - s2 >= x - 100 || n > 0)) av('factura_sin_hito', false, `En esta obra hay ${n3 === 1 ? 'una factura hecha' : `${n3} facturas hechas`} fuera de la app (en QuickBooks) que no ${n3 === 1 ? 'está unida' : 'están unidas'} a ningún hito y ${n3 === 1 ? 'cobra' : 'cobran'} tanto como este hito o más: ${lista(alcanzan)}. Si este hito va dentro de ${n3 === 1 ? 'ella' : 'alguna'}, ya está facturado: ${n3 === 1 ? 'mírala' : 'míralas'} en QuickBooks antes de emitir. Si no, sigue.`);
-        const juntas = deFuera.filter(f => f.hito != null && f.hito !== h.id).map(f => ({ f, y: F.hitos.find(y => y.id === f.hito) })).filter(j => j.y && j.f.montoC - j.y.monto >= x - 100 && j.f.montoC - j.y.monto > 2), nj = juntas.length;
-        if (nj) av('factura_cobra_de_mas', false, `En esta obra hay ${nj === 1 ? 'una factura hecha' : `${nj} facturas hechas`} fuera de la app (en QuickBooks) que ${nj === 1 ? 'cobra' : 'cobran'} más que el hito al que ${nj === 1 ? 'está unida' : 'están unidas'}, y lo que sobra alcanza para este hito: ${lista(juntas, j => `#${j.f.num} (del ${fDia(j.f.fecha)}, ${fUsd(j.f.montoC)}; unida al hito «${j.y.titulo}», de ${fUsd(j.y.monto)})`)}. Si ${nj === 1 ? 'juntó' : 'alguna juntó'} varias cosas y este hito va dentro, ya está facturado: ${nj === 1 ? 'mírala' : 'míralas'} en QuickBooks antes de emitir. Si no, sigue.`);
-        const cob = (F.cobrado || {})[d.proyecto_id];
-        if (o.contrato != null && cob != null) {
-          const vivas = F.docs.filter(y => y.proyecto_id === d.proyecto_id && y.estado === 'emitida' && !y.anulado_el && y.factura_id).map(y => ({ montoC: y.monto, retC: y.retencion, pagada: !!y.pagada }))
-            .concat(F.fuera.filter(f => f.p === d.proyecto_id && f.num !== '1110').map(f => ({ montoC: f.montoC, retC: f.retC || 0, pagada: !!f.pagada })));
-          const pag = vivas.filter(f => f.pagada).reduce((s, f) => s + f.montoC - f.retC, 0), ret = vivas.filter(f => f.pagada).reduce((s, f) => s + f.retC, 0), todas = vivas.reduce((s, f) => s + f.montoC, 0);
-          if (pag - cob > 2 && pag - cob >= x - 100) av('cobrado_corto', false, `«Cobrado» de esta obra dice ${fUsd(cob)} y sus facturas ya cobradas suman ${fUsd(pag)}${ret > 0 ? ' (sin lo retenido)' : ''}: faltan ${fUsd(pag - cob)} por contar, tanto como este hito o más. Puede ser que una de esas facturas cobrara más que su hito. Antes de emitir, mira en la ficha de la obra (Dinero) que este hito no esté ya cobrado dentro de otra factura, y pon «Cobrado» al día: con eso este aviso deja de salir.`);
-          else if (cob - todas - s3 > 2 && cob - todas - s3 >= x - 100) av('cobrado_sin_factura', false, `«Cobrado» de esta obra dice ${fUsd(cob)} y todas sus facturas juntas suman ${fUsd(todas)}${s3 > 0 ? ` (más ${fUsd(s3)} de hitos marcados «Ya cobré sin factura»)` : ''}: sobran ${fUsd(cob - todas - s3)} que entraron sin ninguna factura en la ficha, tanto como este hito o más. Si ese dinero es de este hito, ya está cobrado: no lo factures; márcalo en la ficha con «Ya cobré sin factura» y, cuando pregunte si lo suma a «Cobrado», di que no (ya está contado). Si es de una factura que solo está en QuickBooks, avisa para ponerla en la ficha. Y si «Cobrado» está mal, corrígelo: con eso este aviso deja de salir.`);
-        }
-      }
       if (o.contrato != null && fact + d.monto > o.contrato) av('pasa_del_contrato', false, `Con esta factura lo facturado de la obra (${fUsd(fact + d.monto)}) pasa del contrato (${fUsd(o.contrato)}): mira que este hito no esté ya facturado con otro nombre, o que no falte una orden de cambio en el contrato de la obra.`);
       const borr = F.docs.filter(x => x.proyecto_id === d.proyecto_id && x.forma === 'hito' && x.estado === 'emitida' && !x.anulado_el && x.factura_id && !F.hitos.some(y => y.id === x.hito_id)).sort((a, b) => a.numero.localeCompare(b.numero));
       if (borr.length) av('hito_borrado_facturado', false, `En esta obra, la factura ${borr.map(x => `${x.numero} (${fUsd(x.monto)})`).join(', ')} salió de un hito que después se borró. Mira que este hito no sea aquel vuelto a crear: se facturaría dos veces. Si lo es, descarta este borrador.`);
@@ -2144,8 +2117,6 @@ function fSiguiente(serie, anio, ultimo) {
   while (fTomado(fNumero(serie, anio, sec))) { saltados.push(fNumero(serie, anio, sec)); sec += 1; }
   return { sec, numero: fNumero(serie, anio, sec), saltados };
 }
-const F_OPCIONES = ['idioma_revisado', 'quickbooks_revisado'];
-const F_MX011_QB = 'No se emitió nada: en esta obra hay una factura hecha fuera de la app (en QuickBooks) por el mismo monto que este hito. Mira el aviso en rojo de este borrador y vuelve a emitir.';
 const C11_FN = {
   // (5-dic) fn_emision_parece_espanol: la pantalla la pregunta para el asunto y el mensaje del correo (aquí, la regla de la mentira)
   fn_emision_parece_espanol: a => fPareceEsp(String(a.p == null ? '' : a.p)),
@@ -2235,14 +2206,10 @@ const C11_FN = {
   fn_emision_emitir: a => {
     const d = F.docs.find(x => x.id === a.p_documento); if (!d) return errF('22023', 'No existe ese borrador.');
     const op = a.p_opciones || {};
-    // (31-dic, C-F54) dos opciones: idioma_revisado y quickbooks_revisado
-    if (Object.keys(op).some(k => !F_OPCIONES.includes(k))) return errF('22023', `Opción desconocida: ${Object.keys(op).filter(k => !F_OPCIONES.includes(k)).sort().join(', ')}. Las que hay: idioma_revisado y quickbooks_revisado.`);
+    if (Object.keys(op).some(k => k !== 'idioma_revisado')) return errF('22023', `Opción desconocida: ${Object.keys(op).filter(k => k !== 'idioma_revisado').join(', ')}. La que hay: idioma_revisado.`);
     if (d.estado === 'emitida') return errF('MX008', `Ese borrador ya se emitió: es la factura ${d.numero} del ${fDia(d.fecha)}${d.anulado_el ? ' (anulada)' : ''}. No se emite dos veces.`);
     if (a.p_visto !== fVisto(d)) return errF('MX011', 'El borrador ya no es el que viste (cambió en otra pestaña, cambiaron los ajustes de la factura, entró o se anuló otra factura de esta obra, o lo miraste otro día): no se emitió nada. Vuelve a mirarlo y emite otra vez.');
-    // («quiza_ya_facturado» se levanta solo con quickbooks_revisado: true —el true de JSON—; sin él, MX011 con un mensaje corto: la
-    // pantalla vuelve a leer el borrador y enseña el aviso en rojo con su casilla)
-    for (const x of fAvisos(d)) if (x.frena && !(x.codigo === 'en_espanol' && op.idioma_revisado) && !(x.codigo === 'quiza_ya_facturado' && op.quickbooks_revisado === true))
-      return errF(/_cambio$/.test(x.codigo) || x.codigo === 'quiza_ya_facturado' ? 'MX011' : 'MX008', x.codigo === 'quiza_ya_facturado' ? F_MX011_QB : x.texto);
+    for (const x of fAvisos(d)) if (x.frena && !(x.codigo === 'en_espanol' && op.idioma_revisado)) return errF(/_cambio$/.test(x.codigo) ? 'MX011' : 'MX008', x.texto);
     // su número: la serie de las facturas (MXP-AAAA-NNNN) o, la de la retención, la suya (MXP-R-AAAA-NNNN); salta lo que ya lleve una factura de fuera
     const ret = d.forma === 'retencion', anio = Number(HOY.slice(0, 4));
     const s = fSiguiente(ret ? 'retenciones' : 'facturas', anio, ret ? F.seqR : F.seq);
@@ -13304,7 +13271,7 @@ async function escenaAncho(b, errs) {
       lecturas.some(l => l.startsWith('v_emision_estado')) && lecturas.some(l => l.startsWith('v_emision_control')) && (await titulo2(q)) === 'Facturas');
     let arriba = await texto(q, '#ct-fac-corte');
     ok('Antes del corte · arriba, en llano: «Hasta el corte se factura por QuickBooks», el texto de la base (hasta el 31-dic-2026 por QuickBooks, borradores para probar, se emitirá desde el 1-ene-2027) y cuántos días faltan',
-      /Hasta el corte se factura por QuickBooks/.test(arriba) && /Hasta el 31-dic-2026 las facturas salen por QuickBooks \(el 🧾 de siempre\)\. Aquí se pueden preparar borradores para probar; se podrán emitir desde el 1-ene-2027\./.test(arriba) && /faltan \d+ días?(?![a-záéíóúñ])/.test(arriba), arriba);   // («faltan 1 día» el día antes del corte: en singular)
+      /Hasta el corte se factura por QuickBooks/.test(arriba) && /Hasta el 31-dic-2026 las facturas salen por QuickBooks \(el 🧾 de siempre\)\. Aquí se pueden preparar borradores para probar; se podrán emitir desde el 1-ene-2027\./.test(arriba) && /faltan \d+ días/.test(arriba), arriba);
     ok('…y lo que falta para emitir: «los datos de la empresa y el «How to pay»», con «Ponerlos en Ajustes»', /Para emitir faltan los datos de la empresa y el «How to pay»/.test(arriba) && (await q.locator('[data-fac-ir-ajustes]').count()) === 1, arriba);
     ok('…la lista vacía dice por dónde se empieza (sin pintar ceros) y el control no tiene rojos', /Todavía ninguna factura de la app\. Empieza en «Por facturar»/.test(await texto(q, '#ct-fac-filas')) && (await q.locator('#conta-raiz .ct-rojo').count()) === 0);
     ok('…y antes del corte dice desde cuándo se numera y cuál será la primera (la base ya la da con el año del corte): «se numeran desde el corte (1 ene 2027): la primera, MXP-2027-0001»',
@@ -13843,124 +13810,6 @@ async function escenaAncho(b, errs) {
         /ya está marcado como facturado en la ficha de la obra y aquí no hay ninguna factura suya/.test(await texto(q, '#ct-fac-pedido')) && /ponlo antes en pendiente/.test(await texto(q, '#ct-fac-pedido')) &&
         !F.docs.some(d => d.hito_id === -1110000003 && d.estado === 'borrador'), await texto(q, '#ct-fac-pedido'));
       hD.estado = 'pendiente'; }
-
-    // ---- (31-dic, C-F54) EL HITO QUE QUIZÁ YA SE FACTURÓ, O SE COBRÓ, EN QUICKBOOKS. La base mira las facturas de la obra hechas fuera
-    // de la app y «Cobrado» al abrir el borrador de un hito (fn_emision_revisar: c11-pruebas, de la 67 a la 71). La pantalla pinta sus
-    // avisos tal como llegan; lo suyo es el rojo «quiza_ya_facturado», que frena pero se levanta AL EMITIR con su casilla, como el del
-    // español: con solo esos dos en rojo «Emitir la factura» sigue encendido, y cada uno pide la suya. Todo con montos inventados, y al
-    // final la base de mentira vuelve a como estaba (los números de la serie también) ----
-    {
-      const guarda = { docs: F.docs.slice(), hitos: F.hitos.slice(), fuera: F.fuera.slice(), seq: F.seq, fid: F.fid, asi: F.asi, empresa: F.config.empresa, cobrado: F.cobrado };
-      const FRASE = 'Ya miré en QuickBooks: no es este hito', AVQ = '#ct-fac-doc [data-aviso="quiza_ya_facturado"]', AVS = '#ct-fac-doc [data-aviso="factura_sin_hito"]', FORM = '#ct-fac-doc .ct-form';
-      const hito = (id, titulo, estado) => F.hitos.push({ id, p: 'c11-prueba-b', titulo, condicion: null, monto: 154000, estado: estado || 'pendiente', dep: false, orden: 9 });
-      const abrir = async (id, pg) => { const b = C11_FN.fn_emision_borrador({ p: { forma: 'hito', hito_id: id } }); await ve(pg || q, 'facturas', { doc: b.documento.id }); return b.documento.id; };
-      const casillas = pg => (pg || q).locator(`${FORM} input[type="checkbox"]`).evaluateAll(xs => xs.map(x => x.name));
-      const enviar = async () => { n0 = llamadas.length; await q.locator(`${FORM} button[type="submit"]`).click(); await pintado(q); return ultima(n0, 'fn_emision_emitir'); };
-      const emitirApagado = () => docCard(q).locator('[data-fac-emitir]').isDisabled(), porque = () => docCard(q).locator('.ct-fac-porque').count();
-      // dos hitos de $1,540.00 en la obra Dos —el B, ya marcado facturado a mano en la ficha— y una factura de QuickBooks de $1,540.00, sin hito
-      hito(-1110000054, 'C11 PRUEBA Panel A'); hito(-1110000055, 'C11 PRUEBA Panel B', 'facturado');
-      F.fuera.push({ num: 'ZZ-5401', fecha: '2026-12-11', montoC: 154000, p: 'c11-prueba-b' });
-      await abrir(-1110000054);
-      const tS = await texto(q, AVS);
-      ok('(31-dic, C-F54) Una factura de QuickBooks por el monto del hito que otro hito ya marcado explica · se dice en ÁMBAR con el texto de la base (cuál es y qué mirar), «Emitir la factura» sigue encendido, sin «No se emite todavía»',
-        (await q.locator(AVS + '.warn').count()) === 1 && !(await q.locator(AVQ).count()) && !(await emitirApagado()) && !(await porque()) &&
-        tS === 'En esta obra hay una factura hecha fuera de la app (en QuickBooks) que no está unida a ningún hito y cobra tanto como este hito o más: #ZZ-5401 (del 11-dic-2026, $1,540.00). Si este hito va dentro de ella, ya está facturado: mírala en QuickBooks antes de emitir. Si no, sigue.', tS);
-      await toca(q, '#ct-fac-doc [data-fac-emitir]');
-      const cas0 = await casillas();
-      // …y mientras la confirmación está abierta, la ficha devuelve el hito B a pendiente: esa factura se queda sin explicación
-      F.hitos.find(h => h.id === -1110000055).estado = 'pendiente';
-      await q.locator(`${FORM} [name="si"]`).check();
-      const e0 = await enviar(), nota0 = await texto(q, '#ct-fac-doc > .ct-aviso.warn');
-      ok('…un aviso que no frena no pide casilla de más (solo «La revisé y se emite así»); y si entre tanto esa factura se queda sin explicación, la base para la emisión (MX011, con su mensaje corto): se ve arriba, no se emite nada y el borrador se vuelve a leer, ya con el aviso en ROJO',
-        JSON.stringify(cas0) === '["si"]' && !!e0 && JSON.stringify(e0.args.p_opciones) === '{}' && nota0.includes(F_MX011_QB) && /^Borrador/.test(await texto(q, '#ct-fac-doc h2')) &&
-        (await q.locator(AVQ + '.bad').count()) === 1 && !(await q.locator(AVS).count()), nota0 || JSON.stringify(cas0));
-      const tQ = await texto(q, AVQ);
-      ok('El aviso en ROJO «quiza_ya_facturado» · el texto de la base tal cual: cuál es la factura, qué mirar en QuickBooks, qué hacer si es este hito y qué marcar si no lo es (y qué hacer si la casilla no sale); «Emitir la factura» sigue ENCENDIDO —se confirma con su casilla— y no dice «No se emite todavía»',
-        tQ === `En esta obra hay una factura hecha fuera de la app (en QuickBooks) por el mismo monto que este hito y que no está unida a ningún hito: #ZZ-5401 (del 11-dic-2026, $1,540.00). Puede ser este mismo hito, ya facturado allá. Ábrela en QuickBooks y mira qué cobra. Si es este hito, NO lo factures otra vez: descarta este borrador y avisa para que unan esa factura a su hito. Si es otra cosa, marca al emitir «${FRASE}» (si esa casilla no te sale, cierra la app y vuelve a abrirla).` &&
-        !(await emitirApagado()) && !(await porque()), tQ);
-      await foto(q, 'c11-54-1-rojo-quickbooks');
-      await toca(q, '#ct-fac-doc [data-fac-emitir]');
-      const etq = ((await q.locator(`${FORM} label:has([name="quickbooks"])`).textContent().catch(() => '')) || '').trim();
-      ok(`…la confirmación pide DOS casillas: «La revisé y se emite así» y «${FRASE}» (sin la del idioma)`, JSON.stringify(await casillas()) === '["si","quickbooks"]' && etq === FRASE, etq);
-      // (la frase está escrita en dos sitios —js/conta.js y el texto del aviso en la capa—, y la base de mentira copia los textos de la capa)
-      { const capa = fs.readFileSync(path.join(ROOT, 'docs', 'conta', 'c11-emision.sql'), 'utf8').replace(/'\s*\n\s*'/g, '');
-        ok('La frase de la casilla es UNA sola: la que pinta la pantalla es la que cita el aviso en docs/conta/c11-emision.sql; y el texto del rojo, el mensaje del MX011 y el de la opción desconocida de la base de mentira son los de la capa',
-          etq === FRASE && capa.includes(`Si es otra cosa, marca al emitir «${FRASE}» (si esa casilla no te sale, cierra la app y vuelve a abrirla).`) &&
-          capa.includes('fuera de la app (en QuickBooks) por el mismo monto que este hito y que no %s a ningún hito: %s. Puede ser este mismo hito, ya facturado allá. %s en QuickBooks y mira qué %s. Si es este hito, NO lo factures otra vez: descarta este borrador y avisa para que unan esa factura a su hito.') &&
-          capa.includes(`then '${F_MX011_QB}'`) && capa.includes("'Opción desconocida: %s. Las que hay: idioma_revisado y quickbooks_revisado.'") &&
-          capa.includes("k not in ('idioma_revisado', 'quickbooks_revisado')")); }
-      await q.locator(`${FORM} [name="si"]`).check();
-      const e1 = await enviar(), falta1 = await texto(q, `${FORM} .ct-error`);
-      ok('…sin marcar la de QuickBooks no manda nada y dice qué hacer («Antes mira en QuickBooks la factura que dice el aviso en rojo. Si no es este hito, márcalo aquí; si lo es, no emitas esta.»)',
-        !e1 && falta1 === 'Antes mira en QuickBooks la factura que dice el aviso en rojo. Si no es este hito, márcalo aquí; si lo es, no emitas esta.', falta1);
-      await foto(q, 'c11-54-2-confirmar');
-      await q.locator(`${FORM} [name="quickbooks"]`).check();
-      const e2 = await enviar();
-      ok('…con las dos marcadas: p_opciones = {quickbooks_revisado: true} y se emite', !!e2 && JSON.stringify(e2.args.p_opciones) === '{"quickbooks_revisado":true}' && /MXP-\d{4}-\d{4}/.test(await texto(q, '#ct-fac-doc h2')) &&
-        F.hitos.find(h => h.id === -1110000054).estado === 'facturado', e2 && JSON.stringify(e2.args.p_opciones));
-      // …con un texto en español además (el título del hito): los dos frenos, cada uno con su casilla
-      hito(-1110000056, 'Instalación del tablero');
-      await abrir(-1110000056);
-      const rojos2 = await q.locator('#ct-fac-doc .ct-fac-avisos .ct-aviso.bad').evaluateAll(xs => xs.map(x => x.dataset.aviso));
-      await toca(q, '#ct-fac-doc [data-fac-emitir]');
-      const cas2 = await casillas();
-      await q.locator(`${FORM} [name="si"]`).check(); await q.locator(`${FORM} [name="idioma"]`).check();
-      const e3 = await enviar(), falta3 = await texto(q, `${FORM} .ct-error`);
-      await q.locator(`${FORM} [name="quickbooks"]`).check();
-      const e4 = await enviar();
-      ok('Con texto en español ADEMÁS · los dos en rojo y «Emitir» encendido; la confirmación pide las tres casillas (la revisé, el idioma, QuickBooks); con la del idioma y sin la de QuickBooks no manda nada; con las tres, p_opciones = {idioma_revisado: true, quickbooks_revisado: true} y se emite',
-        JSON.stringify(rojos2) === '["quiza_ya_facturado","en_espanol"]' && JSON.stringify(cas2) === '["si","idioma","quickbooks"]' && !e3 && /Antes mira en QuickBooks/.test(falta3) &&
-        !!e4 && JSON.stringify(e4.args.p_opciones) === '{"idioma_revisado":true,"quickbooks_revisado":true}' && /MXP-\d{4}-\d{4}/.test(await texto(q, '#ct-fac-doc h2')), JSON.stringify([rojos2, cas2, e4 && e4.args.p_opciones]));
-      // …y con un freno que NO se confirma (faltan los datos de la empresa): el botón apagado, y lo dice
-      F.config.empresa = {};
-      await abrir(-1110000055);
-      ok('Con un freno que no se confirma con una casilla ADEMÁS (faltan los datos de la empresa) · «Emitir la factura» APAGADO y «No se emite todavía: lo que está en rojo lo frena (2 cosas)»',
-        (await q.locator(AVQ + '.bad').count()) === 1 && (await q.locator('#ct-fac-doc [data-aviso="falta_empresa"].bad').count()) === 1 && await emitirApagado() &&
-        /No se emite todavía: lo que está en rojo lo frena \(2 cosas\)\./.test(await texto(q, '#ct-fac-doc .ct-fac-porque')), await texto(q, '#ct-fac-doc .ct-fac-porque'));
-      F.config.empresa = guarda.empresa;
-      // …una factura de QuickBooks que cobra dos hitos juntos ($3,080.00, sin hito): se dice en ámbar y se emite sin casilla de más
-      F.fuera = F.fuera.filter(f => f.num !== 'ZZ-5401').concat([{ num: 'ZZ-5402', fecha: '2026-12-12', montoC: 308000, p: 'c11-prueba-b' }]);
-      await abrir(-1110000055);
-      const tJ = await texto(q, AVS);
-      await toca(q, '#ct-fac-doc [data-fac-emitir]');
-      const cas5 = await casillas();
-      await q.locator(`${FORM} [name="si"]`).check();
-      const e5 = await enviar();
-      ok('Una factura de QuickBooks sin hito que cobra MÁS que el hito (dos hitos en una) · en ámbar, con su monto; no frena, no pide casilla de más y se emite con p_opciones = {}',
-        /cobra tanto como este hito o más: #ZZ-5402 \(del 12-dic-2026, \$3,080\.00\)\./.test(tJ) && JSON.stringify(cas5) === '["si"]' && !!e5 && JSON.stringify(e5.args.p_opciones) === '{}' && /MXP-\d{4}-\d{4}/.test(await texto(q, '#ct-fac-doc h2')), tJ);
-      // …y los otros tres, que tampoco frenan: una de QuickBooks unida a OTRO hito que cobra el doble que él, y «Cobrado» por debajo de lo cobrado
-      hito(-1110000057, 'C11 PRUEBA Panel D'); hito(-1110000058, 'C11 PRUEBA Panel E', 'facturado');
-      F.fuera = F.fuera.filter(f => f.num !== 'ZZ-5402').concat([{ num: 'ZZ-5403', fecha: '2026-12-13', montoC: 308000, p: 'c11-prueba-b', hito: -1110000058, pagada: true }]);
-      F.cobrado = { ...F.cobrado, 'c11-prueba-b': 0 };
-      const idD = await abrir(-1110000057);
-      const tM = await texto(q, '#ct-fac-doc [data-aviso="factura_cobra_de_mas"]'), tC = await texto(q, '#ct-fac-doc [data-aviso="cobrado_corto"]');
-      ok('Una factura de QuickBooks unida a OTRO hito que cobra más que él, y «Cobrado» por debajo de las facturas cobradas · los dos en ámbar con el texto de la base (la factura, su hito y los dos montos; cuánto falta por contar), y «Emitir» encendido',
-        (await q.locator('#ct-fac-doc [data-aviso="factura_cobra_de_mas"].warn').count()) === 1 && (await q.locator('#ct-fac-doc [data-aviso="cobrado_corto"].warn').count()) === 1 && !(await emitirApagado()) && !(await porque()) &&
-        /lo que sobra alcanza para este hito: #ZZ-5403 \(del 13-dic-2026, \$3,080\.00; unida al hito «C11 PRUEBA Panel E», de \$1,540\.00\)\. Si juntó varias cosas y este hito va dentro, ya está facturado: mírala en QuickBooks antes de emitir\. Si no, sigue\./.test(tM) &&
-        /^«Cobrado» de esta obra dice \$0\.00 y sus facturas ya cobradas suman \$3,080\.00: faltan \$3,080\.00 por contar, tanto como este hito o más\./.test(tC) && /pon «Cobrado» al día: con eso este aviso deja de salir\.$/.test(tC), tM + ' | ' + tC);
-      // …y en el teléfono (390 px), con tres facturas sueltas del mismo monto además: el rojo, largo, se lee entero, y la casilla cabe
-      F.fuera.push({ num: 'ZZ-5404', fecha: '2026-12-14', montoC: 154000, p: 'c11-prueba-b' }, { num: 'ZZ-5405', fecha: '2026-12-15', montoC: 154000, p: 'c11-prueba-b' },
-        { num: 'ZZ-5406', fecha: '2026-12-16', montoC: 154000, p: 'c11-prueba-b' }, { num: 'ZZ-5407', fecha: '2026-12-17', montoC: 154000, p: 'c11-prueba-b' });
-      { const m = await abrirCtx(390, true);
-        await ve(m.q, 'facturas', { doc: idD });
-        const tL = await texto(m.q, AVQ);
-        const mA = await m.q.evaluate(sel => { const a = document.querySelector(sel), r = a.getBoundingClientRect();
-          return { doc: document.documentElement.scrollWidth, ven: window.innerWidth, izq: Math.round(r.left), der: Math.round(r.right), dentro: a.scrollWidth <= a.clientWidth + 1 }; }, AVQ);
-        await foto(m.q, 'c11-54-3-rojo-390');
-        await toca(m.q, '#ct-fac-doc [data-fac-emitir]');
-        const mC = await m.q.evaluate(sel => { const l = document.querySelector(sel + ' [name="quickbooks"]').closest('label'), r = l.getBoundingClientRect();
-          return { doc: document.documentElement.scrollWidth, ven: window.innerWidth, izq: Math.round(r.left), der: Math.round(r.right), dentro: l.scrollWidth <= l.clientWidth + 1 }; }, FORM);
-        await foto(m.q, 'c11-54-4-confirmar-390');
-        ok('En el teléfono (390 px) · con cuatro facturas sueltas el rojo nombra TRES y dice «y 1 más», se lee entero (sin desplazamiento lateral, dentro de la pantalla) y la casilla de QuickBooks cabe en la confirmación',
-          /4 facturas hechas fuera de la app \(en QuickBooks\) por el mismo monto que este hito y que no están unidas a ningún hito: #ZZ-5404 \(del 14-dic-2026, \$1,540\.00\), #ZZ-5405 \(del 15-dic-2026, \$1,540\.00\), #ZZ-5406 \(del 16-dic-2026, \$1,540\.00\) y 1 más\. /.test(tL) && !/ZZ-5407/.test(tL) &&
-          mA.doc <= mA.ven + 1 && mA.izq >= 0 && mA.der <= mA.ven && mA.dentro && mC.doc <= mC.ven + 1 && mC.izq >= 0 && mC.der <= mC.ven && mC.dentro &&
-          JSON.stringify(await casillas(m.q)) === '["si","quickbooks"]', JSON.stringify([mA, mC]) + ' ' + tL.slice(0, 200));
-        await m.cx.close(); }
-      // (la base de mentira, como estaba: los hitos, las facturas de fuera, los documentos y los números de la serie)
-      await ve(q, 'facturas', { sub: 'facturas' });
-      Object.assign(F, { docs: guarda.docs, hitos: guarda.hitos, fuera: guarda.fuera, seq: guarda.seq, fid: guarda.fid, asi: guarda.asi, cobrado: guarda.cobrado });
-      F.config.empresa = guarda.empresa;
-    }
 
     // ---- el rojo del control y sin la función ----
     F.ctlRojo = true;
