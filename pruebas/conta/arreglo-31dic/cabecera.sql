@@ -1,0 +1,92 @@
+-- =====================================================================
+-- Arreglo del 31-dic-2026: EL HITO QUE QUIZÁ YA SE FACTURÓ, O SE COBRÓ, EN
+-- QUICKBOOKS (C-F54). Hasta el corte las facturas salieron por QuickBooks,
+-- y una factura de allá puede cobrar un hito que en la ficha de la obra
+-- sigue «por facturar»: al facturarlo desde la app, el cliente recibiría
+-- dos facturas por lo mismo. Con esto, al preparar la factura de un hito la
+-- app mira antes las facturas de esa obra hechas fuera de la app y lo que
+-- dice «Cobrado», y avisa. Se pega ENTERO en el SQL Editor y se ejecuta
+-- (Run) de una vez. Pegarlo otra vez no cambia nada: dice «ya tenía».
+--
+-- EL ORDEN DE LA ENTREGA: PRIMERO LA APP, DESPUÉS ESTE ARCHIVO.
+--   1. Se publica la app nueva: la que trae, al emitir, la casilla «Ya miré
+--      en QuickBooks: no es este hito». Su número de versión lo dice quien
+--      la publica.
+--   2. En cada teléfono y computadora donde se factura, se cierra la app, se
+--      abre otra vez y se mira que ya diga esa versión.
+--   3. Se pega este archivo.
+--   Si se pega antes de tiempo no se rompe nada ni se emite nada de más.
+--   Solo pasa esto: en un aparato con la app de antes, el hito que salga
+--   con el aviso en rojo se queda con «Emitir la factura» apagado (la app
+--   de antes no enseña la casilla). Se arregla cerrando la app y abriéndola
+--   otra vez. Los demás hitos y las otras formas de facturar siguen igual.
+--
+-- ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes, poner las
+-- funciones y comprobarlo), y detrás solo la consulta que enseña las filas.
+-- O entra todo, o nada. Por eso, si al editor le llega el texto cortado, no
+-- queda nada puesto: lo normal es que salga un error de sintaxis, en inglés
+-- (también cuando el corte cae a mitad de la consulta del final). Hay dos
+-- cortes que no dan error y dejan un «Success» sin ninguna fila: dentro de
+-- estos comentarios del principio (no se puso nada) y justo donde acaba el
+-- bloque (se puso todo y solo se perdió la consulta de las filas). Desde
+-- fuera no se distinguen, y da igual: SI SALE «Success» SIN FILAS, PEGA
+-- OTRA VEZ EL ARCHIVO ENTERO: él te dice si ya estaba puesto.
+--
+-- LO QUE HAY QUE VER: 6 filas, todas empezando por «ok:». Si sale otra
+-- cosa: un error en español dice él mismo qué hacer; con un «Success» sin
+-- filas se pega otra vez, entero; una fila que empieza por «NO:» o un error
+-- en inglés es parar y avisar (salvo el de «canceling statement», más
+-- abajo). Una fila «ok:» puede traer un «OJO:» con algo que ya estaba así
+-- antes de pegar: no lo hizo este archivo, pero hay que avisar.
+--
+-- QUÉ TRAE. Solo al preparar la factura de UN HITO que se puede facturar
+-- (pendiente, con monto y sin factura suya). No cambia las facturas por
+-- porcentaje, las de horas y materiales ni las de la retención.
+--   1. EN ROJO, y no deja emitir sin confirmarlo: en la obra hay una
+--      factura hecha fuera de la app, sin unir a ningún hito, por el mismo
+--      monto que este hito (un dólar arriba o abajo), y ningún otro hito ya
+--      marcado como facturado o cobrado la explica. El aviso dice cuál es
+--      (su número, su fecha y su monto) y qué hacer: abrirla en QuickBooks;
+--      si cobra este hito, NO facturarlo otra vez (se descarta el borrador y
+--      se avisa para unir esa factura a su hito); si cobra otra cosa, marcar
+--      al emitir «Ya miré en QuickBooks: no es este hito».
+--   2. EN AMARILLO, avisa y deja emitir:
+--      · una factura de fuera, sin hito, que cobra tanto como el hito o más
+--        (pudo juntar varias cosas en una sola);
+--      · una factura de fuera unida a OTRO hito que cobra más que ese hito,
+--        y lo que sobra alcanza para este;
+--      · «Cobrado» de la obra por debajo de lo que suman sus facturas ya
+--        cobradas, o por encima de todas sus facturas juntas, cuando la
+--        diferencia alcanza para este hito (solo en obras con el contrato
+--        puesto).
+--   LO QUE NO VE: una factura de fuera por MENOS que el hito (un abono), ni
+--   lo que está en QuickBooks y no en la ficha de la obra. Eso se sigue
+--   mirando a mano antes de facturar un hito (docs/conta/OPERACION.md, 8.2).
+--
+-- NO REGISTRA NADA, NO EMITE NADA Y NO CAMBIA NADA DE LO GUARDADO: ninguna
+-- factura, borrador, hito ni «Cobrado». Cambia tres funciones de la
+-- facturación: la que revisa un borrador, la que emite (acepta la casilla
+-- nueva) y la que dice qué necesita la facturación de la base (ahora pide
+-- también la columna «cobrado»). Ninguna función nueva, ninguna con
+-- permisos de dueño de la base y ninguna para quien no tiene sesión. Van
+-- enteras, tal cual están en docs/conta/c11-emision.sql de hoy. Este
+-- archivo no se edita a mano: lo hace pruebas/conta/arreglo-31dic.py.
+--
+-- ANTES DE TOCAR NADA mira que la base esté como se espera: la facturación
+-- de la app puesta, y esas tres funciones tal como las dejó su último
+-- arreglo (el del 9-dic) o ya como las deja este. Si no, se para con un
+-- error («NO se aplicó, no se tocó nada») y dice qué hacer. AL FINAL lo
+-- comprueba en la base: las tres funciones, sus permisos y sus comentarios;
+-- que no hay ninguna función de más; que el control de la facturación dice
+-- lo mismo que antes de pegar; y prueba la revisión nueva con los
+-- borradores de hito que haya (la fila 5 dice cuántos salen con aviso).
+--
+-- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
+-- espera»: no se tocó nada. Se vuelve a pegar en un minuto, mejor con la
+-- app cerrada; si vuelve a salir, avisa.
+--
+-- SI SALE UN ERROR EN INGLÉS QUE EMPIEZA POR «canceling statement»: tampoco
+-- se aplicó nada (la base cortó el pegado fuera del bloque, donde no se
+-- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
+-- salir, avisa.
+-- =====================================================================

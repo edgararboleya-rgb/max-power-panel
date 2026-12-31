@@ -1,6 +1,12 @@
 -- =====================================================================
 -- c11-pruebas.sql — la emisión de facturas se prueba a sí misma
 -- (c11-emision.sql). 12-nov-2026.
+-- 31-dic-2026 (C-F54): son 71. Las cinco nuevas (67 a 71) miran el aviso del
+-- hito que quizá ya se facturó, o se cobró, en QuickBooks: lo que frena y
+-- cómo se confirma, lo que parece lo mismo y no lo es, lo que solo se dice,
+-- y que nada más cambió. Piden la c11-emision.sql de ese día: en producción,
+-- el arreglo docs/conta/arreglos/2026-12-31-hito-quiza-ya-cobrado.sql
+-- (antes, este archivo para al empezar con MX000 y lo dice).
 -- 9-dic-2026 (C-P3 paquete B): siguen siendo 66. La 50 mira además el hito
 -- en el aviso 64 (la factura cobrada y marcada cuyo hito sigue como
 -- «facturado»), y la 43 deja el hito cobrado, como lo deja la Bandeja. Piden
@@ -27,7 +33,7 @@
 -- arreglo docs/conta/arreglos/2026-12-05-facturas-a.sql—;
 -- con uno anterior este archivo para al empezar con MX000 y dice que antes
 -- va el arreglo), pegar este archivo entero → Run. Sale la tabla _pruebas:
--- 66 filas, todas con ok = true (las que salen «omitida» dicen por qué y no
+-- 71 filas, todas con ok = true (las que salen «omitida» dicen por qué y no
 -- son un fallo).
 -- Si el editor se cansa antes del final, la corrida sigue en el servidor y
 -- se lee después en pruebas.c11_resultado (ver el final).
@@ -307,6 +313,34 @@
 --    (y FALLA también con la versión de antes de esto) no confunde una
 --    lista de aluminio con el aislante «-2» («4/0 XHHW-2 AL», «4/0 USE-2
 --    AL»), y sigue viendo «EL PANEL DEL APTO B-2 SE CALIENTA»;
+-- Y la revisión del 31-dic (C-F54: el hito que quizá ya se facturó, o se
+-- cobró, en QuickBooks; con la capa de antes FALLAN las cinco, y el archivo
+-- para al empezar):
+-- 67 EL AVISO EN ROJO: con una factura hecha fuera de la app, sin hito, por
+--    el monto del hito, el borrador lo dice (quiza_ya_facturado: cuál es,
+--    qué mirar, qué hacer) y emitir sin más da MX011 con un mensaje corto;
+--    solo lo levanta {quickbooks_revisado: true} (ni la otra opción, ni
+--    "si", ni false, ni 1); una opción mal escrita, 22023 con las dos que
+--    hay; con ella se emite; el siguiente hito del mismo monto lo vuelve a
+--    decir; y con un texto en español además, cada freno pide su casilla;
+-- 68 LO QUE NO ES: no avisa de la anulada, la #1110, la de otra obra, la que
+--    emitió la app, la unida a su hito ni la que cobra menos que el hito; la
+--    que explica otro hito ya marcado no frena y se dice en ámbar; un hito
+--    cobrado solo explica una factura ya cobrada; con más facturas que
+--    explicaciones, frena;
+-- 69 LA FACTURA QUE COBRA VARIAS COSAS se dice y no frena: la de fuera sin
+--    hito que cobra más que este hito (factura_sin_hito) y la unida a otro
+--    hito que cobra más que él (factura_cobra_de_mas); las listas nombran
+--    tres facturas como mucho («y 2 más»);
+-- 70 «COBRADO» QUE NO CUADRA se dice y no frena, solo si la diferencia
+--    alcanza para el hito y la obra tiene contrato: por debajo de las
+--    facturas cobradas (cobrado_corto) o por encima de todas
+--    (cobrado_sin_factura; lo contado dos veces se ve); un abono no es un
+--    descuadre;
+-- 71 SOLO EN UN HITO QUE SE PUEDE FACTURAR: nada de esto sale en un borrador
+--    por porcentaje, T&M o de la retención, ni en el de un hito ya cobrado,
+--    marcado facturado o con su factura viva; fn_emision_revisar solo lee,
+--    el control sigue con 16 filas y la capa con 37 funciones;
 -- Y el cierre:
 -- 41 el cierre del mes (c9) mira la facturación: las filas 172 y 173;
 -- 42 nada queda al deshacer (tampoco la revisión guardada del cierre del
@@ -419,6 +453,18 @@ begin
                 'hito de la factura ya cobrada).',
       hint    = 'Pega antes el arreglo docs/conta/arreglos/2026-12-09-cobrado-y-freno.sql (o docs/conta/c11-emision.sql entero: no pisa '
                 'nada) y después vuelve a pegar este archivo.';
+  end if;
+  -- (C-F54, 31-dic) y el aviso del hito que quizá ya se facturó, o se cobró, en QuickBooks, con su opción al emitir (las pruebas
+  -- 67 a 71)
+  if not exists (select 1 from pg_proc p
+                  where p.oid = to_regprocedure('public.fn_emision_revisar(uuid)') and p.prosrc like '%quiza_ya_facturado%')
+     or not exists (select 1 from pg_proc p
+                     where p.oid = to_regprocedure('public.fn_emision_emitir(uuid,text,jsonb)') and p.prosrc like '%quickbooks_revisado%') then
+    raise exception using errcode = 'MX000',
+      message = 'c11-pruebas NO se corrió, no se tocó nada: esta base tiene el c11-emision.sql de antes del 31-dic (al facturar un hito no '
+                'mira si en la obra ya hay una factura hecha fuera de la app por su monto).',
+      hint    = 'Pega antes el arreglo docs/conta/arreglos/2026-12-31-hito-quiza-ya-cobrado.sql (o docs/conta/c11-emision.sql entero: no '
+                'pisa nada) y después vuelve a pegar este archivo.';
   end if;
 end $$;
 
@@ -6126,6 +6172,582 @@ begin
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   insert into _pruebas values (66, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- LA REVISIÓN DEL 31-dic-2026 (C-F54): EL HITO QUE QUIZÁ YA SE FACTURÓ, O SE
+-- COBRÓ, EN QUICKBOOKS. Hasta el corte se facturó por QuickBooks, y una
+-- factura de allá puede cobrar un hito que la ficha sigue teniendo «por
+-- facturar»: emitirlo desde la app sería cobrárselo dos veces al cliente.
+-- La capa de antes abría ese borrador sin un solo aviso (con ella la 67, la
+-- 69 y la 70 FALLAN, y el archivo ya para al empezar y dice qué pegar: en
+-- producción, docs/conta/arreglos/2026-12-31-hito-quiza-ya-cobrado.sql).
+-- Cada cosa con su prueba: lo que frena y cómo se confirma (67), lo que
+-- parece lo mismo y no lo es (68), lo que solo se dice (69 y 70), y que
+-- nada más cambió (71). Todos los montos y los números de factura son
+-- inventados, y las facturas «de QuickBooks» llevan fecha de ANTES del
+-- corte (una de después encendería el control 72, que es otra cosa).
+-- ---------------------------------------------------------------------
+-- Los avisos de esta revisión que trae un borrador, en su orden: su código
+-- y, si frena, «(frena)»; «ninguno» si no trae.
+create or replace function pg_temp.c11_qb(p jsonb) returns text language sql as $$
+  select coalesce(string_agg(x.value->>'codigo' || case when (x.value->>'frena')::boolean then ' (frena)' else '' end, ' + ' order by x.o),
+                  'ninguno')
+    from jsonb_array_elements(p->'avisos') with ordinality x(value, o)
+   where x.value->>'codigo' in ('quiza_ya_facturado', 'factura_sin_hito', 'factura_cobra_de_mas', 'cobrado_corto', 'cobrado_sin_factura')
+$$;
+-- (el texto de uno de ellos)
+create or replace function pg_temp.c11_qb_txt(p jsonb, p_codigo text) returns text language sql as $$
+  select x->>'texto' from jsonb_array_elements(p->'avisos') x where x->>'codigo' = p_codigo limit 1
+$$;
+-- (el borrador del hito, como el dueño, y sus avisos de esta revisión)
+create or replace function pg_temp.c11_qb_hito(p_hito bigint) returns text language sql as $$
+  select pg_temp.c11_qb(pg_temp.c11_borrador(jsonb_build_object('forma', 'hito', 'hito_id', p_hito)))
+$$;
+-- Una factura hecha fuera de la app, como las deja QuickBooks en la ficha
+-- (una fila de facturas sin documento de c11). Devuelve su id.
+create or replace function pg_temp.c11_fuera(p_obra text, p_num text, p_fecha date, p_monto numeric, p_hito bigint default null,
+                                             p_pagada boolean default false, p_retencion numeric default null)
+returns bigint language sql as $$
+  insert into facturas (proyecto_id, num, fecha, monto, hito_id, pagada, retencion, estado)
+  values (p_obra, p_num, p_fecha, p_monto, p_hito, p_pagada, p_retencion, 'emitida')
+  returning id
+$$;
+
+-- 67. EL AVISO EN ROJO Y SU CONFIRMACIÓN. En la obra hay una factura hecha
+--     fuera de la app, sin hito, por lo que vale el hito que se va a
+--     facturar: el borrador lo dice en rojo (quiza_ya_facturado: cuál es, qué
+--     mirar y qué hacer) y emitir sin más para con MX011 —no MX008: la
+--     pantalla vuelve a leer el borrador y enseña el aviso con su casilla—,
+--     con un mensaje corto. Solo lo levanta {quickbooks_revisado: true}, el
+--     true de JSON: ni la otra opción, ni "si", ni "true" entre comillas, ni
+--     false, ni 1. Con ella se emite como cualquier otra. La factura de fuera
+--     sigue sin explicación: el siguiente hito del mismo monto (y el que vale
+--     un centavo más) lo vuelve a decir. Y con un texto en español además,
+--     cada freno se levanta con su casilla y hacen falta las dos.
+do $$
+declare
+  v_obt text; v_corte date; v_b jsonb; v_doc uuid; v_doc2 uuid; v_r jsonb; v_t text; v_x text; v_v text;
+  a text; b text; c text; d text; e text; f text; g text; h text;
+  v_nom text := 'EL HITO QUE QUIZÁ YA SE FACTURÓ EN QUICKBOOKS: con una factura hecha fuera de la app, sin hito, por el monto del hito, el '
+                'borrador lo dice en rojo (cuál es, qué mirar, qué hacer) y emitir sin más da MX011; solo lo levanta '
+                '{quickbooks_revisado: true}; con un texto en español además, cada freno pide su casilla';
+  v_esp text := 'una factura de fuera, sin hito, por el monto del hito: quiza_ya_facturado (frena), no deja emitir sin más y dice cuál es, '
+                'qué mirar y qué hacer | emitir sin la casilla: MX011 (mira el aviso en rojo) | con idioma_revisado MX011, con "si" '
+                'MX011, con "true" entre comillas MX011, con false MX011, con 1 MX011 | una opción mal escrita: 22023 (dice las dos que '
+                'hay) | hasta ahí no se emitió nada | con quickbooks_revisado: se emite con su asiento y el hito queda facturado | '
+                'después, el hito 2 (el mismo monto): quiza_ya_facturado (frena), y el 3 (un centavo más): quiza_ya_facturado (frena) | '
+                'con las notas en español además: los dos frenos; solo con idioma_revisado MX011, solo con quickbooks_revisado MX008, '
+                'con las dos se emite';
+begin
+  if pg_temp.c11_omitir(67, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c11_sembrar();
+    select k.corte into v_corte from emision_config k where k.id = 1;
+    -- en la obra Uno hay una factura de QuickBooks de antes del corte, sin hito, por lo que vale el hito 1 (3,333.33)
+    perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6701', v_corte - 20, 3333.33);
+    v_b := pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000001}');
+    v_doc := (v_b->'documento'->>'id')::uuid;
+    v_v := v_b->>'visto';
+    v_t := pg_temp.c11_qb_txt(v_b, 'quiza_ya_facturado');
+    a := pg_temp.c11_qb(v_b)
+         || case when not (v_b->>'puede_emitir')::boolean and v_b->>'por_que_no' = v_t then ', no deja emitir sin más' else ', DEJA EMITIR' end
+         || case when v_t = format('En esta obra hay una factura hecha fuera de la app (en QuickBooks) por el mismo monto que este hito y '
+                                   'que no está unida a ningún hito: #ZZ-6701 (del %s, $3,333.33). Puede ser este mismo hito, ya facturado '
+                                   'allá. Ábrela en QuickBooks y mira qué cobra. Si es este hito, NO lo factures otra vez: descarta este '
+                                   'borrador y avisa para que unan esa factura a su hito. Si es otra cosa, marca al emitir «Ya miré en '
+                                   'QuickBooks: no es este hito» (si esa casilla no te sale, cierra la app y vuelve a abrirla).',
+                                   fn_emision_dia(v_corte - 20))
+                 then ' y dice cuál es, qué mirar y qué hacer' else ' y dice: ' || coalesce(v_t, '(nada)') end;
+    -- (b) emitir sin la casilla
+    v_x := pg_temp.c11_err(format('select fn_emision_emitir(%L, %L)', v_doc, v_v));
+    b := case when v_x = 'MX011: No se emitió nada: en esta obra hay una factura hecha fuera de la app (en QuickBooks) por el mismo monto '
+                         'que este hito. Mira el aviso en rojo de este borrador y vuelve a emitir.'
+              then 'MX011 (mira el aviso en rojo)' else v_x end;
+    -- (c) lo que NO lo levanta
+    c := format('con idioma_revisado %s, con "si" %s, con "true" entre comillas %s, con false %s, con 1 %s',
+                pg_temp.c11_cod(format('select fn_emision_emitir(%L, %L, %L)', v_doc, v_v, '{"idioma_revisado": true}')),
+                pg_temp.c11_cod(format('select fn_emision_emitir(%L, %L, %L)', v_doc, v_v, '{"quickbooks_revisado": "si"}')),
+                pg_temp.c11_cod(format('select fn_emision_emitir(%L, %L, %L)', v_doc, v_v, '{"quickbooks_revisado": "true"}')),
+                pg_temp.c11_cod(format('select fn_emision_emitir(%L, %L, %L)', v_doc, v_v, '{"quickbooks_revisado": false}')),
+                pg_temp.c11_cod(format('select fn_emision_emitir(%L, %L, %L)', v_doc, v_v, '{"quickbooks_revisado": 1}')));
+    -- (d) una opción mal escrita
+    v_x := pg_temp.c11_err(format('select fn_emision_emitir(%L, %L, %L)', v_doc, v_v, '{"quickbooks_revisada": true}'));
+    d := case when v_x = '22023: Opción desconocida: quickbooks_revisada. Las que hay: idioma_revisado y quickbooks_revisado.'
+              then '22023 (dice las dos que hay)' else v_x end;
+    -- (e) nada se emitió
+    e := case when (select x.estado from hitos x where x.id = -1110000001) = 'pendiente'
+                   and (select x.estado from emision_documentos x where x.id = v_doc) = 'borrador'
+                   and not exists (select 1 from facturas x where x.hito_id = -1110000001)
+                   and (select count(*) from facturas x where x.proyecto_id = 'c11-prueba-a') = 1
+              then 'no se emitió nada' else 'ALGO SE EMITIÓ' end;
+    -- (f) con la casilla
+    v_r := pg_temp.c11_emitir(v_doc, '{"quickbooks_revisado": true}');
+    f := case when v_r->>'estado' = 'emitida' and v_r->>'asiento' is not null and v_r->>'hito_estado' = 'facturado'
+                   and (v_r->>'monto')::numeric = 3333.33
+              then 'se emite con su asiento y el hito queda facturado' else 'NO: ' || v_r::text end;
+    -- (g) la factura de fuera sigue sin explicación: el hito 2 (el mismo monto) y el 3 (3,333.34)
+    v_b := pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000002}');
+    v_doc2 := (v_b->'documento'->>'id')::uuid;
+    g := format('el hito 2 (el mismo monto): %s, y el 3 (un centavo más): %s', pg_temp.c11_qb(v_b), pg_temp.c11_qb_hito(-1110000003));
+    -- (h) con las notas en español además
+    v_b := pg_temp.c11_borrador(jsonb_build_object('documento', v_doc2, 'notas', 'Gracias por su pago, hasta la próxima'));
+    v_v := v_b->>'visto';
+    h := case when pg_temp.c11_qb(v_b) = 'quiza_ya_facturado (frena)'
+                   and exists (select 1 from jsonb_array_elements(v_b->'avisos') x where x->>'codigo' = 'en_espanol' and (x->>'frena')::boolean)
+                   and (select count(*) from jsonb_array_elements(v_b->'avisos') x where (x->>'frena')::boolean) = 2
+              then 'los dos frenos' else 'NO: ' || (v_b->'avisos')::text end
+         || format('; solo con idioma_revisado %s, solo con quickbooks_revisado %s',
+                   pg_temp.c11_cod(format('select fn_emision_emitir(%L, %L, %L)', v_doc2, v_v, '{"idioma_revisado": true}')),
+                   pg_temp.c11_cod(format('select fn_emision_emitir(%L, %L, %L)', v_doc2, v_v, '{"quickbooks_revisado": true}')));
+    v_r := pg_temp.c11_emitir(v_doc2, '{"idioma_revisado": true, "quickbooks_revisado": true}');
+    h := h || case when v_r->>'estado' = 'emitida' and v_r->>'hito_estado' = 'facturado' then ', con las dos se emite'
+                   else ', con las dos NO: ' || v_r::text end;
+    v_obt := format('una factura de fuera, sin hito, por el monto del hito: %s | emitir sin la casilla: %s | %s | una opción mal escrita: %s '
+                    '| hasta ahí %s | con quickbooks_revisado: %s | después, %s | con las notas en español además: %s',
+                    a, b, c, d, e, f, g, h);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (67, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 68. LO QUE PARECE LO MISMO Y NO LO ES. No avisa de la factura de fuera que
+--     no puede ser la de este hito: la anulada, la #1110 (dinero personal),
+--     la de otra obra, la que emitió la app de otro hito del mismo monto, la
+--     que ya está unida a su hito por lo que vale, ni la que cobra MENOS que
+--     el hito (un abono, una parte: eso se sigue mirando a mano, y aquí se
+--     ve que la app calla). Y LA QUE TIENE EXPLICACIÓN no frena: por cada
+--     otro hito de la obra que la ficha ya tiene como facturado o cobrado
+--     sin factura suya, una factura suelta de ese monto se da por suya —pero
+--     se dice igual, en ámbar, porque es una suposición—. Un hito «cobrado»
+--     solo explica una factura que ya está cobrada: con el depósito marcado
+--     «Ya cobré sin factura» y una factura suelta del mismo monto SIN
+--     cobrar, frena. Y si hay más sueltas que explicaciones, frena.
+do $$
+declare
+  v_obt text; v_corte date; v_b jsonb; v_f bigint;
+  a text; b text; c text; d text; e text; f text; g text; h text; i text; j text; k text;
+  v_nom text := 'LO QUE NO ES: no avisa de la factura de fuera anulada, la #1110, la de otra obra, la de la app, la unida a su hito ni la '
+                'que cobra menos que el hito; la que explica otro hito ya marcado no frena y se dice en ámbar; un hito cobrado solo '
+                'explica una factura ya cobrada; con más facturas que explicaciones, frena';
+  v_esp text := 'no avisa: la anulada ninguno, la #1110 ninguno, la de otra obra ninguno, la que emitió la app de otro hito igual ninguno, '
+                'la unida a su hito por lo que vale ninguno, la que cobra menos que el hito ninguno, dos mitades ninguno | con '
+                'explicación: otro hito marcado facturado a mano factura_sin_hito y deja emitir; otro hito «Ya cobré sin factura» y la '
+                'factura cobrada factura_sin_hito | sin explicación que valga: otro hito «Ya cobré sin factura» y la factura SIN cobrar '
+                'quiza_ya_facturado (frena); dos facturas y una sola explicación quiza_ya_facturado (frena), y dice que son 2';
+begin
+  if pg_temp.c11_omitir(68, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c11_sembrar();
+    select q.corte into v_corte from emision_config q where q.id = 1;
+    -- (cada caso en su bloque, que se deshace: no se pisan)
+    begin  -- la anulada (con su nota de crédito, por Contabilidad: c3; con fecha de hoy, que es cuando entra al libro)
+      v_f := pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6801', pg_temp.c11('hoy')::date, 3333.33);
+      set constraints public.trg_puente_facturas_despues immediate;
+      set constraints public.trg_puente_facturas_despues deferred;
+      perform pg_temp.c11_ser('dueno');
+      perform fn_factura_anular(v_f, 'c11-pruebas: se anula en Contabilidad', null);
+      perform pg_temp.c11_ser('editor');
+      a := case when (select x.estado from facturas x where x.id = v_f) = 'anulada' then pg_temp.c11_qb_hito(-1110000001)
+                else 'NO se anuló' end;
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- la #1110, que es dinero personal
+      perform pg_temp.c11_fuera('c11-prueba-a', '1110', v_corte - 20, 3333.33);
+      b := pg_temp.c11_qb_hito(-1110000001);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- la de otra obra
+      perform pg_temp.c11_fuera('c11-prueba-b', 'ZZ-6802', v_corte - 20, 3333.33);
+      c := pg_temp.c11_qb_hito(-1110000001);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- la que emitió la app del hito 1; el 2 vale lo mismo
+      perform pg_temp.c11_hito(-1110000001);
+      d := pg_temp.c11_qb_hito(-1110000002);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- la de fuera unida a su hito (el 2) por lo que vale
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6803', v_corte - 20, 3333.33, -1110000002);
+      update hitos set estado = 'facturado' where id = -1110000002;
+      e := pg_temp.c11_qb_hito(-1110000001);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- la que cobra menos que el hito (un abono, una parte)
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6804', v_corte - 20, 3000.00);
+      f := pg_temp.c11_qb_hito(-1110000001);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- dos mitades
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6805', v_corte - 20, 1666.67);
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6806', v_corte - 19, 1666.66);
+      g := pg_temp.c11_qb_hito(-1110000001);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- el hito 1 marcado facturado a mano y su factura suelta: el 2 no frena, y se dice
+      update hitos set estado = 'facturado' where id = -1110000001;
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6807', v_corte - 20, 3333.33);
+      v_b := pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000002}');
+      h := pg_temp.c11_qb(v_b) || case when (v_b->>'puede_emitir')::boolean then ' y deja emitir' else ' y NO deja emitir' end;
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- el hito 1 «Ya cobré sin factura», su factura suelta ya cobrada y «Cobrado» al día
+      update hitos set estado = 'cobrado' where id = -1110000001;
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6808', v_corte - 20, 3333.33, null, true);
+      update finanzas_proyecto set cobrado = 3333.33 where proyecto_id = 'c11-prueba-a';
+      i := pg_temp.c11_qb_hito(-1110000002);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- el hito 1 «Ya cobré sin factura» y una factura suelta del mismo monto SIN cobrar: no puede ser la suya
+      update hitos set estado = 'cobrado' where id = -1110000001;
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6809', v_corte - 20, 3333.33);
+      update finanzas_proyecto set cobrado = 3333.33 where proyecto_id = 'c11-prueba-a';
+      j := pg_temp.c11_qb_hito(-1110000002);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- dos facturas sueltas del mismo monto y un solo hito que las explique
+      update hitos set estado = 'facturado' where id = -1110000001;
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6810', v_corte - 20, 3333.33);
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6811', v_corte - 19, 3333.33);
+      v_b := pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000002}');
+      k := pg_temp.c11_qb(v_b)
+           || case when pg_temp.c11_qb_txt(v_b, 'quiza_ya_facturado')
+                        like format('En esta obra hay 2 facturas hechas fuera de la app (en QuickBooks) por el mismo monto que este hito y que '
+                                    'no están unidas a ningún hito: #ZZ-6810 (del %s, $3,333.33), #ZZ-6811 (del %s, $3,333.33). Puede ser este '
+                                    'mismo hito, ya facturado allá. Ábrelas en QuickBooks y mira qué cobran. %%',
+                                    fn_emision_dia(v_corte - 20), fn_emision_dia(v_corte - 19))
+                   then ', y dice que son 2' else ', y dice: ' || coalesce(pg_temp.c11_qb_txt(v_b, 'quiza_ya_facturado'), '(nada)') end;
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    v_obt := format('no avisa: la anulada %s, la #1110 %s, la de otra obra %s, la que emitió la app de otro hito igual %s, la unida a su hito '
+                    'por lo que vale %s, la que cobra menos que el hito %s, dos mitades %s | con explicación: otro hito marcado facturado a '
+                    'mano %s; otro hito «Ya cobré sin factura» y la factura cobrada %s | sin explicación que valga: otro hito «Ya cobré sin '
+                    'factura» y la factura SIN cobrar %s; dos facturas y una sola explicación %s',
+                    a, b, c, d, e, f, g, h, i, j, k);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (68, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 69. LA FACTURA QUE COBRA VARIAS COSAS (se dice y NO frena). (a) Una de
+--     fuera, sin hito, que cobra MÁS que este hito —dos hitos en una sola
+--     factura—: factura_sin_hito, en ámbar; se emite sin casilla. Si los
+--     hitos que cobra ya están marcados, no dice nada. (b) Una de fuera
+--     unida a OTRO hito que cobra más que ese hito, y lo que sobra alcanza
+--     para este: factura_cobra_de_mas, que nombra la factura, el hito al que
+--     está unida y los dos montos; si lo que sobra no alcanza, nada. (c) Las
+--     listas nombran TRES facturas como mucho y dicen cuántas más hay: el
+--     texto tiene que caber en el teléfono.
+do $$
+declare
+  v_obt text; v_corte date; v_b jsonb; v_r jsonb; v_t text;
+  a text; b text; c text; d text; e text;
+  v_nom text := 'LA FACTURA QUE COBRA VARIAS COSAS se dice y no frena: la de fuera sin hito que cobra más que este hito '
+                '(factura_sin_hito) y la unida a otro hito que cobra más que él y lo que sobra alcanza (factura_cobra_de_mas); las '
+                'listas nombran tres facturas como mucho';
+  v_esp text := 'una de fuera sin hito por dos hitos juntos: factura_sin_hito, dice cuál y qué mirar, deja emitir y se emite sin casilla | '
+                'con esos dos hitos ya marcados facturados a mano, el tercero: ninguno | una de fuera unida a otro hito que cobra el doble: '
+                'factura_cobra_de_mas, nombra la factura, su hito y los dos montos, y deja emitir | si lo que sobra no alcanza: ninguno | '
+                'cinco facturas sueltas del mismo monto: quiza_ya_facturado (frena), nombra tres y dice «y 2 más»';
+begin
+  if pg_temp.c11_omitir(69, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c11_sembrar();
+    select q.corte into v_corte from emision_config q where q.id = 1;
+    begin  -- (a) los hitos 1 y 2 en una sola factura de QuickBooks (6,666.66), sin hito
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6901', v_corte - 20, 6666.66);
+      v_b := pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000001}');
+      v_t := pg_temp.c11_qb_txt(v_b, 'factura_sin_hito');
+      a := pg_temp.c11_qb(v_b)
+           || case when v_t = format('En esta obra hay una factura hecha fuera de la app (en QuickBooks) que no está unida a ningún hito y '
+                                     'cobra tanto como este hito o más: #ZZ-6901 (del %s, $6,666.66). Si este hito va dentro de ella, ya '
+                                     'está facturado: mírala en QuickBooks antes de emitir. Si no, sigue.', fn_emision_dia(v_corte - 20))
+                   then ', dice cuál y qué mirar' else ', dice: ' || coalesce(v_t, '(nada)') end
+           || case when (v_b->>'puede_emitir')::boolean then ', deja emitir' else ', NO deja emitir' end;
+      v_r := pg_temp.c11_emitir((v_b->'documento'->>'id')::uuid);
+      a := a || case when v_r->>'estado' = 'emitida' and v_r->>'hito_estado' = 'facturado' then ' y se emite sin casilla'
+                     else ' y NO se emite: ' || v_r::text end;
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- …y con los hitos 1 y 2 ya marcados facturados a mano: esa factura tiene explicación, el 3 no dice nada
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6902', v_corte - 20, 6666.66);
+      update hitos set estado = 'facturado' where id in (-1110000001, -1110000002);
+      b := pg_temp.c11_qb_hito(-1110000003);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- (b) la factura de QuickBooks unida al hito 1 cobra el doble que él
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6903', v_corte - 20, 6666.66, -1110000001);
+      update hitos set estado = 'facturado' where id = -1110000001;
+      v_b := pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000002}');
+      v_t := pg_temp.c11_qb_txt(v_b, 'factura_cobra_de_mas');
+      c := pg_temp.c11_qb(v_b)
+           || case when v_t = format('En esta obra hay una factura hecha fuera de la app (en QuickBooks) que cobra más que el hito al que '
+                                     'está unida, y lo que sobra alcanza para este hito: #ZZ-6903 (del %s, $6,666.66; unida al hito «C11 '
+                                     'PRUEBA Milestone 1», de $3,333.33). Si juntó varias cosas y este hito va dentro, ya está facturado: '
+                                     'mírala en QuickBooks antes de emitir. Si no, sigue.', fn_emision_dia(v_corte - 20))
+                   then ', nombra la factura, su hito y los dos montos' else ', dice: ' || coalesce(v_t, '(nada)') end
+           || case when (v_b->>'puede_emitir')::boolean then ', y deja emitir' else ', y NO deja emitir' end;
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- …y si cobra solo un poco más que su hito (3,400.00): lo que sobra no alcanza para otro
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6904', v_corte - 20, 3400.00, -1110000001);
+      update hitos set estado = 'facturado' where id = -1110000001;
+      d := pg_temp.c11_qb_hito(-1110000002);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- (c) cinco facturas sueltas del mismo monto: nombra las tres primeras, por su fecha
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6909', v_corte - 21, 3333.33);
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6908', v_corte - 22, 3333.33);
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6907', v_corte - 23, 3333.33);
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6906', v_corte - 24, 3333.33);
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-6905', v_corte - 25, 3333.33);
+      v_b := pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000001}');
+      v_t := pg_temp.c11_qb_txt(v_b, 'quiza_ya_facturado');
+      e := pg_temp.c11_qb(v_b)
+           || case when v_t like format('En esta obra hay 5 facturas hechas fuera de la app (en QuickBooks) por el mismo monto que este hito y '
+                                        'que no están unidas a ningún hito: #ZZ-6905 (del %s, $3,333.33), #ZZ-6906 (del %s, $3,333.33), '
+                                        '#ZZ-6907 (del %s, $3,333.33) y 2 más. Puede ser este mismo hito, ya facturado allá. %%',
+                                        fn_emision_dia(v_corte - 25), fn_emision_dia(v_corte - 24), fn_emision_dia(v_corte - 23))
+                        and v_t not like '%ZZ-6908%' and v_t not like '%ZZ-6909%' and length(v_t) < 700
+                   then ', nombra tres y dice «y 2 más»' else ', dice: ' || coalesce(v_t, '(nada)') end;
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    v_obt := format('una de fuera sin hito por dos hitos juntos: %s | con esos dos hitos ya marcados facturados a mano, el tercero: %s | una '
+                    'de fuera unida a otro hito que cobra el doble: %s | si lo que sobra no alcanza: %s | cinco facturas sueltas del mismo '
+                    'monto: %s', a, b, c, d, e);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (69, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 70. «COBRADO» QUE NO CUADRA CON LAS FACTURAS (se dice y NO frena). La
+--     señal «Cobrado no cuadra» de la ficha, al abrir el borrador de un hito
+--     y solo cuando la diferencia alcanza para ese hito: (a) «Cobrado» por
+--     debajo de las facturas ya cobradas, sin lo retenido (una de ellas pudo
+--     cobrar más que su hito): cobrado_corto; al día, o si falta menos que el
+--     hito, nada. (b) «Cobrado» por encima de TODAS las facturas (entró
+--     dinero sin factura: puede ser este hito ya cobrado):
+--     cobrado_sin_factura; lo de un hito «Ya cobré sin factura» no cuenta
+--     como sobra, salvo que ese hito tenga además una factura suelta de su
+--     monto —entonces su dinero está contado dos veces, y se dice—. (c) Solo
+--     en una obra con el contrato puesto: «Cobrado» nace en 0 y sin contrato
+--     nadie lo lleva. (d) Un abono —la factura sin marcar cobrada y «Cobrado»
+--     con una parte— no es un descuadre.
+do $$
+declare
+  v_obt text; v_corte date; v_b jsonb; v_t text;
+  a text; b text; c text; d text; e text; f text; g text; h text;
+  v_nom text := '«COBRADO» QUE NO CUADRA se dice y no frena, solo si la diferencia alcanza para el hito y la obra tiene contrato: por '
+                'debajo de las facturas cobradas (cobrado_corto) o por encima de todas (cobrado_sin_factura; el hito «Ya cobré sin '
+                'factura» que además tiene su factura no se cuenta dos veces); un abono no es un descuadre';
+  v_esp text := '«Cobrado» en 0 con facturas cobradas por más que el hito: cobrado_corto, con las cuentas (sin lo retenido) | puesto al día: '
+                'ninguno | si falta menos que el hito: ninguno | «Cobrado» con lo del hito y ninguna factura: cobrado_sin_factura, con las '
+                'cuentas | el depósito «Ya cobré sin factura» y «Cobrado» con eso: ninguno; con el contrato entero: cobrado_sin_factura, '
+                'y cuenta el depósito | contado dos veces (el hito «Ya cobré sin factura», su factura cobrada, y «Cobrado» con los dos): '
+                'factura_sin_hito + cobrado_sin_factura | sin contrato: ninguno; con contrato: cobrado_corto | un abono: ninguno';
+begin
+  if pg_temp.c11_omitir(70, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c11_sembrar();
+    select q.corte into v_corte from emision_config q where q.id = 1;
+    begin  -- (a) la obra Tres: el depósito con su factura cobrada y dos extras cobrados (uno con $50 retenidos); «Cobrado» sigue en 0
+      perform pg_temp.c11_fuera('c11-prueba-c', 'ZZ-7001', v_corte - 30, 1234.57, -1110000004, true);
+      update hitos set estado = 'cobrado' where id = -1110000004;
+      perform pg_temp.c11_fuera('c11-prueba-c', 'ZZ-7002', v_corte - 25, 800.00, null, true);
+      perform pg_temp.c11_fuera('c11-prueba-c', 'ZZ-7003', v_corte - 20, 800.00, null, true, 50);
+      v_b := pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000005}');
+      v_t := pg_temp.c11_qb_txt(v_b, 'cobrado_corto');
+      a := pg_temp.c11_qb(v_b)
+           || case when v_t = '«Cobrado» de esta obra dice $0.00 y sus facturas ya cobradas suman $2,784.57 (sin lo retenido): faltan '
+                              '$2,784.57 por contar, tanto como este hito o más. Puede ser que una de esas facturas cobrara más que su '
+                              'hito. Antes de emitir, mira en la ficha de la obra (Dinero) que este hito no esté ya cobrado dentro de otra '
+                              'factura, y pon «Cobrado» al día: con eso este aviso deja de salir.'
+                        and (v_b->>'puede_emitir')::boolean
+                   then ', con las cuentas (sin lo retenido)' else ', dice: ' || coalesce(v_t, '(nada)') end;
+      update finanzas_proyecto set cobrado = 2784.57 where proyecto_id = 'c11-prueba-c';
+      b := pg_temp.c11_qb_hito(-1110000005);
+      update finanzas_proyecto set cobrado = 1000.00 where proyecto_id = 'c11-prueba-c';
+      c := pg_temp.c11_qb_hito(-1110000005);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- (b) la obra Tres sin facturas, y en «Cobrado» lo que vale el hito final: entró sin factura
+      update finanzas_proyecto set cobrado = 2765.43 where proyecto_id = 'c11-prueba-c';
+      v_b := pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000005}');
+      v_t := pg_temp.c11_qb_txt(v_b, 'cobrado_sin_factura');
+      d := pg_temp.c11_qb(v_b)
+           || case when v_t = '«Cobrado» de esta obra dice $2,765.43 y todas sus facturas juntas suman $0.00: sobran $2,765.43 que entraron '
+                              'sin ninguna factura en la ficha, tanto como este hito o más. Si ese dinero es de este hito, ya está '
+                              'cobrado: no lo factures; márcalo en la ficha con «Ya cobré sin factura» y, cuando pregunte si lo suma a '
+                              '«Cobrado», di que no (ya está contado). Si es de una factura que solo está en QuickBooks, avisa para '
+                              'ponerla en la ficha. Y si «Cobrado» está mal, corrígelo: con eso este aviso deja de salir.'
+                        and (v_b->>'puede_emitir')::boolean
+                   then ', con las cuentas' else ', dice: ' || coalesce(v_t, '(nada)') end;
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- …el depósito marcado «Ya cobré sin factura»: lo suyo no sobra; con el contrato entero en «Cobrado», sobra lo del final
+      update hitos set estado = 'cobrado' where id = -1110000004;
+      update finanzas_proyecto set cobrado = 1234.57 where proyecto_id = 'c11-prueba-c';
+      e := pg_temp.c11_qb_hito(-1110000005);
+      update finanzas_proyecto set cobrado = 4000.00 where proyecto_id = 'c11-prueba-c';
+      v_b := pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000005}');
+      e := e || '; con el contrato entero: ' || pg_temp.c11_qb(v_b)
+             || case when pg_temp.c11_qb_txt(v_b, 'cobrado_sin_factura')
+                          like '«Cobrado» de esta obra dice $4,000.00 y todas sus facturas juntas suman $0.00 (más $1,234.57 de hitos '
+                               'marcados «Ya cobré sin factura»): sobran $2,765.43 que entraron sin ninguna factura en la ficha, %'
+                     then ', y cuenta el depósito' else ', dice: ' || coalesce(pg_temp.c11_qb_txt(v_b, 'cobrado_sin_factura'), '(nada)') end;
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- …contado dos veces: el hito 1 «Ya cobré sin factura» (sumado a «Cobrado») y su factura de QuickBooks cobrada (sumada también)
+      update hitos set estado = 'cobrado' where id = -1110000001;
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-7004', v_corte - 20, 3333.33, null, true);
+      update finanzas_proyecto set cobrado = 6666.66 where proyecto_id = 'c11-prueba-a';
+      f := pg_temp.c11_qb_hito(-1110000002);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- (c) la obra Cuatro, sin contrato: un hito de 500 y tres facturas cobradas de 200; «Cobrado» nació en 0
+      insert into finanzas_proyecto (proyecto_id) values ('c11-prueba-d');
+      insert into hitos (id, proyecto_id, titulo, monto, estado, orden) overriding system value
+      values (-1110000007, 'c11-prueba-d', 'C11 PRUEBA Extra', 500, 'pendiente', 1);
+      perform pg_temp.c11_fuera('c11-prueba-d', 'ZZ-7005', v_corte - 22, 200.00, null, true);
+      perform pg_temp.c11_fuera('c11-prueba-d', 'ZZ-7006', v_corte - 21, 200.00, null, true);
+      perform pg_temp.c11_fuera('c11-prueba-d', 'ZZ-7007', v_corte - 20, 200.00, null, true);
+      g := case when (select fp.cobrado from finanzas_proyecto fp where fp.proyecto_id = 'c11-prueba-d') = 0
+                then pg_temp.c11_qb_hito(-1110000007) else '«Cobrado» NO nació en 0' end;
+      update finanzas_proyecto set contrato = 5000 where proyecto_id = 'c11-prueba-d';
+      g := g || '; con contrato: ' || pg_temp.c11_qb_hito(-1110000007);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    begin  -- (d) un abono: la factura del hito 1, sin marcar cobrada, y en «Cobrado» una parte de ella
+      perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-7008', v_corte - 20, 3333.33, -1110000001);
+      update hitos set estado = 'facturado' where id = -1110000001;
+      update finanzas_proyecto set cobrado = 1500.00 where proyecto_id = 'c11-prueba-a';
+      h := pg_temp.c11_qb_hito(-1110000002);
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    v_obt := format('«Cobrado» en 0 con facturas cobradas por más que el hito: %s | puesto al día: %s | si falta menos que el hito: %s | '
+                    '«Cobrado» con lo del hito y ninguna factura: %s | el depósito «Ya cobré sin factura» y «Cobrado» con eso: %s | contado '
+                    'dos veces (el hito «Ya cobré sin factura», su factura cobrada, y «Cobrado» con los dos): %s | sin contrato: %s | un '
+                    'abono: %s', a, b, c, d, e, f, g, h);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (70, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 71. SOLO EN UN HITO QUE SE PUEDE FACTURAR, SOLO LEE, Y NADA MÁS CAMBIÓ. Con
+--     la obra en el caso que más avisa (una factura de fuera, sin hito, por
+--     el monto del hito, cobrada, y «Cobrado» en 0), los avisos de esta
+--     revisión salen en el borrador de un hito pendiente y en ningún otro: ni
+--     en el de un porcentaje del contrato, ni en uno T&M, ni en el de la
+--     retención, ni en el de un hito que ya está cobrado, marcado facturado o
+--     con su factura viva (esos ya los frena lo de siempre, con su texto de
+--     siempre). fn_emision_revisar sigue siendo de solo lectura (STABLE, sin
+--     SECURITY DEFINER), el control de la facturación sigue con sus 16 filas
+--     y la capa con sus 37 funciones.
+do $$
+declare
+  v_obt text; v_corte date; v_b jsonb; v_r jsonb; v_d jsonb; v_doc2 uuid; v_doc3 uuid;
+  a text; b text; c text; d text; e text; f text; g text; h text;
+  v_nom text := 'SOLO EN UN HITO QUE SE PUEDE FACTURAR: los avisos del 31-dic no salen en un borrador por porcentaje, T&M o de la '
+                'retención, ni en el de un hito ya cobrado, marcado facturado o con su factura viva; fn_emision_revisar solo lee, el '
+                'control sigue con 16 filas y la capa con 37 funciones';
+  v_esp text := 'el hito pendiente: quiza_ya_facturado (frena) + cobrado_corto | por porcentaje: ninguno | T&M: ninguno | el hito ya '
+                'cobrado: ninguno (lo frena hito_cobrado) | el marcado facturado: ninguno (lo frena hito_marcado_facturado) | el que '
+                'tiene su factura viva: ninguno (lo frena hito_facturado) | el de la retención: ninguno | fn_emision_revisar solo lee '
+                '(STABLE, sin SECURITY DEFINER), el control 16 filas, la capa 37 funciones';
+begin
+  if pg_temp.c11_omitir(71, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.c11_sembrar();
+    select q.corte into v_corte from emision_config q where q.id = 1;
+    perform pg_temp.c11_ser('dueno');
+    perform fn_emision_obra('{"proyecto_id": "c11-prueba-a", "retencion_pct": 10}'::jsonb);
+    perform pg_temp.c11_ser('editor');
+    perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-7101', v_corte - 20, 3333.33, null, true);
+    -- los borradores de los hitos 2 y 3, abiertos mientras estaban pendientes
+    v_doc2 := (pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000002}')->'documento'->>'id')::uuid;
+    v_doc3 := (pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000003}')->'documento'->>'id')::uuid;
+    v_b := pg_temp.c11_borrador('{"forma": "hito", "hito_id": -1110000001}');
+    a := pg_temp.c11_qb(v_b);
+    b := pg_temp.c11_qb(pg_temp.c11_borrador('{"forma": "porcentaje", "proyecto_id": "c11-prueba-a", "porcentaje": 10}'));
+    c := pg_temp.c11_qb(pg_temp.c11_borrador(jsonb_build_object('forma', 'tm', 'proyecto_id', 'c11-prueba-a', 'lineas',
+           jsonb_build_array(jsonb_build_object('descripcion', 'Service call', 'cantidad', 1, 'precio', 3333.33)))));
+    -- el hito 2 pasa a cobrado; el 3, a facturado a mano
+    update hitos set estado = 'cobrado' where id = -1110000002;
+    perform pg_temp.c11_ser('dueno');
+    v_d := fn_emision_documento(v_doc2);
+    perform pg_temp.c11_ser('editor');
+    d := pg_temp.c11_qb(v_d) || case when exists (select 1 from jsonb_array_elements(v_d->'avisos') x
+                                                   where x->>'codigo' = 'hito_cobrado' and (x->>'frena')::boolean)
+                                     then ' (lo frena hito_cobrado)' else ' (y NO lo frena hito_cobrado)' end;
+    update hitos set estado = 'pendiente' where id = -1110000002;
+    update hitos set estado = 'facturado' where id = -1110000003;
+    perform pg_temp.c11_ser('dueno');
+    v_d := fn_emision_documento(v_doc3);
+    perform pg_temp.c11_ser('editor');
+    e := pg_temp.c11_qb(v_d) || case when exists (select 1 from jsonb_array_elements(v_d->'avisos') x
+                                                   where x->>'codigo' = 'hito_marcado_facturado' and (x->>'frena')::boolean)
+                                     then ' (lo frena hito_marcado_facturado)' else ' (y NO lo frena hito_marcado_facturado)' end;
+    -- …y con su factura viva (de fuera, unida a él)
+    perform pg_temp.c11_fuera('c11-prueba-a', 'ZZ-7102', v_corte - 19, 3333.34, -1110000003);
+    perform pg_temp.c11_ser('dueno');
+    v_d := fn_emision_documento(v_doc3);
+    perform pg_temp.c11_ser('editor');
+    f := pg_temp.c11_qb(v_d) || case when exists (select 1 from jsonb_array_elements(v_d->'avisos') x
+                                                   where x->>'codigo' = 'hito_facturado' and (x->>'frena')::boolean)
+                                     then ' (lo frena hito_facturado)' else ' (y NO lo frena hito_facturado)' end;
+    -- el de la retención: se emite el hito 1 (con su 10 % retenido) y se abre la factura de la retención de la obra
+    v_r := pg_temp.c11_emitir((v_b->'documento'->>'id')::uuid, '{"quickbooks_revisado": true}');
+    v_b := pg_temp.c11_borrador(jsonb_build_object('forma', 'retencion', 'proyecto_id', 'c11-prueba-a'));
+    g := case when v_r->>'estado' = 'emitida' and v_b->'documento'->>'forma' = 'retencion' and (v_b->'documento'->>'monto')::numeric = 333.33
+              then pg_temp.c11_qb(v_b) else 'NO se armó la de la retención: ' || left(v_b::text, 300) end;
+    h := format('fn_emision_revisar %s, el control %s filas, la capa %s funciones',
+                (select case when p.provolatile = 's' and not p.prosecdef then 'solo lee (STABLE, sin SECURITY DEFINER)'
+                             else 'NO: ' || p.provolatile::text || case when p.prosecdef then ', SECURITY DEFINER' else '' end end
+                   from pg_proc p where p.oid = to_regprocedure('public.fn_emision_revisar(uuid)')),
+                (select count(*) from v_emision_control),
+                (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and pg_temp.c11_es_suya(p.proname)));
+    v_obt := format('el hito pendiente: %s | por porcentaje: %s | T&M: %s | el hito ya cobrado: %s | el marcado facturado: %s | el que tiene '
+                    'su factura viva: %s | el de la retención: %s | %s', a, b, c, d, e, f, g, h);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (71, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
 -- ---------------------------------------------------------------------

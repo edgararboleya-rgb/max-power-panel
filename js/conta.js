@@ -12123,10 +12123,17 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
     return `<p class="ct-aviso warn" data-aviso="letras_pdf">El PDF no sabe escribir ${cuales}: ${varios ? "saldrían" : "saldría"} «?» en su lugar. ${varios ? "Están" : "Está"} en ${y(sitios)}: ${varios ? "cámbialos" : "cámbialo"} antes de emitir.${aj.length ? ` ${ajTxt[0].toUpperCase()}${ajTxt.slice(1)} se ${aj.length > 1 || aj[0] !== "el «How to pay»" ? "cambian" : "cambia"} en Facturas → Ajustes.` : ""}</p>`;
   }
   const CODIGOS_REFRESCAR = ["hito_cambio", "contrato_cambio", "retencion_cambio", "destinatario_cambio"];
+  // (31-dic, C-F54) la casilla que levanta «quiza_ya_facturado» al emitir: la MISMA frase que cita el texto de ese aviso en la base
+  const FAC_CASILLA_QB = "Ya miré en QuickBooks: no es este hito";
   function pintarBorrador(d, mia) {
     const dd = d.documento, avisos = Array.isArray(d.avisos) ? d.avisos : [];
     const frenan = avisos.filter(a => a.frena), espanol = avisos.some(a => a.codigo === "en_espanol");
-    const soloEspanol = frenan.length === 1 && espanol;
+    // (31-dic, C-F54) «quiza_ya_facturado»: en la obra hay una factura hecha fuera de la app (QuickBooks), sin hito, por el monto de
+    // este hito. Frena, pero como el del español se levanta AL EMITIR con su casilla (p_opciones.quickbooks_revisado). Con solo esos
+    // dos en rojo el botón sigue encendido (conSi); con cualquier otro freno, no. La frase de la casilla es la que cita el texto del
+    // aviso (docs/conta/c11-emision.sql): pruebas/conta/pantalla.js comprueba que son la misma.
+    const quickbooks = avisos.some(a => a.codigo === "quiza_ya_facturado" && a.frena);
+    const conSi = frenan.length > 0 && frenan.every(a => a.codigo === "en_espanol" || a.codigo === "quiza_ya_facturado");
     const refrescar = avisos.some(a => CODIGOS_REFRESCAR.includes(a.codigo));
     // (5-dic, paquete A de C-P3) «Tomar el de la obra»: el borrador vuelve a tomar a quién se factura de la obra (cliente: null),
     // con un toque. Sale con falta_cliente («Por confirmar» no es un nombre: ponlo en la obra y tócalo) y con cliente_distinto
@@ -12144,13 +12151,13 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
         </div>
         ${avisos.length ? `<ul class="ct-jr-avisos ct-fac-avisos">${avisos.map((a, i) => `<li class="ct-aviso ${a.frena ? "bad" : "warn"}" data-aviso="${esc(a.codigo)}">${esc(a.texto)}${a.codigo === "deposito_con_retencion" ? ` <button type="button" class="accion secundaria chica" data-fac-ret0>Sin retención en este depósito</button>` : ""}${i === tomarEn ? ` <button type="button" class="accion secundaria chica" data-fac-tomar-obra>Tomar el de la obra</button>` : ""}</li>`).join("")}</ul>` : `<p class="ct-aviso ok">Nada lo frena: se puede emitir.</p>`}${avisoLetrasHTML(d.vista_previa)}
         <div class="ct-acciones">
-          <button type="button" class="accion" data-fac-emitir${d.puede_emitir || soloEspanol ? "" : " disabled"}>Emitir la factura</button>
+          <button type="button" class="accion" data-fac-emitir${d.puede_emitir || conSi ? "" : " disabled"}>Emitir la factura</button>
           <button type="button" class="accion secundaria" data-fac-cambiar>Cambiar</button>
           ${refrescar ? `<button type="button" class="accion secundaria" data-fac-refrescar>Refrescar el borrador</button>` : ""}
           <button type="button" class="accion secundaria" data-fac-tirar>Tirar el borrador</button>
           <button type="button" class="accion secundaria" data-fac-volver>‹ Todas las facturas</button>
         </div>
-        ${!d.puede_emitir && !soloEspanol ? `<p class="ct-sub ct-fac-porque">No se emite todavía: lo que está en rojo lo frena${frenan.length > 1 ? ` (${frenan.length} cosas)` : ""}.</p>` : ""}
+        ${!d.puede_emitir && !conSi ? `<p class="ct-sub ct-fac-porque">No se emite todavía: lo que está en rojo lo frena${frenan.length > 1 ? ` (${frenan.length} cosas)` : ""}.</p>` : ""}
         <div class="ct-form" hidden></div>
       </section>
       <section class="ct-card ct-fac-previa" id="ct-fac-previa"><p class="ct-nota">Así la recibe el cliente (en inglés). El número se pone al emitir; el enlace de pago, al hacer el PDF.</p>${facturaHTML(d.vista_previa, { etiqueta: "Invoice preview (draft)" })}</section>`;
@@ -12178,8 +12185,9 @@ tr.n-seccion td,tr.n-total td,tr.n-linea td{font-weight:700}tr.n-cuenta td:first
       montarForma(card, formaHTML(`Vas a emitir la factura a <b>${esc((dd.cliente && dd.cliente.nombre) || "—")}</b> por <b class="ct-num">${fmt(dd.monto)}</b>${num(dd.retencion) ? ` (retenidos <span class="ct-num">${fmt(dd.retencion)}</span>; a pagar ahora <span class="ct-num">${fmt(dd.a_pagar)}</span>)` : ""}.
           ${numeroTxt} <b>Después ya no se cambia</b>: si sale mal, se anula con una nota de crédito y se hace otra.`,
         `<label class="ct-check"><input type="checkbox" name="si" required data-falta="Marca que la revisaste: después de emitirla no se cambia."> La revisé y se emite así</label>
-         ${espanol ? `<label class="ct-check"><input type="checkbox" name="idioma" required data-falta="La base ve texto que parece español: cámbialo («Cambiar») o marca que lo mandas así."> Lo mando así aunque parezca español (el cliente lo verá tal cual)</label>` : ""}`, "Emitir"), v => {
-        accionFac(card, "fn_emision_emitir", { p_documento: dd.id, p_visto: d.visto, p_opciones: v.idioma ? { idioma_revisado: true } : {} }, r => {
+         ${espanol ? `<label class="ct-check"><input type="checkbox" name="idioma" required data-falta="La base ve texto que parece español: cámbialo («Cambiar») o marca que lo mandas así."> Lo mando así aunque parezca español (el cliente lo verá tal cual)</label>` : ""}
+         ${quickbooks ? `<label class="ct-check"><input type="checkbox" name="quickbooks" required data-falta="Antes mira en QuickBooks la factura que dice el aviso en rojo. Si no es este hito, márcalo aquí; si lo es, no emitas esta."> ${FAC_CASILLA_QB}</label>` : ""}`, "Emitir"), v => {
+        accionFac(card, "fn_emision_emitir", { p_documento: dd.id, p_visto: d.visto, p_opciones: { ...(v.idioma ? { idioma_revisado: true } : {}), ...(v.quickbooks ? { quickbooks_revisado: true } : {}) } }, r => {
           // (si la serie saltó un número que ya llevaba una factura hecha fuera de la app, la base lo dice en «aviso»)
           S.fac.nota = { doc: dd.id, tipo: r.tardio || r.aviso ? "warn" : "ok", texto: `Emitida ${r.numero}${r.asiento ? ` (asiento ${r.asiento})` : " (sin asiento: es la de la retención)"}.${r.tardio ? ` ${typeof r.tardio === "string" ? r.tardio : "El mes de hoy estaba cerrado: el asiento entró con otra fecha contable (" + (r.fecha_contable || "—") + ")."}` : ""}${r.aviso ? ` ${r.aviso}` : ""} Ahora, el PDF y mandarla.` };
           return `Emitida la factura ${r.numero}`;
