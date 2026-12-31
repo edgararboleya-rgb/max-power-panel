@@ -282,48 +282,6 @@ cada punto de aquí tiene allí su paso.)
   forma», «…con la misma categoría que proponía la IA» o «la registró una
   regla de Edgar». Cuántas de cada: `select motivo_edgar, count(*) from
   contador_propuestas where estado = 'rechazada' group by 1;`.
-- Las propuestas de la IA de antes (c8) que ya no hacen falta (C-F63,
-  2-ene-2027): la de un cargo que se resolvió por otro camino (la Bandeja lo
-  registró con su gasto, se contestó a mano, quedó ignorado) y que la pantalla
-  no llegó a cerrar, la cierra sola la tarea del contador
-  (`fn_contador_programado`, a las 11:25 y a las 21:00 UTC). Queda «caducada»
-  con su nota («… este cargo ya quedó registrado por otro camino; la propuesta
-  ya no hace falta», o «… quedó como ignorado en Banco (no se registra)…»); lo
-  mismo la aprobada cuyo registro se deshizo después y cuyo cargo ya no
-  espera. No borra nada y no toca ningún asiento. Y el cuadre 64 («toda obra
-  propuesta pendiente es una obra activa») mira solo los cargos que todavía
-  esperan. Tres cosas que conviene saber:
-  - **La tarea ahora ESCRIBE aunque esté apagada.** Con `rutina_activa =
-    false`, con la IA apagada (`activa = false`) o en su tope, no llama a la
-    IA pero sí cierra esas propuestas. Para que no escriba nada hay que quitar
-    sus dos tareas: `select cron.unschedule('mxp-contador-manana'); select
-    cron.unschedule('mxp-contador-tarde');` (pegar `c8-contador.sql` entera
-    las vuelve a programar).
-  - **Mal configurada no cierra nada.** Encendida, con cargos esperando a la
-    IA y sin `funcion_url`, sin su secreto o sin pg_net, se para con MX009
-    como siempre, y ese error deshace también el cierre: no queda nada a
-    medias y las propuestas siguen como estaban hasta que se arregle (la
-    alarma 74 lo dice a las 36 horas sin correr). Mientras, el 64 ya no las
-    cuenta; el 60 sí cuenta a las aprobadas.
-  - **No espera a nadie.** La propuesta que otra sesión tiene tomada (un «No
-    es eso» a medias, un archivo que cierra varias) la deja para la pasada
-    siguiente. Un archivo del SQL Editor que cierre propuestas por su id tiene
-    que mirar antes que sigan `estado = 'pendiente'`: si la tarea se le
-    adelantó, la función contesta «Esa propuesta ya está caducada.» y el
-    archivo se deshace entero.
-  Lo que NO cierra: la aprobada cuyo registro se deshizo y cuyo cargo volvió a
-  esperar (el cuadre 60 la nombra): se resuelve contestando su tarjeta en la
-  Bandeja. Cuántas ha cerrado, por día: `select left(nota, 10) as dia,
-  count(*) from contador_propuestas where estado = 'caducada' and nota like
-  '%la propuesta ya no hace falta%' group by 1 order by 1;`. Cuántas le
-  quedan por cerrar: `select count(*) from contador_propuestas p join
-  movimientos_banco m on m.id = p.movimiento_id where p.estado = 'pendiente'
-  and m.estado <> 'pendiente';`. En producción entra con
-  `docs/conta/arreglos/2027-01-02-propuestas-que-ya-no-hacen-falta.sql` (una
-  sola orden; no cierra nada al pegarse: lo hace la tarea en su pasada
-  siguiente, y su última fila dice cuántas son y si la tarea está programada).
-  Pruebas: la 40 de `c8-pruebas.sql` (40 filas) y, con dos sesiones a la vez,
-  `pruebas/conta/c8-concurrencia.sh`.
 - La Bandeja con cientos de pendientes (c17): `fn_bandeja_leer` recomienda por
   reloj (2.5 s de fábrica) y por unidades, y devuelve en `faltan` lo que no le
   dio tiempo; la pantalla lo pide por partes con `{ids}`. Decidir un grupo,

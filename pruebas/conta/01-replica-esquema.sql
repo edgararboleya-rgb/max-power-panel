@@ -647,26 +647,13 @@ create or replace view public.recibos_equipo as
     from recibos
    where es_activo();
 
--- asistente_costo_mes: en producción es una vista sobre asistente_uso. Su
--- definición se leyó el 31-dic-2026 y esta es LA MISMA, columna por columna
--- (mes de Florida; llamadas, centavos, entrada, salida y cache_lectura son
--- bigint; la acción vacía sale «asistente»). Hasta ese día aquí había una
--- aproximación con cuatro columnas y los centavos en integer, y por eso las
--- vistas de c8 que la leen (v_contador_control y v_contador_estado) daban
--- en el banco otra huella que en producción: Postgres escribía
--- «COALESCE(sum(x.centavos), 0::bigint)» donde producción escribe
--- «COALESCE(sum(x.centavos), 0::numeric)::bigint». Un arreglo que reconoce
--- esas vistas por su huella (docs/conta/arreglos/2027-01-02-…) tiene que
--- ver aquí lo que verá allá: si producción cambia esta vista, se vuelve a
--- leer y se cambia aquí. (La opción security_invoker no se leyó: se deja
--- como estaba.)
+-- asistente_costo_mes: en producción es una vista sobre asistente_uso; su
+-- texto no se leyó. Esta es una aproximación con las columnas que lee la
+-- app (mes, accion, llamadas, centavos), mes de Florida.
 create or replace view public.asistente_costo_mes with (security_invoker = true) as
   select to_char((creado at time zone 'America/New_York'), 'YYYY-MM') as mes,
-         coalesce(accion, 'asistente')        as accion,
-         count(*)                             as llamadas,
-         coalesce(sum(costo_centavos), 0)     as centavos,
-         coalesce(sum(entrada), 0)            as entrada,
-         coalesce(sum(salida), 0)             as salida,
-         coalesce(sum(cache_lectura), 0)      as cache_lectura
+         accion,
+         count(*)::int                       as llamadas,
+         coalesce(sum(costo_centavos), 0)::int as centavos
     from asistente_uso
    group by 1, 2;
