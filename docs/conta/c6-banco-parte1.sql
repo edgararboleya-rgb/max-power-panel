@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 3 (marca 2027010201).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 1 DE 3 (marca 2026122401).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -220,7 +220,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2027010201::bigint $$;
+as $$ select 2026122401::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -3789,62 +3789,6 @@ as $$
 $$;
 revoke execute on function public.fn_banco_otro_total(numeric, text, numeric, text) from public, anon, authenticated, service_role;
 
--- (2-ene-2027, C-F59) ¿ESTE MOVIMIENTO NO PUEDE SER UNA COMPRA CON TARJETA?
--- Un Zelle, un ACH o un cheque que sale de la cuenta del banco no es el
--- cargo de un recibo que se pagó con tarjeta, por mucho que se parezcan los
--- montos: el freno «otro total» (el motor, 12b, y fn_banco_clasificar) ya no
--- cuenta ese parecido. El parecido por el NOMBRE del comercio sigue contando
--- siempre. Recibe el tipo de la cuenta (fn_banco_tipo_cuenta), el tipo que
--- dice el banco (TRNTYPE), la columna del cheque TAL CUAL (CHECKNUM: no el
--- número que fn_banco_cheque_num saca del texto) y la descripción
--- normalizada (NAME; la nota, MEMO, no se mira).
--- FALLA HACIA EL FRENO: ante la duda dice que no, y el movimiento se sigue
--- frenando como antes. Dice que sí SOLO si la cuenta es del BANCO (en una
--- tarjeta de crédito todo es de tarjeta: nunca), el banco no lo llama POS ni
--- ATM, y además es una de estas tres cosas:
---   a) UN ZELLE: la palabra ZELLE en la descripción («ZELLE PAYMENT TO …»),
---      sin ninguna palabra de compra con tarjeta (CARD, CHECKCARD, POS,
---      PURCHASE: «CARD PURCHASE ZELLE CAFE» es una compra);
---   b) UN ACH: «ORIG CO NAME» en la descripción (así los escribe el banco:
---      «ORIG CO NAME:…»). La sola palabra ACH no basta, y el tipo
---      DIRECTDEBIT sin «ORIG CO NAME» TAMPOCO: sigue frenado (hay bancos que
---      llaman así a un cargo recurrente de la tarjeta de débito);
---   c) UN CHEQUE: el tipo CHECK con su número en la columna del cheque; o
---      —cuando llega sin tipo, como por Plaid, que lo trae todo DEBIT o
---      CREDIT— una descripción que NO es más que el cheque («CHECK # 1234»,
---      «CHECK 1234», «CHEQUE 1234»). El tipo CHECK sin número no basta; el
---      número de cheque en la columna sin el tipo CHECK, tampoco; y un
---      número de cheque suelto dentro de un texto más largo («CHECK 21 ZZ
---      GRILL MIAMI FL», «CK 12 ZZ TIENDA») NO cuenta: sigue frenado.
--- Cada caso está fijado en la prueba 241 de c6-pruebas.sql. Lo que queda
--- fuera a propósito (se sigue frenando, y con su motivo se registra como
--- siempre): el ACH que el banco no escribe con «ORIG CO NAME», el Zelle que
--- solo se nombra en la nota, la transferencia, el giro y el retiro en cajero.
--- OTRAS QUE CONTESTAN ALGO PARECIDO, cada una para lo suyo (si cambia cómo
--- escribe el banco un Zelle, un ACH o un cheque, se miran todas):
--- fn_banco_pago_anonimo (¿un pago sin nombre?, para el abono a un
--- proveedor), fn_banco_cheque_num y fn_banco_ventana (el número y los días
--- de un cheque) y, en c17, fn_bandeja_no_compra (¿el banco dice que no es
--- una compra?) y fn_bandeja_no_tarjeta, que es ESTA MISMA, copiada allí
--- letra por letra porque la Bandeja corre con la sesión del dueño y no
--- puede llamar a las internas de aquí (la prueba 243 de c17-pruebas.sql
--- comprueba que las dos tienen el mismo cuerpo). Solo usa funciones de
--- Postgres: no lee nada.
-create or replace function public.fn_banco_no_tarjeta(p_cuenta_tipo text, p_tipo text, p_cheque text, p_dn text)
-returns boolean
-language sql
-immutable
-set search_path = public, pg_temp
-as $$
-  select coalesce(p_cuenta_tipo, '') = 'banco'
-         and upper(btrim(coalesce(p_tipo, ''))) not in ('POS', 'ATM')
-         and ((coalesce(p_dn, '') ~ '(^| )ZELLE( |$)' and coalesce(p_dn, '') !~ '(^| )(CARD|CHECKCARD|POS|PURCHASE)( |$)')
-              or coalesce(p_dn, '') ~ '(^| )ORIG CO NAME( |$)'
-              or (upper(btrim(coalesce(p_tipo, ''))) = 'CHECK' and btrim(coalesce(p_cheque, '')) ~ '^0*[1-9][0-9]*$')
-              or coalesce(p_dn, '') ~ '^(CHECK|CHEQUE) ?#? ?[0-9]{1,10}$')
-$$;
-revoke execute on function public.fn_banco_no_tarjeta(text, text, text, text) from public, anon, authenticated, service_role;
-
 -- EL DÍA DE LA COMPRA de un movimiento: el que dice el banco (DTUSER), o
 -- el «MM/DD» de su nota o su descripción (la débito de Chase no manda
 -- DTUSER y lo escribe ahí: «10/06 LOWES #01234* TAMPA FL Card 9420»), si
@@ -7386,9 +7330,9 @@ revoke execute on function public.fn_banco_apertura_casadas(text, uuid) from pub
 -- base que esta parte se pegó (en el comentario de fn_banco_version; la
 -- última parte le devuelve el de siempre, como el archivo entero), para que
 -- la guarda de la siguiente lo compruebe.
-comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2027010201). Faltan la parte 2 y la 3, en orden.';
+comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026122401). Faltan la parte 2 y la 3, en orden.';
 select 'c6 · parte 1 de 3' as control,
-       public.fn_banco_version() = 2027010201
-         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2027010201). Faltan la parte 2 y la 3, en orden.' as ok,
-       to_jsonb('Pegada la parte 1 de 3 de c6-banco.sql (marca 2027010201). Ahora pega c6-banco-parte2.sql: hasta pegar '
+       public.fn_banco_version() = 2026122401
+         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 1 de 3 (marca 2026122401). Faltan la parte 2 y la 3, en orden.' as ok,
+       to_jsonb('Pegada la parte 1 de 3 de c6-banco.sql (marca 2026122401). Ahora pega c6-banco-parte2.sql: hasta pegar '
                 'la 3 el banco está a medias y su control lo dice en rojo.'::text) as detalle;

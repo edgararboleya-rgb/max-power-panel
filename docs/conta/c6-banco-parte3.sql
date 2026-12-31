@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 3 DE 3 (marca 2027010201).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 3 DE 3 (marca 2026122401).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -18,7 +18,7 @@
 set local lock_timeout = '500ms';
 
 -- LA GUARDA de la parte 3 de 3: antes tiene que estar pegada, de ESTA
--- versión (su fn_banco_version() dice 2027010201), la parte 2. Lo dice el
+-- versión (su fn_banco_version() dice 2026122401), la parte 2. Lo dice el
 -- comentario de esa función: la última parte pegada; o el de siempre, si el
 -- archivo entero (o todas sus partes) ya se pegó, y entonces las huellas
 -- selladas del banco son las de ahora (si no lo son, algo se pegó a medias
@@ -35,11 +35,11 @@ begin
     execute 'select public.fn_banco_version()' into v_ver;
     v_com := obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc');
   end if;
-  if v_ver is distinct from 2027010201 then
+  if v_ver is distinct from 2026122401 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 3 de 3) NO se aplicó, no se tocó nada: antes van las partes de esta misma versión '
-                       '(marca 2027010201), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
+                       '(marca 2026122401), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
                        'archivo entero, c6-banco.sql.',
                        case when v_ver is null then 'el banco sin pegar' else 'el banco de la marca ' || v_ver end);
   end if;
@@ -53,13 +53,13 @@ begin
     end if;
     v_paso := case when v_entero then 3 end;
   else
-    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2027010201\)\. '))[1]::int;
+    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026122401\)\. '))[1]::int;
   end if;
   if v_paso is null or v_paso < 2 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 3 de 3) NO se aplicó, no se tocó nada: antes va la parte %s de esta misma versión '
-                       '(marca 2027010201); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
+                       '(marca 2026122401); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
                        coalesce(v_paso + 1, 1),
                        case when v_paso is not null then 'la última pegada es la ' || v_paso
                             when v_com = 'c6: la marca de esta versión del banco (AAAAMMDDNN).' then 'el banco no está entero (sus huellas no son las que se sellaron)'
@@ -5657,11 +5657,7 @@ begin
     with cl as materialized (
            select m.id, m.cuenta, m.fecha, m.monto, m.fecha_transaccion, m.descripcion, m.desc_norm, m.propuesta,
                   -- (el primer día en que pudo ser la compra)
-                  case when m.fecha_transaccion is not null then least(m.fecha_transaccion, m.fecha) - 3 else m.fecha - 7 end as desde,
-                  -- (2-ene-2027, C-F59: ¿ya tiene su gasto unido? Entonces el recibo de otro total de ese comercio es otra compra,
-                  -- como en fn_banco_tickets_llegados)
-                  exists (select 1 from puente_en_banco u
-                           where u.asiento_id = m.asiento_id and u.suelto_el is null and u.origen <> 'no') as unido
+                  case when m.fecha_transaccion is not null then least(m.fecha_transaccion, m.fecha) - 3 else m.fecha - 7 end as desde
              from movimientos_banco m
             where m.estado = 'casado' and m.casado_clase = 'clasificado' and m.fecha >= v_corte and m.fecha <= v_hasta),
          lib as materialized (
@@ -5746,7 +5742,6 @@ begin
                join cl m on m.cuenta = l.cuenta and m.fecha between l.fdoc - 3 and l.fdoc + 60
               where m.monto <> l.monto and sign(m.monto) = sign(l.monto)
                 and l.pal && string_to_array(coalesce(m.desc_norm, ''), ' ')
-                and not m.unido
                 and l.fdoc between m.desde and m.fecha + 3
                 and not (coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (l.asiento_id::text || ':' || l.orden))
                 and not exists (select 1 from no n where n.mov = m.id and n.recibo::text = l.origen_id)
@@ -7340,7 +7335,6 @@ comment on function public.fn_banco_dice_nomina(text, text)         is 'c6: ¿el
 comment on function public.fn_banco_suma(uuid[], bigint, boolean)  is 'c6: la regla de la suma (C-F47), que es de c17: la llama si está pegada; sin ella, nada. Interna.';
 comment on function public.fn_banco_dijo_no(uuid, text, text)      is 'c6: si el dueño dijo que ese recibo y ese movimiento son dos compras (C-F49). Interna.';
 comment on function public.fn_banco_recibo_nombra(text, text, text) is 'c6: si el banco nombra al proveedor de ese recibo (C-F50); sin c17, que tiene la regla, como siempre. Interna.';
-comment on function public.fn_banco_no_tarjeta(text, text, text, text) is 'c6 (C-F59): ¿este movimiento NO puede ser una compra con tarjeta? Recibe el tipo de la cuenta, el tipo que dice el banco, la columna del cheque tal cual y la descripción normalizada. Sí, solo en una cuenta del banco (en una tarjeta de crédito, nunca), si el banco no lo llama POS ni ATM y es: un Zelle (la palabra ZELLE, sin CARD, CHECKCARD, POS ni PURCHASE), un ACH («ORIG CO NAME»; el tipo DIRECTDEBIT solo, no) o un cheque (el tipo CHECK con su número en la columna del cheque, o una descripción que no es más que el cheque, «CHECK # 1234»; el tipo CHECK sin número, el número sin el tipo y un número de cheque dentro de un texto más largo, no). Ante la duda dice que no: el freno «otro total» sigue. Entre un movimiento de esos y un recibo pagado con tarjeta, el parecido de los montos no cuenta (el motor y fn_banco_clasificar); el del nombre del comercio, sí. Su copia para la Bandeja: fn_bandeja_no_tarjeta (c17). Interna.';
 comment on function public.fn_banco_papel_nomina()                  is 'c6: el papel de los asientos de la nómina de Gusto (c15: orígenes nomina_corridas y nomina_burden) para v_papel_fases, con sus cuatro columnas. Lee v_nomina_papel de c15 si está (sin c15, nada), con los permisos de quien mira: con el código del teléfono (o desde el SQL Editor), el papel de c15 tal cual; sin él, de cada asiento de la nómina dice que su papel es su nómina y que se ve con el código, sin cifras ni nombres. No es SECURITY DEFINER. La llama la vista, no conta.js.';
 
 

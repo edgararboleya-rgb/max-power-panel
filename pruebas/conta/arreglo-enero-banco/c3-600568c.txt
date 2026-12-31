@@ -1,4 +1,0 @@
-# c3-600568c.txt — la huella de la capa c3-puentes.sql del commit 600568c (sus funciones, con sus permisos y sus comentarios, y lo
-# demás que no es comentario). El arreglo del 2-ene-2027 no toca los puentes: arreglo-enero-banco.py se para si la c3 de hoy no
-# dice lo mismo. Sale de ese commit con --tabla-de-git y no se edita a mano.
-c3 = 959b9032d6b94197be263be8f07bdab3
