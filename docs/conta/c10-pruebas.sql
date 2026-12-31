@@ -149,7 +149,7 @@
 -- (su apertura sin cuadrar…), sale «omitida» con lo que dijo c2.
 --
 -- Lo que mira, una prueba cada una:
---  1 el pegado (precondiciones, 6 tablas, 7 vistas, las 49 funciones por su
+--  1 el pegado (precondiciones, 6 tablas, 7 vistas, las 48 funciones por su
 --    nombre exacto, la configuración, cada objeto con su comentario «c10: …»);
 --  2 las precondiciones en rojo (desde la app; sin una función de c6; una
 --    función con nombre de c10 que no es de c10; una vista ajena colgada);
@@ -332,7 +332,7 @@
 --    al que entra) y registra EN NOMBRE DE ALGUIEN (desde el SQL Editor sin
 --    sesión, ni la rutina ni lo que se dice de un pago: 42501, y nada cambia);
 -- 82 nada queda, otra vez (lo de la 58, después de las pruebas 65 a 81, de
---    la 83, de la 84 y de las 85 a 93).
+--    la 83 y de la 84).
 -- EL CANDADO DEL PRESTAMISTA (C-F28, 9-dic-2026; c10 no cambia: pide el c6
 -- de la marca 2026120901, y con uno anterior sale en rojo):
 -- 83 un pago «a la cuadrilla» que el banco dice que va a un prestamista NO
@@ -357,40 +357,6 @@
 --    sola por nombre y apellido no le cambia nada. (La 66, su último tramo:
 --    con dos destinatarios salen los dos frenos, nombre_ambiguo y
 --    solo_nombre.)
--- EL REEMBOLSO DENTRO DEL PAGO (C-F61, 2-ene-2027; pide la marca 2027010201
--- de c10: con el de antes fallan todas —no hay opción, ni regla, ni columnas—
--- y la 1, la 3, la 34 y la 70, que se pusieron al día, también). Cada una
--- con dinero mira al final el costo de cada obra, la tarifa que sale, lo que
--- se le debe a la persona (en el libro y recibo por recibo, con la única
--- regla: fn_jornal_reembolsos) y lo que cuenta su 1099 (c14, si está):
--- 85 un Zelle de 1,200 con el jornal de 40 h y un recibo de 200: sin decir
---    nada se reparte entero y AVISA lo primero (con su texto para la tarjeta
---    de hoy); diciendo de qué recibo, 200 a reembolsos por pagar (a nombre
---    de la persona, sin obra) y 1,000 por horas a su tarifa; deshecho, todo
---    como antes; y se vuelve a aplicar;
--- 86 una parte de un recibo y dos recibos en un pago; lo que queda lo dice
---    el aviso del pago siguiente, que lo devuelve con «todo lo que quede»;
--- 87 lo que se niega, en llano y sin tocar nada: el recibo de otra persona,
---    uno que no se le debe, más de lo que queda, más que el pago, uno ya
---    devuelto, y la opción mal dicha (22023 sin enseñar JSON);
--- 88 el pago que es SOLO el reembolso, por la misma puerta: ni una hora
---    aprobada, ninguna obra, sin tarifa, nada al 1099; no estorba al pago de
---    las horas de esa semana; y en una semana sin horas;
--- 89 lo que ya se devolvió por fuera no se aparta otra vez: por nómina (sin
---    decir de qué recibo: contra el más viejo), por un asiento a mano con
---    su recibo, y un pago clasificado a mano a esa cuenta sin decir a quién
---    (no se adivina: el aviso, el tope y el control 76 lo dicen);
--- 90 la rutina NO lo mete sola: con un reembolso por devolver el pago
---    pregunta, y la tarjeta de hoy lo dice arriba en corto; devuelto, entra;
--- 91 el control 75 (más de 30 días sin devolver, con el reloj fingido) y el
---    cierre del mes: es un aviso (fila 171), no detiene (la 170 no cambia);
--- 92 el recibo corregido o anulado DESPUÉS de devuelto: el control 76 (el
---    saldo al revés) lo enseña con qué hacer; el 10 sigue en verde; se
---    arregla deshaciendo ese reparto y registrándolo con lo justo;
--- 93 la huella (sin apartar es la de siempre; apartando cubre cuánto de cada
---    recibo: MX011 si otro pago devolvió parte entre mirar y tocar), la
---    guarda y las reglas de la tabla, el control 10 con lo apartado cambiado
---    por debajo, y quién puede leer la regla (solo el dueño).
 -- C-F20 (9-dic-2026): la 31, la 49 y la 53 ya no dependen del día en que
 -- se corren. Dejan a propósito un pago a la cuadrilla esperando en la
 -- Bandeja, y el control 85 (un aviso de la v5, posterior a ellas) lo pone en
@@ -470,9 +436,8 @@ create or replace function pg_temp.c10_d() returns date language sql as $$ selec
 create or replace function pg_temp.c10_w1(p_dia int default 0) returns date language sql as $$ select pg_temp.c10('lunes')::date - 7 + p_dia $$;
 create or replace function pg_temp.c10_w2(p_dia int default 0) returns date language sql as $$ select pg_temp.c10('lunes')::date - 14 + p_dia $$;
 
--- Las funciones que crea c10-costo-obra.sql, por su nombre exacto (las 49:
--- las 39 de siempre, las 9 de la cuadrilla sola, v5 del 15-nov-2026, y la
--- del reembolso dentro del pago, C-F61 del 2-ene-2027).
+-- Las funciones que crea c10-costo-obra.sql, por su nombre exacto (las 48:
+-- las 39 de siempre y las 9 de la cuadrilla sola, v5 del 15-nov-2026).
 -- No se buscan por prefijo: otra sesión escribe esta misma base.
 create or replace function pg_temp.c10_es_suya(p_nombre text) returns boolean language sql immutable as $$
   select p_nombre = any (array[
@@ -485,8 +450,7 @@ create or replace function pg_temp.c10_es_suya(p_nombre text) returns boolean la
     'fn_margen_horas_nomina', 'fn_margen_lineas', 'fn_margen_horas', 'fn_margen_estimado', 'fn_margen_obras',
     'fn_margen_bajar', 'fn_margen_obra', 'fn_margen_control',
     'fn_jornal_version', 'fn_jornal_cheque', 'fn_jornal_nombre_patron', 'fn_jornal_nombre_dudas', 'fn_jornal_cuadrilla',
-    'fn_jornal_frenos', 'fn_jornal_solo', 'fn_jornal_pago', 'fn_jornal_solo_programado',
-    'fn_jornal_reembolsos'])
+    'fn_jornal_frenos', 'fn_jornal_solo', 'fn_jornal_pago', 'fn_jornal_solo_programado'])
 $$;
 create or replace function pg_temp.c10_tablas() returns text[] language sql immutable as $$
   select array['jornal_config', 'jornal_personas', 'jornal_repartos', 'jornal_reparto_lineas', 'jornal_reparto_horas', 'jornal_pagos']
@@ -599,62 +563,6 @@ returns bigint language sql as $$
   values (-(1010000000 + p_n), p_fecha, pg_temp.c10(p_quien)::uuid, p_obra, p_fase, p_horas, p_co, 'c10-pruebas')
   returning id
 $$;
-
--- (C-F61) Un RECIBO QUE ALGUIEN PAGÓ DE SU BOLSILLO (como el SQL Editor), ya en
--- el libro por el puente de c3: la obra carga el material y queda anotado
--- que se le debe, en reembolsos a empleados por pagar, a su nombre y con el
--- recibo como partida. La app no tiene una forma de pago «reembolso»: en la
--- base de verdad llega por la tarjeta personal de un empleado; aquí, por el
--- efectivo, que dentro de la prueba se manda a «reembolso» (se deshace con
--- ella). p_n: 1, 2, 3… dentro de la prueba; el recibo queda con el id
--- -(1020000000 + p_n). Devuelve el id. Si el puente no lo posteó, error.
-create or replace function pg_temp.c10_recibo(p_n int, p_quien text, p_fecha date, p_obra text, p_total numeric,
-                                              p_proveedor text default 'C10 PRUEBA FERRETERIA')
-returns bigint language plpgsql as $$
-declare
-  v_id bigint := -(1020000000 + p_n);
-begin
-  perform pg_temp.c10_ser('editor');
-  execute 'set constraints trg_puente_recibos_despues immediate';
-  perform fn_mapeo_categoria('material', '5100');
-  perform fn_mapeo_metodo_pago('efectivo', 'reembolso');
-  insert into recibos (id, proyecto_id, ruta, total, proveedor, estado, autor_id, creado, fecha, categoria, num_recibo, metodo_pago)
-  overriding system value
-  values (v_id, p_obra, 'recibos/c10-pruebas/' || v_id || '.jpg', p_total, p_proveedor, 'leido', pg_temp.c10(p_quien)::uuid,
-          (p_fecha + time '12:00') at time zone 'America/New_York', p_fecha, 'material', 'C10-' || v_id, 'efectivo');
-  if not exists (select 1 from asiento_lineas l join asientos a on a.id = l.asiento_id
-                  where a.origen_tabla = 'recibos' and a.origen_id = v_id::text and l.partida_tabla = 'recibos'
-                    and l.partida_id = v_id::text and l.tercero_tipo = 'empleado' and l.monto = -p_total) then
-    raise exception 'c10-pruebas: el recibo de prueba % no entró al libro como reembolso (%)', v_id,
-      (select d.estado || coalesce(': ' || d.motivo, '') from puente_documentos d where d.tabla = 'recibos' and d.documento_id = v_id::text);
-  end if;
-  return v_id;
-end $$;
--- (lo que dice la única regla de los reembolsos, en una línea: cada recibo con lo que queda por devolver, lo que se le
--- debe a cada persona, y lo que no casa; se llama ya siendo el dueño, o desde el SQL Editor)
-create or replace function pg_temp.c10_reemb() returns text language plpgsql as $$
--- (plpgsql y no sql: con el c10 de antes del 2-ene-2027 la regla no existe, y este archivo tiene que poder cargarse igual)
-begin
-  return (
-  select coalesce(string_agg(case q.clase
-                               when 'recibo' then format('%s %s: %s de %s (debe %s)', -q.recibo_id - 1020000000,
-                                                         replace(replace(replace(q.usuario_id::text, pg_temp.c10('p1'), 'p1'),
-                                                                 pg_temp.c10('p2'), 'p2'), pg_temp.c10('p3'), 'p3'),
-                                                         q.por_pagar, q.total, q.debe)
-                               when 'persona' then format('%s: de más %s, sin recibo %s',
-                                                          replace(replace(replace(q.usuario_id::text, pg_temp.c10('p1'), 'p1'),
-                                                                  pg_temp.c10('p2'), 'p2'), pg_temp.c10('p3'), 'p3'),
-                                                          coalesce(q.de_mas::text, '-'), coalesce(q.sin_recibo::text, '-'))
-                               else format('sin dueño: de más %s, sin recibo %s, saldo de la cuenta %s', coalesce(q.de_mas::text, '-'),
-                                           coalesce(q.sin_recibo::text, '-'), q.total) end,
-                             ' · ' order by case q.clase when 'recibo' then 1 when 'persona' then 2 else 3 end, q.fecha,
-                                            q.recibo_id desc, q.usuario_id), 'nada')
-    from fn_jornal_reembolsos(null) q
-   where case q.clase when 'recibo' then q.recibo_id < 0
-                      when 'persona' then q.usuario_id::text in (pg_temp.c10('p1'), pg_temp.c10('p2'), pg_temp.c10('p3'))
-                      else true end
-  );
-end $$;
 
 -- Un movimiento del banco como lo trae Plaid (en nombre del dueño) y
 -- «Casar» solo para él: sin ticket ni asiento que lo explique, queda
@@ -922,9 +830,7 @@ end $$;
 create or replace function pg_temp.c10_conteos() returns text language sql as $$
   select format('config %s · personas %s · pagos con algo dicho %s · repartos %s · líneas %s · detalle %s · asientos %s · líneas del libro %s · movimientos %s (%s '
                 'pendientes) · archivos %s · horas %s (%s aprobadas) · aprobaciones %s · perfiles %s · usuarios %s · tarifas %s · obras %s · '
-                'escenarios %s · estimados %s · cerrados %s · funciones %s'
-                -- (2-ene-2027, C-F61: las pruebas del reembolso ponen recibos y confirman dos reglas del puente; también se deshacen)
-                ' · recibos %s · reglas del puente %s · papeles del puente %s',
+                'escenarios %s · estimados %s · cerrados %s · funciones %s',
                 (select md5(to_jsonb(c)::text) from jornal_config c where c.id = 1), (select count(*) from jornal_personas),
                 (select md5(coalesce(string_agg(to_jsonb(g)::text, '|' order by g.movimiento_id), '')) from jornal_pagos g),
                 (select count(*) from jornal_repartos), (select count(*) from jornal_reparto_lineas), (select count(*) from jornal_reparto_horas),
@@ -934,11 +840,7 @@ create or replace function pg_temp.c10_conteos() returns text language sql as $$
                 (select count(*) from horas_aprobaciones), (select count(*) from perfiles), (select count(*) from auth.users),
                 (select count(*) from costos_equipo), (select count(*) from proyectos), (select count(*) from escenarios),
                 (select count(*) from estimados), (select count(*) from periodos where estado = 'cerrado'),
-                (select count(*) from pg_proc where pronamespace = 'public'::regnamespace),
-                (select count(*) from recibos),
-                (select md5(coalesce((select string_agg(to_jsonb(c)::text, '|' order by to_jsonb(c)::text) from mapeo_categoria_recibo c), '')
-                            || '/' || coalesce((select string_agg(to_jsonb(m)::text, '|' order by to_jsonb(m)::text) from mapeo_metodo_pago m), ''))),
-                (select count(*) from puente_documentos))
+                (select count(*) from pg_proc where pronamespace = 'public'::regnamespace))
 $$;
 insert into _c10 values ('conteos', pg_temp.c10_conteos());
 
@@ -1250,14 +1152,14 @@ $$;
 -- Las pruebas
 -- =====================================================================
 
--- 1. El pegado: precondiciones, tablas, vistas, las 49 funciones por su
+-- 1. El pegado: precondiciones, tablas, vistas, las 48 funciones por su
 --    nombre exacto, la configuración (una fila, con una cuenta que sirve),
 --    cada objeto con su comentario «c10: …» y la marca de la versión (v5).
 do $$
 declare
   v_obt text; v_pre text; v_tab int; v_vis int; v_fn int; v_fn2 int; v_sin text; v_cfg text;
-  v_esp text := 'nada falta | 6 tablas | 7 vistas | 49 funciones (49 nombres) | sin comentario c10: ninguno | '
-                'configuración: 1 fila, id 1, cuenta del jornal que sirve | marca 2027010201';
+  v_esp text := 'nada falta | 6 tablas | 7 vistas | 48 funciones (48 nombres) | sin comentario c10: ninguno | '
+                'configuración: 1 fila, id 1, cuenta del jornal que sirve | marca 2026120901';
 begin
   begin
     perform pg_temp.c10_ser('editor');
@@ -1282,7 +1184,7 @@ begin
                     v_pre, v_tab, v_vis, v_fn, v_fn2, v_sin, v_cfg, fn_jornal_version());
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (1, 'el pegado: nada falta, 6 tablas, 7 vistas, las 49 funciones por su nombre exacto, la configuración (una fila con una cuenta que sirve), cada objeto con su comentario «c10: …» y la marca de la versión (2026111501: la cuadrilla, sola)',
+  insert into _pruebas values (1, 'el pegado: nada falta, 6 tablas, 7 vistas, las 48 funciones por su nombre exacto, la configuración (una fila con una cuenta que sirve), cada objeto con su comentario «c10: …» y la marca de la versión (2026111501: la cuadrilla, sola)',
     v_esp, v_obt, v_obt = v_esp);
 end $$;
 
@@ -1350,9 +1252,9 @@ declare
   v_obt text; v_mov uuid; v_r jsonb; v_chk uuid; v_chk2 uuid;
   v_api text; v_sin text; v_anon text; v_srv text; v_x text; v_n int := 0; v_filas bigint := 0; v_k bigint; v_calc text; v_due text;
   v_esp text := 'pantalla mal: ninguna | internas con API: ninguna | anon 42501 y 42501 | service_role 42501 y 42501 | '
-                'equipo: 9 de 9 funciones 42501, 0 filas en 6 tablas, 7 vistas y 11 auxiliares, y el cálculo le dice que el movimiento no '
-                'existe y los frenos que no es un pago reconocido | dueño: 1 reparto suyo, 12 obras de prueba, el detalle de la obra, 14 + 7 '
-                'controles, 1 cheque que espera su pregunta, 1 pago con algo dicho y 1 recibo suyo por devolver';
+                'equipo: 9 de 9 funciones 42501, 0 filas en 6 tablas, 7 vistas y 10 auxiliares, y el cálculo le dice que el movimiento no '
+                'existe y los frenos que no es un pago reconocido | dueño: 1 reparto suyo, 12 obras de prueba, el detalle de la obra, 12 + 7 '
+                'controles, 1 cheque que espera su pregunta y 1 pago con algo dicho';
 begin
   if pg_temp.c10_omitir(3, 'la API por rol', v_esp) then return; end if;
   begin
@@ -1362,8 +1264,6 @@ begin
     v_mov := pg_temp.c10_cargo('c10-t3', pg_temp.c10_d(), 362.50, 'Zelle payment to C10 PRUEBA ZZANA 9003');
     perform pg_temp.c10_alta('p1');
     v_r := pg_temp.c10_aplicar(v_mov, pg_temp.c10_w1(0), pg_temp.c10_w1(6));
-    -- (C-F61) un recibo que esa persona pagó de su bolsillo: lo que se le debe tampoco lo ve ella (lo ve el dueño)
-    perform pg_temp.c10_recibo(1, 'p1', pg_temp.c10_w1(2), 'c10-prueba-a', 45.00);
     -- (v5) un cheque que espera su pregunta y otro del que Edgar ya dijo algo: el equipo no ve ni el uno ni lo otro
     v_chk := pg_temp.c10_cargo('c10-t3-chk', pg_temp.c10_d(), 111.00, 'CHECK 3003 C10 PRUEBA');
     v_chk2 := pg_temp.c10_cargo('c10-t3-chk2', pg_temp.c10_d(), 112.00, 'CHECK 3004 C10 PRUEBA');
@@ -1427,8 +1327,6 @@ begin
     select count(*) into v_k from fn_jornal_tardias(null); v_filas := v_filas + v_k;
     select count(*) into v_k from fn_jornal_fuera();       v_filas := v_filas + v_k;
     select count(*) into v_k from fn_jornal_ia(v_mov);     v_filas := v_filas + v_k;
-    -- (C-F61: ni a quién se le debe un reembolso, ni el suyo)
-    select count(*) into v_k from fn_jornal_reembolsos(null); v_filas := v_filas + v_k;
     -- (ni qué horas pagó una nómina)
     select count(*) into v_k from fn_margen_horas_nomina(); v_filas := v_filas + v_k;
     -- (sus horas sí las lee, como siempre; el reparto de un pago por ellas, no)
@@ -1441,19 +1339,17 @@ begin
                             and fn_jornal_nombre_dudas(pg_temp.c10('p1')::uuid, 'Zzana C10 PRUEBA', true) is null then '' else ' / los frenos le contestan' end;
     -- el dueño: entra y ve
     perform pg_temp.c10_ser('dueno');
-    select format('%s reparto suyo, %s obras de prueba, %s, %s + %s controles, %s cheque que espera su pregunta, %s pago con algo dicho '
-                  'y %s recibo suyo por devolver',
+    select format('%s reparto suyo, %s obras de prueba, %s, %s + %s controles, %s cheque que espera su pregunta y %s pago con algo dicho',
                   (select count(*) from v_jornal_repartos r where r.movimiento_id = v_mov),
                   (select count(*) from v_margen_obra o where o.proyecto_id like 'c10-prueba-%'),
                   case when fn_margen_obra('c10-prueba-a')->'obra'->>'proyecto_id' = 'c10-prueba-a' then 'el detalle de la obra' else 'sin detalle' end,
                   (select count(*) from v_jornal_control), (select count(*) from v_margen_control),
                   (select count(*) from v_jornal_cheques q where q.movimiento_id in (v_chk, v_chk2)),
-                  (select count(*) from jornal_pagos g where g.movimiento_id in (v_chk, v_chk2)),
-                  (select count(*) from fn_jornal_reembolsos(pg_temp.c10('p1')::uuid) q where q.clase = 'recibo' and q.por_pagar = 45.00))
+                  (select count(*) from jornal_pagos g where g.movimiento_id in (v_chk, v_chk2)))
       into v_due;
     perform pg_temp.c10_ser('editor');
     v_obt := format('pantalla mal: %s | internas con API: %s | anon %s | service_role %s | equipo: %s de 9 funciones 42501, %s filas en 6 '
-                    'tablas, 7 vistas y 11 auxiliares, y el cálculo le dice que %s | dueño: %s',
+                    'tablas, 7 vistas y 10 auxiliares, y el cálculo le dice que %s | dueño: %s',
                     v_api, v_sin, v_anon, v_srv, v_n, v_filas,
                     case when v_calc = 'No existe ese movimiento del banco.' and v_x = 'nada'
                          then 'el movimiento no existe y los frenos que no es un pago reconocido' else v_calc || ' / ' || v_x end,
@@ -3246,8 +3142,7 @@ begin
                        where a2.attrelid = 'public.v_jornal_pendientes'::regclass and a2.attnum > 0)
                      = 'movimiento_id,cuenta,fecha,monto,descripcion,usuario_id,persona,tarifa,desde,hasta,regla,periodo_texto,horas,reportes,obras,'
                        'horas_sin_obra,tarifa_sale,puede_aplicar,por_que,aviso,n_avisos,avisos,lineas,visto,propuesta_ia,'
-                       'por,cheque,solo,solo_por_que,solo_frenos,solo_entra_el,'  -- (15-nov, v5: seis más, al final: la cuadrilla, sola)
-                       'reembolso'   -- (2-ene-2027, C-F61: una más, al final: lo que se le debe de reembolsos)
+                       'por,cheque,solo,solo_por_que,solo_frenos,solo_entra_el'   -- (15-nov, v5: seis más, al final: la cuadrilla, sola)
                      and (select string_agg(a2.attname, ',' order by a2.attnum) from pg_attribute a2
                            where a2.attrelid = 'public.v_jornal_cheques'::regclass and a2.attnum > 0)
                      = 'movimiento_id,cuenta,fecha,monto,descripcion,cheque'
@@ -3256,15 +3151,13 @@ begin
                      = 'reparto_id,estado,movimiento_id,fecha_pago,cuenta_banco,descripcion,usuario_id,persona,desde,hasta,regla_periodo,periodo_texto,'
                        'monto,horas,tarifa_sale,tarifa_equipo,cuenta,cuenta_sin_obra,obras,lineas,asiento_id,asiento,asiento_fecha,asiento_vivo,avisos,'
                        'opciones,horas_aprobadas,creado_el,creado_por,creado_por_nombre,deshecho_el,deshecho_por,deshecho_por_nombre,deshecho_motivo,'
-                       'reverso_id,reverso,origen,por,regla,cheque,'  -- (15-nov, v5: cuatro más, al final)
-                       'pago,reembolso,reembolsos'   -- (2-ene-2027, C-F61: tres más, al final: el pago entero y lo que fue reembolso)
+                       'reverso_id,reverso,origen,por,regla,cheque'   -- (15-nov, v5: cuatro más, al final)
                      and (select string_agg(a2.attname, ',' order by a2.attnum) from pg_attribute a2
                            where a2.attrelid = 'public.v_jornal_personas'::regclass and a2.attnum > 0)
                      = 'usuario_id,nombre,rol,perfil_activo,registrada,activa,patron,cuenta_propia,cuenta,tarifa,nota,creado_el,actualizado_el,'
                        'pagos_pendientes,pagos_pendientes_monto,repartos,repartido,ultimo_reparto,horas_90_dias,horas_sin_pago,'
                        'horas_nomina_90_dias,'   -- (13-nov, v3: una columna más, al final: las que pagó una nómina)
-                       'alta,sola,patron_nombre,sola_por_que,'  -- (15-nov, v5: cuatro más, al final: quién la dio de alta y si la base puede)
-                       'reembolsado'   -- (2-ene-2027, C-F61: una más, al final: lo que sus pagos le devolvieron de recibos suyos)
+                       'alta,sola,patron_nombre,sola_por_que'   -- (15-nov, v5: cuatro más, al final: quién la dio de alta y si la base puede)
                      and (select string_agg(a2.attname, ',' order by a2.attnum) from pg_attribute a2
                            where a2.attrelid = 'public.v_jornal_control'::regclass and a2.attnum > 0) = 'orden,cuadre,nivel,ok,detalle'
                      and (select string_agg(a2.attname, ',' order by a2.attnum) from pg_attribute a2
@@ -6124,13 +6017,12 @@ declare
                 'anterior sin pago pregunta; y la persona que ya cobra por nómina pregunta (una sola vez)';
   v_esp text;
 begin
-  -- (2-ene-2027, C-F61: 23 con reembolso_pendiente, que frena como todos los que piden decidir)
-  v_esp := format('el pago y su cálculo de verdad: entra | de los 23 avisos que la propuesta sabe dar y uno que no existe todavía, frenan %s: '
+  v_esp := format('el pago y su cálculo de verdad: entra | de los 22 avisos que la propuesta sabe dar y uno que no existe todavía, frenan %s: '
                   'todos menos %s | sin poder aplicarse y sin aviso que lo diga: pregunta [no_se_puede] | la semana que paga termina hoy: '
                   'espera [semana_sin_terminar], entra mañana | paga la semana en curso y la anterior tiene horas sin pago: pregunta '
                   '[semana_anterior_sin_pago,semana_sin_terminar] | una nómina le pagó horas de otra semana: pregunta [cobra_por_nomina]; '
                   'las de esta: pregunta [pagadas_por_nomina]',
-                  case when pg_temp.c10_c3_aparta() then 19 else 20 end,
+                  case when pg_temp.c10_c3_aparta() then 18 else 19 end,
                   case when pg_temp.c10_c3_aparta() then 'devengo_estandar, obra_sin_aprobar, obra_terminada, otro_anio, otro_mes'
                        else 'obra_sin_aprobar, obra_terminada, otro_anio, otro_mes (el c3 de esta base no pone el devengo al día solo: '
                             'devengo_estandar también frena)' end);
@@ -7607,869 +7499,8 @@ begin
   insert into _pruebas values (84, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- =====================================================================
--- C-F61 (2-ene-2027, marca 2027010201): EL REEMBOLSO DENTRO DEL PAGO
--- =====================================================================
--- A veces Edgar le paga a alguien de la cuadrilla, en un solo Zelle, su
--- jornal y la devolución de lo que esa persona compró de su bolsillo (su
--- recibo ya está en el libro, en reembolsos a empleados por pagar). Entero
--- por horas, la obra carga de más, la tarifa sale inflada, el 1099 cuenta
--- de más y lo que se le debía sigue abierto para siempre. De la 85 a la 96:
--- cada una con dinero mira al final el costo de cada obra, la tarifa que
--- sale, lo que se le debe a la persona (en el libro y recibo por recibo) y
--- lo que cuenta su 1099, y que deshacer deja todo como antes. (Si en la
--- cuenta de reembolsos de esta base ya hay algo sin dueño, salen
--- «omitida» y dicen por qué: c10_omitir_61.) Con el c10 de antes fallan:
--- no existe la opción, ni la regla, ni las columnas nuevas.
-
--- (C-F61) LA FOTO DEL DINERO de una prueba del reembolso dentro del pago, en una línea, como lo ve el dueño:
---   · obras: de cada obra de prueba con algo, su mano de obra por jornales y su material (v_margen_obra);
---   · se le debe (libro): el saldo de reembolsos a empleados por pagar de cada persona de prueba, leído del libro
---     (haber menos debe: lo que se le debe; negativo, al revés);
---   · por recibo: lo que dice la única regla (fn_jornal_reembolsos) de cada recibo de prueba;
---   · 1099: lo que cuenta como pagado por servicios a p1 (y a p2, si tiene algo) en el año del pago (c14, si está).
-create or replace function pg_temp.c10_f61() returns text language plpgsql as $$
-declare
-  a text; b text; c text; d text; v_k text; v_1 numeric; v_2 numeric;
-begin
-  perform pg_temp.c10_ser('dueno');
-  select coalesce(string_agg(format('%s mano de obra %s y material %s', upper(right(o.proyecto_id, 1)), o.mano_obra_jornales, o.material_real),
-                             ', ' order by o.proyecto_id), 'nada')
-    into a
-    from v_margen_obra o
-   where o.proyecto_id like 'c10-prueba-%' and (o.mano_obra_jornales <> 0 or o.material_real <> 0);
-  select pc.cuenta into v_k from puente_cuentas pc where pc.rol = 'reembolso_empleado';
-  select coalesce(string_agg(format('%s %s', (select k from _c10 where v = x.t), x.s), ', ' order by x.t), 'a nadie')
-    into b
-    from (select l.tercero_id as t, (-sum(l.monto))::numeric(14,2) as s
-            from asiento_lineas l
-           where l.cuenta = v_k and l.tercero_id in (pg_temp.c10('p1'), pg_temp.c10('p2'), pg_temp.c10('p3'))
-           group by l.tercero_id) x;
-  c := pg_temp.c10_reemb();
-  if to_regprocedure('public.fn_subs_1099(integer)') is null then
-    d := 'sin c14 en esta base';
-  else
-    execute $q$ select coalesce(max(x.pagado_servicio) filter (where x.clave = 'empleado:' || $1), 0)::numeric(14,2),
-                       coalesce(max(x.pagado_servicio) filter (where x.clave = 'empleado:' || $2), 0)::numeric(14,2)
-                  from public.fn_subs_1099($3) x $q$
-       into v_1, v_2 using pg_temp.c10('p1'), pg_temp.c10('p2'), extract(year from pg_temp.c10_d())::int;
-    d := 'p1 ' || v_1 || case when v_2 <> 0 then ', p2 ' || v_2 else '' end;
-  end if;
-  perform pg_temp.c10_ser('editor');
-  return format('obras: %s | se le debe (libro): %s | por recibo: %s | 1099: %s', a, b, c, d);
-end $$;
--- (lo esperado del 1099 en la foto: lo que se dice, o que c14 no está en esta base)
-create or replace function pg_temp.c10_e99(p text) returns text language sql as $$
-  select case when to_regprocedure('public.fn_subs_1099(integer)') is null then 'sin c14 en esta base' else p end
-$$;
--- (un reparto como lo enseña el historial: lo repartido por horas, sus horas y su tarifa, lo que fue reembolso, el pago
--- entero, y lo que suman sus partes)
-create or replace function pg_temp.c10_rep61(p_reparto uuid) returns text language plpgsql as $$
-declare
-  v text;
-begin
-  perform pg_temp.c10_ser('dueno');
-  select format('%s por horas (%s h a %s) + %s de reembolso = pago de %s; sus partes suman %s', r.monto, trim_scale(r.horas),
-                coalesce(r.tarifa_sale::text, 'ninguna tarifa'), r.reembolso, r.pago,
-                coalesce((select sum((l->>'monto')::numeric) from jsonb_array_elements(r.lineas) l), 0)::numeric(14,2))
-    into v from v_jornal_repartos r where r.reparto_id = p_reparto;
-  perform pg_temp.c10_ser('editor');
-  return coalesce(v, 'no está');
-end $$;
--- (la opción «este pago devuelve estos recibos»: c10_op61(1) = el recibo de prueba 1 entero; c10_op61(1, 100, 2) = 100 del
--- 1 y el 2 entero)
-create or replace function pg_temp.c10_op61(p_n1 int, p_m1 numeric default null, p_n2 int default null, p_m2 numeric default null)
-returns jsonb language sql as $$
-  select jsonb_build_object('reembolso',
-           jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('recibo', -(1020000000 + p_n1), 'monto', p_m1::text)))
-           || case when p_n2 is null then '[]'::jsonb
-                   else jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('recibo', -(1020000000 + p_n2), 'monto', p_m2::text))) end)
-$$;
--- (la semana de prueba de siempre: p1 dada de alta, con 40 h en la semana anterior, 24 en la obra A y 16 en la B; a su
--- tarifa de 25 son 1,000.00)
-create or replace function pg_temp.c10_base61() returns void language plpgsql as $$
-begin
-  perform pg_temp.c10_sembrar();
-  perform pg_temp.c10_hora(1, 'p1', pg_temp.c10_w1(0), 'c10-prueba-a', 8);
-  perform pg_temp.c10_hora(2, 'p1', pg_temp.c10_w1(1), 'c10-prueba-a', 8);
-  perform pg_temp.c10_hora(3, 'p1', pg_temp.c10_w1(2), 'c10-prueba-a', 8);
-  perform pg_temp.c10_hora(4, 'p1', pg_temp.c10_w1(3), 'c10-prueba-b', 8);
-  perform pg_temp.c10_hora(5, 'p1', pg_temp.c10_w1(4), 'c10-prueba-b', 8);
-  perform pg_temp.c10_alta('p1');
-end $$;
--- (¿se pueden ver las pruebas del reembolso en esta base? Si en reembolsos a empleados por pagar ya hay, de verdad, algo
--- sin dueño —un pago clasificado a mano a esa cuenta—, la regla no deja apartar más que el saldo de la cuenta y avisa con
--- otro texto: las pruebas no verían lo suyo. Se dice, y salen «omitida».)
-create or replace function pg_temp.c10_omitir_61(p_n int, p_prueba text, p_esperado text) returns boolean language plpgsql as $$
-declare
-  v text;
-begin
-  if pg_temp.c10_omitir(p_n, p_prueba, p_esperado) then return true; end if;
-  perform pg_temp.c10_ser('editor');
-  -- (con el c10 de antes del 2-ene-2027 no hay regla ni opción: la prueba FALLA, y lo dice, en vez de romper la corrida)
-  if to_regprocedure('public.fn_jornal_reembolsos(uuid)') is null then
-    insert into _pruebas values (p_n, p_prueba, p_esperado,
-      'esta base tiene el c10 de antes del 2-ene-2027 (no está el reembolso dentro del pago): pega el arreglo '
-      '2027-01-02-reembolso-dentro-del-jornal.sql (o docs/conta/c10-costo-obra.sql entero) y corre esto otra vez', false);
-    return true;
-  end if;
-  select format('%s devueltos sin decir a quién o anotados sin decir de quién', fn_jornal_usd(coalesce(q.de_mas, q.sin_recibo)))
-    into v from fn_jornal_reembolsos(null) q where q.clase = 'sin_dueno';
-  if v is null and not exists (select 1 from puente_cuentas pc where pc.rol = 'reembolso_empleado') then
-    v := 'no está dicha la cuenta de los reembolsos a empleados (puente_cuentas)';
-  end if;
-  if v is null then return false; end if;
-  insert into _pruebas values (p_n, p_prueba, p_esperado,
-    format('omitida: en reembolsos a empleados por pagar de esta base hay %s: con eso la regla no deja apartar con normalidad y la '
-           'prueba no vería lo suyo. Acláralo (lo dice el control 76 del jornal) y vuelve a pegar este archivo', v), null);
-  return true;
-end $$;
-
--- 85. EL REEMBOLSO DENTRO DEL PAGO, ENTERO. Zzana trabajó 40 h (24 en la
---     obra A y 16 en la B; a 25 son 1,000) y compró 200 de material para la
---     A, de su bolsillo. Edgar le manda 1,200. Sin decir nada, la propuesta
---     lo reparte entero (sale a 30 la hora) y AVISA, lo primero, de que se
---     le debe un reembolso. Diciendo que el pago trae ese recibo: 200 se
---     apartan, 1,000 se reparten (a 25), y el asiento lleva la línea del
---     reembolso detrás, a su nombre y sin obra. La obra A no carga el
---     material dos veces, a ella ya no se le debe nada y su 1099 cuenta
---     1,000. Deshecho, todo como antes; vuelto a aplicar, otra vez igual.
-do $$
-declare
-  v_obt text; m1 uuid; j0 jsonb; j1 jsonb; r1 jsonb; r2 jsonb; rd jsonb; a text; b text; c text; d text; e text;
-  f0 text; f1 text; f2 text; f3 text; s0 text[]; s1 text[]; v_d0 date := pg_temp.c10_w1(0); v_d6 date := pg_temp.c10_w1(6);
-  v_nom text := 'EL REEMBOLSO DENTRO DEL PAGO (C-F61): un Zelle de 1,200 que trae el jornal de 40 h y la devolución de un recibo de 200 que '
-                'la persona pagó de su bolsillo. Sin decir nada se reparte entero y AVISA lo primero de que se le debe un reembolso; '
-                'diciendo de qué recibo, 200 se apartan (una línea a reembolsos a empleados por pagar, a su nombre y sin obra, detrás de '
-                'las del jornal) y 1,000 se reparten por sus horas, a su tarifa. La obra no carga el material dos veces, a la persona ya no '
-                'se le debe nada y su 1099 cuenta 1,000. Deshacer lo deja todo como antes, y se puede volver a aplicar';
-  v_esp text;
-begin
-  v_esp := format(
-    'antes: obras: A mano de obra 0.00 y material 200.00 | se le debe (libro): p1 200.00 | por recibo: 1 p1: 200.00 de 200.00 (debe 200.00) | '
-    '1099: %s || sin decir nada: a 24→720.00, b 16→480.00, sale a 30.00 la hora, avisos: reembolso_pendiente (el primero, con su texto para '
-    'la tarjeta de hoy y lo que se le debe: 200.00) || diciendo que trae el recibo: a 24→600.00, b 16→400.00, sale a 25.00 la hora, avisos: -, '
-    'aparta 200.00 y reparte 1000.00 de 1200.00 || aplicado: 1 1010 -1200.00 | 2 5200 600.00 a empleado:p1 | 3 5200 400.00 b empleado:p1 | '
-    '4 2250 200.00 empleado:p1 · 1000.00 por horas (40 h a 25.00) + 200.00 de reembolso = pago de 1200.00; sus partes suman 1000.00 · el 10 '
-    'verde · la nota lo dice || después: obras: A mano de obra 600.00 y material 200.00, B mano de obra 400.00 y material 0.00 | se le debe '
-    '(libro): p1 0.00 | por recibo: 1 p1: 0.00 de 200.00 (debe 0.00) | 1099: %s || otras capas en rojo por esto: ninguno || deshecho: todo '
-    'como antes, y la nota dice que el recibo vuelve a deberse || vuelto a aplicar: otra vez como aplicado',
-    pg_temp.c10_e99('p1 0.00'), pg_temp.c10_e99('p1 1000.00'));
-  v_esp := replace(v_esp, '2250', coalesce((select pc.cuenta from puente_cuentas pc where pc.rol = 'reembolso_empleado'), '2250'));
-  if pg_temp.c10_omitir_61(85, v_nom, v_esp) then return; end if;
-  begin
-    perform pg_temp.c10_base61();
-    perform pg_temp.c10_recibo(1, 'p1', pg_temp.c10_w1(2), 'c10-prueba-a', 200.00);
-    m1 := pg_temp.c10_cargo('c10-t85-1', pg_temp.c10_d(), 1200.00, 'Zelle payment to C10 PRUEBA ZZANA 9851');
-    f0 := pg_temp.c10_f61();
-    s0 := pg_temp.c10_rojos();
-    j0 := pg_temp.c10_propuesta(m1, v_d0, v_d6);
-    a := format('%s, sale a %s la hora, avisos: %s%s', pg_temp.c10_lineas(j0), j0->>'tarifa_sale', pg_temp.c10_avisos(j0),
-                case when j0->'avisos'->0->>'codigo' = 'reembolso_pendiente'
-                          and j0->'avisos'->0->>'corto' = 'Se le debe un reembolso; lee el aviso antes de aceptar'
-                          and j0->'avisos'->0->>'texto' like 'Si este pago trae un reembolso, NO toques «Así es» (entraría entero como su mano de obra) ni «No es mano de obra»: déjalo esperando y avisa a quien te lleva la app, que aparta el reembolso con un archivo y reparte el resto por sus horas. A Zzana C10 PRUEBA se le deben $200.00 de reembolso (el recibo -1020000001 de C10 PRUEBA FERRETERIA del %). Si el pago es solo por sus horas, «Así es».'
-                          and not (j0->'reembolso'->>'pedido')::boolean and (j0->>'puede_aplicar')::boolean
-                     then format(' (el primero, con su texto para la tarjeta de hoy y lo que se le debe: %s)', j0->'reembolso'->>'debe')
-                     else ' (NO como debe: ' || left(coalesce(j0->'avisos'->0->>'texto', '(sin aviso)'), 600) || ')' end);
-    j1 := pg_temp.c10_propuesta(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    b := format('%s, sale a %s la hora, avisos: %s, aparta %s y reparte %s de %s%s', pg_temp.c10_lineas(j1), j1->>'tarifa_sale',
-                pg_temp.c10_avisos(j1), j1->'reembolso'->>'total', j1->'reembolso'->>'por_horas', j1->'reembolso'->>'pago',
-                case when (j1->>'puede_aplicar')::boolean and j1->>'visto' <> j0->>'visto' then '' else ' (¿no se puede, o la misma huella?)' end);
-    r1 := pg_temp.c10_aplicar(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    c := pg_temp.c10_asiento((r1->'asiento'->>'id')::uuid) || ' · ' || pg_temp.c10_rep61((r1->>'reparto_id')::uuid);
-    perform pg_temp.c10_ser('dueno');
-    c := c || ' · el 10 ' || pg_temp.c10_color(pg_temp.c10_jc(10));
-    perform pg_temp.c10_ser('editor');
-    c := c || case when r1->>'nota' like 'Repartido: $1,000.00 de Zzana C10 PRUEBA (%, 40 h) entre 2 obra(s); asiento % El pago era de $1,200.00: los otros $200.00 son la devolución de su recibo -1020000001 (no van a ninguna obra).'
-                        and (r1->>'monto')::numeric = 1000 and (r1->>'pago')::numeric = 1200 and (r1->>'reembolso')::numeric = 200
-                        and (r1->>'tarifa_sale')::numeric = 25 and (r1->'reembolsos'->0->>'orden')::int = 4
-                   then ' · la nota lo dice' else ' · la nota NO: ' || left(r1::text, 700) end;
-    f1 := pg_temp.c10_f61();
-    s1 := pg_temp.c10_rojos();
-    rd := pg_temp.c10_deshacer((r1->>'reparto_id')::uuid, 'c10-pruebas: se deshace para volver a aplicarlo');
-    f2 := pg_temp.c10_f61();
-    d := case when f2 = f0 then 'todo como antes' else 'NO como antes: ' || f2 end
-         || case when rd->>'nota' like '%Los $200.00 de reembolso que ese pago devolvía (el recibo -1020000001) vuelven a quedar por pagar.%'
-                 then ', y la nota dice que el recibo vuelve a deberse' else ', y la nota NO lo dice: ' || coalesce(rd->>'nota', '') end;
-    r2 := pg_temp.c10_aplicar(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    f3 := pg_temp.c10_f61();
-    e := case when f3 = f1 and pg_temp.c10_rep61((r2->>'reparto_id')::uuid) = pg_temp.c10_rep61((r1->>'reparto_id')::uuid)
-              then 'otra vez como aplicado' else 'NO: ' || f3 || ' · ' || pg_temp.c10_rep61((r2->>'reparto_id')::uuid) end;
-    v_obt := format('antes: %s || sin decir nada: %s || diciendo que trae el recibo: %s || aplicado: %s || después: %s || otras capas en rojo '
-                    'por esto: %s || deshecho: %s || vuelto a aplicar: %s', f0, a, b, c, f1, pg_temp.c10_nuevos(s0, s1), d, e);
-    raise exception using errcode = 'MXT00';
-  exception
-    when sqlstate 'MXT00' then null;
-    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
-  end;
-  perform pg_temp.c10_ser('editor');
-  insert into _pruebas values (85, v_nom, v_esp, v_obt, v_obt = v_esp);
-end $$;
-
--- 86. UNA PARTE DE UN RECIBO, Y DOS RECIBOS. Se le deben dos recibos (200 de
---     la obra A y 150 de la B). Un pago de 1,250 devuelve 100 del primero y
---     el segundo entero: 250 apartados (dos líneas), 1,000 por horas. Del
---     primero quedan 100 por devolver, y el aviso del pago siguiente dice
---     justo eso. Ese pago siguiente, de 100, los devuelve («todo lo que
---     quede» de ese recibo): no se le debe nada. Deshecho el primero, cada
---     recibo vuelve a deber lo suyo (100 y 150), no un montón.
-do $$
-declare
-  v_obt text; m1 uuid; m2 uuid; j jsonb; r1 jsonb; r2 jsonb; a text; b text; c text; d text; f1 text; f2 text; f3 text;
-  v_d0 date := pg_temp.c10_w1(0); v_d6 date := pg_temp.c10_w1(6);
-  v_nom text := 'UNA PARTE DE UN RECIBO, Y DOS RECIBOS (C-F61): un pago de 1,250 devuelve 100 de un recibo de 200 y otro de 150 entero (dos '
-                'líneas de reembolso, 1,000 por horas); del primero quedan 100 y el aviso del pago siguiente lo dice; ese pago, de 100, '
-                'devuelve «todo lo que quede»; y deshecho el primero cada recibo vuelve a deber lo suyo';
-  v_esp text;
-begin
-  v_esp := format(
-    'el pago de 1,250: a 24→600.00, b 16→400.00, sale a 25.00, aparta 250.00 (1: 100.00, 2: 150.00) · 1 1010 -1250.00 | 2 5200 600.00 a '
-    'empleado:p1 | 3 5200 400.00 b empleado:p1 | 4 2250 100.00 empleado:p1 | 5 2250 150.00 empleado:p1 · 1000.00 por horas (40 h a 25.00) + '
-    '250.00 de reembolso = pago de 1250.00; sus partes suman 1000.00 || queda: obras: A mano de obra 600.00 y material 200.00, B mano de '
-    'obra 400.00 y material 150.00 | se le debe (libro): p1 100.00 | por recibo: 1 p1: 100.00 de 200.00 (debe 100.00) · 2 p1: 0.00 de 150.00 '
-    '(debe 100.00) | 1099: %s || el pago siguiente, de 100: avisa de $100.00 del recibo 1 y de que es justo esa cantidad; devolviendo lo que '
-    'quede: aparta 100.00, solo reembolso || queda: obras: A mano de obra 600.00 y material 200.00, B mano de obra 400.00 y material 150.00 | '
-    'se le debe (libro): p1 0.00 | por recibo: 1 p1: 0.00 de 200.00 (debe 0.00) · 2 p1: 0.00 de 150.00 (debe 0.00) | 1099: %s || deshecho el '
-    'primero: obras: A mano de obra 0.00 y material 200.00, B mano de obra 0.00 y material 150.00 | se le debe (libro): p1 250.00 | por recibo: '
-    '1 p1: 100.00 de 200.00 (debe 250.00) · 2 p1: 150.00 de 150.00 (debe 250.00) | 1099: %s',
-    pg_temp.c10_e99('p1 1000.00'), pg_temp.c10_e99('p1 1000.00'), pg_temp.c10_e99('p1 0.00'));
-  v_esp := replace(v_esp, '2250', coalesce((select pc.cuenta from puente_cuentas pc where pc.rol = 'reembolso_empleado'), '2250'));
-  if pg_temp.c10_omitir_61(86, v_nom, v_esp) then return; end if;
-  begin
-    perform pg_temp.c10_base61();
-    perform pg_temp.c10_recibo(1, 'p1', pg_temp.c10_w1(1), 'c10-prueba-a', 200.00);
-    perform pg_temp.c10_recibo(2, 'p1', pg_temp.c10_w1(3), 'c10-prueba-b', 150.00);
-    m1 := pg_temp.c10_cargo('c10-t86-1', pg_temp.c10_d(), 1250.00, 'Zelle payment to C10 PRUEBA ZZANA 9861');
-    j := pg_temp.c10_propuesta(m1, v_d0, v_d6, pg_temp.c10_op61(1, 100, 2));
-    a := format('%s, sale a %s, aparta %s (%s)', pg_temp.c10_lineas(j), j->>'tarifa_sale', j->'reembolso'->>'total',
-                (select string_agg(format('%s: %s', -(x->>'recibo')::bigint - 1020000000, x->>'monto'), ', ' order by (x->>'n')::int)
-                   from jsonb_array_elements(j->'reembolso'->'apartado') x));
-    r1 := pg_temp.c10_aplicar(m1, v_d0, v_d6, pg_temp.c10_op61(1, 100, 2));
-    a := a || ' · ' || pg_temp.c10_asiento((r1->'asiento'->>'id')::uuid) || ' · ' || pg_temp.c10_rep61((r1->>'reparto_id')::uuid);
-    f1 := pg_temp.c10_f61();
-    m2 := pg_temp.c10_cargo('c10-t86-2', pg_temp.c10_d(), 100.00, 'Zelle payment to C10 PRUEBA ZZANA 9862');
-    j := pg_temp.c10_propuesta(m2, v_d0, v_d6);
-    b := case when pg_temp.c10_aviso(j, 'reembolso_pendiente') like '%A Zzana C10 PRUEBA se le deben $100.00 de reembolso (el recibo -1020000001 de C10 PRUEBA FERRETERIA del %). Este pago es justo esa cantidad: parece ser solo el reembolso. Si el pago es solo por sus horas, «Así es».'
-              then 'avisa de $100.00 del recibo 1 y de que es justo esa cantidad'
-              else 'NO avisa como debe: ' || coalesce(pg_temp.c10_aviso(j, 'reembolso_pendiente'), '(sin aviso)') end;
-    j := pg_temp.c10_propuesta(m2, v_d0, v_d6, pg_temp.c10_op61(1));
-    b := b || format('; devolviendo lo que quede: aparta %s, %s', j->'reembolso'->>'total',
-                     case when (j->'reembolso'->>'solo')::boolean and (j->>'puede_aplicar')::boolean then 'solo reembolso' else 'NO: ' || coalesce(j->>'por_que', '?') end);
-    r2 := pg_temp.c10_aplicar(m2, v_d0, v_d6, pg_temp.c10_op61(1));
-    f2 := pg_temp.c10_f61();
-    perform pg_temp.c10_deshacer((r1->>'reparto_id')::uuid, 'c10-pruebas: se deshace el primero');
-    f3 := pg_temp.c10_f61();
-    v_obt := format('el pago de 1,250: %s || queda: %s || el pago siguiente, de 100: %s || queda: %s || deshecho el primero: %s', a, f1, b, f2, f3);
-    raise exception using errcode = 'MXT00';
-  exception
-    when sqlstate 'MXT00' then null;
-    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
-  end;
-  perform pg_temp.c10_ser('editor');
-  insert into _pruebas values (86, v_nom, v_esp, v_obt, v_obt = v_esp);
-end $$;
-
--- 87. LO QUE SE NIEGA, EN LLANO, Y SIN TOCAR NADA. El recibo de otra
---     persona; un recibo que no está entre lo que se le debe; más de lo que
---     queda de un recibo; más reembolso que el pago; un recibo ya devuelto;
---     y la opción mal dicha (22023, sin enseñar JSON). La propuesta lo dice
---     en por_que con puede_aplicar en falso; «Así es» contesta MX008 con el
---     mismo texto y no deja ni un asiento ni un reparto.
-do $$
-declare
-  v_obt text; m1 uuid; m2 uuid; j jsonb; a text; b text; c text; d text; e text; f text; g text; v_n0 text; v_n1 text; v_k int := 0; v_t int := 0;
-  v_x jsonb; v_msg text; v_cod text;
-  v_d0 date := pg_temp.c10_w1(0); v_d6 date := pg_temp.c10_w1(6);
-  v_nom text := 'LO QUE SE NIEGA (C-F61), en llano y sin tocar nada: el recibo de otra persona, uno que no está entre lo que se le debe, '
-                'más de lo que queda de un recibo, más reembolso que el pago, un recibo ya devuelto, y la opción mal dicha (22023 sin '
-                'enseñar JSON); la propuesta lo dice en por_que y «Así es» contesta MX008 con el mismo texto';
-  v_esp text := 'de otra persona: El recibo -1020000002 es de Zzbeto C10 PRUEBA, no de Zzana C10 PRUEBA: con un pago a Zzana C10 PRUEBA no se '
-                'le devuelve a otra persona. || que no se le debe: El recibo -1020000009 no está entre lo que se le debe a Zzana C10 PRUEBA '
-                'por reembolsos: no hay nada que devolverle por él. Mira el número (el del gasto en la app) y que ese gasto esté registrado '
-                'como pagado de su bolsillo. || más de lo que queda: Del recibo -1020000001 de C10 PRUEBA FERRETERIA solo quedan $200.00 por '
-                'devolver, no $250.00. || más que el pago: Lo que se aparta de reembolso ($200.00) es más que este pago ($150.00): revisa los '
-                'recibos, o di cuánto de cada uno devuelve este pago. || «Así es» con cada una: 4 de 4 MX008 con el mismo texto, y nada '
-                'cambió || ya devuelto: El recibo -1020000001 de C10 PRUEBA FERRETERIA ya está devuelto: no queda nada por pagar de él. || '
-                'mal dicha: 7 de 7 con 22023 y sin enseñar JSON';
-begin
-  if pg_temp.c10_omitir_61(87, v_nom, v_esp) then return; end if;
-  begin
-    perform pg_temp.c10_base61();
-    perform pg_temp.c10_recibo(1, 'p1', pg_temp.c10_w1(2), 'c10-prueba-a', 200.00);
-    perform pg_temp.c10_recibo(2, 'p2', pg_temp.c10_w1(2), 'c10-prueba-b', 80.00);
-    m1 := pg_temp.c10_cargo('c10-t87-1', pg_temp.c10_d(), 1200.00, 'Zelle payment to C10 PRUEBA ZZANA 9871');
-    m2 := pg_temp.c10_cargo('c10-t87-2', pg_temp.c10_d(), 150.00, 'Zelle payment to C10 PRUEBA ZZANA 9872');
-    v_n0 := format('%s/%s/%s', (select count(*) from asientos), (select count(*) from jornal_repartos), (select count(*) from horas where aprobado_el is not null));
-    j := pg_temp.c10_propuesta(m1, v_d0, v_d6, pg_temp.c10_op61(2));
-    a := case when (j->>'puede_aplicar')::boolean then 'SE PUEDE' else j->>'por_que' end;
-    j := pg_temp.c10_propuesta(m1, v_d0, v_d6, pg_temp.c10_op61(9));
-    b := case when (j->>'puede_aplicar')::boolean then 'SE PUEDE' else j->>'por_que' end;
-    j := pg_temp.c10_propuesta(m1, v_d0, v_d6, pg_temp.c10_op61(1, 250));
-    c := case when (j->>'puede_aplicar')::boolean then 'SE PUEDE' else j->>'por_que' end;
-    j := pg_temp.c10_propuesta(m2, v_d0, v_d6, pg_temp.c10_op61(1));
-    d := case when (j->>'puede_aplicar')::boolean then 'SE PUEDE' else j->>'por_que' end;
-    -- «Así es» con cada una: MX008 con el mismo texto
-    for v_x, v_msg in
-      select * from (values (jsonb_build_object('m', m1, 'o', pg_temp.c10_op61(2)), a), (jsonb_build_object('m', m1, 'o', pg_temp.c10_op61(9)), b),
-                            (jsonb_build_object('m', m1, 'o', pg_temp.c10_op61(1, 250)), c),
-                            (jsonb_build_object('m', m2, 'o', pg_temp.c10_op61(1)), d)) t(x, msg)
-    loop
-      v_t := v_t + 1;
-      begin
-        perform pg_temp.c10_aplicar((v_x->>'m')::uuid, v_d0, v_d6, v_x->'o');
-      exception when sqlstate 'MX008' then
-        if sqlerrm = v_msg then v_k := v_k + 1; end if;
-      end;
-      perform pg_temp.c10_ser('editor');
-    end loop;
-    v_n1 := format('%s/%s/%s', (select count(*) from asientos), (select count(*) from jornal_repartos), (select count(*) from horas where aprobado_el is not null));
-    e := format('%s de %s MX008 con el mismo texto, y %s', v_k, v_t, case when v_n1 = v_n0 then 'nada cambió' else 'CAMBIÓ algo: ' || v_n0 || ' → ' || v_n1 end);
-    -- ya devuelto
-    perform pg_temp.c10_aplicar(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    j := pg_temp.c10_propuesta(m2, v_d0, v_d6, pg_temp.c10_op61(1));
-    f := case when (j->>'puede_aplicar')::boolean then 'SE PUEDE' else j->>'por_que' end;
-    -- la opción mal dicha
-    v_k := 0; v_t := 0;
-    perform pg_temp.c10_ser('dueno');
-    for v_x in
-      select * from (values ('{"reembolso": []}'::jsonb), ('{"reembolso": "el recibo 12"}'), ('{"reembolso": [{"recibo": 12}, {"recibo": 12}]}'),
-                            ('{"reembolso": [{"recibo": "doce"}]}'), ('{"reembolso": [{"recibo": 12, "monto": "0"}]}'),
-                            ('{"reembolso": [{"recibo": 12, "cuanto": "5.00"}]}'), ('{"reembolso": [{"monto": "5.00"}]}')) t(x)
-    loop
-      v_t := v_t + 1;
-      begin
-        perform fn_jornal_propuesta(m2, v_d0, v_d6, v_x);
-      exception when sqlstate '22023' then
-        if sqlerrm !~ '[{}\[\]"]|JSON|json' then v_k := v_k + 1; else g := concat_ws(' / ', g, sqlerrm); end if;
-      end;
-    end loop;
-    perform pg_temp.c10_ser('editor');
-    g := format('%s de %s con 22023 y sin enseñar JSON%s', v_k, v_t, coalesce(' (' || g || ')', ''));
-    v_obt := format('de otra persona: %s || que no se le debe: %s || más de lo que queda: %s || más que el pago: %s || «Así es» con cada una: %s || '
-                    'ya devuelto: %s || mal dicha: %s', a, b, c, d, e, f, g);
-    raise exception using errcode = 'MXT00';
-  exception
-    when sqlstate 'MXT00' then null;
-    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
-  end;
-  perform pg_temp.c10_ser('editor');
-  insert into _pruebas values (87, v_nom, v_esp, v_obt, v_obt = v_esp);
-end $$;
-
--- 88. EL PAGO QUE ES SOLO EL REEMBOLSO. Un Zelle de 200 a Zzana que no
---     paga horas: es la devolución de su recibo. Antes solo quedaba
---     clasificarlo a mano en la Bandeja (y el recibo seguía «sin devolver»
---     para la regla). Ahora, por la MISMA puerta: diciendo que el pago
---     devuelve ese recibo, y sin nada que repartir, se registra solo eso
---     (banco contra reembolsos por pagar, a su nombre): ni una hora se
---     aprueba, ninguna obra carga nada, su 1099 no cuenta nada, y no hay
---     tarifa. No estorba al pago de sus horas de esa misma semana, que
---     después entra sin avisos. Y con horas o sin horas en la semana.
-do $$
-declare
-  v_obt text; m1 uuid; m2 uuid; m3 uuid; j jsonb; r1 jsonb; r2 jsonb; a text; b text; c text; d text; e text; g text; h text;
-  f0 text; f1 text; f2 text; f3 text; v_d0 date := pg_temp.c10_w1(0); v_d6 date := pg_temp.c10_w1(6);
-  v_nom text := 'EL PAGO QUE ES SOLO EL REEMBOLSO (C-F61): un Zelle de 200 que solo devuelve un recibo se registra por la misma puerta '
-                '(banco contra reembolsos a empleados por pagar, a nombre de la persona): no aprueba ni una hora, ninguna obra carga nada, '
-                'no hay tarifa, su 1099 no cuenta nada y la persona no suma un «pago repartido»; no estorba al pago de sus horas de esa '
-                'misma semana; se deshace; y vale también en una semana sin horas (pero un pago mayor que el reembolso, sin horas, no)';
-  v_esp text;
-begin
-  v_esp := format(
-    'antes: obras: A mano de obra 0.00 y material 200.00 | se le debe (libro): p1 200.00 | por recibo: 1 p1: 200.00 de 200.00 (debe 200.00) | '
-    '1099: %s || sin decir nada: a 24→120.00, b 16→80.00, sale a 5.00 la hora, avisos: reembolso_pendiente,tarifa_lejos (y dice que parece ser '
-    'solo el reembolso) || diciendo que devuelve el recibo: se puede, 0 h, sin tarifa, sin líneas, avisos: -, aparta 200.00 de 200.00 || '
-    'aplicado: 1 1010 -200.00 | 2 2250 200.00 empleado:p1 · 0.00 por horas (0 h a ninguna tarifa) + 200.00 de reembolso = pago de 200.00; sus '
-    'partes suman 0.00 · 0 horas aprobadas · el historial dice que fue solo reembolso · control del jornal: nada nuevo en rojo; del margen: '
-    'nada nuevo en rojo || después: obras: A mano de obra 0.00 y material 200.00 | se le debe (libro): p1 0.00 | por recibo: 1 p1: 0.00 de '
-    '200.00 (debe 0.00) | 1099: %s · su persona: 0 pagos repartidos por 0.00, 200.00 devueltos || el pago de sus horas de esa semana, '
-    'después: se puede, sale a 25.00 la hora, avisos: - → obras: A mano de obra 600.00 y material 200.00, B mano de obra 400.00 y material '
-    '0.00 | se le debe (libro): p1 0.00 | por recibo: 1 p1: 0.00 de 200.00 (debe 0.00) | 1099: %s · su persona: 1 pagos repartidos por '
-    '1000.00, 200.00 devueltos || deshecho el del reembolso: se le debe (libro): p1 200.00 | por recibo: 1 p1: 200.00 de 200.00 (debe 200.00) '
-    '· el de las horas sigue: A mano de obra 600.00 || en una semana sin horas: solo el reembolso, se puede; un pago mayor que el reembolso, '
-    'no: lo dice',
-    pg_temp.c10_e99('p1 0.00'), pg_temp.c10_e99('p1 0.00'), pg_temp.c10_e99('p1 1000.00'));
-  v_esp := replace(v_esp, '2250', coalesce((select pc.cuenta from puente_cuentas pc where pc.rol = 'reembolso_empleado'), '2250'));
-  if pg_temp.c10_omitir_61(88, v_nom, v_esp) then return; end if;
-  begin
-    perform pg_temp.c10_base61();
-    perform pg_temp.c10_recibo(1, 'p1', pg_temp.c10_w1(2), 'c10-prueba-a', 200.00);
-    m1 := pg_temp.c10_cargo('c10-t88-1', pg_temp.c10_d(), 200.00, 'Zelle payment to C10 PRUEBA ZZANA 9881');
-    f0 := pg_temp.c10_f61();
-    j := pg_temp.c10_propuesta(m1, v_d0, v_d6);
-    a := format('%s, sale a %s la hora, avisos: %s%s', pg_temp.c10_lineas(j), j->>'tarifa_sale', pg_temp.c10_avisos(j),
-                case when pg_temp.c10_aviso(j, 'reembolso_pendiente') like '%se le deben $200.00 de reembolso (el recibo -1020000001 de C10 PRUEBA FERRETERIA del %). Este pago es justo esa cantidad: parece ser solo el reembolso. Si el pago es solo por sus horas, «Así es».'
-                     then ' (y dice que parece ser solo el reembolso)' else ' (NO lo dice: ' || coalesce(pg_temp.c10_aviso(j, 'reembolso_pendiente'), 'sin aviso') || ')' end);
-    j := pg_temp.c10_propuesta(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    b := format('%s, %s h, %s, %s, avisos: %s, aparta %s de %s',
-                case when (j->>'puede_aplicar')::boolean and (j->'reembolso'->>'solo')::boolean then 'se puede' else 'NO: ' || coalesce(j->>'por_que', '?') end,
-                trim_scale((j->>'horas')::numeric), case when j->>'tarifa_sale' is null then 'sin tarifa' else 'tarifa ' || (j->>'tarifa_sale') end,
-                case when jsonb_array_length(j->'lineas') = 0 and jsonb_typeof(j->'sin_obra') is distinct from 'object' then 'sin líneas' else pg_temp.c10_lineas(j) end,
-                pg_temp.c10_avisos_todos(j), j->'reembolso'->>'total', j->'reembolso'->>'pago');
-    r1 := pg_temp.c10_aplicar(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    c := pg_temp.c10_asiento((r1->'asiento'->>'id')::uuid) || ' · ' || pg_temp.c10_rep61((r1->>'reparto_id')::uuid);
-    c := c || format(' · %s horas aprobadas', (select count(*) from horas h2 where h2.id between -1010000009 and -1010000001 and h2.aprobado_el is not null));
-    perform pg_temp.c10_ser('dueno');
-    c := c || (select case when r.periodo_texto = 'solo reembolso: los $200.00 de este pago son la devolución de su recibo -1020000001; nada se repartió por horas'
-                                and r.monto = 0 and r.tarifa_sale is null and r.horas = 0 and r.obras = 0
-                                and r1->>'nota' like 'Registrado: los $200.00 de este pago a Zzana C10 PRUEBA son la devolución de su recibo -1020000001; nada se repartió por horas ni se aprobó ninguna. Asiento %'
-                           then ' · el historial dice que fue solo reembolso' else ' · el historial NO: ' || r.periodo_texto || ' / ' || coalesce(r1->>'nota', '') end
-                 from v_jornal_repartos r where r.reparto_id = (r1->>'reparto_id')::uuid);
-    c := c || ' · ' || pg_temp.c10_propios();
-    perform pg_temp.c10_ser('editor');
-    f1 := pg_temp.c10_f61();
-    perform pg_temp.c10_ser('dueno');
-    select format('%s pagos repartidos por %s, %s devueltos', p.repartos, p.repartido, p.reembolsado) into d from v_jornal_personas p where p.usuario_id::text = pg_temp.c10('p1');
-    perform pg_temp.c10_ser('editor');
-    -- el pago de sus horas de esa misma semana, después
-    m2 := pg_temp.c10_cargo('c10-t88-2', pg_temp.c10_d(), 1000.00, 'Zelle payment to C10 PRUEBA ZZANA 9882');
-    j := pg_temp.c10_propuesta(m2, v_d0, v_d6);
-    e := format('%s, sale a %s la hora, avisos: %s', case when (j->>'puede_aplicar')::boolean then 'se puede' else 'NO: ' || coalesce(j->>'por_que', '?') end,
-                j->>'tarifa_sale', pg_temp.c10_avisos(j));
-    r2 := pg_temp.c10_aplicar(m2, v_d0, v_d6);
-    f2 := pg_temp.c10_f61();
-    perform pg_temp.c10_ser('dueno');
-    select format('%s pagos repartidos por %s, %s devueltos', p.repartos, p.repartido, p.reembolsado) into g from v_jornal_personas p where p.usuario_id::text = pg_temp.c10('p1');
-    perform pg_temp.c10_ser('editor');
-    perform pg_temp.c10_deshacer((r1->>'reparto_id')::uuid, 'c10-pruebas: se deshace el que era solo reembolso');
-    f3 := pg_temp.c10_f61();
-    f3 := split_part(f3, ' | ', 2) || ' | ' || split_part(f3, ' | ', 3) || ' · el de las horas sigue: ' || split_part(split_part(split_part(f3, ' | ', 1), 'obras: ', 2), ' y material', 1);
-    -- en una semana sin horas (la de dos semanas antes de la de las horas)
-    m3 := pg_temp.c10_cargo('c10-t88-3', pg_temp.c10_d(), 200.00, 'Zelle payment to C10 PRUEBA ZZANA 9883');
-    j := pg_temp.c10_propuesta(m3, v_d0 - 14, v_d6 - 14, pg_temp.c10_op61(1));
-    h := case when (j->>'puede_aplicar')::boolean and (j->'reembolso'->>'solo')::boolean and (j->>'horas')::numeric = 0 then 'solo el reembolso, se puede' else 'solo el reembolso, NO: ' || coalesce(j->>'por_que', '?') end;
-    j := pg_temp.c10_propuesta(m3, v_d0 - 14, v_d6 - 14, pg_temp.c10_op61(1, 150));
-    h := h || '; un pago mayor que el reembolso, ' ||
-         case when not (j->>'puede_aplicar')::boolean
-                   and j->>'por_que' like '%si lo que queda de este pago después de apartar el reembolso no es por horas, no se puede registrar así: avisa a quien te lleva la app.'
-              then 'no: lo dice' else 'OTRA COSA: ' || coalesce(j->>'por_que', '(se puede)') end;
-    v_obt := format('antes: %s || sin decir nada: %s || diciendo que devuelve el recibo: %s || aplicado: %s || después: %s · su persona: %s || el pago '
-                    'de sus horas de esa semana, después: %s → %s · su persona: %s || deshecho el del reembolso: %s || en una semana sin horas: %s',
-                    f0, a, b, c, f1, d, e, f2, g, f3, h);
-    raise exception using errcode = 'MXT00';
-  exception
-    when sqlstate 'MXT00' then null;
-    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
-  end;
-  perform pg_temp.c10_ser('editor');
-  insert into _pruebas values (88, v_nom, v_esp, v_obt, v_obt = v_esp);
-end $$;
-
--- 89. LO QUE YA SE LE DEVOLVIÓ POR FUERA NO SE VUELVE A APARTAR (la única
---     regla de «a quién se le debe»). A Zzana se le deben dos recibos (200 y
---     150). (a) Una nómina le devuelve 200 sin decir de qué recibo (un debe
---     a su nombre, sin papel): cuenta contra el recibo más viejo. (b) Un
---     asiento a mano le devuelve 60 diciendo de cuál: cuenta contra ese.
---     Quedan 90 del segundo: eso dice el aviso, eso se puede apartar, y el
---     primero ya no. (c) Un Zelle clasificado a mano a esa cuenta SIN decir
---     a quién: la regla no adivina de quién es; lo dice en el aviso, no deja
---     apartar más de lo que la cuenta entera debe, y el control 76 lo
---     enseña con qué hacer. Des-clasificado, como antes; y el pago de la
---     semana aparta los 90 y cierra la cuenta.
-do $$
-declare
-  v_obt text; m1 uuid; m3 uuid; j jsonb; r1 jsonb; a text; b text; c text; d text; e text; g text; h text; i text; f1 text; v_c text;
-  v_d0 date := pg_temp.c10_w1(0); v_d6 date := pg_temp.c10_w1(6); v_id2 bigint;
-  v_nom text := 'LO QUE YA SE DEVOLVIÓ POR FUERA NO SE APARTA OTRA VEZ (C-F61, la única regla): lo que una nómina devolvió sin decir de qué '
-                'recibo cuenta contra el más viejo; lo de un asiento a mano con su recibo, contra ese; el aviso y el tope salen de lo que '
-                'queda; y un pago clasificado a mano a esa cuenta sin decir a quién no se adivina: el aviso lo dice, no deja apartar más de '
-                'lo que la cuenta debe y el control 76 dice qué hacer';
-  v_esp text;
-begin
-  v_esp := format(
-    'dos recibos: 1 p1: 200.00 de 200.00 (debe 350.00) · 2 p1: 150.00 de 150.00 (debe 350.00) || la nómina le devolvió 200 sin decir de cuál: 1 '
-    'p1: 0.00 de 200.00 (debe 150.00) · 2 p1: 150.00 de 150.00 (debe 150.00) || un asiento a mano, 60 del segundo: 1 p1: 0.00 de 200.00 (debe '
-    '90.00) · 2 p1: 90.00 de 150.00 (debe 90.00) || el aviso del pago: $90.00 del recibo 2 || apartar el primero: El recibo -1020000001 de C10 '
-    'PRUEBA FERRETERIA ya está devuelto: no queda nada por pagar de él. || apartar el segundo entero: aparta 90.00 || un Zelle de 90 '
-    'clasificado a mano a esa cuenta sin decir a quién: 1 p1: 0.00 de 200.00 (debe 90.00) · 2 p1: 90.00 de 150.00 (debe 90.00) · sin dueño: de '
-    'más 90.00, sin recibo -, saldo de la cuenta 0.00 · el aviso lo dice · apartar: En reembolsos a empleados por pagar hay $90.00 devueltos '
-    'sin decir a quién (un pago que se clasificó a mano en la Bandeja): puede que parte de lo de Zzana C10 PRUEBA ya esté pagado. Mientras no '
-    'se aclare, de este pago solo se pueden apartar $0.00. Avisa a quien te lleva la app. · el 76 en rojo, con qué hacer || des-clasificado: 1 '
-    'p1: 0.00 de 200.00 (debe 90.00) · 2 p1: 90.00 de 150.00 (debe 90.00), el 76 verde || el pago de la semana (1,090) aparta los 90: obras: A '
-    'mano de obra 600.00 y material 200.00, B mano de obra 400.00 y material 150.00 | se le debe (libro): p1 0.00 | por recibo: 1 p1: 0.00 de '
-    '200.00 (debe 0.00) · 2 p1: 0.00 de 150.00 (debe 0.00) | 1099: %s', pg_temp.c10_e99('p1 1000.00'));
-  if pg_temp.c10_omitir_61(89, v_nom, v_esp) then return; end if;
-  if pg_temp.c10_omitir_rojo(89, v_nom, v_esp, 'jornal', array[76]) then return; end if;
-  begin
-    select pc.cuenta into v_c from puente_cuentas pc where pc.rol = 'reembolso_empleado';
-    perform pg_temp.c10_base61();
-    perform pg_temp.c10_recibo(1, 'p1', pg_temp.c10_w1(1), 'c10-prueba-a', 200.00);
-    v_id2 := pg_temp.c10_recibo(2, 'p1', pg_temp.c10_w1(3), 'c10-prueba-b', 150.00);
-    a := pg_temp.c10_reemb();
-    -- (a) como una nómina (c15): un debe a la cuenta, a nombre de la persona, sin papel
-    perform pg_temp.c10_postear('una nómina le devuelve un reembolso', jsonb_build_array(
-      jsonb_build_object('cuenta', v_c, 'monto', '200.00', 'tercero_tipo', 'empleado', 'tercero_id', pg_temp.c10('p1')),
-      jsonb_build_object('cuenta', pg_temp.c10('banco'), 'monto', '-200.00')));
-    b := pg_temp.c10_reemb();
-    -- (b) un asiento a mano que dice de qué recibo
-    perform pg_temp.c10_postear('a mano, 60 de su segundo recibo', jsonb_build_array(
-      jsonb_build_object('cuenta', v_c, 'monto', '60.00', 'tercero_tipo', 'empleado', 'tercero_id', pg_temp.c10('p1'),
-                         'partida_tabla', 'recibos', 'partida_id', v_id2::text),
-      jsonb_build_object('cuenta', pg_temp.c10('banco'), 'monto', '-60.00')));
-    c := pg_temp.c10_reemb();
-    m1 := pg_temp.c10_cargo('c10-t89-1', pg_temp.c10_d(), 1090.00, 'Zelle payment to C10 PRUEBA ZZANA 9891');
-    j := pg_temp.c10_propuesta(m1, v_d0, v_d6);
-    d := case when pg_temp.c10_aviso(j, 'reembolso_pendiente') like '%A Zzana C10 PRUEBA se le deben $90.00 de reembolso (el recibo -1020000002 de C10 PRUEBA FERRETERIA del %). Si el pago es solo por sus horas, «Así es».'
-              then '$90.00 del recibo 2' else 'OTRA COSA: ' || coalesce(pg_temp.c10_aviso(j, 'reembolso_pendiente'), '(sin aviso)') end;
-    j := pg_temp.c10_propuesta(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    e := case when (j->>'puede_aplicar')::boolean then 'SE PUEDE' else j->>'por_que' end;
-    j := pg_temp.c10_propuesta(m1, v_d0, v_d6, pg_temp.c10_op61(2));
-    g := case when (j->>'puede_aplicar')::boolean then 'aparta ' || (j->'reembolso'->>'total') else 'NO: ' || coalesce(j->>'por_que', '?') end;
-    -- (c) un Zelle clasificado a mano en la Bandeja a esa cuenta, sin decir a quién
-    m3 := pg_temp.c10_cargo('c10-t89-3', pg_temp.c10_d(), 90.00, 'C10 PRUEBA pago suelto 9893');
-    perform pg_temp.c10_ser('dueno');
-    perform fn_banco_clasificar(m3, jsonb_build_array(jsonb_build_object('cuenta', v_c)), 'c10-pruebas: clasificado a mano a reembolsos, sin decir a quién');
-    perform pg_temp.c10_ser('editor');
-    h := pg_temp.c10_reemb();
-    j := pg_temp.c10_propuesta(m1, v_d0, v_d6);
-    h := h || case when pg_temp.c10_aviso(j, 'reembolso_pendiente') like '%En el libro Zzana C10 PRUEBA tiene $90.00 de reembolsos sin devolver (el recibo -1020000002 de C10 PRUEBA FERRETERIA del %), pero hay $90.00 devueltos sin decir a quién: puede que ya estén pagados. Si el pago es solo por sus horas, «Así es».'
-                   then ' · el aviso lo dice' else ' · el aviso NO: ' || coalesce(pg_temp.c10_aviso(j, 'reembolso_pendiente'), '(sin aviso)') end;
-    j := pg_temp.c10_propuesta(m1, v_d0, v_d6, pg_temp.c10_op61(2));
-    h := h || ' · apartar: ' || case when (j->>'puede_aplicar')::boolean then 'SE PUEDE' else j->>'por_que' end;
-    perform pg_temp.c10_ser('dueno');
-    h := h || case when pg_temp.c10_jc(76) = 'rojo: hay $90.00 devueltos sin decir a quién → pasa cuando un recibo se corrigió o se anuló después de devolverlo, cuando algo se devolvió dos veces (por nómina y por Zelle) o cuando un pago se clasificó a mano a esa cuenta sin decir de quién era. No toques nada: avisa a quien te lleva la app, que lo aclara y lo corrige con un archivo (nada se borra).'
-                   then ' · el 76 en rojo, con qué hacer' else ' · el 76: ' || pg_temp.c10_jc(76) end;
-    perform fn_banco_descasar(m3, 'c10-pruebas: no era eso (se deshace)');
-    i := pg_temp.c10_jc(76);
-    perform pg_temp.c10_ser('editor');
-    i := pg_temp.c10_reemb() || ', el 76 ' || i;
-    r1 := pg_temp.c10_aplicar(m1, v_d0, v_d6, pg_temp.c10_op61(2));
-    f1 := pg_temp.c10_f61();
-    v_obt := format('dos recibos: %s || la nómina le devolvió 200 sin decir de cuál: %s || un asiento a mano, 60 del segundo: %s || el aviso del '
-                    'pago: %s || apartar el primero: %s || apartar el segundo entero: %s || un Zelle de 90 clasificado a mano a esa cuenta sin '
-                    'decir a quién: %s || des-clasificado: %s || el pago de la semana (1,090) aparta los 90: %s', a, b, c, d, e, g, h, i, f1);
-    raise exception using errcode = 'MXT00';
-  exception
-    when sqlstate 'MXT00' then null;
-    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
-  end;
-  perform pg_temp.c10_ser('editor');
-  insert into _pruebas values (89, v_nom, v_esp, v_obt, v_obt = v_esp);
-end $$;
-
--- 90. LA RUTINA NO LO METE SOLA. El pago semanal de una persona a la que se
---     le debe un reembolso YA NO entra solo (entraría entero como su mano
---     de obra): queda esperando con su pregunta, y la tarjeta de HOY dice
---     arriba, en corto, qué pasa. La rutina no lo registra. Devuelto el
---     recibo (aquí, con un pago que es solo el reembolso), el mismo pago
---     vuelve a entrar solo.
-do $$
-declare
-  v_obt text; m1 uuid; m3 uuid; v_r jsonb; a text; b text; c text; d text; e text; v_n0 int;
-  v_nom text := 'LA RUTINA NO LO METE SOLA (C-F61): el pago semanal de una persona a la que se le debe un reembolso no entra solo: queda '
-                'esperando con su pregunta, la tarjeta de hoy lo dice arriba en corto, y la rutina no registra nada; devuelto el recibo, el '
-                'mismo pago vuelve a entrar solo';
-  v_esp text := 'sin recibo por devolver: entra || con un recibo de 45 por devolver: pregunta [reembolso_pendiente], y la tarjeta dice arriba '
-                '«Se le debe un reembolso; lee el aviso antes de aceptar» || la rutina: registra 0, ni un reparto ni un asiento más || devuelto el '
-                'recibo: entra || la rutina: registra 1: Zzana 362.50';
-begin
-  if pg_temp.c10_omitir_61(90, v_nom, v_esp) then return; end if;
-  if pg_temp.c10_omitir_ds(90, v_nom, v_esp) then return; end if;
-  begin
-    perform pg_temp.c10_sembrar();
-    perform pg_temp.c10_hora(1, 'p1', pg_temp.c10_w1(0), 'c10-prueba-a', 8);
-    perform pg_temp.c10_hora(2, 'p1', pg_temp.c10_w1(1), 'c10-prueba-b', 2.5);
-    perform pg_temp.c10_hora(3, 'p1', pg_temp.c10_w1(2), 'c10-prueba-b', 4);
-    perform pg_temp.c10_aparcar();
-    m1 := pg_temp.c10_cargo('c10-t90-1', pg_temp.c10_ds(), 362.50, 'Zelle payment to ZZANA C10 PRUEBA 9901');
-    perform pg_temp.c10_rutina('{"segundos": 0}'::jsonb);
-    a := pg_temp.c10_solo(m1);
-    perform pg_temp.c10_recibo(1, 'p1', pg_temp.c10_w1(2), 'c10-prueba-a', 45.00);
-    b := pg_temp.c10_solo(m1);
-    perform pg_temp.c10_ser('dueno');
-    select b || format(', y la tarjeta dice arriba «%s»', coalesce(q.solo_frenos->0->>'corto', q.avisos->0->>'corto', '(nada)'))
-      into b from v_jornal_pendientes q where q.movimiento_id = m1;
-    perform pg_temp.c10_ser('editor');
-    select count(*) into v_n0 from asientos;
-    v_r := pg_temp.c10_rutina_todo();
-    c := format('registra %s, %s', pg_temp.c10_registrados(v_r, array[m1]),
-                case when (select count(*) from jornal_repartos r where r.movimiento_id = m1) = 0 and (select count(*) from asientos) = v_n0
-                     then 'ni un reparto ni un asiento más' else 'HIZO algo' end);
-    -- se le devuelve con un pago que es solo el reembolso
-    m3 := pg_temp.c10_cargo('c10-t90-3', pg_temp.c10_ds(), 45.00, 'Zelle payment to ZZANA C10 PRUEBA 9903');
-    perform pg_temp.c10_aplicar(m3, pg_temp.c10_w1(0), pg_temp.c10_w1(6), pg_temp.c10_op61(1));
-    d := pg_temp.c10_solo(m1);
-    v_r := pg_temp.c10_rutina_todo();
-    e := 'registra ' || pg_temp.c10_registrados(v_r, array[m1]);
-    v_obt := format('sin recibo por devolver: %s || con un recibo de 45 por devolver: %s || la rutina: %s || devuelto el recibo: %s || la rutina: %s',
-                    a, b, c, d, e);
-    raise exception using errcode = 'MXT00';
-  exception
-    when sqlstate 'MXT00' then null;
-    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
-  end;
-  perform pg_temp.c10_ser('editor');
-  insert into _pruebas values (90, v_nom, v_esp, v_obt, v_obt = v_esp);
-end $$;
-
--- 91. EL CONTROL 75 (más de 30 días sin devolver) Y EL CIERRE DEL MES. Un
---     recibo pagado del bolsillo de alguien, sin devolver: a los 30 días no
---     dice nada; pasados (el reloj se finge, y se deshace), el control 75
---     lo enseña con la persona, el recibo, la obra, cuánto y desde cuándo,
---     y con qué hacer en cada caso (se le pagó dentro de un pago que se
---     repartió entero; se le pagó aparte; todavía se le debe), con las
---     palabras de la app para «pídeselo a soporte» y sin mandar a un botón
---     que no existe. Es un AVISO: en el cierre del mes sale en la fila de
---     los avisos (la 171) y no detiene (la 170 sigue como estaba). Devuelto,
---     se va.
-do $$
-declare
-  v_obt text; m1 uuid; a text; b text; c text; d text; v_per text; v_170 boolean; v_171 boolean; f record; v_det text; v_dia date := pg_temp.c10_w1(2);
-  v_nom text := 'EL CONTROL 75 Y EL CIERRE (C-F61): un recibo pagado del bolsillo de alguien con más de 30 días sin devolver sale en el '
-                'control 75 del jornal, con quién, qué recibo, de qué obra, cuánto y desde cuándo, y con qué hacer en cada caso (sin mandar '
-                'a un botón que no existe); es un aviso: en el cierre del mes va en la fila de los avisos (171) y no detiene (la 170 no '
-                'cambia); devuelto, se va';
-  v_esp text := 'a los 30 días: el 75 no habla de él || a los 31: el 75 en rojo: Zzana C10 PRUEBA: el recibo -1020000001 de C10 PRUEBA '
-                'FERRETERIA (C10 PRUEBA Obra A), $200.00 sin devolver desde hace 31 días; con qué hacer en cada caso || el cierre: la 171 es '
-                'un aviso, en rojo y lo trae; la 170 como estaba || devuelto: el 75 no habla de él';
-begin
-  if to_regprocedure('public.fn_cierre_revisar(text)') is null then
-    insert into _pruebas values (91, v_nom, v_esp, 'omitida: c9 (el cierre) no está en esta base', null);
-    return;
-  end if;
-  if pg_temp.c10_omitir_61(91, v_nom, v_esp) then return; end if;
-  begin
-    perform pg_temp.c10_base61();
-    select p.periodo into v_per from periodos p where p.tipo = 'mes' and pg_temp.c10_d() between p.desde and p.hasta;
-    perform pg_temp.c10_recibo(1, 'p1', v_dia, 'c10-prueba-a', 200.00);
-    m1 := pg_temp.c10_cargo('c10-t91-1', pg_temp.c10_d(), 200.00, 'Zelle payment to C10 PRUEBA ZZANA 9911');
-    -- EL RELOJ FINGIDO (como c2-pruebas; se deshace con la prueba): hoy es 30 días después del recibo
-    execute format($f$ create or replace function public.fn_fecha_miami(t timestamptz) returns date language sql stable
-                       set search_path = public, pg_temp as $b$ select %L::date $b$ $f$, v_dia + 30);
-    perform pg_temp.c10_ser('dueno');
-    select x.detalle into v_det from v_jornal_control x where x.orden = 75;
-    a := case when v_det not like '%-1020000001%' then 'el 75 no habla de él' else 'el 75 YA lo trae: ' || v_det end;
-    select x.ok into v_170 from fn_cierre_revisar(v_per) x where x.orden = 170;
-    perform pg_temp.c10_ser('editor');
-    execute format($f$ create or replace function public.fn_fecha_miami(t timestamptz) returns date language sql stable
-                       set search_path = public, pg_temp as $b$ select %L::date $b$ $f$, v_dia + 31);
-    perform pg_temp.c10_ser('dueno');
-    select x.ok, x.detalle into f from v_jornal_control x where x.orden = 75;
-    b := format('el 75 %s: %s; %s', case when f.ok then 'en VERDE' else 'en rojo' end,
-                coalesce(regexp_replace(substring(f.detalle from 'Zzana C10 PRUEBA: el recibo -1020000001[^;→]*sin devolver desde hace [0-9]+ días'),
-                                        ' del [0-9]{1,2}-[a-z]{3}(-[0-9]{4})?', ''), '(no lo trae: ' || left(f.detalle, 300) || ')'),
-                case when f.detalle like '%→ si ya se lo pagaste dentro de un pago que se repartió entero por sus horas, esa obra cargó de más: toca «Deshacer» en ese reparto (Costo por obra → Repartos) y avisa a quien te lleva la app, que lo vuelve a registrar apartando el reembolso (si el mes de ese pago ya está cerrado, avisa antes de deshacer nada). Si se lo pagaste aparte o de otra forma, avisa igual: se cierra con un archivo. Y si todavía se lo debes, este aviso se va cuando se lo pagues y quede registrado.%'
-                     then 'con qué hacer en cada caso' else 'SIN decir qué hacer' end);
-    select x.nivel, x.ok, x.detalle into f from fn_cierre_revisar(v_per) x where x.orden = 171;
-    c := format('la 171 es %s, %s y %s; la 170 %s', case when f.nivel = 'aviso' then 'un aviso' else f.nivel end,
-                case when f.ok then 'en VERDE' else 'en rojo' end,
-                case when f.detalle like '%Zzana C10 PRUEBA: el recibo -1020000001%' then 'lo trae' else 'NO lo trae' end,
-                case when (select x.ok from fn_cierre_revisar(v_per) x where x.orden = 170) is not distinct from v_170 then 'como estaba' else 'CAMBIÓ' end);
-    perform pg_temp.c10_ser('editor');
-    perform pg_temp.c10_aplicar(m1, pg_temp.c10_w1(0), pg_temp.c10_w1(6), pg_temp.c10_op61(1));
-    perform pg_temp.c10_ser('dueno');
-    select x.detalle into v_det from v_jornal_control x where x.orden = 75;
-    d := case when v_det not like '%-1020000001%' then 'el 75 no habla de él' else 'el 75 TODAVÍA lo trae: ' || v_det end;
-    perform pg_temp.c10_ser('editor');
-    v_obt := format('a los 30 días: %s || a los 31: %s || el cierre: %s || devuelto: %s', a, b, c, d);
-    raise exception using errcode = 'MXT00';
-  exception
-    when sqlstate 'MXT00' then null;
-    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
-  end;
-  perform pg_temp.c10_ser('editor');
-  insert into _pruebas values (91, v_nom, v_esp, v_obt, v_obt = v_esp);
-end $$;
-
--- 92. EL RECIBO QUE SE CORRIGE O SE ANULA DESPUÉS DE DEVUELTO, Y EL CONTROL
---     76 (el saldo al revés). El recibo de 200 ya se devolvió dentro de un
---     pago. Después alguien lo corrige a 150 (el ✎ del gasto): a la persona
---     se le devolvieron 50 de más. Nada lo impide (el libro no se borra):
---     lo ENSEÑA el control 76, con la persona y cuánto, y con qué hacer; el
---     10 (cada reparto es su asiento) sigue en verde; y es un aviso (no
---     detiene el cierre). El arreglo: deshacer ese reparto y volver a
---     registrarlo apartando 150: todo en verde y la obra con lo justo. Y si
---     el recibo se ANULA después de devuelto, lo mismo, por todo lo devuelto.
-do $$
-declare
-  v_obt text; m1 uuid; r1 jsonb; r2 jsonb; a text; b text; c text; d text; e text; v_id bigint; v_per text; f record;
-  v_d0 date := pg_temp.c10_w1(0); v_d6 date := pg_temp.c10_w1(6);
-  v_nom text := 'EL RECIBO CORREGIDO O ANULADO DESPUÉS DE DEVUELTO, Y EL CONTROL 76 (C-F61): si un recibo ya devuelto dentro de un pago se '
-                'corrige a menos o se anula, a la persona se le devolvió de más: lo enseña el control 76 (quién y cuánto, con qué hacer), '
-                'el 10 sigue en verde y el cierre no se detiene; deshacer ese reparto y volver a registrarlo apartando lo justo lo deja en '
-                'verde';
-  v_esp text;
-begin
-  v_esp := format(
-    'devuelto dentro del pago: se le debe (libro): p1 0.00 | por recibo: 1 p1: 0.00 de 200.00 (debe 0.00), el 76 verde || corregido a 150: se '
-    'le debe (libro): p1 -50.00 | por recibo: 1 p1: 0.00 de 150.00 (debe 0.00) · p1: de más 50.00, sin recibo - · el 76 en rojo: a Zzana C10 '
-    'PRUEBA se le devolvieron $50.00 más de lo que suman sus recibos (su saldo está al revés), con qué hacer · el 10 verde · el cierre: la 171 '
-    'lo trae y la 170 como estaba || deshecho y vuelto a registrar apartando 150: 1050.00 por horas (40 h a 26.25) + 150.00 de reembolso = '
-    'pago de 1200.00; sus partes suman 1050.00 · obras: A mano de obra 630.00 y material 150.00, B mano de obra 420.00 y material 0.00 | se le '
-    'debe (libro): p1 0.00 | por recibo: 1 p1: 0.00 de 150.00 (debe 0.00) | 1099: %s · el 76 verde || anulado después: se le debe (libro): p1 '
-    '-150.00 | por recibo: 1 p1: 0.00 de 150.00 (debe 0.00) · p1: de más 150.00, sin recibo - · el 76 en rojo: a Zzana C10 PRUEBA se le '
-    'devolvieron $150.00 más de lo que suman sus recibos (su saldo está al revés) || deshecho: se le debe (libro): p1 0.00 | por recibo: 1 p1: '
-    '0.00 de 150.00 (debe 0.00) · el 76 verde', pg_temp.c10_e99('p1 1050.00'));
-  if pg_temp.c10_omitir_61(92, v_nom, v_esp) then return; end if;
-  if pg_temp.c10_omitir_rojo(92, v_nom, v_esp, 'jornal', array[10, 76]) then return; end if;
-  begin
-    perform pg_temp.c10_base61();
-    select p.periodo into v_per from periodos p where p.tipo = 'mes' and pg_temp.c10_d() between p.desde and p.hasta;
-    v_id := pg_temp.c10_recibo(1, 'p1', pg_temp.c10_w1(2), 'c10-prueba-a', 200.00);
-    m1 := pg_temp.c10_cargo('c10-t92-1', pg_temp.c10_d(), 1200.00, 'Zelle payment to C10 PRUEBA ZZANA 9921');
-    r1 := pg_temp.c10_aplicar(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    a := pg_temp.c10_f61();
-    perform pg_temp.c10_ser('dueno');
-    a := split_part(a, ' | ', 2) || ' | ' || split_part(a, ' | ', 3) || ', el 76 ' || pg_temp.c10_jc(76);
-    select x.ok into f from fn_cierre_revisar(v_per) x where x.orden = 170;
-    perform pg_temp.c10_ser('editor');
-    -- el ✎ del gasto: de 200 a 150 (el puente reversa el asiento del recibo y pone el nuevo)
-    set constraints trg_puente_recibos_despues immediate;
-    update recibos set total = 150.00 where id = v_id;
-    b := pg_temp.c10_f61();
-    b := split_part(b, ' | ', 2) || ' | ' || split_part(b, ' | ', 3);
-    perform pg_temp.c10_ser('dueno');
-    b := b || ' · el 76 ' || case when pg_temp.c10_jc(76) = 'rojo: a Zzana C10 PRUEBA se le devolvieron $50.00 más de lo que suman sus recibos (su saldo está al revés) → pasa cuando un recibo se corrigió o se anuló después de devolverlo, cuando algo se devolvió dos veces (por nómina y por Zelle) o cuando un pago se clasificó a mano a esa cuenta sin decir de quién era. No toques nada: avisa a quien te lleva la app, que lo aclara y lo corrige con un archivo (nada se borra).'
-                                  then 'en rojo: a Zzana C10 PRUEBA se le devolvieron $50.00 más de lo que suman sus recibos (su saldo está al revés), con qué hacer'
-                                  else pg_temp.c10_jc(76) end
-           || ' · el 10 ' || pg_temp.c10_color(pg_temp.c10_jc(10))
-           || format(' · el cierre: la 171 %s y la 170 %s',
-                     case when (select x.detalle from fn_cierre_revisar(v_per) x where x.orden = 171) like '%a Zzana C10 PRUEBA se le devolvieron $50.00 más%' then 'lo trae' else 'NO lo trae' end,
-                     case when (select x.ok from fn_cierre_revisar(v_per) x where x.orden = 170) is not distinct from f.ok then 'como estaba' else 'CAMBIÓ' end);
-    perform pg_temp.c10_ser('editor');
-    -- el arreglo: deshacer ese reparto y volver a registrarlo apartando lo justo
-    perform pg_temp.c10_deshacer((r1->>'reparto_id')::uuid, 'c10-pruebas: el recibo se corrigió a 150 después de devuelto');
-    r2 := pg_temp.c10_aplicar(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    c := pg_temp.c10_rep61((r2->>'reparto_id')::uuid) || ' · ' || pg_temp.c10_f61();
-    perform pg_temp.c10_ser('dueno');
-    c := c || ' · el 76 ' || pg_temp.c10_jc(76);
-    perform pg_temp.c10_ser('editor');
-    -- y si se anula después de devuelto
-    update recibos set estado = 'anulado' where id = v_id;
-    d := pg_temp.c10_f61();
-    d := split_part(d, ' | ', 2) || ' | ' || split_part(d, ' | ', 3);
-    perform pg_temp.c10_ser('dueno');
-    d := d || ' · el 76 ' || replace(split_part(pg_temp.c10_jc(76), ' → ', 1), 'rojo: ', 'en rojo: ');
-    perform pg_temp.c10_ser('editor');
-    perform pg_temp.c10_deshacer((r2->>'reparto_id')::uuid, 'c10-pruebas: el recibo se anuló después de devuelto');
-    e := pg_temp.c10_f61();
-    e := split_part(e, ' | ', 2) || ' | ' || split_part(e, ' | ', 3);
-    perform pg_temp.c10_ser('dueno');
-    e := e || ' · el 76 ' || pg_temp.c10_jc(76);
-    perform pg_temp.c10_ser('editor');
-    v_obt := format('devuelto dentro del pago: %s || corregido a 150: %s || deshecho y vuelto a registrar apartando 150: %s || anulado después: %s '
-                    '|| deshecho: %s', a, b, c, d, e);
-    raise exception using errcode = 'MXT00';
-  exception
-    when sqlstate 'MXT00' then null;
-    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
-  end;
-  perform pg_temp.c10_ser('editor');
-  insert into _pruebas values (92, v_nom, v_esp, v_obt, v_obt = v_esp);
-end $$;
-
--- 93. LA HUELLA, LA GUARDA, EL CONTROL 10 Y QUIÉN LO VE. (a) Sin apartar
---     nada, la huella de la propuesta es la de siempre: que a la persona se
---     le deba un recibo añade el aviso, no cambia lo que «Así es» registra.
---     (b) Apartando, la huella cubre cuánto se aparta de cada recibo: si
---     entre mirar y tocar otro pago devolvió parte de ese recibo, «Así es»
---     se niega (MX011) y pide volver a mirar; no se devuelve dos veces. (c)
---     Lo apartado queda escrito en el reparto y no se edita (la guarda); y
---     la tabla no admite un reparto sin nada, ni un reembolso sin sus
---     recibos. (d) Si lo escrito en un reparto deja de ser la línea de su
---     asiento, el control 10 sale en rojo y dice cuál. (e) La regla la lee
---     el dueño: alguien del equipo no ve ni una fila, y sin sesión no se
---     puede ni llamar.
-do $$
-declare
-  v_obt text; m1 uuid; m2 uuid; j0 jsonb; j1 jsonb; j2 jsonb; r1 jsonb; a text; b text; c text; d text; e text; v_rep uuid; v_n int; v_txt text;
-  v_d0 date := pg_temp.c10_w1(0); v_d6 date := pg_temp.c10_w1(6);
-  v_nom text := 'LA HUELLA, LA GUARDA, EL CONTROL 10 Y QUIÉN LO VE (C-F61): sin apartar, la huella es la de siempre aunque se le deba un '
-                'recibo; apartando, cubre lo que se aparta de cada recibo (si otro pago devolvió parte entre mirar y tocar, MX011 y no se '
-                'devuelve dos veces); lo apartado no se edita y la tabla no admite un reparto vacío ni un reembolso sin recibos; el control '
-                '10 dice qué reparto dejó de ser su asiento; y la regla solo la lee el dueño';
-  v_esp text := 'sin apartar: la misma huella con el recibo que sin él (y otra al apartar) || entre mirar y tocar otro pago devolvió 50: MX011: Lo '
-                'de Zzana C10 PRUEBA ya no es lo que viste: entre que miraste y que tocaste cambiaron sus horas % una cuenta, o lo que queda '
-                'por devolver de sus recibos. No se aprobó ni se posteó nada. Vuelve a mirar el reparto y acepta lo que veas ahora.; ni un '
-                'reparto de ese pago; vuelto a mirar: aparta 150.00 || la guarda: MX003 Un reparto no se edita: se deshace con su motivo (una '
-                'vez) y se vuelve a repartir.; la tabla: 3 de 3 reglas || el 10: verde; cambiado por debajo lo apartado: rojo, y dice el recibo '
-                'y la línea; de vuelta: verde || quién lo ve: el dueño 1 fila(s), alguien del equipo 0, sin sesión 42501';
-begin
-  if pg_temp.c10_omitir_61(93, v_nom, v_esp) then return; end if;
-  if pg_temp.c10_omitir_rojo(93, v_nom, v_esp, 'jornal', array[10]) then return; end if;
-  begin
-    perform pg_temp.c10_base61();
-    m1 := pg_temp.c10_cargo('c10-t93-1', pg_temp.c10_d(), 1200.00, 'Zelle payment to C10 PRUEBA ZZANA 9931');
-    j0 := pg_temp.c10_propuesta(m1, v_d0, v_d6);
-    perform pg_temp.c10_recibo(1, 'p1', pg_temp.c10_w1(2), 'c10-prueba-a', 200.00);
-    j1 := pg_temp.c10_propuesta(m1, v_d0, v_d6);
-    j2 := pg_temp.c10_propuesta(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    a := case when j1->>'visto' = j0->>'visto' and pg_temp.c10_avisos(j0) = '-' and pg_temp.c10_avisos(j1) = 'reembolso_pendiente'
-              then 'la misma huella con el recibo que sin él' else 'OTRA huella con el recibo' end
-         || case when j2->>'visto' <> j1->>'visto' then ' (y otra al apartar)' else ' (y la MISMA al apartar)' end;
-    -- (b) entre mirar y tocar, otro pago devuelve 50 de ese recibo
-    m2 := pg_temp.c10_cargo('c10-t93-2', pg_temp.c10_d(), 50.00, 'Zelle payment to C10 PRUEBA ZZANA 9932');
-    perform pg_temp.c10_aplicar(m2, v_d0, v_d6, pg_temp.c10_op61(1, 50));
-    perform pg_temp.c10_ser('dueno');
-    begin
-      perform fn_jornal_aplicar(m1, v_d0, v_d6, j2->>'visto', pg_temp.c10_op61(1));
-      b := 'ENTRÓ';
-    exception when sqlstate 'MX011' then b := 'MX011: ' || sqlerrm;
-    end;
-    perform pg_temp.c10_ser('editor');
-    b := regexp_replace(b, 'cambiaron sus horas .*, una cuenta', 'cambiaron sus horas % una cuenta');
-    j2 := pg_temp.c10_propuesta(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    b := b || format('; %s; vuelto a mirar: aparta %s',
-                     case when not exists (select 1 from jornal_repartos r where r.movimiento_id = m1) then 'ni un reparto de ese pago' else 'HAY un reparto' end,
-                     j2->'reembolso'->>'total');
-    r1 := pg_temp.c10_aplicar(m1, v_d0, v_d6, pg_temp.c10_op61(1));
-    v_rep := (r1->>'reparto_id')::uuid;
-    -- (c) la guarda y la tabla
-    begin
-      perform set_config('mx_jornal.escribe', 'jornal_repartos', true);
-      update jornal_repartos set reembolso = 0, reembolsos = '[]'::jsonb where id = v_rep;
-      c := 'ENTRÓ';
-    exception when others then c := sqlstate || ' ' || sqlerrm;
-    end;
-    perform set_config('mx_jornal.escribe', '', true);
-    select count(*) into v_n
-      from pg_constraint k
-     where k.conrelid = 'public.jornal_repartos'::regclass and k.contype = 'c'
-       and (   (k.conname = 'jornal_repartos_monto' and pg_get_constraintdef(k.oid) ~ 'monto > \(?0' and pg_get_constraintdef(k.oid) ~ 'reembolso > \(?0')
-            or (k.conname = 'jornal_repartos_horas' and pg_get_constraintdef(k.oid) ~ 'tarifa_sale IS NOT NULL')
-            or (k.conname = 'jornal_repartos_reembolso' and pg_get_constraintdef(k.oid) ~ 'jsonb_array_length'));
-    c := c || format('; la tabla: %s de 3 reglas', v_n);
-    -- (d) el control 10, cambiando por debajo lo escrito
-    perform pg_temp.c10_ser('dueno');
-    d := pg_temp.c10_jc(10);
-    perform pg_temp.c10_ser('editor');
-    alter table public.jornal_repartos disable trigger trg_jornal_repartos_guarda;
-    update jornal_repartos set reembolsos = jsonb_set(reembolsos, '{0,monto}', '149.00'::jsonb) where id = v_rep;
-    perform pg_temp.c10_ser('dueno');
-    v_txt := pg_temp.c10_jc(10);
-    perform pg_temp.c10_ser('editor');
-    d := d || '; cambiado por debajo lo apartado: ' ||
-         case when v_txt like 'rojo: %el reembolso del recibo -1020000001 (149.00) no es la línea 4 de su asiento, sus reembolsos no suman lo que se apartó%' then 'rojo, y dice el recibo y la línea' else v_txt end;
-    update jornal_repartos set reembolsos = jsonb_set(reembolsos, '{0,monto}', '150.00'::jsonb) where id = v_rep;
-    alter table public.jornal_repartos enable trigger trg_jornal_repartos_guarda;
-    perform pg_temp.c10_ser('dueno');
-    d := d || '; de vuelta: ' || pg_temp.c10_jc(10);
-    -- (e) quién lo ve
-    select count(*) into v_n from fn_jornal_reembolsos(null) q where q.clase = 'recibo' and q.recibo_id < 0;
-    e := format('el dueño %s fila(s)', v_n);
-    perform pg_temp.c10_ser('p2');
-    select count(*) into v_n from fn_jornal_reembolsos(null) q;
-    e := e || format(', alguien del equipo %s', v_n);
-    perform pg_temp.c10_ser('anon');
-    begin
-      select count(*) into v_n from fn_jornal_reembolsos(null) q;
-      e := e || format(', sin sesión %s fila(s)', v_n);
-    exception when others then e := e || ', sin sesión ' || sqlstate;
-    end;
-    perform pg_temp.c10_ser('editor');
-    v_obt := format('sin apartar: %s || entre mirar y tocar otro pago devolvió 50: %s || la guarda: %s || el 10: %s || quién lo ve: %s', a, b, c, d, e);
-    raise exception using errcode = 'MXT00';
-  exception
-    when sqlstate 'MXT00' then null;
-    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
-  end;
-  perform pg_temp.c10_ser('editor');
-  insert into _pruebas values (93, v_nom, v_esp, v_obt, v_obt = v_esp);
-end $$;
-
 -- 82. Nada queda, otra vez: después de las pruebas de la cuadrilla sola (65
---     a 81), de la del candado del prestamista (83), de la del nombre de pila (84) y de las del reembolso dentro del pago (85 a 93: sus recibos,
---     sus reglas del puente y sus papeles también), lo que c10 toca está como antes de la primera prueba (lo mismo
+--     a 81), de la del candado del prestamista (83) y de la del nombre de pila (84), lo que c10 toca está como antes de la primera prueba (lo mismo
 --     que mira la 58, que corre antes que ellas): ni una persona dada de
 --     alta sola, ni un pago con algo dicho, ni un reparto, ni lo automático
 --     apagado, ni la marca de la nómina cambiada.
@@ -8482,7 +7513,7 @@ begin
     v_obt := case when pg_temp.c10_conteos() = pg_temp.c10('conteos') then 'igual que antes' else 'antes: ' || pg_temp.c10('conteos') || ' · ahora: ' || pg_temp.c10_conteos() end;
   exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (82, 'nada queda de las pruebas de la cuadrilla sola (65 a 81) ni de las del reembolso dentro del pago (85 a 93): la configuración (lo automático, su última corrida), las personas, los pagos con algo dicho, los repartos, los asientos, los movimientos del banco, las horas y sus aprobaciones, los perfiles, las tarifas, las obras, las funciones, los recibos y las reglas y papeles del puente, como antes de la primera prueba',
+  insert into _pruebas values (82, 'nada queda de las pruebas de la cuadrilla sola (65 a 81): la configuración (lo automático, su última corrida), las personas, los pagos con algo dicho, los repartos, los asientos, los movimientos del banco, las horas y sus aprobaciones, los perfiles, las tarifas, las obras y las funciones, como antes de la primera prueba',
     'igual que antes', v_obt, v_obt = 'igual que antes');
 end $$;
 

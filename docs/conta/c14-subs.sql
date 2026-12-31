@@ -185,22 +185,11 @@
 --         de la tarjeta. Se enseña aparte, con su porqué.
 --       · «POR SERVICIOS» = (a) las líneas de una cuenta con etiqueta_fiscal
 --         = '1099' en el plan (hoy 5200 Subcontratos; si el CPA añade otra,
---         se etiqueta en el plan y entra sola); (b) las líneas del asiento
---         de un jornal de c10 que van a una cuenta de RESULTADOS (su parte
---         sin obra va a otra cuenta y es el mismo pago a la misma persona);
---         (c) lo que Edgar marque como servicio. Un reembolso de material a
---         un ayudante NO es servicio: va a 5100 (o salda su 2250), que no
---         lleva la etiqueta.
---         (C-F61, 2-ene-2027) Y ESO VALE TAMBIÉN DENTRO DE UN JORNAL: desde
---         esa fecha un pago repartido por c10 puede traer, detrás de las
---         líneas del jornal, la devolución de recibos que la persona pagó
---         de su bolsillo (una línea al debe de reembolsos a empleados por
---         pagar, la 2250: una cuenta de balance). Esa línea NO es servicio
---         ni cuenta para su 1099: por eso (b) dice «de resultados» (antes
---         decía TODAS las líneas). Si esa cuenta estuviera entre las de
---         subs_config.cuentas_por_pagar, su línea —que no lleva partida—
---         saldría «sin clasificar»: no se pone ahí (el arreglo del 2-ene lo
---         mira y lo dice).
+--         se etiqueta en el plan y entra sola); (b) TODAS las líneas del
+--         asiento de un jornal de c10 (su parte sin obra va a otra cuenta y
+--         es el mismo pago a la misma persona); (c) lo que Edgar marque como
+--         servicio. Un reembolso de material a un ayudante NO es servicio:
+--         va a 5100 (o salda su 2250), que no lleva la etiqueta.
 --         Y LO QUE NO SE SABE, SE PREGUNTA: un pago desde el banco a alguien
 --         CON FICHA por una cuenta de gasto SIN la etiqueta (el abogado por
 --         6600 Profesionales; el material que factura un sub por 5100) no
@@ -2443,10 +2432,8 @@ begin
   if not fn_subs_ve() then
     return;
   end if;
-  -- Los asientos que son un jornal de c10 (si c10 está): sus líneas a cuentas
-  -- de resultados son el pago a esa persona, vayan a la cuenta que vayan. (Las
-  -- de balance, no: desde C-F61 un jornal puede traer la devolución de un
-  -- recibo suyo, que salda reembolsos a empleados por pagar y no es servicio.)
+  -- Los asientos que son un jornal de c10 (si c10 está): todas sus líneas
+  -- menos la del banco son el pago a esa persona, vayan a la cuenta que vayan.
   if to_regclass('public.jornal_repartos') is not null then
     begin
       execute 'select coalesce(array_agg(distinct r.asiento_id), ''{}'') from public.jornal_repartos r' into v_jornal;
@@ -2523,14 +2510,12 @@ begin
     select l.*,
            case when l.k = 'por_pagar' then 'P'
                 when l.k in ('efectivo', 'tarjeta') then null
-                -- (C-F61, 2-ene-2027: de un jornal, solo sus líneas a cuentas de resultados; la devolución de un recibo —una
-                -- línea a reembolsos a empleados por pagar, de balance— no es servicio ni cuenta para el 1099)
-                when l.k = 'servicio' or (l.es_jornal and l.res) or l.marca_id is not null or (l.duda and l.con_ficha) then 'S' end as grupo,
+                when l.k = 'servicio' or l.es_jornal or l.marca_id is not null or (l.duda and l.con_ficha) then 'S' end as grupo,
            -- QUÉ ES una línea que no es de banco, de tarjeta ni por pagar: s = servicio; u = no se sabe (a alguien con ficha,
            -- por una cuenta de gasto sin la etiqueta: se pregunta); r = otra cuenta de resultados; b = otra cuenta de balance
            case when l.k in ('efectivo', 'tarjeta', 'por_pagar') then null
                 when l.marca_trato = 'no_servicio' then case when l.res then 'r' else 'b' end
-                when l.marca_trato = 'servicio' or l.k = 'servicio' or (l.es_jornal and l.res) then 's'
+                when l.marca_trato = 'servicio' or l.k = 'servicio' or l.es_jornal then 's'
                 when l.duda and (l.con_ficha or l.marca_ficha is not null) then 'u'
                 when l.res then 'r'
                 else 'b' end as q
@@ -2774,7 +2759,7 @@ begin
 end $$;
 revoke execute on function public.fn_subs_calculo() from public, anon, service_role;
 grant  execute on function public.fn_subs_calculo() to authenticated;
-comment on function public.fn_subs_calculo() is 'c14: el criterio del pago reportable, sobre el libro entero: de cada línea de servicio (cuentas con etiqueta 1099, las líneas de un jornal de c10 que van a cuentas de resultados —no la devolución de un recibo que ese pago traiga, C-F61—, lo marcado, y lo pagado a alguien con ficha por una cuenta de gasto sin la etiqueta) y de cada línea de una cuenta por pagar que se paga, sus partes al centavo: via (directo | jornal | cxp), medio (efectivo | tarjeta | por_pagar | otro) y clase (servicio | no_servicio | sin_clasificar), con su fecha (la del asiento; o la del banco si subs_config.fecha_pago = banco) y su año, su tercero y su ficha, su partida, su marca y si es un reverso (y de qué año era el original); y fecha_libro, anio_libro (los del asiento) y fecha_banco (lo que dijo el banco, si lo hay). Cada partida por pagar lleva su composición (servicio, no se sabe, no es servicio), que HEREDA de la partida de la que viene cuando una deuda pasa de una cuenta por pagar a otra (la retención, el anticipo cruzado), y cada salida se lleva su parte proporcional. El reparto dentro del asiento y entre los pagos de una partida es por acumulado (suma exacta). Solo lectura; a quien no es el dueño, nada.';
+comment on function public.fn_subs_calculo() is 'c14: el criterio del pago reportable, sobre el libro entero: de cada línea de servicio (cuentas con etiqueta 1099, las líneas de un jornal de c10, lo marcado, y lo pagado a alguien con ficha por una cuenta de gasto sin la etiqueta) y de cada línea de una cuenta por pagar que se paga, sus partes al centavo: via (directo | jornal | cxp), medio (efectivo | tarjeta | por_pagar | otro) y clase (servicio | no_servicio | sin_clasificar), con su fecha (la del asiento; o la del banco si subs_config.fecha_pago = banco) y su año, su tercero y su ficha, su partida, su marca y si es un reverso (y de qué año era el original); y fecha_libro, anio_libro (los del asiento) y fecha_banco (lo que dijo el banco, si lo hay). Cada partida por pagar lleva su composición (servicio, no se sabe, no es servicio), que HEREDA de la partida de la que viene cuando una deuda pasa de una cuenta por pagar a otra (la retención, el anticipo cruzado), y cada salida se lleva su parte proporcional. El reparto dentro del asiento y entre los pagos de una partida es por acumulado (suma exacta). Solo lectura; a quien no es el dueño, nada.';
 
 -- CADA PARTE DE CADA PAGO, como la pinta la pantalla (un año, o todos):
 --   estado  cuenta        servicio pagado en efectivo: suma al 1099

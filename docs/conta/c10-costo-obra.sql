@@ -14,10 +14,7 @@
 -- quién es; lo decidió Edgar: «LO QUE CAMBIÓ EN LA v5», al final de esta
 -- cabecera); marca 2026120901 del 9-dic-2026 (C-F8: con solo el nombre de
 -- pila de una persona, un pago no entra solo: «CAMBIO DEL 9-dic-2026», al
--- final de esta cabecera); marca 2027010201 del 2-ene-2027 (C-F61: un pago
--- puede traer, además del jornal, la devolución de recibos que la persona
--- pagó de su bolsillo: «CAMBIO DEL 2-ene-2027», al final de esta
--- cabecera). Se pega en el SQL Editor DESPUÉS de c1, c2,
+-- final de esta cabecera). Se pega en el SQL Editor DESPUÉS de c1, c2,
 -- c3, c4 y c6 (c7, s1, p1, c8 y c9 pueden faltar: lo que no está no se
 -- mira, y se dice; la nómina, c15, se pega DESPUÉS de este archivo y es
 -- opcional: si está, se le pregunta al vuelo qué horas pagó). Idempotente:
@@ -415,16 +412,13 @@
 --     —sellado— no sabe del jornal. Aquí salen aparte, como mano de obra
 --     real. El total por obra es el mismo (v_margen_control, el 60, lo
 --     comprueba y lo dice); la etiqueta, no.
---   · UN PAGO SE REPARTE POR HORAS, MENOS LO QUE SE DIGA QUE ES REEMBOLSO
---     (C-F61, 2-ene-2027; antes iba entero por horas —a la cuenta del
---     jornal y a la base del 1099— o entero por la Bandeja, a mano, y eso
---     último dejaba el cargo sin persona). Si un Zelle lleva además la
---     devolución de lo que la persona compró de su bolsillo, se dice de qué
---     recibos y cuánto (p_opciones.reembolso): eso se aparta —va detrás de
---     las líneas del jornal, en el mismo asiento, a reembolsos a empleados
---     por pagar— y el resto se reparte por horas. Y el Zelle que es SOLO
---     reembolso entra por la misma puerta, sin repartir nada. Entero, al
---     final de esta cabecera: «CAMBIO DEL 2-ene-2027».
+--   · UN PAGO SE REPARTE ENTERO POR HORAS. Si un Zelle lleva además otra
+--     cosa (un reembolso de material), hoy va entero por horas —a la cuenta
+--     del jornal, y a la base del 1099— o entero por la Bandeja, a mano. No
+--     hay forma de apartar una parte: queda para cuando haga falta (una
+--     opción «aparte» de fn_jornal_aplicar con sus líneas, que irían detrás
+--     de las del jornal en el mismo asiento). Mientras, lo honesto es que
+--     el reembolso vaya en otro Zelle.
 --   · UN REPARTO QUE QUEDÓ SUELTO. Si Edgar des-casa en la Bandeja (c6) un
 --     pago ya repartido, c6 reversa el asiento y el reparto sigue «aplicado»
 --     sin asiento vivo: c6 no sabe del jornal, y está sellado. El control lo
@@ -881,80 +875,6 @@
 --     el jornal no cambia, y nada pide esta versión. Para producción, sin
 --     volver a pegar este archivo: docs/conta/arreglos/2026-12-14-jornal-
 --     control-rapido.sql (se reconoce por la huella de la vista).
---
--- CAMBIO DEL 2-ene-2027 (C-F61, entrega 1: la base): EL REEMBOLSO DENTRO
--- DEL PAGO.
---   · QUÉ PASABA. A veces Edgar le paga a alguien de la cuadrilla, en UN
---     Zelle, su jornal y la devolución de lo que esa persona compró de su
---     bolsillo para una obra (su recibo ya está en el libro: la obra cargó
---     el material y quedó anotado que se le debe, en reembolsos a empleados
---     por pagar: puente_cuentas, rol reembolso_empleado, la 2250). El
---     reparto metía el pago ENTERO en mano de obra: la obra cargaba de más
---     (el material, dos veces), la tarifa salía inflada, el 1099 contaba de
---     más y lo que se le debía seguía abierto para siempre.
---   · QUÉ CAMBIA. Se puede decir «de este pago, tanto es la devolución de
---     estos recibos»: p_opciones.reembolso = [{"recibo": N}] (todo lo que
---     quede de ese recibo) o [{"recibo": N, "monto": "80.00"}], en
---     fn_jornal_propuesta y fn_jornal_aplicar. Eso SE APARTA: el mismo
---     asiento lleva, detrás de las líneas del jornal, una línea por recibo
---     al debe de la cuenta de reembolsos, a nombre de la persona y sin obra
---     (c6 no admite partida en una línea suya: de qué recibo es cada una lo
---     guarda el reparto). EL RESTO se reparte por sus horas, como siempre:
---     de ahí salen las partes, las horas y la tarifa.
---   · EL PAGO QUE ES SOLO REEMBOLSO entra por la misma puerta: lo apartado
---     es el pago entero, no se reparte ni se aprueba ninguna hora, y queda
---     un reparto con monto 0, sin horas y sin tarifa (se deshace igual). Así
---     el cargo lleva a la persona y su recibo; clasificado a mano en la
---     Bandeja no llevaba ninguno de los dos.
---   · QUÉ SIGNIFICA CADA NÚMERO (para no engañar a ninguna pantalla de
---     antes): jornal_repartos.monto, tarifa_sale y horas, y lo mismo en
---     v_jornal_repartos, en «repartido» de v_jornal_personas y en la lista
---     de repartos de fn_margen_obra, son LO REPARTIDO POR HORAS. Lo nuevo va
---     en campos nuevos: reembolso (lo apartado), reembolsos (de qué recibos)
---     y pago (el pago entero = monto + reembolso). En v_jornal_repartos,
---     periodo_texto lo dice en la misma frase cuando el pago traía un
---     reembolso.
---   · A QUIÉN SE LE DEBE, UNA SOLA REGLA: fn_jornal_reembolsos. Lee la
---     cuenta línea por línea: lo devuelto con su recibo (una partida, o la
---     línea de un reparto vivo) salda ese recibo; lo devuelto a nombre de la
---     persona sin decir de qué recibo (la nómina, un asiento a mano) salda
---     sus recibos del más viejo al más nuevo, como hace cuentas por pagar
---     (c4); y lo que pasó por la cuenta sin persona ni recibo (un Zelle
---     clasificado a mano en la Bandeja) no se puede atribuir: mientras
---     exista no se afirma «se le debe», y lo que se deja apartar no pasa del
---     saldo acreedor de la cuenta entera. De esa regla salen el aviso, el
---     tope, la validación y los controles.
---   · EL AVISO (reembolso_pendiente): si a la persona se le debe algo y
---     nadie ha dicho que este pago lo traiga, la propuesta lo dice LO
---     PRIMERO, y —como todo aviso que pide decidir— el pago no entra solo.
---     Está escrito para la tarjeta de hoy, que todavía no sabe apartar
---     (llega en la entrega 2): dice que NO se toque «Así es» si el pago
---     trae el reembolso, y que se avise a quien lleva la app, que lo aparta
---     con un archivo (pruebas/conta/reembolso-pegable.py).
---   · LOS CONTROLES (v_jornal_control): el 10 comprueba también cada línea
---     de reembolso y que con lo repartido sume el pago; el 75 (aviso) dice
---     los recibos con más de 30 días sin devolver, con qué hacer en cada
---     caso; el 76 (aviso) dice a quién se le devolvió de más (su saldo al
---     revés: un recibo corregido o anulado después de devuelto, o devuelto
---     dos veces) y lo que pasó por la cuenta sin dueño. Son avisos: no
---     detienen el cierre del mes.
---   · LO QUE NO CAMBIA. Sin la opción, todo es como antes, letra por letra
---     (la huella «visto» de un pago sin reembolso es la misma). La rutina
---     que registra sola nunca aparta: llama sin opciones. Deshacer es lo de
---     siempre: el asiento se reversa entero y lo que ese pago devolvía
---     vuelve a deberse. Subs y el 1099 (c14) dejan de contar como servicio
---     la línea de reembolso de un jornal (su cambio, en c14-subs.sql).
---   · LO QUE QUEDA A SABIENDAS. La línea de reembolso no lleva la partida
---     del recibo (c6 no la admite): en la cédula (c13) ese recibo sigue
---     saliendo como papel abierto, con el cargo sin papel al lado; el saldo
---     de la persona es el bueno. Y no se toma candado sobre los recibos: dos
---     pagos de la misma persona se ponen en fila por su candado (el segundo
---     ya ve el recibo devuelto), y lo que entre por otro camino a la vez (la
---     nómina, un asiento a mano) lo dice el control 76.
---   · La marca sube a 2027010201. Sus pruebas: de la 85 en adelante en
---     c10-pruebas.sql. Para producción, sin volver a pegar este archivo:
---     docs/conta/arreglos/2027-01-02-reembolso-dentro-del-jornal.sql (lo
---     genera pruebas/conta/arreglo-enero-jornal.py).
 -- =====================================================================
 -- (Lo primero, como en c4 y c6: el pegado espera un candado como mucho
 -- medio segundo. Con la app leyendo o repartiendo, para con 55P03 («lock
@@ -994,9 +914,7 @@ declare
                                     -- (v5, 15-nov-2026: la cuadrilla, sola)
                                     'fn_jornal_version', 'fn_jornal_cheque', 'fn_jornal_nombre_patron', 'fn_jornal_nombre_dudas',
                                     'fn_jornal_cuadrilla', 'fn_jornal_frenos', 'fn_jornal_solo', 'fn_jornal_pago',
-                                    'fn_jornal_solo_programado',
-                                    -- (C-F61, 2-ene-2027: el reembolso dentro del pago)
-                                    'fn_jornal_reembolsos'];
+                                    'fn_jornal_solo_programado'];
 begin
   foreach v_x in array array['es_dueno()', 'fn_desde_editor()', 'fn_fecha_miami(timestamptz)', 'fn_verificar_cadena()',
                              'fn_libro_version()', 'fn_horas_aprobar(uuid,date,date,jsonb)',
@@ -1010,7 +928,7 @@ begin
   foreach v_x in array array['cuentas', 'periodos', 'asientos', 'asiento_lineas', 'perfiles', 'proyectos', 'horas',
                              'costos_equipo', 'finanzas_proyecto', 'escenarios', 'estimados', 'alcances', 'codigos_partida',
                              'facturas', 'recibos', 'trabajos_externos', 'horas_aprobaciones', 'movimientos_banco',
-                             'banco_casados', 'v_libro', 'puente_cuentas'] loop
+                             'banco_casados', 'v_libro'] loop
     if to_regclass('public.' || v_x) is null then
       v_falta := v_falta || v_x;
     end if;
@@ -1041,9 +959,6 @@ begin
                  ('codigos_partida', 'nombre'), ('facturas', 'fecha'), ('recibos', 'fecha'), ('trabajos_externos', 'fecha'),
                  ('movimientos_banco', 'desc_norm'), ('movimientos_banco', 'memo'), ('movimientos_banco', 'posible_duplicado_de'),
                  ('asiento_lineas', 'tercero_id'), ('asiento_lineas', 'orden'), ('asientos', 'procedencia'),
-                 -- (C-F61: lo que lee fn_jornal_reembolsos)
-                 ('asiento_lineas', 'tercero_tipo'), ('asiento_lineas', 'partida_tabla'), ('asiento_lineas', 'partida_id'),
-                 ('recibos', 'proveedor'), ('recibos', 'proyecto_id'), ('recibos', 'total'), ('puente_cuentas', 'rol'),
                  ('cuentas', 'tipo'), ('cuentas', 'regla_obra'), ('cuentas', 'imputable'), ('cuentas', 'etiqueta_fiscal')) as x(t, c)
    where not exists (select 1 from information_schema.columns k
                       where k.table_schema = 'public' and k.table_name = x.t and k.column_name = x.c);
@@ -1324,55 +1239,6 @@ comment on column public.jornal_personas.alta is 'Quién dio de alta a la person
 comment on column public.jornal_repartos.origen is 'Cómo entró el reparto al libro: mano (el «Así es» de Edgar) o solo (se registró solo, por la regla que Edgar eligió: jornal_config.solo).';
 comment on column public.jornal_repartos.por is 'Cómo se supo de quién era el pago: patron (el nombre de la persona en la descripción del banco) o edgar (lo dijo él: un cheque no trae nombre; jornal_pagos).';
 comment on column public.jornal_repartos.regla is 'En un reparto que entró solo: la regla (la cuadrilla, sola), desde dónde corrió (la pantalla, el banco, un cheque, la tarea de madrugada), quién la eligió y cuándo, y en nombre de quién se registró.';
-
--- (C-F61, 2-ene-2027: EL REEMBOLSO DENTRO DEL PAGO) Lo que crece en
--- jornal_repartos, con «add column if not exists» (volver a pegar no toca
--- ni una fila; las de antes nacen con 0 y la lista vacía):
---   · reembolso: cuánto de ese pago NO es mano de obra sino la devolución de
---     recibos que esa persona pagó de su bolsillo (0 en los de siempre).
---   · reembolsos: de qué recibos, uno por línea del asiento: [{n, orden,
---     recibo, cuenta, monto, fecha, proveedor, proyecto_id}].
--- «monto» SIGUE SIENDO LO REPARTIDO POR HORAS (lo que la pantalla enseña
--- como el reparto, la suma de sus partes y la base de «sale a X la hora»):
--- el pago entero del banco es monto + reembolso. Así ninguna lectura de
--- antes cuenta un reembolso como mano de obra.
--- Y UN PAGO QUE ES SOLO REEMBOLSO (nada que repartir por horas) también
--- queda aquí, con monto 0, 0 horas y sin tarifa: por eso las tres reglas de
--- abajo se abren (antes: monto > 0, horas > 0, tarifa obligatoria). Solo se
--- cambian si son las de antes; pegado otra vez, no toca nada.
-alter table public.jornal_repartos
-  add column if not exists reembolso    numeric(14,2) not null default 0,
-  add column if not exists reembolsos   jsonb         not null default '[]'::jsonb;
-do $$
-begin
-  if exists (select 1 from pg_attribute a where a.attrelid = 'public.jornal_repartos'::regclass and a.attname = 'tarifa_sale'
-                and a.attnotnull) then
-    alter table public.jornal_repartos alter column tarifa_sale drop not null;
-  end if;
-  if exists (select 1 from pg_constraint where conrelid = 'public.jornal_repartos'::regclass and conname = 'jornal_repartos_monto'
-                and pg_get_constraintdef(oid) not like '%reembolso%') then
-    alter table public.jornal_repartos drop constraint jornal_repartos_monto;
-  end if;
-  if not exists (select 1 from pg_constraint where conrelid = 'public.jornal_repartos'::regclass and conname = 'jornal_repartos_monto') then
-    alter table public.jornal_repartos add constraint jornal_repartos_monto
-      check (monto > 0 or (monto = 0 and reembolso > 0));
-  end if;
-  if exists (select 1 from pg_constraint where conrelid = 'public.jornal_repartos'::regclass and conname = 'jornal_repartos_horas'
-                and pg_get_constraintdef(oid) not like '%monto%') then
-    alter table public.jornal_repartos drop constraint jornal_repartos_horas;
-  end if;
-  if not exists (select 1 from pg_constraint where conrelid = 'public.jornal_repartos'::regclass and conname = 'jornal_repartos_horas') then
-    alter table public.jornal_repartos add constraint jornal_repartos_horas
-      check (horas >= 0 and (horas > 0) = (monto > 0) and (tarifa_sale is not null) = (monto > 0));
-  end if;
-  if not exists (select 1 from pg_constraint where conrelid = 'public.jornal_repartos'::regclass and conname = 'jornal_repartos_reembolso') then
-    alter table public.jornal_repartos add constraint jornal_repartos_reembolso
-      check (reembolso >= 0 and jsonb_typeof(reembolsos) = 'array' and (reembolso > 0) = (jsonb_array_length(reembolsos) > 0));
-  end if;
-end $$;
-comment on column public.jornal_repartos.monto is 'Lo repartido POR HORAS (la suma de sus partes; la base de tarifa_sale). El pago entero del banco es monto + reembolso. 0 en un pago que fue solo reembolso.';
-comment on column public.jornal_repartos.reembolso is 'C-F61: cuánto de ese pago es la devolución de recibos que la persona pagó de su bolsillo (no es mano de obra ni va a ninguna obra: salda lo que se le debía en reembolsos a empleados por pagar). 0 en un reparto sin reembolso.';
-comment on column public.jornal_repartos.reembolsos is 'C-F61: los recibos que ese pago devuelve, uno por línea del asiento: [{n, orden (el de su línea en el asiento), recibo, cuenta, monto, fecha, proveedor, proyecto_id}]. Su suma es «reembolso». Mientras el reparto vive, esas líneas saldan ESOS recibos; deshecho, vuelven a deberse.';
 
 -- LO QUE EDGAR DIJO DE UN PAGO DEL BANCO, antes de repartirlo (v5): de quién
 -- es (un cheque llega como «CHECK 1043», sin nombre: la Bandeja pregunta
@@ -1754,17 +1620,13 @@ comment on function public.fn_jornal_patron_sugerido(uuid) is 'c10: el patrón q
 -- haciendo así). La pantalla la lee para saber si la base ya registra sola.
 -- (2026120901, C-F8 del 9-dic-2026: con solo el nombre de pila un pago no
 -- entra solo. Quien pide «al menos 2026111501» sigue servido.)
--- (2027010201, C-F61 del 2-ene-2027: un pago puede traer, además del jornal,
--- la devolución de recibos que la persona pagó de su bolsillo; se aparta y
--- el resto se reparte por horas. La pantalla sabrá por esta marca si la
--- base ya sabe apartar.)
 create or replace function public.fn_jornal_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2027010201::bigint $$;
+as $$ select 2026120901::bigint $$;
 revoke execute on function public.fn_jornal_version() from public, anon, service_role;
 grant  execute on function public.fn_jornal_version() to authenticated;
-comment on function public.fn_jornal_version() is 'c10: la marca de esta versión del jornal y el costo por obra (AAAAMMDDNN; 2027010201: C-F61, un pago puede traer además la devolución de recibos de la persona, que se aparta del reparto por horas; las anteriores: 2026120901, C-F8, con solo el nombre de pila un pago no entra solo; 2026111501, la cuadrilla, sola). La pantalla la mira para saber si la base ya registra sola los pagos a la cuadrilla y si ya sabe apartar un reembolso.';
+comment on function public.fn_jornal_version() is 'c10: la marca de esta versión del jornal y el costo por obra (AAAAMMDDNN; 2026120901: C-F8, con solo el nombre de pila un pago no entra solo; la anterior, 2026111501: la cuadrilla, sola). La pantalla la mira para saber si la base ya registra sola los pagos a la cuadrilla.';
 
 -- ¿ES UN CHEQUE? El número del cheque de un movimiento (texto), vacío si es
 -- un cheque sin número que se deje leer, y nulo si no es un cheque. Lo dice
@@ -2105,8 +1967,6 @@ as $$
     left join public.proyectos pr on pr.id = h.proyecto_id
     left join public.movimientos_banco m on m.id = r.movimiento_id
    where r.estado = 'aplicado'
-     -- (C-F61: un pago que fue SOLO reembolso no repartió ninguna semana: sus fechas no hacen «tardía» a ninguna hora)
-     and r.horas > 0
      and (p_usuario is null or r.usuario_id = p_usuario)
      and not exists (select 1 from public.asientos x where x.reversa_a = r.asiento_id and x.camino = 'reverso')
      and not exists (select 1 from public.jornal_reparto_horas rh join public.jornal_repartos r2 on r2.id = rh.reparto_id
@@ -2118,136 +1978,6 @@ $$;
 revoke execute on function public.fn_jornal_tardias(uuid) from public, anon, service_role;
 grant  execute on function public.fn_jornal_tardias(uuid) to authenticated;
 comment on function public.fn_jornal_tardias(uuid) is 'c10: las horas tardías (de todos, o de una persona): reportes con fecha dentro de un reparto suyo aplicado y vivo que no están en ningún reparto aplicado ni los pagó una nómina (se reportaron o se movieron después de repartir esa semana, o se deshizo el reparto que las cubría), cada uno con el reparto en cuyas fechas cae. Las leen la propuesta (aviso horas_tardias), el control del jornal (35) y el margen. Solo lectura; a quien no es el dueño, nada.';
-
--- (C-F61, 2-ene-2027) A QUIÉN SE LE DEBE UN REEMBOLSO, Y DE QUÉ RECIBO. LA
--- ÚNICA REGLA: de aquí salen el aviso de la tarjeta, el tope de lo que se
--- puede apartar de un pago, la validación de «este pago devuelve estos
--- recibos» y los dos controles (75 y 76). Lee la cuenta de «reembolsos a
--- empleados por pagar» (puente_cuentas, rol reembolso_empleado: la 2250),
--- línea por línea:
---   · LO QUE ENTRA: el recibo que alguien pagó de su bolsillo (c3 lo postea
---     al haber, a nombre de la persona y con su recibo como partida).
---   · LO QUE SALE CON SU RECIBO: una línea al debe con la partida del recibo
---     (un asiento a mano), o la línea de reembolso de un reparto VIVO
---     (jornal_repartos.reembolsos dice de qué recibo es cada una; un reparto
---     deshecho o con su asiento reversado no cuenta: su línea y su reverso
---     se anulan solos).
---   · LO QUE SALE A NOMBRE DE LA PERSONA PERO SIN DECIR DE QUÉ RECIBO (la
---     nómina que le devolvió un gasto, un asiento a mano): salda SUS recibos
---     del más viejo al más nuevo (por la fecha del recibo y su número), como
---     hace cuentas por pagar con el cheque de un proveedor (c4,
---     v_cxp_antiguedad). Lo que un recibo tenga devuelto de más (se corrigió
---     o se anuló después de devolverlo) se pasa igual a los demás suyos.
---   · LO QUE SALE SIN PERSONA NI RECIBO (un Zelle clasificado a mano en la
---     Bandeja a esa cuenta) NO SE PUEDE ATRIBUIR: sale en su propia fila, y
---     mientras exista nadie puede afirmar «se le debe».
--- Una fila por cosa:
---   clase 'recibo'    cada recibo que pasó por la cuenta, con su persona:
---                     fecha, proveedor, obra, total (el del recibo) y
---                     por_pagar (lo que queda por devolver de ÉL, ya con todo
---                     lo de arriba; 0 si está devuelto); dias desde su fecha;
---                     debe = lo que se le debe a esa persona en total (la
---                     suma de sus por_pagar).
---   clase 'persona'   solo si su cuenta no casa con sus recibos: de_mas (se
---                     le devolvió más de lo que suman: su saldo está al
---                     revés) o sin_recibo (se le debe algo que no viene de
---                     ningún recibo).
---   clase 'sin_dueno' solo si hay líneas sin persona: de_mas (devuelto sin
---                     decir a quién) o sin_recibo (anotado como deuda sin
---                     decir de quién), y total = el saldo acreedor de la
---                     cuenta entera (lo más que de verdad se debe entre
---                     todos).
--- p_usuario: solo lo de esa persona (la fila 'sin_dueno' sale siempre).
--- SOLO LEE, con la policy de quien llama; a quien no es el dueño, nada.
-create or replace function public.fn_jornal_reembolsos(p_usuario uuid default null)
-returns table (clase text, usuario_id uuid, persona text, recibo_id bigint, fecha date, proveedor text, proyecto_id text, obra text,
-               total numeric, por_pagar numeric, dias int, debe numeric, de_mas numeric, sin_recibo numeric)
-language sql stable
-set search_path = public, pg_temp
-as $$
-  with k as materialized (
-         select pc.cuenta from public.puente_cuentas pc where pc.rol = 'reembolso_empleado' and (select public.fn_jornal_ve())),
-       -- las líneas de reembolso de los repartos vivos: cada una dice de qué recibo es
-       jr as materialized (
-         select r.asiento_id, (x->>'orden')::int as orden, (x->>'recibo')::bigint as recibo, r.usuario_id
-           from public.jornal_repartos r
-           cross join lateral jsonb_array_elements(r.reembolsos) x
-          where r.estado = 'aplicado' and r.reembolso > 0
-            and not exists (select 1 from public.asientos v where v.reversa_a = r.asiento_id and v.camino = 'reverso')),
-       l0 as materialized (
-         select al.monto, a.fecha_contable as f,
-                case when jr.asiento_id is not null then jr.recibo
-                     when al.partida_tabla = 'recibos' and al.partida_id ~ '^-?[0-9]{1,18}$' then al.partida_id::bigint end as recibo,
-                case when jr.asiento_id is not null then jr.usuario_id
-                     when al.tercero_tipo = 'empleado'
-                          and al.tercero_id ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-                     then al.tercero_id::uuid end as u
-           from public.asiento_lineas al
-           join k on k.cuenta = al.cuenta
-           join public.asientos a on a.id = al.asiento_id
-           left join jr on jr.asiento_id = al.asiento_id and jr.orden = al.orden),
-       -- (una línea con su recibo pero sin persona es de la persona de ese recibo, si es una sola)
-       du as (
-         select l0.recibo, (array_agg(distinct l0.u))[1] as u
-           from l0 where l0.recibo is not null and l0.u is not null
-          group by l0.recibo having count(distinct l0.u) = 1),
-       l as materialized (
-         select l0.monto, l0.f, l0.recibo, coalesce(l0.u, du.u) as u
-           from l0 left join du on du.recibo = l0.recibo and l0.u is null),
-       -- cada recibo de cada persona: lo que queda de él mirando solo sus propias líneas (negativo: devuelto de más)
-       rc as (
-         select l.u, l.recibo, -sum(l.monto) as saldo, min(l.f) as primera
-           from l where l.recibo is not null and l.u is not null
-          group by l.u, l.recibo),
-       rd as (
-         select rc.u, rc.recibo, rc.saldo, coalesce(r.fecha, rc.primera) as fecha, r.proveedor, r.proyecto_id, r.total
-           from rc left join public.recibos r on r.id = rc.recibo),
-       -- por persona: lo devuelto sin decir de qué recibo (s), y lo que sus recibos tienen devuelto de más
-       pe as (
-         select x.u, sum(x.s) as s, sum(x.de_mas) as de_mas, sum(x.abierto) as abierto
-           from (select l.u, sum(l.monto) as s, 0::numeric as de_mas, 0::numeric as abierto
-                   from l where l.recibo is null and l.u is not null group by l.u
-                 union all
-                 select rd.u, 0, coalesce(sum(-rd.saldo) filter (where rd.saldo < 0), 0), coalesce(sum(rd.saldo) filter (where rd.saldo > 0), 0)
-                   from rd group by rd.u) x
-          group by x.u),
-       -- del más viejo al más nuevo: lo que queda de cada recibo después de repartirle lo devuelto sin recibo
-       ab as (
-         select rd.*, pe.s + pe.de_mas as r,
-                coalesce(sum(greatest(rd.saldo, 0)) over (partition by rd.u order by rd.fecha, rd.recibo
-                                                          rows between unbounded preceding and 1 preceding), 0) as antes
-           from rd join pe on pe.u = rd.u),
-       fin as (
-         select ab.u, ab.recibo, ab.fecha, ab.proveedor, ab.proyecto_id, ab.total,
-                (greatest(ab.saldo, 0) - least(greatest(ab.saldo, 0), greatest(ab.r - ab.antes, 0)))::numeric(14,2) as por_pagar
-           from ab),
-       hoy as (select public.fn_fecha_miami(now()) as d)
-  select 'recibo'::text, fin.u, pf.nombre, fin.recibo, fin.fecha, nullif(btrim(fin.proveedor), ''), fin.proyecto_id, pr.nombre,
-         fin.total, fin.por_pagar, (hoy.d - fin.fecha)::int, (sum(fin.por_pagar) over (partition by fin.u))::numeric(14,2),
-         null::numeric, null::numeric
-    from fin
-    cross join hoy
-    left join public.perfiles pf on pf.id = fin.u
-    left join public.proyectos pr on pr.id = fin.proyecto_id
-   where p_usuario is null or fin.u = p_usuario
-  union all
-  select 'persona', pe.u, pf.nombre, null, null, null, null, null, null, null, null,
-         greatest(pe.abierto - greatest(pe.s + pe.de_mas, 0), 0)::numeric(14,2),
-         nullif(greatest(pe.s + pe.de_mas - pe.abierto, 0), 0)::numeric(14,2), nullif(greatest(-(pe.s + pe.de_mas), 0), 0)::numeric(14,2)
-    from pe
-    left join public.perfiles pf on pf.id = pe.u
-   where (p_usuario is null or pe.u = p_usuario)
-     and (pe.s + pe.de_mas > pe.abierto or pe.s + pe.de_mas < 0)
-  union all
-  select 'sin_dueno', null, null, null, null, null, null, null,
-         (select -coalesce(sum(l.monto), 0) from l)::numeric(14,2), null, null, null,
-         nullif(greatest(x.s, 0), 0)::numeric(14,2), nullif(greatest(-x.s, 0), 0)::numeric(14,2)
-    from (select coalesce(sum(l.monto), 0) as s from l where l.u is null) x
-   where x.s <> 0
-$$;
-revoke execute on function public.fn_jornal_reembolsos(uuid) from public, anon, service_role;
-grant  execute on function public.fn_jornal_reembolsos(uuid) to authenticated;
-comment on function public.fn_jornal_reembolsos(uuid) is 'c10: (C-F61) a quién se le debe un reembolso y de qué recibo, leyendo la cuenta de reembolsos a empleados por pagar (puente_cuentas, rol reembolso_empleado). La única regla: de aquí salen el aviso de la tarjeta, el tope de lo que se puede apartar de un pago, su validación y los controles 75 y 76. clase recibo: cada recibo con su persona, su fecha, su proveedor, su obra, su total y por_pagar (lo que queda por devolver de él: ya descontado lo devuelto con su recibo —una partida, o la línea de reembolso de un reparto vivo— y lo devuelto a nombre de la persona sin decir de qué recibo —la nómina, un asiento a mano—, que salda sus recibos del más viejo al más nuevo), dias desde su fecha y debe (lo que se le debe a esa persona en total). clase persona: solo si se le devolvió más de lo que suman sus recibos (de_mas: su saldo está al revés) o se le debe algo sin recibo (sin_recibo). clase sin_dueno: lo que pasó por la cuenta sin persona ni recibo (de_mas: devuelto sin decir a quién), con total = el saldo acreedor de la cuenta entera. p_usuario: solo esa persona. Solo lee; a quien no es el dueño, nada.';
 
 -- LOS PAGOS RESUELTOS POR FUERA: movimientos del banco ya casados por otro
 -- camino (clasificados a mano, aprobada la propuesta de la IA, casados con
@@ -2369,14 +2099,9 @@ comment on function public.fn_jornal_ia(uuid) is 'c10: las propuestas de la IA (
 --    fn_jornal_propuesta.
 -- ---------------------------------------------------------------------
 -- Las opciones de un reparto, validadas: incluir_cubiertas (repartir también
--- por las horas que ya tienen otro pago: «es otro pago de la misma semana»),
--- motivo (el motivo escrito de Edgar, que es el de c6: lo que deja pasar
--- sus frenos de «si de verdad es otra cosa, dilo en el motivo») y —C-F61,
--- 2-ene-2027— reembolso: los recibos que este pago devuelve, de 1 a 20,
--- cada uno con su número y, si no se devuelve entero, cuánto:
--- [{"recibo": 4512}, {"recibo": 4530, "monto": "80.00"}]. Sin «monto», todo
--- lo que quede por devolver de ese recibo. Aquí solo se mira la forma; de
--- quién es cada recibo y cuánto se le debe lo mira el cálculo. Una clave
+-- por las horas que ya tienen otro pago: «es otro pago de la misma semana»)
+-- y motivo (el motivo escrito de Edgar, que es el de c6: lo que deja pasar
+-- sus frenos de «si de verdad es otra cosa, dilo en el motivo»). Una clave
 -- desconocida, 22023: un «inclur_cubiertas» mal escrito no pasa callado.
 create or replace function public.fn_jornal_opciones(p jsonb) returns jsonb
 language plpgsql immutable
@@ -2384,10 +2109,6 @@ set search_path = public, pg_temp
 as $$
 declare
   v_sobra text;
-  v_r     jsonb := '[]'::jsonb;
-  v_x     jsonb;
-  v_n     text;
-  v_m     text;
 begin
   if p is null or jsonb_typeof(p) = 'null' then
     return jsonb_build_object('incluir_cubiertas', false);
@@ -2396,11 +2117,10 @@ begin
     raise exception using errcode = '22023',
       message = 'Las opciones llegan como un objeto JSON: {"incluir_cubiertas": true, "motivo": "…"} (las dos, opcionales).';
   end if;
-  select string_agg(k, ', ' order by k) into v_sobra from jsonb_object_keys(p) k where k not in ('incluir_cubiertas', 'motivo', 'reembolso');
+  select string_agg(k, ', ' order by k) into v_sobra from jsonb_object_keys(p) k where k not in ('incluir_cubiertas', 'motivo');
   if v_sobra is not null then
     raise exception using errcode = '22023',
-      message = format('Opción desconocida: %s. Las que hay: incluir_cubiertas (true o false), motivo (un texto) y reembolso (los '
-                       'recibos que este pago devuelve).', v_sobra);
+      message = format('Opción desconocida: %s. Las que hay: incluir_cubiertas (true o false) y motivo (un texto).', v_sobra);
   end if;
   if p ? 'incluir_cubiertas' and jsonb_typeof(p->'incluir_cubiertas') not in ('boolean', 'null') then
     raise exception using errcode = '22023', message = 'incluir_cubiertas es true o false.';
@@ -2408,53 +2128,12 @@ begin
   if p ? 'motivo' and jsonb_typeof(p->'motivo') not in ('string', 'null') then
     raise exception using errcode = '22023', message = 'motivo es un texto.';
   end if;
-  -- (C-F61) EL REEMBOLSO, en su forma: una lista de 1 a 20 recibos, sin repetir; de cada uno, su número y, si se dice, cuánto
-  if p ? 'reembolso' and jsonb_typeof(p->'reembolso') <> 'null' then
-    if jsonb_typeof(p->'reembolso') <> 'array' or jsonb_array_length(p->'reembolso') not between 1 and 20 then
-      raise exception using errcode = '22023',
-        message = 'El reembolso no viene bien dicho: va una lista de recibos (de 1 a 20), cada uno con su número y, si no se devuelve '
-                  'entero, cuánto.';
-    end if;
-    for v_x in select e.x from jsonb_array_elements(p->'reembolso') with ordinality as e(x, o) order by e.o loop
-      if jsonb_typeof(v_x) <> 'object' or not (v_x ? 'recibo') then
-        raise exception using errcode = '22023',
-          message = 'El reembolso no viene bien dicho: de cada recibo se dice su número y, si no se devuelve entero, cuánto.';
-      end if;
-      select string_agg(k, ', ' order by k) into v_sobra from jsonb_object_keys(v_x) k where k not in ('recibo', 'monto');
-      v_n := v_x->>'recibo';
-      if v_sobra is not null then
-        raise exception using errcode = '22023',
-          message = format('En el reembolso, de cada recibo solo se dice su número y cuánto se devuelve: sobra «%s».', left(v_sobra, 80));
-      end if;
-      if jsonb_typeof(v_x->'recibo') not in ('number', 'string') or coalesce(v_n, '') !~ '^-?[1-9][0-9]{0,17}$' then
-        raise exception using errcode = '22023',
-          message = format('En el reembolso, cada recibo se dice con su número (el del gasto en la app, un entero): llegó «%s».',
-                           left(coalesce(v_n, ''), 40));
-      end if;
-      if exists (select 1 from jsonb_array_elements(v_r) y where y->>'recibo' = v_n) then
-        raise exception using errcode = '22023',
-          message = format('En el reembolso, el recibo %s está dos veces: se dice una sola vez, con todo lo que se le devuelve.', v_n);
-      end if;
-      v_m := null;
-      if v_x ? 'monto' and jsonb_typeof(v_x->'monto') <> 'null' then
-        v_m := btrim(v_x->>'monto');
-        if jsonb_typeof(v_x->'monto') not in ('number', 'string') or v_m !~ '^[0-9]{1,9}(\.[0-9]{1,2})?$' or v_m::numeric <= 0 then
-          raise exception using errcode = '22023',
-            message = format('En el reembolso, lo que se devuelve del recibo %s va en dólares con centavos y mayor que cero: llegó «%s».',
-                             v_n, left(coalesce(v_m, ''), 40));
-        end if;
-        v_m := (v_m::numeric(14,2))::text;
-      end if;
-      v_r := v_r || jsonb_strip_nulls(jsonb_build_object('recibo', v_n::bigint, 'monto', v_m));
-    end loop;
-  end if;
   return jsonb_strip_nulls(jsonb_build_object('incluir_cubiertas', coalesce((p->>'incluir_cubiertas')::boolean, false),
-                                              'motivo', left(nullif(btrim(p->>'motivo'), ''), 500),
-                                              'reembolso', case when jsonb_array_length(v_r) > 0 then v_r end));
+                                              'motivo', left(nullif(btrim(p->>'motivo'), ''), 500)));
 end $$;
 revoke execute on function public.fn_jornal_opciones(jsonb) from public, anon, service_role;
 grant  execute on function public.fn_jornal_opciones(jsonb) to authenticated;
-comment on function public.fn_jornal_opciones(jsonb) is 'c10: las opciones de un reparto, validadas y en su forma: {incluir_cubiertas, motivo, reembolso}. reembolso (C-F61): los recibos que ese pago devuelve, de 1 a 20 sin repetir, [{recibo, monto}] (sin monto: todo lo que quede por devolver de ese recibo). Una clave desconocida o un tipo mal, 22023.';
+comment on function public.fn_jornal_opciones(jsonb) is 'c10: las opciones de un reparto, validadas y en su forma: {incluir_cubiertas, motivo}. Una clave desconocida o un tipo mal, 22023.';
 
 -- EL CÁLCULO de un pago: ¿es de una persona dada de alta?, su período, sus
 -- horas, las líneas, los avisos, si se puede aplicar y la huella de lo que
@@ -2525,19 +2204,6 @@ declare
   v_nom      bigint[];
   v_dicho    jornal_pagos;
   v_por      text := 'patron';
-  -- (C-F61) el reembolso dentro del pago
-  v_rcta     text;                    -- la cuenta de reembolsos a empleados por pagar
-  v_ropt     jsonb;                   -- lo que se pidió apartar (la opción, en su forma)
-  v_rpend    jsonb := '[]'::jsonb;    -- sus recibos con algo por devolver (fn_jornal_reembolsos: la única regla)
-  v_rdebe    numeric := 0;            -- lo que se le debe en total
-  v_rsd      numeric := 0;            -- lo devuelto en esa cuenta sin decir a quién
-  v_rsaldo   numeric;                 -- el saldo acreedor de la cuenta entera (solo si hay algo sin dueño)
-  v_rap      jsonb := '[]'::jsonb;    -- lo que se aparta: [{n, recibo, monto, …}]
-  v_rtot     numeric(14,2) := 0;      -- su suma
-  v_resto    numeric(14,2);           -- lo que queda para repartir por horas
-  v_rsolo    boolean := false;        -- el pago es SOLO reembolso: nada se reparte por horas
-  v_rtxt     text;
-  v_rj       jsonb;
 begin
   select * into m from movimientos_banco where id = p_movimiento;
   if not found then
@@ -2626,119 +2292,6 @@ begin
   v_cuenta := coalesce(jp.cuenta, cfg.cuenta_defecto);
   v_monto  := abs(m.monto);
 
-  -- (C-F61, 2-ene-2027) EL REEMBOLSO DENTRO DEL PAGO. A veces un Zelle lleva
-  -- el jornal Y la devolución de lo que esa persona compró de su bolsillo (su
-  -- recibo ya está en el libro, en reembolsos a empleados por pagar). Entero
-  -- por horas, la obra carga de más, la tarifa sale inflada y lo que se le
-  -- debía sigue abierto para siempre. Con p_opciones.reembolso se dice «de
-  -- este pago, tanto devuelve estos recibos»: eso se APARTA (va al debe de
-  -- esa cuenta, a su nombre, sin obra) y EL RESTO se reparte por horas, como
-  -- siempre. Si lo apartado es el pago entero, es un pago que es solo
-  -- reembolso: no se reparte nada por horas ni se aprueba ninguna.
-  -- Lo que se le debe y de qué recibo lo dice UNA sola regla
-  -- (fn_jornal_reembolsos). Sin la opción, si se le debe algo, se AVISA (y
-  -- ese aviso, como todos los que piden decidir, no deja que el pago entre
-  -- solo): la tarjeta de hoy no sabe apartar, así que dice qué NO tocar.
-  v_resto := v_monto;
-  select pc.cuenta into v_rcta from puente_cuentas pc where pc.rol = 'reembolso_empleado';
-  if p_opciones ? 'reembolso' and jsonb_typeof(p_opciones->'reembolso') <> 'null' then
-    v_ropt := fn_jornal_opciones(jsonb_build_object('reembolso', p_opciones->'reembolso'))->'reembolso';
-  end if;
-  select coalesce(jsonb_agg(jsonb_build_object('recibo', q.recibo_id, 'fecha', q.fecha, 'proveedor', q.proveedor,
-                                               'proyecto_id', q.proyecto_id, 'obra', q.obra, 'total', q.total,
-                                               'por_pagar', q.por_pagar, 'dias', q.dias) order by q.fecha, q.recibo_id)
-                    filter (where q.clase = 'recibo' and q.por_pagar > 0), '[]'::jsonb),
-         coalesce(max(q.debe) filter (where q.clase = 'recibo'), 0),
-         coalesce(max(q.de_mas) filter (where q.clase = 'sin_dueno'), 0),
-         max(q.total) filter (where q.clase = 'sin_dueno')
-    into v_rpend, v_rdebe, v_rsd, v_rsaldo
-    from fn_jornal_reembolsos(jp.usuario_id) q;
-  if v_ropt is not null then
-    -- Cada recibo que se pide, contra la regla: es suyo, le queda algo por devolver, y no se pide más de lo que queda.
-    with todos as materialized (select q.* from fn_jornal_reembolsos(null) q where q.clase = 'recibo')
-    select jsonb_agg(jsonb_build_object('n', e.o, 'recibo', (e.x->>'recibo')::bigint, 'pedido', e.x->>'monto',
-                                        'suyo', s.recibo_id is not null, 'por_pagar', s.por_pagar, 'fecha', s.fecha,
-                                        'proveedor', s.proveedor, 'proyecto_id', s.proyecto_id, 'obra', s.obra, 'total', s.total,
-                                        'de', o.persona) order by e.o)
-      into v_rj
-      from jsonb_array_elements(v_ropt) with ordinality as e(x, o)
-      left join todos s on s.recibo_id = (e.x->>'recibo')::bigint and s.usuario_id = jp.usuario_id
-      left join lateral (select coalesce(t.persona, 'otra persona') as persona from todos t
-                          where s.recibo_id is null and t.recibo_id = (e.x->>'recibo')::bigint
-                          order by t.por_pagar desc, t.usuario_id limit 1) o on true;
-    select case when v_rcta is null
-                then 'Falta decir cuál es la cuenta de los reembolsos a empleados por pagar: avisa a quien te lleva la app.'
-                when not (x->>'suyo')::boolean and x->>'de' is not null
-                then format('El recibo %s es de %s, no de %s: con un pago a %s no se le devuelve a otra persona.',
-                            x->>'recibo', x->>'de', pf.nombre, pf.nombre)
-                when not (x->>'suyo')::boolean
-                then format('El recibo %s no está entre lo que se le debe a %s por reembolsos: no hay nada que devolverle por él. Mira '
-                            'el número (el del gasto en la app) y que ese gasto esté registrado como pagado de su bolsillo.',
-                            x->>'recibo', pf.nombre)
-                when (x->>'por_pagar')::numeric <= 0
-                then format('El recibo %s%s ya está devuelto: no queda nada por pagar de él.', x->>'recibo',
-                            coalesce(' de ' || (x->>'proveedor'), ''))
-                when (x->>'pedido')::numeric > (x->>'por_pagar')::numeric
-                then format('Del recibo %s%s solo quedan %s por devolver, no %s.', x->>'recibo', coalesce(' de ' || (x->>'proveedor'), ''),
-                            fn_jornal_usd((x->>'por_pagar')::numeric), fn_jornal_usd((x->>'pedido')::numeric)) end
-      into v_x
-      from jsonb_array_elements(v_rj) x
-     where v_rcta is null or not (x->>'suyo')::boolean or (x->>'por_pagar')::numeric <= 0
-        or (x->>'pedido')::numeric > (x->>'por_pagar')::numeric
-     order by (x->>'n')::int
-     limit 1;
-    if v_x is null then
-      select coalesce(sum(coalesce((x->>'pedido')::numeric, (x->>'por_pagar')::numeric)), 0) into v_rtot from jsonb_array_elements(v_rj) x;
-      if v_rtot > v_monto then
-        v_x := format('Lo que se aparta de reembolso (%s) es más que este pago (%s): revisa los recibos, o di cuánto de cada uno '
-                      'devuelve este pago.', fn_jornal_usd(v_rtot), fn_jornal_usd(v_monto));
-      elsif v_rsd > 0 and v_rtot > greatest(coalesce(v_rsaldo, 0), 0) then
-        v_x := format('En reembolsos a empleados por pagar hay %s devueltos sin decir a quién (un pago que se clasificó a mano en la '
-                      'Bandeja): puede que parte de lo de %s ya esté pagado. Mientras no se aclare, de este pago solo se pueden '
-                      'apartar %s. Avisa a quien te lleva la app.', fn_jornal_usd(v_rsd), pf.nombre,
-                      fn_jornal_usd(greatest(coalesce(v_rsaldo, 0), 0)));
-      end if;
-    end if;
-    if v_x is not null then
-      v_puede := false;
-      v_porque := v_x;
-      v_rtot := 0;
-    else
-      select jsonb_agg(jsonb_build_object('n', (x->>'n')::int, 'recibo', (x->>'recibo')::bigint,
-                                          'monto', coalesce((x->>'pedido')::numeric, (x->>'por_pagar')::numeric)::numeric(14,2),
-                                          'por_pagar', (x->>'por_pagar')::numeric, 'fecha', x->>'fecha', 'proveedor', x->>'proveedor',
-                                          'proyecto_id', x->>'proyecto_id', 'obra', x->>'obra', 'cuenta', v_rcta) order by (x->>'n')::int)
-        into v_rap
-        from jsonb_array_elements(v_rj) x;
-      v_resto := v_monto - v_rtot;
-      v_rsolo := v_resto = 0;
-    end if;
-    v_x := null;
-  elsif v_rdebe > 0 then
-    -- SE LE DEBE UN REEMBOLSO y nadie ha dicho que este pago lo traiga. Va el PRIMERO de los avisos: es el que la tarjeta
-    -- enseña arriba y en la fila. Dice qué hacer con la tarjeta de hoy (que no sabe apartar): no tocar «Así es» si lo trae.
-    select case when count(*) = 1
-                then format('el recibo %s%s del %s', min(q.recibo), coalesce(' de ' || min(q.proveedor), ''), fn_jornal_dia(min(q.fecha)))
-                else format('%s recibos: %s%s', count(*),
-                            string_agg(format('el %s%s del %s, %s', q.recibo, coalesce(' de ' || q.proveedor, ''), fn_jornal_dia(q.fecha),
-                                              fn_jornal_usd(q.por_pagar)), '; ' order by q.fecha, q.recibo) filter (where q.o <= 3),
-                            case when count(*) > 3 then format('; y %s más', count(*) - 3) else '' end) end
-      into v_rtxt
-      from (select (x->>'recibo')::bigint as recibo, x->>'proveedor' as proveedor, (x->>'fecha')::date as fecha,
-                   (x->>'por_pagar')::numeric as por_pagar, o
-              from jsonb_array_elements(v_rpend) with ordinality as e(x, o)) q;
-    v_avisos := v_avisos || jsonb_build_object('codigo', 'reembolso_pendiente', 'corto', 'Se le debe un reembolso; lee el aviso antes de aceptar',
-      'debe', v_rdebe, 'recibos', jsonb_array_length(v_rpend), 'texto',
-      format('Si este pago trae un reembolso, NO toques «Así es» (entraría entero como su mano de obra) ni «No es mano de obra»: '
-             'déjalo esperando y avisa a quien te lleva la app, que aparta el reembolso con un archivo y reparte el resto por sus '
-             'horas. %s%s Si el pago es solo por sus horas, «Así es».',
-             case when v_rsd > 0
-                  then format('En el libro %s tiene %s de reembolsos sin devolver (%s), pero hay %s devueltos sin decir a quién: puede '
-                              'que ya estén pagados.', pf.nombre, fn_jornal_usd(v_rdebe), v_rtxt, fn_jornal_usd(v_rsd))
-                  else format('A %s se le deben %s de reembolso (%s).', pf.nombre, fn_jornal_usd(v_rdebe), v_rtxt) end,
-             case when v_monto = v_rdebe then ' Este pago es justo esa cantidad: parece ser solo el reembolso.' else '' end));
-  end if;
-
   -- (v3) Los reportes de horas de esta persona que ya pagó una nómina (c15, si
   -- está): leídos una vez. No cambian QUÉ horas entran en un reparto —eso
   -- sigue como en la v2—; solo qué se dice de ellas (las «sin pago» de cada
@@ -2787,17 +2340,11 @@ begin
   select coalesce(array_agg(h.id order by h.id), '{}') into v_apr
     from horas h
    where h.usuario_id = jp.usuario_id and h.fecha between v_desde and v_hasta and h.aprobado_el is null;
-  -- (C-F61) UN PAGO QUE ES SOLO REEMBOLSO no reparte ni aprueba ninguna hora: sus horas de esas fechas siguen sin pago.
-  if v_rsolo then
-    v_ids := '{}';
-    v_apr := '{}';
-  end if;
 
   -- El reparto (el núcleo), las líneas por obra y CO, lo sin obra, y el
   -- detalle de TODOS los reportes de esas fechas (los que entran, con su
   -- parte; los que no, dicho).
-  -- (C-F61: se reparte lo que queda después de apartar el reembolso; sin reembolso, el pago entero, como siempre)
-  with a as materialized (select * from fn_jornal_repartir_ids(v_ids, case when v_resto > 0 then v_resto else v_monto end)),
+  with a as materialized (select * from fn_jornal_repartir_ids(v_ids, v_monto)),
        g as (select distinct a.grupo, a.proyecto_id, a.co, a.horas_grupo, a.monto_grupo from a)
   select (select coalesce(jsonb_agg(jsonb_build_object('n', g.grupo, 'proyecto_id', g.proyecto_id, 'obra', coalesce(pr.nombre, g.proyecto_id),
                                                        'obra_estado', pr.estado, 'co', g.co, 'horas', g.horas_grupo,
@@ -2827,47 +2374,32 @@ begin
   -- Lo ya cubierto por otro pago, con cuál.
   if v_cub_n > 0 then
     select jsonb_build_object('horas', v_cub_h, 'reportes', v_cub_n, 'incluidas', v_incl,
-                              'repartos', coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-                                                               'reparto_id', q.id, 'fecha_pago', q.fecha, 'monto', q.monto,
-                                                               'desde', q.desde, 'hasta', q.hasta, 'horas', q.h,
-                                                               'reembolso', nullif(q.reembolso, 0)))
+                              'repartos', coalesce(jsonb_agg(jsonb_build_object('reparto_id', q.id, 'fecha_pago', q.fecha, 'monto', q.monto,
+                                                                                'desde', q.desde, 'hasta', q.hasta, 'horas', q.h)
                                                              order by q.fecha, q.id), '[]'::jsonb)),
-           -- (C-F61: el pago se nombra por lo que salió del banco; si parte fue reembolso, se dice)
-           string_agg(format('el del pago del %s (%s%s, %s)', fn_jornal_dia(q.fecha), fn_jornal_usd(q.monto + q.reembolso),
-                             case when q.reembolso > 0 then format(', de ellos %s de reembolso', fn_jornal_usd(q.reembolso)) else '' end,
+           string_agg(format('el del pago del %s (%s, %s)', fn_jornal_dia(q.fecha), fn_jornal_usd(q.monto),
                              fn_jornal_rango(q.desde, q.hasta)), '; ' order by q.fecha, q.id)
       into v_cub, v_cub_txt
-      from (select r.id, mm.fecha, r.monto, r.reembolso, r.desde, r.hasta, sum(rh.horas) as h
+      from (select r.id, mm.fecha, r.monto, r.desde, r.hasta, sum(rh.horas) as h
               from jornal_reparto_horas rh
               join jornal_repartos r on r.id = rh.reparto_id and r.estado = 'aplicado'
               join movimientos_banco mm on mm.id = r.movimiento_id
               join horas h on h.id = rh.horas_id
              where h.usuario_id = jp.usuario_id and h.fecha between v_desde and v_hasta
-             group by r.id, mm.fecha, r.monto, r.reembolso, r.desde, r.hasta) q;
+             group by r.id, mm.fecha, r.monto, r.desde, r.hasta) q;
   end if;
 
   -- LOS AVISOS, en llano, y lo que no deja aplicar.
-  if v_rsolo then
-    -- (C-F61) solo reembolso: no hay nada que repartir por horas, y que no las haya no frena
-    null;
-  elsif v_horas = 0 then
-    v_x := case when v_tot_n = 0
-                then format('%s no tiene horas reportadas %s. Elige otras fechas (la semana anterior, esta semana, o a mano); %s',
-                            pf.nombre, fn_jornal_rango(v_desde, v_hasta),
-                            -- (C-F61: a quien se le debe un reembolso no se le manda a clasificarlo a mano: lo dice su aviso)
-                            case when v_ropt is not null
-                                 then 'si lo que queda de este pago después de apartar el reembolso no es por horas, no se puede '
-                                      'registrar así: avisa a quien te lleva la app.'
-                                 when v_rdebe > 0
-                                 then 'si este pago no es por horas sino su reembolso, lee el aviso del reembolso (no lo clasifiques a '
-                                      'mano); y si es otra cosa, clasifícalo en la Bandeja como siempre.'
-                                 else 'si este pago no es por horas, clasifícalo en la Bandeja como siempre.' end)
-                else format('Las %s h de %s %s ya entraron en otro reparto: %s. Si este es OTRO pago de esas mismas horas (un '
-                            'adelanto y el resto), repártelo también por ellas; si no, elige otras fechas.',
-                            fn_jornal_h(v_cub_h), pf.nombre, fn_jornal_rango(v_desde, v_hasta), v_cub_txt) end;
-    v_avisos := v_avisos || jsonb_build_object('codigo', 'sin_horas', 'corto', 'Sin horas en esas fechas', 'texto', v_x);
-    -- (lo que no deja aplicar: lo primero que se dijo; un reembolso mal pedido va antes)
-    if v_puede then v_puede := false; v_porque := v_x; end if;
+  if v_horas = 0 then
+    v_puede := false;
+    v_porque := case when v_tot_n = 0
+                     then format('%s no tiene horas reportadas %s. Elige otras fechas (la semana anterior, esta semana, o a mano); '
+                                 'si este pago no es por horas, clasifícalo en la Bandeja como siempre.',
+                                 pf.nombre, fn_jornal_rango(v_desde, v_hasta))
+                     else format('Las %s h de %s %s ya entraron en otro reparto: %s. Si este es OTRO pago de esas mismas horas (un '
+                                 'adelanto y el resto), repártelo también por ellas; si no, elige otras fechas.',
+                                 fn_jornal_h(v_cub_h), pf.nombre, fn_jornal_rango(v_desde, v_hasta), v_cub_txt) end;
+    v_avisos := v_avisos || jsonb_build_object('codigo', 'sin_horas', 'corto', 'Sin horas en esas fechas', 'texto', v_porque);
   elsif v_cub_n > 0 then
     v_avisos := v_avisos || jsonb_build_object('codigo', 'horas_cubiertas', 'corto', 'Parte de las horas ya tiene otro pago', 'texto',
       case when v_incl
@@ -2904,53 +2436,40 @@ begin
     into v_n, v_h2, v_x, v_d2, v_d3
     from fn_jornal_tardias(jp.usuario_id) t
    where not (t.horas_id = any (v_ids));
-  if v_n > 0 and not v_rsolo then
+  if v_n > 0 then
     v_avisos := v_avisos || jsonb_build_object('codigo', 'horas_tardias', 'corto', 'Tiene horas de una semana ya repartida sin pago',
       'horas', v_h2, 'reportes', v_n, 'desde', v_d2, 'hasta', v_d3, 'texto',
       format('%s tiene %s h de una semana ya repartida que no están en ningún reparto (se reportaron o se movieron después): %s. Si '
              'este pago las cubre, elige fechas que las incluyan (a mano, desde el %s); si no, deshaz aquel reparto y vuelve a '
              'repartirlo con las horas de hoy.', pf.nombre, fn_jornal_h(v_h2), v_x, fn_jornal_dia(v_d2, true)));
   end if;
-  -- (C-F61: un pago que fue solo reembolso no repartió ninguna semana: ni pisa ni es pisado; y el pago se nombra entero)
-  select string_agg(format('el del pago del %s (%s%s, %s)', fn_jornal_dia(mm.fecha), fn_jornal_usd(r.monto + r.reembolso),
-                           case when r.reembolso > 0 then format(', de ellos %s de reembolso', fn_jornal_usd(r.reembolso)) else '' end,
-                           fn_jornal_rango(r.desde, r.hasta)),
+  select string_agg(format('el del pago del %s (%s, %s)', fn_jornal_dia(mm.fecha), fn_jornal_usd(r.monto), fn_jornal_rango(r.desde, r.hasta)),
                     '; ' order by mm.fecha, r.id),
          jsonb_agg(r.id order by mm.fecha, r.id)
     into v_x, v_j
     from jornal_repartos r
     join movimientos_banco mm on mm.id = r.movimiento_id
-   where r.usuario_id = jp.usuario_id and r.estado = 'aplicado' and r.horas > 0 and r.desde <= v_hasta and r.hasta >= v_desde;
-  if v_x is not null and not v_rsolo then
+   where r.usuario_id = jp.usuario_id and r.estado = 'aplicado' and r.desde <= v_hasta and r.hasta >= v_desde;
+  if v_x is not null then
     v_avisos := v_avisos || jsonb_build_object('codigo', 'se_pisa', 'corto', 'Se pisa con otro reparto', 'repartos', v_j, 'texto',
       format('Estas fechas se pisan con otro reparto de %s: %s. Mira que no sea la misma semana pagada dos veces.', pf.nombre, v_x));
   end if;
-  -- (C-F61: la tarifa sale de lo que se reparte por horas; lo apartado como reembolso no es mano de obra)
   if v_horas > 0 then
-    v_sale := round(v_resto / v_horas, 2);
+    v_sale := round(v_monto / v_horas, 2);
   end if;
-  if v_rsolo then
-    null;
-  elsif v_tarifa is null then
+  if v_tarifa is null then
     v_avisos := v_avisos || jsonb_build_object('codigo', 'sin_tarifa', 'corto', 'Sin tarifa para comparar', 'texto',
       format('%s no tiene tarifa en Costos del equipo: no hay con qué comparar lo que sale por hora.', pf.nombre));
   elsif v_sale is not null and v_tarifa > 0 then
     v_desvio := round((v_sale / v_tarifa - 1) * 100, 1);
     if abs(v_desvio) > cfg.aviso_tarifa_pct then
       v_avisos := v_avisos || jsonb_build_object('codigo', 'tarifa_lejos', 'corto', 'La tarifa que sale se aleja de la suya', 'texto',
-        -- (si el Zelle lleva además otra cosa —un reembolso de material—, sale caro por hora. Desde C-F61 esa parte se
-        -- puede apartar: con algo ya apartado se dice sobre cuánto sale; sin nada apartado, qué hacer si lo lleva)
-        case when v_rtot > 0
-             then format('Sale a %s la hora (sobre los %s que quedan después de apartar %s de reembolso) y su tarifa en Costos del '
-                         'equipo es %s (%s %% %s). Revisa las fechas (¿el pago es de otra semana, o de dos?), las horas reportadas o '
-                         'lo que se apartó. Es solo un aviso: se puede repartir igual.', fn_jornal_usd(v_sale), fn_jornal_usd(v_resto),
-                         fn_jornal_usd(v_rtot), fn_jornal_usd(v_tarifa), trim_scale(abs(v_desvio)),
-                         case when v_desvio > 0 then 'más' else 'menos' end)
-             else format('Sale a %s la hora y su tarifa en Costos del equipo es %s (%s %% %s). Revisa las fechas (¿el pago es de otra '
-                         'semana, o de dos?) o las horas reportadas. Si el pago lleva además un reembolso de material, no lo aceptes '
-                         'así (iría entero a su mano de obra): que su recibo esté subido a la app, y avisa a quien te lleva la app, '
-                         'que aparta el reembolso y reparte el resto. Es solo un aviso: se puede repartir igual.', fn_jornal_usd(v_sale),
-                         fn_jornal_usd(v_tarifa), trim_scale(abs(v_desvio)), case when v_desvio > 0 then 'más' else 'menos' end) end);
+        -- (y si el Zelle lleva además otra cosa —un reembolso de material—, sale
+        -- caro por hora: un pago se reparte entero, no hay cómo apartar una parte)
+        format('Sale a %s la hora y su tarifa en Costos del equipo es %s (%s %% %s). Revisa las fechas (¿el pago es de otra semana, o '
+               'de dos?) o las horas reportadas; y si el pago lleva además otra cosa (un reembolso de material), aquí iría entero a '
+               'su mano de obra. Es solo un aviso: se puede repartir igual.', fn_jornal_usd(v_sale),
+               fn_jornal_usd(v_tarifa), trim_scale(abs(v_desvio)), case when v_desvio > 0 then 'más' else 'menos' end));
     end if;
   end if;
   -- ¿Lo describe el banco como un pago a una persona? Un cargo en un comercio
@@ -3153,7 +2672,7 @@ begin
              'horas: clasifícalo en la Bandeja como siempre. Es solo un aviso.', fn_jornal_h(v_h2),
              coalesce(' (día de pago ' || v_x || ')', '')));
   end if;
-  if v_desde > m.fecha and not v_rsolo then
+  if v_desde > m.fecha then
     v_avisos := v_avisos || jsonb_build_object('codigo', 'periodo_futuro', 'corto', 'Las fechas son posteriores al pago', 'texto',
       format('Las fechas (%s) empiezan después del día del pago (%s): ¿seguro que pagó por adelantado?',
              fn_jornal_rango(v_desde, v_hasta), fn_jornal_dia(m.fecha, true)));
@@ -3188,13 +2707,7 @@ begin
                                                           coalesce(fn_jornal_limpio(h.fase), '-'), trim_scale(h.horas)::text,
                                                           case when h.id = any (v_ids) then 'E' else '-' end,
                                                           case when h.id = any (v_apr) then 'A' else '-' end), E'\n' order by h.id)
-                                from horas h where h.id = any (v_ids) or h.id = any (v_apr)), '')
-                 -- (C-F61) y, SOLO si se pidió apartar un reembolso, cada recibo con lo que se aparta de él (resuelto: «todo lo
-                 -- que quede» ya es un número). Sin la opción la huella es, letra por letra, la de siempre.
-                 || case when v_ropt is not null
-                         then E'\nR|' || coalesce((select string_agg((x->>'recibo') || ':' || (x->>'monto'), ',' order by (x->>'n')::int)
-                                                    from jsonb_array_elements(v_rap) x), 'no')
-                         else '' end);
+                                from horas h where h.id = any (v_ids) or h.id = any (v_apr)), ''));
 
   -- Las propuestas de la IA (c8) que este pago tiene abiertas, si c8 está: la
   -- pendiente (propuesta_ia, como siempre) y, con ella, las aprobadas o
@@ -3226,22 +2739,11 @@ begin
     'avisos', v_avisos, 'puede_aplicar', v_puede, 'por_que', v_porque,
     'visto', v_visto, 'aprueba', jsonb_build_object('reportes', cardinality(v_apr), 'ids', to_jsonb(v_apr)),
     'propuesta_ia', v_pia, 'propuestas_ia', v_iac,
-    'opciones', jsonb_build_object('incluir_cubiertas', v_incl)
-                || case when v_ropt is not null then jsonb_build_object('reembolso', v_ropt) else '{}'::jsonb end)
-    -- (C-F61) EL REEMBOLSO, solo si hay algo que decir (se pidió apartar, o se le debe algo): la cuenta; lo que se le debe
-    -- (debe) y sus recibos por devolver (pendientes); lo devuelto en esa cuenta sin decir a quién (sin_dueno: con algo ahí,
-    -- «debe» no es seguro); lo que se aparta de ESTE pago (apartado, y su suma: total); lo que queda para repartir por horas
-    -- (por_horas) y el pago entero (pago); y si es solo reembolso (solo). «lineas», «tarifa_sale» y «horas» son de por_horas.
-    || case when v_ropt is not null or v_rdebe > 0
-            then jsonb_build_object('reembolso', jsonb_build_object(
-                   'cuenta', v_rcta, 'debe', v_rdebe, 'pendientes', v_rpend, 'sin_dueno', v_rsd,
-                   'pedido', v_ropt is not null, 'apartado', v_rap, 'total', v_rtot, 'por_horas', v_resto, 'pago', v_monto,
-                   'solo', v_rsolo))
-            else '{}'::jsonb end;
+    'opciones', jsonb_build_object('incluir_cubiertas', v_incl));
 end $$;
 revoke execute on function public.fn_jornal_calcular(uuid, date, date, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_jornal_calcular(uuid, date, date, jsonb) to authenticated;
-comment on function public.fn_jornal_calcular(uuid, date, date, jsonb) is 'c10: el cálculo de un pago de mano de obra (lo que devuelve fn_jornal_propuesta), sin frenar a nadie: lee con la policy de quien llama (a quien no es el dueño le contesta que el movimiento no existe). Lo usan fn_jornal_propuesta, fn_jornal_aplicar y v_jornal_pendientes: una sola cuenta para lo que se enseña y lo que se postea. Desde C-F61 (2-ene-2027) aparta del pago lo que se le diga que es reembolso (p_opciones.reembolso) y avisa —reembolso_pendiente— cuando a la persona se le debe uno y nadie ha dicho que este pago lo traiga (lo que se le debe lo dice fn_jornal_reembolsos).';
+comment on function public.fn_jornal_calcular(uuid, date, date, jsonb) is 'c10: el cálculo de un pago de mano de obra (lo que devuelve fn_jornal_propuesta), sin frenar a nadie: lee con la policy de quien llama (a quien no es el dueño le contesta que el movimiento no existe). Lo usan fn_jornal_propuesta, fn_jornal_aplicar y v_jornal_pendientes: una sola cuenta para lo que se enseña y lo que se postea.';
 
 -- LA PROPUESTA de un movimiento del banco. SOLO LEE. Si no es un pago
 -- reconocido: {reconocido: false, por_que, movimiento, y —si es un cargo
@@ -3277,10 +2779,7 @@ comment on function public.fn_jornal_calcular(uuid, date, date, jsonb) is 'c10: 
 --                co_parecidos, falta_cuenta_sin_obra, cuenta_mal,
 --                posible_duplicado, mes_cerrado, otro_anio u otro_mes
 --                (+horas, monto, fecha_asiento), devengo_estandar (+horas),
---                periodo_futuro, reparto_suelto (+reparto_id) y —C-F61, el
---                PRIMERO cuando sale— reembolso_pendiente (+debe, recibos: a
---                la persona se le debe un reembolso y nadie ha dicho que
---                este pago lo traiga)
+--                periodo_futuro, reparto_suelto (+reparto_id)
 --   puede_aplicar, por_que
 --   visto        la huella que hay que devolver a fn_jornal_aplicar
 --   aprueba      {reportes, ids}: los reportes de esas fechas que el «Así es»
@@ -3290,27 +2789,9 @@ comment on function public.fn_jornal_calcular(uuid, date, date, jsonb) is 'c10: 
 --                resumen, asiento, que_hacer (rechazar | caducar)}]: todo lo
 --                de c8 que este pago tiene abierto (la pendiente, y las
 --                aprobadas o editadas cuyo asiento ya no vive)
---   opciones     {incluir_cubiertas, reembolso (si se pidió, en su forma)}
---   reembolso    (C-F61) SOLO si se pidió apartar un reembolso o si a la
---                persona se le debe alguno: {cuenta (la de reembolsos a
---                empleados por pagar), debe (lo que se le debe hoy),
---                pendientes [{recibo, fecha, proveedor, proyecto_id, obra,
---                total, por_pagar, dias}] (sus recibos por devolver, del más
---                viejo al más nuevo), sin_dueno (lo devuelto en esa cuenta
---                sin decir a quién: con algo ahí, «debe» no es seguro),
---                pedido (si se pidió apartar), apartado [{n, recibo, monto,
---                por_pagar, fecha, proveedor, proyecto_id, obra, cuenta}] y
---                total (lo que se aparta de ESTE pago), por_horas (lo que
---                queda y se reparte: de ahí salen lineas, horas y
---                tarifa_sale), pago (el pago entero) y solo (el pago es solo
---                reembolso: no reparte ni aprueba ninguna hora)}
+--   opciones     {incluir_cubiertas}
 -- Las fechas a mano van las dos (o ninguna: el período por defecto), hasta
 -- 62 días. Solo el dueño.
--- p_opciones.reembolso (C-F61): [{"recibo": N}] (todo lo que quede por
--- devolver de ese recibo) o [{"recibo": N, "monto": "80.00"}]. Lo que no
--- se puede (el recibo no es suyo, ya está devuelto, se pide más de lo que
--- queda, o más que el pago) sale en por_que, en llano, con puede_aplicar
--- en falso.
 create or replace function public.fn_jornal_propuesta(p_movimiento uuid, p_desde date default null, p_hasta date default null,
                                                       p_opciones jsonb default '{}'::jsonb)
 returns jsonb
@@ -3337,7 +2818,7 @@ begin
 end $$;
 revoke execute on function public.fn_jornal_propuesta(uuid, date, date, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_jornal_propuesta(uuid, date, date, jsonb) to authenticated;
-comment on function public.fn_jornal_propuesta(uuid, date, date, jsonb) is 'c10: la propuesta de reparto de un pago (SOLO LEE): si el movimiento es el pago de una persona dada de alta, la persona y su tarifa, el período (el de la regla del día del pago, o las fechas que se pidan) con las dos semanas para elegir, las horas, las líneas por obra y CO, lo sin obra, el detalle por reporte, lo ya cubierto por otro pago, la tarifa que sale, los avisos en llano, si se puede aplicar y por qué no, «visto» (la huella que hay que devolver a fn_jornal_aplicar), «aprueba» (los reportes que el «Así es» aprobará) y lo de la IA (c8) que el pago tiene abierto (propuesta_ia, propuestas_ia). Desde C-F61 (2-ene-2027), con p_opciones.reembolso [{recibo, monto}] aparta de ese pago la devolución de recibos que la persona pagó de su bolsillo y reparte el resto (o nada, si el pago es solo reembolso); y en «reembolso» dice lo que se le debe, sus recibos por devolver, lo apartado y lo que queda por horas. Si no lo es, {reconocido: false, por_que}. Solo el dueño.';
+comment on function public.fn_jornal_propuesta(uuid, date, date, jsonb) is 'c10: la propuesta de reparto de un pago (SOLO LEE): si el movimiento es el pago de una persona dada de alta, la persona y su tarifa, el período (el de la regla del día del pago, o las fechas que se pidan) con las dos semanas para elegir, las horas, las líneas por obra y CO, lo sin obra, el detalle por reporte, lo ya cubierto por otro pago, la tarifa que sale, los avisos en llano, si se puede aplicar y por qué no, «visto» (la huella que hay que devolver a fn_jornal_aplicar), «aprueba» (los reportes que el «Así es» aprobará) y lo de la IA (c8) que el pago tiene abierto (propuesta_ia, propuestas_ia). Si no lo es, {reconocido: false, por_que}. Solo el dueño.';
 
 
 -- ---------------------------------------------------------------------
@@ -3754,19 +3235,6 @@ comment on function public.fn_jornal_frenos(uuid, jsonb) is 'c10: lo que frena e
 -- avisos, propuesta_ia, propuestas_ia (lo de c8 que queda abierto: la
 -- pantalla lo cierra por la función de borde «contador»), nota}. NO se frena
 -- por una propuesta pendiente de la IA (cabecera, «decisiones»).
--- (C-F61, 2-ene-2027) CON p_opciones.reembolso [{recibo, monto}] el pago
--- trae además la devolución de recibos que la persona pagó de su bolsillo:
--- el mismo asiento lleva, DETRÁS de las líneas del jornal, una línea por
--- recibo al debe de reembolsos a empleados por pagar (a su nombre, sin obra)
--- y por horas se reparte solo el resto. Si no queda resto, el pago es solo
--- reembolso: no se aprueba ni se reparte ninguna hora y el reparto queda con
--- monto 0. En lo que devuelve, «monto» es lo repartido por horas, y van
--- además «pago» (el pago entero), «reembolso» (lo apartado) y «reembolsos»
--- (de qué recibos). Lo que no se puede apartar (el recibo no es suyo, ya
--- está devuelto, se pide más de lo que queda o más que el pago), MX008 con
--- el porqué en llano, y nada cambia. Dos pagos que devuelven el mismo
--- recibo a la vez: el candado de la persona los pone en fila, y el segundo
--- ya lo ve devuelto.
 create or replace function public.fn_jornal_aplicar(p_movimiento uuid, p_desde date, p_hasta date, p_visto text,
                                                     p_opciones jsonb default '{}'::jsonb)
 returns jsonb
@@ -3796,13 +3264,6 @@ declare
   v_solo    text := nullif(btrim(coalesce(current_setting('mx_jornal.solo', true), '')), '');
   v_chq     text;
   v_cfg     jornal_config;
-  -- (C-F61) el reembolso dentro del pago
-  v_rap     jsonb;                    -- lo que se aparta: [{n, recibo, monto, …}] (del cálculo)
-  v_rtot    numeric(14,2) := 0;       -- su suma
-  v_pago    numeric(14,2);            -- el pago entero
-  v_horas_m numeric(14,2);            -- lo que se reparte por horas
-  v_nj      int := 0;                 -- cuántas líneas del jornal lleva el asiento
-  v_rdet    jsonb := '[]'::jsonb;     -- lo que se guarda: cada recibo con el orden de su línea
 begin
   perform fn_jornal_exigir_dueno();
   v_op := fn_jornal_opciones(p_opciones);
@@ -3845,14 +3306,9 @@ begin
   end if;
   if (v_j->>'visto') is distinct from btrim(p_visto) then
     raise exception using errcode = 'MX011',
-      message = case when v_op ? 'reembolso'
-                     -- (C-F61: con un reembolso apartado, la huella cubre también cuánto se aparta de cada recibo)
-                     then format('Lo de %s ya no es lo que viste: entre que miraste y que tocaste cambiaron sus horas %s, una cuenta, o '
-                                 'lo que queda por devolver de sus recibos. No se aprobó ni se posteó nada. Vuelve a mirar el reparto y '
-                                 'acepta lo que veas ahora.', v_j->'persona'->>'nombre', v_j->'periodo'->>'texto')
-                     else format('Las horas de %s %s ya no son las que viste (alguien reportó, cambió o borró horas, o cambió una cuenta, '
-                                 'entre que miraste y que tocaste): no se aprobó ni se posteó nada. Vuelve a mirar el reparto y acepta lo '
-                                 'que veas ahora.', v_j->'persona'->>'nombre', v_j->'periodo'->>'texto') end,
+      message = format('Las horas de %s %s ya no son las que viste (alguien reportó, cambió o borró horas, o cambió una cuenta, '
+                       'entre que miraste y que tocaste): no se aprobó ni se posteó nada. Vuelve a mirar el reparto y acepta lo '
+                       'que veas ahora.', v_j->'persona'->>'nombre', v_j->'periodo'->>'texto'),
       hint = 'vuelve a pedir fn_jornal_propuesta';
   end if;
   v_nombre := v_j->'persona'->>'nombre';
@@ -3908,36 +3364,8 @@ begin
                                        fn_jornal_h((v_j->>'horas')::numeric)), 200),
                    'tercero_tipo', 'empleado', 'tercero_id', v_u::text)
            where v_sin is not null and (v_sin->>'monto')::numeric > 0) z;
-  -- (C-F61) EL REEMBOLSO: detrás de las líneas del jornal, una por recibo, al debe de reembolsos a empleados por pagar, a
-  -- nombre de la persona y sin obra (la obra ya cargó ese material cuando entró el recibo). El banco (c6) no admite partida
-  -- en una línea suya: de qué recibo es cada una lo guarda el reparto (reembolsos), y de ahí lo lee fn_jornal_reembolsos.
-  v_pago := (v_j->'movimiento'->>'monto')::numeric;
-  v_rap := case when jsonb_typeof(v_j->'reembolso'->'apartado') = 'array' and jsonb_array_length(v_j->'reembolso'->'apartado') > 0
-                then v_j->'reembolso'->'apartado' end;
-  v_rtot := coalesce((v_j->'reembolso'->>'total')::numeric, 0);
-  if v_rap is null then v_rtot := 0; end if;
-  v_horas_m := v_pago - v_rtot;
-  v_nj := coalesce(jsonb_array_length(v_lineas), 0);
-  if v_rap is not null then
-    select coalesce(v_lineas, '[]'::jsonb)
-           || jsonb_agg(jsonb_build_object(
-                'cuenta', x->>'cuenta', 'monto', ((x->>'monto')::numeric(14,2))::text,
-                'memo', left(format('Reembolso a %s · recibo %s%s%s', v_nombre, x->>'recibo', coalesce(' · ' || (x->>'proveedor'), ''),
-                                    coalesce(' · ' || fn_jornal_dia((x->>'fecha')::date, true), '')), 200),
-                'tercero_tipo', 'empleado', 'tercero_id', v_u::text) order by (x->>'n')::int),
-           jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-                'n', (x->>'n')::int, 'orden', v_nj + 1 + (x->>'n')::int, 'recibo', (x->>'recibo')::bigint, 'cuenta', x->>'cuenta',
-                'monto', (x->>'monto')::numeric(14,2), 'fecha', x->>'fecha', 'proveedor', x->>'proveedor',
-                'proyecto_id', x->>'proyecto_id')) order by (x->>'n')::int)
-      into v_lineas, v_rdet
-      from jsonb_array_elements(v_rap) x;
-  end if;
   if v_lineas is null then
     raise exception using errcode = 'MX008', message = 'No hay nada que postear: a ningún grupo de horas le toca ni un centavo.';
-  end if;
-  if v_nj = 0 and v_horas_m > 0 then
-    raise exception using errcode = 'MX008',
-      message = 'Después de apartar el reembolso, a ningún grupo de horas le toca ni un centavo: no se registró nada.';
   end if;
 
   -- EL CAMINO AL LIBRO: el del banco. Sus frenos, sus mensajes y su asiento.
@@ -4001,13 +3429,11 @@ begin
   -- (por: el patrón, o lo dijo Edgar: un cheque) y, si entró solo, la regla:
   -- cuál, desde dónde corrió, quién la eligió y en nombre de quién se registró.
   select * into v_cfg from jornal_config where id = 1;
-  -- (C-F61: «monto» es lo repartido POR HORAS; lo apartado va en reembolso y reembolsos. Un pago que es solo reembolso
-  -- queda con monto 0, 0 horas y sin tarifa.)
   insert into jornal_repartos (id, movimiento_id, usuario_id, desde, hasta, regla_periodo, monto, horas, tarifa_sale, tarifa_equipo,
                                cuenta, cuenta_sin_obra, asiento_id, huella, avisos, opciones, horas_aprobadas, creado_por,
-                               origen, por, regla, reembolso, reembolsos)
-  values (v_id, p_movimiento, v_u, p_desde, p_hasta, v_j->'periodo'->>'regla', v_horas_m,
-          (v_j->>'horas')::numeric, case when v_horas_m > 0 then (v_j->>'tarifa_sale')::numeric end, (v_j->>'tarifa_equipo')::numeric,
+                               origen, por, regla)
+  values (v_id, p_movimiento, v_u, p_desde, p_hasta, v_j->'periodo'->>'regla', (v_j->'movimiento'->>'monto')::numeric,
+          (v_j->>'horas')::numeric, (v_j->>'tarifa_sale')::numeric, (v_j->>'tarifa_equipo')::numeric,
           v_j->'persona'->>'cuenta', case when v_sin is not null then v_cta_sin end, v_as.id, v_j->>'visto', v_j->'avisos', v_op,
           to_jsonb(v_ids), auth.uid(),
           case when v_solo is not null then 'solo' else 'mano' end, coalesce(v_j->'persona'->>'por', 'patron'),
@@ -4015,8 +3441,7 @@ begin
                then jsonb_strip_nulls(jsonb_build_object(
                       'regla', 'la cuadrilla, sola', 'corrio', v_solo,
                       'elegida', case when v_cfg.solo_por is null then 'de fábrica: la eligió Edgar el 15-nov-2026' else 'la encendió Edgar' end,
-                      'elegida_por', v_cfg.solo_por, 'elegida_el', v_cfg.solo_el, 'en_nombre_de', auth.uid())) end,
-          v_rtot, v_rdet);
+                      'elegida_por', v_cfg.solo_por, 'elegida_el', v_cfg.solo_el, 'en_nombre_de', auth.uid())) end);
   perform set_config('mx_jornal.escribe', 'jornal_reparto_lineas', true);
   insert into jornal_reparto_lineas (reparto_id, n, orden, proyecto_id, co, cuenta, horas, monto)
   select v_id, y.n, case when y.monto > 0 then (row_number() over (partition by (y.monto > 0) order by y.n))::int + 1 end,
@@ -4039,10 +3464,7 @@ begin
     'reparto_id', v_id, 'movimiento_id', p_movimiento, 'estado', 'aplicado',
     'origen', case when v_solo is not null then 'solo' else 'mano' end, 'por', coalesce(v_j->'persona'->>'por', 'patron'),
     'persona', v_j->'persona', 'desde', p_desde, 'hasta', p_hasta, 'regla_periodo', v_j->'periodo'->>'regla',
-    -- (C-F61: monto, horas y tarifa_sale son de lo repartido por horas; el pago entero y lo apartado van aparte)
-    'monto', v_horas_m, 'horas', (v_j->>'horas')::numeric,
-    'tarifa_sale', case when v_horas_m > 0 then (v_j->>'tarifa_sale')::numeric end,
-    'pago', v_pago, 'reembolso', v_rtot, 'reembolsos', v_rdet,
+    'monto', (v_j->'movimiento'->>'monto')::numeric, 'horas', (v_j->>'horas')::numeric, 'tarifa_sale', (v_j->>'tarifa_sale')::numeric,
     'asiento', jsonb_build_object('id', v_as.id, 'numero', v_as.numero, 'fecha_contable', v_as.fecha_contable, 'periodo', v_as.periodo),
     'tardio', v_as.procedencia->>'tardio',
     'horas_aprobadas', jsonb_build_object('reportes', cardinality(v_ids), 'ids', to_jsonb(v_ids)),
@@ -4054,17 +3476,9 @@ begin
     'propuesta_ia', v_j->'propuesta_ia', 'propuestas_ia', v_j->'propuestas_ia',
     -- (las obras a las que les llegó dinero: un grupo al que no le toca ni un
     -- centavo no lleva línea, y no se cuenta)
-    'nota', case when v_rtot > 0 and v_horas_m = 0
-                 -- (C-F61) solo reembolso: nada por horas
-                 then format('Registrado: los %s de este pago a %s son la devolución de %s; nada se repartió por horas ni se aprobó '
-                             'ninguna. Asiento %s del %s.', fn_jornal_usd(v_pago), v_nombre,
-                             case when jsonb_array_length(v_rdet) = 1 then format('su recibo %s', v_rdet->0->>'recibo')
-                                  else format('%s recibos suyos', jsonb_array_length(v_rdet)) end,
-                             v_as.numero, fn_jornal_dia(v_as.fecha_contable, true))
-                 else
-            format('%s: %s de %s (%s, %s h) entre %s obra(s)%s; asiento %s del %s.%s%s',
+    'nota', format('%s: %s de %s (%s, %s h) entre %s obra(s)%s; asiento %s del %s.%s%s',
                    case when v_solo is not null then 'Registrado solo' else 'Repartido' end,
-                   fn_jornal_usd(v_horas_m), v_nombre, v_j->'periodo'->>'texto',
+                   fn_jornal_usd((v_j->'movimiento'->>'monto')::numeric), v_nombre, v_j->'periodo'->>'texto',
                    fn_jornal_h((v_j->>'horas')::numeric),
                    (select count(distinct x->>'proyecto_id') from jsonb_array_elements(v_j->'lineas') x where (x->>'monto')::numeric > 0),
                    case when v_sin is not null and (v_sin->>'monto')::numeric > 0 then ' y lo sin obra' else '' end,
@@ -4078,18 +3492,11 @@ begin
                                                                                                     else '[]'::jsonb end) x
                                       where (x->>'monto')::numeric = 0))
                         else '' end,
-                   case when cardinality(v_ids) > 0 then format(' Quedaron aprobados %s reporte(s) de horas.', cardinality(v_ids)) else '' end)
-            -- (C-F61) y lo que de ese pago NO fue mano de obra
-            || case when v_rtot > 0
-                    then format(' El pago era de %s: los otros %s son la devolución de %s (no van a ninguna obra).', fn_jornal_usd(v_pago),
-                                fn_jornal_usd(v_rtot),
-                                case when jsonb_array_length(v_rdet) = 1 then format('su recibo %s', v_rdet->0->>'recibo')
-                                     else format('%s recibos suyos', jsonb_array_length(v_rdet)) end)
-                    else '' end end);
+                   case when cardinality(v_ids) > 0 then format(' Quedaron aprobados %s reporte(s) de horas.', cardinality(v_ids)) else '' end));
 end $$;
 revoke execute on function public.fn_jornal_aplicar(uuid, date, date, text, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_jornal_aplicar(uuid, date, date, text, jsonb) to authenticated;
-comment on function public.fn_jornal_aplicar(uuid, date, date, text, jsonb) is 'c10: «Así es»: en una transacción vuelve a calcular el reparto de un pago; si la huella (p_visto) ya no es la de las horas de hoy, MX011 y nada cambia; si lo es, aprueba por c3 (fn_horas_aprobar) los reportes de esas fechas sin aprobar —los que la huella cubre—, postea por c6 (fn_banco_clasificar: una línea por obra y CO con la persona como tercero; lo sin obra a su cuenta), comprueba el asiento línea por línea (MX001 con la línea y el campo, si no lo fuera) y guarda el reparto con su detalle; devuelve también lo de la IA (c8) que queda abierto (propuestas_ia). MX008 si el movimiento ya está resuelto, no hay horas o falta una cuenta; los errores de c6, c3 y c2 salen tal cual. p_opciones: {incluir_cubiertas, motivo, reembolso}. Desde C-F61 (2-ene-2027), con reembolso [{recibo, monto}] el mismo asiento lleva detrás una línea por recibo al debe de reembolsos a empleados por pagar (a nombre de la persona, sin obra) y por horas se reparte solo el resto (nada, si el pago es solo reembolso: monto 0, sin horas); «monto» es lo repartido por horas, y «pago», «reembolso» y «reembolsos» dicen el pago entero y lo apartado. Solo el dueño.';
+comment on function public.fn_jornal_aplicar(uuid, date, date, text, jsonb) is 'c10: «Así es»: en una transacción vuelve a calcular el reparto de un pago; si la huella (p_visto) ya no es la de las horas de hoy, MX011 y nada cambia; si lo es, aprueba por c3 (fn_horas_aprobar) los reportes de esas fechas sin aprobar —los que la huella cubre—, postea por c6 (fn_banco_clasificar: una línea por obra y CO con la persona como tercero; lo sin obra a su cuenta), comprueba el asiento línea por línea (MX001 con la línea y el campo, si no lo fuera) y guarda el reparto con su detalle; devuelve también lo de la IA (c8) que queda abierto (propuestas_ia). MX008 si el movimiento ya está resuelto, no hay horas o falta una cuenta; los errores de c6, c3 y c2 salen tal cual. p_opciones: {incluir_cubiertas, motivo}. Solo el dueño.';
 
 -- DESHACER un reparto, con su motivo: por el camino del banco
 -- (fn_banco_descasar, c6): el asiento se REVERSA (no se borra) y el
@@ -4162,7 +3569,7 @@ begin
     'reparto_id', r.id, 'estado', 'deshecho', 'movimiento_id', r.movimiento_id, 'movimiento_estado', v_mov.estado,
     'asiento', jsonb_build_object('id', r.asiento_id, 'numero', v_num),
     'reverso', jsonb_build_object('id', v_rev.id, 'numero', v_rev.numero, 'fecha_contable', v_rev.fecha_contable),
-    'por_fuera', v_fuera, 'horas_siguen_aprobadas', v_aprob, 'reembolso', r.reembolso,
+    'por_fuera', v_fuera, 'horas_siguen_aprobadas', v_aprob,
     'nota', format('Reparto deshecho: el asiento %s quedó reversado con el %s%s. %s',
                    coalesce(v_num, '?'), coalesce(v_rev.numero, '?'),
                    case when v_fuera then ' (ya se había des-casado en la Bandeja)' else ' y el pago volvió a la Bandeja' end,
@@ -4170,12 +3577,6 @@ begin
                         then format('Sus %s reporte(s) de horas siguen aprobados: se aprobó lo que viste, y lo que se deshace es el '
                                     'reparto del pago.', v_aprob)
                         else '' end)
-            -- (C-F61) lo que ese pago devolvía vuelve a deberse: su línea de reembolso se reversó con el asiento
-            || case when r.reembolso > 0
-                    then format(' Los %s de reembolso que ese pago devolvía (%s) vuelven a quedar por pagar.', fn_jornal_usd(r.reembolso),
-                                case when jsonb_array_length(r.reembolsos) = 1 then format('el recibo %s', r.reembolsos->0->>'recibo')
-                                     else format('%s recibos', jsonb_array_length(r.reembolsos)) end)
-                    else '' end
             -- (v5) LO QUE EDGAR DESHACE NO VUELVE A ENTRAR SOLO: el reparto deshecho, con su motivo, es la marca («Edgar dijo que
             -- no»); la rutina que registra sola lo respeta hasta que él lo acepte a mano o pida que vuelva a entrar solo.
             || case when v_mov.estado = 'pendiente' and (select c.solo from jornal_config c where c.id = 1)
@@ -4183,7 +3584,7 @@ begin
 end $$;
 revoke execute on function public.fn_jornal_deshacer(uuid, text) from public, anon, service_role;
 grant  execute on function public.fn_jornal_deshacer(uuid, text) to authenticated;
-comment on function public.fn_jornal_deshacer(uuid, text) is 'c10: deshace un reparto con su motivo por el camino de c6 (fn_banco_descasar: el asiento se reversa y el movimiento vuelve a la Bandeja); el reparto queda marcado deshecho (quién, cuándo, por qué, su reverso) y no se borra. Si el movimiento ya se había des-casado por fuera, solo marca el reparto. La aprobación de las horas se queda. Lo deshecho no vuelve a entrar solo (el reparto deshecho es la marca). Si el pago devolvía un reembolso (C-F61), esos recibos vuelven a quedar por pagar (su línea se reversa con el asiento) y la nota lo dice. MX008 si ya estaba deshecho; los errores de c6 salen tal cual. Solo el dueño.';
+comment on function public.fn_jornal_deshacer(uuid, text) is 'c10: deshace un reparto con su motivo por el camino de c6 (fn_banco_descasar: el asiento se reversa y el movimiento vuelve a la Bandeja); el reparto queda marcado deshecho (quién, cuándo, por qué, su reverso) y no se borra. Si el movimiento ya se había des-casado por fuera, solo marca el reparto. La aprobación de las horas se queda. Lo deshecho no vuelve a entrar solo (el reparto deshecho es la marca). MX008 si ya estaba deshecho; los errores de c6 salen tal cual. Solo el dueño.';
 
 -- LA CONFIGURACIÓN: {cuenta_defecto?, cuenta_sin_obra? (o null para
 -- quitarla), burden_estandar_pct? (0 a 100, o null), aviso_tarifa_pct? (0 a
@@ -5820,8 +5221,7 @@ begin
   -- Los repartos que la tocan (aplicados y deshechos).
   select coalesce(jsonb_agg(jsonb_build_object(
            'reparto_id', r.id, 'estado', r.estado, 'fecha_pago', mm.fecha, 'usuario_id', r.usuario_id, 'persona', pf.nombre,
-           -- (C-F61: monto es lo repartido por horas; el pago entero y lo que de él fue reembolso van aparte)
-           'desde', r.desde, 'hasta', r.hasta, 'monto', r.monto, 'horas', r.horas, 'pago', r.monto + r.reembolso, 'reembolso', r.reembolso,
+           'desde', r.desde, 'hasta', r.hasta, 'monto', r.monto, 'horas', r.horas,
            'monto_obra', x.monto, 'horas_obra', x.horas, 'asiento_id', r.asiento_id, 'asiento', a.numero,
            'reverso_id', r.reverso_id, 'deshecho_motivo', r.deshecho_motivo) order by mm.fecha, r.creado_el), '[]'::jsonb)
     into v_rep
@@ -5838,7 +5238,7 @@ begin
 end $$;
 revoke execute on function public.fn_margen_obra(text) from public, anon, service_role;
 grant  execute on function public.fn_margen_obra(text) to authenticated;
-comment on function public.fn_margen_obra(text) is 'c10: el detalle de una obra: su fila de v_margen_obra, estimado contra real por concepto (material, mano de obra con su real y su estándar, subcontratos, equipo, otros, el total y lo facturado; cada número del real con su «bajar» a v_libro), por cuenta, por CO (la base aparte), por fase (horas y dólares de mano de obra), por cost code (o que todavía no hay nada con código), la cobertura de la mano de obra por persona, los repartos que la tocan (monto: lo repartido por horas; pago y reembolso: el pago entero y lo que de él fue la devolución de un recibo, C-F61) y las nóminas que pagaron horas suyas (su día de pago y cuántas horas; sin importes: por fase y por persona, lo de la nómina no se lleva aquí y se dice: horas_nomina, y mano_obra_real / pagado vacíos con su nota). Solo lectura. Solo el dueño.';
+comment on function public.fn_margen_obra(text) is 'c10: el detalle de una obra: su fila de v_margen_obra, estimado contra real por concepto (material, mano de obra con su real y su estándar, subcontratos, equipo, otros, el total y lo facturado; cada número del real con su «bajar» a v_libro), por cuenta, por CO (la base aparte), por fase (horas y dólares de mano de obra), por cost code (o que todavía no hay nada con código), la cobertura de la mano de obra por persona, los repartos que la tocan y las nóminas que pagaron horas suyas (su día de pago y cuántas horas; sin importes: por fase y por persona, lo de la nómina no se lleva aquí y se dice: horas_nomina, y mano_obra_real / pagado vacíos con su nota). Solo lectura. Solo el dueño.';
 
 
 -- ---------------------------------------------------------------------
@@ -5887,10 +5287,7 @@ select m.id                                         as movimiento_id,
        s.f->>'estado'                               as solo,
        s.f->>'por_que'                              as solo_por_que,
        s.f->'frenos'                                as solo_frenos,
-       (s.f->>'entra_el')::date                     as solo_entra_el,
-       -- (C-F61, al final) lo de reembolsos de esa persona, si se le debe alguno: {debe, pendientes [{recibo, fecha,
-       -- proveedor, obra, total, por_pagar, dias}], sin_dueno, …}; vacío si no se le debe nada
-       c.j->'reembolso'                             as reembolso
+       (s.f->>'entra_el')::date                     as solo_entra_el
   from (select mm.id, mm.cuenta, mm.fecha, mm.monto, mm.descripcion
           from public.movimientos_banco mm
          where mm.estado = 'pendiente' and mm.monto < 0
@@ -5908,7 +5305,7 @@ select m.id                                         as movimiento_id,
  where (c.j->>'reconocido')::boolean;
 revoke all on public.v_jornal_pendientes from public, anon, authenticated, service_role;
 grant select on public.v_jornal_pendientes to authenticated;
-comment on view public.v_jornal_pendientes is 'c10: los movimientos pendientes de la Bandeja reconocidos como el pago de una persona de la cuadrilla (por su patrón, o porque Edgar dijo de quién es: un cheque): el movimiento (fecha, monto en positivo, descripción), la persona y su tarifa, el período por defecto (desde, hasta, regla, texto), las horas, los reportes y el nº de obras que entran, las horas sin obra, la tarifa que sale, si se puede aplicar (y por qué no), los avisos (aviso: sus etiquetas cortas; avisos: enteros), las líneas, la huella (visto), la propuesta pendiente de la IA si la hay y, desde el 15-nov-2026, cómo se supo de quién es (por: patron o edgar), el cheque si lo es, y si entra solo (solo: entra, espera, pregunta o no; solo_por_que: en una frase; solo_frenos: todo lo que lo frena; solo_entra_el: el día en que entrará, si espera); y, desde C-F61 (2-ene-2027), reembolso: lo que se le debe a esa persona por recibos que pagó de su bolsillo (debe, y pendientes: cada recibo con lo que queda por devolver), vacío si nada. Es fn_jornal_propuesta sin fechas, fila por fila.';
+comment on view public.v_jornal_pendientes is 'c10: los movimientos pendientes de la Bandeja reconocidos como el pago de una persona de la cuadrilla (por su patrón, o porque Edgar dijo de quién es: un cheque): el movimiento (fecha, monto en positivo, descripción), la persona y su tarifa, el período por defecto (desde, hasta, regla, texto), las horas, los reportes y el nº de obras que entran, las horas sin obra, la tarifa que sale, si se puede aplicar (y por qué no), los avisos (aviso: sus etiquetas cortas; avisos: enteros), las líneas, la huella (visto), la propuesta pendiente de la IA si la hay y, desde el 15-nov-2026, cómo se supo de quién es (por: patron o edgar), el cheque si lo es, y si entra solo (solo: entra, espera, pregunta o no; solo_por_que: en una frase; solo_frenos: todo lo que lo frena; solo_entra_el: el día en que entrará, si espera). Es fn_jornal_propuesta sin fechas, fila por fila.';
 
 -- LOS CHEQUES QUE ESPERAN SU PREGUNTA (v5): los cargos pendientes que el
 -- banco dice que son un cheque (llegan como «CHECK 1043», sin nombre), de
@@ -5948,20 +5345,7 @@ select r.id                         as reparto_id,
        r.desde,
        r.hasta,
        r.regla_periodo,
-       -- (C-F61) el período en una frase; y si el pago traía un reembolso, lo dice AQUÍ MISMO (la pantalla de antes de la
-       -- tarjeta nueva enseña esta frase junto a «monto», que es solo lo repartido por horas: sin esto callaría el resto)
-       case when r.reembolso > 0 and r.monto = 0
-            then format('solo reembolso: los %s de este pago son la devolución de %s; nada se repartió por horas',
-                        public.fn_jornal_usd(r.reembolso),
-                        case when jsonb_array_length(r.reembolsos) = 1 then 'su recibo ' || (r.reembolsos->0->>'recibo')
-                             else jsonb_array_length(r.reembolsos) || ' recibos suyos' end)
-            when r.reembolso > 0
-            then format('%s (el pago fue de %s: los otros %s son la devolución de %s, no mano de obra)',
-                        public.fn_jornal_rango(r.desde, r.hasta), public.fn_jornal_usd(r.monto + r.reembolso),
-                        public.fn_jornal_usd(r.reembolso),
-                        case when jsonb_array_length(r.reembolsos) = 1 then 'su recibo ' || (r.reembolsos->0->>'recibo')
-                             else jsonb_array_length(r.reembolsos) || ' recibos suyos' end)
-            else public.fn_jornal_rango(r.desde, r.hasta) end as periodo_texto,
+       public.fn_jornal_rango(r.desde, r.hasta) as periodo_texto,
        r.monto,
        r.horas,
        r.tarifa_sale,
@@ -5997,14 +5381,7 @@ select r.id                         as reparto_id,
        r.origen,
        r.por,
        r.regla,
-       public.fn_jornal_cheque(m.tipo_banco, m.cheque, m.desc_norm) as cheque,
-       -- (C-F61, al final) «monto» es lo repartido POR HORAS. El pago entero, lo que de él fue reembolso, y de qué recibos
-       -- (con su obra): [{n, orden, recibo, cuenta, monto, fecha, proveedor, proyecto_id, obra}]
-       (r.monto + r.reembolso)::numeric(14,2) as pago,
-       r.reembolso,
-       coalesce((select jsonb_agg(x.e || jsonb_build_object('obra', pr.nombre) order by x.o)
-                   from jsonb_array_elements(r.reembolsos) with ordinality as x(e, o)
-                   left join public.proyectos pr on pr.id = x.e->>'proyecto_id'), '[]'::jsonb) as reembolsos
+       public.fn_jornal_cheque(m.tipo_banco, m.cheque, m.desc_norm) as cheque
   from public.jornal_repartos r
   join public.movimientos_banco m on m.id = r.movimiento_id
   left join public.perfiles pf on pf.id = r.usuario_id
@@ -6014,7 +5391,7 @@ select r.id                         as reparto_id,
   left join public.perfiles pd on pd.id = r.deshecho_por;
 revoke all on public.v_jornal_repartos from public, anon, authenticated, service_role;
 grant select on public.v_jornal_repartos to authenticated;
-comment on view public.v_jornal_repartos is 'c10: el historial de repartos (aplicados y deshechos): el pago (movimiento, fecha, cuenta del banco, descripción), la persona, el período y su regla, el monto, las horas, la tarifa que salió y la de costos_equipo, las cuentas, el nº de obras y las líneas (con su obra, su CO y el orden de su línea en el asiento), el asiento y si sigue vivo, los avisos y las opciones con que se aplicó, cuántos reportes aprobó, quién y cuándo; deshecho, quién, cuándo, por qué y su reverso; y, desde el 15-nov-2026, cómo entró (origen: mano o solo), cómo se supo de quién era (por: patron o edgar), la regla con que entró solo y el cheque si lo es. Lo «registrado solo» de la pantalla son los de origen solo. Desde C-F61 (2-ene-2027): monto, horas y tarifa_sale son de lo repartido POR HORAS; pago es el pago entero, reembolso lo que de él fue la devolución de recibos que la persona pagó de su bolsillo y reembolsos de cuáles (con su obra); en un pago con reembolso, periodo_texto lo dice en la misma frase, y en uno que fue solo reembolso (monto 0, sin horas ni tarifa) dice «solo reembolso».';
+comment on view public.v_jornal_repartos is 'c10: el historial de repartos (aplicados y deshechos): el pago (movimiento, fecha, cuenta del banco, descripción), la persona, el período y su regla, el monto, las horas, la tarifa que salió y la de costos_equipo, las cuentas, el nº de obras y las líneas (con su obra, su CO y el orden de su línea en el asiento), el asiento y si sigue vivo, los avisos y las opciones con que se aplicó, cuántos reportes aprobó, quién y cuándo; deshecho, quién, cuándo, por qué y su reverso; y, desde el 15-nov-2026, cómo entró (origen: mano o solo), cómo se supo de quién era (por: patron o edgar), la regla con que entró solo y el cheque si lo es. Lo «registrado solo» de la pantalla son los de origen solo.';
 
 -- LAS PERSONAS: las dadas de alta (con su patrón, su cuenta, su tarifa,
 -- cuántos pagos suyos esperan y cuántos se repartieron) y, sin dar de alta
@@ -6050,9 +5427,7 @@ select p.id                                         as usuario_id,
        jp.alta,
        q.sola,
        q.patron                                     as patron_nombre,
-       q.por_que                                    as sola_por_que,
-       -- (C-F61, al final) lo que sus pagos vivos le devolvieron de recibos suyos (no es mano de obra: «repartido» no lo cuenta)
-       coalesce(rp.reembolsado, 0)::numeric(14,2)   as reembolsado
+       q.por_que                                    as sola_por_que
   from public.perfiles p
   left join public.jornal_personas jp on jp.usuario_id = p.id
   left join public.fn_jornal_cuadrilla() q on q.usuario_id = p.id
@@ -6061,10 +5436,7 @@ select p.id                                         as usuario_id,
                        from public.movimientos_banco mm
                       where jp.activa and mm.estado = 'pendiente' and mm.monto < 0
                         and public.fn_jornal_texto(mm.desc_norm, mm.memo) ~* jp.patron) pe on true
-  -- (C-F61: «repartos» y «repartido» son los pagos repartidos POR HORAS y lo que se repartió; un pago que fue solo
-  -- reembolso no cuenta como repartido, y lo apartado de cualquiera va en «reembolsado»)
-  left join lateral (select (count(*) filter (where r.monto > 0))::int as n, sum(r.monto) as monto, max(r.creado_el) as ultimo,
-                            sum(r.reembolso) as reembolsado
+  left join lateral (select count(*)::int as n, sum(r.monto) as monto, max(r.creado_el) as ultimo
                        from public.jornal_repartos r
                       where r.usuario_id = p.id and r.estado = 'aplicado') rp on true
   left join lateral (select sum(h.horas) filter (where h.fecha >= (select public.fn_fecha_miami(now()) - 90)) as horas_90,
@@ -6083,16 +5455,14 @@ select p.id                                         as usuario_id,
    and (select public.fn_jornal_ve());
 revoke all on public.v_jornal_personas from public, anon, authenticated, service_role;
 grant select on public.v_jornal_personas to authenticated;
-comment on view public.v_jornal_personas is 'c10: las personas del jornal: las dadas de alta (registrada: su patrón, su cuenta, si está activa, su tarifa de costos_equipo, cuántos pagos suyos esperan en la Bandeja y por cuánto, cuántos repartos y cuánto repartido, el último) y, con registrada = false, los perfiles activos que no son el dueño con horas en los últimos 90 días (a quién falta dar de alta); horas_sin_pago: sus horas desde que empieza el libro sin pago real (ni un pago repartido por horas ni una nómina que las pagara); horas_nomina_90_dias: las de los últimos 90 días que pagó una nómina (quien las tiene ya cobra por nómina: no hace falta darlo de alta aquí); y, desde el 15-nov-2026, alta (quién la dio de alta: edgar o sola), sola (de quien no está dado de alta: si la base puede darlo de alta sola por su nombre), patron_nombre (con qué patrón) y sola_por_que (si no puede, por qué: no adivina y lo dice). Desde C-F61 (2-ene-2027), repartos y repartido cuentan solo lo repartido por horas, y reembolsado es lo que sus pagos vivos le devolvieron de recibos suyos.';
+comment on view public.v_jornal_personas is 'c10: las personas del jornal: las dadas de alta (registrada: su patrón, su cuenta, si está activa, su tarifa de costos_equipo, cuántos pagos suyos esperan en la Bandeja y por cuánto, cuántos repartos y cuánto repartido, el último) y, con registrada = false, los perfiles activos que no son el dueño con horas en los últimos 90 días (a quién falta dar de alta); horas_sin_pago: sus horas desde que empieza el libro sin pago real (ni un pago repartido por horas ni una nómina que las pagara); horas_nomina_90_dias: las de los últimos 90 días que pagó una nómina (quien las tiene ya cobra por nómina: no hace falta darlo de alta aquí); y, desde el 15-nov-2026, alta (quién la dio de alta: edgar o sola), sola (de quien no está dado de alta: si la base puede darlo de alta sola por su nombre), patron_nombre (con qué patrón) y sola_por_que (si no puede, por qué: no adivina y lo dice).';
 
 -- EL CONTROL DEL JORNAL (orden, cuadre, nivel, ok, detalle, en llano). Un
 -- «cuadre» en rojo es algo roto que hay que arreglar; un «aviso», algo que
 -- mirar.
 create view public.v_jornal_control with (security_invoker = true) as
 with rep as (
-       -- (C-F61: «monto» es lo repartido por horas; «pago», el pago entero: monto + reembolso)
        select r.id, r.estado, r.movimiento_id, r.usuario_id, r.desde, r.hasta, r.monto, r.asiento_id, r.opciones, r.creado_el,
-              r.reembolso, r.reembolsos, (r.monto + r.reembolso)::numeric(14,2) as pago,
               a.numero as asiento, pf.nombre as persona, m.fecha as fecha_pago, m.estado as mov_estado, m.asiento_id as mov_asiento,
               exists (select 1 from public.asientos x where x.reversa_a = r.asiento_id and x.camino = 'reverso') as reversado
          from public.jornal_repartos r
@@ -6114,11 +5484,7 @@ with rep as (
                             'fn_margen_estimado', 'fn_margen_obras', 'fn_margen_bajar', 'fn_margen_obra', 'fn_margen_control',
                             -- (v5: la cuadrilla, sola)
                             'fn_jornal_version', 'fn_jornal_cheque', 'fn_jornal_nombre_patron', 'fn_jornal_nombre_dudas',
-                            'fn_jornal_cuadrilla', 'fn_jornal_frenos', 'fn_jornal_solo', 'fn_jornal_pago', 'fn_jornal_solo_programado',
-                            -- (C-F61: el reembolso dentro del pago)
-                            'fn_jornal_reembolsos')),
-     -- (C-F61) lo que se debe de reembolsos, leído UNA vez para los controles 75 y 76 (la misma regla que el aviso y el tope)
-     rb as materialized (select q.* from public.fn_jornal_reembolsos(null) q)
+                            'fn_jornal_cuadrilla', 'fn_jornal_frenos', 'fn_jornal_solo', 'fn_jornal_pago', 'fn_jornal_solo_programado'))
 select z.orden, z.cuadre, z.nivel, z.ok, z.detalle
   from (
     -- 10: cada reparto aplicado (con su asiento vivo) ES las líneas de su asiento
@@ -6127,14 +5493,9 @@ select z.orden, z.cuadre, z.nivel, z.ok, z.detalle
            case when t.n = 0
                 then format('%s reparto(s) aplicado(s): cada parte está en su asiento con su cuenta, su obra, su CO, su monto y su persona, '
                             'todas suman el pago, y su detalle por reporte de horas suma cada parte.', t.total)
-                     -- (C-F61) y los que traían un reembolso
-                     || case when t.con_r > 0
-                             then format(' %s de ellos traía(n) además un reembolso: cada uno está en su asiento, a nombre de la persona y '
-                                         'sin obra, y con lo repartido por horas suma el pago.', t.con_r)
-                             else '' end
                 else left(t.d, 1500) || ' → no toques el libro: mira ese reparto y su asiento (en Repartos), y avisa.' end as detalle
-      from (select count(*) filter (where y.mal is not null) as n, count(*) as total, count(*) filter (where y.reembolso > 0) as con_r,
-                   string_agg(format('el reparto del pago del %s a %s (%s, asiento %s): %s', y.fecha_pago, y.persona, y.pago, y.asiento, y.mal),
+      from (select count(*) filter (where y.mal is not null) as n, count(*) as total,
+                   string_agg(format('el reparto del pago del %s a %s (%s, asiento %s): %s', y.fecha_pago, y.persona, y.monto, y.asiento, y.mal),
                               '; ') filter (where y.mal is not null) as d
               from (select v.*,
                            concat_ws(', ',
@@ -6145,20 +5506,8 @@ select z.orden, z.cuadre, z.nivel, z.ok, z.detalle
                                  and (al.asiento_id is null or al.cuenta <> l.cuenta or al.monto <> l.monto
                                       or al.proyecto_id is distinct from l.proyecto_id or al.co is distinct from l.co
                                       or al.tercero_tipo is distinct from 'empleado' or al.tercero_id is distinct from v.usuario_id::text)),
-                             -- (C-F61: las partes suman lo repartido por horas, que con lo apartado de reembolso es el pago)
                              case when (select coalesce(sum(l.monto), 0) from public.jornal_reparto_lineas l where l.reparto_id = v.id) <> v.monto
-                                  then case when v.reembolso > 0 then 'sus partes no suman lo que se repartió por horas'
-                                            else 'sus partes no suman el pago' end end,
-                             -- (C-F61) cada reembolso ES su línea del asiento: la cuenta, el monto, la persona, y sin obra
-                             (select string_agg(format('el reembolso del recibo %s (%s) no es la línea %s de su asiento', x->>'recibo',
-                                                       x->>'monto', x->>'orden'), ', ' order by (x->>'n')::int)
-                                from jsonb_array_elements(v.reembolsos) x
-                                left join public.asiento_lineas al on al.asiento_id = v.asiento_id and al.orden = (x->>'orden')::int
-                               where al.asiento_id is null or al.cuenta is distinct from x->>'cuenta'
-                                  or al.monto is distinct from (x->>'monto')::numeric or al.proyecto_id is not null
-                                  or al.tercero_tipo is distinct from 'empleado' or al.tercero_id is distinct from v.usuario_id::text),
-                             case when (select coalesce(sum((x->>'monto')::numeric), 0) from jsonb_array_elements(v.reembolsos) x) <> v.reembolso
-                                  then 'sus reembolsos no suman lo que se apartó' end,
+                                  then 'sus partes no suman el pago' end,
                              case when exists (select 1
                                                  from public.jornal_reparto_lineas l
                                                  left join lateral (select coalesce(sum(rh.monto), 0) as m, coalesce(sum(rh.horas), 0) as h
@@ -6167,11 +5516,10 @@ select z.orden, z.cuadre, z.nivel, z.ok, z.detalle
                                                 where l.reparto_id = v.id and (d.m <> l.monto or d.h <> l.horas))
                                   then 'su detalle por reporte de horas no suma sus partes' end,
                              case when (select count(*) from public.asiento_lineas al where al.asiento_id = v.asiento_id)
-                                       <> (select count(*) from public.jornal_reparto_lineas l where l.reparto_id = v.id and l.orden is not null)
-                                          + jsonb_array_length(v.reembolsos) + 1
+                                       <> (select count(*) from public.jornal_reparto_lineas l where l.reparto_id = v.id and l.orden is not null) + 1
                                   then 'su asiento trae otras líneas' end,
                              case when (select -al.monto from public.asiento_lineas al where al.asiento_id = v.asiento_id and al.orden = 1)
-                                       is distinct from v.pago
+                                       is distinct from v.monto
                                   then 'la línea del banco no es el pago' end) as mal0
                       from viv v where not v.reversado) y0
               cross join lateral (select y0.*, nullif(y0.mal0, '') as mal) y) t
@@ -6182,7 +5530,7 @@ select z.orden, z.cuadre, z.nivel, z.ok, z.detalle
                 else left(t.d, 1500) || ' → toca «Deshacer» en ese reparto (en Repartos), con su motivo, y, si toca, vuelve a repartir '
                      'el pago.' end
       from (select count(*) as n,
-                   string_agg(format('el reparto del pago del %s a %s (%s): %s', v.fecha_pago, v.persona, v.pago,
+                   string_agg(format('el reparto del pago del %s a %s (%s): %s', v.fecha_pago, v.persona, v.monto,
                                      case when v.reversado then format('su asiento %s se reversó por fuera (des-casado en la Bandeja)', v.asiento)
                                           when v.asiento is null then 'su asiento no existe'
                                           else format('su pago ya no está casado con su asiento %s (está %s)', v.asiento, coalesce(v.mov_estado, '?')) end),
@@ -6194,7 +5542,7 @@ select z.orden, z.cuadre, z.nivel, z.ok, z.detalle
     select 25, 'jornal: ningún reparto deshecho con su asiento todavía vivo', 'cuadre', t.n = 0,
            case when t.n = 0 then 'Cada reparto deshecho tiene su asiento reversado.'
                 else left(t.d, 1500) || ' → su asiento sigue en el libro: des-casa su pago en la Bandeja (con su motivo), o avisa.' end
-      from (select count(*) as n, string_agg(format('el reparto del pago del %s a %s (%s, asiento %s)', v.fecha_pago, v.persona, v.pago, v.asiento), '; ') as d
+      from (select count(*) as n, string_agg(format('el reparto del pago del %s a %s (%s, asiento %s)', v.fecha_pago, v.persona, v.monto, v.asiento), '; ') as d
               from rep v where v.estado = 'deshecho' and not v.reversado) t
     union all
     -- 30: las horas de cada reparto aplicado siguen como se repartieron (y aprobadas)
@@ -6354,67 +5702,6 @@ select z.orden, z.cuadre, z.nivel, z.ok, z.detalle
                       from public.fn_jornal_fuera() f
                      group by f.movimiento_id, f.fecha, f.monto, f.persona, f.resuelto_como, f.asiento, f.desde, f.hasta) y) t
     union all
-    -- 75 (un aviso; C-F61, 2-ene-2027): ningún recibo que alguien pagó de su bolsillo lleva más de 30 días sin devolver. Lo que
-    --     se debe lo dice fn_jornal_reembolsos (la misma regla que el aviso de la tarjeta y el tope de lo que se puede apartar):
-    --     ya descontado lo devuelto por nómina, por un asiento a mano o dentro de un pago repartido. Un recibo viejo sin
-    --     devolver es una de tres cosas, y el detalle dice qué hacer en cada una: se pagó DENTRO de un pago que se repartió
-    --     entero por horas (la obra cargó de más: se deshace ese reparto y se vuelve a registrar apartando), se pagó aparte
-    --     sin decir de quién era (se cierra con un asiento), o de verdad se debe. Mientras la tarjeta de la Bandeja no sepa
-    --     apartar (la entrega 2), quien aparta es quien lleva la app, con un archivo: por eso no manda a ningún botón.
-    select 75, 'jornal: ningún reembolso a un empleado lleva más de 30 días sin devolver', 'aviso', t.n = 0,
-           case when t.n = 0
-                then case when t.debe > 0
-                          then format('Nadie tiene un recibo pagado de su bolsillo con más de 30 días sin devolver. (Por devolver hoy: %s a %s '
-                                      'persona(s), en %s recibo(s).)', public.fn_jornal_usd(t.debe), t.personas, t.recibos)
-                          else 'Nadie tiene un recibo pagado de su bolsillo sin devolver.' end
-                else left(t.d, 1200) || format(' (%s recibo(s), %s en total)', t.n, public.fn_jornal_usd(t.viejo))
-                     || ' → si ya se lo pagaste dentro de un pago que se repartió entero por sus horas, esa obra cargó de más: toca '
-                     || '«Deshacer» en ese reparto (Costo por obra → Repartos) y avisa a quien te lleva la app, que lo vuelve a registrar '
-                     || 'apartando el reembolso (si el mes de ese pago ya está cerrado, avisa antes de deshacer nada). Si se lo pagaste '
-                     || 'aparte o de otra forma, avisa igual: se cierra con un archivo. Y si todavía se lo debes, este aviso se va cuando '
-                     || 'se lo pagues y quede registrado.'
-                     || coalesce(format(' Ojo: en esa cuenta hay %s devueltos sin decir a quién; puede que alguno de estos ya esté pagado.',
-                                        public.fn_jornal_usd(t.sin_dueno)), '') end
-      from (select count(*) filter (where q.clase = 'recibo' and q.por_pagar > 0 and q.dias > 30) as n,
-                   coalesce(sum(q.por_pagar) filter (where q.clase = 'recibo' and q.por_pagar > 0 and q.dias > 30), 0) as viejo,
-                   coalesce(sum(q.por_pagar) filter (where q.clase = 'recibo'), 0) as debe,
-                   count(distinct q.usuario_id) filter (where q.clase = 'recibo' and q.por_pagar > 0) as personas,
-                   count(*) filter (where q.clase = 'recibo' and q.por_pagar > 0) as recibos,
-                   max(q.de_mas) filter (where q.clase = 'sin_dueno') as sin_dueno,
-                   string_agg(format('%s: el recibo %s%s del %s%s, %s sin devolver desde hace %s días', coalesce(q.persona, '?'), q.recibo_id,
-                                     coalesce(' de ' || q.proveedor, ''), public.fn_jornal_dia(q.fecha, true),
-                                     coalesce(' (' || q.obra || ')', ''), public.fn_jornal_usd(q.por_pagar), q.dias),
-                              '; ' order by q.fecha, q.recibo_id)
-                     filter (where q.clase = 'recibo' and q.por_pagar > 0 and q.dias > 30) as d
-              from rb q) t
-    union all
-    -- 76 (un aviso; C-F61): nadie tiene la cuenta de reembolsos AL REVÉS, ni hay en ella nada sin dueño. Al revés: a la persona
-    --     se le devolvió más de lo que suman sus recibos (un recibo que se corrigió o se anuló después de devolverlo; devuelto
-    --     dos veces: por nómina y por Zelle). Sin dueño: un pago clasificado a mano a esa cuenta sin decir de quién era; mientras
-    --     exista, nadie puede afirmar a quién se le debe qué. Y lo que se debe sin venir de ningún recibo. Hasta ahora solo lo
-    --     decía la cédula.
-    select 76, 'jornal: nadie tiene los reembolsos al revés ni hay devoluciones sin dueño', 'aviso', t.n = 0,
-           case when t.n = 0
-                then 'En reembolsos a empleados por pagar, a nadie se le devolvió más de lo que suman sus recibos, y nada pasó por esa '
-                     || 'cuenta sin decir de quién era.'
-                else left(t.d, 1200)
-                     || ' → pasa cuando un recibo se corrigió o se anuló después de devolverlo, cuando algo se devolvió dos veces (por '
-                     || 'nómina y por Zelle) o cuando un pago se clasificó a mano a esa cuenta sin decir de quién era. No toques nada: '
-                     || 'avisa a quien te lleva la app, que lo aclara y lo corrige con un archivo (nada se borra).' end
-      from (select count(*) as n,
-                   string_agg(case when q.clase = 'persona' and q.de_mas is not null
-                                   then format('a %s se le devolvieron %s más de lo que suman sus recibos (su saldo está al revés)',
-                                               coalesce(q.persona, '?'), public.fn_jornal_usd(q.de_mas))
-                                   when q.clase = 'persona'
-                                   then format('a %s se le deben %s que no vienen de ningún recibo', coalesce(q.persona, '?'),
-                                               public.fn_jornal_usd(q.sin_recibo))
-                                   when q.de_mas is not null
-                                   then format('hay %s devueltos sin decir a quién', public.fn_jornal_usd(q.de_mas))
-                                   else format('hay %s anotados como deuda sin decir de quién', public.fn_jornal_usd(q.sin_recibo)) end,
-                              '; ' order by q.clase, q.persona, q.usuario_id) as d
-              from rb q
-             where q.clase in ('persona', 'sin_dueno')) t
-    union all
     -- 80 (un aviso): ninguna propuesta de la IA (c8) abierta en un pago ya repartido (fn_jornal_ia): la pendiente, que ya no se
     --     puede aprobar (el movimiento está casado) y enciende la alarma 71 de c8 a los 7 días y su cuadre 64 el día que la obra
     --     que proponía se termina; y la aprobada o editada cuyo asiento se reversó (Edgar la aceptó y después des-casó el pago
@@ -6428,7 +5715,7 @@ select z.orden, z.cuadre, z.nivel, z.ok, z.detalle
                      'aquí, avisa.' end
       from (select count(*) as n,
                    string_agg(format('el pago del %s a %s (%s): su propuesta de la IA %s%s', v.fecha_pago, coalesce(v.persona, '?'),
-                                     public.fn_jornal_usd(v.pago),
+                                     public.fn_jornal_usd(v.monto),
                                      case i.clase when 'pendiente' then 'sigue pendiente'
                                           else format('está %s y su asiento %s ya no vive', i.estado, coalesce(i.asiento, '(no tiene)')) end,
                                      coalesce(' (proponía ' || i.resumen || ')', '')), '; ' order by v.fecha_pago, i.propuesta_id) as d
@@ -6540,7 +5827,7 @@ select z.orden, z.cuadre, z.nivel, z.ok, z.detalle
  where (select public.fn_jornal_ve());
 revoke all on public.v_jornal_control from public, anon, authenticated, service_role;
 grant select on public.v_jornal_control to authenticated;
-comment on view public.v_jornal_control is 'c10: el control del jornal (orden, cuadre, nivel, ok, detalle en llano): 10 cada reparto aplicado es las líneas de su asiento vivo, al centavo y obra por obra, su detalle por reporte suma cada parte y —C-F61— cada reembolso que traía es su línea, a nombre de la persona y sin obra; 20 ningún reparto aplicado con su asiento reversado por fuera o su pago suelto; 25 ninguno deshecho con su asiento vivo; 30 las horas de cada reparto aplicado siguen como se repartieron y aprobadas; 35 (aviso) ninguna hora de una semana ya repartida se quedó fuera de su reparto; 40 ninguna hora en dos repartos vivos sin que Edgar lo aceptara; 50 ninguna hora a la vez en el devengo estándar de un mes y en un jornal pagado ese mes; 60 (aviso) las personas se reconocen sin dudas y sus cuentas sirven; 70 (aviso) ningún pago de una persona dada de alta resuelto fuera del jornal con horas suyas sin pago; 75 (aviso; C-F61) ningún recibo que alguien pagó de su bolsillo lleva más de 30 días sin devolver (lo que se debe lo dice fn_jornal_reembolsos, y el detalle dice qué hacer si ya se pagó dentro de un pago repartido, aparte, o si de verdad se debe); 76 (aviso; C-F61) nadie tiene la cuenta de reembolsos al revés (se le devolvió más de lo que suman sus recibos) ni hay en ella nada sin dueño; 80 (aviso) ninguna propuesta de la IA abierta en un pago ya repartido; 85 (aviso; la cuadrilla, sola) ningún pago a la cuadrilla sigue en la Bandeja con la semana que paga ya terminada (no entró solo: espera una respuesta de Edgar), y cómo terminó la última corrida sin pantalla; 90 las protecciones de la capa. nivel: cuadre (algo roto) o aviso.';
+comment on view public.v_jornal_control is 'c10: el control del jornal (orden, cuadre, nivel, ok, detalle en llano): 10 cada reparto aplicado es las líneas de su asiento vivo, al centavo y obra por obra, y su detalle por reporte suma cada parte; 20 ningún reparto aplicado con su asiento reversado por fuera o su pago suelto; 25 ninguno deshecho con su asiento vivo; 30 las horas de cada reparto aplicado siguen como se repartieron y aprobadas; 35 (aviso) ninguna hora de una semana ya repartida se quedó fuera de su reparto; 40 ninguna hora en dos repartos vivos sin que Edgar lo aceptara; 50 ninguna hora a la vez en el devengo estándar de un mes y en un jornal pagado ese mes; 60 (aviso) las personas se reconocen sin dudas y sus cuentas sirven; 70 (aviso) ningún pago de una persona dada de alta resuelto fuera del jornal con horas suyas sin pago; 80 (aviso) ninguna propuesta de la IA abierta en un pago ya repartido; 85 (aviso; la cuadrilla, sola) ningún pago a la cuadrilla sigue en la Bandeja con la semana que paga ya terminada (no entró solo: espera una respuesta de Edgar), y cómo terminó la última corrida sin pantalla; 90 las protecciones de la capa. nivel: cuadre (algo roto) o aviso.';
 
 -- EL COSTO POR OBRA: una fila por obra (fn_margen_obras; sus columnas, allí).
 create view public.v_margen_obra with (security_invoker = true) as
