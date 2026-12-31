@@ -11,8 +11,13 @@
 -- ESTA MISMA ENTREGA (sus marcas: c2 2026100201, c3 2026122401 y c4
 -- 2026100901; ver «CAMBIOS A c2, c3 Y c4», abajo: en la ronda 4 cambiaron
 -- c2 y c4, y en la ronda 5 c4 —la 2540 corriente—; se pegan ANTES que este,
--- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2026122401
--- (fn_banco_version; la del 24-dic-2026, C-F47 a C-F50: el cargo que es la
+-- que pide c2 y c4 con 2026100201 al menos). La marca de este archivo es 2027010201
+-- (fn_banco_version; la del 2-ene-2027, C-F59: un Zelle, un ACH o un cheque
+-- de la cuenta del banco ya no se frena por parecerse su monto al de un
+-- recibo que se pagó con tarjeta, y el movimiento que ya tiene su gasto unido
+-- no se marca «llegó su recibo» por otro recibo del mismo comercio, ver
+-- «C-F59», abajo. Sigue pidiendo c3 con 2026122401. La anterior, 2026122401,
+-- la del 24-dic-2026, C-F47 a C-F50: el cargo que es la
 -- suma de varios gastos de Operaciones se registra con ellos, cada uno a su
 -- obra, y nunca solo; «es otra compra» descarta solo los tickets que se
 -- enseñaron; lo que el dueño dijo que no es, no casa ni se propone; y un
@@ -2336,6 +2341,44 @@
 --   docs/conta/arreglos/2026-12-18-pagador-alta.sql. Prueba, de
 --   c6-pruebas.sql: la 208 (con el c6 de antes falla).
 --
+-- C-F59 (2-ene-2027; marca 2027010201): UN ZELLE, UN ACH O UN CHEQUE NO ES
+-- EL CARGO DE UN RECIBO PAGADO CON TARJETA, Y EL MOVIMIENTO YA UNIDO NO SE
+-- MARCA OTRA VEZ. Un pago por Zelle desde la cuenta del banco se quedaba
+-- frenado con «otro total» («¿se leyó sin el tax?») porque había un recibo
+-- de un monto parecido… que se había pagado con la tarjeta de débito de esa
+-- misma cuenta: clasificarlo pedía un motivo cada vez. Cambian CUATRO
+-- funciones y hay UNA nueva, interna; ninguna tabla, permiso ni SECURITY
+-- DEFINER nuevos:
+--   · fn_banco_no_tarjeta (NUEVA, interna, inmutable: solo mira lo que se
+--     le pasa): ¿este movimiento no puede ser una compra con tarjeta? Dice
+--     que sí solo en una cuenta del BANCO y solo si es un Zelle, un ACH
+--     («ORIG CO NAME») o un cheque; falla hacia el freno. Sus casos, uno por
+--     uno, en su comentario y en la prueba 241.
+--   · EL MOTOR (fn_banco_casar_interno, 12b) y LA PUERTA
+--     (fn_banco_clasificar), las dos copias del freno: entre un movimiento
+--     de esos y la línea de un recibo cuyo asiento dice que se pagó con
+--     tarjeta (procedencia.reglas.tarjeta) el parecido de los MONTOS (a 12 %
+--     o menos) ya no cuenta. El parecido por el NOMBRE del comercio sigue
+--     contando igual, y en una tarjeta de crédito no cambia nada. El texto
+--     del freno (MX008) no cambia.
+--   · fn_banco_tickets_llegados y el cuadre «ningún ticket después de
+--     clasificar» (fn_banco_control), que llevan la misma regla: el
+--     movimiento registrado a mano que YA tiene su gasto unido (una unión
+--     viva en puente_en_banco, C-F44) no es «otro total» de otro recibo de
+--     ese comercio. Antes, al entrar un recibo quedaban con «llegó su recibo»
+--     todos los movimientos de ese comercio de esos días, también el ya
+--     unido, y el cuadre salía en rojo sin que el gasto estuviera dos veces.
+--     El recibo del MISMO monto se sigue diciendo. No cambia el cargo que
+--     entró CON su gasto (C-F43): ese no tiene fila en esa tabla.
+--   · LA MARCA SUBE a 2027010201 (en el primer «Casar» lo pendiente se
+--     propone otra vez: el Zelle que esperaba con «otro total» pasa a «sin
+--     ticket»). c3 no cambia: se sigue pidiendo 2026122401.
+--   Encima de producción (c6 2026122401): este archivo (entero o sus tres
+--   partes) y después c17, o solo
+--   docs/conta/arreglos/2027-01-02-zelle-y-recibo-de-tarjeta.sql. Pruebas, de
+--   c6-pruebas.sql: de la 241 a la 245 (con el c6 de antes fallan la 241,
+--   la 242 y la 244; la 243 y la 245 fijan lo que no cambió).
+--
 -- C-F47 A C-F50 (24-dic-2026; marca 2026122401): EL CARGO QUE ES LA SUMA DE
 -- VARIOS GASTOS DE OPERACIONES, Y TRES COSAS MÁS DE LOS RECIBOS. Una compra
 -- que se reparte en dos obras son dos gastos y UN cargo: ninguno cuadra con
@@ -2963,7 +3006,7 @@ returns bigint
 language sql
 immutable
 set search_path = public, pg_temp
-as $$ select 2026122401::bigint $$;
+as $$ select 2027010201::bigint $$;
 revoke execute on function public.fn_banco_version() from public, anon, authenticated, service_role;
 -- =====================================================================
 -- 1 · LAS TABLAS
@@ -6531,6 +6574,62 @@ as $$
          and (abs(p_linea - p_monto) <= 0.12 * greatest(abs(p_linea), abs(p_monto)) or fn_banco_comercio(p_proveedor, p_dn))
 $$;
 revoke execute on function public.fn_banco_otro_total(numeric, text, numeric, text) from public, anon, authenticated, service_role;
+
+-- (2-ene-2027, C-F59) ¿ESTE MOVIMIENTO NO PUEDE SER UNA COMPRA CON TARJETA?
+-- Un Zelle, un ACH o un cheque que sale de la cuenta del banco no es el
+-- cargo de un recibo que se pagó con tarjeta, por mucho que se parezcan los
+-- montos: el freno «otro total» (el motor, 12b, y fn_banco_clasificar) ya no
+-- cuenta ese parecido. El parecido por el NOMBRE del comercio sigue contando
+-- siempre. Recibe el tipo de la cuenta (fn_banco_tipo_cuenta), el tipo que
+-- dice el banco (TRNTYPE), la columna del cheque TAL CUAL (CHECKNUM: no el
+-- número que fn_banco_cheque_num saca del texto) y la descripción
+-- normalizada (NAME; la nota, MEMO, no se mira).
+-- FALLA HACIA EL FRENO: ante la duda dice que no, y el movimiento se sigue
+-- frenando como antes. Dice que sí SOLO si la cuenta es del BANCO (en una
+-- tarjeta de crédito todo es de tarjeta: nunca), el banco no lo llama POS ni
+-- ATM, y además es una de estas tres cosas:
+--   a) UN ZELLE: la palabra ZELLE en la descripción («ZELLE PAYMENT TO …»),
+--      sin ninguna palabra de compra con tarjeta (CARD, CHECKCARD, POS,
+--      PURCHASE: «CARD PURCHASE ZELLE CAFE» es una compra);
+--   b) UN ACH: «ORIG CO NAME» en la descripción (así los escribe el banco:
+--      «ORIG CO NAME:…»). La sola palabra ACH no basta, y el tipo
+--      DIRECTDEBIT sin «ORIG CO NAME» TAMPOCO: sigue frenado (hay bancos que
+--      llaman así a un cargo recurrente de la tarjeta de débito);
+--   c) UN CHEQUE: el tipo CHECK con su número en la columna del cheque; o
+--      —cuando llega sin tipo, como por Plaid, que lo trae todo DEBIT o
+--      CREDIT— una descripción que NO es más que el cheque («CHECK # 1234»,
+--      «CHECK 1234», «CHEQUE 1234»). El tipo CHECK sin número no basta; el
+--      número de cheque en la columna sin el tipo CHECK, tampoco; y un
+--      número de cheque suelto dentro de un texto más largo («CHECK 21 ZZ
+--      GRILL MIAMI FL», «CK 12 ZZ TIENDA») NO cuenta: sigue frenado.
+-- Cada caso está fijado en la prueba 241 de c6-pruebas.sql. Lo que queda
+-- fuera a propósito (se sigue frenando, y con su motivo se registra como
+-- siempre): el ACH que el banco no escribe con «ORIG CO NAME», el Zelle que
+-- solo se nombra en la nota, la transferencia, el giro y el retiro en cajero.
+-- OTRAS QUE CONTESTAN ALGO PARECIDO, cada una para lo suyo (si cambia cómo
+-- escribe el banco un Zelle, un ACH o un cheque, se miran todas):
+-- fn_banco_pago_anonimo (¿un pago sin nombre?, para el abono a un
+-- proveedor), fn_banco_cheque_num y fn_banco_ventana (el número y los días
+-- de un cheque) y, en c17, fn_bandeja_no_compra (¿el banco dice que no es
+-- una compra?) y fn_bandeja_no_tarjeta, que es ESTA MISMA, copiada allí
+-- letra por letra porque la Bandeja corre con la sesión del dueño y no
+-- puede llamar a las internas de aquí (la prueba 243 de c17-pruebas.sql
+-- comprueba que las dos tienen el mismo cuerpo). Solo usa funciones de
+-- Postgres: no lee nada.
+create or replace function public.fn_banco_no_tarjeta(p_cuenta_tipo text, p_tipo text, p_cheque text, p_dn text)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select coalesce(p_cuenta_tipo, '') = 'banco'
+         and upper(btrim(coalesce(p_tipo, ''))) not in ('POS', 'ATM')
+         and ((coalesce(p_dn, '') ~ '(^| )ZELLE( |$)' and coalesce(p_dn, '') !~ '(^| )(CARD|CHECKCARD|POS|PURCHASE)( |$)')
+              or coalesce(p_dn, '') ~ '(^| )ORIG CO NAME( |$)'
+              or (upper(btrim(coalesce(p_tipo, ''))) = 'CHECK' and btrim(coalesce(p_cheque, '')) ~ '^0*[1-9][0-9]*$')
+              or coalesce(p_dn, '') ~ '^(CHECK|CHEQUE) ?#? ?[0-9]{1,10}$')
+$$;
+revoke execute on function public.fn_banco_no_tarjeta(text, text, text, text) from public, anon, authenticated, service_role;
 
 -- EL DÍA DE LA COMPRA de un movimiento: el que dice el banco (DTUSER), o
 -- el «MM/DD» de su nota o su descripción (la débito de Chase no manda
@@ -12761,6 +12860,17 @@ revoke execute on function public.fn_banco_recibo_nombra(text, text, text) from 
 -- (procedencia.recibos_ya_en_libro). Con p_todos —la conciliación— el
 -- primero sí sale: ese dinero está dos veces. La regla de la suma se
 -- pregunta UNA vez por llamada, con todos los cargos juntos.
+-- (2-ene-2027, C-F59) EL MOVIMIENTO QUE YA TIENE SU GASTO UNIDO (una unión
+-- viva en puente_en_banco, de c3: el gasto de Operaciones sin foto que se
+-- unió al registro de ese cargo, C-F44) NO es «otro total» de otro recibo
+-- del mismo comercio: ya se sabe cuál es su gasto, y el recibo que entra es
+-- otra compra. Antes, al entrar UN recibo de un comercio quedaban con
+-- «llegó su recibo» todos los movimientos registrados a mano de ese comercio
+-- en esos días, también el que ya estaba unido, y el control «ningún ticket
+-- después de clasificar» (que lleva la misma regla, y cambia igual) salía en
+-- rojo sin que el gasto estuviera dos veces. Tampoco para la conciliación
+-- (p_todos). El del MISMO monto sí se sigue diciendo: ese puede ser la foto
+-- del gasto unido, anotada otra vez. Vale para cargos y para abonos.
 -- (Devuelve más columnas que la versión anterior: se quita antes.)
 drop function if exists public.fn_banco_tickets_llegados(text[], uuid);
 drop function if exists public.fn_banco_tickets_llegados(text[], uuid, boolean);
@@ -12780,7 +12890,10 @@ begin
   return query execute $q$
     with cl as materialized (
       -- (los cargos clasificados del alcance, una vez)
-      select m.id, m.cuenta, m.fecha, m.monto, m.fecha_transaccion, m.cheque, m.desc_norm, m.propuesta
+      select m.id, m.cuenta, m.fecha, m.monto, m.fecha_transaccion, m.cheque, m.desc_norm, m.propuesta,
+             -- (C-F59: ¿ya tiene su gasto unido? La unión vale mientras viva el asiento del registro)
+             exists (select 1 from puente_en_banco u
+                      where u.asiento_id = m.asiento_id and u.suelto_el is null and u.origen <> 'no') as unido
         from movimientos_banco m
        where m.estado = 'casado' and m.casado_clase = 'clasificado' and m.fecha >= (select fn_puente_corte())
   $q$
@@ -12879,6 +12992,8 @@ begin
       join cl m on m.cuenta = l.cuenta and m.fecha between l.fdoc - 3 and l.fdoc + 60
      where m.monto <> l.monto and sign(m.monto) = sign(l.monto)
        and fn_banco_comercio(l.proveedor, m.desc_norm)
+       -- (C-F59: el que ya tiene su gasto unido no es «otro total» de otro recibo de ese comercio)
+       and not m.unido
        and fn_banco_ventana(m.fecha, m.fecha_transaccion, m.cheque, l.fdoc, m.monto, false, null, null, null) = 'fuerte'
        and ($3 or not (coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (l.asiento_id::text || ':' || l.orden)))
        -- (si un ticket repartido suma ese cargo, sus partes no son «otro total»)
@@ -13832,9 +13947,18 @@ begin
          -- (los cargos que buscan su ticket, con el primer día en que pudo
          -- ser la compra; y las líneas libres de los recibos en sus cuentas
          -- y en sus días: las de otros meses no se juntan con nada)
+         -- (2-ene-2027, C-F59) Y, de cada cargo, si NO PUEDE SER UNA COMPRA CON
+         -- TARJETA (fn_banco_no_tarjeta: un Zelle, un ACH o un cheque de la
+         -- cuenta del banco; con la columna del cheque tal cual, no la del
+         -- pool, que también trae el número leído del texto), y de cada
+         -- línea, si su recibo se pagó CON TARJETA (lo dice su asiento:
+         -- procedencia.reglas.tarjeta, la tarjeta con que c3 lo contabilizó).
+         -- Entre esos dos el parecido de los montos no cuenta; el del nombre
+         -- del comercio, sí.
          pc as materialized
                (select p.id, p.cuenta, p.monto, p.fecha, string_to_array(coalesce(p.dn, ''), ' ') as pal,
-                       case when p.ftx is not null then least(p.ftx, p.fecha) - 3 else p.fecha - 7 end as desde
+                       case when p.ftx is not null then least(p.ftx, p.fecha) - 3 else p.fecha - 7 end as desde,
+                       fn_banco_no_tarjeta(p.tipo, p.tipo_banco, (select mb.cheque from movimientos_banco mb where mb.id = p.id), p.dn) as nt
                   from pool p
                  where p.al and p.monto < 0 and p.id not in (select cv.mov from cv)),
          lr as materialized
@@ -13842,7 +13966,8 @@ begin
                        coalesce((select array_agg(w.w) from regexp_split_to_table(fn_banco_norm(rc.proveedor), ' ') as w(w)
                                   where length(w.w) >= 4
                                     and w.w not in ('THE', 'INC', 'LLC', 'CORP', 'STORE', 'SUPPLY', 'COMPANY', 'SERVICES')),
-                                '{}'::text[]) as pal
+                                '{}'::text[]) as pal,
+                       coalesce(jsonb_typeof(l.procedencia->'reglas'->'tarjeta') = 'object', false) as tj
                   from lin l
                   left join recibos rc on rc.id = (case when l.origen_id ~ '^-?[0-9]{1,18}$' then l.origen_id::bigint end)
                  where exists (select 1 from pc)
@@ -13855,7 +13980,7 @@ begin
                                 row_number() over (partition by p.id order by abs(l.monto - p.monto), l.fdoc, l.numero) as n
                            from pc p
                            join lr l on l.cuenta = p.cuenta and l.monto <> p.monto and l.fdoc between p.desde and p.fecha + 3
-                          where (abs(l.monto - p.monto) <= 0.12 * greatest(abs(l.monto), abs(p.monto))
+                          where ((abs(l.monto - p.monto) <= 0.12 * greatest(abs(l.monto), abs(p.monto)) and not (p.nt and l.tj))
                                  or l.pal && p.pal)
                             and not fn_banco_dijo_no(p.id, 'recibos', l.origen_id)) o
                   where o.n <= 3),
@@ -16410,6 +16535,11 @@ begin
        and l.fdoc between (case when m.fecha_transaccion is not null then least(m.fecha_transaccion, m.fecha) - 3 else m.fecha - 7 end)
                       and m.fecha + 3
        and fn_banco_otro_total(m.monto, m.desc_norm, l.monto, r.proveedor)
+       -- (2-ene-2027, C-F59: un Zelle, un ACH o un cheque de la cuenta del banco no es el cargo de un recibo pagado con tarjeta
+       -- por parecerse los montos; si el banco nombra a su comercio, sí se frena. Lo mismo que el motor, 12b)
+       and not (fn_banco_no_tarjeta(v_tipo, m.tipo_banco, m.cheque, m.desc_norm)
+                and coalesce(jsonb_typeof(l.procedencia->'reglas'->'tarjeta') = 'object', false)
+                and not fn_banco_comercio(r.proveedor, m.desc_norm))
        and (cardinality(v_rids) < 2 or l.origen_id <> all (v_rids::text[]))   -- (C-F47: sus propias partes no son «otro total»)
        and not fn_banco_dijo_no(m.id, l.origen_tabla, l.origen_id)            -- (ni el que el dueño ya dijo que es otra compra)
        and not (coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (l.asiento_id::text || ':' || l.orden))
@@ -22923,7 +23053,11 @@ begin
     with cl as materialized (
            select m.id, m.cuenta, m.fecha, m.monto, m.fecha_transaccion, m.descripcion, m.desc_norm, m.propuesta,
                   -- (el primer día en que pudo ser la compra)
-                  case when m.fecha_transaccion is not null then least(m.fecha_transaccion, m.fecha) - 3 else m.fecha - 7 end as desde
+                  case when m.fecha_transaccion is not null then least(m.fecha_transaccion, m.fecha) - 3 else m.fecha - 7 end as desde,
+                  -- (2-ene-2027, C-F59: ¿ya tiene su gasto unido? Entonces el recibo de otro total de ese comercio es otra compra,
+                  -- como en fn_banco_tickets_llegados)
+                  exists (select 1 from puente_en_banco u
+                           where u.asiento_id = m.asiento_id and u.suelto_el is null and u.origen <> 'no') as unido
              from movimientos_banco m
             where m.estado = 'casado' and m.casado_clase = 'clasificado' and m.fecha >= v_corte and m.fecha <= v_hasta),
          lib as materialized (
@@ -23008,6 +23142,7 @@ begin
                join cl m on m.cuenta = l.cuenta and m.fecha between l.fdoc - 3 and l.fdoc + 60
               where m.monto <> l.monto and sign(m.monto) = sign(l.monto)
                 and l.pal && string_to_array(coalesce(m.desc_norm, ''), ' ')
+                and not m.unido
                 and l.fdoc between m.desde and m.fecha + 3
                 and not (coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (l.asiento_id::text || ':' || l.orden))
                 and not exists (select 1 from no n where n.mov = m.id and n.recibo::text = l.origen_id)
@@ -24601,6 +24736,7 @@ comment on function public.fn_banco_dice_nomina(text, text)         is 'c6: ¿el
 comment on function public.fn_banco_suma(uuid[], bigint, boolean)  is 'c6: la regla de la suma (C-F47), que es de c17: la llama si está pegada; sin ella, nada. Interna.';
 comment on function public.fn_banco_dijo_no(uuid, text, text)      is 'c6: si el dueño dijo que ese recibo y ese movimiento son dos compras (C-F49). Interna.';
 comment on function public.fn_banco_recibo_nombra(text, text, text) is 'c6: si el banco nombra al proveedor de ese recibo (C-F50); sin c17, que tiene la regla, como siempre. Interna.';
+comment on function public.fn_banco_no_tarjeta(text, text, text, text) is 'c6 (C-F59): ¿este movimiento NO puede ser una compra con tarjeta? Recibe el tipo de la cuenta, el tipo que dice el banco, la columna del cheque tal cual y la descripción normalizada. Sí, solo en una cuenta del banco (en una tarjeta de crédito, nunca), si el banco no lo llama POS ni ATM y es: un Zelle (la palabra ZELLE, sin CARD, CHECKCARD, POS ni PURCHASE), un ACH («ORIG CO NAME»; el tipo DIRECTDEBIT solo, no) o un cheque (el tipo CHECK con su número en la columna del cheque, o una descripción que no es más que el cheque, «CHECK # 1234»; el tipo CHECK sin número, el número sin el tipo y un número de cheque dentro de un texto más largo, no). Ante la duda dice que no: el freno «otro total» sigue. Entre un movimiento de esos y un recibo pagado con tarjeta, el parecido de los montos no cuenta (el motor y fn_banco_clasificar); el del nombre del comercio, sí. Su copia para la Bandeja: fn_bandeja_no_tarjeta (c17). Interna.';
 comment on function public.fn_banco_papel_nomina()                  is 'c6: el papel de los asientos de la nómina de Gusto (c15: orígenes nomina_corridas y nomina_burden) para v_papel_fases, con sus cuatro columnas. Lee v_nomina_papel de c15 si está (sin c15, nada), con los permisos de quien mira: con el código del teléfono (o desde el SQL Editor), el papel de c15 tal cual; sin él, de cada asiento de la nómina dice que su papel es su nómina y que se ve con el código, sin cifras ni nombres. No es SECURITY DEFINER. La llama la vista, no conta.js.';
 
 

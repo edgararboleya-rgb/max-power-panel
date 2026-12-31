@@ -1036,6 +1036,25 @@ el libro.»
 Mientras no conteste, el control del banco lo dice en rojo («ningún ticket
 después de clasificar»). Es lo esperado y se quita al contestar.
 
+Con el arreglo del 2 de enero de 2027 puesto, un cargo que ya está unido a su
+gasto no sale aquí porque entre otro recibo del mismo comercio con otro total.
+Si el recibo es por el mismo monto, sí sale.
+
+**d) La tarjeta dice «Hay un recibo que se le parece, pero con otro
+total».** La app frena ese cargo para que el gasto no entre dos veces: cree
+que ese recibo puede ser el suyo, leído con otro total.
+
+- Si es su recibo: corrija el total del recibo en su obra (el lápiz) y, en la
+  Bandeja, toque «Casar otra vez».
+- Si de verdad es otra compra: regístrelo y escriba el porqué que la app pide.
+
+Con el arreglo del 2 de enero de 2027 puesto, un pago por **Zelle, por ACH o
+con cheque** que sale de la cuenta del banco ya no se frena por un recibo que
+se pagó **con tarjeta** solo porque los montos se parezcan: no pide motivo.
+Se sigue frenando si el banco nombra al comercio de ese recibo, y en las
+tarjetas de crédito no cambia nada. Después de pegar ese arreglo hay que
+tocar una vez «Casar otra vez», arriba en la Bandeja.
+
 ### 10.6. Un cheque devuelto
 
 Cómo se nota: el banco trae una salida por el monto de un cheque que usted

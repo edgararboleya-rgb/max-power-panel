@@ -1,0 +1,92 @@
+-- =====================================================================
+-- Arreglo del 2-ene-2027: UN ZELLE, UN ACH O UN CHEQUE NO ES EL CARGO DE
+-- UN RECIBO PAGADO CON TARJETA (C-F59). Pone al día el banco y la Bandeja,
+-- los dos a la vez. Va DESPUÉS del arreglo del 24-dic («un cargo que es la
+-- suma de varios gastos»): sin él no entra, y lo dice. Se pega ENTERO en el
+-- SQL Editor y se ejecuta (Run) de una vez. Pegarlo otra vez no cambia
+-- nada: dice «ya tenía».
+--
+-- ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes, poner lo
+-- nuevo, las marcas y comprobarlo), y detrás solo la consulta que enseña
+-- las filas. O entra todo, o nada. Por eso, si al editor le llega el texto
+-- cortado, no queda nada puesto: lo normal es que salga un error de
+-- sintaxis, en inglés (también cuando el corte cae a mitad de la consulta
+-- del final). Hay dos cortes que no dan error y dejan un «Success» sin
+-- ninguna fila: dentro de estos comentarios del principio (no se puso nada)
+-- y justo donde acaba el bloque (se puso todo y solo se perdió la consulta
+-- de las filas). Desde fuera no se distinguen, y da igual: SI SALE «Success»
+-- SIN FILAS, PEGA OTRA VEZ EL ARCHIVO ENTERO: él te dice si ya estaba puesto.
+--
+-- LO QUE HAY QUE VER: 8 filas, todas empezando por «ok:». Si sale otra
+-- cosa: un error en español dice él mismo qué hacer; con un «Success» sin
+-- filas se pega otra vez, entero; una fila que empieza por «NO:» o un error
+-- en inglés es parar y avisar (salvo el de «canceling statement», más abajo).
+--
+-- QUÉ TRAE
+--   1. UN ZELLE NO ES UNA COMPRA CON TARJETA. Un pago por Zelle, por ACH o
+--      con cheque desde la cuenta del banco se quedaba frenado («Hay un
+--      recibo que se le parece, pero con otro total») porque había un
+--      recibo de un monto parecido… que se había pagado con tarjeta, y
+--      registrarlo pedía escribir un motivo cada vez. Ya no: entre un pago
+--      así y un recibo pagado con tarjeta, que los montos se parezcan no
+--      cuenta. Si el banco NOMBRA al comercio del recibo, se sigue
+--      preguntando, como antes. En una tarjeta de crédito no cambia nada.
+--      Ante la duda se sigue frenando: solo cuenta el pago que dice
+--      «Zelle», el ACH como lo escribe el banco («ORIG CO NAME») y el
+--      cheque con su número.
+--   2. LO MISMO EN LA BANDEJA. La tarjeta de un Zelle ya no dice «Anotaste
+--      en Operaciones un gasto parecido…» por un gasto que se pagó con la
+--      tarjeta de esa cuenta, ni espera por un recibo de tarjeta de un
+--      total parecido.
+--   3. EL MOVIMIENTO QUE YA TIENE SU GASTO UNIDO NO SE SEÑALA OTRA VEZ.
+--      Cuando entraba otro recibo del mismo comercio, el banco señalaba con
+--      «llegó su recibo» también el movimiento que ya estaba unido a su
+--      gasto, y el control salía en rojo sin que hubiera nada dos veces.
+--      Ya no. El recibo por el MISMO monto sí se sigue diciendo.
+--
+-- NO REGISTRA NADA, NO UNE NADA Y NO DESHACE NADA: no toca ningún
+-- movimiento, asiento, recibo ni registro. Cambia funciones del banco y de
+-- la Bandeja y pone dos nuevas, que solo leen. Ninguna función nueva con
+-- permisos de dueño de la base, y ninguna para quien no tiene sesión. NO
+-- HACE FALTA PUBLICAR NI ACTUALIZAR LA APP: la de hoy sirve tal cual.
+--
+-- CÓMO LLEVA LAS FUNCIONES. Casi todas van enteras, tal cual están en
+-- c6-banco.sql y c17-bandeja.sql de hoy. Dos que son enormes y en las que
+-- cambian pocas líneas van «por tramos»: aquí están las líneas que
+-- cambian, y las demás las copia de la función que ya está en la base.
+-- Antes mira que esa función sea la del 24-dic, y después que haya quedado
+-- la de la capa de hoy, por su huella, como todas. Este archivo no se edita
+-- a mano: lo hace pruebas/conta/arreglo-enero-banco.py.
+--
+-- ANTES DE TOCAR NADA mira que la base esté como se espera: el arreglo del
+-- 24-dic puesto (o ya este), cada función que cambia tal como la dejó su
+-- último pegado, las huellas del banco y del libro selladas, sus
+-- protecciones en verde y, sin cambios, lo que dice quién es el dueño. Si
+-- no, se para con un error («NO se aplicó, no se tocó nada») y dice qué
+-- hacer. AL FINAL lo comprueba en la base, sella otra vez las huellas del
+-- banco y del libro, y cuenta, sin registrar nada, cuántos movimientos
+-- dejan de esperar por esto.
+--
+-- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
+-- espera»: no se tocó nada. Se vuelve a pegar en un minuto, mejor con la
+-- app cerrada; si vuelve a salir, avisa.
+--
+-- SI SALE UN ERROR EN INGLÉS QUE EMPIEZA POR «canceling statement»: tampoco
+-- se aplicó nada (la base cortó el pegado fuera del bloque, donde no se
+-- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
+-- salir, avisa.
+--
+-- SI LA PANTALLA SE QUEDA SIN CONEXIÓN O SE CIERRA A MEDIAS: la base o lo
+-- acaba entero o no pone nada, nunca la mitad. Pega otra vez el archivo
+-- entero: él dice si ya estaba puesto.
+--
+-- CUÁNDO NO PEGAR: de 5:55 a 6:50 de la mañana, ni de 3:45 a 4:05 de la
+-- tarde, hora de Miami (a esas horas la base trabaja sola). Si una de esas
+-- tareas arranca mientras se pega, puede negarse con «algo de lo guardado
+-- cambió mientras se pegaba»: no se aplicó nada, y se pega otra vez.
+--
+-- DESPUÉS DE PEGARLO, en la misma sentada: en la app, en la Bandeja del
+-- banco, tocar «Casar otra vez», arriba. Así los movimientos que esperaban
+-- frenados se miran otra vez con la regla nueva (la última fila lo
+-- recuerda).
+-- =====================================================================

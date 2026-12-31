@@ -1,5 +1,5 @@
 -- =====================================================================
--- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 3 (marca 2026122401).
+-- C6 · EL BANCO — c6-banco.sql, PARTE 2 DE 3 (marca 2027010201).
 -- GENERADA por pruebas/conta/partir-c6.py desde docs/conta/c6-banco.sql:
 -- no se edita a mano. Es lo mismo que el archivo entero, en 3 pegados,
 -- para cuando el SQL Editor de Supabase no deja pegarlo de una vez. La
@@ -18,7 +18,7 @@
 set local lock_timeout = '500ms';
 
 -- LA GUARDA de la parte 2 de 3: antes tiene que estar pegada, de ESTA
--- versión (su fn_banco_version() dice 2026122401), la parte 1. Lo dice el
+-- versión (su fn_banco_version() dice 2027010201), la parte 1. Lo dice el
 -- comentario de esa función: la última parte pegada; o el de siempre, si el
 -- archivo entero (o todas sus partes) ya se pegó, y entonces las huellas
 -- selladas del banco son las de ahora (si no lo son, algo se pegó a medias
@@ -35,11 +35,11 @@ begin
     execute 'select public.fn_banco_version()' into v_ver;
     v_com := obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc');
   end if;
-  if v_ver is distinct from 2026122401 then
+  if v_ver is distinct from 2027010201 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 2 de 3) NO se aplicó, no se tocó nada: antes van las partes de esta misma versión '
-                       '(marca 2026122401), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
+                       '(marca 2027010201), en orden, y la base tiene %s. Pega c6-banco-parte1.sql y las siguientes; o el '
                        'archivo entero, c6-banco.sql.',
                        case when v_ver is null then 'el banco sin pegar' else 'el banco de la marca ' || v_ver end);
   end if;
@@ -53,13 +53,13 @@ begin
     end if;
     v_paso := case when v_entero then 3 end;
   else
-    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2026122401\)\. '))[1]::int;
+    v_paso := (regexp_match(v_com, '^c6-banco\.sql A MEDIAS: pegada la parte ([0-9]+) de 3 \(marca 2027010201\)\. '))[1]::int;
   end if;
   if v_paso is null or v_paso < 1 then
     raise exception using
       errcode = 'MX000',
       message = format('c6-banco (parte 2 de 3) NO se aplicó, no se tocó nada: antes va la parte %s de esta misma versión '
-                       '(marca 2026122401); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
+                       '(marca 2027010201); %s. Pega las partes en orden, desde esa; o el archivo entero, c6-banco.sql.',
                        coalesce(v_paso + 1, 1),
                        case when v_paso is not null then 'la última pegada es la ' || v_paso
                             when v_com = 'c6: la marca de esta versión del banco (AAAAMMDDNN).' then 'el banco no está entero (sus huellas no son las que se sellaron)'
@@ -2762,6 +2762,17 @@ revoke execute on function public.fn_banco_recibo_nombra(text, text, text) from 
 -- (procedencia.recibos_ya_en_libro). Con p_todos —la conciliación— el
 -- primero sí sale: ese dinero está dos veces. La regla de la suma se
 -- pregunta UNA vez por llamada, con todos los cargos juntos.
+-- (2-ene-2027, C-F59) EL MOVIMIENTO QUE YA TIENE SU GASTO UNIDO (una unión
+-- viva en puente_en_banco, de c3: el gasto de Operaciones sin foto que se
+-- unió al registro de ese cargo, C-F44) NO es «otro total» de otro recibo
+-- del mismo comercio: ya se sabe cuál es su gasto, y el recibo que entra es
+-- otra compra. Antes, al entrar UN recibo de un comercio quedaban con
+-- «llegó su recibo» todos los movimientos registrados a mano de ese comercio
+-- en esos días, también el que ya estaba unido, y el control «ningún ticket
+-- después de clasificar» (que lleva la misma regla, y cambia igual) salía en
+-- rojo sin que el gasto estuviera dos veces. Tampoco para la conciliación
+-- (p_todos). El del MISMO monto sí se sigue diciendo: ese puede ser la foto
+-- del gasto unido, anotada otra vez. Vale para cargos y para abonos.
 -- (Devuelve más columnas que la versión anterior: se quita antes.)
 drop function if exists public.fn_banco_tickets_llegados(text[], uuid);
 drop function if exists public.fn_banco_tickets_llegados(text[], uuid, boolean);
@@ -2781,7 +2792,10 @@ begin
   return query execute $q$
     with cl as materialized (
       -- (los cargos clasificados del alcance, una vez)
-      select m.id, m.cuenta, m.fecha, m.monto, m.fecha_transaccion, m.cheque, m.desc_norm, m.propuesta
+      select m.id, m.cuenta, m.fecha, m.monto, m.fecha_transaccion, m.cheque, m.desc_norm, m.propuesta,
+             -- (C-F59: ¿ya tiene su gasto unido? La unión vale mientras viva el asiento del registro)
+             exists (select 1 from puente_en_banco u
+                      where u.asiento_id = m.asiento_id and u.suelto_el is null and u.origen <> 'no') as unido
         from movimientos_banco m
        where m.estado = 'casado' and m.casado_clase = 'clasificado' and m.fecha >= (select fn_puente_corte())
   $q$
@@ -2880,6 +2894,8 @@ begin
       join cl m on m.cuenta = l.cuenta and m.fecha between l.fdoc - 3 and l.fdoc + 60
      where m.monto <> l.monto and sign(m.monto) = sign(l.monto)
        and fn_banco_comercio(l.proveedor, m.desc_norm)
+       -- (C-F59: el que ya tiene su gasto unido no es «otro total» de otro recibo de ese comercio)
+       and not m.unido
        and fn_banco_ventana(m.fecha, m.fecha_transaccion, m.cheque, l.fdoc, m.monto, false, null, null, null) = 'fuerte'
        and ($3 or not (coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (l.asiento_id::text || ':' || l.orden)))
        -- (si un ticket repartido suma ese cargo, sus partes no son «otro total»)
@@ -3833,9 +3849,18 @@ begin
          -- (los cargos que buscan su ticket, con el primer día en que pudo
          -- ser la compra; y las líneas libres de los recibos en sus cuentas
          -- y en sus días: las de otros meses no se juntan con nada)
+         -- (2-ene-2027, C-F59) Y, de cada cargo, si NO PUEDE SER UNA COMPRA CON
+         -- TARJETA (fn_banco_no_tarjeta: un Zelle, un ACH o un cheque de la
+         -- cuenta del banco; con la columna del cheque tal cual, no la del
+         -- pool, que también trae el número leído del texto), y de cada
+         -- línea, si su recibo se pagó CON TARJETA (lo dice su asiento:
+         -- procedencia.reglas.tarjeta, la tarjeta con que c3 lo contabilizó).
+         -- Entre esos dos el parecido de los montos no cuenta; el del nombre
+         -- del comercio, sí.
          pc as materialized
                (select p.id, p.cuenta, p.monto, p.fecha, string_to_array(coalesce(p.dn, ''), ' ') as pal,
-                       case when p.ftx is not null then least(p.ftx, p.fecha) - 3 else p.fecha - 7 end as desde
+                       case when p.ftx is not null then least(p.ftx, p.fecha) - 3 else p.fecha - 7 end as desde,
+                       fn_banco_no_tarjeta(p.tipo, p.tipo_banco, (select mb.cheque from movimientos_banco mb where mb.id = p.id), p.dn) as nt
                   from pool p
                  where p.al and p.monto < 0 and p.id not in (select cv.mov from cv)),
          lr as materialized
@@ -3843,7 +3868,8 @@ begin
                        coalesce((select array_agg(w.w) from regexp_split_to_table(fn_banco_norm(rc.proveedor), ' ') as w(w)
                                   where length(w.w) >= 4
                                     and w.w not in ('THE', 'INC', 'LLC', 'CORP', 'STORE', 'SUPPLY', 'COMPANY', 'SERVICES')),
-                                '{}'::text[]) as pal
+                                '{}'::text[]) as pal,
+                       coalesce(jsonb_typeof(l.procedencia->'reglas'->'tarjeta') = 'object', false) as tj
                   from lin l
                   left join recibos rc on rc.id = (case when l.origen_id ~ '^-?[0-9]{1,18}$' then l.origen_id::bigint end)
                  where exists (select 1 from pc)
@@ -3856,7 +3882,7 @@ begin
                                 row_number() over (partition by p.id order by abs(l.monto - p.monto), l.fdoc, l.numero) as n
                            from pc p
                            join lr l on l.cuenta = p.cuenta and l.monto <> p.monto and l.fdoc between p.desde and p.fecha + 3
-                          where (abs(l.monto - p.monto) <= 0.12 * greatest(abs(l.monto), abs(p.monto))
+                          where ((abs(l.monto - p.monto) <= 0.12 * greatest(abs(l.monto), abs(p.monto)) and not (p.nt and l.tj))
                                  or l.pal && p.pal)
                             and not fn_banco_dijo_no(p.id, 'recibos', l.origen_id)) o
                   where o.n <= 3),
@@ -6411,6 +6437,11 @@ begin
        and l.fdoc between (case when m.fecha_transaccion is not null then least(m.fecha_transaccion, m.fecha) - 3 else m.fecha - 7 end)
                       and m.fecha + 3
        and fn_banco_otro_total(m.monto, m.desc_norm, l.monto, r.proveedor)
+       -- (2-ene-2027, C-F59: un Zelle, un ACH o un cheque de la cuenta del banco no es el cargo de un recibo pagado con tarjeta
+       -- por parecerse los montos; si el banco nombra a su comercio, sí se frena. Lo mismo que el motor, 12b)
+       and not (fn_banco_no_tarjeta(v_tipo, m.tipo_banco, m.cheque, m.desc_norm)
+                and coalesce(jsonb_typeof(l.procedencia->'reglas'->'tarjeta') = 'object', false)
+                and not fn_banco_comercio(r.proveedor, m.desc_norm))
        and (cardinality(v_rids) < 2 or l.origen_id <> all (v_rids::text[]))   -- (C-F47: sus propias partes no son «otro total»)
        and not fn_banco_dijo_no(m.id, l.origen_tabla, l.origen_id)            -- (ni el que el dueño ya dijo que es otra compra)
        and not (coalesce(m.propuesta->'descartados', '[]'::jsonb) ? (l.asiento_id::text || ':' || l.orden))
@@ -7341,9 +7372,9 @@ grant  execute on function public.fn_banco_devolver(uuid, uuid, text) to authent
 -- base que esta parte se pegó (en el comentario de fn_banco_version; la
 -- última parte le devuelve el de siempre, como el archivo entero), para que
 -- la guarda de la siguiente lo compruebe.
-comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2026122401). Falta la parte 3.';
+comment on function public.fn_banco_version() is 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2027010201). Falta la parte 3.';
 select 'c6 · parte 2 de 3' as control,
-       public.fn_banco_version() = 2026122401
-         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2026122401). Falta la parte 3.' as ok,
-       to_jsonb('Pegada la parte 2 de 3 de c6-banco.sql (marca 2026122401). Ahora pega c6-banco-parte3.sql: hasta pegar '
+       public.fn_banco_version() = 2027010201
+         and obj_description(to_regprocedure('public.fn_banco_version()'), 'pg_proc') = 'c6-banco.sql A MEDIAS: pegada la parte 2 de 3 (marca 2027010201). Falta la parte 3.' as ok,
+       to_jsonb('Pegada la parte 2 de 3 de c6-banco.sql (marca 2027010201). Ahora pega c6-banco-parte3.sql: hasta pegar '
                 'la 3 el banco está a medias y su control lo dice en rojo.'::text) as detalle;

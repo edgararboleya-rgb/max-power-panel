@@ -220,6 +220,14 @@
 --   gastos de su montaje sumaban por casualidad el cargo de otro: un monto) y
 --   la 188 (dejaba escrito el fallo que C-F47 arregla). Con las capas de
 --   antes fallan la 1, la 26, la 188 y de la 208 a la 240.
+-- 2-ene-2027 (C-F59; 245 pruebas: de la 243 a la 245; piden c6 y c17 con la
+--   marca 2027010201, y la 1 espera esa marca). UN ZELLE, UN ACH O UN CHEQUE
+--   NO ES EL CARGO DE UN GASTO PAGADO CON TARJETA. La 243: la regla que lo
+--   dice es la copia, letra por letra, de la del banco. La 244: el recibo
+--   con foto pagado con tarjeta ya no frena en la Bandeja el Zelle, el ACH
+--   ni el cheque de la cuenta del banco; lo demás, sí. La 245: el gasto
+--   anotado SIN foto y pagado con tarjeta ya no «se parece» a un Zelle. La
+--   lista, delante de la 243. Con las capas de antes fallan la 1 y esas tres.
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -1104,7 +1112,7 @@ do $$
 declare
   v_obt text;
   v_esp text := 'nada falta | 4 tablas con RLS | 1 vista | funciones sin comentario c17: ninguna | ninguna SECURITY DEFINER | '
-                'configuración: 1 fila | marca 2026122401';
+                'configuración: 1 fila | marca 2027010201';
 begin
   begin
     perform pg_temp.b17_ser('editor');
@@ -17154,7 +17162,277 @@ begin
   insert into _pruebas values (242, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 242).
+-- =====================================================================
+-- (2-ene-2027, C-F59) UN ZELLE, UN ACH O UN CHEQUE NO ES EL CARGO DE UN
+-- GASTO PAGADO CON TARJETA: de la 243 a la 245. Piden c6 y c17 con la marca
+-- 2027010201; con las capas de antes fallan las tres (y la 1, por la marca).
+-- La 243: fn_bandeja_no_tarjeta es la copia, letra por letra, de la de c6, y
+-- contesta lo mismo en mil casos. La 244: el recibo CON foto pagado con
+-- tarjeta, de un total parecido, ya no frena en la Bandeja el Zelle, el ACH
+-- ni el cheque de la cuenta del banco (ni el aviso, ni lo que se nombra, ni
+-- la puerta al registrarlo); la compra con tarjeta, el que nombra a ese
+-- comercio y todo lo de una tarjeta de crédito, sí. La 245: el gasto anotado
+-- SIN foto (el «gemelo sin foto»): la tarjeta de un Zelle ya no dice
+-- «Anotaste en Operaciones un gasto parecido…» por un gasto pagado con la
+-- tarjeta de esa cuenta; y el Zelle que cuadra con SU gasto ya no espera por
+-- un recibo de tarjeta de un total parecido.
+-- Sus ayudantes:
+--   · b17_nt_montar(): lo de siempre, la tarjeta de crédito de prueba, y la
+--     débito ····9919 de la cuenta del banco de prueba; lo pagado con
+--     «debito» se contabiliza como tarjeta (así está en producción).
+--   · b17_nt_recibo(id, obra, total, proveedor): un recibo CON foto pagado
+--     con esa débito, que entra al libro por su puente.
+--   · b17_nt_como(mov): de un cargo pendiente, «el motivo de su propuesta,
+--     si la Bandeja avisa del recibo con otro total, cuántos recibos se
+--     nombran».
+--   · b17_nt_registra(mov): lo que contesta registrarlo, como el dueño, de
+--     pago a un subcontratista con su obra: «registrado» o «pide motivo».
+--   · b17_nt_gemelo(mov): «lo dice» si su tarjeta dice «Anotaste en
+--     Operaciones un gasto parecido…»; si no, «no lo dice».
+-- =====================================================================
+create or replace function pg_temp.b17_nt_montar() returns void language plpgsql as $$
+begin
+  perform pg_temp.b17_montar();
+  perform pg_temp.b17_tarjeta();
+  perform fn_tarjeta_alta('9919', pg_temp.b17('banco'), 'c17-pruebas: tarjeta de débito');
+  perform fn_mapeo_metodo_pago('debito', 'tarjeta');
+end $$;
+create or replace function pg_temp.b17_nt_recibo(p_id bigint, p_obra text, p_total numeric, p_prov text) returns bigint language plpgsql as $$
+begin
+  perform pg_temp.b17_ser('editor');
+  insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, num_recibo, metodo_pago, ultimos4)
+  overriding system value
+  values (p_id, p_obra, 'recibos/c17-pruebas/' || p_id || '.jpg', p_total, p_prov, 'c17-pruebas', 'leido', pg_temp.b17('dueno')::uuid,
+          (pg_temp.b17_d() + time '12:00') at time zone 'America/New_York', pg_temp.b17_d(), 'material', 'B17' || p_id, 'debito', '9919');
+  perform fn_puentes_correr();
+  return p_id;
+end $$;
+create or replace function pg_temp.b17_nt_como(p_mov uuid) returns text language plpgsql as $$
+declare
+  r jsonb := pg_temp.b17_rec(p_mov);
+  o jsonb;
+begin
+  perform pg_temp.b17_ser('dueno');
+  o := fn_bandeja_otros_recibos(p_mov);
+  perform pg_temp.b17_ser('editor');
+  return format('%s, %s, %s',
+    (select coalesce(m.estado_motivo, '-') from movimientos_banco m where m.id = p_mov),
+    case when r->>'aviso' like 'Hay un recibo que se le parece, pero con otro total.%' then 'avisa'
+         when r ? 'aviso' then 'OTRO AVISO: ' || left(r->>'aviso', 120) else 'no avisa' end,
+    case jsonb_array_length(coalesce(o, '[]'::jsonb)) when 0 then 'ninguno' when 1 then 'nombra ' || (o->0->>'recibo')
+         else jsonb_array_length(o) || ' RECIBOS' end);
+end $$;
+create or replace function pg_temp.b17_nt_registra(p_mov uuid) returns text language plpgsql as $$
+declare
+  r jsonb := pg_temp.b17_hacer(p_mov, 'contratista', jsonb_build_object('proyecto_id', 'b17-prueba-a'));
+begin
+  return case when (r->>'hecho')::boolean and (select m.estado = 'casado' and m.casado_clase = 'clasificado' from movimientos_banco m where m.id = p_mov)
+                   then 'registrado'
+              when r->>'codigo' = 'MX008' and (r->>'pide_motivo')::boolean and r->>'por_que' like 'Hay un recibo que se le parece, pero con otro total (%'
+                   then 'pide motivo'
+              else 'NO: ' || left(coalesce(r::text, 'nulo'), 300) end;
+end $$;
+create or replace function pg_temp.b17_nt_gemelo(p_mov uuid) returns text language plpgsql as $$
+declare
+  r jsonb := pg_temp.b17_rec(p_mov);
+  s jsonb;
+begin
+  perform pg_temp.b17_ser('dueno');
+  s := fn_bandeja_sin_foto(p_mov);
+  perform pg_temp.b17_ser('editor');
+  return case when r->>'aviso' like 'Anotaste en Operaciones un gasto parecido (%' and s->'cerca'->0->>'por' = 'otro_total' then 'lo dice'
+              when coalesce(r->>'aviso', '') not like 'Anotaste en Operaciones un gasto parecido%' and jsonb_array_length(coalesce(s->'cerca', '[]'::jsonb)) = 0
+                   then 'no lo dice'
+              else 'NO: ' || left(coalesce(r::text, 'nulo'), 200) || ' / ' || left(coalesce(s->'cerca', 'null'::jsonb)::text, 200) end;
+end $$;
+
+-- 243. (C-F59) LA COPIA DE LA REGLA DEL BANCO. La Bandeja no puede llamar a
+--      fn_banco_no_tarjeta (es interna de c6): fn_bandeja_no_tarjeta es su
+--      copia. Tienen que decir lo mismo siempre: el mismo cuerpo, letra por
+--      letra, y la misma respuesta en 1,008 casos (3 tipos de cuenta × 6
+--      tipos del banco × 4 columnas del cheque × 14 descripciones), de los
+--      que 98 son «sí» (todos, en la cuenta del banco). Y la de aquí la
+--      ejecuta el dueño con su sesión (authenticated), no anon ni
+--      service_role; es inmutable y no es SECURITY DEFINER.
+do $$
+declare
+  v_obt text;
+  v_nom text := '(C-F59) fn_bandeja_no_tarjeta es la copia de la regla del banco (fn_banco_no_tarjeta): el mismo cuerpo y la misma respuesta caso por caso; solo dice que sí de un Zelle, un ACH o un cheque de una cuenta del banco.';
+  v_esp text := 'el mismo cuerpo | 1008 casos, 0 distintos, 98 que sí, todos en la cuenta del banco | la ejecuta authenticated, no anon ni service_role; inmutable; no es SECURITY DEFINER';
+begin
+  begin
+    perform pg_temp.b17_ser('editor');
+    if to_regprocedure('public.fn_bandeja_no_tarjeta(text,text,text,text)') is null or to_regprocedure('public.fn_banco_no_tarjeta(text,text,text,text)') is null then
+      v_obt := 'NO ESTÁN las dos funciones';
+    else
+      select format('%s | %s casos, %s distintos, %s que sí, %s | ',
+               case when (select p.prosrc from pg_proc p where p.oid = 'public.fn_bandeja_no_tarjeta(text,text,text,text)'::regprocedure)
+                         = (select p.prosrc from pg_proc p where p.oid = 'public.fn_banco_no_tarjeta(text,text,text,text)'::regprocedure)
+                    then 'el mismo cuerpo' else 'EL CUERPO ES OTRO' end,
+               count(*), count(*) filter (where q.b is distinct from q.c), count(*) filter (where q.b),
+               case when count(*) filter (where q.b and q.cta is distinct from 'banco') = 0 then 'todos en la cuenta del banco' else 'ALGUNO FUERA DEL BANCO' end)
+        into v_obt
+        from (select k.cta, fn_bandeja_no_tarjeta(k.cta, t.tipo, h.cheque, fn_banco_norm(d.nombre)) as b,
+                     fn_banco_no_tarjeta(k.cta, t.tipo, h.cheque, fn_banco_norm(d.nombre)) as c
+                from (values ('banco'), ('tarjeta'), (null)) k(cta)
+                cross join (values ('DEBIT'), ('CHECK'), ('DIRECTDEBIT'), ('POS'), ('ATM'), (null)) t(tipo)
+                cross join (values (null), ('2051'), ('0'), ('884213')) h(cheque)
+                cross join (values ('Zelle payment to Zzperal Juan 18273645'), ('ORIG CO NAME:ZZ SEGUROS'), ('CHECK # 1042'), ('Check 1042'), ('CHECK 2051'),
+                                   ('CK 12 ZZ OTRA TIENDA MIAMI FL'), ('CHECK 21 ZZ GRILL MIAMI FL'), ('ZZ OTRA TIENDA 0423 MIAMI FL'),
+                                   ('ACH DEBIT ZZ LUZ Y FUERZA'), ('CARD PURCHASE ZZ OTRA TIENDA 9919'), ('CHECKCARD 1006 ZZ TIENDA DISTINTA'),
+                                   ('CARD PURCHASE ZELLE CAFE 9919'), ('ZELLEPAY ZZ TIENDA'), (null)) d(nombre)) q;
+      v_obt := v_obt || (select format('%s; %s; %s',
+                           case when has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute')
+                                     and not has_function_privilege('service_role', p.oid, 'execute')
+                                then 'la ejecuta authenticated, no anon ni service_role' else 'PERMISOS DISTINTOS' end,
+                           case when p.provolatile = 'i' then 'inmutable' else 'NO es inmutable' end,
+                           case when p.prosecdef then 'ES SECURITY DEFINER' else 'no es SECURITY DEFINER' end)
+                           from pg_proc p where p.oid = 'public.fn_bandeja_no_tarjeta(text,text,text,text)'::regprocedure);
+    end if;
+  exception when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (243, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 244. (C-F59) EL RECIBO CON FOTO PAGADO CON TARJETA. En el libro hay un
+--      recibo de $460.00 de «ZZ BDIECISIETE SUPPLY», pagado con la débito de
+--      la cuenta del banco. Tres cargos de esa cuenta de un monto parecido
+--      que no pueden ser de tarjeta —un Zelle, un cheque («CHECK # 1042»,
+--      como lo trae Plaid: sin su tipo ni su número aparte) y un ACH («ORIG
+--      CO NAME»)—: la Bandeja ya no avisa «Hay un recibo que se le parece…»,
+--      no se nombra ningún recibo y registrarlos no pide motivo. La compra
+--      con la tarjeta, y el Zelle que nombra a ese comercio, siguen como
+--      antes: aviso, el recibo nombrado y «pide motivo» (MX008). Y en la
+--      tarjeta de crédito, con un recibo pagado con ella, el Zelle, el ACH y
+--      el cheque también siguen como antes.
+do $$
+declare
+  v_obt text; mz uuid; mk uuid; ma uuid; mc uuid; mn uuid; tz uuid; ta uuid; tk uuid;
+  v_nom text := '(C-F59) UN RECIBO PAGADO CON TARJETA NO ES EL DE UN ZELLE, UN ACH O UN CHEQUE: en la cuenta del banco esos tres ya no esperan por un recibo de tarjeta de un total parecido (sin aviso, ningún recibo nombrado, se registran sin motivo); la compra con tarjeta y el que nombra al comercio, sí; y en una tarjeta de crédito, todos.';
+  v_esp text := 'el recibo: en el libro, pagado con tarjeta | '
+                'un Zelle: sin_ticket, no avisa, ninguno, registrado | un cheque: sin_ticket, no avisa, ninguno, registrado | un ACH: sin_ticket, no avisa, ninguno, registrado | '
+                'la compra con tarjeta: otro_total, avisa, nombra -1702441, pide motivo | el Zelle que nombra al comercio: otro_total, avisa, nombra -1702441, pide motivo | '
+                'en la tarjeta de crédito: un Zelle: otro_total, avisa, nombra -1702442, pide motivo; un ACH: otro_total, avisa, nombra -1702442, pide motivo; '
+                'un cheque: otro_total, avisa, nombra -1702442, pide motivo';
+begin
+  if pg_temp.b17_omitir(244, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_nt_montar();
+    perform pg_temp.b17_nt_recibo(-1702441, 'b17-prueba-a', 460.00, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_recibo(-1702442, 'b17-prueba-a', 460.00, 'ZZ BDIECISIETE SUPPLY');
+    v_obt := 'el recibo: ' || coalesce((select case when jsonb_typeof(a.procedencia->'reglas'->'tarjeta') = 'object'
+                                                          and exists (select 1 from asiento_lineas l where l.asiento_id = a.id and l.cuenta = pg_temp.b17('banco') and l.monto = -460.00)
+                                                     then 'en el libro, pagado con tarjeta' else 'EN EL LIBRO SIN TARJETA' end
+                                          from asientos a
+                                         where a.origen_tabla = 'recibos' and a.origen_id = '-1702441' and a.camino not in ('reverso', 'reverso_automatico')),
+                                       'NO ENTRÓ AL LIBRO');
+    mz := pg_temp.b17_mov('B17-244Z', -500.00, 'Zelle payment to Zzperal Juan 18273645');
+    mk := pg_temp.b17_mov('B17-244K', -455.00, 'CHECK # 1042');
+    ma := pg_temp.b17_mov('B17-244A', -470.00, 'ORIG CO NAME:ZZ SEGUROS', 'CO ENTRY DESCR:PREMIUM SEC:PPD');
+    mc := pg_temp.b17_mov('B17-244C', -492.20, 'CARD PURCHASE ZZ OTRA TIENDA 9919');
+    mn := pg_temp.b17_mov('B17-244N', -480.00, 'Zelle payment to ZZ BDIECISIETE SUPPLY');
+    tz := pg_temp.b17_mov('B17-244T', -500.00, 'Zelle payment to Zzperal Juan 18273645', null, '2100-9917');
+    ta := pg_temp.b17_mov('B17-244U', -470.00, 'ORIG CO NAME:ZZ SEGUROS', null, '2100-9917');
+    tk := pg_temp.b17_mov('B17-244V', -455.00, 'CHECK # 1042', null, '2100-9917');
+    v_obt := v_obt || format(' | un Zelle: %s | un cheque: %s | un ACH: %s | la compra con tarjeta: %s | el Zelle que nombra al comercio: %s | '
+                             'en la tarjeta de crédito: un Zelle: %s; un ACH: %s; un cheque: %s',
+      pg_temp.b17_nt_como(mz), pg_temp.b17_nt_como(mk), pg_temp.b17_nt_como(ma), pg_temp.b17_nt_como(mc), pg_temp.b17_nt_como(mn),
+      pg_temp.b17_nt_como(tz), pg_temp.b17_nt_como(ta), pg_temp.b17_nt_como(tk));
+    -- y registrarlos, uno por uno, como el dueño (al final: los que entran ya no esperan)
+    v_obt := regexp_replace(v_obt, '(un Zelle: [^|;]*?)( \|)', '\1, ' || pg_temp.b17_nt_registra(mz) || '\2');
+    v_obt := regexp_replace(v_obt, '(un cheque: [^|;]*?)( \|)', '\1, ' || pg_temp.b17_nt_registra(mk) || '\2');
+    v_obt := regexp_replace(v_obt, '(un ACH: [^|;]*?)( \|)', '\1, ' || pg_temp.b17_nt_registra(ma) || '\2');
+    v_obt := regexp_replace(v_obt, '(la compra con tarjeta: [^|;]*?)( \|)', '\1, ' || pg_temp.b17_nt_registra(mc) || '\2');
+    v_obt := regexp_replace(v_obt, '(el Zelle que nombra al comercio: [^|;]*?)( \|)', '\1, ' || pg_temp.b17_nt_registra(mn) || '\2');
+    v_obt := regexp_replace(v_obt, '(crédito: un Zelle: [^|;]*?)(;)', '\1, ' || pg_temp.b17_nt_registra(tz) || '\2');
+    v_obt := regexp_replace(v_obt, '(; un ACH: [^|;]*?)(;)', '\1, ' || pg_temp.b17_nt_registra(ta) || '\2');
+    v_obt := v_obt || ', ' || pg_temp.b17_nt_registra(tk);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (244, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 245. (C-F59) EL GASTO ANOTADO SIN FOTO (el «gemelo sin foto»). a) Un gasto
+--      de $465.00 anotado en Operaciones sin foto, pagado con la débito de
+--      la cuenta del banco. La tarjeta del Zelle, la del cheque y la del ACH
+--      de un monto parecido ya NO dicen «Anotaste en Operaciones un gasto
+--      parecido…»: un Zelle no es el cargo de un gasto pagado con tarjeta.
+--      La de la compra con tarjeta lo sigue diciendo; la del Zelle que
+--      nombra a ese comercio, también; y en la tarjeta de crédito, con un
+--      gasto pagado con ella, la del Zelle también. b) Un Zelle que cuadra
+--      con SU gasto (anotado sin foto, pagado por Zelle), habiendo en el
+--      libro un recibo de tarjeta de un total parecido: ya no dice «hay otro
+--      recibo esperando su cargo», no nombra ese recibo y «Así es» lo
+--      registra con su gasto; a la compra con tarjeta que cuadra con el
+--      suyo se le sigue diciendo, y registrarla pide motivo.
+do $$
+declare
+  v_obt text; mz uuid; mk uuid; ma uuid; mc uuid; mn uuid; mt uuid; me uuid; mp uuid; re jsonb; rp jsonb; he jsonb; hp jsonb;
+  v_nom text := '(C-F59) EL GASTO SIN FOTO PAGADO CON TARJETA NO «SE PARECE» A UN ZELLE: la tarjeta de un Zelle, un cheque o un ACH del banco ya no dice «Anotaste en Operaciones un gasto parecido…» por el total; la de la compra con tarjeta, la del que nombra al comercio y las de una tarjeta de crédito, sí. Y el Zelle que cuadra con su gasto ya no espera por un recibo de tarjeta de un total parecido.';
+  v_esp text := 'un Zelle: no lo dice | un cheque: no lo dice | un ACH: no lo dice | la compra con tarjeta: lo dice | el Zelle que nombra al comercio: lo dice | '
+                'en la tarjeta de crédito, un Zelle: lo dice | '
+                'el Zelle que cuadra con su gasto: no_es_compra, no nombra el recibo de tarjeta, «Así es» lo registra con su gasto | '
+                'la compra que cuadra con el suyo: otro_recibo_tienda, nombra -1702456, pide motivo';
+begin
+  if pg_temp.b17_omitir(245, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_nt_montar();
+    -- a) los que se parecen en el total
+    perform pg_temp.b17_sf(-1702451, 'b17-prueba-a', 465.00, 'ZZ BDIECISIETE SUPPLY', '9919');
+    update recibos set metodo_pago = 'debito' where id = -1702451;
+    perform fn_puente_recibo(-1702451, 'correr');
+    perform pg_temp.b17_sf(-1702452, 'b17-prueba-a', 613.27, 'ZZ BDIECISIETE SUPPLY');
+    mz := pg_temp.b17_mov('B17-245Z', -500.00, 'Zelle payment to Zzperal Juan 18273645');
+    mk := pg_temp.b17_mov('B17-245K', -455.00, 'CHECK # 1042');
+    ma := pg_temp.b17_mov('B17-245A', -470.00, 'ORIG CO NAME:ZZ SEGUROS', 'CO ENTRY DESCR:PREMIUM SEC:PPD');
+    mc := pg_temp.b17_mov('B17-245C', -492.20, 'CARD PURCHASE ZZ OTRA TIENDA 9919');
+    mn := pg_temp.b17_mov('B17-245N', -480.00, 'Zelle payment to ZZ BDIECISIETE SUPPLY');
+    mt := pg_temp.b17_mov('B17-245T', -615.00, 'Zelle payment to Zzperal Juan 18273645', null, '2100-9917');
+    v_obt := format('un Zelle: %s | un cheque: %s | un ACH: %s | la compra con tarjeta: %s | el Zelle que nombra al comercio: %s | en la tarjeta de crédito, un Zelle: %s',
+      pg_temp.b17_nt_gemelo(mz), pg_temp.b17_nt_gemelo(mk), pg_temp.b17_nt_gemelo(ma), pg_temp.b17_nt_gemelo(mc), pg_temp.b17_nt_gemelo(mn),
+      pg_temp.b17_nt_gemelo(mt));
+    -- b) el que cuadra con su gasto, con un recibo de tarjeta de un total parecido en el libro
+    perform pg_temp.b17_nt_recibo(-1702456, 'b17-prueba-a', 340.00, 'ZZ PLOMERIA PUERTO');
+    perform pg_temp.b17_sf(-1702453, 'b17-prueba-b', 333.33, 'ZZ PINTURAS LUNA', '');
+    update recibos set metodo_pago = 'zelle' where id = -1702453;
+    perform fn_puente_recibo(-1702453, 'correr');
+    perform pg_temp.b17_sf(-1702454, 'b17-prueba-b', 344.44, 'ZZ PINTURAS LUNA', '9919');
+    update recibos set metodo_pago = 'debito' where id = -1702454;
+    perform fn_puente_recibo(-1702454, 'correr');
+    me := pg_temp.b17_mov('B17-245E', -333.33, 'Zelle payment to Zzotro Luis 99887766');
+    mp := pg_temp.b17_mov('B17-245P', -344.44, 'CARD PURCHASE ZZ PINTURAS LUNA 9919');
+    re := pg_temp.b17_rec(me); rp := pg_temp.b17_rec(mp);
+    perform pg_temp.b17_ser('dueno');
+    v_obt := v_obt || format(' | el Zelle que cuadra con su gasto: %s, %s', fn_bandeja_sin_foto(me)->>'por',
+               case when not (re->'datos' ? 'otros_recibos') and re->>'porque' not like '%hay otro recibo esperando su cargo%'
+                         and re->'datos'->>'recibo' = '-1702453' and fn_bandeja_sin_foto(me)->'tienda' is null
+                    then 'no nombra el recibo de tarjeta' else 'NO: ' || left(re::text, 300) end);
+    v_obt := v_obt || format(' | la compra que cuadra con el suyo: %s, %s', fn_bandeja_sin_foto(mp)->>'por',
+               case when rp->'datos'->'otros_recibos' = '[-1702456]'::jsonb and rp->>'porque' like '%hay otro recibo esperando su cargo, con un total parecido («ZZ PLOMERIA PUERTO», $340.00 del %'
+                    then 'nombra -1702456' else 'NO: ' || left(rp::text, 300) end);
+    perform pg_temp.b17_ser('editor');
+    he := pg_temp.b17_hacer(me, 'gasto', re->'datos');
+    hp := pg_temp.b17_hacer(mp, 'gasto', (rp->'datos') - 'otros_recibos'::text);
+    v_obt := regexp_replace(v_obt, '( \| la compra que cuadra)',
+               case when (he->>'hecho')::boolean
+                         and (select a.procedencia->'recibos_sin_foto'->0->>'recibo' = '-1702453' from movimientos_banco m join asientos a on a.id = m.asiento_id where m.id = me)
+                    then ', «Así es» lo registra con su gasto' else ', NO: ' || left(he::text, 300) end || '\1');
+    v_obt := v_obt || case when hp->>'codigo' = 'MX008' and (hp->>'pide_motivo')::boolean then ', pide motivo' else ', NO: ' || left(hp::text, 300) end;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := coalesce(v_obt || ' ', '') || 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (245, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 245).
 do $$
 declare
   v_obt text;

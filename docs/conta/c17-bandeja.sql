@@ -801,6 +801,29 @@
 --   desde la 238, las compras distintas con el mismo número: esa respuesta vale
 --   para esos gastos con esos totales, y si cambian se vuelve a preguntar), y
 --   cambian la 26, la 143 y la 188; con muchos gastos, pruebas/conta/c17-volumen.sh.
+-- 2-ene-2027 (C-F59, marca 2027010201): UN ZELLE, UN ACH O UN CHEQUE NO ES EL
+-- CARGO DE UN GASTO PAGADO CON TARJETA. El banco (c6) ya no frena con «otro
+-- total» el Zelle, el ACH o el cheque de la cuenta del banco por parecerse su
+-- monto al de un recibo que se pagó con tarjeta; aquí cambian igual las tres
+-- copias de esa misma pregunta, y hay UNA función nueva. Ninguna tabla,
+-- permiso sobre tablas ni SECURITY DEFINER nuevos. Pide el banco de ese día
+-- (c6 con la marca 2027010201; los puentes, como antes, 2026122401).
+--   · fn_bandeja_no_tarjeta (NUEVA): la copia, letra por letra, de
+--     fn_banco_no_tarjeta de c6, que desde aquí no se puede llamar. Dice que
+--     sí solo en una cuenta del banco y solo de un Zelle, de un ACH («ORIG CO
+--     NAME») o de un cheque; ante la duda, no.
+--   · EL GASTO ANOTADO SIN FOTO QUE «SE LE PARECE» (fn_bandeja_sin_foto_de):
+--     la tarjeta de un Zelle ya no dice «Anotaste en Operaciones un gasto
+--     parecido…» por un gasto pagado con la tarjeta de esa cuenta, solo porque
+--     los totales se parecen. Si el banco nombra a ese comercio, lo sigue
+--     diciendo.
+--   · LO QUE LA PUERTA DEL BANCO VA A PREGUNTAR (fn_bandeja_sin_foto_lote y
+--     fn_bandeja_otros_recibos): el recibo pagado con tarjeta, de un total
+--     parecido, ya no se nombra para un Zelle, un ACH o un cheque; la puerta
+--     tampoco lo pregunta ya.
+--   En una tarjeta de crédito no cambia nada, y lo que se parece por el
+--   nombre del comercio se sigue diciendo siempre. Pruebas, de
+--   c17-pruebas.sql: de la 243 a la 245; cambia la 1 (la marca).
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -1100,9 +1123,11 @@ begin
   -- (23-dic, C-F44; 24-dic, C-F47) los puentes y el banco de hoy: la tabla del enlace y las puertas que casan un cargo con uno o con
   -- varios gastos son suyas. Va lo primero: con los de antes se dice qué pegar, y no el nombre de lo que les falta
   if to_regprocedure('public.fn_puente_version()') is not null and to_regprocedure('public.fn_banco_version()') is not null then
-    if fn_puente_version() < 2026122401 or fn_banco_version() < 2026122401 then
-      return format('c17 pide los puentes y el banco del 24-dic-2026 (c3-puentes.sql y c6-banco.sql con la marca 2026122401 o mayor; '
-                    'aquí están la %s y la %s): pégalos antes, en ese orden.', fn_puente_version(), fn_banco_version());
+    -- (2-ene-2027, C-F59) y el banco de ese día: lo que aquí se dice de «otro total» es lo que hace SU puerta desde entonces
+    if fn_puente_version() < 2026122401 or fn_banco_version() < 2027010201 then
+      return format('c17 pide los puentes del 24-dic-2026 y el banco del 2-ene-2027 (c3-puentes.sql con la marca 2026122401 o mayor y '
+                    'c6-banco.sql con la 2027010201 o mayor; aquí están la %s y la %s): pégalos antes, en ese orden.',
+                    fn_puente_version(), fn_banco_version());
     end if;
   end if;
   foreach v_x in array array['es_dueno()', 'fn_desde_editor()', 'fn_fecha_miami(timestamptz)',
@@ -1206,7 +1231,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026122401::bigint $$;
+as $$ select 2027010201::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -5026,6 +5051,39 @@ revoke execute on function public.fn_bandeja_no_compra(text, text, numeric, text
 grant  execute on function public.fn_bandeja_no_compra(text, text, numeric, text, text) to authenticated;
 comment on function public.fn_bandeja_no_compra(text, text, numeric, text, text) is 'c17: (C-F43, 24-dic) qué es un cargo que NO es una compra, en llano (un Zelle, un cheque, una transferencia, un pago de impuestos, un retiro o un adelanto de efectivo, intereses, un cargo del banco, una cuota, el pago de un préstamo…), por lo que escribe el banco y el tipo que manda; nulo si es una compra. Lo que no es una compra nunca entra solo ni se une solo a un gasto de Operaciones. Solo lee.';
 
+-- (2-ene-2027, C-F59) ¿ESTE MOVIMIENTO NO PUEDE SER UNA COMPRA CON TARJETA? Un
+-- Zelle, un ACH o un cheque que sale de la cuenta del banco no es el cargo de
+-- un recibo —o de un gasto anotado en Operaciones— que se pagó con tarjeta,
+-- por mucho que se parezcan los montos. ES LA COPIA, LETRA POR LETRA, de
+-- fn_banco_no_tarjeta (c6-banco.sql), que decide lo mismo para el freno «otro
+-- total» del banco y que no se puede llamar desde aquí (la Bandeja corre con
+-- la sesión del dueño, y esa es interna de c6). Sus casos, uno por uno, están
+-- en el comentario de aquella: falla hacia el freno (ante la duda dice que
+-- no), solo dice que sí en una cuenta del BANCO, y solo de un Zelle, de un
+-- ACH («ORIG CO NAME») o de un cheque (el tipo CHECK con su número, o una
+-- descripción que no es más que el cheque). Recibe el tipo de la cuenta
+-- ('banco' o 'tarjeta'), el tipo que dice el banco, la columna del cheque y
+-- la descripción normalizada. La prueba 243 de c17-pruebas.sql comprueba que
+-- las dos tienen el mismo cuerpo: si se cambia una, se cambia la otra.
+-- No es lo mismo que fn_bandeja_no_compra, de arriba (esa dice en llano qué
+-- es un cargo que no es una compra, para no registrarlo solo; es más ancha).
+create or replace function public.fn_bandeja_no_tarjeta(p_cuenta_tipo text, p_tipo text, p_cheque text, p_dn text)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select coalesce(p_cuenta_tipo, '') = 'banco'
+         and upper(btrim(coalesce(p_tipo, ''))) not in ('POS', 'ATM')
+         and ((coalesce(p_dn, '') ~ '(^| )ZELLE( |$)' and coalesce(p_dn, '') !~ '(^| )(CARD|CHECKCARD|POS|PURCHASE)( |$)')
+              or coalesce(p_dn, '') ~ '(^| )ORIG CO NAME( |$)'
+              or (upper(btrim(coalesce(p_tipo, ''))) = 'CHECK' and btrim(coalesce(p_cheque, '')) ~ '^0*[1-9][0-9]*$')
+              or coalesce(p_dn, '') ~ '^(CHECK|CHEQUE) ?#? ?[0-9]{1,10}$')
+$$;
+revoke execute on function public.fn_bandeja_no_tarjeta(text, text, text, text) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_no_tarjeta(text, text, text, text) to authenticated;
+comment on function public.fn_bandeja_no_tarjeta(text, text, text, text) is 'c17: (C-F59) ¿este movimiento NO puede ser una compra con tarjeta? La copia, letra por letra, de fn_banco_no_tarjeta (c6), que la Bandeja no puede llamar: sí, solo en una cuenta del banco y solo de un Zelle, de un ACH («ORIG CO NAME») o de un cheque (el tipo CHECK con su número, o una descripción que no es más que el cheque); ante la duda, no. Entre un movimiento de esos y un recibo o un gasto pagado con tarjeta, el parecido de los montos no cuenta; el del nombre del comercio, sí. Solo mira lo que le dan.';
+
 -- EL DÍA DE LA COMPRA, si el banco lo da: el que manda aparte, o el «MM/DD» que
 -- escribe en su descripción o en su nota, si cae en los diez días de antes. Si
 -- no lo da, nulo: no se inventa. (La misma cuenta que hace c6 para casar un
@@ -5509,17 +5567,25 @@ comment on function public.fn_bandeja_suma_huella(jsonb) is 'c17: la huella de l
 -- (el dueño ya dijo que no, o son de otro cargo que espera). `parecido`: el que
 -- entra solo porque su total se parece (el banco no nombra a su tienda): se dice
 -- así, y no que sea de esa tienda.
+-- (2-ene-2027, C-F59) Como la puerta del banco desde ese día: si el movimiento
+-- no puede ser una compra con tarjeta (un Zelle, un ACH o un cheque de la
+-- cuenta del banco: fn_bandeja_no_tarjeta) y el recibo se pagó con tarjeta (lo
+-- dice su asiento), el parecido del total no cuenta: ese recibo no se nombra.
+-- El de esa tienda (el banco la nombra), sí.
 create or replace function public.fn_bandeja_otros_recibos(p_movimiento uuid) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
 as $$
 declare
-  m movimientos_banco;
+  m    movimientos_banco;
+  v_nt boolean;
 begin
   select * into m from movimientos_banco where id = p_movimiento;
   if not found or m.monto >= 0 then
     return '[]'::jsonb;
   end if;
+  v_nt := fn_bandeja_no_tarjeta((select case when k.tipo = 'activo' and left(k.codigo, 2) = '10' then 'banco' else 'tarjeta' end
+                                   from cuentas k where k.codigo = m.cuenta), m.tipo_banco, m.cheque, m.desc_norm);
   return coalesce((
     select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('recibo', x.id, 'fecha', x.fecha, 'total', -l.monto, 'proveedor', x.proveedor,
              'parecido', case when not fn_bandeja_misma_tienda(x.proveedor, m.desc_norm) then true end,
@@ -5536,11 +5602,13 @@ begin
             offset 0) x
       join asiento_lineas l on l.asiento_id = x.contabilizado_en and l.cuenta = m.cuenta and l.monto < 0 and l.monto <> m.monto
      where not exists (select 1 from banco_casado_lineas bl where bl.asiento_id = l.asiento_id and bl.orden = l.orden and bl.vigente)
-       and (abs(l.monto - m.monto) <= 0.12 * greatest(abs(l.monto), abs(m.monto)) or fn_bandeja_misma_tienda(x.proveedor, m.desc_norm))), '[]'::jsonb);
+       and ((abs(l.monto - m.monto) <= 0.12 * greatest(abs(l.monto), abs(m.monto))
+             and not (v_nt and coalesce((select jsonb_typeof(a.procedencia->'reglas'->'tarjeta') = 'object' from asientos a where a.id = l.asiento_id), false)))
+            or fn_bandeja_misma_tienda(x.proveedor, m.desc_norm))), '[]'::jsonb);
 end $$;
 revoke execute on function public.fn_bandeja_otros_recibos(uuid) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_otros_recibos(uuid) to authenticated;
-comment on function public.fn_bandeja_otros_recibos(uuid) is 'c17: los recibos con foto de esa tienda (o parecidos), con otro total, que esperan su cargo en los días de este: lo que la puerta del banco nombraría al registrar una suma (C-F47). Solo lee.';
+comment on function public.fn_bandeja_otros_recibos(uuid) is 'c17: los recibos con foto de esa tienda (o parecidos), con otro total, que esperan su cargo en los días de este: lo que la puerta del banco nombraría al registrar una suma (C-F47). (C-F59) Como ella, no nombra el recibo pagado con tarjeta que solo se parece en el total si el movimiento es un Zelle, un ACH o un cheque de la cuenta del banco. Solo lee.';
 
 -- … y cómo se dicen: los que no están callados ni son de los gastos que se
 -- enseñan (p_menos), tres como mucho. «De esa tienda», solo si el banco la
@@ -5891,7 +5959,9 @@ begin
          select a.id as asiento_id, l.orden, l.cuenta, l.monto, a.numero, a.origen_tabla,
                 case when a.origen_tabla = 'recibos' and a.origen_id ~ '^-?[0-9]{1,18}$' then a.origen_id::bigint end as recibo,
                 coalesce(case when a.procedencia->>'fecha_documento' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-                              then (a.procedencia->>'fecha_documento')::date end, a.fecha_contable) as fdoc
+                              then (a.procedencia->>'fecha_documento')::date end, a.fecha_contable) as fdoc,
+                -- (2-ene-2027, C-F59) ¿ese recibo se pagó con tarjeta? Lo dice su asiento (la tarjeta con que c3 lo contabilizó)
+                coalesce(jsonb_typeof(a.procedencia->'reglas'->'tarjeta') = 'object', false) as tj
            from asiento_lineas l
            join asientos a on a.id = l.asiento_id
           where l.cuenta = any (array(select distinct s.mov_cuenta from suyos s)) and l.monto < 0
@@ -5919,7 +5989,10 @@ begin
                    from libres b
                    join recibos rb on rb.id = b.recibo
                   where b.cuenta = x.mov_cuenta and b.monto <> x.monto and b.fdoc between x.desde and x.mov_fecha + 3
-                    and (abs(b.monto - x.monto) <= 0.12 * greatest(abs(b.monto), abs(x.monto)) or fn_bandeja_misma_tienda(rb.proveedor, x.desc_norm))
+                    -- (2-ene-2027, C-F59: como la puerta, el parecido del total no cuenta entre un Zelle, un ACH o un cheque de la cuenta
+                    -- del banco y un recibo pagado con tarjeta; el de esa tienda, sí)
+                    and ((abs(b.monto - x.monto) <= 0.12 * greatest(abs(b.monto), abs(x.monto)) and not (x.nt and b.tj))
+                         or fn_bandeja_misma_tienda(rb.proveedor, x.desc_norm))
                     and not (coalesce(x.propuesta->'descartados', '[]'::jsonb) ? (b.asiento_id::text || ':' || b.orden))
                     -- (ni el que el dueño ya dijo que es otra compra: la puerta tampoco lo nombra)
                     and not exists (select 1 from puente_en_banco n where n.recibo_id = b.recibo and n.movimiento_id = x.mov and n.origen = 'no' and n.suelto_el is null)
@@ -5930,7 +6003,9 @@ begin
                                                                  else o.fecha - 7 end) and o.fecha + 3
                                             or (o.cheque ~ '^[0-9]+$' and ltrim(o.cheque, '0') <> '' and b.fdoc between o.fecha - 60 and o.fecha + 3)))) as tienda
            from (select distinct on (s.mov) s.mov, s.mov_cuenta, s.monto, s.mov_fecha, s.desc_norm, s.propuesta,
-                        case when s.mov_ftx is not null then least(s.mov_ftx, s.mov_fecha) - 3 else s.mov_fecha - 7 end as desde
+                        case when s.mov_ftx is not null then least(s.mov_ftx, s.mov_fecha) - 3 else s.mov_fecha - 7 end as desde,
+                        fn_bandeja_no_tarjeta((select case when k.tipo = 'activo' and left(k.codigo, 2) = '10' then 'banco' else 'tarjeta' end
+                                                 from cuentas k where k.codigo = s.mov_cuenta), s.tipo_banco, s.cheque, s.desc_norm) as nt
                    from suyos s order by s.mov) x),
        -- (lo que mira cada par se lee UNA vez para todos, y solo de los montos de esos cargos)
        -- LOS OTROS RECIBOS de esos montos que esperan un dato en la lista de c3 (lo que mira la puerta de c6); tcta: la cuenta de la
@@ -6139,7 +6214,10 @@ begin
                          metodo text, u4raw text, cat text, tcta text, con_cuenta boolean, pal text)),
          car as materialized (
            select mb.id, mb.monto, mb.fecha, mb.cuenta, mb.desc_norm, k.tipo,
-                  case when mb.fecha_transaccion is not null then least(mb.fecha_transaccion, mb.fecha) - 3 else mb.fecha - 7 end as desde
+                  case when mb.fecha_transaccion is not null then least(mb.fecha_transaccion, mb.fecha) - 3 else mb.fecha - 7 end as desde,
+                  -- (2-ene-2027, C-F59) ¿no puede ser una compra con tarjeta? (un Zelle, un ACH o un cheque de la cuenta del banco)
+                  fn_bandeja_no_tarjeta(case when k.tipo = 'activo' and left(k.codigo, 2) = '10' then 'banco' else 'tarjeta' end,
+                                        mb.tipo_banco, mb.cheque, mb.desc_norm) as nt
              from movimientos_banco mb
              left join cuentas k on k.codigo = mb.cuenta
             where mb.id = any (p_movimientos) and mb.estado = 'pendiente' and mb.monto < 0
@@ -6149,10 +6227,12 @@ begin
            select q.*,
                   -- (hace falta el nombre que escribe el banco: otro total —a 12 % o menos— que no es de la tarjeta de esta cuenta, o un
                   -- gasto mayor; nunca lo pagado en efectivo o a la cuenta del proveedor, ni lo de la tarjeta de otra cuenta)
+                  -- (2-ene-2027, C-F59: y el de la tarjeta de esta cuenta, si el cargo no puede ser de tarjeta —un Zelle, un ACH, un
+                  -- cheque—: por el total solo no se parecen; si el banco nombra a ese comercio, sí)
                   (q.estado <> 'anulado' and -q.total <> q.monto
                    and not (q.metodo in ('efectivo', 'cuenta_proveedor') or (q.u4raw is not null and not q.por_tarjeta))
-                   and not (q.casi and q.por_tarjeta) and (q.casi or q.total > abs(q.monto)) and q.pal <> '') as pide_nombre
-             from (select c.id as mov, c.monto, c.desc_norm, c.tipo, x.*,
+                   and not (q.casi and q.por_tarjeta and not q.nt) and (q.casi or q.total > abs(q.monto)) and q.pal <> '') as pide_nombre
+             from (select c.id as mov, c.monto, c.desc_norm, c.tipo, c.nt, x.*,
                           (x.u4raw is not null and coalesce(x.tcta = c.cuenta, false)) as por_tarjeta,
                           abs(x.total + c.monto) <= 0.12 * greatest(x.total, abs(c.monto)) as casi
                      from car c
@@ -6185,7 +6265,9 @@ begin
                            when not p.con_cuenta then 'sin_cuenta' end
                     when p.metodo in ('efectivo', 'cuenta_proveedor') or (p.u4raw is not null and not p.por_tarjeta) then null
                     -- (otro total de la tarjeta de esta cuenta o del mismo comercio; o un gasto mayor del mismo comercio)
-                    when p.casi and p.por_tarjeta then 'otro_total'
+                    -- (C-F59: el de la tarjeta, no si el cargo es un Zelle, un ACH o un cheque del banco: ese pide el nombre, y basta con
+                    -- lo que le basta a la puerta del banco, una palabra del comercio en lo que escribe el banco)
+                    when p.casi and p.por_tarjeta and (not p.nt or fn_bandeja_misma_tienda(p.proveedor, p.desc_norm)) then 'otro_total'
                     when p.pide_nombre and (p.desc_norm, p.pal) in (select n.desc_norm, n.pal from casa n)
                          then case when p.casi then 'otro_total' else 'parte' end
                   end as por
@@ -6218,7 +6300,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_sin_foto_de(uuid[], jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_sin_foto_de(uuid[], jsonb) to authenticated;
-comment on function public.fn_bandeja_sin_foto_de(uuid[], jsonb) is 'c17: (C-F43, 23-dic) lo de UNOS cargos dentro de un lote de la regla (fn_bandeja_sin_foto_lote): {id del cargo: {estrictos, unico, por, cerca (lo que se le parece y no se une, con su razón)}}, solo de los que tienen algo. No lee los gastos otra vez: es lo que la tarjeta enseña; lo que se registra lo mira la validación en el momento. (C-F47) Con sumas, sumas_clase y entra_el si varios gastos suman ese cargo.';
+comment on function public.fn_bandeja_sin_foto_de(uuid[], jsonb) is 'c17: (C-F43, 23-dic) lo de UNOS cargos dentro de un lote de la regla (fn_bandeja_sin_foto_lote): {id del cargo: {estrictos, unico, por, cerca (lo que se le parece y no se une, con su razón)}}, solo de los que tienen algo. No lee los gastos otra vez: es lo que la tarjeta enseña; lo que se registra lo mira la validación en el momento. (C-F47) Con sumas, sumas_clase y entra_el si varios gastos suman ese cargo. (C-F59) El gasto pagado con la tarjeta de esa cuenta que solo se parece en el total no se dice de un Zelle, un ACH o un cheque del banco (fn_bandeja_no_tarjeta); si el banco nombra a su comercio, sí.';
 
 create or replace function public.fn_bandeja_sin_foto(p_movimiento uuid default null) returns jsonb
 language plpgsql stable

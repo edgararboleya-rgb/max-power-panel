@@ -1,0 +1,5 @@
+-- ---------------------------------------------------------------------
+-- 3 · LA BANDEJA (c17): lo de la c17-bandeja.sql de hoy, en su orden: lo
+--     que pide tener debajo, la copia de la regla nueva, los recibos que la
+--     puerta del banco nombraría y el gasto sin foto que «se le parece».
+-- ---------------------------------------------------------------------
