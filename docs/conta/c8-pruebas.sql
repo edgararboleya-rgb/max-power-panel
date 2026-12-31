@@ -7,9 +7,11 @@
 -- la confianza calibrada y «fuerte», «¿De qué obra?» en la bandeja, la
 -- rutina, la alarma 74 y el marcador del mes, 33 a 38).
 -- 5-dic-2026 (C-F3: la 39, el candado del prestamista en la puerta de c8).
+-- 2-ene-2027 (C-F63: la 40, las propuestas que ya no hacen falta se cierran
+-- solas; lo de dos sesiones a la vez, en pruebas/conta/c8-concurrencia.sh).
 --
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c8-contador.sql,
--- pegar este archivo entero → Run. Sale la tabla _pruebas: 39 filas, todas
+-- pegar este archivo entero → Run. Sale la tabla _pruebas: 40 filas, todas
 -- con ok = true. Si el editor se cansa antes del final, la corrida sigue en
 -- el servidor y se lee después en pruebas.c8_resultado (ver el final).
 -- En el banco de pruebas (Postgres 17 en el puerto 5433, con la cadena
@@ -134,7 +136,14 @@
 -- ella): sin ella todo entra como siempre; con ella, lo que frena no entra
 -- por «Así es» ni por «Según yo» con su motivo (MX008 con su texto; el
 -- movimiento sigue pendiente, la propuesta también, ninguna regla
--- aprendida) y lo que no frena entra igual; y (la
+-- aprendida) y lo que no frena entra igual; LAS PROPUESTAS QUE YA NO HACEN
+-- FALTA (40, C-F63): la rutina deja caducada, con su nota en llano, la
+-- propuesta de un cargo que ya no espera (casado con su gasto, contestado a
+-- mano o ignorado; y la aprobada cuyo registro se deshizo después), también
+-- apagada o con el contador apagado; no toca la del cargo que sigue
+-- esperando, ni la aprobada viva, ni la que Edgar rechazó; mal configurada
+-- (MX009) no deja nada a medias; el cuadre 64 deja de contar la del cargo
+-- que ya no espera, y nada más cambia; y (la
 -- 25) que al final c2 (fn_verificar_cadena), c3, c6 (fn_banco_control) y
 -- c4 (fn_estados_control, salvo lo que ya estaba en rojo ANTES de empezar,
 -- que la prueba dice: en el banco, «cuadre: apertura en el libro», que no
@@ -2965,6 +2974,256 @@ begin
     when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   insert into _pruebas values (39, '(C-F3) el candado del prestamista en la puerta de c8: fn_contador_clasificar pregunta a la Bandeja nueva (fn_bandeja_freno_c8, aquí de mentira) antes de tocar nada: sin ella todo entra como siempre; lo que frena no entra por «Así es» ni por «Según yo» con su motivo (MX008 con su texto, el movimiento y la propuesta siguen pendientes, ninguna regla aprendida); lo que no frena entra igual',
+    c_esp, v_obt, v_obt = c_esp);
+end $$;
+
+
+-- 40. (C-F63, 2-ene-2027) LAS PROPUESTAS QUE YA NO HACEN FALTA SE CIERRAN
+--     SOLAS. Un cargo con su propuesta esperando se resuelve por otro camino
+--     y la propuesta se quedaba «pendiente» para siempre (y el cuadre 64 la
+--     contaba el día que su obra se terminaba, sin tarjeta donde resolverla).
+--     Desde hoy la rutina (fn_contador_programado), lo primero que hace, la
+--     deja «caducada» con su nota en llano. Cargos inventados «C8 PRUEBA
+--     ZANCUDO …», por las puertas de verdad de c6 en nombre del dueño:
+--       a. LA RUTINA MAL CONFIGURADA (encendida, con un cargo esperando a la
+--          IA y sin funcion_url): MX009 como siempre, y NADA a medias: el
+--          error deshace también el cierre;
+--       b. APAGADA (rutina_activa = false): no llama a nadie y cierra:
+--          · el cargo que casó con su gasto ya en el libro (la puerta con la
+--            que la Bandeja cruza un cargo con su gasto: fn_banco_casar_con);
+--          · el que el dueño contestó a mano en Banco (fn_banco_clasificar);
+--          · el que quedó ignorado (fn_banco_ignorar): su nota lo dice así, y
+--            conserva detrás la nota que ya traía;
+--          · EL CASO HERMANO: la aprobada cuyo registro se deshizo después
+--            («des-casar») y cuyo cargo quedó ignorado, o se contestó a mano;
+--       c. LO QUE NO TOCA: la del cargo que sigue esperando; la aprobada con
+--          su asiento vivo; la que Edgar rechazó (de un cargo ya ignorado); y
+--          la aprobada cuyo registro se deshizo y cuyo cargo VUELVE A ESPERAR
+--          (esa la resuelve su tarjeta: al contestarla por la puerta de c8,
+--          se cierra sola, como siempre);
+--       d. no firma por Edgar (ni aprobado_por, ni motivo_edgar, ni asiento:
+--          como estaban), no cuenta como un rechazo, y la segunda pasada no
+--          cambia nada;
+--       e. EL CUADRE 64, con la obra propuesta ya terminada: mientras los dos
+--          cargos esperan cuenta las dos; ignorado uno, solo la del que
+--          espera (antes de que la rutina pase y después); y el 60 deja de
+--          contar a las dos hermanas (queda la del cargo que volvió a esperar);
+--       f. CON EL CONTADOR APAGADO y la rutina encendida, también cierra;
+--       g. si el cargo ignorado VUELVE a la Bandeja, la propuesta sigue
+--          caducada con su nota y el cargo vuelve a ser candidato para la IA;
+--       h. NADA MÁS CAMBIA: ninguna otra propuesta, ningún movimiento, ningún
+--          asiento, ni las reglas, ni las ráfagas, ni la configuración.
+--     Dos sesiones a la vez (un rechazo a medias y la rutina; el
+--     interbloqueo que tenía el UPDATE directo) no caben en una sola sesión:
+--     pruebas/conta/c8-concurrencia.sh.
+create or replace function pg_temp.c8_banco(p_sql text) returns text language plpgsql as $$
+declare
+  v_claims text := current_setting('request.jwt.claims', true);
+  v_sub    text := current_setting('request.jwt.claim.sub', true);
+  v        text;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.c8('dueno'), 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', pg_temp.c8('dueno'), true);
+  execute p_sql into v;
+  perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
+  perform set_config('request.jwt.claim.sub', coalesce(v_sub, ''), true);
+  return v;
+end $$;
+-- cómo quedó la última propuesta de un cargo de la 40: su estado y su nota (con la fecha de hoy tapada)
+create or replace function pg_temp.c8_t40(p_id text) returns text language sql as $$
+  select q.estado || coalesce(' «' || replace(q.nota, pg_temp.c8('hoy'), 'HOY') || '»', '') from pg_temp.c8_ultima(p_id) q
+$$;
+do $$
+declare
+  v_obt text; v_l uuid; v_r jsonb; v_x text; v_as uuid; v_est text; v_ll boolean; v_antes bigint := 0; v_desp bigint := 0; v_id bigint;
+  v_a text; v_b text; v_c text; v_d text; v_e text; v_f text; v_g text; v_h text;
+  v_mG uuid; v_mH uuid; v_mI uuid; v_mW uuid; v_mS1 uuid; v_mS2 uuid; v_mV uuid; v_mL uuid; v_mR uuid; v_mC uuid;
+  v_pV uuid; v_pS1 uuid; v_pS2 uuid;
+  v_mias uuid[]; v_otras uuid[]; v_f0 text; v_f1 text; v_f2 text; v_m0 text; v_m1 text; v_firma0 text; v_firma1 text;
+  v_640 bigint; v_641 bigint; v_642 bigint; v_643 bigint; v_600 bigint; v_601 bigint; v_602 bigint; v_603 bigint; v_rech0 bigint;
+  v_dia date := pg_temp.c8('d')::date; v_oa text := pg_temp.c8('obra'); v_du uuid := pg_temp.c8('dueno')::uuid;
+  c_reg constant text := 'este cargo ya quedó registrado por otro camino; la propuesta ya no hace falta';
+  c_ign constant text := 'este cargo quedó como ignorado en Banco (no se registra); la propuesta ya no hace falta';
+  c_des constant text := 'lo que se registró con esta propuesta se deshizo después, y ';
+  c_esp constant text :=
+       'mal configurada: MX009 (dice funcion_url), cerradas 0 | '
+    || 'apagada: nada, sin llamar a nadie | '
+    || 'casado con su gasto: caducada «HOY: ' || c_reg || '» | '
+    || 'contestado a mano: caducada «HOY: ' || c_reg || '» | '
+    || 'ignorado: caducada «HOY: ' || c_ign || ' (su nota de antes: c8-pruebas: una nota de antes)» | '
+    || 'aprobada, deshecha e ignorado: caducada «HOY: ' || c_des || c_ign || '» | '
+    || 'aprobada, deshecha y contestado a mano: caducada «HOY: ' || c_des || c_reg || '» | '
+    || 'no toca: la que espera pendiente, la aprobada viva aprobada, la rechazada rechazada, la deshecha que vuelve a esperar aprobada | '
+    || 'sin firmar por Edgar: sí; rechazadas +0; segunda pasada: nada cambia | '
+    || 'el 64 con la obra terminada: +2 esperando los dos, +1 ignorado uno, +1 después de la pasada; el 60: +3 antes, +1 después, +0 al contestar su tarjeta (caducada) | '
+    || 'con el contador apagado: nada, caducada «HOY: ' || c_ign || '» | '
+    || 'el cargo vuelve a la Bandeja: pendiente, propuesta caducada, candidato otra vez | '
+    || 'nada más cambió: las demás propuestas igual, los movimientos igual, asientos +0, reglas +0, ráfagas +0';
+begin
+  begin
+    perform pg_temp.c8_montar();
+    perform pg_temp.c8_al_dia();
+    perform pg_temp.c8_solo_mis_reglas();
+    perform pg_temp.c8_sin_pistas();
+    -- (lo REAL que la rutina cerraría —en producción puede haberlo: propuestas de cargos que ya no esperan— se cierra antes de
+    -- empezar, aquí dentro, con la rutina apagada: así todo lo que se mide después es de esta prueba. Se deshace con ella)
+    update contador_config set rutina_activa = false where id = 1;
+    perform fn_contador_programado();
+    -- (el 64 y el 60 de antes, con la obra A terminada: lo real que ya contaran no es de esta prueba)
+    select p.estado into v_est from proyectos p where p.id = v_oa;
+    update proyectos set estado = 'completado' where id = v_oa;
+    select c.filas into v_640 from v_contador_control c where c.orden = 64;
+    update proyectos set estado = v_est where id = v_oa;
+    select c.filas into v_600 from v_contador_control c where c.orden = 60;
+    -- LA ESCENA: diez cargos; nueve con su propuesta de la IA, uno sin ella (el que espera a la IA)
+    v_mG  := pg_temp.c8_cargo('c8-t40-g',  v_dia, 40.11, 'C8 PRUEBA ZANCUDO GASTO 4011 OCALA FL');
+    v_mH  := pg_temp.c8_cargo('c8-t40-h',  v_dia, 40.12, 'C8 PRUEBA ZANCUDO MANO 4012 OCALA FL');
+    v_mI  := pg_temp.c8_cargo('c8-t40-i',  v_dia, 40.13, 'C8 PRUEBA ZANCUDO IGNORA 4013 OCALA FL');
+    v_mW  := pg_temp.c8_cargo('c8-t40-w',  v_dia, 40.14, 'C8 PRUEBA ZANCUDO ESPERA 4014 OCALA FL');
+    v_mS1 := pg_temp.c8_cargo('c8-t40-s1', v_dia, 40.15, 'C8 PRUEBA ZANCUDO HERMANA 4015 OCALA FL');
+    v_mS2 := pg_temp.c8_cargo('c8-t40-s2', v_dia, 40.16, 'C8 PRUEBA ZANCUDO HERMANA 4016 OCALA FL');
+    v_mV  := pg_temp.c8_cargo('c8-t40-v',  v_dia, 40.17, 'C8 PRUEBA ZANCUDO VUELVE 4017 OCALA FL');
+    v_mL  := pg_temp.c8_cargo('c8-t40-l',  v_dia, 40.18, 'C8 PRUEBA ZANCUDO VIVA 4018 OCALA FL');
+    v_mR  := pg_temp.c8_cargo('c8-t40-r',  v_dia, 40.19, 'C8 PRUEBA ZANCUDO RECHAZA 4019 OCALA FL');
+    v_mC  := pg_temp.c8_cargo('c8-t40-c',  v_dia, 40.22, 'C8 PRUEBA ZANCUDO CANDIDATO 4022 OCALA FL');
+    v_l := pg_temp.c8_lote(9);
+    perform pg_temp.c8_ia(v_mG, v_l, '[{"cuenta": "6300"}]', 'c8-pruebas: la 40', 0.9);
+    perform pg_temp.c8_ia(v_mH, v_l, '[{"cuenta": "6300"}]', 'c8-pruebas: la 40', 0.9);
+    perform pg_temp.c8_ia(v_mI, v_l, '[{"cuenta": "5100"}]', 'c8-pruebas: la 40', 0.9, null, null,
+                          jsonb_build_object('proyecto_id', v_oa, 'confianza', 0.8, 'motivo', 'por las horas'));
+    perform pg_temp.c8_ia(v_mW, v_l, '[{"cuenta": "5100"}]', 'c8-pruebas: la 40', 0.9, null, null,
+                          jsonb_build_object('proyecto_id', v_oa, 'confianza', 0.8, 'motivo', 'por las horas'));
+    v_pS1 := (pg_temp.c8_ia(v_mS1, v_l, '[{"cuenta": "6300"}]', 'c8-pruebas: la 40', 0.9)->>'propuesta')::uuid;
+    v_pS2 := (pg_temp.c8_ia(v_mS2, v_l, '[{"cuenta": "6300"}]', 'c8-pruebas: la 40', 0.9)->>'propuesta')::uuid;
+    v_pV  := (pg_temp.c8_ia(v_mV,  v_l, '[{"cuenta": "6300"}]', 'c8-pruebas: la 40', 0.9)->>'propuesta')::uuid;
+    perform pg_temp.c8_ia(v_mL, v_l, '[{"cuenta": "6300"}]', 'c8-pruebas: la 40', 0.9);
+    perform pg_temp.c8_ia(v_mR, v_l, '[{"cuenta": "6300"}]', 'c8-pruebas: la 40', 0.9);
+    -- (la nota que ya traía una: la que deja la base cuando la obra que la IA propuso no valía)
+    update contador_propuestas set nota = 'c8-pruebas: una nota de antes' where id = pg_temp.c8_prop('c8-t40-i');
+    -- el 64 con la obra A terminada, los dos cargos (el I y el W) esperando
+    update proyectos set estado = 'completado' where id = v_oa;
+    select c.filas into v_641 from v_contador_control c where c.orden = 64;
+    -- LO QUE PASA DESPUÉS, POR OTRO CAMINO (c6, en nombre del dueño)
+    --  · G: su gasto entra al libro por su lado y el cargo se cruza con él
+    v_as := (pg_temp.c8_banco(format($q$ select fn_postear(%L::jsonb)->>'id' $q$,
+              jsonb_build_object('fecha', v_dia::text, 'descripcion', 'C8 PRUEBA: el gasto del cargo G, por su lado',
+                                 'lineas', jsonb_build_array(jsonb_build_object('cuenta', '6300', 'monto', '40.11'),
+                                                             jsonb_build_object('cuenta', pg_temp.c8('banco'), 'monto', '-40.11'))))))::uuid;
+    if (select m.estado from movimientos_banco m where m.id = v_mG) = 'pendiente' then
+      perform pg_temp.c8_banco(format('select fn_banco_casar_con(%L, %L::jsonb, %L)::text', v_mG, jsonb_build_object('asiento', v_as), 'c8-pruebas: es su gasto'));
+    end if;
+    --  · H: el dueño lo contesta a mano en Banco
+    perform pg_temp.c8_banco(format('select fn_banco_clasificar(%L, %L::jsonb, %L)::text', v_mH, '[{"cuenta": "6300"}]', 'c8-pruebas: a mano'));
+    --  · I: queda ignorado
+    perform pg_temp.c8_banco(format('select fn_banco_ignorar(%L, %L)::text', v_mI, 'c8-pruebas: no es de la empresa'));
+    --  · S1, S2 y V: aprobadas («Así es»), y su registro se deshace en Banco; S1 queda ignorado, S2 se contesta a mano, V vuelve a esperar
+    perform fn_contador_aprobar(v_pS1, v_du, null, false);
+    perform fn_contador_aprobar(v_pS2, v_du, null, false);
+    perform fn_contador_aprobar(v_pV,  v_du, null, false);
+    perform pg_temp.c8_descasar(v_mS1, 'c8-pruebas: estaba mal');
+    perform pg_temp.c8_descasar(v_mS2, 'c8-pruebas: estaba mal');
+    perform pg_temp.c8_descasar(v_mV,  'c8-pruebas: estaba mal');
+    perform pg_temp.c8_banco(format('select fn_banco_ignorar(%L, %L)::text', v_mS1, 'c8-pruebas: no es de la empresa'));
+    perform pg_temp.c8_banco(format('select fn_banco_clasificar(%L, %L::jsonb, %L)::text', v_mS2, '[{"cuenta": "6300"}]', 'c8-pruebas: a mano, otra vez'));
+    --  · L: aprobada, y así se queda (su asiento vivo)
+    perform fn_contador_aprobar(pg_temp.c8_prop('c8-t40-l'), v_du, null, false);
+    --  · R: Edgar la rechaza, y después el cargo queda ignorado
+    perform fn_contador_rechazar(pg_temp.c8_prop('c8-t40-r'), v_du, 'c8-pruebas: no es eso');
+    perform pg_temp.c8_banco(format('select fn_banco_ignorar(%L, %L)::text', v_mR, 'c8-pruebas: no es de la empresa'));
+    -- (cómo quedó la escena: si un cargo no quedó como se pensaba, la prueba lo dice aquí y no más abajo)
+    select string_agg(x.k || ' ' || x.e, ', ' order by x.o) into v_x
+      from (select t.o, t.k, (select m.estado from movimientos_banco m where m.id = t.m) as e
+              from unnest(array['G','H','I','W','S1','S2','V','L','R','C'], array[v_mG, v_mH, v_mI, v_mW, v_mS1, v_mS2, v_mV, v_mL, v_mR, v_mC])
+                   with ordinality as t(k, m, o)) x;
+    if v_x <> 'G casado, H casado, I ignorado, W pendiente, S1 ignorado, S2 casado, V pendiente, L casado, R ignorado, C pendiente' then
+      raise exception 'c8-pruebas: la escena de la 40 no quedó como se pensaba: %', v_x;
+    end if;
+    -- el 64 con el cargo I ya ignorado (la rutina todavía no pasó) y el 60 con las tres deshechas
+    select c.filas into v_642 from v_contador_control c where c.orden = 64;
+    select c.filas into v_601 from v_contador_control c where c.orden = 60;
+    select e.rechazadas_total into v_rech0 from v_contador_estado e;
+    -- las fotos de antes: mis propuestas, y TODAS LAS DEMÁS (ninguna tiene por qué cambiar: lo real que la rutina cerraría ya
+    -- se cerró arriba)
+    v_mias := array(select p.id from contador_propuestas p join movimientos_banco m on m.id = p.movimiento_id where m.id_externo like 'c8-t40-%');
+    v_otras := array(select p.id from contador_propuestas p where not (p.id = any (v_mias)));
+    select md5(coalesce(string_agg(md5(p::text), '' order by p.id), '')) into v_f0 from contador_propuestas p where p.id = any (v_otras);
+    select md5(coalesce(string_agg(md5(m::text), '' order by m.id), '')) || format(' · %s asientos · %s líneas · %s reglas (%s) · %s ráfagas (%s)',
+             (select count(*) from asientos), (select count(*) from asiento_lineas),
+             (select count(*) from contador_reglas), (select md5(coalesce(string_agg(md5(r::text), '' order by r.id), '')) from contador_reglas r),
+             (select count(*) from contador_lotes), (select md5(coalesce(string_agg(md5(t::text), '' order by t.id), '')) from contador_lotes t))
+      into v_m0 from movimientos_banco m;
+    select md5(coalesce(string_agg(concat_ws('|', p.id, p.aprobado_por, p.aprobado_el, p.motivo_edgar, p.asiento_id, p.lineas_finales, p.propuesta, p.fuente,
+                                             p.creado_el), ';' order by p.id), '')) into v_firma0
+      from contador_propuestas p where p.id = any (v_mias);
+    v_ll := to_regclass('net._llamadas') is not null;
+    -- a. LA RUTINA MAL CONFIGURADA: encendida, con el cargo C esperando a la IA y sin funcion_url
+    update contador_config set rutina_activa = true, funcion_url = null where id = 1;
+    begin
+      perform fn_contador_programado();
+      v_a := 'mal configurada: ENTRÓ';
+    exception when others then
+      v_a := format('mal configurada: %s%s', sqlstate, case when sqlerrm ~ 'funcion_url' then ' (dice funcion_url)' else ' ' || sqlerrm end);
+    end;
+    v_a := v_a || format(', cerradas %s', (select count(*) from contador_propuestas p where p.id = any (v_mias) and p.estado = 'caducada'));
+    -- b. APAGADA: no llama a nadie, y cierra
+    update contador_config set rutina_activa = false where id = 1;
+    if v_ll then execute 'select count(*) from net._llamadas' into v_antes; end if;
+    v_id := fn_contador_programado();
+    if v_ll then execute 'select count(*) from net._llamadas' into v_desp; end if;
+    v_b := format('apagada: %s, %s', coalesce(v_id::text, 'nada'), case when v_desp = v_antes then 'sin llamar a nadie' else 'LLAMÓ' end);
+    v_b := v_b || format(' | casado con su gasto: %s | contestado a mano: %s | ignorado: %s | aprobada, deshecha e ignorado: %s | aprobada, deshecha y contestado a mano: %s',
+                         pg_temp.c8_t40('c8-t40-g'), pg_temp.c8_t40('c8-t40-h'), pg_temp.c8_t40('c8-t40-i'),
+                         (select q.estado || ' «' || replace(q.nota, pg_temp.c8('hoy'), 'HOY') || '»' from contador_propuestas q where q.id = v_pS1),
+                         (select q.estado || ' «' || replace(q.nota, pg_temp.c8('hoy'), 'HOY') || '»' from contador_propuestas q where q.id = v_pS2));
+    -- c. LO QUE NO TOCA
+    v_c := format('no toca: la que espera %s, la aprobada viva %s, la rechazada %s, la deshecha que vuelve a esperar %s',
+                  pg_temp.c8_t40('c8-t40-w'), pg_temp.c8_t40('c8-t40-l'),
+                  (select q.estado from pg_temp.c8_ultima('c8-t40-r') q), (select q.estado from contador_propuestas q where q.id = v_pV));
+    -- d. sin firmar por Edgar, sin contar como rechazo, y la segunda pasada no cambia nada
+    select md5(coalesce(string_agg(concat_ws('|', p.id, p.aprobado_por, p.aprobado_el, p.motivo_edgar, p.asiento_id, p.lineas_finales, p.propuesta, p.fuente,
+                                             p.creado_el), ';' order by p.id), '')) into v_firma1
+      from contador_propuestas p where p.id = any (v_mias);
+    select md5(coalesce(string_agg(md5(p::text), '' order by p.id), '')) into v_f1 from contador_propuestas p;
+    perform fn_contador_programado();
+    select md5(coalesce(string_agg(md5(p::text), '' order by p.id), '')) into v_f2 from contador_propuestas p;
+    v_d := format('sin firmar por Edgar: %s; rechazadas +%s; segunda pasada: %s', case when v_firma1 = v_firma0 then 'sí' else 'NO' end,
+                  (select e.rechazadas_total from v_contador_estado e) - v_rech0, case when v_f2 = v_f1 then 'nada cambia' else 'CAMBIA' end);
+    -- h. (se mira ya, antes de tocar nada más) NADA MÁS CAMBIÓ con las dos pasadas
+    select md5(coalesce(string_agg(md5(p::text), '' order by p.id), '')) into v_f1 from contador_propuestas p where p.id = any (v_otras);
+    select md5(coalesce(string_agg(md5(m::text), '' order by m.id), '')) || format(' · %s asientos · %s líneas · %s reglas (%s) · %s ráfagas (%s)',
+             (select count(*) from asientos), (select count(*) from asiento_lineas),
+             (select count(*) from contador_reglas), (select md5(coalesce(string_agg(md5(r::text), '' order by r.id), '')) from contador_reglas r),
+             (select count(*) from contador_lotes), (select md5(coalesce(string_agg(md5(t::text), '' order by t.id), '')) from contador_lotes t))
+      into v_m1 from movimientos_banco m;
+    v_h := case when v_f1 = v_f0 and v_m1 = v_m0 then 'nada más cambió: las demás propuestas igual, los movimientos igual, asientos +0, reglas +0, ráfagas +0'
+                else format('ALGO MÁS CAMBIÓ: las demás propuestas %s; lo demás antes «%s» y después «%s»', case when v_f1 = v_f0 then 'igual' else 'DISTINTAS' end, v_m0, v_m1) end;
+    -- e. EL 64 Y EL 60, después de la pasada; y la deshecha que volvió a esperar se resuelve en su tarjeta (la puerta de c8)
+    select c.filas into v_643 from v_contador_control c where c.orden = 64;
+    select c.filas into v_602 from v_contador_control c where c.orden = 60;
+    update proyectos set estado = v_est where id = v_oa;
+    perform fn_contador_clasificar(v_mV, v_du, '[{"cuenta": "6300"}]', 'c8-pruebas: ahora sí', false, null);
+    select c.filas into v_603 from v_contador_control c where c.orden = 60;
+    v_e := format('el 64 con la obra terminada: +%s esperando los dos, +%s ignorado uno, +%s después de la pasada; el 60: +%s antes, +%s después, +%s al contestar su tarjeta (%s)',
+                  v_641 - v_640, v_642 - v_640, v_643 - v_640, v_601 - v_600, v_602 - v_600, v_603 - v_600,
+                  (select q.estado from contador_propuestas q where q.id = v_pV));
+    -- f. CON EL CONTADOR APAGADO y la rutina encendida (y sin funcion_url: no llega a pedirla): también cierra. El cargo W, que
+    --    esperaba con su propuesta, ahora queda ignorado
+    perform pg_temp.c8_banco(format('select fn_banco_ignorar(%L, %L)::text', v_mW, 'c8-pruebas: no es de la empresa'));
+    update contador_config set rutina_activa = true, activa = false where id = 1;
+    v_f := format('con el contador apagado: %s, %s', coalesce(fn_contador_programado()::text, 'nada'), pg_temp.c8_t40('c8-t40-w'));
+    update contador_config set activa = true, rutina_activa = false where id = 1;
+    -- g. EL CARGO IGNORADO VUELVE A LA BANDEJA: la propuesta sigue caducada y el cargo es candidato otra vez
+    perform pg_temp.c8_descasar(v_mI, 'c8-pruebas: sí era de la empresa');
+    v_g := format('el cargo vuelve a la Bandeja: %s, propuesta %s, %s', (select m.estado from movimientos_banco m where m.id = v_mI),
+                  (select q.estado from pg_temp.c8_ultima('c8-t40-i') q),
+                  case when exists (select 1 from fn_contador_candidatos() c where c.movimiento_id = v_mI) then 'candidato otra vez' else 'NO es candidato' end);
+    v_obt := format('%s | %s | %s | %s | %s | %s | %s | %s', v_a, v_b, v_c, v_d, v_e, v_f, v_g, v_h);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  insert into _pruebas values (40, '(C-F63) las propuestas que ya no hacen falta se cierran solas: la rutina deja caducada, con su nota en llano, la de un cargo que ya no espera (casado con su gasto, contestado a mano, ignorado; y la aprobada cuyo registro se deshizo), también apagada o con el contador apagado; no toca la del que sigue esperando, ni la aprobada viva, ni la rechazada; mal configurada (MX009) no deja nada a medias; el 64 deja de contarla; nada más cambia',
     c_esp, v_obt, v_obt = c_esp);
 end $$;
 

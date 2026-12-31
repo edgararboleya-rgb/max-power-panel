@@ -1,0 +1,12 @@
+# vista.txt — la huella del control del contador (v_contador_control) tal como la escribe Postgres: md5(pg_get_viewdef(oid, true)).
+# Solo una base la sabe; arreglo-enero-contador.py la lee de aquí y la pone en el arreglo del 2-ene-2027. No es un dato de nadie.
+#   antes    = la de producción, leída allí el 31-dic-2026. El banco de pruebas da la misma con la capa del commit e21bb98 (desde
+#              que pruebas/conta/01-replica-esquema.sql tiene asistente_costo_mes como producción; con la réplica de antes daba otra).
+#   de_antes = la huella del texto de esa vista en la capa de e21bb98 (sin comentarios y con los blancos juntos).
+#   hoy      = la que da una base del banco con la c8-contador.sql de hoy:
+#              python3 pruebas/conta/arreglo-enero-contador.py --vista | PGPASSWORD=editor_sql psql -X -At -h 127.0.0.1 -p 5433 -U editor_sql -d <bd>
+#   de       = la huella del texto de la vista de hoy: si la vista de la capa cambia, el guion se para y pide calcular «hoy» otra vez.
+antes = 8f1a3dafb2e3643d337c5a7e11be61f6
+de_antes = 4cc3bdcdb0491eacaf5bae5527af54a4
+hoy = 4ec9178df74f7ed1bd4daabe10fa9898
+de = 584cbe987f4add99133f276ff105ede0

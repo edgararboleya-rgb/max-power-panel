@@ -1,0 +1,63 @@
+-- =====================================================================
+-- Arreglo del 2-ene-2027 (C-F63): LAS PROPUESTAS DE LA IA QUE YA NO HACEN
+-- FALTA SE CIERRAN SOLAS. Para la base de Supabase, con el contador
+-- (c8-contador.sql) pegado tal como quedó el 5-dic-2026. Se pega ENTERO en
+-- el SQL Editor y se ejecuta (Run) de una vez. Pegarlo dos veces no cambia
+-- nada: la segunda dice «ya tenía». No depende de ningún otro arreglo.
+--
+-- POR QUÉ. Cuando un cargo del banco tenía una propuesta de la IA esperando
+-- y el cargo se resolvía por otro lado (la Bandeja lo registraba con su
+-- gasto, se contestaba a mano, quedaba ignorado), la propuesta se quedaba
+-- «pendiente» para siempre. No hacía daño hasta el día en que su obra se
+-- terminaba: entonces el control de la IA la contaba («toda obra propuesta
+-- pendiente es una obra activa») y el cierre del mes se detenía por algo que
+-- no tenía ninguna tarjeta donde resolverse.
+--
+-- QUÉ HACE: lo mismo que deja la c8-contador.sql de hoy, sin volver a
+-- pegarla entera. Dos cosas, y nada más:
+--   1. La tarea del contador (la que propone sola a las 6:25 de la mañana y
+--      a las 4 de la tarde, hora de Miami) lo primero que hace desde ahora es
+--      cerrar esas propuestas: quedan «caducadas» con una nota que dice por
+--      qué («este cargo ya quedó registrado por otro camino; la propuesta ya
+--      no hace falta», o «este cargo quedó como ignorado en Banco…»). Cierra
+--      también la que se aprobó, se deshizo después en Banco y cuyo cargo ya
+--      no espera. No toca la de un cargo que sigue esperando en la Bandeja,
+--      ni lo aprobado que sigue en el libro, ni lo que se rechazó. No borra
+--      nada y no toca ningún asiento. Lo hace también con la tarea apagada.
+--   2. Ese control mira solo los cargos que todavía esperan en la Bandeja:
+--      los que tienen una tarjeta donde resolverlo.
+-- ESTE ARCHIVO NO CIERRA NINGUNA PROPUESTA AL PEGARSE: las que haya hoy las
+-- cierra la tarea en su pasada siguiente (la última fila dice cuántas son).
+-- No toca ninguna tabla ni ningún dato, ni los permisos, ni ninguna otra
+-- función o vista. El contador no tiene número de versión: este archivo
+-- reconoce lo que hay por su huella.
+--
+-- ANTES DE TOCAR NADA mira la huella de la tarea (fn_contador_programado) y
+-- la del control (v_contador_control): cada una tiene que ser la de
+-- producción del 5-dic o, ya puesta, la de hoy. Si alguna es otra, se para
+-- con un error que empieza por «… NO se aplicó, no se tocó nada» y dice qué
+-- hacer (alguien la cambió, y este archivo la pisaría). AL FINAL, en la
+-- misma orden, comprueba que las dos quedaron como las de hoy, con sus
+-- opciones, sus permisos, su dueño y su comentario como estaban; que el
+-- estado del contador (v_contador_estado, que lee de ese control) sigue en
+-- pie y sin cambiar; que las demás comprobaciones del contador dicen lo
+-- mismo que antes; y que ningún dato cambió. Si algo no sale, se para y no
+-- queda nada hecho. Si todo va bien, enseña filas que empiezan por «ok:».
+--
+-- SI DICE «la base estaba ocupada»: rehacer el control pide un momento esa
+-- vista; si la app la estaba leyendo, el pegado espera como mucho cinco
+-- segundos y se para, sin tocar nada. Se vuelve a pegar en un minuto.
+--
+-- SI SALE UN ERROR EN INGLÉS QUE EMPIEZA POR «canceling statement»: tampoco
+-- se aplicó nada (la base cortó el pegado fuera del bloque, donde no se
+-- puede decir en español). Espera un minuto y pégalo otra vez; si vuelve a
+-- salir, avisa.
+--
+-- CUÁNDO NO PEGAR: de 5:55 a 6:50 de la mañana, ni de 3:45 a 4:05 de la
+-- tarde, hora de Miami (a esas horas la base trabaja sola). Si una de esas
+-- tareas arranca mientras se pega, puede negarse con «algo de lo guardado
+-- cambió mientras se pegaba»: no se aplicó nada, y se pega otra vez.
+--
+-- Este archivo no se edita a mano: lo hace
+-- pruebas/conta/arreglo-enero-contador.py con la c8-contador.sql de hoy.
+-- =====================================================================

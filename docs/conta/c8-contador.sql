@@ -13,6 +13,18 @@
 -- (c17: fn_bandeja_freno_c8) y, si frena, MX008 con lo que dice, en llano.
 -- Antes ese freno vivía solo en la pantalla. Solo cambia esa función; esta
 -- capa no tiene función de marca: se reconoce por ese cambio).
+-- 2-ene-2027 (C-F63: LAS PROPUESTAS QUE YA NO HACEN FALTA SE CIERRAN SOLAS.
+-- Un cargo con una propuesta esperando se resolvía por otro camino —la
+-- Bandeja lo registraba con su gasto, el dueño lo contestaba a mano o lo
+-- ignoraba— y la propuesta se quedaba «pendiente» para siempre: el cuadre 64
+-- la contaba el día que su obra se terminaba y el cierre del mes se detenía
+-- por algo que no tenía tarjeta donde resolverse. Dos cambios, los dos en
+-- esta capa: la rutina (fn_contador_programado, 8b) lo primero que hace es
+-- dejar «caducada», con su nota en llano, toda propuesta de un cargo que ya
+-- no espera —la pendiente, y la aprobada o editada cuyo registro se deshizo
+-- después—, también con la rutina apagada; y el cuadre 64 mira solo los
+-- cargos que todavía esperan. En producción: el arreglo
+-- docs/conta/arreglos/2027-01-02-propuestas-que-ya-no-hacen-falta.sql).
 -- Se pega en el SQL Editor DESPUÉS de c1, c2, c3, c4, c6, c7, s1 y p1.
 -- Idempotente: se puede volver a pegar entero (no pisa la configuración,
 -- ni las reglas que Edgar dicte o apruebe, ni una propuesta, ni nada de lo
@@ -3153,6 +3165,42 @@ comment on function public.fn_contador_rutina_marcar(boolean, text) is 'c8: (7c)
 -- sin pg_net (el banco de pruebas no lo tiene), MX009 en llano. La llamada
 -- va en SQL dinámico para que la función exista también donde no hay
 -- esquema net.
+--
+-- (2-ene-2027, C-F63) ANTES DE TODO ESO, Y TAMBIÉN APAGADA, CIERRA LAS
+-- PROPUESTAS QUE YA NO HACEN FALTA: las de un cargo que ya no espera en la
+-- Bandeja (se registró por otro camino —la Bandeja con su gasto, el dueño a
+-- mano, su recibo—, o quedó ignorado). Quedan «caducadas», con su nota en
+-- llano y su fecha; nada se borra y ningún asiento se toca. Son de dos
+-- clases:
+--   · la PENDIENTE: nadie la contestó y ya no se puede contestar (el banco
+--     no deja registrar dos veces un cargo). Hasta hoy se quedaba así para
+--     siempre: el cuadre 64 la contaba cuando su obra se terminaba y el
+--     cierre del mes se detenía sin una tarjeta donde resolverlo;
+--   · la APROBADA o EDITADA cuyo registro se deshizo después (su asiento
+--     está reversado: el dueño lo des-casó en Banco) y el cargo se resolvió
+--     por otro camino: dejaba el cuadre 60 en rojo, también sin tarjeta. Es
+--     lo que fn_contador_clasificar ya hace sola cuando el cargo se vuelve a
+--     clasificar por su puerta.
+-- LO QUE NO CIERRA: la de un cargo que sigue (o vuelve a estar) esperando.
+-- La pendiente vale en su tarjeta; y la aprobada cuyo registro se deshizo
+-- la resuelve esa tarjeta al contestarla («Ya se clasificó una vez… y
+-- volvió a la bandeja»): mientras tanto el 60 la nombra, como siempre.
+-- NO ESPERA NI CHOCA CON NADIE: elige las propuestas con «for update of p
+-- skip locked» (la que otra sesión tiene tomada —un «No es eso» a medias, un
+-- archivo que cierra varias— se deja para la pasada siguiente) y las cambia
+-- por su id, volviendo a mirar su estado. Con un UPDATE directo, la rutina y
+-- un archivo que cerrara dos propuestas en una transacción se interbloqueaban
+-- («deadlock detected»). El cargo no se bloquea: si otra sesión lo está
+-- devolviendo a la Bandeja en ese instante, la propuesta queda cerrada con la
+-- nota de lo que el cargo era ese día, y la IA propone otra (una llamada más).
+-- Si la propuesta ya traía una nota (la obra que la IA propuso y no valía),
+-- se conserva detrás de la nueva.
+-- OJO: como todo lo que hace la función, este cierre va en su transacción. Si
+-- más abajo la rutina se para con MX009 (encendida, con cargos esperando y
+-- sin funcion_url, sin el secreto o sin pg_net), el error deshace también el
+-- cierre: no queda nada a medias, y las propuestas siguen como estaban hasta
+-- que la rutina se arregle (la alarma 74 lo dice a las 36 horas sin correr;
+-- mientras, el cuadre 64 ya no las cuenta y el 60 sí cuenta a las aprobadas).
 create or replace function public.fn_contador_programado() returns bigint
 language plpgsql
 set search_path = public, pg_temp
@@ -3165,6 +3213,26 @@ declare
 begin
   perform fn_contador_exigir();
   cfg := fn_contador_cfg();
+  -- (C-F63) las propuestas de un cargo que ya no espera, cerradas con su nota
+  with ya as materialized (
+    select p.id, p.estado as era,
+           case when p.estado = 'pendiente' then '' else 'lo que se registró con esta propuesta se deshizo después, y ' end
+           || case when m.estado = 'ignorado' then 'este cargo quedó como ignorado en Banco (no se registra)'
+                   else 'este cargo ya quedó registrado por otro camino' end as que
+      from contador_propuestas p
+      join movimientos_banco m on m.id = p.movimiento_id
+     where m.estado <> 'pendiente'
+       and (p.estado = 'pendiente'
+            or (p.estado in ('aprobada', 'editada')
+                and (p.asiento_id is null
+                     or exists (select 1 from asientos r where r.reversa_a = p.asiento_id and r.camino in ('reverso', 'reverso_automatico')))))
+       for update of p skip locked)
+  update contador_propuestas p
+     set estado = 'caducada',
+         nota = left(format('%s: %s; la propuesta ya no hace falta', fn_fecha_miami(now()), ya.que)
+                     || coalesce(' (su nota de antes: ' || nullif(btrim(p.nota), '') || ')', ''), 2000)
+    from ya
+   where p.id = ya.id and p.estado = ya.era;
   if not cfg.rutina_activa then return null; end if;
   if not exists (select 1 from fn_contador_candidatos()) then return null; end if;
   v_t := fn_contador_tope();
@@ -3190,7 +3258,7 @@ begin
   return v_id;
 end $$;
 revoke execute on function public.fn_contador_programado() from public, anon, authenticated, service_role;
-comment on function public.fn_contador_programado() is 'c8: (7c) la rutina que dispara pg_cron: si hay candidatos y el contador no está apagado ni bloqueado, pg_net POST a la función de borde (proponer_todo, cabecera x-mxp-rutina = el secreto de Vault) y devuelve el id; si no, nulo sin llamar; sin funcion_url, secreto o pg_net, MX009.';
+comment on function public.fn_contador_programado() is 'c8: (7c) la rutina que dispara pg_cron: si hay candidatos y el contador no está apagado ni bloqueado, pg_net POST a la función de borde (proponer_todo, cabecera x-mxp-rutina = el secreto de Vault) y devuelve el id; si no, nulo sin llamar; sin funcion_url, secreto o pg_net, MX009. (C-F63) Antes de todo eso, y también apagada, deja caducada con su nota la propuesta de un cargo que ya no espera en la Bandeja (la pendiente, y la aprobada o editada cuyo asiento se reversó), sin esperar a nadie (skip locked); la de un cargo que sigue esperando no se toca; un MX009 deshace también ese cierre.';
 
 -- Las dos tareas, solo donde hay pg_cron (producción): a las 11:25 UTC (en
 -- Miami 6:25 de la mañana en invierno y 7:25 en verano, después de la
@@ -3447,6 +3515,10 @@ select z.orden, z.control, z.nivel, z.ok, z.filas, z.esperadas, z.detalle
    --     o se canceló después de proponerla NO entra al libro por un toque: la base la frena (fn_contador_aprobar y
    --     fn_contador_clasificar, MX008 «ya no está activa») y Edgar la rechaza o elige otra. La pantalla no apaga la
    --     franja de la IA por este cuadre, a propósito: la propia propuesta lo resuelve con su selector.
+   --     (C-F63) Solo las de un cargo que TODAVÍA ESPERA (m.estado = 'pendiente'): lo que este cuadre manda hacer —rechazarla, o
+   --     aprobarla con otra obra— solo existe en la tarjeta de un cargo que espera. La propuesta pendiente de un cargo que ya se
+   --     registró por otro camino o se ignoró no puede entrar al libro (el banco no registra dos veces), no es un descuadre y la
+   --     cierra sola la rutina (fn_contador_programado); si el cargo vuelve a esperar con ella pendiente, vuelve a contarse.
    select 64, 'ia: toda obra propuesta pendiente es una obra activa', 'cuadre', t.n = 0, t.n, 0,
           case when t.n > 0 then t.d || ' → recházala (fn_contador_rechazar) o apruébala eligiendo otra obra en el selector' end
      from (select count(*) as n,
@@ -3466,7 +3538,8 @@ select z.orden, z.control, z.nivel, z.ok, z.filas, z.esperadas, z.detalle
                                   where nullif(y.pid, '') is not null
                                   order by y.pid, y.orden) ob
              left join public.proyectos pr on pr.id = ob.pid
-            where p.estado = 'pendiente' and (pr.id is null or pr.estado not in ('aprobado', 'ejecucion', 'pausa'))) t
+            where p.estado = 'pendiente' and m.estado = 'pendiente'
+              and (pr.id is null or pr.estado not in ('aprobado', 'ejecucion', 'pausa'))) t
    union all
    -- 70: el gasto del mes, bajo los dos topes
    select 70, 'ia: el gasto del mes bajo el tope', 'alarma',
@@ -3534,7 +3607,7 @@ select z.orden, z.control, z.nivel, z.ok, z.filas, z.esperadas, z.detalle
                            to_char((current_date + time '11:25') at time zone 'UTC' at time zone 'America/New_York', 'FMHH24:MI'), to_char((current_date + time '21:00') at time zone 'UTC' at time zone 'America/New_York', 'FMHH12'))
                else 'la última corrió el ' || to_char(cfg.rutina_ultima_el at time zone 'America/New_York', 'DD/MM/YYYY HH24:MI') || ' (hora de Miami) sin error' end
  ) z;
-comment on view public.v_contador_control is 'c8: el control del contador: cuadres (si uno sale en rojo, la pantalla no pinta la franja de la IA; salvo el 64 —que toda obra de una propuesta pendiente, la propuesta o la de la línea, siga activa—, que la propia propuesta resuelve con su selector y la base frena al aprobar) y alarmas (el gasto, lo pendiente de más de 7 días, la última ráfaga, la llave y la función, y —7c— la rutina).';
+comment on view public.v_contador_control is 'c8: el control del contador: cuadres (si uno sale en rojo, la pantalla no pinta la franja de la IA; salvo el 64 —que toda obra de una propuesta pendiente de un cargo que todavía espera, la propuesta o la de la línea, siga activa—, que la propia propuesta resuelve con su selector y la base frena al aprobar) y alarmas (el gasto, lo pendiente de más de 7 días, la última ráfaga, la llave y la función, y —7c— la rutina).';
 
 -- El estado del contador, en una fila (la franja de la Bandeja y la
 -- tarjeta de Conexiones).
