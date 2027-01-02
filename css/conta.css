@@ -1896,6 +1896,7 @@ body[data-vista="conta"] .fab { display: none; }
 @media (min-width: 900px) {
   #conta-raiz .ct-bn-g-c > .ct-bn-g-lista, #conta-raiz .ct-bn-g-c > [data-bn-g-solo-c] { grid-column: 1 / -1; }
   #conta-raiz .ct-bn > .ct-bn-sube { grid-column: 1; }
+  #conta-raiz .ct-bn > .ct-bn-parte-mano { grid-column: 1; }
   #conta-raiz .ct-bn-recibo .ct-acciones .accion, #conta-raiz .ct-bn-ctl .ct-acciones .accion { flex: 0 1 15rem; }
 }
 /* (tercera vuelta) los envoltorios de la franja, los grupos y la barra no ocupan sitio (sus hijos van en la rejilla de la página): se
@@ -2001,6 +2002,29 @@ body[data-vista="conta"] .fab { display: none; }
 #conta-raiz .ct-bn-rep-fila select, #conta-raiz .ct-bn-rep-fila input { min-width: 0; width: 100%; min-height: var(--tap); font-size: 1rem; }
 #conta-raiz .ct-bn-rep-fila input { text-align: right; }
 #conta-raiz .ct-bn-rep .ct-acciones { margin: 0; }
+/* (2-ene-2027, C-F64) el cargo que es parte de la empresa y parte de Edgar: dos formas de decir el número, una casilla con su signo a la
+   vista y lo que la base dice de él. Hermano del reparto entre obras */
+#conta-raiz .ct-bn-parte { display: grid; gap: .5rem; min-width: 0; padding: .55rem .6rem; border-radius: 10px; border: 1px dashed var(--mp-line); }
+#conta-raiz .ct-bn-parte > *, #conta-raiz .ct-bn-parte-mano > * { min-width: 0; }
+#conta-raiz .ct-bn-parte select { width: 100%; min-width: 0; min-height: var(--tap); font-size: 1rem; }
+#conta-raiz .ct-bn-parte-ops { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr)); gap: .4rem; }
+#conta-raiz .ct-bn-parte-op { position: relative; display: flex; align-items: center; justify-content: center; gap: .4rem; min-width: 0; min-height: var(--tap); padding: .3rem .5rem; border-radius: 10px; border: 1px solid var(--mp-line); background: var(--mp-card); color: var(--mp-ink); font-size: 1rem; font-weight: 600; line-height: 1.2; text-align: center; cursor: pointer; overflow-wrap: anywhere; }
+#conta-raiz .ct-bn-parte-op input { flex: none; margin: 0; width: 1.1rem; height: 1.1rem; min-height: 0; accent-color: var(--cu); }
+#conta-raiz .ct-bn-parte-op:has(input:checked) { border-color: var(--cu); box-shadow: inset 0 0 0 1px var(--cu); }
+#conta-raiz .ct-bn-parte-op:focus-within { outline: 3px solid var(--mp-blue); outline-offset: 2px; }
+#conta-raiz .ct-bn-parte-num { display: flex; align-items: center; gap: .45rem; min-width: 0; max-width: 14rem; }
+#conta-raiz .ct-bn-parte-num input { flex: 1 1 auto; min-width: 0; width: 100%; min-height: var(--tap); font-size: 1.15rem; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+#conta-raiz .ct-bn-parte-num b { flex: none; min-width: 1.1rem; font-size: 1.25rem; color: var(--mp-ink); text-align: center; }
+#conta-raiz .ct-bn-parte.dinero .ct-bn-parte-num b { order: -1; }
+#conta-raiz .ct-bn-parte-antes, #conta-raiz .ct-bn-hoy { margin: 0; overflow-wrap: anywhere; }
+#conta-raiz .ct-bn-parte-dice { min-height: 1.45em; overflow-wrap: anywhere; }
+#conta-raiz .ct-bn-parte-dice.mal { color: var(--warn-ink); font-weight: 700; }
+#conta-raiz .ct-bn-t[aria-busy="true"] { opacity: .5; }
+#conta-raiz .ct-bn-parte-cambio:not([hidden]) { display: grid; gap: .25rem; min-width: 0; }
+#conta-raiz .ct-bn-parte-cambio .ct-nota { margin: 0; overflow-wrap: anywhere; }
+#conta-raiz .ct-bn-parte-mano { display: grid; gap: .4rem; min-width: 0; }
+#conta-raiz .ct-bn-parte-mano[hidden], #conta-raiz .ct-bn-parte-caja:empty { display: none; }
+#conta-raiz .ct-bn-parte-mano > .ct-acciones .accion { min-height: var(--tap); font-size: 1rem; }
 #conta-raiz .ct-bn-alt:empty { display: none; }
 #conta-raiz .ct-bn-alt { min-width: 0; }
 /* (C-F33) quién paga por un cliente, en la tarjeta del depósito: «¿… paga por …?» (con «Sí») y «Me dijiste que … paga por …» (con «Ya no») */

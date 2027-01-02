@@ -494,6 +494,10 @@ try {
      r.j.prompt_version === PV && PV !== PV_7B && PR.INSTRUCCIONES.length > 3000 && PR.INSTRUCCIONES.includes('pistas_obra')
      && ['cuatro de cada diez', '0.6 como mucho', 'veces_elegida', 'fase', 'materiales', '0.8 o más', 'nunca adivines'].every((x) => PR.INSTRUCCIONES.includes(x)) && r.j.tope?.bloqueado === false && r.j.tope.tope_contador === 3000 && typeof r.j.tope.centavos_mes_total === 'number'
      && r.j.ultima_rafaga_el === null && r.j.con_error === false, r.j);
+  // (2-ene-2027, C-F64) el «Dímelo» tiene dos instrucciones: la de siempre y la que sabe de «parte de la empresa y parte tuyo»; salud dice las dos
+  const hx = (x) => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x);
+  ok('E2E-08b salud: las dos versiones del «Dímelo» (la de siempre y la del cargo repartido) son huellas, distintas entre sí y de la del contador',
+     hx(r.j.prompt_version_dimelo) && hx(r.j.prompt_version_dimelo_compartido) && new Set([PV, r.j.prompt_version_dimelo, r.j.prompt_version_dimelo_compartido]).size === 3, r.j);
   ok('E2E-09 salud no enseña la llave ni nada del libro (ninguna descripción del banco) y lleva CORS',
      !JSON.stringify(r.j).includes('sk-ant') && !/HOME DEPOT|WAWA|NETFLIX|ZELLE/.test(JSON.stringify(r.j)) && r.cab.get('access-control-allow-origin') === '*', r.j);
   r = await llamar(null, { metodo: 'OPTIONS' });

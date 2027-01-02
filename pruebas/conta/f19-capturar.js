@@ -171,6 +171,15 @@ begin
   insert into _guion (paso, resp, leer, ids, rojo57, filas) values (p_nombre, r, l, i, k, f);
   return r;
 end $f$;
+-- (C-F64) lo que la base dice, sin registrar nada, de lo que se va escribiendo en la casilla del reparto: no es un paso (no mueve la Bandeja)
+create temp table _vals (n serial, mov uuid, datos jsonb, resp jsonb) on commit drop;
+create or replace function pg_temp.vale(p_clave text, p_datos jsonb) returns jsonb language plpgsql as $f$
+declare r jsonb; v uuid := (select movimiento from public.f19_semilla where clave = p_clave);
+begin
+  r := pg_temp.pedir(format('select fn_bandeja_validar(%L, %L, %L)', v, 'compartido', p_datos), 'dueno');
+  insert into _vals (mov, datos, resp) values (v, p_datos, r);
+  return r;
+end $f$;
 create or replace function pg_temp.mov(k text) returns uuid language sql as $f$ select movimiento from public.f19_semilla where clave = k $f$;`;
 function pedir(ordenes) {
   const sql = ['begin;', AYUDA, ...ordenes.map(o => `select coalesce(pg_temp.pedir(${dolar(o.sql)}, '${o.quien || 'dueno'}')::text, 'null');`), 'rollback;'].join('\n');
@@ -182,16 +191,19 @@ function pedir(ordenes) {
 // [{paso, resp, despues: {ids, leer, rojo57}}]
 // `conFilas`: (cuarta vuelta) cada paso lleva además las filas de la Bandeja de ese momento (despues.filas), cuando el guion cambia
 // lo que el banco propone para un movimiento que ya esperaba
+const VALS = {};   // (C-F64) por guion, lo de pg_temp.vale
 function guion(nombre, cuerpo, conFilas) {
   // (tercera vuelta) y las filas de los movimientos que LLEGARON durante el guion (pg_temp.llega): no están en la Bandeja del
   // principio, y la pantalla las necesita para pintarlos
   const sql = ['begin;', AYUDA, `do $g$\ndeclare r jsonb; r2 jsonb; t text;\nbegin\n${cuerpo}\nend $g$;`,
+    `select coalesce(jsonb_agg(jsonb_build_object('mov', mov, 'datos', datos, 'resp', resp) order by n), '[]'::jsonb)::text from _vals;`,
     `select coalesce(jsonb_agg(jsonb_build_object('paso', paso, 'resp', resp, 'leer', leer, 'ids', ids, 'rojo57', rojo57${conFilas ? ", 'filas', filas" : ''}) order by n), '[]'::jsonb)::text from _guion;`,
     `select coalesce(pg_temp.pedir($q$select coalesce(jsonb_agg(to_jsonb(b) order by b.fecha, b.movimiento_id), '[]'::jsonb) from v_banco_bandeja b
        where b.movimiento_id in (select s.movimiento from public.f19_semilla s where s.clave not in (${Object.keys(ids).map(k => `'${k}'`).join(', ')}))$q$, 'dueno'), '[]'::jsonb)::text;`,
     'rollback;'].join('\n');
   const out = psql(sql).split('\n').filter(l => l.length);
   const pasos = JSON.parse(out[out.length - 2]), nuevas = sano(JSON.parse(out[out.length - 1]), `guion ${nombre}: las filas que llegaron`);
+  const vals = JSON.parse(out[out.length - 3]); if (vals.length) VALS[nombre] = vals;
   if (!pasos.length) throw new Error(`guion ${nombre}: no dejó ningún paso`);
   return pasos.map(p => { if (p.resp && p.resp.ERROR && !/^MX/.test(p.resp.ERROR)) throw new Error(`guion ${nombre}, ${p.paso}: ${p.resp.ERROR}: ${p.resp.message}`);
     // (con `conFilas`, «nuevas» son las filas de ESE paso que no estaban al principio o que ya no son iguales: pantalla.js las pone
@@ -227,7 +239,9 @@ console.log('  capas del árbol, c17, c18 y la semilla puestas');
 const ids = Object.fromEntries(psql('select clave, movimiento from public.f19_semilla order by clave').split('\n').filter(Boolean).map(l => l.split('|')));
 const propDe = k => psql(`select id from contador_propuestas where movimiento_id = '${ids[k]}' and estado = 'pendiente'`).trim();
 const propIA = propDe('fe1');
-const anio = Number(psql('select extract(year from fn_fecha_miami(now()))::int').trim());
+// (2-ene-2027, C-F64) el año en que EMPIEZA el libro del banco, no el de hoy: la semilla pone sus movimientos en los doce días de antes,
+// así que capturando a primeros de enero el año que va a medias —el que esta parte comprueba— es el que acaba de terminar
+const anio = Number(psql('select extract(year from min(fecha_contable))::int from asientos').trim());
 const [bandeja, leer, facturas, cuentas, proyectos, validar] = pedir([FILAS, LEER, { sql: 'select fn_bandeja_facturas()' },
   { sql: `select jsonb_agg(jsonb_build_object('codigo', c.codigo, 'nombre', c.nombre, 'tipo', c.tipo, 'regla_obra', c.regla_obra) order by c.codigo) from cuentas c where c.imputable and c.activa` },
   { sql: `select jsonb_agg(jsonb_build_object('id', p.id, 'nombre', p.nombre, 'estado', p.estado) order by p.nombre) from proyectos p` },
@@ -1509,6 +1523,156 @@ const cf45 = (() => {
 })();
 console.log('  C-F45: «es mío, no de la empresa» (la lista y la memoria, lo exacto que frena, las respuestas del «Dímelo», la pantalla de antes, la línea muy corta)');
 
+// (2-ene-2027, C-F64) EL CARGO QUE ES PARTE DE LA EMPRESA Y PARTE DE EDGAR. Cada guion, en su transacción que se deshace; `vals`: lo que
+// la base dice de cada cosa que la escena escribe en la casilla del número (fn_bandeja_validar, sin registrar nada); `hacer` y
+// `aprobar`: lo que se mandó, que es lo que la pantalla tiene que mandar, llave por llave:
+//   · cf64: EL CASO DEL DUEÑO. «parte empresa parte personal», sin número: queda propuesto y pide el número; con 60 entra, recordado; el
+//     del mes siguiente llega ya repartido y entra con un toque;
+//   · cf64_num: la frase trae el número (80 %) y Edgar lo cambia a 70 antes del «Así es»;
+//   · cf64_antes: el caso como está en los libros: dos meses ya partidos a mano, por otro camino; la frase del tercero, sin número, sale
+//     con el de la última vez puesto (60), y se aprueba sin tocarlo: viaja el exacto, el que da esos centavos;
+//   · cf64_ya: lo del mes siguiente, con el número cambiado en la tarjeta de memoria (70) y «Recordarlo» marcado;
+//   · cf64_ya_solo: lo mismo sin marcarlo: lo recordado sigue en 60;
+//   · cf64_mano: el botón de la tarjeta, con dinero suyo y una categoría que lleva obra;
+//   · cf64_duda: la frase dice las dos cosas sin decir que es por partes: la base pregunta, con «Parte y parte» entre las respuestas; y
+//     la IA escribió más letras de las que caben;
+//   · cf64_recibo: a un cargo ya repartido le llega su recibo: la franja dice qué pasaría con la parte suya;
+//   · cf64_vieja y cf64_vieja_num: LA PANTALLA DE ANTES aprobando una propuesta sin número (lo escribe en la caja que pinta con el
+//     nombre del dato) y otra completa.
+const cf64 = (() => {
+  const corto = x => JSON.stringify(x).slice(0, 900), tj = (p, id) => (p.despues.leer.tarjetas || {})[id] || {};
+  const PCT = n => ({ campos: { 'porcentaje de la empresa': n } }), MIO = n => ({ campos: { 'dinero tuyo': n } }), C = { cuenta: '6300' };
+  const F = { sin: 'es del carro, parte empresa parte personal', num: 'es del teléfono, 80% de la empresa', duda: 'es mío, pero es de la empresa' };
+  const ia = (cuenta, de, n, explicacion) => ({ accion: 'compartido', cuenta, reparto_de: de, reparto_numero: n, recordar: false, explicacion });
+  const IA = { sin: ia('6300', 'nada', '', 'Un pago del carro que se usa para la empresa y para lo personal.'), num: ia('6120', 'pct_empresa', '80', 'El teléfono, que es en parte de la empresa.'),
+    duda: { accion: 'gasto', cuenta: '6500', recordar: false, explicacion: 'Una compra de papelería que puede ser de la oficina o de la casa; ' .repeat(12) + 'no queda claro de quién es.' } };
+  const pc = t => t.replace(/%/g, '%%');   // (va dentro de un format: su «%» es literal)
+  const fmtGuardar = (frase, r) => dolar(`select fn_bandeja_dimelo_guardar(%1$L, '${DUENO}', ${pc(dolar(frase))}, false,
+    (select jsonb_build_object('movimiento', k->'movimiento', 'lo_que_dice_edgar', k->'frase') from (select fn_bandeja_dimelo_contexto(%1$L, '${DUENO}', ${pc(dolar(frase))}) as k) z),
+    '{}'::jsonb, ${pc(j(r))}, 'claude-opus-5-5', 'medium', 'f19-capturar', ${j(U)})`);
+  const guardarP = (k, frase, r) => `r := pg_temp.paso('guardar', format(${fmtGuardar(frase, r)}, pg_temp.mov('${k}')), 'editor');`;
+  const aprobarP = (paso, op) => `perform pg_temp.paso('${paso}', format('select fn_bandeja_aprobar(%L, %L)', r->>'dimelo_id', '${JSON.stringify(op)}'));`;
+  const hacerP = (paso, k, datos, op) => `perform pg_temp.paso('${paso}', format('select fn_bandeja_hacer(%L, ''compartido'', %L, %L)', pg_temp.mov('${k}'), ${typeof datos === 'string' ? datos : `'${JSON.stringify(datos)}'`}, '${JSON.stringify(op)}'));`;
+  const inicio = (...ks) => `perform pg_temp.paso('inicio', $q$select jsonb_object_agg(clave, movimiento) from public.f19_semilla where clave in (${ks.map(k => `'${k}'`).join(', ')})$q$, 'editor');`;
+  const vale = (k, ...ds) => ds.map(d => `perform pg_temp.vale('${k}', '${JSON.stringify(d)}');`).join('\n    ');
+  const hacer = {}, aprobar = {}, dice = (g, n) => guiones[g].find(p => p.paso === n), ok = (g, n) => { const p = dice(g, n); if (!p || p.resp.hecho !== true) throw new Error(`guion ${g}: «${n}» debía registrarse: ` + corto(p && p.resp)); return p; };
+  const dim = (clave, g, frase, r) => { const p = dice(g, 'guardar'), mov = guiones[g][0].resp[clave]; dimelo[g] = { movimiento: mov, frase, ia: r, guardado: p.resp, paso_guion: [g, 'guardar'] }; return p.resp; };
+  const A60 = { ...PCT('60'), recordar: true }, REC = { fuente: 'recomendacion' };
+  // (la recomendación se lee como el dueño: fuera de él la Bandeja no se abre)
+  const leerRec = k => `r2 := pg_temp.pedir($q$select fn_bandeja_leer()$q$) #> array['tarjetas', pg_temp.mov('${k}')::text, 'rec', 'datos'];`;
+  // -- cf64
+  guiones.cf64 = guion('cf64', `
+    perform pg_temp.llega('mp1', 33, -500.13, 'ZZ AUTO FINANCE PMT 0012');
+    ${inicio('mp1')}
+    ${guardarP('mp1', F.sin, IA.sin)}
+    ${vale('mp1', C, { ...C, ...PCT('60') }, { ...C, ...PCT('100') }, { ...C, ...PCT('sesenta') }, { ...C, ...PCT('6') }, { ...C, ...MIO('200.05') }, { ...C, ...MIO('900') }, { ...C, ...PCT('70') })}
+    ${aprobarP('aprobar', A60)}
+    perform pg_temp.llega('mp2', 2, -510.00, 'ZZ AUTO FINANCE PMT 0013');
+    perform pg_temp.paso('llega', $q$select jsonb_build_object('mp2', movimiento) from public.f19_semilla where clave = 'mp2'$q$, 'editor');
+    ${leerRec('mp2')}
+    ${hacerP('asi', 'mp2', 'r2::text', REC)}`, true);
+  { const g = dim('mp1', 'cf64', F.sin, IA.sin), a = ok('cf64', 'aprobar'), l = dice('cf64', 'llega'), rec = tj(l, l.resp.mp2).rec || {}; ok('cf64', 'asi');
+    if (g.estado !== 'pendiente' || g.accion !== 'compartido' || g.texto !== 'Es parte de la empresa («Camioneta y gasolina») y parte tuyo.' || g.sugerido || JSON.stringify(g.pide) !== '["porcentaje de la empresa"]') throw new Error('guion cf64: la frase sin número debía quedar propuesta y pedirlo: ' + corto(g));
+    if (!/\$300\.08 .*\$200\.05/.test(a.resp.texto) || rec.accion !== 'compartido' || rec.fuente !== 'memoria' || rec.datos.empresa !== '306.00' || rec.datos.mio !== '204.00') throw new Error('guion cf64: con 60 debía entrar 300.08 y 200.05, y el siguiente salir ya repartido: ' + corto([a.resp, rec]));
+    aprobar.cf64 = { aprobar: A60 }; hacer.cf64 = { asi: [l.resp.mp2, rec.datos, REC] }; }
+  // -- cf64_antes
+  const AX = { ...PCT('60.000400'), recordar: true };
+  const mano = k => `perform pg_temp.pedir(format('select fn_banco_clasificar(%L, %L, ''f19-capturar: partido a mano'')', pg_temp.mov('${k}'), '[{"cuenta":"6300","monto":"300.08"},{"cuenta":"3200","monto":"200.05"}]'));`;
+  guiones.cf64_antes = guion('cf64_antes', `
+    perform pg_temp.llega('ma1', 64, -500.13, 'ZZ AUTO FINANCE PMT 0017');
+    ${mano('ma1')}
+    perform pg_temp.llega('ma2', 33, -500.13, 'ZZ AUTO FINANCE PMT 0018');
+    ${mano('ma2')}
+    perform pg_temp.llega('ma3', 2, -500.13, 'ZZ AUTO FINANCE PMT 0019');
+    ${inicio('ma3')}
+    ${guardarP('ma3', F.sin, IA.sin)}
+    ${vale('ma3', { ...C, ...PCT('60.000400') })}
+    ${aprobarP('aprobar', AX)}`, true);
+  { const g = dim('ma3', 'cf64_antes', F.sin, IA.sin), a = ok('cf64_antes', 'aprobar');
+    if (!g.sugerido || g.sugerido.pct !== '60.000400' || !/^Te puse lo mismo de la última vez/.test(g.sugerido.texto) || g.recordar !== true || !/\$300\.08 .*\$200\.05/.test(a.resp.texto)) throw new Error('guion cf64_antes: con dos meses ya partidos, la frase sin número debía traer el 60 de la última vez: ' + corto([g, a.resp]));
+    aprobar.cf64_antes = { aprobar: AX }; }
+  // -- cf64_num
+  const A70 = { ...PCT('70'), recordar: false }, T = { cuenta: '6120' };
+  guiones.cf64_num = guion('cf64_num', `
+    perform pg_temp.llega('mn1', 2, -120.10, 'ZZ MOVIL TEL 0021');
+    ${inicio('mn1')}
+    ${guardarP('mn1', F.num, IA.num)}
+    ${vale('mn1', { ...T, ...PCT('70') }, T, { ...T, ...MIO('20.10') })}
+    ${aprobarP('aprobar', A70)}`, true);
+  { const g = dim('mn1', 'cf64_num', F.num, IA.num), a = ok('cf64_num', 'aprobar');
+    if (g.pide || g.datos.empresa !== '96.08' || g.datos.mio !== '24.02' || !/\$84\.07 .*\$36\.03/.test(a.resp.texto)) throw new Error('guion cf64_num: con el 80 % de la frase debía salir completa, y aprobada con 70 entrar 84.07 y 36.03: ' + corto([g, a.resp]));
+    aprobar.cf64_num = { aprobar: A70 }; }
+  // -- cf64_ya: lo recordado, y el número cambiado en la tarjeta
+  const Y70 = { ...C, ...PCT('70') };
+  for (const [g, marca] of [['cf64_ya', true], ['cf64_ya_solo', false]]) {
+  const OP = { ...REC, recordar: marca };
+  guiones[g] = guion(g, `
+    perform pg_temp.llega('my1', 33, -500.13, 'ZZ AUTO FINANCE PMT 0014');
+    perform pg_temp.pedir(format('select fn_bandeja_hacer(%L, ''compartido'', %L, %L)', pg_temp.mov('my1'), '${JSON.stringify({ ...C, ...PCT('60') })}', '{"fuente":"mas","recordar":true}'));
+    perform pg_temp.llega('my2', 2, -510.00, 'ZZ AUTO FINANCE PMT 0015');
+    ${inicio('my2')}
+    ${vale('my2', Y70, C)}
+    ${hacerP('asi', 'my2', Y70, OP)}`, true);
+    const a = ok(g, 'asi'), id = guiones[g][0].resp.my2, rec = tj(guiones[g][0], id).rec || {}, mem = JSON.stringify(a.despues.leer.memoria || a.despues.leer.recordado || []);
+    if (!mem.includes(marca ? '70 %' : '60 %')) throw new Error(`guion ${g}: lo recordado debía quedar en ${marca ? 70 : 60}: ` + mem.slice(0, 500));
+    if (rec.accion !== 'compartido' || !/\$357\.00 .*\$153\.00/.test(a.resp.texto)) throw new Error(g + ': el 70 escrito debía mandar sobre el 60 recordado: ' + corto([rec, a.resp]));
+    hacer[g] = { asi: [id, Y70, OP] }; }
+  // -- cf64_mano
+  const O = { proyecto_id: 'casa-perez-k3m9' }, M = { cuenta: '5100', ...O, ...MIO('121.09') }, MAS = { fuente: 'mas', recordar: false };
+  guiones.cf64_mano = guion('cf64_mano', `
+    perform pg_temp.llega('mm1', 2, -321.09, 'ZZ TIENDA MIXTA 0044');
+    ${inicio('mm1')}
+    ${vale('mm1', {}, { cuenta: '5100' }, { cuenta: '5100', ...O }, M, { cuenta: '5100', ...MIO('121.09') }, { ...MIO('121.09') })}
+    ${hacerP('hacer', 'mm1', M, MAS)}`, true);
+  { const a = ok('cf64_mano', 'hacer'), id = guiones.cf64_mano[0].resp.mm1;
+    if (!/\$200\.00 .*\$121\.09/.test(a.resp.texto) || a.despues.ids.includes(id)) throw new Error('guion cf64_mano: a mano debía entrar 200.00 y 121.09: ' + corto(a.resp));
+    hacer.cf64_mano = { hacer: [id, M, MAS] }; }
+  // -- cf64_duda
+  guiones.cf64_duda = guion('cf64_duda', `
+    perform pg_temp.llega('md2', 2, -88.21, 'ZZ PAPELERIA SUR 0045');
+    ${inicio('md2')}
+    ${guardarP('md2', F.duda, IA.duda)}
+    ${vale('md2', {}, { cuenta: '6500' }, { cuenta: '6500', ...PCT('50') })}`, true);
+  { const g = dim('md2', 'cf64_duda', F.duda, IA.duda);
+    if (g.estado !== 'sin_propuesta' || !(g.respuestas || []).some(x => x.k === 'compartido' && x.nombre === 'Parte y parte') || !(g.respuestas || []).some(x => x.k === 'personal/retiro')) throw new Error('guion cf64_duda: con las dos cosas dichas debía preguntar, con «Parte y parte» entre las respuestas: ' + corto(g)); }
+  // -- cf64_largo: la IA escribió 590 letras y pregunta algo
+  const largo = ('No alcanzo a saber de qué es este cargo: el nombre del comercio no dice si vende comida, herramienta o combustible, y la frase tampoco. ').repeat(4) + 'Dime qué se compró y para qué.';
+  guiones.cf64_largo = guion('cf64_largo', `
+    perform pg_temp.llega('ml1', 2, -58.43, 'ZZ COMERCIO LARGO 0046');
+    ${inicio('ml1')}
+    ${guardarP('ml1', 'no me acuerdo de qué es', { accion: 'falta', falta: largo, explicacion: '' })}`, true);
+  { const g = dim('ml1', 'cf64_largo', 'no me acuerdo de qué es', { accion: 'falta' });
+    if (g.falta !== largo || largo.length < 500 || largo.length > 600) throw new Error(`guion cf64_largo: las ${largo.length} letras de la IA debían llegar enteras: ` + corto(g)); }
+  // -- cf64_recibo
+  guiones.cf64_recibo = guion('cf64_recibo', `
+    perform pg_temp.pedir(format('select fn_bandeja_hacer(%L, ''compartido'', %L, %L)', pg_temp.mov('rc3'), '${JSON.stringify({ cuenta: '5100', ...O, ...PCT('60') })}', '{"fuente":"mas"}'));
+    insert into recibos (id, proyecto_id, ruta, total, proveedor, notas, estado, autor_id, creado, fecha, categoria, num_recibo, metodo_pago, ultimos4)
+    overriding system value values
+      (-1900081, 'casa-perez-k3m9', 'recibos/f19/1900081.jpg', 77.31, 'ZZ ELECTRICA TOTAL', 'f19-capturar', 'leido', '${DUENO}', now(), fn_fecha_miami(now()) - 4, 'material', 'ZZ19-R81', 'credito', '9919');
+    perform fn_puentes_correr();
+    perform pg_temp.paso('inicio', 'select null::jsonb');
+    perform pg_temp.paso('solo', $q$select fn_bandeja_solo('{"corrio":"pantalla"}')$q$);`, true);
+  { const rs = dice('cf64_recibo', 'solo').despues.leer.recibos || [];
+    if (rs.length !== 1 || !rs[0].otro || !(rs[0].opciones || []).some(o => o.es === 'recibo')) throw new Error('guion cf64_recibo: el recibo que llega después de un cargo repartido debía salir en la franja, con su aviso: ' + corto(rs)); }
+  // -- la pantalla de ANTES con la base de hoy
+  const V60 = PCT('60');
+  guiones.cf64_vieja = guion('cf64_vieja', `
+    perform pg_temp.llega('mv2', 2, -500.13, 'ZZ AUTO FINANCE PMT 0016');
+    ${inicio('mv2')}
+    ${guardarP('mv2', F.sin, IA.sin)}
+    ${aprobarP('aprobar', V60)}`, true);
+  dim('mv2', 'cf64_vieja', F.sin, IA.sin); ok('cf64_vieja', 'aprobar'); aprobar.cf64_vieja = { aprobar: V60 };
+  guiones.cf64_vieja_num = guion('cf64_vieja_num', `
+    perform pg_temp.llega('mv3', 2, -120.10, 'ZZ MOVIL TEL 0022');
+    ${inicio('mv3')}
+    ${guardarP('mv3', F.num, IA.num)}
+    ${aprobarP('aprobar', {})}`, true);
+  dim('mv3', 'cf64_vieja_num', F.num, IA.num); ok('cf64_vieja_num', 'aprobar'); aprobar.cf64_vieja_num = { aprobar: {} };
+  const vals = Object.fromEntries(Object.entries(VALS).filter(([k]) => /^cf64/.test(k)));
+  return { frases: F, hacer, aprobar, vals, largo };
+})();
+console.log(`  C-F64: parte de la empresa y parte de Edgar (${Object.values(cf64.vals).reduce((n, v) => n + v.length, 0)} cuentas de la casilla)`);
+
 // LAS PROPUESTAS DE LA IA DE ANTES (c8), aprobadas por SU puerta (lo que hace la función de borde «contador» con «aprobar») y,
 // tercera vuelta, ANOTADAS por la Bandeja (fn_bandeja_anotar, como el dueño): el gasto general, lo personal y el gasto de obra con
 // la obra que Edgar deja en la tarjeta. Quedan en «Lo que contestaste estos días», recordadas, y se pueden deshacer (lo aprobado
@@ -1598,7 +1762,7 @@ const out = {
   que: 'La base simulada de la Bandeja nueva (c17) y de las cuentas en inglés (c18), sacada del banco de pruebas por pruebas/conta/f19-capturar.js: cada respuesta es la que dio la base, como el dueño.',
   capturado: psql('select fn_fecha_miami(now())').trim(), plantilla: PLANTILLA,
   huellas: { 'docs/conta/c17-bandeja.sql': huella('docs/conta/c17-bandeja.sql'), 'docs/conta/c18-fiscal.sql': huella('docs/conta/c18-fiscal.sql'), [SEMILLA]: huella(SEMILLA) },
-  dueno: DUENO, ids, propuesta_ia: propIA, cuentas, proyectos, bandeja, leer, facturas, validar, f30: F30, sueltas, grupo_depositos: grupoDep, guiones, cadena, dimelo, cf45, ia_aprobar: iaAprobar, ia_mas: iaMas, mas_viejo: masViejo, partes, fiscal
+  dueno: DUENO, ids, propuesta_ia: propIA, cuentas, proyectos, bandeja, leer, facturas, validar, f30: F30, sueltas, grupo_depositos: grupoDep, guiones, cadena, dimelo, cf45, ia_aprobar: iaAprobar, ia_mas: iaMas, mas_viejo: masViejo, partes, fiscal, cf64
 };
 const texto = JSON.stringify(out, null, 1);
 const sinIds = texto.replace(/casa-perez-k3m9|oficina-nch-7xq2|taller-ruiz-5b2n/g, '');

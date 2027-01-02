@@ -1,0 +1,67 @@
+-- =====================================================================
+-- Arreglo del 2-ene-2027: UN CARGO QUE ES PARTE DE LA EMPRESA Y PARTE TUYA
+-- (C-F64). Pone al día la Bandeja, y nada más. Va DESPUÉS del arreglo del
+-- 24-dic («un cargo que es la suma de varios gastos»): sin él no entra, y lo
+-- dice. Se pega ENTERO en el SQL Editor y se ejecuta (Run) de una vez.
+-- Pegarlo otra vez no cambia nada: dice «ya tenía».
+--
+-- ES UNA SOLA ORDEN: un bloque que lo hace todo (mirar antes, poner lo
+-- nuevo, la marca y comprobarlo), y detrás solo la consulta que enseña las
+-- filas. O entra todo, o nada. Si al editor le llega el texto cortado no
+-- queda nada puesto: lo normal es que salga un error de sintaxis, en inglés.
+-- SI SALE «Success» SIN FILAS, PEGA OTRA VEZ EL ARCHIVO ENTERO: él te dice
+-- si ya estaba puesto.
+--
+-- LO QUE HAY QUE VER: 7 filas, todas empezando por «ok:». Si sale otra cosa:
+-- un error en español dice él mismo qué hacer; con un «Success» sin filas se
+-- pega otra vez, entero; una fila que empieza por «NO:» o un error en inglés
+-- es parar y avisar (salvo el de «canceling statement», más abajo).
+--
+-- QUÉ TRAE
+--   1. UN CARGO QUE ES DE LOS DOS. La cuota de algo que usas para la empresa
+--      y para ti se registra de una vez, repartida: una parte va al gasto de
+--      la empresa y la tuya sale como retiro tuyo. Basta con decir un número
+--      (el porcentaje de la empresa, o cuánto dinero es tuyo); la app calcula
+--      el resto y las dos partes suman el cargo.
+--   2. DESDE TU FRASE. Si escribes que es «parte de la empresa y parte mía»,
+--      la tarjeta queda lista así. Si no dices el número, te lo pide ahí, con
+--      el de la última vez ya puesto si lo hubo. Si escribes un número y no
+--      queda claro de quién es, te lo pide vacío: no adivina.
+--   3. CADA MES. Si lo dejas recordado, el siguiente cargo sale ya repartido
+--      igual, y entra con tu «Así es». NUNCA ENTRA SOLO. Si ese comercio ya
+--      tenía otra cosa recordada, lo dice antes de cambiarla.
+--   4. LO QUE TE CONTESTA LA IA se lee entero: antes se cortaba a media
+--      palabra.
+--
+-- NO REGISTRA NADA Y NO DESHACE NADA: no toca ningún movimiento, asiento,
+-- recibo ni registro, ni lo que la Bandeja ya recuerda. Cambia funciones de la
+-- Bandeja, pone unas nuevas, y a la lista de lo que se puede recordar le
+-- añade una cosa. Ninguna función con permisos de dueño de la base, y
+-- ninguna para quien no tiene sesión. El banco y los puentes no cambian.
+--
+-- Las funciones van enteras, tal cual están en c17-bandeja.sql de hoy. Este
+-- archivo no se edita a mano: lo hace pruebas/conta/arreglo-2ene-parte.py.
+--
+-- ANTES DE TOCAR NADA mira que la base esté como se espera: el arreglo del
+-- 24-dic puesto (o ya este), cada función que cambia tal como la dejó su
+-- último pegado, las huellas del banco y del libro selladas, sus protecciones
+-- en verde y, sin cambios, lo que dice quién es el dueño. Si no, se para con
+-- un error («NO se aplicó, no se tocó nada») y dice qué hacer. AL FINAL lo
+-- comprueba en la base.
+--
+-- SI DICE «la base estaba ocupada» o «la base tardó más de lo que el editor
+-- espera»: no se tocó nada. Se vuelve a pegar en un minuto, mejor con la app
+-- cerrada; si vuelve a salir, avisa.
+--
+-- SI SALE UN ERROR EN INGLÉS QUE EMPIEZA POR «canceling statement»: tampoco
+-- se aplicó nada. Espera un minuto y pégalo otra vez; si vuelve a salir,
+-- avisa.
+--
+-- CUÁNDO NO PEGAR: de 5:55 a 6:50 de la mañana, ni de 3:45 a 4:05 de la
+-- tarde, hora de Miami (a esas horas la base trabaja sola). Si una de esas
+-- tareas arranca mientras se pega, puede negarse con «algo de lo guardado
+-- cambió mientras se pegaba»: no se aplicó nada, y se pega otra vez.
+--
+-- EL ORDEN: este archivo primero; después la función de la IA y la app de
+-- hoy. Entre una cosa y otra todo sigue funcionando.
+-- =====================================================================

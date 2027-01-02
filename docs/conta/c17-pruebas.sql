@@ -220,6 +220,13 @@
 --   gastos de su montaje sumaban por casualidad el cargo de otro: un monto) y
 --   la 188 (dejaba escrito el fallo que C-F47 arregla). Con las capas de
 --   antes fallan la 1, la 26, la 188 y de la 208 a la 240.
+-- 2-ene-2027 (C-F64; 263 pruebas: de la 243 a la 263; piden c17 con la marca
+--   2027010201, y la 1 espera esa marca; c3 y c6 siguen en 2026122401). UN
+--   CARGO QUE ES PARTE DE LA EMPRESA Y PARTE DE EDGAR («compartido»). La
+--   lista, delante de la 243. De las de antes cambian tres: la 1 (la marca),
+--   la 64 (caben 600 letras, no 200) y la 187 (una llave más en la
+--   configuración que se lee). Con la capa de antes fallan la 1, la 187 y de
+--   la 243 a la 263.
 --
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
@@ -1104,7 +1111,7 @@ do $$
 declare
   v_obt text;
   v_esp text := 'nada falta | 4 tablas con RLS | 1 vista | funciones sin comentario c17: ninguna | ninguna SECURITY DEFINER | '
-                'configuración: 1 fila | marca 2026122401';
+                'configuración: 1 fila | marca 2027010201';
 begin
   begin
     perform pg_temp.b17_ser('editor');
@@ -4105,8 +4112,8 @@ end $$;
 do $$
 declare
   v_obt text; m uuid; g jsonb; g2 jsonb;
-  v_nom text := 'LO QUE ESCRIBE LA IA y Edgar va a leer en su tarjeta (el porqué de una propuesta, lo que le falta): es texto libre que sale de lo que escribió el banco y de una frase; un enlace en él («entra aquí y verifica tu cuenta») se quita en la base antes de guardarlo, lo que le falta no pasa de 200 letras y se devuelve marcado como dicho por la IA (la pantalla lo pinta como «La IA dice», no con la voz de la app)';
-  v_esp text := 'el porqué: sin enlaces | lo que le falta: sin enlaces, 200 letras como mucho, marcado como de la IA | guardado igual';
+  v_nom text := 'LO QUE ESCRIBE LA IA y Edgar va a leer en su tarjeta (el porqué de una propuesta, lo que le falta): es texto libre que sale de lo que escribió el banco y de una frase; un enlace en él («entra aquí y verifica tu cuenta») se quita en la base antes de guardarlo, lo que le falta no pasa de 600 letras y se devuelve marcado como dicho por la IA (la pantalla lo pinta como «La IA dice», no con la voz de la app)';
+  v_esp text := 'el porqué: sin enlaces | lo que le falta: sin enlaces, 600 letras como mucho, marcado como de la IA | guardado igual';
 begin
   if pg_temp.b17_omitir(64, v_nom, v_esp) then return; end if;
   begin
@@ -4121,11 +4128,11 @@ begin
     v_obt := format('el porqué: %s | lo que le falta: %s | %s',
       case when g->>'estado' = 'pendiente' and g->>'porque' = 'Mira [enlace] y [enlace] para verificar tu cuenta. Oficina.' then 'sin enlaces'
            else 'NO: ' || left(g::text, 300) end,
-      case when g2->>'estado' = 'sin_propuesta' and g2->>'falta' !~* '(https?:|www\.|example)' and g2->>'falta' ~ '\[enlace\]' and length(g2->>'falta') <= 200
+      case when g2->>'estado' = 'sin_propuesta' and g2->>'falta' !~* '(https?:|www\.|example)' and g2->>'falta' ~ '\[enlace\]' and length(g2->>'falta') <= 600
                 and (g2->>'falta_de_la_ia')::boolean
                 -- (y sigue marcado al leer la Bandeja otra vez: la tarjeta lo dice con la voz de la IA, no con la de la app)
                 and (pg_temp.b17_leer(pg_temp.b17_entre('B17-64'))->'tarjetas'->(m::text)->'dimelo'->>'falta_de_la_ia')::boolean
-           then 'sin enlaces, 200 letras como mucho, marcado como de la IA' else 'NO: ' || left(g2::text, 300) end,
+           then 'sin enlaces, 600 letras como mucho, marcado como de la IA' else 'NO: ' || left(g2::text, 300) end,
       case when (select string_agg(coalesce(q.porque, '') || coalesce(q.falta, ''), ' ') from bandeja_dimelo q where q.movimiento_id = m) !~* '(https?:|www\.|example\.)'
            then 'guardado igual' else 'GUARDADO CON ENLACES' end);
     raise exception using errcode = 'MXT00';
@@ -13370,7 +13377,7 @@ do $$
 declare
   v_obt text; l1 jsonb; l2 jsonb; l3 jsonb; m1 uuid;
   v_nom text := '(23-dic, revisión) LA CONFIGURACIÓN QUE LA BANDEJA LEE LLEVA `solo_sin_foto`: la casilla «el cargo que cuadra con un gasto de Operaciones entra solo» se guardaba, pero lo que la pantalla lee no la traía (no podía saber si está encendida). Ahora viene, verdadera o falsa según esté, junto a las llaves de siempre (ninguna cambia de nombre ni se quita: una pantalla de antes no se rompe por una llave más); y también en la lectura por partes';
-  v_esp text := 'las llaves: c10,dimelo,solo,solo_sin_foto,solo_tope,solo_ultimo | encendida: true | apagada: false | en la lectura por partes: false';
+  v_esp text := 'las llaves: c10,compartido,dimelo,solo,solo_sin_foto,solo_tope,solo_ultimo | encendida: true | apagada: false | en la lectura por partes: false';
 begin
   if pg_temp.b17_omitir(187, v_nom, v_esp) then return; end if;
   begin
@@ -17154,7 +17161,1150 @@ begin
   insert into _pruebas values (242, v_nom, v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 242).
+-- =====================================================================
+-- (2-ene-2027, C-F64) DE LA 243 A LA 260. UN CARGO QUE ES PARTE DE LA EMPRESA
+-- Y PARTE DE EDGAR («compartido»). Piden c17 con la marca 2027010201. Con la
+-- capa de antes fallan todas (y la 1). Cada una junta sus comprobaciones
+-- (pg_temp.b17_cp) y enseña solo las que no salieron como se esperaba.
+-- 243 cómo se registra, dicho de las cuatro maneras;
+-- 244 los centavos;
+-- 245 lo que no vale, y que no toca nada;
+-- 246 lo que pide la obra: la línea de la empresa la lleva y la suya no;
+-- 247 la frase de Edgar: qué dice que es de los dos, y qué no;
+-- 248 el número de la frase, y el que manda la IA;
+-- 249 el «Dímelo»: lo que queda listo según lo que contestó la IA;
+-- 250 el número que nadie dijo, y el que no se sabe de qué parte es;
+-- 251 la duda: tres botones que abren algo de verdad;
+-- 252 el caso entero: dos veces a mano, la frase, recordar, y el siguiente;
+-- 253 cambiar el número de una propuesta completa, y aprobar una incompleta;
+-- 254 recordarlo, o no: una compra suelta no cambia la regla de un comercio;
+-- 255 cómo se repartió la última vez: qué cuenta y qué no;
+-- 256 los frenos: el ticket ya subido, el prestamista, y el porqué;
+-- 257 deshacer;
+-- 258 el grupo, lo que entra solo, y el recibo que llega después;
+-- 259 las letras: lo que contesta la IA se lee entero, o acaba en palabra;
+-- 260 los controles, el cierre y los permisos;
+-- 261 el gasto de Operaciones que llega después no le quita su parte a Edgar;
+-- 262 el recibo de lo de la empresa, que llega con otro total;
+-- 263 los números con letras, y los que no son del reparto, con una vez
+--     anterior que podría taparlos.
+-- =====================================================================
+create or replace function pg_temp.b17_cp(j jsonb, p_que text, p_hay text, p_esp text) returns jsonb language sql immutable as $$
+  select coalesce(j, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('que', p_que, 'bien', p_hay is not distinct from p_esp, 'hay', coalesce(p_hay, '(nulo)')))
+$$;
+create or replace function pg_temp.b17_cp_fin(j jsonb) returns text language sql immutable as $$
+  select case when count(*) filter (where not (x->>'bien')::boolean) = 0 then count(*) || ' de ' || count(*)
+              else string_agg(format('NO: %s: %s', x->>'que', x->>'hay'), ' | ') filter (where not (x->>'bien')::boolean) end
+    from jsonb_array_elements(j) x
+$$;
+-- la validación, como el dueño: «no: lo que falta», o el reparto que saldría
+create or replace function pg_temp.b17_cp_val(p_mov uuid, p_datos jsonb) returns jsonb language plpgsql as $$
+declare r jsonb;
+begin
+  perform pg_temp.b17_ser('dueno');
+  r := fn_bandeja_validar(p_mov, 'compartido', p_datos);
+  perform pg_temp.b17_ser('editor');
+  return r;
+end $$;
+create or replace function pg_temp.b17_cp_rep(v jsonb) returns text language sql immutable as $$
+  select case when (v->>'ok')::boolean then concat_ws('/', v->'datos'->>'cuenta', v->'datos'->>'empresa', v->'datos'->>'mio', v->'datos'->>'pct')
+              else 'no: ' || coalesce(v->>'falta', '(sin porqué)') end
+$$;
+create or replace function pg_temp.b17_cp_libro(p_mov uuid) returns text language sql as $$
+  select coalesce((select pg_temp.b17_asiento(mb.asiento_id) from movimientos_banco mb where mb.id = p_mov and mb.estado = 'casado'), 'no está en el libro')
+$$;
+
+-- 243. CÓMO SE REGISTRA.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; r jsonb; v_as uuid; i int; d jsonb;
+  v_nom text := '(C-F64) UN CARGO QUE ES PARTE DE LA EMPRESA Y PARTE DE EDGAR: con el porcentaje de la empresa, con lo suyo en dinero, con lo de la empresa o con los dos montos, sale el mismo asiento: tres líneas (el banco, la parte de la empresa y la suya), que suman el cargo, con los dos montos en el texto, en el motivo y en cada línea';
+  v_esp text := '17 de 17';
+  c_d constant jsonb[] := array['{"cuenta":"6300","pct":"60"}', '{"cuenta":"6300","mio":"200.05"}', '{"cuenta":"6300","empresa":"300.08"}',
+                                '{"cuenta":"6300","empresa":"300.08","mio":"200.05"}'];
+begin
+  if pg_temp.b17_omitir(243, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    for i in 1..4 loop
+      m := pg_temp.b17_mov('B17-243' || i, -500.13, 'ZZBDIECISIETE FINANCE ' || (array['UNO', 'DOS', 'TRES', 'CUATRO'])[i]);
+      r := pg_temp.b17_hacer(m, 'compartido', c_d[i]);
+      j := pg_temp.b17_cp(j, c_d[i]::text || ' entra', coalesce(r->>'hecho', r::text), 'true');
+      j := pg_temp.b17_cp(j, c_d[i]::text || ' en el libro', pg_temp.b17_cp_libro(m), pg_temp.b17('banco') || ' -500.13, 6300 300.08, 3200 200.05');
+    end loop;
+    select mb.asiento_id into v_as from movimientos_banco mb where mb.id = m;
+    j := pg_temp.b17_cp(j, 'las líneas', (select string_agg(l.memo, ' · ' order by l.orden) from asiento_lineas l where l.asiento_id = v_as and l.cuenta in ('6300', '3200')),
+                        'Parte de la empresa (60 %) · Parte de Edgar (40 %)');
+    j := pg_temp.b17_cp(j, 'suma cero', (select sum(l.monto)::text from asiento_lineas l where l.asiento_id = v_as), '0.00');
+    j := pg_temp.b17_cp(j, 'el motivo', (select (to_jsonb(a)::text like '%Cargo compartido: $300.08 de la empresa y $200.05 de Edgar; lo dijo en la Bandeja%')::text from asientos a where a.id = v_as), 'true');
+    select to_jsonb(h) into d from bandeja_hechos h where h.movimiento_id = m and h.deshecho_el is null;
+    j := pg_temp.b17_cp(j, 'el rastro', d->>'accion' || ' ' || (d->'datos')::text,
+                        'compartido {"mio": "200.05", "pct": "60.000400", "cuenta": "6300", "empresa": "300.08"}');
+    j := pg_temp.b17_cp(j, 'el texto', d->>'texto', 'Es parte de la empresa y parte tuyo: $300.08 de la empresa («Camioneta y gasolina») y $200.05 tuyos, que salen como retiro tuyo (en total, $500.13).');
+    -- lo que Edgar escribe en la tarjeta
+    m := pg_temp.b17_mov('B17-243X', -500.13, 'ZZBDIECISIETE AUTO FINANCE');
+    j := pg_temp.b17_cp(j, '«60 %» en la caja', pg_temp.b17_cp_rep(pg_temp.b17_cp_val(m, '{"cuenta":"6300","campos":{"porcentaje de la empresa":"60 %"}}')), '6300/300.08/200.05/60');
+    j := pg_temp.b17_cp(j, 'dinero en la caja', pg_temp.b17_cp_rep(pg_temp.b17_cp_val(m, '{"cuenta":"6300","campos":{"dinero tuyo":"$200.05"}}')), '6300/300.08/200.05/60.000400');
+    j := pg_temp.b17_cp(j, 'la caja manda sobre lo guardado', pg_temp.b17_cp_rep(pg_temp.b17_cp_val(m, '{"cuenta":"6300","empresa":"300.08","mio":"200.05","pct":"60","pide":["x"],"sugerido":{"pct":"10"},"campos":{"porcentaje de la empresa":"70"}}')), '6300/350.09/150.04/70');
+    j := pg_temp.b17_cp(j, 'guardada entera, igual', pg_temp.b17_cp_rep(pg_temp.b17_cp_val(m, '{"cuenta":"6300","empresa":"300.08","mio":"200.05","pct":"60"}')), '6300/300.08/200.05/60');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (243, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 244. LOS CENTAVOS.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; m2 uuid; r jsonb; v_n int; x record;
+  v_nom text := '(C-F64) LOS CENTAVOS: lo de la empresa se redondea y lo de Edgar es el resto, así que siempre suman el cargo; una parte nunca queda en cero; y una proporción sacada de un dinero ($200.05 de $500.13) da los mismos centavos el mes que viene';
+  v_esp text := '9 de 9';
+begin
+  if pg_temp.b17_omitir(244, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m := pg_temp.b17_mov('B17-244A', -100.01, 'ZZBDIECISIETE CENTAVOS');
+    j := pg_temp.b17_cp(j, '33.333333 de 100.01', pg_temp.b17_cp_rep(pg_temp.b17_cp_val(m, '{"cuenta":"6300","pct":"33.333333"}')), '6300/33.34/66.67/33.333333');
+    j := pg_temp.b17_cp(j, '50 de 100.01', pg_temp.b17_cp_rep(pg_temp.b17_cp_val(m, '{"cuenta":"6300","pct":"50"}')), '6300/50.01/50.00/50');
+    m := pg_temp.b17_mov('B17-244B', -0.01, 'ZZBDIECISIETE UN CENTAVO');
+    j := pg_temp.b17_cp(j, 'un centavo', pg_temp.b17_cp_rep(pg_temp.b17_cp_val(m, '{"cuenta":"6300","pct":"50"}')),
+                        'no: Con ese porcentaje, una de las dos partes queda en $0.00. Pon otro, o dímelo entero.');
+    -- de un centavo a 999,999.99, con porcentajes de toda clase: suman siempre, y ninguna en cero
+    select count(*) into v_n
+      from (select c.c, round(c.c * p.p / 100, 2) as e from unnest(array[0.02, 0.03, 1.99, 100.01, 500.13, 999999.99]) c(c), unnest(array[0.5, 33.333333, 50, 60, 66.67, 99.5]) p(p)) z
+     where z.e + (z.c - z.e) <> z.c;
+    j := pg_temp.b17_cp(j, 'siempre suman', v_n::text, '0');
+    m := pg_temp.b17_mov('B17-244C', -500.13, 'ZZBDIECISIETE AUTO FINANCE', null, null, pg_temp.b17_d() - 1);
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","mio":"200.05"}', '{"recordar": true}');
+    j := pg_temp.b17_cp(j, 'lo recordado', pg_temp.b17_mem('C:ZZBDIECISIETE AUTO FINANCE'),
+                        'compartido | {"pct": "60.000400", "cuenta": "6300"} | ZZBDIECISIETE AUTO FINANCE → 60 % de la empresa («Camioneta y gasolina») y 40 % tuyo | solo no | 1 veces');
+    m2 := pg_temp.b17_mov('B17-244D', -500.13, 'ZZBDIECISIETE AUTO FINANCE');
+    r := pg_temp.b17_rec(m2);
+    j := pg_temp.b17_cp(j, 'el mismo cargo, los mismos centavos', r->'datos'->>'empresa' || '/' || (r->'datos'->>'mio'), '300.08/200.05');
+    m2 := pg_temp.b17_mov('B17-244E', -510.00, 'ZZBDIECISIETE AUTO FINANCE');
+    r := pg_temp.b17_rec(m2);
+    j := pg_temp.b17_cp(j, 'otro monto, la misma proporción', r->'datos'->>'empresa' || '/' || (r->'datos'->>'mio'), '306.00/204.00');
+    j := pg_temp.b17_cp(j, 'el porqué', r->>'porque', 'Ya me lo dijiste antes: 60 % de la empresa y el resto tuyo.');
+    j := pg_temp.b17_cp(j, 'un solo toque', concat_ws('/', r->>'accion', r->>'fuente', coalesce(r->>'pide_motivo', 'sin porqué'), coalesce(r->>'pide', 'sin pedir')), 'compartido/memoria/sin porqué/sin pedir');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (244, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 245. LO QUE NO VALE.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; dp uuid; r jsonb; x record; v_a text; v_sin text := '';
+  c_dos constant text := 'El porcentaje y el dinero no dan lo mismo: pon uno solo.';
+  c_num constant text := 'No entiendo ese número. Escríbelo así: 60 para un porcentaje, o 200.05 para dinero.';
+  v_nom text := '(C-F64) LO QUE NO VALE SE DICE EN LLANO Y NO TOCA NADA: nada o todo de uno, fuera de rango, con coma, con letras, más que el cargo, dos números que no cuadran, un depósito, varias obras, un gasto de Operaciones, un cambio de orden, una cuenta que no es un gasto; y siempre con su texto (la propuesta se guarda con él)';
+  v_esp text := '33 de 33';
+begin
+  if pg_temp.b17_omitir(245, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m := pg_temp.b17_mov('B17-245A', -500.13, 'ZZBDIECISIETE AUTO FINANCE');
+    dp := pg_temp.b17_mov('B17-245B', pg_temp.b17_mas_que_todo(100245.07), 'ZZBDIECISIETE AUTO FINANCE');
+    v_a := pg_temp.b17_conteos();
+    for x in select * from (values
+        (1, '{"pct":"0"}'::jsonb,       'Eso es todo tuyo: dímelo como «Es mío, no de la empresa».'),
+        (2, '{"pct":"100"}',            'Eso es todo de la empresa: dímelo como un gasto.'),
+        (3, '{"pct":"-5"}',             'El porcentaje va entre 0 y 100.'),
+        (4, '{"pct":"101"}',            'El porcentaje va entre 0 y 100.'),
+        (5, '{"pct":"abc"}',            c_num),
+        (6, '{"pct":"$60"}',            c_num),
+        (7, '{"pct":"33,5"}',           'Escríbelo con punto, como 33.5.'),
+        (8, '{"mio":"200,05"}',         'Escribe los centavos con punto, como 61.37.'),
+        (9, '{"mio":"200.055"}',        c_num),
+        (10, '{"mio":"600"}',           'El cargo es de $500.13: tu parte tiene que ser menos que eso.'),
+        (11, '{"mio":"500.13"}',        'Eso es todo tuyo: dímelo como «Es mío, no de la empresa».'),
+        (12, '{"mio":"0"}',             'Eso es todo de la empresa: dímelo como un gasto.'),
+        (13, '{"mio":"-5"}',            c_num),
+        (14, '{"empresa":"600"}',       'El cargo es de $500.13: la parte de la empresa tiene que ser menos que eso.'),
+        (15, '{"pct":"60","mio":"100"}', c_dos),
+        (16, '{"empresa":"300","mio":"200"}', 'Los dos montos no suman el cargo ($500.13): pon uno solo.'),
+        (17, '{"campos":{"porcentaje de la empresa":"60","dinero tuyo":"100"}}', c_dos),
+        (18, '{}',                      'Falta decir cuánto es de la empresa: pon el porcentaje, o cuánto dinero es tuyo.'),
+        (19, '{"pct":"60","partes":[{"proyecto_id":"b17-prueba-a","monto":"100"}]}', 'Un cargo no se puede repartir entre varias obras y además ser parte tuyo. Elige una de las dos cosas: no registré nada.'),
+        (20, '{"pct":"60","recibo":-1}', 'Este cargo ya va con una compra de Operaciones, que entra entera. No lo puedo partir aquí: no registré nada. Dime qué parte fue tuya y avisa a quien te lleva la app.'),
+        (21, '{"pct":"60","co":"CO-7"}', 'Aquí todavía no puedo anotar el cambio de orden. Puedo poner la obra, sin el cambio de orden: no registré nada.')) as t(n, d, esp) order by 1 loop
+      r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300"}'::jsonb || x.d);
+      j := pg_temp.b17_cp(j, x.d::text, case when r->>'hecho' = 'false' then '' else 'ENTRÓ ' end || coalesce(r->>'por_que', r::text), x.esp);
+      if x.n <= 18 and nullif(pg_temp.b17_cp_val(m, '{"cuenta":"6300"}'::jsonb || x.d)->>'texto', '') is null then
+        v_sin := v_sin || ' ' || x.n;
+      end if;
+    end loop;
+    j := pg_temp.b17_cp(j, 'siempre con su texto', v_sin, '');
+    -- la cuenta
+    for x in select * from (values (22, '3200'), (23, '1130'), (24, '4010'), (25, '9999999')) as t(n, c) order by 1 loop
+      r := pg_temp.b17_cp_val(m, jsonb_build_object('cuenta', x.c, 'pct', '60'));
+      j := pg_temp.b17_cp(j, 'cuenta ' || x.c, concat_ws('/', r->>'ok', r->>'pide_cuenta', (r->>'falta') like '%no se puede usar como la parte de la empresa: elige otra categoría.'), 'false/true/t');
+      if x.n = 22 then
+        j := pg_temp.b17_cp(j, 'y la nombra en llano', r->>'falta', '«' || fn_bandeja_cuenta_llana('3200') || '» no se puede usar como la parte de la empresa: elige otra categoría.');
+      end if;
+    end loop;
+    -- lo que no se usa, no se calla: una llave que no es ninguna de las dos (por la puerta y desde una propuesta), y la obra de una categoría que no la lleva
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60","campos":{"porcentaje":"70"}}');
+    j := pg_temp.b17_cp(j, 'una llave que no es', concat_ws(' ', r->>'hecho', r->>'por_que'), 'false No entendí lo que pusiste. Pon el porcentaje de la empresa, o cuánto dinero es tuyo: no registré nada.');
+    begin
+      r := pg_temp.b17_dimelo(m, '60% de la empresa y 40% mío', '{"accion":"gasto","cuenta":"6300"}');
+      r := pg_temp.b17_aprobar((r->>'dimelo_id')::uuid, '{"campos":{"porcentaje":"70"}}');
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    perform pg_temp.b17_ser('editor');
+    j := pg_temp.b17_cp(j, 'ni aprobando una propuesta', concat_ws(' ', r->>'hecho', r->>'por_que'), 'false No entendí lo que pusiste. Pon el porcentaje de la empresa, o cuánto dinero es tuyo: no registré nada.');
+    r := pg_temp.b17_cp_val(m, '{"cuenta":"6300","pct":"60","proyecto_id":"b17-prueba-a"}');
+    j := pg_temp.b17_cp(j, 'la obra que no se usa', (r->>'ok') || ' ' || (r->>'texto' like '% «Camioneta y gasolina» no lleva obra: va sin ella.')::text || ' ' || coalesce(r->'datos'->>'proyecto_id', 'sin obra'), 'true true sin obra');
+    r := pg_temp.b17_hacer(m, 'compartido', '{}');
+    j := pg_temp.b17_cp(j, 'sin nada, pide las dos cosas', concat_ws(' ', r->>'pide_cuenta', r->'campos', r->'pide', r->>'por_que'),
+                        'true ["porcentaje de la empresa"] ["porcentaje de la empresa"] Falta decir cuánto es de la empresa: pon el porcentaje, o cuánto dinero es tuyo. Falta decir en qué fue la parte de la empresa: elige la categoría.');
+    r := pg_temp.b17_hacer(dp, 'compartido', '{"cuenta":"6300","pct":"60"}');
+    j := pg_temp.b17_cp(j, 'un depósito', r->>'por_que', 'Lo de «parte de la empresa y parte mía» es para un cargo (dinero que salió). Esto es dinero que entró.');
+    j := pg_temp.b17_cp(j, 'nada tocado', pg_temp.b17_conteos(), v_a);
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (245, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 246. LA OBRA.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; m2 uuid; r jsonb; rec jsonb;
+  v_nom text := '(C-F64) SI LA PARTE DE LA EMPRESA VA A UNA OBRA: se pide la obra, la lleva la línea de la empresa y la de Edgar no; lo recordado es «la obra de ese día», nunca una fija; el mes siguiente se propone con la obra donde estuvo la cuadrilla; y el tope de la obra mira solo la parte de la empresa';
+  v_esp text := '11 de 11';
+begin
+  if pg_temp.b17_omitir(246, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_obra('b17-prueba-chica', 'B17 PRUEBA Chica', 400);
+    m := pg_temp.b17_mov('B17-246A', -500.13, 'ZZBDIECISIETE MEZCLA', null, null, pg_temp.b17_d() - 1);
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"5100","pct":"60"}');
+    j := pg_temp.b17_cp(j, 'pide la obra', concat_ws(' ', r->>'hecho', r->>'pide_obra', r->>'por_que'), 'false true La parte de la empresa va en «Material», que lleva obra: elige de cuál es.');
+    j := pg_temp.b17_cp(j, 'otra obra que no existe', pg_temp.b17_cp_val(m, '{"cuenta":"5100","pct":"60","proyecto_id":"b17-no-existe"}')->>'falta', 'Esa obra no existe en Proyectos.');
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"5100","pct":"60","proyecto_id":"b17-prueba-a"}', '{"recordar": true}');
+    j := pg_temp.b17_cp(j, 'en el libro', pg_temp.b17_cp_libro(m), pg_temp.b17('banco') || ' -500.13, 5100 300.08 b17-prueba-a, 3200 200.05');
+    j := pg_temp.b17_cp(j, 'el texto', (select h.texto from bandeja_hechos h where h.movimiento_id = m),
+                        'Es parte de la empresa y parte tuyo: $300.08 de la empresa («Material», de la obra B17 PRUEBA Obra A) y $200.05 tuyos, que salen como retiro tuyo (en total, $500.13).');
+    j := pg_temp.b17_cp(j, 'lo recordado', pg_temp.b17_mem('C:ZZBDIECISIETE MEZCLA'),
+                        'compartido | {"pct": "60", "obra": "dia", "cuenta": "5100"} | ZZBDIECISIETE MEZCLA → 60 % de la empresa («Material») y 40 % tuyo (la obra, la del día de la cuadrilla; si no, te la pregunto) | solo no | 1 veces');
+    m2 := pg_temp.b17_mov('B17-246B', -600.00, 'ZZBDIECISIETE MEZCLA');
+    rec := pg_temp.b17_rec(m2);
+    j := pg_temp.b17_cp(j, 'sin cuadrilla ese día, la pide', concat_ws(' ', rec->>'accion', rec->>'pide_obra', coalesce(rec->'datos'->>'proyecto_id', 'sin obra')), 'compartido true sin obra');
+    -- la cuadrilla estuvo en la obra chica (contrato de 400): la parte de la empresa, 360, cabe; el cargo entero, 600, no cabría
+    perform pg_temp.b17_hora(-1702461, pg_temp.b17_d(), 'b17-prueba-chica', 8);
+    rec := pg_temp.b17_rec(m2);
+    j := pg_temp.b17_cp(j, 'la obra de ese día', concat_ws(' ', rec->>'accion', rec->'datos'->>'proyecto_id', rec->'datos'->>'empresa', coalesce(rec->>'pide_obra', 'no la pide')), 'compartido b17-prueba-chica 360.00 no la pide');
+    m2 := pg_temp.b17_mov('B17-246C', -700.00, 'ZZBDIECISIETE MEZCLA');
+    rec := pg_temp.b17_rec(m2);
+    j := pg_temp.b17_cp(j, 'la que no cabe', concat_ws(' ', rec->>'pide_obra', (rec::text like '%es más que todo el contrato de la obra%')::text), 'true true');
+    j := pg_temp.b17_cp(j, 'sin ofrecer repartir ni la bodega', concat_ws('/', coalesce(rec->'grande'->>'repartir', 'no'), coalesce(rec->'grande'->>'bodega', 'no')), 'no/no');
+    r := pg_temp.b17_hacer(m2, 'compartido', rec->'datos' || '{"proyecto_id":"b17-prueba-b"}');
+    j := pg_temp.b17_cp(j, 'con su obra, entra', pg_temp.b17_cp_libro(m2), pg_temp.b17('banco') || ' -700.00, 5100 420.00 b17-prueba-b, 3200 280.00');
+    j := pg_temp.b17_cp(j, 'nunca entra solo', (select (not bm.solo)::text from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE MEZCLA'), 'true');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (246, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 247. LA FRASE.
+do $$
+declare
+  v_obt text; j jsonb; x text;
+  v_nom text := '(C-F64) LA FRASE DE EDGAR: dice que es de los dos cuando habla de partes, de una mitad, de un porcentaje o de «mío y de la empresa»; y no cuando «la empresa» es con qué se pagó o es otra empresa, cuando la parte es una pieza, un pago a plazos, un anticipo o una propina, o de unas obras, ni cuando es todo de uno';
+  v_esp text := '97 de 97';
+  c_si constant text[] := array['es el camión mío, sí es de la empresa, es el que yo uso parte empresa parte personal', 'la mayor parte es de la empresa', '60% empresa y 40% mío',
+    'este mes 80% empresa y 20% mío', '300 son míos y lo demás de la empresa', '$200.05 son míos y el resto de la empresa', 'la mitad es mía', 'mitad y mitad, empresa y personal',
+    'es mío y de la empresa', 'es para la empresa y para mí', 'sesenta por ciento de la empresa y lo demás mío', 'un tercio es mío y lo demás de la empresa', 'no es todo de la empresa',
+    'No es todo mío, una parte es del negocio', 'es compartido, empresa y personal', 'empresa 60%, personal 40%', '60 % de la empresa', 'el 40% es mío',
+    'lo uso mitad para el trabajo y mitad para mi casa', 'Parte de la empresa y parte mía, como los otros meses', 'la compañía paga el 70% y yo el 30%', '60 de la empresa y 40 mío',
+    'parte del teléfono es de la empresa y parte mía', 'parte del material es para mi casa y lo demás para la empresa', 'es de la empresa pero lo uso para mí también, mitad y mitad',
+    'la empresa paga el 60%', 'la empresa paga la mitad', 'a medias con la empresa', 'la compañía cubre el 60% y yo lo demás', '50/50 empresa y yo', '60/40 empresa y yo',
+    'divídelo entre la empresa y yo', 'uso el carro para trabajo y para mi', 'el 60% lo paga la empresa y el resto yo', 'la mitad la pago yo', 'pagamos a medias la empresa y yo',
+    'un cuarto es mío y lo demás de la empresa', 'la mitad para la empresa', 'es la ZZ 1500 mía y de la empresa'];
+  c_du constant text[] := array['¿es parte de la empresa y parte mío?', 'es el camión mío, sí es de la empresa', 'es mío, también es de la empresa'];
+  c_no constant text[] := array['es el camión mío', 'es mío', 'es para la camioneta de la empresa, la mía está en el taller', 'compré comida para mi familia con la tarjeta de la empresa',
+    'parte de la obra A y parte de la obra B', 'parte del personal de la empresa', 'es mío, lo pagué con la tarjeta de la empresa', 'Es una parte para el carro mío, la pagué con la tarjeta de la empresa',
+    'es mío, lo pagué con la chequera de la empresa', 'es mío, salió de la cuenta de la empresa', 'es personal, se lo pagué a la empresa de mudanza', 'es mío, la mitad de la mudanza, una empresa',
+    'el internet de mi casa, la empresa del internet', 'la empresa de luz de mi casa, parte de la factura', 'una parte para la troca de la empresa', 'es la parte de arriba del panel de la empresa, no es mío',
+    'de parte de la empresa para mi familia', 'es el pago de una parte del seguro de la empresa, la mía ya la pagué', 'la parte que faltaba del seguro de la empresa', 'por medio de la empresa compré algo mío',
+    'medio día de trabajo del personal', 'repartí la comida entre el personal de la empresa', 'material para repartir entre las obras de la empresa', 'repartir el material en dos obras, no es mío',
+    'es de la empresa, no es mío', 'es mío, no es de la empresa', 'es 100% de la empresa', '100% mío', 'es gasolina de la camioneta de la empresa', 'seguro del camión de la empresa',
+    'es la mitad del seguro, la otra mitad la pago el mes que viene', 'es material de la obra de Pedro', 'compré partes del camión para el negocio, el mío no', 'le di dinero de la empresa a mi esposa, es personal',
+    'es una suscripción de la empresa', 'comida del personal', 'es mío, es una parte que compré para la camioneta con la cuenta de la empresa', 'es la parte de Mía en la obra de la empresa',
+    'no es mío, es parte de la empresa', 'es una parte mía que compré', 'forma parte de la empresa', 'viaje compartido para el negocio y el personal', 'es el 50% para la compañía Granito Tal',
+    'pago del 50% a la empresa de pisos', '50% ahora y 50% al final para la empresa', 'anticipo del 50% para la empresa', 'comida con propina del 18% para la empresa', 'adelanto del 30%, es de la empresa',
+    'pinté un cuarto de la casa del cliente', 'es de la empresa Max',
+    'gasolina', '', null];
+begin
+  begin
+    foreach x in array c_si loop
+      j := pg_temp.b17_cp(j, '«' || x || '»', fn_bandeja_frase_parte(x), 'si');
+    end loop;
+    foreach x in array c_du loop
+      j := pg_temp.b17_cp(j, '«' || x || '»', fn_bandeja_frase_parte(x), 'duda');
+    end loop;
+    foreach x in array c_no loop
+      j := pg_temp.b17_cp(j, '«' || coalesce(x, 'nulo') || '»', fn_bandeja_frase_parte(x), null);
+    end loop;
+    -- (en mayúsculas y sin tildes, lo mismo; y «mitad» no es «de la empresa» si se habla de un anticipo)
+    j := pg_temp.b17_cp(j, 'mayúsculas', fn_bandeja_frase_parte('PARTE EMPRESA PARTE PERSONAL'), 'si');
+    j := pg_temp.b17_cp(j, 'con faltas', fn_bandeja_frase_parte('es parte de la enpresa y parte mia'), 'si');
+    v_obt := pg_temp.b17_cp_fin(j);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  insert into _pruebas values (247, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 248. EL NÚMERO DE LA FRASE.
+do $$
+declare
+  v_obt text; j jsonb; x record;
+  v_nom text := '(C-F64) EL NÚMERO DE LA FRASE, de un cargo de $500.13: se usa solo si se lee sin duda de quién es; si hay uno y no se sabe («60 de la empresa y 40 mío», «creo que 60%», «el mes pasado fue 60%»), se dice que lo hay y no se usa; con letras («quince por ciento», «doscientos dólares», «un cuarto») vale igual; y el modelo o el año de un vehículo, los meses, un anticipo, una propina o lo de otra empresa no son el reparto. Y el que manda la IA vale solo si está escrito en la frase, y es de la misma clase';
+  v_esp text := '76 de 76';
+begin
+  begin
+    for x in select * from (values
+        ('60% empresa y 40% mío', 'pct_empresa 60'), ('60 % de la empresa', 'pct_empresa 60'), ('el 40% es mío', 'pct_empresa 60'), ('la mitad es mía', 'pct_empresa 50'),
+        ('mitad y mitad, empresa y personal', 'pct_empresa 50'), ('sesenta por ciento de la empresa y lo demás mío', 'pct_empresa 60'), ('sesenta y cinco por ciento es de la empresa', 'pct_empresa 65'),
+        ('un tercio es mío y lo demás de la empresa', 'pct_empresa 66.67'), ('empresa 60%, personal 40%', 'pct_empresa 60'), ('empresa 60% mío 40%', 'pct_empresa 60'),
+        ('la compañía paga el 70% y yo el 30%', 'pct_empresa 70'), ('300 son míos y lo demás de la empresa', 'monto_mio 300'), ('$200.05 son míos y el resto de la empresa', 'monto_mio 200.05'),
+        ('la empresa pone $300 y yo lo demás', 'monto_mio 200.13'), ('es el cargo de 500.13, 60% empresa', 'pct_empresa 60'), ('600 es mío y lo demás de la empresa', 'monto_mio 600'),
+        ('60 de la empresa y 40 mío', 'hay'), ('creo que 60% es de la empresa y lo demás mío', 'hay'), ('el mes pasado fue 60% de la empresa', 'hay'), ('60% empresa y 50% mío', 'hay'),
+        ('es mío el 35,5% y lo demás de la empresa', 'hay'), ('la mitad es mía y 200 de la empresa', 'hay'), ('camión 2019, parte empresa parte mía', null),
+        ('la empresa paga el 60%', 'pct_empresa 60'), ('la mitad la pago yo', 'pct_empresa 50'), ('a medias con la empresa', 'pct_empresa 50'), ('50/50 empresa y yo', 'pct_empresa 50'),
+        ('60/40 empresa y yo', 'pct_empresa 60'), ('mío y de la empresa, 30-70', 'hay'), ('mi parte es $200', 'monto_mio 200'), ('la parte de la empresa es 300', 'monto_mio 200.13'), ('la empresa y yo a partes iguales', 'pct_empresa 50'),
+        -- con letras
+        ('el quince por ciento es mío y lo demás de la empresa', 'pct_empresa 85'), ('diez por ciento mío y lo demás de la empresa', 'pct_empresa 90'),
+        ('doscientos dólares son míos y el resto de la empresa', 'monto_mio 200'), ('ciento cincuenta dólares míos y el resto de la empresa', 'monto_mio 150'),
+        ('doscientos cincuenta son míos y lo demás de la empresa', 'monto_mio 250'), ('mil doscientos dólares son míos y el resto de la empresa', 'monto_mio 1200'),
+        ('un cuarto es mío y lo demás de la empresa', 'pct_empresa 75'), ('la quinta parte es mía y lo demás de la empresa', 'pct_empresa 80'), ('tres quintas partes de la empresa y lo demás mío', 'pct_empresa 60'),
+        ('la novena parte es mía y lo demás de la empresa', 'hay'), ('veintipico por ciento es mío y lo demás de la empresa', 'hay'), ('más del 60% es de la empresa', 'hay'),
+        -- un número que no es del reparto: el modelo, el año, los meses, lo de otra cosa o de otra empresa
+        ('es la ZZ 1500 mía y de la empresa', 'suelto'), ('es el ZZ 2500, parte de la empresa y parte mía', 'suelto'), ('gasolina ZZ 150 mía y de la empresa', 'suelto'), ('es el camión 2500 mío y de la empresa', null),
+        ('es la ZZ 2022 mía y de la empresa', null), ('la X-150, parte empresa parte mía', null), ('como los otros 2 meses, parte empresa parte mía', null), ('cuota 4 de 12, parte mía y parte de la empresa', null),
+        ('apartamento 300 de la empresa y lo demás mío', 'suelto'), ('es el camión 2500 mío y 60% de la empresa', 'pct_empresa 60'),
+        ('anticipo del 50% para la empresa, parte mía', 'suelto'), ('depósito del 30%, parte mía y parte de la empresa', 'suelto'), ('con el 18% de propina, parte mía y parte de la empresa', 'suelto'),
+        ('con descuento del 10%, parte mía y parte de la empresa', 'suelto'), ('subió 20%, parte mía y parte de la empresa', 'suelto'), ('interés de 18%, parte mía y parte de la empresa', 'suelto'),
+        ('7% de tax, 60% de la empresa y 40% mío', 'pct_empresa 60'), ('es el 50% para la compañía Granito Tal', 'hay'), ('$500 de la empresa y mío', null), ('$300 de la empresa y mío', 'hay'),
+        ('parte de la empresa y parte mía', null), ('la mayor parte es de la empresa', null), ('de los 500.13, una parte es mía', null)) as t(f, esp) loop
+      j := pg_temp.b17_cp(j, '«' || x.f || '»', (select case when z.z ? 'de' then concat_ws(' ', z.z->>'de', z.z->>'numero') when z.z ? 'suelto' then 'suelto' when z.z ? 'hay' then 'hay' end
+                                                   from (select fn_bandeja_frase_reparto(x.f, -500.13) as z) z), x.esp);
+    end loop;
+    for x in select * from (values ('la mitad es mía', 'pct_mio', 50, true), ('es parte mía', 'pct_mio', 60, false), ('sesenta por ciento es mío', 'pct_mio', 60, true),
+        ('$60 es mío', 'pct_mio', 60, false), ('40 % es mío', 'monto_mio', 40, false), ('$1,200.50 es mío', 'monto_mio', 1200.5, true), ('60 de la empresa y 40 mío', 'pct_empresa', 60, true),
+        ('un tercio es mío', 'pct_mio', 33.33, true), ('60% de la empresa', 'pct_empresa', null, false)) as t(f, de, n, esp) loop
+      j := pg_temp.b17_cp(j, format('%s %s en «%s»', x.de, x.n, x.f), fn_bandeja_frase_numero(x.f, x.de, x.n)::text, x.esp::text);
+    end loop;
+    v_obt := pg_temp.b17_cp_fin(j);
+  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  insert into _pruebas values (248, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- lo que guardó un «Dímelo», en una línea; y lo que la tarjeta lee de él (tiene que decir lo mismo)
+create or replace function pg_temp.b17_cp_dim(g jsonb) returns text language sql as $$
+  select concat_ws(' ', g->>'estado', g->>'accion', g->'datos'->>'cuenta', g->'datos'->>'empresa', g->'datos'->>'mio',
+                   case when g ? 'pide' then 'pide el número' end, case when g ? 'pide_cuenta' then 'pide la categoría' end, case when g ? 'pide_obra' then 'pide la obra' end,
+                   case when g ? 'sugerido' then 'sugiere ' || (g->'sugerido'->>'pct') end, case when g ? 'porque' then 'con porqué' end)
+$$;
+
+-- 249. EL «DÍMELO», SEGÚN LO QUE CONTESTÓ LA IA.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; g jsonb; t jsonb; i int := 0; x record; b jsonb;
+  c_f constant text := 'es el camión mío, sí es de la empresa, es el que yo uso parte empresa parte personal';
+  v_nom text := '(C-F64) EL «DÍMELO»: con la frase que dice que es de los dos, si la IA lo deja entero de uno, no deja nada o dice algo fuera de la lista, queda compartido y pide el número en la misma tarjeta; lo que la IA entienda del banco no se toca; «es mío, lo pagué con la tarjeta de la empresa» sigue siendo suyo entero; lo que la IA mande como compartido se entiende; y la tarjeta, leída otra vez, dice lo mismo';
+  v_esp text := '18 de 18';
+begin
+  if pg_temp.b17_omitir(249, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    for x in select * from (values
+        (1, c_f, '{"accion":"gasto","cuenta":"6300","explicacion":"Es la camioneta."}'::jsonb, 'pendiente compartido 6300 pide el número'),
+        (2, c_f, '{"accion":"personal","explicacion":"Es tuyo."}', 'pendiente compartido pide el número pide la categoría'),
+        (3, c_f, '{"accion":null,"falta":"¿De qué fue?"}', 'pendiente compartido pide el número pide la categoría'),
+        (4, c_f, '{"accion":"inventada"}', 'pendiente compartido pide el número pide la categoría'),
+        (5, '60% de la empresa y 40% mío', '{"accion":"gasto","cuenta":"6300"}', 'pendiente compartido 6300 300.08 200.05'),
+        (6, '$200.05 son míos y el resto de la empresa', '{"accion":"personal"}', 'pendiente compartido 300.08 200.05 pide la categoría'),
+        (7, '60% de la empresa y 40% mío', '{"accion":"compartido","cuenta":"6300","reparto_de":"pct_mio","reparto_numero":"40","explicacion":"Lo partes."}', 'pendiente compartido 6300 300.08 200.05 con porqué'),
+        (8, '60% de la empresa y 40% mío', '{"accion":"compartido","cuenta":"6300","reparto_de":"pct_mio","reparto_numero":"60","explicacion":"Al revés."}', 'pendiente compartido 6300 300.08 200.05'),
+        (9, 'es la mitad del material, en la obra A, lo demás es mío', '{"accion":"compartido","cuenta":"5100","reparto_de":"pct_empresa","reparto_numero":"50"}', 'pendiente compartido 5100 250.07 250.06 pide la obra'),
+        (10, 'es mío, lo pagué con la tarjeta de la empresa', '{"accion":"personal"}', 'pendiente personal 3200'),
+        (11, 'es el camión mío', '{"accion":"personal"}', 'pendiente personal 3200'),
+        (12, c_f, '{"accion":"traspaso","cuenta_destino":"1010"}', 'sin_propuesta'),
+        (13, '60 de la empresa y 40 mío', '{"accion":"compartido","cuenta":"6300","reparto_de":"pct_empresa","reparto_numero":"60"}', 'pendiente compartido 6300 300.08 200.05'),
+        (14, '600 es mío y lo demás de la empresa', '{"accion":"gasto","cuenta":"6300"}', 'pendiente compartido 6300 pide el número')) as t(n, f, r, esp) order by 1 loop
+      m := pg_temp.b17_mov('B17-249-' || x.n, -500.13, 'ZZBDIECISIETE CUOTA ' || (array['UNO','DOS','TRES','CUATRO','CINCO','SEIS','SIETE','OCHO','NUEVE','DIEZ','ONCE','DOCE','TRECE','CATORCE'])[x.n]);
+      g := pg_temp.b17_dimelo(m, x.f, x.r);
+      j := pg_temp.b17_cp(j, x.n || ' «' || x.f || '» con ' || (x.r->>'accion'), pg_temp.b17_cp_dim(g) , x.esp);
+      if x.n in (1, 7, 14) then
+        b := pg_temp.b17_leer(pg_temp.b17_entre('B17-249-' || x.n))->'tarjetas'->(m::text)->'dimelo';
+        j := pg_temp.b17_cp(j, x.n || ' leída otra vez', concat_ws(' | ', pg_temp.b17_cp_dim(b), b->>'texto', b->>'falta'), concat_ws(' | ', x.esp, g->>'texto', g->>'falta'));
+      end if;
+      if x.n = 14 then
+        j := pg_temp.b17_cp(j, '14, el porqué', g->>'falta', 'El cargo es de $500.13: tu parte tiene que ser menos que eso.');
+      end if;
+    end loop;
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (249, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 250. EL NÚMERO QUE NADIE DIJO, Y EL QUE NO SE SABE DE QUÉ PARTE ES.
+do $$
+declare
+  v_obt text; j jsonb; m0 uuid; m uuid; g jsonb; x record;
+  v_nom text := '(C-F64) CON UN REPARTO ANTERIOR (60 % DE LA EMPRESA): sin número en la frase, la caja sale con el de la vez pasada, tal como se escribió entonces; si la IA manda uno que Edgar no dijo, no se usa (ni su explicación) y la caja sale VACÍA: pudo estar escrito de una forma que la base no conoce; y si la frase trae un número y no se sabe de qué parte es, la caja sale VACÍA y lo dice; y si «la mayor parte» contradice a la vez pasada, también vacía';
+  v_esp text := '9 de 9';
+begin
+  if pg_temp.b17_omitir(250, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m0 := pg_temp.b17_mov('B17-2500', -500.13, 'ZZBDIECISIETE AUTO FINANCE', null, null, pg_temp.b17_d() - 1);
+    perform pg_temp.b17_hacer(m0, 'compartido', '{"cuenta":"6300","pct":"60"}');
+    for x in select * from (values
+        (1, 'parte de la empresa y parte mía', '{"accion":"gasto","cuenta":"6300"}'::jsonb, 'pendiente compartido 6300 pide el número sugiere 60'),
+        (2, 'parte de la empresa y parte mía', '{"accion":"compartido","cuenta":"6300","reparto_de":"pct_empresa","reparto_numero":"75","explicacion":"Un 75 %."}', 'pendiente compartido 6300 pide el número'),
+        (3, 'parte de la empresa y parte mía, 60', '{"accion":"compartido","cuenta":"6300"}', 'pendiente compartido 6300 pide el número'),
+        (4, 'el mes pasado fue 70% de la empresa, hoy es parte mía también', '{"accion":"gasto","cuenta":"6300"}', 'pendiente compartido 6300 pide el número'),
+        (5, 'la mayor parte es mía, lo demás de la empresa', '{"accion":"personal"}', 'pendiente compartido 6300 pide el número'),
+        (6, 'la mayor parte es de la empresa', '{"accion":"gasto"}', 'pendiente compartido 6300 pide el número sugiere 60')) as t(n, f, r, esp) order by 1 loop
+      m := pg_temp.b17_mov('B17-250' || x.n, -500.13, 'ZZBDIECISIETE AUTO FINANCE');
+      g := pg_temp.b17_dimelo(m, x.f, x.r);
+      j := pg_temp.b17_cp(j, x.n || ' «' || x.f || '»', pg_temp.b17_cp_dim(g), x.esp);
+      if x.n = 4 then
+        j := pg_temp.b17_cp(j, 'lo que dice', g->>'falta', 'Dijiste un número y no supe de cuál parte es: ponlo aquí.');
+      elsif x.n = 3 then
+        j := pg_temp.b17_cp(j, 'y de uno suelto', g->>'falta', 'Vi un número en lo que escribiste y no sé si es del reparto: pon aquí el porcentaje de la empresa, o cuánto dinero es tuyo.');
+      elsif x.n = 1 then
+        j := pg_temp.b17_cp(j, 'de dónde sale', (g->'sugerido'->>'por') || ' ' || (g->'sugerido'->>'texto'),
+               replace('Así quedó la última vez, el {d}. Te puse lo mismo de la última vez ({d}): 60 % de la empresa. Cámbialo si este es distinto.', '{d}',
+                       extract(day from pg_temp.b17_d() - 1)::int || ' de ' || (array['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'])[extract(month from pg_temp.b17_d() - 1)::int]));
+      end if;
+    end loop;
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (250, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 251. LA DUDA.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; g jsonb; b jsonb; x record; l jsonb;
+  c_falta constant text := 'Dices que es tuyo y también de la empresa. ¿Es todo de uno, o una parte de cada uno? Si es una parte de cada uno, escríbelo otra vez con el número: «60 % de la empresa».';
+  v_nom text := '(C-F64) «ES MÍO, SÍ ES DE LA EMPRESA»: no queda entero de nadie; se pregunta, con tres botones que son de un cargo (suyo, de la empresa con su categoría, y parte y parte), y el texto dice cómo escribirlo con el número (la app de antes no conoce el tercer botón). Cada botón abre de verdad algo de la lista de categorías, y lo que abre entra';
+  v_esp text := '9 de 9';
+begin
+  if pg_temp.b17_omitir(251, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m := pg_temp.b17_mov('B17-251A', -500.13, 'ZZBDIECISIETE AUTO FINANCE');
+    g := pg_temp.b17_dimelo(m, 'es el camión mío, sí es de la empresa', '{"accion":"gasto","cuenta":"6300","explicacion":"La camioneta."}');
+    j := pg_temp.b17_cp(j, 'nada listo', concat_ws(' ', g->>'estado', g->>'accion', g->>'porque', g->>'falta'), 'sin_propuesta ' || c_falta);
+    j := pg_temp.b17_cp(j, 'los botones', (select string_agg(y->>'k' || '=' || (y->>'nombre'), ' · ' order by n) from jsonb_array_elements(g->'respuestas') with ordinality y(y, n)),
+                        'personal/retiro=Es mío, no de la empresa · general/camioneta=Es de la empresa («Camioneta y gasolina») · compartido=Parte y parte');
+    b := pg_temp.b17_leer(pg_temp.b17_entre('B17-251A'));
+    j := pg_temp.b17_cp(j, 'la tarjeta los lleva', (b->'tarjetas'->(m::text)->'dimelo'->'datos'->'respuestas')::text, (g->'respuestas')::text);
+    j := pg_temp.b17_cp(j, 'y son de la lista de un cargo', (select string_agg((exists (select 1 from fn_bandeja_cat() c where c.lado = 'gasto' and c.grupo || '/' || c.clave = y->>'k') or y->>'k' = 'compartido')::text, ' ') from jsonb_array_elements(g->'respuestas') y), 'true true true');
+    perform pg_temp.b17_hacer(m, 'personal', '{}', '{"fuente":"mas"}');
+    j := pg_temp.b17_cp(j, 'el primero, tocado', pg_temp.b17_cp_libro(m), pg_temp.b17('banco') || ' -500.13, 3200 500.13');
+    m := pg_temp.b17_mov('B17-251B', -500.13, 'ZZBDIECISIETE OTRA FINANCE');
+    g := pg_temp.b17_dimelo(m, 'es el camión mío, sí es de la empresa', '{"accion":"personal"}');
+    j := pg_temp.b17_cp(j, 'sin saber la categoría, dos', (select string_agg(y->>'k', ' ' order by n) from jsonb_array_elements(g->'respuestas') with ordinality y(y, n)), 'personal/retiro compartido');
+    perform pg_temp.b17_hacer(m, 'gasto', '{"cuenta":"6300"}', '{"fuente":"mas"}');
+    j := pg_temp.b17_cp(j, 'el de la empresa, tocado', pg_temp.b17_cp_libro(m), pg_temp.b17('banco') || ' -500.13, 6300 500.13');
+    -- lo demás de la duda no cambia: un depósito sigue con sus botones
+    m := pg_temp.b17_mov('B17-251C', pg_temp.b17_mas_que_todo(100251.07), 'ZELLE PAYMENT FROM ZZBDIECISIETE PERSONA 0042');
+    g := pg_temp.b17_dimelo(m, 'mitad y mitad, parte de la empresa y parte mía', '{"accion":"compartido","cuenta":"6300"}');
+    j := pg_temp.b17_cp(j, 'un depósito', concat_ws(' ', g->>'estado', g->>'falta'), 'sin_propuesta Lo de «parte de la empresa y parte mía» es para un cargo (dinero que salió). Esto es dinero que entró.');
+    j := pg_temp.b17_cp(j, 'un depósito, sus botones', g->'respuestas'->0->>'k', 'mio/mio');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (251, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 252. EL CASO ENTERO.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; g jsonb; r jsonb; rec jsonb; b jsonb; v_as uuid; i int;
+  v_nom text := '(C-F64) EL CASO ENTERO: dos meses registrados a mano, partidos; llega el tercero y Edgar escribe «sí es de la empresa, es el que yo uso parte empresa parte personal»: la tarjeta queda lista con el reparto de la última vez; «Así es» sin tocar el número no registra lo que no dijo (lo pide); con el número, entra y se recuerda; y el cuarto sale ya repartido, a un toque, y no entra solo';
+  v_esp text := '13 de 13';
+begin
+  if pg_temp.b17_omitir(252, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    for i in 1..2 loop
+      m := pg_temp.b17_mov('B17-252' || i, -500.13, 'ZZBDIECISIETE AUTO FINANCE', null, null, pg_temp.b17_d() - 4 + i);
+      perform pg_temp.b17_ser('dueno');
+      perform fn_banco_clasificar(m, '[{"cuenta":"6300","monto":"300.08"},{"cuenta":"3200","monto":"200.05"}]', 'c17-pruebas: partido a mano');
+      if i = 1 then
+        perform fn_bandeja_anotar(m, '{"fuente":"mas"}');
+      end if;
+      perform pg_temp.b17_ser('editor');
+    end loop;
+    m := pg_temp.b17_mov('B17-2523', -500.13, 'ZZBDIECISIETE AUTO FINANCE', null, null, pg_temp.b17_d() - 1);
+    rec := pg_temp.b17_rec(m);
+    j := pg_temp.b17_cp(j, 'sin memoria no se propone', coalesce(rec->>'accion', 'nada'), 'nada');
+    g := pg_temp.b17_dimelo(m, 'es el camión mío, sí es de la empresa, es el que yo uso parte empresa parte personal', '{"accion":"personal","explicacion":"Es tuyo."}');
+    j := pg_temp.b17_cp(j, 'lista en la tarjeta', pg_temp.b17_cp_dim(g), 'pendiente compartido 6300 pide el número sugiere 60.000400');
+    j := pg_temp.b17_cp(j, 'el texto', g->>'texto', 'Es parte de la empresa («Camioneta y gasolina») y parte tuyo.');
+    j := pg_temp.b17_cp(j, '«Recordarlo», marcado', g->>'recordar', 'true');
+    j := pg_temp.b17_cp(j, 'la IA sabe cómo fue', (select (fn_bandeja_dimelo_contexto(m, pg_temp.b17('dueno')::uuid, 'es el camión')->'movimiento'->'reparto_antes')::text), '{"cuenta": "6300", "pct_empresa": "60"}');
+    r := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, '{}');
+    j := pg_temp.b17_cp(j, 'sin el número no entra', concat_ws(' ', r->>'hecho', r->'pide', r->>'por_que', (select q.estado from bandeja_dimelo q where q.id = (g->>'dimelo_id')::uuid)),
+                        'false ["porcentaje de la empresa"] Falta decir cuánto es de la empresa: pon el porcentaje, o cuánto dinero es tuyo. pendiente');
+    r := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, '{"campos":{"porcentaje de la empresa":"60.0004"},"recordar":true}');
+    j := pg_temp.b17_cp(j, 'con él, entra', concat_ws(' ', r->>'hecho', pg_temp.b17_cp_libro(m)), 'true ' || pg_temp.b17('banco') || ' -500.13, 6300 300.08, 3200 200.05');
+    j := pg_temp.b17_cp(j, 'la propuesta', (select q.estado from bandeja_dimelo q where q.id = (g->>'dimelo_id')::uuid), 'aprobada');
+    m := pg_temp.b17_mov('B17-2524', -500.13, 'ZZBDIECISIETE AUTO FINANCE');
+    perform pg_temp.b17_solo();
+    j := pg_temp.b17_cp(j, 'el siguiente no entra solo', (select mb.estado from movimientos_banco mb where mb.id = m), 'pendiente');
+    b := pg_temp.b17_leer(pg_temp.b17_entre('B17-2524'));
+    rec := b->'tarjetas'->(m::text)->'rec';
+    j := pg_temp.b17_cp(j, 'sale repartido', concat_ws(' ', rec->>'accion', rec->'datos'->>'cuenta', rec->'datos'->>'empresa', rec->'datos'->>'mio', rec->>'porque'),
+                        'compartido 6300 300.08 200.05 Ya me lo dijiste antes: 60 % de la empresa y el resto tuyo.');
+    j := pg_temp.b17_cp(j, 'la base lo anuncia', concat_ws(' ', b->>'version', b->'config'->>'compartido'), '2027010201 true');
+    r := pg_temp.b17_hacer(m, 'compartido', rec->'datos', '{"fuente":"recomendacion"}');
+    j := pg_temp.b17_cp(j, 'un toque', concat_ws(' ', r->>'hecho', pg_temp.b17_cp_libro(m)), 'true ' || pg_temp.b17('banco') || ' -500.13, 6300 300.08, 3200 200.05');
+    j := pg_temp.b17_cp(j, 'contado', (select bm.veces::text from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE AUTO FINANCE'), '2');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (252, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 253. CAMBIAR EL NÚMERO.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; g jsonb; r jsonb; rec jsonb;
+  v_nom text := '(C-F64) CAMBIAR EL NÚMERO EN LA TARJETA: de una propuesta completa al 60 %, con 70 entra el 70 (no gana el de antes ni se contradicen); igual con dinero, y con lo que sale de lo recordado; una que no vale lo dice, y la propuesta sigue; la que pide la categoría o la obra las recibe en el mismo toque. La app de antes, que solo manda los campos que se le piden, también termina una incompleta; y aprueba una completa tal cual';
+  v_esp text := '11 de 11';
+begin
+  if pg_temp.b17_omitir(253, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m := pg_temp.b17_mov('B17-2531', -500.13, 'ZZBDIECISIETE UNO FINANCE');
+    g := pg_temp.b17_dimelo(m, '60% de la empresa y 40% mío', '{"accion":"gasto","cuenta":"6300"}');
+    r := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, '{"campos":{"porcentaje de la empresa":"120"}}');
+    j := pg_temp.b17_cp(j, '120 no vale', concat_ws(' ', r->>'hecho', r->>'por_que', (select q.estado from bandeja_dimelo q where q.id = (g->>'dimelo_id')::uuid)), 'false El porcentaje va entre 0 y 100. pendiente');
+    r := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, '{"campos":{"porcentaje de la empresa":"70"},"recordar":true}');
+    j := pg_temp.b17_cp(j, 'de 60 a 70', concat_ws(' ', r->>'hecho', pg_temp.b17_cp_libro(m)), 'true ' || pg_temp.b17('banco') || ' -500.13, 6300 350.09, 3200 150.04');
+    j := pg_temp.b17_cp(j, 'se recuerda el 70', (select bm.datos->>'pct' from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE UNO FINANCE'), '70');
+    m := pg_temp.b17_mov('B17-2532', -500.13, 'ZZBDIECISIETE DOS FINANCE');
+    g := pg_temp.b17_dimelo(m, '60% de la empresa y 40% mío', '{"accion":"gasto","cuenta":"6300"}');
+    r := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, '{"campos":{"dinero tuyo":"100.13"}}');
+    j := pg_temp.b17_cp(j, 'con dinero', concat_ws(' ', r->>'hecho', pg_temp.b17_cp_libro(m)), 'true ' || pg_temp.b17('banco') || ' -500.13, 6300 400.00, 3200 100.13');
+    m := pg_temp.b17_mov('B17-2533', -500.13, 'ZZBDIECISIETE UNO FINANCE', null, null, pg_temp.b17_d() - 9);
+    rec := pg_temp.b17_rec(m);
+    r := pg_temp.b17_hacer(m, 'compartido', rec->'datos' || '{"campos":{"porcentaje de la empresa":"50"}}', '{"fuente":"recomendacion","recordar":true}');
+    j := pg_temp.b17_cp(j, 'de lo recordado', concat_ws(' ', r->>'hecho', pg_temp.b17_cp_libro(m)), 'true ' || pg_temp.b17('banco') || ' -500.13, 6300 250.07, 3200 250.06');
+    j := pg_temp.b17_cp(j, 'y lo nuevo sustituye', (select bm.datos->>'pct' from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE UNO FINANCE'), '50');
+    -- faltan las tres cosas
+    m := pg_temp.b17_mov('B17-2534', -500.13, 'ZZBDIECISIETE TRES MIX');
+    g := pg_temp.b17_dimelo(m, 'parte de la empresa y parte mía', '{"accion":"personal"}');
+    r := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, '{"campos":{"porcentaje de la empresa":"60"},"cuenta":"5100"}');
+    j := pg_temp.b17_cp(j, 'falta la obra, y nada se pierde', concat_ws(' ', r->>'hecho', r->>'pide_obra', r->'pide'), 'false true');
+    r := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, '{"campos":{"porcentaje de la empresa":"60"},"cuenta":"5100","proyecto_id":"b17-prueba-a"}');
+    j := pg_temp.b17_cp(j, 'las tres de un toque', concat_ws(' ', r->>'hecho', pg_temp.b17_cp_libro(m)), 'true ' || pg_temp.b17('banco') || ' -500.13, 5100 300.08 b17-prueba-a, 3200 200.05');
+    -- la app de antes: los campos que la base pide, con su nombre; y una completa, sin nada
+    m := pg_temp.b17_mov('B17-2535', -500.13, 'ZZBDIECISIETE CUATRO FINANCE');
+    g := pg_temp.b17_dimelo(m, 'parte de la empresa y parte mía', '{"accion":"gasto","cuenta":"6300"}');
+    r := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, jsonb_build_object('campos', jsonb_build_object(g->'pide'->>0, '60')));
+    j := pg_temp.b17_cp(j, 'app de antes, incompleta', concat_ws(' ', r->>'hecho', pg_temp.b17_cp_libro(m)), 'true ' || pg_temp.b17('banco') || ' -500.13, 6300 300.08, 3200 200.05');
+    m := pg_temp.b17_mov('B17-2536', -500.13, 'ZZBDIECISIETE CINCO FINANCE');
+    g := pg_temp.b17_dimelo(m, '60% de la empresa', '{"accion":"gasto","cuenta":"6300"}');
+    j := pg_temp.b17_cp(j, 'app de antes, completa: no pide nada', concat_ws(' ', coalesce(g->>'pide', 'nada'), coalesce(g->>'falta', 'nada')), 'nada nada');
+    r := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, '{}');
+    j := pg_temp.b17_cp(j, 'app de antes, completa', concat_ws(' ', r->>'hecho', pg_temp.b17_cp_libro(m)), 'true ' || pg_temp.b17('banco') || ' -500.13, 6300 300.08, 3200 200.05');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (253, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 254. RECORDARLO, O NO.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; g jsonb; r jsonb; v_antes text;
+  v_nom text := '(C-F64) «RECORDARLO» NO PISA UNA REGLA SIN DECIRLO: en un comercio con una regla que entra sola, una compra compartida suelta sale SIN marcar, dice qué recuerda hoy, y después la regla sigue igual; en uno sin historia, tampoco se marca; en el que se repite cada mes por el mismo monto, sí; y si Edgar lo marca, el reparto sustituye a la regla y deja de entrar solo';
+  v_esp text := '9 de 9';
+begin
+  if pg_temp.b17_omitir(254, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m := pg_temp.b17_mov('B17-2541', -80.11, 'ZZBDIECISIETE SUPERTIENDA', null, null, pg_temp.b17_d() - 2);
+    perform pg_temp.b17_hacer(m, 'gasto', '{"cuenta":"6400"}', '{"recordar":true,"solo":true}');
+    v_antes := pg_temp.b17_mem('C:ZZBDIECISIETE SUPERTIENDA');
+    j := pg_temp.b17_cp(j, 'la regla entra sola', (v_antes like 'gasto %solo sí%')::text, 'true');
+    m := pg_temp.b17_mov('B17-2542', -90.20, 'ZZBDIECISIETE SUPERTIENDA', null, null, pg_temp.b17_d() - 1);
+    g := pg_temp.b17_dimelo(m, '60% de la empresa y 40% mío', '{"accion":"gasto","cuenta":"6400"}');
+    j := pg_temp.b17_cp(j, 'sin marcar, y lo dice', concat_ws(' ', g->>'recordar', g->>'recuerda_hoy'),
+                        'false Hoy recuerdo que lo de «ZZBDIECISIETE SUPERTIENDA» es «Herramienta menor y uniformes», y entra solo. Si marcas «Recordarlo», lo cambio por este reparto.');
+    j := pg_temp.b17_cp(j, 'y leída otra vez', pg_temp.b17_leer(pg_temp.b17_entre('B17-2542'))->'tarjetas'->(m::text)->'dimelo'->>'recuerda_hoy', g->>'recuerda_hoy');
+    r := pg_temp.b17_aprobar((g->>'dimelo_id')::uuid, '{}');
+    j := pg_temp.b17_cp(j, 'la regla sigue igual', concat_ws(' ', r->>'hecho', pg_temp.b17_mem('C:ZZBDIECISIETE SUPERTIENDA')), 'true ' || v_antes);
+    g := pg_temp.b17_dimelo(pg_temp.b17_mov('B17-2543', -90.20, 'ZZBDIECISIETE SIN HISTORIA'), '60% de la empresa y 40% mío', '{"accion":"gasto","cuenta":"6400"}');
+    j := pg_temp.b17_cp(j, 'sin historia', g->>'recordar', 'false');
+    g := pg_temp.b17_dimelo(pg_temp.b17_mov('B17-2544', -90.20, 'ZZBDIECISIETE SIN HISTORIA DOS'), '60% de la empresa y 40% mío, siempre', '{"accion":"compartido","cuenta":"6400","reparto_de":"pct_empresa","reparto_numero":"60","recordar":true}');
+    j := pg_temp.b17_cp(j, 'la IA dice que siempre', concat_ws(' ', g->>'recordar', g->'datos'->>'empresa'), 'true 54.12');
+    perform pg_temp.b17_mov('B17-2545', -500.13, 'ZZBDIECISIETE MENSUAL FINANCE', null, null, (pg_temp.b17_d() - interval '1 month')::date);
+    perform pg_temp.b17_mov('B17-2546', -500.13, 'ZZBDIECISIETE MENSUAL FINANCE', null, null, (pg_temp.b17_d() - interval '2 months')::date);
+    g := pg_temp.b17_dimelo(pg_temp.b17_mov('B17-2547', -500.13, 'ZZBDIECISIETE MENSUAL FINANCE'), '60% de la empresa y 40% mío', '{"accion":"gasto","cuenta":"6300"}');
+    j := pg_temp.b17_cp(j, 'se repite cada mes', g->>'recordar', 'true');
+    m := pg_temp.b17_mov('B17-2548', -70.50, 'ZZBDIECISIETE SUPERTIENDA');
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6400","pct":"60"}', '{"recordar":true}');
+    j := pg_temp.b17_cp(j, 'marcado, la sustituye', left(pg_temp.b17_mem('C:ZZBDIECISIETE SUPERTIENDA'), 44), 'compartido | {"pct": "60", "cuenta": "6400"}');
+    j := pg_temp.b17_cp(j, 'y ya no entra solo', (select bm.solo::text from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE SUPERTIENDA'), 'false');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (254, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 255. CÓMO SE REPARTIÓ LA ÚLTIMA VEZ.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; a uuid; x record; v jsonb; i int;
+  v_nom text := '(C-F64) CÓMO SE REPARTIÓ LA ÚLTIMA VEZ: cuenta lo registrado con una sola categoría y lo de Edgar, el más reciente, entrara por la Bandeja o por otro camino, y lo recordado gana; no cuenta un asiento reversado, uno con dos categorías, uno entero de la empresa o suyo, otra contraparte que se parece, ni un depósito; y el porcentaje es el que él escribió, no el que sale de los centavos de un cargo pequeño';
+  v_esp text := '11 de 11';
+begin
+  if pg_temp.b17_omitir(255, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m := pg_temp.b17_mov('B17-2550', -500.13, 'ZZBDIECISIETE AUTO FINANCE');
+    perform pg_temp.b17_ser('dueno');
+    j := pg_temp.b17_cp(j, 'sin historia', fn_bandeja_compartido_antes(m)::text, null);
+    for x in select * from (values
+        (1, 'ZZBDIECISIETE AUTO FINANCE', 9, '[{"cuenta":"6300","monto":"500.13"}]'::jsonb, 'entero de la empresa', null::text),
+        (2, 'ZZBDIECISIETE AUTO FINANCE', 8, '[{"cuenta":"3200","monto":"500.13"}]', 'entero suyo', null),
+        (3, 'ZZBDIECISIETE AUTO FINANCE', 7, '[{"cuenta":"6300","monto":"200"},{"cuenta":"6200","monto":"100.13"},{"cuenta":"3200","monto":"200"}]', 'dos categorías', null),
+        (4, 'ZZBDIECISIETE AUTO PARTS', 6, '[{"cuenta":"6300","monto":"300.13"},{"cuenta":"3200","monto":"200"}]', 'otra que se parece', null),
+        (5, 'ZZBDIECISIETE AUTO FINANCE', 5, '[{"cuenta":"6200","monto":"250.13"},{"cuenta":"3200","monto":"250"}]', 'por otro camino', '6200 50.012997'),
+        (6, 'ZZBDIECISIETE AUTO FINANCE', 4, '[{"cuenta":"6300","monto":"300.08"},{"cuenta":"3200","monto":"200.05"}]', 'el más reciente', '6300 60.000400')) as t(n, d, hace, l, que, esp) order by 1 loop
+      a := pg_temp.b17_mov('B17-255' || x.n, -500.13, x.d, null, null, pg_temp.b17_d() - x.hace);
+      perform pg_temp.b17_ser('dueno');
+      perform fn_banco_clasificar(a, x.l, 'c17-pruebas: a mano');
+      v := fn_bandeja_compartido_antes(m);
+      j := pg_temp.b17_cp(j, x.que, (v->>'cuenta') || ' ' || (v->>'pct'), x.esp);
+    end loop;
+    perform fn_banco_descasar(a, 'c17-pruebas: no era así');
+    v := fn_bandeja_compartido_antes(m);
+    j := pg_temp.b17_cp(j, 'el reversado no cuenta', v->>'cuenta', '6200');
+    perform pg_temp.b17_ser('editor');
+    perform pg_temp.b17_hacer(a, 'compartido', '{"cuenta":"6300","pct":"80"}', '{"recordar":true}');
+    perform pg_temp.b17_ser('dueno');
+    v := fn_bandeja_compartido_antes(m);
+    j := pg_temp.b17_cp(j, 'lo recordado', concat_ws(' ', v->>'cuenta', v->>'pct', v->>'por', v->>'texto'), '6300 80 Es lo que recuerdo de ese comercio. Te puse lo que recuerdo: 80 % de la empresa. Cámbialo si este es distinto.');
+    -- un cargo pequeño: 10.01 al 60 % son 6.01, que es un 60.04 %; lo que se dijo fue 60
+    perform pg_temp.b17_ser('editor');
+    a := pg_temp.b17_mov('B17-255E', -10.01, 'ZZBDIECISIETE CHICO FINANCE', null, null, pg_temp.b17_d() - 1);
+    perform pg_temp.b17_hacer(a, 'compartido', '{"cuenta":"6300","pct":"60"}');
+    m := pg_temp.b17_mov('B17-255F', -1500.00, 'ZZBDIECISIETE CHICO FINANCE');
+    perform pg_temp.b17_ser('dueno');
+    j := pg_temp.b17_cp(j, 'el que él escribió', fn_bandeja_compartido_antes(m)->>'pct', '60');
+    perform pg_temp.b17_ser('editor');
+    m := pg_temp.b17_mov('B17-255D', pg_temp.b17_mas_que_todo(100255.07), 'ZZBDIECISIETE AUTO FINANCE');
+    perform pg_temp.b17_ser('dueno');
+    j := pg_temp.b17_cp(j, 'un depósito', fn_bandeja_compartido_antes(m)::text, null);
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (255, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 256. LOS FRENOS.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; r jsonb; rec jsonb; v_as uuid;
+  v_nom text := '(C-F64) LOS FRENOS DE UN GASTO VALEN TAMBIÉN AQUÍ: si su ticket ya está subido, no se registra encima (la compra de Operaciones entra entera) y se dice; lo de un prestamista es la cuota de un préstamo; con el freno leído y su porqué escrito, entra, y en el libro quedan su porqué y los dos montos; y lo recordado no se propone a un prestamista';
+  v_esp text := '9 de 9';
+begin
+  if pg_temp.b17_omitir(256, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    perform pg_temp.b17_recibo(-1702561, 'b17-prueba-a', 256.17, 'ZZ BDIECISIETE SUPPLY', '');
+    m := pg_temp.b17_mov('B17-2561', -256.17, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60"}');
+    j := pg_temp.b17_cp(j, 'su ticket ya está', concat_ws(' ', r->>'hecho', r->>'pide_motivo', r->>'por_que'),
+           'false true Este cargo ya va con una compra de Operaciones, que entra entera. No lo puedo partir aquí: no registré nada. Dime qué parte fue tuya y avisa a quien te lleva la app. Si de verdad es otra compra, escribe por qué.');
+    j := pg_temp.b17_cp(j, 'y no entró', pg_temp.b17_cp_libro(m), 'no está en el libro');
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60"}', '{"motivo":"es otra compra, sin ticket"}');
+    j := pg_temp.b17_cp(j, 'un porqué sin haber leído el freno no vale', r->>'hecho', 'false');
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60"}', jsonb_build_object('motivo', 'es otra compra, sin ticket.', 'visto', r->>'freno'));
+    select mb.asiento_id into v_as from movimientos_banco mb where mb.id = m;
+    j := pg_temp.b17_cp(j, 'leído y escrito, entra', concat_ws(' ', r->>'hecho', pg_temp.b17_asiento(v_as)), 'true 2100-9917 -256.17, 6300 153.70, 3200 102.47');
+    j := pg_temp.b17_cp(j, 'su porqué y los dos montos', (select (to_jsonb(a)::text like '%es otra compra, sin ticket. Cargo compartido: $153.70 de la empresa y $102.47 de Edgar; lo dijo en la Bandeja%')::text from asientos a where a.id = v_as), 'true');
+    -- un prestamista
+    m := pg_temp.b17_mov('B17-2562', -410.17, 'ZZLEND CAPITAL DAILY PMT');
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60"}', '{"recordar":true}');
+    j := pg_temp.b17_cp(j, 'un prestamista', concat_ws(' ', r->>'hecho', (r->>'por_que') like '%es la cuota de un préstamo%no un cargo que sea parte de la empresa y parte tuyo.%', (r->>'por_que') like '%Si de verdad es parte de la empresa y parte tuyo, escribe por qué.'), 'false t t');
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60"}', jsonb_build_object('motivo', 'es otra cosa', 'visto', r->>'freno', 'recordar', true));
+    j := pg_temp.b17_cp(j, 'con su porqué, entra y no se recuerda', concat_ws(' ', r->>'hecho', (select count(*) from bandeja_memoria bm where bm.accion = 'compartido')), 'true 0');
+    -- lo que ya no es suyo: contestado desde otra pestaña
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60"}');
+    j := pg_temp.b17_cp(j, 'ya contestado', concat_ws(' ', r->>'hecho', r->>'fuera'), 'false true');
+    begin
+      perform pg_temp.b17_ser('otro');
+      r := fn_bandeja_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60"}', '{}');
+      j := pg_temp.b17_cp(j, 'un empleado', 'PASÓ ' || r::text, '42501');
+    exception when others then
+      j := pg_temp.b17_cp(j, 'un empleado', sqlstate, '42501');
+    end;
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (256, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 257. DESHACER.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; r jsonb; rec jsonb; v_as uuid;
+  v_nom text := '(C-F64) DESHACER UN CARGO COMPARTIDO: la reversa es del asiento entero (las tres líneas), el cargo vuelve a esperar, y no se le propone otra vez el mismo reparto; con otro reparto recordado, sí; y el botón de olvidar quita lo recordado';
+  v_esp text := '6 de 6';
+begin
+  if pg_temp.b17_omitir(257, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m := pg_temp.b17_mov('B17-2571', -500.13, 'ZZBDIECISIETE AUTO FINANCE');
+    r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60"}', '{"recordar":true}');
+    select mb.asiento_id into v_as from movimientos_banco mb where mb.id = m;
+    perform pg_temp.b17_ser('dueno');
+    r := fn_bandeja_deshacer((r->>'hecho_id')::uuid, 'c17-pruebas: me equivoqué');
+    perform pg_temp.b17_ser('editor');
+    j := pg_temp.b17_cp(j, 'la reversa', (select pg_temp.b17_asiento(a.id) from asientos a where a.reversa_a = v_as), pg_temp.b17('banco') || ' 500.13, 6300 -300.08, 3200 -200.05');
+    j := pg_temp.b17_cp(j, 'espera otra vez', (select mb.estado from movimientos_banco mb where mb.id = m), 'pendiente');
+    rec := pg_temp.b17_rec(m);
+    j := pg_temp.b17_cp(j, 'no se propone lo mismo', coalesce(rec->>'accion', 'nada'), 'nada');
+    r := pg_temp.b17_hacer(pg_temp.b17_mov('B17-2572', -500.13, 'ZZBDIECISIETE AUTO FINANCE', null, null, pg_temp.b17_d() - 9), 'compartido', '{"cuenta":"6300","pct":"70"}', '{"recordar":true}');
+    rec := pg_temp.b17_rec(m);
+    j := pg_temp.b17_cp(j, 'con otro reparto, sí', concat_ws(' ', rec->>'accion', rec->'datos'->>'pct'), 'compartido 70');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_memoria('{"clave":"C:ZZBDIECISIETE AUTO FINANCE","activa":false}');
+    perform pg_temp.b17_ser('editor');
+    j := pg_temp.b17_cp(j, 'olvidado', pg_temp.b17_mem('C:ZZBDIECISIETE AUTO FINANCE'), 'nada');
+    rec := pg_temp.b17_rec(m);
+    j := pg_temp.b17_cp(j, 'y ya no se propone', coalesce(rec->>'accion', 'nada'), 'nada');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (257, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 258. EL GRUPO, LO QUE ENTRA SOLO Y EL RECIBO QUE LLEGA DESPUÉS.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; m1 uuid; m2 uuid; m3 uuid; r jsonb; b jsonb; rb jsonb; op jsonb; v_as uuid; q text; g jsonb;
+  v_nom text := '(C-F64) UNO POR UNO: no se decide por grupo ni se pone «que entre solo», y sus tarjetas no salen en un grupo; el «Dímelo» para todo un grupo lo dice. Y SI LLEGA SU RECIBO DESPUÉS: no se cambia solo; la tarjeta avisa de que «Es su recibo» lo dejaría entero de la empresa y quitaría su parte; «Es otra compra» lo deja partido como estaba';
+  v_esp text := '13 de 13';
+begin
+  if pg_temp.b17_omitir(258, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m := pg_temp.b17_mov('B17-258A', -500.13, 'ZZBDIECISIETE AUTO FINANCE', null, null, pg_temp.b17_d() - 1);
+    perform pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60"}', '{"recordar":true}');
+    m1 := pg_temp.b17_mov('B17-258G1', -500.13, 'ZZBDIECISIETE AUTO FINANCE');
+    m2 := pg_temp.b17_mov('B17-258G2', -510.00, 'ZZBDIECISIETE AUTO FINANCE');
+    begin
+      r := pg_temp.b17_grupo('C:ZZBDIECISIETE AUTO FINANCE', 'compartido', '{"cuenta":"6300","pct":"60"}');
+      q := 'PASÓ';
+    exception when others then q := sqlstate || ' ' || sqlerrm;
+    end;
+    perform pg_temp.b17_ser('editor');
+    j := pg_temp.b17_cp(j, 'por grupo', q, '22023 Lo que es parte de la empresa y parte tuyo se contesta cargo por cargo, en su tarjeta.');
+    b := pg_temp.b17_leer(pg_temp.b17_entre('B17-258G'));
+    j := pg_temp.b17_cp(j, 'ningún grupo', jsonb_array_length(b->'grupos')::text, '0');
+    j := pg_temp.b17_cp(j, 'cada una en su tarjeta', concat_ws(' ', b->'tarjetas'->(m1::text)->'rec'->'datos'->>'empresa', b->'tarjetas'->(m2::text)->'rec'->'datos'->>'empresa'), '300.08 306.00');
+    begin
+      perform pg_temp.b17_ser('dueno');
+      r := fn_bandeja_memoria('{"clave":"C:ZZBDIECISIETE AUTO FINANCE","solo":true}');
+      q := 'PASÓ';
+    exception when others then q := sqlstate;
+    end;
+    perform pg_temp.b17_ser('editor');
+    j := pg_temp.b17_cp(j, 'que entre solo', q, 'MX008');
+    perform pg_temp.b17_hacer(m1, 'compartido', '{"cuenta":"6300","pct":"60"}', '{"recordar":true,"solo":true}');
+    j := pg_temp.b17_cp(j, 'ni marcándolo', (select bm.solo::text from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE AUTO FINANCE'), 'false');
+    perform pg_temp.b17_ser('editor');
+    g := fn_bandeja_dimelo_guardar(m2, pg_temp.b17('dueno')::uuid, '60% de la empresa y 40% mío', true, '{}', '{}', '{"accion":"gasto","cuenta":"6300"}', 'modelo-de-prueba', 'medium', 'pv', '{"input": 10, "output": 10}');
+    j := pg_temp.b17_cp(j, 'el «Dímelo» de un grupo', concat_ws(' ', g->>'estado', g->>'falta'), 'sin_propuesta Lo que es parte de la empresa y parte tuyo se contesta cargo por cargo, en su tarjeta.');
+    -- su recibo, después
+    m3 := pg_temp.b17_mov('B17-258R', -258.17, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    r := pg_temp.b17_hacer(m3, 'compartido', '{"cuenta":"6300","pct":"60"}');
+    select mb.asiento_id into v_as from movimientos_banco mb where mb.id = m3;
+    perform pg_temp.b17_recibo(-1702581, 'b17-prueba-a', 258.17, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_bandeja_recibos('{}');
+    perform pg_temp.b17_ser('editor');
+    j := pg_temp.b17_cp(j, 'no se cambia solo', (select (mb.asiento_id = v_as)::text || ' ' || (mb.propuesta->>'motivo') from movimientos_banco mb where mb.id = m3), 'true llego_su_ticket');
+    select y into rb from jsonb_array_elements(pg_temp.b17_leer()->'recibos') y where y->>'movimiento_id' = m3::text;
+    j := pg_temp.b17_cp(j, 'avisa', rb->>'otro', 'Ojo: este cargo lo registraste parte de la empresa y parte tuyo ($103.27 tuyos). Si tocas «Es su recibo: cámbialo», queda entero como de la empresa y se quita tu parte. Si quieres que siga repartido, no lo cambies: avisa a quien te lleva la app.');
+    -- con «Es su recibo»: entero de la empresa (por eso se avisa)
+    begin
+      select y into op from jsonb_array_elements(rb->'opciones') y where y->>'es' = 'recibo' limit 1;
+      r := pg_temp.b17_hacer(m3, 'banco', jsonb_build_object('opcion', op->'opcion', 'huella', op->'huella'));
+      j := pg_temp.b17_cp(j, '«Es su recibo»', concat_ws(' ', r->>'hecho', (select string_agg(l.cuenta || ' ' || l.s, ', ' order by l.cuenta) from (select al.cuenta, sum(al.monto) as s from asiento_lineas al join asientos a on a.id = al.asiento_id
+                                     where (a.id = v_as or a.reversa_a = v_as or (a.origen_tabla = 'recibos' and a.origen_id = '-1702581')) group by al.cuenta having sum(al.monto) <> 0) l)), 'true 2100-9917 -258.17, 5100 258.17');
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    perform pg_temp.b17_ser('editor');
+    select y into op from jsonb_array_elements(rb->'opciones') y where y->>'es' = 'otra' limit 1;
+    j := pg_temp.b17_cp(j, 'las dos salidas', jsonb_array_length(rb->'opciones')::text, '2');
+    r := pg_temp.b17_hacer(m3, 'banco', jsonb_build_object('opcion', op->'opcion', 'huella', op->'huella'));
+    r := pg_temp.b17_hacer(m3, 'banco', jsonb_build_object('opcion', op->'opcion', 'huella', op->'huella'), jsonb_build_object('motivo', 'c17-pruebas: es otra compra', 'visto', r->>'freno'));
+    j := pg_temp.b17_cp(j, '«Es otra compra» lo deja partido', pg_temp.b17_cp_libro(m3), '2100-9917 -258.17, 6300 154.90, 3200 103.27');
+    j := pg_temp.b17_cp(j, 'y deja de preguntar', (select coalesce(mb.propuesta->>'motivo', 'nada') from movimientos_banco mb where mb.id = m3), 'nada');
+    j := pg_temp.b17_cp(j, 'el rastro sigue', (select count(*)::text from bandeja_hechos h where h.movimiento_id = m3 and h.accion = 'compartido' and h.deshecho_el is null), '1');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (258, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 259. LAS LETRAS.
+do $$
+declare
+  v_obt text; j jsonb; g jsonb; v_l text := repeat('Esto es lo que entendí del cargo. ', 30); k jsonb; m uuid;
+  v_nom text := '(C-F64) LO QUE CONTESTA LA IA SE LEE ENTERO: caben 600 letras (antes 300, y 200 en lo que falta, cortadas a media palabra); si no cabe, acaba en una palabra entera y «…»; y la base le dice a la función de borde cuántas caben y qué sabe hacer';
+  v_esp text := '14 de 14';
+begin
+  if pg_temp.b17_omitir(259, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    j := pg_temp.b17_cp(j, 'cabe justo', fn_bandeja_corta('uno dos tres', 12), 'uno dos tres');
+    j := pg_temp.b17_cp(j, 'una letra de más', fn_bandeja_corta('uno dos tres', 11), 'uno dos…');
+    j := pg_temp.b17_cp(j, 'la palabra que cabe se queda', fn_bandeja_corta('uno dos tres', 8), 'uno dos…');
+    j := pg_temp.b17_cp(j, 'sin la coma suelta', fn_bandeja_corta('uno, dos', 5), 'uno…');
+    j := pg_temp.b17_cp(j, 'sin espacios', fn_bandeja_corta('unodostres', 5), 'unod…');
+    j := pg_temp.b17_cp(j, 'con tildes', fn_bandeja_corta('camión niño próximo', 12), 'camión niño…');
+    j := pg_temp.b17_cp(j, 'nulo y vacío', concat_ws('/', coalesce(fn_bandeja_corta(null, 5), 'nulo'), fn_bandeja_corta('', 5)), 'nulo/');
+    m := pg_temp.b17_mov('B17-2591', -20.17, 'ZZBDIECISIETE LETRAS');
+    g := pg_temp.b17_dimelo(m, 'gasolina', jsonb_build_object('accion', 'gasto', 'cuenta', '6300', 'explicacion', left(v_l, 590) || '.'));
+    j := pg_temp.b17_cp(j, '591 letras, entera', char_length(g->>'porque')::text || ' ' || (g->>'porque' !~ '…$')::text, '591 true');
+    g := pg_temp.b17_dimelo(m, 'gasolina', jsonb_build_object('accion', 'gasto', 'cuenta', '6300', 'explicacion', v_l));
+    j := pg_temp.b17_cp(j, 'más larga', concat_ws(' ', char_length(g->>'porque') <= 600, g->>'porque' ~ '[[:alpha:].]…$', position(left(g->>'porque', -1) in v_l)), 't t 1');
+    j := pg_temp.b17_cp(j, 'acaba en palabra', (substr(v_l, char_length(g->>'porque'), 1) ~ '\s')::text, 'true');
+    g := pg_temp.b17_dimelo(m, 'no sé', jsonb_build_object('accion', null, 'falta', v_l));
+    j := pg_temp.b17_cp(j, 'lo que falta', concat_ws(' ', char_length(g->>'falta') between 560 and 600, g->>'falta' ~ '…$', substr(v_l, char_length(g->>'falta'), 1) ~ '\s', g->>'falta_de_la_ia'), 't t t true');
+    k := fn_bandeja_dimelo_contexto(m, pg_temp.b17('dueno')::uuid, 'gasolina')->'config';
+    j := pg_temp.b17_cp(j, 'cuántas caben', (k->'letras')::text, '{"falta": 600, "explicacion": 600}');
+    j := pg_temp.b17_cp(j, 'qué sabe hacer', k->>'compartido', 'true');
+    j := pg_temp.b17_cp(j, 'la marca', fn_bandeja_version()::text, '2027010201');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (259, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 260. LOS CONTROLES, EL CIERRE Y LOS PERMISOS.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; a text; b text; c0 text; c1 text; v_per text := to_char(pg_temp.b17_d(), 'YYYY-MM'); v_n int;
+  c_api constant text[] := array['fn_bandeja_pct_escrito', 'fn_bandeja_pct_llano', 'fn_bandeja_compartido_antes', 'fn_bandeja_corta', 'fn_bandeja_parte_suya'];
+  c_int constant text[] := array['fn_bandeja_frase_llana', 'fn_bandeja_frase_parte', 'fn_bandeja_frase_reparto', 'fn_bandeja_frase_numero'];
+  v_nom text := '(C-F64) UN ASIENTO PARTIDO NO PONE NADA EN ROJO: los controles de los puentes, del banco, del contador y de la Bandeja, y el repaso para cerrar el mes, dicen lo mismo que con un gasto de siempre. Y las funciones nuevas: ninguna corre con permisos de otro, el público no las llama, y las que leen la frase solo las usa la función de borde';
+  v_esp text := '7 de 7';
+begin
+  if pg_temp.b17_omitir(260, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    begin
+      m := pg_temp.b17_mov('B17-2601', -500.13, 'ZZBDIECISIETE AUTO FINANCE');
+      perform pg_temp.b17_hacer(m, 'gasto', '{"cuenta":"6300"}');
+      a := pg_temp.b17_rojos() || ' ' || (select string_agg(t.orden || ':' || t.ok, ' ' order by t.orden) from fn_bandeja_control() t);
+      perform pg_temp.b17_ser('dueno');
+      select string_agg(x.ctl, ' ' order by x.ctl) into c0 from (select coalesce(to_jsonb(z)->>'control', to_jsonb(z)->>'vista', to_jsonb(z)->>'orden') || ':' || coalesce(to_jsonb(z)->>'ok', '-') as ctl from fn_cierre_revisar(v_per) z) x;
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    perform pg_temp.b17_ser('editor');
+    begin
+      m := pg_temp.b17_mov('B17-2601', -500.13, 'ZZBDIECISIETE AUTO FINANCE');
+      perform pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60"}');
+      b := pg_temp.b17_rojos() || ' ' || (select string_agg(t.orden || ':' || t.ok, ' ' order by t.orden) from fn_bandeja_control() t);
+      perform pg_temp.b17_ser('dueno');
+      select string_agg(x.ctl, ' ' order by x.ctl) into c1 from (select coalesce(to_jsonb(z)->>'control', to_jsonb(z)->>'vista', to_jsonb(z)->>'orden') || ':' || coalesce(to_jsonb(z)->>'ok', '-') as ctl from fn_cierre_revisar(v_per) z) x;
+      raise exception using errcode = 'MXT01';
+    exception when sqlstate 'MXT01' then null;
+    end;
+    perform pg_temp.b17_ser('editor');
+    j := pg_temp.b17_cp(j, 'los controles', b, a);
+    j := pg_temp.b17_cp(j, 'el cierre', c1, c0);
+    j := pg_temp.b17_cp(j, 'y se miró algo', (length(a) > 40 and length(c0) > 40)::text, 'true');
+    select count(*) into v_n from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (c_api || c_int);
+    j := pg_temp.b17_cp(j, 'están las nueve', v_n::text, '9');
+    j := pg_temp.b17_cp(j, 'ninguna SECURITY DEFINER', (select string_agg(p.proname, ' ') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (c_api || c_int) and p.prosecdef), null);
+    j := pg_temp.b17_cp(j, 'permisos', (select string_agg(distinct (p.proname = any (c_api))::text || ':' || has_function_privilege('authenticated', p.oid, 'execute') || ':' || has_function_privilege('anon', p.oid, 'execute')
+                                                                   || ':' || has_function_privilege('service_role', p.oid, 'execute'), ' ')
+                                          from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (c_api || c_int)), 'false:false:false:false true:true:false:false');
+    j := pg_temp.b17_cp(j, 'la lista de lo que se recuerda', (select (pg_get_constraintdef(k.oid) like '%compartido%')::text from pg_constraint k where k.conname = 'bandeja_memoria_accion'), 'true');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (260, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 261. EL GASTO DE OPERACIONES QUE LLEGA DESPUÉS.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; m2 uuid; r jsonb; av jsonb; l text;
+  v_nom text := '(C-F64) EL GASTO DE OPERACIONES QUE LLEGA DESPUÉS NO LE QUITA SU PARTE A EDGAR: del mismo total, el aviso dice que ese cargo es parte suyo (y cuánto), qué hacer, y solo ofrece «Son dos compras»; con otro cargo igual, el botón es del otro; dos gastos que lo suman, tampoco. Y pedir el cambio por la puerta lo niega sin tocar nada, lo registrara por la Bandeja o por otro camino. Un cargo entero de la empresa sigue como estaba';
+  v_esp text := '12 de 12';
+  c_no constant text := 'Ese cargo lo registraste parte de la empresa y parte tuyo ($30.92 tuyos): si lo cambio por lo del gasto, se quita tu parte. No cambié nada. Si es la misma compra, anula el gasto en Operaciones y deja el reparto como está.';
+begin
+  if pg_temp.b17_omitir(261, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m := pg_temp.b17_mov('B17-2611', -77.31, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    perform pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"5100","pct":"60","proyecto_id":"b17-prueba-a"}');
+    l := pg_temp.b17_cp_libro(m);
+    perform pg_temp.b17_sf(-1702611, 'b17-prueba-a', 77.31, 'ZZ BDIECISIETE SUPPLY');
+    av := pg_temp.b17_eb(array[-1702611]::bigint[])->'avisos'->0;
+    j := pg_temp.b17_cp(j, 'el aviso', av->>'por' || ' ' || coalesce(substr(av->>'texto', position('que ya registraste' in av->>'texto')), av->>'texto'), 'compartido que ya registraste parte de la empresa y parte tuyo ($30.92 tuyos). '
+           || 'Si es la misma compra, anula este gasto en Operaciones y deja el reparto como está: no lo cambio desde aquí, porque el gasto entra entero como de la empresa y se quitaría tu parte. Si todo era de la empresa, avisa a quien te lleva la app.');
+    j := pg_temp.b17_cp(j, 'un solo botón', (select string_agg(b->>'boton', ' · ') from jsonb_array_elements(av->'botones') b), 'Son dos compras');
+    r := pg_temp.b17_unir(m, -1702611, '{"corrige":"registro"}');
+    j := pg_temp.b17_cp(j, 'por la puerta', concat_ws(' ', r->>'hecho', r->>'por_que'), 'false ' || c_no);
+    j := pg_temp.b17_cp(j, 'y el libro igual', pg_temp.b17_cp_libro(m), l);
+    r := pg_temp.b17_unir(m, -1702611, '{"no":true,"motivo":"c17-pruebas: son dos compras"}');
+    j := pg_temp.b17_cp(j, '«Son dos compras» lo deja partido y calla', concat_ws(' ', r->>'hecho', pg_temp.b17_cp_libro(m) = l, jsonb_array_length(coalesce(pg_temp.b17_eb(array[-1702611]::bigint[])->'avisos', '[]'))), 'true t 0');
+    -- otro cargo igual, entero de la empresa (de otra obra): el botón es del otro, y del partido se dice por qué no
+    perform pg_temp.b17_hacer(pg_temp.b17_mov('B17-2612', -88.42, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917'), 'compartido', '{"cuenta":"5100","pct":"50","proyecto_id":"b17-prueba-a"}');
+    m2 := pg_temp.b17_mov('B17-2613', -88.42, 'ZZ BDIECISIETE SUPPLY 0077 OCALA FL', null, '2100-9917');
+    r := pg_temp.b17_sm_mano(m2, '{"cuenta":"5100","proyecto_id":"b17-prueba-b"}', 'c17-pruebas: es otra compra');
+    perform pg_temp.b17_sf(-1702612, 'b17-prueba-a', 88.42, 'ZZ BDIECISIETE SUPPLY');
+    av := pg_temp.b17_eb(array[-1702612]::bigint[])->'avisos'->0;
+    j := pg_temp.b17_cp(j, 'con otro cargo igual', concat_ws(' ', av->>'por', (select string_agg(case when b->'op' ? 'corrige' then (b->'movimientos' = to_jsonb(array[m2]))::text else 'otro' end, ' ' order by n) from jsonb_array_elements(av->'botones') with ordinality y(b, n)),
+           av->>'texto' like '% lo registraste parte de la empresa y parte tuyo ($44.21 tuyos). Si es ese, anula este gasto en Operaciones y deja el reparto como está: no lo cambio desde aquí, porque se quitaría tu parte.%'), 'dos_cargos true otro t');
+    -- dos gastos que lo suman; registrado por otro camino (sin rastro de la Bandeja)
+    m := pg_temp.b17_sm_cargo('B17-2614', 300.33);
+    perform pg_temp.b17_ser('dueno');
+    perform fn_banco_clasificar(m, '[{"cuenta":"5100","monto":"180.20","proyecto_id":"b17-prueba-a"},{"cuenta":"3200","monto":"120.13"}]', 'c17-pruebas: partido a mano');
+    l := pg_temp.b17_cp_libro(m);
+    perform pg_temp.b17_sm(-1702614, 'b17-prueba-a', 100.11, 'B17-261S');
+    perform pg_temp.b17_sm(-1702615, 'b17-prueba-b', 200.22, 'B17-261S');
+    av := pg_temp.b17_sm_aviso(m);
+    j := pg_temp.b17_cp(j, 'dos que lo suman', (select string_agg(b->>'boton', ' · ') from jsonb_array_elements(av->'botones') b) || ' ' || (av->>'texto' like '% Pero ese cargo lo registraste parte de la empresa y parte tuyo ($120.13 tuyos): no lo cambio desde aquí, %' and av->>'texto' !~ '[?]')::text,
+           'No, son otras compras true');
+    r := pg_temp.b17_unir(m, -1702614, '{"corrige":"registro","recibos":[-1702614,-1702615]}');
+    j := pg_temp.b17_cp(j, 'por la puerta, los dos', concat_ws(' ', r->>'hecho', pg_temp.b17_cp_libro(m) = l), 'false t');
+    -- lo de siempre no cambia: entero de la empresa, a otra obra
+    m := pg_temp.b17_mov('B17-2616', -66.18, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    perform pg_temp.b17_hacer(m, 'gasto', '{"cuenta":"5100","proyecto_id":"b17-prueba-b"}');
+    perform pg_temp.b17_sf(-1702616, 'b17-prueba-a', 66.18, 'ZZ BDIECISIETE SUPPLY');
+    av := pg_temp.b17_eb(array[-1702616]::bigint[])->'avisos'->0;
+    j := pg_temp.b17_cp(j, 'uno entero, como antes', (av->>'por' <> 'compartido')::text || ' ' || (exists (select 1 from jsonb_array_elements(av->'botones') b where b->'op'->>'corrige' = 'registro'))::text, 'true true');
+    r := pg_temp.b17_unir(m, -1702616, '{"corrige":"registro"}');
+    j := pg_temp.b17_cp(j, 'y se corrige', concat_ws(' ', r->>'hecho', pg_temp.b17_cp_libro(m)), 'true 2100-9917 -66.18, 5100 66.18 b17-prueba-a');
+    -- cuánto es suyo: de uno partido, sí; de uno entero de uno de los dos, nulo
+    perform pg_temp.b17_hacer(pg_temp.b17_mov('B17-2617', -20.17, 'ZZBDIECISIETE SUYO'), 'personal', '{}');
+    j := pg_temp.b17_cp(j, 'cuánto es suyo', (select string_agg(coalesce(fn_bandeja_parte_suya(mb.asiento_id)::text, 'nulo'), ' ' order by mb.id_externo) from movimientos_banco mb where mb.id_externo in ('B17-2611', 'B17-2616', 'B17-2617')), '30.92 nulo nulo');
+    j := pg_temp.b17_cp(j, 'de ninguno', coalesce(fn_bandeja_parte_suya(null)::text, 'nulo'), 'nulo');
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (261, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 262. EL RECIBO DE LO DE LA EMPRESA, CON OTRO TOTAL.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; m2 uuid; rb jsonb; l text;
+  v_nom text := '(C-F64) SU RECIBO LLEGA CON OTRO TOTAL: si es justo lo de la empresa, la tarjeta dice que ese gasto está dos veces y que se anule ese recibo; con otro total, que se anule si es de esa compra. Nunca nombra un botón que no está ni pide corregirle el total (llevaría el cargo entero a la empresa). Y al anularlo, la tarjeta se va y el reparto sigue';
+  v_esp text := '8 de 8';
+begin
+  if pg_temp.b17_omitir(262, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    perform pg_temp.b17_tarjeta();
+    m := pg_temp.b17_mov('B17-2621', -500.13, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    perform pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"5100","pct":"60","proyecto_id":"b17-prueba-a"}');
+    l := pg_temp.b17_cp_libro(m);
+    perform pg_temp.b17_recibo(-1702621, 'b17-prueba-a', 300.08, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_banco_casar(m);
+    perform pg_temp.b17_ser('editor');
+    select y into rb from jsonb_array_elements(pg_temp.b17_leer()->'recibos') y where y->>'movimiento_id' = m::text;
+    j := pg_temp.b17_cp(j, 'el de lo de la empresa', rb->>'otro', 'El recibo de $300.08 que llegó parece el de la parte de la empresa de este cargo, que registraste parte de la empresa y parte tuyo ($200.05 tuyos): si lo es, ese gasto está dos veces. '
+           || 'Anula ese recibo en Operaciones y deja el reparto como está.');
+    j := pg_temp.b17_cp(j, 'sin un botón que no está', concat_ws(' ', (select string_agg(y->>'es', ' ') from jsonb_array_elements(rb->'opciones') y), rb->>'otro' ~ 'Es su recibo|Corrige su total'), 'otra f');
+    perform pg_temp.b17_sm_anular(-1702621);
+    perform pg_temp.b17_ser('dueno');
+    perform fn_banco_casar(m);
+    perform pg_temp.b17_ser('editor');
+    j := pg_temp.b17_cp(j, 'anulado, la tarjeta se va', (select count(*)::text from jsonb_array_elements(pg_temp.b17_leer()->'recibos') y where y->>'movimiento_id' = m::text), '0');
+    j := pg_temp.b17_cp(j, 'y el reparto sigue', pg_temp.b17_cp_libro(m), l);
+    -- con otro total
+    m2 := pg_temp.b17_mov('B17-2622', -400.40, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
+    perform pg_temp.b17_hacer(m2, 'compartido', '{"cuenta":"5100","pct":"60","proyecto_id":"b17-prueba-a"}');
+    perform pg_temp.b17_recibo(-1702622, 'b17-prueba-a', 401.40, 'ZZ BDIECISIETE SUPPLY');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_banco_casar(m2);
+    perform pg_temp.b17_ser('editor');
+    select y into rb from jsonb_array_elements(pg_temp.b17_leer()->'recibos') y where y->>'movimiento_id' = m2::text;
+    j := pg_temp.b17_cp(j, 'con otro total', rb->>'otro', 'Llegó un recibo de ese comercio por $401.40, y este cargo lo registraste parte de la empresa y parte tuyo ($160.16 tuyos). Si es de esta misma compra, ese gasto está dos veces: '
+           || 'anula ese recibo en Operaciones y deja el reparto como está. No le cambies el total: el cargo podría quedar entero como de la empresa.');
+    j := pg_temp.b17_cp(j, 'sin un botón que no está', concat_ws(' ', (select string_agg(y->>'es', ' ') from jsonb_array_elements(rb->'opciones') y), rb->>'otro' ~ 'Es su recibo|Corrige su total'), 'otra f');
+    -- uno entero de la empresa dice lo de siempre
+    m2 := pg_temp.b17_mov('B17-2623', -600.60, 'ZZ PINTURA SOLAR 0042 OCALA FL', null, '2100-9917');
+    perform pg_temp.b17_hacer(m2, 'gasto', '{"cuenta":"5100","proyecto_id":"b17-prueba-a"}');
+    perform pg_temp.b17_recibo(-1702623, 'b17-prueba-a', 601.60, 'ZZ PINTURA SOLAR');
+    perform pg_temp.b17_ser('dueno');
+    perform fn_banco_casar(m2);
+    perform pg_temp.b17_ser('editor');
+    select y into rb from jsonb_array_elements(pg_temp.b17_leer()->'recibos') y where y->>'movimiento_id' = m2::text;
+    j := pg_temp.b17_cp(j, 'el de uno entero, como antes', (rb->>'otro' ~ 'Corrige su total')::text || ' ' || (rb->>'otro' ~ 'parte tuyo')::text, 'true false');
+    j := pg_temp.b17_cp(j, 'y nada cambió solo', pg_temp.b17_cp_libro(m), l);
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (262, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 263. LOS NÚMEROS CON LETRAS, Y LOS QUE NO SON DEL REPARTO.
+do $$
+declare
+  v_obt text; j jsonb; m uuid; g jsonb; x record;
+  c_sue constant text := 'Vi un número en lo que escribiste y no sé si es del reparto: pon aquí el porcentaje de la empresa, o cuánto dinero es tuyo.';
+  v_nom text := '(C-F64) CON UN 60 % RECORDADO QUE PODRÍA TAPARLOS: el número dicho con letras es el que queda; el modelo de un vehículo no es dinero de nadie; un anticipo, una propina o lo de otra empresa no es el reparto, y el gasto queda como la IA lo entendió; si la base ve un número y no sabe si es del reparto, lo dice así y la caja sale vacía (con el 60 puesto solo si la IA dice que no hay ninguno); lo que la empresa pone y pasa del cargo se dice; y si la IA lo dejó entero y la frase da de quién es un número, se pregunta';
+  v_esp text := '28 de 28';
+begin
+  if pg_temp.b17_omitir(263, v_nom, v_esp) then return; end if;
+  begin
+    perform pg_temp.b17_montar();
+    m := pg_temp.b17_mov('B17-2630', -500.13, 'ZZBDIECISIETE AUTO FINANCE', null, null, pg_temp.b17_d() - 1);
+    perform pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"6300","pct":"60"}', '{"recordar":true}');
+    for x in select * from (values
+        (1, -500.13, 'este mes el quince por ciento es mío y lo demás de la empresa', '{"accion":"compartido","cuenta":"6300","reparto_de":"pct_mio","reparto_numero":"15"}'::jsonb, 'pendiente compartido 6300 425.11 75.02', null::text),
+        (2, -500.13, 'doscientos dólares son míos y el resto de la empresa', '{"accion":"compartido","cuenta":"6300","reparto_de":"monto_mio","reparto_numero":"200"}', 'pendiente compartido 6300 300.13 200.00', null),
+        (3, -500.13, 'un cuarto es mío y lo demás de la empresa', '{"accion":"gasto","cuenta":"6300"}', 'pendiente compartido 6300 375.10 125.03', null),
+        (4, -500.13, 'la quinta parte es mía y lo demás de la empresa', '{"accion":"personal"}', 'pendiente compartido 6300 400.10 100.03', null),
+        (5, -500.13, 'la novena parte es mía y lo demás de la empresa', '{"accion":"compartido","cuenta":"6300","reparto_de":"pct_mio","reparto_numero":"11.11"}', 'pendiente compartido 6300 pide el número', 'Dijiste un número y no supe de cuál parte es: ponlo aquí.'),
+        (6, -500.13, 'parte mía, como un pelín, y parte de la empresa', '{"accion":"compartido","cuenta":"6300","reparto_de":"pct_mio","reparto_numero":"10"}', 'pendiente compartido 6300 pide el número', 'Falta decir cuánto es de la empresa: pon el porcentaje, o cuánto dinero es tuyo.'),
+        (7, -500.13, 'es la ZZ 150 mía y de la empresa', '{"accion":"compartido","cuenta":"6300"}', 'pendiente compartido 6300 pide el número', c_sue),
+        (8, -3100.00, 'es el ZZ 2500, parte de la empresa y parte mía', '{"accion":"gasto","cuenta":"6300"}', 'pendiente compartido 6300 pide el número', c_sue),
+        (9, -500.13, 'es la ZZ 150 mía y de la empresa', '{"accion":"compartido","cuenta":"6300","reparto_de":"nada","reparto_numero":null}', 'pendiente compartido 6300 pide el número sugiere 60', 'Falta decir cuánto es de la empresa: pon el porcentaje, o cuánto dinero es tuyo.'),
+        (10, -3100.00, 'es la ZZ 2022 mía y de la empresa', '{"accion":"gasto","cuenta":"6300"}', 'pendiente compartido 6300 pide el número sugiere 60', null),
+        (11, -500.13, 'parte de la empresa y parte mía como los otros 2 meses', '{"accion":"gasto","cuenta":"6300"}', 'pendiente compartido 6300 pide el número sugiere 60', null),
+        (12, -500.13, '300 son míos y lo demás de la empresa', '{"accion":"compartido","cuenta":"6300","reparto_de":"nada"}', 'pendiente compartido 6300 pide el número', c_sue),
+        (13, -500.13, 'anticipo del 50% para la empresa', '{"accion":"gasto","cuenta":"6300"}', 'pendiente gasto 6300', null),
+        (14, -500.13, 'comida con propina del 18% para la empresa', '{"accion":"gasto","cuenta":"6300"}', 'pendiente gasto 6300', null),
+        (15, -500.13, 'anticipo del 50%, parte mía y parte de la empresa', '{"accion":"gasto","cuenta":"6300"}', 'pendiente compartido 6300 pide el número', c_sue),
+        (16, -5000.00, 'es el 50% para la compañía Granito Tal', '{"accion":"gasto","cuenta":"6300"}', 'pendiente gasto 6300', null),
+        (17, -5000.00, 'le pagué el 50% a la compañía de pisos', '{"accion":"gasto","cuenta":"6300"}', 'pendiente gasto 6300', null),
+        (18, -500.13, 'la empresa paga el 70%', '{"accion":"gasto","cuenta":"6300"}', 'pendiente compartido 6300 350.09 150.04', null),
+        (19, -500.13, 'no es mío, es parte de la empresa', '{"accion":"gasto","cuenta":"6300"}', 'pendiente gasto 6300', null),
+        (20, -500.13, 'es una parte mía que compré', '{"accion":"personal"}', 'pendiente personal 3200', null),
+        (21, -500.13, '$1,200 de la empresa y lo demás mío', '{"accion":"gasto","cuenta":"6300"}', 'pendiente compartido 6300 pide el número', 'El cargo es de $500.13: la parte de la empresa tiene que ser menos que eso.'),
+        (22, -500.13, 'la empresa 300 y yo 200.13', '{"accion":"gasto","cuenta":"6300"}', 'sin_propuesta',
+             'Escribiste un número que parece un reparto, y no me quedó claro. ¿Es todo de uno, o una parte de cada uno? Si es una parte de cada uno, escríbelo otra vez con el número: «60 % de la empresa».'),
+        (23, -500.13, 'le di 50% ahora y 50% al final, es de la empresa', '{"accion":"gasto","cuenta":"6300"}', 'pendiente gasto 6300', null),
+        (24, -500.13, '70% a la empresa, 30% a mí', '{"accion":"gasto","cuenta":"6300"}', 'sin_propuesta', null)) as t(n, mo, f, r, esp, falta) order by 1 loop
+      m := pg_temp.b17_mov('B17-263-' || x.n, x.mo, 'ZZBDIECISIETE AUTO FINANCE');
+      g := pg_temp.b17_dimelo(m, x.f, x.r);
+      j := pg_temp.b17_cp(j, x.n || ' «' || x.f || '»', pg_temp.b17_cp_dim(g) || case when x.falta is null then '' else ' ' || coalesce(g->>'falta', 'NO DICE NADA') end, x.esp || coalesce(' ' || x.falta, ''));
+      if x.n in (7, 15, 21) then
+        -- (leída otra vez, la tarjeta dice lo mismo: el porqué de la caja vacía está guardado)
+        j := pg_temp.b17_cp(j, x.n || ' leída otra vez', pg_temp.b17_leer(pg_temp.b17_entre('B17-263-' || x.n))->'tarjetas'->(m::text)->'dimelo'->>'falta', x.falta);
+      end if;
+      if x.n = 22 then
+        j := pg_temp.b17_cp(j, 'con sus botones', (select string_agg(y->>'k', ' ' order by n) from jsonb_array_elements(g->'respuestas') with ordinality y(y, n)), 'personal/retiro general/camioneta compartido');
+      end if;
+    end loop;
+    v_obt := pg_temp.b17_cp_fin(j);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm || ' (llevaba ' || coalesce(pg_temp.b17_cp_fin(j), 'nada') || ')';
+  end;
+  perform pg_temp.b17_ser('editor');
+  insert into _pruebas values (263, v_nom, v_esp, v_obt, v_obt = v_esp);
+end $$;
+
+-- 81. Nada queda, y los demás controles siguen como estaban (corre la última: después de la 82 a la 263).
 do $$
 declare
   v_obt text;

@@ -801,6 +801,52 @@
 --   desde la 238, las compras distintas con el mismo número: esa respuesta vale
 --   para esos gastos con esos totales, y si cambian se vuelve a preguntar), y
 --   cambian la 26, la 143 y la 188; con muchos gastos, pruebas/conta/c17-volumen.sh.
+-- 2-ene-2027 (C-F64, marca 2027010201): UN CARGO QUE ES PARTE DE LA EMPRESA Y
+-- PARTE DE EDGAR («compartido»). No cambia c3 ni c6 (siguen en 2026122401), ni
+-- hay tabla, columna ni SECURITY DEFINER nuevas: solo la lista de lo que se
+-- recuerda (bandeja_memoria_accion) admite una acción más. NADA ENTRA SOLO.
+--   · QUÉ PASABA. Edgar escribió de la cuota de un vehículo que es «parte
+--     empresa, parte personal» y la tarjeta solo sabía dejarlo entero de uno
+--     de los dos. Y lo que le contestó la IA salía cortado a media palabra.
+--   · LA ACCIÓN NUEVA (fn_bandeja_validar, fn_bandeja_puerta): un asiento con
+--     dos líneas, la parte de la empresa a su cuenta (con su obra, si la
+--     lleva) y la de Edgar a la suya (3200). Basta un número: el porcentaje de
+--     la empresa (`pct`), lo suyo (`mio`) o lo de ella (`empresa`). Lo de la
+--     empresa se redondea y lo suyo es el resto. Lo que él escribe en la
+--     tarjeta (`campos`: «porcentaje de la empresa» o «dinero tuyo») manda
+--     sobre lo guardado. Si falta el número, la categoría o la obra, se pide
+--     en la misma tarjeta (`pide`, `pide_cuenta`, `pide_obra`, `sugerido`).
+--   · LOS FRENOS de un gasto valen igual (fn_bandeja_hacer): se ensaya entero
+--     como el gasto de la parte de la empresa antes de registrar.
+--   · EL «DÍMELO» (fn_bandeja_dimelo_guardar): si la frase dice que es de los
+--     dos (fn_bandeja_frase_parte) y la IA lo dejaba entero de uno, o no dejó
+--     nada, queda compartido, puesto por la base. El número, solo si está en
+--     la frase (fn_bandeja_frase_reparto, fn_bandeja_frase_numero), en cifras
+--     o con letras; si trae uno y no se sabe de qué parte es, o la IA leyó uno
+--     que la base no encuentra, la caja sale vacía y dice por qué. El modelo o
+--     el año de un vehículo, unos meses, un anticipo, una propina o lo de otra
+--     empresa no son el reparto. Si la frase solo dice las dos cosas («es mío,
+--     sí es de la empresa»), se pregunta con botones de un cargo.
+--   · LA VEZ PASADA (fn_bandeja_compartido_antes) rellena el número cuando
+--     Edgar dice que es compartido; no propone nada por sí sola.
+--   · LO RECORDADO es la proporción y la cuenta, nunca los montos: el mes que
+--     viene sale con los dos montos de ESE cargo y su «Así es». «Recordarlo»
+--     sale marcado solo si no hay otra cosa recordada de ese comercio y ya
+--     hubo un reparto, se repite cada mes o la IA lo entendió de la frase; si
+--     la hay, se dice cuál (`recuerda_hoy`).
+--   · UNO POR UNO: ni por grupo ni solo. Y si llega su recibo después, la
+--     tarjeta avisa de que «Es su recibo» quitaría la parte de Edgar.
+--   · EL GASTO DE OPERACIONES QUE LLEGA DESPUÉS, con foto o sin ella, entra
+--     entero como de la empresa: lo que la Bandeja ofrece para un registro de
+--     siempre («corrige el registro», «Es su recibo», corregirle el total) le
+--     quitaría su parte. De uno partido (fn_bandeja_parte_suya, por sus
+--     líneas) no se ofrece, se dice qué hacer, y fn_bandeja_unir lo niega.
+--   · LO QUE CONTESTA LA IA cabe hasta 600 letras y se corta en una palabra
+--     entera (fn_bandeja_corta). La base dice lo que sabe hacer y cuántas
+--     letras caben (config.compartido, config.letras): con la función de borde
+--     y la app de antes sigue todo como estaba.
+--   En producción, el arreglo
+--   docs/conta/arreglos/2027-01-02-parte-empresa-parte-tuya.sql.
 -- Se pega en el SQL Editor de Supabase DESPUÉS de c1…c16 (pide c1, c2, c3, c6 y c8;
 -- c10 y lo demás, si están, se usan). No cambia ninguna capa anterior: no
 -- toca sus tablas, sus funciones ni sus permisos; todo lo de aquí se llama
@@ -1206,7 +1252,7 @@ end $$;
 create or replace function public.fn_bandeja_version() returns bigint
 language sql immutable
 set search_path = public, pg_temp
-as $$ select 2026122401::bigint $$;
+as $$ select 2027010201::bigint $$;
 revoke execute on function public.fn_bandeja_version() from public, anon, service_role;
 grant  execute on function public.fn_bandeja_version() to authenticated;
 comment on function public.fn_bandeja_version() is 'c17: la marca de la versión pegada de c17-bandeja.sql.';
@@ -1301,7 +1347,7 @@ create table if not exists public.bandeja_memoria (
   cambiada_el   timestamptz,
   constraint bandeja_memoria_clase  check (clase in ('comercio', 'zelle_a', 'zelle_de', 'deposito', 'procesador')),
   constraint bandeja_memoria_accion check (accion in ('gasto', 'personal', 'cobro', 'anticipo', 'prestamo', 'aporte', 'traspaso',
-                                                      'cuadrilla', 'contratista', 'otro_ingreso')),
+                                                      'cuadrilla', 'contratista', 'otro_ingreso', 'compartido')),
   constraint bandeja_memoria_origen check (origen in ('tarjeta', 'grupo', 'dimelo')),
   constraint bandeja_memoria_solo   check (not solo or (clase = 'comercio' and accion in ('gasto', 'personal') and not (datos ? 'obra')))
 );
@@ -1461,6 +1507,14 @@ begin
     alter table public.bandeja_memoria drop constraint bandeja_memoria_solo;
     alter table public.bandeja_memoria add constraint bandeja_memoria_solo
       check (not solo or (clase = 'comercio' and accion in ('gasto', 'personal') and not (datos ? 'obra')));
+  end if;
+  -- (2-ene-2027, C-F64) se recuerda también «parte de la empresa y parte mía» (compartido): la lista de antes lo rechazaría
+  if exists (select 1 from pg_constraint where conname = 'bandeja_memoria_accion' and conrelid = 'public.bandeja_memoria'::regclass
+                and pg_get_constraintdef(oid) not like '%compartido%') then
+    alter table public.bandeja_memoria drop constraint bandeja_memoria_accion;
+    alter table public.bandeja_memoria add constraint bandeja_memoria_accion
+      check (accion in ('gasto', 'personal', 'cobro', 'anticipo', 'prestamo', 'aporte', 'traspaso', 'cuadrilla', 'contratista',
+                        'otro_ingreso', 'compartido'));
   end if;
 end $$;
 
@@ -2588,6 +2642,24 @@ end $$;
 revoke execute on function public.fn_bandeja_sugerida(text) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_sugerida(text) to authenticated;
 comment on function public.fn_bandeja_sugerida(text) is 'c17: lo que sugiere la descripción del banco de un comercio corriente (material, gasolina, permisos, servicios, lo personal…): {accion, cuenta} o nulo. Solo sugiere: nada entra solo por esto.';
+
+-- (2-ene-2027, C-F64) UN TEXTO QUE NO CABE SE CORTA EN UNA PALABRA ENTERA,
+-- con «…». Lo que contestaba la IA se cortaba a las 300 letras (200 en lo
+-- que falta) con left(): a media palabra, y Edgar lo leía roto.
+create or replace function public.fn_bandeja_corta(p text, p_tope int) returns text
+language sql immutable
+set search_path = public, pg_temp
+as $$
+  select case when p is null or p_tope is null or char_length(p) <= p_tope then p
+              when p_tope < 2 then left(p, greatest(p_tope, 0))
+              -- (la palabra que justo cabe se queda; una sola palabra más larga que el tope se corta dura)
+              else coalesce(nullif(rtrim(regexp_replace(
+                     case when substr(p, p_tope, 1) ~ '\s' then left(p, p_tope - 1)
+                          else regexp_replace(left(p, p_tope - 1), '\s+\S*$', '') end, '[\s,;:(«—-]+$', '')), ''), left(p, p_tope - 1)) || '…' end
+$$;
+revoke execute on function public.fn_bandeja_corta(text, int) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_corta(text, int) to authenticated;
+comment on function public.fn_bandeja_corta(text, int) is 'c17: (C-F64) un texto hasta el tope de letras: si cabe, igual; si no, hasta la última palabra entera y «…».';
 
 -- ¿VALE LO RECORDADO PARA ESTE CARGO? Lo que Edgar dijo de un comercio vale
 -- para lo que el banco describe como entonces. Si la descripción de AHORA
@@ -3757,16 +3829,20 @@ begin
     end if;
     -- 4. LO QUE EDGAR DIJO de esa contraparte (si vale para lo que el banco describe ahora)
     select * into mem from bandeja_memoria bm where bm.clave = v_cl and bm.activa;
-    if found and fn_bandeja_memoria_vale(mem.accion || '|' || coalesce(mem.datos->>'cuenta', case when mem.accion = 'personal' then '3200' else '' end),
+    -- (C-F64: lo compartido va a la cuenta de la parte de la empresa: vale, y lleva obra, como un gasto de esa cuenta)
+    if found and fn_bandeja_memoria_vale(case mem.accion when 'compartido' then 'gasto' else mem.accion end || '|'
+                                           || coalesce(mem.datos->>'cuenta', case when mem.accion = 'personal' then '3200' else '' end),
                                          mem.sugerida, m.desc_norm) then
       if mem.accion in ('contratista', 'cuadrilla')
-         or (mem.accion = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = mem.datos->>'cuenta') = 'obligatoria') then
+         or (mem.accion in ('gasto', 'compartido') and (select k.regla_obra from cuentas k where k.codigo = mem.datos->>'cuenta') = 'obligatoria') then
         return null;
       end if;
       return case mem.accion
                when 'personal' then format('me dijiste que lo de «%s» es tuyo', c->>'nombre')
                when 'gasto' then format('me dijiste que lo de «%s» es «%s», que no va a una obra', c->>'nombre',
                                         fn_bandeja_cuenta_llana(mem.datos->>'cuenta'))
+               when 'compartido' then format('me dijiste que lo de «%s» es parte de la empresa («%s», que no va a una obra) y parte tuyo',
+                                             c->>'nombre', fn_bandeja_cuenta_llana(mem.datos->>'cuenta'))
                when 'traspaso' then format('me dijiste que lo de «%s» es dinero entre tus cuentas', c->>'nombre')
                when 'prestamo' then format('me dijiste que lo de «%s» es dinero de un préstamo', c->>'nombre')
                else format('lo que me dijiste de «%s» no va a una obra', c->>'nombre') end;
@@ -3836,7 +3912,7 @@ begin
     if x.accion in ('contratista', 'cuadrilla') or x.datos ? 'proyecto_id' then
       return 'con';
     elsif x.accion in ('personal', 'traspaso', 'prestamo', 'aporte')
-          or (x.accion = 'gasto' and (select k.regla_obra from cuentas k where k.codigo = x.datos->>'cuenta') = 'prohibida') then
+          or (x.accion in ('gasto', 'compartido') and (select k.regla_obra from cuentas k where k.codigo = x.datos->>'cuenta') = 'prohibida') then
       v_sin := true;
     end if;
   end loop;
@@ -3873,6 +3949,156 @@ end $$;
 revoke execute on function public.fn_bandeja_obra_dia_hist(text) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_obra_dia_hist(text) to authenticated;
 comment on function public.fn_bandeja_obra_dia_hist(text) is 'c17: lo ya registrado de una contraparte (lo contestado en la Bandeja y lo del libro por otro camino): con si algo llevaba obra, sin si todo fue algo de Edgar o un gasto que no va a una obra, nulo si no hay nada. El paso 5 de fn_bandeja_obra_dia_no, que leer la Bandeja y decidir un grupo miran una vez por grupo. Solo lee.';
+
+-- ---------------------------------------------------------------------
+-- (2-ene-2027, C-F64) PARTE DE LA EMPRESA Y PARTE DE EDGAR: las piezas que
+-- leen. Un cargo de algo que usa para los dos (un vehículo, un teléfono, una
+-- compra mezclada) entra en UN asiento: la parte de la empresa a su cuenta y
+-- la de Edgar a la suya (la misma de «es mío, no de la empresa»).
+-- ---------------------------------------------------------------------
+-- UN PORCENTAJE ESCRITO POR EDGAR («60», «60%», «60 %», «33.5») o guardado
+-- en lo recordado (hasta 6 decimales), limpio para leerlo. Las reglas de la
+-- coma y del blanco son las de fn_bandeja_monto_escrito; no se usa
+-- fn_bandeja_num, que redondea a dos decimales: con «60.000400» (la
+-- proporción que sale de un dinero) el mes siguiente darían otros centavos.
+-- Con «$» no es un porcentaje. Devuelve el texto limpio, «coma», «espacio»,
+-- «mal» o nulo si no hay nada escrito.
+create or replace function public.fn_bandeja_pct_escrito(p text) returns text
+language sql immutable
+set search_path = public, pg_temp
+as $$
+  select case when z.t is null or z.t in ('coma', 'espacio') then z.t
+              when position('$' in coalesce(p, '')) > 0 or z.t !~ '^-?[0-9]{1,12}(\.[0-9]{1,6})?$' then 'mal'
+              else z.t end
+    from (select fn_bandeja_monto_escrito(regexp_replace(coalesce(p, ''), '[[:space:]\u00A0\u202F]*%[[:space:]\u00A0\u202F]*$', '')) as t) z
+$$;
+revoke execute on function public.fn_bandeja_pct_escrito(text) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_pct_escrito(text) to authenticated;
+comment on function public.fn_bandeja_pct_escrito(text) is 'c17: (C-F64) un porcentaje escrito por Edgar («60», «60%», «60 %», hasta 6 decimales), limpio para leerlo; «coma» o «espacio» como fn_bandeja_monto_escrito; «mal» si no es un número (o lleva «$»); nulo si está vacío. No redondea.';
+
+-- El mismo porcentaje, para leerlo en un texto: dos decimales y sin ceros
+-- de sobra («60», «33.33»). Uno que redondeado parecería 0 o 100 se dice entero.
+create or replace function public.fn_bandeja_pct_llano(p numeric) returns text
+language sql immutable
+set search_path = public, pg_temp
+as $$ select trim_scale(case when round(p, 2) in (0, 100) then round(p, 6) else round(p, 2) end)::text $$;
+revoke execute on function public.fn_bandeja_pct_llano(numeric) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_pct_llano(numeric) to authenticated;
+comment on function public.fn_bandeja_pct_llano(numeric) is 'c17: (C-F64) un porcentaje en texto: 60, 33.33.';
+
+-- LO DE EDGAR EN UN ASIENTO PARTIDO: cuánto de él es suyo, si además lleva
+-- gasto de la empresa. Mira las LÍNEAS, no el rastro: vale también para lo
+-- que entró por otro camino (un archivo pegado). Nulo si es entero de uno.
+-- Lo usan los sitios que cambiarían ese registro por un gasto de
+-- Operaciones, que entra entero como de la empresa (fn_bandeja_en_banco,
+-- fn_bandeja_unir y «Llegó su recibo»): ahí su parte se perdería.
+create or replace function public.fn_bandeja_parte_suya(p_asiento uuid) returns numeric
+language sql stable
+set search_path = public, pg_temp
+as $$
+  select sum(al.monto) filter (where al.cuenta = '3200')
+    from asiento_lineas al join cuentas k on k.codigo = al.cuenta
+   where al.asiento_id = p_asiento and al.monto > 0
+  having count(*) filter (where al.cuenta = '3200') > 0 and count(*) filter (where k.tipo in ('costo', 'gasto', 'otro_gasto')) > 0
+$$;
+revoke execute on function public.fn_bandeja_parte_suya(uuid) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_parte_suya(uuid) to authenticated;
+comment on function public.fn_bandeja_parte_suya(uuid) is 'c17: (C-F64) de un asiento que es parte de la empresa y parte de Edgar, cuánto es de Edgar; nulo si es entero de uno de los dos. Por sus líneas, entrara por donde entrara. Solo lee.';
+
+-- CÓMO SE REPARTIÓ LA ÚLTIMA VEZ un cargo de esta misma contraparte, para
+-- RELLENAR el número (no propone nada por sí sola). En este orden:
+--   1. lo recordado (bandeja_memoria, acción «compartido»);
+--   2. lo contestado en la Bandeja y no deshecho (bandeja_hechos, por la
+--      clave de la contraparte), también lo anotado «a mano» (lo que entró
+--      con un archivo pegado), leyendo las líneas de su asiento;
+--   3. lo que está en el libro por otro camino: los últimos cargos suyos ya
+--      casados, por la palabra más larga de su nombre, y comprobando otra
+--      vez que son de esa contraparte (el método de fn_bandeja_obra_dia_hist).
+-- Vale un asiento vigente cuyas líneas, aparte de la del banco, son
+-- exactamente UNA cuenta de costo o gasto y la de Edgar, las dos positivas.
+-- El más reciente. {cuenta, pct (6 decimales), fecha, por, texto} o nulo.
+-- El porcentaje es el que quedó escrito al registrarlo, si lo hay y da esos
+-- centavos; si no, el que sale de ellos (en un cargo pequeño el redondeo lo
+-- mueve: 10.01 al 60 % son 6.01, que es un 60.04 %).
+create or replace function public.fn_bandeja_compartido_antes(p_movimiento uuid) returns jsonb
+language plpgsql stable
+set search_path = public, pg_temp
+as $$
+declare
+  m     movimientos_banco;
+  mem   bandeja_memoria;
+  x     record;
+  v_cl  text;
+  v_tok text;
+  v_i   int;
+  v_dia text;
+  v_pct text;
+  c_mes constant text[] := array['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre',
+                                 'noviembre', 'diciembre'];
+begin
+  select * into m from movimientos_banco where id = p_movimiento;
+  if not found or m.monto >= 0 then
+    return null;
+  end if;
+  v_cl := fn_bandeja_contraparte(m.desc_norm, m.memo, m.monto, m.tipo_banco, m.cheque)->>'clave';
+  if v_cl is null then
+    return null;
+  end if;
+  select * into mem from bandeja_memoria bm where bm.clave = v_cl and bm.activa and bm.accion = 'compartido';
+  if found and coalesce(mem.datos->>'pct', '') ~ '^[0-9]{1,3}(\.[0-9]{1,6})?$' then
+    return jsonb_build_object('cuenta', mem.datos->>'cuenta', 'pct', mem.datos->>'pct', 'fecha', fn_fecha_miami(coalesce(mem.cambiada_el, mem.creada_el)),
+             'por', 'Es lo que recuerdo de ese comercio.',
+             'texto', format('Te puse lo que recuerdo: %s %% de la empresa. Cámbialo si este es distinto.', fn_bandeja_pct_llano((mem.datos->>'pct')::numeric)));
+  end if;
+  select w.w into v_tok
+    from unnest(string_to_array(substr(v_cl, position(':' in v_cl) + 1), ' ')) as w(w)
+   where length(w.w) >= 3 and w.w not in ('PERMISOS', 'SERVICIOS', 'COMISIONES')
+   order by length(w.w) desc, w.w
+   limit 1;
+  for v_i in 1..2 loop
+    select l.cta, l.emp, l.mio, y.fecha, y.asiento_id into x
+      from (select z.asiento_id, z.cuenta, z.monto, z.fecha, z.id
+              from (select h.movimiento_id as id, h.el from bandeja_hechos h
+                     where v_i = 1 and h.memoria_clave = v_cl and h.deshecho_el is null and h.monto < 0 and h.movimiento_id <> m.id
+                     order by h.el desc limit 12) u
+              join movimientos_banco z on z.id = u.id and z.estado = 'casado' and z.asiento_id is not null
+            union all
+            select t.asiento_id, t.cuenta, t.monto, t.fecha, t.id
+              from (select z.* from movimientos_banco z
+                     where v_i = 2 and v_tok is not null and z.monto < 0 and z.estado in ('casado', 'en_transito') and z.asiento_id is not null
+                       and z.id <> m.id and position(v_tok in upper(z.desc_norm)) > 0
+                     order by z.fecha desc, z.id limit 12) t
+             where fn_bandeja_contraparte(t.desc_norm, t.memo, t.monto, t.tipo_banco, t.cheque)->>'clave' = v_cl) y
+      cross join lateral (
+        select min(al.cuenta) filter (where al.cuenta <> '3200') as cta, sum(al.monto) filter (where al.cuenta <> '3200') as emp,
+               sum(al.monto) filter (where al.cuenta = '3200') as mio
+          from asiento_lineas al join cuentas k on k.codigo = al.cuenta
+         where al.asiento_id = y.asiento_id and al.cuenta <> y.cuenta
+        having count(distinct al.cuenta) filter (where al.cuenta <> '3200') = 1 and count(*) filter (where al.cuenta = '3200') > 0
+           and bool_and(al.monto > 0) and bool_and(al.cuenta = '3200' or k.tipo in ('costo', 'gasto', 'otro_gasto'))
+           and sum(al.monto) = -y.monto) l
+     where not exists (select 1 from asientos r where r.reversa_a = y.asiento_id and r.camino in ('reverso', 'reverso_automatico'))
+     order by y.fecha desc, y.id
+     limit 1;
+    if found then
+      v_dia := extract(day from x.fecha)::int || ' de ' || c_mes[extract(month from x.fecha)::int]
+               || case when x.fecha < fn_fecha_miami(now()) - 300 then ' de ' || extract(year from x.fecha)::int else '' end;
+      v_pct := coalesce((select h.datos->>'pct' from bandeja_hechos h
+                          where h.asiento_id = x.asiento_id and h.deshecho_el is null and h.accion = 'compartido'
+                            and case when h.datos->>'pct' ~ '^[0-9]{1,3}(\.[0-9]{1,6})?$'
+                                     then round((x.emp + x.mio) * (h.datos->>'pct')::numeric / 100, 2) = x.emp else false end
+                          order by h.el desc limit 1), round(x.emp * 100 / (x.emp + x.mio), 6)::text);
+      return jsonb_build_object('cuenta', x.cta, 'pct', v_pct, 'fecha', x.fecha,
+               'por', format('Así quedó la última vez, el %s.', v_dia),
+               'texto', format('Te puse lo mismo de la última vez (%s): %s %% de la empresa. Cámbialo si este es distinto.', v_dia,
+                               fn_bandeja_pct_llano(v_pct::numeric)));
+    end if;
+  end loop;
+  return null;
+end $$;
+revoke execute on function public.fn_bandeja_compartido_antes(uuid) from public, anon, service_role;
+grant  execute on function public.fn_bandeja_compartido_antes(uuid) to authenticated;
+comment on function public.fn_bandeja_compartido_antes(uuid) is 'c17: (C-F64) cómo se repartió entre la empresa y Edgar el último cargo de la misma contraparte (lo recordado; si no, lo contestado en la Bandeja, también «a mano»; si no, lo del libro por otro camino): {cuenta, pct con 6 decimales, fecha, por, texto} o nulo. Solo rellena el número cuando Edgar dice que un cargo es de los dos. Solo lee.';
 
 -- (14-dic, C-F29, segunda revisión) ¿SE REPITE CADA MES POR EL MISMO MONTO?
 -- El paso 3 de fn_bandeja_obra_dia_no, para MUCHOS cargos en UNA consulta.
@@ -6884,7 +7110,9 @@ comment on function public.fn_bandeja_sin_foto_rec(uuid, jsonb) is 'c17: (C-F43)
 --   · SI NO, UN AVISO POR GASTO (avisos), con el primer motivo que aplique:
 --     cargo_pendiente (sin aviso aquí: se pregunta en la tarjeta de ese
 --     cargo, un solo sitio por gasto); dos_cargos / dos_gastos; otra_obra,
---     otro_co, otra_cuenta, partido (qué difiere); fecha_despues,
+--     otro_co, otra_cuenta, partido (qué difiere); compartido (C-F64: el
+--     registro es parte de la empresa y parte de Edgar: no se cambia por el
+--     gasto, que entra entero; solo «Son dos compras»); fecha_despues,
 --     mes_cerrado, conciliada, apagado (iguales, pero no se unen solos).
 --   · (24-dic, C-F47) EL CARGO QUE ES LA SUMA DE VARIOS GASTOS (por: suma; de
 --     fn_bandeja_suma, con foto o sin ella): un aviso por cargo, con «Sí, son
@@ -7041,6 +7269,8 @@ begin
                   fn_bandeja_nombra(q.proveedor, q.desc_norm) as nombra,
                   fn_bandeja_no_compra(q.desc_norm, q.memo, -q.total, q.tipo_banco, q.cheque) as no_compra,
                   fn_bandeja_dia_compra(q.mov_fecha, q.mov_ftx, q.memo, q.descripcion) as compra,
+                  -- (C-F64) lo de Edgar, si ese registro es parte de la empresa y parte suyo
+                  fn_bandeja_parte_suya(q.asiento_id) as suyo,
                   exists (select 1 from periodos pe
                            where pe.tipo = 'mes' and pe.estado = 'abierto' and q.fecha_contable between pe.desde and pe.hasta) as mes_abierto,
                   exists (select 1 from conciliaciones cc
@@ -7068,7 +7298,7 @@ begin
                                'asiento', q.asiento_id, 'monto', -q.total, 'igual', coalesce((q.ig->>'igual')::boolean, false),
                                'difs', coalesce(q.ig->'difs', '[]'::jsonb), 'n_gastos', q.n_gastos, 'mes_abierto', q.mes_abierto,
                                'conciliada', q.conciliada, 'abre', case when not q.mes_abierto then q.abre end,
-                               'nombra', q.nombra, 'no_compra', q.no_compra, 'compra', q.compra,
+                               'nombra', q.nombra, 'no_compra', q.no_compra, 'compra', q.compra, 'suyo', q.suyo,
                                'gasto', jsonb_strip_nulls(jsonb_build_object('obra', q.obra, 'co', q.co, 'cuenta', q.cuenta)),
                                'registrado', jsonb_strip_nulls(jsonb_build_object(
                                                'obra', (select pr.nombre from proyectos pr where pr.id = q.ig->'linea'->>'proyecto_id'),
@@ -7093,6 +7323,8 @@ begin
     c0 := e.cands->0;
     v_por := case
       when v_n > 1 then 'dos_cargos'
+      -- (2-ene-2027, C-F64) ese registro es parte de la empresa y parte de Edgar: el gasto entra entero, y cambiarlo le quitaría su parte
+      when c0 ? 'suyo' then 'compartido'
       when (c0->>'n_gastos')::int > 1 then 'dos_gastos'
       when not (c0->>'igual')::boolean
         then case when c0->'difs' ? 'partido' then 'partido' when c0->'difs' ? 'cuenta' then 'otra_cuenta'
@@ -7184,8 +7416,18 @@ begin
                 from jsonb_array_elements(e.cands) with ordinality as t(c, n)
                cross join lateral (select format('El del %s · %s', fn_bandeja_dia((t.c->>'fecha')::date),
                                                  btrim(left(coalesce(t.c->>'descripcion', ''), 22))) as et) w
-               where t.n <= 4) q;
-      v_bot := v_bot || (v_nob || jsonb_build_object('boton', 'Ninguno: son otras compras'));
+               -- (C-F64: el que es parte de Edgar no se cambia por el gasto; se dice abajo)
+               where t.n <= 4 and not (t.c ? 'suyo')) q;
+      v_txt := v_txt || coalesce((select string_agg(format(' Ojo: el del %s lo registraste parte de la empresa y parte tuyo (%s tuyos). Si es ese, anula este '
+                                                           'gasto en Operaciones y deja el reparto como está: no lo cambio desde aquí, porque se quitaría tu parte.',
+                                                           fn_bandeja_dia((t.c->>'fecha')::date), fn_bandeja_usd((t.c->>'suyo')::numeric)), '' order by t.n)
+                                    from jsonb_array_elements(e.cands) with ordinality as t(c, n) where t.c ? 'suyo'), '');
+      v_bot := coalesce(v_bot, '[]'::jsonb) || (v_nob || jsonb_build_object('boton', 'Ninguno: son otras compras'));
+    elsif v_por = 'compartido' then
+      v_txt := v_g || v_p || format(' parte de la empresa y parte tuyo (%s tuyos). Si es la misma compra, anula este gasto en Operaciones y deja el reparto '
+                                    'como está: no lo cambio desde aquí, porque el gasto entra entero como de la empresa y se quitaría tu parte. Si todo era de la '
+                                    'empresa, avisa a quien te lleva la app.', fn_bandeja_usd((c0->>'suyo')::numeric));
+      v_bot := jsonb_build_array(v_nob);
     elsif v_por = 'dos_gastos' then
       v_txt := v_g || v_p || ', y anotaste otro gasto por ese monto que también cuadra con él. ¿Es este?';
       v_bot := jsonb_build_array(case when (c0->>'igual')::boolean then v_si else v_corr end, v_nob);
@@ -7220,14 +7462,14 @@ begin
     end if;
     v_av := v_av || jsonb_strip_nulls(jsonb_build_object(
       'recibo', e.id, 'por', v_por, 'texto', v_txt, 'fecha', e.fecha, 'total', e.total, 'proveedor', e.proveedor, 'obra', e.obra,
-      'candidatos', (select jsonb_agg(t - 'n_gastos' - 'mes_abierto' - 'conciliada' - 'asiento' - 'monto' - 'abre' - 'nombra' - 'no_compra' - 'compra') from jsonb_array_elements(e.cands) t),
+      'candidatos', (select jsonb_agg(t - 'n_gastos' - 'mes_abierto' - 'conciliada' - 'asiento' - 'monto' - 'abre' - 'nombra' - 'no_compra' - 'compra' - 'suyo') from jsonb_array_elements(e.cands) t),
       'botones', v_bot));
   end loop;
   -- (C-F47) EL CARGO YA REGISTRADO A MANO QUE ES LA SUMA DE VARIOS GASTOS (sin foto, con foto esperando, o ya en el libro por su
   -- recibo): se pregunta con un toque. «Sí» deshace aquel registro y lo pone otra vez con sus gastos, repartido por obra
   for e in
     select s.movimiento, mb.fecha, mb.monto, mb.descripcion, mb.desc_norm, a.numero, jsonb_agg(s.partes order by s.n) as sumas, jsonb_agg(to_jsonb(s.entero) order by s.n) as enteros,
-           bool_or(s.otro) as otro, k.tipo,
+           bool_or(s.otro) as otro, k.tipo, max(fn_bandeja_parte_suya(a.id)) as suyo,
            (select min(pa.desde) from periodos pa
              where pa.tipo = 'mes' and pa.estado = 'abierto' and pa.desde > a.fecha_contable
                and not exists (select 1 from periodos pe where pe.tipo = 'mes' and pe.estado = 'abierto' and a.fecha_contable between pe.desde and pe.hasta)) as abre
@@ -7282,7 +7524,12 @@ begin
              || coalesce(' Hay además ' || fn_bandeja_otros_llano(v_otr, v_tod || case when v_entero is not null then to_jsonb(array[v_entero]) else '[]'::jsonb end)
                          || ': si dices que sí, aquello es otra compra y sigue esperando su cargo.', '')
              -- (la pregunta, lo último: detrás van los botones)
-             || case when v_ent is not null then ' ¿Cuál vale?' when v_van > 1 then ' ¿Cuáles son?' else ' ¿Son esos?' end;
+             || case when e.suyo is not null
+                     -- (2-ene-2027, C-F64) parte de Edgar: esos gastos entran enteros, y su parte se perdería
+                     then format(' Pero ese cargo lo registraste parte de la empresa y parte tuyo (%s tuyos): no lo cambio desde aquí, porque esos gastos entran '
+                                 'enteros como de la empresa y se quitaría tu parte. Si son la misma compra, anula esos gastos en Operaciones y deja el reparto como '
+                                 'está. Si todo era de la empresa, avisa a quien te lleva la app.', fn_bandeja_usd(e.suyo))
+                     when v_ent is not null then ' ¿Cuál vale?' when v_van > 1 then ' ¿Cuáles son?' else ' ¿Son esos?' end;
     select jsonb_agg(jsonb_build_object(
              'boton', case when v_ent is not null and c.van = 1 then case when c.obras < c.cuantos then 'Sus partes, una por una' else 'Sus partes, cada una a su obra' end
                            when c.van = 1 then 'Sí, son esos gastos' else 'Son ' || c.boton end,
@@ -7301,7 +7548,9 @@ begin
                                          string_agg(fn_bandeja_suma_parte(y), '; ' order by q.i) as cada, count(*) filter (where k.regla_obra is distinct from 'prohibida') as obras
                                     from jsonb_array_elements(z.partes) with ordinality q(y, i) left join cuentas k on k.codigo = y->>'cuenta') i
              where z.k <= 6) c;
-    if v_ent is not null then
+    if e.suyo is not null then
+      v_bot := '[]'::jsonb;
+    elsif v_ent is not null then
       v_bot := v_bot || jsonb_build_array(jsonb_build_object(
         'boton', 'La factura entera', 'op', jsonb_strip_nulls(jsonb_build_object('corrige', 'registro', 'otros_recibos', (select jsonb_agg(t->'recibo') from jsonb_array_elements(v_otr) t where t->'recibo' <> to_jsonb(v_ent)))),
         'movimientos', jsonb_build_array(e.movimiento),
@@ -7369,6 +7618,8 @@ comment on function public.fn_bandeja_en_banco(jsonb) is 'c17: (C-F44) LA REGLA 
 --                                    vez con su gasto, por la puerta de
 --                                    siempre (C-F43). Si lo segundo no se
 --                                    puede, no se hace NADA (todo o nada).
+--                                    (C-F64) Un registro que es parte de
+--                                    Edgar no se cambia: se dice y nada más.
 --                                    (C-F47) Con "recibos": [...], con los
 --                                    gastos que lo suman: si todos están en el
 --                                    libro o listos para entrar, el cargo se
@@ -7540,6 +7791,12 @@ begin
       v_ig := fn_puentes_en_banco_igual(p_recibo, m.asiento_id);
       if v_ig is null then
         raise exception using errcode = 'MX008', message = 'Ese gasto de Operaciones ya no existe.';
+      end if;
+      -- (2-ene-2027, C-F64) EL REGISTRO ES PARTE DE LA EMPRESA Y PARTE DE EDGAR: los gastos entran enteros, y su parte se perdería
+      if v_que = 'corrige_registro' and fn_bandeja_parte_suya(m.asiento_id) is not null then
+        raise exception using errcode = 'MX008',
+          message = format('Ese cargo lo registraste parte de la empresa y parte tuyo (%s tuyos): si lo cambio por lo del gasto, se quita tu parte. No cambié nada. '
+                           'Si es la misma compra, anula el gasto en Operaciones y deja el reparto como está.', fn_bandeja_usd(fn_bandeja_parte_suya(m.asiento_id)));
       end if;
       if v_que = 'corrige_registro' and op ? 'recibos' then
         -- (C-F47) LO QUE SE ENSEÑÓ ES LO QUE HAY: los mismos gastos, con el mismo total, obra, CO y cuenta
@@ -7988,6 +8245,7 @@ declare
   v_cti    text;
   pr       jsonb;
   sf       jsonb;
+  v_rec    jsonb := '{}'::jsonb;   -- (C-F64) de lo compartido: si «Recordarlo» sale marcado, y qué se recuerda hoy
   c_uuid   constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
   c_activa constant text[] := array['aprobado', 'ejecucion', 'pausa'];
 begin
@@ -8149,6 +8407,149 @@ begin
         -- (la devolución de un cargo personal: lo que salió como retiro tuyo, vuelve; no es un ingreso del negocio)
         v_texto := format('Es la devolución de algo tuyo (un cargo personal que te devolvieron): entran %s y baja lo que llevas '
                           'retirado. No es un ingreso del negocio.', v_usd);
+      end if;
+    when 'compartido' then
+      -- (2-ene-2027, C-F64) UN CARGO QUE ES PARTE DE LA EMPRESA Y PARTE DE EDGAR (algo que usa para los dos). Un solo dato basta: el
+      -- porcentaje de la empresa (`pct`), lo suyo en dinero (`mio`) o lo de la empresa (`empresa`); con los dos montos, mandan si
+      -- suman el cargo exacto. Lo que él escribe en la tarjeta (`campos`) manda sobre lo guardado: antes se quitan los montos de la
+      -- propuesta y se recalcula. La cuenta y la obra, con las reglas de un gasto. Si falta el número, la categoría o la obra, se
+      -- dice y se pide (`pide`, `pide_cuenta`, `pide_obra`), SIEMPRE con su texto: la propuesta se guarda así
+      -- (una llave que no es ninguna de las dos no se pasa por alto: lo que él escribió no sería lo que entra)
+      if jsonb_typeof(d->'campos') = 'object'
+         and exists (select 1 from jsonb_object_keys(d->'campos') z where z not in ('porcentaje de la empresa', 'dinero tuyo')) then
+        v_falta := 'No entendí lo que pusiste. Pon el porcentaje de la empresa, o cuánto dinero es tuyo: no registré nada.';
+      end if;
+      x := case when jsonb_typeof(d->'campos') = 'object' and d->'campos' ?| array['porcentaje de la empresa', 'dinero tuyo'] then d->'campos' end;
+      if x is not null then
+        d := d - 'empresa' - 'mio' - 'pct' - 'pide' - 'sugerido'
+             || jsonb_strip_nulls(jsonb_build_object('pct', nullif(btrim(coalesce(x->>'porcentaje de la empresa', '')), ''),
+                                                     'mio', nullif(btrim(coalesce(x->>'dinero tuyo', '')), '')));
+      end if;
+      if v_falta is not null then
+        null;
+      elsif m.monto >= 0 then
+        v_falta := 'Lo de «parte de la empresa y parte mía» es para un cargo (dinero que salió). Esto es dinero que entró.';
+      elsif d ? 'partes' then
+        v_falta := 'Un cargo no se puede repartir entre varias obras y además ser parte tuyo. Elige una de las dos cosas: no registré nada.';
+      elsif d ?| array['recibo', 'recibos'] then
+        v_falta := 'Este cargo ya va con una compra de Operaciones, que entra entera. No lo puedo partir aquí: no registré nada. Dime qué parte '
+                   'fue tuya y avisa a quien te lleva la app.';
+      elsif nullif(btrim(coalesce(d->>'co', '')), '') is not null then
+        v_falta := 'Aquí todavía no puedo anotar el cambio de orden. Puedo poner la obra, sin el cambio de orden: no registré nada.';
+      else
+        pr := fn_bandeja_compartido_antes(m.id);
+        -- la categoría de la parte de la empresa: la dicha; si no, la de la vez pasada; si no, se pide
+        v_cta := coalesce(nullif(btrim(coalesce(d->>'cuenta', '')), ''), pr->>'cuenta');
+        select * into k from cuentas c2 where c2.codigo = v_cta;
+        if v_cta is not null and (k.codigo is null or k.codigo in ('3200', '1130') or k.tipo not in ('costo', 'gasto', 'otro_gasto')
+                                  or not exists (select 1 from v_contador_cuentas c2 where c2.codigo = k.codigo)) then
+          v_falta := format('«%s» no se puede usar como la parte de la empresa: elige otra categoría.', coalesce(fn_bandeja_cuenta_llana(v_cta), 'Eso'));
+          v_cta := null;
+          o := o || jsonb_build_object('pide_cuenta', true);
+        elsif v_cta is null then
+          v_falta := 'Falta decir en qué fue la parte de la empresa: elige la categoría.';
+          o := o || jsonb_build_object('pide_cuenta', true);
+        else
+          o := o || jsonb_build_object('cuenta', k.codigo);
+        end if;
+        v_nom := case when v_cta is not null then fn_bandeja_cuenta_llana(v_cta) end;
+        v_id := nullif(btrim(coalesce(d->>'proyecto_id', '')), '');
+        if v_cta is not null and k.regla_obra in ('obligatoria', 'opcional') and v_id is not null then
+          select p.nombre, p.estado into v_obra, v_est from proyectos p where p.id = v_id;
+          if v_obra is null then
+            v_falta := 'Esa obra no existe en Proyectos.';
+            v_pide := k.regla_obra = 'obligatoria';
+          else
+            o := o || jsonb_build_object('proyecto_id', v_id);
+            v_obra := v_obra || case when v_est = any (c_activa) then '' else ' (que ya no está en marcha)' end;
+          end if;
+        elsif v_cta is not null and k.regla_obra = 'obligatoria' then
+          v_falta := format('La parte de la empresa va en «%s», que lleva obra: elige de cuál es.', v_nom);
+          v_pide := true;
+        end if;
+        if v_pide then
+          o := o || jsonb_build_object('pide_obra', true);
+        end if;
+        -- EL NÚMERO. v_m: lo de la empresa; v_rt: lo de Edgar; v_com: el porcentaje
+        v_tope := abs(m.monto);
+        v_int := fn_bandeja_pct_escrito(d->>'pct');
+        v_txt := array[fn_bandeja_monto_escrito(d->>'empresa'), fn_bandeja_monto_escrito(d->>'mio')];
+        x := null;   -- (el porqué de que ese número no valga)
+        if 'coma' = any (v_txt) or v_int = 'coma' then
+          x := to_jsonb(case when v_int = 'coma' then 'Escríbelo con punto, como 33.5.' else 'Escribe los centavos con punto, como 61.37.' end::text);
+        elsif v_int in ('espacio', 'mal')
+              or exists (select 1 from unnest(v_txt) y(y) where y.y is not null and (fn_bandeja_num(y.y) is null or y.y ~ '\.[0-9]{3,}$')) then
+          x := to_jsonb('No entiendo ese número. Escríbelo así: 60 para un porcentaje, o 200.05 para dinero.'::text);
+        elsif v_txt[1] is not null or v_txt[2] is not null then
+          v_rt := coalesce(fn_bandeja_num(v_txt[2]), v_tope - fn_bandeja_num(v_txt[1]));
+          v_m := coalesce(fn_bandeja_num(v_txt[1]), v_tope - v_rt);
+          v_com := v_int::numeric;
+          x := case when v_rt < 0 and v_txt[2] is not null or v_m < 0 and v_txt[1] is not null
+                      then to_jsonb('No entiendo ese número. Escríbelo así: 60 para un porcentaje, o 200.05 para dinero.'::text)
+                    when v_rt > v_tope then to_jsonb(format('El cargo es de %s: tu parte tiene que ser menos que eso.', v_usd))
+                    when v_m > v_tope then to_jsonb(format('El cargo es de %s: la parte de la empresa tiene que ser menos que eso.', v_usd))
+                    when v_m + v_rt <> v_tope then to_jsonb(format('Los dos montos no suman el cargo (%s): pon uno solo.', v_usd))
+                    when v_rt = 0 then to_jsonb('Eso es todo de la empresa: dímelo como un gasto.'::text)
+                    when v_m = 0 then to_jsonb('Eso es todo tuyo: dímelo como «Es mío, no de la empresa».'::text)
+                    -- (con los dos montos, el porcentaje es informativo: vale si da esos centavos; con uno solo, se contradicen)
+                    when v_com is not null and round(v_tope * v_com / 100, 2) <> v_m and (v_txt[1] is null or v_txt[2] is null)
+                      then to_jsonb('El porcentaje y el dinero no dan lo mismo: pon uno solo.'::text) end;
+          if x is null and (v_com is null or round(v_tope * v_com / 100, 2) <> v_m) then
+            v_com := round(v_m * 100 / v_tope, 6);
+            v_int := to_char(v_com, 'FM990.000000');
+          end if;
+        elsif v_int is not null then
+          v_com := v_int::numeric;
+          v_m := round(v_tope * v_com / 100, 2);
+          v_rt := v_tope - v_m;
+          x := case when v_com = 100 then to_jsonb('Eso es todo de la empresa: dímelo como un gasto.'::text)
+                    when v_com = 0 then to_jsonb('Eso es todo tuyo: dímelo como «Es mío, no de la empresa».'::text)
+                    when v_com < 0 or v_com > 100 then to_jsonb('El porcentaje va entre 0 y 100.'::text)
+                    when v_m <= 0 or v_rt <= 0
+                      then to_jsonb('Con ese porcentaje, una de las dos partes queda en $0.00. Pon otro, o dímelo entero.'::text) end;
+        end if;
+        if x is not null or v_m is null then
+          -- (sin número, o con uno que no vale: se pide. El de la vez pasada se ofrece solo si Edgar no dijo ninguno)
+          o := o || jsonb_build_object('pide', jsonb_build_array('porcentaje de la empresa'));
+          -- (sin_sugerir: por qué no se ofrece. numero: la frase trae uno y no se sabe de qué parte es; suelto: trae uno que quizá no es del
+          -- reparto; ia: la IA mandó uno que no está en la frase; mayor: el de la vez pasada contradice «la mayor parte»)
+          if x is not null then
+            o := o || jsonb_build_object('sin_sugerir', 'numero');
+          elsif d->>'sin_sugerir' in ('numero', 'suelto', 'ia', 'mayor') then
+            o := o || jsonb_build_object('sin_sugerir', d->>'sin_sugerir');
+          elsif pr is not null then
+            o := o || jsonb_build_object('sugerido', jsonb_build_object('pct', pr->>'pct', 'por', pr->>'por', 'texto', pr->>'texto'));
+          end if;
+          v_falta := concat_ws(' ', coalesce(x #>> '{}', case d->>'sin_sugerir'
+                                                              when 'numero' then 'Dijiste un número y no supe de cuál parte es: ponlo aquí.'
+                                                              when 'suelto' then 'Vi un número en lo que escribiste y no sé si es del reparto: pon aquí el porcentaje '
+                                                                                 'de la empresa, o cuánto dinero es tuyo.'
+                                                              else 'Falta decir cuánto es de la empresa: pon el porcentaje, o cuánto dinero es tuyo.' end), v_falta);
+          v_texto := format('Es parte de la empresa%s y parte tuyo.', coalesce(' («' || v_nom || '»' || coalesce(', de la obra ' || v_obra, '') || ')', ''));
+        else
+          o := o || jsonb_build_object('empresa', to_char(v_m, 'FM999999999990.00'), 'mio', to_char(v_rt, 'FM999999999990.00'), 'pct', v_int);
+          v_texto := format('Es parte de la empresa y parte tuyo: %s de la empresa%s y %s tuyos, que salen como retiro tuyo (en total, %s).',
+                            fn_bandeja_usd(v_m), coalesce(' («' || v_nom || '»' || coalesce(', de la obra ' || v_obra, '') || ')', ''),
+                            fn_bandeja_usd(v_rt), v_usd);
+        end if;
+        -- (una categoría que no lleva obra: la que se mandó no entra, y se dice)
+        if v_id is not null and k.regla_obra = 'prohibida' then
+          v_texto := v_texto || format(' «%s» no lleva obra: va sin ella.', v_nom);
+        end if;
+        -- ¿SALE MARCADO «RECORDARLO»? Lo recordado es una sola cosa por comercio, y lo nuevo pisa lo viejo: una compra mezclada suelta no
+        -- puede cambiar la regla de todo un comercio. Marcado solo si no hay otra cosa recordada y ya hubo un reparto suyo, o se
+        -- repite cada mes. Si hay otra cosa, se dice cuál (recuerda_hoy)
+        c := fn_bandeja_contraparte(m.desc_norm, m.memo, m.monto, m.tipo_banco, m.cheque);
+        if c ? 'clave' then
+          select case bm.accion when 'gasto' then format('Hoy recuerdo que lo de «%s» es «%s»', bm.nombre, fn_bandeja_cuenta_llana(bm.datos->>'cuenta'))
+                                when 'personal' then format('Hoy recuerdo que lo de «%s» es tuyo', bm.nombre)
+                                else format('Hoy recuerdo esto: %s', bm.texto) end
+                 || case when bm.solo then ', y entra solo' else '' end || '. Si marcas «Recordarlo», lo cambio por este reparto.'
+            into v_est
+            from bandeja_memoria bm where bm.clave = c->>'clave' and bm.activa and bm.accion <> 'compartido';
+          v_rec := jsonb_strip_nulls(jsonb_build_object('recuerda_hoy', case when found then v_est end, 'recordar', not found and
+                     (pr is not null or coalesce((fn_bandeja_obra_dia_mes(jsonb_build_object(m.id::text, c->>'clave'))->>m.id::text)::boolean, false))));
+        end if;
       end if;
     when 'cobro' then
       if m.monto <= 0 then
@@ -8483,11 +8884,14 @@ begin
     -- con el botón que Edgar tocó y, si no es la misma, no enseña la caja (el segundo candado de «el botón que toco es lo que se
     -- registra»; el primero es el número de la opción EN LA BASE, que la pantalla ya no cuenta sobre su lista recortada)
     'opcion_banco', case when p_accion = 'banco' and v_falta is null
-                         then jsonb_build_object('llamar', v_op->>'llamar', 'args', coalesce(v_op->'args', '{}'::jsonb)) end));
+                         then jsonb_build_object('llamar', v_op->>'llamar', 'args', coalesce(v_op->'args', '{}'::jsonb)) end,
+    -- (C-F64) lo que falta por decir de un cargo compartido
+    'pide', case when p_accion = 'compartido' then o->'pide' end, 'pide_cuenta', case when p_accion = 'compartido' then o->'pide_cuenta' end,
+    'sugerido', case when p_accion = 'compartido' then o->'sugerido' end)) || v_rec;
 end $$;
 revoke execute on function public.fn_bandeja_validar(uuid, text, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_validar(uuid, text, jsonb) to authenticated;
-comment on function public.fn_bandeja_validar(uuid, text, jsonb) is 'c17: valida una acción de la lista cerrada para un movimiento pendiente contra las cuentas, las obras, las facturas y los montos de la base: {ok, accion, datos, texto llano, falta, pide_obra, cambio, opcion_banco (de una opción de c6: su puerta y sus argumentos)}. No escribe nada. Otra acción, 22023.';
+comment on function public.fn_bandeja_validar(uuid, text, jsonb) is 'c17: valida una acción de la lista cerrada para un movimiento pendiente contra las cuentas, las obras, las facturas y los montos de la base: {ok, accion, datos, texto llano, falta, pide_obra, cambio, opcion_banco (de una opción de c6: su puerta y sus argumentos)}. (C-F64) «compartido» (parte de la empresa y parte de Edgar) lleva además pide, pide_cuenta, sugerido, recordar y recuerda_hoy, y siempre su texto. No escribe nada. Otra acción, 22023.';
 
 
 -- ---------------------------------------------------------------------
@@ -8525,7 +8929,8 @@ begin
   sg := case when m.monto < 0 then fn_bandeja_sugerida(m.desc_norm) end;
   v_sg := case when sg is not null then (sg->>'accion') || '|' || coalesce(sg->>'cuenta', '') end;
   if not (c ? 'clave') or (c->>'clase') not in ('comercio', 'zelle_a', 'zelle_de', 'deposito', 'procesador')
-     or p_accion not in ('gasto', 'personal', 'cobro', 'anticipo', 'prestamo', 'aporte', 'traspaso', 'cuadrilla', 'contratista', 'otro_ingreso') then
+     or p_accion not in ('gasto', 'personal', 'cobro', 'anticipo', 'prestamo', 'aporte', 'traspaso', 'cuadrilla', 'contratista', 'otro_ingreso',
+                         'compartido') then
     return null;   -- no dice quién (un cheque, el cajero) o no es algo que se recuerde (una opción de c6)
   end if;
   -- (un procesador de tarjetas deposita lo de MUCHOS clientes: de él no se recuerda «paga la obra X»)
@@ -8534,7 +8939,7 @@ begin
   end if;
   -- (cuarta vuelta) LO QUE SALE HACIA UN PRESTAMISTA es la cuota de un préstamo: de él no se recuerda «es un gasto» (las cuotas
   -- siguientes dejaban de avisar y salían como «Intereses · ya me lo dijiste», y con «que entre solo» entraban sin un toque)
-  if m.monto < 0 and p_accion in ('gasto', 'personal', 'contratista', 'cuadrilla') and fn_bandeja_prestamista(m.desc_norm) is not null then
+  if m.monto < 0 and p_accion in ('gasto', 'personal', 'contratista', 'cuadrilla', 'compartido') and fn_bandeja_prestamista(m.desc_norm) is not null then
     return null;
   end if;
   -- (sexta vuelta) ni lo de una línea de crédito dada de alta: la app ya la reconoce por cómo la escribe el banco, y la clave de
@@ -8550,6 +8955,18 @@ begin
              'cuenta', p_datos->>'cuenta',
              'obra', case when (select k.regla_obra from cuentas k where k.codigo = p_datos->>'cuenta') = 'obligatoria' then 'dia' end));
       v_txt := format('%s → %s%s', c->>'nombre', fn_bandeja_cuenta_llana(p_datos->>'cuenta'),
+                      case when t ? 'obra' then ' (la obra, la del día de la cuadrilla; si no, te la pregunto)' else '' end);
+    when 'compartido' then
+      -- (2-ene-2027, C-F64) LA PROPORCIÓN Y LA CUENTA, nunca los montos ni una obra fija: el mes que viene salen los dos montos de ESE
+      -- cargo. Nunca entra solo
+      if m.monto >= 0 or coalesce(p_datos->>'pct', '') !~ '^[0-9]{1,3}(\.[0-9]{1,6})?$' or p_datos->>'cuenta' is null then
+        return null;
+      end if;
+      t := jsonb_strip_nulls(jsonb_build_object(
+             'cuenta', p_datos->>'cuenta', 'pct', p_datos->>'pct',
+             'obra', case when (select k.regla_obra from cuentas k where k.codigo = p_datos->>'cuenta') = 'obligatoria' then 'dia' end));
+      v_txt := format('%s → %s %% de la empresa («%s») y %s %% tuyo%s', c->>'nombre', fn_bandeja_pct_llano((t->>'pct')::numeric),
+                      fn_bandeja_cuenta_llana(t->>'cuenta'), fn_bandeja_pct_llano(100 - (t->>'pct')::numeric),
                       case when t ? 'obra' then ' (la obra, la del día de la cuadrilla; si no, te la pregunto)' else '' end);
     when 'personal' then
       -- (23-dic, C-F45) EN UN DEPÓSITO: lo recordado de ese remitente como cobro o anticipo NO se pisa (fn_bandeja_hacer lo dice en
@@ -8624,6 +9041,7 @@ begin
     'clave', r.clave, 'nombre', r.nombre, 'texto', r.texto, 'solo', r.solo,
     'solo_no', case when coalesce(p_solo, false) and not r.solo
                     then case when t ? 'obra' then 'Lo que va a una obra no entra solo: te lo propongo cada vez con la obra del día.'
+                              when p_accion = 'compartido' then 'Lo que es parte de la empresa y parte tuyo no entra solo: te lo propongo cada vez, ya repartido.'
                               when coalesce(t->>'cuenta', '') like '13%' then 'El material a la bodega no entra solo: te lo pregunto cada vez.'
                               else 'Solo los cargos de un comercio (un gasto general o algo personal) pueden entrar solos.' end end));
 end $$;
@@ -8822,6 +9240,14 @@ begin
                'cuenta', d->>'cuenta', 'proyecto_id', d->>'proyecto_id'))), p_motivo);
     when 'personal' then
       return fn_banco_clasificar(m.id, jsonb_build_array(jsonb_build_object('cuenta', '3200')), p_motivo);
+    when 'compartido' then
+      -- (2-ene-2027, C-F64) PARTE DE LA EMPRESA Y PARTE DE EDGAR: un asiento con dos líneas (ya validadas: suman el cargo al centavo). La
+      -- obra, solo en la de la empresa. Cada línea dice de quién es y qué parte
+      return fn_banco_clasificar(m.id, jsonb_build_array(
+               jsonb_strip_nulls(jsonb_build_object('cuenta', d->>'cuenta', 'monto', d->>'empresa', 'proyecto_id', d->>'proyecto_id',
+                                                    'memo', format('Parte de la empresa (%s %%)', fn_bandeja_pct_llano((d->>'pct')::numeric)))),
+               jsonb_build_object('cuenta', '3200', 'monto', d->>'mio',
+                                  'memo', format('Parte de Edgar (%s %%)', fn_bandeja_pct_llano(100 - (d->>'pct')::numeric)))), p_motivo);
     when 'cobro' then
       -- cada factura: lo que va a lo que se le debe y, si lo hay, lo que va a su retención
       select jsonb_agg(z.a order by z.n, z.k) into v_args
@@ -9621,7 +10047,9 @@ begin
   v := fn_bandeja_validar(p_movimiento, p_accion, p_datos);
   if not coalesce((v->>'ok')::boolean, false) then
     return jsonb_strip_nulls(jsonb_build_object('hecho', false, 'movimiento_id', p_movimiento, 'por_que', v->>'falta',
-                                                'pide_obra', v->'pide_obra', 'cambio', v->'cambio', 'fuera', v->'fuera'));
+                                                'pide_obra', v->'pide_obra', 'cambio', v->'cambio', 'fuera', v->'fuera',
+                                                -- (C-F64) de un cargo compartido, lo que falta por decir (el número, la categoría)
+                                                'campos', v->'pide', 'pide', v->'pide', 'pide_cuenta', v->'pide_cuenta', 'sugerido', v->'sugerido'));
   end if;
   d := v->'datos';
   select * into m from movimientos_banco where id = p_movimiento;
@@ -9755,18 +10183,20 @@ begin
         v_propio := format('El banco dice que este dinero lo mandaste tú: es dinero tuyo a la empresa, no %s.', v_txt);
       end if;
     end if;
-  elsif m.monto < 0 and not v_antes and p_accion in ('gasto', 'personal', 'contratista', 'cuadrilla') then
+  elsif m.monto < 0 and not v_antes and p_accion in ('gasto', 'personal', 'contratista', 'cuadrilla', 'compartido') then
     pr := fn_bandeja_prestamista(m.desc_norm);
     if pr->>'por' = 'linea' then
       -- (sexta vuelta) lo que sale hacia una línea de crédito dada de alta es su pago
       v_propio := format('El banco dice que este dinero va a tu línea de crédito de %s: es un pago de la línea —lo que baja la deuda no es un '
                          'gasto, y sus intereses se dicen en su tarjeta—, no %s.', pr->>'prestamista',
-                         case p_accion when 'gasto' then 'un gasto entero' when 'personal' then 'algo tuyo' else 'un pago por trabajo' end);
+                         case p_accion when 'gasto' then 'un gasto entero' when 'personal' then 'algo tuyo'
+                                       when 'compartido' then 'un cargo que sea parte de la empresa y parte tuyo' else 'un pago por trabajo' end);
     elsif pr is not null then
       v_propio := format('El banco dice que este dinero va a %s, un prestamista%s: es la cuota de un préstamo —una parte baja la deuda y otra '
                          'son intereses—, no %s.%s', pr->>'prestamista',
                          case when (pr->>'conocido')::boolean then ' que ya tienes dado de alta' else '' end,
-                         case p_accion when 'gasto' then 'un gasto entero' when 'personal' then 'algo tuyo' else 'un pago por trabajo' end,
+                         case p_accion when 'gasto' then 'un gasto entero' when 'personal' then 'algo tuyo'
+                                       when 'compartido' then 'un cargo que sea parte de la empresa y parte tuyo' else 'un pago por trabajo' end,
                          case when (pr->>'conocido')::boolean then ''
                               -- (6b) ese prestamista ya tiene algo dado de alta: no es «un préstamo sin dar de alta»
                               when coalesce((pr->>'otra_forma')::boolean, false)
@@ -9780,9 +10210,15 @@ begin
   --    escrito, o si esta capa ya tiene un freno que enseñar (para leer de una vez lo que diga también c6)
   if p_accion in ('personal', 'aporte', 'otro_ingreso') then
     v_fr := fn_bandeja_ensayo(m.id);
-  elsif v_propio is not null then
+  elsif v_propio is not null or p_accion = 'compartido' then
+    -- (C-F64) lo compartido lleva siempre su motivo (la parte de Edgar), y con motivo c6 ya no frena: se ensaya antes, entero, como
+    -- el gasto de la parte de la empresa, con su cuenta y su obra
     begin
-      perform fn_bandeja_puerta(m.id, p_accion, d, null);
+      if p_accion = 'compartido' then
+        perform fn_bandeja_puerta(m.id, 'gasto', jsonb_strip_nulls(jsonb_build_object('cuenta', d->>'cuenta', 'proyecto_id', d->>'proyecto_id')), null);
+      else
+        perform fn_bandeja_puerta(m.id, p_accion, d, null);
+      end if;
       raise exception using errcode = 'MXB00', message = 'el ensayo se deshace siempre';
     exception
       when sqlstate 'MXB00' then
@@ -9967,6 +10403,11 @@ begin
       end if;
       v_txt := case
         when v_mio and v_exa is not null then v_propio || ' Si de verdad es tuyo, escribe por qué.'
+        when p_accion = 'compartido' and v_fr is null then v_propio || ' Si de verdad es parte de la empresa y parte tuyo, escribe por qué.'
+        -- (C-F64) su compra está en Operaciones y entra entera: no se parte aquí
+        when p_accion = 'compartido' and v_propio is null and (v_fr->>'mensaje') ~ '^Su ticket ya está subido'
+          then 'Este cargo ya va con una compra de Operaciones, que entra entera. No lo puedo partir aquí: no registré nada. Dime qué parte fue '
+               'tuya y avisa a quien te lleva la app. Si de verdad es otra compra, escribe por qué.'
         when v_fr is null then v_propio || case when m.monto < 0 then ' Si de verdad es otra cosa, escribe por qué.'
                                                 else ' Si de verdad es eso, escribe por qué.' end
         when v_propio is not null then v_propio || ' Además: ' || fn_bandeja_freno_llano(v_fr->>'mensaje', v_c6f)
@@ -10006,6 +10447,15 @@ begin
                          when v_lev and pr is not null
                          then format('Es un préstamo de %s (lo dice el banco), no el pago de un cliente', pr->>'prestamista') end));
     end if;
+  elsif p_accion = 'compartido' then
+    -- (C-F64) c6 no tiene nada que decir: la línea la pone esta capa, con los dos montos. Si el banco tenía otra explicación, la de Edgar
+    v_mot := coalesce(v_motivo, case when v_libre then 'Cargo compartido' end);
+    if v_mot is null then
+      return jsonb_build_object('hecho', false, 'movimiento_id', m.id, 'pide_motivo', true,
+               'por_que', 'Para este movimiento el banco tenía otra explicación. Si de verdad es parte de la empresa y parte tuyo, escribe por qué '
+                          '(queda escrito en el libro).');
+    end if;
+    v_con := true;
   elsif p_accion in ('personal', 'aporte', 'otro_ingreso') then
     -- (c6 no tiene nada que decir de este movimiento: la línea que estas respuestas llevan siempre. La de esta capa, solo en «es
     -- mío» y si c6 no tenía otra explicación: un retiro del cajero, por ejemplo, lleva la línea de Edgar)
@@ -10039,6 +10489,12 @@ begin
     v_con := true;
   end if;
   if v_con then
+    -- (C-F64) los dos montos quedan siempre en el motivo del libro, también si lo escribió Edgar
+    if p_accion = 'compartido' then
+      v_mot := concat_ws('. ', case when v_motivo is not null then rtrim(v_motivo, '. ') end,
+                 format('Cargo compartido: %s de la empresa y %s de Edgar; lo dijo en la Bandeja', fn_bandeja_usd((d->>'empresa')::numeric),
+                        fn_bandeja_usd((d->>'mio')::numeric)));
+    end if;
     begin
       v_res := fn_bandeja_puerta(m.id, p_accion, d, v_mot);
     exception when others then
@@ -11268,10 +11724,13 @@ begin
                                   'espera aquí.', pr->>'prestamista') end));
     elsif mem.clave is not null
           -- (lo recordado vale para lo que el banco describe como entonces: el permiso y la luz de una misma ciudad no son lo mismo)
-          and fn_bandeja_memoria_vale(mem.accion || '|' || coalesce(mem.datos->>'cuenta', case when mem.accion = 'personal' then '3200' else '' end),
+          -- (C-F64: lo compartido, por la cuenta de la parte de la empresa)
+          and fn_bandeja_memoria_vale(case mem.accion when 'compartido' then 'gasto' else mem.accion end || '|' || coalesce(mem.datos->>'cuenta', case when mem.accion = 'personal' then '3200' else '' end),
                                       mem.sugerida, m.desc_norm) then
       v_acc := mem.accion; v_dat := mem.datos - 'obra'; v_fte := 'memoria';
-      v_por := 'Ya me lo dijiste antes: ' || mem.texto || '.';
+      v_por := case when mem.accion = 'compartido' and coalesce(mem.datos->>'pct', '') ~ '^[0-9]{1,3}(\.[0-9]{1,6})?$'
+                    then format('Ya me lo dijiste antes: %s %% de la empresa y el resto tuyo.', fn_bandeja_pct_llano((mem.datos->>'pct')::numeric))
+                    else 'Ya me lo dijiste antes: ' || mem.texto || '.' end;
       if mem.solo then
         select g.solo_tope into v_tope from bandeja_config g where g.id = 1 and g.solo;
         v_por := v_por || case when v_tope is not null and abs(m.monto) > v_tope
@@ -11368,7 +11827,7 @@ begin
   end if;
   -- la obra de un gasto de obra: la del día de la cuadrilla, o la de la visita que vio c6 (en una compra: de una devolución no
   -- se supone la obra por el día en que llegó el abono; se pide)
-  if m.monto < 0 and v_acc in ('gasto', 'contratista') and not (v_dat ? 'proyecto_id')
+  if m.monto < 0 and v_acc in ('gasto', 'contratista', 'compartido') and not (v_dat ? 'proyecto_id')
      and (v_acc = 'contratista' or (select k.regla_obra from cuentas k where k.codigo = v_dat->>'cuenta') = 'obligatoria') then
     ob := coalesce(fn_bandeja_obra_del_dia(v_dia),
                    case when m.propuesta->'obra' ? 'proyecto_id'
@@ -11391,7 +11850,9 @@ begin
     -- visita de servicio de unos cientos. Entonces la obra se pide, el porqué lo dice y la tarjeta ofrece las salidas (grande)
     -- (revisión: con la cuenta a la que iría; el pago a un subcontratista va a 5200, y su presupuesto de material no cuenta)
     if ob is not null then
-      v_cabe := fn_bandeja_obra_cabe(ob->>'proyecto_id', m.monto, case when v_acc = 'contratista' then '5200' else v_dat->>'cuenta' end,
+      -- (C-F64: de un cargo compartido, solo la parte de la empresa va a la obra)
+      v_cabe := fn_bandeja_obra_cabe(ob->>'proyecto_id', case when v_acc = 'compartido' then round(m.monto * (v_dat->>'pct')::numeric / 100, 2)
+                                                              else m.monto end, case when v_acc = 'contratista' then '5200' else v_dat->>'cuenta' end,
                                      p_ctx->'topes');
       if v_cabe is not null then
         ob := null;
@@ -11431,12 +11892,14 @@ begin
   -- (14-dic, C-F30) LO QUE YA ESTÁ EN EL LIBRO POR SUS RECIBOS: si c6 dice que ese proveedor tiene recibos subidos a su cuenta sin
   -- pagar (una opción de pagarle), un gasto lo avisa: si este cargo paga alguno, como gasto ese material quedaría dos veces (y el pago
   -- a un subcontratista, ese trabajo)
-  if m.monto < 0 and v_acc in ('gasto', 'contratista') and v_gran is null
+  if m.monto < 0 and v_acc in ('gasto', 'contratista', 'compartido') and v_gran is null
      and exists (select 1 from jsonb_array_elements(ops) o where o->>'llamar' = 'fn_banco_pagar_proveedor') then
     select x.nombre, x.debe into v_pnom, v_pdebe from fn_bandeja_cuenta_prov(ops) x;
   end if;
   v := fn_bandeja_validar(m.id, v_acc, v_dat);
-  if not coalesce((v->>'ok')::boolean, false) and not coalesce((v->>'pide_obra')::boolean, false) then
+  if not coalesce((v->>'ok')::boolean, false)
+     -- (C-F64: una proporción que en este cargo deja una parte en $0.00, o una cuenta que ya no vale, no se propone)
+     and (not coalesce((v->>'pide_obra')::boolean, false) or (v_acc = 'compartido' and v ?| array['pide', 'pide_cuenta'])) then
     if v_ia is not null then
       -- (la IA de antes propuso algo que la tarjeta nueva no sabe decir: una cuenta que no es de gasto)
       return jsonb_build_object('fuente', 'ia', 'aviso', 'La IA tiene una propuesta para este cargo: mírala en «Más opciones» (ahí está su «Así es»), o dímelo abajo.');
@@ -11455,6 +11918,8 @@ begin
        and (v_acc <> 'cobro'
             or (select coalesce(jsonb_agg(x->>'id' order by x->>'id'), '[]'::jsonb) from jsonb_array_elements(coalesce(hh.datos->'facturas', '[]'::jsonb)) x)
                = (select coalesce(jsonb_agg(x->>'id' order by x->>'id'), '[]'::jsonb) from jsonb_array_elements(coalesce(v_dat->'facturas', '[]'::jsonb)) x))
+       -- (C-F64) de un cargo compartido, lo mismo es la misma cuenta y el mismo reparto: con otro número sí se propone
+       and (v_acc <> 'compartido' or hh.datos->>'empresa' is not distinct from v->'datos'->>'empresa')
      order by hh.deshecho_el desc limit 1;
     if found then
       return jsonb_build_object('fuente', v_fte, 'deshecha', true,
@@ -11480,7 +11945,7 @@ begin
     end if;
   end if;
   return jsonb_strip_nulls(jsonb_build_object(
-    'accion', v_acc, 'datos', case when (v->>'ok')::boolean then v->'datos' else v_dat end, 'texto', v->>'texto',
+    'accion', v_acc, 'datos', case when (v->>'ok')::boolean or v_acc = 'compartido' then v->'datos' else v_dat end, 'texto', v->>'texto',
     'porque', nullif(concat_ws(' ', v_por, case when ob is not null then 'La obra: ' || (ob->>'por') || '.'
                                                 when v_obno is not null and v_cabia then 'No te propongo la obra que proponía la IA: ' || v_obno || '.'
                                                 when v_obno is not null then 'No te propongo la obra de ese día: ' || v_obno || '.' end,
@@ -11588,6 +12053,11 @@ begin
     if p_clave ~ '^(D|P|Z<):' then
       raise exception using errcode = 'MX008',
         message = 'Los depósitos se contestan de uno en uno: cada uno paga sus propias facturas (o es otra cosa), y una respuesta para todos los registraría mal.';
+    end if;
+    -- (2-ene-2027, C-F64) lo compartido es de un cargo: su reparto sale de ESE cargo
+    if p_accion = 'compartido' then
+      raise exception using errcode = '22023',
+        message = 'Lo que es parte de la empresa y parte tuyo se contesta cargo por cargo, en su tarjeta.';
     end if;
     if p_accion is null or p_accion not in ('gasto', 'personal', 'traspaso', 'cuadrilla', 'contratista') then
       raise exception using errcode = '22023', message = 'Falta decir qué son los cargos de ese grupo.';
@@ -11773,7 +12243,7 @@ begin
                                            and not exists (select 1 from asientos z where z.reversa_a = a.id)
                                            and not exists (select 1 from banco_casado_lineas bl
                                                             where bl.asiento_id = l.asiento_id and bl.orden = l.orden and bl.vigente)) as libre) x
-     where h.deshecho_el is null and h.accion in ('gasto', 'personal', 'contratista')
+     where h.deshecho_el is null and h.accion in ('gasto', 'personal', 'contratista', 'compartido')
        and mb.estado = 'casado' and mb.casado_clase = 'clasificado' and mb.asiento_id is not distinct from h.asiento_id
        and mb.monto < 0 and mb.fecha >= fn_fecha_miami(now()) - 120
        -- (o el que ya decía «llegó su recibo» y ya no tiene ninguno libre: su recibo casó con otro cargo, o se anuló)
@@ -12631,6 +13101,409 @@ $f$;
 revoke execute on function public.fn_bandeja_frase_mia(text) from public, anon, authenticated, service_role;
 comment on function public.fn_bandeja_frase_mia(text) is 'c17: (C-F45) ¿la frase de Edgar dice que el dinero es suyo? «si» (lo dice de frente y solo con palabras de una lista corta), «duda» (habla de lo suyo sin decirlo claro: una duda, una pregunta, una negación, otra persona, cualquier palabra de fuera de la lista; o huele a su vida sin decir «mío»: la renta, su casa, su carro, su familia, «mine») o nulo. No lee nada.';
 
+-- (2-ene-2027, C-F64) ¿LA FRASE DICE QUE UN CARGO ES PARTE DE LA EMPRESA Y
+-- PARTE SUYO? Tres piezas que solo miran el texto:
+--   · fn_bandeja_frase_llana: la frase en minúsculas, sin tildes, con los
+--     números en una sola forma («60%», «$200.05», «300»): «la mitad» es
+--     50%, «un cuarto» 25%, «quince por ciento» 15%, «doscientos dólares»
+--     $200. Y sin los números que no son de un reparto: el modelo o el año
+--     de un vehículo («el camión 2500», «el carro 2019»), cuántos meses o
+--     cuotas; el porcentaje de un anticipo, una propina o un recargo queda
+--     como «zznum» (hay un número, y no es del reparto). «La compañía Tal»
+--     es otra, no la suya: «zzotra».
+--   · fn_bandeja_frase_parte: «si», «duda» o nulo.
+--   · fn_bandeja_frase_reparto: el número, SOLO si se lee sin duda de quién
+--     es; si hay uno y no se sabe, {hay: true}: entonces la tarjeta lo pide
+--     vacío, y no pone el de la vez pasada (un toque registraría lo que
+--     Edgar no dijo). Un entero sin «$», sin «%» y sin centavos es dinero
+--     solo si está pegado a su dueño y no va detrás de un nombre cualquiera
+--     («300 son míos»; no «la Tal 1500, mía y de la empresa»): `desnudo`
+--     dice que se leyó así, y `suelto`, que hay uno que no se sabe si es
+--     del reparto.
+--   · fn_bandeja_frase_numero: si el número que manda la IA está de verdad
+--     en la frase. Si no está, no se usa.
+create or replace function public.fn_bandeja_frase_llana(p_frase text) returns text
+language plpgsql immutable
+set search_path = public, pg_temp
+as $$
+declare
+  t      text;
+  x      text[];
+  w      text;
+  v_i    int;
+  v_g    int;       -- (un número con letras: lo que va desde el último «mil», lo de antes, y cuántas palabras lleva)
+  v_m    int;
+  v_k    int;
+  v_v    int;
+  v_sal  text := '';
+  c_num  constant jsonb := '{"dos":2,"tres":3,"cuatro":4,"cinco":5,"seis":6,"siete":7,"ocho":8,"nueve":9,"diez":10,"once":11,"doce":12,"trece":13,"catorce":14,
+    "quince":15,"dieciseis":16,"diecisiete":17,"dieciocho":18,"diecinueve":19,"veinte":20,"veintiun":21,"veintiuno":21,"veintidos":22,"veintitres":23,
+    "veinticuatro":24,"veinticinco":25,"veintiseis":26,"veintisiete":27,"veintiocho":28,"veintinueve":29,"treinta":30,"cuarenta":40,"cincuenta":50,"sesenta":60,
+    "setenta":70,"ochenta":80,"noventa":90,"cien":100,"ciento":100,"doscientos":200,"trescientos":300,"cuatrocientos":400,"quinientos":500,"seiscientos":600,
+    "setecientos":700,"ochocientos":800,"novecientos":900}';
+  c_emp  constant text := '(e[mn]presa|negocio|compan[iy]a|company|business)';
+  c_mio  constant text := '(m+i+[oa]+s?|personal|yo|mi)';
+  c_de   constant text := '(anticipo|deposito|enganche|adelanto|propina|tip|descuento|rebaja|interes|intereses|impuestos?|tax|taxes|iva|recargo|multa|comision|retencion|fee|aumento|alza|subida)';
+  -- (lo que puede seguir a «la empresa» sin ser el nombre de otra)
+  c_sig  constant text := '(partes?|y|e|o|pero|es|son|era|lo|la|las|los|el|yo|mi|mis|m+i+[oa]+s?|personal|paga|pagara|pone|pago|puso|pondra|cubre|cubrio|lleva|aporta|debe|tambien|porque|por|para|pa|que|con|en|'
+    || 'como|si|no|ni|est[aeo]|hoy|enter[oa]|complet[oa]|sol[oa]|solamente|nada|todo|toda|todos|cuando|aunque|al|a|de|del|gastos?|uso|usa|edgar|gracias|ahora|siempre|cada|mas|menos|otr[oa]s?|resto|un|una|'
+    || 'zz[a-z]*|[0-9$][0-9.$%]*|max|,|[?])';
+begin
+  -- (un nombre propio en medio de la frase: «de Mía» no es «mía»)
+  t := regexp_replace(coalesce(p_frase, ''), '([a-záéíóúüñ,;:][[:space:]]+)M[ií]a(?![[:alpha:]áéíóúüñ])', '\1zznombre', 'g');
+  -- («la compañía Granito Tal»: el nombre de otra, si no es una palabra corriente)
+  t := regexp_replace(t, '\m([Ee]mpresa|[Nn]egocio|[Cc]ompa[ñn][ií]a) ([A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,})', '\1 zzmay \2', 'g');
+  t := translate(lower(t), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunaeiouun');
+  -- («50/50», «60/40», «60-40»: dos porcentajes, si suman cien)
+  for w, v_i, v_v in select r[1], r[2]::int, r[3]::int from regexp_matches(t, '((?<![0-9/$.,-])([0-9]{1,2}) ?[/-] ?([0-9]{1,2})(?![0-9/%.-]))', 'g') r loop
+    if v_i + v_v = 100 then
+      t := replace(t, w, v_i || '% ' || v_v || '%');
+    end if;
+  end loop;
+  -- los números: «1,000.50» entero, el punto de los centavos se queda; «33,5» no se junta (no se sabe qué es)
+  t := regexp_replace(t, '([0-9]),([0-9]{3})(?![0-9])', '\1\2', 'g');
+  t := regexp_replace(t, '([0-9])\.([0-9])', '\1_\2', 'g');
+  t := regexp_replace(t, '[?¿]+', ' ? ', 'g');
+  t := regexp_replace(t, '[,;:.!¡()]+', ' , ', 'g');
+  t := ' ' || btrim(regexp_replace(regexp_replace(t, '[^a-z0-9?,%$_]+', ' ', 'g'), ' +', ' ', 'g')) || ' ';
+  -- los números escritos con letras («quince», «sesenta y cinco», «doscientos cincuenta», «mil doscientos»). De dos a diez, solo si detrás
+  -- dice de qué son («diez por ciento»): «las dos obras» no es un número del reparto
+  x := string_to_array(btrim(t), ' ');
+  v_i := 1;
+  while v_i <= cardinality(x) loop
+    w := x[v_i];
+    v_g := case when c_num ? w and not (w = 'ciento' and v_i > 1 and x[v_i - 1] = 'por') then (c_num->>w)::int
+                when w ~ '^[0-9]{1,3}$' and x[v_i + 1] = 'mil' then w::int when w = 'mil' then 0 end;
+    if v_g is null then
+      v_sal := v_sal || ' ' || w;
+      v_i := v_i + 1;
+      continue;
+    end if;
+    v_m := 0; v_k := 1;
+    if w = 'mil' then
+      v_m := 1000;
+    end if;
+    loop
+      w := x[v_i + v_k];
+      if w = 'mil' and v_m = 0 then
+        v_m := greatest(v_g, 1) * 1000; v_g := 0; v_k := v_k + 1;
+      elsif w = 'cientos' and v_g between 2 and 9 then
+        v_g := v_g * 100; v_k := v_k + 1;
+      elsif w = 'y' and v_g % 100 between 20 and 90 and v_g % 10 = 0 and (c_num ? x[v_i + v_k + 1] or x[v_i + v_k + 1] in ('un', 'uno'))
+            and coalesce((c_num->>x[v_i + v_k + 1])::int, 1) < 10 then
+        v_g := v_g + coalesce((c_num->>x[v_i + v_k + 1])::int, 1); v_k := v_k + 2;
+      elsif c_num ? w and (v_g > 0 and v_g % 100 = 0 and (c_num->>w)::int < 100 or v_g = 0 and v_m > 0) then
+        v_g := v_g + (c_num->>w)::int; v_k := v_k + 1;
+      else
+        exit;
+      end if;
+    end loop;
+    v_v := v_m + v_g;
+    if v_k = 1 and v_v <= 10 and not (coalesce(x[v_i + 1], '') ~ '^(%.*|porciento|percent|dolar(es)?|dollars?|dls|usd|pesos|bucks)$' or x[v_i + 1] = 'por' and x[v_i + 2] = 'ciento') then
+      v_sal := v_sal || ' ' || x[v_i];
+    else
+      v_sal := v_sal || ' ' || v_v;
+    end if;
+    v_i := v_i + v_k;
+  end loop;
+  t := v_sal || ' ';
+  -- las fracciones
+  t := regexp_replace(t, ' a mitad de(?= )', ' ', 'g');
+  t := regexp_replace(t, ' (fifty fifty|mitad y mitad|mita y mita|medio y medio|a medias|mitad mitad|half and half)(?= )', ' 50% 50%', 'g');
+  t := regexp_replace(t, ' (a|en|por) partes iguales(?= )', ' 50% 50%', 'g');
+  t := regexp_replace(t, ' (la |las |una |otra |la otra )?(mitad|mita)(?= )', ' 50%', 'g');
+  t := regexp_replace(t, ' por medio de(?= )', ' con', 'g');
+  t := regexp_replace(t, ' medio (?=((de |del |de la |la )?(empresa|negocio|compania)|m+i+[oa]+|personal) )', ' 50% ', 'g');
+  t := regexp_replace(t, ' (las |los )?dos (tercios|terceras partes)(?= )', ' 66_67%', 'g');
+  t := regexp_replace(t, ' (las |los )?tres (cuartas partes|cuartos|cuartas)(?= )', ' 75%', 'g');
+  t := regexp_replace(t, ' ((un |el )?tercio|(una |la )?tercera parte)(?= )', ' 33_33%', 'g');
+  t := regexp_replace(t, ' (una |la )?cuarta parte(?= )', ' 25%', 'g');
+  t := regexp_replace(t, ' (las |los )?cuatro (quintas partes|quintos|quintas)(?= )', ' 80%', 'g');
+  t := regexp_replace(t, ' (las |los )?tres (quintas partes|quintos|quintas)(?= )', ' 60%', 'g');
+  t := regexp_replace(t, ' (las |los )?dos (quintas partes|quintos|quintas)(?= )', ' 40%', 'g');
+  t := regexp_replace(t, ' (una |la )?quinta parte(?= )', ' 20%', 'g');
+  t := regexp_replace(t, ' (una |la )?sexta parte(?= )', ' 16_67%', 'g');
+  t := regexp_replace(t, ' (una |la )?octava parte(?= )', ' 12_5%', 'g');
+  t := regexp_replace(t, ' (una |la )?decima parte(?= )', ' 10%', 'g');
+  -- («un cuarto» es también una habitación: solo si detrás dice de quién es)
+  t := regexp_replace(t, ' (un|el) cuarto(?=( (es|seria|de|del|la|el|lo|para|pa))* (' || c_emp || '|m+i+[oa]+|personal) )', ' 25%', 'g');
+  t := regexp_replace(t, ' (un|el) quinto(?=( (es|seria|de|del|la|el|lo|para|pa))* (' || c_emp || '|m+i+[oa]+|personal) )', ' 20%', 'g');
+  -- cada número, con lo que es, pegado: «60%», «$300»
+  t := regexp_replace(t, ' ?% ?', '% ', 'g');
+  t := regexp_replace(t, ' ([0-9_]+) (por ?ciento|percent)(?= )', ' \1%', 'g');
+  t := regexp_replace(t, '[$] ?([0-9])', ' $\1', 'g');
+  t := regexp_replace(t, ' ([0-9_]+) (dolares|dolar|dollars?|dls|usd|pesos|bucks)(?= )', ' $\1', 'g');
+  t := ' ' || btrim(regexp_replace(t, ' +', ' ', 'g')) || ' ';
+  -- OTRA EMPRESA, por su nombre: «para la compañía Granito Tal»
+  t := regexp_replace(t, ' (la |una |otra )?' || c_emp || ' zzmay (?!' || c_sig || ' )', ' zzotra ', 'g');
+  t := replace(t, ' zzmay ', ' ');
+  t := regexp_replace(t, ' (para|pa|a|de|con) (la |una |otra )?compania (?=[^ ])(?!' || c_sig || ' )', ' \1 zzotra ', 'g');
+  if t !~ (' ' || c_mio || ' ') then
+    t := regexp_replace(t, ' (para|pa|a) (la |una |otra )?empresa (?=[^ ])(?!' || c_sig || ' )', ' \1 zzotra ', 'g');
+  end if;
+  -- QUIÉN LO PAGA, dicho al revés: «el 60% lo paga la empresa», «la mitad la pago yo»
+  t := regexp_replace(t, ' ([$]?[0-9_]+%?) (lo |la |los |las )?(paga|pagara|pone|cubre|pago|puso|lleva) (la |el )?' || c_emp || '(?= )', ' \1 es de la empresa', 'g');
+  t := regexp_replace(t, ' ([$]?[0-9_]+%?) (lo |la |los |las )?(pago|pague|pongo|puse|cubro) yo(?= )', ' \1 es mio', 'g');
+  -- LOS PORCENTAJES QUE NO SON DE UN REPARTO: un anticipo, una propina, una subida. (El 50% DEL anticipo sí lo puede ser)
+  t := regexp_replace(t, ' ' || c_de || '(( (del|de|fue|es|era|con|un|el|al|por|como|en))*) [0-9_]+%(?= )', ' \1\2 zznum', 'g');
+  t := regexp_replace(t, ' [0-9_]+% ((de|como|por|en) )?' || c_de || '(?= )', ' zznum \3', 'g');
+  t := regexp_replace(t, ' ((le |me |nos |lo |la )?(sub(io|ieron|e|en)|aument(o|aron|a)|baj(o|aron)|cobr(o|aron|an) de mas))(( (un|el|al|en|como|casi))*) [0-9_]+%(?= )', ' \1\7 zznum', 'g');
+  -- LOS ENTEROS QUE TAMPOCO: el modelo o el año de un vehículo («el camión 2500», «modelo 2019», «la X-150»), y cuántos meses, cuotas o cosas
+  t := regexp_replace(t, ' ((camion|camioneta|troca|trokita|truck|carro|coche|van|vehiculo|trailer|traila|moto|motor|modelo|serie|ano|year|edicion)( (del|de|ano|modelo))*) [0-9]{2,4}(?= )', ' \1', 'g');
+  t := regexp_replace(t, ' ([b-df-nq-xz]) [0-9]{2,4}(?= )', ' \1', 'g');
+  t := regexp_replace(t, ' (19[5-9][0-9]|20[0-4][0-9])(?= )(?! (son|dolar|dolares) )', ' zzano', 'g');
+  t := regexp_replace(t, ' (cuota|pago|numero|num) (numero |num )?[0-9]{1,3} de [0-9]{1,3}(?= )', ' \1', 'g');
+  t := regexp_replace(t, ' (cuota|numero|num) (numero |num )?[0-9]+(?= )', ' \1', 'g');
+  t := regexp_replace(t, ' [0-9]+ (mes|meses|dias?|semanas?|anos|ano|vez|veces|pagos|cuotas|millas|galones|personas|muchachos|obras|horas|llantas|pies|libras|piezas|cosas)(?= )', ' \1', 'g');
+  return ' ' || btrim(regexp_replace(replace(t, '_', '.'), ' +', ' ', 'g')) || ' ';
+end $$;
+revoke execute on function public.fn_bandeja_frase_llana(text) from public, anon, authenticated, service_role;
+comment on function public.fn_bandeja_frase_llana(text) is 'c17: (C-F64) una frase de Edgar en minúsculas, sin tildes ni signos, con cada número en una sola forma (60%, $200.05, 300; la mitad = 50%, un cuarto = 25%, quince por ciento = 15%, doscientos dólares = $200), y sin los que no son de un reparto: el modelo o el año de un vehículo, los meses, las cuotas; el porcentaje de un anticipo o una propina queda como «zznum», y otra compañía, como «zzotra». No lee nada.';
+
+-- «si»: dice que es de los dos, por partes. «duda»: dice las dos cosas sin
+-- decir que es por partes, lo pregunta o lo niega en parte: se pregunta con
+-- botones. Nulo: lo demás. Solo cuenta «la empresa» cuando es la suya y dice
+-- DE QUIÉN es el gasto: no cuando dice con qué se pagó («con la tarjeta de
+-- la empresa»), ni otra empresa («la empresa de mudanza»). «Parte» no cuenta
+-- si es una pieza («una parte para la troca», «la parte de arriba») ni en
+-- «de parte de», «el pago de una parte» o «la parte que faltaba».
+create or replace function public.fn_bandeja_frase_parte(p_frase text) returns text
+language plpgsql immutable
+set search_path = public, pg_temp
+as $$
+declare
+  t       text := fn_bandeja_frase_llana(p_frase);
+  v_neg   boolean;
+  v_emp   boolean;
+  v_mio   boolean;
+  v_parte boolean;
+  v_nomio boolean;    -- (dice que NO es suyo)
+  v_luego boolean;    -- (habla de ahora y después: una parte puede ser un plazo)
+  c_emp   constant text := '(e[mn]presa|negocio|compan[iy]a|company|business)';
+  c_mio   constant text := '(m+i+[oa]+s?|per[sz]+o?n+a?l+(es)?|pre[sz]onal|personalmente)';
+  c_num   constant text := '[$]?[0-9]+([.][0-9]+)?%?';
+begin
+  -- 1. lo que nombra a la empresa y no dice de quién es el gasto
+  t := regexp_replace(t, ' (la |una |mi |esa |esta |el |un |mis |las |los )?(tarjetas?|card|cuentas?|chequeras?|cheques?|banco|zelle|credito|debito|dinero|plata|efectivo|fondos|lana)'
+                         || '( de (credito|debito|cheques|banco))?( chase| visa| amex)?( de| del| con)( la| el| mi)? ' || c_emp || '(?= )', ' ', 'g');
+  t := regexp_replace(t, ' (pag[a-z]*|compr[a-z]*|carg[a-z]*|cobr[a-z]*|puse|puso|sal(io|e))( (con|por|de|desde|en))? (la |el )?' || c_emp || '(?= )', ' ', 'g');
+  t := regexp_replace(t, ' (una|otra|esa|aquella|cualquier|alguna|dos|otras|unas) (empresas?|companias?|negocios?)(?= )', ' ', 'g');
+  t := regexp_replace(t, ' (una|la|esta|otra) (empresa|compania)( (de|del|que)( la| el| los| las)? (?!(mi|nosotros|edgar|parte|m+i+[oa]+|personal|es|uso|yo|el|la|un|una|ambos|todos) )[a-z]+'
+                         || '| (electrica|telefonica|aseguradora|financiera|constructora))(?= )', ' ', 'g');
+  t := regexp_replace(t, ' personal (de|del|en|al)(?= )', ' gente \1', 'g');
+  t := regexp_replace(t, ' (el|al|del) personal(?= )(?! (el |un )?[$]?[0-9])', ' \1 gente', 'g');
+  t := regexp_replace(t, ' (en |de |para |pa )?mi (empresa|negocio|compania)(?= )', ' de la empresa', 'g');
+  -- lo suyo dicho de otra forma
+  t := regexp_replace(t, ' para mi(?= (,|y|[?]|tambien|uso|casa|familia|mismo|solo)? )', ' personal', 'g');
+  t := regexp_replace(t, ' (para |pa |de |en )mi(?= [,?]* ?$)', ' personal', 'g');
+  t := regexp_replace(t, ' (de |para |pa |en )?mi (casa|familia|uso|bolsillo|hogar|vida)( personal)?(?= )', ' personal', 'g');
+  t := regexp_replace(t, ' (para|pa) ((el|mi) )?trabajo(?= )', ' de la empresa', 'g');
+  -- («la empresa y yo», si habla de partir; «yo lo demás»)
+  if t ~ ' (divid[a-z]*|repart[a-z]*|compart[a-z]*|part(e|ir)l[oa]s?|entre|partes?|[0-9.]+%) ' then
+    t := regexp_replace(t, ' ' || c_emp || ' (y|e) (a )?(yo|mi)(?= )', ' \1 y personal', 'g');
+    t := regexp_replace(t, ' (yo|mi) (y|e) ((la|el) )?' || c_emp || '(?= )', ' personal y \5', 'g');
+  end if;
+  t := regexp_replace(t, ' yo( (pago|pongo|cubro|pague|puse))? (lo demas|el resto|lo otro|el otro|la otra)(?= )', ' personal \3', 'g');
+  t := regexp_replace(t, ' yo( (el|un|pago|pongo|pague|puse))*(?= ' || c_num || ' )', ' personal', 'g');
+  -- 2. «parte» que no es una parte del gasto
+  t := regexp_replace(t, ' (de|por) parte de(?= )', ' ', 'g');
+  t := regexp_replace(t, ' form[a-z]* parte de(l)?(?= )', ' es de', 'g');
+  -- (una pieza que se compró: «es una parte mía que compré»)
+  t := regexp_replace(t, ' (una|la|esa|esta|otra|unas|las) partes?( (mia|mias|mio|(de|para) la empresa))? que (le |me |nos )?(compr|ped|orden|cambi|puse|pusi|instal)[a-z]*(?= )', ' \3 ', 'g');
+  t := regexp_replace(t, ' (una |la |esa |esta |otra |las |unas )?partes? (de )?(arriba|abajo|atras|adelante|enfrente|afuera|adentro|delantera|trasera|superior|inferior|del frente|del techo)(?= )', ' ', 'g');
+  t := regexp_replace(t, ' (una|unas|la|las|otra|otras|esa|esta|varias|unos|compre|son) partes? (para|pa) (el |la |mi |un |una |los |las )?(troca|trokita|camion|camioneta|carro|coche|van|truck|trailer|traila|moto|vehiculo|maquina|generador|aire|panel|lavadora)(?= )', ' ', 'g');
+  t := regexp_replace(t, ' partes (de|del|para|pa) (el |la |mi |un |una |los |las )?(troca|camion|camioneta|carro|coche|van|truck|trailer|traila|moto|vehiculo|maquina|motor)(?= )', ' ', 'g');
+  t := regexp_replace(t, ' (pago|abono|cuota|pague|pagar|debia|debo) (de )?(una|la|otra) parte(?= )', ' ', 'g');
+  t := regexp_replace(t, ' (la|una|esa|otra) parte (que )?(faltaba|falta|debia|debo|quedaba|queda|restante|pendiente)(?= )', ' ', 'g');
+  t := regexp_replace(t, ' (repart|compart|divid)[a-z]*( (a|en|entre|la|el|los|las|un|una|unos|unas|de|del|por|para|dos|tres|varias|varios|mas))* (comida|almuerzos?|lunch|desayunos?|material(es)?|obras?|proyectos?|trabajos?|cables?|agua|hielo|herramientas?|muchachos|cuadrilla|gente|trabajadores|volantes|flyers|tarjetas)(?= )', ' ', 'g');
+  -- «100% de la empresa» no es un reparto
+  t := regexp_replace(t, ' (un |al )?100%(?= )', ' ', 'g');
+  -- 3. lo negado: «no es todo de la empresa» SÍ dice que es por partes; «no es de la empresa», que no lo es
+  v_nomio := t ~ (' no( (es|son|era|fue))?( nada)?( (de|del|para|pa))? ' || c_mio || ' ');
+  v_luego := t ~ ' (ahora|despues|luego|proxim[oa]|que viene|siguiente|al final|al terminar) ';
+  t := regexp_replace(t, ' no( (es|son|era|fue))? (todo|toda|todos|solo|solamente|nomas|nada mas)( (es|son|era|fue))?( (de|del|para|pa))?( (la|el))? ' || c_emp || '(?= )', ' parte empresa', 'g');
+  t := regexp_replace(t, ' no( (es|son|era|fue))? (todo|toda|todos|solo|solamente|nomas|nada mas)( (es|son|era|fue))?( (de|del|para|pa))? ' || c_mio || '(?= )', ' parte personal', 'g');
+  t := regexp_replace(t, ' no( (es|son|era|fue|seria))?( nada)?( (de|del|para|pa))?( (la|el))? ' || c_emp || '(?= )', ' ', 'g');
+  t := regexp_replace(t, ' no( (es|son|era|fue|seria))?( nada)?( (de|del|para|pa))? ' || c_mio || '(?= )', ' ', 'g');
+  t := regexp_replace(t, ' +', ' ', 'g');
+  -- («no es mío, es parte de la empresa»: que le pertenece, no que sea una parte)
+  if v_nomio then
+    t := regexp_replace(t, ' (es|son|era|seria) parte ((de|del|para) )?((la|el) )?' || c_emp || '(?= )', ' es de la empresa', 'g');
+  end if;
+  v_neg := t ~ ' (no|ni|nunca|tampoco|[?]) ';
+  v_emp := t ~ (' ' || c_emp || ' ');
+  v_mio := t ~ (' ' || c_mio || ' ');
+  v_parte := t ~ ' (partes?|resto|lo demas|mayoria|porcentaje|compartid[oa]s?|comparto|repart[a-z]*|divid[a-z]*|part(e|ir)l[oa]s?|ambos|los dos|las dos) '
+             or t ~ ' [0-9.]+% '
+             or t ~ (' ' || c_num || ' ((es|son|de|del|la|el|para|pa) )*(' || c_emp || '|' || c_mio || ') ');
+  -- (c) «mío y también de la empresa», «de la empresa y para mí»
+  v_parte := v_parte or t ~ (' ' || c_mio || ' y (tambien )?((de|del|para|pa) )?((la|el) )?' || c_emp || ' ')
+                     or t ~ (' ' || c_emp || ' y (tambien )?((de|para|pa|uso) )*' || c_mio || ' ');
+  if v_parte and ((v_emp and v_mio)
+                  -- (b) una sola de las dos, pero dicho como parte: «la mayor parte es de la empresa», «la mitad es mía»
+                  -- («el 50% para la compañía», sin nada suyo, puede ser lo de otra: no basta)
+                  or t ~ (' (parte|mayoria|[0-9.]+%) ((es|son|era|seria|va|de|del|la|el|lo|para|pa|uso) )*' || c_emp || ' ')
+                     and t !~ ' (para|pa|a) (la )?compan[iy]a '
+                  or t ~ (' (parte|mayoria|[0-9.]+%) ((es|son|era|seria|va|uso|para|de) )*' || c_mio || ' ')
+                  -- «la empresa paga el 60%», «yo pago la mitad»; «a medias con la empresa»
+                  or t ~ (' ' || c_emp || '( (paga|pagara|pone|pondra|cubre|cubrio|lleva|aporta|pago|puso|el|la|un|como|solo))* [0-9.]+% ((,|y|pero) |$)') and not v_luego
+                  or t ~ (' ' || c_mio || '( (pago|pongo|cubro|pague|puse|el|la|un|como|solo))* [0-9.]+% ((,|y|pero) |$)') and not v_luego
+                  or t ~ (' 50% 50% (con|entre) ((la|el) )?' || c_emp || ' ')) then
+    return case when v_neg then 'duda' else 'si' end;
+  end if;
+  -- las dos cosas afirmadas, sin decir que es por partes
+  if v_emp and v_mio
+     and t ~ ('( (es|son|era|fue)( [a-z]+){0,3}|^)( si| pues| la| el| lo)* ' || c_mio || ' ')
+     and t ~ (' (es|son|era|fue|y|tambien|si|pero|,)( (es|son|tambien|si|todo|un|gasto))* (de|del|para) ((la|el) )?' || c_emp || ' ') then
+    return 'duda';
+  end if;
+  return null;
+end $$;
+revoke execute on function public.fn_bandeja_frase_parte(text) from public, anon, authenticated, service_role;
+comment on function public.fn_bandeja_frase_parte(text) is 'c17: (C-F64) ¿la frase de Edgar dice que un cargo es parte de la empresa y parte suyo? «si», «duda» (dice las dos cosas sin decir que es por partes, lo pregunta o lo niega en parte) o nulo. Con qué se pagó («la tarjeta de la empresa»), otra empresa («la empresa de mudanza») y las piezas («una parte para la troca») no cuentan. No lee nada.';
+
+create or replace function public.fn_bandeja_frase_reparto(p_frase text, p_monto numeric) returns jsonb
+language plpgsql immutable
+set search_path = public, pg_temp
+as $$
+declare
+  t      text := fn_bandeja_frase_llana(p_frase);
+  v_car  numeric := abs(coalesce(p_monto, 0));
+  n      text;
+  v      numeric;
+  v_tk   text[] := '{}';
+  v_pct  int := 0;
+  v_din  int := 0;
+  v_a    jsonb := '[]'::jsonb;   -- lo que dice cada número si su dueño va DETRÁS («60% de la empresa»)
+  v_b    jsonb := '[]'::jsonb;   -- y si va DELANTE («la empresa 60%»)
+  v_ea   numeric;
+  v_eb   numeric;
+  v_s    text;
+  v_i    int := 0;
+  x      text[];
+  v_ant  text;
+  v_sig  text;
+  v_des  boolean := false;       -- (se leyó un entero sin «$» ni centavos como dinero)
+  v_sue  boolean := false;       -- (hay un número que no se sabe si es del reparto)
+  v_cd   text;
+  c_emp  constant text := '(?:e[mn]presa|negocio|compan[iy]a|company)';
+  c_mio  constant text := '(?:m+i+[oa]+s?|per[sz]+o?n+a?l+(?:es)?|mi(?! )|yo|mi(?= [,y?])|mi(?= $))';
+  c_des  constant text := '(?: (?:es|son|seria|serian|va|van|de|del|para|pa|a|la|el|lo|que|gasto|la parte|mi parte|uso|cosa|todo))*';
+  c_del  constant text := '(?: (?:es|son|paga|pagara|pone|pondra|pongo|pago|pague|puso|puse|lleva|cubre|cubro|cubrio|aporta|el|un|una|la|como))*';
+begin
+  v_sue := t ~ ' (zznum|zzotra) ';
+  -- («mi parte es $200», «la parte de la empresa es 300»)
+  t := regexp_replace(t, ' (?:mi parte|(?:la )?parte mia) (?:es|son|seria)(?: de)? ([$]?[0-9.]+%?)(?= )', ' \1 es mio', 'g');
+  t := regexp_replace(t, ' (?:la )?parte (?:de |del )?(?:la |el )?' || c_emp || ' (?:es|son|seria)(?: de)? ([$]?[0-9.]+%?)(?= )', ' \1 es de la empresa', 'g');
+  -- («60/40 empresa y yo»: el primero es del primero)
+  t := regexp_replace(t, ' ([0-9.]+%)(?: (?:,|y))? ([0-9.]+%)(?: (?:entre|para|de|la|el|,))* (' || c_emp || ')(?: (?:,|y|e|para))* (' || c_mio || ')(?= )', ' \1 \3 \2 \4', 'g');
+  t := regexp_replace(t, ' ([0-9.]+%)(?: (?:,|y))? ([0-9.]+%)(?: (?:entre|para|de|,))* (' || c_mio || ')(?: (?:,|y|e|para|la|el))* (' || c_emp || ')(?= )', ' \1 \3 \2 \4', 'g');
+  -- UN ENTERO SIN «$», SIN «%» Y SIN CENTAVOS («300 son míos») es dinero solo si su dueño va pegado («es», «son», «de») y delante no hay un
+  -- nombre cualquiera: «la Tal 1500 mía y de la empresa» es el modelo de algo. Con cien o menos puede ser un porcentaje: no se adivina
+  x := string_to_array(btrim(t), ' ');
+  for v_i in 1..cardinality(x) loop
+    continue when x[v_i] !~ '^[0-9]+$' or abs(x[v_i]::numeric - v_car) < least(1, v_car / 100) or x[v_i]::numeric = v_car;
+    v_ant := ' ' || array_to_string(x[:v_i - 1], ' ');
+    v_sig := ' ' || array_to_string(x[v_i + 1:], ' ') || ' ';
+    if x[v_i]::numeric > 100
+       and (v_sig ~ ('^(?: (?:es|son|seria|serian|de|del|la|el|lo|para|pa))* (?:' || c_emp || '|' || c_mio || ') ')
+              and (v_ant ~ '^ ?$|( |^)(,|y|pero|son|es|los|unos|solo|solamente|nomas|que|porque|entonces|pago|pague|puse|pongo|paga|pone|puso)$' or v_sig ~ '^ son ')
+            or v_ant ~ (' (?:' || c_emp || '|m+i+[oa]+s?|yo) (?:me |le )?(?:paga|pagara|pone|pondra|pongo|pago|pague|puso|puse|lleva|cubre|cubro|aporta)(?: (?:los|unos|como|solo))?$')) then
+      x[v_i] := '$' || x[v_i];
+      v_des := true;
+    elsif x[v_i]::numeric > 100 or v_sig !~ ('^(?: (?:es|son|seria|serian|de|del|la|el|lo|para|pa))* (?:' || c_emp || '|' || c_mio || ') ') then
+      -- (ni de un reparto claro, ni con dueño: se aparta)
+      x[v_i] := 'zznum';
+      v_sue := true;
+    end if;
+  end loop;
+  t := ' ' || array_to_string(x, ' ') || ' ';
+  v_i := 0;
+  for n in select r[1] from regexp_matches(t, ' ([$]?[0-9]+(?:[.][0-9]+)?%?)(?= )', 'g') r loop
+    -- (el total del cargo, repetido en la frase, no es una parte)
+    continue when n !~ '%' and (replace(n, '$', '')::numeric = v_car or abs(replace(n, '$', '')::numeric - v_car) < least(1, v_car / 100));
+    v_tk := v_tk || n;
+    if n ~ '%' then
+      v_pct := v_pct + 1;
+    elsif n ~ '^[$]' or n ~ '[.][0-9]{2}$' or n::numeric > 100 then
+      v_din := v_din + 1;
+    end if;
+  end loop;
+  if cardinality(v_tk) = 0 then
+    -- (un número que no se supo leer —«33,5», «60porciento»— es un número)
+    -- (ni el que se dijo con letras de una forma que no se conoce: «veintipico por ciento», «la novena parte»)
+    return case when t ~ ' ([^ ]*%|por ?ciento|porciento|percent|un (quinto|sexto|octavo|noveno|decimo)|[a-z]*(avo|ava)s?( partes?)?|(cuart|quint|sext|septim|octav|noven|decim)as? partes?|(dos|tres|cuatro|cinco|seis|siete) cuartos) '
+                     or regexp_replace(t, ' [$]?[0-9]+([.][0-9]+)?(?= )', ' ', 'g') ~ '[0-9]' then '{"hay": true}'::jsonb
+                when v_sue then '{"hay": true, "suelto": true}'::jsonb end;
+  end if;
+  -- («a medias entre la empresa y yo»: ese «entre» no es «entre 50 y 60»)
+  t := regexp_replace(t, ' entre (?=((la|el|mi) )?(e[mn]presa|negocio|compan[iy]a|yo|mi|ambos|nosotros|los dos|las dos) )', ' con ', 'g');
+  -- de dos clases, uno que puede ser las dos («60 de la empresa»), o una frase que duda, niega o habla de otra vez: no se lee
+  if (v_pct > 0 and v_din > 0) or v_pct + v_din <> cardinality(v_tk)
+     -- (o un número que es de los dos a la vez: «$500 de la empresa y mío», sin decir lo demás: es el cargo, no una parte)
+     or t ~ (' [$]?[0-9.]+%?' || c_des || ' (?:' || c_emp || '(?: (?:,|y|e|pero))+(?: (?:tambien|es|son|de|del|la|el|para|pa|uso))* ' || c_mio || '|'
+             || '(?:m+i+[oa]+s?|personal)(?: (?:,|y|e|pero))+(?: (?:tambien|es|son|de|del|la|el|para|pa|uso))* ' || c_emp || ')'
+             || '(?! (?:es |son |en )?(?:lo demas|el resto|resto|lo otro|la otra|el otro|(?:el |la )?[$]?[0-9]))(?= )')
+     or t ~ ' (mas de|mas del|menos de|menos del|arriba del?|cerca del?|alrededor del?|al final|al terminar) '
+     or t ~ ' (no|ni|creo|casi|quizas?|acaso|tal vez|mas o menos|aproximad[a-z]*|aprox|como|antes|pasad[oa]s?|anterior(es)?|otr[oa]s? (mes|meses|vez|veces|ano)|normalmente|entre|o|[?]) ' then
+    return '{"hay": true}'::jsonb;
+  end if;
+  v_cd := case when v_pct > 0 then replace(c_des, '|uso|', '|parte|uso|') else c_des end;
+  if v_pct >= 2 and v_tk <@ array['50%'] then
+    return '{"de": "pct_empresa", "numero": "50"}'::jsonb;
+  end if;
+  foreach n in array v_tk loop
+    v := replace(replace(n, '$', ''), '%', '')::numeric;
+    v_s := replace(replace(n, '$', '[$]'), '.', '[.]');
+    if t ~ (' ' || v_s || v_cd || ' ' || c_emp || ' ') then
+      v_a := v_a || to_jsonb(v);
+    end if;
+    if t ~ (' ' || v_s || v_cd || ' ' || c_mio || ' ') then
+      v_a := v_a || to_jsonb(case when v_pct > 0 then 100 else v_car end - v);
+    end if;
+    if jsonb_array_length(v_a) = v_i + 1 then
+      null;
+    else
+      v_ea := -1;   -- (sin dueño detrás, o con dos)
+    end if;
+    if t ~ (' ' || c_emp || c_del || ' ' || v_s || ' ') then
+      v_b := v_b || to_jsonb(v);
+    end if;
+    if t ~ (' ' || c_mio || c_del || ' ' || v_s || ' ') then
+      v_b := v_b || to_jsonb(case when v_pct > 0 then 100 else v_car end - v);
+    end if;
+    if jsonb_array_length(v_b) <> v_i + 1 then
+      v_eb := -1;
+    end if;
+    v_i := v_i + 1;
+  end loop;
+  -- todos los números con su dueño detrás y diciendo lo mismo; o todos con él delante. Si las dos lecturas valen y no dicen lo mismo, no
+  v_ea := case when v_ea is null and (select count(distinct e) from jsonb_array_elements(v_a) e) = 1 then (v_a->>0)::numeric end;
+  v_eb := case when v_eb is null and (select count(distinct e) from jsonb_array_elements(v_b) e) = 1 then (v_b->>0)::numeric end;
+  if v_ea is null and v_eb is null or v_ea is not null and v_eb is not null and v_ea <> v_eb then
+    return '{"hay": true}'::jsonb;
+  end if;
+  v := coalesce(v_ea, v_eb);
+  return case when v_pct > 0 then jsonb_build_object('de', 'pct_empresa', 'numero', trim_scale(v)::text)
+              else jsonb_build_object('de', 'monto_mio', 'numero', trim_scale(v_car - v)::text) end
+         || case when v_des then '{"desnudo": true}'::jsonb else '{}'::jsonb end;
+end $$;
+revoke execute on function public.fn_bandeja_frase_reparto(text, numeric) from public, anon, authenticated, service_role;
+comment on function public.fn_bandeja_frase_reparto(text, numeric) is 'c17: (C-F64) el número del reparto que dice la frase, solo si se lee sin duda de quién es: {de: pct_empresa o monto_mio, numero, y desnudo si es un entero sin «$» ni centavos}; {hay: true, suelto: true} si trae uno que quizá no es del reparto (un modelo, el porcentaje de un anticipo); {hay: true} si trae un número y no se sabe de qué parte es (o duda, niega o habla de otra vez); nulo si no trae ninguno. No lee nada.';
+
+create or replace function public.fn_bandeja_frase_numero(p_frase text, p_de text, p_numero numeric) returns boolean
+language sql immutable
+set search_path = public, pg_temp
+as $$
+  select p_numero is not null and p_de in ('pct_empresa', 'pct_mio', 'monto_empresa', 'monto_mio')
+         and exists (select 1
+                       from regexp_matches(fn_bandeja_frase_llana(p_frase), ' ([$]?)([0-9]+(?:[.][0-9]+)?)(%?)(?= )', 'g') r
+                      where abs(r[2]::numeric - p_numero) < 0.01
+                        and case when p_de like 'pct%' then r[1] = '' else r[3] = '' end)
+$$;
+revoke execute on function public.fn_bandeja_frase_numero(text, text, numeric) from public, anon, authenticated, service_role;
+comment on function public.fn_bandeja_frase_numero(text, text, numeric) is 'c17: (C-F64) si el número del reparto que manda la IA está escrito en la frase de Edgar (con cifras, con letras o como fracción), y es de la misma clase (un «$» no es un porcentaje, ni un «%» un dinero). Si no está, la base no lo usa. No lee nada.';
+
 -- EL CONTEXTO que se le da a la IA para UN movimiento y UNA frase de Edgar.
 -- {config: {modelo, effort}, tope, fijo: {…}, ya_enseno, movimiento: {…},
 -- facturas_por_cobrar, facturas_no_enviadas, facturas_fuera_del_libro,
@@ -12790,6 +13663,9 @@ begin
     'obra_del_dia', v_od - 'por',
     'prestamista', pr - 'cuenta' - 'por',
     'lo_manda_edgar', case when m.monto > 0 and v_c6 = 'aporte_edgar' then true end,
+    -- (C-F64) cómo se repartió la última vez entre la empresa y Edgar
+    'reparto_antes', (select case when a.a is not null then jsonb_build_object('cuenta', a.a->>'cuenta', 'pct_empresa', fn_bandeja_pct_llano((a.a->>'pct')::numeric)) end
+                        from (select fn_bandeja_compartido_antes(m.id) as a) a),
     -- (de un prestamista, lo que c6 dice del depósito —«estas facturas abiertas lo explican»— no se le pasa a la IA: empujaría a cobrarlo)
     'lo_que_dice_el_banco', case when pr->>'por' = 'linea' and m.monto > 0
                                  then format('Viene de la línea de crédito de %s, que está dada de alta: es dinero prestado (una deuda de '
@@ -12826,7 +13702,10 @@ begin
                               and not ((pr is not null or v_c6 = 'aporte_edgar') and o->>'llamar' = 'fn_banco_cobrar'))));
   return fn_bandeja_sin_datos_jsonb(jsonb_build_object(
     'bloqueado', false,
-    'config', jsonb_build_object('modelo', cfg8.modelo, 'effort', cfg.dimelo_effort),
+    -- (2-ene-2027, C-F64) lo que esta base sabe hacer y la función de borde mira antes de usarlo: «parte de la empresa y parte mía»
+    -- (compartido), y cuántas letras caben en lo que contesta (con menos, se cortaba a media palabra)
+    'config', jsonb_build_object('modelo', cfg8.modelo, 'effort', cfg.dimelo_effort, 'compartido', true,
+                                 'letras', jsonb_build_object('explicacion', 600, 'falta', 600)),
     'tope', v_tope,
     'fijo', v_fijo,
     'ya_enseno', (select coalesce(jsonb_agg(x.t order by x.t), '[]'::jsonb)
@@ -12896,12 +13775,19 @@ declare
   v_resp   jsonb;
   v_base   boolean := false;
   v_cual   boolean := false;
+  v_mon    numeric;            -- (C-F64) el monto del movimiento
+  v_parte  text;               -- (C-F64) ¿la frase dice que el cargo es parte de la empresa y parte suyo? (fn_bandeja_frase_parte)
+  v_lee    jsonb;              -- (C-F64) el número del reparto que se lee en la frase (fn_bandeja_frase_reparto)
+  v_num    numeric;            -- (C-F64) el que manda la IA
+  v_may    text;               -- (C-F64) de quién dice la frase que es la parte mayor
+  v_antes  jsonb;              -- (C-F64) cómo se repartió la última vez
+  v_solo_n boolean := false;   -- (C-F64) la frase no lo dice claro, pero da de quién es un número
   c_dev    constant text := '(devol|devuel|reembols|regres|refund|cancel)';
   -- (23-dic, revisión) la frase misma dice que ese dinero lo presta, lo aporta, lo pone o lo mete (sin acentos, en minúsculas)
   c_pre    constant text := '(prest|aport|capital|\mmet(i|o|imos|er|iendo|ido)\M|\mpus(e|imos)\M|\mpon(go|er|emos|iendo)\M)';
   c_suyo   constant text := '(tuy[oa]s?|personal(es|mente)?|propi[oa]s?|e[mn]presa|negocio|compan[iy]a)';
   c_lista  constant text[] := array['gasto', 'personal', 'cobro', 'anticipo', 'prestamo', 'aporte', 'traspaso', 'cuadrilla', 'contratista',
-                                    'otro_ingreso', 'banco'];
+                                    'otro_ingreso', 'banco', 'compartido'];
 begin
   perform fn_contador_exigir();
   if p_dueno is null or not exists (select 1 from perfiles p where p.id = p_dueno and p.rol = 'dueno' and coalesce(p.activo, true)) then
@@ -12941,8 +13827,36 @@ begin
     v_acc := r->>'accion';
     -- (el texto libre de la IA llega a la tarjeta marcado como suyo, tapado, corto y SIN ENLACES: una orden metida en la nota de
     -- un Zelle —«entra a esta dirección y escribe tu código»— que la IA repita no sale con la voz de la app ni con un enlace)
-    v_exp := nullif(left(btrim(regexp_replace(regexp_replace(fn_bandeja_sin_datos(coalesce(r->>'explicacion', '')),
-                                                             '(https?://|www\.)\S+', '[enlace]', 'gi'), '\s+', ' ', 'g')), 300), '');
+    -- (2-ene-2027, C-F64) cabe hasta 600 letras y, si no cabe, se corta en una palabra entera: con 300 (200 en lo que falta) y
+    -- left(), Edgar leía la explicación partida a media palabra
+    v_exp := nullif(fn_bandeja_corta(btrim(regexp_replace(regexp_replace(fn_bandeja_sin_datos(coalesce(r->>'explicacion', '')),
+                                                                         '(https?://|www\.)\S+', '[enlace]', 'gi'), '\s+', ' ', 'g')), 600), '');
+    -- (2-ene-2027, C-F64) UN CARGO QUE ES PARTE DE LA EMPRESA Y PARTE DE EDGAR. Si su frase lo dice claro y la IA lo dejaba entero
+    -- de uno de los dos (o no dejó nada), queda COMPARTIDO, puesto por la base: sin el porqué de la IA, que explicaba otra cosa. Lo
+    -- que la IA entienda de otra clase (lo del banco, un traspaso, la cuadrilla…) no se toca. Si la frase solo dice las dos cosas
+    -- («es mío, sí es de la empresa»), no se deja entero de nadie: se pregunta
+    select mb.monto into v_mon from movimientos_banco mb where mb.id = p_movimiento;
+    v_parte := case when v_mon < 0 then fn_bandeja_frase_parte(v_frase) end;
+    v_lee := case when v_mon < 0 then fn_bandeja_frase_reparto(v_frase, v_mon) end;
+    -- (la frase dice de quién es un número y la IA lo dejó entero: no se deja listo, se pregunta)
+    -- (no un pago a otra empresa —«el 50% a la compañía de pisos»— ni uno a plazos)
+    v_solo_n := v_parte is null and v_lee ? 'de' and v_acc in ('gasto', 'personal')
+                and (v_lee->>'numero')::numeric > 0 and (v_lee->>'numero')::numeric < case when v_lee->>'de' = 'pct_empresa' then 100 else abs(v_mon) end
+                and fn_bandeja_frase_llana(v_frase) !~ ' (ahora|despues|luego|al final|al terminar|que viene) '
+                and (fn_bandeja_frase_llana(v_frase) !~ ' (para|pa|a) (la |una |otra )?(empresa|compania) '
+                     or fn_bandeja_frase_llana(v_frase) ~ ' (a mi|para mi|yo|mio|mia|mios|mias|personal) ');
+    if v_solo_n then
+      v_parte := 'duda';
+    end if;
+    if v_parte = 'si' and (v_acc is null or not (v_acc = any (c_lista)) or v_acc in ('gasto', 'personal')) then
+      v_acc := 'compartido'; v_base := true; v_exp := null;
+    elsif v_parte = 'duda' and (v_acc is null or not (v_acc = any (c_lista)) or v_acc in ('gasto', 'personal')) then
+      v_choque := coalesce(v_acc, 'nada');
+      v_acc := null; v_exp := null;
+      v_falta := case when v_solo_n then 'Escribiste un número que parece un reparto, y no me quedó claro' else 'Dices que es tuyo y también de la empresa' end
+                 || '. ¿Es todo de uno, o una parte de cada uno? Si es una parte de cada uno, '
+                 'escríbelo otra vez con el número: «60 % de la empresa».';
+    end if;
     -- (23-dic, C-F45) «ES MÍO» EN UN DEPÓSITO. La base ensaya «personal» con tipo «mio» solo cuando hace falta: la IA no dio
     -- acción; o dijo otro ingreso y la frase habla de lo suyo, o aporte y la frase dice claro que es suyo (CHOQUE: no queda
     -- listo, se pregunta); o dijo «personal» sin decir cuál y la frase ni lo dice claro ni habla de una devolución (CUÁL). A la
@@ -12956,7 +13870,8 @@ begin
     -- hubiera dicho. Salvo que la frase misma diga que lo presta, lo aporta, lo pone o lo mete («es dinero mío que le presto a la
     -- empresa», «es mío, lo puse para la nómina», «es dinero mío que metí para cubrir la semana»): ahí la IA entendió lo que
     -- Edgar dijo, y queda listo como antes (son las frases que el reconocedor deja en «duda» a propósito desde C-F45)
-    if v_acc is null or not (v_acc = any (c_lista)) or (v_acc = 'otro_ingreso' and v_mia is not null)
+    -- (C-F64: «compartido» no vale en un depósito: se pregunta con los mismos botones)
+    if v_acc is null or not (v_acc = any (c_lista)) or (v_acc = 'otro_ingreso' and v_mia is not null) or (v_acc = 'compartido' and v_mon > 0)
        or (v_acc = 'aporte' and (v_mia = 'si' or (v_mia is not null and translate(lower(v_frase), 'áéíóúüñ', 'aeiouun') !~ c_pre)))
        or (v_acc = 'personal' and coalesce(r->>'tipo', '') not in ('mio', 'devolucion')
            and (v_mia = 'si' or translate(lower(v_frase), 'áéíóúüñ', 'aeiouun') !~ c_dev)) then
@@ -12976,7 +13891,9 @@ begin
     elsif vm is not null and v_acc = 'personal' and v_mia is distinct from 'si' then
       v_cual := true;
     end if;
-    if v_choque is not null then
+    if v_choque is not null and v_parte = 'duda' then
+      null;   -- (C-F64: ya está dicho arriba; se pregunta con botones)
+    elsif v_choque is not null then
       -- (23-dic, revisión) «Escribiste que es tuyo» solo si la frase lo dice claro; si solo lo duda, se dice que no quedó claro
       v_falta := case when v_mia is distinct from 'si' then 'No me quedó claro si es tuyo o de la empresa: elige tú cuál es.'
                       when v_choque = 'otro_ingreso'
@@ -12987,8 +13904,8 @@ begin
       v_falta := 'Entendí que es tuyo. Falta saber si es dinero tuyo que cayó en esta cuenta o la devolución de un cargo personal: elige cuál.';
       v_acc := null; v_exp := null;
     elsif v_acc is null or not (v_acc = any (c_lista)) then
-      v_falta := coalesce(nullif(left(btrim(regexp_replace(regexp_replace(fn_bandeja_sin_datos(coalesce(r->>'falta', '')),
-                                                                          '(https?://|www\.)\S+', '[enlace]', 'gi'), '\s+', ' ', 'g')), 200), ''),
+      v_falta := coalesce(nullif(fn_bandeja_corta(btrim(regexp_replace(regexp_replace(fn_bandeja_sin_datos(coalesce(r->>'falta', '')),
+                                                                          '(https?://|www\.)\S+', '[enlace]', 'gi'), '\s+', ' ', 'g')), 600), ''),
                           'No encontré a qué corresponde con lo que la app sabe. Dime algo más: la obra, el cliente o de qué fue.');
       -- (de_la_ia: ese «falta» lo escribió la IA, no la base: la tarjeta lo dice)
       v_de_ia := nullif(btrim(coalesce(r->>'falta', '')), '') is not null;
@@ -12998,6 +13915,85 @@ begin
       if vm is not null and v_mia = 'si' then
         v_acc := 'personal'; v := vm; v_est := 'pendiente'; v_dat := vm->'datos'; v_falta := null; v_de_ia := false; v_base := true;
         v_exp := null;
+      end if;
+    elsif v_acc = 'compartido' then
+      -- (2-ene-2027, C-F64) EL NÚMERO: el que se lee sin duda en la frase; si no, el que manda la IA, solo si está escrito en la frase
+      -- (uno que nadie dijo no se usa, y su porqué tampoco). Si la frase trae un número y no se sabe de qué parte es, se pide
+      -- VACÍO: con el de la vez pasada puesto, un toque registraría lo que Edgar no dijo
+      -- (la IA que sí sabe decir el número, y que entendió el reparto, dijo que no hay ninguno: uno sin «$», «%» ni centavos no se usa)
+      if r->>'accion' = 'compartido' and r->>'reparto_de' = 'nada' then
+        v_lee := case when v_lee ? 'desnudo' then '{"hay": true, "suelto": true}'::jsonb
+                      when v_lee ? 'suelto' then null else v_lee end;
+      end if;
+      v_num := case when coalesce(r->>'reparto_numero', '') ~ '^[0-9]{1,9}(\.[0-9]{1,6})?$' then (r->>'reparto_numero')::numeric end;
+      if coalesce(r->>'reparto_de', '') not in ('pct_empresa', 'pct_mio', 'monto_empresa', 'monto_mio') then
+        v_num := null;
+      end if;
+      v_dat := jsonb_strip_nulls(jsonb_build_object('proyecto_id', r->>'proyecto_id'));
+      if v_lee ? 'de' then
+        -- (si lo que dice de la empresa pasa del cargo, se manda como lo dijo, para que el porqué hable de eso)
+        v_dat := v_dat || case when v_lee->>'de' = 'pct_empresa' then jsonb_build_object('pct', v_lee->>'numero')
+                               when (v_lee->>'numero')::numeric < 0
+                                 then jsonb_build_object('empresa', (abs(v_mon) - (v_lee->>'numero')::numeric)::text)
+                               else jsonb_build_object('mio', v_lee->>'numero') end;
+        -- (la IA leyó otro: su porqué hablaría de otro reparto)
+        if v_num is not null
+           and abs(case r->>'reparto_de' when 'pct_empresa' then v_num * abs(v_mon) / 100 when 'pct_mio' then (100 - v_num) * abs(v_mon) / 100
+                                         when 'monto_empresa' then v_num else abs(v_mon) - v_num end
+                   - case v_lee->>'de' when 'pct_empresa' then (v_lee->>'numero')::numeric * abs(v_mon) / 100
+                                       else abs(v_mon) - (v_lee->>'numero')::numeric end) > 0.01 then
+          v_exp := null;
+        end if;
+      elsif v_num is not null and fn_bandeja_frase_numero(v_frase, r->>'reparto_de', v_num) then
+        v_dat := v_dat || case r->>'reparto_de' when 'pct_empresa' then jsonb_build_object('pct', v_num::text)
+                                                when 'pct_mio' then jsonb_build_object('pct', (100 - v_num)::text)
+                                                when 'monto_empresa' then jsonb_build_object('empresa', v_num::text)
+                                                else jsonb_build_object('mio', v_num::text) end;
+      else
+        -- (la IA leyó un número que la base no encuentra en la frase: o se lo inventó, o está escrito de una forma que la base no conoce. En
+        -- los dos casos la caja sale vacía)
+        if v_num is not null then
+          v_exp := null;
+          v_dat := v_dat || '{"sin_sugerir": "ia"}'::jsonb;
+        end if;
+        if v_lee ? 'hay' then
+          v_dat := v_dat || jsonb_build_object('sin_sugerir', case when v_lee ? 'suelto' then 'suelto' else 'numero' end);
+        end if;
+      end if;
+      begin
+        v_s := fn_contador_suplantar();
+        -- la categoría que dijo la IA, si es de las que valen; si no, la de la vez pasada (la pone fn_bandeja_validar)
+        if exists (select 1 from cuentas k where k.codigo = r->>'cuenta' and k.tipo in ('costo', 'gasto', 'otro_gasto')) then
+          v_dat := v_dat || jsonb_build_object('cuenta', r->>'cuenta');
+        elsif fn_bandeja_compartido_antes(p_movimiento) is null then
+          -- (ni una ni otra: la que dice el nombre del comercio, si lleva a una)
+          select case when g.g->>'accion' = 'gasto' then jsonb_build_object('cuenta', g.g->>'cuenta') else '{}'::jsonb end || v_dat into v_dat
+            from (select fn_bandeja_sugerida(mb.desc_norm) as g from movimientos_banco mb where mb.id = p_movimiento) g;
+        end if;
+        v := fn_bandeja_validar(p_movimiento, v_acc, v_dat);
+        -- «la mayor parte es de la empresa» y la vez pasada fue la mitad o menos (o al revés): ese número no es el de ahora
+        v_may := case when fn_bandeja_frase_llana(v_frase) ~ ' (mayor parte|mayoria|casi todo)( (es|son|va|de|del|la|el|para|lo))* (e[mn]presa|negocio|compan[iy]a) ' then 'empresa'
+                      when fn_bandeja_frase_llana(v_frase) ~ ' (mayor parte|mayoria|casi todo)( (es|son|va|de|del|la|el|para|lo|uso))* (m+i+[oa]+s?|personal) ' then 'mio' end;
+        if v->'sugerido' ? 'pct' and (v_may = 'empresa' and (v->'sugerido'->>'pct')::numeric <= 50
+                                      or v_may = 'mio' and (v->'sugerido'->>'pct')::numeric >= 50) then
+          v := fn_bandeja_validar(p_movimiento, v_acc, v_dat || '{"sin_sugerir": "mayor"}'::jsonb);
+        end if;
+        perform fn_contador_soltar(v_s);
+      exception when others then
+        v := jsonb_build_object('ok', false, 'falta', 'No pude comprobar lo que entendió la IA. Prueba otra vez, o elige en «Más opciones».');
+      end;
+      if p_grupo and (coalesce((v->>'ok')::boolean, false) or v ?| array['pide', 'pide_cuenta', 'pide_obra']) then
+        -- (dicho para todo un grupo: el reparto sale de cada cargo)
+        v_falta := 'Lo que es parte de la empresa y parte tuyo se contesta cargo por cargo, en su tarjeta.';
+      elsif coalesce((v->>'ok')::boolean, false) or v ?| array['pide', 'pide_cuenta', 'pide_obra'] then
+        -- (pendiente también si solo falta el número, la categoría o la obra: se pone en la misma tarjeta)
+        v_est := 'pendiente';
+        v_falta := case when not (v->>'ok')::boolean then v->>'falta' end;
+        v_dat := v->'datos' || case when v ? 'recuerda_hoy' then jsonb_build_object('recuerda_hoy', v->'recuerda_hoy') else '{}'::jsonb end;
+        -- («Recordarlo» sale marcado según fn_bandeja_validar; o si la IA lo entendió de la frase y no hay otra cosa recordada)
+        v_rec := coalesce((v->>'recordar')::boolean, false) or (coalesce(r->>'recordar', '') = 'true' and not v ? 'recuerda_hoy');
+      else
+        v_falta := coalesce(v->>'falta', 'No se puede registrar así.');
       end if;
     else
       v_dat := jsonb_strip_nulls(case v_acc
@@ -13092,6 +14088,23 @@ begin
                                                               jsonb_build_object('k', 'ingresos/otro_ingreso', 'nombre', 'Es de la empresa (otro ingreso del negocio)'))
                                        else '[]'::jsonb end);
   end if;
+  -- (2-ene-2027, C-F64) y las de un CARGO que la frase dice suyo y de la empresa: son claves de un cargo (las de arriba son de dinero
+  -- que entra: en un cargo el botón no abriría nada). La de la empresa, con la categoría que dijo la IA o la de la vez pasada
+  if v_est = 'sin_propuesta' and v_parte = 'duda' and v_choque is not null then
+    begin
+      v_s := fn_contador_suplantar();
+      v_antes := fn_bandeja_compartido_antes(p_movimiento);
+      perform fn_contador_soltar(v_s);
+    exception when others then
+      v_antes := null;
+    end;
+    v_resp := jsonb_build_array(jsonb_build_object('k', 'personal/retiro', 'nombre', 'Es mío, no de la empresa'))
+              || coalesce((select jsonb_build_array(jsonb_build_object('k', g.grupo || '/' || g.clave, 'nombre', format('Es de la empresa («%s»)', g.nombre)))
+                             from fn_bandeja_cat() g
+                            where g.lado = 'gasto' and g.accion = 'gasto' and g.cuenta in (r->>'cuenta', v_antes->>'cuenta')
+                            order by g.cuenta = r->>'cuenta' desc nulls last, g.orden limit 1), '[]'::jsonb)
+              || jsonb_build_array(jsonb_build_object('k', 'compartido', 'nombre', 'Parte y parte'));
+  end if;
   perform set_config('mx_bandeja.escribe', 'bandeja_dimelo', true);
   update bandeja_dimelo
      set estado = 'caducada', resuelto_por = p_dueno, resuelto_el = now(), resuelto_motivo = 'Edgar lo volvió a decir'
@@ -13113,9 +14126,13 @@ begin
     'datos', case when v_est = 'pendiente' then v_dat end, 'texto', case when v_est = 'pendiente' then v->>'texto' end,
     'porque', v_exp, 'falta', v_falta, 'falta_de_la_ia', case when v_de_ia then true end, 'respuestas', v_resp,
     'pide_obra', case when v_est = 'pendiente' then v->'pide_obra' end,
+    -- (C-F64) lo que falta por decir de un cargo compartido, lo que se ofrece para rellenarlo, y lo que hoy se recuerda de ese comercio
+    'pide_cuenta', case when v_est = 'pendiente' and v_acc = 'compartido' then v->'pide_cuenta' end,
+    'sugerido', case when v_est = 'pendiente' and v_acc = 'compartido' then v->'sugerido' end,
+    'recuerda_hoy', case when v_est = 'pendiente' and v_acc = 'compartido' then v->'recuerda_hoy' end,
     -- (lo que el banco pide para esa opción y no es el motivo: el capital y el interés de una cuota; se mandan al aprobar)
     -- (6b) y los intereses del pago de una línea de crédito (acción «prestamo»): sin ellos esa propuesta no se podía aprobar
-    'pide', case when v_est = 'pendiente' and v_acc in ('banco', 'prestamo')
+    'pide', case when v_est = 'pendiente' and v_acc in ('banco', 'prestamo', 'compartido')
                  then (select nullif(jsonb_agg(e), '[]'::jsonb)
                          from jsonb_array_elements_text(case when jsonb_typeof(v->'datos'->'pide') = 'array' then v->'datos'->'pide'
                                                              else '[]'::jsonb end) e
@@ -13125,7 +14142,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_dimelo_guardar(uuid, uuid, text, boolean, jsonb, jsonb, jsonb, text, text, text, jsonb, text)
   from public, anon, authenticated, service_role;
-comment on function public.fn_bandeja_dimelo_guardar(uuid, uuid, text, boolean, jsonb, jsonb, jsonb, text, text, text, jsonb, text) is 'c17: guarda lo que la IA contestó a un «Dímelo»: anota su gasto (acción contador_dimelo), caduca la propuesta anterior de ese movimiento y valida la respuesta contra la lista cerrada y la base; lo que vale queda «pendiente» (lo aprueba el dueño con fn_bandeja_aprobar), lo demás «sin_propuesta» con su porqué. (C-F45) En un depósito de banco: si la IA no dejó nada listo y la frase dice claro que el dinero es de Edgar, queda lista como suya desde la base; si la IA iba a dejarlo como ingreso del negocio o aporte y la frase dice que es suyo, no queda lista y se pregunta; y toda fila sin propuesta lleva sus respuestas para tocar (datos.respuestas). (Revisión del 23-dic) La frase solo vuelve «mío» una respuesta «personal» donde «mío» vale (un depósito de banco): el abono de una tarjeta sigue siendo la devolución, lo diga la frase o lo mande la IA; y el porqué de la IA no acompaña a un «mío» que puso la base. No registra nada en el libro. Solo desde la función de borde. (Cierre de la revisión del 23-dic) Si la frase solo duda de que sea suyo, la pregunta no le atribuye haberlo escrito («No me quedó claro si es tuyo o de la empresa: elige tú cuál es.»), y también se pregunta si la IA entendió un aporte (salvo que la frase misma diga que lo presta, lo aporta, lo pone o lo mete: ahí queda listo, como antes).';
+comment on function public.fn_bandeja_dimelo_guardar(uuid, uuid, text, boolean, jsonb, jsonb, jsonb, text, text, text, jsonb, text) is 'c17: guarda lo que la IA contestó a un «Dímelo»: anota su gasto (acción contador_dimelo), caduca la propuesta anterior de ese movimiento y valida la respuesta contra la lista cerrada y la base; lo que vale queda «pendiente» (lo aprueba el dueño con fn_bandeja_aprobar), lo demás «sin_propuesta» con su porqué. (C-F45) En un depósito de banco: si la IA no dejó nada listo y la frase dice claro que el dinero es de Edgar, queda lista como suya desde la base; si la IA iba a dejarlo como ingreso del negocio o aporte y la frase dice que es suyo, no queda lista y se pregunta; y toda fila sin propuesta lleva sus respuestas para tocar (datos.respuestas). (Revisión del 23-dic) La frase solo vuelve «mío» una respuesta «personal» donde «mío» vale (un depósito de banco): el abono de una tarjeta sigue siendo la devolución, lo diga la frase o lo mande la IA; y el porqué de la IA no acompaña a un «mío» que puso la base. No registra nada en el libro. Solo desde la función de borde. (Cierre de la revisión del 23-dic) Si la frase solo duda de que sea suyo, la pregunta no le atribuye haberlo escrito («No me quedó claro si es tuyo o de la empresa: elige tú cuál es.»), y también se pregunta si la IA entendió un aporte (salvo que la frase misma diga que lo presta, lo aporta, lo pone o lo mete: ahí queda listo, como antes). (C-F64) En un cargo, si la frase dice que es parte de la empresa y parte suyo y la IA lo dejaba entero de uno (o no dejó nada), queda «compartido», puesto por la base; el número, solo si está en la frase, y si falta (o la categoría, o la obra) queda pendiente con lo que pide; si la frase solo dice las dos cosas, se pregunta con botones de cargo. La explicación y lo que falta, hasta 600 letras, sin cortar palabras.';
 
 -- «ASÍ ES» de una propuesta del «Dímelo»: la registra fn_bandeja_hacer con
 -- la acción YA VALIDADA que se guardó (nunca con algo que venga de fuera; si
@@ -13162,12 +14179,29 @@ begin
     raise exception using errcode = 'MX008', message = 'Esa propuesta ya no está pendiente: vuelve a abrir la Bandeja.';
   end if;
   d := q.datos || case when nullif(btrim(coalesce(op->>'proyecto_id', '')), '') is not null
-                            and q.accion in ('gasto', 'anticipo', 'contratista')
+                            and q.accion in ('gasto', 'anticipo', 'contratista', 'compartido')
                        then jsonb_build_object('proyecto_id', btrim(op->>'proyecto_id')) else '{}'::jsonb end
               -- (6b) y a la propuesta del pago de una línea de crédito, sus intereses (`campos.p_interes`)
               || case when (q.accion = 'banco' or (q.accion = 'prestamo' and coalesce(q.datos->>'linea', '') = 'true'))
                            and jsonb_typeof(op->'campos') = 'object'
                       then jsonb_build_object('campos', op->'campos') else '{}'::jsonb end;
+  -- (2-ene-2027, C-F64) DE UN CARGO COMPARTIDO, lo que Edgar pone en la tarjeta: el número (`campos`: «porcentaje de la empresa» o
+  -- «dinero tuyo») y la categoría (`cuenta`), si faltaba. Lo que él pone manda sobre lo guardado: los montos de la propuesta se quitan
+  -- y se calculan otra vez (si no, el número nuevo se contradecía con los viejos, o ganaban los viejos)
+  if q.accion = 'compartido' then
+    d := d - 'pide' - 'pide_cuenta' - 'pide_obra' - 'sugerido' - 'recuerda_hoy' - 'sin_sugerir';
+    -- (una llave que no es de las dos llega tal cual, y fn_bandeja_validar la rechaza: pasarla por alto registraría lo de antes)
+    if jsonb_typeof(op->'campos') = 'object'
+       and exists (select 1 from jsonb_object_keys(op->'campos') z where z not in ('porcentaje de la empresa', 'dinero tuyo')) then
+      d := d || jsonb_build_object('campos', op->'campos');
+    elsif jsonb_typeof(op->'campos') = 'object' and (nullif(btrim(coalesce(op->'campos'->>'porcentaje de la empresa', '')), '') is not null
+                                                  or nullif(btrim(coalesce(op->'campos'->>'dinero tuyo', '')), '') is not null) then
+      d := d - 'empresa' - 'mio' - 'pct' || jsonb_build_object('campos', op->'campos');
+    end if;
+    if nullif(btrim(coalesce(op->>'cuenta', '')), '') is not null then
+      d := d || jsonb_build_object('cuenta', btrim(op->>'cuenta'));
+    end if;
+  end if;
   -- (quinta vuelta) la frase que Edgar escribió ANTES de ver un freno no es su respuesta a ese freno: si la llamada trae la huella
   -- de un freno leído (`visto`), el porqué es el que él escriba, o ninguno (antes, con dinero suyo, otro ingreso o la devolución de
   -- algo suyo, una segunda llamada con solo la huella levantaba el freno del prestamista con «Edgar dijo: «…»»)
@@ -13210,7 +14244,7 @@ begin
 end $$;
 revoke execute on function public.fn_bandeja_aprobar(uuid, jsonb) from public, anon, service_role;
 grant  execute on function public.fn_bandeja_aprobar(uuid, jsonb) to authenticated;
-comment on function public.fn_bandeja_aprobar(uuid, jsonb) is 'c17: el «Así es» de una propuesta del «Dímelo» (solo el dueño, por la API): la registra fn_bandeja_hacer con la acción ya validada que se guardó, sin motivo (la frase no levanta frenos; solo es la línea de lo que la pide). Si la puerta frena, devuelve lo que dijo y su huella (con la frase ya escrita solo en un freno flojo; con algo por cobrar que casa justo, C-F45, la caja sale vacía). La IA nunca llega aquí.';
+comment on function public.fn_bandeja_aprobar(uuid, jsonb) is 'c17: el «Así es» de una propuesta del «Dímelo» (solo el dueño, por la API): la registra fn_bandeja_hacer con la acción ya validada que se guardó, sin motivo (la frase no levanta frenos; solo es la línea de lo que la pide). Si la puerta frena, devuelve lo que dijo y su huella (con la frase ya escrita solo en un freno flojo; con algo por cobrar que casa justo, C-F45, la caja sale vacía). (C-F64) De un cargo compartido, p_opciones lleva lo que Edgar pone en la tarjeta: campos {porcentaje de la empresa | dinero tuyo}, cuenta y proyecto_id; manda sobre lo guardado. La IA nunca llega aquí.';
 
 -- «NO, ES OTRA COSA»: la propuesta queda rechazada (con su motivo, si lo
 -- hay) y el movimiento sigue en la Bandeja.
@@ -13727,8 +14761,15 @@ begin
                                                   'falta_de_la_ia', case when q.uso->>'falta_de_la_ia' = 'true' then true end,
                                                   -- (6b) el pago de una línea de crédito que entendió el «Dímelo»: pide sus intereses
                                                   'pide', case when q.estado = 'pendiente' and q.accion = 'prestamo'
-                                                                    and jsonb_typeof(q.datos->'pide') = 'array' then q.datos->'pide' end,
-                                                  'pide_obra', case when q.estado = 'pendiente' and q.falta is not null then true end))
+                                                                    and jsonb_typeof(q.datos->'pide') = 'array' then q.datos->'pide'
+                                                               -- (C-F64) y el cargo compartido: su número
+                                                               when q.estado = 'pendiente' and q.accion = 'compartido' then q.datos->'pide' end,
+                                                  'pide_cuenta', case when q.estado = 'pendiente' and q.accion = 'compartido' then q.datos->'pide_cuenta' end,
+                                                  'sugerido', case when q.estado = 'pendiente' and q.accion = 'compartido' then q.datos->'sugerido' end,
+                                                  'recuerda_hoy', case when q.estado = 'pendiente' and q.accion = 'compartido' then q.datos->'recuerda_hoy' end,
+                                                  'pide_obra', case when q.estado = 'pendiente' and q.falta is not null
+                                                                         -- (C-F64: a lo compartido le puede faltar otra cosa)
+                                                                         and (q.accion <> 'compartido' or q.datos ? 'pide_obra') then true end))
         into dim
         from bandeja_dimelo q
        where q.movimiento_id = v_id and q.estado in ('pendiente', 'sin_propuesta') and q.creado_el > now() - interval '7 days'
@@ -13806,7 +14847,10 @@ begin
                                                'acc', rec->>'accion', 'k', v_k, 'fte', rec->>'fuente', 'pide', rec->'pide',
                                                'pm', rec->'pide_motivo', 'po', rec->'pide_obra', 'no', v_ono,
                                                'od', case when v_odia is not null and v_ono is null then true end,
-                                               'av', case when rec ? 'aviso' then true end);
+                                               'av', case when rec ? 'aviso' then true end,
+                                               -- (C-F64) parte de la empresa y parte suyo: se contesta en su tarjeta, no en un grupo
+                                               'parte', case when rec->>'accion' = 'compartido'
+                                                                  or (dim->>'accion' = 'compartido' and dim->>'estado' = 'pendiente') then true end);
     end loop;
   end loop;
   select coalesce(jsonb_object_agg(t.k, t.v), '{}'::jsonb) into v_tarj from unnest(v_tk, v_tv) as t(k, v);
@@ -13839,7 +14883,7 @@ begin
                          case when count(distinct y->>'no') = 1 then min(y->>'no') end as vno
                     from unnest(v_lista) as y
                    -- (lo que el banco ya reconoce va en su lote; lo que se contesta en otra parte no entra en un grupo)
-                   where y->>'u' like 'G:%' and (not (y->>'ev')::boolean or (y->>'acc' is distinct from 'banco' and y->>'av' is null))
+                   where y->>'u' like 'G:%' and y->>'parte' is null and (not (y->>'ev')::boolean or (y->>'acc' is distinct from 'banco' and y->>'av' is null))
                    group by y->>'clave'
                   having count(*) >= 2) a) z;
   -- LOS DEPÓSITOS DE UN MISMO PAGADOR (un procesador de tarjetas, un cliente por Zelle o por transferencia): juntos a la vista,
@@ -13987,6 +15031,8 @@ begin
     -- solo» (fn_bandeja_config la cambia; hasta hoy la pantalla no podía saber cómo estaba)
     'config', jsonb_build_object('solo', cfg.solo, 'solo_tope', cfg.solo_tope, 'dimelo', cfg.dimelo,
                                  'solo_sin_foto', coalesce(cfg.solo_sin_foto, false),
+                                 -- (2-ene-2027, C-F64) esta base sabe registrar un cargo que es parte de la empresa y parte de Edgar
+                                 'compartido', true,
                                  'c10', to_regprocedure('public.fn_jornal_pago(jsonb)') is not null, 'solo_ultimo', cfg.solo_ultimo),
     'tarjetas', v_tarj,
     'grupos', v_lotes || v_grupos || v_dep,
@@ -14002,12 +15048,36 @@ begin
                                          where h.movimiento_id = mb.id and h.deshecho_el is null order by h.el desc limit 1),
                          -- (24-dic, revisión) el de otro total que es LA FOTO DE UNO DE LOS GASTOS con que se registró (C-F47: el cargo de
                          -- varios): corregirle el total cambiaría el cargo entero por él, y las otras obras perderían su costo
+                         -- (2-ene-2027, C-F64) y de un cargo COMPARTIDO, lo que haría «Es su recibo»: el recibo entra entero como de la
+                         -- empresa y la parte de Edgar se pierde. Se dice antes de tocar
                          'otro', (select nullif(concat_ws(' ',
+                                           -- (solo si ese botón está: con un recibo de otro total no lo hay)
+                                           (select format('Ojo: este cargo lo registraste parte de la empresa y parte tuyo (%s tuyos). Si tocas «Es su recibo: '
+                                                          'cámbialo», queda entero como de la empresa y se quita tu parte. Si quieres que siga repartido, no lo '
+                                                          'cambies: avisa a quien te lleva la app.', fn_bandeja_usd(y.s))
+                                              from fn_bandeja_parte_suya(mb.asiento_id) y(s)
+                                             where y.s is not null
+                                               and exists (select 1 from jsonb_array_elements(case when jsonb_typeof(mb.propuesta->'opciones') = 'array'
+                                                                                                   then mb.propuesta->'opciones' else '[]'::jsonb end) o
+                                                            where o->>'llamar' = 'fn_banco_casar_con')),
                                            string_agg(format('El recibo de %s que llegó parece la foto del gasto %s, uno de los que registraste con este cargo: '
                                                              'si es el mismo, ese dinero está dos veces. Anula el recibo nuevo y ponle esa foto al gasto, en '
                                                              'Operaciones. No le cambies el total.', fn_bandeja_usd(fn_bandeja_num(z.total)), z.parte), ' ')
                                              filter (where z.parte is not null),
-                                           case when bool_or(z.parte is null)
+                                           -- (C-F64) EL DE OTRO TOTAL, EN UN CARGO PARTIDO: lo natural es que Edgar suba el recibo de lo de la empresa. Ese gasto ya
+                                           -- está en el libro; y corregirle el total llevaría el cargo entero a la empresa
+                                           case when fn_bandeja_parte_suya(mb.asiento_id) is not null
+                                                then string_agg(case when fn_bandeja_num(z.total) = abs(mb.monto) - fn_bandeja_parte_suya(mb.asiento_id)
+                                                                     then format('El recibo de %s que llegó parece el de la parte de la empresa de este cargo, que '
+                                                                                 'registraste parte de la empresa y parte tuyo (%s tuyos): si lo es, ese gasto está dos veces. '
+                                                                                 'Anula ese recibo en Operaciones y deja el reparto como está.',
+                                                                                 fn_bandeja_usd(fn_bandeja_num(z.total)), fn_bandeja_usd(fn_bandeja_parte_suya(mb.asiento_id)))
+                                                                     else format('Llegó un recibo de ese comercio por %s, y este cargo lo registraste parte de la empresa y parte '
+                                                                                 'tuyo (%s tuyos). Si es de esta misma compra, ese gasto está dos veces: anula ese recibo en '
+                                                                                 'Operaciones y deja el reparto como está. No le cambies el total: el cargo podría quedar entero '
+                                                                                 'como de la empresa.', fn_bandeja_usd(fn_bandeja_num(z.total)), fn_bandeja_usd(fn_bandeja_parte_suya(mb.asiento_id))) end, ' ')
+                                                       filter (where z.parte is null)
+                                                when bool_or(z.parte is null)
                                                 then 'Hay un recibo de ese comercio con otro total: ¿se leyó sin el impuesto? Corrige su total en la app y '
                                                      'aquí saldrá para cambiarlo.' end), '')
                                     from (select t.t->>'otro_total' as total,
@@ -14099,7 +15169,7 @@ begin
                                             'clave', bm.clave, 'nombre', bm.nombre, 'clase', bm.clase, 'accion', bm.accion,
                                             'texto', bm.texto, 'solo', bm.solo, 'veces', bm.veces,
                                             'obra', case when bm.datos ? 'obra' or bm.accion = 'contratista'
-                                                              or (bm.accion = 'gasto' and (select k.regla_obra from cuentas k
+                                                              or (bm.accion in ('gasto', 'compartido') and (select k.regla_obra from cuentas k
                                                                                             where k.codigo = bm.datos->>'cuenta') = 'obligatoria')
                                                          then true end)) order by bm.nombre), '[]'::jsonb)
                   from bandeja_memoria bm where bm.activa),

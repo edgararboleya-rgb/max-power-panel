@@ -763,6 +763,14 @@ lo que la app pregunta y, una vez al mes, cerrar.
    - si la app propone bien, toque **«Así es»**;
    - si propone otra cosa, escriba qué es en **«¿Qué es? Dímelo con tus
      palabras»**, o elija en **«Más opciones»**;
+   - si es **parte de la empresa y parte suyo** (la cuota de un carro que usa
+     para las dos cosas), escríbalo así, con un número si lo sabe («60 % de la
+     empresa», «200 dólares son míos»), o toque **«Parte de la empresa y parte
+     mía»** en la tarjeta. Con un número basta: la app calcula el resto y
+     enseña los dos montos antes de «Así es». La parte de la empresa va a su
+     gasto y la suya sale como retiro suyo. Si lo deja marcado en
+     **«Recordarlo»**, el del mes siguiente sale ya repartido y solo hay que
+     tocar «Así es»; nunca entra solo;
    - si hay muchos iguales, contéstelos de una vez en **«Decide por grupo»**;
    - si se equivocó: baje a **«Lo que contestaste estos días»** y toque
      **«Deshacer»**.
@@ -951,6 +959,36 @@ Otra cosa distinta: con un archivo muy grande, el editor a veces enseña un
 **error de red** aunque la base siga trabajando. No cierre la pestaña ni
 cambie de ventana, espere unos minutos y avísenos antes de pegarlo otra vez.
 
+**El arreglo del 2-ene-2027: un cargo que es parte de la empresa y parte suya
+(C-F64).** Es un archivo,
+`docs/conta/arreglos/2027-01-02-parte-empresa-parte-tuya.sql`. Pone al día solo
+la Bandeja; no registra ni deshace nada. Va encima del arreglo del 24-dic, que
+ya está puesto. Sale en este ORDEN:
+
+1. **Primero el archivo**, entero, en el SQL Editor. Tienen que salir 7 filas
+   que empiezan por «ok:». Las horas en que no se pega están en su cabecera.
+2. **Después la función de la IA** (`contador`). Lo hacemos nosotros.
+3. **Después la app.** Lo hacemos nosotros.
+
+Entre un paso y otro nada se rompe: lo nuevo solo sale cuando la base dice que
+lo tiene, y la app de antes también sabe registrar un cargo repartido (pide el
+dato con una caja sencilla). Al terminar:
+
+- En un cargo que ya tenía la respuesta vieja, cortada a media palabra, esa
+  respuesta no se arregla sola: **envíe otra vez la frase**, o toque **«Parte de
+  la empresa y parte mía»**.
+- Lea los dos montos, póngale el número que es y toque «Así es». Si es un pago
+  de todos los meses, marque «Recordarlo».
+
+*Para nosotros.* La función nueva con una base sin el archivo manda a la IA
+exactamente lo mismo que antes. Para volver atrás basta con publicar la app y
+la función de antes; el archivo no se quita: lo ya registrado es un asiento
+normal de dos partes, y se deshace en la Bandeja. Antes de publicar la función
+falta una llamada de verdad a la IA con el esquema nuevo (trece acciones): en
+el banco de pruebas la IA es simulada. `?paso=salud` enseña las dos versiones
+de las instrucciones (`prompt_version_dimelo` y
+`prompt_version_dimelo_compartido`).
+
 ### 10.4. Plaid desconectado (el banco no manda movimientos)
 
 Cómo se nota: en Resumen → «Qué atender» sale **«{Banco} (Plaid) pide
@@ -1105,6 +1143,10 @@ la hecha en QuickBooks) están en el §8.6.
 | Cerró el mes y un asiento estaba mal | No se reabre. Avísenos: se corrige con un reverso en el mes abierto (§5). |
 | Al cerrar, el guardado falló («Sin señal: no se exportó nada…») | El mes sí quedó cerrado. Con señal, **«Volver a exportar»**. |
 | La app pide el código del teléfono y no lo tiene a mano | Sin él no se cierra, no se factura y no se conectan bancos. Si perdió el teléfono, avísenos (§7). |
+| En un cargo que es de los dos, «Así es» sale apagado | Falta el número: escriba el porcentaje de la empresa, o cambie a **«Dinero mío»** y ponga cuánto es suyo. |
+| Un cargo que es de los dos tiene todavía la respuesta vieja de la IA, cortada o diciendo que no se pudo | Envíe otra vez la misma frase en «Dímelo», o toque **«Parte de la empresa y parte mía»** (hace falta tener puesto el arreglo del 2-ene, §10.3). |
+| Repartió mal un cargo entre la empresa y usted | «Lo que contestaste estos días» → **«Deshacer»**, y contéstelo otra vez con el número bueno. |
+| «Llegó su recibo» en un cargo que ya está repartido | Lea el aviso antes de tocar: «Es su recibo: cámbialo» deja el cargo ENTERO como de la empresa y quita su parte. Si tiene que seguir repartido, no lo cambie y avísenos. |
 | Algo «entró solo» y no debía | Bandeja → «Registrado solo» → **«Deshacer»**. Ahí mismo decide si lo de ese comercio deja de entrar solo. |
 | «Dímelo» dice «La IA está apagada…» o «La IA llegó a su tope de gasto de este mes…» | Elija usted en «Más opciones». El tope se mira en Conexiones y seguridad. |
 

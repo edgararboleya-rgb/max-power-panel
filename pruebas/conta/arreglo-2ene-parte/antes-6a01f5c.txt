@@ -1,0 +1,120 @@
+# antes-6a01f5c.txt — lo que arreglo-2ene-parte.py necesita saber de la capa c17-bandeja.sql del commit 6a01f5c (lo que hay en producción
+# antes del arreglo del 2-ene-2027: lo que deja el del 24-dic). Sale de ese commit con
+#     python3 pruebas/conta/arreglo-2ene-parte.py --tabla-de-git
+# y no se edita a mano. Nada de aquí es un dato de nadie: son huellas (md5) del texto de la capa.
+#   F|capa|firma de la función|huella de su cuerpo (la que calcula la base)|su cabecera|sus permisos|su comentario
+#     (permisos: cuatro letras — con permisos de dueño de la base, y si la ejecutan anon, authenticated y service_role)
+#   S|capa|huellas cortas de las sentencias que no son de una función (ocho por línea)
+F|c17|fn_bandeja_precondiciones()|16ddb3795618fd80ba7afae5ece7c4ca|939ab318|0000|43e8410a
+F|c17|fn_bandeja_version()|cb3dc24b06562e8f8776041b8a105d52|4212c4ec|0010|7580f360
+F|c17|fn_bandeja_exigir_dueno()|e62a7b7e48567ed1a67e8a656d120f19|95bd676a|0010|23716ddb
+F|c17|fn_bandeja_quien()|e1db7fcfb8bca4b7a12749b9f6474de0|015550e2|0010|5057ef42
+F|c17|fn_bandeja_guarda()|f1fabda4472f50b61d1aa8e1ca179170|37c5187c|0000|46504368
+F|c17|fn_bandeja_usd(numeric)|dc6da857a9e0e1d9015a411ded85aeac|8c2e27a7|0010|a5761872
+F|c17|fn_bandeja_dia(date)|0de7c53c47ad0dc7fab5524776bcb13f|807a14bb|0010|427dcebe
+F|c17|fn_bandeja_llano(text)|31002918b01848e79aec1672b3aedca5|a7a83e72|0010|2bf4180f
+F|c17|fn_bandeja_falta_llano(text,text)|bb802e5f375a73c25250d3d04c44c420|c239d07a|0010|690002e4
+F|c17|fn_bandeja_espera_llano(text,text,date,numeric,boolean)|558c7c371be72d11fa8d4827ca44c607|76f1b05e|0010|82d29388
+F|c17|fn_bandeja_freno_llano(text,text)|33b2e14c0b1fa2d3a20d35f19155f05b|50847dae|0010|9e2dff97
+F|c17|fn_bandeja_comercio(text)|5ca4aab24e93e3ed51dd4d0f3590ebb9|81eefcb8|0010|a93e1696
+F|c17|fn_bandeja_emisor(text)|bf7fb333792c99efe56155962fc2debd|5b9409f9|0010|23507697
+F|c17|fn_bandeja_contraparte(text,text,numeric,text,text)|002c4407ad879079e0cf0da4d05e55f1|5932b61d|0010|6934dafe
+F|c17|fn_bandeja_cat()|e36187d1f6f2d6579ba60aef43806fa0|27b32e9b|0010|95c3b4d9
+F|c17|fn_bandeja_categorias()|f948cff3d8543609188b55ffb520e1e8|c1f810f4|0010|fe6e941b
+F|c17|fn_bandeja_cuenta_llana(text)|d2e5db8978f46b8ee6b40a8f083beae6|202bd2ac|0010|9e091dba
+F|c17|fn_bandeja_sugerida(text)|907af3c50dc67be2d64052848ed5b3c6|c4b0d44f|0010|6f357742
+F|c17|fn_bandeja_memoria_vale(text,text,text)|6dc229985d1a79a54356070e4fe8c174|610524fd|0010|4f217d6b
+F|c17|fn_bandeja_cuentas_propias()|1b14c972a2de448c851d3e534c858727|042f6fa3|0010|a8aa5fc2
+F|c17|fn_bandeja_num(text)|e9a1a157746dc79a0d7a1a515204d31a|a2e4c352|0010|a5107098
+F|c17|fn_bandeja_monto_escrito(text)|991184810d3509fef5ef2805b09af760|45bbad22|0010|7f2f38d4
+F|c17|fn_bandeja_facturas()|b1a9eda88473926a225bf3640aa156d8|7cad1b07|0010|a6cb1796
+F|c17|fn_bandeja_cobro_de(jsonb,numeric,date,text)|10fe9827f8f83b3173f5a4b74c9003f8|7f446ae4|0010|234f81aa
+F|c17|fn_bandeja_deposito_exacto(uuid,jsonb)|9f7bd87b12080cd24e249ee6907b403d|09aaae5e|0010|fd1d7fb4
+F|c17|fn_bandeja_tarifa(text,numeric[],numeric)|06626efc01a969d7233b41fb067907cf|201abd23|0010|339f8805
+F|c17|fn_bandeja_tarifa_aprender(text,numeric[],numeric)|8b4d34a866a09d9473fcd147760412bb|54f89d81|0010|d72f3b94
+F|c17|fn_bandeja_tarifa_olvidar(jsonb,boolean)|3779cc77f191d70dd17a741a2b8ea6b3|e0bdd2c0|0010|e7b6be97
+F|c17|fn_bandeja_prestamista(text)|8eea93a1345ad26cdfa254bd59129c65|4c979405|0010|54bbb9f4
+F|c17|fn_bandeja_prestamista_quiza(uuid[])|ed674a60bc68d00dd3851d53e1dd059f|2b45988f|0010|9f355c0f
+F|c17|fn_bandeja_freno_c8(uuid,jsonb)|107fc6c59894790e87d333f1d7e6c014|496d0d99|0000|7ea64860
+F|c17|fn_bandeja_linea(jsonb)|36b2545e16a6785b5c75e1bf62eb938a|d1ea9018|0000|0f4cc72c
+F|c17|fn_bandeja_obra_del_dia(date)|a8edead215037e25099cad7bd2856ecd|6d82c301|0010|5c456cd4
+F|c17|fn_bandeja_obra_dia_no(uuid,jsonb)|c8c1151041e8ab818617201859941e0b|3b3b9d6a|0010|6ef63b3c
+F|c17|fn_bandeja_obra_dia_hist(text)|14d8411b0cd53ac0d9606e42ebafc720|8aca0c26|0010|4d9e79a5
+F|c17|fn_bandeja_obra_dia_mes(jsonb)|1a9ab8747e3e4de52de04cb86a4b1694|8c616a02|0010|7d761f20
+F|c17|fn_bandeja_obra_topes(text[])|2a308cc95c9e7c5dd161601c741a3ade|e5a0b542|0010|3fcab760
+F|c17|fn_bandeja_obra_cabe(text,numeric,text,jsonb)|530ec5cc3144fc6d19532688e5d8c4bc|c277d8ae|0010|c9198391
+F|c17|fn_bandeja_cuenta_prov(jsonb)|2f95de9e7c1fd271bc26adf50d714cdf|bd4df205|0010|cfcae51f
+F|c17|fn_bandeja_grande(uuid)|5ae1ea563b6bab834a55e27697408d05|352e550a|0010|dc38784c
+F|c17|fn_bandeja_nombra_palabras(text,boolean)|aad9cac48f56073f0c26a8a42cc7415d|72fd4123|0010|96b6b202
+F|c17|fn_bandeja_nombra_cuadra(text[],text[],boolean)|a588023f650736d9a1b4d5b89ea1af45|42599396|0010|ce3c0ff8
+F|c17|fn_bandeja_nombra(text,text)|19b70b17e485180534a29b28e06abc25|b6f876e5|0010|790cb4d6
+F|c17|fn_bandeja_recibo_nombra(text,text)|9ed93eb6853040e4982cb9e32f0220fd|487817bf|0010|3a1e8515
+F|c17|fn_bandeja_no_compra(text,text,numeric,text,text)|aff9c223257c859ce7fb6b15ff4643ae|a9c2fa01|0010|f56f8ec7
+F|c17|fn_bandeja_dia_compra(date,date,text,text)|09d63d0ae36f7e7627334a3c64662057|a5e5a3f6|0010|0f4f99a8
+F|c17|fn_bandeja_misma_tienda(text,text)|2a2bf68e0e5d7f620e25edf716c113a2|1efd373b|0010|e18f875a
+F|c17|fn_bandeja_co(text)|1b6ffa4c31e89ead283c978db527d0df|9becac16|0010|4b70f408
+F|c17|fn_bandeja_lo_deshizo(uuid)|822fbacafeda88fefcc005a841062dad|0a0f2499|0010|1860ee92
+F|c17|fn_bandeja_suma(uuid[],bigint,boolean)|06fc110aaf8e1d8c61d9ed74421b21b7|419b4658|0010|8a52fbfc
+F|c17|fn_bandeja_suma_parte(jsonb)|d82531f4b6b9788635bfde32abd35636|912c732f|0010|fca2bf84
+F|c17|fn_bandeja_suma_huella(jsonb)|0618f2d83fdd54ec68cd76df7b8736b0|d22bda53|0010|95cace35
+F|c17|fn_bandeja_otros_recibos(uuid)|5ba949a6ac0e6c700b2629e2636c80ed|45bba17b|0010|4856c350
+F|c17|fn_bandeja_otros_llano(jsonb,jsonb)|6fd8137ef3dea65445480904d8108326|6f6c32c4|0010|56e9ab22
+F|c17|fn_bandeja_recibo_con_cargo(bigint)|88f82a82bbddc4d553147c408465d108|9ccfa15b|0010|5bc71830
+F|c17|fn_bandeja_factura_cargo(jsonb,uuid)|4d9724ee1663f1935ce48eabdd0f97ab|b529b4c6|0010|074dc5ed
+F|c17|fn_bandeja_suma_maneras(jsonb,text)|e7387f6378d269ff1bedf17afb848dc4|50556998|0010|3e25b430
+F|c17|fn_bandeja_suma_lineas(text,jsonb)|25ba4a8003a51a5ecb8382d105669119|5666f873|0010|16e21f69
+F|c17|fn_bandeja_sin_foto_lote(uuid)|755d39fe65f0be7cc62c428c66b5ee78|44a8f75e|0010|d3f6f32c
+F|c17|fn_bandeja_sin_foto_de(uuid[],jsonb)|a48330dbefa5a082a2a14430df9107d7|eb96c230|0010|00934dfb
+F|c17|fn_bandeja_sin_foto(uuid)|2af7669520abcc5c045f1c4c2c1096fe|a4549b9b|0010|2baba04c
+F|c17|fn_bandeja_gasto_claro(jsonb)|7a612b15af008b74cf6df113677be596|aedc6bb4|0010|a7b5cd57
+F|c17|fn_bandeja_sin_foto_validar(numeric,jsonb,jsonb)|1f3801b22616dd4ac14be47585e64db0|8f7cd3b9|0010|af124503
+F|c17|fn_bandeja_sin_foto_rec(uuid,jsonb)|1f04c83354444231f562a0b2fa88dcbd|97f6e12a|0010|7a61f6fc
+F|c17|fn_bandeja_en_banco(jsonb)|00e0f237dd7266db31d8030cabb5c1d5|a0ffe52a|0010|ff1282a9
+F|c17|fn_bandeja_unir(uuid,bigint,jsonb)|cb8731b935e5fdbf0b9be9eb539b94c6|7ebe2f6e|0010|c16cbcbf
+F|c17|fn_bandeja_puertas()|d1ea0b080bfd5a448672c92a8c9340b1|ac5b1993|0010|ac8ac067
+F|c17|fn_bandeja_opcion_pide(jsonb)|e1359e87f00d7b00eac1c0c3d974fda4|7e24f011|0010|cb605bc0
+F|c17|fn_bandeja_opcion_huella(jsonb)|4ebf7aef3a986f8cc33aee9780b82f99|0bc2c7b1|0010|ea482a24
+F|c17|fn_bandeja_opcion_texto(jsonb,numeric,uuid)|0df3197aa1f9971746db932d30b5752f|1170303e|0010|f5b990ab
+F|c17|fn_bandeja_validar(uuid,text,jsonb)|444039a3208be513d12152ca32dd6c58|5e75ce7d|0010|94fed4b3
+F|c17|fn_bandeja_recordar(uuid,text,jsonb,boolean,text)|eade74be6cec5c98b91e4daf70dce283|023441e0|0010|1eed4169
+F|c17|fn_bandeja_memoria(jsonb)|4c21e5b9734aecc2327d96a35a6b4d12|0b0f56c6|0010|03c318ea
+F|c17|fn_bandeja_config(jsonb)|b707b6921932083fc5ef789add9bbb37|0d688507|0010|c1d0364f
+F|c17|fn_bandeja_puerta(uuid,text,jsonb,text)|6113d70248602865084f88464363db85|e10749c0|0010|71bdf079
+F|c17|fn_bandeja_ensayo(uuid)|112cd23509e1901283b6da7a2ef9f062|47f2360a|0010|e4ce15ec
+F|c17|fn_bandeja_hito_cobrado(bigint)|e347986bee1f2d1508ca47d10eb759f5|7d3ce07e|0010|e25e393d
+F|c17|fn_bandeja_cobrado_sube(text,numeric)|5f85bb271a9076b2f272722592cd9628|ddc69b15|0010|b5c50c8a
+F|c17|fn_bandeja_cobrado_tope(bigint,numeric,numeric)|b3754ac01a853eb0d8e7fa06a32304f3|aa770825|0010|44ee06e7
+F|c17|fn_bandeja_proyectos(uuid,date)|7ce68be2a578b12fa7578649851f633e|66f070ee|0010|df149491
+F|c17|fn_bandeja_cobradas(jsonb)|8bd4805c43e5a56646602b93717d812f|e8836ef5|0010|be288487
+F|c17|fn_bandeja_factura_desmarcar(bigint,text)|900a257a6d3c7975e49072fcc1567437|984a37ca|0010|1357713a
+F|c17|fn_bandeja_hacer(uuid,text,jsonb,jsonb)|54c2b077348281263aedf0c4cc61a8b4|7b660f9e|0010|8fd745cd
+F|c17|fn_bandeja_anotar(uuid,jsonb)|8012572c0520b6d8f94e47ab96e4d08e|d3930aa7|0010|930f7900
+F|c17|fn_bandeja_deshacer(uuid,text,jsonb)|6eb5508ffdc6cb966fdf1325693c453e|9deb701b|0010|c8b52d5d
+F|c17|fn_bandeja_deshacer_tanda(uuid,text,jsonb)|35f2d91d3fcfc79a2e41d6a1ac907ab6|6fba59ec|0010|461b8b85
+F|c17|fn_bandeja_opcion_cero(jsonb)|690445caf9b429fbb8445ec4ae92ef1b|77f1ef35|0010|5cd07bd7
+F|c17|fn_bandeja_elige(uuid)|6902fbc258e22b736157a412e3905552|693241cc|0010|27a616cc
+F|c17|fn_bandeja_recomendar(uuid,jsonb)|02dae640f016ebf924d68f7677f275ec|a0dc6468|0010|6625837b
+F|c17|fn_bandeja_grupo(text,text,jsonb,jsonb)|e37619e9474dd76282c29b0e0de581ed|9f5d1b84|0010|55f011e3
+F|c17|fn_bandeja_recibos(jsonb)|80d50c7edea86ee7ef15e6ad1c53c13d|13f4d34b|0010|1f331b27
+F|c17|fn_bandeja_solo(jsonb)|2846b5cfeaa6332eb3ca96baff14d8e8|c5cdd0ad|0010|9beaba1e
+F|c17|fn_bandeja_solo_programado()|c3291167af6ef29396d7bed16609ccac|1b6a73b2|0000|2477b794
+F|c17|fn_bandeja_sin_datos(text)|6403f75ff299be86a0788a549cef7ea2|670792c6|0000|45ade188
+F|c17|fn_bandeja_sin_datos_jsonb(jsonb)|94528b5c5d54a72d41f570393cd85249|6e5211d7|0000|e97e9873
+F|c17|fn_bandeja_frase_mia(text)|bdc435feca4e00d613ebb74663a85485|20e0fa09|0000|b58a532f
+F|c17|fn_bandeja_dimelo_contexto(uuid,uuid,text)|d099dd5f7800953fb8ea14fb77135f9d|74ea4ac2|0000|129530d9
+F|c17|fn_bandeja_dimelo_guardar(uuid,uuid,text,boolean,jsonb,jsonb,jsonb,text,text,text,jsonb,text)|666b199858afa8dac26cd6aca532a15d|8af794ef|0000|38e5ba15
+F|c17|fn_bandeja_aprobar(uuid,jsonb)|b2e552fb5a8dc8728e7baa5fc695d26a|89f24797|0010|250a5e71
+F|c17|fn_bandeja_rechazar(uuid,text)|7203949435c7b4b6ea0440d67d839cbc|f0da51f0|0010|1e9f1988
+F|c17|fn_bandeja_grupo_rec(text,text,boolean,jsonb)|a4ae8125a3b644fd216162551f94ded0|29a3757d|0010|8205f1e3
+F|c17|fn_bandeja_uniones(text[])|a18b00913ec9b488b083324ac9357285|40445a0e|0010|20bedee4
+F|c17|fn_bandeja_leer(jsonb)|efcb9cbc57b680f8496c9e962d636003|b099d8fa|0010|a5e6d235
+F|c17|fn_bandeja_solo_de_mas()|085a024b359d75cb6d9424e3e093ab34|76f6fec2|0010|e5309add
+F|c17|fn_bandeja_repetidos(jsonb)|a752ab74840b1ce088f7023694cc652b|717e6cb4|0010|178ff965
+F|c17|fn_bandeja_control()|5f2af64ec10ed06b0cc389a637a19eb5|d0b82334|0010|8ac247fd
+F|c17|fn_bandeja_pegado()|d3181b7a8fd718cac62496e5bf5811a8|842c2560|0000|e6a3d949
+S|c17|0465f8f7 0d4acc5e 0f8d6616 1272a951 1a22557f 234bbb0f 2ec1783e 3158d33a
+S|c17|378db354 3c4fb221 3f8b6a57 44488565 452c5528 48116b0b 48174d7a 4b279e79
+S|c17|50a63a3f 5195a107 79065ccc 82c58a26 873fc6ea 8a6ddddf 8dd97661 9a33dd2d
+S|c17|a4d01067 b73df7bf bce63849 bdeb8f9a c135e81c ce832916 d1153503 d4fc6d1b
+S|c17|d5f24bdb d7d941c7 daf93ec4 dc8b7fbb dd09a3c3 ddc002b4 e773959c eb62fb92
+S|c17|f0c3a630 f87566bb fdfea356

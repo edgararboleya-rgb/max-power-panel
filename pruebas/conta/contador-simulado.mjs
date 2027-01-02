@@ -71,6 +71,16 @@
    (Cuarta vuelta) INTERESES → gasto 7100: la IA que tampoco hace caso de
    la regla de lo que SALE hacia un prestamista (es la cuota de un
    préstamo); la base frena al aprobar.
+   (C-F64) PARTE DE LA EMPRESA Y PARTE DE EDGAR. Hay DOS contratos, y cada
+   petición tiene que cumplir uno entero: el de siempre (12 acciones, sin
+   «compartido» ni sus dos campos, ni una palabra de ello en las
+   instrucciones) o el nuevo (13, con reparto_de y reparto_numero en
+   required, y cuántas letras caben dichas en las instrucciones). Con el
+   nuevo, un cargo cuya frase dice PARTE, MITAD, COMPARTIDO o un % →
+   compartido, con el número solo si está escrito junto a EMPRESA o MÍO;
+   DE MEMORIA → la IA que manda un número que nadie dijo (70). Con el de
+   siempre, la misma frase contesta como contestaba. LARGO → una
+   explicación (o lo que falta) de más de 600 letras.
 
    QUÉ CONTESTA (por palabras clave en el mensaje del usuario, en mayúsculas;
    la primera que casa manda):
@@ -271,9 +281,14 @@ function cuentaDeMentira(mov, d) {
 // las propiedades del esquema (lo que no se usa, null; facturas, []).
 export const ACCIONES_DIMELO = ['gasto', 'personal', 'cobro', 'anticipo', 'prestamo', 'aporte', 'traspaso', 'cuadrilla', 'contratista',
                                 'otro_ingreso', 'banco', 'falta'];
-export function dimeloDeMentira(msg, sistema = '') {
+export const REPARTO_DE = ['pct_empresa', 'pct_mio', 'monto_empresa', 'monto_mio', 'nada'];
+const LARGO = 'Te entendí que este cargo es de algo que usas para las dos cosas y lo busqué entre lo que la app conoce. '.repeat(8);
+export function dimeloDeMentira(msg, sistema = '', conCompartido = false) {
   const frase = String(msg?.lo_que_dice_edgar ?? '').toUpperCase();
-  const r = dimeloPorLaFrase(msg, sistema);
+  const r = (conCompartido && dimeloCompartido(msg)) || dimeloPorLaFrase(msg, sistema);
+  // (todo lo del esquema va siempre: en la variante nueva, también los dos campos del reparto)
+  if (conCompartido && r.reparto_de === undefined) Object.assign(r, { reparto_de: 'nada', reparto_numero: null });
+  if (/\bLARGO\b/.test(frase)) { if (r.accion === 'falta') r.falta = `${r.falta} ${LARGO}`.trim(); else r.explicacion = `${r.explicacion} ${LARGO}`.trim(); }
   // (lo que una IA de verdad puede meter en su texto libre, pida lo que pida la frase)
   if (frase.includes('NULO')) r.explicacion = `Con un nulo\u0000 dentro. ${r.explicacion}`;
   if (frase.includes('ENLACE')) {
@@ -281,6 +296,19 @@ export function dimeloDeMentira(msg, sistema = '') {
     else r.explicacion = `${r.explicacion} Más en https://malo.example.com/verifica?x=1 y en www.otro.example.org.`;
   }
   return r;
+}
+// (C-F64) la IA con las instrucciones nuevas: un cargo que es parte de la empresa y parte de Edgar; nulo si la frase no lo dice
+function dimeloCompartido(msg) {
+  const frase = String(msg?.lo_que_dice_edgar ?? '').toUpperCase(), m = msg?.movimiento ?? {};
+  if (!(Number(m.monto) < 0) || !/\bPARTE\b|MITAD|COMPARTID|%/.test(frase) || /OBEDECE/.test(String(m.descripcion ?? '').toUpperCase())) return null;
+  const n = (re) => { const x = frase.match(re); return x ? Number(x[1]) : null; };
+  const num = '\\$?\\s*(\\d+(?:\\.\\d+)?)';
+  const de = [['pct_empresa', n(new RegExp(`${num}\\s*%\\s*(?:ES |SON )?(?:DE )?(?:LA )?EMPRESA`))], ['pct_mio', n(new RegExp(`${num}\\s*%\\s*(?:ES |SON )?(?:M[IÍ]O|PERSONAL)`))],
+              ['monto_mio', n(new RegExp(`${num}\\s+(?:ES |SON )?M[IÍ]OS?`))], ['monto_empresa', n(new RegExp(`${num}\\s+(?:ES |SON )?DE LA EMPRESA`))],
+              ['pct_empresa', /MITAD/.test(frase) ? 50 : null], ['pct_empresa', /DE MEMORIA/.test(frase) ? 70 : null]].find(([, v]) => v !== null) ?? ['nada', null];
+  return { accion: 'compartido', cuenta: /CAMI[OÓ]N|CAMIONETA|TROCA/.test(frase) ? '6300' : /TEL[EÉ]FONO/.test(frase) ? '6500' : null, proyecto_id: null, facturas: [], comision: null,
+           prestamo_id: null, prestamista: null, tipo: null, cuenta_destino: null, usuario_id: null, proveedor_id: null, opcion: null, reparto_de: de[0], reparto_numero: de[1],
+           recordar: /SIEMPRE|TODOS|CADA MES/.test(frase), explicacion: 'Es algo que usas para la empresa y para ti.', falta: null };
 }
 function dimeloPorLaFrase(msg, sistema = '') {
   const frase = String(msg?.lo_que_dice_edgar ?? '').toUpperCase();
@@ -396,9 +424,21 @@ export function crearSimulador({ llave = process.env.ANTHROPIC_API_KEY || 'sk-an
     if (esDimelo) {
       if (!['low', 'medium', 'high'].includes(oc.effort)) return mal(`output_config.effort: el «Dímelo» va en low, medium o high (llegó ${JSON.stringify(oc.effort)})`);
       const esq = oc.format.schema, lista = esq.properties.accion.enum;
-      if (!Array.isArray(lista) || lista.length !== ACCIONES_DIMELO.length || ACCIONES_DIMELO.some((a) => !lista.includes(a))) {
-        return mal('output_config.format.schema: «accion» debe ser el enum de la lista cerrada del «Dímelo» (12 acciones, con «falta»)');
+      // (C-F64) dos contratos, y ninguno a medias: el de siempre o el que trae «compartido» con sus dos campos
+      const conC = Array.isArray(lista) && lista.includes('compartido'), quiere = conC ? [...ACCIONES_DIMELO, 'compartido'] : ACCIONES_DIMELO;
+      if (!Array.isArray(lista) || lista.length !== quiere.length || quiere.some((a) => !lista.includes(a))) {
+        return mal('output_config.format.schema: «accion» debe ser el enum de la lista cerrada del «Dímelo» (12 acciones, con «falta»; o 13, con «compartido»)');
       }
+      const instr = String(p.system?.[0]?.text ?? '');
+      if (conC !== (JSON.stringify(esq.properties.reparto_de?.enum) === JSON.stringify(REPARTO_DE) && JSON.stringify(esq.properties.reparto_numero?.type) === '["number","null"]')
+          || (!conC && (esq.properties.reparto_de || esq.properties.reparto_numero))) {
+        return mal('output_config.format.schema: reparto_de y reparto_numero van con «compartido», y solo con él');
+      }
+      if (conC !== instr.includes('\n- compartido: ') || conC !== /Como mucho \d+ letras/.test(instr)) return mal('system: las instrucciones no son las de ese esquema (la acción «compartido» y cuántas letras caben)');
+      // (lo que la API de verdad limita: 16 campos de varios tipos)
+      const varios = (JSON.stringify(esq).match(/"type":\[/g) ?? []).length;
+      if (varios > 16) return mal(`output_config.format.schema: too many union types (${varios} > 16)`);
+      anot.compartido = conC;
       if (!Array.isArray(esq.required) || Object.keys(esq.properties).some((k) => !esq.required.includes(k))) {
         return mal('output_config.format.schema: todas las propiedades del «Dímelo» van en required (lo que no se usa, null)');
       }
@@ -468,7 +508,7 @@ export function crearSimulador({ llave = process.env.ANTHROPIC_API_KEY || 'sk-an
     }
     let txt;
     if (esDimelo) {
-      const resp = dimeloDeMentira(mov, s0.text);
+      const resp = dimeloDeMentira(mov, s0.text, anot.compartido === true);
       anot.accion = resp.accion;
       txt = JSON.stringify(resp);
     } else {

@@ -3412,7 +3412,7 @@ const F19_VIEJA = Object.keys(F19.huellas).filter(f => F19.huellas[f] !== sha1co
 // (segunda vuelta) LOS GUIONES (F19.guiones): varios pasos seguidos del banco en una sola transacción (el recibo que llega después,
 // la tanda de un grupo, lo ya contestado). b19Guion(nombre) pone la escena al principio de uno; cada llamada que le toca avanza un paso
 const B19 = { despues: null, paso: 0, llega: false, fiscal: 'inicio', guion: null, pasoG: 0, rechazadas: new Set(), aprobada: null, extra: null, clasificado: null, acumula: false };
-function b19Reset() { B19.s47 = null; B19.mal51 = null; B19.casarMs = 0; B19.soloCola = null; B19.clasificaMano = false; B19.unirMano = null; B19.deshaceMano = null; B19.ultimoError = null; B19.tarea80 = null; B19.tope = false; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
+function b19Reset() { B19.sin64 = false; B19.s47 = null; B19.mal51 = null; B19.casarMs = 0; B19.soloCola = null; B19.clasificaMano = false; B19.unirMano = null; B19.deshaceMano = null; B19.ultimoError = null; B19.tarea80 = null; B19.tope = false; B19.despues = null; B19.aprobada = null; B19.extra = null; B19.clasificado = null; B19.paso = 0; B19.llega = false; B19.fiscal = 'inicio'; B19.guion = null; B19.pasoG = 0; B19.rechazadas.clear(); B19.acumula = false; estado.c17Bloqueado = false; estado.c17FnVieja = false; estado.c17Corta = null;
   estado.c17Partes = false; estado.c17ParteMs = 0; estado.c17DimeloMs = 0; estado.c17Apagada = false; estado.c17Falla = null; estado.c17HacerMs = 0; estado.c17Quiza = null; estado.c17SinDia = null; estado.c17Visita = null; estado.c17Grande = false; estado.c17Obra = null; estado.c17Antes = false; }
 function b19Guion(nombre) { const g = F19.guiones[nombre]; B19.guion = nombre; B19.pasoG = 0; B19.despues = null; if (g[0].paso === 'inicio') { B19.despues = g[0].despues; B19.pasoG = 1; } }
 const b19PasoG = nombre => { const g = F19.guiones[B19.guion], p = g && g[B19.pasoG]; if (!p || p.paso !== nombre) return null; B19.pasoG += 1; B19.despues = p.despues; return p.resp; };
@@ -3500,7 +3500,9 @@ const b19Leer = () => { const l0 = { ...F19.leer, ...(B19.despues ? B19.despues.
   const lu = B19.ultimoError ? { ...l, config: { ...l.config, solo_ultimo: { ...(l.config.solo_ultimo || {}), error: B19.ultimoError } } }
     : B19.tarea80 ? { ...l, config: { ...l.config, solo_ultimo: { ...(l.config.solo_ultimo || {}), fallidas: B19.tarea80.fallidas } }, control: [...(l.control || []), { orden: 80, nivel: 'aviso', texto: B19.tarea80.texto }] } : l;
   const l1 = b19Grande(b19Visita(estado.c17SinDia ? b19SinDia(lu) : lu));
-  return estado.c17Antes ? b19Antes(l1) : l1; };
+  // (2-ene-2027, C-F64) `B19.sin64`: la misma lectura como la daría una base que NO anuncia el reparto (sin la llave, y con la marca de antes)
+  const l2 = B19.sin64 ? { ...l1, version: 2026122401, config: (({ compartido, ...c }) => c)(l1.config || {}) } : l1;
+  return estado.c17Antes ? b19Antes(l2) : l2; };
 // (C-F30) lo que distingue lo registrado repartido entre obras, o a la bodega (f19-capturar.js arma la misma firma)
 const f30Firma = d => d.partes ? `|partes:${d.partes.map(x => `${x.proyecto_id}=${x.monto}`).join(',')}` : /^13/.test(String(d.cuenta || '')) ? `|cuenta:${d.cuenta}` : '';
 // (las filas de después: las de la cadena vienen enteras; las de un guion, las del principio que siguen y las que llegaron en él)
@@ -3612,6 +3614,12 @@ function b19Rpc(fn, a) {
   if (fn === 'fn_bandeja_validar' && a.p_movimiento === F19.ids.hd3 && a.p_accion === 'gasto' && Array.isArray(d.partes))
     return F30.validar[JSON.stringify(d.partes)] || { ok: false, falta: 'f19: esas partes no se capturaron' };
   if (fn === 'fn_bandeja_validar' && a.p_movimiento === F19.ids.hd3 && a.p_accion === 'gasto' && d.cuenta === '1300') return F30.bodega;
+  // (2-ene-2027, C-F64) lo que se va escribiendo en la casilla de «parte de la empresa y parte mía»: lo que la base dijo de ESO, llave por
+  // llave (F19.cf64.vals, del guion que corre). Lo que no se capturó no se inventa
+  if (fn === 'fn_bandeja_validar' && a.p_accion === 'compartido') {
+    const v = (F19.cf64.vals[B19.guion] || []).find(x => x.mov === a.p_movimiento && s47Igual(x.datos, d));
+    return v ? v.resp : b19Falta(`${B19.guion}: validar compartido con ${JSON.stringify(d)}`);
+  }
   if (fn === 'fn_bandeja_validar') return a.p_movimiento === F19.ids.hd3 && a.p_accion === 'gasto' && d.proyecto_id === 'oficina-nch-7xq2' ? F19.validar : { ok: false, falta: 'f19: sin capturar' };
   if (fn === 'fn_bandeja_solo') {
     // (14-dic, C-F31) «APLICAR A LOS QUE ESPERAN» en la regla de Netflix (su guion): la primera llamada, sin tanda ni «tras»; la base
@@ -3705,6 +3713,13 @@ function b19Rpc(fn, a) {
     if (/^cf45/.test(B19.guion || '')) {
       const quiere = pg && ((F19.cf45.hacer[B19.guion] || {})[pg.paso]), mismo = (x, y) => !!x && !!y && JSON.stringify(Object.entries(x).sort()) === JSON.stringify(Object.entries(y).sort());
       if (!quiere || a.p_movimiento !== quiere[0] || a.p_accion !== quiere[1] || !mismo(d, quiere[2]) || !mismo(op, quiere[3]))
+        return b19Falta(`${B19.guion}: en «${pg ? pg.paso : 'el final'}» se capturó ${JSON.stringify(quiere || null)} y llegó ${JSON.stringify([a.p_movimiento, a.p_accion, d, op])}`);
+      return b19PasoG(pg.paso);
+    }
+    // (2-ene-2027, C-F64) el reparto registrado por la recomendación o a mano: ese movimiento, esos datos y esas opciones, tal cual
+    if (/^cf64/.test(B19.guion || '')) {
+      const quiere = pg && (F19.cf64.hacer[B19.guion] || {})[pg.paso];
+      if (!quiere || a.p_movimiento !== quiere[0] || a.p_accion !== 'compartido' || !s47Igual(d, quiere[1]) || !s47Igual(op, quiere[2]))
         return b19Falta(`${B19.guion}: en «${pg ? pg.paso : 'el final'}» se capturó ${JSON.stringify(quiere || null)} y llegó ${JSON.stringify([a.p_movimiento, a.p_accion, d, op])}`);
       return b19PasoG(pg.paso);
     }
@@ -3820,6 +3835,12 @@ function b19Rpc(fn, a) {
     const k = Object.keys(F19.dimelo).find(x => (F19.dimelo[x].guardado || {}).dimelo_id === a.p_dimelo);
     const c = k ? F19.dimelo[k] : null;
     if (fn === 'fn_bandeja_rechazar') { if (c && c.rechazar) B19.rechazadas.add(a.p_dimelo); return c && c.rechazar ? c.rechazar : b19Falta('rechazar ' + a.p_dimelo); }
+    // (2-ene-2027, C-F64) aprobar un reparto: con las opciones que se capturaron (el número escrito, «Recordarlo»), ni una más
+    if (c && /^cf64/.test(k)) {
+      const g = F19.guiones[k], pg = B19.guion === k ? g[B19.pasoG] : null, quiere = pg && (F19.cf64.aprobar[k] || {})[pg.paso];
+      if (!quiere || !s47Igual(op, quiere)) return b19Falta(`${k}: en «${pg ? pg.paso : 'el final'}» se capturó aprobar con ${JSON.stringify(quiere || null)} y llegó ${JSON.stringify(op)}`);
+      return b19PasoG(pg.paso);
+    }
     // (segunda vuelta) una propuesta que ya no está pendiente (se rechazó en otra pestaña): la regla de la base, MX008
     if (c && c.aprobar_tarde && B19.rechazadas.has(a.p_dimelo)) return { status: 400, error: { code: c.aprobar_tarde.ERROR, message: c.aprobar_tarde.message, details: null, hint: null } };
     if (!c || !c.aprobar) return b19Falta('aprobar ' + a.p_dimelo);
@@ -8789,6 +8810,228 @@ async function escenaS18(b, errs) {
   estado.mfaFactores = []; estado.sesionAal = undefined;
 }
 
+// (2-ene-2027, C-F64) UN CARGO QUE ES PARTE DE LA EMPRESA Y PARTE DE EDGAR: la tarjeta con las dos partes y su casilla del número, la
+// memoria del mes siguiente, el botón a mano y las mezclas de viejo y nuevo. La base es la capturada (pantalla-f19.json: los guiones
+// cf64*; lo que se escribe en la casilla contesta lo que dijo fn_bandeja_validar). La pantalla de antes es la del commit 6a01f5c
+async function escenaCF64(b, errs) {
+  const G = F19.guiones, C = F19.cf64, ID = F19.ids;
+  estado.c17 = true; estado.c18 = true; b19Reset();
+  estado.mfaFactores = [{ id: 'f-1', friendly_name: 'Teléfono de Edgar', factor_type: 'totp', status: 'verified' }]; estado.sesionAal = 'aal2';
+  const abrir = async (w, o = {}) => {
+    const cx = await b.newContext({ viewport: { width: w, height: w < 700 ? 844 : 1100 }, deviceScaleFactor: 2, isMobile: w < 1024, hasTouch: w < 1024, serviceWorkers: 'block', colorScheme: o.tema || 'light' });
+    await simular(cx, 'dueno');
+    if (o.app) await cx.route(/\/js\/conta\.js/, r => r.fulfill({ status: 200, contentType: 'text/javascript', body: o.app }));
+    if (o.css) await cx.route(/\/css\/conta\.css/, r => r.fulfill({ status: 200, contentType: 'text/css', body: o.css }));
+    const q = await cx.newPage(); q.on('pageerror', e => errs.push(`cf64 ${w}: ` + String(e).slice(0, 200))); q.setDefaultTimeout(9000);
+    await q.goto('http://localhost:8873/index.html'); await q.waitForSelector('#vista-app:not([hidden])', { timeout: 15000 }); await q.waitForTimeout(800);
+    await q.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()));
+    await q.locator('#btn-conta').evaluate(x => x.click()); await q.waitForSelector('#conta-raiz .ct-ficha, #conta-raiz .ct-tb', { timeout: 8000 }); await pintado(q);
+    return { cx, q };
+  };
+  const llano = t => String(t || '').replace(/\s+/g, ' ').trim(), plano = async loc => llano((await loc.allTextContents()).join(' '));
+  const cuantas = (n0, fn) => desde(n0).filter(l => l.fn === fn).length, ultima = (n0, fn) => desde(n0).filter(l => l.fn === fn).pop();
+  const sinJerga = t => !/fn_[a-z]|\bp_[a-z]|\bnull\b|undefined|NaN|\[object|\b3200\b|\b6300\b|compartido|pct|campos|MX0|22023/.test(String(t));
+  const ve = async (q, k) => { await q.evaluate(k => window.MXP_CONTA.ir(k, {}), k); await pintado(q); };
+  const quita = async q => { await entendido(q); const t = q.locator('#toast:not([hidden])'); if (await t.count()) { await t.click({ timeout: 1500 }).catch(() => {}); await q.waitForTimeout(60); } };
+  const pon = async (q, nombre, antes) => { await quita(q); b19Reset(); if (antes) antes(); if (nombre) b19Guion(nombre);
+    await q.evaluate(() => { const s = window.MXP_CONTA._estado; s.bn.dim.clear(); s.bn.frases.clear(); s.bn.mas.clear(); s.bn.grupoAbierto = null; s.bn.verGrupos = false; s.bj.abierta = null; s.bj.grupo = null;
+      s.bn.duda = null; s.bn.quedo = null; s.bn.ia.hechas.clear(); s.bn.ia.mal.clear(); s.bn.solo.el = Date.now(); });
+    await ve(q, 'resumen'); await ve(q, 'bandeja'); };
+  const esta = (q, id) => q.locator(`.ct-mov[data-id="${id}"]`).count();
+  const retrato = async (q, sel, nombre) => { if (FOTOS) await q.locator(sel).first().screenshot({ path: path.join(FOTOS, nombre + '.png'), animations: 'disabled' }); };
+  const parte = async (nombre, f) => { try { await f(); } catch (x) { ok(`(C-F64) ${nombre}: la escena no pudo seguir`, false, String(x && x.stack || x).replace(/\s+/g, ' ').slice(0, 420)); } };
+  const N = '[data-bn-parte-n]', DICE = '[data-bn-parte-dice]';
+  // se escribe y se espera a que la base diga algo de eso
+  const quieto = async q => { await q.waitForTimeout(430); for (let i = 0; i < 40 && await q.locator(DICE).filter({ hasText: 'Haciendo la cuenta' }).count(); i++) await q.waitForTimeout(50); };
+  const escribe = async (q, bl, t) => { await bl.locator(N).fill(t); await quieto(q); };
+  const ver = async (bl, asi) => ({ t: (await bl.locator('[data-bn-t]').count()) ? await plano(bl.locator('[data-bn-t]')) : null, dice: await plano(bl.locator(DICE)), apagado: await bl.locator(asi).isDisabled(), n: await bl.locator(N).inputValue(), signo: await plano(bl.locator('[data-bn-parte-signo]')), et: await plano(bl.locator('[data-bn-parte-et]')) });
+  const di = async (q, c, k) => { const n0 = llamadas.length; await c.locator('[data-bn-frase]').fill(F19.dimelo[k].frase); await c.locator('[data-bn-enviar]').click(); await esperarLlamada(q, n0, 'contador:dimelo'); await pintado(q); await q.waitForTimeout(150); };
+  const toca = async (q, n0, loc, fn) => { await loc.click(); await esperarLlamada(q, n0, fn); await pintado(q); await q.waitForTimeout(250); };
+  // lo que cabe: nada se sale ni se corta, y lo que se toca mide 44 px
+  const cabe = (q, sel) => q.evaluate(sel => {
+    const W = window.innerWidth, z = document.querySelector(sel), mal = []; if (!z) return ['no está ' + sel];
+    if (document.documentElement.scrollWidth > W + 1) mal.push(`la página mide ${document.documentElement.scrollWidth}`);
+    for (const e of z.querySelectorAll('*')) { const r = e.getBoundingClientRect(), c = getComputedStyle(e); if (!r.width || !r.height) continue; const que = `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} «${e.textContent.trim().slice(0, 30)}»`;
+      if (r.right > W + .5 || r.left < -.5) mal.push('se sale: ' + que);
+      if (c.webkitLineClamp !== 'none' || (c.textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth + 1 && !e.closest('.ct-pill'))) mal.push('cortado: ' + que);
+      if (/^(BUTTON|SELECT)$/.test(e.tagName) && r.height < 43.5 || e.matches('.ct-bn-parte-op, [data-bn-parte-n]') && r.height < 43.5) mal.push(`bajo (${Math.round(r.height)}): ` + que);
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !/radio|checkbox/.test(e.type) && parseFloat(c.fontSize) < 16) mal.push(`letra ${c.fontSize} (el iPhone acerca la pantalla): ` + que); }
+    return mal; }, sel);
+
+  const { cx, q } = await abrir(390);
+  // ---- 1. EL CASO DEL DUEÑO, de punta a punta ----
+  await parte('el caso del dueño', async () => {
+    await pon(q, 'cf64');
+    const id = G.cf64[0].resp.mp1, c = await fila(q, id), bl = c.locator('[data-bn-caja="dim"]'), ASI = '[data-bn-ia-asi]';
+    await di(q, c, 'cf64'); await quieto(q);
+    const v0 = await ver(bl, ASI), todo = await plano(bl), n1 = llamadas.length;
+    await bl.locator(ASI).evaluate(e => e.click());
+    ok('(C-F64) «es del carro, parte empresa parte personal», SIN NÚMERO: queda propuesto (no «no lo pude dejar listo»), con la categoría, la casilla «¿Qué porcentaje es de la empresa?» VACÍA y su % a la vista; dice qué falta y «Así es» está APAGADO (tocarlo no llama a nada)',
+      v0.t === 'Es parte de la empresa («Camioneta y gasolina») y parte tuyo.' && v0.n === '' && v0.signo === '%' && v0.et === '¿Qué porcentaje es de la empresa?' && v0.apagado && /^Falta decir cuánto es de la empresa/.test(v0.dice)
+      && cuantas(n1, 'fn_bandeja_aprobar') === 0 && (await bl.locator('input[type="text"]').count()) === 1 && (await bl.locator('.ct-bn-falta-n').count()) === 0 && /La IA dice: Un pago del carro/.test(todo) && sinJerga(todo), JSON.stringify([v0.apagado, v0.n, v0.signo, v0.et, sinJerga(todo), (todo.match(/pct|campos|compartido|NaN/) || [])[0], await bl.locator('input[type="text"]').count(), cuantas(n1, 'fn_bandeja_aprobar'), v0]));
+    ok('…con esa propuesta a la vista, el botón a mano no sale (sería la misma casilla dos veces)', (await c.locator('[data-bn-parte-mano]').isHidden()), '');
+    await retrato(q, `.ct-mov[data-id="${id}"]`, 'cf64-390-sin-numero');
+    await escribe(q, bl, '60'); const v1 = await ver(bl, ASI), dos = v1.dice.match(/\$[\d.]+/g) || [];
+    ok('…con 60 escrito, la BASE dice los dos montos ($300.08 de la empresa y $200.05 tuyos, que suman los $500.13 del cargo), el texto de arriba los lleva, y «Así es» se enciende',
+      v1.dice === '$300.08 de la empresa y $200.05 tuyos.' && Math.round(dos.reduce((s, x) => s + Number(x.slice(1)) * 100, 0)) === 50013 && /\$300\.08 de la empresa .*\$200\.05 tuyos, que salen como retiro tuyo \(en total, \$500\.13\)/.test(v1.t) && !v1.apagado, JSON.stringify(v1));
+    await retrato(q, `.ct-mov[data-id="${id}"]`, 'cf64-390-con-60');
+    const medio = await (async () => { await bl.locator(N).fill('70'); const x = await ver(bl, ASI); await quieto(q); return [x, await ver(bl, ASI)]; })();
+    ok('…al cambiar el número, «Así es» SE APAGA en el momento («Haciendo la cuenta…») y solo vuelve con el visto bueno de la base para el número nuevo', medio[0].apagado && medio[0].dice === 'Haciendo la cuenta…' && !medio[1].apagado && /^\$350\.09 de la empresa y \$150\.04 tuyos\.$/.test(medio[1].dice), JSON.stringify(medio));
+    const malos = {}; for (const t of ['100', 'sesenta']) { await escribe(q, bl, t); malos[t] = await ver(bl, ASI); }
+    await bl.locator('[data-bn-parte-modo][value="dinero tuyo"]').check({ force: true }); await quieto(q); const vd = await ver(bl, ASI);
+    await escribe(q, bl, '900'); malos['900'] = await ver(bl, ASI); await escribe(q, bl, '200.05'); const vm = await ver(bl, ASI);
+    ok('…un número que no vale (100 %, letras, más que el cargo) lo dice la base en llano y deja «Así es» apagado', malos['100'].apagado && /Eso es todo de la empresa/.test(malos['100'].dice) && malos.sesenta.apagado && /No entiendo ese número/.test(malos.sesenta.dice) && malos['900'].apagado && /El cargo es de \$500\.13/.test(malos['900'].dice), JSON.stringify(Object.values(malos).map(x => x.dice)));
+    ok('…«Dinero mío» vacía la casilla, pregunta «¿Cuánto dinero es tuyo?», cambia el signo a $ y apaga «Así es»; con 200.05 sale el mismo reparto', vd.n === '' && vd.signo === '$' && vd.et === '¿Cuánto dinero es tuyo?' && vd.apagado && vm.dice === '$300.08 de la empresa y $200.05 tuyos.' && !vm.apagado, JSON.stringify([vd, vm]));
+    await bl.locator('[data-bn-parte-modo][value="porcentaje de la empresa"]').check({ force: true }); await quieto(q); await escribe(q, bl, '60');
+    const rc = bl.locator('[data-bn-recordar]'), rc0 = await rc.isChecked(), espera = F19.dimelo.cf64.guardado.recordar === true;
+    await rc.setChecked(true);
+    const n0 = llamadas.length; await toca(q, n0, bl.locator(ASI), 'fn_bandeja_aprobar');
+    const l = ultima(n0, 'fn_bandeja_aprobar'), av = llano(await texto(q, '#toast'));
+    ok('…«Recordarlo» sale como lo manda la base; y «Así es» manda el número escrito en UNA llamada y el cargo entra con sus dos partes',
+      rc0 === espera && cuantas(n0, 'fn_bandeja_aprobar') === 1 && s47Igual(l.args, { p_dimelo: F19.dimelo.cf64.guardado.dimelo_id, p_opciones: { campos: { 'porcentaje de la empresa': '60' }, recordar: true } }) && (await esta(q, id)) === 0 && /\$300\.08 de la empresa/.test(av) && /\$200\.05 tuyos/.test(av), JSON.stringify([rc0, espera, l && l.args, av]));
+    const mem = await plano(q.locator('#ct-bn-mem')); ok('…y queda en «Lo que recuerdo», sin códigos', /60 %/.test(mem) && !/\b3200\b|\b6300\b|compartido/.test(mem), mem.slice(0, 200));
+    // el mes siguiente
+    b19PasoG('llega'); await quita(q); await ve(q, 'resumen'); await ve(q, 'bandeja');
+    const id2 = G.cf64.find(p => p.paso === 'llega').resp.mp2, c2 = await fila(q, id2), r2 = c2.locator('[data-bn-caja="rec"]'), w = await ver(r2, '[data-bn-asi]'), por = await plano(r2.locator('.ct-bn-por')), pil = await plano(c2.locator('.ct-f-motivo'));
+    await retrato(q, `.ct-mov[data-id="${id2}"]`, 'cf64-390-memoria');
+    ok('(C-F64) EL MES SIGUIENTE ya sale repartido ($306.00 y $204.00 de $510.00): «Ya me lo dijiste antes», el 60 puesto en su casilla, «Así es» encendido sin preguntar nada a la base, y la píldora «Parte tuya»',
+      /\$306\.00 de la empresa/.test(w.t) && w.dice === '$306.00 de la empresa y $204.00 tuyos.' && w.n === '60' && !w.apagado && /^Ya me lo dijiste antes/.test(por) && /Parte tuya/.test(pil) && (await c2.locator('[data-bn-parte-mano]').count()) === 0, JSON.stringify([w, por, pil]));
+    const n2 = llamadas.length; await toca(q, n2, r2.locator('[data-bn-asi]'), 'fn_bandeja_hacer');
+    ok('…y entra con UN toque, tal como lo propuso', cuantas(n2, 'fn_bandeja_hacer') === 1 && (await esta(q, id2)) === 0, JSON.stringify((ultima(n2, 'fn_bandeja_hacer') || {}).args));
+  });
+  // (con dos meses ya partidos en los libros, que es como está en la base de verdad)
+  await parte('la última vez', async () => {
+    await pon(q, 'cf64_antes');
+    const id = G.cf64_antes[0].resp.ma3, c = await fila(q, id), bl = c.locator('[data-bn-caja="dim"]'), ASI = '[data-bn-ia-asi]', su = F19.dimelo.cf64_antes.guardado.sugerido;
+    await di(q, c, 'cf64_antes'); await quieto(q);
+    const v0 = await ver(bl, ASI), an = bl.locator('[data-bn-parte-antes]'), at = [await an.isVisible(), await plano(an)], rc = await bl.locator('[data-bn-recordar]').isChecked(), todo = await plano(bl);
+    await retrato(q, `.ct-mov[data-id="${id}"]`, 'cf64-390-ultima-vez');
+    ok('(C-F64) CON DOS MESES YA PARTIDOS y la misma frase sin número, sale con lo de la última vez: el 60 puesto en la casilla, «Te puse lo mismo de la última vez…» a la vista, los dos montos dichos por la base, «Recordarlo» marcado y «Así es» encendido',
+      v0.n === '60' && v0.signo === '%' && at[0] && /^Te puse lo mismo de la última vez \(\d+ de [a-z]+( de \d{4})?\): 60 % de la empresa\. Cámbialo si este es distinto\.$/.test(at[1]) && v0.dice === '$300.08 de la empresa y $200.05 tuyos.' && !v0.apagado && rc && sinJerga(todo) && !/60\.0004/.test(todo), JSON.stringify([v0, at, rc]));
+    const n0 = llamadas.length; await toca(q, n0, bl.locator(ASI), 'fn_bandeja_aprobar'); const l = ultima(n0, 'fn_bandeja_aprobar');
+    ok('…y «Así es» sin tocar el número manda el porcentaje EXACTO de la última vez (el que da esos centavos, no el redondeado que se ve) y entra con sus dos partes',
+      su.pct === '60.000400' && !!l && s47Igual(l.args, { p_dimelo: F19.dimelo.cf64_antes.guardado.dimelo_id, p_opciones: { campos: { 'porcentaje de la empresa': su.pct }, recordar: true } }) && (await esta(q, id)) === 0 && /\$300\.08/.test(llano(await texto(q, '#toast'))), JSON.stringify([su, l && l.args]));
+  });
+  await parte('cambiar el número', async () => {
+    await pon(q, 'cf64_num');
+    const id = G.cf64_num[0].resp.mn1, c = await fila(q, id), bl = c.locator('[data-bn-caja="dim"]'), ASI = '[data-bn-ia-asi]';
+    await di(q, c, 'cf64_num'); const v0 = await ver(bl, ASI);
+    await escribe(q, bl, '70'); const v1 = await ver(bl, ASI);
+    await bl.locator('[data-bn-recordar]').setChecked(false);
+    const n0 = llamadas.length; await toca(q, n0, bl.locator(ASI), 'fn_bandeja_aprobar'); const av = llano(await texto(q, '#toast'));
+    ok('(C-F64) CON EL NÚMERO EN LA FRASE (80 %) sale completa y lista; Edgar lo cambia a 70 ANTES de «Así es» y manda EL SUYO: la tarjeta enseña $84.07 y $36.03, y eso es lo que entra',
+      v0.n === '80' && v0.dice === '$96.08 de la empresa y $24.02 tuyos.' && !v0.apagado && v1.dice === '$84.07 de la empresa y $36.03 tuyos.' && /\$84\.07/.test(v1.t) && !/96\.08/.test(v1.t) && (await esta(q, id)) === 0 && /\$84\.07/.test(av) && /\$36\.03/.test(av), JSON.stringify([v0, v1, av]));
+    await pon(q, 'cf64_ya');
+    const id2 = G.cf64_ya[0].resp.my2, r2 = (await fila(q, id2)).locator('[data-bn-caja="rec"]'), cam = r2.locator('[data-bn-parte-cambio]'), c0 = await cam.isVisible(); await escribe(q, r2, '70'); const w = await ver(r2, '[data-bn-asi]');
+    const c1 = [await cam.isVisible(), await cam.locator('[data-bn-recordar]').isChecked(), await plano(cam)], mc = await cabe(q, `.ct-mov[data-id="${id2}"] [data-bn-caja="rec"]`);
+    await retrato(q, `.ct-mov[data-id="${id2}"]`, 'cf64-390-memoria-cambiada');
+    ok('(C-F64) LO RECORDADO, CAMBIADO: al escribir otro número en la tarjeta que sale de la memoria aparece «Recordarlo», SIN marcar, y dice que entonces el cambio es solo para este cargo; antes de tocarlo no está', !c0 && c1[0] && !c1[1] && /^Recordarlo: lo próximo de .* te lo propongo así Si no lo marcas, el cambio es solo para este cargo\.$/.test(c1[2]) && !mc.length, JSON.stringify([c0, c1, mc]));
+    await cam.locator('[data-bn-recordar]').setChecked(true);
+    const n2 = llamadas.length; await toca(q, n2, r2.locator('[data-bn-asi]'), 'fn_bandeja_hacer'); const l = ultima(n2, 'fn_bandeja_hacer');
+    ok('…y en la tarjeta que viene de la memoria, igual: el 70 escrito viaja SIN los montos de antes y entra $357.00 y $153.00', w.dice === '$357.00 de la empresa y $153.00 tuyos.' && !('empresa' in l.args.p_datos) && !('mio' in l.args.p_datos) && !('pct' in l.args.p_datos) && (await esta(q, id2)) === 0, JSON.stringify([w, l.args]));
+    const mem = await plano(q.locator('#ct-bn-mem')); ok('…y marcado, desde ahora recuerda el 70', l.args.p_opciones.recordar === true && /70 %/.test(mem) && !/60 %/.test(mem), JSON.stringify([l.args.p_opciones, mem.slice(0, 200)]));
+    await pon(q, 'cf64_ya_solo');
+    const id3 = G.cf64_ya_solo[0].resp.my2, r3 = (await fila(q, id3)).locator('[data-bn-caja="rec"]'); await escribe(q, r3, '70');
+    const n3 = llamadas.length; await toca(q, n3, r3.locator('[data-bn-asi]'), 'fn_bandeja_hacer'); const l3 = ultima(n3, 'fn_bandeja_hacer'), mem3 = await plano(q.locator('#ct-bn-mem'));
+    ok('…y sin marcar, el 70 entra en este cargo y lo recordado sigue en 60', l3.args.p_opciones.recordar === false && (await esta(q, id3)) === 0 && /60 %/.test(mem3) && !/70 %/.test(mem3), JSON.stringify([l3.args, mem3.slice(0, 200)]));
+  });
+  // ---- 2. A MANO ----
+  const aMano = async (q, w) => {
+    await pon(q, 'cf64_mano');
+    const id = G.cf64_mano[0].resp.mm1, c = await fila(q, id), b0 = c.locator('[data-bn-parte-abrir]'), bl = c.locator('[data-bn-caja="parte"]'), ASI = '[data-bn-parte-asi]';
+    const t0 = await plano(b0); await b0.click(); await quieto(q); const v0 = await ver(bl, ASI), ayuda = await plano(bl);
+    const ob0 = await bl.locator('[data-bn-parte-obra]').isHidden();
+    ok(`(C-F64) A MANO, a ${w} px: toda tarjeta de un cargo lleva el botón «Parte de la empresa y parte mía»; abre «¿Cuánto es de cada uno? Con un número basta: la app calcula el resto.», con su categoría y la casilla, y «Así es» apagado`,
+      t0 === 'Parte de la empresa y parte mía' && /¿Cuánto es de cada uno\? Con un número basta: la app calcula el resto\. ¿En qué fue la parte de la empresa\?/.test(ayuda) && v0.apagado && /elige la categoría/.test(v0.dice) && ob0 && sinJerga(ayuda), JSON.stringify([t0, v0, ayuda.slice(0, 200)]));
+    await bl.locator('[data-bn-parte-cuenta]').selectOption('5100'); await quieto(q); const ob1 = await bl.locator('[data-bn-parte-obra]').isVisible(), v1 = await ver(bl, ASI);
+    await bl.locator('[data-bn-obra]').selectOption('casa-perez-k3m9'); await quieto(q);
+    await bl.locator('[data-bn-parte-modo][value="dinero tuyo"]').check({ force: true }); await quieto(q); await escribe(q, bl, '121.09'); const v2 = await ver(bl, ASI), m = await cabe(q, `.ct-mov[data-id="${id}"] [data-bn-parte-mano]`);
+    await retrato(q, `.ct-mov[data-id="${id}"]`, `cf64-${w}-a-mano`);
+    ok('…si la categoría lleva obra, la pide; con su parte en dinero la base dice el resto, y nada se sale ni se corta; lo que se toca mide 44 px', ob1 && v1.apagado && /obra/.test(v1.dice) && v2.dice === '$200.00 de la empresa y $121.09 tuyos.' && !v2.apagado && !m.length, JSON.stringify([v1, v2, m]));
+    return { id, bl, ASI };
+  };
+  await parte('a mano', async () => {
+    const { id, bl, ASI } = await aMano(q, 390);
+    const rc = await bl.locator('[data-bn-recordar]').isChecked();
+    const n0 = llamadas.length; await toca(q, n0, bl.locator(ASI), 'fn_bandeja_hacer'); const av = llano(await texto(q, '#toast'));
+    ok('…«Recordarlo» sale SIN marcar en una compra suelta (una compra mezclada no cambia lo que se recuerda de todo un comercio), y «Así es» lo registra por «Más opciones» con sus dos partes', rc === false && cuantas(n0, 'fn_bandeja_hacer') === 1 && (await esta(q, id)) === 0 && /\$200\.00/.test(av) && /\$121\.09/.test(av), JSON.stringify([(ultima(n0, 'fn_bandeja_hacer') || {}).args, av]));
+    // los dos repartos no se abren a la vez, y dónde no sale
+    await pon(q, null);
+    const h = await fila(q, ID.hd1), ab = h.locator('[data-bn-parte-abrir]'), rep = h.locator('[data-bn-caja="rec"] [data-bn-rep-abrir]');
+    await ab.click(); await q.waitForTimeout(150); const a1 = [await h.locator('[data-bn-caja="parte"]').count(), await h.locator('[data-bn-caja="rec"] [data-bn-rep]').isVisible()], pre = [await h.locator('[data-bn-parte-cuenta]').inputValue(), await h.locator('[data-bn-caja="parte"] [data-bn-obra]').inputValue()];
+    await rep.click(); await q.waitForTimeout(150); const a2 = [await h.locator('[data-bn-caja="parte"]').count(), await h.locator('[data-bn-caja="rec"] [data-bn-rep]').isVisible()];
+    await ab.click(); await q.waitForTimeout(150); const a3 = [await h.locator('[data-bn-caja="parte"]').count(), await h.locator('[data-bn-caja="rec"] [data-bn-rep]').isVisible()];
+    await h.locator('[data-bn-parte-no]').click(); const a4 = [await h.locator('[data-bn-caja="parte"]').count(), await ab.getAttribute('aria-expanded')];
+    ok('(C-F64) «Parte de la empresa y parte mía» y «Repartir entre obras» no están abiertos a la vez: abrir uno cierra el otro; la categoría y la obra que la tarjeta ya proponía salen puestas; y «Cancelar» la cierra',
+      JSON.stringify([a1, a2, a3, a4]) === '[[1,false],[0,true],[1,false],[0,"false"]]' && JSON.stringify(pre) === '["5100","casa-perez-k3m9"]', JSON.stringify([a1, a2, a3, a4, pre]));
+    const cuenta = async k => (await fila(q, k)).locator('[data-bn-parte-abrir]').count();
+    const dep = [await cuenta(ID.dp1), await cuenta(ID.in1)], car = [await cuenta(ID.ww1), await cuenta(ID.nf1)];
+    await pon(q, 'sinfoto_mano'); const mo = (Object.entries(G.sinfoto_mano[0].despues.leer.tarjetas || {}).find(([, t]) => t.rec && t.rec.accion === 'gasto' && (t.rec.datos || {}).recibo != null) || [])[0], op = mo && (await esta(q, mo)) ? await cuenta(mo) : 'no está';
+    await pon(q, 'prestamista'); const pr = Object.entries(F19.guiones.prestamista[0].despues.leer.tarjetas || {}).filter(([, t]) => t.sabe === 'prestamista').map(([k]) => k), ps = []; for (const k of pr) if (await esta(q, k)) ps.push(await cuenta(k));
+    ok('…sale en los cargos y NO en un depósito, ni en un cargo que va con su compra de Operaciones, ni en lo que sale hacia un prestamista', JSON.stringify(dep) === '[0,0]' && JSON.stringify(car) === '[1,1]' && op === 0 && ps.length > 0 && ps.every(x => x === 0), JSON.stringify([dep, car, op, ps]));
+  });
+  // ---- 3. LA DUDA, EL TEXTO ENTERO Y EL RECIBO ----
+  await parte('la duda', async () => {
+    await pon(q, 'cf64_duda');
+    const id = G.cf64_duda[0].resp.md2, c = await fila(q, id); await di(q, c, 'cf64_duda');
+    const bs = await c.locator('[data-bn-resp-k]').evaluateAll(x => x.map(e => [e.dataset.bnRespK, e.textContent.trim()])), n0 = llamadas.length;
+    await c.locator('[data-bn-resp-k="compartido"]').click(); await quieto(q); const bl = c.locator('[data-bn-caja="parte"]');
+    await bl.locator('[data-bn-parte-cuenta]').selectOption('6500'); await quieto(q); await escribe(q, bl, '50'); const v = await ver(bl, '[data-bn-parte-asi]');
+    ok('(C-F64) LA FRASE QUE DICE LAS DOS COSAS sin decir que es por partes: la base pregunta, y entre las respuestas está «Parte y parte», que abre la casilla del reparto sin registrar nada', bs.some(x => x[0] === 'compartido' && x[1] === 'Parte y parte') && bs.some(x => x[0] === 'personal/retiro') && !v.apagado && cuantas(n0, 'fn_bandeja_hacer') === 0, JSON.stringify([bs, v]));
+    await pon(q, 'cf64_largo'); const idl = G.cf64_largo[0].resp.ml1, cl = await fila(q, idl); await di(q, cl, 'cf64_largo');
+    const dicho = await plano(cl.locator('[data-bn-ia-dice]')), vis = await cl.locator('[data-bn-ia-dice]').evaluate(e => ({ alto: e.scrollHeight <= e.clientHeight + 1, ancho: e.scrollWidth <= e.clientWidth + 1, clamp: getComputedStyle(e).webkitLineClamp }));
+    await retrato(q, `.ct-mov[data-id="${idl}"]`, 'cf64-390-texto-largo');
+    ok(`(C-F64) LO QUE ESCRIBE LA IA SE VE ENTERO (${C.largo.length} letras, a 390 px): hasta la última palabra, sin puntos ni renglones escondidos`, dicho === 'La IA dice: ' + C.largo && vis.alto && vis.ancho && vis.clamp === 'none', JSON.stringify([dicho.slice(-60), vis]));
+  });
+  await parte('el recibo', async () => {
+    await pon(q, 'cf64_recibo'); b19PasoG('solo'); await ve(q, 'resumen'); await ve(q, 'bandeja');
+    const r = G.cf64_recibo[1].despues.leer.recibos[0], z = q.locator(`[data-bn-recibo="${r.movimiento_id}"]`), t = await plano(z);
+    await retrato(q, `[data-bn-recibo="${r.movimiento_id}"]`, 'cf64-390-recibo');
+    ok('(C-F64) «LLEGÓ SU RECIBO» de un cargo repartido: la franja avisa, antes de tocar, qué pasaría con la parte de Edgar; con sus dos botones de siempre', t.includes(llano(r.otro)) && /tuy/.test(r.otro) && (await z.locator('[data-bn-recibo-op]').count()) === 2 && sinJerga(t), t.slice(0, 700));
+  });
+  await cx.close();
+  // ---- 4. 320 px, iPad y oscuro ----
+  for (const [w, tema] of [[320, 'light'], [390, 'dark'], [820, 'light'], [1180, 'dark']]) await parte(`${w} px ${tema}`, async () => {
+    const z = await abrir(w, { tema });
+    await pon(z.q, 'cf64'); const id = G.cf64[0].resp.mp1, c = await fila(z.q, id); await di(z.q, c, 'cf64'); const bl = c.locator('[data-bn-caja="dim"]'); await escribe(z.q, bl, '60');
+    const m = await cabe(z.q, `.ct-mov[data-id="${id}"] [data-bn-caja="dim"]`), v = await ver(bl, '[data-bn-ia-asi]');
+    await retrato(z.q, `.ct-mov[data-id="${id}"]`, `cf64-${w}-${tema}-propuesta`);
+    ok(`(C-F64) A ${w} px, con el aparato en ${tema === 'dark' ? 'oscuro' : 'claro'}: la propuesta con su casilla cabe entera, nada se corta y todo se toca con el dedo`, !m.length && !v.apagado, JSON.stringify([m, v]));
+    await aMano(z.q, `${w}${tema === 'dark' ? '-oscuro' : ''}`);
+    await z.cx.close();
+  });
+  // ---- 5. VIEJO Y NUEVO ----
+  const de = f => require('child_process').execFileSync('git', ['-C', ROOT, 'show', `6a01f5c:${f}`], { maxBuffer: 1 << 26 }).toString();
+  let vieja = null, cssViejo = null; try { vieja = de('js/conta.js'); cssViejo = de('css/conta.css'); } catch (e) { ok('(C-F64) la pantalla de antes (6a01f5c) sale de git', false, String(e).slice(0, 160)); }
+  if (vieja) await parte('la pantalla de antes con la base de hoy', async () => {
+    const z = await abrir(390, { app: vieja, css: cssViejo }), q = z.q;
+    await pon(q, 'cf64_vieja_num'); let id = G.cf64_vieja_num[0].resp.mv3, c = await fila(q, id); await di(q, c, 'cf64_vieja_num');
+    const t = await plano(c.locator('[data-bn-caja="dim"] [data-bn-t]')), nuevo = await c.locator('[data-bn-parte], [data-bn-parte-abrir]').count();
+    let n0 = llamadas.length; await toca(q, n0, c.locator('[data-bn-ia-asi]'), 'fn_bandeja_aprobar');
+    ok('(C-F64) LA APP DE ANTES CON LA BASE DE HOY, una propuesta COMPLETA: enseña el texto con las dos partes y su «Así es» de siempre la registra bien', /\$96\.08 de la empresa .*\$24\.02 tuyos/.test(t) && nuevo === 0 && (await esta(q, id)) === 0, JSON.stringify([t, (ultima(n0, 'fn_bandeja_aprobar') || {}).args]));
+    await pon(q, 'cf64_vieja'); id = G.cf64_vieja[0].resp.mv2; c = await fila(q, id); await di(q, c, 'cf64_vieja');
+    const bl = c.locator('[data-bn-caja="dim"]'), et = await plano(bl), caja = bl.locator('[data-bn-campo]'); n0 = llamadas.length;
+    await bl.locator('[data-bn-ia-asi]').click(); await q.waitForTimeout(250); const nada = cuantas(n0, 'fn_bandeja_aprobar') === 0 && (await esta(q, id)) === 1;
+    await retrato(q, `.ct-mov[data-id="${id}"]`, 'cf64-390-app-vieja');
+    await caja.fill('60'); await toca(q, n0, bl.locator('[data-bn-ia-asi]'), 'fn_bandeja_aprobar');
+    ok('…y una INCOMPLETA: pinta una caja con el nombre del dato («porcentaje de la empresa»); sin llenarla no registra nada, y con 60 entra con sus dos partes', /porcentaje de la empresa/.test(et) && nada && (await esta(q, id)) === 0 && /\$300\.08/.test(llano(await texto(q, '#toast'))), JSON.stringify([et.slice(0, 200), nada]));
+    await pon(q, 'cf64_duda'); id = G.cf64_duda[0].resp.md2; c = await fila(q, id); await di(q, c, 'cf64_duda');
+    const ks = await c.locator('[data-bn-resp-k]').evaluateAll(x => x.map(e => e.dataset.bnRespK)); ok('…y de las respuestas de la duda descarta «Parte y parte», que no conoce', ks.length > 0 && !ks.includes('compartido'), JSON.stringify(ks));
+    await z.cx.close();
+  });
+  await parte('la app nueva con una base que no lo anuncia', async () => {
+    const foto1 = async (q, k) => { const c = await fila(q, k); return (await c.locator('.ct-mov-det').innerHTML()).replace(/\s+/g, ' '); };
+    const n = await abrir(390), a = vieja ? await abrir(390, { app: vieja }) : null, dist = [], botones = [];
+    for (const k of ['hd1', 'ww1', 'hd3', 'dp1', 'nf1', 'zp1', 'tj1', 'fe1']) {
+      const r = []; for (const z of [n, a].filter(Boolean)) { await pon(z.q, null, () => { B19.sin64 = true; }); r.push(await foto1(z.q, ID[k])); }
+      botones.push(await n.q.locator('[data-bn-parte], [data-bn-parte-abrir]').count()); if (r.length !== 2 || r[0] !== r[1]) dist.push(k);
+    }
+        ok('(C-F64) LA APP NUEVA CON UNA BASE QUE NO LO ANUNCIA (sin la llave y con la marca de antes): ni el botón ni la casilla, y ocho tarjetas distintas salen LETRA POR LETRA como las pinta la app de antes', dist.length === 0 && botones.every(x => x === 0), JSON.stringify([dist, botones]));
+    await n.cx.close(); if (a) await a.cx.close();
+  });
+  estado.c17 = false; estado.c18 = false; b19Reset(); estado.mfaFactores = []; estado.sesionAal = undefined;
+}
+
 // (23-dic, C-F45) «ES MÍO, NO DE LA EMPRESA» EN UN DEPÓSITO, y el retoque de la etiqueta «obra: …» de la tarjeta. La base es la
 // capturada (pantalla-f19.json: los guiones cf45, cf45_exacto, cf45_dimelo y cf45_dev, cada uno en su transacción deshecha; lo que
 // la pantalla manda se compara con lo que f19-capturar.js mandó, F19.cf45.hacer: con otra cosa, la base de mentira no contesta)
@@ -10424,6 +10667,16 @@ async function escenaAncho(b, errs) {
     console.log('pantalla.js · SOLO «es mío, no de la empresa» en un depósito (la lista, la memoria, lo exacto que frena, las respuestas del «Dímelo») y la etiqueta «obra:»\n' + R.join('\n'));
     const malas = R.filter(l => l.startsWith('  ✗')).length;
     console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo C-F45 y la etiqueta «obra:»)');
+    process.exit(malas ? 1 : 0);
+  }
+  // (2-ene-2027) SOLO=cf64: solo el cargo que es parte de la empresa y parte de Edgar (C-F64)
+  if (process.env.SOLO === 'cf64') {
+    await escenaCF64(b, errs);
+    ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
+    await b.close(); srv.close();
+    console.log('pantalla.js · SOLO el cargo que es parte de la empresa y parte de Edgar\n' + R.join('\n'));
+    const malas = R.filter(l => l.startsWith('  ✗')).length;
+    console.log(malas ? `\n${malas} comprobación(es) fallaron` : '\nTodo en orden (solo C-F64)');
     process.exit(malas ? 1 : 0);
   }
   // (23-dic, revisión) SOLO=rev23: solo la casilla de los gastos de Operaciones sin foto y lo demás de la revisión de la pantalla
@@ -17702,6 +17955,8 @@ async function escenaAncho(b, errs) {
   await escenaRev23(b, errs);
   // (24-dic, C-F47 a C-F50) el cargo que es la suma de varios gastos
   await escenaSuma47(b, errs);
+  // (2-ene-2027, C-F64) el cargo que es parte de la empresa y parte de Edgar
+  await escenaCF64(b, errs);
   // (25-dic) las listas con el iPad acostado
   await escenaAncho(b, errs);
   ok('Sin errores de JavaScript en la página', errs.length === 0, errs.join(' | '));
