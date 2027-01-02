@@ -1449,6 +1449,28 @@
       const r = await api(`estimados?select=*&id=eq.${encodeURIComponent(id)}`);
       return Array.isArray(r) && r.length ? r[0] : null;
     },
+    // (v336) el estimado con sus renglones, sus ensambles y las obras que nacieron de él, recién leídos: al tocar «Convertir» o «Añadir»
+    // y otra vez antes de guardar. null si ya no está. Si algo no se puede leer, lanza: no es lo mismo que «no hay».
+    leerEstimadoEntero: async id => {
+      const k = encodeURIComponent(id);
+      const [filas, items, ensambles, obras] = await Promise.all([api(`estimados?select=*&id=eq.${k}`),
+        leer(`estimado_items?select=*&estimado_id=eq.${k}&order=orden`), leer(`estimado_ensambles?select=*&estimado_id=eq.${k}`),
+        leer(`proyectos?select=id,nombre&ref=eq.EST-${k}&order=id`)]);
+      return Array.isArray(filas) && filas.length ? { fila: filas[0], items, ensambles, obras } : null;
+    },
+    // (v336) lo que ya hay guardado de una obra (para no repetir un pago, un punto o el contrato), y los estimados que tiene unidos (para no
+    // tomar por de uno lo que es de otro). null si no está; si no se puede leer, lanza
+    leerObraEntera: async id => {
+      const k = encodeURIComponent(id);
+      const [obras, fin, hitos, puntos, papeles, estimados] = await Promise.all([api(`proyectos?select=id,nombre,ref,horas_estimadas&id=eq.${k}`),
+        api(`finanzas_proyecto?select=contrato,presupuesto_materiales&proyecto_id=eq.${k}`), leer(`hitos?select=id,titulo,monto,orden&proyecto_id=eq.${k}&order=id`),
+        leer(`alcance_puntos?select=id,texto,orden&proyecto_id=eq.${k}&order=id`), leer(`documentos?select=id,url,ruta&proyecto_id=eq.${k}&order=id`),
+        leer(`estimados?select=id,nombre,estado,bid_final,cero_notas&proyecto_id=eq.${k}&order=id`)]);
+      return Array.isArray(obras) && obras.length ? { obra: obras[0], fin: fin[0] || null, hitos, puntos, papeles, estimados } : null;
+    },
+    // (v336) la libreta del guardado a medias (cero_notas.enObra) se escribe solo si la que hay sigue siendo la de la ficha t (null: no hay
+    // ninguna) y el estimado no es ya una obra: de dos aparatos, pasa uno. El otro recibe [] y no toca nada.
+    apuntarEnObra: (id, notas, t) => actualizar(`estimados?id=eq.${encodeURIComponent(id)}&or=(estado.is.null,estado.neq.convertido)&cero_notas->enObra->>t=${t ? "eq." + encodeURIComponent(t) : "is.null"}`, { cero_notas: notas }),
     // (P1, 17/12, rp2) los renglones de la revisión del conteo de un estimado, recién leídos (antes de crear otro)
     itemsRevisionDe: id => leer(`estimado_items?select=id,estimado_id,item,origen&estimado_id=eq.${encodeURIComponent(id)}&origen=eq.revision-conteo`),
     eliminarEstimado: id => api(`estimados?id=eq.${id}`, { metodo: "DELETE" }),
@@ -1652,8 +1674,9 @@
       .then(() => true).catch(() => false),
     // Cambia una casilla de finanzas del proyecto (por ejemplo "cobrado",
     // que es la que cuadra la app con el banco)
-    cambiarFinanzas: (proyectoId, cambios) =>
-      actualizar(`finanzas_proyecto?proyecto_id=eq.${encodeURIComponent(proyectoId)}`, cambios),
+    // (v336) era: el contrato que se leyó. Con él, cambia solo si sigue siendo ese; si otro aparato lo movió, devuelve [] y no toca nada
+    cambiarFinanzas: (proyectoId, cambios, era) =>
+      actualizar(`finanzas_proyecto?proyecto_id=eq.${encodeURIComponent(proyectoId)}${era === undefined ? "" : `&contrato=${era === null ? "is.null" : "eq." + era}`}`, cambios),
     // (9-dic) «Cobrado» de la obra recién leído de la base (el de la pantalla puede ser de antes de
     // que Contabilidad lo subiera). null si no hay fila o no se sabe
     cobradoDeObra: proyectoId =>

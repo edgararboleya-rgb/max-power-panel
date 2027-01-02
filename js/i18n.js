@@ -3174,9 +3174,9 @@
       [/^Estimado congelado — (\$[\d,.]+|\$•••) guardado; si los precios cambian, te digo cuánto se movió$/,
         "Estimate frozen — $1 saved; if prices change, I'll tell you how much it moved"],
       [/^¿Añadir "(.*)" al proyecto "(.*)"\?$/, 'Add "$1" to the project "$2"?'],
-      [/^Sube el contrato en (\$[\d,.]+|\$•••)( \(el número congelado\))?, suma ([\d.]+) h y el material, y crea un hito de pago único por el añadido\.$/, s => {
-        const m = s.match(/en (\S+)( \(el número congelado\))?, suma ([\d.]+) h/);
-        return `It raises the contract by ${m[1]}${m[2] ? " (the frozen number)" : ""}, adds ${m[3]} h and the material, and creates a single payment milestone for the add-on.`; }],
+      [/^Sube el contrato en (\$[\d,.]+|\$•••)( \(el número congelado\))?, suma ([\d.]+) h y el material, y crea un hito de pago único por el añadido\.( El contrato de la obra pasa de (?:\$[\d,.]+|\$•••) a (?:\$[\d,.]+|\$•••)\.)?$/, s => {
+        const m = s.match(/en (\S+)( \(el número congelado\))?, suma ([\d.]+) h/), de = s.match(/ pasa de (\S+) a (\S+)\.$/);
+        return `It raises the contract by ${m[1]}${m[2] ? " (the frozen number)" : ""}, adds ${m[3]} h and the material, and creates a single payment milestone for the add-on.${de ? ` The job's contract goes from ${de[1]} to ${de[2]}.` : ""}`; }],
       [/^Añadido al proyecto ✓ — contrato ahora (\$[\d,.]+|\$•••)$/, "Added to the project ✓ — contract now $1"],
       [/^¿Convierto con la regla de respaldo \((.+)\)\?$/, "Convert with the fallback rule ($1)?"],
       [/^¿Convertir "(.*)" en proyecto\?$/, 'Convert "$1" to a project?'],
@@ -5380,8 +5380,21 @@
     "Comprobando…": "Checking…", "La IA no contestó a tiempo.": "The AI didn't answer in time.",
     "Está tardando en guardar. Si no termina, recarga la página y mira si ya quedó guardado antes de repetirlo.":
       "Saving is taking a while. If it doesn't finish, reload the page and check if it was saved before doing it again.",
-    "Ya se sumó a la obra, pero el estimado no quedó marcado como convertido: no lo añadas otra vez.":
-      "It was added to the job, but the estimate wasn't marked as converted: don't add it again.",
+    // (v336) un guardado cortado se termina, no se repite; y «Convertir» relee el estimado
+    "Se está guardando en otro aparato, o se cortó hace un momento. Espera dos minutos y tócalo otra vez.":
+      "It's being saved on another device, or it was cut off a moment ago. Wait two minutes and tap it again.",
+    "El guardado se cortó hace un momento y lo último puede estar llegando. Espera medio minuto y tócalo otra vez.":
+      "Saving was cut off a moment ago and the last part may still be arriving. Wait half a minute and tap it again.",
+    "Ojo: no se pudo comprobar si este estimado cambió en otro aparato.": "Heads up: couldn't check if this estimate changed on another device.",
+    "se cortó la señal": "the signal was lost", "el contrato de la obra cambió mientras tanto": "the job's contract changed in the meantime",
+    "¿Abrir la obra?": "Open the job?", "Terminar": "Finish", "Sí, ya los lleva": "Yes, it's already included", "No los lleva": "It's not included", "Enlazarla y abrirla": "Link it and open it",
+    "¿Terminarlo? No se suma otra vez.": "Finish it? It won't be added again.",
+    "¿Enlazarla y abrirla? La obra no cambia: si le falta algo, ponlo en ella.": "Link it and open it? The job doesn't change: if something is missing, add it there.",
+    "Ojo: el contrato de la obra cambió mientras tanto.": "Heads up: the job's contract changed in the meantime.",
+    "Ojo: las horas de la obra cambiaron después del corte. Revísalas: pueden no llevar las de este estimado.":
+      "Heads up: the job's hours changed after the cut-off. Check them: they may not include this estimate's.",
+    "Ojo: los pagos de la obra cambiaron después del corte y no se pone ninguno más. Revísalos: puede faltar alguno.":
+      "Heads up: the job's payments changed after the cut-off and no more are added. Check them: one may be missing.",
     "Ojo: no se pudo comprobar si el cliente ya tiene una propuesta con otro precio.": "Heads up: couldn't check if the client already has a proposal with a different price.",
     "Lo que cambia son sus couplings.": "What changes is its couplings.",
     "Ya es una obra: esto es solo para que lo veas.": "It's already a job: this is just for you to see.",
@@ -5395,6 +5408,14 @@
     const cod = n => `${n} ${n === "1" ? "elbow" : "elbows"}`, tir = n => `${n} ${n === "1" ? "run" : "runs"}`;
     const VISTAS = String.raw`(\d+) codos? en (\d+) tiradas?`, MAS = String.raw`\+(\d+) codos?( · bid \$[\d,.]+ → \$[\d,.]+ \([+−]\$[\d,.]+\))?`;
     const con = (re, f) => [re, s => f(s.match(re))];
+    // «el contrato, 2 pagos y 1 adjunto» (convLista), y por qué se cortó
+    const COSA = { "la obra": "the job", "el contrato": "the contract", "las horas": "the hours", "marcar el estimado como convertido": "marking the estimate as converted",
+      pago: "payment", pagos: "payments", "punto del alcance": "scope item", "puntos del alcance": "scope items", adjunto: "attachment", adjuntos: "attachments" };
+    const lista = t => t.replace(/, | y /g, x => x === ", " ? "|, |" : "| and |").split("|").map(x => { const n = x.match(/^(\d+) (.+)$/); return n ? `${n[1]} ${COSA[n[2]] || n[2]}` : COSA[x] || x; }).join("");
+    const porque = t => buscar(t) || t;
+    // «En el estimado, toca «…» otra vez…» (convFallo)
+    const toca = t => `${t.startsWith("Espera") ? "Wait half a minute and, in the estimate," : "In the estimate,"} tap “${/«Incluir/.test(t) ? "Add to the project" : "Convert to a project"}” again${
+      / para marcarlo/.test(t) ? " to mark it: it won't be added twice." : ": only what's missing gets done, nothing is repeated."}`;
     // «la propuesta que ya…» (propuestaMandada)
     const quien = q => (q.startsWith("mandaste") ? "you already sent" : q.startsWith("eligió") ? "the client already chose" : "the client already signed") + (q.endsWith("(está vencida)") ? " (it's expired)" : "");
     REGLAS.push(
@@ -5422,6 +5443,40 @@
         "Heads up: the screen shows $1, but the contract uses the number saved earlier, $2. If you want the one on screen, cancel and tap “Freeze” first."],
       con(/^Ojo: la propuesta que ya ((?:mandaste|eligió el cliente|firmó el cliente)(?: \(está vencida\))?) es de (\$[\d,.]+(?: \/ \$[\d,.]+)*), pero (el contrato|lo añadido) va con (\$[\d,.]+)\.( No se pudo comprobar si cambió después\.)?$/,
         m => `Heads up: the proposal ${quien(m[1])} is for ${m[2]}, but the ${m[3] === "el contrato" ? "contract" : "add-on"} uses ${m[4]}.${m[5] ? " Couldn't check if it changed since then." : ""}`),
+      // (v336) «Convertir» y «Añadir»: lo que cambió, lo que se quedó a medias y lo que falta
+      con(/^Ojo: este estimado cambió después de abrir esta pantalla(?:: aquí salía (\$[\d,.]+))?\.$/,
+        m => `Heads up: this estimate changed after you opened this screen${m[1] ? `: it showed ${m[1]} here` : ""}.`),
+      [/^"(.*)" ya se convirtió: está en la obra "(.*)"\. No se guarda otra vez\.$/, 'This estimate, "$1", was already converted: it\'s in the job "$2". It isn\'t saved again.'],
+      [/^Ojo: esa obra ya tiene un pago «Añadido — (.*)» de (\$[\d,.]+)\. Si es este mismo, cancela: se sumaría dos veces\.$/,
+        "Heads up: that job already has a payment “Añadido — $1” for $2. If it's this same one, cancel: it would be added twice."],
+      [/^Ojo: el estimado cambió después del corte y ahora da (\$[\d,.]+)\. Lo que se termina es lo que aceptaste\.$/,
+        "Heads up: the estimate changed after the cut-off and now gives $1. What gets finished is what you accepted."],
+      con(/^"(.*)" se quedó a medias en la obra "(.*)": el contrato ya subió (\$[\d,.]+) y ahora es de (\$[\d,.]+), pero falta: (.+)\.$/,
+        m => `"${m[1]}" was left half-saved in the job "${m[2]}": the contract already went up ${m[3]} and is now ${m[4]}, but this is missing: ${lista(m[5])}.`),
+      con(/^"(.*)" se quedó a medias en la obra "(.*)" y falta: (.+)\.$/, m => `"${m[1]}" was left half-saved in the job "${m[2]}" and this is missing: ${lista(m[3])}.`),
+      [/^¿Terminarlo\? El contrato de la obra pasa de (\$[\d,.]+) a (\$[\d,.]+)\.$/, "Finish it? The job's contract goes from $1 to $2."],
+      [/^Un guardado de este estimado se cortó\. Toca «Incluir al proyecto» para terminarlo: no se repite nada\.$/, "Saving this estimate was cut off. Tap “Add to the project” to finish it: nothing is repeated."],
+      [/^Un guardado de este estimado se cortó\. Toca «Convertir en proyecto» para terminarlo: no se repite nada\.$/, "Saving this estimate was cut off. Tap “Convert to a project” to finish it: nothing is repeated."],
+      con(/^La obra "(.*)" se quedó a medias: ya está creada, pero falta: (.+)\.$/, m => `The job "${m[1]}" was left half-saved: it's already created, but this is missing: ${lista(m[2])}.`),
+      [/^¿Terminarla\? No se crea otra: su contrato es de (\$[\d,.]+)\.$/, "Finish it? Another one isn't created: its contract is $1."],
+      [/^El guardado de "(.*)" se cortó, y no se sabe si el contrato de "(.*)" ya lleva sus (\$[\d,.]+): era de (\$[\d,.]+) y ahora es de (\$[\d,.]+)\.$/,
+        'Saving "$1" was cut off, and we can\'t tell if the contract of "$2" already includes its $3: it was $4 and now it\'s $5.'],
+      con(/^¿Ya los lleva\? Si no lo sabes, cancela y mira la obra\. Falta además: (.+)\.$/,
+        m => `Is it already included? If you don't know, cancel and check the job. This is also missing: ${lista(m[1])}.`),
+      con(/^Ya hay una obra hecha con este estimado: "(.*)", con contrato (\$[\d,.]+) y (\d+) pagos?\. No se crea otra\.$/,
+        m => `There's already a job made from this estimate: "${m[1]}", with contract ${m[2]} and ${m[3]} ${m[3] === "1" ? "payment" : "payments"}. Another one isn't created.`),
+      [/^Ojo: el estimado da ahora (\$[\d,.]+), no lo del contrato de la obra\. Cada uno se queda con su número\.$/,
+        "Heads up: the estimate now gives $1, not the amount in the job's contract. Each one keeps its own number."],
+      con(/^Ya hay (\d+) obras hechas con este estimado: (.*)\. No se crea otra: mira cuál está completa antes de borrar la que sobra, y tócalo otra vez\.$/,
+        m => `There are already ${m[1]} jobs made from this estimate: ${m[2].replace(/\(contrato (\$[\d,.]+) y (\d+) pagos?\)/g, (_, c, n) => `(contract ${c} and ${n} ${n === "1" ? "payment" : "payments"})`)}. Another one isn't created: check which one is complete before deleting the extra one, and tap it again.`),
+      [/^Estimado enlazado a su obra ✓ — contrato (\$[\d,.]+)$/, "Estimate linked to its job ✓ — contract $1"],
+      [/^Proyecto creado ✓ — contrato (\$[\d,.]+)\. Revisa sus pagos: puede faltar alguno\.$/, "Project created ✓ — contract $1. Check its payments: one may be missing."],
+      con(/^No se pudo terminar: (.+)\. (?:La obra "(.*)" ya está creada, pero|"(.*)" se quedó a medias en la obra "(.*)"(?: y|: el contrato ya subió a (\$[\d,.]+), pero)) falta: (.+)\. ((?:Espera|En) .+)$/,
+        m => `Couldn't finish: ${porque(m[1])}. ${m[2] !== undefined ? `The job "${m[2]}" is already created, but` : `"${m[3]}" was left half-saved in the job "${m[4]}"${m[5] ? `: the contract already went up to ${m[5]}, but` : " and"}`} this is missing: ${lista(m[6])}. ${toca(m[7])}`),
+      con(/^No se pudo terminar de guardar "(.*)" \((.+)\) ni comprobar qué quedó\. (?:Ya se guardó: (.+)|Puede que una parte sí)\. Mira la obra antes de repetirlo\. ((?:Espera|En) .+)$/,
+        m => `Couldn't finish saving "${m[1]}" (${porque(m[2])}) or check what was left. ${m[3] ? `Already saved: ${lista(m[3])}` : "Part of it may have been saved"}. Check the job before doing it again. ${toca(m[4])}`),
+      con(/^"(.*)" ya se sumó a la obra "(.*)", pero no quedó marcado como convertido\. ((?:Espera|En) .+)$/,
+        m => `"${m[1]}" was added to the job "${m[2]}", but it wasn't marked as converted. ${toca(m[3])}`),
       con(/^Las vueltas de (.+?)(?: de la partida (.+))? que mandó Planos no cuadran con sus tiradas: esas tiradas van con la regla fija\.$/,
         m => `The bends of ${m[1]}${m[2] ? ` in line item ${m[2]}` : ""} sent by Planos do not match its runs: those runs use the fixed rule.`)
     );

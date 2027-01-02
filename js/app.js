@@ -213,7 +213,7 @@
   // ---------- Avisos de error / carga ----------
   // (O-D13) EL AVISO ROJO NO SE VA SOLO. Un error se queda en pantalla hasta tocar «Entendido»: quien guarda con prisa (o con
   // guantes) no se queda creyendo que algo se guardó cuando no se guardó. Los verdes siguen yéndose solos.
-  //  · NADA quita un rojo salvo su botón. Si mientras tanto llega un verde («Guardado ✓»), sale el primero, encima del rojo, sus
+  //  · NADA quita un rojo salvo su botón (o avisoRojoFuera, cuando lo que avisaba ya pasó). Si mientras tanto llega un verde («Guardado ✓»), sale el primero, encima del rojo, sus
   //    segundos y se va él solo; si llega otro error, se ven todos (la lista se desliza si son muchos). Así, quien falla una tarea y con prisa guarda bien la
   //    siguiente no se queda solo con el «Guardado ✓».
   //  · Con una ventana abierta encima (un <dialog> modal), el rojo se pinta DENTRO de ella (fuera no se podría tocar) y ARRIBA,
@@ -249,6 +249,18 @@
     if (!$t) return;
     clearTimeout($t._timer);
     if ($t._rojos.length && !$t.hidden) { $t._verde = ""; avisoRojoPintar(); } else $t.hidden = true;
+  }
+  // (v336) Quita UN rojo, por su texto: el que avisaba de una espera que ya terminó. Los otros rojos, el verde y un «Deshacer» se quedan
+  function avisoRojoFuera(msg) {
+    const $t = $aviso;
+    if (!$t || !$t._rojos.includes(msg)) return;
+    $t._rojos = $t._rojos.filter(x => x !== msg);
+    if ($t.hidden) return;
+    if ($t._rojos.length) { avisoRojoPintar(); return; }
+    const deshacer = $t.querySelector(".toast-deshacer");
+    if (!deshacer && !$t._verde) { avisoVaciar(); return; }
+    $t.className = "toast"; $t.removeAttribute("role"); $t.textContent = $t._verde;
+    if (deshacer) $t.appendChild(deshacer);
   }
   // Un fallo de carga que nadie pidió (con mala señal, los papeles o las fotos): se va solo, como siempre. No sale encima de otro aviso
   // (el «quedó guardado» de las horas importa más), ni si la franja «Sin señal» ya lo está diciendo.
@@ -8588,12 +8600,16 @@ function esFalloDeRed(err) {
   const parrafos = m => String(m ?? "").split(/\n{2,}/).map(t => `<p style="margin:0">${esc(t).replace(/\n/g, "<br>")}</p>`).join("");
   // (O-F51) alAbrir: para una ventana con botones propios por dentro; ella decide qué se enfoca (en el teléfono, enfocar una fecha
   // abre su rueda y tapa lo que hay que leer)
-  function ventana({ cuerpo, botones, alCerrar, alAbrir }) {
+  // espera: sale en el sitio de otra que se acaba de aceptar. Durante un segundo solo hace caso a «Cancelar»: el segundo toque del dedo la
+  // aceptaba sin haberla leído
+  function ventana({ cuerpo, botones, alCerrar, alAbrir, espera }) {
     const dlg = document.createElement("dialog");
     dlg.className = "modal ventana-app";
     dlg.innerHTML = `<form method="dialog" class="modal-form" style="gap:.8rem">${cuerpo}
         <div class="modal-botones">${botones}</div></form>`;
     document.body.appendChild(dlg);
+    const lista = Date.now() + 1000;
+    if (espera) dlg.querySelector("form").addEventListener("submit", ev => { if (ev.submitter && ev.submitter.value && Date.now() < lista) ev.preventDefault(); });
     dlg.addEventListener("cancel", ev => { ev.preventDefault(); dlg.close(""); });
     dlg.addEventListener("close", () => { const v = dlg.returnValue; const leido = alCerrar ? alCerrar(dlg, v) : v; dlg.remove(); dlg._resolver(leido); });
     dlg.showModal();
@@ -8602,6 +8618,7 @@ function esFalloDeRed(err) {
     if (primero) { primero.focus(); if (primero.select) primero.select(); }
     return new Promise(res => { dlg._resolver = res; });
   }
+  // (v336) otra: un tercer botón, que devuelve "otra". espera: ver ventana()
   function confirmar(mensaje, opciones) {
     if (dialogosNativos()) return Promise.resolve(confirm(mensaje));
     const o = opciones || {};
@@ -8609,8 +8626,10 @@ function esFalloDeRed(err) {
     return ventana({
       cuerpo: `<div class="ventana-texto">${parrafos(mensaje)}</div>`,
       botones: `<button type="submit" class="accion secundaria" value="${o.cerrar === null ? "no" : ""}">${esc(o.no || "Cancelar")}</button>
+                ${o.otra ? `<button type="submit" class="accion secundaria" value="otra">${esc(o.otra)}</button>` : ""}
                 <button type="submit" class="accion${o.peligro ? " peligro" : ""}" value="si" autofocus>${esc(o.si || "Aceptar")}</button>`,
-      alCerrar: (dlg, v) => v === "si" || (o.cerrar === null && v !== "no" ? null : false),
+      alCerrar: (dlg, v) => v === "otra" ? v : v === "si" || (o.cerrar === null && v !== "no" ? null : false),
+      espera: o.espera,
     });
   }
   function pedirDato(mensaje, valor, opciones) {
@@ -13775,10 +13794,10 @@ function esFalloDeRed(err) {
       } catch (e) { avisar("No se pudo subir: " + e.message + " — prueba con el enlace de Drive", true); bt.disabled = false; bt.textContent = "Adjuntar"; }
     });
   }
-  // al convertir: los adjuntos pasan a los documentos del proyecto
-  async function adjuntosAlProyecto(est, proyectoId) {
+  // al convertir: los adjuntos pasan a los documentos del proyecto (lista: los que falten, si se está terminando un guardado cortado)
+  async function adjuntosAlProyecto(est, proyectoId, lista) {
     let n = 0;
-    for (const a of adjuntosDe(est)) {
+    for (const a of lista || adjuntosDe(est)) {
       try { await DB.crearDocumento({ proyecto_id: proyectoId, clase: "doc", titulo: a.titulo || "Documento del estimado", url: a.url || null, ruta: a.ruta || null, estado: null }); n++; }
       catch (e) { /* uno que no pasa no para la conversión: se avisa abajo */ }
     }
@@ -15399,7 +15418,12 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   /* la pantalla pudo repintarse mientras tanto: se mira siempre el botón que hay ahora. Mientras dice otra cosa guarda su tamaño: con el
      texto corto se encogía, la fila se corría y el segundo toque del dedo caía en el botón de al lado («Armar propuesta», «Pasarlo a…») */
   function convPinta() {
-    const b = $("btn-est-convertir"), dice = convDice();
+    const b = $("btn-est-convertir"), dice = convDice(), nota = $("est-a-medias");
+    if (nota) {   // (v336) un guardado de este estimado se cortó: lo dice encima del botón
+      const e = (estData.estimados || []).find(x => x.id === estimadoActivo), L = ((e || {}).cero_notas || {}).enObra;
+      nota.hidden = !L || convOcupada(L);
+      if (L) nota.textContent = `Un guardado de este estimado se cortó. Toca «${convBoton(e, L)}» para terminarlo: no se repite nada.`;
+    }
     if (!b || (!dice && !b.disabled)) return;
     if (!b.disabled) { const t = getComputedStyle(b); b.dataset.txt = b.textContent; b.style.minWidth = t.width; b.style.minHeight = t.height; }
     b.disabled = !!dice;
@@ -15408,6 +15432,424 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   }
   // espera a la red con un tope: pasado, sigue como si hubiera fallado
   const conTope = (promesa, ms, dice) => Promise.race([promesa, new Promise((_, no) => setTimeout(() => no(new Error(dice)), ms))]);
+
+  /* ---------- (v336) LA LIBRETA: UN GUARDADO CORTADO SE TERMINA, NO SE REPITE ----------
+     «Convertir» y «Añadir» son muchas escrituras seguidas. Si una fallaba y se tocaba otra vez, se hacían todas de nuevo: dos obras, o el
+     contrato subido dos veces. Ahora, antes de la primera, se apunta en el propio estimado (cero_notas.enObra, junto a sus otras notas) lo
+     que se va a guardar; la última escritura, la que lo marca convertido, la quita. Al tocar otra vez —aquí, al recargar o en otro
+     aparato— se lee la libreta, se mira en la base qué llegó y se hace solo lo que falta. Lleva:
+       t       ficha al azar. Se escribe solo si la de la base es la que se leyó: de dos aparatos pasa uno.
+       cuando  la última vez que alguien estaba guardando con ella; 0 si se cortó y dio tiempo a decirlo.
+       obra    su id, decidido antes de crearla: aunque llegue tarde, no puede haber dos con el mismo.
+       suma    si es «Añadir»; antes: cómo estaba esa obra (contrato, material, horas, y su último pago y punto; otros: lo que su contrato ya
+               llevaba de otros añadidos con el pago por llegar; medias: de cuántos otros a medias no se sabía si ya lo habían subido;
+               hechos: los estimados que ya tenían su pago).
+       subio, pago: el contrato ya subió lo suyo, y el id de su pago. Se apuntan según se guardan, y el pago no se manda sin haber apuntado
+               lo primero: sin subio, ningún pago de la obra es el suyo.
+       bid, horas, material, hitos, puntos, foto: lo que se aceptó. enlaza: solo unir el estimado a una obra que ya estaba hecha. */
+  const CONV_TARDA = "Está tardando en guardar. Si no termina, recarga la página y mira si ya quedó guardado antes de repetirlo.";
+  const CONV_OTRO = "Se está guardando en otro aparato, o se cortó hace un momento. Espera dos minutos y tócalo otra vez.";
+  const CONV_LLEGA = "El guardado se cortó hace un momento y lo último puede estar llegando. Espera medio minuto y tócalo otra vez.";
+  const CONV_NOTA = `<p class="modal-nota" id="est-a-medias" style="margin:0;flex:1 1 100%" hidden></p>`;
+  // cómo se llama el botón (en los de MEP dice siempre «Convertir»)
+  const convBoton = (est, L) => L.suma && !esMEP(est) ? "Incluir al proyecto" : "Convertir en proyecto";
+  // el último rojo de estos botones, por estimado: al tocar otra vez se quita, que lo que dice ya no es lo de ahora
+  const convRojo = new Map();
+  const convAvisa = (id, msg) => { convRojo.set(id, msg); avisar(msg, true); };
+  /* Las fichas de esta pestaña, también después de recargarla, con lo que hay que esperar para seguir con ellas: nada si aquí se vio que
+     falló; medio minuto si se recargó en medio (lo último que se mandó puede estar llegando); las de otro aparato, minuto y medio. */
+  let convFichas = {};
+  try { convFichas = JSON.parse(sessionStorage.getItem("mxp_en_obra")) || {}; } catch { /* sin memoria: se espera como si fuera de otro */ }
+  const convAnota = (t, ms) => { convFichas[t] = ms; try { sessionStorage.setItem("mxp_en_obra", JSON.stringify(convFichas)); } catch { /* vale para esta página */ } };
+  const convOcupada = L => !!L && !!L.cuando && Math.abs(Date.now() - L.cuando) < (convFichas[L.t] ?? 90000);
+  // «el contrato, 2 pagos y 1 adjunto»
+  function convLista(x) {
+    const n = (k, uno, varios) => x[k] ? `${Number(x[k])} ${Number(x[k]) === 1 ? uno : varios}` : "";
+    const l = [x.obra && "la obra", x.contrato && "el contrato", x.horas && "las horas", n("hitos", "pago", "pagos"), n("puntos", "punto del alcance", "puntos del alcance"),
+      n("adjuntos", "adjunto", "adjuntos"), x.marcar && "marcar el estimado como convertido"].filter(Boolean);
+    return l.length > 1 ? l.slice(0, -1).join(", ") + " y " + l[l.length - 1] : l[0] || "";
+  }
+  const convSinPasar = (est, o) => adjuntosDe(est).filter(a => !o || !o.papeles.some(p => (a.ruta && p.ruta === a.ruta) || (a.url && p.url === a.url)));
+  // cómo queda la obra al sumarle lo añadido
+  const convSube = L => ({ contrato: r2e27((Number(L.antes.contrato) || 0) + L.bid), presupuesto_materiales: r2e27((Number(L.antes.material) || 0) + L.material) });
+  /* Y sus horas. OJO, así desde antes de la v332: las del añadido se PONEN, no se suman a las que la obra tenía (la pregunta dice «suma»).
+     Aquí no se cambió, para que lo guardado siga igual. Si se decide sumarlas, es solo esto: r2e27((Number(L.antes.horas) || 0) + L.horas) */
+  const convHoras = L => L.horas;
+  // los otros estimados que se quedaron a medias al añadirse a esta misma obra
+  const convMedias = (o, id) => o.estimados.filter(e => { const n = (e.cero_notas || {}).enObra; return e.id !== id && e.estado !== "convertido" && n && n.suma && n.obra === o.obra.id; });
+  const convIgual = (x, y) => Math.abs((Number(x) || 0) - (Number(y) || 0)) < 0.005;
+  // los otros que ya se añadieron a esta obra con ese título en su pago (el que la creó no cuenta: no tiene pago de añadido)
+  const convGemelos = (o, id, titulo) => o.estimados.filter(e => e.id !== id && e.estado === "convertido" && `EST-${e.id}` !== o.obra.ref && `Añadido — ${e.nombre}` === titulo);
+  /* El pago de un «Añadir» (L, la libreta del estimado id), o null si no está. Lo dice su id. Si se mandó y no se supo su id, se busca por el
+     título y el precio entre los de después, quitando los de otros iguales: si son iguales, da lo mismo cuál es de quién */
+  function convPagoDe(L, o, id) {
+    if (L.pago) return o.hitos.find(h => h.id === L.pago) || null;
+    if (!L.subio) return null;
+    const a = L.antes || { hito: 0 }, titulo = L.hitos[0].titulo, conId = convMedias(o, id).map(e => e.cero_notas.enObra.pago);
+    const suyos = convGemelos(o, id, titulo).filter(e => convIgual(e.bid_final, L.bid) && !(a.hechos || []).includes(e.id)).length;
+    return o.hitos.filter(h => h.id > a.hito && h.titulo === titulo && convIgual(h.monto, L.bid) && !conId.includes(h.id))[suyos] || null;
+  }
+  // los pagos de otros añadidos puestos después del pago número «desde», y lo que el contrato lleva por ellos: con los que ya subieron y aún no lo tienen
+  const convAjenos = (o, desde, pago) => o.hitos.filter(h => h.id > desde && h !== pago && /^Añadido — /.test(h.titulo));
+  const convOtros = (o, id, desde, pago) => convAjenos(o, desde, pago).reduce((n, h) => n + (Number(h.monto) || 0), 0)
+    + convMedias(o, id).map(e => e.cero_notas.enObra.subio && !convPagoDe(e.cero_notas.enObra, o, e.id) ? e.cero_notas.enObra.bid : 0).reduce((n, x) => n + x, 0);
+  // de los otros a medias, de cuántos no se sabe si el contrato de ahora ya lleva lo suyo
+  const convDudosos = (o, id) => convMedias(o, id).filter(e => !e.cero_notas.enObra.subio && !convFalta(e.cero_notas.enObra, o, e.id).contrato).length;
+  /* Lo que falta de una libreta (la del estimado id), mirando la obra como está en la base (o: null si no está). Los pasos van siempre en el
+     mismo orden: si llegó uno, llegaron todos los de antes. nada: no llegó ninguno, se empieza de nuevo. duda: no se sabe si el contrato de la
+     obra lleva lo suyo (lo movió alguien): no se suma solo, se pregunta. no: ya se preguntó, y no los lleva. horasOtras, pagosOtros: alguien
+     cambió las horas o los pagos después del corte, y los que faltaban no se ponen. */
+  function convFalta(L, o, id, no) {
+    const r = { nada: !o, obra: !o && !L.suma, contrato: true, horas: !!L.suma, adjuntos: true, hitos: L.hitos, puntos: L.puntos, duda: false, horasOtras: false, pagosOtros: false };
+    if (!o) return r;
+    if (L.enlaza) return Object.assign(r, { contrato: false, horas: false, adjuntos: false, hitos: [], puntos: [] });
+    const a = L.antes || { hito: 0, punto: 0 }, igual = convIgual;
+    const pagos = o.hitos.filter(h => h.id > a.hito), ps = o.puntos.filter(p => p.id > a.punto);
+    const hasta = (lista, esta) => lista.reduce((n, x, i) => esta(x) ? i + 1 : n, 0);
+    const conSuTexto = hasta(L.puntos, p => ps.some(x => x.texto === p.texto && Number(x.orden) === p.orden));
+    if (!L.suma) {
+      const mio = (h, x) => x.titulo === h.titulo && Number(x.orden) === h.orden;
+      // en una obra recién hecha, un pago que no es de estos lo puso alguien después (a mano, o al armar el contrato): no se añade ninguno más
+      const van = conSuTexto ? L.hitos.length : hasta(L.hitos, h => pagos.some(x => mio(h, x))), otro = pagos.some(x => !L.hitos.some(h => mio(h, x))), nh = otro ? L.hitos.length : van;
+      // la fila de dinero puede estar sin contrato: nace también al ponerle a la obra su presupuesto de material
+      return Object.assign(r, { hitos: L.hitos.slice(nh), puntos: L.puntos.slice(conSuTexto), adjuntos: !nh && !conSuTexto, contrato: !o.fin || (o.fin.contrato ?? null) === null, pagosOtros: otro && van < nh });
+    }
+    /* «Añadir»: a la misma obra se le pudo añadir OTRO estimado después del corte, con el mismo nombre, el mismo precio o la misma receta. Si el
+       contrato subió por este lo dice su libreta (subio). Si no lo dice, el corte fue justo ahí: se echa la cuenta con lo que pusieron los otros. */
+    const medias = convMedias(o, id), pago = convPagoDe(L, o, id), nh = pago ? 1 : 0, np = nh ? conSuTexto : 0;   // un punto igual no dice que el pago esté
+    const otros = convOtros(o, id, a.hito, pago), hoy = o.fin || {}, hay = Number(hoy.contrato) || 0;
+    const sinEl = (Number(a.contrato) || 0) - (Number(a.otros) || 0) + otros;   // lo que daría el contrato de la obra sin este añadido
+    // el material sube con el contrato. Si hay otro añadido por medio, hecho o a medias, él solo no dice nada
+    const suMaterial = !convAjenos(o, a.hito, pago).length && L.material > 0 && igual(hoy.presupuesto_materiales, (Number(a.material) || 0) + L.material), material = suMaterial && !medias.length;
+    const horas = o.obra.horas_estimadas, hv = convHoras(L);
+    // otro a medias del mismo precio, sin su pago todavía: si el contrato subió, no se sabe por cuál (con el mismo material da igual: para el que quede, no subió)
+    const dudoso = !suMaterial && medias.some(e => !e.cero_notas.enObra.pago && igual(e.cero_notas.enObra.bid, L.bid));
+    // si el contrato es justo el de sin él, no lo lleva, aunque algo suyo sí esté: lo que se subió se volvió a bajar. Con otro añadido por
+    // medio no es seguro (si ya estaba a medias, el contrato pudo subir antes de esta libreta y su pago llegar después). Y si no se ha movido, tampoco
+    const quieto = igual(hay, a.contrato), baja = L.bid && (igual(hay, sinEl) || (quieto && !L.subio && !nh && !igual(hay, sinEl + L.bid)));
+    const raro = baja && !quieto && (L.subio || nh || a.medias);
+    const ya = !raro && (L.subio || (L.bid && !dudoso && igual(hay, sinEl + L.bid)) || material);
+    const sin = L.bid ? !!(baja && !raro) || (no && !ya) : !ya;
+    Object.assign(r, { contrato: sin, nada: sin && !nh, duda: !sin && !ya, hitos: L.hitos.slice(nh), puntos: L.puntos.slice(np), adjuntos: sin || !nh, horas: (sin || !nh) && !igual(horas, hv) });
+    if (nh) r.pago = pago.id;
+    // de dónde sale si hay que subirlo ahora (material: si el de la obra ya lo lleva, no se suma otra vez)
+    if (sin) r.antes = { fin: !!o.fin, contrato: hoy.contrato ?? null, otros, material: material ? a.material : hoy.presupuesto_materiales ?? null };
+    if (!r.nada && r.horas && !igual(horas, a.horas)) { r.horas = false; r.horasOtras = true; }   // las cambió alguien: tampoco se suman solas
+    return r;
+  }
+  /* Lo que hay AHORA en la base: el estimado (fila, items, ensambles), su libreta y lo que le falta (sigue, falta), la obra que le toca (o)
+     o la que ya se hizo con él sin libreta, con una versión de antes (vieja, varias). Si algo no se puede leer, lanza. no: ver convFalta;
+     mia: la libreta con la que aquí se estaba guardando, que puede saber algo que no llegó a apuntarse */
+  async function convLee(id, no, mia) {
+    const b = await DB.leerEstimadoEntero(id);
+    if (!b) return { fila: null };
+    const nota = (b.fila.cero_notas || {}).enObra, L = nota && nota.t && nota.obra ? (mia && mia.t === nota.t ? mia : nota) : null, lee = x => x ? DB.leerObraEntera(x) : null;
+    b.L = L;
+    if (b.fila.estado !== "convertido" && L) {
+      b.o = await lee(L.obra);
+      b.falta = convFalta(L, b.o, id, no);
+      if (!b.falta.nada) { b.sigue = true; return b; }
+    }
+    b.o = await lee(b.fila.proyecto_id);
+    if (b.fila.estado === "convertido" || b.o) return b;
+    if (b.obras.length === 1) b.vieja = await lee(b.obras[0].id);
+    else if (b.obras.length) b.varias = (await Promise.all(b.obras.map(x => lee(x.id)))).filter(Boolean);
+    return b;
+  }
+  // «contrato $1,000.00 y 3 pagos»: para saber cuál es cada obra, que pueden llamarse igual
+  const convTiene = o => `contrato ${fmt(Number((o.fin || {}).contrato) || 0)} y ${o.hitos.length} ${o.hitos.length === 1 ? "pago" : "pagos"}`;
+  /* Hace una cuenta (sin esperas) con lo leído de la base en vez de lo de la memoria, que se queda como está: si cambiara sin repintar, los
+     botones que se ven trabajarían con otros datos («Congelar» pisaba el número de otro aparato, y la basura de un renglón borraba otro). */
+  function convCon(id, b, cuenta) {
+    const era = estData, otros = l => (l || []).filter(x => x.estimado_id !== id), mio = (era.estimados || []).find(x => x.id === id);
+    const e = Object.assign({}, mio, b.fila, { estado: b.fila.estado || "borrador", modo: b.fila.modo || "planos" });
+    estData = Object.assign({}, era, { estimados: (era.estimados || []).filter(x => x !== mio).concat(e), items: otros(era.items).concat(b.items), estEnsambles: otros(era.estEnsambles).concat(b.ensambles) });
+    try { return cuenta(e); } finally { estData = era; }
+  }
+  // lo de la base, a la memoria, para repintar enseguida: sobre el mismo objeto, que es el que está en la lista
+  function convPone(id, b) {
+    const [e, items, estEnsambles] = convCon(id, b, e => [e, estData.items, estData.estEnsambles]);
+    Object.assign(estData.estimados.find(x => x.id === id), e);
+    Object.assign(estData, { items, estEnsambles });
+  }
+  // lo que la persona ve de un estimado antes de tocar: con esto se sabe si cambió en otro aparato
+  function convVe(e) {
+    const fo = fotoDe(e), plan = planDePagos(e, fo);
+    return { bid: r2e27(fo.bid), todo: JSON.stringify([e.nombre, e.estado, e.proyecto_id || null, retencionDe(e), r2e27(fo.bid), r2e27(fo.horas), r2e27(fo.material), plan.pcts, convEnsambles(e).sort()]) };
+  }
+  // todo lo que la memoria tiene de él, para saber si es lo mismo que otra vez
+  const convTodo = e => e ? JSON.stringify([e, ...[estData.items, estData.estEnsambles].map(l => (l || []).filter(x => x.estimado_id === e.id).sort((x, y) => x.id - y.id))]) : "";
+  // ¿hay algo escrito y sin guardar en la pantalla del estimado? Entonces no se repinta: se perdería
+  const convEscribiendo = () => [...$("estimador-panel").querySelectorAll("input, textarea, select")].some(x =>
+    x.type === "checkbox" || x.type === "radio" ? x.checked !== x.defaultChecked : x.type === "file" ? x.files.length > 0
+      : x.tagName === "SELECT" ? [...x.options].some(o => o.defaultSelected) && !(x.selectedOptions[0] || {}).defaultSelected : x.value !== x.defaultValue);
+  /* (N34-B) Un BORRADOR con número guardado (se reabrió antes de que «Volver a borrador» lo borrara, o se marcó su resultado sin
+     congelarlo) sigue convirtiéndose con ese número, como siempre. Si en la pantalla sale otro, la pregunta lo dice. */
+  const convOjoFoto = (est, c, fo) => est.estado !== "borrador" || fo.recalculado || Math.abs(r2e27(c.bid) - r2e27(fo.bid)) < 0.01 ? ""
+    : `\n\nOjo: en la pantalla sale ${fmt(r2e27(c.bid))}, pero el contrato va con el número guardado de antes, ${fmt(r2e27(fo.bid))}. Si quieres el de la pantalla, cancela y toca «Congelar» primero.`;
+  /* (v333) El contrato va con el número de hoy (o el congelado), y la propuesta que el cliente ya tiene lleva el suyo: si las reglas
+     o los precios cambiaron desde que se mandó, no son el mismo. No se cambia nada: la pregunta dice los dos. leidas: si se acaban de
+     leer; si no se pudo, se mira con las de antes y se dice. */
+  function convOjoMandada(est, bid, que, leidas) {
+    const m = propuestaMandada(est.id);
+    if (!m || !m.precios.length || m.precios.some(x => r2e27(x) === bid)) return leidas ? "" : "\n\nOjo: no se pudo comprobar si el cliente ya tiene una propuesta con otro precio.";
+    return `\n\nOjo: la propuesta que ya ${m.quien} es de ${m.precio}, pero ${que} va con ${fmt(bid)}.${leidas ? "" : " No se pudo comprobar si cambió después."}`;
+  }
+  // sus ensambles con cantidad, como puntos de alcance ("" si el ensamble ya no está)
+  const convEnsambles = est => (estData.estEnsambles || []).filter(e => e.estimado_id === est.id && Number(e.cantidad) > 0)
+    .map(ee => { const ens = (estData.ensambles || []).find(x => x.id === ee.ensamble_id); return ens ? `${ens.nombre} (${ee.cantidad})` : ""; });
+  // la obra a la que se añade: la leída; si no se pudo leer, o el estimado pasó a otra aquí mismo mientras se esperaba, la de la memoria
+  const convObra = (est, b) => b && (b.fila.proyecto_id || null) === (est.proyecto_id || null) ? b.o && b.o.obra : est.proyecto_id && proyectoPorId(est.proyecto_id);
+  /* Todo lo que sale de un estimado al convertirlo o añadirlo: la pregunta, la libreta y lo que falta por hacer. firma: lo que la persona
+     acepta; antes de guardar se vuelve a leer y, si ya no es lo mismo, se pregunta otra vez. b: lo leído de la base, o null si no se
+     pudo; cambio: la línea que dice que el estimado cambió. */
+  function convPlan(est, b, leidas, cambio) {
+    const r2 = r2e27, c = calcularEstimado(est), fo = fotoDe(est, c), bid = r2(fo.bid);
+    const L = { suma: false, bid, horas: r2(fo.horas), material: r2(fo.material), hitos: [], puntos: [], antes: null,
+      foto: fo.recalculado ? fotoParaGuardar(est) : { bid_final: est.bid_final, horas_final: est.horas_final, material_final: est.material_final, cerrado_en: est.cerrado_en } };
+    const congelado = fo.recalculado ? "" : " (el número congelado)";
+    const sinLeer = b ? "" : "\n\nOjo: no se pudo comprobar si este estimado cambió en otro aparato.";
+    if (b && b.sigue) {   // se cortó a medias: se termina lo que se aceptó entonces
+      const S = Object.assign({}, b.L), f = b.falta, hay = Number((b.o.fin || {}).contrato) || 0, nombre = b.o.obra.nombre;
+      if (S.suma) Object.assign(S, { subio: !f.contrato, pago: f.pago });   // si no se sabía, lo dice quien contesta que sí
+      if (f.contrato && S.suma) S.antes = Object.assign({}, S.antes, f.antes, { medias: convDudosos(b.o, est.id) });   // sube desde el contrato que hay ahora
+      const queda = !f.contrato ? hay : S.suma ? convSube(S).contrato : S.bid;
+      const lista = convLista({ contrato: f.contrato, horas: f.horas, hitos: f.hitos.length, puntos: f.puntos.length, adjuntos: f.adjuntos ? convSinPasar(est, b.o).length : 0, marcar: true });
+      const otro = (bid === S.bid || S.enlaza ? "" : `\n\nOjo: el estimado cambió después del corte y ahora da ${fmt(bid)}. Lo que se termina es lo que aceptaste.`)
+        + (f.horasOtras ? "\n\nOjo: las horas de la obra cambiaron después del corte. Revísalas: pueden no llevar las de este estimado." : "")
+        + (f.pagosOtros ? "\n\nOjo: los pagos de la obra cambiaron después del corte y no se pone ninguno más. Revísalos: puede faltar alguno." : "");
+      const pregunta = f.duda
+        ? `El guardado de "${est.nombre}" se cortó, y no se sabe si el contrato de "${nombre}" ya lleva sus ${fmt(S.bid)}: era de ${fmt(Number(S.antes.contrato) || 0)} y ahora es de ${fmt(hay)}.\n\n¿Ya los lleva? Si no lo sabes, cancela y mira la obra. Falta además: ${lista}.`
+        : !S.suma ? `La obra "${nombre}" se quedó a medias: ya está creada, pero falta: ${lista}.\n\n¿Terminarla? No se crea otra: su contrato es de ${fmt(queda)}.`
+        : f.contrato ? `"${est.nombre}" se quedó a medias en la obra "${nombre}" y falta: ${lista}.\n\n¿Terminarlo? El contrato de la obra pasa de ${fmt(hay)} a ${fmt(queda)}.`
+        : `"${est.nombre}" se quedó a medias en la obra "${nombre}": el contrato ya subió ${fmt(S.bid)} y ahora es de ${fmt(hay)}, pero falta: ${lista}.\n\n¿Terminarlo? No se suma otra vez.`;
+      return { pregunta: pregunta + otro, op: f.duda ? { si: "Sí, ya los lleva", otra: "No los lleva" } : { si: "Terminar" }, L: S, falta: f, sigue: true, mira: true, contrato: queda, bid: S.bid, firma: JSON.stringify(["sigue", S.obra, lista, f.duda, hay]) };
+    }
+    if (b && b.vieja) {   // hecha con una versión de antes, que no apuntaba nada: no se toca, solo se enlaza
+      const hay = Number((b.vieja.fin || {}).contrato) || 0, tiene = convTiene(b.vieja);
+      Object.assign(L, { obra: b.vieja.obra.id, enlaza: true });
+      return { pregunta: `Ya hay una obra hecha con este estimado: "${b.vieja.obra.nombre}", con ${tiene}. No se crea otra.\n\n¿Enlazarla y abrirla? La obra no cambia: si le falta algo, ponlo en ella.${
+        r2(hay) === bid ? "" : `\n\nOjo: el estimado da ahora ${fmt(bid)}, no lo del contrato de la obra. Cada uno se queda con su número.`}`,
+        op: { si: "Enlazarla y abrirla" }, L, falta: convFalta(L, b.vieja), contrato: hay, bid, firma: JSON.stringify(["vieja", L.obra, tiene, bid]) };
+    }
+    const obra = convObra(est, b);
+    if (obra) {
+      // Un trabajo añadido: se suma al proyecto que ya existe (contrato, horas, material,
+      // un hito de pago único y sus puntos de alcance). No se crea otro proyecto.
+      // (23/09) con el número CONGELADO si lo hay: es el que se ofertó
+      const titulo = `Añadido — ${est.nombre}`, ultimo = l => l.reduce((m, x) => Math.max(m, x.id), 0), o = b && b.o, fin = (o && o.fin) || {}, hito = o && ultimo(o.hitos);
+      const medias = o ? convMedias(o, est.id).filter(e => convPagoDe(e.cero_notas.enObra, o, e.id)) : [];   // los otros a medias que ya tienen su pago
+      // de un guardado cortado en esta obra: el contrato no los lleva, pero el material o un papel pudieron quedarse
+      const corte = b && b.falta && b.L.obra === obra.id ? b.falta.antes : null;
+      Object.assign(L, { suma: true, obra: obra.id, hitos: [{ titulo, condicion: "Al completar el trabajo añadido", monto: bid, orden: 90 }],
+        puntos: convEnsambles(est).filter(Boolean).map((t, i) => ({ texto: `${t} — añadido`, orden: i + 1 })),
+        antes: o && { fin: !!o.fin, contrato: fin.contrato ?? null, material: (corte ? corte.material : fin.presupuesto_materiales) ?? null, horas: obra.horas_estimadas ?? null, hito, punto: ultimo(o.puntos),
+          otros: convOtros(o, est.id, hito), medias: convDudosos(o, est.id), hechos: o.estimados.filter(e => e.estado === "convertido" || medias.includes(e)).map(e => e.id) } });
+      // un pago que se llama igual y no es de otro añadido: cada uno de los otros explica el suyo (sin número guardado, el de cualquier precio)
+      const deOtros = o ? convGemelos(o, est.id, titulo).map(e => e.bid_final) : [], suyo = h => { const i = deOtros.findIndex(x => x !== null && convIgual(x, h.monto)); return i < 0 ? deOtros.indexOf(null) : i; };
+      const otro = o && o.hitos.filter(h => h.titulo === titulo && !medias.some(e => convPagoDe(e.cero_notas.enObra, o, e.id) === h)).find(h => { const i = suyo(h); if (i >= 0) deOtros.splice(i, 1); return i < 0; });
+      const hoy = o ? Number(fin.contrato) || 0 : undefined;
+      return { pregunta: `¿Añadir "${est.nombre}" al proyecto "${obra.nombre}"?\n\nSube el contrato en ${fmt(bid)}${congelado}, suma ${L.horas} h y el material, y crea un hito de pago único por el añadido.${
+        o ? ` El contrato de la obra pasa de ${fmt(hoy)} a ${fmt(convSube(L).contrato)}.` : ""}${cambio}${convOjoFoto(est, c, fo)}${convOjoMandada(est, bid, "lo añadido", leidas)}${sinLeer}${
+        otro ? `\n\nOjo: esa obra ya tiene un pago «${titulo}» de ${fmt(Number(otro.monto) || 0)}. Si es este mismo, cancela: se sumaría dos veces.` : ""}`,
+        L, falta: convFalta(L, null), mira: !!corte, hoy, contrato: o && convSube(L).contrato, bid, firma: JSON.stringify(["añadir", obra.id, est.nombre, bid, L.horas, L.material, congelado, L.puntos.map(x => x.texto).sort(), otro && otro.monto]) };
+    }
+    // (23/09) con el número CONGELADO si lo hay: es el que se ofertó, no el de hoy
+    const ret = retencionDe(est), plan = planDePagos(est, fo), puntos = convEnsambles(est), pctRet = Math.round(ret * 1000) / 10;
+    // El alcance por puntos nace de los ensambles (o secciones)
+    // Un servicio es un trabajo de un día o dos: no lleva fases de obra ni
+    // inspección final, así que tampoco esos puntos en el alcance
+    const esServicio = est.modo === "servicio";
+    const secciones = puntos.length || esServicio ? [] : [...new Set(c.items.map(i => (catalogoExacto(i.item) || {}).seccion).filter(Boolean))];
+    L.hitos = hitosDePago(bid, ret, plan);
+    L.puntos = puntos.filter(Boolean).concat(secciones.slice(0, 8).map(s => `Completar ${s.toLowerCase()}`), esServicio ? "Servicio realizado" : "Inspección final aprobada").map((texto, i) => ({ texto, orden: i + 1 }));
+    L.obra = (b && b.L && !b.L.suma && !b.L.enlaza && b.L.obra)   // la que no llegó a crearse: con el mismo id, no puede haber dos
+      || est.nombre.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) + "-" + Math.random().toString(36).slice(2, 6);
+    const txtPagos = plan.pcts.length === 1 ? "un pago único al terminar" : `${plan.pcts.length} pagos (${plan.pcts.join(" / ")})`;
+    const fila = {
+      // un estimado de modo «servicio» nace como proyecto de servicio (una sola fase, sin inspección final);
+      // el modo «rápido» NO es servicio (con él se hacen remodelaciones, p. ej. una cocina)
+      tipo: esServicio ? "servicio" : (est.tipo === "Commercial" ? "comercial" : "residencial"),
+      nombre: est.nombre,
+      direccion: est.direccion || "Por confirmar",
+      cliente: est.cliente || "Por confirmar",
+      // El trato y el contacto vienen del estimado (se escribieron una sola vez)
+      via: est.via || "Directo",
+      contratista_id: est.contratista_id || null,
+      contratista_modo: est.contratista_id ? (est.contratista_modo || "referido") : null,
+      contratista_contacto: est.contratista_contacto || null,
+      cliente_email: est.cliente_email || null,
+      cliente_tel: est.cliente_tel || null,
+      estado: "enviado",
+      estado_detalle: "Creado desde el Estimador — propuesta por enviar." +
+        (est.dueno ? ` Dueño final: ${est.dueno}.` : "") + (ret ? ` Retención del contratante: ${pctRet} %.` : ""),
+      proxima_accion: "Enviar la propuesta al cliente.",
+      ref: `EST-${est.id}`,
+      horas_estimadas: L.horas
+    };
+    return { pregunta: `¿Convertir "${est.nombre}" en proyecto?\n\nSe crea con contrato ${fmt(bid)}${congelado}, horas estimadas, presupuesto de materiales, ${txtPagos}${ret ? " + la retención del " + pctRet + " % al cierre" : ""} y su alcance por puntos.\n\nPagos: ${plan.dePropuesta ? "los de la propuesta" : plan.deIA ? "los decidió la IA" : "regla de respaldo"}.${cambio}${convOjoFoto(est, c, fo)}${convOjoMandada(est, bid, "el contrato", leidas)}${sinLeer}`,
+      L, fila, falta: convFalta(L, null), contrato: bid, bid, firma: JSON.stringify(["convertir", est.nombre, bid, L.horas, L.material, congelado, L.hitos, L.puntos.map(x => x.texto).sort()]) };
+  }
+  // Lo que no deja seguir: borrado, ya convertido, guardándose en otro aparato, o con dos obras hechas. Lo dice y devuelve true
+  async function convYaNo(est, b, espera) {
+    const dice = m => { convAvisa(est.id, m); return true; };
+    if (!b.fila) {
+      estData.estimados = (estData.estimados || []).filter(x => x.id !== est.id);   // que tampoco salga en la lista
+      return dice(EST_NO_ESTA);
+    }
+    if (b.fila.estado === "convertido") {
+      if (!b.o) return dice(EST_CAMBIO);
+      if (await confirmar(`"${b.fila.nombre}" ya se convirtió: está en la obra "${b.o.obra.nombre}". No se guarda otra vez.\n\n¿Abrir la obra?`, { si: "Abrir la obra", espera })) {
+        if (!proyectoPorId(b.o.obra.id)) await recargar();
+        irDetalle(b.o.obra.id);
+      }
+      return true;
+    }
+    if (convOcupada(b.L)) return dice(convFichas[b.L.t] === undefined ? CONV_OTRO : CONV_LLEGA);
+    if (b.varias) return dice(`Ya hay ${b.varias.length} obras hechas con este estimado: ${b.varias.map(x => `"${x.obra.nombre}" (${convTiene(x)})`).join(", ")}. No se crea otra: mira cuál está completa antes de borrar la que sobra, y tócalo otra vez.`);
+    return false;
+  }
+  // Le cambia la hora a la libreta (null: la quita), sobre las notas que hay AHORA y solo si sigue siendo la de su ficha. false: ya es de otro
+  async function convApunta(id, L, cuando) {
+    const n = await DB.leerNotasEstimado(id);
+    if (!n) return false;
+    const notas = Object.assign({}, n.cero_notas, { enObra: Object.assign({}, L, { cuando }) });
+    if (cuando === null) delete notas.enObra;
+    const r = await DB.apuntarEnObra(id, notas, L.t);
+    return !(Array.isArray(r) && !r.length);
+  }
+  /* Se cortó: se deja dicho, y cualquiera puede terminarlo ya. Sin señal no se puede: en otro aparato se esperan los dos minutos. tarde: el pago
+     o el punto que falló puede estar llegando todavía, y nada impide que entre dos veces: aquí se espera medio minuto, y en otro, lo suyo */
+  const convSuelta = (id, L, tarde) => {
+    convAnota(L.t, tarde ? Date.now() - L.cuando + 30000 : 0);
+    if (!tarde) L.cuando = 0;
+    convApunta(id, L, L.cuando).catch(() => { /* lo dice la hora */ });
+  };
+  // Las escrituras que faltan, en el orden de siempre. hechos: las que ya contestaron bien. La que falla, lanza (paso: cuál)
+  async function convEscribe(est, P, hechos) {
+    const { L, falta: f } = P, id = L.obra;
+    const apunta = async () => {
+      const ahora = Date.now();
+      if (!await convApunta(est.id, L, ahora)) throw Object.assign(new Error(CONV_OTRO), { otro: true });
+      L.cuando = ahora;
+    };
+    const paso = async (que, hacer) => {
+      // un guardado largo pudo quedarse dormido (el teléfono bloqueado) y otro aparato tomarlo: antes de seguir se mira, y se renueva
+      if (Date.now() - L.cuando > 20000) await apunta();
+      try { await hacer(); } catch (err) { err.paso = que; throw err; }
+      hechos[que] = (hechos[que] || 0) + 1;
+    };
+    if (f.obra) await paso("obra", () => DB.crearProyecto(Object.assign({ id }, P.fila)));
+    if (f.contrato) await paso("contrato", async () => {
+      const fin = L.suma ? L.antes.fin : P.sigue && P.o.fin;
+      if (!fin) await DB.crearFinanzas(L.suma ? { proyecto_id: id, cobrado: 0, ...convSube(L) } : { proyecto_id: id, contrato: L.bid, cobrado: 0, presupuesto_materiales: L.material });
+      else {
+        // la obra a medias puede tener ya su fila de dinero sin contrato (se le puso el presupuesto de material): se completa, sin pisarlo
+        const r = L.suma ? await DB.cambiarFinanzas(id, convSube(L), L.antes.contrato)
+          : await DB.cambiarFinanzas(id, Object.assign({ contrato: L.bid }, (fin.presupuesto_materiales ?? null) === null ? { presupuesto_materiales: L.material } : {}), null);
+        // alguien lo movió entre la lectura y esto: no se ha sumado nada. Si ya hubo un corte pudo ser aquello, que llegó ahora: se mira
+        if (Array.isArray(r) && !r.length) throw Object.assign(new Error("el contrato de la obra cambió mientras tanto"), { limpio: !P.mira });
+      }
+      L.subio = true;
+    });
+    if (f.contrato && L.suma) await apunta();   // si no queda apuntado que subió, no se sigue: al repetir no se sabría
+    if (f.horas) await paso("horas", () => DB.cambiarProyecto(id, { horas_estimadas: convHoras(L) }));
+    const papeles = f.adjuntos ? convSinPasar(est, P.mira ? P.o : null) : [];
+    if (papeles.length) await paso("papeles", async () => {
+      P.sinPasar = papeles.length - await adjuntosAlProyecto(est, id, papeles);
+      // de alguno pudo perderse solo la respuesta: se cuentan los que de verdad no están
+      if (P.sinPasar) P.sinPasar = await DB.leerObraEntera(id).then(o => convSinPasar(est, o).length).catch(() => P.sinPasar);
+    });
+    for (const h of f.hitos) await paso("hitos", async () => {
+      const r = await DB.crearHito(Object.assign({ proyecto_id: id, estado: "pendiente" }, h));
+      if (L.suma) L.pago = ((Array.isArray(r) ? r[0] : r) || {}).id;
+    });
+    // cuál es su pago. Si esto no se puede apuntar se sigue: ya está puesto, y se encontraría por su título y su precio
+    if (f.hitos.length && L.pago) await apunta().catch(err => { if (err.otro) throw err; });
+    for (const p of f.puntos) await paso("puntos", () => DB.crearPunto(Object.assign({ proyecto_id: id }, p)));
+    // El estimado queda enlazado a su proyecto: así «Escribir el alcance» sabe qué precio ofrecer. Con la FOTO del número: al convertir
+    // es cuando deja de moverse (E11). Y sin la libreta: ya no hay nada a medias
+    await paso("marcar", async () => {
+      const n = await DB.leerNotasEstimado(est.id).catch(() => null), notas = Object.assign({}, (n || est).cero_notas);
+      delete notas.enObra;
+      await DB.cambiarEstimado(est.id, Object.assign({ estado: "convertido", resultado: est.resultado || "ganado", resultado_fecha: est.resultado_fecha || new Date().toISOString().slice(0, 10), cero_notas: notas },
+        L.suma ? {} : { proyecto_id: id }, est.bid_final && r2e27(Number(est.bid_final)) === L.bid ? {} : L.foto));
+    });
+  }
+  /* Falló una escritura: se mira en la base qué llegó y se dice. Devuelve true si no falta nada (solo se perdió la última respuesta).
+     Si no llegó nada y el servidor dijo que no, la libreta se quita: el siguiente toque empieza de cero. Si no, se queda, soltada. */
+  async function convFallo(est, P, hechos, err, listo) {
+    const { L } = P, que = L.suma ? "añadir" : "convertir", mio = (estData.estimados || []).find(x => x.id === est.id);
+    const dice = m => { listo(); convAvisa(est.id, m); return false; };
+    const quita = async () => {
+      // ya hubo otro corte: solo la libreta sabe que el material de la obra lleva lo suyo (antes.material). Sin ella, al repetir se sumaría otra vez
+      if (P.mira) { convSuelta(est.id, L); if (mio) mio.cero_notas = Object.assign({}, mio.cero_notas, { enObra: L }); return; }
+      convAnota(L.t, 0);
+      await conTope(convApunta(est.id, L, null), 3000, "lenta").catch(() => { /* se queda: al tocar se verá que no llegó nada */ });
+      if (mio) { mio.cero_notas = Object.assign({}, mio.cero_notas); delete mio.cero_notas.enObra; }
+    };
+    if (err.limpio) { await quita(); return dice(`No se pudo ${que}: ` + err.message); }
+    let b = null;
+    try { b = await conTope(convLee(est.id, false, L), 10000, "lenta"); } catch { /* sin poder mirar */ }
+    if (b && b.fila && b.fila.estado === "convertido") return true;
+    if (err.otro) return dice(CONV_OTRO);
+    // sin contestación, o cortado por el camino (502, 504…), todavía puede llegar; con un «no» de la base, ya no
+    const f = b && b.sigue ? b.falta : null, llega = esFalloDeRed(err) || err.status > 500, nada = b && !f && !hechos.contrato;
+    if (nada && !llega) { await quita(); return dice(`No se pudo ${que}: ` + err.message); }
+    const tarde = llega && (err.paso === "hitos" || err.paso === "puntos") && (!f || f[err.paso].length >= P.falta[err.paso].length - (hechos[err.paso] || 0));
+    if (f && L.suma && !f.contrato && !f.duda) Object.assign(L, { subio: true, pago: f.pago });
+    convSuelta(est.id, L, tarde);
+    if (mio) mio.cero_notas = Object.assign({}, mio.cero_notas, { enObra: L });   // la línea de encima del botón (convPinta)
+    if (nada) return dice(`No se pudo ${que}: ` + err.message);
+    const porque = esFalloDeRed(err) ? "se cortó la señal" : err.message, obra = ((f ? b.o : P.o) || {}).obra, toca = `${tarde ? "Espera medio minuto y, en" : "En"} el estimado, toca «${convBoton(est, L)}» otra vez`;
+    if (!f || f.duda) {
+      const ya = convLista(hechos);
+      return dice(`No se pudo terminar de guardar "${est.nombre}" (${porque}) ni comprobar qué quedó.${ya ? ` Ya se guardó: ${ya}.` : " Puede que una parte sí."} Mira la obra antes de repetirlo. ${toca}: se hace solo lo que falta, sin repetir nada.`);
+    }
+    const n = f.adjuntos ? convSinPasar(est, b.o).length : 0, queda = f.contrato || f.horas || f.hitos.length || f.puntos.length || n;
+    if (!queda && L.suma) dice(`"${est.nombre}" ya se sumó a la obra "${obra.nombre}", pero no quedó marcado como convertido. ${toca} para marcarlo: no se suma dos veces.`);
+    else {
+      const lista = convLista({ contrato: f.contrato, horas: f.horas, hitos: f.hitos.length, puntos: f.puntos.length, adjuntos: n, marcar: true });
+      dice(`No se pudo terminar: ${porque}. ${!L.suma ? `La obra "${obra.nombre}" ya está creada, pero` : `"${est.nombre}" se quedó a medias en la obra "${obra.nombre}"${f.contrato ? " y" : `: el contrato ya subió a ${fmt(Number((b.o.fin || {}).contrato) || 0)}, pero`}`} falta: ${lista}. ${toca}: se hace solo lo que falta, sin repetir nada.`);
+    }
+    recargar(L.obra).catch(() => { /* es para que se pueda mirar */ });   // sin esperarla: el botón que el aviso pide tocar vuelve ya
+    if (!queda && L.suma) avisar(`Añadido al proyecto ✓ — contrato ahora ${fmt(P.contrato)}`);
+    return false;
+  }
+  // Ya se aceptó y lo de la base es lo que se aceptó: se apunta la libreta, se guarda y se dice cómo quedó. listo: ya no se espera a la red
+  async function convGuardaTodo(est, b, P, listo) {
+    const { L } = P;
+    L.t = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    L.cuando = Date.now();
+    P.o = b.o;
+    convAnota(L.t, 30000);
+    let r;
+    try { r = await DB.apuntarEnObra(est.id, Object.assign({}, b.fila.cero_notas, { enObra: L }), b.L ? b.L.t : null); }
+    catch (err) {   // no se ha tocado ninguna obra
+      listo();
+      convAnota(L.t, 0);
+      if (!P.mira) convApunta(est.id, L, null).catch(() => { /* pudo apuntarse y perderse solo la respuesta: al tocar se verá que no llegó nada */ });
+      else convSuelta(est.id, L);
+      convAvisa(est.id, `No se pudo ${L.suma ? "añadir" : "convertir"}: ` + err.message);
+      return;
+    }
+    if (Array.isArray(r) && !r.length) {   // otro aparato llegó antes
+      const x = await convLee(est.id);
+      listo();
+      if (!await convYaNo(est, x, true)) convAvisa(est.id, EST_CAMBIO);
+      return;
+    }
+    const hechos = {};
+    try { await convEscribe(est, P, hechos); }
+    catch (err) { if (!await convFallo(est, P, hechos, err, listo)) return; }
+    listo();
+    if (P.sinPasar) avisar(`${P.sinPasar} adjunto(s) no pasaron al proyecto: súbelos allí a mano`, true);
+    await recargar(L.suma ? L.obra : undefined);
+    if (L.suma) await recargarEstimador();
+    avisar(L.suma ? `Añadido al proyecto ✓ — contrato ahora ${fmt(P.contrato)}` : L.enlaza ? `Estimado enlazado a su obra ✓ — contrato ${fmt(P.contrato)}`
+      : P.falta.pagosOtros ? `Proyecto creado ✓ — contrato ${fmt(P.contrato)}. Revisa sus pagos: puede faltar alguno.` : `Proyecto creado ✓ — contrato ${fmt(P.contrato)} con hitos, presupuestos y alcance`);
+    if (!L.suma) irDetalle(L.obra);
+  }
   let codosOcupado = false, codosListo = 0;
   async function codosCambia(est, usar, btn) {
     if (codosOcupado || Date.now() < codosListo || !(usuario && usuario.finanzas)) return;
@@ -17097,14 +17539,14 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         <button class="accion secundaria" id="btn-est-takeoff">Ver el takeoff para copiar</button>
         ${est.estado === "borrador" ? `<button class="accion secundaria" id="btn-est-congelar">Congelar</button>` : ""}
         ${est.estado === "congelado" ? `<button class="accion secundaria" id="btn-est-descongelar">Volver a borrador</button>` : ""}
-        ${est.estado !== "convertido" ? `<button class="accion" id="btn-est-convertir">Convertir en proyecto (si se gana)</button>` : ""}
+        ${est.estado !== "convertido" ? `${CONV_NOTA}<button class="accion" id="btn-est-convertir">Convertir en proyecto (si se gana)</button>` : ""}
         <button class="accion secundaria" id="btn-est-mio">Pasarlo a Max Power</button>
         ` : `
         <button class="accion secundaria" id="btn-est-propuesta">Generar propuesta</button>
         <button class="accion secundaria" id="btn-est-takeoff">Ver el takeoff para copiar</button>
         ${est.estado === "borrador" ? `<button class="accion secundaria" id="btn-est-congelar">Congelar</button>` : ""}
         ${est.estado === "congelado" ? `<button class="accion secundaria" id="btn-est-descongelar">Volver a borrador</button>` : ""}
-        ${est.estado !== "convertido" ? `<button class="accion" id="btn-est-convertir">${est.proyecto_id && proyectos().find(x => x.id === est.proyecto_id) ? `Incluir al proyecto` : `Convertir en proyecto`}</button>` : ""}
+        ${est.estado !== "convertido" ? `${CONV_NOTA}<button class="accion" id="btn-est-convertir">${est.proyecto_id && proyectos().find(x => x.id === est.proyecto_id) ? `Incluir al proyecto` : `Convertir en proyecto`}</button>` : ""}
         <button class="accion secundaria" id="btn-est-armar">Armar propuesta para el cliente</button>
         <button class="accion secundaria" id="btn-est-mep">Pasarlo a MXP MEP</button>
         ${propuestasDelEstimado(est.id)}`}
@@ -17769,161 +18211,109 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       b.addEventListener("click", () => irCierre(Number(b.dataset.id)));
     });
 
-    /* (N34-B) Un BORRADOR con número guardado (se reabrió antes de que «Volver a borrador» lo borrara, o se marcó su resultado sin
-       congelarlo) sigue convirtiéndose con ese número, como siempre. Si en la pantalla sale otro, la pregunta lo dice. */
-    const ojoFoto = (est, c, fo) => est.estado !== "borrador" || fo.recalculado || Math.abs(r2(c.bid) - r2(fo.bid)) < 0.01 ? ""
-      : `\n\nOjo: en la pantalla sale ${fmt(r2(c.bid))}, pero el contrato va con el número guardado de antes, ${fmt(r2(fo.bid))}. Si quieres el de la pantalla, cancela y toca «Congelar» primero.`;
-    /* (v333) El contrato va con el número de hoy (o el congelado), y la propuesta que el cliente ya tiene lleva el suyo: si las reglas
-       o los precios cambiaron desde que se mandó, no son el mismo. No se cambia nada: la pregunta dice los dos. leidas: si se acaban de
-       leer; si no se pudo, se mira con las de antes y se dice. */
-    const ojoMandada = (est, bid, que, leidas) => {
-      const m = propuestaMandada(est.id);
-      if (!m || !m.precios.length || m.precios.some(x => r2(x) === bid)) return leidas ? "" : "\n\nOjo: no se pudo comprobar si el cliente ya tiene una propuesta con otro precio.";
-      return `\n\nOjo: la propuesta que ya ${m.quien} es de ${m.precio}, pero ${que} va con ${fmt(bid)}.${leidas ? "" : " No se pudo comprobar si cambió después."}`;
-    };
-    // sus ensambles con cantidad, como puntos de alcance ("" si el ensamble ya no está)
-    const ensamblesDe = est => (estData.estEnsambles || []).filter(e => e.estimado_id === est.id && Number(e.cantidad) > 0)
-      .map(ee => { const ens = (estData.ensambles || []).find(x => x.id === ee.ensamble_id); return ens ? `${ens.nombre} (${ee.cantidad})` : ""; });
     const btnConv = $("btn-est-convertir");
     convPinta();   // si se repintó mientras comprobaba o guardaba, sigue diciéndolo
-    /* (v333) Todo lo que se espera va ANTES de preguntar, y después se mira el estimado de AHORA (pudo cambiar en la espera): de ese mismo,
-       sin esperar a nada más, salen la pregunta, el contrato, los pagos, los hitos, los puntos y la foto que se guarda. */
+    /* (v333) Todo lo que se espera va ANTES de preguntar, y de un mismo estimado salen la pregunta, el contrato, los pagos, los puntos y la foto.
+       (v336) Ese estimado es el de la BASE, leído al tocar: otro aparato pudo cambiarlo, congelarlo, convertirlo o borrarlo con esta pantalla
+       abierta. Y se lee otra vez al aceptar: si lo que se guardaría ya no es lo aceptado, se pregunta de nuevo con lo de ahora. Lo leído se
+       usa aparte (convCon): la memoria solo cambia cuando cambia la pantalla, porque sus botones van por el número de renglón. */
     if (btnConv) btnConv.addEventListener("click", async () => {
       if (convDice()) return;
+      avisoRojoFuera(convRojo.get(est.id)); convRojo.delete(est.id);
       const yo = convEspera = { id: est.id }, sigo = () => convEspera === yo;
-      let guardando = false, reloj;
+      let guardando = false, reloj, que = "No se pudo", ria = null, iaPedida = false, ceroDicho = "", cambio = "", movida = "", leidas = false, topeIA = 45000, no = false, otra = false;
+      const listo = () => { clearTimeout(reloj); avisoRojoFuera(CONV_TARDA); };
+      const suelta = () => { listo(); if (guardando) convGuarda.delete(est.id); guardando = false; convPinta(); };
+      const vivo = () => (estData.estimados || []).find(x => x.id === est.id);
       const deAhora = () => {
-        const e = (estData.estimados || []).find(x => x.id === est.id);
+        const e = vivo();
         if (e && e.estado !== "convertido") return e;
-        avisar(e ? EST_CAMBIO : EST_NO_ESTA, true); return null;
+        convAvisa(est.id, e ? EST_CAMBIO : EST_NO_ESTA); return null;
       };
-      const obraDe = e => e.proyecto_id && proyectos().find(x => x.id === e.proyecto_id);
+      const lee = async () => { const b = await convLee(est.id, no); if (ria && b.fila) b.fila.reparto_ia = ria; return b; };
+      const lenta = err => { if (err.message === "lenta") topeIA = 8000; return null; };   // la pregunta lo dice, y a la IA tampoco se la espera tanto
+      const leePronto = () => conTope(lee(), 3000, "lenta").catch(lenta);
+      /* Si lo leído no es lo que se ve, la pregunta lo dice. Y pasa a la memoria y a la pantalla a la vez, justo antes de preguntar y con el
+         botón a la misma altura. Con algo a medio escribir no pasa a ninguna de las dos: se perdería */
+      const muestra = b => {
+        const antes = convVe(vivo()), ahora = convCon(est.id, b, convVe);
+        if (antes.todo !== ahora.todo) cambio = `\n\nOjo: este estimado cambió después de abrir esta pantalla${antes.bid === ahora.bid ? "" : `: aquí salía ${fmt(antes.bid)}`}.`;
+        const bt = $("btn-est-convertir");
+        if (!sigo() || !bt || convEscribiendo() || convTodo(vivo()) === convCon(est.id, b, convTodo)) return;
+        const alto = bt.getBoundingClientRect().top;
+        convPone(est.id, b);
+        pintarEstimador();
+        const nb = $("btn-est-convertir");
+        if (nb) window.scrollBy({ top: nb.getBoundingClientRect().top - alto, behavior: "instant" });
+      };
+      const alTocar = convTodo(vivo());
       convPinta();
       try {
-        if (!await ceroDejaPasar() || !sigo()) return;
-        // lo que el cliente tiene AHORA (pudo firmar con esta pantalla abierta); sin señal, o con mala, no se espera de más
-        let leidas = false, topeIA = 45000;
-        await conTope(traerPropuestas().then(() => { leidas = true; }), 3000, "lenta")
-          .catch(err => { if (err.message === "lenta") topeIA = 8000; });   // la pregunta lo dice, y a la IA tampoco se la espera tanto
+        // el estimado, y lo que el cliente tiene AHORA (pudo firmar con esta pantalla abierta); sin señal, o con mala, no se espera de más
+        let [b] = await Promise.all([leePronto(), conTope(traerPropuestas().then(() => { leidas = true; }), 3000, "lenta").catch(lenta)]);
+        if (convTodo(vivo()) !== alTocar) b = await leePronto();   // se cambió aquí mismo mientras se esperaba: lo leído es de antes
         if (!sigo()) return;
-        let e = deAhora();
-        if (!e) return;
-        // El reparto de los pagos: el de la propuesta, o el que decida la IA ahora
-        const plan = obraDe(e) ? null : planDePagos(e);
-        if (plan && !plan.dePropuesta && !plan.deIA) {
-          avisar("La IA está decidiendo el reparto de los pagos…");
-          const TARDE = "La IA no contestó a tiempo";
-          let ria = null, tarde = false;
-          // si contestó a tiempo vale, aunque el tope llegue mientras se guarda; si contesta después, ya no se guarda
-          try { await conTope(pedirRepartoIA(e, null, r => !tarde && sigo() && !!(ria = r)), topeIA, TARDE); }
-          catch (err) {
-            tarde = true;
-            if (!ria || err.message !== TARDE) {
-              ria = null;
-              if (!sigo() || !await confirmar(`${err.message}.\n\n¿Convierto con la regla de respaldo (${plan.pcts.join(" / ")})?`)) return;
-            }
+        for (;;) {
+          if (b && b.fila && vivo()) muestra(b);
+          if (b && await convYaNo(est, b, otra)) return;
+          if (!deAhora()) return;
+          const con = cuenta => b ? convCon(est.id, b, cuenta) : cuenta(vivo());
+          const nuevo = !b || !(b.sigue || b.vieja);   // si solo se termina o se enlaza, ni los $0 ni el reparto cambian ya lo que se guarda
+          const cero = nuevo ? con(e => ceroTextoSalida(e, calcularEstimado(e))) : "";
+          if (cero && cero !== ceroDicho) {
+            if (!await confirmar(cero, { espera: otra }) || !sigo() || !deAhora()) return;
+            ceroDicho = cero; otra = true;
           }
-          if (!sigo() || !(e = deAhora())) return;
-          if (ria) e.reparto_ia = ria;
+          // El reparto de los pagos: el de la propuesta, o el que decida la IA ahora
+          const plan = nuevo ? con(e => convObra(e, b) ? null : planDePagos(e)) : null;
+          if (plan && !plan.dePropuesta && !plan.deIA && !iaPedida) {
+            iaPedida = true;
+            avisar("La IA está decidiendo el reparto de los pagos…");
+            const TARDE = "La IA no contestó a tiempo";
+            let tarde = false;
+            // si contestó a tiempo vale, aunque el tope llegue mientras se guarda; si contesta después, ya no se guarda
+            try { await conTope(con(e => pedirRepartoIA(e, null, r => !tarde && sigo() && !!(ria = r))), topeIA, TARDE); }
+            catch (err) {
+              tarde = true;
+              if (!ria || err.message !== TARDE) {
+                ria = null;
+                if (!sigo() || !await confirmar(`${err.message}.\n\n¿Convierto con la regla de respaldo (${plan.pcts.join(" / ")})?`)) return;
+                otra = true;
+              }
+            }
+            if (!sigo() || !deAhora()) return;
+            if (ria) { vivo().reparto_ia = ria; if (b) b.fila.reparto_ia = ria; }
+          }
+          const P = con(e => convPlan(e, b, leidas, cambio + movida));
+          const dijo = await confirmar(P.pregunta, Object.assign({ espera: otra }, P.op));
+          if (!dijo) return;
+          otra = true;
+          if (dijo === "otra") {   // «No los lleva»: se empieza de nuevo desde el contrato de ahora, con su pregunta
+            no = true;
+            b = await leePronto();
+            if (!sigo()) return;
+            continue;
+          }
+          // ya dijo que sí: de aquí en adelante se guarda, aunque se cambie de pantalla
+          guardando = true; que = `No se pudo ${P.L.suma ? "añadir" : "convertir"}`;
+          convGuarda.set(est.id, P.L.suma ? P.L.obra : null); convPinta();
+          // colgado y sin error, el botón no se suelta: se dice qué hacer
+          reloj = setTimeout(() => avisar(CONV_TARDA, true), 20000);
+          b = await lee();   // sin tope: si no se puede leer, no se guarda nada
+          const x = b.fila && b.fila.estado !== "convertido" && !convOcupada(b.L) && !b.varias ? convCon(est.id, b, e => convPlan(e, b, leidas, "")) : null;
+          const contrato = P.hoy === undefined || (x && x.hoy === P.hoy);   // el que decía la pregunta (si se pudo leer)
+          if (x && x.firma === P.firma && contrato) {
+            if (sigo()) convEspera = null;
+            await convGuardaTodo(convCon(est.id, b, e => e), b, x, listo);
+            return;
+          }
+          movida = contrato || !x ? "" : "\n\nOjo: el contrato de la obra cambió mientras tanto.";
+          suelta();
+          if (!sigo()) { convAvisa(est.id, EST_CAMBIO); return; }
         }
-        const c = calcularEstimado(e), obra = obraDe(e);
-        // ya dijo que sí: de aquí en adelante se guarda, aunque se cambie de pantalla
-        const guarda = () => { guardando = true; convGuarda.set(est.id, obra ? obra.id : null); if (sigo()) convEspera = null; convPinta();
-          // colgado y sin error, el botón no se suelta (haría otra obra): se dice qué hacer
-          reloj = setTimeout(() => avisar("Está tardando en guardar. Si no termina, recarga la página y mira si ya quedó guardado antes de repetirlo.", true), 20000); };
-        await (obra ? anadirA(e, c, obra, leidas, guarda) : convertir(e, c, leidas, guarda));
-      } catch (err) { avisar("No se pudo: " + ((err && err.message) || err), true); }
-      finally { clearTimeout(reloj); if (sigo()) convEspera = null; if (guardando) convGuarda.delete(est.id); convPinta(); }
+      } catch (err) { convAvisa(est.id, `${que}: ` + ((err && err.message) || err)); }
+      finally { listo(); if (sigo()) convEspera = null; if (guardando) convGuarda.delete(est.id); convPinta(); }
     });
-    const anadirA = async (est, c, proy, leidas, guarda) => {
-      // Un trabajo añadido: se suma al proyecto que ya existe (contrato, horas, material,
-      // un hito de pago único y sus puntos de alcance). No se crea otro proyecto.
-      // (23/09) con el número CONGELADO si lo hay: es el que se ofertó
-      const fo = fotoDe(est, c), bid = r2(fo.bid), foto = est.bid_final ? {} : fotoParaGuardar(est), puntos = ensamblesDe(est);
-      if (!await confirmar(`¿Añadir "${est.nombre}" al proyecto "${proy.nombre}"?\n\nSube el contrato en ${fmt(bid)}${fo.recalculado ? "" : " (el número congelado)"}, suma ${r2(fo.horas)} h y el material, y crea un hito de pago único por el añadido.${ojoFoto(est, c, fo)}${ojoMandada(est, bid, "lo añadido", leidas)}`)) return;
-      guarda();
-      try {
-        // el proyecto ya trae su dinero mapeado (contrato / presupuestoMateriales); null = sin fila de finanzas
-        const hayFin = proy.contrato !== null && proy.contrato !== undefined;
-        const cambiosFin = { contrato: r2((Number(proy.contrato) || 0) + bid),
-          presupuesto_materiales: r2((Number(proy.presupuestoMateriales) || 0) + r2(fo.material)) };
-        if (hayFin) await DB.cambiarFinanzas(proy.id, cambiosFin);
-        else await DB.crearFinanzas({ proyecto_id: proy.id, cobrado: 0, ...cambiosFin });
-        await DB.cambiarProyecto(proy.id, { horas_estimadas: r2((Number(proy.horas_estimadas) || 0) + r2(fo.horas)) });
-        await adjuntosAlProyecto(est, proy.id);
-        await DB.crearHito({ proyecto_id: proy.id, titulo: `Añadido — ${est.nombre}`, condicion: "Al completar el trabajo añadido", monto: bid, estado: "pendiente", orden: 90 });
-        const puntosYa = (state.alcancePuntos || state.puntos || []).filter(x => x.proyecto_id === proy.id).length;
-        let ordenA = puntosYa + 1;
-        for (const t of puntos) if (t) await DB.crearPunto({ proyecto_id: proy.id, texto: `${t} — añadido`, orden: ordenA++ });
-        let marcado = true;
-        await DB.cambiarEstimado(est.id, Object.assign({ estado: "convertido",
-          resultado: est.resultado || "ganado", resultado_fecha: est.resultado_fecha || new Date().toISOString().slice(0, 10) }, foto)).catch(() => { marcado = false; });
-        await recargar(proy.id);
-        await recargarEstimador();
-        // ya se sumó, pero su botón sigue vivo: otro toque lo sumaría dos veces. (Si solo se perdió la respuesta, sí quedó marcado)
-        if (!marcado && ((estData.estimados || []).find(x => x.id === est.id) || {}).estado !== "convertido") avisar("Ya se sumó a la obra, pero el estimado no quedó marcado como convertido: no lo añadas otra vez.", true);
-        avisar(`Añadido al proyecto ✓ — contrato ahora ${fmt(cambiosFin.contrato)}`);
-      } catch (err) { avisar("No se pudo añadir: " + err.message, true); }
-    };
-    const convertir = async (est, c, leidas, guarda) => {
-      // (23/09) con el número CONGELADO si lo hay: es el que se ofertó, no el de hoy
-      const fo = fotoDe(est, c), bid = r2(fo.bid), ret = retencionDe(est), plan = planDePagos(est, fo);
-      const foto = est.bid_final ? {} : fotoParaGuardar(est), puntos = ensamblesDe(est);
-      const secciones = puntos.length ? [] : [...new Set(c.items.map(i => (catalogoExacto(i.item) || {}).seccion).filter(Boolean))];
-      const hitosN = hitosDePago(bid, ret, plan);
-      const txtPagos = plan.pcts.length === 1 ? "un pago único al terminar" : `${plan.pcts.length} pagos (${plan.pcts.join(" / ")})`;
-      if (!await confirmar(`¿Convertir "${est.nombre}" en proyecto?\n\nSe crea con contrato ${fmt(bid)}${fo.recalculado ? "" : " (el número congelado)"}, horas estimadas, presupuesto de materiales, ${txtPagos}${ret ? " + la retención del " + Math.round(ret * 1000) / 10 + " % al cierre" : ""} y su alcance por puntos.\n\nPagos: ${plan.dePropuesta ? "los de la propuesta" : plan.deIA ? "los decidió la IA" : "regla de respaldo"}.${ojoFoto(est, c, fo)}${ojoMandada(est, bid, "el contrato", leidas)}`)) return;
-      guarda();
-      const idNuevo = est.nombre.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
-        .slice(0, 30) + "-" + Math.random().toString(36).slice(2, 6);
-      try {
-        await DB.crearProyecto({
-          id: idNuevo,
-          // un estimado de modo «servicio» nace como proyecto de servicio (una sola fase, sin inspección final);
-          // el modo «rápido» NO es servicio (con él se hacen remodelaciones, p. ej. Cocina Christine)
-          tipo: est.modo === "servicio" ? "servicio" : (est.tipo === "Commercial" ? "comercial" : "residencial"),
-          nombre: est.nombre,
-          direccion: est.direccion || "Por confirmar",
-          cliente: est.cliente || "Por confirmar",
-          // El trato y el contacto vienen del estimado (se escribieron una sola vez)
-          via: est.via || "Directo",
-          contratista_id: est.contratista_id || null,
-          contratista_modo: est.contratista_id ? (est.contratista_modo || "referido") : null,
-          contratista_contacto: est.contratista_contacto || null,
-          cliente_email: est.cliente_email || null,
-          cliente_tel: est.cliente_tel || null,
-          estado: "enviado",
-          estado_detalle: "Creado desde el Estimador — propuesta por enviar." +
-            (est.dueno ? ` Dueño final: ${est.dueno}.` : "") + (ret ? ` Retención del contratante: ${Math.round(ret * 1000) / 10} %.` : ""),
-          proxima_accion: "Enviar la propuesta al cliente.",
-          ref: `EST-${est.id}`,
-          horas_estimadas: r2(fo.horas)
-        });
-        await DB.crearFinanzas({ proyecto_id: idNuevo, contrato: bid, cobrado: 0, presupuesto_materiales: r2(fo.material) });
-        const nAdj = await adjuntosAlProyecto(est, idNuevo);
-        if (adjuntosDe(est).length && nAdj < adjuntosDe(est).length) avisar(`${adjuntosDe(est).length - nAdj} adjunto(s) no pasaron al proyecto: súbelos allí a mano`, true);
-        for (const h of hitosN) await DB.crearHito(Object.assign({ proyecto_id: idNuevo, estado: "pendiente" }, h));
-        // El alcance por puntos nace de los ensambles (o secciones)
-        // Un servicio es un trabajo de un día o dos: no lleva fases de obra ni
-        // inspección final, así que tampoco esos puntos en el alcance
-        const esServicio = est.modo === "servicio";
-        let ordenP = 1;
-        if (puntos.length) {
-          for (const t of puntos) if (t) await DB.crearPunto({ proyecto_id: idNuevo, texto: t, orden: ordenP++ });
-        } else if (!esServicio) {
-          for (const s of secciones.slice(0, 8))
-            await DB.crearPunto({ proyecto_id: idNuevo, texto: `Completar ${s.toLowerCase()}`, orden: ordenP++ });
-        }
-        await DB.crearPunto({ proyecto_id: idNuevo, texto: esServicio ? "Servicio realizado" : "Inspección final aprobada", orden: ordenP });
-        // El estimado queda enlazado a su proyecto: así «Escribir el alcance» sabe qué precio ofrecer
-        // la FOTO del número: al convertir es cuando deja de moverse (E11)
-        await DB.cambiarEstimado(est.id, Object.assign({ estado: "convertido", proyecto_id: idNuevo,
-          resultado: est.resultado || "ganado", resultado_fecha: est.resultado_fecha || new Date().toISOString().slice(0, 10) }, foto));
-        await recargar();
-        avisar(`Proyecto creado ✓ — contrato ${fmt(bid)} con hitos, presupuestos y alcance`);
-        irDetalle(idNuevo);
-      } catch (err) { avisar("No se pudo convertir: " + err.message, true); }
-    };
   }
 
   // Vista previa del takeoff: OK / SIN MAPEO con decisiones
