@@ -40,9 +40,19 @@ A las 12:15 UTC todos los días: 7:15 am en Florida en invierno y 8:15 am en ver
 - **Cambiar qué revisa o cómo lo escribe:** editar la pestaña «Guía de la revisión». La sesión la lee entera en cada corrida.
 - **Cambiar la hora o las reglas:** actualizar la tarea programada.
 - **Pararla:** apagar la tarea programada (no se borra: borrarla se lleva el historial).
+- **Una corrida extra o de prueba:** no sirve lanzar la tarea a mano. Eso abre una sesión nueva, sin conectores y sin el modelo de la sesión dedicada, que no puede leer nada (pasó en la primera prueba, el 1-ene). Se crea una tarea de una sola vez atada a la sesión dedicada, con las mismas reglas en su mensaje.
 - **Cada cierto tiempo:** la bitácora crece una entrada por día. Cuando pese, se pasa lo viejo a una pestaña de archivo.
+
+## La primera corrida (1-ene-2027, de prueba)
+
+Tardó dos minutos y medio. Leyó la base y Operaciones, escribió su entrada y no tocó nada más. Sacó cinco dudas; repasadas contra la base, dos eran buenas, una era en realidad una corrección del libro, y dos sobraban porque una regla de «lo que ya se sabe» estaba mal escrita. De ahí salieron los primeros ajustes de la guía:
+
+- Un cargo que el dueño mandó a una obra y que no tiene gasto en Operaciones no es una pregunta para el dueño: es una petición a Operaciones de registrar el gasto que falta.
+- Las compras a plazos entran al libro cuota a cuota cuando son chicas, y completas con su deuda cuando son grandes. Qué cuotas son de la empresa se apunta en «lo que ya se sabe».
+- Las preguntas de cómo se registra algo no van al dueño ni a Operaciones: van a la lista de correcciones, para la sesión de contabilidad.
+- Nada se pregunta dos veces: antes de escribir una duda se mira si ya está.
 
 ## Lo que falta
 
-- Ajustar los criterios con lo que enseñen las primeras corridas (qué dudas sobran y cuáles faltan).
+- Seguir ajustando los criterios con las corridas de los primeros días (qué dudas sobran y cuáles faltan).
 - Cuando lleve unos días funcionando, preparar el archivo que apaga las propuestas automáticas de la IA de la app (C-F66). «Dímelo con tus palabras» y lo que entra solo por la memoria de la Bandeja se quedan.
