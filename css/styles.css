@@ -2220,6 +2220,9 @@ video.foto-mini { background: var(--mp-black); }
 .ventana-texto { display: grid; gap: .55rem; font-size: var(--fs-5); line-height: 1.45; color: var(--mp-ink); }
 .modal.ventana-app .modal-botones { display: flex; gap: .5rem; justify-content: flex-end; }
 .modal.ventana-app .modal-botones .accion { min-height: 44px; }
+/* O-F51: «Cerrar la obra» no cabe entera en un teléfono chico: la fila de botones se queda abajo, a la vista, y lo demás se desliza */
+.modal.ventana-app.pie-fijo form { padding-bottom: 0; }
+.modal.ventana-app.pie-fijo .modal-botones { position: sticky; bottom: 0; margin: 0 -1.2rem; padding: .7rem 1.2rem 1.1rem; background: var(--mp-card); border-top: 1px solid var(--mp-line); }
 /* flex-wrap: en pantallas chicas los botones se doblan a otra línea
    en vez de salirse por el borde (no se podían alcanzar) */
 .modal-botones { display: flex; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap; }

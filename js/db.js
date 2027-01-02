@@ -593,6 +593,12 @@
     if (k >= 0) lista[k] = { ...lista[k], ...x }; else lista.push(x);
     crudo = { ...crudo, v_costos_revision: lista };
   }
+  // O-F51: lo mismo con la obra. Sin esto, cerrar una obra y resolver después un pendiente (que solo baja los pendientes) la volvía a
+  // enseñar «En ejecución» hasta la siguiente recarga entera.
+  function anotarProyecto(id, cambios) {
+    if (!crudo || !Array.isArray(crudo.proyectos)) return;
+    crudo = { ...crudo, proyectos: crudo.proyectos.map(p => p && p.id === id ? { ...p, ...cambios } : p) };
+  }
 
   // cargarTodo()          → baja las 33 fuentes
   // cargarTodo(["horas"]) → baja solo esas (si ya hubo una carga completa) y
@@ -964,6 +970,10 @@
       ...(esDueno && fuentesFallidas.hitos ? { hitosSinLeer: true } : {}),
       // 325 (O-H4): lo mismo con las inspecciones, para todos: el reloj del permiso no dice entonces «sin inspección aprobada»
       ...(fuentesFallidas.inspecciones ? { inspeccionesSinLeer: true } : {}),
+      // O-F51: y con los papeles y los materiales: la ventana de cerrar una obra no dice entonces «No queda nada abierto». (Si la
+      // lista de materiales no llegó pero la copia sin precios sí, están todos: no se dice nada.)
+      ...(fuentesFallidas.documentos ? { documentosSinLeer: true } : {}),
+      ...(fuentesFallidas.materiales && !listaMateriales.length ? { materialesSinLeer: true } : {}),
       // v281 (pliego §13 E5): las dudas de la bandeja «La IA pregunta» (solo el dueño las recibe; al equipo, vacía)
       dudasIA: (esDueno && Array.isArray(crudo.ia_dudas) ? crudo.ia_dudas : [])
         .filter(x => x && TIPOS_DUDA.includes(x.tipo) && x.estado === "pendiente")
@@ -1099,12 +1109,13 @@
     cambiarProyecto: (id, cambios) => {
       // P75 (24-sep): al pasar una obra a TERMINADA se apunta el día (hora de
       // Florida), para contar el año de garantía. Si vuelve a abrirse, se borra.
+      // O-F51: el día lo elige el dueño en la ventana de cerrar y llega aquí en completado_el; hoy, solo si no llega ninguno.
       if (cambios && cambios.estado === "completado" && !("completado_el" in cambios)) {
         cambios = { ...cambios, completado_el: new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }) };
       } else if (cambios && cambios.estado && cambios.estado !== "completado" && !("completado_el" in cambios)) {
         cambios = { ...cambios, completado_el: null };
       }
-      return actualizar(`proyectos?id=eq.${encodeURIComponent(id)}`, cambios);
+      return actualizar(`proyectos?id=eq.${encodeURIComponent(id)}`, cambios).then(r => { anotarProyecto(id, cambios); return r; });
     },
   // Contratistas (GC): la libreta con una llave de portal por empresa
   crearContratista: fila => insertar("contratistas", fila),
@@ -1232,7 +1243,8 @@
       return { propuestas, opciones, textos, pendientes, sin_leer };
     },
     // (327, O-F23) lo guardado AHORA en las propuestas de una obra, justo antes de guardar encima. Si no se puede leer, lanza.
-    propuestasDeObra: proyectoId => leer(`propuestas?select=id,proyecto_id,estado,alcance_md,opcion_elegida_id,reparto_pct&proyecto_id=eq.${encodeURIComponent(proyectoId)}&order=id`),
+    // (O-F42 y O-F46) con el inglés, que otro aparato pudo corregir sin tocar la hoja, y los extras que marcó el cliente
+    propuestasDeObra: proyectoId => leer(`propuestas?select=id,proyecto_id,estado,alcance_md,opcion_elegida_id,addons_elegidos,reparto_pct,alcance_en&proyecto_id=eq.${encodeURIComponent(proyectoId)}&order=id`),
     // v252: la base del precio (pricing_basis) es una columna nueva (etapa6/PRICING-BASIS.sql). Si todavía no está
     // puesta en la base, el guardado NO falla: se reintenta sin ese campo (la elección queda también en
     // alcance_decisiones, que ya existe).
@@ -1613,7 +1625,17 @@
     crearEvento: fila => insertarSinRespuesta("eventos", { ...fila, autor_id: uid() }),
     eliminarEvento: id => api(`eventos?id=eq.${id}`, { metodo: "DELETE" }),
     // Cerrar un día del calendario: hecho, cancelado o de vuelta a programado
-    cambiarEvento: (id, cambios) => actualizar(`eventos?id=eq.${id}`, cambios),
+    // O-F48: si cambia el título en español y no llega un inglés nuevo, el inglés viejo se vacía: es el que lee el cliente en su
+    // portal y se quedaría diciendo lo de antes. (La rutina de la madrugada traduce los que están vacíos.)
+    cambiarEvento: (id, cambios) => {
+      if (cambios && "titulo" in cambios) {
+        const antes = ((crudo && crudo.eventos) || []).find(e => e && String(e.id) === String(id));
+        const mismoTitulo = !!antes && antes.titulo === cambios.titulo;
+        const inglesIgual = !("titulo_en" in cambios) || (!!antes && (antes.titulo_en || "") === (cambios.titulo_en || ""));
+        if (!mismoTitulo && inglesIgual) cambios = { ...cambios, titulo_en: null };
+      }
+      return actualizar(`eventos?id=eq.${id}`, cambios);
+    },
     crearPendiente: fila => insertarSinRespuesta("pendientes", { ...fila, autor_id: uid() }),
     // v282 (pliego §13 E6): «Ya lo miré» en lo de QuickBooks por mirar (solo el dueño: la tabla es solo suya)
     resolverCobroQB: id => actualizar(`cobros_pendientes?id=eq.${Number(id)}&resuelto=is.false`,

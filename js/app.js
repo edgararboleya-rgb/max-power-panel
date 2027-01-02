@@ -2888,16 +2888,20 @@ function esFalloDeRed(err) {
   // Una factura suelta (sin su pago enlazado) solo cuenta como de un pago si su monto es el de ese pago, o el de varios juntos, con el
   // 2.99 % o sin él; si no, es de algo fuera del contrato y no le resta. Lo cobrado de más que los pagos ya cobrados, igual.
   // Si los pagos no suman el contrato (o no hay): el contrato menos lo cobrado y menos lo que ya está en una factura sin pagar.
-  function faltaPorFacturar(p, facturas) {
+  // «cuales» (O-F51): una lista vacía que se llena con esos pagos, uno por uno, para la ventana de cerrar la obra. No cambia la cuenta.
+  function faltaPorFacturar(p, facturas, cuales) {
     const c = n => Math.round((Number(n) || 0) * 100), suma = a => a.reduce((s, n) => s + n, 0), recargo = f => c(recargoDeTarjeta(p, f));
     const contrato = c(p.contrato), cobrado = c(p.cobrado), pagos = p.hitos || [];
-    if (cobrado >= contrato) return 0;
+    if (cobrado >= contrato && !cuales) return 0;
     const de = h => facturas.filter(f => String(f.hitoId) === String(h.id)), abiertos = pagos.filter(h => h.estado !== "cobrado");
-    let faltan = abiertos.filter(h => !de(h).length).map(h => c(h.monto)).filter(n => n > 0);
-    if (!pagos.length || Math.abs(suma(pagos.map(h => c(h.monto))) - contrato) >= 100) {
+    let faltan = abiertos.filter(h => !de(h).length && c(h.monto) > 0);
+    const deben = lista => suma(lista.map(h => c(h.monto)));
+    let total = cobrado >= contrato ? 0 : null;
+    if (total === null && (!pagos.length || Math.abs(deben(pagos) - contrato) >= 100)) {
       const enFactura = suma(facturas.map(f => Math.max(0, c(saldoFactura(f)) - (f.pagada ? 0 : recargo(f)))));
-      return Math.min(contrato - cobrado, Math.max(suma(faltan), contrato - cobrado - enFactura));
+      total = Math.min(contrato - cobrado, Math.max(deben(faltan), contrato - cobrado - enFactura));
     }
+    if (total !== null && !cuales) return total;
     // ¿Esa factura es de ese pago? Al dólar, o con el 2.99 % de tarjeta justo encima (lo dice recargoDeTarjeta, la única cuenta que hay)
     const esDe = (pago, factura) => Math.abs(pago - factura) <= 100
       || recargoDeTarjeta({ hitos: [{ id: 0, monto: pago / 100 }] }, { hitoId: 0, monto: factura / 100 }) > 0;
@@ -2905,7 +2909,7 @@ function esFalloDeRed(err) {
     const quita = monto => {
       const n = Math.min(faltan.length, 12);
       for (let k = 1; k < 1 << n; k++) {
-        if (!esDe(suma(faltan.filter((x, i) => i < n && k >> i & 1)), monto)) continue;
+        if (!esDe(deben(faltan.filter((x, i) => i < n && k >> i & 1)), monto)) continue;
         faltan = faltan.filter((x, i) => !(i < n && k >> i & 1)); return;
       }
     };
@@ -2920,7 +2924,8 @@ function esFalloDeRed(err) {
       if (k >= 0) marcados.splice(k, 1); else if (c(f.monto) <= demas + 100) { quita(c(f.monto)); demas -= c(f.monto); }
     }
     if (demas > 100) quita(demas);
-    return suma(faltan);
+    if (cuales) cuales.push(...faltan);
+    return total === null ? deben(faltan) : total;
   }
 
   // ---------- «Horas» del dueño: una sola tarjeta ----------
@@ -5009,19 +5014,18 @@ function esFalloDeRed(err) {
     }
     // Desde la hoja Estado es una ficha grande de un toque: se pregunta antes,
     // igual que «Marcar completado» del botón principal
+    const cambios = { estado: valor };
     if (valor !== p.estado) {
       const etq = ESTADOS[valor] ? ESTADOS[valor].etiqueta : valor;
-      const pregunta = valor === "completado"
-        ? `¿Marcar «${p.nombre}» como completada?\n\nSale de las obras en ejecución. Si fue sin querer, se reabre desde el estado.`
-        : `¿Pasar «${p.nombre}» a ${etq}?`;
-      if (!await confirmar(pregunta)) { if (selectEl) selectEl.value = p.estado; return; }
+      // O-F51: cerrarla pregunta qué día se terminó y dice lo que queda abierto
+      const respuesta = valor === "completado" ? await pedirCierre(p) : await confirmar(`¿Pasar «${p.nombre}» a ${etq}?`);
+      if (!respuesta) { if (selectEl) selectEl.value = p.estado; return; }
+      if (valor === "completado") cambios.completado_el = respuesta;
     }
-    const cambios = { estado: valor };
     if (valor === "ejecucion" && !p.fase) cambios.fase = "mobilizacion";
     try {
       await DB.cambiarProyecto(id, cambios);
-      p.estado = valor;
-      if (cambios.fase) p.fase = cambios.fase;
+      anotarEstado(p, cambios);
       refrescarVistaProyecto(id);
       avisar(`Estado: ${ESTADOS[valor].etiqueta} ✓`);
     } catch (err) {
@@ -6526,12 +6530,16 @@ function esFalloDeRed(err) {
         otras.push({ valor: "btn:" + i, texto: h.texto, sub: h.sub, icono: h.icono, clase: h.clase, dinero: h.dinero, editar: h.editar });
       }
     });
+    // O-F51: el día en que se terminó, para corregirlo (arranca el año de garantía que ve el cliente)
+    if (p.estado === "completado") otras.unshift({ valor: "terminada", icono: "calendario", editar: true,
+      texto: p.completadoEl ? `Terminada el ${fechaBonita(p.completadoEl)} · Cambiar` : "Terminada, sin el día apuntado · Ponerlo" });
     if (otras.length) grupos.push({ titulo: "Otras acciones", opciones: otras });
     if (cambiar.length) grupos.push({ titulo: "Cambiar a otro estado", fichas: true, opciones: cambiar });
     if (peligro.length) grupos.push({ titulo: "Zona de peligro", opciones: peligro });
     const v = await hojaAcciones({ titulo: p.nombre, sub, media: stepperHTML(p), grupos });
     if (!v) return;
     if (v === "principal") { const b = $detalle.querySelector(".ficha-tablero .tablero-principal"); if (b) b.click(); return; }
+    if (v === "terminada") { await corregirTerminada(p); return; }
     aplicarEleccion(v, hs, null);
   }
   // «Agregar»: una opción solo sale si su botón escondido existe y pasa su candado
@@ -7110,10 +7118,12 @@ function esFalloDeRed(err) {
       // Una obra con papeles en el libro contable no se borra (MX003): la base
       // lo explica, y aquí se ofrece lo que sí se puede, marcarla Completado.
       if (/^MX/i.test(err.codigo || "") && p.estado !== "completado") {
-        if (await confirmar(err.message + "\n\n¿La marco Completado ahora?")) {
+        const dia = await pedirCierre(p, err.message);   // O-F51: la misma ventana, con lo que dijo la base arriba
+        if (dia) {
           try {
-            await DB.cambiarProyecto(id, { estado: "completado" });
-            p.estado = "completado";
+            const cambios = { estado: "completado", completado_el: dia };
+            await DB.cambiarProyecto(id, cambios);
+            anotarEstado(p, cambios);
             refrescarVistaProyecto(id);
             avisar(`"${p.nombre}" marcada Completado ✓`);
           } catch (e2) { avisar("No se pudo cambiar: " + e2.message, true); }
@@ -8349,8 +8359,9 @@ function esFalloDeRed(err) {
     const p = proyectos().find(x => x.id === id);
     if (!p) return;
     if (accion === "alcance") { irAlcance(id); return; }
-    // Completar puede poner la fecha de terminada: se pregunta antes
-    if (accion === "completar" && !await confirmar(`¿Marcar «${p.nombre}» como completada?\n\nSale de las obras en ejecución. Si fue sin querer, se reabre desde el estado.`)) return;
+    // Completar pone la fecha de terminada: se pregunta antes qué día fue, y se dice lo que queda abierto (O-F51)
+    const terminada = accion === "completar" ? await pedirCierre(p) : null;
+    if (accion === "completar" && !terminada) return;
     const faseAntes = p.fase;
     const fases = fasesDe(p);
     const idx = Math.max(0, fases.findIndex(f => f.clave === p.fase));
@@ -8359,7 +8370,7 @@ function esFalloDeRed(err) {
       case "aprobar":       cambios = { estado: "aprobado" }; break;
       case "iniciar":       cambios = { estado: "ejecucion", fase: p.fase || "mobilizacion" }; break;
       case "pausar":        cambios = { estado: "pausa" }; break;
-      case "completar":     cambios = { estado: "completado" }; break;
+      case "completar":     cambios = { estado: "completado", completado_el: terminada }; break;
       case "reabrir":       cambios = { estado: "ejecucion", fase: p.fase || (fases.length === 1 ? "mobilizacion" : "insp-final") }; break;
       // En un servicio no se adelanta ni se atrasa nada: hay una sola fase
       case "fase-adelante": cambios = fases.length > 1 ? { fase: fases[Math.min(idx + 1, fases.length - 1)].clave } : null; break;
@@ -8368,7 +8379,7 @@ function esFalloDeRed(err) {
     if (!cambios) return;
     try {
       await DB.cambiarProyecto(id, cambios);
-      Object.assign(p, { estado: cambios.estado || p.estado, fase: cambios.fase || p.fase });
+      anotarEstado(p, cambios);
       refrescarVistaProyecto(id);
       // Pasar de fase es un solo toque: por si fue sin querer, 5 segundos para deshacerlo
       // (solo devuelve la fase; el estado no se toca)
@@ -8471,7 +8482,9 @@ function esFalloDeRed(err) {
   // valiendo; la prueba de las ventanas lo apaga con window.__mxpDialogosNativos = false.
   const dialogosNativos = () => window.__mxpDialogosNativos !== undefined ? !!window.__mxpDialogosNativos : !!navigator.webdriver;
   const parrafos = m => String(m ?? "").split(/\n{2,}/).map(t => `<p style="margin:0">${esc(t).replace(/\n/g, "<br>")}</p>`).join("");
-  function ventana({ cuerpo, botones, alCerrar }) {
+  // (O-F51) alAbrir: para una ventana con botones propios por dentro; ella decide qué se enfoca (en el teléfono, enfocar una fecha
+  // abre su rueda y tapa lo que hay que leer)
+  function ventana({ cuerpo, botones, alCerrar, alAbrir }) {
     const dlg = document.createElement("dialog");
     dlg.className = "modal ventana-app";
     dlg.innerHTML = `<form method="dialog" class="modal-form" style="gap:.8rem">${cuerpo}
@@ -8480,7 +8493,8 @@ function esFalloDeRed(err) {
     dlg.addEventListener("cancel", ev => { ev.preventDefault(); dlg.close(""); });
     dlg.addEventListener("close", () => { const v = dlg.returnValue; const leido = alCerrar ? alCerrar(dlg, v) : v; dlg.remove(); dlg._resolver(leido); });
     dlg.showModal();
-    const primero = dlg.querySelector("input, textarea");
+    const primero = alAbrir ? null : dlg.querySelector("input, textarea");
+    if (alAbrir) alAbrir(dlg);
     if (primero) { primero.focus(); if (primero.select) primero.select(); }
     return new Promise(res => { dlg._resolver = res; });
   }
@@ -8562,6 +8576,143 @@ function esFalloDeRed(err) {
       });
       dlg.showModal();
     });
+  }
+  // ---------- O-F51: cerrar una obra: qué día se terminó y qué se queda abierto ----------
+  // La 1110 (dinero personal), las anuladas y los borradores no se cobran (la misma regla que «Te deben hoy»)
+  const facturaSeCobra = f => String(f.num) !== "1110" && f.estado !== "anulada" && f.estado !== "borrador";
+  // El día que se propone (hora de Florida): el que ya tenga la obra; si no, el último con horas si fue hace más de una semana; si no, hoy
+  function diaDeTerminada(p) {
+    const hoy = hoyMiamiFac();
+    const horas = (state.registroHoras || []).reduce((u, h) => {
+      const f = String(h.fecha || "").slice(0, 10);
+      return h.proyecto === p.id && f <= hoy && f > u ? f : u;
+    }, "");
+    const viejas = horas && (Date.parse(hoy) - Date.parse(horas)) / 864e5 > 7;
+    const suyo = p.completadoEl && p.completadoEl <= hoy ? p.completadoEl : "";
+    return { hoy, horas, dia: suyo || (viejas ? horas : hoy) };
+  }
+  // Lo que se queda abierto en la obra, en frases cortas y sin cifras de dinero. Lo de cobrar, solo a quien ve dinero.
+  function quedaAbierto(p, hoy) {
+    const lineas = [];
+    const pon = (n, uno, varios) => { if (n) lineas.push(n === 1 ? "1 " + uno : `${n} ${varios}`); };
+    if (usuario.finanzas) {
+      if (state.finanzasSinLeer || state.facturasSinLeer || state.hitosSinLeer) lineas.push("Los pagos y las facturas no se pudieron leer ahora: míralos antes de cerrarla");
+      else {
+        // Los pagos que no cubre ninguna factura, pagada o no: la misma cuenta que «Falta por facturar» en «Dinero», para que digan lo mismo
+        const sinFactura = [], cuenta = faltaPorFacturar(p, (p.facturas || []).filter(facturaSeCobra), sinFactura);
+        const falta = typeof p.contrato === "number" && p.contrato > 0 ? cuenta : null;   // si no falta nada, esos pagos no se dicen
+        const porFacturar = falta === 0 ? 0 : sinFactura.filter(h => h.estado === "pendiente").length;
+        const yaFacturados = falta === 0 ? 0 : sinFactura.length - porFacturar;   // «facturado» sin su factura en la app
+        pon(porFacturar, "pago sin facturar", "pagos sin facturar");
+        if (falta > 100 && !sinFactura.length) lineas.push("Una parte del contrato sin facturar");
+        pon(Math.max(facturasPendientes(p).filter(f => facturaSeCobra(f) && saldoFactura(f) > 0).length, yaFacturados),
+          "factura sin cobrar", "facturas sin cobrar");
+      }
+    }
+    pon(pendientesAbiertos(p.id).length, "pendiente abierto", "pendientes abiertos");
+    // La cita de una inspección se cuenta una sola vez, como inspección
+    const insp = (state.inspecciones || []).filter(i => i.proyecto === p.id && i.resultado === "programada");
+    const viejas = insp.filter(i => i.fecha && i.fecha < hoy).length;
+    pon(eventos().filter(e => e.proyecto === p.id && e.fecha >= hoy && e.estadoEv === "programado" &&
+      !insp.some(i => i.eventoId === e.id)).length, "cita por venir", "citas por venir");
+    pon(insp.length - viejas, "inspección programada", "inspecciones programadas");
+    pon(viejas, "inspección sin su resultado", "inspecciones sin su resultado");
+    if (state.inspeccionesSinLeer) lineas.push("Las inspecciones no se pudieron leer ahora");
+    pon((p.docs || []).filter(d => d.pideFirma && !d.firmadoEl && d.estado !== "reemplazado" && (d.portal || p.portalCompleto)).length,
+      "papel por firmar en el portal", "papeles por firmar en el portal");
+    if (state.documentosSinLeer) lineas.push("Los papeles no se pudieron leer ahora");
+    if (state.materialesSinLeer) lineas.push("Los materiales no se pudieron leer ahora");
+    pon((state.materiales || []).filter(m => m.proyecto === p.id && m.estado === "falta").length, "material por comprar", "materiales por comprar");
+    return lineas;
+  }
+  // La ventana con «¿Qué día se terminó?». Devuelve AAAA-MM-DD, o null si se cierra sin guardar. Un día que no ha llegado no pasa
+  // (se revisa aquí: el calendario del iPhone no respeta el tope).
+  function ventanaTerminada(p, { titulo, antes = "", despues, si, no }) {
+    const { hoy, horas, dia } = diaDeTerminada(p);
+    return ventana({
+      cuerpo: `<h3 class="hoja-titulo" tabindex="-1" autofocus style="outline:none">${esc(titulo)}</h3>
+        <p class="hoja-sub" data-no-i18n>${esc(p.nombre)}</p>${antes}
+        <div style="display:flex;gap:.5rem;align-items:flex-end">
+          <label style="flex:1;min-width:0">¿Qué día se terminó?<input type="date" name="terminada" value="${esc(dia)}" max="${hoy}" style="width:100%;min-height:44px"></label>
+          <button type="button" class="lev-chip" data-hoy>Hoy</button>
+        </div>
+        <p class="ventana-texto" data-mal role="alert" style="margin:0;color:var(--mp-danger)" hidden></p>
+        <div class="ventana-texto" data-ojo role="status" style="font-weight:700" hidden><p style="margin:0"></p><p style="margin:0"></p></div>
+        ${horas ? `<p class="modal-nota" data-ultimo style="margin:0">El último día con horas fue el ${fechaBonita(horas)}.</p>` : ""}
+        ${despues}`,
+      botones: `<button type="button" class="accion secundaria" data-no>${esc(no)}</button>
+                <button type="submit" class="accion" value="si">${esc(si)}</button>`,
+      alAbrir: dlg => {
+        // El primer medio segundo no hace caso a ningún toque: el segundo de dos seguidos caía encima de «Cerrar la obra» (y la cerraba
+        // sin leer nada) o en el fondo (y la ventana se iba sola)
+        let lista = false; setTimeout(() => { lista = true; }, 600);
+        dlg.addEventListener("click", ev => { if (!lista) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
+        const inp = dlg.querySelector("[name=terminada]"), $mal = dlg.querySelector("[data-mal]"), form = dlg.querySelector("form");
+        const $ojo = dlg.querySelector("[data-ojo]"), $ultimo = dlg.querySelector("[data-ultimo]");
+        const revisa = () => {
+          const f = inp.value;
+          $mal.textContent = !/^\d{4}-\d{2}-\d{2}$/.test(f) || f < "2000-01-01" ? "Elige el día en que se terminó."
+            : f > hoyMiamiFac() ? "Ese día todavía no ha llegado: elige hoy o uno anterior." : "";
+          $mal.hidden = !$mal.textContent;
+          // Un día raro pasa, pero se dice: con horas después, o de hace más de un año (la rueda de la fecha se equivoca fácil)
+          const trabajada = $mal.hidden && f < horas, viejo = $mal.hidden && (Date.parse(hoy) - Date.parse(f)) / 864e5 > 365;
+          $ojo.children[0].textContent = trabajada ? `Hay horas después de ese día: la última fue el ${fechaBonita(horas)}.` : "";
+          $ojo.children[1].textContent = viejo ? "Ese día es de hace más de un año: míralo bien." : "";
+          [...$ojo.children].forEach(x => { x.hidden = !x.textContent; });
+          $ojo.hidden = !trabajada && !viejo;
+          if ($ultimo) $ultimo.hidden = trabajada;
+          return $mal.hidden;
+        };
+        revisa();
+        dlg.classList.add("pie-fijo");   // con la lista larga en un teléfono chico, los botones se quedan a la vista
+        form.noValidate = true;   // el aviso es el de arriba, en el idioma de la app; el del navegador no dejaba ni salir
+        inp.addEventListener("change", revisa);
+        dlg.querySelector("[data-hoy]").addEventListener("click", () => { inp.value = hoyMiamiFac(); revisa(); });
+        dlg.querySelector("[data-no]").addEventListener("click", () => dlg.close(""));
+        dlg.addEventListener("click", ev => { if (ev.target === dlg) dlg.close(""); });   // tocar el fondo: sin hacer nada
+        form.addEventListener("submit", ev => { if (!revisa()) ev.preventDefault(); });
+      },
+      alCerrar: (dlg, v) => v === "si" ? dlg.querySelector("[name=terminada]").value : null,
+    });
+  }
+  // Cerrar una obra. «porque»: lo que dijo la base cuando no se pudo eliminar. Con un robot de pruebas, la pregunta de siempre y el
+  // día que se propone (las pruebas viejas siguen valiendo; la de esta ventana lo apaga).
+  function pedirCierre(p, porque) {
+    const { hoy, dia } = diaDeTerminada(p);
+    if (dialogosNativos()) return Promise.resolve(confirm(porque ? porque + "\n\n¿La marco Completado ahora?"
+      : `¿Marcar «${p.nombre}» como completada?\n\nSale de las obras en ejecución. Si fue sin querer, se reabre desde el estado.`) ? dia : null);
+    const abierto = quedaAbierto(p, hoy);
+    return ventanaTerminada(p, {
+      titulo: "Cerrar la obra", si: "Cerrar la obra", no: "Todavía no",
+      antes: porque ? `<div class="ventana-texto">${parrafos(porque)}</div>` : "",
+      despues: `<div class="ventana-texto" data-abierto>${abierto.length
+        ? `<p style="margin:0;font-weight:700">Esto queda abierto y no se cierra solo:</p><ul style="margin:0;padding-left:1.15rem">${abierto.map(t => `<li>${esc(t)}</li>`).join("")}</ul>`
+        : `<p style="margin:0">No queda nada abierto.</p>`}</div>
+        <p class="modal-nota" style="margin:0">El cliente la verá terminada en su portal, con un año de garantía desde ese día. No se le manda ningún aviso.</p>
+        <p class="modal-nota" style="margin:0">Sale de las obras en ejecución. Si fue sin querer, se reabre desde el estado.</p>`,
+    });
+  }
+  // Lo que se acaba de guardar, a la obra de la pantalla (si hubo una recarga con la ventana abierta, es otro objeto)
+  function anotarEstado(p, cambios) {
+    for (const o of new Set([p, proyectoPorId(p.id)])) {
+      if (!o) continue;
+      if (cambios.fase) o.fase = cambios.fase;
+      if (!cambios.estado) continue;
+      o.estado = cambios.estado;
+      o.completadoEl = cambios.estado === "completado" ? cambios.completado_el || hoyMiamiFac() : "";
+    }
+  }
+  // Una obra ya terminada: corregir el día (hoja Estado). Solo cambia la fecha.
+  async function corregirTerminada(p) {
+    const dia = await ventanaTerminada(p, { titulo: "Cambiar el día en que se terminó", si: "Guardar", no: "Cancelar",
+      despues: `<p class="modal-nota" style="margin:0">El año de garantía que el cliente ve en su portal cuenta desde ese día. No se le manda ningún aviso.</p>` });
+    if (!dia || dia === p.completadoEl) return;
+    try {
+      await DB.cambiarProyecto(p.id, { completado_el: dia });
+      for (const o of new Set([p, proyectoPorId(p.id)])) if (o) o.completadoEl = dia;
+      refrescarVistaProyecto(p.id);
+      avisar(`Terminada el ${fechaBonita(dia)} ✓`);
+    } catch (err) { avisar("No se pudo cambiar: " + err.message, true); }
   }
   // 30 días a partir de hoy, en AAAA-MM-DD (lo que suele valer una propuesta)
   const enTreintaDias = () => { const d = new Date(); d.setDate(d.getDate() + 30); return fechaISO(d.getFullYear(), d.getMonth(), d.getDate()); };
@@ -17811,7 +17962,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
             </label>
           </div>
           <label>Descripción
-            <input name="descripcion" type="text" required placeholder="Ej: inspección de rough / faltó cable 14/2" autocomplete="off">
+            <input name="descripcion" type="text" required placeholder="Ej: Inspección: rough / faltó cable 14/2" autocomplete="off">
             <i>Para que salga como inspección, empieza la descripción por «Inspección:»</i>
           </label>
           <button type="submit" class="accion">Guardar</button>
@@ -17913,6 +18064,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   async function traerPropuestas() {
     const d = await DB.cargarPropuestas();
     if (d.sin_leer) throw new Error("No se pudieron leer las propuestas");
+    alcOlvidarLeidas();   // (O-F42) lo que se leyó antes de esto ya no dice nada
     return (propData = d);
   }
   let propActiva = null;    // el borrador que se está armando, en memoria
@@ -18560,7 +18712,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     // desde la ficha del proyecto, se traen aquí.
     // (327, O-F23) si no se pudieron leer, NO es «no hay»: no se apunta como verdad (se vuelve a pedir) y la pantalla lo dice
     let sinLeer = false;
-    if (!propData || !propData.propuestas) {
+    const deAntes = !!(propData && propData.propuestas);   // (O-F42) lo que se va a abrir lo cargó la app hace rato
+    if (!deAntes) {
       try { await traerPropuestas(); } catch { sinLeer = true; }
     }
     // El estimado del proyecto (si lo hay) es el precio que se le ofrece a Edgar
@@ -18576,6 +18729,102 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     alcActivo.sin_leer = sinLeer;
     mostrar("alcance", { kicker: proy.nombre, titulo: "Escribir el alcance", volver: true });
     pintarAlcance();
+    alcSeguirConector();
+    if (deAntes) alcMirarAlEntrar();
+  }
+
+  // ── O-F42 (29-dic) [puro]: ¿lo guardado AHORA en la base es otro que lo que la app tenía cargado al abrir? "firmada" = el cliente firmó
+  // mientras tanto · "hoja" = se guardó otra hoja · "ingles" = la misma hoja con otro inglés · "nueva" = la pantalla está sin propuesta y la obra ya tiene una · "" = nada que decir
+  // (es lo mismo, es justo lo que hay escrito, o es lo que esta pantalla mandó a guardar)
+  function alcOtraGuardada(A, ahora) {
+    if (!A.propuesta) return ahora.some(p => String(p.alcance_md || "").trim() && !A.sabidas.includes(String(p.id))) ? "nueva" : "";
+    const f = ahora.find(p => String(p.id) === String(A.propuesta.id));
+    if (!f) return "";   // la eliminaron: lo dice al guardar
+    if (f.estado === "firmada" && A.propuesta.estado !== "firmada") return "firmada";
+    const g = alcHuellaCorta(f.alcance_md);
+    if (g !== A.vista && g !== alcHuellaCorta(A.texto) && !(A.mandado && g === alcHuellaCorta(A.mandado))) return "hoja";
+    return alcOtroIngles(A, f) ? "ingles" : "";
+  }
+  // "ingles" = la hoja es la misma, pero el inglés guardado (la obra, los extras, los textos) no es el que esta pantalla leyó, ni el que tiene
+  // puesto, ni el que mandó: guardar encima lo pisaría
+  function alcOtroIngles(A, f) {
+    if (!A.en_guardado || f.alcance_en === undefined) return false;
+    return ![A.en_guardado.en, A.salida].concat(A.mandado_en ? [A.mandado_en.en] : []).some(en => of41Igual(en || null, f.alcance_en));
+  }
+  // ── /O-F42 [puro]
+  // Una sola lectura al entrar en la pantalla, por detrás: no frena nada, no cambia nada de lo escrito, y ni los toques ni cambiar de alcance
+  // leen otra vez. Si no se puede leer no se dice nada: antes de guardar se vuelve a mirar (alcMirarAntesDeGuardar).
+  let alcLeidas = null, alcMirada = 0;   // lo que se leyó al entrar ({ obra, filas }) y el turno de la lectura
+  function alcOlvidarLeidas() { alcLeidas = null; alcMirada++; }   // se guardó o se recargó: la lectura de antes (o la que viene de camino) no vale
+  async function alcMirarAlEntrar() {
+    const obra = alcActivo.proyecto.id;
+    alcOlvidarLeidas();
+    const turno = alcMirada;
+    let filas;
+    try { filas = await DB.propuestasDeObra(obra); } catch { return; }
+    if (turno !== alcMirada || !Array.isArray(filas)) return;
+    alcLeidas = { obra, filas };
+    alcCompararLeidas();
+    alcPintarCambio();
+  }
+  function alcCompararLeidas() {
+    const A = alcActivo;
+    if (!A || A.es_co || !alcLeidas || alcLeidas.obra !== A.proyecto.id) return;
+    A.otra = alcOtraGuardada(A, alcLeidas.filas);
+  }
+  function alcCajaCambio() {
+    const A = alcActivo, q = A && A.otra;
+    if (!q) return "";
+    const que = q === "firmada" ? ["El cliente firmó esta propuesta", "La firmó después de que la app la cargara. Lo que ves abajo es lo de antes."]
+      : q === "nueva" ? ["Esta obra ya tiene una propuesta guardada", "Se guardó en otro sitio después de que la app cargara la obra. Lo que tengas escrito sin guardar no se pierde."]
+      : q === "ingles" ? ["El inglés guardado cambió", "En otro sitio corrigieron el inglés de esta propuesta (el nombre de la obra, un extra o un texto). La hoja es la misma."]
+      : ["Lo guardado cambió", "Se guardó otra hoja en esta propuesta, desde el chat de Claude o desde otro aparato. Lo que tengas escrito sin guardar no se pierde."];
+    return `<div class="alc-ambar" id="alc-cambio" role="status"><b>${que[0]}</b>
+      <p style="margin:.35rem 0 0">${que[1]}</p>
+      <div class="alc-botones"><button type="button" class="accion" id="alc-ver-ultimo">Ver lo último</button></div></div>`;
+  }
+  // Cambia SOLO su caja (como la del tope de la IA): lo que se esté escribiendo en la página no se toca
+  function alcPintarCambio() {
+    const sitio = $("alc-cambio-sitio");
+    if (!sitio) return;
+    sitio.innerHTML = alcCajaCambio();
+    alcEngancharCambio();
+    const que = $("alc-sg-que"); if (que) que.textContent = alcQueVes(alcActivo);   // que las dos cajas digan lo mismo
+  }
+  function alcEngancharCambio() { const b = $("alc-ver-ultimo"); if (b) b.addEventListener("click", () => alcVerLoUltimo(b)); }
+  // «Ver lo último»: lo escrito sin guardar se queda en este teléfono (sale en la caja de las hojas sin guardar) y se abre lo guardado
+  async function alcVerLoUltimo(btn) {
+    const A = alcActivo, id = A.proyecto.id, hayEscrito = () => { alcRecoger(); return A.propuesta ? alcHuellaCorta(A.texto) !== A.base : !!String(A.texto || "").trim(); };
+    const escrito = hayEscrito();
+    // una firmada no ofrece hojas del teléfono: ahí lo escrito sí se pierde, y se dice antes
+    const sigueFirmada = () => confirmar("El cliente ya firmó esta propuesta. Lo que escribiste y no guardaste no se queda: cópialo antes para la orden de cambio. ¿Sigo?",
+      { si: "Ver lo último", no: "Todavía no", peligro: true });
+    if (A.otra === "firmada" && escrito && !await sigueFirmada()) return;
+    // (333) también si volvió a «La hoja» después de corregirlo, y sea lo que sea lo que cambió en el otro sitio
+    const corregido = !!A.salida && !of41Igual(A.salida, A.en_guardado && A.en_guardado.en);
+    if (!(A.otra === "firmada" && escrito) && (alcFicha !== 0 || corregido) && !await confirmar("Vas a cambiar de hoja. Lo que corregiste en inglés y no guardaste no pasa a la otra. ¿Sigo?")) return;
+    if (alcActivo !== A) return;
+    if (escrito) alcGuardarLocal(id, A.texto);
+    if (escrito && A.otra !== "firmada" && (A.tel_lleno || A.sg_sin_sitio)) { avisar("Este teléfono está lleno y lo tuyo se perdería: copia tu hoja antes de ver lo guardado", true); return; }
+    btn.disabled = true;
+    try { await traerPropuestas(); } catch {
+      btn.disabled = false;
+      avisar("No pude leer lo guardado de esta obra. Lo que ves sigue aquí: vuelve a tocar «Ver lo último» con señal", true); return;
+    }
+    if (alcActivo !== A) return;
+    const variantes = alcVariantesDe(id);
+    const fresca = variantes.find(p => A.propuesta ? String(p.id) === String(A.propuesta.id) : !A.sabidas.includes(String(p.id)));
+    // (sin propuesta abierta, la que había era una orden de cambio con opciones: no es un alcance, no hay nada que abrir)
+    if (!fresca) { A.otra = ""; alcPintarCambio(); if (A.propuesta) avisar("Esta propuesta ya no está: la eliminaron en otro sitio. No guardé nada. Copia tu hoja y pégala en «Otro alcance»", true); return; }
+    // la firmó después de salir la caja: no se abre sin decirlo, y la caja pasa a ser la de la firma
+    if (A.propuesta && A.otra !== "firmada" && fresca.estado === "firmada" && A.propuesta.estado !== "firmada" && hayEscrito()) {
+      A.otra = "firmada"; alcPintarCambio();
+      if (!await sigueFirmada() || alcActivo !== A) return;
+    }
+    A.guardado_pendiente = A.guardar_al_revisar = false;
+    alcAbrir(A.proyecto, fresca, variantes);
+    pintarAlcance();
+    avisar(escrito && fresca.estado !== "firmada" ? "Esto es lo guardado. Lo tuyo está en la caja de arriba" : "Esto es lo último que se guardó");
     alcSeguirConector();
   }
 
@@ -18687,7 +18936,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       // Armar el contrato con IA (pliego 7-oct §8.2): el paquete juzgado, el pedido en marcha y sus preguntas
       armado, armado_en_marcha: null, armado_error: null, armado_preguntas: [],
       leido: null, validado: null, cuenta: null, decision: null,
-      salida: (prop && prop.alcance_en) || null,
+      salida: (prop && prop.alcance_en) || null, en_guardado: alcInglesDe(prop),
       huella: (prop && prop.alcance_huella) || null,
       // lo que Edgar ya explicó ("eso no es un precio, es el año"): se respeta
       perdonadas: (prop && prop.alcance_decisiones && prop.alcance_decisiones.perdonadas) || (prop ? [] : alcPerdonLocal(proy.id)),
@@ -18759,6 +19008,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const prop = alcActivo.variantes.find(p => String(p.id) === String(id)) || alcCODe(alcActivo.proyecto.id, id);
     if (!prop) return;
     alcAbrir(alcActivo.proyecto, prop, alcActivo.variantes);
+    alcCompararLeidas();   // (O-F42) con lo que se leyó al entrar: ni una consulta más
     pintarAlcance();
     alcSeguirConector();   // (§10.11) la variante que se armó desde el chat de Claude sigue sola, una vez
   }
@@ -18874,7 +19124,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // guardaba se siguió escribiendo, eso queda como lo que es: sin guardar)
   function alcMarcarGuardada(A, texto) {
     A.base = A.vista = alcHuellaCorta(texto); A.del_telefono = false;
-    A.propuesta.alcance_md = texto;
+    A.otra = ""; alcOlvidarLeidas();   // (O-F42) lo guardado es esto: la caja «Lo guardado cambió» ya no dice nada
+    A.propuesta.alcance_md = texto; alcInglesLeido.set(A.propuesta, A.en_guardado = of41Ingles(A.propuesta, A.salida));
     try {
       const k = alcLlaveHoja(A.proyecto.id, A.propuesta.id), j = JSON.parse(localStorage.getItem(k) || "null");
       // si esa copia es una de las hojas apartadas (se guardó sin escribir nada), conserva la suya: con ella se sabe que las dos cambiaron
@@ -18890,6 +19141,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       .filter(x => alcHuellaCorta(x.texto) !== abierta), ...(nueva ? [nueva] : [])];
     alcPonerSinGuardar(A.proyecto.id, A.propuesta.id, A.sin_guardar);
   }
+  const alcQueVes = A => A.del_telefono ? "Lo que ves abajo es la hoja que elegiste: todavía no está guardada en la propuesta."
+    : A.otra === "hoja" || A.otra === "firmada" ? "Lo que ves abajo es lo que la app cargó antes." : "Lo que ves abajo es lo guardado en la propuesta.";
   function alcCajaSinGuardar() {
     const A = alcActivo, hojas = (A && A.propuesta && A.sin_guardar) || [];
     if (!hojas.length) return "";
@@ -18909,7 +19162,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     };
     return `<div class="alc-gris" id="alc-sg" role="status">
       <b>${hojas.length === 1 ? "En este teléfono quedó una hoja sin guardar" : `En este teléfono quedaron ${hojas.length} hojas sin guardar`}</b>
-      <p style="margin:.35rem 0 0">${A.del_telefono ? "Lo que ves abajo es la hoja que elegiste: todavía no está guardada en la propuesta." : "Lo que ves abajo es lo guardado en la propuesta."}</p>
+      <p id="alc-sg-que" style="margin:.35rem 0 0">${alcQueVes(A)}</p>
       ${A.sg_sin_sitio ? `<p style="margin:.35rem 0 0">Este teléfono está lleno: hasta que elijas aquí, lo que escribas abajo no queda en el teléfono.</p>` : ""}
       ${hojas.map(una).join("")}</div>`;
   }
@@ -18944,6 +19197,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       if (!cupo && ahora) { avisar("Este teléfono está lleno: guarda en la propuesta lo que tienes abierto antes de cambiar de hoja", true); return; }
       alcAbrir(A.proyecto, A.propuesta, A.variantes, x, [...resto, ...nuevas]);
       alcGuardarLocal(A.proyecto.id, alcActivo.texto);
+      alcCompararLeidas();   // (O-F42) si lo guardado cambió, lo sigue diciendo
       pintarAlcance();
       avisar("Esta es la hoja del teléfono. Toca «Guardar en la propuesta» para que quede guardada");
     }));
@@ -19048,10 +19302,11 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const antes = $("alc-texto");
     const escribiendo = antes && document.activeElement === antes
       ? { ini: antes.selectionStart, fin: antes.selectionEnd, scroll: antes.scrollTop } : null;
-    $("alcance-panel").innerHTML = alcBarraVariantes() + alcCajaSinLeer() + alcCajaSinGuardar() + `<div id="alc-tope">${alcCajaTope()}</div>` +
+    $("alcance-panel").innerHTML = alcBarraVariantes() + alcCajaSinLeer() + `<div id="alc-cambio-sitio">${alcCajaCambio()}</div>` + alcCajaSinGuardar() + `<div id="alc-tope">${alcCajaTope()}</div>` +
       `<div class="pasos lev-pasos">${fichas}</div><div class="lev-cuerpo">${cuerpo}</div>`;
     alcEnganchar();
     alcEngancharSinGuardar();
+    alcEngancharCambio();
     alcEngancharTope();
     if (escribiendo) {
       const caja = $("alc-texto");
@@ -22922,6 +23177,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // armado. Si ya hay un hito facturado o cobrado, no se toca nada y se avisa.
   // 13-oct (revisión): hitosPapel = los hitos del contrato armado (con su DISPARADOR): la condición de cobro de la ficha es
   // la del papel (en un servicio 50/50, «Upon completion of the work», no la «final inspection» de la casa)
+  // (333) cta.firmada: el cliente ya firmó esta propuesta, y los pagos de la ficha salieron de su firma
   async function alcSincronizarHitos(proyectoId, cta, hitosPapel) {
     const p = proyectos().find(x => x.id === proyectoId);
     const actuales = await DB.hitosDeObra(proyectoId);   // (328) los de la base en este momento, no los que la app tenía cargados
@@ -22943,14 +23199,19 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       monto: Math.round(h.centavos) / 100, estado: "pendiente", orden: k + 1, es_deposito: !!h.es_deposito
     }));
     // ¿ya está igual? entonces no hay nada que escribir
-    const igual = actuales.length === nuevos.length && actuales.every((h, k) =>
-      Math.abs(Number(h.monto) - nuevos[k].monto) < 0.005 && String(h.condicion || "") === nuevos[k].condicion && String(h.titulo || "") === nuevos[k].titulo);
+    const mismosMontos = actuales.length === nuevos.length && actuales.every((h, k) => Math.abs(Number(h.monto) - nuevos[k].monto) < 0.005);
+    const igual = mismosMontos && actuales.every((h, k) => String(h.condicion || "") === nuevos[k].condicion && String(h.titulo || "") === nuevos[k].titulo);
+    // (333) en una firmada, con los mismos montos en el mismo orden, los pagos no se tocan aunque la frase sea otra (hoy se lee entera): la
+    // condición de cobro es la que él firmó
+    const seQuedan = !!cta.firmada && actuales.length > 0 && mismosMontos;
     const contratoNuevo = Math.round(cta.base) / 100;
     const contratoIgual = Math.abs(Number(p && p.contrato || 0) - contratoNuevo) < 0.005;
-    if (igual && contratoIgual) return true;
+    if ((igual || seQuedan) && contratoIgual) return true;
     // (328) si se rehacen los pagos, el contrato se escribe siempre: el que la app tenía cargado puede no ser el de la base
-    for (const h of actuales) await DB.eliminarHito(h.id);
-    for (const h of nuevos) await DB.crearHito(h);
+    if (!seQuedan) {
+      for (const h of actuales) await DB.eliminarHito(h.id);
+      for (const h of nuevos) await DB.crearHito(h);
+    }
     if (!contratoIgual || !igual) { await DB.ponerContrato(proyectoId, contratoNuevo); if (p) p.contrato = contratoNuevo; }
     try { await recargar(proyectoId); } catch { /* la ficha se cuadra en la próxima recarga */ }
     avisar(`Ficha cuadrada con el contrato ✓ — ${nuevos.length} pagos (${cta.pcts.join("/")}) y contrato $${Alcance.dinero(cta.base)}`);
@@ -27713,7 +27974,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   }
   // La hoja tal como se leyó (con las reglas o con la IA) y su cuenta: lo mismo que sale en el contrato
   const of41DeLectura = (L, c, d) => ({ base: c.base || 0, pcts: (c.pcts || []).join("/"), proyecto: String((d && d.proyecto) || ""), items: (L.items || []).map(i => ({ titulo: i.titulo, detalles: i.detalles })), no_incluye: (L.no_incluye || []).map(x => x.texto),
-    disparadores: (c.hitos || []).map(h => h.disparador || ""), extras: (L.opciones || []).map(o => ({ titulo: o.titulo, centavos: o.centavos, detalles: o.detalles || [] })) });
+    disparadores: (c.hitos || []).map(h => h.disparador || ""), saltadas: (L.pagos || {}).saltadas, extras: (L.opciones || []).map(o => ({ titulo: o.titulo, centavos: o.centavos, detalles: o.detalles || [] })) });
   // El texto de una hoja releído con las reglas (null si no se puede)
   function of41Hoja(texto, perdonadas) {
     try {
@@ -27739,22 +28000,36 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // guardadas: las filas de la base; nuevas: las de alcFilasOpciones. o: { reparto: el reparto_pct de la propuesta (lo que enseña el portal;
   // si no hay, los pagos del renglón), antes / ahora: la hoja guardada y la de ahora, partes: lo que cambió entre las dos, falta: las partes del
   // texto que quedaron sin pasar al cliente, medias: el cambio anterior se cortó, ingles: la hoja trae sus títulos en inglés al día, titulos: los
-  // de los extras tal como están en la hoja, dicc: [[un extra como está en la hoja, su inglés]] }.
+  // de los extras tal como están en la hoja, dicc: [[un extra como está en la hoja, su inglés]], otros: los extras a los que Edgar ya dijo que sí
+  // y el cliente todavía no ve (of41Pareja), elegidos: los que el cliente marcó }.
   // Del texto del cliente solo pasa solo lo que Edgar cambió en la hoja y el cliente veía igual que la hoja de antes.
-  // Los extras se emparejan SOLO por su nombre (el del renglón contra el de la hoja o su inglés), nunca por su sitio en la lista ni por su
-  // precio: si no, el cliente vería el nombre de uno con el precio de otro. El que no casa por su nombre es otro extra: se quita y se pone.
+  // Los extras se emparejan por su nombre (el del renglón contra el de la hoja o su inglés), nunca por su sitio en la lista: si no, el cliente
+  // vería el nombre de uno con el precio de otro. El que no casa por su nombre es otro extra: se quita y se pone, y se pregunta como dinero.
+  // (O-F46) Si Edgar no tocó los extras y a cada uno que no casa le corresponde otro del mismo precio, puede ser el mismo con otro nombre
+  // (otro): cuando queda uno solo a cada lado, o cuando comparten palabras («Dimmer» y «Dimmer switch») sin que haya duda. Ese SIEMPRE se
+  // pregunta, aunque haya extras esperando de antes, salvo que Edgar ya haya dicho que sí a esa misma pareja (otros).
   // dinero: cambia un precio, un extra, los pagos o cuándo se pagan (se pregunta). texto: hay algo que escribir, sea o no dinero.
   // distinto: el alcance, el «no incluye» o cuándo se paga que ve el cliente no es el de la hoja, y no por algo que Edgar acabe de cambiar (una
   // guardada antes de la 328, una hoja que escribió el chat, o algo arreglado a mano en su portal): { partes, tocadas: las que Edgar cambió ahora,
-  // texto: { parte: lo que ve }, ve, hoja: cuántos puntos y cuántos «no incluye», cuando: [{ n, ve, hoja }] }. No se pisa aquí: quien llama
-  // pregunta, y con «sí» vuelve a llamar con esas partes dentro de falta (una frase de pago que está en falta ya se preguntó: no es dinero otra vez).
-  // Devuelve { varias, dinero, texto, alcance, cuando, distinto, base, pagos, extras, partes, cambiar, crear, quitar }.
+  // texto: { parte: lo que ve }, ve, hoja: cuántos puntos y cuántos «no incluye», cuando: [{ n, ve, hoja }],
+  // extras: (O-F46) [{ ve, hoja, par }] los del mismo precio con otro nombre, [{ detalle, par }] los que cambian solo por dentro, elegido: el cliente
+  // había marcado alguno }. No se pisa aquí: quien llama pregunta, y con «sí» vuelve a llamar con esas partes dentro de falta y esas parejas en otros
+  // (una frase de pago que está en falta ya se preguntó: no es dinero otra vez).
+  // otros: las parejas con su sí que el cliente todavía no ve. suelta: cambia un extra que el cliente había marcado: hay que soltar lo que eligió.
+  // mudan: (333) los extras con su sí que cambian ahora, los haya marcado el cliente o no: [{ id, ve, hoja }] o [{ id, detalle }] (ver of41Marcados).
+  // leida:la hoja guardada releída (O-F46); proyecto0: el inglés de la obra que la app tenía guardado (O-F45).
+  // nombres (O-F45): [{ ve, hoja, pasa }] los nombres que en el portal no son los del contrato; pasa: el de antes lo puso la app y se cambia.
+  // Devuelve { varias, dinero, texto, alcance, cuando, distinto, base, pagos, extras, nombres, otros, mudan, suelta, partes, cambiar, crear, quitar }.
+  const of41Pareja = (ve, hoja) => of41Nombre(ve) + "|" + of41Nombre(hoja);
+  // las palabras de un nombre que dicen algo, sin el plural («Dimmer switches» y «Dimmer switch»)
+  const OF41_SOBRAN = /^(?:.|an|the|of|for|and|with|in|on|to|new|de|del|la|el|los|las|un|una|con|en|para|por|nuev[oa]s?)$/;
+  const of41Palabras = t => of41Nombre(t).split(" ").filter(w => w && !OF41_SOBRAN.test(w)).map(w => w.replace(/s$/, "").replace(/e$/, ""));
   function of41Cambios(guardadas, nuevas, o) {
     const X = o || {}, S0 = X.antes || null, S1 = X.ahora || null;
     const lista = (Array.isArray(guardadas) ? guardadas : []).filter(Boolean).slice().sort((a, b) => Number(a.orden || 0) - Number(b.orden || 0));
     const bases = lista.filter(x => !x.es_addon), extras0 = lista.filter(x => x.es_addon);
     const nb = (nuevas || []).find(x => !x.es_addon), extras1 = (nuevas || []).filter(x => x.es_addon);
-    const R = { varias: bases.length !== 1 || !nb, dinero: false, texto: false, alcance: false, cuando: false, distinto: null, base: null, pagos: null, extras: [], partes: [], cambiar: [], crear: [], quitar: [] };
+    const R = { varias: bases.length !== 1 || !nb, dinero: false, texto: false, alcance: false, cuando: false, distinto: null, base: null, pagos: null, extras: [], nombres: [], otros: [], mudan: [], suelta: false, partes: [], cambiar: [], crear: [], quitar: [] };
     const b0 = bases[0] || lista[0];
     if (!b0 || !nb) return R;
     const mismoDinero = (x, y) => of41Centavos(x) === of41Centavos(y);
@@ -27768,29 +28043,76 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     // tiene: pasa entero, y la pregunta lo dice
     const viejo = !X.medias && !!S0 && S0.base !== null && ((S0.base !== R.base.antes && R.base.antes !== R.base.ahora) || (!!R.pagos && !!rep && S0.pcts !== rep));
     const falta = viejo ? OF41_TODO : Array.isArray(X.falta) ? X.falta : [];
-    const partes = R.partes = viejo ? OF41_TODO : [...new Set(falta.concat(X.partes || of41Partes(S0, S1)))], toco = k => partes.includes(k);
+    const deAhora = X.partes || of41Partes(S0, S1), partes = R.partes = viejo ? OF41_TODO : [...new Set(falta.concat(deAhora))], toco = k => partes.includes(k);
     const mismos = of41Pagos(b0) !== "" && of41Pagos(b0) === rep1;
     // que el depósito del renglón no sea el de la hoja es dinero, aunque Edgar no haya tocado esa línea: el portal pide hoy un pago y el papel no
     const otroDep = mismos && b0.hitos_plan.some((h, k) => !!h.es_deposito !== !!nb.hitos_plan[k].es_deposito);
     // (sin mirar mayúsculas ni espacios, y sin lo que va entre {{ }}, que el portal no enseña)
     const sinLlaves = t => String(t || "").replace(/\{\{[^}]*\}\}/g, "").replace(/\s+/g, " ").trim(), bajo = t => sinLlaves(t).toLowerCase(), lista0 = l => Array.isArray(l) ? l : [];
     const llano = l => lista0(l).map(i => i && typeof i === "object" ? [bajo(i.titulo), (i.detalles || []).map(bajo)] : bajo(i)), disp = o => o.hitos_plan.map(h => h.disparador || "");
-    // el lector de la hoja corta la frase de un pago en la primera coma o «y» (O-F44): si lo que ve el cliente es eso y sigue justo ahí, es la misma, entera
-    const mismoPago = (ve, hoja) => bajo(ve) === bajo(hoja) || (bajo(hoja) !== "" && bajo(ve).startsWith(bajo(hoja)) && /^\s*(?:[,;]|y\s)/.test(bajo(ve).slice(bajo(hoja).length)));
+    // (O-F44) detrás del pago k la hoja trae algo que el lector no tomó por su frase («…, check or ACH»): si lo que ve el cliente es esa frase y sigue
+    // justo ahí, es la misma, entera. Si la hoja no trae nada detrás, la frase se compara entera: que falte un trozo es un cambio
+    const mismoPago = (ve, hoja, k) => bajo(ve) === bajo(hoja) || (!!(S1 && S1.saltadas && S1.saltadas[k]) && bajo(hoja) !== "" && bajo(ve).startsWith(bajo(hoja)) && /^\s*(?:[,;]|y\s)/.test(bajo(ve).slice(bajo(hoja).length)));
+    // ── los extras de la hoja con los del cliente, por su nombre
+    const deHoja = k => (X.titulos || [])[k] || (S1 && S1.extras.length === extras1.length ? S1.extras[k].titulo : "");
+    const enIngles = t => (X.dicc || []).filter(([es, en]) => en && of41Nombre(es) === of41Nombre(t)).map(x => x[1]);
+    const libres = extras0.slice(), pares = extras1.map((y, k) => {
+      const n = [y.titulo, deHoja(k), ...enIngles(deHoja(k))].map(of41Nombre).filter(Boolean);
+      const c = libres.filter(x => n.includes(of41Nombre(x.titulo))), x = c.find(q => mismoDinero(q.precio, y.precio)) || c[0] || null;
+      if (x) libres.splice(libres.indexOf(x), 1);
+      return { y, k, x };
+    });
+    // los que no casan por su nombre, si Edgar no tocó los extras en la hoja y hay los mismos a cada lado: ¿alguno es el mismo con otro nombre?
+    const solos = pares.filter(q => !q.x), casa = (q, x) => { q.x = x; q.otro = true; solos.splice(solos.indexOf(q), 1); libres.splice(libres.indexOf(x), 1); };
+    if (solos.length && solos.length === libres.length && !viejo && !deAhora.includes("extras") && S0 && S1) {
+      if (solos.length === 1) { if (mismoDinero(solos[0].y.precio, libres[0].precio)) casa(solos[0], libres[0]); }
+      // con varios, por las palabras que comparten (más de la mitad del nombre más corto: «Ceiling fan» no es «Bathroom exhaust fan»): primero el
+      // que más, y nunca si otro le va igual de bien
+      else for (;;) {
+        const c = solos.flatMap(q => { const ns = [q.y.titulo, deHoja(q.k), ...enIngles(deHoja(q.k))].map(t => [...new Set(of41Palabras(t))]);
+          return libres.filter(x => mismoDinero(q.y.precio, x.precio)).map(x => { const m = [...new Set(of41Palabras(x.titulo))];
+            return { q, x, n: Math.max(0, ...ns.map(n => { const c = m.filter(w => n.includes(w)).length; return c * 2 > Math.min(m.length, n.length) ? c : 0; })) }; }); }).filter(v => v.n);
+        const m = c.find(a => !c.some(b => b !== a && b.n >= a.n && (b.q === a.q || b.x === a.x)));
+        if (!m) break;
+        casa(m.q, m.x);
+      }
+    }
+    const conSi = q => (X.otros || []).includes(of41Pareja(q.x.titulo, q.y.titulo)), loMarco = x => lista0(X.elegidos).map(String).includes(String(x.id));
+    // ¿Edgar cambió ahora el detalle del extra k?
+    const suyoAhora = k => { const e1 = S1 && S1.extras.length === extras1.length ? S1.extras[k] : null, e0 = S0 && S0.extras && e1 ? S0.extras.find(e => of41Nombre(e.titulo) === of41Nombre(e1.titulo)) : null;
+      return toco("extras") && !!e1 && !(e0 && of41Igual(e0.detalles, e1.detalles)); };
+    // O-F46: el nombre o el detalle de un extra que no es el de la hoja, sin que Edgar lo cambie ahora (lo cambió el chat). Del detalle, con una
+    // hoja dictada, que las reglas no entienden, no se sabe si alguna vez fueron iguales: no se dice nada
+    const seSabe = !!S0 && !!S1 && (!!S0.extras || (!!X.leida && of41Igual(X.leida.extras, S1.extras)));
+    const raros = pares.filter(q => q.x && (q.otro ? !conSi(q) : seSabe && !falta.includes("extras") && !of41Igual(llano(q.x.alcance), llano(q.y.alcance)) && !suyoAhora(q.k)));
     if (S0) {
-      const otras = [["items", b0.alcance, nb.alcance], ["no_incluye", b0.no_incluye, nb.no_incluye]].concat(mismos && !otroDep && !toco("disparadores") && !disp(b0).every((t, i) => mismoPago(t, disp(nb)[i])) ? [["disparadores", disp(b0), disp(nb)]] : [])
+      const otras = [["items", b0.alcance, nb.alcance], ["no_incluye", b0.no_incluye, nb.no_incluye]].concat(mismos && !otroDep && !toco("disparadores") && !disp(b0).every((t, i) => mismoPago(t, disp(nb)[i], i)) ? [["disparadores", disp(b0), disp(nb)]] : [])
         .filter(([k, ve, hoja]) => !falta.includes(k) && !of41Igual(llano(ve), llano(hoja)) && (!toco(k) || !of41Igual(llano(ve), llano(S0[k]))));
+      // (con las parejas: decir que se quede «Dimmer» y no «Dimmer switch» no vale para otro extra que ponga después el chat)
+      // (y solo los que no casan: que Edgar cambie otro después no reabre lo que ya dijo de estos)
+      if (raros.length) otras.push(["extras", raros.map(({ x }) => ({ titulo: x.titulo, detalles: lista0(x.alcance) })).concat(raros.filter(q => q.otro).map(q => of41Pareja(q.x.titulo, q.y.titulo)))]);
       const son = f => [f.alcance, f.no_incluye].map(l => lista0(l).length), k = otras.map(x => x[0]);
-      if (k.length) R.distinto = { partes: k, tocadas: k.filter(toco), texto: Object.fromEntries(otras.map(([k, ve]) => [k, JSON.stringify(llano(ve))])), ve: son(b0), hoja: son(nb),
-        cuando: k.includes("disparadores") ? disp(b0).map((t, i) => ({ n: i + 1, ve: sinLlaves(t), hoja: sinLlaves(disp(nb)[i]) })).filter(x => !mismoPago(x.ve, x.hoja)) : [] };
+      if (k.length) R.distinto = { partes: k, tocadas: k.filter(p => p === "extras" ? deAhora.includes(p) : toco(p)), texto: Object.fromEntries(otras.map(([k, ve]) => [k, JSON.stringify(llano(ve))])), ve: son(b0), hoja: son(nb),
+        cuando: k.includes("disparadores") ? disp(b0).map((t, i) => ({ n: i + 1, ve: sinLlaves(t), hoja: sinLlaves(disp(nb)[i]) })).filter(x => !mismoPago(x.ve, x.hoja, x.n - 1)) : [],
+        extras: raros.map(({ y, x, otro }) => ({ ...(otro ? { ve: x.titulo, hoja: y.titulo } : { detalle: x.titulo }), par: of41Pareja(x.titulo, y.titulo) })), elegido: raros.some(q => loMarco(q.x)) };
     }
     const ajeno = k => !!R.distinto && R.distinto.partes.includes(k);
-    R.partes = partes.filter(k => !ajeno(k));
+    R.partes = partes.filter(k => k === "extras" || !ajeno(k));   // (los extras van uno a uno: lo que Edgar cambió en otro sí pasa)
     const pon = (cambios, vieja, k, v) => { if (!of41Igual(vieja[k], v)) cambios[k] = v; };
     // un título que se quedó como en la hoja (sin traducir) pasa al inglés cuando ya lo hay
     const sinTraducir = (t, deLaHoja) => !!X.ingles && !!of41Nombre(t) && of41Nombre(deLaHoja) === of41Nombre(t);
+    // O-F45: el inglés de un nombre corregido a mano: el contrato sale con el nuevo. Si el que ve el cliente es el que puso la app, pasa el nuevo;
+    // si lo escribieron a mano en su portal, no se toca y se dice
+    const otroNombre = (ve, hoja, puestos) => {
+      const t = v => String(v || "").trim(), otro = of41Nombre(ve) !== of41Nombre(hoja);
+      if (!X.ingles || !t(hoja) || t(ve) === t(hoja)) return false;
+      const pasa = puestos.some(n => t(n) === t(ve) || (otro && !!of41Nombre(n) && of41Nombre(n) === of41Nombre(ve)));
+      if (pasa || otro) R.nombres.push({ ve: t(ve), hoja: t(hoja), pasa });
+      return pasa;
+    };
     const c0 = {};
     if (toco("proyecto") || sinTraducir(b0.titulo, S1 && S1.proyecto)) pon(c0, b0, "titulo", nb.titulo);
+    else if (otroNombre(b0.titulo, nb.titulo, [X.proyecto0])) { pon(c0, b0, "titulo", nb.titulo); R.partes = R.partes.concat("proyecto"); }
     if (toco("items") && !ajeno("items")) pon(c0, b0, "alcance", nb.alcance);
     if (toco("no_incluye") && !ajeno("no_incluye")) pon(c0, b0, "no_incluye", nb.no_incluye);
     if (c0.titulo !== undefined || c0.alcance || c0.no_incluye) R.alcance = true;
@@ -27798,7 +28120,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     if (c0.precio !== undefined || R.pagos || !mismos || toco("disparadores") || otroDep) {
       // con los mismos porcentajes, cada pago conserva su texto (salvo el que Edgar cambió) y solo cambia el monto
       const yaDijo = !viejo && falta.includes("disparadores") && !(X.partes || of41Partes(S0, S1)).includes("disparadores");
-      const otro = k => otroDep || toco("disparadores") && !(yaDijo && mismoPago(b0.hitos_plan[k].disparador, nb.hitos_plan[k].disparador)) && (falta.includes("disparadores") || !S0 || !S0.disparadores || !S1 || S0.disparadores[k] !== S1.disparadores[k]);
+      const otro = k => otroDep || toco("disparadores") && !(yaDijo && mismoPago(b0.hitos_plan[k].disparador, nb.hitos_plan[k].disparador, k)) && (falta.includes("disparadores") || !S0 || !S0.disparadores || !S1 || S0.disparadores[k] !== S1.disparadores[k]);
       const plan = mismos ? b0.hitos_plan.map((h, k) => ({ ...h, monto: nb.hitos_plan[k].monto,
         ...(otro(k) ? { disparador: nb.hitos_plan[k].disparador, es_deposito: nb.hitos_plan[k].es_deposito } : {}) })) : nb.hitos_plan;
       pon(c0, b0, "hitos_plan", plan);
@@ -27810,30 +28132,25 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     }
     if (Object.keys(c0).length) R.cambiar.push({ id: b0.id, cambios: c0 });
     // ── los extras
-    const deHoja = k => (X.titulos || [])[k] || (S1 && S1.extras.length === extras1.length ? S1.extras[k].titulo : "");
-    const enIngles = t => (X.dicc || []).filter(([es, en]) => en && of41Nombre(es) === of41Nombre(t)).map(x => x[1]);
-    const libres = extras0.slice(), pares = extras1.map((y, k) => {
-      const n = [y.titulo, deHoja(k), ...enIngles(deHoja(k))].map(of41Nombre).filter(Boolean);
-      const c = libres.filter(x => n.includes(of41Nombre(x.titulo))), x = c.find(q => mismoDinero(q.precio, y.precio)) || c[0] || null;
-      if (x) libres.splice(libres.indexOf(x), 1);
-      return { y, k, x };
-    });
-    // los que no casan por su nombre, si la hoja no tocó los extras y todo cuesta lo mismo: se quedan como están
-    const solos = pares.filter(q => !q.x), quietos = solos.length > 0 && solos.length === libres.length && !toco("extras") && !!S1 && solos.every((q, i) => mismoDinero(q.y.precio, libres[i].precio));
-    if (!quietos) for (const x of libres) { R.quitar.push(x.id); R.extras.push({ nombre: x.titulo, antes: of41Centavos(x.precio), ahora: null }); }
-    for (const { y, k, x } of pares) {
+    for (const x of libres) { R.quitar.push(x.id); R.extras.push({ nombre: x.titulo, antes: of41Centavos(x.precio), ahora: null }); }
+    for (const q of pares) {
+      const { y, k, x, otro } = q, si = !!x && conSi(q);
+      if (otro && !si) continue;   // con otro nombre: se queda como está hasta que Edgar diga
       if (!x) {
-        if (quietos) continue;
         // (la letra no se repite en la base: la primera libre; el sitio en la lista es el de la hoja)
         const uso = extras0.filter(q => !R.quitar.includes(q.id)).concat(R.crear).map(q => String(q.letra));
         R.crear.push({ ...y, letra: [y.letra, ..."BCDEFGHIJKLMNOPQRSTUVWXYZ"].find(l => !uso.includes(String(l))), orden: k + 1 });
         R.extras.push({ nombre: y.titulo, antes: null, ahora: of41Centavos(y.precio) });
         continue;
       }
-      const c = {}, e1 = S1 && S1.extras.length === extras1.length ? S1.extras[k] : null, e0 = S0 && S0.extras && e1 ? S0.extras.find(e => of41Nombre(e.titulo) === of41Nombre(e1.titulo)) : null;
-      if (sinTraducir(x.titulo, deHoja(k))) pon(c, x, "titulo", y.titulo);
-      if (falta.includes("extras") || (toco("extras") && e1 && !(e0 && of41Igual(e0.detalles, e1.detalles)))) pon(c, x, "alcance", y.alcance);
-      if (c.alcance) R.alcance = true;
+      const c = {};
+      if (otro || sinTraducir(x.titulo, deHoja(k)) || otroNombre(x.titulo, y.titulo, [deHoja(k), ...enIngles(deHoja(k))])) pon(c, x, "titulo", y.titulo);
+      if (falta.includes("extras") || suyoAhora(k)) pon(c, x, "alcance", y.alcance);
+      if (c.alcance || otro) R.alcance = true;
+      if (si && (c.alcance || otro)) {
+        R.otros.push(of41Pareja(x.titulo, y.titulo)); R.mudan.push({ id: x.id, ...(otro ? { ve: x.titulo, hoja: y.titulo } : { detalle: x.titulo }) });
+        if (loMarco(x)) R.suelta = true;
+      }
       if (Number(x.orden) !== k + 1) c.orden = k + 1;
       if (!mismoDinero(x.precio, y.precio)) { c.precio = y.precio; R.extras.push({ nombre: c.titulo || x.titulo, antes: of41Centavos(x.precio), ahora: of41Centavos(y.precio) }); }
       if (Object.keys(c).length) R.cambiar.push({ id: x.id, cambios: c });
@@ -27866,13 +28183,15 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const l = (Array.isArray(docs) ? docs : []).filter(Boolean), suyo = d => String(d.propuesta_id || "") === String(propuestaId);
     return { vivos: l.filter(d => suyo(d) && d.pide_firma && !d.firmado_el), firmo: l.some(d => suyo(d) && d.firmado_el), firmados: l.filter(d => suyo(d) && d.firmado_el).map(d => String(d.id)), sueltos: l.filter(d => !d.propuesta_id && d.pide_firma && !d.firmado_el) };
   }
+  const of41Corto = t => { const s = String(t || "").replace(/\s+/g, " ").trim(); return s.length > 60 ? s.slice(0, 59).trim() + "…" : s; };
   // cuántos puntos ve el cliente y cuántos trae la hoja, cuando no son los mismos, y qué dice cada uno de cuándo se paga
   const of41Cuantos = D => (D.ve.join() !== D.hoja.join() ? [`Puntos del alcance: él ve ${D.ve[0]} y tu hoja trae ${D.hoja[0]}. «No incluye»: ve ${D.ve[1]} y trae ${D.hoja[1]}.`] : [])
-    .concat(D.cuando.map(x => `Pago ${x.n}: él ve «${x.ve.trim()}» y tu hoja dice «${x.hoja.trim()}».`));
+    .concat(D.cuando.map(x => `Pago ${x.n}: él ve «${x.ve.trim()}» y tu hoja dice «${x.hoja.trim()}».`),
+      (D.extras || []).map(x => x.detalle ? `Extra «${of41Corto(x.detalle)}»: lo que él lee debajo no es lo de tu hoja.` : `Extra: él ve «${of41Corto(x.ve)}» y tu hoja dice «${of41Corto(x.hoja)}».`));
   // La pregunta a Edgar, con las cifras de antes y las de la hoja. x: { distinto: su texto ya no era el de la hoja (of41Cambios), queda: otro texto que Edgar ya dijo que se quede así, papel: hay un PDF esperando firma, suelto: el título de otro que no
   // se sabe de qué alcance es, elegida: el cliente ya la eligió, ficha: { antes, ahora } si también cambia el contrato de la ficha }
   function of41Pregunta(K, x) {
-    const L = [], X = x || {}, corto = t => { const s = String(t || "").replace(/\s+/g, " ").trim(); return s.length > 60 ? s.slice(0, 59).trim() + "…" : s; };
+    const L = [], X = x || {}, corto = of41Corto;
     if (K.base.antes !== K.base.ahora) L.push(`Esta propuesta está guardada en ${of41Cifra(K.base.antes)} y la hoja dice ${of41Cifra(K.base.ahora)}.`);
     if (K.pagos) L.push(K.pagos.antes ? `Los pagos pasan de ${K.pagos.antes} a ${K.pagos.ahora}.` : `Los pagos quedan en ${K.pagos.ahora}.`);
     if (K.cuando) L.push("También cambia cuándo se paga: queda como dice la hoja.");
@@ -27892,29 +28211,55 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   // parte de la hoja; null si no queda nada
   function of41SinDecidir(D, aMano, huella) {
     const partes = D ? D.partes.filter(k => D.tocadas.includes(k) || (aMano || {})[k] !== huella(D.texto[k])) : [];
-    return partes.length ? { ...D, partes, cuando: partes.includes("disparadores") ? D.cuando : [] } : null;
+    return partes.length ? { ...D, partes, cuando: partes.includes("disparadores") ? D.cuando : [], extras: partes.includes("extras") ? D.extras : [], elegido: partes.includes("extras") && D.elegido } : null;
   }
   // el alcance que ve el cliente ya no era el de la hoja guardada, y el dinero es el mismo
-  const of41PreguntaTexto = (D, papel) => ["El texto que ve el cliente en su portal (alcance, «no incluye» o cuándo se paga) no es el de tu hoja. El precio es el mismo."]
-    .concat(of41Cuantos(D), papel ? ["En el portal hay un PDF esperando firma: ese no cambia."] : [], "¿Le paso el de la hoja?").join("\n\n");
+  const of41PreguntaTexto = (D, papel) => [D.partes.includes("extras") ? "El texto que ve el cliente en su portal (alcance, «no incluye», extras o cuándo se paga) no es el de tu hoja. El precio es el mismo."
+    : "El texto que ve el cliente en su portal (alcance, «no incluye» o cuándo se paga) no es el de tu hoja. El precio es el mismo."]
+    .concat(of41Cuantos(D), D.elegido ? ["El cliente ya la había elegido: tendrá que elegirla otra vez."] : [], papel ? ["En el portal hay un PDF esperando firma: ese no cambia."] : [], "¿Le paso el de la hoja?").join("\n\n");
+  // (333) pasarle al cliente estos extras borra lo que ya eligió. subir: es al subir el PDF, no al guardar
+  const of41PreguntaSuelta = (van, subir) => ["El cliente ya eligió en su portal, y esto cambia lo que marcó.", ...of41Cuantos({ ve: [], hoja: [], cuando: [], extras: van }),
+    "Si sigo, lo que eligió se borra y tendrá que elegir otra vez.",
+    subir ? "¿Subo el PDF? Si dices que no, no subo nada y todo se queda como estaba." : "¿Lo guardo? Si dices que no, no guardo nada y todo se queda como estaba."].join("\n\n");
   // el título de un PDF, sin lo que se le pone al quitarlo del portal
   const of41SinAntes = t => String(t || "Contrato").replace(/ \(versión de antes\)$/, "");
   const OF41_FIRMO_OTRO = " Ojo: el cliente firmó otro precio u otros pagos. Lo que firmó no cambia, y tampoco toqué el contrato ni los pagos de la ficha.";
   // ── /O-F41 [puro]
 
+  // O-F45: una copia del inglés guardado de esta propuesta, tal como se leyó (A.salida es el mismo objeto y las correcciones a mano se escriben
+  // en él: al salir y volver a entrar sin guardar, la propuesta cargada ya las lleva)
+  const of41Ingles = (de, en) => ({ de, en: en ? JSON.parse(JSON.stringify(en)) : null });
+  const alcInglesLeido = new WeakMap();
+  function alcInglesDe(p) {
+    if (!p) return null;
+    if (!alcInglesLeido.has(p)) alcInglesLeido.set(p, of41Ingles(p, p.alcance_en));
+    return alcInglesLeido.get(p);
+  }
   // con qué se compara (ver of41Cambios), y las filas de la hoja sin un inglés que sea de la hoja de antes
   async function of41Con(A, cta, L, d) {
     const h = A.salida && A.huella ? await alcHuella(A.texto) : null, ingles = !!(h && h === A.huella), p = A.propuesta || {}, dec = p.alcance_decisiones || {};
     const leida = of41Hoja(p.alcance_md, A.perdonadas), antes = of41Guardada(p.alcance_leido, leida), ahora = of41DeLectura(L, cta, d);
-    const mismo = alcHuellaCorta(A.texto) === alcHuellaCorta(p.alcance_md), en0 = (p.alcance_en && Array.isArray(p.alcance_en.opciones) && p.alcance_en.opciones) || [];
+    // (O-F45) lo guardado en inglés, sin las correcciones de ahora: al corregir se cambia también en la propuesta que la app tiene cargada
+    const enG = (A.en_guardado && A.en_guardado.de === p ? A.en_guardado.en : p.alcance_en) || {};
+    const mismo = alcHuellaCorta(A.texto) === alcHuellaCorta(p.alcance_md), en0 = (Array.isArray(enG.opciones) && enG.opciones) || [];
     // el inglés guardado vale para saber qué extra es cuál solo si salió de esa misma hoja; los pares que ya se sabían van apuntados (extras_en)
     const suyo = !!leida && en0.length > 0 && en0.length === leida.extras.length && !!p.alcance_huella && await alcHuella(p.alcance_md) === p.alcance_huella;
     const par = (t, o) => [t, (o && o.titulo && o.titulo.en) || ""];
-    return { ingles, mismo, medias: !!dec.cliente_medias, partes: of41Partes(antes, ahora, leida, mismo), reparto: p.reparto_pct, titulos: cta.addons.map(a => a.titulo), falta: Array.isArray(dec.cliente_falta) ? dec.cliente_falta : [],
+    return { ingles, mismo, otros: Array.isArray(dec.cliente_otros) ? dec.cliente_otros : [], elegidos: p.addons_elegidos, medias: !!dec.cliente_medias, partes: of41Partes(antes, ahora, leida, mismo), reparto: p.reparto_pct, titulos: cta.addons.map(a => a.titulo), falta: Array.isArray(dec.cliente_falta) ? dec.cliente_falta : [],
       dicc: (ingles ? cta.addons.map((a, k) => par(a.titulo, (A.salida.opciones || [])[k])) : []).concat(Array.isArray(dec.extras_en) ? dec.extras_en : [],
         suyo ? leida.extras.map((e, k) => par(e.titulo, en0[k])) : []).filter(x => Array.isArray(x) && x[0] && x[1]),
-      antes, ahora,
+      antes, ahora, leida, proyecto0: (enG.proyecto_en && enG.proyecto_en.en) || "",
       nuevas: alcFilasOpciones(ingles ? A : { propuesta: p, salida: null }, cta, L, d) };
+  }
+  // (333) Los extras de este cambio que el cliente tiene marcados AHORA en la base ([] = ninguno), no cuando se leyó: pudo elegir después de que
+  // Edgar dijera que sí a ese extra. Deja K.suelta al día, que es lo que mira of41Aplicar.
+  async function of41Marcados(A, K) {
+    if (!K.mudan.length) return [];
+    const f = (await DB.propuestasDeObra(A.proyecto.id)).find(p => String(p.id) === String(A.propuesta.id));
+    if (f && f.addons_elegidos !== undefined) A.propuesta.addons_elegidos = f.addons_elegidos;
+    const suyos = [].concat(A.propuesta.addons_elegidos || []).map(String), van = K.mudan.filter(e => suyos.includes(String(e.id)));
+    K.suelta = van.length > 0;
+    return van;
   }
   // O-F41: hace el cambio, en este orden: 1) se apunta en la propuesta que hay un cambio a medias, a qué precio y qué texto va a pasar (si se corta, el
   // guardado siguiente lo termina y lo dice), 2) el PDF de antes deja de poder firmarse, 3) se mira otra vez si el cliente firmó, 4) se suelta lo
@@ -27926,18 +28271,18 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const propuestaId = A.propuesta.id, quitados = [], avisa = p => { if (paso) paso(p, quitados.map(d => String(d.id))); };
     const antes = A.propuesta.alcance_decisiones || {};
     // las dos marcas del cambio a medias, encima de lo que la propuesta ya traía
-    const apunta = async (falta, medias) => {
-      const dec = Object.assign({}, A.propuesta.alcance_decisiones || {}, { cliente_falta: falta, cliente_medias: medias });
-      for (const k of ["cliente_falta", "cliente_medias"]) if (!dec[k]) delete dec[k];
+    const apunta = async (falta, medias, otros) => {
+      const dec = Object.assign({}, A.propuesta.alcance_decisiones || {}, { cliente_falta: falta, cliente_medias: medias, cliente_otros: otros && otros.length ? otros : null });
+      for (const k of ["cliente_falta", "cliente_medias", "cliente_otros"]) if (!dec[k]) delete dec[k];
       await DB.guardarAlcance(A.propuesta.id, { alcance_decisiones: dec }); A.propuesta.alcance_decisiones = dec;
     };
     const firmo = async () => {
       // los que se quitaron hace un momento vuelven a su sitio: pudo ser justo el que estaba firmando
       const fuera = await of41Devolver(quitados);
-      if (K.texto) try { await apunta(antes.cliente_falta, antes.cliente_medias); } catch { /* una firmada no lo mira, y el guardado siguiente lo quita */ }
+      if (K.texto) try { await apunta(antes.cliente_falta, antes.cliente_medias, antes.cliente_otros); } catch { /* una firmada no lo mira, y el guardado siguiente lo quita */ }
       return { firmo: true, fuera, ids: [] };
     };
-    if (K.texto) await apunta(K.partes.length ? K.partes : null, { pdf: !!(papeles && papeles.length) || !!(antes.cliente_medias && antes.cliente_medias.pdf), ...(K.dinero ? { a: K.base.ahora + "|" + (pcts || []).join("/") } : {}) });
+    if (K.texto) await apunta(K.partes.length ? K.partes : null, { pdf: !!(papeles && papeles.length) || !!(antes.cliente_medias && antes.cliente_medias.pdf), ...(K.dinero ? { a: K.base.ahora + "|" + (pcts || []).join("/") } : {}) }, K.otros);
     const quita = async d => { quitados.push(d); avisa("medias"); const r = await DB.quitarPapelDelPortal(d.id, recortarTitulo(of41SinAntes(d.titulo), 70) + " (versión de antes)"); return Array.isArray(r) && r.length > 0; };
     const nuevos = p => p.vivos.filter(d => !quitados.some(q => String(q.id) === String(d.id)));
     for (let cola = (papeles || []).slice(), vuelta = 0; cola.length || (K.dinero && !vuelta); vuelta++) {
@@ -27948,7 +28293,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       // otro PDF que entró mientras tanto (desde otro aparato): también dice el precio de antes
       cola = vuelta < 3 ? nuevos(p) : [];
     }
-    if (K.dinero) { const r = await DB.soltarEleccion(propuestaId); if (!Array.isArray(r) || !r.length) return firmo(); }
+    // (O-F46) y si cambia un extra que él había marcado, aunque cueste lo mismo: lo que eligió ya no es eso
+    if (K.dinero || K.suelta) { const r = await DB.soltarEleccion(propuestaId); if (!Array.isArray(r) || !r.length) return firmo(); }
     avisa("medias");
     for (const c of K.cambiar) {
       const r = await DB.cambiarOpcion(c.id, c.cambios);
@@ -27957,12 +28303,15 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     for (const id of K.quitar) await DB.borrarOpcion(id);
     if (K.crear.length) await DB.crearOpciones(K.crear);
     // otra vez, por si la eligió justo mientras cambiaba; y el reparto, que es lo que manda en su portal
+    if (K.suelta && !K.dinero) await DB.soltarEleccion(propuestaId);
     if (K.dinero) { await DB.soltarEleccion(propuestaId, pcts ? { reparto_pct: pcts } : null); if (pcts) A.propuesta.reparto_pct = pcts;
       // y otra pantalla pudo terminar de subir un PDF con lo de antes mientras tanto (si lo acaba de firmar, of41Tarde lo ve)
       for (const d of nuevos(of41Papeles(await DB.papelesDeObra(A.proyecto.id), propuestaId))) await quita(d); }
     avisa("precio");
     const t = await of41Tarde(A, quitados);
-    return t.firmo ? { firmo: true, tarde: true, fuera: t.fuera, ids: [] } : { ids: quitados.map(d => String(d.id)), quitados };
+    if (t.firmo) return { firmo: true, tarde: true, fuera: t.fuera, ids: [] };
+    if (K.dinero || K.suelta) { A.propuesta.opcion_elegida_id = null; A.propuesta.total_aceptado = null; A.propuesta.addons_elegidos = null; }
+    return { ids: quitados.map(d => String(d.id)), quitados };
   }
   // Un papel firmado que se quedó con el título de un PDF quitado: la firma iba de camino y la app se cortó antes de verla. Vuelve al portal.
   async function of41Rescata(A) {
@@ -28044,13 +28393,14 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       try { f = (await DB.propuestasDeObra(A.proyecto.id)).find(p => String(p.id) === String(A.propuesta.id)); } catch { return { no: SIN }; }
       const ctaPapel = A.contrato && A.contrato.cuenta ? A.contrato.cuenta : A.cuenta, firmada = A.propuesta.estado === "firmada" || !!(f && f.estado === "firmada");
       if (f && f.reparto_pct !== undefined) A.propuesta.reparto_pct = f.reparto_pct;
+      if (f && f.addons_elegidos !== undefined) A.propuesta.addons_elegidos = f.addons_elegidos;
       if (!ctaPapel || !A.leido || !A.leido.datos) return { K: null };
       const C = await of41Con(A, ctaPapel, A.leido, A.leido.datos), K = of41Cambios(opsAhora, C.nuevas, C);
       if (K.dinero && !K.varias) return { no: firmada ? "El cliente ya firmó esta propuesta con otro precio: no subí nada. Para cambiarlo, haz una orden de cambio."
         : "El contrato no dice el mismo precio o los mismos pagos que ve el cliente: no subí nada. Toca «Guardar en la propuesta» y vuelve a subirlo." };
       if (!firmada && alcHuellaCorta(A.texto) !== alcHuellaCorta(A.propuesta.alcance_md))
         return { no: "Cambiaste la hoja y no la has guardado: no subí nada. Toca «Guardar en la propuesta» y vuelve a subirlo." };
-      if (!firmada && (!f || alcHuellaCorta(A.texto) !== alcHuellaCorta(f.alcance_md)))
+      if (!firmada && (!f || alcHuellaCorta(A.texto) !== alcHuellaCorta(f.alcance_md) || alcOtroIngles(A, f)))
         return { no: "La propuesta guardada cambió en otro sitio: no subí nada. Sal de la obra y vuelve a entrar para verla." };
       if (!firmada && !K.varias && of41SinDecidir(K.distinto, (A.propuesta.alcance_decisiones || {}).cliente_a_mano, alcHuellaCorta))
         return { no: "El texto que ve el cliente no es el de la hoja: no subí nada. Toca «Guardar en la propuesta», que ahí te pregunto, y vuelve a subirlo." };
@@ -28059,10 +28409,19 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       try { papeles = of41Papeles(await DB.papelesDeObra(A.proyecto.id), A.propuesta.id); } catch { return { no: SIN }; }
       return { K: papeles.vivos.length || papeles.firmo ? null : K, C };
     };
+    // (333) si con este papel se borra lo que el cliente ya eligió, se pregunta antes (una sola vez) y después se vuelve a mirar todo
+    let dijo41 = false;
+    const miraYPregunta41 = async () => {
+      const r = await mira41(), van = r.K && !dijo41 ? await of41Marcados(A, r.K) : [];
+      if (!van.length) return r;
+      if (!await confirmar(of41PreguntaSuelta(van, true), { si: "Sí, súbelo", no: "No, no subas nada" })) return { no: "No subí nada: el cliente sigue viendo lo de antes" };
+      dijo41 = true; A.subiendo = Date.now();
+      return mira41();
+    };
     if (A.guardando_propuesta) { avisar("Ya lo estoy guardando"); return; }
     A.subiendo = Date.now();   // (328) mientras sube no se guarda otro precio: el papel llegaría al portal con el de antes
     {
-      let r41; try { r41 = await mira41(); } catch { r41 = { no: "No se pudo subir: algo falló al comprobarlo. Vuelve a intentarlo." }; }
+      let r41; try { r41 = await miraYPregunta41(); } catch { r41 = { no: "No se pudo subir: algo falló al comprobarlo. Vuelve a intentarlo." }; }
       if (r41.no) { A.subiendo = 0; avisar(r41.no, true); return; }
     }
     const btn = $("alc-al-portal") || {};   // (mientras se comprobaba pudo cambiar de paso: el botón ya no está en la pantalla)
@@ -28071,12 +28430,12 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       const ruta = await DB.subirDocumento(A.proyecto.id, archivo, "docs");
       // se mira otra vez: mientras subía pudo guardarse otro precio desde otra pantalla
       A.subiendo = Date.now();   // (una subida lenta pudo gastar los 90 segundos)
-      const r41 = await mira41();
+      const r41 = await miraYPregunta41();
       if (r41.no) { avisar(r41.no, true); btn.disabled = false; btn.textContent = "Subir el PDF al portal"; return; }
       if (r41.K) await of41Aplicar(A, r41.K, [], null);
       const dec = Object.assign({}, A.propuesta.alcance_decisiones || {}), pasado = !!r41.K;
       if ((pasado && dec.cliente_falta) || (dec.cliente_medias && (pasado || !dec.cliente_falta))) {
-        delete dec.cliente_medias; if (pasado) delete dec.cliente_falta;
+        delete dec.cliente_medias; if (pasado) { delete dec.cliente_falta; delete dec.cliente_otros; }
         try { await DB.guardarAlcance(A.propuesta.id, { alcance_decisiones: dec }); A.propuesta.alcance_decisiones = dec; } catch { /* se quita en el próximo guardado */ }
       }
       const letra = String.fromCharCode(65 + Math.max(0, (A.variantes || []).findIndex(v => v.id === A.propuesta.id)));
@@ -28218,10 +28577,13 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       if (seFue()) return false;
       if (!sigue) { avisar("No guardé nada. Lo que firmó el cliente sigue igual"); return false; }
     }
-    if (!A.vista || g === A.vista || g === suya || g === mandado) {
+    // (O-F42) con la misma hoja, el inglés pudo corregirse en otro sitio: este guardado lo pisaría
+    const otroIngles = !!A.en_guardado && alcOtroIngles(A, f);
+    if (!A.vista || (!otroIngles && (g === A.vista || g === suya || g === mandado))) {
       if (g === suya || g === mandado) A.vista = g;   // eso ya llegó: si el guardado de ahora falla, el siguiente no lo toma por cambio de otro
       if (f.estado) A.propuesta.estado = f.estado;
       if (f.opcion_elegida_id !== undefined) A.propuesta.opcion_elegida_id = f.opcion_elegida_id;   // (328) pudo elegirla después de abrir la app
+      if (f.addons_elegidos !== undefined) A.propuesta.addons_elegidos = f.addons_elegidos;   // (O-F46) y los extras que marcó
       if (f.reparto_pct !== undefined) A.propuesta.reparto_pct = f.reparto_pct;   // (lo que enseña el portal ahora)
       A.hoja_leida = g;   // la hoja que había en la base al empezar este guardado
       if (!silencioso || !f.estado || f.estado === "borrador") return true;
@@ -28325,8 +28687,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     let notaPrecio = "";   // O-F8: lo que se le dice a Edgar del precio que faltaba (si faltaba)
     let filasNuevas = [];
     // O-F41 (328): si la ficha se cuadra con la hoja, qué se le dice de ella, por dónde iba el cambio de precio y los PDF que ya se quitaron
-    let tocaFicha = true, fichaNo = "", paso41 = "", fuera41 = [];
-    const mandadoAntes = A.mandado;
+    let tocaFicha = true, fichaNo = "", paso41 = "", fuera41 = [], yaFirmada = false;
+    const mandadoAntes = A.mandado, mandadoEnAntes = A.mandado_en;
     try {
       alcRecoger();
       const alTocar = A.texto;
@@ -28417,7 +28779,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         if (d.telefono && /\d{7}/.test(d.telefono.replace(/\D/g, "")) && !A.proyecto.cliente_tel) cambiosProy.cliente_tel = d.telefono.trim();
         if (Object.keys(cambiosProy).length) { await DB.cambiarProyecto(A.proyecto.id, cambiosProy); Object.assign(A.proyecto, cambiosProy); }
       } catch { /* no frena el guardado del alcance */ } };
-      A.mandado = campos.alcance_md;
+      A.mandado = campos.alcance_md; A.mandado_en = of41Ingles(null, campos.alcance_en);
       // O-F41 (328): la ficha no sigue a esta hoja si lo firmado en la obra es OTRA propuesta, o si la obra ya está terminada o tiene dinero cobrado
       const p41 = proyectos().find(x => x.id === A.proyecto.id) || A.proyecto, contrato41 = Number(p41.contrato) > 0 ? of41Centavos(p41.contrato) : 0;
       const otraFirmada = !!A.otra_firmada || ((propData && propData.propuestas) || []).some(p => p.proyecto_id === A.proyecto.id && !(A.propuesta && p.id === A.propuesta.id) && p.estado === "firmada" && !alcEsCO(p));
@@ -28469,7 +28831,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         // ── O-F41 (328, 23-dic, Edgar): la propuesta YA tiene precio y la hoja trae otro (u otros pagos, u otros extras). Se pregunta
         // con las cifras y se cambia también lo que ve el cliente, ANTES de guardar la hoja; con «no», no se guarda nada: la hoja y el
         // cliente nunca se quedan con precios distintos. Lo firmado no se toca.
-        const parar = txt => { A.guardando_propuesta = false; A.mandado = mandadoAntes; if (alcActivo === A) pintarAlcance(); if (txt) avisar(txt, true); return false; };
+        const parar = txt => { A.guardando_propuesta = false; A.mandado = mandadoAntes; A.mandado_en = mandadoEnAntes; if (alcActivo === A) pintarAlcance(); if (txt) avisar(txt, true); return false; };
         const C41 = await of41Con(A, cta, L, d), partes41 = [...new Set(C41.falta.concat(C41.partes))];
         const apunte41 = dec0 && typeof dec0 === "object" ? dec0 : {}, medias41 = apunte41.cliente_medias || null;   // el cambio anterior se cortó a mitad
         let aMano41 = apunte41.cliente_a_mano || {}, quitados41 = [], papeles41 = null;
@@ -28477,9 +28839,11 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         const enIngles41 = C41.dicc.filter((x, k, l) => cta.addons.some(a => of41Nombre(a.titulo) === of41Nombre(x[0])) && l.findIndex(y => of41Nombre(y[0]) === of41Nombre(x[0]) && y[1] === x[1]) === k);
         if (enIngles41.length) campos.alcance_decisiones.extras_en = enIngles41.slice(0, 40);
         let faltaCliente = [];   // las partes del alcance que cambiaron en la hoja y el cliente todavía no ve
+        let otros41 = C41.otros;   // (O-F46) y los extras a los que Edgar ya dijo que sí
         const precioSabido = precioAntes !== null && precioAntes !== undefined && Number.isFinite(Number(precioAntes));
         const otroPrecio = precioSabido && Math.round(Number(precioAntes)) !== cta.base, otrosPagos = !!(al0 && Array.isArray(al0.pcts)) && al0.pcts.join("/") !== cta.pcts.join("/");
         const firmadaK = !marcaCO && (A.propuesta.estado === "firmada" || ((pFicha0 && pFicha0.docs) || []).some(x => String(x.propuestaId || "") === String(A.propuesta.id) && x.firmadoEl));
+        yaFirmada = firmadaK;
         if (firmadaK) {
           // lo firmado no se toca: ni el reparto que ve el cliente ni, si no se pudo leer lo que firmó, el contrato y los pagos de la ficha
           delete campos.reparto_pct;
@@ -28500,12 +28864,14 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
           faltaCliente = partes41;
         }
         if (conPrecio && !marcaCO) {
-          let K = of41Cambios(opsAhora, C41.nuevas, C41), pasa41 = false, distinto41 = null;
-          const conTexto = partes => of41Cambios(opsAhora, C41.nuevas, { ...C41, falta: C41.falta.concat(partes) }), todo41 = K.distinto, partesT = todo41 ? todo41.partes : [];
+          let K = of41Cambios(opsAhora, C41.nuevas, C41), pasa41 = false, distinto41 = null, aplico41 = false;
+          const todo41 = K.distinto, partesT = todo41 ? todo41.partes : [];
+          // (con los extras, su sí es para esas parejas: si después el chat pone otro, se pregunta otra vez)
+          const conTexto = partes => of41Cambios(opsAhora, C41.nuevas, { ...C41, falta: C41.falta.concat(partes), otros: C41.otros.concat(partes.includes("extras") ? todo41.extras.map(e => e.par) : []) });
           // mientras la pregunta estaba abierta, ¿cambió en otro aparato (o desde el chat) la hoja guardada o lo que ve el cliente?
           const cambio41 = async () => {
             const f = (await DB.propuestasDeObra(A.proyecto.id)).find(p => String(p.id) === String(A.propuesta.id));
-            return !f || (A.hoja_leida !== undefined && alcHuellaCorta(f.alcance_md) !== A.hoja_leida) || !of41Igual(f.reparto_pct, A.propuesta.reparto_pct) || !of41Igual(await DB.opcionesDePropuesta(A.propuesta.id), opsAhora);
+            return !f || (A.hoja_leida !== undefined && alcHuellaCorta(f.alcance_md) !== A.hoja_leida) || (f.addons_elegidos !== undefined && !of41Igual(f.addons_elegidos, A.propuesta.addons_elegidos)) || !of41Igual(f.reparto_pct, A.propuesta.reparto_pct) || !of41Igual(await DB.opcionesDePropuesta(A.propuesta.id), opsAhora);
           };
           const CAMBIO = "Lo guardado en esta propuesta cambió mientras contestabas: no guardé nada. Vuelve a tocar «Guardar»";
           K.distinto = K.varias || firmadaK ? null : of41SinDecidir(K.distinto, aMano41, alcHuellaCorta);
@@ -28572,8 +28938,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
             const r = await of41Aplicar(A, K, papeles.vivos, paso, cta.pcts.length ? cta.pcts : null);
             if (r.tarde) return parar("No guardé la hoja." + TARDE + (r.fuera ? FUERA : ""));
             if (r.firmo) return parar(r.fuera ? "El cliente firmó mientras guardabas: no cambié el precio ni guardé nada. Ojo: su PDF firmado quedó fuera del portal y no pude devolverlo. Vuelve a ponérselo desde Documentos" : FIRMO);
+            aplico41 = true;
             const quitado = of41PapelQuitado(A, r.ids, true) || !!(medias41 && medias41.pdf); quitados41 = r.quitados;
-            A.propuesta.opcion_elegida_id = null; A.propuesta.total_aceptado = null; A.propuesta.addons_elegidos = null;
             notaPrecio = " Lo que ve el cliente ya tiene el precio y los pagos de la hoja." + (quitado ? " Quité del portal el PDF de antes: sube el nuevo." : "");
           } else if (K.texto) {
             // mismo dinero y otro alcance: se cambia sin preguntar, salvo que la revisión tenga puntos o haya un PDF esperando firma (el papel y
@@ -28585,8 +28951,33 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
               // (si acaba de decir que le pase el de la hoja guardada, pasa ya, sabiendo que ese PDF no cambia)
               if (papeles.vivos.length && !(pasa41 && C41.mismo && !C41.falta.length)) {
                 faltaCliente = K.partes;
-                if (K.partes.length) notaPrecio = " El cliente sigue viendo el alcance de antes, como el PDF que tiene en su portal esperando firma.";
-              } else { await of41Aplicar(A, K, [], paso); if (pasa41) notaPrecio = " El cliente ya ve el texto de la hoja."; }
+                if (K.partes.length || K.nombres.some(n => n.pasa)) notaPrecio = " El cliente sigue viendo el alcance de antes, como el PDF que tiene en su portal esperando firma.";
+              } else {
+                // (333) si esto borra lo que el cliente ya eligió y la pregunta de arriba no lo dijo, se pregunta ahora; con «no», no se guarda nada
+                const van = await of41Marcados(A, K);
+                if (van.length && !(pasa41 && todo41.elegido)) {
+                  if (silencioso && !(opciones && opciones.preguntar)) {
+                    A.guardado_pendiente = true;
+                    return parar("No guardé lo arreglado: el cliente ya eligió en su portal y esto cambia lo que marcó. Toca «Guardar lo arreglado» y te pregunto");
+                  }
+                  if (!await confirmar(of41PreguntaSuelta(van), { si: "Sí, guárdalo", no: "No, no guardes nada" })) return parar("No guardé nada: la propuesta sigue como estaba");
+                  if (alcActivo !== A) return parar("Cambiaste de hoja antes de que terminara de guardar: la otra no quedó guardada en la propuesta");
+                  const p = of41Papeles(await DB.papelesDeObra(A.proyecto.id), A.propuesta.id);
+                  if (p.firmo) return parar(FIRMO);
+                  if (p.vivos.length > papeles.vivos.length || await cambio41()) return parar(CAMBIO);
+                }
+                await of41Aplicar(A, K, [], paso); aplico41 = true; if (pasa41) notaPrecio = " El cliente ya ve el texto de la hoja.";
+              }
+            }
+          }
+          otros41 = K.otros;
+          // O-F45: el nombre de la obra o de un extra, el mismo en su portal que en el contrato. El que no se sabe si puso la app no se toca: se dice, una vez
+          if (!firmadaK && !K.varias) {
+            if (aplico41) notaPrecio += K.nombres.filter(n => n.pasa).map(n => ` En su portal, «${of41Corto(n.ve)}» ahora se llama «${of41Corto(n.hoja)}», como en el contrato.`).join("");
+            const suyos = K.nombres.filter(n => !n.pasa), h = alcHuellaCorta(suyos.map(n => n.ve + "|" + n.hoja).join("||"));
+            if (suyos.length && aMano41.nombres !== h) {
+              notaPrecio += suyos.map(n => ` Su portal dice «${of41Corto(n.ve)}» y el contrato «${of41Corto(n.hoja)}»: no sé si ese nombre lo pusiste tú y no lo cambié.`).join("");
+              aMano41 = { ...aMano41, nombres: h };
             }
           }
           // el cambio anterior se cortó después de quitar el PDF de antes y este ya no lo dice: que Edgar sepa que falta subir el nuevo
@@ -28599,6 +28990,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
           if (!firmadaK && ficha41 && (K.dinero || otroPrecio || otrosPagos)) fichaNo = "revisar";
         }
         if (faltaCliente.length) campos.alcance_decisiones.cliente_falta = faltaCliente;
+        if (faltaCliente.includes("extras") && otros41.length) campos.alcance_decisiones.cliente_otros = otros41;
         if (!leyoOps && medias41) campos.alcance_decisiones.cliente_medias = medias41;
         if (Object.keys(aMano41).length) campos.alcance_decisiones.cliente_a_mano = aMano41;   // el texto que ve el cliente y Edgar dejó así: no se vuelve a preguntar
         // ── /O-F41
@@ -28669,7 +29061,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         if (A.contrato) {
           const ref = A.contrato.archivo.replace(/\.html$/i, "");
           if (A.proyecto.ref !== ref) { await DB.cambiarProyecto(A.proyecto.id, { ref }); A.proyecto.ref = ref; }
-          if (tocaFicha) await alcSincronizarHitos(A.proyecto.id, cta, A.contrato.hitos);
+          if (tocaFicha) await alcSincronizarHitos(A.proyecto.id, { ...cta, firmada: yaFirmada }, A.contrato.hitos);
           await alcSincronizarPuntos(A.proyecto.id, L.items);
           try { await recargar(A.proyecto.id); } catch { /* se cuadra en la próxima recarga */ }
         } else if (tocaFicha && !(Number(A.proyecto.contrato) > 0)) {

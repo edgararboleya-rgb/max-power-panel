@@ -1418,6 +1418,8 @@
     R.falta = parrafo.falta.join(" ");
     R.notas = parrafo.notas.join("\n");
     R.items.forEach((it, k) => { it.n = k + 1; });
+    // O-F44: «100% ($1,657.14) upon signing» se leía «($1»: ahora se debe al firmar, y se dice
+    if (R.pagos && R.pagos.monto_delante && R.pagos.pcts.length === 1) R.avisos.push({ linea: (R.pagos.lineas || [])[0] || 0, perdonable: true, texto: avisoAlFirmar(R.pagos) });
     // v3.7: el disparador del hito 2. Si es el genérico «upon completion of rough-in» y el trabajo tiene fase bajo tierra /
     // bonding antes, la app lo pone sola (los montos no cambian) y lo dice; si Edgar escribió otra cosa, solo se le propone.
     if (R.pagos && (R.pagos.disparadores || []).length >= 2) {
@@ -1742,6 +1744,42 @@
       arreglos: [{ tipo: "tarjeta_en_precio", etiqueta: "Sí, el precio ya lo lleva", auto: false }] };
   }
 
+  // O-F44 (29-dic): lo que va detrás de un pago, trozo a trozo, hasta el primero que NO es su frase: un monto (o un número suelto de tres
+  // cifras o más: «4000 cada uno», no «200 amp»), un porcentaje con decimales («plus 2.99% card fee», que llega tapado), una nota de cobro
+  // («check or ACH preferred», «net 30», «taxes included», «permit by others») o, si los porcentajes no llegan a 100, otro pago dicho sin su
+  // número («y el resto al terminar»). Detrás del último pago, un «;» abre otra cosa. Dentro de un paréntesis abierto las palabras no
+  // cortan («Deposit (material order, card copy, mobilization)»); un monto, sí.
+  const RX_NOTA_DE_COBRO = /\b(?:payments?|pagos?|payable|pay|paid|pagar|pagad[oa]s?|pagader[oa]s?|billed|facturad[oa]s?|invoices?|facturas?|net \d+|cards?|tarjetas?|zelle|ach|cash|efectivo|cheques?|checks?|wire transfer|transferencia|deposits?|deposito|anticipo|adelanto|retainer|price|precio|usd|dollars|dolares|per hour|por hora|tax(?:es)?|impuestos?|valid[oa]?|validez|good for \d+|retainage|retencion|surcharge|recargo|interest|interes|late|due on receipt|permi(?:ts?|sos?) (?:and fees )?(?:(?:is |are |esta |estan |not |no )*(?:included|incluidos?|extra|aparte)|by|por))\b/;
+  const RX_NUMERO_SUELTO = /(?:^|\s)(?!20[23]\d\b)(?:\d{1,3}(?:,\d{3})+|\d{3,})(?:\.\d{1,2})?(?![\w.,\/-]|\s?(?:a|amps?|amperios?|v|volts?|voltios?|k?va|k?w|watts?|sq|sf|square|ft|feet|foot|pies|lf|linear|gal(?:lons?|ones)?|k?cmil|mcm|awg|psi)\b)/;
+  const RX_OTRO_PAGO = /\b(?:balance|saldo|resto|restante|rest|remaining|remainder|half|mitad|final)\b/;
+  // el monto escrito al lado del pago («50% ($1,657.14) al firmar», «(1,657.14)»): lo pone la tabla del contrato
+  const RX_MONTO_DEL_PAGO = /\s*(?:\b(?:of|de)\s+)?(?:\(?\s*\$\s?\d[\d,]*(?:\.\d{1,2})?\s*\)?|\(?\s*\d{1,3}(?:,\d{3})+\.\d{2}(?!\d)\s*\)?|\(\s*\d{1,3}(?:,\d{3})+\s*\))/g;
+  // Devuelve { texto, corta: la frase sin la cola, saltada: quedó algo detrás que no es del pago, monto: la frase corta era solo un trozo del monto }
+  function conSuCola(corta, cola, ultimo, suma, unico) {
+    // la coma de un número («1,657.14», «1,500 sq ft») no separa nada
+    const t = (corta + cola).split(/(;| y |(?<!\d),|,(?!\d))/), sin = t[0].replace(RX_MONTO_DEL_PAGO, " ");
+    // «50% ($1,657.14) al firmar» se leía «($1»: el monto fuera (como en los pagos de una línea cada uno)
+    const partido = t[0] !== corta && sin !== t[0], monto = partido && /^(?:(?:of|de)\s+)?\(?\s*\$?\s?\d{1,3}$/i.test(corta);
+    let texto = partido ? sin.replace(/^[\s—–:=-]+|[\s—–:=-]+$/g, "") : t[0], saltada = false;
+    let primera = texto || corta;
+    for (let k = 1; k < t.length; k += 2) {
+      const n = norma(t[k + 1]), abierto = texto.lastIndexOf("(") > texto.lastIndexOf(")");
+      // con los pagos completos (100 %), solo cuenta la nota que EMPIEZA por ahí: «…, the final inspection is requested upon receipt of
+      // this payment» es la frase del pago
+      if (!n || t[k] === ";" && ultimo || hayDinero(t[k + 1]) || /\uE000/.test(t[k + 1]) || RX_NUMERO_SUELTO.test(n) ||
+          !abierto && (suma === 100 ? RX_NOTA_DE_COBRO.test(n.split(" ").slice(0, 4).join(" ")) : RX_NOTA_DE_COBRO.test(n) || RX_OTRO_PAGO.test(n))) {
+        saltada = t.slice(k + 1).some((x, i) => i % 2 === 0 && norma(x)); break;
+      }
+      // (333) «100% ($2,400.00), upon completion, inspection passed»: la frase corta es el primer trozo de texto, no el del monto (ver sonPagosDeObra)
+      if (!texto) primera = t[k + 1].trim();
+      texto += texto ? t[k] + t[k + 1] : t[k + 1];
+    }
+    texto = texto.trim();
+    // con UN solo pago, de su frase sale si es un depósito: la cola nunca cambia eso (es dinero). Si lo de antes era un trozo del monto, no
+    // había frase con qué comparar: manda la entera (y si se cobra al firmar, la hoja lo avisa)
+    return unico && !monto && pagoAdelantado(texto) !== pagoAdelantado(corta) ? { texto: corta, corta, saltada: true } : { texto, corta: primera, saltada, monto };
+  }
+
   // "40/40/20" o "40% al firmar, 40% rough, 20% final"
   // 13-oct: «Pagos: 100», «Pagos: 100%» y «Pagos: pago único (al terminar)» son UN pago (pcts [100]); sin disparador propio
   // va el de la casa, «Upon completion of the work». «Pago único al firmar» paga por adelantado.
@@ -1754,7 +1792,8 @@
     if (/\d\.\d+\s*%/.test(String(valor || ""))) {
       const tapados = [];
       const Q = leerPagos(String(valor).replace(/\d+\.\d+\s*%/g, m => { tapados.push(m); return "\uE000" + String.fromCharCode(0xE100 + tapados.length - 1); }), linea, err);
-      Q.disparadores = Q.disparadores.map(x => x == null ? x : String(x).replace(/\uE000([\uE100-\uEFFF])/g, (_, c) => tapados[c.charCodeAt(0) - 0xE100]));
+      const destapa = x => x == null ? x : String(x).replace(/\uE000([\uE100-\uEFFF])/g, (_, c) => tapados[c.charCodeAt(0) - 0xE100]);
+      Q.disparadores = Q.disparadores.map(destapa); if (Q.cortas) Q.cortas = Q.cortas.map(destapa);
       return Q;
     }
     // 26-nov (O-F6, Edgar): «40/40/20 — price includes the 2.99% card processing fee»: el «40/40/20» del principio son los pagos y lo de
@@ -1778,12 +1817,31 @@
     }
     const corto = String(valor || "").match(/^\s*(\d{1,3})\s*[\/\-\s]\s*(\d{1,3})(?:\s*[\/\-\s]\s*(\d{1,3}))?(?:\s*[\/\-\s]\s*(\d{1,3}))?\s*$/);
     if (corto) { for (let k = 1; k < corto.length; k++) if (corto[k] !== undefined) { P.pcts.push(Number(corto[k])); P.disparadores.push(null); } P.corto = true; return P; }
-    String(valor || "").split(/[,;]| y /).forEach(t => {
+    // O-F44 (29-dic): la frase de un pago puede llevar comas dentro («Rough-in complete — service, raceways and rough-in inspection
+    // passed»). Se corta igual que siempre (así los porcentajes no cambian nunca) y el trozo sin su «N %» queda aparte, detrás del
+    // pago de antes: abajo, ya leídos todos, conSuCola dice cuánto de eso es su frase. Un pago sin frase («40 %, …») sigue sin ella.
+    const colas = [];
+    String(valor || "").split(/(;| y |,)/).forEach((t, i, todo) => {
+      if (i % 2) return;   // el separador
       const m = t.match(/(\d{1,3})\s*%\s*(.*)/);
-      if (m) { P.pcts.push(Number(m[1])); P.disparadores.push((m[2] || "").trim() || null); }
+      if (m) { P.pcts.push(Number(m[1])); P.disparadores.push((m[2] || "").trim() || null); colas.push(""); }
+      else if (P.disparadores[P.disparadores.length - 1]) colas[colas.length - 1] += todo[i - 1] + t;
+    });
+    const suma = P.pcts.reduce((a, b) => a + b, 0), n = P.pcts.length;
+    // cortas: la frase sin su cola, donde se le puso (ver sonPagosDeObra); saltadas: los pagos con algo detrás que no es suyo (la app no da por
+    // distinta la frase del cliente que lo lleva); monto_delante: un pago único que se lee «al firmar» por primera vez (se avisa en la hoja)
+    colas.forEach((c, k) => {
+      if (!c.trim()) return;
+      const r = conSuCola(P.disparadores[k], c, k === n - 1, suma, n === 1);
+      if (r.texto !== P.disparadores[k]) (P.cortas = P.cortas || Array(n).fill(null))[k] = r.corta;
+      if (r.saltada) (P.saltadas = P.saltadas || Array(n).fill(false))[k] = true;
+      if (r.monto && n === 1 && pagoAdelantado(r.texto)) P.monto_delante = true;
+      P.disparadores[k] = r.texto || null;
     });
     return P;
   }
+
+  const avisoAlFirmar = P => `El pago único se lee «${P.disparadores[0]}»: se cobra al firmar, antes de empezar. Si es al terminar, escríbelo así: «Pagos: 100% upon completion».`;
 
   // 20-oct (pliego §12.4 C.2): el valor de una condición escrito entre comillas («Circuitos existentes: "no"») es lo de adentro.
   // Solo se quitan las comillas que envuelven TODO el valor (y los espacios): «6" LED canless» se queda como está.
@@ -1893,7 +1951,7 @@
     // el servicio: el de la hoja o, si la hoja no dice tipo, el de la ficha (lo mismo que decidirInterruptores)
     // (revisión) con el mismo candado que decidirInterruptores: si los pagos van por fases de obra, no es un servicio
     let servicio = tipo === "service" || (!tipo && /^(servicio|service|service_call)$/.test(norma((admin || {}).tipo_obra || "")));
-    if (servicio) { try { const cta = cuentas(L); if ((cta.hitos || []).some((h, k) => RX_PAGO_DE_OBRA.test(norma(disparadorServicio(L, cta.hitos.length, k) || h.disparador || "")))) servicio = false; } catch { /* sin pagos: se queda */ } }
+    if (servicio) { try { if (sonPagosDeObra(L, cuentas(L))) servicio = false; } catch { /* sin pagos: se queda */ } }
     const todo = norma([d.proyecto || "", L.hoy || "", L.cambia || "", ...(L.items || []).map(it => it.titulo + " " + (it.detalles || []).join(" "))].join(" "));
     const quedaExistente = RX_QUEDA_EXISTENTE.test(todo);
     // (revisión 2) «from the panel» (cualquier panel) cuenta como el panel que se queda, salvo que la obra ponga un panel o un
@@ -2607,6 +2665,15 @@
     if (n === 2) return k === 0 ? DISPARADORES[2][0] : DISPARADORES[1][0];
     return null;   // tres pagos o más: los de la casa (de obra)
   }
+  // ¿Los pagos son de obra (rough-in, trim-out, inspección)? O-F44: donde el lector le puso la cola a un pago manda su frase sin ella, como
+  // antes: «100% upon completion, with the inspection passed» en un servicio sigue siendo un servicio.
+  function sonPagosDeObra(L, cta) {
+    const P = (L || {}).pagos || {}, hs = (cta && cta.hitos) || [];
+    return hs.some((h, k) => {
+      const t = disparadorServicio(L, hs.length, k) || h.disparador || "", corta = (P.cortas || [])[k];
+      return RX_PAGO_DE_OBRA.test(norma(corta && t.startsWith(corta) ? corta : t));
+    });
+  }
 
   // 13-oct (revisión): la condición de cobro de cada hito de la FICHA es la del papel (el DISPARADOR que salió en el
   // contrato armado: en un servicio de dos pagos «Upon completion of the work», y «{{, permit submittal}}» ya resuelto),
@@ -2616,7 +2683,9 @@
     return hs.map((h, k) => {
       const delPapel = String(((hitosPapel || [])[k] || {}).DISPARADOR || "").trim();
       const c = delPapel || h.disparador || (h.es_deposito ? "Deposit upon acceptance" : (k === n - 1 ? "Final inspection passed" : "Rough-in complete and inspection passed"));
-      return String(c).replace("{{, permit submittal}}", "").slice(0, 200);
+      // O-F44: con la frase entera puede pasar de 200 letras: se corta en una palabra y se ve que sigue
+      const t = String(c).replace("{{, permit submittal}}", "");
+      return t.length <= 200 ? t : t.slice(0, 200).replace(/\S*$/, "").slice(0, 199).replace(/[\s,;:(—–-]+$/, "") + "…";
     });
   }
 
@@ -3206,7 +3275,7 @@
     // passed», el «Inspection delay» de la §6 y la aprobación del layout de un cambio de panel)
     else if (decideJ("tipo") && J.tipo.valor === "servicio" && !pideServicio && hayPanel) tipoNota = "hay panel o acometida: va como obra";
     else if (decideJ("tipo")) { pideServicio = J.tipo.valor === "servicio"; tipoDe = " (lo decidió la IA)"; }
-    const pagosDeObra = pideServicio ? (cuenta.hitos || []).some((h, k) => RX_PAGO_DE_OBRA.test(norma(disparadorServicio(L, cuenta.hitos.length, k) || h.disparador || ""))) : false;
+    const pagosDeObra = pideServicio ? sonPagosDeObra(L, cuenta) : false;
     const esServicio = pideServicio && !pagosDeObra;
     const servicioNegado = pideServicio && pagosDeObra
       ? `La obra se marcó como servicio${tipoDe || (tipoTrabajo === "service" ? " (tipo de trabajo «service»)" : " (en la ficha)")}, pero sus pagos se cobran por fases de obra (rough-in, trim-out o inspección): el contrato va como obra, con sus fases.`
@@ -9168,7 +9237,12 @@
         if (!Pg.pcts.length && /^\s*100\s*%?\s*$/.test(String(valor))) Pg = { pcts: [100], disparadores: [null], lineas: [pls[0]], corto: true };
         // la hoja que solo dice «40/40/20» no trae disparadores: no se inventan (los pone la casa)
         propios.push(...Pg.disparadores);
-        if (!Pg.corto) Pg.disparadores = Pg.disparadores.map((x, k) => disp(k + 1, o(pls[0])) || x);
+        if (!Pg.corto) Pg.disparadores = Pg.disparadores.map((x, k) => {
+          const d = disp(k + 1, o(pls[0])); if (!d) return x;
+          if (Pg.cortas) Pg.cortas[k] = null; if (Pg.saltadas) Pg.saltadas[k] = false;   // O-F44: esa frase no salió del lector
+          return d;
+        });
+        if (Pg.monto_delante && pagoAdelantado(Pg.disparadores[0])) aviso(avisoAlFirmar(Pg), pls[0] || 0, { clave: "pagos" });
       } else if (pls.length > 1) {
         Pg = { pcts: [], disparadores: [], lineas: pls };
         pls.forEach(n => {
@@ -9185,7 +9259,7 @@
       const deRespuesta = Array.isArray(R.pagos) && R.pagos.length && R.pagos.every(Number.isInteger);
       if ((!Pg || !Pg.pcts.length) && pr) {
         // la IA no señaló los pagos, pero la hoja sí los trae: los pone el programa leyendo esa línea (nunca el 40/40/20)
-        Pg = { pcts: pr.pcts.slice(), disparadores: (pr.disparadores || []).slice(0, pr.pcts.length), lineas: lnR };
+        Pg = { pcts: pr.pcts.slice(), disparadores: (pr.disparadores || []).slice(0, pr.pcts.length), lineas: lnR, ...(pr.cortas ? { cortas: pr.cortas.slice() } : {}), ...(pr.saltadas ? { saltadas: pr.saltadas.slice() } : {}) };
         while (Pg.disparadores.length < Pg.pcts.length) Pg.disparadores.push(null);
         propios.length = 0; propios.push(...Pg.disparadores);
         aviso(`La IA no señaló los pagos: los leí de la hoja${lnR.length ? ` (línea ${lnR.join(", ")})` : ""}, ${Pg.pcts.join("/")}.`, lnR[0] || 0, { clave: "pagos" });

@@ -109,6 +109,10 @@
       opcElegida: "Your choice", opcElegir: "Choose this one",
       opcVencida: "This proposal has expired. Message us and we'll send you an updated price.",
       garantia: "All our workmanship is covered by a 1-year warranty from completion. Keep this link — it's your home's electrical file.",
+      // O-F19 y O-F43 (29-dic, portal v46): el portal que se cierra al acabar la garantía, y el papel que ya no está para firmar
+      garantiaHasta: "All our workmanship is covered by a 1-year warranty from completion. You can open this link until {x}: save any document you want to keep.",
+      cerradoT: "Portal closed", cerradoTxt: "This project is finished and its portal is closed. Call us if you need a document.",
+      firmaRetirado: "This document is no longer available to sign: Max Power changed it or took it down. Nothing was signed. Call or text us if you have any questions.",
       cargando: "Loading your project…",
       gcSoloMirar: "The property owner signs this job.",
       errLink: "This link is incomplete — please ask Max Power for your project link.",
@@ -173,6 +177,9 @@
       opcElegida: "Tu elección", opcElegir: "Elegir esta",
       opcVencida: "Esta propuesta venció. Escríbenos y te mandamos el precio al día.",
       garantia: "Toda nuestra mano de obra tiene garantía de 1 año desde la entrega. Guarda este link — es el expediente eléctrico de tu casa.",
+      garantiaHasta: "Toda nuestra mano de obra tiene garantía de 1 año desde la entrega. Puedes abrir este link hasta el {x}: guarda los papeles que quieras conservar.",
+      cerradoT: "Portal cerrado", cerradoTxt: "Este proyecto está terminado y su portal se cerró. Llámanos si necesitas un papel.",
+      firmaRetirado: "Este papel ya no está para firmar: Max Power lo cambió o lo quitó. No se firmó nada. Llámanos o escríbenos si tienes una duda.",
       cargando: "Cargando tu proyecto…",
       gcSoloMirar: "Esta obra la firma el dueño de la propiedad.",
       errLink: "Este link está incompleto — pídele a Max Power el link de tu proyecto.",
@@ -482,8 +489,22 @@
 
     var paqueteActual = null;   // el paquete de la obra, para saber si aplican los tres días
     var fotosLista = [];        // las fotos de la obra, para abrirlas en grande
+    // O-F19 (29-dic, portal v46): la obra se terminó y su portal ya se cerró: solo el nombre, el mensaje y cómo llamarnos
+    function pintarCerrado(p) {
+      caja.innerHTML =
+        (p.gc ? '<div class="cl-volver"><a href="gc.html?g=' + encodeURIComponent(g) + '"><span aria-hidden="true">‹</span> ' + esc(TXT.gcTodas) + '</a></div>' : '') +
+        '<section class="cl-obra"><span class="chip chip-pill cl-etapa-chip"><i class="dot dot-ok"></i>' + esc(TXT.terminada) + '</span>' +
+          '<h1 class="cl-obra-nombre">' + esc(p.nombre) + '</h1></section>' +
+        '<section class="card card-white cl-cerrado"><h2 class="label-cu cl-card-tit">' + esc(TXT.cerradoT) + '</h2>' +
+          '<p class="cl-texto">' + esc(TXT.cerradoTxt) + '</p>' +
+          '<div class="cl-dos">' +
+            '<a class="btn sm btn-navy" href="tel:' + TEL + '">' + svg("tel", 20) + esc(TXT.llamar) + '</a>' +
+            '<a class="btn sm btn-white" href="sms:' + TEL + '">' + svg("sms", 20) + esc(TXT.mensaje) + '</a>' +
+          '</div></section>';
+    }
     function pintar(p) {
       paqueteActual = p;
+      if (p.cerrado) { pintarCerrado(p); return; }
       var checklist = p.checklist || [];
       // Un bloque es INFORMATIVO cuando no es trabajo de esta obra: lo que se
       // aplazó, lo que se modificó, lo opcional y lo de una etapa futura. No
@@ -1016,7 +1037,8 @@
         }
         garantia = '<section class="card card-white cl-garantia" style="order:14">' +
           '<h2 class="label-cu cl-card-tit">' + esc(TXT.garantiaT) + '</h2>' +
-          '<p class="cl-texto">' + esc(TXT.garantia) + '</p>' +
+          // O-F19 (29-dic): si el portal dice hasta qué día se abre (v46), se dice; si no (v45), la frase de siempre
+          '<p class="cl-texto">' + esc(p.portal_hasta ? F(TXT.garantiaHasta, { x: fechaLlano(p.portal_hasta, { month: "long", day: "numeric", year: "numeric" }) }) : TXT.garantia) + '</p>' +
           (hasta ? '<p class="cl-texto"><b>' + esc(F(TXT.cubierta, { x: fechaLlano(hasta, { month: "long", day: "numeric", year: "numeric" }) })) + '</b></p>' : '') +
           (RESENA ? '<a class="btn sm btn-white" target="_blank" rel="noopener" href="' + esc(RESENA) + '">' + svg("estrella", 20) + esc(TXT.resena) + '</a>' : '') +
           '</section>';
@@ -1765,9 +1787,12 @@
             cargar().then(function () { avisoArriba(arriba[cod], selArriba); }).catch(function () {}); // v41 [co-negativa]: selArriba
           } else if (cod === "recargar") {
             location.reload();
-          } else if (cod === "no_disponible") {
+          } else if (cod === "no_disponible" || cod === "cerrado") { // «cerrado» (O-F19): se pinta la pantalla del portal cerrado
             fondo.remove(); // ya no se puede firmar (firmado en otra pestaña, por ejemplo): se pinta como está
-            cargar().catch(function () {});
+            // O-F43 (29-dic, portal v46): si es que Max Power cambió o quitó el papel, se le dice arriba (antes desaparecía sin más),
+            // también si se cae la señal y la página no se puede volver a pintar
+            var retirado = function () { if (j.papel_retirado) avisoArriba(TXT.firmaRetirado); };
+            cargar().then(retirado, retirado).catch(function () {});
           } else {
             b.textContent = TXT.reintentar;
             cargar().catch(function () {}); // refresca por si ya se firmó en otra pestaña

@@ -3221,7 +3221,7 @@
       "Eliminar este evento": "Delete this event",
       "Proyecto / trabajo": "Project / job",
       "— General (no es de un proyecto) —": "— General (not for a project) —",
-      "Ej: inspección de rough / faltó cable 14/2": "E.g.: rough inspection / short on 14/2 wire",
+      "Ej: Inspección: rough / faltó cable 14/2": "E.g.: Inspection: rough / short on 14/2 wire",
       "✓ Día cerrado como HECHO": "✓ Day closed as DONE",
       "✗ Día marcado como que NO se hizo": "✗ Day marked as NOT done",
       "Vuelve a estar abierto": "It's open again",
@@ -3334,6 +3334,12 @@
           const resto = n.slice(es.length), r = resto ? notaEn(resto) : "";
           return r === null ? null : en + r;
         }
+        // 332 (O-F45): el nombre que ve el cliente y el del contrato
+        for (const [re, en] of [
+          [/^ En su portal, «(.+?)» ahora se llama «(.+?)», como en el contrato\./, m => ` In their portal, “${m[1]}” is now called “${m[2]}”, same as in the contract.`],
+          [/^ Su portal dice «(.+?)» y el contrato «(.+?)»: no sé si ese nombre lo pusiste tú y no lo cambié\./,
+            m => ` Their portal says “${m[1]}” and the contract “${m[2]}”: I don't know if you set that name, so I didn't change it.`]
+        ]) { const m = n.match(re); if (m) { const resto = n.slice(m[0].length), r = resto ? notaEn(resto) : ""; return r === null ? null : en(m) + r; } }
         if (n === " No pude comprobar el precio guardado de la propuesta; vuelve a tocar «Guardar en la propuesta» con señal.")
           return " I couldn't check the proposal's saved price; tap “Save to the proposal” again when you have signal.";
         let x = n.match(/^ Ojo: esta propuesta no tiene precio guardado y no pude ponerlo \((.+)\)\. Vuelve a tocar «Guardar en la propuesta»\.$/);
@@ -3502,7 +3508,8 @@
     // Calendario: el formulario del día y sus avisos
     "Proyecto / trabajo": "Project / job",
     "— General (no es de un proyecto) —": "— General (not for a project) —",
-    "Ej: inspección de rough / faltó cable 14/2": "E.g.: rough inspection / short on 14/2 wire",
+    "Ej: Inspección: rough / faltó cable 14/2": "E.g.: Inspection: rough / short on 14/2 wire",
+    "Ej: inspección de rough / faltó cable 14/2": "E.g.: rough inspection / short on 14/2 wire",   // la de antes de O-F50: la piden las pruebas viejas
     "✓ Día cerrado como HECHO": "✓ Day closed as DONE",
     "✗ Día marcado como que NO se hizo": "✗ Day marked as NOT done",
     "Vuelve a estar abierto": "Open again",
@@ -5742,6 +5749,45 @@
     [/^Extra «(.*)»: se quita \(era (-?\$[\d,.]+)\)\.$/, "Extra “$1”: removed (it was $2)."],
     [/^Extra «(.*)»: de (-?\$[\d,.]+) a (-?\$[\d,.]+)\.$/, "Extra “$1”: from $2 to $3."]
   );
+  // 332: lo guardado que cambió en otro sitio, dicho al entrar (O-F42), y los extras que ve el cliente con otro nombre o detalle (O-F46)
+  Object.assign(D, {
+    "Lo guardado cambió": "What's saved changed", "Ver lo último": "See the latest",
+    "Se guardó otra hoja en esta propuesta, desde el chat de Claude o desde otro aparato. Lo que tengas escrito sin guardar no se pierde.":
+      "Another sheet was saved in this proposal, from the Claude chat or from another device. Anything you've typed and haven't saved isn't lost.",
+    "El cliente firmó esta propuesta": "The client signed this proposal",
+    "La firmó después de que la app la cargara. Lo que ves abajo es lo de antes.": "They signed it after the app loaded it. What you see below is the earlier version.",
+    "Esta obra ya tiene una propuesta guardada": "This job already has a saved proposal",
+    "Se guardó en otro sitio después de que la app cargara la obra. Lo que tengas escrito sin guardar no se pierde.":
+      "It was saved somewhere else after the app loaded the job. Anything you've typed and haven't saved isn't lost.",
+    "El cliente ya firmó esta propuesta. Lo que escribiste y no guardaste no se queda: cópialo antes para la orden de cambio. ¿Sigo?":
+      "The client already signed this proposal. What you typed and didn't save won't be kept: copy it first for the change order. Continue?",
+    "No pude leer lo guardado de esta obra. Lo que ves sigue aquí: vuelve a tocar «Ver lo último» con señal":
+      "I couldn't read what's saved for this job. What you see is still here: tap “See the latest” again when you have signal",
+    "Esto es lo último que se guardó": "This is the latest saved version",
+    "El inglés guardado cambió": "The saved English changed",
+    "En otro sitio corrigieron el inglés de esta propuesta (el nombre de la obra, un extra o un texto). La hoja es la misma.":
+      "Someone corrected this proposal's English somewhere else (the job name, an extra or a text). The sheet is the same.",
+    "Lo que ves abajo es lo que la app cargó antes.": "What you see below is what the app loaded earlier.",
+    "El texto que ve el cliente en su portal (alcance, «no incluye», extras o cuándo se paga) no es el de tu hoja. El precio es el mismo.":
+      "The text the client sees in their portal (scope, “not included”, extras or when it's paid) isn't the one on your sheet. The price is the same."
+  });
+  REGLAS.push(
+    [/^Extra: él ve «(.*)» y tu hoja dice «(.*)»\.$/, "Extra: they see “$1” and your sheet says “$2”."],
+    [/^Extra «(.*)»: lo que él lee debajo no es lo de tu hoja\.$/, "Extra “$1”: what they read under it isn't what your sheet says."],
+    [/^El pago único se lee «(.*)»: se cobra al firmar, antes de empezar\. Si es al terminar, escríbelo así: «Pagos: 100% upon completion»\.$/,
+      "The single payment reads “$1”: it's due at signing, before starting. If it's due when finished, write it like this: “Pagos: 100% upon completion”."]
+  );
+  // 333: el cliente ya eligió con un extra que ahora cambia: se pregunta antes de borrarle lo que eligió (al guardar y al subir el PDF)
+  Object.assign(D, {
+    "El cliente ya eligió en su portal, y esto cambia lo que marcó.": "The client already chose in their portal, and this changes what they picked.",
+    "Si sigo, lo que eligió se borra y tendrá que elegir otra vez.": "If I go on, their choice is cleared and they'll have to choose again.",
+    "¿Lo guardo? Si dices que no, no guardo nada y todo se queda como estaba.": "Save it? If you say no, I won't save anything and everything stays as it was.",
+    "¿Subo el PDF? Si dices que no, no subo nada y todo se queda como estaba.": "Upload the PDF? If you say no, I won't upload anything and everything stays as it was.",
+    "Sí, guárdalo": "Yes, save it", "Sí, súbelo": "Yes, upload it", "No, no subas nada": "No, don't upload anything",
+    "No subí nada: el cliente sigue viendo lo de antes": "I didn't upload anything: the client still sees what they had before",
+    "No guardé lo arreglado: el cliente ya eligió en su portal y esto cambia lo que marcó. Toca «Guardar lo arreglado» y te pregunto":
+      "I didn't save the fixes: the client already chose in their portal and this changes what they picked. Tap “Save the fixes” and I'll ask you"
+  });
   // 327: el dueño de la hoja y las luminarias (O-F23)
   REGLAS.push(
     [/^Lo armé como subcontrato con «(.*)» porque tu hoja pone a «(.*)» como dueño y no dice «Contrato con:»\. Si el contrato es directo con el dueño, escribe «Contrato con: directo»\.$/,
@@ -6097,6 +6143,45 @@
     "No encuentro ese cambio.": "I can't find that change.",
     "Esa lección tiene un cambio más nuevo: deshaz primero ese.": "That lesson has a newer change: undo that one first."
   });
+
+  // ---------- O-F51: cerrar una obra (qué día se terminó y qué queda abierto). Solo la ve el dueño ----------
+  Object.assign(D, {
+    "Cerrar la obra": "Close the job",
+    "¿Qué día se terminó?": "What day was it finished?",
+    "Elige el día en que se terminó.": "Pick the day it was finished.",
+    "Ese día todavía no ha llegado: elige hoy o uno anterior.": "That day hasn't come yet: pick today or an earlier one.",
+    "Esto queda abierto y no se cierra solo:": "This stays open and doesn't close by itself:",
+    "No queda nada abierto.": "Nothing is left open.",
+    "Una parte del contrato sin facturar": "Part of the contract not invoiced",
+    "Los pagos y las facturas no se pudieron leer ahora: míralos antes de cerrarla": "The payments and invoices couldn't be read right now: check them before closing it",
+    "Las inspecciones no se pudieron leer ahora": "The inspections couldn't be read right now",
+    "Los papeles no se pudieron leer ahora": "The documents couldn't be read right now",
+    "Los materiales no se pudieron leer ahora": "The materials couldn't be read right now",
+    "Ese día es de hace más de un año: míralo bien.": "That day is more than a year ago: take a second look.",
+    "El cliente la verá terminada en su portal, con un año de garantía desde ese día. No se le manda ningún aviso.":
+      "The client will see it as finished in their portal, with a one-year warranty from that day. No notice is sent to them.",
+    "Cambiar el día en que se terminó": "Change the day it was finished",
+    "El año de garantía que el cliente ve en su portal cuenta desde ese día. No se le manda ningún aviso.":
+      "The one-year warranty the client sees in their portal counts from that day. No notice is sent to them.",
+    "Terminada, sin el día apuntado · Ponerlo": "Finished, no day on record · Add it"
+  });
+  {
+    // «3 pagos sin facturar»: cuántos y de qué
+    const ABIERTO = { "pago sin facturar": "payment not invoiced", "pagos sin facturar": "payments not invoiced",
+      "factura sin cobrar": "unpaid invoice", "facturas sin cobrar": "unpaid invoices",
+      "pendiente abierto": "open item", "pendientes abiertos": "open items", "cita por venir": "upcoming visit", "citas por venir": "upcoming visits",
+      "inspección programada": "scheduled inspection", "inspecciones programadas": "scheduled inspections",
+      "inspección sin su resultado": "inspection with no result yet", "inspecciones sin su resultado": "inspections with no result yet",
+      "papel por firmar en el portal": "document to sign in the portal", "papeles por firmar en el portal": "documents to sign in the portal",
+      "material por comprar": "material to buy", "materiales por comprar": "materials to buy" };
+    REGLAS.push(
+      [new RegExp("^(\\d+) (" + Object.keys(ABIERTO).join("|") + ")$"), s => { const k = s.indexOf(" "); return s.slice(0, k) + " " + ABIERTO[s.slice(k + 1)]; }],
+      [/^El último día con horas fue el (\d{1,2} [A-Z][a-z]{2} \d{4})\.$/, "The last day with hours was $1."],
+      [/^Hay horas después de ese día: la última fue el (\d{1,2} [A-Z][a-z]{2} \d{4})\.$/, "There are hours after that day: the last one was $1."],
+      [/^Terminada el (\d{1,2} [A-Z][a-z]{2} \d{4}) · Cambiar$/, "Finished on $1 · Change"],
+      [/^Terminada el (\d{1,2} [A-Z][a-z]{2} \d{4}) ✓$/, "Finished on $1 ✓"]
+    );
+  }
 
   // Los avisos del navegador (confirmar, alertar, preguntar) también
   const c0 = window.confirm, a0 = window.alert, p0 = window.prompt;
