@@ -274,10 +274,19 @@ insert into _c16 select 'equipo', id::text from perfiles where rol <> 'dueno' an
 insert into _c16 values ('hoy', fn_fecha_miami(now())::text);
 insert into _c16 values ('libro_desde', coalesce((select pa.hasta + 1 from periodos pa where pa.tipo = 'apertura' order by pa.desde limit 1),
                                                  (select min(pm.desde) from periodos pm))::text);
--- el mes de las pruebas: el mes abierto de hoy (donde se siembran los bordes)
+-- (2-ene-2027) EL CALENDARIO DEL LIBRO llega hasta donde se haya abierto (c2 trae de fábrica hasta diciembre de 2027; lo demás lo
+-- abre fn_abrir_periodo, mes a mes). Las pruebas que fechan algo más allá —el cambio de año del año que viene, un cheque de dentro
+-- de cinco días a fin de diciembre— abren los meses que falten por esa misma puerta, DENTRO de su bloque que se deshace: así corren
+-- cualquier día del año. ¿Se puede postear ese día? Su mes está abierto, o todavía no existe y se puede abrir (viene después del
+-- último del calendario y su año no está cerrado). Un mes CERRADO, no: eso sí es una razón para omitir.
+create or replace function pg_temp.c16_mes_usable(p_fecha date) returns boolean language sql as $$
+  select exists (select 1 from public.periodos p where p.tipo = 'mes' and p.estado = 'abierto' and p_fecha between p.desde and p.hasta)
+         or (p_fecha > (select max(p.hasta) from public.periodos p where p.tipo <> 'anio')
+             and not exists (select 1 from public.periodos p where p.tipo = 'anio' and p.estado = 'cerrado' and p.anio = extract(year from p_fecha)::int))
+$$;
+-- el mes de las pruebas: el mes abierto de hoy (donde se siembran los bordes; si todavía no existe, cada siembra lo abre en su bloque)
 insert into _c16
-select 'mes', p.periodo from periodos p
- where p.tipo = 'mes' and p.estado = 'abierto' and fn_fecha_miami(now()) between p.desde and p.hasta;
+select 'mes', to_char(fn_fecha_miami(now()), 'YYYY-MM') where pg_temp.c16_mes_usable(fn_fecha_miami(now()));
 insert into _c16 values ('capas', fn_tablero_capas()::text);
 -- (los términos de Facturas → Ajustes, de c11; sin c11, 0. Por EXECUTE: en una base sin c11 la tabla no existe)
 do $$
@@ -292,7 +301,7 @@ end $$;
 insert into _c16 select 'reloj_def', pg_get_functiondef('public.fn_fecha_miami(timestamptz)'::regprocedure);
 -- (14-nov, Fase 11c) LA NÓMINA DE GUSTO (c15) en las pruebas: la cuenta del banco, si el banco (c6) puede traer un cargo de Gusto,
 -- los perfiles de las tres personas de prueba (se siembran y se deshacen) y un día de pago DESPUÉS de hoy dentro de un mes
--- abierto (mañana; si hoy es el último día de su mes, mañana solo si el mes que sigue está abierto: si no, nulo).
+-- abierto o que se pueda abrir (mañana; si su mes está cerrado, nulo).
 insert into _c16 select 'banco', pc.cuenta from puente_cuentas pc where pc.rol = 'banco';
 -- (si la nómina de c15 está en esta base, mirado AQUÍ —sus tablas, sus vistas y su puerta de importar—, sin preguntárselo a c16:
 --  lo que c16 dice de sus capas se compara con esto, la 51 y la 58)
@@ -305,8 +314,7 @@ insert into _c16 values ('hay_banco', (to_regclass('public.movimientos_banco') i
 insert into _c16 values ('n1', gen_random_uuid()::text), ('n2', gen_random_uuid()::text), ('n3', gen_random_uuid()::text);
 insert into _c16
 select 'pago_despues', (fn_fecha_miami(now()) + 1)::text
-  from periodos p
- where p.tipo = 'mes' and p.estado = 'abierto' and fn_fecha_miami(now()) + 1 between p.desde and p.hasta
+ where pg_temp.c16_mes_usable(fn_fecha_miami(now()) + 1)
    and exists (select 1 from _c16 m where m.k = 'mes');
 grant select on _c16 to public;  -- las pruebas cambian de rol y siguen leyendo lo común
 
@@ -406,6 +414,19 @@ begin
   $f$, p_hoy);
 end $$;
 
+-- ABRIR EL CALENDARIO hasta el mes de esa fecha, por su puerta (fn_abrir_periodo) y en orden: solo los meses que todavía no
+-- existen. Se llama DENTRO del bloque de la prueba: su MXT00 lo deshace. Deja el rol del SQL Editor.
+create or replace function pg_temp.c16_abrir_hasta(p_fecha date) returns void language plpgsql as $$
+declare
+  v_ult date; m date;
+begin
+  perform pg_temp.c16_ser('editor');
+  select max(p.hasta) into v_ult from periodos p where p.tipo <> 'anio';
+  for m in select g::date from generate_series((v_ult + 1)::timestamp, date_trunc('month', p_fecha), interval '1 month') g order by g loop
+    perform fn_abrir_periodo(to_char(m, 'YYYY-MM'));
+  end loop;
+end $$;
+
 -- SEMBRAR (como el SQL Editor; se deshace con la prueba): los puentes de c3
 -- en «immediate» (una factura entra al libro en el momento, como en
 -- c3-pruebas), las reglas del tipo de obra confirmadas (si no lo están) y las
@@ -415,6 +436,7 @@ declare
   v text;
 begin
   perform pg_temp.c16_ser('editor');
+  perform pg_temp.c16_abrir_hasta(pg_temp.c16_hoy());
   perform fn_mapeo_confirmar('tipo_proyecto');
   select string_agg(quote_ident(t.tgname), ', ' order by t.tgname) into v
     from pg_trigger t
@@ -453,11 +475,12 @@ begin
          'aplicaciones', jsonb_build_array(jsonb_build_object('factura_id', p_factura, 'monto', p_monto::text))));
   return coalesce((r ->> 'cobro')::uuid, (r ->> 'id')::uuid);
 end $$;
--- Un asiento a mano, como el dueño (fn_postear). Devuelve su id.
+-- Un asiento a mano, como el dueño (fn_postear); si el mes de su fecha todavía no existe, lo abre antes. Devuelve su id.
 create or replace function pg_temp.c16_postear(p_fecha date, p_desc text, p_lineas jsonb) returns uuid language plpgsql as $$
 declare
   r jsonb;
 begin
+  perform pg_temp.c16_abrir_hasta(p_fecha);
   perform pg_temp.c16_ser('dueno');
   r := fn_postear(jsonb_build_object('fecha', p_fecha::text, 'descripcion', 'C16 PRUEBA: ' || p_desc || ' (se deshace)', 'lineas', p_lineas));
   perform pg_temp.c16_ser('editor');
@@ -586,6 +609,7 @@ declare
   v_csv text := pg_temp.c16_nom_csv(p_cual, p_desde, p_hasta, p_pago);
   r jsonb; c uuid; x record;
 begin
+  perform pg_temp.c16_abrir_hasta(p_pago);
   perform pg_temp.c16_ser('dueno');
   r := fn_nomina_importar(jsonb_build_object(
          'nombre', format('zz-c16-prueba-%s-%s.csv', p_cual, to_char(p_pago, 'YYYYMMDD')),
@@ -1260,7 +1284,8 @@ create or replace function pg_temp.c16_rojos() returns text[] language plpgsql a
 declare
   v text[] := '{}';
   x text[];
-  v_mes text := pg_temp.c16('mes');
+  -- (el mes de hoy si ya está en el calendario: a los controles del mes no se les pregunta por uno que todavía no se abrió)
+  v_mes text := (select p.periodo from periodos p where p.tipo = 'mes' and p.estado = 'abierto' and fn_fecha_miami(now()) between p.desde and p.hasta);
 begin
   perform pg_temp.c16_ser('editor');
   begin
@@ -2818,26 +2843,32 @@ begin
     v_esp, v_obt, v_obt = v_esp);
 end $$;
 
--- 27. EL MES SIN MOVIMIENTOS: con el reloj en el mes que sigue al que viene,
---     el mes que viene (sin ningún asiento) sale en la caja sin movimientos
---     (lo mismo al empezar que al terminar: el efectivo del libro al fin de
---     este mes), sus resultados en cero (sin margen: no hay ingresos) y sus
---     ventas en 0.00; no se salta ni se inventa.
+-- 27. EL MES SIN MOVIMIENTOS: con el reloj en el mes que le sigue, el
+--     primer mes que viene sin ningún asiento sale en la caja sin movimientos
+--     (lo mismo al empezar que al terminar: el efectivo del libro al fin del
+--     mes de antes), sus resultados en cero (sin margen: no hay ingresos) y sus
+--     ventas en 0.00; no se salta ni se inventa. (2-ene-2027: a fin de mes el
+--     que viene ya puede tener algo fechado —un cheque posfechado, la nómina
+--     de dentro de tres días—: entonces se mira el siguiente. Y si ese mes
+--     todavía no está en el calendario, se abre dentro del bloque.)
 do $$
 declare
   v_obt text; v_esp text; v_hoy date := pg_temp.c16_hoy(); v_m date := (date_trunc('month', pg_temp.c16_hoy()) + interval '1 month')::date;
   v_fin date; v_fake date; v_ini numeric; c jsonb; r jsonb; v jsonb; x jsonb; v_mes text;
 begin
+  -- (el primero sin asientos, ni en él ni en los diez días del que le sigue, donde se pone el reloj)
+  v_m := coalesce((select min(g)::date from generate_series(v_m::timestamp, v_m + interval '9 months', interval '1 month') g
+                    where not exists (select 1 from asientos a where a.fecha_contable between g::date and (g + interval '1 month')::date + 9)), v_m);
   v_fin := (v_m + interval '1 month')::date - 1;
   v_fake := v_fin + 10;
   v_mes := to_char(v_m, 'YYYY-MM');
-  if pg_temp.c16_omitir(27, 'el mes sin movimientos', 'el mes que viene, sin asientos: en cero y sin saltarlo') then return; end if;
+  if pg_temp.c16_omitir(27, 'el mes sin movimientos', 'el primer mes que viene sin asientos: en cero y sin saltarlo') then return; end if;
   if exists (select 1 from asientos a where a.fecha_contable between v_m and v_fake) then
-    insert into _pruebas values (27, 'BORDE, EL MES SIN MOVIMIENTOS', 'el mes que viene, sin asientos',
-      'omitida: el mes que viene ya tiene asientos (fechados después de hoy): no hay un mes sin movimientos que mirar', null);
+    insert into _pruebas values (27, 'BORDE, EL MES SIN MOVIMIENTOS', 'un mes sin asientos entre los diez que vienen',
+      'omitida: los diez meses que vienen ya tienen asientos (fechados después de hoy): no hay un mes sin movimientos que mirar', null);
     return;
   end if;
-  -- (el efectivo al empezar ese mes: las cuentas de efectivo del libro, en negro, hasta el fin de este mes)
+  -- (el efectivo al empezar ese mes: las cuentas de efectivo del libro, en negro, hasta el fin del mes de antes)
   select coalesce(sum(greatest(z.s, 0)), 0) into v_ini
     from (select (select coalesce(sum(l.monto), 0) from asiento_lineas l join asientos a on a.id = l.asiento_id
                    where l.cuenta = m.cuenta and a.fecha_contable < v_m) as s
@@ -2845,6 +2876,7 @@ begin
   v_esp := format('caja de %s: sin movimientos, %s → %s (+0.00 −0.00) | resultados: 0 asientos, ingresos 0.00, costo y gastos 0.00, resultado 0.00, '
                   'margen — | ventas de %s: 0.00', v_mes, pg_temp.c16_m(v_ini), pg_temp.c16_m(v_ini), v_mes);
   begin
+    perform pg_temp.c16_abrir_hasta(v_fake);
     perform pg_temp.c16_fingir_hoy(v_fake);
     c := pg_temp.c16_j('select public.fn_tablero_caja(12, 0)');
     r := pg_temp.c16_j(format('select public.fn_tablero_resultados(%L::date, %L::date)', v_m, v_fin));
@@ -2862,7 +2894,7 @@ begin
     when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   perform pg_temp.c16_ser('editor');
-  insert into _pruebas values (27, 'BORDE, EL MES SIN MOVIMIENTOS: con el reloj más adelante, el mes que viene (sin asientos) sale en la caja sin movimientos y con el mismo efectivo al empezar que al terminar (el del libro al fin de este mes), sus resultados en cero sin margen y sus ventas en 0.00: no se salta ni se inventa',
+  insert into _pruebas values (27, 'BORDE, EL MES SIN MOVIMIENTOS: con el reloj más adelante, el primer mes que viene sin asientos sale en la caja sin movimientos y con el mismo efectivo al empezar que al terminar (el del libro al fin del mes de antes), sus resultados en cero sin margen y sus ventas en 0.00: no se salta ni se inventa',
     v_esp, v_obt, v_obt = v_esp);
 end $$;
 
@@ -2925,7 +2957,10 @@ end $$;
 --     y un gasto el 28 de diciembre y otro el 5 de enero: el año es el nuevo
 --     (solo el de enero), el año pasado tiene el de diciembre (y empieza con
 --     el libro), las ventas son del año nuevo (un mes), los gastos de 30 días
---     cruzan el año (los dos) y la caja pasa de diciembre a enero.
+--     cruzan el año (los dos) y la caja pasa de diciembre a enero. (2-ene-2027:
+--     el enero del año que viene no está en el calendario casi todo el año —c2
+--     trae hasta diciembre de 2027—: se abre dentro del bloque, por su puerta;
+--     antes, la prueba salía «omitida» desde el 1 de enero.)
 do $$
 declare
   v_obt text; v_esp text; v_y int := extract(year from pg_temp.c16_hoy())::int; v_fake date; d1 date; d2 date;
@@ -2933,13 +2968,13 @@ declare
 begin
   v_fake := make_date(v_y + 1, 1, 10); d1 := make_date(v_y, 12, 28); d2 := make_date(v_y + 1, 1, 5);
   if pg_temp.c16_omitir(29, 'el cambio de año', 'el año nuevo, el pasado y los 30 días que cruzan') then return; end if;
-  if not exists (select 1 from periodos p where p.tipo = 'mes' and p.estado = 'abierto' and d1 between p.desde and p.hasta)
-     or not exists (select 1 from periodos p where p.tipo = 'mes' and p.estado = 'abierto' and d2 between p.desde and p.hasta) then
-    insert into _pruebas values (29, 'BORDE, EL CAMBIO DE AÑO', 'diciembre y enero abiertos',
-      format('omitida: diciembre de %s y enero de %s tienen que estar abiertos para sembrar los dos gastos de prueba', v_y, v_y + 1), null);
+  if not pg_temp.c16_mes_usable(d1) or not pg_temp.c16_mes_usable(d2) then
+    insert into _pruebas values (29, 'BORDE, EL CAMBIO DE AÑO', 'diciembre y enero, sin cerrar',
+      format('omitida: diciembre de %s o enero de %s ya está cerrado: no hay dónde sembrar los dos gastos de prueba', v_y, v_y + 1), null);
     return;
   end if;
   begin
+    perform pg_temp.c16_abrir_hasta(v_fake);
     perform pg_temp.c16_fingir_hoy(v_fake);
     perform pg_temp.c16_postear(d1, 'un gasto del 28 de diciembre', jsonb_build_array(jsonb_build_object('cuenta', '6500', 'monto', '55.55'),
                                                                                        jsonb_build_object('cuenta', '3100', 'monto', '-55.55')));
@@ -3275,15 +3310,16 @@ declare
   b0 jsonb; b1 jsonb; c0 jsonb; c1 jsonb; v_mes text := to_char(pg_temp.c16_hoy() + 5, 'YYYY-MM'); v_proy boolean;
 begin
   if pg_temp.c16_omitir(37, 'el cheque posfechado', 'no va en el saldo de hoy; la proyección lo resta en su mes', true, array['c6']) then return; end if;
-  if not exists (select 1 from periodos p where p.tipo = 'mes' and p.estado = 'abierto' and v_hoy + 5 between p.desde and p.hasta) then
-    insert into _pruebas values (37, 'EL CHEQUE POSFECHADO', 'el mes de dentro de cinco días, abierto',
-      'omitida: el mes de dentro de cinco días no está abierto: no hay dónde fechar el cheque de prueba', null);
+  if not pg_temp.c16_mes_usable(v_hoy + 5) then
+    insert into _pruebas values (37, 'EL CHEQUE POSFECHADO', 'el mes de dentro de cinco días, sin cerrar',
+      'omitida: el mes de dentro de cinco días está cerrado: no hay dónde fechar el cheque de prueba', null);
     return;
   end if;
   v_proy := exists (select 1 from asientos a where a.tipo = 'apertura' and a.reversa_a is null and not exists (select 1 from asientos r where r.reversa_a = a.id));
   v_esp := format('bancos, %s: el libro de hoy igual, lo posfechado -500.00 | la caja de hoy: igual | la proyección de %s: %s',
                   v_cta, v_mes, case when v_proy then '500.00 menos' else 'sin proyección (sin la apertura en el libro)' end);
   begin
+    perform pg_temp.c16_abrir_hasta(v_hoy + 5);
     b0 := pg_temp.c16_j('select public.fn_tablero_bancos()');
     c0 := pg_temp.c16_j('select public.fn_tablero_caja(12, 3)');
     begin
@@ -3623,21 +3659,29 @@ end $$;
 --     el mes en curso era el entero de c4: con el cheque posfechado de la
 --     semilla, «nov 2026 (hasta hoy)» terminaba en 640.00 menos que la caja
 --     de hoy. Un mes ya terminado sigue siendo el de Estados (la 14).
+--     (2-ene-2027: el último día del mes no queda un día después de hoy en
+--     el mes: el reloj pasa a mañana, el día 1, dentro del bloque.)
 do $$
 declare
   v_obt text; v_esp text; v_hoy date := pg_temp.c16_hoy(); v_fin date := (date_trunc('month', pg_temp.c16_hoy()) + interval '1 month')::date - 1;
   v_f date; v_cta text := (select pc.cuenta from puente_cuentas pc where pc.rol = 'banco'); c0 jsonb; c1 jsonb; m0 jsonb; m1 jsonb;
 begin
   if pg_temp.c16_omitir(46, 'la caja, el mes en curso hasta hoy', 'lo de después de hoy no va en el mes «hasta hoy»; lo dice aparte', true) then return; end if;
+  if v_hoy = v_fin then
+    v_hoy := v_hoy + 1;
+    v_fin := (v_hoy + interval '1 month')::date - 1;
+  end if;
   v_f := least(v_hoy + 5, v_fin);
-  if v_f <= v_hoy then
-    insert into _pruebas values (46, 'LA CAJA, EL MES EN CURSO HASTA HOY', 'un día de este mes después de hoy',
-      'omitida: hoy es el último día del mes: no hay un día de este mes después de hoy donde fechar el cheque de prueba', null);
+  if not pg_temp.c16_mes_usable(v_f) then
+    insert into _pruebas values (46, 'LA CAJA, EL MES EN CURSO HASTA HOY', 'el mes, sin cerrar',
+      'omitida: el mes está cerrado: no hay un día de este mes después de hoy donde fechar el cheque de prueba', null);
     return;
   end if;
   v_esp := 'el mes en curso, hasta hoy: entradas igual, salidas igual, al terminar igual = la caja de hoy, entradas − salidas = su neto | '
            || 'lo de después de hoy: 1 asiento más, sale 500.00 más, lo dice';
   begin
+    perform pg_temp.c16_abrir_hasta(v_f);
+    if v_hoy <> pg_temp.c16_hoy() then perform pg_temp.c16_fingir_hoy(v_hoy); end if;
     c0 := pg_temp.c16_j('select public.fn_tablero_caja(12, 0)');
     begin
       perform pg_temp.c16_postear(v_f, 'un cheque posfechado de este mes', jsonb_build_array(jsonb_build_object('cuenta', '6100', 'monto', '500.00'),
@@ -3713,7 +3757,9 @@ end $$;
 --     cobrado en los 30 días no cambia (ese cobro no está en ellos) y lo
 --     devuelto «ya restado» tampoco (no se restó de nada); el rebote se dice
 --     aparte, como lo devuelto de un cobro de antes. Antes, se sumaba a lo
---     devuelto «ya restado».
+--     devuelto «ya restado». (2-ene-2027: si el mes de hace 40 días ya está
+--     cerrado —lo normal los primeros días de un mes—, el cheque es de hoy y
+--     el reloj pasa a dentro de 40 días, en el bloque: la misma distancia.)
 do $$
 declare
   v_obt text; v_esp text; v_hoy date := pg_temp.c16_hoy(); v_f date := pg_temp.c16_hoy() - 40; v_fac bigint; v_cob uuid; e0 jsonb; e1 jsonb;
@@ -3721,12 +3767,14 @@ begin
   if pg_temp.c16_omitir(48, 'lo devuelto de un cobro de antes', 'no se resta de lo cobrado; se dice aparte', true) then return; end if;
   if v_f < pg_temp.c16('libro_desde')::date
      or not exists (select 1 from periodos p where p.tipo = 'mes' and p.estado = 'abierto' and v_f between p.desde and p.hasta) then
-    insert into _pruebas values (48, 'LO DEVUELTO DE UN COBRO DE ANTES', 'un mes abierto hace 40 días, en el libro',
-      'omitida: hace 40 días es de antes del libro o su mes está cerrado: no hay dónde fechar el cheque de prueba', null);
-    return;
+    v_f := v_hoy; v_hoy := v_hoy + 40;
   end if;
   v_esp := 'lo cobrado en 30 días: igual | lo devuelto, ya restado: igual | lo devuelto de cobros de antes: 1234.56 más (1 más), lo dice aparte';
   begin
+    if v_hoy <> pg_temp.c16_hoy() then
+      perform pg_temp.c16_abrir_hasta(v_hoy);
+      perform pg_temp.c16_fingir_hoy(v_hoy);
+    end if;
     e0 := pg_temp.c16_j('select public.fn_tablero_cobros(30)');
     begin
       perform pg_temp.c16_sembrar();
@@ -3861,6 +3909,7 @@ begin
                 else 'una nómina posteada con día de pago después de hoy: la deuda sube 500.00, lo de hasta hoy igual, lo dice | '
                      || 'su cargo ya salió del banco: la deuda vuelve a la de antes, lo de hasta hoy baja 500.00' end;
   begin
+    perform pg_temp.c16_abrir_hasta(v_f);
     c0 := pg_temp.c16_j('select public.fn_tablero_caja(12, 3)');
     if c0 -> 'proyeccion' is null or c0 -> 'proyeccion' = 'null'::jsonb then
       v_obt := 'omitida: hoy no hay nada con fecha que proyectar en esta base: sin proyección no hay lista de lo que no incluye';
@@ -4418,10 +4467,11 @@ begin
   if pg_temp.c16_nom_omitir(57, 'la proyección de la caja con la nómina', 'lo de una nómina posteada sale su día de pago; lo ya cobrado no se resta otra vez') then return; end if;
   if v_d is null then
     insert into _pruebas values (57, 'LA PROYECCIÓN DE LA CAJA CON LA NÓMINA', 'un día de pago después de hoy dentro de un mes abierto',
-      'omitida: hoy es el último día de su mes y el mes que sigue no está abierto: no hay dónde postear una nómina con día de pago después de hoy', null);
+      'omitida: el mes de mañana ya está cerrado: no hay dónde postear una nómina con día de pago después de hoy', null);
     return;
   end if;
   begin
+    perform pg_temp.c16_abrir_hasta(v_d);
     cj := pg_temp.c16_j('select public.fn_tablero_caja(12, 3)');
     v_proy := not (cj ->> 'sin_apertura')::boolean;
     v_fin1 := (v_m0 + interval '1 month')::date - 1;
@@ -4733,10 +4783,11 @@ begin
   if pg_temp.c16_nom_omitir(62, 'lo que Gusto ya cobró se le quita a la nómina que pagó', 'lo viejo sale hoy; lo de la que viene, su día de pago', true, true) then return; end if;
   if v_d is null then
     insert into _pruebas values (62, 'LO QUE GUSTO YA COBRÓ SE LE QUITA A LA NÓMINA QUE PAGÓ', 'un día de pago después de hoy dentro de un mes abierto',
-      'omitida: hoy es el último día de su mes y el mes que sigue no está abierto: no hay dónde postear una nómina con día de pago después de hoy', null);
+      'omitida: el mes de mañana ya está cerrado: no hay dónde postear una nómina con día de pago después de hoy', null);
     return;
   end if;
   begin
+    perform pg_temp.c16_abrir_hasta(v_d);
     n0 := pg_temp.c16_nom_tarjeta();
     v_h0 := coalesce((n0 -> 'debe' ->> 'a_hoy')::numeric, 0);
     perform pg_temp.c16_nom_sembrar();

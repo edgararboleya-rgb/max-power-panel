@@ -339,6 +339,16 @@ const ASI = { a: 'aaaaaaaa-1111-4111-8111-111111111111', b: 'aaaaaaaa-2222-4222-
   e: 'aaaaaaaa-5555-4555-8555-555555555555', f: 'aaaaaaaa-6666-4666-8666-666666666666', g: 'aaaaaaaa-7777-4777-8777-777777777777', h: 'aaaaaaaa-8888-4888-8888-888888888888',
   i: 'aaaaaaaa-9999-4999-8999-999999999999' };
 const HOY = hoyMiami();
+// EL RELOJ DE UNA PÁGINA, para la escena que necesita estar en 2026 (lo que se capturó del banco es de ese año) y la página solo ofrece
+// el año en curso y el anterior: hoy mismo si ya es 2026, y si no, su último día (nunca hacia adelante: la sesión caducaría). Mueve solo
+// Date de ESA página, mientras dura `f`, y lo devuelve; la base de mentira sigue en HOY
+const DIA_2026 = HOY < '2027-01-01' ? HOY : '2026-12-31';
+const conReloj = async (q, dia, f) => {
+  await q.evaluate(ms => { const D = Date; window.__relojDeVerdad = D;
+    class Fecha extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + ms); } static now() { return D.now() + ms; } }
+    window.Date = new Proxy(Fecha, { apply: () => new Fecha().toString() }); }, Date.parse(dia) - Date.parse(HOY));
+  try { return await f(); } finally { await q.evaluate(() => { window.Date = window.__relojDeVerdad; delete window.__relojDeVerdad; }); }
+};
 // un mes 13 meses después de hoy: existe en periodos (c2 los siembra) pero la pantalla lo esconde tras «Más períodos»
 const FUTURO = (() => { const [a, m] = HOY.split('-').map(Number); return new Date(Date.UTC(a, m - 1 + 13, 1)).toISOString().slice(0, 7); })();
 const res = (periodo, nivel, seccion, so, linea, lo, orden, cuenta, et, mes, ant, varc, pct, acum, asientos) => ({ periodo, periodo_tipo: 'mes', desde: periodo + '-01', hasta: periodo === '2026-10' ? '2026-10-31' : '2026-11-30', anio: 2026, nivel, seccion, seccion_orden: so, linea, linea_orden: lo, orden, cuenta, etiqueta_es: et, etiqueta_en: et, mes, mes_anterior: ant, variacion: varc, variacion_pct: pct, acumulado: acum, acumulado_desde: '2026-10-01', posteriores: 0, acumulado_ajustado: acum, asientos: nivel === 'cuenta' ? asientos : null, asiento_id: null, numero: null, bajar: {} });
@@ -1868,13 +1878,18 @@ const MES_C11 = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 
 const fDia = iso => { const [a, m, d] = iso.split('-').map(Number); return `${d}-${MES_C11[m - 1]}-${a}`; };   // fn_emision_dia
 const fMas = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const fUsd = c => usd(c / 100);
+// EL CORTE QUE TODAVÍA NO LLEGA: el 1 de enero del año que viene, contado desde HOY (antes era el 1-ene-2027 escrito a mano, y desde
+// ese día «antes del corte» ya no era antes). Así siempre falta al menos un día y el año de la serie nunca es el de hoy, que es lo que
+// comprueba «la primera, MXP-AAAA-0001». F_CORTE: el día, su víspera, cómo los escriben la base y la pantalla, y los días que faltan
+const F_CORTE = (() => { const anio = Number(HOY.slice(0, 4)) + 1, dia = `${anio}-01-01`, dias = Math.round((Date.parse(dia) - Date.parse(HOY)) / 864e5);
+  return { dia, anio, base: `1-ene-${anio}`, visperaBase: `31-dic-${anio - 1}`, pantalla: `1 ene ${anio}`, faltan: `faltan ${dias} ${dias === 1 ? 'día' : 'días'}` }; })();
 // (arreglo de la base del 12-nov) la tarjeta, apagada con UN texto en llano (fn_emision_tarjeta_texto); lo que la factura le dice al
 // cliente del pago en línea (pago_en_linea.texto)
 const F_TARJETA = 'La tarjeta está apagada: se enciende cuando el sistema de cobros sepa registrar el recargo (hoy lo dejaría como un anticipo de la obra, no como un ingreso). Por ahora el pago en línea es solo por cuenta de banco (ACH), y la factura no le ofrece tarjeta al cliente.';
 const F_ACH_TXT = 'Online payment is by bank account (ACH) only.';
 function fReset({ antes = false, sinEmpresa = false } = {}) {
   Object.assign(F, {
-    config: { id: 1, ach: true, corte: antes ? '2027-01-01' : HOY, empresa: sinEmpresa ? {} : { ...F_EMPRESA }, pdf_dias: 2, como_pagar: sinEmpresa ? '' : F_COMO_PAGAR, tarjeta_pct: null,
+    config: { id: 1, ach: true, corte: antes ? F_CORTE.dia : HOY, empresa: sinEmpresa ? {} : { ...F_EMPRESA }, pdf_dias: 2, como_pagar: sinEmpresa ? '' : F_COMO_PAGAR, tarjeta_pct: null,
       serie_formato: 'MXP-AAAA-NNNN', terminos_dias: 0, cuenta_recargo: null, terminos_texto: '', actualizado: '2026-11-11T14:00:00+00:00', actualizado_por: UID },
     retObra: { 'c11-prueba-a': 10 },
     hitos: [
@@ -7290,8 +7305,12 @@ async function escenaF19(b, errs) {
       ok('La forma de la entidad se cambia en UN ajuste: elegir «Form 1120-S (S corporation)» llama a fn_fiscal_forma y el paquete vuelve a salir con las líneas del 1120-S (los números no cambian); y, al cambiarla, vuelve a quedar pendiente de confirmar',
         !!l && l.args.p.forma === '1120-S' && /Tax return lines — Form 1120-S/.test(t) && (await q.locator('#ct-fis-forma').inputValue()) === '1120-S' && (await q.locator('#ct-fis-pendiente').count()) === 1 && !(await q.locator('#ct-fis-confirmada').isChecked()) && cuantas(n0, 'fn_fiscal_paquete') === 1, t.slice(0, 160));
       // (segunda vuelta) un año que la app NO lleva, y el control de los estados en rojo
-      n0 = llamadas.length;
-      await q.locator('#ct-fis-anio').selectOption(String(F19.fiscal.fuera.anio)); await esperarLlamada(q, n0, 'fn_fiscal_paquete'); await pintado(q); await q.waitForTimeout(200);
+      // (2025 sale en la lista mientras se está en 2026, por ser el año anterior: la página se vuelve a pintar en ese año)
+      await conReloj(q, DIA_2026, async () => {
+        await ve(q, 'estados', { sub: 'paquete' });
+        n0 = llamadas.length;
+        await q.locator('#ct-fis-anio').selectOption(String(F19.fiscal.fuera.anio)); await esperarLlamada(q, n0, 'fn_fiscal_paquete'); await pintado(q); await q.waitForTimeout(200);
+      });
       ok('(segunda vuelta) UN AÑO QUE LA APP NO LLEVA (2025: de antes de su libro) no se presenta como un cierre en ceros: «La app no lleva el libro de 2025. Este paquete sale vacío… ese año está en QuickBooks. No se lo mandes al contador.», con las descargas apagadas; en inglés, lo primero: «NO BOOKS FOR 2025 IN THIS SYSTEM…»; y de ese año no se pide control (no hay nada que controlar)',
         ultima(n0, 'fn_fiscal_paquete').args.p_anio === F19.fiscal.fuera.anio && /La app no lleva el libro de 2025\. Este paquete sale vacío: el libro de la app empieza el 0?1 oct 2026, y ese año está en QuickBooks\. No se lo mandes al contador\./.test(await plano(q, '#ct-fis-fuera'))
         && await q.locator('#ct-fis-imprimir').isDisabled() && await q.locator('#ct-fis-csv-tb').isDisabled() && await q.locator('#ct-fis-csv-tax').isDisabled() && /^NO BOOKS FOR 2025 IN THIS SYSTEM/.test((await q.locator('.ct-fis-w li').first().textContent()).trim()) && cuantas(n0, 'fn_estados_control') === 0, (await plano(q, '#ct-fis-fuera')).slice(0, 200));
@@ -11150,6 +11169,9 @@ async function escenaAncho(b, errs) {
   ok('Sin balanza de QuickBooks para «Año 2026» (0 = 0): el vacío lo dice, con «Dato: comparacion_qb → v_comparacion», sin rojo ni $0.00', /Todavía no hay balanza de QuickBooks para año 2026/.test(await texto(p, '#ct-est-comparacion .ct-vacio')) && /Dato: comparacion_qb → v_comparacion/.test(await texto(p, '#ct-est-comparacion .ct-nota')) && (await p.locator('.ct-rojo').count()) === 0 && !/\$0\.00/.test(await texto(p, '#ct-est-comparacion')), await texto(p, '#ct-est-comparacion .ct-vacio'));
   await elegir('2027'); await esperarTexto('#ct-est-comparacion', /marcha en paralelo/);
   ok('Con «Año 2027» (paralelo terminado) el vacío dice «La marcha en paralelo con QuickBooks terminó el 31 dic 2026» (la fecha sale de v_cortes), sin rojo', /La marcha en paralelo con QuickBooks terminó el 31 dic 2026: la comparación queda para los períodos hasta esa fecha\./.test(await texto(p, '#ct-est-comparacion .ct-vacio')) && (await p.locator('.ct-rojo').count()) === 0, await texto(p, '#ct-est-comparacion .ct-vacio'));
+  // (con todos a la vista de verdad: «Año 2027» solo estaba escondido tras «Más períodos» hasta que empezó 2027; desde entonces
+  // elegirlo ya no los abre)
+  if (/Más períodos/.test(await p.locator('#ct-est-mas').textContent())) { await p.locator('#ct-est-mas').click(); await p.waitForSelector(`[data-periodo="${FUTURO}"]`, { timeout: 8000 }); }
   const perWrap = await p.evaluate(() => { const e = document.querySelector('#ct-est-periodos'); return [e.scrollWidth, e.clientWidth, e.querySelectorAll('.ct-chip').length, (document.querySelector('#ct-est-mas') || {}).textContent]; });
   ok('En la computadora, con todos los períodos a la vista, los chips envuelven: nada queda fuera del borde ni hace falta deslizar', perWrap[0] <= perWrap[1] && perWrap[2] >= 7 && /Menos períodos/.test(perWrap[3] || ''), JSON.stringify(perWrap));
   // un ajuste del CPA de otro ejercicio: v_balanza del año no trae la cuenta, el mayor avisa y no da por bueno el saldo corrido
@@ -11836,9 +11858,11 @@ async function escenaAncho(b, errs) {
     n0 = llamadas.length; l0 = lecturas.length;
     await irA('conexiones');
     const tIA = await texto(q, '#ct-ia');
+    // (la última ráfaga es la que esta escena acaba de pedir: su día sale de la base de mentira, no de un año escrito a mano)
+    const diaRafaga = (() => { const [a, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(IA.ultimaRafaga)).split('-').map(Number); return `${d} ${MES_C11[m - 1]} ${a}`; })();
     ok('IA · Conexiones: la tarjeta «IA contable (fase 7)» dice «conectada» y «cuadra», la llave puesta, el modelo (claude-opus-5-5, esfuerzo low), el gasto del mes con los dos topes y la última ráfaga; leyó v_contador_reglas',
       /conectada/.test(await texto(q, '#ct-ia .ct-cab')) && /cuadra/.test(await texto(q, '#ct-ia .ct-cab')) && /Llave de Anthropic: puesta/.test(tIA) && /Modelo: claude-opus-5-5 \(esfuerzo low\)/.test(tIA) &&
-      /la IA contable lleva \$4\.32 de \$30\.00; toda la IA de la app, \$12\.42 de \$100\.00/.test(tIA) && /Última ráfaga: \d+ \w+ 2026 \d\d:\d\d/.test(tIA) && lecturas.slice(l0).some(l => /^v_contador_reglas\?/.test(l)) && /IA contable con 5 reglas/.test(await texto(q, '.ct-pag-sub')) &&
+      /la IA contable lleva \$4\.32 de \$30\.00; toda la IA de la app, \$12\.42 de \$100\.00/.test(tIA) && new RegExp(`Última ráfaga: ${diaRafaga} \\d\\d:\\d\\d`).test(tIA) && lecturas.slice(l0).some(l => /^v_contador_reglas\?/.test(l)) && /IA contable con 5 reglas/.test(await texto(q, '.ct-pag-sub')) &&
       !/no cuadra/.test(await texto(q, '#ct-ia .ct-cab')), tIA.slice(0, 400));
     const reglasTxt = (await q.locator('#ct-ia .ct-ia-regla').allTextContents()).map(x => x.replace(/\s+/g, ' ').trim());
     ok('IA · las reglas: el comercio → sus cuentas, cuántas veces y la última, cada una con «Quitar» (las dos de antes y las tres que nacieron hoy con «Recordar»: THE HOME DEPOT, IRS y NETFLIX; Amazon no, que iba sin recordar)',
@@ -13523,12 +13547,12 @@ async function escenaAncho(b, errs) {
     ok('Facturas · está en el menú (pestaña y lateral) y la página lee el estado del corte y el control antes de pintar', (await q.locator('.ct-tab[data-pag="facturas"]').count()) === 1 && (await q.locator('#lateral [data-lat="conta-facturas"]').count()) === 1 &&
       lecturas.some(l => l.startsWith('v_emision_estado')) && lecturas.some(l => l.startsWith('v_emision_control')) && (await titulo2(q)) === 'Facturas');
     let arriba = await texto(q, '#ct-fac-corte');
-    ok('Antes del corte · arriba, en llano: «Hasta el corte se factura por QuickBooks», el texto de la base (hasta el 31-dic-2026 por QuickBooks, borradores para probar, se emitirá desde el 1-ene-2027) y cuántos días faltan',
-      /Hasta el corte se factura por QuickBooks/.test(arriba) && /Hasta el 31-dic-2026 las facturas salen por QuickBooks \(el 🧾 de siempre\)\. Aquí se pueden preparar borradores para probar; se podrán emitir desde el 1-ene-2027\./.test(arriba) && /faltan \d+ días/.test(arriba), arriba);
+    ok(`Antes del corte · arriba, en llano: «Hasta el corte se factura por QuickBooks», el texto de la base (hasta el ${F_CORTE.visperaBase} por QuickBooks, borradores para probar, se emitirá desde el ${F_CORTE.base}) y cuántos días faltan («${F_CORTE.faltan}»)`,
+      /Hasta el corte se factura por QuickBooks/.test(arriba) && arriba.includes(`Hasta el ${F_CORTE.visperaBase} las facturas salen por QuickBooks (el 🧾 de siempre). Aquí se pueden preparar borradores para probar; se podrán emitir desde el ${F_CORTE.base}.`) && new RegExp(F_CORTE.faltan + '(?!s)').test(arriba), arriba);
     ok('…y lo que falta para emitir: «los datos de la empresa y el «How to pay»», con «Ponerlos en Ajustes»', /Para emitir faltan los datos de la empresa y el «How to pay»/.test(arriba) && (await q.locator('[data-fac-ir-ajustes]').count()) === 1, arriba);
     ok('…la lista vacía dice por dónde se empieza (sin pintar ceros) y el control no tiene rojos', /Todavía ninguna factura de la app\. Empieza en «Por facturar»/.test(await texto(q, '#ct-fac-filas')) && (await q.locator('#conta-raiz .ct-rojo').count()) === 0);
-    ok('…y antes del corte dice desde cuándo se numera y cuál será la primera (la base ya la da con el año del corte): «se numeran desde el corte (1 ene 2027): la primera, MXP-2027-0001»',
-      /se numeran desde el corte \(1 ene 2027\): la primera, MXP-2027-0001/.test(await texto(q, '.ct-pag-sub')) && !/la siguiente/.test(await texto(q, '.ct-pag-sub')), await texto(q, '.ct-pag-sub'));
+    ok(`…y antes del corte dice desde cuándo se numera y cuál será la primera (la base ya la da con el año del corte): «se numeran desde el corte (${F_CORTE.pantalla}): la primera, MXP-${F_CORTE.anio}-0001»`,
+      (await texto(q, '.ct-pag-sub')).includes(`se numeran desde el corte (${F_CORTE.pantalla}): la primera, MXP-${F_CORTE.anio}-0001`) && !/la siguiente/.test(await texto(q, '.ct-pag-sub')), await texto(q, '.ct-pag-sub'));
     await foto(q, 'c11-0-antes-del-corte');
     // por facturar → el hito Rough-in → su borrador
     await toca(q, '[data-fac-sub="obras"]');
@@ -13543,7 +13567,7 @@ async function escenaAncho(b, errs) {
     ok('Facturar un hito llama a fn_emision_borrador({forma: hito, hito_id}) y abre el borrador', lb && JSON.stringify(lb.args) === JSON.stringify({ p: { forma: 'hito', hito_id: -1110000001 } }) && (await docCard(q).count()) === 1 && /^Borrador/.test(await docCard(q).locator('h2').textContent()), lb && JSON.stringify(lb.args));
     let doc = docCard(q);
     ok('Borrador antes del corte · sus avisos con el texto de la base (el corte y lo que falta frenan, en rojo) y «Emitir la factura» apagado diciendo por qué',
-      (await doc.locator('[data-aviso="antes_del_corte"].bad').count()) === 1 && /se podrá emitir desde el 1-ene-2027/.test(await doc.locator('[data-aviso="antes_del_corte"]').textContent()) &&
+      (await doc.locator('[data-aviso="antes_del_corte"].bad').count()) === 1 && (await doc.locator('[data-aviso="antes_del_corte"]').textContent()).includes(`se podrá emitir desde el ${F_CORTE.base}`) &&
       (await doc.locator('[data-aviso="falta_empresa"].bad').count()) === 1 && (await doc.locator('[data-aviso="falta_como_pagar"].bad').count()) === 1 && await doc.locator('[data-fac-emitir]').isDisabled() && /No se emite todavía: lo que está en rojo lo frena \(3 cosas\)/.test(await doc.locator('.ct-fac-porque').textContent()));
     ok('…los montos los da la base: $1,234.57, retención $123.46 (10 % · la de la obra), a pagar $1,111.11', /\$1,234\.57/.test(await doc.locator('.ct-kpis').textContent()) && /\$123\.46/.test(await doc.locator('.ct-kpis').textContent()) && /10 % · la de la obra/.test(await doc.locator('.ct-kpis').textContent()) && /\$1,111\.11/.test(await doc.locator('.ct-kpis').textContent()));
     let previa = await texto(q, '#ct-fac-previa .ct-fx');
@@ -13594,7 +13618,7 @@ async function escenaAncho(b, errs) {
     ok('…mover el corte a hoy (cambia HOY por dónde va el 🧾) se pregunta antes, en llano, sin llamar a la base', /desde HOY el 🧾 de cada hito abre la factura aquí y ya no la manda a QuickBooks/.test(fcorte) && !ultima(n0, 'fn_emision_config'), fcorte);
     await q.locator('#ct-fac-ajustes > .ct-form button[type="submit"]').click(); await pintado(q);
     ok('…«Sí, mover el corte» manda {corte}, arriba dice «Se factura aquí» con el texto de la base, y el aviso de la base queda en los ajustes', JSON.stringify(ultima(n0, 'fn_emision_config').args) === JSON.stringify({ p: { corte: HOY } }) && /Se factura aquí/.test(await texto(q, '#ct-fac-corte')) && /las facturas se emiten aquí, con su número de la serie del año/.test(await texto(q, '#ct-fac-corte')) &&
-      /Desde hoy el 🧾 de cada hito abre la factura aquí y ya NO manda a QuickBooks \(el corte estaba en el 1-ene-2027\)/.test(await texto(q, '#ct-fac-ajustes > .ct-aviso')), await texto(q, '#ct-fac-ajustes'));
+      (await texto(q, '#ct-fac-ajustes > .ct-aviso')).includes(`Desde hoy el 🧾 de cada hito abre la factura aquí y ya NO manda a QuickBooks (el corte estaba en el ${F_CORTE.base})`), await texto(q, '#ct-fac-ajustes'));
 
     // ---- desde el corte: el borrador se puede emitir ----
     const idA = F.docs[0].id;
@@ -14093,7 +14117,7 @@ async function escenaAncho(b, errs) {
 
     // ---- el 🧾 de un hito en la ficha de la obra (js/app.js): antes del corte, a QuickBooks; desde el corte, aquí ----
     estado.c11App = true;
-    for (const [corte, va] of [['2027-01-01', 'qb'], [HOY, 'app']]) {
+    for (const [corte, va] of [[F_CORTE.dia, 'qb'], [HOY, 'app']]) {
       F.config.corte = corte;
       ({ cx, q } = await abrirCtx(390, true));
       await q.evaluate(() => { window.confirm = () => true; });
@@ -14143,12 +14167,12 @@ async function escenaAncho(b, errs) {
       };
       const corteVisto = () => q.evaluate(() => { try { return localStorage.getItem('mxp_factura_corte'); } catch { return 'sin almacenamiento'; } });
       const fue = () => { const d = desde(n0); return d.some(l => l.fn === 'qb:factura') ? 'qb' : d.some(l => l.fn === 'fn_emision_borrador') ? 'app' : 'nada'; };
-      estado.c11EstadoFalla = true; F.config.corte = '2027-01-01'; n0 = llamadas.length;
+      estado.c11EstadoFalla = true; F.config.corte = F_CORTE.dia; n0 = llamadas.length;
       let t = await tocar();
       ok('El 🧾 ante la duda · v_emision_estado contesta 500 y este teléfono no ha visto ningún corte: no se factura (ni QuickBooks ni la app) y lo dice', t !== null && fue() === 'nada' && /no se facturó nada/.test(t) && (await corteVisto()) === null, `${fue()} · ${t}`);
       estado.c11EstadoFalla = false; n0 = llamadas.length;
       t = await tocar();
-      ok('…la base contesta: antes del corte va a QuickBooks y el teléfono apunta el corte que vio (2027-01-01)', fue() === 'qb' && (await corteVisto()) === '2027-01-01', `${fue()} · ${await corteVisto()}`);
+      ok(`…la base contesta: antes del corte va a QuickBooks y el teléfono apunta el corte que vio (${F_CORTE.dia})`, fue() === 'qb' && (await corteVisto()) === F_CORTE.dia, `${fue()} · ${await corteVisto()}`);
       estado.c11EstadoFalla = true; n0 = llamadas.length;
       t = await tocar();
       ok('…otro 500 con el corte visto todavía por llegar: QuickBooks como siempre (antes del corte no hay duda)', fue() === 'qb', `${fue()} · ${t}`);
@@ -15102,7 +15126,7 @@ async function escenaAncho(b, errs) {
     let n1 = llamadas.length;
     await enviar(q, fD);
     ok('…sin el día (con «desde un día») no sale', /Falta el día desde el que vale el cambio/.test(await txt(fD.locator('.ct-error'))) && !ultima(n1, 'fn_subs_ficha'));
-    await fD.locator('input[name="desde"]').fill('2027-01-04'); await enviar(q, fD);
+    await fD.locator('input[name="desde"]').fill(jDia(HOY, 1)); await enviar(q, fD);
     ok('…un día que todavía no llega tampoco (el cambio se anota ese día, o con la fecha de hoy)', /todavía no llega/.test(await txt(fD.locator('.ct-error'))) && !ultima(n1, 'fn_subs_ficha'));
     await fD.locator('input[name="como"][value="corrige"]').check(); await enviar(q, fD);
     const cAy = ultima(n0, 'fn_subs_ficha');
@@ -16217,7 +16241,8 @@ async function escenaAncho(b, errs) {
     // (11b, los arreglos de la revisión) EL AMARRE SIN EL CÓDIGO: la base ya no compara lo tecleado con un libro que no ve («NO amarra… el
     // libro tiene $0.00 en 0 nóminas», con las nóminas posteadas): lo devuelve sin «ok» y diciendo que hace falta el código. La página lo
     // enseña «con el código»: ni «no amarra» ni «sin teclear»
-    await ve(q, 'nomina', { sub: 'amarre' });
+    // (sin el código la base no da ninguna nómina, y la página abre el año en curso: lo tecleado del banco es de 2026)
+    await conReloj(q, DIA_2026, () => ve(q, 'nomina', { sub: 'amarre' }));
     { const am = nLeerQ('fn_nomina_amarre|2026', 'aal1'), tec = am.filter(f => f.declarado != null);
       ok(`(11b, arreglos) …«941 · 940 · RT-6» sin el código: lo tecleado (${tec.length} de ${am.length} renglones; la base los da sin comparar: «hace falta el código del teléfono») sale «con el código», nunca «no amarra» ni «sin teclear», y la cabecera lo dice`,
         tec.length > 0 && tec.every(f => f.ok == null && f.libro == null && /hace falta el código del teléfono/.test(f.detalle)) &&

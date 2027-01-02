@@ -83,6 +83,19 @@ begin
     execute 'set local role authenticated';
   end if;
 end $$;
+-- (2-ene-2027) EL CALENDARIO DEL LIBRO llega hasta donde se haya abierto (c2 trae de fábrica hasta diciembre de 2027; lo demás lo
+-- abre fn_abrir_periodo, mes a mes). Abre, por esa puerta y en orden, los meses que falten hasta el de esa fecha: dentro del bloque
+-- de la prueba, que lo deshace. Así el segundo ejercicio se prueba cualquier día del año, no solo mientras el año que sigue ya esté.
+create or replace function pg_temp.f18_abrir_hasta(p_fecha date) returns void language plpgsql as $$
+declare
+  v_ult date; m date;
+begin
+  perform pg_temp.f18_ser('editor');
+  select max(p.hasta) into v_ult from periodos p where p.tipo <> 'anio';
+  for m in select g::date from generate_series((v_ult + 1)::timestamp, date_trunc('month', p_fecha), interval '1 month') g order by g loop
+    perform fn_abrir_periodo(to_char(m, 'YYYY-MM'));
+  end loop;
+end $$;
 -- lo que suma una línea del resumen de un paquete (0 si no está)
 create or replace function pg_temp.f18_linea(p jsonb, p_que text, p_linea text) returns numeric language sql as $$
   select coalesce((select (x->>'amount')::numeric from jsonb_array_elements(p->p_que) x where x->>'line' = p_linea), 0)
@@ -362,6 +375,7 @@ begin
     return;
   end if;
   begin
+    perform pg_temp.f18_abrir_hasta(pg_temp.f18('d')::date);
     perform pg_temp.f18_ser('dueno');
     perform fn_fiscal_forma('{"forma": "1120", "confirmada": false}');
     p0 := fn_fiscal_paquete(v_anio);
@@ -469,6 +483,7 @@ begin
     return;
   end if;
   begin
+    perform pg_temp.f18_abrir_hasta(pg_temp.f18('d')::date);
     perform pg_temp.f18_ser('dueno');
     perform fn_fiscal_forma('{"forma": "1120", "confirmada": false}');
     p0 := fn_fiscal_paquete(v_anio);
@@ -584,6 +599,7 @@ begin
     return;
   end if;
   begin
+    perform pg_temp.f18_abrir_hasta(pg_temp.f18('d')::date);
     perform pg_temp.f18_ser('dueno');
     p0 := fn_fiscal_paquete(v_anio);
     perform pg_temp.f18_ser('editor');
@@ -615,19 +631,16 @@ declare
   v_nom text := 'LA BALANZA DEL SEGUNDO EJERCICIO: el libro no postea asientos de cierre; c4 lleva el resultado de los años anteriores en renglones aparte de su balanza y con ellos su total da 0. El paquete tomaba solo las cuentas: desde el segundo ejercicio la «Trial Balance» que se le manda al contador sumaba distinto de cero por todo el resultado anterior, sin renglón ni aviso. Con un resultado de 700.13 posteado en un año, la balanza del año SIGUIENTE trae ese renglón (con su etiqueta en inglés y la línea de las utilidades retenidas), sus totales suman 0 y son los de c4, el paquete lo explica arriba, y el control tiene su cuadre';
 begin
   v_a1 := extract(year from pg_temp.f18('d')::date)::int;
-  select min(p.anio) into v_a2 from periodos p where p.tipo = 'anio' and p.anio = v_a1 + 1;
+  v_a2 := v_a1 + 1;
   v_esp := 'las cuentas solas ya no suman 0 (+700.13) | el renglón de los resultados de años anteriores: -700.13, en inglés, a la línea L25 (L24 en el 1120-S) | '
            'los totales: inicial 0.00, final 0.00, debe = haber, cuadra, y son los de c4 | las utilidades retenidas del año siguiente (L25): +700.13 | '
            'el año del resultado: sin ese renglón de más, y cuadra | arriba lo explica | el control: verde';
-  if v_a2 is null then
-    insert into _pruebas values (13, v_nom, v_esp, 'omitida: el año siguiente al de la prueba todavía no está en los períodos de esta base', null);
-    return;
-  end if;
   if exists (select 1 from fiscal_cuentas f where f.fijada and f.codigo in ('1010', '4900', '3900')) then
     insert into _pruebas values (13, v_nom, v_esp, 'omitida: alguna de las cuentas de la prueba tiene su línea cambiada a mano (fijada)', null);
     return;
   end if;
   begin
+    perform pg_temp.f18_abrir_hasta(make_date(v_a2, 1, 1));
     perform pg_temp.f18_ser('dueno');
     perform fn_fiscal_forma('{"forma": "1120", "confirmada": false}');
     p0 := fn_fiscal_paquete(v_a2);
@@ -691,6 +704,7 @@ begin
     return;
   end if;
   begin
+    perform pg_temp.f18_abrir_hasta(pg_temp.f18('d')::date);
     perform pg_temp.f18_ser('dueno');
     perform fn_fiscal_forma('{"forma": "1120", "confirmada": false}');
     p0 := fn_fiscal_paquete(v_anio);

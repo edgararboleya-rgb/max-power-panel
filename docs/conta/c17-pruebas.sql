@@ -663,15 +663,32 @@ begin
   end if;
 end $$;
 
+-- (2-ene-2027) EL CALENDARIO DEL LIBRO llega hasta donde se haya abierto (c2 trae de fábrica hasta diciembre de 2027; lo demás lo
+-- abre fn_abrir_periodo, mes a mes). Abre, por esa puerta y en orden, los meses que falten hasta el de esa fecha: dentro del bloque
+-- de la prueba, que lo deshace. Un mes que ya existe no se toca (uno cerrado sigue cerrado). Deja el rol del SQL Editor.
+create or replace function pg_temp.b17_abrir_hasta(p_fecha date) returns void language plpgsql as $$
+declare
+  v_ult date; m date;
+begin
+  perform pg_temp.b17_ser('editor');
+  select max(p.hasta) into v_ult from periodos p where p.tipo <> 'anio';
+  for m in select g::date from generate_series((v_ult + 1)::timestamp, date_trunc('month', p_fecha), interval '1 month') g order by g loop
+    perform fn_abrir_periodo(to_char(m, 'YYYY-MM'));
+  end loop;
+end $$;
+
 -- MONTAR (como el SQL Editor; se deshace con la prueba): las dos obras, los
 -- mapeos que hacen que una factura entre al libro, y LO REAL APARCADO (las
 -- reglas «que entre solo» de verdad, apagadas; lo de solo, encendido con su
--- tope de fábrica).
+-- tope de fábrica). Y, antes que nada, el mes de los movimientos de prueba en
+-- el calendario, con el de una semana después (lo más lejos que se fecha algo
+-- que entra al libro: los de 2099 no entran).
 create or replace function pg_temp.b17_montar() returns void language plpgsql as $$
 declare
   v_t text;
 begin
   perform pg_temp.b17_ser('editor');
+  perform pg_temp.b17_abrir_hasta(pg_temp.b17_d() + 7);
   insert into proyectos (id, tipo, nombre, cliente, estado) values
     ('b17-prueba-a', 'residencial', 'B17 PRUEBA Obra A', 'ZZ Bdiecisiete Alfa LLC', 'ejecucion'),
     ('b17-prueba-b', 'comercial',   'B17 PRUEBA Obra B', 'ZZ Bdiecisiete Beta Inc', 'completado')
@@ -1062,8 +1079,18 @@ end $$;
 -- ese día está en un mes abierto (los cinco primeros días de un mes, con el
 -- anterior ya cerrado, no: la prueba que lo necesita se omite y lo dice).
 create or replace function pg_temp.b17_viejo() returns date language sql as $$ select fn_fecha_miami(now()) - 5 $$;
+-- (2-ene-2027) Un mes que todavía no está en el calendario también vale: b17_montar lo abre en el bloque (hasta el de una semana
+-- después del día de las pruebas). Uno CERRADO, no.
+create or replace function pg_temp.b17_por_abrir(p_dia date) returns boolean language sql as $$
+  select p_dia > (select max(p.hasta) from periodos p where p.tipo <> 'anio') and p_dia <= pg_temp.b17_d() + 7
+$$;
 create or replace function pg_temp.b17_abierto(p_dia date) returns boolean language sql as $$
   select exists (select 1 from periodos p where p.tipo <> 'anio' and p_dia between p.desde and p.hasta and p.estado = 'abierto')
+         or pg_temp.b17_por_abrir(p_dia)
+$$;
+-- ¿el mes de ese día está en el libro (abierto o cerrado, no en la apertura), o lo abre b17_montar?
+create or replace function pg_temp.b17_mes_hay(p_dia date) returns boolean language sql as $$
+  select exists (select 1 from periodos p where p.tipo = 'mes' and p_dia between p.desde and p.hasta) or pg_temp.b17_por_abrir(p_dia)
 $$;
 -- ¿el control del banco (c6) dice que un gasto está dos veces por un recibo que llegó después?
 create or replace function pg_temp.b17_dos_veces() returns boolean language sql as $$
@@ -12857,7 +12884,7 @@ declare
                 'con qué fecha quedará | «Así es»: registrado con su gasto, con la fecha del primer día abierto, y lo dice';
 begin
   if pg_temp.b17_omitir(168, v_nom, v_esp) then return; end if;
-  if not exists (select 1 from periodos p where p.tipo = 'mes' and v_c between p.desde and p.hasta) then
+  if not pg_temp.b17_mes_hay(v_c) then
     insert into _pruebas values (168, v_nom, v_esp, 'omitida: el mes anterior al del día de las pruebas no está en el libro: corre otro mes', null);
     return;
   end if;
@@ -13261,7 +13288,7 @@ declare
                 '+2 asientos, los dos con la fecha del primer día abierto | con el mes abierto: la confirmación de siempre';
 begin
   if pg_temp.b17_omitir(185, v_nom, v_esp) then return; end if;
-  if not exists (select 1 from periodos p where p.tipo = 'mes' and v_c between p.desde and p.hasta) then
+  if not pg_temp.b17_mes_hay(v_c) then
     insert into _pruebas values (185, v_nom, v_esp, 'omitida: el mes anterior al del día de las pruebas no está en el libro: corre otro mes', null);
     return;
   end if;
@@ -15127,7 +15154,7 @@ declare
                 'Lo de antes quedó anulado y escrito.; queda: 2100-9917 -62.40, 6300 22.20, 5100 40.20 b17-prueba-a';
 begin
   if pg_temp.b17_omitir(211, v_nom, v_esp) then return; end if;
-  if not exists (select 1 from periodos p where p.tipo = 'mes' and v_pm between p.desde and p.hasta) then
+  if not pg_temp.b17_mes_hay(v_pm) then
     insert into _pruebas values (211, v_nom, v_esp, 'omitida: el mes anterior al del día de las pruebas no está en el libro: corre otro mes', null);
     return;
   end if;
@@ -15597,7 +15624,7 @@ declare
   v_esp text := '420 gastos y 120 cargos, 60 a mano y 3 contestados que no | hay sumas, de pendientes y de registrados | todo contra cargo a cargo: 0 de más, 0 de menos | todo contra gasto a gasto: 0 de más, 0 de menos | cada gasto ve todas las suyas: 0 de menos';
 begin
   if pg_temp.b17_omitir(218, v_nom, v_esp) then return; end if;
-  if not exists (select 1 from periodos p where p.tipo = 'mes' and v_d - 60 between p.desde and p.hasta) then
+  if not pg_temp.b17_mes_hay(v_d - 60) then
     insert into _pruebas values (218, v_nom, v_esp, 'omitida: hace sesenta días no hay mes en el libro: corre más adelante', null);
     return;
   end if;
@@ -17385,6 +17412,11 @@ end $$;
 do $$
 declare
   v_obt text; j jsonb; m uuid; m2 uuid; r jsonb; rec jsonb;
+  -- (2-ene-2027, C-F67) EL DÍA DE LA CUADRILLA ES SOLO DE ESTA PRUEBA (de 2099, como en las 94 a 113). Con el día de los demás
+  -- movimientos de prueba (b17_d, un día de verdad), en una base con horas de la cuadrilla ese día «sin cuadrilla, la pide» no era
+  -- cierto, y con la de la prueba ya eran dos obras: fallaba sobre la Bandeja llena de c17-volumen.sh, y habría fallado en una base en uso.
+  -- Lo que entra al libro sí va en b17_d (en 2099 no hay mes abierto), y no el día antes, que el día 1 es del mes anterior y puede estar cerrado.
+  c_d  constant date := date '2099-11-16';
   v_nom text := '(C-F64) SI LA PARTE DE LA EMPRESA VA A UNA OBRA: se pide la obra, la lleva la línea de la empresa y la de Edgar no; lo recordado es «la obra de ese día», nunca una fija; el mes siguiente se propone con la obra donde estuvo la cuadrilla; y el tope de la obra mira solo la parte de la empresa';
   v_esp text := '11 de 11';
 begin
@@ -17392,7 +17424,7 @@ begin
   begin
     perform pg_temp.b17_montar();
     perform pg_temp.b17_obra('b17-prueba-chica', 'B17 PRUEBA Chica', 400);
-    m := pg_temp.b17_mov('B17-246A', -500.13, 'ZZBDIECISIETE MEZCLA', null, null, pg_temp.b17_d() - 1);
+    m := pg_temp.b17_mov('B17-246A', -500.13, 'ZZBDIECISIETE MEZCLA');
     r := pg_temp.b17_hacer(m, 'compartido', '{"cuenta":"5100","pct":"60"}');
     j := pg_temp.b17_cp(j, 'pide la obra', concat_ws(' ', r->>'hecho', r->>'pide_obra', r->>'por_que'), 'false true La parte de la empresa va en «Material», que lleva obra: elige de cuál es.');
     j := pg_temp.b17_cp(j, 'otra obra que no existe', pg_temp.b17_cp_val(m, '{"cuenta":"5100","pct":"60","proyecto_id":"b17-no-existe"}')->>'falta', 'Esa obra no existe en Proyectos.');
@@ -17402,17 +17434,19 @@ begin
                         'Es parte de la empresa y parte tuyo: $300.08 de la empresa («Material», de la obra B17 PRUEBA Obra A) y $200.05 tuyos, que salen como retiro tuyo (en total, $500.13).');
     j := pg_temp.b17_cp(j, 'lo recordado', pg_temp.b17_mem('C:ZZBDIECISIETE MEZCLA'),
                         'compartido | {"pct": "60", "obra": "dia", "cuenta": "5100"} | ZZBDIECISIETE MEZCLA → 60 % de la empresa («Material») y 40 % tuyo (la obra, la del día de la cuadrilla; si no, te la pregunto) | solo no | 1 veces');
-    m2 := pg_temp.b17_mov('B17-246B', -600.00, 'ZZBDIECISIETE MEZCLA');
+    m2 := pg_temp.b17_mov('B17-246B', -600.00, 'ZZBDIECISIETE MEZCLA', null, null, c_d);
     rec := pg_temp.b17_rec(m2);
     j := pg_temp.b17_cp(j, 'sin cuadrilla ese día, la pide', concat_ws(' ', rec->>'accion', rec->>'pide_obra', coalesce(rec->'datos'->>'proyecto_id', 'sin obra')), 'compartido true sin obra');
     -- la cuadrilla estuvo en la obra chica (contrato de 400): la parte de la empresa, 360, cabe; el cargo entero, 600, no cabría
-    perform pg_temp.b17_hora(-1702461, pg_temp.b17_d(), 'b17-prueba-chica', 8);
+    perform pg_temp.b17_hora(-1702461, c_d, 'b17-prueba-chica', 8);
     rec := pg_temp.b17_rec(m2);
     j := pg_temp.b17_cp(j, 'la obra de ese día', concat_ws(' ', rec->>'accion', rec->'datos'->>'proyecto_id', rec->'datos'->>'empresa', coalesce(rec->>'pide_obra', 'no la pide')), 'compartido b17-prueba-chica 360.00 no la pide');
-    m2 := pg_temp.b17_mov('B17-246C', -700.00, 'ZZBDIECISIETE MEZCLA');
+    m2 := pg_temp.b17_mov('B17-246C', -700.00, 'ZZBDIECISIETE MEZCLA', null, null, c_d);
     rec := pg_temp.b17_rec(m2);
     j := pg_temp.b17_cp(j, 'la que no cabe', concat_ws(' ', rec->>'pide_obra', (rec::text like '%es más que todo el contrato de la obra%')::text), 'true true');
     j := pg_temp.b17_cp(j, 'sin ofrecer repartir ni la bodega', concat_ws('/', coalesce(rec->'grande'->>'repartir', 'no'), coalesce(rec->'grande'->>'bodega', 'no')), 'no/no');
+    -- (un cargo igual, en un mes abierto, con los datos que dio esa tarjeta y la obra que se elige)
+    m2 := pg_temp.b17_mov('B17-246D', -700.00, 'ZZBDIECISIETE MEZCLA');
     r := pg_temp.b17_hacer(m2, 'compartido', rec->'datos' || '{"proyecto_id":"b17-prueba-b"}');
     j := pg_temp.b17_cp(j, 'con su obra, entra', pg_temp.b17_cp_libro(m2), pg_temp.b17('banco') || ' -700.00, 5100 420.00 b17-prueba-b, 3200 280.00');
     j := pg_temp.b17_cp(j, 'nunca entra solo', (select (not bm.solo)::text from bandeja_memoria bm where bm.clave = 'C:ZZBDIECISIETE MEZCLA'), 'true');

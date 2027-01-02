@@ -20,8 +20,12 @@
 -- el banco, psql -1 dice al final «WARNING: there is no transaction in
 -- progress»: es su propio COMMIT, que ya no tiene nada que confirmar.
 --
+-- 2-ene-2027 (C-F67): la 28 pasa en cualquier fecha (corrida en enero daba
+-- «pagados 0.00»: un estimado pagado en enero es, a propósito, del año
+-- anterior) y la 42, nueva, mira esa regla mes a mes. c9-cierre.sql no cambia.
+--
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c9-cierre.sql,
--- pegar este archivo entero → Run. Sale la tabla _pruebas: 41 filas, todas
+-- pegar este archivo entero → Run. Sale la tabla _pruebas: 42 filas, todas
 -- con ok = true (las que salen «omitida» dicen por qué y no son un fallo).
 -- Si el editor se cansa antes del final, la corrida sigue en el servidor y
 -- se lee después en pruebas.c9_resultado (ver el final).
@@ -151,6 +155,9 @@
 --    (sin c17, omitida);
 -- 41 un cuadre de las cuentas en inglés en rojo detiene (la 187 lo nombra y
 --    dice cuál) y un aviso avisa (188) (sin c18, omitida).
+-- 42 (2-ene-2027, C-F67; va detrás de la 28) el año fiscal de un estimado: el
+--    pagado en enero, del año anterior salvo que se diga otro; de febrero a
+--    diciembre, del suyo; cada uno en la vista de su año.
 -- Última sentencia: select * from _pruebas order by n;
 -- =====================================================================
 -- (14-dic-2026, C-F39) NADA A LA PANTALLA HASTA EL FINAL. El SQL Editor de
@@ -458,6 +465,36 @@ begin
   perform pg_temp.c9_ser('editor');
   return null;
 end $$;
+
+-- (2-ene-2027, C-F67) EL RELOJ FINGIDO, JUSTO: «hoy» en Miami pasa a ser ese
+-- día, sea anterior o posterior al de verdad (como c6_fingir_hoy_justo).
+-- Como el SQL Editor y dentro de la subtransacción: el MXT00 devuelve
+-- fn_fecha_miami como era.
+create or replace function pg_temp.c9_fingir_hoy(p_hoy date) returns void language plpgsql as $$
+begin
+  execute format($f$ create or replace function public.fn_fecha_miami(t timestamptz) returns date language sql stable set search_path = public, pg_temp
+                     as $b$ select (t at time zone 'America/New_York')::date + (%L::date - (now() at time zone 'America/New_York')::date) $b$ $f$, p_hoy);
+end $$;
+
+-- Los meses que falten hasta el de ese día, abiertos en orden (c2 trae hasta
+-- dic-2027). También dentro de la subtransacción: se deshace.
+create or replace function pg_temp.c9_abrir_hasta(p_dia date) returns void language plpgsql as $$
+declare
+  v_m date;
+begin
+  select (max(p.hasta) + 1) into v_m from periodos p where p.tipo = 'mes';
+  while v_m <= p_dia loop
+    perform fn_abrir_periodo(to_char(v_m, 'YYYY-MM'));
+    v_m := (v_m + interval '1 month')::date;
+  end loop;
+end $$;
+
+-- Un pago al IRS de prueba (Dr 3200 / Cr 1010) con esa fecha: su asiento.
+create or replace function pg_temp.c9_pago_irs(p_fecha date, p_monto numeric) returns uuid language sql as $$
+  select (fn_postear(jsonb_build_object('fecha', to_char(p_fecha, 'YYYY-MM-DD'), 'descripcion', 'C9 PRUEBA: estimado al IRS (se deshace)',
+    'lineas', jsonb_build_array(jsonb_build_object('cuenta', '3200', 'monto', p_monto::numeric(14,2)::text),
+                                jsonb_build_object('cuenta', '1010', 'monto', (-p_monto)::numeric(14,2)::text))))->>'id')::uuid
+$$;
 
 -- Lo que hay en lo que c9 toca (la 34 lo compara)
 create or replace function pg_temp.c9_conteos() returns text language sql as $$
@@ -1743,14 +1780,22 @@ end $$;
 -- 28. La reserva 1030: sin % lo dice; con % calcula (objetivo, transfiere o
 --     sobra o al día); marcar un estimado lo resta (MX008 dos veces; sin
 --     3200, 22023); anular lo devuelve (MX008 dos veces).
+--     (C-F67) El pago es de «hoy» y la vista mira el año en curso. En enero
+--     un estimado es del año anterior (la 42), así que la prueba corrida en
+--     enero se pone en el 1 de febrero: el pago es siempre de un día que
+--     cuenta para su propio año, y lo que se comprueba es lo mismo.
 do $$
 declare
   v_obt text; r0 record; r1 record; r2 record; r3 record; v_pago uuid; v_est uuid; e1 text; e2 text; e3 text; v_util numeric; v_obj numeric;
-  v_fecha date;
+  v_hoy date := fn_fecha_miami(now()); v_anio int;
 begin
   begin
     perform pg_temp.c9_ser('editor');
-    v_fecha := greatest((select min(p.desde) from periodos p where p.tipo = 'mes' and p.estado = 'abierto'), fn_fecha_miami(now()) - 40);
+    if extract(month from v_hoy) = 1 then
+      v_hoy := make_date(extract(year from v_hoy)::int, 2, 1);
+      perform pg_temp.c9_fingir_hoy(v_hoy);
+    end if;
+    perform pg_temp.c9_abrir_hasta(v_hoy);
     perform pg_temp.c9_ser('dueno');
     perform fn_cierre_config('{"reserva_pct": null}');
     select * into r0 from v_reserva_impuestos;
@@ -1759,13 +1804,13 @@ begin
     v_util := r1.utilidad_anio;
     v_obj := greatest(round(v_util * 0.25, 2), 0);
     -- un estimado pagado (Dr 3200 / Cr 1010) de 50
-    v_pago := (fn_postear(jsonb_build_object('fecha', to_char(fn_fecha_miami(now()), 'YYYY-MM-DD'), 'descripcion', 'C9 PRUEBA: estimado al IRS (se deshace)',
-      'lineas', jsonb_build_array(jsonb_build_object('cuenta', '3200', 'monto', '50.00'), jsonb_build_object('cuenta', '1010', 'monto', '-50.00'))))->>'id')::uuid;
+    v_pago := pg_temp.c9_pago_irs(v_hoy, 50.00);
     v_est := (fn_reserva_estimado_marcar(v_pago, 'c9-pruebas')->>'id')::uuid;
+    select e.anio_fiscal into v_anio from reserva_estimados e where e.id = v_est;
     select * into r2 from v_reserva_impuestos;
     begin perform fn_reserva_estimado_marcar(v_pago); e1 := 'entró'; exception when others then e1 := sqlstate; end;
     begin
-      perform fn_reserva_estimado_marcar((fn_postear(jsonb_build_object('fecha', to_char(fn_fecha_miami(now()), 'YYYY-MM-DD'), 'descripcion', 'C9 PRUEBA: no es un estimado',
+      perform fn_reserva_estimado_marcar((fn_postear(jsonb_build_object('fecha', to_char(v_hoy, 'YYYY-MM-DD'), 'descripcion', 'C9 PRUEBA: no es un estimado',
         'lineas', jsonb_build_array(jsonb_build_object('cuenta', '6100', 'monto', '5.00'), jsonb_build_object('cuenta', '1010', 'monto', '-5.00'))))->>'id')::uuid);
       e2 := 'entró';
     exception when others then e2 := sqlstate;
@@ -1774,11 +1819,11 @@ begin
     select * into r3 from v_reserva_impuestos;
     begin perform fn_reserva_estimado_anular(v_est, 'otra vez'); e3 := 'entró'; exception when others then e3 := sqlstate; end;
     perform pg_temp.c9_ser('editor');
-    v_obt := format('sin %%: %s, objetivo %s | con 25 %%: objetivo %s, pagados %s, mensaje %s | con el estimado: pagados %s, objetivo_1030 %s | dos veces %s | sin 3200 %s | anulado: pagados %s | anular dos veces %s',
+    v_obt := format('sin %%: %s, objetivo %s | con 25 %%: objetivo %s, pagados %s, mensaje %s | con el estimado: pagados %s, de su año %s, objetivo_1030 %s | dos veces %s | sin 3200 %s | anulado: pagados %s | anular dos veces %s',
                     case when r0.mensaje like 'Falta el %% que fije el CPA%' then 'lo dice' else r0.mensaje end, coalesce(r0.objetivo::text, 'nulo'),
                     r1.objetivo = v_obj, r1.estimados_pagados,
                     case when r1.mensaje like 'Transfiere $%' then 'transfiere' when r1.mensaje like 'Sobra $%' then 'sobra' when r1.mensaje like 'La reserva (1030) está al día%' then 'al día' else r1.mensaje end,
-                    r2.estimados_pagados - r1.estimados_pagados, r2.objetivo_1030 = greatest(v_obj - r2.estimados_pagados, 0), e1, e2,
+                    r2.estimados_pagados - r1.estimados_pagados, v_anio = extract(year from v_hoy)::int and r2.anio = v_anio, r2.objetivo_1030 = greatest(v_obj - r2.estimados_pagados, 0), e1, e2,
                     r3.estimados_pagados - r1.estimados_pagados, e3);
     raise exception using errcode = 'MXT00';
   exception
@@ -1786,9 +1831,70 @@ begin
     when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   insert into _pruebas values (28, 'la reserva 1030: sin % lo dice y no inventa cifras; con 25 % calcula el objetivo y dice transfiere/sobra/al día; un estimado marcado se resta (MX008 dos veces; sin 3200, 22023); anulado vuelve (MX008 dos veces)',
-    'sin %: lo dice, objetivo nulo | con 25 %: objetivo true, pagados P, mensaje transfiere|sobra|al día | con el estimado: pagados 50.00, objetivo_1030 true | dos veces MX008 | sin 3200 22023 | anulado: pagados 0.00 | anular dos veces MX008',
+    'sin %: lo dice, objetivo nulo | con 25 %: objetivo true, pagados P, mensaje transfiere|sobra|al día | con el estimado: pagados 50.00, de su año true, objetivo_1030 true | dos veces MX008 | sin 3200 22023 | anulado: pagados 0.00 | anular dos veces MX008',
     v_obt,
-    v_obt ~ '^sin %: lo dice, objetivo nulo \| con 25 %: objetivo t(rue)?, pagados [0-9.]+, mensaje (transfiere|sobra|al día) \| con el estimado: pagados 50\.00, objetivo_1030 t(rue)? \| dos veces MX008 \| sin 3200 22023 \| anulado: pagados 0\.00 \| anular dos veces MX008$');
+    v_obt ~ '^sin %: lo dice, objetivo nulo \| con 25 %: objetivo t(rue)?, pagados [0-9.]+, mensaje (transfiere|sobra|al día) \| con el estimado: pagados 50\.00, de su año t(rue)?, objetivo_1030 t(rue)? \| dos veces MX008 \| sin 3200 22023 \| anulado: pagados 0\.00 \| anular dos veces MX008$');
+end $$;
+
+-- 42. (2-ene-2027, C-F67) El año fiscal de un estimado, mes a mes y con las
+--     orillas: el pagado en enero (del 1 al 31) cuenta para el año ANTERIOR
+--     —el estimado del 15 de enero es del año que acaba de terminar—, salvo
+--     que se diga otro con el tercer parámetro; el pagado de febrero a
+--     diciembre, para el suyo (y también se le puede decir otro); uno
+--     posterior al del pago, 22023. Y cada uno sale en «pagados» de la vista
+--     de SU año y de ningún otro. Los pagos son del año que viene, con el
+--     reloj fingido a su 31-dic: sus meses están siempre sin cerrar, se corra
+--     la prueba el día que se corra.
+do $$
+declare
+  v_obt text; v_esp text; v_y int := extract(year from fn_fecha_miami(now()))::int + 1; v_d date; v_pago uuid; v_lista text := ''; v_f int; e1 text;
+  v_ene int; v_jun int; a0 record; a1 record; s0 record; s1 record;
+begin
+  v_esp := 'sin decir año: 01-01 anterior, 01-15 anterior, 01-31 anterior, 02-01 suyo, 02-15 suyo, 03-15 suyo, 04-15 suyo, 05-15 suyo, 06-15 suyo, '
+           '07-15 suyo, 08-15 suyo, 09-15 suyo, 10-15 suyo, 11-15 suyo, 12-15 suyo, 12-31 suyo | diciéndolo: el de enero suyo, el de junio anterior, '
+           'un año posterior al del pago 22023 | la vista del año de los pagos: +630.00 (14) | la del anterior: +1007.00 (4)';
+  begin
+    perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_abrir_hasta(make_date(v_y, 12, 31));
+    -- lo que ya había en «pagados» de cada uno de los dos años
+    perform pg_temp.c9_fingir_hoy(make_date(v_y - 1, 12, 31));
+    select anio, estimados_pagados as pagados, estimados_n as n into a0 from v_reserva_impuestos;
+    perform pg_temp.c9_fingir_hoy(make_date(v_y, 12, 31));
+    select anio, estimados_pagados as pagados, estimados_n as n into s0 from v_reserva_impuestos;
+    perform pg_temp.c9_ser('dueno');
+    -- sin decir el año: los de enero 1, 2 y 4; los demás, 10 cada uno
+    for v_d in select x.d from (select make_date(v_y, m, 15) as d from generate_series(1, 12) as m
+                                union all values (make_date(v_y, 1, 1)), (make_date(v_y, 1, 31)), (make_date(v_y, 2, 1)), (make_date(v_y, 12, 31))) x order by x.d loop
+      v_pago := pg_temp.c9_pago_irs(v_d, case to_char(v_d, 'MM-DD') when '01-01' then 1 when '01-15' then 2 when '01-31' then 4 else 10 end);
+      v_f := (fn_reserva_estimado_marcar(v_pago, 'c9-pruebas')->>'anio_fiscal')::int;
+      v_lista := v_lista || case when v_lista = '' then '' else ', ' end || to_char(v_d, 'MM-DD') || ' '
+                 || case v_f when v_y then 'suyo' when v_y - 1 then 'anterior' else coalesce(v_f::text, 'nulo') end;
+    end loop;
+    -- diciéndolo: uno de enero para su propio año (500) y uno de junio para el anterior (1000)
+    v_pago := pg_temp.c9_pago_irs(make_date(v_y, 1, 15), 500);
+    begin perform fn_reserva_estimado_marcar(v_pago, 'c9-pruebas', v_y + 1); e1 := 'entró'; exception when others then e1 := sqlstate; end;
+    v_ene := (fn_reserva_estimado_marcar(v_pago, 'c9-pruebas', v_y)->>'anio_fiscal')::int;
+    v_jun := (fn_reserva_estimado_marcar(pg_temp.c9_pago_irs(make_date(v_y, 6, 15), 1000), 'c9-pruebas', v_y - 1)->>'anio_fiscal')::int;
+    -- y cada uno en la vista de su año
+    select anio, estimados_pagados as pagados, estimados_n as n into s1 from v_reserva_impuestos;
+    perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_fingir_hoy(make_date(v_y - 1, 12, 31));
+    select anio, estimados_pagados as pagados, estimados_n as n into a1 from v_reserva_impuestos;
+    if (a0.anio, a1.anio, s0.anio, s1.anio) is distinct from (v_y - 1, v_y - 1, v_y, v_y) then
+      raise exception 'la vista no miró los dos años: %, %, %, %', a0.anio, a1.anio, s0.anio, s1.anio;
+    end if;
+    v_obt := format('sin decir año: %s | diciéndolo: el de enero %s, el de junio %s, un año posterior al del pago %s | la vista del año de los pagos: +%s (%s) | la del anterior: +%s (%s)',
+                    v_lista, case v_ene when v_y then 'suyo' else coalesce(v_ene::text, 'nulo') end,
+                    case v_jun when v_y - 1 then 'anterior' else coalesce(v_jun::text, 'nulo') end, e1,
+                    s1.pagados - s0.pagados, s1.n - s0.n, a1.pagados - a0.pagados, a1.n - a0.n);
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+  end;
+  perform pg_temp.c9_ser('editor');
+  insert into _pruebas values (42, '(2-ene, C-F67) el año fiscal de un estimado: el pagado en enero cuenta para el año anterior salvo que se diga otro; el de febrero a diciembre, para el suyo; uno posterior al del pago, 22023; y cada uno sale en «pagados» de la vista de su año y de ningún otro',
+    v_esp, v_obt, v_obt is not distinct from v_esp);
 end $$;
 
 -- 29. El estimado que vence en 15 días: con el reloj fingido (fn_fecha_miami
