@@ -178,6 +178,8 @@
     "FL EC LICENSE #EC13016045": "FL EC LICENSE #EC13016045"
   };
 
+  // El nombre de una regla de consumibles, con el «• » de la lista de «Ítems» delante o sin él
+  const sinPunto = n => { const p = (n.match(/^[⚠•] /) || [""])[0], x = n.slice(p.length); return p + (D[x] !== undefined ? D[x] : x); };
   // Frases con números o partes variables
   const REGLAS = [
     [/^Por comprar \((\d+)\)$/, "To buy ($1)"],
@@ -1959,7 +1961,7 @@
           .replace(/^tirada: (\d+) tirada\(s\) de (\S+) (PVC|GRS|ENT) que mandó Planos$/, "run: $1 run(s) of $2 $3 sent by Planos")
           // (09/12) flex y liquid-tight por whip
           .replace(/^whip, uno cada ([\d.,]+) ft: (\d+) whip\(s\) de (\S+) (FMC|LFMC)$/, "whip, one every $1 ft: $2 whip(s) of $3 $4")
-          .replace(/^cada 90: ([\d.,]+) 90\(s\) de (\S+) (PVC|GRS)$/, "90: $1 90(s) of $2 $3")
+          .replace(/^cada 90: ([\d.,]+) 90\(s\) de (\S+) (EMT|PVC|GRS)$/, "90: $1 90(s) of $2 $3")
           // (03/12) F14: conectores del EMT grande por tirada · F15: la pull box de los feeders
           .replace(/^tirada \(punta A y punta B\) en (\S+): de 1-1\/4" en adelante no van por caja$/, "run (end A and end B) on $1: from 1-1/4\" up they don't go by box")
           // (F3, 14/12) los 90s del EMT grande
@@ -2038,7 +2040,7 @@
     // Aviso de una regla de consumibles que no encontró su pieza
     [/^(.+): no encuentro «(.+?)» en el catálogo — esa regla no corrió(\. Lo más parecido es «(.+)», que NO es lo que pide esta regla: o das de alta la pieza buena, o cambia arriba cómo va sujeto el tubo)?$/, s => {
       const m = s.match(/^(.+): no encuentro «(.+?)» en el catálogo — esa regla no corrió(\. Lo más parecido es «(.+)», que NO es lo que pide esta regla: o das de alta la pieza buena, o cambia arriba cómo va sujeto el tubo)?$/);
-      const nom = D[m[1]] !== undefined ? D[m[1]] : m[1];
+      const nom = sinPunto(m[1]);
       return nom + ": I can't find «" + m[2] + "» in the catalog — that rule didn't run"
         + (m[3] ? ". The closest is «" + m[4] + "», which is NOT what this rule asks for: either add the right part, or change above how the conduit is supported" : "");
     }],
@@ -2589,6 +2591,7 @@
       "Tapcons del unistrut (EMT 1-1/4\" y más)": "Unistrut tapcons (EMT 1-1/4\" and up)",
       "Pull box NEC 314.28 (EMT 1-1/4\" y más)": "Pull box NEC 314.28 (EMT 1-1/4\" and up)",
       "EMT 1-1/4\" y más: 90s por tirada": "EMT 1-1/4\" and up: 90s per run",   // (F3, 14/12)
+      "EMT 1-1/4\" y más: couplings de las 90s": "EMT 1-1/4\" and up: couplings for the 90s",   // (v333)
       // (09/12) ENT, flex y liquid-tight
       "ENT: connectors por tirada": "ENT: connectors per run", "ENT: couplings (por 100 ft)": "ENT: couplings (per 100 ft)",
       "Flex: conector recto por whip": "Flex: straight connector per whip", "Flex: conector de ángulo por whip": "Flex: angle connector per whip",
@@ -2598,6 +2601,7 @@
       "PVC: 90s por tirada": "PVC: 90s per run", "PVC: couplings de las 90s": "PVC: couplings for the 90s",
       "PVC: connectors (male adapter)": "PVC: connectors (male adapter)",
       "GRS: couplings (uno por tramo de 10 ft)": "GRS: couplings (one per 10 ft stick)", "GRS: 90s por tirada": "GRS: 90s per run",
+      "GRS: couplings de las 90s": "GRS: couplings for the 90s",   // (v333)
       "GRS: locknuts (2 por punta)": "GRS: locknuts (2 per end)", "GRS: grounding bushing (1 por punta)": "GRS: grounding bushing (1 per end)",
       "Los unistrut straps de 1-1/4\" a 4\" están en docs/sql/pl-f2-unistrut-straps.sql.": "The unistrut straps from 1-1/4\" to 4\" are in docs/sql/pl-f2-unistrut-straps.sql.",
       "Pared o losa — one-hole strap + tapcon": "Wall or slab — one-hole strap + tapcon",
@@ -4539,7 +4543,7 @@
     [/^Vas a eliminar "(.+)" para siempre\.$/, "You are about to delete \"$1\" forever."],
     [/^(.+): no encuentro «(.+?)» en el catálogo — esa regla no corrió\. Lo más parecido es «(.+)», que no es lo que pide esta regla: o das de alta la pieza buena, o cambia arriba cómo va sujeto el tubo$/, s => {
       const m = s.match(/^(.+): no encuentro «(.+?)» en el catálogo — esa regla no corrió\. Lo más parecido es «(.+)», que no es/);
-      const nom = D[m[1]] !== undefined ? D[m[1]] : m[1];
+      const nom = sinPunto(m[1]);
       return `${nom}: I can't find «${m[2]}» in the catalog — that rule didn't run. The closest is «${m[3]}», which is not what this rule asks for: either add the right part, or change above how the conduit is supported`;
     }],
     [/^(\d+) breaker\(s\) listados en el estimado — si el trabajo tiene más circuitos que breakers comprados, cámbialo( · [\d.]+ h cada uno)?$/, s => s
@@ -5366,6 +5370,12 @@
     "No se pudo leer el estimado; inténtalo otra vez": "Couldn't read the estimate; try again",
     "la base no guardó el cambio": "the database didn't save the change",
     "Ese estimado ya no está. Vuelve a la lista.": "That estimate is gone. Go back to the list.",
+    "Comprobando…": "Checking…", "La IA no contestó a tiempo.": "The AI didn't answer in time.",
+    "Está tardando en guardar. Si no termina, recarga la página y mira si ya quedó guardado antes de repetirlo.":
+      "Saving is taking a while. If it doesn't finish, reload the page and check if it was saved before doing it again.",
+    "Ya se sumó a la obra, pero el estimado no quedó marcado como convertido: no lo añadas otra vez.":
+      "It was added to the job, but the estimate wasn't marked as converted: don't add it again.",
+    "Ojo: no se pudo comprobar si el cliente ya tiene una propuesta con otro precio.": "Heads up: couldn't check if the client already has a proposal with a different price.",
     "Lo que cambia son sus couplings.": "What changes is its couplings.",
     "Ya es una obra: esto es solo para que lo veas.": "It's already a job: this is just for you to see.",
     "Cuenta las vueltas de 90° dibujadas más las de subir y bajar. No cuenta los offsets de 45°, las vueltas que caen en una caja ni los pisos de un riser.":
@@ -5378,6 +5388,8 @@
     const cod = n => `${n} ${n === "1" ? "elbow" : "elbows"}`, tir = n => `${n} ${n === "1" ? "run" : "runs"}`;
     const VISTAS = String.raw`(\d+) codos? en (\d+) tiradas?`, MAS = String.raw`\+(\d+) codos?( · bid \$[\d,.]+ → \$[\d,.]+ \([+−]\$[\d,.]+\))?`;
     const con = (re, f) => [re, s => f(s.match(re))];
+    // «la propuesta que ya…» (propuestaMandada)
+    const quien = q => (q.startsWith("mandaste") ? "you already sent" : q.startsWith("eligió") ? "the client already chose" : "the client already signed") + (q.endsWith("(está vencida)") ? " (it's expired)" : "");
     REGLAS.push(
       con(new RegExp(String.raw`^Vueltas dibujadas en Planos: ${VISTAS}\. Este estimado va con la regla fija de la tabla\. Con las vueltas dibujadas: ${MAS}\.$`),
         m => `Bends drawn in Planos: ${cod(m[1])} in ${tir(m[2])}. This estimate uses the fixed rule from the table. With the drawn bends: +${cod(m[3])}${m[4] || ""}.`),
@@ -5389,17 +5401,20 @@
         m => `This estimate counts elbows from the bends drawn in Planos: ${cod(m[1])} in ${tir(m[2])}. It comes out the same as with the fixed rule.`),
       [/^Este estimado ya no es un borrador\. El bid pasa de (\$[\d,.]+) a (\$[\d,.]+)\. ¿Cambiarlo\?$/,
         "This estimate is no longer a draft. The bid goes from $1 to $2. Change it?"],
-      con(/^La propuesta que ya (mandaste|firmó el cliente)(?: es de (\$[\d,.]+(?: \/ \$[\d,.]+)*) y)? no cambia\. El bid pasa de (\$[\d,.]+) a (\$[\d,.]+)\. ¿Cambiarlo\?$/,
-        m => `The proposal ${m[1] === "mandaste" ? "you already sent" : "the client already signed"}${m[2] ? ` is for ${m[2]} and` : ""} doesn't change. The bid goes from ${m[3]} to ${m[4]}. Change it?`),
-      [/^El codo de (.+) no está en el catálogo: no entra al bid\.$/, "The $1 elbow isn't in the catalog: it doesn't go into the bid."],
+      con(/^La propuesta que ya ((?:mandaste|eligió el cliente|firmó el cliente)(?: \(está vencida\))?)(?: es de (\$[\d,.]+(?: \/ \$[\d,.]+)*) y)? no cambia\. El bid pasa de (\$[\d,.]+) a (\$[\d,.]+)\. ¿Cambiarlo\?$/,
+        m => `The proposal ${quien(m[1])}${m[2] ? ` is for ${m[2]} and` : ""} doesn't change. The bid goes from ${m[3]} to ${m[4]}. Change it?`),
+      con(/^El codo de (.+) no está en el catálogo: no entra al bid(, pero sus couplings sí)?\.$/,
+        m => `The ${m[1]} elbow isn't in the catalog: it doesn't go into the bid${m[2] ? ", but its couplings do" : ""}.`),
       [/^Está congelado: para cambiarlo, vuélvelo a borrador\.$/, "It's frozen: to change it, move it back to draft."],
       [/^Está congelado en (\$[\d,.]+): para cambiarlo, vuélvelo a borrador\.$/, "It's frozen at $1: to change it, move it back to draft."],
       // «Volver a borrador» borra el número congelado, y «Convertir» dice cuándo va con uno guardado de antes
-      con(/^(?:Este estimado ya está marcado como «(.+?)» con|Está congelado en) (\$[\d,.]+)\.(?: La propuesta que ya (mandaste|firmó el cliente)(?: es de (\$[\d,.]+(?: \/ \$[\d,.]+)*) y)? no cambia\.)?(?: La cuenta de hoy da (\$[\d,.]+)\.)? Si vuelve a borrador, ese número se borra y no se puede volver a poner a mano: vale lo que dé la cuenta(, también en el historial)?\. ¿Seguir\?$/,
-        m => `${m[1] ? `This estimate is already marked “${D[m[1]] || m[1]}” at ${m[2]}.` : `It's frozen at ${m[2]}.`}${m[3] ? ` The proposal ${m[3] === "mandaste" ? "you already sent" : "the client already signed"}${m[4] ? ` is for ${m[4]} and` : ""} doesn't change.` : ""}${m[5] ? ` Today's math gives ${m[5]}.` : ""} If it goes back to draft, that number is deleted and can't be typed back in: what counts is whatever the math gives${m[6] ? ", in the history too" : ""}. Continue?`),
+      con(/^(?:Este estimado ya está marcado como «(.+?)» con|Está congelado en) (\$[\d,.]+)\.(?: La propuesta que ya ((?:mandaste|eligió el cliente|firmó el cliente)(?: \(está vencida\))?)(?: es de (\$[\d,.]+(?: \/ \$[\d,.]+)*) y)? no cambia\.)?(?: La cuenta de hoy da (\$[\d,.]+)\.)? Si vuelve a borrador, ese número se borra y no se puede volver a poner a mano: vale lo que dé la cuenta(, también en el historial)?\. ¿Seguir\?$/,
+        m => `${m[1] ? `This estimate is already marked “${D[m[1]] || m[1]}” at ${m[2]}.` : `It's frozen at ${m[2]}.`}${m[3] ? ` The proposal ${quien(m[3])}${m[4] ? ` is for ${m[4]} and` : ""} doesn't change.` : ""}${m[5] ? ` Today's math gives ${m[5]}.` : ""} If it goes back to draft, that number is deleted and can't be typed back in: what counts is whatever the math gives${m[6] ? ", in the history too" : ""}. Continue?`),
       [/^De vuelta a borrador: el número congelado \((\$[\d,.]+)\) ya no cuenta; vale el de la pantalla$/, "Back to draft: the frozen number ($1) no longer counts; the one on screen does"],
       [/^Ojo: en la pantalla sale (\$[\d,.]+), pero el contrato va con el número guardado de antes, (\$[\d,.]+)\. Si quieres el de la pantalla, cancela y toca «Congelar» primero\.$/,
         "Heads up: the screen shows $1, but the contract uses the number saved earlier, $2. If you want the one on screen, cancel and tap “Freeze” first."],
+      con(/^Ojo: la propuesta que ya ((?:mandaste|eligió el cliente|firmó el cliente)(?: \(está vencida\))?) es de (\$[\d,.]+(?: \/ \$[\d,.]+)*), pero (el contrato|lo añadido) va con (\$[\d,.]+)\.( No se pudo comprobar si cambió después\.)?$/,
+        m => `Heads up: the proposal ${quien(m[1])} is for ${m[2]}, but the ${m[3] === "el contrato" ? "contract" : "add-on"} uses ${m[4]}.${m[5] ? " Couldn't check if it changed since then." : ""}`),
       con(/^Las vueltas de (.+?)(?: de la partida (.+))? que mandó Planos no cuadran con sus tiradas: esas tiradas van con la regla fija\.$/,
         m => `The bends of ${m[1]}${m[2] ? ` in line item ${m[2]}` : ""} sent by Planos do not match its runs: those runs use the fixed rule.`)
     );

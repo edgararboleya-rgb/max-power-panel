@@ -1220,11 +1220,12 @@
     // Las tres tablas llevan precios dentro y el candado es_dueno() de la base
     // ya deja fuera al equipo de campo.
     // (327, O-F23) sin_leer: las propuestas no se pudieron leer (sin señal). NO es «no hay»: quien llama no lo toma por una lista vacía
+    // (v333) sus opciones, igual: llevan los precios y los pagos, y sin ellas la propuesta parecía no tener ninguno
     cargarPropuestas: async () => {
       let sin_leer = false;
       const [propuestas, opciones, textos, pendientes] = await Promise.all([
         leer("propuestas?select=*&order=creado.desc").catch(() => { sin_leer = true; return []; }),
-        leer("propuesta_opciones?select=*&order=orden").catch(() => []),
+        leer("propuesta_opciones?select=*&order=orden").catch(() => { sin_leer = true; return []; }),
         leer("textos_legales?select=*&vigente=is.true&order=clave").catch(() => []),
         leer("cobros_pendientes?select=*&resuelto=is.false&order=creado.desc").catch(() => [])
       ]);

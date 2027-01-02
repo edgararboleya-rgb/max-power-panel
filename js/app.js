@@ -933,9 +933,12 @@ function esFalloDeRed(err) {
   $("fab").addEventListener("click", abrirFlotante);
 
   // ---------- Cambio de vista ----------
+  let convEspera = null;   // (v333) el «Convertir» o «Añadir» que está comprobando o preguntando: ver convDice
   function mostrar(vista, { kicker, titulo, volver, nuevo, mantenerScroll }) {
     // Abrir otra vista cierra la hoja de abajo si quedó alguna abierta
     cerrarHoja();
+    // …y suelta el «Convertir» que estaba comprobando: su pregunta ya no sale
+    if (convEspera) { convEspera = null; convPinta(); }
     lateralVista = vista;
     // Volver a una pestaña borra el origen que recordaba «←»
     if (["home", "proyectos", "proyectos-todos", "conta", "mas"].includes(vista)) volverA = null;
@@ -10881,6 +10884,11 @@ function esFalloDeRed(err) {
        el EMT chico los trae en sus recetas o se dobla). 2 por tirada, la entrada y la
        salida (pregunta 3.6, opción a). Número de arranque: Edgar lo corrige en la tabla. */
     { id: "emt90G",    nom: "EMT 1-1/4\" y más: 90s por tirada", cuenta: "corrida", mat: "EMT", por: 2, talla: true, grande: true, busca: ["EMT", "ELBOW"], descontar: true },
+    /* (v333, el dueño: «Si pon el coupling también») cada codo de fábrica es una pieza más en la
+       tirada y, por tanto, una unión más: UN coupling por codo (los de los tramos ya van por pies,
+       en «Acoples»). La misma pieza que pone esa regla; lo puesto a mano se reparte entre las dos.
+       Número de arranque: se corrige en la tabla. */
+    { id: "emt90Cpl",  nom: "EMT 1-1/4\" y más: couplings de las 90s", cuenta: "codo", mat: "EMT", por: 1, talla: true, grande: true, busca: ["EMT", "COUPLING"], descontar: true },
     { id: "strap1h",   nom: "One-hole strap",       cuenta: "ft100",  por: 10, talla: true,  busca: ["EMT", "STRAP"],           evita: ["POWER", "2 HOLE", "UNISTRUT", "MINERALLAC", "CLAMP"], soporte: "pared", descontar: true, porCorrida: "strap" },
     { id: "power",     nom: "Power strap",          cuenta: "ft100",  por: 10, talla: true,  busca: ["POWER STRAP"],            soporte: "power", descontar: true, porCorrida: "strap" },
     // (F4, revisión 09/12) el tornillo y el unistrut strap del trapecio también descuentan lo puesto a mano (no lo de las recetas)
@@ -10906,12 +10914,14 @@ function esFalloDeRed(err) {
          lleva coupling por tramo) y 2 connectors (male adapter) en las puntas. Sin
          straps: casi siempre va bajo tierra (expuesto, se ponen a mano).
        · GRS (rígido galvanizado): 1 coupling por cada tramo de 10 ft, 3 90s por tirada,
-         y en cada punta 2 locknuts + 1 grounding bushing. */
+         1 coupling más por cada 90 (v333, como el EMT grande), y en cada punta
+         2 locknuts + 1 grounding bushing. */
     { id: "pvc90",   nom: "PVC: 90s por tirada",                     cuenta: "corrida", mat: "PVC", por: 3,  talla: true, codo: true, busca: ["PVC", "ELBOW"], descontar: true },
     { id: "pvcCpl",  nom: "PVC: couplings de las 90s",               cuenta: "codo",    mat: "PVC", por: 2,  talla: true, busca: ["PVC", "COUPLING"], descontar: true },
     { id: "pvcMA",   nom: "PVC: connectors (male adapter)",          cuenta: "corrida", mat: "PVC", por: 2,  talla: true, busca: ["PVC", "CONNECTOR"], descontar: true },
     { id: "grsCpl",  nom: "GRS: couplings (uno por tramo de 10 ft)", cuenta: "ftmat",   mat: "GRS", por: 10, talla: true, busca: ["GRS", "COUPLING"], descontar: true },
     { id: "grs90",   nom: "GRS: 90s por tirada",                     cuenta: "corrida", mat: "GRS", por: 3,  talla: true, codo: true, busca: ["GRS", "ELBOW"], descontar: true },
+    { id: "grs90Cpl", nom: "GRS: couplings de las 90s",              cuenta: "codo",    mat: "GRS", por: 1,  talla: true, busca: ["GRS", "COUPLING"], descontar: true },
     { id: "grsLock", nom: "GRS: locknuts (2 por punta)",             cuenta: "corrida", mat: "GRS", por: 4,  talla: true, generica: true, busca: ["LOCKNUT"], descontar: true },
     { id: "grsBush", nom: "GRS: grounding bushing (1 por punta)",    cuenta: "corrida", mat: "GRS", por: 2,  talla: true, generica: true, busca: ["GROUNDING BUSHING"], descontar: true },
     /* (09/12) LOS TUBOS QUE NO SACABAN ACCESORIOS. ENT (smurf): 2 connectors por tirada
@@ -11177,8 +11187,8 @@ function esFalloDeRed(err) {
     const usaCodos = !!(rawC && typeof rawC === "object" && !Array.isArray(rawC) && rawC.__usaCodos === 1);
     let codosExtra = 0, codosPone = 0;
     // las tallas con vueltas dibujadas cuyo 90 no está en el catálogo: esos codos no entran al bid, y la tarjeta lo dice
-    const codosFaltan = [];
-    const faltaCodo = (mat, t) => { if ((filasT.dib[mat + "\u0001" + t] || []).some(d => d > 0)) codosFaltan.push(`${t} ${mat}`); };
+    const codosFaltan = [], cplFaltan = {};   // cplFaltan: (v333) los couplings que sí llevan esos codos, por talla
+    const faltaCodo =(mat, t) => { if ((filasT.dib[mat + "\u0001" + t] || []).some(d => d > 0)) codosFaltan.push(`${t} ${mat}`); };
     const extraDib = (mat, t, por) => {
       if (!(por > 0)) return 0;
       const x = (filasT.dib[mat + "\u0001" + t] || []).reduce((s, d) => s + Math.max(por, Math.min(por, 2) + d) - por, 0);
@@ -11402,7 +11412,13 @@ function esFalloDeRed(err) {
        que sea más, MÁS los straps de strut apartados para el propio rígido: esos sostienen su tubo, pero cada uno
        es un apoyo con su canal y sus tapcons. Antes solo contaban si al EMT le sobraban. */
     const apoyosCon = (cat, pide) => cat ? Math.max(pide, quedan(kDe(cat))) + (reserva[kDe(cat)] || 0) : pide;
-    const codosMat = {};  // (28/11) los 90s que puso la tabla, por material y talla (para los couplings del PVC)
+    const codosMat = {};  // (28/11) los 90s que hay y los que puso la tabla, por material y talla (para sus couplings)
+    /* (v333) los 90s del EMT y del GRS que ya hay fuera de las recetas completas, por su clase de pieza (F26): así cuentan
+       también los de una talla sin tubo, y los puestos a mano cuando el 90 no está en el catálogo */
+    const clase90 = (mat, t) => "\u0002ELBOW90 " + mat + " " + t;
+    const tallas90 = mat => TALLAS.filter(t => hayCorr[clase90(mat, t)] > 0);
+    // (k: la clave de la pieza que pone la regla; casi siempre es la misma clase, y entonces no se suma dos veces)
+    const hay90 = (mat, t, k) => (hayCorr[clase90(mat, t)] || 0) + (k !== clase90(mat, t) ? hayCorr[k] || 0 : 0);
     for (const r of reglas) {
       if (r.soporte && r.soporte !== soporte) continue;
       if (r.rack && pctRack <= 0) continue;
@@ -11486,32 +11502,40 @@ function esFalloDeRed(err) {
            2: la entrada y la salida; pregunta 3.6, opción a). Las tiradas se cuentan como los
            conectores del EMT grande: las que mandó Planos, y cada renglón sin tiradas como una.
            Se descuentan los 90s contados en Planos o puestos a mano, no los de las recetas
-           completas (esos son de SU tubo). Con `por` en 0 la regla queda apagada. */
-        if (!(r.por > 0)) continue;
-        for (const t of Object.keys(ftTalla).filter(t => !r.grande || esGrande(t))) {
+           completas (esos son de SU tubo). Con `por` en 0 la regla queda apagada.
+           (v333) Aquí se apuntan también los 90s de verdad de cada talla, para sus couplings
+           (`emt90Cpl`), como en el PVC: los que ya hay más los que pone esta regla, aunque esté
+           en 0, no haya tiradas ni tubo de esa talla, o el 90 falte en el catálogo. */
+        const cmE = codosMat.EMT || (codosMat.EMT = {});
+        for (const t of [...new Set(Object.keys(ftTalla).concat(tallas90("EMT")))].filter(t => !r.grande || esGrande(t))) {
           const tg = tiradasEMT(t), nT = tg.runs.length + tg.sinT.length;
-          if (!(nT > 0)) continue;
-          const cat = buscaCatTalla(r.evita, t, ...r.busca);
-          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); faltaCodo("EMT", t); continue; }
+          const cat = buscaCatTalla(r.evita, t, ...r.busca), k = cat ? kDe(cat) : clase90("EMT", t);
           const xd = extraDib("EMT", t, r.por);   // (N34-B) lo de las vueltas dibujadas, si el dueño lo dijo
-          const pide = nT * r.por + xd;
-          const usa = r.descontar ? toma("corr", kDe(cat), pide) : 0;
+          const pide = nT > 0 && r.por > 0 ? nT * r.por + xd : 0;
+          const usa = pide > 0 && r.descontar ? toma("corr", k, pide) : 0;
+          const pone = Math.max(0, Math.ceil(pide - usa - 1e-9));
+          cmE[t] = hay90("EMT", t, k) + pone;
+          if (!(pide > 0)) continue;
+          if (!cat) { faltaItem = true; if (faltanT.indexOf(t) < 0) faltanT.push(t); faltaCodo("EMT", t); continue; }
           let motivo = `regla: ${r.nom} — ${r2c(r.por)} por tirada en ${t} EMT (entrada y salida)`;
           if (tg.runs.length) motivo += ` · ${tg.runs.length} corrida(s) medida(s) en Planos`;
           if (tg.sinT.length) motivo += ` · ${tg.sinT.length} renglón(es) sin corridas: una tirada cada uno`;
           if (xd > 0) motivo += motivoDib(xd, r.por);
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} en las recetas sin tubo o a mano`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
-          codosPone += Math.max(0, Math.ceil(pide - usa - 1e-9));
-          add(cat, Math.ceil(pide - usa - 1e-9), motivo, r.id);
+          codosPone += pone;
+          add(cat, pone, motivo, r.id);
         }
       } else if (r.cuenta === "corrida" || r.cuenta === "codo") {
         /* (28/11) PVC y GRS por tirada: lo de cada tirada que mandó Planos (corrida), o por
-           cada 90 de esa talla que hay en el estimado (codo: los 2 couplings del PVC) */
+           cada 90 de esa talla que hay en el estimado (codo: los 2 couplings del PVC y, desde la
+           v333, el del EMT grande y el del GRS) */
         const runsT = corrMat[r.mat] || {};
         const cm = codosMat[r.mat] || (codosMat[r.mat] = {});
+        // (v333) los 90s del GRS, por su clase de pieza (hay90); los del PVC siguen como estaban
+        const porClase = r.codo && r.mat === "GRS";
         // los 90s se miran también en las tallas sin tiradas: los puestos a mano llevan sus couplings igual
         const tallasR = r.cuenta === "codo" ? Object.keys(cm)
-          : r.codo ? [...new Set(Object.keys(runsT).concat(Object.keys(ftMat[r.mat] || {})))] : Object.keys(runsT);
+          : r.codo ? [...new Set(Object.keys(runsT).concat(Object.keys(ftMat[r.mat] || {}), porClase ? tallas90(r.mat) : []))] : Object.keys(runsT);
         for (const t of tallasR) {
           const nRuns = (runsT[t] || []).length;
           const cuantos = r.cuenta === "codo" ? (cm[t] || 0) : nRuns;
@@ -11519,14 +11543,14 @@ function esFalloDeRed(err) {
           const xd = r.cuenta === "corrida" && r.codo ? extraDib(r.mat, t, r.por) : 0;
           const pide = cuantos * (r.por > 0 ? r.por : 0) + xd;
           const cat = buscaCatTalla(r.evita, t, ...r.busca);
-          const k = cat ? kDe(cat) : null;
+          const k = cat ? kDe(cat) : porClase ? clase90(r.mat, t) : null;
           /* (revisión 28/11) ¿Hay tubo de esta talla FUERA de las tiradas (puesto a mano, o
              con corridas que ya no caben)? Entonces lo puesto a mano puede ser de ESE tubo:
              no se descuenta de las tiradas (se dice en el motivo). Por lo alto. */
           const fuera = r.cuenta === "corrida" ? tuboFuera(r.mat, t, (runsT[t] || []).reduce((s, L) => s + L, 0)) : 0;
           // lo de las recetas completas es de SU tubo; lo puesto a mano o de recetas sin tubo, de estas tiradas
           // (una pieza genérica —locknut, bushing— solo de lo puesto en el takeoff o a mano)
-          const usa = !(pide > 0 && cat && r.descontar) ? 0
+          const usa = !(pide > 0 && k && r.descontar) ? 0
             : fuera > 0 ? (r.generica ? 0 : tomaSL(k, pide))   // con tubo fuera: solo lo de las recetas sin tubo
             : (r.generica ? tomaMano(k, pide) : toma("corr", k, pide));
           const pone = pide > 0 ? Math.ceil(pide - usa - 1e-9) : 0;
@@ -11534,7 +11558,7 @@ function esFalloDeRed(err) {
              que ya hay en el estimado (contados en Planos o puestos a mano) MÁS los que pone
              esta regla — aunque el 90 falte en el catálogo, y enteros */
           if (r.codo) {
-            cm[t] = (cm[t] || 0) + (k ? (hayCorr[k] || 0) : 0) + pone;
+            cm[t] = (cm[t] || 0) + (porClase ? hay90(r.mat, t, k) : k ? (hayCorr[k] || 0) : 0) + pone;
             if (cat) codosPone += pone;   // (N34-B) sin su 90 en el catálogo no entra ningún codo: la tarjeta no lo promete
           }
           if (!(pide > 0)) continue;
@@ -11544,6 +11568,7 @@ function esFalloDeRed(err) {
           if (xd > 0) motivo += motivoDib(xd, r.por);
           if (usa > 0) { motivo += ` · ya venían ${r2c(usa)} a mano o en recetas`; cubiertos[r.id] = (cubiertos[r.id] || 0) + usa; }
           if (fuera > 0 && (hayMano[k] || 0) > 0) motivo += ` · lo puesto a mano no se descuenta: hay ${Math.round(fuera)} ft de ${t} ${r.mat} sin tiradas`;
+          if (r.cuenta === "codo" && codosFaltan.includes(`${t} ${r.mat}`)) cplFaltan[`${t} ${r.mat}`] = pone;
           add(cat, pone, motivo, r.id);
         }
       } else if (r.cuenta === "ftmat") {
@@ -11730,7 +11755,7 @@ function esFalloDeRed(err) {
     }
     // (N34-B) lo dibujado que cuenta (tiradas que caben en su renglón), para la tarjeta del antes y el después
     const dibs = [].concat(...Object.values(filasT.dib));
-    const codosDib = { tiradas: dibs.filter(d => d > 0).length, piezas: dibs.reduce((s, d) => s + d, 0), extra: codosExtra, pone: codosPone, faltan: codosFaltan, usa: usaCodos };
+    const codosDib = { tiradas: dibs.filter(d => d > 0).length, piezas: dibs.reduce((s, d) => s + d, 0), extra: codosExtra, pone: codosPone, faltan: codosFaltan, cplFaltan, usa: usaCodos };
     return { autos: Object.values(autos).filter(a => a.cantidad > 0), avisos, avisosCorridas: avisosCorr, cubiertos, codosDib };
   }
 
@@ -12431,7 +12456,7 @@ function esFalloDeRed(err) {
     const rapido = est.modo === "rapido";
     // (v189) los consumibles por reglas corren en TODOS los modos menos el
     // rápido, que ignora los ítems por completo
-    const cons = rapido ? { autos: [], avisos: [], avisosCorridas: [], cubiertos: {}, codosDib: { tiradas: 0, piezas: 0, extra: 0, pone: 0, faltan: [], usa: false } } : autosConsumibles(base, est, cfg);
+    const cons = rapido ? { autos: [], avisos: [], avisosCorridas: [], cubiertos: {}, codosDib: { tiradas: 0, piezas: 0, extra: 0, pone: 0, faltan: [], cplFaltan: {}, usa: false } } : autosConsumibles(base, est, cfg);
     const autos = cons.autos, consAvisos = cons.avisos, consCubiertos = cons.cubiertos || {};
     const consAvisosCorr = cons.avisosCorridas || [];   // (PL-F2) corridas de Planos que no cuentan
     /* (v190) Las luminarias que espera cuota, a PRECIO DE REFERENCIA. Entra
@@ -12577,7 +12602,7 @@ function esFalloDeRed(err) {
              miscPct, taxPct, ohHH, ohPct: (ohPct ?? null), profitPct, markupPct,
              escalacion, escFactor, mesesObra, escAnual, cotEnPrime,
              matPropio, matCot, markupCotPct: mkCot,
-             codosDib: cons.codosDib,   // (N34-B) las vueltas dibujadas en Planos: {tiradas, piezas, extra, pone, faltan, usa}
+             codosDib: cons.codosDib,   // (N34-B) las vueltas dibujadas en Planos: {tiradas, piezas, extra, pone, faltan, cplFaltan, usa}
              mezcla, lab, tarifaMezclada, benefitsPct, lineasMat, costos, costosCargados, generales, gen,
              // $ por hora cargado: el precio final entre las horas, sin los
              // costos directos (viajes, allowances, subs), que no son horas tuyas
@@ -13154,8 +13179,9 @@ function esFalloDeRed(err) {
   }
   // El tamaño en palabras (a la IA no le llega el precio)
   const tamanoDe = bid => bid < 5000 ? "chico" : bid < 25000 ? "mediano" : bid < 100000 ? "grande" : "muy grande";
-  // Le pide a la IA el reparto de este estimado y lo guarda en el estimado
-  async function pedirRepartoIA(est, foto) {
+  // Le pide a la IA el reparto de este estimado y lo guarda en el estimado. (v333) vale: quien ya no lo espera (siguió con la regla de
+  // respaldo, o se fue) dice que no y no se guarda: la tarjeta acababa enseñando otros pagos que los de la obra
+  async function pedirRepartoIA(est, foto, vale) {
     const f = foto || fotoDe(est);
     const materialPct = f.bid > 0 ? Math.round(f.material / f.bid * 1000) / 10 : 0;
     // 28-nov (O-F2 §3.7): fuera el renglón que lleva dinero según la lista común (o la regla de antes: nunca menos que hoy), y a
@@ -13176,6 +13202,7 @@ function esFalloDeRed(err) {
     if (!repartoValido(j.pcts, materialPct)) throw new Error("La IA dio un reparto que no cumple tus reglas");
     const r = { pcts: j.pcts.map(Number), momentos: j.momentos, porque: j.porque || "", material_pct: materialPct,
       el: new Date().toISOString(), modelo: j.modelo || "" };
+    if (vale && !vale(r)) return null;
     await DB.cambiarEstimado(est.id, { reparto_ia: r });
     est.reparto_ia = r;
     return r;
@@ -13427,7 +13454,7 @@ function esFalloDeRed(err) {
 
   function pintarEstimador() {
     if (!estData) return;
-    if (!estimadoActivo) { pintarEstimadorLista(); return; }
+    if (!estimadoActivo) { convEspera = null; pintarEstimadorLista(); return; }
     pintarEstimadorEditor();
   }
 
@@ -14914,7 +14941,9 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     const fija = r2e27(a.bid), con = r2e27(b.bid), dif = r2e27(con - fija);
     // los codos que de verdad entran de más: si ya había codos puestos a mano, menos que lo dibujado
     const mas = r2e27(b.codosDib.pone - a.codosDib.pone);
-    return { piezas: d.piezas, tiradas: d.tiradas, faltan: d.faltan || [], usa: d.usa, mas, fija, con, dif, igual: mas === 0 && dif === 0 };
+    // (v333) de los codos que faltan en el catálogo, las tallas que sí suben sus couplings
+    const conCpl = (d.faltan || []).filter(t => (b.codosDib.cplFaltan[t] || 0) > (a.codosDib.cplFaltan[t] || 0));
+    return { piezas: d.piezas, tiradas: d.tiradas, faltan: d.faltan || [], conCpl, usa: d.usa, mas, fija, con, dif, igual: mas === 0 && dif === 0 };
   }
   function cardVueltasHTML(est, c) {
     const v = vueltasDe(est, c);
@@ -14937,8 +14966,10 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
     }
     // debajo, cada cosa en su renglón: el 90 que falta en el catálogo, y por qué un cerrado no trae el botón
     const notas = v.igual ? [] : ["Cuenta las vueltas de 90° dibujadas más las de subir y bajar. No cuenta los offsets de 45°, las vueltas que caen en una caja ni los pisos de un riser."];
-    notas.push(...v.faltan.map(t => `El codo de ${t} no está en el catálogo: no entra al bid.`));
-    if (dueno && v.mas === 0 && v.dif !== 0 && v.faltan.some(t => / PVC$/.test(t))) notas.push("Lo que cambia son sus couplings.");
+    // (v333) con codos de más de otra talla, los couplings de los que faltan también van en ese aumento: se dice en su renglón
+    notas.push(...v.faltan.map(t => `El codo de ${t} no está en el catálogo: no entra al bid${v.mas !== 0 && v.conCpl.includes(t) ? ", pero sus couplings sí" : ""}.`));
+    // sin ningún codo de más, lo que mueve el bid son los couplings de los que faltan (PVC y, desde la v333, EMT grande y GRS)
+    if (dueno && v.mas === 0 && v.dif !== 0 && v.faltan.length) notas.push("Lo que cambia son sus couplings.");
     if (dueno && boton && est.estado === "congelado") {
       const bf = Number(est.bid_final);
       notas.push(`Está congelado${bf > 0 ? ` en ${fmt(bf)}` : ""}: para cambiarlo, vuélvelo a borrador.`);
@@ -14955,17 +14986,51 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   const EST_CAMBIO = "El estimado cambió mientras tanto: no se guardó nada. Mira los números de ahora y tócalo otra vez.";
   const EST_NO_ESTA = "Ese estimado ya no está. Vuelve a la lista.";
   const EST_SIN_SENAL = "Sin señal: no se guardó. Vuelve a intentarlo cuando haya señal.";
-  // la propuesta de este estimado que el cliente ya tiene (mandada, elegida o firmada), con su precio; o null. La guardada no cambia sola
+  /* La propuesta de este estimado que el cliente ya tiene, con su precio; o null. La guardada no cambia sola. Si hay varias: la firmada,
+     luego la que él eligió en su portal (sigue «enviada», con su opción o su total aceptado) y luego la última que se mandó.
+     (v333) «cambio pedido» y «vencida» también las tiene; un borrador, una rechazada o la que no eligió, no. */
+  const PROP_NO_LA_TIENE = ["borrador", "no_elegida", "rechazada", "anulada"];
   function propuestaMandada(estimadoId) {
+    const peso = x => x.estado === "firmada" ? 2 : x.opcion_elegida_id || Number(x.total_aceptado) > 0 ? 1 : 0;
     const p = ((propData && propData.propuestas) || [])
-      .filter(x => x.estimado_id === estimadoId && (x.estado === "enviada" || x.estado === "firmada" || x.opcion_elegida_id))
-      .sort((a, b) => (b.estado === "firmada") - (a.estado === "firmada") || b.id - a.id)[0];
+      .filter(x => x.estimado_id === estimadoId && !PROP_NO_LA_TIENE.includes(x.estado || "borrador"))
+      .sort((a, b) => peso(b) - peso(a) || b.id - a.id)[0];
     if (!p) return null;
     const ops = ((propData && propData.opciones) || []).filter(o => o.propuesta_id === p.id && !o.es_addon && Number(o.precio) > 0)
       .sort((a, b) => (a.orden || 0) - (b.orden || 0));
-    const elegida = ops.find(o => o.id === p.opcion_elegida_id);
-    return { firmada: p.estado === "firmada", precio: (elegida ? [elegida] : ops).map(o => fmt(Number(o.precio))).join(" / ") };
+    const elegida = ops.find(o => o.id === p.opcion_elegida_id), aceptado = Number(p.total_aceptado);
+    // lo que el cliente tiene en la mano: si aceptó un total (con sus extras), ese
+    const precios = aceptado > 0 ? [aceptado] : (elegida ? [elegida] : ops).map(o => Number(o.precio));
+    const vencida = p.estado === "vencida" || (peso(p) < 2 && !!p.valida_hasta && String(p.valida_hasta).slice(0, 10) < hoyISO());
+    // quien: cómo sigue «la propuesta que ya…»
+    return { quien: ["mandaste", "eligió el cliente", "firmó el cliente"][peso(p)] + (vencida ? " (está vencida)" : ""),
+      precio: precios.map(x => fmt(x)).join(" / "), precios };
   }
+
+  /* ---------- (v333) «CONVERTIR» Y «AÑADIR», DE UNO EN UNO ----------
+     Entre el toque y la pregunta se espera a la red (las propuestas, la IA de los pagos): un segundo toque sacaba otra pregunta y, con las
+     dos aceptadas, dos obras. convEspera es el que está comprobando o preguntando: se suelta al contestar, si falla, y al cambiar de
+     pantalla o de estimado (entonces su pregunta ya no sale). convGuarda son los que ya dijeron que sí (estimado → su obra): esos no se
+     sueltan por cambiar de pantalla, porque se siguen guardando; ni se suma otro a la misma obra, que pisaría su contrato. */
+  const convGuarda = new Map();
+  // lo que dice el botón del estimado que está en la pantalla mientras no se puede tocar; "" si está libre
+  function convDice() {
+    const est = ((estData && estData.estimados) || []).find(x => x.id === estimadoActivo);
+    if (est && (convGuarda.has(est.id) || (est.proyecto_id && [...convGuarda.values()].includes(est.proyecto_id)))) return "Guardando…";
+    return convEspera && convEspera.id === estimadoActivo ? "Comprobando…" : "";
+  }
+  /* la pantalla pudo repintarse mientras tanto: se mira siempre el botón que hay ahora. Mientras dice otra cosa guarda su tamaño: con el
+     texto corto se encogía, la fila se corría y el segundo toque del dedo caía en el botón de al lado («Armar propuesta», «Pasarlo a…») */
+  function convPinta() {
+    const b = $("btn-est-convertir"), dice = convDice();
+    if (!b || (!dice && !b.disabled)) return;
+    if (!b.disabled) { const t = getComputedStyle(b); b.dataset.txt = b.textContent; b.style.minWidth = t.width; b.style.minHeight = t.height; }
+    b.disabled = !!dice;
+    b.textContent = dice || b.dataset.txt;
+    if (!dice) b.style.minWidth = b.style.minHeight = "";
+  }
+  // espera a la red con un tope: pasado, sigue como si hubiera fallado
+  const conTope = (promesa, ms, dice) => Promise.race([promesa, new Promise((_, no) => setTimeout(() => no(new Error(dice)), ms))]);
   let codosOcupado = false, codosListo = 0;
   async function codosCambia(est, usar, btn) {
     if (codosOcupado || Date.now() < codosListo || !(usuario && usuario.finanzas)) return;
@@ -14983,7 +15048,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       const mandada = propuestaMandada(est.id);
       const v = mandada || est.estado !== "borrador" ? vueltasDe(est, calcularEstimado(est)) : null;
       if (v && !v.igual) {
-        const antes = mandada ? `La propuesta que ya ${mandada.firmada ? "firmó el cliente" : "mandaste"}${mandada.precio ? ` es de ${mandada.precio} y` : ""} no cambia.` : "Este estimado ya no es un borrador.";
+        const antes = mandada ? `La propuesta que ya ${mandada.quien}${mandada.precio ? ` es de ${mandada.precio} y` : ""} no cambia.` : "Este estimado ya no es un borrador.";
         if (!await confirmar(`${antes} El bid pasa de ${fmt(usar ? v.fija : v.con)} a ${fmt(usar ? v.con : v.fija)}. ¿Cambiarlo?`, { si: "Cambiar" })) return;
       }
       let fila;
@@ -16159,6 +16224,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   }
 
   function pintarEstimadorEditor() {
+    if (convEspera && convEspera.id !== estimadoActivo) convEspera = null;   // (v333) se abrió otro estimado
     const est = (estData.estimados || []).find(x => x.id === estimadoActivo);
     if (!est) { estimadoActivo = null; pintarEstimadorLista(); return; }
     if (!est.estado) est.estado = "borrador";
@@ -17293,7 +17359,7 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
       const mandada = habia ? propuestaMandada(est.id) : null;
       if (habia && (est.resultado || mandada || otro)) {
         const pregunta = (est.resultado ? `Este estimado ya está marcado como «${(RESULTADOS[est.resultado] || {}).nom || est.resultado}» con ${fmt(bf)}.` : `Está congelado en ${fmt(bf)}.`)
-          + (mandada ? ` La propuesta que ya ${mandada.firmada ? "firmó el cliente" : "mandaste"}${mandada.precio ? ` es de ${mandada.precio} y` : ""} no cambia.` : "")
+          + (mandada ? ` La propuesta que ya ${mandada.quien}${mandada.precio ? ` es de ${mandada.precio} y` : ""} no cambia.` : "")
           + (otro ? ` La cuenta de hoy da ${fmt(hoy)}.` : "")
           + ` Si vuelve a borrador, ese número se borra y no se puede volver a poner a mano: vale lo que dé la cuenta${est.resultado ? ", también en el historial" : ""}. ¿Seguir?`;
         if (!await confirmar(pregunta, { si: "Volver a borrador" })) return;
@@ -17328,17 +17394,77 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
 
     /* (N34-B) Un BORRADOR con número guardado (se reabrió antes de que «Volver a borrador» lo borrara, o se marcó su resultado sin
        congelarlo) sigue convirtiéndose con ese número, como siempre. Si en la pantalla sale otro, la pregunta lo dice. */
-    const ojoFoto = fo => est.estado !== "borrador" || fo.recalculado || Math.abs(r2(c.bid) - r2(fo.bid)) < 0.01 ? ""
+    const ojoFoto = (est, c, fo) => est.estado !== "borrador" || fo.recalculado || Math.abs(r2(c.bid) - r2(fo.bid)) < 0.01 ? ""
       : `\n\nOjo: en la pantalla sale ${fmt(r2(c.bid))}, pero el contrato va con el número guardado de antes, ${fmt(r2(fo.bid))}. Si quieres el de la pantalla, cancela y toca «Congelar» primero.`;
+    /* (v333) El contrato va con el número de hoy (o el congelado), y la propuesta que el cliente ya tiene lleva el suyo: si las reglas
+       o los precios cambiaron desde que se mandó, no son el mismo. No se cambia nada: la pregunta dice los dos. leidas: si se acaban de
+       leer; si no se pudo, se mira con las de antes y se dice. */
+    const ojoMandada = (est, bid, que, leidas) => {
+      const m = propuestaMandada(est.id);
+      if (!m || !m.precios.length || m.precios.some(x => r2(x) === bid)) return leidas ? "" : "\n\nOjo: no se pudo comprobar si el cliente ya tiene una propuesta con otro precio.";
+      return `\n\nOjo: la propuesta que ya ${m.quien} es de ${m.precio}, pero ${que} va con ${fmt(bid)}.${leidas ? "" : " No se pudo comprobar si cambió después."}`;
+    };
+    // sus ensambles con cantidad, como puntos de alcance ("" si el ensamble ya no está)
+    const ensamblesDe = est => (estData.estEnsambles || []).filter(e => e.estimado_id === est.id && Number(e.cantidad) > 0)
+      .map(ee => { const ens = (estData.ensambles || []).find(x => x.id === ee.ensamble_id); return ens ? `${ens.nombre} (${ee.cantidad})` : ""; });
     const btnConv = $("btn-est-convertir");
-    if (btnConv && est.proyecto_id && proyectos().find(x => x.id === est.proyecto_id)) btnConv.addEventListener("click", async () => {
-      if (!await ceroDejaPasar()) return;
+    convPinta();   // si se repintó mientras comprobaba o guardaba, sigue diciéndolo
+    /* (v333) Todo lo que se espera va ANTES de preguntar, y después se mira el estimado de AHORA (pudo cambiar en la espera): de ese mismo,
+       sin esperar a nada más, salen la pregunta, el contrato, los pagos, los hitos, los puntos y la foto que se guarda. */
+    if (btnConv) btnConv.addEventListener("click", async () => {
+      if (convDice()) return;
+      const yo = convEspera = { id: est.id }, sigo = () => convEspera === yo;
+      let guardando = false, reloj;
+      const deAhora = () => {
+        const e = (estData.estimados || []).find(x => x.id === est.id);
+        if (e && e.estado !== "convertido") return e;
+        avisar(e ? EST_CAMBIO : EST_NO_ESTA, true); return null;
+      };
+      const obraDe = e => e.proyecto_id && proyectos().find(x => x.id === e.proyecto_id);
+      convPinta();
+      try {
+        if (!await ceroDejaPasar() || !sigo()) return;
+        // lo que el cliente tiene AHORA (pudo firmar con esta pantalla abierta); sin señal, o con mala, no se espera de más
+        let leidas = false, topeIA = 45000;
+        await conTope(traerPropuestas().then(() => { leidas = true; }), 3000, "lenta")
+          .catch(err => { if (err.message === "lenta") topeIA = 8000; });   // la pregunta lo dice, y a la IA tampoco se la espera tanto
+        if (!sigo()) return;
+        let e = deAhora();
+        if (!e) return;
+        // El reparto de los pagos: el de la propuesta, o el que decida la IA ahora
+        const plan = obraDe(e) ? null : planDePagos(e);
+        if (plan && !plan.dePropuesta && !plan.deIA) {
+          avisar("La IA está decidiendo el reparto de los pagos…");
+          const TARDE = "La IA no contestó a tiempo";
+          let ria = null, tarde = false;
+          // si contestó a tiempo vale, aunque el tope llegue mientras se guarda; si contesta después, ya no se guarda
+          try { await conTope(pedirRepartoIA(e, null, r => !tarde && sigo() && !!(ria = r)), topeIA, TARDE); }
+          catch (err) {
+            tarde = true;
+            if (!ria || err.message !== TARDE) {
+              ria = null;
+              if (!sigo() || !await confirmar(`${err.message}.\n\n¿Convierto con la regla de respaldo (${plan.pcts.join(" / ")})?`)) return;
+            }
+          }
+          if (!sigo() || !(e = deAhora())) return;
+          if (ria) e.reparto_ia = ria;
+        }
+        const c = calcularEstimado(e), obra = obraDe(e);
+        // ya dijo que sí: de aquí en adelante se guarda, aunque se cambie de pantalla
+        const guarda = () => { guardando = true; convGuarda.set(est.id, obra ? obra.id : null); if (sigo()) convEspera = null; convPinta();
+          // colgado y sin error, el botón no se suelta (haría otra obra): se dice qué hacer
+          reloj = setTimeout(() => avisar("Está tardando en guardar. Si no termina, recarga la página y mira si ya quedó guardado antes de repetirlo.", true), 20000); };
+        await (obra ? anadirA(e, c, obra, leidas, guarda) : convertir(e, c, leidas, guarda));
+      } catch (err) { avisar("No se pudo: " + ((err && err.message) || err), true); }
+      finally { clearTimeout(reloj); if (sigo()) convEspera = null; if (guardando) convGuarda.delete(est.id); convPinta(); }
+    });
+    const anadirA = async (est, c, proy, leidas, guarda) => {
       // Un trabajo añadido: se suma al proyecto que ya existe (contrato, horas, material,
       // un hito de pago único y sus puntos de alcance). No se crea otro proyecto.
-      const proy = proyectos().find(x => x.id === est.proyecto_id);
       // (23/09) con el número CONGELADO si lo hay: es el que se ofertó
-      const fo = fotoDe(est, c), bid = r2(fo.bid);
-      if (!await confirmar(`¿Añadir "${est.nombre}" al proyecto "${proy.nombre}"?\n\nSube el contrato en ${fmt(bid)}${fo.recalculado ? "" : " (el número congelado)"}, suma ${r2(fo.horas)} h y el material, y crea un hito de pago único por el añadido.${ojoFoto(fo)}`)) return;
+      const fo = fotoDe(est, c), bid = r2(fo.bid), foto = est.bid_final ? {} : fotoParaGuardar(est), puntos = ensamblesDe(est);
+      if (!await confirmar(`¿Añadir "${est.nombre}" al proyecto "${proy.nombre}"?\n\nSube el contrato en ${fmt(bid)}${fo.recalculado ? "" : " (el número congelado)"}, suma ${r2(fo.horas)} h y el material, y crea un hito de pago único por el añadido.${ojoFoto(est, c, fo)}${ojoMandada(est, bid, "lo añadido", leidas)}`)) return;
+      guarda();
       try {
         // el proyecto ya trae su dinero mapeado (contrato / presupuestoMateriales); null = sin fila de finanzas
         const hayFin = proy.contrato !== null && proy.contrato !== undefined;
@@ -17351,35 +17477,26 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         await DB.crearHito({ proyecto_id: proy.id, titulo: `Añadido — ${est.nombre}`, condicion: "Al completar el trabajo añadido", monto: bid, estado: "pendiente", orden: 90 });
         const puntosYa = (state.alcancePuntos || state.puntos || []).filter(x => x.proyecto_id === proy.id).length;
         let ordenA = puntosYa + 1;
-        const ensDelEstA = (estData.estEnsambles || []).filter(e => e.estimado_id === est.id && Number(e.cantidad) > 0);
-        for (const ee of ensDelEstA) {
-          const ens = (estData.ensambles || []).find(x => x.id === ee.ensamble_id);
-          if (ens) await DB.crearPunto({ proyecto_id: proy.id, texto: `${ens.nombre} (${ee.cantidad}) — añadido`, orden: ordenA++ });
-        }
+        for (const t of puntos) if (t) await DB.crearPunto({ proyecto_id: proy.id, texto: `${t} — añadido`, orden: ordenA++ });
+        let marcado = true;
         await DB.cambiarEstimado(est.id, Object.assign({ estado: "convertido",
-          resultado: est.resultado || "ganado", resultado_fecha: est.resultado_fecha || new Date().toISOString().slice(0, 10) },
-          est.bid_final ? {} : fotoParaGuardar(est))).catch(() => {});
+          resultado: est.resultado || "ganado", resultado_fecha: est.resultado_fecha || new Date().toISOString().slice(0, 10) }, foto)).catch(() => { marcado = false; });
         await recargar(proy.id);
         await recargarEstimador();
+        // ya se sumó, pero su botón sigue vivo: otro toque lo sumaría dos veces. (Si solo se perdió la respuesta, sí quedó marcado)
+        if (!marcado && ((estData.estimados || []).find(x => x.id === est.id) || {}).estado !== "convertido") avisar("Ya se sumó a la obra, pero el estimado no quedó marcado como convertido: no lo añadas otra vez.", true);
         avisar(`Añadido al proyecto ✓ — contrato ahora ${fmt(cambiosFin.contrato)}`);
       } catch (err) { avisar("No se pudo añadir: " + err.message, true); }
-    });
-    else if (btnConv) btnConv.addEventListener("click", async () => {
-      if (!await ceroDejaPasar()) return;
+    };
+    const convertir = async (est, c, leidas, guarda) => {
       // (23/09) con el número CONGELADO si lo hay: es el que se ofertó, no el de hoy
-      const fo = fotoDe(est, c), bid = r2(fo.bid), ret = retencionDe(est);
-      // El reparto de los pagos: el de la propuesta, o el que decida la IA ahora
-      let plan = planDePagos(est, fo);
-      if (!plan.dePropuesta && !plan.deIA) {
-        avisar("La IA está decidiendo el reparto de los pagos…");
-        try { await pedirRepartoIA(est, fo); plan = planDePagos(est, fo); }
-        catch (e) {
-          if (!await confirmar(`${e.message}.\n\n¿Convierto con la regla de respaldo (${plan.pcts.join(" / ")})?`)) return;
-        }
-      }
+      const fo = fotoDe(est, c), bid = r2(fo.bid), ret = retencionDe(est), plan = planDePagos(est, fo);
+      const foto = est.bid_final ? {} : fotoParaGuardar(est), puntos = ensamblesDe(est);
+      const secciones = puntos.length ? [] : [...new Set(c.items.map(i => (catalogoExacto(i.item) || {}).seccion).filter(Boolean))];
       const hitosN = hitosDePago(bid, ret, plan);
       const txtPagos = plan.pcts.length === 1 ? "un pago único al terminar" : `${plan.pcts.length} pagos (${plan.pcts.join(" / ")})`;
-      if (!await confirmar(`¿Convertir "${est.nombre}" en proyecto?\n\nSe crea con contrato ${fmt(bid)}${fo.recalculado ? "" : " (el número congelado)"}, horas estimadas, presupuesto de materiales, ${txtPagos}${ret ? " + la retención del " + Math.round(ret * 1000) / 10 + " % al cierre" : ""} y su alcance por puntos.\n\nPagos: ${plan.dePropuesta ? "los de la propuesta" : plan.deIA ? "los decidió la IA" : "regla de respaldo"}.${ojoFoto(fo)}`)) return;
+      if (!await confirmar(`¿Convertir "${est.nombre}" en proyecto?\n\nSe crea con contrato ${fmt(bid)}${fo.recalculado ? "" : " (el número congelado)"}, horas estimadas, presupuesto de materiales, ${txtPagos}${ret ? " + la retención del " + Math.round(ret * 1000) / 10 + " % al cierre" : ""} y su alcance por puntos.\n\nPagos: ${plan.dePropuesta ? "los de la propuesta" : plan.deIA ? "los decidió la IA" : "regla de respaldo"}.${ojoFoto(est, c, fo)}${ojoMandada(est, bid, "el contrato", leidas)}`)) return;
+      guarda();
       const idNuevo = est.nombre.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
         .slice(0, 30) + "-" + Math.random().toString(36).slice(2, 6);
       try {
@@ -17410,18 +17527,13 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         if (adjuntosDe(est).length && nAdj < adjuntosDe(est).length) avisar(`${adjuntosDe(est).length - nAdj} adjunto(s) no pasaron al proyecto: súbelos allí a mano`, true);
         for (const h of hitosN) await DB.crearHito(Object.assign({ proyecto_id: idNuevo, estado: "pendiente" }, h));
         // El alcance por puntos nace de los ensambles (o secciones)
-        const ensDelEst2 = (estData.estEnsambles || []).filter(e => e.estimado_id === est.id && Number(e.cantidad) > 0);
         // Un servicio es un trabajo de un día o dos: no lleva fases de obra ni
         // inspección final, así que tampoco esos puntos en el alcance
         const esServicio = est.modo === "servicio";
         let ordenP = 1;
-        if (ensDelEst2.length) {
-          for (const ee of ensDelEst2) {
-            const ens = (estData.ensambles || []).find(x => x.id === ee.ensamble_id);
-            if (ens) await DB.crearPunto({ proyecto_id: idNuevo, texto: `${ens.nombre} (${ee.cantidad})`, orden: ordenP++ });
-          }
+        if (puntos.length) {
+          for (const t of puntos) if (t) await DB.crearPunto({ proyecto_id: idNuevo, texto: t, orden: ordenP++ });
         } else if (!esServicio) {
-          const secciones = [...new Set(c.items.map(i => (catalogoExacto(i.item) || {}).seccion).filter(Boolean))];
           for (const s of secciones.slice(0, 8))
             await DB.crearPunto({ proyecto_id: idNuevo, texto: `Completar ${s.toLowerCase()}`, orden: ordenP++ });
         }
@@ -17429,13 +17541,12 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
         // El estimado queda enlazado a su proyecto: así «Escribir el alcance» sabe qué precio ofrecer
         // la FOTO del número: al convertir es cuando deja de moverse (E11)
         await DB.cambiarEstimado(est.id, Object.assign({ estado: "convertido", proyecto_id: idNuevo,
-          resultado: est.resultado || "ganado", resultado_fecha: est.resultado_fecha || new Date().toISOString().slice(0, 10) },
-          est.bid_final ? {} : fotoParaGuardar(est)));
+          resultado: est.resultado || "ganado", resultado_fecha: est.resultado_fecha || new Date().toISOString().slice(0, 10) }, foto));
         await recargar();
         avisar(`Proyecto creado ✓ — contrato ${fmt(bid)} con hitos, presupuestos y alcance`);
         irDetalle(idNuevo);
       } catch (err) { avisar("No se pudo convertir: " + err.message, true); }
-    });
+    };
   }
 
   // Vista previa del takeoff: OK / SIN MAPEO con decisiones
