@@ -107,8 +107,8 @@
 --   quitando el tope de la lectura, o el «tiempo y material», la 111; con
 --   las salidas en cualquier acción, con el presupuesto de material también
 --   para la cuenta del subcontratista (5200) o para la nula, o con la cuenta
---   nula en lo que se le da al «Dímelo», la 110. La 110 dice «omitido» en el
---   grupo si en el mes no hay un día sin horas.
+--   nula en lo que se le da al «Dímelo», la 110. (Si en el mes no hay un día
+--   sin horas, la 110 mueve el reloj al mes que viene: 2-ene-2027.)
 -- 14-dic-2026 (C-F29, tercera revisión; 113 pruebas: la 112 y la 113, con la
 --   misma marca 2026121403; en producción, los arreglos de la obra de ese
 --   día y del tope de la obra, rehechos). AL LEER LA BANDEJA, la tarjeta de
@@ -228,6 +228,23 @@
 --   configuración que se lee). Con la capa de antes fallan la 1, la 187 y de
 --   la 243 a la 263.
 --
+-- 2-ene-2027 (C-F67, sigue; las mismas 263; nada de la app cambia). CON EL MES
+--   ANTERIOR YA CERRADO DE VERDAD, lo normal en una base en uso, pasan todas:
+--   la 129, la 185, la 194 y la 211 salían en rojo, y se omitían la 35, 55,
+--   58, 124, 126, 134, 144, 156, 164 y 181 (y una parte de la 98). Ahora, si
+--   el día que necesitan cae en un mes cerrado, llevan el reloj a mitad del
+--   mes que viene dentro de su bloque (pg_temp.b17_mes_que_viene) y comprueban
+--   lo mismo. La 250 y la 255, igual. Y lo hacen también si el mes sigue
+--   abierto pero el banco ya está CONCILIADO hasta ese día (entre conciliar y
+--   cerrar, una base pasa por ahí cada mes): lo conciliado no se des-casa. Si
+--   el banco está conciliado a mitad de mes, el día de las pruebas es el
+--   siguiente al corte. La 96, la 106 y la 110 dejaban sin mirar una parte si
+--   la cuadrilla trabajó todos los días del mes: hacen lo mismo. La 185 mira
+--   el reverso de SU registro, no cualquiera de ese día; la 91 cuenta los
+--   renglones de SUS facturas, no los de las de verdad; la 7 mira los rojos
+--   del banco con su cargo ya importado (importarlo puede quitar uno). Y la 246
+--   comprueba también que el cargo que no cabía vale con la obra elegida.
+--
 -- Se pega en el SQL Editor DESPUÉS de c17-bandeja.sql (o, en el banco:
 --   PGPASSWORD=editor_sql psql -h 127.0.0.1 -p 5433 -U editor_sql -d <bd> -1 \
 --     -f docs/conta/c17-pruebas.sql).
@@ -264,9 +281,11 @@
 -- explicar es mayor que todo lo que hay por cobrar; y lo que depende de una
 -- factura mayor por cobrar la monta la propia prueba. Se corre también
 -- sobre la semilla de la fase 19 y sobre una Bandeja con 386 pendientes.
--- (Las que necesitan un día de hace cinco o trece días, o el lunes de esta
--- semana, se omiten —y lo dicen— los primeros días de un mes cuyo anterior
--- ya está cerrado.)
+-- (Las que necesitan un día de hace cinco o trece días, el lunes de esta
+-- semana, o el mes anterior abierto, mueven el reloj dentro de su bloque si
+-- ese día cae en un mes ya cerrado, o si el banco ya está conciliado hasta
+-- él: pg_temp.b17_mover_si_cerrado. Hasta el
+-- 2-ene-2027 se omitían, o salían en rojo, los primeros días del mes.)
 --
 -- LAS PRUEBAS
 --  1 el pegado: nada falta, las tablas, la vista, las funciones con su
@@ -630,8 +649,12 @@ select 'dueno', id::text from perfiles where rol = 'dueno' and coalesce(activo, 
 insert into _b17
 select 'otro', (select id::text from perfiles where rol <> 'dueno' and coalesce(activo, true) order by creado limit 1);
 insert into _b17 values ('banco', '1010');
--- el día de los movimientos de prueba: hace tres días o el día 1 del mes (un mes abierto, como c8 y c10)
-insert into _b17 values ('d', greatest(fn_fecha_miami(now()) - 3, date_trunc('month', fn_fecha_miami(now()))::date)::text);
+-- el día de los movimientos de prueba: hace tres días o el día 1 del mes (un mes abierto, como c8 y c10); y, si el banco ya está
+-- conciliado más acá (un corte a mitad de mes), el día después de ese corte, sin pasar de hoy (2-ene-2027)
+insert into _b17
+select 'd', least(fn_fecha_miami(now()),
+                  greatest(fn_fecha_miami(now()) - 3, date_trunc('month', fn_fecha_miami(now()))::date,
+                           (select max(c.fecha_corte) + 1 from conciliaciones c where c.cuenta = '1010' and c.estado = 'confirmada')))::text;
 insert into _b17 values ('hay_c10', (to_regprocedure('public.fn_jornal_pago(jsonb)') is not null)::text);
 grant select on _b17 to public;
 
@@ -1077,7 +1100,8 @@ begin
 end $$;
 -- UN DÍA DE HACE CINCO DÍAS (para un recibo con sus días en el libro), y si
 -- ese día está en un mes abierto (los cinco primeros días de un mes, con el
--- anterior ya cerrado, no: la prueba que lo necesita se omite y lo dice).
+-- anterior ya cerrado o ya conciliado, no: la prueba que lo necesita mueve el
+-- reloj dentro de su bloque, pg_temp.b17_mover_si_cerrado).
 create or replace function pg_temp.b17_viejo() returns date language sql as $$ select fn_fecha_miami(now()) - 5 $$;
 -- (2-ene-2027) Un mes que todavía no está en el calendario también vale: b17_montar lo abre en el bloque (hasta el de una semana
 -- después del día de las pruebas). Uno CERRADO, no.
@@ -1087,6 +1111,49 @@ $$;
 create or replace function pg_temp.b17_abierto(p_dia date) returns boolean language sql as $$
   select exists (select 1 from periodos p where p.tipo <> 'anio' and p_dia between p.desde and p.hasta and p.estado = 'abierto')
          or pg_temp.b17_por_abrir(p_dia)
+$$;
+-- (2-ene-2027) ¿El banco ya está conciliado, y confirmado, hasta ese día o más acá? Conciliar y cerrar son dos pasos: el mes puede
+-- seguir abierto. Lo de un día conciliado no se des-casa ni se deshace (c6, MX008), y con razón.
+create or replace function pg_temp.b17_conciliado(p_dia date) returns boolean language sql as $$
+  select exists (select 1 from conciliaciones c where c.cuenta = pg_temp.b17('banco') and c.estado = 'confirmada' and c.fecha_corte >= p_dia)
+$$;
+-- (2-ene-2027, C-F67) EL RELOJ, A MITAD DEL MES QUE VIENE. Varias pruebas fechan algo unos días (o unas semanas) antes del día de las
+-- pruebas, en un mes que tiene que estar ABIERTO. En una base en uso el mes anterior se cierra de verdad, y entonces eso caía en un
+-- mes cerrado: los primeros días del mes salían en rojo o se omitían (y la 185 y la 211, que parten de un cargo del mes ANTERIOR
+-- todavía abierto y lo cierran ellas, el mes entero). Ahora la prueba lleva el reloj al día 18 del mes que viene (el día de las
+-- pruebas, el 15): el mes anterior pasa a ser el de hoy, que no puede estar cerrado porque no ha terminado. El mes que viene, si no
+-- está en el calendario, lo abre b17_montar. Solo «ahora» cae ese día: cualquier otra hora es la suya (lo ya subido o registrado en
+-- la base no cambia de fecha). Como c16_fingir_hoy: se llama DENTRO del bloque de la prueba, ANTES de b17_montar, y su MXT00 devuelve
+-- la función y el día de las pruebas como estaban. (Si el banco está conciliado hasta los últimos días de este mes, un mes más: la
+-- última semana del mes anterior queda siempre sin conciliar.) Las variables que salen de b17_d() o de «hoy» hay que volver a calcularlas.
+create or replace function pg_temp.b17_mes_que_viene() returns void language plpgsql as $$
+declare
+  v_corte date := (select max(c.fecha_corte) from conciliaciones c where c.cuenta = pg_temp.b17('banco') and c.estado = 'confirmada');
+  v_hoy   date := (date_trunc('month', greatest(fn_fecha_miami(now()), v_corte + 7)) + interval '1 month')::date + 17;
+begin
+  perform pg_temp.b17_ser('editor');
+  execute format($f$
+    create or replace function public.fn_fecha_miami(t timestamptz) returns date
+    language sql stable
+    set search_path = public, pg_temp
+    as $b$ select case when t between now() and clock_timestamp() then %L::date else (t at time zone 'America/New_York')::date end $b$
+  $f$, v_hoy);
+  update _b17 set v = (v_hoy - 3)::text where k = 'd';
+end $$;
+-- Lo mismo, solo si ese día no está en un mes abierto, o si el banco ya está conciliado hasta él. Devuelve si lo movió.
+create or replace function pg_temp.b17_mover_si_cerrado(p_dia date) returns boolean language plpgsql as $$
+begin
+  if pg_temp.b17_abierto(p_dia) and not pg_temp.b17_conciliado(p_dia) then
+    return false;
+  end if;
+  perform pg_temp.b17_mes_que_viene();
+  return true;
+end $$;
+-- El último día del mes, hasta el de las pruebas, sin horas de la cuadrilla de verdad (nulo si no hay ninguno).
+create or replace function pg_temp.b17_dia_sin_horas() returns date language sql as $$
+  select max(g::date)
+    from generate_series(date_trunc('month', pg_temp.b17_d())::date, pg_temp.b17_d(), interval '1 day') g
+   where not exists (select 1 from horas h where h.fecha = g::date and coalesce(h.horas, 0) > 0)
 $$;
 -- ¿el mes de ese día está en el libro (abierto o cerrado, no en la apertura), o lo abre b17_montar?
 create or replace function pg_temp.b17_mes_hay(p_dia date) returns boolean language sql as $$
@@ -1378,7 +1445,7 @@ end $$;
 -- 7. Un gasto con su obra.
 do $$
 declare
-  v_obt text; m uuid; r jsonb;
+  v_obt text; m uuid; r jsonb; v_antes text;
   v_nom text := 'un gasto con su obra: «Así es» lo registra por la puerta de c6 (el banco y el material a su obra), queda el rastro, el movimiento sale de la Bandeja y el control del banco sigue como estaba';
   v_esp text := 'hecho | 5100 245.37 b17-prueba-a + el banco −245.37 | rastro: gasto recomendacion | casado | el banco, igual';
 begin
@@ -1386,6 +1453,9 @@ begin
   begin
     perform pg_temp.b17_montar();
     m := pg_temp.b17_mov('B17-7A', -245.37, 'BDIECISIETE FERRETERIA 123 OCALA FL');
+    -- (2-ene-2027: los rojos, con el cargo ya importado y antes de registrarlo. Si los archivos del banco no llegaban al fin del mes
+    -- pasado, c6 lo tiene en rojo, y el archivo de este cargo, que llega más acá, lo quita: eso no es cosa del gasto)
+    v_antes := pg_temp.b17_rojos();
     r := pg_temp.b17_hacer(m, 'gasto', '{"cuenta":"5100","proyecto_id":"b17-prueba-a"}');
     v_obt := format('%s | %s | rastro: %s | %s | el banco, %s',
       case when (r->>'hecho')::boolean then 'hecho' else 'NO: ' || coalesce(r->>'por_que', '') end,
@@ -1394,7 +1464,7 @@ begin
          from asiento_lineas l where l.asiento_id = (r->>'asiento_id')::uuid),
       (select h.accion || ' ' || h.fuente from bandeja_hechos h where h.id = (r->>'hecho_id')::uuid),
       (select mb.estado from movimientos_banco mb where mb.id = m),
-      case when pg_temp.b17_rojos() = pg_temp.b17('rojos_antes') then 'igual' else 'CAMBIÓ: ' || pg_temp.b17_rojos() end);
+      case when pg_temp.b17_rojos() = v_antes then 'igual' else 'CAMBIÓ: ' || v_antes || ' → ' || pg_temp.b17_rojos() end);
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -2633,11 +2703,8 @@ declare
                 'otra pasada de la rutina: tampoco';
 begin
   if pg_temp.b17_omitir(35, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_abierto(v_viejo) then
-    insert into _pruebas values (35, v_nom, v_esp, 'omitida: un recibo de hace cinco días cae en un mes cerrado (los primeros días del mes): corre otro día', null);
-    return;
-  end if;
   begin
+    if pg_temp.b17_mover_si_cerrado(v_viejo) then v_viejo := pg_temp.b17_viejo(); end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
     m := pg_temp.b17_mov('B17-35A', -77.31, 'ZZ BDIECISIETE MADERAS 0042 OCALA FL', null, '2100-9917');
@@ -3615,11 +3682,11 @@ begin
   -- (el pago, de lunes a miércoles de esta semana: paga la semana anterior, que ya terminó —como c10-pruebas—)
   v_lunes := pg_temp.b17_d() - (extract(isodow from pg_temp.b17_d())::int - 1);
   v_ds := least(pg_temp.b17_d(), v_lunes + 2);
-  if not pg_temp.b17_abierto(v_ds) then
-    insert into _pruebas values (55, v_nom, v_esp, format('omitida: el pago de prueba iría con fecha %s, en un mes que no está abierto: corre otro día', v_ds), null);
-    return;
-  end if;
   begin
+    if pg_temp.b17_mover_si_cerrado(v_ds) then
+      v_lunes := pg_temp.b17_d() - (extract(isodow from pg_temp.b17_d())::int - 1);
+      v_ds := least(pg_temp.b17_d(), v_lunes + 2);
+    end if;
     perform pg_temp.b17_montar();
     -- una persona de la cuadrilla de prueba, con su tarifa y sus horas de la semana pasada (12 h a 25.00 = 300.00)
     if exists (select 1 from information_schema.columns where table_schema = 'auth' and table_name = 'users' and column_name = 'raw_user_meta_data') then
@@ -3828,11 +3895,8 @@ declare
                 'con otra factura por ese mismo monto: no se recomienda, dice las dos lecturas';
 begin
   if pg_temp.b17_omitir(58, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_abierto(v_ff) then
-    insert into _pruebas values (58, v_nom, v_esp, 'omitida: un cobro anotado hace doce días cae en un mes cerrado (los primeros días del mes): corre otro día', null);
-    return;
-  end if;
   begin
+    if pg_temp.b17_mover_si_cerrado(v_ff) then v_ff := fn_fecha_miami(now()) - 13; v_fc := fn_fecha_miami(now()) - 12; end if;
     perform pg_temp.b17_montar();
     insert into facturas (id, proyecto_id, num, fecha, monto, retencion, pagada) overriding system value
     values (-1700581, 'b17-prueba-a', 'B17-58A', v_ff, 1500.37, 0, false),
@@ -6406,14 +6470,18 @@ begin
                  then ', ningún cargo registrado' else ', ALGO MÁS CAMBIÓ' end;
     r := fn_bandeja_solo_programado();
     e := e || ' | otra vez: ' || r::text;
-    -- (5) Y CON «ENTRA SOLO» ENCENDIDO la tarea corre como siempre y conserva lo escrito
+    -- (5) Y CON «ENTRA SOLO» ENCENDIDO la tarea corre como siempre y conserva lo escrito: todo (en una base en uso la rutina también
+    -- deja renglones de sus facturas de verdad), y de las de la prueba, sus dos renglones
+    x := (select g.solo_ultimo->'cobradas' from bandeja_config g where g.id = 1);
     perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
     update bandeja_config set solo = true where id = 1;
     perform set_config('mx_bandeja.escribe', '', true);
     r := fn_bandeja_solo_programado();
-    f := case when r->>'encendido' = 'true' and not (r ? 'error') and (select g.solo_ultimo ? 'el' and g.solo_ultimo ? 'registrados' from bandeja_config g where g.id = 1)
+    f := case when r->>'encendido' = 'true' and not (r ? 'error') and (select g.solo_ultimo ? 'el' and g.solo_ultimo ? 'registrados' and g.solo_ultimo->'cobradas' @> x
+                                                                                      from bandeja_config g where g.id = 1)
               then 'corre y conserva lo escrito (' else 'NO: ' || left(r::text, 200) || ' (' end
-         || (select jsonb_array_length(g.solo_ultimo->'cobradas') from bandeja_config g where g.id = 1) || ' renglones)';
+         || (select count(*) from bandeja_config g cross join lateral jsonb_array_elements(g.solo_ultimo->'cobradas') y
+              where g.id = 1 and y->>'id' like '-17009%') || ' renglones)';
     -- (6) el hito que se quedó atrás (la factura ya estaba marcada): también queda escrito
     perform pg_temp.b17_factura_hito(-1700914, 'B17-91D', 'b17-prueba-a', 640.15, -1700914);
     perform pg_temp.b17_ser('dueno');
@@ -6844,16 +6912,17 @@ declare
   v_nom text := 'UN GRUPO SIGUE CON «LA DEL DÍA DE CADA UNO» AUNQUE A UNA DE SUS COMPRAS NO SE LE PROPONGA (C-F29, revisión). Con la primera versión, bastaba con que a UNA compra de una tienda de material no se le propusiera la obra de ese día (aquí, una que se repite cada mes por el mismo monto) para que el grupo entero dejara de ofrecer «la del día de cada uno» y su texto diera, para todas, una razón que era de una sola. Ahora: el grupo la sigue ofreciendo, su texto dice que una se queda, la tarjeta de esa dice por qué (obra_no) y las demás traen su obra; decidido con «la del día», las compras del día entran con su obra y esa se queda, pide su obra y dice por qué. Y lo que dice el grupo en cada caso (a todos les falta, a todos no se les propone, a unos sí y a otros no)';
 begin
   -- (un día de este mes sin horas de verdad, para que las compras del día se puedan registrar con la obra de la prueba)
-  select max(g::date) into v_d
-    from generate_series(date_trunc('month', pg_temp.b17_d())::date, pg_temp.b17_d(), interval '1 day') g
-   where not exists (select 1 from horas h where h.fecha = g::date and coalesce(h.horas, 0) > 0);
   v_esp := 'la compra que se repite cada mes: sin obra, y dice por qué | las otras tres: con la obra de ese día | '
            'su grupo: sigue con «la del día de cada uno», dice que una se queda y su tarjeta dice por qué | '
-           || case when v_d is null then 'decidido con «la del día»: omitido (este mes no hay un día sin horas de la cuadrilla)'
-                   else 'decidido con «la del día»: entran las tres con su obra; la otra se queda, pide su obra y dice por qué' end
-           || ' | lo que dice el grupo: a todos les falta, a todos no se les propone, a unos sí y a otros no';
+           'decidido con «la del día»: entran las tres con su obra; la otra se queda, pide su obra y dice por qué'
+           ' | lo que dice el grupo: a todos les falta, a todos no se les propone, a unos sí y a otros no';
   if pg_temp.b17_omitir(96, v_nom, v_esp) then return; end if;
   begin
+    v_d := pg_temp.b17_dia_sin_horas();
+    if v_d is null then   -- (la cuadrilla trabajó todos los días de este mes: en el que viene todavía no hay horas)
+      perform pg_temp.b17_mes_que_viene();
+      v_d := pg_temp.b17_dia_sin_horas();
+    end if;
     perform pg_temp.b17_montar();
     -- la cuadrilla, en UNA sola obra el día de la compra que se repite y el de las otras tres
     perform pg_temp.b17_hora(-1700961, c_h, 'b17-prueba-a', 6);
@@ -7009,10 +7078,10 @@ begin
   v_esp := 'lo que me dijiste, «Material»: con la obra de ese día | lo que me dijiste, «es mío»: sin la obra de ese día, ni al «Dímelo» | '
            'su grupo: sin la obra del día en la lista, dice por qué y no ofrece «la del día de cada uno» | '
            'el grupo decidido como «Material»: ninguno entra, piden su obra y dicen por qué | '
-           || case when pg_temp.b17_abierto(v_t0) then 'lo contestado en la Bandeja, sin el libro a la vista: sin obra, y dice por qué'
-                   else 'lo contestado en la Bandeja: omitido (el día de antes está en un mes cerrado)' end;
+           'lo contestado en la Bandeja, sin el libro a la vista: sin obra, y dice por qué';
   if pg_temp.b17_omitir(98, v_nom, v_esp) then return; end if;
   begin
+    if pg_temp.b17_mover_si_cerrado(v_t0) then v_t0 := pg_temp.b17_d() - 1; end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_hora(-1700981, date '2099-10-05', 'b17-prueba-a', 6);
     perform pg_temp.b17_hora(-1700982, date '2099-10-12', 'b17-prueba-a', 6);
@@ -7058,28 +7127,24 @@ begin
               else 'NO: ' || left(r::text, 700) || pg_temp.b17_vueltas('el grupo', r) end;
     -- (2) LO CONTESTADO EN LA BANDEJA como algo tuyo, sin que el libro lo enseñe: después, doce cargos de otro comercio con la misma
     -- palabra (los últimos del libro con ella, que es lo que mira esta parte del libro)
-    if not pg_temp.b17_abierto(v_t0) then
-      e := 'omitido (el día de antes está en un mes cerrado)';
-    else
-      t0 := pg_temp.b17_mov('B17-98T0', -55.98, 'BDIECISIETE TIENDITA 9800', null, null, v_t0);
-      perform pg_temp.b17_hacer(t0, 'personal', '{}');
-      for i in 1 .. 12 loop
-        perform pg_temp.b17_hacer(pg_temp.b17_mov('B17-98L' || i, -(20 + i * 1.03)::numeric(14,2), 'BDIECISIETE LIMPIEZA 98' || lpad(i::text, 2, '0'),
-                                                  null, null, pg_temp.b17_d()),
-                                  'gasto', '{"cuenta": "6100"}');
-      end loop;
-      tA := pg_temp.b17_mov('B17-98TA', -95.98, 'BDIECISIETE TIENDITA 9801', null, null, date '2099-10-26');
-      insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
-      values (tA, 'edgar', '{"lineas": [{"cuenta": "5100"}], "motivo": "c17-pruebas", "confianza": 0.9}', 'pendiente');
-      e := case when exists (select 1 from bandeja_memoria bm where bm.clave = 'C:BDIECISIETE TIENDITA')
-                then 'NO: quedó recordado' || coalesce((select ' (' || bm.texto || ')' from bandeja_memoria bm where bm.clave = 'C:BDIECISIETE TIENDITA'), '')
-                when (select mb.estado from movimientos_banco mb where mb.id = t0) <> 'casado'
-                then 'NO: lo de antes no se registró'
-                else pg_temp.b17_94(pg_temp.b17_rec(tA), 'lo que ya se registró de «BDIECISIETE TIENDITA» no iba a una obra') end;
-      e := case when e = 'sin obra, y dice por qué' then 'sin el libro a la vista: sin obra, y dice por qué' else e end;
-    end if;
+    t0 := pg_temp.b17_mov('B17-98T0', -55.98, 'BDIECISIETE TIENDITA 9800', null, null, v_t0);
+    perform pg_temp.b17_hacer(t0, 'personal', '{}');
+    for i in 1 .. 12 loop
+      perform pg_temp.b17_hacer(pg_temp.b17_mov('B17-98L' || i, -(20 + i * 1.03)::numeric(14,2), 'BDIECISIETE LIMPIEZA 98' || lpad(i::text, 2, '0'),
+                                                null, null, pg_temp.b17_d()),
+                                'gasto', '{"cuenta": "6100"}');
+    end loop;
+    tA := pg_temp.b17_mov('B17-98TA', -95.98, 'BDIECISIETE TIENDITA 9801', null, null, date '2099-10-26');
+    insert into contador_propuestas (movimiento_id, fuente, propuesta, estado)
+    values (tA, 'edgar', '{"lineas": [{"cuenta": "5100"}], "motivo": "c17-pruebas", "confianza": 0.9}', 'pendiente');
+    e := case when exists (select 1 from bandeja_memoria bm where bm.clave = 'C:BDIECISIETE TIENDITA')
+              then 'NO: quedó recordado' || coalesce((select ' (' || bm.texto || ')' from bandeja_memoria bm where bm.clave = 'C:BDIECISIETE TIENDITA'), '')
+              when (select mb.estado from movimientos_banco mb where mb.id = t0) <> 'casado'
+              then 'NO: lo de antes no se registró'
+              else pg_temp.b17_94(pg_temp.b17_rec(tA), 'lo que ya se registró de «BDIECISIETE TIENDITA» no iba a una obra') end;
+    e := case when e = 'sin obra, y dice por qué' then 'sin el libro a la vista: sin obra, y dice por qué' else e end;
     v_obt := format('lo que me dijiste, «Material»: %s | lo que me dijiste, «es mío»: %s | su grupo: %s | el grupo decidido como «Material»: %s | '
-                    'lo contestado en la Bandeja%s', a, b, c, d, case when e like 'omitido%' then ': ' || e else ', ' || e end);
+                    'lo contestado en la Bandeja, %s', a, b, c, d, e);
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -7617,15 +7682,16 @@ declare
   mBig uuid; m1 uuid; m2 uuid; m3 uuid; l jsonb; gr jsonb; t jsonb; r jsonb;
   v_nom text := 'EL GRUPO Y EL TOPE DE SENSATEZ (C-F30): una tienda de material con cuatro cargos el mismo día, con la cuadrilla en una obra chica (contrato de 350.00): uno de miles y tres chicos que caben uno a uno pero no los tres. La lista del grupo dice, compra por compra, que al de miles no se le propone esa obra (y por qué) y a los chicos sí; decidido con «la del día de cada uno», entran solo los que caben contando lo que acaba de entrar en esa llamada (dos de los tres chicos); los otros dos se quedan, piden su obra y dicen por qué. Repartir entre obras no se decide por grupo';
 begin
-  select max(g::date) into v_d
-    from generate_series(date_trunc('month', pg_temp.b17_d())::date, pg_temp.b17_d(), interval '1 day') g
-   where not exists (select 1 from horas h where h.fecha = g::date and coalesce(h.horas, 0) > 0);
   v_esp := 'la lista del grupo: al de miles no le propone la obra de ese día y dice por qué; a los chicos, sí | '
-           || case when v_d is null then 'decidido con «la del día»: omitido (este mes no hay un día sin horas de la cuadrilla)'
-                   else 'decidido con «la del día»: entran dos chicos con su obra; el de miles y el tercero se quedan, piden su obra y dicen por qué' end
-           || ' | repartir entre obras, por grupo: 22023';
+           'decidido con «la del día»: entran dos chicos con su obra; el de miles y el tercero se quedan, piden su obra y dicen por qué'
+           ' | repartir entre obras, por grupo: 22023';
   if pg_temp.b17_omitir(106, v_nom, v_esp) then return; end if;
   begin
+    v_d := pg_temp.b17_dia_sin_horas();
+    if v_d is null then   -- (la cuadrilla trabajó todos los días de este mes: en el que viene todavía no hay horas)
+      perform pg_temp.b17_mes_que_viene();
+      v_d := pg_temp.b17_dia_sin_horas();
+    end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_obra('b17-prueba-a', 'B17 PRUEBA Obra A', 350.00);
     perform pg_temp.b17_hora(-1701061, coalesce(v_d, date '2099-07-20'), 'b17-prueba-a', 6);
@@ -7901,18 +7967,19 @@ declare
   mE uuid; mA uuid; mR uuid; mB uuid; mS uuid; rE jsonb; rA jsonb; rR jsonb; r jsonb; l jsonb; kE jsonb; kS jsonb;
   v_nom text := 'EL PAGO A UN SUBCONTRATISTA Y EL TOPE DE SENSATEZ (C-F30, revisión): un Zelle a un subcontratista no es material. Con la primera versión se comparaba con el presupuesto de MATERIAL de la obra (sin contrato en su ficha): se quedaba sin su obra, la tarjeta le ofrecía «Material en bodega» y, con «Así es», el pago iba a la bodega, sin obra y sin el nombre del subcontratista para el 1099; y el grupo lo dejaba esperando. Ahora el pago a un subcontratista solo se compara con el CONTRATO, y si no cabe pide su obra sin ofrecer repartirlo ni la bodega (esas salidas son de una compra; la bodega, solo del material)';
 begin
-  select max(g::date) into v_d
-    from generate_series(date_trunc('month', pg_temp.b17_d())::date, pg_temp.b17_d(), interval '1 day') g
-   where not exists (select 1 from horas h where h.fecha = g::date and coalesce(h.horas, 0) > 0);
   v_esp := 'el Zelle al subcontratista en la obra sin contrato y con presupuesto de material: con su obra | '
            'en la obra chica: sin obra, dice por qué, sin repartirlo ni la bodega | '
-           || case when v_d is null then 'decidido el grupo como pagos a un subcontratista: omitido (este mes no hay un día sin horas de la cuadrilla)'
-                   else 'decidido el grupo como pagos a un subcontratista: entra el de la obra E, con su obra; el de la obra chica se queda, pide su obra y dice por qué' end
-           || ' | un gasto de obra que no es material: repartirlo, sin la bodega | '
+           'decidido el grupo como pagos a un subcontratista: entra el de la obra E, con su obra; el de la obra chica se queda, pide su obra y dice por qué'
+           ' | un gasto de obra que no es material: repartirlo, sin la bodega | '
            'la función: el material (51xx), también con el presupuesto de material; el pago a un subcontratista, otra cuenta de obra y lo que no se sabe qué es, solo con el contrato | '
            'a la IA del «Dímelo», lo más estricto: el Zelle de miles sin la obra E (como si fuera material); uno chico, con ella';
   if pg_temp.b17_omitir(110, v_nom, v_esp) then return; end if;
   begin
+    v_d := pg_temp.b17_dia_sin_horas();
+    if v_d is null then   -- (la cuadrilla trabajó todos los días de este mes: en el que viene todavía no hay horas)
+      perform pg_temp.b17_mes_que_viene();
+      v_d := pg_temp.b17_dia_sin_horas();
+    end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_obra('b17-prueba-a', 'B17 PRUEBA Obra A', 350.00);
     perform pg_temp.b17_obra('b17-prueba-e', 'B17 PRUEBA Obra E', null, 1000.00);
@@ -9404,11 +9471,8 @@ declare
                 'un recibo aparte: el banco lo ve dos veces, 1 espera arriba | «es su recibo»: una vez, 1:b17-prueba-a, el anotado vuelve a pendiente/sin_foto';
 begin
   if pg_temp.b17_omitir(124, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_abierto(v_viejo) then
-    insert into _pruebas values (124, v_nom, v_esp, 'omitida: un recibo de hace cinco días cae en un mes cerrado (los primeros días del mes): corre otro día', null);
-    return;
-  end if;
   begin
+    if pg_temp.b17_mover_si_cerrado(v_viejo) then v_viejo := pg_temp.b17_viejo(); end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
     perform pg_temp.b17_sf(-1701241, 'b17-prueba-a', 81.19, 'ZZ BDIECISIETE SUPPLY');
@@ -9528,11 +9592,8 @@ declare
                 'dentro de una conciliación confirmada: 1, conciliada | la rutina: ninguno entra solo';
 begin
   if pg_temp.b17_omitir(126, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_abierto(v_corte) then
-    insert into _pruebas values (126, v_nom, v_esp, 'omitida: la conciliación de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado (los cinco primeros días de un mes, con el anterior ya cerrado): corre otro día', null);
-    return;
-  end if;
   begin
+    if pg_temp.b17_mover_si_cerrado(v_corte) then v_corte := pg_temp.b17_d() - 2; end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
     -- la obra que se llama como la marca del conector (recibos.proyecto_id apunta a proyectos: en la base de verdad esa fila existe): no cuenta como obra
@@ -9748,6 +9809,7 @@ declare
 begin
   if pg_temp.b17_omitir(129, v_nom, v_esp) then return; end if;
   begin
+    if pg_temp.b17_mover_si_cerrado(v_d - 8) then v_d := pg_temp.b17_d(); end if;   -- (más abajo, un cargo de ocho días antes)
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
     m1 := pg_temp.b17_mov('B17-129A', -77.31, 'ZZ BDIECISIETE SUPPLY 0042 OCALA FL', null, '2100-9917');
@@ -10027,11 +10089,8 @@ declare
                 'la suya hasta el día del cargo, sin confirmar: 1:unico';
 begin
   if pg_temp.b17_omitir(134, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_abierto(v_corte) then
-    insert into _pruebas values (134, v_nom, v_esp, 'omitida: la conciliación de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado (los cinco primeros días de un mes, con el anterior ya cerrado): corre otro día', null);
-    return;
-  end if;
   begin
+    if pg_temp.b17_mover_si_cerrado(v_corte) then v_d := pg_temp.b17_d(); v_corte := pg_temp.b17_d() - 2; end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
     insert into cuentas (codigo, nombre, nombre_en, tipo, saldo_normal, imputable, regla_obra, regla_cost_code)
@@ -10911,11 +10970,11 @@ declare
                 'y así queda';
 begin
   if pg_temp.b17_omitir(144, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_abierto(v_corte) then
-    insert into _pruebas values (144, v_nom, v_esp, 'omitida: la conciliación de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado: corre otro día', null);
-    return;
-  end if;
   begin
+    -- (el cargo del mes anterior se registra con ese mes todavía abierto, y el mes se cierra después, aquí)
+    if pg_temp.b17_mover_si_cerrado(v_pm) then
+      v_d := pg_temp.b17_d(); v_corte := pg_temp.b17_d() - 2; v_pm := date_trunc('month', pg_temp.b17_d())::date - 6;
+    end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
     -- (23-dic, revisión) EL CARGO DE UN MES YA CERRADO: aparte, y se deshace antes de lo demás (la conciliación de abajo los tapaba)
@@ -11796,11 +11855,8 @@ declare
                 '(d) con algo exacto, la devolución, el aporte y el otro ingreso: frenan con su «Ojo», ya no como una suposición | (e) la devolución sin nada exacto: la suposición de siempre';
 begin
   if pg_temp.b17_omitir(156, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_abierto(v_dep) then
-    insert into _pruebas values (156, v_nom, v_esp, 'omitida: el depósito de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado (los cinco primeros días de un mes, con el anterior ya cerrado): corre otro día', null);
-    return;
-  end if;
   begin
+    if pg_temp.b17_mover_si_cerrado(v_dep) then v_d := pg_temp.b17_d(); v_dep := pg_temp.b17_d() - 2; end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_factura_el(-1701561, 'B17-156A', 'b17-prueba-a', 9000.56, v_dep);
     m0 := pg_temp.b17_mov('B17-156-0', 100.56, 'Zelle payment from ZZ INQUILINO ONCE 15600000000', null, null, v_dep);
@@ -11901,11 +11957,8 @@ declare
                 '(c) la cobrada, la que está en borrador, la anulada y otro monto: no frenan | (d) una factura de antes del corte: frena y lo dice';
 begin
   if pg_temp.b17_omitir(181, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_abierto(v_dep) then
-    insert into _pruebas values (181, v_nom, v_esp, 'omitida: el depósito de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado (los cinco primeros días de un mes, con el anterior ya cerrado): corre otro día', null);
-    return;
-  end if;
   begin
+    if pg_temp.b17_mover_si_cerrado(v_dep) then v_dep := pg_temp.b17_d() - 2; end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_factura_el(-1701811, 'B17-181A', 'b17-prueba-a', 9000.74, v_dep);
     m0 := pg_temp.b17_mov('B17-181-0', 100.74, 'Zelle payment from ZZ INQUILINO ONCE 17400000000', null, null, v_dep);
@@ -12590,11 +12643,8 @@ declare
                 'leído y con su porqué: entra, y la factura sigue por cobrar';
 begin
   if pg_temp.b17_omitir(164, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_abierto(v_dep) then
-    insert into _pruebas values (164, v_nom, v_esp, 'omitida: el depósito de la prueba (dos días antes del día de las pruebas) cae en un mes cerrado (los cinco primeros días de un mes, con el anterior ya cerrado): corre otro día', null);
-    return;
-  end if;
   begin
+    if pg_temp.b17_mover_si_cerrado(v_dep) then v_d := pg_temp.b17_d(); v_dep := pg_temp.b17_d() - 2; end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_factura_el(-1701641, 'B17-164A', 'b17-prueba-a', 9000.64, v_dep);
     m := pg_temp.b17_mov('B17-164A', 612.64, 'Zelle payment from ZZ VECINO SETENTA 16400000001', null, null, v_dep);
@@ -12884,11 +12934,12 @@ declare
                 'con qué fecha quedará | «Así es»: registrado con su gasto, con la fecha del primer día abierto, y lo dice';
 begin
   if pg_temp.b17_omitir(168, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_mes_hay(v_c) then
-    insert into _pruebas values (168, v_nom, v_esp, 'omitida: el mes anterior al del día de las pruebas no está en el libro: corre otro mes', null);
-    return;
-  end if;
   begin
+    -- (un mes cerrado vale: el cargo es de un mes ya cerrado. Solo hace falta que esté en el libro)
+    if not pg_temp.b17_mes_hay(v_c) then
+      perform pg_temp.b17_mes_que_viene();
+      v_c := date_trunc('month', pg_temp.b17_d())::date - 6;
+    end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
     perform pg_temp.b17_sf_casilla(true);
@@ -13280,7 +13331,7 @@ end $$;
 -- 185. (23-dic, revisión) «ES EL QUE YA REGISTRÉ» CON AQUEL REGISTRO EN UN MES CERRADO: LA CONFIRMACIÓN DICE LA FECHA.
 do $$
 declare
-  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; rec jsonb; rec2 jsonb; r jsonb; v_c date := date_trunc('month', pg_temp.b17_d())::date - 6; v_ab date; v_n bigint;
+  v_obt text; m1 uuid; m2 uuid; m3 uuid; m4 uuid; rec jsonb; rec2 jsonb; r jsonb; v_c date := date_trunc('month', pg_temp.b17_d())::date - 6; v_ab date; v_n bigint; v_a0 uuid;
   c_conf constant text := 'Aquel registro no dice lo mismo que el gasto. Voy a deshacer el registro de ese cargo y a registrarlo otra vez con lo del gasto (B17 PRUEBA Obra A, «Material»). Lo de antes queda anulado y escrito.';
   v_frase text;
   v_nom text := '(23-dic, revisión) «ES EL QUE YA REGISTRÉ» Y EL MES DE AQUEL REGISTRO YA CERRÓ: un cargo pendiente cuyo gasto de Operaciones cuadra también con otro cargo ya registrado, de un mes que ya está cerrado y que no dice lo mismo que el gasto (otra obra). Su botón deshace aquel registro y lo registra otra vez con lo del gasto: las dos cosas quedan con la fecha del primer día abierto, y la confirmación no lo decía (las demás de la tarjeta sí). Ahora lo dice, con el día; el toque hace lo que dice (el reverso y el registro nuevo, con esa fecha). Con aquel registro en un mes abierto, la confirmación sigue como estaba';
@@ -13288,16 +13339,15 @@ declare
                 '+2 asientos, los dos con la fecha del primer día abierto | con el mes abierto: la confirmación de siempre';
 begin
   if pg_temp.b17_omitir(185, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_mes_hay(v_c) then
-    insert into _pruebas values (185, v_nom, v_esp, 'omitida: el mes anterior al del día de las pruebas no está en el libro: corre otro mes', null);
-    return;
-  end if;
   begin
+    -- (aquel registro se hace con su mes todavía abierto, y el mes se cierra después, aquí)
+    if pg_temp.b17_mover_si_cerrado(v_c) then v_c := date_trunc('month', pg_temp.b17_d())::date - 6; end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
     perform pg_temp.b17_sf_casilla(true);
     -- el cargo ya registrado, del mes pasado, a OTRA obra (no dice lo mismo que el gasto); y el pendiente, tres días después
     m1 := pg_temp.b17_eb_cargo('B17-185A', 185.41, '{"cuenta": "5100", "proyecto_id": "b17-prueba-b"}', v_c);
+    select mb.asiento_id into v_a0 from movimientos_banco mb where mb.id = m1;
     perform pg_temp.b17_sf(-1701851, 'b17-prueba-a', 185.41, 'ZZ BDIECISIETE SUPPLY', '9917', null, null, 'sin_foto', v_c);
     m2 := pg_temp.b17_mov('B17-185B', -185.41, 'ZZ BDIECISIETE SUPPLY 0077 OCALA FL', null, '2100-9917', v_c + 3);
     -- (lo mismo, este mes: abierto)
@@ -13317,7 +13367,7 @@ begin
     v_obt := v_obt || ' | el toque: ' || coalesce(r->>'texto', left(r::text, 300)) || ', +' || ((select count(*) from asientos) - v_n) || ' asientos, '
              || case when (select count(*) from asientos a where a.fecha_contable = v_ab and a.descripcion not like 'c17-pruebas: una apertura%'
                                                                   and (a.id = (select mb.asiento_id from movimientos_banco mb where mb.id = m1)
-                                                                       or (a.camino = 'reverso' and a.reversa_a is not null))) = 2
+                                                                       or (a.camino = 'reverso' and a.reversa_a = v_a0))) = 2
                      then 'los dos con la fecha del primer día abierto'
                      else 'FECHAS: ' || coalesce((select string_agg(a.fecha_contable::text || '/' || a.camino, ', ' order by a.creado_el) from asientos a), '-') end;
     v_obt := v_obt || ' | con el mes abierto: ' || case when rec2->'elige'->1->>'confirma' = c_conf then 'la confirmación de siempre'
@@ -14045,6 +14095,7 @@ declare
 begin
   if pg_temp.b17_omitir(194, v_nom, v_esp) then return; end if;
   begin
+    perform pg_temp.b17_mover_si_cerrado(pg_temp.b17_d() - 1);   -- (más abajo, un cargo y su gasto del día antes)
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
     v_esp := replace(v_esp, '{hoy}', fn_bandeja_dia(pg_temp.b17_d()));
@@ -15154,11 +15205,11 @@ declare
                 'Lo de antes quedó anulado y escrito.; queda: 2100-9917 -62.40, 6300 22.20, 5100 40.20 b17-prueba-a';
 begin
   if pg_temp.b17_omitir(211, v_nom, v_esp) then return; end if;
-  if not pg_temp.b17_mes_hay(v_pm) then
-    insert into _pruebas values (211, v_nom, v_esp, 'omitida: el mes anterior al del día de las pruebas no está en el libro: corre otro mes', null);
-    return;
-  end if;
   begin
+    -- (el cargo del mes anterior se registra con ese mes todavía abierto, y el mes se cierra después, aquí)
+    if pg_temp.b17_mover_si_cerrado(v_pm) then
+      v_corte := pg_temp.b17_d() - 2; v_pm := date_trunc('month', pg_temp.b17_d())::date - 6;
+    end if;
     perform pg_temp.b17_montar();
     perform pg_temp.b17_tarjeta();
     -- el cargo de un mes ya cerrado: aparte, y se deshace antes de lo demás
@@ -17411,14 +17462,14 @@ end $$;
 -- 246. LA OBRA.
 do $$
 declare
-  v_obt text; j jsonb; m uuid; m2 uuid; r jsonb; rec jsonb;
+  v_obt text; j jsonb; m uuid; m2 uuid; v jsonb; r jsonb; rec jsonb;
   -- (2-ene-2027, C-F67) EL DÍA DE LA CUADRILLA ES SOLO DE ESTA PRUEBA (de 2099, como en las 94 a 113). Con el día de los demás
   -- movimientos de prueba (b17_d, un día de verdad), en una base con horas de la cuadrilla ese día «sin cuadrilla, la pide» no era
   -- cierto, y con la de la prueba ya eran dos obras: fallaba sobre la Bandeja llena de c17-volumen.sh, y habría fallado en una base en uso.
   -- Lo que entra al libro sí va en b17_d (en 2099 no hay mes abierto), y no el día antes, que el día 1 es del mes anterior y puede estar cerrado.
   c_d  constant date := date '2099-11-16';
   v_nom text := '(C-F64) SI LA PARTE DE LA EMPRESA VA A UNA OBRA: se pide la obra, la lleva la línea de la empresa y la de Edgar no; lo recordado es «la obra de ese día», nunca una fija; el mes siguiente se propone con la obra donde estuvo la cuadrilla; y el tope de la obra mira solo la parte de la empresa';
-  v_esp text := '11 de 11';
+  v_esp text := '14 de 14';
 begin
   if pg_temp.b17_omitir(246, v_nom, v_esp) then return; end if;
   begin
@@ -17445,6 +17496,15 @@ begin
     rec := pg_temp.b17_rec(m2);
     j := pg_temp.b17_cp(j, 'la que no cabe', concat_ws(' ', rec->>'pide_obra', (rec::text like '%es más que todo el contrato de la obra%')::text), 'true true');
     j := pg_temp.b17_cp(j, 'sin ofrecer repartir ni la bodega', concat_ws('/', coalesce(rec->'grande'->>'repartir', 'no'), coalesce(rec->'grande'->>'bodega', 'no')), 'no/no');
+    -- ese MISMO cargo, de punta a punta hasta la puerta (no se registra: en 2099 no hay mes abierto): con los datos de su tarjeta y sin
+    -- obra, la validación la pide; con la obra que Edgar elige ya no lo frena nada, y a esa obra va solo la parte de la empresa
+    v := pg_temp.b17_cp_val(m2, rec->'datos');
+    j := pg_temp.b17_cp(j, 'la que no cabe, sin elegir obra, no vale', concat_ws(' ', v->>'ok', v->>'pide_obra'), 'false true');
+    v := pg_temp.b17_cp_val(m2, rec->'datos' || '{"proyecto_id":"b17-prueba-b"}');
+    j := pg_temp.b17_cp(j, 'la que no cabe, con la obra elegida, vale', concat_ws(' ', v->>'ok', pg_temp.b17_cp_rep(v), v->'datos'->>'proyecto_id', coalesce(v->>'pide_obra', 'no la pide')),
+                        'true 5100/420.00/280.00/60 b17-prueba-b no la pide');
+    j := pg_temp.b17_cp(j, 'y el texto de esa', v->>'texto',
+                        'Es parte de la empresa y parte tuyo: $420.00 de la empresa («Material», de la obra B17 PRUEBA Obra B (que ya no está en marcha)) y $280.00 tuyos, que salen como retiro tuyo (en total, $700.00).');
     -- (un cargo igual, en un mes abierto, con los datos que dio esa tarjeta y la obra que se elige)
     m2 := pg_temp.b17_mov('B17-246D', -700.00, 'ZZBDIECISIETE MEZCLA');
     r := pg_temp.b17_hacer(m2, 'compartido', rec->'datos' || '{"proyecto_id":"b17-prueba-b"}');
@@ -17618,6 +17678,7 @@ declare
 begin
   if pg_temp.b17_omitir(250, v_nom, v_esp) then return; end if;
   begin
+    perform pg_temp.b17_mover_si_cerrado(pg_temp.b17_d() - 1);   -- (la vez anterior, del día antes)
     perform pg_temp.b17_montar();
     m0 := pg_temp.b17_mov('B17-2500', -500.13, 'ZZBDIECISIETE AUTO FINANCE', null, null, pg_temp.b17_d() - 1);
     perform pg_temp.b17_hacer(m0, 'compartido', '{"cuenta":"6300","pct":"60"}');
@@ -17851,6 +17912,7 @@ declare
 begin
   if pg_temp.b17_omitir(255, v_nom, v_esp) then return; end if;
   begin
+    perform pg_temp.b17_mover_si_cerrado(pg_temp.b17_d() - 9);   -- (más abajo, cargos de hasta nueve días antes, y uno se des-casa)
     perform pg_temp.b17_montar();
     m := pg_temp.b17_mov('B17-2550', -500.13, 'ZZBDIECISIETE AUTO FINANCE');
     perform pg_temp.b17_ser('dueno');

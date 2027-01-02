@@ -85,6 +85,21 @@ revisa() {  # revisa <descripción> <esperado> <obtenido>
   if [ "$2" = "$3" ]; then echo "ok   $1 ($3)"; else echo "FALLA: $1: esperaba «$2», salió «$3»"; malos=1; fi
 }
 
+# Las pruebas que trae un c*-pruebas.sql, leídas del propio archivo (sus
+# «insert into _pruebas»): todas o, con un texto, las que apuntan un
+# resultado con ese texto. «28,57,…», en orden; si no hay ninguna, «ninguna».
+las_de() {  # las_de <archivo> [texto]
+  python3 -I - "$1" "${2:-}" <<'PY'
+import re, sys
+t = open(sys.argv[1], encoding='utf-8').read()
+n = set()
+for s in re.findall(r'^\s*insert into _pruebas values\s*(\(.*?);[ \t]*$', t, re.S | re.M):
+    if sys.argv[2] in s:
+        n.update(int(x) for x in re.findall(r"(?:\A|\n\s*)\((\d+),", s))
+print(','.join(map(str, sorted(n))) or 'ninguna')
+PY
+}
+
 # La escena, como el SQL Editor: dos obras, tres personas (su usuario, su
 # perfil de campo; dos con su tarifa) y sus horas APROBADAS del período de
 # pago (los 14 días que terminan 6 días antes de hoy; el día de pago, hoy).
@@ -301,6 +316,7 @@ cat > "$TMP/resumen.sql" <<'SQL'
 \pset format unaligned
 select format('PRUEBAS total=%s ok=%s fallan=%s omitidas=%s', count(*), count(*) filter (where ok), count(*) filter (where not ok),
               count(*) filter (where ok is null)) from _pruebas;
+select 'NUMEROS ' || string_agg(n::text, ',' order by n) from _pruebas;
 select 'FALLA ' || n || ': ' || left(obtenido, 400) from _pruebas where ok is false order by n;
 select 'LA ' || n || ' ' || case when ok then 'ok' when ok is null then 'omitida' else 'FALLA' end || ' · ' || left(prueba, 200) from _pruebas where n in (25, 164, 165);
 SQL
@@ -310,16 +326,16 @@ for s in c4 c6; do
   echo "     $s-pruebas: $(grep '^PRUEBAS' "$TMP/p7-$s.out")"
   grep '^FALLA \|ERROR' "$TMP/p7-$s.out" | head -n 8
 done
-# (9-dic, C-F27: 114 filas, con la 114, un monto con un espacio dentro no se lee; C-P23: 116, con la 115, el trimestre, y
-# la 116, el porcentaje de cada renglón sobre los ingresos.)
-revisa "c4-pruebas.sql: 116 filas, ninguna falla; la 25 («toda cifra baja a su asiento y a su papel»), en verde con la nómina" "116|0|ok" \
-  "$(sed -n 's/^PRUEBAS total=\([0-9]*\) .* fallan=\([0-9]*\) .*/\1|\2/p' "$TMP/p7-c4.out")|$(sed -n 's/^LA 25 \([a-zA-Z]*\) .*/\1/p' "$TMP/p7-c4.out")"
-# (14-nov, Fase 11c: 169 filas, con la 168 y la 169 de «GUSTO» como palabra entera; 28-nov, C-F23: 170, con la 170, el
-# saldo escrito con un espacio o con coma decimal; 3-dic, C-F25: 172, con la 171, la tasa de un préstamo escrita con un
-# espacio dentro, y la 172, lo que ni siquiera es un número; 9-dic, C-F28: 173, con la 173, el candado del prestamista en
-# fn_banco_clasificar)
-revisa "c6-pruebas.sql: 173 filas, ninguna falla; la 164 y la 165 miran también los asientos de la nómina de verdad" "173|0|ok ok|sí" \
-  "$(sed -n 's/^PRUEBAS total=\([0-9]*\) .* fallan=\([0-9]*\) .*/\1|\2/p' "$TMP/p7-c6.out")|$(sed -n 's/^LA 16[45] \([a-zA-Z]*\) .*/\1/p' "$TMP/p7-c6.out" | tr '\n' ' ' | sed 's/ $//')|$(grep -q '^LA 164 ok .*(con c15: 6 asiento(s) de nómina de verdad en el libro, 6 con su corrida)' "$TMP/p7-c6.out" && echo sí || echo no)"
+# (2-ene-2027, C-F67b: cuántas son lo dice cada archivo, no una cifra escrita aquí: salen TODAS las que trae, una vez cada una)
+todas() {  # todas <c4|c6>: «todas», o qué números salieron y cuáles se esperaban
+  local hay trae; hay="$(sed -n 's/^NUMEROS //p' "$TMP/p7-$1.out")"; trae="$(las_de "$DOCS/$1-pruebas.sql")"
+  if [ -n "$hay" ] && [ "$hay" = "$trae" ]; then echo todas; else echo "no: salieron «$hay» y el archivo trae «$trae»"; fi
+}
+cuantas() { las_de "$DOCS/$1-pruebas.sql" | tr ',' '\n' | wc -l; }
+revisa "c4-pruebas.sql: todas sus filas ($(cuantas c4)), ninguna falla; la 25 («toda cifra baja a su asiento y a su papel»), en verde con la nómina" "todas|0|ok" \
+  "$(todas c4)|$(sed -n 's/^PRUEBAS .* fallan=\([0-9]*\) .*/\1/p' "$TMP/p7-c4.out")|$(sed -n 's/^LA 25 \([a-zA-Z]*\) .*/\1/p' "$TMP/p7-c4.out")"
+revisa "c6-pruebas.sql: todas sus filas ($(cuantas c6)), ninguna falla; la 164 y la 165 miran también los asientos de la nómina de verdad" "todas|0|ok ok|sí" \
+  "$(todas c6)|$(sed -n 's/^PRUEBAS .* fallan=\([0-9]*\) .*/\1/p' "$TMP/p7-c6.out")|$(sed -n 's/^LA 16[45] \([a-zA-Z]*\) .*/\1/p' "$TMP/p7-c6.out" | tr '\n' ' ' | sed 's/ $//')|$(grep -q '^LA 164 ok .*(con c15: 6 asiento(s) de nómina de verdad en el libro, 6 con su corrida)' "$TMP/p7-c6.out" && echo sí || echo no)"
 revisa "las pruebas no dejaron nada: los asientos de la nómina y sus papeles, los mismos" "6|6" \
   "$(ed -c "select count(*) || '|' || count(*) filter (where p.papel_existe) from v_asiento_papel p where p.origen_tabla in ('nomina_corridas', 'nomina_burden')")"
 
@@ -403,9 +419,18 @@ SQL
 T0="$(tablas)"
 pegar "$DOCS/c6-banco.sql" > "$TMP/9a.out" 2>&1; revisa "entra" "0" "$?"
 pegar "$DOCS/c6-banco.sql" > "$TMP/9b.out" 2>&1; revisa "y otra vez" "0" "$?"
-# (14-nov, Fase 11c: y fn_banco_dice_nomina, la que comparten el banco y la nómina: 23 con la API)
-revisa "su resumen: 7 filas, todas en true; «funciones de la app» cuenta las 21 de conta.js, la de los papeles y la que dice si un texto nombra la nómina" "7|0|1" \
-  "$(grep -cE '^ *(c6|banco) · .*\| t +\|' "$TMP/9b.out")|$(grep -cE '^ *(c6|banco) · .*\| f +\|' "$TMP/9b.out")|$(grep -cE 'c6 · funciones de la app +\| t +\| "21 funciones que llama conta.js y fn_banco_papel_nomina, la que lee la vista de los papeles, y fn_banco_dice_nomina' "$TMP/9b.out")"
+# (2-ene-2027, C-F67b) «funciones de la app» dice cuántas llama conta.js y nombra, además, las otras que tienen permiso para
+# la API. Las cifras no se escriben aquí: las que dice más las que nombra tienen que ser las que HAY en la base, contadas.
+FILA="$(grep -E '^ *c6 · funciones de la app +\| t +\|' "$TMP/9b.out")"
+DICE="$(sed -n 's/.*"\([0-9][0-9]*\) funciones que llama conta\.js.*/\1/p' <<< "$FILA")"
+NOMBRA="$(grep -o 'fn_[a-z0-9_]*' <<< "$FILA" | sort -u | wc -l)"
+HAY="$(ed -c "select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('authenticated', p.oid, 'execute')
+                 and (p.proname like 'fn\_banco\_%' or p.proname like 'fn\_conciliacion\_%' or p.proname = 'fn_conciliar'
+                      or p.proname like 'fn\_prestamo\_%' or p.proname like 'fn\_prepagado%')")"
+revisa "su resumen: 7 filas, todas en true" "7|0" \
+  "$(grep -cE '^ *(c6|banco) · .*\| t +\|' "$TMP/9b.out")|$(grep -cE '^ *(c6|banco) · .*\| f +\|' "$TMP/9b.out")"
+revisa "«funciones de la app»: las que dice que llama conta.js (${DICE:-ninguna}) y las $NOMBRA que nombra aparte son las que hay en la base; nombra la de los papeles y la que dice si un texto es de nómina" "$HAY|sí" \
+  "$(( ${DICE:-0} + NOMBRA ))|$([[ "$FILA" == *fn_banco_papel_nomina* && "$FILA" == *fn_banco_dice_nomina* ]] && echo sí || echo no)"
 revisa "las huellas selladas son las de hoy, y las protecciones del banco en verde" "0|t" \
   "$(ed -c "select count(*) from (select h.tipo, h.objeto, h.md5 from fn_banco_huellas() h except select a.tipo, a.objeto, a.md5 from fn_banco_huellas_calcular() a) x")|$(protecciones)"
 revisa "ninguna tabla cambió al volver a pegarlo (ni un dato)" "igual" "$([ "$(tablas)" = "$T0" ] && echo igual || echo CAMBIÓ)"

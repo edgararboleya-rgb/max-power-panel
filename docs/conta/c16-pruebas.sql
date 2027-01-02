@@ -72,6 +72,20 @@
 -- comparan con cómo estaban SIN c16 (dentro de un bloque que lo quita y se
 -- deshace): lo que ya estaba en rojo se dice y no se cuenta.
 --
+-- LO QUE CAMBIÓ EL 2-ENE-2027 (solo las pruebas; la capa no), y por qué:
+--  · LA 69 salía en rojo cuando el último asiento del libro (o hoy) caía en
+--    lunes y ese lunes tenía gasto: su reloj dejaba una sola semana vacía,
+--    no dos. Cuenta ahora desde el lunes siguiente.
+--  · LA 67 Y LA 69 salían en rojo los primeros días de un mes con el
+--    anterior ya cerrado (sembraban en su último domingo): mueven el reloj,
+--    en su bloque, al primer día con un domingo abierto detrás.
+--  · YA NO SE OMITEN por lo que le falte a la base: la 38 da de alta su
+--    tarjeta inventada si no hay ninguna activa; la 39 y la 49 siembran
+--    SIEMPRE su pago de Stripe ya depositado (no usan ninguno de verdad); y
+--    la 50, la 67 y la 69 ponen una apertura inventada si el libro todavía
+--    no tiene la suya (si la tiene, usan esa y no la tocan). Todo dentro de
+--    su bloque que se deshace. La huella de la 45 mira también esas tablas.
+--
 -- LO QUE CAMBIÓ EL 9-DIC (marca 2026120901), y por qué:
 --  · NUEVAS: la 66 (las semanas que cubre el dinero contra una cuenta
 --    independiente del libro, con lo que haya en la base: con número o
@@ -485,6 +499,96 @@ begin
   r := fn_postear(jsonb_build_object('fecha', p_fecha::text, 'descripcion', 'C16 PRUEBA: ' || p_desc || ' (se deshace)', 'lineas', p_lineas));
   perform pg_temp.c16_ser('editor');
   return (r ->> 'id')::uuid;
+end $$;
+
+-- (2-ene-2027) LA APERTURA DE PRUEBA, si el libro todavía no tiene la suya (una base recién armada): por fn_postear, como el SQL
+-- Editor, con dinero inventado en el banco contra el capital. Con una apertura viva en el libro (la de verdad) no hace nada. Se llama
+-- DENTRO del bloque de la prueba: su MXT00 la deshace.
+create or replace function pg_temp.c16_apertura_si_falta() returns void language plpgsql as $$
+declare
+  v_ap  date := (select pa.desde from periodos pa where pa.tipo = 'apertura' order by pa.desde limit 1);
+  v_cap text := (select m.cuenta from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta
+                  where m.estado = 'balance' and m.seccion = 'capital' and q.imputable and q.activa order by m.cuenta limit 1);
+begin
+  if v_ap is null or exists (select 1 from asientos a where a.tipo = 'apertura' and a.reversa_a is null
+                                and not exists (select 1 from asientos r where r.reversa_a = a.id)) then
+    return;
+  end if;
+  perform pg_temp.c16_ser('editor');
+  perform fn_postear(jsonb_build_object('tipo', 'apertura', 'fecha', v_ap::text, 'descripcion', 'C16 PRUEBA: una apertura inventada (se deshace)',
+    'lineas', jsonb_build_array(
+      jsonb_build_object('cuenta', (select pc.cuenta from puente_cuentas pc where pc.rol = 'banco'), 'monto', '64000.00'),
+      jsonb_build_object('cuenta', v_cap, 'monto', '-64000.00'))));
+end $$;
+
+-- (2-ene-2027) EL DÍA EN QUE SE PARAN LA 67 Y LA 69: hoy, si en el último domingo antes de hoy se puede sembrar. Si no —el mes de ese
+-- domingo ya está cerrado: los primeros días de un mes, con el anterior cerrado—, el primer día después de hoy que tenga detrás un
+-- domingo donde sí: la prueba mueve el reloj a ese día dentro de su bloque. Nulo si no lo hay en cuarenta días.
+create or replace function pg_temp.c16_dia_con_domingo() returns date language sql as $$
+  select min(h.dia)
+    from (select pg_temp.c16_hoy() + g as dia from generate_series(0, 40) g) h
+   where pg_temp.c16_mes_usable(h.dia - extract(isodow from h.dia)::int)
+$$;
+
+-- (2-ene-2027) UN PAGO DE STRIPE YA DEPOSITADO, de prueba, por las puertas de p1 y de c6 (como p1-pruebas): una factura de una obra
+-- de prueba, su enlace, el pago con tarjeta (la foto que Stripe mandaría), el depósito a Chase menos la comisión, y el movimiento del
+-- banco que llega por Plaid y casa con él. Todo de hoy, en modo prueba (stripe_config se pone así solo mientras dura el bloque) y con
+-- identificadores «C16PRUEBA»; nada sale a Stripe. Devuelve su id en stripe_pagos. Se deshace con la prueba.
+create or replace function pg_temp.c16_stripe_depositado(p_n int) returns uuid language plpgsql as $$
+declare
+  c_cent constant bigint := 73140 + p_n;   -- lo que pagó el cliente, en centavos
+  c_com  constant bigint := 2151;          -- la comisión de Stripe
+  v_id text := 'C16PRUEBA' || p_n; v_hoy date := pg_temp.c16_hoy(); v_ahora bigint := ceil(extract(epoch from now()))::bigint;
+  v_fac bigint; v_banco text; v jsonb; v_mov uuid; v_pago record;
+begin
+  perform pg_temp.c16_ser('editor');
+  -- (el candado del casado primero, el orden de la app: como p1-pruebas)
+  perform pg_advisory_xact_lock(820261001, hashtext('casar'));
+  perform set_config('mxp.stripe_sin_push', '1', true);   -- (y ningún aviso de prueba al teléfono)
+  update stripe_config set acepta_prueba = true, modo = 'prueba' where id = 1;
+  select c.cuenta_banco into v_banco from stripe_config c where c.id = 1;
+  perform pg_temp.c16_sembrar();
+  v_fac := pg_temp.c16_factura(p_n, 'c16-prueba-a', c_cent / 100.0, v_hoy);
+  v := fn_stripe_enlace_preparar(v_fac, pg_temp.c16('dueno')::uuid, 'prueba', false, false);
+  perform fn_stripe_enlace_creado((v ->> 'enlace')::uuid, jsonb_build_object('id', 'plink_' || v_id,
+            'url', 'https://buy.stripe.com/test_' || v_id, 'livemode', false, 'metadata', v -> 'metadata'));
+  perform fn_stripe_pago_sincronizar(jsonb_build_object(
+            'pi', 'pi_' || v_id, 'visto_el', clock_timestamp(), 'estado', 'succeeded', 'monto', c_cent, 'recibido', c_cent, 'moneda', 'usd',
+            'livemode', false, 'creado', v_ahora,
+            'metadata', jsonb_build_object('mxp', 'p1', 'enlace', v ->> 'enlace', 'factura_id', v_fac::text, 'factura', 'C16-PRUEBA-' || p_n, 'retencion', 'no'),
+            'plink', 'plink_' || v_id, 'sesion', 'cs_' || v_id, 'sesion_completa', true, 'medio', 'tarjeta', 'cargo', 'ch_' || v_id,
+            'fecha_exito', v_hoy::text,
+            'cargos', jsonb_build_array(jsonb_build_object('id', 'ch_' || v_id, 'estado', 'succeeded', 'medio', 'tarjeta', 'bt', 'txn_' || v_id,
+                                                           'creado', v_ahora, 'monto', c_cent)),
+            'reembolsos', '[]'::jsonb, 'disputas', '[]'::jsonb, 'ultimo_error', null), 'evt_' || v_id);
+  perform fn_stripe_payout_sincronizar(
+    jsonb_build_object('po', 'po_' || v_id, 'visto_el', clock_timestamp(), 'estado', 'paid', 'monto', c_cent - c_com, 'moneda', 'usd',
+                       'llegada', v_hoy::text, 'automatico', true, 'metodo', 'standard', 'conciliacion', 'completed',
+                       'bt_propio', 'txn_po_' || v_id, 'bt_fallo', null, 'fallo_codigo', null, 'creado', v_ahora),
+    jsonb_build_array(
+      jsonb_build_object('txn', 'txn_' || v_id, 'tipo', 'charge', 'categoria', 'charge', 'monto', c_cent, 'comision', c_com, 'neto', c_cent - c_com,
+                         'fuente', 'ch_' || v_id, 'pi', 'pi_' || v_id, 'creado', v_ahora),
+      jsonb_build_object('txn', 'txn_po_' || v_id, 'tipo', 'payout', 'categoria', 'payout', 'monto', c_com - c_cent, 'comision', 0, 'neto', c_com - c_cent,
+                         'fuente', 'po_' || v_id, 'creado', v_ahora)),
+    'evt_po_' || v_id);
+  -- (y Chase, por Plaid: el depósito, que casa con el de Stripe)
+  perform pg_temp.c16_ser('dueno');
+  perform fn_banco_importar_filas(jsonb_build_object(
+    'origen', 'plaid', 'cuenta', v_banco, 'nombre', 'Plaid · c16-pruebas · ' || v_id,
+    'filas', jsonb_build_array(jsonb_build_object('id', 'zz-' || lower(v_id), 'fecha', v_hoy::text, 'plaid_monto', ((c_com - c_cent) / 100.0)::numeric(14,2)::text,
+                                                  'descripcion', 'ORIG CO NAME:STRIPE CO ENTRY DESCR:TRANSFER SEC:CCD IND ID:ST-' || v_id,
+                                                  'tipo', 'XFER', 'pendiente', false))));
+  select m.id into v_mov from movimientos_banco m where m.id_externo = 'zz-' || lower(v_id) order by m.importado_el desc limit 1;
+  perform fn_banco_casar(v_mov);
+  perform pg_temp.c16_ser('editor');
+  select x.id, x.estado_pantalla into v_pago from v_stripe_pagos x where x.pi = 'pi_' || v_id;
+  if v_pago.estado_pantalla is distinct from 'depositado' then
+    raise exception 'c16-pruebas: el pago de Stripe de prueba no quedó depositado en el banco (quedó «%»)', coalesce(v_pago.estado_pantalla, 'sin pago');
+  end if;
+  -- (el pago y su reembolso llegan de Stripe en momentos distintos, y c16 sabe cuál cobro rehízo un reembolso por su misma hora. Aquí
+  --  todo va en UNA transacción y now() no avanza: el cobro del pago se apunta una hora antes, como si hubiera llegado antes)
+  update stripe_pago_libro set creado_el = creado_el - interval '1 hour' where pago_id = v_pago.id;
+  return v_pago.id;
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -1361,6 +1465,8 @@ begin
                            'facturas', 'cobros', 'cobros_devoluciones', 'aplicaciones_cobro', 'puente_documentos', 'mapeo_tipo_proyecto',
                            'movimientos_banco', 'banco_casados', 'banco_casado_lineas', 'archivos_banco', 'conciliaciones', 'prestamos',
                            'prestamo_cuotas', 'plaid_conexiones', 'stripe_config', 'stripe_pagos', 'stripe_payouts', 'stripe_enlaces',
+                           -- (2-ene-2027) lo demás que toca el pago de Stripe de prueba, y las tarjetas
+                           'stripe_pago_libro', 'stripe_payout_lineas', 'stripe_avisos', 'tarjetas', 'recibos',
                            'contador_config', 'cierre_revisiones', 'emision_config', 'emision_documentos', 'wip_ajustes', 'wip_revisiones',
                            -- (14-nov, Fase 11c) lo que la tarjeta de la nómina lee y lo que sus pruebas siembran
                            'perfiles', 'nomina_config', 'nomina_columnas', 'nomina_archivos', 'nomina_personas', 'nomina_corridas',
@@ -1370,6 +1476,11 @@ begin
       v := v || t || '=' || n || ' ';
     end if;
   end loop;
+  -- (y que los cobros en línea siguen en su modo: la prueba de Stripe los pone en modo prueba dentro de su bloque)
+  if to_regclass('public.stripe_config') is not null then
+    execute 'select string_agg(concat(c.modo, ''/'', c.acepta_prueba), '','') from public.stripe_config c' into t;
+    v := v || '· modo de Stripe ' || coalesce(t, '—') || ' ';
+  end if;
   return v || '· reloj ' || left(md5(pg_get_functiondef('public.fn_fecha_miami(timestamptz)'::regprocedure)), 12)
          || ' · funciones ' || (select count(*) from pg_proc where pronamespace = 'public'::regnamespace)
          || ' · obras de prueba ' || (select count(*) from proyectos where id like 'c16-prueba-%')
@@ -3359,18 +3470,36 @@ end $$;
 --     mismo monto, la misma tarjeta y el mismo día): el gasto queda DOS
 --     VECES en el libro y la Bandeja lo enseña. El tablero lo cuenta como
 --     la Bandeja (bancos, por cuenta; las acciones, en total) y la tarjeta
---     de gastos dice que lo gastado va DE MÁS, no de menos.
+--     de gastos dice que lo gastado va DE MÁS, no de menos. (2-ene-2027: si
+--     la base no tiene ninguna tarjeta activa, la da de alta ella, inventada,
+--     en una cuenta de tarjeta del plan, por fn_tarjeta_alta y en su bloque;
+--     y si el mes de hace dos días ya está cerrado, el cargo es de hoy.)
 do $$
 declare
   v_obt text; v_esp text; v_hoy date := pg_temp.c16_hoy(); v_cta text; v_u4 text; v_mov uuid; v_mot text; v_bj int; v_bjc int; t1 jsonb;
+  v_f date := pg_temp.c16_hoy() - 2; v_alta boolean := false;
 begin
   if pg_temp.c16_omitir(38, '«llegó su ticket»', 'el gasto dos veces: la Bandeja, los bancos, las acciones y los gastos lo dicen', true, array['c6']) then return; end if;
   select t.cuenta, t.ultimos4 into v_cta, v_u4
     from tarjetas t join v_banco_saldos s on s.cuenta = t.cuenta
    where t.activa and s.activa order by t.cuenta limit 1;
   if v_cta is null then
-    insert into _pruebas values (38, '«LLEGÓ SU TICKET»', 'una tarjeta activa', 'omitida: no hay ninguna tarjeta activa en la página Bancos: no hay dónde poner el cargo de prueba', null);
+    -- (ninguna activa: una inventada, con unos últimos 4 que no sean de nadie, en una cuenta de tarjeta del plan —del grupo 2100—)
+    v_alta := true;
+    select q.codigo into v_cta from cuentas q
+     where q.codigo like '2100-%' and q.tipo = 'pasivo' and q.imputable and q.activa order by q.codigo limit 1;
+    select lpad(g::text, 4, '0') into v_u4 from generate_series(1, 9999) g
+     where not exists (select 1 from tarjetas t where t.ultimos4 = lpad(g::text, 4, '0'))
+       and not exists (select 1 from recibos r where r.ultimos4 = lpad(g::text, 4, '0'))
+       and not exists (select 1 from cuentas q where q.codigo = '2100-' || lpad(g::text, 4, '0')) order by g limit 1;
+  end if;
+  if v_cta is null or v_u4 is null then
+    insert into _pruebas values (38, '«LLEGÓ SU TICKET»', 'una tarjeta activa, o una cuenta de tarjeta del plan donde darla de alta',
+      'omitida: no hay ninguna tarjeta activa en la página Bancos ni una cuenta de tarjeta (2100-…) en el plan: no hay dónde poner el cargo de prueba', null);
     return;
+  end if;
+  if not exists (select 1 from periodos p where p.tipo = 'mes' and p.estado = 'abierto' and v_f between p.desde and p.hasta) then
+    v_f := v_hoy;
   end if;
   v_esp := 'la Bandeja: el cargo con su ticket, dos veces en el libro | bancos (la tarjeta) y acciones: como la Bandeja | gastos: 1 doble de 77.31, lo dice';
   begin
@@ -3378,10 +3507,13 @@ begin
     perform pg_temp.c16_sembrar();
     perform fn_mapeo_confirmar('categoria');
     perform fn_mapeo_confirmar('metodo_pago');
+    if v_alta then
+      perform fn_tarjeta_alta(v_u4, v_cta, 'ZZ C16 PRUEBA');
+    end if;
     -- el cargo de la tarjeta (un lote a mano, como lo trae el banco), y Edgar lo clasifica a material
     perform pg_temp.c16_j(format('select public.fn_banco_importar_filas(%L::jsonb)', jsonb_build_object(
               'origen', 'mano', 'cuenta', v_cta, 'nombre', 'C16 PRUEBA: un cargo (se deshace)',
-              'filas', jsonb_build_array(jsonb_build_object('id', 'c16-prueba-cargo-38', 'fecha', (v_hoy - 2)::text, 'monto', '-77.31',
+              'filas', jsonb_build_array(jsonb_build_object('id', 'c16-prueba-cargo-38', 'fecha', v_f::text, 'monto', '-77.31',
                                                             'descripcion', 'C16 PRUEBA FERRETERIA')))::text));
     select m.id into v_mov from movimientos_banco m where m.descripcion = 'C16 PRUEBA FERRETERIA' and m.cuenta = v_cta;
     perform pg_temp.c16_j(format('select public.fn_banco_clasificar(%L::uuid, %L::jsonb, %L)', v_mov,
@@ -3390,7 +3522,7 @@ begin
     perform pg_temp.c16_ser('editor');
     insert into recibos (proyecto_id, ruta, total, subtotal, tax, proveedor, estado, autor_id, creado, fecha, categoria, metodo_pago, ultimos4, num_recibo)
     values ('c16-prueba-a', 'recibos/c16/prueba-38.jpg', 77.31, 72.25, 5.06, 'C16 PRUEBA Ferretera', 'leido', pg_temp.c16('dueno')::uuid, now(),
-            v_hoy - 2, 'material', 'credito', v_u4, 'C16-PRUEBA-T38');
+            v_f, 'material', 'credito', v_u4, 'C16-PRUEBA-T38');
     perform pg_temp.c16_j(format('select public.fn_banco_casar_todo(%L, null)', v_cta));
    exception when others then
     perform pg_temp.c16_ser('editor');
@@ -3437,24 +3569,25 @@ end $$;
 --     lo que queda: el embudo sigue contando ese dinero como DEPOSITADO (ya
 --     llegó al banco; el reembolso lo descuenta Stripe del siguiente), no
 --     «en Stripe»; lo devuelto es el reembolso, no el cobro entero; y los
---     cobros en línea dicen lo que Stripe descontará.
+--     cobros en línea dicen lo que Stripe descontará. (2-ene-2027: el pago
+--     es de prueba y lo siembra ella, por las puertas de p1 y de c6, en su
+--     bloque —antes buscaba uno en la base y, sin él, salía «omitida»—.)
 do $$
 declare
-  v_obt text; v_esp text; v_hoy date := pg_temp.c16_hoy(); s0 record; v_viejo numeric := 0; v_nuevo numeric; v_re numeric;
+  v_obt text; v_esp text; v_hoy date := pg_temp.c16_hoy(); s0 record; v_pago uuid; v_viejo numeric := 0; v_nuevo numeric; v_re numeric;
   e0 jsonb; e1 jsonb; l0 jsonb; l1 jsonb;
 begin
-  if pg_temp.c16_omitir(39, 'el reembolso de algo ya depositado', 'sigue depositado; lo devuelto es el reembolso', false, array['p1', 'c6']) then return; end if;
-  select s.id, s.pi, s.monto, s.en_libro, s.cobro_id, s.foto into s0
-    from stripe_pagos s join v_stripe_pagos v on v.id = s.id
-   where v.estado_pantalla = 'depositado' and s.foto is not null and s.cobro_id is not null and s.en_libro > 0
-   order by s.creado_el desc limit 1;
-  if s0.id is null then
-    insert into _pruebas values (39, 'STRIPE, EL REEMBOLSO DE ALGO YA DEPOSITADO', 'un pago de Stripe ya depositado',
-      'omitida: no hay ningún pago de Stripe ya depositado en el banco: no hay qué reembolsar', null);
-    return;
-  end if;
-  v_re := round(s0.monto * 0.20, 2);
+  if pg_temp.c16_omitir(39, 'el reembolso de algo ya depositado', 'sigue depositado; lo devuelto es el reembolso', true, array['p1', 'c6']) then return; end if;
   begin
+    begin
+      v_pago := pg_temp.c16_stripe_depositado(39);
+      select s.id, s.pi, s.monto, s.en_libro, s.cobro_id, s.foto into strict s0 from stripe_pagos s where s.id = v_pago;
+    exception when others then
+      perform pg_temp.c16_ser('editor');
+      v_obt := 'omitida: esta base no deja sembrar un pago de Stripe ya depositado (' || sqlstate || ': ' || left(sqlerrm, 200) || ')';
+      raise exception using errcode = 'MXT00';
+    end;
+    v_re := round(s0.monto * 0.20, 2);
     e0 := pg_temp.c16_j('select public.fn_tablero_cobros()');
     l0 := pg_temp.c16_j('select public.fn_tablero_cobros_en_linea()');
     -- (el cobro de antes, si cae en los 30 días del embudo: sale de él al devolverse entero)
@@ -3816,25 +3949,29 @@ end $$;
 --     NO es dinero cobrado en esos días (se cobró aquel día): lo cobrado no
 --     cambia, y el reembolso va aparte, como lo devuelto de un cobro de antes.
 --     Antes, lo que quedaba del pago salía «cobrado» en esos días.
+--     (2-ene-2027: el pago es de prueba y lo siembra ella, como la 39; es de
+--     hoy, y el reloj pasa a dentro de una semana, en su bloque: así el
+--     pago es de antes también los primeros días de un mes.)
 do $$
 declare
-  v_obt text; v_esp text; v_hoy date := pg_temp.c16_hoy(); s0 record; v_re numeric; v_dias int; e0 jsonb; e1 jsonb;
+  v_obt text; v_esp text; v_hoy date := pg_temp.c16_hoy() + 7; s0 record; v_pago uuid; v_re numeric; v_dias int; e0 jsonb; e1 jsonb;
 begin
-  if pg_temp.c16_omitir(49, 'Stripe, el reembolso de un pago de antes', 'lo que queda no es cobrado de estos días', false, array['p1', 'c6']) then return; end if;
-  select s.id, s.monto, s.foto, c.fecha into s0
-    from stripe_pagos s join v_stripe_pagos v on v.id = s.id join cobros c on c.id = s.cobro_id
-   where v.estado_pantalla = 'depositado' and s.foto is not null and s.en_libro > 0 and c.fecha < v_hoy
-   order by c.fecha desc, s.creado_el desc limit 1;
-  if s0.id is null then
-    insert into _pruebas values (49, 'STRIPE, EL REEMBOLSO DE UN PAGO DE ANTES', 'un pago de Stripe ya depositado, de antes de hoy',
-      'omitida: no hay ningún pago de Stripe ya depositado de antes de hoy: no hay qué reembolsar', null);
-    return;
-  end if;
-  v_dias := v_hoy - s0.fecha;    -- (el embudo de esos días va del día siguiente al pago a hoy: ya no lo alcanza)
-  v_re := round(s0.monto * 0.20, 2);
-  v_esp := format('el embudo de %s días: lo cobrado igual | lo devuelto, ya restado: igual | lo devuelto de cobros de antes: %s más, lo dice aparte',
-                  v_dias, pg_temp.c16_m(v_re));
+  if pg_temp.c16_omitir(49, 'Stripe, el reembolso de un pago de antes', 'lo que queda no es cobrado de estos días', true, array['p1', 'c6']) then return; end if;
   begin
+    begin
+      v_pago := pg_temp.c16_stripe_depositado(49);
+      select s.id, s.monto, s.foto, c.fecha into strict s0 from stripe_pagos s join cobros c on c.id = s.cobro_id where s.id = v_pago;
+      perform pg_temp.c16_abrir_hasta(v_hoy);
+    exception when others then
+      perform pg_temp.c16_ser('editor');
+      v_obt := 'omitida: esta base no deja sembrar un pago de Stripe ya depositado (' || sqlstate || ': ' || left(sqlerrm, 200) || ')';
+      raise exception using errcode = 'MXT00';
+    end;
+    perform pg_temp.c16_fingir_hoy(v_hoy);
+    v_dias := v_hoy - s0.fecha;    -- (el embudo de esos días va del día siguiente al pago a hoy: ya no lo alcanza)
+    v_re := round(s0.monto * 0.20, 2);
+    v_esp := format('el embudo de %s días: lo cobrado igual | lo devuelto, ya restado: igual | lo devuelto de cobros de antes: %s más, lo dice aparte',
+                    v_dias, pg_temp.c16_m(v_re));
     e0 := pg_temp.c16_j(format('select public.fn_tablero_cobros(%s)', v_dias));
     perform pg_temp.c16_ser('editor');
     begin
@@ -3883,7 +4020,9 @@ end $$;
 --     banco antes de ese día, la deuda vuelve a ser la de antes: no baja en
 --     negativo (contada solo hasta hoy, salía «se debe −500.00»). Con un
 --     asiento a mano en la primera cuenta de «nómina y retenciones por pagar»
---     del balance de c4 (la 2210), que se deshace.
+--     del balance de c4 (la 2210), que se deshace. (2-ene-2027: si el libro
+--     no tiene todavía su apertura, pone una inventada en su bloque, y si no
+--     hay nada con fecha que proyectar, una factura de prueba por cobrar.)
 do $$
 declare
   v_obt text; v_esp text; v_hoy date := pg_temp.c16_hoy(); v_f date := pg_temp.c16_hoy() + 3;
@@ -3892,11 +4031,6 @@ declare
   c0 jsonb; c1 jsonb; c2 jsonb; d0 jsonb; d1 jsonb; d2 jsonb; v_c15 boolean := pg_temp.c16_hay_c15();
 begin
   if pg_temp.c16_omitir(50, 'la proyección, lo que no incluye: la deuda de la nómina', 'con todo lo que el libro tiene, también lo fechado después de hoy', true) then return; end if;
-  if not exists (select 1 from asientos a where a.tipo = 'apertura' and a.reversa_a is null and not exists (select 1 from asientos r where r.reversa_a = a.id)) then
-    insert into _pruebas values (50, 'LA PROYECCIÓN, LO QUE NO INCLUYE: LA DEUDA DE LA NÓMINA', 'la apertura en el libro (sin ella no hay proyección)',
-      'omitida: la apertura todavía no está en el libro: no hay proyección de caja, ni lista de lo que no incluye (lo comprueban la 15 y la 41)', null);
-    return;
-  end if;
   if v_nom is null or v_banco is null then
     insert into _pruebas values (50, 'LA PROYECCIÓN, LO QUE NO INCLUYE: LA DEUDA DE LA NÓMINA', 'una cuenta de nómina por pagar en el balance de c4 y la del banco',
       'omitida: el mapeo de c4 no tiene ninguna cuenta en «nómina y retenciones por pagar», o los puentes no dicen cuál es el banco', null);
@@ -3910,6 +4044,19 @@ begin
                      || 'su cargo ya salió del banco: la deuda vuelve a la de antes, lo de hasta hoy baja 500.00' end;
   begin
     perform pg_temp.c16_abrir_hasta(v_f);
+    begin
+      perform pg_temp.c16_apertura_si_falta();
+      c0 := pg_temp.c16_j('select public.fn_tablero_caja(12, 3)');
+      if c0 -> 'proyeccion' is null or c0 -> 'proyeccion' = 'null'::jsonb then
+        perform pg_temp.c16_sembrar();
+        perform pg_temp.c16_factura(50, 'c16-prueba-a', 987.65, v_hoy);
+      end if;
+    exception when others then
+      perform pg_temp.c16_ser('editor');
+      v_obt := 'omitida: la apertura no está en el libro y esta base no deja poner una de prueba (' || sqlstate || ': ' || left(sqlerrm, 200)
+               || '): sin ella no hay proyección de caja, ni lista de lo que no incluye (lo comprueban la 15 y la 41)';
+      raise exception using errcode = 'MXT00';
+    end;
     c0 := pg_temp.c16_j('select public.fn_tablero_caja(12, 3)');
     if c0 -> 'proyeccion' is null or c0 -> 'proyeccion' = 'null'::jsonb then
       v_obt := 'omitida: hoy no hay nada con fecha que proyectar en esta base: sin proyección no hay lista de lo que no incluye';
@@ -5220,11 +5367,15 @@ end $$;
 --     banco CUENTA; un retiro del dueño NO; un traspaso entre dos cuentas de
 --     efectivo NO (ni sale); de la cuota de un préstamo, el capital NO y
 --     los intereses SÍ; un gasto reversado y su reverso, NO. Y lo mal
---     pedido: 3 y 27 semanas, 22023; 12 semanas, las usa.
+--     pedido: 3 y 27 semanas, 22023; 12 semanas, las usa. (2-ene-2027: si el
+--     libro no tiene todavía su apertura, pone una inventada en su bloque; y
+--     si el mes del último domingo ya está cerrado, el reloj pasa, también
+--     en su bloque, al primer día que tenga detrás un domingo abierto.)
 do $$
 declare
   v_obt text; v_esp text; c0 jsonb; c1 jsonb; c12 jsonb; v_hoy date := pg_temp.c16_hoy(); d date; v_id uuid;
   v_efe text[]; v_ret text; v_pre text; v_gas text; v_int text; v_otra text;
+  v_dia date := pg_temp.c16_dia_con_domingo();
 begin
   if to_regprocedure('public.fn_tablero_cobertura(integer)') is null then
     insert into _pruebas values (67, 'QUÉ CUENTA COMO GASTO EN LAS SEMANAS QUE CUBRE EL DINERO (C-D8)', 'los retiros, los traspasos y el capital de un préstamo no cuentan',
@@ -5232,13 +5383,11 @@ begin
     return;
   end if;
   if pg_temp.c16_omitir(67, 'qué cuenta como gasto', 'los retiros, los traspasos y el capital de un préstamo no cuentan', true) then return; end if;
-  c0 := pg_temp.c16_j('select public.fn_tablero_cobertura()');
-  if c0 ->> 'estado' not in ('ok', 'sin_gasto', 'sin_dinero', 'sin_al_dia') then
+  if v_dia is null then
     insert into _pruebas values (67, 'QUÉ CUENTA COMO GASTO EN LAS SEMANAS QUE CUBRE EL DINERO (C-D8)', 'los retiros, los traspasos y el capital de un préstamo no cuentan',
-      'omitida: en esta base la tarjeta todavía no saca el promedio (' || (c0 ->> 'estado') || ': ' || left(c0 ->> 'texto', 200) || '); lo que dice entonces lo mira la 66', null);
+      'omitida: ni el mes del último domingo ni el que sigue están abiertos: no hay dónde sembrar los asientos de prueba', null);
     return;
   end if;
-  d := (c0 -> 'gasto' ->> 'hasta')::date;
   -- (las cuentas, del mapeo de c4 de esta base: dos de efectivo, una de capital, una de préstamo, un gasto y los intereses)
   select array_agg(m.cuenta order by m.cuenta) into v_efe from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta
    where m.efectivo and q.imputable and q.activa;
@@ -5260,6 +5409,23 @@ begin
            || 'un gasto reversado (55.55): no cuenta | salió +1443.56, gasto +143.48, dinero −1443.56 | 3 semanas: 22023 · 27 semanas: 22023 · '
            || '12 semanas por el tablero: las pide';
   begin
+    begin
+      if v_dia <> v_hoy then
+        perform pg_temp.c16_abrir_hasta(v_dia);
+        perform pg_temp.c16_fingir_hoy(v_dia);
+      end if;
+      perform pg_temp.c16_apertura_si_falta();
+    exception when others then
+      perform pg_temp.c16_ser('editor');
+      v_obt := 'omitida: la apertura no está en el libro y esta base no deja poner una de prueba (' || sqlstate || ': ' || left(sqlerrm, 200) || '); lo que la tarjeta dice sin ella lo mira la 66';
+      raise exception using errcode = 'MXT00';
+    end;
+    c0 := pg_temp.c16_j('select public.fn_tablero_cobertura()');
+    if c0 ->> 'estado' not in ('ok', 'sin_gasto', 'sin_dinero', 'sin_al_dia') then
+      v_obt := 'omitida: en esta base la tarjeta todavía no saca el promedio (' || (c0 ->> 'estado') || ': ' || left(c0 ->> 'texto', 200) || '); lo que dice entonces lo mira la 66';
+      raise exception using errcode = 'MXT00';
+    end if;
+    d := (c0 -> 'gasto' ->> 'hasta')::date;
     perform pg_temp.c16_postear(d, 'cobertura, un gasto', jsonb_build_array(
       jsonb_build_object('cuenta', v_gas, 'monto', '123.45'), jsonb_build_object('cuenta', v_efe[1], 'monto', '-123.45')));
     perform pg_temp.c16_postear(d, 'cobertura, un retiro', jsonb_build_array(
@@ -5300,7 +5466,7 @@ begin
   end;
   perform pg_temp.c16_ser('editor');
   insert into _pruebas values (67, 'QUÉ CUENTA COMO GASTO EN LAS SEMANAS QUE CUBRE EL DINERO (C-D8), con asientos de prueba el último domingo (se deshacen): un gasto pagado del banco cuenta; un retiro del dueño no (va aparte, en retiros); un traspaso entre dos cuentas de efectivo ni sale; de la cuota de un préstamo, el capital no cuenta y los intereses sí; un gasto reversado y su reverso no cuentan; y lo mal pedido (3 o 27 semanas) da 22023',
-    v_esp, v_obt, v_obt = v_esp);
+    v_esp, v_obt, case when v_obt like 'omitida:%' then null else v_obt = v_esp end);
 end $$;
 
 -- 68. EL MAPEO DE c4, UNA VEZ POR PASADA (C-F22): fn_tablero lo apunta al
@@ -5362,11 +5528,19 @@ end $$;
 --     (c) UN CARGO GRANDE (más del 10 % del gasto): sin número, y la frase
 --         manda a la Bandeja.
 --     En los tres, el estado y sus cuentas son los de la cuenta de aquí.
+--     (2-ene-2027: el reloj de (a) va al lunes DESPUÉS del último asiento más
+--     dos semanas. Antes, si el último asiento —o hoy— caía en lunes, contaba
+--     desde ese mismo lunes: con gasto ese día quedaba una sola semana vacía
+--     y la prueba salía en rojo sin que la tarjeta fallara. Y como la 67: sin
+--     apertura en el libro, una inventada en su bloque; con el último domingo
+--     en un mes cerrado, el reloj al primer día que tenga detrás un domingo
+--     donde sí se pueda sembrar.)
 do $$
 declare
   v_obt text; v_esp text; c0 jsonb; ca jsonb; cb jsonb; cc jsonb; ea jsonb; eb jsonb; ec jsonb; v_hoy date := pg_temp.c16_hoy(); d date;
   v_efe text; v_cap text; v_gas text; v_ult date; v_fake date; v_din numeric; v_tot numeric; v_grande numeric;
   v_banco boolean := coalesce(pg_temp.c16('hay_banco') = 'true', false) and pg_temp.c16('banco') is not null; v_b text; v_c text; v_no text;
+  v_dia date; v_w date;
   c_titulo constant text := 'CON EL LIBRO ATRASADO, SIN NÚMERO (C-D8)';
 begin
   if to_regprocedure('public.fn_tablero_cobertura(integer)') is null then
@@ -5375,40 +5549,64 @@ begin
     return;
   end if;
   if pg_temp.c16_omitir(69, 'con el libro atrasado, sin número', 'con el libro parado o con muchos cargos esperando en la Bandeja no se da un número', true) then return; end if;
-  c0 := pg_temp.c16_j('select public.fn_tablero_cobertura()');
-  if c0 ->> 'estado' not in ('ok', 'sin_gasto', 'sin_dinero', 'sin_al_dia') then
+  v_dia := pg_temp.c16_dia_con_domingo();
+  if v_dia is null then
     insert into _pruebas values (69, c_titulo, 'con el libro parado o con muchos cargos esperando en la Bandeja no se da un número',
-      'omitida: en esta base la tarjeta todavía no saca el promedio (' || (c0 ->> 'estado') || ': ' || left(c0 ->> 'texto', 200) || '); lo que dice entonces lo mira la 66', null);
+      'omitida: ni el mes del último domingo ni el que sigue están abiertos: no hay dónde sembrar los asientos de prueba', null);
     return;
   end if;
-  d := (c0 -> 'gasto' ->> 'hasta')::date;
   select max(a.fecha_contable) into v_ult from asientos a;
   select min(m.cuenta) into v_efe from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta where m.efectivo and q.imputable and q.activa;
   select min(m.cuenta) into v_cap from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta
    where m.estado = 'balance' and m.seccion = 'capital' and q.imputable and q.activa;
   select min(m.cuenta) into v_gas from v_estados_mapeo m join cuentas q on q.codigo = m.cuenta
    where m.estado = 'resultados' and m.seccion = 'gastos' and m.cuenta = '6500' and q.imputable and q.activa;
-  if v_efe is null or v_cap is null or v_gas is null or v_ult > v_hoy + 14 then
+  if v_efe is null or v_cap is null or v_gas is null or v_ult > v_dia + 14 then
     insert into _pruebas values (69, c_titulo, 'con el libro parado o con muchos cargos esperando en la Bandeja no se da un número',
-      'omitida: ' || case when v_ult > v_hoy + 14 then 'el libro tiene asientos fechados más de dos semanas después de hoy (' || v_ult || '): no se puede fingir que se paró'
+      'omitida: ' || case when v_ult > v_dia + 14 then 'el libro tiene asientos fechados más de dos semanas después de hoy (' || v_ult || '): no se puede fingir que se paró'
                           else 'el plan de cuentas de esta base no tiene las cuentas de la prueba (una de efectivo, una de capital y la 6500)' end, null);
     return;
   end if;
-  -- (el lunes que sigue al último asiento, más dos semanas: las dos últimas semanas completas quedan sin nada)
-  v_fake := greatest(v_ult, v_hoy);
-  v_fake := v_fake + ((8 - extract(isodow from v_fake)::int) % 7) + 14;
+  -- (el lunes DESPUÉS del último asiento, más dos semanas: las dos últimas semanas completas quedan sin nada, también si el último
+  --  asiento es de un lunes: ese lunes es de su semana, y esa semana sí tiene gasto)
+  v_fake := greatest(v_ult, v_dia);
+  v_fake := v_fake + (8 - extract(isodow from v_fake)::int) + 14;
   v_esp := '(a) el libro parado: sin_al_dia, sin número, la frase dice «ningún gasto registrado en las últimas», y sus cuentas son las de aquí | '
            || case when v_banco then '(b) un cargo chico en la Bandeja: el aviso va a la vista y nombra la Bandeja, y sus cuentas son las de aquí | '
                                      || '(c) un cargo grande en la Bandeja: sin_al_dia, sin número, la frase manda a la Bandeja y lleva a ella, y sus cuentas son las de aquí'
                    else '(b) y (c): el banco (c6) no está en esta base' end;
   begin
+    begin
+      if v_dia <> v_hoy then
+        perform pg_temp.c16_abrir_hasta(v_dia);
+        perform pg_temp.c16_fingir_hoy(v_dia);
+      end if;
+      perform pg_temp.c16_apertura_si_falta();
+    exception when others then
+      perform pg_temp.c16_ser('editor');
+      v_obt := 'omitida: la apertura no está en el libro y esta base no deja poner una de prueba (' || sqlstate || ': ' || left(sqlerrm, 200) || '); lo que la tarjeta dice sin ella lo mira la 66';
+      raise exception using errcode = 'MXT00';
+    end;
+    c0 := pg_temp.c16_j('select public.fn_tablero_cobertura()');
+    if c0 ->> 'estado' not in ('ok', 'sin_gasto', 'sin_dinero', 'sin_al_dia') then
+      v_obt := 'omitida: en esta base la tarjeta todavía no saca el promedio (' || (c0 ->> 'estado') || ': ' || left(c0 ->> 'texto', 200) || '); lo que dice entonces lo mira la 66';
+      raise exception using errcode = 'MXT00';
+    end if;
+    d := (c0 -> 'gasto' ->> 'hasta')::date;
     v_din := (c0 -> 'dinero' ->> 'monto')::numeric;
     perform pg_temp.c16_postear(d, 'atrasado, un gasto', jsonb_build_array(
       jsonb_build_object('cuenta', v_gas, 'monto', '4321.09'), jsonb_build_object('cuenta', v_efe, 'monto', '-4321.09')));
     perform pg_temp.c16_postear(d, 'atrasado, dinero de sobra', jsonb_build_array(
       jsonb_build_object('cuenta', v_efe, 'monto', (greatest(-v_din, 0) + 90000.13)::text),
       jsonb_build_object('cuenta', v_cap, 'monto', (-(greatest(-v_din, 0) + 90000.13))::text)));
-    -- (b) y (c), con el reloj de verdad: un cargo chico y luego uno grande, los dos del último domingo
+    -- (2-ene-2027: y un gasto chico en cada semana de la cuenta que no tenga ninguno, donde el mes lo deje. Si no, en una base sin gastos
+    --  la mitad de las semanas van en cero, eso ya basta para no dar número y ni el libro parado ni la Bandeja se llegan a mirar)
+    for v_w in select (x ->> 'hasta')::date from jsonb_array_elements(c0 -> 'gasto' -> 'serie') x
+                where (x ->> 'monto')::numeric <= 0 and (x ->> 'hasta')::date < d and pg_temp.c16_mes_usable((x ->> 'hasta')::date) loop
+      perform pg_temp.c16_postear(v_w, 'atrasado, un gasto chico', jsonb_build_array(
+        jsonb_build_object('cuenta', v_gas, 'monto', '100.07'), jsonb_build_object('cuenta', v_efe, 'monto', '-100.07')));
+    end loop;
+    -- (b) y (c), con el reloj de verdad (o el del día de arriba): un cargo chico y luego uno grande, los dos del último domingo
     if v_banco then
       begin
         perform pg_temp.c16_nom_cargo('ZZ0000006901', d, 1.37, 'ZZ FERRETERIA INVENTADA');
@@ -5456,11 +5654,11 @@ begin
     when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   perform pg_temp.c16_ser('editor');
-  if v_no is not null and v_obt not like 'error%' then
+  if v_no is not null and v_obt not like 'error%' and v_obt not like 'omitida:%' then
     v_esp := split_part(v_esp, ' | (b)', 1) || ' | (b) y (c): esta base no dejó sembrar un cargo en la Bandeja (' || v_no || ')';
   end if;
   insert into _pruebas values (69, 'CON EL LIBRO ATRASADO, SIN NÚMERO (C-D8), con un gasto y dinero de prueba el último domingo (se deshacen): (a) con el reloj dos semanas completas después del último asiento, las dos últimas semanas no tienen ningún gasto y la tarjeta NO da un número (sin_al_dia) y lo dice; (b) con un cargo chico de esas semanas esperando en la Bandeja, el aviso va a la vista (no solo en las notas del porqué); (c) con uno grande (más del 10 % del gasto), tampoco da número y manda a la Bandeja. El estado y sus cuentas, los de una cuenta independiente',
-    v_esp, v_obt, v_obt = v_esp);
+    v_esp, v_obt, case when v_obt like 'omitida:%' then null else v_obt = v_esp end);
 end $$;
 
 -- 44. LAS DEMÁS CAPAS, COMO SIN c16: los controles de c2, c3, c4, c6, c8,

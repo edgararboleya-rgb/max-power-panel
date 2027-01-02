@@ -24,6 +24,16 @@
 -- «pagados 0.00»: un estimado pagado en enero es, a propósito, del año
 -- anterior) y la 42, nueva, mira esa regla mes a mes. c9-cierre.sql no cambia.
 --
+-- 2-ene-2027 (C-F67b): CADA PRUEBA PREPARA SU MES. Las que necesitan un mes
+-- terminado y abierto (y uno que no terminó) ya no dependen del día ni de lo
+-- que esté cerrado: pg_temp.c9_preparar, dentro de su bloque, lleva el reloj
+-- al mes siguiente si todo lo terminado está cerrado (lo normal los primeros
+-- días de un mes) y abre los meses que falten en el calendario (c2 trae hasta
+-- dic-2027). La 6 y la 7 valen también con la apertura ya cerrada: la
+-- reabren por debajo de las guardas, dentro de su bloque. Antes, con todo lo
+-- anterior cerrado, la 3, la 5, la 8, la 19, la 20, la 31 y la 39 salían en
+-- FALLA y dieciocho, omitidas. c9-cierre.sql no cambia.
+--
 -- CÓMO SE CORRE. En el SQL Editor de Supabase: DESPUÉS de c9-cierre.sql,
 -- pegar este archivo entero → Run. Sale la tabla _pruebas: 42 filas, todas
 -- con ok = true (las que salen «omitida» dicen por qué y no son un fallo).
@@ -49,7 +59,8 @@
 -- que siguen sin clasificar, importan un lote vacío hasta el último día del
 -- mes para cada cuenta cuyos archivos no llegan, concilian y confirman cada
 -- cuenta al último día (con el saldo del libro y su motivo, si el archivo
--- dice otro), y quitan la API a toda función ajena SECURITY DEFINER que el
+-- dice otro), dejan de exigir el WIP de c12 si ese mes no lo tiene hecho, y
+-- quitan la API a toda función ajena SECURITY DEFINER que el
 -- control «permisos» de c2 marque (hoy, en producción, fn_costos_marcar).
 -- Esa misma función ajena, si ya estaba en rojo ANTES de la suite, la 4 y
 -- la 35 la nombran y no la cuentan, y la 26 le quita la API en su bloque.
@@ -66,7 +77,8 @@
 -- exclusive mode», como c2-pruebas: sin él se pueden trabar con un posteo de
 -- la app. El período que se cierra es el mes abierto más viejo que ya
 -- terminó (y la apertura antes, si sigue abierta, con un asiento de
--- apertura de prueba si no tiene el suyo).
+-- apertura de prueba si no tiene el suyo). Si no queda ninguno, es el mes en
+-- curso, con el reloj llevado al día 1 del siguiente (pg_temp.c9_preparar).
 --
 -- Lo que mira, una prueba cada una:
 --  1 el pegado (precondiciones, tablas, vistas, funciones, la configuración,
@@ -80,7 +92,9 @@
 --    («permisos»), c6 («protecciones del banco») y c4 («protecciones de c4»)
 --    en verde con c9 pegado;
 --  5 v_cierre_estado (una fila por apertura y mes, el siguiente, terminado,
---    la confirmación, detienen y avisos de la última revisión);
+--    la confirmación, detienen y avisos de la última revisión; la de un mes
+--    que no terminó no cuenta el calendario, la conciliación ni la
+--    depreciación);
 --  6 el orden y el calendario (la apertura primero; un mes futuro no cierra;
 --    si la apertura real no se puede poner en verde, omitida con lo que quedó);
 --  7 la apertura sin su asiento (rojo) y con él (verde);
@@ -324,8 +338,8 @@ end $$;
 -- los movimientos del banco del mes sin clasificar (ignorados con su
 -- motivo), los archivos que no llegan al último día (un lote vacío con el
 -- saldo del libro), las cuentas sin conciliar al último día (fn_conciliar,
--- su motivo si el archivo dice otro saldo, y confirmar), y la API de toda
--- función ajena SECURITY DEFINER que «permisos» marque. Cada cosa con su
+-- su motivo si el archivo dice otro saldo, y confirmar), el WIP que c12
+-- exige y el mes no tiene, y la API de toda función ajena SECURITY DEFINER que «permisos» marque. Cada cosa con su
 -- excepción: lo que no se pueda, se queda, y lo que la capa dijo al negarse
 -- se apunta en _c9_aparcado (pg_temp.c9_aparcado lo cuenta en una línea).
 -- Devuelve lo que sigue deteniendo (nulo = nada: el período se puede cerrar).
@@ -357,7 +371,10 @@ begin
         insert into _c9_aparcado values (p_periodo, 'decir «es otra compra» en el movimiento ' || r.id, sqlstate || ' ' || sqlerrm);
       end;
     end loop;
-    for r in select distinct m.cuenta from movimientos_banco m where m.fecha <= p.hasta order by 1 loop
+    -- (C-F67b: también la cuenta con archivos y sin ningún movimiento: c6 pide que sus archivos lleguen al fin de mes igual)
+    for r in select m.cuenta from movimientos_banco m where m.fecha <= p.hasta
+             union select a.cuenta from archivos_banco a where a.retirado_el is null and coalesce(a.desde, a.hasta, a.saldo_al) <= p.hasta
+             order by 1 loop
       -- (un lote vacío con el saldo del libro al último día, en el signo del
       -- libro, si ningún archivo trae el saldo de ese día: así la
       -- conciliación tiene «lo que dijo el banco» y los archivos llegan al
@@ -384,6 +401,14 @@ begin
                    (case when fn_banco_tipo_cuenta(r.cuenta) = 'tarjeta' then -1 else 1 end * fn_banco_saldo_libros(r.cuenta, p.hasta))::text);
             select * into c from conciliaciones where id = (v->>'conciliacion')::uuid;
           end if;
+          if c.diferencia <> 0 then
+            -- (C-F67b: lo que se acaba de ignorar movió dinero en el banco y no está en el libro, y lo que estaba en tránsito
+            -- tampoco cuadra con el saldo del libro: el saldo del statement con el que la conciliación da cero. Sin esto, un
+            -- mes con movimientos sin contestar no se podía aparcar y la 11, la 23, la 24 y la 27 salían omitidas)
+            v := fn_conciliar(r.cuenta, p.hasta,
+                   (case when fn_banco_tipo_cuenta(r.cuenta) = 'tarjeta' then -1 else 1 end * (c.saldo_banco + c.diferencia))::text);
+            select * into c from conciliaciones where id = (v->>'conciliacion')::uuid;
+          end if;
           if coalesce(c.n_pide_motivo, 0) > 0 then
             perform fn_conciliacion_saldo(c.id, 'c9-pruebas: saldo del libro aparcado mientras dura la prueba', 'c9-pruebas (se deshace)');
           end if;
@@ -395,6 +420,19 @@ begin
         insert into _c9_aparcado values (p_periodo, 'conciliar ' || r.cuenta || ' al ' || p.hasta, sqlstate || ' ' || sqlerrm);
       end;
     end loop;
+    -- (2-ene-2027, C-F67b) el WIP (c12): las obras de ese mes sin su costo estimado revisado o sin el ajuste, por su
+    -- puerta: «no se exige todavía» (se exige desde el mes en que se pegó c12: la corrida de octubre de 2026 no lo veía)
+    if to_regprocedure('public.fn_wip_config(jsonb)') is not null
+       and exists (select 1 from fn_cierre_revisar(p_periodo) x where x.control like 'wip: %' and x.nivel = 'detiene' and x.ok is distinct from true) then
+      begin
+        perform pg_temp.c9_ser('dueno');
+        execute $q$ select public.fn_wip_config('{"exigir_desde": null}'::jsonb) $q$;
+        perform pg_temp.c9_ser('editor');
+      exception when others then
+        perform pg_temp.c9_ser('editor');
+        insert into _c9_aparcado values (p_periodo, 'no exigir el WIP', sqlstate || ' ' || sqlerrm);
+      end;
+    end if;
   end if;
   for r in select x.t from fn_verificar_cadena() k, jsonb_array_elements_text(k.detalle->'fallan') x(t)
             where k.control = 'permisos' and x.t like 'la función % es SECURITY DEFINER%' loop
@@ -469,11 +507,20 @@ end $$;
 -- (2-ene-2027, C-F67) EL RELOJ FINGIDO, JUSTO: «hoy» en Miami pasa a ser ese
 -- día, sea anterior o posterior al de verdad (como c6_fingir_hoy_justo).
 -- Como el SQL Editor y dentro de la subtransacción: el MXT00 devuelve
--- fn_fecha_miami como era.
+-- fn_fecha_miami como era. (C-F67b) Solo se mueve la hora de ahora (la de
+-- esta corrida): lo que ya estaba en la base conserva su fecha. Y c2, que
+-- vigila fn_fecha_miami con su huella («libro: triggers»), recibe la del
+-- reloj fingido; SOLO esa, y solo si la de antes era la buena: cualquier
+-- otra cosa que alguien haya cambiado en el libro sigue saliendo en rojo.
 create or replace function pg_temp.c9_fingir_hoy(p_hoy date) returns void language plpgsql as $$
+declare
+  v_antes text := md5(pg_get_functiondef('public.fn_fecha_miami(timestamptz)'::regprocedure));
 begin
   execute format($f$ create or replace function public.fn_fecha_miami(t timestamptz) returns date language sql stable set search_path = public, pg_temp
-                     as $b$ select (t at time zone 'America/New_York')::date + (%L::date - (now() at time zone 'America/New_York')::date) $b$ $f$, p_hoy);
+                     as $b$ select (t at time zone 'America/New_York')::date
+                                   + case when t >= now() then %L::date - (now() at time zone 'America/New_York')::date else 0 end $b$ $f$, p_hoy);
+  execute replace(pg_get_functiondef('public.fn_libro_huellas()'::regprocedure),
+                  v_antes, md5(pg_get_functiondef('public.fn_fecha_miami(timestamptz)'::regprocedure)));
 end $$;
 
 -- Los meses que falten hasta el de ese día, abiertos en orden (c2 trae hasta
@@ -489,6 +536,70 @@ begin
   end loop;
 end $$;
 
+-- (2-ene-2027, C-F67b) LA APERTURA CERRADA, ABIERTA OTRA VEZ por debajo de las
+-- guardas (como la 27 cambia una balanza guardada): c2 no reabre nada, y sin
+-- esto lo de la apertura no se podría probar en un libro en uso. Solo como el
+-- SQL Editor y DENTRO del bloque de la prueba: se deshace.
+create or replace function pg_temp.c9_reabrir_apertura() returns void language plpgsql as $$
+begin
+  alter table public.periodos disable trigger trg_periodos_guarda;
+  update periodos set estado = 'abierto', cerrado_el = null, cerrado_por = null, cerrado_rol = null, cerrado_conexion = null, cadena_al_cerrar = null
+   where tipo = 'apertura';
+  alter table public.periodos enable trigger trg_periodos_guarda;
+end $$;
+
+-- ¿La apertura está cerrada SIN su asiento vivo? c2 no deja llegar ahí (solo
+-- pasa por debajo de sus guardas, en una base de pruebas marcada a mano), y
+-- tiene razón en ponerlo en rojo («periodos»).
+create or replace function pg_temp.c9_apertura_hueca() returns boolean language sql as $$
+  select exists (select 1 from periodos p where p.tipo = 'apertura' and p.estado = 'cerrado'
+                    and not exists (select 1 from asientos a
+                                     where a.periodo = p.periodo and a.tipo = 'apertura' and a.reversa_a is null
+                                       and not exists (select 1 from asientos r where r.reversa_a = a.id and r.camino = 'reverso')))
+$$;
+
+-- (2-ene-2027, C-F67b) PREPARAR EL MES DE LA PRUEBA. Deja siempre, dentro del
+-- bloque de la prueba (el MXT00 lo deshace todo, también lo apuntado en _c9):
+--   · «mes»: un mes terminado y abierto. Si no queda ninguno —todo lo
+--     anterior cerrado, lo normal en un libro en uso los primeros días de un
+--     mes—, el reloj pasa al día siguiente de terminar el mes abierto más
+--     viejo, que así es un mes terminado y abierto;
+--   · «mes_sig» y «mes_futuro»: el abierto que le sigue y uno que no terminó:
+--     se abren, en orden, los meses que falten hasta el de hoy;
+--   · si la apertura está cerrada sin su asiento (pg_temp.c9_apertura_hueca),
+--     uno de prueba: sin él, el rojo de c2 taparía lo que se prueba.
+-- Con un mes terminado abierto y uno futuro, no toca nada. Como el SQL Editor.
+create or replace function pg_temp.c9_preparar() returns void language plpgsql as $$
+declare
+  v_hoy date := fn_fecha_miami(now()); v_fin date; v_ts timestamptz; v_foto text;
+begin
+  perform pg_temp.c9_abrir_hasta(v_hoy);
+  if not exists (select 1 from periodos x where x.tipo = 'mes' and x.estado = 'abierto' and x.hasta < v_hoy) then
+    select min(x.hasta) into v_fin from periodos x where x.tipo = 'mes' and x.estado = 'abierto';
+    v_hoy := v_fin + 1;
+    perform pg_temp.c9_fingir_hoy(v_hoy);
+    perform pg_temp.c9_abrir_hasta(v_hoy);
+  end if;
+  delete from _c9 where k in ('mes', 'mes_sig', 'mes_futuro');
+  insert into _c9
+  select 'mes', x.periodo from periodos x where x.tipo = 'mes' and x.estado = 'abierto' and x.hasta < v_hoy order by x.desde limit 1;
+  insert into _c9
+  select 'mes_sig', x.periodo from periodos x
+   where x.tipo = 'mes' and x.estado = 'abierto' and x.desde > (select q.desde from periodos q where q.periodo = pg_temp.c9('mes'))
+   order by x.desde limit 1;
+  insert into _c9
+  select 'mes_futuro', x.periodo from periodos x where x.tipo = 'mes' and x.estado = 'abierto' and x.hasta >= v_hoy order by x.desde desc limit 1;
+  if pg_temp.c9_apertura_hueca() then
+    perform pg_temp.c9_reabrir_apertura();
+    perform pg_temp.c9_apertura();
+    alter table public.periodos disable trigger trg_periodos_guarda;
+    -- (y los cierres, como recién hechos en orden: la hora y la foto de la cadena, con ese asiento dentro)
+    select clock_timestamp(), (select a.hash from asientos a order by a.cadena_pos desc limit 1) into v_ts, v_foto;
+    update periodos set estado = 'cerrado', cerrado_el = v_ts, cadena_al_cerrar = v_foto where estado = 'cerrado' or tipo = 'apertura';
+    alter table public.periodos enable trigger trg_periodos_guarda;
+  end if;
+end $$;
+
 -- Un pago al IRS de prueba (Dr 3200 / Cr 1010) con esa fecha: su asiento.
 create or replace function pg_temp.c9_pago_irs(p_fecha date, p_monto numeric) returns uuid language sql as $$
   select (fn_postear(jsonb_build_object('fecha', to_char(p_fecha, 'YYYY-MM-DD'), 'descripcion', 'C9 PRUEBA: estimado al IRS (se deshace)',
@@ -499,13 +610,18 @@ $$;
 -- Lo que hay en lo que c9 toca (la 34 lo compara)
 create or replace function pg_temp.c9_conteos() returns text language sql as $$
   select format('config %s · cierres %s · revisiones %s · ronda %s · activos %s · depreciaciones %s · estimados %s · asientos %s · '
-                'cerrados %s · movimientos pendientes %s · conciliaciones %s · archivos %s · recibos %s · cuentas %s · perfiles %s · funciones %s',
+                'cerrados %s · movimientos pendientes %s · conciliaciones %s · archivos %s · recibos %s · cuentas %s · perfiles %s · funciones %s · períodos %s · reloj y huellas %s · guardas de periodos %s',
                 (select count(*) from cierre_config), (select count(*) from cierres), (select count(*) from cierre_revisiones),
                 (select count(*) from ronda_resultados), (select count(*) from activos_fijos), (select count(*) from activos_depreciaciones),
                 (select count(*) from reserva_estimados), (select count(*) from asientos), (select count(*) from periodos where estado = 'cerrado'),
                 (select count(*) from movimientos_banco where estado = 'pendiente'), (select count(*) from conciliaciones),
                 (select count(*) from archivos_banco), (select count(*) from recibos), (select count(*) from cuentas),
-                (select count(*) from perfiles), (select count(*) from pg_proc where pronamespace = 'public'::regnamespace))
+                (select count(*) from perfiles), (select count(*) from pg_proc where pronamespace = 'public'::regnamespace),
+                -- (C-F67b) lo que mueve c9_preparar: el calendario, el reloj con su huella y la guarda que se aparta
+                (select format('%s (%s)', count(*), md5(string_agg(to_jsonb(p)::text, '|' order by p.periodo))) from periodos p),
+                left(md5(pg_get_functiondef('public.fn_fecha_miami(timestamptz)'::regprocedure) || pg_get_functiondef('public.fn_libro_huellas()'::regprocedure)), 8),
+                (select string_agg(format('%s %s', t.tgname, t.tgenabled), ', ' order by t.tgname) from pg_trigger t
+                  where t.tgrelid = 'public.periodos'::regclass and not t.tgisinternal))
 $$;
 insert into _c9 values ('conteos', pg_temp.c9_conteos());
 -- (lo de c4 y c6 que ya estaba en rojo ANTES de las pruebas: la 35 lo dice y no lo cuenta)
@@ -639,10 +755,12 @@ end $$;
 do $$
 declare
   v_obt text;
-  v_api text; v_sin text; v_anon text; v_eq text; v_due int; v_veq int; v_vdue int; v_srv text;
+  v_api text; v_sin text; v_anon text; v_eq text; v_due int; v_veq int; v_vdue int; v_srv text; v_per int;
 begin
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
+    select count(*) into v_per from periodos where tipo in ('mes', 'apertura');
     -- las de la pantalla: solo authenticated
     select coalesce(string_agg(p.proname, ', ' order by p.proname), 'ninguna') into v_api
       from pg_proc p
@@ -692,7 +810,7 @@ begin
     end if;
     v_obt := format('pantalla mal: %s | sin api mal: %s | anon %s | service_role %s | equipo %s, ve %s filas | dueño %s filas, ve %s de %s',
                     v_api, v_sin, v_anon, v_srv, v_eq, v_veq, case when v_due >= 10 then 'revisa' else v_due::text end, v_vdue,
-                    (select count(*) from periodos where tipo in ('mes', 'apertura')));
+                    v_per);
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
@@ -700,10 +818,10 @@ begin
   end;
   insert into _pruebas values (3, 'la API: las de la pantalla solo authenticated; la ronda y las internas sin API; anon y service_role 42501; el equipo 42501 y no ve; el dueño revisa y ve todos los períodos',
     format('pantalla mal: ninguna | sin api mal: ninguna | anon 42501 | service_role 42501 | equipo 42501, ve 0 filas | dueño revisa filas, ve %s de %s',
-           (select count(*) from periodos where tipo in ('mes', 'apertura')), (select count(*) from periodos where tipo in ('mes', 'apertura'))),
+           v_per, v_per),
     v_obt,
     v_obt = format('pantalla mal: ninguna | sin api mal: ninguna | anon 42501 | service_role 42501 | equipo 42501, ve 0 filas | dueño revisa filas, ve %s de %s',
-                   (select count(*) from periodos where tipo in ('mes', 'apertura')), (select count(*) from periodos where tipo in ('mes', 'apertura'))));
+                   v_per, v_per));
 end $$;
 
 -- 4. El catálogo: nada SECURITY DEFINER, ningún prefijo sellado, RLS y
@@ -750,40 +868,52 @@ end $$;
 
 -- 5. v_cierre_estado: una fila por apertura y mes, un solo «siguiente» (el
 --    abierto más viejo), terminado por el reloj de Miami, la confirmación
---    exacta, y detienen/avisos de la última revisión (tras correrla).
+--    exacta, y detienen/avisos de la última revisión (tras correrla). (C-F67b)
+--    Lo que detiene se mira en un mes terminado (todo cuenta) y en uno que no
+--    terminó: de ese no se cuentan el calendario (15), la conciliación al
+--    último día (50) ni la depreciación (92), que solo se cumplen al terminar.
 do $$
 declare
   v_obt text; v_n int; v_sig text; v_sig2 text; v_term text; v_conf text; v_det int; v_rojo int; v_rev timestamptz;
+  v_per int; v_mes text; v_esp_sig text; v_fut text; v_fdet int; v_frojo int; v_f15 boolean;
 begin
   begin
+    perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
+    v_mes := pg_temp.c9('mes');
+    v_fut := pg_temp.c9('mes_futuro');
+    select count(*) into v_per from periodos where tipo in ('mes', 'apertura');
+    select periodo into v_esp_sig from periodos where tipo in ('mes', 'apertura') and estado = 'abierto' order by desde limit 1;
     perform pg_temp.c9_ser('dueno');
     select count(*) into v_n from v_cierre_estado;
     select string_agg(periodo, ',') into v_sig from v_cierre_estado where siguiente;
     v_sig2 := fn_cierre_siguiente();
     select coalesce(string_agg(periodo, ','), 'ninguno') into v_term from v_cierre_estado where terminado <> (hasta < fn_fecha_miami(now()));
-    select confirmacion into v_conf from v_cierre_estado where periodo = pg_temp.c9('mes');
+    select confirmacion into v_conf from v_cierre_estado where periodo = v_mes;
     perform count(*) from fn_cierre_revisar(v_sig2);
     select detienen, revisado_el into v_det, v_rev from v_cierre_estado where periodo = v_sig2;
     select count(*) into v_rojo from fn_cierre_revisar(v_sig2) where nivel = 'detiene' and ok is distinct from true;
+    -- el que no terminó: el calendario en rojo, y sin contar
+    select count(*) filter (where orden not in (15, 50, 92)), bool_or(orden = 15) into v_frojo, v_f15
+      from fn_cierre_revisar(v_fut) where nivel = 'detiene' and ok is distinct from true;
+    select detienen into v_fdet from v_cierre_estado where periodo = v_fut;
     perform pg_temp.c9_ser('editor');
-    v_obt := format('filas %s de %s | siguiente %s = %s | terminado mal: %s | confirmación %s | detienen %s = rojos %s | revisado hoy %s',
-                    v_n, (select count(*) from periodos where tipo in ('mes', 'apertura')), v_sig, v_sig2, v_term,
-                    case when v_conf = 'CERRAR ' || fn_cierre_mes_nombre((select desde from periodos where periodo = pg_temp.c9('mes'))) || ' '
-                                        || (select anio from periodos where periodo = pg_temp.c9('mes')) then 'exacta' else v_conf end,
-                    v_det, v_rojo, v_rev >= now() - interval '1 minute');
+    v_obt := format('filas %s de %s | siguiente %s = %s | terminado mal: %s | confirmación %s | detienen %s = rojos %s | revisado hoy %s | el que no terminó: el calendario en rojo %s, detienen %s = rojos sin él, sin la conciliación ni la depreciación %s',
+                    v_n, v_per, v_sig, v_sig2, v_term,
+                    case when v_conf = 'CERRAR ' || fn_cierre_mes_nombre((select desde from periodos where periodo = v_mes)) || ' '
+                                        || (select anio from periodos where periodo = v_mes) then 'exacta' else coalesce(v_conf, 'nula') end,
+                    v_det, v_rojo, (v_rev >= now() - interval '1 minute')::text, coalesce(v_f15, false)::text, v_fdet, v_frojo);
     raise exception using errcode = 'MXT00';
   exception
     when sqlstate 'MXT00' then null;
     when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
-  insert into _pruebas values (5, 'v_cierre_estado: una fila por apertura y mes, un solo siguiente, terminado por Miami, la confirmación exacta, detienen de la última revisión con su hora',
-    format('filas %s de %s | siguiente %s = %s | terminado mal: ninguno | confirmación exacta | detienen N = rojos N | revisado hoy true',
-           (select count(*) from periodos where tipo in ('mes', 'apertura')), (select count(*) from periodos where tipo in ('mes', 'apertura')),
-           fn_cierre_siguiente(), fn_cierre_siguiente()),
+  insert into _pruebas values (5, 'v_cierre_estado: una fila por apertura y mes, un solo siguiente, terminado por Miami, la confirmación exacta, detienen de la última revisión con su hora; la de un mes que no terminó no cuenta el calendario, la conciliación ni la depreciación',
+    format('filas %s de %s | siguiente %s = %s | terminado mal: ninguno | confirmación exacta | detienen N = rojos N | revisado hoy true | el que no terminó: el calendario en rojo true, detienen M = rojos sin él, sin la conciliación ni la depreciación M',
+           v_per, v_per, v_esp_sig, v_esp_sig),
     v_obt,
-    v_obt ~ format('^filas %s de %s \| siguiente %s = %s \| terminado mal: ninguno \| confirmación exacta \| detienen ([0-9]+) = rojos \1 \| revisado hoy t',
-                   (select count(*) from periodos where tipo in ('mes', 'apertura')), (select count(*) from periodos where tipo in ('mes', 'apertura')),
-                   fn_cierre_siguiente(), fn_cierre_siguiente()));
+    v_obt ~ format('^filas %s de %s \| siguiente %s = %s \| terminado mal: ninguno \| confirmación exacta \| detienen ([0-9]+) = rojos \1 \| revisado hoy true \| el que no terminó: el calendario en rojo true, detienen ([0-9]+) = rojos sin él, sin la conciliación ni la depreciación \2$',
+                   v_per, v_per, v_esp_sig, v_esp_sig));
 end $$;
 
 -- 6. El orden y el calendario: con la apertura abierta, el mes dice que
@@ -792,17 +922,17 @@ end $$;
 --    Si la apertura real no se puede poner en verde aparcando (un 1590 que
 --    no cuadra con los activos, por ejemplo), la mitad del orden no se puede
 --    probar: omitida con lo que quedó, como la 23 (no es un fallo de c9).
+--    (C-F67b) Si la apertura real YA está cerrada, el orden se mira al revés:
+--    así como está, en verde; y reabierta un momento por debajo de las
+--    guardas (se deshace), en rojo.
 do $$
 declare
   v_obt text; v_a text; v_b text; v_c text; v_q text;
 begin
-  if pg_temp.c9('mes') is null or pg_temp.c9('mes_futuro') is null then
-    insert into _pruebas values (6, 'el orden (la apertura primero) y el calendario (un mes que no terminó no se cierra)', 'omitida', 'omitida: falta un mes terminado abierto o uno futuro', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
     lock table public.periodos in exclusive mode;
+    perform pg_temp.c9_preparar();
     v_a := pg_temp.c9_fila(pg_temp.c9('mes'), 10);
     v_c := pg_temp.c9_fila(pg_temp.c9('mes_futuro'), 15);
     if (select estado from periodos where periodo = pg_temp.c9('apertura')) = 'abierto' then
@@ -821,11 +951,18 @@ begin
                       case when v_b like 'verde|detiene|cierre|Todo lo anterior%' then 'verde' else v_b end,
                       case when v_c like 'rojo|detiene|cierre|%termina el %: se cierra a partir del %' then 'rojo, detiene, lo dice' else v_c end);
     else
+      v_b := v_a;   -- (como está: cerrada)
+      begin
+        perform pg_temp.c9_reabrir_apertura();
+        v_a := pg_temp.c9_fila(pg_temp.c9('mes'), 10);
+        raise exception using errcode = 'MXT01';
+      exception when sqlstate 'MXT01' then null;
+      end;
       v_obt := format('con la apertura abierta: %s | cerrada: %s | mes futuro: %s',
-                      'rojo, detiene, cierre, la nombra',
-                      case when v_a like 'verde|detiene|cierre|Todo lo anterior%' then 'verde' else v_a end,
+                      case when v_a like 'rojo|detiene|cierre|Antes de cerrar % hay que cerrar la apertura%' then 'rojo, detiene, cierre, la nombra' else v_a end,
+                      case when v_b like 'verde|detiene|cierre|Todo lo anterior%' then 'verde' else v_b end,
                       case when v_c like 'rojo|detiene|cierre|%termina el %: se cierra a partir del %' then 'rojo, detiene, lo dice' else v_c end)
-               || ' (la apertura ya estaba cerrada: la mitad del orden no se prueba)';
+               || ' (la apertura ya estaba cerrada: se reabrió dentro de la prueba)';
     end if;
     raise exception using errcode = 'MXT00';
   exception
@@ -840,16 +977,18 @@ end $$;
 
 -- 7. La apertura sin su asiento vivo (rojo, detiene, ir_a estados) y con él;
 --    y su conciliación de apertura (50: aviso, ir_a conciliar), que no frena.
+--    (C-F67b) Con la apertura real ya cerrada, se reabre dentro del bloque por
+--    debajo de las guardas: lo que se mira es lo mismo, y se deshace.
 do $$
 declare
   v_obt text; v_a text; v_b text; v_num text; v_c text;
 begin
-  if (select estado from periodos where periodo = pg_temp.c9('apertura')) = 'cerrado' then
-    insert into _pruebas values (7, 'la apertura: sin su asiento vivo, rojo; con él, verde y lo nombra', 'omitida', 'omitida: la apertura ya está cerrada', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
+    lock table public.periodos in exclusive mode;
+    if (select estado from periodos where periodo = pg_temp.c9('apertura')) = 'cerrado' then
+      perform pg_temp.c9_reabrir_apertura();
+    end if;
     v_a := pg_temp.c9_fila(pg_temp.c9('apertura'), 20);
     v_num := pg_temp.c9_apertura();
     v_b := pg_temp.c9_fila(pg_temp.c9('apertura'), 20);
@@ -879,6 +1018,8 @@ declare
   v_obt text; v_f text; e record;
 begin
   begin
+    perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     perform pg_temp.c9_ser('dueno');
     v_f := pg_temp.c9_fila(pg_temp.c9('mes'), 30);
     select * into e from fn_estado(pg_temp.c9('mes'));
@@ -903,12 +1044,9 @@ do $$
 declare
   v_obt text; v_a text; v_b text; v_c text; v_mov uuid; v_antes int; v_fecha date;
 begin
-  if pg_temp.c9('mes') is null then
-    insert into _pruebas values (9, 'el banco: un cargo sin clasificar pone el 40 en rojo con cuántos y cuánto; ignorado, vuelve', 'omitida', 'omitida: no hay un mes terminado abierto', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     select hasta into v_fecha from periodos where periodo = pg_temp.c9('mes');
     v_a := pg_temp.c9_fila(pg_temp.c9('mes'), 40);
     v_antes := coalesce(case when v_a like 'verde%' then 0 else pg_temp.c9_num(split_part(v_a, '|', 4)) end, 0);
@@ -938,12 +1076,13 @@ do $$
 declare
   v_obt text; v_a text; v_b text; v_mov uuid; v_antes int; v_fecha date;
 begin
-  if pg_temp.c9('hay_c8') <> 'true' or pg_temp.c9('mes') is null then
-    insert into _pruebas values (10, 'las propuestas de la IA del mes sin decidir (aviso)', 'omitida', 'omitida: sin c8 (o sin mes terminado) en esta base', null);
+  if pg_temp.c9('hay_c8') <> 'true' then
+    insert into _pruebas values (10, 'las propuestas de la IA del mes sin decidir (aviso)', 'omitida', 'omitida: sin c8 en esta base', null);
     return;
   end if;
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     select hasta into v_fecha from periodos where periodo = pg_temp.c9('mes');
     v_a := pg_temp.c9_fila(pg_temp.c9('mes'), 42);
     v_antes := coalesce(case when v_a like 'verde%' then 0 else pg_temp.c9_num(split_part(v_a, '|', 4)) end, 0);
@@ -975,12 +1114,9 @@ do $$
 declare
   v_obt text; v_a text; v_b text; v_q text; v_n int; v_antes text;
 begin
-  if pg_temp.c9('mes') is null then
-    insert into _pruebas values (11, 'la conciliación al último día del mes', 'omitida', 'omitida: no hay un mes terminado abierto', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     select count(distinct m.cuenta) into v_n from movimientos_banco m where m.fecha <= (select hasta from periodos where periodo = pg_temp.c9('mes'));
     v_a := pg_temp.c9_fila(pg_temp.c9('mes'), 50);
     v_antes := case when v_n = 0 and v_a like 'verde|detiene|conciliar|Ninguna cuenta%' then 'verde, ninguna cuenta'
@@ -1013,12 +1149,9 @@ do $$
 declare
   v_obt text; v_a text; v_b text; v_cxp text; v_fecha date;
 begin
-  if pg_temp.c9('mes') is null then
-    insert into _pruebas values (12, '2010 por proveedor', 'omitida', 'omitida: no hay un mes terminado abierto', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     v_cxp := coalesce((select pc.cuenta from puente_cuentas pc where pc.rol = 'cxp'), '2010');
     select hasta into v_fecha from periodos where periodo = pg_temp.c9('mes');
     v_a := pg_temp.c9_fila(pg_temp.c9('mes'), 60);
@@ -1046,12 +1179,9 @@ do $$
 declare
   v_obt text; v_a text; v_err text; v_fecha date; v_obra text;
 begin
-  if pg_temp.c9('mes') is null then
-    insert into _pruebas values (13, 'el auxiliar por obra = mayor', 'omitida', 'omitida: no hay un mes terminado abierto', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     select hasta into v_fecha from periodos where periodo = pg_temp.c9('mes');
     select id into v_obra from proyectos where estado in ('aprobado', 'ejecucion', 'pausa') order by id limit 1;
     v_a := pg_temp.c9_fila(pg_temp.c9('mes'), 70);
@@ -1080,12 +1210,9 @@ do $$
 declare
   v_obt text; v_a text; v_b text; v_c text; v_d text; v_fecha date; v_obra text; v_id bigint; v_est text; v_na int; v_nc int;
 begin
-  if pg_temp.c9('mes') is null then
-    insert into _pruebas values (14, 'los recibos del mes sin foto y con impuesto desconocido (avisos)', 'omitida', 'omitida: no hay un mes terminado abierto', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     select hasta into v_fecha from periodos where periodo = pg_temp.c9('mes');
     select id into v_obra from proyectos where estado in ('aprobado', 'ejecucion', 'pausa') order by id limit 1;
     v_a := pg_temp.c9_fila(pg_temp.c9('mes'), 80);
@@ -1147,12 +1274,9 @@ do $$
 declare
   v_obt text; v_a text; v_b text; v_c text; v_fecha date; v_nreal int; v_esp0 numeric; v_s0 numeric; v_extra numeric; v_s numeric; v_ini numeric;
 begin
-  if pg_temp.c9('mes') is null then
-    insert into _pruebas values (15, '1590 = la depreciación acumulada de los activos', 'omitida', 'omitida: no hay un mes terminado abierto', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     select hasta into v_fecha from periodos where periodo = pg_temp.c9('mes');
     select count(*) into v_nreal from activos_fijos;
     select coalesce(-sum(l.monto), 0) into v_s0 from asiento_lineas l join asientos a on a.id = l.asiento_id where l.cuenta = '1590' and a.fecha_contable <= v_fecha;
@@ -1203,15 +1327,13 @@ end $$;
 --     del residual, v_activos_fijos, y reversado se vuelve a postear.
 do $$
 declare
-  v_obt text; v_mes text := pg_temp.c9('mes'); v_desde date; v_hasta date; v_a text; v_b text; v_c text;
+  v_obt text; v_mes text; v_desde date; v_hasta date; v_a text; v_b text; v_c text;
   v_r1 jsonb; v_r2 jsonb; v_r3 jsonb; v_lin text; v_plan text; v_act record; v_pre int;
 begin
-  if v_mes is null then
-    insert into _pruebas values (16, 'la depreciación del mes', 'omitida', 'omitida: no hay un mes terminado abierto', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
+    v_mes := pg_temp.c9('mes');
     select desde, hasta into v_desde, v_hasta from periodos where periodo = v_mes;
     select count(*) into v_pre from activos_fijos;
     perform pg_temp.c9_ser('dueno');
@@ -1266,15 +1388,13 @@ end $$;
 --     contando hasta que tenga su asiento.
 do $$
 declare
-  v_obt text; v_mes text := pg_temp.c9('mes'); v_desde date; v_hasta date; v_id uuid; v_id2 uuid; v_r jsonb;
+  v_obt text; v_mes text; v_desde date; v_hasta date; v_id uuid; v_id2 uuid; v_r jsonb;
   v_e1 text; v_e2 text; v_e3 text; v_n1 int; v_n2 int;
 begin
-  if v_mes is null then
-    insert into _pruebas values (17, 'la baja de un activo', 'omitida', 'omitida: no hay un mes terminado abierto', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
+    v_mes := pg_temp.c9('mes');
     select desde, hasta into v_desde, v_hasta from periodos where periodo = v_mes;
     perform pg_temp.c9_ser('dueno');
     v_id := (fn_activo_alta(jsonb_build_object('descripcion', 'C9 PRUEBA generador', 'cuenta', '1520', 'fecha_servicio', to_char(v_desde - 400, 'YYYY-MM-DD'),
@@ -1354,6 +1474,7 @@ declare
 begin
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     -- (lo que ya esté en rojo en permisos se aparca: la prueba mide lo suyo)
     v_q := pg_temp.c9_aparcar(pg_temp.c9('apertura'));
     create function public.c9_prueba_lee_libro() returns bigint language sql security definer set search_path = public, pg_temp as 'select count(*) from asientos';
@@ -1386,6 +1507,8 @@ declare
   v_obt text; v_b int; v_e int; v_p int; v_s int; v_i int; v_mal text;
 begin
   begin
+    perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     perform pg_temp.c9_ser('dueno');
     create temp table _c9_rev on commit drop as select * from fn_cierre_revisar(pg_temp.c9('mes'));
     select count(*) into v_b from _c9_rev where control like 'banco: %' and orden between 110 and 119;
@@ -1426,13 +1549,10 @@ do $$
 declare
   v_obt text; v_e text; v_msg text; v_estado text; v_n int;
 begin
-  if pg_temp.c9('mes') is null then
-    insert into _pruebas values (21, 'fn_cierre_cerrar con rojo → MX010 y nada cerrado', 'omitida', 'omitida: no hay un mes terminado abierto', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
     lock table public.periodos in exclusive mode;
+    perform pg_temp.c9_preparar();
     create function public.c9_prueba_lee_libro() returns bigint language sql security definer set search_path = public, pg_temp as 'select count(*) from asientos';
     grant execute on function public.c9_prueba_lee_libro() to authenticated;
     perform pg_temp.c9_ser('dueno');
@@ -1462,13 +1582,10 @@ do $$
 declare
   v_obt text; v_e text; v_hint text; v_q text; v_estado text; v_ap text := pg_temp.c9('apertura');
 begin
-  if (select estado from periodos where periodo = v_ap) = 'cerrado' and pg_temp.c9('mes') is null then
-    insert into _pruebas values (22, 'la confirmación mal escrita → 22023 y nada cerrado', 'omitida', 'omitida: nada abierto que cerrar', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
     lock table public.periodos in exclusive mode;
+    perform pg_temp.c9_preparar();
     if (select estado from periodos where periodo = v_ap) = 'cerrado' then v_ap := pg_temp.c9('mes'); else perform pg_temp.c9_apertura(); end if;
     v_q := pg_temp.c9_aparcar(v_ap);
     perform pg_temp.c9_ser('dueno');
@@ -1497,10 +1614,18 @@ end $$;
 --     cerrado entra en el siguiente; cerrar otra vez da MX002.
 do $$
 declare
-  v_obt text; v_q text; v_mes text := pg_temp.c9('mes'); v_ap text := pg_temp.c9('apertura'); c record; v_e1 text; v_e2 text; v_e3 text;
-  v_aj text; v_sig text; v_nom text; v_cie int; v_hasta date;
+  v_obt text; v_q text; v_mes text; v_mes_sig text; v_ap text := pg_temp.c9('apertura'); c record; v_e1 text; v_e2 text; v_e3 text;
+  v_aj text; v_sig text; v_nom text := (select nombre from perfiles where id = pg_temp.c9('dueno')::uuid); v_cie int; v_cie_esp int; v_hasta date; v_esp text;
 begin
   begin
+    perform pg_temp.c9_ser('editor');
+    lock table public.periodos in exclusive mode;
+    perform pg_temp.c9_preparar();
+    v_mes := pg_temp.c9('mes');
+    v_mes_sig := pg_temp.c9('mes_sig');
+    -- (una apertura que ya se cerró sin pasar por c9 no tiene su fila en cierres)
+    v_cie_esp := case when (select estado from periodos where periodo = v_ap) = 'cerrado'
+                           and not exists (select 1 from cierres where periodo = v_ap) then 1 else 2 end;
     v_q := pg_temp.c9_cerrar_todo();
     if v_q is not null then
       v_obt := 'omitida: no se pudo poner en verde: ' || v_q;
@@ -1528,20 +1653,16 @@ begin
     exception when others then v_e2 := sqlstate;
     end;
     -- el ajuste del CPA al mes cerrado entra en el siguiente abierto
-    if pg_temp.c9('mes_sig') is not null then
-      perform pg_temp.c9_ser('dueno');
-      v_aj := fn_postear(jsonb_build_object('fecha', to_char((select desde from periodos where periodo = pg_temp.c9('mes_sig')) + 4, 'YYYY-MM-DD'),
-        'descripcion', 'C9 PRUEBA: ajuste del CPA al mes cerrado', 'tipo', 'ajuste_cpa', 'afecta_periodo', v_mes, 'motivo', 'c9-pruebas (se deshace)',
-        'lineas', jsonb_build_array(jsonb_build_object('cuenta', '6100', 'monto', '10.00'), jsonb_build_object('cuenta', '2010', 'monto', '-10.00'))))->>'periodo';
-      begin
-        perform fn_cierre_cerrar(v_mes, fn_cierre_confirmacion(v_mes));
-        v_e3 := 'entró';
-      exception when others then v_e3 := sqlstate;
-      end;
-      perform pg_temp.c9_ser('editor');
-    else
-      v_aj := 'sin mes siguiente'; v_e3 := 'MX002';
-    end if;
+    perform pg_temp.c9_ser('dueno');
+    v_aj := fn_postear(jsonb_build_object('fecha', to_char((select desde from periodos where periodo = v_mes_sig) + 4, 'YYYY-MM-DD'),
+      'descripcion', 'C9 PRUEBA: ajuste del CPA al mes cerrado', 'tipo', 'ajuste_cpa', 'afecta_periodo', v_mes, 'motivo', 'c9-pruebas (se deshace)',
+      'lineas', jsonb_build_array(jsonb_build_object('cuenta', '6100', 'monto', '10.00'), jsonb_build_object('cuenta', '2010', 'monto', '-10.00'))))->>'periodo';
+    begin
+      perform fn_cierre_cerrar(v_mes, fn_cierre_confirmacion(v_mes));
+      v_e3 := 'entró';
+    exception when others then v_e3 := sqlstate;
+    end;
+    perform pg_temp.c9_ser('editor');
     v_obt := format('cerrados %s (cierres %s) | %s: hash %s, balanza %s, revisión %s filas, cerró %s, rol %s | siguiente %s | fn_postear %s | editor %s | ajuste en %s | cerrar otra vez %s',
                     (select count(*) from periodos where periodo in (v_ap, v_mes) and estado = 'cerrado'), v_cie, v_mes,
                     (c.hash_mayor = fn_cierre_hash_mayor(v_mes))::text,
@@ -1552,13 +1673,10 @@ begin
     when sqlstate 'MXT00' then null;
     when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
+  v_esp := format('cerrados 2 (cierres %s) | %s: hash true, balanza true, revisión true filas, cerró %s, rol authenticated | siguiente %s | fn_postear MX002 | editor MX002 | ajuste en %s | cerrar otra vez MX002',
+                  v_cie_esp, v_mes, v_nom, v_mes_sig, v_mes_sig);
   insert into _pruebas values (23, 'EL CIERRE: la apertura y el mes como el dueño por la API, cierres con hash, balanza y revisión, v_cierres con el nombre, el siguiente avanza, fn_postear y el SQL Editor dan MX002 en el mes cerrado, el ajuste del CPA entra en el siguiente, cerrar otra vez MX002',
-    format('cerrados 2 (cierres 2) | %s: hash true, balanza true, revisión true filas, cerró %s, rol authenticated | siguiente %s | fn_postear MX002 | editor MX002 | ajuste en %s | cerrar otra vez MX002',
-           pg_temp.c9('mes'), (select nombre from perfiles where id = pg_temp.c9('dueno')::uuid), coalesce(pg_temp.c9('mes_sig'), '?'), coalesce(pg_temp.c9('mes_sig'), 'sin mes siguiente')),
-    v_obt,
-    case when v_obt like 'omitida:%' then null
-         else v_obt = format('cerrados 2 (cierres 2) | %s: hash true, balanza true, revisión true filas, cerró %s, rol authenticated | siguiente %s | fn_postear MX002 | editor MX002 | ajuste en %s | cerrar otra vez MX002',
-                             pg_temp.c9('mes'), (select nombre from perfiles where id = pg_temp.c9('dueno')::uuid), coalesce(pg_temp.c9('mes_sig'), '?'), coalesce(pg_temp.c9('mes_sig'), 'sin mes siguiente')) end);
+    v_esp, v_obt, case when v_obt like 'omitida:%' then null else v_obt = v_esp end);
 end $$;
 
 -- 24. El export: solo de un período cerrado (MX002), la carpeta (22023), el
@@ -1566,9 +1684,13 @@ end $$;
 --     cosa (22023, si hay Storage); registra uno; repetir con dos deja historial; v_cierres.
 do $$
 declare
-  v_obt text; v_q text; v_mes text := pg_temp.c9('mes'); e1 text; e2 text; e3 text; e4 text; e5 text; r1 jsonb; r2 jsonb; v_c record;
+  v_obt text; v_q text; v_mes text; e1 text; e2 text; e3 text; e4 text; e5 text; r1 jsonb; r2 jsonb; v_c record;
 begin
   begin
+    perform pg_temp.c9_ser('editor');
+    lock table public.periodos in exclusive mode;
+    perform pg_temp.c9_preparar();
+    v_mes := pg_temp.c9('mes');
     v_q := pg_temp.c9_cerrar_todo();
     if v_q is not null then
       v_obt := 'omitida: no se pudo poner en verde: ' || v_q;
@@ -1663,6 +1785,7 @@ declare
 begin
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_abrir_hasta(fn_fecha_miami(now()));   -- (la ronda revisa el mes abierto: si el calendario se acabó, el de hoy)
     -- lo ajeno que ya tenía «permisos» en rojo, sin API mientras dura la prueba (se deshace con ella)
     for v_aj in select unnest(string_to_array(nullif(pg_temp.c9('ajenas_permisos'), ''), '; ')) loop
       begin
@@ -1746,9 +1869,13 @@ end $$;
 --     ronda pone «cierre guardado: <mes>» en rojo con qué hacer.
 do $$
 declare
-  v_obt text; v_q text; v_mes text := pg_temp.c9('mes'); v_a text; v_b text;
+  v_obt text; v_q text; v_mes text; v_a text; v_b text;
 begin
   begin
+    perform pg_temp.c9_ser('editor');
+    lock table public.periodos in exclusive mode;
+    perform pg_temp.c9_preparar();
+    v_mes := pg_temp.c9('mes');
     v_q := pg_temp.c9_cerrar_todo();
     if v_q is not null then
       v_obt := 'omitida: no se pudo poner en verde: ' || v_q;
@@ -1931,14 +2058,12 @@ end $$;
 --     la nota dice lo que no se sabe.
 do $$
 declare
-  v_obt text; v_mes text := pg_temp.c9('mes'); v_hasta date; r0 record; r1 record; v_mov uuid; v_as uuid; v_base text;
+  v_obt text; v_mes text; v_hasta date; r0 record; r1 record; v_mov uuid; v_as uuid; v_base text;
 begin
-  if v_mes is null then
-    insert into _pruebas values (30, 'el DR-15', 'omitida', 'omitida: no hay un mes terminado abierto', null);
-    return;
-  end if;
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
+    v_mes := pg_temp.c9('mes');
     select hasta into v_hasta from periodos where periodo = v_mes;
     select * into r0 from v_dr15_mes where periodo = v_mes;
     perform fn_postear(jsonb_build_object('fecha', to_char(v_hasta, 'YYYY-MM-DD'), 'descripcion', 'C9 PRUEBA: use tax devengado (se deshace)',
@@ -1975,9 +2100,16 @@ end $$;
 --     de un período vacío es el sha256 del texto vacío.
 do $$
 declare
-  v_obt text; h1 text; h2 text; h3 text; h0 text; v_mes text := pg_temp.c9('mes'); v_hasta date;
+  v_obt text; h1 text; h2 text; h3 text; h0 text; v_mes text; v_hasta date;
 begin
   begin
+    perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
+    v_mes := pg_temp.c9('mes');
+    -- (un mes vacío, para el hash de un período sin asientos: si ya no queda ninguno, el siguiente del calendario)
+    if not exists (select 1 from periodos p where p.tipo = 'mes' and not exists (select 1 from asientos a where a.periodo = p.periodo)) then
+      perform pg_temp.c9_abrir_hasta((select max(p.hasta) + 1 from periodos p where p.tipo = 'mes'));
+    end if;
     perform pg_temp.c9_ser('dueno');
     select hasta into v_hasta from periodos where periodo = v_mes;
     h1 := fn_cierre_hash_mayor(v_mes);
@@ -2006,6 +2138,8 @@ declare
   v_obt text; e1 text; e2 text; e3 text; e4 text; e5 text; e6 text; v_q text;
 begin
   begin
+    perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     perform pg_temp.c9_ser('dueno');
     begin update cierre_config set ronda_activa = false where id = 1; e1 := 'entró'; exception when others then e1 := sqlstate; end;
     begin insert into activos_fijos (descripcion, cuenta, fecha_servicio, costo, vida_meses) values ('x', '1510', '2026-10-01', 10, 12); e2 := 'entró'; exception when others then e2 := sqlstate; end;
@@ -2086,10 +2220,16 @@ end $$;
 --     dice), c8 sin cuadres rojos, y nada de c9 en la API ni DEFINER.
 do $$
 declare
-  v_obt text; v_c2 text; v_c3 text; v_c6 text; v_c4 text; v_c8 text; v_api text;
+  v_obt text; v_c2 text; v_c3 text; v_c6 text; v_c4 text; v_c8 text; v_api text; v_hueca boolean := pg_temp.c9_apertura_hueca();
+  v_esp text := 'c2 verde | c3 verde | c6 verde | c4 verde | c8 cuadres rojos: ninguno | c9 anon/service_role o definer: ninguna';
 begin
   begin
     perform pg_temp.c9_ser('editor');
+    -- (C-F67b) la apertura cerrada sin su asiento (una base marcada a mano) es un rojo de c2, del libro y no de c9: con un
+    -- asiento de prueba se mira que no haya NINGÚN otro, y la prueba sale «omitida» diciéndolo, nunca en verde
+    if v_hueca then
+      perform pg_temp.c9_preparar();
+    end if;
     select coalesce(string_agg(control, ', ' order by control), 'verde') into v_c2 from fn_verificar_cadena()
      where not ok and not (control = 'permisos' and pg_temp.c9_permisos() = 'verde');
     select coalesce(string_agg(control, ', ' order by control), 'verde') into v_c3 from fn_puentes_verificar() where not ok;
@@ -2108,14 +2248,18 @@ begin
        and pg_temp.c9_es_suya(p.proname)
        and (p.prosecdef or has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('service_role', p.oid, 'execute'));
     v_obt := format('c2 %s | c3 %s | c6 %s | c4 %s | c8 cuadres rojos: %s | c9 anon/service_role o definer: %s', v_c2, v_c3, v_c6, v_c4, v_c8, v_api);
-  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   insert into _pruebas values (35, 'el cierre de la suite: c2, c3, c6 y c4 en verde con c9 puesto (salvo lo que ya estaba en rojo antes), c8 sin cuadres rojos, nada de c9 para anon o service_role ni SECURITY DEFINER',
-    'c2 verde | c3 verde | c6 verde | c4 verde | c8 cuadres rojos: ninguno | c9 anon/service_role o definer: ninguna',
-    v_obt || case when pg_temp.c9('rojos_c4') <> '' then ' (ya en rojo antes, en c4: ' || pg_temp.c9('rojos_c4') || ')' else '' end
+    v_esp,
+    case when v_hueca and v_obt = v_esp then 'omitida: la apertura está cerrada sin su asiento de apertura vivo (c2 lo pone en rojo: «periodos»); es del libro, no de c9. Con uno de prueba, todo lo demás: ' else '' end
+          || v_obt || case when pg_temp.c9('rojos_c4') <> '' then ' (ya en rojo antes, en c4: ' || pg_temp.c9('rojos_c4') || ')' else '' end
           || case when pg_temp.c9('rojos_c6') <> '' then ' (ya en rojo antes, en c6: ' || pg_temp.c9('rojos_c6') || ')' else '' end
           || case when pg_temp.c9('ajenas_permisos') <> '' then ' (c2 permisos ya en rojo antes, por una función ajena a c9: ' || pg_temp.c9('ajenas_permisos') || ')' else '' end,
-    v_obt = 'c2 verde | c3 verde | c6 verde | c4 verde | c8 cuadres rojos: ninguno | c9 anon/service_role o definer: ninguna');
+    case when v_hueca and v_obt = v_esp then null else v_obt = v_esp end);
 end $$;
 
 -- 36. Pegar dos veces no hace daño: el banco lo corre (dos pegados seguidos
@@ -2127,12 +2271,16 @@ declare
 begin
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_abrir_hasta(fn_fecha_miami(now()));   -- (una de sus filas es el período que toca cerrar: si el calendario se acabó, el de hoy)
     select count(*), coalesce(max(x.detalle) filter (where x.que = 'la bandeja y las cuentas en inglés'), 'no sale') into v_n, v_okf from fn_cierre_pegado() x;
     select count(*) into v_cfg from cierre_config;
     v_obt := format('pegado %s filas | configuración %s fila (id %s) | la fila de la Bandeja y las cuentas en inglés: %s', v_n, v_cfg, (select id from cierre_config limit 1),
                     case when v_okf ~ '^ok: el cierre ya revisa también la Bandeja nueva \(c17: .+\) y las cuentas en inglés y el paquete fiscal \(c18: .+\) · versión [0-9]{10}$'
                          then 'ok, con la versión' else v_okf end);
-  exception when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
+    raise exception using errcode = 'MXT00';
+  exception
+    when sqlstate 'MXT00' then null;
+    when others then v_obt := 'error ' || sqlstate || ': ' || sqlerrm;
   end;
   insert into _pruebas values (36, 'fn_cierre_pegado responde (lo que enseña el final del pegado: 13 filas desde el 9-dic, con la que empieza por «ok:» y dice que el cierre ya revisa la Bandeja nueva y las cuentas en inglés) y la configuración es una fila; pegar dos veces no la pisa (lo corre el banco)',
     'pegado 13 filas | configuración 1 fila (id 1) | la fila de la Bandeja y las cuentas en inglés: ok, con la versión', v_obt,
@@ -2157,6 +2305,7 @@ declare
 begin
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
     if to_regprocedure('public.fn_cierre_version()') is null then
       v_ver := 'sin marca (c9 anterior al 9-dic)';
     else
@@ -2166,7 +2315,7 @@ begin
     select coalesce(string_agg(format('%s %s %s', x.orden, x.nivel, coalesce(x.ir_a, '-')), ', ' order by x.orden), 'ninguna') into v_ap
       from fn_cierre_revisar(pg_temp.c9('apertura')) x where x.orden between 184 and 189;
     select coalesce(string_agg(format('%s %s %s', x.orden, x.nivel, coalesce(x.ir_a, '-')), ', ' order by x.orden), 'ninguna') into v_mes
-      from fn_cierre_revisar(coalesce(pg_temp.c9('mes'), pg_temp.c9('mes_futuro'))) x where x.orden between 184 and 189;
+      from fn_cierre_revisar(pg_temp.c9('mes')) x where x.orden between 184 and 189;
     perform pg_temp.c9_ser('editor');
     v_obt := format('versión %s | la apertura: %s | un mes: %s', v_ver, v_ap, v_mes);
     raise exception using errcode = 'MXT00';
@@ -2189,11 +2338,13 @@ end $$;
 --     186 ni 188; y la 40 no habla de la Bandeja nueva.
 do $$
 declare
-  v_obt text; v_a text; v_b text; v_n int; v_c text; v_per text := coalesce(pg_temp.c9('mes'), pg_temp.c9('mes_futuro'));
+  v_obt text; v_a text; v_b text; v_n int; v_c text; v_per text;
   v_esp text := '184: verde, detiene, dice que c17 no está y que no frena | 187: verde, detiene, dice que c18 no está y que no frena | otras de 184 a 189: 0 | la 40 no nombra a la Bandeja nueva';
 begin
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
+    v_per := pg_temp.c9('mes');
     if to_regprocedure('public.fn_bandeja_control()') is not null then
       drop function public.fn_bandeja_control() cascade;
     end if;
@@ -2230,7 +2381,7 @@ end $$;
 do $$
 declare
   v_obt text; v_a text; v_b text; v_c text; v_e text; v_msg text; v_estado text; v_r text;
-  v_per text := coalesce(pg_temp.c9('mes'), pg_temp.c9('apertura'));
+  v_per text;
   v_esp text := 'con el cuadre 40 en rojo: la 184 rojo, detiene, bandeja, lo nombra por su número y dice cuál | entre lo que detiene: sí | con el aviso 80 en rojo: la 185 rojo, aviso, bandeja, lo nombra | '
                 'fn_cierre_cerrar: MX010, período abierto';
 begin
@@ -2241,6 +2392,8 @@ begin
   begin
     perform pg_temp.c9_ser('editor');
     lock table public.periodos in exclusive mode;
+    perform pg_temp.c9_preparar();
+    v_per := pg_temp.c9('mes');
     create function public.fn_bandeja_c9_prueba() returns int language sql security definer set search_path = public, pg_temp as 'select 1';
     revoke execute on function public.fn_bandeja_c9_prueba() from public, anon, authenticated, service_role;
     perform set_config('mx_bandeja.escribe', 'bandeja_config', true);
@@ -2296,15 +2449,15 @@ declare
                 'contestado: la 40 como antes y la 186 lo cuenta | su recibo llegó después: la 186 rojo, detiene, bandeja, dice cuánto y qué botones; entre lo que detiene: sí; la 185 no lo repite | '
                 'fn_cierre_cerrar: MX010, período abierto';
 begin
-  if to_regprocedure('public.fn_bandeja_control()') is null or to_regprocedure('public.fn_bandeja_hacer(uuid,text,jsonb,jsonb)') is null
-     or pg_temp.c9('mes') is null then
+  if to_regprocedure('public.fn_bandeja_control()') is null or to_regprocedure('public.fn_bandeja_hacer(uuid,text,jsonb,jsonb)') is null then
     insert into _pruebas values (40, '(9-dic, C-P9) la Bandeja del mes: lo que queda sin contestar frena', 'omitida',
-      'omitida: sin la Bandeja nueva (c17) en esta base, o sin un mes terminado abierto', null);
+      'omitida: sin la Bandeja nueva (c17) en esta base', null);
     return;
   end if;
   begin
     perform pg_temp.c9_ser('editor');
     lock table public.periodos in exclusive mode;
+    perform pg_temp.c9_preparar();
     select hasta into v_fecha from periodos where periodo = pg_temp.c9('mes');
     select concat(x.ok::text, '|', x.detalle) into v_a from fn_cierre_revisar(pg_temp.c9('mes')) x where x.orden = 40;
     v_antes := case when v_a like 'true|%' then 0 else coalesce(pg_temp.c9_num(split_part(v_a, '|', 2)), 0) end;
@@ -2390,7 +2543,7 @@ end $$;
 do $$
 declare
   v_obt text; v_a text; v_b text; v_r text; v_cta text; v_q text; v_nom text;
-  v_per text := coalesce(pg_temp.c9('mes'), pg_temp.c9('apertura'));
+  v_per text;
   v_esp text := 'con el cuadre 20 en rojo: la 187 rojo, detiene, estados, lo nombra por su número y dice cuál | entre lo que detiene: sí | con el aviso 50 en rojo: la 188 rojo, aviso, estados, lo nombra, y no detiene; manda a la casilla de la pantalla y no al SQL Editor; el título cabe en el aviso al teléfono';
 begin
   if to_regprocedure('public.fn_fiscal_control()') is null or to_regclass('public.fiscal_cuentas') is null then
@@ -2400,6 +2553,8 @@ begin
   end if;
   begin
     perform pg_temp.c9_ser('editor');
+    perform pg_temp.c9_preparar();
+    v_per := pg_temp.c9('mes');
     execute 'select fc.codigo from public.fiscal_cuentas fc order by fc.codigo limit 1' into v_cta;
     perform set_config('mx_fiscal.escribe', 'fiscal_cuentas', true);
     execute 'update public.fiscal_cuentas set linea_1120 = ''C9-PRUEBA'' where codigo = $1' using v_cta;

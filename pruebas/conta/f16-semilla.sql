@@ -107,6 +107,15 @@ select fn_fecha_miami(now()) as hoy \gset
 select set_config('f16.hoy', :'hoy', false) \gset
 select set_config('f16.dueno', :'dueno', false) \gset
 
+-- ===== 0b. El calendario del libro: los meses que falten, hasta donde llega lo que se siembra =====
+-- (2-ene-2027: c2 trae hasta diciembre de 2027; la nómina B paga tres días después de hoy, así que desde el 29-dic-2027 la semilla
+--  se cortaba. Se abren por su puerta, fn_abrir_periodo, y en orden; si no falta ninguno, no toca nada.)
+begin;
+select count(fn_abrir_periodo(to_char(g, 'YYYY-MM'))) as meses_abiertos
+  from generate_series((select max(p.hasta) + 1 from periodos p where p.tipo <> 'anio')::timestamp,
+                       date_trunc('month', (:'hoy'::date + 4)::timestamp), interval '1 month') g \gset
+commit;
+
 -- ===== 1. el SQL Editor: los nombres («ZZ»), las obras, las reglas, los proveedores, las tarjetas =====
 begin;
 update perfiles set nombre = 'Zzeli ZZ' where id = :'gus';

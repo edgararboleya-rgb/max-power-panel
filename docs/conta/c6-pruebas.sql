@@ -14711,6 +14711,53 @@ begin
                                v_esp, coalesce(v_obt, '-'), coalesce(v_obt = v_esp, false));
 end $$;
 
+-- (2-ene-2027, C-F67b) LO QUE ESTABA EN ROJO ANTES DE LA PRUEBA NO ES SUYO.
+-- La 191 y la 193 pedían TODA la revisión del banco en verde, y en una base
+-- en uso puede traer un rojo de verdad que no tiene que ver con ellas (la
+-- póliza que venía de QuickBooks con la apertura todavía sin postear: el
+-- cuadre de prepagados lo dice, y es lo que toca). Ahora se apunta la
+-- revisión ANTES de montar nada y se compara después:
+--   · c6_rojos(cuentas): cada control en rojo, y cada cosa que dice mal,
+--     una por una (los contadores —cuántos archivos miró— no son un fallo
+--     y no cuentan: la prueba añade archivos suyos);
+--   · c6_revision(antes): 't' si no hay NADA nuevo en rojo —ni un control
+--     que antes estaba en verde, ni una cosa más en uno que ya estaba en
+--     rojo— y, además, la revisión de la tarjeta de la prueba está entera
+--     en verde, sin comparar con nada (los descriptores no son de una
+--     cuenta: van en lo de arriba). Si no, 'f' y qué.
+create or replace function pg_temp.c6_rojos(p_cuentas text[] default null) returns text[]
+language sql
+set search_path = public, pg_temp
+as $$
+  select coalesce(array_agg(distinct v.control || coalesce(': ' || i.x, '') order by v.control || coalesce(': ' || i.x, '')), '{}')
+    from fn_banco_verificar(p_cuentas) v
+    cross join lateral (
+      select null::text as x
+      union all
+      select u.x from unnest(string_to_array(case when jsonb_typeof(v.detalle) = 'string' then v.detalle #>> '{}' end, '; ')) as u(x)
+      union all
+      select e.key || ' ' || a.x::text
+        from jsonb_each(case when jsonb_typeof(v.detalle) = 'object' then v.detalle else '{}'::jsonb end) e
+        cross join lateral jsonb_array_elements(case when jsonb_typeof(e.value) = 'array' then e.value else '[]'::jsonb end) as a(x)
+      union all
+      select e.key || ' ' || (e.value #>> '{}')
+        from jsonb_each(case when jsonb_typeof(v.detalle) = 'object' then v.detalle else '{}'::jsonb end) e
+       where jsonb_typeof(e.value) = 'string') i
+   where v.ok is distinct from true
+$$;
+revoke execute on function pg_temp.c6_rojos(text[]) from public, anon, authenticated, service_role;
+create or replace function pg_temp.c6_revision(p_antes text[]) returns text
+language sql
+set search_path = public, pg_temp
+as $$
+  select case when count(*) = 0 then 't' else 'f (nuevo en rojo: ' || left(string_agg(x.r, ' · ' order by x.r), 300) || ')' end
+    from (select n.r from unnest(pg_temp.c6_rojos()) as n(r) where p_antes is null or n.r <> all (p_antes)
+          union
+          select s.r from unnest(pg_temp.c6_rojos(array['2100-9996'])) as s(r)
+           where s.r <> 'descriptores' and s.r not like 'descriptores: %') x
+$$;
+revoke execute on function pg_temp.c6_revision(text[]) from public, anon, authenticated, service_role;
+
 -- 191. (C-F35, 14-dic, cuarta ronda) LA CORRECCIÓN DE PLAID («MODIFIED») ES
 --      LA MISMA TRANSACCIÓN QUE SU ORIGINAL. Cuando Plaid manda otra vez un
 --      id que ya entró, con otra fecha u otro monto, la corrección entra
@@ -14725,7 +14772,7 @@ end $$;
 --           el mismo» mandaba decir que no, y el cargo quedaba dos veces
 --           sin nada que preguntar), y el reemplazo entra MARCADO del cargo
 --           del estado de cuenta. Dicho «es el mismo», cuenta una vez y no
---           espera nada. La revisión de los archivos sigue en verde;
+--           espera nada. La revisión del banco no tiene nada nuevo en rojo;
 --        b. sin estado de cuenta, con el MONTO corregido: quitado el id y
 --           llegado su reemplazo por otro monto, solo cuenta el reemplazo
 --           (antes quedaba también la copia, de un cargo que ya no existe);
@@ -14759,6 +14806,7 @@ declare
                 'c: misma_transaccion=ignorado con_id_propio=MX008 otro_id=MX008 otro_id_sin_propio=pendiente:MX008 | d: otro_id=nuevas:1,zz-f35-191d-p mismo_id=repetidas:1 | '
                 'e: tras_dicho=nuevas:1,sin marca vivos=2 | f: reemplazo=sin marca vivos=1 | g: con_id_propio=pendiente';
   v_r   jsonb;
+  v_antes text[];
   v_m   uuid;
   v_e   text;
   r     record;
@@ -14769,6 +14817,7 @@ begin
     return;
   end if;
   begin
+    v_antes := pg_temp.c6_rojos();
     perform pg_temp.c6_montar();
     -- a. el original marcado del estado de cuenta, su copia, y Plaid lo quita y manda el reemplazo
     perform fn_banco_importar_filas(jsonb_build_object('origen', 'csv', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191a csv',
@@ -14797,7 +14846,7 @@ begin
                              (select count(*) from movimientos_banco m
                                where m.cuenta = '2100-9996' and m.monto = -44.07 and m.estado <> 'ignorado'
                                  and m.posible_duplicado_de is not null and m.duplicado is null),
-                             case when (select bool_and(v.ok) from fn_banco_verificar() v) then 't' else 'f' end);
+                             pg_temp.c6_revision(v_antes));
     -- b. el monto corregido, y después quitado
     perform fn_banco_importar_filas(jsonb_build_object('origen', 'plaid', 'cuenta', '9996', 'nombre', 'c6-pruebas C-F35 191b plaid 1',
               'filas', jsonb_build_array(
@@ -15113,8 +15162,8 @@ revoke execute on function pg_temp.c6_f35_dice(jsonb, text) from public, anon, a
 --           de la cuarta ronda entraba sin marca, y la copia seguía
 --           registrada: el cargo, dos veces, sin nada que preguntar). La
 --           carga dice qué contestar, sin nombres de funciones. Dicho «es
---           el mismo», cuenta una vez y nada espera; la revisión de los
---           archivos, en verde;
+--           el mismo», cuenta una vez y nada espera; la revisión del banco,
+--           sin nada nuevo en rojo;
 --        b. lo mismo con el reemplazo un día después y con otro texto;
 --        c. y con lo quitado en una carga y el reemplazo en otra;
 --        d. la copia que todavía ESPERA (dicho «no es el mismo», sin
@@ -15129,6 +15178,7 @@ declare
                 'b: reemplazo=de la copia vivos=2 esperan=1 | c: reemplazo=de la copia esperan=1 | '
                 'd: copia=ignorado reemplazo=sin marca vivos=1 | e: reemplazo=sin marca vivos=2 aviso=t';
   v_r   jsonb;
+  v_antes text[];
   v_o   uuid;
   v_c   uuid;
   v_f   uuid;
@@ -15140,6 +15190,7 @@ begin
     return;
   end if;
   begin
+    v_antes := pg_temp.c6_rojos();
     perform pg_temp.c6_montar();
     -- (el cargo, su corrección, y lo que hace Edgar; en d la copia no se clasifica)
     for r in select * from (values ('a', '71.07', '76.07'), ('b', '72.07', '77.07'), ('c', '73.07', '78.07'), ('d', '74.07', '79.07'),
@@ -15178,7 +15229,7 @@ begin
                              (select count(*) from movimientos_banco m
                                where m.cuenta = '2100-9996' and m.monto in (-71.07, -76.07) and m.estado <> 'ignorado'
                                  and m.posible_duplicado_de is not null and m.duplicado is null),
-                             case when (select bool_and(v.ok) from fn_banco_verificar() v) then 't' else 'f' end);
+                             pg_temp.c6_revision(v_antes));
     -- b. el reemplazo un día después, con otro texto
     select m.id into v_c from movimientos_banco m where m.cuenta = '2100-9996' and m.id_externo = 'zz-f35-193b-p' and m.monto = -77.07;
     perform pg_temp.c6_f35_carga('plaid', '193b 3', pg_temp.c6_f35_p('zz-f35-193b-f', d + 6, '77.07', 'Hotelux Qz'),

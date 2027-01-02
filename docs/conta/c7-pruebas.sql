@@ -3,6 +3,12 @@
 -- 17-oct-2026. Se pega DESPUÉS de c7 (o se corre en el banco de pruebas:
 -- ./correr.sh … docs/conta/c7-pruebas.sql). Cada prueba escribe dentro de
 -- una subtransacción y lo deshace (MXT00): nada queda, ni en Vault.
+-- (2-ene-2027) LO QUE NECESITA LO PREPARA ELLA: su banco y su tarjeta de
+-- prueba, con un código y unos 4 últimos que nadie usa en esta base, entran
+-- con c7_sembrar dentro de la subtransacción de cada prueba y se deshacen con
+-- ella. Antes tomaba el primer banco y la primera tarjeta activa que hubiera:
+-- sin tarjetas salían nueve en rojo (4, 5, 7, 9, 10, 11, 14, 18 y 19) sin
+-- decir por qué, y con Plaid ya conectado chocaba con las cuentas de verdad.
 -- Lo que mira: quién puede llamar qué (la función de borde como postgres sí;
 -- service_role, el dueño, el equipo y anon por la API, no), el token en Vault
 -- y nunca en la tabla, la propuesta de cuentas por los 4 últimos, fijar la
@@ -17,22 +23,56 @@
 create temp table if not exists _pruebas(n int, prueba text, esperado text, obtenido text, ok boolean);
 truncate _pruebas;
 
--- Lo común: el dueño, alguien del equipo, un banco y una tarjeta del plan.
+-- Lo común: el dueño, alguien del equipo, y los códigos del banco y de la
+-- tarjeta de prueba (aquí solo se ELIGEN; los crea c7_sembrar en cada prueba).
 create temp table if not exists _c7 (k text primary key, v text);
 truncate _c7;
 insert into _c7
 select 'dueno', id::text from perfiles where rol = 'dueno' and coalesce(activo, true) order by creado limit 1;
 insert into _c7
 select 'equipo', id::text from perfiles where rol <> 'dueno' and coalesce(activo, true) order by creado limit 1;
+-- el banco de prueba: el primer 10xx que nadie usa ni usó (ni es la caja chica)
 insert into _c7
-select 'banco', c.codigo from cuentas c where fn_banco_tipo_cuenta(c.codigo) = 'banco' order by c.codigo limit 1;
+select 'banco', min(x.c) from (select g::text as c from generate_series(1051, 1099) g) x
+ where x.c <> fn_banco_caja()
+   and not exists (select 1 from cuentas c where c.codigo = x.c)
+   and not exists (select 1 from cuentas_historial h where h.codigo = x.c);
+-- los 4 últimos de la tarjeta de prueba: los primeros desde 9701 que no son de
+-- una tarjeta (activa o no), ni de una cuenta del plan, ni de un archivo del
+-- banco, ni de una cuenta personal (4392 y 9911 son de las otras dos cuentas
+-- de Plaid de la prueba)
 insert into _c7
-select 'tarjeta', t.cuenta from tarjetas t where t.activa and fn_banco_tipo_cuenta(t.cuenta) = 'tarjeta' order by t.ultimos4 limit 1;
+select 'mask', min(x.c) from (select g::text as c from generate_series(9701, 9999) g) x
+ where x.c not in ('4392', '9911')
+   and not exists (select 1 from tarjetas t where t.ultimos4 = x.c or t.cuenta = '2100-' || x.c)
+   and not exists (select 1 from cuentas c where c.codigo in (x.c, '2100-' || x.c))
+   and not exists (select 1 from cuentas_historial h where h.codigo in (x.c, '2100-' || x.c))
+   and not exists (select 1 from archivos_banco a where a.ultimos4 = x.c)
+   and not exists (select 1 from banco_cuentas_personales p where p.ultimos4 = x.c);
 insert into _c7
-select 'mask', t.ultimos4 from tarjetas t where t.cuenta = (select v from _c7 where k = 'tarjeta') order by 1 limit 1;
+select 'tarjeta', '2100-' || v from _c7 where k = 'mask';
+-- los montos del cargo y del depósito de prueba: los primeros que no tiene
+-- ningún movimiento del banco, para que «Casar» no los empareje con uno de
+-- verdad (el mismo monto entre dos cuentas propias es una transferencia)
+insert into _c7
+select 'cargo', min(x.m)::text from (select 171.98 + g as m from generate_series(0, 2000) g) x
+ where not exists (select 1 from movimientos_banco b where abs(b.monto) = x.m);
+insert into _c7
+select 'deposito', min(x.m)::text from (select 2500.00 + g as m from generate_series(0, 2000) g) x
+ where not exists (select 1 from movimientos_banco b where abs(b.monto) = x.m);
 grant select on _c7 to public;  -- las pruebas cambian de rol (service_role, el dueño, anon) y siguen leyendo lo común
 
 create or replace function pg_temp.c7(k text) returns text language sql as $$ select v from _c7 where v is not null and k = $1 $$;
+-- SEMBRAR (como el SQL Editor; se deshace con la prueba): el banco y la tarjeta
+-- de prueba, con su alta de verdad (fn_tarjeta_alta). Las de la empresa ni se
+-- leen ni se tocan. Se llama después de c7_ser('servicio'), antes de conectar.
+create or replace function pg_temp.c7_sembrar() returns void language plpgsql as $$
+begin
+  insert into cuentas (codigo, nombre, nombre_en, tipo, saldo_normal, imputable, regla_obra, regla_cost_code) values
+    (pg_temp.c7('banco'),   'C7 PRUEBA banco',   'c7 test bank', 'activo', 'debe',  true, 'prohibida', 'prohibida'),
+    (pg_temp.c7('tarjeta'), 'C7 PRUEBA tarjeta', 'c7 test card', 'pasivo', 'haber', true, 'prohibida', 'prohibida');
+  perform fn_tarjeta_alta(pg_temp.c7('mask'), pg_temp.c7('tarjeta'), 'C7 PRUEBA tarjeta');
+end $$;
 -- las cuentas de Plaid de la prueba (la forma de /accounts/get, resumida)
 create or replace function pg_temp.c7_cuentas() returns jsonb language sql as $$
   select jsonb_build_array(
@@ -67,16 +107,17 @@ begin
   perform fn_plaid_cuenta_fijar('item-c7', 'acc-prueba-corriente', pg_temp.c7('banco'));
   perform fn_plaid_cuenta_fijar('item-c7', 'acc-prueba-personal', 'ignorar');
 end $$;
--- un lote de Plaid con filas inventadas para una cuenta del plan
+-- un lote de Plaid con filas inventadas para una cuenta del plan (los días, los
+-- de Miami: los de la app, no los del reloj del servidor)
 create or replace function pg_temp.c7_lote(p_cuenta text, p_sufijo text default '', p_quitadas jsonb default '[]'::jsonb) returns jsonb language sql as $$
   select jsonb_build_object(
     'origen', 'plaid', 'cuenta', p_cuenta, 'nombre', 'Plaid · prueba c7 · ' || p_cuenta || p_sufijo,
     'plaid_saldo', case when p_cuenta like '2100-%' then '1234.56' else '15979.78' end,
-    'saldo_al', current_date::text,
+    'saldo_al', fn_fecha_miami(now())::text,
     'filas', jsonb_build_array(
-      jsonb_build_object('id', 'c7-tx-1' || p_sufijo, 'fecha', (current_date - 3)::text, 'plaid_monto', '171.98', 'descripcion', 'C7 PRUEBAS FERRETERIA', 'tipo', 'DEBIT', 'pendiente', false),
-      jsonb_build_object('id', 'c7-tx-2' || p_sufijo, 'fecha', (current_date - 2)::text, 'plaid_monto', '-2500.00', 'descripcion', 'C7 PRUEBAS DEPOSITO', 'tipo', 'CREDIT', 'pendiente', false),
-      jsonb_build_object('id', 'c7-tx-3p' || p_sufijo, 'fecha', (current_date - 1)::text, 'plaid_monto', '450.00', 'descripcion', 'C7 PRUEBAS PENDIENTE', 'tipo', 'DEBIT', 'pendiente', true)),
+      jsonb_build_object('id', 'c7-tx-1' || p_sufijo, 'fecha', (fn_fecha_miami(now()) - 3)::text, 'plaid_monto', pg_temp.c7('cargo'), 'descripcion', 'C7 PRUEBAS FERRETERIA', 'tipo', 'DEBIT', 'pendiente', false),
+      jsonb_build_object('id', 'c7-tx-2' || p_sufijo, 'fecha', (fn_fecha_miami(now()) - 2)::text, 'plaid_monto', '-' || pg_temp.c7('deposito'), 'descripcion', 'C7 PRUEBAS DEPOSITO', 'tipo', 'CREDIT', 'pendiente', false),
+      jsonb_build_object('id', 'c7-tx-3p' || p_sufijo, 'fecha', (fn_fecha_miami(now()) - 1)::text, 'plaid_monto', '450.00', 'descripcion', 'C7 PRUEBAS PENDIENTE', 'tipo', 'DEBIT', 'pendiente', true)),
     'quitadas', p_quitadas)
 $$;
 
@@ -147,6 +188,7 @@ declare v_res jsonb; v_obt text; v_tok text; v_en_tabla int;
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     v_res := fn_plaid_item_alta('item-c7', 'access-sandbox-c7-secreto', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     v_tok := fn_plaid_token('item-c7');
     execute 'reset role';  -- a mirar la tabla con los ojos del editor
@@ -172,6 +214,7 @@ declare v_res jsonb; v_obt text; e1 text; e2 text; e3 text; e4 text;
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     begin perform fn_plaid_cuenta_fijar('item-c7', 'acc-prueba-corriente', pg_temp.c7('tarjeta')); e1 := 'entró'; exception when others then e1 := sqlstate; end;
     begin perform fn_plaid_cuenta_fijar('item-c7', 'acc-prueba-tarjeta', pg_temp.c7('banco')); e2 := 'entró'; exception when others then e2 := sqlstate; end;
@@ -199,6 +242,7 @@ declare v_obt text; e1 text; e2 text; e3 text;
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     if pg_temp.c7('equipo') is not null then
       perform pg_temp.c7_ser('equipo');
@@ -226,6 +270,7 @@ declare v_res jsonb; v_obt text; v_n int; v_por uuid; v_rol text; v_saldo numeri
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     perform pg_temp.c7_fijar_todo();
     v_res := fn_plaid_recibir('item-c7', jsonb_build_array(pg_temp.c7_lote(pg_temp.c7('banco')), pg_temp.c7_lote(pg_temp.c7('tarjeta'))), 'cursor-1',
@@ -254,25 +299,13 @@ begin
     v_obt = '4 movs | por dueño | rol el de la conexión | archivos 2 | cursor cursor-1 | lotes 2 | nuevas 4 | fuera 2 | paginas 2 | saldo banco 15979.78 | sync con hora | error ninguno');
 end $$;
 
--- 8. Nada queda después de deshacer (ni el token en Vault, ni archivos, ni movimientos)
-do $$
-declare v_obt text;
-begin
-  select format('%s conexiones de prueba, %s secretos, %s archivos, %s movimientos',
-                (select count(*) from plaid_conexiones where item_id = 'item-c7'),
-                (select count(*) from vault.secrets where name = 'plaid_item_item-c7'),
-                (select count(*) from archivos_banco where nombre like 'Plaid · prueba c7%'),
-                (select count(*) from movimientos_banco where descripcion like 'C7 PRUEBAS%')) into v_obt;
-  insert into _pruebas values (8, 'nada queda al deshacer', '0 conexiones de prueba, 0 secretos, 0 archivos, 0 movimientos', v_obt,
-                               v_obt = '0 conexiones de prueba, 0 secretos, 0 archivos, 0 movimientos');
-end $$;
-
 -- 9. TODO O NADA: un lote malo (origen csv) tira la llamada entera; el cursor no avanza
 do $$
 declare v_obt text; v_err text; v_n int; v_cur text;
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     perform pg_temp.c7_fijar_todo();
     begin
@@ -298,6 +331,7 @@ declare v_res jsonb; v_obt text; v_rep int; v_nue int; v_est text; v_mot text;
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     perform pg_temp.c7_fijar_todo();
     perform fn_plaid_recibir('item-c7', jsonb_build_array(pg_temp.c7_lote(pg_temp.c7('banco'))), 'cursor-1');
@@ -322,6 +356,7 @@ declare v_res jsonb; v_obt text;
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     perform pg_temp.c7_fijar_todo();
     perform fn_plaid_recibir('item-c7', '[]'::jsonb, 'cursor-1');
@@ -345,6 +380,7 @@ declare v_res jsonb; v_obt text; e_r text; e_t text; v_sec int;
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     perform fn_plaid_cuenta_fijar('item-c7', 'acc-prueba-corriente', pg_temp.c7('banco'));
     v_res := fn_plaid_desconectar('item-c7', 'prueba');
@@ -372,6 +408,7 @@ declare v_obt text;
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     perform fn_plaid_item_alta('item-c7-b', 'access-c7-b', 'ins_2', 'Otro banco', jsonb_build_array(jsonb_build_object('account_id', 'acc-b', 'mask', '1111', 'tipo', 'depository')), pg_temp.c7('dueno')::uuid);
     perform fn_plaid_cuenta_fijar('item-c7', 'acc-prueba-corriente', pg_temp.c7('banco'));
@@ -390,6 +427,7 @@ declare v_obt text; v_d text; v_e text;
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     perform pg_temp.c7_ser('dueno');
     select format('%s fila(s), sin fijar %s', count(*), min(cuentas_sin_fijar)) into v_d from v_plaid_conexiones where item_id = 'item-c7';
@@ -410,12 +448,20 @@ end $$;
 -- 15. La rutina: con una conexión viva manda el POST a la función con el
 --     secreto de Vault; sin conexiones, no manda nada. (Aquí pg_net es el
 --     stub del banco: en producción encola la llamada de verdad.)
+--     Si la base de ensayo ya tiene conexiones vivas o la rutina apagada, se
+--     fingen desconectadas y encendida SOLO dentro de este bloque, que se
+--     deshace; en producción (sin el stub) ni eso.
 do $$
 declare v_obt text; v_id bigint; v_antes int; v_desp int; v_ok text; v_nada bigint;
 begin
   begin
+    if to_regclass('net._llamadas') is not null then
+      update plaid_conexiones set estado = 'desconectada' where estado <> 'desconectada';
+      update plaid_config set rutina_activa = true where not rutina_activa;
+    end if;
     v_nada := fn_plaid_programado();
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     execute 'reset role';
     if to_regclass('net._llamadas') is null then
@@ -479,6 +525,7 @@ declare v_obt text;
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     perform pg_temp.c7_fijar_todo();
     begin perform fn_plaid_recibir('item-c7', jsonb_build_array(pg_temp.c7_lote(pg_temp.c7('banco')) - 'cuenta'), 'c'); v_obt := 'entró';
@@ -497,6 +544,7 @@ declare v_obt text; v_cur text;
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     begin perform fn_plaid_recibir('item-c7', jsonb_build_array(pg_temp.c7_lote(pg_temp.c7('tarjeta'))), 'cursor-1'); v_obt := 'entró';
     exception when others then v_obt := sqlstate || ' ' || regexp_replace(sqlerrm, ':.*$', ''); end;
@@ -519,6 +567,7 @@ declare v_obt text; e text[] := '{}';
 begin
   begin
     perform pg_temp.c7_ser('servicio');
+    perform pg_temp.c7_sembrar();
     perform fn_plaid_item_alta('item-c7', 'access-c7', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid);
     perform pg_temp.c7_ser('servicio_role');
     begin perform fn_plaid_item_alta('item-c7', 'x', 'ins_1', 'Banco de prueba', pg_temp.c7_cuentas(), pg_temp.c7('dueno')::uuid); e := e || 'entró'; exception when others then e := e || sqlstate; end;
@@ -553,6 +602,25 @@ begin
   end;
   insert into _pruebas values (21, 'c2 «permisos» y c6 «protecciones» en verde con c7; nada de c7 en la API', 'c2 verde | c6 verde | en la API: ninguna', v_obt,
                                v_obt = 'c2 verde | c6 verde | en la API: ninguna');
+end $$;
+
+-- 8. Nada queda después de deshacer (ni el token en Vault, ni archivos, ni
+--    movimientos, ni el banco y la tarjeta de prueba). Corre la ÚLTIMA: mira lo
+--    que dejaron todas las demás, no solo las siete primeras
+do $$
+declare v_obt text;
+begin
+  select format('%s conexiones de prueba, %s secretos, %s archivos, %s movimientos, %s tarjetas, %s cuentas, %s en su historial',
+                (select count(*) from plaid_conexiones where item_id in ('item-c7', 'item-c7-b')),
+                (select count(*) from vault.secrets where name in ('plaid_item_item-c7', 'plaid_item_item-c7-b')),
+                (select count(*) from archivos_banco where nombre like 'Plaid · prueba c7%'),
+                (select count(*) from movimientos_banco where descripcion like 'C7 PRUEBAS%'),
+                (select count(*) from tarjetas where ultimos4 = pg_temp.c7('mask') or titular = 'C7 PRUEBA tarjeta'),
+                (select count(*) from cuentas where codigo in (pg_temp.c7('banco'), pg_temp.c7('tarjeta')) or nombre like 'C7 PRUEBA %'),
+                (select count(*) from cuentas_historial where codigo in (pg_temp.c7('banco'), pg_temp.c7('tarjeta')))) into v_obt;
+  insert into _pruebas values (8, 'nada queda al deshacer',
+    '0 conexiones de prueba, 0 secretos, 0 archivos, 0 movimientos, 0 tarjetas, 0 cuentas, 0 en su historial', v_obt,
+    v_obt = '0 conexiones de prueba, 0 secretos, 0 archivos, 0 movimientos, 0 tarjetas, 0 cuentas, 0 en su historial');
 end $$;
 
 select * from _pruebas order by n;
