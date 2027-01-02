@@ -391,7 +391,8 @@
     if (!st || !st.perfil) return;
     const campo = st.perfil.rol !== "dueno";
     const base = campo ? copiaSinDinero(st) : st;
-    const paquete = recorte => { const c = { ...base }; for (const k of recorte) delete c[k];
+    // 335: el número de la bajada y lo que no se pudo leer son de ahora, no de la copia
+    const paquete = recorte => { const c = { ...base }; for (const k of ["bajadaHoras", "sinLeer", ...recorte]) delete c[k];
       return JSON.stringify({ el: new Date().toISOString(), uid: st.perfil.id, rol: st.perfil.rol, recorte, state: c }); };
     // Si no cabe entera, se guarda sin lo que más pesa (fotos, recibos, gestiones)
     for (const recorte of [[], ["fotos", "recibos"], ["fotos", "recibos", "gestiones", "visitasPortal", "registroHoras"]]) {
@@ -446,11 +447,12 @@
       $("btn-avatar").setAttribute("aria-busy", "true");
     }
     try {
-      state = await DB.cargarTodo();
+      state = conLoDeAntes(await DB.cargarTodo());
       quitarSinSenal();
       modoSinSenal = false;
       franjaSinSenal(null);
       guardarCopia(state);
+      marcarEstuve();
       enviarColaHoras(); // por si quedó algún reporte esperando señal
       enviarCola();      // y lo demás que esperaba señal (fotos, checklist, pendientes, materiales)
     } catch (err) {
@@ -485,6 +487,7 @@
       avisar("Tu cuenta no tiene perfil asignado. Avísale a Edgar.", true);
       return;
     }
+    dichoMuerta = false;
     usuario = {
       id: perfil.id,
       nombre: perfil.nombre,
@@ -510,7 +513,10 @@
     abrirDesdeDireccion(abrirPendiente || location.href);
   }
 
-  function salirApp() {
+  // `ev`: el toque en «Salir»; sin él, la sesión se venció sola
+  function salirApp(ev) {
+    if (window.MXP_DIA) window.MXP_DIA.salir(!!ev);   // 335: el borrador del día es de la persona: al tocar «Salir» se borra
+    vistaMarcada = false;
     DB.salir();
     try { localStorage.removeItem(COPIA_LLAVE); } catch { /* nada */ }
     if (window.MXPPermisos) window.MXPPermisos.olvidar();   // O-H4: los permisos guardan su lista aparte (la del dueño, con sus notas)
@@ -543,10 +549,24 @@
     $app.hidden = true;
     $login.hidden = false;
   }
-  $btnSalir.addEventListener("click", salirApp);
+  // (335) Si algo suyo espera señal, o hay fotos escogidas sin mandar, se dice antes de salir
+  $btnSalir.addEventListener("click", async ev => {
+    const n = usuario ? colaHoras().concat(leerCola()).filter(x => x && esMio(x)).length : 0, f = window.MXP_DIA && usuario ? window.MXP_DIA.sueltas() : 0;
+    const dice = [!n ? "" : n === 1 ? "Hay 1 cosa tuya esperando señal. Se manda cuando vuelvas a entrar tú en este teléfono." : `Hay ${n} cosas tuyas esperando señal. Se mandan cuando vuelvas a entrar tú en este teléfono.`,
+      !f ? "" : f === 1 ? "Hay 1 foto escogida sin mandar. Si sales, hay que escogerla otra vez." : `Hay ${f} fotos escogidas sin mandar. Si sales, hay que escogerlas otra vez.`].filter(Boolean);
+    if (dice.length && !(await confirmar(dice.concat("¿Salir igual?").join("\n\n"), { si: "Salir igual", no: "Quedarme" }))) return;
+    salirApp(ev);
+  });
 
   let recargaTurno = 0; // si hay dos recargas en vuelo, solo manda la última
-  let vistaMarcada = false; // una sola marca de "estuve en la app" por sesión
+  // Una sola marca de "estuve en la app" por apertura. O-F54: después de una carga buena (antes salía sin la sesión puesta y la base
+  // la rechazaba); si falla, se intenta en la carga siguiente
+  let vistaMarcada = false, marcandoVista = false;
+  function marcarEstuve() {
+    if (vistaMarcada || marcandoVista) return;
+    marcandoVista = true;
+    DB.estuve().then(ok => { vistaMarcada = ok; }).finally(() => { marcandoVista = false; });
+  }
   // P186: qué tablas baja cada recarga. Sin grupo (o uno desconocido) baja todo,
   // como siempre. Cada grupo lleva también lo que la base toca de rebote (un
   // recibo marca materiales, un evento crea su inspección, un hito mueve el dinero).
@@ -580,20 +600,44 @@
     horas_ia: ["horas", "horas_tareas", "pendientes", "recibos", "recibos_equipo"],
     reparto: ["horas_estimadas_fase"],
   };
-  async function recargar(abrirId, que) {
+  // (335) Si de una bajada faltó la lista de fotos o la de trabajos, se sigue con la que había (la de la app, o la copia del teléfono):
+  // vacía parecía que no había ninguna. La de fotos, aunque no venga vacía: las recién subidas solo están en la de antes
+  function conLoDeAntes(nuevo) {
+    const falta = n => (nuevo.sinLeer || []).includes(n), sinFotos = falta("fotos"), sinObras = falta("proyectos_equipo") && !(nuevo.proyectos || []).length;
+    const antes = sinFotos || sinObras ? state || (leerCopia() || {}).state : null;
+    if (!antes || !antes.perfil || !nuevo.perfil || antes.perfil.id !== nuevo.perfil.id) return nuevo;
+    if (sinFotos && (antes.fotos || []).length) nuevo.fotos = antes.fotos;
+    if (sinObras && (antes.proyectos || []).length) nuevo.proyectos = antes.proyectos;
+    return nuevo;
+  }
+  // (335) Lo que esperaba señal sale solo, sin que nadie lo pida. Si en la pantalla abierta hay algo escrito, un archivo escogido o el
+  // cursor puesto, no se repinta: se borraba. Los datos ya están puestos y se ven al cambiar de pantalla. «Mis horas» y los 3 pasos ya
+  // guardan lo suyo al repintarse, menos un reporte de la lista que se esté corrigiendo con el lápiz
+  function aMedioEscribir() {
+    if (!$("vista-dia").hidden) return false;
+    if (!$vHoras.hidden) return !!$("horas-historial").querySelector(".form-horas-editar:not([hidden])");
+    return [...$app.querySelectorAll("[id^='vista-']:not([hidden])")].some(v => [...v.querySelectorAll("input, textarea, select")].some(x => x === document.activeElement
+      || (x.type === "file" ? x.files.length : x.matches("select") ? [...x.options].some(o => o.selected !== o.defaultSelected && o.index > 0) : /^(checkbox|radio)$/.test(x.type) ? x.checked !== x.defaultChecked : x.value !== x.defaultValue)));
+  }
+  // (335) Los datos ya bajan: fuera el modo sin señal, y sale lo que esperaba. Antes la franja se quedaba hasta reabrir la app
+  function conSenal() {
+    modoSinSenal = false; franjaSinSenal(null); guardarCopia(state);
+    enviarColaHoras(); enviarCola();
+  }
+  async function recargar(abrirId, que, sola) {
     const turno = ++recargaTurno;
-    if (!vistaMarcada) { vistaMarcada = true; DB.estuve(); }
     try {
       const nuevo = await DB.cargarTodo(GRUPOS_RECARGA[que]);
+      marcarEstuve();
       if (turno !== recargaTurno) return;
-      state = nuevo;
-      guardarCopia(nuevo);
-      if (modoSinSenal) { modoSinSenal = false; franjaSinSenal(null); }
+      state = conLoDeAntes(nuevo);
+      if (modoSinSenal) conSenal(); else guardarCopia(nuevo);
     } catch (err) {
       if (modoSinSenal || esFalloDeRed(err)) avisarDeFondo("Sin señal: sigues viendo la copia del teléfono.");
       else avisar("Error actualizando: " + err.message, true);
       return;
     }
+    if (sola && aMedioEscribir()) return;
     repintarVistaActiva(abrirId);
   }
   // Re-pinta la vista activa con lo que haya en state
@@ -612,6 +656,7 @@
     else if (!$("vista-proyectos-todos").hidden) pintarCategorias();
     else if (!$("vista-mas").hidden) pintarMas();
     else if (!$("vista-conta").hidden) { /* la contabilidad (js/conta.js) se refresca sola */ }
+    else if (!$("vista-dia").hidden) { if (window.MXP_DIA) window.MXP_DIA.repintar(); }
     else { pintarInicio(); pintarCategorias(); pintarResumen(); }
   }
 
@@ -725,7 +770,7 @@ function esFalloDeRed(err) {
   let volverA = null;
   // Qué pestaña se enciende con cada vista
   const PESTANA_DE = {
-    home: "hoy", horas: "hoy",
+    home: "hoy", horas: "hoy", dia: "hoy",
     proyectos: "proyectos", "proyectos-todos": "proyectos", etapas: "proyectos", lista: "proyectos",
     detalle: "proyectos", alcance: "proyectos", checklist: "proyectos", materiales: "proyectos",
     gastos: "proyectos", estimador: "proyectos", propuesta: "proyectos", cierre: "proyectos", levantamiento: "proyectos",
@@ -966,6 +1011,8 @@ function esFalloDeRed(err) {
     $("vista-chat").hidden = vista !== "chat";
     $("vista-asistente").hidden = vista !== "asistente";
     $("vista-conta").hidden = vista !== "conta";
+    $("vista-dia").hidden = vista !== "dia";
+    if (vista !== "dia" && window.MXP_DIA) window.MXP_DIA.alSalir();   // 335: el «atrás» del teléfono deja de ser el de los 3 pasos
     $kicker.textContent = kicker;
     $titulo.textContent = titulo;
     $btnVolver.hidden = !volver;
@@ -1016,8 +1063,10 @@ function esFalloDeRed(err) {
     const turno = ++recargaTurno;
     DB.cargarTodo()
       .then(s => {
+        marcarEstuve();
         if (turno !== recargaTurno) return;
-        state = s;
+        state = conLoDeAntes(s);
+        if (modoSinSenal) conSenal();
         if (!$home.hidden) { pintarInicio(); pintarCategorias(); pintarResumen(); }
       })
       .catch(() => {})
@@ -1068,7 +1117,7 @@ function esFalloDeRed(err) {
       // v281: la bandeja «La IA pregunta» es solo del dueño (y «QuickBooks: mira esto», que desde el 9-nov va en su caja)
       if ($("inicio-dudas")) { $("inicio-dudas").innerHTML = ""; $("inicio-dudas").hidden = true; }
       if ($("inicio-qb")) { $("inicio-qb").innerHTML = ""; $("inicio-qb").hidden = true; }
-      pintarInicioCampo();
+      if (conDia()) pintarInicioDia(); else pintarInicioCampo();
       if (window.MXPPermisos) window.MXPPermisos.quitarInicio();   // O-H4: el aviso de permisos es solo del dueño
       return;
     }
@@ -1948,6 +1997,44 @@ function esFalloDeRed(err) {
       } finally { boton.disabled = false; }
     });
   }
+
+  // ---------- 335: «Tu día en 3 pasos» (js/dia.js) ----------
+  // Es el «Hoy» del rol campo. La licencia se queda con el de arriba, que también sirve si ese archivo no cargó
+  const conDia = () => !!(window.MXP_DIA && state && state.perfil && state.perfil.rol === "campo");
+  function pintarInicioDia() {
+    ahoraPintada = claveDeHoy(ahoraDeHoy(visitasDeHoy()));
+    for (const id of ["inicio-urgentes", "inicio-avisos", "inicio-inspecciones", "inicio-equipo", "inicio-semana", "inicio-mes"]) $(id).innerHTML = "";
+    window.MXP_DIA.enInicio($("inicio-hoy"));
+    repasoEnInicio();
+    pintarInicioEmpresa();
+    pintarInicioNotif();
+  }
+  // Lo que usan los 3 pasos. Los textos de la base salen de aquí con los filtros de dinero de siempre
+  if (window.MXP_DIA) window.MXP_DIA.conectar({
+    get usuario() { return usuario; }, get state() { return state; }, get sinSenal() { return modoSinSenal; },
+    DB, esc, avisar, confirmar: (m, o) => confirmar(m, o), mostrar, irHome, recargar, LOCALE, EN: EN_APP, EDGAR_ID, ESTADOS, fasesDe,
+    limpio: sinDinero, frases: x => frasesEquipo(x || ""), tituloCita, nombreVis: x => nombreVis(x), diaLlano: f => diaLlano(f), primerNombre: primerNombreDe,
+    proyectos, proyectosConTrabajo: () => proyectosConTrabajo(), visitasDeHoy, ahoraDeHoy, urlMapa: d => urlMapa(d),
+    proximaVisita: () => {
+      const e = eventos().filter(x => x.fecha > hoyISO() && x.estadoEv !== "cancelado" && esMiVisita(x))
+        .sort((a, b) => a.fecha.localeCompare(b.fecha) || ordenHora(a.hora) - ordenHora(b.hora))[0];
+      return e ? [diaLlano(e.fecha), e.hora, e.proyecto ? nombreProyecto(e.proyecto) : tituloCita(e.titulo)].filter(Boolean).join(" · ") : "";
+    },
+    repintarHoy: () => { if (!$home.hidden) pintarInicio(); },
+    irHoras: pid => irHoras(pid), irHorasDesdeMas: () => { irHoras(); volverA = "mas"; },
+    irChecklist: pid => { irChecklist(pid); volverA = "mas"; },
+    irTareas: pid => { if (pid) chkAbiertos.add(pid); irChecklist(); volverA = "mas"; },
+    tareasDeHoy: pid => pendientesVisibles().filter(x => !x.resuelto && (pid ? x.proyecto === pid : prioDe(x.prioridad) === "urgente")),
+    reglaDelDia: () => { const [a, m, d] = hoyISO().split("-").map(Number);
+      return REGLAS_DEL_DIA[(Math.round((Date.UTC(a, m - 1, d) - Date.UTC(a, 0, 1)) / 86400000) + 1) % REGLAS_DEL_DIA.length]; },
+    faseReporteDeObra: pid => faseReporteDeObra(pid), opcionesFase: () => $formHoras.elements.fase.innerHTML,
+    opcionesCO: pid => opcionesCO(pid, t => sinMontos(frasesEquipo(t))),
+    llaveUnica: () => llaveUnica(), esFalloDeRed, colaHoras: () => colaHoras().filter(esMio), guardarHorasPendientes: x => guardarHorasPendientes(x),
+    leerCola: () => leerCola().filter(esMio), encolar: x => { encolar(x); ecoLocal(x); }, encolarFoto: (...a) => encolarFoto(...a), fotoEnAlmacen: (...a) => fotoEnAlmacen(...a),
+    sacarDeColaHoras: llave => sacarDeColaHoras(llave), enviarCola: () => enviarCola(), sesionVencida: txt => sesionVencida(txt),
+    horasPedidas: () => DB.bajadasPedidas(), horasDe: () => (state && state.bajadaHoras) || 0, guardarCopia: () => guardarCopia(state),
+    reducirImagen: (...a) => reducirImagen(...a), subirFotoConMini: (...a) => subirFotoConMini(...a), firmar: r => firmarConMemoria(r)
+  });
 
   // INSPECCIONES DE LA SEMANA (todos): las de esta semana y la que viene, con su
   //    resultado; y las de la semana pasada que ya pasaron o fallaron.
@@ -3268,6 +3355,7 @@ function esFalloDeRed(err) {
       }
       $dueno.innerHTML = `<h2 class="zona-titulo mas-dueno-titulo">Del dueño</h2><div class="card card-white mas-filas">${delDueno.map(filaHTML).join("")}</div>`;
     }
+    if (window.MXP_DIA) window.MXP_DIA.enMas();   // 335: al equipo de campo, «Del día» (lo que antes vivía en «Hoy»)
     $("vista-mas").querySelectorAll(".mas-fila").forEach(b => b.addEventListener("click", () => {
       const k = b.dataset.mas;
       if (k === "calendario") { volverA = "mas"; irCalendario(); }
@@ -3354,6 +3442,7 @@ function esFalloDeRed(err) {
       return;
     }
     if (!$("vista-asistente").hidden) { volverAlOrigen(); return; }
+    if (!$("vista-dia").hidden) { if (window.MXP_DIA) window.MXP_DIA.atras(); else irHome(); return; }
     if (!$("vista-chat").hidden) {
       if (chatConv) { irChat(null); return; }
       volverAlOrigen();
@@ -4139,7 +4228,7 @@ function esFalloDeRed(err) {
       .map(x => ({
         tipo: "pend", id: x.id, texto: x.descripcion, hecha: x.resuelto,
         prioridad: prioDe(x.prioridad), origen: "obra",
-        autor: x.autor, fecha: x.fecha, orden: 900
+        autor: x.autor, fecha: x.fecha, orden: 900, foto: x.foto || ""
       }));
     // Lo urgente primero, después lo intermedio, lo que puede esperar,
     // y lo completado al fondo
@@ -4158,6 +4247,21 @@ function esFalloDeRed(err) {
                    prioridad: "urgente", autor: x.autor, proyecto: null, proyectoNombre: "General" }));
     return dePro.concat(generales);
   }
+
+  // (335) La foto que vino con un pendiente (el material que pide el equipo): se firma al tocarla y se ve en el visor de siempre
+  const fotoPendHTML = ruta => ruta ? `<button type="button" class="tarea-foto" data-ruta="${esc(ruta)}">${ico("camara")} Ver la foto</button>` : "";
+  document.addEventListener("click", async ev => {
+    const b = ev.target.closest && ev.target.closest(".tarea-foto");
+    if (!b || !usuario || b.disabled) return;
+    b.disabled = true;
+    try {
+      const url = (await DB.firmarFotos([b.dataset.ruta]))[b.dataset.ruta];
+      if (!/^https:\/\//i.test(url || "")) throw new Error("la foto ya no está.");
+      await hojaAcciones({ titulo: "", media: `<img class="visor-foto" src="${esc(url)}" alt="">`, clase: "visor",
+        grupos: [{ titulo: "", opciones: [{ valor: "original", texto: "Abrir el original", icono: "enlace", href: url }] }] });
+    } catch (err) { avisar("No se pudo abrir: " + err.message, true); }
+    finally { b.disabled = false; }
+  });
 
   // Una fila del checklist: palomita · texto · categoría · lápiz · papelera
   // opc.ficha (solo en la ficha de la obra): la fila enseña la palomita y el
@@ -4189,7 +4293,7 @@ function esFalloDeRed(err) {
         <span class="tarea-info">
           <span class="tarea-texto">${esc(sinMontos(pv.texto))}</span>
           ${pv.via ? VIA_HTML : ""}
-          ${meta ? `<span class="tarea-meta">${esc(meta)}</span>` : ""}
+          ${meta ? `<span class="tarea-meta">${esc(meta)}</span>` : ""}${fotoPendHTML(t.foto)}
         </span>
         ${escondidos.trim() ? `<button type="button" class="accion secundaria icono tarea-menu fila-menu" aria-label="Opciones del renglón" title="Opciones">${ico("puntos") || "⋯"}</button>
         <span class="herramientas" hidden><!-- botones de siempre: las hojas los activan; no borrar -->${escondidos}</span>` : ""}
@@ -4201,7 +4305,7 @@ function esFalloDeRed(err) {
         <span class="tarea-info">
           <span class="tarea-texto">${esc(sinMontos(pv.texto))}</span>
           ${pv.via ? VIA_HTML : ""}
-          ${meta ? `<span class="tarea-meta">${esc(meta)}</span>` : ""}
+          ${meta ? `<span class="tarea-meta">${esc(meta)}</span>` : ""}${fotoPendHTML(t.foto)}
         </span>
         <span class="tarea-controles">
         ${t.hecha ? "" : selector}
@@ -4266,14 +4370,14 @@ function esFalloDeRed(err) {
     const generales = pendientesVisibles()
       .filter(x => !x.proyecto && !x.resuelto)
       .map(x => ({ tipo: "pend", id: x.id, texto: x.descripcion, hecha: false,
-                   prioridad: prioDe(x.prioridad), autor: x.autor, fecha: x.fecha, orden: 0 }))
+                   prioridad: prioDe(x.prioridad), autor: x.autor, fecha: x.fecha, orden: 0, foto: x.foto || "" }))
       .sort((a, b) => PRIO[a.prioridad].orden - PRIO[b.prioridad].orden);
 
     $("checklist-panel").innerHTML = filtroChecklist ? `
       <div class="filtro-fila">${chipSoloHTML(filtroChecklist, "chk-quitar-filtro")}</div>
-      ${fichas.map(x => tarjeta(x.p.nombre, x.p.id, x.tareas)).join("")}` : `
+      ${fichas.map(x => tarjeta(nombreVis(x.p.nombre), x.p.id, x.tareas)).join("")}` : `
       ${tarjeta("Generales (sin proyecto)", "", generales)}
-      ${fichas.map(x => tarjeta(x.p.nombre, x.p.id, x.tareas)).join("")
+      ${fichas.map(x => tarjeta(nombreVis(x.p.nombre), x.p.id, x.tareas)).join("")
         || `<p class="cal-sin-eventos">Nada pendiente por aquí.</p>`}`;
 
     if (filtroChecklist) $("chk-quitar-filtro").addEventListener("click", () => { filtroChecklist = ""; pintarChecklist(); });
@@ -8501,11 +8605,12 @@ function esFalloDeRed(err) {
   function confirmar(mensaje, opciones) {
     if (dialogosNativos()) return Promise.resolve(confirm(mensaje));
     const o = opciones || {};
+    // (335) `cerrar: null`: cerrarla sin contestar no es decir que no (devuelve null en vez de false)
     return ventana({
       cuerpo: `<div class="ventana-texto">${parrafos(mensaje)}</div>`,
-      botones: `<button type="submit" class="accion secundaria" value="">${esc(o.no || "Cancelar")}</button>
+      botones: `<button type="submit" class="accion secundaria" value="${o.cerrar === null ? "no" : ""}">${esc(o.no || "Cancelar")}</button>
                 <button type="submit" class="accion${o.peligro ? " peligro" : ""}" value="si" autofocus>${esc(o.si || "Aceptar")}</button>`,
-      alCerrar: (dlg, v) => v === "si",
+      alCerrar: (dlg, v) => v === "si" || (o.cerrar === null && v !== "no" ? null : false),
     });
   }
   function pedirDato(mensaje, valor, opciones) {
@@ -8865,7 +8970,8 @@ function esFalloDeRed(err) {
       setTimeout(() => { const eq = $("inicio-equipo"); if (eq && eq.scrollIntoView) eq.scrollIntoView({ block: "start" }); }, 300);
       return true;
     }
-    irHoras(pidAbrir);
+    // 335: al equipo de campo, «Hoy» con sus 3 pasos y el trabajo que trae el aviso
+    if (conDia()) window.MXP_DIA.desdeAviso(pidAbrir); else irHoras(pidAbrir);
     return true;
   }
 
@@ -8950,10 +9056,8 @@ function esFalloDeRed(err) {
     return porCO;
   }
 
-  function llenarCOHoras() {
-    const sel = $formHoras.elements.co;
-    if (!sel || sel.tagName !== "SELECT") return;
-    const pid = $formHoras.elements.proyecto.value;
+  // `vis`: cómo sale cada título (335: en los 3 pasos del equipo, sin frases de dinero; en «Mis horas», como siempre)
+  function opcionesCO(pid, vis = t => t) {
     const docs = (state.titulosDocs || [])
       .filter(t => t.proyecto === pid && !esDocAparte(t.titulo));
     // Contratos base: todos los SOW / propuestas del proyecto, con su nombre
@@ -8963,15 +9067,21 @@ function esFalloDeRed(err) {
     // numeración MXP, o el más descriptivo
     const porCO = changeOrdersDe(pid);
     const opcionesBase = contratos.length
-      ? contratos.map(t => `<option value="">Contrato — ${esc(t.titulo)}</option>`).join("")
+      ? contratos.map(t => vis(t.titulo) ? `<option value="">Contrato — ${esc(vis(t.titulo))}</option>` : `<option value="">Contrato base</option>`).join("")
       : `<option value="">Contrato base (sin SOW subido aún)</option>`;
-    const opcionesCO = Object.keys(porCO).map(Number).sort((a, b) => a - b)
+    const deCO = Object.keys(porCO).map(Number).sort((a, b) => a - b)
       .map(n => `<option value="${esc("CO #" + n)}">CO #${n} — ${esc(sinMontos(porCO[n]))}</option>`).join("");
+    return opcionesBase + deCO + `<option value="__otro__">Otro (escribirlo)</option>`;
+  }
+  function llenarCOHoras() {
+    const sel = $formHoras.elements.co;
+    if (!sel || sel.tagName !== "SELECT") return;
+    const pid = $formHoras.elements.proyecto.value;
+    const opciones = opcionesCO(pid);
     // 324 (O-F15): si es la misma obra, se queda el que la persona ya eligió, como los demás campos. Una recarga que llegaba tarde (poca
     // señal) lo devolvía a «Contrato» sin decir nada. En otra obra, o si ese CO ya no sale, «Contrato»
     const elegido = sel.dataset.obra === pid ? sel.value : "";
-    sel.innerHTML = opcionesBase + opcionesCO +
-      `<option value="__otro__">Otro (escribirlo)</option>`;
+    sel.innerHTML = opciones;
     sel.dataset.obra = pid;
     if (elegido && [...sel.options].some(o => o.value === elegido)) sel.value = elegido;
   }
@@ -9019,7 +9129,7 @@ function esFalloDeRed(err) {
       const lista = base.some(p => p.id === r.proyecto) ? base
         : base.concat(proyectos().filter(p => p.id === r.proyecto));
       return lista
-        .map(p => `<option value="${esc(p.id)}"${p.id === r.proyecto ? " selected" : ""}>${esc(p.nombre)}</option>`)
+        .map(p => `<option value="${esc(p.id)}"${p.id === r.proyecto ? " selected" : ""}>${esc(nombreVis(p.nombre))}</option>`)
         .join("");
     };
 
@@ -9035,7 +9145,7 @@ function esFalloDeRed(err) {
         return `<div class="alcance-item">
             <span class="alcance-tipo">${esc(r.horas)}h</span>
             <span class="alcance-info">
-              <span class="alcance-titulo">${esc(p ? p.nombre : r.proyecto)}</span>
+              <span class="alcance-titulo">${esc(nombreVis(p ? p.nombre : r.proyecto))}</span>
               <span class="alcance-estado">${esc(r.fecha)}${r.fase ? " · " + esc(r.fase) : ""}${r.co ? " · " + esc(r.co) : ""}${notaVis ? " · " + esc(notaVis) : ""}</span>
             </span>
             <button type="button" class="insp-borrar btn-horas-editar" data-id="${r.id}" title="Corregir o eliminar" aria-label="Corregir o eliminar">${ico("lapiz")}</button>
@@ -9171,6 +9281,8 @@ function esFalloDeRed(err) {
     // pendiente, no se puede volver a mandar todo — se duplicarían las
     // horas de ese día. Se guarda solo lo que faltó.
     let horasOk = false, pendOk = false;
+    if (window.MXP_DIA && !(await window.MXP_DIA.sonAparte(fila))) return;   // 335: ese trabajo ya lo terminó en «Hoy» y espera señal
+    if (window.MXP_DIA) window.MXP_DIA.propia(fila.llave_cliente, fila.fecha);   // 335: son suyas; los 3 pasos no le preguntan por ellas
     try {
       await DB.reportarHoras(fila);
       horasOk = true;
@@ -9187,6 +9299,7 @@ function esFalloDeRed(err) {
       $formHoras.elements.pendiente.value = "";
       await recargar(undefined, "horas_pend");
       avisar(pendiente ? "Horas y pendiente guardados ✓ (el pendiente queda en rojo)" : "Horas guardadas ✓");
+      enviarColaHoras(); enviarCola();   // 335: hay señal; lo que estuviera esperando sale ya
     } catch (err) {
       if (esFalloDeRed(err)) {
         // Sin señal: el reporte NO se pierde. Se guarda en el teléfono y se
@@ -9325,55 +9438,125 @@ function esFalloDeRed(err) {
   function colaHoras() {
     try { return JSON.parse(localStorage.getItem(LLAVE_COLA)) || []; } catch { return []; }
   }
+  // (335) Lo que espera señal lleva de quién es: en un teléfono compartido, lo de uno no sale a nombre del que entre después; espera a
+  // que vuelva a entrar su dueño. Lo apuntado antes de esta versión no lo dice, y sale como siempre
+  const quienSoy = () => (usuario && usuario.id) || (state && state.perfil && state.perfil.id) || "";
+  const esMio = x => !x || !x.de || x.de === quienSoy();
   function guardarHorasPendientes(item) {
     if (!item || (!item.fila && !item.pendiente)) return; // ya entró todo
     const cola = colaHoras();
-    cola.push(item);
+    cola.push({ ...item, de: item.de || quienSoy(), creado: new Date().toISOString() });
     try { localStorage.setItem(LLAVE_COLA, JSON.stringify(cola)); } catch { /* lleno */ }
   }
+  // (335) Lo que espera señal solo se tira si la base lo rechazó de verdad. Sin señal, con la sesión caducada, con el servidor caído o
+  // con un fallo que no dice su número, se queda esperando
+  const sigueEsperando = err => { const st = err && err.status; return esFalloDeRed(err) || !st || !!err.sesion || st === 401 || st === 408 || st === 429 || (st >= 500 && st < 600); };
+  // (335) Con la señal a medias una petición puede no contestar nunca y trancar la cola. Solo lleva tope lo que no se repite al volver
+  const conLimite = (promesa, ms) => { let r; return Promise.race([promesa, new Promise((_, no) => { r = setTimeout(() => no(new TypeError("sin conexión: tardó demasiado")), ms); })]).finally(() => clearTimeout(r)); };
+  // (335) Dos ventanas de la app no mandan la misma cola a la vez
+  const unaVentana = (cual, hacer) => navigator.locks && navigator.locks.request
+    ? navigator.locks.request("mxp-cola-" + cual, { ifAvailable: true }, turno => turno ? hacer() : undefined) : hacer();
+  // (335) La sesión murió de verdad (la base ya no la renueva): esperar señal no sirve, hay que volver a entrar. Se dice una vez; lo
+  // apuntado sigue en el teléfono con el nombre de su dueño y sale solo cuando entre
+  let dichoMuerta = false;
+  function avisarMuerta(err) {
+    if (!(err && err.muerta) || dichoMuerta || !usuario) return;
+    dichoMuerta = true;
+    avisar("Se venció tu sesión. Lo que apuntaste está guardado en este teléfono: sal, vuelve a entrar y sale solo.", true);
+  }
+  // (335) Desde los 3 pasos (ya está todo guardado en el teléfono) se va derecho a la entrada. No se borra nada
+  function sesionVencida(txt) { salirApp(); avisar(txt, true); }
   let enviandoCola = false;
   async function enviarColaHoras() {
-    if (enviandoCola || !DB.haySesion()) return;
-    const cola = colaHoras();
-    if (!cola.length) return;
+    if (enviandoCola || !DB.haySesion() || !quienSoy() || !colaHoras().some(esMio)) return;
     enviandoCola = true;
-    const quedan = [];
-    let mandados = 0;
-    for (const item of cola) {
-      if (!item || (!item.fila && !item.pendiente)) continue; // ya estaba todo dentro
-      // Mismo cuidado que arriba: si en el reintento entran las horas pero
-      // se cae el pendiente, solo se vuelve a guardar el pendiente.
-      let hOk = !item.fila, pOk = !item.pendiente;
-      try {
-        if (item.fila) { await DB.reportarHoras(item.fila); hOk = true; }
-        if (item.pendiente) {
-          await DB.crearPendiente({
-            fecha: item.fecha || (item.fila && item.fila.fecha),
-            proyecto_id: item.proyecto_id || (item.fila && item.fila.proyecto_id),
-            descripcion: item.pendiente, prioridad: item.urgente ? "urgente" : "normal"
-          });
-          pOk = true;
-        }
-        mandados++;
-      } catch (err) {
-        const st = err && err.status;
-        if (st === 409) { mandados++; continue; } // ya estaba dentro: la llave única lo paró
-        if (esFalloDeRed(err) || st === 401 || (st >= 500 && st < 600)) {
+    try { await DB.sesionViva(); await unaVentana("horas", mandarColaHoras); } catch (err) { avisarMuerta(err); /* sin sesión o sin señal: todo sigue esperando */ }
+    finally { enviandoCola = false; }
+  }
+  // (335) Cada cosa sale de la cola en cuanto entra, no al final: si la app se cierra a la mitad, al volver no se repite. Lo que se
+  // apunta mientras tanto no se pierde: solo se toca el sitio de esa cosa
+  function cambiarEnColaHoras(viejo, nuevo) {
+    const cola = colaHoras(), t = JSON.stringify(viejo), i = cola.findIndex(x => JSON.stringify(x) === t);
+    if (i < 0) return;
+    if (nuevo) cola[i] = nuevo; else cola.splice(i, 1);
+    try { localStorage.setItem(LLAVE_COLA, JSON.stringify(cola)); } catch { /* lleno */ }
+  }
+  // (335) «Corregir» un reporte que todavía espera señal: sale de la cola para volver a abrirlo. Si se está mandando, no
+  function sacarDeColaHoras(llave) {
+    if (enviandoCola) return false;
+    const x = colaHoras().find(i => i && i.fila && i.fila.llave_cliente === llave && esMio(i));
+    if (x) cambiarEnColaHoras(x, x.pendiente ? { ...x, fila: null } : null);
+    return !!x;
+  }
+  // (335) Un pendiente que ya entró (se perdió la respuesta, o la app se cerró justo entonces) no se pone dos veces. Solo cuentan los de
+  // después de apuntarlo: el mismo material puede volver a faltar el mismo día
+  const pendienteYaEntro = (d, desde) => conLimite(DB.yaEntro("pendientes", { fecha: d.fecha, proyecto_id: d.proyecto_id, descripcion: d.descripcion }, desde), 30000)
+    .catch(e => { if (sigueEsperando(e)) throw e; return false; });
+  async function mandarColaHoras() {
+    const yo = quienSoy(), cola = colaHoras().filter(esMio), dia = window.MXP_DIA, base = new Map(), rechazados = [];
+    if (!yo || !cola.length) return;
+    let reportes = 0, sueltos = 0, distintos = 0;
+    // Las horas que tiene la persona en la base ese día
+    const misHoras = async (fecha, otraVez) => {
+      if (otraVez || !base.has(fecha)) base.set(fecha, await conLimite(DB.misHorasDe(fecha), 30000).catch(e => { if (sigueEsperando(e)) throw e; return []; }));
+      return base.get(fecha);
+    };
+    for (let item of cola) {
+      const deja = nuevo => { cambiarEnColaHoras(item, nuevo); item = nuevo; };
+      if (!item || (!item.fila && !item.pendiente)) { deja(null); continue; } // ya estaba todo dentro
+      const suyo = () => { if (!item.de) deja({ ...item, de: yo }); };   // salió a mitad: lo que falta espera a su dueño
+      if (quienSoy() !== yo) { suyo(); continue; }
+      const f = item.fila, resto = item.pendiente ? { ...item, fila: null, fecha: item.fecha || (f && f.fecha), proyecto_id: item.proyecto_id || (f && f.proyecto_id) } : null;
+      let entro = false;
+      if (f) {
+        try {
+          // 335: mientras el reporte de «Tu día» esperaba señal, Edgar pudo poner las horas de ese día: no se ponen otra vez sin preguntar
+          const delDia = !!dia && dia.esDelDia(f.llave_cliente), igual = r => r.llave === f.llave_cliente, puestas = delDia ? await misHoras(f.fecha) : [];
+          if (quienSoy() !== yo) { suyo(); continue; }
+          if (delDia && dia.hayQuePreguntar(f.llave_cliente, puestas)) deja(resto);
+          else {
+            let hay = puestas.find(igual);
+            // «Ya estaba» (409 por su llave): las horas entraron en el intento de antes. 335: se sigue con su pendiente, que puede faltar
+            if (!hay) await conLimite(DB.reportarHoras(f), 30000).catch(async e => {
+              if (!(e && e.status === 409 && e.codigo !== "23503")) throw e;
+              if (delDia) hay = (await misHoras(f.fecha, true)).find(igual);
+            });
+            // Si la persona lo corrigió mientras esperaba y el primero ya había entrado, lo corregido no entró: se dice
+            const otra = dia && quienSoy() === yo ? dia.entrada(f.llave_cliente, hay) : "";
+            deja(resto);
+            if (otra) { avisar(otra, true); distintos++; } else { entro = true; reportes++; }
+          }
+        } catch (err) {
           // Sin señal, sesión vencida o servidor caído: se queda en la cola.
           // (Antes un 500 de Supabase tiraba el reporte a la basura en silencio.)
-          const resto = { ...item, fila: hOk ? null : item.fila, pendiente: pOk ? null : item.pendiente };
-          if (resto.fila || resto.pendiente) quedan.push(resto);
+          if (quienSoy() !== yo) { suyo(); continue; }
+          if (sigueEsperando(err)) { avisarMuerta(err); continue; }
+          // 400/403: el servidor lo rechazó de verdad; sale de la cola para no reintentar para siempre, y se dice. Al equipo de campo le
+          // queda otra vez abierto en «Hoy», en el momento: si la app se cierra antes de acabar la cola, no se pierde
+          deja(resto);
+          if (!(dia && dia.rechazado(f.llave_cliente, f, err.message))) rechazados.push([f, null, err]);
         }
-        // 400/403: el servidor lo rechazó de verdad; se descarta para no reintentar para siempre
+      }
+      if (!item || !item.pendiente) continue;
+      try {
+        const d = { fecha: item.fecha, proyecto_id: item.proyecto_id, descripcion: item.pendiente };
+        if (!(await pendienteYaEntro(d, item.creado))) await conLimite(DB.crearPendiente({ ...d, prioridad: item.urgente ? "urgente" : "normal" }), 30000);
+        deja(null);
+        if (!entro) sueltos++;
+      } catch (err) {
+        if (quienSoy() !== yo) { suyo(); continue; }
+        if (sigueEsperando(err)) { avisarMuerta(err); continue; }
+        rechazados.push([null, item.pendiente, err]);
+        deja(null);
       }
     }
-    try { localStorage.setItem(LLAVE_COLA, JSON.stringify(quedan)); } catch { /* lleno */ }
-    enviandoCola = false;
-    if (mandados) {
-      avisar(mandados === 1 ? "Se mandó el reporte que estaba esperando señal ✓"
-        : `Se mandaron ${mandados} reportes que estaban esperando señal ✓`);
-      recargar(undefined, "horas_pend");
-    }
+    if (quienSoy() !== yo) return;
+    // 335: lo que no entró se dice con su porqué; el aviso lo lleva entero
+    for (const [f, pendiente, err] of rechazados) avisar(f ? `Un reporte que esperaba señal no entró: ${f.horas} h, ${diaLlano(f.fecha)}, ${nombreVis(nombreProyecto(f.proyecto_id))}. ${err.message}${f.notas ? ` Decía: ${f.notas}` : ""}`
+      : `Un pendiente que esperaba señal no entró: «${pendiente}». ${err.message}`, true);
+    if (reportes || sueltos) avisar(reportes === 1 ? "Se mandó el reporte que estaba esperando señal ✓" : reportes ? `Se mandaron ${reportes} reportes que estaban esperando señal ✓`
+      : sueltos === 1 ? "Se mandó el pendiente que estaba esperando señal ✓" : `Se mandaron ${sueltos} pendientes que estaban esperando señal ✓`);
+    if (reportes || sueltos || distintos) recargar(undefined, "horas_pend", true);
   }
   window.addEventListener("online", enviarColaHoras);
 
@@ -9384,12 +9567,12 @@ function esFalloDeRed(err) {
   // Las fotos van al almacén grande del teléfono (IndexedDB): pesan mucho.
   // ============================================================
   const COLA_LLAVE = "mxp_cola";
-  const leerCola = () => { try { return JSON.parse(localStorage.getItem(COLA_LLAVE) || "[]") || []; } catch { return []; } };
+  const leerCola = () => { try { return (JSON.parse(localStorage.getItem(COLA_LLAVE) || "[]") || []).filter(Boolean); } catch { return []; } };
   const escribirCola = c => { try { localStorage.setItem(COLA_LLAVE, JSON.stringify(c)); } catch { /* lleno */ } };
   const llaveNueva = pre => pre + ":" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   function encolar(item) {
     const cola = leerCola().filter(x => x.k !== item.k);
-    cola.push({ ...item, creado: new Date().toISOString() });
+    cola.push({ ...item, de: item.de || quienSoy(), creado: new Date().toISOString() });
     escribirCola(cola);
   }
   const AVISO_COLA = "Sin señal — quedó guardado en el teléfono y se manda solo cuando vuelva la señal.";
@@ -9414,53 +9597,94 @@ function esFalloDeRed(err) {
     });
   }
   // Guarda una foto para mandarla después (la grande ya achicada y su miniatura)
-  async function encolarFoto(proyectoId, blob, mini, tipo, nota) {
+  // 335: `extra` lleva la etiqueta y, si el archivo ya había subido, su ruta. Devuelve la llave con la que espera
+  async function encolarFoto(proyectoId, blob, mini, tipo, nota, extra) {
     const k = llaveNueva("foto");
     await fotoEnAlmacen("guardar", k, { blob, mini, tipo });
-    encolar({ k, tipo: "foto", datos: { proyecto_id: proyectoId, nota: nota || null, tipo } });
+    encolar({ k, tipo: "foto", datos: { proyecto_id: proyectoId, nota: nota || null, tipo, ...(extra || {}) } });
+    return k;
   }
   // ¿Se puede dejar esperando? Solo si el fallo fue de señal (o se está en la copia)
   const seDejaEsperando = err => esFalloDeRed(err) || modoSinSenal;
   let enviandoColaGeneral = false;
   async function enviarCola() {
-    if (enviandoColaGeneral || !DB.haySesion()) return;
-    const cola = leerCola();
-    if (!cola.length) return;
+    if (enviandoColaGeneral || !DB.haySesion() || !quienSoy() || !leerCola().some(esMio)) return;
     enviandoColaGeneral = true;
-    const quedan = [];
-    let mandados = 0;
-    for (const item of cola) {
+    try { await DB.sesionViva(); await unaVentana("general", mandarColaGeneral); } catch (err) { avisarMuerta(err); /* sin sesión o sin señal: todo sigue esperando */ }
+    finally { enviandoColaGeneral = false; }
+  }
+  // (335) Lo que puede tardar en subir un archivo: un video largo con poca señal, hasta 15 minutos o más según lo que pese (20 KB por
+  // segundo). Con un tope corto no acababa nunca de subir
+  const topeArchivo = g => Math.max(/video/i.test(g.tipo || (g.blob && g.blob.type) || "") ? 900000 : 120000, (g.blob ? g.blob.size : 0) / 20);
+  async function mandarColaGeneral() {
+    const yo = quienSoy(), vistos = new Set(), noEntraron = [];
+    if (!yo) return;
+    let mandados = 0, fotosFuera = 0;
+    // 335: cada cosa sale de la cola en cuanto entra, y la ruta de un archivo se guarda en cuanto sube: si la app se cierra a la mitad, al
+    // volver ni se repite ni se da por perdida. Lo que se apunta mientras tanto no se toca
+    const clave = x => x.k + "|" + x.creado, deja = (item, queda) => escribirCola(leerCola().map(x => clave(x) === clave(item) ? queda : x).filter(Boolean));
+    // 335: primero lo que no lleva archivo, luego las fotos y los videos al final: uno que no acaba de subir no frena lo demás. Lo que se
+    // apunta mientras tanto sale en la misma vuelta
+    const turno = x => x.tipo !== "foto" ? 0 : /video/i.test((x.datos && x.datos.tipo) || "") ? 2 : 1;
+    const siguiente = () => leerCola().filter(x => esMio(x) && !vistos.has(clave(x))).sort((a, b) => turno(a) - turno(b))[0];
+    for (let item; (item = siguiente());) {
+      vistos.add(clave(item));
+      const suyo = () => { if (!item.de) { item.de = yo; deja(item, item); } };   // salió a mitad: lo que falta espera a su dueño
+      if (quienSoy() !== yo) { suyo(); continue; }
       try {
         const d = item.datos || {};
         if (item.tipo === "punto") await DB.cambiarPunto(d.id, { hecho: !!d.hecho });
         else if (item.tipo === "resolver") await DB.resolverPendiente(d.id);
         else if (item.tipo === "reabrir") await DB.reabrirPendiente(d.id);
-        else if (item.tipo === "pendiente") await DB.crearPendiente(d);
+        else if (item.tipo === "pendiente") {
+          // 335: el material del día puede traer una foto (va primero) y no se repite si ya había entrado
+          const g = item.foto ? await fotoEnAlmacen("leer", item.foto).catch(() => null) : null;
+          if (g && g.blob && !d.foto_ruta) { d.foto_ruta = await conLimite(DB.subirFoto(d.proyecto_id, g.blob, g.tipo || "image/jpeg"), 120000); deja(item, item); }
+          if (!(await pendienteYaEntro(d, item.desde || item.creado))) await conLimite(DB.crearPendiente(d), 30000);
+        }
         else if (item.tipo === "material") await DB.crearMaterial(d);
+        // 335: lo que contó alguien a quien Edgar ya le había puesto las horas: le llega como mensaje
+        else if (item.tipo === "nota") {
+          if (!(await conLimite(DB.yaEntro("mensajes", { texto: d.texto }), 30000).catch(e => { if (sigueEsperando(e)) throw e; return false; }))) await conLimite(DB.enviarMensaje(d.texto, EDGAR_ID), 30000);
+        }
         else if (item.tipo === "foto") {
-          const g = await fotoEnAlmacen("leer", item.k);
-          if (!g || !g.blob) { continue; }   // el teléfono perdió el archivo: no hay qué mandar
-          const ruta = await DB.subirFoto(d.proyecto_id, g.blob, g.tipo || "image/jpeg");
-          if (g.mini) { try { await DB.subirMiniatura(ruta, g.mini); } catch { /* sin miniatura */ } }
-          await DB.crearFoto({ proyecto_id: d.proyecto_id, ruta, nota: d.nota });
-          try { await fotoEnAlmacen("borrar", item.k); } catch { /* nada */ }
+          const g = await fotoEnAlmacen("leer", item.k).catch(e => { if (d.ruta) return null; throw e; }), yaArriba = !!d.ruta;
+          if (!yaArriba) {
+            if (!g || !g.blob) { fotosFuera++; deja(item, null); continue; }   // el teléfono perdió el archivo: no hay qué mandar
+            d.ruta = await conLimite(DB.subirFoto(d.proyecto_id, g.blob, g.tipo || "image/jpeg"), topeArchivo(g)); deja(item, item);
+            if (g.mini) { try { await conLimite(DB.subirMiniatura(d.ruta, g.mini), 30000); } catch { /* sin miniatura */ } }
+          }
+          // 335: con el archivo ya arriba, puede que solo se perdiera la respuesta: se mira antes de apuntarla otra vez
+          if (!yaArriba || !(await conLimite(DB.yaEntro("fotos", { ruta: d.ruta }), 30000))) await conLimite(DB.crearFoto({ proyecto_id: d.proyecto_id, ruta: d.ruta, nota: d.nota, ...(d.etiqueta ? { etiqueta: d.etiqueta } : {}) }), 30000);
+          if (window.MXP_DIA) window.MXP_DIA.fotoDe(d.ruta, d.dia || item.creado, d.proyecto_id);   // 335: la de ayer que sube hoy no cuenta para hoy
         } else continue;
-        mandados++;
+        if (item.tipo !== "nota") mandados++;   // de la nota ya se le dijo que le llega a Edgar
+        deja(item, null);
+        const archivo = item.tipo === "foto" ? item.k : item.foto;
+        if (archivo) { try { await fotoEnAlmacen("borrar", archivo); } catch { /* nada */ } }
       } catch (err) {
-        const st = err && err.status;
-        if (st === 409) { mandados++; continue; }   // ya estaba dentro
-        if (esFalloDeRed(err) || st === 401 || (st >= 500 && st < 600)) quedan.push(item);
-        // 400/403: rechazado de verdad; se descarta para no reintentar para siempre
+        if (err && err.status === 409 && err.codigo !== "23503") { mandados++; deja(item, null); continue; }   // ya estaba dentro
+        if (quienSoy() !== yo) { suyo(); continue; }
+        if (sigueEsperando(err)) { avisarMuerta(err); deja(item, item); continue; }
+        // 400/403: rechazado de verdad; sale de la cola para no reintentar para siempre, y se dice
+        deja(item, null);
+        if (item.tipo === "foto") { fotosFuera++; continue; }
+        const txt = (item.datos && (item.datos.descripcion || item.datos.texto)) || "";
+        if (!(window.MXP_DIA && window.MXP_DIA.rechazado(item.k, null, err.message)) && txt) noEntraron.push(`Algo que esperaba señal no entró: «${txt}». ${err.message}`);
       }
     }
-    escribirCola(quedan);
-    enviandoColaGeneral = false;
+    if (quienSoy() !== yo) return;
+    for (const txt of noEntraron) avisar(txt, true);
+    if (fotosFuera) avisar(fotosFuera === 1 ? "1 foto que esperaba señal no se pudo subir. Tómala otra vez." : `${fotosFuera} fotos que esperaban señal no se pudieron subir. Tómalas otra vez.`, true);
     if (mandados) {
-      avisar(mandados === 1 ? "Se mandó 1 cosa que estaba esperando señal ✓" : `Se mandaron ${mandados} cosas que estaban esperando señal ✓`);
-      recargar(undefined, "cola");
+      if (!fotosFuera) avisar(mandados === 1 ? "Se mandó 1 cosa que estaba esperando señal ✓" : `Se mandaron ${mandados} cosas que estaban esperando señal ✓`);
+      recargar(undefined, "cola", true);
     }
   }
   window.addEventListener("online", enviarCola);
+  // (335) Un bache de señal que el teléfono no nota no avisa al volver: al abrir otra vez la app se intenta lo que esperaba (en el
+  // iPhone la app no se vuelve a cargar, sigue donde estaba)
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && usuario) { enviarColaHoras(); enviarCola(); } });
   // Lo que se apunta sin señal se ve al instante en la copia del teléfono
   function ecoLocal(item) {
     if (!state) return;
@@ -9489,7 +9713,9 @@ function esFalloDeRed(err) {
   // falta», cotizar o comprar el material sin decir que falta, y lo que solo «suena» a material, no salen aquí.
   const MAT_COSA = /(^|[^a-záéíóúñ])(switch(es)?|interruptor(es)?|dimmers?|tomas?|tomacorrientes?|receptacles?|recept[aá]culos?|outlets?|plugs?|gfci|afci|breakers?|cables?|wire|alambre|romex|conduit|emt|pvc|tubos?|tuber[ií]as?|cajas?|cajitas?|box(es)?|tapas?|placas?|plates?|conectores?|connectors?|luminarias?|fixtures?|bombillos?|l[aá]mparas?|pendants?|troffers?|led|recessed|disconnects?|meter|varillas?|grapas?|transformador(es)?|sensor(es)?|detector(es)?|smoke|alarmas?|panel(es)?|mc|nm|rollos?|material(es)?)(?![a-záéíóúñ])/i;
   const MAT_FALTA = /(^|[^a-záéíóúñ])(falt(a|an|aba|aban)|hace falta)(?![a-záéíóúñ])/i;
-  const esPendienteDeMaterial = t => String(t || "").split(/[.;!?\n]+/).some(fr => MAT_FALTA.test(fr) && MAT_COSA.test(fr));
+  // (335) lo que pide el equipo en el paso «¿Falta material?» es explícito: sale siempre, lo escriban como lo escriban
+  const MAT_PEDIDO = /^Material para (mañana|esta semana): /;
+  const esPendienteDeMaterial = t => MAT_PEDIDO.test(String(t || "")) || String(t || "").split(/[.;!?\n]+/).some(fr => MAT_FALTA.test(fr) && MAT_COSA.test(fr));
 
   let filtroMateriales = "";  // "" = todos los proyectos
   function irMateriales(proyectoId) {
@@ -9761,7 +9987,7 @@ function esFalloDeRed(err) {
             <span class="alcance-info">
               <span class="alcance-titulo">${esc(sinMontos(partirVia(s.descripcion).texto))}</span>
               ${partirVia(s.descripcion).via ? VIA_HTML : ""}
-              <span class="alcance-estado">${esc(nombreProy(s.proyecto))} · ${esc(s.autor)} ${esc(s.fecha)}</span>
+              <span class="alcance-estado">${esc(nombreProy(s.proyecto))} · ${esc(s.autor)} ${esc(s.fecha)}</span>${fotoPendHTML(s.foto)}
             </span>
             <button class="accion secundaria btn-mat-pasar" data-id="${s.id}">→ Pasar a la lista</button>
           </div>`).join("")}
@@ -30272,6 +30498,8 @@ Power done right the first time. ⚡`;  // emoji: sale fuera
   window.addEventListener("online", () => {
     const c = document.getElementById("sin-senal");
     if (c && !c.hidden) { c.hidden = true; if (DB.haySesion()) arrancarApp(); return; }
-    if (modoSinSenal && DB.haySesion()) arrancarApp();
+    if (!modoSinSenal || !DB.haySesion()) return;
+    // (335) Dentro de uno de los 3 pasos, en «Mis horas» o con algo a medio escribir, se bajan los datos sin moverlo de la pantalla
+    if (!$("vista-dia").hidden || !$vHoras.hidden || aMedioEscribir()) recargar(undefined, undefined, true); else arrancarApp();
   });
 })();

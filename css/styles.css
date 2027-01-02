@@ -4655,3 +4655,136 @@ body.rol-campo #inicio-notif { order: 11; }
   .cst-linea > .cst-acc { grid-column: 3; grid-row: 1 / span 5; flex-direction: column; align-items: stretch; }
   .cst-linea.cst-hora-fila { grid-template-columns: 11rem minmax(0, 1fr); }
 }
+
+/* ===========================================================================
+   335 · «Tu día en 3 pasos» (js/dia.js): el «Hoy» del rol campo y sus pasos. Todo cuelga de dia- y de #vista-home.con-dia:
+   ni el dueño ni la licencia lo llevan. Toques de 44 px o más y letra de 13 o más.
+   =========================================================================== */
+.dia-oculto { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+body.rol-campo #vista-home.con-dia #inicio-notif { order: 0; }   /* sin los avisos encendidos, su tarjeta va a la vista, arriba */
+#dia-hoy { display: grid; gap: 14px; margin-bottom: 16px; }
+#dia-hoy .hoy-saludo { padding: 4px 0 0; }
+#dia-hoy .hoy-fecha { margin-bottom: 0; }
+#dia-hoy .card, .dia-pagina .card, #mas-dia .card { margin: 0; }
+.dia-donde { padding: 16px 18px 18px; }
+.dia-donde .hoy-obra { margin: 3px 0 0; }
+.dia-que { margin: 6px 0 0; font-size: var(--fs-5); font-weight: 600; line-height: 1.35; color: var(--mp-white); overflow-wrap: anywhere; }
+.dia-que-nota { margin: 3px 0 0; font-size: var(--fs-4); line-height: 1.4; color: var(--night-ink-2); overflow-wrap: anywhere; }
+.dia-sitio { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.dia-sitio .hoy-dir { min-width: 0; overflow-wrap: anywhere; }
+.dia-llegar { flex: none; display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 14px; border-radius: var(--r-field);
+  background: var(--blanco-14); color: var(--mp-white); font-size: var(--fs-4); font-weight: 700; text-decoration: none; }
+.dia-luego { margin: 10px 0 0; font-size: var(--fs-4); color: var(--night-ink-2); overflow-wrap: anywhere; }
+.dia-escoger { margin-top: 14px; }
+
+/* Los 3 pasos: el círculo dice cómo va cada uno (hecho, el que toca, el que falta) */
+.dia-pasos { padding: 14px 16px 4px; }
+.dia-pasos-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; }
+.dia-pasos-cab h2, .dia-completo h2 { margin: 0; font-size: var(--fs-7); font-weight: 800; letter-spacing: -.01em; line-height: 1.2; color: var(--mp-ink); }
+.dia-faltan { flex: none; padding: 4px 10px; border-radius: 8px; background: var(--mp-yellow); color: var(--mp-ink); font-size: var(--fs-3); font-weight: 700; }
+.dia-paso { min-height: 70px; padding: 12px 0; gap: 13px; border-top: 1px solid var(--mp-sky-2); }
+.dia-num { width: 42px; height: 42px; flex: none; box-sizing: border-box; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  border: 2px solid var(--cu); background: var(--mp-white); color: var(--cu-dark); font-size: var(--fs-6); font-weight: 800; }
+.dia-paso.toca .dia-num { border-color: var(--mp-navy); background: var(--mp-navy); color: var(--mp-white); }
+.dia-paso.hecho .dia-num { border: 0; background: linear-gradient(135deg, var(--mp-cyan), var(--mp-lime)); color: var(--ink-on-grad); }
+.row-link.dia-paso .dia-num svg { color: inherit; }
+.dia-paso .row-txt { display: grid; gap: 1px; }
+.dia-paso-t { font-size: var(--fs-body); font-weight: 800; }
+.dia-paso-d { font-size: var(--fs-4); font-weight: 500; color: var(--mp-ink-2); overflow-wrap: anywhere; }
+.btn.dia-grande { height: auto; min-height: 64px; padding: 10px 18px; font-size: var(--fs-7); line-height: 1.2; }
+.btn.dia-llamar { height: auto; min-height: var(--btn-h); padding: 8px 18px; line-height: 1.2; }
+.btn.dia-llamar svg, .dia-pagina .btn svg { flex: none; }
+.dia-enlace { align-self: center; justify-self: center; min-height: var(--tap); padding: 0 14px; border: 0; background: transparent; color: var(--mp-navy);
+  font: inherit; font-size: var(--fs-5); font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.dia-completo ul, .dia-apuntado ul { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: var(--fs-5); color: var(--mp-ink); overflow-wrap: anywhere; }
+.dia-completo { border-color: var(--mp-ok-bd); background: var(--mp-ok-bg); }
+.dia-completo h2 { color: var(--mp-ok); }
+.dia-completo .btn { margin-top: 14px; }
+.dia-espera { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; font-size: var(--fs-4); font-weight: 600; line-height: 1.4; color: var(--mp-ink); }
+.dia-espera svg { flex: none; }
+.dia-viejo-t { margin: 0; font-size: var(--fs-body); font-weight: 800; color: var(--mp-ink); }
+.dia-viejo-d { margin: 2px 0 12px; font-size: var(--fs-4); color: var(--mp-ink); }
+
+/* Las pantallas de cada paso */
+body[data-vista="dia"] .fab, body.rol-campo[data-vista="home"]:has(#vista-home.con-dia) .fab { display: none; }   /* como en el chat: taparía lo que se escribe y el botón grande. El chat y el asistente están en «Más», con su bolita */
+/* La foto que mandó el equipo con un pendiente, en la lista de tareas y en Materiales */
+.tarea-foto { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 12px 0 0; border: 0; background: none; color: var(--mp-navy); font: inherit; font-size: var(--fs-3); font-weight: 700; cursor: pointer; }
+.tarea-foto svg { width: 20px; height: 20px; }
+.dia-pagina { display: grid; gap: 13px; max-width: 640px; margin: 0 auto; }
+.dia-pagina > *, .dia-bloque > * { min-width: 0; }
+#dia-panel[inert] { opacity: .6; }   /* mientras sale el reporte */
+.dia-bloque { display: grid; gap: 13px; }
+.dia-bloque + .dia-bloque { padding-top: 13px; border-top: 2px solid var(--cu); }
+.dia-crece { flex: 1; min-width: 0; }
+.dia-sub { margin: 0; font-size: var(--fs-3); font-weight: 500; line-height: 1.4; color: var(--mp-ink-2); overflow-wrap: anywhere; }
+.dia-centro { text-align: center; }
+.dia-trabajo { display: flex; align-items: center; gap: 10px; padding: 11px 8px 11px 16px; }
+.dia-trabajo h2 { margin: 0; font-size: var(--fs-body); font-weight: 800; line-height: 1.25; color: var(--mp-ink); overflow-wrap: anywhere; }
+.dia-cambiar { flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: var(--tap); padding: 0 10px; border: 0; border-radius: var(--r-field); background: transparent;
+  color: var(--mp-navy); font: inherit; font-size: var(--fs-4); font-weight: 700; cursor: pointer; }
+.dia-dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.dia-dos .btn { padding: 0 10px; line-height: 1.15; }
+.dia-viejo .dia-dos .btn, .dia-pagina .btn.sm, #dia-hoy .btn.sm { height: auto; min-height: var(--btn2-h); padding: 8px 12px; line-height: 1.2; }   /* con la letra grande, dos líneas caben */
+.dia-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.dia-etqs { gap: 6px; }
+.dia-etqs .dia-chip { flex: 1 1 auto; justify-content: center; padding: 0 8px; font-size: var(--fs-3); }
+.dia-chip[aria-pressed="true"] { border-color: var(--mp-navy); background: var(--mp-navy); color: var(--mp-white); }
+.dia-entre { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; font-size: var(--fs-5); }
+.dia-rejilla { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.dia-foto { position: relative; display: block; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--mp-sky-3); }
+.dia-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dia-foto-mat { width: 132px; margin-top: 10px; }
+/* La X: 44 px de toque con el redondel de 32 a la vista */
+.dia-x { position: absolute; top: 0; right: 0; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--mp-white); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.dia-x::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--night); opacity: .88; }
+.dia-x svg { position: relative; }
+.dia-verde { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border: 1px solid var(--mp-ok-bd); border-radius: var(--r-card); background: var(--mp-ok-bg); font-size: var(--fs-4); line-height: 1.4; color: var(--mp-ink); }
+.dia-verde svg, .dia-mic svg, .dia-bien svg { flex: none; }
+.dia-ya { display: grid; gap: 8px; }
+.dia-horas { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dia-horas b, .dia-escribir label { font-size: var(--fs-body); font-weight: 800; color: var(--mp-ink); }
+.dia-cuenta { display: flex; align-items: center; gap: 12px; }
+.dia-cuenta .btn { width: 54px; height: 50px; padding: 0; }
+.dia-cuenta output { min-width: 54px; text-align: center; font-size: var(--fs-h1); font-weight: 800; line-height: 1; color: var(--mp-ink); }
+.dia-escribir textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 9px; padding: 12px 14px; resize: vertical; border: 2px solid var(--mp-line); border-radius: var(--r-field);
+  background: var(--mp-white); color: var(--mp-ink); font: inherit; font-size: var(--fs-body); line-height: 1.45; }
+.dia-escribir textarea:focus { border-color: var(--mp-blue); outline: none; box-shadow: 0 0 0 3px rgba(42,91,215,.18); }
+.dia-mic { display: flex; align-items: center; gap: 9px; margin: 10px 0 0; font-size: var(--fs-4); line-height: 1.4; color: var(--mp-ink-2); }
+.dia-entre .dia-mic { margin: 0; }
+.dia-escribir .dia-entre { margin-top: 6px; }
+.dia-escribir .dia-cambiar { padding: 0; }
+.dia-mas { padding: 0 16px; }
+.dia-mas summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; font-size: var(--fs-5); font-weight: 700; color: var(--mp-navy); cursor: pointer; list-style: none; }
+.dia-mas summary::-webkit-details-marker { display: none; }
+.dia-mas summary .dia-sub { margin-left: auto; text-align: right; }
+.dia-mas summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 4px; border-right: 2px solid var(--cu); border-bottom: 2px solid var(--cu); transform: rotate(45deg); }
+.dia-mas[open] summary::after { margin: 4px 4px 0; transform: rotate(-135deg); }
+.dia-mas label { display: grid; gap: 5px; margin-bottom: 14px; font-size: var(--fs-4); font-weight: 700; color: var(--mp-ink); }
+.dia-mas select, .dia-mas input { width: 100%; min-width: 0; min-height: 48px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--mp-line); border-radius: var(--r-field); background: var(--mp-white); color: var(--mp-ink); font: inherit; font-size: var(--fs-5); }
+.dia-bien { display: flex; align-items: center; gap: 7px; margin: 0; font-size: var(--fs-4); font-weight: 700; color: var(--mp-ok); }
+.dia-pregunta { display: block; margin-bottom: 8px; font-size: var(--fs-5); color: var(--mp-ink); }
+.dia-error { scroll-margin-top: calc(var(--membrete-alto, 60px) + 10px); margin: 0; padding: 10px 14px; border: 1px solid var(--mp-warn-bd); border-radius: var(--r-field); background: var(--mp-warn-bg); color: var(--mp-warn-tx); font-size: var(--fs-5); font-weight: 700; line-height: 1.4; }
+
+/* ¿En qué trabajo estás? */
+.dia-buscar { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 14px; border: 1px solid var(--mp-line); border-radius: var(--r-field); background: var(--mp-white); color: var(--mp-ink-2); }
+.dia-buscar:focus-within { border-color: var(--mp-blue); box-shadow: 0 0 0 3px rgba(42,91,215,.18); }
+.dia-buscar input { flex: 1; min-width: 0; height: 50px; border: 0; padding: 0; background: transparent; color: var(--mp-ink); font: inherit; font-size: var(--fs-body); outline: none; }
+#dia-lista { display: grid; gap: 9px; }
+.dia-grupo { margin: 6px 0 0; }
+.row-link.dia-obra { min-height: 62px; padding: 10px 14px; gap: 10px; border: 1px solid var(--mp-line); background: var(--mp-white); }
+.dia-obra .row-txt { display: grid; gap: 1px; }
+.dia-obra-n { font-size: var(--fs-body); font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+.dia-etq { flex: none; max-width: 40%; padding: 4px 9px; border-radius: 8px; background: var(--mp-sky-2); color: var(--mp-ink); font-size: var(--fs-3); font-weight: 700; line-height: 1.25; text-align: center; }
+.dia-etq.ok { background: var(--mp-ok-bg); color: var(--mp-ok); }
+.dia-nada { margin: 6px 0; font-size: var(--fs-5); color: var(--mp-ink-2); text-align: center; }
+
+/* «Del día» en Más */
+#mas-dia { display: grid; gap: 14px; }
+#mas-dia .mas-dueno-titulo { margin-bottom: -4px; }
+.mas-dia-fila { min-height: 58px; padding-top: 9px; padding-bottom: 9px; border-top: 1px solid var(--mp-sky-2); }
+.mas-dia-fila:first-child { border-top: 0; }
+.mas-dia-fila .row-txt { display: grid; gap: 1px; }
+.dia-paso:focus-visible, .dia-obra:focus-visible, .mas-dia-fila:focus-visible, .dia-cambiar:focus-visible, .dia-enlace:focus-visible, .dia-x:focus-visible, .dia-llegar:focus-visible, .dia-mas summary:focus-visible,
+#dia-hoy .btn:focus-visible, .dia-pagina .btn:focus-visible { outline: 3px solid var(--mp-blue); outline-offset: 2px; }
+.dia-donde .dia-llegar:focus-visible, .dia-donde .btn:focus-visible { outline-color: var(--mp-cyan); }
+@media (min-width: 768px) { #dia-hoy { max-width: 640px; } }

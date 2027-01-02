@@ -66,6 +66,8 @@
       // en la obra deja al equipo fuera sin poder reportar.
       const e = new Error(msg);
       e.status = r.status;
+      e.sesion = true;   // 335: falló la sesión, no lo que se estaba mandando: las colas no lo tiran
+      e.muerta = r.status === 400 || r.status === 401;   // 335: y no se va a arreglar con señal: hay que volver a entrar
       throw e;
     }
     sesion = data;
@@ -98,6 +100,9 @@
     }
     return refrescoEnVuelo;
   }
+  // 335: con el teléfono guardado más de una hora el reloj del refresco no corre. Antes de mandar lo que esperaba señal, la sesión se
+  // renueva si ya caducó o está a punto
+  const sesionViva = () => sesion && sesion.expires_at && sesion.expires_at * 1000 - Date.now() < 60000 ? refrescar() : Promise.resolve(sesion);
 
   function salir() {
     crudo = null;
@@ -317,7 +322,12 @@
     }
     if (!r.ok) {
       const data = await r.json().catch(() => ({}));
-      throw new Error(data.message || `No se pudo subir la foto (${r.status})`);
+      // 335: el almacén dice «sesión caducada» con un 400 (o un 403), no con un 401: se renueva y se repite una vez
+      const caduco = (r.status === 400 || r.status === 403) && /jwt|\bexp\b|token|unauthorized/i.test(`${data.message || ""} ${data.error || ""}`);
+      if (caduco && reintento && sesion) { await refrescar(); return subirFoto(proyectoId, blob, tipo, carpeta, false); }
+      const e = new Error(data.message || `No se pudo subir la foto (${r.status})`);
+      e.status = r.status; if (caduco) e.sesion = true;
+      throw e;
     }
     return ruta;
   }
@@ -584,6 +594,11 @@
   // Lo último que bajó cada fuente: con esto la recarga parcial vuelve a armar
   // el estado entero bajando solo las tablas que se tocaron.
   let crudo = null;
+  // 335: con dos bajadas a la vez, la que se pidió antes puede terminar después. De cada tabla se sabe de qué bajada es (y de quién), y
+  // la vieja no pisa a la nueva: así no reaparece una lista de horas de antes de mandar el reporte
+  let bajadas = 0, crudoDe = {}, crudoQuien = null;
+  // Estas tres, si fallan, se quedan con lo que había: una lista vacía parecía «no has subido fotos» o «no hay trabajos»
+  const SIGUE_LO_DE_ANTES = ["fotos", "proyectos_equipo", "eventos_equipo"];
   // 31-oct (Costos): la marca que acaba de guardar fn_costos_marcar se pone (o se sustituye) en lo último bajado de
   // v_costos_revision, para que una recarga parcial que no baja esa vista no la deje vieja.
   function anotarCostoRevision(x) {
@@ -606,6 +621,7 @@
   async function cargarTodo(soloEstas) {
     const parcial = Array.isArray(soloEstas) && soloEstas.length > 0 && crudo !== null;
     const pedir = parcial ? FUENTES.filter(f => soloEstas.includes(f[0])) : FUENTES;
+    const estaBajada = ++bajadas, quien = uid(), mio = () => crudo && crudoQuien === quien;   // 335
     // Las fuentes «suaves» que fallaron en la última vez que se bajaron (la pestaña Costos dice «No pude leer el libro
     // contable» en vez de enseñar una lista vacía como si no hubiera nada). 324: van guardadas CON lo bajado: si una carga
     // entera se cae, siguen los datos de antes con SUS marcas, no con las de la que no llegó.
@@ -619,6 +635,11 @@
     for (const [n, bien] of Object.entries(seLeyo)) if (bien) delete fuentesFallidas[n]; else fuentesFallidas[n] = true;
     nuevo.__fallidas = fuentesFallidas;
     pedir.forEach(([nombre], k) => { nuevo[nombre] = bajado[k]; });
+    const nuevoDe = parcial ? { ...crudoDe } : {};
+    for (const [n] of pedir) {
+      nuevoDe[n] = estaBajada;
+      if (seLeyo[n] === false && SIGUE_LO_DE_ANTES.includes(n) && mio() && Array.isArray(crudo[n])) { nuevo[n] = crudo[n]; nuevoDe[n] = crudoDe[n] || 0; }
+    }
     // v281 (pliego §13 E5): la bandeja «La IA pregunta». Solo el dueño la baja (al equipo ni se le pide): las dudas que la
     // revisión diaria del cerebro dejó pendientes. Se piden AL CEREBRO (?accion=dudas, con el token), no a la tabla: ia_propuestas
     // está cerrada a la app porque algunas dudas llevan montos. Va a la par de lo de abajo (no espera a nada) y, si el cerebro no
@@ -650,7 +671,13 @@
     }
     if (dudasP) nuevo.ia_dudas = await dudasP;
     if (qbP) nuevo.qb_pendientes = await qbP;
-    crudo = nuevo;
+    // 335: lo que mientras tanto trajo una bajada más nueva se queda, con su marca de si se pudo leer
+    if (mio()) for (const [n, v] of Object.entries(crudoDe)) {
+      if (!(v > (nuevoDe[n] || 0))) continue;
+      nuevo[n] = crudo[n]; nuevoDe[n] = v;
+      if (crudo.__fallidas && crudo.__fallidas[n]) fuentesFallidas[n] = true; else delete fuentesFallidas[n];
+    }
+    crudo = nuevo; crudoDe = nuevoDe; crudoQuien = quien;
     const [perfiles, proyectos, proyectosEquipo, finanzas, alcances, alcancesEquipo,
            hitos, facturas, horas, eventos, pendientes, documentos, fotos,
            inspecciones, materiales, materialesEquipo, costos, externos,
@@ -816,6 +843,8 @@
 
     return {
       perfil: miPerfil,
+      bajadaHoras: nuevoDe.horas || 0,   // 335: de qué bajada son las horas (con ella los 3 pasos saben si su fila ya tendría que estar)
+      sinLeer: SIGUE_LO_DE_ANTES.filter(n => fuentesFallidas[n]),   // 335: lo que no contestó de esas tres
       nombrePorId,
       equipo: perfiles.map(u => ({
         id: u.id, nombre: u.nombre, rol: u.rol,
@@ -840,7 +869,7 @@
         descripcion: p.descripcion, autor: nombrePorId[p.autor_id] || "",
         autorId: p.autor_id || null,
         prioridad: p.prioridad || "normal",
-        resuelto: !!p.resuelto
+        resuelto: !!p.resuelto, foto: p.foto_ruta || ""
       })),
       registroHoras: horas.map(h => ({
         id: h.id, fecha: h.fecha, usuarioId: h.usuario_id,
@@ -849,6 +878,7 @@
         horas: Number(h.horas), notas: h.notas || "",
         co: h.co || null,
         correccion: h.correccion_estado || null,
+        llave: h.llave_cliente || null,   // 335: con ella se sabe si es una fila que mandó este teléfono
         // 326 (O-D6): solo al dueño; si se corrige un reporte aprobado, la base le quita la aprobación y la pantalla lo dice
         ...(esDueno && h.aprobado_el ? { aprobado: true } : {}),
         // 31-oct (Costos): lo hecho por tarea en este reporte (horas_tareas: solo el dueño lo recibe), sin dinero
@@ -880,6 +910,8 @@
         nota: f.nota || "", autor: nombrePorId[f.autor_id] || "",
         autorId: f.autor_id,
         fecha: f.creado ? String(f.creado).slice(0, 10) : "",
+        // 335: al equipo de campo, la hora entera, para contar las de hoy por el día de Florida (la fecha de arriba va en UTC)
+        ...(miPerfil && miPerfil.rol === "campo" ? { creado: f.creado || "" } : {}),
         portal: !!f.portal
       })),
       decisiones: (decisiones || []).map(d => ({
@@ -1067,9 +1099,9 @@
     haySesion: () => !!sesion,
     uid,
     entrar,
-    refrescar,
+    refrescar, sesionViva,
     salir,
-    cargarTodo,
+    cargarTodo, bajadasPedidas: () => bajadas,   // 335: cuántas bajadas se han pedido
     sinContactos,   // (O-D11) la usa también la app al abrir una copia vieja del teléfono
     // Contabilidad (js/conta.js): la base tal cual, con la sesión y los errores en cristiano.
     // _leer pagina de 1,000 en 1,000; _rpc llama a una función SQL (POST /rest/v1/rpc/…).
@@ -1123,8 +1155,8 @@
   cambiarLlaveContratista: (id, token) =>
     actualizar(`contratista_llaves?contratista_id=eq.${encodeURIComponent(id)}`, { token }),
     // Marca "estuve en la app" (última vista del que llama; falla en silencio
-    // si la función SQL aún no existe)
-    estuve: () => api("rpc/fn_estuve", { metodo: "POST", cuerpo: {} }).catch(() => {}),
+    // si la función SQL aún no existe). O-F54: dice si entró, para volver a intentarlo en la carga siguiente
+    estuve: () => api("rpc/fn_estuve", { metodo: "POST", cuerpo: {} }).then(() => true).catch(() => false),
     // v280 (pliego §13 E4): el reparto de las horas estimadas de una obra por fase (solo el dueño: la función lo mira)
     guardarRepartoFase: (proyectoId, reparto) => api("rpc/fn_reparto_fase_guardar", { metodo: "POST",
       cuerpo: { p_proyecto: proyectoId, p_reparto: reparto, p_origen: "edgar" } }),
@@ -1589,6 +1621,17 @@
     subirFoto,
     firmarFotos,
     crearFoto: fila => insertar("fotos", { ...fila, autor_id: uid() }),
+    // 335: ¿la base ya tiene la etiqueta de las fotos (Antes, Trabajando, Terminado, Problema)? true o false; null = no se pudo saber
+    hayEtiquetaFotos: () => api("fotos?select=etiqueta&limit=1").then(() => true)
+      .catch(e => e && (e.codigo === "42703" || e.codigo === "PGRST204") ? false : null),
+    // 335: mis horas de ese día como están ahora en la base (Edgar o el asistente pudieron apuntarlas mientras se escribía el reporte)
+    misHorasDe: fecha => api(`horas?select=id,fecha,proyecto_id,horas,notas,llave_cliente&usuario_id=eq.${uid()}&fecha=eq.${fecha}`)
+      .then(f => (Array.isArray(f) ? f : []).map(h => ({ id: h.id, proyecto: h.proyecto_id, horas: Number(h.horas) || 0, notas: h.notas || "", llave: h.llave_cliente || null }))),
+    // 335: ¿esa fila mía ya entró? Con mala señal la base la guarda y la respuesta se pierde: se mira antes de repetirla. `desde`: cuándo se
+    // apuntó; una igual de antes (con diez minutos de margen) es otra. Un pendiente que no lo dice: solo los que siguen abiertos
+    yaEntro: (tabla, iguales, desde) => api(`${tabla}?select=id&autor_id=eq.${uid()}&limit=1${Object.entries(iguales)
+      .map(([c, v]) => v === null || v === undefined ? `&${c}=is.null` : `&${c}=eq.${encodeURIComponent(v)}`).join("")}${
+      Date.parse(desde || "") ? `&creado=gte.${new Date(Date.parse(desde) - 600000).toISOString()}` : tabla === "pendientes" ? "&resuelto=is.false" : ""}`).then(f => Array.isArray(f) && f.length > 0),
     crearInspeccion: fila => insertar("inspecciones", fila),
     cambiarInspeccion: (id, cambios) => actualizar(`inspecciones?id=eq.${id}`, cambios),
     eliminarInspeccion: id => api(`inspecciones?id=eq.${id}`, { metodo: "DELETE" }),
